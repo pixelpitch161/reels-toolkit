@@ -16,7 +16,8 @@ saxophones, the clarinet, bass clarinet and contrabass clarinet, the oboe, the b
 and the accordion are the reed engine (Ss2, As2, Ts2, Bs2, Cl1, Bc1, Cc1, Ob1, Bn1, Cf2, Bp1, Ac1). The winds (reeds,
 brass and flutes) share one set of ways to play (below, "The winds' ways"); each wind family's table comes with its
 engine. Since stage 6a the marimba and the bass drum are the struck-body engine (Ma1, Bd3), with the DRUMS kit's kick
-and cymbals ready for the kit; the bars and drums share the strikers' ways (below).
+and cymbals ready for the kit; the bars and drums share the strikers' ways (below). Since stage 6b the snare drum and
+the DRUMS kit's snare and toms play their own grid's modes (Sn8, Dk8), the kit whole (its kick and cymbals too).
 
 The engines work one note at a time at any sample rate, so the same notes could later be played by a plugin.
 
@@ -276,6 +277,35 @@ for when it stops, `hit(cymbal, strength, choke, seed, fs)` for the hit (stereo,
 | Crash | 49, 52, 55, 57 | the crash, 5 s of it |
 | Crash (or ride) grabbed | `mute = Choked` | stopped at the end of `dur` without a click |
 
+## The snare drum and the kit's drums' techniques
+
+The two-headed drums (SNARE DRUM Sn8, and the DRUMS kit's snare and toms, Dk8) take the strikers' fields below; this
+is how each sounds on them. The kit's toms take every way the snare takes, on their own heads, without wires.
+
+| Technique | Ask for it with | What the engine does |
+|---|---|---|
+| Plain stroke | `Play::plain` | the stick strikes the batter at the usual spot (a third of the way out) and leaves; the far head answers through the air in the shell; the snares buzz under it (the toms: the stick's knock) |
+| Strength, accent, ghost note | `vel`, `accent` (a full accent +0.15), a very soft `vel` | the stick's speed (0.3 to 5 m/s, as `vel`^1.5): louder is shorter in contact, so brighter, and stretches the head (a hair sharp at the start) |
+| Where it is struck | `position` 0 to 1 | the nearest of the head's spots: the centre (round, little ring), the usual spot, the middle, near the rim (thin and ringing); none: the usual spot |
+| Flam, drag | `technique = Flam`, `Drag` | the grace strokes (soft, the other hand's spot) at the note's time, the main stroke 28 ms (flam) or 62 ms (drag) later, on the ringing head |
+| Rimshot, rim click | `technique = Rimshot`; with `position` 1 | the stick on the head and the rim at once (the rim's ring with the head's crack); the rim alone |
+| Cross-stick | `technique = CrossStick` | the stick laid across the head, its butt clicked on the rim: the rim's knock, the head lightly pressed and damped by the stick |
+| Press (buzz) roll | `technique = PressRoll` held for `dur`, `swell` | buzz strokes 13 a second, the hands taking turns, each stick pressed into the head so it bounces and buzzes |
+| Open (double-stroke) roll | `technique = OpenRoll` held for `dur`, `swell` | two strokes a hand (the second a little softer), 7.5 pairs a second |
+| Single-stroke roll | `technique = Roll` held for `dur`, `swell` | strokes 15 a second, the hands taking turns, the second a hair softer |
+| Dead stroke | `technique = DeadStroke` | the stick pressed into the head and left there, a hand damping the head from 6 ms |
+| Snares off | `technique = SnaresOff` | the wires let down: the drum's own ring (a tom has none to let down) |
+| Brush tap, brush sweep | `technique = BrushTap` (or any stroke with `mallet = Brush`), `BrushSweep` held for `dur` | the brush's wire tips landing over 30 ms; the brush swept in a circle round the head for `dur` |
+| Muffled | `mute = Muted` | a hand on the head as it is struck: about a third as long |
+| Damped after the stroke | `mute = Choked` | the hand stops the head at the end of `dur` |
+| Shortest | `mute = Clipped` | stopped 20 ms after the stroke |
+| Hand, felt mallet | `mallet = Hand`; any yarn, felt or beater | the hand: a soft heavy strike, no crack; the others: a felt mallet's round stroke |
+| The kit's pieces | the General MIDI number | a plain note snaps to the kit's drums as today (36 the kick, 38 the snare, 41, 45, 48 the toms, 49 the crash); a note asked any other way is read by its number (37 a cross-stick, 40 a rimshot, 43 and 47 the toms, the cymbals as below) |
+
+The kit plays each piece at its own level (Aedan's pick Dk8f: the toms 2 dB under Dk8e, the kick 2 dB over). A flam's
+note starts at its grace: a part that wants the main stroke on the beat places the note 28 ms (a drag 62 ms) early,
+as the snare drum fighter does.
+
 ## The winds' ways
 
 The reeds (saxophones, clarinets, oboe, bassoon, contrabassoon, bagpipe, accordion), the brass (trumpet, cornet,
@@ -363,6 +393,12 @@ between drums and a glissando across the bars are the composition system's, made
   `technique = DeadStroke`, a long solo note a `Roll` after its first stroke. The bass drum fighter's kicks pass
   `mute = Choked` at their length, its BOOMs an `accent` from velocity 0.9 up, its rolls `technique = Roll` with a
   `swell` from 0.38 to 0.8 of their strength, into a BOOM.
+- The snare drum fighter's paradiddle taps pass `Play::plain` (the solo's pitches a `position`: under the head's note
+  nearer the centre, over it nearer the rim), FLAM `technique = Flam` placed 28 ms early, the rimshot's arming
+  `technique = Rimshot` with `position` 1 (the rim alone), a rimshot `technique = Rimshot`, BUZZ ROLL
+  `technique = PressRoll` held for the roll. The drums fighter's notes pass `Play::plain` on its drums' numbers (the
+  kit snaps them as before); the leader's off-beat hats `technique = HatClosed` on 42, or on the fourth beat
+  `technique = HatOpen` on 46 with `mute = Choked` a beat long (opened and closed by the foot).
 - Every note's loudness at its `vel` is the old voice's at that velocity (matched once per voice from 0.1 to 1, in
   the middle of its register), so the balance today's parts were written for stands; only the tone changes with
   `vel`. A real piano's soft notes are much quieter than that: the composition system can be given that range when

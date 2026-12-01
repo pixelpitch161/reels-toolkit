@@ -54,7 +54,7 @@ pub fn row(name: &str, saved: Saved) -> String {
 #[rustfmt::skip]
 pub const LEVELS: &[(&str, f64, f64, f64)] = &[
     ("PIANO", 1.8483, 0.021, 0.010),
-    ("DRUMS", 4.1099, 0.677, 0.019),
+    ("DRUMS", 1.8639, 0.667, 0.023),
     ("VIOLIN", 1.2228, 0.001, 0.264),
     ("BAGPIPES", 2.6176, 0.000, 0.660),
     ("ACCORDION", 3.6649, 0.054, 0.098),
@@ -92,7 +92,7 @@ pub const LEVELS: &[(&str, f64, f64, f64)] = &[
     ("TIMPANI", 2.1958, 0.771, 0.000),
     ("CONTRABASSOON", 1.6637, 0.005, 0.001),
     ("FLUGELHORN", 4.5617, 0.003, 0.006),
-    ("SNARE DRUM", 5.0797, 0.241, 0.353),
+    ("SNARE DRUM", 6.0082, 0.025, 0.353),
     ("OCTOBASS", 6.4414, 0.928, 0.000),
     ("BASS GUITAR", 6.5038, 0.549, 0.003),
 ];

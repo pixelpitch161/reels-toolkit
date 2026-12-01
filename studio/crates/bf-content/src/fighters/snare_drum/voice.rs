@@ -2,10 +2,13 @@
 //! by the note) and a band-passed noise burst for the snare wires rattling under the bottom head; louder is brighter
 //! and rattles longer. A rim shot adds a hard click of the stick on the hoop and a ringing crack; a press roll is a
 //! dense buzz. Made at 48,000 Hz directly; it draws no noise from the shared stream (its noise is seeded by the note).
+//! Under the Composed arrangement the voice and the part play its built instrument instead ([`ENGINE2`]).
 
 use bf_core::dmath::{self, PI};
 use bf_sound::synth;
-use bf_sound::voice::real::Rework;
+use bf_sound::voice::engine2::heads::HeadParts;
+use bf_sound::voice::engine2::space::{Home, Space};
+use bf_sound::voice::engine2::{Instrument, Parts};
 use bf_sound::voice::{PpNoise, Voice};
 
 /// The snare's register: the head is tuned around C5; notes only shade its pitch.
@@ -23,16 +26,36 @@ pub enum Stroke {
     Rim,
 }
 
-/// The Composed arrangement's SNARE DRUM (sound upgrade, stage 3, S1): a drum has no overtones to set, so only the
-/// small differences between its repeated strokes (a hair of pitch, a little level).
-pub const REWORK: Rework = Rework {
-    fill: &[],
-    correction: &[],
-    speak: 0.0,
-    stop: 0.0,
-    keep_shape: false,
-    tail: &[],
+/// Sn8: a 14-inch snare drum, both heads and the air between them, its wires under the far head (the grid's modes in
+/// `SNARE_DRUM.ve2h`, the wires synthesised as the sketch did).
+pub const SN8: HeadParts = HeadParts {
+    name: "Sn8",
+    tables: include_bytes!("../../../data/voices/SNARE_DRUM.ve2h"),
+    drum: 0,
+    wires: true,
+    knock: 0.0,
+    knock_vel: 1.0,
 };
+
+/// The Composed arrangement's SNARE DRUM (Voice Engine 2): built from how it works, from its own grid's modes (Aedan's
+/// pick Sn8: the stick live on the batter head, the head stretching on a hard stroke, the wires rattling as the far
+/// head swings), with every technique a snare drum has, in the sketch's light room
+/// (`docs/studio/voice-engine-2-instruments.md`, "The snare drum and the kit's drums"). Classic keeps the strokes
+/// below.
+pub static ENGINE2: Instrument = Instrument::built(
+    "SNARE DRUM",
+    Parts::Heads(SN8),
+    Space {
+        width: 0.2,
+        tilt: 0.0,
+        home: Some(Home {
+            length: 2.6,
+            under: 14.0,
+            hp: 120.0,
+        }),
+        amp: None,
+    },
+);
 
 /// SNARE DRUM's voice.
 #[derive(Clone, Copy, Debug, Default)]
@@ -51,8 +74,8 @@ impl Voice for SnareDrumVoice {
         REGISTER
     }
 
-    fn rework(&self) -> Option<&'static Rework> {
-        Some(&REWORK)
+    fn engine2(&self) -> Option<&'static Instrument> {
+        Some(&ENGINE2)
     }
 
     fn name(&self) -> &str {

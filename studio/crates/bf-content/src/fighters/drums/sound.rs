@@ -7,17 +7,28 @@
 //! DRUM ROLL ends on a crash and a kick, CRASH CYMBAL is a crash, DOUBLE KICK a whoosh, then the beater's tap an 8th
 //! early and the stomp (kick, thud, crash). It falls apart as the kit collapsing; the stinger is crash, kick and
 //! tom, the solo #28's drum solo, the reassembly a snare roll swelling.
+//!
+//! Under the Composed arrangement every drum is the DRUMS fighter's built kit's (Dk8, Voice Engine 2): the same
+//! notes, snapped to the same drums ([`MusicCtx::note`]); the leader's off-beat hats its hi-hat, struck closed, or open
+//! on the fourth beat's off-beat and closed again by the foot a beat later, at the kit's own balance.
 
 use bf_core::dmath;
+use bf_core::py::round_nd;
 use bf_core::rng::Generator;
 use bf_sound::MusicError;
 use bf_sound::mix::{Mix, Sig};
 use bf_sound::music::{MusicCtx, Samples, event_is_str};
 use bf_sound::synth::{self, THUD_SEED};
 use bf_sound::traits::{Bed, Played, Sound};
+use bf_sound::voice::engine2::play::{Mute, Play, Technique};
 
 /// The name the part's errors carry.
 const H: &str = "DRUMS";
+
+/// A Composed hi-hat's strength (the sketch's groove's on-beat hat), and where the part places it: as its snare
+/// (0.40 at the snare's 0.955), so the kit's own balance holds between them.
+const HAT_VEL: f64 = 0.7;
+const HAT_GAIN: f64 = 0.38;
 
 /// `PIECE`: the kit's pieces as the voice's drums.
 fn piece(pc: &str) -> f64 {
@@ -117,6 +128,33 @@ impl DrumsSound {
         Ok(x.iter().map(|s| s * (0.55 + 0.45 * vel)).collect())
     }
 
+    /// The leader's off-beat hat under Composed: the built kit's hi-hat struck closed, or (`open`) struck open and
+    /// closed by the foot a beat later; `None` under Classic.
+    ///
+    /// # Errors
+    /// As [`MusicCtx::note_played`].
+    fn hat(&self, ctx: &MusicCtx, open: bool) -> Result<Option<Vec<f64>>, MusicError> {
+        let pp = ctx.cfg[self.k].pp.as_str();
+        let Some(inst) = ctx.engine2_of(pp) else {
+            return Ok(None);
+        };
+        let play = if open {
+            Play {
+                technique: Technique::HatOpen,
+                mute: Mute::Choked,
+                ..Play::plain(46.0, round_nd(ctx.show.grid.beat, 3), HAT_VEL)
+            }
+        } else {
+            Play {
+                technique: Technique::HatClosed,
+                ..Play::plain(42.0, 0.1, HAT_VEL)
+            }
+        };
+        Ok(Some(
+            ctx.note_played(pp, &play, round_nd(inst.natural(&play), 2))?.to_vec(),
+        ))
+    }
+
     /// `colour(x, k, t, drive_k)`: `(signal, gain)`.
     fn tone(&self, ctx: &MusicCtx, x: &[f64], t: f64, drive_k: f64) -> Result<(Vec<f64>, f64), MusicError> {
         let (y, g, _) = self.colour(ctx, x, t, drive_k, &self.colour_args())?;
@@ -208,9 +246,13 @@ impl Sound for DrumsSound {
                     if lead > 0.04 {
                         // the leader: off-beat hats
                         let at = tq + beat / 2.0;
-                        mix.place(&bus, &Sig::Mono(synth::hat(0.03, false)), at, 0.10, 0.3);
-                        if pos == 3 {
-                            mix.place(&bus, &Sig::Mono(synth::hat(0.03, true)), at, 0.05, 0.3);
+                        if let Some(x) = self.hat(ctx, pos == 3)? {
+                            mix.place(&bus, &Sig::Mono(x), at, HAT_GAIN, 0.3);
+                        } else {
+                            mix.place(&bus, &Sig::Mono(synth::hat(0.03, false)), at, 0.10, 0.3);
+                            if pos == 3 {
+                                mix.place(&bus, &Sig::Mono(synth::hat(0.03, true)), at, 0.05, 0.3);
+                            }
                         }
                     }
                 }

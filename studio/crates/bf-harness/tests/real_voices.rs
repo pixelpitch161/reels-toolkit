@@ -284,8 +284,8 @@ fn the_bassoons_keys_and_bellows_are_their_own_not_each_other() {
 #[test]
 fn the_drums_and_synth_repeats_differ_and_keep_their_length() {
     // no overtones to set (or, for the synth, no real one to aim at): only the repeats' small differences
-    // BASS DRUM plays on Voice Engine 2 under Composed: `engine2_built.rs`
-    for fighter in ["TIMPANI", "DRUMS", "SNARE DRUM", "SYNTH"] {
+    // BASS DRUM, SNARE DRUM and DRUMS play on Voice Engine 2 under Composed: `engine2_built.rs`
+    for fighter in ["TIMPANI", "SYNTH"] {
         let v = bf_content::fighters::voice(fighter).expect("a voice");
         assert!(v.reworked(), "{fighter}");
         let (lo, hi) = v.register();

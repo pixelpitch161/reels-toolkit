@@ -15,6 +15,8 @@
 //! - [`flute`]: flutes, the flute and the piccolo.
 //! - [`struck`]: struck bodies, the marimba and the bass drum (and the kit's kick); with the kit's cymbals,
 //!   [`cymbal`].
+//! - [`heads`]: two-headed drums from their own grid's modes, the snare drum and the kit's snare and toms; and the
+//!   DRUMS kit, its pieces together.
 //!
 //! Stage 1 rebuilt notes from recordings instead (the recipe engine below); no fighter plays a recipe now, but the
 //! engine stays for a family that wants a measured part:
@@ -46,6 +48,7 @@ pub mod brass_tune;
 pub mod cymbal;
 pub mod eq;
 pub mod flute;
+pub mod heads;
 pub mod organ;
 pub mod piano;
 pub mod pipes;
@@ -61,6 +64,7 @@ pub mod struck;
 use self::bowed::BowedParts;
 use self::brass::BrassParts;
 use self::flute::FluteParts;
+use self::heads::{HeadParts, KitParts};
 use self::organ::OrganParts;
 use self::piano::PianoParts;
 use self::pipes::PipeParts;
@@ -96,6 +100,10 @@ pub enum Parts {
     Flute(FluteParts),
     /// The struck-body engine.
     Struck(StruckParts),
+    /// A two-headed drum from its grid's modes.
+    Heads(HeadParts),
+    /// The drum kit.
+    Kit(KitParts),
 }
 
 impl Parts {
@@ -160,6 +168,8 @@ impl Instrument {
             Parts::Brass(p) => return brass::rings_for(&p, play, LONGEST),
             Parts::Flute(p) => return flute::rings_for(&p, play, LONGEST),
             Parts::Struck(p) => return struck::rings_for(&p, play, LONGEST),
+            Parts::Heads(p) => return heads::rings_for(&p, play, LONGEST),
+            Parts::Kit(p) => return heads::kit_rings_for(&p, play, LONGEST),
             _ => {}
         }
         let set = self.set();
@@ -192,5 +202,7 @@ pub fn play(i: &Instrument, play: &Play, cap: f64, variant: u64) -> Vec<f64> {
         Parts::Brass(p) => brass::note(p, play, len, variant, SRF),
         Parts::Flute(p) => flute::note(p, play, len, variant, SRF),
         Parts::Struck(p) => struck::note(p, play, len, variant, SRF),
+        Parts::Heads(p) => heads::note(p, play, len, variant, SRF),
+        Parts::Kit(p) => heads::kit_note(p, play, len, variant, SRF),
     }
 }

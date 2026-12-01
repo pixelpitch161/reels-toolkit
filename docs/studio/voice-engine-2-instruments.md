@@ -804,3 +804,87 @@ brighter, a seed one take, the same at another rate.
 Nothing recorded ships. The struck bodies are built from the literature's numbers (Rossing; Fletcher and Rossing;
 Bork; Chaigne and Doutaut; Christian et al.); the cymbals' recipe is numbers fitted to CC0 recordings' band energies,
 not the recordings.
+
+## The snare drum and the kit's drums (fighters SNARE DRUM, DRUMS)
+
+One engine for the two-headed drums (`bf-sound/src/voice/engine2/heads.rs`), playing the modes of the drums Aedan
+picked in the bars and drums round 3 (sketch `fd.rs` with `drums3.py` and `round3.py`,
+`/mnt/project-files/ballfight-studio/voice-engine-2/bars3/`), where each drum was simulated point by point on a grid:
+both heads, the air between them, the stick on the batter. Aedan's picks (2026-12-01): Sn8 for the snare drum, Dk8
+for the kit (its snare and three toms here, its kick and cymbals from the struck-body engine and `cymbal.rs`, at the
+Dk8f balance he picked). The timpani's pick (Ti7) is not ported: its kettle's air could not be taken apart into modes
+closely enough (the stage's ledger has the numbers), and TIMPANI keeps its old voice.
+
+### Working parts
+
+- **The drum's own modes.** The grid's update (two heads, the air in the shell between them, how they push each
+  other) was taken apart offline, exactly, into its modes (`export_heads.py` in the stage's scratch): 3109 for a snare,
+  1268 to 2277 for a tom, each a damped resonator with its pitch and decay, how strongly the stick moves it at each
+  named spot, how much of it the two microphones hear, and how much it moves the air under the far head. Kept where
+  they count (about 1800 heard and 2200 to 2800 that meet the stick), in tables compiled in from
+  `bf-content/data/voices/SNARE_DRUM.ve2h` (2.0 MB) and `DRUMS.ve2h` (3.9 MB).
+- **The stick.** A mass on a stiff spring (force rising with how far it presses in, to the power 1.5), landing at the
+  stroke's speed, pressing into the modes under it while they move, and leaving, worked out sample by sample against
+  every mode under 6 kHz (the ones above meet it as one quiet spring). Louder is faster, shorter, brighter.
+- **The head's stretch.** A hard stroke stretches the head; its tension rises with its swing, so every mode sits a
+  little higher while it rings loud, and the stretch pushes back on the stick.
+- **The first 100 ms.** What the kept modes leave out (the rest of the modes and the microphones' own start) is added
+  after each stroke as a short filter on the stick's force, as the grid heard it.
+- **The hand.** A hand on the head (a muffled note, a choke, a dead stroke, the cross-stick's stick) damps each mode by
+  how much of it lies under the hand.
+- **Brushes.** The brush's wire tips land on single points of the head, three every grid step, each point's push heard
+  as the grid heard it; a sweep circles the head.
+- **The wires and the rim (synthesised, as the sketch did).** The snares are band-passed noise whose strength follows
+  how hard the far head swings past them; a rimshot's or cross-stick's rim is a short ringing knock. The toms' stick
+  knock is a 1.5 ms burst of noise over 1.2 to 6 kHz, by how hard the stick hits.
+
+### The picks
+
+| Code | Fighter | The drum | Struck with | Room |
+|---|---|---|---|---|
+| Sn8 | SNARE DRUM | a 14-inch snare drum, both heads and the air between them, synthesised wires | a drumstick | light (2.6 s) |
+| (kit) | DRUMS' snare | Dk8's 14-inch snare, its heads tuned for a rock kit, synthesised wires | a drumstick | the kit's |
+| (kit) | DRUMS' toms | Dk8's 12-, 13- and 16-inch toms (135, 108 and 80 Hz), damped as a real tom, with the stick's knock | a drumstick | the kit's |
+
+### How it is played
+
+Every technique, as the engine plays it (asked for as in `voice-engine-2-playing.md`): strength and accents (the
+stick's speed); ghost notes; where the head is struck (its centre, the usual spot, the middle, near the rim); flams and
+drags (the grace strokes, then the main stroke on the ringing head); rimshots (head and rim at once; the rim alone);
+the cross-stick (the stick laid on the head, its butt clicked on the rim); press, open and single-stroke rolls,
+swelling as asked; the dead stroke; snares off; brush taps and sweeps; muffled, choked and clipped notes; a hand or
+a felt mallet in place of the stick. The kit's pieces are chosen as today (a plain note snaps to the kit's drums; a
+note asked any other way is read by its General MIDI number).
+
+The fighters' own parts under Composed: every SNARE DRUM stroke is the built drum (a paradiddle tap a plain stroke,
+the solo's pitches shading where it lands, FLAM the drum's own flam, the rimshot's arming a stick click on the rim, a
+rimshot head and rim together, BUZZ ROLL a press roll). Every DRUMS drum note is the built kit's, snapped to the same
+drums as before, and the leader's off-beat hi-hat is the kit's own hi-hat (struck closed; on the fourth beat struck
+open and closed by the foot a beat later).
+
+### The built engine (stage 6b)
+
+- One note at a time, at any sample rate: the modes are stepped at the rate asked (their poles mapped to it), the
+  stick's contact worked out at that rate; the wires, rim and brush pushes at twice it, as the sketch's grid.
+- A note's strokes (a flam's grace and main stroke, a roll's strokes) meet the head as it rings; separate notes are
+  each struck on a head at rest and summed.
+- Mono out: the mean of the sketch's two microphones; width and room are the fighter's `Space`.
+- Each repeat (three in turn) draws its own noise and the sketch's small difference in each stroke's speed (4%).
+- Each named spot is one point of the grid chosen so its level and colour are those of the sketch's strokes round it
+  (the sketch moved every stroke a hair, and the grid's level changes a few dB from point to point).
+- Fast enough for a fight: the modes in single precision four at a time, rung a block of 32 samples at a time between
+  strokes (a plain stroke about 50 ms of work, a 2.5 s press roll 0.8 s), and every note cached.
+
+Checked against the sketch: the modes against the grid itself, the same strokes (`drum_proof.py`): Sn8's riff's
+octave bands over 0-30 ms, 30-300 ms and 0.3-2 s after each of its 88 strokes 0.14 dB apart on average (1.42 dB at
+worst), Dk8's snare 0.11 (1.12), the toms 0.28-0.58 (0.72-4.03), decays per octave within 0.3% (toms 5.3%) but the
+snares' 63 Hz octave (17%). The engine against a Python reference of the same algorithm: correlation 1.000000. Each
+riff's octave bands within 2 dB (`bf-harness/tests/engine2_built.rs`, `tests/reference/drum_riffs.txt`). The engine's
+own checks in `heads.rs`: every technique heard and different, louder brighter, the wires only when on, the same drum
+at 44.1 kHz, repeats, odd asks finite, a hand stopping the head, rolls holding and swelling, the centre rounder than
+the edge, the toms' knock, the kit's pieces.
+
+### Licences
+
+Nothing recorded ships. The drums are the sketch's own grid (finite differences; the stick after Hunt and Crossley),
+taken apart into modes; the wires', rim's and knock's synthesis are the sketch's numbers.
