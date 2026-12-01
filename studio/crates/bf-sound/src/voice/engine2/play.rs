@@ -49,7 +49,9 @@ pub struct Play {
     /// Where along a plucked string it is plucked, as a fraction of the sounding string from the bridge (0.5 the
     /// middle): near the bridge is bright and thin (sul ponticello, a harp's près de la table), over the neck round
     /// and soft (sul tasto). None: where the player usually plucks. On a bowed string, where the bow sits, from the
-    /// bridge (0.02 to 0.3): by the bridge glassy and thin, over the fingerboard soft and sweet.
+    /// bridge (0.02 to 0.3): by the bridge glassy and thin, over the fingerboard soft and sweet. On a struck body,
+    /// where it is struck, 0 the centre to 1 the edge: a bar's middle (round, mostly its fundamental) to its end (thin
+    /// and bright), a head's centre (dull, short, no ring of its rippling modes) to its rim (thin, ringing).
     pub position: Option<f64>,
     /// Which string a fretted note is played on, counted as a player numbers them from the chin down, from 0 (a
     /// guitar's low E, a ukulele's high G); none, or a string tuned over the note: the lowest position that has it.
@@ -65,6 +67,47 @@ pub struct Play {
     /// The next note is slurred on from this one: the bow keeps moving (a wind's breath keeps flowing) and the note
     /// hands over to the next instead of stopping (which comes with `slur_from` set to this note's pitch).
     pub tie: bool,
+    /// What a striker strikes with: a marimba's yarn mallets, a timpanist's felt, a kick's beater, a stick, a brush, a
+    /// hand (none asked: the player's usual, as the instrument's pick has it).
+    pub mallet: Option<Mallet>,
+}
+
+/// What a bar, a drum or a cymbal is struck with: from soft and heavy (a long touch that reaches only the low modes,
+/// round and dark) to hard and light (a short touch that rings the high ones too, bright, with a click).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mallet {
+    /// Soft yarn over a rubber core: a fat, round, almost bass-like tone.
+    SoftYarn,
+    /// Medium yarn: the marimba's usual.
+    MediumYarn,
+    /// Hard yarn: a clear, bright knock.
+    HardYarn,
+    /// Rubber or plastic: a xylophone's hard head, bright and clicky.
+    Rubber,
+    /// A timpani's soft (cartwheel) felt: very round.
+    TimpaniSoft,
+    /// A timpani's general felt: the usual.
+    TimpaniGeneral,
+    /// A timpani's hard (staccato) felt: a clearer knock.
+    TimpaniHard,
+    /// A wooden timpani head: the sharpest knock.
+    TimpaniWood,
+    /// A drumstick's tip.
+    Stick,
+    /// A brush: a fan of thin wires landing one after another.
+    Brush,
+    /// A kick pedal's felt beater: a round thud.
+    KickFelt,
+    /// A kick pedal's plastic beater: a thud with a click.
+    KickPlastic,
+    /// A kick pedal's wooden beater: the hardest click.
+    KickWood,
+    /// A concert bass drum's big lambswool mallet: a long, soft, nearly pitched boom.
+    ConcertBass,
+    /// A marching bass drum's hard felt mallet: drier and punchier.
+    MarchingBass,
+    /// The player's hand (or fingers): a very soft, heavy touch, close and dark.
+    Hand,
 }
 
 /// A piano's three pedals.
@@ -96,7 +139,8 @@ impl Pedals {
     };
 }
 
-/// A special way of sounding a note. Later families add their own (pizzicato, flutter tongue, rimshot...).
+/// A special way of sounding a note: each family's own (a plucked string's, a bowed string's, a wind's, a
+/// striker's), an instrument playing another family's as its usual note.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Technique {
     /// As the instrument is usually played (a plucked string: the electric and the bass with a pick, the rest with
@@ -177,6 +221,50 @@ pub enum Technique {
     /// Sung while played: the player hums a note this many semitones from the played one into the instrument (a
     /// flute's "singing": the voice and the tone beat against each other).
     Sung(i8),
+    /// A roll, held as one note for `dur`: single strokes from alternating hands (a marimba's, a timpani's, a concert
+    /// bass drum's, a snare's single-stroke roll), a little uneven; `swell` for its rise or fall, `together` for a
+    /// rolled chord. On a cymbal, soft mallets rolled into a swell.
+    Roll,
+    /// A dead stroke: the mallet (stick, beater) pressed into the bar or the head and left there, a short, choked
+    /// "tock" (a kick's buried beater).
+    DeadStroke,
+    /// A rimshot: the stick hits the head and the rim at once, a loud, cracking shot; with `position` 1, the rim
+    /// alone (a rim click).
+    Rimshot,
+    /// A cross-stick (side stick): the stick laid on the head, its butt clicked on the rim, a woody "tock".
+    CrossStick,
+    /// A press (buzz, closed) roll: each stroke pressed in so the stick bounces several times, a smooth buzz held for
+    /// `dur` (a short note: one buzz stroke); `swell` for its rise and fall.
+    PressRoll,
+    /// An open (double-stroke) roll: each hand two clear strokes, the second a bounce, held for `dur`.
+    OpenRoll,
+    /// A flam: a soft grace stroke from the other hand just before the main one (which lands on the note's time).
+    Flam,
+    /// A drag (ruff): two quick grace strokes, a bounce, just before the main one.
+    Drag,
+    /// A snare drum with its snares thrown off: it sounds like a high tom.
+    SnaresOff,
+    /// A brush tap: a soft, splashy stroke of the brush's wires.
+    BrushTap,
+    /// A brush sweep: the brush drawn round the head, a continuous swish held for `dur`.
+    BrushSweep,
+    /// A hi-hat struck closed: a tight tick.
+    HatClosed,
+    /// A hi-hat struck half open: the two cymbals sizzling and rattling against each other.
+    HatHalf,
+    /// A hi-hat struck open: a ringing wash (closed again by the next hi-hat note, or at `dur` with `Mute::Choked`:
+    /// a bark).
+    HatOpen,
+    /// A hi-hat's foot chick: the pedal claps the two cymbals together.
+    FootChick,
+    /// A hi-hat's foot splash: clapped and let open again, so it rings.
+    FootSplash,
+    /// A ride cymbal's bell: a clear, bell-like ping.
+    Bell,
+    /// A mallet's shaft struck on a bar's edge: a dry click.
+    Shaft,
+    /// A bar bowed at its end (a bass bow on a marimba): a pure, glassy held tone.
+    Bowed,
 }
 
 /// An organ's registration: which stops sound, as bits of [`Stops::MANUAL`] and [`Stops::PEDAL`], and its octave
@@ -322,7 +410,8 @@ pub enum Mute {
     /// Played open.
     Open,
     /// With a mute (brass: its straight mute; a bowed string's con sordino on its bridge) or damped by hand (plucked
-    /// strings).
+    /// strings; a drum's head muffled by a hand, a knee or a cloth as it is struck, short and dark; a timpani's
+    /// étouffé).
     Muted,
     /// Stopped dead at the key's release (a cymbal grabbed, a string choked; a wind's tongue stopping the note).
     Choked,
@@ -393,6 +482,7 @@ impl Play {
             position: None,
             string: None,
             tie: false,
+            mallet: None,
         }
     }
 
@@ -462,6 +552,25 @@ impl Play {
             Technique::WhistleTone => 31,
             Technique::JetWhistle => 32,
             Technique::Sung(n) => 0x200 | u64::from(n as u8),
+            Technique::Roll => 33,
+            Technique::DeadStroke => 34,
+            Technique::Rimshot => 35,
+            Technique::CrossStick => 36,
+            Technique::PressRoll => 37,
+            Technique::OpenRoll => 38,
+            Technique::Flam => 39,
+            Technique::Drag => 40,
+            Technique::SnaresOff => 41,
+            Technique::BrushTap => 42,
+            Technique::BrushSweep => 43,
+            Technique::HatClosed => 44,
+            Technique::HatHalf => 45,
+            Technique::HatOpen => 46,
+            Technique::FootChick => 47,
+            Technique::FootSplash => 48,
+            Technique::Bell => 49,
+            Technique::Shaft => 50,
+            Technique::Bowed => 51,
         });
         match self.stops {
             Some(s) => k.extend([
@@ -490,6 +599,10 @@ impl Play {
             None => k.push(0),
         }
         k.push(u64::from(self.tie));
+        match self.mallet {
+            Some(m) => k.extend([1, m as u64]),
+            None => k.push(0),
+        }
         k
     }
 }
@@ -658,6 +771,30 @@ mod tests {
                 register: Some(Register::One),
                 ..a.clone()
             },
+            Play {
+                technique: Technique::Roll,
+                ..a.clone()
+            },
+            Play {
+                technique: Technique::DeadStroke,
+                ..a.clone()
+            },
+            Play {
+                technique: Technique::HatHalf,
+                ..a.clone()
+            },
+            Play {
+                technique: Technique::Bowed,
+                ..a.clone()
+            },
+            Play {
+                mallet: Some(Mallet::SoftYarn),
+                ..a.clone()
+            },
+            Play {
+                mallet: Some(Mallet::Hand),
+                ..a.clone()
+            },
         ] {
             assert_ne!(other.key(), a.key(), "{other:?}");
         }
@@ -681,6 +818,73 @@ mod tests {
             .key(),
             a.key()
         );
+    }
+
+    #[test]
+    fn every_strikers_way_and_mallet_has_a_key_of_its_own() {
+        let ways = [
+            Technique::Roll,
+            Technique::DeadStroke,
+            Technique::Rimshot,
+            Technique::CrossStick,
+            Technique::PressRoll,
+            Technique::OpenRoll,
+            Technique::Flam,
+            Technique::Drag,
+            Technique::SnaresOff,
+            Technique::BrushTap,
+            Technique::BrushSweep,
+            Technique::HatClosed,
+            Technique::HatHalf,
+            Technique::HatOpen,
+            Technique::FootChick,
+            Technique::FootSplash,
+            Technique::Bell,
+            Technique::Shaft,
+            Technique::Bowed,
+        ];
+        let mallets = [
+            Mallet::SoftYarn,
+            Mallet::MediumYarn,
+            Mallet::HardYarn,
+            Mallet::Rubber,
+            Mallet::TimpaniSoft,
+            Mallet::TimpaniGeneral,
+            Mallet::TimpaniHard,
+            Mallet::TimpaniWood,
+            Mallet::Stick,
+            Mallet::Brush,
+            Mallet::KickFelt,
+            Mallet::KickPlastic,
+            Mallet::KickWood,
+            Mallet::ConcertBass,
+            Mallet::MarchingBass,
+            Mallet::Hand,
+        ];
+        let a = Play::plain(60.0, 0.5, 0.8);
+        let mut keys: Vec<Vec<u64>> = ways
+            .iter()
+            .map(|&technique| Play { technique, ..a.clone() }.key())
+            .chain(mallets.iter().map(|&m| {
+                Play {
+                    mallet: Some(m),
+                    ..a.clone()
+                }
+                .key()
+            }))
+            .collect();
+        keys.push(a.key());
+        keys.push(
+            Play {
+                technique: Technique::Sung(33),
+                ..a.clone()
+            }
+            .key(),
+        );
+        let n = keys.len();
+        keys.sort();
+        keys.dedup();
+        assert_eq!(keys.len(), n);
     }
 
     #[test]

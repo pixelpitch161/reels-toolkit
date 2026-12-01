@@ -39,8 +39,9 @@ The engines work one note at a time at any sample rate, so the same notes could 
 | `stops` | The organ's registration (below). | no | yes; none asked is the grand chorus Aedan picked |
 | `register` | An accordion's register: which banks of reeds sound. | no | no |
 | `expression` | A volume pedal over the note, 0 shut to 1 open, with no new start. | no | the swell box: shut is 24 dB quieter and much darker |
-| `position` | Where a plucked string is plucked, as a part of the string from the bridge (0.5 the middle). | no | no |
+| `position` | Where a plucked string is plucked, as a part of the string from the bridge (0.5 the middle); on a struck bar or head, where it is struck, 0 the centre to 1 the edge. | no | no |
 | `string` | Which string a fretted note is played on, from 0 (a guitar's low E, a ukulele's high G). | no | no |
+| `mallet` | What a bar, a drum or a cymbal is struck with (yarn, felt, a beater, a stick, a brush, the hand); none is the player's usual. | no | no |
 
 The plucked strings take `midi`, `dur`, `vel`, `accent`, `slur_from`, `bend`, `vibrato`, `mute`, `technique`,
 `position` and `string` (below); the rest they leave aside. The bowed strings take those and `swell`, `expression`
@@ -268,6 +269,43 @@ same fields. A wind takes the ones its players have and leaves the rest (a flute
 
 Trills, runs, repeated tonguing, a rip up the natural notes and multiphonics in a row are the composition system's,
 made of single notes.
+
+## The strikers' ways
+
+The bars and drums (MARIMBA, TIMPANI, SNARE DRUM, BASS DRUM and the DRUMS kit) are asked with the same fields. A
+striker takes the ones its players have and leaves the rest (a marimba has no rimshot, a bass drum no snares). A kit's
+drum or cymbal is chosen by its General MIDI number, as today (35 and 36 the kick, 37 a cross-stick, 38 the snare, 40
+a rimshot, 41 and 43 the floor tom, 45 and 47 the low tom, 48 and 50 the high tom, 42 the hi-hat closed, 44 its foot,
+46 open, 49, 52, 55 and 57 a crash, 51 and 59 the ride, 53 its bell); a technique below changes how it is struck.
+
+| Technique | Ask for it with |
+|---|---|
+| A stroke, its strength, an accent | `vel`, `accent`; a ghost note is a very soft `vel` |
+| Mallet, stick, beater, brush, hand | `mallet`: `SoftYarn`, `MediumYarn`, `HardYarn`, `Rubber` (bars); `TimpaniSoft`, `TimpaniGeneral`, `TimpaniHard`, `TimpaniWood`; `Stick`, `Brush`; `KickFelt`, `KickPlastic`, `KickWood`; `ConcertBass` (lambswool), `MarchingBass` (hard felt); `Hand` |
+| Where it is struck | `position`: 0 the centre (a bar's middle, a head's centre) to 1 the edge (a bar's end, near a head's rim) |
+| Roll (single strokes), a rolled chord | `technique = Roll` held for `dur`, `swell` for a crescendo or fade, `together` for the chord's notes |
+| Dead stroke, buried kick | `technique = DeadStroke`: the mallet, stick or beater left on the bar or head |
+| Muffled, étouffé, coperti | `mute = Muted`: a hand, knee or cloth on the head as it is struck |
+| Damped after the stroke, a cymbal grabbed | `mute = Choked`: stopped at the end of `dur` |
+| Pedal glissando (timpani), a roll with a glide | `bend` (with `technique = Roll` for a glissando roll) |
+| Timpani harmonic | `technique = Harmonic(2)`: a finger at the centre as it is struck |
+| Rimshot, rim click | `technique = Rimshot`; with `position` 1, the rim alone |
+| Cross-stick (side stick) | `technique = CrossStick` |
+| Press (buzz) roll, buzz stroke | `technique = PressRoll` held for `dur` (a short note: one buzz stroke), `swell` |
+| Open (double-stroke) roll | `technique = OpenRoll` held for `dur` |
+| Flam, drag (ruff) | `technique = Flam`, `Drag`: the grace strokes before the beat, the main stroke on it |
+| Snares off | `technique = SnaresOff` |
+| Brush tap, brush sweep | `technique = BrushTap`, `BrushSweep` (held for `dur`) |
+| Hi-hat closed, half open, open | `technique = HatClosed`, `HatHalf`, `HatOpen` (an open hat closes at the next hi-hat note) |
+| Foot chick, foot splash | `technique = FootChick`, `FootSplash` |
+| Bark (hi-hat opened and closed) | `technique = HatOpen` with `mute = Choked` |
+| Ride bell | `technique = Bell` |
+| Crash choked | `mute = Choked` |
+| Shaft click (marimba) | `technique = Shaft` |
+| Bowed bar (marimba) | `technique = Bowed` held for `dur` |
+
+Rudiments (paradiddles, ratamacues), fills, four-mallet patterns, heel-toe and double-pedal kicks, cross-sticking
+between drums and a glissando across the bars are the composition system's, made of single notes.
 
 ## What today's parts pass by themselves
 

@@ -377,7 +377,7 @@ fn hand(p: &PluckedParts, t: Technique) -> Hand {
     match t {
         Technique::Picked | Technique::PinchHarmonic => pick,
         Technique::Fingers | Technique::Plucked => fingers,
-        // a bowed string's ways (and a wind's) are the plucked string's own
+        // a bowed string's ways (and a wind's, and a striker's) are the plucked string's own
         Technique::Normal
         | Technique::Harmonic(_)
         | Technique::Arco
@@ -401,7 +401,26 @@ fn hand(p: &PluckedParts, t: Technique) -> Hand {
         | Technique::HalfValve
         | Technique::WhistleTone
         | Technique::JetWhistle
-        | Technique::Sung(_) => {
+        | Technique::Sung(_)
+        | Technique::Roll
+        | Technique::DeadStroke
+        | Technique::Rimshot
+        | Technique::CrossStick
+        | Technique::PressRoll
+        | Technique::OpenRoll
+        | Technique::Flam
+        | Technique::Drag
+        | Technique::SnaresOff
+        | Technique::BrushTap
+        | Technique::BrushSweep
+        | Technique::HatClosed
+        | Technique::HatHalf
+        | Technique::HatOpen
+        | Technique::FootChick
+        | Technique::FootSplash
+        | Technique::Bell
+        | Technique::Shaft
+        | Technique::Bowed => {
             if p.picked {
                 pick
             } else {

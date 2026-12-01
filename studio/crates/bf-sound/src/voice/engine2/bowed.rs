@@ -370,7 +370,7 @@ enum Way {
 /// How `play` is played on `p`.
 fn way(p: &BowedParts, play: &Play) -> Way {
     match play.technique {
-        // the winds' ways are nothing to a string: played as usual
+        // the winds' ways and the strikers' are nothing to a string: played as usual
         Technique::Normal
         | Technique::Breath
         | Technique::BackTongue
@@ -384,14 +384,33 @@ fn way(p: &BowedParts, play: &Play) -> Way {
         | Technique::HalfValve
         | Technique::WhistleTone
         | Technique::JetWhistle
-        | Technique::Sung(_) => {
+        | Technique::Sung(_)
+        | Technique::Roll
+        | Technique::DeadStroke
+        | Technique::Rimshot
+        | Technique::CrossStick
+        | Technique::PressRoll
+        | Technique::OpenRoll
+        | Technique::Flam
+        | Technique::Drag
+        | Technique::SnaresOff
+        | Technique::BrushTap
+        | Technique::BrushSweep
+        | Technique::HatClosed
+        | Technique::HatHalf
+        | Technique::HatOpen
+        | Technique::FootChick
+        | Technique::FootSplash
+        | Technique::Bell
+        | Technique::Shaft => {
             if p.bass && play.dur < SHORT && !play.tie && play.slur_from.is_none() {
                 Way::Plucked(Pluck::Finger)
             } else {
                 Way::Bowed(Stroke::Drawn)
             }
         }
-        Technique::Arco | Technique::Martele => Way::Bowed(Stroke::Drawn),
+        // a bar's bow is a string's
+        Technique::Arco | Technique::Martele | Technique::Bowed => Way::Bowed(Stroke::Drawn),
         Technique::Spiccato => Way::Bowed(Stroke::Bounced),
         Technique::Tremolo => Way::Bowed(Stroke::Tremolo),
         Technique::ColLegnoTratto => Way::Bowed(Stroke::Wood),
