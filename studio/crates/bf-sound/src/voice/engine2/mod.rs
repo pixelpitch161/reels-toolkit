@@ -13,6 +13,8 @@
 //! - [`brass`] (with its players' ears, [`brass_tune`]): brass, the trumpet, the cornet, the flugelhorn, the horn,
 //!   the mellophone, the trombone, the euphonium, the tuba and the sousaphone.
 //! - [`flute`]: flutes, the flute and the piccolo.
+//! - [`struck`]: struck bodies, the marimba and the bass drum (and the kit's kick); with the kit's cymbals,
+//!   [`cymbal`].
 //!
 //! Stage 1 rebuilt notes from recordings instead (the recipe engine below); no fighter plays a recipe now, but the
 //! engine stays for a family that wants a measured part:
@@ -41,6 +43,7 @@ pub mod body;
 pub mod bowed;
 pub mod brass;
 pub mod brass_tune;
+pub mod cymbal;
 pub mod eq;
 pub mod flute;
 pub mod organ;
@@ -53,6 +56,7 @@ pub mod recipe;
 pub mod reed;
 pub mod space;
 pub mod strings;
+pub mod struck;
 
 use self::bowed::BowedParts;
 use self::brass::BrassParts;
@@ -66,6 +70,7 @@ use self::recipe::RecipeSet;
 use self::reed::ReedParts;
 use self::space::Space;
 use self::strings::StringsParts;
+use self::struck::StruckParts;
 use crate::SRF;
 
 /// Which engine an instrument plays on, with its settings.
@@ -89,6 +94,8 @@ pub enum Parts {
     Brass(BrassParts),
     /// The flute engine.
     Flute(FluteParts),
+    /// The struck-body engine.
+    Struck(StruckParts),
 }
 
 impl Parts {
@@ -152,6 +159,7 @@ impl Instrument {
             Parts::Reed(p) => return reed::rings_for(&p, play, LONGEST),
             Parts::Brass(p) => return brass::rings_for(&p, play, LONGEST),
             Parts::Flute(p) => return flute::rings_for(&p, play, LONGEST),
+            Parts::Struck(p) => return struck::rings_for(&p, play, LONGEST),
             _ => {}
         }
         let set = self.set();
@@ -183,5 +191,6 @@ pub fn play(i: &Instrument, play: &Play, cap: f64, variant: u64) -> Vec<f64> {
         Parts::Reed(p) => reed::note(p, play, len, variant, SRF),
         Parts::Brass(p) => brass::note(p, play, len, variant, SRF),
         Parts::Flute(p) => flute::note(p, play, len, variant, SRF),
+        Parts::Struck(p) => struck::note(p, play, len, variant, SRF),
     }
 }

@@ -9,7 +9,10 @@
 //!
 //! Every stroke is its voice's (`voice::bd_hit`, `voice::bd_roll`), resampled and brought to the series' level
 //! (`M.inst_gain`), and kept by `(note, velocity, boom, length)` / `(note, length, velocity)` as the Python part keeps
-//! them: two calls that differ only past the kept decimals share the first one's samples.
+//! them: two calls that differ only past the kept decimals share the first one's samples. Under the Composed
+//! arrangement every stroke is the BASS DRUM's built instrument's (Bd3, Voice Engine 2, [`MusicCtx::note_played`]): a
+//! hit damped at its length, a BOOM an open stroke accented from velocity 0.9 up, a roll its two mallets' roll swelling
+//! into a BOOM.
 //!
 //! What the Python part reads off its look (`M.P.LOOKS[k].SEGS`, `.DROLLS`, `.CANNONS`) it gets here from the
 //! recording's events (`state.rs`). The pit's timpani and marimba double the hymn only when the bed has both
@@ -27,17 +30,21 @@ use bf_sound::mix::{Mix, Sig};
 use bf_sound::music::{ColourArgs, MusicCtx, MusicError, Thinner, noise_seed, thunder};
 use bf_sound::synth::{self, clip};
 use bf_sound::traits::{Bed, Played, Sound};
+use bf_sound::voice::engine2::play::{Mute, Play, Swell, Technique};
 use bf_sound::voice::pp;
-use bf_sound::voice::real::{self, Repeats};
 
 use super::state::{self, Seg};
-use super::voice::{REWORK, bd_hit, bd_roll};
+use super::voice::{bd_hit, bd_roll};
 
 /// The name the part's errors carry.
 const H: &str = "BASS DRUM";
 
 /// `HYMN`: "God Save the Tsar!", its opening, scale degrees 5 6 6 5 3 as semitones over the tonic.
 pub const HYMN: [i32; 5] = [7, 9, 9, 7, 4];
+
+/// A Composed roll's swell: its strokes from this much of its velocity to this much (the voice's roll's, before
+/// its BOOM).
+const ROLL_SWELL: (f64, f64) = (0.38, 0.8);
 
 /// The bell's partials: `(ratio, amplitude, decay)`.
 const BELL: [(f64, f64, f64); 8] = [
@@ -65,8 +72,6 @@ fn bits(x: f64) -> u64 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Key {
     Hit(i32, u64, bool, u64),
-    /// A Composed stroke: [`Key::Hit`]'s numbers and which of its repeats ([`Repeats`]).
-    Real(i32, u64, bool, u64, u64),
     Roll(i32, u64, u64),
     Bell(i32),
 }
@@ -110,8 +115,6 @@ pub struct BassDrumSound {
     k: usize,
     /// `self._c`: the strokes made so far.
     cache: Mutex<BTreeMap<Key, Arc<[f64]>>>,
-    /// How often each Composed stroke has been asked for (its repeats take turns among a few variants).
-    repeats: Repeats,
 }
 
 impl BassDrumSound {
@@ -120,7 +123,6 @@ impl BassDrumSound {
         BassDrumSound {
             k,
             cache: Mutex::new(BTreeMap::new()),
-            repeats: Repeats::default(),
         }
     }
 
@@ -150,8 +152,7 @@ impl BassDrumSound {
 
     /// `hit(m, vel=0.75, boom=False, dur=0.2)`: one stroke of its voice, at 48 kHz and the series' level:
     /// `_resample(bd_hit(midi_hz(int(m)), vel, boom=boom, dur=None if boom else dur)) * g0`. Under the Composed
-    /// arrangement a stroke's repeats take turns among a few small variants ([`REWORK`], sound upgrade, stage 3);
-    /// under Classic it is the kit's, to the sample.
+    /// arrangement the stroke of its built instrument ([`Self::built`]); under Classic it is the kit's, to the sample.
     ///
     /// # Errors
     /// An argument is not a number; the voice's level cannot be measured.
@@ -164,14 +165,24 @@ impl BassDrumSound {
         }
         // self.g0: the level `made` measured (the context keeps it)
         let g0 = ctx.inst_gain(&ctx.cfg[self.k].pp)?;
-        let (v, d) = (bits(round_nd(vel, 2)), bits(round_nd(dur, 3)));
-        let composed = ctx.composed_on();
-        let (key, variant) = if composed {
-            let variant = self.repeats.next(&[m as u64, v, u64::from(boom), d]);
-            (Key::Real(m, v, boom, d, variant), variant)
-        } else {
-            (Key::Hit(m, v, boom, d), 0)
-        };
+        if ctx.engine2_of(&ctx.cfg[self.k].pp).is_some() {
+            let play = if boom {
+                // the BOOM: an open stroke, accented as it nears full strength (the round's boom at 1, its cannons
+                // at 0.9 plain)
+                Play {
+                    accent: ((vel - 0.9) * 10.0).clamp(0.0, 1.0),
+                    ..Play::plain(f64::from(m), 0.2, round_nd(vel, 2))
+                }
+            } else {
+                // a tap: damped by the hand when its length is up
+                Play {
+                    mute: Mute::Choked,
+                    ..Play::plain(f64::from(m), round_nd(dur, 3), round_nd(vel, 2))
+                }
+            };
+            return self.built(ctx, &play);
+        }
+        let key = Key::Hit(m, bits(round_nd(vel, 2)), boom, bits(round_nd(dur, 3)));
         self.kept(key, || {
             let x = bd_hit(
                 pp::midi_hz(f64::from(m)),
@@ -180,18 +191,28 @@ impl BassDrumSound {
                 0,
                 if boom { None } else { Some(dur) },
             );
-            let x = pp::to_48k(&x);
-            let x = if composed {
-                real::rework(&x, f64::from(m), dur, bf_sound::SRF, &REWORK, variant)
-            } else {
-                x
-            };
-            x.iter().map(|v| v * g0).collect()
+            pp::to_48k(&x).iter().map(|v| v * g0).collect()
         })
     }
 
+    /// A stroke of the BASS DRUM's built instrument (Bd3) played `play`'s way, as long as it rings, at the series'
+    /// level and at the level its own stroke has at that velocity ([`MusicCtx::note_played`]), its repeats taking
+    /// turns.
+    ///
+    /// # Errors
+    /// As [`MusicCtx::note_played`]; the part's voice has no built instrument (Classic).
+    fn built(&self, ctx: &MusicCtx, play: &Play) -> Result<Arc<[f64]>, MusicError> {
+        let pp = &ctx.cfg[self.k].pp;
+        let inst = ctx
+            .engine2_of(pp)
+            .ok_or_else(|| MusicError::new(H, "a built stroke asked for without the built instrument"))?;
+        ctx.note_played(pp, play, round_nd(inst.natural(play), 2))
+    }
+
     /// `roll(m, dur, vel=0.8)`: a roll of its voice at the episode's tempo, at 48 kHz and the series' level:
-    /// `_resample(bd_roll(midi_hz(int(m)), dur, vel, bpm=T.BPM)) * g0`.
+    /// `_resample(bd_roll(midi_hz(int(m)), dur, vel, bpm=T.BPM)) * g0`. Under the Composed arrangement its built
+    /// instrument's roll ([`Technique::Roll`], two mallets at its own pace) held `dur`, swelling as the voice's does
+    /// (its strokes from 0.38 to 0.8 of `vel`), into a BOOM at its end (`vel` x 1.05).
     ///
     /// # Errors
     /// An argument is not a number, or `dur` so far below zero that the roll has no samples; the voice's level
@@ -202,6 +223,29 @@ impl BassDrumSound {
             return Err(MusicError::new(H, format!("no roll of {dur} s at velocity {vel}")));
         }
         let g0 = ctx.inst_gain(&ctx.cfg[self.k].pp)?;
+        if ctx.engine2_of(&ctx.cfg[self.k].pp).is_some() {
+            let dur = round_nd(dur, 3);
+            let play = Play {
+                technique: Technique::Roll,
+                swell: Some(Swell {
+                    from: ROLL_SWELL.0,
+                    to: ROLL_SWELL.1,
+                    over: dur.max(0.0),
+                }),
+                ..Play::plain(f64::from(m), dur, round_nd(vel, 2))
+            };
+            let roll = self.built(ctx, &play)?;
+            let boom = self.hit(ctx, f64::from(m), py_min(1.0, vel * 1.05), true, 0.2)?;
+            let at = (dur.max(0.0) * SRF) as usize;
+            let mut x = roll.to_vec();
+            if x.len() < at + boom.len() {
+                x.resize(at + boom.len(), 0.0);
+            }
+            for (o, b) in x[at..].iter_mut().zip(boom.iter()) {
+                *o += b;
+            }
+            return Ok(x.into());
+        }
         let bpm = ctx.show.grid.bpm;
         let key = Key::Roll(m, bits(round_nd(dur, 3)), bits(round_nd(vel, 2)));
         self.kept(key, || {

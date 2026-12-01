@@ -721,7 +721,6 @@ fn rivals(fighter: &str) -> &'static [&'static str] {
         "MELLOPHONE" => &["trumpet", "trombone", "alto sax"],
         "BASSOON" | "CONTRABASSOON" => &["bari sax", "clarinet", "tuba", "french horn"],
         "ACCORDION" => &["church organ", "drawbar organ", "oboe", "bagpipe"],
-        "MARIMBA" => &["piano", "harp", "timpani"],
         _ => &[],
     }
 }

@@ -720,3 +720,87 @@ mutes quieter and shaped, the hand darker, joins without a click, repeats, untri
 
 Nothing recorded ships. Literature numbers (input impedances, lip and jet models) set the parts; no recording was
 fitted.
+
+## The marimba and the bass drum (fighters MARIMBA, BASS DRUM), and the kit's cymbals
+
+One engine for the struck bodies (`bf-sound/src/voice/engine2/struck.rs`), built from how a struck bar and a struck
+drum work and tuned by ear in the bars and drums round (sketch `bd.rs` with `bars.py`, `round1.py` and `briffs.py`,
+`/mnt/project-files/ballfight-studio/voice-engine-2/bars1/`; round 2's `bd2.rs` plays the same with its fixes off).
+Aedan's picks (2026-11-27, kept in round 2): Ma1 and Bd3. The DRUMS kit's kick (Bd3 on the rock kit's drum) and its
+cymbals (`cymbal.rs`, the lead's second fix of Dk8's: `bars3fix2/sketches/synth_v2.py`) are here for the kit to
+call; the kit itself, with its snare and toms, is wired with the timpani and the snare drum.
+
+### Working parts
+
+- **The body.** A set of its own ways of vibrating (modes), each a damped resonator stepped exactly (zero-order hold)
+  sample by sample: its pitch, how long it rings, how much it moves where it is struck and how well it sends sound
+  out. A tuned bar has four bending ways (1 : 4 : 10 : about 18 of its note, the bar's arch tuning the first three)
+  and two twisting ways; a drum has its two heads' (m, n) ways, the batter's and the far head's, joined by the air in
+  the shell.
+- **The mallet.** A mass on a soft nonlinear spring (Hunt and Crossley): it hits at a speed, presses in while the
+  body moves under it, and leaves (worked out eight times a sample while it touches). How soft it is and how hard it
+  is played set how long it touches, so which modes it reaches: louder is brighter. Where it lands sets which modes
+  ring: a bar's middle leaves out its second way, its node the first; a head's centre leaves out its rippling ways.
+- **The marimba's tube.** A quarter-wave tube under each bar, tuned to it, driven by the bar and taking its energy:
+  the bloom just after the stroke, and the low bars' long ring.
+- **The drum's heads.** The head's tension rises with its swing after a hard stroke, so the pitch drops as it settles
+  (the kick's "doom"); the bass drum is retuned for each note by a soft test stroke on the same drum, so its boom
+  lands on the note.
+- **The cymbals.** Each cymbal is one source: its own set of unrelated tones (no two closer than 0.6%), the same on
+  both sides, a little noise that differs between the sides, the hi-hat's six classic squares, the ride's ping or
+  bell; split into octave bands (125 Hz to 16 kHz), each band shaped by its own level over time (four levels, at 4 ms,
+  0.1 s, 0.8 s and 2.5 s, straight lines in dB between them, fitted so each band's energy over the hit's first 30 ms,
+  0.3 s, 1.5 s and 3.5 s is a recorded cymbal's). Louder is brighter.
+
+### The picks
+
+| Code | Fighter | The body | Struck with | Room |
+|---|---|---|---|---|
+| Ma1 | MARIMBA | concert rosewood bars with their tubes, a bar at 262 Hz ringing 1.3 s, longer down the keyboard (to 5 s) | medium yarn, graduated as marimbists choose them (softer on the low bars, harder up high) | light (2.6 s), low bars a little left, high ones right |
+| Bd3 | BASS DRUM | a damped kick drum: a short boom (0.22 s), its high ways shorter still | a plastic beater a little off the centre, a big pitch drop on hard hits | the smaller room (2.0 s) |
+| (kit) | DRUMS' kick | Bd3 on the rock kit's 22-inch drum, tuned to 52.94 Hz (not retuned per note) | its plastic beater | the kit's |
+| (kit) | DRUMS' cymbals | the hi-hat (closed, foot, half, open, splash), the ride (bow, bell), the crash | sticks, the foot | the kit's |
+
+### How it is played
+
+Every technique, as the engine plays it (asked for as in `voice-engine-2-playing.md`): strength and accents (the
+mallet's speed); where it is struck (the bar's middle to its end, the head's centre to near the rim); the mallet
+(yarns, rubber, timpani mallets, sticks, brushes, kick beaters, a lambswool or hard felt bass drum mallet, the hand);
+rolls (two mallets alternating, a hair uneven, swelling as asked); dead strokes (the mallet pressed into the bar, the
+beater buried in the head); muffled, choked and clipped notes; on the marimba the shaft click (the mallet's rattan
+shaft on the bar's edge) and the bowed bar (a bass bow on the bar's end: a pure held tone); on the bass drum
+rimshots and cross-sticks on its wooden hoop, flams, drags, press and open rolls and the brushes (the snare drum's
+ways, for a kit). The cymbals: the hi-hat's states, the open hat closed by the next hi-hat note, the bark, the ride's
+bow and bell, the crash and the crash grabbed. Four-mallet chords are notes at once (`together`); rudiments, fills,
+glissandos across the bars and double-pedal kicks are the composition system's, made of single notes.
+
+The fighters' own parts under Composed: every marimba stroke is the built bar, ringing as long as it rings; TREMOLO is
+the bar's own roll on the line's note and on its fifth; DEAD STROKE's pin a dead stroke; a long solo note is struck and
+rolled. Every bass drum stroke is the built drum: its kicks damped at their length, its BOOMs open strokes accented as
+they near full strength, its rolls the drum's own two-mallet roll swelling into a BOOM.
+
+### The built engine (stage 6a)
+
+- One note at a time, at any sample rate: the bar's or the drum's modes are stepped at the sample rate asked; the
+  bass drum's test stroke and pitch reading are made at that rate too, so at 44.1 kHz it lands on the note within
+  3 cents of 48 kHz.
+- Mono out: the sketch's left and right over two; its placing of each bar left or right by pitch is the voice's own
+  lean (the marimba: tilt 0.3, width 0.2; the bass drum: width 0.3, the sketch's).
+- Each repeat of a note (three in turn) is the sketch's note of that number in a riff: the same draw of its parts.
+- The cymbals draw numpy's numbers (the same generator), so a seed's hit is the sketch's hit.
+
+Checked against the sketch: each pick's riff of the round, every note as the sketch's of its number, correlation
+1.000000 (Ma1 relative error 1e-15, Bd3 3e-8, the kit's kick 3e-8); each riff's octave bands within 2 dB
+(`bf-harness/tests/engine2_built.rs`, `tests/reference/struck_riffs.txt`). The cymbals against `synth_v2.py` on the
+same seeds: correlation 0.99999, octave bands over time within 0.16 dB. Each has its own checks in `struck.rs` and
+`cymbal.rs`: in tune, the bar's middle and node, rolls holding and swelling, dead strokes, chokes and clips stopping
+the note, the bowed bar's fundamental, the drum in tune at two rates, a hard kick starting higher, the kit's kick at
+its own pitch, muffled and buried kicks shorter, every technique and mallet heard, odd asks finite, a note no longer
+than its length says, repeats; a cymbal finite, on its side, as long as its kind, choked without a click, louder
+brighter, a seed one take, the same at another rate.
+
+### Licences
+
+Nothing recorded ships. The struck bodies are built from the literature's numbers (Rossing; Fletcher and Rossing;
+Bork; Chaigne and Doutaut; Christian et al.); the cymbals' recipe is numbers fitted to CC0 recordings' band energies,
+not the recordings.
