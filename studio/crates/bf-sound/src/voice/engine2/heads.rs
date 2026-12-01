@@ -1938,7 +1938,12 @@ mod tests {
     fn differs(a: &[f64], b: &[f64]) -> f64 {
         let n = a.len().max(b.len());
         let at = |x: &[f64], i: usize| x.get(i).copied().unwrap_or(0.0);
-        let d: f64 = (0..n).map(|i| (at(a, i) - at(b, i)).powi(2)).sum();
+        let d: f64 = (0..n)
+            .map(|i| {
+                let e = at(a, i) - at(b, i);
+                e * e
+            })
+            .sum();
         let e: f64 = a.iter().map(|v| v * v).sum();
         (d / e.max(1e-30)).sqrt()
     }
