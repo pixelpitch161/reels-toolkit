@@ -2,8 +2,10 @@
 //! cellos driving the eighths, the heartbeat kick and the timpani, the clock ticking, and the church bell tolling
 //! the chord when the fight turns grim.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only};
 use bf_sound::music::layers::{ArrangementTable, CLAP, CRASH, Cue, KICK, Layer, LayerKind, LayeredBed, SHAKER, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 
 use super::{AAH, THEME, bell, cello, choir, drone, heart, roll, tick, timp};
@@ -108,7 +110,20 @@ pub static GROOVE: Groove = Groove {
         ("strings", 6.0),
     ],
     lows: &["drone", "drums"],
+    room: Some(BandRoom {
+        home: band::CHURCH,
+        buses: &["choir", "drone", "strings", "bell"],
+    }),
     ..STRAIGHT
+};
+
+/// The cellos layer through the cello's voice under Composed (Voice Engine 2, stage 7).
+const E2_CELLOS: band::Part = band::Part {
+    voice: band::CELLO,
+    players: band::STRINGS,
+    ring: 0.2,
+    level: 0.203,
+    how: band::How::Spiccato,
 };
 
 /// The layers, on the classic bed's instruments and buses.
@@ -136,7 +151,7 @@ pub fn layers() -> Vec<Layer> {
             "cellos",
             LayerKind::Bass,
             "strings",
-            |_, m, d, v| cello(m, d.min(0.22), v),
+            |ctx, m, d, v| band::play(ctx, &E2_CELLOS, &[m], d.min(0.22), v, || cello(m, d.min(0.22), v)),
             0.08,
             0.0,
             (38, 50),

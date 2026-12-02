@@ -30,7 +30,7 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[CELLO],
+    voices: &[CELLO, crate::themes::band::CONTRABASS],
     own_voice: super::no_own_voice,
     classic: |_| Ok(Box::new(OrchestralDrillClassic::new())),
     composed: Some(layers::composed),

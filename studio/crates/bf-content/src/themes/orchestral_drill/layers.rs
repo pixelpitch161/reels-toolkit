@@ -5,6 +5,8 @@
 //! section. The fight rides the 808 under cello stabs; a desperation move strips to the contrabasses and the 808;
 //! the final exchange adds the cello ostinato; the victory leaves the strings and a light kit under the solo.
 
+use crate::themes::band;
+use bf_sound::polish::BandRoom;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -110,8 +112,20 @@ pub static GROOVE: Groove = Groove {
     mix: &[("bass808", -2.5), ("drums", -2.5), ("cellos", 9.5)],
     lift: &[("cellos", 12)],
     lows: &["bass808"],
-    room: None,
+    room: Some(BandRoom {
+        home: band::HALL,
+        buses: &["cellos", "basses"],
+    }),
     rigs: &[],
+};
+
+/// The basses through the contrabass's voice, a section, under Composed (Voice Engine 2, stage 7).
+const E2_BASSES: band::Part = band::Part {
+    voice: band::CONTRABASS,
+    players: band::STRINGS,
+    ring: 0.25,
+    level: 0.366,
+    how: band::How::Arco,
 };
 
 /// The layers.
@@ -139,7 +153,11 @@ pub fn layers() -> Vec<Layer> {
                 .to_vec())
         })
     };
-    let basses = sound(|_, m, dur| Ok(contrabass(m, dur, 0.8)));
+    let basses = band::instrument(|ctx, m, dur, v| {
+        band::play(ctx, &E2_BASSES, &[m], dur, v, || {
+            band::times(contrabass(m, dur, 0.8), v)
+        })
+    });
     vec![
         layer("kit", LayerKind::Drums, kit, "drums", 1.0, 0.0, (0, 0)),
         layer("sub", LayerKind::Bass, sub, "bass808", 0.6, 0.0, (36, 47)),

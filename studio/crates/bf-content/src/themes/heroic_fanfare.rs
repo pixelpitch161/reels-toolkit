@@ -3,8 +3,10 @@
 //! arrangements are layered beds over the Studio themes' [frame](super::fresh): the Classic one a plain cut of
 //! the Composed one, with no story cues.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CRASH, Cue, HAT, KICK, Layer, LayerKind, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 use bf_sound::traits::Bed;
 
@@ -23,7 +25,12 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[
+        crate::themes::band::CONTRABASS,
+        crate::themes::band::VIOLIN,
+        crate::themes::band::HORN,
+        crate::themes::band::TRUMPET,
+    ],
     own_voice: super::no_own_voice,
     classic: |_| classic(),
     composed: Some(|_, c, s| composed(c, s)),
@@ -201,7 +208,47 @@ pub static GROOVE: Groove = Groove {
     ],
     mix: &[("brass", 1.0), ("strings", 2.0), ("timp", -1.0)],
     lows: &["timp"],
+    room: Some(BandRoom {
+        home: band::HALL,
+        buses: &["low", "strings", "horns", "brass"],
+    }),
     ..STRAIGHT
+};
+
+/// The bass layer through the contrabass's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::CONTRABASS,
+    players: band::STRINGS,
+    ring: 0.25,
+    level: 0.319,
+    how: band::How::Arco,
+};
+
+/// The strings layer through the violin's voice under Composed (Voice Engine 2, stage 7).
+const E2_STRINGS: band::Part = band::Part {
+    voice: band::VIOLIN,
+    players: band::STRINGS,
+    ring: 0.2,
+    level: 0.632,
+    how: band::How::Spiccato,
+};
+
+/// The horns layer through the horn's voice under Composed (Voice Engine 2, stage 7).
+const E2_HORNS: band::Part = band::Part {
+    voice: band::HORN,
+    players: band::BRASS,
+    ring: 0.25,
+    level: 2.25,
+    how: band::How::Plain,
+};
+
+/// The chords layer through the trumpet's voice under Composed (Voice Engine 2, stage 7).
+const E2_CHORDS: band::Part = band::Part {
+    voice: band::TRUMPET,
+    players: band::BRASS,
+    ring: 0.15,
+    level: 1.0,
+    how: band::How::Plain,
 };
 
 /// The layers.
@@ -235,7 +282,7 @@ pub fn layers() -> Vec<Layer> {
             "bass",
             LayerKind::Bass,
             "low",
-            |_, m, d, v| strings_low(m, d.min(1.5), v),
+            |ctx, m, d, v| band::play(ctx, &E2_BASS, &[m], d.min(1.5), v, || strings_low(m, d.min(1.5), v)),
             0.4,
             0.0,
             (34, 46),
@@ -244,7 +291,11 @@ pub fn layers() -> Vec<Layer> {
             "strings",
             LayerKind::Arp,
             "strings",
-            |_, m, d, v| scaled(strng(m, d.min(0.2), 2600.0, 0.004, 0.02), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_STRINGS, &[m], d.min(0.2), v, || {
+                    scaled(strng(m, d.min(0.2), 2600.0, 0.004, 0.02), v)
+                })
+            },
             0.18,
             0.25,
             (62, 77),
@@ -253,7 +304,11 @@ pub fn layers() -> Vec<Layer> {
             "horns",
             LayerKind::Pad,
             "horns",
-            |_, m, d, v| scaled(horn_pad(&[m], d.min(3.0)), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_HORNS, &[m], d.min(3.0), v, || {
+                    scaled(horn_pad(&[m], d.min(3.0)), v)
+                })
+            },
             0.06,
             -0.15,
             (53, 65),
@@ -262,7 +317,11 @@ pub fn layers() -> Vec<Layer> {
             "chords",
             LayerKind::Comp,
             "brass",
-            |_, m, d, v| scaled(brass(&[m], d.clamp(0.15, 0.4), 0.015, 2200.0, 0.8), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_CHORDS, &[m], d.clamp(0.15, 0.4), v, || {
+                    scaled(brass(&[m], d.clamp(0.15, 0.4), 0.015, 2200.0, 0.8), v)
+                })
+            },
             0.12,
             0.1,
             (58, 72),

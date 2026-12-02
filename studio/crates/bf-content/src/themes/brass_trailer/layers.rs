@@ -2,10 +2,12 @@
 //! downbeats, trailer ticks, the high string tremolo and the dark pad, and the braam with its sub held under the
 //! final exchange and the build.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{
     ArrangementTable, CLAP, CRASH, Cue, HAT, KICK, Layer, LayerKind, LayeredBed, SHAKER, SNARE,
 };
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 
 use super::{BRAAM_SWELL, THEME, braam, pad, strings_low, sub, taiko, tick, tremolo};
@@ -105,7 +107,38 @@ pub static GROOVE: Groove = Groove {
     mix: &[("strings", 12.0), ("pad", 12.0), ("tremolo", 12.0)],
     lift: &[("low", 12)],
     lows: &["taiko", "braam"],
+    room: Some(BandRoom {
+        home: band::HALL,
+        buses: &["strings", "pad", "tremolo", "braam"],
+    }),
     ..STRAIGHT
+};
+
+/// The low layer through the cello's voice under Composed (Voice Engine 2, stage 7).
+const E2_LOW: band::Part = band::Part {
+    voice: band::CELLO,
+    players: band::STRINGS,
+    ring: 0.2,
+    level: 0.243,
+    how: band::How::Spiccato,
+};
+
+/// The pad layer through the cello's voice under Composed (Voice Engine 2, stage 7).
+const E2_PAD: band::Part = band::Part {
+    voice: band::CELLO,
+    players: band::STRINGS,
+    ring: 0.3,
+    level: 0.59,
+    how: band::How::Plain,
+};
+
+/// The tremolo layer through the violin's voice under Composed (Voice Engine 2, stage 7).
+const E2_TREMOLO: band::Part = band::Part {
+    voice: band::VIOLIN,
+    players: band::STRINGS,
+    ring: 0.3,
+    level: 0.356,
+    how: band::How::Tremolo,
 };
 
 /// The layers, on the classic bed's instruments and buses.
@@ -115,7 +148,7 @@ pub fn layers() -> Vec<Layer> {
             "low",
             LayerKind::Bass,
             "strings",
-            |_, m, d, v| strings_low(m, d.min(0.25), v),
+            |ctx, m, d, v| band::play(ctx, &E2_LOW, &[m], d.min(0.25), v, || strings_low(m, d.min(0.25), v)),
             0.132,
             0.0,
             (38, 50),
@@ -150,7 +183,7 @@ pub fn layers() -> Vec<Layer> {
             "pad",
             LayerKind::Pad,
             "pad",
-            |_, m, d, v| scaled(pad(&[m], d), v),
+            |ctx, m, d, v| band::play(ctx, &E2_PAD, &[m], d, v, || scaled(pad(&[m], d), v)),
             0.04,
             0.0,
             (50, 65),
@@ -159,7 +192,7 @@ pub fn layers() -> Vec<Layer> {
             "tremolo",
             LayerKind::Pad,
             "tremolo",
-            |_, m, d, v| scaled(tremolo(&[m], d, 0.3), v),
+            |ctx, m, d, v| band::play(ctx, &E2_TREMOLO, &[m], d, v, || scaled(tremolo(&[m], d, 0.3), v)),
             0.023,
             0.0,
             (69, 84),
