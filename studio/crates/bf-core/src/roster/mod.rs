@@ -27,6 +27,7 @@ pub use kinds::pick::PickCfg;
 pub use kinds::plunger::PlungerCfg;
 pub use kinds::sticks::SticksCfg;
 pub use kinds::swarm::SwarmCfg;
+pub use kinds::triad::TriadCfg;
 pub use kinds::{
     anchor::AnchorCfg, combo::ComboCfg, crowd::CrowdCfg, drill::DrillCfg, echo::EchoCfg, grapple::GrappleCfg,
     jump::JumpCfg, kettles::KettlesCfg, lightning::LightningCfg, line::LineCfg, mallets::MalletsCfg, mortar::MortarCfg,
@@ -140,7 +141,7 @@ pub const OLDER_ABILITY_KINDS: [(&str, bool); 9] = [
 
 /// The weapon kinds of the fighters made from scratch in the Studio (no Python kit reference), each with its module's
 /// `PORTED`, as [`OLDER_WEAPON_KINDS`].
-pub const NEW_WEAPON_KINDS: [(&str, bool); 11] = [
+pub const NEW_WEAPON_KINDS: [(&str, bool); 12] = [
     ("plunger", kinds::plunger::PORTED),
     ("mallets", kinds::mallets::PORTED),
     ("swarm", kinds::swarm::PORTED),
@@ -152,10 +153,11 @@ pub const NEW_WEAPON_KINDS: [(&str, bool); 11] = [
     ("wingbeat", kinds::wingbeat::PORTED),
     ("levers", kinds::levers::PORTED),
     ("pick", kinds::pick::PORTED),
+    ("triad", kinds::triad::PORTED),
 ];
 
 /// The ability kinds of the fighters made from scratch in the Studio, each with its module's `PORTED`.
-pub const NEW_ABILITY_KINDS: [(&str, bool); 26] = [
+pub const NEW_ABILITY_KINDS: [(&str, bool); 29] = [
     ("derby", abilities::derby::PORTED),
     ("stoptime", abilities::stoptime::PORTED),
     ("tremolo", abilities::tremolo::PORTED),
@@ -182,6 +184,9 @@ pub const NEW_ABILITY_KINDS: [(&str, bool); 26] = [
     ("fret_slide", abilities::fret_slide::PORTED),
     ("headstock", abilities::headstock::PORTED),
     ("slingshot", abilities::slingshot::PORTED),
+    ("inversion", abilities::inversion::PORTED),
+    ("suspension", abilities::suspension::PORTED),
+    ("not_a_euphonium", abilities::not_a_euphonium::PORTED),
 ];
 
 /// One fighter's roster entry.
@@ -297,6 +302,8 @@ pub enum WeaponCfg {
     Levers(kinds::levers::LeversCfg),
     /// Kind `pick` (BASS GUITAR's PICK TOSS, a Studio kind), typed by `roster::kinds::pick`.
     Pick(kinds::pick::PickCfg),
+    /// Kind `triad` (BARITONE HORN's TRIAD, a Studio kind), typed by `roster::kinds::triad`.
+    Triad(kinds::triad::TriadCfg),
     /// A kind the engine has not ported yet (a spinning blade, with no `mode`, is `"blade"` until
     /// [`blade::SPIN_PORTED`]).
     Unsupported(String),
@@ -532,6 +539,7 @@ impl Entry<'_> {
             "sticks" if kinds::sticks::PORTED => Ok(WeaponCfg::Sticks(kinds::sticks::parse(self, w)?)),
             "levers" if kinds::levers::PORTED => Ok(WeaponCfg::Levers(kinds::levers::parse(self, w)?)),
             "pick" if kinds::pick::PORTED => Ok(WeaponCfg::Pick(kinds::pick::parse(self, w)?)),
+            "triad" if kinds::triad::PORTED => Ok(WeaponCfg::Triad(kinds::triad::parse(self, w)?)),
             _ => Ok(WeaponCfg::Unsupported(kind)),
         }
     }
@@ -639,6 +647,7 @@ impl FighterCfg {
             WeaponCfg::Sticks(w) => kinds::sticks::check(&e, w)?,
             WeaponCfg::Levers(w) => kinds::levers::check(&e, w)?,
             WeaponCfg::Pick(w) => kinds::pick::check(&e, w)?,
+            WeaponCfg::Triad(w) => kinds::triad::check(&e, w)?,
             WeaponCfg::Unsupported(_) => {}
         }
         let slots = [
@@ -723,6 +732,7 @@ impl WeaponCfg {
             WeaponCfg::Sticks(w) => return kinds::sticks::main16(w),
             WeaponCfg::Levers(w) => return kinds::levers::main16(w),
             WeaponCfg::Pick(w) => return kinds::pick::main16(w),
+            WeaponCfg::Triad(w) => return kinds::triad::main16(w),
             WeaponCfg::Unsupported(_) => return None,
         };
         Some(crate::py::round_half_even(4.0 * every))
@@ -780,6 +790,7 @@ impl WeaponCfg {
             WeaponCfg::Sticks(w) => kinds::sticks::ball_start(w),
             WeaponCfg::Levers(w) => kinds::levers::ball_start(w),
             WeaponCfg::Pick(w) => kinds::pick::ball_start(w),
+            WeaponCfg::Triad(w) => kinds::triad::ball_start(w),
             WeaponCfg::Unsupported(_) => BallStart::default(),
         }
     }
@@ -828,6 +839,7 @@ impl WeaponCfg {
             WeaponCfg::Sticks(_) => "sticks",
             WeaponCfg::Levers(_) => "levers",
             WeaponCfg::Pick(_) => "pick",
+            WeaponCfg::Triad(_) => "triad",
             WeaponCfg::Unsupported(kind) => kind,
         }
     }

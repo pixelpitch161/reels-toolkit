@@ -41,11 +41,13 @@ pub mod hive;
 pub mod hook;
 pub mod horns_up;
 pub mod hot_pipes;
+pub mod inversion;
 pub mod joke;
 pub mod lash;
 pub mod lights_out;
 pub mod melody;
 pub mod mountain;
+pub mod not_a_euphonium;
 pub mod octave;
 pub mod offbeat;
 pub mod over_band;
@@ -73,6 +75,7 @@ pub mod stampede;
 pub mod stoptime;
 pub mod stun;
 pub mod subtone;
+pub mod suspension;
 pub mod sustain;
 pub mod swan;
 pub mod sweep;
@@ -285,6 +288,12 @@ pub enum AbilityKind {
     Headstock,
     /// `slingshot`: BASS GUITAR's SLINGSHOT (a Studio kind).
     Slingshot,
+    /// `inversion`: BARITONE HORN's INVERSION (a Studio kind).
+    Inversion,
+    /// `suspension`: BARITONE HORN's SUSPENSION (a Studio kind).
+    Suspension,
+    /// `not_a_euphonium`: BARITONE HORN's NOT A EUPHONIUM (a Studio kind).
+    NotAEuphonium,
     /// A kind the engine has not ported yet, or a ported kind with an option it has not ported, written
     /// `kind+option` (OBOE's `"wave+detune"`).
     Unsupported(String),
@@ -443,6 +452,12 @@ pub enum AbilitySettings {
     Headstock(headstock::HeadstockCfg),
     /// Kind `slingshot`.
     Slingshot(slingshot::SlingshotCfg),
+    /// Kind `inversion`.
+    Inversion(inversion::InversionCfg),
+    /// Kind `suspension`.
+    Suspension(suspension::SuspensionCfg),
+    /// Kind `not_a_euphonium`.
+    NotAEuphonium(not_a_euphonium::NotAEuphoniumCfg),
 }
 
 impl AbilityKind {
@@ -530,6 +545,9 @@ impl AbilityKind {
             AbilityKind::FretSlide => "fret_slide",
             AbilityKind::Headstock => "headstock",
             AbilityKind::Slingshot => "slingshot",
+            AbilityKind::Inversion => "inversion",
+            AbilityKind::Suspension => "suspension",
+            AbilityKind::NotAEuphonium => "not_a_euphonium",
             AbilityKind::Unsupported(kind) => kind.split('+').next().unwrap_or(kind),
         }
     }
@@ -617,6 +635,9 @@ impl AbilityKind {
             "fret_slide" if fret_slide::PORTED => AbilityKind::FretSlide,
             "headstock" if headstock::PORTED => AbilityKind::Headstock,
             "slingshot" if slingshot::PORTED => AbilityKind::Slingshot,
+            "inversion" if inversion::PORTED => AbilityKind::Inversion,
+            "suspension" if suspension::PORTED => AbilityKind::Suspension,
+            "not_a_euphonium" if not_a_euphonium::PORTED => AbilityKind::NotAEuphonium,
             other => AbilityKind::Unsupported(other.to_string()),
         }
     }
@@ -703,6 +724,9 @@ impl AbilityKind {
             AbilityKind::FretSlide => fret_slide::REQUIRED,
             AbilityKind::Headstock => headstock::REQUIRED,
             AbilityKind::Slingshot => slingshot::REQUIRED,
+            AbilityKind::Inversion => inversion::REQUIRED,
+            AbilityKind::Suspension => suspension::REQUIRED,
+            AbilityKind::NotAEuphonium => not_a_euphonium::REQUIRED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -791,6 +815,9 @@ impl AbilityKind {
             AbilityKind::FretSlide => fret_slide::ALLOWED,
             AbilityKind::Headstock => headstock::ALLOWED,
             AbilityKind::Slingshot => slingshot::ALLOWED,
+            AbilityKind::Inversion => inversion::ALLOWED,
+            AbilityKind::Suspension => suspension::ALLOWED,
+            AbilityKind::NotAEuphonium => not_a_euphonium::ALLOWED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -885,6 +912,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::FretSlide => AbilitySettings::FretSlide(fret_slide::parse(e, prefix, ab)?),
         AbilityKind::Headstock => AbilitySettings::Headstock(headstock::parse(e, prefix, ab)?),
         AbilityKind::Slingshot => AbilitySettings::Slingshot(slingshot::parse(e, prefix, ab)?),
+        AbilityKind::Inversion => AbilitySettings::Inversion(inversion::parse(e, prefix, ab)?),
+        AbilityKind::Suspension => AbilitySettings::Suspension(suspension::parse(e, prefix, ab)?),
+        AbilityKind::NotAEuphonium => AbilitySettings::NotAEuphonium(not_a_euphonium::parse(e, prefix, ab)?),
     })
 }
 
@@ -972,6 +1002,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::FretSlide => fret_slide::check(e, prefix, ab),
         AbilityKind::Headstock => headstock::check(e, prefix, ab),
         AbilityKind::Slingshot => slingshot::check(e, prefix, ab),
+        AbilityKind::Inversion => inversion::check(e, prefix, ab),
+        AbilityKind::Suspension => suspension::check(e, prefix, ab),
+        AbilityKind::NotAEuphonium => not_a_euphonium::check(e, prefix, ab),
     }
 }
 
