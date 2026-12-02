@@ -4,17 +4,17 @@
 //!
 //! The baritone's three valve caps are its three notes. A chord takes one cycle of `cycle16` sixteenths (haste
 //! divides it). On the cycle's first sixteenth a baritone that is not stunned and not busy with one of its moves
-//! locks an aim point: the enemy's position plus `lead` of what it will travel until the chord rings, kept inside
-//! the ring. The triangle's corners sit `size` ball radii from that point, 120 degrees apart, the first on the side
-//! nearest the baritone. Cap `i` pops off at sixteenth `i * gap16`, flies `fly16` sixteenths and sticks in the floor
+//! locks an aim point: where the enemy will be when the chord rings if nothing but the ropes turns it (`lead` of the
+//! way along its path, bounced off the ropes). The triangle's corners sit `size` ball radii from that point, 120
+//! degrees apart, the first on the side nearest the baritone. Cap `i` pops off at sixteenth `i * gap16`, flies `fly16` sixteenths and sticks in the floor
 //! at corner `i`. At sixteenth `ring16` the chord rings: an enemy whose centre is inside the triangle, or within
 //! `pad` ball radii of its edge, takes `dmg` (a hit of kind `chord`) and a knock of `knock` away from the triangle's
 //! centre; then the caps fly home. `size` starts at `size0` and grows by `grow` per chord that lands, up to
 //! `size_max`. A chord whose first cap has popped completes even if the baritone is stunned meanwhile. Caps are not
 //! obstacles and cannot be hit.
 //!
-//! - INVERSION: any chord that is building is called off. All three caps land at once round where the enemy will be,
-//!   `size` ball radii out, after `land_beats`. Then each fires through the middle to the opposite point, one every
+//! - INVERSION: any chord that is building is called off. All three caps land at once round where the enemy will be
+//!   at the middle crossing, `size` ball radii out, after `land_beats`. Then each fires through the middle to the opposite point, one every
 //!   `gap_beats`, taking `cross_beats`; a cap that passes the enemy hits it once for `dmg_cross` (kind `inversion`).
 //!   `ring_beats` after the last crossing the flipped triangle rings for `dmg` and `knock` (kind `chord`).
 //! - SUSPENSION: any chord that is building is called off. The caps land wide round where the enemy will be (`size`
@@ -220,15 +220,25 @@ fn corners(f: &Fight, c: V2, toward: V2, size: f64) -> [V2; 3] {
     out
 }
 
-/// Where the enemy `o` will be `secs` from now if nothing turns it (`lead` of the way), kept inside the ropes.
+/// `x` folded back between `-lim` and `lim` as a ball that bounces off both ropes would be.
+fn fold(x: f64, lim: f64) -> f64 {
+    if lim <= 0.0 || !x.is_finite() {
+        return 0.0;
+    }
+    let t = (x + lim).rem_euclid(4.0 * lim);
+    (if t > 2.0 * lim { 4.0 * lim - t } else { t }) - lim
+}
+
+/// Where the enemy `o` will be `secs` from now if nothing but the ropes turns it (`lead` of the way along its path,
+/// bounces and all); where it is, when it is stunned.
 fn aim(f: &Fight, o: usize, lead: f64, secs: f64) -> V2 {
     let b = &f.balls[o];
-    let ahead = if b.stun > 0.0 {
-        [0.0, 0.0]
-    } else {
-        geom::scale(b.v, lead * secs)
-    };
-    inside_ring(f, geom::add(b.p, ahead), radius(f, o))
+    if b.stun > 0.0 {
+        return inside_ring(f, b.p, radius(f, o));
+    }
+    let lim = f.rules.a - radius(f, o);
+    let to = geom::add(b.p, geom::scale(b.v, lead * secs));
+    [fold(to[0], lim), fold(to[1], lim)]
 }
 
 /// Fighter `k`'s caps are in a figure, or its rope is out.
@@ -341,15 +351,15 @@ pub fn tick(f: &mut Fight, k: usize, k16: i64) {
     begin(f, k, g);
 }
 
-/// `inversion`: the caps land at once round where the enemy will be, cross one by one, and the flipped triangle
-/// rings.
+/// `inversion`: the caps land at once round where the enemy will be at the middle crossing, cross one by one, and
+/// the flipped triangle rings.
 pub fn start_inversion(f: &mut Fight, k: usize, ab: &AbilityCfg) {
     let beat = f.rules.beat;
     let o = 1 - k;
     let land = param(ab, "land_beats") * beat;
     let (gap, cross_len) = (param(ab, "gap_beats") * beat, param(ab, "cross_beats") * beat);
     let size = param(ab, "size") * f.rules.r;
-    let c = aim(f, o, 1.0, land);
+    let c = aim(f, o, 1.0, land + 2.0 * gap + cross_len);
     let t_land = f.t + land;
     let cross = [1.0, 2.0, 3.0].map(|i| t_land + i * gap);
     let g = Fig {
@@ -728,6 +738,17 @@ pub(crate) fn snap(f: &Fight, out: &mut Frames) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_folds_back_off_the_ropes() {
+        assert_eq!(fold(1.0, 2.4), 1.0);
+        assert!((fold(3.0, 2.4) - 1.8).abs() < 1e-12);
+        assert!((fold(-3.0, 2.4) + 1.8).abs() < 1e-12);
+        // off the far rope and back off the near one
+        assert!((fold(2.4 + 4.8 + 1.0, 2.4) - (-2.4 + 1.0)).abs() < 1e-12);
+        assert_eq!(fold(f64::NAN, 2.4), 0.0);
+        assert_eq!(fold(1.0, 0.0), 0.0);
+    }
 
     #[test]
     fn a_point_is_caught_inside_or_near_the_edge() {

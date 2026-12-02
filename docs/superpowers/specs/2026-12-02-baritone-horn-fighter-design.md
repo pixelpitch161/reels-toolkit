@@ -45,13 +45,14 @@ rings inside it. And it is forever mistaken for a euphonium, which is its low mo
 ## Weapon: TRIAD (new kind `triad`)
 
 A chord takes one cycle of `cycle16` sixteenths (16, one bar; haste divides it). On the cycle's first sixteenth a
-baritone that is not stunned and not busy with one of its abilities locks an aim point: the enemy's position plus
-`lead` x its velocity x the time until the chord rings, kept inside the ring. The triangle's three corners sit
+baritone that is not stunned and not busy with one of its abilities locks an aim point: where the enemy will be when
+the chord rings if nothing but the ropes turns it (`lead` of the way along its path, bounced off the ropes; a
+stunned enemy is aimed at where it stands). The triangle's three corners sit
 `size` ball radii from that point, 120 degrees apart, the first on the side nearest the baritone.
 
-- Cap `i` (0, 1, 2) pops off at sixteenth `i * gap16` (4, so one a beat), flies in an arc for `fly16` sixteenths (2)
+- Cap `i` (0, 1, 2) pops off at sixteenth `i * gap16` (2, so one an eighth), flies in an arc for `fly16` sixteenths (2)
   and sticks in the floor at corner `i`. Each landing sounds its chord note: root, third, fifth.
-- At sixteenth `ring16` (12, beat four) the chord rings: an enemy whose centre is inside the triangle, or within
+- At sixteenth `ring16` (8, beat three) the chord rings: an enemy whose centre is inside the triangle, or within
   `pad` ball radii of its edge, takes `dmg` (hit kind `chord`) and a knock of `knock` away from the triangle's centre.
   Then the caps fly home.
 - `size` starts at `size0` and grows by `grow` per chord that lands, up to `size_max`.
@@ -64,7 +65,7 @@ Recorded per frame as `TRIAD` rows (see Engine).
 ## Abilities
 
 - **INVERSION** (`inversion`, unlock 1, every `every_bars` bars): any chord in progress is called off. All three
-  caps land at once round the enemy's position, `size` ball radii out, after `land_beats`. Then each fires through
+  caps land at once round where the enemy will be at the middle crossing, `size` ball radii out, after `land_beats`. Then each fires through
   the middle to the opposite point, one every `gap_beats`, taking `cross_beats`; a cap that passes within reach of
   the enemy hits once for `dmg_cross` (kind `inversion`). `ring_beats` after the last crossing the flipped triangle
   rings for `dmg` and `knock` (kind `chord`), then the caps fly home.
@@ -93,8 +94,10 @@ left of its hold, and the rope's hits take the resolve's place).
 kinds in `COPYABLE`; against a baritone it falls back as it does against any Studio fighter. EUPHONIUM's engine
 module is not touched.
 
-Starting numbers, to be tuned by a lenient quick-fights check (balance is lenient: the Studio handicaps pairs):
-TRIAD `cycle16 16, gap16 4, fly16 2, ring16 12, lead 0.5, size0 2.2, grow 0.15, size_max 3.2, pad 0.5, dmg 5.0,
+Numbers, tuned by trial fights (balance is lenient: the Studio handicaps pairs). The first numbers (a cap a beat,
+the chord on beat four, aimed half-way along a straight path, a triangle of 2.2 to 3.2 ball radii) landed one chord
+in six and lost every fight; with these it wins about six in ten of 80 even fights against ten fighters:
+TRIAD `cycle16 16, gap16 2, fly16 2, ring16 8, lead 1.0, size0 3.0, grow 0.15, size_max 4.0, pad 0.5, dmg 5.0,
 knock 0.8`; INVERSION `land_beats 0.5, size 2.4, gap_beats 0.5, cross_beats 0.25, dmg_cross 1.5, ring_beats 0.5,
 dmg 4.0, knock 0.8, every_bars 4`; SUSPENSION `land_beats 0.5, size 3.0, hold_beats 2, dmg 7.0, knock 1.6,
 every_bars 6`; NOT A EUPHONIUM `wind_beats 2, gap16 1, n_min 6, n_max 12, dmg_tap 0.5, dmg 8.0, knock 2.0`.
