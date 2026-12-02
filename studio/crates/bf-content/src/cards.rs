@@ -216,7 +216,7 @@ mod tests {
                 count(Section::Keys),
                 count(Section::Percussion)
             ],
-            [13, 9, 10, 4, 6]
+            [13, 10, 10, 4, 6]
         );
         assert_eq!(&order[..2], &["FLUTE", "OBOE"]);
         assert_eq!(order.last(), Some(&"BASS DRUM"));

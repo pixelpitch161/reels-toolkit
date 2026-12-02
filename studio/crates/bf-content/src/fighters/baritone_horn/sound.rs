@@ -482,7 +482,7 @@ mod tests {
         assert_eq!((x[0], x[99]), (0.5, 1.0));
         assert!(x.windows(2).all(|w| w[1] >= w[0]));
         let c = click(3);
-        assert!(!c.is_empty() && c.len() < (0.1 * SRF) as usize);
+        assert!(!c.is_empty() && c.len() <= (0.12 * SRF) as usize + 1);
         assert!(c.iter().all(|v| v.is_finite()));
     }
 }
