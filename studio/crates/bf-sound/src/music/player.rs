@@ -360,9 +360,9 @@ mod tests {
         let (l1, l2) = (bus_level(bus, t + 0.02, t + 0.18), bus_level(bus, t + 0.32, t + 0.48));
         assert!(l1 > 1e-3);
         assert!(
-            (20.0 * (l2 / l1).log10() - 1.5).abs() < 0.3,
+            (20.0 * dmath::log10(l2 / l1) - 1.5).abs() < 0.3,
             "{}",
-            20.0 * (l2 / l1).log10()
+            20.0 * dmath::log10(l2 / l1)
         );
         // to its own side
         let (l, r): (f64, f64) = bus[((t + 0.1) * SRF) as usize..][..2000]
@@ -474,7 +474,7 @@ mod tests {
         let lowest = level(&mut bus, 2.0, 28.0);
         assert!(lowest < 0.56 && lowest > 0.45, "{lowest}");
         let usual = bus_level(&bus, 5.0, 8.0);
-        let burst = 20.0 * (bus_level(&bus, 11.0, 11.9) / usual).log10();
+        let burst = 20.0 * dmath::log10(bus_level(&bus, 11.0, 11.9) / usual);
         assert!(burst > 2.0 && burst < 3.3, "{burst} dB over");
         // and back to its own level after it
         assert!((bus_level(&bus, 16.0, 18.0) / usual - 1.0).abs() < 0.01);
