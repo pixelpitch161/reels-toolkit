@@ -5,15 +5,15 @@
 //! | --- | --- |
 //! | `focus` | the lens's sharp zone is widened on the frames that need it ([`bf_picture::ring::Picture::widen_focus`]) |
 //! | `safezone` | the count-in (3, 2, 1, FIGHT!) is kept inside the safe zone and the checks run again ([`bf_picture::ring::Picture::keep_counts_inside`], in [`crate::job`]); anything still outside it is only noted, since the safe zone never stops a render |
-//! | `band` | a fighter covered by the music is turned up there ([`lift_fighters`]) |
+//! | `band` | a fighter covered by the music is turned up there, and where that is not enough the music is turned down there ([`lift_fighters`]) |
 //! | `levels` | the loudness is evened out ([`crate::checks::even_out`]) |
 //! | `loop_audio` | the end of the sound is brought to the level of the start and joined to it without a click ([`join_loop_audio`]) |
 //! | `flash` | a frame that would make too many flashes is softened toward the one before ([`FlashGuard`]) |
 //! | `loop_picture` | a one-off jump near the end is spread over a few frames, and the end is blended into the first frame ([`join_loop_picture`]) |
 //!
 //! Each fix leaves a video that passes already exactly as it was, and says in a plain sentence what it changed,
-//! which is added to that check's summary. A check that still fails after its fix (or that cannot measure its
-//! input at all, a fault in the app) still stops the render.
+//! which is added to that check's summary. A check that still fails after its fix is only noted and the video is
+//! made anyway ([`crate::checks::never_stop`]): no check stops a render.
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -87,10 +87,15 @@ pub fn fix_sound(st: &mut Soundtrack, show: &Show, plan: &BandPlan) -> Vec<Fixed
 
 /// No fighter is lifted by more than this, in dB.
 pub const LIFT_MOST_DB: f64 = 12.0;
+/// Where lifting a fighter by [`LIFT_MOST_DB`] is not enough, the music under it is turned down by at most this,
+/// in dB.
+pub const DUCK_MOST_DB: f64 = 24.0;
 /// A lifted fighter is aimed this far above the bed, in dB, so it passes with room to spare.
 const LIFT_SPARE_DB: f64 = 1.5;
 /// The lift eases in and out over this long on either side of its section, in seconds.
 const LIFT_EASE_S: f64 = 0.25;
+/// The rounds of measuring and lifting (and turning the music down) before the fix settles for what it has.
+const LIFT_ROUNDS: usize = 6;
 
 /// The sections of the band check: FIGHT! to 10 s, 10 to 20, 20 to 32, 32 to 44, 44 s to the K.O.
 fn band_spans(show: &Show) -> [(f64, f64); 5] {
@@ -103,16 +108,15 @@ fn band_spans(show: &Show) -> [(f64, f64); 5] {
     ]
 }
 
-/// Turns a fighter up in each section of the fight where the band check finds it under the music in its own
-/// band, by what it lacks and a little more (at most [`LIFT_MOST_DB`]), easing in and out around the section.
-/// Its stem and the master get the same lift, and a limiter keeps the master's peaks under its ceiling. Repeats
-/// until the check passes (at most four rounds). `None` when the check passes already, or when nothing can be
-/// lifted (a fighter that never sounds: the check then says why).
+/// Turns a fighter up in each section of the fight where the band check finds it under the music, by what it
+/// lacks and a little more (at most [`LIFT_MOST_DB`]), easing in and out around the section. Where that is not
+/// enough, the music (the bed's buses, [`BandPlan::bed`]) is turned down in that section by what is still lacking
+/// (at most [`DUCK_MOST_DB`]). The stems and the master get the same changes, and a limiter keeps the master's
+/// peaks under its ceiling. Repeats until the check passes (at most [`LIFT_ROUNDS`] rounds). `None` when the check
+/// passes already, or when nothing can be lifted (a fighter with no sound bus or that never sounds: the check then
+/// says why, and it is only noted).
 pub fn lift_fighters(st: &mut Soundtrack, show: &Show, plan: &BandPlan) -> Option<String> {
-    let sounds = [
-        (plan.sounds[0].0.as_str(), plan.sounds[0].1),
-        (plan.sounds[1].0.as_str(), plan.sounds[1].1),
-    ];
+    let sounds = [plan.sounds[0].0.as_str(), plan.sounds[1].0.as_str()];
     let mut r = band_of(st, show, plan);
     if r.pass {
         return None;
@@ -125,40 +129,67 @@ pub fn lift_fighters(st: &mut Soundtrack, show: &Show, plan: &BandPlan) -> Optio
     let spans = band_spans(show);
     let original: Vec<Vec<[f64; 2]>> = sounds
         .iter()
-        .map(|(bus, _)| st.stems.get(*bus).cloned())
+        .map(|bus| st.stems.get(*bus).cloned())
         .collect::<Option<_>>()?;
+    let bed: Vec<String> = plan
+        .bed()
+        .into_iter()
+        .filter(|b| st.stems.contains_key(*b))
+        .map(str::to_string)
+        .collect();
+    let bed_original: Vec<Vec<[f64; 2]>> = bed.iter().map(|b| st.stems[b].clone()).collect();
     let master = st.master.clone();
+    let floor = if plan.composed { plan.floor } else { 0.0 };
     let mut lift = [[0.0f64; 5]; 2];
-    for _ in 0..4 {
+    let mut duck = [0.0f64; 5];
+    for _ in 0..LIFT_ROUNDS {
         let mut changed = false;
-        for (k, (bus, _)) in sounds.iter().enumerate() {
-            for (i, total) in lift[k].iter_mut().enumerate() {
+        for (k, bus) in sounds.iter().enumerate() {
+            for i in 0..5 {
                 let Some(&g) = r.numbers.get(&format!("{bus} while it sounds {}", i + 1)) else {
                     continue;
                 };
-                let floor = if plan.composed { plan.floor } else { 0.0 };
-                if g <= floor && *total < LIFT_MOST_DB {
-                    *total = (*total + LIFT_SPARE_DB + floor - g).min(LIFT_MOST_DB);
-                    changed = true;
+                // a NaN (a section it cannot be measured in) is not over the floor either
+                if g > floor {
+                    continue;
                 }
+                // what it lacks (a fighter that cannot be measured there is given the most)
+                let need = if g.is_nan() {
+                    DUCK_MOST_DB
+                } else {
+                    LIFT_SPARE_DB + floor - g
+                };
+                let total = &mut lift[k][i];
+                let up = need.min(LIFT_MOST_DB - *total).max(0.0);
+                *total += up;
+                let down = (need - up).min(DUCK_MOST_DB - duck[i]).max(0.0);
+                duck[i] += down;
+                changed |= up > 0.0 || down > 0.0;
             }
         }
         if !changed {
             break;
         }
         let mut m = master.clone();
-        for (k, (bus, _)) in sounds.iter().enumerate() {
-            let gains = lift_gains(&lift[k], &spans, master.len());
-            let stem: Vec<[f64; 2]> = original[k]
-                .iter()
-                .zip(&gains)
-                .map(|(f, &g)| [f[0] * g, f[1] * g])
-                .collect();
-            for ((o, s), orig) in m.iter_mut().zip(&stem).zip(&original[k]) {
-                o[0] += s[0] - orig[0];
-                o[1] += s[1] - orig[1];
+        let mut apply = |bus: &str, orig: &[[f64; 2]], gains: &[f64]| {
+            let stem: Vec<[f64; 2]> = orig.iter().zip(gains).map(|(f, &g)| [f[0] * g, f[1] * g]).collect();
+            for ((o, s), f) in m.iter_mut().zip(&stem).zip(orig) {
+                o[0] += s[0] - f[0];
+                o[1] += s[1] - f[1];
             }
-            st.stems.insert((*bus).to_string(), stem);
+            st.stems.insert(bus.to_string(), stem);
+        };
+        for (k, bus) in sounds.iter().enumerate() {
+            apply(bus, &original[k], &lift_gains(&lift[k], &spans, master.len()));
+        }
+        if duck.iter().any(|&d| d > 0.0) {
+            let down: Vec<f64> = lift_gains(&duck, &spans, master.len())
+                .iter()
+                .map(|g| 1.0 / g)
+                .collect();
+            for (b, orig) in bed.iter().zip(&bed_original) {
+                apply(b, orig, &down);
+            }
         }
         st.master = limit(&m, MASTER_CEILING);
         r = band_of(st, show, plan);
@@ -166,24 +197,35 @@ pub fn lift_fighters(st: &mut Soundtrack, show: &Show, plan: &BandPlan) -> Optio
             break;
         }
     }
-    let mut parts = Vec::new();
-    for (k, row) in lift.iter().enumerate() {
-        let most = row.iter().copied().fold(0.0, f64::max);
-        if most > 0.0 {
-            let first = row.iter().position(|&l| l > 0.0).unwrap_or(0);
-            let last = row.iter().rposition(|&l| l > 0.0).unwrap_or(first);
-            parts.push(format!(
-                "the {} by up to {most:.1} dB between {:.0} and {:.0} s",
-                show.names[k], spans[first].0, spans[last].1
-            ));
-        }
-    }
+    let parts: Vec<String> = lift
+        .iter()
+        .enumerate()
+        .filter_map(|(k, row)| sections_text(row, &spans).map(|text| format!("the {} by up to {text}", show.names[k])))
+        .collect();
     if parts.is_empty() {
         return None;
     }
+    let down = sections_text(&duck, &spans).map_or(String::new(), |text| {
+        format!(" Where that was not enough the music was turned down under it by up to {text}.")
+    });
     Some(format!(
-        "Where the music covered a fighter it was turned up automatically before the render ({}).",
+        "Where the music covered a fighter it was turned up automatically before the render ({}).{down}",
         parts.join(", ")
+    ))
+}
+
+/// "4.5 dB between 10 and 32 s" for the most of `row` and the sections it is above 0 in; `None` when it is 0
+/// everywhere.
+fn sections_text(row: &[f64; 5], spans: &[(f64, f64); 5]) -> Option<String> {
+    let most = row.iter().copied().fold(0.0, f64::max);
+    if most <= 0.0 {
+        return None;
+    }
+    let first = row.iter().position(|&l| l > 0.0).unwrap_or(0);
+    let last = row.iter().rposition(|&l| l > 0.0).unwrap_or(first);
+    Some(format!(
+        "{most:.1} dB between {:.0} and {:.0} s",
+        spans[first].0, spans[last].1
     ))
 }
 
@@ -689,6 +731,112 @@ mod tests {
         assert!(st.master.iter().any(|f| f[0] != 0.0));
         // a passing soundtrack is left alone
         assert!(lift_fighters(&mut st, &show, &plan).is_none());
+    }
+
+    /// A fighter so far under the bed that the most it may be lifted is not enough (here 20 dB under): the music
+    /// is turned down under it as well, until the check passes.
+    #[test]
+    fn a_fighter_far_under_the_bed_is_lifted_and_the_music_turned_down() {
+        let rec = bf_core::recording::Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec"))
+            .unwrap();
+        let path = bf_testdata::repo_root().join("studio/fights/flute_vs_trombone.toml");
+        let ff = bf_core::fightfile::FightFile::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let show = Show::new(&rec, &ff).unwrap();
+        let n = 12 * 48_000;
+        let mut stems = std::collections::BTreeMap::new();
+        stems.insert("flute".to_string(), tone(n, 1000.0, 0.2));
+        stems.insert("trombone".to_string(), tone(n, 200.0, 0.01));
+        let bed: Vec<[f64; 2]> = tone(n, 1100.0, 0.1)
+            .iter()
+            .zip(tone(n, 220.0, 0.1))
+            .map(|(a, b)| [a[0] + b[0], a[1] + b[1]])
+            .collect();
+        stems.insert("drums".to_string(), bed);
+        let mut st = Soundtrack {
+            master: vec![[0.0, 0.0]; n],
+            stems,
+        };
+        let plan = BandPlan {
+            sounds: [
+                ("flute".to_string(), (600.0, 3200.0)),
+                ("trombone".to_string(), (70.0, 700.0)),
+            ],
+            bed_buses: vec!["drums".to_string(), "fx".to_string()],
+            composed: false,
+            floor: 0.0,
+        };
+        let drums = st.stems["drums"].clone();
+        let note = lift_fighters(&mut st, &show, &plan).expect("a fix");
+        let r = band_of(&st, &show, &plan);
+        assert!(r.pass, "{} / {note}", r.summary);
+        assert!(
+            note.contains("the TROMBONE by up to 12.0 dB") && note.contains("the music was turned down under it"),
+            "{note}"
+        );
+        assert!(st.stems["drums"] != drums);
+    }
+
+    /// A theme whose band has a part named as a fighter (the hot jazz band's tuba, under a TUBA) plays it on the
+    /// fighter's own bus. Measured against itself the fighter could never pass, however far it was turned up, and
+    /// it once stopped a TUBA vs SOUSAPHONE render; the fighter's own bus is no longer part of the bed.
+    #[test]
+    fn a_band_part_on_a_fighters_bus_is_not_measured_against_it() {
+        let rec = bf_core::recording::Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec"))
+            .unwrap();
+        let path = bf_testdata::repo_root().join("studio/fights/flute_vs_trombone.toml");
+        let ff = bf_core::fightfile::FightFile::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let show = Show::new(&rec, &ff).unwrap();
+        let n = 12 * 48_000;
+        let mut stems = std::collections::BTreeMap::new();
+        stems.insert("flute".to_string(), tone(n, 1000.0, 0.2));
+        stems.insert("trombone".to_string(), tone(n, 200.0, 0.2));
+        stems.insert("drums".to_string(), tone(n, 220.0, 0.05));
+        let mut st = Soundtrack {
+            master: vec![[0.0, 0.0]; n],
+            stems,
+        };
+        let plan = BandPlan {
+            sounds: [
+                ("flute".to_string(), (600.0, 3200.0)),
+                ("trombone".to_string(), (70.0, 700.0)),
+            ],
+            // the band lists a "trombone" part, and `fx` twice as the Composed beds do
+            bed_buses: ["drums", "trombone", "fx", "fx"].map(str::to_string).to_vec(),
+            composed: false,
+            floor: 0.0,
+        };
+        assert_eq!(plan.bed(), vec!["drums", "fx"]);
+        assert!(band_of(&st, &show, &plan).pass);
+        assert!(lift_fighters(&mut st, &show, &plan).is_none());
+    }
+
+    /// No check stops a render: one that still fails after its fix is noted and let through, under either
+    /// arrangement, whether it measured or not.
+    #[test]
+    fn a_check_that_still_fails_is_only_noted() {
+        let mut rs = vec![
+            CheckResult::new(
+                "band",
+                false,
+                "Band: the TUBA is 0.4 dB under the band.".into(),
+                &[("x", 1.0)],
+            ),
+            CheckResult::new("mp4_length", false, "Length: short.".into(), &[]),
+            CheckResult::new("levels", true, "Levels: fine.".into(), &[]),
+        ];
+        crate::checks::never_stop(&mut rs);
+        assert!(rs.iter().all(|r| r.pass));
+        assert!(
+            rs[0].summary.ends_with("so the video was made anyway."),
+            "{}",
+            rs[0].summary
+        );
+        assert!(
+            rs[1].summary.starts_with("Length: short. This is only noted"),
+            "{}",
+            rs[1].summary
+        );
+        assert_eq!(rs[2].summary, "Levels: fine.");
     }
 
     /// Code review of 2026-11-23, F7: a fighter with no sound bus (it never placed a sound) once made the lift
