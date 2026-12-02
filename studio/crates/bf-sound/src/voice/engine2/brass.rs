@@ -127,6 +127,16 @@ pub struct BrassParts {
     /// The highest note the player sounds reliably (MIDI): one above it is taken down the octave (the round's top
     /// notes that land between natural notes with some breaths).
     pub top: f64,
+    /// A keyed horn (the ophicleide): the lowering (in `valves`' semitones) that is the whole tube, its keys shut;
+    /// each key opened raises the note a semitone from there (a hole part-way up the tube), and the player opens as
+    /// few as will do, as a valve player presses as few valves. 0: a valve or slide instrument.
+    pub keyed: i32,
+    /// A keyed horn's colour by its lowering (the order of `valves`' semitones): how much brighter (dB, a shelf
+    /// above [`HOLE_F`]) the note comes out through the hole that lowering opens, each hole its own size and place;
+    /// the whole tube's 0. Empty: no colour.
+    pub holes: &'static [f64],
+    /// Which of [`MUTES`] the instrument takes (bit `k` for mute `k`): a mute it does not take plays the open horn.
+    pub mute_ok: u16,
 }
 
 /// The trial runs' results for plain notes: each note from `low` to `high` at each strength step from `vels.0` to
@@ -210,6 +220,9 @@ const TRUMPET: BrassParts = BrassParts {
     gain: 1.0,
     table: None,
     top: 127.0,
+    keyed: 0,
+    holes: &[],
+    mute_ok: 0x1FF,
 };
 
 impl BrassParts {
@@ -465,8 +478,96 @@ impl BrassParts {
         top: 56.0,
         ..TRUMPET
     };
+    /// Op1, the bass ophicleide in C (stage 6f): a keyed bugle, a wide brass cone on a deep cup, the note set by big
+    /// side holes under keys instead of valves: veiled, a little rough and vocal, the notes through an open key
+    /// brighter than those through the whole tube and the bell, each hole a little different.
+    pub const OP1: BrassParts = BrassParts {
+        name: "Op1",
+        m0: 47.0,
+        valves: 12,
+        keyed: 11,
+        holes: &[2.8, 2.0, 3.2, 2.4, 3.0, 1.8, 2.6, 3.4, 2.2, 3.0, 2.0, 0.0, -1.0],
+        minpart: 1,
+        maxpart: 10,
+        nmodes: 16,
+        r1: 1.0,
+        w1: 0.55,
+        zc: 1.8e6,
+        zp: 18e6,
+        fmp: 450.0,
+        sig: 1.4,
+        fc: 700.0,
+        q0: 22.0,
+        qlo: 12.0,
+        mu: 2.8,
+        lw: 0.016,
+        lcyl: 0.8,
+        bell_fc: 330.0,
+        bell2: 0.3,
+        bell_lp: 3200.0,
+        fref: 175.0,
+        pmin: 750.0,
+        pmax: 6500.0,
+        noise: 0.02,
+        vib_cents: 8.0,
+        vib_hz: 5.0,
+        vib_wait: 0.3,
+        amin: -0.6,
+        nalpha: 9,
+        wsettle: 0.6,
+        os: 2,
+        mute_ok: 0,
+        mutes: super::brass_tune::OP1_MUTES,
+        full: super::brass_tune::OP1_FULL,
+        gain: super::brass_tune::OP1_GAIN,
+        table: super::brass_tune::OP1,
+        top: 72.0,
+        ..TRUMPET
+    };
+    /// Bh1, the British three-valve baritone horn in B flat (stage 6f): a narrower bore than the euphonium's, mostly
+    /// cylindrical then widening, a smaller bell: brighter and lighter, between the trombone and the euphonium. It
+    /// takes the straight, cup, practice, harmon and plunger mutes; stopping is not its own (an open note).
+    pub const BH1: BrassParts = BrassParts {
+        name: "Bh1",
+        m0: 34.0,
+        valves: 6,
+        minpart: 1,
+        maxpart: 10,
+        nmodes: 16,
+        r1: 0.75,
+        w1: 0.22,
+        zc: 2.2e6,
+        zp: 24e6,
+        fmp: 600.0,
+        sig: 1.3,
+        fc: 800.0,
+        q0: 29.0,
+        qlo: 15.0,
+        mu: 2.3,
+        lw: 0.0135,
+        lcyl: 1.4,
+        bell_fc: 540.0,
+        bell2: 0.4,
+        bell_lp: 5200.0,
+        fref: 233.0,
+        pmin: 850.0,
+        pmax: 7500.0,
+        vib_cents: 7.0,
+        vib_hz: 5.2,
+        vib_wait: 0.3,
+        amin: -0.6,
+        nalpha: 9,
+        wsettle: 0.5,
+        mute_ok: 0x07F,
+        mutes: super::brass_tune::BH1_MUTES,
+        full: super::brass_tune::BH1_FULL,
+        gain: super::brass_tune::BH1_GAIN,
+        table: super::brass_tune::BH1,
+        top: 72.0,
+        ..TRUMPET
+    };
     /// Every pick, for the table maker and the tests.
-    pub const PICKS: [BrassParts; 9] = [
+    pub const PICKS: [BrassParts; 11] = [
         BrassParts::TP1,
         BrassParts::CO1,
         BrassParts::FH1,
@@ -476,7 +577,31 @@ impl BrassParts {
         BrassParts::EU1,
         BrassParts::TU1,
         BrassParts::SU1,
+        BrassParts::OP1,
+        BrassParts::BH1,
     ];
+
+    /// What a lowering costs the player: the valves pressed, or on a keyed horn the keys moved from the whole tube
+    /// (opened above it, or the bell key shut below it).
+    fn keys(&self, v: i32) -> i32 {
+        if self.keyed > 0 { (self.keyed - v).abs() } else { v }
+    }
+
+    /// Whether the instrument takes `mute` (the tongue stops and the open horn always).
+    fn takes(&self, mute: Mute) -> bool {
+        let k = match mute {
+            Mute::Muted | Mute::Straight => 0,
+            Mute::Cup => 1,
+            Mute::Harmon => 2,
+            Mute::HarmonStem => 3,
+            Mute::Plunger => 4,
+            Mute::Practice => 6,
+            Mute::Stopped => 7,
+            Mute::StopMute => 8,
+            _ => return true,
+        };
+        self.mute_ok & (1 << k) != 0
+    }
 
     /// Resonance n's part of the nominal fundamental.
     fn ratio(&self, n: usize) -> f64 {
@@ -536,7 +661,7 @@ impl BrassParts {
                     continue;
                 }
                 let err = (mp - f64::from(v) - n.midi).abs();
-                let cost = err * 3.0 + f64::from(v) * 0.15 + if p == 1 { 3.0 } else { 0.0 };
+                let cost = err * 3.0 + f64::from(self.keys(v)) * 0.15 + if p == 1 { 3.0 } else { 0.0 };
                 if err < 0.6 && cost < best.2 {
                     best = (p, v, cost);
                 }
@@ -565,7 +690,7 @@ impl BrassParts {
                     let err = (mp - f64::from(v) - n.midi).abs();
                     if err < 0.6 {
                         c.push((
-                            err * 3.0 + f64::from(v) * 0.15 + if p == 1 { 3.0 } else { 0.0 } + pen,
+                            err * 3.0 + f64::from(self.keys(v)) * 0.15 + if p == 1 { 3.0 } else { 0.0 } + pen,
                             p,
                             v + tag,
                         ));
@@ -765,10 +890,18 @@ pub(super) struct Ln {
     pub(super) val: Option<i32>,
     /// The breath's stop, s.
     pub(super) rel: f64,
+    /// A key click: the pads slapped shut with no breath, the horn ringing at the note fingered.
+    pub(super) click: bool,
 }
 
 /// A note held this long or longer has the player's own vibrato when none is asked, s.
 pub(super) const VIB_FROM: f64 = 0.5;
+/// A key click's puff: how long the pad takes to shut, s, and the most air it pushes into the tube (at strength 1),
+/// m^3/s.
+const CLICK_T: f64 = 0.0015;
+const CLICK_U: f64 = 1.5e-3;
+/// A keyed horn's hole colour: the shelf's corner, Hz.
+pub const HOLE_F: f64 = 900.0;
 /// A tongue stop's release, s; a clipped note's longest hold, s.
 pub(super) const CHOKED: f64 = 0.005;
 pub(super) const CLIPPED: f64 = 0.06;
@@ -865,6 +998,7 @@ impl Ln {
             } else {
                 p.rel
             },
+            click: p.keyed > 0 && play.technique == Technique::KeyClick,
         };
         let bend = play
             .bend
@@ -911,6 +1045,7 @@ impl Ln {
             growl: false,
             half: 0.0,
             tongue: Tongue::T,
+            click: false,
             ..self.clone()
         }
     }
@@ -1208,6 +1343,11 @@ fn line_in(
                 } else {
                     0.0
                 };
+                if n.click {
+                    // a key click: no breath, no tongue; the pad's slap is the only air that moves
+                    pm_tgt = 0.0;
+                    tn_amp = 0.0;
+                }
                 // the horn: once the breath stops, its tuning eases onto the note just played (our lips pull low
                 // notes further under the resonances than real lips do; a pedal takes its second harmonic's)
                 let fser = pow2(cur_f);
@@ -1284,6 +1424,16 @@ fn line_in(
         let bq = 2.0 * a * a * zeff / RHO;
         let cq = 2.0 * a * a * d.abs() / RHO;
         let mut u = d.signum() * (-bq + (bq * bq + 4.0 * cq).sqrt()) * 0.5;
+        if let Some(i) = idx
+            && notes[i].click
+        {
+            // the pad slapping shut pushes a puff of air into the tube, which rings at the note fingered
+            let x = (now - notes[i].t) / CLICK_T;
+            if (0.0..1.0).contains(&x) {
+                let s = dmath::sin(dmath::PI * x);
+                u += CLICK_U * notes[i].vel.max(0.05) * s * s;
+            }
+        }
         let puff = rng.gauss();
         if quiet.is_none_or(|q| k < q) {
             u += tn_amp * 1e-4 * tn_lp.lpt(puff);
@@ -1888,7 +2038,7 @@ fn led(play: &Play) -> bool {
 
 /// The horn's sound for the note `play` (and its lead-in if slurred or back-tongued), `len` samples at `fs` from
 /// its start.
-fn horn(p: &BrassParts, play: &Play, len: usize, variant: u64, fs: f64) -> Vec<f64> {
+fn horn(p: &BrassParts, play: &Play, len: usize, variant: u64, fs: f64) -> (Vec<f64>, i32) {
     let fs_s = fs * p.os as f64;
     let rings = rings_for(p, play, f64::INFINITY);
     let out_n = len.min((rings * fs) as usize + 1);
@@ -1958,7 +2108,13 @@ fn horn(p: &BrassParts, play: &Play, len: usize, variant: u64, fs: f64) -> Vec<f
     let x = bell(p, &mouth, fs, pre + out_n);
     let mut y = x[pre..].to_vec();
     y.resize(len, 0.0);
-    y
+    // the lowering the note itself is fingered with (a keyed horn's hole)
+    let low = if p.holes.is_empty() {
+        0
+    } else {
+        notes.last().map_or(0, |n| p.fingering(n).1)
+    };
+    (y, low)
 }
 
 /// The pulse limiter: pulses held to `crest` times the typical wave peak around them (the median of the 20 ms peaks
@@ -2239,6 +2395,30 @@ fn hand(x: &[f64], amount: f64, fs: f64) -> Vec<f64> {
         .collect()
 }
 
+/// A keyed horn's note out through its hole: `db` brighter (or darker, under 0) above [`HOLE_F`], a gentle shelf.
+fn holed(x: &[f64], db: f64, fs: f64) -> Vec<f64> {
+    if db == 0.0 {
+        return x.to_vec();
+    }
+    // the cookbook's high shelf (slope 1)
+    let a = dmath::pow(10.0, db / 40.0);
+    let w = 2.0 * dmath::PI * HOLE_F.min(0.45 * fs) / fs;
+    let (c, s) = (dmath::cos(w), dmath::sin(w));
+    let al = s / 2.0 * 2f64.sqrt();
+    let r = 2.0 * a.sqrt() * al;
+    let (b0, b1, b2) = (
+        a * ((a + 1.0) + (a - 1.0) * c + r),
+        -2.0 * a * ((a - 1.0) + (a + 1.0) * c),
+        a * ((a + 1.0) + (a - 1.0) * c - r),
+    );
+    let (a0, a1, a2) = (
+        (a + 1.0) - (a - 1.0) * c + r,
+        2.0 * ((a - 1.0) - (a + 1.0) * c),
+        (a + 1.0) - (a - 1.0) * c - r,
+    );
+    dsp::sosfilt(&vec![[b0 / a0, b1 / a0, b2 / a0, 1.0, a1 / a0, a2 / a0]], x)
+}
+
 /// The soft limiter: only what would pass 0.75 of the page's full scale is rounded off, softly, never past 0.97.
 pub(super) fn knee(x: &mut [f64], full: f64) {
     let (at, top) = (0.75 * full, 0.97 * full);
@@ -2257,7 +2437,18 @@ pub fn note(p: &BrassParts, play: &Play, len: usize, variant: u64, fs: f64) -> V
     if len == 0 {
         return Vec::new();
     }
-    let x = horn(p, play, len, variant, fs);
+    // a mute the instrument does not take: the open horn
+    let open;
+    let play = if p.takes(play.mute) {
+        play
+    } else {
+        open = Play {
+            mute: Mute::Open,
+            ..play.clone()
+        };
+        &open
+    };
+    let (x, low) = horn(p, play, len, variant, fs);
     let x = tame(&x, p.crest, fs);
     let x = match play.mute {
         Mute::Muted | Mute::Straight => muted(p, &x, 0, fs),
@@ -2271,6 +2462,9 @@ pub fn note(p: &BrassParts, play: &Play, len: usize, variant: u64, fs: f64) -> V
         _ => x,
     };
     let mut y = hand(&x, p.hand, fs);
+    if !p.holes.is_empty() {
+        y = holed(&y, p.holes[(low.max(0) as usize).min(p.holes.len() - 1)], fs);
+    }
     knee(&mut y, p.full);
     y.iter_mut().for_each(|v| *v *= p.gain);
     joins_led(&mut y, play, led(play), fs);
@@ -2824,6 +3018,156 @@ pub(super) mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// The stage 6f picks, the ophicleide (Op1, keyed) and the baritone horn (Bh1), sit on their notes from the
+    /// bottom of their ranges to the top, held (vibrato off): the table's trial runs and the keyed fingering.
+    #[test]
+    fn the_ophicleide_and_the_baritone_play_in_tune_across_their_ranges() {
+        for (name, ms) in [
+            (
+                "Op1",
+                vec![35.0, 38.0, 43.0, 47.0, 48.0, 53.0, 57.0, 61.0, 64.0, 67.0, 71.0, 72.0],
+            ),
+            ("Bh1", vec![40.0, 43.0, 46.0, 50.0, 53.0, 58.0, 62.0, 65.0, 70.0, 72.0]),
+        ] {
+            let p = pick(name);
+            for m in ms {
+                let x = render(&p, &still(m, 1.0, 0.7), 0, FS);
+                let c = pitch(&x, hz(m), 0.4, 0.9, FS);
+                assert!(c.abs() < 3.0, "{name} {m}: {c:.2} cents");
+            }
+        }
+    }
+
+    /// The ophicleide's keys: the fewest moved from the whole tube (its C's harmonics need none, the B under them
+    /// the bell key), and a note through an open key comes out brighter above the hole's corner by its hole's
+    /// colour, the whole tube's notes untouched.
+    #[test]
+    fn a_keyed_note_through_its_hole_is_brighter() {
+        let p = pick("Op1");
+        let even = BrassParts { holes: &[], ..p };
+        let fing = |m: f64| p.fingering(&Ln::of(&p, &Play::plain(m, 0.5, 0.7), 0.0));
+        // the whole tube (C2's harmonics), the bell key, one key, three keys
+        assert_eq!(fing(48.0), (2, 11, 47.0));
+        assert_eq!(fing(55.0), (3, 11, 47.0));
+        assert_eq!(fing(47.0), (2, 12, 47.0));
+        assert_eq!(fing(56.0), (3, 10, 47.0));
+        assert_eq!(fing(51.0), (2, 8, 47.0));
+        for (m, low) in [(55.0, 11usize), (56.0, 10), (51.0, 8), (47.0, 12)] {
+            let a = render(&p, &still(m, 0.8, 0.7), 0, FS);
+            let b = render(&even, &still(m, 0.8, 0.7), 0, FS);
+            // the energy well over the corner (two one-pole high-passes at 2.5 kHz)
+            let high = |x: &[f64]| {
+                let mut y = x.to_vec();
+                hp1(&mut y, 2500.0, FS);
+                hp1(&mut y, 2500.0, FS);
+                db(&y, 0.2, 0.7, FS)
+            };
+            let lift = high(&a) - high(&b);
+            let want = p.holes[low];
+            if want == 0.0 {
+                assert_eq!(a, b, "{m}: the whole tube");
+            } else {
+                assert!(
+                    (lift - want).abs() < 1.0,
+                    "{m}: {lift:+.2} dB above the corner, the hole {want:+.1}"
+                );
+            }
+        }
+    }
+
+    /// A key click: no breath, the pad's puff rings the tube at the note fingered, 18 to 36 dB under the note
+    /// played (a key far up the tube the quietest), and dies away; a valve instrument's KeyClick is its plain note (no keys to clap).
+    #[test]
+    fn a_key_click_rings_the_tube_without_breath() {
+        let p = pick("Op1");
+        for m in [43.0, 48.0, 55.0, 64.0] {
+            let note = render(&p, &still(m, 0.3, 0.8), 0, FS);
+            let click = Play {
+                technique: Technique::KeyClick,
+                ..still(m, 0.05, 0.8)
+            };
+            let x = render(&p, &click, 0, FS);
+            assert!(x.iter().all(|v| v.is_finite()), "{m}");
+            let peak = |x: &[f64]| x.iter().fold(0.0f64, |a, v| a.max(v.abs()));
+            let under = 20.0 * dmath::log10(peak(&note) / peak(&x));
+            assert!((18.0..36.0).contains(&under), "{m}: {under:.1} dB under the note");
+            assert!(
+                db(&x, 0.0, 0.03, FS) > db(&x, 0.15, 0.25, FS) + 15.0,
+                "{m}: it dies away"
+            );
+        }
+        let tb = pick("Tb1");
+        let click = Play {
+            technique: Technique::KeyClick,
+            ..Play::plain(53.0, 0.3, 0.7)
+        };
+        assert_eq!(
+            render(&tb, &click, 0, FS),
+            render(&tb, &Play::plain(53.0, 0.3, 0.7), 0, FS)
+        );
+    }
+
+    /// A mute the instrument does not take plays the open horn (the ophicleide takes none, the baritone no stopping);
+    /// those it takes change the note.
+    #[test]
+    fn a_mute_the_instrument_does_not_take_plays_the_open_horn() {
+        let open = |p: &BrassParts| render(p, &Play::plain(55.0, 0.4, 0.7), 0, FS);
+        let with = |p: &BrassParts, mute: Mute| {
+            render(
+                p,
+                &Play {
+                    mute,
+                    ..Play::plain(55.0, 0.4, 0.7)
+                },
+                0,
+                FS,
+            )
+        };
+        let (op, bh) = (pick("Op1"), pick("Bh1"));
+        for mute in [
+            Mute::Straight,
+            Mute::Cup,
+            Mute::Harmon,
+            Mute::Plunger,
+            Mute::Practice,
+            Mute::Stopped,
+        ] {
+            assert_eq!(with(&op, mute), open(&op), "Op1 {mute:?}");
+        }
+        for mute in [Mute::Stopped, Mute::StopMute] {
+            assert_eq!(with(&bh, mute), open(&bh), "Bh1 {mute:?}");
+        }
+        for mute in [
+            Mute::Straight,
+            Mute::Cup,
+            Mute::Practice,
+            Mute::Harmon,
+            Mute::HarmonStem,
+            Mute::Plunger,
+        ] {
+            assert_ne!(with(&bh, mute), open(&bh), "Bh1 {mute:?}");
+        }
+        // the tongue stops are the player's, not a mute's
+        assert_ne!(with(&op, Mute::Choked), open(&op));
+    }
+
+    /// The baritone is not a euphonium: on the same notes its upper harmonics (6th to 12th) stand higher against
+    /// the fundamental than the euphonium's, and lower than the trombone's.
+    #[test]
+    fn the_baritone_sits_between_the_euphonium_and_the_trombone() {
+        for m in [50.0, 55.0, 60.0] {
+            let up = |name: &str| {
+                let x = render(&pick(name), &still(m, 0.6, 0.7), 0, FS);
+                upper(&x, hz(m), 6, 12, 0.2, 0.5, FS)
+            };
+            let (eu, bh, tb) = (up("Eu1"), up("Bh1"), up("Tb1"));
+            assert!(
+                bh > eu + 1.0 && bh < tb,
+                "{m}: Eu1 {eu:.1}, Bh1 {bh:.1}, Tb1 {tb:.1} dB"
+            );
         }
     }
 }

@@ -576,6 +576,7 @@ is the maths library's last places).
 | Cf2 | CONTRABASSOON | the same, rougher: a looser reed, a lower bell (420 Hz), a strong bocal and a formant at 1.2 kHz | vibrato 12 cents at 4.6 Hz | rough and buzzy, easiest to hear on small speakers |
 | Bp1 | BAGPIPES | the Highland chanter, loud and bright, its drones on A2 and A3 | no vibrato; the high-G grace before a plain note | the Highland pipe, at A440 |
 | Ac1 | ACCORDION | three free reeds to a key, 14 cents flat, true and 14 sharp (the musette) | no vibrato | the musette's wide beating shimmer |
+| Bx1 | BASS SAX | cone an octave under the tenor, a big open mouthpiece at 330 Hz, heavier reed, big slow pads, the jazz edge lower (2.3 kHz) and softer (stage 6f, built without a round: Aedan picks it or B by ear) | vibrato 14 cents at 4.3 Hz | dark, buzzy and woody, under the bari |
 
 ### How it is played
 
@@ -608,6 +609,10 @@ bellows. Trills, runs, repeated tonguing and multiphonics in a row are the compo
 - Each repeat of a note is a different take (the breath noise and the player's wander), three in turn.
 - Each fighter's room is the sketch's light room (2.6 s, 14 LU under); the winds sit in the middle (no spread), the
   room giving the width.
+
+The BASS SAX (Bx1, stage 6f) came after the round: built on the engine from how the bass saxophone works, next to the
+bari it sits under (on the same notes its octaves over 1 kHz 4 to 6 dB darker), every technique the saxophones have,
+its pads' clicks and knocks louder and slower, its harmonics (`Harmonic(2)`, `Harmonic(3)`) its altissimo.
 
 Checked against the sketch: the sketch's own lines through the port's line kernel (correlation 1.000000, the contrabass
 clarinet 0.99999; relative error under 5e-4, the contrabass clarinet 4e-3), and each fighter's riff of the listening
@@ -666,6 +671,15 @@ tuned over the part heard): they play as heard.
   the embouchure waits for the note to sound (80 ms at most) before it pushes, so a note from rest starts on its
   breath and the tone grows out of it in 20 to 75 ms over the fighters' registers (the sketch's control, starting
   relaxed, wound the jet's gain up while the tube was still quiet: every start overdriven, a bright clean blip).
+- **The keys** (the ophicleide, Op1). Its note is set by big side holes under keys, not valves: the whole tube (every
+  key shut) sounds the harmonics of C2, and each key opened raises the note a semitone from there (a hole part-way up
+  the tube), so the player opens as few keys as will do, as a valve player presses as few valves; the bell key shut
+  gives the B under each. A note that comes out through an open key is a little brighter over 900 Hz than one through
+  the whole tube and the bell (+1.8 to +3.4 dB, each hole its own size and place: uneven from key to key; the bell key
+  shut -1 dB). A key click is the pads slapped shut with no breath: the puff they push (about 2 mL in 1.5 ms) rings
+  the tube at the note fingered, 18 to 36 dB under the note played. A half-opened key is its half valve.
+- **Which mutes** (stage 6f). A mute the instrument does not take plays the open horn: the ophicleide takes none, the
+  baritone horn every one but the stopping mute and the hand (its bell is upright, out of the hand's reach).
 - **Speed.** The breath's random draws are made ahead on a second thread in the generator's own order (the tongue's
   puffs after the last tongued start not worked at all), the resonances are set again only when the tuning moves, the
   bell's filters run in one pass and the decimator and the pulse limiter's windows work four outputs at once: the
@@ -686,6 +700,8 @@ tuned over the part heard): they play as heard.
 | Su1 | SOUSAPHONE | brass sousaphone | big, punchy and buzzy |
 | Fl1 | FLUTE | silver flute | clear and sweet, a little breath |
 | Pc1 | PICCOLO | silver piccolo | bright and sparkling |
+| Op1 | OPHICLEIDE | bass ophicleide in C: a keyed bugle, a wide cone on a deep cup, big holes under keys (stage 6f) | veiled, a little rough and vocal, uneven from key to key |
+| Bh1 | BARITONE HORN | British three-valve baritone in B flat: narrower, mostly cylindrical bore, a smaller bell (stage 6f) | brighter and lighter than the euphonium, short of the trombone |
 
 ### How it is played
 
@@ -708,6 +724,14 @@ natural notes and repeated tonguing are the composition system's, made of single
   notes, the tuba's long notes (held by the engine, no sustain under them) and its pedal under the oom, the flute's
   shriek and its flutter tonguing, the horn's STOPPED HORN, the cornet's plunger wahs.
 - Each fighter's room is the sketch's light room (2.6 s, 14 LU under), the dry in the middle.
+- OPHICLEIDE and BARITONE HORN (Op1, Bh1, stage 6f) came after the round, built on the engine from how they work
+  next to the euphonium, the trombone and the tuba: the ophicleide's first resonance true to its cone's harmonic
+  series (r1 1.0; at the tuba's 0.9 its keyed fundamental notes jumped to the second), the baritone's horn between the
+  euphonium's and the trombone's (on the same notes its 6th to 12th harmonics stand over the euphonium's, under the
+  trombone's). Their ears made offline into `brass_tune.rs` as the others' (Op1 23-72, Bh1 28-74; the baritone's
+  reliable top 72); their mutes' levels, full scale and level out measured against Eu1's (no round). Their kits' own
+  notes go through the engine under Composed: the ophicleide's barks, tongued notes, bends, flutter and key claps,
+  the baritone's articulated chords, rip, growl, run and fall.
 
 Checked against the sketch: the engines play the round's riffs as one line to the sketch's numbers (correlation
 1.000000, every pick); note by note, as a fight plays them, every pick's riff within 4 cents and 1 dB of the round's

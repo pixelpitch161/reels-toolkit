@@ -297,7 +297,10 @@ engine (`brass.rs`, the picks Tp1, Co1, Fh1, Hn1, Me1, Tb1, Eu1, Tu1, Su1: the l
 horn's resonances, the blare of the bore, the player's ear made offline into `brass_tune.rs`, mutes and the hand) and
 the flute and piccolo the flute engine (`flute.rs`, Fl1, Pc1: an air jet driving the tube); since stage 6a the
 marimba plays the struck-body engine (`struck.rs`, the pick Ma1: a bar's modes struck by a mallet on a nonlinear
-spring, its tube). The snare drum, the bass drum, the DRUMS kit and the timpani keep the sound they have today: Aedan
+spring, its tube); since stage 6f the three newest fighters join their families' engines, built here without a
+listening round and waiting for the owner's pick by ear: the ophicleide (Op1, a keyed brass cone: keys over big side
+holes, a note through an open key a little brighter, key clicks) and the baritone horn (Bh1, between the trombone and
+the euphonium) on the brass engine, the bass sax (Bx1, under the bari) on the reed engine. The snare drum, the bass drum, the DRUMS kit and the timpani keep the sound they have today: Aedan
 heard every built drum (rounds 1 to 3, the ports of Bd3, Sn8 and Dk8) as worse than today's (2026-12-01). Since
 stage 6d they play every technique on that same sound (`synth_drums.rs`: today's strokes at any sample rate, each
 technique built from their parts, a hi-hat and a ride in the kit's own style); a voice names them with

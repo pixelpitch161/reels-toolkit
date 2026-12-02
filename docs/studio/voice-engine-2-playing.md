@@ -195,6 +195,9 @@ tongue never touches the reed.
 | Bellows shake (ACCORDION) | `technique = Tremolo` | the bellows shaken 7 times a second |
 | Bend, wobble (ACCORDION) | `bend`, `vibrato` | the bellows pushed for a bend; a vibrato is the bellows' wobble of the level (its cents over 100 the share of the level that swings, at most 0.6) |
 
+BASS SAX (Bx1) plays every saxophone technique above: its vibrato 14 cents at 4.3 Hz, its growl's buzz at 82 Hz, its
+harmonics (`Harmonic(2)`, `Harmonic(3)`) the altissimo.
+
 Trills, runs, repeated tonguing, a rip and multiphonics in a row are the composition system's, made of single notes;
 a note's repeats already take turns among three slightly different takes (the breath and the player's wander).
 
@@ -230,8 +233,18 @@ engine (FLUTE, PICCOLO) take the winds' fields below; this is how each sounds on
 | Key clicks, air | `technique = KeyClick`, `AirTone` | flutes: the pads alone, pitched by the tube; the breath through the flute with no note |
 | Singing while playing | `technique = Sung(n)` | flutes: a hummed note n semitones from the played one, beating against it |
 
-A brass note over the player's reliable top (MELLOPHONE 81, EUPHONIUM 72, SOUSAPHONE 56), or one no lip tension
-sounds cleanly, is played an octave down, as a player out of reach would.
+A brass note over the player's reliable top (MELLOPHONE 81, EUPHONIUM 72, SOUSAPHONE 56, OPHICLEIDE and BARITONE HORN
+72), or one no lip tension sounds cleanly, is played an octave down, as a player out of reach would.
+
+OPHICLEIDE (Op1) and BARITONE HORN (Bh1) take the brass rows above, with these:
+
+| Technique | Ask for it with | What the engine does |
+|---|---|---|
+| Key click (OPHICLEIDE) | `technique = KeyClick` | the pads slapped shut with no breath: the tube rings at the note fingered (on the valve brass KeyClick is a plain note) |
+| Half-opened key (OPHICLEIDE) | `technique = HalfValve` | the key half open: the muffled, unsteady note of the valves' half valve |
+| Fingering (OPHICLEIDE) | `string` | semitones under the shortest tube (all keys open): 11 the whole tube (C2's harmonics), 12 the bell key shut, under 11 a key opened |
+| Mutes | `mute` | OPHICLEIDE: none taken, any mute plays the open horn; BARITONE HORN: straight, cup, harmon (stem in and out), plunger and practice; `Stopped` and `StopMute` play the open horn |
+| Vibrato | `vibrato` | none asked: OPHICLEIDE 8 cents at 5 Hz, BARITONE HORN 7 at 5.2 Hz |
 
 ## The marimba's techniques
 

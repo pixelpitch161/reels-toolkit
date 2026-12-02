@@ -477,6 +477,28 @@ const MUSETTE: Reed = Reed {
     ..BASE
 };
 
+/// The bass saxophone (stage 6f): an octave under the tenor, the bari's cone grown bigger, a big open mouthpiece (its
+/// chamber's resonance lower than the bari's, at 330 Hz), a heavier reed and bigger, slower pads (more of their
+/// knock), the jazz edge lower and softer: dark, buzzy and woody.
+const BASS_SAX: Reed = Reed {
+    tkick: 0.05,
+    x0: 0.42,
+    regs: &[(47.0, 1.0), (63.0, 2.0), (99.0, 3.0)],
+    reed_f: 1100.0,
+    fc: 560.0,
+    rad_f: 560.0,
+    keys: 0.012,
+    key_t: 0.011,
+    rdir: 1.0,
+    rad2: 0.7,
+    mp_f: 330.0,
+    mp_q: 1.3,
+    form: &[(2300.0, 4.0, 1.2)],
+    breath: 0.018,
+    growl_f: 82.0,
+    ..JAZZ
+};
+
 impl ReedParts {
     /// Ss2, the soprano saxophone, Jazz-rock: quick and bright.
     pub const SS2: ReedParts = ReedParts {
@@ -553,6 +575,12 @@ impl ReedParts {
         reed: &MUSETTE,
         drones: None,
         vibrato: (0.0, 5.0, 0.3),
+    };
+    /// Bx1, the bass saxophone (stage 6f): dark, buzzy and woody, a slow, wide vibrato.
+    pub const BX1: ReedParts = ReedParts {
+        reed: &BASS_SAX,
+        drones: None,
+        vibrato: (14.0, 4.3, 0.4),
     };
 }
 
@@ -3043,5 +3071,25 @@ mod tests {
             let dip = db(&x, 0.58, 0.64, SRF) - db(&x, 0.35, 0.55, SRF);
             assert!(dip > -8.0, "{m}: a gap {dip:+.1} dB at the slur");
         }
+    }
+
+    /// The bass sax (Bx1, stage 6f) under the bari: in tune across its range at both rates, darker than the bari on
+    /// the same notes (its bigger mouthpiece's resonance lower), and its vibrato slower.
+    #[test]
+    fn the_bass_sax_sits_under_the_bari() {
+        let (bx, bs) = (ReedParts::BX1, ReedParts::BS2);
+        for m in [32.0, 36.0, 41.0, 47.0, 52.0, 58.0] {
+            for fs in [SRF, 44100.0] {
+                let x = sound(&bx, &held(m, 1.2, 0.7), 1.3, fs);
+                let c = pitch(&x, hz_of(m), 0.5, 1.1, fs);
+                assert!(c.abs() < 12.0, "{m} at {fs}: {c:.1} cents");
+            }
+        }
+        for m in [41.0, 46.0, 50.0] {
+            let b = |p: &ReedParts| bright(&sound(p, &held(m, 0.8, 0.7), 0.9, SRF), 0.2, 0.7, 1000.0, SRF);
+            let (x, y) = (b(&bx), b(&bs));
+            assert!(x < y - 2.0, "{m}: the bass {x:.1} dB over 1 kHz, the bari {y:.1}");
+        }
+        assert!(bx.vibrato.1 < bs.vibrato.1 && bx.reed.mp_f < bs.reed.mp_f);
     }
 }

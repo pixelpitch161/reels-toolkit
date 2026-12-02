@@ -266,6 +266,7 @@ impl FNote {
             } else {
                 p.rel
             },
+            click: false,
         };
         if let Some(s) = play
             .scoop

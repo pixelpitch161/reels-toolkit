@@ -13,6 +13,9 @@
 
 use bf_core::dmath::{self, PI};
 use bf_sound::dsp;
+use bf_sound::voice::engine2::brass::BrassParts;
+use bf_sound::voice::engine2::space::{Home, Space};
+use bf_sound::voice::engine2::{Instrument, Parts};
 use bf_sound::voice::pp::{self, SRF};
 use bf_sound::voice::real::Rework;
 use bf_sound::voice::{PpNoise, Voice};
@@ -113,11 +116,35 @@ pub const REWORK: Rework = Rework {
     tail: &[],
 };
 
+/// The Composed arrangement's BARITONE HORN (Voice Engine 2, stage 6f): built from how it works, on the brass engine,
+/// Bh1, the British three-valve baritone in B flat: a narrower, mostly cylindrical bore and a smaller bell than the
+/// euphonium's, so brighter and lighter, between the trombone and the euphonium, with every technique it has (the
+/// straight, cup, practice, harmon and plunger mutes; a stopped note is an open one), in a light room of its own
+/// (`docs/studio/voice-engine-2-instruments.md`, "The new fighters"). Classic keeps the note below.
+pub static ENGINE2: Instrument = Instrument::built(
+    "BARITONE HORN",
+    Parts::Brass(BrassParts::BH1),
+    Space {
+        width: 0.0,
+        tilt: 0.0,
+        home: Some(Home {
+            length: 2.6,
+            under: 14.0,
+            hp: 120.0,
+        }),
+        amp: None,
+    },
+);
+
 /// The BARITONE HORN's voice.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BaritoneHornVoice;
 
 impl Voice for BaritoneHornVoice {
+    fn engine2(&self) -> Option<&'static Instrument> {
+        Some(&ENGINE2)
+    }
+
     fn note(&self, _noise: &mut PpNoise, midi: f64, vel: f64, dur: f64) -> Vec<f64> {
         pp::to_48k(&bari(pp::midi_hz(midi), dur, vel, &Art::PLAIN))
     }
@@ -267,5 +294,14 @@ mod tests {
             );
             assert!(x != plain, "{art:?} is the plain note");
         }
+    }
+
+    #[test]
+    fn under_composed_the_voice_is_the_built_instrument() {
+        let inst = BaritoneHornVoice.engine2().expect("a Voice Engine 2 instrument");
+        assert!(std::ptr::eq(inst, &ENGINE2));
+        assert_eq!(inst.parts, Parts::Brass(BrassParts::BH1));
+        assert_eq!(inst.space.amp, None);
+        assert!(inst.space.home.is_some());
     }
 }

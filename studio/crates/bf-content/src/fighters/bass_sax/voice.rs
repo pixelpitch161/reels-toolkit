@@ -14,6 +14,9 @@ use bf_sound::voice::real::{self, Shape};
 use bf_sound::voice::{PpNoise, Voice};
 
 use crate::fighters::bari_sax::voice::PROFILE as BARI;
+use bf_sound::voice::engine2::reed::ReedParts;
+use bf_sound::voice::engine2::space::{Home, Space};
+use bf_sound::voice::engine2::{Instrument, Parts};
 
 /// BASS SAX's register (B-flat bass: its low A flat 1 to the B flat two octaves up).
 pub const REGISTER: (i32, i32) = (32, 58);
@@ -105,11 +108,35 @@ pub fn honk(midi: f64, dur: f64, vel: f64, bend: f64, over: f64, seed: u64) -> V
     ))
 }
 
+/// The Composed arrangement's BASS SAX (Voice Engine 2, stage 6f): built from how it works, on the reed engine (the
+/// reed a valve the breath pushes shut, the cone its resonances), Bx1, the bass saxophone: an octave under the tenor,
+/// a big open mouthpiece resonating at 330 Hz (the bari's at 450), big slow pads: dark, buzzy and woody, a slow
+/// vibrato, with every saxophone technique, in a light room of its own (`docs/studio/voice-engine-2-instruments.md`,
+/// "The new fighters"). Classic keeps the note below.
+pub static ENGINE2: Instrument = Instrument::built(
+    "BASS SAX",
+    Parts::Reed(ReedParts::BX1),
+    Space {
+        width: 0.0,
+        tilt: 0.0,
+        home: Some(Home {
+            length: 2.6,
+            under: 14.0,
+            hp: 120.0,
+        }),
+        amp: None,
+    },
+);
+
 /// BASS SAX's voice.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BassSaxVoice;
 
 impl Voice for BassSaxVoice {
+    fn engine2(&self) -> Option<&'static Instrument> {
+        Some(&ENGINE2)
+    }
+
     fn note(&self, noise: &mut PpNoise, midi: f64, vel: f64, dur: f64) -> Vec<f64> {
         pp::to_48k(&alto_tone(&mut noise.1.alto, pp::midi_hz(midi), dur, vel, &TONE))
     }
@@ -178,5 +205,14 @@ mod tests {
         assert_eq!(straight.len(), bent.len());
         assert_ne!(straight, bent);
         assert!(bent.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn under_composed_the_voice_is_the_built_instrument() {
+        let inst = BassSaxVoice.engine2().expect("a Voice Engine 2 instrument");
+        assert!(std::ptr::eq(inst, &ENGINE2));
+        assert_eq!(inst.parts, Parts::Reed(ReedParts::BX1));
+        assert_eq!(inst.space.amp, None);
+        assert!(inst.space.home.is_some());
     }
 }

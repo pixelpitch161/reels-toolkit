@@ -18,6 +18,9 @@
 
 use bf_core::dmath::{self, PI};
 use bf_sound::synth;
+use bf_sound::voice::engine2::brass::BrassParts;
+use bf_sound::voice::engine2::space::{Home, Space};
+use bf_sound::voice::engine2::{Instrument, Parts};
 use bf_sound::voice::{PpNoise, Voice};
 
 /// The bass ophicleide in C: B1 to C5.
@@ -187,11 +190,36 @@ pub fn key_clap(m: f64, vel: f64) -> Vec<f64> {
         .collect()
 }
 
+/// The Composed arrangement's OPHICLEIDE (Voice Engine 2, stage 6f): built from how it works, on the brass engine (the
+/// lips a mass on a spring, the horn its resonances, the blare of the bore), Op1, the bass ophicleide in C: a wide
+/// cone on a deep cup, its notes set by keys over big side holes (the fewest keys open), veiled and vocal, a note
+/// through an open key brighter than one through the whole tube, each hole a little different, with every technique
+/// it has (a half-opened key its half valve, the pads' clicks; it takes no mute), in a light room of its own
+/// (`docs/studio/voice-engine-2-instruments.md`, "The new fighters"). Classic keeps the note below.
+pub static ENGINE2: Instrument = Instrument::built(
+    "OPHICLEIDE",
+    Parts::Brass(BrassParts::OP1),
+    Space {
+        width: 0.0,
+        tilt: 0.0,
+        home: Some(Home {
+            length: 2.6,
+            under: 14.0,
+            hp: 120.0,
+        }),
+        amp: None,
+    },
+);
+
 /// OPHICLEIDE's voice.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct OphicleideVoice;
 
 impl Voice for OphicleideVoice {
+    fn engine2(&self) -> Option<&'static Instrument> {
+        Some(&ENGINE2)
+    }
+
     fn note(&self, _noise: &mut PpNoise, midi: f64, vel: f64, dur: f64) -> Vec<f64> {
         tone(midi, vel, dur, Art::Sustain)
     }
@@ -264,5 +292,14 @@ mod tests {
         let clap = key_clap(43.0, 0.9);
         assert_eq!(clap.len(), (0.2 * SR) as usize);
         assert!(peak(&clap) > 0.1 && clap.last().unwrap().abs() < 0.02);
+    }
+
+    #[test]
+    fn under_composed_the_voice_is_the_built_instrument() {
+        let inst = OphicleideVoice.engine2().expect("a Voice Engine 2 instrument");
+        assert!(std::ptr::eq(inst, &ENGINE2));
+        assert_eq!(inst.parts, Parts::Brass(BrassParts::OP1));
+        assert_eq!(inst.space.amp, None);
+        assert!(inst.space.home.is_some());
     }
 }

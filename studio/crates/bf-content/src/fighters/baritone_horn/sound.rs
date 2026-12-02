@@ -21,6 +21,8 @@ use bf_sound::music::{MusicCtx, MusicError, Samples, Thinner};
 use bf_sound::synth;
 use bf_sound::traits::{Bed, Played, Sound};
 
+use bf_sound::voice::engine2::play::{Bend, Mute, Play, Technique};
+
 use super::state;
 use super::voice::{Art, note_48k};
 
@@ -86,6 +88,58 @@ fn click(seed: u64) -> Vec<f64> {
     x
 }
 
+/// How the built baritone plays a note asked as `art` (the kit's articulations): staccato a short note stopped on
+/// the tongue, an accent, legato on a soft "d" tongue, flutter-tongue, a rip up from a fourth under, a fall of seven
+/// semitones over the note's last 0.18 s, and the straight mute.
+fn played(m: f64, dur: f64, vel: f64, art: &Art) -> Play {
+    let base = Play::plain(m, dur, vel);
+    if *art == Art::STACCATO {
+        Play {
+            mute: Mute::Choked,
+            accent: 0.2,
+            ..base
+        }
+    } else if *art == Art::ACCENT {
+        Play { accent: 1.0, ..base }
+    } else if *art == Art::LEGATO {
+        Play {
+            technique: Technique::SoftTongue,
+            ..base
+        }
+    } else if *art == Art::FLUTTER {
+        Play {
+            technique: Technique::Flutter,
+            ..base
+        }
+    } else if *art == Art::RIP {
+        Play {
+            accent: 0.5,
+            scoop: Some(Bend {
+                cents: -500.0,
+                at: 0.0,
+                over: 0.07,
+            }),
+            ..base
+        }
+    } else if *art == Art::FALL {
+        Play {
+            bend: Some(Bend {
+                cents: -700.0,
+                at: round_nd((dur - 0.18).max(0.0), 3),
+                over: 0.18,
+            }),
+            ..base
+        }
+    } else if *art == Art::MUTED {
+        Play {
+            mute: Mute::Straight,
+            ..base
+        }
+    } else {
+        base
+    }
+}
+
 /// BARITONE HORN's part.
 #[derive(Clone, Copy, Debug)]
 pub struct BaritoneHornSound {
@@ -116,15 +170,29 @@ impl BaritoneHornSound {
         Ok(x.to_vec())
     }
 
-    /// A note played as `art` says, held for `secs` seconds.
-    fn art_secs(m: i32, secs: f64, vel: f64, art: &Art) -> Vec<f64> {
+    /// A note played as `art` says, held for `secs` seconds, as the kit makes it (`note_48k`), levelled.
+    fn kit_secs(m: i32, secs: f64, vel: f64, art: &Art) -> Vec<f64> {
         let dur = round_nd(py_max(0.05, secs), 3);
         levelled(note_48k(f64::from(fit(m, LO, HI)), dur, vel, art))
     }
 
+    /// A note played as `art` says, held for `secs` seconds, levelled. Under the Composed arrangement it is the
+    /// built baritone's (Voice Engine 2, Bh1) played the same way ([`played`]), as long as the kit's; under Classic
+    /// the kit's, to the sample.
+    fn art_secs(ctx: &MusicCtx, m: i32, secs: f64, vel: f64, art: &Art) -> Result<Vec<f64>, MusicError> {
+        let dur = round_nd(py_max(0.05, secs), 3);
+        let m = fit(m, LO, HI);
+        if ctx.engine2_of(H).is_none() {
+            return Ok(Self::kit_secs(m, secs, vel, art));
+        }
+        let play = played(f64::from(m), dur, round_nd(vel.clamp(0.0, 1.2), 2), art);
+        let x = ctx.note_played(H, &play, round_nd(dur + 0.14, 3))?;
+        Ok(levelled(x.to_vec()))
+    }
+
     /// A note played as `art` says, held for `n16` sixteenths.
-    fn art(ctx: &MusicCtx, m: i32, n16: f64, vel: f64, art: &Art) -> Vec<f64> {
-        Self::art_secs(m, n16 * ctx.show.grid.s16 * 0.95, vel, art)
+    fn art(ctx: &MusicCtx, m: i32, n16: f64, vel: f64, art: &Art) -> Result<Vec<f64>, MusicError> {
+        Self::art_secs(ctx, m, n16 * ctx.show.grid.s16 * 0.95, vel, art)
     }
 
     /// The note of the tune it sounds at `t`: the line when it has one there (counted under the Composed
@@ -173,11 +241,12 @@ impl BaritoneHornSound {
         art: &Art,
         gain: f64,
         from: f64,
-    ) {
+    ) -> Played {
         for (j, (m, g)) in notes.into_iter().zip([1.0, 0.8, 0.9]).enumerate() {
-            let x = swell(Self::art(ctx, m, n16, vel, art), from, 0.5);
+            let x = swell(Self::art(ctx, m, n16, vel, art)?, from, 0.5);
             mix.place(bus, &Sig::Mono(x), t + 0.008 * j as f64, gain * g, self.pan());
         }
+        Ok(())
     }
 }
 
@@ -205,10 +274,10 @@ impl Sound for BaritoneHornSound {
         let tones = self.triad(ctx, 0.0)?;
         let s16 = ctx.show.grid.s16;
         for (j, m) in tones.into_iter().enumerate() {
-            let x = Self::art(ctx, m, 1.0, 0.9, &Art::STACCATO);
+            let x = Self::art(ctx, m, 1.0, 0.9, &Art::STACCATO)?;
             mix.place(&bus, &Sig::Mono(x), t + j as f64 * s16, 0.30, pan);
         }
-        self.stack(ctx, mix, &bus, tones, t + 3.0 * s16, 6.0, 1.0, &Art::ACCENT, 0.26, 0.6);
+        self.stack(ctx, mix, &bus, tones, t + 3.0 * s16, 6.0, 1.0, &Art::ACCENT, 0.26, 0.6)?;
         Ok(())
     }
 
@@ -221,7 +290,7 @@ impl Sound for BaritoneHornSound {
             mix.place(&bus, &Sig::Mono(self.horn(ctx, m, 2.0, 0.7)?), *tc, 0.24, pan);
         }
         let t = grid.t_fight - 2.0 * grid.s16;
-        self.stack(ctx, mix, &bus, tones, t, 2.0, 0.8, &Art::PLAIN, 0.18, 0.7);
+        self.stack(ctx, mix, &bus, tones, t, 2.0, 0.8, &Art::PLAIN, 0.18, 0.7)?;
         Ok(())
     }
 
@@ -272,7 +341,7 @@ impl Sound for BaritoneHornSound {
                     let m = self.caps(ctx, tq, mode)?[cap];
                     mix.place(
                         &bus,
-                        &Sig::Mono(Self::art(ctx, m, 1.5, 0.8, &Art::STACCATO)),
+                        &Sig::Mono(Self::art(ctx, m, 1.5, 0.8, &Art::STACCATO)?),
                         tq,
                         0.22,
                         pan,
@@ -284,7 +353,7 @@ impl Sound for BaritoneHornSound {
                     let m = self.caps(ctx, tq, 1)?[cap] + 12;
                     mix.place(
                         &bus,
-                        &Sig::Mono(Self::art(ctx, m, 1.0, 0.9, &Art::STACCATO)),
+                        &Sig::Mono(Self::art(ctx, m, 1.0, 0.9, &Art::STACCATO)?),
                         e.t,
                         0.20,
                         pan,
@@ -296,10 +365,10 @@ impl Sound for BaritoneHornSound {
                     let (landed, mode) = (e.i(3) == 1, e.i(5));
                     let tones = self.caps(ctx, tq, mode)?;
                     if landed {
-                        self.stack(ctx, mix, &bus, tones, tq, 4.0, 1.0, &Art::ACCENT, 0.24, 0.55);
+                        self.stack(ctx, mix, &bus, tones, tq, 4.0, 1.0, &Art::ACCENT, 0.24, 0.55)?;
                         mix.place("fx", &Sig::Mono(synth::thud(0.25, 150.0, 55.0, 19)), e.t, 0.20, pan);
                     } else {
-                        self.stack(ctx, mix, &bus, tones, tq, 2.0, 0.6, &Art::MUTED, 0.12, 0.8);
+                        self.stack(ctx, mix, &bus, tones, tq, 2.0, 0.6, &Art::MUTED, 0.12, 0.8)?;
                     }
                 }
                 // SUSPENSION: the fourth held over the root and the fifth for as long as it holds the enemy; a
@@ -312,15 +381,15 @@ impl Sound for BaritoneHornSound {
                             .find(|h| (h.t0 - e.t).abs() < 1e-6)
                             .map_or(e.t + 2.0 * beat, |h| h.t1);
                         let n16 = py_max(2.0, (end - tq) / s16);
-                        self.stack(ctx, mix, &bus, tones, tq, n16, 0.8, &Art::LEGATO, 0.20, 0.5);
+                        self.stack(ctx, mix, &bus, tones, tq, n16, 0.8, &Art::LEGATO, 0.20, 0.5)?;
                     } else {
-                        self.stack(ctx, mix, &bus, tones, tq, 1.5, 0.6, &Art::MUTED, 0.12, 0.8);
+                        self.stack(ctx, mix, &bus, tones, tq, 1.5, 0.6, &Art::MUTED, 0.12, 0.8)?;
                     }
                 }
                 // the resolve: the fourth falls to the chord's own third, the chord rings out
                 "resolve" => {
                     let tones = self.caps(ctx, tq, 0)?;
-                    self.stack(ctx, mix, &bus, tones, tq, 6.0, 1.0, &Art::ACCENT, 0.26, 0.7);
+                    self.stack(ctx, mix, &bus, tones, tq, 6.0, 1.0, &Art::ACCENT, 0.26, 0.7)?;
                     if e.i(3) == 1 {
                         mix.place("fx", &Sig::Mono(synth::thud(0.4, 130.0, 45.0, 23)), e.t, 0.28, pan);
                     }
@@ -334,9 +403,9 @@ impl Sound for BaritoneHornSound {
             let [root, _, fifth] = self.triad(ctx, tq)?;
             // the name is got wrong: an indignant rip up to the fifth, then a flutter-tongued growl winding up
             let wind = py_max(0.2, r.drill - r.t0);
-            let rip = Self::art_secs(fifth + 12, wind * 0.45, 1.0, &Art::RIP);
+            let rip = Self::art_secs(ctx, fifth + 12, wind * 0.45, 1.0, &Art::RIP)?;
             mix.place(&bus, &Sig::Mono(rip), r.t0, 0.30, pan);
-            let growl = swell(Self::art_secs(root, wind * 0.5, 1.0, &Art::FLUTTER), 0.4, 0.9);
+            let growl = swell(Self::art_secs(ctx, root, wind * 0.5, 1.0, &Art::FLUTTER)?, 0.4, 0.9);
             mix.place(&bus, &Sig::Mono(growl), r.t0 + wind * 0.5, 0.28, pan);
             // the rope: one tongued note for every tap, climbing the scale
             let taps = usize::try_from(r.taps).unwrap_or(0);
@@ -356,7 +425,7 @@ impl Sound for BaritoneHornSound {
                 let m = scale.get(j).copied().unwrap_or(top);
                 top = m;
                 let art = if j % 4 == 0 { Art::ACCENT } else { Art::STACCATO };
-                let x = Self::art_secs(m, py_max(0.05, gap * 0.8), 0.9, &art);
+                let x = Self::art_secs(ctx, m, py_max(0.05, gap * 0.8), 0.9, &art)?;
                 mix.place(&bus, &Sig::Mono(x), tj, 0.20 + 0.008 * j as f64, pan);
             }
             // the last note: fortissimo, and it falls away
@@ -366,9 +435,9 @@ impl Sound for BaritoneHornSound {
                         e.kind == "rope_end" && e.who() == Some(k) && (e.t - r.last).abs() < 0.05 && e.i(3) == 1
                     });
                 let m = fit(root + 12, 55, HI);
-                let x = Self::art_secs(m, 1.6 * beat, 1.0, &Art::FALL);
+                let x = Self::art_secs(ctx, m, 1.6 * beat, 1.0, &Art::FALL)?;
                 mix.place(&bus, &Sig::Mono(x), r.last, 0.36, pan);
-                let low = Self::art_secs(m - 12, 1.2 * beat, 1.0, &Art::ACCENT);
+                let low = Self::art_secs(ctx, m - 12, 1.2 * beat, 1.0, &Art::ACCENT)?;
                 mix.place(&bus, &Sig::Mono(low), r.last, 0.22, pan);
                 if landed {
                     mix.place("fx", &Sig::Mono(synth::thud(0.6, 120.0, 38.0, 29)), r.last, 0.40, 0.0);
@@ -386,7 +455,7 @@ impl Sound for BaritoneHornSound {
         let [r, third, fifth] = self.triad(ctx, t0)?;
         for (j, m) in [fifth, third, r].into_iter().enumerate() {
             let art = if j == 2 { Art::FALL } else { Art::PLAIN };
-            let x = Self::art(ctx, m, if j == 2 { 4.0 } else { 2.0 }, 0.7, &art);
+            let x = Self::art(ctx, m, if j == 2 { 4.0 } else { 2.0 }, 0.7, &art)?;
             mix.place(&bus, &Sig::Mono(x), t0 + 0.16 * j as f64, 0.22, pan);
             mix.place("fx", &Sig::Mono(click(41 + j as u64)), t0 + 0.16 * j as f64, 0.08, pan);
         }
@@ -398,14 +467,14 @@ impl Sound for BaritoneHornSound {
         let tones = self.triad(ctx, 0.0)?;
         let s16 = ctx.show.grid.s16;
         for (j, m) in tones.into_iter().enumerate() {
-            let x = Self::art(ctx, m, 1.0, 0.9, &Art::STACCATO);
+            let x = Self::art(ctx, m, 1.0, 0.9, &Art::STACCATO)?;
             mix.place("solo", &Sig::Mono(x), tw + j as f64 * s16, 0.32, 0.0);
         }
         for (m, g) in [tones[0], tones[1], tones[2], tones[0] + 12]
             .into_iter()
             .zip([0.30, 0.22, 0.24, 0.26])
         {
-            let x = swell(Self::art(ctx, m, 10.0, 1.0, &Art::ACCENT), 0.6, 0.4);
+            let x = swell(Self::art(ctx, m, 10.0, 1.0, &Art::ACCENT)?, 0.6, 0.4);
             mix.place("solo", &Sig::Mono(x), tw + 3.0 * s16, g, 0.0);
         }
         Ok(())
@@ -437,7 +506,7 @@ impl Sound for BaritoneHornSound {
         let tones = self.triad(ctx, grid.t_reassemble)?;
         let t = ctx.q16(grid.t_reassemble);
         for (j, m) in tones.into_iter().enumerate() {
-            let x = Self::art(ctx, m + 12, 3.0, 0.6, &Art::LEGATO);
+            let x = Self::art(ctx, m + 12, 3.0, 0.6, &Art::LEGATO)?;
             mix.place("solo", &Sig::Mono(x), t + j as f64 * grid.s16, 0.15, 0.0);
             mix.place(
                 "fx",
@@ -465,7 +534,7 @@ mod tests {
             Art::FALL,
             Art::MUTED,
         ] {
-            let x = BaritoneHornSound::art_secs(58, 0.4, 0.9, &art);
+            let x = BaritoneHornSound::kit_secs(58, 0.4, 0.9, &art);
             let head = (0.25 * SRF) as usize;
             let rms = (x.iter().take(head).map(|v| v * v).sum::<f64>() / head as f64).sqrt();
             assert!((rms - LEVEL).abs() < 1e-6, "{art:?} {rms}");

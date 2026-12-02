@@ -35,7 +35,7 @@ struct Reference {
 
 /// Each fighter's reference (S1's list: the instrument itself where FluidR3 has it, else its nearest relative), as
 /// (fighter, reference name). Turntables and synth have no real counterpart.
-const MAP: [(&str, &str); 40] = [
+const MAP: [(&str, &str); 43] = [
     ("ACCORDION", "accordion"),
     ("ACOUSTIC", "steel guitar"),
     ("ALTO SAX", "alto sax"),
@@ -76,6 +76,10 @@ const MAP: [(&str, &str); 40] = [
     ("UKULELE", "nylon guitar"),
     ("VIOLA", "viola"),
     ("VIOLIN", "violin"),
+    // stage 6f: FluidR3 has no ophicleide, baritone horn or bass sax; each is measured against its nearest relative
+    ("OPHICLEIDE", "tuba"),
+    ("BARITONE HORN", "trombone"),
+    ("BASS SAX", "bari sax"),
 ];
 
 /// The reference instruments and their General MIDI programs (0-based); the families each sax and brass voice is

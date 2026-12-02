@@ -17,6 +17,8 @@ use bf_sound::music::{MusicCtx, MusicError, Samples, Thinner, event_is_str};
 use bf_sound::synth::{self, FILTER_O};
 use bf_sound::traits::{Bed, Played, Sound};
 
+use bf_sound::voice::engine2::play::{Bend, Play, Swell, Technique};
+
 use super::state;
 use super::voice::{self, Art};
 
@@ -110,6 +112,80 @@ impl OphicleideSound {
         Ok(x.to_vec())
     }
 
+    /// A note of its voice played as `art` says (`voice::tone`). Under the Composed arrangement it is the built
+    /// ophicleide's (Voice Engine 2, Op1) played the same way, as long as the kit's and at its level; under Classic
+    /// the kit's, to the sample.
+    fn tone(&self, ctx: &MusicCtx, m: f64, vel: f64, dur: f64, art: Art) -> Result<Vec<f64>, MusicError> {
+        let old = voice::tone(m, vel, dur, art);
+        let held = round_nd(dur.max(0.0), 3);
+        let base = Play::plain(m, held, round_nd(vel.clamp(0.0, 1.2), 2));
+        let play = match art {
+            Art::Sustain => base,
+            // a quick, clear tongue
+            Art::Tongued => Play { accent: 0.3, ..base },
+            // blown as hard as it goes: a sforzando
+            Art::Bark => Play {
+                accent: 1.0,
+                swell: Some(Swell {
+                    from: 1.3,
+                    to: 0.85,
+                    over: 0.15,
+                }),
+                ..base
+            },
+            Art::Flutter => Play {
+                technique: Technique::Flutter,
+                ..base
+            },
+            // the lips start the note `semis` off and pull it into pitch while it swells
+            Art::Bend(semis) => {
+                let over = round_nd((0.6 * held).clamp(0.08, 0.5), 3);
+                Play {
+                    scoop: Some(Bend {
+                        cents: round_nd(100.0 * semis, 1),
+                        at: 0.0,
+                        over,
+                    }),
+                    swell: Some(Swell {
+                        from: 0.6,
+                        to: 1.0,
+                        over,
+                    }),
+                    ..base
+                }
+            }
+        };
+        self.built(ctx, &play, old)
+    }
+
+    /// The keys slapped shut (`voice::key_clap`). Under the Composed arrangement the built ophicleide's key click
+    /// (no breath, the tube ringing at the note fingered), as long as the kit's and at its level; under Classic the
+    /// kit's.
+    fn clap(&self, ctx: &MusicCtx, m: f64, vel: f64) -> Result<Vec<f64>, MusicError> {
+        let old = voice::key_clap(m, vel);
+        let play = Play {
+            technique: Technique::KeyClick,
+            ..Play::plain(m, 0.05, round_nd(vel.clamp(0.0, 1.2), 2))
+        };
+        self.built(ctx, &play, old)
+    }
+
+    /// `play` on the built instrument under Composed, `old`'s length and its first quarter second's level; `old`
+    /// itself under Classic.
+    fn built(&self, ctx: &MusicCtx, play: &Play, old: Vec<f64>) -> Result<Vec<f64>, MusicError> {
+        let head = old.len().min(samples(0.25)).max(1);
+        let rms = (old[..head.min(old.len())].iter().map(|v| v * v).sum::<f64>() / head as f64).sqrt();
+        let cap = old.len() as f64 / SRF;
+        let pp = &ctx.cfg[self.k].pp;
+        if old.len() < 8 || rms <= 0.0 || !rms.is_finite() {
+            return Ok(old);
+        }
+        match crate::fighters::clarinet::sound::built_reed(ctx, pp, play, cap, Some((0.25, rms)))? {
+            Some(x) => Ok(x.to_vec()),
+            None => Ok(old),
+        }
+    }
+
     /// `m` moved by octaves into `lo..=hi`.
     fn fit(m: i32, lo: i32, hi: i32) -> i32 {
         let mut m = m;
@@ -170,19 +246,19 @@ impl Sound for OphicleideSound {
         let dur = 8.0 * ctx.show.grid.s16;
         mix.place(
             &bus,
-            &Sig::Mono(voice::tone(f64::from(r), 1.0, dur, Art::Bark)),
+            &Sig::Mono(self.tone(ctx, f64::from(r), 1.0, dur, Art::Bark)?),
             t,
             0.34,
             pan,
         );
         mix.place(
             &bus,
-            &Sig::Mono(voice::tone(f64::from(r + 12), 0.9, dur, Art::Sustain)),
+            &Sig::Mono(self.tone(ctx, f64::from(r + 12), 0.9, dur, Art::Sustain)?),
             t,
             0.16,
             pan,
         );
-        mix.place("fx", &Sig::Mono(voice::key_clap(f64::from(r), 1.0)), t, 0.22, pan);
+        mix.place("fx", &Sig::Mono(self.clap(ctx, f64::from(r), 1.0)?), t, 0.22, pan);
         Ok(())
     }
 
@@ -193,12 +269,12 @@ impl Sound for OphicleideSound {
         let r = self.root(ctx, grid.bar)?;
         for (j, (tc, _)) in grid.count.iter().take(3).enumerate() {
             let m = f64::from(r + [0, 3, 7][j]);
-            mix.place("fx", &Sig::Mono(voice::key_clap(m, 0.9)), *tc, 0.24, pan);
+            mix.place("fx", &Sig::Mono(self.clap(ctx, m, 0.9)?), *tc, 0.24, pan);
         }
         let m = self.line(ctx, grid.t_fight)?;
         mix.place(
             &bus,
-            &Sig::Mono(voice::tone(f64::from(m + 7), 0.9, 1.6 * grid.s16, Art::Tongued)),
+            &Sig::Mono(self.tone(ctx, f64::from(m + 7), 0.9, 1.6 * grid.s16, Art::Tongued)?),
             grid.t_fight - 2.0 * grid.s16,
             0.26,
             pan,
@@ -233,7 +309,7 @@ impl Sound for OphicleideSound {
             if (py::imod_py(slot, 4) == 0 || pickup) && thin.keep(slot as f64, hp) && !resting(tq) {
                 if pickup {
                     let m = self.line(ctx, tq + 2.0 * s16)? + 7;
-                    let x = voice::tone(f64::from(Self::fit(m, 40, 62)), 0.8, 1.5 * s16, Art::Tongued);
+                    let x = self.tone(ctx, f64::from(Self::fit(m, 40, 62)), 0.8, 1.5 * s16, Art::Tongued)?;
                     mix.note(&bus, &Sig::Mono(x), tq, 0.15, pan, one);
                 } else {
                     let m = self.sounded(ctx, tq)?;
@@ -253,17 +329,17 @@ impl Sound for OphicleideSound {
                 // the keys clap shut: a dry pad slap, the tube ringing at the bass note
                 "clap" => {
                     let m = self.line(ctx, tq)?;
-                    mix.place("fx", &Sig::Mono(voice::key_clap(f64::from(m), 0.8)), e.t, 0.11, pan);
+                    mix.place("fx", &Sig::Mono(self.clap(ctx, f64::from(m), 0.8)?), e.t, 0.11, pan);
                 }
                 // the husk's keys: the same slap an octave up, thinner
                 "husk_clap" => {
                     let m = self.line(ctx, tq)? + 12;
-                    mix.place("fx", &Sig::Mono(voice::key_clap(f64::from(m), 0.6)), e.t, 0.07, -pan);
+                    mix.place("fx", &Sig::Mono(self.clap(ctx, f64::from(m), 0.6)?), e.t, 0.07, -pan);
                 }
                 // a bite: a short brass bark on top of the slap
                 "hit" if event_is_str(H, e, 7, "clap")? || event_is_str(H, e, 7, "husk")? => {
                     let m = Self::fit(self.line(ctx, tq)? + 12, 48, 64);
-                    let x = voice::tone(f64::from(m), 1.0, 0.08, Art::Bark);
+                    let x = self.tone(ctx, f64::from(m), 1.0, 0.08, Art::Bark)?;
                     mix.place(&bus, &Sig::Mono(x), e.t, 0.2, pan);
                     mix.place("fx", &Sig::Mono(synth::hat(0.05, false)), e.t, 0.1, pan);
                 }
@@ -272,7 +348,7 @@ impl Sound for OphicleideSound {
                     mix.place("fx", &Sig::Mono(rustle(0.45, 31)), e.t, 0.2, pan);
                     let m = self.line(ctx, tq)? + 12;
                     for (j, step) in [0, -1, -3].into_iter().enumerate() {
-                        let x = voice::tone(f64::from(m + step), 0.7, 0.7 * s16, Art::Tongued);
+                        let x = self.tone(ctx, f64::from(m + step), 0.7, 0.7 * s16, Art::Tongued)?;
                         mix.place(&bus, &Sig::Mono(x), e.t + j as f64 * s16, 0.14, pan);
                     }
                 }
@@ -283,7 +359,7 @@ impl Sound for OphicleideSound {
                         let dur = py_max(0.2, c.t_tight - c.t0);
                         let r = self.root(ctx, tq)?;
                         mix.place("fx", &Sig::Mono(creak(dur, 41)), e.t, 0.2, pan);
-                        let x = voice::tone(f64::from(r), 0.9, dur, Art::Bend(-3.0));
+                        let x = self.tone(ctx, f64::from(r), 0.9, dur, Art::Bend(-3.0))?;
                         mix.place(&bus, &Sig::Mono(x), e.t, 0.26, pan);
                     }
                 }
@@ -294,14 +370,14 @@ impl Sound for OphicleideSound {
                         _ => 0,
                     };
                     let r = self.root(ctx, tq)?;
-                    let x = voice::tone(f64::from(r + n), 1.0, 0.85 * beat, Art::Bend(-1.0));
+                    let x = self.tone(ctx, f64::from(r + n), 1.0, 0.85 * beat, Art::Bend(-1.0))?;
                     mix.place(&bus, &Sig::Mono(x), e.t, 0.28, pan);
                     mix.place("fx", &Sig::Mono(synth::thud(0.25, 130.0, 55.0, 43)), e.t, 0.24, pan);
                 }
                 // it lets go: a bark as the enemy is thrown off
                 "uncoil" => {
                     let r = self.root(ctx, tq)?;
-                    let x = voice::tone(f64::from(r + 7), 1.0, 2.0 * s16, Art::Bark);
+                    let x = self.tone(ctx, f64::from(r + 7), 1.0, 2.0 * s16, Art::Bark)?;
                     mix.place(&bus, &Sig::Mono(x), e.t, 0.24, pan);
                 }
                 // THE SERPENT is coming: a flutter-tongued growl that grows until it sets off
@@ -312,7 +388,7 @@ impl Sound for OphicleideSound {
                         .map_or(e.t + 2.0 * beat, |g| g.1);
                     let dur = py_max(0.3, go - e.t);
                     let r = self.root(ctx, 0.0)?;
-                    let growl = voice::tone(f64::from(r), 0.9, dur, Art::Flutter);
+                    let growl = self.tone(ctx, f64::from(r), 0.9, dur, Art::Flutter)?;
                     let n = growl.len().max(1) as f64;
                     let swell: Vec<f64> = growl
                         .iter()
@@ -334,7 +410,7 @@ impl Sound for OphicleideSound {
                             break;
                         }
                         for (oct, g) in [(0, 0.3), (12, 0.2)] {
-                            let x = voice::tone(f64::from(home + step + oct), 1.0, 0.9 * beat, Art::Bark);
+                            let x = self.tone(ctx, f64::from(home + step + oct), 1.0, 0.9 * beat, Art::Bark)?;
                             mix.place(&bus, &Sig::Mono(x), ts, g, 0.0);
                         }
                     }
@@ -360,14 +436,14 @@ impl Sound for OphicleideSound {
             let ts = t0 + 0.13 * f64::from(j);
             mix.place(
                 &bus,
-                &Sig::Mono(voice::tone(f64::from(m), 0.8, 0.14, Art::Tongued)),
+                &Sig::Mono(self.tone(ctx, f64::from(m), 0.8, 0.14, Art::Tongued)?),
                 ts,
                 0.24,
                 pan,
             );
             mix.place(
                 "fx",
-                &Sig::Mono(voice::key_clap(f64::from(m - 12), 0.8)),
+                &Sig::Mono(self.clap(ctx, f64::from(m - 12), 0.8)?),
                 ts + 0.06,
                 0.16,
                 pan,
@@ -380,7 +456,7 @@ impl Sound for OphicleideSound {
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
         let r = self.root(ctx, 0.0)?;
         let s16 = ctx.show.grid.s16;
-        let x = voice::tone(f64::from(r), 1.0, 3.5 * s16, Art::Bark);
+        let x = self.tone(ctx, f64::from(r), 1.0, 3.5 * s16, Art::Bark)?;
         mix.place("solo", &Sig::Mono(x), tw, 0.36, 0.0);
         mix.place(
             "solo",
@@ -427,7 +503,7 @@ impl Sound for OphicleideSound {
         );
         mix.place(
             "fx",
-            &Sig::Mono(voice::key_clap(f64::from(r), 0.7)),
+            &Sig::Mono(self.clap(ctx, f64::from(r), 0.7)?),
             t + 8.0 * grid.s16,
             0.14,
             0.0,
