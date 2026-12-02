@@ -833,3 +833,50 @@ than its length says and a note cut short the whole note cut, repeats.
 
 Nothing recorded ships. The bars are built from the literature's numbers (Rossing; Fletcher and Rossing; Bork;
 Chaigne and Doutaut).
+
+## Stage 8: the review
+
+Every built voice (the 39 fighters' picks) and the four drums' techniques were measured the same way, against clear
+technical faults only: a click (a step at a note's first sample, a jump in its first 2 ms, a burst above 12 kHz at
+its start), clipping (flat peaks, true peak), aliasing (energy above 0.45 of the sample rate, narrow peaks that stay
+put from note to note), tuning (each note's pitch against its name), a note's ending cut, exact copies (repeats),
+techniques that change nothing, and level steps from note to note. Each voice played its round riff (dry and through
+its room), two octaves at three strengths at their natural length, its whole register at two strengths, every one of
+the 117 asks beside its plain note, and four repeats of one note. Taste stays the owner's: what is left for taste is
+listed, not changed.
+
+Fixed (each the smallest change, with a test that fails without it):
+
+- **A plucked string's repeats** (`bowed.rs`): the contrabass's and octobass's finger pizzicato, and every bowed
+  string's pulled plucks, came out as exact copies (`engine2_built`'s `repeats_differ_and_the_same_note_is_the_same`
+  failed). Each pulled pluck's landing (where along the string, how far it is pulled, the finger's width) now moves a
+  little with its repeat number, within 1 dB; the same repeat is the same sound.
+- **A pulled pluck's step** (`bowed.rs`, `strings.rs`): pizzicato, left hand, snap and slap started with a step at
+  their first sample through the body (0.22 of the peak on the violin, 0.05 on the contrabass), and so did the
+  piano's plucked string (0.26). They now come in over 1 ms; the stick's col legno keeps its hit.
+- **A plain bagpipe note's click** (`reed.rs`): a plain chanter note, cut from its grace, started with a step (0.30
+  to 0.48 of its peak); it now comes in over the join, as a slurred note does.
+- **An unsettled fingering** (`reed.rs`): the reed tuner took a fingering it moved four times without settling as
+  found, even when it jumped between the tube's resonances (the contrabassoon's soft A flat 2 played 76 cents
+  sharp). Heard once more after its last move, one still more than 10 cents off passes to the next voicing.
+- **The flutes' soft tongue** (`flute.rs`): SoftTongue played exactly the plain note. It now tongues the brass's
+  soft "d": the jet comes up twice as slowly, with no push of held air.
+
+Every round riff is the same to the sample except the bowed strings', which move at most 0.12 dB in any octave band
+(0.09 dB in level). Classic is unchanged (six bold fights byte for byte). The touched fighters' Composed bold
+fights take between 3.5% less and 2.3% more time than before; the contrabass's and octobass's bold fights moved
+more than 0.2 dB (+0.53, −0.26), so their two level rows were written again.
+
+Left for later (deeper model work, rare notes at the edges of a range): the oboe's top notes do not speak (E6 to G6
+at middle strength, F sharp 6 and G6 loud, D6 to G6 soft: the tuner's trial speaks, the line does not); the
+octobass's B0 and C1 sit 21 to 25 cents flat when loud (the bowed ear listens only to slips within 5% of the
+period); the viola's open C played softly is 32 cents sharp; the contrabassoon's A flat 3 played loud is 25 cents
+flat.
+
+Left for taste (measured, unchanged): note-to-note steps of the bodies' resonances (the piano B flat 4 to B4 −8.8 dB,
+the viola B4 to C5 +9.6, the cello G3 to A flat 3 −8.6, the harp −7.8, the octobass −7.3, the ukulele −6.8, the
+acoustic +6.3, the bassoon +6.2, the violin −6); the tenor sax's breath noise from 8 to 20 kHz within 6 to 11 dB of
+its strongest band; some drum techniques' noise above 21 kHz (the snare roll −29 dB against the plain stroke's −47;
+nothing folds back); the octobass's and sousaphone's lowest riff notes under 20 Hz (−29 and −33 dB of the riff); the
+techniques' own clicks (the reeds' key click and slap tongue, the bowed col legno), kept as chosen. The listening page
+is "Every Voice, Reviewed" (stage 8).

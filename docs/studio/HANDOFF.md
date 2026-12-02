@@ -338,6 +338,13 @@ time, each with its own engine and voice lab, stopping at a listening page for t
   fights).
 - **Playing:** `docs/studio/voice-engine-2-playing.md` lists what a note can ask for (accent, swell, pedals, mute,
   technique, stops, swell box, chord size...) and each instrument's techniques, for the owner's composition system.
+- **The review (stage 8, Dec 2):** every built voice and the drums' techniques were measured for clicks, clipping,
+  aliasing, tuning, copies and dead techniques. Six faults were fixed (plucked repeats that were exact copies, the
+  pulled plucks' and the plain bagpipe note's start clicks, an unsettled reed fingering 76 cents sharp, the flutes'
+  soft tongue doing nothing); every approved riff stays within 0.12 dB. Four deeper faults are left for model work
+  (the oboe's top notes silent, the octobass's lowest notes and the viola's soft open C out of tune, one loud
+  contrabassoon note flat), and the taste list waits on the owner's ear: `voice-engine-2-instruments.md`, "Stage 8:
+  the review", and the page "Every Voice, Reviewed".
 
 ## How to add a fighter
 
