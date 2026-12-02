@@ -142,8 +142,9 @@ struct NoteKey {
     dur: u64,
     cap: u64,
     vel: u64,
-    /// Which repeat of the note: 0, except for a [reworked](Voice::reworked) voice under the Composed arrangement,
-    /// whose repeats take turns among [`crate::voice::real::TURNS`] variants.
+    /// Which repeat of the note: 0, except for a [reworked](Voice::reworked) voice or a Voice Engine 2 instrument
+    /// under the Composed arrangement, whose repeats take turns among [`crate::voice::real::TURNS`] variants (a
+    /// struck bar's are each their own: [`engine2::Parts::turns`]).
     variant: u64,
     /// How a Voice Engine 2 note asked for with [`MusicCtx::note_played`] is played ([`Play::key`]); empty otherwise.
     play: Vec<u64>,
@@ -552,8 +553,8 @@ impl<'a> MusicCtx<'a> {
     /// that leaves 1 or 2 samples of the note (Python raises there too, after the voice has drawn its noise).
     ///
     /// Under the Composed arrangement a voice with a [Voice Engine 2 instrument](Voice::engine2) plays that instead
-    /// (a plain [`Play`]), its repeats taking turns among variants as a reworked voice's do, brought to the level of
-    /// the voice's own note (see [`MusicCtx::note_played`]).
+    /// (a plain [`Play`]), its repeats taking turns among variants as a reworked voice's do (a struck bar's each its
+    /// own), brought to the level of the voice's own note (see [`MusicCtx::note_played`]).
     pub fn note(&self, name: &str, midi: f64, dur: f64, cap: f64, vel: f64) -> Result<Arc<[f64]>, MusicError> {
         self.note_in(None, name, midi, dur, cap, vel, None)
     }
@@ -691,7 +692,7 @@ impl<'a> MusicCtx<'a> {
         };
         let mut st = self.lock()?;
         // under Composed, a Voice Engine 2 instrument, else a reworked voice: the repeats of a note take turns among
-        // their variants
+        // their variants (a struck bar's are each their own)
         let e2 = self.engine2_of(name);
         // a voice's techniques on its own sound: only for a note asked a particular way (`note_played` sends only
         // a note that is not plain)
@@ -703,7 +704,10 @@ impl<'a> MusicCtx<'a> {
         let real = e2.is_none() && self.composed_on() && self.voice_of(H, name).is_ok_and(|v| v.reworked());
         if real || e2.is_some() {
             let asked = st.repeats.entry(key.clone()).or_insert(0);
-            key.variant = *asked % crate::voice::real::TURNS;
+            key.variant = match e2.map_or(Some(crate::voice::real::TURNS), |i| i.parts.turns()) {
+                Some(turns) => *asked % turns,
+                None => *asked,
+            };
             *asked += 1;
         }
         if let Some(x) = st.notes.get(&key) {
@@ -751,7 +755,11 @@ impl<'a> MusicCtx<'a> {
             Some(o) => self.own_gain(&mut st, o, H, name)?,
         };
         let out: Arc<[f64]> = fitted.iter().map(|v| v * gain).collect();
-        st.notes.insert(key, Arc::clone(&out));
+        // a struck bar's strokes are each asked for once (the next repeat is a new stroke): kept, they would only hold
+        // a fight's every stroke in memory to its end
+        if e2.is_none_or(|i| i.parts.turns().is_some()) {
+            st.notes.insert(key, Arc::clone(&out));
+        }
         st.first.push(NoteCall {
             name: name.to_string(),
             midi: midi as i64,

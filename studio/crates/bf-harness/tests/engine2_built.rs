@@ -22,8 +22,9 @@
 //!   FLUTE and PICCOLO on the flute engine (Tp1, Co1, Fh1, Hn1, Me1, Tb1, Eu1, Tu1, Su1, Fl1, Pc1, 2026-11-27): each
 //!   one's riff of the brass and flutes round (`tests/reference/wind_riffs.txt`, the sketch's own) keeps the sketch's
 //!   octave bands as heard (after its limiter, mutes and hand, dry) within 2 dB.
-//! - MARIMBA on the struck-body engine (Ma1, 2026-11-27): its riff of the bars and drums round
-//!   (`tests/reference/struck_riffs.txt`, the sketch's own) keeps the sketch's octave bands within 2 dB.
+//! - MARIMBA on the struck-body engine (Mc, the marimba round 2, 2026-12-02): the riff of the bars and drums round
+//!   (`tests/reference/struck_riffs.txt`, the sketch's own, code Ma1: the riff Aedan picked Ma1 on) keeps the octave
+//!   bands the round's Mc build gave it within 2 dB.
 //! - Every voice's repeats differ, as a player's do.
 
 use bf_sound::SRF;
@@ -824,12 +825,14 @@ fn the_wind_riffs_keep_the_sketches_balance() {
     }
 }
 
-/// The struck riffs: the sketch's code, the fighter, and the sketch's own bands (its riff dry, its two sides' powers
-/// averaged, so a bar's place left or right drops out) over [`ORGAN_EDGES`].
-const STRUCK: [(&str, &str, [f64; 9]); 1] = [("Ma1", "MARIMBA", STRUCK_SKETCH[0])];
+/// The struck riffs: the riff's code in the file, the fighter, and the bands it is held to over [`ORGAN_EDGES`]: the
+/// marimba round 2's build of Mc (its scratch build with Mc's switches, `ve2_riff STRUCK` on the riff, each note as
+/// repeat = its line number, dry). The sketch's own Ma1 gave -44.08, -9.39, -5.83, -4.89, -5.93, -14.03, -23.16,
+/// -57.80, -88.47: Mc has more of its low bars' third and less of the high bars' overtones.
+const STRUCK: [(&str, &str, [f64; 9]); 1] = [("Ma1", "MARIMBA", STRUCK_ROUND[0])];
 #[rustfmt::skip]
-const STRUCK_SKETCH: [[f64; 9]; 1] = [
-    [-44.08, -9.39, -5.83, -4.89, -5.93, -14.03, -23.16, -57.80, -88.47],
+const STRUCK_ROUND: [[f64; 9]; 1] = [
+    [-48.77, -10.71, -5.29, -4.56, -5.98, -17.95, -30.09, -47.71, -59.21],
 ];
 
 /// The riff `code` of `tests/reference/struck_riffs.txt` on `inst`, mono and dry, each note as long as it rings and
@@ -880,21 +883,21 @@ fn struck_riff(inst: &Instrument, code: &str) -> Vec<f64> {
 }
 
 #[test]
-fn the_struck_riffs_keep_the_sketches_balance() {
-    for (code, name, sketch) in STRUCK {
+fn the_struck_riffs_keep_the_rounds_balance() {
+    for (code, name, round) in STRUCK {
         let x = struck_riff(instrument(name), code);
         assert!(x.len() > (5.0 * SRF) as usize, "{name}");
         let b = bands(&x, &ORGAN_EDGES);
         for (i, v) in b.iter().enumerate() {
-            if sketch[i] < QUIET {
+            if round[i] < QUIET {
                 continue;
             }
             assert!(
-                (v - sketch[i]).abs() < PLUCKED_MARGIN,
-                "{name} ({code}), band {} to {} Hz: {v:.2} dB, the sketch {}",
+                (v - round[i]).abs() < PLUCKED_MARGIN,
+                "{name} (riff {code}), band {} to {} Hz: {v:.2} dB, the round {}",
                 ORGAN_EDGES[i],
                 ORGAN_EDGES[i + 1],
-                sketch[i]
+                round[i]
             );
         }
     }

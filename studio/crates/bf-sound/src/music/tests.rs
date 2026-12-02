@@ -1185,6 +1185,90 @@ fn composed_plays_engine2_and_takes_turns() {
     assert_ne!(notes[0], own);
 }
 
+/// A voice whose Voice Engine 2 instrument is a struck bar (the marimba's Mc).
+struct WithBars(Arc<TestVoice>);
+
+impl Voice for WithBars {
+    fn note(&self, noise: &mut PpNoise, midi: f64, vel: f64, dur: f64) -> Vec<f64> {
+        self.0.note(noise, midi, vel, dur)
+    }
+
+    fn register(&self) -> (i32, i32) {
+        (60, 73)
+    }
+
+    fn name(&self) -> &str {
+        "FLUTE"
+    }
+
+    fn engine2(&self) -> Option<&'static engine2::Instrument> {
+        static BARS: engine2::Instrument = engine2::Instrument::built(
+            "FLUTE",
+            engine2::Parts::Struck(engine2::struck::StruckParts::MC),
+            crate::voice::engine2::space::Space {
+                width: 0.0,
+                tilt: 0.0,
+                home: None,
+                amp: None,
+            },
+        );
+        Some(&BARS)
+    }
+}
+
+#[test]
+fn a_struck_bars_strokes_are_each_their_own() {
+    let ep = episode();
+    let mut ctx = MusicCtx::new(
+        &ep.show,
+        &ep.rec,
+        &ep.ff,
+        [&ep.cfg[0], &ep.cfg[1]],
+        [
+            Arc::new(WithBars(TestVoice::new("FLUTE", 0))),
+            TestVoice::new("TROMBONE", 0),
+        ],
+        Vec::new(),
+    )
+    .unwrap();
+    ctx.polish = Some(Polish::default());
+    // no exact copies: not three takes in turn, as other instruments' repeats are, but a new stroke every time
+    let notes: Vec<Arc<[f64]>> = (0..7)
+        .map(|_| ctx.note("FLUTE", 66.0, 0.3, 0.5, 0.8).unwrap())
+        .collect();
+    for (i, x) in notes.iter().enumerate() {
+        for (j, y) in notes[..i].iter().enumerate() {
+            assert_ne!(x, y, "strokes {j} and {i}");
+        }
+    }
+}
+
+#[test]
+fn a_struck_bars_strokes_are_not_kept() {
+    let ep = episode();
+    let mut ctx = MusicCtx::new(
+        &ep.show,
+        &ep.rec,
+        &ep.ff,
+        [&ep.cfg[0], &ep.cfg[1]],
+        [
+            Arc::new(WithBars(TestVoice::new("FLUTE", 0))),
+            TestVoice::new("TROMBONE", 0),
+        ],
+        Vec::new(),
+    )
+    .unwrap();
+    ctx.polish = Some(Polish::default());
+    // each stroke is asked for once (the next repeat is a new stroke), so the cache would only hold a fight's every
+    // stroke in memory to the end; a plain voice's notes are still kept
+    for _ in 0..7 {
+        ctx.note("FLUTE", 66.0, 0.3, 0.5, 0.8).unwrap();
+    }
+    assert_eq!(ctx.lock().unwrap().notes.len(), 0);
+    ctx.note("TROMBONE", 50.0, 0.3, 0.5, 0.8).unwrap();
+    assert_eq!(ctx.lock().unwrap().notes.len(), 1);
+}
+
 /// A voice with techniques on its own sound (as today's drums have): its own notes are the test voice's sines, its
 /// techniques the snare drum's.
 struct WithTechniques(Arc<TestVoice>);

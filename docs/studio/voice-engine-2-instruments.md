@@ -726,10 +726,12 @@ fitted.
 One engine for the struck bodies (`bf-sound/src/voice/engine2/struck.rs`), built from how a struck bar works and tuned
 by ear in the bars and drums round (sketch `bd.rs` with `bars.py`, `round1.py` and `briffs.py`,
 `/mnt/project-files/ballfight-studio/voice-engine-2/bars1/`; round 2's `bd2.rs` plays the same with its fixes off).
-Aedan's pick (2026-11-27, kept in round 2): Ma1. The drums of that round (the bass drum, the snare drum, the kit, the
-timpani) are not in the app: Aedan kept today's drums (2026-12-01), and stage 6d built every technique on their own
-sound (`bf-sound/src/voice/engine2/synth_drums.rs`; what each takes is in `voice-engine-2-playing.md`, "The strikers'
-ways").
+Aedan's pick (2026-11-27, kept in round 2): Ma1; then, after he heard it in the app as "kind of synthy and
+compressed" (2026-12-02), the marimba round 2 (`voice-engine-2/marimba2/`, findings in `marimba2-notes/findings.md`)
+and his pick there, Mc (2026-12-02 04:42Z), in the app since stage 6e. The drums of that round (the bass drum, the
+snare drum, the kit, the timpani) are not in the app: Aedan kept today's drums (2026-12-01), and stage 6d built
+every technique on their own sound (`bf-sound/src/voice/engine2/synth_drums.rs`; what each takes is in
+`voice-engine-2-playing.md`, "The strikers' ways").
 
 ### Working parts
 
@@ -743,12 +745,22 @@ ways").
   ring: a bar's middle leaves out its second way, its node the first.
 - **The marimba's tube.** A quarter-wave tube under each bar, tuned to it, driven by the bar and taking its energy:
   the bloom just after the stroke, and the low bars' long ring.
+- **The knock (Mc).** The strike's wood: the bar's dense high modes and the mallet's contact, as noise in a band about
+  six times the note (1.5 to 5 kHz) with a soft top, following the contact's force and a few ms past it; strongest
+  on the low bars (as a real marimba's strike measures), none from about E4 up.
 
 ### The pick
 
 | Code | Fighter | The body | Struck with | Room |
 |---|---|---|---|---|
-| Ma1 | MARIMBA | concert rosewood bars with their tubes, a bar at 262 Hz ringing 1.3 s, longer down the keyboard (to 5 s) | medium yarn, graduated as marimbists choose them (softer on the low bars, harder up high) | light (2.6 s), low bars a little left, high ones right |
+| Mc | MARIMBA | concert rosewood bars with their tubes, a bar at 262 Hz ringing 4.4 s, longer down the keyboard (to 7 s), the tube draining the fundamental less; a high bar's overtones rolled off above C5, a low bar's third lifted below C4, the higher modes dying faster; the knock (x1.5) | medium yarn, graduated as marimbists choose them (softer on the low bars, harder up high); each stroke its own spot, strength (8%) and hand | light (2.6 s), low bars a little left, high ones right (as Ma1: not round 2's spread) |
+
+Ma1 (the bars and drums round) was the same bar ringing 1.3 s at 262 Hz (to 5 s), its tube draining it at 0.75, no
+knock and no roll-off, its repeats three draws in turn. Round 2 measured what made it "synthy and compressed": the
+part's tone stage (made for notes peaking about 1) took 5 to 8 dB off every strike of the peakier built bar, and the
+bar rang about four times shorter than a real one, with its high bars' overtone 40 dB too strong and no knock on the
+low bars. Mc unsqueezes the strike (the part's notes go into its tone stage at 0.35 of their level and are scaled
+back up after, `marimba/sound.rs` `HEAD`), rings as a real bar does, knocks, and plays every stroke its own way.
 
 ### How it is played
 
@@ -764,18 +776,34 @@ The fighter's own part under Composed: every marimba stroke is the built bar, ri
 the bar's own roll on the line's note and on its fifth; DEAD STROKE's pin a dead stroke; a long solo note is struck and
 rolled.
 
-### The built engine (stage 6a)
+### The built engine (stage 6a, Mc since stage 6e)
 
 - One note at a time, at any sample rate: the bar's modes are stepped at the sample rate asked.
 - Mono out: the sketch's left and right over two; its placing of each bar left or right by pitch is the voice's own
   lean (tilt 0.3, width 0.2).
-- Each repeat of a note (three in turn) is the sketch's note of that number in a riff: the same draw of its parts.
+- Since Mc (stage 6e) a bar is the same bar every time (its tuning a few cents off, drawn from its note), and every
+  stroke is its own: the note cache gives a struck bar's repeats their own numbers (`Parts::turns`, not three in
+  turn), and each stroke's strength, spot, hand and knock are drawn from its number, its note and its strength. No
+  stroke is an exact copy of another (Ma1's one in five was).
+- Not in the round (stage 6e rulings): the bowed bar is pressed at least as hard as a bar ringing 1 s needs (at the
+  long-ringing bar's own threshold it took about 2 s to speak); the low bars' lift stops growing under 60 Hz (below
+  the marimba's lowest bar).
+- Speed and memory (stage 6e): Mc's notes ring three times as long and are all rendered (no three takes in turn), so
+  the knock is let go once it has fallen 800 dB under its strongest with no stroke to come (`KNOCK_GONE`: it adds
+  nothing a sample can hold from there; the noise behind it cost most of a ringing sample), a freely ringing bar's
+  modes are stepped and heard in one pass, the loop's fixed numbers are worked out once, and a note asked shorter
+  than it rings (TARGET DUMMY's knock keeps 0.3 s) is worked out only as far as the cut and its longest end fade can
+  reach. The note cache does not keep a struck bar's strokes (each is asked for once), so a fight no longer holds
+  every stroke in memory. The round 1 riff renders in about 0.7 s instead of 1.5 s and comes out the same to the
+  bit, as do the marimba's fights.
 
-Checked against the sketch: the pick's riff of the round, every note as the sketch's of its number, correlation
-1.000000 (relative error 1e-15); the riff's octave bands within 2 dB (`bf-harness/tests/engine2_built.rs`,
-`tests/reference/struck_riffs.txt`). Its own checks in `struck.rs`: in tune, the bar's middle and node, rolls holding
-and swelling, dead strokes, chokes and clips stopping the note, the bowed bar's fundamental, every technique and
-mallet heard, odd asks finite, a note no longer than its length says, repeats.
+Checked against the round: the dark tango Marimba v Cello fight renders byte for byte as the round's scratch build
+with Mc's switches (mix and every stem), and the round 1 riff (`tests/reference/struck_riffs.txt`, code Ma1) sample
+for sample; `engine2_built.rs` holds the riff to those octave bands within 2 dB. Its own checks in `struck.rs`: in
+tune, the bar's middle and node, Mc's ring, roll-off, lifted third and knock, every stroke its own on the same bar,
+accents, a four-mallet chord, 44.1 kHz, rolls holding and swelling, dead strokes, chokes and clips stopping the note,
+the bowed bar's fundamental, every technique and mallet heard, odd asks finite (any repeat number), a note no longer
+than its length says and a note cut short the whole note cut, repeats.
 
 ### Licences
 

@@ -15,9 +15,9 @@ octobass are the bowed-string engine (Vn3, Va3, Vc1, Cb1, Oc2); since stage 4 th
 saxophones, the clarinet, bass clarinet and contrabass clarinet, the oboe, the bassoon and contrabassoon, the bagpipes
 and the accordion are the reed engine (Ss2, As2, Ts2, Bs2, Cl1, Bc1, Cc1, Ob1, Bn1, Cf2, Bp1, Ac1). The winds (reeds,
 brass and flutes) share one set of ways to play (below, "The winds' ways"); each wind family's table comes with its
-engine. Since stage 6a the marimba is the struck-body engine (Ma1); the bars and drums share the strikers' ways
-(below). The snare drum, the bass drum, the DRUMS kit and the timpani keep the sound they have today (Aedan,
-2026-12-01), and since stage 6d play every technique on it (below, "Today's drums").
+engine. Since stage 6a the marimba is the struck-body engine (Ma1; Mc since stage 6e); the bars and drums share the
+strikers' ways (below). The snare drum, the bass drum, the DRUMS kit and the timpani keep the sound they have today
+(Aedan, 2026-12-01), and since stage 6d play every technique on it (below, "Today's drums").
 
 The engines work one note at a time at any sample rate, so the same notes could later be played by a plugin.
 
@@ -235,11 +235,12 @@ sounds cleanly, is played an octave down, as a player out of reach would.
 
 ## The marimba's techniques
 
-The struck-body engine (MARIMBA Ma1) takes the strikers' fields below; this is how each sounds on it.
+The struck-body engine (MARIMBA Mc) takes the strikers' fields below; this is how each sounds on it. Every stroke is
+its own (its spot, strength and hand a little different each time, on the same bar), so no two repeats are copies.
 
 | Technique | Ask for it with | What the engine does |
 |---|---|---|
-| Plain stroke | `Play::plain` | the yarn mallet strikes the bar a little off its middle and leaves, the tube blooms, the bar rings its own time (a low bar longest) |
+| Plain stroke | `Play::plain` | the yarn mallet strikes the bar a little off its middle and leaves, the tube blooms, the bar rings its own time (4.4 s at C4, a low bar longest); a low bar knocks as it is struck (the wood), a high one sounds almost no overtone |
 | Strength, accent | `vel`, `accent` | the mallet's speed (a full accent 40% faster): louder is brighter |
 | Where it is struck | `position` 0 to 1 | the bar's middle (its second way left out) to its end (thin and bright); none: the player's usual spot |
 | Mallet, hand | `mallet` | any of the strikers' mallets (none: the marimba's graduated medium yarns); `Hand` a very soft heavy mallet, no knock |
@@ -248,7 +249,7 @@ The struck-body engine (MARIMBA Ma1) takes the strikers' fields below; this is h
 | Muffled, damped after the stroke | `mute = Muted`, `Choked` | the hand stops the bar at the end of `dur` |
 | Shortest | `mute = Clipped` | stopped 20 ms after the stroke |
 | Shaft click | `technique = Shaft` | the mallet's rattan shaft on the bar's edge at its first way's node: a dry click with the bar's higher ways in it |
-| Bowed bar | `technique = Bowed` held for `dur` (`vel` the bow's speed) | a bass bow drawn across the bar's end: the fundamental alone, held (it speaks in 0.15 s high to 0.75 s low) |
+| Bowed bar | `technique = Bowed` held for `dur` (`vel` the bow's speed) | a bass bow drawn across the bar's end: the fundamental alone, held (it speaks in about 0.2 to 0.4 s, pressed at least as hard as a bar ringing 1 s needs) |
 
 A four-mallet chord is notes at once with `together`.
 

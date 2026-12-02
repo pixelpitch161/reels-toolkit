@@ -109,6 +109,15 @@ impl Parts {
     pub fn has_recipe(&self) -> bool {
         matches!(self, Parts::Piano(_) | Parts::Organ(_))
     }
+
+    /// How many takes a note's repeats turn among ([`crate::voice::real::TURNS`]), or `None` when every repeat is its
+    /// own: a struck bar's strokes each land their own way (the marimba's Mc: no exact copies).
+    pub fn turns(&self) -> Option<u64> {
+        match self {
+            Parts::Struck(_) => None,
+            _ => Some(crate::voice::real::TURNS),
+        }
+    }
 }
 
 /// An instrument of Voice Engine 2: its engine and settings, its place in the mix, and for a recipe instrument its

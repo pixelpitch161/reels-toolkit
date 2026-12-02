@@ -18,13 +18,13 @@ pub const REGISTER: (i32, i32) = (36, 96);
 const SR: f64 = 48_000.0;
 
 /// The Composed arrangement's MARIMBA (Voice Engine 2): built from how it works, on the struck-body engine (Aedan's
-/// pick Ma1: concert rosewood bars with their tubes, medium yarn mallets, softer on the low bars and harder on the
-/// high), with every technique a marimba has, in a light room of its own, its low bars a little left and its high
-/// ones a little right (`docs/studio/voice-engine-2-instruments.md`, "The marimba and the bass drum"). Classic keeps
-/// the bar below.
+/// pick Mc of the marimba round 2: concert rosewood bars with their tubes, ringing as long as a real marimba's, the
+/// wood's knock, medium yarn mallets, softer on the low bars and harder on the high, every stroke its own), with
+/// every technique a marimba has, in a light room of its own, its low bars a little left and its high ones a little
+/// right (`docs/studio/voice-engine-2-instruments.md`, "The marimba and the bass drum"). Classic keeps the bar below.
 pub static ENGINE2: Instrument = Instrument::built(
     "MARIMBA",
-    Parts::Struck(StruckParts::MA1),
+    Parts::Struck(StruckParts::MC),
     Space {
         width: 0.2,
         tilt: 0.3,

@@ -1,5 +1,6 @@
 //! The struck-body engine: the marimba's bars, built from their parts (Aedan's pick Ma1 of the bars and drums round,
-//! 2026-11-27, kept in round 2; the sketch `bd.rs`, `bars1/sketches/`).
+//! 2026-11-27, the sketch `bd.rs`, `bars1/sketches/`; then his pick Mc of the marimba round 2, 2026-12-02: the real
+//! bar's longer ring and its overtones, the wood's knock, and every stroke its own).
 //!
 //! A struck body is a set of its own ways of vibrating (modes), each a damped resonator with its pitch, how long it
 //! rings, how much it moves where it is struck and how well it sends sound out: a tuned bar's four bending ways
@@ -9,9 +10,13 @@
 //! reaches; where it lands sets which modes ring (a bar's centre leaves out its second mode). Then the marimba's tube
 //! under its bar, a quarter wave long, driven by the bar and taking its energy (the bloom).
 //!
+//! The strike also knocks: the bar's dense high modes and the mallet's contact, as noise in a band a few times the
+//! note (strongest on the low bars, none from about E4 up), shaped by the contact's force.
+//!
 //! One note at a time, at any sample rate, mono: the sketch's left and right over two (its per-mode stereo spread is
-//! left to the voice's [`super::space::Space`]). Each note's repeat (`variant`) is the sketch's note of that number in
-//! a riff: the same random draw of its parts (a bar's tuning a few cents off, a hand a hair uneven).
+//! left to the voice's [`super::space::Space`]). A bar is the same bar every time it is played (its tuning a few
+//! cents off, drawn from its note); each stroke (`variant`, the note's repeat) lands its own way: its strength, its
+//! spot, its hand and the knock's noise drawn from the stroke's number, its note and its strength.
 
 use bf_core::dmath::{self, PI};
 
@@ -25,11 +30,12 @@ pub enum StruckParts {
 }
 
 impl StruckParts {
-    /// MARIMBA, Ma1: concert rosewood, medium yarn mallets, softer on the low bars and harder on the high.
-    pub const MA1: StruckParts = StruckParts::Bar(BarParts::MA1);
+    /// MARIMBA, Mc: concert rosewood ringing as long as a real bar, medium yarn mallets, softer on the low bars and
+    /// harder on the high, the wood's knock, every stroke its own.
+    pub const MC: StruckParts = StruckParts::Bar(BarParts::MC);
 }
 
-/// A marimba's bars: the sketch's settings.
+/// A marimba's bars: the sketch's settings and the marimba round 2's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BarParts {
     pub name: &'static str,
@@ -70,19 +76,41 @@ pub struct BarParts {
     pub dead_t60: f64,
     pub gain: f64,
     pub mallet_t: f64,
+    /// A high bar's second and fourth modes rolled off above `roll_hz` as (`roll_hz` / f)^`roll` (a real high bar
+    /// sounds almost none of its overtone), a low bar's third lifted below `lift_hz` as (`lift_hz` / f)^`lift`.
+    pub roll_hz: f64,
+    pub roll: f64,
+    pub lift_hz: f64,
+    pub lift: f64,
+    /// The wood's losses rising with pitch: each higher mode's ring time times (its ratio to the note)^-`losses`.
+    pub losses: f64,
+    /// The knock: its level (times [`KNOCK_CURVE`]), its band's centre as a multiple of the note, at least
+    /// `knock_lo` Hz (at most [`KNOCK_TOP`]), and its top's low-pass, Hz.
+    pub knock: f64,
+    pub knock_x: f64,
+    pub knock_lo: f64,
+    pub knock_lp: f64,
+    /// Each stroke its own: how much its strength varies (a fraction, either way), how far its spot (of the bar's
+    /// length), and the two hands' mallets' contact times (one a touch harder), taking turns.
+    pub vel_jit: f64,
+    pub pos_jit: f64,
+    pub hands: [f64; 2],
 }
 
 impl BarParts {
-    /// Ma1, the sketch's defaults.
-    pub const MA1: BarParts = BarParts {
-        name: "Ma1",
-        t60: 1.3,
-        t60_exp: 0.8,
-        t60_max: 5.0,
+    /// Mc: the sketch's Ma1 (its defaults) as the marimba round 2 changed it, as a real marimba measures: the
+    /// ring 4.4 s at 262 Hz scaling as (262 / f)^0.9 (at most 7 s; Ma1's 1.3 s, 0.8, 5 s), the tube draining the
+    /// fundamental less (0.9; Ma1's 0.75), the high bars' overtones rolled off, the low bars' third lifted, the
+    /// higher modes dying faster, the knock, and each stroke its own.
+    pub const MC: BarParts = BarParts {
+        name: "Mc",
+        t60: 4.4,
+        t60_exp: 0.9,
+        t60_max: 7.0,
         mass: 1.2,
         tube_q: 12.0,
         tube_gain: 2.0,
-        tube_drain: 0.75,
+        tube_drain: 0.9,
         tune_err2: 4.0,
         tune_err3: 12.0,
         tune3_top: 80.0,
@@ -101,8 +129,34 @@ impl BarParts {
         dead_t60: 0.07,
         gain: 1.0,
         mallet_t: 1.0,
+        roll_hz: 523.0,
+        roll: 5.0,
+        lift_hz: 260.0,
+        lift: 2.0,
+        losses: 0.55,
+        knock: 1.5,
+        knock_x: 6.0,
+        knock_lo: 1500.0,
+        knock_lp: 3000.0,
+        vel_jit: 0.08,
+        pos_jit: 0.045,
+        hands: [0.94, 1.06],
     };
 }
+
+/// The knock's level by the bar's note, as log2 of its frequency: strongest on the low bars, as a real marimba's
+/// strike measures, none from about E4 (330 Hz) up; straight lines between the points.
+const KNOCK_CURVE: [(f64, f64); 5] = [(6.44, 2.6), (7.03, 1.5), (7.61, 1.3), (8.03, 0.6), (8.37, 0.0)];
+/// The knock's band: its highest centre (Hz), its Q, and how fast its envelope lets go after the contact (s).
+const KNOCK_TOP: f64 = 5000.0;
+const KNOCK_Q: f64 = 0.9;
+const KNOCK_RELEASE: f64 = 0.004;
+/// The knock is let go (no longer worked out) once it has fallen this far under its strongest with no stroke to come
+/// (800 dB: far under the last bit of any sample, so the note comes out the same to the bit, only sooner).
+const KNOCK_GONE: f64 = 1e-40;
+/// The low bars' lift stops growing under this (Hz): below the marimba's lowest bar (C2, 65.4 Hz) it would grow
+/// without end for a note the instrument does not have.
+const LIFT_FLOOR: f64 = 60.0;
 
 // ------------------------------------------------------------------------------------------------ the sketch's maths
 
@@ -230,6 +284,11 @@ struct Body {
     max_len: f64,
     gain: f64,
     floor: f64,
+    /// The strike's knock (the bar's dense high modes and the mallet's contact, as force-driven noise): its level
+    /// (0: none), its band's centre and its top's low-pass, Hz.
+    knock: f64,
+    knock_f: f64,
+    knock_lp: f64,
 }
 
 /// What strikes, as the sketch's table has it.
@@ -393,14 +452,19 @@ struct Asks {
 }
 
 /// One note: the body's modes from rest, struck by the strokes, damped by the damps, for `len` seconds or until it
-/// has died away, at `fs`. Returns the left and right as the sketch has them.
+/// has died away, at `fs`, worked out only as far as a note kept to `keep` samples needs. Returns the left and right
+/// as the sketch has them.
 #[allow(clippy::too_many_lines)]
-fn render(body: &Body, asks: &Asks, len: f64, rng: &mut Rng, fs: f64) -> (Vec<f64>, Vec<f64>) {
+fn render(body: &Body, asks: &Asks, len: f64, keep: usize, rng: &mut Rng, fs: f64) -> (Vec<f64>, Vec<f64>) {
     let strokes = &asks.strokes;
     let damps = &asks.damps;
     let h = 1.0 / fs;
     let hs = h / OSC as f64;
-    let n = (len * fs) as usize;
+    // the note is kept to `keep` samples (cut there if it rings on): past the cut and the longest fade its end can
+    // have, nothing reaches what is kept, so it is not worked out (TARGET DUMMY's knock keeps 0.3 s of a bar that
+    // rings for seconds)
+    let n_all = (len * fs) as usize;
+    let n = n_all.min(keep.saturating_add((0.6 * fs) as usize + 1));
     let modes = &body.modes;
     let nm = modes.len();
     let w0: Vec<f64> = modes.iter().map(|m| 2.0 * PI * m.f).collect();
@@ -424,6 +488,7 @@ fn render(body: &Body, asks: &Asks, len: f64, rng: &mut Rng, fs: f64) -> (Vec<f6
         .map(|m| m.out * gr * (1.0 - body.width * m.spread).max(0.0))
         .collect();
     let inv_mass: Vec<f64> = modes.iter().map(|m| 1.0 / m.mass).collect();
+    let mode_out: Vec<f64> = modes.iter().map(|m| m.out).collect();
     // the tubes (the marimba's resonators), driven by the bar
     let nt = body.tubes.len();
     let mut zt = vec![C::default(); nt];
@@ -434,6 +499,10 @@ fn render(body: &Body, asks: &Asks, len: f64, rng: &mut Rng, fs: f64) -> (Vec<f6
         pt[i] = s.exp_of(h);
         ct[i] = C::new(pt[i].re - 1.0, pt[i].im).div(s);
     }
+    // how hard the bar drives each tube and how loud each comes out on either side (worked out once)
+    let tube_in: Vec<f64> = body.tubes.iter().map(|tb| tb.gain * 6.91 / tb.t60).collect();
+    let tube_l: Vec<f64> = body.tubes.iter().map(|tb| tb.out * gl).collect();
+    let tube_r: Vec<f64> = body.tubes.iter().map(|tb| tb.out * gr).collect();
     // a bow: how each mode moves at its point, and how much the bow's own force moves it there in a step
     let bow_shape: Vec<f64> = asks
         .bow
@@ -445,14 +514,32 @@ fn render(body: &Body, asks: &Asks, len: f64, rng: &mut Rng, fs: f64) -> (Vec<f6
     let mut si = 0;
     let blk = 32;
     let mut click_lp = 0.0;
+    let click_a = (2.0 * PI * 800.0 * h).min(1.0);
     let mut felt_lp = 0.0;
+    // the knock's band-pass (a state-variable filter), its envelope, and a gentle top (two one-pole low-passes), so
+    // the knock is wood, not hiss
+    let (mut kn_lo, mut kn_bp, mut kn_env) = (0.0f64, 0.0f64, 0.0f64);
+    let kn_g = if body.knock_f > 0.0 {
+        2.0 * dmath::sin(PI * (body.knock_f / fs).min(0.2))
+    } else {
+        0.0
+    };
+    let kn_q = 1.0 / KNOCK_Q;
+    let kn_rel = dmath::exp(-1.0 / (KNOCK_RELEASE * fs));
+    let kn_lp = 1.0 - dmath::exp(-2.0 * PI * body.knock_lp / fs);
+    let (mut kn_a, mut kn_b) = (0.0f64, 0.0f64);
+    // the knock's strongest so far
+    let mut kn_top = 0.0f64;
     let mut peak_out = 0.0f64;
     let mut quiet = 0usize;
     let last_event = strokes.iter().map(|s| s.t).fold(0.0, f64::max);
     let bow_end = asks.bow.iter().map(|b| b.t1 + 0.1).fold(0.0, f64::max);
     let mut extra_t = vec![0.0; nm];
+    // the losses the coefficients were last worked out for (none yet)
+    let mut steps_for = vec![f64::NAN; nm];
     let mut bow_y = 0.0;
     let mut end = n;
+    let mut died = false;
     for i in 0..n {
         let t = i as f64 * h;
         if i % blk == 0 {
@@ -473,13 +560,18 @@ fn render(body: &Body, asks: &Asks, len: f64, rng: &mut Rng, fs: f64) -> (Vec<f6
                     }
                 }
             }
-            for k in 0..nm {
-                let sg = sig0[k] + extra_t[k];
-                let s = C::new(-sg, w0[k]);
-                p[k] = s.exp_of(h);
-                c[k] = C::new(p[k].re - 1.0, p[k].im).div(s);
-                ps[k] = s.exp_of(hs);
-                cs[k] = C::new(ps[k].re - 1.0, ps[k].im).div(s);
+            // the steps' coefficients, worked out again only when the losses changed (the same numbers give the
+            // same coefficients: a long ring with no damper takes them once)
+            if extra_t != steps_for {
+                for k in 0..nm {
+                    let sg = sig0[k] + extra_t[k];
+                    let s = C::new(-sg, w0[k]);
+                    p[k] = s.exp_of(h);
+                    c[k] = C::new(p[k].re - 1.0, p[k].im).div(s);
+                    ps[k] = s.exp_of(hs);
+                    cs[k] = C::new(ps[k].re - 1.0, ps[k].im).div(s);
+                }
+                steps_for.clone_from(&extra_t);
             }
         }
         // strokes due
@@ -510,10 +602,10 @@ fn render(body: &Body, asks: &Asks, len: f64, rng: &mut Rng, fs: f64) -> (Vec<f6
             });
             si += 1;
         }
-        // a force that is not a contact: the bow
-        force.fill(0.0);
+        // a force that is not a contact: the bow (with no bow it stays none)
         // the bow: its hair sticks to the body or slips over it (a friction curve), its force where it lies
         if let Some(b) = &asks.bow {
+            force.fill(0.0);
             let on = smooth((t - b.t0) / 0.08) * (1.0 - smooth((t - b.t1) / 0.06));
             if on > 0.0 {
                 // the body's speed under the bow after a free step, and how much a newton moves it there
@@ -534,7 +626,22 @@ fn render(body: &Body, asks: &Asks, len: f64, rng: &mut Rng, fs: f64) -> (Vec<f6
         }
         // step the modes: with contacts, in sub-steps
         let mut fclick = 0.0;
-        if active.is_empty() {
+        let mut fsum = 0.0;
+        // the sound: the modes as heard on either side, and what they give the tubes
+        let (mut l, mut r, mut src_all) = (0.0, 0.0, 0.0);
+        let free = active.is_empty() && asks.bow.is_none();
+        if free {
+            // a free ring: each mode stepped and heard in one go
+            let heard = ol.iter().zip(&or).zip(&mode_out);
+            for (k, ((zk, pk), ((olk, ork), mo))) in z.iter_mut().zip(&p).zip(heard).enumerate() {
+                *zk = pk.mul(*zk);
+                l += olk * zk.re;
+                r += ork * zk.re;
+                if k < 6 {
+                    src_all += zk.re * mo;
+                }
+            }
+        } else if active.is_empty() {
             for k in 0..nm {
                 if force[k] != 0.0 {
                     z[k] = p[k].mul(z[k]).add(c[k].scale(force[k] * inv_mass[k]));
@@ -589,6 +696,7 @@ fn render(body: &Body, asks: &Asks, len: f64, rng: &mut Rng, fs: f64) -> (Vec<f6
                         a.out_steps = 0;
                     }
                     fclick += a.f * a.mal.click / OSC as f64;
+                    fsum += a.f / OSC as f64;
                 }
             }
             // a stroke is over once its mallet has left the surface and is on its way back; a heavy beater still
@@ -596,31 +704,53 @@ fn render(body: &Body, asks: &Asks, len: f64, rng: &mut Rng, fs: f64) -> (Vec<f6
             let most = (0.03 * fs) as usize * OSC;
             active.retain(|a| (a.out_steps < 40 * OSC || a.v > 0.0) && a.elapsed < most);
         }
-        // the sound
-        let mut l = 0.0;
-        let mut r = 0.0;
-        for k in 0..nm {
-            l += ol[k] * z[k].re;
-            r += or[k] * z[k].re;
+        if !free {
+            for k in 0..nm {
+                l += ol[k] * z[k].re;
+                r += or[k] * z[k].re;
+                if k < 6 {
+                    src_all += z[k].re * mode_out[k];
+                }
+            }
         }
         if nt > 0 {
             let src0 = z[0].re;
-            let mut src_all = 0.0;
-            for k in 0..nm.min(6) {
-                src_all += z[k].re * modes[k].out;
-            }
             for (ti, tb) in body.tubes.iter().enumerate() {
                 let src = if tb.from_all { src_all } else { src0 };
-                zt[ti] = pt[ti].mul(zt[ti]).add(ct[ti].scale(tb.gain * 6.91 / tb.t60 * src));
-                l += tb.out * gl * zt[ti].re;
-                r += tb.out * gr * zt[ti].re;
+                zt[ti] = pt[ti].mul(zt[ti]).add(ct[ti].scale(tube_in[ti] * src));
+                l += tube_l[ti] * zt[ti].re;
+                r += tube_r[ti] * zt[ti].re;
             }
         }
         // the mallet's own knock (its push, high-passed)
-        click_lp += (2.0 * PI * 800.0 * h).min(1.0) * (fclick - click_lp);
+        click_lp += click_a * (fclick - click_lp);
         let ck = (fclick - click_lp) * 1e-3;
         l += ck * gl;
         r += ck * gr;
+        // the knock is let go once it has fallen KNOCK_GONE under its strongest with no stroke touching or to come
+        // (and no bow drawing on the noise): from then on it adds nothing a sample can hold
+        if body.knock > 0.0
+            && !(fsum == 0.0
+                && si >= strokes.len()
+                && active.is_empty()
+                && asks.bow.is_none()
+                && kn_env <= kn_top * KNOCK_GONE)
+        {
+            // the knock: the contact force's envelope (a few ms of ring past the contact) times band-passed noise
+            kn_env = if fsum > kn_env { fsum } else { kn_env * kn_rel };
+            if kn_env > kn_top {
+                kn_top = kn_env;
+            }
+            let wn = rng.gauss();
+            let hp = wn - kn_lo - kn_q * kn_bp;
+            kn_bp += kn_g * hp;
+            kn_lo += kn_g * kn_bp;
+            kn_a += kn_lp * (kn_bp - kn_a);
+            kn_b += kn_lp * (kn_a - kn_b);
+            let k = body.knock * kn_env * kn_b * 1e-3;
+            l += k * gl;
+            r += k * gr;
+        }
         out_l[i] = l * body.gain;
         out_r[i] = r * body.gain;
         let a = l.abs() + r.abs();
@@ -635,12 +765,17 @@ fn render(body: &Body, asks: &Asks, len: f64, rng: &mut Rng, fs: f64) -> (Vec<f6
             }
             if quiet > (0.25 * fs) as usize {
                 end = i + 1;
+                died = true;
                 break;
             }
         }
     }
     out_l.truncate(end);
     out_r.truncate(end);
+    if !died && n < n_all {
+        // stopped short of its end: the cut that follows fades it
+        return (out_l, out_r);
+    }
     let nl = out_l.len();
     let nf = ((nl as f64 * 0.12) as usize)
         .clamp((0.05 * fs) as usize, (0.6 * fs) as usize)
@@ -686,6 +821,17 @@ fn bow_force(speed: f64, v_free: f64, y: f64, weight: f64, rosin: &mut f64, rng:
 /// A marimba bar of note `midi` with its tube.
 fn marimba(p: &BarParts, midi: f64, rng: &mut Rng) -> Body {
     let f1 = hz(midi) * cents(rng.gauss() * 0.7);
+    // a high bar's second (and fourth) mode quieter, a low bar's third louder, as a real marimba measures
+    let roll = if f1 > p.roll_hz {
+        dmath::pow(p.roll_hz / f1, p.roll)
+    } else {
+        1.0
+    };
+    let lift = if f1 < p.lift_hz {
+        dmath::pow(p.lift_hz / f1.max(LIFT_FLOOR), p.lift)
+    } else {
+        1.0
+    };
     let t60 = |f: f64| (p.t60 * dmath::pow(262.0 / f, p.t60_exp)).min(p.t60_max);
     let mass = p.mass * dmath::pow(2.0, -(midi - 36.0) / 30.0);
     let tuned3 = midi < p.tune3_top;
@@ -699,9 +845,9 @@ fn marimba(p: &BarParts, midi: f64, rng: &mut Rng) -> Body {
     let mut modes = vec![];
     for (n, r, o) in [
         (1, 1.0, p.out[0]),
-        (2, r2, p.out[1]),
-        (3, r3, p.out[2]),
-        (4, r4, p.out[3]),
+        (2, r2, p.out[1] * roll),
+        (3, r3, p.out[2] * lift),
+        (4, r4, p.out[3] * roll),
     ] {
         let f = f1 * r;
         if f > 15000.0 {
@@ -710,6 +856,9 @@ fn marimba(p: &BarParts, midi: f64, rng: &mut Rng) -> Body {
         let mut tt = t60(f);
         if n == 1 {
             tt *= p.tube_drain;
+        } else {
+            // the wood's losses: each higher mode dies faster than the fundamental's rule gives
+            tt *= dmath::pow(r, -p.losses);
         }
         modes.push(Mode {
             f,
@@ -728,7 +877,7 @@ fn marimba(p: &BarParts, midi: f64, rng: &mut Rng) -> Body {
         }
         modes.push(Mode {
             f,
-            t60: t60(f) * 0.7,
+            t60: t60(f) * 0.7 * dmath::pow(f / f1, -p.losses),
             shape: Shape::Torsion(n),
             out: p.tors * dmath::pow(f / 1000.0, p.tilt),
             spread: 0.0,
@@ -763,7 +912,23 @@ fn marimba(p: &BarParts, midi: f64, rng: &mut Rng) -> Body {
         max_len: (t60(f1) * 1.6 + 0.3).min(8.0),
         gain: p.gain,
         floor: 3e-5,
+        knock: p.knock * knock_of(f1),
+        knock_f: (f1 * p.knock_x).clamp(p.knock_lo, KNOCK_TOP),
+        knock_lp: p.knock_lp,
     }
+}
+
+/// The knock's level on a bar sounding `f1` ([`KNOCK_CURVE`]).
+fn knock_of(f1: f64) -> f64 {
+    let l = dmath::ln(f1) / dmath::ln(2.0);
+    let pts = KNOCK_CURVE;
+    let mut k = if l <= pts[0].0 { pts[0].1 } else { 0.0 };
+    for w in pts.windows(2) {
+        if l > w[0].0 && l <= w[1].0 {
+            k = w[0].1 + (w[1].1 - w[0].1) * (l - w[0].0) / (w[1].0 - w[0].0);
+        }
+    }
+    k
 }
 
 // ------------------------------------------------------------------------------------------------ the players
@@ -811,24 +976,33 @@ fn strength(x: f64) -> f64 {
     if x.is_finite() { x } else { 0.0 }
 }
 
-/// The marimba's stroke: the sketch's `play_marimba`, and the new shaft click and bowed bar.
-fn bar_note(p: &BarParts, play: &Play, variant: u64, fs: f64) -> Vec<f64> {
-    let mut rng = Rng::new(seed(variant));
-    let rng = &mut rng;
+/// The marimba's stroke: the sketch's `play_marimba`, and the new shaft click and bowed bar (worked out as far as a
+/// note kept to `keep` samples needs).
+fn bar_note(p: &BarParts, play: &Play, variant: u64, keep: usize, fs: f64) -> Vec<f64> {
     let midi = play.midi;
-    let body = marimba(p, midi, rng);
+    // the bar is the same bar every time (its tuning drawn from its note); the stroke differs every time (its
+    // strength, spot, hand and knock drawn from the stroke's number, its note and its strength)
+    let sixteenths = (midi * 16.0).round() as u64;
+    let stroke = variant.wrapping_mul(7919)
+        ^ sixteenths.wrapping_mul(131)
+        ^ ((strength(play.vel) * 1000.0).round() as u64).wrapping_mul(17);
+    let mut rng = Rng::new(seed(stroke));
+    let rng = &mut rng;
+    let body = marimba(p, midi, &mut Rng::new(seed(sixteenths.wrapping_add(10_000))));
     let vel = strength(play.vel);
     let acc = strength(play.accent);
-    let v0 = p.vmax * vel * (1.0 + 0.4 * acc) * (1.0 + 0.03 * rng.sym());
+    let v0 = p.vmax * vel * (1.0 + 0.4 * acc) * (1.0 + p.vel_jit * rng.sym());
     // graduated mallets, as marimbists choose them: the yarn meets a lower bar for longer, a higher one shorter
     let reg = dmath::pow(262.0 / hz(midi), p.grade).clamp(0.45, 1.6);
     let asked = play.mallet.map(kind);
-    let mal = hit(asked.unwrap_or_else(|| kind(p.mallet)), p.mallet_t * reg);
+    // the two hands' mallets a little unlike (one a touch harder), taking turns
+    let hand = p.hands[(variant.wrapping_add(midi.round() as u64) % 2) as usize];
+    let mal = hit(asked.unwrap_or_else(|| kind(p.mallet)), p.mallet_t * reg * hand);
     let mal2 = match asked {
         Some(_) => mal,
         None => hit(kind(p.mallet_hi), p.mallet_t * reg),
     };
-    let mut pos = p.pos + 0.02 * rng.sym();
+    let mut pos = p.pos + p.pos_jit * rng.sym();
     let mut yoff = p.yoff * (0.5 + rng.uni()) * if rng.uni() < 0.5 { -1.0 } else { 1.0 };
     let tech = play.technique;
     if let Some(at) = play.position.filter(|x| x.is_finite()) {
@@ -864,7 +1038,8 @@ fn bar_note(p: &BarParts, play: &Play, variant: u64, fs: f64) -> Vec<f64> {
             let weight = body.modes.first().map_or(0.0, |m1| {
                 let at = beam(1, BOW_AT);
                 let meff = m1.mass / (at * at);
-                let need = 2.0 * 6.91 / m1.t60 * meff * (V0 + speed) * (V0 + speed) / ((MU_S - MU_D) * V0);
+                let need =
+                    2.0 * 6.91 / m1.t60.min(BOW_RING) * meff * (V0 + speed) * (V0 + speed) / ((MU_S - MU_D) * V0);
                 BOW_PRESS * need * (1.0 + 0.4 * acc)
             });
             asks.bow = Some(Bow {
@@ -917,7 +1092,7 @@ fn bar_note(p: &BarParts, play: &Play, variant: u64, fs: f64) -> Vec<f64> {
         .map(|s| s.t)
         .fold(0.0, f64::max)
         .max(asks.bow.as_ref().map_or(0.0, |b| b.t1));
-    let (l, r) = render(&body, &asks, last + body.max_len, rng, fs);
+    let (l, r) = render(&body, &asks, last + body.max_len, keep, rng, fs);
     l.iter().zip(&r).map(|(a, b)| 0.5 * (a + b)).collect()
 }
 
@@ -926,6 +1101,9 @@ fn bar_note(p: &BarParts, play: &Play, variant: u64, fs: f64) -> Vec<f64> {
 const BOW_AT: f64 = 0.02;
 const BOW_SPEED: f64 = 0.15;
 const BOW_PRESS: f64 = 3.0;
+/// The player presses at least as hard as a bar ringing this long (s) would need: at a long-ringing bar's own
+/// threshold it would take seconds to speak.
+const BOW_RING: f64 = 1.0;
 /// The hair's friction on the bar: static, sliding, and the speed over which it falls from one to the other (m/s).
 const MU_S: f64 = 0.8;
 const MU_D: f64 = 0.35;
@@ -948,7 +1126,7 @@ pub fn note(p: &StruckParts, play: &Play, len: usize, variant: u64, fs: f64) -> 
         return vec![0.0; len];
     }
     let mut x = match p {
-        StruckParts::Bar(b) => bar_note(b, play, variant, fs),
+        StruckParts::Bar(b) => bar_note(b, play, variant, len, fs),
     };
     if x.len() > len {
         // cut before it has died away: a short fade, so the cut does not click
@@ -1088,12 +1266,12 @@ mod tests {
     #[test]
     fn a_bar_rings_in_tune_and_a_low_one_longer() {
         for m in [48.0, 72.0] {
-            let x = ring(&StruckParts::MA1, &Play::plain(m, 0.5, 0.7), 0, FS);
+            let x = ring(&StruckParts::MC, &Play::plain(m, 0.5, 0.7), 0, FS);
             let c = off(&x, hz(m), 0.05, 0.4, FS);
             assert!(c.abs() <= 3.0, "MIDI {m}: {c} cents");
         }
-        let low = ring(&StruckParts::MA1, &Play::plain(48.0, 0.5, 0.7), 0, FS);
-        let high = ring(&StruckParts::MA1, &Play::plain(72.0, 0.5, 0.7), 0, FS);
+        let low = ring(&StruckParts::MC, &Play::plain(48.0, 0.5, 0.7), 0, FS);
+        let high = ring(&StruckParts::MC, &Play::plain(72.0, 0.5, 0.7), 0, FS);
         let fall = |x: &[f64]| db(x, 0.05, 0.15, FS) - db(x, 0.55, 0.65, FS);
         assert!(
             fall(&low) + 6.0 < fall(&high),
@@ -1111,15 +1289,15 @@ mod tests {
         };
         let f = hz(60.0);
         let second = |x: &[f64]| top(x, f * 3.6, f * 4.4, 0.02, 0.3) - at(x, f, 0.02, 0.3, FS);
-        let usual = ring(&StruckParts::MA1, &Play::plain(60.0, 0.5, 0.7), 0, FS);
-        let middle = ring(&StruckParts::MA1, &p(0.0), 0, FS);
+        let usual = ring(&StruckParts::MC, &Play::plain(60.0, 0.5, 0.7), 0, FS);
+        let middle = ring(&StruckParts::MC, &p(0.0), 0, FS);
         assert!(
             second(&middle) + 15.0 < second(&usual),
             "{} vs {}",
             second(&middle),
             second(&usual)
         );
-        let node = ring(&StruckParts::MA1, &p(0.64), 0, FS);
+        let node = ring(&StruckParts::MC, &p(0.64), 0, FS);
         assert!(at(&node, f, 0.02, 0.3, FS) + 15.0 < at(&usual, f, 0.02, 0.3, FS));
     }
 
@@ -1145,21 +1323,26 @@ mod tests {
             }),
             ..Play::plain(72.0, 2.0, 0.6)
         };
-        let x = ring(&StruckParts::MA1, &roll, 0, FS);
-        let one = ring(&StruckParts::MA1, &Play::plain(72.0, 2.0, 0.6), 0, FS);
+        let x = ring(&StruckParts::MC, &roll, 0, FS);
+        let one = ring(&StruckParts::MC, &Play::plain(72.0, 2.0, 0.6), 0, FS);
         assert!(db(&x, 1.6, 1.9, FS) > db(&one, 1.6, 1.9, FS) + 20.0);
         assert!(db(&x, 1.6, 1.9, FS) > db(&x, 0.1, 0.4, FS) + 2.0);
-        // ten strokes a second up here: the level dips between them
+        // ten strokes a second up here, each heard: the bar rings on under them (Mc's ring), so a stroke now and then
+        // meets the bar moving its way and barely lifts it, but most lift the level
+        let mal = hit(1, 1.0);
+        let strokes = roll_strokes(&roll, 10.0, 1.0, 0.42, mal, mal, &mut Rng::new(1), 0.04);
+        let first = strokes.iter().filter(|s| s.t < 0.95).count();
+        assert_eq!(first, 10, "{first} strokes in the first second");
         let e: Vec<f64> = (0..40)
             .map(|k| db(&x, 0.5 + k as f64 * 0.025, 0.5 + (k + 1) as f64 * 0.025, FS))
             .collect();
         let rises = e.windows(2).filter(|w| w[1] > w[0] + 1.0).count();
-        assert!((8..=13).contains(&rises), "{rises} strokes in a second");
+        assert!((5..=13).contains(&rises), "{rises} strokes heard in a second");
     }
 
     #[test]
     fn a_dead_stroke_a_choke_and_a_clip_stop_the_bar() {
-        let usual = ring(&StruckParts::MA1, &Play::plain(62.0, 0.4, 0.7), 0, FS);
+        let usual = ring(&StruckParts::MC, &Play::plain(62.0, 0.4, 0.7), 0, FS);
         for (tech, mute, by) in [
             (Technique::DeadStroke, Mute::Open, 0.1),
             (Technique::Normal, Mute::Choked, 0.5),
@@ -1170,7 +1353,7 @@ mod tests {
                 mute,
                 ..Play::plain(62.0, 0.4, 0.7)
             };
-            let x = ring(&StruckParts::MA1, &p, 0, FS);
+            let x = ring(&StruckParts::MC, &p, 0, FS);
             assert!(
                 db(&x, by, by + 0.1, FS) + 25.0 < db(&usual, by, by + 0.1, FS),
                 "{tech:?} {mute:?}"
@@ -1188,25 +1371,25 @@ mod tests {
             technique: Technique::Bowed,
             ..Play::plain(62.0, 2.0, 0.7)
         };
-        let x = ring(&StruckParts::MA1, &bowed, 0, FS);
+        let x = ring(&StruckParts::MC, &bowed, 0, FS);
         let f = hz(62.0);
         assert!((db(&x, 1.0, 1.2, FS) - db(&x, 1.7, 1.9, FS)).abs() < 1.0, "held");
         assert!(at(&x, f, 1.0, 1.9, FS) > top(&x, 3.6 * f, 4.4 * f, 1.0, 1.9) + 10.0);
-        let struck = ring(&StruckParts::MA1, &Play::plain(62.0, 0.5, 0.7), 0, FS);
+        let struck = ring(&StruckParts::MC, &Play::plain(62.0, 0.5, 0.7), 0, FS);
         let level = db(&x, 1.0, 1.9, FS) - db(&struck, 0.0, 0.1, FS);
         assert!((-12.0..0.0).contains(&level), "bowed {level} dB under a stroke");
         let shaft = Play {
             technique: Technique::Shaft,
             ..Play::plain(62.0, 0.5, 0.7)
         };
-        let y = ring(&StruckParts::MA1, &shaft, 0, FS);
+        let y = ring(&StruckParts::MC, &shaft, 0, FS);
         assert!(at(&y, f, 0.02, 0.3, FS) + 25.0 < at(&struck, f, 0.02, 0.3, FS));
         assert!(db(&y, 0.0, 0.05, FS) > db(&struck, 0.0, 0.05, FS) - 20.0, "heard");
     }
 
     #[test]
     fn every_technique_and_mallet_is_finite_and_heard() {
-        let parts = StruckParts::MA1;
+        let parts = StruckParts::MC;
         let m = 62.0;
         let usual = db(&ring(&parts, &Play::plain(m, 0.5, 0.7), 0, FS), 0.0, 0.5, FS);
         let mut asks: Vec<Play> = STRIKERS
@@ -1236,7 +1419,7 @@ mod tests {
 
     #[test]
     fn odd_asks_stay_finite_and_end() {
-        let parts = StruckParts::MA1;
+        let parts = StruckParts::MC;
         for p in [
             Play {
                 accent: 1.0,
@@ -1275,7 +1458,7 @@ mod tests {
 
     #[test]
     fn a_note_rings_no_longer_than_its_length_says() {
-        let parts = StruckParts::MA1;
+        let parts = StruckParts::MC;
         for m in [36.0, 48.0, 60.0, 84.0] {
             for (tech, mute) in [
                 (Technique::Normal, Mute::Open),
@@ -1300,16 +1483,201 @@ mod tests {
 
     #[test]
     fn the_same_note_twice_is_the_same_and_its_repeats_differ() {
-        let parts = StruckParts::MA1;
+        let parts = StruckParts::MC;
         let p = Play::plain(45.0, 0.5, 0.7);
         let a = note(&parts, &p, 24_000, 1, FS);
         assert_eq!(a, note(&parts, &p, 24_000, 1, FS));
         assert_ne!(a, note(&parts, &p, 24_000, 2, FS));
     }
 
+    /// The power of `lo..hi` Hz over `a..b` seconds (no window, padded to at least 8192 points), dB.
+    fn band(x: &[f64], lo: f64, hi: f64, a: f64, b: f64, fs: f64) -> f64 {
+        let s = seg(x, a, b, fs);
+        let n = s.len().max(8192).next_power_of_two();
+        let mut re = s.to_vec();
+        re.resize(n, 0.0);
+        let mut im = vec![0.0; n];
+        crate::dsp::fft::Fft::new(n).forward(&mut re, &mut im);
+        let p: f64 = (0..=n / 2)
+            .filter(|&k| (lo..hi).contains(&(k as f64 * fs / n as f64)))
+            .map(|k| re[k] * re[k] + im[k] * im[k])
+            .sum();
+        10.0 * dmath::log10(p.max(1e-30))
+    }
+
+    /// The pitch near `f` (within `span` cents, in `step` cent steps) that is strongest over `a..b` seconds, in cents.
+    fn fine(x: &[f64], f: f64, span: f64, step: f64, a: f64, b: f64) -> f64 {
+        let mut best = (f64::MIN, 0.0);
+        let mut c = -span;
+        while c <= span {
+            let e = at(x, f * cents(c), a, b, FS);
+            if e > best.0 {
+                best = (e, c);
+            }
+            c += step;
+        }
+        best.1
+    }
+
+    #[test]
+    fn mc_rings_as_long_as_a_rosewood_bar() {
+        // marimba round 2: a real F4 rings 3.3 s; Ma1's fell 23.5 dB by 0.4 s and was gone in 1.4 s
+        let x = ring(&StruckParts::MC, &Play::plain(65.0, 0.5, 0.7), 0, FS);
+        let fall = db(&x, 0.05, 0.15, FS) - db(&x, 0.35, 0.45, FS);
+        assert!(fall < 10.0, "F4 falls {fall} dB by 0.4 s");
+        let secs = natural(&x) as f64 / FS;
+        assert!(secs > 3.0, "F4 rings {secs} s");
+    }
+
+    #[test]
+    fn a_high_bar_leaves_out_its_overtone_and_a_low_bar_sounds_its_third() {
+        // a real high bar's 4x partial is about 65 dB under its note (Ma1's 46); a real low bar's 10x is strong
+        // at the strike (Ma1's 18 dB under its note there)
+        let f = hz(84.0);
+        let c6 = ring(&StruckParts::MC, &Play::plain(84.0, 0.5, 0.7), 0, FS);
+        let second = top(&c6, 3.6 * f, 4.4 * f, 0.02, 0.3) - at(&c6, f, 0.02, 0.3, FS);
+        assert!(second < -65.0, "C6's 4x partial {second} dB");
+        let f = hz(48.0);
+        let c3 = ring(&StruckParts::MC, &Play::plain(48.0, 0.5, 0.7), 0, FS);
+        let third = top(&c3, 9.0 * f, 11.0 * f, 0.0, 0.1) - at(&c3, f, 0.0, 0.1, FS);
+        assert!(third > -10.0, "C3's 10x partial {third} dB");
+    }
+
+    #[test]
+    fn a_low_bar_knocks_as_it_is_struck() {
+        // the wood's knock: 1.5 to 5 kHz in the strike's first 10 ms, against the note there (Ma1's 10 dB under)
+        let f = hz(48.0);
+        let x = ring(&StruckParts::MC, &Play::plain(48.0, 0.5, 0.7), 0, FS);
+        let knock = band(&x, 1500.0, 5000.0, 0.0, 0.01, FS) - band(&x, 0.8 * f, 1.25 * f, 0.0, 0.01, FS);
+        assert!(knock > -4.0, "C3's knock {knock} dB");
+    }
+
+    #[test]
+    fn every_stroke_is_its_own_on_the_same_bar() {
+        // the bar's tuning is its note's; each stroke's strength, spot and hand are its own (Ma1 drew a new bar each
+        // time: over six strokes its note 2.3 cents and its second mode 7.5 cents apart)
+        let f = hz(60.0);
+        let strokes: Vec<Vec<f64>> = (0..6)
+            .map(|v| ring(&StruckParts::MC, &Play::plain(60.0, 0.5, 0.7), v, FS))
+            .collect();
+        let first = |x: &[f64]| fine(x, f, 5.0, 0.1, 0.05, 1.0);
+        let second = |x: &[f64]| fine(x, 4.0 * f, 30.0, 0.25, 0.02, 0.3);
+        let (f0, s0) = (first(&strokes[0]), second(&strokes[0]));
+        for (i, x) in strokes.iter().enumerate() {
+            assert!(
+                (first(x) - f0).abs() <= 0.2,
+                "stroke {i}: its note {} cents, the first's {f0}",
+                first(x)
+            );
+            assert!(
+                (second(x) - s0).abs() <= 0.5,
+                "stroke {i}: its second mode {} cents, the first's {s0}",
+                second(x)
+            );
+            for (j, y) in strokes[..i].iter().enumerate() {
+                assert_ne!(x, y, "strokes {j} and {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_accent_strikes_harder_and_brighter() {
+        let f = hz(62.0);
+        let plain = ring(&StruckParts::MC, &Play::plain(62.0, 0.5, 0.6), 0, FS);
+        let accented = Play {
+            accent: 1.0,
+            ..Play::plain(62.0, 0.5, 0.6)
+        };
+        let acc = ring(&StruckParts::MC, &accented, 0, FS);
+        let louder = db(&acc, 0.0, 0.1, FS) - db(&plain, 0.0, 0.1, FS);
+        assert!(louder > 2.0, "{louder} dB");
+        let bright = |x: &[f64]| top(x, 3.6 * f, 4.4 * f, 0.0, 0.1) - at(x, f, 0.0, 0.1, FS);
+        assert!(
+            bright(&acc) > bright(&plain) + 1.0,
+            "{} vs {}",
+            bright(&acc),
+            bright(&plain)
+        );
+    }
+
+    #[test]
+    fn a_four_mallet_chord_sounds_each_bar() {
+        let chord = [50.0, 57.0, 62.0, 65.0];
+        let n = (3.0 * FS) as usize;
+        let mut sum = vec![0.0; n];
+        for (i, m) in chord.iter().enumerate() {
+            let x = note(&StruckParts::MC, &Play::plain(*m, 1.5, 0.75), n, i as u64, FS);
+            for (s, v) in sum.iter_mut().zip(&x) {
+                *s += v;
+            }
+        }
+        for m in chord {
+            let solo = note(&StruckParts::MC, &Play::plain(m, 1.5, 0.75), n, 0, FS);
+            let d = at(&sum, hz(m), 0.1, 1.0, FS) - at(&solo, hz(m), 0.1, 1.0, FS);
+            assert!(d.abs() < 3.0, "MIDI {m}: {d} dB from its own");
+        }
+    }
+
+    #[test]
+    fn mc_at_44_1_khz_is_the_same_bar() {
+        let r = 44_100.0;
+        let p = Play::plain(48.0, 0.5, 0.7);
+        let a = ring(&StruckParts::MC, &p, 0, FS);
+        let b = ring(&StruckParts::MC, &p, 0, r);
+        let f = hz(48.0);
+        for (t0, t1) in [(0.0, 0.05), (0.05, 0.15), (0.35, 0.45), (1.0, 1.2)] {
+            let d = db(&b, t0, t1, r) - db(&a, t0, t1, FS);
+            assert!(d.abs() < 0.5, "{t0} to {t1} s: {d} dB");
+        }
+        let d = at(&b, f, 0.05, 0.5, r) - at(&a, f, 0.05, 0.5, FS);
+        assert!(d.abs() < 0.5, "its note {d} dB");
+        let knock =
+            |x: &[f64], fs: f64| band(x, 1500.0, 5000.0, 0.0, 0.01, fs) - band(x, 0.8 * f, 1.25 * f, 0.0, 0.01, fs);
+        let d = knock(&b, r) - knock(&a, FS);
+        assert!(d.abs() < 1.5, "the knock {d} dB");
+    }
+
+    #[test]
+    fn any_repeat_number_is_safe() {
+        for v in [u64::MAX, u64::MAX - 1, 1 << 63] {
+            for m in [-40.0, 60.0, 127.0] {
+                let p = Play::plain(m, 0.5, 0.7);
+                let x = ring(&StruckParts::MC, &p, v, FS);
+                assert!(x.iter().all(|s| s.is_finite() && s.abs() < 20.0), "{m} {v}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_note_cut_short_is_the_whole_note_cut() {
+        // a note asked shorter than it rings (TARGET DUMMY's knock keeps 0.3 s) is the whole note, cut there with
+        // the cut's fade, to the bit: plain notes low and high, and a roll whose strokes go on past the cut
+        let roll = Play {
+            technique: Technique::Roll,
+            ..Play::plain(55.0, 1.0, 0.7)
+        };
+        for (play, keep) in [
+            (Play::plain(48.0, 0.18, 0.8), 0.05),
+            (Play::plain(48.0, 0.18, 0.8), 0.3),
+            (Play::plain(60.0, 0.5, 0.6), 1.0),
+            (Play::plain(84.0, 0.18, 0.9), 0.3),
+            (roll, 0.2),
+        ] {
+            let whole = note(&StruckParts::MC, &play, (12.0 * FS) as usize, 3, FS);
+            let len = (keep * FS) as usize;
+            let mut want = whole[..len].to_vec();
+            let nf = ((0.01 * FS) as usize).min(len);
+            for j in 0..nf {
+                want[len - 1 - j] *= 0.5 - 0.5 * dmath::cos(PI * (j as f64 + 0.5) / nf as f64);
+            }
+            assert!(want.iter().any(|v| *v != 0.0));
+            assert_eq!(note(&StruckParts::MC, &play, len, 3, FS), want, "{} {keep}", play.midi);
+        }
+    }
+
     #[test]
     fn a_cut_note_fades_out() {
-        let x = note(&StruckParts::MA1, &Play::plain(48.0, 1.0, 0.8), 4_800, 0, FS);
+        let x = note(&StruckParts::MC, &Play::plain(48.0, 1.0, 0.8), 4_800, 0, FS);
         assert_eq!(x.len(), 4_800);
         assert!(x[4_799].abs() < 1e-3 * x.iter().fold(0.0f64, |a, v| a.max(v.abs())));
     }
