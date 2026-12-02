@@ -4,15 +4,12 @@
 //! tom 45, high tom 48, crash 49) and plays it through `series/instrument-history/drums60_lowpoly.py`'s `synth` on
 //! its first scene, the modern kit: a pitch-dropping driven kick with a sub, a bright snare (body tone over band-passed
 //! rattle), pitch-bent toms and a long washy crash, times the velocity. Made straight at 48 kHz; the noise comes from
-//! the series' shared stream ([`PpNoise`]). Under the Composed arrangement the voice and the part play its built kit
-//! instead ([`ENGINE2`]), the same drums for the same notes.
+//! the series' shared stream ([`PpNoise`]).
 
 use bf_core::dmath::{self, PI};
 use bf_sound::SRF;
 use bf_sound::synth;
-use bf_sound::voice::engine2::heads::{HeadParts, KitGains, KitParts};
-use bf_sound::voice::engine2::space::{Home, Space};
-use bf_sound::voice::engine2::{Instrument, Parts};
+use bf_sound::voice::real::Rework;
 use bf_sound::voice::{PpNoise, Voice};
 
 /// DRUMS's register in `pp_bridge`'s roster (`('DRUMS', 'drums60_lowpoly', None, (36, 50), 0, 1.0)`).
@@ -21,53 +18,16 @@ pub const REGISTER: (i32, i32) = (36, 50);
 /// `DRUM_KEYS`: the kit's drums, as GM numbers.
 pub const DRUM_KEYS: [i32; 6] = [36, 38, 41, 45, 48, 49];
 
-/// The kit's snare and toms (Dk8): their grid's modes, one file.
-const TABLES: &[u8] = include_bytes!("../../../data/voices/DRUMS.ve2h");
-
-/// A drum of the kit's tables: its snare (0, its wires synthesised) and the toms (1 to 3: 48, 45 and 41), each tom's
-/// stick knock at the level the sketch gave it (its knock share times the riff's loudest moment on that tom, at the
-/// riff's hardest stroke on it).
-const fn drum(drum: usize, wires: bool, knock: f64, knock_vel: f64) -> HeadParts {
-    HeadParts {
-        name: "Dk8",
-        tables: TABLES,
-        drum,
-        wires,
-        knock,
-        knock_vel,
-    }
-}
-
-/// Dk8: the rock kit, its 14-inch snare and three toms from their own grid's modes, its kick (Bd3 on a 22-inch
-/// drum) and its cymbals (the lead's second fix), at Dk8f's balance (Aedan's pick, 2026-12-01).
-pub const DK8: KitParts = KitParts {
-    snare: drum(0, true, 0.0, 1.0),
-    toms: [
-        drum(1, false, 9.922, 0.8),
-        drum(2, false, 8.623, 0.81),
-        drum(3, false, 38.126, 0.84),
-    ],
-    gains: KitGains::F,
+/// The Composed arrangement's DRUMS (sound upgrade, stage 3, S1): a kit has no overtones to set, so only the small
+/// differences between its repeated strokes (a hair of pitch, a little level), so a fill never sounds like a loop.
+pub const REWORK: Rework = Rework {
+    fill: &[],
+    correction: &[],
+    speak: 0.0,
+    stop: 0.0,
+    keep_shape: false,
+    tail: &[],
 };
-
-/// The Composed arrangement's DRUMS (Voice Engine 2): the kit built from how its drums work (Aedan's pick Dk8), a
-/// plain note snapping to the kit's drums as today ([`DRUM_KEYS`]), any other note read by its General MIDI number
-/// (the hi-hat's ways, the ride, cross-sticks, rimshots...), in the sketch's light room
-/// (`docs/studio/voice-engine-2-instruments.md`, "The snare drum and the kit's drums"). Classic keeps the drums below.
-pub static ENGINE2: Instrument = Instrument::built(
-    "DRUMS",
-    Parts::Kit(DK8),
-    Space {
-        width: 0.3,
-        tilt: 0.0,
-        home: Some(Home {
-            length: 2.6,
-            under: 14.0,
-            hp: 120.0,
-        }),
-        amp: None,
-    },
-);
 
 /// DRUMS's Pixel Pitch voice.
 #[derive(Clone, Copy, Debug, Default)]
@@ -175,8 +135,8 @@ impl Voice for DrumsVoice {
         REGISTER
     }
 
-    fn engine2(&self) -> Option<&'static Instrument> {
-        Some(&ENGINE2)
+    fn rework(&self) -> Option<&'static Rework> {
+        Some(&REWORK)
     }
 
     fn name(&self) -> &str {

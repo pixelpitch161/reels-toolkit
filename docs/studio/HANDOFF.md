@@ -295,14 +295,9 @@ since stage 5 the trumpet, cornet, flugelhorn, horn, mellophone, trombone, eupho
 engine (`brass.rs`, the picks Tp1, Co1, Fh1, Hn1, Me1, Tb1, Eu1, Tu1, Su1: the lips a mass on a spring against the
 horn's resonances, the blare of the bore, the player's ear made offline into `brass_tune.rs`, mutes and the hand) and
 the flute and piccolo the flute engine (`flute.rs`, Fl1, Pc1: an air jet driving the tube); since stage 6a the
-marimba and the bass drum play the struck-body engine (`struck.rs`, the picks Ma1 and Bd3: a bar's or a drum's modes
-struck by a mallet on a nonlinear spring, the marimba's tubes, the drum's two heads and its pitch drop, retuned to each
-note), and the DRUMS kit's kick (`StruckParts::KICK`) and cymbals (`cymbal.rs`: one source per cymbal through octave
-bands shaped over time, the lead's synth_v2) are ready for the kit to call; since stage 6b the snare drum and the
-DRUMS kit play the two-headed drums' engine (`heads.rs`, the picks Sn8 and Dk8 at the Dk8f balance: each drum's own
-grid of the sketch taken apart offline into its modes, struck live by a stick on a nonlinear spring, the head's
-stretch, synthesised wires, rim and knock), the kit with its kick and cymbals (the timpani's pick Ti7 is not ported:
-its kettle's air could not be taken apart closely enough, so TIMPANI keeps its old voice). Every
+marimba plays the struck-body engine (`struck.rs`, the pick Ma1: a bar's modes struck by a mallet on a nonlinear
+spring, its tube). The snare drum, the bass drum, the DRUMS kit and the timpani keep the sound they have today: Aedan
+heard every built drum (rounds 1 to 3, the ports of Bd3, Sn8 and Dk8) as worse than today's (2026-12-01). Every
 instrument plays all its techniques (pedals, harmonics, stops, swell box, picks, slaps, palm mutes, bends...), and
 the engines run one note at a time at any sample rate (a plugin could use them later). Stage 1's **recipe** engine (overtones measured from recordings) is kept but played by no fighter. It all
 plays only under the Composed arrangement; Classic is untouched, byte for byte. The families follow one stage at a
@@ -310,7 +305,7 @@ time, each with its own engine and voice lab, stopping at a listening page for t
 (`docs/studio/2026-11-26-voice-engine-2-design.md`, "Revision: built engines").
 
 - **Where:** the engines in `bf-sound/src/voice/engine2/` (`strings.rs`, `board.rs`, `pipes.rs`, `plucked.rs`, `bowed.rs`,
-  `reed.rs`, `brass.rs` with `brass_tune.rs`, `flute.rs`, `struck.rs`, `cymbal.rs`, `body.rs`, `amp.rs`, `eq.rs`; `play.rs`
+  `reed.rs`, `brass.rs` with `brass_tune.rs`, `flute.rs`, `struck.rs`, `body.rs`, `amp.rs`, `eq.rs`; `play.rs`
   for how a note is played; `space.rs` for width and an instrument's own room; the kept recipe engine's format,
   player and parts); each fighter's instrument in `bf-content/src/fighters/<slug>/voice.rs` (`ENGINE2`, built with
   `Instrument::built`; `RECIPE` the kept recipe voice); parts ask for notes with `MusicCtx::note_played`. The built

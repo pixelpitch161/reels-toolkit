@@ -12,17 +12,14 @@
 //! The note is made at 44,100 Hz and resampled to 48,000 Hz. Each stroke draws its felt and air from a generator of
 //! its own, seeded from the pitch (`default_rng(int(f * 13 + seed * 977 + 7 * boom) % 100003)`), and a roll its
 //! timing from another (`default_rng(int(f * 31 + dur * 101 + seed) % 100003)`), so the shared noise stream is
-//! left where it was. The part (`sound.rs`) calls [`bd_hit`] and [`bd_roll`] itself, as the Python part does. Under
-//! the Composed arrangement the voice and the part play its built instrument instead ([`ENGINE2`]).
+//! left where it was. The part (`sound.rs`) calls [`bd_hit`] and [`bd_roll`] itself, as the Python part does.
 
 use bf_core::dmath::{self, PI};
 use bf_core::py;
 use bf_core::rng::Generator;
 use bf_sound::dsp;
-use bf_sound::voice::engine2::space::{Home, Space};
-use bf_sound::voice::engine2::struck::StruckParts;
-use bf_sound::voice::engine2::{Instrument, Parts};
 use bf_sound::voice::pp::{self, SRF};
+use bf_sound::voice::real::Rework;
 use bf_sound::voice::{PpNoise, Voice};
 
 /// The BASS DRUM's register in `pp_bridge`'s roster (`('BASS DRUM', 'bassdrum_lowpoly', 'ball', (28, 50), ...)`).
@@ -41,24 +38,16 @@ const MODES: [(f64, f64, f64); 6] = [
     (2.92, 0.14, 0.16),
 ];
 
-/// The Composed arrangement's BASS DRUM (Voice Engine 2): built from how it works, on the struck-body engine (Aedan's
-/// pick Bd3: a damped kick drum, two heads and the air between them, a plastic beater, the head's pitch dropping
-/// after a hard stroke, retuned to each note), with every technique a bass drum has, in the smaller room of its own
-/// (`docs/studio/voice-engine-2-instruments.md`, "The marimba and the bass drum"). Classic keeps the strokes below.
-pub static ENGINE2: Instrument = Instrument::built(
-    "BASS DRUM",
-    Parts::Struck(StruckParts::BD3),
-    Space {
-        width: 0.3,
-        tilt: 0.0,
-        home: Some(Home {
-            length: 2.0,
-            under: 15.0,
-            hp: 120.0,
-        }),
-        amp: None,
-    },
-);
+/// The Composed arrangement's BASS DRUM (sound upgrade, stage 3, S1): a drum has no overtones to set, so only the
+/// small differences between its repeated strokes (a hair of pitch, a little level).
+pub const REWORK: Rework = Rework {
+    fill: &[],
+    correction: &[],
+    speak: 0.0,
+    stop: 0.0,
+    keep_shape: false,
+    tail: &[],
+};
 
 /// BASS DRUM's Pixel Pitch voice.
 #[derive(Clone, Copy, Debug, Default)]
@@ -73,8 +62,8 @@ impl Voice for BassDrumVoice {
         REGISTER
     }
 
-    fn engine2(&self) -> Option<&'static Instrument> {
-        Some(&ENGINE2)
+    fn rework(&self) -> Option<&'static Rework> {
+        Some(&REWORK)
     }
 
     fn name(&self) -> &str {

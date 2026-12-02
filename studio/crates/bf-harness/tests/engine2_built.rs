@@ -22,11 +22,8 @@
 //!   FLUTE and PICCOLO on the flute engine (Tp1, Co1, Fh1, Hn1, Me1, Tb1, Eu1, Tu1, Su1, Fl1, Pc1, 2026-11-27): each
 //!   one's riff of the brass and flutes round (`tests/reference/wind_riffs.txt`, the sketch's own) keeps the sketch's
 //!   octave bands as heard (after its limiter, mutes and hand, dry) within 2 dB.
-//! - MARIMBA and BASS DRUM on the struck-body engine (Ma1, Bd3, 2026-11-27): each one's riff of the bars and drums
-//!   round (`tests/reference/struck_riffs.txt`, the sketch's own) keeps the sketch's octave bands within 2 dB.
-//! - SNARE DRUM and DRUMS on the two-headed drums' modes (Sn8, Dk8, 2026-12-01): the snare drum's riff and the
-//!   kit riff's snare and tom lines (`tests/reference/drum_riffs.txt`, the sketch's own) keep the sketch's octave
-//!   bands from 62.5 Hz within 2 dB.
+//! - MARIMBA on the struck-body engine (Ma1, 2026-11-27): its riff of the bars and drums round
+//!   (`tests/reference/struck_riffs.txt`, the sketch's own) keeps the sketch's octave bands within 2 dB.
 //! - Every voice's repeats differ, as a player's do.
 
 use bf_sound::SRF;
@@ -224,11 +221,6 @@ fn the_fighters_play_their_built_engines() {
         assert!(matches!(instrument(name).parts, Parts::Struck(_)), "{name}");
         assert_eq!(instrument(name).space.amp, None, "{name}");
     }
-    assert!(matches!(&instrument("SNARE DRUM").parts, Parts::Heads(h) if h.name == "Sn8"));
-    assert!(matches!(&instrument("DRUMS").parts, Parts::Kit(_)));
-    for name in ["SNARE DRUM", "DRUMS"] {
-        assert_eq!(instrument(name).space.amp, None, "{name}");
-    }
     for name in ["PIANO", "ORGAN"]
         .into_iter()
         .chain(PLUCKED.map(|p| p.1))
@@ -236,7 +228,6 @@ fn the_fighters_play_their_built_engines() {
         .chain(REEDS.map(|p| p.1))
         .chain(WINDS.map(|p| p.1))
         .chain(STRUCK.map(|p| p.1))
-        .chain(["SNARE DRUM", "DRUMS"])
     {
         assert!(!instrument(name).parts.has_recipe(), "{name}");
     }
@@ -835,14 +826,10 @@ fn the_wind_riffs_keep_the_sketches_balance() {
 
 /// The struck riffs: the sketch's code, the fighter, and the sketch's own bands (its riff dry, its two sides' powers
 /// averaged, so a bar's place left or right drops out) over [`ORGAN_EDGES`].
-const STRUCK: [(&str, &str, [f64; 9]); 2] = [
-    ("Ma1", "MARIMBA", STRUCK_SKETCH[0]),
-    ("Bd3", "BASS DRUM", STRUCK_SKETCH[1]),
-];
+const STRUCK: [(&str, &str, [f64; 9]); 1] = [("Ma1", "MARIMBA", STRUCK_SKETCH[0])];
 #[rustfmt::skip]
-const STRUCK_SKETCH: [[f64; 9]; 2] = [
+const STRUCK_SKETCH: [[f64; 9]; 1] = [
     [-44.08, -9.39, -5.83, -4.89, -5.93, -14.03, -23.16, -57.80, -88.47],
-    [-0.87, -7.99, -21.99, -26.99, -24.90, -22.60, -23.46, -28.93, -39.89],
 ];
 
 /// The riff `code` of `tests/reference/struck_riffs.txt` on `inst`, mono and dry, each note as long as it rings and
@@ -913,100 +900,6 @@ fn the_struck_riffs_keep_the_sketches_balance() {
     }
 }
 
-/// The two-headed drums' riffs: the code, the fighter, and the sketch's own bands (its riff's track dry, the mean of
-/// its two microphones, as the engine's mono) over [`DRUM_EDGES`]: SNARE DRUM's Sn8, and DRUMS' snare and toms (Dk8:
-/// the kit riff's snare and tom lines, each drum's track at the kit's Dk8f level).
-const HEADS: [(&str, &str, [f64; 8]); 2] = [
-    ("Sn8", "SNARE DRUM", HEADS_SKETCH[0]),
-    ("Dk8", "DRUMS", HEADS_SKETCH[1]),
-];
-#[rustfmt::skip]
-const HEADS_SKETCH: [[f64; 8]; 2] = [
-    [-17.08, -0.42, -12.56, -23.08, -25.00, -24.59, -25.12, -25.82],
-    [-6.33, -1.38, -15.79, -24.78, -27.56, -25.31, -25.07, -28.04],
-];
-/// The drums' bands from 62.5 Hz, as their proof measured them (under it the grid's slow motion below the drum's
-/// lowest mode, 0.1% of the snare's power, is not in its modes: 3.6 dB under the sketch's share there).
-const DRUM_EDGES: [f64; 9] = [62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16_000.0];
-
-/// The riff `code` of `tests/reference/drum_riffs.txt` on `inst`, mono and dry, each note as long as it rings and
-/// as the repeat of its number in the riff (three in turn). A line is the code, then the note's start, MIDI (the
-/// kit's General MIDI number on DRUMS), held length and velocity, then the sketch's asks: `tech=` (flam, drag, rim,
-/// cross, brush, sweep, press, open, snaresoff), `pos=` where on the head (0 the centre, 1 the rim), `acc=` an accent,
-/// `swell=` from,to,over, `mute=` (muted, choked).
-fn heads_riff(inst: &Instrument, code: &str) -> Vec<f64> {
-    let text = include_str!("reference/drum_riffs.txt");
-    let mut out = vec![0.0; (20.0 * SRF) as usize];
-    for (idx, line) in text
-        .lines()
-        .filter(|l| l.split_whitespace().next() == Some(code))
-        .enumerate()
-    {
-        let w: Vec<&str> = line.split_whitespace().collect();
-        let at = |i: usize| -> f64 { w[i].parse().expect("a number") };
-        let mut play = Play::plain(at(2), at(3), at(4));
-        for kv in &w[5..] {
-            let (k, v) = kv.split_once('=').expect("a key=value");
-            match (k, v) {
-                ("tech", "flam") => play.technique = Technique::Flam,
-                ("tech", "drag") => play.technique = Technique::Drag,
-                ("tech", "rim") => play.technique = Technique::Rimshot,
-                ("tech", "cross") => play.technique = Technique::CrossStick,
-                ("tech", "brush") => play.technique = Technique::BrushTap,
-                ("tech", "sweep") => play.technique = Technique::BrushSweep,
-                ("tech", "press") => play.technique = Technique::PressRoll,
-                ("tech", "open") => play.technique = Technique::OpenRoll,
-                ("tech", "snaresoff") => play.technique = Technique::SnaresOff,
-                ("pos", _) => play.position = Some(v.parse().expect("a number")),
-                ("mute", "muted") => play.mute = Mute::Muted,
-                ("mute", "choked") => play.mute = Mute::Choked,
-                ("acc", _) => play.accent = v.parse().expect("a number"),
-                ("swell", _) => {
-                    let q: Vec<f64> = v.split(',').map(|x| x.parse().expect("a number")).collect();
-                    play.swell = Some(Swell {
-                        from: q[0],
-                        to: q[1],
-                        over: q[2],
-                    });
-                }
-                other => panic!("an ask {other:?}"),
-            }
-        }
-        let x = engine2::play(inst, &play, 0.0, idx as u64 % 3);
-        let s = (at(1) * SRF) as usize;
-        if out.len() < s + x.len() {
-            out.resize(s + x.len(), 0.0);
-        }
-        for (o, y) in out.iter_mut().skip(s).zip(&x) {
-            *o += y;
-        }
-    }
-    let end = out.iter().rposition(|v| v.abs() > 1e-9).map_or(0, |i| i + 1);
-    out.truncate(end);
-    out
-}
-
-#[test]
-fn the_drum_riffs_keep_the_sketches_balance() {
-    for (code, name, sketch) in HEADS {
-        let x = heads_riff(instrument(name), code);
-        assert!(x.len() > (1.0 * SRF) as usize, "{name} ({code})");
-        let b = bands(&x, &DRUM_EDGES);
-        for (i, v) in b.iter().enumerate() {
-            if sketch[i] < QUIET {
-                continue;
-            }
-            assert!(
-                (v - sketch[i]).abs() < PLUCKED_MARGIN,
-                "{name} ({code}), band {} to {} Hz: {v:.2} dB, the sketch {}",
-                DRUM_EDGES[i],
-                DRUM_EDGES[i + 1],
-                sketch[i]
-            );
-        }
-    }
-}
-
 #[test]
 fn repeats_differ_and_the_same_note_is_the_same() {
     for name in ["PIANO", "ORGAN"]
@@ -1016,7 +909,6 @@ fn repeats_differ_and_the_same_note_is_the_same() {
         .chain(REEDS.map(|p| p.1))
         .chain(WINDS.map(|p| p.1))
         .chain(STRUCK.map(|p| p.1))
-        .chain(["SNARE DRUM", "DRUMS"])
     {
         let inst = instrument(name);
         let note = |variant| engine2::play(inst, &Play::plain(62.0, 0.4, 0.7), 0.8, variant);

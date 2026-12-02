@@ -2,11 +2,7 @@
 //! hear: every stroke of its paradiddle is a snare tap on that 16th (the accents louder, left and right panned a
 //! little apart); under FLAM each stroke gets a quiet grace tap a hair early; RIMSHOT's arming is a stick click and a
 //! landed rimshot a dry crack; BUZZ ROLL is a press roll as long as the disc. Notes come from its own voice ([`hit`],
-//! [`roll`]) through a cache of its own. Under the Composed arrangement every stroke is the SNARE DRUM's built
-//! instrument's (Sn8, Voice Engine 2, [`MusicCtx::note_played`]): a tap a plain stroke (the solo's pitches shading
-//! where the stick lands, low notes nearer the middle, high ones nearer the edge), a flam the drum's own flam, the
-//! rimshot's arming a click of the stick on the rim, a rimshot the stick on head and rim at once, a buzz roll a press
-//! roll.
+//! [`roll`]) through a cache of its own.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -15,49 +11,16 @@ use bf_core::py::round_nd;
 use bf_sound::mix::{Mix, Sig};
 use bf_sound::music::{ColourArgs, MusicCtx, MusicError};
 use bf_sound::traits::{Bed, Played, Sound};
-use bf_sound::voice::engine2::play::{Play, Technique};
+use bf_sound::voice::real::{self, RealNotes};
 
 use super::state;
-use super::voice::{Stroke, hit, roll};
+use super::voice::{REWORK, Stroke, hit, roll};
 
 /// The name the part's errors carry.
 const H: &str = "SNARE DRUM";
 
 /// The head's note.
 const HEAD: f64 = 72.0;
-
-/// A Composed tap's length, s (it rings as long as it rings).
-const TAP: f64 = 0.2;
-
-/// Where a Composed tap of note `m` lands: the head's note on the usual spot, a note under it nearer the middle (a
-/// darker stroke), over it nearer the edge (a brighter one), as the radius's share.
-fn spot_of(m: f64) -> Option<f64> {
-    if (m - HEAD).abs() < 0.5 {
-        return None;
-    }
-    Some((0.30 + 0.03 * (m - HEAD)).clamp(0.0, 0.8))
-}
-
-/// The Composed way of one of the part's strokes: a tap, a rimshot (`rim`), a press roll (`dur` over 0).
-fn stroke_play(m: f64, dur: f64, vel: f64, rim: bool) -> Play {
-    let vel = round_nd(vel, 2);
-    if rim {
-        return Play {
-            technique: Technique::Rimshot,
-            ..Play::plain(HEAD, TAP, vel)
-        };
-    }
-    if dur > 0.0 {
-        return Play {
-            technique: Technique::PressRoll,
-            ..Play::plain(HEAD, round_nd(dur, 3), vel)
-        };
-    }
-    Play {
-        position: spot_of(m),
-        ..Play::plain(m.round(), TAP, vel)
-    }
-}
 
 /// A note of the cache: `(round(m, 2), round(dur, 3), round(vel, 2), rim)` by their bits.
 type Key = (u64, u64, u64, bool);
@@ -71,6 +34,8 @@ fn bits(x: f64, nd: i32) -> u64 {
 pub struct SnareDrumSound {
     k: usize,
     notes: Mutex<BTreeMap<Key, Arc<[f64]>>>,
+    /// The Composed arrangement's strokes, their repeats taking turns (sound upgrade, stage 3, S1).
+    real: RealNotes,
 }
 
 impl SnareDrumSound {
@@ -79,6 +44,7 @@ impl SnareDrumSound {
         SnareDrumSound {
             k,
             notes: Mutex::new(BTreeMap::new()),
+            real: RealNotes::default(),
         }
     }
 
@@ -104,62 +70,20 @@ impl SnareDrumSound {
         Ok(x)
     }
 
-    /// The stroke as the arrangement plays it: [`Self::sn`]'s own under Classic; under Composed the built
-    /// instrument's ([`stroke_play`], [`Self::built`]).
+    /// The stroke as the arrangement plays it: [`Self::sn`]'s own under Classic; under Composed (sound upgrade, stage 3,
+    /// S1) its repeats take turns among small differences ([`REWORK`]), so a roll of taps never sounds like a loop.
     ///
     /// # Errors
-    /// As [`Self::sn`] and [`Self::built`].
+    /// As [`Self::sn`].
     fn played(&self, ctx: &MusicCtx, m: f64, dur: f64, vel: f64, rim: bool) -> Result<Arc<[f64]>, MusicError> {
-        if let Some(x) = self.built(ctx, &stroke_play(m, dur, vel, rim))? {
+        let x = self.sn(m, dur, vel, rim)?;
+        if !ctx.composed_on() {
             return Ok(x);
         }
-        self.sn(m, dur, vel, rim)
-    }
-
-    /// A note of the SNARE DRUM's built instrument (Sn8) played `play`'s way, as long as it rings, at the level its
-    /// own stroke has at that velocity ([`MusicCtx::note_played`], its repeats taking turns) and at the part's own
-    /// level (the series' level taken off again: the part places its voice's strokes as they come); `None` under
-    /// Classic.
-    ///
-    /// # Errors
-    /// As [`MusicCtx::note_played`].
-    fn built(&self, ctx: &MusicCtx, play: &Play) -> Result<Option<Arc<[f64]>>, MusicError> {
-        let pp = &ctx.cfg[self.k].pp;
-        let Some(inst) = ctx.engine2_of(pp) else {
-            return Ok(None);
-        };
-        let x = ctx.note_played(pp, play, round_nd(inst.natural(play), 2))?;
-        let g0 = ctx.inst_gain(pp)?;
-        Ok(Some(x.iter().map(|v| v / g0).collect()))
-    }
-
-    /// The rimshot's arming: under Composed a click of the stick on the rim alone; under Classic a high tap.
-    ///
-    /// # Errors
-    /// As [`Self::played`].
-    fn click(&self, ctx: &MusicCtx, vel: f64) -> Result<Arc<[f64]>, MusicError> {
-        let play = Play {
-            technique: Technique::Rimshot,
-            position: Some(1.0),
-            ..Play::plain(HEAD, TAP, vel)
-        };
-        if let Some(x) = self.built(ctx, &play)? {
-            return Ok(x);
-        }
-        self.played(ctx, HEAD + 12.0, 0.0, vel, false)
-    }
-
-    /// A tap with a grace a hair before it (FLAM): under Composed the drum's own flam, both strokes on the ringing
-    /// head, starting at the grace; under Classic none (the part places the grace itself).
-    ///
-    /// # Errors
-    /// As [`Self::built`].
-    fn flam(&self, ctx: &MusicCtx, vel: f64) -> Result<Option<Arc<[f64]>>, MusicError> {
-        let play = Play {
-            technique: Technique::Flam,
-            ..Play::plain(HEAD, TAP, round_nd(vel, 2))
-        };
-        self.built(ctx, &play)
+        let key = [bits(m, 2), bits(dur, 3), bits(vel, 2), u64::from(rim)];
+        Ok(self
+            .real
+            .get(&key, |v| real::rework(&x, m, dur, bf_sound::SRF, &REWORK, v)))
     }
 
     /// `x` through its tone at `t` on its bus, panned `pan`.
@@ -175,7 +99,8 @@ impl SnareDrumSound {
         for i in 0..n {
             let s = if n > 1 { i as f64 / (n - 1) as f64 } else { 1.0 };
             let v = v0 + (v1 - v0) * s;
-            let x = self.played(ctx, HEAD, 0.0, round_nd(v, 2), false)?;
+            let x = self.sn(HEAD, 0.0, round_nd(v, 2), false)?;
+            let _ = ctx;
             mix.place(bus, &Sig::Mono(x.to_vec()), t0 + i as f64 * step, 0.30, 0.0);
         }
         Ok(())
@@ -237,13 +162,6 @@ impl Sound for SnareDrumSound {
             let tq = ctx.q16(s.t);
             let vel = if s.accent { 0.95 } else { 0.6 };
             let pan = if s.side == 0 { -0.2 } else { 0.2 };
-            if state::within(&flams, s.t)
-                && let Some(x) = self.flam(ctx, vel)?
-            {
-                // Composed: the drum's flam, its grace 28 ms ahead
-                self.put(ctx, mix, &x, (tq - 0.028).max(0.0), 0.34, pan)?;
-                continue;
-            }
             self.put(ctx, mix, &self.played(ctx, HEAD, 0.0, vel, false)?, tq, 0.34, pan)?;
             if state::within(&flams, s.t) {
                 let g = self.played(ctx, HEAD, 0.0, 0.4, false)?;
@@ -255,7 +173,7 @@ impl Sound for SnareDrumSound {
             if t > t_ko {
                 break;
             }
-            let click = self.click(ctx, 0.35)?;
+            let click = self.played(ctx, HEAD + 12.0, 0.0, 0.35, false)?;
             self.put(ctx, mix, &click, ctx.q16(t), 0.12, 0.0)?;
         }
         for (t, _) in state::rimshots(ev, k) {
