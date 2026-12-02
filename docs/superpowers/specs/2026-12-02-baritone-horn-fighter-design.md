@@ -70,8 +70,9 @@ Recorded per frame as `TRIAD` rows (see Engine).
   rings for `dmg` and `knock` (kind `chord`), then the caps fly home.
 - **SUSPENSION** (`suspension`, unlock 2, every `every_bars` bars): any chord in progress is called off. The caps
   land wide round the enemy (`size` ball radii) after `land_beats`. If the enemy is still inside the triangle (same
-  test as the chord) strings pull tight: it is stunned (the engine's stun: it holds still and starts no attack) for
-  `hold_beats`. When the hold ends the chord resolves: `dmg` (kind `suspension`) and a knock of `knock` away from the
+  test as the chord) strings pull tight: the pin is a small hit of `dmg_pin` (optional, 0.5 by default, kind
+  `suspend`), so a shield or a ghosted enemy is respected as for any hit, and it is stunned (the engine's stun: it
+  holds still and starts no attack) for `hold_beats`. When the hold ends the chord resolves: `dmg` (kind `suspension`) and a knock of `knock` away from the
   baritone. If the enemy got out before the caps landed, the move misses and the caps fly home.
 - **NOT A EUPHONIUM** (`not_a_euphonium`, below 25 HP, once): any chord in progress is called off. For `wind_beats`
   its banner gets the name wrong and it steams (nothing hits yet). Then a rope of ribbons runs from the bell to the
@@ -109,9 +110,14 @@ schedule's own sixteenth counter and step, the record's kind list, the sockets t
 Record key `TRIAD`, rows of 8 numbers `(owner, kind, a, x, y, b, c, d)`:
 kind 0 a cap `(owner, 0, cap, x, y, height 0..1 of its arc, state, 0)` with state 0 flying out, 1 planted, 2 flying
 home, 3 crossing (INVERSION); kind 1 a triangle `(owner, 1, phase, cx, cy, size, charge 0..1, mode)` with mode 0
-TRIAD, 1 INVERSION, 2 SUSPENSION and phase 0 building, 1 closed, 2 ringing; kind 2 a string of SUSPENSION
+TRIAD, 1 INVERSION, 2 SUSPENSION and phase 0 building, 1 closed, 2 holding (a SUSPENSION that caught the enemy); kind 2 a string of SUSPENSION
 `(owner, 2, cap, x0, y0, x1, y1, tension 0..1)`; kind 3 the rope `(owner, 3, taps done, x0, y0, x1, y1, stage)` with
 stage 0 winding up, 1 drilling, 2 the last note.
+
+Events (the look and the part read these): `triad` (mode, centre, size in ball radii, when it rings), `cap_pop`
+(cap, where it will land, when), `cap_land` (cap, mode), `cap_cross` (cap), `chord` (landed, size, mode), `suspend`
+(caught, when the hold ends), `resolve` (landed), `rope_start` (taps, first tap's time, last note's time),
+`rope_end` (landed).
 
 ## Look, sound, voice
 
@@ -123,8 +129,8 @@ stage 0 winding up, 1 drilling, 2 the last note.
   mark). A wider dotted outline flickers after a landed chord (S11). INVERSION: streaks behind crossing caps, tap
   stars on the enemy. SUSPENSION: wavy strings that straighten and brighten as they tighten, the pinned mark (S12),
   a heavy hit on the resolve. NOT A EUPHONIUM: the low-HP spotlight (S7); the fighter's own side banner slides in
-  reading EUPHONIUM, shakes, and NOT A is stamped across it (a special case in this fighter's bold banner, not a
-  change to the shared banner code unless a small hook is needed); the ball flushes red and steams; ribbons fan out
+  reading EUPHONIUM, shakes, and NOT A is stamped across it in red (built: a small hook, `Look::bold_banner`
+  returning a `bold::BannerPlay`, which every other fighter leaves at its default, so their banners are untouched); the ball flushes red and steams; ribbons fan out
   and twist into one rope; tap stars, then a heavy hit and a rope bow where the enemy lands (S10).
 - **Sound** (`sound.rs`): each cap landing plays its chord tone on the fighter's voice (root, third, fifth of the
   current harmony from the theme, so it always fits the music), a soft valve click on each pop, and the full chord
@@ -132,10 +138,13 @@ stage 0 winding up, 1 drilling, 2 the last note.
   a held sus4 chord that resolves on the hit to the current chord's own third (minor in a minor theme: it always fits
   the music; builder's call). Stacked tones are placed with `mix.place` (brass is one-voice under Composed). NOT A EUPHONIUM: an indignant rip up to a long loud note,
   fast tongued notes for the taps, one fortissimo note for the last.
-- **Voice** (`voice.rs`): the build branch's current voice system, modelled on EUPHONIUM's real-instrument voice but
-  lighter and brighter (narrower bore, smaller bell: less low-mid weight, a clearer attack). Its real-instrument
-  correction aims at the same reference as EUPHONIUM's (FluidR3's tuba: it has no baritone), brighter still. Its part
-  plays under Composed like the other brass (`composed_parts.rs`, one voice).
+- **Voice** (`voice.rs`): the build branch's current voice system, shaped like EUPHONIUM's voice but lighter and
+  brighter (narrower bore, smaller bell: less low-mid weight, a clearer attack), with its articulations (`Art`:
+  staccato, accent, legato, flutter-tongue, rip, fall, mute) for its part. Under Composed it has a real horn's
+  slower start and quicker stop and repeats that differ; its overtones are its own, built from the instrument's
+  parts, with no correction table (builder's call: FluidR3 has no baritone, its tuba is far darker than a baritone
+  should be, and the project's sound rule is to build from the parts and sound good, not to match a recording). Its
+  part plays under Composed like the other brass (`composed_parts.rs`, one voice).
 - **Techniques:** Voice Engine 2, where every instrument's techniques live behind `Play`, is not in the build branch
   yet (PR #29). This branch ships the current-system voice. When this fighter merges, the Voice Engine 2 thread gets
   a techniques sheet for the baritone (single, double and triple tonguing, slurs and lip slurs, lip trills, flutter,
@@ -147,10 +156,9 @@ stage 0 winding up, 1 drilling, 2 the last note.
 
 ## Offering it
 
-`roster_new.json` entry; `fighters::NEW`; `PORTED` in `registry.rs`; a starter pairing and home theme in
-`starter.rs`; the Brass section of `cards.rs`; composer, fit, personality and levels tables; the colour table in
-`docs/ballfight/RULES.md`; the real-voice tables (`bf-harness/examples/references.rs`, `tests/real_voices.rs`); its
-line in the Classic lock (`bf-harness/tests/golden/classic.txt`, and `classic-windows.txt` from the PC); dev fights `fights/dev/baritone_horn_vs_target_dummy.toml`, `bold_baritone_horn.toml`,
+`roster_new.json` entry; `fighters::NEW`; `PORTED` in `registry.rs`; its music starts from FLUTE's home config as
+every Studio fighter's does (`starter.rs` needs no entry); the Brass section of `cards.rs`; composer, fit,
+personality and levels tables; the colour table in `docs/ballfight/RULES.md`; its line in the Classic lock (`bf-harness/tests/golden/classic.txt`, and `classic-windows.txt` from the PC); dev fights `fights/dev/baritone_horn_vs_target_dummy.toml`, `bold_baritone_horn.toml`,
 `bold_baritone_horn_low.toml`; fighter counts wherever they are written (the two sibling fighters merge around the
 same time: whoever merges second and third bumps the counts again by hand).
 

@@ -30,9 +30,9 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
 - **The 10 older fighters were ported "close enough for the eye test"**, as the owner decided on Nov 14: ACCORDION,
   BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN. They fight, look and sound like
   themselves, but are not checked bit for bit against their old episodes. Each starts on its own home theme.
-- **The 12 Studio fighters** were designed in the Studio itself (Nov 16 to 21), each with its own move set and VS
+- **The 13 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 2), each with its own move set and VS
   card: CORNET, CONTRABASS CLARINET, MARIMBA, PICCOLO, SOPRANO SAX, MELLOPHONE, TIMPANI, CONTRABASSOON, FLUGELHORN,
-  SNARE DRUM, OCTOBASS, BASS GUITAR.
+  SNARE DRUM, OCTOBASS, BASS GUITAR, BARITONE HORN.
 - **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
   tango, heist, horror trap, hot jazz, mambo, prog duel, second line, stadium rock.
 - **The 12 older themes were ported the same way, by eye and ear**: Balkan fire, brass house, dark breakbeat, drift

@@ -255,6 +255,43 @@ pub fn bass_guitar(base: &mut RgbF) {
     });
 }
 
+/// BARITONE HORN: a march card. Five-line staves run across the panel; on every stave three round valve caps stand
+/// in a triangle (its three notes), each with a lit pearl in the middle, joined by thin bars.
+pub fn baritone_horn(base: &mut RgbF) {
+    shade(base, |x, y, _| {
+        let band = y % 170.0;
+        // the three caps of this stave's chord, every 210 px across (every other stave shifted half-way)
+        let row = (y / 170.0).floor() as i64;
+        let fx = (x + if row % 2 == 0 { 0.0 } else { 105.0 }) % 210.0;
+        let caps = [(60.0, 100.0), (105.0, 44.0), (150.0, 100.0)];
+        for (cx, cy) in caps {
+            let d = dmath::hypot(fx - cx, band - cy);
+            if d < 5.0 {
+                return (1.0, 0.2);
+            }
+            if d < 13.0 {
+                return (1.0, 0.085);
+            }
+            if d < 15.5 {
+                return (0.8, 0.0);
+            }
+        }
+        // the bars that join them
+        for (a, b) in [(caps[0], caps[1]), (caps[1], caps[2]), (caps[2], caps[0])] {
+            let (vx, vy) = (b.0 - a.0, b.1 - a.1);
+            let u = (((fx - a.0) * vx + (band - a.1) * vy) / (vx * vx + vy * vy)).clamp(0.0, 1.0);
+            if dmath::hypot(fx - a.0 - u * vx, band - a.1 - u * vy) < 1.6 {
+                return (1.0, 0.06);
+            }
+        }
+        // the stave: five lines 14 px apart
+        if (30.0..=90.0).contains(&band) && ((band - 30.0) % 14.0) < 2.0 {
+            return (0.84, 0.0);
+        }
+        (0.97, 0.0)
+    });
+}
+
 /// TARGET DUMMY (a developer fighter): rows of small bullseyes, each ring alternately lit and shaded.
 pub fn target_dummy(base: &mut RgbF) {
     shade(base, |x, y, _| {
