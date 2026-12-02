@@ -11,6 +11,7 @@
 mod cards;
 pub mod composed_parts;
 pub mod composer;
+pub mod composer2;
 mod error;
 pub mod fighters;
 pub mod fit;
