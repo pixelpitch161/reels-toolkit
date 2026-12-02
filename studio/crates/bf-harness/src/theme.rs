@@ -597,12 +597,13 @@ mod tests {
         assert!(config_fight_file(&c, &rec).music.theme_options.is_empty());
     }
 
-    /// The stand-ins run: a fighter whose voice the theme's bed plays itself (stadium_rock's ACOUSTIC) keeps its own
-    /// voice; the other fighter still gets the stand-in, which panics if played.
+    /// The stand-ins run: a fighter whose voice the theme's bed plays itself (hot_jazz's ACOUSTIC) keeps its own
+    /// voice; the other fighter still gets the stand-in, which panics if played. (stadium_rock's band plays the
+    /// ELECTRIC's voice too since Voice Engine 2's stage 7, so this uses hot_jazz, whose band does not.)
     #[test]
     fn a_theme_voice_of_a_fighter_survives_the_stand_ins() {
         let names = ["ELECTRIC".to_string(), "ACOUSTIC".to_string()];
-        let plays = bf_content::themes::theme("stadium_rock").unwrap().voices;
+        let plays = bf_content::themes::theme("hot_jazz").unwrap().voices;
         let [electric, acoustic] = voices_keeping(&names, true, plays);
         // each under its roster `pp` (the ELECTRIC's is an internal id, M3-R9)
         let pp = |n: &str| crate::fight::fighter(n).pp.clone();
