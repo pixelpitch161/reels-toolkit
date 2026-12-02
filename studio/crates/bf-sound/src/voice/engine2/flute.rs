@@ -239,10 +239,10 @@ impl FNote {
             } else {
                 0.0
             },
-            tongue: if play.technique == Technique::Breath {
-                Tongue::B
-            } else {
-                Tongue::T
+            tongue: match play.technique {
+                Technique::Breath => Tongue::B,
+                Technique::SoftTongue => Tongue::D,
+                _ => Tongue::T,
             },
             acc: unit(play.accent),
             sfz,
@@ -457,9 +457,11 @@ fn line_in(
                 } else if n.tongue == Tongue::B {
                     smooth(tau / fl.batt)
                 } else {
-                    let at = if set { fl.att_set } else { fl.att } * (1.0 - 0.5 * n.acc);
+                    // a soft "d" lets the jet up twice as slowly, with no push of held air (as the brass's does)
+                    let (slow, push) = if n.tongue == Tongue::D { (2.0, 0.0) } else { (1.0, 0.15) };
+                    let at = if set { fl.att_set } else { fl.att } * slow * (1.0 - 0.5 * n.acc);
                     let g = smooth(tau / at);
-                    g * (1.0 + (0.15 + 0.4 * n.acc) * dmath::exp(-(tau / 0.04)))
+                    g * (1.0 + (push + 0.4 * n.acc) * dmath::exp(-(tau / 0.04)))
                 };
                 if n.tongue == Tongue::B && !slurred {
                     noise *= 1.0 + 3.0 * dmath::exp(-(tau / 0.15));
@@ -925,6 +927,32 @@ mod tests {
                 upper(&loud, hz(m), 3, 6, 0.2, 0.5, FS),
             );
             assert!(l - s > 4.0, "{}: soft {s:.1} dB, loud {l:.1} dB", p.name);
+        }
+    }
+
+    /// A soft tongue ("d") starts the note rounder than the tip's "t": the jet comes up more slowly, with no push.
+    #[test]
+    fn a_soft_tongue_starts_rounder_than_the_tip() {
+        for p in [FluteParts::FL1, FluteParts::PC1] {
+            let m = if p.name == "Pc1" { 86.0 } else { 79.0 };
+            let plain = render(&p, &Play::plain(m, 0.9, 0.7), 0, FS);
+            let soft = render(
+                &p,
+                &Play {
+                    technique: Technique::SoftTongue,
+                    ..Play::plain(m, 0.9, 0.7)
+                },
+                0,
+                FS,
+            );
+            let start = db(&plain, 0.0, 0.03, FS) - db(&soft, 0.0, 0.03, FS);
+            assert!(
+                start > 1.0,
+                "{}: the soft start only {start:.2} dB under the tip's",
+                p.name
+            );
+            let held = db(&plain, 0.3, 0.8, FS) - db(&soft, 0.3, 0.8, FS);
+            assert!(held.abs() < 1.0, "{}: held {held:.2} dB apart", p.name);
         }
     }
 
