@@ -18,6 +18,7 @@ pub mod buzz_roll;
 pub mod cannons;
 pub mod clamp;
 pub mod company_front;
+pub mod constrict;
 pub mod copy;
 pub mod dead_stroke;
 pub mod derby;
@@ -36,6 +37,7 @@ pub mod foot_pedal;
 pub mod fork;
 pub mod fret_slide;
 pub mod full_set;
+pub mod great_serpent;
 pub mod headstock;
 pub mod heartbeat;
 pub mod hive;
@@ -63,6 +65,7 @@ pub mod runoff;
 pub mod runway;
 pub mod seven_levers;
 pub mod shatter;
+pub mod shed_skin;
 pub mod slap;
 pub mod slingshot;
 pub mod smash;
@@ -282,6 +285,12 @@ pub enum AbilityKind {
     SevenLevers,
     /// `below_hearing`: OCTOBASS's BELOW HEARING (a Studio kind).
     BelowHearing,
+    /// `shed_skin`: OPHICLEIDE's SHED SKIN (a Studio kind).
+    ShedSkin,
+    /// `constrict`: OPHICLEIDE's CONSTRICT (a Studio kind).
+    Constrict,
+    /// `great_serpent`: OPHICLEIDE's THE SERPENT (a Studio kind).
+    GreatSerpent,
     /// `flippers`: BASS SAX's FLIPPERS (a Studio kind).
     Flippers,
     /// `multiball`: BASS SAX's MULTIBALL (a Studio kind).
@@ -446,6 +455,12 @@ pub enum AbilitySettings {
     SevenLevers(seven_levers::SevenLeversCfg),
     /// Kind `below_hearing`.
     BelowHearing(below_hearing::BelowHearingCfg),
+    /// Kind `shed_skin`.
+    ShedSkin(shed_skin::ShedSkinCfg),
+    /// Kind `constrict`.
+    Constrict(constrict::ConstrictCfg),
+    /// Kind `great_serpent`.
+    GreatSerpent(great_serpent::GreatSerpentCfg),
     /// Kind `flippers`.
     Flippers(flippers::FlippersCfg),
     /// Kind `multiball`.
@@ -542,6 +557,9 @@ impl AbilityKind {
             AbilityKind::FootPedal => "foot_pedal",
             AbilityKind::SevenLevers => "seven_levers",
             AbilityKind::BelowHearing => "below_hearing",
+            AbilityKind::ShedSkin => "shed_skin",
+            AbilityKind::Constrict => "constrict",
+            AbilityKind::GreatSerpent => "great_serpent",
             AbilityKind::Flippers => "flippers",
             AbilityKind::Multiball => "multiball",
             AbilityKind::Tilt => "tilt",
@@ -632,6 +650,9 @@ impl AbilityKind {
             "foot_pedal" if foot_pedal::PORTED => AbilityKind::FootPedal,
             "seven_levers" if seven_levers::PORTED => AbilityKind::SevenLevers,
             "below_hearing" if below_hearing::PORTED => AbilityKind::BelowHearing,
+            "shed_skin" if shed_skin::PORTED => AbilityKind::ShedSkin,
+            "constrict" if constrict::PORTED => AbilityKind::Constrict,
+            "great_serpent" if great_serpent::PORTED => AbilityKind::GreatSerpent,
             "flippers" if flippers::PORTED => AbilityKind::Flippers,
             "multiball" if multiball::PORTED => AbilityKind::Multiball,
             "tilt" if tilt::PORTED => AbilityKind::Tilt,
@@ -721,6 +742,9 @@ impl AbilityKind {
             AbilityKind::FootPedal => foot_pedal::REQUIRED,
             AbilityKind::SevenLevers => seven_levers::REQUIRED,
             AbilityKind::BelowHearing => below_hearing::REQUIRED,
+            AbilityKind::ShedSkin => shed_skin::REQUIRED,
+            AbilityKind::Constrict => constrict::REQUIRED,
+            AbilityKind::GreatSerpent => great_serpent::REQUIRED,
             AbilityKind::Flippers => flippers::REQUIRED,
             AbilityKind::Multiball => multiball::REQUIRED,
             AbilityKind::Tilt => tilt::REQUIRED,
@@ -812,6 +836,9 @@ impl AbilityKind {
             AbilityKind::FootPedal => foot_pedal::ALLOWED,
             AbilityKind::SevenLevers => seven_levers::ALLOWED,
             AbilityKind::BelowHearing => below_hearing::ALLOWED,
+            AbilityKind::ShedSkin => shed_skin::ALLOWED,
+            AbilityKind::Constrict => constrict::ALLOWED,
+            AbilityKind::GreatSerpent => great_serpent::ALLOWED,
             AbilityKind::Flippers => flippers::ALLOWED,
             AbilityKind::Multiball => multiball::ALLOWED,
             AbilityKind::Tilt => tilt::ALLOWED,
@@ -909,6 +936,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::FootPedal => AbilitySettings::FootPedal(foot_pedal::parse(e, prefix, ab)?),
         AbilityKind::SevenLevers => AbilitySettings::SevenLevers(seven_levers::parse(e, prefix, ab)?),
         AbilityKind::BelowHearing => AbilitySettings::BelowHearing(below_hearing::parse(e, prefix, ab)?),
+        AbilityKind::ShedSkin => AbilitySettings::ShedSkin(shed_skin::parse(e, prefix, ab)?),
+        AbilityKind::Constrict => AbilitySettings::Constrict(constrict::parse(e, prefix, ab)?),
+        AbilityKind::GreatSerpent => AbilitySettings::GreatSerpent(great_serpent::parse(e, prefix, ab)?),
         AbilityKind::Flippers => AbilitySettings::Flippers(flippers::parse(e, prefix, ab)?),
         AbilityKind::Multiball => AbilitySettings::Multiball(multiball::parse(e, prefix, ab)?),
         AbilityKind::Tilt => AbilitySettings::Tilt(tilt::parse(e, prefix, ab)?),
@@ -999,6 +1029,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::FootPedal => foot_pedal::check(e, prefix, ab),
         AbilityKind::SevenLevers => seven_levers::check(e, prefix, ab),
         AbilityKind::BelowHearing => below_hearing::check(e, prefix, ab),
+        AbilityKind::ShedSkin => shed_skin::check(e, prefix, ab),
+        AbilityKind::Constrict => constrict::check(e, prefix, ab),
+        AbilityKind::GreatSerpent => great_serpent::check(e, prefix, ab),
         AbilityKind::Flippers => flippers::check(e, prefix, ab),
         AbilityKind::Multiball => multiball::check(e, prefix, ab),
         AbilityKind::Tilt => tilt::check(e, prefix, ab),

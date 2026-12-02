@@ -246,6 +246,8 @@ pub struct Fight<'a> {
     pub sticks: kinds::sticks::State,
     /// Weapon kind `levers`'s state (OCTOBASS, a Studio kind): the arms in flight and its abilities' timers.
     pub levers: kinds::levers::State,
+    /// Weapon kind `serpent`'s state (OPHICLEIDE, a Studio kind): the trails, the claps and its abilities.
+    pub serpent: kinds::serpent::State,
     /// Weapon kind `bumpers`'s state (BASS SAX, a Studio kind): its pads, levers, pearls and tilt.
     pub bumpers: kinds::bumpers::State,
     /// Weapon kind `pick`'s state (BASS GUITAR, a Studio kind): the picks in the air, its dashes and swings.
@@ -443,6 +445,7 @@ impl<'a> Fight<'a> {
             kettles: Default::default(),
             sticks: Default::default(),
             levers: Default::default(),
+            serpent: Default::default(),
             bumpers: Default::default(),
             pick: Default::default(),
             sustain: Default::default(),
