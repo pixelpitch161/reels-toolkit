@@ -229,7 +229,7 @@ const fn ep(
 }
 
 /// The older episodes' configs (TROMBONE vs TUBA's #36 is left out: that pair keeps its kit config).
-const EPISODES: [Episode; 11] = [
+const EPISODES: [Episode; 12] = [
     ep(
         "drums_vs_violin",
         28,
@@ -365,6 +365,20 @@ const EPISODES: [Episode; 11] = [
         &["Gm", "Eb", "Cm", "D"],
         &["Eb", "D"],
         &[("CONTRABASS CLARINET", "bass"), ("FLUTE", "melody")],
+    ),
+    // BASS SAX, made in the Studio (no episode: 0): its home is the 1920s hot band it played the bass line of,
+    // against the TUBA that took the same chair (#46's music: TRUMPET vs CLARINET's hot jazz)
+    ep(
+        "basssax_vs_tuba",
+        0,
+        ["BASS SAX", "TUBA"],
+        "hot_jazz",
+        140.0,
+        ("D", "harmonic minor"),
+        ["Dm", "A7"],
+        &["Dm", "Dm", "Gm", "Gm", "Bb7", "A7", "Dm", "A7"],
+        &["Bb7", "A7"],
+        &[("BASS SAX", "bass"), ("TUBA", "counter")],
     ),
 ];
 

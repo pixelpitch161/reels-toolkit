@@ -979,7 +979,7 @@ mod tests {
     }
     use crate::personality::personality;
 
-    const ALL: [&str; 39] = [
+    const ALL: [&str; 40] = [
         "ACOUSTIC",
         "ALTO SAX",
         "BASS CLARINET",
@@ -1019,6 +1019,7 @@ mod tests {
         "SNARE DRUM",
         "OCTOBASS",
         "BASS GUITAR",
+        "BASS SAX",
     ];
 
     fn v(names: &[&str]) -> Vec<String> {

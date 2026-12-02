@@ -61,7 +61,7 @@ const fn t(category: &'static str, likes: &'static [(&'static str, u8)], lo: f64
     }
 }
 
-const FIGHTERS: [(&str, FighterFit); 42] = [
+const FIGHTERS: [(&str, FighterFit); 43] = [
     ("FLUTE", f(&["airy", "high", "classical", "folk"], 3)),
     ("PICCOLO", f(&["airy", "high", "folk", "classical"], 3)),
     ("OBOE", f(&["reedy", "high", "classical", "folk"], 2)),
@@ -73,6 +73,7 @@ const FIGHTERS: [(&str, FighterFit); 42] = [
     ("SOPRANO SAX", f(&["reedy", "high", "jazz", "folk"], 3)),
     ("TENOR SAX", f(&["reedy", "jazz", "rock", "club"], 2)),
     ("BARI SAX", f(&["reedy", "low", "jazz", "club"], 2)),
+    ("BASS SAX", f(&["reedy", "low", "jazz", "rock"], 2)),
     ("BAGPIPES", f(&["reedy", "high", "folk"], 3)),
     ("TRUMPET", f(&["brassy", "high", "jazz", "classical"], 3)),
     ("CORNET", f(&["brassy", "jazz", "folk"], 2)),
