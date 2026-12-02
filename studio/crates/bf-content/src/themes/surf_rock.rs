@@ -3,10 +3,13 @@
 //! arrangements are layered beds over the Studio themes' [frame](super::fresh): the Classic one a plain cut of
 //! the Composed one, with no story cues.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CLAP, CRASH, Cue, HAT, KICK, Layer, LayerKind, SHAKER, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 use bf_sound::traits::Bed;
+use bf_sound::voice::engine2::play::Technique;
 
 use super::balkan_fire::layers::{layer, riser, scaled};
 use super::fresh::{self, ROOM};
@@ -23,7 +26,7 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[crate::themes::band::BASS_GUITAR, crate::themes::band::ELECTRIC],
     own_voice: super::no_own_voice,
     classic: |_| classic(),
     composed: Some(|_, c, s| composed(c, s)),
@@ -208,7 +211,39 @@ pub static GROOVE: Groove = Groove {
         },
     ],
     mix: &[("guitar", 2.0), ("twang", 2.0), ("organ", 1.5), ("kit", -1.0)],
+    room: Some(BandRoom {
+        home: band::GARAGE,
+        buses: &["bass", "guitar", "twang", "organ"],
+    }),
+    rigs: &[("bass", band::BASS_AMP)],
     ..STRAIGHT
+};
+
+/// The bass layer through the bass guitar's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::BASS_GUITAR,
+    players: band::SOLO,
+    ring: 0.25,
+    level: 0.605,
+    how: band::How::Pluck(Technique::Picked),
+};
+
+/// The rhythm layer through the electric's voice under Composed (Voice Engine 2, stage 7).
+const E2_RHYTHM: band::Part = band::Part {
+    voice: band::ELECTRIC,
+    players: band::SOLO,
+    ring: 0.12,
+    level: 0.316,
+    how: band::How::Pluck(Technique::Picked),
+};
+
+/// The twang layer through the electric's voice under Composed (Voice Engine 2, stage 7).
+const E2_TWANG: band::Part = band::Part {
+    voice: band::ELECTRIC,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.15,
+    how: band::How::Pluck(Technique::Picked),
 };
 
 /// The layers.
@@ -246,7 +281,11 @@ pub fn layers() -> Vec<Layer> {
             "bass",
             LayerKind::Bass,
             "bass",
-            |_, m, d, v| scaled(pbass(m, d.clamp(0.12, 0.5)), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_BASS, &[m], d.clamp(0.12, 0.5), v, || {
+                    scaled(pbass(m, d.clamp(0.12, 0.5)), v)
+                })
+            },
             0.5,
             0.0,
             (36, 47),
@@ -255,7 +294,11 @@ pub fn layers() -> Vec<Layer> {
             "rhythm",
             LayerKind::Bass,
             "guitar",
-            |_, m, d, v| scaled(pgtr(m, d.clamp(0.1, 0.4), false, false), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_RHYTHM, &[m, m + 7, m + 12], d.clamp(0.1, 0.4), v, || {
+                    scaled(pgtr(m, d.clamp(0.1, 0.4), false, false), v)
+                })
+            },
             0.3,
             -0.3,
             (40, 52),
@@ -264,7 +307,11 @@ pub fn layers() -> Vec<Layer> {
             "twang",
             LayerKind::Arp,
             "twang",
-            |_, m, d, v| twang(m, d.clamp(0.15, 0.6), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_TWANG, &[m], d.clamp(0.15, 0.6), v, || {
+                    twang(m, d.clamp(0.15, 0.6), v)
+                })
+            },
             0.16,
             0.3,
             (59, 76),

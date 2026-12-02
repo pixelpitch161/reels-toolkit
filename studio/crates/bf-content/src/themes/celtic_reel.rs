@@ -3,8 +3,10 @@
 //! arrangements are layered beds over the Studio themes' [frame](super::fresh): the Classic one a plain cut of
 //! the Composed one, with no story cues.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CLAP, CRASH, Cue, HAT, KICK, Layer, LayerKind, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 use bf_sound::traits::Bed;
 
@@ -23,7 +25,7 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[crate::themes::band::CONTRABASS],
     own_voice: super::no_own_voice,
     classic: |_| classic(),
     composed: Some(|_, c, s| composed(c, s)),
@@ -202,7 +204,20 @@ pub static GROOVE: Groove = Groove {
         ("dulcimer", 1.0),
     ],
     lows: &["bass", "bodhran"],
+    room: Some(BandRoom {
+        home: band::DANCE_HALL,
+        buses: &["bass", "bouzouki", "dulcimer", "drone"],
+    }),
     ..STRAIGHT
+};
+
+/// The bass layer through the contrabass's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::CONTRABASS,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.35,
+    how: band::How::Plain,
 };
 
 /// The layers.
@@ -239,7 +254,7 @@ pub fn layers() -> Vec<Layer> {
             "bass",
             LayerKind::Bass,
             "bass",
-            |_, m, d, v| upright(m, d.min(0.45), v),
+            |ctx, m, d, v| band::play(ctx, &E2_BASS, &[m], d.min(0.45), v, || upright(m, d.min(0.45), v)),
             0.55,
             0.0,
             (38, 50),

@@ -2,8 +2,10 @@
 //! chops and a held string chord, the timpani and the punch keeping the pulse; the harpsichord runs in sixteenths
 //! when the storm breaks.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CRASH, Cue, KICK, Layer, LayerKind, LayeredBed, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 
 use super::{STRNG_ATT, STRNG_VIB, THEME, harpsi, punch, strng, timp};
@@ -136,7 +138,38 @@ pub static GROOVE: Groove = Groove {
     ],
     mix: &[("drums", -2.0), ("harpsi", 2.5), ("strings", 2.5)],
     lows: &["drums"],
+    room: Some(BandRoom {
+        home: band::HALL,
+        buses: &["strings", "harpsi"],
+    }),
     ..STRAIGHT
+};
+
+/// The continuo layer through the cello's voice under Composed (Voice Engine 2, stage 7).
+const E2_CONTINUO: band::Part = band::Part {
+    voice: band::CELLO,
+    players: band::STRINGS,
+    ring: 0.25,
+    level: 0.39,
+    how: band::How::Plain,
+};
+
+/// The chops layer through the violin's voice under Composed (Voice Engine 2, stage 7).
+const E2_CHOPS: band::Part = band::Part {
+    voice: band::VIOLIN,
+    players: band::STRINGS,
+    ring: 0.2,
+    level: 0.39,
+    how: band::How::Spiccato,
+};
+
+/// The held layer through the viola's voice under Composed (Voice Engine 2, stage 7).
+const E2_HELD: band::Part = band::Part {
+    voice: band::VIOLA,
+    players: band::STRINGS,
+    ring: 0.3,
+    level: 0.39,
+    how: band::How::Plain,
 };
 
 /// The layers, on the classic bed's instruments and buses.
@@ -146,7 +179,11 @@ pub fn layers() -> Vec<Layer> {
             "continuo",
             LayerKind::Bass,
             "strings",
-            |_, m, d, v| scaled(strng(m, d.min(0.6), 900.0, STRNG_VIB, STRNG_ATT), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_CONTINUO, &[m], d.min(0.6), v, || {
+                    scaled(strng(m, d.min(0.6), 900.0, STRNG_VIB, STRNG_ATT), v)
+                })
+            },
             0.16,
             0.1,
             (36, 47),
@@ -164,7 +201,11 @@ pub fn layers() -> Vec<Layer> {
             "chops",
             LayerKind::Comp,
             "strings",
-            |_, m, d, v| scaled(strng(m, d.min(0.12), 2600.0, STRNG_VIB, STRNG_ATT), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_CHOPS, &[m], d.min(0.12), v, || {
+                    scaled(strng(m, d.min(0.12), 2600.0, STRNG_VIB, STRNG_ATT), v)
+                })
+            },
             0.05,
             0.25,
             (57, 71),
@@ -173,7 +214,11 @@ pub fn layers() -> Vec<Layer> {
             "held",
             LayerKind::Pad,
             "strings",
-            |_, m, d, v| scaled(strng(m, d, 1800.0, 0.004, 0.08), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_HELD, &[m], d, v, || {
+                    scaled(strng(m, d, 1800.0, 0.004, 0.08), v)
+                })
+            },
             0.025,
             0.0,
             (50, 65),

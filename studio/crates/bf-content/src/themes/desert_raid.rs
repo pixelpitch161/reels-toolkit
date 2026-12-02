@@ -3,8 +3,10 @@
 //! layered beds over the Studio themes' [frame](super::fresh): the Classic one a plain cut of the Composed one, with
 //! no story cues.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CRASH, Cue, HAT, KICK, Layer, LayerKind, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 use bf_sound::traits::Bed;
 
@@ -20,7 +22,7 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[crate::themes::band::CONTRABASS, crate::themes::band::VIOLA],
     own_voice: super::no_own_voice,
     classic: |_| classic(),
     composed: Some(|_, c, s| composed(c, s)),
@@ -153,7 +155,29 @@ pub static GROOVE: Groove = Groove {
         },
     ],
     mix: &[("low", 2.0), ("strings", 1.5)],
+    room: Some(BandRoom {
+        home: band::HALL,
+        buses: &["low", "strings", "oud", "reed"],
+    }),
     ..STRAIGHT
+};
+
+/// The bass layer through the contrabass's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::CONTRABASS,
+    players: band::STRINGS,
+    ring: 0.25,
+    level: 0.375,
+    how: band::How::Arco,
+};
+
+/// The strings layer through the viola's voice under Composed (Voice Engine 2, stage 7).
+const E2_STRINGS: band::Part = band::Part {
+    voice: band::VIOLA,
+    players: band::STRINGS,
+    ring: 0.2,
+    level: 1.07,
+    how: band::How::Spiccato,
 };
 
 /// The layers.
@@ -178,7 +202,11 @@ pub fn layers() -> Vec<Layer> {
             "bass",
             LayerKind::Bass,
             "low",
-            |_, m, d, v| super::brass_trailer::strings_low(m, d.min(1.0), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_BASS, &[m], d.min(1.0), v, || {
+                    super::brass_trailer::strings_low(m, d.min(1.0), v)
+                })
+            },
             0.4,
             0.0,
             (33, 45),
@@ -187,7 +215,11 @@ pub fn layers() -> Vec<Layer> {
             "strings",
             LayerKind::Arp,
             "strings",
-            |_, m, d, v| scaled(super::baroque_storm::strng(m, d.min(0.2), 2400.0, 0.004, 0.01), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_STRINGS, &[m], d.min(0.2), v, || {
+                    scaled(super::baroque_storm::strng(m, d.min(0.2), 2400.0, 0.004, 0.01), v)
+                })
+            },
             0.16,
             -0.25,
             (52, 67),

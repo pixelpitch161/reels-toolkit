@@ -3,10 +3,13 @@
 //! layered beds over the Studio themes' [frame](super::fresh): the Classic one a plain cut of the Composed one, with
 //! no story cues.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CRASH, Cue, HAT, KICK, Layer, LayerKind, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 use bf_sound::traits::Bed;
+use bf_sound::voice::engine2::play::Technique;
 
 use super::balkan_fire::layers::{layer, riser, scaled, seed_of};
 use super::fresh::{self, ROOM};
@@ -20,7 +23,12 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[
+        crate::themes::band::CONTRABASS,
+        crate::themes::band::ACOUSTIC,
+        crate::themes::band::ELECTRIC,
+        crate::themes::band::TENOR_SAX,
+    ],
     own_voice: super::no_own_voice,
     classic: |_| classic(),
     composed: Some(|_, c, s| composed(c, s)),
@@ -158,7 +166,47 @@ pub static GROOVE: Groove = Groove {
     ],
     mix: &[("bass", 6.0), ("twang", 3.0), ("sax", 2.0), ("kit", -1.0)],
     lows: &["bass"],
+    room: Some(BandRoom {
+        home: band::CLUB,
+        buses: &["bass", "rhythm", "twang", "sax"],
+    }),
     ..STRAIGHT
+};
+
+/// The bass layer through the contrabass's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::CONTRABASS,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.58,
+    how: band::How::Plain,
+};
+
+/// The chords layer through the acoustic's voice under Composed (Voice Engine 2, stage 7).
+const E2_CHORDS: band::Part = band::Part {
+    voice: band::ACOUSTIC,
+    players: band::SOLO,
+    ring: 0.25,
+    level: 1.52,
+    how: band::How::Pluck(Technique::Picked),
+};
+
+/// The twang layer through the electric's voice under Composed (Voice Engine 2, stage 7).
+const E2_TWANG: band::Part = band::Part {
+    voice: band::ELECTRIC,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.05,
+    how: band::How::Pluck(Technique::Picked),
+};
+
+/// The sax layer through the tenor sax's voice under Composed (Voice Engine 2, stage 7).
+const E2_SAX: band::Part = band::Part {
+    voice: band::TENOR_SAX,
+    players: band::SOLO,
+    ring: 0.2,
+    level: 0.858,
+    how: band::How::Plain,
 };
 
 /// The layers.
@@ -183,7 +231,11 @@ pub fn layers() -> Vec<Layer> {
             "bass",
             LayerKind::Bass,
             "bass",
-            |_, m, d, v| super::balkan_fire::upright(m, d.min(0.3), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_BASS, &[m], d.min(0.3), v, || {
+                    super::balkan_fire::upright(m, d.min(0.3), v)
+                })
+            },
             0.6,
             0.0,
             (33, 45),
@@ -192,11 +244,13 @@ pub fn layers() -> Vec<Layer> {
             "chords",
             LayerKind::Comp,
             "rhythm",
-            |_, m, d, v| {
-                scaled(
-                    super::hot_jazz::pluck(m, d.clamp(0.06, 0.15), i64::from(m % 4), 0.8, 0.985),
-                    v,
-                )
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_CHORDS, &[m], d.clamp(0.06, 0.15), v, || {
+                    scaled(
+                        super::hot_jazz::pluck(m, d.clamp(0.06, 0.15), i64::from(m % 4), 0.8, 0.985),
+                        v,
+                    )
+                })
             },
             0.2,
             -0.3,
@@ -206,7 +260,11 @@ pub fn layers() -> Vec<Layer> {
             "twang",
             LayerKind::Arp,
             "twang",
-            |_, m, d, v| super::spaghetti_western::twang(m, d.clamp(0.12, 0.4), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_TWANG, &[m], d.clamp(0.12, 0.4), v, || {
+                    super::spaghetti_western::twang(m, d.clamp(0.12, 0.4), v)
+                })
+            },
             0.16,
             0.3,
             (59, 76),
@@ -215,7 +273,11 @@ pub fn layers() -> Vec<Layer> {
             "sax",
             LayerKind::Pad,
             "sax",
-            |_, m, d, v| scaled(super::dark_tango::reed(m, d.min(1.2), 0.02, 0.7), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_SAX, &[m], d.min(1.2), v, || {
+                    scaled(super::dark_tango::reed(m, d.min(1.2), 0.02, 0.7), v)
+                })
+            },
             0.06,
             0.1,
             (55, 67),

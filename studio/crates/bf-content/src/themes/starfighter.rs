@@ -3,8 +3,10 @@
 //! layered beds over the Studio themes' [frame](super::fresh): the Classic one a plain cut of the Composed one, with
 //! no story cues.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CRASH, Cue, HAT, KICK, Layer, LayerKind, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 use bf_sound::traits::Bed;
 
@@ -20,7 +22,7 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[crate::themes::band::VIOLIN, crate::themes::band::HORN],
     own_voice: super::no_own_voice,
     classic: |_| classic(),
     composed: Some(|_, c, s| composed(c, s)),
@@ -159,7 +161,29 @@ pub static GROOVE: Groove = Groove {
         ("strings", 10.5),
     ],
     lows: &["bass", "drums"],
+    room: Some(BandRoom {
+        home: band::HALL,
+        buses: &["bass", "strings", "arp", "horns"],
+    }),
     ..STRAIGHT
+};
+
+/// The strings layer through the violin's voice under Composed (Voice Engine 2, stage 7).
+const E2_STRINGS: band::Part = band::Part {
+    voice: band::VIOLIN,
+    players: band::STRINGS,
+    ring: 0.2,
+    level: 0.463,
+    how: band::How::Spiccato,
+};
+
+/// The horns layer through the horn's voice under Composed (Voice Engine 2, stage 7).
+const E2_HORNS: band::Part = band::Part {
+    voice: band::HORN,
+    players: band::BRASS,
+    ring: 0.25,
+    level: 2.02,
+    how: band::How::Plain,
 };
 
 /// The layers.
@@ -193,7 +217,11 @@ pub fn layers() -> Vec<Layer> {
             "strings",
             LayerKind::Arp,
             "strings",
-            |_, m, d, v| scaled(super::baroque_storm::strng(m, d.min(0.18), 2600.0, 0.003, 0.01), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_STRINGS, &[m], d.min(0.18), v, || {
+                    scaled(super::baroque_storm::strng(m, d.min(0.18), 2600.0, 0.003, 0.01), v)
+                })
+            },
             0.16,
             -0.25,
             (57, 72),
@@ -211,7 +239,11 @@ pub fn layers() -> Vec<Layer> {
             "horns",
             LayerKind::Pad,
             "horns",
-            |_, m, d, v| scaled(super::villain_march::horn_pad(&[m], d.min(3.0)), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_HORNS, &[m], d.min(3.0), v, || {
+                    scaled(super::villain_march::horn_pad(&[m], d.min(3.0)), v)
+                })
+            },
             0.07,
             0.0,
             (53, 65),

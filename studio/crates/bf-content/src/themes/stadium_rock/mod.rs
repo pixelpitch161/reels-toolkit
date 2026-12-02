@@ -42,7 +42,11 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &OPTIONS,
-    voices: &["ACOUSTIC"],
+    voices: &[
+        "ACOUSTIC",
+        crate::themes::band::BASS_GUITAR,
+        crate::themes::band::ELECTRIC,
+    ],
     own_voice: super::no_own_voice,
     classic: |options| Ok(Box::new(StadiumRockClassic::new(plugged(options)))),
     composed: Some(layers::composed),

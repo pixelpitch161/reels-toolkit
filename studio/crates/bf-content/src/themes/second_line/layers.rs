@@ -5,6 +5,8 @@
 //! The fight is a street parade with the sousaphone bouncing on eighths; a desperation move leaves the sousaphone
 //! and the tambourine; the final exchange is the whole rhythm section flat out; the victory parades under the solo.
 
+use crate::themes::band;
+use bf_sound::polish::BandRoom;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -90,6 +92,10 @@ pub static GROOVE: Groove = Groove {
         },
     ],
     lows: &["sousa"],
+    room: Some(BandRoom {
+        home: band::STREET,
+        buses: &["sousa"],
+    }),
     ..STRAIGHT
 };
 

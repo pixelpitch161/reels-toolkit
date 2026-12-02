@@ -5,6 +5,8 @@
 //! with the piano comping lightly; a desperation move drops to the bass and the pad; the final exchange is the whole
 //! combo at full tilt; the victory falls back to brushes under the solo.
 
+use crate::themes::band;
+use bf_sound::polish::BandRoom;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -90,7 +92,20 @@ pub static GROOVE: Groove = Groove {
     ],
     mix: &[("bass", -2.5), ("comp", 8.0), ("drums", 5.0), ("pad", 3.5)],
     lows: &["bass"],
+    room: Some(BandRoom {
+        home: band::CLUB,
+        buses: &["bass", "comp", "pad"],
+    }),
     ..STRAIGHT
+};
+
+/// The bass through the contrabass's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::CONTRABASS,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.35,
+    how: band::How::Plain,
 };
 
 /// The layers.
@@ -114,7 +129,10 @@ pub fn layers() -> Vec<Layer> {
             _ => Vec::new(),
         })
     });
-    let bass = sound(|_, m, dur| Ok(upright(m, dur.clamp(0.3, 0.9), 1.0)));
+    let bass = band::instrument(|ctx, m, dur, v| {
+        let d = dur.clamp(0.3, 0.9);
+        band::play(ctx, &E2_BASS, &[m], d, v, || band::times(upright(m, d, 1.0), v))
+    });
     let piano = sound(|ctx, m, dur| {
         let x = ctx.note(PIANO, f64::from(m), round_nd(dur, 3), round_nd(dur + 0.25, 2), 0.6)?;
         Ok(synth::lp(&x, 2400.0, FILTER_O))

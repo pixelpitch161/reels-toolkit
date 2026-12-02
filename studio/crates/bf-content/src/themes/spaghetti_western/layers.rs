@@ -6,6 +6,9 @@
 //! the twang; a desperation move leaves the choir and the shivering strings; the final exchange is the whole
 //! showdown; each captioned ability tolls the bell.
 
+use crate::themes::band;
+use bf_sound::polish::BandRoom;
+use bf_sound::voice::engine2::play::Technique;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -93,7 +96,29 @@ pub static GROOVE: Groove = Groove {
             fill: &[],
         },
     ],
+    room: Some(BandRoom {
+        home: band::HALL,
+        buses: &["twang", "choir", "strings", "bell"],
+    }),
     ..STRAIGHT
+};
+
+/// The baritone guitar's bass and arpeggio through the electric's voice under Composed (Voice Engine 2, stage 7).
+const E2_TWANG: band::Part = band::Part {
+    voice: band::ELECTRIC,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.53,
+    how: band::How::Pluck(Technique::Picked),
+};
+
+/// The tremolo strings through the violin's voice, a section, under Composed (Voice Engine 2, stage 7).
+const E2_STRINGS: band::Part = band::Part {
+    voice: band::VIOLIN,
+    players: band::STRINGS,
+    ring: 0.3,
+    level: 0.459,
+    how: band::How::Tremolo,
 };
 
 /// The layers.
@@ -117,10 +142,20 @@ pub fn layers() -> Vec<Layer> {
             _ => Vec::new(),
         })
     });
-    let bass = sound(|_, m, dur| Ok(twang(m, dur.min(0.9), 1.0)));
-    let arp = sound(|_, m, dur| Ok(twang(m, dur.min(0.5), 0.8)));
+    let bass = band::instrument(|ctx, m, dur, v| {
+        let d = dur.min(0.9);
+        band::play(ctx, &E2_TWANG, &[m], d, v, || band::times(twang(m, d, 1.0), v))
+    });
+    let arp = band::instrument(|ctx, m, dur, v| {
+        let d = dur.min(0.5);
+        band::play(ctx, &E2_TWANG, &[m], d, 0.8 * v, || band::times(twang(m, d, 0.8), v))
+    });
     let ch = sound(|_, m, dur| Ok(choir(&[m], dur + 0.15, 0.45, 0.5)));
-    let strings = sound(|ctx, m, dur| Ok(tremolo_strings(&[m], dur, 0.5, 1.0, ctx.show.grid.s16)));
+    let strings = band::instrument(|ctx, m, dur, v| {
+        band::play(ctx, &E2_STRINGS, &[m], dur, v, || {
+            band::times(tremolo_strings(&[m], dur, 0.5, 1.0, ctx.show.grid.s16), v)
+        })
+    });
     let toll = sound(|_, m, _| Ok(bell(m, 1.0, 4.0)));
     vec![
         layer("hooves", LayerKind::Drums, hooves, "perc", 1.0, 0.0, (0, 0)),

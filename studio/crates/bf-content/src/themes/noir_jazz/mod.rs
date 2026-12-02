@@ -31,7 +31,7 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[PIANO],
+    voices: &[PIANO, crate::themes::band::CONTRABASS],
     own_voice: super::no_own_voice,
     classic: |_| Ok(Box::new(NoirJazzClassic::new())),
     composed: Some(layers::composed),

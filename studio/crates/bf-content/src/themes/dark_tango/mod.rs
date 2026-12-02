@@ -45,7 +45,7 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[crate::themes::band::ACOUSTIC, crate::themes::band::ACCORDION],
     own_voice: super::no_own_voice,
     classic: |_| Ok(Box::new(DarkTangoClassic::new())),
     composed: Some(|o, c, s| Ok(Box::new(layers::composed(o, c, s)?))),

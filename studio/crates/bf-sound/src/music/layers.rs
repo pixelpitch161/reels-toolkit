@@ -582,6 +582,12 @@ impl Bed for LayeredBed {
     fn band_lows(&self) -> &'static [&'static str] {
         self.groove.map_or(&[], |g| g.lows)
     }
+    fn band_room(&self) -> Option<crate::polish::BandRoom> {
+        self.groove.and_then(|g| g.room)
+    }
+    fn band_rigs(&self) -> &'static [(&'static str, crate::voice::engine2::space::Space)] {
+        self.groove.map_or(&[], |g| g.rigs)
+    }
     fn has_groove(&self) -> bool {
         self.groove.is_some()
     }

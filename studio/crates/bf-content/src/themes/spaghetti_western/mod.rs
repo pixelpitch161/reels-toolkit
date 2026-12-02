@@ -28,7 +28,7 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[crate::themes::band::ELECTRIC, crate::themes::band::VIOLIN],
     own_voice: super::no_own_voice,
     classic: |_| Ok(Box::new(SpaghettiWesternClassic::new())),
     composed: Some(layers::composed),

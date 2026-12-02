@@ -3,10 +3,13 @@
 //! arrangements are layered beds over the Studio themes' [frame](super::fresh): the Classic one a plain cut of
 //! the Composed one, with no story cues.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CLAP, CRASH, Cue, HAT, KICK, Layer, LayerKind, SHAKER, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 use bf_sound::traits::Bed;
+use bf_sound::voice::engine2::play::Technique;
 
 use super::balkan_fire::layers::{layer, riser, scaled, seed_of};
 use super::bossa_noir::{pluck, shaker};
@@ -24,7 +27,7 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[crate::themes::band::CONTRABASS, crate::themes::band::UKULELE],
     own_voice: super::no_own_voice,
     classic: |_| classic(),
     composed: Some(|_, c, s| composed(c, s)),
@@ -165,6 +168,10 @@ pub static GROOVE: Groove = Groove {
         },
     ],
     lows: &["bass"],
+    room: Some(BandRoom {
+        home: band::STREET,
+        buses: &["bass", "cavaco"],
+    }),
     ..STRAIGHT
 };
 
@@ -180,6 +187,24 @@ pub const PLAIN: ArrangementTable = fresh::plain(
         ("riser", 1),
     ],
 );
+
+/// The bass layer through the contrabass's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::CONTRABASS,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.39,
+    how: band::How::Plain,
+};
+
+/// The chords layer through the ukulele's voice under Composed (Voice Engine 2, stage 7).
+const E2_CHORDS: band::Part = band::Part {
+    voice: band::UKULELE,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 0.394,
+    how: band::How::Pluck(Technique::Picked),
+};
 
 /// The layers.
 pub fn layers() -> Vec<Layer> {
@@ -225,7 +250,11 @@ pub fn layers() -> Vec<Layer> {
             "bass",
             LayerKind::Bass,
             "bass",
-            |_, m, d, v| scaled(upright(m, d.min(0.45)), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_BASS, &[m], d.min(0.45), v, || {
+                    scaled(upright(m, d.min(0.45)), v)
+                })
+            },
             0.55,
             0.0,
             (33, 45),
@@ -234,7 +263,11 @@ pub fn layers() -> Vec<Layer> {
             "chords",
             LayerKind::Comp,
             "cavaco",
-            |_, m, d, v| scaled(pluck(m, d.clamp(0.08, 0.2), i64::from(m % 4), 0.85, 0.99), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_CHORDS, &[m], d.clamp(0.08, 0.2), v, || {
+                    scaled(pluck(m, d.clamp(0.08, 0.2), i64::from(m % 4), 0.85, 0.99), v)
+                })
+            },
             0.3,
             -0.2,
             (62, 76),

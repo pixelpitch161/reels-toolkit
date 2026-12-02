@@ -2,12 +2,15 @@
 //! cymbal, the tuba on the root, the rhythm guitar's short chops and a woodblock for the breakdown. The final
 //! exchange adds snare press rolls; the victory swings it out.
 
+use crate::themes::band;
 use bf_core::py::round_nd;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{
     ArrangementTable, CLAP, CRASH, Cue, HAT, KICK, Layer, LayerKind, LayeredBed, SHAKER, SNARE,
 };
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
+use bf_sound::voice::engine2::play::Technique;
 
 use super::{PLUCK_RING, THEME, brush, cymbal, kick_felt, pluck, press, woodblock};
 use crate::error::ContentError;
@@ -104,7 +107,20 @@ pub static GROOVE: Groove = Groove {
     ],
     mix: &[("drums", -0.5), ("guitar", 2.0), ("tuba", -1.0)],
     lows: &["tuba"],
+    room: Some(BandRoom {
+        home: band::CLUB,
+        buses: &["tuba", "guitar"],
+    }),
     ..STRAIGHT
+};
+
+/// The guitar layer through the acoustic's voice under Composed (Voice Engine 2, stage 7).
+const E2_GUITAR: band::Part = band::Part {
+    voice: band::ACOUSTIC,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.31,
+    how: band::How::Pluck(Technique::Picked),
 };
 
 /// The layers, on the classic bed's instruments and buses.
@@ -155,7 +171,11 @@ pub fn layers() -> Vec<Layer> {
             "guitar",
             LayerKind::Comp,
             "guitar",
-            |_, m, _, v| scaled(pluck(m, 0.18, i64::from(m % 4), 0.55, PLUCK_RING), v),
+            |ctx, m, _, v| {
+                band::play(ctx, &E2_GUITAR, &[m], 0.18, v, || {
+                    scaled(pluck(m, 0.18, i64::from(m % 4), 0.55, PLUCK_RING), v)
+                })
+            },
             0.2,
             0.18,
             (52, 67),

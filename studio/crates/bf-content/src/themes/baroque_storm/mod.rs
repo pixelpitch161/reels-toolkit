@@ -45,7 +45,11 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[
+        crate::themes::band::CELLO,
+        crate::themes::band::VIOLIN,
+        crate::themes::band::VIOLA,
+    ],
     own_voice: super::no_own_voice,
     classic: |_| Ok(Box::new(BaroqueStormClassic::new())),
     composed: Some(|o, c, s| Ok(Box::new(layers::composed(o, c, s)?))),

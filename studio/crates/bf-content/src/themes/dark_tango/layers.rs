@@ -2,9 +2,12 @@
 //! bandoneon low on the root and stabbing the off-beats, a held bandoneon chord, the knuckle on the bass's body and
 //! the chicharra scraping when the fight heats up.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CLAP, CRASH, Cue, KICK, Layer, LayerKind, LayeredBed, SHAKER, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth::{self, FILTER_O};
+use bf_sound::voice::engine2::play::{Register, Technique};
 
 use super::{PLUCK_RING, REED_ATT, REED_BARK, THEME, chicharra, golpe, latigo, pluck, reed};
 use crate::error::ContentError;
@@ -113,7 +116,47 @@ pub static GROOVE: Groove = Groove {
             fill: &[line(1, Play::Drum(CLAP), "x.xX")],
         },
     ],
+    room: Some(BandRoom {
+        home: band::DANCE_HALL,
+        buses: &["guitar", "bandoneon"],
+    }),
     ..STRAIGHT
+};
+
+/// The marcato layer through the acoustic's voice under Composed (Voice Engine 2, stage 7).
+const E2_MARCATO: band::Part = band::Part {
+    voice: band::ACOUSTIC,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.52,
+    how: band::How::Pluck(Technique::Fingers),
+};
+
+/// The bass layer through the accordion's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::ACCORDION,
+    players: band::SOLO,
+    ring: 0.12,
+    level: 1.85,
+    how: band::How::Reeds(Register::Two),
+};
+
+/// The bandoneon layer through the accordion's voice under Composed (Voice Engine 2, stage 7).
+const E2_BANDONEON: band::Part = band::Part {
+    voice: band::ACCORDION,
+    players: band::SOLO,
+    ring: 0.12,
+    level: 1.85,
+    how: band::How::Reeds(Register::Two),
+};
+
+/// The held layer through the accordion's voice under Composed (Voice Engine 2, stage 7).
+const E2_HELD: band::Part = band::Part {
+    voice: band::ACCORDION,
+    players: band::SOLO,
+    ring: 0.2,
+    level: 1.85,
+    how: band::How::Reeds(Register::Two),
 };
 
 /// The layers, on the classic bed's instruments and buses.
@@ -123,7 +166,11 @@ pub fn layers() -> Vec<Layer> {
             "marcato",
             LayerKind::Arp,
             "guitar",
-            |_, m, d, v| scaled(pluck(m, d.min(0.2) + 0.05, i64::from(m), 0.3, PLUCK_RING), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_MARCATO, &[m], d.min(0.2), v, || {
+                    scaled(pluck(m, d.min(0.2) + 0.05, i64::from(m), 0.3, PLUCK_RING), v)
+                })
+            },
             0.16,
             0.2,
             (52, 64),
@@ -133,8 +180,10 @@ pub fn layers() -> Vec<Layer> {
             LayerKind::Bass,
             "bandoneon",
             |ctx, m, d, v| {
-                let x = reed(m, d.min(0.45 * ctx.show.grid.beat * 2.0), 0.02, REED_BARK);
-                scaled(synth::lp(&x, 1800.0, FILTER_O), v)
+                band::play(ctx, &E2_BASS, &[m], d.min(0.45 * ctx.show.grid.beat * 2.0), v, || {
+                    let x = reed(m, d.min(0.45 * ctx.show.grid.beat * 2.0), 0.02, REED_BARK);
+                    scaled(synth::lp(&x, 1800.0, FILTER_O), v)
+                })
             },
             0.3,
             -0.12,
@@ -144,7 +193,11 @@ pub fn layers() -> Vec<Layer> {
             "bandoneon",
             LayerKind::Comp,
             "bandoneon",
-            |_, m, d, v| scaled(reed(m, d.min(0.18), REED_ATT, REED_BARK), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_BANDONEON, &[m], d.min(0.18), v, || {
+                    scaled(reed(m, d.min(0.18), REED_ATT, REED_BARK), v)
+                })
+            },
             0.09,
             -0.12,
             (57, 70),
@@ -153,7 +206,7 @@ pub fn layers() -> Vec<Layer> {
             "held",
             LayerKind::Pad,
             "bandoneon",
-            |_, m, d, v| scaled(reed(m, d, 0.3, 0.3), v),
+            |ctx, m, d, v| band::play(ctx, &E2_HELD, &[m], d, v, || scaled(reed(m, d, 0.3, 0.3), v)),
             0.035,
             0.1,
             (50, 64),

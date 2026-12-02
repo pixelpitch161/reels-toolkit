@@ -23,6 +23,7 @@ use crate::error::ContentError;
 use crate::fighters;
 use crate::registry::roster;
 
+pub mod band;
 pub mod family;
 
 pub mod baroque_storm;
@@ -917,10 +918,33 @@ mod tests {
             "music.theme: voiced plays a voice of its own that is not ported yet"
         );
         // the kit themes that play a fighter's voice list it (their ports add the rest)
-        assert_eq!(theme("hot_jazz").unwrap().voices, ["TUBA"]);
+        assert_eq!(theme("hot_jazz").unwrap().voices, ["TUBA", "ACOUSTIC"]);
         assert_eq!(theme("second_line").unwrap().voices, ["TUBA"]);
-        assert_eq!(theme("stadium_rock").unwrap().voices, ["ACOUSTIC"]);
-        assert_eq!(theme("mambo").unwrap().voices, ["CONTRABASS", "PIANO", mambo::ALTO]);
+        assert_eq!(
+            theme("stadium_rock").unwrap().voices,
+            ["ACOUSTIC", "BASS GUITAR", "GUITAR"]
+        );
+        assert_eq!(
+            theme("mambo").unwrap().voices,
+            ["CONTRABASS", "PIANO", mambo::ALTO, "ALTO SAX"]
+        );
+        // Voice Engine 2, stage 7: every theme's band voices are fighters' voices it can load, and a synth theme
+        // plays none
+        for name in PORTED_THEMES {
+            let t = theme(name).unwrap();
+            assert!(t.bed_voices().is_ok(), "{name}");
+        }
+        for name in [
+            "synthwave",
+            "chiptune",
+            "dubstep",
+            "hardstyle",
+            "liquid_dnb",
+            "drift_phonk",
+            "horror_trap",
+        ] {
+            assert!(theme(name).unwrap().voices.is_empty(), "{name}");
+        }
     }
 
     /// `validate` refuses a ported theme whose bed plays a voice that is not ported, before anything else of the

@@ -6,6 +6,8 @@
 //! box alone over the horns; the final exchange is the whole army; the victory lets the music box play under the
 //! solo.
 
+use crate::themes::band;
+use bf_sound::polish::BandRoom;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -94,7 +96,29 @@ pub static GROOVE: Groove = Groove {
             fill: &[],
         },
     ],
+    room: Some(BandRoom {
+        home: band::HALL,
+        buses: &["brass", "pad", "musicbox"],
+    }),
     ..STRAIGHT
+};
+
+/// The brass stabs through the trombone's voice, a section, under Composed (Voice Engine 2, stage 7).
+const E2_BRASS: band::Part = band::Part {
+    voice: band::TROMBONE,
+    players: band::BRASS,
+    ring: 0.15,
+    level: 1.25,
+    how: band::How::Plain,
+};
+
+/// The horn pad through the horn's voice, a section, under Composed (Voice Engine 2, stage 7).
+const E2_PAD: band::Part = band::Part {
+    voice: band::HORN,
+    players: band::BRASS,
+    ring: 0.25,
+    level: 2.23,
+    how: band::How::Plain,
 };
 
 /// The layers.
@@ -112,8 +136,15 @@ pub fn layers() -> Vec<Layer> {
         })
     });
     let timp = sound(|_, m, _| Ok(timpani(m, 0.9)));
-    let stabs = sound(|_, m, dur| Ok(brass(&[m], dur.max(0.16), 0.012, 1500.0, 1.0)));
-    let pad = sound(|_, m, dur| Ok(horn_pad(&[m], dur)));
+    let stabs = band::instrument(|ctx, m, dur, v| {
+        let d = dur.max(0.16);
+        band::play(ctx, &E2_BRASS, &[m], d, v, || {
+            band::times(brass(&[m], d, 0.012, 1500.0, 1.0), v)
+        })
+    });
+    let pad = band::instrument(|ctx, m, dur, v| {
+        band::play(ctx, &E2_PAD, &[m], dur, v, || band::times(horn_pad(&[m], dur), v))
+    });
     let mbox = sound(|_, m, _| Ok(music_box(m, 1.0)));
     vec![
         layer("kit", LayerKind::Drums, kit, "drums", 0.6, -0.1, (0, 0)),
