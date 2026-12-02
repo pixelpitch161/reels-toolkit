@@ -1084,8 +1084,407 @@ pub(crate) fn snap(f: &Fight, out: &mut Frames) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fight::Setup;
+    use crate::roster::{FighterCfg, parse_roster};
+    use crate::rules::Rules;
+    use crate::testing::{fight, fighter};
 
-    fn pop() -> Pop {
+    /// The kit's roster and the Studio's new fighters (BASS SAX is one).
+    fn roster() -> Vec<FighterCfg> {
+        let mut all = crate::testing::roster();
+        all.extend(
+            parse_roster(include_str!("../../../bf-content/data/roster_new.json")).expect("the new roster loads"),
+        );
+        all
+    }
+
+    fn pair<'a>(all: &'a [FighterCfg], left: &str, right: &str) -> Setup<'a> {
+        Setup {
+            fighters: [fighter(all, left), fighter(all, right)],
+            rules: Rules::new(120.0, 3.5),
+            seed: 1,
+        }
+    }
+
+    /// The bass sax's ability of a kind.
+    fn ability<'a>(all: &'a [FighterCfg], kind: &AbilityKind) -> &'a AbilityCfg {
+        let bs = fighter(all, "BASS SAX");
+        [&bs.unlock1, &bs.unlock2, &bs.low]
+            .into_iter()
+            .find(|a| &a.kind == kind)
+            .unwrap_or_else(|| panic!("BASS SAX has no {kind:?}"))
+    }
+
+    /// A fight under way, both balls parked in the far corners, the victim with HP to spare.
+    fn under_way<'a>(setup: &Setup<'a>) -> Fight<'a> {
+        let mut f = fight(setup, false);
+        for k in 0..2 {
+            if is(&f, k) {
+                super::setup(&mut f, k);
+            }
+            f.balls[k].hp = 1e6;
+        }
+        f.t = f.rules.t_fight + 1.0;
+        f.balls[0].p = [-2.2, 2.2];
+        f.balls[1].p = [2.2, -2.2];
+        f
+    }
+
+    /// Puts one of owner `k`'s own pads on the floor and returns its place in the list.
+    fn pad_at(f: &mut Fight, k: usize, p: V2) -> usize {
+        let w = weapon(f, k);
+        let id = f.bumpers.next_id;
+        f.bumpers.next_id += 1;
+        f.bumpers.pads[k].push(Pad {
+            id,
+            p,
+            r: w.r * f.rules.r,
+            pop: Pop::of(w),
+            sleep_until: NEVER,
+            touching: false,
+            lit: NEVER,
+            once: false,
+            spent: false,
+        });
+        f.bumpers.pads[k].len() - 1
+    }
+
+    /// A step's length in these tests.
+    const DT: f64 = 1.0 / 240.0;
+
+    fn count(f: &Fight, kind: &str) -> usize {
+        f.events.iter().filter(|e| e.kind == kind).count()
+    }
+
+    /// The hits of a kind (a hit's fields: who, victim, damage, x, y, how, sub).
+    fn hits(f: &Fight, how: &str) -> usize {
+        f.events
+            .iter()
+            .filter(|e| e.kind == "hit" && e.fields[5] == Value::Str(how.into()))
+            .count()
+    }
+
+    #[test]
+    fn a_touch_pops_once_and_the_pad_sleeps_its_cool() {
+        let all = roster();
+        let mut f = under_way(&pair(&all, "BASS SAX", "FLUTE"));
+        let cool = weapon(&f, 0).cool;
+        let i = pad_at(&mut f, 0, [0.5, 0.0]);
+        let on = [0.5 + 0.5 * f.rules.r, 0.0];
+        f.balls[1].p = on;
+        let hp = f.balls[1].hp;
+        pads_step(&mut f, 0);
+        assert_eq!((count(&f, "bumper_pop"), hits(&f, "bumper")), (1, 1));
+        assert!(f.balls[1].hp < hp, "the pop hurts");
+        assert!((f.bumpers.pads[0][i].sleep_until - (f.t + cool)).abs() < 1e-12);
+        assert_eq!(f.bumpers.pads[0][i].lit, f.t);
+        // still on it: no second pop
+        let hp = f.balls[1].hp;
+        pads_step(&mut f, 0);
+        // off and back on before the pad wakes: nothing
+        f.balls[1].p = [2.2, -2.2];
+        pads_step(&mut f, 0);
+        f.balls[1].p = on;
+        f.t += 0.5 * cool;
+        pads_step(&mut f, 0);
+        assert_eq!((count(&f, "bumper_pop"), f.balls[1].hp), (1, hp));
+        // awake again, it pops again
+        f.t += cool;
+        pads_step(&mut f, 0);
+        assert_eq!(count(&f, "bumper_pop"), 2);
+    }
+
+    /// Review focus 1: a ball another step drives (held, in the air, grabbed, pinned, walking, smashed) touches a
+    /// pad, stands in a flip and slides on a tilted table: nothing pops it, bats it or turns it.
+    #[test]
+    fn a_ball_another_step_drives_is_left_alone() {
+        let all = roster();
+        type Flag = fn(&mut crate::ball::Ball);
+        let flags: [(&str, Flag); 6] = [
+            ("held", |b| b.held = true),
+            ("air", |b| b.air = true),
+            ("grabbed", |b| b.grabbed = true),
+            ("pinned", |b| b.pinned = true),
+            ("walking", |b| b.walking = true),
+            ("smashed", |b| b.smashed = 1.0),
+        ];
+        for (name, set) in flags {
+            // a pad
+            let mut f = under_way(&pair(&all, "BASS SAX", "FLUTE"));
+            pad_at(&mut f, 0, [0.5, 0.0]);
+            f.balls[1].p = [0.7, 0.0];
+            set(&mut f.balls[1]);
+            let (hp, v) = (f.balls[1].hp, f.balls[1].v);
+            pads_step(&mut f, 0);
+            assert_eq!(
+                (count(&f, "bumper_pop"), f.balls[1].hp, f.balls[1].v),
+                (0, hp, v),
+                "{name}: a pad"
+            );
+
+            // a flip: the levers flip on their beat, and miss it
+            let mut f = under_way(&pair(&all, "BASS SAX", "FLUTE"));
+            start_flippers(&mut f, 0, ability(&all, &AbilityKind::Flippers));
+            let fl = f.bumpers.flip[0].clone().expect("the levers are out");
+            let mid = fl.rest[0] + 0.5 * fl.turn[0];
+            let spot = geom::add(
+                fl.hinge[0],
+                geom::scale([dmath::cos(mid), dmath::sin(mid)], 0.6 * fl.len),
+            );
+            assert!(sweep_hits(fl.hinge[0], fl.rest[0], fl.turn[0], fl.len, spot, f.rules.r));
+            f.balls[1].p = spot;
+            set(&mut f.balls[1]);
+            let (hp, v) = (f.balls[1].hp, f.balls[1].v);
+            f.t = fl.next;
+            flippers_step(&mut f, 0, DT);
+            assert_eq!(count(&f, "flip"), 1, "{name}: the levers still flip");
+            assert_eq!(
+                (hits(&f, "flipper"), f.balls[1].hp, f.balls[1].v),
+                (0, hp, v),
+                "{name}: a flip"
+            );
+
+            // a tilted table
+            let mut f = under_way(&pair(&all, "BASS SAX", "FLUTE"));
+            f.balls[1].p = [0.0, 0.0];
+            start_tilt(&mut f, 0, ability(&all, &AbilityKind::Tilt));
+            let t = f.bumpers.tilt[0].clone().expect("a tilt");
+            f.t = t.t_set;
+            tilt_step(&mut f, 0, DT);
+            f.t = t.t_tip;
+            tilt_step(&mut f, 0, DT);
+            set(&mut f.balls[1]);
+            let v = f.balls[1].v;
+            f.t += DT;
+            tilt_step(&mut f, 0, DT);
+            assert_eq!(f.balls[1].v, v, "{name}: the tilt");
+        }
+        // the same three on a free ball do land (the cases above test something)
+        let mut f = under_way(&pair(&all, "BASS SAX", "FLUTE"));
+        start_flippers(&mut f, 0, ability(&all, &AbilityKind::Flippers));
+        let fl = f.bumpers.flip[0].clone().expect("the levers are out");
+        let mid = fl.rest[0] + 0.5 * fl.turn[0];
+        f.balls[1].p = geom::add(
+            fl.hinge[0],
+            geom::scale([dmath::cos(mid), dmath::sin(mid)], 0.6 * fl.len),
+        );
+        f.t = fl.next;
+        flippers_step(&mut f, 0, DT);
+        assert_eq!(hits(&f, "flipper"), 1);
+    }
+
+    /// Review focus 2: however a TILT ends (its time is up, the enemy reaches the ropes, the fight is over), the
+    /// owner's ball is let go and the pads go back to the number kept.
+    #[test]
+    fn a_tilt_always_lets_its_ball_go_and_puts_the_pads_back() {
+        let all = roster();
+        let ab = ability(&all, &AbilityKind::Tilt);
+        for end in ["time", "ropes", "over"] {
+            let mut f = under_way(&pair(&all, "BASS SAX", "FLUTE"));
+            let kept = f.bumpers.kept[0].floor() as usize;
+            pad_at(&mut f, 0, [-1.0, -1.0]);
+            f.balls[1].p = [0.3, 0.2];
+            start_tilt(&mut f, 0, ab);
+            // a second TILT inside the first does nothing
+            start_tilt(&mut f, 0, ab);
+            assert_eq!(count(&f, "tilt_start"), 1);
+            assert!(f.balls[0].walking && f.balls[0].walker, "planted");
+            let t = f.bumpers.tilt[0].clone().expect("a tilt");
+            f.t = t.t_set;
+            tilt_step(&mut f, 0, DT);
+            assert_eq!(f.bumpers.air[0].len(), t.pads, "the lane's pads are in the air");
+            f.t = t.t_tip;
+            tilt_step(&mut f, 0, DT);
+            land(&mut f, 0);
+            assert_eq!((f.bumpers.pads[0].len(), count(&f, "tilt_tip")), (t.pads, 1));
+            assert!(f.bumpers.pads[0].iter().all(|p| p.once));
+            let hp = f.balls[1].hp;
+            match end {
+                "time" => f.t = t.until,
+                "ropes" => {
+                    let s = f.bumpers.tilt[0].clone().expect("still tilting");
+                    f.balls[1].p = s.corner;
+                    f.t += DT;
+                }
+                _ => f.winner = Some(1),
+            }
+            tilt_step(&mut f, 0, DT);
+            assert!(f.bumpers.tilt[0].is_none(), "{end}: over");
+            assert!(!f.balls[0].walking && !f.balls[0].walker, "{end}: let go");
+            assert!(
+                f.bumpers.pads[0].len() <= kept.max(1),
+                "{end}: {} pads",
+                f.bumpers.pads[0].len()
+            );
+            assert!(
+                f.bumpers.pads[0].iter().all(|p| !p.once && !p.spent),
+                "{end}: plain pads again"
+            );
+            assert!(f.bumpers.air[0].is_empty());
+            assert_eq!(count(&f, "tilt_slam"), 1, "{end}");
+            // the slam lands unless the fight is over
+            assert_eq!(
+                (hits(&f, "tilt"), f.balls[1].hp < hp),
+                if end == "over" { (0, false) } else { (1, true) }
+            );
+        }
+    }
+
+    /// Review focus 3: FLIPPERS, MULTIBALL and TILT fired by a ball that does not own the pads weapon run on their
+    /// own numbers, with no weapon to read and no pads kept.
+    #[test]
+    fn the_three_moves_run_without_the_pads_weapon() {
+        let all = roster();
+        for kind in [AbilityKind::Flippers, AbilityKind::Multiball, AbilityKind::Tilt] {
+            let ab = ability(&all, &kind);
+            let mut f = under_way(&pair(&all, "FLUTE", "TROMBONE"));
+            assert!(!is(&f, 0));
+            f.balls[1].p = [0.4, -0.3];
+            crate::abilities::fire(&mut f, 0, ab);
+            let dt = f.rules.dt;
+            let steps = (20.0 / dt) as usize;
+            for _ in 0..steps {
+                f.t += dt;
+                step(&mut f, dt);
+            }
+            let text = format!("{:?}", f.events);
+            assert!(
+                !text.contains("NaN") && !text.contains("inf"),
+                "{kind:?}: a number that is not one"
+            );
+            assert_eq!(
+                (f.bumpers.kept[0], count(&f, "bumper_grow")),
+                (0.0, 0),
+                "{kind:?}: it keeps no pads"
+            );
+            assert!(
+                f.bumpers.pads[0].is_empty() && f.bumpers.air[0].is_empty(),
+                "{kind:?}: no pad is left"
+            );
+            assert!(f.bumpers.flip[0].is_none() && f.bumpers.pearls[0].is_empty() && f.bumpers.tilt[0].is_none());
+            assert!(!f.balls[0].walking, "{kind:?}: the ball is free");
+            match kind {
+                AbilityKind::Flippers => {
+                    assert!(
+                        count(&f, "flip") >= 2 && count(&f, "flippers_off") == 1,
+                        "the levers flip, then go"
+                    );
+                }
+                AbilityKind::Multiball => {
+                    assert_eq!((count(&f, "pearl"), count(&f, "pearl_off")), (3, 3));
+                }
+                _ => {
+                    assert_eq!((count(&f, "tilt_start"), count(&f, "tilt_slam")), (1, 1));
+                    assert!(count(&f, "bumper") >= 1, "the lane is laid");
+                }
+            }
+        }
+    }
+
+    /// Review focus 4: two bass saxes: each keeps its own pads and chain; a ball rolls over its own pads and pops
+    /// off the other's.
+    #[test]
+    fn two_bass_saxes_keep_their_pads_apart() {
+        let all = roster();
+        let mut f = under_way(&pair(&all, "BASS SAX", "BASS SAX"));
+        pad_at(&mut f, 0, [0.5, 0.0]);
+        pad_at(&mut f, 1, [-0.5, 0.0]);
+        // each on its own pad: nothing
+        f.balls[0].p = [0.6, 0.0];
+        f.balls[1].p = [-0.6, 0.0];
+        step(&mut f, DT);
+        assert_eq!(count(&f, "bumper_pop"), 0);
+        // the left ball rolls onto the right one's pad
+        f.balls[0].p = [-0.6, 0.0];
+        f.balls[1].p = [2.2, -2.2];
+        let hp = [f.balls[0].hp, f.balls[1].hp];
+        step(&mut f, DT);
+        let pops: Vec<_> = f.events.iter().filter(|e| e.kind == "bumper_pop").collect();
+        assert_eq!((pops.len(), pops[0].who()), (1, Some(1)));
+        assert!(f.balls[0].hp < hp[0] && f.balls[1].hp == hp[1]);
+        assert_eq!((f.bumpers.chain[0].0, f.bumpers.chain[1].0), (0, 1));
+        assert_eq!((f.bumpers.pads[0].len(), f.bumpers.pads[1].len()), (1, 1));
+    }
+
+    #[test]
+    fn a_chain_grows_the_pads_kept_up_to_the_most_and_the_oldest_pad_closes() {
+        let all = roster();
+        let mut f = under_way(&pair(&all, "BASS SAX", "FLUTE"));
+        let w = weapon(&f, 0).clone();
+        let chain = py::round_half_even(w.chain_min) as usize;
+        assert_eq!(f.bumpers.kept[0], w.n0);
+        f.balls[1].p = [0.0, 0.0];
+        for i in 0..chain {
+            pad_at(&mut f, 0, [0.9 * (i as f64 - 1.0), 0.8]);
+        }
+        // one chain of `chain_min` pops: one more pad kept, once
+        for i in 0..chain {
+            assert_eq!(f.bumpers.kept[0], w.n0, "not before the chain is long enough");
+            pop(&mut f, 0, 1, i);
+        }
+        assert_eq!((f.bumpers.kept[0], count(&f, "bumper_grow")), (w.n0 + 1.0, 1));
+        pop(&mut f, 0, 1, 0);
+        assert_eq!(f.bumpers.kept[0], w.n0 + 1.0, "a longer chain grows it no more");
+        // chain after chain: never past the most
+        for _ in 0..(w.n_max as usize + 3) {
+            f.bumpers.chain[0] = (0, 0.0);
+            for i in 0..chain {
+                pop(&mut f, 0, 1, i);
+            }
+            assert!(f.bumpers.kept[0] <= w.n_max);
+        }
+        assert_eq!(f.bumpers.kept[0], w.n_max);
+        assert_eq!(count(&f, "bumper_grow"), (w.n_max - w.n0) as usize);
+
+        // the oldest pad closes when one more than the pads kept lands
+        let mut f = under_way(&pair(&all, "BASS SAX", "FLUTE"));
+        let kept = f.bumpers.kept[0].floor() as usize;
+        for i in 0..=kept {
+            let id = f.bumpers.next_id;
+            f.bumpers.next_id += 1;
+            f.bumpers.air[0].push(Toss {
+                id,
+                p0: f.balls[0].p,
+                p1: [i as f64 - 1.0, 1.0],
+                t0: f.t - 0.2,
+                t1: f.t,
+                r: w.r * f.rules.r,
+                pop: Pop::of(&w),
+                once: false,
+            });
+        }
+        let first = f.bumpers.air[0][0].id;
+        land(&mut f, 0);
+        assert_eq!((f.bumpers.pads[0].len(), count(&f, "bumper")), (kept, kept + 1));
+        assert!(f.bumpers.pads[0].iter().all(|p| p.id != first));
+        let off: Vec<_> = f.events.iter().filter(|e| e.kind == "bumper_off").collect();
+        assert_eq!((off.len(), &off[0].fields[1]), (1, &Value::Int(first)));
+    }
+
+    /// Review focus 5 in a fight: with no free spot in the ring the toss is skipped.
+    #[test]
+    fn a_full_ring_gets_no_toss() {
+        let all = roster();
+        let mut f = under_way(&pair(&all, "BASS SAX", "FLUTE"));
+        let gap = weapon(&f, 0).gap * f.rules.r;
+        let a = f.rules.a;
+        let n = (2.0 * a / (0.5 * gap)).ceil() as i64;
+        for i in 0..=n {
+            for j in 0..=n {
+                pad_at(&mut f, 0, [-a + 0.5 * gap * i as f64, -a + 0.5 * gap * j as f64]);
+            }
+        }
+        tick(&mut f, 0, 0);
+        assert!(f.bumpers.air[0].is_empty() && count(&f, "bumper_toss") == 0);
+        // and with room, the first grid tick tosses one inside the ropes
+        let mut f = under_way(&pair(&all, "BASS SAX", "FLUTE"));
+        tick(&mut f, 0, 0);
+        assert_eq!((f.bumpers.air[0].len(), count(&f, "bumper_toss")), (1, 1));
+        let p1 = f.bumpers.air[0][0].p1;
+        assert!(p1[0].abs() < a && p1[1].abs() < a);
+    }
+
+    fn pop_cfg() -> Pop {
         Pop {
             dmg: 1.2,
             kick: 1.6,
@@ -1099,7 +1498,7 @@ mod tests {
 
     #[test]
     fn a_chain_hits_harder_up_to_its_cap() {
-        let p = pop();
+        let p = pop_cfg();
         assert!((chain_dmg(&p, 1) - 1.2).abs() < 1e-12);
         assert!((chain_dmg(&p, 3) - 1.2 * 2.0).abs() < 1e-12);
         assert_eq!(chain_dmg(&p, 4), chain_dmg(&p, 9));
