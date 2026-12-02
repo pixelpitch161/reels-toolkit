@@ -2,8 +2,8 @@
 //! from web photos). Its moves are drawn from the recorded `BUMPERS` rows: the key pads lie flat on the floor as
 //! pop bumpers (a brass rim round a pale leather pad) and flash when they pop the enemy; a tossed pad hops out in an
 //! arc; FLIPPERS are two brass key levers with pearl tips hinged on the ropes; MULTIBALL's pearls are small white
-//! balls; under TILT three rows of chevrons run downhill and the floor's uphill side darkens. It breaks into pads,
-//! pearls and springs.
+//! balls; under TILT three rows of chevrons run downhill (the bold look also darkens the floor's uphill side). It
+//! breaks into pads, pearls and springs.
 
 use bf_core::dmath;
 use bf_core::event::{Event, Value};
@@ -389,8 +389,7 @@ impl Look for BassSaxLook {
             return;
         }
         let rows = self.live(p, f.t);
-        // TILT first, so the pads lie over its marks: the uphill half of the picture darkens a little and three
-        // rows of chevrons run downhill
+        // TILT first, so the pads lie over its marks: three rows of chevrons run downhill
         if let Some(r) = rows.iter().find(|r| r.kind == 4 && r.a > 0.5) {
             let (dx, dz) = (r.x0, r.z0);
             let run = (f.t * 2.5).fract();

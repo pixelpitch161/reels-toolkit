@@ -6,9 +6,13 @@
 //!   pop makes the cap jump on its spring and flash, a gold ring bursts from it on the canvas, chips fly, and the
 //!   chain's number shows over the pad as gold pips (a star from the third pop on). A sleeping pad is dull.
 //! - **FLIPPERS**: two thick brass key levers with pearl tips hinged on the ropes, their reach marked on the
-//!   floor; a flip leaves a pale smear behind the lever and a glint on its pearl; a bat is at least a solid hit.
-//! - **MULTIBALL**: outlined white pearls with a trail that lengthens as they speed up; every bounce is a small
-//!   ring, gold off a pad.
+//!   floor; a flip leaves a pale smear behind the lever and a glint on its pearl, and a lever that bats the enemy
+//!   stops on it for three frames; a bat is at least a solid hit. While the table drains, faint dashes run over the
+//!   floor toward the corner and a gold ring at the corner drains with the time left.
+//! - **MULTIBALL**: a glint at the bell before each pearl fires; outlined white pearls with a trail that lengthens
+//!   as they speed up; every bounce is a small ring, gold off a pad; a white ring round the bass sax drains with the
+//!   time left.
+//! - A chain that earns one more pad pops a gold ring and an up arrow on the bass sax.
 //! - **TILT**: during the wind-up a mark closes in under the planted bass sax and a red dashed lane runs from the
 //!   enemy to the corner it will slide to; then the floor's uphill side darkens, a red lamp blinks over the whole
 //!   canvas, three rows of dashes run downhill and speed lines trail the sliding enemy; the slam is a heavy hit, a
@@ -40,6 +44,10 @@ const PIP_S: f64 = 0.55;
 const GLINT_S: f64 = 0.14;
 /// Seconds the slam's quake ring runs.
 const SLAM_S: f64 = 0.5;
+/// Seconds before a pearl fires that the bell glints.
+const LOAD_S: f64 = 0.15;
+/// Seconds the pop of one more pad kept shows on the ball.
+const GROW_S: f64 = 0.45;
 
 /// One painter item of the bold look.
 enum BItem {
@@ -78,6 +86,12 @@ pub(super) struct Bold {
     bounces: Vec<(f64, i64, f64, f64)>,
     /// The seconds a landed slam stuns.
     stun: f64,
+    /// `(start, until, corner)` of its FLIPPERS and `(start, until)` of its MULTIBALLs.
+    flippers: Vec<(f64, f64, [f64; 2])>,
+    multiballs: Vec<(f64, f64)>,
+    /// When its pearls fired, and when a chain earned it one more pad.
+    pearls: Vec<f64>,
+    grows: Vec<f64>,
 }
 
 fn unit(dx: f64, dz: f64) -> (f64, f64) {
@@ -126,6 +140,10 @@ impl BassSaxLook {
             flips: state::times(ev, k, "flip"),
             bounces: state::bounces(ev, k),
             stun: cfg.raw["abilities"]["low"]["stun_beats"].as_f64().unwrap_or(1.0) * p.show.grid.beat,
+            flippers: state::flippers(ev, k),
+            multiballs: state::multiballs(ev, k),
+            pearls: state::times(ev, k, "pearl"),
+            grows: state::times(ev, k, "bumper_grow"),
         }
     }
 
@@ -193,6 +211,28 @@ impl BassSaxLook {
                 tilt_floor(ic, c, w.down, bold::ease_out((t - w.t_tip) / 0.2), t);
             }
         }
+        // FLIPPERS: the table drains toward the levers' corner
+        for &(t0, until, corner) in &self.bold.flippers {
+            if state::left(t0, until, t).is_none() {
+                continue;
+            }
+            let (dx, dz) = unit(corner[0], corner[1]);
+            let k_in = bold::ease_out((t - t0) / 0.2);
+            for off in [-0.9, 0.0, 0.9] {
+                let end = |s: f64| [dx * s - dz * off, dz * s + dx * off];
+                floor::dashes(
+                    ic,
+                    c,
+                    end(-0.8),
+                    end(2.4),
+                    0.08,
+                    0.5,
+                    t * 3.0,
+                    bold::light(BRASS),
+                    0.3 * k_in,
+                );
+            }
+        }
         for r in self.live(p, t) {
             match r.kind {
                 // a pop: a gold ring bursts from the pad
@@ -212,7 +252,11 @@ impl BassSaxLook {
                     );
                 }
                 // a tossed pad: the landing mark closes in where it will come down
-                1 => floor::target(ic, c, r.x1, r.z1, r.b, r.a, bold::light(PAD)),
+                // and its shadow runs under it
+                1 => {
+                    floor::target(ic, c, r.x1, r.z1, r.b, r.a, bold::light(PAD));
+                    floor::shade(ic, c, r.x0, r.z0, r.b * 1.1, 0.3);
+                }
                 // a lever: its reach, brighter while it flips
                 2 => {
                     let moving = if (r.a - r.x1).abs() > 0.02 { 1.0 } else { 0.0 };
@@ -249,7 +293,14 @@ impl BassSaxLook {
         }
         let depth_at = |x: f64, z: f64, y: f64| f.cam.depth(&[to_world(x, z, y)])[0];
         let mut out: Vec<(f64, Payload)> = Vec::new();
-        for r in self.live(p, f.t) {
+        // S1: a lever that has just batted the enemy stops on it for three frames
+        let held = bold::hold_time(p, self.k, &["flipper"], f.t);
+        let mut rows = self.live(p, f.t);
+        if held < f.t {
+            rows.retain(|r| r.kind != 2);
+            rows.extend(self.live(p, held).into_iter().filter(|r| r.kind == 2));
+        }
+        for r in rows {
             match r.kind {
                 // a pad on the floor lies under whatever stands on it
                 0 => out.push((
@@ -380,6 +431,62 @@ impl BassSaxLook {
             for j in 0..n {
                 let dx = (j as f64 - (n - 1) as f64 / 2.0) * 7.0;
                 px::ink_disc(img, (c.0 + dx, c.1), 2.4, bold::GOLD, a);
+            }
+        }
+        // FLIPPERS: a ring at the levers' corner drains with the time left
+        for &(t0, until, corner) in &self.bold.flippers {
+            if let Some(left) = state::left(t0, until, t) {
+                let at = bold::at(f.cam, corner[0], corner[1], LEVER_Y);
+                px::ink_arc(
+                    img,
+                    at,
+                    13.0,
+                    3.0,
+                    -dmath::PI / 2.0,
+                    -dmath::PI / 2.0 + dmath::TAU * left,
+                    bold::GOLD,
+                    0.9,
+                );
+            }
+        }
+        if let Some(d) = drawn.iter().find(|d| d.k == k) {
+            // MULTIBALL: a ring round the bass sax drains with the time left
+            for &(t0, until) in &self.bold.multiballs {
+                if let Some(left) = state::left(t0, until, t) {
+                    px::ink_arc(
+                        img,
+                        d.s,
+                        d.rp + 4.0,
+                        2.0,
+                        -dmath::PI / 2.0,
+                        -dmath::PI / 2.0 + dmath::TAU * left,
+                        PEARL,
+                        0.85,
+                    );
+                }
+            }
+            // a pearl about to fire: a glint at the bell, on the side the enemy is
+            if let Some(&tp) = self.bold.pearls.iter().find(|&&tp| t < tp && tp <= t + LOAD_S) {
+                let (me, foe) = (f.fs[k].p, f.fs[1 - k].p);
+                let (ux, uz) = unit(foe[0] - me[0], foe[1] - me[1]);
+                let u = 1.0 - (tp - t) / LOAD_S;
+                let at = bold::at(f.cam, me[0] + ux * R, me[1] + uz * R, R);
+                px::glint(img, at, 5.0 + 8.0 * u, bold::WHITE, 0.5 + 0.5 * u);
+            }
+            // one more pad kept: a gold ring and an up arrow on the ball
+            for &tg in self.bold.grows.iter().filter(|&&tg| tg <= t && t < tg + GROW_S) {
+                let u = (t - tg) / GROW_S;
+                let fade = 1.0 - bold::ease_out((u - 0.6) / 0.4);
+                px::ink_ring(
+                    img,
+                    d.s,
+                    d.rp + 2.0 + 10.0 * bold::ease_out(u / 0.5),
+                    1.5,
+                    bold::GOLD,
+                    fade,
+                );
+                let top = (d.s.0, d.s.1 - d.rp - 6.0 - 8.0 * bold::ease_out(u / 0.4));
+                px::ink_arrow(img, (top.0, top.1 + 9.0), top, 3.0, 6.0, bold::GOLD, fade);
             }
         }
         // a flip: a glint on each pearl tip

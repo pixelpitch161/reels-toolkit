@@ -1,9 +1,10 @@
 //! BASS SAX (a Studio fighter, no kit reference): its PAD BUMPERS, FLIPPERS, MULTIBALL and TILT fight several
 //! fighters to the end from both corners without a panic or a number that is not one; its moves fire and land, the
 //! per-frame `BUMPERS` rows are recorded, and a seed replays the same. The foes are picked for what they do to a
-//! ball: TUBA swallows it, TIMPANI hops in the air, CELLO grabs, CONTRABASS walks, EUPHONIUM copies the bass sax's
-//! own moves without its pads, and a second BASS SAX lays its own pads. A lenient balance check: the bass sax wins
-//! some and loses some (the Studio balances a pair by handicap and seed choice).
+//! ball: TUBA swallows it, TIMPANI hops in the air, CELLO grabs, CONTRABASS walks, EUPHONIUM copies a kit move of
+//! its own choosing (the bass sax's three moves are not on its list; `bumpers.rs` tests them fired without the pads
+//! weapon), and a second BASS SAX lays its own pads. A lenient balance check: the bass sax wins some and loses
+//! some (the Studio balances a pair by handicap and seed choice).
 
 use bf_sim::roster::{FighterCfg, parse_roster};
 use bf_sim::{Rules, Setup, run};

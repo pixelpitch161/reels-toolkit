@@ -84,11 +84,11 @@ pub fn tilt_at(w: &[Tilt], t: f64) -> Option<&Tilt> {
     w.iter().find(|x| x.t0 <= t && t < x.t_end)
 }
 
-/// `(start, until)` of every FLIPPERS of side `k`.
-pub fn flippers(ev: &[Event], k: usize) -> Vec<(f64, f64)> {
+/// `(start, until, corner)` of every FLIPPERS of side `k`: the corner its levers hinge at.
+pub fn flippers(ev: &[Event], k: usize) -> Vec<(f64, f64, [f64; 2])> {
     ev.iter()
         .filter(|e| e.kind == "flippers" && e.who() == Some(k))
-        .map(|e| (e.t, e.f(5)))
+        .map(|e| (e.t, e.f(5), [e.f(3), e.f(4)]))
         .collect()
 }
 
@@ -100,9 +100,9 @@ pub fn multiballs(ev: &[Event], k: usize) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// `t` is inside one of the windows.
-pub fn within(w: &[(f64, f64)], t: f64) -> bool {
-    w.iter().any(|&(a, b)| a <= t && t < b)
+/// The share of the window `(start, until)` that is left at `t`, 1 to 0; `None` outside it.
+pub fn left(start: f64, until: f64, t: f64) -> Option<f64> {
+    (start <= t && t < until).then(|| (until - t) / (until - start).max(1e-6))
 }
 
 #[cfg(test)]
@@ -136,6 +136,12 @@ mod tests {
         assert_eq!((w[1].t0, w[1].t_end, w[1].landed), (5.0, 6.0, false));
         assert!(tilt_at(&w, 2.0).is_some() && tilt_at(&w, 3.0).is_none() && tilt_at(&w, 5.5).is_some());
         assert!(tilts(&evs, 1, 6.0).is_empty());
-        assert!(within(&[(1.0, 2.0)], 1.5) && !within(&[(1.0, 2.0)], 2.0));
+        assert_eq!(
+            (left(1.0, 2.0, 1.5), left(1.0, 2.0, 2.0), left(1.0, 2.0, 0.9)),
+            (Some(0.5), None, None)
+        );
+        let more = [ev(2.0, "flippers", &[3.0, -3.0, 6.0]), ev(4.0, "multiball", &[9.0])];
+        assert_eq!(flippers(&more, 0), vec![(2.0, 6.0, [3.0, -3.0])]);
+        assert_eq!(multiballs(&more, 0), vec![(4.0, 9.0)]);
     }
 }
