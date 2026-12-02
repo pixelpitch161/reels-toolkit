@@ -255,6 +255,42 @@ pub fn bass_guitar(base: &mut RgbF) {
     });
 }
 
+/// OPHICLEIDE: rows of its big flat key cups on their long levers, over the fine weave of its case's cloth.
+pub fn ophicleide(base: &mut RgbF) {
+    shade(base, |x, y, _| {
+        // every other row is set half a step across, as the keys alternate down the two tubes
+        let row = (y / 132.0).floor() as i64;
+        let cx = (x + if row % 2 == 0 { 0.0 } else { 78.0 }) % 156.0;
+        let cy = y % 132.0;
+        let d = dmath::hypot(cx - 48.0, cy - 60.0);
+        if d < 30.0 {
+            // the cup: a lit rim, a flat face lit from the top left, a dark rivet where the lever is fixed
+            return if d > 25.0 {
+                (1.0, 0.17)
+            } else if d < 5.0 {
+                (0.7, 0.0)
+            } else {
+                (1.0, 0.07 + 0.03 * ((108.0 - cx - cy) / 60.0).clamp(-1.0, 1.0))
+            };
+        }
+        // its lever: a bar from the cup to a pivot post
+        if (56.0..64.0).contains(&cy) && (78.0..140.0).contains(&cx) {
+            let post = dmath::hypot(cx - 134.0, cy - 60.0) < 6.0;
+            return if post {
+                (0.6, 0.0)
+            } else {
+                (1.0, if cy < 59.0 { 0.13 } else { 0.05 })
+            };
+        }
+        // the cloth: a fine diagonal weave
+        if ((x + y) / 7.0).fract() < 0.18 || (x - y).rem_euclid(21.0) < 1.3 {
+            (0.9, 0.0)
+        } else {
+            (0.97, 0.0)
+        }
+    });
+}
+
 /// TARGET DUMMY (a developer fighter): rows of small bullseyes, each ring alternately lit and shaded.
 pub fn target_dummy(base: &mut RgbF) {
     shade(base, |x, y, _| {

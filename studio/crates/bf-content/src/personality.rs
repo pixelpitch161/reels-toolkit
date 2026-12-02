@@ -98,6 +98,7 @@ fighters! {
     "SNARE DRUM" => snare_drum,
     "OCTOBASS" => octobass,
     "BASS GUITAR" => bass_guitar,
+    "OPHICLEIDE" => ophicleide,
     "TARGET DUMMY" => target_dummy,
 }
 
