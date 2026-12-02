@@ -33,7 +33,7 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[crate::themes::band::CONTRABASS, crate::themes::band::VIOLIN],
     own_voice: super::no_own_voice,
     classic: |_| Ok(Box::new(HeistClassic::new())),
     composed: Some(|o, c, s| Ok(Box::new(layers::composed(o, c, s)?))),

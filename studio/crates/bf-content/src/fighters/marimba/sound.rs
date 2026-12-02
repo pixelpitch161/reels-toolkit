@@ -2,7 +2,10 @@
 //! hear: every mallet it throws plays its line's note on that 16th, every wall bounce the next note up the key's
 //! scale from it (the mallet run), and a mallet that lands a chord tone under the line with a wooden knock. TREMOLO
 //! rolls the line's note in 32nds; DEAD STROKE's pin is a dead, muted stroke and a thud; FIVE OCTAVES is one note per
-//! mallet, rising through the whole instrument. Notes come from its own voice ([`bar`]) through a cache of its own.
+//! mallet, rising through the whole instrument. Notes come from its own voice ([`bar`]) through a cache of its own;
+//! under the Composed arrangement from its built instrument (Mc, Voice Engine 2), where TREMOLO is the bar's own roll
+//! and DEAD STROKE's pin a dead stroke, the mallet left on the bar, and a note goes into the part's tone stage at
+//! [`HEAD`] of its level.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -10,19 +13,46 @@ use std::sync::{Arc, Mutex};
 use bf_core::harmony::HarmonyError;
 use bf_core::py::round_nd;
 use bf_sound::mix::{Mix, Sig};
-use bf_sound::music::{ColourArgs, MusicCtx, MusicError};
+use bf_sound::music::{ColourArgs, MusicCtx, MusicError, colour_hp};
 use bf_sound::synth;
 use bf_sound::traits::{Bed, Played, Sound};
-use bf_sound::voice::real::{self, RealNotes};
+use bf_sound::voice::engine2::play::{Play, Technique};
 
 use super::state;
-use super::voice::{REWORK, bar};
+use super::voice::bar;
 
 /// The name the part's errors carry.
 const H: &str = "MARIMBA";
 
 fn bad(e: HarmonyError) -> MusicError {
     MusicError::new(H, e.to_string())
+}
+
+/// The gain of a TREMOLO's built roll on its bus, and of a long solo note's (where the part's own strokes took 0.12
+/// and 0.22 each): the bar's roll rings on under its strokes, so these hold the window as loud as the part's 32nds
+/// were (measured on C4, C5 and C6 at 126 beats a minute: 0.06 to 0.12, and 0.12 to 0.28).
+const TREMOLO_ROLL: f64 = 0.08;
+const SOLO_ROLL: f64 = 0.15;
+
+/// How loud a Composed note goes into the part's tone stage, scaled back up after it (Aedan's pick Mc of the marimba
+/// round 2, its "unsqueezed" Mb): the built bar's strike peaks higher than the stage was made for, and its curve took
+/// 5 to 8 dB off every strike (the "compressed" marimba); at 0.35 the stage meets a strike as it meets a quieter
+/// note's, and its thinning and drive as HP drops are unchanged.
+const HEAD: f64 = 0.35;
+
+/// `x` through the part's tone ([`colour_hp`]) at `own` and `other` HP, going in at `head` of its level and scaled
+/// back up after it (at 1, the tone stage as it is). Returns the signal and the leader's gain.
+///
+/// # Errors
+/// As [`colour_hp`].
+fn toned(x: &[f64], own: f64, other: f64, head: f64, args: &ColourArgs) -> Result<(Vec<f64>, f64), MusicError> {
+    if head == 1.0 {
+        let (y, g, _) = colour_hp(x, own, other, 1.0, args)?;
+        return Ok((y, g));
+    }
+    let xs: Vec<f64> = x.iter().map(|v| v * head).collect();
+    let (y, g, _) = colour_hp(&xs, own, other, 1.0, args)?;
+    Ok((y.iter().map(|v| v / head).collect(), g))
 }
 
 /// A note of the cache: `(round(m, 2), round(dur, 3), round(vel, 2))` by their bits.
@@ -37,8 +67,6 @@ fn bits(x: f64, nd: i32) -> u64 {
 pub struct MarimbaSound {
     k: usize,
     notes: Mutex<BTreeMap<Key, Arc<[f64]>>>,
-    /// The Composed arrangement's bars, reworked toward the real marimba (sound upgrade, stage 3, S1).
-    real: RealNotes,
 }
 
 impl MarimbaSound {
@@ -47,7 +75,6 @@ impl MarimbaSound {
         MarimbaSound {
             k,
             notes: Mutex::new(BTreeMap::new()),
-            real: RealNotes::default(),
         }
     }
 
@@ -69,20 +96,29 @@ impl MarimbaSound {
         Ok(x)
     }
 
-    /// The bar as the arrangement plays it: [`Self::mar`]'s own under Classic; under Composed (sound upgrade, stage 3,
-    /// S1) reworked toward the real marimba ([`REWORK`]), its repeats taking turns.
+    /// The bar as the arrangement plays it: [`Self::mar`]'s own under Classic; under Composed the MARIMBA's built
+    /// instrument's plain stroke ([`Self::played_as`]).
     ///
     /// # Errors
-    /// As [`Self::mar`].
+    /// As [`Self::mar`], and under Composed as [`MusicCtx::note_played`].
     fn played(&self, ctx: &MusicCtx, m: f64, dur: f64, vel: f64) -> Result<Arc<[f64]>, MusicError> {
-        let x = self.mar(m, dur, vel)?;
-        if !ctx.composed_on() {
-            return Ok(x);
-        }
-        let key = [bits(m, 2), bits(dur, 3), bits(vel, 2)];
-        Ok(self
-            .real
-            .get(&key, |v| real::rework(&x, m, dur, bf_sound::SRF, &REWORK, v)))
+        self.played_as(ctx, &Play::plain(m, dur, vel))
+    }
+
+    /// The bar played `play`'s way: under Composed the MARIMBA's built instrument (Mc), as long as it rings, each
+    /// stroke its own, at the level its own bar has at that velocity ([`MusicCtx::note_played`] less the series'
+    /// gain, which the part never applied); under Classic [`Self::mar`]'s plain bar, the rest of `play` left aside.
+    ///
+    /// # Errors
+    /// As [`Self::played`].
+    fn played_as(&self, ctx: &MusicCtx, play: &Play) -> Result<Arc<[f64]>, MusicError> {
+        let pp = &ctx.cfg[self.k].pp;
+        let Some(inst) = ctx.engine2_of(pp) else {
+            return self.mar(play.midi, play.dur, play.vel);
+        };
+        let g = ctx.inst_gain(pp)?;
+        let x = ctx.note_played(pp, play, round_nd(inst.natural(play), 2))?;
+        Ok(x.iter().map(|v| if g > 0.0 { v / g } else { 0.0 }).collect())
     }
 
     /// The key's tonic at the top of its register.
@@ -103,9 +139,20 @@ impl MarimbaSound {
         Ok(ctx.play_line(self.name(ctx), t)?.unwrap_or(or))
     }
 
-    /// `x` through its tone at `t` on its bus.
+    /// `x` through its tone at `t` on its bus: under Composed (its built instrument) going in at [`HEAD`].
     fn put(&self, ctx: &MusicCtx, mix: &mut Mix, x: &[f64], t: f64, gain: f64) -> Played {
-        let (sig, g, _) = self.colour(ctx, x, t, 1.0, &self.colour_args())?;
+        let head = if ctx.engine2_of(&ctx.cfg[self.k].pp).is_some() {
+            HEAD
+        } else {
+            1.0
+        };
+        let (sig, g) = toned(
+            x,
+            ctx.hp_at(self.k, t),
+            ctx.hp_at(1 - self.k, t),
+            head,
+            &self.colour_args(),
+        )?;
         mix.place(&self.bus(ctx), &Sig::Mono(sig), t, gain * g, 0.15);
         Ok(())
     }
@@ -269,7 +316,8 @@ impl Sound for MarimbaSound {
             let knock = synth::thud(0.12, 420.0, 180.0, (e.id.rem_euclid(97) + 3) as u64);
             mix.place("fx", &Sig::Mono(knock), tq, 0.08, 0.0);
         }
-        // TREMOLO: the line's note rolled in 32nds
+        // TREMOLO: the line's note rolled in 32nds (under Composed the bar's own roll on it and on its fifth, two
+        // mallets each, the fifth's a 32nd later)
         for (t0, t1) in state::windows(ev, k, "tremolo") {
             if t0 > t_ko {
                 break;
@@ -277,6 +325,20 @@ impl Sound for MarimbaSound {
             let tq = ctx.q16(t0);
             let m = self.line(ctx, tq, last)?;
             let n = ((t1.min(t_ko) - tq) / (beat / 8.0)).floor().max(0.0) as usize;
+            if composed {
+                for (dm, vel, lag) in [(0, 0.55, 0.0), (7, 0.5, beat / 8.0)] {
+                    let held = n as f64 * beat / 8.0 - lag;
+                    if held <= 0.0 {
+                        continue;
+                    }
+                    let roll = Play {
+                        technique: Technique::Roll,
+                        ..Play::plain(f64::from(m + dm), round_nd(held, 3), vel)
+                    };
+                    self.put(ctx, mix, &self.played_as(ctx, &roll)?, tq + lag, TREMOLO_ROLL)?;
+                }
+                continue;
+            }
             let x = self.played(ctx, f64::from(m), 0.05, 0.55)?;
             let x5 = self.played(ctx, f64::from(m + 7), 0.05, 0.5)?;
             for i in 0..n {
@@ -297,12 +359,20 @@ impl Sound for MarimbaSound {
                 break;
             }
             let m = f64::from(self.top(ctx) - 24);
-            let dead: Vec<f64> = self
-                .played(ctx, m, 0.0, 1.0)?
-                .iter()
-                .take((0.09 * 48_000.0) as usize)
-                .copied()
-                .collect();
+            let dead: Vec<f64> = if composed {
+                // the built dead stroke: the mallet pressed into the bar stops it
+                let dead = Play {
+                    technique: Technique::DeadStroke,
+                    ..Play::plain(m, 0.0, 1.0)
+                };
+                self.played_as(ctx, &dead)?.to_vec()
+            } else {
+                self.played(ctx, m, 0.0, 1.0)?
+                    .iter()
+                    .take((0.09 * 48_000.0) as usize)
+                    .copied()
+                    .collect()
+            };
             self.put(ctx, mix, &dead, t, 0.45)?;
             mix.place("fx", &Sig::Mono(synth::thud(0.3, 140.0, 55.0, 23)), t, 0.22, 0.0);
         }
@@ -345,8 +415,20 @@ impl Sound for MarimbaSound {
             let x = self.played(ctx, f64::from(m), d * grid.beat, 0.95)?;
             mix.place("solo", &Sig::Mono(x.to_vec()), ts, 0.50, 0.0);
             if d * grid.beat > 0.3 {
-                // a long note is rolled, as a marimba holds one
+                // a long note is rolled, as a marimba holds one (under Composed the bar's own roll from the second
+                // 16th)
                 let n = (d * 4.0) as usize;
+                if ctx.composed_on() {
+                    if n > 1 {
+                        let roll = Play {
+                            technique: Technique::Roll,
+                            ..Play::plain(f64::from(m), round_nd((n - 1) as f64 * grid.beat / 4.0, 3), 0.6)
+                        };
+                        let x = self.played_as(ctx, &roll)?;
+                        mix.place("solo", &Sig::Mono(x.to_vec()), ts + grid.beat / 4.0, SOLO_ROLL, 0.0);
+                    }
+                    continue;
+                }
                 for i in 1..n {
                     let xi = self.played(ctx, f64::from(m), 0.05, 0.6)?;
                     mix.place(
@@ -403,5 +485,33 @@ mod tests {
         assert!(!Arc::ptr_eq(&x, &part.mar(74.0, 0.3, 0.85).unwrap()));
         assert_eq!((part.k(), part.enemy()), (1, 0));
         assert_eq!(part.band(), (250.0, 4000.0));
+    }
+
+    #[test]
+    fn a_built_note_goes_into_the_tone_at_head_and_comes_back_up() {
+        use bf_core::dmath::{self, PI};
+        let args = MarimbaSound::new(0).colour_args();
+        // a strike peaking near 1.7 (Ma1's in the Cello fight) over a ring of 0.3
+        let x: Vec<f64> = (0..9600)
+            .map(|i| {
+                let t = f64::from(i) / 48_000.0;
+                (1.4 * dmath::exp(-t / 0.004) + 0.3) * dmath::sin(2.0 * PI * 440.0 * t)
+            })
+            .collect();
+        let crest = |y: &[f64]| {
+            let pk = y[..480].iter().fold(0.0f64, |a, v| a.max(v.abs()));
+            let ms = y[4800..].iter().map(|v| v * v).sum::<f64>() / 4800.0;
+            20.0 * dmath::log10(pk / ms.sqrt())
+        };
+        for hp in [100.0, 40.0] {
+            let (full, g1) = toned(&x, hp, 70.0, 1.0, &args).unwrap();
+            let (head, g2) = toned(&x, hp, 70.0, HEAD, &args).unwrap();
+            assert_eq!(g1, g2);
+            // at 1 the tone stage as it was; at HEAD the strike keeps what the stage's curve took off it
+            assert_eq!(full, colour_hp(&x, hp, 70.0, 1.0, &args).unwrap().0);
+            let kept = crest(&head) - crest(&full);
+            assert!(kept > 2.0, "HP {hp}: the strike {kept} dB stronger over its ring");
+            assert!(crest(&head) < crest(&x) + 0.5, "HP {hp}");
+        }
     }
 }

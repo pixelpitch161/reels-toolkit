@@ -3,10 +3,13 @@
 //! layered beds over the Studio themes' [frame](super::fresh): the Classic one a plain cut of the Composed one, with
 //! no story cues.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CLAP, CRASH, Cue, HAT, KICK, Layer, LayerKind, SHAKER, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 use bf_sound::traits::Bed;
+use bf_sound::voice::engine2::play::Register;
 
 use super::balkan_fire::layers::{layer, riser, scaled, seed_of};
 use super::fresh::{self, ROOM};
@@ -20,7 +23,11 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[
+        crate::themes::band::CONTRABASS,
+        crate::themes::band::ACOUSTIC,
+        crate::themes::band::ACCORDION,
+    ],
     own_voice: super::no_own_voice,
     classic: |_| classic(),
     composed: Some(|_, c, s| composed(c, s)),
@@ -169,6 +176,10 @@ pub static GROOVE: Groove = Groove {
     ],
     mix: &[("bass", -0.5), ("guitar", 5.5), ("perc", 1.0)],
     lows: &["bass"],
+    room: Some(BandRoom {
+        home: band::STREET,
+        buses: &["bass", "guitar", "accordion"],
+    }),
     ..STRAIGHT
 };
 
@@ -190,6 +201,33 @@ pub const PLAIN: ArrangementTable = fresh::plain(
         ("riser", 1),
     ],
 );
+
+/// The bass layer through the contrabass's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::CONTRABASS,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.45,
+    how: band::How::Plain,
+};
+
+/// The chords layer through the acoustic's voice under Composed (Voice Engine 2, stage 7).
+const E2_CHORDS: band::Part = band::Part {
+    voice: band::ACOUSTIC,
+    players: band::SOLO,
+    ring: 0.35,
+    level: 1.21,
+    how: band::How::Plain,
+};
+
+/// The accordion layer through the accordion's voice under Composed (Voice Engine 2, stage 7).
+const E2_ACCORDION: band::Part = band::Part {
+    voice: band::ACCORDION,
+    players: band::SOLO,
+    ring: 0.12,
+    level: 1.0,
+    how: band::How::Reeds(Register::Musette),
+};
 
 /// The layers.
 pub fn layers() -> Vec<Layer> {
@@ -226,7 +264,11 @@ pub fn layers() -> Vec<Layer> {
             "bass",
             LayerKind::Bass,
             "bass",
-            |_, m, d, v| super::balkan_fire::upright(m, d.min(0.45), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_BASS, &[m], d.min(0.45), v, || {
+                    super::balkan_fire::upright(m, d.min(0.45), v)
+                })
+            },
             0.6,
             0.0,
             (38, 50),
@@ -235,11 +277,13 @@ pub fn layers() -> Vec<Layer> {
             "chords",
             LayerKind::Comp,
             "guitar",
-            |_, m, d, v| {
-                scaled(
-                    super::bossa_noir::pluck(m, d.clamp(0.1, 0.25), i64::from(m % 4), 0.7, 0.993),
-                    v,
-                )
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_CHORDS, &[m], d.clamp(0.1, 0.25), v, || {
+                    scaled(
+                        super::bossa_noir::pluck(m, d.clamp(0.1, 0.25), i64::from(m % 4), 0.7, 0.993),
+                        v,
+                    )
+                })
             },
             0.2,
             -0.3,
@@ -249,11 +293,20 @@ pub fn layers() -> Vec<Layer> {
             "accordion",
             LayerKind::Arp,
             "accordion",
-            |_, m, d, v| {
-                scaled(
-                    super::balkan_fire::reed(&[m], d.clamp(0.1, 0.3), 0.01, 0.06, 2600.0, super::balkan_fire::MUSETTE),
-                    v,
-                )
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_ACCORDION, &[m], d.clamp(0.1, 0.3), v, || {
+                    scaled(
+                        super::balkan_fire::reed(
+                            &[m],
+                            d.clamp(0.1, 0.3),
+                            0.01,
+                            0.06,
+                            2600.0,
+                            super::balkan_fire::MUSETTE,
+                        ),
+                        v,
+                    )
+                })
             },
             0.1,
             0.25,

@@ -9,10 +9,12 @@
 
 use bf_core::harmony::HarmonyError;
 use bf_core::py::{self, py_max, round_nd};
+use bf_sound::SRF;
 use bf_sound::mix::{Mix, Sig};
 use bf_sound::music::{MusicCtx, MusicError, Samples, Thinner, event_is_str};
 use bf_sound::synth;
 use bf_sound::traits::{Bed, Played, Sound};
+use bf_sound::voice::engine2::play::{Bend, Play, Technique};
 
 use super::{state, voice};
 
@@ -68,6 +70,61 @@ impl BassSaxSound {
             round_nd(vel, 1),
         )?;
         Ok(x.to_vec())
+    }
+
+    /// A slap-tongue pop (`voice::slap`). Under the Composed arrangement the built bass sax's slap tongue (Voice
+    /// Engine 2, Bx1), as long as the kit's and at its level; under Classic the kit's, to the sample.
+    fn slap(&self, ctx: &MusicCtx, m: f64, vel: f64, seed: u64) -> Result<Vec<f64>, MusicError> {
+        let old = voice::slap(m, vel, seed);
+        let play = Play {
+            technique: Technique::Slap,
+            ..Play::plain(m, 0.07, round_nd(vel.clamp(0.0, 1.2), 2))
+        };
+        self.built(ctx, &play, old)
+    }
+
+    /// A growled honk starting `bend` semitones off and sliding onto the note over `over` seconds (`voice::honk`).
+    /// Under the Composed arrangement the built bass sax's growl, accented, scooped the same way, as long as the kit's
+    /// and at its level; under Classic the kit's.
+    #[allow(clippy::too_many_arguments)] // the kit's call, and the context
+    fn honk(
+        &self,
+        ctx: &MusicCtx,
+        m: f64,
+        dur: f64,
+        vel: f64,
+        bend: f64,
+        over: f64,
+        seed: u64,
+    ) -> Result<Vec<f64>, MusicError> {
+        let old = voice::honk(m, dur, vel, bend, over, seed);
+        let play = Play {
+            technique: Technique::Growl,
+            accent: 0.6,
+            scoop: (over > 0.0 && bend != 0.0).then(|| Bend {
+                cents: round_nd(100.0 * bend, 1),
+                at: 0.0,
+                over: round_nd(over, 3),
+            }),
+            ..Play::plain(m, round_nd(dur.max(0.0), 3), round_nd(vel.clamp(0.0, 1.2), 2))
+        };
+        self.built(ctx, &play, old)
+    }
+
+    /// `play` on the built instrument under Composed, `old`'s length and its first quarter second's level; `old`
+    /// itself under Classic.
+    fn built(&self, ctx: &MusicCtx, play: &Play, old: Vec<f64>) -> Result<Vec<f64>, MusicError> {
+        let head = old.len().min((0.25 * SRF) as usize);
+        let rms = (old[..head].iter().map(|v| v * v).sum::<f64>() / head.max(1) as f64).sqrt();
+        if old.len() < 8 || rms <= 0.0 || !rms.is_finite() {
+            return Ok(old);
+        }
+        let pp = &ctx.cfg[self.k].pp;
+        let cap = old.len() as f64 / SRF;
+        match crate::fighters::clarinet::sound::built_reed(ctx, pp, play, cap, Some((0.25, rms)))? {
+            Some(x) => Ok(x.to_vec()),
+            None => Ok(old),
+        }
     }
 
     /// `m` moved by octaves into `lo..=hi`.
@@ -130,12 +187,12 @@ impl Sound for BassSaxSound {
         let r = self.root(ctx, 0.0)?;
         mix.place(
             &bus,
-            &Sig::Mono(voice::honk(f64::from(r), 0.9, 1.0, -3.0, 0.12, 3)),
+            &Sig::Mono(self.honk(ctx, f64::from(r), 0.9, 1.0, -3.0, 0.12, 3)?),
             t,
             0.40,
             pan,
         );
-        mix.place(&bus, &Sig::Mono(voice::slap(f64::from(r), 1.0, 5)), t, 0.30, pan);
+        mix.place(&bus, &Sig::Mono(self.slap(ctx, f64::from(r), 1.0, 5)?), t, 0.30, pan);
         mix.place(&bus, &Sig::Mono(synth::chime(f64::from(r + 36), 0.5)), t, 0.07, pan);
         Ok(())
     }
@@ -148,7 +205,7 @@ impl Sound for BassSaxSound {
         for (j, (tc, _)) in grid.count.iter().take(3).enumerate() {
             mix.place(
                 &bus,
-                &Sig::Mono(voice::slap(f64::from(r + 12), 0.9, 7 + j as u64)),
+                &Sig::Mono(self.slap(ctx, f64::from(r + 12), 0.9, 7 + j as u64)?),
                 *tc,
                 0.30,
                 pan,
@@ -213,7 +270,7 @@ impl Sound for BassSaxSound {
                     let n = e.f(4) as i64;
                     let m = pop_note(self.root(ctx, tq)?, n);
                     let g = 0.24 + 0.02 * (n.min(6) as f64);
-                    mix.place(&bus, &Sig::Mono(voice::slap(f64::from(m), 0.9, seed)), e.t, g, pan);
+                    mix.place(&bus, &Sig::Mono(self.slap(ctx, f64::from(m), 0.9, seed)?), e.t, g, pan);
                     mix.place("fx", &Sig::Mono(synth::chime(f64::from(m + 24), 0.22)), e.t, 0.07, pan);
                 }
                 // a chain earned another pad: two bells up
@@ -239,7 +296,7 @@ impl Sound for BassSaxSound {
                     let r = self.root(ctx, tq)?;
                     mix.place(
                         &bus,
-                        &Sig::Mono(voice::honk(f64::from(r + 12), 0.16, 1.0, -2.0, 0.05, seed)),
+                        &Sig::Mono(self.honk(ctx, f64::from(r + 12), 0.16, 1.0, -2.0, 0.05, seed)?),
                         e.t,
                         0.34,
                         pan,
@@ -280,7 +337,7 @@ impl Sound for BassSaxSound {
                     let r = self.root(ctx, tq)?;
                     mix.place(
                         &bus,
-                        &Sig::Mono(voice::honk(f64::from(r + 12), dur, 1.0, 5.0, dur, seed)),
+                        &Sig::Mono(self.honk(ctx, f64::from(r + 12), dur, 1.0, 5.0, dur, seed)?),
                         e.t,
                         0.36,
                         pan,
@@ -321,7 +378,7 @@ impl Sound for BassSaxSound {
             let m = m0 - 5 * j as i32;
             mix.place(
                 &bus,
-                &Sig::Mono(voice::slap(f64::from(m), 0.8, 31 + u64::from(j))),
+                &Sig::Mono(self.slap(ctx, f64::from(m), 0.8, 31 + u64::from(j))?),
                 t0 + 0.13 * f64::from(j),
                 0.26,
                 pan,
@@ -338,7 +395,7 @@ impl Sound for BassSaxSound {
         mix.place("solo", &Sig::Mono(self.note(ctx, r, 4.0, 1.0)?), tw, 0.42, 0.0);
         mix.place(
             "solo",
-            &Sig::Mono(voice::honk(f64::from(r + 7), 8.0 * s16, 1.0, -2.0, 0.08, 43)),
+            &Sig::Mono(self.honk(ctx, f64::from(r + 7), 8.0 * s16, 1.0, -2.0, 0.08, 43)?),
             tw + 4.0 * s16,
             0.36,
             0.0,

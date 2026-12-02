@@ -5,6 +5,8 @@
 //! plucked as a bass. The fight skanks over driving eighth-note bass; a desperation move leaves the skank and a held
 //! root; the final exchange is everything flat out.
 
+use crate::themes::band;
+use bf_sound::polish::BandRoom;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -97,7 +99,20 @@ pub static GROOVE: Groove = Groove {
     ],
     mix: &[("skank", 2.5), ("bubble", 2.0), ("kit", -1.0)],
     lows: &["ropes"],
+    room: Some(BandRoom {
+        home: band::GARAGE,
+        buses: &["ropes", "skank", "bubble"],
+    }),
     ..STRAIGHT
+};
+
+/// The skank through the electric's voice, choked, under Composed (Voice Engine 2, stage 7).
+const E2_SKANK: band::Part = band::Part {
+    voice: band::ELECTRIC,
+    players: band::SOLO,
+    ring: 0.03,
+    level: 1.64,
+    how: band::How::Choked,
 };
 
 /// The layers.
@@ -122,7 +137,11 @@ pub fn layers() -> Vec<Layer> {
         })
     });
     let bass = sound(|_, m, dur| Ok(rope_pluck(m, dur.clamp(0.2, 0.6), 1.0, 7)));
-    let up = sound(|_, m, _| Ok(skank(&[m], 1.0, m.unsigned_abs().into())));
+    let up = band::instrument(|ctx, m, _, v| {
+        band::play(ctx, &E2_SKANK, &[m], 0.07, v, || {
+            band::times(skank(&[m], 1.0, m.unsigned_abs().into()), v)
+        })
+    });
     let org = sound(|_, m, dur| Ok(organ(&[m], dur, 1.0)));
     vec![
         layer("kit", LayerKind::Drums, kit, "kit", 1.0, 0.0, (0, 0)),

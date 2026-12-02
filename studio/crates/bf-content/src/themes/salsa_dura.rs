@@ -3,8 +3,10 @@
 //! layered beds over the Studio themes' [frame](super::fresh): the Classic one a plain cut of the Composed one, with
 //! no story cues.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CLAP, CRASH, Cue, HAT, KICK, Layer, LayerKind, SHAKER, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 use bf_sound::traits::Bed;
 
@@ -20,7 +22,11 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[
+        crate::themes::band::CONTRABASS,
+        crate::themes::band::PIANO,
+        crate::themes::band::TROMBONE,
+    ],
     own_voice: super::no_own_voice,
     classic: |_| classic(),
     composed: Some(|_, c, s| composed(c, s)),
@@ -162,6 +168,10 @@ pub static GROOVE: Groove = Groove {
     ],
     mix: &[("bass", -2.5), ("bones", 4.5), ("perc", 5.0)],
     lows: &["bass"],
+    room: Some(BandRoom {
+        home: band::DANCE_HALL,
+        buses: &["bass", "piano", "bones"],
+    }),
     ..STRAIGHT
 };
 
@@ -177,6 +187,33 @@ pub const PLAIN: ArrangementTable = fresh::plain(
         ("riser", 1),
     ],
 );
+
+/// The bass layer through the contrabass's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::CONTRABASS,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.66,
+    how: band::How::Plain,
+};
+
+/// The montuno layer through the piano's voice under Composed (Voice Engine 2, stage 7).
+const E2_MONTUNO: band::Part = band::Part {
+    voice: band::PIANO,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.0,
+    how: band::How::Plain,
+};
+
+/// The chords layer through the trombone's voice under Composed (Voice Engine 2, stage 7).
+const E2_CHORDS: band::Part = band::Part {
+    voice: band::TROMBONE,
+    players: band::BRASS,
+    ring: 0.15,
+    level: 1.13,
+    how: band::How::Plain,
+};
 
 /// The layers.
 pub fn layers() -> Vec<Layer> {
@@ -213,7 +250,11 @@ pub fn layers() -> Vec<Layer> {
             "bass",
             LayerKind::Bass,
             "bass",
-            |_, m, d, v| super::noir_jazz::upright(m, d.min(0.45), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_BASS, &[m], d.min(0.45), v, || {
+                    super::noir_jazz::upright(m, d.min(0.45), v)
+                })
+            },
             0.6,
             0.0,
             (33, 45),
@@ -222,7 +263,11 @@ pub fn layers() -> Vec<Layer> {
             "montuno",
             LayerKind::Arp,
             "piano",
-            |_, m, d, v| super::fresh::voices::piano(m, d.clamp(0.08, 0.2), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_MONTUNO, &[m], d.clamp(0.08, 0.2), v, || {
+                    super::fresh::voices::piano(m, d.clamp(0.08, 0.2), v)
+                })
+            },
             0.22,
             -0.15,
             (60, 76),
@@ -231,11 +276,13 @@ pub fn layers() -> Vec<Layer> {
             "chords",
             LayerKind::Comp,
             "bones",
-            |_, m, d, v| {
-                scaled(
-                    super::villain_march::brass(&[m], d.clamp(0.12, 0.3), 0.01, 2000.0, 1.2),
-                    v,
-                )
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_CHORDS, &[m], d.clamp(0.12, 0.3), v, || {
+                    scaled(
+                        super::villain_march::brass(&[m], d.clamp(0.12, 0.3), 0.01, 2000.0, 1.2),
+                        v,
+                    )
+                })
             },
             0.16,
             0.2,

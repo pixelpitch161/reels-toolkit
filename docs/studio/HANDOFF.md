@@ -215,11 +215,12 @@ holds files), then add the new folder's SHA-256s to `FROZEN` in `crates/bf-app/t
 - **Tests run on this PC, never in a cloud container** (the owner, Nov 23, 2026). A thread that works on this PC
   (Remote Control) runs its tests here as above. A thread in a cloud container builds and tests nothing there: it
   pushes, and names the tests it needs in its last commit's message, one line each, `PC-Tests: -p bf-sim --test
-  violin_quick` (what follows `cargo test --release --locked` in `studio/`). The `pc-tests` workflow runs them on
-  this PC's runner, with the reference cache and DirectX 12, so bf-harness and the interface tests run too; the
-  result is on that run's page (Actions, `pc-tests`). The same rules choose the tests: only what changed, none for a
-  small change. Every push that touches `studio/` also runs the `studio` checks on this PC. Setup, the switch
-  (`BF_PC_RUNNER`) and fixes: `tools/pc-runner/README.md`. The runner keeps its own build folder in
+  violin_quick` (what follows `cargo test --release --locked` in `studio/`), at most 10 lines; one line can name
+  several test files (`-p bf-harness --test a --test b`) or filters (`--lib -- music:: polish`). The `pc-tests`
+  workflow runs them on this PC's runner, with the reference cache and DirectX 12, so bf-harness and the interface
+  tests run too; the result is on that run's page (Actions, `pc-tests`). The same rules choose the tests: only what
+  changed, none for a small change. Every push that touches `studio/` also runs the `studio` checks on this PC.
+  Setup, the switch (`BF_PC_RUNNER`) and fixes: `tools/pc-runner/README.md`. The runner keeps its own build folder in
   `F:\bf-runner\target` (30 to 95 GB), which counts toward the 150 GB to keep free on F:.
 - The reference Python (`.studio-tools\py313`) only for the exact route below.
 - **Nothing under `projects/`, `reelkit/` or `series/` is ever edited.** `git status --short projects reelkit series`
@@ -276,6 +277,84 @@ can show at once; the 4 s gap between names counts per fighter).
   draws contact sheets of the frames round each kind of event. `fights/dev/bold_<slug>.toml` (against the target
   dummy) and `bold_<slug>_low.toml` (against a real fighter with the odds against it, for the low-HP move) exist
   for every fighter.
+
+## Voice Engine 2 (realistic instruments, from Nov 26)
+
+Voice Engine 2 is the Studio's own instrument synthesizer. Since stage 1b each instrument family has its **own built
+engine**, modelled from how the instrument physically works and judged by ear, with real recordings as the reference
+for facts (the owner's rule, 2026-11-26): the piano is the struck-string engine (`strings.rs` with `board.rs`, the
+owner's pick P16), the organ the pipe engine (`pipes.rs`, O8); since stage 2 the acoustic, electric, bass guitar,
+ukulele and harp play the plucked-string engine (`plucked.rs`, the picks A6, E2, B3, U6, H3), with a wooden body
+(`body.rs`) for the acoustic, the ukulele and the harp and an amp and cabinet (`amp.rs`, through the voice's
+`Space.amp`, playing on the fighter's whole bus in the Composed polish) for the electric and the bass; since stage 3
+the violin, viola, cello, contrabass and octobass play the bowed-string engine (`bowed.rs`, the picks Vn3, Va3, Vc1,
+Cb1, Oc2: a string held by a bow's friction, its twist, the player's ear, the body; plucks as the string's modes); since
+stage 4 the saxophones, clarinets, oboe, bassoons, bagpipes and accordion play the reed engine (`reed.rs`, the picks
+Ss2, As2, Ts2, Bs2, Cl1, Bc1, Cc1, Ob1, Bn1, Cf2, Bp1, Ac1: a reed valve on a bore of tuned resonances, the register
+vent, the player's tuning and ear; the accordion's free reeds; the bagpipe's grace notes and held drones);
+since stage 5 the trumpet, cornet, flugelhorn, horn, mellophone, trombone, euphonium, tuba and sousaphone play the brass
+engine (`brass.rs`, the picks Tp1, Co1, Fh1, Hn1, Me1, Tb1, Eu1, Tu1, Su1: the lips a mass on a spring against the
+horn's resonances, the blare of the bore, the player's ear made offline into `brass_tune.rs`, mutes and the hand) and
+the flute and piccolo the flute engine (`flute.rs`, Fl1, Pc1: an air jet driving the tube); since stage 6a the
+marimba plays the struck-body engine (`struck.rs`: a bar's modes struck by a mallet on a nonlinear spring, its
+tube; since stage 6e the pick Mc of the marimba round 2: the real bar's longer ring and overtones, the wood's knock,
+every stroke its own, and the part's notes into its tone stage at 0.35 of their level, unsqueezed); since stage 6f the
+three newest fighters join their families' engines, built here without a listening round and waiting for the owner's
+pick by ear: the ophicleide (Op1, a keyed brass cone: keys over big side holes, a note through an open key a little
+brighter, key clicks) and the baritone horn (Bh1, between the trombone and the euphonium) on the brass engine, the bass
+sax (Bx1, under the bari) on the reed engine. The snare drum, the bass drum, the DRUMS kit and the timpani keep the
+sound they have today: Aedan
+heard every built drum (rounds 1 to 3, the ports of Bd3, Sn8 and Dk8) as worse than today's (2026-12-01). Since
+stage 6d they play every technique on that same sound (`synth_drums.rs`: today's strokes at any sample rate, each
+technique built from their parts, a hi-hat and a ride in the kit's own style); a voice names them with
+`Voice::techniques`, not `Voice::engine2`, so their fights and every plain note stay today's, byte for byte, and only a
+note the composition system asks some other way (`MusicCtx::note_played`, Composed) plays them. Every
+instrument plays all its techniques (pedals, harmonics, stops, swell box, picks, slaps, palm mutes, bends...), and
+the engines run one note at a time at any sample rate (a plugin could use them later). Stage 1's **recipe** engine (overtones measured from recordings) is kept but played by no fighter. It all
+plays only under the Composed arrangement; Classic is untouched, byte for byte. The families follow one stage at a
+time, each with its own engine and voice lab, stopping at a listening page for the owner's review
+(`docs/studio/2026-11-26-voice-engine-2-design.md`, "Revision: built engines").
+
+- **Where:** the engines in `bf-sound/src/voice/engine2/` (`strings.rs`, `board.rs`, `pipes.rs`, `plucked.rs`, `bowed.rs`,
+  `reed.rs`, `brass.rs` with `brass_tune.rs`, `flute.rs`, `struck.rs`, `synth_drums.rs`, `body.rs`, `amp.rs`,
+  `eq.rs`; `play.rs` for how a note is played; `space.rs` for width and an instrument's own room; the kept recipe
+  engine's format, player and parts); each fighter's instrument in `bf-content/src/fighters/<slug>/voice.rs`
+  (`ENGINE2`, built with `Instrument::built`; `RECIPE` the kept recipe voice; the four drums' `TECHNIQUES` instead);
+  parts ask for notes with `MusicCtx::note_played`. The built voices' yardstick is `bf-harness/tests/engine2_built.rs` (the listening riffs against the real instruments' octave
+  bands and the owner's picks as built); each technique has its own unit test beside its engine. The recordings
+  tool is `cargo run --release -p bf-harness --example recipes -- <fetch|study|measure|check|reference|sets>`, the
+  measuring `bf-harness/src/e2measure.rs`.
+- **The licence rule:** a shipped recipe is measured only from CC0 or "free for any use" recordings. CC BY and
+  CC BY-SA sets may be studied (general facts about the instrument), never shipped from; non-commercial and
+  all-rights-reserved sets are not used at all. Every set is listed in `docs/studio/voice-engine-2-sources.md`.
+  Recordings are never committed (they live in the git-ignored `studio/reference/.cache/`).
+- **Adding a family** (a later stage): `recipes fetch` and `recipes study` its sets (PC-only sets by Remote
+  Control) and write its sheet in `docs/studio/voice-engine-2-instruments.md` (working parts, every technique, the
+  spread across the sources, the published acoustics); sketch its engine from its parts in a voice lab and let the
+  owner pick by ear (rounds of named variants); port the pick into `engine2/` (one sample or one short block at a
+  time, the sample rate passed in, never a fixed 48 kHz) with a test per technique; give the fighter its `ENGINE2`
+  (`Instrument::built`) and add it to `engine2_built.rs`; then `ballfight levels <fights> --write
+  crates/bf-content/src/levels_table.rs` for its row, and the speed check (at most 25% slower than before on its
+  fights).
+- **Playing:** `docs/studio/voice-engine-2-playing.md` lists what a note can ask for (accent, swell, pedals, mute,
+  technique, stops, swell box, chord size...) and each instrument's techniques, for the owner's composition system.
+- **The band (stage 7):** each theme's real band instruments (basses, pianos, strings, brass, guitars, accordions,
+  and a theme's clarinet, sax or flute) play the fighters' Voice Engine 2 voices under Composed, through
+  `bf-content/src/themes/band.rs` (`band::play`: the same notes at the same times and strengths; sections as three
+  players; a measured level per layer so each bus keeps today's loudness). Drums and percussion, synth-genre themes,
+  tonewheel and combo organs and instruments with no fighter keep today's sound. A theme's groove names its band's
+  light room (`Groove::room`: club, dance hall, concert hall, stadium, street, rock room, church; one `band_room` bus)
+  and its rigs (`Groove::rigs`: a rock band's guitar and bass through the fighters' amps). The survey of every theme
+  is in `docs/studio/voice-engine-2-instruments.md`, "The band (stage 7)". A new theme plays a real instrument the
+  same way: list the voice in `Theme::voices`, wrap the layer's sound in `band::play` with a `band::Part`, and measure
+  its level against the synth it replaces.
+- **The review (stage 8, Dec 2):** every built voice and the drums' techniques were measured for clicks, clipping,
+  aliasing, tuning, copies and dead techniques. Six faults were fixed (plucked repeats that were exact copies, the
+  pulled plucks' and the plain bagpipe note's start clicks, an unsettled reed fingering 76 cents sharp, the flutes'
+  soft tongue doing nothing); every approved riff stays within 0.12 dB. Four deeper faults are left for model work
+  (the oboe's top notes silent, the octobass's lowest notes and the viola's soft open C out of tune, one loud
+  contrabassoon note flat), and the taste list waits on the owner's ear: `voice-engine-2-instruments.md`, "Stage 8:
+  the review", and the page "Every Voice, Reviewed".
 
 ## How to add a fighter
 

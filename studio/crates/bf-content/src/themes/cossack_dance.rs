@@ -3,8 +3,10 @@
 //! layered beds over the Studio themes' [frame](super::fresh): the Classic one a plain cut of the Composed one, with
 //! no story cues.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CRASH, Cue, HAT, KICK, Layer, LayerKind, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 use bf_sound::traits::Bed;
 
@@ -20,7 +22,11 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[
+        crate::themes::band::TUBA,
+        crate::themes::band::ACCORDION,
+        crate::themes::band::VIOLIN,
+    ],
     own_voice: super::no_own_voice,
     classic: |_| classic(),
     composed: Some(|_, c, s| composed(c, s)),
@@ -171,7 +177,38 @@ pub static GROOVE: Groove = Groove {
     ],
     mix: &[("balalaika", -0.5), ("bayan", 2.0), ("brass", 3.5), ("drums", -2.5)],
     lows: &["brass"],
+    room: Some(BandRoom {
+        home: band::DANCE_HALL,
+        buses: &["brass", "bayan", "balalaika", "violin"],
+    }),
     ..STRAIGHT
+};
+
+/// The bass layer through the tuba's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::TUBA,
+    players: band::SOLO,
+    ring: 0.12,
+    level: 1.22,
+    how: band::How::Plain,
+};
+
+/// The chords layer through the accordion's voice under Composed (Voice Engine 2, stage 7).
+const E2_CHORDS: band::Part = band::Part {
+    voice: band::ACCORDION,
+    players: band::SOLO,
+    ring: 0.12,
+    level: 1.0,
+    how: band::How::Plain,
+};
+
+/// The violin layer through the violin's voice under Composed (Voice Engine 2, stage 7).
+const E2_VIOLIN: band::Part = band::Part {
+    voice: band::VIOLIN,
+    players: band::SOLO,
+    ring: 0.25,
+    level: 1.0,
+    how: band::How::Plain,
 };
 
 /// The layers.
@@ -196,11 +233,13 @@ pub fn layers() -> Vec<Layer> {
             "bass",
             LayerKind::Bass,
             "brass",
-            |_, m, d, v| {
-                scaled(
-                    super::villain_march::brass(&[m], d.clamp(0.12, 0.3), 0.01, 900.0, 0.7),
-                    v,
-                )
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_BASS, &[m], d.clamp(0.12, 0.3), v, || {
+                    scaled(
+                        super::villain_march::brass(&[m], d.clamp(0.12, 0.3), 0.01, 900.0, 0.7),
+                        v,
+                    )
+                })
             },
             0.35,
             0.0,
@@ -210,11 +249,13 @@ pub fn layers() -> Vec<Layer> {
             "chords",
             LayerKind::Comp,
             "bayan",
-            |_, m, d, v| {
-                scaled(
-                    super::balkan_fire::reed(&[m], d.clamp(0.1, 0.25), 0.005, 0.05, 2000.0, 0.0),
-                    v,
-                )
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_CHORDS, &[m], d.clamp(0.1, 0.25), v, || {
+                    scaled(
+                        super::balkan_fire::reed(&[m], d.clamp(0.1, 0.25), 0.005, 0.05, 2000.0, 0.0),
+                        v,
+                    )
+                })
             },
             0.15,
             -0.2,
@@ -238,7 +279,11 @@ pub fn layers() -> Vec<Layer> {
             "violin",
             LayerKind::Pad,
             "violin",
-            |_, m, d, v| scaled(super::baroque_storm::strng(m, d.min(1.5), 2600.0, 0.006, 0.05), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_VIOLIN, &[m], d.min(1.5), v, || {
+                    scaled(super::baroque_storm::strng(m, d.min(1.5), 2600.0, 0.006, 0.05), v)
+                })
+            },
             0.07,
             0.1,
             (64, 76),

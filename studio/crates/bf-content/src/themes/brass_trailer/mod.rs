@@ -48,7 +48,7 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &OPTIONS,
-    voices: &[],
+    voices: &[crate::themes::band::CELLO, crate::themes::band::VIOLIN],
     own_voice: super::no_own_voice,
     classic,
     composed: Some(|o, c, s| Ok(Box::new(layers::composed(o, c, s)?))),

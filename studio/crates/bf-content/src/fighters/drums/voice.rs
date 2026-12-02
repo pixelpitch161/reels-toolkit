@@ -9,6 +9,9 @@
 use bf_core::dmath::{self, PI};
 use bf_sound::SRF;
 use bf_sound::synth;
+use bf_sound::voice::engine2::space::Space;
+use bf_sound::voice::engine2::synth_drums::SynthDrum;
+use bf_sound::voice::engine2::{Instrument, Parts};
 use bf_sound::voice::real::Rework;
 use bf_sound::voice::{PpNoise, Voice};
 
@@ -28,6 +31,20 @@ pub const REWORK: Rework = Rework {
     keep_shape: false,
     tail: &[],
 };
+
+/// DRUMS's techniques on today's sound (Voice Engine 2, stage 6d): every way of playing a note its sheet has,
+/// built on this voice's own strokes, for the composition system ([`Voice::techniques`]). A plain note through it
+/// is this voice's note exactly; the fights, and every plain note, keep the voice itself.
+pub static TECHNIQUES: Instrument = Instrument::built(
+    "DRUMS",
+    Parts::SynthDrum(SynthDrum::Kit),
+    Space {
+        width: 0.0,
+        tilt: 0.0,
+        home: None,
+        amp: None,
+    },
+);
 
 /// DRUMS's Pixel Pitch voice.
 #[derive(Clone, Copy, Debug, Default)]
@@ -142,6 +159,10 @@ impl Voice for DrumsVoice {
     fn name(&self) -> &str {
         "DRUMS"
     }
+
+    fn techniques(&self) -> Option<&'static Instrument> {
+        Some(&TECHNIQUES)
+    }
 }
 
 #[cfg(test)]
@@ -157,5 +178,28 @@ mod tests {
         }
         let mut a = PpNoise::start();
         assert_eq!(stroke(&mut a, 48.0, 1.0).len(), (0.35 * SRF) as usize);
+    }
+
+    #[test]
+    fn a_plain_note_through_the_techniques_is_the_voice() {
+        use bf_sound::voice::engine2::{self, play::Play};
+        let notes = [
+            (36.0, 0.9, 0.2),
+            (38.0, 0.6, 0.2),
+            (41.0, 1.0, 0.2),
+            (42.0, 0.8, 0.2),
+            (45.0, 0.5, 0.2),
+            (48.0, 0.7, 0.2),
+            (49.0, 0.9, 0.2),
+            (57.0, 0.9, 0.2),
+        ];
+        for (m, vel, dur) in notes {
+            let want = DrumsVoice.note(&mut PpNoise::start(), m, vel, dur);
+            let got = engine2::play(&TECHNIQUES, &Play::plain(m, dur, vel), 0.0, 0);
+            assert_eq!(got.len(), want.len(), "{m} {vel} {dur}");
+            let err = want.iter().zip(&got).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+            assert!(err < 1e-12, "{m} {vel} {dur}: {err}");
+        }
+        assert!(DrumsVoice.engine2().is_none() && DrumsVoice.techniques().is_some());
     }
 }

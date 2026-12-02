@@ -3,8 +3,10 @@
 //! layered beds over the Studio themes' [frame](super::fresh): the Classic one a plain cut of the Composed one, with
 //! no story cues.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CRASH, Cue, HAT, KICK, Layer, LayerKind, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 use bf_sound::traits::Bed;
 
@@ -20,7 +22,12 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[
+        crate::themes::band::CONTRABASS,
+        crate::themes::band::ALTO_SAX,
+        crate::themes::band::TROMBONE,
+        crate::themes::band::TRUMPET,
+    ],
     own_voice: super::no_own_voice,
     classic: |_| classic(),
     composed: Some(|_, c, s| composed(c, s)),
@@ -176,7 +183,47 @@ pub static GROOVE: Groove = Groove {
         ("trumpets", 3.0),
     ],
     lows: &["bass"],
+    room: Some(BandRoom {
+        home: band::DANCE_HALL,
+        buses: &["bass", "saxes", "brass", "trumpets"],
+    }),
     ..STRAIGHT
+};
+
+/// The bass layer through the contrabass's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::CONTRABASS,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.38,
+    how: band::How::Plain,
+};
+
+/// The saxes layer through the alto sax's voice under Composed (Voice Engine 2, stage 7).
+const E2_SAXES: band::Part = band::Part {
+    voice: band::ALTO_SAX,
+    players: band::REEDS,
+    ring: 0.2,
+    level: 0.948,
+    how: band::How::Plain,
+};
+
+/// The chords layer through the trombone's voice under Composed (Voice Engine 2, stage 7).
+const E2_CHORDS: band::Part = band::Part {
+    voice: band::TROMBONE,
+    players: band::BRASS,
+    ring: 0.15,
+    level: 0.909,
+    how: band::How::Plain,
+};
+
+/// The shouts layer through the trumpet's voice under Composed (Voice Engine 2, stage 7).
+const E2_SHOUTS: band::Part = band::Part {
+    voice: band::TRUMPET,
+    players: band::BRASS,
+    ring: 0.15,
+    level: 0.867,
+    how: band::How::Plain,
 };
 
 /// The layers.
@@ -201,7 +248,11 @@ pub fn layers() -> Vec<Layer> {
             "bass",
             LayerKind::Bass,
             "bass",
-            |_, m, d, v| super::noir_jazz::upright(m, d.min(0.45), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_BASS, &[m], d.min(0.45), v, || {
+                    super::noir_jazz::upright(m, d.min(0.45), v)
+                })
+            },
             0.6,
             0.0,
             (36, 48),
@@ -210,7 +261,11 @@ pub fn layers() -> Vec<Layer> {
             "saxes",
             LayerKind::Pad,
             "saxes",
-            |_, m, d, v| scaled(super::balkan_fire::reed(&[m], d.min(2.0), 0.03, 0.15, 1800.0, 0.0), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_SAXES, &[m], d.min(2.0), v, || {
+                    scaled(super::balkan_fire::reed(&[m], d.min(2.0), 0.03, 0.15, 1800.0, 0.0), v)
+                })
+            },
             0.08,
             -0.2,
             (55, 67),
@@ -219,11 +274,13 @@ pub fn layers() -> Vec<Layer> {
             "chords",
             LayerKind::Comp,
             "brass",
-            |_, m, d, v| {
-                scaled(
-                    super::villain_march::brass(&[m], d.clamp(0.12, 0.3), 0.01, 2600.0, 1.0),
-                    v,
-                )
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_CHORDS, &[m], d.clamp(0.12, 0.3), v, || {
+                    scaled(
+                        super::villain_march::brass(&[m], d.clamp(0.12, 0.3), 0.01, 2600.0, 1.0),
+                        v,
+                    )
+                })
             },
             0.14,
             0.2,
@@ -233,11 +290,13 @@ pub fn layers() -> Vec<Layer> {
             "shouts",
             LayerKind::Arp,
             "trumpets",
-            |_, m, d, v| {
-                scaled(
-                    super::villain_march::brass(&[m], d.clamp(0.1, 0.2), 0.008, 3600.0, 1.0),
-                    v,
-                )
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_SHOUTS, &[m], d.clamp(0.1, 0.2), v, || {
+                    scaled(
+                        super::villain_march::brass(&[m], d.clamp(0.1, 0.2), 0.008, 3600.0, 1.0),
+                        v,
+                    )
+                })
             },
             0.1,
             0.3,

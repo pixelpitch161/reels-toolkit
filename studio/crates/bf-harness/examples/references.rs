@@ -35,7 +35,7 @@ struct Reference {
 
 /// Each fighter's reference (S1's list: the instrument itself where FluidR3 has it, else its nearest relative), as
 /// (fighter, reference name). Turntables and synth have no real counterpart.
-const MAP: [(&str, &str); 40] = [
+const MAP: [(&str, &str); 43] = [
     ("ACCORDION", "accordion"),
     ("ACOUSTIC", "steel guitar"),
     ("ALTO SAX", "alto sax"),
@@ -76,6 +76,10 @@ const MAP: [(&str, &str); 40] = [
     ("UKULELE", "nylon guitar"),
     ("VIOLA", "viola"),
     ("VIOLIN", "violin"),
+    // stage 6f: FluidR3 has no ophicleide, baritone horn or bass sax; each is measured against its nearest relative
+    ("OPHICLEIDE", "tuba"),
+    ("BARITONE HORN", "trombone"),
+    ("BASS SAX", "bari sax"),
 ];
 
 /// The reference instruments and their General MIDI programs (0-based); the families each sax and brass voice is
@@ -708,7 +712,6 @@ fn rivals(fighter: &str) -> &'static [&'static str] {
     match fighter {
         "TUBA" | "SOUSAPHONE" | "EUPHONIUM" => &["trombone", "bari sax", "bassoon", "french horn"],
         "TROMBONE" => &["tuba", "bari sax", "french horn", "tenor sax"],
-        "OCTOBASS" | "CONTRABASS" => &["cello", "finger bass", "tuba"],
         "TIMPANI" => &["marimba", "finger bass", "tuba"],
         "PICCOLO" => &["flute", "oboe", "clarinet"],
         "FLUTE" => &["piccolo", "oboe", "clarinet", "soprano sax"],
@@ -720,19 +723,8 @@ fn rivals(fighter: &str) -> &'static [&'static str] {
         "CORNET" | "FLUGELHORN" => &["french horn", "trombone", "alto sax"],
         "HORN" => &["trombone", "trumpet", "alto sax", "bassoon"],
         "MELLOPHONE" => &["trumpet", "trombone", "alto sax"],
-        "VIOLIN" => &["viola", "cello", "french horn", "trumpet"],
-        "VIOLA" => &["violin", "cello", "french horn", "english horn"],
-        "CELLO" => &["viola", "contrabass", "french horn", "bassoon"],
         "BASSOON" | "CONTRABASSOON" => &["bari sax", "clarinet", "tuba", "french horn"],
-        "PIANO" => &["harp", "marimba", "nylon guitar", "steel guitar"],
-        "ORGAN" => &["accordion", "drawbar organ", "flute", "clarinet"],
         "ACCORDION" => &["church organ", "drawbar organ", "oboe", "bagpipe"],
-        "ACOUSTIC" => &["nylon guitar", "clean guitar", "harp", "piano"],
-        "ELECTRIC" => &["clean guitar", "steel guitar", "trumpet"],
-        "BASS GUITAR" => &["contrabass", "tuba", "cello"],
-        "UKULELE" => &["steel guitar", "harp", "marimba"],
-        "HARP" => &["piano", "nylon guitar", "marimba"],
-        "MARIMBA" => &["piano", "harp", "timpani"],
         _ => &[],
     }
 }

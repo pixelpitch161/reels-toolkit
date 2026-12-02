@@ -43,7 +43,7 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &["TUBA"],
+    voices: &["TUBA", crate::themes::band::ACOUSTIC],
     own_voice: super::no_own_voice,
     classic: |_| Ok(Box::new(HotJazzClassic::new())),
     composed: Some(|o, c, s| Ok(Box::new(layers::composed(o, c, s)?))),

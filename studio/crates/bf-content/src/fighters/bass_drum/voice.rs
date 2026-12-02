@@ -18,6 +18,9 @@ use bf_core::dmath::{self, PI};
 use bf_core::py;
 use bf_core::rng::Generator;
 use bf_sound::dsp;
+use bf_sound::voice::engine2::space::Space;
+use bf_sound::voice::engine2::synth_drums::SynthDrum;
+use bf_sound::voice::engine2::{Instrument, Parts};
 use bf_sound::voice::pp::{self, SRF};
 use bf_sound::voice::real::Rework;
 use bf_sound::voice::{PpNoise, Voice};
@@ -49,6 +52,20 @@ pub const REWORK: Rework = Rework {
     tail: &[],
 };
 
+/// BASS DRUM's techniques on today's sound (Voice Engine 2, stage 6d): every way of playing a note its sheet has,
+/// built on this voice's own strokes, for the composition system ([`Voice::techniques`]). A plain note through it
+/// is this voice's note exactly; the fights, and every plain note, keep the voice itself.
+pub static TECHNIQUES: Instrument = Instrument::built(
+    "BASS DRUM",
+    Parts::SynthDrum(SynthDrum::BassDrum),
+    Space {
+        width: 0.0,
+        tilt: 0.0,
+        home: None,
+        amp: None,
+    },
+);
+
 /// BASS DRUM's Pixel Pitch voice.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BassDrumVoice;
@@ -68,6 +85,10 @@ impl Voice for BassDrumVoice {
 
     fn name(&self) -> &str {
         "BASS DRUM"
+    }
+
+    fn techniques(&self) -> Option<&'static Instrument> {
+        Some(&TECHNIQUES)
     }
 
     /// A finite held length a roll has room for: a roll's length is `int((dur + 1.4) * SR)` samples and its strokes
@@ -226,5 +247,25 @@ mod tests {
             (BassDrumVoice.register(), BassDrumVoice.name()),
             (REGISTER, "BASS DRUM")
         );
+    }
+
+    #[test]
+    fn a_plain_note_through_the_techniques_is_the_voice() {
+        use bf_sound::voice::engine2::{self, play::Play};
+        let notes = [
+            (38.0, 0.7, 0.2),
+            (28.0, 0.89, 0.02),
+            (50.0, 0.95, 0.2),
+            (14.0, 0.8, 1.0),
+            (45.0, 0.3, 1.2),
+        ];
+        for (m, vel, dur) in notes {
+            let want = BassDrumVoice.note(&mut PpNoise::start(), m, vel, dur);
+            let got = engine2::play(&TECHNIQUES, &Play::plain(m, dur, vel), 0.0, 0);
+            assert_eq!(got.len(), want.len(), "{m} {vel} {dur}");
+            let err = want.iter().zip(&got).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+            assert!(err < 1e-12, "{m} {vel} {dur}: {err}");
+        }
+        assert!(BassDrumVoice.engine2().is_none() && BassDrumVoice.techniques().is_some());
     }
 }

@@ -32,7 +32,7 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[crate::themes::band::ELECTRIC],
     own_voice: super::no_own_voice,
     classic: |_| Ok(Box::new(SkaPunkClassic::new())),
     composed: Some(layers::composed),

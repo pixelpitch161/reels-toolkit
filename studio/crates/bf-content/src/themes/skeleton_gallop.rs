@@ -3,8 +3,10 @@
 //! layered beds over the Studio themes' [frame](super::fresh): the Classic one a plain cut of the Composed one, with
 //! no story cues.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CRASH, Cue, HAT, KICK, Layer, LayerKind, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::traits::Bed;
 
 use super::balkan_fire::layers::{layer, riser, scaled, seed_of};
@@ -19,7 +21,7 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[crate::themes::band::BASS_CLARINET, crate::themes::band::VIOLIN],
     own_voice: super::no_own_voice,
     classic: |_| classic(),
     composed: Some(|_, c, s| composed(c, s)),
@@ -153,7 +155,29 @@ pub static GROOVE: Groove = Groove {
         },
     ],
     mix: &[("bones", 3.0), ("xylo", -1.5)],
+    room: Some(BandRoom {
+        home: band::HALL,
+        buses: &["reed", "pizz", "xylo"],
+    }),
     ..STRAIGHT
+};
+
+/// The bass layer through the bass clarinet's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::BASS_CLARINET,
+    players: band::SOLO,
+    ring: 0.15,
+    level: 1.09,
+    how: band::How::Plain,
+};
+
+/// The chords layer through the violin's voice under Composed (Voice Engine 2, stage 7).
+const E2_CHORDS: band::Part = band::Part {
+    voice: band::VIOLIN,
+    players: band::STRINGS,
+    ring: 0.3,
+    level: 1.46,
+    how: band::How::Pizzicato,
 };
 
 /// The layers.
@@ -178,7 +202,11 @@ pub fn layers() -> Vec<Layer> {
             "bass",
             LayerKind::Bass,
             "reed",
-            |_, m, d, v| scaled(super::dark_tango::reed(m, d.clamp(0.12, 0.4), 0.01, 0.5), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_BASS, &[m], d.clamp(0.12, 0.4), v, || {
+                    scaled(super::dark_tango::reed(m, d.clamp(0.12, 0.4), 0.01, 0.5), v)
+                })
+            },
             0.3,
             0.0,
             (34, 46),
@@ -187,7 +215,7 @@ pub fn layers() -> Vec<Layer> {
             "chords",
             LayerKind::Comp,
             "pizz",
-            |_, m, _, v| scaled(super::heist::pizz(&[m]), v),
+            |ctx, m, _, v| band::play(ctx, &E2_CHORDS, &[m], 0.15, v, || scaled(super::heist::pizz(&[m]), v)),
             0.22,
             -0.25,
             (55, 69),

@@ -26,6 +26,8 @@
 //! [`LayeredBed::with_groove`]: crate::music::layers::LayeredBed::with_groove
 
 use crate::music::layers::{Hit, LayerKind, MAX_DENSITY, pattern};
+use crate::polish::BandRoom;
+use crate::voice::engine2::space::Space;
 
 /// What a line plays: a drum, or a tone of the bar's chord as the layer voices it in its range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,6 +139,12 @@ pub struct Groove {
     /// M6: the band's buses whose lows a phone loses (a deep bass, a sub drum) and that get the overtones of M2
     /// (`polish::lows::treat`) in the Composed master.
     pub lows: &'static [&'static str],
+    /// Voice Engine 2, stage 7: the band's own light room under Composed (a club, a hall, a stadium), shared by the
+    /// buses it names (never the drums'), if the theme has one.
+    pub room: Option<BandRoom>,
+    /// Voice Engine 2, stage 7: a band bus's rig under Composed, as a Voice Engine 2 fighter's bus has it (a rock
+    /// band's electric guitar through its amp).
+    pub rigs: &'static [(&'static str, Space)],
 }
 
 /// A straight groove with the small human differences and nothing else: start a theme's groove from it.
@@ -149,6 +157,8 @@ pub const STRAIGHT: Groove = Groove {
     mix: &[],
     lift: &[],
     lows: &[],
+    room: None,
+    rigs: &[],
 };
 
 /// The most a groove may move one bus against another, in dB (M6).

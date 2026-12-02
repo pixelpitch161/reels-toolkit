@@ -6,6 +6,9 @@
 
 use bf_core::dmath::{self, PI};
 use bf_sound::synth;
+use bf_sound::voice::engine2::space::Space;
+use bf_sound::voice::engine2::synth_drums::SynthDrum;
+use bf_sound::voice::engine2::{Instrument, Parts};
 use bf_sound::voice::real::Rework;
 use bf_sound::voice::{PpNoise, Voice};
 
@@ -27,6 +30,20 @@ pub const REWORK: Rework = Rework {
     tail: &[],
 };
 
+/// TIMPANI's techniques on today's sound (Voice Engine 2, stage 6d): every way of playing a note its sheet has,
+/// built on this voice's own strokes, for the composition system ([`Voice::techniques`]). A plain note through it
+/// is this voice's note exactly; the fights, and every plain note, keep the voice itself.
+pub static TECHNIQUES: Instrument = Instrument::built(
+    "TIMPANI",
+    Parts::SynthDrum(SynthDrum::Timpani),
+    Space {
+        width: 0.0,
+        tilt: 0.0,
+        home: None,
+        amp: None,
+    },
+);
+
 /// TIMPANI's voice.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TimpaniVoice;
@@ -46,6 +63,10 @@ impl Voice for TimpaniVoice {
 
     fn name(&self) -> &str {
         "TIMPANI"
+    }
+
+    fn techniques(&self) -> Option<&'static Instrument> {
+        Some(&TECHNIQUES)
     }
 
     /// A struck head rings on its own: any `dur` down to -0.3 s has a note.
@@ -108,5 +129,18 @@ mod tests {
         assert_eq!(g.len(), x.len());
         assert_ne!(g, x);
         assert_eq!(TimpaniVoice.name(), "TIMPANI");
+    }
+
+    #[test]
+    fn a_plain_note_through_the_techniques_is_the_voice() {
+        use bf_sound::voice::engine2::{self, play::Play};
+        for (m, vel, dur) in [(45.0, 0.9, 0.5), (36.0, 0.3, 0.0), (60.0, 1.0, 2.0), (40.0, 0.6, 0.2)] {
+            let want = TimpaniVoice.note(&mut PpNoise::start(), m, vel, dur);
+            let got = engine2::play(&TECHNIQUES, &Play::plain(m, dur, vel), 0.0, 0);
+            assert_eq!(got.len(), want.len(), "{m} {vel} {dur}");
+            let err = want.iter().zip(&got).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+            assert!(err < 1e-12, "{m} {vel} {dur}: {err}");
+        }
+        assert!(TimpaniVoice.engine2().is_none() && TimpaniVoice.techniques().is_some());
     }
 }

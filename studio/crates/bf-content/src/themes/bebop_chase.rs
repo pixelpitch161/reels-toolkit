@@ -3,8 +3,10 @@
 //! layered beds over the Studio themes' [frame](super::fresh): the Classic one a plain cut of the Composed one, with
 //! no story cues.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CRASH, Cue, HAT, KICK, Layer, LayerKind, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 use bf_sound::traits::Bed;
 
@@ -20,7 +22,11 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[
+        crate::themes::band::CONTRABASS,
+        crate::themes::band::PIANO,
+        crate::themes::band::TRUMPET,
+    ],
     own_voice: super::no_own_voice,
     classic: |_| classic(),
     composed: Some(|_, c, s| composed(c, s)),
@@ -171,7 +177,38 @@ pub static GROOVE: Groove = Groove {
         ("piano", 3.5),
     ],
     lows: &["bass"],
+    room: Some(BandRoom {
+        home: band::CLUB,
+        buses: &["bass", "piano", "horns"],
+    }),
     ..STRAIGHT
+};
+
+/// The bass layer through the contrabass's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::CONTRABASS,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.32,
+    how: band::How::Plain,
+};
+
+/// The chords layer through the piano's voice under Composed (Voice Engine 2, stage 7).
+const E2_CHORDS: band::Part = band::Part {
+    voice: band::PIANO,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.49,
+    how: band::How::Plain,
+};
+
+/// The head layer through the trumpet's voice under Composed (Voice Engine 2, stage 7).
+const E2_HEAD: band::Part = band::Part {
+    voice: band::TRUMPET,
+    players: band::PAIR,
+    ring: 0.12,
+    level: 1.21,
+    how: band::How::Plain,
 };
 
 /// The layers.
@@ -196,7 +233,11 @@ pub fn layers() -> Vec<Layer> {
             "bass",
             LayerKind::Bass,
             "bass",
-            |_, m, d, v| super::noir_jazz::upright(m, d.min(0.4), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_BASS, &[m], d.min(0.4), v, || {
+                    super::noir_jazz::upright(m, d.min(0.4), v)
+                })
+            },
             0.6,
             0.0,
             (36, 48),
@@ -205,7 +246,11 @@ pub fn layers() -> Vec<Layer> {
             "chords",
             LayerKind::Comp,
             "piano",
-            |_, m, d, v| super::fresh::voices::piano(m, d.clamp(0.1, 0.3), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_CHORDS, &[m], d.clamp(0.1, 0.3), v, || {
+                    super::fresh::voices::piano(m, d.clamp(0.1, 0.3), v)
+                })
+            },
             0.22,
             -0.25,
             (55, 70),
@@ -214,11 +259,13 @@ pub fn layers() -> Vec<Layer> {
             "head",
             LayerKind::Arp,
             "horns",
-            |_, m, d, v| {
-                scaled(
-                    super::villain_march::brass(&[m], d.clamp(0.1, 0.22), 0.008, 3200.0, 1.0),
-                    v,
-                )
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_HEAD, &[m], d.clamp(0.1, 0.22), v, || {
+                    scaled(
+                        super::villain_march::brass(&[m], d.clamp(0.1, 0.22), 0.008, 3200.0, 1.0),
+                        v,
+                    )
+                })
             },
             0.12,
             0.25,

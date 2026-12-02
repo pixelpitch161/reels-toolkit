@@ -161,8 +161,24 @@ pub trait Voice: Send + Sync {
             None => x,
         }
     }
+
+    /// The voice's instrument in Voice Engine 2 ([`engine2`]), which the Composed arrangement plays in place of the
+    /// voice's own notes (and of [`Voice::note_real`]). The default is none: the voice has not moved to Voice Engine 2
+    /// yet.
+    fn engine2(&self) -> Option<&'static engine2::Instrument> {
+        None
+    }
+
+    /// The voice's techniques on its own sound ([`engine2::synth_drums`], today's four drums): an instrument of Voice
+    /// Engine 2 that plays a note asked any way other than plain ([`engine2::play::Play::plain`]) under the Composed
+    /// arrangement, while the voice's plain notes, its fights and its polish stay its own
+    /// ([`crate::music::MusicCtx::note_played`]). The default is none.
+    fn techniques(&self) -> Option<&'static engine2::Instrument> {
+        None
+    }
 }
 
+pub mod engine2;
 pub mod pp;
 pub mod real;
 

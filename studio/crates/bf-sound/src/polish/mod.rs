@@ -3,6 +3,7 @@
 //! sample for sample; a fight under Composed is mastered here instead, in this order:
 //!
 //! 1. every bus times its gain: a fighter's is its saved level where the level table has one (M1, first layer);
+//!    a Voice Engine 2 fighter's bus then gets its own room and its width ([`Part::space`]);
 //! 2. a low fighter's bus gets overtones a phone can play ([`lows`], M2), a piercing fighter's loses its sting
 //!    ([`highs`], M3); the winner's solo bus is treated as the winner's;
 //! 3. each fighter is trimmed to stand [`OVER_BAND`] dB over this fight's band to the ear, less the Band slider's
@@ -21,7 +22,9 @@ use std::collections::BTreeMap;
 
 use crate::master::{Levels, Soundtrack};
 use crate::mix::Mix;
-use crate::{NA, heard};
+use crate::voice::engine2::amp;
+use crate::voice::engine2::space::{self, Space};
+use crate::{NA, SRF, heard};
 
 pub mod bands;
 pub mod highs;
@@ -51,6 +54,22 @@ pub struct Part {
     pub low: bool,
     /// It stings: it gets [`highs::treat`] and sends less to the room.
     pub piercing: bool,
+    /// A Voice Engine 2 voice's amp, its own room and its place in the stereo picture ([`amp::on_bus`],
+    /// [`space::home`], then [`space::widen`], after its gain and before the treatments; the solo too when it
+    /// wins). `None` for every other voice.
+    pub space: Option<Space>,
+}
+
+/// The bus a band's own room plays on ([`BandRoom`]).
+pub const BAND_ROOM: &str = "band_room";
+
+/// A band's own light room under Composed (Voice Engine 2, stage 7: a club, a dance hall, a concert hall, a stadium,
+/// a street, a church): `home` over the sum of the band buses `buses` (never the drums', never a fighter's), mixed
+/// once as its own bus, [`BAND_ROOM`], `home.under` LU under them and high-passed at `home.hp`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BandRoom {
+    pub home: space::Home,
+    pub buses: &'static [&'static str],
 }
 
 /// What the master is told about the fight.
@@ -71,6 +90,10 @@ pub struct Plan {
     /// How much louder than the default the band plays against the fighters, in dB (the Music screen's Band slider,
     /// `music.band_level`; 0 by default): each fighter stands [`OVER_BAND`] less this over the band.
     pub band_level: f64,
+    /// The band's own room (Voice Engine 2, stage 7; the theme's groove holds it), if any.
+    pub band_room: Option<BandRoom>,
+    /// The band buses' rigs: each bus's amp, own room and width, as a Voice Engine 2 fighter's (stage 7).
+    pub band_rigs: Vec<(String, Space)>,
 }
 
 impl Plan {
@@ -138,6 +161,24 @@ pub fn treated(mix: &Mix, levels: &Levels, plan: &Plan) -> BTreeMap<String, Vec<
             }
         }
         let mut y = scaled(x, gain);
+        // a band bus's rig (stage 7) is played as a fighter's space is
+        let rig = if like.is_none() {
+            plan.band_rigs.iter().find(|(b, _)| b == name).map(|(_, sp)| *sp)
+        } else {
+            None
+        };
+        if let Some(sp) = like.and_then(|k| plan.parts[k].space).or(rig) {
+            let seed = name.bytes().map(u64::from).sum();
+            // the amp first, as the player's rig: it sets its own drive from the bus's loudness, so the gain
+            // above makes no difference to how it distorts
+            if let Some(a) = &sp.amp {
+                y = amp::on_bus(&y, a, SRF);
+            }
+            if let Some(h) = &sp.home {
+                y = space::home(&y, h, seed);
+            }
+            y = space::widen(&y, sp.width, sp.tilt, seed);
+        }
         if let Some(k) = like {
             let p = &plan.parts[k];
             if p.low {
@@ -161,6 +202,21 @@ pub fn treated(mix: &Mix, levels: &Levels, plan: &Plan) -> BTreeMap<String, Vec<
             }
         }
         buses.insert(name.to_string(), y);
+    }
+    if let Some(r) = &plan.band_room {
+        let len = buses.values().map(Vec::len).max().unwrap_or(0);
+        let mut send = vec![[0.0; 2]; len];
+        let mut any = false;
+        for (name, x) in &buses {
+            let fighter = name == SOLO || plan.parts.iter().any(|p| &p.bus == name);
+            if !fighter && r.buses.contains(&name.as_str()) {
+                add(&mut send, x, 1.0);
+                any = true;
+            }
+        }
+        if any && let Some(wet) = space::home_wet(&send, &r.home, room::SEED) {
+            buses.insert(BAND_ROOM.to_string(), wet);
+        }
     }
     buses
 }
@@ -375,6 +431,7 @@ mod tests {
             saved: None,
             low: false,
             piercing: false,
+            space: None,
         };
         let mut plan = Plan {
             parts: [part("flute"), part("tuba")],
@@ -383,11 +440,163 @@ mod tests {
             bass_room: false,
             band_lows: Vec::new(),
             band_level: 0.0,
+            band_room: None,
+            band_rigs: Vec::new(),
         };
         assert_eq!(plan.over_band(), OVER_BAND);
         plan.band_level = 4.0;
         assert_eq!(plan.over_band(), OVER_BAND - 4.0);
         plan.band_level = -2.5;
         assert_eq!(plan.over_band(), OVER_BAND + 2.5);
+    }
+
+    /// A fighter with no space comes out of `treated` as before (its gain only); one with a space is widened, its
+    /// mono sum kept, and so is its solo when it wins; one with an amp plays through it, the solo too.
+    #[test]
+    fn a_part_without_space_is_untouched() {
+        use crate::mix::Sig;
+        let mut mix = Mix::new(2.0);
+        let mut r = bf_core::rng::Generator::new(5);
+        for (bus, pan) in [("flute", -0.3), ("tuba", 0.3), (SOLO, 0.0), ("drums", 0.0)] {
+            let mut z = vec![0.0; 48_000];
+            r.fill_normal(0.0, 0.2, &mut z);
+            mix.place(bus, &Sig::Mono(z), 0.1, 1.0, pan);
+        }
+        let mut levels = Levels::new();
+        for (bus, gain) in [("flute", 0.8), ("tuba", 0.6), (SOLO, 0.7), ("drums", 0.5)] {
+            levels.set(bus, gain, 0.1);
+        }
+        let part = |bus: &str| Part {
+            bus: bus.to_string(),
+            saved: None,
+            low: false,
+            piercing: false,
+            space: None,
+        };
+        let mut plan = Plan {
+            parts: [part("flute"), part("tuba")],
+            window: (0.2, 1.8),
+            winner: 0,
+            bass_room: false,
+            band_lows: Vec::new(),
+            band_level: 0.0,
+            band_room: None,
+            band_rigs: Vec::new(),
+        };
+        let plain = treated(&mix, &levels, &plan);
+        for bus in ["flute", "tuba", SOLO, "drums"] {
+            let g = levels.get(bus).map_or(1.0, |(g, _)| g);
+            assert_eq!(plain[bus], scaled(mix.bus(bus).expect("a bus"), g), "{bus}");
+        }
+        plan.parts[0].space = Some(Space {
+            width: 0.35,
+            tilt: 0.12,
+            home: None,
+            amp: None,
+        });
+        let wide = treated(&mix, &levels, &plan);
+        for bus in ["flute", SOLO] {
+            assert_ne!(wide[bus], plain[bus], "{bus}");
+            for (a, b) in wide[bus].iter().zip(&plain[bus]) {
+                assert!(((a[0] + a[1]) - (b[0] + b[1])).abs() < 1e-12, "{bus}");
+            }
+        }
+        assert_eq!(wide["tuba"], plain["tuba"]);
+        assert_eq!(wide["drums"], plain["drums"]);
+        // an amp: on the fighter's bus and its solo, each through its own, each as loud as it was; the others
+        // untouched
+        plan.parts[0].space = Some(Space {
+            width: 0.0,
+            tilt: 0.0,
+            home: None,
+            amp: Some(amp::Amp::HIGH_GAIN),
+        });
+        let amped = treated(&mix, &levels, &plan);
+        for bus in ["flute", SOLO] {
+            assert_ne!(amped[bus], plain[bus], "{bus}");
+            assert_eq!(amped[bus], amp::on_bus(&plain[bus], &amp::Amp::HIGH_GAIN, SRF), "{bus}");
+            assert!(
+                (heard::integrated(&amped[bus]) - heard::integrated(&plain[bus])).abs() < 0.5,
+                "{bus}"
+            );
+        }
+        assert_eq!(amped["tuba"], plain["tuba"]);
+        assert_eq!(amped["drums"], plain["drums"]);
+    }
+
+    /// Stage 7: a band bus's rig plays it through its amp (the others untouched), and the band's room is one bus of
+    /// its own made from the buses it names only (never a fighter's, even when named), `under` LU under them and
+    /// holding nothing under its high-pass; with no room there is no such bus.
+    #[test]
+    fn the_band_has_its_rigs_and_its_own_room() {
+        use crate::mix::Sig;
+        let mut mix = Mix::new(3.0);
+        let mut r = bf_core::rng::Generator::new(9);
+        for (bus, pan) in [
+            ("flute", -0.3),
+            ("tuba", 0.3),
+            ("guitar", 0.2),
+            ("piano", -0.2),
+            ("drums", 0.0),
+        ] {
+            let mut z = vec![0.0; 96_000];
+            r.fill_normal(0.0, 0.2, &mut z);
+            mix.place(bus, &Sig::Mono(z), 0.1, 1.0, pan);
+        }
+        let levels = Levels::new();
+        let part = |bus: &str| Part {
+            bus: bus.to_string(),
+            saved: None,
+            low: false,
+            piercing: false,
+            space: None,
+        };
+        let mut plan = Plan {
+            parts: [part("flute"), part("tuba")],
+            window: (0.2, 2.8),
+            winner: 0,
+            bass_room: false,
+            band_lows: Vec::new(),
+            band_level: 0.0,
+            band_room: None,
+            band_rigs: Vec::new(),
+        };
+        let plain = treated(&mix, &levels, &plan);
+        assert!(!plain.contains_key(BAND_ROOM));
+        plan.band_rigs = vec![(
+            "guitar".to_string(),
+            Space {
+                width: 0.0,
+                tilt: 0.0,
+                home: None,
+                amp: Some(amp::Amp::HIGH_GAIN),
+            },
+        )];
+        let home = space::Home {
+            length: 0.8,
+            under: 16.0,
+            hp: 250.0,
+        };
+        plan.band_room = Some(BandRoom {
+            home,
+            buses: &["guitar", "piano", "flute"],
+        });
+        let band = treated(&mix, &levels, &plan);
+        assert_eq!(band["guitar"], amp::on_bus(&plain["guitar"], &amp::Amp::HIGH_GAIN, SRF));
+        for bus in ["flute", "tuba", "piano", "drums"] {
+            assert_eq!(band[bus], plain[bus], "{bus}");
+        }
+        // the room is the named band buses' (the fighter's flute left out), at its level under them
+        let mut send = band["guitar"].clone();
+        add(&mut send, &band["piano"], 1.0);
+        let room = &band[BAND_ROOM];
+        assert_eq!(room, &space::home_wet(&send, &home, room::SEED).expect("a room"));
+        let under = heard::integrated(&send) - heard::integrated(room);
+        assert!((under - 16.0).abs() < 0.5, "{under}");
+        assert!(
+            heard::share(room, (20.0, 200.0)) < 0.05,
+            "{}",
+            heard::share(room, (20.0, 200.0))
+        );
     }
 }

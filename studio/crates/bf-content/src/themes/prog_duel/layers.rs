@@ -5,6 +5,9 @@
 //! keyboard arpeggio. The fight drives on eighth-note bass; a desperation move leaves the arpeggio alone over a held
 //! root; the final exchange is every layer at full density, toms included.
 
+use crate::themes::band;
+use bf_sound::polish::BandRoom;
+use bf_sound::voice::engine2::play::Technique;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -111,7 +114,20 @@ pub static GROOVE: Groove = Groove {
     mix: &[("drums", 4.0)],
     lift: &[("arp", 12)],
     lows: &["bass"],
+    room: Some(BandRoom {
+        home: band::GARAGE,
+        buses: &["bass"],
+    }),
     ..STRAIGHT
+};
+
+/// The bass through the bass guitar's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::BASS_GUITAR,
+    players: band::SOLO,
+    ring: 0.25,
+    level: 2.49,
+    how: band::How::Pluck(Technique::Picked),
 };
 
 /// The layers.
@@ -144,7 +160,10 @@ pub fn layers() -> Vec<Layer> {
             _ => Vec::new(),
         })
     });
-    let bass = sound(|_, m, dur| Ok(bass_note(m, dur.min(0.9), 1.0, 1.2)));
+    let bass = band::instrument(|ctx, m, dur, v| {
+        let d = dur.min(0.9);
+        band::play(ctx, &E2_BASS, &[m], d, v, || band::times(bass_note(m, d, 1.0, 1.2), v))
+    });
     let arp = sound(|_, m, dur| Ok(bass_note(m, dur.min(0.5), 0.8, 2.0)));
     vec![
         layer("kit", LayerKind::Drums, kit, "drums", 1.0, 0.0, (0, 0)),

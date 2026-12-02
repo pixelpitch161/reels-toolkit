@@ -2,11 +2,14 @@
 //! on the root and the fifth, nylon chords on the off-beats, a dark Rhodes held under them and a nylon arpeggio
 //! when the fight heats up.
 
+use crate::themes::band;
 use bf_core::dmath::{PI, exp, sin};
 use bf_sound::SRF;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CLAP, CRASH, Cue, HAT, KICK, Layer, LayerKind, LayeredBed, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth::{self, FILTER_O, clip};
+use bf_sound::voice::engine2::play::Technique;
 
 use super::{PLUCK_RING, THEME, brush, choke, kick_felt, pluck, rim, shaker};
 use crate::error::ContentError;
@@ -119,6 +122,10 @@ pub static GROOVE: Groove = Groove {
     ],
     mix: &[("bass", -4.0), ("drums", 6.0), ("guitar", 7.0), ("keys", 5.0)],
     lows: &["bass"],
+    room: Some(BandRoom {
+        home: band::CLUB,
+        buses: &["bass", "guitar", "keys"],
+    }),
     ..STRAIGHT
 };
 
@@ -155,6 +162,33 @@ fn rhodes(m: i32, dur: f64, v: f64) -> Vec<f64> {
     scaled(synth::lp(&x, 2200.0, FILTER_O), v)
 }
 
+/// The bass layer through the contrabass's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::CONTRABASS,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 0.753,
+    how: band::How::Plain,
+};
+
+/// The nylon layer through the acoustic's voice under Composed (Voice Engine 2, stage 7).
+const E2_NYLON: band::Part = band::Part {
+    voice: band::ACOUSTIC,
+    players: band::SOLO,
+    ring: 0.4,
+    level: 1.28,
+    how: band::How::Pluck(Technique::Fingers),
+};
+
+/// The arp layer through the acoustic's voice under Composed (Voice Engine 2, stage 7).
+const E2_ARP: band::Part = band::Part {
+    voice: band::ACOUSTIC,
+    players: band::SOLO,
+    ring: 0.4,
+    level: 1.28,
+    how: band::How::Pluck(Technique::Fingers),
+};
+
 /// The layers, on the classic bed's instruments and buses.
 pub fn layers() -> Vec<Layer> {
     vec![
@@ -189,7 +223,7 @@ pub fn layers() -> Vec<Layer> {
             "bass",
             LayerKind::Bass,
             "bass",
-            |_, m, d, v| upright(m, d, v),
+            |ctx, m, d, v| band::play(ctx, &E2_BASS, &[m], d, v, || upright(m, d, v)),
             0.6,
             0.0,
             (38, 50),
@@ -198,7 +232,11 @@ pub fn layers() -> Vec<Layer> {
             "nylon",
             LayerKind::Comp,
             "guitar",
-            |_, m, d, v| scaled(pluck(m, d + 0.15, i64::from(m), 0.34, PLUCK_RING), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_NYLON, &[m], d, v, || {
+                    scaled(pluck(m, d + 0.15, i64::from(m), 0.34, PLUCK_RING), v)
+                })
+            },
             0.18,
             0.2,
             (52, 67),
@@ -216,7 +254,11 @@ pub fn layers() -> Vec<Layer> {
             "arp",
             LayerKind::Arp,
             "guitar",
-            |_, m, d, v| scaled(pluck(m, d + 0.2, i64::from(m) + 10, 0.45, PLUCK_RING), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_ARP, &[m], d, v, || {
+                    scaled(pluck(m, d + 0.2, i64::from(m) + 10, 0.45, PLUCK_RING), v)
+                })
+            },
             0.15,
             0.3,
             (62, 77),
