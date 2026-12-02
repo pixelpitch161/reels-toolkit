@@ -95,6 +95,7 @@ pub const LEVELS: &[(&str, f64, f64, f64)] = &[
     ("SNARE DRUM", 5.0797, 0.241, 0.353),
     ("OCTOBASS", 7.8159, 0.904, 0.000),
     ("BASS GUITAR", 6.9373, 0.360, 0.021),
+    ("OPHICLEIDE", 6.3937, 0.764, 0.000),
 ];
 
 #[cfg(test)]

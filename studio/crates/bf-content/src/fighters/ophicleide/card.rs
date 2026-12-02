@@ -6,9 +6,9 @@ use crate::cards::FighterCard;
 pub static CARD: Option<FighterCard> = Some(FighterCard {
     weapon: "Keyed serpent",
     text: "Ophicleide is Greek for serpent with keys, and it replaced the serpent, a black wooden horn shaped like \
-           a snake. Here the ball is the snake's head and a brass body follows the exact path it took. On every \
-           beat the key cups along the body clap shut and bite anything touching it. Each bite makes the body \
-           longer.",
+           a snake. Here the ball is the snake's head and a brass body follows the exact path it took, laid across \
+           its enemy's way. On every beat the key cups along the body clap shut, and the nearest one snaps out on \
+           its lever to bite an enemy close by. Each bite makes the body longer.",
     abilities: [
         "Shed skin: it leaves its whole body behind as a pale husk whose keys keep biting, and grows a new one",
         "Constrict: it catches the enemy, winds its body round it in a loop and squeezes on every beat",

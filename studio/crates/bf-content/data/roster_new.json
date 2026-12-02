@@ -541,16 +541,19 @@
     "style": "serpent",
     "name": "KEYED SERPENT",
     "every16": 4,
-    "len0": 4.0,
+    "len0": 5.0,
     "grow": 0.5,
-    "len_max": 9.0,
+    "len_max": 10.0,
     "neck": 0.5,
     "body_r": 0.4,
-    "bite16": 1,
-    "dmg": 2.2,
-    "knock": 0.9,
+    "reach": 1.0,
+    "bite16": 2,
+    "dmg": 2.6,
+    "knock": 0.6,
     "slither": 16.0,
-    "slither_beats": 2
+    "slither_beats": 2,
+    "hunt": 50.0,
+    "lead": 1.5
    },
    "abilities": {
     "unlock1": {

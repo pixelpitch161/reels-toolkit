@@ -37,10 +37,17 @@ Aedan's PC from real web photos; Engine 1 look, built to the 1.9.0 attack standa
 
 The ball is the head. A brass body `len` ball radii long follows the exact path the head took, starting `neck` ball
 radii behind the ball's edge (the head itself never bites). Every `every16` sixteenths (a beat; haste divides it)
-the keys along the body clap shut for `bite16` sixteenths: an enemy that touches the body during that window (within
-`body_r` ball radii of its line) is hit once for `dmg` and knocked `knock` away from the body. Each landed bite
-lengthens the body by `grow` ball radii, from `len0` up to `len_max`. The head slithers: its heading swings `slither`
-degrees either side over `slither_beats` beats, so the body lies in curves. Event `clap`; hit kind `clap`.
+the keys along the body clap shut for `bite16` sixteenths: an enemy near the body during that window is hit once for
+`dmg` and knocked `knock` away from the body. Near is within reach of a key: the body is `body_r` ball radii either
+side of its line, and the key nearest the enemy snaps out on its long lever up to `reach` ball radii further. Each
+landed bite lengthens the body by `grow` ball radii, from `len0` up to `len_max`. The head slithers: its heading
+swings `slither` degrees either side over `slither_beats` beats, so the body lies in curves. It also hunts: it turns
+by up to `hunt` degrees a second toward where the enemy will be in `lead` beats, so it crosses the enemy's path and
+lays its body across it. Event `clap`; hit kind `clap`.
+
+(The first build had no reach and no hunting: the body only bit an enemy that wandered onto it, about one clap in
+ten, and it never knocked out the target dummy inside a video. The lever snap and the hunting were added in the
+balance pass, 2026-12-02.)
 
 ## Abilities
 
@@ -64,16 +71,18 @@ Everything is recorded per frame as `SERPENT` (the body's length and clap, a hus
 head), so the look and the part read the same thing. None of it draws from the generator, so a fight without an
 ophicleide is unchanged.
 
-Starting numbers (tuned in the lenient check): weapon `every16` 4, `len0` 4, `grow` 0.5, `len_max` 9, `neck` 0.5,
-`body_r` 0.4, `bite16` 1, `dmg` 2.2, `knock` 0.9, `slither` 16, `slither_beats` 2; SHED SKIN `beats` 8, `dmg` 2.2,
-`knock` 0.6, `every_bars` 5; CONSTRICT `dmg_catch` 1, `coil_beats` 2, `dmg` 3.5, `hold_beats` 2, `dmg_beat` 2,
-`knock` 1.6, `every_bars` 6; THE SERPENT `tele` 2, `speed` 2.2, `head_r` 1.5, `turn` 140, `wiggle` 26, `dmg` 5,
-`knock` 2.2, `hits_max` 3, `rehit_beats` 1, `life_beats` 10.
+Numbers after the balance pass (it wins about half of 192 quick fights against sixteen fighters; the Studio balances a
+pair by handicap): weapon `every16` 4, `len0` 5, `grow` 0.5, `len_max` 10, `neck` 0.5, `body_r` 0.4, `reach` 1,
+`bite16` 2, `dmg` 2.6, `knock` 0.6, `slither` 16, `slither_beats` 2, `hunt` 50, `lead` 1.5; SHED SKIN `beats` 8,
+`dmg` 2.2, `knock` 0.6, `every_bars` 5; CONSTRICT `dmg_catch` 1, `coil_beats` 2, `dmg` 3.5, `hold_beats` 2,
+`dmg_beat` 2, `knock` 1.6, `every_bars` 6; THE SERPENT `tele` 2, `speed` 2.2, `head_r` 1.5, `turn` 140, `wiggle` 26,
+`dmg` 5, `knock` 2.2, `hits_max` 3, `rehit_beats` 1, `life_beats` 10.
 
 ## Look and sound
 
 - Look: the model as the ball's sprite. The body is a chain of brass segments with a row of key cups along it that
-  stand open and snap shut together on the clap, with a tail tip; a bite is the cups flashing shut on the enemy.
+  stand open and snap shut together on the clap, with a tail tip; a bite is the nearest cup snapping out on its
+  lever and shutting on the enemy.
   SHED SKIN leaves the body as a pale, hollow outline that still claps. CONSTRICT shows the loop winding, pulling
   tight and pulsing on each squeeze. THE SERPENT is a long black wooden snake with a brass mouthpiece crook, far
   bigger than a ball, casting a shadow as it winds through. Bold effects to the 1.9.0 standard: wind-up warnings,

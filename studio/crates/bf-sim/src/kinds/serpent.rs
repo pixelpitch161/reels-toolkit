@@ -5,10 +5,12 @@
 //! - KEYED SERPENT: the ball is the head of a snake. The engine keeps the path the ball took (its trail); the body
 //!   is the stretch of it from `neck` ball radii behind the ball's edge, `len` ball radii long (`len0` at the start).
 //!   On its grid (`every16` sixteenths; haste divides it) a serpent that is not stunned and not coiling claps its
-//!   keys: for `bite16` sixteenths an enemy within `body_r` ball radii of the body's line is hit once (`dmg`, a hit of
-//!   kind `clap`, a knock of `knock` away from the body). A landed bite adds `grow` to `len`, up to `len_max`. The
-//!   head slithers: each step its heading turns so that it swings `slither` degrees either side over
-//!   `slither_beats` beats.
+//!   keys: for `bite16` sixteenths an enemy near the body is hit once (`dmg`, a hit of kind `clap` at the body's
+//!   nearest point, a knock of `knock` away from the body). Near is within reach of a key: the body is `body_r` ball
+//!   radii either side of its line and a key snaps out on its lever up to `reach` ball radii further. A landed bite
+//!   adds `grow` to `len`, up to `len_max`. The head slithers: each step its heading turns so that it swings
+//!   `slither` degrees either side over `slither_beats` beats. It hunts, too: it turns by up to `hunt` degrees a
+//!   second toward where the enemy will be in `lead` beats, so its body is laid across the enemy's path.
 //! - SHED SKIN: the body is left where it lies as a husk for `beats` beats and the trail starts again, so a new body
 //!   grows out behind the head. The husk claps once as it is shed and then every beat, each clap a quarter beat
 //!   long; an enemy touching it then takes `dmg` (kind `husk`) and a knock of `knock`. A ball without the weapon
@@ -572,18 +574,32 @@ pub fn step(f: &mut Fight) {
     }
 }
 
-/// The head's heading swings left and right.
+/// The head's heading swings left and right, and turns toward the point it hunts.
 fn slither(f: &mut Fight, k: usize, dt: f64) {
     if !free(f, k) || f.balls[k].walking || f.serpent.coil[k].is_some() {
         return;
     }
     let w = weapon(f, k);
     let amp = w.slither.to_radians();
-    if amp <= 0.0 {
-        return;
-    }
     let om = dmath::TAU / (w.slither_beats * f.rules.beat);
-    let a = amp * om * dmath::cos(om * f.t) * dt;
+    let mut a = amp * om * dmath::cos(om * f.t) * dt;
+    // it hunts: a turn toward where the enemy will be, so the body is laid across the enemy's path
+    let hunt = w.hunt.to_radians() * dt;
+    if hunt > 0.0 {
+        let (me, v) = (f.balls[k].p, f.balls[k].v);
+        let foe = &f.balls[1 - k];
+        let ahead = geom::scale(unit(foe.v), f.rules.v * w.lead * f.rules.beat);
+        let lim = f.rules.a - f.rules.r;
+        let aim = [
+            geom::np_clip(foe.p[0] + ahead[0], -lim, lim),
+            geom::np_clip(foe.p[1] + ahead[1], -lim, lim),
+        ];
+        let d = geom::sub(aim, me);
+        if geom::norm(d) > 0.5 && geom::norm(v) > 1e-9 {
+            let turn = dmath::atan2(v[0] * d[1] - v[1] * d[0], v[0] * d[0] + v[1] * d[1]);
+            a += turn.clamp(-hunt, hunt);
+        }
+    }
     let (c, s) = (dmath::cos(a), dmath::sin(a));
     let v = f.balls[k].v;
     f.balls[k].v = [v[0] * c - v[1] * s, v[0] * s + v[1] * c];
@@ -609,11 +625,11 @@ fn bite(f: &mut Fight, k: usize) {
     let Some((q, d)) = nearest(&pts, them) else {
         return;
     };
-    if d >= hw + radius(f, o) {
+    let w = weapon(f, k);
+    if d >= hw + w.reach * f.rules.r + radius(f, o) {
         return;
     }
     f.serpent.bitten[k] = true;
-    let w = weapon(f, k);
     if f.damage(k, o, w.dmg, "clap", q, 0) {
         let away = if d > 1e-6 {
             geom::sub(them, q)

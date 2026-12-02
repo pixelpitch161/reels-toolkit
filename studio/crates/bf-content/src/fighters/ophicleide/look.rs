@@ -1,7 +1,7 @@
 //! OPHICLEIDE's look (a Studio fighter: no kit look to match). The ball is its model (a tarnished-brass bass
 //! ophicleide built from web photos) and it is the serpent's head. Behind it lies the KEYED SERPENT: a brass body
 //! along the path the ball took, rebuilt from the ball's recorded positions and the recorded `SERPENT` rows, which
-//! flashes when its keys clap shut. SHED SKIN leaves a pale husk on the canvas; CONSTRICT winds the body round the
+//! flashes when its keys clap shut; a bite is a key snapping out on its lever onto the enemy. SHED SKIN leaves a pale husk on the canvas; CONSTRICT winds the body round the
 //! enemy, pulls the loop tight and squashes the enemy on every squeeze; THE SERPENT is a long black wooden snake
 //! with yellow eyes that winds in from outside the ropes. It breaks into brass, keys and its crook.
 //!
@@ -49,6 +49,8 @@ const HOT: V3 = [255.0, 244.0, 208.0];
 const RELAX_S: f64 = 0.35;
 /// Seconds the enemy stays squashed after a squeeze.
 const SQUASH_S: f64 = 0.16;
+/// Seconds a key that snapped out and bit stays out.
+const SNAP_S: f64 = 0.13;
 /// How much of the great serpent shows behind its head, in ring units.
 const GREAT_LEN: f64 = 8.0;
 /// A recorded step longer than this is a jump (a rewind, a throw), not a slither.
@@ -170,12 +172,13 @@ fn disc(img: &mut Img<f32>, c: (f64, f64), rp: f64, col: V3) {
         for x in x0.max(0)..x1.min(W as i64) {
             let (dx, dy) = (x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1);
             let dd = (dx * dx + dy * dy) / (rp * rp);
+            let rim = (1.0 + 2.0 / rp) * (1.0 + 2.0 / rp);
             let px = img.px_mut(x as usize, y as usize);
             if dd <= 1.0 {
                 for (v, c) in px.iter_mut().zip(col) {
                     *v = c as f32;
                 }
-            } else if dd <= 1.6 {
+            } else if dd <= rim {
                 for v in px.iter_mut() {
                     *v *= 0.45;
                 }
@@ -359,6 +362,31 @@ impl OphicleideLook {
             .filter_map(|r| match r {
                 Row::Husk { left, clap, hw, pts } if pts.len() >= 2 => Some((pts, hw, left, clap)),
                 _ => None,
+            })
+            .collect()
+    }
+
+    /// The keys that have just snapped out and bitten, at `t`: where on the body each came from, where on the
+    /// enemy's edge it shut, and the seconds since. Each shows for [`SNAP_S`], held where it bit.
+    pub(super) fn snaps(&self, p: &PictureCtx, t: f64) -> Vec<([f64; 2], [f64; 2], f64)> {
+        if !(p.show.grid.t_fight <= t && t < p.t_hs) {
+            return Vec::new();
+        }
+        let i0 = p.ev_t.partition_point(|&te| te < t - SNAP_S);
+        let i1 = p.ev_t.partition_point(|&te| te <= t);
+        p.rec.events[i0..i1.max(i0)]
+            .iter()
+            .filter(|e| owner(e) == self.k && how(e) == "clap")
+            .map(|e| {
+                let from = [e.f(5), e.f(6)];
+                let foe = p.run.p(p.sim_i(e.t), 1 - self.k);
+                let d = dist(from, foe).max(1e-9);
+                let edge = (R * 0.9).min(d);
+                let to = [
+                    foe[0] + (from[0] - foe[0]) / d * edge,
+                    foe[1] + (from[1] - foe[1]) / d * edge,
+                ];
+                (from, to, t - e.t)
             })
             .collect()
     }
@@ -734,6 +762,12 @@ impl Look for OphicleideLook {
             if b.clap {
                 line(arr, f.cam, &b.pts, R * 0.4, 2, HOT, 1.0);
             }
+        }
+        // a bite: the key that snapped out on its lever
+        for (from, to, _) in self.snaps(p, f.t) {
+            line(arr, f.cam, &[from, to], R * 0.7, 3, BRASS, 1.0);
+            let s = wp(f.cam, &[[to[0], to[1], R * 0.7]])[0];
+            disc(arr, s, 5.0, PAD);
         }
         // the great serpent: a thick black line with a head and two eyes
         if let Some(g) = self.great_at(p, f.t) {

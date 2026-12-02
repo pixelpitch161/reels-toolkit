@@ -5,7 +5,8 @@
 //! - **KEYED SERPENT**: the body is a chain of outlined brass segments tapering to a tail tip, joined to the ball by
 //!   its crook. Every third segment carries a key cup: a pale padded lid on a post that stands open, lifts a little
 //!   higher just before the beat and snaps flat on the clap, with a strip of light flashing along the canvas under
-//!   the whole body to show where it bites.
+//!   the whole body to show where it bites. A bite is the nearest cup snapping out on its long lever and shutting
+//!   on the enemy, held there for a moment.
 //! - **SHED SKIN**: the husk is the same chain in pale, hollow rings with a faint glow under it; its lids flash on
 //!   each of its own claps and it flickers out as its time ends.
 //! - **CONSTRICT**: a landing mark closes on the enemy while the body winds round it (the body grows as long as the
@@ -58,6 +59,8 @@ enum BItem {
     },
     /// The crook from the ball to the body's first segment.
     Neck { a: [f64; 2], b: [f64; 2], r: f64 },
+    /// A key that has snapped out on its lever: from the body, to the enemy's edge, whether it still flashes.
+    Snap { from: [f64; 2], to: [f64; 2], flash: bool },
     /// A segment of the great serpent: where, its radius, and whether it is one of its brass bands.
     Great { x: f64, z: f64, r: f64, band: bool },
     /// The great serpent's head: where, its radius, its heading and the clock its tongue flicks by.
@@ -283,6 +286,18 @@ impl OphicleideLook {
                 out.push((depth_at(x, z, r), Box::new(BItem::Bead { x, z, r, cup })));
             }
         }
+        // a bite: the key that snapped out, held on the enemy for a moment
+        for (from, to, age) in self.snaps(p, t) {
+            let mid = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0];
+            out.push((
+                depth_at(mid[0], mid[1], R) - 0.05,
+                Box::new(BItem::Snap {
+                    from,
+                    to,
+                    flash: age < 0.05,
+                }),
+            ));
+        }
         // the great serpent: rising behind the ropes, then winding through
         if let Some(g) = self.great_at(p, t) {
             let rise = if g.going {
@@ -371,6 +386,18 @@ impl OphicleideLook {
                     R * 0.7,
                 );
                 bold::thick_line(fr, cam, &[from, over, to_world(b[0], b[1], r)], BRASS, 4);
+            }
+            Some(&BItem::Snap { from, to, flash }) => {
+                // the lever: up from the body, over an elbow, down onto the enemy, with the cup shut on it
+                let d = dmath::hypot(to[0] - from[0], to[1] - from[1]).max(1e-9);
+                let (ux, uz) = ((to[0] - from[0]) / d, (to[1] - from[1]) / d);
+                let root = to_world(from[0], from[1], R * 0.45);
+                let elbow = to_world(from[0] + ux * d * 0.45, from[1] + uz * d * 0.45, R * 1.25);
+                let tip = to_world(to[0], to[1], R * 0.9);
+                bold::thick_line(fr, cam, &[root, elbow, tip], BRASS, 4);
+                bold::blob(fr, cam, root, 0.07, BRASS);
+                bold::blob(fr, cam, elbow, 0.07, BRASS);
+                bold::blob(fr, cam, tip, 0.2, if flash { bold::WHITE } else { PAD });
             }
             Some(&BItem::Great { x, z, r, band }) => {
                 bold::blob(fr, cam, to_world(x, z, r * 0.9), r, if band { BRASS } else { WOOD });
