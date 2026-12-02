@@ -14,3 +14,4 @@ pub mod fight_map;
 pub mod guide;
 pub mod idiom;
 pub mod plan;
+pub mod writer;

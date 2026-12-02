@@ -171,7 +171,7 @@ static TRUMPET: Idiom = Idiom {
     top: 86,
     centre: 71,
     backing: Backing::Held,
-    back: (62, 72),
+    back: (57, 67),
     fastest: 0.09,
     breath: Some(2.0),
     light: &[
@@ -300,7 +300,7 @@ static TUBA: Idiom = Idiom {
     backing: Backing::BassLine,
     back: (33, 46),
     fastest: 0.14,
-    breath: Some(1.0),
+    breath: Some(2.0),
     light: &[
         on(Way::Slur, Joined),
         on(Way::Tongue(SoftTongue), Fits::Backing),
