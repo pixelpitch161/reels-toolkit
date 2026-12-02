@@ -55,7 +55,7 @@ use crate::ball::Slot;
 use crate::fight::Fight;
 use crate::kinds::{
     crowd, drill, jump, kettles, levers, lightning, mallets, mortar, needle, pick, plumbing, plunger, rests,
-    roll_charge, serpent, slapback, spotlight, sticks, swarm, tiptoe, tune, wingbeat, wrecking,
+    roll_charge, serpent, slapback, spotlight, sticks, swarm, tiptoe, triad, tune, wingbeat, wrecking,
 };
 use crate::roster::{AbilityCfg, AbilityKind};
 
@@ -271,6 +271,10 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         AbilityKind::FretSlide => pick::start_fret_slide(fight, k, ab),
         AbilityKind::Headstock => pick::start_headstock(fight, k, ab),
         AbilityKind::Slingshot => pick::start_slingshot(fight, k, ab),
+        // BARITONE HORN's (Studio kinds, in its weapon's module)
+        AbilityKind::Inversion => triad::start_inversion(fight, k, ab),
+        AbilityKind::Suspension => triad::start_suspension(fight, k, ab),
+        AbilityKind::NotAEuphonium => triad::start_not_a_euphonium(fight, k, ab),
         // no branch: Python announces it and does nothing else
         AbilityKind::Unsupported(_) => {}
     }

@@ -116,7 +116,7 @@ styles, ready for crossovers and a tournament bracket.
 | TIMPANI (Studio, Nov 16) | silver | (178, 184, 196) | | | | |
 | CONTRABASSOON (Studio, Nov 16) | oxblood | (150, 34, 44) | | | | |
 | FLUGELHORN (Studio, Nov 16) | sage | (150, 176, 140) | | | | |
-| OCTOBASS (Studio, Nov 21) | deep umber | (100, 64, 36) | | | | |
+| OCTOBASS (Studio, Nov 21) | deep umber | (100, 64, 36) | | BARITONE HORN (Studio, Dec 2) | band-jacket wine | (100, 8, 64) |
 | MARIMBA (Studio, Nov 16) | rosewood plum | (160, 80, 160) | | BASS GUITAR (Studio, Nov 21) | ultraviolet | (150, 0, 255) |
 | OPHICLEIDE (Studio, Dec 2) | tarnished brass | (120, 104, 0) | | | | |
 

@@ -57,6 +57,7 @@ pub mod viola;
 pub mod violin;
 
 // the fighters made from scratch in the Studio
+pub mod baritone_horn;
 pub mod bass_guitar;
 pub mod contrabass_clarinet;
 pub mod contrabassoon;
@@ -88,7 +89,7 @@ pub const OLDER: [&str; 10] = [
 
 /// The fighters made from scratch in the Studio (no Python kit reference; `data/roster_new.json`), each with its
 /// folder here.
-pub const NEW: [&str; 13] = [
+pub const NEW: [&str; 14] = [
     "CORNET",
     "CONTRABASS CLARINET",
     "MARIMBA",
@@ -102,6 +103,7 @@ pub const NEW: [&str; 13] = [
     "OCTOBASS",
     "BASS GUITAR",
     "OPHICLEIDE",
+    "BARITONE HORN",
 ];
 
 /// The developer fighters (`data/roster_dev.json`), each with its folder here: in the roster so a fight file can name
@@ -199,6 +201,7 @@ pub fn entry(fighter: &str) -> Option<Entry> {
         "OCTOBASS" => entry!(octobass),
         "BASS GUITAR" => entry!(bass_guitar),
         "OPHICLEIDE" => entry!(ophicleide),
+        "BARITONE HORN" => entry!(baritone_horn),
         "TARGET DUMMY" => entry!(target_dummy),
         _ => return None,
     })

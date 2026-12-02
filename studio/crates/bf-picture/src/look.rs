@@ -544,6 +544,12 @@ pub trait Look: Send + Sync {
         Some(by_damage)
     }
 
+    /// What it does to its own side banner (N4) this frame, `u` seconds after the ribbon of the move `name`
+    /// started in: `None` (the default) leaves the banner as every fighter's is.
+    fn bold_banner(&self, p: &PictureCtx, name: &str, u: f64) -> Option<crate::bold::BannerPlay> {
+        None
+    }
+
     /// Opt-in `canvas_albedo(alb, C)`: the canvas albedo of every canvas pixel (`float64`), after `S.canvas_albedo`
     /// and before the fading marks. TURNTABLES: the record that turns under the ring.
     fn canvas_albedo(&self, p: &PictureCtx, alb: &mut [V3], c: &CanvasCtx<'_>) {}

@@ -41,7 +41,8 @@ use crate::geom;
 use crate::kinds::{
     anchor, bite, blade, combo, crowd, drill, echo, foghorn, grapple, inflate, jump, kettles, levers, lightning, line,
     mallets, mortar, needle, pick, plumbing, plunger, pulse, rake, rests, roll, roll_charge, scratch_floor, serpent,
-    slapback, spotlight, sticks, striker, surf, swallow, swarm, tether, tiptoe, trap, tune, walk, wingbeat, wrecking,
+    slapback, spotlight, sticks, striker, surf, swallow, swarm, tether, tiptoe, trap, triad, tune, walk, wingbeat,
+    wrecking,
 };
 use crate::record::Frames;
 use crate::roster::AbilityKind;
@@ -137,6 +138,8 @@ pub struct Schedule {
     pub n16op: i64,
     /// `n16bg`: the picks' (BASS GUITAR, a Studio kind).
     pub n16bg: i64,
+    /// `n16bh`: the triads' (BARITONE HORN, a Studio kind).
+    pub n16bh: i64,
     // Python keeps one counter per kind (`next16`, `dc_next`, `n16b`, `next16c`, `next16k`, `next16t`, `n16p`, ...):
     // each moves only while a fighter has its kind, so they are separate fields, never one shared counter. The frozen
     // `pack`'s `n16p` is not kept.
@@ -335,6 +338,10 @@ impl Schedule {
         for k in which(fight, pick::is) {
             pick::setup(fight, k);
         }
+        // BARITONE HORN (a Studio kind, no socket)
+        for k in which(fight, triad::is) {
+            triad::setup(fight, k);
+        }
         Schedule {
             steps_per_frame,
             k0,
@@ -370,6 +377,7 @@ impl Schedule {
             n16ob: k16_0,
             n16op: k16_0,
             n16bg: k16_0,
+            n16bh: k16_0,
             next16: k16_0,
             n16b: k16_0,
             next16c: k16_0,
@@ -642,6 +650,8 @@ impl Schedule {
         self.counter(fight, serpent::is, |s| &mut s.n16op, serpent::tick);
         // BASS GUITAR's picks (a Studio kind, no socket)
         self.counter(fight, pick::is, |s| &mut s.n16bg, pick::tick);
+        // BARITONE HORN's triads (a Studio kind, no socket)
+        self.counter(fight, triad::is, |s| &mut s.n16bh, triad::tick);
 
         // 4. The timers (6096 to 6107).
         for k in 0..2 {
@@ -959,6 +969,10 @@ impl Schedule {
         // BASS GUITAR's picks, dashes and swings (a Studio kind, no socket)
         if pick::live(fight) {
             pick::step(fight, dt);
+        }
+        // BARITONE HORN's caps, chords and rope (a Studio kind, no socket)
+        if triad::live(fight) {
+            triad::step(fight);
         }
 
         // 12. Levels and abilities (6203).
