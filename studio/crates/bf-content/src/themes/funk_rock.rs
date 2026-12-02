@@ -3,10 +3,13 @@
 //! layered beds over the Studio themes' [frame](super::fresh): the Classic one a plain cut of the Composed one, with
 //! no story cues.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CLAP, CRASH, Cue, HAT, KICK, Layer, LayerKind, SHAKER, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 use bf_sound::traits::Bed;
+use bf_sound::voice::engine2::play::Technique;
 
 use super::balkan_fire::layers::{layer, riser, scaled, seed_of};
 use super::fresh::{self, ROOM};
@@ -20,7 +23,11 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[
+        crate::themes::band::BASS_GUITAR,
+        crate::themes::band::ELECTRIC,
+        crate::themes::band::TRUMPET,
+    ],
     own_voice: super::no_own_voice,
     classic: |_| classic(),
     composed: Some(|_, c, s| composed(c, s)),
@@ -181,7 +188,39 @@ pub static GROOVE: Groove = Groove {
     ],
     mix: &[("bass", -2.0), ("horns", 6.0), ("guitar", 5.0), ("kit", -1.5)],
     lows: &["bass"],
+    room: Some(BandRoom {
+        home: band::GARAGE,
+        buses: &["bass", "guitar", "horns"],
+    }),
+    rigs: &[("bass", band::BASS_AMP), ("guitar", band::AMP)],
     ..STRAIGHT
+};
+
+/// The bass layer through the bass guitar's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::BASS_GUITAR,
+    players: band::SOLO,
+    ring: 0.25,
+    level: 0.379,
+    how: band::How::Pluck(Technique::Slap),
+};
+
+/// The wah layer through the electric's voice under Composed (Voice Engine 2, stage 7).
+const E2_WAH: band::Part = band::Part {
+    voice: band::ELECTRIC,
+    players: band::SOLO,
+    ring: 0.1,
+    level: 0.457,
+    how: band::How::Muted,
+};
+
+/// The chords layer through the trumpet's voice under Composed (Voice Engine 2, stage 7).
+const E2_CHORDS: band::Part = band::Part {
+    voice: band::TRUMPET,
+    players: band::BRASS,
+    ring: 0.12,
+    level: 1.32,
+    how: band::How::Plain,
 };
 
 /// The layers.
@@ -219,7 +258,11 @@ pub fn layers() -> Vec<Layer> {
             "bass",
             LayerKind::Bass,
             "bass",
-            |_, m, d, v| super::fresh::voices::slap(m, d.clamp(0.08, 0.3), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_BASS, &[m], d.clamp(0.08, 0.3), v, || {
+                    super::fresh::voices::slap(m, d.clamp(0.08, 0.3), v)
+                })
+            },
             0.42,
             0.0,
             (28, 43),
@@ -228,7 +271,11 @@ pub fn layers() -> Vec<Layer> {
             "wah",
             LayerKind::Arp,
             "guitar",
-            |_, m, d, v| scaled(super::stadium_rock::pgtr(m, d.clamp(0.05, 0.12), true, false), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_WAH, &[m, m + 7, m + 12], d.clamp(0.05, 0.12), v, || {
+                    scaled(super::stadium_rock::pgtr(m, d.clamp(0.05, 0.12), true, false), v)
+                })
+            },
             0.2,
             -0.3,
             (52, 64),
@@ -237,11 +284,13 @@ pub fn layers() -> Vec<Layer> {
             "chords",
             LayerKind::Comp,
             "horns",
-            |_, m, d, v| {
-                scaled(
-                    super::villain_march::brass(&[m], d.clamp(0.08, 0.18), 0.006, 3000.0, 1.2),
-                    v,
-                )
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_CHORDS, &[m], d.clamp(0.08, 0.18), v, || {
+                    scaled(
+                        super::villain_march::brass(&[m], d.clamp(0.08, 0.18), 0.006, 3000.0, 1.2),
+                        v,
+                    )
+                })
             },
             0.14,
             0.25,

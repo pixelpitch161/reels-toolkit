@@ -6,6 +6,9 @@
 //! move leaves the acoustic strum over a held bass; the final exchange is everything at full density; the victory
 //! opens up under the solo.
 
+use crate::themes::band;
+use bf_sound::polish::BandRoom;
+use bf_sound::voice::engine2::play::Technique;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -107,7 +110,39 @@ pub static GROOVE: Groove = Groove {
     ],
     mix: &[("kick", -1.5), ("p_gtr", 6.0), ("u_gtr", 2.0)],
     lows: &["kick", "u_bass"],
+    room: Some(BandRoom {
+        home: band::STADIUM,
+        buses: &["p_gtr", "p_bass", "u_gtr"],
+    }),
+    rigs: &[("p_gtr", band::AMP), ("p_bass", band::BASS_AMP)],
     ..STRAIGHT
+};
+
+/// The rhythm guitar's held power chords through the electric's voice under Composed (Voice Engine 2, stage 7).
+const E2_GTR: band::Part = band::Part {
+    voice: band::ELECTRIC,
+    players: band::SOLO,
+    ring: 0.12,
+    level: 0.43,
+    how: band::How::Pluck(Technique::Picked),
+};
+
+/// Its short, palm-muted power chords (Voice Engine 2, stage 7).
+const E2_CHUG: band::Part = band::Part {
+    voice: band::ELECTRIC,
+    players: band::SOLO,
+    ring: 0.1,
+    level: 0.43,
+    how: band::How::Muted,
+};
+
+/// The pick bass through the bass guitar's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::BASS_GUITAR,
+    players: band::SOLO,
+    ring: 0.25,
+    level: 0.527,
+    how: band::How::Pluck(Technique::Picked),
 };
 
 /// The layers.
@@ -125,8 +160,17 @@ pub fn layers() -> Vec<Layer> {
             _ => Vec::new(),
         })
     });
-    let gtr = sound(|_, m, dur| Ok(pgtr(m, dur.min(0.8), dur < 0.3, false)));
-    let bass = sound(|_, m, dur| Ok(pbass(m, dur.min(0.9))));
+    let gtr = band::instrument(|ctx, m, dur, v| {
+        let (d, mute) = (dur.min(0.8), dur < 0.3);
+        let part = if mute { &E2_CHUG } else { &E2_GTR };
+        band::play(ctx, part, &[m, m + 7, m + 12], d, v, || {
+            band::times(pgtr(m, d, mute, false), v)
+        })
+    });
+    let bass = band::instrument(|ctx, m, dur, v| {
+        let d = dur.min(0.9);
+        band::play(ctx, &E2_BASS, &[m], d, v, || band::times(pbass(m, d), v))
+    });
     let strum = sound(|ctx, m, dur| {
         let x = ctx.note(ACOUSTIC, f64::from(m), dur.min(0.8), 0.5, 0.7)?;
         Ok(synth::hp(&x, 250.0, synth::FILTER_O))
