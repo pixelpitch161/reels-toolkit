@@ -11,3 +11,5 @@
 //! The Classic arrangement reads none of this.
 
 pub mod fight_map;
+pub mod guide;
+pub mod plan;

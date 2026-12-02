@@ -250,6 +250,24 @@ impl Harmony {
         })
     }
 
+    /// Writes `chords` over the bars from `bar` on (the Composed arrangement's middle section: a second set of chords
+    /// in place of the home chords of the bars it covers). Bars past the end of the episode are left out. Nothing
+    /// changes when a chord does not parse.
+    ///
+    /// # Errors
+    /// A chord of `chords` is not a chord name.
+    pub fn set_chords(&mut self, bar: usize, chords: &[String]) -> Result<(), HarmonyError> {
+        let mut pcs = Vec::new();
+        for c in chords {
+            pcs.push(parse_chord(c)?.pcs());
+        }
+        for ((slot, c), pcs) in self.chords.iter_mut().skip(bar).zip(chords).zip(pcs) {
+            *slot = c.clone();
+            self.chord_pcs.entry(c.clone()).or_insert(pcs);
+        }
+        Ok(())
+    }
+
     /// `CHORD_PCS[chord]`: the pitch classes of one of the episode's chords, root first.
     pub fn chord_pcs(&self, chord: &str) -> Result<&[i32], HarmonyError> {
         self.chord_pcs
