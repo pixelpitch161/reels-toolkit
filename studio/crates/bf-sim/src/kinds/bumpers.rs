@@ -191,6 +191,8 @@ pub struct Tilt {
     pub zig: f64,
     pub slam_dmg: f64,
     pub stun: f64,
+    /// The ball's `walking` and `walker` before it planted itself, put back when the TILT ends.
+    pub was: (bool, bool),
 }
 
 /// The kind's per-fight state (`Fight::bumpers`), indexed by owner.
@@ -809,6 +811,7 @@ pub fn start_tilt(f: &mut Fight, k: usize, ab: &AbilityCfg) {
     let (beat, big) = (f.rules.beat, f.rules.r);
     let tele = param(ab, "tele_beats") * beat;
     let (t_tip, until) = (f.t + tele, f.t + tele + param(ab, "dur_beats") * beat);
+    let was = (f.balls[k].walking, f.balls[k].walker);
     f.bumpers.tilt[k] = Some(Tilt {
         t0: f.t,
         t_set: f.t + 0.5 * tele,
@@ -835,6 +838,7 @@ pub fn start_tilt(f: &mut Fight, k: usize, ab: &AbilityCfg) {
         zig: param(ab, "zig") * big,
         slam_dmg: param(ab, "slam_dmg"),
         stun: param(ab, "stun_beats") * beat,
+        was,
     });
     // pads still in the air never land: the lane is laid afresh
     f.bumpers.air[k].clear();
@@ -915,8 +919,7 @@ fn tilt_end(f: &mut Fight, k: usize, slam: bool) {
     let o = 1 - k;
     {
         let b = &mut f.balls[k];
-        b.walking = false;
-        b.walker = false;
+        (b.walking, b.walker) = t.was;
     }
     f.bumpers.air[k].clear();
     let own = is(f, k).then(|| Pop::of(weapon(f, k)));
@@ -933,7 +936,8 @@ fn tilt_end(f: &mut Fight, k: usize, slam: bool) {
     let mut landed = false;
     if slam && f.winner.is_none() {
         landed = f.damage(k, o, t.slam_dmg, "tilt", ep, 0);
-        if landed {
+        // an enemy another step drives takes the hit where it is: nothing moves or stuns it
+        if landed && free(f, o) {
             let back = if geom::hypot(ep) > 1e-6 {
                 geom::scale(ep, -1.0)
             } else {
