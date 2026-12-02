@@ -2,10 +2,12 @@
 //! on the root and the fifth, pizzicato chords on the off-beats, muted vibes, the high string tremolo held for the
 //! tension and the clock ticking under it.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{
     ArrangementTable, CLAP, CRASH, Cue, HAT, KICK, Layer, LayerKind, LayeredBed, SHAKER, SNARE,
 };
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 
 use super::{THEME, brush, kick, pizz, ride, rim, tick, trem, upright, vibes};
@@ -152,7 +154,38 @@ pub static GROOVE: Groove = Groove {
         ("vibes", 9.5),
     ],
     lows: &["bass"],
+    room: Some(BandRoom {
+        home: band::CLUB,
+        buses: &["bass", "pizz", "vibes"],
+    }),
     ..STRAIGHT
+};
+
+/// The bass layer through the contrabass's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::CONTRABASS,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.0,
+    how: band::How::Plain,
+};
+
+/// The pizz layer through the violin's voice under Composed (Voice Engine 2, stage 7).
+const E2_PIZZ: band::Part = band::Part {
+    voice: band::VIOLIN,
+    players: band::STRINGS,
+    ring: 0.3,
+    level: 1.4,
+    how: band::How::Pizzicato,
+};
+
+/// The tension layer through the violin's voice under Composed (Voice Engine 2, stage 7).
+const E2_TENSION: band::Part = band::Part {
+    voice: band::VIOLIN,
+    players: band::STRINGS,
+    ring: 0.25,
+    level: 0.524,
+    how: band::How::Tremolo,
 };
 
 /// The layers, on the classic bed's instruments and buses.
@@ -189,7 +222,7 @@ pub fn layers() -> Vec<Layer> {
             "bass",
             LayerKind::Bass,
             "bass",
-            |_, m, d, v| scaled(upright(m, d.min(0.6)), v),
+            |ctx, m, d, v| band::play(ctx, &E2_BASS, &[m], d.min(0.6), v, || scaled(upright(m, d.min(0.6)), v)),
             0.5,
             0.0,
             (38, 50),
@@ -198,7 +231,7 @@ pub fn layers() -> Vec<Layer> {
             "pizz",
             LayerKind::Comp,
             "pizz",
-            |_, m, _, v| scaled(pizz(&[m]), v),
+            |ctx, m, _, v| band::play(ctx, &E2_PIZZ, &[m], 0.15, v, || scaled(pizz(&[m]), v)),
             0.17,
             -0.25,
             (55, 69),
@@ -216,7 +249,7 @@ pub fn layers() -> Vec<Layer> {
             "tension",
             LayerKind::Pad,
             "tension",
-            |_, m, d, v| scaled(trem(m, d), v),
+            |ctx, m, d, v| band::play(ctx, &E2_TENSION, &[m], d, v, || scaled(trem(m, d), v)),
             0.06,
             0.0,
             (69, 81),

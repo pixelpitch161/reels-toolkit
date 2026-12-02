@@ -918,7 +918,7 @@ mod tests {
             "music.theme: voiced plays a voice of its own that is not ported yet"
         );
         // the kit themes that play a fighter's voice list it (their ports add the rest)
-        assert_eq!(theme("hot_jazz").unwrap().voices, ["TUBA"]);
+        assert_eq!(theme("hot_jazz").unwrap().voices, ["TUBA", "ACOUSTIC"]);
         assert_eq!(theme("second_line").unwrap().voices, ["TUBA"]);
         assert_eq!(theme("stadium_rock").unwrap().voices, ["ACOUSTIC"]);
         assert_eq!(
