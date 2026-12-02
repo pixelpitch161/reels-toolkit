@@ -560,9 +560,12 @@ impl<'a> MusicCtx<'a> {
 
     /// A note played a particular way ([`Play`]: an accent, a swell, the pedal, a chord's size...), `cap` seconds
     /// long, in the voice `name`. Under the Composed arrangement, for a voice with a
-    /// [Voice Engine 2 instrument](Voice::engine2), it is that instrument's note as played; otherwise (always under
-    /// Classic) it is exactly [`MusicCtx::note`]`(name, play.midi, play.dur, cap, play.vel)`, the same key and the
-    /// same samples, and the rest of `play` is left aside.
+    /// [Voice Engine 2 instrument](Voice::engine2), it is that instrument's note as played; for a voice with
+    /// [techniques on its own sound](Voice::techniques) (today's four drums), a note that is not plain is that
+    /// instrument's note as played, at the voice's own gain, its repeats taking turns as the voice's own do (that
+    /// instrument's plain note is the voice's own, so no level is matched). Otherwise (always under Classic, and for a
+    /// plain note of a voice with techniques) it is exactly [`MusicCtx::note`]`(name, play.midi, play.dur, cap,
+    /// play.vel)`, the same key and the same samples, and the rest of `play` is left aside.
     ///
     /// A Voice Engine 2 note is brought to the level the voice's own note has at its velocity, so today's parts keep
     /// the balance between their soft and loud notes that they were written for, while the tone still follows how hard
@@ -576,9 +579,21 @@ impl<'a> MusicCtx<'a> {
     /// As [`MusicCtx::note`].
     pub fn note_played(&self, name: &str, play: &Play, cap: f64) -> Result<Arc<[f64]>, MusicError> {
         if self.engine2_of(name).is_none() {
+            if self.techniques_of(name).is_some() && *play != Play::plain(play.midi, play.dur, play.vel) {
+                return self.note_in(None, name, play.midi, play.dur, cap, play.vel, Some(play));
+            }
             return self.note(name, play.midi, play.dur, cap, play.vel);
         }
         self.note_in(None, name, play.midi, play.dur, cap, play.vel, Some(play))
+    }
+
+    /// The voice `name`'s [techniques on its own sound](Voice::techniques), under the Composed arrangement; `None`
+    /// under Classic, for a voice without them, or for a name that is not a voice of this fight.
+    pub fn techniques_of(&self, name: &str) -> Option<&'static Instrument> {
+        if !self.composed_on() {
+            return None;
+        }
+        self.voice_of("techniques_of", name).ok()?.techniques()
     }
 
     /// The voice `name`'s Voice Engine 2 instrument, under the Composed arrangement; `None` under Classic, for a voice
@@ -678,6 +693,13 @@ impl<'a> MusicCtx<'a> {
         // under Composed, a Voice Engine 2 instrument, else a reworked voice: the repeats of a note take turns among
         // their variants
         let e2 = self.engine2_of(name);
+        // a voice's techniques on its own sound: only for a note asked a particular way (`note_played` sends only
+        // a note that is not plain)
+        let tech = if e2.is_none() && played.is_some() {
+            self.techniques_of(name)
+        } else {
+            None
+        };
         let real = e2.is_none() && self.composed_on() && self.voice_of(H, name).is_ok_and(|v| v.reworked());
         if real || e2.is_some() {
             let asked = st.repeats.entry(key.clone()).or_insert(0);
@@ -707,6 +729,8 @@ impl<'a> MusicCtx<'a> {
                 .into_iter()
                 .map(|v| v * m)
                 .collect()
+        } else if let (Some(inst), Some(play)) = (tech, played) {
+            engine2::play(inst, play, cap, key.variant)
         } else if real {
             voice.note_real(&mut st.noise, midi, vel, dur, key.variant)
         } else {

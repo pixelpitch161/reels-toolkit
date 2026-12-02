@@ -1185,6 +1185,79 @@ fn composed_plays_engine2_and_takes_turns() {
     assert_ne!(notes[0], own);
 }
 
+/// A voice with techniques on its own sound (as today's drums have): its own notes are the test voice's sines, its
+/// techniques the snare drum's.
+struct WithTechniques(Arc<TestVoice>);
+
+impl Voice for WithTechniques {
+    fn note(&self, noise: &mut PpNoise, midi: f64, vel: f64, dur: f64) -> Vec<f64> {
+        self.0.note(noise, midi, vel, dur)
+    }
+
+    fn register(&self) -> (i32, i32) {
+        (60, 73)
+    }
+
+    fn name(&self) -> &str {
+        "FLUTE"
+    }
+
+    fn techniques(&self) -> Option<&'static engine2::Instrument> {
+        static SNARE: engine2::Instrument = engine2::Instrument::built(
+            "SNARE DRUM",
+            engine2::Parts::SynthDrum(engine2::synth_drums::SynthDrum::Snare),
+            crate::voice::engine2::space::Space {
+                width: 0.0,
+                tilt: 0.0,
+                home: None,
+                amp: None,
+            },
+        );
+        Some(&SNARE)
+    }
+}
+
+#[test]
+fn a_voice_with_techniques_keeps_its_plain_notes_and_plays_the_rest_under_composed() {
+    let ep = episode();
+    let plain = engine2::play::Play::plain(66.0, 0.2, 0.8);
+    let rim = engine2::play::Play {
+        technique: engine2::play::Technique::Rimshot,
+        ..plain.clone()
+    };
+    for composed in [false, true] {
+        let mut ctx = MusicCtx::new(
+            &ep.show,
+            &ep.rec,
+            &ep.ff,
+            [&ep.cfg[0], &ep.cfg[1]],
+            [
+                Arc::new(WithTechniques(TestVoice::new("FLUTE", 0))),
+                TestVoice::new("TROMBONE", 0),
+            ],
+            Vec::new(),
+        )
+        .unwrap();
+        if composed {
+            ctx.polish = Some(Polish::default());
+        }
+        // never the voice's Voice Engine 2 instrument (the polish and the fights keep the voice's own path)
+        assert!(ctx.engine2_of("FLUTE").is_none());
+        assert_eq!(ctx.techniques_of("FLUTE").is_some(), composed);
+        let own = ctx.note("FLUTE", 66.0, 0.2, 0.4, 0.8).unwrap();
+        // a plain note is the voice's own note, the same key and samples
+        assert_eq!(ctx.note_played("FLUTE", &plain, 0.4).unwrap(), own);
+        let x = ctx.note_played("FLUTE", &rim, 0.4).unwrap();
+        if composed {
+            assert_eq!(x.len(), (0.4 * SRF) as usize);
+            assert!(x.iter().all(|v| v.is_finite()));
+            assert_ne!(x, own);
+        } else {
+            assert_eq!(x, own);
+        }
+    }
+}
+
 #[test]
 fn a_note_shorter_than_its_attack_fits_its_cap() {
     let ep = episode();

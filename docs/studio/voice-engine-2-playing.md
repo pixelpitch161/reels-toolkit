@@ -17,7 +17,7 @@ and the accordion are the reed engine (Ss2, As2, Ts2, Bs2, Cl1, Bc1, Cc1, Ob1, B
 brass and flutes) share one set of ways to play (below, "The winds' ways"); each wind family's table comes with its
 engine. Since stage 6a the marimba is the struck-body engine (Ma1); the bars and drums share the strikers' ways
 (below). The snare drum, the bass drum, the DRUMS kit and the timpani keep the sound they have today (Aedan,
-2026-12-01).
+2026-12-01), and since stage 6d play every technique on it (below, "Today's drums").
 
 The engines work one note at a time at any sample rate, so the same notes could later be played by a plugin.
 
@@ -294,10 +294,8 @@ made of single notes.
 ## The strikers' ways
 
 The bars and drums (MARIMBA, TIMPANI, SNARE DRUM, BASS DRUM and the DRUMS kit) are asked with the same fields. A
-striker takes the ones its players have and leaves the rest (a marimba has no rimshot, a bass drum no snares). A kit's
-drum or cymbal is chosen by its General MIDI number, as today (35 and 36 the kick, 37 a cross-stick, 38 the snare, 40
-a rimshot, 41 and 43 the floor tom, 45 and 47 the low tom, 48 and 50 the high tom, 42 the hi-hat closed, 44 its foot,
-46 open, 49, 52, 55 and 57 a crash, 51 and 59 the ride, 53 its bell); a technique below changes how it is struck.
+striker takes the ones its players have and leaves the rest (a marimba has no rimshot, a bass drum no snares); each
+fighter's own table follows (the marimba's above, the four drums' below).
 
 | Technique | Ask for it with |
 |---|---|
@@ -308,18 +306,19 @@ a rimshot, 41 and 43 the floor tom, 45 and 47 the low tom, 48 and 50 the high to
 | Dead stroke, buried kick | `technique = DeadStroke`: the mallet, stick or beater left on the bar or head |
 | Muffled, étouffé, coperti | `mute = Muted`: a hand, knee or cloth on the head as it is struck |
 | Damped after the stroke, a cymbal grabbed | `mute = Choked`: stopped at the end of `dur` |
+| As short as it goes | `mute = Clipped` |
 | Pedal glissando (timpani), a roll with a glide | `bend` (with `technique = Roll` for a glissando roll) |
 | Timpani harmonic | `technique = Harmonic(2)`: a finger at the centre as it is struck |
 | Rimshot, rim click | `technique = Rimshot`; with `position` 1, the rim alone |
 | Cross-stick (side stick) | `technique = CrossStick` |
 | Press (buzz) roll, buzz stroke | `technique = PressRoll` held for `dur` (a short note: one buzz stroke), `swell` |
 | Open (double-stroke) roll | `technique = OpenRoll` held for `dur` |
-| Flam, drag (ruff) | `technique = Flam`, `Drag`: the grace strokes before the beat, the main stroke on it |
+| Flam, drag (ruff) | `technique = Flam`, `Drag`: the grace strokes on the note's start, the main stroke after them (below) |
 | Snares off | `technique = SnaresOff` |
 | Brush tap, brush sweep | `technique = BrushTap`, `BrushSweep` (held for `dur`) |
-| Hi-hat closed, half open, open | `technique = HatClosed`, `HatHalf`, `HatOpen` (an open hat closes at the next hi-hat note) |
+| Hi-hat closed, half open, open | `technique = HatClosed`, `HatHalf`, `HatOpen` |
 | Foot chick, foot splash | `technique = FootChick`, `FootSplash` |
-| Bark (hi-hat opened and closed) | `technique = HatOpen` with `mute = Choked` |
+| Bark (hi-hat opened and closed) | `technique = HatOpen` with `mute = Choked` and a short `dur` |
 | Ride bell | `technique = Bell` |
 | Crash choked | `mute = Choked` |
 | Shaft click (marimba) | `technique = Shaft` |
@@ -327,6 +326,109 @@ a rimshot, 41 and 43 the floor tom, 45 and 47 the low tom, 48 and 50 the high to
 
 Rudiments (paradiddles, ratamacues), fills, four-mallet patterns, heel-toe and double-pedal kicks, cross-sticking
 between drums and a glissando across the bars are the composition system's, made of single notes.
+
+### Today's drums
+
+The SNARE DRUM, the BASS DRUM, the DRUMS kit and the TIMPANI sound as they do in the app today (Aedan, 2026-12-01);
+stage 6d builds every technique on that sound (`bf-sound/src/voice/engine2/synth_drums.rs`): today's strokes, made
+at any sample rate, with their head tones, noises and envelopes changed the way a player changes them, and today's
+strokes put together for flams, drags and rolls.
+
+- **The route.** Each of the four voices names its techniques through `Voice::techniques` (its `TECHNIQUES`
+  instrument), never `Voice::engine2`, so its fights, its polish and every plain note keep today's path: the fights
+  are byte for byte today's. `MusicCtx::note_played`, under the Composed arrangement only, sends a note that is not
+  `Play::plain` to the techniques, at the voice's own gain; its repeats take turns among today's three takes (a few
+  cents and a little level). A plain note sent there anyway is today's note exactly (checked sample for sample). The
+  Classic arrangement never reaches them.
+- **Flams and drags.** The grace stroke sounds on the note's start and the main stroke `FLAM_LEAD` (28 ms) after it; a
+  drag's two grace strokes on the start and 31 ms later, its main stroke `DRAG_LEAD` (62 ms) after the start. To put
+  the main stroke on the beat, start the note that much early (both constants are public in `synth_drums.rs`).
+- **Rolls.** A single-stroke roll (`Roll`) alternates the hands, a little uneven (the second hand 3 ms late and 8%
+  softer, every stroke 2 ms either way); an open roll (`OpenRoll`) plays each hand twice, the second a bounce; a
+  `swell` shapes either over the note (from its `from` to its `to` over `over` s).
+- **Stopping.** `Choked` stops the drum at the end of `dur` (a cymbal grabbed); `Clipped` as short as the drum goes.
+
+#### SNARE DRUM
+
+| Technique | Ask for it with | What it does |
+|---|---|---|
+| Plain tap | `Play::plain` | today's tap; a note held over 0.3 s is today's press roll |
+| Strength, ghost notes | `vel` (a ghost note about 0.1 to 0.2) | louder is brighter, the snares rattling longer |
+| Accent | `accent` | a harder stick: more click and crack, a longer rattle, up to a third louder |
+| Centre, usual spot, edge | `position` 0 to 1 (none: the usual spot, 0.35) | the centre fuller and shorter; the edge thinner, with a ring |
+| Flam, drag | `technique = Flam`, `Drag` | grace strokes from the other hand before the main stroke |
+| Rimshot | `technique = Rimshot` | today's rim shot: the stick on the head and the hoop at once |
+| The rim alone | `technique = Rimshot`, `position` 1 | the stick on the hoop: a click and the hoop's crack |
+| Cross-stick | `technique = CrossStick` | the stick laid across the head, its butt on the hoop: a woody tock |
+| Press roll, buzz stroke | `technique = PressRoll` held for `dur`, `swell` | today's buzz roll (28 bounces a second) at any length |
+| Open roll | `technique = OpenRoll` held for `dur`, `swell` | double strokes, 18 a second |
+| Single-stroke roll | `technique = Roll` held for `dur`, `swell` | today's tap, 15 a second from alternating hands |
+| Dead stroke | `technique = DeadStroke` | the stick pressed into the head: short and choked |
+| Snares off | `technique = SnaresOff` | the head alone: it rings like a high tom |
+| Brush tap, brush sweep | `technique = BrushTap` (or `mallet = Brush`), `BrushSweep` held for `dur`, `swell` | the brush's wires over the snares; the sweep circling the head |
+| Muffled | `mute = Muted` | a hand on the head: shorter and darker |
+| Choked, clipped | `mute = Choked` (at the end of `dur`), `Clipped` (50 ms) | |
+| Stick, felt mallet, hand | `mallet`: `Stick` (the usual); a soft one (`TimpaniGeneral`, `TimpaniSoft`, `SoftYarn`, `MediumYarn`, `KickFelt`, `ConcertBass`): round, no click; a hard one (`TimpaniHard`, `Rubber`, `HardYarn`, `KickPlastic`, `MarchingBass`); `Hand` | |
+
+#### BASS DRUM
+
+| Technique | Ask for it with | What it does |
+|---|---|---|
+| Plain stroke | `Play::plain` | today's felt mallet stroke, the BOOM from `vel` 0.9; under MIDI 24, today's roll (on the note two octaves up) swelling into a BOOM |
+| Strength, accent | `vel`, `accent` | louder and brighter, the hard ones dropping in pitch at the start; an accent more of the mallet's thump |
+| Centre, usual spot, edge | `position` 0 to 1 (none: the usual spot, 0.3) | the centre dull and short; near the rim more of the high tones, less of the fundamental |
+| Roll | `technique = Roll` held for `dur` | today's roll (two mallets, 32nd notes at 126 BPM, growing into a BOOM); with a `swell` the strokes follow it (a BOOM at the end if it reaches 0.9) |
+| Press roll | `technique = PressRoll` held for `dur`, `swell` | the mallets pressed into the head, 24 short damped strokes a second |
+| Open roll, flam, drag | `technique = OpenRoll`, `Flam`, `Drag` | today's strokes put together (an open roll's about 17 a second) |
+| Dead stroke | `technique = DeadStroke` | the mallet left on the head: a short, dead thump |
+| Muffled | `mute = Muted` | a hand on the head |
+| Choked, clipped | `mute = Choked` (at the end of `dur`), `Clipped` (60 ms) | |
+| Beaters and mallets | `mallet`: none, `ConcertBass`, `TimpaniGeneral`, `MediumYarn` (today's felt); `MarchingBass` (hard felt); `KickFelt`, `KickPlastic`, `KickWood`; `TimpaniSoft`, `SoftYarn`; `TimpaniHard`, `HardYarn`, `Rubber`; `TimpaniWood`; `Stick`; `Hand`; `Brush` | each its own touch: how long it stays on the head, its click, how much of the ring |
+| Rimshot, the hoop alone | `technique = Rimshot`; with `position` 1 the hoop alone | a stick on the hoop and the head at once; the hoop's click alone |
+| Cross-stick | `technique = CrossStick` | the stick laid on the head, its butt on the hoop |
+| Brush tap, brush sweep | `technique = BrushTap`, `BrushSweep` held for `dur` | |
+
+#### DRUMS (the kit)
+
+A plain note is today's: it snaps to the nearest of today's drums (36 the kick, 38 the snare, 41, 45 and 48 the toms,
+49 the crash), whatever its number. A note asked any other way (a technique, a mute, a mallet, a spot, an accent, a
+swell; `mallet = Stick` is the usual stick and changes nothing else) names its piece by its General MIDI number: 35
+and 36 the kick; 38 and 39 the snare, 37 a cross-stick on it and 40 a rimshot (when no other technique is asked); 41
+and 43 the floor tom, 45 and 47 the low tom, 48 and 50 the high tom; 42 the hi-hat closed, 44 its foot, 46 open; 51
+and 59 the ride, 53 its bell; 49, 52, 55 and 57 the crash; any other number snaps as a plain note does. A hi-hat
+technique always strikes the hi-hat and `Bell` the ride's bell, whatever the number.
+
+| Piece | Techniques | What they do |
+|---|---|---|
+| Snare | everything the SNARE DRUM table has but its long plain note's roll (its strokes and rolls are the kit snare's own; a press roll is today's buzz on the kit snare's rattle) | as there |
+| Toms | strength, accent, spot, flam, drag, rimshot, the rim alone, cross-stick, the rolls (a press roll short damped strokes, 24 a second), dead stroke, brush tap and sweep, muffled, choked, clipped, felt mallets, the hand | today's tom changed as the snare is |
+| Kick | `mallet` (none or `Stick`: today's beater; soft ones rounder; `KickPlastic`, `Rubber`, `HardYarn` more click; `KickWood`, `TimpaniWood` a woody knock; `Hand`; `Brush`), `technique = DeadStroke` (the beater buried in the head), `Flam` and `Drag` (a double pedal), `Roll` (10 strokes a second), `position`, `mute = Muted`, `accent` | today's kick changed as a drummer changes it |
+| Hi-hat | `technique = HatClosed`, `HatHalf` (the two cymbals sizzling), `HatOpen` (rings about a second and a half), `FootChick`, `FootSplash` | made in today's kit's own style: noise filtered high, no detuning, no oscillators near each other |
+| Closing an open hat | the open hat asked with `mute = Choked` and `dur` up to the next hi-hat note | the foot shuts it at the end of `dur`, a soft chick as it closes; a short `dur` is the bark |
+| Ride | 51 or 59 (the bow), 53 or `technique = Bell` (the bell); a `position` under 0.3 moves from the bow towards the bell; `technique = Roll` (soft mallets) | three partials far apart and a short, high wash; the bell's three lower partials |
+| Crash | today's crash; `mute = Choked` grabbed at the end of `dur`; `technique = Roll` soft mallets swelling (from 0.15 to full over the roll, or as `swell` asks), then ringing away; a soft mallet or the hand darker, a brush lighter | |
+
+The cymbals sit under the drums as Aedan set them (each hit's loudness over 400 ms against the hard snare): the
+closed hat about 15 dB under, the ride's bow 13, half open 12, open 9, the bell 10, the foot's chick 21 and its splash
+14. Today's crash is today's (about 4 dB over the hard snare).
+
+#### TIMPANI
+
+| Technique | Ask for it with | What it does |
+|---|---|---|
+| Plain stroke | `Play::plain` | today's stroke (general felt), ringing `dur` and a little after |
+| Strength, accent | `vel`, `accent` | louder, brighter, ringing longer; an accent more of the felt's thump and the upper tones |
+| Centre, normal spot, edge | `position` 0 to 1 (none: the normal spot, 0.75) | the centre a dull, short thud with little pitch; near the rim thinner, more of the upper tones |
+| Mallets | `mallet`: `TimpaniSoft` (also `SoftYarn`, `ConcertBass`), `TimpaniGeneral` (the usual), `TimpaniHard` (also `HardYarn`, `Rubber`, `KickPlastic`), `TimpaniWood` (also `Stick`, `KickWood`), `Hand`, `Brush` | very round to the sharpest knock |
+| Roll | `technique = Roll` (or `PressRoll`, `OpenRoll`) held for `dur`, `swell` | single strokes, 10 a second, each ringing on to the roll's end |
+| Two drums at once | the two notes with `together` 2 | struck together; rolled, one hand on each (5 strokes a second each) |
+| Pedal glide | `bend` (cents, when, over how long); with `technique = Roll` a glissando roll | the pitch slides as it rings |
+| Dead stroke | `technique = DeadStroke` | the mallet left on the head: a short, dead tock |
+| Muffled | `mute = Muted` | a cloth on the head (étouffé, coperti): short and dark |
+| Stopped by the hand | `mute = Choked` | stopped at the end of `dur` |
+| As short as it goes | `mute = Clipped` | stopped 0.1 s in |
+| Harmonic | `technique = Harmonic(2)` | a finger at the centre as it is struck: the octave rings |
+| Flam, drag | `technique = Flam`, `Drag` | |
 
 ## What today's parts pass by themselves
 
@@ -337,6 +439,8 @@ between drums and a glissando across the bars are the composition system's, made
   a `swell` from halfway (or 0.6) through the stops to the full set.
 - The marimba fighter's TREMOLO passes `technique = Roll` on its line's note and its fifth, DEAD STROKE's pin
   `technique = DeadStroke`, a long solo note a `Roll` after its first stroke.
+- The snare drum, the bass drum, the kit and the timpani pass only plain notes: their fights play their voices as
+  today, byte for byte.
 - Every note's loudness at its `vel` is the old voice's at that velocity (matched once per voice from 0.1 to 1, in
   the middle of its register), so the balance today's parts were written for stands; only the tone changes with
   `vel`. A real piano's soft notes are much quieter than that: the composition system can be given that range when

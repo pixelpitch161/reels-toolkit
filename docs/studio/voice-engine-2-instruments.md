@@ -727,7 +727,9 @@ One engine for the struck bodies (`bf-sound/src/voice/engine2/struck.rs`), built
 by ear in the bars and drums round (sketch `bd.rs` with `bars.py`, `round1.py` and `briffs.py`,
 `/mnt/project-files/ballfight-studio/voice-engine-2/bars1/`; round 2's `bd2.rs` plays the same with its fixes off).
 Aedan's pick (2026-11-27, kept in round 2): Ma1. The drums of that round (the bass drum, the snare drum, the kit, the
-timpani) are not in the app: Aedan kept today's drums (2026-12-01).
+timpani) are not in the app: Aedan kept today's drums (2026-12-01), and stage 6d built every technique on their own
+sound (`bf-sound/src/voice/engine2/synth_drums.rs`; what each takes is in `voice-engine-2-playing.md`, "The strikers'
+ways").
 
 ### Working parts
 

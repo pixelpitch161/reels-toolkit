@@ -14,6 +14,8 @@
 //!   the mellophone, the trombone, the euphonium, the tuba and the sousaphone.
 //! - [`flute`]: flutes, the flute and the piccolo.
 //! - [`struck`]: struck bodies, the marimba.
+//! - [`synth_drums`]: today's drums (the snare drum, the bass drum, the kit, the timpani) as the app has them, with
+//!   every technique built on that sound, for a note asked any way other than plain.
 //!
 //! Stage 1 rebuilt notes from recordings instead (the recipe engine below); no fighter plays a recipe now, but the
 //! engine stays for a family that wants a measured part:
@@ -32,7 +34,9 @@
 //! - [`eq`]: gentle tone controls for a body or a polish.
 //!
 //! A fighter's voice has an [`Instrument`] ([`crate::Voice::engine2`]); [`crate::MusicCtx`] plays it under the
-//! Composed arrangement in place of the voice's own notes. The Classic arrangement never reaches any of this.
+//! Composed arrangement in place of the voice's own notes. Today's four drums name theirs as
+//! [`crate::Voice::techniques`] instead, so their plain notes stay their own. The Classic arrangement never reaches
+//! any of this.
 
 use std::sync::OnceLock;
 
@@ -55,6 +59,7 @@ pub mod reed;
 pub mod space;
 pub mod strings;
 pub mod struck;
+pub mod synth_drums;
 
 use self::bowed::BowedParts;
 use self::brass::BrassParts;
@@ -69,6 +74,7 @@ use self::reed::ReedParts;
 use self::space::Space;
 use self::strings::StringsParts;
 use self::struck::StruckParts;
+use self::synth_drums::SynthDrum;
 use crate::SRF;
 
 /// Which engine an instrument plays on, with its settings.
@@ -94,6 +100,8 @@ pub enum Parts {
     Flute(FluteParts),
     /// The struck-body engine.
     Struck(StruckParts),
+    /// Today's drums with their techniques (a note that is not plain, see [`synth_drums`]).
+    SynthDrum(SynthDrum),
 }
 
 impl Parts {
@@ -158,6 +166,7 @@ impl Instrument {
             Parts::Brass(p) => return brass::rings_for(&p, play, LONGEST),
             Parts::Flute(p) => return flute::rings_for(&p, play, LONGEST),
             Parts::Struck(p) => return struck::rings_for(&p, play, LONGEST),
+            Parts::SynthDrum(p) => return synth_drums::rings_for(&p, play, LONGEST),
             _ => {}
         }
         let set = self.set();
@@ -190,5 +199,6 @@ pub fn play(i: &Instrument, play: &Play, cap: f64, variant: u64) -> Vec<f64> {
         Parts::Brass(p) => brass::note(p, play, len, variant, SRF),
         Parts::Flute(p) => flute::note(p, play, len, variant, SRF),
         Parts::Struck(p) => struck::note(p, play, len, variant, SRF),
+        Parts::SynthDrum(p) => synth_drums::note(p, play, len, variant, SRF),
     }
 }
