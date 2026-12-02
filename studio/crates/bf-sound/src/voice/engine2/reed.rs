@@ -1474,6 +1474,8 @@ fn pitch_of(x: &[f64], f_guess: f64, fs: f64) -> f64 {
     fs / (best as f64 + off)
 }
 
+/// How far from its note (cents) a fingering may be, heard after the tuner's last move, and count as found.
+const UNSETTLED: f64 = 10.0;
 /// The ways a player voices a note that will not speak cleanly: pressure, lip and throat, in the order tried.
 const VOICINGS: [(f64, f64, f64); 9] = [
     (1.0, 1.0, 1.0),
@@ -1542,6 +1544,7 @@ fn tune(inst: &Reed, midi: f64, k: f64, gamma: f64, zeta: f64, fs: f64) -> Finge
         fg.zs = zs;
         fg.rs = rs;
         let mut ok = false;
+        let mut settled = false;
         for _ in 0..4 {
             let f = measure(inst, &fg, gamma, zeta, fs);
             if f <= 0.0 {
@@ -1551,9 +1554,16 @@ fn tune(inst: &Reed, midi: f64, k: f64, gamma: f64, zeta: f64, fs: f64) -> Finge
             ok = true;
             let r = f / fg.f;
             if (dmath::ln(r) * 1200.0 / std::f64::consts::LN_2).abs() < 0.2 {
+                settled = true;
                 break;
             }
             fg.fb /= r;
+        }
+        if ok && !settled {
+            // after its last move the fingering is heard once more: one still far from the note has not found it
+            // (it jumps between the tube's resonances), and the player tries the next voicing
+            let f = measure(inst, &fg, gamma, zeta, fs);
+            ok = f > 0.0 && (dmath::ln(f / fg.f) * 1200.0 / std::f64::consts::LN_2).abs() < UNSETTLED;
         }
         if ok {
             return fg;
@@ -2572,7 +2582,9 @@ fn blown(p: &ReedParts, play: &Play, len: usize, sd: u64, fs: f64) -> Vec<f64> {
     colour(p.reed, &mut y, fs);
     let mut y = y.split_off(heard);
     let k = ((JOIN * fs) as usize).max(1);
-    if slur_of(play).is_some() {
+    // a slurred note, or a plain bagpipe note heard from its grace (the chanter already sounding), comes in over the
+    // join, not with a step
+    if slur_of(play).is_some() || graced {
         for (s, v) in y.iter_mut().take(k).enumerate() {
             *v *= dmath::sin(0.5 * dmath::PI * s as f64 / k as f64);
         }
@@ -2765,6 +2777,15 @@ mod tests {
                 assert!(c.abs() < 12.0, "{m} at {fs}: {c:.1} cents");
             }
         }
+    }
+
+    /// A fingering the tuner could not settle (the contrabassoon's soft A flat 2 jumped between its tube's
+    /// resonances and played 76 cents sharp) is passed over for the next voicing.
+    #[test]
+    fn a_note_the_tuner_cannot_settle_takes_another_voicing() {
+        let x = sound(&ReedParts::CF2, &held(44.0, 1.2, 0.3), 1.3, SRF);
+        let c = pitch(&x, hz_of(44.0), 0.5, 1.1, SRF);
+        assert!(c.abs() < 12.0, "{c:.1} cents");
     }
 
     #[test]
@@ -2983,6 +3004,23 @@ mod tests {
             let x = note(p, &play, (r * SRF) as usize, 0, SRF);
             let end = db(&x, r - 0.01, r, SRF) - db(&x, 0.1, 0.35, SRF);
             assert!(end < -30.0, "{m}: ends {end:+.1} dB");
+        }
+    }
+
+    /// A plain chanter note is heard from its grace note, which the chanter was already sounding: it comes in as a
+    /// slur's does, not with a step (a click; 0.3 to 0.48 of the note's peak at its first sample on G4 to B flat 4).
+    #[test]
+    fn a_plain_bagpipe_note_starts_without_a_click() {
+        for m in 67..=81 {
+            for vel in [0.3, 1.0] {
+                let x = sound(&ReedParts::BP1, &held(f64::from(m), 0.5, vel), 0.6, SRF);
+                let peak = x.iter().fold(0.0f64, |a, v| a.max(v.abs()));
+                assert!(
+                    x[0].abs() < 0.01 * peak,
+                    "{m} at {vel}: {:.3} of the peak",
+                    x[0].abs() / peak
+                );
+            }
         }
     }
 
