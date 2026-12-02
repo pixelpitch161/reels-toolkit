@@ -16,3 +16,181 @@ pub mod idiom;
 pub mod performer;
 pub mod plan;
 pub mod writer;
+
+use bf_core::fightfile::FightFile;
+use bf_core::py::round_half_even;
+use bf_sound::music::written::{Written, WrittenPart};
+use bf_sound::music::{ComposedPart, MusicCtx};
+
+use self::fight_map::{FightMap, Grade, Reads};
+use self::idiom::Idiom;
+use self::performer::Clock;
+use self::plan::SongPlan;
+use self::writer::{Brief, Kind, Line, Note};
+use crate::composed_parts;
+use crate::composer::PER_BAR;
+use crate::error::ContentError;
+use crate::personality::personality;
+
+/// The longest victory solo the composer writes, bars.
+const SOLO_BARS: usize = 4;
+
+/// The idiom sheet fighter `name` is written from in a fight of `ff`: its instrument's, unless the fight file pins
+/// the fighter (it then keeps the fight file's own line and solo) or the instrument has no sheet yet.
+pub fn sheet_of(ff: &FightFile, name: &str) -> Option<&'static Idiom> {
+    if ff.music.pinned.iter().any(|p| p == name) {
+        return None;
+    }
+    idiom::sheet(name)
+}
+
+/// A written part as a whole-song line (`PER_BAR` notes a bar, `None` holding the note before): what a special-move
+/// sound that reads the fighter's line reads of the written tune.
+fn as_line(notes: &[Note], n_bars: usize) -> Vec<Option<i32>> {
+    let per = 16 / PER_BAR as i64;
+    let mut song = vec![None; n_bars * PER_BAR];
+    for n in notes {
+        // the note sounding on each slot it covers, the slot it starts in first
+        let (a, z) = (n.s.div_euclid(per), (n.s + n.len - 1).div_euclid(per));
+        for slot in a..=z {
+            if let Some(cell) = usize::try_from(slot).ok().and_then(|i| song.get_mut(i))
+                && (cell.is_none() || slot == a)
+            {
+                *cell = Some(n.midi);
+            }
+        }
+    }
+    // a line holds: only a change of note is written
+    let mut last = None;
+    for cell in &mut song {
+        if cell.is_some() && *cell == last {
+            *cell = None;
+        } else if cell.is_some() {
+            last = *cell;
+        }
+    }
+    song
+}
+
+/// Composer 2 for `ctx`'s fight under theme `theme`: reads the fight, plans the song, writes both fighters' parts
+/// together, decides how each note is played and hands the build the written score ([`MusicCtx::written`]).
+///
+/// A fighter the composer writes (one with an idiom sheet that the fight file does not pin) gets its part from
+/// FIGHT! to the K.O. and, if it wins, its victory solo; its line in [`MusicCtx::composed`] becomes the written
+/// tune. The other fighter plays as it does in 1.10.0 from the line the build already composed for it, and the
+/// written part keeps clear of that line. The middle section goes into the fight's chords when both are written.
+/// With no fighter to write, nothing changes.
+///
+/// `swung` is the band's swing: where a note written on a sixteenth of the song sounds, in sixteenths.
+///
+/// # Errors
+/// The middle section's chords do not fit the fight's harmony.
+pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) -> Result<(), ContentError> {
+    let ff = ctx.ff;
+    let names = ctx.show.names.clone();
+    let sheets: [Option<&'static Idiom>; 2] = [0, 1].map(|k| sheet_of(ff, &names[k]));
+    if sheets.iter().all(Option::is_none) {
+        return Ok(());
+    }
+    let grid = ctx.show.grid.clone();
+    let reads: [Reads; 2] = [0, 1].map(|k| idiom::sheet(&names[k]).map_or(Reads::ANY, |s| s.reads));
+    let map = FightMap::read(ctx.rec, ctx.show, [&reads[0], &reads[1]]);
+    let guide = guide::guide_of(theme);
+    let both = sheets.iter().all(Option::is_some);
+    // the fighter that lands the first hit has the first phrase; a fight with one written fighter gives it to that one
+    let first = match (sheets[0].is_some(), sheets[1].is_some()) {
+        (true, false) => 0,
+        (false, true) => 1,
+        _ => map.first().unwrap_or(0),
+    };
+    let plan = SongPlan::new(&map, &ctx.harmony, guide, first, both);
+    if let Some(m) = &plan.middle {
+        ctx.harmony
+            .set_chords(m.bar, &m.chords)
+            .map_err(|e| ContentError::Sound(format!("the middle section: {e}")))?;
+    }
+    let (win, t_solo) = (ctx.show.win, ctx.show.t_solo);
+    let (made, band_bass): (Vec<(usize, WrittenPart, ComposedPart)>, Vec<bool>) = {
+        // what a fighter the composer does not write will sound: its composed line, if it is a pitched one
+        let line_of = |k: usize| {
+            let part = ctx
+                .composed
+                .get(&names[k])
+                .filter(|_| sheets[k].is_none() && !composed_parts::UNPITCHED.contains(&names[k].as_str()));
+            move |s: i64| part.and_then(|p| p.note_at(s as f64 * grid.s16, grid.bar))
+        };
+        let (line0, line1) = (line_of(0), line_of(1));
+        let has = |k: usize| sheets[k].is_none() && ctx.composed.contains_key(&names[k]);
+        let lines: [Option<Line>; 2] = [has(0).then_some(&line0 as Line), has(1).then_some(&line1 as Line)];
+        let brief = Brief {
+            map: &map,
+            plan: &plan,
+            harmony: &ctx.harmony,
+            guide,
+            sheets,
+            people: [personality(&names[0]), personality(&names[1])],
+            lines,
+            bass: (0..2)
+                .find(|&k| sheets[k].is_some() && ff.music.roles.get(&names[k]).map(String::as_str) == Some("bass")),
+            lean: composed_parts::style_of(ff.music.melody_style.as_deref()),
+            seed: ff.music.music_seed,
+        };
+        let parts = writer::write_parts(&brief);
+        let clock = Clock { s16: grid.s16, swung };
+        let mut made = Vec::new();
+        // the band's own bass rests in the bars a written fighter plays a bass line
+        let mut band_bass = Vec::new();
+        if parts.iter().flatten().any(|n| n.kind == Kind::Bass) {
+            band_bass = vec![true; grid.n_bars];
+            for n in parts.iter().flatten().filter(|n| n.kind == Kind::Bass) {
+                if let Some(plays) = usize::try_from(n.s.div_euclid(16))
+                    .ok()
+                    .and_then(|b| band_bass.get_mut(b))
+                {
+                    *plays = false;
+                }
+            }
+        }
+        for k in 0..2 {
+            let Some(sheet) = sheets[k] else { continue };
+            let notes = performer::perform(&parts[k], k, &map, &plan, sheet, guide, &clock, ff.music.music_seed);
+            let solo = if k == win {
+                let bar = round_half_even(t_solo / grid.bar) as i64;
+                let room = ((grid.t_reassemble - t_solo) / grid.bar).floor() as usize;
+                let bars = room
+                    .clamp(1, SOLO_BARS)
+                    .min(grid.n_bars.saturating_sub(bar as usize).max(1));
+                let written = writer::write_solo(&brief, k, bar * 16, bars);
+                performer::perform_solo(&written, sheet, guide, &clock)
+            } else {
+                Vec::new()
+            };
+            let line = ComposedPart {
+                song: as_line(&parts[k], grid.n_bars),
+                per_bar: PER_BAR,
+                solo: Vec::new(),
+            };
+            made.push((k, WrittenPart { notes, solo }, line));
+        }
+        (made, band_bass)
+    };
+    let mut written = Written {
+        band_bass,
+        ..Written::default()
+    };
+    // the band's drummer kicks both fighters' heavy hits; the K.O. hit is the band's own
+    written.kicks = map
+        .hits
+        .iter()
+        .flatten()
+        .filter(|h| h.grade == Grade::Heavy && !h.ko)
+        .map(|h| h.t)
+        .collect();
+    written.kicks.sort_by(f64::total_cmp);
+    for (k, part, line) in made {
+        written.parts.insert(names[k].clone(), part);
+        ctx.composed.insert(names[k].clone(), line);
+    }
+    ctx.written = Some(written);
+    Ok(())
+}

@@ -226,7 +226,10 @@ static TRUMPET: Idiom = Idiom {
             "Mute StopMute",
             "special moves only: a stopping mute is a horn's colour, kept for a move that wants a far-off trumpet",
         ),
-        ("Mute Stopped", "special moves only: the hand in the bell is a horn's technique"),
+        (
+            "Mute Stopped",
+            "special moves only: the hand in the bell is a horn's technique",
+        ),
         ("Mute Muted", "the straight mute under its other name"),
     ],
 };
@@ -350,7 +353,10 @@ static TUBA: Idiom = Idiom {
         ("Plunger", "special moves only: no plunger covers a tuba's bell"),
         ("Mute Practice", "special moves only: nearly silent by design"),
         ("Mute StopMute", "special moves only: a horn's colour"),
-        ("Mute Stopped", "special moves only: the hand in the bell is a horn's technique"),
+        (
+            "Mute Stopped",
+            "special moves only: the hand in the bell is a horn's technique",
+        ),
         ("Mute Muted", "the straight mute under its other name"),
     ],
 };
@@ -475,7 +481,10 @@ mod tests {
             assert!(i.tune.1 - i.tune.0 >= 12, "{name}");
             assert!(i.fastest > 0.0 && !i.heavy_hit.is_empty());
             // the quiet colours are the light level's alone
-            assert!(i.uses().all(|(level, u)| !matches!(u.way, Way::Mute(_)) || (level == 0 && u.only)));
+            assert!(
+                i.uses()
+                    .all(|(level, u)| !matches!(u.way, Way::Mute(_)) || (level == 0 && u.only))
+            );
             // every showy way waits for the middle level
             assert!(i.uses().all(|(level, u)| !u.way.showy() || level >= 1), "{name}");
         }

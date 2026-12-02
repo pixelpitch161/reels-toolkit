@@ -231,6 +231,14 @@ impl ClarinetSound {
                 mix.place("fx", &Sig::Mono(air), tq - 0.05, 0.06, 0.0);
                 continue;
             }
+            if ctx.writes(name) {
+                // Composer 2 wrote the clarinet's notes, which the player plays: a landed cut keeps its air
+                if hit != 0 {
+                    let air = synth::whoosh(0.10, 1500.0, 9000.0, WHOOSH_RISE, WHOOSH_SEED);
+                    mix.place("fx", &Sig::Mono(air), tq - 0.02, 0.05, 0.0);
+                }
+                continue;
+            }
             let hp = ctx.hp_at(k, t) / 100.0;
             // sparser when hurt (never two notes in a row)
             dropped = thin_37(slot as f64, 3.0, hp, dropped);
@@ -336,6 +344,11 @@ impl Sound for ClarinetSound {
         self.k
     }
 
+    /// Its written notes sit where its jumps' notes do.
+    fn written_pan(&self) -> f64 {
+        -0.22
+    }
+
     /// Its chalumeau line.
     fn band(&self) -> (f64, f64) {
         (140.0, 700.0)
@@ -420,6 +433,10 @@ impl Sound for ClarinetSound {
     }
 
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // Composer 2: a written clarinet's solo is the player's
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

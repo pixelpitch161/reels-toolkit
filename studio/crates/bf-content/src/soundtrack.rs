@@ -35,7 +35,7 @@ use crate::fighters;
 use crate::personality::{Role, personality};
 use crate::registry::{name_status, roster};
 use crate::themes::{self, Theme};
-use crate::{composed_parts, levels_table};
+use crate::{composed_parts, composer2, levels_table};
 
 /// The theme a fight file names, or the error that it is none.
 fn theme_of(ff: &FightFile) -> Result<&'static Theme, ContentError> {
@@ -437,6 +437,10 @@ fn compose_into(theme: &Theme, ctx: &mut MusicCtx) -> Result<Box<dyn Bed>, Conte
         if ff.music.pinned.contains(name) {
             continue;
         }
+        // Composer 2 writes this fighter's whole part (below): no 1.10.0 line is composed for it
+        if composer2::sheet_of(ff, name).is_some() {
+            continue;
+        }
         let Some(p) = personality(name) else {
             continue;
         };
@@ -502,7 +506,10 @@ fn compose_into(theme: &Theme, ctx: &mut MusicCtx) -> Result<Box<dyn Bed>, Conte
         .find(|n| ff.music.roles.get(*n).map(String::as_str) == Some("bass"))
         .cloned();
     ctx.polish = Some(composed_parts::polish(&ctx.show.names, style, bass.as_deref()));
-    theme.bed_with(themes::COMPOSED, &theme.options_of(ff)?, cues(&signal), seed)
+    let bed = theme.bed_with(themes::COMPOSED, &theme.options_of(ff)?, cues(&signal), seed)?;
+    // Composer 2: the fighters it has idiom sheets for get their parts written, in the band's swing
+    composer2::write_score(theme.name, ctx, &|s| bed.swung(s))?;
+    Ok(bed)
 }
 
 /// The kit making the two parts (`kit/music.py`: `SOUNDS = [FIGHTER_MODULES.sound(NAMES[k], M, k) for k in (0,

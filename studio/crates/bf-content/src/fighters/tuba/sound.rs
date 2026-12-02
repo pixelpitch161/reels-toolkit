@@ -186,6 +186,9 @@ impl TubaSound {
         let k = self.k;
         let bus = self.bus(ctx);
         let beat = ctx.show.grid.beat;
+        // Composer 2: where the composer wrote the tuba's part, the player plays its notes; the oom keeps its
+        // inhale, the spit its whoosh, and the gulp and the cannonball their sounds
+        let written = ctx.writes(self.name(ctx));
         for e in &ctx.rec.events {
             let t = e.t;
             if t > ctx.show.t_ko + 0.01 {
@@ -195,11 +198,17 @@ impl TubaSound {
             if kind == "oom" && event_is(H, e, 2, k)? {
                 let tq = ctx.q16(t);
                 let t_in = event_number(H, e, 3)?;
-                let root = self.step(ctx, tq, 0)?;
                 let one = ctx.one_voice(self.name(ctx));
                 let beats = py_max(1.0, (ctx.q16(t_in) - tq) / beat + 0.4);
-                let (sig, g, lead) = self.col(ctx, &tuba(ctx, f64::from(root), beats, 0.9)?, t, 0.8)?;
-                mix.note(&bus, &Sig::Mono(sig), tq, 0.62 * g, 0.12, one);
+                // a written tuba's oom is the player's note: no root, and no leader's sub-octave under it
+                let (root, lead) = if written {
+                    (0, 0.0)
+                } else {
+                    let root = self.step(ctx, tq, 0)?;
+                    let (sig, g, lead) = self.col(ctx, &tuba(ctx, f64::from(root), beats, 0.9)?, t, 0.8)?;
+                    mix.note(&bus, &Sig::Mono(sig), tq, 0.62 * g, 0.12, one);
+                    (root, lead)
+                };
                 // the inhale: air sucked in, rising into the bell
                 let n = samples(t_in - t + 0.1)?;
                 if n > 400 {
@@ -248,6 +257,13 @@ impl TubaSound {
                 let hp = ctx.hp_at(k, t);
                 let caught = event_int(H, e, 3)? != 0;
                 let root = self.root_at(ctx, tq)?;
+                if written {
+                    if caught {
+                        let whoosh = synth::whoosh(0.6, 500.0, 7000.0, WHOOSH_RISE, WHOOSH_SEED);
+                        mix.place("fx", &Sig::Mono(whoosh), tq, 0.16, 0.0);
+                    }
+                    continue;
+                }
                 if hp > 25.0 || caught {
                     // pah: the fifth as a short blast (gone below 25 HP)
                     let fifth = self.step(ctx, tq, 7)?;
@@ -376,6 +392,15 @@ impl Sound for TubaSound {
         2.4
     }
 
+    /// Its written notes sit where its ooms do: nearly in the middle, at the oom's level.
+    fn written_pan(&self) -> f64 {
+        0.12
+    }
+
+    fn written_gain(&self) -> f64 {
+        0.6
+    }
+
     fn send(&self) -> f64 {
         0.08
     }
@@ -470,6 +495,10 @@ impl Sound for TubaSound {
 
     /// The strutting solo (the fight file's), up to the reassembly.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // Composer 2: a written tuba's solo is the player's
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

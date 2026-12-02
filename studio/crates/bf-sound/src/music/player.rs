@@ -2,9 +2,9 @@
 //! ([`super::written::WrittenPart`]) through the fighter's instrument onto the fighter's bus, note after note in the
 //! part's order, so a slur knows the note before it and a one-voice instrument ends a note as the next begins.
 //!
-//! - **Levels.** Every way of playing a note is brought to the level of the instrument's plain note
-//!   ([`way_level`]), so a growl or a muted note is as loud as a plain one; the note's place in the level window is
-//!   then its [`WrittenNote::db`] alone. After the fight's notes are on their buses, a slow leveller
+//! - **Levels.** Every note is brought to the level of the instrument's plain note ([`note_level`]), measured as
+//!   it sounds, so a growl, a muted note, a low note and a high one are all as loud as a plain one; the note's
+//!   place in the level window is then its [`WrittenNote::db`] alone. After the fight's notes are on their buses, a slow leveller
 //!   ([`level_buses`]) holds whatever still stands more than [`OVER`] dB over the fighter's usual level, special-move
 //!   sounds on the fighter's bus included.
 //! - **What carries over from the fight.** A fighter's tone still thins and roughens as its health drops (its
@@ -18,21 +18,20 @@ use bf_core::dmath;
 
 use super::written::WrittenNote;
 use super::{ColourArgs, LineOverride, MusicCtx, MusicError};
-use crate::dsp;
 use crate::mix::{Mix, Sig};
-use crate::synth::{self, FILTER_O};
 use crate::traits::{Played, Sound};
-use crate::voice::engine2::{
-    self,
-    play::{Mute, Play, Swell},
-};
-use crate::voice::PpNoise;
+use crate::voice::engine2::play::Play;
 use crate::{SR, SRF};
 
 /// A written tune note's place on its fighter's bus, before the bus's gain ([`Sound::written_gain`]'s default).
 pub const TUNE_GAIN: f64 = 0.36;
 /// The strength of the plain note every way of playing is brought to the level of.
 pub const PLAIN: f64 = 0.75;
+/// The most a note is brought up or down to the plain note's level, dB ([`note_level`]).
+pub const REACH: f64 = 12.0;
+/// The longest and the shortest stretch a note's level is measured over, seconds.
+const LONGEST: f64 = 0.3;
+const SHORTEST: f64 = 0.05;
 /// How far over a fighter's usual level its bus may stand, dB.
 pub const OVER: f64 = 3.0;
 /// The victory solo's level over the fight's tune notes, as a factor (the solo stands alone over a lighter band).
@@ -46,71 +45,52 @@ const HOP: f64 = 0.05;
 const ATTACK: f64 = 0.15;
 const RELEASE: f64 = 0.6;
 
-/// How loud a note is, as [`MusicCtx::inst_gain`] hears one: its first 0.3 s, high-passed at 120 Hz.
-fn heard(x: &[f64]) -> f64 {
-    let x = &x[..x.len().min((0.3 * SRF) as usize)];
-    if x.is_empty() {
+/// How loud a note is to the ear that follows a part: its loudest stretch of `span` seconds (the whole note if it
+/// is shorter), RMS. A note that swells counts at its top, a plucked one at its attack.
+pub fn loudest(x: &[f64], span: f64) -> f64 {
+    let w = ((span.clamp(SHORTEST, LONGEST) * SRF) as usize).min(x.len());
+    if w == 0 {
         return 0.0;
     }
-    let squares: Vec<f64> = synth::hp(x, 120.0, FILTER_O).iter().map(|v| v * v).collect();
-    dsp::mean(&squares).sqrt()
+    let mut sum: f64 = x[..w].iter().map(|v| v * v).sum();
+    let mut most = sum;
+    for i in w..x.len() {
+        sum += x[i] * x[i] - x[i - w] * x[i - w];
+        most = most.max(sum);
+    }
+    (most.max(0.0) / w as f64).sqrt()
 }
 
-/// The factor that brings a note played as `play` (its technique, its mute, its strength) to the level of the voice
-/// `name`'s plain note at [`PLAIN`]: 1 for that note itself. Measured once per way on the note in the middle of
-/// the voice's register (0.3 s, as [`MusicCtx::note_played`] matches levels) and kept for the build. A voice
-/// without a Voice Engine 2 instrument is matched for its strength alone.
+/// The factor that brings the note `x` (the voice `name`'s, played as `play`) to the level of the voice's plain
+/// note: the note in the middle of its register at [`PLAIN`], [`LONGEST`] s long, as [`MusicCtx::note_played`]
+/// plays it. Every note is measured as it sounds ([`loudest`], over its held length), so a growl, a muted note, a
+/// low note and a high one all come out as loud as the plain one; the factor is at most [`REACH`] dB either way,
+/// and 1 for a silent note. The plain note's level is measured once per voice and kept for the build.
 ///
 /// # Errors
 /// `name` is not a voice of this fight, or a voice panicked earlier.
-pub fn way_level(ctx: &MusicCtx, name: &str, play: &Play) -> Result<f64, MusicError> {
-    const H: &str = "way_level";
-    let voice = std::sync::Arc::clone(ctx.voice_of(H, name)?);
-    let (lo, hi) = voice.register();
-    let middle = f64::from((lo + hi).div_euclid(2));
-    // the way, on the measuring note: a stop is no tone of its own, a plunger is measured as it opens
-    let mut probe = Play::plain(middle, 0.3, play.vel);
-    probe.technique = play.technique;
-    probe.mute = match play.mute {
-        Mute::Choked | Mute::Clipped => Mute::Open,
-        m => m,
-    };
-    if probe.mute == Mute::Plunger {
-        probe.expression = Some(Swell {
-            from: 0.0,
-            to: 1.0,
-            over: 0.2,
-        });
-    }
-    let key = (name.to_string(), probe.key());
-    let mut st = ctx.lock()?;
-    if let Some(&f) = st.ways.get(&key) {
-        return Ok(f);
-    }
-    let plain = Play::plain(middle, 0.3, PLAIN);
-    let (reference, way) = match ctx.engine2_of(name) {
-        Some(inst) => {
-            let (m0, m1) = (
-                ctx.level2(&mut st, name, &voice, inst, PLAIN),
-                ctx.level2(&mut st, name, &voice, inst, probe.vel),
-            );
-            (
-                heard(&engine2::play(inst, &plain, 0.6, 0)) * m0,
-                heard(&engine2::play(inst, &probe, 0.6, 0)) * m1,
-            )
+pub fn note_level(ctx: &MusicCtx, name: &str, play: &Play, x: &[f64]) -> Result<f64, MusicError> {
+    const H: &str = "note_level";
+    let kept = ctx.lock()?.plain.get(name).copied();
+    let reference = match kept {
+        Some(r) => r,
+        None => {
+            let (lo, hi) = ctx.voice_of(H, name)?.register();
+            let plain = Play::plain(f64::from((lo + hi).div_euclid(2)), LONGEST, PLAIN);
+            let r = loudest(&ctx.note_played(name, &plain, LONGEST + 0.3)?, LONGEST);
+            ctx.lock()?.plain.insert(name.to_string(), r);
+            r
         }
-        None => (
-            heard(&voice.note(&mut PpNoise::start(), middle, PLAIN, 0.3)),
-            heard(&voice.note(&mut PpNoise::start(), middle, probe.vel, 0.3)),
-        ),
     };
-    let f = if reference.is_finite() && way.is_finite() && reference > 0.0 && way > 0.0 {
-        (reference / way).clamp(0.2, 5.0)
-    } else {
-        1.0
-    };
-    st.ways.insert(key, f);
-    Ok(f)
+    let this = loudest(x, play.dur);
+    let most = dmath::pow(10.0, REACH / 20.0);
+    Ok(
+        if reference.is_finite() && this.is_finite() && reference > 0.0 && this > 0.0 {
+            (reference / this).clamp(1.0 / most, most)
+        } else {
+            1.0
+        },
+    )
 }
 
 /// The pitch a line override gives at `t`, if `t` is inside one of the windows and the override sounds there.
@@ -133,6 +113,7 @@ fn override_at(windows: &[LineOverride], t: f64, beat: f64) -> Option<i32> {
 
 /// Plays `notes` in fighter `s`'s voice onto `bus`. In the fight, a note takes what the fight does to it (a line
 /// override's pitch, OUT OF TUNE, the tone of the fighter's health); the solo plays as written.
+#[allow(clippy::too_many_arguments)]
 fn play_part(
     ctx: &MusicCtx,
     s: &dyn Sound,
@@ -165,7 +146,7 @@ fn play_part(
             }
         }
         let x = ctx.note_played(pp, &play, n.cap)?;
-        let level = way_level(ctx, pp, &play)?;
+        let level = note_level(ctx, pp, &play, &x)?;
         let sig = if fight {
             let args = ColourArgs {
                 low: play.midi < LOW,
@@ -218,7 +199,16 @@ pub fn play_solo(ctx: &MusicCtx, winner: &dyn Sound, mix: &mut Mix) -> Played {
     };
     let end = ctx.show.grid.t_reassemble - 0.05;
     let notes: Vec<WrittenNote> = part.solo.iter().filter(|n| n.t <= end).cloned().collect();
-    play_part(ctx, winner, &notes, "solo", 0.0, winner.written_gain() * SOLO, false, mix)
+    play_part(
+        ctx,
+        winner,
+        &notes,
+        "solo",
+        0.0,
+        winner.written_gain() * SOLO,
+        false,
+        mix,
+    )
 }
 
 /// The safety net of the level window: on each written fighter's bus, from FIGHT! to the K.O., whatever stands more
@@ -261,7 +251,9 @@ pub fn level(bus: &mut [[f64; 2]], t0: f64, t1: f64) -> f64 {
         .map(|h| {
             let c = i0 + h * hop;
             let (lo, hi) = (c.saturating_sub(half).max(a), (c + half).min(z));
-            ((sums[hi - a] - sums[lo - a]) / (hi - lo).max(1) as f64).max(0.0).sqrt()
+            ((sums[hi - a] - sums[lo - a]) / (hi - lo).max(1) as f64)
+                .max(0.0)
+                .sqrt()
         })
         .collect();
     let mut sounding: Vec<f64> = levels.iter().copied().filter(|l| *l > 1e-5).collect();
@@ -302,7 +294,10 @@ pub fn level(bus: &mut [[f64; 2]], t0: f64, t1: f64) -> f64 {
 
 /// A bus's level over a span of seconds, as the leveller hears it (both channels' power, averaged).
 pub fn bus_level(bus: &[[f64; 2]], t0: f64, t1: f64) -> f64 {
-    let (a, z) = (((t0 * SRF) as usize).min(bus.len()), ((t1 * SRF) as usize).min(bus.len()));
+    let (a, z) = (
+        ((t0 * SRF) as usize).min(bus.len()),
+        ((t1 * SRF) as usize).min(bus.len()),
+    );
     if z <= a {
         return 0.0;
     }
@@ -364,7 +359,11 @@ mod tests {
         // both notes sound, the second 1.5 dB over the first: the strength is levelled out, the level is `db`
         let (l1, l2) = (bus_level(bus, t + 0.02, t + 0.18), bus_level(bus, t + 0.32, t + 0.48));
         assert!(l1 > 1e-3);
-        assert!((20.0 * (l2 / l1).log10() - 1.5).abs() < 0.3, "{}", 20.0 * (l2 / l1).log10());
+        assert!(
+            (20.0 * (l2 / l1).log10() - 1.5).abs() < 0.3,
+            "{}",
+            20.0 * (l2 / l1).log10()
+        );
         // to its own side
         let (l, r): (f64, f64) = bus[((t + 0.1) * SRF) as usize..][..2000]
             .iter()
@@ -385,16 +384,28 @@ mod tests {
     }
 
     #[test]
-    fn every_way_is_brought_to_the_plain_notes_level() {
+    fn every_note_is_brought_to_the_plain_notes_level() {
         let ep = episode();
         let (ctx, _) = context(&ep);
-        assert!((way_level(&ctx, "FLUTE", &Play::plain(60.0, 0.2, PLAIN)).unwrap() - 1.0).abs() < 1e-9);
-        // a note 12 dB quieter comes up four times
-        let quiet = way_level(&ctx, "FLUTE", &Play::plain(72.0, 0.5, PLAIN / 4.0)).unwrap();
-        assert!((quiet - 4.0).abs() < 0.05, "{quiet}");
-        // kept: the same way again asks no voice
-        assert_eq!(way_level(&ctx, "FLUTE", &Play::plain(61.0, 0.1, PLAIN / 4.0)).unwrap(), quiet);
-        assert!(way_level(&ctx, "KAZOO", &Play::plain(60.0, 0.2, PLAIN)).is_err());
+        let (lo, hi) = ctx.voice_of("test", "FLUTE").unwrap().register();
+        let plain = Play::plain(f64::from((lo + hi).div_euclid(2)), 0.3, PLAIN);
+        let x = ctx.note_played("FLUTE", &plain, 0.6).unwrap();
+        assert!((note_level(&ctx, "FLUTE", &plain, &x).unwrap() - 1.0).abs() < 1e-9);
+        // a note 6 dB quieter comes up twice, whatever its pitch and its length say
+        let half: Vec<f64> = x.iter().map(|v| v / 2.0).collect();
+        let other = Play::plain(72.0, 0.2, 0.4);
+        assert!((note_level(&ctx, "FLUTE", &other, &half).unwrap() - 2.0).abs() < 0.2);
+        // at most REACH dB, and a silent note is left alone
+        let faint: Vec<f64> = x.iter().map(|v| v / 100.0).collect();
+        let most = dmath::pow(10.0, REACH / 20.0);
+        assert!((note_level(&ctx, "FLUTE", &plain, &faint).unwrap() - most).abs() < 1e-9);
+        assert_eq!(note_level(&ctx, "FLUTE", &plain, &[0.0; 4000]).unwrap(), 1.0);
+        assert!(note_level(&ctx, "KAZOO", &plain, &x).is_err());
+        // a swell counts at its top: its loudest stretch, not its mean
+        let mut swell = vec![0.01; 20_000];
+        swell.extend(std::iter::repeat_n(0.5, 20_000));
+        assert!((loudest(&swell, 0.3) - 0.5).abs() < 1e-9);
+        assert!((loudest(&swell[..100], 0.3) - 0.01).abs() < 1e-9);
     }
 
     #[test]
@@ -408,12 +419,16 @@ mod tests {
             Vec::new(),
         ));
         // the second note falls inside an override that plays MIDI 50 there
-        ctx.line_override(1, t + 0.9, t + 1.5, t + 0.9, &[(0.0, Some(50), 1.0)]).unwrap();
+        ctx.line_override(1, t + 0.9, t + 1.5, t + 0.9, &[(0.0, Some(50), 1.0)])
+            .unwrap();
         let mut mix = Mix::new(ep.show.grid.dur);
         let (a, b) = (BaseSound { k: 0 }, BaseSound { k: 1 });
         play_written(&ctx, [&a, &b], &mut mix).unwrap();
         let played: Vec<f64> = voices[1].calls().iter().map(|c| c.0).filter(|m| *m != 56.0).collect();
-        assert!(played.contains(&55.0) && played.contains(&50.0) && !played.contains(&57.0), "{played:?}");
+        assert!(
+            played.contains(&55.0) && played.contains(&50.0) && !played.contains(&57.0),
+            "{played:?}"
+        );
     }
 
     #[test]

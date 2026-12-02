@@ -118,7 +118,11 @@ pub fn grinds(a: i32, b: i32) -> bool {
 
 /// How much a hit pulls the rhythm toward it.
 fn pull(grade: Grade, damage: f64, usual: f64) -> f64 {
-    let size = if usual > 0.0 { (damage / usual).clamp(0.5, 3.0) } else { 1.0 };
+    let size = if usual > 0.0 {
+        (damage / usual).clamp(0.5, 3.0)
+    } else {
+        1.0
+    };
     size * match grade {
         Grade::Plain => 1.0,
         Grade::Strong => 1.5,
@@ -232,10 +236,7 @@ impl<'a> Writer<'a> {
 
     fn hit_on(&self, k: usize, s: i64) -> (Option<Grade>, f64) {
         let hits = self.b.map.hits_in(k, s, s + 1);
-        (
-            hits.iter().map(|h| h.grade).max(),
-            hits.iter().map(|h| h.damage).sum(),
-        )
+        (hits.iter().map(|h| h.grade).max(), hits.iter().map(|h| h.damage).sum())
     }
 
     fn note(&self, k: usize, s: i64, len: i64, midi: i32, kind: Kind) -> Note {
@@ -278,10 +279,12 @@ impl<'a> Writer<'a> {
                 }
             }
         }
-        let cells = if closing { b.guide.closes[level] } else { b.guide.cells[level] };
-        let thinned = |cell: &[u8]| -> Vec<u8> {
-            cell.iter().copied().filter(|s| !slow || s % 2 == 0).collect()
+        let cells = if closing {
+            b.guide.closes[level]
+        } else {
+            b.guide.cells[level]
         };
+        let thinned = |cell: &[u8]| -> Vec<u8> { cell.iter().copied().filter(|s| !slow || s % 2 == 0).collect() };
         let mut best: (f64, Vec<u8>) = (f64::NEG_INFINITY, Vec::new());
         for (i, cell) in cells.iter().enumerate() {
             let cell = thinned(cell);
@@ -297,7 +300,9 @@ impl<'a> Writer<'a> {
         let mut cell = best.1;
         self.last_cell[k] = cell.clone();
         // the rhythm bends to the hits, the hardest first; then to the light moments, which only move a note
-        let mut order: Vec<u8> = (0..16u8).filter(|s| landed[*s as usize] || light[*s as usize]).collect();
+        let mut order: Vec<u8> = (0..16u8)
+            .filter(|s| landed[*s as usize] || light[*s as usize])
+            .collect();
         order.sort_by(|a, b| weight[*b as usize].total_cmp(&weight[*a as usize]).then(a.cmp(b)));
         let room = ROOM[level] - usize::from(closing);
         for slot in order {
@@ -305,9 +310,7 @@ impl<'a> Writer<'a> {
                 continue;
             }
             let fixed = |x: u8| landed[x as usize] || (light[slot as usize] && light[x as usize]);
-            let near = cell
-                .iter()
-                .position(|x| x.abs_diff(slot) == 1 && !fixed(*x));
+            let near = cell.iter().position(|x| x.abs_diff(slot) == 1 && !fixed(*x));
             let crowded = slow && cell.iter().any(|x| x.abs_diff(slot) == 1);
             if let Some(i) = near {
                 cell[i] = slot;
@@ -322,7 +325,11 @@ impl<'a> Writer<'a> {
             let mut i = 1;
             while i < cell.len() {
                 if cell[i] - cell[i - 1] == 1 {
-                    let drop = if weight[cell[i] as usize] > weight[cell[i - 1] as usize] { i - 1 } else { i };
+                    let drop = if weight[cell[i] as usize] > weight[cell[i - 1] as usize] {
+                        i - 1
+                    } else {
+                        i
+                    };
                     cell.remove(drop);
                 } else {
                     i += 1;
@@ -457,7 +464,10 @@ impl<'a> Writer<'a> {
             let (mut m, mut len) = (ps[i].clamp(lo, hi), len);
             // clear of a fighter the composer does not write
             if self.clashes(k, b16 + slot, len, m) {
-                let around = [ps.get(i.wrapping_sub(1)).copied().unwrap_or(-1), ps.get(i + 1).copied().unwrap_or(-1)];
+                let around = [
+                    ps.get(i.wrapping_sub(1)).copied().unwrap_or(-1),
+                    ps.get(i + 1).copied().unwrap_or(-1),
+                ];
                 match self.clear(k, b16 + slot, len, m, &[&ch, &sc], &around) {
                     Some(found) => (m, len) = found,
                     None => continue,
@@ -493,7 +503,8 @@ impl<'a> Writer<'a> {
         if b.guide.grace && ramp >= 0.4 && rnd(6) < 0.2 + 0.4 * ramp {
             // a grace note into the first note of the bar that follows a rest (or opens the phrase)
             let after_rest = |i: usize| i == 0 || out[i - 1].s + out[i - 1].len < out[i].s;
-            if let Some(i) = (0..out.len()).find(|&i| after_rest(i) && out[i].len >= 2 && out[i].hit != Some(Grade::Heavy))
+            if let Some(i) =
+                (0..out.len()).find(|&i| after_rest(i) && out[i].len >= 2 && out[i].hit != Some(Grade::Heavy))
             {
                 let under = step(&sc, out[i].midi, -1);
                 if under != out[i].midi {
@@ -518,7 +529,10 @@ impl<'a> Writer<'a> {
             Ok(c) => {
                 let pcs = c.pcs();
                 let keep = [pcs[1.min(pcs.len() - 1)], pcs[pcs.len() - 1]];
-                all.iter().copied().filter(|m| keep.contains(&m.rem_euclid(12))).collect()
+                all.iter()
+                    .copied()
+                    .filter(|m| keep.contains(&m.rem_euclid(12)))
+                    .collect()
             }
             Err(_) => Vec::new(),
         };
@@ -592,7 +606,13 @@ impl<'a> Writer<'a> {
             let end = pattern.get(i + 1).map_or(16, |(s, _)| i64::from(*s));
             let gap = end - slot;
             // a breath before the bar line, a hair of air between the notes of a walking line
-            let len = if end == 16 { gap - 2 } else if gap >= 4 { gap - 1 } else { gap };
+            let len = if end == 16 {
+                gap - 2
+            } else if gap >= 4 {
+                gap - 1
+            } else {
+                gap
+            };
             let from = prev.unwrap_or(root);
             let mut m = match what {
                 BassStep::Root => root,
@@ -608,7 +628,11 @@ impl<'a> Writer<'a> {
                 BassStep::Walk => step(&sc, from, if next_root >= from { 1 } else { -1 }),
                 BassStep::Approach => {
                     let under = next_root - 1;
-                    if under >= lo && Some(under) != prev { under } else { next_root + 1 }
+                    if under >= lo && Some(under) != prev {
+                        under
+                    } else {
+                        next_root + 1
+                    }
                 }
             };
             if Some(m) == prev {
@@ -641,7 +665,9 @@ impl<'a> Writer<'a> {
     fn write(&mut self) {
         let plan = self.b.plan;
         for bar in plan.fight_bar..=plan.end_bar {
-            let Some(ph) = plan.phrase_at(bar).copied() else { continue };
+            let Some(ph) = plan.phrase_at(bar).copied() else {
+                continue;
+            };
             let (pos, bar) = (bar - ph.bar, bar as i64);
             let level = plan.level((bar * 16 + 8) as f64);
             let closing = pos + 1 == ph.bars;
@@ -674,7 +700,17 @@ impl<'a> Writer<'a> {
         self.parts[k] = notes
             .into_iter()
             .filter_map(|mut n| {
-                if n.s >= end || spans.iter().any(|(a, z)| *a <= n.s && n.s < *z) {
+                if let Some((_, z)) = spans.iter().find(|(a, z)| *a <= n.s && n.s < *z) {
+                    // a held note comes in when the move is over, if enough of it is left; a tune note is gone
+                    let rest = n.s + n.len - z;
+                    if n.kind == Kind::Tune || rest < 2 || spans.iter().any(|(a, b)| a <= z && z < b) {
+                        return None;
+                    }
+                    n.s = *z;
+                    n.len = rest;
+                    (n.hit, n.damage) = self.hit_on(k, n.s);
+                }
+                if n.s >= end {
                     return None;
                 }
                 let stop = spans
@@ -719,7 +755,11 @@ impl<'a> Writer<'a> {
                 .copied()
                 .filter(|m| *m != prev && *m != next && !self.clashes(k, cur.s, cur.len, *m))
                 .collect();
-            let wide = if cur.last { self.tones(bar, lo, hi) } else { self.scale(bar, lo, hi) };
+            let wide = if cur.last {
+                self.tones(bar, lo, hi)
+            } else {
+                self.scale(bar, lo, hi)
+            };
             match self.clear(k, cur.s, cur.len, want, &[&free, &wide], &[prev, next]) {
                 Some((m, len)) => {
                     self.parts[k][i].midi = m;
@@ -767,17 +807,13 @@ impl<'a> Writer<'a> {
             self.land(k, last);
             if ix.len() >= 3 {
                 let notes = &self.parts[k];
-                let top = ix
-                    .iter()
-                    .copied()
-                    .filter(|&i| notes[i].len >= 2)
-                    .max_by(|&x, &y| {
-                        notes[x]
-                            .midi
-                            .cmp(&notes[y].midi)
-                            .then(notes[x].hit.cmp(&notes[y].hit))
-                            .then(y.cmp(&x))
-                    });
+                let top = ix.iter().copied().filter(|&i| notes[i].len >= 2).max_by(|&x, &y| {
+                    notes[x]
+                        .midi
+                        .cmp(&notes[y].midi)
+                        .then(notes[x].hit.cmp(&notes[y].hit))
+                        .then(y.cmp(&x))
+                });
                 if let Some(top) = top {
                     self.parts[k][top].peak = true;
                 }
@@ -846,7 +882,9 @@ pub(crate) mod tests {
     /// with a special move now and then, to a K.O. inside bar `end_bar`.
     pub(crate) fn fight(names: [&str; 2], end_bar: usize, seed: u64) -> (Grid, Harmony, FightMap) {
         let grid = Grid::new(140.0);
-        let loop_: Vec<String> = ["Dm", "Dm", "Gm", "Gm", "Bb7", "A7", "Dm", "A7"].map(String::from).to_vec();
+        let loop_: Vec<String> = ["Dm", "Dm", "Gm", "Gm", "Bb7", "A7", "Dm", "A7"]
+            .map(String::from)
+            .to_vec();
         let chords = chords_for(&["Dm".into(), "A7".into()], &loop_, &[], grid.n_bars);
         let h = Harmony::new(&grid, "D", scale("harmonic minor").unwrap(), chords, Some(loop_), 2).unwrap();
         let t_ko = (end_bar as f64 + 0.55) * grid.bar;
@@ -863,7 +901,13 @@ pub(crate) mod tests {
             let k = usize::from(r(1) < 0.33);
             if r(2) < 0.7 {
                 let hard = r(3) < 0.08;
-                let damage = if hard { 2.0 + r(4) } else if r(5) < 0.2 { 1.3 } else { 1.0 };
+                let damage = if hard {
+                    2.0 + r(4)
+                } else if r(5) < 0.2 {
+                    1.3
+                } else {
+                    1.0
+                };
                 events.push(Event {
                     t,
                     kind: "hit".into(),
@@ -884,11 +928,18 @@ pub(crate) mod tests {
                     fields: vec![Value::Int(k as i64), Value::Float(0.0)],
                 });
             }
-            if r(6) < 0.02 && let Some(name) = moves[k] {
+            if r(6) < 0.02
+                && let Some(name) = moves[k]
+            {
                 events.push(Event {
                     t,
                     kind: "ability".into(),
-                    fields: vec![Value::Int(k as i64), Value::Str(name.into()), Value::Str("x".into()), Value::Int(0)],
+                    fields: vec![
+                        Value::Int(k as i64),
+                        Value::Str(name.into()),
+                        Value::Str("x".into()),
+                        Value::Int(0),
+                    ],
                 });
             }
             t += grid.s16 * (1.0 + (r(7) * 5.0).floor());
@@ -927,7 +978,13 @@ pub(crate) mod tests {
         if let Some(m) = &plan.middle {
             harmony.set_chords(m.bar, &m.chords).unwrap();
         }
-        Case { harmony, map, plan, names, grid }
+        Case {
+            harmony,
+            map,
+            plan,
+            names,
+            grid,
+        }
     }
 
     impl Case {
@@ -956,7 +1013,11 @@ pub(crate) mod tests {
     pub(crate) fn show(c: &Case, parts: &[Vec<Note>; 2]) -> String {
         let mut out = String::new();
         for bar in c.plan.fight_bar..=c.plan.end_bar {
-            out += &format!("{bar:2} {:4} L{} ", c.harmony.chords[bar], c.plan.level((bar * 16 + 8) as f64));
+            out += &format!(
+                "{bar:2} {:4} L{} ",
+                c.harmony.chords[bar],
+                c.plan.level((bar * 16 + 8) as f64)
+            );
             for (k, part) in parts.iter().enumerate() {
                 let who = if c.plan.tune(bar) == Some(k) { "tune" } else { "back" };
                 out += &format!("| {who} ");
@@ -967,7 +1028,13 @@ pub(crate) mod tests {
                         Some(Grade::Plain) => ".",
                         None => "",
                     };
-                    out += &format!("{}:{}{}{} ", n.s.rem_euclid(16), name(n.midi), mark, if n.peak { "^" } else { "" });
+                    out += &format!(
+                        "{}:{}{}{} ",
+                        n.s.rem_euclid(16),
+                        name(n.midi),
+                        mark,
+                        if n.peak { "^" } else { "" }
+                    );
                 }
             }
             out += "\n";
@@ -985,27 +1052,64 @@ pub(crate) mod tests {
             };
             let part = &parts[k];
             for w in part.windows(2) {
-                assert_ne!(w[0].midi, w[1].midi, "{} repeats a note at {}\n{text}", c.names[k], w[1].s);
-                assert!(w[0].s + w[0].len <= w[1].s, "{} overlaps at {}\n{text}", c.names[k], w[1].s);
+                assert_ne!(
+                    w[0].midi, w[1].midi,
+                    "{} repeats a note at {}\n{text}",
+                    c.names[k], w[1].s
+                );
+                assert!(
+                    w[0].s + w[0].len <= w[1].s,
+                    "{} overlaps at {}\n{text}",
+                    c.names[k],
+                    w[1].s
+                );
             }
             for n in part {
                 if n.last {
-                    let chord = parse_chord(&c.harmony.chords[n.s.div_euclid(16) as usize]).unwrap().pcs();
-                    assert!(chord.contains(&n.midi.rem_euclid(12)), "{} ends a phrase off the chord at {}\n{text}", c.names[k], n.s);
+                    let chord = parse_chord(&c.harmony.chords[n.s.div_euclid(16) as usize])
+                        .unwrap()
+                        .pcs();
+                    assert!(
+                        chord.contains(&n.midi.rem_euclid(12)),
+                        "{} ends a phrase off the chord at {}\n{text}",
+                        c.names[k],
+                        n.s
+                    );
                 }
                 let (lo, hi) = if n.kind == Kind::Tune { sheet.tune } else { sheet.back };
-                assert!((lo..=hi).contains(&n.midi), "{} {} out of range at {}\n{text}", c.names[k], n.midi, n.s);
+                assert!(
+                    (lo..=hi).contains(&n.midi),
+                    "{} {} out of range at {}\n{text}",
+                    c.names[k],
+                    n.midi,
+                    n.s
+                );
                 assert!(n.len >= 1 && n.s >= c.map.fight16 && n.s + n.len <= c.map.end16);
                 // nothing while its own special-move sound plays
                 let t = n.s as f64 * c.map.s16;
-                assert!(!c.map.in_move(k, t), "{} plays into its own move at {}\n{text}", c.names[k], n.s);
+                assert!(
+                    !c.map.in_move(k, t),
+                    "{} plays into its own move at {}\n{text}",
+                    c.names[k],
+                    n.s
+                );
                 // clear of the other fighter
                 let other = |s: i64| match sheet_of(c, 1 - k) {
-                    true => parts[1 - k].iter().find(|o| o.s <= s && s < o.s + o.len).map(|o| o.midi),
+                    true => parts[1 - k]
+                        .iter()
+                        .find(|o| o.s <= s && s < o.s + o.len)
+                        .map(|o| o.midi),
                     false => lines[1 - k].and_then(|l| l(s)),
                 };
-                let ground = (n.s..n.s + n.len).filter(|s| other(*s).is_some_and(|o| grinds(n.midi, o))).count();
-                assert!(ground <= 1, "{} grinds at {} for {ground} sixteenths\n{text}", c.names[k], n.s);
+                let ground = (n.s..n.s + n.len)
+                    .filter(|s| other(*s).is_some_and(|o| grinds(n.midi, o)))
+                    .count();
+                assert!(
+                    ground <= 1,
+                    "{} grinds at {} for {ground} sixteenths\n{text}",
+                    c.names[k],
+                    n.s
+                );
             }
             // a wind breathes: a rest of an eighth at least every `breath` bars
             if let Some(breath) = sheet.breath {
@@ -1016,7 +1120,12 @@ pub(crate) mod tests {
                         since = next;
                     }
                     let held = (w[1].s + w[1].len - since) as f64 / 16.0;
-                    assert!(held <= breath + 0.51, "{} plays {held} bars without a breath to {}\n{text}", c.names[k], w[1].s);
+                    assert!(
+                        held <= breath + 0.51,
+                        "{} plays {held} bars without a breath to {}\n{text}",
+                        c.names[k],
+                        w[1].s
+                    );
                 }
             }
         }
@@ -1052,7 +1161,10 @@ pub(crate) mod tests {
             n as f64 / (z - a).max(1) as f64
         };
         let q = (span / 4).max(1);
-        (per_bar(c.plan.fight_bar, c.plan.fight_bar + q), per_bar(c.plan.end_bar + 1 - q, c.plan.end_bar + 1))
+        (
+            per_bar(c.plan.fight_bar, c.plan.fight_bar + q),
+            per_bar(c.plan.end_bar + 1 - q, c.plan.end_bar + 1),
+        )
     }
 
     #[test]
@@ -1067,16 +1179,26 @@ pub(crate) mod tests {
             assert_ne!(parts, write_parts(&c.brief(guide, seed + 100, [None, None])));
             for k in 0..2 {
                 let met = hits_met(&c, &parts, k);
-                assert!(met >= 0.7, "seed {seed}: fighter {k} meets {met:.2} of its hits\n{}", show(&c, &parts));
+                assert!(
+                    met >= 0.7,
+                    "seed {seed}: fighter {k} meets {met:.2} of its hits\n{}",
+                    show(&c, &parts)
+                );
                 // every phrase has a first and a last note, and the long ones a top
                 let tunes = c.plan.phrases.iter().filter(|p| p.tune == k).count();
                 let firsts = parts[k].iter().filter(|n| n.first).count();
-                assert!(firsts + 2 >= tunes && firsts <= tunes, "{firsts} firsts for {tunes} phrases");
+                assert!(
+                    firsts + 2 >= tunes && firsts <= tunes,
+                    "{firsts} firsts for {tunes} phrases"
+                );
                 assert_eq!(firsts, parts[k].iter().filter(|n| n.last).count());
                 assert!(parts[k].iter().filter(|n| n.peak).count() >= tunes / 2);
             }
             let (early, late) = busyness(&c, &parts);
-            assert!(late > early + 0.5, "seed {seed}: {early:.2} notes a bar early, {late:.2} late");
+            assert!(
+                late > early + 0.5,
+                "seed {seed}: {early:.2} notes a bar early, {late:.2} late"
+            );
         }
     }
 
@@ -1087,7 +1209,11 @@ pub(crate) mod tests {
         check(&c, &parts, &[None, None]);
         for n in &parts[1] {
             let bar = n.s.div_euclid(16) as usize;
-            let want = if c.plan.tune(bar) == Some(1) { Kind::Tune } else { Kind::Bass };
+            let want = if c.plan.tune(bar) == Some(1) {
+                Kind::Tune
+            } else {
+                Kind::Bass
+            };
             assert_eq!(n.kind, want, "bar {bar}\n{}", show(&c, &parts));
         }
         assert!(parts[1].iter().any(|n| n.kind == Kind::Tune) && parts[1].iter().any(|n| n.kind == Kind::Bass));
@@ -1096,7 +1222,9 @@ pub(crate) mod tests {
             if c.plan.tune(bar) == Some(1) {
                 continue;
             }
-            let Some(first) = parts[1].iter().find(|n| n.s == bar as i64 * 16) else { continue };
+            let Some(first) = parts[1].iter().find(|n| n.s == bar as i64 * 16) else {
+                continue;
+            };
             let root = parse_chord(&c.harmony.chords[bar]).unwrap().root;
             assert_eq!(first.midi.rem_euclid(12), root, "bar {bar}\n{}", show(&c, &parts));
         }
@@ -1131,9 +1259,22 @@ pub(crate) mod tests {
         check(&c, &write_parts(&c.brief(&JAZZ, 1, [None, None])), &[None, None]);
         // nobody lands a hit
         let (grid, harmony, _) = fight(["TRUMPET", "CLARINET"], 12, 1);
-        let map = FightMap::of_events(&[], grid.s16, grid.t_fight, 12.5 * grid.bar, 0, [&Reads::ANY, &Reads::ANY]);
+        let map = FightMap::of_events(
+            &[],
+            grid.s16,
+            grid.t_fight,
+            12.5 * grid.bar,
+            0,
+            [&Reads::ANY, &Reads::ANY],
+        );
         let plan = SongPlan::new(&map, &harmony, &JAZZ, 0, true);
-        let c = Case { harmony, map, plan, names: ["TRUMPET", "CLARINET"], grid };
+        let c = Case {
+            harmony,
+            map,
+            plan,
+            names: ["TRUMPET", "CLARINET"],
+            grid,
+        };
         let parts = write_parts(&c.brief(&JAZZ, 1, [None, None]));
         check(&c, &parts, &[None, None]);
         assert!(parts[0].len() > 10 && parts[1].len() > 10);
@@ -1144,7 +1285,10 @@ pub(crate) mod tests {
         let c = case(["TRUMPET", "CLARINET"], 20, 6, &GENERAL);
         let mut seen = Vec::new();
         for lean in Style::ALL {
-            let brief = Brief { lean, ..c.brief(&GENERAL, 6, [None, None]) };
+            let brief = Brief {
+                lean,
+                ..c.brief(&GENERAL, 6, [None, None])
+            };
             let parts = write_parts(&brief);
             check(&c, &parts, &[None, None]);
             assert!(!seen.contains(&parts), "{lean:?} writes what another style wrote");
@@ -1159,8 +1303,14 @@ pub(crate) mod tests {
         let from = 24 * 16;
         let solo = write_solo(&b, 0, from, 3);
         assert!(solo.len() >= 12, "{} notes", solo.len());
-        assert!(solo.iter().all(|n| n.kind == Kind::Tune && n.hit.is_none() && (62..=79).contains(&n.midi)));
-        assert!(solo.windows(2).all(|w| w[0].midi != w[1].midi && w[0].s + w[0].len <= w[1].s));
+        assert!(
+            solo.iter()
+                .all(|n| n.kind == Kind::Tune && n.hit.is_none() && (62..=79).contains(&n.midi))
+        );
+        assert!(
+            solo.windows(2)
+                .all(|w| w[0].midi != w[1].midi && w[0].s + w[0].len <= w[1].s)
+        );
         let last = solo.last().unwrap();
         assert!(last.last && last.len >= 4 && last.s + last.len <= from + 3 * 16);
         let chord = parse_chord(&c.harmony.chords[26]).unwrap().pcs();

@@ -6,7 +6,7 @@
 //!   in, its heavy ways from two thirds. A quiet colour of the light level (a mute, a subtone) goes when the middle
 //!   level begins.
 //! - A showy way (a growl, a shake, a fall, a scoop...) never sits on two notes in a row, and the share of tune
-//!   notes that carry one is capped: none in the first third, about a seventh after it, about a third by the K.O.
+//!   notes that carry one is capped: none in the first third, about a sixth after it, about four in ten by the K.O.
 //!   Among the ways that fit a note, the one used least so far is taken, so a fight hears all of them.
 //! - A hit pushes the note it lands on; a strong hit strikes a held backing note again; a heavy hit plays the
 //!   sheet's heavy-hit sound on its exact time (on the note it lands on, else on a short extra note at the pitch
@@ -57,10 +57,14 @@ pub mod db {
     pub const GRACE: f64 = -3.0;
 }
 
-/// The share of tune notes that may carry a showy way at ramp `r`: none in the first third, then from a seventh to
-/// a third.
+/// The share of tune notes that may carry a showy way at ramp `r`: none in the first third, then from a sixth to
+/// four in ten (never two in a row, so about a third of all the part's notes at the most).
 fn share(r: f64) -> f64 {
-    if r < 1.0 / 3.0 { 0.0 } else { 0.14 + 0.19 * (r - 1.0 / 3.0) / (2.0 / 3.0) }
+    if r < 1.0 / 3.0 {
+        0.0
+    } else {
+        0.16 + 0.26 * (r - 1.0 / 3.0) / (2.0 / 3.0)
+    }
 }
 
 /// Whether a played note stands out: a special technique, a slide of its pitch, a wah.
@@ -143,6 +147,8 @@ struct Stage<'a> {
     phrase: &'a dyn Fn(i64) -> Option<usize>,
     /// The fighter's usual hit's damage.
     usual: f64,
+    /// Which of the sheet's quiet colours the fight starts its turns with.
+    turn: usize,
 }
 
 impl Stage<'_> {
@@ -221,9 +227,11 @@ impl Stage<'_> {
             if let (false, Some(n)) = (colours.is_empty(), (self.phrase)(bar))
                 && n % 2 == 1
             {
-                ways.push(colours[(n / 2) % colours.len()]);
+                ways.push(colours[(n / 2 + self.turn) % colours.len()]);
             }
-            let run = uses.iter().find(|u| matches!(u.way, Way::Tongue(_)) && u.on == Fits::Run && fit(Fits::Run));
+            let run = uses
+                .iter()
+                .find(|u| matches!(u.way, Way::Tongue(_)) && u.on == Fits::Run && fit(Fits::Run));
             if let Some(u) = run {
                 // a double-tongued run: the "k" on the second of two sixteenths
                 ways.push(u.way);
@@ -365,11 +373,17 @@ impl Stage<'_> {
                         Kind::Backing => db::BACKING,
                         Kind::Bass => db::BASS,
                     };
-                    let soft = if w.src == Kind::Backing { STRENGTHS[0] } else { STRENGTHS[1] };
+                    let soft = if w.src == Kind::Backing {
+                        STRENGTHS[0]
+                    } else {
+                        STRENGTHS[1]
+                    };
                     match hit {
                         Some(Grade::Plain) => {
-                            let push = (0.75 * w.damage / self.usual.max(1e-9)).clamp(0.3, 1.2);
-                            (STRENGTHS[1], 0.3, base + push)
+                            // in proportion to the damage; an accent only from the fighter's usual hit up
+                            let share = w.damage / self.usual.max(1e-9);
+                            let accent = if share >= 1.0 - 1e-9 { 0.3 } else { 0.0 };
+                            (STRENGTHS[1], accent, base + (0.75 * share).clamp(0.3, 1.2))
                         }
                         // a heavy hit whose own note the special move took: its push stays
                         Some(_) => (STRENGTHS[2], 0.6, base + db::STRONG),
@@ -493,7 +507,10 @@ impl Stage<'_> {
                     kind: w.kind,
                 });
                 play.slur_from = Some(f64::from(g));
-                if matches!(play.technique, Technique::SoftTongue | Technique::Breath | Technique::BackTongue) {
+                if matches!(
+                    play.technique,
+                    Technique::SoftTongue | Technique::Breath | Technique::BackTongue
+                ) {
                     play.technique = Technique::Normal;
                 }
             }
@@ -579,7 +596,11 @@ fn with_hits(notes: &[Note], k: usize, map: &FightMap, sheet: &Idiom, clock: &Cl
                 .map(|j| out[j].midi)
                 .or_else(|| out.first().map(|w| w.midi))
                 .unwrap_or(sheet.centre);
-            let len = if h.ko { 3 } else { out.get(at).map_or(2, |n| (n.s - h.s16).clamp(1, 2)) };
+            let len = if h.ko {
+                3
+            } else {
+                out.get(at).map_or(2, |n| (n.s - h.s16).clamp(1, 2))
+            };
             let note = Note {
                 s: h.s16,
                 len,
@@ -610,6 +631,7 @@ fn with_hits(notes: &[Note], k: usize, map: &FightMap, sheet: &Idiom, clock: &Cl
 }
 
 /// Fighter `k`'s part as played: its written `notes` from FIGHT! to the K.O. with the fighter's hits worked in.
+#[allow(clippy::too_many_arguments)]
 pub fn perform(
     notes: &[Note],
     k: usize,
@@ -618,6 +640,7 @@ pub fn perform(
     sheet: &Idiom,
     guide: &Guide,
     clock: &Clock,
+    seed: u64,
 ) -> Vec<WrittenNote> {
     let mut work = with_hits(notes, k, map, sheet, clock);
     let ramp = |s: i64| plan.ramp(s as f64);
@@ -639,6 +662,7 @@ pub fn perform(
         ramp: &ramp,
         phrase: &phrase,
         usual: map.usual(k),
+        turn: (seed % 97) as usize + k,
     };
     stage.plain_ways(&mut work);
     stage.showy_ways(&mut work);
@@ -655,6 +679,7 @@ pub fn perform_solo(notes: &[Note], sheet: &Idiom, guide: &Guide, clock: &Clock)
         ramp: &|_| 1.0,
         phrase: &|_| None,
         usual: 1.0,
+        turn: 0,
     };
     stage.plain_ways(&mut work);
     stage.showy_ways(&mut work);
@@ -674,7 +699,7 @@ mod tests {
         let s16 = c.grid.s16;
         let clock = Clock { s16, swung: &|s| s };
         [0, 1].map(|k| match sheet(c.names[k]) {
-            Some(sh) => perform(&parts[k], k, &c.map, &c.plan, sh, guide, &clock),
+            Some(sh) => perform(&parts[k], k, &c.map, &c.plan, sh, guide, &clock, seed),
             None => Vec::new(),
         })
     }
@@ -699,15 +724,42 @@ mod tests {
                     let (early, late) = (share_in(part, a, a + third), share_in(part, z - third, z + 1.0));
                     let text: Vec<String> = part
                         .iter()
-                        .map(|n| format!("{:.2} {:?} {} {:?} b{} s{} m{:?}", n.t, n.kind, n.play.midi, n.play.technique, u8::from(n.play.bend.is_some()), u8::from(n.play.scoop.is_some()), n.play.mute))
+                        .map(|n| {
+                            format!(
+                                "{:.2} {:?} {} {:?} b{} s{} m{:?}",
+                                n.t,
+                                n.kind,
+                                n.play.midi,
+                                n.play.technique,
+                                u8::from(n.play.bend.is_some()),
+                                u8::from(n.play.scoop.is_some()),
+                                n.play.mute
+                            )
+                        })
                         .collect();
-                    assert!(early < late, "{} seed {seed}: {early} then {late}\n{}", names[k], text.join("\n"));
+                    assert!(
+                        early < late,
+                        "{} seed {seed}: {early} then {late}\n{}",
+                        names[k],
+                        text.join("\n")
+                    );
                     assert!((0.08..=0.35).contains(&late), "{} seed {seed}: {late}", names[k]);
                     for w in part.windows(2) {
                         let heavies = w.iter().all(|n| matches!(n.kind, NoteKind::Heavy | NoteKind::Ko));
-                        assert!(heavies || !(showy(&w[0].play) && showy(&w[1].play)), "{} two showy at {}", names[k], w[1].t);
+                        assert!(
+                            heavies || !(showy(&w[0].play) && showy(&w[1].play)),
+                            "{} two showy at {}",
+                            names[k],
+                            w[1].t
+                        );
                         assert!(w[0].t <= w[1].t, "{} out of order at {}", names[k], w[1].t);
-                        assert!(w[0].t + w[0].play.dur <= w[1].t + 6e-4, "{} overlaps at {}: {:?}", names[k], w[1].t, w[0]);
+                        assert!(
+                            w[0].t + w[0].play.dur <= w[1].t + 6e-4,
+                            "{} overlaps at {}: {:?}",
+                            names[k],
+                            w[1].t,
+                            w[0]
+                        );
                     }
                 }
             }
@@ -725,7 +777,11 @@ mod tests {
                 assert!(n.play.dur >= 0.03 && n.cap > n.play.dur);
                 assert!(!JAZZ.left_out.contains(&n.play.technique));
                 assert!(n.play.midi >= f64::from(sh.back.0.min(sh.tune.0)) - 3.0);
-                assert!(n.play.midi <= f64::from(sh.tune.1), "{} over the tune range", n.play.midi);
+                assert!(
+                    n.play.midi <= f64::from(sh.tune.1),
+                    "{} over the tune range",
+                    n.play.midi
+                );
                 if let Some(from) = n.play.slur_from {
                     let p = &part[i - 1];
                     assert_eq!(from, p.play.midi, "a slur comes from the note before");
@@ -738,7 +794,11 @@ mod tests {
             // the light level's colours are heard, and gone by the last third
             let (a, z) = (c.map.t_fight, c.map.t_end);
             let muted = |n: &&WrittenNote| !matches!(n.play.mute, Mute::Open | Mute::Choked | Mute::Plunger);
-            assert!(part.iter().filter(|n| n.t < a + (z - a) / 3.0).any(|n| muted(&n)), "{}", c.names[k]);
+            assert!(
+                part.iter().filter(|n| n.t < a + (z - a) / 3.0).any(|n| muted(&n)),
+                "{}",
+                c.names[k]
+            );
             assert!(!part.iter().filter(|n| n.t > a + (z - a) / 2.0).any(|n| muted(&n)));
         }
     }
@@ -755,7 +815,8 @@ mod tests {
                     let on = part.iter().find(|n| (n.t - h.t).abs() < 1e-9);
                     match h.grade {
                         Grade::Heavy => {
-                            let n = on.unwrap_or_else(|| panic!("{} has no note on its heavy hit at {}", c.names[k], h.t));
+                            let n =
+                                on.unwrap_or_else(|| panic!("{} has no note on its heavy hit at {}", c.names[k], h.t));
                             assert_eq!(n.kind, if h.ko { NoteKind::Ko } else { NoteKind::Heavy });
                             assert_eq!((n.play.vel, n.play.accent, n.db), (1.0, 1.0, 3.0));
                             for way in sh.heavy_hit {
@@ -784,7 +845,12 @@ mod tests {
                     let s = (n.t / c.grid.s16).round() as i64;
                     let strong = c.map.hits_in(k, s, s + 1).iter().any(|h| h.grade == Grade::Strong);
                     if strong && (n.t - s as f64 * c.grid.s16).abs() < 1e-9 && n.play.slur_from.is_none() {
-                        assert!(n.db > 0.0 && n.play.accent > 0.0, "{} strong hit at {} not pushed", c.names[k], n.t);
+                        assert!(
+                            n.db > 0.0 && n.play.accent > 0.0,
+                            "{} strong hit at {} not pushed",
+                            c.names[k],
+                            n.t
+                        );
                     }
                 }
             }
@@ -806,16 +872,44 @@ mod tests {
         let swing = |s: f64| {
             let beat = (s / 4.0).floor() * 4.0;
             let p = (s - beat) / 4.0;
-            beat + 4.0 * if p < 0.5 { p * 2.0 * 0.62 } else { 0.62 + (p - 0.5) * 2.0 * 0.38 }
+            beat + 4.0
+                * if p < 0.5 {
+                    p * 2.0 * 0.62
+                } else {
+                    0.62 + (p - 0.5) * 2.0 * 0.38
+                }
         };
-        let straight = perform(&parts[0], 0, &c.map, &c.plan, sheet("TRUMPET").unwrap(), &JAZZ, &Clock { s16, swung: &|s| s });
-        let swung = perform(&parts[0], 0, &c.map, &c.plan, sheet("TRUMPET").unwrap(), &JAZZ, &Clock { s16, swung: &swing });
+        let straight = perform(
+            &parts[0],
+            0,
+            &c.map,
+            &c.plan,
+            sheet("TRUMPET").unwrap(),
+            &JAZZ,
+            &Clock { s16, swung: &|s| s },
+            3,
+        );
+        let swung = perform(
+            &parts[0],
+            0,
+            &c.map,
+            &c.plan,
+            sheet("TRUMPET").unwrap(),
+            &JAZZ,
+            &Clock { s16, swung: &swing },
+            3,
+        );
         let off = |part: &[WrittenNote]| {
             part.iter()
                 .filter(|n| n.kind == NoteKind::Tune && ((n.t / s16).round() - n.t / s16).abs() > 0.1)
                 .count()
         };
-        assert!(off(&swung) > off(&straight) + swung.len() / 6, "{} then {}", off(&straight), off(&swung));
+        assert!(
+            off(&swung) > off(&straight) + swung.len() / 6,
+            "{} then {}",
+            off(&straight),
+            off(&swung)
+        );
         let heavies = |part: &[WrittenNote]| -> Vec<f64> {
             part.iter().filter(|n| n.kind == NoteKind::Heavy).map(|n| n.t).collect()
         };
@@ -830,9 +924,17 @@ mod tests {
         let from = (c.plan.end_bar as i64 + 2) * 16;
         let solo = super::super::writer::write_solo(&b, 0, from, 3);
         let s16 = c.grid.s16;
-        let out = perform_solo(&solo, sheet("CLARINET").unwrap(), &GENERAL, &Clock { s16, swung: &|s| s });
+        let out = perform_solo(
+            &solo,
+            sheet("CLARINET").unwrap(),
+            &GENERAL,
+            &Clock { s16, swung: &|s| s },
+        );
         assert!(out.len() >= solo.len());
-        assert!(out.iter().all(|n| n.kind == NoteKind::Solo && n.t >= from as f64 * s16 - 0.07));
+        assert!(
+            out.iter()
+                .all(|n| n.kind == NoteKind::Solo && n.t >= from as f64 * s16 - 0.07)
+        );
         assert!(out.iter().any(|n| showy(&n.play)));
         assert!(out.iter().all(|n| matches!(n.play.mute, Mute::Open | Mute::Choked)));
     }

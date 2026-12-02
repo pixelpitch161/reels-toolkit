@@ -447,6 +447,12 @@ pub trait Bed: Send + Sync {
         false
     }
 
+    /// Where a note written on sixteenth `s16` of the song sounds with the band's swing, in sixteenths: where the
+    /// band's own notes of that sixteenth sound. Straight by default.
+    fn swung(&self, s16: f64) -> f64 {
+        s16
+    }
+
     /// `timp(m)`: the pit's timpani stroke on MIDI note `m` at velocity 1, for [`Bed::has_pit`]. Default: an error
     /// (the bed has no pit).
     fn timp(&self, m: i32) -> Result<Vec<f64>, MusicError> {

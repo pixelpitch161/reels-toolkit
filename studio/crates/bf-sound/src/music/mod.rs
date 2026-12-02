@@ -170,9 +170,8 @@ struct State {
     /// The factors that bring each Voice Engine 2 voice to its own voice's level at the velocities of
     /// [`LEVEL_VELS`], by name ([`MusicCtx::note_played`]).
     levels2: BTreeMap<String, Vec<f64>>,
-    /// The factors that bring each way of playing a written note to its voice's plain note
-    /// ([`player::way_level`]), by voice and way.
-    ways: BTreeMap<(String, Vec<u64>), f64>,
+    /// How loud each written voice's plain note is ([`player::note_level`]), by name.
+    plain: BTreeMap<String, f64>,
     line_overrides: BTreeMap<String, Vec<LineOverride>>,
     fighter_stops: Vec<f64>,
     /// The ordinary notes each fighter sounded under the Composed arrangement, by their time in microseconds
@@ -212,7 +211,7 @@ impl State {
             first: Vec::new(),
             repeats: BTreeMap::new(),
             levels2: BTreeMap::new(),
-            ways: BTreeMap::new(),
+            plain: BTreeMap::new(),
             line_overrides: BTreeMap::new(),
             fighter_stops: Vec::new(),
             played: BTreeMap::new(),

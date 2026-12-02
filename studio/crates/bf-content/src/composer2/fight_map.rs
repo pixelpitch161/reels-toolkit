@@ -195,14 +195,7 @@ impl FightMap {
 
     /// The map of a list of events: sixteenths `s16` seconds long, the fight from `t_fight` to the K.O. at `t_ko`,
     /// which fighter `win` won.
-    pub fn of_events(
-        events: &[Event],
-        s16: f64,
-        t_fight: f64,
-        t_ko: f64,
-        win: usize,
-        reads: [&Reads; 2],
-    ) -> FightMap {
+    pub fn of_events(events: &[Event], s16: f64, t_fight: f64, t_ko: f64, win: usize, reads: [&Reads; 2]) -> FightMap {
         let slot = |t: f64| (t / s16).round() as i64;
         let mut hits: [Vec<Hit>; 2] = [Vec::new(), Vec::new()];
         let mut lights: [Vec<Moment>; 2] = [Vec::new(), Vec::new()];
@@ -242,10 +235,7 @@ impl FightMap {
                         secs,
                     });
                 }
-                kind if reads[k].lights.contains(&kind) => lights[k].push(Moment {
-                    t: e.t,
-                    s16: slot(e.t),
-                }),
+                kind if reads[k].lights.contains(&kind) => lights[k].push(Moment { t: e.t, s16: slot(e.t) }),
                 _ => {}
             }
         }
@@ -285,20 +275,14 @@ impl FightMap {
     /// Fighter `k`'s hits on the sixteenths from `a16` up to, not including, `b16`.
     pub fn hits_in(&self, k: usize, a16: i64, b16: i64) -> &[Hit] {
         let h = &self.hits[k];
-        let (a, b) = (
-            h.partition_point(|x| x.s16 < a16),
-            h.partition_point(|x| x.s16 < b16),
-        );
+        let (a, b) = (h.partition_point(|x| x.s16 < a16), h.partition_point(|x| x.s16 < b16));
         &h[a..b.max(a)]
     }
 
     /// Fighter `k`'s light moments on the sixteenths from `a16` up to, not including, `b16`.
     pub fn lights_in(&self, k: usize, a16: i64, b16: i64) -> &[Moment] {
         let m = &self.lights[k];
-        let (a, b) = (
-            m.partition_point(|x| x.s16 < a16),
-            m.partition_point(|x| x.s16 < b16),
-        );
+        let (a, b) = (m.partition_point(|x| x.s16 < a16), m.partition_point(|x| x.s16 < b16));
         &m[a..b.max(a)]
     }
 
@@ -384,7 +368,14 @@ mod tests {
     fn heavy_hits_are_rare_one_a_bar_and_the_ko_hit_is_one() {
         // 30 usual hits over 15 bars, six hard ones (two of them in one bar), the K.O. hit a usual one
         let mut events: Vec<Event> = (0..30).map(|i| hit(4.0 + i as f64, 0, 1.0, "piston")).collect();
-        for (t, d) in [(6.1, 3.0), (6.6, 2.5), (11.1, 2.0), (15.1, 2.2), (21.1, 1.9), (27.1, 4.0)] {
+        for (t, d) in [
+            (6.1, 3.0),
+            (6.6, 2.5),
+            (11.1, 2.0),
+            (15.1, 2.2),
+            (21.1, 1.9),
+            (27.1, 4.0),
+        ] {
             events.push(hit(t, 0, d, "piston"));
         }
         events.push(hit(34.0, 0, 1.0, "piston"));

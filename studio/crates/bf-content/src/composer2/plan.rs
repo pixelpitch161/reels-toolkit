@@ -31,7 +31,8 @@ pub struct Middle {
     pub chords: Vec<String>,
 }
 
-/// The middle section's length in bars, and its length in a fight shorter than [`SHORT_FIGHT`] bars.
+/// The middle section's length in bars, and its length in a fight shorter than [`SHORT_FIGHT`] bars (or one where
+/// the long one would end too near the K.O.).
 pub const MIDDLE_BARS: (usize, usize) = (8, 4);
 /// A fight under this many bars gets the short middle section.
 pub const SHORT_FIGHT: usize = 24;
@@ -68,7 +69,11 @@ fn spelled(pc: i32, sharps: bool) -> &'static str {
 /// one of them is no chord name.
 fn middle_chords(harmony: &Harmony, guide: &Guide, bars: usize) -> Option<Vec<String>> {
     let minor = harmony.scale.contains(&3);
-    let recipe = if minor { &guide.middle_minor } else { &guide.middle_major };
+    let recipe = if minor {
+        &guide.middle_minor
+    } else {
+        &guide.middle_major
+    };
     // the home chords tell how the key is spelled
     let sharps = harmony.chords.iter().chain(&harmony.loop_).any(|c| c.contains('#'));
     let step = recipe.len() / bars.max(1);
@@ -98,9 +103,13 @@ fn middle_start(harmony: &Harmony, fight_bar: usize, end_bar: usize, bars: usize
             })
     };
     let fits = |b: &usize| (MIDDLE_FROM.0..=MIDDLE_FROM.1).contains(&share(*b));
-    let start = nearest(cycle)
-        .filter(fits)
-        .or_else(|| cycle.is_multiple_of(2).then(|| nearest(cycle / 2)).flatten().filter(fits))?;
+    let start = nearest(cycle).filter(fits).or_else(|| {
+        cycle
+            .is_multiple_of(2)
+            .then(|| nearest(cycle / 2))
+            .flatten()
+            .filter(fits)
+    })?;
     (start + bars + HOME_BARS <= end_bar).then_some(start)
 }
 
@@ -122,10 +131,12 @@ impl SongPlan {
         }
         let n = end_bar + 1 - fight_bar;
         let bars = if n < SHORT_FIGHT { MIDDLE_BARS.1 } else { MIDDLE_BARS.0 };
-        let middle = middle
-            .then(|| middle_start(harmony, fight_bar, end_bar, bars))
-            .flatten()
-            .and_then(|bar| middle_chords(harmony, guide, bars).map(|chords| Middle { bar, chords }));
+        // the long middle section where it has room, else the short one
+        let middle = [bars, MIDDLE_BARS.1]
+            .into_iter()
+            .filter(|_| middle)
+            .find_map(|bars| Some((middle_start(harmony, fight_bar, end_bar, bars)?, bars)))
+            .and_then(|(bar, bars)| middle_chords(harmony, guide, bars).map(|chords| Middle { bar, chords }));
         SongPlan {
             fight_bar,
             end_bar,
@@ -211,11 +222,24 @@ mod tests {
         let (grid, h) = harmony("D", "minor", &["Dm", "Gm", "A7", "Dm"]);
         let p = SongPlan::new(&map(&grid, 13), &h, &GENERAL, 1, false);
         let turns: Vec<(usize, usize, usize)> = p.phrases.iter().map(|x| (x.bar, x.bars, x.tune)).collect();
-        assert_eq!(turns, [(2, 2, 1), (4, 2, 0), (6, 2, 1), (8, 2, 0), (10, 2, 1), (12, 2, 0)]);
-        assert_eq!((p.tune(2), p.tune(5), p.tune(13), p.tune(14), p.tune(1)), (Some(1), Some(0), Some(0), None, None));
+        assert_eq!(
+            turns,
+            [(2, 2, 1), (4, 2, 0), (6, 2, 1), (8, 2, 0), (10, 2, 1), (12, 2, 0)]
+        );
+        assert_eq!(
+            (p.tune(2), p.tune(5), p.tune(13), p.tune(14), p.tune(1)),
+            (Some(1), Some(0), Some(0), None, None)
+        );
         // an odd number of bars: the last phrase stops with the fight
         let p = SongPlan::new(&map(&grid, 6), &h, &GENERAL, 0, false);
-        assert_eq!(p.phrases.last(), Some(&Phrase { bar: 6, bars: 1, tune: 0 }));
+        assert_eq!(
+            p.phrases.last(),
+            Some(&Phrase {
+                bar: 6,
+                bars: 1,
+                tune: 0
+            })
+        );
     }
 
     #[test]
@@ -228,7 +252,13 @@ mod tests {
         assert_eq!(m.chords, ["Gm", "Gm", "Dm", "Dm", "Bb7", "Bb7", "A7", "A7"]);
         assert!(p.in_middle(18) && p.in_middle(25) && !p.in_middle(26) && !p.in_middle(17));
         // the same in the Jazz guide
-        assert_eq!(SongPlan::new(&map(&grid, 30), &h, &JAZZ, 0, true).middle.unwrap().chords, m.chords);
+        assert_eq!(
+            SongPlan::new(&map(&grid, 30), &h, &JAZZ, 0, true)
+                .middle
+                .unwrap()
+                .chords,
+            m.chords
+        );
         // not asked for (a pinned fighter, or one not converted): none
         assert_eq!(SongPlan::new(&map(&grid, 30), &h, &GENERAL, 0, false).middle, None);
     }
@@ -252,8 +282,9 @@ mod tests {
     fn an_eight_bar_loop_falls_back_to_the_half_loop_point() {
         let (grid, h) = harmony("D", "minor", &["Dm", "Dm", "Gm", "Gm", "A7", "A7", "Dm", "Dm"]);
         // fight bars 2..=27 (26 bars): boundaries 2, 10, 18, 26; the midpoint is 15, nearest 18 (10 is 5 away): 62%
-        let m = SongPlan::new(&map(&grid, 27), &h, &GENERAL, 0, true).middle;
-        assert_eq!(m.map(|m| m.bar), None, "8 bars from 18 would end 1 bar before the K.O. bar");
+        // 8 bars from 18 would end 1 bar before the K.O. bar: the short middle section has room
+        let m = SongPlan::new(&map(&grid, 27), &h, &GENERAL, 0, true).middle.unwrap();
+        assert_eq!((m.bar, m.chords.len()), (18, 4));
         // fight bars 2..=33 (32 bars): midpoint 18, boundary 18 is 50%
         let m = SongPlan::new(&map(&grid, 33), &h, &GENERAL, 0, true).middle.unwrap();
         assert_eq!(m.bar, 18);
