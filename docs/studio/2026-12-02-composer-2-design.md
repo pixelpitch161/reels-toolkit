@@ -1,6 +1,6 @@
 # Composer 2: design (2026-12-02)
 
-Status: written for Aedan's approval. Nothing is built yet.
+Status: approved by Aedan on 2026-12-02 21:36Z. Nothing is built yet.
 
 "Composer 2" is this document's name for the new composition system. In the app it is still called **Composed**.
 
