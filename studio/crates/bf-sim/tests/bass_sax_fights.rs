@@ -66,6 +66,7 @@ fn bass_sax_fights_to_the_end() {
                     fighters[1].name
                 );
                 let (mut starts, mut slams, mut in_tilt, mut dmg) = (0, 0, false, 0.0);
+                let mut open_until: Option<f64> = None;
                 for e in &rec.events {
                     if e.who() != Some(side) {
                         continue;
@@ -87,13 +88,16 @@ fn bass_sax_fights_to_the_end() {
                     }
                     match e.kind.as_str() {
                         "tilt_start" => {
+                            assert!(!in_tilt, "a TILT started inside a TILT");
                             starts += 1;
                             in_tilt = true;
+                            open_until = Some(e.f(4));
                             dmg = 0.0;
                         }
                         "tilt_slam" => {
                             slams += 1;
                             in_tilt = false;
+                            open_until = None;
                             tilt_dmg.push(dmg);
                         }
                         "hit" => {
@@ -105,12 +109,21 @@ fn bass_sax_fights_to_the_end() {
                         _ => {}
                     }
                 }
-                // a TILT always ends (it lets its ball go again), whatever the foe does to it
-                assert_eq!(
-                    starts, slams,
-                    "{} v {} seed {seed}: {starts} tilts started, {slams} ended",
-                    fighters[0].name, fighters[1].name
-                );
+                // a TILT always ends (it lets its ball go again), whatever the foe does to it; the one exception is
+                // a fight that is over first (the engine stops at the K.O., and the look and the part end an
+                // unfinished TILT with the fight), and that one must have ended inside the TILT's own time
+                let pair = format!("{} v {} seed {seed}", fighters[0].name, fighters[1].name);
+                match open_until {
+                    None => assert_eq!(starts, slams, "{pair}: {starts} tilts started, {slams} ended"),
+                    Some(until) => {
+                        assert_eq!(starts, slams + 1, "{pair}: {starts} tilts started, {slams} ended");
+                        let t_end = rec.t_ko.or(rec.events.last().map(|e| e.t)).unwrap_or(0.0);
+                        assert!(
+                            t_end <= until + 0.1,
+                            "{pair}: a TILT due to end at {until:.2} s was still open at {t_end:.2} s"
+                        );
+                    }
+                }
             }
         }
         eprintln!("BASS SAX v {}: the foe won {foe_wins} of 6", foe.name);
