@@ -18,6 +18,7 @@ pub mod buzz_roll;
 pub mod cannons;
 pub mod clamp;
 pub mod company_front;
+pub mod constrict;
 pub mod copy;
 pub mod dead_stroke;
 pub mod derby;
@@ -31,21 +32,26 @@ pub mod flam;
 pub mod flank;
 pub mod flash_spin;
 pub mod flick;
+pub mod flippers;
 pub mod foot_pedal;
 pub mod fork;
 pub mod fret_slide;
 pub mod full_set;
+pub mod great_serpent;
 pub mod headstock;
 pub mod heartbeat;
 pub mod hive;
 pub mod hook;
 pub mod horns_up;
 pub mod hot_pipes;
+pub mod inversion;
 pub mod joke;
 pub mod lash;
 pub mod lights_out;
 pub mod melody;
 pub mod mountain;
+pub mod multiball;
+pub mod not_a_euphonium;
 pub mod octave;
 pub mod offbeat;
 pub mod over_band;
@@ -61,6 +67,7 @@ pub mod runoff;
 pub mod runway;
 pub mod seven_levers;
 pub mod shatter;
+pub mod shed_skin;
 pub mod slap;
 pub mod slingshot;
 pub mod smash;
@@ -73,11 +80,13 @@ pub mod stampede;
 pub mod stoptime;
 pub mod stun;
 pub mod subtone;
+pub mod suspension;
 pub mod sustain;
 pub mod swan;
 pub mod sweep;
 pub mod take_wing;
 pub mod tapping;
+pub mod tilt;
 pub mod tremolo;
 pub mod twin;
 pub mod vibrato;
@@ -279,12 +288,30 @@ pub enum AbilityKind {
     SevenLevers,
     /// `below_hearing`: OCTOBASS's BELOW HEARING (a Studio kind).
     BelowHearing,
+    /// `shed_skin`: OPHICLEIDE's SHED SKIN (a Studio kind).
+    ShedSkin,
+    /// `constrict`: OPHICLEIDE's CONSTRICT (a Studio kind).
+    Constrict,
+    /// `great_serpent`: OPHICLEIDE's THE SERPENT (a Studio kind).
+    GreatSerpent,
+    /// `flippers`: BASS SAX's FLIPPERS (a Studio kind).
+    Flippers,
+    /// `multiball`: BASS SAX's MULTIBALL (a Studio kind).
+    Multiball,
+    /// `tilt`: BASS SAX's TILT (a Studio kind).
+    Tilt,
     /// `fret_slide`: BASS GUITAR's FRET SLIDE (a Studio kind).
     FretSlide,
     /// `headstock`: BASS GUITAR's HEADSTOCK SWING (a Studio kind).
     Headstock,
     /// `slingshot`: BASS GUITAR's SLINGSHOT (a Studio kind).
     Slingshot,
+    /// `inversion`: BARITONE HORN's INVERSION (a Studio kind).
+    Inversion,
+    /// `suspension`: BARITONE HORN's SUSPENSION (a Studio kind).
+    Suspension,
+    /// `not_a_euphonium`: BARITONE HORN's NOT A EUPHONIUM (a Studio kind).
+    NotAEuphonium,
     /// A kind the engine has not ported yet, or a ported kind with an option it has not ported, written
     /// `kind+option` (OBOE's `"wave+detune"`).
     Unsupported(String),
@@ -437,12 +464,30 @@ pub enum AbilitySettings {
     SevenLevers(seven_levers::SevenLeversCfg),
     /// Kind `below_hearing`.
     BelowHearing(below_hearing::BelowHearingCfg),
+    /// Kind `shed_skin`.
+    ShedSkin(shed_skin::ShedSkinCfg),
+    /// Kind `constrict`.
+    Constrict(constrict::ConstrictCfg),
+    /// Kind `great_serpent`.
+    GreatSerpent(great_serpent::GreatSerpentCfg),
+    /// Kind `flippers`.
+    Flippers(flippers::FlippersCfg),
+    /// Kind `multiball`.
+    Multiball(multiball::MultiballCfg),
+    /// Kind `tilt`.
+    Tilt(tilt::TiltCfg),
     /// Kind `fret_slide`.
     FretSlide(fret_slide::FretSlideCfg),
     /// Kind `headstock`.
     Headstock(headstock::HeadstockCfg),
     /// Kind `slingshot`.
     Slingshot(slingshot::SlingshotCfg),
+    /// Kind `inversion`.
+    Inversion(inversion::InversionCfg),
+    /// Kind `suspension`.
+    Suspension(suspension::SuspensionCfg),
+    /// Kind `not_a_euphonium`.
+    NotAEuphonium(not_a_euphonium::NotAEuphoniumCfg),
 }
 
 impl AbilityKind {
@@ -527,9 +572,18 @@ impl AbilityKind {
             AbilityKind::FootPedal => "foot_pedal",
             AbilityKind::SevenLevers => "seven_levers",
             AbilityKind::BelowHearing => "below_hearing",
+            AbilityKind::ShedSkin => "shed_skin",
+            AbilityKind::Constrict => "constrict",
+            AbilityKind::GreatSerpent => "great_serpent",
+            AbilityKind::Flippers => "flippers",
+            AbilityKind::Multiball => "multiball",
+            AbilityKind::Tilt => "tilt",
             AbilityKind::FretSlide => "fret_slide",
             AbilityKind::Headstock => "headstock",
             AbilityKind::Slingshot => "slingshot",
+            AbilityKind::Inversion => "inversion",
+            AbilityKind::Suspension => "suspension",
+            AbilityKind::NotAEuphonium => "not_a_euphonium",
             AbilityKind::Unsupported(kind) => kind.split('+').next().unwrap_or(kind),
         }
     }
@@ -614,9 +668,18 @@ impl AbilityKind {
             "foot_pedal" if foot_pedal::PORTED => AbilityKind::FootPedal,
             "seven_levers" if seven_levers::PORTED => AbilityKind::SevenLevers,
             "below_hearing" if below_hearing::PORTED => AbilityKind::BelowHearing,
+            "shed_skin" if shed_skin::PORTED => AbilityKind::ShedSkin,
+            "constrict" if constrict::PORTED => AbilityKind::Constrict,
+            "great_serpent" if great_serpent::PORTED => AbilityKind::GreatSerpent,
+            "flippers" if flippers::PORTED => AbilityKind::Flippers,
+            "multiball" if multiball::PORTED => AbilityKind::Multiball,
+            "tilt" if tilt::PORTED => AbilityKind::Tilt,
             "fret_slide" if fret_slide::PORTED => AbilityKind::FretSlide,
             "headstock" if headstock::PORTED => AbilityKind::Headstock,
             "slingshot" if slingshot::PORTED => AbilityKind::Slingshot,
+            "inversion" if inversion::PORTED => AbilityKind::Inversion,
+            "suspension" if suspension::PORTED => AbilityKind::Suspension,
+            "not_a_euphonium" if not_a_euphonium::PORTED => AbilityKind::NotAEuphonium,
             other => AbilityKind::Unsupported(other.to_string()),
         }
     }
@@ -700,9 +763,18 @@ impl AbilityKind {
             AbilityKind::FootPedal => foot_pedal::REQUIRED,
             AbilityKind::SevenLevers => seven_levers::REQUIRED,
             AbilityKind::BelowHearing => below_hearing::REQUIRED,
+            AbilityKind::ShedSkin => shed_skin::REQUIRED,
+            AbilityKind::Constrict => constrict::REQUIRED,
+            AbilityKind::GreatSerpent => great_serpent::REQUIRED,
+            AbilityKind::Flippers => flippers::REQUIRED,
+            AbilityKind::Multiball => multiball::REQUIRED,
+            AbilityKind::Tilt => tilt::REQUIRED,
             AbilityKind::FretSlide => fret_slide::REQUIRED,
             AbilityKind::Headstock => headstock::REQUIRED,
             AbilityKind::Slingshot => slingshot::REQUIRED,
+            AbilityKind::Inversion => inversion::REQUIRED,
+            AbilityKind::Suspension => suspension::REQUIRED,
+            AbilityKind::NotAEuphonium => not_a_euphonium::REQUIRED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -788,9 +860,18 @@ impl AbilityKind {
             AbilityKind::FootPedal => foot_pedal::ALLOWED,
             AbilityKind::SevenLevers => seven_levers::ALLOWED,
             AbilityKind::BelowHearing => below_hearing::ALLOWED,
+            AbilityKind::ShedSkin => shed_skin::ALLOWED,
+            AbilityKind::Constrict => constrict::ALLOWED,
+            AbilityKind::GreatSerpent => great_serpent::ALLOWED,
+            AbilityKind::Flippers => flippers::ALLOWED,
+            AbilityKind::Multiball => multiball::ALLOWED,
+            AbilityKind::Tilt => tilt::ALLOWED,
             AbilityKind::FretSlide => fret_slide::ALLOWED,
             AbilityKind::Headstock => headstock::ALLOWED,
             AbilityKind::Slingshot => slingshot::ALLOWED,
+            AbilityKind::Inversion => inversion::ALLOWED,
+            AbilityKind::Suspension => suspension::ALLOWED,
+            AbilityKind::NotAEuphonium => not_a_euphonium::ALLOWED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -882,9 +963,18 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::FootPedal => AbilitySettings::FootPedal(foot_pedal::parse(e, prefix, ab)?),
         AbilityKind::SevenLevers => AbilitySettings::SevenLevers(seven_levers::parse(e, prefix, ab)?),
         AbilityKind::BelowHearing => AbilitySettings::BelowHearing(below_hearing::parse(e, prefix, ab)?),
+        AbilityKind::ShedSkin => AbilitySettings::ShedSkin(shed_skin::parse(e, prefix, ab)?),
+        AbilityKind::Constrict => AbilitySettings::Constrict(constrict::parse(e, prefix, ab)?),
+        AbilityKind::GreatSerpent => AbilitySettings::GreatSerpent(great_serpent::parse(e, prefix, ab)?),
+        AbilityKind::Flippers => AbilitySettings::Flippers(flippers::parse(e, prefix, ab)?),
+        AbilityKind::Multiball => AbilitySettings::Multiball(multiball::parse(e, prefix, ab)?),
+        AbilityKind::Tilt => AbilitySettings::Tilt(tilt::parse(e, prefix, ab)?),
         AbilityKind::FretSlide => AbilitySettings::FretSlide(fret_slide::parse(e, prefix, ab)?),
         AbilityKind::Headstock => AbilitySettings::Headstock(headstock::parse(e, prefix, ab)?),
         AbilityKind::Slingshot => AbilitySettings::Slingshot(slingshot::parse(e, prefix, ab)?),
+        AbilityKind::Inversion => AbilitySettings::Inversion(inversion::parse(e, prefix, ab)?),
+        AbilityKind::Suspension => AbilitySettings::Suspension(suspension::parse(e, prefix, ab)?),
+        AbilityKind::NotAEuphonium => AbilitySettings::NotAEuphonium(not_a_euphonium::parse(e, prefix, ab)?),
     })
 }
 
@@ -969,9 +1059,18 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::FootPedal => foot_pedal::check(e, prefix, ab),
         AbilityKind::SevenLevers => seven_levers::check(e, prefix, ab),
         AbilityKind::BelowHearing => below_hearing::check(e, prefix, ab),
+        AbilityKind::ShedSkin => shed_skin::check(e, prefix, ab),
+        AbilityKind::Constrict => constrict::check(e, prefix, ab),
+        AbilityKind::GreatSerpent => great_serpent::check(e, prefix, ab),
+        AbilityKind::Flippers => flippers::check(e, prefix, ab),
+        AbilityKind::Multiball => multiball::check(e, prefix, ab),
+        AbilityKind::Tilt => tilt::check(e, prefix, ab),
         AbilityKind::FretSlide => fret_slide::check(e, prefix, ab),
         AbilityKind::Headstock => headstock::check(e, prefix, ab),
         AbilityKind::Slingshot => slingshot::check(e, prefix, ab),
+        AbilityKind::Inversion => inversion::check(e, prefix, ab),
+        AbilityKind::Suspension => suspension::check(e, prefix, ab),
+        AbilityKind::NotAEuphonium => not_a_euphonium::check(e, prefix, ab),
     }
 }
 

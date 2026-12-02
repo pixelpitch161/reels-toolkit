@@ -255,6 +255,104 @@ pub fn bass_guitar(base: &mut RgbF) {
     });
 }
 
+/// OPHICLEIDE: rows of its big flat key cups on their long levers, over the fine weave of its case's cloth.
+pub fn ophicleide(base: &mut RgbF) {
+    shade(base, |x, y, _| {
+        // every other row is set half a step across, as the keys alternate down the two tubes
+        let row = (y / 132.0).floor() as i64;
+        let cx = (x + if row % 2 == 0 { 0.0 } else { 78.0 }) % 156.0;
+        let cy = y % 132.0;
+        let d = dmath::hypot(cx - 48.0, cy - 60.0);
+        if d < 30.0 {
+            // the cup: a lit rim, a flat face lit from the top left, a dark rivet where the lever is fixed
+            return if d > 25.0 {
+                (1.0, 0.17)
+            } else if d < 5.0 {
+                (0.7, 0.0)
+            } else {
+                (1.0, 0.07 + 0.03 * ((108.0 - cx - cy) / 60.0).clamp(-1.0, 1.0))
+            };
+        }
+        // its lever: a bar from the cup to a pivot post
+        if (56.0..64.0).contains(&cy) && (78.0..140.0).contains(&cx) {
+            let post = dmath::hypot(cx - 134.0, cy - 60.0) < 6.0;
+            return if post {
+                (0.6, 0.0)
+            } else {
+                (1.0, if cy < 59.0 { 0.13 } else { 0.05 })
+            };
+        }
+        // the cloth: a fine diagonal weave
+        if ((x + y) / 7.0).fract() < 0.18 || (x - y).rem_euclid(21.0) < 1.3 {
+            (0.9, 0.0)
+        } else {
+            (0.97, 0.0)
+        }
+    });
+}
+
+/// BARITONE HORN: a march card. Five-line staves run across the panel; on every stave three round valve caps stand
+/// in a triangle (its three notes), each with a lit pearl in the middle, joined by thin bars.
+pub fn baritone_horn(base: &mut RgbF) {
+    shade(base, |x, y, _| {
+        let band = y % 170.0;
+        // the three caps of this stave's chord, every 210 px across (every other stave shifted half-way)
+        let row = (y / 170.0).floor() as i64;
+        let fx = (x + if row % 2 == 0 { 0.0 } else { 105.0 }) % 210.0;
+        let caps = [(60.0, 100.0), (105.0, 44.0), (150.0, 100.0)];
+        for (cx, cy) in caps {
+            let d = dmath::hypot(fx - cx, band - cy);
+            if d < 5.0 {
+                return (1.0, 0.2);
+            }
+            if d < 13.0 {
+                return (1.0, 0.085);
+            }
+            if d < 15.5 {
+                return (0.8, 0.0);
+            }
+        }
+        // the bars that join them
+        for (a, b) in [(caps[0], caps[1]), (caps[1], caps[2]), (caps[2], caps[0])] {
+            let (vx, vy) = (b.0 - a.0, b.1 - a.1);
+            let u = (((fx - a.0) * vx + (band - a.1) * vy) / (vx * vx + vy * vy)).clamp(0.0, 1.0);
+            if dmath::hypot(fx - a.0 - u * vx, band - a.1 - u * vy) < 1.6 {
+                return (1.0, 0.06);
+            }
+        }
+        // the stave: five lines 14 px apart
+        if (30.0..=90.0).contains(&band) && ((band - 30.0) % 14.0) < 2.0 {
+            return (0.84, 0.0);
+        }
+        (0.97, 0.0)
+    });
+}
+
+/// BASS SAX: rows of its big key pads seen from above, each a lit brass rim round a shaded leather cup with a
+/// bright resonator dot in its middle, the rows staggered like the pads down the horn's body.
+pub fn bass_sax(base: &mut RgbF) {
+    shade(base, |x, y, _| {
+        let row = (y / 64.0).floor();
+        let fx = (x + if row.rem_euclid(2.0) < 1.0 { 0.0 } else { 37.0 }).rem_euclid(74.0) - 37.0;
+        let fy = y.rem_euclid(64.0) - 32.0;
+        let d = dmath::hypot(fx, fy);
+        if d < 5.0 {
+            // the resonator
+            (1.0, 0.16)
+        } else if d < 20.0 {
+            // the leather cup, darker toward its lower right
+            (if fx + fy > 6.0 { 0.8 } else { 0.88 }, 0.0)
+        } else if d < 25.0 {
+            // the rim, lit on its upper left
+            (1.0, if fx + fy < 0.0 { 0.14 } else { 0.05 })
+        } else if d < 27.0 {
+            (0.7, 0.0)
+        } else {
+            (0.97, 0.0)
+        }
+    });
+}
+
 /// TARGET DUMMY (a developer fighter): rows of small bullseyes, each ring alternately lit and shaded.
 pub fn target_dummy(base: &mut RgbF) {
     shade(base, |x, y, _| {

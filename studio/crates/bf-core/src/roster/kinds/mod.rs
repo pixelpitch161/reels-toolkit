@@ -5,6 +5,7 @@
 
 pub mod anchor;
 pub mod bite;
+pub mod bumpers;
 pub mod combo;
 pub mod crowd;
 pub mod drill;
@@ -29,6 +30,7 @@ pub mod rests;
 pub mod roll;
 pub mod roll_charge;
 pub mod scratch_floor;
+pub mod serpent;
 pub mod slapback;
 pub mod spotlight;
 pub mod sticks;
@@ -38,6 +40,7 @@ pub mod swarm;
 pub mod tether;
 pub mod tiptoe;
 pub mod trap;
+pub mod triad;
 pub mod tune;
 pub mod walk;
 pub mod wingbeat;
