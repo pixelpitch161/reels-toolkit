@@ -89,7 +89,7 @@ fn middle_start(harmony: &Harmony, fight_bar: usize, end_bar: usize, bars: usize
     let share = |b: usize| (b - fight_bar) as f64 / n as f64;
     let nearest = |every: usize| -> Option<usize> {
         (fight_bar..=end_bar)
-            .filter(|b| *b >= harmony.loop_start && (b - harmony.loop_start) % every == 0)
+            .filter(|b| *b >= harmony.loop_start && (b - harmony.loop_start).is_multiple_of(every))
             .min_by(|a, b| {
                 (*a as f64 - mid)
                     .abs()
@@ -100,7 +100,7 @@ fn middle_start(harmony: &Harmony, fight_bar: usize, end_bar: usize, bars: usize
     let fits = |b: &usize| (MIDDLE_FROM.0..=MIDDLE_FROM.1).contains(&share(*b));
     let start = nearest(cycle)
         .filter(fits)
-        .or_else(|| (cycle % 2 == 0).then(|| nearest(cycle / 2)).flatten().filter(fits))?;
+        .or_else(|| cycle.is_multiple_of(2).then(|| nearest(cycle / 2)).flatten().filter(fits))?;
     (start + bars + HOME_BARS <= end_bar).then_some(start)
 }
 

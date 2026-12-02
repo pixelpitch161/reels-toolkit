@@ -48,6 +48,7 @@ pub(crate) mod testkit;
 mod tests;
 mod thin;
 mod timeline;
+pub mod written;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -245,6 +246,9 @@ pub struct MusicCtx<'a> {
     /// What a build of the Composed arrangement carries beside its lines (sound upgrade, 2026-11-25): the melody
     /// style and how each fighter's notes are treated. `None` under Classic, where nothing of the upgrade applies.
     pub polish: Option<Polish>,
+    /// The written score of Composer 2 (`None` under Classic, and until the build has composed): the written
+    /// fighters' parts, which [`player`] plays, and what the band reads of the song plan.
+    pub written: Option<written::Written>,
     /// `RUN['HP']`: both fighters' HP at every recorded frame, frame after frame.
     hp: &'a [f64],
     state: Mutex<State>,
@@ -342,6 +346,7 @@ impl<'a> MusicCtx<'a> {
             theme_voices,
             composed: BTreeMap::new(),
             polish: None,
+            written: None,
             hp,
             state: Mutex::new(State::new(PpNoise::start())),
         })
