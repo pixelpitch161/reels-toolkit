@@ -3,10 +3,13 @@
 //! layered beds over the Studio themes' [frame](super::fresh): the Classic one a plain cut of the Composed one, with
 //! no story cues.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CRASH, Cue, HAT, KICK, Layer, LayerKind, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 use bf_sound::traits::Bed;
+use bf_sound::voice::engine2::play::Register;
 
 use super::balkan_fire::layers::{layer, riser, scaled, seed_of};
 use super::fresh::{self, ROOM};
@@ -20,7 +23,12 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[
+        crate::themes::band::TUBA,
+        crate::themes::band::ACCORDION,
+        crate::themes::band::CLARINET,
+        crate::themes::band::TRUMPET,
+    ],
     own_voice: super::no_own_voice,
     classic: |_| classic(),
     composed: Some(|_, c, s| composed(c, s)),
@@ -177,7 +185,47 @@ pub static GROOVE: Groove = Groove {
         },
     ],
     mix: &[("clarinet", 0.5), ("trumpet", 1.5)],
+    room: Some(BandRoom {
+        home: band::DANCE_HALL,
+        buses: &["tuba", "accordion", "clarinet", "trumpet"],
+    }),
     ..STRAIGHT
+};
+
+/// The bass layer through the tuba's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::TUBA,
+    players: band::SOLO,
+    ring: 0.12,
+    level: 1.0,
+    how: band::How::Plain,
+};
+
+/// The chords layer through the accordion's voice under Composed (Voice Engine 2, stage 7).
+const E2_CHORDS: band::Part = band::Part {
+    voice: band::ACCORDION,
+    players: band::SOLO,
+    ring: 0.12,
+    level: 1.0,
+    how: band::How::Reeds(Register::Musette),
+};
+
+/// The clarinet layer through the clarinet's voice under Composed (Voice Engine 2, stage 7).
+const E2_CLARINET: band::Part = band::Part {
+    voice: band::CLARINET,
+    players: band::SOLO,
+    ring: 0.15,
+    level: 1.27,
+    how: band::How::Plain,
+};
+
+/// The trumpet layer through the trumpet's voice under Composed (Voice Engine 2, stage 7).
+const E2_TRUMPET: band::Part = band::Part {
+    voice: band::TRUMPET,
+    players: band::PAIR,
+    ring: 0.15,
+    level: 1.0,
+    how: band::How::Plain,
 };
 
 /// The layers.
@@ -202,11 +250,13 @@ pub fn layers() -> Vec<Layer> {
             "bass",
             LayerKind::Bass,
             "tuba",
-            |_, m, d, v| {
-                scaled(
-                    super::villain_march::brass(&[m], d.clamp(0.12, 0.3), 0.01, 800.0, 0.5),
-                    v,
-                )
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_BASS, &[m], d.clamp(0.12, 0.3), v, || {
+                    scaled(
+                        super::villain_march::brass(&[m], d.clamp(0.12, 0.3), 0.01, 800.0, 0.5),
+                        v,
+                    )
+                })
             },
             0.4,
             0.0,
@@ -216,18 +266,20 @@ pub fn layers() -> Vec<Layer> {
             "chords",
             LayerKind::Comp,
             "accordion",
-            |_, m, d, v| {
-                scaled(
-                    super::balkan_fire::reed(
-                        &[m],
-                        d.clamp(0.08, 0.18),
-                        0.005,
-                        0.04,
-                        2400.0,
-                        super::balkan_fire::MUSETTE,
-                    ),
-                    v,
-                )
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_CHORDS, &[m], d.clamp(0.08, 0.18), v, || {
+                    scaled(
+                        super::balkan_fire::reed(
+                            &[m],
+                            d.clamp(0.08, 0.18),
+                            0.005,
+                            0.04,
+                            2400.0,
+                            super::balkan_fire::MUSETTE,
+                        ),
+                        v,
+                    )
+                })
             },
             0.15,
             -0.25,
@@ -237,7 +289,11 @@ pub fn layers() -> Vec<Layer> {
             "clarinet",
             LayerKind::Arp,
             "clarinet",
-            |_, m, d, v| scaled(super::dark_tango::reed(m, d.clamp(0.1, 0.25), 0.01, 0.2), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_CLARINET, &[m], d.clamp(0.1, 0.25), v, || {
+                    scaled(super::dark_tango::reed(m, d.clamp(0.1, 0.25), 0.01, 0.2), v)
+                })
+            },
             0.12,
             0.3,
             (67, 82),
@@ -246,7 +302,11 @@ pub fn layers() -> Vec<Layer> {
             "trumpet",
             LayerKind::Pad,
             "trumpet",
-            |_, m, d, v| scaled(super::villain_march::brass(&[m], d.min(1.5), 0.02, 2800.0, 0.9), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_TRUMPET, &[m], d.min(1.5), v, || {
+                    scaled(super::villain_march::brass(&[m], d.min(1.5), 0.02, 2800.0, 0.9), v)
+                })
+            },
             0.05,
             0.15,
             (62, 74),

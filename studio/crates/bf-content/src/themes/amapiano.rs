@@ -3,8 +3,10 @@
 //! layered beds over the Studio themes' [frame](super::fresh): the Classic one a plain cut of the Composed one, with
 //! no story cues.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CRASH, Cue, HAT, KICK, Layer, LayerKind, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 use bf_sound::traits::Bed;
 
@@ -20,7 +22,7 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[crate::themes::band::PIANO, crate::themes::band::FLUTE],
     own_voice: super::no_own_voice,
     classic: |_| classic(),
     composed: Some(|_, c, s| composed(c, s)),
@@ -151,7 +153,29 @@ pub static GROOVE: Groove = Groove {
     ],
     mix: &[("flute", 5.5), ("kit", 1.0), ("logdrum", -2.0), ("pad", 1.5)],
     lows: &["logdrum"],
+    room: Some(BandRoom {
+        home: band::CLUB,
+        buses: &["logdrum", "piano", "pad", "flute"],
+    }),
     ..STRAIGHT
+};
+
+/// The chords layer through the piano's voice under Composed (Voice Engine 2, stage 7).
+const E2_CHORDS: band::Part = band::Part {
+    voice: band::PIANO,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.0,
+    how: band::How::Plain,
+};
+
+/// The flute layer through the flute's voice under Composed (Voice Engine 2, stage 7).
+const E2_FLUTE: band::Part = band::Part {
+    voice: band::FLUTE,
+    players: band::SOLO,
+    ring: 0.15,
+    level: 2.43,
+    how: band::How::Plain,
 };
 
 /// The layers.
@@ -185,7 +209,11 @@ pub fn layers() -> Vec<Layer> {
             "chords",
             LayerKind::Comp,
             "piano",
-            |_, m, d, v| super::fresh::voices::piano(m, d.clamp(0.15, 0.5), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_CHORDS, &[m], d.clamp(0.15, 0.5), v, || {
+                    super::fresh::voices::piano(m, d.clamp(0.15, 0.5), v)
+                })
+            },
             0.2,
             -0.2,
             (55, 70),
@@ -203,7 +231,11 @@ pub fn layers() -> Vec<Layer> {
             "flute",
             LayerKind::Arp,
             "flute",
-            |_, m, d, v| super::fresh::voices::breath_flute(m, d.clamp(0.15, 0.5), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_FLUTE, &[m], d.clamp(0.15, 0.5), v, || {
+                    super::fresh::voices::breath_flute(m, d.clamp(0.15, 0.5), v)
+                })
+            },
             0.08,
             0.3,
             (72, 84),

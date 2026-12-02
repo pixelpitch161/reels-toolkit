@@ -29,7 +29,7 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[crate::themes::band::TROMBONE, crate::themes::band::HORN],
     own_voice: super::no_own_voice,
     classic: |_| Ok(Box::new(VillainMarchClassic::new())),
     composed: Some(layers::composed),

@@ -331,6 +331,16 @@ time, each with its own engine and voice lab, stopping at a listening page for t
   fights).
 - **Playing:** `docs/studio/voice-engine-2-playing.md` lists what a note can ask for (accent, swell, pedals, mute,
   technique, stops, swell box, chord size...) and each instrument's techniques, for the owner's composition system.
+- **The band (stage 7):** each theme's real band instruments (basses, pianos, strings, brass, guitars, accordions,
+  and a theme's clarinet, sax or flute) play the fighters' Voice Engine 2 voices under Composed, through
+  `bf-content/src/themes/band.rs` (`band::play`: the same notes at the same times and strengths; sections as three
+  players; a measured level per layer so each bus keeps today's loudness). Drums and percussion, synth-genre themes,
+  tonewheel and combo organs and instruments with no fighter keep today's sound. A theme's groove names its band's
+  light room (`Groove::room`: club, dance hall, concert hall, stadium, street, rock room, church; one `band_room` bus)
+  and its rigs (`Groove::rigs`: a rock band's guitar and bass through the fighters' amps). The survey of every theme
+  is in `docs/studio/voice-engine-2-instruments.md`, "The band (stage 7)". A new theme plays a real instrument the
+  same way: list the voice in `Theme::voices`, wrap the layer's sound in `band::play` with a `band::Part`, and measure
+  its level against the synth it replaces.
 
 ## How to add a fighter
 

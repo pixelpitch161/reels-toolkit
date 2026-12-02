@@ -3,8 +3,10 @@
 //! layered beds over the Studio themes' [frame](super::fresh): the Classic one a plain cut of the Composed one, with
 //! no story cues.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CRASH, Cue, HAT, KICK, Layer, LayerKind, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 use bf_sound::traits::Bed;
 
@@ -20,7 +22,7 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[crate::themes::band::CONTRABASS, crate::themes::band::VIOLIN],
     own_voice: super::no_own_voice,
     classic: |_| classic(),
     composed: Some(|_, c, s| composed(c, s)),
@@ -171,7 +173,29 @@ pub static GROOVE: Groove = Groove {
         ("perc", 8.0),
     ],
     lows: &["bass"],
+    room: Some(BandRoom {
+        home: band::DANCE_HALL,
+        buses: &["bass", "mandolin", "banjo", "fiddle"],
+    }),
     ..STRAIGHT
+};
+
+/// The bass layer through the contrabass's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::CONTRABASS,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.05,
+    how: band::How::Plain,
+};
+
+/// The fiddle layer through the violin's voice under Composed (Voice Engine 2, stage 7).
+const E2_FIDDLE: band::Part = band::Part {
+    voice: band::VIOLIN,
+    players: band::SOLO,
+    ring: 0.25,
+    level: 0.597,
+    how: band::How::Plain,
 };
 
 /// The layers.
@@ -196,7 +220,11 @@ pub fn layers() -> Vec<Layer> {
             "bass",
             LayerKind::Bass,
             "bass",
-            |_, m, d, v| super::balkan_fire::upright(m, d.min(0.35), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_BASS, &[m], d.min(0.35), v, || {
+                    super::balkan_fire::upright(m, d.min(0.35), v)
+                })
+            },
             0.6,
             0.0,
             (40, 52),
@@ -228,7 +256,11 @@ pub fn layers() -> Vec<Layer> {
             "fiddle",
             LayerKind::Pad,
             "fiddle",
-            |_, m, d, v| scaled(super::baroque_storm::strng(m, d.min(1.5), 2800.0, 0.006, 0.04), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_FIDDLE, &[m], d.min(1.5), v, || {
+                    scaled(super::baroque_storm::strng(m, d.min(1.5), 2800.0, 0.006, 0.04), v)
+                })
+            },
             0.08,
             0.1,
             (62, 76),

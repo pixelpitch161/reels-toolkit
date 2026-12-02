@@ -5,6 +5,9 @@
 //!
 //! The small helpers here ([`Play`], [`layer`], [`scaled`], [`seed_of`]) are shared by the other themes' arrangements.
 
+use crate::themes::band;
+use bf_sound::polish::BandRoom;
+use bf_sound::voice::engine2::play::Register;
 use std::sync::Arc;
 
 use bf_sound::music::groove::{Groove, Part, Play as Note, STRAIGHT, line, only, upto};
@@ -116,6 +119,10 @@ pub static GROOVE: Groove = Groove {
         ("perc", 10.0),
     ],
     lows: &["bass"],
+    room: Some(BandRoom {
+        home: band::DANCE_HALL,
+        buses: &["bass", "accordion", "pad", "cimbalom"],
+    }),
     ..STRAIGHT
 };
 
@@ -175,6 +182,33 @@ pub(crate) fn riser() -> Layer {
     )
 }
 
+/// The bass layer through the contrabass's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::CONTRABASS,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.53,
+    how: band::How::Plain,
+};
+
+/// The stabs layer through the accordion's voice under Composed (Voice Engine 2, stage 7).
+const E2_STABS: band::Part = band::Part {
+    voice: band::ACCORDION,
+    players: band::SOLO,
+    ring: 0.12,
+    level: 0.655,
+    how: band::How::Reeds(Register::Musette),
+};
+
+/// The pad layer through the accordion's voice under Composed (Voice Engine 2, stage 7).
+const E2_PAD: band::Part = band::Part {
+    voice: band::ACCORDION,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 0.436,
+    how: band::How::Reeds(Register::Musette),
+};
+
 /// The layers, on the classic bed's instruments and buses.
 pub fn layers() -> Vec<Layer> {
     vec![
@@ -182,7 +216,7 @@ pub fn layers() -> Vec<Layer> {
             "bass",
             LayerKind::Bass,
             "bass",
-            |_, m, d, v| upright(m, d.min(0.45), v),
+            |ctx, m, d, v| band::play(ctx, &E2_BASS, &[m], d.min(0.45), v, || upright(m, d.min(0.45), v)),
             0.66,
             0.0,
             (36, 47),
@@ -191,7 +225,11 @@ pub fn layers() -> Vec<Layer> {
             "stabs",
             LayerKind::Comp,
             "accordion",
-            |_, m, d, v| scaled(stab(&[m], d.min(0.2)), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_STABS, &[m], d.min(0.2), v, || {
+                    scaled(stab(&[m], d.min(0.2)), v)
+                })
+            },
             0.12,
             0.0,
             (55, 69),
@@ -200,7 +238,11 @@ pub fn layers() -> Vec<Layer> {
             "pad",
             LayerKind::Pad,
             "pad",
-            |_, m, d, v| scaled(reed(&[m], d, 0.25, 0.3, 1400.0, MUSETTE), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_PAD, &[m], d, v, || {
+                    scaled(reed(&[m], d, 0.25, 0.3, 1400.0, MUSETTE), v)
+                })
+            },
             0.045,
             0.0,
             (50, 64),

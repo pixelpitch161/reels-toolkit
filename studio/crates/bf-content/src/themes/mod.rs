@@ -928,6 +928,23 @@ mod tests {
             theme("mambo").unwrap().voices,
             ["CONTRABASS", "PIANO", mambo::ALTO, "ALTO SAX"]
         );
+        // Voice Engine 2, stage 7: every theme's band voices are fighters' voices it can load, and a synth theme
+        // plays none
+        for name in PORTED_THEMES {
+            let t = theme(name).unwrap();
+            assert!(t.bed_voices().is_ok(), "{name}");
+        }
+        for name in [
+            "synthwave",
+            "chiptune",
+            "dubstep",
+            "hardstyle",
+            "liquid_dnb",
+            "drift_phonk",
+            "horror_trap",
+        ] {
+            assert!(theme(name).unwrap().voices.is_empty(), "{name}");
+        }
     }
 
     /// `validate` refuses a ported theme whose bed plays a voice that is not ported, before anything else of the

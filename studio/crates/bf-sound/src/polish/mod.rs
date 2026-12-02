@@ -532,7 +532,13 @@ mod tests {
         use crate::mix::Sig;
         let mut mix = Mix::new(3.0);
         let mut r = bf_core::rng::Generator::new(9);
-        for (bus, pan) in [("flute", -0.3), ("tuba", 0.3), ("guitar", 0.2), ("piano", -0.2), ("drums", 0.0)] {
+        for (bus, pan) in [
+            ("flute", -0.3),
+            ("tuba", 0.3),
+            ("guitar", 0.2),
+            ("piano", -0.2),
+            ("drums", 0.0),
+        ] {
             let mut z = vec![0.0; 96_000];
             r.fill_normal(0.0, 0.2, &mut z);
             mix.place(bus, &Sig::Mono(z), 0.1, 1.0, pan);
@@ -587,6 +593,10 @@ mod tests {
         assert_eq!(room, &space::home_wet(&send, &home, room::SEED).expect("a room"));
         let under = heard::integrated(&send) - heard::integrated(room);
         assert!((under - 16.0).abs() < 0.5, "{under}");
-        assert!(heard::share(room, (20.0, 200.0)) < 0.05, "{}", heard::share(room, (20.0, 200.0)));
+        assert!(
+            heard::share(room, (20.0, 200.0)) < 0.05,
+            "{}",
+            heard::share(room, (20.0, 200.0))
+        );
     }
 }

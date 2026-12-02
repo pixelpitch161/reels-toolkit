@@ -781,3 +781,256 @@ mallet heard, odd asks finite, a note no longer than its length says, repeats.
 
 Nothing recorded ships. The bars are built from the literature's numbers (Rossing; Fletcher and Rossing; Bork;
 Chaigne and Doutaut).
+
+## The band (stage 7)
+
+Each theme's real band instruments play the fighters' Voice Engine 2 voices under Composed: the same notes, at the
+same times and strengths, as today's per-theme synth recipes played (`bf-content/src/themes/band.rs`, `band::play`).
+Classic never changes (a band note reaches a Voice Engine 2 instrument only when `MusicCtx::engine2_of` gives one,
+which is never under Classic, so a Studio theme's Classic cut, which plays the same layers, keeps today's sound).
+
+- **What stays.** The drums and percussion of every theme keep today's sound (Aedan, 2026-12-01: every built drum was
+  worse than today's). Synth-genre themes keep their synths (their Composed renders are byte-identical). A tonewheel,
+  combo or steam organ (boogie shuffle, ska punk, surf rock, big top's calliope) is not the church ORGAN and stays.
+  An instrument with no fighter (Rhodes, harpsichord, oud, koto, cimbalom, mandolin, banjo, bouzouki, balalaika,
+  guitarrón, vibraphone, choirs) stays, as does what is deliberately synthetic (trailer braams, the ska punk's
+  ring-rope bass, synth pads).
+- **How a part plays.** One velocity (0.8) for every band note, scaled to the note's strength (the note cache keeps
+  a note per velocity; the mambo's and hot jazz band's voices always worked this way); an accent on a pattern's
+  loudest strokes; the technique the part already implied: palm-muted power chords for a rock chug, slap for a slap
+  bass, spiccato for short strings, pizzicato, tremolo, the accordion's musette or two-reed register, a choked ska
+  upstroke. A power chord plays its root, fifth and octave (and the open chord's twelfth) as today's did.
+- **Sections.** A string, brass or reed section is three players (`band::STRINGS`, `BRASS`, `REEDS`; `PAIR` for two
+  trumpets or fiddles): the part played once, and each other player the same take a few cents off (read faster or
+  slower), 9 to 27 ms late and a little softer, so they beat and spread like players, never a copy at one pitch.
+- **Rigs.** A rock band's electric guitar and bass guitar buses play through the fighters' amps (`Groove::rigs`:
+  `band::AMP` is the electric's high-gain amp, `band::BASS_AMP` the bass guitar's), as a fighter's bus does in the
+  Composed polish. Clean guitars (surf, rockabilly, highlife, the western, the ska upstroke) have no amp.
+- **Rooms.** Each theme whose band changed has a light room of its own (`Groove::room`, a `polish::BandRoom`): one
+  room over the sum of its pitched band buses (never the drums', never a fighter's), mixed once as its own bus
+  `band_room`, built on the voices' home room (`space::home_wet`: the shared room's sound at the room's length,
+  high-passed). Seven rooms, one per kind of place (`band.rs`): club 0.8 s 17 LU under, nothing under 250 Hz; dance
+  hall 1.2 s 16 LU 250 Hz; concert hall 1.9 s 15 LU 220 Hz; stadium 2.2 s 17 LU 300 Hz; street 0.6 s 18 LU 300 Hz;
+  rock room 0.7 s 18 LU 300 Hz; church 2.4 s 15 LU 250 Hz. The shared Composed room (`polish/room.rs`) stays on top as
+  before. A theme whose band did not change has no room of its own (so its render stays as it was).
+- **Levels.** Each moved layer has a level (`Part::level`) measured so its bus keeps today's loudness over the fight
+  (from FIGHT! to the K.O., K-weighted), so the band's balance, and with it M1's fighters over the band, stays as
+  today's.
+
+**The survey** (every theme; "stays" says why; the room is the theme's own, none where nothing changed):
+
+| Family | Theme | Layer | Today | Now | Room |
+| --- | --- | --- | --- | --- | --- |
+| Latin | bossa_noir | bass | upright synth | CONTRABASS | club |
+|  |  | nylon, arp | plucked-string synth | ACOUSTIC, fingers |  |
+|  |  | rhodes | electric-piano synth | stays: no electric-piano fighter |  |
+|  |  | drums, shaker | synth kit | drums and percussion keep today's sound |  |
+|  | cumbia | bass | upright synth | CONTRABASS | street |
+|  |  | chords | plucked-string synth | ACOUSTIC |  |
+|  |  | accordion | musette reed synth | ACCORDION, musette register |  |
+|  |  | drums, guacharaca | synth percussion | drums and percussion keep today's sound |  |
+|  | dark_tango | marcato | plucked guitar synth | ACOUSTIC, fingers | dance hall |
+|  |  | bass, bandoneon, held | bandoneon reed synth | ACCORDION, two reeds (today's two beating reeds) |  |
+|  |  | golpe, chicharra | synth percussion | drums and percussion keep today's sound |  |
+|  | mambo | bass, piano, montuno | CONTRABASS and PIANO voices | already Voice Engine 2 (stage 1, 3) | dance hall |
+|  |  | horns | the old alto sax voice (a sax pad) | ALTO SAX, a reed section |  |
+|  |  | timbales, congas | synth percussion | drums and percussion keep today's sound |  |
+|  | mariachi | bass | guitarrón pluck synth | stays: no guitarrón fighter | street |
+|  |  | vihuela | plucked synth | ACOUSTIC, nails |  |
+|  |  | violins | string synth | VIOLIN, a section |  |
+|  |  | chords (trumpets) | brass synth | TRUMPET, a pair |  |
+|  |  | drums | synth percussion | drums and percussion keep today's sound |  |
+|  | salsa_dura | bass | upright synth | CONTRABASS | dance hall |
+|  |  | montuno | piano synth | PIANO |  |
+|  |  | chords (bones) | brass synth | TROMBONE, a section |  |
+|  |  | drums, congas | synth percussion | drums and percussion keep today's sound |  |
+|  | samba_bateria | bass | upright synth | CONTRABASS | street |
+|  |  | chords (cavaco) | plucked synth | UKULELE, picked (the cavaquinho is its ancestor) |  |
+|  |  | drums, tamborim, agogô | synth percussion | drums and percussion keep today's sound |  |
+| Jazz | acid_jazz | bass | slap-bass synth | BASS GUITAR, slap, through its amp | club |
+|  |  | wah | power-chord guitar synth | ELECTRIC, palm-muted power chords, through its amp |  |
+|  |  | horns | horn pad synth | HORN, a section |  |
+|  |  | chords | Rhodes synth | stays: no electric-piano fighter |  |
+|  |  | drums | synth kit | drums and percussion keep today's sound |  |
+|  | bebop_chase | bass | upright synth | CONTRABASS | club |
+|  |  | chords | piano synth | PIANO |  |
+|  |  | head | brass synth | TRUMPET, a pair |  |
+|  |  | drums | synth kit | drums and percussion keep today's sound |  |
+|  | big_band_swing | bass | upright synth | CONTRABASS | dance hall |
+|  |  | saxes | reed pad synth | ALTO SAX, a reed section |  |
+|  |  | chords (brass) | brass synth | TROMBONE, a section |  |
+|  |  | shouts | brass synth | TRUMPET, a section |  |
+|  |  | drums | synth kit | drums and percussion keep today's sound |  |
+|  | boogie_shuffle | bass | pick-bass synth | BASS GUITAR, picked, through its amp | club |
+|  |  | boogie | piano synth | PIANO |  |
+|  |  | chords | power-chord guitar synth | ELECTRIC, power chords, through its amp |  |
+|  |  | organ | tonewheel organ synth | stays: a tonewheel organ, not the church ORGAN |  |
+|  |  | drums | synth kit | drums and percussion keep today's sound |  |
+|  | heist | bass | upright synth | CONTRABASS | club |
+|  |  | pizz | pizzicato chord synth | VIOLIN, pizzicato, a section |  |
+|  |  | tension | tremolo string synth | VIOLIN, tremolo, a section |  |
+|  |  | vibes | vibraphone synth | stays: percussion |  |
+|  |  | drums, brushes, ticks | synth kit | drums and percussion keep today's sound |  |
+|  | hot_jazz | tuba | TUBA voice | already Voice Engine 2 (stage 5) | club |
+|  |  | guitar | plucked synth | ACOUSTIC, picked |  |
+|  |  | drums, press, woodblock | synth kit | drums and percussion keep today's sound |  |
+|  | noir_jazz | bass | upright synth | CONTRABASS | club |
+|  |  | comp | PIANO voice | already Voice Engine 2 (stage 1) |  |
+|  |  | pad | detuned-saw pad | stays: a synth pad |  |
+|  |  | drums | synth kit | drums and percussion keep today's sound |  |
+|  | second_line | sousa | TUBA voice | already Voice Engine 2 (stage 5) | street |
+|  |  | kit, perc | synth kit | drums and percussion keep today's sound |  |
+| Rock | drumline_metal | bass | pick-bass synth | BASS GUITAR, picked, through its amp | stadium |
+|  |  | chug | power-chord guitar synth | ELECTRIC, palm-muted power chords, through its amp |  |
+|  |  | chords (brass) | horn pad synth | HORN, a section |  |
+|  |  | drums, quads | marching percussion synth | drums and percussion keep today's sound |  |
+|  | funk_rock | bass | slap-bass synth | BASS GUITAR, slap, through its amp | rock room |
+|  |  | wah | power-chord guitar synth | ELECTRIC, palm-muted, through its amp |  |
+|  |  | chords (horns) | brass synth | TRUMPET, a section |  |
+|  |  | drums, tamb | synth kit | drums and percussion keep today's sound |  |
+|  | glam_stomp | bass | pick-bass synth | BASS GUITAR, through its amp | stadium |
+|  |  | chords | power-chord guitar synth (open) | ELECTRIC, open power chords, through its amp |  |
+|  |  | piano | piano synth | PIANO |  |
+|  |  | drums, toms | stomps and claps | drums and percussion keep today's sound |  |
+|  | pep_band_punk | bass | pick-bass synth | BASS GUITAR, through its amp | stadium |
+|  |  | guitar | power-chord guitar synth (open) | ELECTRIC, open power chords, through its amp |  |
+|  |  | chords (horns) | brass synth | TRUMPET, a section |  |
+|  |  | drums, cheer | synth kit | drums and percussion keep today's sound |  |
+|  | prog_duel | bass | pick-bass synth | BASS GUITAR, picked (no amp: the arpeggio shares its bus) | rock room |
+|  |  | arp | the bass synth played high | stays: above the bass guitar's register |  |
+|  |  | kit, toms | synth kit | drums and percussion keep today's sound |  |
+|  | rockabilly | bass | upright synth | CONTRABASS | club |
+|  |  | chords (rhythm) | plucked synth | ACOUSTIC, picked |  |
+|  |  | twang | baritone-guitar synth | ELECTRIC, clean |  |
+|  |  | sax | reed synth | TENOR SAX |  |
+|  |  | drums | synth kit | drums and percussion keep today's sound |  |
+|  | ska_punk | skank | choked guitar upstroke synth | ELECTRIC, choked, clean | rock room |
+|  |  | bass | a wrestling-ring rope as a bass string | stays: deliberately not an instrument |  |
+|  |  | organ | tonewheel organ synth | stays: a tonewheel organ |  |
+|  |  | kit | synth kit | drums and percussion keep today's sound |  |
+|  | stadium_rock | gtr | power-chord guitar synth | ELECTRIC, power chords (palm-muted when short), through its amp | stadium |
+|  |  | bass | pick-bass synth | BASS GUITAR, through its amp |  |
+|  |  | strum | ACOUSTIC voice | already Voice Engine 2 (stage 2) |  |
+|  |  | kick, kit | synth kit | drums and percussion keep today's sound |  |
+|  | surf_rock | bass | pick-bass synth | BASS GUITAR, through its amp | rock room |
+|  |  | rhythm | power-chord guitar synth | ELECTRIC, power chords, clean |  |
+|  |  | twang | twang guitar synth | ELECTRIC, clean |  |
+|  |  | chords (organ) | combo organ synth | stays: a combo organ, not the church ORGAN |  |
+|  |  | drums, toms | synth kit | drums and percussion keep today's sound |  |
+|  | thrash_attack | bass | pick-bass synth | BASS GUITAR, through its amp | rock room |
+|  |  | chug | power-chord guitar synth | ELECTRIC, palm-muted, through its amp |  |
+|  |  | chords | power-chord guitar synth (open) | ELECTRIC, open power chords, through its amp |  |
+|  |  | drums, double | synth kit | drums and percussion keep today's sound |  |
+| Orchestral | baroque_storm | continuo | string section synth | CELLO, a section | concert hall |
+|  |  | chops | string section synth | VIOLIN, spiccato, a section |  |
+|  |  | held | string section synth | VIOLA, a section |  |
+|  |  | harpsi | harpsichord synth | stays: no harpsichord fighter |  |
+|  |  | drums, timpani | synth percussion | drums and percussion keep today's sound |  |
+|  | brass_trailer | low | spiccato low-string synth | CELLO, spiccato, a section | concert hall |
+|  |  | pad | dark cello pad synth | CELLO, a section |  |
+|  |  | tremolo | tremolo string synth | VIOLIN, tremolo, a section |  |
+|  |  | braam | trailer braam | stays: deliberately synthetic |  |
+|  |  | taiko, ticks, boom | synth percussion | drums and percussion keep today's sound |  |
+|  | desert_raid | bass | low-string synth | CONTRABASS, bowed, a section | concert hall |
+|  |  | strings | string ostinato synth | VIOLA, spiccato, a section |  |
+|  |  | chords (oud) | plucked synth | stays: no oud fighter |  |
+|  |  | reed | snake-charmer reed synth | stays: no zurna or pungi fighter |  |
+|  |  | drums | frame drums | drums and percussion keep today's sound |  |
+|  | gothic_horror | cellos | low-string synth | CELLO, spiccato, a section | church |
+|  |  | choir, drone, bell | choir and drone synths | stays: no voice fighter |  |
+|  |  | heart, clock, roll, pound | synth percussion | drums and percussion keep today's sound |  |
+|  | heroic_fanfare | bass | low-string synth | CONTRABASS, bowed, a section | concert hall |
+|  |  | strings | string synth | VIOLIN, spiccato, a section |  |
+|  |  | horns | horn pad synth | HORN, a section |  |
+|  |  | chords (brass) | brass synth | TRUMPET, a section |  |
+|  |  | drums, timpani | synth percussion | drums and percussion keep today's sound |  |
+|  | kaiju_stomp | chords | piano synth | PIANO | concert hall |
+|  |  | horns | horn pad synth | HORN, a section |  |
+|  |  | bass | braam | stays: deliberately synthetic |  |
+|  |  | drums, timpani | synth percussion | drums and percussion keep today's sound |  |
+|  | orchestral_drill | cellos, ostinato | CELLO voice | already Voice Engine 2 (stage 3) | concert hall |
+|  |  | basses | bowed-saw synth | CONTRABASS, bowed, a section |  |
+|  |  | sub | 808 | stays: synth |  |
+|  |  | kit | drill kit | drums and percussion keep today's sound |  |
+|  | samurai_duel | bass | low-string synth | CONTRABASS, bowed, a section | concert hall |
+|  |  | strings | tremolo string synth | VIOLIN, tremolo, a section |  |
+|  |  | chords (koto) | plucked synth | stays: no koto fighter |  |
+|  |  | flute | bamboo flute synth | stays: a shakuhachi, not the FLUTE |  |
+|  |  | drums | taiko | drums and percussion keep today's sound |  |
+|  | skeleton_gallop | bass | low reed synth | BASS CLARINET (the card's bass clarinet) | concert hall |
+|  |  | chords (pizz) | pizzicato synth | VIOLIN, pizzicato, a section |  |
+|  |  | xylophone | marimba synth | stays: percussion |  |
+|  |  | drums | synth percussion | drums and percussion keep today's sound |  |
+|  | spaghetti_western | bass, arp | baritone twang synth | ELECTRIC, clean | concert hall |
+|  |  | strings | tremolo string synth | VIOLIN, tremolo, a section |  |
+|  |  | choir, bell | choir and bell synths | stays: no voice or bell fighter |  |
+|  |  | hooves | synth percussion | drums and percussion keep today's sound |  |
+|  | starfighter | strings | string synth | VIOLIN, spiccato, a section | concert hall |
+|  |  | horns | horn pad synth | HORN, a section |  |
+|  |  | bass, chords | reese and supersaw | stays: synths |  |
+|  |  | drums | synth kit | drums and percussion keep today's sound |  |
+| Electronic | amapiano | chords | piano synth | PIANO (a real piano in amapiano) | club |
+|  |  | flute | breathy flute synth | FLUTE |  |
+|  |  | bass (log drum), pad | synths | synth genre: keeps its synths |  |
+|  |  | drums | synth kit | drums and percussion keep today's sound |  |
+|  | brass_house | stabs | house stab (detuned saws: "synth, not brass") | synth genre: keeps its synths | none |
+|  |  | pad, kit | synths | synth genre: keeps its synths |  |
+|  | chiptune | every layer | synths | synth genre: keeps its synths | none |
+|  | dark_breakbeat | every layer | synths | synth genre: keeps its synths | none |
+|  | dark_disco | every layer | synths | synth genre: keeps its synths | none |
+|  | drift_phonk | every layer | synths | synth genre: keeps its synths | none |
+|  | dubstep | every layer | synths | synth genre: keeps its synths | none |
+|  | hardstyle | every layer | synths | synth genre: keeps its synths | none |
+|  | horror_trap | every layer | synths | synth genre: keeps its synths | none |
+|  | industrial | every layer | synths | synth genre: keeps its synths | none |
+|  | jersey_club | every layer | synths | synth genre: keeps its synths | none |
+|  | liquid_dnb | every layer | synths | synth genre: keeps its synths | none |
+|  | synthwave | every layer | synths | synth genre: keeps its synths | none |
+| Folk | balkan_fire | bass | upright synth | CONTRABASS | dance hall |
+|  |  | stabs, pad | musette reed synth | ACCORDION, musette register |  |
+|  |  | cimbalom | cimbalom synth | stays: no cimbalom fighter |  |
+|  |  | sticks, roll | synth percussion | drums and percussion keep today's sound |  |
+|  | bhangra | bass, chords | synth bass and stabs | synth genre: keeps its synths (its bass is a synth) | none |
+|  |  | tumbi | banjo-like pluck | stays: no tumbi fighter |  |
+|  |  | drums, chimta | dhol synth | drums and percussion keep today's sound |  |
+|  | bluegrass | bass | upright synth | CONTRABASS | dance hall |
+|  |  | fiddle | string synth | VIOLIN, one fiddler |  |
+|  |  | chords (mandolin), banjo | plucked synths | stays: no mandolin or banjo fighter |  |
+|  |  | drums | synth percussion | drums and percussion keep today's sound |  |
+|  | celtic_reel | bass | upright synth | CONTRABASS | dance hall |
+|  |  | chords (bouzouki), dulcimer | plucked synths | stays: no bouzouki or dulcimer fighter |  |
+|  |  | drone | reed drone synth | stays: a pub session's drone, not the BAGPIPES' or ACCORDION's |  |
+|  |  | drums, stomp | bodhrán | drums and percussion keep today's sound |  |
+|  | cossack_dance | bass | low brass synth | TUBA | dance hall |
+|  |  | chords (bayan) | reed synth | ACCORDION (a bayan is a button accordion) |  |
+|  |  | violin | string synth | VIOLIN |  |
+|  |  | balalaika | plucked synth | stays: no balalaika fighter |  |
+|  |  | drums | synth percussion | drums and percussion keep today's sound |  |
+|  | flamenco | bass | low guitar pluck synth | ACOUSTIC, thumb | club |
+|  |  | chords | plucked guitar synth | ACOUSTIC, nails |  |
+|  |  | violin | string synth | VIOLIN |  |
+|  |  | drums, palmas | cajón and claps | drums and percussion keep today's sound |  |
+|  | highlife | bass | upright synth | CONTRABASS | dance hall |
+|  |  | chords, lead | plucked synths | ELECTRIC, clean (the card's two clean guitars) |  |
+|  |  | horns | horn pad synth | TROMBONE, a section (the warm horn bed) |  |
+|  |  | drums, bells | synth percussion | drums and percussion keep today's sound |  |
+|  | klezmer | bass | low brass synth | TUBA | dance hall |
+|  |  | chords | musette reed synth | ACCORDION, musette register |  |
+|  |  | fiddle | string synth | VIOLIN |  |
+|  |  | clarinet | reed synth | CLARINET |  |
+|  |  | drums | frame drum | drums and percussion keep today's sound |  |
+|  | oompah_polka | bass | low brass synth | TUBA | dance hall |
+|  |  | chords | musette reed synth | ACCORDION, musette register |  |
+|  |  | clarinet | reed synth | CLARINET |  |
+|  |  | trumpet | brass synth | TRUMPET, a pair |  |
+|  |  | drums | synth percussion | drums and percussion keep today's sound |  |
+|  | sea_shanty | bass, hum, hey | sung voices (choir synths) | stays: no voice fighter | none |
+|  |  | deck, drum | stomps and frame drum | drums and percussion keep today's sound |  |
+| Marching | big_top | bass, pah, organ | calliope (a steam organ) | stays: a calliope, not the church ORGAN | none |
+|  |  | glock | glockenspiel synth | stays: percussion |  |
+|  |  | drums, tambourine, roll, oom | synth percussion | drums and percussion keep today's sound |  |
+|  | dark_drumline | all | marching percussion, marimba, timpani | drums and percussion keep today's sound | none |
+|  | villain_march | brass | low brass synth | TROMBONE, a section | concert hall |
+|  |  | pad | horn pad synth | HORN, a section |  |
+|  |  | musicbox | music-box synth | stays: no music-box fighter |  |
+|  |  | kit, timp | synth percussion | drums and percussion keep today's sound |  |

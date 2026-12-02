@@ -3,10 +3,13 @@
 //! layered beds over the Studio themes' [frame](super::fresh): the Classic one a plain cut of the Composed one, with
 //! no story cues.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CLAP, CRASH, Cue, HAT, KICK, Layer, LayerKind, SHAKER, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 use bf_sound::traits::Bed;
+use bf_sound::voice::engine2::play::Technique;
 
 use super::balkan_fire::layers::{layer, riser, scaled, seed_of};
 use super::fresh::{self, ROOM};
@@ -20,7 +23,7 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[crate::themes::band::ACOUSTIC, crate::themes::band::VIOLIN],
     own_voice: super::no_own_voice,
     classic: |_| classic(),
     composed: Some(|_, c, s| composed(c, s)),
@@ -176,7 +179,38 @@ pub static GROOVE: Groove = Groove {
         },
     ],
     mix: &[("bass", -1.0), ("cajon", 2.5), ("guitar", -3.0), ("palmas", 5.5)],
+    room: Some(BandRoom {
+        home: band::CLUB,
+        buses: &["bass", "guitar", "violin"],
+    }),
     ..STRAIGHT
+};
+
+/// The bass layer through the acoustic's voice under Composed (Voice Engine 2, stage 7).
+const E2_BASS: band::Part = band::Part {
+    voice: band::ACOUSTIC,
+    players: band::SOLO,
+    ring: 0.4,
+    level: 1.21,
+    how: band::How::Pluck(Technique::Thumb),
+};
+
+/// The chords layer through the acoustic's voice under Composed (Voice Engine 2, stage 7).
+const E2_CHORDS: band::Part = band::Part {
+    voice: band::ACOUSTIC,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.53,
+    how: band::How::Pluck(Technique::Nails),
+};
+
+/// The violin layer through the violin's voice under Composed (Voice Engine 2, stage 7).
+const E2_VIOLIN: band::Part = band::Part {
+    voice: band::VIOLIN,
+    players: band::SOLO,
+    ring: 0.25,
+    level: 1.0,
+    how: band::How::Plain,
 };
 
 /// The layers.
@@ -214,7 +248,11 @@ pub fn layers() -> Vec<Layer> {
             "bass",
             LayerKind::Bass,
             "bass",
-            |_, m, d, v| scaled(super::bossa_noir::pluck(m, d.clamp(0.2, 0.5), 1, 0.4, 0.995), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_BASS, &[m], d.clamp(0.2, 0.5), v, || {
+                    scaled(super::bossa_noir::pluck(m, d.clamp(0.2, 0.5), 1, 0.4, 0.995), v)
+                })
+            },
             0.6,
             0.0,
             (40, 52),
@@ -223,11 +261,13 @@ pub fn layers() -> Vec<Layer> {
             "chords",
             LayerKind::Comp,
             "guitar",
-            |_, m, d, v| {
-                scaled(
-                    super::dark_tango::pluck(m, d.clamp(0.06, 0.18), i64::from(m % 4), 0.95, 0.99),
-                    v,
-                )
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_CHORDS, &[m], d.clamp(0.06, 0.18), v, || {
+                    scaled(
+                        super::dark_tango::pluck(m, d.clamp(0.06, 0.18), i64::from(m % 4), 0.95, 0.99),
+                        v,
+                    )
+                })
             },
             0.28,
             -0.25,
@@ -237,11 +277,13 @@ pub fn layers() -> Vec<Layer> {
             "violin",
             LayerKind::Arp,
             "violin",
-            |_, m, d, v| {
-                scaled(
-                    super::baroque_storm::strng(m, d.clamp(0.15, 0.5), 2600.0, 0.007, 0.03),
-                    v,
-                )
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_VIOLIN, &[m], d.clamp(0.15, 0.5), v, || {
+                    scaled(
+                        super::baroque_storm::strng(m, d.clamp(0.15, 0.5), 2600.0, 0.007, 0.03),
+                        v,
+                    )
+                })
             },
             0.14,
             0.3,
