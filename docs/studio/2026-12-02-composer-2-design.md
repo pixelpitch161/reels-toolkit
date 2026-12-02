@@ -61,6 +61,10 @@ the first round (W0 to W3, in the thread) and the idea sheet, https://claude.ai/
 8. **A new note-playing system is allowed** (21:13Z): "in case you are trying to fit the design into how note playing
    already works, I'd be okay with you creating an entirely new system if it means more capability".
 
+9. **A bass fighter takes turns like any fighter** (21:34Z, decision card). A fighter in the bass role plays the bass
+   line while the other fighter has the tune. On its own turns it plays the tune, and the band's own bass fills in
+   under it.
+
 Ideas he saw and left out, so they are **not** in this design: the build in loudness and range (E1), trading that
 tightens to both-at-once and a final exchange (E2), a planned development of each fighter's tune (E3), the key lift
 (E5), the band stopping for a new special move (E7), the victim's note bending or cutting out (H5), a run that lands
@@ -181,6 +185,8 @@ The existing story signal (`music/signal.rs`: who leads, lead changes, the final
 - **Who has the tune.** The two fighters take turns, one phrase each, for the whole fight. A phrase is two bars
   unless the style guide says otherwise. The fighter who lands the first hit takes the first phrase. The other
   fighter plays a backing part under it (see step 3). This is what every "Idea off" clip on the idea sheet did.
+  A fighter given the melody role in the fight file takes the first phrase instead. The bass role (the Music
+  screen's "Who plays bass") decides what a fighter's backing part is, not whether it gets the tune (decision 9).
 - **The middle section** (E6). Near the middle of the fight the band and both fighters move to a second set of
   chords, then come home. It lasts 8 bars (4 when the fight is under 24 bars) and replaces the home chords of the
   bars it covers, so the loop is where it would have been when the band comes home. It starts on the loop boundary
@@ -219,7 +225,8 @@ Both parts are written together, one phrase at a time, so the backing part alway
 
 - A sustaining instrument (winds, bowed strings, organ, accordion) holds long notes that fit the chord and move
   smoothly from one to the next.
-- A fighter in the bass role plays a bass line in the style of the theme.
+- A fighter in the bass role plays a bass line in the style of the theme. On its own turns it plays the tune like
+  any other fighter, in the middle of its own range.
 - A chord instrument (piano, guitars, harp, ukulele, marimba) plays a chord pattern from the style guide.
 - An unpitched fighter (drums, snare drum, bass drum) plays a groove that fits around the band's drums, and a
   rhythmic solo phrase when it has the tune.
@@ -287,6 +294,9 @@ good, so the hit-to-note path under Composed stays for pinned fighters after the
 The band keeps today's patterns, levels and cues. Three things change:
 
 - It follows the song plan's chords, so it plays the middle section.
+- Today, when a true low instrument has the bass role, the band's own bass is silent from FIGHT! to the K.O.
+  (`hand_bass` in `music/layers.rs`). Now it is silent only in the phrases where that fighter is playing the bass
+  line. In the phrases where the fighter has the tune, the band's bass plays.
 - On every heavy hit of either fighter, its drummer adds a kick and a choked crash on the hit (H7). A theme with no
   drum kit uses what its style guide names instead (timpani and cymbal in an orchestral theme, for example). This
   happens in every Composed fight, pinned fighters included. The K.O. hit is the exception: the band's own K.O. hit
@@ -353,8 +363,9 @@ A render that finds a note outside the window corrects it and carries on.
 - The Music screen keeps every control it has: Theme, Chord loop, Theme options, Who plays bass, Arrangement
   (Classic or Composed), Music seed and Re-roll music, the pin for each fighter, Melody style and the Band slider.
   Only the wording changes where it describes how Composed writes its parts. No new switches.
-- The fight file is unchanged. `music_seed`, `melody_style`, `band_level`, `roles` and `pinned` mean what they do
-  today.
+- The fight file is unchanged. `music_seed`, `melody_style`, `band_level` and `pinned` mean what they do today.
+  In `roles`, bass sets a fighter's backing part to the bass line, melody gives it the first phrase, and answer has
+  no further effect.
 - An old Composed fight rendered again gets the new music. Videos already published are not affected.
 - The guide and `ABOUT.txt` describe the new Composed when the last stage lands.
 
@@ -394,7 +405,8 @@ In the cloud, only what changed:
   the tune level.
 - The player: a part plays the same twice; slurs, re-strikes and one-voice endings behave as the playing guide says.
 - The band: the middle section's chords are the recipe's and it is absent from a fight with a pinned fighter; a
-  kick lands on every heavy hit before the K.O.
+  kick lands on every heavy hit before the K.O.; with a low instrument in the bass role, the band's bass sounds in
+  exactly the phrases where that fighter has the tune.
 - The Composed suites that exist today (`composed_build`, the band and theme suites, the fighter suites that cover
   a converted fighter) are updated to the new music in the stage that changes them. Speed is measured in the pilot.
 
