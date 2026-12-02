@@ -100,6 +100,8 @@ const GAIN: f64 = 0.01;
 /// The other strings that ring along under the sustain pedal: the keys this many either side, their first modes.
 const ALONG_KEYS: i32 = 24;
 const ALONG_MODES: u16 = 4;
+/// A plucked note comes in over this long, s (the pull already on the bridge, not a step).
+const PLUCK_IN: f64 = 0.001;
 /// The quickest end a note is given, seconds (where a note is cut short).
 const END_FADE: f64 = 0.008;
 
@@ -710,6 +712,14 @@ pub fn note(p: &StringsParts, play: &Play, len: usize, variant: u64, fs: f64) ->
     let mut along = ring_along(p, m, plan.along, fs);
     let x = play_out(&key, &plan, &mut along, len, fs, p.glide, p.felt);
     let mut y = board::apply(&x, fs);
+    if plan.pluck.is_some() {
+        // the string held aside already presses on the bridge when the finger lets go: the note comes in over a
+        // millisecond, not with a step
+        let k = ((PLUCK_IN * fs) as usize).clamp(1, y.len());
+        for (i, v) in y.iter_mut().take(k).enumerate() {
+            *v *= 0.5 - 0.5 * dmath::cos(std::f64::consts::PI * i as f64 / k as f64);
+        }
+    }
     end_fade(&mut y, fs);
     y
 }
@@ -1025,6 +1035,23 @@ mod tests {
             10.0 * dmath::log10(re * re + im * im + 1e-30)
         };
         assert!(level(2.0 * f0) > level(f0) + 25.0);
+    }
+
+    #[test]
+    fn a_plucked_note_starts_without_a_step() {
+        // the string held aside already presses on the bridge when the finger lets go (it started at 0.26 of its
+        // peak)
+        for m in [48.0, 60.0, 72.0, 84.0] {
+            let x = ring(
+                &Play {
+                    technique: Technique::Plucked,
+                    ..Play::plain(m, 0.5, 0.7)
+                },
+                0.6,
+            );
+            let peak = x.iter().fold(0.0f64, |a, v| a.max(v.abs()));
+            assert!(x[0].abs() < 0.01 * peak, "{m}: {:.3} of the peak", x[0].abs() / peak);
+        }
     }
 
     #[test]
