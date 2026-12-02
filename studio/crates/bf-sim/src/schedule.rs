@@ -40,8 +40,9 @@ use crate::fight::{Fight, OUTSIDE, Watch, stunned};
 use crate::geom;
 use crate::kinds::{
     anchor, bite, blade, combo, crowd, drill, echo, foghorn, grapple, inflate, jump, kettles, levers, lightning, line,
-    mallets, mortar, needle, pick, plumbing, plunger, pulse, rake, rests, roll, roll_charge, scratch_floor, slapback,
-    spotlight, sticks, striker, surf, swallow, swarm, tether, tiptoe, trap, triad, tune, walk, wingbeat, wrecking,
+    mallets, mortar, needle, pick, plumbing, plunger, pulse, rake, rests, roll, roll_charge, scratch_floor, serpent,
+    slapback, spotlight, sticks, striker, surf, swallow, swarm, tether, tiptoe, trap, triad, tune, walk, wingbeat,
+    wrecking,
 };
 use crate::record::Frames;
 use crate::roster::AbilityKind;
@@ -133,6 +134,8 @@ pub struct Schedule {
     pub n16sd: i64,
     /// `n16ob`: the levers' (OCTOBASS, a Studio kind).
     pub n16ob: i64,
+    /// `n16op`: the serpent's claps (OPHICLEIDE, a Studio kind).
+    pub n16op: i64,
     /// `n16bg`: the picks' (BASS GUITAR, a Studio kind).
     pub n16bg: i64,
     /// `n16bh`: the triads' (BARITONE HORN, a Studio kind).
@@ -327,6 +330,10 @@ impl Schedule {
         for k in which(fight, levers::is) {
             levers::setup(fight, k);
         }
+        // OPHICLEIDE (a Studio kind, no socket)
+        for k in which(fight, serpent::is) {
+            serpent::setup(fight, k);
+        }
         // BASS GUITAR (a Studio kind, no socket)
         for k in which(fight, pick::is) {
             pick::setup(fight, k);
@@ -368,6 +375,7 @@ impl Schedule {
             n16y: k16_0,
             n16sd: k16_0,
             n16ob: k16_0,
+            n16op: k16_0,
             n16bg: k16_0,
             n16bh: k16_0,
             next16: k16_0,
@@ -638,6 +646,8 @@ impl Schedule {
         self.counter(fight, sticks::is, |s| &mut s.n16sd, sticks::tick);
         // OCTOBASS's levers (a Studio kind, no socket)
         self.counter(fight, levers::is, |s| &mut s.n16ob, levers::tick);
+        // OPHICLEIDE's claps (a Studio kind, no socket)
+        self.counter(fight, serpent::is, |s| &mut s.n16op, serpent::tick);
         // BASS GUITAR's picks (a Studio kind, no socket)
         self.counter(fight, pick::is, |s| &mut s.n16bg, pick::tick);
         // BARITONE HORN's triads (a Studio kind, no socket)
@@ -951,6 +961,10 @@ impl Schedule {
         // OCTOBASS's arms, pedals and rings (a Studio kind, no socket)
         if levers::live(fight) {
             levers::step(fight);
+        }
+        // OPHICLEIDE's body, husk, coil and great serpent (a Studio kind, no socket)
+        if serpent::live(fight) {
+            serpent::step(fight);
         }
         // BASS GUITAR's picks, dashes and swings (a Studio kind, no socket)
         if pick::live(fight) {

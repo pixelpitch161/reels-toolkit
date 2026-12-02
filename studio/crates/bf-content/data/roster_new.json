@@ -531,6 +531,70 @@
    "idiom": "rock_bass"
   },
   {
+   "name": "OPHICLEIDE",
+   "color": [120, 104, 0],
+   "dark": [60, 50, 0],
+   "corner": "red",
+   "view": [10, 18, 0],
+   "weapon": {
+    "kind": "serpent",
+    "style": "serpent",
+    "name": "KEYED SERPENT",
+    "every16": 4,
+    "len0": 5.0,
+    "grow": 0.5,
+    "len_max": 10.0,
+    "neck": 0.5,
+    "body_r": 0.4,
+    "reach": 1.0,
+    "bite16": 2,
+    "dmg": 2.6,
+    "knock": 0.6,
+    "slither": 16.0,
+    "slither_beats": 2,
+    "hunt": 50.0,
+    "lead": 1.5
+   },
+   "abilities": {
+    "unlock1": {
+     "name": "SHED SKIN",
+     "kind": "shed_skin",
+     "beats": 8,
+     "dmg": 2.2,
+     "knock": 0.6,
+     "every_bars": 5
+    },
+    "unlock2": {
+     "name": "CONSTRICT",
+     "kind": "constrict",
+     "dmg_catch": 1.0,
+     "coil_beats": 2,
+     "dmg": 3.5,
+     "hold_beats": 2,
+     "dmg_beat": 2.0,
+     "knock": 1.6,
+     "every_bars": 6
+    },
+    "low": {
+     "name": "THE SERPENT",
+     "kind": "great_serpent",
+     "tele": 2,
+     "speed": 2.2,
+     "head_r": 1.5,
+     "turn": 140.0,
+     "wiggle": 26.0,
+     "dmg": 5.0,
+     "knock": 2.2,
+     "hits_max": 3,
+     "rehit_beats": 1,
+     "life_beats": 10
+    }
+   },
+   "pp": "OPHICLEIDE",
+   "register": [36, 67],
+   "idiom": "serpent"
+  },
+  {
    "name": "BARITONE HORN",
    "color": [100, 8, 64],
    "dark": [52, 4, 34],

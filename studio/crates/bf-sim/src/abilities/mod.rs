@@ -55,7 +55,7 @@ use crate::ball::Slot;
 use crate::fight::Fight;
 use crate::kinds::{
     crowd, drill, jump, kettles, levers, lightning, mallets, mortar, needle, pick, plumbing, plunger, rests,
-    roll_charge, slapback, spotlight, sticks, swarm, tiptoe, triad, tune, wingbeat, wrecking,
+    roll_charge, serpent, slapback, spotlight, sticks, swarm, tiptoe, triad, tune, wingbeat, wrecking,
 };
 use crate::roster::{AbilityCfg, AbilityKind};
 
@@ -263,6 +263,10 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         AbilityKind::FootPedal => levers::start_foot_pedal(fight, k, ab),
         AbilityKind::SevenLevers => levers::start_seven_levers(fight, k, ab),
         AbilityKind::BelowHearing => levers::start_below_hearing(fight, k, ab),
+        // OPHICLEIDE's (Studio kinds, in its weapon's module)
+        AbilityKind::ShedSkin => serpent::start_shed_skin(fight, k, ab),
+        AbilityKind::Constrict => serpent::start_constrict(fight, k, ab),
+        AbilityKind::GreatSerpent => serpent::start_great_serpent(fight, k, ab),
         // BASS GUITAR's (Studio kinds, in its weapon's module)
         AbilityKind::FretSlide => pick::start_fret_slide(fight, k, ab),
         AbilityKind::Headstock => pick::start_headstock(fight, k, ab),
