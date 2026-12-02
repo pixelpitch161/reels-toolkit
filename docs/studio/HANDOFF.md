@@ -1,6 +1,6 @@
-# BALLFIGHT Studio: handoff brief (updated Nov 24)
+# BALLFIGHT Studio: handoff brief (updated Dec 2)
 
-## Status (Nov 24, version 1.9.0): the packaged Studio, 42 fighters, 62 themes, the music system, the bold effects
+## Status (Dec 2, version 1.10.0): the packaged Studio, 45 fighters, 62 themes, the music system, the bold effects, the sound upgrade (Voice Engine 2)
 
 **Rust is now the source of truth for BALLFIGHT. The Python kit in `projects/ballfight/` is a frozen archive: it is
 kept so old episodes replay, and no new work goes there.** Its README is not edited by this build (nothing under
@@ -32,8 +32,8 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
   themselves, but are not checked bit for bit against their old episodes. Each starts on its own home theme.
 - **The 15 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 2), each with its own move set and VS
   card: CORNET, CONTRABASS CLARINET, MARIMBA, PICCOLO, SOPRANO SAX, MELLOPHONE, TIMPANI, CONTRABASSOON, FLUGELHORN,
-  SNARE DRUM, OCTOBASS, BASS GUITAR, OPHICLEIDE, BARITONE HORN, BASS SAX (Dec 2: the last three are on the build
-  branch, in no installed version yet).
+  SNARE DRUM, OCTOBASS, BASS GUITAR, OPHICLEIDE, BARITONE HORN, BASS SAX (the last three arrived in version
+  1.10.0, Dec 2).
 - **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
   tango, heist, horror trap, hot jazz, mambo, prog duel, second line, stadium rock.
 - **The 12 older themes were ported the same way, by eye and ear**: Balkan fire, brass house, dark breakbeat, drift

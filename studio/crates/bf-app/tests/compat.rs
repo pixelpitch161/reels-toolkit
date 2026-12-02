@@ -31,7 +31,8 @@ use sha2::{Digest, Sha256};
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The frozen files of each version: (version, [(file, SHA-256)]). A folder under `tests/compat` that is not listed
-/// here, or a file that does not match, fails `the_frozen_files_are_unchanged`.
+/// here, or a file that does not match, fails `the_frozen_files_are_unchanged`. Keep the list in the order the folders
+/// sort as text (`saved_versions` sorts the names as strings, so "1.10.0" comes before "1.9.0").
 const FROZEN: &[(&str, &[(&str, &str)])] = &[
     (
         "0.1.0",
@@ -47,6 +48,23 @@ const FROZEN: &[(&str, &[(&str, &str)])] = &[
             (
                 "fight.toml",
                 "62e8d3080e2b91150374049254c1f549c4097af8b4c35564e66e5b008673e6ef",
+            ),
+        ],
+    ),
+    (
+        "1.10.0",
+        &[
+            (
+                "settings.toml",
+                "89bfd7fe9988f751eb734ae3bf5fa7ea8ab7f4205102110134ae9153f82b43b3",
+            ),
+            (
+                "queue.json",
+                "1a2670d8527c69665157bf7c85379631ea75958d8ac5199965e74f11d8179211",
+            ),
+            (
+                "fight.toml",
+                "e63bf7b99e7c30a00d1733bc30a375057512a215820c8b88e2e2982e27d15092",
             ),
         ],
     ),
