@@ -41,6 +41,8 @@ fn bass_sax_fights_to_the_end() {
     for foe in FOES {
         let foe = of(foe);
         let mut foe_wins = 0;
+        let mut dealt = std::collections::BTreeMap::<String, f64>::new();
+        let mut taken = 0.0;
         for seed in 1..=3u64 {
             for (side, fighters) in [(0usize, [bs, foe]), (1, [foe, bs])] {
                 let setup = Setup {
@@ -69,6 +71,9 @@ fn bass_sax_fights_to_the_end() {
                 let mut open_until: Option<f64> = None;
                 for e in &rec.events {
                     if e.who() != Some(side) {
+                        if e.kind == "hit" && foe.name != "BASS SAX" {
+                            taken += e.f(4);
+                        }
                         continue;
                     }
                     for kind in [
@@ -102,6 +107,7 @@ fn bass_sax_fights_to_the_end() {
                         }
                         "hit" => {
                             *hits.entry(e.s(7).to_string()).or_default() += 1;
+                            *dealt.entry(e.s(7).to_string()).or_default() += e.f(4) / 6.0;
                             if in_tilt {
                                 dmg += e.f(4);
                             }
@@ -126,7 +132,11 @@ fn bass_sax_fights_to_the_end() {
                 }
             }
         }
-        eprintln!("BASS SAX v {}: the foe won {foe_wins} of 6", foe.name);
+        eprintln!(
+            "BASS SAX v {}: the foe won {foe_wins} of 6; a fight's damage: dealt {dealt:.1?}, taken {:.1}",
+            foe.name,
+            taken / 6.0
+        );
     }
     tilt_dmg.sort_by(f64::total_cmp);
     eprintln!(
