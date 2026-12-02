@@ -2,12 +2,14 @@
 //! congas, the contrabass's tumbao on the root, the piano montuno in octaves and the sax section's pad. A
 //! desperation move drops to congas, bass and the montuno; the final exchange is the whole orchestra.
 
+use crate::themes::band;
 use bf_core::py::round_nd;
 use bf_sound::music::MusicCtx;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{
     ArrangementTable, CLAP, CRASH, Cue, HAT, KICK, Layer, LayerKind, LayeredBed, SHAKER, SNARE,
 };
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 
 use super::{ALTO, Conga, THEME, bell, bombo, conga, shell, timbale};
@@ -113,6 +115,10 @@ pub static GROOVE: Groove = Groove {
     ],
     mix: &[("bass", -5.0), ("perc", 1.0), ("piano", 7.0), ("sax", 1.5)],
     lows: &["bass"],
+    room: Some(BandRoom {
+        home: band::DANCE_HALL,
+        buses: &["bass", "piano", "sax"],
+    }),
     ..STRAIGHT
 };
 
@@ -121,6 +127,15 @@ fn voice(ctx: &MusicCtx, name: &str, m: i32, dur: f64, vel: f64) -> Vec<f64> {
     let x = ctx.note(name, f64::from(m), round_nd(dur, 3), round_nd(dur + 0.18, 2), 0.9);
     scaled(x.map(|x| x.to_vec()).unwrap_or_default(), vel)
 }
+
+/// The horns layer through the alto sax's voice under Composed (Voice Engine 2, stage 7).
+const E2_HORNS: band::Part = band::Part {
+    voice: band::ALTO_SAX,
+    players: band::REEDS,
+    ring: 0.2,
+    level: 0.514,
+    how: band::How::Plain,
+};
 
 /// The layers, on the classic bed's instruments and buses.
 pub fn layers() -> Vec<Layer> {
@@ -191,7 +206,7 @@ pub fn layers() -> Vec<Layer> {
             "horns",
             LayerKind::Pad,
             "sax",
-            |ctx, m, d, v| voice(ctx, ALTO, m, d, 0.55 * v),
+            |ctx, m, d, v| band::play(ctx, &E2_HORNS, &[m], d, v, || voice(ctx, ALTO, m, d, 0.55 * v)),
             0.16,
             -0.05,
             (57, 70),

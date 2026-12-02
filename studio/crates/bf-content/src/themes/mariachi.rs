@@ -3,10 +3,13 @@
 //! arrangements are layered beds over the Studio themes' [frame](super::fresh): the Classic one a plain cut of
 //! the Composed one, with no story cues.
 
+use crate::themes::band;
 use bf_sound::music::groove::{Groove, Part, Play, STRAIGHT, line, only, upto};
 use bf_sound::music::layers::{ArrangementTable, CRASH, Cue, HAT, KICK, Layer, LayerKind, SNARE};
+use bf_sound::polish::BandRoom;
 use bf_sound::synth;
 use bf_sound::traits::Bed;
+use bf_sound::voice::engine2::play::Technique;
 
 use super::balkan_fire::layers::{layer, riser, scaled, seed_of};
 use super::baroque_storm::strng;
@@ -24,7 +27,11 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &[],
+    voices: &[
+        crate::themes::band::ACOUSTIC,
+        crate::themes::band::VIOLIN,
+        crate::themes::band::TRUMPET,
+    ],
     own_voice: super::no_own_voice,
     classic: |_| classic(),
     composed: Some(|_, c, s| composed(c, s)),
@@ -156,6 +163,10 @@ pub static GROOVE: Groove = Groove {
             fill: &[],
         },
     ],
+    room: Some(BandRoom {
+        home: band::STREET,
+        buses: &["guitarron", "vihuela", "violins", "trumpets"],
+    }),
     ..STRAIGHT
 };
 
@@ -171,6 +182,33 @@ pub const PLAIN: ArrangementTable = fresh::plain(
         ("riser", 1),
     ],
 );
+
+/// The vihuela layer through the acoustic's voice under Composed (Voice Engine 2, stage 7).
+const E2_VIHUELA: band::Part = band::Part {
+    voice: band::ACOUSTIC,
+    players: band::SOLO,
+    ring: 0.3,
+    level: 1.0,
+    how: band::How::Pluck(Technique::Nails),
+};
+
+/// The violins layer through the violin's voice under Composed (Voice Engine 2, stage 7).
+const E2_VIOLINS: band::Part = band::Part {
+    voice: band::VIOLIN,
+    players: band::STRINGS,
+    ring: 0.25,
+    level: 0.573,
+    how: band::How::Plain,
+};
+
+/// The chords layer through the trumpet's voice under Composed (Voice Engine 2, stage 7).
+const E2_CHORDS: band::Part = band::Part {
+    voice: band::TRUMPET,
+    players: band::PAIR,
+    ring: 0.15,
+    level: 1.07,
+    how: band::How::Plain,
+};
 
 /// The layers.
 pub fn layers() -> Vec<Layer> {
@@ -203,7 +241,11 @@ pub fn layers() -> Vec<Layer> {
             "vihuela",
             LayerKind::Comp,
             "vihuela",
-            |_, m, d, v| scaled(pluck(m, d.clamp(0.1, 0.25), i64::from(m % 3), 0.8, 0.992), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_VIHUELA, &[m], d.clamp(0.1, 0.25), v, || {
+                    scaled(pluck(m, d.clamp(0.1, 0.25), i64::from(m % 3), 0.8, 0.992), v)
+                })
+            },
             0.22,
             -0.3,
             (59, 72),
@@ -212,7 +254,11 @@ pub fn layers() -> Vec<Layer> {
             "violins",
             LayerKind::Pad,
             "violins",
-            |_, m, d, v| scaled(strng(m, d, 1800.0, 0.004, 0.08), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_VIOLINS, &[m], d, v, || {
+                    scaled(strng(m, d, 1800.0, 0.004, 0.08), v)
+                })
+            },
             0.15,
             0.3,
             (67, 79),
@@ -221,7 +267,11 @@ pub fn layers() -> Vec<Layer> {
             "chords",
             LayerKind::Comp,
             "trumpets",
-            |_, m, d, v| scaled(brass(&[m], d.clamp(0.12, 0.3), 0.01, 3000.0, 1.0), v),
+            |ctx, m, d, v| {
+                band::play(ctx, &E2_CHORDS, &[m], d.clamp(0.12, 0.3), v, || {
+                    scaled(brass(&[m], d.clamp(0.12, 0.3), 0.01, 3000.0, 1.0), v)
+                })
+            },
             0.12,
             0.15,
             (64, 76),

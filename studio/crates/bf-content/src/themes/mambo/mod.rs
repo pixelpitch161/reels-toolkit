@@ -44,7 +44,7 @@ pub static THEME: Theme = Theme {
     ported: true,
     card: &CARD,
     options: &[],
-    voices: &["CONTRABASS", "PIANO", ALTO],
+    voices: &["CONTRABASS", "PIANO", ALTO, crate::themes::band::ALTO_SAX],
     own_voice: alto::own_voice,
     classic: |_| Ok(Box::new(MamboClassic::new())),
     composed: Some(|o, c, s| Ok(Box::new(layers::composed(o, c, s)?))),
