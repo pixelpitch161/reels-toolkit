@@ -114,15 +114,6 @@ pub static GROOVE: Groove = Groove {
     ..STRAIGHT
 };
 
-/// The low layer through the cello's voice under Composed (Voice Engine 2, stage 7).
-const E2_LOW: band::Part = band::Part {
-    voice: band::CELLO,
-    players: band::STRINGS,
-    ring: 0.2,
-    level: 0.243,
-    how: band::How::Spiccato,
-};
-
 /// The pad layer through the cello's voice under Composed (Voice Engine 2, stage 7).
 const E2_PAD: band::Part = band::Part {
     voice: band::CELLO,
@@ -144,11 +135,14 @@ const E2_TREMOLO: band::Part = band::Part {
 /// The layers, on the classic bed's instruments and buses.
 pub fn layers() -> Vec<Layer> {
     vec![
+        // the low ostinato stays today's bright synth strings under Composed too (Voice Engine 2, stage 7): the built
+        // cello at its pitch (D3 to D4) is mostly fundamental and second partial, under a phone's speaker, and the band
+        // then loses over 7 dB on a phone (M6 holds it at 5; `bands.rs`)
         layer(
             "low",
             LayerKind::Bass,
             "strings",
-            |ctx, m, d, v| band::play(ctx, &E2_LOW, &[m], d.min(0.25), v, || strings_low(m, d.min(0.25), v)),
+            |_, m, d, v| strings_low(m, d.min(0.25), v),
             0.132,
             0.0,
             (38, 50),

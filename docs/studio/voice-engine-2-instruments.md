@@ -926,7 +926,7 @@ which is never under Classic, so a Studio theme's Classic cut, which plays the s
 |  |  | held | string section synth | VIOLA, a section |  |
 |  |  | harpsi | harpsichord synth | stays: no harpsichord fighter |  |
 |  |  | drums, timpani | synth percussion | drums and percussion keep today's sound |  |
-|  | brass_trailer | low | spiccato low-string synth | CELLO, spiccato, a section | concert hall |
+|  | brass_trailer | low | spiccato low-string synth | stays: a cello there loses too much on a phone (M6) | concert hall |
 |  |  | pad | dark cello pad synth | CELLO, a section |  |
 |  |  | tremolo | tremolo string synth | VIOLIN, tremolo, a section |  |
 |  |  | braam | trailer braam | stays: deliberately synthetic |  |
