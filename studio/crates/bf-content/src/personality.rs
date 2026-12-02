@@ -99,6 +99,7 @@ fighters! {
     "OCTOBASS" => octobass,
     "BASS GUITAR" => bass_guitar,
     "OPHICLEIDE" => ophicleide,
+    "BARITONE HORN" => baritone_horn,
     "BASS SAX" => bass_sax,
     "TARGET DUMMY" => target_dummy,
 }

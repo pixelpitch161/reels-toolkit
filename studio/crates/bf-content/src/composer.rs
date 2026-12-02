@@ -979,7 +979,7 @@ mod tests {
     }
     use crate::personality::personality;
 
-    const ALL: [&str; 41] = [
+    const ALL: [&str; 42] = [
         "ACOUSTIC",
         "ALTO SAX",
         "BASS CLARINET",
@@ -1020,6 +1020,7 @@ mod tests {
         "OCTOBASS",
         "BASS GUITAR",
         "OPHICLEIDE",
+        "BARITONE HORN",
         "BASS SAX",
     ];
 

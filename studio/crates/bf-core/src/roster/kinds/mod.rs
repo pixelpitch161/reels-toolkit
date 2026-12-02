@@ -40,6 +40,7 @@ pub mod swarm;
 pub mod tether;
 pub mod tiptoe;
 pub mod trap;
+pub mod triad;
 pub mod tune;
 pub mod walk;
 pub mod wingbeat;

@@ -108,6 +108,21 @@ pub struct Banner {
     pub low: bool,
 }
 
+/// What a look does to one of its own side banners for one frame ([`Look::bold_banner`]): the name's first
+/// characters can be held back and then stamped in (BARITONE HORN's banner reads EUPHONIUM until NOT A is stamped
+/// across it), and the ribbon can shake.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BannerPlay {
+    /// How many of the name's first characters are held back: the rest stands where it will stand in the whole
+    /// name.
+    pub hide: usize,
+    /// Pixels the ribbon and its words are shaken sideways.
+    pub shake: f64,
+    /// The held-back characters being stamped in, in red: 0 as the stamp starts down, 1 once it is down. `None`:
+    /// not yet.
+    pub stamp: Option<f64>,
+}
+
 /// The shared bold effects of one picture, worked out once.
 #[derive(Clone, Debug, Default)]
 pub struct Shared {
@@ -633,7 +648,15 @@ impl PictureCtx {
             let k = ease_out(u / 0.14) * (1.0 - super::ease_in((u - (hold - 0.2)) / 0.2));
             let off = (1.0 - k) * -wd;
             // the ribbon in "left" coordinates, mirrored for the right fighter
-            let mx = |x: f64| if left { x + off } else { W as f64 - (x + off) };
+            let play = self.looks.get(b.who).and_then(|l| l.bold_banner(self, &b.name, u));
+            let shake = play.map_or(0.0, |q| q.shake);
+            let mx = |x: f64| {
+                if left {
+                    x + off + shake
+                } else {
+                    W as f64 - (x + off) + shake
+                }
+            };
             let col = self.col[b.who];
             let body = [
                 (mx(-2.0), y),
@@ -664,10 +687,42 @@ impl PictureCtx {
             px::ink_disc(img, (mx(21.0), y + hgt / 2.0), 7.5, col, 1.0);
             // the name stands still once the ribbon is nearly in: it never slides through the edge of the frame
             if k > 0.85 {
-                let tx = if left { 36 } else { W as i32 - 36 - mask.w as i32 };
+                let tx = (if left { 36 } else { W as i32 - 36 - mask.w as i32 }) + shake.round() as i32;
                 let ty = (y + (hgt - th) / 2.0).round() as i32;
-                font::stamp(img, &mask, tx, ty, [255, 255, 255], Some(font::OUTLINE), true, 1.0);
-                log.note(tx, ty, tx + mask.w as i32, ty + mask.h as i32, Kind::Caption, &b.name);
+                match play {
+                    Some(q) if q.hide > 0 => {
+                        // the words that already stand, where they stand in the whole name
+                        let head: String = b.name.chars().take(q.hide).collect();
+                        let rest: String = b.name.chars().skip(q.hide).collect();
+                        let rest_mask = font::text_mask(rest.trim_start(), scale);
+                        let rx = tx + mask.w as i32 - rest_mask.w as i32;
+                        font::stamp(img, &rest_mask, rx, ty, [255, 255, 255], Some(font::OUTLINE), true, 1.0);
+                        let mut shown = rest.trim_start().to_string();
+                        if let Some(down) = q.stamp {
+                            // the stamp: big as it comes down, then its own size with a short white flash
+                            let head = head.trim_end();
+                            let big = down < 0.6;
+                            let hm = font::text_mask(head, if big { scale + 1 } else { scale });
+                            let fin = font::text_mask(head, scale);
+                            let hx = tx + (fin.w as i32 - hm.w as i32) / 2;
+                            let hy = ty + (fin.h as i32 - hm.h as i32) / 2 - if big { 3 } else { 0 };
+                            let red = if (0.6..0.8).contains(&down) {
+                                [255, 255, 255]
+                            } else {
+                                [255, 92, 64]
+                            };
+                            font::stamp(img, &hm, hx, hy, red, Some(font::OUTLINE), true, 1.0);
+                            if down >= 0.6 {
+                                shown = b.name.clone();
+                            }
+                        }
+                        log.note(tx, ty, tx + mask.w as i32, ty + mask.h as i32, Kind::Caption, &shown);
+                    }
+                    _ => {
+                        font::stamp(img, &mask, tx, ty, [255, 255, 255], Some(font::OUTLINE), true, 1.0);
+                        log.note(tx, ty, tx + mask.w as i32, ty + mask.h as i32, Kind::Caption, &b.name);
+                    }
+                }
             }
             // a white flash as it lands
             let fl = 1.0 - u / 0.1;

@@ -595,6 +595,68 @@
    "idiom": "serpent"
   },
   {
+   "name": "BARITONE HORN",
+   "color": [100, 8, 64],
+   "dark": [52, 4, 34],
+   "corner": "blue",
+   "view": [0, 20, 0],
+   "weapon": {
+    "kind": "triad",
+    "style": "triad",
+    "name": "TRIAD",
+    "cycle16": 16,
+    "gap16": 2,
+    "fly16": 2,
+    "ring16": 8,
+    "lead": 1.0,
+    "size0": 3.0,
+    "grow": 0.15,
+    "size_max": 4.0,
+    "pad": 0.5,
+    "dmg": 5.0,
+    "knock": 0.8
+   },
+   "abilities": {
+    "unlock1": {
+     "name": "INVERSION",
+     "kind": "inversion",
+     "land_beats": 0.5,
+     "size": 2.4,
+     "gap_beats": 0.5,
+     "cross_beats": 0.25,
+     "dmg_cross": 1.5,
+     "ring_beats": 0.5,
+     "dmg": 4.0,
+     "knock": 0.8,
+     "every_bars": 4
+    },
+    "unlock2": {
+     "name": "SUSPENSION",
+     "kind": "suspension",
+     "land_beats": 0.5,
+     "size": 3.0,
+     "hold_beats": 2,
+     "dmg": 7.0,
+     "knock": 1.6,
+     "every_bars": 6
+    },
+    "low": {
+     "name": "NOT A EUPHONIUM",
+     "kind": "not_a_euphonium",
+     "wind_beats": 2,
+     "gap16": 1,
+     "n_min": 6,
+     "n_max": 12,
+     "dmg_tap": 0.5,
+     "dmg": 8.0,
+     "knock": 2.0
+    }
+   },
+   "pp": "BARITONE HORN",
+   "register": [43, 70],
+   "idiom": "inner"
+  },
+  {
    "name": "BASS SAX",
    "color": [48, 64, 112],
    "dark": [24, 28, 84],
