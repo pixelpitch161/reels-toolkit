@@ -409,14 +409,18 @@ fighter_<slug>` (and with `-- --include-ignored`), `cargo test --release -p bf-s
   make the render fail should be fixed rather than just stopping the render"). `bf-export/src/fix.rs` holds the
   fixes and its table: the lens's sharp zone is widened where a fighter would be blurred (focus), when the safe-zone
   check fails the count-in is kept inside the safe zone and the checks run again (this cures FIGHT! at 138 BPM; anything
-  still sticking out is only noted: the safe zone never stops a render, Aedan, Nov 22, 2026), a fighter covered by the music is turned up there (band), the loudness is evened out (levels), the
+  still sticking out is only noted: the safe zone never stops a render, Aedan, Nov 22, 2026), a fighter covered by the music is turned up there, and where 12 dB is not enough the music is turned down there too (band), the loudness is evened out (levels), the
   loop point's sound and picture are joined, flashes are softened (on the checked stretch and, by a guard, on every
   frame given to ffmpeg), and a finished file that fails its own checks (or an ffmpeg that stops) is made once more
   with the flashes held one under the rule. Each fix leaves a passing video exactly as it was and adds a sentence
-  to its check's summary. Only a check that still fails after its fix, or one that cannot measure at all (an app
-  fault), stops the render. Under the Composed arrangement (sound upgrade, Nov 25, 2026) a measured sound check
-  (band, levels, loudness, loop sound) that still fails after its fix is only noted and never stops the render;
-  the band check reads the fighters over the band by ear (`checks::band::band_heard`), and after any sound fix the
+  to its check's summary. **No check stops a render** (Aedan, Dec 2, 2026, after the band check stopped a TUBA vs
+  SOUSAPHONE render): a check that still fails after its fix (and the finished file's one re-make) is only noted
+  and the video is made anyway, under either arrangement (`checks::never_stop`, in `job.rs`); the app's Music view
+  notes it the same way, so a take is never kept off the queue by a check. Only a fault that leaves no video (a
+  frame that cannot be drawn, ffmpeg stopping) still stops it. The band check never measures a fighter against its
+  own bus (`BandPlan::bed`): the hot jazz, klezmer and oompah polka bands have a part on the bus `tuba`, which is
+  also the TUBA fighter's, so the TUBA was measured against itself and no lift could pass. Under Composed the band
+  check reads the fighters over the band by ear (`checks::band::band_heard`), and after any sound fix the
   loudness is brought back to -14 LUFS. `ballfight check` still reports the checks before any fix (for
   diagnosis); the Music view of the app shows them after the sound fixes, as the render does.
 - **TROMBONE vs HORN on brass trailer** fails the levels check before the fix (the brass trailer ending is too quiet

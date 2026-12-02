@@ -4,7 +4,9 @@
 //! Stages, in order ([`JobEvent::Stage`]): [`stage::SOUNDTRACK`], [`stage::CHECKS`] (a whole video only),
 //! [`stage::FRAMES`] (the frames drawn and piped to ffmpeg; [`JobEvent::Progress`] after each), [`stage::ENCODE`]
 //! (ffmpeg finishes the file), [`stage::VERIFY`], [`stage::SAVE`]. Each check's result is sent as
-//! [`JobEvent::Check`] when it is known; the job stops at the first that failed.
+//! [`JobEvent::Check`] when it is known. No check stops the job: what a check would fail is fixed first, a finished
+//! file that fails its checks is made once more, and a check that still fails after that is only noted
+//! ([`crate::checks::never_stop`]).
 //!
 //! Cancel is looked at between the stages, before each frame is drawn (in the pre-render checks too), every
 //! 50 ms while a frame is awaited, and while the finished file is decoded: it acts within about a second
@@ -34,7 +36,7 @@ use bf_sound::wav::wav16_bytes;
 use bf_story::{BeatSheet, story};
 
 use crate::checks::flash::LIMIT;
-use crate::checks::{BandPlan, CheckResult, Checked, Kept, flash_span, noted_only, panic_text, pre_render_keeping};
+use crate::checks::{BandPlan, CheckResult, Checked, Kept, flash_span, never_stop, panic_text, pre_render_keeping};
 use crate::encode::{ENCODING_NOTE, EncodeSpeed, Encoder, Ffmpeg, find_ffmpeg};
 use crate::fix::{Fixed, FlashGuard, fix_frames, fix_sound, with_notes};
 use crate::output::{TempFolder, caption_text, clip_folder_name, folder_stem, png_bytes, prepare_root, taken};
@@ -261,7 +263,6 @@ impl Job<'_> {
         stop()?;
         // the sound that would fail a check is fixed before the render
         let mut fixes: Vec<Fixed> = focus_fix.into_iter().collect();
-        let composed = ff.music.arrangement == bf_content::themes::COMPOSED;
         if self.whole {
             let plan = BandPlan::of(ff)?;
             fixes.extend(fix_sound(&mut st, &pic.ctx().show, &plan));
@@ -290,27 +291,12 @@ impl Job<'_> {
                 let (again, _) = self.check(&pic, &st)?;
                 (results, kept) = (again.results, again.kept);
             }
-            // the safe zone never stops the render: everything on screen is placed with it in mind already, so a
-            // caption, label or panel a few pixels out of it is noted and the render goes on. Only a check that
-            // measured an overshoot (it has `worst_px`) is let through: one that could not look at all (no
-            // frames, nothing drawn: a fault in the app) still stops it
-            if let Some(r) = results
-                .iter_mut()
-                .find(|r| r.name == "safezone" && !r.pass && r.numbers.contains_key("worst_px"))
-            {
-                r.pass = true;
-                r.summary = format!(
-                    "{} This no longer stops the render, so the video was made anyway.",
-                    r.summary.trim_end()
-                );
-            }
             let (frame_fixes, changed) = fix_frames(&mut results, &mut kept, pic.nf(), span);
             fixes.extend(frame_fixes);
             fixed = changed;
             let mut results = with_notes(results, &fixes);
-            if composed {
-                noted_only(&mut results);
-            }
+            // no check stops the render: one its fix could not put right is only noted
+            never_stop(&mut results);
             report(results, on)?;
             stop()?;
         }
@@ -350,10 +336,13 @@ impl Job<'_> {
                     stop()?;
                 }
                 Err(Retry::Encode(_)) if !last => stop()?,
-                // every result of the second try is sent (the failed one marks its line), then the job fails
-                Err(Retry::Check(failed, results)) => {
-                    report(again(results), on)?;
-                    return Err(ExportError::Check(failed));
+                // the second try still fails a check of the finished file: it is only noted, and the video is
+                // kept (no check stops the render)
+                Err(Retry::Check(_, results)) => {
+                    let mut results = again(results);
+                    never_stop(&mut results);
+                    report(results, on)?;
+                    break;
                 }
                 Err(Retry::Encode(e)) => {
                     return Err(match &first_try {
@@ -468,12 +457,8 @@ impl Job<'_> {
         stop().map_err(Retry::Stop)?;
 
         on(JobEvent::Stage(stage::VERIFY));
-        let mut results = verify_until(self.ffmpeg, part_path, total, self.whole, self.cancel)
+        let results = verify_until(self.ffmpeg, part_path, total, self.whole, self.cancel)
             .ok_or_else(|| Retry::Stop(ExportError::cancelled()))?;
-        // under the Composed arrangement a measured sound check of the finished file is only noted (sound upgrade)
-        if self.ff.music.arrangement == bf_content::themes::COMPOSED {
-            noted_only(&mut results);
-        }
         match results.iter().find(|r| !r.pass) {
             Some(failed) => Err(Retry::Check(failed.clone(), results)),
             None => Ok(results),

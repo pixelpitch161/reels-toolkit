@@ -267,10 +267,26 @@ impl BandPlan {
     }
 }
 
+impl BandPlan {
+    /// The buses a fighter is measured against: [`BandPlan::bed_buses`] each once (the Composed bed lists `fx`
+    /// itself, and it is added again after it), and never a fighter's own bus (a theme whose band has a part of
+    /// the same name as a fighter, such as the hot jazz band's tuba under a TUBA, plays it on the fighter's bus,
+    /// and a fighter measured against itself could never be heard over it, however far it was turned up).
+    pub fn bed(&self) -> Vec<&str> {
+        let mut bed: Vec<&str> = Vec::new();
+        for b in &self.bed_buses {
+            if !bed.contains(&b.as_str()) && self.sounds.iter().all(|(bus, _)| bus != b) {
+                bed.push(b);
+            }
+        }
+        bed
+    }
+}
+
 /// The band check `plan` calls for: [`band::band`] in each fighter's own band, or under the Composed arrangement
-/// [`band::band_heard`] by ear.
+/// [`band::band_heard`] by ear, against the bed's buses as [`BandPlan::bed`] gives them.
 pub fn band_of(st: &Soundtrack, show: &Show, plan: &BandPlan) -> CheckResult {
-    let bed: Vec<&str> = plan.bed_buses.iter().map(String::as_str).collect();
+    let bed = plan.bed();
     if plan.composed {
         band::band_heard(st, show, [&plan.sounds[0].0, &plan.sounds[1].0], &bed, plan.floor)
     } else {
@@ -282,20 +298,16 @@ pub fn band_of(st: &Soundtrack, show: &Show, plan: &BandPlan) -> CheckResult {
     }
 }
 
-/// The sound checks.
-pub const SOUND_CHECKS: [&str; 4] = ["band", "levels", "loudness", "loop_audio"];
-
-/// Under the Composed arrangement no sound check stops the render (sound upgrade): a sound check that measured
-/// and still fails after its fix is noted in its summary and let through. One that could not measure at all (no
-/// numbers: a fault in the app) still stops it, as everywhere.
-pub fn noted_only(results: &mut [CheckResult]) {
-    for r in results
-        .iter_mut()
-        .filter(|r| !r.pass && SOUND_CHECKS.contains(&r.name) && !r.numbers.is_empty())
-    {
+/// No check stops a render (Aedan's rule, 2026-11-22: a check fixes what it finds or it does not stop the video).
+/// Every check is fixed first where it can be ([`crate::fix`]; a finished file that fails its checks is made
+/// again once); one that still fails after that is noted in its summary and let through, under either
+/// arrangement, so the video is made anyway. A fault that leaves no video at all (a frame that cannot be drawn,
+/// ffmpeg stopping) is not a check and still stops the render where it happens.
+pub fn never_stop(results: &mut [CheckResult]) {
+    for r in results.iter_mut().filter(|r| !r.pass) {
         r.pass = true;
         r.summary = format!(
-            "{} Under the Composed arrangement this is only noted, so the video was made anyway.",
+            "{} This is only noted and no longer stops the render, so the video was made anyway.",
             r.summary.trim_end()
         );
     }

@@ -535,6 +535,9 @@ impl Worker {
                 line.note = format!("{} {}", line.note, fix.note);
             }
         }
+        // as the render does (`bf_export::checks::never_stop`), a check its fix could not put right is only
+        // noted: no check stops a video, so none keeps the take off the queue
+        let_through(&mut checks);
         let audio = AudioTake {
             samples: st.master.iter().map(|f| [f[0] as f32, f[1] as f32]).collect(),
         };
@@ -561,6 +564,18 @@ impl Worker {
         drop(gone);
         me.say(ctx, Event::TakeSound { take, audio, music });
         Ok(())
+    }
+}
+
+/// Every line of `checks` that fails is passed with a note saying so: the render lets every check through once
+/// its fix has run ([`bf_export::checks::never_stop`]), so Music says the video will be made all the same.
+fn let_through(checks: &mut [CheckLine]) {
+    for line in checks.iter_mut().filter(|l| !l.pass) {
+        line.pass = true;
+        line.note = format!(
+            "{} This is only noted and does not stop the render, so the video will be made anyway.",
+            line.note.trim_end()
+        );
     }
 }
 
