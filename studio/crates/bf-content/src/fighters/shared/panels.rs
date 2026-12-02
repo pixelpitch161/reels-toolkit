@@ -328,6 +328,31 @@ pub fn baritone_horn(base: &mut RgbF) {
     });
 }
 
+/// BASS SAX: rows of its big key pads seen from above, each a lit brass rim round a shaded leather cup with a
+/// bright resonator dot in its middle, the rows staggered like the pads down the horn's body.
+pub fn bass_sax(base: &mut RgbF) {
+    shade(base, |x, y, _| {
+        let row = (y / 64.0).floor();
+        let fx = (x + if row.rem_euclid(2.0) < 1.0 { 0.0 } else { 37.0 }).rem_euclid(74.0) - 37.0;
+        let fy = y.rem_euclid(64.0) - 32.0;
+        let d = dmath::hypot(fx, fy);
+        if d < 5.0 {
+            // the resonator
+            (1.0, 0.16)
+        } else if d < 20.0 {
+            // the leather cup, darker toward its lower right
+            (if fx + fy > 6.0 { 0.8 } else { 0.88 }, 0.0)
+        } else if d < 25.0 {
+            // the rim, lit on its upper left
+            (1.0, if fx + fy < 0.0 { 0.14 } else { 0.05 })
+        } else if d < 27.0 {
+            (0.7, 0.0)
+        } else {
+            (0.97, 0.0)
+        }
+    });
+}
+
 /// TARGET DUMMY (a developer fighter): rows of small bullseyes, each ring alternately lit and shaded.
 pub fn target_dummy(base: &mut RgbF) {
     shade(base, |x, y, _| {

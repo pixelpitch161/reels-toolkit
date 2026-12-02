@@ -32,6 +32,7 @@ pub mod flam;
 pub mod flank;
 pub mod flash_spin;
 pub mod flick;
+pub mod flippers;
 pub mod foot_pedal;
 pub mod fork;
 pub mod fret_slide;
@@ -49,6 +50,7 @@ pub mod lash;
 pub mod lights_out;
 pub mod melody;
 pub mod mountain;
+pub mod multiball;
 pub mod not_a_euphonium;
 pub mod octave;
 pub mod offbeat;
@@ -84,6 +86,7 @@ pub mod swan;
 pub mod sweep;
 pub mod take_wing;
 pub mod tapping;
+pub mod tilt;
 pub mod tremolo;
 pub mod twin;
 pub mod vibrato;
@@ -291,6 +294,12 @@ pub enum AbilityKind {
     Constrict,
     /// `great_serpent`: OPHICLEIDE's THE SERPENT (a Studio kind).
     GreatSerpent,
+    /// `flippers`: BASS SAX's FLIPPERS (a Studio kind).
+    Flippers,
+    /// `multiball`: BASS SAX's MULTIBALL (a Studio kind).
+    Multiball,
+    /// `tilt`: BASS SAX's TILT (a Studio kind).
+    Tilt,
     /// `fret_slide`: BASS GUITAR's FRET SLIDE (a Studio kind).
     FretSlide,
     /// `headstock`: BASS GUITAR's HEADSTOCK SWING (a Studio kind).
@@ -461,6 +470,12 @@ pub enum AbilitySettings {
     Constrict(constrict::ConstrictCfg),
     /// Kind `great_serpent`.
     GreatSerpent(great_serpent::GreatSerpentCfg),
+    /// Kind `flippers`.
+    Flippers(flippers::FlippersCfg),
+    /// Kind `multiball`.
+    Multiball(multiball::MultiballCfg),
+    /// Kind `tilt`.
+    Tilt(tilt::TiltCfg),
     /// Kind `fret_slide`.
     FretSlide(fret_slide::FretSlideCfg),
     /// Kind `headstock`.
@@ -560,6 +575,9 @@ impl AbilityKind {
             AbilityKind::ShedSkin => "shed_skin",
             AbilityKind::Constrict => "constrict",
             AbilityKind::GreatSerpent => "great_serpent",
+            AbilityKind::Flippers => "flippers",
+            AbilityKind::Multiball => "multiball",
+            AbilityKind::Tilt => "tilt",
             AbilityKind::FretSlide => "fret_slide",
             AbilityKind::Headstock => "headstock",
             AbilityKind::Slingshot => "slingshot",
@@ -653,6 +671,9 @@ impl AbilityKind {
             "shed_skin" if shed_skin::PORTED => AbilityKind::ShedSkin,
             "constrict" if constrict::PORTED => AbilityKind::Constrict,
             "great_serpent" if great_serpent::PORTED => AbilityKind::GreatSerpent,
+            "flippers" if flippers::PORTED => AbilityKind::Flippers,
+            "multiball" if multiball::PORTED => AbilityKind::Multiball,
+            "tilt" if tilt::PORTED => AbilityKind::Tilt,
             "fret_slide" if fret_slide::PORTED => AbilityKind::FretSlide,
             "headstock" if headstock::PORTED => AbilityKind::Headstock,
             "slingshot" if slingshot::PORTED => AbilityKind::Slingshot,
@@ -745,6 +766,9 @@ impl AbilityKind {
             AbilityKind::ShedSkin => shed_skin::REQUIRED,
             AbilityKind::Constrict => constrict::REQUIRED,
             AbilityKind::GreatSerpent => great_serpent::REQUIRED,
+            AbilityKind::Flippers => flippers::REQUIRED,
+            AbilityKind::Multiball => multiball::REQUIRED,
+            AbilityKind::Tilt => tilt::REQUIRED,
             AbilityKind::FretSlide => fret_slide::REQUIRED,
             AbilityKind::Headstock => headstock::REQUIRED,
             AbilityKind::Slingshot => slingshot::REQUIRED,
@@ -839,6 +863,9 @@ impl AbilityKind {
             AbilityKind::ShedSkin => shed_skin::ALLOWED,
             AbilityKind::Constrict => constrict::ALLOWED,
             AbilityKind::GreatSerpent => great_serpent::ALLOWED,
+            AbilityKind::Flippers => flippers::ALLOWED,
+            AbilityKind::Multiball => multiball::ALLOWED,
+            AbilityKind::Tilt => tilt::ALLOWED,
             AbilityKind::FretSlide => fret_slide::ALLOWED,
             AbilityKind::Headstock => headstock::ALLOWED,
             AbilityKind::Slingshot => slingshot::ALLOWED,
@@ -939,6 +966,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::ShedSkin => AbilitySettings::ShedSkin(shed_skin::parse(e, prefix, ab)?),
         AbilityKind::Constrict => AbilitySettings::Constrict(constrict::parse(e, prefix, ab)?),
         AbilityKind::GreatSerpent => AbilitySettings::GreatSerpent(great_serpent::parse(e, prefix, ab)?),
+        AbilityKind::Flippers => AbilitySettings::Flippers(flippers::parse(e, prefix, ab)?),
+        AbilityKind::Multiball => AbilitySettings::Multiball(multiball::parse(e, prefix, ab)?),
+        AbilityKind::Tilt => AbilitySettings::Tilt(tilt::parse(e, prefix, ab)?),
         AbilityKind::FretSlide => AbilitySettings::FretSlide(fret_slide::parse(e, prefix, ab)?),
         AbilityKind::Headstock => AbilitySettings::Headstock(headstock::parse(e, prefix, ab)?),
         AbilityKind::Slingshot => AbilitySettings::Slingshot(slingshot::parse(e, prefix, ab)?),
@@ -1032,6 +1062,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::ShedSkin => shed_skin::check(e, prefix, ab),
         AbilityKind::Constrict => constrict::check(e, prefix, ab),
         AbilityKind::GreatSerpent => great_serpent::check(e, prefix, ab),
+        AbilityKind::Flippers => flippers::check(e, prefix, ab),
+        AbilityKind::Multiball => multiball::check(e, prefix, ab),
+        AbilityKind::Tilt => tilt::check(e, prefix, ab),
         AbilityKind::FretSlide => fret_slide::check(e, prefix, ab),
         AbilityKind::Headstock => headstock::check(e, prefix, ab),
         AbilityKind::Slingshot => slingshot::check(e, prefix, ab),

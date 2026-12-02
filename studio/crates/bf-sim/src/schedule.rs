@@ -39,10 +39,10 @@ use crate::abilities::{
 use crate::fight::{Fight, OUTSIDE, Watch, stunned};
 use crate::geom;
 use crate::kinds::{
-    anchor, bite, blade, combo, crowd, drill, echo, foghorn, grapple, inflate, jump, kettles, levers, lightning, line,
-    mallets, mortar, needle, pick, plumbing, plunger, pulse, rake, rests, roll, roll_charge, scratch_floor, serpent,
-    slapback, spotlight, sticks, striker, surf, swallow, swarm, tether, tiptoe, trap, triad, tune, walk, wingbeat,
-    wrecking,
+    anchor, bite, blade, bumpers, combo, crowd, drill, echo, foghorn, grapple, inflate, jump, kettles, levers,
+    lightning, line, mallets, mortar, needle, pick, plumbing, plunger, pulse, rake, rests, roll, roll_charge,
+    scratch_floor, serpent, slapback, spotlight, sticks, striker, surf, swallow, swarm, tether, tiptoe, trap, triad,
+    tune, walk, wingbeat, wrecking,
 };
 use crate::record::Frames;
 use crate::roster::AbilityKind;
@@ -136,6 +136,8 @@ pub struct Schedule {
     pub n16ob: i64,
     /// `n16op`: the serpent's claps (OPHICLEIDE, a Studio kind).
     pub n16op: i64,
+    /// `n16bs`: the bumpers' (BASS SAX, a Studio kind).
+    pub n16bs: i64,
     /// `n16bg`: the picks' (BASS GUITAR, a Studio kind).
     pub n16bg: i64,
     /// `n16bh`: the triads' (BARITONE HORN, a Studio kind).
@@ -342,6 +344,10 @@ impl Schedule {
         for k in which(fight, triad::is) {
             triad::setup(fight, k);
         }
+        // BASS SAX (a Studio kind, no socket)
+        for k in which(fight, bumpers::is) {
+            bumpers::setup(fight, k);
+        }
         Schedule {
             steps_per_frame,
             k0,
@@ -376,6 +382,7 @@ impl Schedule {
             n16sd: k16_0,
             n16ob: k16_0,
             n16op: k16_0,
+            n16bs: k16_0,
             n16bg: k16_0,
             n16bh: k16_0,
             next16: k16_0,
@@ -652,6 +659,8 @@ impl Schedule {
         self.counter(fight, pick::is, |s| &mut s.n16bg, pick::tick);
         // BARITONE HORN's triads (a Studio kind, no socket)
         self.counter(fight, triad::is, |s| &mut s.n16bh, triad::tick);
+        // BASS SAX's pads (a Studio kind, no socket)
+        self.counter(fight, bumpers::is, |s| &mut s.n16bs, bumpers::tick);
 
         // 4. The timers (6096 to 6107).
         for k in 0..2 {
@@ -973,6 +982,10 @@ impl Schedule {
         // BARITONE HORN's caps, chords and rope (a Studio kind, no socket)
         if triad::live(fight) {
             triad::step(fight);
+        }
+        // BASS SAX's pads, levers, pearls and tilt (a Studio kind, no socket)
+        if bumpers::live(fight) {
+            bumpers::step(fight, dt);
         }
 
         // 12. Levels and abilities (6203).

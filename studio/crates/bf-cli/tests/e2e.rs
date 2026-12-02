@@ -416,7 +416,7 @@ fn moves_lists_and_draws() {
 /// the whole fight are drawn with the bold effects. A look that panics in some situation fails here, not in a
 /// person's render.
 #[test]
-#[ignore = "3520 frames of 88 fights, some minutes in release: run it by name"]
+#[ignore = "3600 frames of 90 fights, some minutes in release: run it by name"]
 fn every_fighter_draws_its_bold_moves() {
     let dir = repo_root().join("studio/fights/dev");
     let mut fights: Vec<PathBuf> = std::fs::read_dir(&dir)
@@ -429,8 +429,8 @@ fn every_fighter_draws_its_bold_moves() {
         .collect();
     fights.sort();
     assert!(
-        fights.len() >= 88,
-        "two dev fights for each of the 44 fighters: {}",
+        fights.len() >= 90,
+        "two dev fights for each of the 45 fighters: {}",
         fights.len()
     );
     let times: Vec<String> = (0..40).map(|i| format!("{:.2}", 1.3 + 1.47 * f64::from(i))).collect();

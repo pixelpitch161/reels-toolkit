@@ -118,7 +118,7 @@ styles, ready for crossovers and a tournament bracket.
 | FLUGELHORN (Studio, Nov 16) | sage | (150, 176, 140) | | | | |
 | OCTOBASS (Studio, Nov 21) | deep umber | (100, 64, 36) | | BARITONE HORN (Studio, Dec 2) | band-jacket wine | (100, 8, 64) |
 | MARIMBA (Studio, Nov 16) | rosewood plum | (160, 80, 160) | | BASS GUITAR (Studio, Nov 21) | ultraviolet | (150, 0, 255) |
-| OPHICLEIDE (Studio, Dec 2) | tarnished brass | (120, 104, 0) | | | | |
+| OPHICLEIDE (Studio, Dec 2) | tarnished brass | (120, 104, 0) | | BASS SAX (Studio, Dec 2) | navy | (48, 64, 112) |
 
   Spares (Cello, later fighters): pick a colour clearly apart from all of these and add it here.
 - **Fighters:** first named = left corner (screen left), second = right. Weapon scaling: every landed hit grows the

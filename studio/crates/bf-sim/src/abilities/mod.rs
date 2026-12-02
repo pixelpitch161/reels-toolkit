@@ -54,7 +54,7 @@ use bf_core::event::Value;
 use crate::ball::Slot;
 use crate::fight::Fight;
 use crate::kinds::{
-    crowd, drill, jump, kettles, levers, lightning, mallets, mortar, needle, pick, plumbing, plunger, rests,
+    bumpers, crowd, drill, jump, kettles, levers, lightning, mallets, mortar, needle, pick, plumbing, plunger, rests,
     roll_charge, serpent, slapback, spotlight, sticks, swarm, tiptoe, triad, tune, wingbeat, wrecking,
 };
 use crate::roster::{AbilityCfg, AbilityKind};
@@ -267,6 +267,10 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         AbilityKind::ShedSkin => serpent::start_shed_skin(fight, k, ab),
         AbilityKind::Constrict => serpent::start_constrict(fight, k, ab),
         AbilityKind::GreatSerpent => serpent::start_great_serpent(fight, k, ab),
+        // BASS SAX's (Studio kinds, in its weapon's module)
+        AbilityKind::Flippers => bumpers::start_flippers(fight, k, ab),
+        AbilityKind::Multiball => bumpers::start_multiball(fight, k, ab),
+        AbilityKind::Tilt => bumpers::start_tilt(fight, k, ab),
         // BASS GUITAR's (Studio kinds, in its weapon's module)
         AbilityKind::FretSlide => pick::start_fret_slide(fight, k, ab),
         AbilityKind::Headstock => pick::start_headstock(fight, k, ab),

@@ -655,6 +655,84 @@
    "pp": "BARITONE HORN",
    "register": [43, 70],
    "idiom": "inner"
+  },
+  {
+   "name": "BASS SAX",
+   "color": [48, 64, 112],
+   "dark": [24, 28, 84],
+   "corner": "blue",
+   "view": [0, 20, 0],
+   "weapon": {
+    "kind": "bumpers",
+    "style": "bumpers",
+    "name": "PAD BUMPERS",
+    "every": 2,
+    "air16": 2,
+    "ahead": 3.0,
+    "gap": 2.0,
+    "r": 0.45,
+    "dmg": 0.9,
+    "kick": 1.4,
+    "aim": 35.0,
+    "cool": 0.35,
+    "chain_t": 1.2,
+    "chain_k": 0.35,
+    "chain_max": 4,
+    "chain_min": 2,
+    "n0": 2,
+    "n_max": 5
+   },
+   "abilities": {
+    "unlock1": {
+     "name": "FLIPPERS",
+     "kind": "flippers",
+     "dur_beats": 8,
+     "inset": 0.3,
+     "len": 1.9,
+     "sweep": 70.0,
+     "drain": 1.2,
+     "dmg": 1.8,
+     "knock": 1.8,
+     "every_bars": 5
+    },
+    "unlock2": {
+     "name": "MULTIBALL",
+     "kind": "multiball",
+     "gap16": 2,
+     "fan": 24.0,
+     "speed": 1.6,
+     "boost": 1.14,
+     "speed_max": 2.6,
+     "dur_beats": 8,
+     "dmg": 0.9,
+     "knock": 0.3,
+     "cool": 0.4,
+     "r": 0.2,
+     "every_bars": 6
+    },
+    "low": {
+     "name": "TILT",
+     "kind": "tilt",
+     "tele_beats": 1,
+     "dur_beats": 4,
+     "lane0": 1.8,
+     "lane_end": 1.2,
+     "zig": 0.7,
+     "slide": 3.0,
+     "pads": 5,
+     "pad_r": 0.45,
+     "dmg": 1.0,
+     "kick": 1.0,
+     "chain_k": 0.4,
+     "chain_t": 1.2,
+     "tilt_chain_max": 6,
+     "slam_dmg": 5.0,
+     "stun_beats": 1
+    }
+   },
+   "pp": "BASS SAX",
+   "register": [32, 58],
+   "idiom": "honk"
   }
  ]
 }

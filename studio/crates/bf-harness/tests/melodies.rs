@@ -15,7 +15,7 @@ const TODAY: [(f64, f64); 3] = [(4.8414, 0.0220), (4.8096, 0.0393), (4.7416, 0.0
 fn the_melodies_hold_the_design_bars() {
     for (&seed, (changes, bar_repeats)) in SEEDS.iter().zip(TODAY) {
         let r = survey(&[seed]);
-        assert_eq!(r.pairings, 76);
+        assert_eq!(r.pairings, 82);
         assert_eq!(r.styles.len(), Style::ALL.len());
         for s in &r.styles {
             let style = s.style.key();
