@@ -435,7 +435,7 @@ closed hat about 15 dB under, the ride's bow 13, half open 12, open 9, the bell 
 
 - Every fighter note that goes through `MusicCtx::note` (the attacks' riffs, the music's lines) is played as
   `Play::plain` with its pitch, length and strength, and its repeats take turns among three slightly different takes,
-  as a real player never plays a note twice the same.
+  as a real player never plays a note twice the same (a struck bar's repeats are each their own, since stage 6e).
 - The organ fighter's chords pass `together` (the chord's size) and, for CATHEDRAL, PULL ALL STOPS and the title blast,
   a `swell` from halfway (or 0.6) through the stops to the full set.
 - The marimba fighter's TREMOLO passes `technique = Roll` on its line's note and its fifth, DEAD STROKE's pin
