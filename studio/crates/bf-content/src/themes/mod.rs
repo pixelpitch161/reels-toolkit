@@ -23,6 +23,7 @@ use crate::error::ContentError;
 use crate::fighters;
 use crate::registry::roster;
 
+pub mod band;
 pub mod family;
 
 pub mod baroque_storm;

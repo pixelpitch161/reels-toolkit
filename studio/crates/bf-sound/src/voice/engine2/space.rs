@@ -90,6 +90,15 @@ pub fn widen(x: &[[f64; 2]], width: f64, tilt: f64, seed: u64) -> Vec<[f64; 2]> 
 /// `x` with its own room added: a room `h.length` seconds long (its middle fading by 60 dB in 0.55 of that),
 /// high-passed at `h.hp` Hz (fourth order: the pedal stays out of it), `h.under` LU under `x`. Silence stays silence.
 pub fn home(x: &[[f64; 2]], h: &Home, seed: u64) -> Vec<[f64; 2]> {
+    match home_wet(x, h, seed) {
+        Some(wet) => x.iter().zip(&wet).map(|(f, w)| [f[0] + w[0], f[1] + w[1]]).collect(),
+        None => x.to_vec(),
+    }
+}
+
+/// What [`home`] adds to `x`: its room alone, at its level `h.under` LU under `x` (`None` for silence). A band's
+/// shared room (Voice Engine 2, stage 7) is this of the sum of its buses.
+pub fn home_wet(x: &[[f64; 2]], h: &Home, seed: u64) -> Option<Vec<[f64; 2]>> {
     // the shared room's sound at this room's length, high-passed before it is used (the same as filtering what
     // comes out, to the filter's own few milliseconds past the room's end, and far cheaper than filtering a whole
     // fight's bus), then convolved by overlap-add, the two sides and the dry level at once (a fight's bus is
@@ -104,13 +113,10 @@ pub fn home(x: &[[f64; 2]], h: &Home, seed: u64) -> Vec<[f64; 2]> {
     });
     let wet_level = heard::integrated(&wet);
     if dry_level <= -70.0 || wet_level <= -70.0 {
-        return x.to_vec();
+        return None;
     }
     let g = heard::gain(dry_level - h.under - wet_level);
-    x.iter()
-        .zip(&wet)
-        .map(|(f, w)| [f[0] + g * w[0], f[1] + g * w[1]])
-        .collect()
+    Some(wet.iter().map(|w| [g * w[0], g * w[1]]).collect())
 }
 
 /// The first `x.len()` samples of `x`'s two sides each convolved with its own side of the room `ir`, by overlap-add

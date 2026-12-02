@@ -110,6 +110,8 @@ pub static GROOVE: Groove = Groove {
     mix: &[("bass808", -2.5), ("drums", -2.5), ("cellos", 9.5)],
     lift: &[("cellos", 12)],
     lows: &["bass808"],
+    room: None,
+    rigs: &[],
 };
 
 /// The layers.

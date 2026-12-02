@@ -419,6 +419,16 @@ pub trait Bed: Send + Sync {
         &[]
     }
 
+    /// The band's own room under Composed (Voice Engine 2, stage 7; a theme's groove holds it). Default: none.
+    fn band_room(&self) -> Option<crate::polish::BandRoom> {
+        None
+    }
+
+    /// The band buses' rigs under Composed (Voice Engine 2, stage 7; a theme's groove holds them). Default: none.
+    fn band_rigs(&self) -> &'static [(&'static str, crate::voice::engine2::space::Space)] {
+        &[]
+    }
+
     /// Whether the bed plays a theme's own band patterns (a Composed bed with its groove, sound upgrade stage 2).
     /// Default: false.
     fn has_groove(&self) -> bool {
