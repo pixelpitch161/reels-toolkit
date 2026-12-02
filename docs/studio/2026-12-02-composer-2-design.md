@@ -1,0 +1,451 @@
+# Composer 2: design (2026-12-02)
+
+Status: written for Aedan's approval. Nothing is built yet.
+
+"Composer 2" is this document's name for the new composition system. In the app it is still called **Composed**.
+
+## Why
+
+Aedan (Voice Engine 2 thread, 2026-11-26 07:46Z): "I will do a separate design for a better composition system
+taking advantage of the new capabilities of the instruments." This is that design. He opened it on 2026-12-02 16:38Z:
+"Brainstorm a new advanced composition system".
+
+What Composed does in 1.10.0, read from the code:
+
+1. **The fight writes the rhythm.** Each fighter's own `sound.rs` turns its moves into one note each, on the nearest
+   sixteenth: its jumps, swings and hits, and for some fighters a steady figure of their own (the tuba's oom and
+   pah). The composer (`bf-content/src/composer.rs`) only decides which pitch is waiting at each eighth note. There
+   are no rests, no phrases and no long notes. A fighter plays only when it moves.
+2. **The new techniques go unused.** Voice Engine 2 gave every instrument slurs, mutes, growls, falls, shakes,
+   harmonics, rolls and more. Composed lines are played as plain notes. Only 14 fighters ask for a technique, and
+   only inside their own special moves.
+3. **The song is one loop.** The same 4 or 8 chords repeat from FIGHT! to the K.O. Nothing in the fighters' parts
+   changes over the 61 seconds.
+
+Aedan, when shown those three points (16:48Z): "The three points you made sum it up well. I imagine the fight and the
+composer working together, not one dictating the other. More techniques should be used (not necessarily all of them
+all of the time, only where it fits). Having the music evolve throughout the fight would be a great addition as well".
+
+The whole fight is recorded before any music is made. So a composer can read all of it first and write real parts
+that already know where every hit lands. That is the idea this design is built on.
+
+## What Aedan decided
+
+All in the thread "Brainstorm an advanced composition system", 2026-12-02. Clips and pick codes are on two pages:
+the first round (W0 to W3, in the thread) and the idea sheet, https://claude.ai/artifact/77qXQWTYZPvV3u9tJjeUoW
+(source in the project files, `ballfight-studio/composition/`).
+
+1. **Fighters play written parts; hits lean on them** (16:56Z, on W1 to W3): "I like all of them, especially w3".
+   W3 is the base: both fighters play composed parts all the time and a hit shows as a push on the music. W1 (only
+   hits make notes) is what the app does today.
+2. **His picks from the idea sheet** (21:03Z): "E4 E6 H1 H2 H3 H4 H7 T2".
+   - E4: the playing opens up over the fight (clean and muted early, growls, flutter and falls late).
+   - E6: a middle section with its own chords.
+   - H1: a hit pushes the note that starts with it.
+   - H2: the rhythm bends to meet the hits.
+   - H3: a strong hit re-strikes a held backing note.
+   - H4: heavy hits get their own sound.
+   - H7: the drummer kicks the heavy hits.
+3. **Technique grows from light to heavy** (21:02Z): "As for the last one, T2, I think going from T1 to T3 over the
+   course of the fight is a good way to encapsulate the music evolving."
+4. **No sudden loud or vanishing notes** (21:02Z): "I also want to make sure that the super loud notes and the super
+   quiet notes are all slightly compressed so the instruments' levels are too drastically dynamic (a random really
+   loud sound is unpleasant to the viewer)".
+5. **It replaces Composed** (21:04Z, decision card "Replace Composed"). Classic stays untouched. There is no third
+   arrangement.
+6. **Intensity never comes from higher notes** (21:06Z): "The main thing I'd be cautious of is the notes getting too
+   high. Higher notes don't always mean more intense, a lot of the time it's just annoying. I'd rather the evolution
+   and intensity be represented by the melody and techniques getting more dense/complicated".
+7. **Rules plus style guides** (21:08Z, decision card): one writing engine, plus a style guide for each family of
+   themes, built one family at a time with a listening page for each.
+8. **A new note-playing system is allowed** (21:13Z): "in case you are trying to fit the design into how note playing
+   already works, I'd be okay with you creating an entirely new system if it means more capability".
+
+Ideas he saw and left out, so they are **not** in this design: the build in loudness and range (E1), trading that
+tightens to both-at-once and a final exchange (E2), a planned development of each fighter's tune (E3), the key lift
+(E5), the band stopping for a new special move (E7), the victim's note bending or cutting out (H5), a run that lands
+on the K.O. (H6).
+
+## Goals
+
+- Every Composed fight gets two written parts, one per fighter, from FIGHT! to the K.O.: real phrases with rests and
+  long notes, written together so they fit each other, and written knowing the fight.
+- The fight still shows in the music: hits push notes, rhythms meet hits, strong hits re-strike held notes, heavy
+  hits have their own sound and the drummer marks them.
+- The music changes over the fight in three ways: the tune gets busier and more intricate, the playing technique
+  grows from light to heavy, and the band moves to a second set of chords for a middle section.
+- Every instrument's techniques are used where they fit that instrument and that moment.
+- Every fighter's notes sit at an even level. Nothing jumps out and nothing disappears.
+- A tune in a tango phrases like a tango, and a tune in hot jazz like hot jazz.
+- The Music screen works as it does today: the same seed gives the same music, Re-roll music gives a new take.
+
+## Non-goals
+
+- Classic. It keeps its code and its sound, byte for byte.
+- The instruments' voices (Voice Engine 2 is done) and the band instruments' sounds.
+- New themes, new fighters, anything on screen during the fight.
+- Any of the ideas listed as left out above.
+- A way to hand-edit a written part in the app.
+
+## Anti-goals (a failure even if it "works")
+
+- Notes that climb to show intensity, or a fighter that spends long in its top range.
+- A note or a special-move sound that is suddenly much louder than the notes around it.
+- Techniques sprayed over everything. A growl on every note is as flat as no growls.
+- Fixed songbook lines. Every fight gets a new tune from its seed.
+- Music that ignores the fight (a hit with no trace in the music), or a fight that dictates everything (today).
+- The same note twice in a row as a habit, or tunes that leap around without shape (his notes on the 2026-11-25
+  sound review).
+- A check that stops a render. A check that fails fixes itself or is removed (standing rule).
+
+## Constraints
+
+- Windows only. The app is not installed by this work.
+- `classic_golden` and every Classic test stay byte-identical. Nothing in Classic's path may read the new code.
+- The fight file's format does not change. Old Composed fight files open and render with the new music.
+- Deterministic: the same fight file, recording and app version give the same samples on every run.
+- Speed: the target is that a Composed soundtrack build takes at most 25% longer than 1.10.0's for the same fight,
+  measured on the same machine with `ballfight sound` (the rule Voice Engine 2 used). Notes are cached by how they
+  are played, so written notes use a small set of strengths and shapes to keep repeats. The pilot measures it and
+  its listening page reports the number. If it is over, the builder narrows the set further before anything else.
+- Tests run in the cloud and on GitHub, not on the PC. Only what changed is tested.
+- `projects/`, `reelkit/` and `series/` are never edited. The retired GUITAR and SAX never appear.
+- Claude cannot hear. Every stage ends with a listening page, and what a page cannot settle by measurement is
+  Aedan's to judge.
+
+## Approaches considered
+
+**How the tunes get their style** (Aedan's choice, 21:08Z):
+
+- *One rule set for every theme.* The sketch composer grown up. Smallest job, every theme works at once, but a
+  tango and a swing tune would phrase alike. Not chosen.
+- *Rules plus style guides.* **Chosen.** One engine, steered by a guide per family of themes. A guide holds habits,
+  not tunes. Bigger, but each theme sounds like itself, and each family gets a listening gate.
+- *Learn phrasing from existing tunes.* Dropped before the choice: the result cannot be judged without ears, and
+  the licences get messy.
+
+**How the notes get played** (Claude's choice, after Aedan's 21:13Z message):
+
+- *Grow today's composer.* Keep hit-triggered notes in each fighter's `sound.rs` and add fill notes between hits.
+  Smallest change, but written phrases, slurs and held notes would have to be threaded through 41 hand-ported
+  files that each place notes their own way. W3 fights that structure at every step. Not chosen.
+- *One score, one player.* **Chosen.** The composer writes a complete score for both fighters. A single new player
+  plays it. A fighter's own code keeps only its special-move sounds. Slurs, held notes, re-strikes and level
+  control all become simple because one piece of code sees the whole part.
+
+**Where the score lives** (Claude's choice): written again from the music seed at every render, as today's lines
+are, and not saved in the fight file. The same seed gives the same music, the fight file's format stays as it is,
+and a better composer improves a fight the next time it is rendered. Saving the score in the file was the
+alternative. It would freeze each fight's music, but it needs a new file format and the score goes stale whenever
+the fight changes.
+
+## How a fight becomes music
+
+Five steps, in order. Each is a separate piece with its own tests.
+
+```text
+recording + fight file
+   |
+1. read the fight      -> fight map   (hits, heavy hits, special moves, who is ahead, the K.O.)
+2. plan the song       -> song plan   (who has the tune in which bars, the middle section, the ramp)
+3. write the parts     -> two parts   (notes with a start, a length and a pitch; both written together)
+4. decide the playing  -> the score   (every note gets its strength, technique, slur, mute, bend)
+5. play it             -> audio       (one player for both fighters; the band arranges around the plan)
+```
+
+### 1. Reading the fight
+
+The fight map is built once per render from the recording. It holds, on the song's sixteenth-note grid:
+
+- **Every landed hit**: who hit, how much damage, and whether it came from a special move.
+- **Light moments**: each fighter's visible moves that are not landed hits (a swing, a jump, a shot, the tuba's oom
+  and pah). Which events count is listed per fighter kind. Today's `sound.rs` files already know them. A light
+  moment counts for a quarter of an ordinary hit when the writer matches a rhythm to a bar (H2). It gets no push
+  and no re-strike. So a visible move tends to have a note on it, and a landed hit always wins over it.
+- **Heavy hits.** A hit is heavy when it is clearly above that fighter's usual, and rare enough to stay special:
+  between about 3 and 10 per fighter in a fight, never two in one bar. The K.O. hit is always heavy. A fighter whose
+  hits are all alike gets its special-move hits as its heavy ones.
+- **Strong hits**: the ones above that fighter's usual but not heavy. They drive H1 and H3.
+- **Special moves**: who, which, when, and how long that move's own sound lasts.
+- **The K.O.**, and the bar and sixteenth it lands on.
+- **Who is ahead** and each fighter's health over time, for the tone shaping in step 5 and for the band's cues.
+- **Status effects that change notes**: OUT OF TUNE (the recording's `DET`) and a move that overrides the other
+  fighter's line (the sousaphone's, `line_override`).
+
+The existing story signal (`music/signal.rs`: who leads, lead changes, the final exchange) stays for the band.
+
+### 2. The song plan
+
+- **The ramp.** One number from 0 at FIGHT! to 1 at the K.O., the same for both fighters. It drives how busy the
+  tune is and how much technique is used. It does not drive pitch or loudness.
+- **Who has the tune.** The two fighters take turns, one phrase each, for the whole fight. A phrase is two bars
+  unless the style guide says otherwise. The fighter who lands the first hit takes the first phrase. The other
+  fighter plays a backing part under it (see step 3). This is what every "Idea off" clip on the idea sheet did.
+- **The middle section** (E6). Near the middle of the fight the band and both fighters move to a second set of
+  chords, then come home. It lasts 8 bars (4 when the fight is under 24 bars) and replaces the home chords of the
+  bars it covers, so the loop is where it would have been when the band comes home. It starts on the loop boundary
+  nearest the midpoint between FIGHT! and the K.O. When no boundary falls between 40% and 70% of the way, it starts
+  on the nearest half-loop point instead, and it always ends at least 4 bars before the K.O. Its chords come from
+  the style guide as a recipe in scale steps, filled in for the fight's key, and its last chord leads back to the
+  home chords. In the idea sheet's D minor fight the recipe gave Gm Gm Dm Dm Bb7 Bb7 A7 A7.
+  A fight with a pinned fighter, or with a fighter that is not converted yet, has no middle section: that fighter's
+  line was written for the home chords.
+- **The ends stay as they are.** The intro bars, the K.O. moment, the victory solo and the build-back keep today's
+  structure. The written parts run from FIGHT! to the K.O. hit and stop there.
+
+### 3. Writing the parts
+
+Both parts are written together, one phrase at a time, so the backing part always knows the tune it sits under.
+
+**The tune.**
+
+- *Rhythm.* The style guide holds rhythm patterns at three levels of busyness. For each bar the writer takes the
+  patterns the ramp allows, picks the one that meets the most of that bar's hits (heavier hits count more), then
+  moves any note that sits a sixteenth away from a hit onto it (H2). On the idea sheet this took the share of the
+  trumpet's hits that land on the start of a note from 67% to 78% in the bars where it had the tune.
+- *Busier, not higher* (decisions 3 and 6). Early phrases have few notes, simple rhythms and long endings. As the
+  ramp rises the patterns gain notes, off-beat accents, quick runs and ornaments (grace notes, turns, trills where
+  the instrument has them). Each fighter stays in the comfortable middle of its range for the whole fight. The top
+  of the range is kept for that fighter's own special moves, as the app's piercing-instrument ceiling already does.
+- *Pitch.* Each fighter keeps its personality (`personality.rs`: its favourite shapes, leaps and ornament). The
+  writer lays those shapes on the chosen rhythm. Strong beats take chord notes. Phrases end on a chord note
+  followed by a rest. Leaps are limited, awkward intervals are avoided, and no note is played twice in a row.
+- *Breathing.* A wind player's phrase has rests long enough to breathe. A bowed or keyboard part may run longer.
+- *Swing.* The parts swing exactly as the theme's band does (each theme's groove already has its own swing). A note
+  that meets a hit on a swung off-beat therefore sounds a little after the hit, at most about 75 ms in the most
+  swung themes. Heavy-hit sounds and re-strikes are the exception: they land exactly on the hit.
+
+**The backing part** depends on what the instrument is:
+
+- A sustaining instrument (winds, bowed strings, organ, accordion) holds long notes that fit the chord and move
+  smoothly from one to the next.
+- A fighter in the bass role plays a bass line in the style of the theme.
+- A chord instrument (piano, guitars, harp, ukulele, marimba) plays a chord pattern from the style guide.
+- An unpitched fighter (drums, snare drum, bass drum) plays a groove that fits around the band's drums, and a
+  rhythmic solo phrase when it has the tune.
+
+As the ramp rises the backing part gets busier too: from one held note a bar to a moving line and short answers in
+the tune's rests.
+
+**The two together.** Notes that sound together never sit a semitone apart for longer than a sixteenth. Where the
+two ranges allow, the backing part stays under the tune.
+
+**Around special moves.** While a fighter's own special-move sound plays, its written part rests, so the two do not
+pile up. The other fighter carries on.
+
+### 4. Deciding how each note is played
+
+Every instrument gets an **idiom sheet** (see below). The performer reads it and gives each written note its
+strength, slur, accent, technique, mute, bend and vibrato, from four things: where the ramp is, where the note sits
+in its phrase, whether a hit lands on it, and what the instrument can do.
+
+- **Technique grows with the ramp** (E4, decision 3). At the start, light: slurs between joined notes, a swell on
+  long notes, soft starts on backing notes, and the instrument's quiet colours (a brass mute, a soft mallet,
+  plucked strings). In the middle: a shake, scoop or growing vibrato on the top note of a phrase, falls off phrase
+  ends. By the K.O., heavy: growls and flutter-tongue on long notes, scoops into phrases, tremolo, rolls.
+- **Only where it fits.** Each sheet says which notes a technique may go on. A showy technique never sits on two
+  notes in a row unless a figure calls for it, and the share of notes that carry one is capped (none at the start,
+  about a third at the end).
+- **A hit pushes its note** (H1). A note that starts on a hit is played harder, in proportion to the damage.
+- **A strong hit re-strikes a held note** (H3). While a fighter holds a backing note, its own strong hit strikes
+  that note again.
+- **A heavy hit has its own sound** (H4). Each sheet names it: a growl with a fall on a trumpet, a snap pizzicato
+  on a string, a rimshot on a drum. If the fighter is between notes when the hit lands, it plays that sound on a
+  short extra note near its last one. The K.O. hit gets the winner's heavy-hit sound as the last note of its part.
+- **Strengths come in steps.** Strength, push and the shapes of bends and swells are taken from a small fixed set,
+  so that equal notes are built once and reused (see Speed under Constraints).
+
+### 5. Playing it: one player for every fighter
+
+This is the new note-playing system (decision 8).
+
+- The score is a list of played notes per fighter, each a Voice Engine 2 `Play` with a start time. The player
+  renders them in order through the fighter's instrument, with its amp, width and home room as today.
+- Because the player sees the whole part, a slur knows the note before it, a one-voice instrument ends its last
+  note as the next begins, and a held note can be re-struck cleanly.
+- Under Composed a fighter's own `sound.rs` no longer makes notes from hits. It keeps its special-move sounds, its
+  effects (whooshes, the stun's boing), the title blast, the fall-apart, the stinger and the reassemble. The victory
+  solo is written by the new composer with the same performer, at the heavy end of the ramp.
+- Classic calls none of this. Its fighters keep their hit-to-note code exactly as it is.
+- **What carries over from today's fight-state shaping.** A fighter's tone still thins and roughens as its health
+  drops (today's `colour`, applied to each written note at its time). OUT OF TUNE still detunes the notes that
+  sound while it lasts, and a move that overrides the other fighter's line still does, with the override's notes
+  written into that part. What does not carry over: the leader playing up to 3.5 dB louder and the trailer up to
+  4 dB softer (it breaks the level window below), notes dropping out when a fighter is hurt, and the leader's
+  doubled third.
+- SYNTH and TURNTABLES have no Voice Engine 2 instrument. The player plays their parts through their existing
+  voices as plain notes, with whatever techniques those voices already offer.
+
+**While the work is in stages**, a fighter whose family has not been converted plays as it does in 1.10.0, and the
+other fighter's part is written around the notes it will actually play. The same holds for a **pinned** fighter,
+which keeps the fight file's own line and solo. So every fight renders correctly at every stage. The pin stays for
+good, so the hit-to-note path under Composed stays for pinned fighters after the last stage. Only the old composer
+(`composer.rs`) is removed.
+
+### The band
+
+The band keeps today's patterns, levels and cues. Three things change:
+
+- It follows the song plan's chords, so it plays the middle section.
+- On every heavy hit of either fighter, its drummer adds a kick and a choked crash on the hit (H7). A theme with no
+  drum kit uses what its style guide names instead (timpani and cymbal in an orchestral theme, for example). This
+  happens in every Composed fight, pinned fighters included. The K.O. hit is the exception: the band's own K.O. hit
+  is its kick, as today.
+- Its level and the fighters' level over it are set the way the sound upgrade set them. The new parts are measured
+  the same way.
+
+## Style guides
+
+A style guide belongs to a family of themes. The app already groups its 62 themes into seven families for the band's
+patterns (`themes/family.rs`): Latin, Jazz, Rock, Orchestral, Electronic, Folk, and Marching (which takes the rest).
+Composer 2 uses the same seven. A theme may override any entry of its family's guide.
+
+A guide holds:
+
+- rhythm patterns for the tune at three levels of busyness (the swing is the theme's own, as the band has it);
+- how long a phrase is, how phrases end, and how long the rests are;
+- which ornaments and which techniques belong in this style, and which do not;
+- backing patterns: a bass line, a chord pattern, a drum groove;
+- the middle section's chord recipe;
+- what the band uses to kick a heavy hit.
+
+There is also a **general guide** with sensible entries for everything. A family without its own guide yet uses it,
+so every theme works from the first stage.
+
+The Melody style menu stays. Each of today's six styles becomes a lean in the writer (which shapes it favours), and
+Auto keeps picking one that suits the theme.
+
+## Idiom sheets
+
+One per instrument, grouped by the Voice Engine 2 families (piano and organ, plucked, bowed, reeds, brass and
+flutes, bars and drums). A sheet holds:
+
+- the range the tune stays in, and the top range kept for special moves;
+- the fastest notes the instrument can play cleanly, and whether it needs to breathe;
+- its light, middle and heavy techniques, and which notes each may go on;
+- its heavy-hit sound and how it re-strikes a held note;
+- what kind of backing part it plays;
+- how long each of its special-move sounds lasts.
+
+Every technique the instrument has in `docs/studio/voice-engine-2-playing.md` must appear on its sheet, either at a
+level with a place it fits or marked "special moves only" with the reason (the standing rule that every instrument
+exposes all its techniques).
+
+## Levels
+
+Decision 4, in three layers:
+
+1. **Techniques are level-matched.** Each instrument's techniques and mutes are measured once against its plain
+   note, the way plain notes are already matched, and corrected. A growl or a muted note is then as loud as a plain
+   note of the same strength. (In the sketch, growled notes were about 15 dB above soft backing notes.)
+2. **Strength has a narrow range.** Within one fighter's part the quietest and the loudest written notes are at
+   most about 8 dB apart as heard. Backing notes sit a few dB under tune notes, inside that window. A hit's push or
+   a heavy hit lifts a note by at most 3 dB over that fighter's usual tune level.
+3. **A safety net.** A slow, gentle leveller on each fighter's bus holds anything that still gets through. What a
+   special move puts on its fighter's own bus is measured in the same check and trimmed if it stands more than 3 dB
+   over that fighter's tune level. What a move puts on the shared effect and band buses (a slam's thud, a boom) keeps
+   the level the sound upgrade gave it.
+
+A render that finds a note outside the window corrects it and carries on.
+
+## The app
+
+- The Music screen keeps every control it has: Theme, Chord loop, Theme options, Who plays bass, Arrangement
+  (Classic or Composed), Music seed and Re-roll music, the pin for each fighter, Melody style and the Band slider.
+  Only the wording changes where it describes how Composed writes its parts. No new switches.
+- The fight file is unchanged. `music_seed`, `melody_style`, `band_level`, `roles` and `pinned` mean what they do
+  today.
+- An old Composed fight rendered again gets the new music. Videos already published are not affected.
+- The guide and `ABOUT.txt` describe the new Composed when the last stage lands.
+
+## Stages
+
+Each stage is its own pull request into the build branch and ends with a listening page: real fights rendered with
+`ballfight sound`, today against new, at the same loudness, with the measured numbers beside each clip. Each stage's
+plan is written when it starts.
+
+| Stage | What | Listening page |
+| --- | --- | --- |
+| 1. Pilot | The fight map, the song plan, the writer, the performer, the player, the levels, the band's middle section and kicks, the general guide and the Jazz guide. Idiom sheets for TRUMPET, CLARINET and TUBA (a tune instrument from each wind family and a bass-role fighter). | Three fights, today against new. **The build waits here for Aedan's review.** |
+| 2. Winds | Idiom sheets for the rest of the brass, the flutes and the reeds. | One fight per instrument group |
+| 3. Bowed strings | Idiom sheets for violin, viola, cello, contrabass, octobass. | as above |
+| 4. Plucked and keys | Idiom sheets and chord backing for piano, organ, accordion, the guitars, bass guitar, ukulele, harp. | as above |
+| 5. Bars, drums and the rest | Marimba, timpani, the three drum fighters (rhythm parts), SYNTH, TURNTABLES. | as above |
+| 6. Style guides | Latin, then Rock and Electronic, then Orchestral, Folk and Marching. | One fight per theme family, the general guide against the family's own |
+| 7. Finish | Remove the old composer once nothing uses it, update the guide and `ABOUT.txt`, a last pass over the measured numbers of every fighter. | A summary page |
+
+After the pilot is approved, stages 2 to 7 run on without waiting, each posting its page. Aedan's notes on any page
+are fixed in the stage that is running.
+
+## Tests
+
+In the cloud, only what changed:
+
+- `classic_golden` and the kit-parity tests, unchanged, in every stage.
+- The fight map: fixed recordings give fixed maps (hits, heavy hits, special moves, the K.O.).
+- The writer, on a set of review fights and seeds: the same input gives the same parts; no repeated notes; every
+  note inside its fighter's tune range; no semitone clash longer than a sixteenth between the two parts; rests where
+  a wind needs them; the share of hits that land on a note start is above a floor set in the pilot; the last quarter
+  of the fight has more notes per bar than the first.
+- The performer: the share of notes with a technique rises across the fight and stays under its caps; every
+  technique on a converted instrument's idiom sheet is reached by at least one review fight or is marked "special
+  moves only"; every heavy hit has its sound; every note that starts on a strong hit is pushed.
+- The levels: per-note levels of every review fight sit inside the 8 dB window, with nothing more than 3 dB over
+  the tune level.
+- The player: a part plays the same twice; slurs, re-strikes and one-voice endings behave as the playing guide says.
+- The band: the middle section's chords are the recipe's and it is absent from a fight with a pinned fighter; a
+  kick lands on every heavy hit before the K.O.
+- The Composed suites that exist today (`composed_build`, the band and theme suites, the fighter suites that cover
+  a converted fighter) are updated to the new music in the stage that changes them. Speed is measured in the pilot.
+
+## Calls made while writing this (Claude's, for Aedan to check)
+
+- The tune is handed over every phrase for the whole fight, two bars at a time unless a style guide says otherwise.
+  This follows from leaving out E2.
+- Loudness, range and key stay steady across the fight. The K.O. stays the band's moment, as today.
+- "Busier" means more notes, off-beat accents, quick runs and ornaments. The backing part gets busier too.
+- The quiet colours (mutes, soft mallets, plucked strings) belong to the light end of the technique ramp, as the E4
+  clip had them.
+- A fighter's written part rests while its own special-move sound plays.
+- The level window: about 8 dB between a fighter's quietest and loudest notes, and nothing more than 3 dB over its
+  usual tune level, special-move sounds included.
+- The score is rewritten from the music seed at each render and not saved in the fight file. No file format change.
+- The Music screen gets no new controls. Melody style stays and leans the writer.
+- The seven theme families the app already has are the families for the style guides.
+- The pilot is TRUMPET, CLARINET and TUBA with the Jazz guide. The build waits for Aedan after the pilot only.
+- A fighter not yet converted, and a pinned fighter, play as in 1.10.0 with the other part written around them.
+- Speed: the target is at most 25% longer than 1.10.0's build, measured and reported in the pilot.
+- Light moments (jumps, swings, the tuba's oom and pah) pull the rhythm at a quarter of a hit's weight.
+- The parts swing with the theme's band, so a note on a swung off-beat hit sounds up to about 75 ms after it.
+  Heavy-hit sounds and re-strikes land exactly on the hit.
+- A fight with a pinned or not-yet-converted fighter has no middle section. It still has the drummer's kicks.
+- A fighter's tone still thins and roughens as its health drops, OUT OF TUNE still detunes, and a move that
+  overrides the other fighter's line still does. The leader no longer plays louder and the trailer softer, hurt
+  fighters no longer drop notes, and the leader's doubled third goes.
+- The K.O. hit gets the winner's heavy-hit sound. The band's own K.O. hit stands in for the kick.
+- The 3 dB trim on special-move sounds covers the fighter's own bus, not the shared effect and band buses.
+- The pin stays for good, with today's hit-to-note path behind it.
+
+## Left to the builder
+
+- The score's types, the names of the pieces, and which crate each lives in.
+- The exact thresholds for strong and heavy hits, within "clearly above usual, 3 to 10 a fight".
+- The rhythm patterns, phrase shapes and chord recipes in each guide, and the entries of each idiom sheet, tuned on
+  the listening pages.
+- How each fighter's `sound.rs` is split into "notes from hits" and "everything else", and what becomes of the small
+  decorations some fighters hang on a hit note today (a clarinet's twelfth above on a landed cut). They either move
+  to the idiom sheet as a hit figure or go.
+- Which unlanded attack events count as light moments for each fighter kind.
+- The leveller's settings, and how technique levels are measured and stored.
+- The floors and caps in the tests, set from the pilot's measurements.
+- The order of instruments inside a stage.
+
+## From the sketch
+
+The idea sheet's clips came from a throwaway rule-based composer written in Python outside the app
+(`ballfight-studio/composition/tools/` in the project files: `sketch.py`, `full.py`, `sheet.py`, and two throwaway
+Rust examples, `phrase.rs` and `fightmap.rs`). It is not product code and nothing of it is committed. It is worth
+reading before stage 1: it has a working version of the fight map, the phrase hand-over, the rhythm that bends to
+the hits, the re-strike, the heavy-hit figure, the technique ramp and the middle section, each behind its own switch.
+Things it got wrong that the real build should not repeat: muted notes came out 12 to 16 dB too quiet until they were
+corrected by hand, and growled notes with a full accent stood far above everything else.
