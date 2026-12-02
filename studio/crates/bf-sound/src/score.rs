@@ -21,7 +21,7 @@ use bf_core::rng::Generator;
 use bf_core::show::{IMPACT_FALL, IMPACT_STAGGER, impact_landings};
 
 use crate::mix::{Mix, Sig};
-use crate::music::{MusicCtx, MusicError, ROAR_SEED, roar, shared_events};
+use crate::music::{MusicCtx, MusicError, ROAR_SEED, player, roar, shared_events};
 use crate::synth::{self, FILTER_O, THUD_DUR, THUD_F0, THUD_F1, THUD_SEED, WHOOSH_RISE, WHOOSH_SEED};
 use crate::traits::{Bed, Sound};
 
@@ -112,8 +112,17 @@ pub fn score(ctx: &MusicCtx, bed: &dyn Bed, sounds: [&dyn Sound; 2]) -> Result<M
     for (k, s) in sounds.iter().enumerate() {
         s.play_with(ctx, bed, &mut mix, sounds[1 - k])?;
     }
+    // Composer 2: the written parts, one player for every written fighter (nothing under Classic)
+    if ctx.written.is_some() {
+        player::play_written(ctx, sounds, &mut mix)?;
+    }
     mix.settle();
     shared_events(ctx, bed, &mut mix)?;
+    if ctx.written.is_some() {
+        // the level window's safety net, when all the fight puts on the fighters' buses is there
+        mix.settle();
+        player::level_buses(ctx, sounds, &mut mix);
+    }
 
     // ---- the K.O. (music.py 332-340)
     bed.ko(ctx, &mut mix)?;
@@ -132,6 +141,9 @@ pub fn score(ctx: &MusicCtx, bed: &dyn Bed, sounds: [&dyn Sound; 2]) -> Result<M
     // bed.victory(mix, int(round(t_solo / T.BAR)))
     bed.victory(ctx, &mut mix, bars("the solo", round_half_even(t_solo / bar))?)?;
     sounds[show.win].solo(ctx, bed, &mut mix, t_solo)?;
+    if ctx.written.is_some() {
+        player::play_solo(ctx, sounds[show.win], &mut mix)?;
+    }
     // The loser's pieces fly home, a glass pop when it is whole.
     sounds[show.lose].reassemble(ctx, bed, &mut mix)?;
     mix.settle();

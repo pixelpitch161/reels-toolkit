@@ -137,6 +137,18 @@ pub trait Sound: Send + Sync {
         ColourArgs::default()
     }
 
+    /// Where the player places its written notes (Composer 2): a quarter to its own side. A bass instrument keeps
+    /// to the middle.
+    fn written_pan(&self) -> f64 {
+        if self.k() == 0 { -0.25 } else { 0.25 }
+    }
+
+    /// A written tune note's place on its bus (Composer 2), before the bus's gain: where its ordinary notes sat, so
+    /// its special-move sounds keep their balance with them.
+    fn written_gain(&self) -> f64 {
+        crate::music::player::TUNE_GAIN
+    }
+
     /// `self.name`: the fighter's name, `M.NAMES[k]`.
     fn name<'a>(&self, ctx: &'a MusicCtx) -> &'a str {
         &ctx.show.names[self.k()]
