@@ -495,6 +495,16 @@ const SLAP_PULL: f64 = 1.8;
 const LEFT_PULL: f64 = 0.4;
 const LEFT_AT: f64 = 0.1;
 const LEFT_WIDTH: f64 = 0.7;
+/// A pulled string's note comes in over this long, s (the pull already on the bridge, not a step).
+const PULL_IN: f64 = 0.001;
+/// Each repeat of a pluck lands its own way, as a player's finger does: where on the string (a part of its place),
+/// how far it pulls (dB) and how wide the fingertip is (a part of its width), one spread each (a draw held within
+/// two of them).
+const LAND_AT: f64 = 0.03;
+const LAND_PULL_DB: f64 = 0.3;
+const LAND_WIDTH: f64 = 0.05;
+/// The landing's draws are their own, apart from the bow's and the clicks'.
+const LAND_SALT: u64 = 0x5EED_F1A6;
 /// Col legno battuto: the stick's blow (in the string's own impedance, at full strength) and how long it lasts, s.
 const STICK_BLOW: f64 = 7.0;
 const STICK_TIME: f64 = 0.0012;
@@ -1216,10 +1226,20 @@ fn plucked(p: &BowedParts, play: &Play, how: Pluck, n: usize, variant: u64, fs: 
         Pluck::LeftHand => LEFT_AT,
         _ => p.pizz_at,
     };
+    // where this repeat's finger lands, how far it pulls and how wide (the stick's blow is the same each time; its
+    // click differs)
+    let mut land = Rosin::new(seed(variant, m) ^ LAND_SALT);
+    let mut spread = |s: f64| s * land.gauss().clamp(-2.0, 2.0);
+    let (d_at, d_pull, d_width) = if how == Pluck::Stick {
+        (0.0, 0.0, 0.0)
+    } else {
+        (spread(LAND_AT), spread(LAND_PULL_DB), spread(LAND_WIDTH))
+    };
     let beta = play
         .position
         .filter(|x| x.is_finite())
         .map_or(at, |x| x.clamp(0.02, 0.5));
+    let beta = (beta * (1.0 + d_at)).clamp(0.02, 0.5);
     let (t60, fc) = if wr.stopped {
         (p.t60 * p.finger, p.loss_hz * p.finger_hz)
     } else {
@@ -1252,8 +1272,8 @@ fn plucked(p: &BowedParts, play: &Play, how: Pluck, n: usize, variant: u64, fs: 
             Pluck::LeftHand => (LEFT_PULL, LEFT_WIDTH),
             _ => (1.0, 1.0),
         };
-        let h = p.pizz_level * PULL * p.length * (0.25 + 0.75 * vel) * pull;
-        let wf = p.pizz_width * width / l;
+        let h = p.pizz_level * PULL * p.length * (0.25 + 0.75 * vel) * pull * dmath::pow(10.0, d_pull / 20.0);
+        let wf = p.pizz_width * width * (1.0 + d_width) / l;
         for (i, qi) in q.iter_mut().enumerate() {
             let k = (i + 1) as f64;
             let a = k * dmath::PI * wf / 2.0;
@@ -1406,6 +1426,14 @@ pub fn note(p: &BowedParts, play: &Play, len: usize, variant: u64, fs: f64) -> V
         x = eq::apply(&x, &sordino(p), fs);
     }
     let mut y = body::apply(&x, p.body, fs);
+    if matches!(way(p, play), Way::Plucked(how) if how != Pluck::Stick) {
+        // the string held aside already presses on the bridge when the finger lets go: the note comes in over a
+        // millisecond, not with a step
+        let k = ((PULL_IN * fs) as usize).clamp(1, y.len());
+        for (i, v) in y.iter_mut().take(k).enumerate() {
+            *v *= 0.5 - 0.5 * dmath::cos(dmath::PI * i as f64 / k as f64);
+        }
+    }
     y.iter_mut().for_each(|v| *v *= p.gain);
     end_fade(&mut y, fs);
     y
@@ -2108,6 +2136,49 @@ mod tests {
                 assert!(r.is_finite() && r > 0.0, "{play:?}");
                 let x = note(p, play, (r * SRF) as usize, 0, SRF);
                 assert!(x.iter().all(|v| v.is_finite() && v.abs() < 2.0), "{play:?}");
+            }
+        }
+    }
+
+    /// The finger holds the string aside before it lets go, so the bridge already bears the pull: a pluck starts
+    /// without a step (the violin's pizzicato started at 0.22 of its peak, the cello's 0.13).
+    #[test]
+    fn a_pluck_starts_without_a_step() {
+        for (p, _, m) in &ALL {
+            for t in [
+                Technique::Pizzicato,
+                Technique::LeftHandPizz,
+                Technique::SnapPizz,
+                Technique::Slap,
+            ] {
+                let x = note(p, &with(t, *m, 0.3, 0.7), 30000, 0, SRF);
+                let peak = x.iter().fold(0.0f64, |a, v| a.max(v.abs()));
+                assert!(
+                    x[0].abs() < 0.01 * peak,
+                    "{m} {t:?}: {:.3} of the peak",
+                    x[0].abs() / peak
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_plucks_repeats_land_a_little_differently() {
+        for (p, _, m) in &ALL {
+            for (what, play) in [
+                ("pizzicato", with(Technique::Pizzicato, *m, 0.3, 0.7)),
+                ("left hand", with(Technique::LeftHandPizz, *m, 0.3, 0.7)),
+                ("short plain", Play::plain(*m, 0.3, 0.7)),
+            ] {
+                let a = note(p, &play, 30000, 0, SRF);
+                assert_eq!(a, note(p, &play, 30000, 0, SRF), "{m} {what}");
+                let b = note(p, &play, 30000, 1, SRF);
+                let apart: f64 = a.iter().zip(&b).map(|(u, v)| (u - v) * (u - v)).sum::<f64>().sqrt();
+                let size: f64 = a.iter().map(|u| u * u).sum::<f64>().sqrt();
+                let other: f64 = b.iter().map(|u| u * u).sum::<f64>().sqrt();
+                assert!(apart > 0.01 * size, "{m} {what}: repeats alike");
+                let step = 20.0 * dmath::log10(other / size);
+                assert!(step.abs() < 1.0, "{m} {what}: repeats {step:.2} dB apart");
             }
         }
     }
