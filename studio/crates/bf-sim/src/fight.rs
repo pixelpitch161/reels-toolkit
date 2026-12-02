@@ -246,8 +246,14 @@ pub struct Fight<'a> {
     pub sticks: kinds::sticks::State,
     /// Weapon kind `levers`'s state (OCTOBASS, a Studio kind): the arms in flight and its abilities' timers.
     pub levers: kinds::levers::State,
+    /// Weapon kind `serpent`'s state (OPHICLEIDE, a Studio kind): the trails, the claps and its abilities.
+    pub serpent: kinds::serpent::State,
+    /// Weapon kind `bumpers`'s state (BASS SAX, a Studio kind): its pads, levers, pearls and tilt.
+    pub bumpers: kinds::bumpers::State,
     /// Weapon kind `pick`'s state (BASS GUITAR, a Studio kind): the picks in the air, its dashes and swings.
     pub pick: kinds::pick::State,
+    /// Weapon kind `triad`'s state (BARITONE HORN, a Studio kind): its valve caps, its triangles and its rope.
+    pub triad: kinds::triad::State,
     /// Weapon kind `roll_charge`'s state (BASS DRUM).
     pub roll_charge: kinds::roll_charge::State,
     /// Ability kind `sustain`'s state (PIANO).
@@ -441,7 +447,10 @@ impl<'a> Fight<'a> {
             kettles: Default::default(),
             sticks: Default::default(),
             levers: Default::default(),
+            serpent: Default::default(),
+            bumpers: Default::default(),
             pick: Default::default(),
+            triad: Default::default(),
             sustain: Default::default(),
             arc: Default::default(),
             runoff: Default::default(),
@@ -916,6 +925,8 @@ impl<'a> Fight<'a> {
             AbilityKind::Snip => !snip::ready(self, k, ab),
             AbilityKind::Hook => !hook::ready(self, k, ab),
             AbilityKind::Slap => !slap::ready(self, k, ab),
+            // BARITONE HORN's (Studio kinds): one cap move at a time
+            AbilityKind::Inversion | AbilityKind::Suspension => kinds::triad::waits(self, k),
             AbilityKind::Copy => match copy::source(self, k) {
                 Some(src) if src.kind == AbilityKind::Snip => !snip::ready(self, k, src),
                 _ => false,

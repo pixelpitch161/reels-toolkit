@@ -17,11 +17,11 @@ guide (`guide\index.html` in the program folder, written with the app's own pict
 Update button in the toolbar, then "Build version X", then "Restart now", and "Go back" to the version before.
 Removal is a button in Settings; it keeps settings, the queue, logs and every video.
 
-**What it can make.** Any of the 1,722 pairings (42 fighters, each against each of the other 41, either side), on any
+**What it can make.** Any of the 1,980 pairings (45 fighters, each against each of the other 44, either side), on any
 theme the pair is offered: pick the two fighters, balance, pick a seed from the shortlist with its picture and
 sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`.
 
-**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 42 names,
+**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 45 names,
 `bf_content::themes::PORTED_THEMES` 62).
 
 - **The 20 kit fighters are exact** against the Python kit: ACOUSTIC, ALTO SAX, BASS CLARINET, BASS DRUM, BASSOON,
@@ -30,9 +30,10 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
 - **The 10 older fighters were ported "close enough for the eye test"**, as the owner decided on Nov 14: ACCORDION,
   BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN. They fight, look and sound like
   themselves, but are not checked bit for bit against their old episodes. Each starts on its own home theme.
-- **The 12 Studio fighters** were designed in the Studio itself (Nov 16 to 21), each with its own move set and VS
+- **The 15 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 2), each with its own move set and VS
   card: CORNET, CONTRABASS CLARINET, MARIMBA, PICCOLO, SOPRANO SAX, MELLOPHONE, TIMPANI, CONTRABASSOON, FLUGELHORN,
-  SNARE DRUM, OCTOBASS, BASS GUITAR.
+  SNARE DRUM, OCTOBASS, BASS GUITAR, OPHICLEIDE, BARITONE HORN, BASS SAX (Dec 2: the last three are on the build
+  branch, in no installed version yet).
 - **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
   tango, heist, horror trap, hot jazz, mambo, prog duel, second line, stadium rock.
 - **The 12 older themes were ported the same way, by eye and ear**: Balkan fire, brass house, dark breakbeat, drift
@@ -297,8 +298,12 @@ horn's resonances, the blare of the bore, the player's ear made offline into `br
 the flute and piccolo the flute engine (`flute.rs`, Fl1, Pc1: an air jet driving the tube); since stage 6a the
 marimba plays the struck-body engine (`struck.rs`: a bar's modes struck by a mallet on a nonlinear spring, its
 tube; since stage 6e the pick Mc of the marimba round 2: the real bar's longer ring and overtones, the wood's knock,
-every stroke its own, and the part's notes into its tone stage at 0.35 of their level, unsqueezed). The snare drum,
-the bass drum, the DRUMS kit and the timpani keep the sound they have today: Aedan
+every stroke its own, and the part's notes into its tone stage at 0.35 of their level, unsqueezed); since stage 6f the
+three newest fighters join their families' engines, built here without a listening round and waiting for the owner's
+pick by ear: the ophicleide (Op1, a keyed brass cone: keys over big side holes, a note through an open key a little
+brighter, key clicks) and the baritone horn (Bh1, between the trombone and the euphonium) on the brass engine, the bass
+sax (Bx1, under the bari) on the reed engine. The snare drum, the bass drum, the DRUMS kit and the timpani keep the
+sound they have today: Aedan
 heard every built drum (rounds 1 to 3, the ports of Bd3, Sn8 and Dk8) as worse than today's (2026-12-01). Since
 stage 6d they play every technique on that same sound (`synth_drums.rs`: today's strokes at any sample rate, each
 technique built from their parts, a hi-hat and a ride in the kit's own style); a voice names them with

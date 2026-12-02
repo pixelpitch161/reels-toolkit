@@ -25,6 +25,9 @@
 //! - MARIMBA on the struck-body engine (Mc, the marimba round 2, 2026-12-02): the riff of the bars and drums round
 //!   (`tests/reference/struck_riffs.txt`, the sketch's own, code Ma1: the riff Aedan picked Ma1 on) keeps the octave
 //!   bands the round's Mc build gave it within 2 dB.
+//! - OPHICLEIDE and BARITONE HORN on the brass engine, BASS SAX on the reed engine (Op1, Bh1, Bx1, stage 6f, built
+//!   without a listening round, for Aedan to pick by ear): each plays its pick, in tune across its fighter's
+//!   register, and every technique its instrument has sounds and changes the note.
 //! - Every voice's repeats differ, as a player's do.
 
 use bf_sound::SRF;
@@ -918,5 +921,286 @@ fn repeats_differ_and_the_same_note_is_the_same() {
         assert_eq!(note(0), note(0), "{name}");
         assert_ne!(note(0), note(1), "{name}");
         assert!(note(0).iter().all(|v| v.is_finite()), "{name}");
+    }
+}
+
+/// The stage 6f fighters: the pick's code, the fighter, its register (the roster's).
+const NEW: [(&str, &str, (i32, i32)); 3] = [
+    ("Op1", "OPHICLEIDE", (36, 67)),
+    ("Bh1", "BARITONE HORN", (43, 70)),
+    ("Bx1", "BASS SAX", (32, 58)),
+];
+
+#[test]
+fn the_new_fighters_play_their_built_engines() {
+    for (code, name, _) in NEW {
+        let inst = instrument(name);
+        match &inst.parts {
+            Parts::Brass(b) => assert_eq!(b.name, code, "{name}"),
+            Parts::Reed(r) => assert_eq!(*r, engine2::reed::ReedParts::BX1, "{name}"),
+            _ => panic!("{name} plays neither the brass nor the reed engine"),
+        }
+        assert_eq!(inst.space.amp, None, "{name}");
+        assert!(!inst.parts.has_recipe(), "{name}");
+        let n = engine2::play(inst, &Play::plain(62.0, 0.4, 0.7), 0.8, 0);
+        assert_eq!(n, engine2::play(inst, &Play::plain(62.0, 0.4, 0.7), 0.8, 0), "{name}");
+        assert_ne!(n, engine2::play(inst, &Play::plain(62.0, 0.4, 0.7), 0.8, 1), "{name}");
+    }
+}
+
+/// The Hann-windowed power of the component at `f` over `a..b` seconds of `x`, dB.
+fn power_at(x: &[f64], f: f64, a: f64, b: f64) -> f64 {
+    let s = &x[(a * SRF) as usize..((b * SRF) as usize).min(x.len())];
+    let w = std::f64::consts::TAU * f / SRF;
+    let n = s.len() as f64;
+    let (mut re, mut im) = (0.0, 0.0);
+    for (i, v) in s.iter().enumerate() {
+        let i = i as f64;
+        let hann = 0.5 - 0.5 * bf_core::dmath::cos(std::f64::consts::TAU * i / n);
+        re += v * hann * bf_core::dmath::cos(w * i);
+        im += v * hann * bf_core::dmath::sin(w * i);
+    }
+    10.0 * bf_core::dmath::log10((re * re + im * im).max(1e-30))
+}
+
+/// How far a note near MIDI `m` sounds from it over `a..b` seconds, cents: the strongest frequency within 4% of the
+/// harmonic nearest 400 Hz, in half-cent steps.
+fn cents_off(x: &[f64], m: f64, a: f64, b: f64) -> f64 {
+    let f0 = 440.0 * bf_core::dmath::pow(2.0, (m - 69.0) / 12.0);
+    let h = (400.0 / f0).round().max(1.0);
+    let (mut best, mut at, mut g) = (f64::MIN, 0.0, h * f0 * 0.96);
+    while g <= h * f0 * 1.04 {
+        let p = power_at(x, g, a, b);
+        if p > best {
+            best = p;
+            at = g;
+        }
+        g *= 1.0 + 0.5 / 1731.0;
+    }
+    1200.0 * bf_core::dmath::log2(at / (h * f0))
+}
+
+/// A held note with no vibrato.
+fn still(m: f64, d: f64, v: f64) -> Play {
+    Play {
+        vibrato: Some(Vibrato {
+            cents: 0.0,
+            hz: 5.0,
+            wait: 0.0,
+        }),
+        ..Play::plain(m, d, v)
+    }
+}
+
+#[test]
+fn the_new_fighters_are_in_tune_across_their_registers() {
+    for (code, name, (lo, hi)) in NEW {
+        let inst = instrument(name);
+        // the reed's ear holds a note within a few cents as it wanders (the reeds' own test allows 12)
+        let allowed = if code == "Bx1" { 12.0 } else { 3.0 };
+        let mut ms: Vec<i32> = (lo..=hi).step_by(3).collect();
+        ms.push(hi);
+        for m in ms {
+            let x = engine2::play(inst, &still(f64::from(m), 1.0, 0.7), 1.2, 0);
+            let c = cents_off(&x, f64::from(m), 0.4, 0.9);
+            assert!(c.abs() < allowed, "{name} {m}: {c:.2} cents");
+        }
+    }
+}
+
+/// Every way of playing a note that the stage 6f instruments have, beside the plain note `base`.
+fn asks(code: &str, base: &Play) -> Vec<(&'static str, Play)> {
+    let bend = |cents: f64, at: f64, over: f64| Some(Bend { cents, at, over });
+    let tech = |technique: Technique| Play {
+        technique,
+        ..base.clone()
+    };
+    let mute = |mute: Mute| Play { mute, ..base.clone() };
+    let mut v: Vec<(&str, Play)> = vec![
+        (
+            "accent",
+            Play {
+                accent: 1.0,
+                ..base.clone()
+            },
+        ),
+        ("back tongue (double and triple tonguing)", tech(Technique::BackTongue)),
+        ("soft tongue", tech(Technique::SoftTongue)),
+        ("breath start", tech(Technique::Breath)),
+        ("shake", tech(Technique::Shake)),
+        ("flutter", tech(Technique::Flutter)),
+        ("growl", tech(Technique::Growl)),
+        (
+            "scoop",
+            Play {
+                scoop: bend(-300.0, 0.0, 0.12),
+                ..base.clone()
+            },
+        ),
+        (
+            "fall",
+            Play {
+                bend: bend(-700.0, 0.4, 0.2),
+                ..base.clone()
+            },
+        ),
+        (
+            "doit",
+            Play {
+                bend: bend(500.0, 0.4, 0.2),
+                ..base.clone()
+            },
+        ),
+        (
+            "bend",
+            Play {
+                bend: bend(-100.0, 0.1, 0.3),
+                ..base.clone()
+            },
+        ),
+        (
+            "wide vibrato",
+            Play {
+                vibrato: Some(Vibrato {
+                    cents: 35.0,
+                    hz: 5.5,
+                    wait: 0.0,
+                }),
+                ..base.clone()
+            },
+        ),
+        (
+            "no vibrato",
+            Play {
+                vibrato: Some(Vibrato {
+                    cents: 0.0,
+                    hz: 5.0,
+                    wait: 0.0,
+                }),
+                ..base.clone()
+            },
+        ),
+        (
+            "swell",
+            Play {
+                swell: Some(Swell {
+                    from: 0.3,
+                    to: 1.0,
+                    over: 0.5,
+                }),
+                ..base.clone()
+            },
+        ),
+        (
+            "sforzando",
+            Play {
+                swell: Some(Swell {
+                    from: 1.6,
+                    to: 0.5,
+                    over: 0.2,
+                }),
+                ..base.clone()
+            },
+        ),
+        (
+            "slur",
+            Play {
+                slur_from: Some(base.midi - 2.0),
+                ..base.clone()
+            },
+        ),
+        (
+            "tie",
+            Play {
+                tie: true,
+                ..base.clone()
+            },
+        ),
+        ("tongue stop", mute(Mute::Choked)),
+        ("clipped", mute(Mute::Clipped)),
+    ];
+    match code {
+        "Op1" | "Bh1" => {
+            v.push(("half valve (a half-opened key)", tech(Technique::HalfValve)));
+            v.push((
+                "glide",
+                Play {
+                    slur_from: Some(base.midi - 3.0),
+                    bend: bend(0.0, 0.0, 0.2),
+                    ..base.clone()
+                },
+            ));
+        }
+        _ => {
+            v.push(("key click", tech(Technique::KeyClick)));
+            v.push(("subtone", tech(Technique::Subtone)));
+            v.push(("air tone", tech(Technique::AirTone)));
+            v.push(("slap", tech(Technique::Slap)));
+            v.push(("sung", tech(Technique::Sung(7))));
+            v.push(("harmonic", tech(Technique::Harmonic(2))));
+        }
+    }
+    if code == "Op1" {
+        v.push(("key click", tech(Technique::KeyClick)));
+    }
+    if code == "Bh1" {
+        for (what, m) in [
+            ("straight mute", Mute::Straight),
+            ("cup mute", Mute::Cup),
+            ("practice mute", Mute::Practice),
+            ("harmon mute", Mute::Harmon),
+            ("harmon with its stem", Mute::HarmonStem),
+            ("plunger", Mute::Plunger),
+        ] {
+            v.push((what, mute(m)));
+        }
+    }
+    v
+}
+
+#[test]
+fn every_technique_of_the_new_fighters_sounds_and_changes_the_note() {
+    for (code, name, (lo, hi)) in NEW {
+        let inst = instrument(name);
+        let m = f64::from((lo + hi) / 2);
+        let base = Play::plain(m, 0.6, 0.7);
+        let plain = engine2::play(inst, &base, 1.0, 0);
+        let rms = |x: &[f64]| (x.iter().map(|v| v * v).sum::<f64>() / x.len().max(1) as f64).sqrt();
+        let level = rms(&plain);
+        for (what, play) in asks(code, &base) {
+            let x = engine2::play(inst, &play, 1.0, 0);
+            assert!(x.iter().all(|v| v.is_finite()), "{name} {what}");
+            assert!(rms(&x) > level * 0.003, "{name} {what}: silent");
+            let diff: Vec<f64> = x.iter().zip(&plain).map(|(a, b)| a - b).collect();
+            assert!(rms(&diff) > 0.02 * level, "{name} {what}: the same as the plain note");
+        }
+        // a natural note asked for (another than the player's own for the pitch: the ophicleide's C4 on its 3rd
+        // with five keys open, not the whole tube's 4th; the baritone's A flat on its 5th with all three valves)
+        if code != "Bx1" {
+            let (m, n) = if code == "Op1" { (60.0, 3) } else { (56.0, 5) };
+            let own = engine2::play(inst, &Play::plain(m, 0.6, 0.7), 1.0, 0);
+            let asked = Play {
+                technique: Technique::Harmonic(n),
+                ..Play::plain(m, 0.6, 0.7)
+            };
+            let x = engine2::play(inst, &asked, 1.0, 0);
+            let diff: Vec<f64> = x.iter().zip(&own).map(|(a, b)| a - b).collect();
+            assert!(
+                x.iter().all(|v| v.is_finite()) && rms(&diff) > 0.02 * rms(&own),
+                "{name} natural note"
+            );
+        }
+        // and the pedal note, under the register
+        let pedal = Play {
+            technique: Technique::Harmonic(1),
+            ..Play::plain(f64::from(lo), 0.6, 0.7)
+        };
+        if code != "Bx1" {
+            let x = engine2::play(inst, &pedal, 1.0, 0);
+            assert!(
+                x.iter().all(|v| v.is_finite()) && rms(&x) > level * 0.003,
+                "{name} pedal"
+            );
+        }
     }
 }

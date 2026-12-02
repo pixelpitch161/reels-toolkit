@@ -54,8 +54,8 @@ use bf_core::event::Value;
 use crate::ball::Slot;
 use crate::fight::Fight;
 use crate::kinds::{
-    crowd, drill, jump, kettles, levers, lightning, mallets, mortar, needle, pick, plumbing, plunger, rests,
-    roll_charge, slapback, spotlight, sticks, swarm, tiptoe, tune, wingbeat, wrecking,
+    bumpers, crowd, drill, jump, kettles, levers, lightning, mallets, mortar, needle, pick, plumbing, plunger, rests,
+    roll_charge, serpent, slapback, spotlight, sticks, swarm, tiptoe, triad, tune, wingbeat, wrecking,
 };
 use crate::roster::{AbilityCfg, AbilityKind};
 
@@ -263,10 +263,22 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         AbilityKind::FootPedal => levers::start_foot_pedal(fight, k, ab),
         AbilityKind::SevenLevers => levers::start_seven_levers(fight, k, ab),
         AbilityKind::BelowHearing => levers::start_below_hearing(fight, k, ab),
+        // OPHICLEIDE's (Studio kinds, in its weapon's module)
+        AbilityKind::ShedSkin => serpent::start_shed_skin(fight, k, ab),
+        AbilityKind::Constrict => serpent::start_constrict(fight, k, ab),
+        AbilityKind::GreatSerpent => serpent::start_great_serpent(fight, k, ab),
+        // BASS SAX's (Studio kinds, in its weapon's module)
+        AbilityKind::Flippers => bumpers::start_flippers(fight, k, ab),
+        AbilityKind::Multiball => bumpers::start_multiball(fight, k, ab),
+        AbilityKind::Tilt => bumpers::start_tilt(fight, k, ab),
         // BASS GUITAR's (Studio kinds, in its weapon's module)
         AbilityKind::FretSlide => pick::start_fret_slide(fight, k, ab),
         AbilityKind::Headstock => pick::start_headstock(fight, k, ab),
         AbilityKind::Slingshot => pick::start_slingshot(fight, k, ab),
+        // BARITONE HORN's (Studio kinds, in its weapon's module)
+        AbilityKind::Inversion => triad::start_inversion(fight, k, ab),
+        AbilityKind::Suspension => triad::start_suspension(fight, k, ab),
+        AbilityKind::NotAEuphonium => triad::start_not_a_euphonium(fight, k, ab),
         // no branch: Python announces it and does nothing else
         AbilityKind::Unsupported(_) => {}
     }

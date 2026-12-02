@@ -21,8 +21,9 @@ use crate::abilities::{flick, hook, lights_out, snap, snip, x33};
 use crate::fight::Fight;
 use crate::geom;
 use crate::kinds::{
-    anchor, crowd, drill, echo, grapple, inflate, kettles, levers, mallets, mortar, needle, pick, plunger, rests, roll,
-    roll_charge, slapback, spotlight, sticks, striker, swarm, tiptoe, tune, walk, wrecking,
+    anchor, bumpers, crowd, drill, echo, grapple, inflate, kettles, levers, mallets, mortar, needle, pick, plunger,
+    rests, roll, roll_charge, serpent, slapback, spotlight, sticks, striker, swarm, tiptoe, triad, tune, walk,
+    wrecking,
 };
 
 /// `KMAX`: the most projectiles a frame records.
@@ -117,7 +118,10 @@ impl Frames {
             kettles::record_keys(fight),
             sticks::record_keys(fight),
             levers::record_keys(fight),
+            serpent::record_keys(fight),
             pick::record_keys(fight),
+            triad::record_keys(fight),
+            bumpers::record_keys(fight),
         ];
         Frames {
             ext: fight.uses_ext.then(Default::default),
@@ -287,7 +291,7 @@ impl Frames {
         // fight.py 5529 to 5732: the kit's other kinds' keys, each written by its kind while the record has it, in
         // `snap`'s order (WRECK 5577, SNAP 5588 and REST 5616 are the older ten fighters', milestone 4; HOUNDS 5529
         // and RATTLE 5595 are frozen kinds': SLOT)
-        let kinds: [KindSnap; 28] = [
+        let kinds: [KindSnap; 31] = [
             ("snap.ECHO", echo::record_keys, echo::snap),               // 5539 to 5549
             ("snap.DET", tune::record_keys, tune::snap),                // 5550 to 5554
             ("snap.SNIP", snip::record_keys, snip::snap),               // 5555 to 5561
@@ -315,7 +319,10 @@ impl Frames {
             ("snap.KETTLES", kettles::record_keys, kettles::snap),      // a Studio kind (TIMPANI)
             ("snap.STICKS", sticks::record_keys, sticks::snap),         // SNARE DRUM, a Studio kind
             ("snap.LEVERS", levers::record_keys, levers::snap),         // OCTOBASS, a Studio kind
+            ("snap.SERPENT", serpent::record_keys, serpent::snap),      // OPHICLEIDE, a Studio kind
             ("snap.PICK", pick::record_keys, pick::snap),               // BASS GUITAR, a Studio kind
+            ("snap.TRIAD", triad::record_keys, triad::snap),            // BARITONE HORN, a Studio kind
+            ("snap.BUMPERS", bumpers::record_keys, bumpers::snap),      // BASS SAX, a Studio kind
         ];
         for (socket, keys, snap) in kinds {
             fight.socket(socket);

@@ -28,7 +28,7 @@ use crate::ring::PictureCtx;
 use crate::scene;
 
 use self::px::bad;
-pub use self::shared::{HitSize, Shared, Status, StatusKind};
+pub use self::shared::{BannerPlay, HitSize, Shared, Status, StatusKind};
 
 /// The dark outline of every bold shape (the ring's own ink).
 pub const INK: V3 = [22.0, 14.0, 30.0];
