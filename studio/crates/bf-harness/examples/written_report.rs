@@ -18,7 +18,7 @@ use bf_core::fightfile::FightFile;
 use bf_core::recording::Recording;
 use bf_core::show::Show;
 use bf_sound::SRF;
-use bf_sound::music::player::sounded;
+use bf_sound::music::player::{REACH, loudest, sounded};
 use bf_sound::music::written::{NoteKind, WrittenNote};
 use bf_sound::voice::engine2::play::Stops;
 
@@ -225,12 +225,42 @@ fn main() {
         println!("  showy notes by third of the fight: {}", shares.join(", "));
         // each note's level as the player plays it: the held part of the note, its way's factor, its `db`
         let mut levels: Vec<(f64, &WrittenNote)> = Vec::new();
+        // (and the notes at the end of the player's reach: what each would need)
+        let mut reach: Vec<(f64, f64, &WrittenNote)> = Vec::new();
         for n in notes {
             let (full, f) = sounded(ctx, pp, &n.play, n.cap).expect("the note");
+            reach.push((f, loudest(&full, n.play.dur), n));
             let held = ((n.play.dur.max(0.06)) * SRF) as usize;
             let x = &full[..full.len().min(held)];
             let rms = (x.iter().map(|v| v * v).sum::<f64>() / x.len().max(1) as f64).sqrt();
             levels.push((db(rms * f) + n.db, n));
+        }
+        // (the victory solo's notes too)
+        for n in &part.solo {
+            let (full, f) = sounded(ctx, pp, &n.play, n.cap).expect("the note");
+            reach.push((f, loudest(&full, n.play.dur), n));
+        }
+        let inside = |f: f64| db(f).abs() < REACH - 0.01;
+        // (a drum's strokes are not levelled)
+        let levelled = !part.own_levels;
+        if let Some(reference) = reach
+            .iter()
+            .find(|(f, ..)| levelled && inside(*f))
+            .map(|(f, l, _)| f * l)
+        {
+            for (_, l, n) in reach.iter().filter(|(f, ..)| !inside(*f)) {
+                println!(
+                    "  out of the player's reach: {:+.1} dB wanted at {:.2} s {} {:?} {:?} vel {} dur {:.3} at {:?}",
+                    db(reference / l),
+                    n.t,
+                    name(n.play.midi),
+                    n.kind,
+                    n.play.technique,
+                    n.play.vel,
+                    n.play.dur,
+                    n.play.position
+                );
+            }
         }
         let mut plain: Vec<f64> = levels
             .iter()

@@ -29,8 +29,12 @@ use crate::{SR, SRF};
 pub const TUNE_GAIN: f64 = 0.36;
 /// The strength of the plain note every way of playing is brought to the level of.
 pub const PLAIN: f64 = 0.75;
-/// The most a note is brought up or down to the plain note's level, dB ([`note_level`]).
-pub const REACH: f64 = 12.0;
+/// The most a note is brought up or down to the plain note's level, dB ([`note_level`]). (12 until the style
+/// guides, whose rhythms put a guitar's pinch harmonic on pitches where it wants up to 17, and a choked note and a
+/// slapped bass string up to 16.)
+pub const REACH: f64 = 18.0;
+/// A note that wants this much or more to reach the plain note's level is blown harder first ([`sounded`]), dB.
+pub const BLOW: f64 = 12.0;
 /// The longest and the shortest stretch a note's level is measured over, seconds.
 const LONGEST: f64 = 0.3;
 const SHORTEST: f64 = 0.05;
@@ -98,16 +102,15 @@ pub fn note_level(ctx: &MusicCtx, name: &str, play: &Play, x: &[f64]) -> Result<
 }
 
 /// The note `play` as a written part's player sounds it in the voice `name`, and the factor that brings it to the
-/// plain note's level ([`note_level`]). A note too short to speak at its strength (its factor at the end of the
-/// [`REACH`]: a grace note on a slow reed, a low flute's) is blown harder, as a player blows it: the same note at
-/// [`FIRM`].
+/// plain note's level ([`note_level`]). A note too short to speak at its strength (its factor [`BLOW`] dB or more:
+/// a grace note on a slow reed, a low flute's) is blown harder, as a player blows it: the same note at [`FIRM`].
 ///
 /// # Errors
 /// As [`MusicCtx::note_played`] and [`note_level`].
 pub fn sounded(ctx: &MusicCtx, name: &str, play: &Play, cap: f64) -> Result<(Arc<[f64]>, f64), MusicError> {
     let x = ctx.note_played(name, play, cap)?;
     let level = note_level(ctx, name, play, &x)?;
-    if level < dmath::pow(10.0, REACH / 20.0) || play.vel >= FIRM {
+    if level < dmath::pow(10.0, BLOW / 20.0) || play.vel >= FIRM {
         return Ok((x, level));
     }
     let firm = Play {

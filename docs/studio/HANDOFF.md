@@ -87,8 +87,14 @@ arrangement, switched on the Music screen:
   one's sound lasts, `sounds` for a move sound that starts on an event of its own, `beats` for one whose length is
   the music's). Its `sound.rs` skips its
   ordinary notes and its solo under `ctx.writes(name)` and keeps its effects and special-move sounds.
+  **Style guides** (`composer2/guide.rs`): one `Guide` per theme family (`ALL`, `guide_of(theme)`; a theme without
+  a family is a march) holds the tune's rhythm cells and closes at three levels, the bass line, the chord rhythm,
+  the drum groove (`Beat::{Low, Back, Tick}`, played on each drum's own pieces through `Kit::down`, `back`, `tick`
+  and `leans`), the middle section's chords and the techniques the style leaves out (`left_out`; a heavy hit keeps
+  its own). A new family needs a guide in `ALL` and a line in `tests/composer2_guides.rs`. The player levels a
+  note by up to 18 dB (`player::REACH`); `written_report` lists any note out of its reach.
   `bf-harness/tests/composer2_winds.rs`, `composer2_strings.rs`, `composer2_chords.rs` and `composer2_struck.rs`
-  simulate one fight per converted fighter and hold
+  simulate one fight per converted fighter, `composer2_guides.rs` one fight per theme family, and hold
   it to the pilot's rules (`tests/written/mod.rs`); a new fighter needs a sheet, the split and a line in its
   family's suite. To find a sound someone heard in a fight, `written_report <toml> <bfrec> --notes` lists every note
   that is not a plain one with its time and how it is played, and `--master` prints how the master set each

@@ -24,7 +24,7 @@ use bf_core::harmony::{Harmony, parse_chord};
 use bf_sound::music::Style;
 
 use super::fight_map::{FightMap, Grade};
-use super::guide::{BassStep, Guide};
+use super::guide::{BassStep, Beat, Guide};
 use super::idiom::{Backing, Idiom, Kit, Way};
 use super::plan::SongPlan;
 use crate::personality::Personality;
@@ -431,7 +431,26 @@ impl<'a> Writer<'a> {
     /// One bar of a drum's groove under the other fighter's tune, at busyness `level`. A phrase's last bar leaves
     /// its end to the tune's rest.
     fn groove_bar(&mut self, k: usize, kit: &Kit, bar: i64, level: usize, closing: bool) -> Vec<Note> {
-        let groove = kit.grooves[level];
+        // the style's groove on this drum's pieces, each stroke as hard as the drum weighs it; else the drum's own
+        let styled: Vec<(u8, i32, u8)>;
+        let groove: &[(u8, i32, u8)] = match self.b.guide.groove {
+            Some(groove) => {
+                styled = groove[level]
+                    .iter()
+                    .filter_map(|&(slot, beat, hard)| {
+                        let (piece, lean) = match beat {
+                            Beat::Low => (kit.down, kit.leans[0]),
+                            Beat::Back => (kit.back, kit.leans[1]),
+                            Beat::Tick => (kit.tick, kit.leans[2]),
+                        };
+                        let hard = (u32::from(hard) * u32::from(lean) / 100) as u8;
+                        (hard > 0).then_some((slot, piece, hard))
+                    })
+                    .collect();
+                &styled
+            }
+            None => kit.grooves[level],
+        };
         let b16 = bar * 16;
         let mut out = Vec::with_capacity(groove.len());
         for (i, &(slot, piece, hard)) in groove.iter().enumerate() {
@@ -955,7 +974,12 @@ impl<'a> Writer<'a> {
         let fit = |m: i32| if m > hi && m - 12 >= lo { m - 12 } else { m };
         let (third, fifth) = (fit(root + iv[1.min(iv.len() - 1)]), fit(root + iv[2.min(iv.len() - 1)]));
         let next_root = root_of(self, bar + 1, root).map_or(root, |(r, _)| r);
-        let pattern = self.b.guide.bass[level];
+        // (a wind breathes before the bar line: it leaves a pattern's pickup into the next bar out)
+        let pattern: Vec<(u8, BassStep)> = self.b.guide.bass[level]
+            .iter()
+            .copied()
+            .filter(|(slot, _)| sheet.breath.is_none() || *slot < 14)
+            .collect();
         let mut out: Vec<Note> = Vec::new();
         let mut prev = self.last_back[k];
         for (i, &(slot, what)) in pattern.iter().enumerate() {
@@ -1035,14 +1059,18 @@ impl<'a> Writer<'a> {
                 continue;
             };
             let (pos, bar) = (bar - ph.bar, bar as i64);
+            // a phrase longer than two bars is a question and an answer: each half opens and closes, so a tune
+            // rests (and a wind breathes) every other bar whoever holds it
+            let half = pos / 2 * 2;
+            let (pos, bars) = (pos - half, 2.min(ph.bars - half));
             let level = plan.level((bar * 16 + 8) as f64);
             // each fighter at the plan's busyness, moved by its own tuning
             let busy = self.b.busy;
             let level = |k: usize| (level as i32 + busy[k]).clamp(0, 2) as usize;
-            let closing = pos + 1 == ph.bars;
+            let closing = pos + 1 == bars;
             // the tune first, so the backing part knows what it sits under
             if self.b.sheets[ph.tune].is_some() {
-                let notes = self.turn_bar(ph.tune, bar, pos, ph.bars, level(ph.tune), true);
+                let notes = self.turn_bar(ph.tune, bar, pos, bars, level(ph.tune), true);
                 self.parts[ph.tune].extend(notes);
             }
             let other = 1 - ph.tune;
@@ -1231,7 +1259,7 @@ pub fn write_solo(b: &Brief, k: usize, from16: i64, bars: usize) -> Vec<Note> {
     }
     let mut w = Writer::new(b);
     let first = from16.div_euclid(16);
-    let per = b.guide.phrase_bars.max(1);
+    let per = b.guide.phrase_bars.clamp(1, 2);
     for i in 0..bars {
         // the last phrase takes what is left, so the solo's last bar is always a closing one
         let start = i / per * per;
@@ -1260,7 +1288,7 @@ pub(crate) mod tests {
     use bf_core::grid::Grid;
     use bf_core::harmony::{chords_for, scale};
 
-    use super::super::guide::{GENERAL, JAZZ};
+    use super::super::guide::{ALL, GENERAL, JAZZ, LATIN};
     use super::super::idiom::sheet;
     use super::*;
     use crate::personality::personality;
@@ -1586,7 +1614,7 @@ pub(crate) mod tests {
             );
         }
         let mut pieces: Vec<i32> = kit.grooves.iter().flat_map(|g| g.iter().map(|x| x.1)).collect();
-        pieces.extend([kit.down, kit.back]);
+        pieces.extend([kit.down, kit.back, kit.tick]);
         pieces.extend(kit.fills);
         pieces.extend(kit.heavy);
         for n in part {
@@ -1920,6 +1948,63 @@ pub(crate) mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn every_guide_holds_every_rule() {
+        for guide in ALL {
+            for (i, names) in [
+                ["TRUMPET", "TUBA"],
+                ["PIANO", "VIOLIN"],
+                ["DRUMS", "SYNTH"],
+                ["SNARE DRUM", "BASS DRUM"],
+                ["ACOUSTIC", "CONTRABASS"],
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                for seed in 1u64..=3 {
+                    let seed = seed + 10 * i as u64;
+                    let c = case(names, 30, seed, guide);
+                    let parts = write_parts(&c.brief(guide, seed, [None, None]));
+                    check(&c, &parts, &[None, None]);
+                    for k in 0..2 {
+                        assert!(parts[k].len() > 40, "{} {}\n{}", guide.name, names[k], show(&c, &parts));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_drum_plays_the_grooves_of_the_style() {
+        // under the other fighter's tune the kit's strokes are the Latin guide's: a low stroke on one and on the
+        // "and" of two, and nothing on beat two
+        let c = case(["DRUMS", "TRUMPET"], 30, 2, &LATIN);
+        let parts = write_parts(&c.brief(&LATIN, 2, [None, None]));
+        let grooves = LATIN.groove.unwrap();
+        let mut bars = 0;
+        for bar in c.plan.fight_bar..=c.plan.end_bar {
+            let b16 = bar as i64 * 16;
+            let own: Vec<&Note> = parts[0].iter().filter(|n| n.s.div_euclid(16) == bar as i64).collect();
+            if c.plan.tune(bar) != Some(1) || own.iter().any(|n| n.kind != Kind::Backing) || own.is_empty() {
+                continue;
+            }
+            bars += 1;
+            assert!(
+                grooves.iter().any(|g| own
+                    .iter()
+                    .all(|n| g.iter().any(|(slot, _, _)| i64::from(*slot) == n.s - b16))),
+                "bar {bar}\n{}",
+                show(&c, &parts)
+            );
+        }
+        assert!(bars >= 6, "{bars} groove bars");
+        // and a single drum plays the same groove on its head: the snare taps the low strokes, the bass drum
+        // leaves the time-keeping out
+        let c = case(["SNARE DRUM", "BASS DRUM"], 30, 2, &LATIN);
+        let parts = write_parts(&c.brief(&LATIN, 2, [None, None]));
+        check(&c, &parts, &[None, None]);
     }
 
     #[test]

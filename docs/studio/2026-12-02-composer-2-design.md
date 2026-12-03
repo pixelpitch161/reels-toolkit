@@ -319,8 +319,9 @@ A guide holds:
 - the middle section's chord recipe;
 - what the band uses to kick a heavy hit.
 
-There is also a **general guide** with sensible entries for everything. A family without its own guide yet uses it,
-so every theme works from the first stage.
+There is also a **general guide** with sensible entries for everything. Until stage 6 a family without its own
+guide used it; since stage 6 every family has its own, and the general guide is the plain one a guide is compared
+against.
 
 The Melody style menu stays. Each of today's six styles becomes a lean in the writer (which shapes it favours), and
 Auto keeps picking one that suits the theme.
@@ -669,6 +670,44 @@ Checked by measurement and by the tests; nothing here was heard.
   stroke has its grace tap; the bass drum's BOOMs, DRUM ROLL, HEARTBEAT and the cannons; the synth's clicks, wave
   and three moves; the decks' scratches and three moves. DRUMS keeps its own victory solo.
 - **Every fighter but the TARGET DUMMY now has a sheet.**
+
+## Calls made in stage 6, the style guides (Claude's, for Aedan to check)
+
+- **Every family has its own guide** (`composer2/guide.rs`, `ALL`): Latin, Rock, Electronic, Orchestral, Folk and
+  Marching join Jazz, and the general guide stays as the plain one the tests and the listening page compare
+  against. A theme takes the guide of its family (`themes/family.rs`); a theme without a family is a march, as it
+  is for the band.
+- **What each guide leans on.** Latin: the three-three-two pattern and tunes that push into the next beat, a bass
+  that leaves the beat for the fifth ahead of it, chords on a montuno's off-beats, a middle section round the
+  circle of fifths. Rock: square riffs on the beats and the eighths, a bass on the root that ends up driving
+  eighths, chords held and then chugged, a middle section through the flat seventh, no turns. Electronic: short
+  loops on the sixteenths, a bass that repeats its root and jumps the octave, chords as stabs on the off-beats, no
+  grace notes or turns. Orchestral: four-bar phrases, long notes and dotted rhythms that grow into runs, a bass
+  that holds and then walks, chords held and then a dotted figure. Folk: dance tunes in eighths with grace notes
+  and turns, a bass on root and fifth, chords on the off-beats. Marching: tunes on the beats with dotted figures
+  and repeated notes, an oom-pah bass, chords on the after-beats, a middle section a fourth up (the trio).
+- **A guide leaves techniques out** (`Guide::left_out`), the performer skips them: no growls, shakes, slaps or pops
+  in an orchestral theme, no growls, flutter-tongue, slaps, pinch harmonics or tapped notes in a folk one, no
+  breathy tone in rock or a march. **A heavy hit keeps its own way of playing in every style**: that sound is the
+  fighter's voice, as its special-move sounds are, so a tenor sax still growls its heavy hits in an orchestral
+  theme.
+- **Drum grooves come from the style** (`Guide::groove`, `Beat::{Low, Back, Tick}`). A guide names the low stroke,
+  the backbeat and the ticking stroke at three levels and each drum plays them on its own pieces (`Kit::down`,
+  `back`, `tick`), as hard as the piece takes them (`Kit::leans`: the snare drum plays its low strokes softer, the
+  bass drum leaves the ticks out). The general guide has none, there a drum keeps its own grooves.
+- **A phrase longer than two bars is a question and an answer.** The orchestral guide's four-bar phrases are
+  written as two halves of two bars, each with its own opening and its own close, so a wind breathes in the middle
+  and a hit still finds a phrase start every two bars. A victory solo's phrases stay at two bars at the most.
+- **A wind playing the bass line leaves the last eighth of the bar out** where the guide's pattern has a pickup
+  there: it is where the player breathes.
+- **The player reaches 18 dB** (`player::REACH`, was 12). The guides' rhythms put a handful of notes out of reach
+  (a violin by the bridge 12.3 dB over, a slapped bass note 13.2 dB over, a guitar's pinch harmonic 12.5 to 17 dB
+  under, depending on its pitch), so they came out a decibel or more off their level. A wind is still asked to
+  blow harder from 12 dB (`player::BLOW`), as before. `written_report` now lists any note the player could not
+  reach, the victory solo's too.
+- **The fighters' levels do not move with the guide.** On the six fights of the listening page each fighter's
+  level over the band is the same under the plain guide and its family's, and no fight has a bare click the plain
+  guide's does not have.
 
 ## Left to the builder
 

@@ -1,5 +1,6 @@
 //! A whole written fight held to the rules of the pilot, for the suites that take one family of instruments each
-//! (`composer2_winds`, `composer2_strings`, `composer2_chords`, `composer2_struck`): a part from FIGHT! to the K.O. in time order, plain playing at first
+//! (`composer2_winds`, `composer2_strings`, `composer2_chords`, `composer2_struck`) and the one that takes a theme of
+//! each family (`composer2_guides`): a part from FIGHT! to the K.O. in time order, plain playing at first
 //! and showy playing that never takes over, every note inside the level window and reached by the player, and a
 //! whole soundtrack.
 
@@ -11,9 +12,9 @@ use bf_core::show::Show;
 use bf_sound::music::player::{REACH, loudest, part_note};
 use bf_sound::music::written::NoteKind;
 
-/// A Composed fight of `name` against `foe` (a written fighter too), and its first fight with a K.O. (seeds 1 to
-/// 12), simulated here.
-fn fight(name: &str, foe: &str) -> (Recording, FightFile) {
+/// A Composed fight of `name` against `foe` (a written fighter too) on theme `theme`, and its first fight with a
+/// K.O. (seeds 1 to 12), simulated here.
+fn fight(theme: &str, name: &str, foe: &str) -> (Recording, FightFile) {
     let src = format!(
         r#"format = 2
 app_version = "0.1.0"
@@ -27,7 +28,7 @@ seed = 1
 [pair_rules]
 
 [music]
-theme = "hot_jazz"
+theme = "{theme}"
 arrangement = "composed"
 key = "D"
 scale = "harmonic minor"
@@ -66,9 +67,15 @@ music_seed = 1
     (rec, ff)
 }
 
-/// `name`'s written fight against `foe` holds the rules.
+/// `name`'s written fight against `foe` holds the rules (on a jazz theme).
+#[allow(dead_code)]
 pub fn written_fight_holds(name: &str, foe: &str) {
-    let (rec, ff) = fight(name, foe);
+    written_fight_holds_on("hot_jazz", name, foe);
+}
+
+/// `name`'s written fight against `foe` on theme `theme` holds the rules.
+pub fn written_fight_holds_on(theme: &str, name: &str, foe: &str) {
+    let (rec, ff) = fight(theme, name, foe);
     let show = Show::new(&rec, &ff).unwrap();
     let build = SoundBuild::new(&show, &rec, &ff).unwrap_or_else(|e| panic!("{name}: {e}"));
     let w = build.ctx.written.as_ref().expect("a written score");
@@ -174,6 +181,7 @@ pub fn written_fight_holds(name: &str, foe: &str) {
 }
 
 /// One test a fighter: its written fight against a foe the composer writes too.
+#[allow(unused_macros)]
 macro_rules! fights {
     ($($test:ident: $name:literal v $foe:literal,)*) => {
         $(
@@ -184,4 +192,5 @@ macro_rules! fights {
         )*
     };
 }
+#[allow(unused_imports)]
 pub(crate) use fights;

@@ -187,6 +187,8 @@ static KIT: Kit = Kit {
     down: gm::KICK,
     back: gm::SNARE,
     fills: &[gm::SNARE, gm::HIGH, gm::LOW, gm::FLOOR],
+    tick: gm::HAT,
+    leans: [100, 100, 100],
     heavy: Some(gm::SNARE),
     tuned: false,
     solo: false,
@@ -278,6 +280,9 @@ static SNARE_KIT: Kit = Kit {
     down: HEAD,
     back: HEAD,
     fills: &[HEAD],
+    // a snare has no kick: the low strokes are taps, the time-keeping ones ghost notes
+    tick: HEAD,
+    leans: [60, 100, 50],
     heavy: None,
     tuned: false,
     solo: true,
@@ -361,6 +366,9 @@ static BASS_KIT: Kit = Kit {
     down: 0,
     back: 0,
     fills: &[0],
+    // a bass drum keeps the low strokes and the backbeat, and leaves the time-keeping to the others
+    tick: 0,
+    leans: [100, 75, 0],
     heavy: None,
     tuned: true,
     solo: true,

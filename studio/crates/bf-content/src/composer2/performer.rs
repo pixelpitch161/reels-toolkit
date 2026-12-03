@@ -1119,7 +1119,7 @@ pub fn perform_solo(notes: &[Note], sheet: &Idiom, guide: &Guide, clock: &Clock)
 
 #[cfg(test)]
 mod tests {
-    use super::super::guide::{GENERAL, JAZZ};
+    use super::super::guide::{ALL, GENERAL, JAZZ};
     use super::super::idiom::sheet;
     use super::super::writer::tests::{Case, case};
     use super::super::writer::write_parts;
@@ -1315,6 +1315,36 @@ mod tests {
                         .filter(|n| matches!(n.play.technique, Technique::Flam | Technique::Drag))
                         .count();
                     assert!(graced >= 1, "{} plays no flam or drag", names[k]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn no_guide_plays_a_technique_it_leaves_out() {
+        for guide in ALL {
+            for names in [
+                ["TENOR SAX", "BASS GUITAR"],
+                ["ELECTRIC", "FLUTE"],
+                ["VIOLIN", "TROMBONE"],
+            ] {
+                for seed in 1u64..=3 {
+                    let c = case(names, 30, seed, guide);
+                    for (k, part) in played(&c, guide, seed).iter().enumerate() {
+                        assert!(part.len() > 40, "{} {}", guide.name, names[k]);
+                        for n in part {
+                            // (a heavy hit's sound is the fighter's own voice, as its special moves are)
+                            assert!(
+                                matches!(n.kind, NoteKind::Heavy | NoteKind::Ko)
+                                    || !guide.left_out.contains(&n.play.technique),
+                                "{}: {} plays {:?}",
+                                guide.name,
+                                names[k],
+                                n.play.technique
+                            );
+                            assert!((db::FLOOR..=3.0).contains(&n.db), "{}", n.db);
+                        }
+                    }
                 }
             }
         }

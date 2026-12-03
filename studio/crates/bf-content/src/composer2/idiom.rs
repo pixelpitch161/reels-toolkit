@@ -259,6 +259,11 @@ pub struct Kit {
     pub down: i32,
     pub back: i32,
     pub fills: &'static [i32],
+    /// In a style guide's groove: the piece that keeps time (a kit's closed hi-hat), and how hard this drum plays
+    /// the groove's low, backbeat and time-keeping strokes, out of 100 of what the guide writes (0: it leaves them
+    /// out). The low and backbeat strokes are on `down` and `back`.
+    pub tick: i32,
+    pub leans: [u8; 3],
     /// The piece a heavy hit strikes (`None`: the piece of the note it lands on).
     pub heavy: Option<i32>,
     /// The drum is tuned to the bar's chord: its pieces count semitones from the chord's root, the lowest in the
@@ -772,6 +777,11 @@ mod tests {
                     assert!(groove.iter().all(|(s, _, v)| *v >= 35 || s % 4 != 0), "{name}");
                 }
                 assert!(kit.grooves[0].len() <= kit.grooves[2].len(), "{name}");
+                // it plays a guide's low strokes or its backbeats in full
+                assert!(
+                    kit.leans[0].max(kit.leans[1]) == 100 && kit.leans.iter().all(|v| *v <= 100),
+                    "{name}"
+                );
                 assert!(!kit.fills.is_empty(), "{name}");
                 assert!(!kit.tuned || kit.fills == [0], "{name}");
                 continue;
