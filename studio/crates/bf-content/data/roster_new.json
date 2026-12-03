@@ -733,6 +733,67 @@
    "pp": "BASS SAX",
    "register": [32, 58],
    "idiom": "honk"
+  },
+  {
+   "name": "ENGLISH HORN",
+   "color": [144, 80, 96],
+   "dark": [72, 36, 46],
+   "corner": "blue",
+   "view": [0, 22, 0],
+   "weapon": {
+    "kind": "tuonela",
+    "style": "tuonela",
+    "name": "THE SWAN",
+    "cycle16": 8,
+    "run16": 2,
+    "strike16": 5,
+    "lead": 0.6,
+    "reach0": 6.0,
+    "grow": 0.5,
+    "reach_max": 10.0,
+    "neck": 1.0,
+    "wide": 0.9,
+    "slow": 0.7,
+    "dmg": 3.0,
+    "knock": 0.8
+   },
+   "abilities": {
+    "unlock1": {
+     "name": "RIVER OF TUONELA",
+     "kind": "river",
+     "open_beats": 0.5,
+     "flow_beats": 6,
+     "width": 3.2,
+     "current": 1.6,
+     "dmg_tick": 0.4,
+     "every_bars": 4
+    },
+    "unlock2": {
+     "name": "STILL WATER",
+     "kind": "still_water",
+     "pool": 1.5,
+     "pool_slow": 0.4,
+     "still_beats": 2,
+     "dmg": 8.0,
+     "knock": 2.0,
+     "every_bars": 6
+    },
+    "low": {
+     "name": "NEITHER ENGLISH NOR A HORN",
+     "kind": "neither",
+     "wind_beats": 2,
+     "gap_beats": 1,
+     "dmg_stamp": 3.0,
+     "aim_beats": 1,
+     "drop_beats": 0.5,
+     "drop_r": 1.6,
+     "dmg": 9.0,
+     "knock": 2.2
+    }
+   },
+   "pp": "ENGLISH HORN",
+   "register": [52, 77],
+   "idiom": "nasal"
   }
  ]
 }

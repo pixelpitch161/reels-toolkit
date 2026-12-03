@@ -250,6 +250,8 @@ pub struct Fight<'a> {
     pub serpent: kinds::serpent::State,
     /// Weapon kind `bumpers`'s state (BASS SAX, a Studio kind): its pads, levers, pearls and tilt.
     pub bumpers: kinds::bumpers::State,
+    /// Weapon kind `tuonela`'s state (ENGLISH HORN, a Studio kind): its swan, its water, rivers, pools and joke.
+    pub tuonela: kinds::tuonela::State,
     /// Weapon kind `pick`'s state (BASS GUITAR, a Studio kind): the picks in the air, its dashes and swings.
     pub pick: kinds::pick::State,
     /// Weapon kind `triad`'s state (BARITONE HORN, a Studio kind): its valve caps, its triangles and its rope.
@@ -449,6 +451,7 @@ impl<'a> Fight<'a> {
             levers: Default::default(),
             serpent: Default::default(),
             bumpers: Default::default(),
+            tuonela: Default::default(),
             pick: Default::default(),
             triad: Default::default(),
             sustain: Default::default(),

@@ -101,6 +101,7 @@ fighters! {
     "OPHICLEIDE" => ophicleide,
     "BARITONE HORN" => baritone_horn,
     "BASS SAX" => bass_sax,
+    "ENGLISH HORN" => english_horn,
     "TARGET DUMMY" => target_dummy,
 }
 

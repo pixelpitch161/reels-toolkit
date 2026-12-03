@@ -42,7 +42,7 @@ use crate::kinds::{
     anchor, bite, blade, bumpers, combo, crowd, drill, echo, foghorn, grapple, inflate, jump, kettles, levers,
     lightning, line, mallets, mortar, needle, pick, plumbing, plunger, pulse, rake, rests, roll, roll_charge,
     scratch_floor, serpent, slapback, spotlight, sticks, striker, surf, swallow, swarm, tether, tiptoe, trap, triad,
-    tune, walk, wingbeat, wrecking,
+    tune, tuonela, walk, wingbeat, wrecking,
 };
 use crate::record::Frames;
 use crate::roster::AbilityKind;
@@ -138,6 +138,8 @@ pub struct Schedule {
     pub n16op: i64,
     /// `n16bs`: the bumpers' (BASS SAX, a Studio kind).
     pub n16bs: i64,
+    /// `n16eh`: the swans' (ENGLISH HORN, a Studio kind).
+    pub n16eh: i64,
     /// `n16bg`: the picks' (BASS GUITAR, a Studio kind).
     pub n16bg: i64,
     /// `n16bh`: the triads' (BARITONE HORN, a Studio kind).
@@ -380,6 +382,10 @@ impl Schedule {
         for k in which(fight, bumpers::is) {
             bumpers::setup(fight, k);
         }
+        // ENGLISH HORN (a Studio kind, no socket)
+        for k in which(fight, tuonela::is) {
+            tuonela::setup(fight, k);
+        }
         Schedule {
             steps_per_frame,
             k0,
@@ -415,6 +421,7 @@ impl Schedule {
             n16ob: k16_0,
             n16op: k16_0,
             n16bs: k16_0,
+            n16eh: k16_0,
             n16bg: k16_0,
             n16bh: k16_0,
             next16: k16_0,
@@ -693,6 +700,8 @@ impl Schedule {
         self.counter(fight, triad::is, |s| &mut s.n16bh, triad::tick);
         // BASS SAX's pads (a Studio kind, no socket)
         self.counter(fight, bumpers::is, |s| &mut s.n16bs, bumpers::tick);
+        // ENGLISH HORN's swans (a Studio kind, no socket)
+        self.counter(fight, tuonela::is, |s| &mut s.n16eh, tuonela::tick);
 
         // 4. The timers (6096 to 6107).
         for k in 0..2 {
@@ -1018,6 +1027,10 @@ impl Schedule {
         // BASS SAX's pads, levers, pearls and tilt (a Studio kind, no socket)
         if bumpers::live(fight) {
             bumpers::step(fight, dt);
+        }
+        // ENGLISH HORN's swans, water, rivers, pools and joke (a Studio kind, no socket)
+        if tuonela::live(fight) {
+            tuonela::step(fight);
         }
 
         // 12. Levels and abilities (6203).

@@ -51,6 +51,7 @@ pub mod lights_out;
 pub mod melody;
 pub mod mountain;
 pub mod multiball;
+pub mod neither;
 pub mod not_a_euphonium;
 pub mod octave;
 pub mod offbeat;
@@ -63,6 +64,7 @@ pub mod queen;
 pub mod rewind;
 pub mod rhapsody;
 pub mod rimshot;
+pub mod river;
 pub mod runoff;
 pub mod runway;
 pub mod seven_levers;
@@ -77,6 +79,7 @@ pub mod spout;
 pub mod stadium_echo;
 pub mod stagedive;
 pub mod stampede;
+pub mod still_water;
 pub mod stoptime;
 pub mod stun;
 pub mod subtone;
@@ -300,6 +303,12 @@ pub enum AbilityKind {
     Multiball,
     /// `tilt`: BASS SAX's TILT (a Studio kind).
     Tilt,
+    /// `river`: ENGLISH HORN's RIVER OF TUONELA (a Studio kind).
+    River,
+    /// `still_water`: ENGLISH HORN's STILL WATER (a Studio kind).
+    StillWater,
+    /// `neither`: ENGLISH HORN's NEITHER ENGLISH NOR A HORN (a Studio kind).
+    Neither,
     /// `fret_slide`: BASS GUITAR's FRET SLIDE (a Studio kind).
     FretSlide,
     /// `headstock`: BASS GUITAR's HEADSTOCK SWING (a Studio kind).
@@ -476,6 +485,12 @@ pub enum AbilitySettings {
     Multiball(multiball::MultiballCfg),
     /// Kind `tilt`.
     Tilt(tilt::TiltCfg),
+    /// Kind `river`.
+    River(river::RiverCfg),
+    /// Kind `still_water`.
+    StillWater(still_water::StillWaterCfg),
+    /// Kind `neither`.
+    Neither(neither::NeitherCfg),
     /// Kind `fret_slide`.
     FretSlide(fret_slide::FretSlideCfg),
     /// Kind `headstock`.
@@ -578,6 +593,9 @@ impl AbilityKind {
             AbilityKind::Flippers => "flippers",
             AbilityKind::Multiball => "multiball",
             AbilityKind::Tilt => "tilt",
+            AbilityKind::River => "river",
+            AbilityKind::StillWater => "still_water",
+            AbilityKind::Neither => "neither",
             AbilityKind::FretSlide => "fret_slide",
             AbilityKind::Headstock => "headstock",
             AbilityKind::Slingshot => "slingshot",
@@ -674,6 +692,9 @@ impl AbilityKind {
             "flippers" if flippers::PORTED => AbilityKind::Flippers,
             "multiball" if multiball::PORTED => AbilityKind::Multiball,
             "tilt" if tilt::PORTED => AbilityKind::Tilt,
+            "river" if river::PORTED => AbilityKind::River,
+            "still_water" if still_water::PORTED => AbilityKind::StillWater,
+            "neither" if neither::PORTED => AbilityKind::Neither,
             "fret_slide" if fret_slide::PORTED => AbilityKind::FretSlide,
             "headstock" if headstock::PORTED => AbilityKind::Headstock,
             "slingshot" if slingshot::PORTED => AbilityKind::Slingshot,
@@ -769,6 +790,9 @@ impl AbilityKind {
             AbilityKind::Flippers => flippers::REQUIRED,
             AbilityKind::Multiball => multiball::REQUIRED,
             AbilityKind::Tilt => tilt::REQUIRED,
+            AbilityKind::River => river::REQUIRED,
+            AbilityKind::StillWater => still_water::REQUIRED,
+            AbilityKind::Neither => neither::REQUIRED,
             AbilityKind::FretSlide => fret_slide::REQUIRED,
             AbilityKind::Headstock => headstock::REQUIRED,
             AbilityKind::Slingshot => slingshot::REQUIRED,
@@ -866,6 +890,9 @@ impl AbilityKind {
             AbilityKind::Flippers => flippers::ALLOWED,
             AbilityKind::Multiball => multiball::ALLOWED,
             AbilityKind::Tilt => tilt::ALLOWED,
+            AbilityKind::River => river::ALLOWED,
+            AbilityKind::StillWater => still_water::ALLOWED,
+            AbilityKind::Neither => neither::ALLOWED,
             AbilityKind::FretSlide => fret_slide::ALLOWED,
             AbilityKind::Headstock => headstock::ALLOWED,
             AbilityKind::Slingshot => slingshot::ALLOWED,
@@ -969,6 +996,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::Flippers => AbilitySettings::Flippers(flippers::parse(e, prefix, ab)?),
         AbilityKind::Multiball => AbilitySettings::Multiball(multiball::parse(e, prefix, ab)?),
         AbilityKind::Tilt => AbilitySettings::Tilt(tilt::parse(e, prefix, ab)?),
+        AbilityKind::River => AbilitySettings::River(river::parse(e, prefix, ab)?),
+        AbilityKind::StillWater => AbilitySettings::StillWater(still_water::parse(e, prefix, ab)?),
+        AbilityKind::Neither => AbilitySettings::Neither(neither::parse(e, prefix, ab)?),
         AbilityKind::FretSlide => AbilitySettings::FretSlide(fret_slide::parse(e, prefix, ab)?),
         AbilityKind::Headstock => AbilitySettings::Headstock(headstock::parse(e, prefix, ab)?),
         AbilityKind::Slingshot => AbilitySettings::Slingshot(slingshot::parse(e, prefix, ab)?),
@@ -1065,6 +1095,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::Flippers => flippers::check(e, prefix, ab),
         AbilityKind::Multiball => multiball::check(e, prefix, ab),
         AbilityKind::Tilt => tilt::check(e, prefix, ab),
+        AbilityKind::River => river::check(e, prefix, ab),
+        AbilityKind::StillWater => still_water::check(e, prefix, ab),
+        AbilityKind::Neither => neither::check(e, prefix, ab),
         AbilityKind::FretSlide => fret_slide::check(e, prefix, ab),
         AbilityKind::Headstock => headstock::check(e, prefix, ab),
         AbilityKind::Slingshot => slingshot::check(e, prefix, ab),

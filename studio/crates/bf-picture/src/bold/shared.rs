@@ -121,6 +121,10 @@ pub struct BannerPlay {
     /// The held-back characters being stamped in, in red: 0 as the stamp starts down, 1 once it is down. `None`:
     /// not yet.
     pub stamp: Option<f64>,
+    /// A second run of characters held back, `(from, to)` by character, with its own stamp as [`BannerPlay::stamp`]
+    /// (ENGLISH HORN's banner reads ENGLISH HORN until NEITHER and then NOR A are stamped in). Every other character
+    /// stands where it stands in the whole name.
+    pub more: Option<(usize, usize, Option<f64>)>,
 }
 
 /// The shared bold effects of one picture, worked out once.
@@ -690,6 +694,10 @@ impl PictureCtx {
                 let tx = (if left { 36 } else { W as i32 - 36 - mask.w as i32 }) + shake.round() as i32;
                 let ty = (y + (hgt - th) / 2.0).round() as i32;
                 match play {
+                    Some(q) if q.more.is_some() => {
+                        let shown = banner_runs(img, &b.name, &q, scale, tx, ty);
+                        log.note(tx, ty, tx + mask.w as i32, ty + mask.h as i32, Kind::Caption, &shown);
+                    }
                     Some(q) if q.hide > 0 => {
                         // the words that already stand, where they stand in the whole name
                         let head: String = b.name.chars().take(q.hide).collect();
@@ -731,6 +739,67 @@ impl PictureCtx {
             }
         }
     }
+}
+
+/// A banner whose name has two held-back runs ([`BannerPlay::more`]): every run of characters drawn where it stands
+/// in the whole name (the font is monospaced), the standing ones white, a held-back one only once its stamp comes
+/// down: big as it comes down, then its own size, in red with a short white flash. Returns what reads on it.
+fn banner_runs(img: &mut Rgb8, name: &str, q: &BannerPlay, scale: u32, tx: i32, ty: i32) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    let held = |i: usize| -> Option<Option<f64>> {
+        if i < q.hide {
+            return Some(q.stamp);
+        }
+        match q.more {
+            Some((from, to, stamp)) if (from..to).contains(&i) => Some(stamp),
+            _ => None,
+        }
+    };
+    let adv = font::ADV * scale as i32;
+    let mut shown: Vec<char> = Vec::with_capacity(chars.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let h = held(i);
+        let mut j = i;
+        while j < chars.len() && held(j) == h {
+            j += 1;
+        }
+        let run: String = chars[i..j].iter().collect();
+        let lead = run.chars().take_while(|c| *c == ' ').count();
+        let word = run.trim();
+        let x = tx + (i + lead) as i32 * adv;
+        match h {
+            None => {
+                if !word.is_empty() {
+                    let m = font::text_mask(word, scale);
+                    font::stamp(img, &m, x, ty, [255, 255, 255], Some(font::OUTLINE), true, 1.0);
+                }
+                shown.extend(run.chars());
+            }
+            Some(Some(down)) if !word.is_empty() => {
+                let big = down < 0.6;
+                let hm = font::text_mask(word, if big { scale + 1 } else { scale });
+                let fin = font::text_mask(word, scale);
+                let hx = x + (fin.w as i32 - hm.w as i32) / 2;
+                let hy = ty + (fin.h as i32 - hm.h as i32) / 2 - if big { 3 } else { 0 };
+                let red = if (0.6..0.8).contains(&down) {
+                    [255, 255, 255]
+                } else {
+                    [255, 92, 64]
+                };
+                font::stamp(img, &hm, hx, hy, red, Some(font::OUTLINE), true, 1.0);
+                if down >= 0.6 {
+                    shown.extend(run.chars());
+                } else {
+                    shown.extend(std::iter::repeat_n(' ', run.chars().count()));
+                }
+            }
+            _ => shown.extend(std::iter::repeat_n(' ', run.chars().count())),
+        }
+        i = j;
+    }
+    let s: String = shown.into_iter().collect();
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[cfg(test)]

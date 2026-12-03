@@ -328,6 +328,46 @@ pub fn baritone_horn(base: &mut RgbF) {
     });
 }
 
+/// ENGLISH HORN: the black river of Tuonela. Slow ripples run across the panel in long bands, each with a lit crest,
+/// and white swans glide along them, one to a band (staggered), each a small body with its neck curved up.
+pub fn english_horn(base: &mut RgbF) {
+    shade(base, |x, y, _| {
+        let band = y.rem_euclid(120.0);
+        let row = (y / 120.0).floor();
+        // a swan to a band, every 260 px across, staggered row by row
+        let sx = (x + row * 130.0).rem_euclid(260.0) - 130.0;
+        let sy = band - 70.0;
+        // the body: a long oval on the water
+        let (bx, by) = (sx / 26.0, sy / 10.0);
+        if bx * bx + by * by < 1.0 {
+            return (1.0, 0.2);
+        }
+        // the neck: a curve up from the front of the body, and the head
+        let nx = sx - 18.0 - 6.0 * dmath::sin((sy + 10.0) / 30.0 * dmath::PI);
+        if (-40.0..-6.0).contains(&sy) && nx.abs() < 3.2 {
+            return (1.0, 0.18);
+        }
+        if dmath::hypot(sx - 22.0, sy + 42.0) < 6.0 {
+            return (1.0, 0.18);
+        }
+        // its reflection under it, darker
+        let (rx, ry) = (sx / 24.0, (sy - 14.0) / 6.0);
+        if rx * rx + ry * ry < 1.0 {
+            return (0.7, 0.0);
+        }
+        // the ripples: a wavy crest across each band
+        let crest = 96.0 + 6.0 * dmath::sin(x / 46.0 + row * 1.7);
+        let d = (band - crest).abs();
+        if d < 1.6 {
+            return (1.0, 0.05);
+        }
+        if d < 5.0 {
+            return (0.86, 0.0);
+        }
+        (0.95 - 0.07 * (band / 120.0), 0.0)
+    });
+}
+
 /// BASS SAX: rows of its big key pads seen from above, each a lit brass rim round a shaded leather cup with a
 /// bright resonator dot in its middle, the rows staggered like the pads down the horn's body.
 pub fn bass_sax(base: &mut RgbF) {

@@ -429,8 +429,8 @@ fn every_fighter_draws_its_bold_moves() {
         .collect();
     fights.sort();
     assert!(
-        fights.len() >= 90,
-        "two dev fights for each of the 45 fighters: {}",
+        fights.len() >= 92,
+        "two dev fights for each of the 46 fighters: {}",
         fights.len()
     );
     let times: Vec<String> = (0..40).map(|i| format!("{:.2}", 1.3 + 1.47 * f64::from(i))).collect();

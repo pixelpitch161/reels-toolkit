@@ -60,9 +60,10 @@ pub struct ThemeCard {
 }
 
 /// Every roster fighter in score order, with its section.
-const SCORE: [(&str, Section); 45] = [
+const SCORE: [(&str, Section); 46] = [
     ("FLUTE", Section::Woodwinds),
     ("OBOE", Section::Woodwinds),
+    ("ENGLISH HORN", Section::Woodwinds),
     ("CLARINET", Section::Woodwinds),
     ("BASS CLARINET", Section::Woodwinds),
     ("CONTRABASS CLARINET", Section::Woodwinds),
@@ -218,7 +219,7 @@ mod tests {
                 count(Section::Keys),
                 count(Section::Percussion)
             ],
-            [14, 11, 10, 4, 6]
+            [15, 11, 10, 4, 6]
         );
         assert_eq!(&order[..2], &["FLUTE", "OBOE"]);
         assert_eq!(order.last(), Some(&"BASS DRUM"));
