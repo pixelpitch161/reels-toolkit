@@ -510,7 +510,8 @@ written parts left bare.
 - The master could turn a fighter down by 9 dB at the most to bring it to its place over the band. A written
   octobass stood 14 dB over the band, so it was left 5 dB over its place: 10 dB over the violin on full-range
   speakers, and the violin was pushed down whenever the octobass played. Turning down now reaches 18 dB
-  (`polish::TRIM_DOWN`); turning up stays at 9. None of the eight winds fights of stage 2 came near the old limit.
+  (`polish::TRIM_DOWN`); turning up stays at 9. Of the eight winds fights of stage 2 one was at the old limit: the
+  cornet against the flugelhorn was left 1.3 dB over its place.
 - Each of the five was checked on one simulated fight against the rules of the pilot. Nothing here was heard.
 
 ## Left to the builder
