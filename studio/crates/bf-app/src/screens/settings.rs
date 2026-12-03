@@ -44,7 +44,7 @@ pub const FFMPEG_MISSING: &str =
 pub const LOOKING_FOR_FFMPEG: &str = "Looking for ffmpeg.";
 /// What the two encoder settings mean (no saving in seconds is promised: it was measured on a busy PC).
 /// What "Stop the search at" means.
-pub const SEARCH_STOP_NOTE: &str = "A seed search stops on its own once this many fights fit the series. With No \
+pub const SEARCH_STOP_NOTE: &str = "A seed search stops on its own once this many fights fit the series. With no \
                                     limit it runs until you press Stop. A change applies to the next search.";
 pub const ENCODING_NOTE: &str = "Best quality is the series' own setting. Faster makes the video sooner and the file \
                                  about a quarter larger. A change applies to the next video that starts.";

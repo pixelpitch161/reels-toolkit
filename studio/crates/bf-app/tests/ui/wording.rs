@@ -13,13 +13,14 @@ use crate::common::{REF, app_harness, gpu};
 
 /// Words that keep their capital letter anywhere in a line: first three that the interface reference and the plan
 /// use and the brief's list left out (named in the task report), then the brief's list. "LU" (loudness units, "0.4 LU under
-/// the fight"), "HUD" ("Captions and HUD clear of the apps' buttons") and the toolbar button "Update". Then the
-/// programs and places the update and removal texts name (plan M6, Task 13): "Git" and "Rust" ("because Git (or
-/// Rust) is not installed") and the Start menu ("its Start menu and desktop shortcuts").
-const NAMES: [&str; 25] = [
+/// the fight"), "HUD" ("Captions and HUD clear of the apps' buttons"), the toolbar button "Update" and the seed
+/// search's button "Stop" ("runs until you press Stop"). Then the programs and places the update and removal texts
+/// name (plan M6, Task 13): "Git" and "Rust" ("because Git (or Rust) is not installed") and the Start menu ("its Start menu and desktop shortcuts").
+const NAMES: [&str; 26] = [
     "LU",
     "HUD",
     "Update",
+    "Stop",
     "Git",
     "Rust",
     "Start",
