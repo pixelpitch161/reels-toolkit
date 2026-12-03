@@ -591,9 +591,10 @@ Aedan listened to the stage 3 page and named two things.
   the acoustic guitar's rebuild run and BIG STRUM's low string (the chord's root now), the bass guitar's slide, the
   ukulele's default title strum and rebuild run. Open strings snapping when a guitar or ukulele falls apart are
   left: an open string is the pitch it is.
-- **The written part's place on the bus** was set for ORGAN, ACCORDION, UKULELE, ACOUSTIC and OCTOBASS
+- **The written part's place on the bus** was set for ORGAN, ACCORDION, ACOUSTIC and OCTOBASS
   (`Sound::written_gain`): their special-move sounds stood 3 to 5 dB lower against the written part than against
-  their notes in 1.10.0.
+  their notes in 1.10.0. The UKULELE's did too, but its bus already needs most of what the master can turn a
+  fighter up by, so its written part stays at the usual place.
 - An ORGAN whose fight file gives it the bass role plays a bass line, not chords, as any bass-role fighter does.
 - Each of the eight was checked on one simulated fight against the rules of the pilot (`composer2_chords`).
   Nothing here was heard.

@@ -1042,7 +1042,13 @@ pub fn perform(
     for n in &mut out {
         n.t = n.t.max(map.t_fight);
     }
-    out.retain(|n| n.t <= map.t_end + 1e-9);
+    // (the K.O. hit's own time can be a hair past the K.O.'s: its note is the part's last)
+    let end = out
+        .iter()
+        .filter(|n| n.kind == NoteKind::Ko)
+        .map(|n| n.t)
+        .fold(map.t_end, f64::max);
+    out.retain(|n| n.t <= end + 1e-9);
     out
 }
 
