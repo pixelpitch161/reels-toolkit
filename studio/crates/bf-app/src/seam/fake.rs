@@ -359,6 +359,8 @@ impl Engine {
                 self.side.emit(Event::FightOpened { draft, title });
             }
             Command::SetWorkers(n) => self.workers = n.max(1),
+            // the sample's searches are canned: they have no stop of their own
+            Command::SetSearchStop(_) => {}
             Command::CheckTools => self.side.emit(Event::Tools {
                 ffmpeg: Ok("ffmpeg (sample), found on this PC".to_string()),
             }),
@@ -1757,6 +1759,7 @@ mod tests {
             output_folder: root.clone(),
             workers: 7,
             encode: crate::model::EncodeChoice::Best,
+            search_stop: crate::model::SearchStop::Fits1000,
         };
         let (mut s, fx) = AppState::new(settings, Queue::new(), Vec::new(), 8);
         pump(&handle, &mut s, fx);

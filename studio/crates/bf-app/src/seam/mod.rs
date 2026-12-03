@@ -102,6 +102,8 @@ pub enum Command {
         toml: String,
     },
     SetWorkers(usize),
+    /// How many fits end a search from the next one on (`None`: no limit): Settings' "Stop the search at".
+    SetSearchStop(Option<usize>),
     /// Find ffmpeg: `Event::Tools`.
     CheckTools,
     /// Whether `root` can be written and `name` in it is free: `Event::Folder`.

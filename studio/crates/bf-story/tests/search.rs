@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use bf_sim::Setup;
 use bf_story::{
-    Candidate, Filters, KEEP_MISFITS, SearchEnd, SearchOpts, SearchProgress, SearchResult, Story, Verdict, fight, rank,
-    search, shortlist,
+    BeatSheet, Candidate, Filters, KEEP_MISFITS, SearchEnd, SearchOpts, SearchProgress, SearchResult, Story, Verdict,
+    fight, rank, search, shortlist,
 };
 
 use support::{base, roster, sheet, with_seed};
@@ -616,4 +616,38 @@ fn filters_add_up() {
         .keep(&c)
     );
     assert!(!Filters { winner: Some(0), ..f }.keep(&c));
+}
+
+#[test]
+fn a_bold_fight_counts_every_banner_and_keeps_every_classic_fit() {
+    let r = roster();
+    let b = base(&r);
+    let classic = sheet(&b);
+    let bold = BeatSheet::for_fight(b.fighters, true);
+    assert!(bold.every_name && !classic.every_name);
+    assert_eq!(
+        BeatSheet {
+            every_name: false,
+            ..bold.clone()
+        },
+        classic
+    );
+    assert_eq!(BeatSheet::for_fight(b.fighters, false), classic);
+    let (mut more_names, mut fits_classic, mut fits_bold) = (0, 0, 0);
+    for seed in 1..=300 {
+        let s = with_seed(&b, seed);
+        let c = fight(&s, &classic).unwrap();
+        let d = fight(&s, &bold).unwrap();
+        // the same fight, so the same moves; bold names every first use of them
+        assert_eq!(c.story.firsts, d.story.firsts);
+        assert_eq!(d.story.caps, d.story.firsts, "seed {seed}");
+        assert!(d.story.caps.len() >= c.story.caps.len());
+        more_names += usize::from(d.story.caps.len() > c.story.caps.len());
+        fits_classic += usize::from(c.verdict.fits);
+        fits_bold += usize::from(d.verdict.fits);
+        // more names never takes a fit away
+        assert!(!c.verdict.fits || d.verdict.fits, "seed {seed}");
+    }
+    assert!(more_names > 0);
+    assert!(fits_bold >= fits_classic);
 }

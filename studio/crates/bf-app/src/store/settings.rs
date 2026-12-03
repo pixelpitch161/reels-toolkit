@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use super::{clear_unread, keep_copy, mark_unread, move_aside, next_aside_name, read_patiently, write_atomic};
-use crate::model::{EncodeChoice, Notice, Settings};
+use crate::model::{EncodeChoice, Notice, SearchStop, Settings};
 
 /// The settings file's format. A file with a higher number was written by a newer app and is moved aside.
 pub const SETTINGS_FORMAT: u32 = 1;
@@ -23,6 +23,7 @@ struct SettingsFile<'a> {
     output_folder: &'a Path,
     workers: usize,
     encode: &'a str,
+    search_stop: &'a str,
 }
 
 /// The settings a first run starts with: videos go in `<Videos>/BALLFIGHT` (else `<home>/Videos/BALLFIGHT`), and
@@ -32,6 +33,7 @@ pub fn default_settings(cores: usize) -> Settings {
         output_folder: default_output_folder(),
         workers: cores.saturating_sub(1).max(1),
         encode: EncodeChoice::Best,
+        search_stop: crate::model::SearchStop::Fits1000,
     }
 }
 
@@ -90,10 +92,18 @@ fn parse(bytes: &[u8], cores: usize) -> Read {
         .and_then(toml::Value::as_str)
         .and_then(EncodeChoice::from_name)
         .unwrap_or_default();
+    // Not a required key either (from 1.13): a file without it, or with a value this app does not know, stops at
+    // 1,000 fits, by the same rule as `encode`.
+    let search_stop = table
+        .get("search_stop")
+        .and_then(toml::Value::as_str)
+        .and_then(SearchStop::from_name)
+        .unwrap_or_default();
     Read::Good(Settings {
         output_folder,
         workers,
         encode,
+        search_stop,
     })
 }
 
@@ -157,13 +167,15 @@ pub fn load_settings(path: &Path, cores: usize) -> (Settings, Option<Notice>) {
     (defaults, Some(Notice { text }))
 }
 
-/// Writes the settings file (`format`, `output_folder`, `workers`, `encode`) atomically, making its folder if needed.
+/// Writes the settings file (`format`, `output_folder`, `workers`, `encode`, `search_stop`) atomically, making its
+/// folder if needed.
 pub fn save_settings(path: &Path, s: &Settings) -> io::Result<()> {
     let file = SettingsFile {
         format: SETTINGS_FORMAT,
         output_folder: &s.output_folder,
         workers: s.workers,
         encode: s.encode.name(),
+        search_stop: s.search_stop.name(),
     };
     let text = toml::to_string(&file).map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
     write_atomic(path, text.as_bytes())
@@ -181,6 +193,7 @@ mod tests {
             output_folder: PathBuf::from(r"C:\Users\Zoë Ångström\Videos\My BALLFIGHT 動画"),
             workers: 5,
             encode: EncodeChoice::Best,
+            search_stop: crate::model::SearchStop::Fits1000,
         }
     }
 
@@ -229,6 +242,7 @@ mod tests {
             output_folder: root.0.join("unplugged drive").join("BALLFIGHT"),
             workers: 3,
             encode: EncodeChoice::Best,
+            search_stop: crate::model::SearchStop::Fits1000,
         };
         save_settings(&path, &gone).unwrap();
         assert_eq!(load_settings(&path, 8), (gone.clone(), None));
@@ -641,6 +655,7 @@ mod tests {
                         output_folder: PathBuf::from(r"E:\Clips"),
                         workers: loaded,
                         encode: EncodeChoice::Best,
+                        search_stop: crate::model::SearchStop::Fits1000,
                     },
                     None
                 ),
@@ -666,6 +681,7 @@ mod tests {
                     output_folder: PathBuf::from(r"E:\Clips"),
                     workers: 4,
                     encode: EncodeChoice::Best,
+                    search_stop: crate::model::SearchStop::Fits1000,
                 },
                 None
             )
@@ -711,6 +727,50 @@ mod tests {
         }
         assert_eq!(EncodeChoice::from_name("best"), Some(EncodeChoice::Best));
         assert_eq!(EncodeChoice::from_name("faster"), Some(EncodeChoice::Faster));
+    }
+
+    #[test]
+    fn the_search_stop_key_round_trips() {
+        let root = TempRoot::new("the_search_stop_key_round_trips");
+        let path = root.paths().settings();
+        for choice in SearchStop::ALL {
+            let s = Settings {
+                search_stop: choice,
+                ..default_settings(8)
+            };
+            save_settings(&path, &s).unwrap();
+            let text = fs::read_to_string(&path).unwrap();
+            assert!(text.contains(&format!("search_stop = \"{}\"", choice.name())), "{text}");
+            assert_eq!(load_settings(&path, 8), (s, None));
+        }
+    }
+
+    #[test]
+    fn no_or_an_unknown_search_stop_is_1000_fits() {
+        let root = TempRoot::new("no_or_an_unknown_search_stop_is_1000_fits");
+        let path = root.paths().settings();
+        fs::create_dir_all(root.paths().config).unwrap();
+        for extra in [
+            "",
+            "search_stop = 'all'\n",
+            "search_stop = 1000\n",
+            "search_stop = ''\n",
+        ] {
+            fs::write(
+                &path,
+                format!("format = 1\noutput_folder = 'E:\\Clips'\nworkers = 4\n{extra}"),
+            )
+            .unwrap();
+            let (settings, notice) = load_settings(&path, 8);
+            assert_eq!(
+                (settings.search_stop, notice),
+                (SearchStop::Fits1000, None),
+                "{extra:?}"
+            );
+            assert_eq!(settings.search_stop.fits(), Some(1_000));
+        }
+        assert_eq!(default_settings(8).search_stop, SearchStop::Fits1000);
+        assert_eq!(SearchStop::Never.fits(), None);
     }
 
     #[test]

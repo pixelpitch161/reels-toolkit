@@ -79,6 +79,69 @@ pub struct Settings {
     /// How videos are encoded (Settings' "Video encoding"); a change applies to the next video that starts.
     #[serde(default)]
     pub encode: EncodeChoice,
+    /// When a seed search stops on its own (Settings' "Stop the search at"); a change applies to the next search.
+    #[serde(default)]
+    pub search_stop: SearchStop,
+}
+
+/// When a seed search stops on its own: at this many fights that fit, or never (only Stop ends it then). The best
+/// fights that do not fit are kept as before, whatever the choice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SearchStop {
+    /// 200 fits (the stop before 1.13).
+    Fits200,
+    /// 1,000 fits, the default.
+    #[default]
+    Fits1000,
+    /// 5,000 fits.
+    Fits5000,
+    /// No limit.
+    Never,
+}
+
+impl SearchStop {
+    /// All of them, in the order Settings shows them.
+    pub const ALL: [SearchStop; 4] = [
+        SearchStop::Fits200,
+        SearchStop::Fits1000,
+        SearchStop::Fits5000,
+        SearchStop::Never,
+    ];
+
+    /// How many fits end the search; `None` for no limit.
+    pub fn fits(self) -> Option<usize> {
+        match self {
+            SearchStop::Fits200 => Some(200),
+            SearchStop::Fits1000 => Some(1_000),
+            SearchStop::Fits5000 => Some(5_000),
+            SearchStop::Never => None,
+        }
+    }
+
+    /// The name the settings file keeps it by: "200", "1000", "5000" or "none".
+    pub fn name(self) -> &'static str {
+        match self {
+            SearchStop::Fits200 => "200",
+            SearchStop::Fits1000 => "1000",
+            SearchStop::Fits5000 => "5000",
+            SearchStop::Never => "none",
+        }
+    }
+
+    /// The choice a settings file names; `None` for any other text.
+    pub fn from_name(name: &str) -> Option<SearchStop> {
+        SearchStop::ALL.into_iter().find(|c| c.name() == name)
+    }
+
+    /// What Settings calls it.
+    pub fn label(self) -> &'static str {
+        match self {
+            SearchStop::Fits200 => "200 fits",
+            SearchStop::Fits1000 => "1,000 fits",
+            SearchStop::Fits5000 => "5,000 fits",
+            SearchStop::Never => "No limit",
+        }
+    }
 }
 
 /// How a video is encoded (plan M6, decision D4): the series' own setting, or one that makes the video sooner and

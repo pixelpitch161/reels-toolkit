@@ -204,7 +204,7 @@ fn chosen(a: &Args) -> Result<Vec<&'static str>, Fail> {
 /// Fights a second on seeds 1 to `--seeds`, record off, on all workers and on one.
 fn fights(a: &Args, ff: &bf_core::fightfile::FightFile, ctx: &Ctx) -> Result<(Value, String), Fail> {
     let cfg = fighters(ff)?;
-    let sheet = BeatSheet::series(cfg);
+    let sheet = BeatSheet::for_fight(cfg, ff.bold());
     let base =
         bf_sim::setup_from(ff, bf_content::roster(), 0).map_err(|e| Fail(format!("{}: {e}.", a.fight.display())))?;
     let setup_for = |seed: u64| Setup { seed, ..base.clone() };

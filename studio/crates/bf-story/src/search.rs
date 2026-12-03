@@ -49,7 +49,7 @@ pub struct Candidate {
 pub struct SearchOpts {
     /// The first seed (the Studio searches from 1; balance owns the seeds from `1 << 40`).
     pub from: u64,
-    /// Stop at the seed whose fight is this many-th fit (the Studio's shortlist is full at 200).
+    /// Stop at the seed whose fight is this many-th fit (the Studio stops at Settings' "Stop the search at").
     pub stop_fits: usize,
     /// Check at most this many seeds; `None`: go on until `stop_fits`, the stop flag, or the last seed there is.
     pub max_seeds: Option<u64>,

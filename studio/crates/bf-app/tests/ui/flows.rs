@@ -53,6 +53,7 @@ impl Temp {
             output_folder: self.0.join("Videos"),
             workers: 2,
             encode: bf_app::model::EncodeChoice::Best,
+            search_stop: bf_app::model::SearchStop::Fits1000,
         }
     }
 }

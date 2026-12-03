@@ -394,7 +394,7 @@ pub fn statistics(pair: &str) {
     let n = list(&doc["seeds"])[1].as_u64().unwrap();
     let ff = fight_file(pair);
     let base = setup_from(&ff, roster(), 0).unwrap_or_else(|e| panic!("{pair}: {e}"));
-    let sheet = BeatSheet::series(base.fighters);
+    let sheet = BeatSheet::for_fight(base.fighters, ff.bold());
     let workers = std::thread::available_parallelism().map_or(3, |w| w.get()).min(3);
     let rs = stats_of(&|seed| Setup { seed, ..base.clone() }, &sheet, 1..n + 1, workers).expect("the fights");
     let py = fight::pooled(&doc["pooled"]);
@@ -415,7 +415,7 @@ pub fn native_render(pair: &str) {
     let mut ff = fight_file(pair);
     ff.seed = None;
     let base = setup_from(&ff, roster(), 0).unwrap_or_else(|e| panic!("{pair}: {e}"));
-    let sheet = BeatSheet::series([fighter(&ff.fighters[0]), fighter(&ff.fighters[1])]);
+    let sheet = BeatSheet::for_fight([fighter(&ff.fighters[0]), fighter(&ff.fighters[1])], ff.bold());
     let opts = SearchOpts {
         from: 1,
         stop_fits: NATIVE_FITS,

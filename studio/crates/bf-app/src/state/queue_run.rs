@@ -202,6 +202,12 @@ impl AppState {
                 self.vm.settings.encode = choice;
                 fx.push(Effect::SaveSettings(self.vm.settings.clone()));
             }
+            // A search already running keeps the stop it started with; the next one takes this.
+            Action::SetSearchStop(stop) if stop != self.vm.settings.search_stop => {
+                self.vm.settings.search_stop = stop;
+                fx.push(Effect::SaveSettings(self.vm.settings.clone()));
+                fx.push(Effect::Send(Command::SetSearchStop(stop.fits())));
+            }
             Action::Dismiss(i) if i < self.vm.notices.len() => {
                 self.vm.notices.remove(i);
             }

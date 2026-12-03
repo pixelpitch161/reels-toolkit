@@ -10,8 +10,9 @@
 //! workers (at least one) so the preview keeps its frames; `PreviewBusy` and `SetWorkers` are read before each
 //! chunk, so a change takes effect at the next chunk (a chunk is a fraction of a second).
 //!
-//! **How it ends.** `Full` at [`FITS`] fits; `Stopped` on `StopSearch` (within one fight per worker, or once the
-//! cached seeds are fought again, at most `FITS + OTHERS` fights), once `config.search_limit` seeds are checked,
+//! **How it ends.** `Full` at the settings' stop (Settings' "Stop the search at", `Ctx::search_stop`, read when the
+//! search starts; with no limit it never is); `Stopped` on `StopSearch` (within one fight per worker, or once the
+//! cached seeds are fought again), once `config.search_limit` seeds are checked,
 //! or when a fight cannot be fought (with an `Event::Problem` in words); silently when a newer `StartSearch`
 //! replaces it, for another generation or the same one (its late answers are never sent: the new search's worker
 //! waits, up to `STOP_WAIT`, for the old one to finish before it starts). A panic on the worker ends it with the
@@ -24,8 +25,12 @@
 //! sends the list again at its next seed (so only one thread ever sends a running search's lists, in order); once
 //! it has ended, `handle` sends the list from memory itself. For any other generation the answer is an empty, idle
 //! list, as the sample engine's. A list resent at the next seed is built inside `bf_story::search`'s progress
-//! callback, under the story search's own lock: building it takes well under a millisecond (at most `FITS +
-//! OTHERS` rows) and happens once per filter change, so the search's workers wait that long at most, once.
+//! callback, under the story search's own lock: building it takes a few milliseconds at most (one row per fit kept,
+//! plus `OTHERS`) and happens once per filter change, so the search's workers wait that long at most, once.
+//!
+//! **How often the list goes out.** While a search runs, its list is sent after a chunk only when [`SEND_EVERY`] has
+//! passed since the last one (a shortlist with thousands of fits would otherwise be rebuilt many times a second),
+//! and always when the search ends.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -46,8 +51,8 @@ use crate::wording;
 
 /// Seeds a chunk of the search checks.
 pub const CHUNK: u64 = 512;
-/// The shortlist is full at this many fits.
-pub const FITS: usize = 200;
+/// While a search runs, its list is sent at most this often (and always when it ends).
+const SEND_EVERY: Duration = Duration::from_millis(250);
 /// How many fights that do not fit the shortlist keeps (the best of them): the engine's own `KEEP_MISFITS`.
 pub const OTHERS: usize = bf_story::KEEP_MISFITS;
 /// The cache is saved after every this many chunks (and when the search ends).
@@ -172,7 +177,6 @@ fn sound(cached: &CachedShortlist) -> bool {
     seeds.sort_unstable();
     cached.next_seed > 0
         && cached.checked == cached.next_seed - 1
-        && cached.fit_seeds.len() <= FITS
         && cached.other_seeds.len() <= OTHERS
         && seeds.windows(2).all(|w| w[0] != w[1])
         && seeds.iter().all(|&s| s > 0 && s < cached.next_seed)
@@ -460,7 +464,7 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
         Ok(base) => base,
         Err(e) => return me.fail(ctx, unsearchable(&e.field, &ff.fighters)),
     };
-    let sheet = BeatSheet::series(base.fighters);
+    let sheet = BeatSheet::for_fight(base.fighters, ff.bold());
     let key = search_key(&ff);
     let setup_for = |seed: u64| Setup { seed, ..base.clone() };
     {
@@ -469,6 +473,8 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
         m.t_fight = ff.grid().t_fight;
     }
     // where an earlier search of this key got to
+    // the fits that end this search, as Settings had it when it started (no limit: it never fills)
+    let stop = ctx.search_stop().unwrap_or(usize::MAX);
     let earlier = before.and_then(|(memory, _)| {
         let old = lock(&memory);
         (old.key.as_deref() == Some(key.as_str()) && old.next_seed > 1).then(|| (old.candidates.clone(), old.next_seed))
@@ -484,7 +490,7 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
         m.fits = candidates.iter().filter(|c| c.verdict.fits).count();
         m.candidates = candidates;
         m.next_seed = next_seed;
-        m.fits >= FITS
+        m.fits >= stop
     });
     if full {
         return me.finish(ctx, SearchState::Full);
@@ -501,6 +507,7 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
         }
     };
     let mut chunks = 0u64;
+    let mut last_sent: Option<Instant> = None;
     loop {
         let (from, fits) = {
             let m = lock(&me.memory);
@@ -517,7 +524,7 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
         let workers = chunk_workers(ctx.workers(), ctx.preview_busy());
         let opts = SearchOpts {
             from,
-            stop_fits: FITS - fits,
+            stop_fits: stop - fits,
             max_seeds: Some(remaining.min(CHUNK)),
             workers,
         };
@@ -529,7 +536,7 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
             m.fits = m.candidates.iter().filter(|c| c.verdict.fits).count();
             m.next_seed = from + result.checked;
             m.workers = workers;
-            m.fits >= FITS
+            m.fits >= stop
         };
         chunks += 1;
         match result.end {
@@ -543,7 +550,10 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
             let cached = lock(&me.memory).cached();
             _ = save_shortlist(&ctx.config.paths.shortlists(), APP_VERSION, &key, &cached);
         }
-        me.send(ctx);
+        if last_sent.is_none_or(|t| t.elapsed() >= SEND_EVERY) {
+            me.send(ctx);
+            last_sent = Some(Instant::now());
+        }
         #[cfg(test)]
         if me.r#gen == PANICS {
             panic!("on purpose");
@@ -553,7 +563,7 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
 
 /// The candidates of a cached shortlist (one [`sound`] says holds together), fought again on the engine's workers;
 /// None when a fight cannot be fought, or when the search was silenced or the engine is ending meanwhile. A
-/// `StopSearch` does not cut it short (at most `FITS + OTHERS` fights, a fraction of a second on the workers): the
+/// `StopSearch` does not cut it short (one fight per fit kept plus `OTHERS`, a second or so at most): the
 /// stopped list then still holds what was cached.
 fn refight(
     ctx: &Ctx,
@@ -617,12 +627,23 @@ mod tests {
     /// An engine of its own for a test: `workers` threads, storage under `root`, at most `limit` seeds a search.
     /// The waker is returned so the test can wait until every engine thread has ended.
     fn engine_at(root: &Path, workers: usize, limit: Option<u64>) -> (EngineHandle, Waker) {
+        engine_stopping_at(root, workers, limit, Some(200))
+    }
+
+    /// [`engine_at`] whose searches end at `stop` fits (`None`: never).
+    fn engine_stopping_at(
+        root: &Path,
+        workers: usize,
+        limit: Option<u64>,
+        stop: Option<usize>,
+    ) -> (EngineHandle, Waker) {
         let waker: Waker = Arc::new(|| {});
         let config = EngineConfig {
             workers,
             paths: Paths::under(root),
             clip: None,
             search_limit: limit,
+            search_stop: stop,
         };
         (crate::engine::spawn(waker.clone(), config), waker)
     }
@@ -1065,11 +1086,59 @@ mod tests {
         debug_assertions,
         ignore = "slow in debug: cargo test -p bf-app --release --lib engine::"
     )]
+    fn a_search_ends_at_the_settings_stop_and_the_next_takes_a_new_one() {
+        let root = temp_root("stop");
+        let (engine, waker) = engine_stopping_at(&root, 4, None, Some(3));
+        let d = draft();
+        start(&engine, 1, &d, FilterSpec::default());
+        let full = list_of(wait_for(&engine, 120.0, |e| {
+            is_list(e, |l| l.state == SearchState::Full)
+        }));
+        assert_eq!(full.fits_total, 3);
+        // a higher stop, from the next search on: the same fight goes on from where it got to
+        engine.send(Command::SetSearchStop(Some(5)));
+        start(&engine, 2, &d, FilterSpec::default());
+        let full = list_of(wait_for(&engine, 120.0, |e| {
+            is_list(e, |l| l.state == SearchState::Full)
+        }));
+        assert_eq!(full.fits_total, 5);
+        close(engine, waker);
+        std::fs::remove_dir_all(&root).expect("the temp folder");
+    }
+
+    #[test]
+    #[cfg_attr(
+        debug_assertions,
+        ignore = "slow in debug: cargo test -p bf-app --release --lib engine::"
+    )]
+    fn a_cache_with_more_than_200_fit_seeds_is_used() {
+        let d = draft();
+        let key = search_key(&convert::fight_file(&d).expect("a fight file"));
+        let root = temp_root("many-fits");
+        let cache = CachedShortlist {
+            next_seed: 5_001,
+            checked: 5_000,
+            fit_seeds: (1..=201).collect(),
+            other_seeds: vec![],
+        };
+        save_shortlist(&Paths::under(&root).shortlists(), APP_VERSION, &key, &cache).expect("written");
+        let (engine, waker) = engine_stopping_at(&root, 4, None, None);
+        start(&engine, 1, &d, FilterSpec::default());
+        let first = list_of(wait_for(&engine, 60.0, |e| is_list(e, |_| true)));
+        assert_eq!(first.checked, 5_000, "the cache is used, not a fresh chunk");
+        close(engine, waker);
+        std::fs::remove_dir_all(&root).expect("the temp folder");
+    }
+
+    #[test]
+    #[cfg_attr(
+        debug_assertions,
+        ignore = "slow in debug: cargo test -p bf-app --release --lib engine::"
+    )]
     fn an_oversized_or_repeating_cache_is_a_miss() {
         let d = draft();
         let key = search_key(&convert::fight_file(&d).expect("a fight file"));
         let bad = [
-            ("oversized", (1..=FITS as u64 + 1).collect(), vec![], 5_000),
             ("too-many-others", vec![], (1..=OTHERS as u64 + 1).collect(), 5_000),
             ("repeating", vec![3, 3], vec![4], 5_000),
             ("repeating-across", vec![3], vec![3], 5_000),
