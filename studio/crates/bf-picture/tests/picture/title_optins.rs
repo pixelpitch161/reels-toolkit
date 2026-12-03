@@ -309,6 +309,8 @@ fn draw_case(case: &Value, trombone: &Mesh, noise: &Img<u8>) -> (usize, usize, V
 
 #[test]
 fn the_opt_in_cards_are_pythons() {
+    // the kit's cards write the roster names (HORN, not FRENCH HORN)
+    bf_picture::names::draw_kit_names();
     let doc = index();
     assert_eq!(doc["tool"], "title_optins");
     let cases = doc["cases"].as_array().expect("cases");
@@ -416,6 +418,8 @@ fn a_middle_word_that_cannot_fit_is_the_kits_error() {
 
 #[test]
 fn without_opt_ins_the_layout_is_the_plain_cards() {
+    // the kit's cards write the roster names (HORN, not FRENCH HORN)
+    bf_picture::names::draw_kit_names();
     let none = PictureSeeds {
         shard_seed: 271,
         fx_seed: None,
