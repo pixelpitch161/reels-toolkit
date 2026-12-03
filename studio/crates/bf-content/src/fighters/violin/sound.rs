@@ -249,6 +249,12 @@ impl Sound for ViolinSound {
         1.4
     }
 
+    /// Its written notes sit 2.5 dB over the usual place: its plucked run, its shiver and its darts stood 5 to 6 dB
+    /// over the written part at the usual one, more than they stood over its notes in 1.10.0.
+    fn written_gain(&self) -> f64 {
+        0.48
+    }
+
     fn send(&self) -> f64 {
         0.34
     }
