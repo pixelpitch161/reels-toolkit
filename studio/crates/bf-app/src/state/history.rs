@@ -47,6 +47,7 @@ mod tests {
             output_folder: "Videos".into(),
             workers: 1,
             encode: crate::model::EncodeChoice::Best,
+            search_stop: crate::model::SearchStop::Fits1000,
         };
         let (mut s, _) = AppState::new(settings, Queue::new(), Vec::new(), 1);
         s.vm.history = crate::store::history::starter();

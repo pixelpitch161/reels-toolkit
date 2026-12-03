@@ -12,6 +12,7 @@ fn settings() -> Settings {
         output_folder: PathBuf::from("Videos").join("BALLFIGHT"),
         workers: 7,
         encode: crate::model::EncodeChoice::Best,
+        search_stop: crate::model::SearchStop::Fits1000,
     }
 }
 

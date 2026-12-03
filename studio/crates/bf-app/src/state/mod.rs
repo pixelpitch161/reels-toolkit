@@ -25,7 +25,7 @@ use crate::model::roster::{BASS_ROLE, PairMusic, Roster, RosterEntry, ThemeEntry
 use crate::model::shortlist::{FilterSpec, SearchState, Shortlist};
 use crate::model::story::StoryView;
 use crate::model::take::{Frame, MusicView, PlayerCmd, SoundState, TransportAction, TransportView};
-use crate::model::{EncodeChoice, Gen, JobId, Notice, Platform, Settings, Step, TakeId, View};
+use crate::model::{EncodeChoice, Gen, JobId, Notice, Platform, SearchStop, Settings, Step, TakeId, View};
 use crate::seam::upkeep::{SampleUpkeep, Upkeep};
 use crate::seam::{Command, Event};
 use crate::update::UpdateView;
@@ -436,6 +436,8 @@ pub enum Action {
     Dismiss(usize),
     /// Settings' "Video encoding": applies to the next video that starts.
     SetEncode(EncodeChoice),
+    /// Settings' "Stop the search at": saved, and the engine told for the next search.
+    SetSearchStop(SearchStop),
     /// A request for the upkeep seam ("Look again", "Build version {v}", "Restart now", "Remove the app", ...),
     /// unless the rules of `upkeep.rs` refuse it.
     Upkeep(Request),
@@ -686,6 +688,7 @@ impl AppState {
             a @ Action::SetWorkers(_) => self.queue_action(a, &mut fx),
             a @ Action::Dismiss(_) => self.queue_action(a, &mut fx),
             a @ Action::SetEncode(_) => self.queue_action(a, &mut fx),
+            a @ Action::SetSearchStop(_) => self.queue_action(a, &mut fx),
             // Updates, the guide and removal (`upkeep.rs`).
             Action::Upkeep(r) => self.upkeep_request(r),
             Action::AskRemove => self.ask_remove(),

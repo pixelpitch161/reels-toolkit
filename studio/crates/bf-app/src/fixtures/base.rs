@@ -17,6 +17,7 @@ pub fn vm() -> ViewModel {
         output_folder: PathBuf::from("Videos").join("BALLFIGHT"),
         workers: 7,
         encode: crate::model::EncodeChoice::Best,
+        search_stop: crate::model::SearchStop::Fits1000,
     };
     let (mut state, _) = AppState::new(settings, Queue::new(), Vec::new(), 8);
     state.apply(Event::Roster(sample::roster()));

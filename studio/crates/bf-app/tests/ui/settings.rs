@@ -28,10 +28,11 @@ const WORKERS_NOTE: &str = "One core stays free for the preview. This PC has 8 c
 const REMOVE: &str = "Remove BALLFIGHT Studio from this PC";
 
 /// The rows' labels, top to bottom.
-const ROWS: [&str; 9] = [
+const ROWS: [&str; 10] = [
     "Output folder",
     "Worker threads",
     "Video encoding",
+    "Stop the search at",
     "Video encoder",
     "Version",
     "Updates",
