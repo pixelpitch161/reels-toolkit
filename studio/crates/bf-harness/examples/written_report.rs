@@ -18,7 +18,7 @@ use bf_core::fightfile::FightFile;
 use bf_core::recording::Recording;
 use bf_core::show::Show;
 use bf_sound::SRF;
-use bf_sound::music::player::note_level;
+use bf_sound::music::player::sounded;
 use bf_sound::music::written::{NoteKind, WrittenNote};
 
 fn db(x: f64) -> f64 {
@@ -152,11 +152,10 @@ fn main() {
         // each note's level as the player plays it: the held part of the note, its way's factor, its `db`
         let mut levels: Vec<(f64, &WrittenNote)> = Vec::new();
         for n in notes {
-            let full = ctx.note_played(pp, &n.play, n.cap).expect("the note");
+            let (full, f) = sounded(ctx, pp, &n.play, n.cap).expect("the note");
             let held = ((n.play.dur.max(0.06)) * SRF) as usize;
             let x = &full[..full.len().min(held)];
             let rms = (x.iter().map(|v| v * v).sum::<f64>() / x.len().max(1) as f64).sqrt();
-            let f = note_level(ctx, pp, &n.play, &full).expect("the level");
             levels.push((db(rms * f) + n.db, n));
         }
         let mut plain: Vec<f64> = levels
