@@ -1,0 +1,30 @@
+//! Composer 2, stage 2 (the winds): the rest of the brass, the flutes and the reeds are written by the new composer
+//! under the Composed arrangement. Each one's fight here is simulated, built whole and held to the rules of the
+//! pilot (`written/mod.rs`).
+
+mod written;
+
+written::fights! {
+    cornet: "CORNET" v "CLARINET",
+    flugelhorn: "FLUGELHORN" v "CLARINET",
+    horn: "HORN" v "CLARINET",
+    mellophone: "MELLOPHONE" v "CLARINET",
+    trombone: "TROMBONE" v "TRUMPET",
+    baritone_horn: "BARITONE HORN" v "TRUMPET",
+    euphonium: "EUPHONIUM" v "CLARINET",
+    sousaphone: "SOUSAPHONE" v "TRUMPET",
+    ophicleide: "OPHICLEIDE" v "CLARINET",
+    flute: "FLUTE" v "TROMBONE",
+    piccolo: "PICCOLO" v "TUBA",
+    soprano_sax: "SOPRANO SAX" v "TROMBONE",
+    alto_sax: "ALTO SAX" v "TRUMPET",
+    tenor_sax: "TENOR SAX" v "TRUMPET",
+    bari_sax: "BARI SAX" v "CLARINET",
+    bass_sax: "BASS SAX" v "CLARINET",
+    oboe: "OBOE" v "TROMBONE",
+    bassoon: "BASSOON" v "TRUMPET",
+    contrabassoon: "CONTRABASSOON" v "CLARINET",
+    bass_clarinet: "BASS CLARINET" v "TRUMPET",
+    contrabass_clarinet: "CONTRABASS CLARINET" v "FLUTE",
+    bagpipes: "BAGPIPES" v "TROMBONE",
+}

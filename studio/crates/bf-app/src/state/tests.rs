@@ -288,6 +288,42 @@ fn music_settings_keep_the_generation() {
 /// The Band slider, let go of: the level is kept in -6 to +6 dB at the nearest half dB (0 is the usual mix, held as
 /// none), and with a seed chosen it asks for a new take of the same seed, as any music setting does.
 #[test]
+fn a_fighters_tuning_is_kept_in_range_and_asks_for_a_take() {
+    let mut s = ready();
+    let set = |side, level, showy, busy| Action::SetTuning {
+        side,
+        level,
+        showy,
+        busy,
+    };
+    let name = s.vm.draft.fighters[1].clone();
+    s.dispatch(set(1, 2.3, 5, -5));
+    let t = s.vm.tuning(1);
+    assert_eq!(
+        (t.fighter.as_str(), t.level, t.showy, t.busy),
+        (name.as_str(), 2.5, 1, -1)
+    );
+    s.dispatch(set(1, -9.0, 0, 0));
+    assert_eq!(s.vm.tuning(1).level, -6.0);
+    assert_eq!(s.vm.draft.tuning.len(), 1, "one row a fighter");
+    assert!(s.vm.tuning(0).is_usual(), "the other fighter is untouched");
+    s.dispatch(set(1, f64::NAN, 1, 1));
+    assert_eq!(s.vm.tuning(1).level, -6.0, "not a number changes nothing");
+    s.dispatch(set(2, 1.0, 0, 0));
+    assert_eq!(s.vm.draft.tuning.len(), 1, "there is no third corner");
+    s.dispatch(set(1, 0.2, 0, 0));
+    assert!(s.vm.draft.tuning.is_empty(), "the usual tuning is not held");
+    s.dispatch(Action::SelectSeed(18433));
+    let fx = s.dispatch(set(0, 0.0, 1, 0));
+    assert!(matches!(
+        &sent(&fx)[..],
+        [Command::LoadTake { draft, .. }] if draft.seed == Some(18433) && draft.tuning.len() == 1
+    ));
+    let fx = s.dispatch(set(0, 0.0, 1, 0));
+    assert!(sent(&fx).is_empty(), "the same tuning again asks for nothing");
+}
+
+#[test]
 fn the_band_level_is_kept_in_range_and_asks_for_a_take() {
     let mut s = ready();
     let before = s.generation();

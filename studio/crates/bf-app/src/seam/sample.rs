@@ -202,6 +202,7 @@ pub fn roster() -> Roster {
                 color: rgb(hex),
                 available: true,
                 music_feeds_fight: name == "PIANO",
+                written: matches!(name.as_str(), "TRUMPET" | "CLARINET" | "TUBA"),
                 mask: mask(&name),
                 card: Some(card(&name, display)),
                 home: None,

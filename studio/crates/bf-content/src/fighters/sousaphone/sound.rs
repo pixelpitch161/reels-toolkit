@@ -333,6 +333,10 @@ impl SousaphoneSound {
         let nb0 = slot((grid.t_fight / grid.beat).ceil())?;
         let nb1 = slot((ctx.show.t_ko / grid.beat).trunc())?;
         let one = ctx.one_voice(self.name(ctx));
+        // Composer 2: where the composer wrote the sousaphone's part, the player plays the notes it marks time with
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         for nb in nb0..=nb1 {
             let tq = nb as f64 * grid.beat;
             if !marking(tq) {
@@ -357,6 +361,9 @@ impl SousaphoneSound {
         // sound upgrade: under Composed it sounds one note at a time, and its footfalls and bell blasts play the
         // written bass line
         let one = ctx.one_voice(self.name(ctx));
+        // Composer 2: where the composer wrote the sousaphone's part, the player plays its notes; a footfall and
+        // the bell blast keep their thuds, and the special moves their sounds
+        let written = ctx.writes(self.name(ctx));
         let thud = |mix: &mut Mix, dur: f64, f0: f64, f1: f64, seed: f64, tq: f64, g: f64| -> Played {
             let x = synth::thud(dur, f0, f1, noise_seed(H, seed)?);
             mix.place("fx", &Sig::Mono(x), tq, g, 0.0);
@@ -377,6 +384,10 @@ impl SousaphoneSound {
                     if !th.keep(round_half_even(tq / s16), ctx.hp_at(k, t) / 100.0) {
                         continue;
                     }
+                    if written {
+                        thud(mix, 0.12, 90.0, 50.0, t * 13.0, tq, 0.05)?;
+                        continue;
+                    }
                     let on8 = (tq / (2.0 * s16) - round_half_even(tq / (2.0 * s16))).abs() < 1e-6;
                     let (m, dur) = if on8 {
                         (self.step_note(ctx, tq)?, s16 * 1.6)
@@ -394,6 +405,10 @@ impl SousaphoneSound {
                     thud(mix, 0.12, 90.0, 50.0, t * 13.0, tq, 0.05)?;
                 }
                 "blast" => {
+                    if written {
+                        thud(mix, 0.5, 120.0, 45.0, t * 7.0, tq, 0.16)?;
+                        continue;
+                    }
                     // the bell blast: a big blat on the root + its octave
                     let mut r = self.root_of(ctx, tq)?;
                     if ctx.composed_on()
@@ -592,6 +607,10 @@ impl Sound for SousaphoneSound {
 
     /// The fight file's solo: a strutting marching-bass solo, the long notes blatted.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // Composer 2: a written sousaphone's solo is the player's
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         let (lo, hi) = self.register(ctx);
         for (bt, m, d) in ctx.solo(self.name(ctx))? {

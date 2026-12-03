@@ -25,6 +25,7 @@ use bf_sound::mix::{Mix, Sig};
 use bf_sound::music::{MusicCtx, MusicError, OwnNote};
 use bf_sound::synth::{self, FILTER_O, THUD_SEED, clip};
 use bf_sound::traits::{Bed, Played, Sound};
+use bf_sound::voice::engine2::play::Play;
 
 /// The name the part's errors carry.
 const H: &str = "SYNTH";
@@ -209,12 +210,18 @@ impl SynthSound {
     /// `arp_lv(m, lvl, vel)`: an arp note toned like its cables' waveform (sine LV1, square LV2, saw LV3).
     pub fn arp_lv(&self, ctx: &MusicCtx, m: f64, lvl: i64, vel: f64) -> Result<Vec<f64>, MusicError> {
         let x = self.arp_note(ctx, m, vel, 0.12)?;
+        Ok(Self::toned(&x, m, lvl, 0.12))
+    }
+
+    /// The note `x` on `m` toned like the cables' waveform of level `lvl` (sine LV1, square LV2, saw LV3), the
+    /// waveform dying away over `decay` seconds.
+    fn toned(x: &[f64], m: f64, lvl: i64, decay: f64) -> Vec<f64> {
         let n = x.len();
         let f = synth::mtof(m);
         let peak = x.iter().fold(0.0f64, |a, v| if v.abs() > a { v.abs() } else { a });
-        let env: Vec<f64> = synth::expenv(n, 0.12, 0.003).iter().map(|e| peak * e).collect();
-        Ok(if lvl <= 1 {
-            let l = synth::lp(&x, 1100.0, FILTER_O);
+        let env: Vec<f64> = synth::expenv(n, decay, 0.003).iter().map(|e| peak * e).collect();
+        if lvl <= 1 {
+            let l = synth::lp(x, 1100.0, FILTER_O);
             let t = synth::tt(n);
             (0..n)
                 .map(|i| l[i] * 0.8 + dmath::sin(2.0 * dmath::PI * f * t[i]) * env[i] * 0.5)
@@ -225,7 +232,7 @@ impl SynthSound {
         } else {
             let s = synth::lp(&synth::saw(f, n, 0.006, 2), 5000.0, FILTER_O);
             (0..n).map(|i| x[i] * 0.85 + s[i] * env[i] * 0.4).collect()
-        })
+        }
     }
 
     /// The arp of chord `ch`: #31's table, else the chord's tones climbing from E4 (eight of them).
@@ -292,6 +299,17 @@ impl Sound for SynthSound {
         self.arp_note(ctx, m, vel, dur)
     }
 
+    /// A written note carries the waveform of the cables' level at its time, as the arp's notes do: a sine early,
+    /// a square, then a saw, the waveform held for the note's length.
+    fn written_note(&self, ctx: &MusicCtx, play: &Play, cap: f64, t: f64) -> Option<Result<Arc<[f64]>, MusicError>> {
+        let made = || -> Result<Arc<[f64]>, MusicError> {
+            let lvl = self.level(ctx, t.min(ctx.show.t_ko))?;
+            let x = ctx.own_note(self.own(), &ctx.cfg[self.k].pp, play.midi, play.dur, cap, play.vel)?;
+            Ok(Self::toned(&x, play.midi, lvl, play.dur.max(0.12)).into())
+        };
+        Some(made())
+    }
+
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
         let sh = self.shift(ctx)?;
         let bus = self.bus(ctx);
@@ -328,10 +346,20 @@ impl Sound for SynthSound {
             cfg.unlock2.name.as_str(),
             cfg.low.name.as_str(),
         ];
+        // written by the composer: its part plays the pulses' notes and the plugs' accents; the jack's click, the
+        // wave, the cables and the three special moves (SAWTOOTH's cuts with them) stay
+        let written = ctx.writes(name);
+        // its own sounds on fixed notes (SAWTOOTH's sweep, WHITE NOISE's top note) go to the fight's key under
+        // Composed, as its title chord does
+        let sh = if ctx.composed_on() {
+            f64::from(self.shift(ctx)?)
+        } else {
+            0.0
+        };
         // the pulses, by 16th (in slot order)
         let mut by_tick: std::collections::BTreeMap<i64, Vec<&bf_core::event::Event>> = Default::default();
         for e in &ctx.rec.events {
-            if e.kind == "volt" && e.who() == Some(k) && e.t <= t_ko + 0.01 {
+            if e.kind == "volt" && e.who() == Some(k) && e.t <= t_ko + 0.01 && !written {
                 let slot = round_half_even(ctx.q16(e.t) / s16) as i64;
                 by_tick.entry(slot).or_default().push(e);
             }
@@ -384,6 +412,9 @@ impl Sound for SynthSound {
                     match e.s(7) {
                         "plug" => {
                             mix.place("fx", &Sig::Mono(jack_click((t * 31.0) as u64)), t, 0.16, pan);
+                            if written {
+                                continue;
+                            }
                             // Composed: the accent is the line's note at the hit (the line already sits where
                             // the kit's accents do, an octave over the arp); the kit's: the arp's first note, up
                             let m = match self.written(ctx, tq)? {
@@ -395,14 +426,15 @@ impl Sound for SynthSound {
                             mix.place(&bus, &Sig::Mono(sig), tq, 0.22 * ctx.soften(name, m), pan);
                         }
                         "lash" => {
+                            let th = synth::thud(0.2, 160.0, 60.0, (t * 7.0) as u64);
+                            // (under a written part, which rests while the arms lash, the cuts climb the arp)
                             let m = match self.written(ctx, tq)? {
-                                Some(m) => m,
-                                None => arp[e.i(8).rem_euclid(8) as usize] + 12,
+                                Some(m) if !written => m,
+                                _ => arp[e.i(8).rem_euclid(8) as usize] + 12,
                             };
                             let x = self.arp_lv(ctx, f64::from(m), 3, 1.0)?;
                             let sig = self.colour(ctx, &x, t, 1.0, &args)?.0;
                             mix.place(&bus, &Sig::Mono(sig), tq, 0.26 * ctx.soften(name, m), pan);
-                            let th = synth::thud(0.2, 160.0, 60.0, (t * 7.0) as u64);
                             mix.place("fx", &Sig::Mono(th), tq, 0.10, 0.0);
                         }
                         "wave" => {
@@ -441,14 +473,14 @@ impl Sound for SynthSound {
                     } else if name == names[1] {
                         mix.place(
                             &bus,
-                            &Sig::Mono(supersaw_sweep(ctx.show.grid.beat, 53.0, 89.0)),
+                            &Sig::Mono(supersaw_sweep(ctx.show.grid.beat, 53.0 + sh, 89.0 + sh)),
                             tq,
                             0.16,
                             0.0,
                         );
                     } else if name == names[2] {
                         mix.place("fx", &Sig::Mono(noise_blast(1.6)), tq, 0.20, 0.0);
-                        let x = self.arp_note(ctx, 89.0, 1.0, 0.3)?;
+                        let x = self.arp_note(ctx, 89.0 + sh, 1.0, 0.3)?;
                         let sig = self.colour(ctx, &x, t, 2.0, &args)?.0;
                         mix.place(&bus, &Sig::Mono(sig), tq, 0.16, 0.0);
                     }
@@ -490,6 +522,10 @@ impl Sound for SynthSound {
     }
 
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // written by the composer: the player plays the solo
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let beat = ctx.show.grid.beat;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let dur = d * beat * 0.9;

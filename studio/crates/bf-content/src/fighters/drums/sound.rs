@@ -172,6 +172,9 @@ impl Sound for DrumsSound {
         let grid = &ctx.show.grid;
         let (beat, s16) = (grid.beat, grid.s16);
         let cfg = ctx.cfg[k];
+        // written by the composer: its part plays the groove (kick, snare, hats) and the fills on the landed pulses;
+        // DRUM ROLL's snare roll and its crash, CRASH CYMBAL, DOUBLE KICK and the landing's thud stay
+        let written = ctx.writes(self.name(ctx));
         for e in &ctx.rec.events {
             let t = e.t;
             if t > ctx.show.t_ko + 0.01 {
@@ -187,6 +190,9 @@ impl Sound for DrumsSound {
                     let main = e.i(3) != 0;
                     let pos = ((tq / beat).round() as i64).rem_euclid(4);
                     let pan = -0.15;
+                    if main && written {
+                        continue;
+                    }
                     if !main {
                         // DRUM ROLL: the 16th pulses are a snare roll
                         let (sig, g) = self.tone(ctx, &self.drum(ctx, "S", 0.5)?, t, 0.6)?;
@@ -220,7 +226,9 @@ impl Sound for DrumsSound {
                     }
                     // a landed pulse: a tom fill
                     let hp = ctx.hp_at(k, t);
-                    let fill: &[&str] = if hp > 45.0 {
+                    let fill: &[&str] = if written {
+                        &[]
+                    } else if hp > 45.0 {
                         &["T1", "T2", "T3"]
                     } else if hp > 25.0 {
                         &["T3"]

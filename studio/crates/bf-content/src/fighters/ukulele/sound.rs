@@ -20,6 +20,8 @@ use bf_sound::music::{MusicCtx, MusicError, Samples, event_is, event_is_str, noi
 use bf_sound::synth::{self, FILTER_O, WHOOSH_RISE};
 use bf_sound::traits::{Bed, Played, Sound};
 
+use crate::fighters::shared::keyed::{HARMONIC_MINOR, MAJOR, keyed};
+
 /// The name the part's errors carry.
 const H: &str = "UKULELE";
 
@@ -198,7 +200,10 @@ impl Sound for UkuleleSound {
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
         let hits = match ctx.ff.music.title_hits.get(self.name(ctx)) {
             Some(h) => h.clone(),
-            None => vec![69, 72, 76, 81],
+            // the A minor shape, as its episode had it: under Composed the fight's key's own chord
+            None => [69, 72, 76, 81]
+                .map(|m| keyed(ctx, 9, &HARMONIC_MINOR, false, m))
+                .to_vec(),
         };
         let bus = self.bus(ctx);
         let s16 = ctx.show.grid.beat / 4.0;
@@ -245,6 +250,9 @@ impl Sound for UkuleleSound {
             .scale_notes(72, 93, None)
             .map_err(|e| MusicError::new(H, e.to_string()))?;
         let mut n_landed = 0usize;
+        // written by the composer: its part plays the waves' strums and the landed waves' notes; the water, CHUNK,
+        // SPEED STRUM's flourish and UKE-NADO stay
+        let composed = ctx.writes(self.name(ctx));
         let ev = &ctx.rec.events;
         for e in ev {
             let t = e.t;
@@ -252,7 +260,10 @@ impl Sound for UkuleleSound {
                 break;
             }
             let kind = e.kind.as_str();
-            if kind == "surf" && event_is(H, e, 2, k)? {
+            if composed && kind == "surf" && event_is(H, e, 2, k)? {
+                let whoosh = synth::whoosh(0.28, 300.0, 2400.0, WHOOSH_RISE, noise_seed(H, t * 3.0)?);
+                mix.place("fx", &Sig::Mono(whoosh), ctx.q16(t), 0.05, pan);
+            } else if kind == "surf" && event_is(H, e, 2, k)? {
                 let tq = ctx.q16(t);
                 let hp = ctx.hp_at(k, t);
                 let full = self.shape_at(ctx, tq)?;
@@ -299,9 +310,11 @@ impl Sound for UkuleleSound {
                     None => climb[n_landed % climb.len().max(1)],
                 };
                 n_landed += 1;
-                let x = self.note(ctx, f64::from(m), 0.25, 0.6, 1.0)?;
-                let (y, g, _) = self.colour(ctx, &x, t, 0.6, &self.colour_args())?;
-                mix.place(&bus, &Sig::Mono(y), tq, 0.30 * g, pan);
+                if !composed {
+                    let x = self.note(ctx, f64::from(m), 0.25, 0.6, 1.0)?;
+                    let (y, g, _) = self.colour(ctx, &x, t, 0.6, &self.colour_args())?;
+                    mix.place(&bus, &Sig::Mono(y), tq, 0.30 * g, pan);
+                }
                 let surf = event_is_str(H, e, 7, "surf")?;
                 let crash = wave_crash(0.55, noise_seed(H, t * 37.0)?, 1.0)?;
                 mix.place("fx", &Sig::Mono(crash), tq, if surf { 0.13 } else { 0.09 }, -pan);
@@ -396,6 +409,10 @@ impl Sound for UkuleleSound {
 
     /// The fight file's solo: a chord is a strum (up on the off-beats), a number a picked note.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // written by the composer: the player plays the solo
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo_entries(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;
@@ -418,7 +435,8 @@ impl Sound for UkuleleSound {
 
     fn reassemble(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let grid = &ctx.show.grid;
-        let run = [60, 64, 67, 69, 72, 76, 79, 81];
+        // a run up C with its sixth, as its episode had it: under Composed the same steps of the fight's key
+        let run = [60, 64, 67, 69, 72, 76, 79, 81].map(|m| keyed(ctx, 0, &MAJOR, false, m));
         for (j, &m) in run.iter().enumerate() {
             let tj = ctx.q16(grid.t_reassemble + (grid.t_glide - grid.t_reassemble) * j as f64 / run.len() as f64);
             mix.place(

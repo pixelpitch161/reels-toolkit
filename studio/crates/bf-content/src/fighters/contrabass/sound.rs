@@ -382,6 +382,11 @@ impl Sound for ContrabassSound {
             match e.kind.as_str() {
                 "step_land" => {
                     // a footfall = a note of the walking line
+                    if ctx.writes(self.name(ctx)) {
+                        // written by the composer: its part walks the line; the footfall keeps its thud
+                        thud(mix, 0.18, 70.0, 40.0, t * 13.0, tq, 0.07)?;
+                        continue;
+                    }
                     let hp01 = ctx.hp_at(k, t) / 100.0;
                     if !th.keep(round_half_even(tq / s16), hp01) {
                         continue;
@@ -407,8 +412,13 @@ impl Sound for ContrabassSound {
                     thud(mix, 0.18, 70.0, 40.0, t * 13.0, tq, 0.07)?;
                 }
                 "hit" if matches!(e.fields.get(5), Some(bf_core::event::Value::Str(s)) if s == "step") => {
-                    // a landed quake: a ghost slap on top
-                    mix.place(&bus, &self.sig(ctx, How::Slap, None, 0.08, 0.7)?, tq, 0.16, pan);
+                    // a landed quake: a ghost slap on top of the footfall's note
+                    // (written by the composer: its part's own note takes the hit. The footfall's note is not
+                    // under the slap any more, and a slap by itself is a bare click: the owner heard "a weird
+                    // plink every so often", 2026-12-03)
+                    if !ctx.writes(self.name(ctx)) {
+                        mix.place(&bus, &self.sig(ctx, How::Slap, None, 0.08, 0.7)?, tq, 0.16, pan);
+                    }
                 }
                 "slap" => {
                     // SLAP BASS: slap-a-slap
@@ -472,6 +482,10 @@ impl Sound for ContrabassSound {
     /// The fight file's solo: a walking-bass solo, plucked, slapped on the off-beat accents, the long notes bowed;
     /// the octave rings under each plucked or slapped note.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // written by the composer: the player plays the solo
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         let lo = self.register(ctx).0;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {

@@ -7,8 +7,9 @@
 //! 2. a low fighter's bus gets overtones a phone can play ([`lows`], M2), a piercing fighter's loses its sting
 //!    ([`highs`], M3); the winner's solo bus is treated as the winner's;
 //! 3. each fighter is trimmed to stand [`OVER_BAND`] dB over this fight's band to the ear, less the Band slider's
-//!    [`Plan::band_level`], by at most [`TRIM`] dB either way (M1, second layer); the solo bus takes the winner's
-//!    trim;
+//!    [`Plan::band_level`], more its own Volume slider's [`Plan::fighter_levels`] and less half of what its lows
+//!    add on full-range speakers ([`MEET`]), by at most [`TRIM`] dB up and [`TRIM_DOWN`] down (M1, second layer);
+//!    the solo bus takes the winner's trim;
 //! 4. the room ([`room`], F3): each bus sends by the kind of instrument, and the room lies [`room::UNDER`] LU
 //!    under the dry mix;
 //! 5. the fold onto the loop;
@@ -38,7 +39,27 @@ pub mod room;
 /// (2026-11-26). 1 dB was better on some fights and worse on others, so the default is halfway and the Music
 /// screen's Band slider moves it by ear for a fight ([`Plan::band_level`], `music.band_level`).
 pub const OVER_BAND: f64 = 3.0;
+/// How much of a fighter's [`heard::low_lift`] its target gives back. The balance is measured as small speakers
+/// play it, so a low fighter (a tuba) came out 2 to 3 dB over its opponent on headphones; the owner heard the
+/// opponent as "pretty quiet by comparison" and chose to meet in the middle (2026-12-03): half the lift comes off
+/// the low fighter's target, so it stands as far over its opponent on full-range speakers as under it on a phone's.
+pub const MEET: f64 = 0.5;
 pub const TRIM: f64 = 9.0;
+/// The most a render turns a fighter down to reach its place over the band. Turning down brings up no noise, so it
+/// reaches further than [`TRIM`]: a written OCTOBASS stood 14 dB over its band and was left 5 dB over its place by
+/// a 9 dB limit, far over its opponent on full-range speakers (2026-12-03).
+pub const TRIM_DOWN: f64 = 18.0;
+
+/// The most the title card moves the fighters up, and its band down by as much, so that the fighters stand over the
+/// band before FIGHT! as they do after it ([`intro`]), in dB. The band opens louder than it plays under the fight
+/// and a fighter has only its title hit to answer with: a cello and a contrabass sat 6 dB under their band there
+/// and 2 to 3 dB over it in the fight, and the owner heard them as "pretty much inaudible" in the intro (2026-12-03).
+pub const INTRO: f64 = 4.0;
+/// How long before FIGHT! the title card's balance eases back to the fight's, in seconds.
+const INTRO_EASE: f64 = 0.5;
+/// The bus of the fight's effects (whooshes, thuds, the card's own hits): not the band's music, so [`intro`] leaves
+/// it alone.
+const FX: &str = "fx";
 
 /// The shared bus the winner's solo plays on.
 pub const SOLO: &str = "solo";
@@ -90,6 +111,9 @@ pub struct Plan {
     /// How much louder than the default the band plays against the fighters, in dB (the Music screen's Band slider,
     /// `music.band_level`; 0 by default): each fighter stands [`OVER_BAND`] less this over the band.
     pub band_level: f64,
+    /// How much louder than usual each fighter stands in the mix, in dB (the Music screen's Volume sliders,
+    /// `music.tuning`; 0 by default), left corner first: a fighter stands this much further over the band.
+    pub fighter_levels: [f64; 2],
     /// The band's own room (Voice Engine 2, stage 7; the theme's groove holds it), if any.
     pub band_room: Option<BandRoom>,
     /// The band buses' rigs: each bus's amp, own room and width, as a Voice Engine 2 fighter's (stage 7).
@@ -108,6 +132,8 @@ impl Plan {
 pub struct Report {
     /// Each fighter's trim, in dB (0 for a fighter that never sounds in the fight).
     pub trims: [f64; 2],
+    /// How far each fighter's target was lowered to meet full-range listeners halfway ([`MEET`]), in dB.
+    pub meets: [f64; 2],
     /// How far each fighter stood over the band before its trim, in dB.
     pub over_band: [Option<f64>; 2],
     /// How far each fighter was moved after F2 to hold the balance M1 set ([`hold_balance`]), in dB.
@@ -118,6 +144,8 @@ pub struct Report {
     pub pulls: Option<[f64; 2]>,
     /// The part of the room's energy under 200 Hz during the fight, where it was asked for ([`master_detail`]).
     pub room_rumble: Option<f64>,
+    /// How far the title card's fighters were moved up and its band down ([`intro`]), in dB.
+    pub intro: f64,
 }
 
 /// `x` times `g`.
@@ -245,7 +273,7 @@ pub fn master_detail(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool) -> (
     let mut buses = treated(mix, levels, plan);
     let len = buses.values().map(Vec::len).max().unwrap_or(0);
 
-    // M1: each fighter to OVER_BAND (less the Band slider) over this fight's band, by at most TRIM either way.
+    // M1: each fighter to OVER_BAND (less the Band slider) over this fight's band, by at most TRIM up, TRIM_DOWN down.
     let band = band(&buses, plan);
     let over_band = [0, 1].map(|k| {
         buses
@@ -253,7 +281,17 @@ pub fn master_detail(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool) -> (
             .and_then(|x| heard::over_band(x, &band, from, to))
     });
     let target = plan.over_band();
-    let trims = over_band.map(|o| o.map_or(0.0, |o| (target - o).clamp(-TRIM, TRIM)));
+    let meets = [0, 1].map(|k| {
+        buses
+            .get(&plan.parts[k].bus)
+            .and_then(|x| heard::low_lift(x, from, to))
+            .map_or(0.0, |lift| MEET * lift.max(0.0))
+    });
+    let trims = [0, 1].map(|k| {
+        over_band[k].map_or(0.0, |o| {
+            (target + plan.fighter_levels[k] - meets[k] - o).clamp(-TRIM_DOWN, TRIM)
+        })
+    });
     for (k, &trim) in trims.iter().enumerate() {
         let g = heard::gain(trim);
         let solo = (k == plan.winner).then_some(SOLO);
@@ -267,6 +305,7 @@ pub fn master_detail(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool) -> (
         }
     }
     drop(band);
+    let intro = intro(&mut buses, plan, [0, 1].map(|k| over_band[k].map(|o| o + trims[k])));
 
     // F3: what each bus sends to the room. A fighter sends by its kind; the band's buses keep their own sends.
     let mut send = vec![[0.0; 2]; len];
@@ -328,13 +367,57 @@ pub fn master_detail(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool) -> (
         Soundtrack { master: m, stems },
         Report {
             trims,
+            meets,
             over_band,
             held,
             reached,
             room_rumble,
             pulls,
+            intro,
         },
     )
+}
+
+/// The title card's balance: where the fighters stand lower over the band before FIGHT! than in the fight (`stands`,
+/// each fighter's place over the band after its trim), half the difference goes onto the fighters and half comes
+/// off the band's music, by at most [`INTRO`] dB each, easing back over the last [`INTRO_EASE`] seconds before
+/// FIGHT!. One move for both fighters, so they stay as they are to each other. Returns the move, in dB (0 where the
+/// fighters are heard as well as in the fight, or play nothing before it).
+fn intro(buses: &mut BTreeMap<String, Vec<[f64; 2]>>, plan: &Plan, stands: [Option<f64>; 2]) -> f64 {
+    let fight = plan.window.0;
+    let band = band(buses, plan);
+    let short: Vec<f64> = [0, 1]
+        .into_iter()
+        .filter_map(|k| {
+            let now = heard::over_band(buses.get(&plan.parts[k].bus)?, &band, 0.0, fight)?;
+            Some(stands[k]? - now)
+        })
+        .collect();
+    drop(band);
+    if short.is_empty() {
+        return 0.0;
+    }
+    let by = (short.iter().sum::<f64>() / short.len() as f64 / 2.0).clamp(0.0, INTRO);
+    if by < 0.05 {
+        return 0.0;
+    }
+    let (end, ease) = ((fight * SRF) as usize, (INTRO_EASE.min(fight) * SRF) as usize);
+    for (name, x) in buses.iter_mut() {
+        let db = if plan.parts.iter().any(|p| &p.bus == name) {
+            by
+        } else if name == SOLO || name == FX {
+            continue;
+        } else {
+            -by
+        };
+        for (i, f) in x.iter_mut().take(end).enumerate() {
+            let left = (end - i).min(ease) as f64 / ease.max(1) as f64;
+            let g = heard::gain(db * left);
+            f[0] *= g;
+            f[1] *= g;
+        }
+    }
+    by
 }
 
 /// The most [`hold_balance`] moves a fighter by, in dB.
@@ -440,6 +523,7 @@ mod tests {
             bass_room: false,
             band_lows: Vec::new(),
             band_level: 0.0,
+            fighter_levels: [0.0; 2],
             band_room: None,
             band_rigs: Vec::new(),
         };
@@ -448,6 +532,206 @@ mod tests {
         assert_eq!(plan.over_band(), OVER_BAND - 4.0);
         plan.band_level = -2.5;
         assert_eq!(plan.over_band(), OVER_BAND + 2.5);
+    }
+
+    /// The title card: fighters that stand lower over the band before FIGHT! than in the fight come up and the
+    /// band's music comes down by as much, half the difference each and [`INTRO`] dB at most, back to the fight's
+    /// balance at FIGHT!; the effects stay, and fighters that are heard as well as in the fight are left alone.
+    #[test]
+    fn the_title_card_brings_quiet_fighters_up_to_their_place_over_the_band() {
+        let part = |bus: &str| Part {
+            bus: bus.to_string(),
+            saved: None,
+            low: false,
+            piercing: false,
+            space: None,
+        };
+        let plan = Plan {
+            parts: [part("cello"), part("bass")],
+            window: (3.0, 8.0),
+            winner: 0,
+            bass_room: false,
+            band_lows: Vec::new(),
+            band_level: 0.0,
+            fighter_levels: [0.0; 2],
+            band_room: None,
+            band_rigs: Vec::new(),
+        };
+        let mut r = bf_core::rng::Generator::new(5);
+        let mut noise = |level: f64| -> Vec<[f64; 2]> {
+            let mut z = vec![0.0; 8 * 48_000];
+            r.fill_normal(0.0, level, &mut z);
+            z.iter().map(|v| [*v, *v]).collect()
+        };
+        let made: BTreeMap<String, Vec<[f64; 2]>> = [("cello", 0.05), ("bass", 0.05), ("drums", 0.1), (FX, 0.1)]
+            .into_iter()
+            .map(|(bus, level)| (bus.to_string(), noise(level)))
+            .collect();
+        // the fighters stand 6 dB lower before FIGHT! than their place: 3 dB onto them, 3 dB off the band
+        let now = heard::over_band(&made["cello"], &band(&made, &plan), 0.0, 3.0).unwrap();
+        let mut buses = made.clone();
+        let by = intro(&mut buses, &plan, [Some(now + 6.0), Some(now + 6.0)]);
+        assert!((by - 3.0).abs() < 0.3, "{by}");
+        let g = heard::gain(by);
+        for (bus, g) in [("cello", g), ("bass", g), ("drums", 1.0 / g), (FX, 1.0)] {
+            assert!(
+                (buses[bus][48_000][0] - made[bus][48_000][0] * g).abs() < 1e-12,
+                "{bus}"
+            );
+            // back to the fight's balance at FIGHT!, and nothing after it is touched
+            let at = 3 * 48_000 - 1;
+            assert!((buses[bus][at][0] / made[bus][at][0] - 1.0).abs() < 1e-3, "{bus}");
+            assert_eq!(buses[bus][3 * 48_000..], made[bus][3 * 48_000..], "{bus}");
+        }
+        // far under their place: the most it moves
+        let mut buses = made.clone();
+        assert_eq!(intro(&mut buses, &plan, [Some(now + 30.0), None]), INTRO);
+        // heard as well as in the fight, or better: left alone
+        let mut buses = made.clone();
+        assert_eq!(intro(&mut buses, &plan, [Some(now - 2.0), Some(now)]), 0.0);
+        assert_eq!(buses, made);
+        // a fighter that plays nothing before FIGHT! has no place there to hold
+        let mut buses = made.clone();
+        for f in buses.get_mut("cello").unwrap().iter_mut().take(3 * 48_000) {
+            *f = [0.0; 2];
+        }
+        assert_eq!(intro(&mut buses, &plan, [Some(now + 6.0), None]), 0.0);
+    }
+
+    /// A fighter's Volume slider moves its own trim, dB for dB, and leaves the other fighter's where it was.
+    #[test]
+    fn a_fighters_level_moves_its_own_trim() {
+        use crate::mix::Sig;
+        let mut mix = Mix::new(4.0);
+        let mut r = bf_core::rng::Generator::new(11);
+        for (bus, pan) in [("flute", -0.3), ("tuba", 0.3), ("drums", 0.0)] {
+            let mut z = vec![0.0; 3 * 48_000];
+            r.fill_normal(0.0, 0.1, &mut z);
+            mix.place(bus, &Sig::Mono(z), 0.5, 1.0, pan);
+        }
+        let levels = Levels::new();
+        let part = |bus: &str| Part {
+            bus: bus.to_string(),
+            saved: None,
+            low: false,
+            piercing: false,
+            space: None,
+        };
+        let mut plan = Plan {
+            parts: [part("flute"), part("tuba")],
+            window: (0.6, 3.4),
+            winner: 0,
+            bass_room: false,
+            band_lows: Vec::new(),
+            band_level: 0.0,
+            fighter_levels: [0.0; 2],
+            band_room: None,
+            band_rigs: Vec::new(),
+        };
+        let usual = master(&mix, &levels, &plan).1.trims;
+        plan.fighter_levels = [1.5, -2.5];
+        let tuned = master(&mix, &levels, &plan).1.trims;
+        assert!((tuned[0] - usual[0] - 1.5).abs() < 1e-9, "{usual:?} then {tuned:?}");
+        assert!((tuned[1] - usual[1] + 2.5).abs() < 1e-9, "{usual:?} then {tuned:?}");
+        plan.fighter_levels = [0.0, -2.5];
+        assert_eq!(
+            master(&mix, &levels, &plan).1.trims[0],
+            usual[0],
+            "the other fighter stays"
+        );
+    }
+
+    /// A low fighter's target gives back half of what its lows add on full-range speakers; a fighter with no lows
+    /// keeps its target.
+    #[test]
+    fn a_low_fighter_meets_full_range_listeners_halfway() {
+        use crate::mix::Sig;
+        let mut mix = Mix::new(4.0);
+        let tone = |hz: f64, g: f64| -> Vec<f64> {
+            (0..3 * 48_000)
+                .map(|i| g * bf_core::dmath::sin(std::f64::consts::TAU * hz * i as f64 / 48_000.0))
+                .collect()
+        };
+        // a "tuba": a low note with an overtone a small speaker plays; a "flute": the overtone's range alone
+        let low: Vec<f64> = tone(90.0, 0.3)
+            .iter()
+            .zip(tone(450.0, 0.1))
+            .map(|(a, b)| a + b)
+            .collect();
+        mix.place("tuba", &Sig::Mono(low), 0.5, 1.0, 0.0);
+        mix.place("flute", &Sig::Mono(tone(900.0, 0.1)), 0.5, 1.0, 0.0);
+        let mut r = bf_core::rng::Generator::new(3);
+        let mut z = vec![0.0; 3 * 48_000];
+        r.fill_normal(0.0, 0.05, &mut z);
+        mix.place("drums", &Sig::Mono(z), 0.5, 1.0, 0.0);
+        let part = |bus: &str| Part {
+            bus: bus.to_string(),
+            saved: None,
+            low: false,
+            piercing: false,
+            space: None,
+        };
+        let plan = Plan {
+            parts: [part("flute"), part("tuba")],
+            window: (0.6, 3.4),
+            winner: 0,
+            bass_room: false,
+            band_lows: Vec::new(),
+            band_level: 0.0,
+            fighter_levels: [0.0; 2],
+            band_room: None,
+            band_rigs: Vec::new(),
+        };
+        let report = master(&mix, &Levels::new(), &plan).1;
+        assert!(report.meets[0].abs() < 0.1, "the flute: {:?}", report.meets);
+        assert!(report.meets[1] > 1.0, "the tuba: {:?}", report.meets);
+        for k in 0..2 {
+            let stands = report.over_band[k].unwrap() + report.trims[k];
+            assert!(report.trims[k].abs() < TRIM, "{report:?}");
+            assert!((stands - (OVER_BAND - report.meets[k])).abs() < 1e-9, "{report:?}");
+        }
+    }
+
+    /// A fighter far over its band is turned all the way down to its place; one far under it comes up by [`TRIM`]
+    /// at the most.
+    #[test]
+    fn a_fighter_is_turned_down_further_than_it_is_turned_up() {
+        use crate::mix::Sig;
+        let mut mix = Mix::new(4.0);
+        let tone = |hz: f64, g: f64| -> Vec<f64> {
+            (0..3 * 48_000)
+                .map(|i| g * bf_core::dmath::sin(std::f64::consts::TAU * hz * i as f64 / 48_000.0))
+                .collect()
+        };
+        mix.place("loud", &Sig::Mono(tone(900.0, 0.5)), 0.5, 1.0, 0.0);
+        mix.place("faint", &Sig::Mono(tone(700.0, 0.004)), 0.5, 1.0, 0.0);
+        let mut r = bf_core::rng::Generator::new(3);
+        let mut z = vec![0.0; 3 * 48_000];
+        r.fill_normal(0.0, 0.05, &mut z);
+        mix.place("drums", &Sig::Mono(z), 0.5, 1.0, 0.0);
+        let part = |bus: &str| Part {
+            bus: bus.to_string(),
+            saved: None,
+            low: false,
+            piercing: false,
+            space: None,
+        };
+        let plan = Plan {
+            parts: [part("loud"), part("faint")],
+            window: (0.6, 3.4),
+            winner: 0,
+            bass_room: false,
+            band_lows: Vec::new(),
+            band_level: 0.0,
+            fighter_levels: [0.0; 2],
+            band_room: None,
+            band_rigs: Vec::new(),
+        };
+        let report = master(&mix, &Levels::new(), &plan).1;
+        assert!(report.trims[0] < -TRIM && report.trims[0] > -TRIM_DOWN, "{report:?}");
+        let stands = report.over_band[0].unwrap() + report.trims[0];
+        assert!((stands - (OVER_BAND - report.meets[0])).abs() < 1e-9, "{report:?}");
+        assert_eq!(report.trims[1], TRIM, "{report:?}");
     }
 
     /// A fighter with no space comes out of `treated` as before (its gain only); one with a space is widened, its
@@ -480,6 +764,7 @@ mod tests {
             bass_room: false,
             band_lows: Vec::new(),
             band_level: 0.0,
+            fighter_levels: [0.0; 2],
             band_room: None,
             band_rigs: Vec::new(),
         };
@@ -558,6 +843,7 @@ mod tests {
             bass_room: false,
             band_lows: Vec::new(),
             band_level: 0.0,
+            fighter_levels: [0.0; 2],
             band_room: None,
             band_rigs: Vec::new(),
         };

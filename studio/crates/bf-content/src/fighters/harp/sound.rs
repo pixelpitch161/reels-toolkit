@@ -170,6 +170,9 @@ impl Sound for HarpSound {
         let (beat, s16) = (grid.beat, grid.s16);
         let cfg = ctx.cfg[k];
         let name = self.name(ctx);
+        // written by the composer: its part plays the strings' arpeggios and the crossings' notes; the snap of a
+        // crossing, PLUCK's darts, ANGEL WINGS and 47 STRINGS stay
+        let written = ctx.writes(name);
         for e in &ctx.rec.events {
             let t = e.t;
             if t > ctx.show.t_ko + 0.01 {
@@ -181,6 +184,7 @@ impl Sound for HarpSound {
             let tq = ctx.q16(t);
             let ch = ctx.harmony.chord_at(tq);
             match e.kind.as_str() {
+                "string" if written => {}
                 "string" => {
                     // a new string = a rising arpeggio over two beats
                     let hp = ctx.hp_at(k, t) / 100.0;
@@ -229,9 +233,13 @@ impl Sound for HarpSound {
                         // (Composed: the line's note, and the snap an octave over it)
                         let hi = self.tones(ctx, ch, 67, 88)?;
                         let m = self.line(ctx, tq, hi[sub % hi.len()])?;
-                        let x = self.harp(ctx, m, 1.0, 1.2)?;
-                        let (sig, g, _) = self.tone(ctx, &x, t, 1.0)?;
-                        mix.place(&bus, &Sig::Mono(sig), tq, 0.34 * g * ctx.soften(name, m), pan);
+                        if !written {
+                            let x = self.harp(ctx, m, 1.0, 1.2)?;
+                            let (sig, g, _) = self.tone(ctx, &x, t, 1.0)?;
+                            mix.place(&bus, &Sig::Mono(sig), tq, 0.34 * g * ctx.soften(name, m), pan);
+                        }
+                        // (written: the snap rings over the written note that sounds there)
+                        let m = ctx.written_at(name, tq).unwrap_or(m);
                         mix.place(&bus, &Sig::Mono(snap(f64::from(m + 12), 0.25)), tq, 0.05, pan);
                     } else if event_is_str(H, e, 7, "key")? {
                         // a PLUCK dart lands
@@ -327,6 +335,10 @@ impl Sound for HarpSound {
 
     /// Its solo, note by note; it stops at the reassembly.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // written by the composer: the player plays the solo
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, _d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

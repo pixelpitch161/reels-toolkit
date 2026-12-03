@@ -529,8 +529,14 @@ impl Sound for BassDrumSound {
             .map(|s| (s.t0, s.t_end))
             .chain(drolls.iter().copied())
             .collect();
-        self.kick(ctx, mix, &busy)?;
-        self.rolls(ctx, mix, &segs, &drolls)?;
+        // written by the composer: its part plays the beat and the strokes between; the BOOMs, DRUM ROLL's thunder,
+        // HEARTBEAT and the cannons stay
+        if ctx.writes(self.name(ctx)) {
+            self.rolls(ctx, mix, &[], &drolls)?;
+        } else {
+            self.kick(ctx, mix, &busy)?;
+            self.rolls(ctx, mix, &segs, &drolls)?;
+        }
         self.events(ctx, bed, mix, &state::cannons(ev, self.k))
     }
 
@@ -576,6 +582,10 @@ impl Sound for BassDrumSound {
 
     /// The config's solo as a bass-drum cadence: under MIDI 24 a roll on MIDI + 24; a note of a beat or more booms.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // written by the composer: the player plays the solo
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         let (lo, hi) = self.register(ctx);
         for (bt, m, d) in ctx.solo(self.name(ctx))? {

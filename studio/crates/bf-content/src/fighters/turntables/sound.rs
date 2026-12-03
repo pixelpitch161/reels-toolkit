@@ -14,6 +14,7 @@
 //! from the series' streams: each has its own seeded generator.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use bf_core::dmath::{self, PI};
 use bf_core::event::Event;
@@ -25,6 +26,9 @@ use bf_sound::mix::{Mix, Sig};
 use bf_sound::music::{MusicCtx, MusicError, OwnNote, Samples, event_is_str, event_number, noise_seed};
 use bf_sound::synth::{self, clip, noise};
 use bf_sound::traits::{Bed, Played, Sound};
+use bf_sound::voice::engine2::play::Play;
+
+use crate::fighters::shared::keyed::{HARMONIC_MINOR, keyed};
 
 /// The name the part's errors carry.
 const H: &str = "TURNTABLES";
@@ -188,10 +192,18 @@ fn np_minimum(a: f64, b: f64) -> f64 {
 /// `_stab_src()`: the 'record' under the needle: a chopped F-minor synth-brass stab, then a held tail (long enough to
 /// backspin), normalised.
 pub fn src() -> Vec<f64> {
+    src_of(RECORD.map(f64::from))
+}
+
+/// The record's stab chord as #31 pressed it: F minor.
+const RECORD: [i32; 5] = [53, 56, 60, 65, 68];
+
+/// The record with the stab on the notes `chord`.
+fn src_of(chord: [f64; 5]) -> Vec<f64> {
     let n = (2.4 * SRF) as usize;
     let t = synth::tt(n);
     let mut x = vec![0.0; n];
-    for m in [53.0, 56.0, 60.0, 65.0, 68.0] {
+    for m in chord {
         for (o, s) in x.iter_mut().zip(synth::saw(synth::mtof(m), n, 0.004, 3)) {
             *o += s;
         }
@@ -384,6 +396,17 @@ impl TurntablesSound {
 
     /// `stab(m, vel, dur)`: an organ stab in the decks' voice, `note(pp, m, dur, 0.4, vel)`: #31's own note helper
     /// (its `_fit` fades the end over 30 ms, the kit's over 40 ms; its own cache and level match).
+    /// The record under the needle for this fight: #31's F-minor stab under Classic, the same chord in the fight's
+    /// key under Composed (a scratch of a chord in another key is a wrong chord).
+    fn record(&self, ctx: &MusicCtx) -> Vec<f64> {
+        src_of(RECORD.map(|m| f64::from(Self::home(ctx, m))))
+    }
+
+    /// A note of #31's F minor where this fight has it: as written under Classic, in the fight's key under Composed.
+    fn home(ctx: &MusicCtx, m: i32) -> i32 {
+        keyed(ctx, 5, &HARMONIC_MINOR, false, m)
+    }
+
     fn stab(&self, ctx: &MusicCtx, m: i32, vel: f64, dur: f64) -> Samples {
         let pp = ctx.cfg[self.k].pp.as_str();
         let own = OwnNote {
@@ -411,17 +434,35 @@ impl Sound for TurntablesSound {
     /// The DJ's blast: a scratch flare over an organ-stab chord.
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
         let bus = self.bus(ctx);
-        mix.place(&bus, &mono(scratch(&src(), Kind::Flare, 0.4, 11)), t, 0.40, -0.2);
+        mix.place(
+            &bus,
+            &mono(scratch(&self.record(ctx), Kind::Flare, 0.4, 11)),
+            t,
+            0.40,
+            -0.2,
+        );
         for m in [53, 60, 65, 68] {
-            mix.place(&bus, &mono(self.stab(ctx, m, 1.0, 0.35)?), t, 0.22, -0.15);
+            mix.place(
+                &bus,
+                &mono(self.stab(ctx, Self::home(ctx, m), 1.0, 0.35)?),
+                t,
+                0.22,
+                -0.15,
+            );
         }
         Ok(())
+    }
+
+    /// A written note is a stab of the decks, as its solo's notes are: short however long the note is written.
+    fn written_note(&self, ctx: &MusicCtx, play: &Play, _cap: f64, _t: f64) -> Option<Result<Arc<[f64]>, MusicError>> {
+        let m = play.midi.round() as i32;
+        Some(self.stab(ctx, m, play.vel, py_min(0.3, play.dur)).map(Arc::from))
     }
 
     /// A chirp on each count.
     fn count_in(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let bus = self.bus(ctx);
-        let src = src();
+        let src = self.record(ctx);
         for (j, (tc, _)) in ctx.show.grid.count.iter().take(3).enumerate() {
             mix.place(&bus, &mono(scratch(&src, Kind::Chirp, 0.22, j as u64)), *tc, 0.30, -0.2);
         }
@@ -432,7 +473,10 @@ impl Sound for TurntablesSound {
         let (k, bus) = (self.k, self.bus(ctx));
         let t_ko = ctx.show.t_ko;
         let grid = &ctx.show.grid;
-        let src = src();
+        let src = self.record(ctx);
+        // written by the composer: its part plays the stabs of the rope slams; the scratches, the thumps, the
+        // slam's thud and tick and the three special moves stay
+        let written = ctx.writes(self.name(ctx));
         let scr = scratches(ctx, k)?;
         let events: &[Event] = &ctx.rec.events;
         // the scratch IS the floor's motion; a thump under each jerk
@@ -480,13 +524,13 @@ impl Sound for TurntablesSound {
                 .ok_or_else(|| MusicError::new(H, format!("the chord {ch:?} has no tone from C4 to G5")))?;
             let pan = clip(event_number(H, e, 5)? / 3.5, -0.6, 0.6);
             let (mut g, mut lead) = (1.0, 0.0);
-            for &m in tones.iter().take(3) {
+            for &m in tones.iter().take(if written { 0 } else { 3 }) {
                 let x = self.stab(ctx, m, 0.95, 0.12)?;
                 let (sig, g_, lead_) = self.colour(ctx, &x, e.t, 1.0, &self.colour_args())?;
                 (g, lead) = (g_, lead_);
                 mix.place(&bus, &mono(sig), tq, 0.16 * g, pan);
             }
-            if lead > 0.04 {
+            if lead > 0.04 && !written {
                 // the leader: the root doubled an octave down
                 let x = self.stab(ctx, root - 12, 0.8, 0.12)?;
                 let sig = self.colour(ctx, &x, e.t, 1.0, &self.colour_args())?.0;
@@ -537,7 +581,13 @@ impl Sound for TurntablesSound {
             } else if e.kind == "slam" {
                 mix.place("bass", &mono(sub_drop(1.3, 95.0, 28.0)), t, 0.62, 0.0);
                 mix.place("fx", &mono(synth::thud(0.6, 90.0, 32.0, 7)), t, 0.50, 0.0);
-                mix.place(&bus, &mono(self.stab(ctx, 53, 1.0, 0.3)?), t, 0.24, 0.0);
+                mix.place(
+                    &bus,
+                    &mono(self.stab(ctx, Self::home(ctx, 53), 1.0, 0.3)?),
+                    t,
+                    0.24,
+                    0.0,
+                );
                 mix.place("fx", &mono(synth::crash(1.5)), t, 0.10, 0.0);
             }
         }
@@ -546,7 +596,7 @@ impl Sound for TurntablesSound {
 
     /// The decks run down: a baby scratch, tape-stopped.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
-        let x = scratch(&src(), Kind::Baby, 1.2, 9);
+        let x = scratch(&self.record(ctx), Kind::Baby, 1.2, 9);
         let st: Vec<[f64; 2]> = x.iter().map(|&v| [v, v]).collect();
         let stopped: Vec<f64> = synth::tape_stop(&st, 0.0, 1.0).iter().map(|v| v[0]).collect();
         mix.place(&self.bus(ctx), &mono(stopped), ctx.show.t_hs, 0.3, 0.0);
@@ -557,19 +607,29 @@ impl Sound for TurntablesSound {
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
         mix.place(
             "solo",
-            &mono(scratch(&src(), Kind::Backspin, 0.6, 2)),
+            &mono(scratch(&self.record(ctx), Kind::Backspin, 0.6, 2)),
             tw - 0.6,
             0.30,
             0.0,
         );
         for m in [53, 60, 65, 68] {
-            mix.place("solo", &mono(self.stab(ctx, m, 1.0, 0.4)?), tw, 0.20, 0.0);
+            mix.place(
+                "solo",
+                &mono(self.stab(ctx, Self::home(ctx, m), 1.0, 0.4)?),
+                tw,
+                0.20,
+                0.0,
+            );
         }
         Ok(())
     }
 
     /// A stab a solo note (the fight file's solos hold plain notes).
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // written by the composer: the player plays the solo
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let beat = ctx.show.grid.beat;
         for (bt, m, ln) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * beat;
@@ -587,7 +647,13 @@ impl Sound for TurntablesSound {
         for (j, m) in run.into_iter().enumerate() {
             let at = grid.t_reassemble + (grid.t_glide - grid.t_reassemble) * j as f64 / run.len() as f64;
             let tj = ctx.q16(at);
-            mix.place(&bus, &mono(self.stab(ctx, m - 12, 0.7, 0.12)?), tj, 0.16, 0.0);
+            mix.place(
+                &bus,
+                &mono(self.stab(ctx, Self::home(ctx, m - 12), 0.7, 0.12)?),
+                tj,
+                0.16,
+                0.0,
+            );
         }
         Ok(())
     }

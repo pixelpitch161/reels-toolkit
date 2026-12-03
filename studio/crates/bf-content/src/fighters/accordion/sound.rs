@@ -108,11 +108,18 @@ fn reeds_of(
 
 /// `tear(dur, seed)`: the bellows tearing: a ripping burst of air and every reed sagging out of tune.
 pub fn tear(dur: f64, seed: u64) -> Vec<f64> {
+    tear_in(dur, seed, 0)
+}
+
+/// [`tear`] with its reeds (an A minor chord) moved `by` semitones: under the Composed arrangement the chord that
+/// sags is the fight's key's.
+pub fn tear_in(dur: f64, seed: u64, by: i32) -> Vec<f64> {
     let n = n_of(dur);
     let t = synth::tt(n);
     let rip = synth::bp(&synth::noise(seed, n), 700.0, 6000.0, FILTER_O);
     let mut x = vec![0.0; n];
     for m in [57.0, 60.0, 64.0, 69.0] {
+        let m = m + f64::from(by);
         let f: Vec<f64> = t
             .iter()
             .map(|&t| synth::mtof(m) * (1.0 - 0.18 * dmath::pow(t / dur, 0.8)))
@@ -279,6 +286,12 @@ impl Sound for AccordionSound {
         1.0
     }
 
+    /// Its written notes sit 3.2 dB under the usual place: POLKA, SQUEEZEBOX and FULL BELLOWS stood 4.5 dB lower
+    /// against the written part at the usual place than against its notes in 1.10.0.
+    fn written_gain(&self) -> f64 {
+        0.25
+    }
+
     fn send(&self) -> f64 {
         0.4
     }
@@ -320,6 +333,9 @@ impl Sound for AccordionSound {
         let (k, bus) = (self.k, self.bus(ctx));
         let t_ko = ctx.show.t_ko;
         let mut main_open = true;
+        // written by the composer: its part plays the bites' oom and pah; the chomp of a landed bite, the squeal
+        // and FULL BELLOWS stay
+        let written = ctx.writes(self.name(ctx));
         for e in &ctx.rec.events {
             let t = e.t;
             if t > t_ko + 0.01 {
@@ -329,6 +345,7 @@ impl Sound for AccordionSound {
                 continue;
             }
             match e.kind.as_str() {
+                "bite" if written => main_open = e.f(3) != 0.0,
                 "bite" => {
                     let t0 = ctx.q16(t);
                     let hp = ctx.hp_at(k, t0) / 100.0;
@@ -374,11 +391,13 @@ impl Sound for AccordionSound {
                         Some(m) => self.line_chord(ctx, tq, m, reeds_left(hp), lead > 0.04)?,
                         None => self.acc_chord(ctx, tq, hp, lead)?,
                     };
-                    let seed = noise_seed(H, tq * 10.0)?;
-                    let x = self.chord(ctx, &vo, 0.16, if landed { 0.95 } else { 0.8 }, false, wz, seed)?;
-                    let (sig, gg, _) = self.tone(ctx, &x, tq, 0.8)?;
-                    let g = if landed { 0.36 } else { 0.24 } * if main_open { 1.0 } else { 0.8 };
-                    mix.place(&bus, &Sig::Mono(sig), tq, g * gg, 0.2);
+                    if !written {
+                        let seed = noise_seed(H, tq * 10.0)?;
+                        let x = self.chord(ctx, &vo, 0.16, if landed { 0.95 } else { 0.8 }, false, wz, seed)?;
+                        let (sig, gg, _) = self.tone(ctx, &x, tq, 0.8)?;
+                        let g = if landed { 0.36 } else { 0.24 } * if main_open { 1.0 } else { 0.8 };
+                        mix.place(&bus, &Sig::Mono(sig), tq, g * gg, 0.2);
+                    }
                     if landed {
                         // the chomp
                         let th = synth::thud(0.22, 220.0, 70.0, noise_seed(H, tq * 13.0)?);
@@ -448,7 +467,9 @@ impl Sound for AccordionSound {
     /// The bellows tear.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let bus = self.bus(ctx);
-        mix.place(&bus, &Sig::Mono(tear(1.4, 23)), ctx.show.t_hs, 0.36, 0.0);
+        // its reeds were written on A: under Composed they stand on the fight's key note
+        let by = crate::fighters::shared::keyed::shift(ctx, 9, false);
+        mix.place(&bus, &Sig::Mono(tear_in(1.4, 23, by)), ctx.show.t_hs, 0.36, 0.0);
         Ok(())
     }
 
@@ -469,6 +490,10 @@ impl Sound for AccordionSound {
     }
 
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // written by the composer: the player plays the solo
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

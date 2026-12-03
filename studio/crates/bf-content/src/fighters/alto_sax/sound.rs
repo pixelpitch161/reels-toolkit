@@ -324,6 +324,9 @@ impl Sound for AltoSaxSound {
         let mine = |e: &bf_core::event::Event| e.who() == Some(k);
         // sound upgrade (M5): under Composed a sax sounds one note at a time, so a new note ends the one before
         let one = ctx.one_voice(self.name(ctx));
+        // Composer 2: where the composer wrote the alto's part, the player plays the notes of its sweeps and its
+        // burns; the special moves keep their sounds
+        let written = ctx.writes(self.name(ctx));
         // hot_spans = [(e[0], e[3]) for e in M.EV if e[1] == 'altissimo' and e[2] == k]
         let mut hot_spans = Vec::new();
         for e in ctx.rec.events.iter().filter(|e| e.kind == "altissimo" && mine(e)) {
@@ -338,7 +341,7 @@ impl Sound for AltoSaxSound {
                 continue;
             }
             match e.kind.as_str() {
-                "spot" => {
+                "spot" if !written => {
                     // the sweep plays the line over the light's run (8ths)
                     let t0 = ctx.q16(event_number(H, e, 8)?);
                     let t1 = event_number(H, e, 9)?;
@@ -361,7 +364,7 @@ impl Sound for AltoSaxSound {
                         mix.note(&bus, &Sig::Mono(sig), tj, gain * g, pan + side, one);
                     }
                 }
-                "burn" => {
+                "burn" if !written => {
                     // each burn: a staccato squeal a chord tone up
                     let tq = ctx.q16(t);
                     let hot = hot_spans.iter().any(|&(a, b)| a <= t && t < b);
@@ -465,6 +468,10 @@ impl Sound for AltoSaxSound {
     }
 
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // Composer 2: a written alto sax's solo is the player's
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

@@ -69,6 +69,9 @@ pub struct RosterEntry {
     pub available: bool,
     /// Its notes are its weapon, so the chord loop and the music seed feed its fights.
     pub music_feeds_fight: bool,
+    /// The composer writes its part under Composed (its instrument has an idiom sheet), so "How showy" and "How
+    /// busy" tune it.
+    pub written: bool,
     /// Its name in pixel letters.
     pub mask: PixelMask,
     pub card: Option<FighterCard>,

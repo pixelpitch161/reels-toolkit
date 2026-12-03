@@ -3,7 +3,7 @@
 //! `cargo run --release -p bf-harness --example lines -- <music seeds, e.g. 1,2,3> <fight.toml>...`
 //!
 //! Each fight is fought once (its first seed of 1 to 12 with a K.O.) and composed for every melody style and every
-//! music seed given, as a render would: `songs` holds each fighter's whole-song line after the harmony pass, 8 notes
+//! music seed given, as a render would: `songs` holds each fighter's whole-song line as the composer wrote it, 8 notes
 //! a bar from bar 0.
 
 use bf_content::{SoundBuild, roster};

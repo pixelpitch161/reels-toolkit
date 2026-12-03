@@ -138,6 +138,10 @@ impl Sound for BassGuitarSound {
             let ch = ctx.harmony.chord_at(tq);
             let ms = self.tones(ctx, ch, 28, 52)?;
             let root = ms[0];
+            if e.kind == "pick" && ctx.writes(self.name(ctx)) {
+                // written by the composer: its part plays the picks' notes
+                continue;
+            }
             if e.kind == "pick" {
                 // PICK TOSS: the root, then the fifth and the octave for the second and third picks
                 let n = event_number(H, e, 3)?.clamp(1.0, 3.0) as usize;
@@ -200,7 +204,9 @@ impl Sound for BassGuitarSound {
         let bus = self.bus(ctx);
         let t_hs = ctx.show.t_hs;
         for j in 0..8 {
-            let x = self.bass(ctx, 52 - 3 * j, 0.1, 0.7, 0.8)?;
+            // written from E: under Composed the slide starts on the fight's key note
+            let top = 52 + crate::fighters::shared::keyed::shift(ctx, 4, false);
+            let x = self.bass(ctx, top - 3 * j, 0.1, 0.7, 0.8)?;
             mix.place(&bus, &Sig::Mono(x), t_hs + 0.07 * f64::from(j), 0.22, 0.0);
         }
         Ok(())
@@ -217,6 +223,10 @@ impl Sound for BassGuitarSound {
 
     /// Its solo, note by note; it stops at the reassembly.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // written by the composer: the player plays the solo
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

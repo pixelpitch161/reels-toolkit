@@ -20,6 +20,15 @@ use bf_sound::music::{
 use bf_sound::synth::{self, THUD_SEED, WHOOSH_RISE, WHOOSH_SEED, clip};
 use bf_sound::traits::{Bed, Played, Sound};
 
+use crate::fighters::shared::keyed::{HARMONIC_MINOR, keyed, shift};
+
+/// A note of the trombone's own sounds (SAD TROMBONE's last note, PEDAL TONE, its endings), which its episode
+/// wrote in E minor: the same step of the fight's key under the Composed arrangement, moved upward, since they
+/// start on the trombone's lowest notes.
+fn own(ctx: &MusicCtx, m: i32) -> i32 {
+    keyed(ctx, 4, &HARMONIC_MINOR, true, m)
+}
+
 /// The name the part's errors carry.
 const H: &str = "TROMBONE";
 
@@ -191,6 +200,10 @@ impl TromboneSound {
     fn line(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
         let k = self.k;
         let (name, bus) = (self.name(ctx), self.bus(ctx));
+        // Composer 2: where the composer wrote the trombone's part, the player plays the notes of its thrusts
+        if ctx.writes(name) {
+            return Ok(());
+        }
         let s16 = ctx.show.grid.s16;
         let riff = self.riff;
         let mut thin = Thinner::new(7.0);
@@ -297,6 +310,12 @@ impl TromboneSound {
             if hit(e, "blade")? {
                 // A landed lance: a big smear up the chord.
                 let tq = ctx.q16(t);
+                if ctx.writes(name) {
+                    // Composer 2: the note is the player's; the lance keeps its thump
+                    let thump = synth::thud(0.22, 150.0, 70.0, noise_seed(H, t * 7.0)?);
+                    mix.place("fx", &Sig::Mono(thump), tq, 0.08, 0.0);
+                    continue;
+                }
                 let ct = ctx
                     .harmony
                     .chord_tones(52, 62, ctx.harmony.chord_at(tq + 0.01))
@@ -326,7 +345,12 @@ impl TromboneSound {
                 let is = |name: &str| event_is_str(H, e, 3, name);
                 if is(&cfg.unlock1.name)? {
                     // SAD TROMBONE: wah wah wah waaah, down to the tonic.
-                    for (j, m) in [55, 54, 53, 52].into_iter().enumerate() {
+                    // the slide keeps its semitones and ends on the fight's key note, the nearest one: it stays low
+                    for (j, m) in [55, 54, 53, 52]
+                        .map(|m| m + shift(ctx, 4, false))
+                        .into_iter()
+                        .enumerate()
+                    {
                         let d = if j < 3 { 0.5 * beat } else { 1.6 * beat };
                         let gl = if j != 0 { 1.0 } else { 0.0 };
                         let mut x = bone(ctx, m, d, 0.9, gl, 0.04, Some(round_nd(d + 0.35, 2)))?;
@@ -341,15 +365,23 @@ impl TromboneSound {
                     mix.place("fx", &Sig::Mono(fall), tq, 0.08, 0.0);
                 } else if is(&cfg.unlock2.name)? {
                     // POWER SLIDE: a long rip up two octaves into the walk.
-                    let x = bone(ctx, 64, 0.45, 1.0, 24.0, 0.32, None)?;
+                    let x = bone(
+                        ctx,
+                        keyed(ctx, 4, &HARMONIC_MINOR, false, 64),
+                        0.45,
+                        1.0,
+                        24.0,
+                        0.32,
+                        None,
+                    )?;
                     let sig = self.tone(ctx, &x, t, 1.0, false)?.0;
                     mix.place(&bus, &Sig::Mono(sig), tq, 0.30, 0.0);
                 } else if is(&cfg.low.name)? {
                     // PEDAL TONE: the pedal E under the hovering bell.
                     let cap = Some(round_nd(2.0 * beat + 0.3, 2));
-                    let pedal = bone(ctx, 28, 2.0 * beat, 1.0, 2.0, 0.1, cap)?;
+                    let pedal = bone(ctx, own(ctx, 28), 2.0 * beat, 1.0, 2.0, 0.1, cap)?;
                     mix.place(&bus, &Sig::Mono(pedal), tq, 0.40, 0.0);
-                    let octave = bone(ctx, 40, 2.0 * beat, 0.9, 0.0, BONE_GL_T, cap)?;
+                    let octave = bone(ctx, own(ctx, 40), 2.0 * beat, 0.9, 0.0, BONE_GL_T, cap)?;
                     mix.place(&bus, &Sig::Mono(octave), tq, 0.30, 0.0);
                     let air = synth::whoosh(2.0 * beat, 150.0, 1800.0, WHOOSH_RISE, WHOOSH_SEED);
                     mix.place("fx", &Sig::Mono(air), tq, 0.10, 0.0);
@@ -366,7 +398,7 @@ impl TromboneSound {
                     0.10,
                     0.0,
                 );
-                let x = bone(ctx, 40, 0.5, 1.0, 0.0, BONE_GL_T, None)?;
+                let x = bone(ctx, own(ctx, 40), 0.5, 1.0, 0.0, BONE_GL_T, None)?;
                 mix.place(&bus, &Sig::Mono(x), ts, 0.36, 0.0);
                 mix.place("drums", &Sig::Mono(synth::crash(1.6)), ts, 0.10, 0.0);
             }
@@ -455,7 +487,7 @@ impl Sound for TromboneSound {
     /// The slide falls apart: a falling wail, clattering tubing.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let t_hs = ctx.show.t_hs;
-        let x = bone(ctx, 52, 0.9, 1.0, 0.0, BONE_GL_T, Some(1.3))?;
+        let x = bone(ctx, own(ctx, 52), 0.9, 1.0, 0.0, BONE_GL_T, Some(1.3))?;
         mix.place(&self.bus(ctx), &Sig::Mono(gliss(&x, -10.0, 0.9)?), t_hs, 0.26, 0.0);
         for (j, m) in [80.0, 75.0, 85.0, 71.0].into_iter().enumerate() {
             let tube = clank(m, 30 + j as u64, CLANK_DUR, &CLANK_DECAYS)?;
@@ -471,10 +503,10 @@ impl Sound for TromboneSound {
     }
 
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
-        let x = bone(ctx, 40, 1.0, 1.0, 0.0, BONE_GL_T, Some(1.5))?;
+        let x = bone(ctx, own(ctx, 40), 1.0, 1.0, 0.0, BONE_GL_T, Some(1.5))?;
         mix.place("solo", &Sig::Mono(x), tw, 0.40, 0.0);
         for (m, g) in [(52, 0.30), (55, 0.24), (59, 0.20)] {
-            let x = bone(ctx, m, 1.0, 1.0, 5.0, 0.12, Some(1.5))?;
+            let x = bone(ctx, own(ctx, m), 1.0, 1.0, 5.0, 0.12, Some(1.5))?;
             mix.place("solo", &Sig::Mono(x), tw, g, 0.0);
         }
         Ok(())
@@ -483,6 +515,10 @@ impl Sound for TromboneSound {
     /// The solo on the slide (each note glides from the last), over its own bass line on the beats that follow
     /// the solo, up to the last bar.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // Composer 2: a written trombone's solo is the player's
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         let (beat, bar) = (grid.beat, grid.bar);
         let name = self.name(ctx);
@@ -534,7 +570,7 @@ impl Sound for TromboneSound {
         let grid = &ctx.show.grid;
         for (j, m) in [40, 45, 47, 52, 55, 59].into_iter().enumerate() {
             let tj = ctx.q16(grid.t_reassemble + (grid.t_glide - grid.t_reassemble) * j as f64 / 6.0);
-            let x = bone(ctx, m, 0.12, 0.7, BONE_GL, BONE_GL_T, None)?;
+            let x = bone(ctx, own(ctx, m), 0.12, 0.7, BONE_GL, BONE_GL_T, None)?;
             mix.place(&bus, &Sig::Mono(x), tj, 0.20, 0.0);
         }
         Ok(())

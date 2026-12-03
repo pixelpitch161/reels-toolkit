@@ -29,6 +29,8 @@ use bf_sound::voice::engine2::play::{Mute, Play};
 
 use crate::fighters::shared::hash::h01;
 
+use crate::fighters::shared::keyed::on_scale;
+
 /// The name the part's errors carry.
 const H: &str = "HORN";
 
@@ -339,6 +341,9 @@ impl Sound for HornSound {
         let cfg = ctx.cfg[k];
         // call id -> (time, midi): the echoes repeat it
         let mut call_note: std::collections::BTreeMap<i64, (f64, i32)> = std::collections::BTreeMap::new();
+        // Composer 2: where the composer wrote the horn's part, the player plays its notes; the echoes repeat the
+        // written note of their call, a landed blast keeps its thump, and the special moves their sounds
+        let written = ctx.writes(&name);
         for e in &ctx.rec.events {
             let t = e.t;
             if t > ctx.show.t_ko + 0.01 {
@@ -350,7 +355,11 @@ impl Sound for HornSound {
                     let (j, call) = (event_int(H, e, 3)?, event_int(H, e, 4)?);
                     let tq = ctx.q16(t);
                     let pan = pan_of(event_number(H, e, 5)?);
-                    if j == 0 {
+                    if j == 0 && written {
+                        if let Some(m) = ctx.written_at(&name, tq) {
+                            call_note.insert(call, (tq, m));
+                        }
+                    } else if j == 0 {
                         // the call: a round, mellow horn note on the beat
                         let m = ctx.line_at(&name, tq)?.ok_or_else(|| rest("its line", tq))?;
                         call_note.insert(call, (tq, m));
@@ -391,6 +400,13 @@ impl Sound for HornSound {
                 "hit" if mine && event_is_str(H, e, 7, "echo")? => {
                     // a blast lands: a brighter stab up the chord
                     let tq = ctx.q16(t);
+                    if written {
+                        let pan = pan_of(event_number(H, e, 5)?);
+                        let thump = synth::thud(0.2, 160.0, 70.0, noise_seed(H, t * 11.0)?);
+                        let g = if event_int(H, e, 8)? == 0 { 0.06 } else { 0.04 };
+                        mix.place("fx", &Sig::Mono(thump), tq, g, pan);
+                        continue;
+                    }
                     let ct = ctx.harmony.chord_tones(65, 79, ctx.harmony.chord_at(tq)).map_err(bad)?;
                     if ct.is_empty() {
                         return Err(MusicError::new(H, "the chord has no tone from F4 to G5"));
@@ -515,7 +531,7 @@ impl Sound for HornSound {
     /// A falling wail over clattering tubing.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let t_hs = ctx.show.t_hs;
-        let x = self.horn(ctx, 69, 0.9, 1.0, Some(1.3))?;
+        let x = self.horn(ctx, on_scale(ctx, 69), 0.9, 1.0, Some(1.3))?;
         let x = gliss(&x, -12.0, 0.9)?;
         // * np.linspace(1, 0.3, len(x))
         let n = x.len();
@@ -545,6 +561,10 @@ impl Sound for HornSound {
 
     /// Its solo (the fight file's): it stops at the reassembly.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // Composer 2: a written horn's solo is the player's
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

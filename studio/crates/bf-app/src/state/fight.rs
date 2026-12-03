@@ -4,7 +4,7 @@
 use super::{AppState, BalanceView, Effect, FightKey, MusicKey, TakeView, idle_shortlist};
 use crate::model::Platform;
 use crate::model::balance::BalanceStats;
-use crate::model::draft::Draft;
+use crate::model::draft::{Draft, FighterTuning};
 use crate::model::shortlist::SearchState;
 use crate::model::take::PlayerCmd;
 use crate::model::{Step, View};
@@ -79,6 +79,7 @@ impl AppState {
             arrangement: d.arrangement.clone(),
             melody_style: d.melody_style.clone(),
             band_level: d.band_level,
+            tuning: d.tuning.clone(),
             pinned: d.pinned.clone(),
         }
     }
@@ -438,6 +439,27 @@ impl AppState {
         let most = bf_core::fightfile::BAND_LEVEL;
         let level = (level.clamp(-most, most) * 2.0).round() / 2.0;
         self.vm.draft.band_level = (level != 0.0).then_some(level);
+    }
+
+    /// The tuning of the fighter on `side`: its level kept in -6 to +6 dB and moved to the nearest half dB, its
+    /// steps kept in -1 to +1. The usual tuning is not held, so a draft without tuning writes no `music.tuning`.
+    pub(super) fn set_tuning(&mut self, side: usize, level: f64, showy: i32, busy: i32) {
+        if side > 1 || !level.is_finite() {
+            return;
+        }
+        let most = bf_core::fightfile::FIGHTER_LEVEL;
+        let steps = bf_core::fightfile::TUNING_STEPS;
+        let name = self.vm.draft.fighters[side].clone();
+        let tuning = FighterTuning {
+            fighter: name.clone(),
+            level: (level.clamp(-most, most) * 2.0).round() / 2.0,
+            showy: showy.clamp(-steps, steps),
+            busy: busy.clamp(-steps, steps),
+        };
+        self.vm.draft.tuning.retain(|t| t.fighter != name);
+        if !tuning.is_usual() {
+            self.vm.draft.tuning.push(tuning);
+        }
     }
 
     /// A new music seed; everything else stays.

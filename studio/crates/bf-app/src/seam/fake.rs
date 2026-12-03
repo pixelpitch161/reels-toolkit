@@ -589,6 +589,7 @@ impl Engine {
             arrangement: None,
             melody_style: None,
             band_level: None,
+            tuning: Vec::new(),
             pinned: None,
             base: None,
         }
@@ -852,6 +853,7 @@ mod tests {
             arrangement: None,
             melody_style: None,
             band_level: None,
+            tuning: Vec::new(),
             pinned: None,
             base: None,
         }

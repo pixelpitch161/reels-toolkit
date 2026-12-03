@@ -27,6 +27,7 @@ use bf_core::recording::Array;
 
 use crate::mix::Mix;
 use crate::music::{ColourArgs, MusicCtx, MusicError};
+use crate::voice::engine2::play::Play;
 
 /// What a hook that plays into the mix returns.
 pub type Played = Result<(), MusicError>;
@@ -135,6 +136,34 @@ pub trait Sound: Send + Sync {
     /// default is `dict(cut0=90, cut_span=520, drive=4.5)`.
     fn colour_args(&self) -> ColourArgs {
         ColourArgs::default()
+    }
+
+    /// Where the player places its written notes (Composer 2): a quarter to its own side. A bass instrument keeps
+    /// to the middle.
+    fn written_pan(&self) -> f64 {
+        if self.k() == 0 { -0.25 } else { 0.25 }
+    }
+
+    /// A written tune note's place on its bus (Composer 2), before the bus's gain: where its ordinary notes sat, so
+    /// its special-move sounds keep their balance with them.
+    fn written_gain(&self) -> f64 {
+        crate::music::player::TUNE_GAIN
+    }
+
+    /// A written note at `t` in the part's own sound, where the fighter's notes are more than its voice's (the
+    /// SYNTH's carry the waveform of its level). `None`, the default: the player plays the note in the fighter's
+    /// voice ([`MusicCtx::note_played`]).
+    ///
+    /// # Errors
+    /// As the part's own notes.
+    fn written_note(
+        &self,
+        _ctx: &MusicCtx,
+        _play: &Play,
+        _cap: f64,
+        _t: f64,
+    ) -> Option<Result<Arc<[f64]>, MusicError>> {
+        None
     }
 
     /// `self.name`: the fighter's name, `M.NAMES[k]`.
@@ -433,6 +462,12 @@ pub trait Bed: Send + Sync {
     /// Default: false.
     fn has_groove(&self) -> bool {
         false
+    }
+
+    /// Where a note written on sixteenth `s16` of the song sounds with the band's swing, in sixteenths: where the
+    /// band's own notes of that sixteenth sound. Straight by default.
+    fn swung(&self, s16: f64) -> f64 {
+        s16
     }
 
     /// `timp(m)`: the pit's timpani stroke on MIDI note `m` at velocity 1, for [`Bed::has_pit`]. Default: an error

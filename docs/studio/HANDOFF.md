@@ -49,9 +49,13 @@ arrangement, switched on the Music screen:
 
 - **Composed**, the default for every new pairing: the theme's layered arrangement follows the fight's story (fills
   at lead changes, a breakdown at a desperation move, everything in for the final exchange, the tape stop at the
-  K.O., the victory section, the build back into frame 0), and each fighter's line and victory solo are written by
-  the composer from its musical personality and the music seed. The Music screen re-rolls the music seed and can
-  keep one fighter's line as it is.
+  K.O., the victory section, the build back into frame 0), and each fighter's part and victory solo are written by
+  Composer 2 (`bf-content/src/composer2/`, below: "Which fighters the composer writes") from the fight, the
+  fighter's idiom sheet, the theme family's style guide and the music seed. The Music screen re-rolls the music
+  seed and can keep one fighter's line as it is; the other's part then keeps clear of that line. The first composer
+  (`compose`, its styles and its harmony pass, the `melodies` survey) was removed on Dec 3, 2026 once every fighter
+  had a sheet: `composer.rs` keeps only the Auto pick of the melody style, which is now a lean of the writer, and a
+  fighter's `personality.rs` is read for its signature motifs alone.
   Since the sound upgrade's stage 2 (Nov 25, 2026) every theme's Composed band plays its own patterns: a `GROOVE`
   beside the theme's `TABLE` (`bf-sound/src/music/groove.rs` explains the step strings), with its swing, its bus
   levels and the buses that get a phone's overtones. **A new theme needs a groove**: `bf-harness/tests/bands.rs`
@@ -62,6 +66,46 @@ arrangement, switched on the Music screen:
   The Music screen's **Band** slider moves it for one fight: `music.band_level`, -6 to +6 dB in half dB (0, the usual
   mix, is not written), each fighter standing `OVER_BAND - band_level` over the band; `ballfight sound --band-level`
   does the same. A louder band lowers the render band check's floor by as much, so its fix never undoes the slider.
+  Each fighter has its own tuning beside it (Dec 3, 2026, Aedan: "the opponent is pretty quiet by comparison" in the
+  tuba fights): `[music.tuning]`, a row a fighter, `level` (the Music screen's **Volume**, -6 to +6 dB added to that
+  fighter's target), `showy` and `busy` (-1, 0 or +1: "How showy" shifts the performer's technique ramp by a third,
+  "How busy" shifts the writer's busyness, both only for a fighter the composer writes). The usual tuning is not
+  written. The balance is measured as a phone plays it (250 Hz high-pass), which left a low fighter 2 to 3 dB over
+  its opponent on full-range speakers; since Dec 3, 2026 (Aedan: "Meet in the middle") half of what a fighter has
+  under 250 Hz comes off its target (`polish::MEET`, `heard::low_lift`), so a tuba stands about 1 dB over on big
+  speakers and about 1.5 dB under on a phone. The Volume slider evens a fight further.
+  Before FIGHT! the master holds the same place (`polish::intro`, since Dec 3, 2026: Aedan heard the fighters as
+  "pretty much inaudible" in the intro): where the fighters stand lower over the band on the title card than in
+  the fight, half the difference goes onto them and half comes off the band's music, 4 dB each at the most.
+  **Which fighters the composer writes** (Composer 2, `bf-content/src/composer2/`): a fighter with an idiom sheet
+  (`composer2/idiom/{brass,flutes,reeds,bowed,plucked,keys,struck,electronic}.rs`: the pilot's TRUMPET, CLARINET
+  and TUBA, since stage 2 every brass, flute and reed fighter, since stage 3 the five bowed strings, since stage 4
+  the plucked strings and the keyboards, which play chords under the other fighter's tune: `Backing::Chords`, a
+  written note of `Kind::Chord` with its other notes in `Note::with`, strummed or rolled by the performer; since
+  stage 5 every fighter but the TARGET DUMMY: the marimba and timpani, the drums (`Backing::Groove(&Kit)`: a
+  written groove under the other fighter's tune and under the drum's own phrases of strokes, `Note::strength` how
+  hard each is struck, `WrittenPart::own_levels` so the player leaves the voice's own balance alone), the SYNTH
+  (`Backing::Arp`) and the TURNTABLES; a part whose written notes are more than its voice's plain note gives them
+  through `Sound::written_note`, as the synth's waveforms and the decks' stabs). A sheet names the tune range, the techniques by level of the ramp, the heavy-hit sound and
+  the fighter kind's own events (`Reads`: its ordinary hits, its light moments, its special moves and how long each
+  one's sound lasts, `sounds` for a move sound that starts on an event of its own, `beats` for one whose length is
+  the music's). Its `sound.rs` skips its
+  ordinary notes and its solo under `ctx.writes(name)` and keeps its effects and special-move sounds.
+  **Style guides** (`composer2/guide.rs`): one `Guide` per theme family (`ALL`, `guide_of(theme)`; a theme without
+  a family is a march) holds the tune's rhythm cells and closes at three levels, the bass line, the chord rhythm,
+  the drum groove (`Beat::{Low, Back, Tick}`, played on each drum's own pieces through `Kit::down`, `back`, `tick`
+  and `leans`), the middle section's chords and the techniques the style leaves out (`left_out`; a heavy hit keeps
+  its own). A new family needs a guide in `ALL` and a line in `tests/composer2_guides.rs`. The player levels a
+  note by up to 18 dB (`player::REACH`); `written_report` lists any note out of its reach.
+  `bf-harness/tests/composer2_winds.rs`, `composer2_strings.rs`, `composer2_chords.rs` and `composer2_struck.rs`
+  simulate one fight per converted fighter, `composer2_guides.rs` one fight per theme family, and hold
+  it to the pilot's rules (`tests/written/mod.rs`); a new fighter needs a sheet, the split and a line in its
+  family's suite. To find a sound someone heard in a fight, `written_report <toml> <bfrec> --notes` lists every note
+  that is not a plain one with its time and how it is played, and `--master` prints how the master set each
+  fighter against the band (its stand before the trim, the trim, what its lows gave back). A fighter's own fixed
+  sounds (a title chord, a stinger, a move's tune) follow the fight's key under Composed through
+  `fighters/shared/keyed.rs`. A note too short to speak at its strength (a
+  grace note on a slow reed) is blown harder by the player (`player::sounded`).
   After changing `OVER_BAND`, write the level table again (`ballfight levels fights/dev/bold_<fighter>.toml ...`,
   one per fighter, `--write crates/bf-content/src/levels_table.rs`).
   Stage 3 (S1) gives fighters a voice toward the real instrument, under Composed only (Classic keeps the ported

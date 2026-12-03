@@ -232,7 +232,8 @@ pub struct BandPlan {
     /// sound fixes end with the loudness target again, and no measured sound check stops the render.
     pub composed: bool,
     /// The heard level a fighter must stay above against the band under Composed, in dB: 0, or as far under it as
-    /// the Band slider brought the band up (`music.band_level`, when it is above 0).
+    /// the Band slider brought the band up (`music.band_level`, when it is above 0) and a fighter's Volume slider
+    /// brought it down (`music.tuning`).
     pub floor: f64,
 }
 
@@ -262,7 +263,8 @@ impl BandPlan {
             sounds: [part(0)?, part(1)?],
             bed_buses,
             composed: ff.music.arrangement == bf_content::themes::COMPOSED,
-            floor: -ff.music.band_level.unwrap_or(0.0).max(0.0),
+            floor: -ff.music.band_level.unwrap_or(0.0).max(0.0)
+                - ff.music.tuning.values().map(|t| -t.level).fold(0.0, f64::max),
         })
     }
 }

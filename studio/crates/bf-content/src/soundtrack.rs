@@ -20,7 +20,7 @@ use bf_sound::master::{Levels, MASTER_CEILING, Soundtrack, master};
 use bf_sound::mix::Mix;
 use bf_sound::music::layers::cues;
 use bf_sound::music::signal::StorySignal;
-use bf_sound::music::{ComposedPart, MusicCtx, MusicError};
+use bf_sound::music::{MusicCtx, MusicError};
 use bf_sound::score::score;
 use bf_sound::traits::{Bed, Sound};
 use bf_sound::voice::Voice;
@@ -29,13 +29,11 @@ use bf_sound::{heard, polish};
 use bf_core::fightfile::is_extra_line;
 use bf_sound::master::BUS;
 
-use crate::composer::{Brief, PER_BAR, compose, harmonise};
 use crate::error::ContentError;
 use crate::fighters;
-use crate::personality::{Role, personality};
 use crate::registry::{name_status, roster};
 use crate::themes::{self, Theme};
-use crate::{composed_parts, levels_table};
+use crate::{composed_parts, composer2, levels_table};
 
 /// The theme a fight file names, or the error that it is none.
 fn theme_of(ff: &FightFile) -> Result<&'static Theme, ContentError> {
@@ -360,6 +358,7 @@ impl<'a> SoundBuild<'a> {
             bass_room: self.ctx.polish.as_ref().is_some_and(|p| p.hand_bass),
             band_lows: self.bed.band_lows().iter().map(|b| b.to_string()).collect(),
             band_level: self.ctx.ff.music.band_level.unwrap_or(0.0),
+            fighter_levels: [0, 1].map(|k| self.ctx.ff.music.tuning.get(&show.names[k]).map_or(0.0, |t| t.level)),
             band_room: self.bed.band_room(),
             band_rigs: self
                 .bed
@@ -419,10 +418,10 @@ pub fn measure_level(rec: &Recording, ff: &FightFile) -> Result<(String, levels_
     }
 }
 
-/// The composed arrangement of `ctx`'s fight under `theme`: the story signal is read from the context, each fighter
-/// that is not pinned (`music.pinned`) and has a personality gets the composer's whole-song line and victory solo
-/// (in its role, else the first its personality takes), and the theme's layered bed listens to the signal's cues
-/// with the music seed. A pinned fighter keeps the fight file's line and solo as written.
+/// The composed arrangement of `ctx`'s fight under `theme`: the story signal is read from the context, the theme's
+/// layered bed listens to the signal's cues with the music seed, and Composer 2 writes the part of every fighter
+/// with an idiom sheet. A pinned fighter (`music.pinned`) keeps the fight file's line and solo as written, and the
+/// written part keeps clear of that line.
 ///
 /// # Errors
 /// The signal cannot be read from the run, or the theme's bed refuses.
@@ -431,69 +430,6 @@ fn compose_into(theme: &Theme, ctx: &mut MusicCtx) -> Result<Box<dyn Bed>, Conte
     let signal = StorySignal::from(ctx)?;
     let seed = ff.music.music_seed;
     let style = composed_parts::style_of(ff.music.melody_style.as_deref());
-    let mut roles: [Option<Role>; 2] = [None, None];
-    let mut registers = [(0, 127); 2];
-    for (k, name) in ctx.show.names.clone().iter().enumerate() {
-        if ff.music.pinned.contains(name) {
-            continue;
-        }
-        let Some(p) = personality(name) else {
-            continue;
-        };
-        let asked = match ff.music.roles.get(name).map(String::as_str) {
-            Some("bass") => Role::Bass,
-            Some("melody") => Role::Melody,
-            _ => Role::Answer,
-        };
-        let role = if p.roles.contains(&asked) {
-            asked
-        } else {
-            p.roles.first().copied().unwrap_or(Role::Melody)
-        };
-        // a piercing instrument writes its line under the top octave of its register (M3)
-        let part = composed_parts::part_note(name);
-        let ceiling = part.piercing.then(|| (part.register.1 - 12).max(part.register.0));
-        let c = compose(p, role, k, &ctx.harmony, &signal, seed, Brief { style, ceiling });
-        roles[k] = Some(role);
-        registers[k] = (part.register.0, ceiling.unwrap_or(part.register.1));
-        ctx.composed.insert(
-            name.clone(),
-            ComposedPart {
-                song: c.song,
-                per_bar: PER_BAR,
-                solo: c.solo,
-            },
-        );
-    }
-    // The harmony pass (C2), where the composer wrote both lines: the melody gives way to a bass, otherwise the
-    // instrument with the lower register does. A pairing with an unpitched fighter has nothing to clash.
-    let pitched = ctx
-        .show
-        .names
-        .iter()
-        .all(|n| !composed_parts::UNPITCHED.contains(&n.as_str()));
-    if let ([Some(r0), Some(r1)], true) = (roles, pitched) {
-        let names = &ctx.show.names;
-        let lower = registers[0].0 + registers[0].1 <= registers[1].0 + registers[1].1;
-        let giver = if r1 == Role::Bass && r0 != Role::Bass {
-            0
-        } else if r0 == Role::Bass && r1 != Role::Bass {
-            1
-        } else {
-            usize::from(!lower)
-        };
-        let scale_pcs: Vec<i32> = ctx
-            .harmony
-            .scale
-            .iter()
-            .map(|s| (ctx.harmony.key_pc + s).rem_euclid(12))
-            .collect();
-        let other = ctx.composed[&names[1 - giver]].song.clone();
-        let register = registers[giver];
-        if let Some(part) = ctx.composed.get_mut(&names[giver]) {
-            harmonise(&mut part.song, &other, &scale_pcs, register);
-        }
-    }
     // What the parts and the master read of the upgrade (sound upgrade, 2026-11-25): Composed only.
     let bass = ctx
         .show
@@ -502,7 +438,10 @@ fn compose_into(theme: &Theme, ctx: &mut MusicCtx) -> Result<Box<dyn Bed>, Conte
         .find(|n| ff.music.roles.get(*n).map(String::as_str) == Some("bass"))
         .cloned();
     ctx.polish = Some(composed_parts::polish(&ctx.show.names, style, bass.as_deref()));
-    theme.bed_with(themes::COMPOSED, &theme.options_of(ff)?, cues(&signal), seed)
+    let bed = theme.bed_with(themes::COMPOSED, &theme.options_of(ff)?, cues(&signal), seed)?;
+    // Composer 2: the fighters it has idiom sheets for get their parts written, in the band's swing
+    composer2::write_score(theme.name, ctx, &|s| bed.swung(s))?;
+    Ok(bed)
 }
 
 /// The kit making the two parts (`kit/music.py`: `SOUNDS = [FIGHTER_MODULES.sound(NAMES[k], M, k) for k in (0,

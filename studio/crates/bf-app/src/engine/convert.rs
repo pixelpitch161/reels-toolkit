@@ -12,7 +12,7 @@
 use bf_core::fightfile::{Captions, FightFile, Music};
 use bf_sound::music::Style;
 
-use crate::model::draft::{CaptionTexts, Draft};
+use crate::model::draft::{CaptionTexts, Draft, FighterTuning};
 use crate::model::roster::{BASS_ROLE, parts_with_bass};
 use crate::wording;
 
@@ -156,7 +156,22 @@ pub(crate) fn build(draft: &Draft) -> Result<FightFile, Unusable> {
         }
         // the Band slider (the usual mix writes nothing)
         ff.music.band_level = draft.band_level.filter(|level| *level != 0.0);
+        // each fighter's tuning (the usual one writes nothing)
+        ff.music.tuning = draft
+            .tuning
+            .iter()
+            .filter(|t| !t.is_usual())
+            .map(|t| {
+                let tuning = bf_core::fightfile::Tuning {
+                    level: t.level,
+                    showy: t.showy,
+                    busy: t.busy,
+                };
+                (t.fighter.clone(), tuning)
+            })
+            .collect();
     }
+    ff.music.tuning.retain(|name, _| draft.fighters.contains(name));
     if let Some(pinned) = &draft.pinned {
         ff.music.pinned = pinned.iter().filter(|p| draft.fighters.contains(p)).cloned().collect();
     } else {
@@ -237,6 +252,18 @@ pub fn draft_of(ff: &FightFile, toml: &str) -> Draft {
                 .to_string(),
         ),
         band_level: ff.music.band_level.filter(|level| *level != 0.0),
+        tuning: ff
+            .music
+            .tuning
+            .iter()
+            .filter(|(_, t)| !t.is_usual())
+            .map(|(name, t)| FighterTuning {
+                fighter: name.clone(),
+                level: t.level,
+                showy: t.showy,
+                busy: t.busy,
+            })
+            .collect(),
         pinned: None,
         base: Some(toml.to_string()),
         fighters,

@@ -16,10 +16,14 @@
 //! - [`older`]: the episode helpers more than one older fighter's look calls (milestone 4, Task 4): the episodes'
 //!   masks and blends (the same code as [`reeds`]'), `annulus_polys`, `dart_quads` and `draw_dart`.
 //!
+//! - [`keyed`]: a fighter's own fixed sounds (title chord, count-in, stinger, the tunes of its moves) moved to the
+//!   fight's key under the Composed arrangement.
+//!
 //! The Pixel Pitch voice blocks several voices share are in `bf_sound::voice::pp` (`brass`, `pluck`, `alto`), and
 //! `scipy.ndimage.gaussian_filter` (TRUMPET) in `bf_picture::ndimage`.
 
 pub mod hash;
+pub mod keyed;
 pub mod older;
 pub mod padded;
 pub mod panels;

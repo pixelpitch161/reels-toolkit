@@ -28,6 +28,8 @@ use bf_sound::traits::{Bed, Played, Sound};
 
 use crate::fighters::shared::hash::h01;
 
+use crate::fighters::shared::keyed::on_scale;
+
 /// The name the part's errors carry.
 const H: &str = "TRUMPET";
 
@@ -298,6 +300,9 @@ impl Sound for TrumpetSound {
         let line = ctx.ff.music.lines.contains_key(name) || (composed && ctx.composed.contains_key(name));
         // under Composed a trumpet sounds one note at a time: a new punch ends the note before it
         let one = ctx.one_voice(name);
+        // Composer 2: where the composer wrote the trumpet's part, the player plays its notes; the punches keep
+        // their valve hiss and thump, and the special moves their sounds
+        let written = ctx.writes(name);
         for e in ev {
             let t = e.t;
             if t > ctx.show.t_ko + 0.01 {
@@ -333,6 +338,17 @@ impl Sound for TrumpetSound {
                 if !landed && hp < 0.5 && h01(&[t, 4.0]) < 0.5 * dmath::pow(1.0 - hp, 1.5) {
                     continue;
                 }
+                let last = i == 2;
+                if written {
+                    let seed = noise_seed(H, t * 50.0)? % 97;
+                    let side = if k == 0 { 1.0 } else { -1.0 };
+                    mix.place("fx", &Sig::Mono(Self::hiss(0.07, seed)), tq, 0.035, pan - 0.05 * side);
+                    if landed {
+                        let thump = synth::thud(if last { 0.32 } else { 0.22 }, 150.0, 60.0, noise_seed(H, t * 9.0)?);
+                        mix.place("fx", &Sig::Mono(thump), tq, if last { 0.16 } else { 0.09 }, -0.8 * pan);
+                    }
+                    continue;
+                }
                 let m = match early {
                     Some(m) => m,
                     // Composed: the line's note of a punch that really sounds (asked for after the thinning, so
@@ -342,7 +358,6 @@ impl Sound for TrumpetSound {
                         None => combo()?,
                     },
                 };
-                let last = i == 2;
                 let vel = if landed { 1.0 } else { 0.7 };
                 let x = self.tpt(ctx, m, if last { 0.2 } else { 0.12 }, vel, None)?;
                 let (sig, g, lead) = self.colour(ctx, &x, t, 0.8, &self.colour_args())?;
@@ -425,19 +440,19 @@ impl Sound for TrumpetSound {
                 } else if is(&cfg.low.name)? {
                     // HIGH C: the charge, the high C swelling open
                     let tc = grid.beat;
-                    let x = Self::swell(&self.tpt(ctx, 84, tc * 0.95, 0.8, Some(tc + 0.1))?, tc);
+                    let x = Self::swell(&self.tpt(ctx, on_scale(ctx, 84), tc * 0.95, 0.8, Some(tc + 0.1))?, tc);
                     mix.place(&bus, &Sig::Mono(self.tone(ctx, &x, t, 1.2)?), tq, 0.26, pan);
                 }
             } else if e.kind == "beam" && event_is(H, e, 2, k)? {
                 // HIGH C fires: the scream with a shake, and the boom
                 let tq = ctx.q16(t);
                 let dur = 1.4;
-                let x = self.tpt(ctx, 84, dur, 1.0, Some(dur + 0.3))?;
+                let x = self.tpt(ctx, on_scale(ctx, 84), dur, 1.0, Some(dur + 0.3))?;
                 mix.place(&bus, &Sig::Mono(self.tone(ctx, &x, t, 1.5)?), tq, 0.32, pan);
                 let mut j = 0;
                 while f64::from(j) * s16 / 2.0 < dur {
                     if j % 2 != 0 {
-                        let x = self.tpt(ctx, 87, 0.05, 0.7, None)?;
+                        let x = self.tpt(ctx, on_scale(ctx, on_scale(ctx, 84) + 3), 0.05, 0.7, None)?;
                         let gain = 0.10 * py_min(1.0, f64::from(j) / 6.0);
                         mix.place(&bus, &Sig::Mono(x), tq + f64::from(j) * s16 / 2.0, gain, pan);
                     }
@@ -487,6 +502,10 @@ impl Sound for TrumpetSound {
 
     /// The fight file's solo, open horn.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // Composer 2: a written trumpet's solo is the player's
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

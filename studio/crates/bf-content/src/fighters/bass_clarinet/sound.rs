@@ -246,6 +246,14 @@ impl BassClarinetSound {
         if anch.is_empty() {
             return Ok(());
         }
+        if ctx.writes(self.name(ctx)) {
+            // written by the composer: its part plays the whirls' notes, each peg keeps its clink
+            for a in anch.iter().take_while(|a| a.t <= t_ko + 0.01) {
+                let clink = clank(84.0, noise_seed(H, a.t * 10.0)?, CLANK_DUR, &CLANK_DECAYS)?;
+                mix.place("fx", &Sig::Mono(clink), ctx.q16(a.t), 0.05, -0.2);
+            }
+            return Ok(());
+        }
         let mut dropped = false;
         // sound upgrade (M5): under Composed a clarinet sounds one note at a time, so a new note ends the one before
         let one = ctx.one_voice(self.name(ctx));
@@ -333,10 +341,12 @@ impl BassClarinetSound {
                 "hit" if event_is(H, e, 2, k)? && event_is_str(H, e, 7, "anchor")? => {
                     // a smash: a slap-tongue pop on the line's pitch
                     let tq = ctx.q16(t);
-                    let pop = self.slap(f64::from(self.line_at(ctx, tq)? + 12), 1.0)?;
-                    let (sig, _, _) = self.col(ctx, &pop, t)?;
-                    let one = ctx.one_voice(self.name(ctx));
-                    mix.note(&bus, &Sig::Mono(sig), tq, 0.40, -0.15, one);
+                    if !ctx.writes(self.name(ctx)) {
+                        let pop = self.slap(f64::from(self.line_at(ctx, tq)? + 12), 1.0)?;
+                        let (sig, _, _) = self.col(ctx, &pop, t)?;
+                        let one = ctx.one_voice(self.name(ctx));
+                        mix.note(&bus, &Sig::Mono(sig), tq, 0.40, -0.15, one);
+                    }
                     let thud = synth::thud(0.3, 150.0, 55.0, noise_seed(H, t * 9.0)?);
                     mix.place("fx", &Sig::Mono(thud), tq, 0.18, 0.0);
                 }
@@ -505,6 +515,10 @@ impl Sound for BassClarinetSound {
     }
 
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // Composer 2: a written bass clarinet's solo is the player's
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

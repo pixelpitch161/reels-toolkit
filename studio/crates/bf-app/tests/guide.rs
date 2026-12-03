@@ -92,7 +92,13 @@ fn every_quoted_label_is_in_the_app() {
     // The fixtures of every screen, and Music on Composed (the arrangement the guide's picture shows).
     let mut composed = bf_app::fixtures::music::vm();
     composed.draft.arrangement = Some(bf_app::state::COMPOSED.to_string());
-    let screens = wording::fixtures().into_iter().map(|(_, vm)| vm).chain([composed]);
+    // (and with two fighters the sample roster marks as written by the composer, whose tuning rows show)
+    let mut written = composed.clone();
+    written.draft.fighters = ["TRUMPET".to_string(), "CLARINET".to_string()];
+    let screens = wording::fixtures()
+        .into_iter()
+        .map(|(_, vm)| vm)
+        .chain([composed, written]);
     for vm in screens {
         shown.extend(wording::texts(&wording::showing(vm)));
     }

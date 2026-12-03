@@ -106,6 +106,13 @@ pub const BAND_LINE: &str = "Right turns the band up under the fighters, left tu
                              mix.";
 /// The Band slider's step, in dB.
 const BAND_STEP: f64 = 0.5;
+/// Under a fighter's tuning on Composed: a fighter the composer writes, and one it does not write yet.
+pub const TUNING_LINE: &str = "Volume moves this fighter in the mix. The other two change how its part is written \
+                               and played. The middle is as the composer made it.";
+pub const VOLUME_LINE: &str = "Volume moves this fighter in the mix. The middle is the usual mix.";
+/// The steps of "How showy" and "How busy", left to right (-1, 0, +1).
+const SHOWY_STEPS: [(&str, Option<&str>); 3] = [("Plainer", None), ("Usual", None), ("Showier", None)];
+const BUSY_STEPS: [(&str, Option<&str>); 3] = [("Sparser", None), ("Usual", None), ("Busier", None)];
 /// Under the music seed on Composed.
 pub const REROLL_LINE: &str = "Re-roll music writes new lines and solos for the same fight.";
 /// Under the music seed on Composed, when a fighter's notes are its weapon.
@@ -366,6 +373,8 @@ fn controls(ui: &mut Ui, vm: &ViewModel, inner_h: f32, out: &mut Vec<Action>) {
             if buttons::wrapped_switch(ui, &label, on, width).clicked() {
                 out.push(Action::SetPinned { side, keep: !on });
             }
+            let written = vm.fighter(side).is_some_and(|f| f.written) && !on;
+            tuning(ui, vm, side, written, width, out);
         }
     }
 
@@ -465,6 +474,67 @@ fn band_level(ui: &mut Ui, vm: &ViewModel, width: f32, out: &mut Vec<Action>) {
     ui.add_space(LABEL_GAP);
     hint(ui, BAND_LINE);
     ui.add_space(GROUP_GAP);
+}
+
+/// A fighter's tuning (Composed only): its Volume, -6 to +6 dB in half dB, as the Band slider works; and for a
+/// fighter the composer writes (`written`), "How showy" and "How busy", three steps each. Each change is pushed
+/// once and asks for a new take of the same seed.
+fn tuning(ui: &mut Ui, vm: &ViewModel, side: usize, written: bool, width: f32, out: &mut Vec<Action>) {
+    let most = bf_core::fightfile::FIGHTER_LEVEL;
+    let kept = vm.tuning(side);
+    let set = |level: f64, showy: i32, busy: i32| Action::SetTuning {
+        side,
+        level,
+        showy,
+        busy,
+    };
+    let name = format!("{} volume", kept.fighter);
+    let held = ui.scope_id().with(("fighter level while dragged", side));
+    let mut level = ui.data(|d| d.get_temp::<f64>(held)).unwrap_or(kept.level);
+    ui.add_space(GROUP_GAP);
+    group_label(ui, "Volume");
+    ui.horizontal(|ui| {
+        let slider = bar_slider(
+            ui,
+            &name,
+            &mut level,
+            (-most, most),
+            BAND_STEP,
+            width - VALUE_W - ROW_GAP,
+        );
+        if slider.released {
+            ui.data_mut(|d| d.remove::<f64>(held));
+            if level.to_bits() != kept.level.to_bits() {
+                out.push(set(level, kept.showy, kept.busy));
+            }
+        } else if slider.changed {
+            ui.data_mut(|d| d.insert_temp(held, level));
+        }
+        plain(ui, RichText::new(band_words(level)).font(mono()).color(TEXT));
+    });
+    if written {
+        for (label, steps, now) in [
+            ("How showy", &SHOWY_STEPS, kept.showy),
+            ("How busy", &BUSY_STEPS, kept.busy),
+        ] {
+            ui.add_space(LABEL_GAP);
+            group_label(ui, label);
+            let id = format!("{} {label}", kept.fighter);
+            let chosen = usize::try_from(now + 1).ok();
+            if let Some(i) = buttons::segmented(ui, &id, steps, chosen, width)
+                && Some(i) != chosen
+            {
+                let step = i as i32 - 1;
+                out.push(if label == "How showy" {
+                    set(kept.level, step, kept.busy)
+                } else {
+                    set(kept.level, kept.showy, step)
+                });
+            }
+        }
+    }
+    ui.add_space(LABEL_GAP);
+    hint(ui, if written { TUNING_LINE } else { VOLUME_LINE });
 }
 
 /// The Band slider's level in words: "Usual" at 0, else signed dB to the half ("+2.5 dB", "-1 dB").

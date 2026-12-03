@@ -154,9 +154,21 @@ impl Sound for SnareDrumSound {
         let t_ko = ctx.show.t_ko + 0.01;
         let flams = state::windows(ev, k, "flam");
         let buzz = state::windows(ev, k, "buzz_roll");
+        // written by the composer: its part plays the strokes, and under FLAM every stroke of the part has its
+        // grace tap; RIMSHOT's click and crack and BUZZ ROLL's press roll stay
+        let written = ctx.written.as_ref().and_then(|w| w.parts.get(self.name(ctx)));
+        for n in written.map_or(&[][..], |p| &p.notes[..]) {
+            if n.t > t_ko {
+                break;
+            }
+            if state::within(&flams, n.t) {
+                let g = self.played(ctx, HEAD, 0.0, 0.4, false)?;
+                self.put(ctx, mix, &g, (n.t - 0.028).max(0.0), 0.2, 0.2)?;
+            }
+        }
         // the paradiddle: one tap per stroke (a rest under BUZZ ROLL, where the roll plays)
         for s in state::strokes(ev, k) {
-            if s.t > t_ko {
+            if s.t > t_ko || written.is_some() {
                 break;
             }
             let tq = ctx.q16(s.t);
@@ -214,6 +226,10 @@ impl Sound for SnareDrumSound {
     /// Its solo line as strokes: short notes are taps (shaded by pitch), long ones press rolls, the top note a
     /// rimshot.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // written by the composer: the player plays the solo
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         let notes = ctx.solo(self.name(ctx))?;
         let top = notes.iter().map(|n| n.1).max().unwrap_or(0);

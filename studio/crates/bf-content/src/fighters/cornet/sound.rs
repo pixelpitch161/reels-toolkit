@@ -163,6 +163,9 @@ impl Sound for CornetSound {
         let cfg = ctx.cfg[k];
         // Composed (sound upgrade): a horn sounds one note at a time, so an ordinary note ends the one before it
         let one = ctx.one_voice(self.name(ctx));
+        // Composer 2: where the composer wrote the cornet's part, the player plays its notes; the plunger keeps its
+        // pop, and the special moves their sounds
+        let written = ctx.writes(self.name(ctx));
         for e in &ctx.rec.events {
             let t = e.t;
             if t > ctx.show.t_ko + 0.01 {
@@ -190,6 +193,9 @@ impl Sound for CornetSound {
                         0.18,
                         0.0,
                     );
+                    if written {
+                        continue;
+                    }
                     // (Composed: the line's note in place of the chord tone)
                     let ms = self.tones(ctx, ch, 60, 74)?;
                     let m = self.line(ctx, tq, ms[0])?;
@@ -197,6 +203,9 @@ impl Sound for CornetSound {
                     mix.note(&bus, &Sig::Mono(x), tq, 0.24, 0.1, one);
                 }
                 "wah" => {
+                    if written {
+                        continue;
+                    }
                     let n = event_number(H, e, 3)?.max(1.0) as usize;
                     let ms = self.tones(ctx, ch, 62, 81)?;
                     // (Composed: the line's note in place of the climb up the chord)
@@ -303,6 +312,10 @@ impl Sound for CornetSound {
 
     /// Its solo, note by note; it stops at the reassembly.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // Composer 2: a written cornet's solo is the player's
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

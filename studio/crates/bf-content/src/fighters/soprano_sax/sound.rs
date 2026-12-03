@@ -130,6 +130,9 @@ impl Sound for SopranoSaxSound {
         let cfg = ctx.cfg[k];
         // under Composed a soprano sax sounds one note at a time: a new ordinary note ends the one before it
         let one = ctx.one_voice(name);
+        // Composer 2: where the composer wrote the soprano's part, the player plays its notes; a sting keeps its
+        // click, and the special moves their sounds
+        let composer = ctx.writes(name);
         for e in &ctx.rec.events {
             let t = e.t;
             if t > ctx.show.t_ko + 0.01 {
@@ -145,7 +148,7 @@ impl Sound for SopranoSaxSound {
             let tq = ctx.q16(t);
             let ch = ctx.harmony.chord_at(tq);
             match kind {
-                "hornet" => {
+                "hornet" if !composer => {
                     // the launch: a quick trill, one more note for every hornet sent
                     let n = event_number(H, e, 3)?.clamp(1.0, 4.0) as usize;
                     // Composed: the trill starts on the line's note and stays on it (its upper note is the next
@@ -161,7 +164,7 @@ impl Sound for SopranoSaxSound {
                         mix.note(&bus, &Sig::Mono(x), at, 0.20 * ctx.soften(name, mj), 0.25, one);
                     }
                 }
-                "swarm_grow" => {
+                "swarm_grow" if !composer => {
                     let size = event_number(H, e, 3)?.max(1.0) as usize;
                     let m = match self.written(ctx, tq)? {
                         Some(m) => m,
@@ -181,15 +184,17 @@ impl Sound for SopranoSaxSound {
                     }
                     if stung {
                         // a sting: a short, high stab and a tiny click
-                        let m = match self.written(ctx, tq)? {
-                            Some(m) => m,
-                            None => {
-                                let ms = self.tones(ctx, ch, 74, 88)?;
-                                *ms.last().unwrap_or(&79)
-                            }
-                        };
-                        let x = self.reed(ctx, m, s16 * 0.8, 0.95, 1.1)?;
-                        mix.note(&bus, &Sig::Mono(x), tq, 0.24 * ctx.soften(name, m), 0.1, one);
+                        if !composer {
+                            let m = match self.written(ctx, tq)? {
+                                Some(m) => m,
+                                None => {
+                                    let ms = self.tones(ctx, ch, 74, 88)?;
+                                    *ms.last().unwrap_or(&79)
+                                }
+                            };
+                            let x = self.reed(ctx, m, s16 * 0.8, 0.95, 1.1)?;
+                            mix.note(&bus, &Sig::Mono(x), tq, 0.24 * ctx.soften(name, m), 0.1, one);
+                        }
                         mix.place(
                             "fx",
                             &Sig::Mono(synth::thud(0.05, 1800.0, 900.0, THUD_SEED)),
@@ -270,6 +275,10 @@ impl Sound for SopranoSaxSound {
 
     /// Its solo, note by note; it stops at the reassembly.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // Composer 2: a written soprano sax's solo is the player's
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

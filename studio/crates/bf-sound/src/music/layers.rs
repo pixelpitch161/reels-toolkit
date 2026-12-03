@@ -35,6 +35,8 @@ pub const SHAKER: i32 = 70;
 
 /// The highest density level.
 pub const MAX_DENSITY: u8 = 3;
+/// How long before the K.O. the band's last kick on a heavy hit may fall, seconds.
+pub const KICK_CLEAR: f64 = 0.05;
 
 /// One of the theme's own sounds.
 pub trait Instrument: Send + Sync {
@@ -460,7 +462,18 @@ impl LayeredBed {
         let chord = ctx.harmony.chord_at(t0 + 1e-6).to_string();
         // C6 (sound upgrade): a true low instrument in the bass role is the bass from FIGHT! to the K.O., and the
         // band's own bass layers stay silent there.
-        let hand_bass = section == Section::Fight && ctx.polish.as_ref().is_some_and(|p| p.hand_bass);
+        // Composer 2: where the song plan says bar by bar (a written fighter with a bass line takes turns with the
+        // tune), the band's bass plays in the bars the fighter does not.
+        let by_bar = ctx
+            .written
+            .as_ref()
+            .map(|w| w.band_bass.as_slice())
+            .filter(|b| !b.is_empty());
+        let hand_bass = section == Section::Fight
+            && match by_bar {
+                Some(plays) => !plays.get(bar).copied().unwrap_or(true),
+                None => ctx.polish.as_ref().is_some_and(|p| p.hand_bass),
+            };
         for (i, layer) in self.layers.iter().enumerate() {
             if hand_bass && layer.kind == LayerKind::Bass {
                 continue;
@@ -518,6 +531,56 @@ impl LayeredBed {
                         }
                         vel *= 1.0 - 0.5 * sink;
                     }
+                }
+                let x = layer.inst.strike(ctx, midi, dur, vel)?;
+                mix.place(layer.bus, &Sig::Mono(x), t, gain, layer.pan);
+            }
+        }
+        if section == Section::Fight {
+            self.kicks(ctx, mix, t0, &chord, stop)?;
+        }
+        Ok(())
+    }
+
+    /// Composer 2 (H7): the band kicks every heavy hit of the bar from `t0` on the hit's exact time: its drummer
+    /// with a kick and a choked crash, a band without a kit with its percussion's clap, else with the chord.
+    /// Nothing at the K.O. (the band's own K.O. hit is its kick there), and nothing without a written score.
+    fn kicks(&self, ctx: &MusicCtx, mix: &mut Mix, t0: f64, chord: &str, stop: Option<f64>) -> Played {
+        let Some(written) = &ctx.written else {
+            return Ok(());
+        };
+        let grid = &ctx.show.grid;
+        let of = |kind: LayerKind| self.layers.iter().find(|l| l.kind == kind);
+        let Some(layer) = of(LayerKind::Drums)
+            .or_else(|| of(LayerKind::Perc))
+            .or_else(|| of(LayerKind::Comp))
+            .or_else(|| of(LayerKind::Pad))
+        else {
+            return Ok(());
+        };
+        let gain = layer.gain * self.groove.map_or(1.0, |g| g.bus_gain(layer.bus));
+        for &t in written.kicks.iter().filter(|t| t0 <= **t && **t < t0 + grid.bar) {
+            if stop.is_some_and(|ko| t >= ko - KICK_CLEAR) {
+                continue;
+            }
+            let notes: Vec<(i32, f64, f64)> = match layer.kind {
+                LayerKind::Drums => vec![(KICK, 2.0, 1.0), (CRASH, 2.0, 0.8)],
+                LayerKind::Perc => vec![(CLAP, 1.0, 1.0)],
+                _ => {
+                    let lift = self.groove.map_or(0, |g| g.lift_of(layer.name));
+                    ctx.harmony
+                        .chord_tones(layer.range.0 + lift, layer.range.1 + lift, chord)
+                        .map_err(|e| MusicError::new("layers", e.to_string()))?
+                        .into_iter()
+                        .take(4)
+                        .map(|m| (m, 2.0, 0.9))
+                        .collect()
+                }
+            };
+            for (midi, len, vel) in notes {
+                let mut dur = len * grid.s16;
+                if let Some(ko) = stop {
+                    dur = dur.min(ko - t);
                 }
                 let x = layer.inst.strike(ctx, midi, dur, vel)?;
                 mix.place(layer.bus, &Sig::Mono(x), t, gain, layer.pan);
@@ -590,6 +653,9 @@ impl Bed for LayeredBed {
     }
     fn has_groove(&self) -> bool {
         self.groove.is_some()
+    }
+    fn swung(&self, s16: f64) -> f64 {
+        self.groove.map_or(s16, |g| g.swung(s16))
     }
     fn timp(&self, m: i32) -> Samples {
         self.classic.timp(m)

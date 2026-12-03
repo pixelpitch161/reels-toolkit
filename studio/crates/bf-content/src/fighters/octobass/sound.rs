@@ -149,6 +149,12 @@ impl Sound for OctobassSound {
         1.5
     }
 
+    /// Its written notes sit 3.5 dB under the usual place: FOOT PEDAL, SEVEN LEVERS and BELOW HEARING stood 4 dB lower
+    /// against the written part at the usual place than against its notes in 1.10.0.
+    fn written_gain(&self) -> f64 {
+        0.24
+    }
+
     fn send(&self) -> f64 {
         0.2
     }
@@ -197,7 +203,9 @@ impl Sound for OctobassSound {
         let one = ctx.one_voice(self.name(ctx));
         let mut thin = Thinner::new(3.0);
         let mut slot: i64 = py::round_half_even(ctx.q16(t0) / s16) as i64;
-        while slot as f64 * s16 < t_ko {
+        // written by the composer: its part is the bass line; the levers, the pedal and BELOW HEARING stay
+        let written = ctx.writes(self.name(ctx));
+        while !written && (slot as f64 * s16) < t_ko {
             let tq = slot as f64 * s16;
             let hp = ctx.hp_at(k, tq) / 100.0;
             if thin.keep(slot as f64, hp) && !state::within(&quiet, tq) {
@@ -302,6 +310,10 @@ impl Sound for OctobassSound {
 
     /// The solo, on its strings (the octave above, so the tune reads).
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // written by the composer: the player plays the solo
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

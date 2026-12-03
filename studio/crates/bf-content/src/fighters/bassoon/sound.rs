@@ -306,7 +306,8 @@ impl Sound for BassoonSound {
                 mix.place(&bus, &Sig::Mono(low), t, 0.18 * g, -0.2);
                 continue;
             }
-            if last_slot == Some(slot) {
+            if last_slot == Some(slot) || ctx.writes(name) {
+                // written by the composer: its part plays the landings' notes (MOUNTAIN KING keeps its theme)
                 continue;
             }
             last_slot = Some(slot);
@@ -443,6 +444,10 @@ impl Sound for BassoonSound {
     }
 
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // Composer 2: a written bassoon's solo is the player's
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

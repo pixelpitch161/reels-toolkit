@@ -39,6 +39,7 @@ pub mod groove;
 pub mod layers;
 mod num;
 mod played;
+pub mod player;
 mod shape;
 pub mod signal;
 pub mod style;
@@ -48,6 +49,7 @@ pub(crate) mod testkit;
 mod tests;
 mod thin;
 mod timeline;
+pub mod written;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -168,6 +170,8 @@ struct State {
     /// The factors that bring each Voice Engine 2 voice to its own voice's level at the velocities of
     /// [`LEVEL_VELS`], by name ([`MusicCtx::note_played`]).
     levels2: BTreeMap<String, Vec<f64>>,
+    /// How loud each written voice's plain note is ([`player::note_level`]), by name.
+    plain: BTreeMap<String, f64>,
     line_overrides: BTreeMap<String, Vec<LineOverride>>,
     fighter_stops: Vec<f64>,
     /// The ordinary notes each fighter sounded under the Composed arrangement, by their time in microseconds
@@ -207,6 +211,7 @@ impl State {
             first: Vec::new(),
             repeats: BTreeMap::new(),
             levels2: BTreeMap::new(),
+            plain: BTreeMap::new(),
             line_overrides: BTreeMap::new(),
             fighter_stops: Vec::new(),
             played: BTreeMap::new(),
@@ -245,6 +250,9 @@ pub struct MusicCtx<'a> {
     /// What a build of the Composed arrangement carries beside its lines (sound upgrade, 2026-11-25): the melody
     /// style and how each fighter's notes are treated. `None` under Classic, where nothing of the upgrade applies.
     pub polish: Option<Polish>,
+    /// The written score of Composer 2 (`None` under Classic, and until the build has composed): the written
+    /// fighters' parts, which [`player`] plays, and what the band reads of the song plan.
+    pub written: Option<written::Written>,
     /// `RUN['HP']`: both fighters' HP at every recorded frame, frame after frame.
     hp: &'a [f64],
     state: Mutex<State>,
@@ -342,6 +350,7 @@ impl<'a> MusicCtx<'a> {
             theme_voices,
             composed: BTreeMap::new(),
             polish: None,
+            written: None,
             hp,
             state: Mutex::new(State::new(PpNoise::start())),
         })

@@ -133,6 +133,22 @@ pub fn over_band(fighter: &[[f64; 2]], band: &[[f64; 2]], from: f64, to: f64) ->
     Some(mean(&la) - mean(&lb))
 }
 
+/// How much louder `x` is over full-range speakers than over small ones between `from` and `to` seconds, in dB:
+/// the mean of its [`blocks`] less the mean of its [`heard`] levels, over the blocks where it sounds (as
+/// [`over_band`] picks them). About 0 for a trumpet, 2 to 3 for a tuba. `None` when it never sounds there.
+pub fn low_lift(x: &[[f64; 2]], from: f64, to: f64) -> Option<f64> {
+    let x = span(x, from, to);
+    let (full, small) = (blocks(x), heard(x));
+    let top = small.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let floor = (top - 20.0).max(-65.0);
+    let on: Vec<usize> = (0..full.len().min(small.len())).filter(|&i| small[i] > floor).collect();
+    if on.is_empty() {
+        return None;
+    }
+    let mean = |l: &[f64]| on.iter().map(|&i| l[i]).sum::<f64>() / on.len() as f64;
+    Some(mean(&full) - mean(&small))
+}
+
 /// `x` as a phone speaker plays it: a 350 Hz high-pass of the third order.
 pub fn phone(x: &[[f64; 2]]) -> Vec<[f64; 2]> {
     if x.is_empty() {
