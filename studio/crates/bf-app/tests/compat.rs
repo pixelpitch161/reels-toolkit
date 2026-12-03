@@ -646,6 +646,7 @@ fn make_this_versions_files() {
         melody_style: None,
         band_level: None,
         pinned: None,
+        tuning: Vec::new(),
         base: None,
     };
     assert_eq!(draft.fighters, ["FLUTE", "TROMBONE"], "the starting pair");

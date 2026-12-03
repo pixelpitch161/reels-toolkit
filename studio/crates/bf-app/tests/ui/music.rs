@@ -9,7 +9,7 @@ use bf_app::model::queue::Queue;
 use bf_app::model::shortlist::{SearchState, Shortlist};
 use bf_app::model::take::CheckLine;
 use bf_app::model::{EncodeChoice, Settings, Step, View};
-use bf_app::screens::music::{AUTO_STYLE_LINE, BAND_LINE, CONTROLS_W, NAMES_W, band_words};
+use bf_app::screens::music::{AUTO_STYLE_LINE, BAND_LINE, CONTROLS_W, NAMES_W, TUNING_LINE, VOLUME_LINE, band_words};
 use bf_app::seam::{Command, Event};
 use bf_app::state::{Action, AppState, ViewModel};
 use bf_app::store::Paths;
@@ -539,6 +539,98 @@ fn the_band_slider_is_composed_only_and_asks_once_on_release() {
         harness.state().log.last(),
         Some(&Action::SetBandLevel(asked[0] + 0.5)),
         "an arrow key moves it half a dB"
+    );
+}
+
+/// Each fighter's tuning shows only on Composed: a Volume slider for every fighter, and "How showy" and "How busy"
+/// for a fighter the composer writes. A change asks once and reaches the fight file; the usual tuning writes
+/// nothing.
+#[test]
+fn each_fighter_has_its_tuning_on_composed() {
+    let _gpu = gpu();
+    let harness = showing(REF, music::vm());
+    assert!(
+        !has(&harness, "FLUTE volume") && !has(&harness, VOLUME_LINE),
+        "none on Classic"
+    );
+    drop(harness);
+    // fighters the composer does not write yet: a Volume slider each and no more
+    let mut harness = showing(REF, music::composed());
+    by_role(&harness, "TROMBONE volume", Role::Slider);
+    by_role(&harness, "FLUTE volume", Role::Slider).scroll_to_me();
+    harness.run();
+    assert!(has(&harness, VOLUME_LINE) && !has(&harness, TUNING_LINE));
+    assert!(!has(&harness, "How showy") && !has(&harness, "How busy"));
+    by_role(&harness, "FLUTE volume", Role::Slider).focus();
+    harness.run();
+    harness.key_press(egui::Key::ArrowLeft);
+    harness.run();
+    let quieter = Action::SetTuning {
+        side: 0,
+        level: -0.5,
+        showy: 0,
+        busy: 0,
+    };
+    assert_eq!(harness.state().log, vec![quieter], "an arrow key moves it half a dB");
+    let draft = &harness.state().state.vm.draft;
+    assert_eq!((draft.tuning.len(), draft.tuning[0].fighter.as_str()), (1, "FLUTE"));
+    let ff = convert::fight_file(draft).expect("a fight file");
+    assert_eq!(ff.music.tuning["FLUTE"].level, -0.5);
+    assert!(ff.to_toml().contains("FLUTE = { level = -0.5, showy = 0, busy = 0 }"));
+    // back in the middle nothing is held or written
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run();
+    let draft = &harness.state().state.vm.draft;
+    assert!(draft.tuning.is_empty());
+    assert!(
+        !convert::fight_file(draft)
+            .expect("a fight file")
+            .to_toml()
+            .contains("tuning")
+    );
+    drop(harness);
+
+    // fighters the composer writes: the two step rows as well
+    let mut vm = music::composed();
+    vm.draft.fighters = ["TRUMPET".to_string(), "CLARINET".to_string()];
+    let mut harness = showing(REF, vm);
+    let click = |harness: &Harness<'_, BfApp>, label: &str, i: usize| {
+        let mut all: Vec<_> = harness
+            .query_all_by_label(label)
+            .filter(|n| n.accesskit_node().role() == Role::RadioButton)
+            .collect();
+        all.sort_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y));
+        assert_eq!(all.len(), 2, "one {label} for each fighter");
+        all[i].click();
+    };
+    by_role(&harness, "CLARINET volume", Role::Slider).scroll_to_me();
+    harness.run();
+    assert!(has(&harness, TUNING_LINE) && has(&harness, "How showy") && has(&harness, "How busy"));
+    click(&harness, "Showier", 1);
+    harness.run();
+    click(&harness, "Sparser", 0);
+    harness.run();
+    assert_eq!(
+        harness.state().log,
+        vec![
+            Action::SetTuning {
+                side: 1,
+                level: 0.0,
+                showy: 1,
+                busy: 0
+            },
+            Action::SetTuning {
+                side: 0,
+                level: 0.0,
+                showy: 0,
+                busy: -1
+            },
+        ]
+    );
+    let ff = convert::fight_file(&harness.state().state.vm.draft).expect("a fight file");
+    assert_eq!(
+        (ff.music.tuning["CLARINET"].showy, ff.music.tuning["TRUMPET"].busy),
+        (1, -1)
     );
 }
 

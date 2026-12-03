@@ -10,6 +10,27 @@ pub struct CaptionTexts {
     pub shorts: String,
 }
 
+/// One fighter's tuning on the Music screen (a `music.tuning` row): its Volume, "How showy" and "How busy". Only
+/// Composed plays it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FighterTuning {
+    /// The fighter's roster name.
+    pub fighter: String,
+    /// How many dB louder (above 0) or quieter (below 0) the fighter stands in the mix than usual, -6 to +6.
+    pub level: f64,
+    /// Its playing plainer (-1), as the composer wrote it (0) or showier (+1).
+    pub showy: i32,
+    /// Its tune sparser (-1), as the composer wrote it (0) or busier (+1).
+    pub busy: i32,
+}
+
+impl FighterTuning {
+    /// Whether this is the usual tuning: nothing a fight file needs to say.
+    pub fn is_usual(&self) -> bool {
+        self.level == 0.0 && self.showy == 0 && self.busy == 0
+    }
+}
+
 /// The fight being made: a thin layer of choices over a fight file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Draft {
@@ -40,6 +61,9 @@ pub struct Draft {
     /// fighters than the usual mix (a `music.band_level`, -6 to +6); `None` is the usual mix. Only Composed plays it.
     #[serde(default)]
     pub band_level: Option<f64>,
+    /// The Music screen's tuning of each fighter, for the fighters that have one (the usual tuning is not held).
+    #[serde(default)]
+    pub tuning: Vec<FighterTuning>,
     /// The fighters (roster names) whose lines and solos are kept as written under Composed, when the owner has
     /// said; `None` keeps the fight file's own list.
     #[serde(default)]
@@ -82,6 +106,7 @@ mod tests {
             arrangement: None,
             melody_style: None,
             band_level: None,
+            tuning: Vec::new(),
             pinned: None,
             base: None,
         }

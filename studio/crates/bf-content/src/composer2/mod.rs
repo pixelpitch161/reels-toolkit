@@ -134,6 +134,7 @@ pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) 
                 .find(|&k| sheets[k].is_some() && ff.music.roles.get(&names[k]).map(String::as_str) == Some("bass")),
             lean: composed_parts::style_of(ff.music.melody_style.as_deref()),
             seed: ff.music.music_seed,
+            busy: [0, 1].map(|k| ff.music.tuning.get(&names[k]).map_or(0, |t| t.busy)),
         };
         let parts = writer::write_parts(&brief);
         let clock = Clock { s16: grid.s16, swung };
@@ -153,7 +154,11 @@ pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) 
         }
         for k in 0..2 {
             let Some(sheet) = sheets[k] else { continue };
-            let notes = performer::perform(&parts[k], k, &map, &plan, sheet, guide, &clock, ff.music.music_seed);
+            let take = performer::Take {
+                seed: ff.music.music_seed,
+                showy: ff.music.tuning.get(&names[k]).map_or(0, |t| t.showy),
+            };
+            let notes = performer::perform(&parts[k], k, &map, &plan, sheet, guide, &clock, take);
             let solo = if k == win {
                 let bar = round_half_even(t_solo / grid.bar) as i64;
                 let room = ((grid.t_reassemble - t_solo) / grid.bar).floor() as usize;

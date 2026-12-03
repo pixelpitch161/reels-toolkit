@@ -360,6 +360,7 @@ impl<'a> SoundBuild<'a> {
             bass_room: self.ctx.polish.as_ref().is_some_and(|p| p.hand_bass),
             band_lows: self.bed.band_lows().iter().map(|b| b.to_string()).collect(),
             band_level: self.ctx.ff.music.band_level.unwrap_or(0.0),
+            fighter_levels: [0, 1].map(|k| self.ctx.ff.music.tuning.get(&show.names[k]).map_or(0.0, |t| t.level)),
             band_room: self.bed.band_room(),
             band_rigs: self
                 .bed

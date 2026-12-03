@@ -7,8 +7,8 @@
 //! 2. a low fighter's bus gets overtones a phone can play ([`lows`], M2), a piercing fighter's loses its sting
 //!    ([`highs`], M3); the winner's solo bus is treated as the winner's;
 //! 3. each fighter is trimmed to stand [`OVER_BAND`] dB over this fight's band to the ear, less the Band slider's
-//!    [`Plan::band_level`], by at most [`TRIM`] dB either way (M1, second layer); the solo bus takes the winner's
-//!    trim;
+//!    [`Plan::band_level`] and more its own Volume slider's [`Plan::fighter_levels`], by at most [`TRIM`] dB either
+//!    way (M1, second layer); the solo bus takes the winner's trim;
 //! 4. the room ([`room`], F3): each bus sends by the kind of instrument, and the room lies [`room::UNDER`] LU
 //!    under the dry mix;
 //! 5. the fold onto the loop;
@@ -90,6 +90,9 @@ pub struct Plan {
     /// How much louder than the default the band plays against the fighters, in dB (the Music screen's Band slider,
     /// `music.band_level`; 0 by default): each fighter stands [`OVER_BAND`] less this over the band.
     pub band_level: f64,
+    /// How much louder than usual each fighter stands in the mix, in dB (the Music screen's Volume sliders,
+    /// `music.tuning`; 0 by default), left corner first: a fighter stands this much further over the band.
+    pub fighter_levels: [f64; 2],
     /// The band's own room (Voice Engine 2, stage 7; the theme's groove holds it), if any.
     pub band_room: Option<BandRoom>,
     /// The band buses' rigs: each bus's amp, own room and width, as a Voice Engine 2 fighter's (stage 7).
@@ -253,7 +256,7 @@ pub fn master_detail(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool) -> (
             .and_then(|x| heard::over_band(x, &band, from, to))
     });
     let target = plan.over_band();
-    let trims = over_band.map(|o| o.map_or(0.0, |o| (target - o).clamp(-TRIM, TRIM)));
+    let trims = [0, 1].map(|k| over_band[k].map_or(0.0, |o| (target + plan.fighter_levels[k] - o).clamp(-TRIM, TRIM)));
     for (k, &trim) in trims.iter().enumerate() {
         let g = heard::gain(trim);
         let solo = (k == plan.winner).then_some(SOLO);
@@ -440,6 +443,7 @@ mod tests {
             bass_room: false,
             band_lows: Vec::new(),
             band_level: 0.0,
+            fighter_levels: [0.0; 2],
             band_room: None,
             band_rigs: Vec::new(),
         };
@@ -448,6 +452,49 @@ mod tests {
         assert_eq!(plan.over_band(), OVER_BAND - 4.0);
         plan.band_level = -2.5;
         assert_eq!(plan.over_band(), OVER_BAND + 2.5);
+    }
+
+    /// A fighter's Volume slider moves its own trim, dB for dB, and leaves the other fighter's where it was.
+    #[test]
+    fn a_fighters_level_moves_its_own_trim() {
+        use crate::mix::Sig;
+        let mut mix = Mix::new(4.0);
+        let mut r = bf_core::rng::Generator::new(11);
+        for (bus, pan) in [("flute", -0.3), ("tuba", 0.3), ("drums", 0.0)] {
+            let mut z = vec![0.0; 3 * 48_000];
+            r.fill_normal(0.0, 0.1, &mut z);
+            mix.place(bus, &Sig::Mono(z), 0.5, 1.0, pan);
+        }
+        let levels = Levels::new();
+        let part = |bus: &str| Part {
+            bus: bus.to_string(),
+            saved: None,
+            low: false,
+            piercing: false,
+            space: None,
+        };
+        let mut plan = Plan {
+            parts: [part("flute"), part("tuba")],
+            window: (0.6, 3.4),
+            winner: 0,
+            bass_room: false,
+            band_lows: Vec::new(),
+            band_level: 0.0,
+            fighter_levels: [0.0; 2],
+            band_room: None,
+            band_rigs: Vec::new(),
+        };
+        let usual = master(&mix, &levels, &plan).1.trims;
+        plan.fighter_levels = [1.5, -2.5];
+        let tuned = master(&mix, &levels, &plan).1.trims;
+        assert!((tuned[0] - usual[0] - 1.5).abs() < 1e-9, "{usual:?} then {tuned:?}");
+        assert!((tuned[1] - usual[1] + 2.5).abs() < 1e-9, "{usual:?} then {tuned:?}");
+        plan.fighter_levels = [0.0, -2.5];
+        assert_eq!(
+            master(&mix, &levels, &plan).1.trims[0],
+            usual[0],
+            "the other fighter stays"
+        );
     }
 
     /// A fighter with no space comes out of `treated` as before (its gain only); one with a space is widened, its
@@ -480,6 +527,7 @@ mod tests {
             bass_room: false,
             band_lows: Vec::new(),
             band_level: 0.0,
+            fighter_levels: [0.0; 2],
             band_room: None,
             band_rigs: Vec::new(),
         };
@@ -558,6 +606,7 @@ mod tests {
             bass_room: false,
             band_lows: Vec::new(),
             band_level: 0.0,
+            fighter_levels: [0.0; 2],
             band_room: None,
             band_rigs: Vec::new(),
         };

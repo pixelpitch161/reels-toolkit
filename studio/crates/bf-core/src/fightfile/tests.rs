@@ -1199,3 +1199,65 @@ fn the_band_level_is_optional_bounded_and_written_back() {
     let wrong = parse_err(&with("music_seed = 1", "music_seed = 1\nband_level = \"loud\""));
     assert!(wrong.starts_with("music.band_level:"), "{wrong}");
 }
+
+/// A fighter's tuning (`music.tuning`): optional, written only when a fighter is tuned, bounded, and only for a
+/// fighter of the fight.
+#[test]
+fn a_fighters_tuning_is_optional_bounded_and_written_back() {
+    let plain = FightFile::parse(EPISODE).expect("the example parses");
+    assert!(plain.music.tuning.is_empty());
+    assert!(!plain.to_toml().contains("tuning"));
+    let mut ff = plain.clone();
+    ff.music.tuning.insert(
+        "FLUTE".into(),
+        Tuning {
+            level: -2.5,
+            showy: 1,
+            busy: -1,
+        },
+    );
+    // a fighter at the usual tuning is not written
+    ff.music.tuning.insert("TROMBONE".into(), Tuning::default());
+    ff.validate(&names).expect("in range");
+    let text = ff.to_toml();
+    assert!(
+        text.contains("\n[music.tuning]\nFLUTE = { level = -2.5, showy = 1, busy = -1 }\n"),
+        "{text}"
+    );
+    assert!(!text.contains("TROMBONE = {"));
+    let back = FightFile::parse(&text).expect("it reads back");
+    assert_eq!(back.music.tuning.len(), 1);
+    assert_eq!(back.music.tuning["FLUTE"], ff.music.tuning["FLUTE"]);
+    assert_eq!(back.to_toml(), text);
+    // a setting left out is the usual one
+    let some = text.replace("{ level = -2.5, showy = 1, busy = -1 }", "{ level = 3 }");
+    let t = FightFile::parse(&some).expect("a level alone").music.tuning["FLUTE"];
+    assert_eq!((t.level, t.showy, t.busy), (3.0, 0, 0));
+    // out of range, not a fighter, not a setting
+    for (bad, why) in [
+        ("{ level = 6.5 }", "music.tuning.FLUTE:"),
+        ("{ showy = 2 }", "music.tuning.FLUTE:"),
+        ("{ busy = -2 }", "music.tuning.FLUTE:"),
+        ("{ loud = 1 }", "music.tuning.FLUTE:"),
+        ("{ showy = 0.5 }", "music.tuning.FLUTE:"),
+    ] {
+        let e = match FightFile::parse(&text.replace("{ level = -2.5, showy = 1, busy = -1 }", bad)) {
+            Ok(ff) => validate_err(&ff),
+            Err(e) => e.to_string(),
+        };
+        assert!(e.starts_with(why), "{bad}: {e}");
+    }
+    let mut other = plain.clone();
+    other.music.tuning.insert(
+        "KAZOO".into(),
+        Tuning {
+            level: 1.0,
+            ..Tuning::default()
+        },
+    );
+    assert!(
+        validate_err(&other).starts_with("music.tuning"),
+        "{}",
+        validate_err(&other)
+    );
+}

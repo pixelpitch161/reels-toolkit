@@ -161,6 +161,7 @@ impl AppState {
             arrangement: None,
             melody_style: None,
             band_level: None,
+            tuning: Vec::new(),
             pinned: None,
             base: None,
         };

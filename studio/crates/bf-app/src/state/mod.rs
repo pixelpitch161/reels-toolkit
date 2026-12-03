@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::model::balance::BalanceStats;
-use crate::model::draft::{CaptionTexts, Draft};
+use crate::model::draft::{CaptionTexts, Draft, FighterTuning};
 use crate::model::history::History;
 use crate::model::library::{FolderState, LibraryEntry};
 use crate::model::queue::Queue;
@@ -295,6 +295,20 @@ impl ViewModel {
         self.draft.arrangement.as_deref().or(written) == Some(COMPOSED)
     }
 
+    /// The Music screen's tuning of the fighter on `side` (the usual one when the draft holds none).
+    pub fn tuning(&self, side: usize) -> FighterTuning {
+        let name = &self.draft.fighters[side];
+        self.draft
+            .tuning
+            .iter()
+            .find(|t| &t.fighter == name)
+            .cloned()
+            .unwrap_or_else(|| FighterTuning {
+                fighter: name.clone(),
+                ..FighterTuning::default()
+            })
+    }
+
     /// Whether the fighter on `side` keeps its line and solo as written under Composed: the owner's pick, else the
     /// fight file's own list.
     pub fn pinned(&self, side: usize) -> bool {
@@ -388,6 +402,15 @@ pub enum Action {
     /// The Music screen's "Band" slider let go of: the band this many dB louder (or, below 0, quieter) under the
     /// fighters than the usual mix; 0 is the usual mix.
     SetBandLevel(f64),
+    /// A fighter's tuning on the Music screen changed (a slider let go of, a segment picked): the fighter on `side`
+    /// stands `level` dB louder than usual, and plays `showy` and `busy` steps from what the composer wrote; all 0
+    /// is the usual tuning.
+    SetTuning {
+        side: usize,
+        level: f64,
+        showy: i32,
+        busy: i32,
+    },
     /// "Re-roll music": a new music seed, nothing else.
     RerollMusic,
     /// "Keep this fighter's line": the fighter on `side` keeps its written line and solo under Composed.
@@ -481,6 +504,7 @@ pub(crate) struct MusicKey {
     pub arrangement: Option<String>,
     pub melody_style: Option<String>,
     pub band_level: Option<f64>,
+    pub tuning: Vec<FighterTuning>,
     pub pinned: Option<Vec<String>>,
 }
 
@@ -639,6 +663,12 @@ impl AppState {
             Action::SetArrangement(name) => self.set_arrangement(&name),
             Action::SetMelodyStyle(style) => self.set_melody_style(style),
             Action::SetBandLevel(level) => self.set_band_level(level),
+            Action::SetTuning {
+                side,
+                level,
+                showy,
+                busy,
+            } => self.set_tuning(side, level, showy, busy),
             Action::RerollMusic => self.reroll_music(),
             Action::SetPinned { side, keep } => self.set_pinned(side, keep),
             Action::SetCaptionTab(platform) => self.vm.caption_tab = platform,
@@ -802,6 +832,7 @@ fn empty_draft() -> Draft {
         arrangement: None,
         melody_style: None,
         band_level: None,
+        tuning: Vec::new(),
         pinned: None,
         base: None,
     }

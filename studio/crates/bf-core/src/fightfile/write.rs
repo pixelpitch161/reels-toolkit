@@ -101,6 +101,20 @@ impl FightFile {
             };
             let _ = writeln!(o, "{} = {v}", w_key(k));
         }
+        // written only when a fighter is tuned, so every earlier file keeps its bytes
+        if m.tuning.values().any(|t| !t.is_usual()) {
+            o.push_str("\n[music.tuning]\n");
+            for (k, t) in m.tuning.iter().filter(|(_, t)| !t.is_usual()) {
+                let _ = writeln!(
+                    o,
+                    "{} = {{ level = {}, showy = {}, busy = {} }}",
+                    w_key(k),
+                    w_f64(t.level),
+                    t.showy,
+                    t.busy
+                );
+            }
+        }
         let p = &self.picture;
         o.push_str("\n[picture]\n");
         let _ = writeln!(o, "shard_seed = {}", p.shard_seed);

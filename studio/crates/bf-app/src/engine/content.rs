@@ -63,6 +63,7 @@ fn make_roster() -> Roster {
                 color: cfg.color,
                 available: on,
                 music_feeds_fight: bf_content::music_feeds_fight(name),
+                written: bf_content::composer2::idiom::sheet(name).is_some(),
                 mask: mask(name),
                 card: if on {
                     bf_content::card(name).map(|c| card(cfg, c))

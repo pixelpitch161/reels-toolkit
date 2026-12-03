@@ -84,7 +84,7 @@ const TOP_KEYS: [(&str, u32); 13] = [
 ];
 
 /// The `[music]` keys, in the canonical order, each with the format it came in.
-const MUSIC_KEYS: [(&str, u32); 17] = [
+const MUSIC_KEYS: [(&str, u32); 18] = [
     ("theme", 1),
     ("arrangement", 1),
     ("pinned", 2),
@@ -102,6 +102,7 @@ const MUSIC_KEYS: [(&str, u32); 17] = [
     ("title_hits", 1),
     ("mix", 2),
     ("theme_options", 2),
+    ("tuning", 2),
 ];
 
 /// The `[picture]` keys, in the canonical order, each with the format it came in.
@@ -240,6 +241,41 @@ impl Music {
             };
             theme_options.insert(k.clone(), value);
         }
+        let mut tuning = BTreeMap::new();
+        for (k, v) in opt_table(t, p, "tuning")? {
+            let field = path("music.tuning", k);
+            let row = as_table(v, &field)?;
+            if let Some(other) = row
+                .keys()
+                .find(|key| !["level", "showy", "busy"].contains(&key.as_str()))
+            {
+                return Err(err(field, format!("{other:?} is not a tuning (level, showy, busy)")));
+            }
+            let steps = |key: &str| match row.get(key) {
+                None => Ok(0),
+                Some(toml::Value::Integer(i)) => {
+                    i32::try_from(*i).map_err(|_| err(field.clone(), format!("{key} = {i} is out of range")))
+                }
+                Some(other) => Err(err(
+                    field.clone(),
+                    format!("{key} must be a whole number, found {}", kind(other)),
+                )),
+            };
+            let level = match row.get("level") {
+                None => 0.0,
+                Some(v) => {
+                    number(v).ok_or_else(|| err(field.clone(), format!("level must be a number, found {}", kind(v))))?
+                }
+            };
+            tuning.insert(
+                k.clone(),
+                Tuning {
+                    level,
+                    showy: steps("showy")?,
+                    busy: steps("busy")?,
+                },
+            );
+        }
         Ok(Music {
             theme: as_str(required(t, p, "theme")?, "music.theme")?.to_string(),
             arrangement: opt_str(t, p, "arrangement")?.unwrap_or_else(|| ARRANGEMENTS[0].to_string()),
@@ -264,6 +300,7 @@ impl Music {
             title_hits,
             mix,
             theme_options,
+            tuning,
         })
     }
 }

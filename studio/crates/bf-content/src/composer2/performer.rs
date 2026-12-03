@@ -631,6 +631,15 @@ fn with_hits(notes: &[Note], k: usize, map: &FightMap, sheet: &Idiom, clock: &Cl
 }
 
 /// Fighter `k`'s part as played: its written `notes` from FIGHT! to the K.O. with the fighter's hits worked in.
+/// What a take asks of the performer for one fighter.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Take {
+    /// The music seed: which of the sheet's quiet colours the fight starts its turns with.
+    pub seed: u64,
+    /// The fighter's "How showy" tuning: its technique a third of the ramp behind (-1) or ahead (+1), all fight.
+    pub showy: i32,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn perform(
     notes: &[Note],
@@ -640,10 +649,11 @@ pub fn perform(
     sheet: &Idiom,
     guide: &Guide,
     clock: &Clock,
-    seed: u64,
+    take: Take,
 ) -> Vec<WrittenNote> {
     let mut work = with_hits(notes, k, map, sheet, clock);
-    let ramp = |s: i64| plan.ramp(s as f64);
+    // the technique ramp, a third of the way earlier or later by the fighter's "How showy" tuning
+    let ramp = |s: i64| (plan.ramp(s as f64) + f64::from(take.showy) / 3.0).clamp(0.0, 1.0);
     // the number of the fighter's own phrase of its kind (tune or backing) a bar is in
     let phrase = |bar: i64| -> Option<usize> {
         let ph = plan.phrase_at(usize::try_from(bar).ok()?)?;
@@ -662,7 +672,7 @@ pub fn perform(
         ramp: &ramp,
         phrase: &phrase,
         usual: map.usual(k),
-        turn: (seed % 97) as usize + k,
+        turn: (take.seed % 97) as usize + k,
     };
     stage.plain_ways(&mut work);
     stage.showy_ways(&mut work);
@@ -699,7 +709,16 @@ mod tests {
         let s16 = c.grid.s16;
         let clock = Clock { s16, swung: &|s| s };
         [0, 1].map(|k| match sheet(c.names[k]) {
-            Some(sh) => perform(&parts[k], k, &c.map, &c.plan, sh, guide, &clock, seed),
+            Some(sh) => perform(
+                &parts[k],
+                k,
+                &c.map,
+                &c.plan,
+                sh,
+                guide,
+                &clock,
+                Take { seed, showy: 0 },
+            ),
             None => Vec::new(),
         })
     }
@@ -707,6 +726,38 @@ mod tests {
     fn share_in(notes: &[WrittenNote], a: f64, z: f64) -> f64 {
         let span: Vec<&WrittenNote> = notes.iter().filter(|n| a <= n.t && n.t < z).collect();
         span.iter().filter(|n| showy(&n.play)).count() as f64 / span.len().max(1) as f64
+    }
+
+    /// "How showy": a step up plays more of the fight's notes in showy ways and a step down fewer.
+    #[test]
+    fn how_showy_moves_the_share_of_showy_notes() {
+        for (names, guide) in [(["TRUMPET", "CLARINET"], &JAZZ), (["CLARINET", "TUBA"], &GENERAL)] {
+            for k in 0..2 {
+                let share = |step: i32| -> f64 {
+                    let (mut on, mut all) = (0usize, 0usize);
+                    for seed in 1u64..=5 {
+                        let c = case(names, 30, seed, guide);
+                        let parts = write_parts(&c.brief(guide, seed, [None, None]));
+                        let clock = Clock {
+                            s16: c.grid.s16,
+                            swung: &|s| s,
+                        };
+                        let take = Take { seed, showy: step };
+                        let sh = sheet(names[k]).expect("a sheet");
+                        let part = perform(&parts[k], k, &c.map, &c.plan, sh, guide, &clock, take);
+                        on += part.iter().filter(|n| showy(&n.play)).count();
+                        all += part.len();
+                    }
+                    on as f64 / all.max(1) as f64
+                };
+                let (plainer, usual, showier) = (share(-1), share(0), share(1));
+                assert!(
+                    plainer < usual && usual < showier,
+                    "{}: {plainer:.3}, {usual:.3}, {showier:.3}",
+                    names[k]
+                );
+            }
+        }
     }
 
     #[test]
@@ -887,7 +938,7 @@ mod tests {
             sheet("TRUMPET").unwrap(),
             &JAZZ,
             &Clock { s16, swung: &|s| s },
-            3,
+            Take { seed: 3, showy: 0 },
         );
         let swung = perform(
             &parts[0],
@@ -897,7 +948,7 @@ mod tests {
             sheet("TRUMPET").unwrap(),
             &JAZZ,
             &Clock { s16, swung: &swing },
-            3,
+            Take { seed: 3, showy: 0 },
         );
         let off = |part: &[WrittenNote]| {
             part.iter()

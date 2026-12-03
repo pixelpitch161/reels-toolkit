@@ -78,6 +78,11 @@ pub const TAIL_MAX: usize = 8;
 /// The most the Band slider moves the band against the fighters, in dB, either way (`music.band_level`).
 pub const BAND_LEVEL: f64 = 6.0;
 
+/// The most a fighter's Volume slider moves it against the usual mix, in dB, either way (`music.tuning`).
+pub const FIGHTER_LEVEL: f64 = 6.0;
+/// The most steps a fighter's "How showy" and "How busy" settings take, either way (`music.tuning`).
+pub const TUNING_STEPS: i32 = 1;
+
 /// The tempos a fight file may ask for, in beats a minute (both ends included).
 pub const TEMPO_RANGE: (f64, f64) = (30.0, 300.0);
 
@@ -216,6 +221,29 @@ pub struct Music {
     /// `TRAILER = dict(sequel=True)`: each is true or false, a number or a text. The theme's schema is checked by
     /// the content registry.
     pub theme_options: BTreeMap<String, OptionValue>,
+    /// Each fighter's tuning under the `composed` arrangement, by fighter (format 2, optional: the Music screen's
+    /// Volume, "How showy" and "How busy"). A fighter without one plays as the composer and the mix leave it; the
+    /// `classic` arrangement ignores it.
+    pub tuning: BTreeMap<String, Tuning>,
+}
+
+/// A fighter's tuning after the composer has written its part ([`Music::tuning`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Tuning {
+    /// How much louder the fighter stands in the mix than usual, in dB ([`FIGHTER_LEVEL`] at most either way).
+    pub level: f64,
+    /// How showy its playing is: steps later (under 0) or earlier (over 0) on the technique ramp, [`TUNING_STEPS`]
+    /// at most either way.
+    pub showy: i32,
+    /// How busy its tune is: steps sparser (under 0) or busier (over 0), [`TUNING_STEPS`] at most either way.
+    pub busy: i32,
+}
+
+impl Tuning {
+    /// Whether this is the usual tuning: nothing a fight file needs to say.
+    pub fn is_usual(&self) -> bool {
+        *self == Tuning::default()
+    }
 }
 
 /// A theme option's value: true or false, a number or a text (there is no "no value": TOML has none to write, so
@@ -607,6 +635,27 @@ impl Music {
             fighting("music.title_hits", name)?;
             for (i, &n) in hits.iter().enumerate() {
                 check_midi(n, &format!("{}[{i}]", path("music.title_hits", name)))?;
+            }
+        }
+        for (name, t) in &self.tuning {
+            fighting("music.tuning", name)?;
+            let field = path("music.tuning", name);
+            if !(-FIGHTER_LEVEL..=FIGHTER_LEVEL).contains(&t.level) {
+                return Err(err(
+                    field,
+                    format!(
+                        "the level {} dB is outside -{FIGHTER_LEVEL} to +{FIGHTER_LEVEL}",
+                        t.level
+                    ),
+                ));
+            }
+            for (what, steps) in [("showy", t.showy), ("busy", t.busy)] {
+                if steps.abs() > TUNING_STEPS {
+                    return Err(err(
+                        field,
+                        format!("{what} = {steps} is outside -{TUNING_STEPS} to +{TUNING_STEPS}"),
+                    ));
+                }
             }
         }
         for (bus, &(gain, send)) in &self.mix {

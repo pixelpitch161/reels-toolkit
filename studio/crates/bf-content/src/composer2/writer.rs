@@ -77,6 +77,9 @@ pub struct Brief<'a> {
     pub lean: Style,
     /// The music seed.
     pub seed: u64,
+    /// Each fighter's "How busy" tuning: its tune and backing a level of busyness sparser (-1) or busier (+1) than
+    /// the song plan's, all fight.
+    pub busy: [i32; 2],
 }
 
 /// A number from 0 up to 1 for a seed, a fighter, a bar and a purpose: the same every time.
@@ -670,18 +673,21 @@ impl<'a> Writer<'a> {
             };
             let (pos, bar) = (bar - ph.bar, bar as i64);
             let level = plan.level((bar * 16 + 8) as f64);
+            // each fighter at the plan's busyness, moved by its own tuning
+            let busy = self.b.busy;
+            let level = |k: usize| (level as i32 + busy[k]).clamp(0, 2) as usize;
             let closing = pos + 1 == ph.bars;
             // the tune first, so the backing part knows what it sits under
             if self.b.sheets[ph.tune].is_some() {
-                let notes = self.tune_bar(ph.tune, bar, pos, ph.bars, level, true);
+                let notes = self.tune_bar(ph.tune, bar, pos, ph.bars, level(ph.tune), true);
                 self.parts[ph.tune].extend(notes);
             }
             let other = 1 - ph.tune;
             if self.b.sheets[other].is_some() {
                 let notes = if self.plays_bass(other) {
-                    self.bass_bar(other, bar, level)
+                    self.bass_bar(other, bar, level(other))
                 } else {
-                    self.held_bar(other, bar, level, closing)
+                    self.held_bar(other, bar, level(other), closing)
                 };
                 self.parts[other].extend(notes);
             }
@@ -1000,6 +1006,7 @@ pub(crate) mod tests {
                 bass: self.names.iter().position(|n| *n == "TUBA"),
                 lean: Style::Signature,
                 seed,
+                busy: [0; 2],
             }
         }
     }
@@ -1199,6 +1206,33 @@ pub(crate) mod tests {
                 late > early + 0.5,
                 "seed {seed}: {early:.2} notes a bar early, {late:.2} late"
             );
+        }
+    }
+
+    /// "How busy": a step up writes one fighter more notes and a step down fewer, every rule still held.
+    #[test]
+    fn how_busy_moves_a_fighters_note_count_and_keeps_every_rule() {
+        for (names, guide) in [(["TRUMPET", "CLARINET"], &JAZZ), (["CLARINET", "TUBA"], &GENERAL)] {
+            for k in 0..2 {
+                let count = |step: i32| -> usize {
+                    (1u64..=5)
+                        .map(|seed| {
+                            let c = case(names, 30, seed, guide);
+                            let mut brief = c.brief(guide, seed, [None, None]);
+                            brief.busy[k] = step;
+                            let parts = write_parts(&brief);
+                            check(&c, &parts, &[None, None]);
+                            parts[k].len()
+                        })
+                        .sum()
+                };
+                let (sparser, usual, busier) = (count(-1), count(0), count(1));
+                assert!(
+                    sparser < usual && usual < busier,
+                    "{}: {sparser}, {usual}, {busier}",
+                    names[k]
+                );
+            }
         }
     }
 
