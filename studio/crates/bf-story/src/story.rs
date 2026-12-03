@@ -10,7 +10,7 @@ use bf_core::event::Event;
 use bf_core::grid::Grid;
 use bf_core::py::py_max;
 use bf_core::recording::Recording;
-use bf_core::show::captions;
+use bf_core::show::captions_for;
 
 use crate::score::BeatSheet;
 
@@ -40,7 +40,8 @@ pub struct Story {
     pub winner_hp: f64,
     /// Every first use of an ability, `(t, who, name)`, in event order.
     pub firsts: Vec<(f64, usize, String)>,
-    /// `captions(ev)`: the first uses kept at least `cap_gap` apart, `(t, who, name)`.
+    /// `captions(ev)`: the first uses kept at least `cap_gap` apart, `(t, who, name)`; with the sheet's
+    /// `every_name` (a bold fight), every first use.
     pub caps: Vec<(f64, usize, String)>,
     /// The longest time without a hit, from FIGHT! to the first hit included; 99.0 when no hit landed.
     pub max_gap: f64,
@@ -126,7 +127,7 @@ pub fn story_at(rec: &Recording, t_fight: f64, sheet: &BeatSheet, low_names: [&s
         .filter(|e| e.kind == "ability" && e.at(5).truthy())
         .map(|e| (e.t, fighter(e, 2), e.s(3).to_string()))
         .collect();
-    let caps = captions(ev, sheet.cap_gap);
+    let caps = captions_for(ev, sheet.cap_gap, sheet.every_name);
     let winner_hp = match rec.winner {
         Some(w) => py_max(0.0, hp[w]),
         None => 100.0,

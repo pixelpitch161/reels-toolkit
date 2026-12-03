@@ -460,7 +460,7 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
         Ok(base) => base,
         Err(e) => return me.fail(ctx, unsearchable(&e.field, &ff.fighters)),
     };
-    let sheet = BeatSheet::series(base.fighters);
+    let sheet = BeatSheet::for_fight(base.fighters, ff.bold());
     let key = search_key(&ff);
     let setup_for = |seed: u64| Setup { seed, ..base.clone() };
     {

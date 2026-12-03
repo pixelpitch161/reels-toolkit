@@ -130,7 +130,7 @@ fn fight_of(draft: &Draft, what: &str) -> Result<(Setup<'static>, BeatSheet), St
     let ff = convert::fight_file(draft)?;
     let base = bf_sim::setup_from(&ff, bf_content::roster(), 0)
         .map_err(|e| convert::plain(&format!("this fight cannot be {what}: {e}")))?;
-    let sheet = BeatSheet::series(base.fighters);
+    let sheet = BeatSheet::for_fight(base.fighters, ff.bold());
     Ok((base, sheet))
 }
 
