@@ -366,6 +366,9 @@ A render that finds a note outside the window corrects it and carries on.
 - The fight file is unchanged. `music_seed`, `melody_style`, `band_level` and `pinned` mean what they do today.
   In `roles`, bass sets a fighter's backing part to the bass line, melody gives it the first phrase, and answer has
   no further effect.
+- Added after the pilot review (Dec 3, 2026): each fighter has a tuning the owner sets once the music is written,
+  kept in the fight file under `[music.tuning]`: Volume (-6 to +6 dB), How showy and How busy (a step either way).
+  A change writes the same fight again with the same seeds.
 - An old Composed fight rendered again gets the new music. Videos already published are not affected.
 - The guide and `ABOUT.txt` describe the new Composed when the last stage lands.
 

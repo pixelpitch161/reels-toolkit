@@ -62,6 +62,12 @@ arrangement, switched on the Music screen:
   The Music screen's **Band** slider moves it for one fight: `music.band_level`, -6 to +6 dB in half dB (0, the usual
   mix, is not written), each fighter standing `OVER_BAND - band_level` over the band; `ballfight sound --band-level`
   does the same. A louder band lowers the render band check's floor by as much, so its fix never undoes the slider.
+  Each fighter has its own tuning beside it (Dec 3, 2026, Aedan: "the opponent is pretty quiet by comparison" in the
+  tuba fights): `[music.tuning]`, a row a fighter, `level` (the Music screen's **Volume**, -6 to +6 dB added to that
+  fighter's target), `showy` and `busy` (-1, 0 or +1: "How showy" shifts the performer's technique ramp by a third,
+  "How busy" shifts the writer's busyness, both only for a fighter the composer writes). The usual tuning is not
+  written. The balance is measured as a phone plays it (250 Hz high-pass), so a low fighter stands 2 to 3 dB over
+  its opponent on full-range speakers; the Volume slider is how a fight is evened for those.
   After changing `OVER_BAND`, write the level table again (`ballfight levels fights/dev/bold_<fighter>.toml ...`,
   one per fighter, `--write crates/bf-content/src/levels_table.rs`).
   Stage 3 (S1) gives fighters a voice toward the real instrument, under Composed only (Classic keeps the ported
