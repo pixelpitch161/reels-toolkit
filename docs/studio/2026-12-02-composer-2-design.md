@@ -600,6 +600,34 @@ Aedan listened to the stage 3 page and named two things.
   Nothing here was heard.
 
 
+## Fixed after Aedan's listen of the plucked strings and keys (2026-12-03)
+
+Aedan's words: "I'd like the Organ to only play with the Church Organ sound and any techniques related to it. It's
+other techniques don't sound like an organ. Same goes for Piano, don't have it play the notes plucked inside the
+piano. There is a long stretch of stadium rock where the drums don't play. It also has a similar issue where the
+intro for the band is way louder than the fighters."
+
+- **The organ is the church organ, all fight.** A plain note is already the grand chorus he picked (O8), so the
+  written part changes no stops: no string, flute or reed stops, no registration that grows over the fight, no
+  crescendo pedal, no tremulant. What it keeps belongs to that organ: the swell box closing on long chords under
+  the other's tune and on every other bar's long tune note, the octave coupler, the octave under a note, the short
+  stopped note. A heavy hit is the chorus with the coupler and the octave under. This replaces what the stage 4
+  calls above say about the organ's stops.
+- **Nothing is played inside the piano.** The plucked string, the harmonic with a finger on the string and the
+  hand-muted note are off the piano's sheet. Its quiet colours are the soft pedal, the short note and the pedals;
+  its showy ones the octave and the rolled chord.
+- **Stadium rock's unplugged band was a strum and a kick.** The theme fades between a plugged-in band and an
+  unplugged one as the lead changes. Under Composed the layered band wrote its kit, bass and guitar to the plugged
+  buses only, so while ACOUSTIC led (10 s at a time in the test fight) the drums and bass faded out with them. The
+  layered band now has the unplugged set's hand percussion (cajon, tambourine, shaker) and upright bass, playing
+  whenever the kit and the bass guitar do. Classic is untouched.
+- **Its intro stood over the fighters for the same reason.** The theme matches the two sets' loudness over the
+  fight; with the unplugged set nearly empty, the match turned it up some 9 dB, and the intro's upright bass with
+  it. With the set whole, and its three layers' levels set so each sits where the plugged one does, the intro's
+  band is at or under the fighters.
+
+Checked by measurement and by the tests; nothing here was heard.
+
 ## Left to the builder
 
 - The score's types, the names of the pieces, and which crate each lives in.

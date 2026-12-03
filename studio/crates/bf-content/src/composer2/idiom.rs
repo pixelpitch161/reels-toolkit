@@ -562,6 +562,29 @@ mod tests {
         }
     }
 
+    /// The owner's rule (2026-12-03): the organ is the church organ all fight, and nothing is played with a hand
+    /// inside the piano.
+    #[test]
+    fn the_organ_keeps_its_stops_and_the_piano_its_keys() {
+        let ways = |name: &str| -> Vec<Way> {
+            let i = sheet(name).unwrap();
+            i.uses()
+                .map(|(_, u)| u.way)
+                .chain(i.heavy_hit.iter().copied())
+                .collect()
+        };
+        assert!(
+            !ways("ORGAN")
+                .iter()
+                .any(|w| matches!(w, Way::Stops(_) | Way::Swell | Way::Vibrato(_)))
+        );
+        assert!(
+            !ways("PIANO")
+                .iter()
+                .any(|w| matches!(w, Way::Tech(_) | Way::Chime | Way::Mute(_) | Way::Dead))
+        );
+    }
+
     #[test]
     fn the_ranges_hold_together() {
         let mut names = Vec::new();

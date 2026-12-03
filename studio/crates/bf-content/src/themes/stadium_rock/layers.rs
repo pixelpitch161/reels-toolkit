@@ -1,10 +1,14 @@
 //! The stadium rock's Composed arrangement (milestone 5, Task 5): the layer engine (`bf_sound::music::layers`)
 //! over the theme's own instruments, its classic bed handing over every section the layers do not play.
 //!
-//! The plugged band (the kick on its own bus, the kit, fuzz power chords chugging on eighths, the bass) with the
-//! unplugged one's acoustic strum on the ACOUSTIC's voice laid over it. The fight is the full rock band; a desperation
-//! move leaves the acoustic strum over a held bass; the final exchange is everything at full density; the victory
-//! opens up under the solo.
+//! The plugged band (the kick on its own bus, the kit, fuzz power chords chugging on eighths, the bass) and the
+//! unplugged one (the acoustic strum on the ACOUSTIC's voice, the upright bass, the cajon, tambourine and shaker),
+//! both playing all fight: the classic bed's lead envelope fades between the two as the lead changes. (Until
+//! 2026-12-03 the unplugged band was the strum alone, so the drums and the bass dropped out for as long as the
+//! unplugged fighter led, and the envelope's loudness match turned the classic intro's upright bass far up: Aedan,
+//! "a long stretch where the drums don't play", "the intro for the band is way louder than the fighters".) The fight
+//! is the full band; a desperation move leaves the acoustic strum over a held bass; the final exchange is everything
+//! at full density; the victory opens up under the solo.
 
 use crate::themes::band;
 use bf_sound::polish::BandRoom;
@@ -20,7 +24,7 @@ use bf_sound::music::{MusicCtx, Samples};
 use bf_sound::synth;
 use bf_sound::traits::Bed;
 
-use super::{kick, pbass, pgtr, snare, tamb, tom};
+use super::{cajon, kick, pbass, pgtr, shaker, snare, tamb, tom, ubass};
 use crate::ContentError;
 use crate::themes::ThemeOptions;
 
@@ -36,13 +40,44 @@ pub const TEMPOS: (f64, f64) = (112.0, 140.0);
 
 /// Which layers play where.
 pub const TABLE: ArrangementTable = ArrangementTable {
-    fight: &[("kick", 2), ("kit", 2), ("gtr", 3), ("bass", 3), ("strum", 1)],
-    fill: &["kit", "kick"],
-    breakdown: &[("bass", 1), ("strum", 2)],
-    final_exchange: &[("kick", 3), ("kit", 3), ("gtr", 3), ("bass", 3), ("strum", 2)],
-    ability: &["gtr", "kit"],
-    victory: &[("kick", 1), ("kit", 1), ("gtr", 2), ("bass", 2), ("strum", 2)],
-    build: &[("kick", 3), ("kit", 3), ("gtr", 3), ("bass", 3)],
+    fight: &[
+        ("kick", 2),
+        ("kit", 2),
+        ("perc", 2),
+        ("gtr", 3),
+        ("bass", 3),
+        ("ubass", 2),
+        ("strum", 1),
+    ],
+    fill: &["kit", "perc", "kick"],
+    breakdown: &[("bass", 1), ("ubass", 1), ("strum", 2)],
+    final_exchange: &[
+        ("kick", 3),
+        ("kit", 3),
+        ("perc", 3),
+        ("gtr", 3),
+        ("bass", 3),
+        ("ubass", 3),
+        ("strum", 2),
+    ],
+    ability: &["gtr", "kit", "perc"],
+    victory: &[
+        ("kick", 1),
+        ("kit", 1),
+        ("perc", 1),
+        ("gtr", 2),
+        ("bass", 2),
+        ("ubass", 2),
+        ("strum", 2),
+    ],
+    build: &[
+        ("kick", 3),
+        ("kit", 3),
+        ("perc", 3),
+        ("gtr", 3),
+        ("bass", 3),
+        ("ubass", 3),
+    ],
 };
 
 /// The stadium rock's own band (sound upgrade, stage 2): the arena kick (one and the and of two, then three and its
@@ -78,6 +113,18 @@ pub static GROOVE: Groove = Groove {
                 line(1, Play::Drum(CLAP), "....xxxX"),
             ],
         },
+        // the unplugged band's hands: the cajon and the tambourine on the backbeat, the shaker on the eighths and
+        // then the sixteenths
+        Part {
+            layer: "perc",
+            lines: &[
+                line(1, Play::Drum(SNARE), "....X.......X..."),
+                upto(1, Play::Drum(SHAKER), "x.o.x.o.x.o.x.o."),
+                line(2, Play::Drum(SHAKER), "xoooxoooxoooxooo"),
+                only(3, Play::Drum(SNARE), "..........o...o.").maybe(0.5),
+            ],
+            fill: &[line(1, Play::Drum(SNARE), "x.xxX.xX")],
+        },
         Part {
             layer: "gtr",
             lines: &[
@@ -95,6 +142,19 @@ pub static GROOVE: Groove = Groove {
                 upto(1, Play::Root, "X_______________"),
                 only(2, Play::Root, "X.......X.x....."),
                 line(3, Play::Root, "X.x.x.x.X.x.x.x."),
+            ],
+            fill: &[],
+        },
+        // the upright: the root and the fifth on the beats, then walking up to the octave and back
+        Part {
+            layer: "ubass",
+            lines: &[
+                upto(1, Play::Root, "X_______X_______"),
+                only(2, Play::Root, "X___....X___...."),
+                only(2, Play::Fifth, "....x___....x___"),
+                line(3, Play::Root, "X___............"),
+                line(3, Play::Fifth, "....x___....x___"),
+                line(3, Play::Octave, "........x___...."),
             ],
             fill: &[],
         },
@@ -145,6 +205,14 @@ const E2_BASS: band::Part = band::Part {
     how: band::How::Pluck(Technique::Picked),
 };
 
+/// The hand percussion's and the upright's places in the unplugged band: against the strum, as the plugged kit and
+/// bass stand against the fuzz guitar (measured on ELECTRIC v ACOUSTIC's stems where the band is unplugged).
+const PERC: f64 = 0.95;
+const UBASS: f64 = 0.17;
+/// The strum's place beside them (0.06 while it was the unplugged band alone: the lead envelope's loudness match
+/// brought it up, and with it the classic intro's and ending's upright bass and percussion).
+const STRUM: f64 = 0.34;
+
 /// The layers.
 pub fn layers() -> Vec<Layer> {
     let k = kick();
@@ -171,6 +239,23 @@ pub fn layers() -> Vec<Layer> {
         let d = dur.min(0.9);
         band::play(ctx, &E2_BASS, &[m], d, v, || band::times(pbass(m, d), v))
     });
+    let (cj, tb2, sh) = (cajon(), tamb(), shaker());
+    let perc = sound(move |_, m, _| {
+        Ok(match m {
+            // the cajon's slap with the tambourine on it
+            SNARE | CLAP => {
+                let mut x = scaled(&cj, 0.42);
+                x.resize(x.len().max(tb2.len()), 0.0);
+                for (o, v) in x.iter_mut().zip(&tb2) {
+                    *o += v * 0.2;
+                }
+                x
+            }
+            SHAKER | HAT => scaled(&sh, 0.2),
+            _ => Vec::new(),
+        })
+    });
+    let upright = sound(|_, m, dur| Ok(ubass(m, dur.min(0.9))));
     let strum = sound(|ctx, m, dur| {
         let x = ctx.note(ACOUSTIC, f64::from(m), dur.min(0.8), 0.5, 0.7)?;
         Ok(synth::hp(&x, 250.0, synth::FILTER_O))
@@ -180,7 +265,9 @@ pub fn layers() -> Vec<Layer> {
         layer("kit", LayerKind::Drums, kit, "p_drums", 1.8, 0.0, (0, 0)),
         layer("gtr", LayerKind::Bass, gtr, "p_gtr", 0.3, 0.0, (40, 52)),
         layer("bass", LayerKind::Bass, bass, "p_bass", 0.42, 0.0, (28, 40)),
-        layer("strum", LayerKind::Comp, strum, "u_gtr", 0.06, 0.2, (52, 71)),
+        layer("perc", LayerKind::Perc, perc, "u_perc", PERC, 0.0, (0, 0)),
+        layer("ubass", LayerKind::Bass, upright, "u_bass", UBASS, 0.0, (28, 40)),
+        layer("strum", LayerKind::Comp, strum, "u_gtr", STRUM, 0.2, (52, 71)),
     ]
 }
 

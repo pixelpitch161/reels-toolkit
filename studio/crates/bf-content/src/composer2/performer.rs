@@ -380,7 +380,8 @@ impl Stage<'_> {
                             ways.push(u.way);
                         }
                     }
-                    Way::Box if fits && hit.is_none() => ways.push(u.way),
+                    // the swell box: every long chord under the other's tune, every other bar's long tune note
+                    Way::Box if fits && hit.is_none() && (src != Kind::Tune || bar % 2 == 0) => ways.push(u.way),
                     _ => {}
                 }
             }

@@ -1,18 +1,23 @@
 //! The keyboards' sheets: PIANO and ORGAN against "The piano's techniques" and "The organ's techniques" of the
 //! playing guide, and ACCORDION against the reeds' rows it has and its own.
 //!
-//! A piano has its hammers and three pedals: the tune's long notes ring under the sustain pedal, its quiet colours
-//! are the soft pedal and a hand on the strings, and its showy ways are the chord rolled under a note, the octave
-//! and the string plucked inside. An organ's colour is its registration, which grows with the fight from the
-//! flutes to the chorus; its showy ways are the reed stops and the octave coupler. An accordion's are its
-//! registers, from two reeds to the master, and the bellows shake. Under the other fighter's tune all three play
-//! the chord in the style's rhythm.
+//! A piano has its hammers and three pedals: the tune's long notes ring under the sustain pedal, its quiet colour is
+//! the soft pedal, and its showy ways are the chord rolled under a note and the octave. An organ plays on the
+//! church organ Aedan picked (the grand chorus, O8) and nothing else; its ways are the swell box and the octave
+//! couplers. An accordion's are its registers, from two reeds to the master, and the bellows shake. Under the other
+//! fighter's tune all three play the chord in the style's rhythm.
+//!
+//! Aedan, 2026-12-03, on the stage 4 page: "I'd like the Organ to only play with the Church Organ sound and any
+//! techniques related to it. Its other techniques don't sound like an organ. Same goes for Piano, don't have it
+//! play the notes plucked inside the piano." So the organ's other sets of stops, its crescendo (which brings the
+//! stops in one by one) and its tremulant are set aside, and so is every way of playing a piano with a hand inside
+//! it: the plucked string, the harmonic and the hand-muted string.
 
-use bf_sound::voice::engine2::play::{Mute, Register, Technique};
+use bf_sound::voice::engine2::play::{Register, Technique};
 
 use super::super::fight_map::Reads;
 use super::Fits::{self, Joined, LongBacking, LongTune, Peak, PhraseEnd, PhraseStart, Short};
-use super::{Backing, Idiom, Set, Way, on, only};
+use super::{Backing, Idiom, Way, on, only};
 
 /// Every keyboard's sheet.
 pub(super) static SHEETS: &[&Idiom] = &[&PIANO, &ORGAN, &ACCORDION];
@@ -41,16 +46,11 @@ static PIANO: Idiom = Idiom {
         // the chords are held by the middle pedal: nothing rings along
         on(Way::Sostenuto, Fits::Backing),
         only(Way::Soft, Fits::Tune),
-        only(Way::Mute(Mute::Muted), Fits::Tune),
     ],
-    middle: &[
-        on(Way::Roll, PhraseStart),
-        on(Way::Tech(Technique::Plucked), Short),
-        on(Way::Chime, PhraseEnd),
-    ],
+    middle: &[on(Way::Roll, PhraseStart), on(Way::Octave, Peak)],
     heavy: &[
         on(Way::Octave, LongTune),
-        on(Way::Roll, Peak),
+        on(Way::Roll, PhraseEnd),
         // the dampers land hard
         on(Way::Stop, Short),
     ],
@@ -64,7 +64,20 @@ static PIANO: Idiom = Idiom {
         sounds: &[],
         beats: &[],
     },
-    aside: &[],
+    aside: &[
+        (
+            "Plucked",
+            "left out (Aedan, 2026-12-03): a string plucked inside the piano does not sound like a piano",
+        ),
+        (
+            "Harmonic",
+            "left out with the plucked string: a finger on the string inside the piano",
+        ),
+        (
+            "Mute Muted",
+            "left out with the plucked string: a hand on the strings inside the piano",
+        ),
+    ],
 };
 
 static ORGAN: Idiom = Idiom {
@@ -77,29 +90,15 @@ static ORGAN: Idiom = Idiom {
     fastest: 0.07,
     breath: None,
     light: &[
-        on(Way::Stops(Set::Flutes), Fits::Tune),
-        on(Way::Stops(Set::Soft), Fits::Backing),
-        only(Way::Stops(Set::Strings), Fits::Tune),
-        only(Way::Stops(Set::Soft), Fits::Tune),
-        on(Way::Swell, LongTune),
+        // the swell box opens through a long note of the tune and through a held chord under the other's
+        on(Way::Box, LongTune),
         on(Way::Box, LongBacking),
-        // the tremulant
-        on(Way::Vibrato(8.0), LongTune),
         on(Way::Stop, Short),
     ],
-    middle: &[
-        on(Way::Stops(Set::Principal), Fits::Tune),
-        on(Way::Stops(Set::Flutes), Fits::Backing),
-        on(Way::Stops(Set::Trumpet), PhraseStart),
-        on(Way::Coupler, Peak),
-    ],
-    heavy: &[
-        on(Way::Stops(Set::Chorus), Fits::Tune),
-        on(Way::Stops(Set::Principal), Fits::Backing),
-        on(Way::Stops(Set::Full), LongTune),
-        on(Way::Stops(Set::Oboe), PhraseEnd),
-    ],
-    heavy_hit: &[Way::Stops(Set::Full), Way::Coupler],
+    middle: &[on(Way::Coupler, Peak), on(Way::Octave, PhraseStart)],
+    heavy: &[on(Way::Octave, LongTune), on(Way::Coupler, PhraseEnd)],
+    // both couplers at once
+    heavy_hit: &[Way::Coupler, Way::Octave],
     restrike: 0.7,
     reads: Reads {
         plain_hits: &["pipe"],
@@ -109,7 +108,22 @@ static ORGAN: Idiom = Idiom {
         sounds: &[("slam", 0.8)],
         beats: &[],
     },
-    aside: &[],
+    aside: &[
+        (
+            "Registration",
+            "left out (Aedan, 2026-12-03): the written part keeps to the church organ he picked, the grand chorus; \
+             the flutes, the strings and the reed stops do not sound like it",
+        ),
+        (
+            "Crescendo, diminuendo",
+            "left out with the other stops: the crescendo brings the stops in one by one, so a note starts on a \
+             flute alone",
+        ),
+        (
+            "Vibrato",
+            "left out with the other stops: the tremulant belongs to the soft solo stops, not to the full chorus",
+        ),
+    ],
 };
 
 static ACCORDION: Idiom = Idiom {
