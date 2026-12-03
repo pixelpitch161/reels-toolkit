@@ -270,6 +270,8 @@ pub fn shatter(out: &mut RgbF, pic: &Rgb8, shards: &[Shard], v: impl Fn(&Shard) 
         );
         let (sin, cos) = (dmath::sin(s.rot * u), dmath::cos(s.rot * u));
         let sc = 1.0 - 0.3 * u;
+        // the white edge comes up as the piece leaves its place (and is gone as it comes back to it)
+        let lit = 0.8 * py_min(1.0, u * 6.0);
         // where the piece's corners are now: its box on the frame
         let now = s.tri.map(|p| {
             let (x, y) = ((p.0 - s.c.0) * sc, (p.1 - s.c.1) * sc);
@@ -313,7 +315,7 @@ pub fn shatter(out: &mut RgbF, pic: &Rgb8, shards: &[Shard], v: impl Fn(&Shard) 
                 let edge = u > 0.0 && near < 1.2;
                 for (p, &c) in out.px_mut(x as usize, y as usize).iter_mut().zip(from) {
                     let c = if edge {
-                        over(f64::from(c), 255.0, 0.8)
+                        over(f64::from(c), 255.0, lit)
                     } else {
                         f64::from(c)
                     };
@@ -519,15 +521,16 @@ impl TitleCard {
         let closing = t >= g.dur - g.t_close;
         let mut layer = self.live_panel(side, if closing { 0.0 } else { t }, !closing);
         let mut alpha = self.alpha[side].clone();
-        if balls && !closing {
-            if let Some((cx, cy, r)) = self.bold_ball(side, t) {
-                // the ball flares as its fighter's name slams in, as on the classic card
-                let ts = g.title[side * 2];
-                let flare = py_min(1.0, (t - ts) / 0.06) * dmath::exp(-py_max(0.0, t - ts - 0.06) / 0.2);
-                let glow = 0.25 + 0.5 * flare;
-                let (glass, col) = (self.glass[side], self.colors[side]);
-                panels::draw_big_ball(&mut layer, &mut alpha, &self.sprites[side], glass, cx, cy, r, glow, col);
-            }
+        if balls
+            && !closing
+            && let Some((cx, cy, r)) = self.bold_ball(side, t)
+        {
+            // the ball flares as its fighter's name slams in, as on the classic card
+            let ts = g.title[side * 2];
+            let flare = py_min(1.0, (t - ts) / 0.06) * dmath::exp(-py_max(0.0, t - ts - 0.06) / 0.2);
+            let glow = 0.25 + 0.5 * flare;
+            let (glass, col) = (self.glass[side], self.colors[side]);
+            panels::draw_big_ball(&mut layer, &mut alpha, &self.sprites[side], glass, cx, cy, r, glow, col);
         }
         if side == 0 {
             self.tag(&mut layer, &mut alpha);
@@ -646,7 +649,10 @@ impl TitleCard {
     fn falling_ball(&self, side: usize, to: Landing, t: f64) -> Option<(f64, f64, f64)> {
         let g = &self.grid;
         let t0 = g.t_doors.0;
+        // where the card's ball was on the last picture before the break, through the camera's zoom
+        let z = zoom_at(g, t0);
         let (x0, y0, r0) = self.bold_ball(side, t0)?;
+        let (x0, y0, r0) = (CENTRE.0 + (x0 - CENTRE.0) * z, CENTRE.1 + (y0 - CENTRE.1) * z, r0 * z);
         // thrown, not carried: it rises a little, then drops ever faster and hits the floor at speed
         let k = unit((t - t0) / py_max(1e-6, g.bar - t0));
         Some((
@@ -659,8 +665,7 @@ impl TitleCard {
     /// The two balls on their way from the breaking card into the ring, and the dust where they have landed.
     fn falling_balls(&self, out: &mut RgbF, landing: &[Landing; 2], t: f64) {
         let g = &self.grid;
-        for side in 0..2 {
-            let to = landing[side];
+        for (side, &to) in landing.iter().enumerate() {
             if t >= g.bar {
                 // landed: the ring's own fighter is there now; a ring of dust spreads on the floor around it
                 let k = (t - g.bar) / 0.30;

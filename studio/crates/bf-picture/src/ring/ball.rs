@@ -41,6 +41,14 @@ impl PictureCtx {
         })
     }
 
+    /// Where [`PictureCtx::draw_ball`] draws a ball that neither sinks nor is squashed: its centre on the screen
+    /// and its radius in pixels. The bold VS card lands its balls here.
+    pub(super) fn ball_on_screen(&self, cam: &Cam, st: &BallState) -> ((f64, f64), f64) {
+        let pw = scene::to_world(st.p[0], st.p[1], R + st.lift);
+        let pc = cam.to_cam(&[pw])[0];
+        (cam.proj(&[pc])[0], R * cam.f / pc[2] * st.scale)
+    }
+
     /// `draw_ball(arr, dep, cam, k, st, t)`: fighter `k`'s glass ball with its instrument inside, into the
     /// `float32` picture and the depth buffer. Returns `(s, rp)`: its centre on the screen and its radius in
     /// pixels.

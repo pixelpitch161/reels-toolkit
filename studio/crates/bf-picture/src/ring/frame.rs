@@ -212,7 +212,14 @@ impl Picture {
         let t = f as f64 / f64::from(FPS);
         let cam = p.camera(t);
         let l = p.lights(t, &cam);
-        let fs = [p.fighter(0, t), p.fighter(1, t)];
+        let mut fs = [p.fighter(0, t), p.fighter(1, t)];
+        if self.card.hides_fighters(t) {
+            // the bold VS card's own balls are the fighters until they land in the ring
+            for st in &mut fs {
+                st.vis = false;
+            }
+        }
+        let fs = fs;
         let i = p.sim_i(t);
         let in_fight = g.t_fight <= t && t < p.t_hs;
         let spot = SPOT;

@@ -316,16 +316,19 @@ fn the_last_frame_is_the_whole_card() {
 fn the_balls_fall_to_their_landings() {
     let c = bold(132.0, Some(LANDING));
     let g = Grid::new(132.0);
-    for side in 0..2 {
+    for (side, land) in LANDING.into_iter().enumerate() {
         let start = c.bold_ball(side, g.t_doors.0).expect("the card's ball");
-        assert_eq!(c.falling_ball(side, LANDING[side], g.t_doors.0), Some(start));
-        let (x, y, r) = c.falling_ball(side, LANDING[side], g.bar).expect("landed");
-        assert!((x - LANDING[side].at.0).abs() < 1e-9 && (y - LANDING[side].at.1).abs() < 1e-9);
-        assert!((r - LANDING[side].r).abs() < 1e-9);
+        // it leaves from the card's ball, a little further out and bigger: the camera is zoomed in
+        let left = c.falling_ball(side, land, g.t_doors.0).expect("leaving");
+        assert!((left.0 - start.0).abs() < 8.0 && (left.1 - start.1).abs() < 8.0);
+        assert!(left.2 > start.2 && left.2 < start.2 * 1.06);
+        let (x, y, r) = c.falling_ball(side, land, g.bar).expect("landed");
+        assert!((x - land.at.0).abs() < 1e-9 && (y - land.at.1).abs() < 1e-9);
+        assert!((r - land.r).abs() < 1e-9);
         // one frame before, it is within a few pixels and a ball is drawn there
         let t = g.bar - 1.0 / f64::from(g.fps);
-        let (x, y, _) = c.falling_ball(side, LANDING[side], t).expect("falling");
-        assert!((x - LANDING[side].at.0).abs() < 25.0 && (y - LANDING[side].at.1).abs() < 40.0);
+        let (x, y, _) = c.falling_ball(side, land, t).expect("falling");
+        assert!((x - land.at.0).abs() < 25.0 && (y - land.at.1).abs() < 40.0);
         let img = frame(&c, t);
         assert_ne!(img.px(x.round() as usize, y.round() as usize), &[128, 128, 128]);
     }

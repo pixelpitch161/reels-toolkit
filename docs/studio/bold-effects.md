@@ -67,6 +67,27 @@ All in `bf-picture/src/bold/shared.rs`, automatic when bold:
 | S11 | A level-up: gold ring and up-arrow on the ball. |
 | S12 | Slow (the ball's `st.slow`) is marked by itself. Stun, Pin, Silence and Sour are reported by the look that causes them, through `Look::bold_status` (who, kind, share of time left); the ring draws the marks. |
 | N4 | The special-move names on side ribbons. |
+| VS card | The bold VS card (`bf_picture::title::bold`, picks C1 X1 X3 X5 X6 of 2026-12-03): see below. |
+
+### The bold VS card
+
+A bold fight's intro card is the classic card's layout and beat order with more going on: each ball flies in
+and bounces as its name slams, the panels drift and flash on the beat, the crack throws gold sparks, the camera
+jolts in on every slam, the balls lunge on beat 4, and where the classic doors would slide the card shatters.
+The balls are not part of the glass: they fall into the ring and land on the fighters' spots at the start of
+bar 1. At the end of the video the shards fly back together, so the loop still resets on frame 0's slam.
+
+- It needs nothing from a fighter: it uses the classic card's panels, close-up sprites, colours and the fight
+  file's `title_lines`, `title_balls` and `middle`. A new fighter's VS-card panel works on both cards.
+- `TitleCard::into_bold(seed, landing)` makes a card bold (`ring/mod.rs` does it when `p.bold`, with the
+  fight file's `shard_seed` and the fighters' screen spots at bar 1; the app's preview passes no landing).
+  A card that was not made bold is the classic port, byte for byte, and keeps its reference frames.
+- While the card's balls are in play the ring does not draw its fighters (`TitleCard::hides_fighters`), so
+  there is never a double ball.
+- `door_offset(t) == 0.0` still means "the card covers the HUD", and `cover_frame()` is the last frame before
+  beat 4.
+- It is judged by eye, not by reference frames. The unit tests (`title/bold/tests.rs`) pin its timeline, that
+  the same fight file gives the same frames, and that unbroken shards are the picture exactly.
 
 ## The toolkit for a fighter's own moves (`bf_picture::bold`)
 

@@ -51,6 +51,7 @@ use crate::pil;
 use crate::scene::{self, Scene};
 use crate::shadows::MaskGrid;
 use crate::sprite::{Mesh, SpriteCache};
+use crate::title::bold::Landing;
 use crate::title::layout::Layout;
 use crate::title::{CardLook, TitleCard, TitleError};
 use crate::ui::DrawLog;
@@ -600,6 +601,21 @@ impl Picture {
             p.title.clone(),
         )
         .map_err(PictureError::Title)?;
+        // a fight with the bold effects has the bold card: its balls fall into the ring and land where the
+        // fighters stand on the first frame of bar 1, from which the ring draws them itself
+        let card = if p.bold {
+            let g = &p.show.grid;
+            let fps = f64::from(g.fps);
+            let t = (g.bar * fps).ceil() / fps;
+            let cam = p.camera(t);
+            let landing = [0, 1].map(|k| {
+                let (at, r) = p.ball_on_screen(&cam, &p.fighter(k, t));
+                Landing { at, r }
+            });
+            card.into_bold(p.shard_seed, Some(landing))
+        } else {
+            card
+        };
         Ok(Picture {
             p,
             card,
