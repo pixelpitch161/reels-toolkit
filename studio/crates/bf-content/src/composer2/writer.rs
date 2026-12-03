@@ -1269,7 +1269,7 @@ pub(crate) mod tests {
     #[test]
     fn a_written_part_keeps_clear_of_a_fighter_the_composer_does_not_write() {
         // the other fighter (no sheet) drones a line that moves every bar
-        let c = case(["CLARINET", "FLUTE"], 22, 2, &GENERAL);
+        let c = case(["CLARINET", "VIOLIN"], 22, 2, &GENERAL);
         assert!(c.plan.middle.is_none());
         let line = |s: i64| Some(74 + (s.div_euclid(16) % 5) as i32);
         let lines: [Option<Line>; 2] = [None, Some(&line)];

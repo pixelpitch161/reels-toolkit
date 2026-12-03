@@ -233,7 +233,9 @@ impl Sound for BassSaxSound {
         let one = ctx.one_voice(self.name(ctx));
         let mut thin = Thinner::new(3.0);
         let mut slot: i64 = py::round_half_even(ctx.q16(t0) / s16) as i64;
-        while slot as f64 * s16 < t_ko {
+        // written by the composer: its part is the bass line, the table keeps its bells, clacks and the TILT honk
+        let written = ctx.writes(self.name(ctx));
+        while !written && (slot as f64 * s16) < t_ko {
             let tq = slot as f64 * s16;
             let hp = ctx.hp_at(k, tq) / 100.0;
             if thin.keep(slot as f64, hp) && state::tilt_at(&tilts, tq).is_none() {
@@ -270,7 +272,9 @@ impl Sound for BassSaxSound {
                     let n = e.f(4) as i64;
                     let m = pop_note(self.root(ctx, tq)?, n);
                     let g = 0.24 + 0.02 * (n.min(6) as f64);
-                    mix.place(&bus, &Sig::Mono(self.slap(ctx, f64::from(m), 0.9, seed)?), e.t, g, pan);
+                    if !written {
+                        mix.place(&bus, &Sig::Mono(self.slap(ctx, f64::from(m), 0.9, seed)?), e.t, g, pan);
+                    }
                     mix.place("fx", &Sig::Mono(synth::chime(f64::from(m + 24), 0.22)), e.t, 0.07, pan);
                 }
                 // a chain earned another pad: two bells up
@@ -292,7 +296,7 @@ impl Sound for BassSaxSound {
                     mix.place("fx", &Sig::Mono(synth::hat(0.04, false)), e.t, 0.07, pan);
                 }
                 // a lever bats the enemy: a short hard honk
-                "hit" if event_is_str(H, e, 7, "flipper")? => {
+                "hit" if !written && event_is_str(H, e, 7, "flipper")? => {
                     let r = self.root(ctx, tq)?;
                     mix.place(
                         &bus,

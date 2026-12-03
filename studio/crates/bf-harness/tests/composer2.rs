@@ -9,7 +9,7 @@ use bf_core::fightfile::FightFile;
 use bf_core::recording::Recording;
 use bf_core::show::Show;
 use bf_harness::episode::fight_file;
-use bf_sound::music::player::{REACH, loudest, note_level};
+use bf_sound::music::player::{REACH, loudest, sounded};
 use bf_sound::music::written::{NoteKind, Written};
 
 /// The pair's fight file, and its first fight with a K.O. (seeds 1 to 12), simulated here.
@@ -85,8 +85,7 @@ fn trumpet_v_clarinet_is_written_on_the_fight() {
         let most = 10f64.powf(REACH / 20.0);
         for n in notes {
             assert!((-5.0..=3.0).contains(&n.db), "{name}: {} dB at {}", n.db, n.t);
-            let x = build.ctx.note_played(pp, &n.play, n.cap).unwrap();
-            let f = note_level(&build.ctx, pp, &n.play, &x).unwrap();
+            let (x, f) = sounded(&build.ctx, pp, &n.play, n.cap).unwrap();
             assert!(
                 loudest(&x, n.play.dur) > 0.0 && f < most && f > 1.0 / most,
                 "{name}: {f} at {}",

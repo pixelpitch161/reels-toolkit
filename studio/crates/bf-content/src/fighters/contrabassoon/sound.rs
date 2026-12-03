@@ -185,6 +185,8 @@ impl Sound for ContrabassoonSound {
         // Composed (sound upgrade): a reed sounds one note at a time, so an ordinary note ends the one before it
         let one = ctx.one_voice(self.name(ctx));
         let mut landed = 0usize;
+        // written by the composer: its part plays the pipes' notes, the pipes keep their clanks
+        let written = ctx.writes(self.name(ctx));
         for e in &ctx.rec.events {
             let t = e.t;
             if t > ctx.show.t_ko + 0.01 {
@@ -200,10 +202,12 @@ impl Sound for ContrabassoonSound {
                     // a new pipe: the bar's lowest chord tone, short, and a clank
                     // (Composed: the line's note; the clank keeps the chord tone's pitch)
                     let low = self.tones(ctx, ch, 34, 46)?[0];
-                    let m = self.line(ctx, tq, low)?;
-                    let x = self.reed(ctx, m, 0.85, 0.14)?;
-                    let (sig, g, _) = self.tone(ctx, &x, t, 1.1)?;
-                    mix.note(&bus, &Sig::Mono(sig), tq, 0.34 * g, 0.0, one);
+                    if !written {
+                        let m = self.line(ctx, tq, low)?;
+                        let x = self.reed(ctx, m, 0.85, 0.14)?;
+                        let (sig, g, _) = self.tone(ctx, &x, t, 1.1)?;
+                        mix.note(&bus, &Sig::Mono(sig), tq, 0.34 * g, 0.0, one);
+                    }
                     mix.place(
                         "fx",
                         &Sig::Mono(clank(synth::mtof(f64::from(low + 36)), 0.6)),
@@ -220,10 +224,12 @@ impl Sound for ContrabassoonSound {
                         // (Composed: the line's note; the clank keeps the chord tone's pitch)
                         let tone = ms[landed % ms.len()];
                         landed += 1;
-                        let m = self.line(ctx, tq, tone)?;
-                        let x = self.reed(ctx, m, 1.0, 0.22)?;
-                        let (sig, g, _) = self.tone(ctx, &x, t, 1.3)?;
-                        mix.note(&bus, &Sig::Mono(sig), tq, 0.36 * g, pan, one);
+                        if !written {
+                            let m = self.line(ctx, tq, tone)?;
+                            let x = self.reed(ctx, m, 1.0, 0.22)?;
+                            let (sig, g, _) = self.tone(ctx, &x, t, 1.3)?;
+                            mix.note(&bus, &Sig::Mono(sig), tq, 0.36 * g, pan, one);
+                        }
                         let f = synth::mtof(f64::from(tone + 31));
                         mix.place("fx", &Sig::Mono(clank(f, 0.9)), tq, 0.12, pan);
                     } else if event_is_str(H, e, 7, "spray")? {

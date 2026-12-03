@@ -176,7 +176,9 @@ impl Sound for ContraSound {
         // sound upgrade (M5): under Composed a clarinet sounds one note at a time, so a new note ends the one before
         let one = ctx.one_voice(self.name(ctx));
         let mut slot: i64 = py::round_half_even(ctx.q16(t0) / s16) as i64;
-        while slot as f64 * s16 < t_ko {
+        // written by the composer: its part is the bass line and the calls' notes; the horn keeps its rush of air
+        let written = ctx.writes(self.name(ctx));
+        while !written && (slot as f64 * s16) < t_ko {
             let tq = slot as f64 * s16;
             let hp = ctx.hp_at(k, tq) / 100.0;
             if thin.keep(slot as f64, hp) {
@@ -189,6 +191,11 @@ impl Sound for ContraSound {
         // its blasts: the foghorn call, the root and then the fifth, long (Composed: the line's note at each)
         for h in horns(&ctx.rec.events, k).into_iter().filter(|h| h.t0 < t_ko) {
             let tq = ctx.q16(h.t0);
+            let seed = (h.t0 * 100.0) as u64;
+            if written {
+                mix.place("fx", &Sig::Mono(air(h.dur + 0.3, seed, 90.0, 700.0)), tq, 0.08, pan);
+                continue;
+            }
             let r = self.call(ctx, tq, 0)?;
             let (a, g, _) = self.colour(ctx, &self.reed(ctx, r, 4.0, 1.0)?, tq, 1.0, &self.colour_args())?;
             mix.note(&bus, &Sig::Mono(a), tq, 0.36 * g, pan, one);
@@ -199,7 +206,6 @@ impl Sound for ContraSound {
             };
             let (b, _, _) = self.colour(ctx, &self.reed(ctx, fifth, 4.0, 0.9)?, tq, 1.0, &self.colour_args())?;
             mix.note(&bus, &Sig::Mono(b), tq + 4.0 * s16, 0.28 * g, pan, one);
-            let seed = (h.t0 * 100.0) as u64;
             mix.place("fx", &Sig::Mono(air(h.dur + 0.3, seed, 90.0, 700.0)), tq, 0.08, pan);
         }
         let mine = ctx

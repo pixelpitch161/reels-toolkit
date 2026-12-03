@@ -347,6 +347,9 @@ impl Sound for TenorSaxSound {
         // sound upgrade: under Composed it sounds one note at a time, and its poses, throws and landed throws play
         // the written line
         let one = ctx.one_voice(self.name(ctx));
+        // Composer 2: where the composer wrote the tenor's part, the player plays the honk of a pose and the notes
+        // of its throws; a splat keeps its squish, and the special moves their sounds
+        let written = ctx.writes(self.name(ctx));
         for e in ev {
             let t = e.t;
             if t > t_ko + 0.01 {
@@ -357,7 +360,7 @@ impl Sound for TenorSaxSound {
             }
             let tq = ctx.q16(t);
             match e.kind.as_str() {
-                "pose" => {
+                "pose" if !written => {
                     // the pose: a big honk on the root
                     let mut m = self.root(ctx, tq)?;
                     if ctx.composed_on()
@@ -370,7 +373,7 @@ impl Sound for TenorSaxSound {
                     let (sig, g) = self.col(ctx, &x, t)?;
                     mix.note(&bus, &Sig::Mono(gliss(&sig, 1.5, 0.06)?), tq, 0.55 * g, pan, one);
                 }
-                "throw" => {
+                "throw" if !written => {
                     // each throw: a note of the riff (8ths of its line)
                     let vol = e.i(11);
                     let j = riff_j.get(&vol).copied().unwrap_or(0);
@@ -394,8 +397,10 @@ impl Sound for TenorSaxSound {
                     let seed = noise_seed(H, (t * 100.0).trunc())?;
                     if e.at(6).truthy() {
                         // a landed throw: a growl stab + the squish
-                        let m = fit_reg(self.sounded(ctx, tq)? + 12, lo + 7, hi);
-                        mix.note(&bus, &self.sig(ctx, m, s16 * 1.2, 1.0, 1.0, 0.0)?, tq, 0.28, pan, one);
+                        if !written {
+                            let m = fit_reg(self.sounded(ctx, tq)? + 12, lo + 7, hi);
+                            mix.note(&bus, &self.sig(ctx, m, s16 * 1.2, 1.0, 1.0, 0.0)?, tq, 0.28, pan, one);
+                        }
                         mix.place("fx", &Sig::Mono(squish(seed)), tq, 0.10, 0.0);
                     } else {
                         mix.place("fx", &Sig::Mono(squish(seed)), tq, 0.04, 0.0);

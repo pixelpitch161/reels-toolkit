@@ -441,6 +441,26 @@ In the cloud, only what changed:
 - The 3 dB trim on special-move sounds covers the fighter's own bus, not the shared effect and band buses.
 - The pin stays for good, with today's hit-to-note path behind it.
 
+## Calls made in stage 2, the winds (Claude's, for Aedan to check)
+
+- A fighter's signature sounds stay beside its written part, with their pitches where they have one: the horn's
+  echoes repeat the written call note, the baritone horn's landed chord, the piccolo's bounce ticks, the bass sax's
+  climbing bumper bells, the oboe's sour twin in the enemy's voice, the bagpipes' drones, the bassoon's MOUNTAIN KING
+  theme. Its ordinary hit notes (a swing's honk, a stomp's dot, a beam's A, a sting's 8th) are the written part's.
+- SOUSAPHONE, OPHICLEIDE, BASS SAX, CONTRABASSOON and CONTRABASS CLARINET play a bass line while the other fighter
+  has the tune, as the tuba does. TROMBONE, BARI SAX, BASS CLARINET and BASSOON hold long notes.
+- The piccolo's tune sits in its low and middle octaves (D5 to F6); its top octave stays for its own moves.
+- The bagpipes' tune has all nine notes of the chanter, in the fight's key, and only the ways a piper has: slurs, a
+  finger slide, a finger vibrato, bends and scoops. Everything the tongue, lip or breath does on other reeds is
+  set aside with the reason on its sheet.
+- The double reeds (oboe, bassoon, contrabassoon) get no subtone, slap tongue or smear; the oboe no growl.
+- A special move's sound that starts on an event of its own (the tenor's dive, the bassoon's MOUNTAIN KING, the bass
+  clarinet's LIGHTS OUT) makes its room from that event (`Reads::sounds`).
+- A note too short to speak at its written strength is blown harder, so a grace note is heard on a flute's low
+  notes and on the low saxophones.
+- Each fighter was checked on one simulated fight against the rules of the pilot. Nothing here was heard: the
+  listening page's clips are measured only.
+
 ## Left to the builder
 
 - The score's types, the names of the pieces, and which crate each lives in.

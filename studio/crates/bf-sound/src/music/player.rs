@@ -14,6 +14,8 @@
 //!
 //! Nothing here runs under Classic: [`MusicCtx::written`] is `None` there.
 
+use std::sync::Arc;
+
 use bf_core::dmath;
 
 use super::written::WrittenNote;
@@ -32,6 +34,8 @@ pub const REACH: f64 = 12.0;
 /// The longest and the shortest stretch a note's level is measured over, seconds.
 const LONGEST: f64 = 0.3;
 const SHORTEST: f64 = 0.05;
+/// The strength a note that will not speak at its own is blown at ([`sounded`]).
+const FIRM: f64 = 0.95;
 /// How far over a fighter's usual level its bus may stand, dB.
 pub const OVER: f64 = 3.0;
 /// The victory solo's level over the fight's tune notes, as a factor (the solo stands alone over a lighter band).
@@ -93,6 +97,28 @@ pub fn note_level(ctx: &MusicCtx, name: &str, play: &Play, x: &[f64]) -> Result<
     )
 }
 
+/// The note `play` as a written part's player sounds it in the voice `name`, and the factor that brings it to the
+/// plain note's level ([`note_level`]). A note too short to speak at its strength (its factor at the end of the
+/// [`REACH`]: a grace note on a slow reed, a low flute's) is blown harder, as a player blows it: the same note at
+/// [`FIRM`].
+///
+/// # Errors
+/// As [`MusicCtx::note_played`] and [`note_level`].
+pub fn sounded(ctx: &MusicCtx, name: &str, play: &Play, cap: f64) -> Result<(Arc<[f64]>, f64), MusicError> {
+    let x = ctx.note_played(name, play, cap)?;
+    let level = note_level(ctx, name, play, &x)?;
+    if level < dmath::pow(10.0, REACH / 20.0) || play.vel >= FIRM {
+        return Ok((x, level));
+    }
+    let firm = Play {
+        vel: FIRM,
+        ..play.clone()
+    };
+    let x = ctx.note_played(name, &firm, cap)?;
+    let level = note_level(ctx, name, &firm, &x)?;
+    Ok((x, level))
+}
+
 /// The pitch a line override gives at `t`, if `t` is inside one of the windows and the override sounds there.
 fn override_at(windows: &[LineOverride], t: f64, beat: f64) -> Option<i32> {
     for w in windows {
@@ -145,8 +171,7 @@ fn play_part(
                 play.slur_from = play.slur_from.map(|f| f - 0.5 * dep);
             }
         }
-        let x = ctx.note_played(pp, &play, n.cap)?;
-        let level = note_level(ctx, pp, &play, &x)?;
+        let (x, level) = sounded(ctx, pp, &play, n.cap)?;
         let sig = if fight {
             let args = ColourArgs {
                 low: play.midi < LOW,

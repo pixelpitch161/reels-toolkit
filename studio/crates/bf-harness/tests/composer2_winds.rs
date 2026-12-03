@@ -8,7 +8,7 @@ use bf_content::composer2::performer::showy;
 use bf_core::fightfile::FightFile;
 use bf_core::recording::Recording;
 use bf_core::show::Show;
-use bf_sound::music::player::{REACH, loudest, note_level};
+use bf_sound::music::player::{REACH, loudest, sounded};
 use bf_sound::music::written::NoteKind;
 
 /// A Composed fight of `name` against `foe` (a written fighter too), and its first fight with a K.O. (seeds 1 to
@@ -109,11 +109,8 @@ fn written_fight_holds(name: &str, foe: &str) {
     let most = 10f64.powf(REACH / 20.0);
     for n in notes.iter().chain(&w.parts[name].solo) {
         assert!((-5.0..=3.0).contains(&n.db), "{name}: {} dB at {}", n.db, n.t);
-        let x = build
-            .ctx
-            .note_played(pp, &n.play, n.cap)
-            .unwrap_or_else(|e| panic!("{name}: the note at {}: {e}", n.t));
-        let f = note_level(&build.ctx, pp, &n.play, &x).unwrap();
+        let (x, f) =
+            sounded(&build.ctx, pp, &n.play, n.cap).unwrap_or_else(|e| panic!("{name}: the note at {}: {e}", n.t));
         assert!(
             loudest(&x, n.play.dur) > 0.0 && f < most && f > 1.0 / most,
             "{name}: {f} at {} ({:?})",
@@ -153,4 +150,17 @@ winds! {
     euphonium: "EUPHONIUM" v "CLARINET",
     sousaphone: "SOUSAPHONE" v "TRUMPET",
     ophicleide: "OPHICLEIDE" v "CLARINET",
+    flute: "FLUTE" v "TROMBONE",
+    piccolo: "PICCOLO" v "TUBA",
+    soprano_sax: "SOPRANO SAX" v "TROMBONE",
+    alto_sax: "ALTO SAX" v "TRUMPET",
+    tenor_sax: "TENOR SAX" v "TRUMPET",
+    bari_sax: "BARI SAX" v "CLARINET",
+    bass_sax: "BASS SAX" v "CLARINET",
+    oboe: "OBOE" v "TROMBONE",
+    bassoon: "BASSOON" v "TRUMPET",
+    contrabassoon: "CONTRABASSOON" v "CLARINET",
+    bass_clarinet: "BASS CLARINET" v "TRUMPET",
+    contrabass_clarinet: "CONTRABASS CLARINET" v "FLUTE",
+    bagpipes: "BAGPIPES" v "TROMBONE",
 }

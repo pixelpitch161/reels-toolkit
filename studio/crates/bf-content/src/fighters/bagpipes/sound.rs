@@ -505,6 +505,9 @@ impl Sound for BagpipesSound {
                 frame[1] += v * 1.0;
             }
         }
+        // written by the composer: its part plays the chanter (the flights' squeals and the hits' notes); the
+        // drones, the bag, the stomps and the special moves stay
+        let written = ctx.writes(name);
         for c in self.cycles(ctx) {
             if c.t_rel > t_ko {
                 continue;
@@ -517,7 +520,7 @@ impl Sound for BagpipesSound {
             mix.place("fx", &Sig::Mono(w), c.t0, 0.05, 0.0);
             let t1 = py_min(c.t_land, t_ko);
             let d = t1 - c.t_rel;
-            if d <= 0.05 {
+            if d <= 0.05 || written {
                 continue;
             }
             let m0 = self.melody_at(ctx, ctx.q16(c.t_rel))?;
@@ -537,18 +540,22 @@ impl Sound for BagpipesSound {
                 let pan = clip(e.f(5) / 3.5, -0.5, 0.5);
                 if how(e) == "flight" {
                     // a squealing grace note + the hit
-                    let ml = self.melody_at(ctx, tq)?;
-                    let m = if ml < 72.0 { ml + 12.0 } else { ml };
-                    let (sig, gg, _) = self.tone(ctx, &self.ch(ctx, m, 0.22, 1.0, true)?, tq, 1.0)?;
-                    let soft = ctx.soften(name, m as i32);
-                    mix.note(&bus, &Sig::Mono(sig), tq, 0.34 * gg * soft, pan, one);
+                    if !written {
+                        let ml = self.melody_at(ctx, tq)?;
+                        let m = if ml < 72.0 { ml + 12.0 } else { ml };
+                        let (sig, gg, _) = self.tone(ctx, &self.ch(ctx, m, 0.22, 1.0, true)?, tq, 1.0)?;
+                        let soft = ctx.soften(name, m as i32);
+                        mix.note(&bus, &Sig::Mono(sig), tq, 0.34 * gg * soft, pan, one);
+                    }
                     let th = synth::thud(0.32, 150.0, 55.0, noise_seed(H, t * 7.0)?);
                     mix.place("fx", &Sig::Mono(th), tq, 0.18, 0.0);
                 } else {
                     // a body slam: a drone blat + a stomp
                     // (sound upgrade: under Composed the blat is the written line's note there, brought down by
                     // octaves to the blat's own depth, the octave around the drones' A3; A3 itself on a rest)
-                    let low = if ctx.composed_on() {
+                    let low = if written {
+                        0.0
+                    } else if ctx.composed_on() {
                         ctx.play_line(name, tq)?.map_or(57.0, |mut m| {
                             while m > 62 {
                                 m -= 12;
@@ -561,8 +568,10 @@ impl Sound for BagpipesSound {
                     } else {
                         57.0
                     };
-                    let blat = self.tone(ctx, &self.ch(ctx, low, 0.3, 1.0, false)?, tq, 1.0)?.0;
-                    mix.note(&bus, &Sig::Mono(synth::lp(&blat, 1800.0, FILTER_O)), tq, 0.30, pan, one);
+                    if !written {
+                        let blat = self.tone(ctx, &self.ch(ctx, low, 0.3, 1.0, false)?, tq, 1.0)?.0;
+                        mix.note(&bus, &Sig::Mono(synth::lp(&blat, 1800.0, FILTER_O)), tq, 0.30, pan, one);
+                    }
                     mix.place(STOMP, &Sig::Mono(stomp(1.0, noise_seed(H, t * 3.0)?)), tq, 0.40, 0.0);
                     let th = synth::thud(0.4, 110.0, 40.0, noise_seed(H, t * 5.0)?);
                     mix.place("fx", &Sig::Mono(th), tq, 0.22, 0.0);

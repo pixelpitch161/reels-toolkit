@@ -306,7 +306,8 @@ impl Sound for BassoonSound {
                 mix.place(&bus, &Sig::Mono(low), t, 0.18 * g, -0.2);
                 continue;
             }
-            if last_slot == Some(slot) {
+            if last_slot == Some(slot) || ctx.writes(name) {
+                // written by the composer: its part plays the landings' notes (MOUNTAIN KING keeps its theme)
                 continue;
             }
             last_slot = Some(slot);

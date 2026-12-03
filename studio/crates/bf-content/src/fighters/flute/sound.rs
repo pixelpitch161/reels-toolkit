@@ -432,6 +432,9 @@ impl FluteSound {
                 mix.place("fx", &Sig::Mono(x), tq, 0.08, pan);
             } else if hit(e, "fang")? {
                 // A bite lands: a high accent, a tone of the chord.
+                if ctx.writes(name) {
+                    continue;
+                }
                 let tq = ctx.q16(t);
                 let chord = ctx.harmony.chord_at(tq + 0.01);
                 let ct = ctx
@@ -581,7 +584,11 @@ impl Sound for FluteSound {
 
     fn play(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let look = Charmer::new(ctx, self.k)?;
-        self.melody(ctx, mix, &look)?;
+        // Composer 2: where the composer wrote the flute's part, the player plays the charmer's melody and the
+        // accent of a bite; a strike keeps its hiss, and the special moves their sounds
+        if !ctx.writes(self.name(ctx)) {
+            self.melody(ctx, mix, &look)?;
+        }
         self.events(ctx, mix)
     }
 

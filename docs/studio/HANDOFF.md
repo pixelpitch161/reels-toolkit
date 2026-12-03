@@ -66,8 +66,19 @@ arrangement, switched on the Music screen:
   tuba fights): `[music.tuning]`, a row a fighter, `level` (the Music screen's **Volume**, -6 to +6 dB added to that
   fighter's target), `showy` and `busy` (-1, 0 or +1: "How showy" shifts the performer's technique ramp by a third,
   "How busy" shifts the writer's busyness, both only for a fighter the composer writes). The usual tuning is not
-  written. The balance is measured as a phone plays it (250 Hz high-pass), so a low fighter stands 2 to 3 dB over
-  its opponent on full-range speakers; the Volume slider is how a fight is evened for those.
+  written. The balance is measured as a phone plays it (250 Hz high-pass), which left a low fighter 2 to 3 dB over
+  its opponent on full-range speakers; since Dec 3, 2026 (Aedan: "Meet in the middle") half of what a fighter has
+  under 250 Hz comes off its target (`polish::MEET`, `heard::low_lift`), so a tuba stands about 1 dB over on big
+  speakers and about 1.5 dB under on a phone. The Volume slider evens a fight further.
+  **Which fighters the composer writes** (Composer 2, `bf-content/src/composer2/`): a fighter with an idiom sheet
+  (`composer2/idiom/{brass,flutes,reeds}.rs`: the pilot's TRUMPET, CLARINET and TUBA, and since stage 2 every brass,
+  flute and reed fighter). A sheet names the tune range, the techniques by level of the ramp, the heavy-hit sound and
+  the fighter kind's own events (`Reads`: its ordinary hits, its light moments, its special moves and how long each
+  one's sound lasts, `sounds` for a move sound that starts on an event of its own). Its `sound.rs` skips its
+  ordinary notes and its solo under `ctx.writes(name)` and keeps its effects and special-move sounds.
+  `bf-harness/tests/composer2_winds.rs` simulates one fight per converted fighter and holds it to the pilot's rules;
+  a new fighter needs a sheet, the split and a line in that suite. A note too short to speak at its strength (a
+  grace note on a slow reed) is blown harder by the player (`player::sounded`).
   After changing `OVER_BAND`, write the level table again (`ballfight levels fights/dev/bold_<fighter>.toml ...`,
   one per fighter, `--write crates/bf-content/src/levels_table.rs`).
   Stage 3 (S1) gives fighters a voice toward the real instrument, under Composed only (Classic keeps the ported

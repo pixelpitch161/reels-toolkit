@@ -192,6 +192,9 @@ impl Sound for PiccoloSound {
         // note is softer the higher it is above C6, and the bounce ticks play an octave lower (M3); GLASS SHATTER's
         // shards keep their own notes
         let composed = ctx.composed_on();
+        // Composer 2: where the composer wrote the piccolo's part, the player plays the note of a needle and of a
+        // pierce; the bounces keep their ticks (up from the written note), and the special moves their sounds
+        let written = ctx.writes(name);
         let mut shards: BTreeSet<i64> = BTreeSet::new();
         let mut base: BTreeMap<i64, i32> = BTreeMap::new();
         let mut last = self.top(ctx) - 12;
@@ -215,6 +218,12 @@ impl Sound for PiccoloSound {
                 continue;
             }
             let tq = ctx.q16(w.t);
+            if written {
+                let m = ctx.line_at(name, tq)?.unwrap_or(last);
+                last = m;
+                base.insert(w.id, m);
+                continue;
+            }
             // the note it sounds (Classic: the line's, as `line` reads it)
             let m = ctx.play_line(name, tq)?.unwrap_or(last);
             last = m;
@@ -247,6 +256,9 @@ impl Sound for PiccoloSound {
                 break;
             }
             let tq = ctx.q16(h.t);
+            if written && !shards.contains(&h.id) {
+                continue;
+            }
             let m = base.get(&h.id).copied().unwrap_or(last);
             let tones = ctx
                 .harmony

@@ -174,12 +174,17 @@ impl OboeSound {
         let hit =
             |e: &Event, how: &str| -> Result<bool, MusicError> { Ok(mine(e, "hit")? && event_is_str(H, e, 7, how)?) };
         let mut o_dropped = false;
+        // written by the composer: its part plays the beams' and stings' notes; the sour twin and the moves stay
+        let composer = ctx.writes(name);
         for e in &ctx.rec.events {
             let t = e.t;
             if t > ctx.show.t_ko + 0.01 {
                 break;
             }
             if mine(e, "tune")? {
+                if composer {
+                    continue;
+                }
                 // the tuning A with every beam
                 let tq = ctx.q16(t);
                 let own = written(tq)?;
@@ -204,13 +209,18 @@ impl OboeSound {
                 let (m, twin, soft) = own.map_or((A4 + 12.0, A4 - 0.5, 1.0), |m| {
                     (f64::from(m), f64::from(m) - 12.5, ctx.soften(name, m))
                 });
-                let ring = self.note(ctx, m, 0.25, 0.9, t)?.0;
-                mix.note(&bus, &Sig::Mono(ring), tq + s16, 0.22 * soft, 0.2, one);
+                if !composer {
+                    let ring = self.note(ctx, m, 0.25, 0.9, t)?.0;
+                    mix.note(&bus, &Sig::Mono(ring), tq + s16, 0.22 * soft, 0.2, one);
+                }
                 // in the enemy's own voice
                 let sour: Vec<f64> = victim.voice(ctx, twin, 0.3, 0.7)?.iter().map(|v| v * 0.5).collect();
                 let twin = ctx.colour(&sour, victim.k(), t, 1.0, &victim.colour_args())?.0;
                 mix.place(&victim.bus(ctx), &Sig::Mono(twin), tq + s16, 0.18, -0.15);
             } else if hit(e, "sting")? {
+                if composer {
+                    continue;
+                }
                 // each sting: one of the oboe's running 8ths
                 let tq = ctx.q16(t);
                 let hp = ctx.hp_at(k, t) / 100.0;

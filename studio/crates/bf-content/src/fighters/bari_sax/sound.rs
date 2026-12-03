@@ -462,6 +462,12 @@ impl Sound for BariSaxSound {
                 "swing" => {
                     // the swing honk: the bass on the swings
                     let (ts0, ts1, sk) = (e.f(11), e.f(12), e.i(13) != 0);
+                    if ctx.writes(self.name(ctx)) {
+                        // written by the composer: its part plays the notes, the swing keeps its rush of air
+                        let air = synth::whoosh(ts1 - ts0, 250.0, 3500.0, WHOOSH_RISE, WHOOSH_SEED);
+                        mix.place("fx", &Sig::Mono(air), ts0, if sk { 0.07 } else { 0.10 }, 0.1);
+                        continue;
+                    }
                     let tb = ctx.q16((ts0 + ts1) / 2.0);
                     let ch = ctx.harmony.chord_at(tb + 0.01).to_string();
                     // Composed: the written bass line's note where the swing bottoms out; the kit's: the bass
