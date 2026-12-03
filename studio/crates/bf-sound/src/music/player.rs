@@ -69,6 +69,27 @@ pub fn loudest(x: &[f64], span: f64) -> f64 {
     (most.max(0.0) / w as f64).sqrt()
 }
 
+/// The poles of the ear's weighting that matter between a dull tone and a bright one, Hz (the A curve's).
+const EAR: [f64; 2] = [107.7, 737.9];
+
+/// How bright the note `x` is to the ear: its loudest stretch of `span` seconds as the ear weighs it (the lows
+/// turned down as the A curve turns them) over the same as it stands. A sine low on the keyboard is far under a saw
+/// on the same note.
+pub fn brightness(x: &[f64], span: f64) -> f64 {
+    let mut y = x.to_vec();
+    for pole in EAR {
+        let a = 1.0 / (1.0 + 2.0 * dmath::PI * pole / SRF);
+        let (mut before, mut out) = (0.0, 0.0);
+        for v in &mut y {
+            out = a * (out + *v - before);
+            before = *v;
+            *v = out;
+        }
+    }
+    let plain = loudest(x, span);
+    if plain > 0.0 { loudest(&y, span) / plain } else { 1.0 }
+}
+
 /// The factor that brings the note `x` (the voice `name`'s, played as `play`) to the level of the voice's plain
 /// note: the note in the middle of its register at [`PLAIN`], [`LONGEST`] s long, as [`MusicCtx::note_played`]
 /// plays it. Every note is measured as it sounds ([`loudest`], over its held length), so a growl, a muted note, a
@@ -141,7 +162,7 @@ pub fn part_note(
     match s.written_note(ctx, play, cap, t) {
         Some(x) => {
             let x = x?;
-            let level = note_level(ctx, pp, play, &x)?;
+            let level = note_level(ctx, pp, play, &x)? * s.written_lift(ctx, play, cap, t, &x)?;
             Ok((x, level))
         }
         None if own_levels => Ok((ctx.note_played(pp, play, cap)?, 1.0)),
@@ -369,6 +390,19 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+
+    #[test]
+    fn a_low_sine_is_duller_to_the_ear_than_a_high_one() {
+        let tone = |hz: f64| -> Vec<f64> {
+            (0..(0.3 * SRF) as usize)
+                .map(|i| dmath::sin(2.0 * dmath::PI * hz * i as f64 / SRF))
+                .collect()
+        };
+        let (low, high) = (brightness(&tone(200.0), 0.3), brightness(&tone(1600.0), 0.3));
+        assert!(low < 0.5 * high, "{low} against {high}");
+        assert!(high > 0.8 && high <= 1.0, "{high}");
+        assert!((brightness(&[0.0; 100], 0.1) - 1.0).abs() < 1e-12);
+    }
     use crate::music::testkit::{context, episode};
     use crate::music::written::{NoteKind, Written, WrittenPart};
     use crate::traits::BaseSound;

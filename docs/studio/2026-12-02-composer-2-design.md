@@ -723,6 +723,30 @@ Checked by measurement and by the tests; nothing here was heard.
   Its picture of the Music screen is from before those rows: it can only be retaken in the real app on Windows
   (`ballfight-studio.exe --guide-pictures`), so that is a step for the next install.
 
+## Fixed after Aedan's listen of stages 5 and 6 (2026-12-03)
+
+Aedan: "The snare drum plays way too many rolls. The piano's not chord notes are too quiet, and the chords are too
+loud. Synths soft notes are too quiet."
+
+- **The snare's rolls.** The snare's voice plays a plain note held longer than 0.3 s as a press roll, and the
+  performer gave every stroke with a gap after it that length. A kit can now say how long a single stroke may be
+  written (`Kit::stroke_ms`, the snare's 250): a stroke stays a stroke unless the sheet asked for the roll. Measured
+  on Snare Drum v Bass Drum: 18 rolled stretches on the snare's track before, none after.
+- **The piano's chords.** In the mambo the band has a piano of its own on the bus `piano`, which is the PIANO
+  fighter's bus too. The master levels that bus as the fighter, so the band's chords came up to fighter level and
+  the fighter's single notes went down with them. While a written fighter that backs with chords fights, the band's
+  layers on its bus rest from FIGHT! to the K.O. (`Written::band_rests`, read in `music/layers.rs`): the fighter is
+  the band's player of that instrument, as a bass-role fighter is its bass. The piano's own chords are also written
+  2 dB further under (`Backing::Chords { under }`). Measured on Trumpet v Piano: single notes over chords 2 dB
+  before, 6 dB after; the master's trim on the piano's bus from -9.6 dB to -1.4 dB.
+- **The synth's soft notes.** Its backing arpeggio is low on the keys and a sine or a square until its cables
+  level up. Levelled alike, such a note is weaker to the ear than a bright one. A part can now lift a written note
+  after it is levelled (`Sound::written_lift`), and the synth lifts a note that is duller to the ear
+  (`player::brightness`) toward its saw in the middle of its tune, by 4 dB at most. Measured on Synth v Electric:
+  the backing under the tune, as the ear weighs it, 7.7 dB in the first third before and 5.0 dB after.
+
+A drum fighter still shares the bus `drums` with most bands; nothing was heard wrong there, so it is left.
+
 ## Left to the builder
 
 - The score's types, the names of the pieces, and which crate each lives in.

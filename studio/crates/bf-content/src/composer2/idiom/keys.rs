@@ -27,6 +27,7 @@ const HANDS: Backing = Backing::Chords {
     voices: 3,
     spread_ms: 0,
     strum: false,
+    under: 0,
 };
 
 static PIANO: Idiom = Idiom {
@@ -34,7 +35,14 @@ static PIANO: Idiom = Idiom {
     tune: (60, 81),
     top: 96,
     centre: 71,
-    backing: HANDS,
+    // its chords sit 2 dB further under (Aedan, 2026-12-03: the chords were too loud and the single notes too
+    // quiet): three low strings struck together and held ring heavier than one note of the tune
+    backing: Backing::Chords {
+        voices: 3,
+        spread_ms: 0,
+        strum: false,
+        under: 2,
+    },
     back: (45, 64),
     fastest: 0.05,
     breath: None,

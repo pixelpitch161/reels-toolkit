@@ -22,6 +22,7 @@ use bf_core::py::{fmod_py, round_half_even};
 use bf_core::recording::Array;
 use bf_sound::SRF;
 use bf_sound::mix::{Mix, Sig};
+use bf_sound::music::player::brightness;
 use bf_sound::music::{MusicCtx, MusicError, OwnNote};
 use bf_sound::synth::{self, FILTER_O, THUD_SEED, clip};
 use bf_sound::traits::{Bed, Played, Sound};
@@ -29,6 +30,12 @@ use bf_sound::voice::engine2::play::Play;
 
 /// The name the part's errors carry.
 const H: &str = "SYNTH";
+
+/// The most a dull written note is lifted, as a factor (4 dB).
+const LIFT: f64 = 1.585;
+
+/// The note a written note's brightness is held against: the saw on this pitch (the middle of the tune), this long.
+const BRIGHT: (f64, f64) = (74.0, 0.25);
 /// #31's `_fit` fade, in seconds.
 pub const FADE: f64 = 0.03;
 /// An arp note's cap: cut before its built-in echo.
@@ -308,6 +315,27 @@ impl Sound for SynthSound {
             Ok(Self::toned(&x, play.midi, lvl, play.dur.max(0.12)).into())
         };
         Some(made())
+    }
+
+    /// A note that is dull to the ear is lifted toward the brightness of the synth's saw in the middle of its tune
+    /// (Aedan, 2026-12-03: the synth's soft notes were too quiet): levelled alike, a sine or a square low on the keys
+    /// sits far under a saw higher up. At most [`LIFT`]; a saw that is as bright keeps its level.
+    fn written_lift(&self, ctx: &MusicCtx, play: &Play, cap: f64, _t: f64, x: &[f64]) -> Result<f64, MusicError> {
+        let raw = ctx.own_note(
+            self.own(),
+            &ctx.cfg[self.k].pp,
+            BRIGHT.0,
+            BRIGHT.1,
+            cap.max(BRIGHT.1),
+            0.75,
+        )?;
+        let saw = Self::toned(&raw, BRIGHT.0, 3, BRIGHT.1);
+        let (dull, bright) = (brightness(x, play.dur), brightness(&saw, BRIGHT.1));
+        Ok(if dull > 0.0 && bright.is_finite() {
+            (bright / dull).clamp(1.0, LIFT)
+        } else {
+            1.0
+        })
     }
 
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {

@@ -191,6 +191,12 @@ pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) 
     };
     let mut written = Written {
         band_bass,
+        // a fighter that backs with chords is the band's player of its instrument
+        band_rests: made
+            .iter()
+            .filter(|(k, ..)| sheets[*k].is_some_and(|s| s.backing.chords()))
+            .map(|(k, ..)| names[*k].to_lowercase())
+            .collect(),
         ..Written::default()
     };
     // the band's drummer kicks both fighters' heavy hits; the K.O. hit is the band's own

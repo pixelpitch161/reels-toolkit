@@ -49,6 +49,7 @@ static TURNTABLES: Idiom = Idiom {
         voices: 3,
         spread_ms: 0,
         strum: false,
+        under: 0,
     },
     back: (48, 67),
     fastest: 0.06,

@@ -474,8 +474,19 @@ impl LayeredBed {
                 Some(plays) => !plays.get(bar).copied().unwrap_or(true),
                 None => ctx.polish.as_ref().is_some_and(|p| p.hand_bass),
             };
+        // Composer 2: the band's layer on a bus a written fighter comps on rests through the fight
+        let rests = |bus: &str| {
+            section == Section::Fight
+                && ctx
+                    .written
+                    .as_ref()
+                    .is_some_and(|w| w.band_rests.iter().any(|b| b == bus))
+        };
         for (i, layer) in self.layers.iter().enumerate() {
             if hand_bass && layer.kind == LayerKind::Bass {
+                continue;
+            }
+            if rests(layer.bus) {
                 continue;
             }
             let lift = self.groove.map_or(0, |g| g.lift_of(layer.name));
