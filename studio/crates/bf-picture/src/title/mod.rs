@@ -42,6 +42,7 @@
 //! something within about 1e-13 of its threshold; on the 18 reference cards every byte is Python's
 //! (`tests/title_frames.rs`).
 
+pub mod bold;
 pub mod fx;
 pub mod layout;
 pub mod panels;
@@ -118,6 +119,9 @@ pub struct TitleCard {
     sprites: [Img<u8>; 2],
     /// `crack_pts()`.
     crack: Vec<Vec<(f64, f64)>>,
+    /// The bold card's parts, once the card has been made bold ([`TitleCard::into_bold`]); `None` is the classic
+    /// card, the port of `title.py`.
+    bold: Option<Box<bold::Bold>>,
 }
 
 /// `_ease_in(u)`.
@@ -381,6 +385,7 @@ impl TitleCard {
             alpha: [a0, a1],
             sprites: [s0, s1],
             crack: fx::crack_pts(),
+            bold: None,
         })
     }
 
@@ -401,7 +406,12 @@ impl TitleCard {
     /// Between the two there is no card and Python returns `None`; this returns [`OPEN_PX`] there, the doors
     /// gone, which every reader takes the same way: [`TitleCard::draw`] draws nothing from `OPEN_PX - 1` up, and
     /// the renderer's "the card is shut" is `door_offset(t) == 0.0`.
+    ///
+    /// The bold card has no doors; it answers with [`bold::door_offset`], which reads the same way.
     pub fn door_offset(&self, t: f64) -> f64 {
+        if self.bold.is_some() {
+            return bold::door_offset(&self.grid, t);
+        }
         door_offset(&self.grid, t)
     }
 
@@ -423,7 +433,12 @@ impl TitleCard {
     /// `(1, 1)`). If no frame from there on is still, it is the last shut frame, shake or not. At the series'
     /// tempos (up to 198 BPM) this is the last frame of the hold after the right name has landed; from 199 BPM the
     /// doors open while the last jolt still runs, and it is the last shut frame, with all three words up.
+    ///
+    /// The bold card's is [`bold::cover_frame`]: the last frame before beat 4.
     pub fn cover_frame(&self) -> usize {
+        if self.bold.is_some() {
+            return bold::cover_frame(&self.grid);
+        }
         cover_frame(&self.grid)
     }
 
@@ -447,6 +462,9 @@ impl TitleCard {
             img.h,
             img.c
         );
+        if let Some(b) = &self.bold {
+            return self.draw_bold(b, img, log, t);
+        }
         let off = self.door_offset(t);
         if off >= OPEN_PX - 1.0 {
             return;
