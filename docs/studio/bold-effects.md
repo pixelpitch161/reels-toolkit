@@ -72,7 +72,7 @@ All in `bf-picture/src/bold/shared.rs`, automatic when bold:
 ### The bold VS card
 
 A bold fight's intro card is the classic card's layout and beat order with more going on: each ball flies in
-and bounces as its name slams, the panels drift and flash on the beat, the crack throws gold sparks, the camera
+and bounces as its name slams, the panels drift (no white flashes since 2026-12-03), the crack throws gold sparks, the camera
 jolts in on every slam, the balls lunge on beat 4, and where the classic doors would slide the card shatters.
 The balls are not part of the glass: they fall into the ring and land on the fighters' spots at the start of
 bar 1. At the end of the video the shards fly back together, so the loop still resets on frame 0's slam.

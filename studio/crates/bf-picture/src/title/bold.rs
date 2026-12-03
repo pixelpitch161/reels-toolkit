@@ -4,8 +4,9 @@
 //! It is the classic card with the same layout, words and beat order, and on top of it:
 //!
 //! - each ball flies in and bounces to a stop as its fighter's name slams, and a shockwave runs through its panel;
-//! - the panels are alive: the pattern drifts along the divider, flashes on every beat and catches a sweep of light;
-//! - the crack throws gold sparks along its length, and `VS` lands with a white flash;
+//! - the panels are alive: the pattern drifts along the divider and catches a sweep of light (no white flashes:
+//!   Aedan had them taken out, 2026-12-03);
+//! - the crack throws gold sparks along its length, and `VS` lands;
 //! - the camera jolts in on every slam and stays a step closer each time;
 //! - on beat 4 the balls lunge at each other, and where the classic doors would start to slide the card shatters
 //!   like glass; the balls are not part of the glass: they fall into the ring and land on the fighters' spots at
@@ -146,15 +147,6 @@ fn write(img: &mut Rgb8, out: &RgbF) {
 
 fn bytes(out: &RgbF) -> Rgb8 {
     Img::from_vec(W, H, 3, out.data.iter().map(|&v| np::clip_u8(v)).collect())
-}
-
-/// A flat light over the whole picture.
-fn add_flat(out: &mut RgbF, v: f64) {
-    if v > 0.0 {
-        for p in &mut out.data {
-            *p += v;
-        }
-    }
 }
 
 fn blend(out: &mut RgbF, x: i32, y: i32, col: [f64; 3], a: f64) {
@@ -441,8 +433,7 @@ impl TitleCard {
             return;
         }
         if t < t0 {
-            let mut out = self.bold_picture(b.seed, dimmed(img, DIM), t, true, log);
-            add_flat(&mut out, 255.0 * 0.45 * unit((t - (t0 - 0.05)) / 0.05));
+            let out = self.bold_picture(b.seed, dimmed(img, DIM), t, true, log);
             write(img, &out);
             return;
         }
@@ -458,12 +449,11 @@ impl TitleCard {
         if let Some(landing) = b.landing {
             self.falling_balls(&mut out, &landing, t);
         }
-        add_flat(&mut out, 255.0 * 0.6 * (1.0 - u / 0.12));
         write(img, &out);
     }
 
     /// The whole bold card at `t` over `base`: both doors in their place (they never slide), the slam effects,
-    /// the sparks, the flash and the camera's jolt. `balls` leaves the balls out when false.
+    /// the sparks and the camera's jolt. `balls` leaves the balls out when false.
     fn bold_picture(&self, seed: u64, base: RgbF, t: f64, balls: bool, log: &mut DrawLog) -> RgbF {
         let g = &self.grid;
         let mut out = base;
@@ -507,11 +497,6 @@ impl TitleCard {
                     );
                 }
             }
-            // VS lands with a white flash
-            let u = t - g.title[1];
-            if (0.0..0.09).contains(&u) {
-                add_flat(&mut out, 255.0 * 0.5 * (1.0 - u / 0.09));
-            }
         }
         zoom(&mut out, zoom_at(g, t));
         out
@@ -547,7 +532,7 @@ impl TitleCard {
 
     /// The panel of `side` at `t`: its pattern drifted along the divider (the left panel one way, the right
     /// the other, mirrored at the frame's edges), with the divider's bright edge left where it is; and, when
-    /// `lit`, the beat's flash, the flash and the shockwave of its fighter's name, and the sweep of light.
+    /// `lit`, the shockwave of its fighter's name and the sweep of light.
     fn live_panel(&self, side: usize, t: f64, lit: bool) -> RgbF {
         let g = &self.grid;
         let panel = &self.panels[side];
@@ -558,16 +543,6 @@ impl TitleCard {
         let side_of = layout::side();
         let ts = g.title[side * 2];
         let word = &self.layout.words[side * 2];
-        // the lights that are the same for the whole panel
-        let mut flat = 0.0;
-        // (from the frame after the beat, as the camera's jolt: see `zoom_at`)
-        let tl = t - 1.0 / f64::from(g.fps);
-        if lit && tl >= 0.0 {
-            flat += 0.14 * dmath::exp(-(tl % g.beat) / 0.09);
-            if (0.0..0.30).contains(&(tl - ts)) {
-                flat += 0.30 * (1.0 - (tl - ts) / 0.30);
-            }
-        }
         // the shockwave: up to three rings from the name
         let rings: Vec<(f64, f64, f64)> = (0..3)
             .filter_map(|i| {
@@ -585,7 +560,7 @@ impl TitleCard {
                     continue;
                 }
                 px.copy_from_slice(panel.px(mirror(x as i32 - ox, W as i32), mirror(y as i32 - oy, H as i32)));
-                let mut lift = flat;
+                let mut lift = 0.0;
                 if lit {
                     let band = x as f64 + 0.577 * y as f64 - sweep;
                     if (0.0..68.0).contains(&band) {
