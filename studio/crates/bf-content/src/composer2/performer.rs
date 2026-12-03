@@ -12,15 +12,19 @@
 //!   sheet's heavy-hit sound on its exact time (on the note it lands on, else on a short extra note at the pitch
 //!   of the note before); the K.O. hit's is the last note of the winner's part. A heavy hit inside the fighter's
 //!   own special move gets no note: the move's sound is the fighter's voice there.
+//! - An instrument that plays chords sounds a backing chord as it would: strummed down on the beats and up between
+//!   them, rolled, or under the hands at once. Each note of a chord sits under a single backing note's level, so
+//!   the chord as a whole is as loud as one. A rolled chord under a tune note, an octave under it and tremolo
+//!   picking are showy ways made of notes: the extra notes are the performer's.
 //! - Strengths, accents and the shapes of bends and swells come from a small fixed set, so equal notes are built
 //!   once. A note's place in the level window is its [`WrittenNote::db`], which the player applies as a gain.
 
 use bf_sound::music::written::{NoteKind, WrittenNote};
-use bf_sound::voice::engine2::play::{Bend, Mute, Play, Swell, Technique, Vibrato};
+use bf_sound::voice::engine2::play::{Bend, Mute, Play, Stops, Swell, Technique, Vibrato};
 
 use super::fight_map::{FightMap, Grade};
 use super::guide::Guide;
-use super::idiom::{Fits, Idiom, Use, Way};
+use super::idiom::{Backing, Fits, Idiom, Use, Way};
 use super::plan::SongPlan;
 use super::writer::{Kind, Note};
 
@@ -55,6 +59,18 @@ pub mod db {
     pub const RESTRIKE: f64 = -1.0;
     /// A grace note.
     pub const GRACE: f64 = -3.0;
+    /// How far under the chord's own level each note of a chord of so many notes sits, so that the chord as a
+    /// whole is as loud as one note at that level.
+    pub const CHORD: [f64; 5] = [0.0, 0.0, 2.6, 4.3, 5.4];
+    /// The other notes of a chord a heavy hit strikes, under its top note.
+    pub const ROLLED: f64 = -6.0;
+    /// The notes that sound with a tune note (a chord rolled under it, the octave under it), all of them together,
+    /// under that note: the note with them is 1.5 dB over the note alone, so a heavy hit's stays inside the window.
+    pub const UNDER: f64 = -4.0;
+    /// The plucks of a tremolo after its first.
+    pub const TREM: f64 = -1.5;
+    /// The lowest a note of a chord goes.
+    pub const FLOOR: f64 = -12.0;
 }
 
 /// The share of tune notes that may carry a showy way at ramp `r`: none in the first third, then from a sixth to
@@ -69,10 +85,26 @@ fn share(r: f64) -> f64 {
 
 /// Whether a played note stands out: a special technique, a slide of its pitch, a wah.
 pub fn showy(play: &Play) -> bool {
-    use Technique::{Arco, BackTongue, Breath, Martele, Normal, Pizzicato, SoftTongue, Spiccato, Subtone};
+    use Technique::{
+        Arco, BackTongue, Breath, Fingers, Hammer, Martele, Nails, Normal, Picked, Pizzicato, SoftTongue, Spiccato,
+        Subtone, Thumb,
+    };
     !matches!(
         play.technique,
-        Normal | SoftTongue | Breath | BackTongue | Subtone | Arco | Martele | Pizzicato | Spiccato
+        Normal
+            | SoftTongue
+            | Breath
+            | BackTongue
+            | Subtone
+            | Arco
+            | Martele
+            | Pizzicato
+            | Spiccato
+            | Fingers
+            | Thumb
+            | Nails
+            | Picked
+            | Hammer
     ) || play.bend.is_some()
         || play.scoop.is_some()
         || play.mute == Mute::Plunger
@@ -82,8 +114,14 @@ pub fn showy(play: &Play) -> bool {
 
 /// A way that plucks or strikes the string: no slur leads into it, and no grace note.
 fn struck(way: &Way) -> bool {
-    use Technique::{ColLegno, LeftHandPizz, Pizzicato, SnapPizz};
-    matches!(way, Way::Tech(Pizzicato | SnapPizz | LeftHandPizz | ColLegno))
+    use Technique::{ColLegno, LeftHandPizz, PinchHarmonic, Pizzicato, Plucked, Pop, Slap, SnapPizz};
+    matches!(
+        way,
+        Way::Tech(Pizzicato | SnapPizz | LeftHandPizz | ColLegno | Slap | Pop | PinchHarmonic | Plucked)
+            | Way::Dead
+            | Way::Chime
+            | Way::Trem
+    )
 }
 
 /// A note while the performer works on it.
@@ -104,6 +142,8 @@ struct Work {
     last: bool,
     peak: bool,
     grace: Option<i32>,
+    /// A chord's other notes, or the chord notes a rolled chord may add under a tune note.
+    with: Vec<i32>,
     /// The ways it is played, and whether it is slurred from the note before.
     ways: Vec<Way>,
     slur: bool,
@@ -124,6 +164,7 @@ impl Work {
                 Kind::Tune => NoteKind::Tune,
                 Kind::Backing => NoteKind::Backing,
                 Kind::Bass => NoteKind::Bass,
+                Kind::Chord => NoteKind::Chord,
             }),
             hit: n.hit,
             damage: n.damage,
@@ -131,6 +172,7 @@ impl Work {
             last: n.last,
             peak: n.peak,
             grace: n.grace,
+            with: n.with.clone(),
             ways: Vec::new(),
             slur: false,
             accent: None,
@@ -231,7 +273,20 @@ impl Stage<'_> {
             // the quiet colour of the phrase: every other phrase of the light level, the sheet's colours in turn
             let colours: Vec<Way> = uses
                 .iter()
-                .filter(|u| u.only && matches!(u.way, Way::Mute(_) | Way::Tech(_) | Way::Bow(_)) && fit(u.on))
+                .filter(|u| {
+                    let colour = matches!(
+                        u.way,
+                        Way::Mute(_)
+                            | Way::Tech(_)
+                            | Way::Bow(_)
+                            | Way::Pluck(_)
+                            | Way::At(_)
+                            | Way::Soft
+                            | Way::Stops(_)
+                            | Way::Reg(_)
+                    );
+                    u.only && colour && fit(u.on)
+                })
                 .map(|u| u.way)
                 .collect();
             if let (false, Some(n)) = (colours.is_empty(), (self.phrase)(bar))
@@ -245,17 +300,21 @@ impl Stage<'_> {
             if let Some(u) = run {
                 // a double-tongued run: the "k" on the second of two sixteenths
                 ways.push(u.way);
-            } else if uses.iter().any(|u| u.way == Way::Slur)
+            } else if let Some(join) = uses.iter().find(|u| matches!(u.way, Way::Slur | Way::Hammer))
                 && fit(Fits::Joined)
                 && !ways.iter().any(struck)
                 && match src {
                     // the tune tongues its beats and slurs into the notes between them
                     Kind::Tune => s.rem_euclid(4) != 0,
                     Kind::Backing => true,
-                    Kind::Bass => false,
+                    Kind::Bass | Kind::Chord => false,
                 }
             {
                 slur = true;
+                // a plucked string joins with a hammer-on or a pull-off
+                if join.way == Way::Hammer {
+                    ways.push(Way::Hammer);
+                }
             }
             let free = hit.is_none() && !slur;
             // a start the level alone has (a breath start) comes before the standing one (a soft start)
@@ -298,12 +357,45 @@ impl Stage<'_> {
                             ways.push(Way::Vibrato(if lvl == 2 { c * 1.4 } else { c }));
                         }
                     }
-                    Way::Stop if fits => ways.push(u.way),
+                    Way::Stop | Way::Staccato | Way::Sostenuto if fits => ways.push(u.way),
+                    // how the string is plucked, an organ's stops, an accordion's register: the newest level's
+                    // on every note it fits, unless the phrase has its own colour
+                    Way::Pluck(_) if !u.only => {
+                        if fits && !ways.iter().any(|w| matches!(w, Way::Pluck(_) | Way::Tech(_))) {
+                            ways.push(u.way);
+                        }
+                    }
+                    Way::Stops(set) if !u.only && !set.showy() => {
+                        if fits && !ways.iter().any(|w| matches!(w, Way::Stops(_))) {
+                            ways.push(u.way);
+                        }
+                    }
+                    Way::Reg(_) if !u.only => {
+                        if fits && !ways.iter().any(|w| matches!(w, Way::Reg(_))) {
+                            ways.push(u.way);
+                        }
+                    }
+                    Way::Pedal(_) => {
+                        if fits && !slur && !ways.iter().any(|w| matches!(w, Way::Pedal(_))) {
+                            ways.push(u.way);
+                        }
+                    }
+                    Way::Box if fits && hit.is_none() => ways.push(u.way),
                     _ => {}
                 }
             }
             notes[i].ways = ways;
             notes[i].slur = slur;
+        }
+    }
+
+    /// Whether note `w` can take the showy way `way`: a rolled chord needs chord notes under it, an octave and a
+    /// harmonic the string (or key) an octave down.
+    fn can(&self, w: &Work, way: &Way) -> bool {
+        match way {
+            Way::Roll => !w.with.is_empty(),
+            Way::Octave | Way::Chime => w.midi - 12 >= self.sheet.back.0.min(self.sheet.tune.0),
+            _ => true,
         }
     }
 
@@ -336,7 +428,7 @@ impl Stage<'_> {
             let uses = self.uses(self.level(s));
             let pick = uses
                 .iter()
-                .filter(|u| u.way.showy() && self.fits(notes, i, u.on))
+                .filter(|u| u.way.showy() && self.fits(notes, i, u.on) && self.can(&notes[i], &u.way))
                 .filter(|u| {
                     // a place a phrase offers once (its top, its ends) is taken sooner than any long note
                     let place = matches!(u.on, Fits::Peak | Fits::PhraseEnd | Fits::PhraseStart);
@@ -350,7 +442,18 @@ impl Stage<'_> {
             credit -= 1.0;
             let w = &mut notes[i];
             match u.way {
-                Way::Glide => w.slur = true,
+                Way::Glide => {
+                    w.slur = true;
+                    w.ways.retain(|x| *x != Way::Hammer);
+                }
+                Way::Dead => {
+                    // a dead note is struck: a hammered one of that length would not be heard
+                    w.slur = false;
+                    w.ways
+                        .retain(|x| !matches!(x, Way::Staccato | Way::Stop | Way::Pedal(_) | Way::Hammer));
+                }
+                Way::Stops(_) => w.ways.retain(|x| !matches!(x, Way::Stops(_))),
+                Way::At(_) => w.ways.retain(|x| !matches!(x, Way::At(_))),
                 // a special technique takes the place of a start, and a plucked or struck string of the damping
                 // hand too: it rings by itself
                 Way::Tech(_) => {
@@ -368,34 +471,48 @@ impl Stage<'_> {
     /// The notes as played.
     fn render(&self, notes: &[Work]) -> Vec<WrittenNote> {
         let s16 = self.clock.s16;
-        let mut out: Vec<WrittenNote> = Vec::with_capacity(notes.len() + 8);
+        let round = |x: f64| (x * 1000.0).round() / 1000.0;
+        // how the instrument sounds a chord: the time from one note to the next, and whether its hand strums
+        let (spread, strum) = match self.sheet.backing {
+            Backing::Chords { spread_ms, strum, .. } => (f64::from(spread_ms) / 1000.0, strum),
+            _ => (0.0, false),
+        };
+        let mut out: Vec<WrittenNote> = Vec::with_capacity(notes.len() * 2 + 8);
+        // where the notes of the event before start in `out`, and which of them is its own note
+        let (mut before, mut main): (usize, Option<usize>) = (0, None);
         for (i, w) in notes.iter().enumerate() {
             let next = notes.get(i + 1);
             let tied = next.is_some_and(|n| n.slur);
             let room = next.map_or(w.end, |n| n.t.min(w.end)) - w.t;
-            let stop = w.ways.contains(&Way::Stop);
+            let has = |way: Way| w.ways.contains(&way);
+            let chord = w.src == Kind::Chord;
             let dur = if tied {
                 room
-            } else if stop {
+            } else if has(Way::Dead) {
+                (room * 0.5).min(0.07)
+            } else if has(Way::Stop) {
                 (room * 0.5).min(0.09)
+            } else if has(Way::Staccato) {
+                (room * 0.5).min(0.14)
             } else {
                 match w.src {
-                    // the bass line's air is written; a tune note leaves a hair before the next
-                    Kind::Bass => room,
+                    // the bass line's air is written, and a chord rings until the next; a tune note leaves a hair
+                    // before the next
+                    Kind::Bass | Kind::Chord => room,
                     _ => room - if w.len >= 2 { 0.2 * s16 } else { 0.1 * s16 },
                 }
             };
-            let dur = ((dur.max(0.03)) * 1000.0).round() / 1000.0;
+            let dur = round(dur.max(0.03));
             let (vel, accent, level) = match (w.kind, w.hit) {
                 (NoteKind::Heavy | NoteKind::Ko, _) => (STRENGTHS[3], 1.0, db::HEAVY),
                 (NoteKind::Restrike, _) => (STRENGTHS[2], w.accent.unwrap_or(0.6), db::RESTRIKE),
                 (_, hit) => {
                     let base = match w.src {
                         Kind::Tune => 0.0,
-                        Kind::Backing => db::BACKING,
+                        Kind::Backing | Kind::Chord => db::BACKING,
                         Kind::Bass => db::BASS,
                     };
-                    let soft = if w.src == Kind::Backing {
+                    let soft = if matches!(w.src, Kind::Backing | Kind::Chord) {
                         STRENGTHS[0]
                     } else {
                         STRENGTHS[1]
@@ -423,7 +540,7 @@ impl Stage<'_> {
             }
             for way in &w.ways {
                 match *way {
-                    Way::Slur => {}
+                    Way::Slur | Way::Staccato | Way::Roll | Way::Octave | Way::Trem | Way::Coupler => {}
                     Way::Glide => {
                         play.bend = Some(Bend {
                             cents: 0.0,
@@ -446,12 +563,17 @@ impl Stage<'_> {
                             over: dur.min(0.18),
                         });
                     }
-                    Way::Tongue(t) => {
+                    Way::Tongue(t) | Way::Pluck(t) => {
                         if play.slur_from.is_none() && play.technique == Technique::Normal {
                             play.technique = t;
                         }
                     }
                     Way::Tech(t) => play.technique = t,
+                    Way::Hammer => {
+                        if play.slur_from.is_some() {
+                            play.technique = Technique::Hammer;
+                        }
+                    }
                     Way::Mute(m) => {
                         if play.mute == Mute::Open {
                             play.mute = m;
@@ -486,6 +608,21 @@ impl Stage<'_> {
                             over: dur * 0.4,
                         });
                     }
+                    Way::BendUp(cents) => {
+                        // the string is plucked under the note and pushed up to it
+                        play.midi -= cents / 100.0;
+                        play.bend = Some(Bend {
+                            cents,
+                            at: 0.0,
+                            over: (dur * 0.4).min(0.15),
+                        });
+                    }
+                    Way::Chime => {
+                        // the string an octave under, touched in its middle: the written note, as a bell
+                        play.midi -= 12.0;
+                        play.technique = Technique::Harmonic(2);
+                        play.slur_from = None;
+                    }
                     Way::Vibrato(cents) => {
                         play.vibrato = Some(Vibrato {
                             cents,
@@ -493,30 +630,84 @@ impl Stage<'_> {
                             wait: 0.12,
                         });
                     }
-                    Way::Stop => {
+                    Way::Stop | Way::Dead => {
                         if play.mute == Mute::Open {
                             play.mute = Mute::Choked;
                         }
                     }
-                    Way::Bow(at) => play.position = Some(at),
+                    Way::Bow(at) | Way::At(at) => play.position = Some(at),
+                    Way::Pedal(down) => {
+                        // the pedal holds the note to the next one
+                        play.pedals.sustain = down;
+                        play.pedals.lift = Some(round(room.max(dur)));
+                    }
+                    Way::Soft => play.pedals.soft = true,
+                    Way::Sostenuto => {
+                        play.pedals.sostenuto = true;
+                        play.pedals.lift = Some(round(room.max(dur)));
+                    }
+                    Way::Stops(set) => play.stops = Some(set.stops()),
+                    Way::Box => {
+                        play.expression = Some(Swell {
+                            from: 0.3,
+                            to: 1.0,
+                            over: dur * 0.7,
+                        });
+                    }
+                    Way::Reg(r) => play.register = Some(r),
                 }
             }
+            // a string under the palm does not ring: a muted pluck is a short one, and cannot sing
+            if play.mute == Mute::Muted && self.sheet.uses().any(|(_, u)| matches!(u.way, Way::Pluck(_))) {
+                play.dur = play.dur.min(0.22);
+                play.vibrato = None;
+                // and it is plucked: a note hammered on under the palm is not heard
+                play.slur_from = None;
+                if play.technique == Technique::Hammer {
+                    play.technique = Technique::Normal;
+                }
+            }
+            if has(Way::Coupler) {
+                let mut stops = play.stops.unwrap_or_else(Stops::grand);
+                stops.octave = true;
+                play.stops = Some(stops);
+            }
+            // the notes that sound with it: a chord's own, or a chord rolled under a tune note; an octave under
+            let rolled = !chord && has(Way::Roll);
+            let mut under: Vec<i32> = if chord || rolled { w.with.clone() } else { Vec::new() };
+            let low = w.midi - 12;
+            let octave = has(Way::Octave) && !under.contains(&low);
+            // a rolled chord runs up to its note, where the note before leaves the room; else it sounds with it
+            let roll = if spread > 0.0 { spread.max(0.02) } else { 0.03 };
+            let lead = if rolled { roll * under.len() as f64 } else { 0.0 };
+            let lead = if out.last().is_none_or(|p| p.t + 0.03 < w.t - lead) {
+                lead
+            } else {
+                0.0
+            };
             // a grace note: a quick step into the note, which is slurred on from it
-            let glen = ((0.45 * s16).min(0.06) * 1000.0).round() / 1000.0;
+            let glen = round((0.45 * s16).min(0.06));
             let grace = w
                 .grace
                 .filter(|_| !w.slur && !w.heavy() && w.kind != NoteKind::Restrike && !w.ways.iter().any(struck))
+                .filter(|_| !chord && !rolled)
                 // a bow needs some turns of the string to start it: under four of them the grace note never speaks
                 .filter(|g| !self.sheet.bowed() || glen * bf_sound::synth::mtof(f64::from(*g)) >= 4.0)
                 .filter(|_| out.last().is_none_or(|p| p.t + 0.03 < w.t - glen));
-            // nothing sounds into the next note of a part: the one before ends where this one starts
-            let start = if grace.is_some() { w.t - glen } else { w.t };
-            if let Some(p) = out.last_mut() {
+            // nothing sounds into the next note of a part: the notes before end where this one starts
+            let start = if grace.is_some() { w.t - glen } else { w.t - lead };
+            for p in &mut out[before..] {
                 if p.t + p.play.dur > start {
-                    p.play.dur = ((start - p.t).max(0.03) * 1000.0).round() / 1000.0;
+                    p.play.dur = round((start - p.t).max(0.03));
                 }
+                if let Some(lift) = p.play.pedals.lift {
+                    p.play.pedals.lift = Some(lift.min(round((start - p.t).max(0.03))));
+                }
+            }
+            if let Some(p) = main.and_then(|j| out.get_mut(j)) {
                 p.play.tie = play.slur_from.is_some() && grace.is_none();
             }
+            before = out.len();
             if let Some(g) = grace {
                 let mut first = Play::plain(f64::from(g), glen, STRENGTHS[0]);
                 first.tie = true;
@@ -530,6 +721,7 @@ impl Stage<'_> {
                     cap: glen + 0.1,
                     db: (level.min(0.0) + db::GRACE).max(-5.0),
                     kind: w.kind,
+                    showy: false,
                 });
                 play.slur_from = Some(f64::from(g));
                 if matches!(
@@ -540,18 +732,154 @@ impl Stage<'_> {
                         | Technique::Spiccato
                         | Technique::Martele
                         | Technique::Arco
+                        | Technique::Fingers
+                        | Technique::Thumb
+                        | Technique::Nails
+                        | Technique::Picked
                 ) {
-                    play.technique = Technique::Normal;
+                    // on a plucked string the grace note is hammered on to the note
+                    play.technique = if self.sheet.uses().any(|(_, u)| u.way == Way::Hammer) {
+                        Technique::Hammer
+                    } else {
+                        Technique::Normal
+                    };
                 }
             }
-            let t = w.t;
-            out.push(WrittenNote {
-                t,
-                cap: ((play.dur + 0.25) * 100.0).round() / 100.0,
-                play,
-                db: level.clamp(-5.0, db::HEAVY),
-                kind: w.kind,
-            });
+            // the event's notes: `(when, the note, whether it is the event's own)`
+            let mut event: Vec<(f64, WrittenNote, bool)> = Vec::new();
+            let cap = |dur: f64| ((dur + 0.25) * 100.0).round() / 100.0;
+            // one of the notes that sound with it, as the note itself is played
+            let beside = |midi: i32, play: &Play| {
+                let mut p = play.clone();
+                p.midi = f64::from(midi) + (play.midi - play.midi.round());
+                (p.slur_from, p.bend, p.scoop, p.vibrato, p.tie) = (None, None, None, None, false);
+                if matches!(p.technique, Technique::Harmonic(_) | Technique::Hammer) {
+                    p.technique = Technique::Normal;
+                }
+                p
+            };
+            let n = under.len() + 1;
+            let heavy = w.heavy();
+            if chord {
+                // the chord as one: strummed down on the beats and up between them, rolled, or all at once
+                play.together = n as u8;
+                let up = strum && !heavy && w.kind != NoteKind::Restrike && w.s.rem_euclid(4) == 2;
+                let each = if heavy {
+                    level - 1.5
+                } else {
+                    level - db::CHORD[n.min(db::CHORD.len() - 1)]
+                };
+                under.push(w.midi);
+                // (a quick chord is rolled quicker: the whole of it inside the first third of its room)
+                let spread = spread.min(room / (3 * n) as f64);
+                for (j, &m) in under.iter().enumerate() {
+                    let own = m == w.midi;
+                    let at = if up { n - 1 - j } else { j } as f64 * spread;
+                    let p = if own { play.clone() } else { beside(m, &play) };
+                    event.push((
+                        w.t + at,
+                        WrittenNote {
+                            t: w.t + at,
+                            cap: cap(p.dur),
+                            play: p,
+                            db: if own || !heavy { each } else { level + db::ROLLED }.clamp(db::FLOOR, db::HEAVY),
+                            kind: if own { w.kind } else { NoteKind::Chord },
+                            showy: false,
+                        },
+                        own,
+                    ));
+                }
+            } else {
+                let with = under.len() + usize::from(octave);
+                let each = (level + db::UNDER - 10.0 * (with.max(1) as f64).log10()).clamp(db::FLOOR, db::HEAVY);
+                for (j, &m) in under.iter().enumerate() {
+                    let at = w.t - lead * (under.len() - j) as f64 / under.len() as f64;
+                    let p = beside(m, &play);
+                    event.push((
+                        at,
+                        WrittenNote {
+                            t: at,
+                            cap: cap(p.dur),
+                            play: p,
+                            db: each,
+                            kind: NoteKind::Chord,
+                            showy: false,
+                        },
+                        false,
+                    ));
+                }
+                if octave {
+                    let p = beside(low, &play);
+                    event.push((
+                        w.t,
+                        WrittenNote {
+                            t: w.t,
+                            cap: cap(p.dur),
+                            play: p,
+                            db: each,
+                            kind: NoteKind::Chord,
+                            showy: false,
+                        },
+                        false,
+                    ));
+                }
+                // tremolo picking: the note plucked again as fast as the hand goes, while it lasts
+                let per = round((s16 / 2.0).max(0.07));
+                let plucks = if has(Way::Trem) {
+                    (play.dur / per).floor() as usize
+                } else {
+                    0
+                };
+                let whole = play.dur;
+                if plucks >= 3 {
+                    play.dur = per;
+                }
+                event.push((
+                    w.t,
+                    WrittenNote {
+                        t: w.t,
+                        cap: cap(play.dur),
+                        play: play.clone(),
+                        db: level.clamp(-5.0, db::HEAVY),
+                        kind: w.kind,
+                        showy: w.ways.iter().any(Way::showy),
+                    },
+                    true,
+                ));
+                if plucks >= 3 {
+                    for j in 1..plucks {
+                        let mut p = beside(w.midi, &play);
+                        p.accent = 0.0;
+                        // the last pluck rings for what is left of the note
+                        p.dur = if j + 1 == plucks {
+                            round(whole - per * j as f64)
+                        } else {
+                            per
+                        };
+                        let at = w.t + per * j as f64;
+                        event.push((
+                            at,
+                            WrittenNote {
+                                t: at,
+                                cap: cap(p.dur),
+                                play: p,
+                                db: (level + db::TREM).clamp(-5.0, db::HEAVY),
+                                kind: w.kind,
+                                showy: false,
+                            },
+                            false,
+                        ));
+                    }
+                }
+            }
+            event.sort_by(|a, b| a.0.total_cmp(&b.0));
+            main = None;
+            for (_, note, own) in event {
+                if own && main.is_none() {
+                    main = Some(out.len());
+                }
+                out.push(note);
+            }
         }
         out
     }
@@ -642,6 +970,8 @@ fn with_hits(notes: &[Note], k: usize, map: &FightMap, sheet: &Idiom, clock: &Cl
                 last: false,
                 peak: false,
                 grace: None,
+                // the chord notes the note before had: a heavy hit may roll them under its own
+                with: at.checked_sub(1).map(|j| out[j].with.clone()).unwrap_or_default(),
             };
             let mut w = Work::of(&note, clock, Some(kind));
             w.t = h.t;
@@ -706,7 +1036,14 @@ pub fn perform(
     };
     stage.plain_ways(&mut work);
     stage.showy_ways(&mut work);
-    stage.render(&work)
+    let mut out = stage.render(&work);
+    // nothing before FIGHT! (a chord rolled into the first note starts with it) and nothing after the K.O. (the
+    // end of a strum or of a tremolo that the K.O. cuts)
+    for n in &mut out {
+        n.t = n.t.max(map.t_fight);
+    }
+    out.retain(|n| n.t <= map.t_end + 1e-9);
+    out
 }
 
 /// A victory solo as played: `notes` (from [`super::writer::write_solo`]) at the heavy end of the ramp.

@@ -44,6 +44,8 @@ pub struct Guide {
     pub closes: [&'static [Cell]; 3],
     /// A bass-role fighter's line at each level: `(sixteenth, where the note goes)`.
     pub bass: [&'static [(u8, BassStep)]; 3],
+    /// A chord instrument's backing rhythm at each level: `(sixteenth, length in sixteenths)` of each chord.
+    pub comp: [&'static [(u8, u8)]; 3],
     /// The middle section's chords for a fight in a minor-like scale: `(semitones over the key, chord quality)`.
     pub middle_minor: [(i32, &'static str); 8],
     /// The same for a major-like scale.
@@ -119,6 +121,11 @@ pub static GENERAL: Guide = Guide {
         &[(0, Root), (8, Fifth)],
         &[(0, Root), (4, Fifth), (8, Root), (12, Fifth)],
         &[(0, Root), (4, Third), (8, Fifth), (10, Octave), (12, Approach)],
+    ],
+    comp: [
+        &[(0, 7), (8, 6)],
+        &[(0, 4), (6, 2), (8, 4), (14, 2)],
+        &[(0, 2), (3, 1), (4, 2), (6, 2), (8, 2), (11, 1), (12, 2), (14, 2)],
     ],
     middle_minor: [
         (5, "m"),
@@ -202,6 +209,11 @@ pub static JAZZ: Guide = Guide {
         &[(0, Root), (8, Fifth)],
         &[(0, Root), (4, Third), (8, Fifth), (12, Approach)],
         &[(0, Root), (4, Walk), (8, Fifth), (10, Octave), (12, Approach)],
+    ],
+    comp: [
+        &[(0, 3), (6, 6)],
+        &[(2, 2), (6, 4), (10, 2), (14, 2)],
+        &[(0, 2), (3, 3), (6, 2), (10, 2), (12, 1), (14, 2)],
     ],
     middle_minor: [
         (5, "m"),

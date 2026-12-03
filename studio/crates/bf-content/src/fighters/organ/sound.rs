@@ -285,6 +285,12 @@ impl Sound for OrganSound {
         2.0
     }
 
+    /// Its written notes sit 3.5 dB under the usual place: CATHEDRAL, PULL ALL STOPS and TOCCATA stood 5 dB lower
+    /// against the written part at the usual place than against its notes in 1.10.0.
+    fn written_gain(&self) -> f64 {
+        0.24
+    }
+
     fn send(&self) -> f64 {
         0.55
     }
@@ -346,6 +352,9 @@ impl Sound for OrganSound {
         let side = self.side();
         let bass = self.role(ctx) == "bass";
         let cfg = ctx.cfg[k];
+        // written by the composer: its part plays the organ's notes; the special moves, the stomp and the thump of
+        // a landed row stay
+        let written = ctx.writes(self.name(ctx));
         for e in &ctx.rec.events {
             let t = e.t;
             if t > ctx.show.t_ko + 0.01 {
@@ -358,6 +367,7 @@ impl Sound for OrganSound {
             let tq = ctx.q16(t);
             let ch = ctx.harmony.chord_at(tq);
             match e.kind.as_str() {
+                "line" if written => {}
                 "line" => {
                     // a pipe row = a chord stab on the beat
                     let hp = ctx.hp_at(k, t) / 100.0;
@@ -404,6 +414,10 @@ impl Sound for OrganSound {
                         let sig = self.tone(ctx, &x, t, 1.0, false)?.0;
                         mix.place(&bus, &Sig::Mono(sig), tq, 0.16 * g, 0.1 * side);
                     }
+                }
+                "hit" if written && event_is_str(H, e, 7, "pipe")? => {
+                    let thump = synth::thud(0.3, 130.0, 55.0, noise_seed(H, t * 7.0)?);
+                    mix.place("fx", &Sig::Mono(thump), tq, 0.14, 0.0);
                 }
                 "hit" if event_is_str(H, e, 7, "pipe")? => {
                     // a row lands: the pedal + a high accent
@@ -517,6 +531,10 @@ impl Sound for OrganSound {
 
     /// #35's toccata solo: single notes doubled an octave down; it stops at the reassembly.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // written by the composer: the player plays the solo
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

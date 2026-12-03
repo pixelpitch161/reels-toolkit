@@ -70,14 +70,19 @@ arrangement, switched on the Music screen:
   its opponent on full-range speakers; since Dec 3, 2026 (Aedan: "Meet in the middle") half of what a fighter has
   under 250 Hz comes off its target (`polish::MEET`, `heard::low_lift`), so a tuba stands about 1 dB over on big
   speakers and about 1.5 dB under on a phone. The Volume slider evens a fight further.
+  Before FIGHT! the master holds the same place (`polish::intro`, since Dec 3, 2026: Aedan heard the fighters as
+  "pretty much inaudible" in the intro): where the fighters stand lower over the band on the title card than in
+  the fight, half the difference goes onto them and half comes off the band's music, 4 dB each at the most.
   **Which fighters the composer writes** (Composer 2, `bf-content/src/composer2/`): a fighter with an idiom sheet
-  (`composer2/idiom/{brass,flutes,reeds,bowed}.rs`: the pilot's TRUMPET, CLARINET and TUBA, since stage 2 every
-  brass, flute and reed fighter, since stage 3 the five bowed strings). A sheet names the tune range, the techniques by level of the ramp, the heavy-hit sound and
+  (`composer2/idiom/{brass,flutes,reeds,bowed,plucked,keys}.rs`: the pilot's TRUMPET, CLARINET and TUBA, since
+  stage 2 every brass, flute and reed fighter, since stage 3 the five bowed strings, since stage 4 the plucked
+  strings and the keyboards, which play chords under the other fighter's tune: `Backing::Chords`, a written note
+  of `Kind::Chord` with its other notes in `Note::with`, strummed or rolled by the performer). A sheet names the tune range, the techniques by level of the ramp, the heavy-hit sound and
   the fighter kind's own events (`Reads`: its ordinary hits, its light moments, its special moves and how long each
   one's sound lasts, `sounds` for a move sound that starts on an event of its own, `beats` for one whose length is
   the music's). Its `sound.rs` skips its
   ordinary notes and its solo under `ctx.writes(name)` and keeps its effects and special-move sounds.
-  `bf-harness/tests/composer2_winds.rs` and `composer2_strings.rs` simulate one fight per converted fighter and hold
+  `bf-harness/tests/composer2_winds.rs`, `composer2_strings.rs` and `composer2_chords.rs` simulate one fight per converted fighter and hold
   it to the pilot's rules (`tests/written/mod.rs`); a new fighter needs a sheet, the split and a line in its
   family's suite. To find a sound someone heard in a fight, `written_report <toml> <bfrec> --notes` lists every note
   that is not a plain one with its time and how it is played, and `--master` prints how the master set each

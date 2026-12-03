@@ -348,6 +348,7 @@ mod tests {
             cap: dur + 0.25,
             db,
             kind: NoteKind::Tune,
+            showy: false,
         }
     }
 

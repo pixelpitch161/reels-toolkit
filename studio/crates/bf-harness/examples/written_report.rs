@@ -13,13 +13,27 @@
 use std::collections::BTreeMap;
 
 use bf_content::SoundBuild;
-use bf_content::composer2::performer::showy;
+use bf_content::composer2::idiom::Set;
 use bf_core::fightfile::FightFile;
 use bf_core::recording::Recording;
 use bf_core::show::Show;
 use bf_sound::SRF;
 use bf_sound::music::player::sounded;
 use bf_sound::music::written::{NoteKind, WrittenNote};
+use bf_sound::voice::engine2::play::Stops;
+
+/// An organ's registrations, to name a note's stops.
+const SETS: [Set; 9] = [
+    Set::Soft,
+    Set::Flutes,
+    Set::Strings,
+    Set::Principal,
+    Set::Chorus,
+    Set::Grand,
+    Set::Full,
+    Set::Trumpet,
+    Set::Oboe,
+];
 
 fn db(x: f64) -> f64 {
     20.0 * x.max(1e-12).log10()
@@ -133,8 +147,58 @@ fn main() {
             if p.accent > 0.0 {
                 tags.push("accent".into());
             }
+            // a piano's pedals, an organ's stops and box, an accordion's registers
+            if p.pedals.sustain >= 0.95 {
+                tags.push("sustain pedal".into());
+            } else if p.pedals.sustain > 0.0 {
+                tags.push("half pedal".into());
+            }
+            if p.pedals.soft {
+                tags.push("soft pedal".into());
+            }
+            if p.pedals.sostenuto {
+                tags.push("middle pedal".into());
+            }
+            if let Some(stops) = p.stops {
+                let plain = Stops { octave: false, ..stops };
+                let set = SETS.iter().find(|set| set.stops() == plain);
+                tags.push(set.map_or("stops (other)".to_string(), |set| format!("stops {set:?}")));
+                if stops.octave {
+                    tags.push("octave coupler".into());
+                }
+            }
+            if p.expression.is_some() && format!("{:?}", p.mute) != "Plunger" {
+                tags.push("swell box".into());
+            }
+            if let Some(r) = p.register {
+                tags.push(format!("register {r:?}"));
+            }
             for t in tags {
                 *ways.entry(t).or_default() += 1;
+            }
+        }
+        // the ways that are extra notes: a chord rolled under a note, the octave under it, tremolo picking
+        for (i, n) in notes.iter().enumerate() {
+            if n.kind == NoteKind::Chord {
+                continue;
+            }
+            let under: Vec<&WrittenNote> = notes
+                .iter()
+                .filter(|o| {
+                    o.kind == NoteKind::Chord && o.t > n.t - 0.25 && o.t < n.t + 0.12 && o.play.midi < n.play.midi
+                })
+                .collect();
+            if under.len() >= 2 {
+                *ways.entry("rolled chord".into()).or_default() += 1;
+            } else if under.len() == 1 && (n.play.midi - under[0].play.midi - 12.0).abs() < 0.6 {
+                *ways.entry("octave".into()).or_default() += 1;
+            }
+            let again = |a: &WrittenNote, b: &WrittenNote| {
+                b.kind == a.kind && b.play.midi == a.play.midi && b.t - a.t < 0.13 && b.t > a.t
+            };
+            let run = notes[i..].windows(2).take_while(|w| again(&w[0], &w[1])).count();
+            if run >= 2 && (i == 0 || !again(&notes[i - 1], n)) {
+                *ways.entry("tremolo picking".into()).or_default() += 1;
             }
         }
         println!("  kinds {kinds:?}");
@@ -146,7 +210,7 @@ fn main() {
                     .iter()
                     .filter(|n| n.t >= t0 + third * i as f64 && (i == 2 || n.t < t0 + third * (i + 1) as f64))
                     .collect();
-                let n = span.iter().filter(|n| showy(&n.play)).count();
+                let n = span.iter().filter(|n| n.showy).count();
                 format!(
                     "{n}/{} ({:.0}%)",
                     span.len(),
@@ -190,6 +254,7 @@ fn main() {
             NoteKind::Tune,
             NoteKind::Backing,
             NoteKind::Bass,
+            NoteKind::Chord,
             NoteKind::Heavy,
             NoteKind::Restrike,
             NoteKind::Ko,
@@ -212,7 +277,8 @@ fn main() {
         let mut out: Vec<(f64, &WrittenNote)> = levels
             .iter()
             .map(|(l, n)| (l - usual, *n))
-            .filter(|(l, _)| *l > 3.0 || *l < -5.0)
+            // (one note of a chord sits further under: the chord as a whole is at a backing note's level)
+            .filter(|(l, n)| *l > 3.0 || *l < if n.kind == NoteKind::Chord { -14.0 } else { -5.0 })
             .collect();
         out.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
         for (l, n) in out.iter().take(14) {
@@ -262,7 +328,7 @@ fn main() {
                 if p.slur_from.is_some() {
                     tag.push('~');
                 }
-                if showy(p) {
+                if n.showy {
                     tag.push('*');
                 }
                 if n.kind == NoteKind::Heavy || n.kind == NoteKind::Ko {
@@ -272,6 +338,7 @@ fn main() {
                     NoteKind::Tune => "",
                     NoteKind::Backing => "b",
                     NoteKind::Bass => "B",
+                    NoteKind::Chord => "c",
                     NoteKind::Restrike => "r",
                     _ => "",
                 };
@@ -291,6 +358,10 @@ fn main() {
         // what its target gave back for its lows, its trim, and what the hold moved after
         match build.score().ok().and_then(|mix| build.master_report(&mix)) {
             Some((_, r)) => {
+                println!(
+                    "master title card: fighters {:+.1} dB, band {:+.1} dB",
+                    r.intro, -r.intro
+                );
                 for (k, fighter) in show.names.iter().enumerate() {
                     println!(
                         "master {fighter}: over the band {:?} dB, meets {:+.1}, trim {:+.1}, held {:+.1}",

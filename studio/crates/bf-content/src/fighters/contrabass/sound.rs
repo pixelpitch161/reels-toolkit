@@ -412,8 +412,13 @@ impl Sound for ContrabassSound {
                     thud(mix, 0.18, 70.0, 40.0, t * 13.0, tq, 0.07)?;
                 }
                 "hit" if matches!(e.fields.get(5), Some(bf_core::event::Value::Str(s)) if s == "step") => {
-                    // a landed quake: a ghost slap on top
-                    mix.place(&bus, &self.sig(ctx, How::Slap, None, 0.08, 0.7)?, tq, 0.16, pan);
+                    // a landed quake: a ghost slap on top of the footfall's note
+                    // (written by the composer: its part's own note takes the hit. The footfall's note is not
+                    // under the slap any more, and a slap by itself is a bare click: the owner heard "a weird
+                    // plink every so often", 2026-12-03)
+                    if !ctx.writes(self.name(ctx)) {
+                        mix.place(&bus, &self.sig(ctx, How::Slap, None, 0.08, 0.7)?, tq, 0.16, pan);
+                    }
                 }
                 "slap" => {
                     // SLAP BASS: slap-a-slap

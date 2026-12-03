@@ -345,9 +345,9 @@ impl TromboneSound {
                 let is = |name: &str| event_is_str(H, e, 3, name);
                 if is(&cfg.unlock1.name)? {
                     // SAD TROMBONE: wah wah wah waaah, down to the tonic.
-                    // the slide keeps its semitones and ends on the fight's key note
+                    // the slide keeps its semitones and ends on the fight's key note, the nearest one: it stays low
                     for (j, m) in [55, 54, 53, 52]
-                        .map(|m| m + shift(ctx, 4, true))
+                        .map(|m| m + shift(ctx, 4, false))
                         .into_iter()
                         .enumerate()
                     {

@@ -1,10 +1,10 @@
 //! A whole written fight held to the rules of the pilot, for the suites that take one family of instruments each
-//! (`composer2_winds`, `composer2_strings`): a part from FIGHT! to the K.O. in time order, plain playing at first
+//! (`composer2_winds`, `composer2_strings`, `composer2_chords`): a part from FIGHT! to the K.O. in time order, plain playing at first
 //! and showy playing that never takes over, every note inside the level window and reached by the player, and a
 //! whole soundtrack.
 
 use bf_content::SoundBuild;
-use bf_content::composer2::performer::showy;
+use bf_content::composer2::idiom::sheet;
 use bf_core::fightfile::FightFile;
 use bf_core::recording::Recording;
 use bf_core::show::Show;
@@ -94,11 +94,11 @@ pub fn written_fight_holds(name: &str, foe: &str) {
     // the playing starts plain: beside the heavy hits' own sound, nothing showy in the first third
     let early = notes
         .iter()
-        .filter(|n| n.t < t0 + third && n.kind != NoteKind::Heavy && showy(&n.play));
+        .filter(|n| n.t < t0 + third && n.kind != NoteKind::Heavy && n.showy);
     assert_eq!(early.count(), 0, "{name}: showy playing in the first third");
     // and it opens up without taking over: some of the last third's notes, at most 35% of them
     let late: Vec<_> = notes.iter().filter(|n| n.t >= t0 + 2.0 * third).collect();
-    let shown = late.iter().filter(|n| showy(&n.play)).count();
+    let shown = late.iter().filter(|n| n.showy).count();
     assert!(
         shown > 0 && shown as f64 <= 0.35 * late.len() as f64,
         "{name}: {shown} showy notes of {} in the last third",
@@ -108,7 +108,13 @@ pub fn written_fight_holds(name: &str, foe: &str) {
     let pp = &build.ctx.cfg[show.names.iter().position(|n| n == name).unwrap()].pp;
     let most = 10f64.powf(REACH / 20.0);
     for n in notes.iter().chain(&w.parts[name].solo) {
-        assert!((-5.0..=3.0).contains(&n.db), "{name}: {} dB at {}", n.db, n.t);
+        // (one note of a chord sits further under: the chord as a whole is at a backing note's level)
+        let floor = if n.kind == NoteKind::Chord || n.play.together > 1 {
+            -12.5
+        } else {
+            -5.0
+        };
+        assert!((floor..=3.0).contains(&n.db), "{name}: {} dB at {}", n.db, n.t);
         let (x, f) =
             sounded(&build.ctx, pp, &n.play, n.cap).unwrap_or_else(|e| panic!("{name}: the note at {}: {e}", n.t));
         assert!(
@@ -116,6 +122,40 @@ pub fn written_fight_holds(name: &str, foe: &str) {
             "{name}: {f} at {} ({:?})",
             n.t,
             n.play
+        );
+    }
+    // a fighter that backs with chords plays them: struck together (or strummed, or rolled) and no louder as a whole
+    // than a backing note with a hit's push on it
+    if sheet(name).is_some_and(|i| i.backing.chords()) {
+        let chord: Vec<_> = notes.iter().filter(|n| n.kind == NoteKind::Chord).collect();
+        assert!(
+            chord.len() as f64 > bars,
+            "{name}: {} chord notes in {bars:.0} bars",
+            chord.len()
+        );
+        let mut i = 0;
+        let mut whole = 0;
+        let mut groups = 0;
+        while i < chord.len() {
+            let mut j = i + 1;
+            while j < chord.len() && chord[j].t - chord[i].t < 0.2 && chord[j].t - chord[j - 1].t < 0.06 {
+                j += 1;
+            }
+            let power: f64 = chord[i..j].iter().map(|n| 10f64.powf(n.db / 10.0)).sum();
+            assert!(
+                10.0 * power.log10() <= 3.0,
+                "{name}: a chord of {} notes at {:+.1} dB at {}",
+                j - i,
+                10.0 * power.log10(),
+                chord[i].t
+            );
+            groups += 1;
+            whole += usize::from(j - i >= 2);
+            i = j;
+        }
+        assert!(
+            whole * 2 >= groups,
+            "{name}: {whole} of {groups} chords have two notes or more"
         );
     }
     // the winner plays the solo

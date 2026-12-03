@@ -8,7 +8,7 @@
 //! place it fits, or in [`Idiom::aside`] with the reason (the standing rule that every instrument exposes all its
 //! techniques). The technique ramp runs from the light list at FIGHT! to the heavy one by the K.O.
 
-use bf_sound::voice::engine2::play::{Mute, Technique};
+use bf_sound::voice::engine2::play::{Mute, Register, Stops, Technique};
 
 use super::fight_map::Reads;
 
@@ -71,6 +71,77 @@ pub enum Way {
     /// Where the bow sits, as a part of the string from the bridge: by the bridge (under 0.1, sul ponticello) glassy
     /// and thin, over the fingerboard (sul tasto) soft and sweet.
     Bow(f64),
+    /// How a string is plucked (the fingers' flesh, the thumb, the nails, a pick), on every note it fits.
+    Pluck(Technique),
+    /// Where a string is plucked, as a part of the string from the bridge: by the bridge (under 0.1) thin and
+    /// bright, over the neck round and soft.
+    At(f64),
+    /// A hammer-on or pull-off: the note joined to the one before with no new pluck.
+    Hammer,
+    /// Let go early: a short note with air after it, at its pitch.
+    Staccato,
+    /// A dead note: the string damped as it is plucked, a short thud with hardly a pitch.
+    Dead,
+    /// The string bent up into the note from this many cents under it.
+    BendUp(f64),
+    /// A natural harmonic that sounds the written note: the string an octave under it, touched in the middle.
+    Chime,
+    /// The chord rolled (or strummed) up to the note: a few of its notes under the tune's, one after another.
+    Roll,
+    /// The note doubled an octave under.
+    Octave,
+    /// Tremolo picking: the note plucked again and again, as fast as the hand goes, for its whole length.
+    Trem,
+    /// A piano's sustain pedal, down this far (1 all the way: the note rings on to the next; less is a half pedal).
+    Pedal(f64),
+    /// A piano's soft pedal (una corda).
+    Soft,
+    /// A piano's middle pedal (sostenuto): the note's own dampers stay up, nothing rings along.
+    Sostenuto,
+    /// An organ's registration.
+    Stops(Set),
+    /// An organ's octave coupler: every note also an octave over.
+    Coupler,
+    /// An organ's swell box opening through the note.
+    Box,
+    /// An accordion's register.
+    Reg(Register),
+}
+
+/// An organ's ready sets of stops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Set {
+    Soft,
+    Flutes,
+    Strings,
+    Principal,
+    Chorus,
+    Grand,
+    Full,
+    Trumpet,
+    Oboe,
+}
+
+impl Set {
+    /// The stops of the set.
+    pub fn stops(self) -> Stops {
+        match self {
+            Set::Soft => Stops::soft(),
+            Set::Flutes => Stops::flutes(),
+            Set::Strings => Stops::strings(),
+            Set::Principal => Stops::principal(),
+            Set::Chorus => Stops::chorus(),
+            Set::Grand => Stops::grand(),
+            Set::Full => Stops::full(),
+            Set::Trumpet => Stops::trumpet(),
+            Set::Oboe => Stops::oboe(),
+        }
+    }
+
+    /// A set that stands out on one note: the reeds, and the full organ.
+    pub fn showy(self) -> bool {
+        matches!(self, Set::Full | Set::Trumpet | Set::Oboe)
+    }
 }
 
 impl Way {
@@ -81,8 +152,10 @@ impl Way {
             // sounds, not a special way
             Way::Tech(t) => !matches!(t, Technique::Subtone | Technique::Pizzicato | Technique::Arco),
             // by the bridge stands out; over the fingerboard is a quiet colour
-            Way::Bow(at) => *at < 0.1,
+            Way::Bow(at) | Way::At(at) => *at < 0.1,
             Way::Glide | Way::Wah | Way::Scoop(_) | Way::Fall(_) | Way::Doit(_) | Way::Bend(_) => true,
+            Way::Dead | Way::BendUp(_) | Way::Chime | Way::Roll | Way::Octave | Way::Trem | Way::Coupler => true,
+            Way::Stops(set) => set.showy(),
             _ => false,
         }
     }
@@ -105,6 +178,24 @@ impl Way {
             Way::Stop => "Tongue stop".into(),
             Way::Bow(at) if *at < 0.1 => "Sul ponticello".into(),
             Way::Bow(_) => "Sul tasto".into(),
+            Way::Pluck(t) => format!("{t:?}"),
+            Way::At(_) => "Pluck point".into(),
+            Way::Hammer => "Hammer".into(),
+            Way::Staccato => "Staccato".into(),
+            Way::Dead => "Dead note".into(),
+            Way::BendUp(_) => "Bend".into(),
+            Way::Chime => "Harmonic".into(),
+            Way::Roll => "Rolled chord".into(),
+            Way::Octave => "Octave".into(),
+            Way::Trem => "Tremolo picking".into(),
+            Way::Pedal(d) if *d >= 0.95 => "Sustain pedal".into(),
+            Way::Pedal(_) => "Half pedal".into(),
+            Way::Soft => "Soft pedal".into(),
+            Way::Sostenuto => "Middle pedal".into(),
+            Way::Stops(_) => "Registration".into(),
+            Way::Coupler => "Couplers".into(),
+            Way::Box => "Swell box".into(),
+            Way::Reg(_) => "Registers".into(),
         }
     }
 }
@@ -134,6 +225,17 @@ pub enum Backing {
     Held,
     /// A bass line in the style of the theme.
     BassLine,
+    /// The chord in the style's rhythm: `voices` notes of it at once, `spread_ms` milliseconds from one to the next
+    /// (a strum, a harp's roll; 0 for a keyboard's hands), `strum` for a hand that goes down on the beats and up
+    /// between them.
+    Chords { voices: u8, spread_ms: u8, strum: bool },
+}
+
+impl Backing {
+    /// Whether the backing part is chords.
+    pub fn chords(self) -> bool {
+        matches!(self, Backing::Chords { .. })
+    }
 }
 
 /// An instrument's idiom sheet.
@@ -173,6 +275,8 @@ pub const ALWAYS: [&str; 4] = ["Plain note", "Strength", "Accent", "Normal"];
 mod bowed;
 mod brass;
 mod flutes;
+mod keys;
+mod plucked;
 mod reeds;
 
 /// The idiom sheet of fighter `name`, if its instrument has been converted to written parts.
@@ -182,6 +286,8 @@ pub fn sheet(name: &str) -> Option<&'static Idiom> {
         .chain(flutes::SHEETS)
         .chain(reeds::SHEETS)
         .chain(bowed::SHEETS)
+        .chain(plucked::SHEETS)
+        .chain(keys::SHEETS)
         .copied()
         .find(|i| i.name == name)
 }
@@ -335,12 +441,77 @@ mod tests {
         "Which string",
     ];
 
+    /// The rows of "The plucked strings' techniques" every plucked string has (the bass's slap and pop, the
+    /// electric's pinch harmonic and tapping are checked by name below).
+    const PLUCKED: &[&str] = &[
+        "Strength",
+        "Accent",
+        "Staccato",
+        "Fingers",
+        "Picked",
+        "Nails",
+        "Thumb",
+        "Pluck point",
+        "Which string",
+        "Hammer",
+        "Smear, glide",
+        "Bend",
+        "Vibrato",
+        "Harmonic",
+        "Mute Muted",
+        "Dead note",
+        "As short as it goes",
+    ];
+
+    /// The rows of "The piano's techniques".
+    const PIANO: &[&str] = &[
+        "Strength",
+        "Accent",
+        "Staccato",
+        "Sustain pedal",
+        "Half pedal",
+        "Soft pedal",
+        "Middle pedal",
+        "Mute Muted",
+        "Tongue stop",
+        "Harmonic",
+        "Plucked",
+    ];
+
+    /// The rows of "The organ's techniques".
+    const ORGAN: &[&str] = &[
+        "Registration",
+        "Couplers",
+        "Crescendo, diminuendo",
+        "Swell box",
+        "Vibrato",
+        "Accent",
+        "Tongue stop",
+    ];
+
+    /// The rows of "The reeds' techniques" an accordion has, and its own.
+    const ACCORDION: &[&str] = &[
+        "Strength",
+        "Accent",
+        "Slur",
+        "Bend",
+        "Crescendo, diminuendo",
+        "Sforzando",
+        "Vibrato",
+        "Tongue stop",
+        "AirTone",
+        "Registers",
+        "Tremolo",
+    ];
+
     fn all() -> impl Iterator<Item = &'static Idiom> {
         brass::SHEETS
             .iter()
             .chain(flutes::SHEETS)
             .chain(reeds::SHEETS)
             .chain(bowed::SHEETS)
+            .chain(plucked::SHEETS)
+            .chain(keys::SHEETS)
             .copied()
     }
 
@@ -368,6 +539,26 @@ mod tests {
         }
         for name in ["CONTRABASS", "OCTOBASS"] {
             assert!(sheet(name).unwrap().named().iter().any(|n| n == "Slap"), "{name}");
+        }
+        // the plucked strings and the keys, each against its own table
+        let has = |name: &str, rows: &[&str]| {
+            let named = sheet(name).unwrap_or_else(|| panic!("{name} has no sheet")).named();
+            for row in rows {
+                assert!(named.iter().any(|n| n == row), "{name}: {row} is not on the sheet");
+            }
+        };
+        for i in plucked::SHEETS {
+            has(i.name, PLUCKED);
+        }
+        has("BASS GUITAR", &["Slap", "Pop", "Tapped"]);
+        has("ELECTRIC", &["PinchHarmonic", "Tapped"]);
+        has("PIANO", PIANO);
+        has("ORGAN", ORGAN);
+        has("ACCORDION", ACCORDION);
+        // an instrument that plays chords shows it on its sheet: the rolled chord under a tune note
+        // (an organ's pipes and an accordion's reeds hold a chord: there is nothing to roll)
+        for i in all().filter(|i| i.backing.chords() && !["ORGAN", "ACCORDION"].contains(&i.name)) {
+            assert!(i.named().iter().any(|n| n == "Rolled chord"), "{}", i.name);
         }
     }
 
@@ -399,8 +590,8 @@ mod tests {
             assert!(
                 i.uses().all(|(level, u)| {
                     let quiet = match u.way {
-                        Way::Mute(_) | Way::Tech(Technique::Pizzicato) => true,
-                        Way::Bow(at) => at >= 0.1,
+                        Way::Mute(_) | Way::Tech(Technique::Pizzicato) | Way::Soft => true,
+                        Way::Bow(at) | Way::At(at) => at >= 0.1,
                         _ => false,
                     };
                     !quiet || (level == 0 && u.only)
@@ -416,6 +607,6 @@ mod tests {
                 );
             }
         }
-        assert!(sheet("PIANO").is_none());
+        assert!(sheet("MARIMBA").is_none());
     }
 }

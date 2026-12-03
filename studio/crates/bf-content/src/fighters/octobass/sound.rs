@@ -149,6 +149,12 @@ impl Sound for OctobassSound {
         1.5
     }
 
+    /// Its written notes sit 3.5 dB under the usual place: FOOT PEDAL, SEVEN LEVERS and BELOW HEARING stood 4 dB lower
+    /// against the written part at the usual place than against its notes in 1.10.0.
+    fn written_gain(&self) -> f64 {
+        0.24
+    }
+
     fn send(&self) -> f64 {
         0.2
     }

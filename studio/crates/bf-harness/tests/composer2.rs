@@ -4,7 +4,6 @@
 //! fighter without an idiom sheet, a pinned fighter and a Classic build are as they were.
 
 use bf_content::SoundBuild;
-use bf_content::composer2::performer::showy;
 use bf_core::fightfile::FightFile;
 use bf_core::recording::Recording;
 use bf_core::show::Show;
@@ -70,11 +69,11 @@ fn trumpet_v_clarinet_is_written_on_the_fight() {
         // the playing starts plain: beside the heavy hits' own sound, nothing showy in the first third
         let early = notes
             .iter()
-            .filter(|n| n.t < t0 + third && n.kind != NoteKind::Heavy && showy(&n.play));
+            .filter(|n| n.t < t0 + third && n.kind != NoteKind::Heavy && n.showy);
         assert_eq!(early.count(), 0, "{name}: showy playing in the first third");
         // and it never takes over: at most 35% of the last third's notes
         let late: Vec<_> = notes.iter().filter(|n| n.t >= t0 + 2.0 * third).collect();
-        let shown = late.iter().filter(|n| showy(&n.play)).count();
+        let shown = late.iter().filter(|n| n.showy).count();
         assert!(
             shown > 0 && shown as f64 <= 0.35 * late.len() as f64,
             "{name}: {shown} of {}",
@@ -157,8 +156,10 @@ fn a_pinned_fighter_a_sheetless_fight_and_classic_are_not_written() {
     // both pinned: nothing is written
     ff.music.pinned = vec!["TRUMPET".into(), "CLARINET".into()];
     assert_eq!(written(&rec, &ff), None);
-    // no fighter with a sheet: the build is 1.10.0's
-    let (rec, ff) = composed("piano_vs_organ");
+    // no fighter left with a sheet (the bass drum has none yet, the tuba is pinned): the build is 1.10.0's
+    let (rec, mut ff) = composed("bassdrum_vs_tuba");
+    ff.music.pinned = vec!["TUBA".into()];
+    bf_content::validate(&ff).unwrap();
     assert_eq!(written(&rec, &ff), None);
     // Classic has no written score, whoever fights
     let (rec, ff) = fight("trumpet_vs_clarinet");

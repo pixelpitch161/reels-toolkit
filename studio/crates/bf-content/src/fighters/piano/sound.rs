@@ -24,6 +24,8 @@ use bf_sound::music::{
 use bf_sound::synth::{self, THUD_SEED};
 use bf_sound::traits::{Bed, Played, Sound};
 
+use crate::fighters::shared::keyed::shift;
+
 /// The name the part's errors carry.
 const H: &str = "PIANO";
 
@@ -222,10 +224,16 @@ impl Sound for PianoSound {
         // hang = ab['unlock1'].get('out16', 2) * T.BEAT / 4 + ab['unlock1'].get('hang_beats', 1) * T.BEAT
         let hang = ab1.get("out16").unwrap_or(2.0) * beat / 4.0 + ab1.get("hang_beats").unwrap_or(1.0) * beat;
         let mut last_acc: Option<i64> = None;
+        // written by the composer: its part plays the roll's rows and the landed keys' accents; the special moves
+        // and the thump of a landed key stay
+        let written = ctx.writes(name);
         for e in &ctx.rec.events {
             let t = e.t;
             if t > ctx.show.t_ko + 0.01 {
                 break;
+            }
+            if written && e.kind == "roll" {
+                continue;
             }
             if e.kind == "roll" && event_is(H, e, 2, k)? {
                 // the row = the line (+ its harmony): what you see
@@ -266,12 +274,12 @@ impl Sound for PianoSound {
                 let sub = event_int(H, e, 8)?;
                 // sound upgrade: under Composed the accent is the written line's note at the hit (an octave up, as
                 // the accent always is), not the key's own pitch
-                let written = if ctx.composed_on() {
+                let line = if ctx.composed_on() {
                     ctx.play_line(name, tq)?
                 } else {
                     None
                 };
-                let m = if let Some(m) = written {
+                let m = if let Some(m) = line {
                     m
                 } else if sub >= 30 {
                     i32::try_from(sub).map_err(|_| MusicError::new(H, format!("{sub} is not a pitch")))?
@@ -285,8 +293,10 @@ impl Sound for PianoSound {
                         .get(sub.rem_euclid(7) as usize)
                         .ok_or_else(|| MusicError::new(H, "the scale has fewer than 7 notes from 72 to 96"))?
                 };
-                let acc = self.tone(ctx, &keys(ctx, &[m + 12], 0.08, 0.7, None)?, t)?.0;
-                mix.place(&bus, &Sig::Mono(acc), tq, 0.12 * ctx.soften(name, m + 12), 0.1);
+                if !written {
+                    let acc = self.tone(ctx, &keys(ctx, &[m + 12], 0.08, 0.7, None)?, t)?.0;
+                    mix.place(&bus, &Sig::Mono(acc), tq, 0.12 * ctx.soften(name, m + 12), 0.1);
+                }
                 let thump = synth::thud(0.12, 220.0, 120.0, noise_seed(H, t * 13.0)?);
                 mix.place("fx", &Sig::Mono(thump), tq, 0.035, 0.0);
             } else if e.kind == "ability" && event_is(H, e, 2, k)? {
@@ -355,7 +365,9 @@ impl Sound for PianoSound {
     /// The piano falls apart: a cluster slumping down, strings twanging loose, keys clattering.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let t0 = ctx.show.t_hs;
-        let x = keys(ctx, &[40, 46, 51, 57], 1.0, 0.9, Some(1.4))?;
+        // a cluster of fourths, written on E: under Composed it stands on the fight's key note
+        let by = shift(ctx, 4, false);
+        let x = keys(ctx, &[40, 46, 51, 57].map(|m| m + by), 1.0, 0.9, Some(1.4))?;
         mix.place(&self.bus(ctx), &Sig::Mono(bend(&x, -7.0, 0.05, 1.0)?), t0, 0.30, 0.0);
         for (j, m) in [84.0, 90.0, 79.0, 95.0, 72.0].into_iter().enumerate() {
             let twang = clank(m, 60 + j as u64, 0.25, &[(1.0, 0.05), (2.3, 0.03)])?;
@@ -385,6 +397,10 @@ impl Sound for PianoSound {
 
     /// The fight file's solo in the right hand, the chord of each bar in the left hand on the bar line.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // written by the composer: the player plays the solo
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         let (beat, bar) = (grid.beat, grid.bar);
         let notes = ctx.solo(self.name(ctx))?;

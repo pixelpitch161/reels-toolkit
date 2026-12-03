@@ -9,6 +9,8 @@ use bf_sound::music::MusicCtx;
 
 /// C harmonic minor's steps: the scale most episodes' own sounds were written in.
 pub const HARMONIC_MINOR: [i32; 7] = [0, 2, 3, 5, 7, 8, 11];
+/// The major scale, for a sound written in a major key.
+pub const MAJOR: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
 
 /// The note `m`, written in the key of pitch class `home_pc` with the scale steps `home`, as a fight in the key of
 /// `key_pc` with the steps `scale` has it: the same step of the fight's scale where both scales have as many steps,

@@ -50,6 +50,17 @@ pub const TRIM: f64 = 9.0;
 /// a 9 dB limit, far over its opponent on full-range speakers (2026-12-03).
 pub const TRIM_DOWN: f64 = 18.0;
 
+/// The most the title card moves the fighters up, and its band down by as much, so that the fighters stand over the
+/// band before FIGHT! as they do after it ([`intro`]), in dB. The band opens louder than it plays under the fight
+/// and a fighter has only its title hit to answer with: a cello and a contrabass sat 6 dB under their band there
+/// and 2 to 3 dB over it in the fight, and the owner heard them as "pretty much inaudible" in the intro (2026-12-03).
+pub const INTRO: f64 = 4.0;
+/// How long before FIGHT! the title card's balance eases back to the fight's, in seconds.
+const INTRO_EASE: f64 = 0.5;
+/// The bus of the fight's effects (whooshes, thuds, the card's own hits): not the band's music, so [`intro`] leaves
+/// it alone.
+const FX: &str = "fx";
+
 /// The shared bus the winner's solo plays on.
 pub const SOLO: &str = "solo";
 
@@ -133,6 +144,8 @@ pub struct Report {
     pub pulls: Option<[f64; 2]>,
     /// The part of the room's energy under 200 Hz during the fight, where it was asked for ([`master_detail`]).
     pub room_rumble: Option<f64>,
+    /// How far the title card's fighters were moved up and its band down ([`intro`]), in dB.
+    pub intro: f64,
 }
 
 /// `x` times `g`.
@@ -292,6 +305,7 @@ pub fn master_detail(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool) -> (
         }
     }
     drop(band);
+    let intro = intro(&mut buses, plan, [0, 1].map(|k| over_band[k].map(|o| o + trims[k])));
 
     // F3: what each bus sends to the room. A fighter sends by its kind; the band's buses keep their own sends.
     let mut send = vec![[0.0; 2]; len];
@@ -359,8 +373,51 @@ pub fn master_detail(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool) -> (
             reached,
             room_rumble,
             pulls,
+            intro,
         },
     )
+}
+
+/// The title card's balance: where the fighters stand lower over the band before FIGHT! than in the fight (`stands`,
+/// each fighter's place over the band after its trim), half the difference goes onto the fighters and half comes
+/// off the band's music, by at most [`INTRO`] dB each, easing back over the last [`INTRO_EASE`] seconds before
+/// FIGHT!. One move for both fighters, so they stay as they are to each other. Returns the move, in dB (0 where the
+/// fighters are heard as well as in the fight, or play nothing before it).
+fn intro(buses: &mut BTreeMap<String, Vec<[f64; 2]>>, plan: &Plan, stands: [Option<f64>; 2]) -> f64 {
+    let fight = plan.window.0;
+    let band = band(buses, plan);
+    let short: Vec<f64> = [0, 1]
+        .into_iter()
+        .filter_map(|k| {
+            let now = heard::over_band(buses.get(&plan.parts[k].bus)?, &band, 0.0, fight)?;
+            Some(stands[k]? - now)
+        })
+        .collect();
+    drop(band);
+    if short.is_empty() {
+        return 0.0;
+    }
+    let by = (short.iter().sum::<f64>() / short.len() as f64 / 2.0).clamp(0.0, INTRO);
+    if by < 0.05 {
+        return 0.0;
+    }
+    let (end, ease) = ((fight * SRF) as usize, (INTRO_EASE.min(fight) * SRF) as usize);
+    for (name, x) in buses.iter_mut() {
+        let db = if plan.parts.iter().any(|p| &p.bus == name) {
+            by
+        } else if name == SOLO || name == FX {
+            continue;
+        } else {
+            -by
+        };
+        for (i, f) in x.iter_mut().take(end).enumerate() {
+            let left = (end - i).min(ease) as f64 / ease.max(1) as f64;
+            let g = heard::gain(db * left);
+            f[0] *= g;
+            f[1] *= g;
+        }
+    }
+    by
 }
 
 /// The most [`hold_balance`] moves a fighter by, in dB.
@@ -475,6 +532,70 @@ mod tests {
         assert_eq!(plan.over_band(), OVER_BAND - 4.0);
         plan.band_level = -2.5;
         assert_eq!(plan.over_band(), OVER_BAND + 2.5);
+    }
+
+    /// The title card: fighters that stand lower over the band before FIGHT! than in the fight come up and the
+    /// band's music comes down by as much, half the difference each and [`INTRO`] dB at most, back to the fight's
+    /// balance at FIGHT!; the effects stay, and fighters that are heard as well as in the fight are left alone.
+    #[test]
+    fn the_title_card_brings_quiet_fighters_up_to_their_place_over_the_band() {
+        let part = |bus: &str| Part {
+            bus: bus.to_string(),
+            saved: None,
+            low: false,
+            piercing: false,
+            space: None,
+        };
+        let plan = Plan {
+            parts: [part("cello"), part("bass")],
+            window: (3.0, 8.0),
+            winner: 0,
+            bass_room: false,
+            band_lows: Vec::new(),
+            band_level: 0.0,
+            fighter_levels: [0.0; 2],
+            band_room: None,
+            band_rigs: Vec::new(),
+        };
+        let mut r = bf_core::rng::Generator::new(5);
+        let mut noise = |level: f64| -> Vec<[f64; 2]> {
+            let mut z = vec![0.0; 8 * 48_000];
+            r.fill_normal(0.0, level, &mut z);
+            z.iter().map(|v| [*v, *v]).collect()
+        };
+        let made: BTreeMap<String, Vec<[f64; 2]>> = [("cello", 0.05), ("bass", 0.05), ("drums", 0.1), (FX, 0.1)]
+            .into_iter()
+            .map(|(bus, level)| (bus.to_string(), noise(level)))
+            .collect();
+        // the fighters stand 6 dB lower before FIGHT! than their place: 3 dB onto them, 3 dB off the band
+        let now = heard::over_band(&made["cello"], &band(&made, &plan), 0.0, 3.0).unwrap();
+        let mut buses = made.clone();
+        let by = intro(&mut buses, &plan, [Some(now + 6.0), Some(now + 6.0)]);
+        assert!((by - 3.0).abs() < 0.3, "{by}");
+        let g = heard::gain(by);
+        for (bus, g) in [("cello", g), ("bass", g), ("drums", 1.0 / g), (FX, 1.0)] {
+            assert!(
+                (buses[bus][48_000][0] - made[bus][48_000][0] * g).abs() < 1e-12,
+                "{bus}"
+            );
+            // back to the fight's balance at FIGHT!, and nothing after it is touched
+            let at = 3 * 48_000 - 1;
+            assert!((buses[bus][at][0] / made[bus][at][0] - 1.0).abs() < 1e-3, "{bus}");
+            assert_eq!(buses[bus][3 * 48_000..], made[bus][3 * 48_000..], "{bus}");
+        }
+        // far under their place: the most it moves
+        let mut buses = made.clone();
+        assert_eq!(intro(&mut buses, &plan, [Some(now + 30.0), None]), INTRO);
+        // heard as well as in the fight, or better: left alone
+        let mut buses = made.clone();
+        assert_eq!(intro(&mut buses, &plan, [Some(now - 2.0), Some(now)]), 0.0);
+        assert_eq!(buses, made);
+        // a fighter that plays nothing before FIGHT! has no place there to hold
+        let mut buses = made.clone();
+        for f in buses.get_mut("cello").unwrap().iter_mut().take(3 * 48_000) {
+            *f = [0.0; 2];
+        }
+        assert_eq!(intro(&mut buses, &plan, [Some(now + 6.0), None]), 0.0);
     }
 
     /// A fighter's Volume slider moves its own trim, dB for dB, and leaves the other fighter's where it was.

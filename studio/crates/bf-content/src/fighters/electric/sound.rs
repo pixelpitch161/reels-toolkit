@@ -375,6 +375,9 @@ impl Sound for ElectricSound {
         let pan = self.pan();
         let (_, hi) = self.register(ctx);
         let mut th = Thinner::new(41.0 + k as f64);
+        // written by the composer: its part plays the riff's notes; the bolts' crackle, TAPPING's own notes, the
+        // squeal and the smash stay
+        let written = ctx.writes(self.name(ctx));
         for e in &ctx.rec.events {
             let t = e.t;
             if t > ctx.show.t_ko + 0.01 {
@@ -398,6 +401,20 @@ impl Sound for ElectricSound {
                     if hit {
                         let seed = (t * 31.0) as u64;
                         mix.place("fx", &Sig::Mono(zap(0.05, seed, 5000.0, 1500.0)?), tq, 0.08, -pan);
+                    }
+                    continue;
+                }
+                if written {
+                    let (dur, mul, f0, f1, g, p) = if hit {
+                        (0.09, 37.0, 3800.0, 500.0, 0.10, -pan * 0.5)
+                    } else {
+                        (0.06, 41.0, 2400.0, 900.0, 0.05, pan)
+                    };
+                    mix.place("fx", &Sig::Mono(zap(dur, (t * mul) as u64, f0, f1)?), tq, g, p);
+                    if src >= 0 {
+                        // a post strike: the ropes buzz into it
+                        let p = synth::clip(event_number(H, e, 5)? / 4.0, -0.6, 0.6);
+                        mix.place("fx", &Sig::Mono(buzz(0.16, (t * 13.0) as u64)?), tq - 0.10, 0.07, p);
                     }
                     continue;
                 }
@@ -548,6 +565,10 @@ impl Sound for ElectricSound {
 
     /// The fight file's solo: a shredded line through the fuzz (bends into the long notes).
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // written by the composer: the player plays the solo
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

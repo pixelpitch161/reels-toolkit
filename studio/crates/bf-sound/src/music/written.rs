@@ -20,6 +20,8 @@ pub enum NoteKind {
     Backing,
     /// A note of a bass line.
     Bass,
+    /// A note of a chord under the other fighter's tune (a strum, a rolled chord, a keyboard's chord).
+    Chord,
     /// The fighter's heavy-hit sound, on a heavy hit's exact time.
     Heavy,
     /// A held backing note struck again by the fighter's own strong hit.
@@ -39,9 +41,13 @@ pub struct WrittenNote {
     pub play: Play,
     /// How long its sound may be, seconds (the held length and the release).
     pub cap: f64,
-    /// Its level over the fighter's usual tune level, dB (a backing note under it, a hit's push over it).
+    /// Its level over the fighter's usual tune level, dB (a backing note under it, a hit's push over it; one note
+    /// of a chord further under, so the chord as a whole sits at a backing note's level).
     pub db: f64,
     pub kind: NoteKind,
+    /// It is played in a showy way (a growl, a bend, a harmonic, a rolled chord under it...): the performer's word,
+    /// since not every showy way can be read off the note alone.
+    pub showy: bool,
 }
 
 /// A fighter's written part: its notes from FIGHT! to the K.O. in time order, and its victory solo (the winner's).

@@ -22,6 +22,8 @@ use bf_sound::music::{MusicCtx, MusicError, Samples, event_int, event_is, event_
 use bf_sound::synth::{self, FILTER_O, THUD_SEED, WHOOSH_RISE, WHOOSH_SEED};
 use bf_sound::traits::{Bed, Played, Sound};
 
+use crate::fighters::shared::keyed::{HARMONIC_MINOR, keyed};
+
 /// The name the part's errors carry.
 const H: &str = "ACOUSTIC";
 
@@ -261,6 +263,12 @@ impl Sound for AcousticSound {
         1.45
     }
 
+    /// Its written notes sit 2.2 dB under the usual place: CAPO, FINGERPICK and BIG STRUM stood 3 dB lower against the
+    /// written part at the usual place than against its notes in 1.10.0.
+    fn written_gain(&self) -> f64 {
+        0.28
+    }
+
     fn send(&self) -> f64 {
         0.25
     }
@@ -329,12 +337,18 @@ impl Sound for AcousticSound {
         let pan = self.pan();
         let other_pan = -pan;
         let beat = ctx.show.grid.beat;
+        // written by the composer: its part plays the rake's strums; the slap of a landed stroke, FINGERPICK's
+        // whips, BIG STRUM and the capo stay
+        let written = ctx.writes(self.name(ctx));
         for e in &ctx.rec.events {
             let t = e.t;
             if t > ctx.show.t_ko + 0.01 {
                 break;
             }
             let kind = e.kind.as_str();
+            if written && kind == "rake" {
+                continue;
+            }
             if kind == "rake" && event_is(H, e, 2, k)? {
                 let tq = ctx.q16(t);
                 let hp = ctx.hp_at(k, t);
@@ -393,8 +407,10 @@ impl Sound for AcousticSound {
                 // Composed (sound upgrade): the pop is the line's note on the low strings (E2 to D#3, where the
                 // kit puts the chord's root)
                 let m = self.line(ctx, tq)?.map_or(m, |l| 40 + (l - 40).rem_euclid(12));
-                let x = self.note(ctx, f64::from(m), 0.3, 0.6, 1.0)?;
-                mix.place(&bus, &Sig::Mono(self.col(ctx, &x, t, 1.0)?.0), tq, 0.18, pan);
+                if !written {
+                    let x = self.note(ctx, f64::from(m), 0.3, 0.6, 1.0)?;
+                    mix.place(&bus, &Sig::Mono(self.col(ctx, &x, t, 1.0)?.0), tq, 0.18, pan);
+                }
                 // the strings' slap
                 let thud = synth::thud(0.25, 180.0, 80.0, noise_seed(H, t * 9.0)?);
                 mix.place("fx", &Sig::Mono(thud), tq, 0.12, other_pan);
@@ -440,7 +456,19 @@ impl Sound for AcousticSound {
                 let ch = strum_shape(ctx.harmony.chord_at(ts))?;
                 let strum = self.strum(ctx, &ch, 1.0, py_min(0.09, dur / 7.0), false, 1.0, 2.0)?;
                 mix.place(&bus, &Sig::Mono(strum), ts, 0.62, pan);
-                mix.place(&bus, &Sig::Mono(self.note(ctx, 40.0, 1.0, 1.8, 1.0)?), ts, 0.40, pan);
+                // the low E under it; under Composed the chord's root on the low strings (E2 to D#3)
+                let low = if ctx.composed_on() {
+                    40 + (bass_pair(ctx.harmony.chord_at(ts))?.0 - 40).rem_euclid(12)
+                } else {
+                    40
+                };
+                mix.place(
+                    &bus,
+                    &Sig::Mono(self.note(ctx, f64::from(low), 1.0, 1.8, 1.0)?),
+                    ts,
+                    0.40,
+                    pan,
+                );
                 let whoosh = synth::whoosh(dur, 200.0, 3500.0, WHOOSH_RISE, WHOOSH_SEED);
                 mix.place("fx", &Sig::Mono(whoosh), ts, 0.16, 0.0);
             } else if kind == "hit" && event_is(H, e, 2, k)? && event_is_str(H, e, 7, "sweep")? {
@@ -500,6 +528,10 @@ impl Sound for AcousticSound {
     /// The fight file's solo, up to the reassembly: a chord is a strum (up on the off-beats), a number a picked
     /// note.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // written by the composer: the player plays the solo
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo_entries(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;
@@ -525,7 +557,8 @@ impl Sound for AcousticSound {
     /// Its pieces fly home as a rising run.
     fn reassemble(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let grid = &ctx.show.grid;
-        let run = [52, 57, 60, 64, 69, 72, 76, 81];
+        // a run up A minor, as its episode had it: under Composed the fight's key's own chord
+        let run = [52, 57, 60, 64, 69, 72, 76, 81].map(|m| keyed(ctx, 9, &HARMONIC_MINOR, false, m));
         for (j, &m) in run.iter().enumerate() {
             let tj = ctx.q16(grid.t_reassemble + (grid.t_glide - grid.t_reassemble) * j as f64 / run.len() as f64);
             mix.place(

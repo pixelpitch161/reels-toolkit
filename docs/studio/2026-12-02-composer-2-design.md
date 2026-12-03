@@ -536,6 +536,68 @@ key. Under Composed they now follow the fight's key; Classic keeps every note.
 - The plucked strings, keys, bars, SYNTH and TURNTABLES have the same kind of fixed notes; each is fixed as its
   stage converts it.
 
+## Fixed after Aedan's listen of the strings (2026-12-03)
+
+Aedan listened to the stage 3 page and named two things.
+
+- **"In Cello vs Contrabass, there's a weird 'plink' sound every so often which is distracting."** The contrabass
+  put a ghost slap on every landed stomp (about 30 in that fight). In 1.10.0 the slap sat on the footfall's plucked
+  note; the written part took that note away and left a bare click with nothing under it. Under a written part the
+  slap is not played: the written note takes the hit. Every written fighter's clip was then searched for the same
+  kind of sound (a bright onset with silence either side): none, beside the bass clarinet's SLAP TONGUE, which is
+  meant to pop.
+- **"In the intro, the instruments are pretty much inaudible."** The master balanced the fighters against the band
+  from FIGHT! to the K.O. only. Before FIGHT! the band opens louder than it plays under the fight and a fighter has
+  only its title hit: as the ear weighs it the cello and the contrabass stood 3 to 5 dB under the band there (the
+  same in 1.10.0) and 4 to 5 dB over it in the fight. The master now measures the fighters' place over the band
+  before FIGHT! as well, and where it is lower than in the fight, half the difference goes onto the fighters and
+  half comes off the band's music (not its effects), 4 dB each at the most, easing back over the half second before
+  FIGHT! (`polish::intro`, `polish::INTRO`). Every Composed fight; Classic is not touched.
+
+## Calls made in stage 4, the plucked strings and the keys (Claude's, for Aedan to check)
+
+- **Chords.** Under the other fighter's tune ACOUSTIC, ELECTRIC and UKULELE strum the bar's chord, HARP rolls it,
+  and PIANO, ORGAN and ACCORDION play it under the hands (`Backing::Chords`). BASS GUITAR plays the bass line, as
+  the tuba does. The writer voices a chord of three or four notes under a top note that moves as little as it can
+  from the chord before; a chord note that would grind against a tune note a semitone away (in any octave) is left
+  out of that chord. The rhythm is the style guide's (`Guide::comp`): two chords a bar early in a fight, four in
+  the middle, eight late.
+- **A chord is as loud as one backing note.** Each of its notes sits under the backing level by what makes the
+  whole chord as loud as one note there (`db::CHORD`). The notes that sound with a tune note (a chord rolled under
+  it, the octave under it) share 4 dB under that note, so a heavy hit's note with its chord is 1.5 dB over the note
+  alone.
+- **A strum is down on the beats and up between them**, 8 to 13 ms a string; a harp's roll is 28 ms a string; a
+  quick chord is rolled quicker so it is whole within the first third of its room.
+- **Ways of playing made of more notes** are the performer's: a chord rolled under a tune note (the writer leaves
+  the chord notes that fit under each tune note), the octave under a note, tremolo picking. A harmonic is written
+  to sound the written note (the string an octave under, touched in its middle). A bend on a plucked string is
+  pushed up to the note from under it.
+- **Quiet colours and the ramp.** Early: the thumb's pluck, the palm on the strings (a muted pluck is a short one
+  with no vibrato), the hand over the neck; the piano's soft pedal and a hand on its strings; the organ's string
+  and soft stops; one accordion reed. How a string is plucked brightens with the fight (flesh, nails, a pick), an
+  organ's registration grows from flutes to the chorus, an accordion's register from two reeds to the musette to
+  the master. Showy: slides, bends, harmonics, dead notes, the pluck by the bridge, tremolo picking, rolled chords,
+  octaves, the electric's pinch harmonics and taps, the bass guitar's slap, pop and taps, the string plucked inside
+  the piano, the organ's reed stops and octave coupler, the accordion's bellows shake.
+- **The piano's pedals**: a tune's long notes ring under the sustain pedal, a phrase's last note under a half
+  pedal, and its chords are held by the middle pedal so nothing else rings along.
+- **Heavy-hit sounds**: the acoustic guitar and ukulele a picked strum, the electric a chord slammed and dived, the
+  bass guitar a slap, the harp a rolled chord with the octave under it, the piano an octave with a rolled chord,
+  the organ full organ with the octave coupler, the accordion a bellows shake on the master register.
+- **What stays beside the written part**: every special-move sound and effect. The piano's key thump, the organ's
+  pipe thump, the acoustic's slap and sweep, the electric's zap and buzz, the ukulele's whoosh, the harp's snap
+  (on the written note) stay; their notes went to the written part.
+- **Sounds stuck in one key**, fixed as each was converted: the piano's falling-apart cluster, the accordion's tear,
+  the acoustic guitar's rebuild run and BIG STRUM's low string (the chord's root now), the bass guitar's slide, the
+  ukulele's default title strum and rebuild run. Open strings snapping when a guitar or ukulele falls apart are
+  left: an open string is the pitch it is.
+- **The written part's place on the bus** was set for ORGAN, ACCORDION, UKULELE, ACOUSTIC and OCTOBASS
+  (`Sound::written_gain`): their special-move sounds stood 3 to 5 dB lower against the written part than against
+  their notes in 1.10.0.
+- An ORGAN whose fight file gives it the bass role plays a bass line, not chords, as any bass-role fighter does.
+- Each of the eight was checked on one simulated fight against the rules of the pilot (`composer2_chords`).
+  Nothing here was heard.
+
 
 ## Left to the builder
 

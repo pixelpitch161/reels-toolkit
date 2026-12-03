@@ -13,6 +13,10 @@
 //! guide's bass line (a bass-role fighter); it gets busier with the ramp too. A backing note never sits a semitone
 //! from the tune for longer than a sixteenth.
 //!
+//! An instrument that plays chords (a guitar, a harp, a keyboard) backs with the chord in the guide's rhythm: its top
+//! note moves as a held part's would, the notes under it are the chord's nearest, and no note of it grinds against
+//! the tune. Under its own tune notes the writer also names the chord notes a rolled chord may add.
+//!
 //! A fighter the composer does not write (pinned, or not converted yet) is a [`Line`]: what it will sound on each
 //! sixteenth. The written part keeps clear of it the same way.
 
@@ -21,7 +25,7 @@ use bf_sound::music::Style;
 
 use super::fight_map::{FightMap, Grade};
 use super::guide::{BassStep, Guide};
-use super::idiom::{Backing, Idiom};
+use super::idiom::{Backing, Idiom, Way};
 use super::plan::SongPlan;
 use crate::personality::Personality;
 
@@ -34,6 +38,8 @@ pub enum Kind {
     Backing,
     /// A note of a bass line.
     Bass,
+    /// A chord of the backing part: its top note, with the rest of it in [`Note::with`].
+    Chord,
 }
 
 /// A written note.
@@ -54,6 +60,9 @@ pub struct Note {
     pub peak: bool,
     /// A grace note in front of it, at this pitch.
     pub grace: Option<i32>,
+    /// A chord's other notes, under its top note, low to high. Under a tune note of an instrument that plays
+    /// chords: the chord notes a rolled chord may add there.
+    pub with: Vec<i32>,
 }
 
 /// What a fighter the composer does not write sounds on a sixteenth of the song (`None`: nothing).
@@ -289,13 +298,26 @@ impl<'a> Writer<'a> {
             .map(|n| n.midi)
     }
 
+    /// Whether fighter `k` sounds a pitch on sixteenth `s` that grinds against `midi`: its written note (every
+    /// note of a chord), or its line.
+    fn grinds_on(&self, k: usize, s: i64, midi: i32) -> bool {
+        if self.b.sheets[k].is_none() {
+            return self.b.lines[k]
+                .and_then(|line| line(s))
+                .is_some_and(|o| grinds(midi, o));
+        }
+        self.parts[k]
+            .iter()
+            .rev()
+            .take_while(|n| n.s + n.len + 32 > s)
+            .filter(|n| n.s <= s && s < n.s + n.len)
+            .any(|n| grinds(midi, n.midi) || (n.kind == Kind::Chord && n.with.iter().any(|o| grinds(midi, *o))))
+    }
+
     /// Whether a note of fighter `k` at `midi` over the sixteenths `s..s + len` would grind against the other
     /// fighter for more than a sixteenth.
     fn clashes(&self, k: usize, s: i64, len: i64, midi: i32) -> bool {
-        (s..s + len)
-            .filter(|&x| self.sounds(1 - k, x).is_some_and(|o| grinds(midi, o)))
-            .count()
-            > 1
+        (s..s + len).filter(|&x| self.grinds_on(1 - k, x, midi)).count() > 1
     }
 
     fn hit_on(&self, k: usize, s: i64) -> (Option<Grade>, f64) {
@@ -316,6 +338,7 @@ impl<'a> Writer<'a> {
             last: false,
             peak: false,
             grace: None,
+            with: Vec::new(),
         }
     }
 
@@ -644,6 +667,109 @@ impl<'a> Writer<'a> {
         out
     }
 
+    /// One bar of chords for fighter `k` in the guide's rhythm, `voices` notes each, under the tune already written
+    /// for this bar. The top note is the chord note nearest the last chord's top (so the hand moves as little as it
+    /// can), under the tune where it can be; the notes under it are the chord's nearest, each a third or more from
+    /// the one above. No note of a chord grinds against the tune.
+    fn chord_bar(&mut self, k: usize, bar: i64, level: usize, closing: bool, voices: usize) -> Vec<Note> {
+        let sheet = self.b.sheets[k].expect("a written fighter");
+        let (lo, hi) = sheet.back;
+        let b16 = bar * 16;
+        let all = self.tones(bar, lo, hi);
+        let mut out = Vec::new();
+        let mut last = self.last_back[k];
+        for &(slot, len) in self.b.guide.comp[level] {
+            let (slot, len) = (i64::from(slot), i64::from(len));
+            // a phrase's last bar leaves its end to the tune's rest
+            if closing && slot >= 12 {
+                continue;
+            }
+            let free: Vec<i32> = all
+                .iter()
+                .copied()
+                // (a chord is struck again and again: none of its notes may grind against the tune at all)
+                .filter(|m| !(b16 + slot..b16 + slot + len).any(|s| self.grinds_on(1 - k, s, *m)))
+                .collect();
+            let target = last.unwrap_or(hi - 2);
+            let under = (b16 + slot..b16 + slot + len)
+                .filter_map(|s| self.sounds(1 - k, s))
+                .min()
+                .unwrap_or(i32::MAX);
+            // the chord under a top note: the chord's notes down from it, a minor third apart at least
+            let below = |top: i32| -> Vec<i32> {
+                let mut with = Vec::new();
+                let mut above = top;
+                for m in free.iter().rev().copied().filter(|m| *m < top) {
+                    if with.len() + 1 >= voices {
+                        break;
+                    }
+                    if above - m >= 3 {
+                        with.push(m);
+                        above = m;
+                    }
+                }
+                with.reverse();
+                with
+            };
+            // the top note nearest the last chord's that leaves room for a whole chord, under the tune where it can
+            let Some(top) = free.iter().copied().min_by_key(|m| {
+                let n = below(*m).len() as i32 + 1;
+                let short = 6 * (3.min(voices as i32) - n).max(0) + (voices as i32 - n).max(0);
+                (short + (m - target).abs() + if *m >= under { 4 } else { 0 }, *m)
+            }) else {
+                continue;
+            };
+            let with = below(top);
+            let mut n = self.note(k, b16 + slot, len, top, Kind::Chord);
+            n.with = with;
+            out.push(n);
+            last = Some(top);
+        }
+        self.last_back[k] = last;
+        out
+    }
+
+    /// Under each tune note of a fighter whose sheet rolls chords: the chord notes a rolled chord may add, up to
+    /// `most` of them, the nearest under the note first, each a third or more from the one above and none grinding
+    /// against the other part.
+    fn under_tune(&mut self, k: usize) {
+        let Some(sheet) = self.b.sheets[k] else { return };
+        let rolls = sheet.uses().any(|(_, u)| u.way == Way::Roll) || sheet.heavy_hit.contains(&Way::Roll);
+        if !rolls {
+            return;
+        }
+        let most = match sheet.backing {
+            Backing::Chords { voices, .. } => usize::from(voices).saturating_sub(1).max(1),
+            _ => 2,
+        };
+        let lo = sheet.back.0.min(sheet.tune.0);
+        for i in 0..self.parts[k].len() {
+            let n = self.parts[k][i].clone();
+            if n.kind != Kind::Tune {
+                continue;
+            }
+            // (the chord's own notes only: where the range holds none there is nothing to roll)
+            let tones = self
+                .b
+                .harmony
+                .chord_tones(lo.max(n.midi - 16), n.midi - 3, self.chord(n.s.div_euclid(16)))
+                .unwrap_or_default();
+            let mut with = Vec::new();
+            let mut above = n.midi;
+            for m in tones.into_iter().rev() {
+                if with.len() >= most {
+                    break;
+                }
+                if above - m >= 3 && !(n.s..n.s + n.len.min(2)).any(|s| self.grinds_on(1 - k, s, m)) {
+                    with.push(m);
+                    above = m;
+                }
+            }
+            with.reverse();
+            self.parts[k][i].with = with;
+        }
+    }
+
     /// One bar of the guide's bass line for fighter `k`.
     fn bass_bar(&mut self, k: usize, bar: i64, level: usize) -> Vec<Note> {
         let sheet = self.b.sheets[k].expect("a written fighter");
@@ -745,10 +871,12 @@ impl<'a> Writer<'a> {
             }
             let other = 1 - ph.tune;
             if self.b.sheets[other].is_some() {
-                let notes = if self.plays_bass(other) {
-                    self.bass_bar(other, bar, level(other))
-                } else {
-                    self.held_bar(other, bar, level(other), closing)
+                let notes = match self.b.sheets[other].map(|s| s.backing) {
+                    _ if self.plays_bass(other) => self.bass_bar(other, bar, level(other)),
+                    Some(Backing::Chords { voices, .. }) => {
+                        self.chord_bar(other, bar, level(other), closing, usize::from(voices))
+                    }
+                    _ => self.held_bar(other, bar, level(other), closing),
                 };
                 self.parts[other].extend(notes);
             }
@@ -797,7 +925,8 @@ impl<'a> Writer<'a> {
     fn no_repeats(&mut self, k: usize) {
         let Some(sheet) = self.b.sheets[k] else { return };
         for i in 1..self.parts[k].len() {
-            if self.parts[k][i].midi != self.parts[k][i - 1].midi {
+            // a chord may come again: its rhythm is what it plays
+            if self.parts[k][i].midi != self.parts[k][i - 1].midi || self.parts[k][i].kind == Kind::Chord {
                 continue;
             }
             // a phrase's last note keeps its chord note: the note before it gives way instead
@@ -901,6 +1030,9 @@ pub fn write_parts(b: &Brief) -> [Vec<Note>; 2] {
         w.no_repeats(k);
         w.parts[k].retain(|n| n.len >= 1);
     }
+    for k in 0..2 {
+        w.under_tune(k);
+    }
     w.parts
 }
 
@@ -931,6 +1063,7 @@ pub fn write_solo(b: &Brief, k: usize, from16: i64, bars: usize) -> Vec<Note> {
     }
     w.no_repeats(k);
     w.parts[k].retain(|n| n.len >= 1);
+    w.under_tune(k);
     std::mem::take(&mut w.parts[k])
 }
 
@@ -1110,6 +1243,15 @@ pub(crate) mod tests {
         out
     }
 
+    /// Every note a written note holds for its length: itself, and a chord's other notes.
+    fn sounded(n: &Note) -> Vec<i32> {
+        let mut all = vec![n.midi];
+        if n.kind == Kind::Chord {
+            all.extend(&n.with);
+        }
+        all
+    }
+
     /// The checks every written pair of parts must pass.
     pub(crate) fn check(c: &Case, parts: &[Vec<Note>; 2], lines: &[Option<Line>; 2]) {
         let text = show(c, parts);
@@ -1120,10 +1262,12 @@ pub(crate) mod tests {
             };
             let part = &parts[k];
             for w in part.windows(2) {
-                assert_ne!(
-                    w[0].midi, w[1].midi,
+                // (a chord may come again: that is its rhythm)
+                assert!(
+                    w[0].midi != w[1].midi || w[0].kind == Kind::Chord || w[1].kind == Kind::Chord,
                     "{} repeats a note at {}\n{text}",
-                    c.names[k], w[1].s
+                    c.names[k],
+                    w[1].s
                 );
                 assert!(
                     w[0].s + w[0].len <= w[1].s,
@@ -1152,6 +1296,31 @@ pub(crate) mod tests {
                     n.midi,
                     n.s
                 );
+                // a chord's other notes (and the notes a roll may add under a tune note): low to high under the
+                // note, a minor third apart at least, on the bar's chord and in the instrument's range
+                let floor = if n.kind == Kind::Chord {
+                    lo
+                } else {
+                    sheet.back.0.min(lo)
+                };
+                let chord = parse_chord(&c.harmony.chords[n.s.div_euclid(16) as usize])
+                    .unwrap()
+                    .pcs();
+                let mut under = n.with.clone();
+                under.push(n.midi);
+                assert!(
+                    under.windows(2).all(|w| w[1] - w[0] >= 3) && under[0] >= floor,
+                    "{} chord {under:?} at {}\n{text}",
+                    c.names[k],
+                    n.s
+                );
+                assert!(
+                    n.with.iter().all(|m| chord.contains(&m.rem_euclid(12))),
+                    "{} chord {under:?} off the harmony at {}\n{text}",
+                    c.names[k],
+                    n.s
+                );
+                assert!(n.with.is_empty() || n.kind != Kind::Bass);
                 assert!(n.len >= 1 && n.s >= c.map.fight16 && n.s + n.len <= c.map.end16);
                 // nothing while its own special-move sound plays
                 let t = n.s as f64 * c.map.s16;
@@ -1162,15 +1331,19 @@ pub(crate) mod tests {
                     n.s
                 );
                 // clear of the other fighter
-                let other = |s: i64| match sheet_of(c, 1 - k) {
-                    true => parts[1 - k]
-                        .iter()
-                        .find(|o| o.s <= s && s < o.s + o.len)
-                        .map(|o| o.midi),
-                    false => lines[1 - k].and_then(|l| l(s)),
+                let other = |s: i64| -> Vec<i32> {
+                    match sheet_of(c, 1 - k) {
+                        true => parts[1 - k]
+                            .iter()
+                            .find(|o| o.s <= s && s < o.s + o.len)
+                            .map(sounded)
+                            .unwrap_or_default(),
+                        false => lines[1 - k].and_then(|l| l(s)).into_iter().collect(),
+                    }
                 };
+                let mine = sounded(n);
                 let ground = (n.s..n.s + n.len)
-                    .filter(|s| other(*s).is_some_and(|o| grinds(n.midi, o)))
+                    .filter(|s| other(*s).iter().any(|o| mine.iter().any(|m| grinds(*m, *o))))
                     .count();
                 assert!(
                     ground <= 1,
@@ -1327,10 +1500,73 @@ pub(crate) mod tests {
         assert!(parts[1].windows(2).all(|w| w[1].s - w[0].s >= 2));
     }
 
+    /// A fighter whose sheet backs with chords plays the bar's chord in the style's rhythm under the other fighter's
+    /// tune (three or four notes where the harmony and the tune leave room), and its own tune's notes carry the
+    /// chord notes a roll may add.
+    #[test]
+    fn a_chord_fighter_plays_the_chord_under_the_tune_and_can_roll_under_its_own() {
+        for (names, guide) in [
+            (["TRUMPET", "PIANO"], &JAZZ),
+            (["ACOUSTIC", "VIOLIN"], &GENERAL),
+            (["HARP", "UKULELE"], &GENERAL),
+            (["ORGAN", "ELECTRIC"], &GENERAL),
+            (["ACCORDION", "BASS GUITAR"], &JAZZ),
+        ] {
+            for seed in 1u64..=4 {
+                let c = case(names, 30, seed, guide);
+                let parts = write_parts(&c.brief(guide, seed, [None, None]));
+                check(&c, &parts, &[None, None]);
+                for k in 0..2 {
+                    let sheet = sheet(names[k]).unwrap();
+                    let Backing::Chords { voices, .. } = sheet.backing else {
+                        assert!(parts[k].iter().all(|n| n.kind != Kind::Chord));
+                        continue;
+                    };
+                    let chords: Vec<&Note> = parts[k].iter().filter(|n| n.kind == Kind::Chord).collect();
+                    assert!(
+                        chords.len() > 12,
+                        "{}: {} chords\n{}",
+                        names[k],
+                        chords.len(),
+                        show(&c, &parts)
+                    );
+                    for n in &chords {
+                        assert_ne!(
+                            c.plan.tune(n.s.div_euclid(16) as usize),
+                            Some(k),
+                            "{} at {}",
+                            names[k],
+                            n.s
+                        );
+                        assert!(n.with.len() < usize::from(voices));
+                    }
+                    // most chords are whole: the other part only now and then leaves room for fewer notes
+                    let whole = chords
+                        .iter()
+                        .filter(|n| n.with.len() + 1 >= usize::from(voices).min(3))
+                        .count();
+                    assert!(
+                        whole * 10 >= chords.len() * 7,
+                        "{}: {whole} whole chords of {}\n{}",
+                        names[k],
+                        chords.len(),
+                        show(&c, &parts)
+                    );
+                    // a sheet that rolls chords has the notes to roll under most of its tune
+                    if sheet.uses().any(|(_, u)| u.way == Way::Roll) {
+                        let tune: Vec<&Note> = parts[k].iter().filter(|n| n.kind == Kind::Tune).collect();
+                        let with = tune.iter().filter(|n| !n.with.is_empty()).count();
+                        assert!(with * 2 >= tune.len(), "{}: {with} of {}", names[k], tune.len());
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_written_part_keeps_clear_of_a_fighter_the_composer_does_not_write() {
         // the other fighter (no sheet) drones a line that moves every bar
-        let c = case(["CLARINET", "PIANO"], 22, 2, &GENERAL);
+        let c = case(["CLARINET", "MARIMBA"], 22, 2, &GENERAL);
         assert!(c.plan.middle.is_none());
         let line = |s: i64| Some(74 + (s.div_euclid(16) % 5) as i32);
         let lines: [Option<Line>; 2] = [None, Some(&line)];
