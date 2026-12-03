@@ -196,6 +196,9 @@ fn zoom_at(g: &Grid, t: f64) -> f64 {
     if t >= g.dur - 2.0 {
         return 1.0;
     }
+    // from the frame after a slam, as the classic card's shake: the slam frame itself is still, so that the
+    // video's last frame (the whole card, the left name's ghost) flows into frame 0
+    let t = t - 1.0 / f64::from(g.fps);
     let (mut level, mut jolt) = (0.0, 0.0);
     for (j, (a, l)) in [(0.08, 0.012), (0.12, 0.024), (0.08, 0.035)].into_iter().enumerate() {
         if t >= g.title[j] {
@@ -557,10 +560,12 @@ impl TitleCard {
         let word = &self.layout.words[side * 2];
         // the lights that are the same for the whole panel
         let mut flat = 0.0;
-        if lit {
-            flat += 0.14 * dmath::exp(-(t % g.beat) / 0.09);
-            if (0.0..0.30).contains(&(t - ts)) {
-                flat += 0.30 * (1.0 - (t - ts) / 0.30);
+        // (from the frame after the beat, as the camera's jolt: see `zoom_at`)
+        let tl = t - 1.0 / f64::from(g.fps);
+        if lit && tl >= 0.0 {
+            flat += 0.14 * dmath::exp(-(tl % g.beat) / 0.09);
+            if (0.0..0.30).contains(&(tl - ts)) {
+                flat += 0.30 * (1.0 - (tl - ts) / 0.30);
             }
         }
         // the shockwave: up to three rings from the name
