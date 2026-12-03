@@ -537,6 +537,10 @@ fn remove_asks_first() {
     assert!(has(&harness, bf_app::seam::upkeep::SAMPLE_KEPT), "the answer is shown");
     assert!(usable(&harness, "Remove the app") && usable(&harness, "Keep it"));
     assert!(!has(&harness, upkeep::REMOVING), "never left on Removing");
+    // The answer can push the button below the fold: bring it into view first, as a person would.
+    button(&harness, "Remove the app").focus();
+    harness.run();
+    harness.run();
     button(&harness, "Remove the app").click();
     harness.run();
     assert_eq!(upkeep_sent(&harness), vec![Request::Remove, Request::Remove]);
@@ -637,17 +641,21 @@ fn ring_sides(harness: &mut Harness<'_, BfApp>, rect: Rect, inside: i32) -> [boo
 
 /// The controls of the plain fixture in reading order, with their roles and how far inside their rect the ring may
 /// lie (the slider paints its ring inside its 26 tall row).
-const CONTROLS: [(&str, Role, i32); 7] = [
+const CONTROLS: [(&str, Role, i32); 11] = [
     ("Change folder", Role::Button, 2),
     ("Worker threads", Role::Slider, 5),
     ("Worker threads value", Role::SpinButton, 2),
     ("Best quality", Role::RadioButton, 2),
     ("Faster", Role::RadioButton, 2),
+    ("200 fits", Role::RadioButton, 2),
+    ("1,000 fits", Role::RadioButton, 2),
+    ("5,000 fits", Role::RadioButton, 2),
+    ("No limit", Role::RadioButton, 2),
     ("Open the reports folder", Role::Button, 2),
     (REMOVE, Role::Button, 2),
 ];
 
-/// The buttons of other fixtures that can be used, in reading order after the encoding segments.
+/// The buttons of other fixtures that can be used, in reading order after the search stop segments.
 fn more_controls() -> Vec<(ViewModel, Vec<&'static str>)> {
     const BACK: &str = "Go back to version 0.0.9";
     const REPORTS: &str = "Open the reports folder";
@@ -760,7 +768,7 @@ fn tab_walks_every_control_in_reading_order() {
         // The other states' buttons follow the segments in reading order.
         for (vm, names) in more_controls() {
             let mut harness = showing(size, vm);
-            control(&harness, "Faster", Role::RadioButton).focus();
+            control(&harness, "No limit", Role::RadioButton).focus();
             harness.run();
             for name in names {
                 harness.key_press(Key::Tab);
