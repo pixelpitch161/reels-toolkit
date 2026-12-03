@@ -233,6 +233,7 @@ fn window(sim: &Sim, pair: &str, what: &str, rs: &Recording, py: &Recording, set
 
 /// The golden frames with both real looks: bytes, draw logs, hull calls (a fallback stops the task, M3-R4).
 pub fn golden_frames(pair: &str) {
+    bf_picture::names::draw_kit_names();
     let f = folder(pair);
     let doc = json(&f, "frames.json");
     let (rec, mut ff) = episode(pair);
@@ -277,6 +278,7 @@ pub fn golden_frames(pair: &str) {
 
 /// The picture's VS card on the noise backdrop at the 16 times of `frames.json`'s `cards`.
 pub fn title_card(pair: &str) {
+    bf_picture::names::draw_kit_names();
     let f = folder(pair);
     let doc = json(&f, "frames.json");
     let (rec, mut ff) = episode(pair);

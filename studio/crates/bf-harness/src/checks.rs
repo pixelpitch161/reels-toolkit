@@ -68,6 +68,7 @@ pub fn bed_buses_played(declared: &[String], has: impl Fn(&str) -> bool) -> Vec<
 /// Every check of the fight `rec` under `ff` (both real looks and parts, through `build_picture` and
 /// `build_soundtrack`) against the kit's `checks` (a `checks.json`).
 pub fn check_fight(folder: &str, scope: &str, rec: Recording, ff: &FightFile, kit_doc: &Value) {
+    bf_picture::names::draw_kit_names();
     let mut ff = ff.clone();
     ff.seed = Some(rec.seed);
     let facts = &kit_doc["episode_facts"];

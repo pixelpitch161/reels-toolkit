@@ -6,7 +6,7 @@ pub const NO_DEVICE: &str = "No sound device was found, so the preview is silent
 
 /// A roster name as shown, in sentence case: "BASS CLARINET" -> "Bass clarinet".
 pub fn display_name(roster_name: &str) -> String {
-    let lower = roster_name.to_lowercase();
+    let lower = bf_core::roster::shown_name(roster_name).to_lowercase();
     let mut chars = lower.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),
@@ -84,6 +84,7 @@ mod tests {
     #[test]
     fn the_wording_helpers_at_their_edges() {
         assert_eq!(display_name("FLUTE"), "Flute");
+        assert_eq!(display_name("HORN"), "French horn");
         assert_eq!(display_name("ALTO SAX"), "Alto sax");
         assert_eq!(display_name(""), "");
         assert_eq!(thousands(0), "0");

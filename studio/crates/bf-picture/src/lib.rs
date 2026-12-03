@@ -32,6 +32,7 @@ pub mod img;
 pub mod lens;
 pub mod lighting;
 pub mod look;
+pub mod names;
 pub mod ndimage;
 pub mod np;
 pub mod pil;

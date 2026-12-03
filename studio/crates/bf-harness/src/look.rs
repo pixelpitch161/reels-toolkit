@@ -383,6 +383,7 @@ impl Look for Spy {
 /// The picture of `rec` under `ff` with the fighter's real look and the default look for the other side, both
 /// spied when `spy`.
 pub fn picture(name: &str, rec: Recording, ff: &FightFile, spy: bool) -> Picture {
+    bf_picture::names::draw_kit_names();
     let mut ff = ff.clone();
     ff.seed = Some(rec.seed);
     let show = Show::new(&rec, &ff).unwrap_or_else(|e| panic!("{name}: the show of the fight: {e}"));
@@ -803,6 +804,7 @@ pub fn noise() -> Rgb8 {
 /// The card of `show` with the fighter's real look and the default look for the other side (no picture: the
 /// card's hooks need nothing of a fight).
 pub fn card_of(name: &str, show: &Show, series: Option<&str>) -> TitleCard {
+    bf_picture::names::draw_kit_names();
     let cfg = [fight::fighter(&show.names[0]), fight::fighter(&show.names[1])];
     let meshes = [mesh_of(&show.names[0]), mesh_of(&show.names[1])];
     let looks: [Box<dyn Look>; 2] = [0, 1].map(|k| -> Box<dyn Look> {
@@ -850,6 +852,7 @@ pub fn card_rows_against(card: &TitleCard, fps: f64, rows: &[Value], what: &str,
 /// The VS card with the fighter on either side at 16 times, its close-up, its panel pattern on the fixed base and
 /// its constants (glass, flare scale, shatter parts) are the kit's. Always runs.
 pub fn title(name: &str) {
+    bf_picture::names::draw_kit_names();
     let folder = fighter_folder(name);
     let doc = look_doc(name);
     let fd = fight::doc(name);

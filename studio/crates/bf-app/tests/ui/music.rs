@@ -1170,7 +1170,7 @@ fn kit_pairs_show_their_options_and_parts() {
         (
             "horn_vs_trombone_rematch",
             &["The sequel"][..],
-            ["Horn plays the melody.", "Trombone plays the riff."],
+            ["French horn plays the melody.", "Trombone plays the riff."],
             false,
         ),
         (

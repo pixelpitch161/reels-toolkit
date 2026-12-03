@@ -248,6 +248,7 @@ fn name_words(name_a: &str, name_b: &str, lines: &std::collections::BTreeMap<Str
             }
         }
         None => {
+            let name_a = crate::names::drawn(name_a);
             let sa = fit_scale(name_a, 320);
             let (ha, ra) = (7 * sa as i32, outline(sa));
             // int(max(134, round(109 + ha / 2 + ra)))
@@ -282,6 +283,7 @@ fn name_words(name_a: &str, name_b: &str, lines: &std::collections::BTreeMap<Str
             }
         }
         None => {
+            let name_b = crate::names::drawn(name_b);
             let sb = fit_scale(name_b, 280);
             let wb = f64::from(mask_w(name_b, sb));
             let (hb, rb) = (f64::from(7 * sb as i32), f64::from(outline(sb)));

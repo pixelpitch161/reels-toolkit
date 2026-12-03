@@ -360,6 +360,16 @@ impl fmt::Display for RosterError {
 
 impl std::error::Error for RosterError {}
 
+/// A fighter's name as the picture and the app show it, where it differs from its roster name (the key fight
+/// files, records and models use). HORN is shown as FRENCH HORN (Aedan, 2026-12-03), so it reads apart from the
+/// ENGLISH HORN; its roster name stays HORN so saved fights still load.
+pub fn shown_name(roster_name: &str) -> &str {
+    match roster_name {
+        "HORN" => "FRENCH HORN",
+        other => other,
+    }
+}
+
 /// Reads the exported roster (`{"about", "format": 1, "fighters": [...]}`), keeping its order.
 pub fn parse_roster(text: &str) -> Result<Vec<FighterCfg>, RosterError> {
     let top = |field: &str, message: String| RosterError {

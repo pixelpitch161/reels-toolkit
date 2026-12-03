@@ -65,7 +65,7 @@ groups and of the fighters inside each is the order below):
 | Section | Fighters and colours |
 |---|---|
 | Woodwinds | Flute `#dee8f6`, Oboe `#9cb034`, Clarinet `#bea8ff`, Bass clarinet `#6e84aa`, Bassoon `#1e824c`, Alto sax `#c850f0`, Tenor sax `#e66e1e`, Bari sax `#ff765c`, Bagpipes `#40c458` |
-| Brass | Trumpet `#ffd63c`, Horn `#c87040`, Trombone `#78f0b8`, Euphonium `#f0ac20`, Tuba `#685cec`, Sousaphone `#d21e3c` |
+| Brass | Trumpet `#ffd63c`, French horn `#c87040`, Trombone `#78f0b8`, Euphonium `#f0ac20`, Tuba `#685cec`, Sousaphone `#d21e3c` |
 | Strings | Violin `#b062ff`, Viola `#24c8b0`, Cello `#c45428`, Contrabass `#466ec8`, Harp `#f4e4be`, Acoustic `#d6a064`, Electric `#64ff78`, Ukulele `#ff8ab2` |
 | Keys and electronics | Piano `#549cff`, Organ `#c43468`, Accordion `#ec52d6`, Synth `#46e4ff`, Turntables `#bef53c` |
 | Percussion | Drums `#ff9228`, Bass drum `#80808c` |
