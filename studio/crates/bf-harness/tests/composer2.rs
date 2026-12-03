@@ -158,7 +158,7 @@ fn a_pinned_fighter_a_sheetless_fight_and_classic_are_not_written() {
     ff.music.pinned = vec!["TRUMPET".into(), "CLARINET".into()];
     assert_eq!(written(&rec, &ff), None);
     // no fighter with a sheet: the build is 1.10.0's
-    let (rec, ff) = composed("cello_vs_contrabass");
+    let (rec, ff) = composed("piano_vs_organ");
     assert_eq!(written(&rec, &ff), None);
     // Classic has no written score, whoever fights
     let (rec, ff) = fight("trumpet_vs_clarinet");

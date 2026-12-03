@@ -68,6 +68,8 @@ pub struct Reads {
     /// Its own events that carry a special move's sound after the ability has begun (a held chord, a charge let
     /// go), by the event's kind, and how long each lasts, in seconds: the written part makes room for them too.
     pub sounds: &'static [(&'static str, f64)],
+    /// As `sounds`, for a sound whose length is the music's: how long each lasts, in beats.
+    pub beats: &'static [(&'static str, f64)],
 }
 
 impl Reads {
@@ -77,6 +79,7 @@ impl Reads {
         lights: &[],
         moves: &[],
         sounds: &[],
+        beats: &[],
     };
 }
 
@@ -241,7 +244,9 @@ impl FightMap {
                 }
                 kind if reads[k].lights.contains(&kind) => lights[k].push(Moment { t: e.t, s16: slot(e.t) }),
                 kind => {
-                    if let Some(&(_, secs)) = reads[k].sounds.iter().find(|(n, _)| *n == kind) {
+                    let secs = reads[k].sounds.iter().find(|(n, _)| *n == kind).map(|(_, secs)| *secs);
+                    let beats = reads[k].beats.iter().find(|(n, _)| *n == kind);
+                    if let Some(secs) = secs.or(beats.map(|(_, b)| b * 4.0 * s16)) {
                         moves[k].push(Move {
                             t: e.t,
                             s16: slot(e.t),
@@ -345,6 +350,7 @@ mod tests {
         lights: &["punch"],
         moves: &[("FANFARE", 1.0)],
         sounds: &[("charge", 0.5)],
+        beats: &[("hold", 2.0)],
     };
 
     fn map(events: &[Event], t_ko: f64, win: usize) -> FightMap {
@@ -483,6 +489,8 @@ mod tests {
                 // a sound of a move that comes after its ability: the fighter's own only
                 ev(9.0, "charge", vec![Value::Int(0)]),
                 ev(9.5, "charge", vec![Value::Int(1)]),
+                // and one as long as the music makes it: two beats
+                ev(12.0, "hold", vec![Value::Int(0)]),
             ],
             20.0,
             0,
@@ -495,7 +503,8 @@ mod tests {
         assert_eq!(m.moves[1][0].secs, MOVE_SECS);
         assert_eq!((m.moves[0][1].name.as_str(), m.moves[0][1].secs), ("charge", 0.5));
         assert!(m.in_move(0, 9.2) && !m.in_move(1, 9.6));
-        assert_eq!((m.moves[0].len(), m.moves[1].len()), (2, 1));
+        assert_eq!((m.moves[0][2].name.as_str(), m.moves[0][2].secs), ("hold", 8.0 * S16));
+        assert_eq!((m.moves[0].len(), m.moves[1].len()), (3, 1));
         assert!(m.in_move(0, 6.5) && !m.in_move(0, 7.01) && !m.in_move(1, 6.5));
     }
 }

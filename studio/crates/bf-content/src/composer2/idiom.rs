@@ -68,14 +68,20 @@ pub enum Way {
     Vibrato(f64),
     /// A tongue stop: the note cut short.
     Stop,
+    /// Where the bow sits, as a part of the string from the bridge: by the bridge (under 0.1, sul ponticello) glassy
+    /// and thin, over the fingerboard (sul tasto) soft and sweet.
+    Bow(f64),
 }
 
 impl Way {
     /// A showy way: it stands out, so it never sits on two notes in a row and its share of the notes is capped.
     pub fn showy(&self) -> bool {
         match self {
-            // a subtone is a quiet colour, as a mute is
-            Way::Tech(t) => *t != Technique::Subtone,
+            // a subtone is a quiet colour, as a mute is, and so is a plucked phrase; bowed is how a bass's note
+            // sounds, not a special way
+            Way::Tech(t) => !matches!(t, Technique::Subtone | Technique::Pizzicato | Technique::Arco),
+            // by the bridge stands out; over the fingerboard is a quiet colour
+            Way::Bow(at) => *at < 0.1,
             Way::Glide | Way::Wah | Way::Scoop(_) | Way::Fall(_) | Way::Doit(_) | Way::Bend(_) => true,
             _ => false,
         }
@@ -97,6 +103,8 @@ impl Way {
             Way::Bend(_) => "Bend".into(),
             Way::Vibrato(_) => "Vibrato".into(),
             Way::Stop => "Tongue stop".into(),
+            Way::Bow(at) if *at < 0.1 => "Sul ponticello".into(),
+            Way::Bow(_) => "Sul tasto".into(),
         }
     }
 }
@@ -106,8 +114,8 @@ impl Way {
 pub struct Use {
     pub way: Way,
     pub on: Fits,
-    /// Only while its own level lasts: the quiet colours of the light level (a mute, a subtone) go when the middle
-    /// level begins. Every other way stays once the ramp has reached it.
+    /// Only while its own level lasts: the quiet colours of the light level (a mute, a subtone, a plucked or sul
+    /// tasto phrase) go when the middle level begins. Every other way stays once the ramp has reached it.
     pub only: bool,
 }
 
@@ -162,6 +170,7 @@ pub struct Idiom {
 /// What every sheet has without listing it: the performer always uses them.
 pub const ALWAYS: [&str; 4] = ["Plain note", "Strength", "Accent", "Normal"];
 
+mod bowed;
 mod brass;
 mod flutes;
 mod reeds;
@@ -172,6 +181,7 @@ pub fn sheet(name: &str) -> Option<&'static Idiom> {
         .iter()
         .chain(flutes::SHEETS)
         .chain(reeds::SHEETS)
+        .chain(bowed::SHEETS)
         .copied()
         .find(|i| i.name == name)
 }
@@ -183,6 +193,11 @@ impl Idiom {
             .into_iter()
             .enumerate()
             .flat_map(|(level, list)| list.iter().map(move |u| (level, u)))
+    }
+
+    /// Whether the part is played with a bow: its sheet places the bow on the string somewhere.
+    pub fn bowed(&self) -> bool {
+        self.uses().any(|(_, u)| matches!(u.way, Way::Bow(_)))
     }
 
     /// Every technique the sheet places, uses always or sets aside, by the playing guide's names.
@@ -292,13 +307,51 @@ mod tests {
         "Sung",
     ];
 
+    /// The rows of "The bowed strings' techniques" every bowed string has. A sheet places the hand's damping as
+    /// the winds' tongue stop or sets it aside as "Choked"; the basses' own row is the slap.
+    const BOWED: &[&str] = &[
+        "Strength",
+        "Accent",
+        "Slur",
+        "Smear, glide",
+        "Bend",
+        "Scoop",
+        "Fall",
+        "Martele",
+        "Spiccato",
+        "Tremolo",
+        "ColLegno",
+        "ColLegnoTratto",
+        "Sul ponticello",
+        "Sul tasto",
+        "Harmonic",
+        "Mute Muted",
+        "Pizzicato",
+        "SnapPizz",
+        "LeftHandPizz",
+        "Vibrato",
+        "Crescendo, diminuendo",
+        "As short as it goes",
+        "Which string",
+    ];
+
     fn all() -> impl Iterator<Item = &'static Idiom> {
-        brass::SHEETS.iter().chain(flutes::SHEETS).chain(reeds::SHEETS).copied()
+        brass::SHEETS
+            .iter()
+            .chain(flutes::SHEETS)
+            .chain(reeds::SHEETS)
+            .chain(bowed::SHEETS)
+            .copied()
     }
 
     #[test]
     fn every_technique_of_the_playing_guide_is_on_the_sheet() {
-        for (sheets, rows) in [(brass::SHEETS, BRASS), (flutes::SHEETS, FLUTES), (reeds::SHEETS, REEDS)] {
+        for (sheets, rows) in [
+            (brass::SHEETS, BRASS),
+            (flutes::SHEETS, FLUTES),
+            (reeds::SHEETS, REEDS),
+            (bowed::SHEETS, BOWED),
+        ] {
             for i in sheets {
                 let named = i.named();
                 for row in rows {
@@ -308,6 +361,14 @@ mod tests {
         }
         // the ophicleide's own row: the clap of its keys
         assert!(sheet("OPHICLEIDE").unwrap().named().iter().any(|n| n == "KeyClick"));
+        // a bowed string's damping hand, and the basses' slap
+        for i in bowed::SHEETS {
+            let named = i.named();
+            assert!(named.iter().any(|n| n == "Tongue stop" || n == "Choked"), "{}", i.name);
+        }
+        for name in ["CONTRABASS", "OCTOBASS"] {
+            assert!(sheet(name).unwrap().named().iter().any(|n| n == "Slap"), "{name}");
+        }
     }
 
     #[test]
@@ -336,8 +397,14 @@ mod tests {
             assert!(!i.reads.plain_hits.is_empty() && !i.reads.moves.is_empty(), "{name}");
             // the quiet colours are the light level's alone
             assert!(
-                i.uses()
-                    .all(|(level, u)| !matches!(u.way, Way::Mute(_)) || (level == 0 && u.only)),
+                i.uses().all(|(level, u)| {
+                    let quiet = match u.way {
+                        Way::Mute(_) | Way::Tech(Technique::Pizzicato) => true,
+                        Way::Bow(at) => at >= 0.1,
+                        _ => false,
+                    };
+                    !quiet || (level == 0 && u.only)
+                }),
                 "{name}"
             );
             // every showy way waits for the middle level, and each level past the first has one
@@ -349,6 +416,6 @@ mod tests {
                 );
             }
         }
-        assert!(sheet("VIOLIN").is_none());
+        assert!(sheet("PIANO").is_none());
     }
 }

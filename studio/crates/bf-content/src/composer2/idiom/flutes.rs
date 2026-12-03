@@ -76,6 +76,7 @@ static FLUTE: Idiom = Idiom {
         lights: &["strike"],
         moves: &[("FLUTTER TONGUE", 0.5), ("SNAKE DANCE", 0.45), ("PICCOLO", 1.7)],
         sounds: &[],
+        beats: &[],
     },
     aside: ASIDE,
 };
@@ -118,6 +119,7 @@ static PICCOLO: Idiom = Idiom {
         lights: &["needle"],
         moves: &[("TRILL", 0.45), ("OVER THE BAND", 1.8), ("GLASS SHATTER", 0.6)],
         sounds: &[],
+        beats: &[],
     },
     aside: ASIDE,
 };

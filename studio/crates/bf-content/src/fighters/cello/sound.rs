@@ -376,8 +376,14 @@ impl Sound for CelloSound {
         let name = self.name(ctx);
         // sound upgrade (M5): under Composed a cello bows one note at a time, so a new note ends the one before
         let one = ctx.one_voice(name);
+        // written by the composer: its part sings the line and plays the throws' and slams' notes; the embrace's
+        // second string, the shake, PRELUDE and SWAN SONG stay
+        let written = ctx.writes(name);
         // the singing line
         for (t, m, beats) in self.melody(ctx)? {
+            if written {
+                break;
+            }
             let hp01 = ctx.hp_at(k, t) / 100.0;
             if !th.keep(py::round_half_even(t / s16), hp01) {
                 continue;
@@ -433,18 +439,22 @@ impl Sound for CelloSound {
                 }
                 "throw" => {
                     // marcato stab
-                    let m = match self.stab(ctx, tq)? {
-                        Some(m) => m,
-                        None => self.root_of(ctx, tq)? + 12,
-                    };
-                    let x = self.bow(ctx, m, 0.16, 1.0, 0.0)?;
-                    mix.note(&bus, &Sig::Mono(self.col(ctx, &x, t, 1.0)?.0), tq, 0.36, pan, one);
+                    if !written {
+                        let m = match self.stab(ctx, tq)? {
+                            Some(m) => m,
+                            None => self.root_of(ctx, tq)? + 12,
+                        };
+                        let x = self.bow(ctx, m, 0.16, 1.0, 0.0)?;
+                        mix.note(&bus, &Sig::Mono(self.col(ctx, &x, t, 1.0)?.0), tq, 0.36, pan, one);
+                    }
                     let whoosh = synth::whoosh(0.3, 500.0, 4000.0, WHOOSH_RISE, WHOOSH_SEED);
                     mix.place("fx", &Sig::Mono(whoosh), tq, 0.08, pan);
                 }
                 "ropeslam" => {
                     // a crunching double stop on the band's stop
-                    if let Some(top) = self.stab(ctx, tq)? {
+                    if written {
+                        // (the written part's own note takes the slam)
+                    } else if let Some(top) = self.stab(ctx, tq)? {
                         // sound upgrade: under Composed the stop is built under the written line's note, which is
                         // its top and its loudest string: the chord's root below it, and the chord tone between
                         let chord = ctx.harmony.chord_at(tq);
@@ -543,6 +553,10 @@ impl Sound for CelloSound {
 
     /// The fight file's solo: the cello's tango cadenza, long notes slid into and bowed with a deep vibrato.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // written by the composer: the player plays the solo
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

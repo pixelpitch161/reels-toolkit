@@ -69,11 +69,21 @@ fn share(r: f64) -> f64 {
 
 /// Whether a played note stands out: a special technique, a slide of its pitch, a wah.
 pub fn showy(play: &Play) -> bool {
-    use Technique::{BackTongue, Breath, Normal, SoftTongue, Subtone};
-    !matches!(play.technique, Normal | SoftTongue | Breath | BackTongue | Subtone)
-        || play.bend.is_some()
+    use Technique::{Arco, BackTongue, Breath, Martele, Normal, Pizzicato, SoftTongue, Spiccato, Subtone};
+    !matches!(
+        play.technique,
+        Normal | SoftTongue | Breath | BackTongue | Subtone | Arco | Martele | Pizzicato | Spiccato
+    ) || play.bend.is_some()
         || play.scoop.is_some()
         || play.mute == Mute::Plunger
+        // a bow by the bridge
+        || play.position.is_some_and(|at| at < 0.1)
+}
+
+/// A way that plucks or strikes the string: no slur leads into it, and no grace note.
+fn struck(way: &Way) -> bool {
+    use Technique::{ColLegno, LeftHandPizz, Pizzicato, SnapPizz};
+    matches!(way, Way::Tech(Pizzicato | SnapPizz | LeftHandPizz | ColLegno))
 }
 
 /// A note while the performer works on it.
@@ -221,7 +231,7 @@ impl Stage<'_> {
             // the quiet colour of the phrase: every other phrase of the light level, the sheet's colours in turn
             let colours: Vec<Way> = uses
                 .iter()
-                .filter(|u| u.only && matches!(u.way, Way::Mute(_) | Way::Tech(Technique::Subtone)) && fit(u.on))
+                .filter(|u| u.only && matches!(u.way, Way::Mute(_) | Way::Tech(_) | Way::Bow(_)) && fit(u.on))
                 .map(|u| u.way)
                 .collect();
             if let (false, Some(n)) = (colours.is_empty(), (self.phrase)(bar))
@@ -237,6 +247,7 @@ impl Stage<'_> {
                 ways.push(u.way);
             } else if uses.iter().any(|u| u.way == Way::Slur)
                 && fit(Fits::Joined)
+                && !ways.iter().any(struck)
                 && match src {
                     // the tune tongues its beats and slurs into the notes between them
                     Kind::Tune => s.rem_euclid(4) != 0,
@@ -254,6 +265,12 @@ impl Stage<'_> {
                 let fits = fit(u.on);
                 match u.way {
                     Way::Tongue(_) if u.on == Fits::Run => {}
+                    // bowed is how a bass's note sounds, whether a hit lands on it or not
+                    Way::Tongue(Technique::Arco) => {
+                        if fits && !ways.iter().any(|w| matches!(w, Way::Tongue(_) | Way::Tech(_))) {
+                            ways.push(u.way);
+                        }
+                    }
                     // a breath start on every other bar's long note; a soft start on the backing notes
                     Way::Tongue(_) if u.only => {
                         if fits && free && bar % 2 == 0 && !ways.iter().any(|w| matches!(w, Way::Tongue(_))) {
@@ -334,8 +351,13 @@ impl Stage<'_> {
             let w = &mut notes[i];
             match u.way {
                 Way::Glide => w.slur = true,
-                // a special technique takes the place of a start
-                Way::Tech(_) => w.ways.retain(|x| !matches!(x, Way::Tongue(_) | Way::Tech(_))),
+                // a special technique takes the place of a start, and a plucked or struck string of the damping
+                // hand too: it rings by itself
+                Way::Tech(_) => {
+                    let rings = struck(&u.way);
+                    w.ways
+                        .retain(|x| !matches!(x, Way::Tongue(_) | Way::Tech(_)) && !(rings && *x == Way::Stop));
+                }
                 Way::Wah => w.ways.retain(|x| !matches!(x, Way::Mute(_))),
                 _ => {}
             }
@@ -476,13 +498,16 @@ impl Stage<'_> {
                             play.mute = Mute::Choked;
                         }
                     }
+                    Way::Bow(at) => play.position = Some(at),
                 }
             }
             // a grace note: a quick step into the note, which is slurred on from it
             let glen = ((0.45 * s16).min(0.06) * 1000.0).round() / 1000.0;
             let grace = w
                 .grace
-                .filter(|_| !w.slur && !w.heavy() && w.kind != NoteKind::Restrike)
+                .filter(|_| !w.slur && !w.heavy() && w.kind != NoteKind::Restrike && !w.ways.iter().any(struck))
+                // a bow needs some turns of the string to start it: under four of them the grace note never speaks
+                .filter(|g| !self.sheet.bowed() || glen * bf_sound::synth::mtof(f64::from(*g)) >= 4.0)
                 .filter(|_| out.last().is_none_or(|p| p.t + 0.03 < w.t - glen));
             // nothing sounds into the next note of a part: the one before ends where this one starts
             let start = if grace.is_some() { w.t - glen } else { w.t };
@@ -509,7 +534,12 @@ impl Stage<'_> {
                 play.slur_from = Some(f64::from(g));
                 if matches!(
                     play.technique,
-                    Technique::SoftTongue | Technique::Breath | Technique::BackTongue
+                    Technique::SoftTongue
+                        | Technique::Breath
+                        | Technique::BackTongue
+                        | Technique::Spiccato
+                        | Technique::Martele
+                        | Technique::Arco
                 ) {
                     play.technique = Technique::Normal;
                 }

@@ -100,6 +100,7 @@ static SOPRANO_SAX: Idiom = Idiom {
         lights: &["hornet"],
         moves: &[("KICK THE HIVE", 0.45), ("BUZZ OFF", 0.9), ("QUEEN", 1.2)],
         sounds: &[],
+        beats: &[],
     },
     aside: &[SUNG, KEY_CLICK, AIR_TONE, ALTISSIMO],
 };
@@ -145,6 +146,7 @@ static ALTO_SAX: Idiom = Idiom {
         lights: &["spot"],
         moves: &[("OCTAVE KEY", 0.45), ("ALTISSIMO", 0.45), ("ENCORE", 0.0)],
         sounds: &[("encore", 2.5)],
+        beats: &[],
     },
     aside: &[SUNG, KEY_CLICK, AIR_TONE, ALTISSIMO],
 };
@@ -197,6 +199,7 @@ static TENOR_SAX: Idiom = Idiom {
             ("dive_launch", 0.4),
             ("dive_land", 0.6),
         ],
+        beats: &[],
     },
     aside: &[SUNG, KEY_CLICK, AIR_TONE, ALTISSIMO],
 };
@@ -242,6 +245,7 @@ static BARI_SAX: Idiom = Idiom {
         lights: &["swing"],
         moves: &[("GROWL", 0.6), ("SKANK", 0.3), ("CABLE SNAP", 0.0)],
         sounds: &[("crater", 0.8)],
+        beats: &[],
     },
     aside: &[SUNG, KEY_CLICK, AIR_TONE, ALTISSIMO],
 };
@@ -287,6 +291,7 @@ static BASS_SAX: Idiom = Idiom {
         lights: &["flip", "bumper_toss"],
         moves: &[("FLIPPERS", 0.3), ("MULTIBALL", 0.3), ("TILT", 0.0)],
         sounds: &[("tilt_start", 2.1)],
+        beats: &[],
     },
     aside: &[SUNG, KEY_CLICK, AIR_TONE, ALTISSIMO],
 };
@@ -332,6 +337,7 @@ static CLARINET: Idiom = Idiom {
         lights: &["jump"],
         moves: &[("SQUEAK", 0.35), ("CLARION", 0.3), ("RHAPSODY", 2.0)],
         sounds: &[],
+        beats: &[],
     },
     aside: &[
         SUNG,
@@ -384,7 +390,8 @@ static BASS_CLARINET: Idiom = Idiom {
         plain_hits: &["anchor"],
         lights: &["pull"],
         moves: &[("SLAP TONGUE", 0.0), ("MULTIPHONICS", 0.7), ("LIGHTS OUT", 0.0)],
-        sounds: &[("snip", 0.3), ("lights_out", 1.7), ("erupt", 0.5)],
+        sounds: &[("snip", 0.3), ("erupt", 0.5)],
+        beats: &[("lights_out", 4.0)],
     },
     aside: &[SUNG, KEY_CLICK, AIR_TONE, OVERBLOWN],
 };
@@ -430,6 +437,7 @@ static CONTRABASS_CLARINET: Idiom = Idiom {
         lights: &["horn"],
         moves: &[("FOG BANK", 0.3), ("MOTORBOAT", 0.45), ("SHIP'S HORN", 0.0)],
         sounds: &[("beam", 1.4)],
+        beats: &[],
     },
     aside: &[SUNG, KEY_CLICK, AIR_TONE, OVERBLOWN],
 };
@@ -471,7 +479,8 @@ static OBOE: Idiom = Idiom {
         plain_hits: &["sting", "tune"],
         lights: &["tune"],
         moves: &[("DOUBLE REED", 0.3), ("ENDLESS NOTE", 0.0), ("ILL WIND", 0.9)],
-        sounds: &[("endless", 1.8)],
+        sounds: &[],
+        beats: &[("endless", 4.0)],
     },
     aside: &[
         NO_SUBTONE,
@@ -525,7 +534,8 @@ static BASSOON: Idiom = Idiom {
         plain_hits: &["stomp"],
         lights: &["hop"],
         moves: &[("STACCATO", 0.45), ("BOCAL HOOK", 0.3), ("MOUNTAIN KING", 0.0)],
-        sounds: &[("mountain", 3.5)],
+        sounds: &[],
+        beats: &[("mountain", 8.0)],
     },
     aside: &[NO_SUBTONE, NO_SLAP, NO_SMEAR, SUNG, KEY_CLICK, AIR_TONE, OVERBLOWN],
 };
@@ -568,6 +578,7 @@ static CONTRABASSOON: Idiom = Idiom {
         lights: &["pipe"],
         moves: &[("WATER KEY", 0.5), ("HOT PIPES", 0.7), ("FIVE AND A HALF METRES", 1.0)],
         sounds: &[],
+        beats: &[],
     },
     aside: &[NO_SUBTONE, NO_SLAP, NO_SMEAR, SUNG, KEY_CLICK, AIR_TONE, OVERBLOWN],
 };
@@ -593,6 +604,7 @@ static BAGPIPES: Idiom = Idiom {
         lights: &["release"],
         moves: &[("WAR CRY", 1.3), ("HIGHLAND FLING", 1.0), ("BAG BURST", 1.8)],
         sounds: &[],
+        beats: &[],
     },
     aside: &[
         (

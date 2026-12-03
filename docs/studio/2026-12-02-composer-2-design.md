@@ -461,6 +461,50 @@ In the cloud, only what changed:
 - Each fighter was checked on one simulated fight against the rules of the pilot. Nothing here was heard: the
   listening page's clips are measured only.
 
+## Fixed after Aedan's listen of the winds (2026-12-03)
+
+Aedan heard four things on the stage 2 page. Two came from the new composer, two were older sounds that the cleaner
+written parts left bare.
+
+- **A fast repeated ding (Bass Clarinet v Euphonium).** The ring's clash sound played on every clash event, and two
+  balls that stay pressed together clash on every step: 564 times in that fight. Under Composed a touch now sounds
+  once (`SAME_TOUCH`, 0.1 s between clash events of one touch). Classic keeps the kit's behaviour.
+- **Chord stabs a bit loud (Oboe v Bassoon).** The heist band's plucked chords sat at the level of its other chord
+  layers, and their short, sharp notes stood over the fighters. They are 4.5 dB lower in the band's mix. The band's
+  level is set as a whole, so that is about 2 dB lower against the fighters, with the other layers 2 dB up.
+- **The contrabassoon out of tune.** Its pitch measured within 10 cents of every written note. The notes were
+  wrong: over a chord with a lowered note the key lacks (D flat 7 in F minor has C flat) the tune kept the scale
+  step over it (C natural), a semitone above the band's chord. The writer's scale over a chord is now spelled
+  by letter: each chord note the key lacks takes the place of the key's note of the same letter (C flat for C, D flat
+  for D, C sharp for C), so a chord built on a note outside the key (D flat in C minor) is covered too.
+- **The bagpipes' swell in the wrong key (Piccolo v Bagpipes).** The drones and all the pipes' own tunes (WAR CRY,
+  HIGHLAND FLING, the title blast, the stinger, the bag giving out) were fixed on A, whatever the fight's key. Under
+  Composed they move to the fight's key, each note on the scale's nearest note. Classic keeps them on A.
+
+## Calls made in stage 3, the bowed strings (Claude's, for Aedan to check)
+
+- A bow has no breath, so a string part rests only where its phrases do. Its quiet colours at the start of a fight
+  are the mute on the bridge, the bow over the fingerboard and a plucked phrase, on every other phrase. Its showy
+  ways from the middle on are the tremolo, the bow by the bridge, the wood of the bow (struck and drawn), the
+  snapped string, the left hand's pluck inside a run, and the finger's slides. Bounced and hammered strokes are plain
+  playing: how a short note and the first note of a phrase are bowed.
+- The player's own vibrato is narrower at the start of a fight and widens to its usual by the end.
+- CONTRABASS and OCTOBASS play the bass line while the other fighter has the tune. The contrabass plucks it, as a
+  band's bass walks, and bows its tune. The octobass bows everything, one long bow a note, as it plays today.
+- Heavy-hit sounds: the violin a tremolo scooped in, the viola a snapped string, the cello a tremolo falling away,
+  the contrabass a slap, the octobass a heavy bow that slides in and off. A hammered stroke at full strength and a
+  bare snap on the two basses came out more than 12 dB over the note, past what the player evens out, so they are
+  not used there.
+- What stays beside the written part: the violin's pizzicato darts, PIZZICATO, TREMOLO and SCREECH; the viola's
+  counted plucks, VIOLA JOKE and MELODY AT LAST; the cello's embrace chord, its shake, PRELUDE and SWAN SONG; the
+  contrabass's slaps, stomps and THE ELEPHANT; the octobass's levers, pedal and BELOW HEARING. A move whose sound is
+  a tune of its own length in beats (The Swan, the elephant's waltz, the viola's two bars of melody) makes its room
+  in beats (`Reads::beats`), so the room is right at any tempo.
+- Harmonics, the choice of string and the shortest clipped stroke are set aside with the reason on each sheet.
+- A bowed string plays no grace note shorter than four turns of the string at its pitch (the low notes of the two
+  basses): a bow needs that long to start the string, and the note measured 8 to 18 dB under the part.
+- Each of the five was checked on one simulated fight against the rules of the pilot. Nothing here was heard.
+
 ## Left to the builder
 
 - The score's types, the names of the pieces, and which crate each lives in.

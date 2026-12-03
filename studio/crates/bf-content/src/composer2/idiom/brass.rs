@@ -84,6 +84,7 @@ static TRUMPET: Idiom = Idiom {
         lights: &["punch"],
         moves: &[("FANFARE", 0.95), ("DOUBLE TONGUE", 0.45), ("HIGH C", 2.0)],
         sounds: &[],
+        beats: &[],
     },
     aside: &[
         (
@@ -150,6 +151,7 @@ static TUBA: Idiom = Idiom {
         lights: &["oom", "pah"],
         moves: &[("OOMPAH", 0.6), ("BRASS WALL", 1.5), ("SUBSONIC", 2.6)],
         sounds: &[],
+        beats: &[],
     },
     aside: &[
         (
@@ -220,6 +222,7 @@ static CORNET: Idiom = Idiom {
         lights: &["plunger"],
         moves: &[("WA-WA", 0.9), ("DERBY HAT", 0.5), ("STOP-TIME", 0.0)],
         sounds: &[("stop", 0.25), ("break", 0.45)],
+        beats: &[],
     },
     aside: &[
         NATURAL,
@@ -276,6 +279,7 @@ static FLUGELHORN: Idiom = Idiom {
         lights: &["clap"],
         moves: &[("FLANKING CALL", 0.5), ("FEATHER SHOWER", 0.9), ("TAKE WING", 0.0)],
         sounds: &[("take_wing", 0.45), ("wing_clap", 1.1)],
+        beats: &[],
     },
     aside: &[
         NATURAL,
@@ -337,6 +341,7 @@ static HORN: Idiom = Idiom {
         lights: &["echo_call"],
         moves: &[("STOPPED HORN", 0.65), ("HORN RIP", 0.9), ("FINAL FLICK", 0.45)],
         sounds: &[("flick", 0.3)],
+        beats: &[],
     },
     aside: &[
         NATURAL,
@@ -398,6 +403,7 @@ static MELLOPHONE: Idiom = Idiom {
         lights: &["slap"],
         moves: &[("HORNS UP", 0.0), ("PRESS BOX", 1.0)],
         sounds: &[],
+        beats: &[],
     },
     aside: &[
         NATURAL,
@@ -459,6 +465,7 @@ static TROMBONE: Idiom = Idiom {
         lights: &["thrust"],
         moves: &[("SAD TROMBONE", 1.5), ("POWER SLIDE", 0.5), ("PEDAL TONE", 1.0)],
         sounds: &[("slam", 0.5)],
+        beats: &[],
     },
     aside: &[
         (
@@ -522,6 +529,7 @@ static BARITONE_HORN: Idiom = Idiom {
         lights: &["cap_land"],
         moves: &[("INVERSION", 0.0), ("SUSPENSION", 0.0), ("NOT A EUPHONIUM", 0.0)],
         sounds: &[("suspend", 1.2), ("resolve", 0.7), ("rope_start", 3.0)],
+        beats: &[],
     },
     aside: &[
         NATURAL,
@@ -580,6 +588,7 @@ static EUPHONIUM: Idiom = Idiom {
         lights: &["mortar"],
         moves: &[("IDENTITY CRISIS", 0.8), ("MARCHING ORDERS", 0.9), ("NOT A TUBA", 0.0)],
         sounds: &[("barrage", 1.5), ("slam", 0.5)],
+        beats: &[],
     },
     aside: &[
         NATURAL,
@@ -638,6 +647,7 @@ static SOUSAPHONE: Idiom = Idiom {
         lights: &["drill_step"],
         moves: &[("HORN FLASH", 0.8), ("COMPANY FRONT", 0.0), ("DOUBLE TIME", 0.0)],
         sounds: &[("company_front", 3.0)],
+        beats: &[],
     },
     aside: &[
         NATURAL,
@@ -703,6 +713,7 @@ static OPHICLEIDE: Idiom = Idiom {
             ("serpent_rise", 1.0),
             ("serpent_go", 3.4),
         ],
+        beats: &[],
     },
     aside: &[
         NATURAL,

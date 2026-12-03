@@ -29,6 +29,8 @@ use bf_sound::synth::{self, FILTER_O, WHOOSH_SEED, clip};
 use bf_sound::traits::{Bed, Played, Sound};
 use bf_sound::voice::engine2::play::Mute;
 
+use crate::fighters::shared::keyed::{HARMONIC_MINOR, keyed};
+
 /// The name the part's errors carry.
 const H: &str = "VIOLA";
 
@@ -378,6 +380,13 @@ pub fn sub808(m0: f64, m1: f64, dur: f64, slide: f64, vel: f64) -> Result<Vec<f6
         .collect())
 }
 
+/// A note of the viola's own sounds (its title chord, its count-in, MELODY AT LAST, its endings), which its episode
+/// wrote in C harmonic minor: the same step of the fight's key under the Composed arrangement, moved upward, since
+/// the episode's sounds start on the viola's lowest string.
+fn own(ctx: &MusicCtx, m: i32) -> i32 {
+    keyed(ctx, 0, &HARMONIC_MINOR, true, m)
+}
+
 /// `fit(T, m, chord, lo=48, hi=79)` (#42 timeline.py): a melody note nudged down onto the chord's scale (C harmonic
 /// minor; over Ab, Fm or Cm the B becomes Bb), then into `lo..hi`.
 fn fit(ctx: &MusicCtx, m: i32, chord: &str, lo: i32, hi: i32) -> i32 {
@@ -610,7 +619,7 @@ impl Sound for ViolaSound {
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
         let bus = self.bus(ctx);
         for (m, g) in [(48, 0.42), (55, 0.36), (63, 0.30)] {
-            put(mix, &bus, self.viola(ctx, m, 0.8, 1.0, 0.5)?, t, g, -0.2);
+            put(mix, &bus, self.viola(ctx, own(ctx, m), 0.8, 1.0, 0.5)?, t, g, -0.2);
         }
         Ok(())
     }
@@ -622,7 +631,7 @@ impl Sound for ViolaSound {
             put(
                 mix,
                 &bus,
-                self.pluck(ctx, [55, 59, 62][j], 0.9, false)?,
+                self.pluck(ctx, own(ctx, [55, 59, 62][j]), 0.9, false)?,
                 *tc,
                 0.22,
                 -0.2,
@@ -695,6 +704,11 @@ impl Sound for ViolaSound {
                         }
                         continue;
                     }
+                    if ctx.writes(self.name(ctx)) {
+                        // written by the composer: its part plays the whole notes; the counting plucks, the
+                        // crush, the joke and MELODY AT LAST stay
+                        continue;
+                    }
                     let (sig, g, lead) = self.col(ctx, &self.viola(ctx, m, dur, 0.9, 0.45)?, ts, 0.8)?;
                     let gain = if nkind == 0 { 0.52 } else { 0.38 };
                     mix.note(&bus, &Sig::Mono(sig), ts, gain * g, -0.2, one);
@@ -723,7 +737,7 @@ impl Sound for ViolaSound {
                     put(
                         mix,
                         CELLOS_BUS,
-                        self.cello(ctx, 36, 0.12, 1.0)?,
+                        self.cello(ctx, own(ctx, 36), 0.12, 1.0)?,
                         tq,
                         if big { 0.20 } else { 0.12 },
                         0.0,
@@ -763,7 +777,7 @@ impl Sound for ViolaSound {
                 if ts >= b - 0.02 {
                     break;
                 }
-                let mm = fit(ctx, m, ctx.harmony.chord_at(ts + 0.01), 52, 76);
+                let mm = fit(ctx, own(ctx, m), ctx.harmony.chord_at(ts + 0.01), 52, 76);
                 let accent = match prev {
                     Some(p) if (mm - p).abs() <= 2 => 0.1,
                     _ => 0.3,
@@ -797,7 +811,7 @@ impl Sound for ViolaSound {
             put(
                 mix,
                 &bus,
-                self.viola(ctx, m, 0.12, 0.8, 0.0)?,
+                self.viola(ctx, own(ctx, m), 0.12, 0.8, 0.0)?,
                 t_hs + 0.1 * j,
                 0.24,
                 (j - 2.5) / 6.0,
@@ -808,13 +822,17 @@ impl Sound for ViolaSound {
 
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
         for (m, g) in [(48, 0.44), (55, 0.36), (63, 0.30), (67, 0.26)] {
-            put(mix, "solo", self.viola(ctx, m, 1.1, 1.0, 0.6)?, tw, g, 0.0);
+            put(mix, "solo", self.viola(ctx, own(ctx, m), 1.1, 1.0, 0.6)?, tw, g, 0.0);
         }
         Ok(())
     }
 
     /// The fight file's solo, bowed with an accent on each note.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // written by the composer: the player plays the solo
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;
@@ -839,7 +857,7 @@ impl Sound for ViolaSound {
         let grid = &ctx.show.grid;
         for (j, m) in [48, 55, 60, 63, 67, 72].into_iter().enumerate() {
             let tj = ctx.q16(grid.t_reassemble + (grid.t_glide - grid.t_reassemble) * j as f64 / 6.0);
-            put(mix, &bus, self.pluck(ctx, m, 0.7, false)?, tj, 0.20, -0.2);
+            put(mix, &bus, self.pluck(ctx, own(ctx, m), 0.7, false)?, tj, 0.20, -0.2);
         }
         Ok(())
     }
@@ -853,7 +871,7 @@ impl Sound for ViolaSound {
             put(
                 mix,
                 &bus,
-                self.viola(ctx, m, 0.3, 0.9, 0.0)?,
+                self.viola(ctx, own(ctx, m), 0.3, 0.9, 0.0)?,
                 t35 + bt as f64 * grid.beat,
                 0.20,
                 -0.2,

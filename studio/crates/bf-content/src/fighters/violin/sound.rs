@@ -314,7 +314,12 @@ impl Sound for ViolinSound {
         // notes are softer the higher they are above C6
         let name = self.name(ctx);
         let one = ctx.one_voice(name);
+        // written by the composer: its part plays the bow's notes; the darts, the tremolo and the screech stay
+        let written = ctx.writes(name);
         for (j, &slot) in slots.iter().enumerate() {
+            if written {
+                break;
+            }
             let tq = slot as f64 * s16;
             let n16 = slots.get(j + 1).map_or(4, |&nx| (nx - slot).clamp(1, 8)) as f64;
             let hp = ctx.hp_at(k, tq) / 100.0;
@@ -349,6 +354,11 @@ impl Sound for ViolinSound {
             match e.kind.as_str() {
                 "hit" if event_is_str(H, e, 7, "blade")? && !climb.is_empty() => {
                     // a landed bow: accents climbing the scale
+                    let p = clip(e.f(5) / 3.5, -0.6, 0.6);
+                    if written {
+                        mix.place(&bus, &Sig::Mono(scratch(0.05, noise_seed(H, t * 11.0)?)), tq, 0.05, p);
+                        continue;
+                    }
                     let sub = event_int(H, e, 8)?;
                     let mut m = climb[py::imod_py(sub, climb.len() as i64) as usize];
                     if ctx.composed_on() {
@@ -357,7 +367,6 @@ impl Sound for ViolinSound {
                     }
                     let (sig, g, _) =
                         self.colour(ctx, &self.bow_note(ctx, m, 1.0, 1.0)?, t, 1.0, &self.colour_args())?;
-                    let p = clip(e.f(5) / 3.5, -0.6, 0.6);
                     mix.note(&bus, &Sig::Mono(sig), tq, 0.30 * g * ctx.soften(name, m), p, one);
                     mix.place(&bus, &Sig::Mono(scratch(0.05, noise_seed(H, t * 11.0)?)), tq, 0.05, p);
                 }
@@ -449,6 +458,10 @@ impl Sound for ViolinSound {
 
     /// The fight file's solo, bowed.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // written by the composer: the player plays the solo
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;
