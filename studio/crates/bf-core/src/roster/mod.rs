@@ -30,6 +30,7 @@ pub use kinds::serpent::SerpentCfg;
 pub use kinds::sticks::SticksCfg;
 pub use kinds::swarm::SwarmCfg;
 pub use kinds::triad::TriadCfg;
+pub use kinds::tuonela::TuonelaCfg;
 pub use kinds::{
     anchor::AnchorCfg, combo::ComboCfg, crowd::CrowdCfg, drill::DrillCfg, echo::EchoCfg, grapple::GrappleCfg,
     jump::JumpCfg, kettles::KettlesCfg, lightning::LightningCfg, line::LineCfg, mallets::MalletsCfg, mortar::MortarCfg,
@@ -143,7 +144,7 @@ pub const OLDER_ABILITY_KINDS: [(&str, bool); 9] = [
 
 /// The weapon kinds of the fighters made from scratch in the Studio (no Python kit reference), each with its module's
 /// `PORTED`, as [`OLDER_WEAPON_KINDS`].
-pub const NEW_WEAPON_KINDS: [(&str, bool); 14] = [
+pub const NEW_WEAPON_KINDS: [(&str, bool); 15] = [
     ("plunger", kinds::plunger::PORTED),
     ("mallets", kinds::mallets::PORTED),
     ("swarm", kinds::swarm::PORTED),
@@ -156,12 +157,13 @@ pub const NEW_WEAPON_KINDS: [(&str, bool); 14] = [
     ("levers", kinds::levers::PORTED),
     ("serpent", kinds::serpent::PORTED),
     ("bumpers", kinds::bumpers::PORTED),
+    ("tuonela", kinds::tuonela::PORTED),
     ("pick", kinds::pick::PORTED),
     ("triad", kinds::triad::PORTED),
 ];
 
 /// The ability kinds of the fighters made from scratch in the Studio, each with its module's `PORTED`.
-pub const NEW_ABILITY_KINDS: [(&str, bool); 35] = [
+pub const NEW_ABILITY_KINDS: [(&str, bool); 38] = [
     ("derby", abilities::derby::PORTED),
     ("stoptime", abilities::stoptime::PORTED),
     ("tremolo", abilities::tremolo::PORTED),
@@ -191,6 +193,9 @@ pub const NEW_ABILITY_KINDS: [(&str, bool); 35] = [
     ("flippers", abilities::flippers::PORTED),
     ("multiball", abilities::multiball::PORTED),
     ("tilt", abilities::tilt::PORTED),
+    ("river", abilities::river::PORTED),
+    ("still_water", abilities::still_water::PORTED),
+    ("neither", abilities::neither::PORTED),
     ("fret_slide", abilities::fret_slide::PORTED),
     ("headstock", abilities::headstock::PORTED),
     ("slingshot", abilities::slingshot::PORTED),
@@ -314,6 +319,8 @@ pub enum WeaponCfg {
     Serpent(kinds::serpent::SerpentCfg),
     /// Kind `bumpers` (BASS SAX's PAD BUMPERS, a Studio kind), typed by `roster::kinds::bumpers`.
     Bumpers(kinds::bumpers::BumpersCfg),
+    /// Kind `tuonela` (ENGLISH HORN's THE SWAN, a Studio kind), typed by `roster::kinds::tuonela`.
+    Tuonela(kinds::tuonela::TuonelaCfg),
     /// Kind `pick` (BASS GUITAR's PICK TOSS, a Studio kind), typed by `roster::kinds::pick`.
     Pick(kinds::pick::PickCfg),
     /// Kind `triad` (BARITONE HORN's TRIAD, a Studio kind), typed by `roster::kinds::triad`.
@@ -564,6 +571,7 @@ impl Entry<'_> {
             "levers" if kinds::levers::PORTED => Ok(WeaponCfg::Levers(kinds::levers::parse(self, w)?)),
             "serpent" if kinds::serpent::PORTED => Ok(WeaponCfg::Serpent(kinds::serpent::parse(self, w)?)),
             "bumpers" if kinds::bumpers::PORTED => Ok(WeaponCfg::Bumpers(kinds::bumpers::parse(self, w)?)),
+            "tuonela" if kinds::tuonela::PORTED => Ok(WeaponCfg::Tuonela(kinds::tuonela::parse(self, w)?)),
             "pick" if kinds::pick::PORTED => Ok(WeaponCfg::Pick(kinds::pick::parse(self, w)?)),
             "triad" if kinds::triad::PORTED => Ok(WeaponCfg::Triad(kinds::triad::parse(self, w)?)),
             _ => Ok(WeaponCfg::Unsupported(kind)),
@@ -674,6 +682,7 @@ impl FighterCfg {
             WeaponCfg::Levers(w) => kinds::levers::check(&e, w)?,
             WeaponCfg::Serpent(w) => kinds::serpent::check(&e, w)?,
             WeaponCfg::Bumpers(w) => kinds::bumpers::check(&e, w)?,
+            WeaponCfg::Tuonela(w) => kinds::tuonela::check(&e, w)?,
             WeaponCfg::Pick(w) => kinds::pick::check(&e, w)?,
             WeaponCfg::Triad(w) => kinds::triad::check(&e, w)?,
             WeaponCfg::Unsupported(_) => {}
@@ -761,6 +770,7 @@ impl WeaponCfg {
             WeaponCfg::Levers(w) => return kinds::levers::main16(w),
             WeaponCfg::Serpent(w) => return kinds::serpent::main16(w),
             WeaponCfg::Bumpers(w) => return kinds::bumpers::main16(w),
+            WeaponCfg::Tuonela(w) => return kinds::tuonela::main16(w),
             WeaponCfg::Pick(w) => return kinds::pick::main16(w),
             WeaponCfg::Triad(w) => return kinds::triad::main16(w),
             WeaponCfg::Unsupported(_) => return None,
@@ -821,6 +831,7 @@ impl WeaponCfg {
             WeaponCfg::Levers(w) => kinds::levers::ball_start(w),
             WeaponCfg::Serpent(w) => kinds::serpent::ball_start(w),
             WeaponCfg::Bumpers(w) => kinds::bumpers::ball_start(w),
+            WeaponCfg::Tuonela(w) => kinds::tuonela::ball_start(w),
             WeaponCfg::Pick(w) => kinds::pick::ball_start(w),
             WeaponCfg::Triad(w) => kinds::triad::ball_start(w),
             WeaponCfg::Unsupported(_) => BallStart::default(),
@@ -872,6 +883,7 @@ impl WeaponCfg {
             WeaponCfg::Levers(_) => "levers",
             WeaponCfg::Serpent(_) => "serpent",
             WeaponCfg::Bumpers(_) => "bumpers",
+            WeaponCfg::Tuonela(_) => "tuonela",
             WeaponCfg::Pick(_) => "pick",
             WeaponCfg::Triad(_) => "triad",
             WeaponCfg::Unsupported(kind) => kind,

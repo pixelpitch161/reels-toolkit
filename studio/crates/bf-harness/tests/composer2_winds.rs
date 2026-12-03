@@ -22,6 +22,7 @@ written::fights! {
     bari_sax: "BARI SAX" v "CLARINET",
     bass_sax: "BASS SAX" v "CLARINET",
     oboe: "OBOE" v "TROMBONE",
+    english_horn: "ENGLISH HORN" v "TRUMPET",
     bassoon: "BASSOON" v "TRUMPET",
     contrabassoon: "CONTRABASSOON" v "CLARINET",
     bass_clarinet: "BASS CLARINET" v "TRUMPET",

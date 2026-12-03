@@ -25,7 +25,8 @@
 //! - MARIMBA on the struck-body engine (Mc, the marimba round 2, 2026-12-02): the riff of the bars and drums round
 //!   (`tests/reference/struck_riffs.txt`, the sketch's own, code Ma1: the riff Aedan picked Ma1 on) keeps the octave
 //!   bands the round's Mc build gave it within 2 dB.
-//! - OPHICLEIDE and BARITONE HORN on the brass engine, BASS SAX on the reed engine (Op1, Bh1, Bx1, stage 6f, built
+//! - OPHICLEIDE and BARITONE HORN on the brass engine, BASS SAX and ENGLISH HORN on the reed engine (Op1, Bh1, Bx1,
+//!   stage 6f, and Eh1, built
 //!   without a listening round, for Aedan to pick by ear): each plays its pick, in tune across its fighter's
 //!   register, and every technique its instrument has sounds and changes the note.
 //! - Every voice's repeats differ, as a player's do.
@@ -925,10 +926,11 @@ fn repeats_differ_and_the_same_note_is_the_same() {
 }
 
 /// The stage 6f fighters: the pick's code, the fighter, its register (the roster's).
-const NEW: [(&str, &str, (i32, i32)); 3] = [
+const NEW: [(&str, &str, (i32, i32)); 4] = [
     ("Op1", "OPHICLEIDE", (36, 67)),
     ("Bh1", "BARITONE HORN", (43, 70)),
     ("Bx1", "BASS SAX", (32, 58)),
+    ("Eh1", "ENGLISH HORN", (52, 77)),
 ];
 
 #[test]
@@ -937,7 +939,14 @@ fn the_new_fighters_play_their_built_engines() {
         let inst = instrument(name);
         match &inst.parts {
             Parts::Brass(b) => assert_eq!(b.name, code, "{name}"),
-            Parts::Reed(r) => assert_eq!(*r, engine2::reed::ReedParts::BX1, "{name}"),
+            Parts::Reed(r) => {
+                let want = if code == "Eh1" {
+                    engine2::reed::ReedParts::EH1
+                } else {
+                    engine2::reed::ReedParts::BX1
+                };
+                assert_eq!(*r, want, "{name}");
+            }
             _ => panic!("{name} plays neither the brass nor the reed engine"),
         }
         assert_eq!(inst.space.amp, None, "{name}");
@@ -997,7 +1006,7 @@ fn the_new_fighters_are_in_tune_across_their_registers() {
     for (code, name, (lo, hi)) in NEW {
         let inst = instrument(name);
         // the reed's ear holds a note within a few cents as it wanders (the reeds' own test allows 12)
-        let allowed = if code == "Bx1" { 12.0 } else { 3.0 };
+        let allowed = if matches!(code, "Bx1" | "Eh1") { 12.0 } else { 3.0 };
         let mut ms: Vec<i32> = (lo..=hi).step_by(3).collect();
         ms.push(hi);
         for m in ms {
@@ -1133,9 +1142,12 @@ fn asks(code: &str, base: &Play) -> Vec<(&'static str, Play)> {
         }
         _ => {
             v.push(("key click", tech(Technique::KeyClick)));
-            v.push(("subtone", tech(Technique::Subtone)));
+            // a double reed has no single reed for the lip to damp or the tongue to slap
+            if code != "Eh1" {
+                v.push(("subtone", tech(Technique::Subtone)));
+                v.push(("slap", tech(Technique::Slap)));
+            }
             v.push(("air tone", tech(Technique::AirTone)));
-            v.push(("slap", tech(Technique::Slap)));
             v.push(("sung", tech(Technique::Sung(7))));
             v.push(("harmonic", tech(Technique::Harmonic(2))));
         }
@@ -1176,7 +1188,7 @@ fn every_technique_of_the_new_fighters_sounds_and_changes_the_note() {
         }
         // a natural note asked for (another than the player's own for the pitch: the ophicleide's C4 on its 3rd
         // with five keys open, not the whole tube's 4th; the baritone's A flat on its 5th with all three valves)
-        if code != "Bx1" {
+        if !matches!(code, "Bx1" | "Eh1") {
             let (m, n) = if code == "Op1" { (60.0, 3) } else { (56.0, 5) };
             let own = engine2::play(inst, &Play::plain(m, 0.6, 0.7), 1.0, 0);
             let asked = Play {
@@ -1195,7 +1207,7 @@ fn every_technique_of_the_new_fighters_sounds_and_changes_the_note() {
             technique: Technique::Harmonic(1),
             ..Play::plain(f64::from(lo), 0.6, 0.7)
         };
-        if code != "Bx1" {
+        if !matches!(code, "Bx1" | "Eh1") {
             let x = engine2::play(inst, &pedal, 1.0, 0);
             assert!(
                 x.iter().all(|v| v.is_finite()) && rms(&x) > level * 0.003,

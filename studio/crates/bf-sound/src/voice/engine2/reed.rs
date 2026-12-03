@@ -380,6 +380,34 @@ const OBOE: Reed = Reed {
     zkick: 0.0,
     ..BASE
 };
+/// The English horn (cor anglais), the alto oboe: the oboe's narrow cone and double reed half again as long, so a
+/// fifth lower; a slightly wider reed on a bent metal crook (its resonance lower than the oboe's staple), and the pear
+/// (bulb) bell: a hollow just over the cutoff that takes the oboe's edge off and leaves a covered, veiled tone with a
+/// broad warm band near 1 kHz.
+const ENGLISH_HORN: Reed = Reed {
+    x0: 0.07,
+    regs: &[(68.0, 1.0), (80.0, 2.0), (99.0, 3.0)],
+    zeta: 0.23,
+    g_lo: 0.42,
+    g_hi: 0.75,
+    reed_f: 2600.0,
+    reed_d: 0.4,
+    fc: 1050.0,
+    rad_f: 1050.0,
+    breath_vibrato: true,
+    breath: 0.011,
+    form: &[(1050.0, 3.0, 1.6), (2500.0, -2.5, 1.4)],
+    lp_out: 5200.0,
+    rdir: 0.8,
+    rad2: 1.0,
+    mp_f: 880.0,
+    mp_q: 2.0,
+    mp_h: 3.0,
+    tkick: 0.05,
+    zkick: 0.0,
+    key_t: 0.007,
+    ..BASE
+};
 const BASSOON: Reed = Reed {
     x0: 0.14,
     regs: &[(53.0, 1.0), (65.0, 2.0), (99.0, 3.0)],
@@ -575,6 +603,13 @@ impl ReedParts {
         reed: &MUSETTE,
         drones: None,
         vibrato: (0.0, 5.0, 0.3),
+    };
+    /// Eh1, the English horn (cor anglais): the oboe a fifth down, its pear bell veiling the tone, a breath
+    /// vibrato a little slower and wider than the oboe's.
+    pub const EH1: ReedParts = ReedParts {
+        reed: &ENGLISH_HORN,
+        drones: None,
+        vibrato: (17.0, 5.0, 0.32),
     };
     /// Bx1, the bass saxophone (stage 6f): dark, buzzy and woody, a slow, wide vibrato.
     pub const BX1: ReedParts = ReedParts {
@@ -3109,6 +3144,29 @@ mod tests {
             let dip = db(&x, 0.58, 0.64, SRF) - db(&x, 0.35, 0.55, SRF);
             assert!(dip > -8.0, "{m}: a gap {dip:+.1} dB at the slur");
         }
+    }
+
+    /// The English horn (Eh1) under the oboe: in tune across its range at both rates, darker than the oboe on the
+    /// notes they share (its pear bell and lower crook), and its vibrato slower.
+    #[test]
+    fn the_english_horn_sits_under_the_oboe() {
+        let (eh, ob) = (ReedParts::EH1, ReedParts::OB1);
+        for m in [52.0, 57.0, 62.0, 67.0, 72.0, 77.0] {
+            for fs in [SRF, 44100.0] {
+                let x = sound(&eh, &held(m, 1.2, 0.7), 1.3, fs);
+                let c = pitch(&x, hz_of(m), 0.5, 1.1, fs);
+                assert!(c.abs() < 12.0, "{m} at {fs}: {c:.1} cents");
+            }
+        }
+        for m in [62.0, 67.0, 72.0] {
+            let b = |p: &ReedParts| bright(&sound(p, &held(m, 0.8, 0.7), 0.9, SRF), 0.2, 0.7, 1500.0, SRF);
+            let (x, y) = (b(&eh), b(&ob));
+            assert!(
+                x < y - 2.0,
+                "{m}: the English horn {x:.1} dB over 1.5 kHz, the oboe {y:.1}"
+            );
+        }
+        assert!(eh.vibrato.1 < ob.vibrato.1 && eh.reed.mp_f < ob.reed.mp_f);
     }
 
     /// The bass sax (Bx1, stage 6f) under the bari: in tune across its range at both rates, darker than the bari on

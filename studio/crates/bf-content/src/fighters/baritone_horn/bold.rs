@@ -206,6 +206,7 @@ impl BaritoneHornLook {
             hide: name[..hide].chars().count(),
             shake,
             stamp: (u >= stamp_at).then(|| ((u - stamp_at) / 0.12).clamp(0.0, 1.0)),
+            more: None,
         })
     }
 

@@ -42,6 +42,7 @@ pub mod tiptoe;
 pub mod trap;
 pub mod triad;
 pub mod tune;
+pub mod tuonela;
 pub mod walk;
 pub mod wingbeat;
 pub mod wrecking;

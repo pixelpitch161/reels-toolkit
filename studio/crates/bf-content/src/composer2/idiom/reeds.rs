@@ -1,4 +1,4 @@
-//! The reed sheets: the saxophones, the clarinets, the oboe, the bassoons and the bagpipes, against "The reeds'
+//! The reed sheets: the saxophones, the clarinets, the oboe, the English horn, the bassoons and the bagpipes, against "The reeds'
 //! techniques" of the playing guide.
 
 use bf_sound::voice::engine2::play::Technique;
@@ -54,6 +54,7 @@ pub(super) static SHEETS: &[&Idiom] = &[
     &BASS_CLARINET,
     &CONTRABASS_CLARINET,
     &OBOE,
+    &ENGLISH_HORN,
     &BASSOON,
     &CONTRABASSOON,
     &BAGPIPES,
@@ -493,6 +494,65 @@ static OBOE: Idiom = Idiom {
         (
             "Growl",
             "special moves only: a growl chokes an oboe's small reed; its roughness is the flutter",
+        ),
+    ],
+};
+
+static ENGLISH_HORN: Idiom = Idiom {
+    name: "ENGLISH HORN",
+    tune: (60, 74),
+    top: 81,
+    centre: 67,
+    backing: Backing::Held,
+    back: (55, 65),
+    fastest: 0.09,
+    breath: Some(3.0),
+    light: &[
+        on(Way::Slur, Joined),
+        on(Way::Swell, LongBacking),
+        on(Way::Tongue(SoftTongue), Fits::Backing),
+        only(Way::Tongue(Breath), LongBacking),
+        on(Way::Stop, Short),
+    ],
+    middle: &[
+        on(Way::Vibrato(12.0), LongTune),
+        on(Way::Tongue(BackTongue), Run),
+        on(Way::Scoop(-100.0), Peak),
+        on(Way::Fall(-200.0), PhraseEnd),
+        on(Way::Doit(100.0), PhraseEnd),
+    ],
+    heavy: &[
+        on(Way::Tech(Flutter), LongTune),
+        on(Way::Scoop(-150.0), PhraseStart),
+        on(Way::Tech(Shake), Peak),
+        on(Way::Bend(-50.0), LongTune),
+        on(Way::Sforzando, LongBacking),
+    ],
+    // (as the oboe: no flutter on the hit's short note, it takes longer to speak than the note lasts)
+    heavy_hit: &[Way::Scoop(-200.0), Way::Fall(-300.0)],
+    restrike: 0.7,
+    reads: Reads {
+        plain_hits: &["swan"],
+        lights: &["glide"],
+        moves: &[
+            ("RIVER OF TUONELA", 0.0),
+            ("STILL WATER", 0.0),
+            ("NEITHER ENGLISH NOR A HORN", 0.0),
+        ],
+        sounds: &[("still_burst", 0.6), ("alto_oboe", 1.2)],
+        beats: &[("river", 6.5), ("still", 2.0), ("neither", 4.5)],
+    },
+    aside: &[
+        NO_SUBTONE,
+        NO_SLAP,
+        NO_SMEAR,
+        SUNG,
+        KEY_CLICK,
+        AIR_TONE,
+        OVERBLOWN,
+        (
+            "Growl",
+            "special moves only: a growl chokes a double reed; its roughness is the flutter (its squawk is a move's)",
         ),
     ],
 };
