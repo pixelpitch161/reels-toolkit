@@ -116,13 +116,15 @@ fn trumpet_v_clarinet_is_written_on_the_fight() {
 
 #[test]
 fn the_tuba_takes_the_bass_in_turns_against_an_unwritten_bass_drum() {
-    let (rec, ff) = composed("bassdrum_vs_tuba");
+    let (rec, mut ff) = composed("bassdrum_vs_tuba");
+    // the bass drum is pinned: it plays its composed part as before
+    ff.music.pinned = vec!["BASS DRUM".into()];
+    bf_content::validate(&ff).unwrap();
     let show = Show::new(&rec, &ff).unwrap();
     let build = SoundBuild::new(&show, &rec, &ff).unwrap();
     let w = build.ctx.written.as_ref().expect("the tuba has an idiom sheet");
-    // the bass drum has no sheet yet: it plays its composed part as before
     assert_eq!(w.parts.keys().collect::<Vec<_>>(), ["TUBA"]);
-    assert_eq!(build.ctx.composed.len(), 2);
+    assert!(build.ctx.composed.contains_key("TUBA"));
     let tuba = &w.parts["TUBA"].notes;
     let (bass, tune) = (
         tuba.iter().filter(|n| n.kind == NoteKind::Bass).count(),
@@ -156,9 +158,14 @@ fn a_pinned_fighter_a_sheetless_fight_and_classic_are_not_written() {
     // both pinned: nothing is written
     ff.music.pinned = vec!["TRUMPET".into(), "CLARINET".into()];
     assert_eq!(written(&rec, &ff), None);
-    // no fighter left with a sheet (the bass drum has none yet, the tuba is pinned): the build is 1.10.0's
+    // a drum is written too, and pinned it is not: with both pinned the build is 1.10.0's
     let (rec, mut ff) = composed("bassdrum_vs_tuba");
     ff.music.pinned = vec!["TUBA".into()];
+    bf_content::validate(&ff).unwrap();
+    let w = written(&rec, &ff).expect("the bass drum is written");
+    assert_eq!(w.parts.keys().collect::<Vec<_>>(), ["BASS DRUM"]);
+    assert!(w.parts["BASS DRUM"].own_levels);
+    ff.music.pinned = vec!["TUBA".into(), "BASS DRUM".into()];
     bf_content::validate(&ff).unwrap();
     assert_eq!(written(&rec, &ff), None);
     // Classic has no written score, whoever fights

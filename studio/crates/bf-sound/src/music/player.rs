@@ -119,6 +119,33 @@ pub fn sounded(ctx: &MusicCtx, name: &str, play: &Play, cap: f64) -> Result<(Arc
     Ok((x, level))
 }
 
+/// The written note `play` (at `t`, ringing `cap` seconds at most) as the part of `s` sounds it, and the factor that
+/// levels it: the part's own sound for a written note where it has one ([`Sound::written_note`]), levelled as any
+/// note; a part that keeps its voice's own levels (`own_levels`: a drum's strokes) as its voice plays it, at 1;
+/// else [`sounded`].
+///
+/// # Errors
+/// As [`sounded`] and the part's own notes.
+pub fn part_note(
+    ctx: &MusicCtx,
+    s: &dyn Sound,
+    play: &Play,
+    cap: f64,
+    t: f64,
+    own_levels: bool,
+) -> Result<(Arc<[f64]>, f64), MusicError> {
+    let pp = &ctx.cfg[s.k()].pp;
+    match s.written_note(ctx, play, cap, t) {
+        Some(x) => {
+            let x = x?;
+            let level = note_level(ctx, pp, play, &x)?;
+            Ok((x, level))
+        }
+        None if own_levels => Ok((ctx.note_played(pp, play, cap)?, 1.0)),
+        None => sounded(ctx, pp, play, cap),
+    }
+}
+
 /// The pitch a line override gives at `t`, if `t` is inside one of the windows and the override sounds there.
 fn override_at(windows: &[LineOverride], t: f64, beat: f64) -> Option<i32> {
     for w in windows {
@@ -148,10 +175,10 @@ fn play_part(
     pan: f64,
     gain: f64,
     fight: bool,
+    own_levels: bool,
     mix: &mut Mix,
 ) -> Played {
     let name = s.name(ctx);
-    let pp = &ctx.cfg[s.k()].pp;
     let one = ctx.one_voice(name);
     let windows = if fight { ctx.line_overrides(name)? } else { Vec::new() };
     let beat = ctx.show.grid.beat;
@@ -171,7 +198,7 @@ fn play_part(
                 play.slur_from = play.slur_from.map(|f| f - 0.5 * dep);
             }
         }
-        let (x, level) = sounded(ctx, pp, &play, n.cap)?;
+        let (x, level) = part_note(ctx, s, &play, n.cap, n.t, own_levels)?;
         let sig = if fight {
             let args = ColourArgs {
                 low: play.midi < LOW,
@@ -206,6 +233,7 @@ pub fn play_written(ctx: &MusicCtx, sounds: [&dyn Sound; 2], mix: &mut Mix) -> P
                 s.written_pan(),
                 s.written_gain(),
                 true,
+                part.own_levels,
                 mix,
             )?;
         }
@@ -232,6 +260,7 @@ pub fn play_solo(ctx: &MusicCtx, winner: &dyn Sound, mix: &mut Mix) -> Played {
         0.0,
         winner.written_gain() * SOLO,
         false,
+        part.own_levels,
         mix,
     )
 }
@@ -354,7 +383,14 @@ mod tests {
 
     fn written(name: &str, notes: Vec<WrittenNote>, solo: Vec<WrittenNote>) -> Written {
         Written {
-            parts: BTreeMap::from([(name.to_string(), WrittenPart { notes, solo })]),
+            parts: BTreeMap::from([(
+                name.to_string(),
+                WrittenPart {
+                    notes,
+                    solo,
+                    own_levels: false,
+                },
+            )]),
             ..Written::default()
         }
     }

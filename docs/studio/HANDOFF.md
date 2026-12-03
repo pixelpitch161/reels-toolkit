@@ -74,15 +74,21 @@ arrangement, switched on the Music screen:
   "pretty much inaudible" in the intro): where the fighters stand lower over the band on the title card than in
   the fight, half the difference goes onto them and half comes off the band's music, 4 dB each at the most.
   **Which fighters the composer writes** (Composer 2, `bf-content/src/composer2/`): a fighter with an idiom sheet
-  (`composer2/idiom/{brass,flutes,reeds,bowed,plucked,keys}.rs`: the pilot's TRUMPET, CLARINET and TUBA, since
-  stage 2 every brass, flute and reed fighter, since stage 3 the five bowed strings, since stage 4 the plucked
-  strings and the keyboards, which play chords under the other fighter's tune: `Backing::Chords`, a written note
-  of `Kind::Chord` with its other notes in `Note::with`, strummed or rolled by the performer). A sheet names the tune range, the techniques by level of the ramp, the heavy-hit sound and
+  (`composer2/idiom/{brass,flutes,reeds,bowed,plucked,keys,struck,electronic}.rs`: the pilot's TRUMPET, CLARINET
+  and TUBA, since stage 2 every brass, flute and reed fighter, since stage 3 the five bowed strings, since stage 4
+  the plucked strings and the keyboards, which play chords under the other fighter's tune: `Backing::Chords`, a
+  written note of `Kind::Chord` with its other notes in `Note::with`, strummed or rolled by the performer; since
+  stage 5 every fighter but the TARGET DUMMY: the marimba and timpani, the drums (`Backing::Groove(&Kit)`: a
+  written groove under the other fighter's tune and under the drum's own phrases of strokes, `Note::strength` how
+  hard each is struck, `WrittenPart::own_levels` so the player leaves the voice's own balance alone), the SYNTH
+  (`Backing::Arp`) and the TURNTABLES; a part whose written notes are more than its voice's plain note gives them
+  through `Sound::written_note`, as the synth's waveforms and the decks' stabs). A sheet names the tune range, the techniques by level of the ramp, the heavy-hit sound and
   the fighter kind's own events (`Reads`: its ordinary hits, its light moments, its special moves and how long each
   one's sound lasts, `sounds` for a move sound that starts on an event of its own, `beats` for one whose length is
   the music's). Its `sound.rs` skips its
   ordinary notes and its solo under `ctx.writes(name)` and keeps its effects and special-move sounds.
-  `bf-harness/tests/composer2_winds.rs`, `composer2_strings.rs` and `composer2_chords.rs` simulate one fight per converted fighter and hold
+  `bf-harness/tests/composer2_winds.rs`, `composer2_strings.rs`, `composer2_chords.rs` and `composer2_struck.rs`
+  simulate one fight per converted fighter and hold
   it to the pilot's rules (`tests/written/mod.rs`); a new fighter needs a sheet, the split and a line in its
   family's suite. To find a sound someone heard in a fight, `written_report <toml> <bfrec> --notes` lists every note
   that is not a plain one with its time and how it is played, and `--master` prints how the master set each

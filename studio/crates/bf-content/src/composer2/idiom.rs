@@ -8,7 +8,7 @@
 //! place it fits, or in [`Idiom::aside`] with the reason (the standing rule that every instrument exposes all its
 //! techniques). The technique ramp runs from the light list at FIGHT! to the heavy one by the K.O.
 
-use bf_sound::voice::engine2::play::{Mute, Register, Stops, Technique};
+use bf_sound::voice::engine2::play::{Mallet, Mute, Register, Stops, Technique};
 
 use super::fight_map::Reads;
 
@@ -106,6 +106,8 @@ pub enum Way {
     Box,
     /// An accordion's register.
     Reg(Register),
+    /// What a striker strikes with: a mallet, a stick, a beater, a brush.
+    Mallet(Mallet),
 }
 
 /// An organ's ready sets of stops.
@@ -150,7 +152,15 @@ impl Way {
         match self {
             // a subtone is a quiet colour, as a mute is, and so is a plucked phrase; bowed is how a bass's note
             // sounds, not a special way
-            Way::Tech(t) => !matches!(t, Technique::Subtone | Technique::Pizzicato | Technique::Arco),
+            // and so are a cross-stick and a brush's tap on a drum
+            Way::Tech(t) => !matches!(
+                t,
+                Technique::Subtone
+                    | Technique::Pizzicato
+                    | Technique::Arco
+                    | Technique::CrossStick
+                    | Technique::BrushTap
+            ),
             // by the bridge stands out; over the fingerboard is a quiet colour
             Way::Bow(at) | Way::At(at) => *at < 0.1,
             Way::Glide | Way::Wah | Way::Scoop(_) | Way::Fall(_) | Way::Doit(_) | Way::Bend(_) => true,
@@ -196,6 +206,7 @@ impl Way {
             Way::Coupler => "Couplers".into(),
             Way::Box => "Swell box".into(),
             Way::Reg(_) => "Registers".into(),
+            Way::Mallet(m) => format!("Mallet {m:?}"),
         }
     }
 }
@@ -229,12 +240,49 @@ pub enum Backing {
     /// (a strum, a harp's roll; 0 for a keyboard's hands), `strum` for a hand that goes down on the beats and up
     /// between them.
     Chords { voices: u8, spread_ms: u8, strum: bool },
+    /// The chord's notes one after another: an arpeggio in eighths that turns to sixteenths as the fight builds.
+    Arp,
+    /// A drum groove: the fighter has no pitch to write a tune or a chord with.
+    Groove(&'static Kit),
+}
+
+/// What a drum fighter plays. Under the other fighter's tune it plays a groove; on its own turns a phrase in the
+/// tune's rhythm (bent onto its hits as any tune is) that moves over its pieces. A piece is the note its voice
+/// knows it by: a kit's General MIDI number, a single drum's head.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Kit {
+    /// The groove by level of busyness: `(the sixteenth of the bar, the piece, how hard out of 100)`. A stroke
+    /// under 35 is a ghost note.
+    pub grooves: [&'static [(u8, i32, u8)]; 3],
+    /// In a phrase of its own: the piece on beats one and three, the piece on two and four, and the pieces the
+    /// notes between them move over.
+    pub down: i32,
+    pub back: i32,
+    pub fills: &'static [i32],
+    /// The piece a heavy hit strikes (`None`: the piece of the note it lands on).
+    pub heavy: Option<i32>,
+    /// The drum is tuned to the bar's chord: its pieces count semitones from the chord's root, the lowest in the
+    /// sheet's backing range.
+    pub tuned: bool,
+    /// The composer writes its victory solo. `false`: the fighter keeps its own (the kit's, written for its first
+    /// episode).
+    pub solo: bool,
+    /// Every stroke is a stick's, so the voice tells the kit's pieces apart by their numbers.
+    pub stick: bool,
 }
 
 impl Backing {
     /// Whether the backing part is chords.
     pub fn chords(self) -> bool {
         matches!(self, Backing::Chords { .. })
+    }
+
+    /// The fighter's kit, if it is a drum.
+    pub fn kit(self) -> Option<&'static Kit> {
+        match self {
+            Backing::Groove(kit) => Some(kit),
+            _ => None,
+        }
     }
 }
 
@@ -274,10 +322,12 @@ pub const ALWAYS: [&str; 4] = ["Plain note", "Strength", "Accent", "Normal"];
 
 mod bowed;
 mod brass;
+mod electronic;
 mod flutes;
 mod keys;
 mod plucked;
 mod reeds;
+mod struck;
 
 /// The idiom sheet of fighter `name`, if its instrument has been converted to written parts.
 pub fn sheet(name: &str) -> Option<&'static Idiom> {
@@ -288,6 +338,8 @@ pub fn sheet(name: &str) -> Option<&'static Idiom> {
         .chain(bowed::SHEETS)
         .chain(plucked::SHEETS)
         .chain(keys::SHEETS)
+        .chain(struck::SHEETS)
+        .chain(electronic::SHEETS)
         .copied()
         .find(|i| i.name == name)
 }
@@ -299,6 +351,11 @@ impl Idiom {
             .into_iter()
             .enumerate()
             .flat_map(|(level, list)| list.iter().map(move |u| (level, u)))
+    }
+
+    /// The fighter's kit, if it is a drum: its part is a groove and rhythmic phrases, not a tune.
+    pub fn kit(&self) -> Option<&'static Kit> {
+        self.backing.kit()
     }
 
     /// Whether the part is played with a bow: its sheet places the bow on the string somewhere.
@@ -512,6 +569,8 @@ mod tests {
             .chain(bowed::SHEETS)
             .chain(plucked::SHEETS)
             .chain(keys::SHEETS)
+            .chain(struck::SHEETS)
+            .chain(electronic::SHEETS)
             .copied()
     }
 
@@ -555,6 +614,102 @@ mod tests {
         has("PIANO", PIANO);
         has("ORGAN", ORGAN);
         has("ACCORDION", ACCORDION);
+        // the strikers, each against its own table
+        has(
+            "MARIMBA",
+            &[
+                "Strength",
+                "Accent",
+                "Where it is struck",
+                "Mallet SoftYarn",
+                "Mallet HardYarn",
+                "Roll",
+                "DeadStroke",
+                "Tongue stop",
+                "Mute Muted",
+                "As short as it goes",
+                "Shaft",
+                "Bowed",
+            ],
+        );
+        has(
+            "TIMPANI",
+            &[
+                "Strength",
+                "Accent",
+                "Where it is struck",
+                "Mallet TimpaniSoft",
+                "Mallet TimpaniHard",
+                "Mallet TimpaniWood",
+                "Roll",
+                "Two drums at once",
+                "Fall",
+                "Bend",
+                "DeadStroke",
+                "Mute Muted",
+                "Tongue stop",
+                "As short as it goes",
+                "Harmonic",
+                "Flam",
+                "Drag",
+            ],
+        );
+        has(
+            "SNARE DRUM",
+            &[
+                "Strength",
+                "Accent",
+                "Where it is struck",
+                "Flam",
+                "Drag",
+                "Rimshot",
+                "CrossStick",
+                "PressRoll",
+                "OpenRoll",
+                "Roll",
+                "DeadStroke",
+                "SnaresOff",
+                "Mallet Brush",
+                "BrushSweep",
+                "Mute Muted",
+                "As short as it goes",
+                "Felt mallets, the hand",
+            ],
+        );
+        has(
+            "BASS DRUM",
+            &[
+                "Strength",
+                "Accent",
+                "Where it is struck",
+                "Roll",
+                "PressRoll",
+                "OpenRoll",
+                "Flam",
+                "Drag",
+                "DeadStroke",
+                "Mute Muted",
+                "As short as it goes",
+                "Mallet TimpaniSoft",
+                "Mallet MarchingBass",
+                "Kick beaters, wood, yarn, the hand",
+                "Rimshot, CrossStick, the brushes",
+            ],
+        );
+        has(
+            "DRUMS",
+            &[
+                "Strength",
+                "Accent",
+                "Flam",
+                "Drag",
+                "Rimshot",
+                "Roll",
+                "CrossStick",
+                "HatClosed",
+                "HatOpen",
+            ],
+        );
         // an instrument that plays chords shows it on its sheet: the rolled chord under a tune note
         // (an organ's pipes and an accordion's reeds hold a chord: there is nothing to roll)
         for i in all().filter(|i| i.backing.chords() && !["ORGAN", "ACCORDION"].contains(&i.name)) {
@@ -594,6 +749,33 @@ mod tests {
             names.push(name);
             assert_eq!(sheet(name), Some(i));
             let p = personality(name).unwrap_or_else(|| panic!("{name} is no fighter"));
+            assert!(i.fastest > 0.0, "{name}");
+            assert!(!i.reads.plain_hits.is_empty() && !i.reads.moves.is_empty(), "{name}");
+            // every showy way waits for the middle level, and each level past the first has one
+            assert!(i.uses().all(|(level, u)| !u.way.showy() || level >= 1), "{name}");
+            for level in [1, 2] {
+                assert!(
+                    i.uses().any(|(l, u)| l == level && u.way.showy()),
+                    "{name}: level {level}"
+                );
+            }
+            if let Some(kit) = i.kit() {
+                // a drum has no ranges to hold together: its grooves are in order inside the bar, a ghost note is
+                // never on a beat, and a kit tuned to the chord has one drum
+                for groove in kit.grooves {
+                    assert!(!groove.is_empty(), "{name}");
+                    assert!(groove.windows(2).all(|p| p[0].0 < p[1].0), "{name}");
+                    assert!(
+                        groove.iter().all(|(s, _, v)| *s < 16 && (10..=100).contains(v)),
+                        "{name}"
+                    );
+                    assert!(groove.iter().all(|(s, _, v)| *v >= 35 || s % 4 != 0), "{name}");
+                }
+                assert!(kit.grooves[0].len() <= kit.grooves[2].len(), "{name}");
+                assert!(!kit.fills.is_empty(), "{name}");
+                assert!(!kit.tuned || kit.fills == [0], "{name}");
+                continue;
+            }
             let lo = i32::from(p.register.0);
             assert!(i.tune.0 < i.tune.1 && i.tune.1 <= i.top, "{name}");
             // the tune starts no lower than a fourth under the register the fighter's line has kept to
@@ -607,8 +789,7 @@ mod tests {
             assert!(i.tune.1 - i.tune.0 >= 12, "{name}");
             // room for a bass line or a held part under the tune
             assert!(i.back.1 - i.back.0 >= 9, "{name}");
-            assert!(i.fastest > 0.0 && !i.heavy_hit.is_empty(), "{name}");
-            assert!(!i.reads.plain_hits.is_empty() && !i.reads.moves.is_empty(), "{name}");
+            assert!(!i.heavy_hit.is_empty(), "{name}");
             // the quiet colours are the light level's alone
             assert!(
                 i.uses().all(|(level, u)| {
@@ -621,15 +802,43 @@ mod tests {
                 }),
                 "{name}"
             );
-            // every showy way waits for the middle level, and each level past the first has one
-            assert!(i.uses().all(|(level, u)| !u.way.showy() || level >= 1), "{name}");
-            for level in [1, 2] {
-                assert!(
-                    i.uses().any(|(l, u)| l == level && u.way.showy()),
-                    "{name}: level {level}"
-                );
-            }
         }
-        assert!(sheet("MARIMBA").is_none());
+        // every fighter of the roster but the practice dummy has a sheet
+        assert_eq!(names.len(), 45);
+        assert!(sheet("TARGET DUMMY").is_none());
+    }
+
+    /// The owner's rule for the organ and the piano, kept for the strikers: nothing on a sheet turns the instrument
+    /// into something else.
+    #[test]
+    fn a_striker_sounds_like_itself() {
+        let ways = |name: &str| -> Vec<Way> {
+            let i = sheet(name).unwrap();
+            i.uses()
+                .map(|(_, u)| u.way)
+                .chain(i.heavy_hit.iter().copied())
+                .collect()
+        };
+        for name in ["MARIMBA", "TIMPANI", "DRUMS", "SNARE DRUM", "BASS DRUM"] {
+            assert!(
+                !ways(name).iter().any(|w| matches!(
+                    w,
+                    Way::Tech(Technique::Bowed | Technique::Shaft | Technique::Harmonic(_) | Technique::SnaresOff)
+                        | Way::At(_)
+                        | Way::Mute(_)
+                )),
+                "{name}"
+            );
+        }
+        // sticks and brushes stay off the bass drum and the kettles, yarn off the drums
+        for name in ["TIMPANI", "BASS DRUM"] {
+            assert!(
+                !ways(name).iter().any(|w| matches!(
+                    w,
+                    Way::Mallet(Mallet::Stick | Mallet::Brush) | Way::Tech(Technique::Rimshot)
+                )),
+                "{name}"
+            );
+        }
     }
 }

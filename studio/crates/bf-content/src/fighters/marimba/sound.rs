@@ -227,6 +227,9 @@ impl Sound for MarimbaSound {
         // sound upgrade: under Composed every ordinary stroke (a throw, its bounces, its landing) sounds the written
         // line's note at its own 16th, softer at the very top; FIVE OCTAVES' mallets keep their own notes
         let composed = ctx.composed_on();
+        // written by the composer: its part plays the throws, the bounces and the landings; FIVE OCTAVES' mallets,
+        // the landing's knock, TREMOLO's roll and the DEAD STROKE stay
+        let written = ctx.writes(name);
         let mut five: BTreeSet<i64> = BTreeSet::new();
         let mut base: BTreeMap<i64, i32> = BTreeMap::new();
         let mut last = self.top(ctx) - 12;
@@ -252,6 +255,9 @@ impl Sound for MarimbaSound {
                 continue;
             }
             let tq = ctx.q16(w.t);
+            if written {
+                continue;
+            }
             let m = self.sounded(ctx, tq, last)?;
             last = m;
             base.insert(w.id, m);
@@ -264,6 +270,9 @@ impl Sound for MarimbaSound {
                 break;
             }
             let Some(&m) = base.get(&b.id) else { continue };
+            if written && !five.contains(&b.id) {
+                continue;
+            }
             let tq = ctx.q16(b.t);
             let mut n = self.step_up(ctx, m, b.b, tq)?;
             let mut soft = 1.0;
@@ -304,7 +313,7 @@ impl Sound for MarimbaSound {
                 under = Some(own);
                 soft = ctx.soften(name, own);
             }
-            if let Some(u) = under {
+            if let Some(u) = under.filter(|_| !written || five.contains(&e.id)) {
                 self.put(
                     ctx,
                     mix,
@@ -406,6 +415,10 @@ impl Sound for MarimbaSound {
     }
 
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // written by the composer: the player plays the solo
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

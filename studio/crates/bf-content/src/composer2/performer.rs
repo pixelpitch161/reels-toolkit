@@ -20,7 +20,8 @@
 //!   once. A note's place in the level window is its [`WrittenNote::db`], which the player applies as a gain.
 
 use bf_sound::music::written::{NoteKind, WrittenNote};
-use bf_sound::voice::engine2::play::{Bend, Mute, Play, Stops, Swell, Technique, Vibrato};
+use bf_sound::voice::engine2::play::{Bend, Mallet, Mute, Play, Stops, Swell, Technique, Vibrato};
+use bf_sound::voice::engine2::synth_drums::{DRAG_LEAD, FLAM_LEAD};
 
 use super::fight_map::{FightMap, Grade};
 use super::guide::Guide;
@@ -86,12 +87,14 @@ fn share(r: f64) -> f64 {
 /// Whether a played note stands out: a special technique, a slide of its pitch, a wah.
 pub fn showy(play: &Play) -> bool {
     use Technique::{
-        Arco, BackTongue, Breath, Fingers, Hammer, Martele, Nails, Normal, Picked, Pizzicato, SoftTongue, Spiccato,
-        Subtone, Thumb,
+        Arco, BackTongue, Breath, BrushTap, CrossStick, Fingers, Hammer, Martele, Nails, Normal, Picked, Pizzicato,
+        SoftTongue, Spiccato, Subtone, Thumb,
     };
     !matches!(
         play.technique,
         Normal
+            | CrossStick
+            | BrushTap
             | SoftTongue
             | Breath
             | BackTongue
@@ -149,6 +152,8 @@ struct Work {
     slur: bool,
     /// Its accent where the performer set one (a re-strike's).
     accent: Option<f64>,
+    /// A drum's stroke: how hard it is written.
+    vel: Option<f64>,
 }
 
 impl Work {
@@ -176,6 +181,7 @@ impl Work {
             ways: Vec::new(),
             slur: false,
             accent: None,
+            vel: n.strength,
         }
     }
 
@@ -284,6 +290,7 @@ impl Stage<'_> {
                             | Way::Soft
                             | Way::Stops(_)
                             | Way::Reg(_)
+                            | Way::Mallet(_)
                     );
                     u.only && colour && fit(u.on)
                 })
@@ -372,6 +379,11 @@ impl Stage<'_> {
                     }
                     Way::Reg(_) if !u.only => {
                         if fits && !ways.iter().any(|w| matches!(w, Way::Reg(_))) {
+                            ways.push(u.way);
+                        }
+                    }
+                    Way::Mallet(_) if !u.only => {
+                        if fits && !ways.iter().any(|w| matches!(w, Way::Mallet(_))) {
                             ways.push(u.way);
                         }
                     }
@@ -531,6 +543,13 @@ impl Stage<'_> {
                     }
                 }
             };
+            // a drum's stroke is as hard as it is written, and a hit of its fighter's strikes it harder
+            let vel = match (w.vel, w.hit) {
+                _ if w.heavy() || w.kind == NoteKind::Restrike => vel,
+                (Some(own), None) => own,
+                (Some(own), Some(_)) => own.max(vel),
+                (None, _) => vel,
+            };
             let mut play = Play::plain(f64::from(w.midi), dur, vel);
             play.accent = accent;
             play.tie = tied;
@@ -656,8 +675,29 @@ impl Stage<'_> {
                         });
                     }
                     Way::Reg(r) => play.register = Some(r),
+                    Way::Mallet(m) => {
+                        if play.mallet.is_none() {
+                            play.mallet = Some(m);
+                        }
+                    }
                 }
             }
+            // a kit's pieces are told apart by their numbers when the stroke is a stick's
+            if self.sheet.kit().is_some_and(|kit| kit.stick) && play.mallet.is_none() {
+                play.mallet = Some(Mallet::Stick);
+            }
+            // a flam's and a drag's grace strokes come before the beat: the note starts that much early, where the
+            // note before leaves the room
+            let early = match play.technique {
+                Technique::Flam => FLAM_LEAD,
+                Technique::Drag => DRAG_LEAD,
+                _ => 0.0,
+            };
+            let early = if out.last().is_none_or(|p| p.t + 0.03 < w.t - early) {
+                early
+            } else {
+                0.0
+            };
             // a string under the palm does not ring: a muted pluck is a short one, and cannot sing
             if play.mute == Mute::Muted && self.sheet.uses().any(|(_, u)| matches!(u.way, Way::Pluck(_))) {
                 play.dur = play.dur.min(0.22);
@@ -836,9 +876,9 @@ impl Stage<'_> {
                     play.dur = per;
                 }
                 event.push((
-                    w.t,
+                    w.t - early,
                     WrittenNote {
-                        t: w.t,
+                        t: w.t - early,
                         cap: cap(play.dur),
                         play: play.clone(),
                         db: level.clamp(-5.0, db::HEAVY),
@@ -973,12 +1013,19 @@ fn with_hits(notes: &[Note], k: usize, map: &FightMap, sheet: &Idiom, clock: &Cl
                 grace: None,
                 // the chord notes the note before had: a heavy hit may roll them under its own
                 with: at.checked_sub(1).map(|j| out[j].with.clone()).unwrap_or_default(),
+                strength: None,
             };
             let mut w = Work::of(&note, clock, Some(kind));
             w.t = h.t;
             w.end = w.end.max(h.t + clock.s16);
             w.ways = sheet.heavy_hit.to_vec();
             out.insert(at, w);
+        }
+    }
+    // a kit's heavy hit is struck on its own piece, whatever piece the note it landed on was
+    if let Some(piece) = sheet.kit().and_then(|kit| kit.heavy) {
+        for w in out.iter_mut().filter(|w| w.heavy()) {
+            w.midi = piece;
         }
     }
     out.sort_by(|a, b| a.t.total_cmp(&b.t));
@@ -1186,6 +1233,88 @@ mod tests {
                             w[0]
                         );
                     }
+                }
+            }
+        }
+    }
+
+    /// A drum plays its strokes as hard as they are written (ghosts stay ghosts, a hit strikes harder), a kit's
+    /// strokes name their pieces with the stick, a heavy hit lands on the kit's heavy piece in its heavy way, and the
+    /// mallet fighters change mallets with the fight.
+    #[test]
+    fn a_drum_plays_its_strokes_as_written_and_the_mallets_change() {
+        for names in [
+            ["DRUMS", "TRUMPET"],
+            ["SNARE DRUM", "BASS DRUM"],
+            ["MARIMBA", "TIMPANI"],
+        ] {
+            for seed in 1u64..=4 {
+                let c = case(names, 30, seed, &GENERAL);
+                for (k, part) in played(&c, &GENERAL, seed).iter().enumerate() {
+                    let sh = sheet(names[k]).unwrap();
+                    assert!(part.len() > 50, "{} plays {} notes", names[k], part.len());
+                    assert!(part.windows(2).all(|w| w[0].t <= w[1].t), "{} out of order", names[k]);
+                    for n in part {
+                        assert!(n.play.vel > 0.0 && n.play.vel <= 1.0);
+                        assert!((db::FLOOR..=3.0).contains(&n.db), "{}", n.db);
+                        assert!(n.t >= c.map.t_fight - DRAG_LEAD - 1e-9);
+                    }
+                    let Some(kit) = sh.kit() else {
+                        // a mallet instrument: soft mallets early, hard ones late, none of a kit's sticks
+                        let (a, z) = (c.map.t_fight, c.map.t_end);
+                        let mallets = |from: f64, to: f64| -> Vec<Mallet> {
+                            part.iter()
+                                .filter(|n| from <= n.t && n.t < to)
+                                .filter_map(|n| n.play.mallet)
+                                .collect()
+                        };
+                        if names[k] == "MARIMBA" || names[k] == "TIMPANI" {
+                            let (early, late) = (mallets(a, a + (z - a) / 3.0), mallets(z - (z - a) / 3.0, z + 1.0));
+                            let (soft, hard) = match names[k] {
+                                "MARIMBA" => (Mallet::SoftYarn, Mallet::HardYarn),
+                                _ => (Mallet::TimpaniSoft, Mallet::TimpaniHard),
+                            };
+                            assert!(
+                                early.contains(&soft) && !early.contains(&hard),
+                                "{} {early:?}",
+                                names[k]
+                            );
+                            assert!(late.contains(&hard) && !late.contains(&soft), "{} {late:?}", names[k]);
+                        }
+                        continue;
+                    };
+                    assert!(
+                        part.iter()
+                            .all(|n| (n.play.mallet == Some(Mallet::Stick)) == kit.stick || !kit.stick)
+                    );
+                    if kit.stick {
+                        assert!(part.iter().all(|n| n.play.mallet == Some(Mallet::Stick)));
+                    }
+                    // ghosts stay ghosts
+                    if kit.grooves.iter().any(|g| g.iter().any(|x| x.2 < 35)) {
+                        assert!(
+                            part.iter().any(|n| n.play.vel < 0.35),
+                            "{} has no ghost stroke",
+                            names[k]
+                        );
+                    }
+                    for n in part.iter().filter(|n| matches!(n.kind, NoteKind::Heavy | NoteKind::Ko)) {
+                        assert_eq!(n.play.vel, 1.0);
+                        if let Some(piece) = kit.heavy {
+                            assert_eq!(n.play.midi, f64::from(piece));
+                        }
+                        for way in sh.heavy_hit {
+                            if let Way::Tech(t) = way {
+                                assert_eq!(n.play.technique, *t);
+                            }
+                        }
+                    }
+                    // a flam and a drag are played, and start ahead of the grid where there is room
+                    let graced = part
+                        .iter()
+                        .filter(|n| matches!(n.play.technique, Technique::Flam | Technique::Drag))
+                        .count();
+                    assert!(graced >= 1, "{} plays no flam or drag", names[k]);
                 }
             }
         }

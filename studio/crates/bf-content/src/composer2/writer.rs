@@ -25,7 +25,7 @@ use bf_sound::music::Style;
 
 use super::fight_map::{FightMap, Grade};
 use super::guide::{BassStep, Guide};
-use super::idiom::{Backing, Idiom, Way};
+use super::idiom::{Backing, Idiom, Kit, Way};
 use super::plan::SongPlan;
 use crate::personality::Personality;
 
@@ -63,6 +63,8 @@ pub struct Note {
     /// A chord's other notes, under its top note, low to high. Under a tune note of an instrument that plays
     /// chords: the chord notes a rolled chord may add there.
     pub with: Vec<i32>,
+    /// A drum's stroke: how hard it is struck, 0 to 1 (`None` for every other note: the performer's strengths).
+    pub strength: Option<f64>,
 }
 
 /// What a fighter the composer does not write sounds on a sixteenth of the song (`None`: nothing).
@@ -287,6 +289,10 @@ impl<'a> Writer<'a> {
 
     /// What fighter `k` sounds on sixteenth `s`: its written note, or its line.
     fn sounds(&self, k: usize, s: i64) -> Option<i32> {
+        // (a drum has no pitch to stay under or clear of)
+        if self.kit(k).is_some() {
+            return None;
+        }
         if self.b.sheets[k].is_none() {
             return self.b.lines[k].and_then(|line| line(s));
         }
@@ -301,6 +307,9 @@ impl<'a> Writer<'a> {
     /// Whether fighter `k` sounds a pitch on sixteenth `s` that grinds against `midi`: its written note (every
     /// note of a chord), or its line.
     fn grinds_on(&self, k: usize, s: i64, midi: i32) -> bool {
+        if self.kit(k).is_some() {
+            return false;
+        }
         if self.b.sheets[k].is_none() {
             return self.b.lines[k]
                 .and_then(|line| line(s))
@@ -339,7 +348,165 @@ impl<'a> Writer<'a> {
             peak: false,
             grace: None,
             with: Vec::new(),
+            strength: None,
         }
+    }
+
+    /// Fighter `k`'s kit, if it is a drum.
+    fn kit(&self, k: usize) -> Option<&'static Kit> {
+        self.b.sheets[k].and_then(Idiom::kit)
+    }
+
+    /// The pitch of a drum's `piece` in bar `bar`: the piece itself, or for a drum tuned to the chord the chord's
+    /// root (the lowest in the backing range) and so many semitones over it.
+    fn piece(&self, k: usize, kit: &Kit, bar: i64, piece: i32) -> i32 {
+        if !kit.tuned {
+            return piece;
+        }
+        let lo = self.b.sheets[k].map_or(36, |s| s.back.0);
+        let root = parse_chord(self.chord(bar)).map_or(lo, |c| lo + (c.root - lo).rem_euclid(12));
+        root + piece
+    }
+
+    /// One bar of a drum's own phrase: the tune's rhythm (the guide's pattern bent onto the fighter's hits), the
+    /// beats on the kit's beat pieces and the notes between moving over its fill pieces, down them in a phrase's
+    /// last bar. The beats are struck hardest. The groove goes on under the phrase.
+    #[allow(clippy::too_many_arguments)]
+    fn drum_bar(
+        &mut self,
+        k: usize,
+        kit: &Kit,
+        bar: i64,
+        pos: usize,
+        bars: usize,
+        level: usize,
+        hits: bool,
+    ) -> Vec<Note> {
+        let (opening, closing) = (pos == 0, pos + 1 == bars);
+        if opening {
+            self.phrases[k] += 1;
+        }
+        let cell = self.rhythm(k, bar, level, closing, hits);
+        let shape = self.contour(k, bar, cell.len());
+        let b16 = bar * 16;
+        let fills = kit.fills.len() as i32;
+        let mut between = 0;
+        let mut out = Vec::with_capacity(cell.len());
+        for (i, &slot) in cell.iter().enumerate() {
+            let piece = match slot % 8 {
+                0 => kit.down,
+                4 => kit.back,
+                _ => {
+                    let step = if closing { between } else { shape[i] };
+                    between += 1;
+                    kit.fills[step.rem_euclid(fills) as usize]
+                }
+            };
+            let slot = i64::from(slot);
+            let len = match cell.get(i + 1) {
+                Some(next) => (i64::from(*next) - slot).min(6),
+                None if closing => (14 - slot).clamp(1, 8),
+                None => (16 - slot).min(4),
+            };
+            let mut n = self.note(k, b16 + slot, len, self.piece(k, kit, bar, piece), Kind::Tune);
+            n.strength = Some(match slot % 4 {
+                0 => 0.85,
+                2 => 0.7,
+                _ => 0.6,
+            });
+            out.push(n);
+        }
+        // under its own phrase a drum keeps time: the groove's strokes wherever the phrase has none, as backing
+        // strokes (softer than the phrase's), each stroke over when the next begins
+        let mut bed = self.groove_bar(k, kit, bar, level, closing);
+        bed.retain(|g| out.iter().all(|n| n.s != g.s));
+        out.extend(bed);
+        out.sort_by_key(|n| n.s);
+        for i in 1..out.len() {
+            out[i - 1].len = out[i - 1].len.min(out[i].s - out[i - 1].s);
+        }
+        out
+    }
+
+    /// One bar of a drum's groove under the other fighter's tune, at busyness `level`. A phrase's last bar leaves
+    /// its end to the tune's rest.
+    fn groove_bar(&mut self, k: usize, kit: &Kit, bar: i64, level: usize, closing: bool) -> Vec<Note> {
+        let groove = kit.grooves[level];
+        let b16 = bar * 16;
+        let mut out = Vec::with_capacity(groove.len());
+        for (i, &(slot, piece, hard)) in groove.iter().enumerate() {
+            if closing && slot >= 12 {
+                continue;
+            }
+            let end = groove.get(i + 1).map_or(16, |next| next.0);
+            let len = i64::from(end - slot).min(4);
+            let mut n = self.note(
+                k,
+                b16 + i64::from(slot),
+                len,
+                self.piece(k, kit, bar, piece),
+                Kind::Backing,
+            );
+            n.strength = Some(f64::from(hard) / 100.0);
+            out.push(n);
+        }
+        out
+    }
+
+    /// One bar of the chord as an arpeggio for fighter `k`, under the tune already written for this bar: the
+    /// chord's notes up and back down through the backing range, in eighths, in sixteenths at the busiest level.
+    /// No note of it grinds against the tune.
+    fn arp_bar(&mut self, k: usize, bar: i64, level: usize, closing: bool) -> Vec<Note> {
+        let sheet = self.b.sheets[k].expect("a written fighter");
+        let (lo, hi) = sheet.back;
+        let b16 = bar * 16;
+        let step: i64 = if level == 2 && sheet.fastest <= self.b.map.s16 {
+            1
+        } else {
+            2
+        };
+        let all = self.tones(bar, lo, hi);
+        // from the chord note nearest the last note played, upward first
+        let start = self.last_back[k].unwrap_or((lo + hi) / 2 - 4);
+        let mut at = all.iter().position(|m| *m >= start).unwrap_or(0) as i64;
+        let mut up = true;
+        let mut out = Vec::new();
+        let mut last = self.last_back[k];
+        let end = if closing { 12 } else { 16 };
+        // a quiet start: one note a beat at the lowest level, on the beat and after it
+        let slots: Vec<i64> = if level == 0 {
+            vec![0, 2, 4, 8, 10, 12]
+        } else {
+            (0..16).step_by(step as usize).collect()
+        };
+        for slot in slots.into_iter().filter(|s| *s < end) {
+            let n = all.len() as i64;
+            if n == 0 {
+                break;
+            }
+            // the next chord note in the arpeggio's direction that does not grind against the tune
+            let mut found = None;
+            for _ in 0..n {
+                at = at.clamp(0, n - 1);
+                let m = all[at as usize];
+                let turn = |at: &mut i64, up: &mut bool| {
+                    if (*up && *at + 1 >= n) || (!*up && *at == 0) {
+                        *up = !*up;
+                    }
+                    *at += if *up { 1 } else { -1 };
+                };
+                turn(&mut at, &mut up);
+                if Some(m) != last && !(b16 + slot..b16 + slot + step).any(|s| self.grinds_on(1 - k, s, m)) {
+                    found = Some(m);
+                    break;
+                }
+            }
+            let Some(m) = found else { continue };
+            out.push(self.note(k, b16 + slot, step, m, Kind::Backing));
+            last = Some(m);
+        }
+        self.last_back[k] = last;
+        out
     }
 
     /// The rhythm of a tune bar: the guide's pattern that meets the most of the bar's hits, bent onto them.
@@ -849,7 +1016,16 @@ impl<'a> Writer<'a> {
 
     /// Whether fighter `k`'s backing part is a bass line.
     fn plays_bass(&self, k: usize) -> bool {
-        self.b.bass == Some(k) || self.b.sheets[k].is_some_and(|s| s.backing == Backing::BassLine)
+        self.kit(k).is_none()
+            && (self.b.bass == Some(k) || self.b.sheets[k].is_some_and(|s| s.backing == Backing::BassLine))
+    }
+
+    /// One bar of fighter `k`'s own turn: its tune, or a drum's phrase.
+    fn turn_bar(&mut self, k: usize, bar: i64, pos: usize, bars: usize, level: usize, hits: bool) -> Vec<Note> {
+        match self.kit(k) {
+            Some(kit) => self.drum_bar(k, kit, bar, pos, bars, level, hits),
+            None => self.tune_bar(k, bar, pos, bars, level, hits),
+        }
     }
 
     fn write(&mut self) {
@@ -866,13 +1042,15 @@ impl<'a> Writer<'a> {
             let closing = pos + 1 == ph.bars;
             // the tune first, so the backing part knows what it sits under
             if self.b.sheets[ph.tune].is_some() {
-                let notes = self.tune_bar(ph.tune, bar, pos, ph.bars, level(ph.tune), true);
+                let notes = self.turn_bar(ph.tune, bar, pos, ph.bars, level(ph.tune), true);
                 self.parts[ph.tune].extend(notes);
             }
             let other = 1 - ph.tune;
             if self.b.sheets[other].is_some() {
                 let notes = match self.b.sheets[other].map(|s| s.backing) {
+                    Some(Backing::Groove(kit)) => self.groove_bar(other, kit, bar, level(other), closing),
                     _ if self.plays_bass(other) => self.bass_bar(other, bar, level(other)),
+                    Some(Backing::Arp) => self.arp_bar(other, bar, level(other), closing),
                     Some(Backing::Chords { voices, .. }) => {
                         self.chord_bar(other, bar, level(other), closing, usize::from(voices))
                     }
@@ -891,6 +1069,8 @@ impl<'a> Writer<'a> {
             .map(|m| (m.s16, ((m.t + m.secs) / map.s16).ceil() as i64))
             .collect();
         let end = map.end16;
+        // (a drum's stroke is a moment: it is not moved to after the move)
+        let drum = self.kit(k).is_some();
         let notes = std::mem::take(&mut self.parts[k]);
         self.parts[k] = notes
             .into_iter()
@@ -898,7 +1078,7 @@ impl<'a> Writer<'a> {
                 if let Some((_, z)) = spans.iter().find(|(a, z)| *a <= n.s && n.s < *z) {
                     // a held note comes in when the move is over, if enough of it is left; a tune note is gone
                     let rest = n.s + n.len - z;
-                    if n.kind == Kind::Tune || rest < 2 || spans.iter().any(|(a, b)| a <= z && z < b) {
+                    if n.kind == Kind::Tune || drum || rest < 2 || spans.iter().any(|(a, b)| a <= z && z < b) {
                         return None;
                     }
                     n.s = *z;
@@ -924,6 +1104,10 @@ impl<'a> Writer<'a> {
     /// No note twice in a row: the later one moves a step toward what follows, clear of the other part.
     fn no_repeats(&mut self, k: usize) {
         let Some(sheet) = self.b.sheets[k] else { return };
+        // (a drum's strokes are the same drum again and again)
+        if sheet.kit().is_some() {
+            return;
+        }
         for i in 1..self.parts[k].len() {
             // a chord may come again: its rhythm is what it plays
             if self.parts[k][i].midi != self.parts[k][i - 1].midi || self.parts[k][i].kind == Kind::Chord {
@@ -970,6 +1154,9 @@ impl<'a> Writer<'a> {
     /// A phrase's last note lands on a chord note, also where a special move or the K.O. cut the phrase short.
     fn land(&mut self, k: usize, i: usize) {
         let Some(sheet) = self.b.sheets[k] else { return };
+        if sheet.kit().is_some() {
+            return;
+        }
         let n = self.parts[k][i].clone();
         let ch = self.tones(n.s.div_euclid(16), sheet.tune.0, sheet.tune.1);
         if ch.contains(&n.midi) {
@@ -1049,7 +1236,7 @@ pub fn write_solo(b: &Brief, k: usize, from16: i64, bars: usize) -> Vec<Note> {
         // the last phrase takes what is left, so the solo's last bar is always a closing one
         let start = i / per * per;
         let len = per.min(bars - start);
-        let notes = w.tune_bar(k, first + i as i64, i - start, len, 2, false);
+        let notes = w.turn_bar(k, first + i as i64, i - start, len, 2, false);
         w.parts[k].extend(notes);
     }
     if let Some(n) = w.parts[k].first_mut() {
@@ -1261,6 +1448,10 @@ pub(crate) mod tests {
                 continue;
             };
             let part = &parts[k];
+            if let Some(kit) = sheet.kit() {
+                check_kit(c, k, kit, part, &text);
+                continue;
+            }
             for w in part.windows(2) {
                 // (a chord may come again: that is its rhythm)
                 assert!(
@@ -1333,6 +1524,8 @@ pub(crate) mod tests {
                 // clear of the other fighter
                 let other = |s: i64| -> Vec<i32> {
                     match sheet_of(c, 1 - k) {
+                        // (a drum has no notes to clash with)
+                        true if kit_of(c, 1 - k) => Vec::new(),
                         true => parts[1 - k]
                             .iter()
                             .find(|o| o.s <= s && s < o.s + o.len)
@@ -1374,6 +1567,65 @@ pub(crate) mod tests {
 
     fn sheet_of(c: &Case, k: usize) -> bool {
         sheet(c.names[k]).is_some()
+    }
+
+    fn kit_of(c: &Case, k: usize) -> bool {
+        sheet(c.names[k]).is_some_and(|s| s.kit().is_some())
+    }
+
+    /// The checks a drum's written part must pass: strokes one at a time, each with its own strength, on the kit's
+    /// own pieces (a tuned drum on the bar's chord root), none into its own special-move sound.
+    fn check_kit(c: &Case, k: usize, kit: &Kit, part: &[Note], text: &str) {
+        let sheet = sheet(c.names[k]).unwrap();
+        for w in part.windows(2) {
+            assert!(
+                w[0].s + w[0].len <= w[1].s,
+                "{} overlaps at {}\n{text}",
+                c.names[k],
+                w[1].s
+            );
+        }
+        let mut pieces: Vec<i32> = kit.grooves.iter().flat_map(|g| g.iter().map(|x| x.1)).collect();
+        pieces.extend([kit.down, kit.back]);
+        pieces.extend(kit.fills);
+        pieces.extend(kit.heavy);
+        for n in part {
+            assert!(n.kind == Kind::Tune || n.kind == Kind::Backing);
+            assert!(n.with.is_empty());
+            assert!(
+                n.strength.is_some_and(|v| v > 0.0 && v <= 1.0),
+                "{} at {}",
+                c.names[k],
+                n.s
+            );
+            assert!(n.len >= 1 && n.s >= c.map.fight16 && n.s + n.len <= c.map.end16);
+            assert!(
+                !c.map.in_move(k, n.s as f64 * c.map.s16),
+                "{} plays into its own move at {}\n{text}",
+                c.names[k],
+                n.s
+            );
+            if kit.tuned {
+                let root = parse_chord(&c.harmony.chords[n.s.div_euclid(16) as usize])
+                    .unwrap()
+                    .root;
+                assert_eq!(n.midi.rem_euclid(12), root, "{} at {}\n{text}", c.names[k], n.s);
+                assert!((sheet.back.0..sheet.back.0 + 12).contains(&n.midi));
+            } else {
+                assert!(
+                    pieces.contains(&n.midi),
+                    "{} strikes {} at {}\n{text}",
+                    c.names[k],
+                    n.midi,
+                    n.s
+                );
+            }
+            // a tune stroke on a beat is the kit's beat piece, and the beats are struck hardest
+            if n.kind == Kind::Tune && n.s.rem_euclid(4) == 0 && !kit.tuned {
+                let want = if n.s.rem_euclid(8) == 0 { kit.down } else { kit.back };
+                assert_eq!(n.midi, want, "{} at {}\n{text}", c.names[k], n.s);
+            }
+        }
     }
 
     /// The share of fighter `k`'s hits in its own tune bars that land on the start of one of its notes.
@@ -1563,17 +1815,124 @@ pub(crate) mod tests {
         }
     }
 
+    /// A drum fighter grooves under the other fighter's tune, busier as the fight goes on, and on its own turns
+    /// plays a phrase of strokes that meets its hits. The other fighter writes as it would against anyone.
+    #[test]
+    fn a_drum_grooves_under_the_tune_and_plays_its_own_phrases() {
+        for (names, guide) in [
+            (["DRUMS", "TRUMPET"], &JAZZ),
+            (["CLARINET", "SNARE DRUM"], &GENERAL),
+            (["BASS DRUM", "VIOLIN"], &GENERAL),
+            (["SNARE DRUM", "BASS DRUM"], &GENERAL),
+        ] {
+            for seed in 1u64..=4 {
+                let c = case(names, 30, seed, guide);
+                let parts = write_parts(&c.brief(guide, seed, [None, None]));
+                check(&c, &parts, &[None, None]);
+                assert_eq!(parts, write_parts(&c.brief(guide, seed, [None, None])));
+                for k in 0..2 {
+                    let Some(kit) = sheet(names[k]).unwrap().kit() else {
+                        assert!(parts[k].iter().all(|n| n.strength.is_none()));
+                        continue;
+                    };
+                    let (tune, back): (Vec<&Note>, Vec<&Note>) = parts[k].iter().partition(|n| n.kind == Kind::Tune);
+                    assert!(tune.len() > 20 && back.len() > 20, "{}\n{}", names[k], show(&c, &parts));
+                    let met = hits_met(&c, &parts, k);
+                    assert!(
+                        met >= 0.7,
+                        "{} meets {met:.2} of its hits\n{}",
+                        names[k],
+                        show(&c, &parts)
+                    );
+                    // every groove stroke is the kit's groove at the bar's level
+                    for n in &back {
+                        let bar = n.s.div_euclid(16);
+                        let level = c.plan.level((bar * 16 + 8) as f64);
+                        let slot = n.s.rem_euclid(16) as u8;
+                        assert!(
+                            kit.grooves[level].iter().any(|g| g.0 == slot),
+                            "{} bar {bar} slot {slot}\n{}",
+                            names[k],
+                            show(&c, &parts)
+                        );
+                    }
+                    // the phrases are marked as any fighter's
+                    let firsts = parts[k].iter().filter(|n| n.first).count();
+                    assert!(firsts >= 2 && firsts == parts[k].iter().filter(|n| n.last).count());
+                }
+            }
+        }
+    }
+
+    /// A fighter whose sheet backs with an arpeggio plays the bar's chord a note at a time under the tune: chord
+    /// notes only, in its backing range, moving every time, and more of them late in the fight than early.
+    #[test]
+    fn an_arpeggio_fighter_plays_the_chord_a_note_at_a_time() {
+        for (names, guide) in [(["SYNTH", "TRUMPET"], &JAZZ), (["ELECTRIC", "SYNTH"], &GENERAL)] {
+            for seed in 1u64..=4 {
+                let c = case(names, 30, seed, guide);
+                let parts = write_parts(&c.brief(guide, seed, [None, None]));
+                check(&c, &parts, &[None, None]);
+                let k = names.iter().position(|n| *n == "SYNTH").unwrap();
+                let back: Vec<&Note> = parts[k].iter().filter(|n| n.kind == Kind::Backing).collect();
+                assert!(back.len() > 40, "{}\n{}", back.len(), show(&c, &parts));
+                for n in &back {
+                    let chord = parse_chord(&c.harmony.chords[n.s.div_euclid(16) as usize])
+                        .unwrap()
+                        .pcs();
+                    assert!(
+                        chord.contains(&n.midi.rem_euclid(12)),
+                        "at {}\n{}",
+                        n.s,
+                        show(&c, &parts)
+                    );
+                    assert!(n.len <= 2 && n.with.is_empty());
+                }
+                assert!(parts[k].iter().any(|n| n.kind == Kind::Tune));
+                assert!(parts[k].iter().all(|n| n.kind != Kind::Chord && n.kind != Kind::Bass));
+            }
+        }
+    }
+
+    /// The mallet fighters: the marimba backs with chords and the timpani with the bass line, every rule held, and
+    /// the turntables' stabs and the synth's lead write as any tune.
+    #[test]
+    fn the_struck_and_electronic_fighters_hold_every_rule() {
+        for (names, guide) in [
+            (["MARIMBA", "TIMPANI"], &GENERAL),
+            (["TURNTABLES", "DRUMS"], &GENERAL),
+            (["SYNTH", "TURNTABLES"], &JAZZ),
+            (["TIMPANI", "TRUMPET"], &JAZZ),
+        ] {
+            for seed in 1u64..=4 {
+                let c = case(names, 30, seed, guide);
+                let parts = write_parts(&c.brief(guide, seed, [None, None]));
+                check(&c, &parts, &[None, None]);
+                for k in 0..2 {
+                    assert!(parts[k].len() > 40, "{}\n{}", names[k], show(&c, &parts));
+                    assert!(parts[k].iter().any(|n| n.kind == Kind::Tune));
+                    if names[k] == "TIMPANI" {
+                        assert!(parts[k].iter().any(|n| n.kind == Kind::Bass));
+                    }
+                    if names[k] == "MARIMBA" || names[k] == "TURNTABLES" && names[1 - k] != "DRUMS" {
+                        assert!(parts[k].iter().any(|n| n.kind == Kind::Chord));
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_written_part_keeps_clear_of_a_fighter_the_composer_does_not_write() {
         // the other fighter (no sheet) drones a line that moves every bar
-        let c = case(["CLARINET", "MARIMBA"], 22, 2, &GENERAL);
+        let c = case(["CLARINET", "TARGET DUMMY"], 22, 2, &GENERAL);
         assert!(c.plan.middle.is_none());
         let line = |s: i64| Some(74 + (s.div_euclid(16) % 5) as i32);
         let lines: [Option<Line>; 2] = [None, Some(&line)];
         let parts = write_parts(&c.brief(&GENERAL, 2, lines));
         assert!(parts[1].is_empty() && parts[0].len() > 40);
         check(&c, &parts, &lines);
-        // and with a fighter that sounds nothing (DRUMS): nothing to clash with
+        // and with a fighter that sounds nothing: nothing to clash with
         let parts = write_parts(&c.brief(&GENERAL, 2, [None, None]));
         check(&c, &parts, &[None, None]);
     }

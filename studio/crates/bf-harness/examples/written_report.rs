@@ -173,6 +173,10 @@ fn main() {
             if let Some(r) = p.register {
                 tags.push(format!("register {r:?}"));
             }
+            // a mallet instrument's choice of mallet (a kit's stick is no choice)
+            if let Some(m) = p.mallet.filter(|m| format!("{m:?}") != "Stick") {
+                tags.push(format!("mallet {m:?}"));
+            }
             for t in tags {
                 *ways.entry(t).or_default() += 1;
             }

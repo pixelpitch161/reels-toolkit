@@ -27,6 +27,7 @@ use bf_core::recording::Array;
 
 use crate::mix::Mix;
 use crate::music::{ColourArgs, MusicCtx, MusicError};
+use crate::voice::engine2::play::Play;
 
 /// What a hook that plays into the mix returns.
 pub type Played = Result<(), MusicError>;
@@ -147,6 +148,22 @@ pub trait Sound: Send + Sync {
     /// its special-move sounds keep their balance with them.
     fn written_gain(&self) -> f64 {
         crate::music::player::TUNE_GAIN
+    }
+
+    /// A written note at `t` in the part's own sound, where the fighter's notes are more than its voice's (the
+    /// SYNTH's carry the waveform of its level). `None`, the default: the player plays the note in the fighter's
+    /// voice ([`MusicCtx::note_played`]).
+    ///
+    /// # Errors
+    /// As the part's own notes.
+    fn written_note(
+        &self,
+        _ctx: &MusicCtx,
+        _play: &Play,
+        _cap: f64,
+        _t: f64,
+    ) -> Option<Result<Arc<[f64]>, MusicError>> {
+        None
     }
 
     /// `self.name`: the fighter's name, `M.NAMES[k]`.

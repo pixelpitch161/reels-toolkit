@@ -1,5 +1,5 @@
 //! A whole written fight held to the rules of the pilot, for the suites that take one family of instruments each
-//! (`composer2_winds`, `composer2_strings`, `composer2_chords`): a part from FIGHT! to the K.O. in time order, plain playing at first
+//! (`composer2_winds`, `composer2_strings`, `composer2_chords`, `composer2_struck`): a part from FIGHT! to the K.O. in time order, plain playing at first
 //! and showy playing that never takes over, every note inside the level window and reached by the player, and a
 //! whole soundtrack.
 
@@ -8,7 +8,7 @@ use bf_content::composer2::idiom::sheet;
 use bf_core::fightfile::FightFile;
 use bf_core::recording::Recording;
 use bf_core::show::Show;
-use bf_sound::music::player::{REACH, loudest, sounded};
+use bf_sound::music::player::{REACH, loudest, part_note};
 use bf_sound::music::written::NoteKind;
 
 /// A Composed fight of `name` against `foe` (a written fighter too), and its first fight with a K.O. (seeds 1 to
@@ -96,16 +96,19 @@ pub fn written_fight_holds(name: &str, foe: &str) {
         .iter()
         .filter(|n| n.t < t0 + third && n.kind != NoteKind::Heavy && n.showy);
     assert_eq!(early.count(), 0, "{name}: showy playing in the first third");
-    // and it opens up without taking over: some of the last third's notes, at most 35% of them
+    // and it opens up without taking over: some of the last third's notes, at most 35% of them (a fight over in a
+    // dozen bars has no room for the ramp: the bass drum wins its even fights that fast)
     let late: Vec<_> = notes.iter().filter(|n| n.t >= t0 + 2.0 * third).collect();
     let shown = late.iter().filter(|n| n.showy).count();
     assert!(
-        shown > 0 && shown as f64 <= 0.35 * late.len() as f64,
+        (shown > 0 || bars < 14.0) && shown as f64 <= 0.35 * late.len() as f64,
         "{name}: {shown} showy notes of {} in the last third",
         late.len()
     );
-    // the level window, and the player reaches every note's level
-    let pp = &build.ctx.cfg[show.names.iter().position(|n| n == name).unwrap()].pp;
+    // the level window, and the player reaches every note's level (a drum's strokes keep the levels its voice
+    // gives them: they only have to sound)
+    let sound = &*build.sounds[show.names.iter().position(|n| n == name).unwrap()];
+    let own = w.parts[name].own_levels;
     let most = 10f64.powf(REACH / 20.0);
     for n in notes.iter().chain(&w.parts[name].solo) {
         // (one note of a chord sits further under: the chord as a whole is at a backing note's level)
@@ -115,10 +118,10 @@ pub fn written_fight_holds(name: &str, foe: &str) {
             -5.0
         };
         assert!((floor..=3.0).contains(&n.db), "{name}: {} dB at {}", n.db, n.t);
-        let (x, f) =
-            sounded(&build.ctx, pp, &n.play, n.cap).unwrap_or_else(|e| panic!("{name}: the note at {}: {e}", n.t));
+        let (x, f) = part_note(&build.ctx, sound, &n.play, n.cap, n.t, own)
+            .unwrap_or_else(|e| panic!("{name}: the note at {}: {e}", n.t));
         assert!(
-            loudest(&x, n.play.dur) > 0.0 && f < most && f > 1.0 / most,
+            loudest(&x, n.play.dur) > 0.0 && (own || f < most && f > 1.0 / most),
             "{name}: {f} at {} ({:?})",
             n.t,
             n.play
@@ -158,9 +161,10 @@ pub fn written_fight_holds(name: &str, foe: &str) {
             "{name}: {whole} of {groups} chords have two notes or more"
         );
     }
-    // the winner plays the solo
+    // the winner plays the solo (the kit its own, not a written one)
     let win = &show.names[show.win];
-    assert!(!w.parts[win].solo.is_empty(), "{win} won and has no solo");
+    let writes_solo = sheet(win).and_then(|i| i.kit()).is_none_or(|kit| kit.solo);
+    assert_eq!(!w.parts[win].solo.is_empty(), writes_solo, "{win} won: its solo");
     // the soundtrack is whole, and the fighter is heard on its bus
     let st = build.master(&build.score().unwrap_or_else(|e| panic!("{name}: {e}")));
     assert!(

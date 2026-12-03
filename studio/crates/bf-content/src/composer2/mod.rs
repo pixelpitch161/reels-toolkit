@@ -110,7 +110,9 @@ pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) 
             .map_err(|e| ContentError::Sound(format!("the middle section: {e}")))?;
     }
     let (win, t_solo) = (ctx.show.win, ctx.show.t_solo);
-    let (made, band_bass): (Vec<(usize, WrittenPart, ComposedPart)>, Vec<bool>) = {
+    // (each written fighter's side, its part and, for a pitched one, its line)
+    type Made = Vec<(usize, WrittenPart, Option<ComposedPart>)>;
+    let (made, band_bass): (Made, Vec<bool>) = {
         // what a fighter the composer does not write will sound: its composed line, if it is a pitched one
         let line_of = |k: usize| {
             let part = ctx
@@ -131,7 +133,9 @@ pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) 
             people: [personality(&names[0]), personality(&names[1])],
             lines,
             bass: (0..2)
-                .find(|&k| sheets[k].is_some() && ff.music.roles.get(&names[k]).map(String::as_str) == Some("bass")),
+                .find(|&k| sheets[k].is_some() && ff.music.roles.get(&names[k]).map(String::as_str) == Some("bass"))
+                // (a drum plays its groove, whatever its role)
+                .filter(|&k| sheets[k].is_some_and(|s| s.kit().is_none())),
             lean: composed_parts::style_of(ff.music.melody_style.as_deref()),
             seed: ff.music.music_seed,
             busy: [0, 1].map(|k| ff.music.tuning.get(&names[k]).map_or(0, |t| t.busy)),
@@ -159,7 +163,8 @@ pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) 
                 showy: ff.music.tuning.get(&names[k]).map_or(0, |t| t.showy),
             };
             let notes = performer::perform(&parts[k], k, &map, &plan, sheet, guide, &clock, take);
-            let solo = if k == win {
+            // (the kit keeps its own victory solo)
+            let solo = if k == win && sheet.kit().is_none_or(|kit| kit.solo) {
                 let bar = round_half_even(t_solo / grid.bar) as i64;
                 let room = ((grid.t_reassemble - t_solo) / grid.bar).floor() as usize;
                 let bars = room
@@ -175,7 +180,14 @@ pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) 
                 per_bar: PER_BAR,
                 solo: Vec::new(),
             };
-            made.push((k, WrittenPart { notes, solo }, line));
+            let part = WrittenPart {
+                notes,
+                solo,
+                // a drum's strokes keep the balance its voice has
+                own_levels: sheet.kit().is_some(),
+            };
+            // (a drum's part is no line: what reads the fighter's line keeps the one the build composed)
+            made.push((k, part, sheet.kit().is_none().then_some(line)));
         }
         (made, band_bass)
     };
@@ -194,7 +206,9 @@ pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) 
     written.kicks.sort_by(f64::total_cmp);
     for (k, part, line) in made {
         written.parts.insert(names[k].clone(), part);
-        ctx.composed.insert(names[k].clone(), line);
+        if let Some(line) = line {
+            ctx.composed.insert(names[k].clone(), line);
+        }
     }
     ctx.written = Some(written);
     Ok(())

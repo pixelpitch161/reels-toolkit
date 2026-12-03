@@ -214,10 +214,13 @@ impl Sound for TimpaniSound {
         let ev = &ctx.rec.events;
         let t_ko = ctx.show.t_ko + 0.01;
         let beat = ctx.show.grid.beat;
+        // written by the composer: its part plays the booms; the interval hit, PEDAL SLIDE, the squeeze and FULL
+        // SET stay
+        let written = ctx.writes(self.name(ctx));
         // every boom: that kettle's note, louder for the low kettle
         let mut last_tq = None;
         for b in state::booms(ev, k) {
-            if b.t > t_ko {
+            if b.t > t_ko || written {
                 break;
             }
             let tq = ctx.q16(b.t);
@@ -316,6 +319,10 @@ impl Sound for TimpaniSound {
     }
 
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // written by the composer: the player plays the solo
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

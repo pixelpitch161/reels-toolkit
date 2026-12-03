@@ -55,6 +55,10 @@ pub struct WrittenNote {
 pub struct WrittenPart {
     pub notes: Vec<WrittenNote>,
     pub solo: Vec<WrittenNote>,
+    /// The notes keep the levels the voice gives them (a drum: a ghost note is quiet because it is struck softly,
+    /// a cymbal sits where the kit has it), so the player does not bring each to the plain note's level; a note's
+    /// `db` is then over or under the level it has by itself.
+    pub own_levels: bool,
 }
 
 /// The written score of a fight.

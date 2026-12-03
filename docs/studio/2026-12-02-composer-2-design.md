@@ -628,6 +628,48 @@ intro for the band is way louder than the fighters."
 
 Checked by measurement and by the tests; nothing here was heard.
 
+## Calls made in stage 5, the struck and the electronic fighters (Claude's, for Aedan to check)
+
+- **An instrument sounds like itself.** After Aedan's note on the organ and the piano, every sheet of this stage
+  sets aside the ways of playing that turn the instrument into something else, each with its reason in the sheet
+  (`aside`): a marimba bowed or struck with the shaft, a snare with its snares off or under a felt mallet, a bass
+  drum under a kick beater or a rimshot, a timpani's harmonic. What is left is what a player of that instrument
+  does all night.
+- **A drum has no tune, so it gets a groove and phrases of strokes** (`Backing::Groove`, `Kit`). Under the other
+  fighter's tune DRUMS, SNARE DRUM and BASS DRUM play a written groove that grows with the fight: three levels
+  each, the kit from kick and cross-stick to kick, snare, hats and a ghost note. On its own turn a drum plays the
+  style's rhythm bent onto its hits, as a tune is: the beats on the kit's beat pieces (kick on one and three, snare
+  on two and four), the notes between on the toms, down the toms in a phrase's last bar. The bass drum is tuned to
+  the bar's chord root, where it plays today.
+- **A drum's strokes keep the loudness its voice gives them** (`WrittenPart::own_levels`). The player levels every
+  other fighter's notes to one loudness; a ghost note levelled up is no ghost, and the kit's cymbal levels are
+  Aedan's. A stroke is as hard as it is written, a hit of the fighter's strikes it harder, and the written levels
+  only add the backing drop and the hits' pushes.
+- **A heavy hit on a drum**: the kit's is a rimshot on the snare whatever piece the note fell on, the snare drum's a
+  rimshot, the bass drum's its BOOM (a full stroke), the timpani's a wooden mallet, the marimba's an octave with a
+  roll.
+- **Flams and drags start early.** Their grace strokes come before the beat, so the main stroke lands on it.
+- **Mallets change with the fight**: soft yarn to hard yarn on the marimba, soft felt to hard felt on the timpani,
+  brushes on the snare's early phrases and the cross-stick under its early grooves.
+- **MARIMBA** backs with chords and rolls its long notes; **TIMPANI** takes the bass line under the other fighter
+  and bends a phrase's ends with the pedal.
+- **SYNTH** backs with an arpeggio of the bar's chord (`Backing::Arp`): six notes a bar early, eighths in the
+  middle, sixteenths late, never a note that grinds against the tune. Its written notes carry the waveform of its
+  cables' level, as its arp's notes always did (a sine, then a square, then a saw: `Sound::written_note`). Its hits
+  are read from the plugs: the volts land on nearly every sixteenth and tell the tune nothing. SAWTOOTH stays the
+  synth's own for the four beats its arms lash (the sweep and a supersaw stab on every cut, as in 1.10.0, where the
+  pulses stop for it too): the written part rests there. Measured first with the cuts handed to the written part,
+  SAWTOOTH stood 9 dB lower over the synth's ordinary playing than in 1.10.0.
+- **TURNTABLES** plays stabs: a written note is the decks' short organ stab however long it is written, three of
+  them as a chord under the other fighter's tune. The scratches stay as they are, and the record under the needle
+  is pressed in the fight's key under Composed (it was F minor in every fight).
+- **What stays beside the written part**: every special-move sound and effect. The marimba's FIVE OCTAVES, TREMOLO
+  roll, DEAD STROKE and the landing's knock; the timpani's interval hit, PEDAL SLIDE, squeeze and FULL SET; the
+  kit's DRUM ROLL, CRASH CYMBAL and DOUBLE KICK; the snare's RIMSHOT and BUZZ ROLL, and under FLAM every written
+  stroke has its grace tap; the bass drum's BOOMs, DRUM ROLL, HEARTBEAT and the cannons; the synth's clicks, wave
+  and three moves; the decks' scratches and three moves. DRUMS keeps its own victory solo.
+- **Every fighter but the TARGET DUMMY now has a sheet.**
+
 ## Left to the builder
 
 - The score's types, the names of the pieces, and which crate each lives in.
