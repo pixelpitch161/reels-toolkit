@@ -514,6 +514,29 @@ written parts left bare.
   cornet against the flugelhorn was left 1.3 dB over its place.
 - Each of the five was checked on one simulated fight against the rules of the pilot. Nothing here was heard.
 
+## The winds' own sounds follow the key (2026-12-03)
+
+After the bagpipes and the viola, every wind fighter's own sounds were read for notes fixed in its first episode's
+key. Under Composed they now follow the fight's key; Classic keeps every note.
+
+- FLUTE (written in E minor): its title run, FLUTTER TONGUE, PICCOLO's top note and shriek, the broken run when it
+  falls apart, the stinger, the run home.
+- CLARINET (D minor): its title blast, RHAPSODY, CLARION, the falling note, the stinger, the run home. They move
+  upward, since they start on its lowest note.
+- TROMBONE (E minor): PEDAL TONE and its stomp, POWER SLIDE, the falling wail, the stinger, the run home. SAD
+  TROMBONE keeps its semitone steps and ends on the fight's key note.
+- OBOE: its tuning A stays an A in every key that has one, and takes the scale's note beside it in the others (an A
+  held against A flat is in no key). Its stinger's D and its reed crow the same way; its D minor run home takes the
+  fight's steps.
+- TRUMPET's high C and its shake, and the HORN's falling wail, stay where they are in every key that has the note,
+  else take the note beside it.
+- A fight file's own title hits are left as written.
+- Left alone: the clatter of pieces when a fighter falls apart (struck metal with no clear note), the clarinet's
+  SQUEAK, and every sound that already read the chord or the key.
+- The plucked strings, keys, bars, SYNTH and TURNTABLES have the same kind of fixed notes; each is fixed as its
+  stage converts it.
+
+
 ## Left to the builder
 
 - The score's types, the names of the pieces, and which crate each lives in.

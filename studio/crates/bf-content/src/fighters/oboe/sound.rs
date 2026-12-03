@@ -35,6 +35,14 @@ use bf_sound::voice::real::{self, RealNotes};
 
 use super::voice::{REWORK, double_reed};
 
+use crate::fighters::shared::keyed::{HARMONIC_MINOR, keyed, on_scale};
+
+/// The oboe's tuning A in the fight of `ctx`: A4 in every key that has an A, the scale's note next to it in the
+/// others under the Composed arrangement (an A held against A flat is in no key).
+fn a4(ctx: &MusicCtx) -> f64 {
+    f64::from(on_scale(ctx, 69))
+}
+
 /// The name the part's errors carry.
 const H: &str = "OBOE";
 
@@ -188,7 +196,7 @@ impl OboeSound {
                 // the tuning A with every beam
                 let tq = ctx.q16(t);
                 let own = written(tq)?;
-                let (m, soft) = own.map_or((A4, 1.0), |m| (f64::from(m), ctx.soften(name, m)));
+                let (m, soft) = own.map_or((a4(ctx), 1.0), |m| (f64::from(m), ctx.soften(name, m)));
                 let (sig, g, lead) = self.note(ctx, m, 0.75 * beat, 0.95, t)?;
                 mix.note(&bus, &Sig::Mono(sig), tq, 0.48 * g * soft, 0.22, one);
                 if lead > 0.04 {
@@ -196,7 +204,7 @@ impl OboeSound {
                     let (high, soft) = match own {
                         Some(m) if m + 12 > top => (f64::from(m - 12), 1.0),
                         Some(m) => (f64::from(m + 12), ctx.soften(name, m + 12)),
-                        None => (A4 + 12.0, 1.0),
+                        None => (a4(ctx) + 12.0, 1.0),
                     };
                     let high = self.note(ctx, high, 0.75 * beat, 0.6, t)?.0;
                     mix.note(&bus, &Sig::Mono(high), tq, 0.14 * g * soft, 0.25, one);
@@ -206,7 +214,7 @@ impl OboeSound {
                 let tq = ctx.q16(t);
                 // Composed: the line's note on the ring's own 16th, and the twin a quarter-tone flat an octave under it
                 let own = written(tq + s16)?;
-                let (m, twin, soft) = own.map_or((A4 + 12.0, A4 - 0.5, 1.0), |m| {
+                let (m, twin, soft) = own.map_or((a4(ctx) + 12.0, a4(ctx) - 0.5, 1.0), |m| {
                     (f64::from(m), f64::from(m) - 12.5, ctx.soften(name, m))
                 });
                 if !composer {
@@ -240,13 +248,13 @@ impl OboeSound {
                 // ENDLESS NOTE: the A held for a bar (circular breathing)
                 let tq = ctx.q16(t);
                 let dur = event_number(H, e, 3)? - t;
-                let (sig, g, _) = self.note(ctx, A4, dur, 1.0, t)?;
+                let (sig, g, _) = self.note(ctx, a4(ctx), dur, 1.0, t)?;
                 mix.place(&bus, &Sig::Mono(ramp(&sig, 0.85, 1.1)), tq, 0.46 * g, 0.2);
-                let under = self.note(ctx, A4 - 12.0, dur, 0.7, t)?.0;
+                let under = self.note(ctx, a4(ctx) - 12.0, dur, 0.7, t)?.0;
                 mix.place(&bus, &Sig::Mono(under), tq, 0.14 * g, 0.2);
             } else if mine(e, "snip_open")? {
                 // DOUBLE REED: a reed crow as the blades open
-                let crow = gliss(&self.played(ctx, 86.0, 0.12, 1.0)?, 3.0, 0.06)?;
+                let crow = gliss(&self.played(ctx, f64::from(on_scale(ctx, 86)), 0.12, 1.0)?, 3.0, 0.06)?;
                 mix.place(&bus, &Sig::Mono(crow), ctx.q16(t), 0.22, 0.25);
             } else if mine(e, "snip")? {
                 let landed = event_int(H, e, 3)? != 0;
@@ -266,8 +274,8 @@ impl OboeSound {
                 // ILL WIND: a bent, beating A
                 let tq = ctx.q16(t);
                 let dur = 2.0 * beat;
-                let y = bend(&self.played(ctx, A4 + 12.0, dur, 1.0)?, -1.5, 0.05, dur)?;
-                let y2 = bend(&self.played(ctx, A4 + 11.5, dur, 0.8)?, -1.8, 0.05, dur)?;
+                let y = bend(&self.played(ctx, a4(ctx) + 12.0, dur, 1.0)?, -1.5, 0.05, dur)?;
+                let y2 = bend(&self.played(ctx, a4(ctx) + 11.5, dur, 0.8)?, -1.8, 0.05, dur)?;
                 if y.len() != y2.len() {
                     return Err(MusicError::new(H, "the two bent notes of ILL WIND differ in length"));
                 }
@@ -324,7 +332,7 @@ impl Sound for OboeSound {
                 (Some(&a), Some(&b)) => (f64::from(a), f64::from(b)),
                 _ => return Err(MusicError::new(H, "the title hits are an empty list")),
             },
-            None => (A4, A4 + 12.0),
+            None => (a4(ctx), a4(ctx) + 12.0),
         };
         let a_hold = 1.6 * ctx.show.grid.beat;
         mix.place(
@@ -359,7 +367,7 @@ impl Sound for OboeSound {
     /// A falling, sour A, keys clattering.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let t_hs = ctx.show.t_hs;
-        let x = self.played(ctx, A4, 1.0, 1.0)?;
+        let x = self.played(ctx, a4(ctx), 1.0, 1.0)?;
         let fall = ramp(&bend(&x, -8.0, 0.05, 1.0)?, 1.0, 0.4);
         mix.place(&self.bus(ctx), &Sig::Mono(fall), t_hs, 0.40, 0.0);
         for (j, m) in [86.0, 81.0, 91.0, 77.0, 84.0].into_iter().enumerate() {
@@ -374,14 +382,14 @@ impl Sound for OboeSound {
         let _ = ctx;
         mix.place(
             "solo",
-            &Sig::Mono(self.played(ctx, A4, 0.9, 1.0)?.to_vec()),
+            &Sig::Mono(self.played(ctx, a4(ctx), 0.9, 1.0)?.to_vec()),
             tw,
             0.45,
             0.0,
         );
         mix.place(
             "solo",
-            &Sig::Mono(self.played(ctx, A4 + 5.0, 0.9, 0.9)?.to_vec()),
+            &Sig::Mono(self.played(ctx, f64::from(on_scale(ctx, 74)), 0.9, 0.9)?.to_vec()),
             tw,
             0.30,
             0.0,
@@ -409,7 +417,8 @@ impl Sound for OboeSound {
     fn reassemble(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let bus = self.bus(ctx);
         let grid = &ctx.show.grid;
-        let run = [62.0, 65.0, 69.0, 74.0, 77.0, 81.0];
+        // its episode's D minor run, on the same steps of the fight's key
+        let run = [62, 65, 69, 74, 77, 81].map(|m| f64::from(keyed(ctx, 2, &HARMONIC_MINOR, false, m)));
         for (j, m) in run.into_iter().enumerate() {
             let tj = ctx.q16(grid.t_reassemble + (grid.t_glide - grid.t_reassemble) * j as f64 / run.len() as f64);
             mix.place(

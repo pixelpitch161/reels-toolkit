@@ -25,6 +25,14 @@ use bf_sound::synth::{self, FILTER_O, THUD_SEED, clip, noise};
 use bf_sound::traits::{Bed, Played, Sound};
 use bf_sound::voice::engine2::play::{Bend, Play, Swell, Technique, Vibrato};
 
+use crate::fighters::shared::keyed::{HARMONIC_MINOR, keyed};
+
+/// A note of the flute's own sounds (its title run, FLUTTER TONGUE, PICCOLO, its endings), which its episode wrote
+/// in E minor: the same step of the fight's key under the Composed arrangement.
+fn own(ctx: &MusicCtx, m: i32) -> i32 {
+    keyed(ctx, 4, &HARMONIC_MINOR, false, m)
+}
+
 /// The name the part's errors carry.
 const H: &str = "FLUTE";
 
@@ -238,6 +246,9 @@ impl FluteSound {
     /// # Errors
     /// `dur` is not a length; as [`MusicCtx::note`].
     pub fn shrieked(&self, ctx: &MusicCtx, dur: f64) -> Samples {
+        // its E7 on the same step of the fight's key, an octave down where that is over the flute's top
+        let top = own(ctx, 100);
+        let top = if top > 100 { top - 12 } else { top };
         let own = shriek(dur, SHRIEK_F0)?;
         if ctx.engine2_of("FLUTE").is_none() {
             return Ok(own);
@@ -259,7 +270,7 @@ impl FluteSound {
                 to: 0.2,
                 over: dur,
             }),
-            ..Play::plain(100.0, round_nd(dur, 3), 1.0)
+            ..Play::plain(f64::from(top), round_nd(dur, 3), 1.0)
         };
         let x = ctx.note_played("FLUTE", &play, round_nd(dur + 0.18, 2))?;
         let rms = |v: &[f64]| (v.iter().map(|a| a * a).sum::<f64>() / v.len().max(1) as f64).sqrt();
@@ -483,7 +494,7 @@ impl FluteSound {
                 let is = |name: &str| event_is_str(H, e, 3, name);
                 if is(&cfg.unlock1.name)? {
                     // FLUTTER TONGUE
-                    let x = self.fluttered(ctx, 88, 0.5, 0.9, 26.0)?;
+                    let x = self.fluttered(ctx, own(ctx, 88), 0.5, 0.9, 26.0)?;
                     mix.place(&bus, &Sig::Mono(x), tq, 0.20, -0.2);
                 } else if is(&cfg.unlock2.name)? {
                     // SNAKE DANCE: a rattle of hisses as the cobras leave.
@@ -495,7 +506,7 @@ impl FluteSound {
                 } else if is(&cfg.low.name)? {
                     // PICCOLO: the highest note, a piercing shriek on E7.
                     mix.place(&bus, &Sig::Mono(self.shrieked(ctx, 1.7)?), tq, 0.13, -0.2);
-                    let top = self.tone(ctx, &self.flute(ctx, 93, 0.9, 1.0)?, t, 2.0)?.0;
+                    let top = self.tone(ctx, &self.flute(ctx, own(ctx, 93), 0.9, 1.0)?, t, 2.0)?.0;
                     mix.place(&bus, &Sig::Mono(top), tq, 0.16, 0.0);
                 }
             }
@@ -534,12 +545,11 @@ impl Sound for FluteSound {
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
         let bus = self.bus(ctx);
         let s16 = ctx.show.grid.s16;
-        let hits = ctx
-            .ff
-            .music
-            .title_hits
-            .get(self.name(ctx))
-            .map_or(&TITLE_HITS[..], Vec::as_slice);
+        // the fight file's hits are its own; the episode's are moved to the fight's key
+        let hits: Vec<i32> = match ctx.ff.music.title_hits.get(self.name(ctx)) {
+            Some(hits) => hits.clone(),
+            None => TITLE_HITS.map(|m| own(ctx, m)).to_vec(),
+        };
         for (j, &m) in hits.iter().enumerate() {
             let x = self.flute(ctx, m, 0.06, 1.0)?;
             mix.place(&bus, &Sig::Mono(x), t + j as f64 * s16 / 2.0, 0.30, -0.15);
@@ -597,7 +607,7 @@ impl Sound for FluteSound {
         let bus = self.bus(ctx);
         let t_hs = ctx.show.t_hs;
         for (j, m) in [93, 89, 84, 80, 77, 74].into_iter().enumerate() {
-            let x = self.flute(ctx, m, 0.08, 0.8)?;
+            let x = self.flute(ctx, own(ctx, m), 0.08, 0.8)?;
             let at = t_hs + 0.09 * j as f64;
             mix.place(&bus, &Sig::Mono(x), at, 0.20, (j as f64 - 2.5) / 6.0);
             mix.place(&bus, &Sig::Mono(breath(0.08, 40 + j as u64)?), at, 0.06, 0.0);
@@ -608,7 +618,7 @@ impl Sound for FluteSound {
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
         let s16 = ctx.show.grid.s16;
         for (j, m) in [76, 79, 83, 88].into_iter().enumerate() {
-            let x = self.flute(ctx, m, if j < 3 { 0.12 } else { 0.8 }, 1.0)?;
+            let x = self.flute(ctx, own(ctx, m), if j < 3 { 0.12 } else { 0.8 }, 1.0)?;
             mix.place("solo", &Sig::Mono(x), tw + j as f64 * s16 / 2.0, 0.30, 0.0);
         }
         Ok(())
@@ -637,7 +647,7 @@ impl Sound for FluteSound {
         let grid = &ctx.show.grid;
         for (j, m) in [76, 79, 83, 84, 88, 91].into_iter().enumerate() {
             let tj = ctx.q16(grid.t_reassemble + (grid.t_glide - grid.t_reassemble) * j as f64 / 6.0);
-            let x = self.flute(ctx, m, 0.08, 0.7)?;
+            let x = self.flute(ctx, own(ctx, m), 0.08, 0.7)?;
             mix.place(&bus, &Sig::Mono(x), tj, 0.16, 0.0);
         }
         Ok(())

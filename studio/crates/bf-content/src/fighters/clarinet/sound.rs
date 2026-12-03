@@ -30,6 +30,15 @@ use bf_sound::voice::real::{self, RealNotes};
 
 use super::voice::{BOEHM, GOODMAN, REWORK, Tone, reed};
 
+use crate::fighters::shared::keyed::{HARMONIC_MINOR, keyed};
+
+/// A note of the clarinet's own sounds (its title blast, RHAPSODY, CLARION, its endings), which its episode wrote
+/// in D minor: the same step of the fight's key under the Composed arrangement, moved upward, since they start on
+/// the clarinet's lowest note.
+fn own(ctx: &MusicCtx, m: i32) -> i32 {
+    keyed(ctx, 2, &HARMONIC_MINOR, true, m)
+}
+
 /// The name the part's errors carry.
 const H: &str = "CLARINET";
 
@@ -223,7 +232,7 @@ impl ClarinetSound {
             };
             if kind == 1 {
                 // RHAPSODY: five rising notes gliding up the registers
-                let m = [50, 57, 62, 69, 74][rh_n.min(4)];
+                let m = own(ctx, [50, 57, 62, 69, 74][rh_n.min(4)]);
                 rh_n += 1;
                 let (sig, g, _) = self.note(ctx, f64::from(m), 0.22, 1.0, t)?;
                 mix.place(&bus, &Sig::Mono(gliss(&sig, 5.0, 0.07)?), tq, 0.46 * g, -0.2);
@@ -325,8 +334,8 @@ impl ClarinetSound {
                     mix.place(&bus, &Sig::Mono(squeal), tq, 0.34, -0.2);
                 } else if is(&cfg.unlock2.name)? {
                     // CLARION: a rip up a twelfth into the clarion register
-                    for (j, m) in [57.0, 62.0, 69.0, 76.0].into_iter().enumerate() {
-                        let sig = self.note(ctx, m, 0.09, 0.9, t)?.0;
+                    for (j, m) in [57, 62, 69, 76].into_iter().enumerate() {
+                        let sig = self.note(ctx, f64::from(own(ctx, m)), 0.09, 0.9, t)?.0;
                         mix.place(&bus, &Sig::Mono(sig), tq + j as f64 * 0.035, 0.30, -0.2);
                     }
                 } else if is(&cfg.low.name)? {
@@ -372,12 +381,11 @@ impl Sound for ClarinetSound {
     /// A glissando blast up through the registers (the fight file's title hits).
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
         let bus = self.bus(ctx);
-        let hits = ctx
-            .ff
-            .music
-            .title_hits
-            .get(self.name(ctx))
-            .map_or(&TITLE_HITS[..], Vec::as_slice);
+        // the fight file's hits are its own; the episode's are moved to the fight's key
+        let hits: Vec<i32> = match ctx.ff.music.title_hits.get(self.name(ctx)) {
+            Some(hits) => hits.clone(),
+            None => TITLE_HITS.map(|m| own(ctx, m)).to_vec(),
+        };
         for (j, &m) in hits.iter().enumerate() {
             let x = self.played(
                 ctx,
@@ -400,7 +408,7 @@ impl Sound for ClarinetSound {
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let bus = self.bus(ctx);
         let t_hs = ctx.show.t_hs;
-        let x = self.played(ctx, 62.0, 1.0, 1.0, Reed::Boehm)?;
+        let x = self.played(ctx, f64::from(own(ctx, 62)), 1.0, 1.0, Reed::Boehm)?;
         // M.bend(x, -8.0, 0.05, 1.0) * np.linspace(1, 0.4, len(x))
         let fall: Vec<f64> = bend(&x, -8.0, 0.05, 1.0)?
             .iter()
@@ -425,8 +433,8 @@ impl Sound for ClarinetSound {
 
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
         let _ = ctx;
-        for (j, m) in [50.0, 53.0, 57.0, 62.0].into_iter().enumerate() {
-            let x = self.played(ctx, m, 0.9 - 0.06 * j as f64, 1.0, Reed::Boehm)?;
+        for (j, m) in [50, 53, 57, 62].into_iter().enumerate() {
+            let x = self.played(ctx, f64::from(own(ctx, m)), 0.9 - 0.06 * j as f64, 1.0, Reed::Boehm)?;
             mix.place("solo", &Sig::Mono(x.to_vec()), tw + j as f64 * 0.03, 0.30, 0.0);
         }
         Ok(())
@@ -453,10 +461,10 @@ impl Sound for ClarinetSound {
     fn reassemble(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let bus = self.bus(ctx);
         let grid = &ctx.show.grid;
-        let run = [62.0, 65.0, 69.0, 74.0, 77.0, 81.0];
+        let run = [50, 53, 57, 62, 65, 69].map(|m| f64::from(own(ctx, m)));
         for (j, m) in run.into_iter().enumerate() {
             let tj = ctx.q16(grid.t_reassemble + (grid.t_glide - grid.t_reassemble) * j as f64 / run.len() as f64);
-            let x = self.played(ctx, m - 12.0, 0.12, 0.7, Reed::Boehm)?;
+            let x = self.played(ctx, m, 0.12, 0.7, Reed::Boehm)?;
             mix.place(&bus, &Sig::Mono(x.to_vec()), tj, 0.22, 0.0);
         }
         Ok(())

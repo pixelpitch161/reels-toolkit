@@ -29,6 +29,8 @@ use bf_sound::voice::engine2::play::{Mute, Play};
 
 use crate::fighters::shared::hash::h01;
 
+use crate::fighters::shared::keyed::on_scale;
+
 /// The name the part's errors carry.
 const H: &str = "HORN";
 
@@ -529,7 +531,7 @@ impl Sound for HornSound {
     /// A falling wail over clattering tubing.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let t_hs = ctx.show.t_hs;
-        let x = self.horn(ctx, 69, 0.9, 1.0, Some(1.3))?;
+        let x = self.horn(ctx, on_scale(ctx, 69), 0.9, 1.0, Some(1.3))?;
         let x = gliss(&x, -12.0, 0.9)?;
         // * np.linspace(1, 0.3, len(x))
         let n = x.len();

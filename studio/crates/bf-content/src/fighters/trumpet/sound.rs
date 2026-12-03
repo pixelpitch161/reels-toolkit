@@ -28,6 +28,8 @@ use bf_sound::traits::{Bed, Played, Sound};
 
 use crate::fighters::shared::hash::h01;
 
+use crate::fighters::shared::keyed::on_scale;
+
 /// The name the part's errors carry.
 const H: &str = "TRUMPET";
 
@@ -438,19 +440,19 @@ impl Sound for TrumpetSound {
                 } else if is(&cfg.low.name)? {
                     // HIGH C: the charge, the high C swelling open
                     let tc = grid.beat;
-                    let x = Self::swell(&self.tpt(ctx, 84, tc * 0.95, 0.8, Some(tc + 0.1))?, tc);
+                    let x = Self::swell(&self.tpt(ctx, on_scale(ctx, 84), tc * 0.95, 0.8, Some(tc + 0.1))?, tc);
                     mix.place(&bus, &Sig::Mono(self.tone(ctx, &x, t, 1.2)?), tq, 0.26, pan);
                 }
             } else if e.kind == "beam" && event_is(H, e, 2, k)? {
                 // HIGH C fires: the scream with a shake, and the boom
                 let tq = ctx.q16(t);
                 let dur = 1.4;
-                let x = self.tpt(ctx, 84, dur, 1.0, Some(dur + 0.3))?;
+                let x = self.tpt(ctx, on_scale(ctx, 84), dur, 1.0, Some(dur + 0.3))?;
                 mix.place(&bus, &Sig::Mono(self.tone(ctx, &x, t, 1.5)?), tq, 0.32, pan);
                 let mut j = 0;
                 while f64::from(j) * s16 / 2.0 < dur {
                     if j % 2 != 0 {
-                        let x = self.tpt(ctx, 87, 0.05, 0.7, None)?;
+                        let x = self.tpt(ctx, on_scale(ctx, on_scale(ctx, 84) + 3), 0.05, 0.7, None)?;
                         let gain = 0.10 * py_min(1.0, f64::from(j) / 6.0);
                         mix.place(&bus, &Sig::Mono(x), tq + f64::from(j) * s16 / 2.0, gain, pan);
                     }

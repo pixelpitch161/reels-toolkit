@@ -48,6 +48,34 @@ pub fn keyed(ctx: &MusicCtx, home_pc: i32, home: &[i32], up: bool, m: i32) -> i3
     }
 }
 
+/// How far [`keyed`] moves the notes of the key of `home_pc` for the fight of `ctx`, in semitones: for a figure
+/// that must keep its own steps (a slide down by semitones) and still end on the fight's key note.
+pub fn shift(ctx: &MusicCtx, home_pc: i32, up: bool) -> i32 {
+    if !ctx.composed_on() {
+        return 0;
+    }
+    let by = (ctx.harmony.key_pc - home_pc).rem_euclid(12);
+    if up || by < 6 { by } else { by - 12 }
+}
+
+/// The note `m` where the fight's scale has it under the Composed arrangement, else the scale's note next to it
+/// (the one under it first): for a fighter's one famous note (the oboe's tuning A, the trumpet's high C), which
+/// stays where it is in every key that has it.
+pub fn on_scale(ctx: &MusicCtx, m: i32) -> i32 {
+    if !ctx.composed_on() {
+        return m;
+    }
+    let h = &ctx.harmony;
+    let on = |m: i32| h.scale.iter().any(|s| (h.key_pc + s - m).rem_euclid(12) == 0);
+    if on(m) {
+        m
+    } else if on(m - 1) {
+        m - 1
+    } else {
+        m + 1
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
