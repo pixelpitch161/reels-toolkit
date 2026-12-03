@@ -1,7 +1,7 @@
 //! The dev command of Composer 2: what the composer wrote for a recorded fight, and how level its notes are.
 //!
 //! ```text
-//! cargo run --release -p bf-harness --example written_report -- <fight.toml> <fight.bfrec> [--bars] [--notes | --all]
+//! cargo run --release -p bf-harness --example written_report -- <fight.toml> <fight.bfrec> [--bars] [--notes | --all] [--master]
 //! ```
 //!
 //! For each written fighter: its notes by kind, the ways they are played (techniques, mutes, slurs, bends), the
@@ -34,10 +34,11 @@ fn name(m: f64) -> String {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (Some(fight), Some(rec)) = (args.first(), args.get(1)) else {
-        eprintln!("written_report <fight.toml> <fight.bfrec> [--bars] [--notes | --all]");
+        eprintln!("written_report <fight.toml> <fight.bfrec> [--bars] [--notes | --all] [--master]");
         std::process::exit(1);
     };
     let bars = args.iter().any(|a| a == "--bars");
+    let levels = args.iter().any(|a| a == "--master");
     let each = args.iter().any(|a| a == "--notes" || a == "--all");
     let all = args.iter().any(|a| a == "--all");
     let ff = FightFile::parse(&std::fs::read_to_string(fight).expect("the fight file reads")).expect("it parses");
@@ -283,6 +284,24 @@ fn main() {
                 let chord = ctx.harmony.chords.get(bar as usize).map_or("", String::as_str);
                 println!("  {bar:3} {chord:5} {}", row.join(" "));
             }
+        }
+    }
+    if levels {
+        // how the master set the two fighters against the band: each one's stand over the band before its trim,
+        // what its target gave back for its lows, its trim, and what the hold moved after
+        match build.score().ok().and_then(|mix| build.master_report(&mix)) {
+            Some((_, r)) => {
+                for (k, fighter) in show.names.iter().enumerate() {
+                    println!(
+                        "master {fighter}: over the band {:?} dB, meets {:+.1}, trim {:+.1}, held {:+.1}",
+                        r.over_band[k].map(|o| (o * 10.0).round() / 10.0),
+                        r.meets[k],
+                        r.trims[k],
+                        r.held[k]
+                    );
+                }
+            }
+            None => println!("master: no polish on this fight"),
         }
     }
 }

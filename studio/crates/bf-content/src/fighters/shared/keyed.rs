@@ -11,16 +11,17 @@ use bf_sound::music::MusicCtx;
 pub const HARMONIC_MINOR: [i32; 7] = [0, 2, 3, 5, 7, 8, 11];
 
 /// The note `m`, written in the key of pitch class `home_pc` with the scale steps `home`, as a fight in the key of
-/// `key_pc` with the steps `scale` has it: the same step of the fight's scale where both scales have as many steps
-/// and the note is on its own, else the fight's nearest note to the note moved (the one under it first). The move
-/// is the shortest way to the key, or always upward with `up` (for a voice whose episode used its lowest notes).
+/// `key_pc` with the steps `scale` has it: the same step of the fight's scale where both scales have as many steps,
+/// else the fight's nearest note to the note moved (the one under it first). A note off its own scale is only
+/// moved. The move is the shortest way to the key, or always upward with `up` (for a voice whose episode used its
+/// lowest notes).
 pub fn moved(key_pc: i32, scale: &[i32], home_pc: i32, home: &[i32], up: bool, m: i32) -> i32 {
     let by = (key_pc - home_pc).rem_euclid(12);
     let by = if up || by < 6 { by } else { by - 12 };
     let step = home.iter().position(|s| (home_pc + s - m).rem_euclid(12) == 0);
     match step {
         Some(i) if home.len() == scale.len() => m + by + scale[i] - home[i],
-        _ => {
+        Some(_) => {
             let m = m + by;
             let on = |m: i32| scale.iter().any(|s| (key_pc + s - m).rem_euclid(12) == 0);
             if on(m) {
@@ -31,6 +32,8 @@ pub fn moved(key_pc: i32, scale: &[i32], home_pc: i32, home: &[i32], up: bool, m
                 m + 1
             }
         }
+        // a note off its own scale is a passing colour: it keeps its place between the steps
+        None => m + by,
     }
 }
 
@@ -71,7 +74,7 @@ mod tests {
         let penta = [0, 3, 5, 7, 10];
         assert_eq!(moved(0, &penta, 0, &HARMONIC_MINOR, false, 59), 58);
         assert_eq!(moved(0, &penta, 0, &HARMONIC_MINOR, false, 56), 55);
-        // a note off its own scale (C sharp in C minor) is moved and set on the fight's scale
-        assert_eq!(moved(2, &natural, 0, &HARMONIC_MINOR, false, 49), 50);
+        // a note off its own scale (C sharp in C minor) is only moved
+        assert_eq!(moved(2, &natural, 0, &HARMONIC_MINOR, false, 49), 51);
     }
 }

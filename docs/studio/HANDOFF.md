@@ -80,7 +80,10 @@ arrangement, switched on the Music screen:
   `bf-harness/tests/composer2_winds.rs` and `composer2_strings.rs` simulate one fight per converted fighter and hold
   it to the pilot's rules (`tests/written/mod.rs`); a new fighter needs a sheet, the split and a line in its
   family's suite. To find a sound someone heard in a fight, `written_report <toml> <bfrec> --notes` lists every note
-  that is not a plain one with its time and how it is played. A note too short to speak at its strength (a
+  that is not a plain one with its time and how it is played, and `--master` prints how the master set each
+  fighter against the band (its stand before the trim, the trim, what its lows gave back). A fighter's own fixed
+  sounds (a title chord, a stinger, a move's tune) follow the fight's key under Composed through
+  `fighters/shared/keyed.rs`. A note too short to speak at its strength (a
   grace note on a slow reed) is blown harder by the player (`player::sounded`).
   After changing `OVER_BAND`, write the level table again (`ballfight levels fights/dev/bold_<fighter>.toml ...`,
   one per fighter, `--write crates/bf-content/src/levels_table.rs`).

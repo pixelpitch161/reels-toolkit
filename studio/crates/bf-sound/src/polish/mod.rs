@@ -8,8 +8,8 @@
 //!    ([`highs`], M3); the winner's solo bus is treated as the winner's;
 //! 3. each fighter is trimmed to stand [`OVER_BAND`] dB over this fight's band to the ear, less the Band slider's
 //!    [`Plan::band_level`], more its own Volume slider's [`Plan::fighter_levels`] and less half of what its lows
-//!    add on full-range speakers ([`MEET`]), by at most [`TRIM`] dB either way (M1, second layer); the solo bus
-//!    takes the winner's trim;
+//!    add on full-range speakers ([`MEET`]), by at most [`TRIM`] dB up and [`TRIM_DOWN`] down (M1, second layer);
+//!    the solo bus takes the winner's trim;
 //! 4. the room ([`room`], F3): each bus sends by the kind of instrument, and the room lies [`room::UNDER`] LU
 //!    under the dry mix;
 //! 5. the fold onto the loop;
@@ -45,6 +45,10 @@ pub const OVER_BAND: f64 = 3.0;
 /// the low fighter's target, so it stands as far over its opponent on full-range speakers as under it on a phone's.
 pub const MEET: f64 = 0.5;
 pub const TRIM: f64 = 9.0;
+/// The most a render turns a fighter down to reach its place over the band. Turning down brings up no noise, so it
+/// reaches further than [`TRIM`]: a written OCTOBASS stood 14 dB over its band and was left 5 dB over its place by
+/// a 9 dB limit, far over its opponent on full-range speakers (2026-12-03).
+pub const TRIM_DOWN: f64 = 18.0;
 
 /// The shared bus the winner's solo plays on.
 pub const SOLO: &str = "solo";
@@ -256,7 +260,7 @@ pub fn master_detail(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool) -> (
     let mut buses = treated(mix, levels, plan);
     let len = buses.values().map(Vec::len).max().unwrap_or(0);
 
-    // M1: each fighter to OVER_BAND (less the Band slider) over this fight's band, by at most TRIM either way.
+    // M1: each fighter to OVER_BAND (less the Band slider) over this fight's band, by at most TRIM up, TRIM_DOWN down.
     let band = band(&buses, plan);
     let over_band = [0, 1].map(|k| {
         buses
@@ -272,7 +276,7 @@ pub fn master_detail(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool) -> (
     });
     let trims = [0, 1].map(|k| {
         over_band[k].map_or(0.0, |o| {
-            (target + plan.fighter_levels[k] - meets[k] - o).clamp(-TRIM, TRIM)
+            (target + plan.fighter_levels[k] - meets[k] - o).clamp(-TRIM_DOWN, TRIM)
         })
     });
     for (k, &trim) in trims.iter().enumerate() {
@@ -565,6 +569,48 @@ mod tests {
             assert!(report.trims[k].abs() < TRIM, "{report:?}");
             assert!((stands - (OVER_BAND - report.meets[k])).abs() < 1e-9, "{report:?}");
         }
+    }
+
+    /// A fighter far over its band is turned all the way down to its place; one far under it comes up by [`TRIM`]
+    /// at the most.
+    #[test]
+    fn a_fighter_is_turned_down_further_than_it_is_turned_up() {
+        use crate::mix::Sig;
+        let mut mix = Mix::new(4.0);
+        let tone = |hz: f64, g: f64| -> Vec<f64> {
+            (0..3 * 48_000)
+                .map(|i| g * bf_core::dmath::sin(std::f64::consts::TAU * hz * i as f64 / 48_000.0))
+                .collect()
+        };
+        mix.place("loud", &Sig::Mono(tone(900.0, 0.5)), 0.5, 1.0, 0.0);
+        mix.place("faint", &Sig::Mono(tone(700.0, 0.004)), 0.5, 1.0, 0.0);
+        let mut r = bf_core::rng::Generator::new(3);
+        let mut z = vec![0.0; 3 * 48_000];
+        r.fill_normal(0.0, 0.05, &mut z);
+        mix.place("drums", &Sig::Mono(z), 0.5, 1.0, 0.0);
+        let part = |bus: &str| Part {
+            bus: bus.to_string(),
+            saved: None,
+            low: false,
+            piercing: false,
+            space: None,
+        };
+        let plan = Plan {
+            parts: [part("loud"), part("faint")],
+            window: (0.6, 3.4),
+            winner: 0,
+            bass_room: false,
+            band_lows: Vec::new(),
+            band_level: 0.0,
+            fighter_levels: [0.0; 2],
+            band_room: None,
+            band_rigs: Vec::new(),
+        };
+        let report = master(&mix, &Levels::new(), &plan).1;
+        assert!(report.trims[0] < -TRIM && report.trims[0] > -TRIM_DOWN, "{report:?}");
+        let stands = report.over_band[0].unwrap() + report.trims[0];
+        assert!((stands - (OVER_BAND - report.meets[0])).abs() < 1e-9, "{report:?}");
+        assert_eq!(report.trims[1], TRIM, "{report:?}");
     }
 
     /// A fighter with no space comes out of `treated` as before (its gain only); one with a space is widened, its

@@ -503,6 +503,14 @@ written parts left bare.
 - Harmonics, the choice of string and the shortest clipped stroke are set aside with the reason on each sheet.
 - A bowed string plays no grace note shorter than four turns of the string at its pitch (the low notes of the two
   basses): a bow needs that long to start the string, and the note measured 8 to 18 dB under the part.
+- The viola's own sounds were written in C minor for its episode and stayed there in any key (its title chord, the
+  count-in, MELODY AT LAST, the stinger and the other endings): the same fault as the bagpipes' drones. Under
+  Composed each note now takes the same step of the fight's scale (`fighters/shared/keyed.rs`, for any fighter).
+  The other four strings already follow the chords. A sweep of every other fighter for the same fault follows.
+- The master could turn a fighter down by 9 dB at the most to bring it to its place over the band. A written
+  octobass stood 14 dB over the band, so it was left 5 dB over its place: 10 dB over the violin on full-range
+  speakers, and the violin was pushed down whenever the octobass played. Turning down now reaches 18 dB
+  (`polish::TRIM_DOWN`); turning up stays at 9. None of the eight winds fights of stage 2 came near the old limit.
 - Each of the five was checked on one simulated fight against the rules of the pilot. Nothing here was heard.
 
 ## Left to the builder
