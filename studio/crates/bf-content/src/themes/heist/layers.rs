@@ -149,7 +149,10 @@ pub static GROOVE: Groove = Groove {
     mix: &[
         ("bass", -2.5),
         ("drums", -2.5),
-        ("pizz", 9.5),
+        // the plucked chord stabs sit 4.5 dB under the other chord layers: at the same level their short, sharp
+        // notes stood over the fighters (Aedan, 2026-12-03). The band's level is set as a whole, so the stabs
+        // come down about 2.5 dB against the fighters and the other layers come up 2
+        ("pizz", 5.0),
         ("tension", 9.5),
         ("vibes", 9.5),
     ],

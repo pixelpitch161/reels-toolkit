@@ -697,6 +697,31 @@ fn shared_events_place_the_rings_sounds() {
 }
 
 #[test]
+fn a_long_touch_clashes_once_under_composed() {
+    let mut ep = episode();
+    let (f, i) = (Value::Float, Value::Int);
+    // two balls pressed together clash on every step (120 a second) for a third of a second, part, and touch again
+    let mut events: Vec<Event> = (0..40)
+        .map(|j| event(7.0 + f64::from(j) / 120.0, "clash", vec![i(-1), f(-0.6), f(-0.7)]))
+        .collect();
+    events.push(event(7.6, "clash", vec![i(-1), f(0.2), f(0.1)]));
+    ep.rec.events = events;
+    let sounded = |composed: bool| {
+        let (mut ctx, _) = context(&ep);
+        if composed {
+            ctx.polish = Some(Polish::default());
+        }
+        let bed = TestBed::new((0.05, 0.02, 0.2));
+        shared_events(&ctx, &bed, &mut Mix::new(52.0)).unwrap();
+        bed.clashes.lock().unwrap().clone()
+    };
+    // Classic sounds every one, as the kit does
+    assert_eq!(sounded(false).len(), 41);
+    // Composed: one for each touch
+    assert_eq!(sounded(true), [7.0, 7.6]);
+}
+
+#[test]
 fn shared_events_refuse_an_event_they_cannot_read() {
     let mut ep = episode();
     let (f, i) = (Value::Float, Value::Int);

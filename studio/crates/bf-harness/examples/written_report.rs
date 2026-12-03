@@ -1,7 +1,7 @@
 //! The dev command of Composer 2: what the composer wrote for a recorded fight, and how level its notes are.
 //!
 //! ```text
-//! cargo run --release -p bf-harness --example written_report -- <fight.toml> <fight.bfrec> [--bars]
+//! cargo run --release -p bf-harness --example written_report -- <fight.toml> <fight.bfrec> [--bars] [--notes | --all]
 //! ```
 //!
 //! For each written fighter: its notes by kind, the ways they are played (techniques, mutes, slurs, bends), the
@@ -34,10 +34,12 @@ fn name(m: f64) -> String {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (Some(fight), Some(rec)) = (args.first(), args.get(1)) else {
-        eprintln!("written_report <fight.toml> <fight.bfrec> [--bars]");
+        eprintln!("written_report <fight.toml> <fight.bfrec> [--bars] [--notes | --all]");
         std::process::exit(1);
     };
     let bars = args.iter().any(|a| a == "--bars");
+    let each = args.iter().any(|a| a == "--notes" || a == "--all");
+    let all = args.iter().any(|a| a == "--all");
     let ff = FightFile::parse(&std::fs::read_to_string(fight).expect("the fight file reads")).expect("it parses");
     let rec = Recording::read(std::path::Path::new(rec)).expect("the recording reads");
     let show = Show::new(&rec, &ff).expect("the fight has a K.O.");
@@ -94,6 +96,9 @@ fn main() {
             }
             if format!("{:?}", p.mute) != "Open" {
                 tags.push(format!("mute {:?}", p.mute));
+            }
+            if let Some(at) = p.position {
+                tags.push(if at < 0.1 { "sul ponticello" } else { "sul tasto" }.into());
             }
             if p.slur_from.is_some() {
                 tags.push(if p.bend.is_some_and(|b| b.cents == 0.0) {
@@ -220,6 +225,31 @@ fn main() {
                 n.play.vel,
                 n.play.dur
             );
+        }
+        if each {
+            // every note that is not a plain one, with how it is played: to find a sound someone heard
+            for n in notes.iter().chain(&part.solo) {
+                let p = &n.play;
+                let plain = p.technique == bf_sound::voice::engine2::play::Technique::Normal
+                    && p.mute == bf_sound::voice::engine2::play::Mute::Open
+                    && p.bend.is_none()
+                    && p.scoop.is_none()
+                    && p.position.is_none();
+                if !plain || all {
+                    println!(
+                        "    {:6.2} s {:4} {:?} {:?} {:?} dur {} bend {:?} scoop {:?} at {:?}",
+                        n.t,
+                        name(p.midi),
+                        n.kind,
+                        p.technique,
+                        p.mute,
+                        p.dur,
+                        p.bend.map(|b| b.cents),
+                        p.scoop.map(|b| b.cents),
+                        p.position
+                    );
+                }
+            }
         }
         if bars {
             let mut by_bar: BTreeMap<i64, Vec<String>> = BTreeMap::new();

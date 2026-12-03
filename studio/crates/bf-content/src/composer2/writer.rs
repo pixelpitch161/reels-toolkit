@@ -173,7 +173,10 @@ impl<'a> Writer<'a> {
     fn scale(&self, bar: i64, lo: i32, hi: i32) -> Vec<i32> {
         let h = self.b.harmony;
         let chord = self.chord(bar);
-        let mut xs = h.scale_notes(lo, hi, Some(chord)).unwrap_or_default();
+        let mut xs = match self.spelled(chord) {
+            Some(pcs) => (lo..=hi).filter(|m| pcs.contains(&m.rem_euclid(12))).collect(),
+            None => h.scale_notes(lo, hi, Some(chord)).unwrap_or_default(),
+        };
         let leading = (h.key_pc + 11).rem_euclid(12);
         let minor = h.scale.contains(&3) && h.scale.contains(&11) && !h.scale.contains(&10);
         if minor && !h.chord_pcs(chord).is_ok_and(|pcs| pcs.contains(&leading)) {
@@ -186,6 +189,64 @@ impl<'a> Writer<'a> {
             xs.dedup();
         }
         if xs.is_empty() { (lo..=hi).collect() } else { xs }
+    }
+
+    /// The key's scale over `chord` as pitch classes, each note of the chord that the key lacks in the place of the
+    /// key's note of the same letter: over D flat 7 in F minor the chord's C flat takes the place of C, over A7 in D
+    /// minor C sharp the place of C, over a D flat chord in C minor D flat the place of D. (The harmony's own rule
+    /// always raises the step under the chord's note, which is right for a raised note and leaves the step over a
+    /// lowered one grinding a semitone above the band's chord: Aedan, 2026-12-03, "the contrabassoon sounds out of
+    /// tune".) `None` for a scale that is not seven notes or a chord the harmony cannot read: the harmony's rule.
+    fn spelled(&self, chord: &str) -> Option<Vec<i32>> {
+        // the letters C D E F G A B, counted from 0, and their natural pitch classes
+        const NATURAL: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
+        let h = self.b.harmony;
+        if h.scale.len() != 7 {
+            return None;
+        }
+        let parsed = bf_core::harmony::parse_chord(chord).ok()?;
+        let root_letter = "CDEFGAB".find(chord.chars().next()?)? as i32;
+        // the key's own letter: a natural where there is one, else as keys are usually written (C sharp and G
+        // sharp minor, D flat and A flat major, E flat, F sharp, B flat)
+        let minor = h.scale.contains(&3);
+        let tonic = match h.key_pc.rem_euclid(12) {
+            1 => i32::from(!minor),
+            3 => 2,
+            6 => 3,
+            8 => {
+                if minor {
+                    4
+                } else {
+                    5
+                }
+            }
+            10 => 6,
+            pc => NATURAL.iter().position(|n| *n == pc)? as i32,
+        };
+        // the key's notes by letter
+        let mut pcs = [0i32; 7];
+        for (i, step) in h.scale.iter().enumerate() {
+            pcs[(tonic + i as i32).rem_euclid(7) as usize] = (h.key_pc + step).rem_euclid(12);
+        }
+        let key = pcs;
+        for iv in parsed.intervals {
+            let c = (parsed.root + iv).rem_euclid(12);
+            if key.contains(&c) {
+                continue;
+            }
+            // which letter over the chord's root the note is: its second, third, fourth, fifth, sixth or seventh
+            let over = match iv.rem_euclid(12) {
+                0 => 0,
+                1 | 2 => 1,
+                3 | 4 => 2,
+                5 => 3,
+                6..=8 => 4,
+                9 => 5,
+                _ => 6,
+            };
+            pcs[(root_letter + over).rem_euclid(7) as usize] = c;
+        }
+        Some(pcs.to_vec())
     }
 
     /// A pitch for a note of fighter `k` over the sixteenths `s..s + len`: the one of `pools` (tried in order)
@@ -1269,7 +1330,7 @@ pub(crate) mod tests {
     #[test]
     fn a_written_part_keeps_clear_of_a_fighter_the_composer_does_not_write() {
         // the other fighter (no sheet) drones a line that moves every bar
-        let c = case(["CLARINET", "VIOLIN"], 22, 2, &GENERAL);
+        let c = case(["CLARINET", "PIANO"], 22, 2, &GENERAL);
         assert!(c.plan.middle.is_none());
         let line = |s: i64| Some(74 + (s.div_euclid(16) % 5) as i32);
         let lines: [Option<Line>; 2] = [None, Some(&line)];
@@ -1328,6 +1389,31 @@ pub(crate) mod tests {
             assert!(!seen.contains(&parts), "{lean:?} writes what another style wrote");
             seen.push(parts);
         }
+    }
+
+    #[test]
+    fn a_chords_lowered_note_takes_the_place_of_the_step_over_it() {
+        let c = case(["TRUMPET", "CLARINET"], 30, 1, &JAZZ);
+        let b = c.brief(&JAZZ, 1, [None, None]);
+        let w = Writer::new(&b);
+        // the fixture's loop from bar 2: Dm Dm Gm Gm Bb7 A7 Dm A7, in D harmonic minor
+        let pcs = |bar: i64| -> Vec<i32> { w.scale(bar, 60, 71).iter().map(|m| m % 12).collect() };
+        assert_eq!(w.chord(6), "Bb7");
+        // B flat 7 holds A flat, which the key lacks: A gives way to it and G stays (with the natural seventh, C)
+        assert_eq!(pcs(6), [0, 2, 4, 5, 7, 8, 10]);
+        // A7 holds the raised C sharp, the key's own leading note
+        assert_eq!(w.chord(7), "A7");
+        assert_eq!(pcs(7), [1, 2, 4, 5, 7, 9, 10]);
+        // D minor: the key's notes with the natural seventh
+        assert_eq!(pcs(2), [0, 2, 4, 5, 7, 9, 10]);
+        // a chord whose own root the key lacks (E flat, the lowered second): E gives way, D stays
+        let mut flat2 = w.spelled("Eb").unwrap();
+        flat2.sort_unstable();
+        assert_eq!(flat2, [1, 2, 3, 5, 7, 9, 10]);
+        // E7 raises two notes: G sharp for G, B for B flat
+        let mut e7 = w.spelled("E7").unwrap();
+        e7.sort_unstable();
+        assert_eq!(e7, [1, 2, 4, 5, 8, 9, 11]);
     }
 
     #[test]

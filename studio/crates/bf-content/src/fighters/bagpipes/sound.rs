@@ -294,8 +294,33 @@ impl BagpipesSound {
         Ok(*self.built_g.get_or_init(|| g))
     }
 
+    /// `key(m)`: a pitch of the pipes' own tuning (the drones on A, the chanter's notes over them) in the fight's
+    /// key. Classic keeps the pipes on A, as the kit has them. Under Composed the whole set moves with the key (A to
+    /// the key's own note, the shorter way round) and each note sits on the scale's nearest note, so the drones and
+    /// the moves' tunes agree with the band (Aedan, 2026-12-03: the drones' swell sounded in the wrong key).
+    fn key(&self, ctx: &MusicCtx, m: f64) -> f64 {
+        if !ctx.composed_on() {
+            return m;
+        }
+        let h = &ctx.harmony;
+        let m = m as i32 + (h.key_pc - 9 + 6).rem_euclid(12) - 6;
+        let on = |m: i32| {
+            h.scale
+                .iter()
+                .any(|s| (h.key_pc + s).rem_euclid(12) == m.rem_euclid(12))
+        };
+        f64::from(if on(m) {
+            m
+        } else if on(m - 1) {
+            m - 1
+        } else {
+            m + 1
+        })
+    }
+
     /// The drones under the whole part, `n` samples: the kit's [`drone_layer`] under Classic; under Composed the built
-    /// drones (Bp1's two tenors and bass, on A, struck in once and held: [`Register::Bass`] at A2) at the layer's
+    /// drones (Bp1's two tenors and bass, on the fight's key note ([`Self::key`]), struck in once and held:
+    /// [`Register::Bass`] from A2) at the layer's
     /// level. They are built [`DRONE_SPAN`] seconds long and their held part repeats from [`DRONE_FROM`], crossfaded
     /// over [`DRONE_JOIN`], to the length of the part.
     ///
@@ -309,7 +334,7 @@ impl BagpipesSound {
         }
         let play = Play {
             register: Some(Register::Bass),
-            ..Play::plain(45.0, DRONE_SPAN, 0.7)
+            ..Play::plain(self.key(ctx, 45.0), DRONE_SPAN, 0.7)
         };
         let x = ctx.note_played(pp, &play, DRONE_SPAN)?;
         let (from, join) = (n_of(DRONE_FROM), n_of(DRONE_JOIN));
@@ -428,23 +453,35 @@ impl Sound for BagpipesSound {
     /// A drone blast (all three drones + the chanter's high A with its grace note).
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
         let bus = self.bus(ctx);
-        let blast: Vec<[f64; 2]> = pp::to_48k(&bag::drone_voice(0.75))
+        let mut blast: Vec<f64> = pp::to_48k(&bag::drone_voice(0.75))
             .into_iter()
-            .map(|v| {
-                let v = v * 3.2;
-                [v, v]
-            })
+            .map(|v| v * 3.2)
             .collect();
+        // in a key other than the pipes' own A (Composed): the built drones on the key's note, at the kit's level
+        let low = self.key(ctx, 45.0);
+        let pp = &ctx.cfg[self.k].pp;
+        if low != 45.0 && ctx.engine2_of(pp).is_some() {
+            let play = Play {
+                register: Some(Register::Bass),
+                ..Play::plain(low, 0.75, 0.9)
+            };
+            let x = ctx.note_played(pp, &play, 0.9)?;
+            let rms = |v: &[f64]| (v.iter().map(|a| a * a).sum::<f64>() / v.len().max(1) as f64).sqrt();
+            let g = rms(&blast) / (rms(&x) + 1e-12);
+            blast = x.iter().map(|v| v * g).collect();
+        }
+        let blast: Vec<[f64; 2]> = blast.into_iter().map(|v| [v, v]).collect();
         mix.place("drone", &Sig::Stereo(blast), t, 0.55, 0.0);
-        mix.place(&bus, &Sig::Mono(self.ch(ctx, 81.0, 0.62, 1.0, true)?), t, 0.46, 0.0);
-        mix.place(&bus, &Sig::Mono(self.ch(ctx, 69.0, 0.62, 0.9, false)?), t, 0.26, 0.0);
+        let (hi, lo) = (self.key(ctx, 81.0), self.key(ctx, 69.0));
+        mix.place(&bus, &Sig::Mono(self.ch(ctx, hi, 0.62, 1.0, true)?), t, 0.46, 0.0);
+        mix.place(&bus, &Sig::Mono(self.ch(ctx, lo, 0.62, 0.9, false)?), t, 0.26, 0.0);
         Ok(())
     }
 
     fn count_in(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let bus = self.bus(ctx);
         for (j, &(tc, _)) in ctx.show.grid.count[..3].iter().enumerate() {
-            let m = [71.0, 74.0, 76.0][j];
+            let m = self.key(ctx, [71.0, 74.0, 76.0][j]);
             mix.place(&bus, &Sig::Mono(self.ch(ctx, m, 0.30, 0.9, true)?), tc, 0.40, 0.0);
         }
         Ok(())
@@ -601,15 +638,18 @@ impl Sound for BagpipesSound {
                     "WAR CRY" => {
                         // the skirl: a run up to high A, held
                         for (j, m) in [69.0, 71.0, 72.0, 74.0, 76.0, 79.0].into_iter().enumerate() {
+                            let m = self.key(ctx, m);
                             let x = self.tone(ctx, &self.ch(ctx, m, s16 * 0.9, 1.0, j == 0)?, t, 1.0)?.0;
                             mix.place(&bus, &Sig::Mono(x), tq + j as f64 * s16 / 2.0, 0.26, 0.0);
                         }
-                        let x = self.tone(ctx, &self.ch(ctx, 81.0, 2.0 * beat, 1.0, true)?, t, 1.0)?.0;
+                        let top = self.key(ctx, 81.0);
+                        let x = self.tone(ctx, &self.ch(ctx, top, 2.0 * beat, 1.0, true)?, t, 1.0)?.0;
                         mix.place(&bus, &Sig::Mono(x), tq + 3.0 * s16, 0.34, 0.0);
                     }
                     "HIGHLAND FLING" => {
                         // a reel flourish
                         for (j, m) in [76.0, 74.0, 72.0, 74.0, 76.0, 79.0, 81.0, 79.0].into_iter().enumerate() {
+                            let m = self.key(ctx, m);
                             let x = self
                                 .tone(ctx, &self.ch(ctx, m, s16 * 0.85, 0.95, j % 4 == 0)?, t, 1.0)?
                                 .0;
@@ -617,7 +657,7 @@ impl Sound for BagpipesSound {
                         }
                         mix.place(
                             CHOIR,
-                            &Sig::Mono(choir_o(&[57.0, 60.0, 64.0], 0.18, 0.01, 0.12)),
+                            &Sig::Mono(choir_o(&[57.0, 60.0, 64.0].map(|m| self.key(ctx, m)), 0.18, 0.01, 0.12)),
                             tq,
                             0.14,
                             0.0,
@@ -633,7 +673,7 @@ impl Sound for BagpipesSound {
                             .map(|(v, &t)| v * dmath::exp(-t / 0.02))
                             .collect();
                         mix.place("fx", &Sig::Mono(pop), tq, 0.55, 0.0);
-                        let df = deflate(1.8, pp::midi_hz(81.0), 160.0, 21);
+                        let df = deflate(1.8, pp::midi_hz(self.key(ctx, 81.0)), 160.0, 21);
                         mix.place(&bus, &Sig::Mono(df), tq + 0.03, 0.34, 0.0);
                         mix.place(
                             "fx",
@@ -653,15 +693,16 @@ impl Sound for BagpipesSound {
     /// The bag gives out: the chanter sliding down and choking.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let bus = self.bus(ctx);
-        let x = deflate(2.2, pp::midi_hz(76.0), 120.0, 27);
+        let x = deflate(2.2, pp::midi_hz(self.key(ctx, 76.0)), 120.0, 27);
         mix.place(&bus, &Sig::Mono(x), ctx.show.t_hs, 0.36, 0.0);
         Ok(())
     }
 
     /// On "(WINNER) WINS" at the kit's `tw` (ruling M4-R11).
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
-        mix.place("solo", &Sig::Mono(self.ch(ctx, 81.0, 1.2, 1.0, true)?), tw, 0.36, 0.0);
-        mix.place("solo", &Sig::Mono(self.ch(ctx, 69.0, 1.2, 0.8, false)?), tw, 0.18, 0.0);
+        let (hi, lo) = (self.key(ctx, 81.0), self.key(ctx, 69.0));
+        mix.place("solo", &Sig::Mono(self.ch(ctx, hi, 1.2, 1.0, true)?), tw, 0.36, 0.0);
+        mix.place("solo", &Sig::Mono(self.ch(ctx, lo, 1.2, 0.8, false)?), tw, 0.18, 0.0);
         Ok(())
     }
 
@@ -696,7 +737,8 @@ impl Sound for BagpipesSound {
         let n = run.len() as f64;
         for (j, m) in run.into_iter().enumerate() {
             let tj = ctx.q16(grid.t_reassemble + (grid.t_glide - grid.t_reassemble) * j as f64 / n);
-            let x = self.ch(ctx, if m < 67.0 { m + 12.0 } else { m }, grid.s16 * 1.6, 0.6, false)?;
+            let m = self.key(ctx, if m < 67.0 { m + 12.0 } else { m });
+            let x = self.ch(ctx, m, grid.s16 * 1.6, 0.6, false)?;
             mix.place(&bus, &Sig::Mono(x), tj, 0.16, 0.0);
         }
         Ok(())
