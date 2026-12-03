@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use bf_sim::Setup;
 use bf_story::{
-    BeatSheet, Candidate, Filters, KEEP_MISFITS, SearchEnd, SearchOpts, SearchProgress, SearchResult, Story, Verdict, fight, rank,
-    search, shortlist,
+    BeatSheet, Candidate, Filters, KEEP_MISFITS, SearchEnd, SearchOpts, SearchProgress, SearchResult, Story, Verdict,
+    fight, rank, search, shortlist,
 };
 
 use support::{base, roster, sheet, with_seed};
@@ -625,7 +625,13 @@ fn a_bold_fight_counts_every_banner_and_keeps_every_classic_fit() {
     let classic = sheet(&b);
     let bold = BeatSheet::for_fight(b.fighters, true);
     assert!(bold.every_name && !classic.every_name);
-    assert_eq!(BeatSheet { every_name: false, ..bold.clone() }, classic);
+    assert_eq!(
+        BeatSheet {
+            every_name: false,
+            ..bold.clone()
+        },
+        classic
+    );
     assert_eq!(BeatSheet::for_fight(b.fighters, false), classic);
     let (mut more_names, mut fits_classic, mut fits_bold) = (0, 0, 0);
     for seed in 1..=300 {
