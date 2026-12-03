@@ -49,9 +49,13 @@ arrangement, switched on the Music screen:
 
 - **Composed**, the default for every new pairing: the theme's layered arrangement follows the fight's story (fills
   at lead changes, a breakdown at a desperation move, everything in for the final exchange, the tape stop at the
-  K.O., the victory section, the build back into frame 0), and each fighter's line and victory solo are written by
-  the composer from its musical personality and the music seed. The Music screen re-rolls the music seed and can
-  keep one fighter's line as it is.
+  K.O., the victory section, the build back into frame 0), and each fighter's part and victory solo are written by
+  Composer 2 (`bf-content/src/composer2/`, below: "Which fighters the composer writes") from the fight, the
+  fighter's idiom sheet, the theme family's style guide and the music seed. The Music screen re-rolls the music
+  seed and can keep one fighter's line as it is; the other's part then keeps clear of that line. The first composer
+  (`compose`, its styles and its harmony pass, the `melodies` survey) was removed on Dec 3, 2026 once every fighter
+  had a sheet: `composer.rs` keeps only the Auto pick of the melody style, which is now a lean of the writer, and a
+  fighter's `personality.rs` is read for its signature motifs alone.
   Since the sound upgrade's stage 2 (Nov 25, 2026) every theme's Composed band plays its own patterns: a `GROOVE`
   beside the theme's `TABLE` (`bf-sound/src/music/groove.rs` explains the step strings), with its swing, its bus
   levels and the buses that get a phone's overtones. **A new theme needs a groove**: `bf-harness/tests/bands.rs`

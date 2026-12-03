@@ -105,6 +105,8 @@ no K.O. at its file's seed (the horn's notes are part of its fight), so it was l
 
 ## The melodies (C2, C10, C11)
 
+(Measured on the first composer, which Composer 2 replaced on Dec 3, 2026; its test and survey went with it.)
+
 From `bf-harness/tests/melodies.rs` and its survey (`examples/melodies.rs`), over every theme and both corners:
 no note clashes with the other fighter on a strong 8th, no note outside a fighter's register, no note written
 twice in a row in a moving style (Climbing, Runs, Broken chords). Signature melodies change from bar to bar 96 to

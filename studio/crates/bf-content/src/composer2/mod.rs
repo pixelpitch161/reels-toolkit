@@ -76,10 +76,10 @@ fn as_line(notes: &[Note], n_bars: usize) -> Vec<Option<i32>> {
 /// together, decides how each note is played and hands the build the written score ([`MusicCtx::written`]).
 ///
 /// A fighter the composer writes (one with an idiom sheet that the fight file does not pin) gets its part from
-/// FIGHT! to the K.O. and, if it wins, its victory solo; its line in [`MusicCtx::composed`] becomes the written
-/// tune. The other fighter plays as it does in 1.10.0 from the line the build already composed for it, and the
-/// written part keeps clear of that line. The middle section goes into the fight's chords when both are written.
-/// With no fighter to write, nothing changes.
+/// FIGHT! to the K.O. and, if it wins, its victory solo; its line in [`MusicCtx::composed`] is the written tune,
+/// for what reads a fighter's line. A pinned fighter plays the fight file's line as written, and the written part
+/// keeps clear of that line. The middle section goes into the fight's chords when both are written. With no
+/// fighter to write, nothing changes.
 ///
 /// `swung` is the band's swing: where a note written on a sixteenth of the song sounds, in sixteenths.
 ///
@@ -113,16 +113,14 @@ pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) 
     // (each written fighter's side, its part and, for a pitched one, its line)
     type Made = Vec<(usize, WrittenPart, Option<ComposedPart>)>;
     let (made, band_bass): (Made, Vec<bool>) = {
-        // what a fighter the composer does not write will sound: its composed line, if it is a pitched one
+        // what a fighter the composer does not write will sound: its line (the fight file's, else the kit's
+        // sketch), if it is a pitched one
+        let has = |k: usize| sheets[k].is_none() && !composed_parts::UNPITCHED.contains(&names[k].as_str());
         let line_of = |k: usize| {
-            let part = ctx
-                .composed
-                .get(&names[k])
-                .filter(|_| sheets[k].is_none() && !composed_parts::UNPITCHED.contains(&names[k].as_str()));
-            move |s: i64| part.and_then(|p| p.note_at(s as f64 * grid.s16, grid.bar))
+            let (ctx, name, s16) = (&*ctx, &names[k], grid.s16);
+            move |s: i64| ctx.line_at(name, s as f64 * s16).ok().flatten()
         };
         let (line0, line1) = (line_of(0), line_of(1));
-        let has = |k: usize| sheets[k].is_none() && ctx.composed.contains_key(&names[k]);
         let lines: [Option<Line>; 2] = [has(0).then_some(&line0 as Line), has(1).then_some(&line1 as Line)];
         let brief = Brief {
             map: &map,

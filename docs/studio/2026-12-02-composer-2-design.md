@@ -371,7 +371,8 @@ A render that finds a note outside the window corrects it and carries on.
   kept in the fight file under `[music.tuning]`: Volume (-6 to +6 dB), How showy and How busy (a step either way).
   A change writes the same fight again with the same seeds.
 - An old Composed fight rendered again gets the new music. Videos already published are not affected.
-- The guide and `ABOUT.txt` describe the new Composed when the last stage lands.
+- The guide describes the new Composed when the last stage lands. (`ABOUT.txt` is only the note beside the
+  app's ffmpeg and says nothing of the music, so it stays as it is.)
 
 ## Stages
 
@@ -708,6 +709,19 @@ Checked by measurement and by the tests; nothing here was heard.
 - **The fighters' levels do not move with the guide.** On the six fights of the listening page each fighter's
   level over the band is the same under the plain guide and its family's, and no fight has a bare click the plain
   guide's does not have.
+
+## Calls made in stage 7, the finish (Claude's, for Aedan to check)
+
+- **The first composer is out.** With a sheet for every fighter it wrote for the TARGET DUMMY alone, which never
+  played the line. `compose`, its six styles' phrase writers, the harmony pass between two composed lines and the
+  `melodies` survey are removed. What stays: the Auto pick of the melody style (a fight keeps the style it had),
+  the styles themselves as leans of the writer, and each fighter's signature motifs.
+- **A pinned fighter is a line the written part keeps clear of.** "Keep this fighter's line as written" plays the
+  fight file's line; the other fighter's written part now avoids notes that grind against it, as the design
+  asked. A fight with a pinned fighter has no middle section, since that changes the chords under the pinned line.
+- **The guide's Music section** describes the new Composed and names Melody style, Volume, How showy and How busy.
+  Its picture of the Music screen is from before those rows: it can only be retaken in the real app on Windows
+  (`ballfight-studio.exe --guide-pictures`), so that is a step for the next install.
 
 ## Left to the builder
 
