@@ -84,9 +84,17 @@ pub fn ab_dur(fight: &Fight, ab: &AbilityCfg) -> f64 {
 /// Whether fighter `k` has an ability of this kind in any slot (Python's `any(a['kind'] == kind for a in
 /// B.cfg['abilities'].values())`, the lists `run()` makes of snippers, hookers, flickers, ...). A kind not ported is
 /// [`AbilityKind::Unsupported`] in the roster, so no fighter has it yet.
+///
+/// The engine asks this for every kind on every step, so it compares the kinds' tags (a kind not ported, which
+/// carries its name, is compared whole).
+#[inline]
 pub fn has(fight: &Fight, k: usize, kind: &AbilityKind) -> bool {
     let cfg = fight.balls[k].cfg;
-    [&cfg.unlock1, &cfg.unlock2, &cfg.low].iter().any(|ab| &ab.kind == kind)
+    let tag = std::mem::discriminant(kind);
+    let whole = matches!(kind, AbilityKind::Unsupported(_));
+    [&cfg.unlock1.kind, &cfg.unlock2.kind, &cfg.low.kind]
+        .into_iter()
+        .any(|own| std::mem::discriminant(own) == tag && (!whole || own == kind))
 }
 
 /// `trigger(k, slot)`: fighter `k` fires the ability in `slot`. Event `ability`: its name, its kind, and 1 if this is
