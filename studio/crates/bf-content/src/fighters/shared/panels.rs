@@ -338,7 +338,8 @@ pub fn english_horn(base: &mut RgbF) {
         let sx = (x + row * 130.0).rem_euclid(260.0) - 130.0;
         let sy = band - 70.0;
         // the body: a long oval on the water
-        if (sx / 26.0).powi(2) + (sy / 10.0).powi(2) < 1.0 {
+        let (bx, by) = (sx / 26.0, sy / 10.0);
+        if bx * bx + by * by < 1.0 {
             return (1.0, 0.2);
         }
         // the neck: a curve up from the front of the body, and the head
@@ -350,7 +351,8 @@ pub fn english_horn(base: &mut RgbF) {
             return (1.0, 0.18);
         }
         // its reflection under it, darker
-        if (sx / 24.0).powi(2) + ((sy - 14.0) / 6.0).powi(2) < 1.0 {
+        let (rx, ry) = (sx / 24.0, (sy - 14.0) / 6.0);
+        if rx * rx + ry * ry < 1.0 {
             return (0.7, 0.0);
         }
         // the ripples: a wavy crest across each band
