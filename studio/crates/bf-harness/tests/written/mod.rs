@@ -11,6 +11,7 @@ use bf_core::recording::Recording;
 use bf_core::show::Show;
 use bf_sound::music::player::{REACH, loudest, part_note};
 use bf_sound::music::written::NoteKind;
+use bf_sound::voice::engine2::play::Technique;
 
 /// A Composed fight of `name` against `foe` (a written fighter too) on theme `theme`, and its first fight with a
 /// K.O. (seeds 1 to 12), simulated here.
@@ -166,6 +167,29 @@ pub fn written_fight_holds_on(theme: &str, name: &str, foe: &str) {
         assert!(
             whole * 2 >= groups,
             "{name}: {whole} of {groups} chords have two notes or more"
+        );
+    }
+    // a drum whose voice rolls a long note plays single strokes unless its sheet asked for the roll (Aedan,
+    // 2026-12-03: the snare rolled every stroke that had a gap after it)
+    if let Some(most) = sheet(name).and_then(|i| i.kit()).and_then(|kit| kit.stroke_ms) {
+        for n in notes.iter().chain(&w.parts[name].solo) {
+            let rolled = matches!(
+                n.play.technique,
+                Technique::Roll | Technique::PressRoll | Technique::OpenRoll
+            );
+            assert!(
+                rolled || n.play.dur <= f64::from(most) / 1000.0 + 1e-9,
+                "{name}: a stroke {} s long at {}",
+                n.play.dur,
+                n.t
+            );
+        }
+    }
+    // a fighter that comps with chords is the band's player of its instrument: the band's layer on its bus rests
+    if sheet(name).is_some_and(|i| i.backing.chords()) {
+        assert!(
+            w.band_rests.contains(&name.to_lowercase()),
+            "{name}: the band's own rests"
         );
     }
     // the winner plays the solo (the kit its own, not a written one)

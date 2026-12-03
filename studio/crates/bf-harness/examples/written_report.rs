@@ -350,7 +350,7 @@ fn main() {
                     && p.position.is_none();
                 if !plain || all {
                     println!(
-                        "    {:6.2} s {:4} {:?} {:?} {:?} dur {} bend {:?} scoop {:?} at {:?}",
+                        "    {:6.2} s {:4} {:?} {:?} {:?} dur {} bend {:?} scoop {:?} at {:?} level {:+.1} vel {} accent {}",
                         n.t,
                         name(p.midi),
                         n.kind,
@@ -359,7 +359,10 @@ fn main() {
                         p.dur,
                         p.bend.map(|b| b.cents),
                         p.scoop.map(|b| b.cents),
-                        p.position
+                        p.position,
+                        n.db,
+                        p.vel,
+                        p.accent
                     );
                 }
             }

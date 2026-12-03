@@ -29,6 +29,7 @@ static MARIMBA: Idiom = Idiom {
         voices: 3,
         spread_ms: 0,
         strum: false,
+        under: 0,
     },
     back: (48, 67),
     fastest: 0.05,
@@ -193,6 +194,7 @@ static KIT: Kit = Kit {
     tuned: false,
     solo: false,
     stick: true,
+    stroke_ms: None,
 };
 
 static DRUMS: Idiom = Idiom {
@@ -287,6 +289,8 @@ static SNARE_KIT: Kit = Kit {
     tuned: false,
     solo: true,
     stick: false,
+    // its voice rolls a plain note held over 0.3 s
+    stroke_ms: Some(250),
 };
 
 static SNARE_DRUM: Idiom = Idiom {
@@ -373,6 +377,7 @@ static BASS_KIT: Kit = Kit {
     tuned: true,
     solo: true,
     stick: false,
+    stroke_ms: None,
 };
 
 static BASS_DRUM: Idiom = Idiom {

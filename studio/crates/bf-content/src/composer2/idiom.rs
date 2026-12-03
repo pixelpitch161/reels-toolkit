@@ -239,7 +239,14 @@ pub enum Backing {
     /// The chord in the style's rhythm: `voices` notes of it at once, `spread_ms` milliseconds from one to the next
     /// (a strum, a harp's roll; 0 for a keyboard's hands), `strum` for a hand that goes down on the beats and up
     /// between them.
-    Chords { voices: u8, spread_ms: u8, strum: bool },
+    Chords {
+        voices: u8,
+        spread_ms: u8,
+        strum: bool,
+        /// How far under a held backing note the chord as a whole is written, dB: a struck chord whose low notes
+        /// ring on is heavier to the ear than its level says (the piano's).
+        under: u8,
+    },
     /// The chord's notes one after another: an arpeggio in eighths that turns to sixteenths as the fight builds.
     Arp,
     /// A drum groove: the fighter has no pitch to write a tune or a chord with.
@@ -274,6 +281,9 @@ pub struct Kit {
     pub solo: bool,
     /// Every stroke is a stick's, so the voice tells the kit's pieces apart by their numbers.
     pub stick: bool,
+    /// The longest a single stroke may be written, in milliseconds, where the drum's voice plays a longer plain note as
+    /// a roll (the snare's press roll): only a roll the sheet asks for is one.
+    pub stroke_ms: Option<u16>,
 }
 
 impl Backing {

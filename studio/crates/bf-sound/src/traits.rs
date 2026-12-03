@@ -166,6 +166,16 @@ pub trait Sound: Send + Sync {
         None
     }
 
+    /// A factor on the level of the written note `x` ([`Sound::written_note`]'s, for `play` at `t`) once it is
+    /// levelled: over 1 where the part's sound for the note is duller than its usual one and would sit under it to
+    /// the ear at the same level (the SYNTH's sine and square against its saw). The default: 1.
+    ///
+    /// # Errors
+    /// As the part's own notes.
+    fn written_lift(&self, _ctx: &MusicCtx, _play: &Play, _cap: f64, _t: f64, _x: &[f64]) -> Result<f64, MusicError> {
+        Ok(1.0)
+    }
+
     /// `self.name`: the fighter's name, `M.NAMES[k]`.
     fn name<'a>(&self, ctx: &'a MusicCtx) -> &'a str {
         &ctx.show.names[self.k()]

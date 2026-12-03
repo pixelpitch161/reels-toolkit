@@ -72,6 +72,10 @@ pub struct Written {
     /// By bar: whether the band's own bass plays (`false` where a bass-role fighter plays the bass line). Empty:
     /// the band's bass does as the build's `hand_bass` says for the whole fight.
     pub band_bass: Vec<bool>,
+    /// The band's buses that rest from FIGHT! to the K.O.: a written fighter that backs with chords is the band's
+    /// player of that instrument (in a mambo the PIANO fighter is the pianist), and a second one under it on the
+    /// same bus would be heard as the fighter's.
+    pub band_rests: Vec<String>,
 }
 
 impl MusicCtx<'_> {

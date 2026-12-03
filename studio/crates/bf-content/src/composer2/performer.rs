@@ -486,9 +486,14 @@ impl Stage<'_> {
         let s16 = self.clock.s16;
         let round = |x: f64| (x * 1000.0).round() / 1000.0;
         // how the instrument sounds a chord: the time from one note to the next, and whether its hand strums
-        let (spread, strum) = match self.sheet.backing {
-            Backing::Chords { spread_ms, strum, .. } => (f64::from(spread_ms) / 1000.0, strum),
-            _ => (0.0, false),
+        let (spread, strum, under) = match self.sheet.backing {
+            Backing::Chords {
+                spread_ms,
+                strum,
+                under,
+                ..
+            } => (f64::from(spread_ms) / 1000.0, strum, f64::from(under)),
+            _ => (0.0, false, 0.0),
         };
         let mut out: Vec<WrittenNote> = Vec::with_capacity(notes.len() * 2 + 8);
         // where the notes of the event before start in `out`, and which of them is its own note
@@ -522,7 +527,8 @@ impl Stage<'_> {
                 (_, hit) => {
                     let base = match w.src {
                         Kind::Tune => 0.0,
-                        Kind::Backing | Kind::Chord => db::BACKING,
+                        Kind::Backing => db::BACKING,
+                        Kind::Chord => db::BACKING - under,
                         Kind::Bass => db::BASS,
                     };
                     let soft = if matches!(w.src, Kind::Backing | Kind::Chord) {
@@ -698,6 +704,16 @@ impl Stage<'_> {
             } else {
                 0.0
             };
+            // a drum whose voice rolls a long note: a stroke stays a stroke unless the sheet asked for the roll
+            if let Some(most) = self.sheet.kit().and_then(|kit| kit.stroke_ms) {
+                let rolled = matches!(
+                    play.technique,
+                    Technique::Roll | Technique::PressRoll | Technique::OpenRoll
+                );
+                if !rolled {
+                    play.dur = play.dur.min(f64::from(most) / 1000.0);
+                }
+            }
             // a string under the palm does not ring: a muted pluck is a short one, and cannot sing
             if play.mute == Mute::Muted && self.sheet.uses().any(|(_, u)| matches!(u.way, Way::Pluck(_))) {
                 play.dur = play.dur.min(0.22);
