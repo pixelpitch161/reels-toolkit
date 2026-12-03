@@ -70,4 +70,14 @@ impl MusicCtx<'_> {
     pub fn writes(&self, name: &str) -> bool {
         self.written.as_ref().is_some_and(|w| w.parts.contains_key(name))
     }
+
+    /// The pitch of fighter `name`'s written note that sounds at `t`: the last one begun by then, while it is held
+    /// or a second after. A fighter's own effect that hangs on its note (an echo, a ring of the tube) takes it
+    /// from here. `None` in a rest, and for a fighter the composer does not write.
+    pub fn written_at(&self, name: &str, t: f64) -> Option<i32> {
+        let notes = &self.written.as_ref()?.parts.get(name)?.notes;
+        let i = notes.partition_point(|n| n.t <= t + 1e-6);
+        let n = notes.get(i.checked_sub(1)?)?;
+        (t <= n.t + n.play.dur + 1.0).then(|| n.play.midi.round() as i32)
+    }
 }

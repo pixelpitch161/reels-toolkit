@@ -117,12 +117,12 @@ fn trumpet_v_clarinet_is_written_on_the_fight() {
 }
 
 #[test]
-fn the_tuba_takes_the_bass_in_turns_against_an_unwritten_trombone() {
-    let (rec, ff) = composed("trombone_vs_tuba");
+fn the_tuba_takes_the_bass_in_turns_against_an_unwritten_bass_drum() {
+    let (rec, ff) = composed("bassdrum_vs_tuba");
     let show = Show::new(&rec, &ff).unwrap();
     let build = SoundBuild::new(&show, &rec, &ff).unwrap();
     let w = build.ctx.written.as_ref().expect("the tuba has an idiom sheet");
-    // the trombone has no sheet yet: it plays its composed line as before
+    // the bass drum has no sheet yet: it plays its composed part as before
     assert_eq!(w.parts.keys().collect::<Vec<_>>(), ["TUBA"]);
     assert_eq!(build.ctx.composed.len(), 2);
     let tuba = &w.parts["TUBA"].notes;
@@ -159,7 +159,7 @@ fn a_pinned_fighter_a_sheetless_fight_and_classic_are_not_written() {
     ff.music.pinned = vec!["TRUMPET".into(), "CLARINET".into()];
     assert_eq!(written(&rec, &ff), None);
     // no fighter with a sheet: the build is 1.10.0's
-    let (rec, ff) = composed("flute_vs_trombone");
+    let (rec, ff) = composed("cello_vs_contrabass");
     assert_eq!(written(&rec, &ff), None);
     // Classic has no written score, whoever fights
     let (rec, ff) = fight("trumpet_vs_clarinet");

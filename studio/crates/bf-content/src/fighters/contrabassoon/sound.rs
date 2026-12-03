@@ -298,6 +298,10 @@ impl Sound for ContrabassoonSound {
 
     /// Its solo, note by note; it stops at the reassembly.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // Composer 2: a written contrabassoon's solo is the player's
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

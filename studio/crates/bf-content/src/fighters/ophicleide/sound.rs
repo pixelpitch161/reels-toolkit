@@ -300,9 +300,12 @@ impl Sound for OphicleideSound {
         // the bass line: a held note on each beat and a tongued pick-up into every other one, thinned as it loses
         // (Composed: one note at a time, each ending as the next begins)
         let one = ctx.one_voice(self.name(ctx));
+        // Composer 2: where the composer wrote the ophicleide's part, the player plays its bass line and the bark
+        // of a bite; the keys keep their clap, and the special moves their sounds
+        let written = ctx.writes(self.name(ctx));
         let mut thin = Thinner::new(11.0);
         let mut slot: i64 = py::round_half_even(ctx.q16(t0) / s16) as i64;
-        while slot as f64 * s16 < t_ko {
+        while !written && slot as f64 * s16 < t_ko {
             let tq = slot as f64 * s16;
             let hp = (ctx.hp_at(k, tq) / 100.0).min(1.0);
             let pickup = py::imod_py(slot, 8) == 6;
@@ -338,9 +341,11 @@ impl Sound for OphicleideSound {
                 }
                 // a bite: a short brass bark on top of the slap
                 "hit" if event_is_str(H, e, 7, "clap")? || event_is_str(H, e, 7, "husk")? => {
-                    let m = Self::fit(self.line(ctx, tq)? + 12, 48, 64);
-                    let x = self.tone(ctx, f64::from(m), 1.0, 0.08, Art::Bark)?;
-                    mix.place(&bus, &Sig::Mono(x), e.t, 0.2, pan);
+                    if !written {
+                        let m = Self::fit(self.line(ctx, tq)? + 12, 48, 64);
+                        let x = self.tone(ctx, f64::from(m), 1.0, 0.08, Art::Bark)?;
+                        mix.place(&bus, &Sig::Mono(x), e.t, 0.2, pan);
+                    }
                     mix.place("fx", &Sig::Mono(synth::hat(0.05, false)), e.t, 0.1, pan);
                 }
                 // SHED SKIN: a dry rustle as the old body is left behind
@@ -470,6 +475,10 @@ impl Sound for OphicleideSound {
 
     /// The solo, in its singing middle.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // Composer 2: a written ophicleide's solo is the player's
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

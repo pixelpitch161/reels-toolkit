@@ -65,6 +65,9 @@ pub struct Reads {
     pub lights: &'static [&'static str],
     /// How long each special move's own sound lasts, by the ability's name, in seconds.
     pub moves: &'static [(&'static str, f64)],
+    /// Its own events that carry a special move's sound after the ability has begun (a held chord, a charge let
+    /// go), by the event's kind, and how long each lasts, in seconds: the written part makes room for them too.
+    pub sounds: &'static [(&'static str, f64)],
 }
 
 impl Reads {
@@ -73,6 +76,7 @@ impl Reads {
         plain_hits: &[],
         lights: &[],
         moves: &[],
+        sounds: &[],
     };
 }
 
@@ -236,7 +240,16 @@ impl FightMap {
                     });
                 }
                 kind if reads[k].lights.contains(&kind) => lights[k].push(Moment { t: e.t, s16: slot(e.t) }),
-                _ => {}
+                kind => {
+                    if let Some(&(_, secs)) = reads[k].sounds.iter().find(|(n, _)| *n == kind) {
+                        moves[k].push(Move {
+                            t: e.t,
+                            s16: slot(e.t),
+                            name: kind.to_string(),
+                            secs,
+                        });
+                    }
+                }
             }
         }
         // the K.O. hit: the winner's last hit, when it lands with the K.O.
@@ -331,6 +344,7 @@ mod tests {
         plain_hits: &["piston"],
         lights: &["punch"],
         moves: &[("FANFARE", 1.0)],
+        sounds: &[("charge", 0.5)],
     };
 
     fn map(events: &[Event], t_ko: f64, win: usize) -> FightMap {
@@ -466,6 +480,9 @@ mod tests {
                         Value::Int(1),
                     ],
                 ),
+                // a sound of a move that comes after its ability: the fighter's own only
+                ev(9.0, "charge", vec![Value::Int(0)]),
+                ev(9.5, "charge", vec![Value::Int(1)]),
             ],
             20.0,
             0,
@@ -476,6 +493,9 @@ mod tests {
         assert_eq!(m.lights_in(0, 40, 41).len(), 1);
         assert_eq!((m.moves[0][0].name.as_str(), m.moves[0][0].secs), ("FANFARE", 1.0));
         assert_eq!(m.moves[1][0].secs, MOVE_SECS);
+        assert_eq!((m.moves[0][1].name.as_str(), m.moves[0][1].secs), ("charge", 0.5));
+        assert!(m.in_move(0, 9.2) && !m.in_move(1, 9.6));
+        assert_eq!((m.moves[0].len(), m.moves[1].len()), (2, 1));
         assert!(m.in_move(0, 6.5) && !m.in_move(0, 7.01) && !m.in_move(1, 6.5));
     }
 }

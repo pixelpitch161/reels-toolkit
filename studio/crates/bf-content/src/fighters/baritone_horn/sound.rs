@@ -308,9 +308,12 @@ impl Sound for BaritoneHornSound {
         };
         // the line, held softly on every other beat, thinned as it loses (Composed: one note at a time)
         let one = ctx.one_voice(self.name(ctx));
+        // Composer 2: where the composer wrote the baritone horn's part, the player plays its line and the notes
+        // of its caps; a closed triangle keeps its whole chord, and the special moves their sounds
+        let written = ctx.writes(self.name(ctx));
         let mut thin = Thinner::new(3.0);
         let mut slot: i64 = py::round_half_even(ctx.q16(t0) / s16) as i64;
-        while slot as f64 * s16 < t_ko {
+        while !written && slot as f64 * s16 < t_ko {
             let tq = slot as f64 * s16;
             let hp = ctx.hp_at(k, tq) / 100.0;
             if thin.keep(slot as f64, hp) && !resting(tq) {
@@ -336,7 +339,7 @@ impl Sound for BaritoneHornSound {
                 }
                 // a cap landing: its note of the chord, tongued short (SUSPENSION's caps land as its held chord
                 // starts, or as its muted miss sounds: `suspend` plays those)
-                "cap_land" if e.i(4) != 2 => {
+                "cap_land" if e.i(4) != 2 && !written => {
                     let (cap, mode) = (usize::try_from(e.i(3)).unwrap_or(0).min(2), e.i(4));
                     let m = self.caps(ctx, tq, mode)?[cap];
                     mix.place(
@@ -367,7 +370,7 @@ impl Sound for BaritoneHornSound {
                     if landed {
                         self.stack(ctx, mix, &bus, tones, tq, 4.0, 1.0, &Art::ACCENT, 0.24, 0.55)?;
                         mix.place("fx", &Sig::Mono(synth::thud(0.25, 150.0, 55.0, 19)), e.t, 0.20, pan);
-                    } else {
+                    } else if !written {
                         self.stack(ctx, mix, &bus, tones, tq, 2.0, 0.6, &Art::MUTED, 0.12, 0.8)?;
                     }
                 }
@@ -482,6 +485,10 @@ impl Sound for BaritoneHornSound {
 
     /// The solo, slurred.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // Composer 2: a written baritone horn's solo is the player's
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

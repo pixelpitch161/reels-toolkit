@@ -304,6 +304,9 @@ impl EuphoniumSound {
         let haste_w = self.windows(ctx, "haste")?;
         // sound upgrade (M5): under Composed a euphonium sounds one note at a time, so a new note ends the one before
         let one = ctx.one_voice(self.name(ctx));
+        // Composer 2: where the composer wrote the euphonium's part, the player plays its notes; a salvo keeps its
+        // mortar's pop and a landing its boom
+        let written = ctx.writes(self.name(ctx));
         let mut dropped = false;
         let mut lands: BTreeMap<(i64, String), Landings> = BTreeMap::new();
         for l in state::lands(&ctx.rec.events, k) {
@@ -343,6 +346,11 @@ impl EuphoniumSound {
             if dropped {
                 // (on the 2-beat grid it is clipped, not dropped: no hole while it is still firing)
                 dur = 0.5 * beat;
+            }
+            if written {
+                let pop = synth::thud(0.18, 220.0, 90.0, noise_seed(H, t0 * 11.0)?);
+                mix.place("fx", &Sig::Mono(pop), tq, 0.06 + 0.01 * s.n.min(6) as f64, 0.0);
+                continue;
             }
             // sound upgrade: the note the salvo sounds (a moving melody style never repeats the note before it)
             let m = if ctx.composed_on() {
@@ -399,7 +407,7 @@ impl EuphoniumSound {
                 if q.hits != 0 { 0.16 } else { 0.09 } * g_n,
                 0.1,
             );
-            if q.hits != 0 && kind == "mortar" {
+            if !written && q.hits != 0 && kind == "mortar" {
                 // landed: a fat chord tone a sixth under
                 // (sound upgrade: under Composed the landing sounds the written line's own note there)
                 let fat = if ctx.composed_on() {
@@ -732,6 +740,10 @@ impl Sound for EuphoniumSound {
     }
 
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // Composer 2: a written euphonium's solo is the player's
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

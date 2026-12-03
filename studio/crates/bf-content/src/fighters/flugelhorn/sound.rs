@@ -181,8 +181,11 @@ impl Sound for FlugelSound {
         let mut thin = Thinner::new(3.0);
         // sound upgrade (M5): under Composed a horn sounds one note at a time, so a new note ends the one before
         let one = ctx.one_voice(self.name(ctx));
+        // Composer 2: where the composer wrote the flugelhorn's part, the player plays its notes; a clap keeps its
+        // rush of wings, and the special moves their sounds
+        let written = ctx.writes(self.name(ctx));
         let mut slot: i64 = py::round_half_even(ctx.q16(t0) / s16) as i64;
-        while slot as f64 * s16 < t_ko {
+        while !written && slot as f64 * s16 < t_ko {
             let tq = slot as f64 * s16;
             let hp = ctx.hp_at(k, tq) / 100.0;
             if thin.keep(slot as f64, hp) {
@@ -196,6 +199,11 @@ impl Sound for FlugelSound {
         // at each)
         for c in claps(&ctx.rec.events, k).into_iter().filter(|c| c.t0 < t_ko) {
             let tq = ctx.q16(c.t0);
+            if written {
+                let seed = (c.t0 * 100.0) as u64;
+                mix.place("fx", &Sig::Mono(whoosh(0.22, seed, 600.0, 4000.0)), tq - 0.1, 0.05, pan);
+                continue;
+            }
             let r = self.call(ctx, tq, 0)?;
             let (a, g, _) = self.colour(ctx, &self.horn(ctx, r, 1.0, 0.8)?, tq, 1.0, &self.colour_args())?;
             mix.note(&bus, &Sig::Mono(a), tq, 0.22 * g, pan, one);
@@ -300,6 +308,10 @@ impl Sound for FlugelSound {
 
     /// The solo, on the horn, a little longer than written: it glides.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // Composer 2: a written flugelhorn's solo is the player's
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

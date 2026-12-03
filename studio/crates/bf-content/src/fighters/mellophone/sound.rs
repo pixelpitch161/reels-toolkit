@@ -132,6 +132,9 @@ impl Sound for MellophoneSound {
         let cfg = ctx.cfg[k];
         // Composed (sound upgrade): a horn sounds one note at a time, so an ordinary note ends the one before it
         let one = ctx.one_voice(self.name(ctx));
+        // Composer 2: where the composer wrote the mellophone's part, the player plays its notes; the special
+        // moves keep their sounds
+        let written = ctx.writes(self.name(ctx));
         for e in &ctx.rec.events {
             let t = e.t;
             if t > ctx.show.t_ko + 0.01 {
@@ -157,7 +160,7 @@ impl Sound for MellophoneSound {
                     let x = self.horn(ctx, m, beat * 1.5, 1.0, 1.3)?;
                     mix.place(&bus, &Sig::Mono(echo(&x)), tq + beat * 0.5, 0.16, -pan);
                     mix.place(&bus, &Sig::Mono(x), tq, 0.32, pan);
-                } else {
+                } else if !written {
                     // SLAPBACK: the bell's note, then each echo the same climb, darker and quieter
                     // (Composed: the wave and each echo play the line's note at their own time)
                     let ms = self.tones(ctx, ch, 60, 81)?;
@@ -222,6 +225,10 @@ impl Sound for MellophoneSound {
 
     /// Its solo, note by note; it stops at the reassembly.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // Composer 2: a written mellophone's solo is the player's
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;

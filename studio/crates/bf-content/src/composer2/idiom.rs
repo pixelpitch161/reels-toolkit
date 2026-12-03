@@ -162,208 +162,18 @@ pub struct Idiom {
 /// What every sheet has without listing it: the performer always uses them.
 pub const ALWAYS: [&str; 4] = ["Plain note", "Strength", "Accent", "Normal"];
 
-use Fits::{Joined, LongBacking, LongTune, Peak, PhraseEnd, PhraseStart, Run, Short};
-use Technique::{BackTongue, Breath, Flutter, Growl, HalfValve, Shake, Slap, SoftTongue, Subtone};
-
-static TRUMPET: Idiom = Idiom {
-    name: "TRUMPET",
-    tune: (62, 79),
-    top: 86,
-    centre: 71,
-    backing: Backing::Held,
-    back: (57, 67),
-    fastest: 0.09,
-    breath: Some(2.0),
-    light: &[
-        on(Way::Slur, Joined),
-        on(Way::Swell, LongBacking),
-        on(Way::Tongue(SoftTongue), Fits::Backing),
-        only(Way::Tongue(Breath), LongBacking),
-        on(Way::Stop, Short),
-        only(Way::Mute(Mute::Harmon), Fits::Tune),
-        only(Way::Mute(Mute::HarmonStem), Fits::Tune),
-        only(Way::Mute(Mute::Straight), Fits::Tune),
-        only(Way::Mute(Mute::Cup), Fits::Backing),
-    ],
-    middle: &[
-        on(Way::Tech(Shake), Peak),
-        on(Way::Fall(-500.0), PhraseEnd),
-        on(Way::Doit(300.0), PhraseEnd),
-        on(Way::Scoop(-150.0), PhraseStart),
-        on(Way::Vibrato(14.0), LongTune),
-        on(Way::Tongue(BackTongue), Run),
-        only(Way::Wah, LongTune),
-    ],
-    heavy: &[
-        on(Way::Tech(Growl), LongTune),
-        on(Way::Tech(Flutter), LongTune),
-        on(Way::Glide, Joined),
-        on(Way::Bend(-70.0), LongTune),
-        on(Way::Tech(HalfValve), Short),
-        on(Way::Sforzando, LongBacking),
-    ],
-    heavy_hit: &[Way::Tech(Growl), Way::Fall(-600.0)],
-    restrike: 0.7,
-    reads: Reads {
-        plain_hits: &["piston"],
-        lights: &["punch"],
-        moves: &[("FANFARE", 0.95), ("DOUBLE TONGUE", 0.45), ("HIGH C", 2.0)],
-    },
-    aside: &[
-        (
-            "Harmonic",
-            "special moves only: FANFARE's call is the natural notes; a written tune takes the usual fingering",
-        ),
-        (
-            "Fingering",
-            "special moves only: an alternate fingering is heard on a repeated pitch, which the writer never writes",
-        ),
-        (
-            "Mute Practice",
-            "special moves only: a practice mute is built to be nearly silent and would vanish under the band",
-        ),
-        (
-            "Mute StopMute",
-            "special moves only: a stopping mute is a horn's colour, kept for a move that wants a far-off trumpet",
-        ),
-        (
-            "Mute Stopped",
-            "special moves only: the hand in the bell is a horn's technique",
-        ),
-        ("Mute Muted", "the straight mute under its other name"),
-    ],
-};
-
-static CLARINET: Idiom = Idiom {
-    name: "CLARINET",
-    tune: (55, 79),
-    top: 86,
-    centre: 67,
-    backing: Backing::Held,
-    back: (50, 62),
-    fastest: 0.08,
-    breath: Some(2.0),
-    light: &[
-        on(Way::Slur, Joined),
-        on(Way::Swell, LongBacking),
-        on(Way::Tongue(SoftTongue), Fits::Backing),
-        only(Way::Tongue(Breath), LongBacking),
-        on(Way::Stop, Short),
-        only(Way::Tech(Subtone), Fits::Backing),
-    ],
-    middle: &[
-        on(Way::Scoop(-180.0), Peak),
-        on(Way::Fall(-400.0), PhraseEnd),
-        on(Way::Doit(250.0), PhraseEnd),
-        on(Way::Glide, Joined),
-        on(Way::Vibrato(12.0), LongTune),
-        on(Way::Tongue(BackTongue), Run),
-    ],
-    heavy: &[
-        on(Way::Tech(Growl), LongTune),
-        on(Way::Tech(Flutter), LongTune),
-        on(Way::Scoop(-150.0), PhraseStart),
-        on(Way::Tech(Shake), Peak),
-        on(Way::Bend(-80.0), LongTune),
-        on(Way::Tech(Slap), Short),
-        on(Way::Sforzando, LongBacking),
-    ],
-    heavy_hit: &[Way::Tech(Growl), Way::Scoop(-250.0), Way::Fall(-500.0)],
-    restrike: 0.7,
-    reads: Reads {
-        plain_hits: &["cut"],
-        lights: &["jump"],
-        moves: &[("SQUEAK", 0.35), ("CLARION", 0.3), ("RHAPSODY", 2.0)],
-    },
-    aside: &[
-        (
-            "Sung",
-            "special moves only: a hummed second pitch is a note the writer has not checked against the other part",
-        ),
-        (
-            "KeyClick",
-            "special moves only: a key click has no tone to carry a written pitch through a band",
-        ),
-        (
-            "AirTone",
-            "special moves only: breath with hardly a note cannot carry a tune or a backing line",
-        ),
-        (
-            "Harmonic",
-            "special moves only: the register follows the pitch; an asked-for register is CLARION's and RHAPSODY's",
-        ),
-    ],
-};
-
-static TUBA: Idiom = Idiom {
-    name: "TUBA",
-    tune: (41, 53),
-    top: 58,
-    centre: 48,
-    backing: Backing::BassLine,
-    back: (33, 46),
-    fastest: 0.14,
-    breath: Some(2.0),
-    light: &[
-        on(Way::Slur, Joined),
-        on(Way::Tongue(SoftTongue), Fits::Backing),
-        only(Way::Tongue(Breath), LongTune),
-        on(Way::Swell, LongBacking),
-        on(Way::Stop, Short),
-        only(Way::Mute(Mute::Straight), Fits::Tune),
-    ],
-    middle: &[
-        on(Way::Fall(-300.0), PhraseEnd),
-        on(Way::Doit(200.0), PhraseEnd),
-        on(Way::Scoop(-120.0), PhraseStart),
-        on(Way::Vibrato(10.0), LongTune),
-        on(Way::Tongue(BackTongue), Run),
-    ],
-    heavy: &[
-        on(Way::Tech(Growl), LongTune),
-        on(Way::Tech(Flutter), LongTune),
-        on(Way::Tech(Shake), Peak),
-        on(Way::Glide, Joined),
-        on(Way::Bend(-60.0), LongTune),
-        on(Way::Tech(HalfValve), Short),
-        on(Way::Sforzando, LongBacking),
-    ],
-    heavy_hit: &[Way::Tech(Flutter), Way::Fall(-400.0)],
-    restrike: 0.6,
-    reads: Reads {
-        plain_hits: &["gulp", "spit", "cannon"],
-        lights: &["oom", "pah"],
-        moves: &[("OOMPAH", 0.6), ("BRASS WALL", 1.5), ("SUBSONIC", 2.6)],
-    },
-    aside: &[
-        (
-            "Harmonic",
-            "special moves only: OOMPAH's rip runs up the natural notes; a written line takes the usual fingering",
-        ),
-        (
-            "Fingering",
-            "special moves only: an alternate fingering is heard on a repeated pitch, which the writer never writes",
-        ),
-        (
-            "Mute Cup",
-            "special moves only: a tuba player carries a straight mute at most",
-        ),
-        ("Mute Harmon", "special moves only: as the cup mute"),
-        ("Mute HarmonStem", "special moves only: as the cup mute"),
-        ("Plunger", "special moves only: no plunger covers a tuba's bell"),
-        ("Mute Practice", "special moves only: nearly silent by design"),
-        ("Mute StopMute", "special moves only: a horn's colour"),
-        (
-            "Mute Stopped",
-            "special moves only: the hand in the bell is a horn's technique",
-        ),
-        ("Mute Muted", "the straight mute under its other name"),
-    ],
-};
+mod brass;
+mod flutes;
+mod reeds;
 
 /// The idiom sheet of fighter `name`, if its instrument has been converted to written parts.
 pub fn sheet(name: &str) -> Option<&'static Idiom> {
-    [&TRUMPET, &CLARINET, &TUBA].into_iter().find(|i| i.name == name)
+    brass::SHEETS
+        .iter()
+        .chain(flutes::SHEETS)
+        .chain(reeds::SHEETS)
+        .copied()
+        .find(|i| i.name == name)
 }
 
 impl Idiom {
@@ -455,39 +265,90 @@ mod tests {
         "Shake",
     ];
 
+    /// The flutes' rows of "The brass and flutes' techniques": the rows both take, and the flutes' own.
+    const FLUTES: &[&str] = &[
+        "Plain note",
+        "Strength",
+        "Accent",
+        "Sforzando",
+        "Crescendo, diminuendo",
+        "BackTongue",
+        "SoftTongue",
+        "Breath",
+        "Slur",
+        "Smear, glide",
+        "Scoop",
+        "Fall",
+        "Doit",
+        "Bend",
+        "Vibrato",
+        "Tongue stop",
+        "Flutter",
+        "Harmonic",
+        "WhistleTone",
+        "JetWhistle",
+        "KeyClick",
+        "AirTone",
+        "Sung",
+    ];
+
+    fn all() -> impl Iterator<Item = &'static Idiom> {
+        brass::SHEETS.iter().chain(flutes::SHEETS).chain(reeds::SHEETS).copied()
+    }
+
     #[test]
     fn every_technique_of_the_playing_guide_is_on_the_sheet() {
-        for (name, rows) in [("TRUMPET", BRASS), ("TUBA", BRASS), ("CLARINET", REEDS)] {
-            let named = sheet(name).unwrap().named();
-            for row in rows {
-                assert!(named.iter().any(|n| n == row), "{name}: {row} is not on the sheet");
+        for (sheets, rows) in [(brass::SHEETS, BRASS), (flutes::SHEETS, FLUTES), (reeds::SHEETS, REEDS)] {
+            for i in sheets {
+                let named = i.named();
+                for row in rows {
+                    assert!(named.iter().any(|n| n == row), "{}: {row} is not on the sheet", i.name);
+                }
             }
         }
+        // the ophicleide's own row: the clap of its keys
+        assert!(sheet("OPHICLEIDE").unwrap().named().iter().any(|n| n == "KeyClick"));
     }
 
     #[test]
     fn the_ranges_hold_together() {
-        for name in ["TRUMPET", "CLARINET", "TUBA"] {
-            let i = sheet(name).unwrap();
-            let p = personality(name).unwrap();
-            let (lo, hi) = (i32::from(p.register.0), i32::from(p.register.1));
-            assert!(i.tune.0 < i.tune.1 && i.tune.1 < i.top, "{name}");
-            assert!(lo <= i.tune.0 && i.top <= hi.max(i.top), "{name}");
+        let mut names = Vec::new();
+        for i in all() {
+            let name = i.name;
+            assert!(!names.contains(&name), "{name} has two sheets");
+            names.push(name);
+            assert_eq!(sheet(name), Some(i));
+            let p = personality(name).unwrap_or_else(|| panic!("{name} is no fighter"));
+            let lo = i32::from(p.register.0);
+            assert!(i.tune.0 < i.tune.1 && i.tune.1 <= i.top, "{name}");
+            // the tune starts no lower than a fourth under the register the fighter's line has kept to
+            assert!(lo - 5 <= i.tune.0, "{name}");
             assert!((i.tune.0..=i.tune.1).contains(&i.centre), "{name}");
             assert!(i.back.0 < i.back.1 && i.back.1 <= i.tune.1, "{name}");
-            // the tune keeps out of the top: at least a fifth of the instrument stays for its special moves
-            assert!(i.top - i.tune.1 >= 5, "{name}");
+            // the tune keeps out of the top: at least a fifth of the instrument stays for its special moves (a
+            // bagpipe's chanter has nine notes, and the tune has them all)
+            assert!(i.top - i.tune.1 >= 5 || name == "BAGPIPES", "{name}");
             // an octave and a bit to write a tune in
             assert!(i.tune.1 - i.tune.0 >= 12, "{name}");
-            assert!(i.fastest > 0.0 && !i.heavy_hit.is_empty());
+            // room for a bass line or a held part under the tune
+            assert!(i.back.1 - i.back.0 >= 9, "{name}");
+            assert!(i.fastest > 0.0 && !i.heavy_hit.is_empty(), "{name}");
+            assert!(!i.reads.plain_hits.is_empty() && !i.reads.moves.is_empty(), "{name}");
             // the quiet colours are the light level's alone
             assert!(
                 i.uses()
-                    .all(|(level, u)| !matches!(u.way, Way::Mute(_)) || (level == 0 && u.only))
+                    .all(|(level, u)| !matches!(u.way, Way::Mute(_)) || (level == 0 && u.only)),
+                "{name}"
             );
-            // every showy way waits for the middle level
+            // every showy way waits for the middle level, and each level past the first has one
             assert!(i.uses().all(|(level, u)| !u.way.showy() || level >= 1), "{name}");
+            for level in [1, 2] {
+                assert!(
+                    i.uses().any(|(l, u)| l == level && u.way.showy()),
+                    "{name}: level {level}"
+                );
+            }
         }
-        assert!(sheet("FLUTE").is_none());
+        assert!(sheet("VIOLIN").is_none());
     }
 }

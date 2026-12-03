@@ -191,6 +191,10 @@ impl TromboneSound {
     fn line(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
         let k = self.k;
         let (name, bus) = (self.name(ctx), self.bus(ctx));
+        // Composer 2: where the composer wrote the trombone's part, the player plays the notes of its thrusts
+        if ctx.writes(name) {
+            return Ok(());
+        }
         let s16 = ctx.show.grid.s16;
         let riff = self.riff;
         let mut thin = Thinner::new(7.0);
@@ -297,6 +301,12 @@ impl TromboneSound {
             if hit(e, "blade")? {
                 // A landed lance: a big smear up the chord.
                 let tq = ctx.q16(t);
+                if ctx.writes(name) {
+                    // Composer 2: the note is the player's; the lance keeps its thump
+                    let thump = synth::thud(0.22, 150.0, 70.0, noise_seed(H, t * 7.0)?);
+                    mix.place("fx", &Sig::Mono(thump), tq, 0.08, 0.0);
+                    continue;
+                }
                 let ct = ctx
                     .harmony
                     .chord_tones(52, 62, ctx.harmony.chord_at(tq + 0.01))
@@ -483,6 +493,10 @@ impl Sound for TromboneSound {
     /// The solo on the slide (each note glides from the last), over its own bass line on the beats that follow
     /// the solo, up to the last bar.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        // Composer 2: a written trombone's solo is the player's
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
         let grid = &ctx.show.grid;
         let (beat, bar) = (grid.beat, grid.bar);
         let name = self.name(ctx);

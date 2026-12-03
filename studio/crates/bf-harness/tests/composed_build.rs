@@ -1,6 +1,7 @@
 //! Milestone 5, Task 7: the Composed arrangement wired into the build. A classic fight file builds as it always
 //! did (nothing composed, the classic bed); a composed build of FLUTE vs TROMBONE passes the levels check and every
-//! composed note on the beat is in key; a pinned fighter keeps its lines and solo as written.
+//! note the first composer wrote on the beat is in key (a fighter Composer 2 writes is held to its own suites); a
+//! pinned fighter keeps its lines and solo as written.
 
 use bf_content::SoundBuild;
 use bf_core::fightfile::FightFile;
@@ -42,6 +43,13 @@ fn a_composed_flute_vs_trombone_is_even_and_in_key() {
     let scale: Vec<i32> = h.scale.iter().map(|s| (h.key_pc + s).rem_euclid(12)).collect();
     for (name, part) in &build.ctx.composed {
         assert_eq!(part.song.len(), show.grid.n_bars * part.per_bar, "{name}");
+        if build.ctx.writes(name) {
+            // Composer 2 wrote this fighter (`composer2`'s own suites hold its notes to the key and the chords):
+            // its line here is its written part as it sounds, held notes and all
+            let t = show.grid.bar_t(show.grid.fight_bar as f64 + 3.0);
+            assert_eq!(build.ctx.line_at(name, t).unwrap(), part.note_at(t, show.grid.bar));
+            continue;
+        }
         for (i, m) in part.song.iter().enumerate() {
             // on the beat: in key (a passing or approach note between the beats may be chromatic)
             let Some(m) = m.filter(|_| i % 2 == 0) else { continue };
