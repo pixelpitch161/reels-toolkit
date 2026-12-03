@@ -151,8 +151,40 @@ pub struct Schedule {
 
 /// The fighters (in ball order) that pass `is`, taken before a loop over them, as Python makes its lists (`echoers`,
 /// `snippers`, ...) before it walks them.
-fn which(fight: &Fight, is: impl Fn(&Fight, usize) -> bool) -> Vec<usize> {
-    (0..2).filter(|&k| is(fight, k)).collect()
+fn which(fight: &Fight, is: impl Fn(&Fight, usize) -> bool) -> Which {
+    // both are asked before the walk, in ball order, and nothing is allocated on every step
+    Which {
+        picked: [is(fight, 0), is(fight, 1)],
+        next: 0,
+    }
+}
+
+/// The fighters [`which`] picked, in ball order: a list of at most two that needs no allocation.
+#[derive(Clone, Copy, Debug)]
+struct Which {
+    picked: [bool; 2],
+    next: usize,
+}
+
+impl Which {
+    fn is_empty(&self) -> bool {
+        !self.picked[0] && !self.picked[1]
+    }
+}
+
+impl Iterator for Which {
+    type Item = usize;
+
+    fn next(&mut self) -> Option<usize> {
+        while self.next < 2 {
+            let k = self.next;
+            self.next += 1;
+            if self.picked[k] {
+                return Some(k);
+            }
+        }
+        None
+    }
 }
 
 /// Fighter `k` has an ability of this kind (Python's lists `snippers`, `hookers`, `flickers`, ...).
@@ -716,7 +748,7 @@ impl Schedule {
         fight.socket("rewind.step");
         let rewinders = which(fight, |f, k| has(f, k, AbilityKind::Rewind));
         if !rewinders.is_empty() {
-            rewind::rewind_step(fight, dt, &rewinders);
+            rewind::rewind_step(fight, dt, &rewinders.collect::<Vec<_>>());
         }
 
         // 8. Each fighter's weapon step (6118 to 6136), for k in ball order, by weapon kind. It is one loop over the

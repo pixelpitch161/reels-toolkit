@@ -1086,6 +1086,7 @@ pub fn kit_vm(pair: &str, step: Step, take: bool) -> ViewModel {
         output_folder: std::path::PathBuf::from("Videos").join("BALLFIGHT"),
         workers: 7,
         encode: EncodeChoice::Best,
+        search_stop: bf_app::model::SearchStop::Fits1000,
     };
     let (mut state, _) = AppState::new(settings, Queue::new(), Vec::new(), 8);
     state.apply(Event::Roster(content::roster()));
@@ -1115,6 +1116,7 @@ pub fn kit_vm(pair: &str, step: Step, take: bool) -> ViewModel {
             paths: Paths::under(&root),
             clip: None,
             search_limit: None,
+            search_stop: Some(200),
         };
         let engine = engine::spawn(std::sync::Arc::new(|| {}), config);
         engine.send(Command::LoadTake { take: 1, draft });

@@ -940,6 +940,7 @@ mod tests {
                 output_folder: std::path::PathBuf::from("Videos"),
                 workers: 4,
                 encode: crate::model::EncodeChoice::Best,
+                search_stop: crate::model::SearchStop::Fits1000,
             },
             crate::model::queue::Queue::new(),
             Vec::new(),

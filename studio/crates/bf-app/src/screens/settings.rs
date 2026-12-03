@@ -5,6 +5,8 @@
 //! - "Worker threads": a slider from 1 to the PC's cores in whole steps and a value field (`SetWorkers`, which the
 //!   state also keeps within the cores), with what the number means under them;
 //! - "Video encoding": the segments "Best quality" and "Faster" (`SetEncode`), and what they mean;
+//! - "Stop the search at": the segments "200 fits", "1,000 fits", "5,000 fits" and "No limit" (`SetSearchStop`),
+//!   and what they mean;
 //! - "Video encoder": the engine's line for the ffmpeg that was found (it says where from), or what to do when
 //!   none was or the app's own copy is broken;
 //! - "Version": the app's version, commit and date (`vm.app_line`);
@@ -21,7 +23,7 @@
 
 use egui::{Align, Frame, Label, Layout, Margin, Response, RichText, ScrollArea, Ui, ViewportCommand, vec2};
 
-use crate::model::EncodeChoice;
+use crate::model::{EncodeChoice, SearchStop};
 use crate::state::upkeep::{
     self, CHECKING, LOOKING_AT_REMOVAL, NOT_INSTALLED, REMOVING, RemovalView, UP_TO_DATE, why_not_go_back,
     why_not_remove, why_not_restart,
@@ -41,6 +43,9 @@ pub const FFMPEG_MISSING: &str =
 /// What it says until the engine has looked.
 pub const LOOKING_FOR_FFMPEG: &str = "Looking for ffmpeg.";
 /// What the two encoder settings mean (no saving in seconds is promised: it was measured on a busy PC).
+/// What "Stop the search at" means.
+pub const SEARCH_STOP_NOTE: &str = "A seed search stops on its own once this many fights fit the series. With No \
+                                    limit it runs until you press Stop. A change applies to the next search.";
 pub const ENCODING_NOTE: &str = "Best quality is the series' own setting. Faster makes the video sooner and the file \
                                  about a quarter larger. A change applies to the next video that starts.";
 /// The "Problems" row when the PC gave the app no folder for its files (so none for its reports either).
@@ -69,6 +74,8 @@ const TEXT_TOP: f32 = 4.0;
 const BUTTON_PAD_X: f32 = 10.0;
 /// The "Video encoding" segments' width.
 const ENCODING_W: f32 = 240.0;
+/// The "Stop the search at" segments' width: four of them.
+const SEARCH_STOP_W: f32 = 360.0;
 /// A segment's height, as the buttons widget draws it.
 const SEGMENT_H: f32 = 24.0;
 /// How the worker count is written: a whole number.
@@ -107,6 +114,7 @@ fn settings_rows(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     row(ui, "Output folder", |ui| output_folder(ui, vm, out));
     row(ui, "Worker threads", |ui| worker_threads(ui, vm, out));
     row(ui, "Video encoding", |ui| encoding(ui, vm, out));
+    row(ui, "Stop the search at", |ui| search_stop(ui, vm, out));
     row(ui, "Video encoder", |ui| {
         let text = match &vm.ffmpeg {
             None => LOOKING_FOR_FFMPEG.to_string(),
@@ -256,6 +264,21 @@ fn encoding(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         out.push(Action::SetEncode(EncodeChoice::ALL[i]));
     }
     note(ui, ENCODING_NOTE);
+}
+
+/// "200 fits", "1,000 fits", "5,000 fits" and "No limit", the chosen one inverted, then what they mean. A click on
+/// another pushes `SetSearchStop`.
+fn search_stop(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    ui.add_space((CONTROL_H - SEGMENT_H) / 2.0);
+    let options: Vec<(&str, Option<&str>)> = SearchStop::ALL.iter().map(|c| (c.label(), None)).collect();
+    let chosen = SearchStop::ALL.iter().position(|c| *c == vm.settings.search_stop);
+    let width = SEARCH_STOP_W.min(ui.available_width());
+    if let Some(i) = buttons::segmented(ui, "Stop the search at", &options, chosen, width)
+        && Some(i) != chosen
+    {
+        out.push(Action::SetSearchStop(SearchStop::ALL[i]));
+    }
+    note(ui, SEARCH_STOP_NOTE);
 }
 
 /// Where the update stands, and the one button that moves it on; then the kept version's button and the note.

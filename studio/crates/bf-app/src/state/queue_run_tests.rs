@@ -18,6 +18,7 @@ fn settings() -> Settings {
         output_folder: root(),
         workers: 7,
         encode: crate::model::EncodeChoice::Best,
+        search_stop: crate::model::SearchStop::Fits1000,
     }
 }
 
@@ -1485,4 +1486,28 @@ fn a_job_without_fighters_records_nothing() {
     let fx = s.apply(job(1, done_at(Some(0), 100)));
     assert!(s.vm.history.fights.is_empty());
     assert!(history_saves(&fx).is_empty());
+}
+
+#[test]
+fn the_search_stop_is_saved_and_told_to_the_engine() {
+    use crate::model::SearchStop::{Fits1000, Never};
+    let mut s = ready();
+    assert_eq!(s.vm.settings.search_stop, Fits1000);
+    let fx = s.dispatch(Action::SetSearchStop(Never));
+    assert_eq!(s.vm.settings.search_stop, Never);
+    assert_eq!(
+        settings_saves(&fx),
+        [Settings {
+            search_stop: Never,
+            ..settings()
+        }],
+        "the choice is saved"
+    );
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::Send(Command::SetSearchStop(None)))),
+        "the engine is told: no limit"
+    );
+    // Choosing what is chosen already saves nothing.
+    assert!(settings_saves(&s.dispatch(Action::SetSearchStop(Never))).is_empty());
 }

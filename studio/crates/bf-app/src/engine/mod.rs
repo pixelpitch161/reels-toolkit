@@ -71,6 +71,9 @@ pub struct EngineConfig {
     pub clip: Option<Range<usize>>,
     /// Tests: a search stops once this many seeds are checked.
     pub search_limit: Option<u64>,
+    /// How many fits end a search (Settings' "Stop the search at"; changed later by `SetSearchStop`); `None`: no
+    /// limit.
+    pub search_stop: Option<usize>,
 }
 
 /// What every handler is given: the way to answer, the configuration, the shared settings, and the way to start
@@ -83,6 +86,9 @@ pub struct Ctx {
     /// Threads the engine may use now: `config.workers` at start, then each `SetWorkers` (read with
     /// [`Ctx::workers`]).
     pub workers: Arc<AtomicUsize>,
+    /// How many fits end a search now (0: no limit): `config.search_stop` at start, then each `SetSearchStop` (read
+    /// with [`Ctx::search_stop`]).
+    pub search_stop: Arc<AtomicUsize>,
     /// The preview is drawing (`PreviewBusy`), so background work may give way.
     pub preview_busy: Arc<AtomicBool>,
     /// Set once the engine is ending.
@@ -128,6 +134,7 @@ impl Ctx {
         Ctx {
             events,
             workers: Arc::new(AtomicUsize::new(config.workers)),
+            search_stop: Arc::new(AtomicUsize::new(config.search_stop.unwrap_or(0))),
             config: Arc::new(config),
             preview_busy: Arc::new(AtomicBool::new(false)),
             stop: Arc::new(AtomicBool::new(false)),
@@ -143,6 +150,11 @@ impl Ctx {
     /// Threads the engine may use now, at least 1.
     pub fn workers(&self) -> usize {
         self.workers.load(Ordering::SeqCst).max(1)
+    }
+
+    /// How many fits end a search now; `None`: no limit.
+    pub fn search_stop(&self) -> Option<usize> {
+        Some(self.search_stop.load(Ordering::SeqCst)).filter(|&n| n > 0)
     }
 
     /// Whether the preview is drawing.
@@ -297,6 +309,7 @@ fn route(h: &mut Handlers, describer: &Describer, ctx: &Ctx, command: Command) {
         }
         Command::DescribeFight { r#gen, draft } => describer.ask(ctx, r#gen, draft),
         Command::SetWorkers(n) => ctx.workers.store(n, Ordering::SeqCst),
+        Command::SetSearchStop(stop) => ctx.search_stop.store(stop.unwrap_or(0), Ordering::SeqCst),
         Command::PreviewBusy(busy) => ctx.preview_busy.store(busy, Ordering::SeqCst),
         // The coordinator ends before routing it.
         Command::Shutdown => {}
@@ -429,6 +442,7 @@ pub(crate) fn test_engine() -> (EngineHandle, std::path::PathBuf) {
         paths: Paths::under(&root),
         clip: None,
         search_limit: None,
+        search_stop: Some(200),
     };
     (spawn(Arc::new(|| {}), config), root)
 }
@@ -446,6 +460,7 @@ pub(crate) mod tests {
             output_folder: std::path::PathBuf::from("Videos"),
             workers: 4,
             encode: crate::model::EncodeChoice::Best,
+            search_stop: crate::model::SearchStop::Fits1000,
         };
         let (mut s, _) = AppState::new(settings, Queue::new(), Vec::new(), 8);
         s.apply(Event::Roster(content::roster()));
@@ -551,6 +566,7 @@ pub(crate) mod tests {
             paths: Paths::under(std::path::Path::new("unused")),
             clip: None,
             search_limit: None,
+            search_stop: Some(200),
         };
         let engine = spawn(waker.clone(), config);
         engine.send(Command::LoadRoster);
@@ -572,6 +588,7 @@ pub(crate) mod tests {
             paths: Paths::under(std::path::Path::new("unused")),
             clip: None,
             search_limit: None,
+            search_stop: Some(200),
         };
         let engine = spawn(waker.clone(), config);
         engine.send(Command::DescribeFight {
@@ -697,6 +714,7 @@ pub(crate) mod tests {
             paths: Paths::under(std::path::Path::new("unused")),
             clip: None,
             search_limit: None,
+            search_stop: Some(200),
         };
         let ctx = Ctx::new(side.events.clone(), config);
         assert_eq!(ctx.workers(), 1, "at least one worker");

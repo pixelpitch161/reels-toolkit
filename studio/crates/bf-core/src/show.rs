@@ -171,6 +171,15 @@ pub fn captions(events: &[Event], gap: f64) -> Vec<(f64, usize, String)> {
     try_captions(events, gap).unwrap_or_else(|e| panic!("captions: {e}"))
 }
 
+/// [`captions`], or with `each` the bold look's rule: every first use is kept, whatever the gap (each fighter's
+/// names show on its own side banner). What the beat sheet counts for a bold fight.
+///
+/// # Panics
+/// As [`captions`].
+pub fn captions_for(events: &[Event], gap: f64, each: bool) -> Vec<(f64, usize, String)> {
+    try_captions_by(events, gap, each).unwrap_or_else(|e| panic!("captions: {e}"))
+}
+
 /// One row of `impact_landings`, Python's `(t_land, k, len(_plain(line)))`: when a caption line lands, which line
 /// of its caption it is (from 0) and how many characters it has without its `*` and `~` marks (Python's
 /// characters: Unicode code points).
@@ -452,6 +461,9 @@ mod tests {
         let bold = try_captions_by(&events, CAP_GAP, true).unwrap();
         let names: Vec<&str> = bold.iter().map(|c| c.2.as_str()).collect();
         assert_eq!(names, ["SLAP TONGUE", "POWER SLIDE", "LIGHTS OUT"]);
+        // the public form the beat sheet counts with
+        assert_eq!(captions_for(&events, CAP_GAP, true), bold);
+        assert_eq!(captions_for(&events, CAP_GAP, false), classic);
     }
 
     #[test]

@@ -505,7 +505,7 @@ fn fitting_seed_from(draft: &Draft, from: u64) -> Result<u64, String> {
     let ff = engine::convert::fight_file(draft)?;
     let base =
         bf_sim::setup_from(&ff, bf_content::roster(), 0).map_err(|e| format!("This fight cannot be fought: {e}"))?;
-    let sheet = bf_story::BeatSheet::series(base.fighters);
+    let sheet = bf_story::BeatSheet::for_fight(base.fighters, ff.bold());
     for seed in from..from.saturating_add(10_000) {
         let setup = bf_sim::Setup { seed, ..base.clone() };
         let c = bf_story::fight(&setup, &sheet).map_err(|e| format!("Seed {seed} cannot be fought: {e}"))?;
@@ -541,6 +541,7 @@ pub fn starter_take(seed: Option<u64>) -> Result<Take, String> {
         paths: Paths::under(&root.0),
         clip: None,
         search_limit: None,
+        search_stop: Some(200),
     };
     let handle = engine::spawn(Arc::new(|| {}), config);
     const TAKE: TakeId = 1;

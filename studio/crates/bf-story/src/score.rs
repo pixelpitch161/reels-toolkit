@@ -28,6 +28,9 @@ pub struct BeatSheet {
     /// `CAP_TARGETS`: when each ability's caption should come, by ability name (the series default: unlock1 at
     /// 12 s, unlock2 at 24 s, low at 40 s). An ability without a target costs nothing.
     pub cap_targets: BTreeMap<String, f64>,
+    /// Count every first use of a move as a name (the bold look, whose side banners name each one), instead of only
+    /// those kept `cap_gap` apart (the classic look's one caption at a time, the kit's rule).
+    pub every_name: bool,
 }
 
 impl BeatSheet {
@@ -53,6 +56,16 @@ impl BeatSheet {
             max_gap: 4.0,
             min_caps: 5,
             cap_targets,
+            every_name: false,
+        }
+    }
+
+    /// [`BeatSheet::series`] for a fight in the look it is drawn in: a bold fight (`FightFile::bold`) counts every
+    /// move its side banners name; a classic one keeps the series rule of names `cap_gap` apart.
+    pub fn for_fight(fighters: [&FighterCfg; 2], bold: bool) -> BeatSheet {
+        BeatSheet {
+            every_name: bold,
+            ..BeatSheet::series(fighters)
         }
     }
 }
@@ -209,6 +222,7 @@ mod tests {
             .into_iter()
             .map(|(n, v)| (n.to_string(), v))
             .collect(),
+            every_name: false,
         }
     }
 

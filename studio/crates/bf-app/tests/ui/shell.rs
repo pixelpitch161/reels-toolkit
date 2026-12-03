@@ -58,6 +58,7 @@ fn boot(engine: EngineHandle) -> Boot {
             output_folder: PathBuf::from("Videos").join("BALLFIGHT"),
             workers: 2,
             encode: bf_app::model::EncodeChoice::Best,
+            search_stop: bf_app::model::SearchStop::Fits1000,
         },
         queue: Queue::new(),
         notices: Vec::new(),
@@ -696,6 +697,7 @@ fn starting_installs_the_theme_and_loads_what_was_saved() {
         output_folder: temp.0.join("My videos"),
         workers: 3,
         encode: bf_app::model::EncodeChoice::Best,
+        search_stop: bf_app::model::SearchStop::Fits1000,
     };
     save_settings(&paths.settings(), &saved).unwrap();
     std::fs::write(paths.queue(), b"{ this is not a queue").unwrap();

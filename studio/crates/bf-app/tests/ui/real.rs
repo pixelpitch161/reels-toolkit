@@ -192,6 +192,7 @@ fn real_app<'a>(temp: &Temp, workers: usize) -> (Harness<'a, BfApp>, Relay) {
         output_folder: temp.videos(),
         workers,
         encode: bf_app::model::EncodeChoice::Best,
+        search_stop: bf_app::model::SearchStop::Fits1000,
     };
     let watched: Relay = Arc::default();
     let keep = watched.clone();
@@ -202,6 +203,7 @@ fn real_app<'a>(temp: &Temp, workers: usize) -> (Harness<'a, BfApp>, Relay) {
             paths: paths.clone(),
             clip: None,
             search_limit: None,
+            search_stop: Some(200),
         };
         let (engine, w) = Watched::start(Arc::new(move || ctx.request_repaint()), config);
         let refused = w.refused.clone();

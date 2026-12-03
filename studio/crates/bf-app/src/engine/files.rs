@@ -1671,6 +1671,7 @@ mod tests {
             paths: crate::store::Paths::under(Path::new("unused")),
             clip: None,
             search_limit: None,
+            search_stop: Some(200),
         };
         (Ctx::new(side.events.clone(), config), handle)
     }

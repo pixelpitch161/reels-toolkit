@@ -222,6 +222,7 @@ fn start_engine(root: &Path) -> EngineHandle {
             paths: Paths::under(root),
             clip: None,
             search_limit: None,
+            search_stop: Some(200),
         },
     )
 }
@@ -337,6 +338,7 @@ fn settings_from_0_1_0_read() {
                 output_folder: PathBuf::from(OUTPUT_FOLDER),
                 workers: WORKERS,
                 encode: bf_app::model::EncodeChoice::Best,
+                search_stop: bf_app::model::SearchStop::Fits1000,
             },
             None
         )
@@ -748,6 +750,7 @@ fn make_this_versions_files() {
         output_folder: out_root.clone(),
         workers: WORKERS,
         encode: bf_app::model::EncodeChoice::Best,
+        search_stop: bf_app::model::SearchStop::Fits1000,
     });
     writer.queue(&queue);
     writer.flush();

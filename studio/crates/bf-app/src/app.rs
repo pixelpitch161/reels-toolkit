@@ -149,14 +149,15 @@ fn fallback_paths() -> Paths {
 }
 
 /// What the real engine is started with: the settings' workers, the app's storage `paths` (or, when the PC gives the
-/// app none, a folder under the system temp folder for the shortlists), every frame of a video and no limit on a
-/// search.
+/// app none, a folder under the system temp folder for the shortlists), every frame of a video, no limit on the
+/// seeds a search checks, and the settings' stop for its fits.
 pub fn real_config(settings: &Settings, paths: Option<Paths>) -> EngineConfig {
     EngineConfig {
         workers: settings.workers,
         paths: paths.unwrap_or_else(fallback_paths),
         clip: None,
         search_limit: None,
+        search_stop: settings.search_stop.fits(),
     }
 }
 
@@ -352,6 +353,7 @@ impl BfApp {
             output_folder: std::path::PathBuf::new(),
             workers: 1,
             encode: crate::model::EncodeChoice::Best,
+            search_stop: crate::model::SearchStop::Fits1000,
         };
         let (state, _) = AppState::new(settings, Queue::new(), Vec::new(), 1);
         BfApp::with(cc, state, Link::Blank, Vec::new())
@@ -680,6 +682,7 @@ mod tests {
             output_folder: std::path::PathBuf::from("Videos"),
             workers: 7,
             encode: crate::model::EncodeChoice::Best,
+            search_stop: crate::model::SearchStop::Fits1000,
         };
         let paths = Paths::under(std::path::Path::new("studio data"));
         let config = real_config(&settings, Some(paths.clone()));
@@ -690,6 +693,7 @@ mod tests {
                 paths,
                 clip: None,
                 search_limit: None,
+                search_stop: Some(1_000),
             }
         );
         // No folder from the PC: the shortlists go under the temp folder.
