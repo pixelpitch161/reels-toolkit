@@ -370,7 +370,7 @@ pub fn tick(f: &mut Fight, k: usize, k16: i64) {
     // the water bends out to one side, the other side each glide
     let n = f.tuonela.glides[k];
     f.tuonela.glides[k] = n + 1;
-    let side = if n % 2 == 0 { 1.0 } else { -1.0 };
+    let side = if n.is_multiple_of(2) { 1.0 } else { -1.0 };
     let span = geom::sub(b, a);
     let perp = [-span[1], span[0]];
     let c = inside_ring(f, geom::add(lerp(a, b, 0.5), geom::scale(perp, BEND * side)), 0.1);

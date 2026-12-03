@@ -78,8 +78,9 @@ impl EnglishHornLook {
         })
     }
 
-    /// NEITHER ENGLISH NOR A HORN's banner: it reads ENGLISH HORN; NEITHER is stamped in front with the first stamp
-    /// and NOR A between with the second, each after a shake.
+    /// NEITHER ENGLISH NOR A HORN's banner: it reads ENGLISH HORN; NEITHER is stamped in front and then NOR A between,
+    /// each after a shake, ahead of the two stamps on the enemy (at six tenths of their times, so the gag is done
+    /// while the ribbon is up even when another move's ribbon follows soon).
     pub(super) fn bold_banner_play(&self, p: &PictureCtx, name: &str, u: f64) -> Option<BannerPlay> {
         self.banner_at(name, p.show.grid.beat, u)
     }
@@ -89,8 +90,8 @@ impl EnglishHornLook {
         if name != JOKE {
             return None;
         }
-        let s1 = (self.nums.wind * beat).max(0.3);
-        let s2 = s1 + (self.nums.gap * beat).max(0.2);
+        let s1 = (self.nums.wind * beat * 0.6).max(0.3);
+        let s2 = s1 + (self.nums.gap * beat * 0.6).max(0.2);
         let shaking = (s1 - 0.25..s1).contains(&u) || (s2 - 0.25..s2).contains(&u);
         let shake = match (shaking, ((u * 30.0).floor() as i64) % 2 == 0) {
             (false, _) => 0.0,
@@ -119,21 +120,21 @@ impl EnglishHornLook {
                     floor::target(ic, c, r.v[5], r.v[6], 0.3, r.v[0], bold::light(SHEEN));
                 }
                 // the river opening: its two banks dashed right across the ring
-                2 if r.v[5] < 1.0 => {
-                    let d = unit([r.v[2], r.v[3]]);
+                2 if r.v[6] < 1.0 => {
+                    let d = unit([r.v[3], r.v[4]]);
                     let n = [-d[1], d[0]];
                     for side in [-1.0, 1.0] {
-                        let o = [r.v[0] + n[0] * r.v[4] * side, r.v[1] + n[1] * r.v[4] * side];
+                        let o = [r.v[1] + n[0] * r.v[5] * side, r.v[2] + n[1] * r.v[5] * side];
                         let a = [o[0] - d[0] * 9.0, o[1] - d[1] * 9.0];
                         let b = [o[0] + d[0] * 9.0, o[1] + d[1] * 9.0];
-                        floor::dashes(ic, c, a, b, 0.05, 0.22, t * 4.0, bold::light(SHEEN), 0.5 + 0.4 * r.v[5]);
+                        floor::dashes(ic, c, a, b, 0.05, 0.22, t * 4.0, bold::light(SHEEN), 0.5 + 0.4 * r.v[6]);
                     }
                 }
                 // the pool: a ring closing in on it as the burst comes
                 3 => {
-                    let ch = r.v[3].clamp(0.0, 1.0);
-                    let rad = r.v[2] * (1.6 - 0.6 * bold::ease_in(ch));
-                    floor::ring(ic, c, r.v[0], r.v[1], rad, 0.05, bold::light(SHEEN), 0.4 + 0.8 * ch);
+                    let ch = r.v[4].clamp(0.0, 1.0);
+                    let rad = r.v[3] * (1.6 - 0.6 * bold::ease_in(ch));
+                    floor::ring(ic, c, r.v[1], r.v[2], rad, 0.05, bold::light(SHEEN), 0.4 + 0.8 * ch);
                 }
                 // the joke's mark: a red target following the enemy, then held as the bell falls
                 4 if r.v[0] >= 2.0 => {
@@ -224,16 +225,16 @@ mod tests {
         };
         assert_eq!(&JOKE[..8], "NEITHER ");
         assert_eq!(&JOKE[NOR_A.0..NOR_A.1], "NOR A ");
-        // 2 beats then 1 at 0.5 s a beat: NEITHER comes down at 1.0 s, NOR A at 1.5 s
+        // 2 beats then 1 at 0.5 s a beat, at six tenths: NEITHER comes down at 0.6 s, NOR A at 0.9 s
         let play = |u: f64| look.banner_at(JOKE, 0.5, u).expect("its banner");
         assert_eq!((play(0.1).hide, play(0.1).shake, play(0.1).stamp), (8, 0.0, None));
         assert_eq!(play(0.1).more, Some((16, 22, None)));
-        assert!(play(0.9).shake != 0.0);
-        assert_eq!(play(1.0).stamp, Some(0.0));
-        assert_eq!(play(1.2).more, Some((16, 22, None)));
-        assert!(play(1.4).shake != 0.0);
-        assert_eq!(play(1.7).stamp, Some(1.0));
-        assert_eq!(play(1.7).more, Some((16, 22, Some(1.0))));
+        assert!(play(0.5).shake != 0.0);
+        assert_eq!(play(0.6).stamp, Some(0.0));
+        assert_eq!(play(0.7).more, Some((16, 22, None)));
+        assert!(play(0.8).shake != 0.0);
+        assert_eq!(play(1.1).stamp, Some(1.0));
+        assert_eq!(play(1.1).more, Some((16, 22, Some(1.0))));
         assert!(look.banner_at("STILL WATER", 0.5, 0.2).is_none());
     }
 

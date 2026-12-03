@@ -246,11 +246,11 @@ impl EnglishHornLook {
         rows.iter().any(|r| match r.kind {
             1 => r.v[7] < 0.9 && near(&water_pts(r), at[0], at[1]).0 <= wide,
             2 => {
-                let d = unit([r.v[2], r.v[3]]);
-                let e = [at[0] - r.v[0], at[1] - r.v[1]];
-                r.v[5] > 0.0 && (e[0] * d[1] - e[1] * d[0]).abs() <= r.v[4] * r.v[5].min(1.0) + 1e-9
+                let d = unit([r.v[3], r.v[4]]);
+                let e = [at[0] - r.v[1], at[1] - r.v[2]];
+                r.v[6] > 0.0 && (e[0] * d[1] - e[1] * d[0]).abs() <= r.v[5] * r.v[6].min(1.0) + 1e-9
             }
-            3 => dmath::hypot(at[0] - r.v[0], at[1] - r.v[1]) <= r.v[2],
+            3 => dmath::hypot(at[0] - r.v[1], at[1] - r.v[2]) <= r.v[3],
             _ => false,
         })
     }
@@ -460,14 +460,14 @@ impl Look for EnglishHornLook {
                 }
             }
             for r in rows.iter().filter(|r| r.kind == 2) {
-                let d = unit([r.v[2], r.v[3]]);
-                let e = [x - r.v[0], z - r.v[1]];
+                let d = unit([r.v[3], r.v[4]]);
+                let e = [x - r.v[1], z - r.v[2]];
                 let across = e[0] * d[1] - e[1] * d[0];
                 let along = e[0] * d[0] + e[1] * d[1];
-                let half = r.v[4] * bf_picture::bold::ease_out(r.v[5].clamp(0.0, 1.0));
+                let half = r.v[5] * bf_picture::bold::ease_out(r.v[6].clamp(0.0, 1.0));
                 let v = (half - across.abs()) / (half * 0.3).max(1e-6);
                 if v > 0.0 {
-                    let k = 1.0 - r.v[6];
+                    let k = 1.0 - r.v[7];
                     wet = wet.max(v.min(1.0) * k);
                     // the current: chevrons running downstream
                     let ph = dmath::sin(dmath::TAU * (along * 1.6 - across.abs() * 1.2 - t * 1.8));
@@ -475,14 +475,14 @@ impl Look for EnglishHornLook {
                 }
             }
             for r in rows.iter().filter(|r| r.kind == 3) {
-                let rad = r.v[2] * bf_picture::bold::ease_out((r.v[3] / 0.15).clamp(0.0, 1.0));
-                let d = dmath::hypot(x - r.v[0], z - r.v[1]);
+                let rad = r.v[3] * bf_picture::bold::ease_out((r.v[4] / 0.15).clamp(0.0, 1.0));
+                let d = dmath::hypot(x - r.v[1], z - r.v[2]);
                 let v = (rad - d) / (rad * 0.25).max(1e-6);
                 if v > 0.0 {
                     wet = wet.max(v.min(1.0));
                     // still rings, drawn in toward the middle as the burst comes
-                    let ph = dmath::sin(dmath::TAU * (d * 3.0 + t * 0.6 + r.v[3] * 2.0));
-                    sheen = sheen.max(if ph > 0.9 { 0.3 + 0.4 * r.v[3] } else { 0.0 });
+                    let ph = dmath::sin(dmath::TAU * (d * 3.0 + t * 0.6 + r.v[4] * 2.0));
+                    sheen = sheen.max(if ph > 0.9 { 0.3 + 0.4 * r.v[4] } else { 0.0 });
                 }
             }
             if wet <= 0.0 {
@@ -531,10 +531,10 @@ impl Look for EnglishHornLook {
                 let Some(e) = enemy else { continue };
                 let text = if n == 0 { "NOT ENGLISH" } else { "NOT A HORN" };
                 // slams down big, then stays, then fades
-                let scale = if age < 0.08 { 4 } else { 3 };
+                let scale = if age < 0.08 { 3 } else { 2 };
                 let a = if age > 0.8 { 1.0 - (age - 0.8) / 0.3 } else { 1.0 };
                 let tilt = if n == 0 { -0.18 } else { 0.18 };
-                let c = (e.s.0, e.s.1 - e.rp * (0.3 + 0.9 * n as f64));
+                let c = (e.s.0, e.s.1 + e.rp * (0.4 - 1.6 * n as f64));
                 let col = if (0.08..0.16).contains(&age) {
                     bf_picture::bold::WHITE
                 } else {
