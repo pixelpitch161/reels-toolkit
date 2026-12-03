@@ -384,6 +384,8 @@ fn pcm_sha(master: &[[f64; 2]]) -> String {
 /// fallback.
 #[test]
 fn the_crossovers_soundtracks_and_frames_are_the_kits() {
+    // the kit's frames write the roster names (HORN, not FRENCH HORN)
+    bf_picture::names::draw_kit_names();
     let doc = crossovers();
     let mut failures = Vec::new();
     for c in doc["crossovers"].as_array().expect("crossovers") {
