@@ -832,7 +832,8 @@ impl Stage<'_> {
                 }
             } else {
                 let with = under.len() + usize::from(octave);
-                let each = (level + db::UNDER - 10.0 * (with.max(1) as f64).log10()).clamp(db::FLOOR, db::HEAVY);
+                let each =
+                    (level + db::UNDER - 10.0 * bf_core::dmath::log10(with.max(1) as f64)).clamp(db::FLOOR, db::HEAVY);
                 for (j, &m) in under.iter().enumerate() {
                     let at = w.t - lead * (under.len() - j) as f64 / under.len() as f64;
                     let p = beside(m, &play);
