@@ -223,6 +223,18 @@ fn main() {
             })
             .collect();
         println!("  showy notes by third of the fight: {}", shares.join(", "));
+        // (a heavy hit's own sound is showy from the first bar: how many of each third's showy notes are those)
+        let heavy: Vec<String> = (0..3)
+            .map(|i| {
+                let n = notes
+                    .iter()
+                    .filter(|n| n.t >= t0 + third * i as f64 && (i == 2 || n.t < t0 + third * (i + 1) as f64))
+                    .filter(|n| n.showy && n.kind == NoteKind::Heavy)
+                    .count();
+                n.to_string()
+            })
+            .collect();
+        println!("  of those, heavy hits' own sound: {}", heavy.join(", "));
         // each note's level as the player plays it: the held part of the note, its way's factor, its `db`
         let mut levels: Vec<(f64, &WrittenNote)> = Vec::new();
         // (and the notes at the end of the player's reach: what each would need)
