@@ -18,7 +18,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     ],
     colour: "Copper",
     usually_plays: "Melody",
-    music_title: "Horn, the echo call",
+    music_title: "French horn, the echo call",
     music_text: "A round, mellow call on every beat, each echo quieter and darker, a hunting call in fifths.",
     can_play_bass: false,
     // No horn of its own among the emoji: the postal horn is the nearest.
