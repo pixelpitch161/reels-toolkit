@@ -540,7 +540,7 @@ static ENGLISH_HORN: Idiom = Idiom {
             ("NEITHER ENGLISH NOR A HORN", 0.0),
         ],
         sounds: &[("still_burst", 0.6), ("alto_oboe", 1.2)],
-        beats: &[("river", 6.5), ("still", 2.0), ("neither", 4.5)],
+        beats: &[("river", 3.0), ("still", 2.0), ("neither", 4.5)],
     },
     aside: &[
         NO_SUBTONE,

@@ -1,11 +1,11 @@
 //! ENGLISH HORN's part in the score: written for the Studio (design
 //! `docs/superpowers/specs/2026-12-03-english-horn-fighter-design.md`), on the same music context as every other part.
 //!
-//! The swan's song: it holds its line softly and sadly on every other beat, thinner as it loses. Each glide of THE
-//! SWAN is a slurred note of its tune with the water hushing under it; a strike that lands is an accented note a
-//! fifth up and a soft thud, one that misses a short dry one. RIVER OF TUONELA is a low note held for as long as the
-//! river flows, with its current rushing and a small cold tink for every beat the enemy is in it; STILL WATER is a
-//! high note held very softly until the reflection bursts, an accent. NEITHER ENGLISH NOR A HORN is an indignant
+//! The swan's song: it holds its line softly and sadly on every other beat, thinner as it loses. Each glide of THE SWAN
+//! is a slurred note of its tune with the water hushing under it; a strike that lands is an accented note a fifth up
+//! and a soft thud, one that misses a short dry one. RIVER OF TUONELA is a low note swelling over three beats as the
+//! river opens, its current rushing all river long and a small cold tink for every beat the enemy is in it; STILL WATER
+//! is a high note held very softly until the reflection bursts, an accent. NEITHER ENGLISH NOR A HORN is an indignant
 //! squawk, a squawk and a thud for each stamp (the second higher), and a fortissimo low note that falls away as the
 //! bell comes down.
 //!
@@ -335,11 +335,14 @@ impl Sound for EnglishHornSound {
                         .iter()
                         .find(|r| (r.t0 - e.t).abs() < 1e-6)
                         .map_or(e.f(7), |r| r.t1);
-                    let secs = py_max(0.3, end.min(t_ko) - e.t);
+                    // the current rushes all river long; the low note swells over its first three beats, so the
+                    // tune comes back while the river still flows (the sheet's room for it, `river` 3 beats)
+                    let flow = py_max(0.3, end.min(t_ko) - e.t);
+                    let secs = flow.min(3.0 * beat);
                     let root = fit(self.triad(ctx, tq)?[0] - 12, LO, HI);
                     let x = swell(Self::art_secs(ctx, root, secs, 0.75, &Art::LEGATO)?, 0.3, 0.3);
                     mix.place(&bus, &Sig::Mono(x), tq, 0.22, pan);
-                    mix.place("fx", &Sig::Mono(water(secs, false, seed)), e.t, 0.09, 0.0);
+                    mix.place("fx", &Sig::Mono(water(flow, false, seed)), e.t, 0.09, 0.0);
                 }
                 "river_tick" if e.i(3) == 1 => {
                     mix.place("fx", &Sig::Mono(tink(seed)), e.t, 0.06, -pan);
