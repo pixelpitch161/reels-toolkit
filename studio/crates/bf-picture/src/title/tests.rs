@@ -15,7 +15,7 @@ use crate::sprite::Mesh;
 use crate::ui::DrawLog;
 
 /// A show with these names at this tempo; the card reads nothing else of it.
-fn show(a: &str, b: &str, bpm: f64) -> Show {
+pub(super) fn show(a: &str, b: &str, bpm: f64) -> Show {
     Show {
         grid: Grid::new(bpm),
         names: [a.to_string(), b.to_string()],
@@ -41,7 +41,7 @@ const FLUTE: ([f64; 3], [f64; 3]) = ([222.0, 232.0, 246.0], [120.0, 134.0, 162.0
 const TROMBONE: ([f64; 3], [f64; 3]) = ([120.0, 240.0, 184.0], [44.0, 150.0, 104.0]);
 
 /// A card with plain looks and a model without faces (an empty close-up) in each ball.
-fn card(a: &str, b: &str, bpm: f64, tag: Option<&str>) -> TitleCard {
+pub(super) fn card(a: &str, b: &str, bpm: f64, tag: Option<&str>) -> TitleCard {
     let mesh = Mesh { faces: Vec::new() };
     let looks = [0, 1].map(|_| CardLook {
         look: &Plain,
@@ -59,7 +59,7 @@ fn card(a: &str, b: &str, bpm: f64, tag: Option<&str>) -> TitleCard {
     .expect("a card of these names")
 }
 
-fn grey() -> Rgb8 {
+pub(super) fn grey() -> Rgb8 {
     Img::filled(W, H, &[128, 128, 128])
 }
 

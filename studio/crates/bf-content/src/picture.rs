@@ -146,6 +146,12 @@ pub fn title_preview(ff: &FightFile) -> Result<Rgb8, ContentError> {
             ff.series_tag.as_deref(),
             layout,
         )?;
+        // a fight with the bold effects has the bold card (no ring under a preview: no landing)
+        let card = if ff.bold() {
+            card.into_bold(ff.picture.shard_seed, None)
+        } else {
+            card
+        };
         let mut img = Rgb8::new(W, H, 3);
         card.draw(&mut img, card.cover_frame() as f64 / f64::from(show.grid.fps));
         Ok(img)
