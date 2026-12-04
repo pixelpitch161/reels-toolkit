@@ -884,7 +884,11 @@ impl<'a> Writer<'a> {
         // a slow instrument plays no two notes a sixteenth apart
         let gap = if kit.is_none() && sheet.fastest > map.s16 { 2 } else { 1 };
         // a wind's or a bow's held note sounds an eighth before a backing hit cuts in
-        let held_min = if sheet.breath.is_some() || sheet.bowed() { HELD } else { gap };
+        let held_min = if sheet.breath.is_some() || sheet.bowed() {
+            HELD
+        } else {
+            gap
+        };
         let answers = kit.is_none() && !self.plays_bass(k) && sheet.backing != Backing::BassLine;
         let mut last_answer: Option<i32> = None;
         for (s, t) in chosen {
@@ -2404,7 +2408,7 @@ mod backing_hits_tests {
     ];
 
     fn parts_with(c: &Case, seed: u64, backing: [Option<u8>; 2]) -> [Vec<Note>; 2] {
-        let mut b = c.brief(if seed % 2 == 0 { &JAZZ } else { &GENERAL }, seed, [None, None]);
+        let mut b = c.brief(if seed.is_multiple_of(2) { &JAZZ } else { &GENERAL }, seed, [None, None]);
         b.backing = backing;
         write_parts(&b)
     }

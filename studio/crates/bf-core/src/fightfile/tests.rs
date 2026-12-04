@@ -1296,21 +1296,27 @@ fn backing_hits_and_hit_tuning_round_trip() {
 /// A tuning row from before the backing hits reads with the usual ones and writes back unchanged.
 #[test]
 fn an_old_tuning_row_reads_with_the_usual_hits() {
-    let text = FightFile::parse(EPISODE)
-        .expect("the example parses")
-        .to_toml()
+    let text = FightFile::parse(EPISODE).expect("the example parses").to_toml()
         + "\n[music.tuning]\nFLUTE = { level = -2.5, showy = 1, busy = -1 }\n";
     let ff = FightFile::parse(&text).expect("it parses");
     let t = ff.music.tuning["FLUTE"];
     assert_eq!((t.hits, t.limit), (0.0, HIT_LIMIT));
-    assert!(ff.to_toml().contains("\nFLUTE = { level = -2.5, showy = 1, busy = -1 }\n"));
+    assert!(
+        ff.to_toml()
+            .contains("\nFLUTE = { level = -2.5, showy = 1, busy = -1 }\n")
+    );
 }
 
 /// The backing hits' level and limit are checked, and so is the switch's value.
 #[test]
 fn hits_and_limit_are_checked() {
     let text = FightFile::parse(EPISODE).expect("the example parses").to_toml();
-    for bad in ["{ hits = 6.5 }", "{ limit = 3 }", "{ limit = -1 }", "{ hits = \"loud\" }"] {
+    for bad in [
+        "{ hits = 6.5 }",
+        "{ limit = 3 }",
+        "{ limit = -1 }",
+        "{ hits = \"loud\" }",
+    ] {
         let e = match FightFile::parse(&format!("{text}\n[music.tuning]\nFLUTE = {bad}\n")) {
             Ok(ff) => validate_err(&ff),
             Err(e) => e.to_string(),

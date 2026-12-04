@@ -248,6 +248,11 @@ impl Stage<'_> {
             return false;
         }
         let tune = w.src == Kind::Tune;
+        // a held note a backing hit cuts short keeps to plain playing: a slow-speaking colour (a subtone) would
+        // hardly sound in what is left of it
+        if notes.get(i + 1).is_some_and(|n| n.tap && n.s < w.s + 4) {
+            return false;
+        }
         let prev = i.checked_sub(1).map(|j| &notes[j]);
         let rest_after = notes.get(i + 1).is_none_or(|n| n.s > w.s + w.len);
         match on {
