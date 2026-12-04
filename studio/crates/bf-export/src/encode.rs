@@ -545,6 +545,11 @@ pub fn encode_args(wav: &Path, out: &Path, nf: usize) -> Vec<OsString> {
 
 /// [`encode_args`] with the x264 preset of `speed`; nothing else differs.
 pub fn encode_args_at(wav: &Path, out: &Path, nf: usize, speed: EncodeSpeed) -> Vec<OsString> {
+    encode_args_fps(wav, out, nf, speed, FPS)
+}
+
+/// [`encode_args_at`] for frames drawn at `fps` frames a second (30, the series' rate, or 60): only `-r` differs.
+pub fn encode_args_fps(wav: &Path, out: &Path, nf: usize, speed: EncodeSpeed, fps: u32) -> Vec<OsString> {
     let mut a: Vec<OsString> = Vec::new();
     let mut put = |s: &str| a.push(s.into());
     for s in ["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s"] {
@@ -552,7 +557,7 @@ pub fn encode_args_at(wav: &Path, out: &Path, nf: usize, speed: EncodeSpeed) -> 
     }
     put(&format!("{W}x{H}"));
     put("-r");
-    put(&FPS.to_string());
+    put(&fps.to_string());
     for s in ["-i", "pipe:0", "-i"] {
         put(s);
     }
@@ -619,8 +624,15 @@ impl Encoder {
     ///
     /// # Errors
     /// [`ExportError::Ffmpeg`]: ffmpeg could not be started.
-    pub fn start(ff: &Ffmpeg, wav: &Path, out: &Path, nf: usize, speed: EncodeSpeed) -> Result<Encoder, ExportError> {
-        let args = encode_args_at(wav, out, nf, speed);
+    pub fn start(
+        ff: &Ffmpeg,
+        wav: &Path,
+        out: &Path,
+        nf: usize,
+        speed: EncodeSpeed,
+        fps: u32,
+    ) -> Result<Encoder, ExportError> {
+        let args = encode_args_fps(wav, out, nf, speed, fps);
         let args: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
         let mut child = spawn(&ff.ffmpeg, &args, Stdio::piped()).map_err(|e| {
             ExportError::Ffmpeg(format!(

@@ -1242,6 +1242,7 @@ mod tests {
             fight_toml: spec.fight_toml.clone(),
             out_root: root.clone(),
             speed: crate::model::EncodeChoice::Best,
+            fps: crate::model::FrameRate::Fps30,
         });
         let events = drain_until(&handle, |e| {
             matches!(
@@ -1326,6 +1327,7 @@ mod tests {
             fight_toml: spec.fight_toml,
             out_root: root.clone(),
             speed: crate::model::EncodeChoice::Best,
+            fps: crate::model::FrameRate::Fps30,
         });
         let events = drain_until(&handle, |e| {
             matches!(
@@ -1389,6 +1391,7 @@ mod tests {
             fight_toml: spec.fight_toml,
             out_root: root.clone(),
             speed: crate::model::EncodeChoice::Best,
+            fps: crate::model::FrameRate::Fps30,
         });
         drain_until(&handle, |e| {
             matches!(
@@ -1595,6 +1598,7 @@ mod tests {
             fight_toml: "not = [a fight".to_string(),
             out_root: temp_root("odd"),
             speed: crate::model::EncodeChoice::Best,
+            fps: crate::model::FrameRate::Fps30,
         });
         let events = drain_until(&handle, |e| {
             matches!(
@@ -1762,6 +1766,7 @@ mod tests {
             workers: 7,
             encode: crate::model::EncodeChoice::Best,
             search_stop: crate::model::SearchStop::Fits1000,
+            frame_rate: crate::model::FrameRate::Fps30,
         };
         let (mut s, fx) = AppState::new(settings, Queue::new(), Vec::new(), 8);
         pump(&handle, &mut s, fx);
@@ -1816,6 +1821,7 @@ mod tests {
             fight_toml: spec.fight_toml,
             out_root: root,
             speed: crate::model::EncodeChoice::Best,
+            fps: crate::model::FrameRate::Fps30,
         });
         handle.send(Command::StartSearch {
             r#gen: 1,

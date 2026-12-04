@@ -98,7 +98,8 @@ pub struct DrawnBall {
 pub struct FrameCtx<'a> {
     /// The frame's time, `f / FPS`.
     pub t: f64,
-    /// The frame's number.
+    /// The frame's number, in the looks' frames of 1/30 s ([`crate::config::FPS`]): the video frame at 30 fps,
+    /// and half of it (rounded down) at 60 fps, so a flicker or a per-frame jitter keeps its pace.
     pub f: usize,
     /// The camera, with the shake's offset.
     pub cam: &'a Cam,

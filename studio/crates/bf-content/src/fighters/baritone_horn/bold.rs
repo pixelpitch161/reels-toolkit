@@ -389,7 +389,7 @@ impl BaritoneHornLook {
             let mut last = now;
             for (j, back) in [1usize, 2].into_iter().enumerate() {
                 let Some(q) = self
-                    .rows_at(p, i.saturating_sub(back))
+                    .rows_at(p, i.saturating_sub(p.lf(back)))
                     .into_iter()
                     .find(|q| q.kind == 0 && q.a == r.a && q.c == r.c)
                 else {

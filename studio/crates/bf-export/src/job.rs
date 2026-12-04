@@ -30,7 +30,8 @@ use bf_content::{build_picture, build_soundtrack};
 use bf_core::fightfile::FightFile;
 use bf_core::recording::Recording;
 use bf_picture::Rgb8;
-use bf_picture::config::{FPS, NF};
+#[cfg(test)]
+use bf_picture::config::FPS;
 use bf_picture::ring::{FrameReport, Picture, upscale3};
 use bf_sound::wav::wav16_bytes;
 use bf_story::{BeatSheet, story};
@@ -77,7 +78,14 @@ pub struct JobOpts {
     /// video (or clip) made with [`EncodeSpeed::Faster`] also has [`ENCODING_NOTE`] in its folder, saying so. The
     /// fight file is the same either way.
     pub speed: EncodeSpeed,
+    /// Frames a second: 30, the series' own rate (the default), or 60 for smoother motion. The fight is the same
+    /// either way (its seed, its moves, its winner and its sound); a 60 fps video's picture is drawn from the
+    /// same fight recorded twice as often, and takes about twice as long to make.
+    pub fps: u32,
 }
+
+/// The frame rates a video can be made at.
+pub const FRAME_RATES: [u32; 2] = [30, 60];
 
 /// What a running job reports.
 #[derive(Clone, Debug, PartialEq)]
@@ -158,18 +166,32 @@ fn job_with(
     bf_content::validate(ff)?;
     let names = [ff.fighters[0].as_str(), ff.fighters[1].as_str()];
     let seed = ff.seed.unwrap_or(rec.seed);
+    if !FRAME_RATES.contains(&opts.fps) {
+        return Err(ExportError::Content(format!(
+            "A video is made at 30 or 60 frames a second, not {}, so nothing was made.",
+            opts.fps
+        )));
+    }
+    let nf = ff.grid().at_fps(opts.fps).nf;
     let frames = match &opts.frames {
-        None => 0..NF,
-        Some(r) if r.start < r.end && r.end <= NF => r.clone(),
+        None => 0..nf,
+        Some(r) if r.start < r.end && r.end <= nf => r.clone(),
         Some(r) => {
             return Err(ExportError::Clip(format!(
-                "The frames {} to {} are not a stretch of the video's {NF} frames (0 to {}), so nothing was made; \
+                "The frames {} to {} are not a stretch of the video's {nf} frames (0 to {}), so nothing was made; \
                  ask for frames inside it.",
                 r.start,
                 r.end,
-                NF - 1
+                nf - 1
             )));
         }
+    };
+    // the picture of a video at another frame rate than the recording's is drawn from the same fight recorded at
+    // that rate; the sound is always made from the recording given
+    let pic_rec = if rec.fps == opts.fps {
+        Arc::clone(&rec)
+    } else {
+        Arc::new(refight(ff, &rec, seed, opts.fps)?)
     };
     let whole = opts.frames.is_none();
     let root = std::path::absolute(&opts.out_root).unwrap_or_else(|_| opts.out_root.clone());
@@ -201,6 +223,7 @@ fn job_with(
     let job = Job {
         ff,
         rec: &rec,
+        pic_rec: &pic_rec,
         workers: opts.workers.max(1),
         frames,
         whole,
@@ -226,7 +249,10 @@ fn job_with(
 /// One job's inputs.
 struct Job<'a> {
     ff: &'a FightFile,
+    /// The recording the sound is made from.
     rec: &'a Arc<Recording>,
+    /// The recording the picture is drawn from: `rec` itself, or the same fight recorded at the video's frame rate.
+    pic_rec: &'a Arc<Recording>,
     workers: usize,
     frames: Range<usize>,
     whole: bool,
@@ -250,7 +276,7 @@ impl Job<'_> {
         on(JobEvent::Stage(stage::SOUNDTRACK));
         let mut st = build_soundtrack(rec, ff)?;
         stop()?;
-        let mut pic = build_picture(Arc::clone(rec), ff)?;
+        let mut pic = build_picture(Arc::clone(self.pic_rec), ff)?;
         // a subject the lens would blur is kept sharp (the clip too, so it looks like the video)
         let focus_fix = pic.widen_focus().map(|(frames, widest)| Fixed {
             name: "focus",
@@ -291,7 +317,8 @@ impl Job<'_> {
                 let (again, _) = self.check(&pic, &st)?;
                 (results, kept) = (again.results, again.kept);
             }
-            let (frame_fixes, changed) = fix_frames(&mut results, &mut kept, pic.nf(), span);
+            let fps = pic.ctx().show.grid.fps as usize;
+            let (frame_fixes, changed) = fix_frames(&mut results, &mut kept, pic.nf(), span, fps);
             fixes.extend(frame_fixes);
             fixed = changed;
             let mut results = with_notes(results, &fixes);
@@ -367,7 +394,7 @@ impl Job<'_> {
         }
         if self.whole {
             let f = pic.card().cover_frame();
-            let cover = draw(&pic, f).map_err(|why| frame_error(f, &why))?;
+            let cover = draw(&pic, f).map_err(|why| frame_error(f, pic.ctx().show.grid.fps, &why))?;
             tmp.write("cover.png", &png_bytes(&upscale3(&cover)))?;
             tmp.write("caption.txt", caption_text(ff).as_bytes())?;
             // the fight file last: a folder with it is a finished video
@@ -387,7 +414,7 @@ impl Job<'_> {
         let show = &pic.ctx().show;
         let sheet = BeatSheet::for_fight([&cfg[0], &cfg[1]], self.ff.bold());
         let lows = [cfg[0].low.name.as_str(), cfg[1].low.name.as_str()];
-        let story = story(self.rec, &show.grid, &sheet, lows);
+        let story = story(self.pic_rec, &show.grid, &sheet, lows);
         let plan = BandPlan::of(self.ff)?;
         let checked = pre_render_keeping(pic, st, show, &story, &plan, self.workers, self.cancel)
             .ok_or_else(ExportError::cancelled)?;
@@ -410,8 +437,9 @@ impl Job<'_> {
     ) -> Result<Vec<CheckResult>, Retry> {
         let on = self.on;
         let total = self.frames.len();
+        let fps = pic.ctx().show.grid.fps;
         on(JobEvent::Stage(stage::FRAMES));
-        let mut enc = Encoder::start(self.ffmpeg, wav, part_path, total, self.speed).map_err(Retry::Stop)?;
+        let mut enc = Encoder::start(self.ffmpeg, wav, part_path, total, self.speed, fps).map_err(Retry::Stop)?;
         let t0 = Instant::now();
         let first = self.frames.start;
         let take_or_draw = |f: usize| {
@@ -424,8 +452,8 @@ impl Job<'_> {
                 (None, None) => draw(pic, f),
             }
         };
-        let mut guard = FlashGuard::new(limit);
-        let drawn = draw_in_order(
+        let mut guard = FlashGuard::new_at(limit, fps as usize);
+        let drawn = draw_in_order_at(
             self.frames.clone(),
             self.workers,
             &take_or_draw,
@@ -439,6 +467,7 @@ impl Job<'_> {
                 Ok(())
             },
             self.cancel,
+            fps,
         );
         if let Err(e) = drawn {
             enc.abort();
@@ -457,7 +486,7 @@ impl Job<'_> {
         stop().map_err(Retry::Stop)?;
 
         on(JobEvent::Stage(stage::VERIFY));
-        let results = verify_until(self.ffmpeg, part_path, total, self.whole, self.cancel)
+        let results = verify_until(self.ffmpeg, part_path, total, fps, self.whole, self.cancel)
             .ok_or_else(|| Retry::Stop(ExportError::cancelled()))?;
         match results.iter().find(|r| !r.pass) {
             Some(failed) => Err(Retry::Check(failed.clone(), results)),
@@ -506,12 +535,30 @@ fn accept(img: Rgb8, report: FrameReport) -> Result<Rgb8, String> {
     Ok(img)
 }
 
+/// The fight of `ff` (with `seed`) fought again with its frames recorded `fps` times a second. The fight steps
+/// at 120 a second whatever the frame rate, so it is the same fight as `rec`: the same winner at the same moment
+/// (checked, in case).
+fn refight(ff: &FightFile, rec: &Recording, seed: u64, fps: u32) -> Result<Recording, ExportError> {
+    let not = |why: String| {
+        ExportError::Content(format!(
+            "The fight could not be recorded at {fps} frames a second ({why}), so nothing was made."
+        ))
+    };
+    let mut setup = bf_sim::setup_from(ff, bf_content::roster(), seed).map_err(|e| not(e.to_string()))?;
+    setup.rules.fps = fps;
+    let again = bf_sim::run(&setup, true).map_err(|e| not(e.to_string()))?;
+    if (again.winner, again.t_ko, again.events.len()) != (rec.winner, rec.t_ko, rec.events.len()) {
+        return Err(not("it did not come out the same as the fight recorded at 30".into()));
+    }
+    Ok(again)
+}
+
 /// The sentence for frame `f` that could not be drawn.
-fn frame_error(f: usize, why: &str) -> ExportError {
+fn frame_error(f: usize, fps: u32, why: &str) -> ExportError {
     ExportError::Frame(format!(
         "Frame {f} (at {:.2} s) could not be drawn ({}), so nothing was saved; this is a fault in the app, not in \
          your fight.",
-        f as f64 / f64::from(FPS),
+        f as f64 / f64::from(fps),
         why.replace(['\n', '\r'], " ").trim().trim_end_matches('.')
     ))
 }
@@ -549,12 +596,26 @@ impl Drop for StopOnDrop<'_> {
 /// in order, on the calling thread. A frame `draw` refuses (or panics on) stops it with that frame named;
 /// `cancel` is looked at before each frame and every 50 ms while one is awaited. A panic in `sink` stops the
 /// drawing threads and goes on up.
+#[cfg(test)]
 pub(crate) fn draw_in_order(
     frames: Range<usize>,
     workers: usize,
     draw: &(dyn Fn(usize) -> Result<Rgb8, String> + Sync),
     sink: &mut dyn FnMut(usize, Rgb8) -> Result<(), ExportError>,
     cancel: &AtomicBool,
+) -> Result<(), ExportError> {
+    draw_in_order_at(frames, workers, draw, sink, cancel, FPS)
+}
+
+/// [`draw_in_order`] for a video of `fps` frames a second (which only the sentence for a frame that could not be
+/// drawn reads, for its time).
+pub(crate) fn draw_in_order_at(
+    frames: Range<usize>,
+    workers: usize,
+    draw: &(dyn Fn(usize) -> Result<Rgb8, String> + Sync),
+    sink: &mut dyn FnMut(usize, Rgb8) -> Result<(), ExportError>,
+    cancel: &AtomicBool,
+    fps: u32,
 ) -> Result<(), ExportError> {
     let workers = workers.max(1);
     let window = 2 * workers;
@@ -611,7 +672,7 @@ pub(crate) fn draw_in_order(
                 }
             };
             moved.notify_all();
-            sink(f, img.map_err(|why| frame_error(f, &why))?)?;
+            sink(f, img.map_err(|why| frame_error(f, fps, &why))?)?;
         }
         Ok(())
     })

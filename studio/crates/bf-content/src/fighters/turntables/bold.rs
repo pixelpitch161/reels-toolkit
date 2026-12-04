@@ -286,7 +286,7 @@ impl TurntablesLook {
                 px::ink_arrow(img, pts[8], pts[10], 3.2, 9.0, lime, a);
             }
             if let Some(d) = drawn.iter().find(|d| d.k == o) {
-                let (now, was) = (p.run.p(f.i, o), p.run.p(f.i.saturating_sub(2), o));
+                let (now, was) = (p.run.p(f.i, o), p.run.p(f.i.saturating_sub(p.lf(2)), o));
                 if dmath::hypot(now[0] - was[0], now[1] - was[1]) > 0.08 {
                     let (a, b) = (bold::at(cam, was[0], was[1], R), bold::at(cam, now[0], now[1], R));
                     px::speed_lines(img, d.s, d.rp, (b.0 - a.0, b.1 - a.1), 16.0, 6, lime, 1.0 - u);

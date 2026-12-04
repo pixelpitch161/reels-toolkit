@@ -394,6 +394,7 @@ fn render(
         workers: ctx.workers,
         frames: None,
         speed,
+        fps: 30,
     };
     let marks: Mutex<Vec<(&'static str, Instant)>> = Mutex::new(Vec::new());
     let passed = AtomicUsize::new(0);

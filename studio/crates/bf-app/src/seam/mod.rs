@@ -28,7 +28,7 @@ use crate::model::roster::Roster;
 use crate::model::shortlist::{FilterSpec, Shortlist};
 use crate::model::story::StoryView;
 use crate::model::take::{AudioTake, Frame, FrameSource, MusicView};
-use crate::model::{EncodeChoice, Gen, JobId, TakeId};
+use crate::model::{EncodeChoice, FrameRate, Gen, JobId, TakeId};
 
 /// What the interface asks of the engine.
 #[derive(Clone, Debug, PartialEq)]
@@ -85,6 +85,8 @@ pub enum Command {
         fight_toml: String,
         out_root: PathBuf,
         speed: EncodeChoice,
+        /// Settings' "Frame rate" as it stood when the job started.
+        fps: FrameRate,
     },
     CancelJob {
         id: JobId,

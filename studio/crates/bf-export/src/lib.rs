@@ -25,11 +25,11 @@ pub use self::checks::{BandPlan, CheckResult, Kept, pre_render, pre_render_keepi
 pub use self::encode::ffmpeg_at;
 pub use self::encode::{
     APP_FFMPEG_DIR, ENCODING_NOTE, EncodeSpeed, Encoder, FASTER_PRESET, Ffmpeg, FfmpegSource, REINSTALL, encode_args,
-    encode_args_at, find_ffmpeg, find_with as find_ffmpeg_with, is_about_the_apps_own,
+    encode_args_at, encode_args_fps, find_ffmpeg, find_with as find_ffmpeg_with, is_about_the_apps_own,
 };
 #[cfg(feature = "test-support")]
 pub use self::job::run_job_using;
-pub use self::job::{JobEvent, JobOpts, run_job, stage};
+pub use self::job::{FRAME_RATES, JobEvent, JobOpts, run_job, stage};
 pub use self::output::{clip_folder_name, folder_name};
 pub use self::probe::{verify_clip, verify_mp4};
 

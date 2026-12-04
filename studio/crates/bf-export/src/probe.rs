@@ -29,9 +29,10 @@ use bf_picture::config::{FPS, H, NF, UP, W};
 use bf_picture::{Gray32, Rgb8};
 use bf_sound::NA;
 
-use crate::checks::flash::{AREA, LIMIT, rel_lum};
+use crate::checks::flash::{AREA, LIMIT, per, rel_lum};
+use crate::checks::loopcheck::loop_picture_at;
 use crate::checks::loopcheck::{HEAD_S, TAIL_S};
-use crate::checks::{CheckResult, loop_audio, loop_picture};
+use crate::checks::{CheckResult, loop_audio};
 use crate::encode::{Ffmpeg, Tail, end, ended, run_tool, spawn};
 
 /// The smallest file that can hold a video.
@@ -48,32 +49,33 @@ static NEVER: AtomicBool = AtomicBool::new(false);
 
 /// Every check of a finished 61 s video at `mp4`, in the order of the module's table.
 pub fn verify_mp4(ff: &Ffmpeg, mp4: &Path) -> Vec<CheckResult> {
-    verify_until(ff, mp4, NF, true, &NEVER).unwrap_or_default()
+    verify_until(ff, mp4, NF, FPS, true, &NEVER).unwrap_or_default()
 }
 
 /// The checks of a clip of `nf` frames: those of [`verify_mp4`] but the two loop checks (a clip does not loop).
 pub fn verify_clip(ff: &Ffmpeg, mp4: &Path, nf: usize) -> Vec<CheckResult> {
-    verify_until(ff, mp4, nf, false, &NEVER).unwrap_or_default()
+    verify_until(ff, mp4, nf, FPS, false, &NEVER).unwrap_or_default()
 }
 
-/// The checks of a file of `nf` frames (`whole`: with the two loop checks); `None` once `cancel` is set (it is
-/// looked at while the frames and the sound are decoded, which ffmpeg is then stopped for).
+/// The checks of a file of `nf` frames at `fps` frames a second (`whole`: with the two loop checks); `None` once
+/// `cancel` is set (it is looked at while the frames and the sound are decoded, which ffmpeg is then stopped for).
 pub(crate) fn verify_until(
     ff: &Ffmpeg,
     mp4: &Path,
     nf: usize,
+    fps: u32,
     whole: bool,
     cancel: &AtomicBool,
 ) -> Option<Vec<CheckResult>> {
     let mut out = vec![size(mp4)];
-    out.push(streams(ff, mp4));
+    out.push(streams(ff, mp4, fps));
     out.push(keyframes(ff, mp4, nf));
-    let picture = decode_picture(ff, mp4, cancel, DECODE_LIMIT);
+    let picture = decode_picture(ff, mp4, fps, cancel, DECODE_LIMIT);
     let sound = decode_sound(ff, mp4, cancel);
     if cancel.load(Ordering::SeqCst) {
         return None;
     }
-    out.push(length(&picture, &sound, nf));
+    out.push(length(&picture, &sound, nf, fps));
     out.push(match &picture {
         Ok(p) => p.flash.clone(),
         Err(why) => unreadable("mp4_flash", "Flashes in the finished video", why),
@@ -82,7 +84,7 @@ pub(crate) fn verify_until(
         out.push(match &picture {
             Ok(p) => {
                 let tail: Vec<Rgb8> = p.tail.iter().cloned().collect();
-                renamed("mp4_loop_picture", loop_picture(&tail, &p.head))
+                renamed("mp4_loop_picture", loop_picture_at(&tail, &p.head, fps as usize))
             }
             Err(why) => unreadable("mp4_loop_picture", "Loop point of the finished video (picture)", why),
         });
@@ -147,7 +149,7 @@ fn fields(line: &str) -> Vec<(&str, &str)> {
     line.trim().split('|').filter_map(|kv| kv.split_once('=')).collect()
 }
 
-fn streams(ff: &Ffmpeg, mp4: &Path) -> CheckResult {
+fn streams(ff: &Ffmpeg, mp4: &Path, fps: u32) -> CheckResult {
     const TITLE: &str = "Streams of the finished video";
     let text = match ffprobe(
         ff,
@@ -173,7 +175,7 @@ fn streams(ff: &Ffmpeg, mp4: &Path) -> CheckResult {
     let (video, audio) = (of("video"), of("audio"));
     let size = format!("{}", W * UP);
     let height = format!("{}", H * UP);
-    let rate = format!("{FPS}/1");
+    let rate = format!("{fps}/1");
     let mut wrong = Vec::new();
     if lines.len() != 2 || video.len() != 1 || audio.len() != 1 {
         wrong.push(format!(
@@ -286,7 +288,7 @@ struct Picture {
 /// the flash rule sees each frame once, the first second and the last 5 s are kept for the loop check.
 ///
 /// A watchdog thread ends ffmpeg once `cancel` is set or after `limit`, so a hung ffmpeg cannot hang the job.
-fn decode_picture(ff: &Ffmpeg, mp4: &Path, cancel: &AtomicBool, limit: Duration) -> Result<Picture, String> {
+fn decode_picture(ff: &Ffmpeg, mp4: &Path, fps: u32, cancel: &AtomicBool, limit: Duration) -> Result<Picture, String> {
     let scale = format!("scale={W}:{H}:flags=area");
     let args: [&OsStr; 11] = [
         "-v".as_ref(),
@@ -307,9 +309,9 @@ fn decode_picture(ff: &Ffmpeg, mp4: &Path, cancel: &AtomicBool, limit: Duration)
     let child = Arc::new(Mutex::new(child));
     let finished = AtomicBool::new(false);
     let timed_out = AtomicBool::new(false);
-    let nh = (HEAD_S * f64::from(FPS)) as usize;
-    let nt = (TAIL_S * f64::from(FPS)) as usize;
-    let mut scan = FlashScan::default();
+    let nh = (HEAD_S * f64::from(fps)) as usize;
+    let nt = (TAIL_S * f64::from(fps)) as usize;
+    let mut scan = FlashScan::at(fps as usize);
     let mut head = Vec::new();
     let mut tail = VecDeque::new();
     let mut frames = 0usize;
@@ -424,7 +426,12 @@ fn decode_sound(ff: &Ffmpeg, mp4: &Path, cancel: &AtomicBool) -> Result<Vec<[f64
         .collect())
 }
 
-fn length(picture: &Result<Picture, String>, sound: &Result<Vec<[f64; 2]>, String>, nf: usize) -> CheckResult {
+fn length(
+    picture: &Result<Picture, String>,
+    sound: &Result<Vec<[f64; 2]>, String>,
+    nf: usize,
+    fps: u32,
+) -> CheckResult {
     const TITLE: &str = "Length of the finished video";
     let (frames, samples) = match (picture, sound) {
         (Ok(p), Ok(x)) => (p.frames, x.len()),
@@ -438,7 +445,7 @@ fn length(picture: &Result<Picture, String>, sound: &Result<Vec<[f64; 2]>, Strin
             true,
             format!(
                 "{TITLE}: {frames} frames ({:.2} s) and {:.3} s of sound, the whole soundtrack.",
-                frames as f64 / f64::from(FPS),
+                frames as f64 / f64::from(fps),
                 secs(samples)
             ),
             &numbers,
@@ -461,14 +468,31 @@ fn length(picture: &Result<Picture, String>, sound: &Result<Vec<[f64; 2]>, Strin
 // ---------------------------------------------------------------- the flash rule, streamed
 /// `reelkit.flashcheck.analyse` over a whole video one frame at a time: the same rule as
 /// [`crate::checks::flash::analyse`] (each frame against the five before it), keeping five planes, not all.
-#[derive(Default)]
 pub(crate) struct FlashScan {
+    /// The frames a second (30 or 60): each frame is compared with those up to 1/6 s before it.
+    fps: usize,
     back: VecDeque<Gray32>,
     area: Vec<f64>,
     sign: Vec<i32>,
 }
 
+impl Default for FlashScan {
+    fn default() -> FlashScan {
+        FlashScan::at(FPS as usize)
+    }
+}
+
 impl FlashScan {
+    /// A scan of frames drawn at `fps` frames a second.
+    pub fn at(fps: usize) -> FlashScan {
+        FlashScan {
+            fps,
+            back: VecDeque::new(),
+            area: Vec::new(),
+            sign: Vec::new(),
+        }
+    }
+
     /// The next frame's luminance.
     pub fn push(&mut self, y: Gray32) {
         let (mut best, mut sg) = (0.0f64, 0);
@@ -500,18 +524,19 @@ impl FlashScan {
         self.area.push(best);
         self.sign.push(sg);
         self.back.push_back(y);
-        if self.back.len() > 5 {
+        if self.back.len() > 5 * per(self.fps) {
             self.back.pop_front();
         }
     }
 
     /// The flashes found and the most in any one second: `analyse`'s `(flashes, worst)`.
     pub fn flashes(&self) -> (Vec<usize>, usize) {
-        let fps = FPS as usize;
+        let fps = self.fps;
+        let gap = 5 * per(fps);
         let mut ev: Vec<(usize, i32)> = Vec::new();
         for i in (0..self.area.len()).filter(|&i| self.area[i] >= AREA) {
             match ev.last_mut() {
-                Some(last) if last.1 == self.sign[i] && i - last.0 <= 5 => *last = (i, self.sign[i]),
+                Some(last) if last.1 == self.sign[i] && i - last.0 <= gap => *last = (i, self.sign[i]),
                 _ => ev.push((i, self.sign[i])),
             }
         }
@@ -544,7 +569,7 @@ impl FlashScan {
                 ),
             );
         }
-        let fps = FPS as usize;
+        let fps = self.fps;
         let (flashes, worst) = self.flashes();
         let mut i = 0;
         for (j, v) in self.area.iter().enumerate() {

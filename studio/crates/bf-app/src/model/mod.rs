@@ -82,6 +82,55 @@ pub struct Settings {
     /// When a seed search stops on its own (Settings' "Stop the search at"); a change applies to the next search.
     #[serde(default)]
     pub search_stop: SearchStop,
+    /// Frames a second of a video (Settings' "Frame rate"); a change applies to the next video that starts.
+    #[serde(default)]
+    pub frame_rate: FrameRate,
+}
+
+/// The frames a second a video is made at: the series' own 30, or 60 for smoother motion (the same fight and
+/// sound, its picture drawn twice as often, so it takes about twice as long and the file is larger). The engine
+/// hands its number to `bf_export::JobOpts::fps`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum FrameRate {
+    /// 30 fps, the default.
+    #[default]
+    Fps30,
+    /// 60 fps.
+    Fps60,
+}
+
+impl FrameRate {
+    /// Both, in the order Settings shows them.
+    pub const ALL: [FrameRate; 2] = [FrameRate::Fps30, FrameRate::Fps60];
+
+    /// Frames a second.
+    pub fn fps(self) -> u32 {
+        match self {
+            FrameRate::Fps30 => 30,
+            FrameRate::Fps60 => 60,
+        }
+    }
+
+    /// The name the settings file keeps it by: "30" or "60".
+    pub fn name(self) -> &'static str {
+        match self {
+            FrameRate::Fps30 => "30",
+            FrameRate::Fps60 => "60",
+        }
+    }
+
+    /// The choice a settings file names; `None` for any other text.
+    pub fn from_name(name: &str) -> Option<FrameRate> {
+        FrameRate::ALL.into_iter().find(|c| c.name() == name)
+    }
+
+    /// What Settings calls it: "30 fps" or "60 fps".
+    pub fn label(self) -> &'static str {
+        match self {
+            FrameRate::Fps30 => "30 fps",
+            FrameRate::Fps60 => "60 fps",
+        }
+    }
 }
 
 /// When a seed search stops on its own: at this many fights that fit, or never (only Stop ends it then). The best

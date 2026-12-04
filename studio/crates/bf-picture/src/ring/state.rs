@@ -19,9 +19,6 @@ use crate::np;
 use crate::scene::{self, SPOT, SPOT_AIM};
 use crate::v3;
 
-/// `FPS` as a float.
-const FPS: f64 = crate::config::FPS as f64;
-
 /// One expanding ring of `RUN['WAVES']`: `[owner, centre x, centre z, radius now, final radius, kind, time it
 /// started]`.
 #[derive(Clone, Debug, PartialEq)]
@@ -268,15 +265,28 @@ fn wrap(a: f64) -> f64 {
 }
 
 impl PictureCtx {
-    /// `sim_i(t)`: the recording frame at `t`, `int(min(NSIM - 1, max(0, round((t - T.T_FIGHT) * FPS))))`.
+    /// `sim_i(t)`: the recording frame at `t`, `int(min(NSIM - 1, max(0, round((t - T.T_FIGHT) * FPS))))`, at the
+    /// recording's own frame rate (the grid's `fps`: 30, or 60 for a 60 fps video).
     pub fn sim_i(&self, t: f64) -> usize {
-        let r = py::round_half_even((t - self.show.grid.t_fight) * FPS);
+        let r = py::round_half_even((t - self.show.grid.t_fight) * f64::from(self.show.grid.fps));
         // max(0, r), then min(NSIM - 1, ...): a time that is not a number takes frame 0 (Python raises)
         if r > 0.0 {
             (r as usize).min(self.run.nsim - 1)
         } else {
             0
         }
+    }
+
+    /// Recording frames a second: the grid's `fps`, 30 or 60.
+    pub fn rec_fps(&self) -> f64 {
+        f64::from(self.show.grid.fps)
+    }
+
+    /// `n` of the looks' frames (1/30 s each, [`crate::config::FPS`]) in recording frames: `n` at 30 fps, `2 * n` at 60. A look
+    /// that steps back or ahead a few recording frames counts them through this, so it reaches as far back in
+    /// time at either frame rate.
+    pub fn lf(&self, n: usize) -> usize {
+        n * self.show.grid.fps as usize / crate::config::FPS as usize
     }
 
     /// `hp_at(k, t)`.

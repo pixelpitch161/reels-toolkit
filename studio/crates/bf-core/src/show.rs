@@ -308,7 +308,8 @@ impl Show {
             }
         };
         let lose = 1 - win;
-        let grid = ff.grid();
+        // the show runs at the recording's frame rate: a fight recorded at 60 frames a second is drawn at 60
+        let grid = ff.grid().at_fps(rec.fps);
         check_grid(rec, &grid, ff.tempo_bpm)?;
         let t_hs = t_ko + HITSTOP;
         let t_solo = grid.next_bar(t_ko + 1.6);

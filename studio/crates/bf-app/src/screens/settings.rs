@@ -5,6 +5,7 @@
 //! - "Worker threads": a slider from 1 to the PC's cores in whole steps and a value field (`SetWorkers`, which the
 //!   state also keeps within the cores), with what the number means under them;
 //! - "Video encoding": the segments "Best quality" and "Faster" (`SetEncode`), and what they mean;
+//! - "Frame rate": the segments "30 fps" and "60 fps" (`SetFrameRate`), and what they mean;
 //! - "Stop the search at": the segments "200 fits", "1,000 fits", "5,000 fits" and "No limit" (`SetSearchStop`),
 //!   and what they mean;
 //! - "Video encoder": the engine's line for the ffmpeg that was found (it says where from), or what to do when
@@ -23,7 +24,7 @@
 
 use egui::{Align, Frame, Label, Layout, Margin, Response, RichText, ScrollArea, Ui, ViewportCommand, vec2};
 
-use crate::model::{EncodeChoice, SearchStop};
+use crate::model::{EncodeChoice, FrameRate, SearchStop};
 use crate::state::upkeep::{
     self, CHECKING, LOOKING_AT_REMOVAL, NOT_INSTALLED, REMOVING, RemovalView, UP_TO_DATE, why_not_go_back,
     why_not_remove, why_not_restart,
@@ -48,6 +49,10 @@ pub const SEARCH_STOP_NOTE: &str = "A seed search stops on its own once this man
                                     limit it runs until you press Stop. A change applies to the next search.";
 pub const ENCODING_NOTE: &str = "Best quality is the series' own setting. Faster makes the video sooner and the file \
                                  about a quarter larger. A change applies to the next video that starts.";
+/// What the two frame rates mean.
+pub const FRAME_RATE_NOTE: &str = "30 fps is the series' own rate. 60 fps moves more smoothly: the same fight and \
+                                   sound, but the video takes about twice as long to make and the file is larger. A \
+                                   change applies to the next video that starts.";
 /// The "Problems" row when the PC gave the app no folder for its files (so none for its reports either).
 pub const REPORTS_SOMEWHERE: &str = "If something goes wrong, a report is saved in the app's logs folder.";
 /// Why "Open the reports folder" cannot be used then.
@@ -114,6 +119,7 @@ fn settings_rows(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     row(ui, "Output folder", |ui| output_folder(ui, vm, out));
     row(ui, "Worker threads", |ui| worker_threads(ui, vm, out));
     row(ui, "Video encoding", |ui| encoding(ui, vm, out));
+    row(ui, "Frame rate", |ui| frame_rate(ui, vm, out));
     row(ui, "Stop the search at", |ui| search_stop(ui, vm, out));
     row(ui, "Video encoder", |ui| {
         let text = match &vm.ffmpeg {
@@ -264,6 +270,21 @@ fn encoding(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         out.push(Action::SetEncode(EncodeChoice::ALL[i]));
     }
     note(ui, ENCODING_NOTE);
+}
+
+/// "30 fps" and "60 fps", the chosen one inverted, then what they mean. A click on the other pushes
+/// `SetFrameRate`.
+fn frame_rate(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    ui.add_space((CONTROL_H - SEGMENT_H) / 2.0);
+    let options: Vec<(&str, Option<&str>)> = FrameRate::ALL.iter().map(|c| (c.label(), None)).collect();
+    let chosen = FrameRate::ALL.iter().position(|c| *c == vm.settings.frame_rate);
+    let width = ENCODING_W.min(ui.available_width());
+    if let Some(i) = buttons::segmented(ui, "Frame rate", &options, chosen, width)
+        && Some(i) != chosen
+    {
+        out.push(Action::SetFrameRate(FrameRate::ALL[i]));
+    }
+    note(ui, FRAME_RATE_NOTE);
 }
 
 /// "200 fits", "1,000 fits", "5,000 fits" and "No limit", the chosen one inverted, then what they mean. A click on

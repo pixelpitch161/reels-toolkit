@@ -236,7 +236,7 @@ impl Look for SopranoSaxLook {
         let Some(row) = Self::hrn(p, f.i, k) else {
             return Vec::new();
         };
-        let prev = Self::hrn(p, f.i.saturating_sub(3), k);
+        let prev = Self::hrn(p, f.i.saturating_sub(p.lf(3)), k);
         let mut bees = Vec::new();
         // the orbit (hidden once the ball is shattered)
         let n = row[1].max(0.0) as usize;

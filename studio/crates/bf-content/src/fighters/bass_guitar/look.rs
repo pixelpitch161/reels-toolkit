@@ -500,10 +500,10 @@ impl Look for BassGuitarLook {
         let me = self.ring_at(p, self.k, f.t);
         // the picks' trails: where each was a few recorded frames ago
         for back in 1..=3usize {
-            if i < back {
+            if i < p.lf(back) {
                 break;
             }
-            for r in self.rows_at(p, i - back).iter().filter(|r| r.ty == 0) {
+            for r in self.rows_at(p, i - p.lf(back)).iter().filter(|r| r.ty == 0) {
                 let fade = 0.32 - 0.09 * back as f64;
                 self.draw_pick(arr, f.cam, col, r, fade);
             }

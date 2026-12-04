@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use super::{clear_unread, keep_copy, mark_unread, move_aside, next_aside_name, read_patiently, write_atomic};
-use crate::model::{EncodeChoice, Notice, SearchStop, Settings};
+use crate::model::{EncodeChoice, FrameRate, Notice, SearchStop, Settings};
 
 /// The settings file's format. A file with a higher number was written by a newer app and is moved aside.
 pub const SETTINGS_FORMAT: u32 = 1;
@@ -24,6 +24,7 @@ struct SettingsFile<'a> {
     workers: usize,
     encode: &'a str,
     search_stop: &'a str,
+    frame_rate: &'a str,
 }
 
 /// The settings a first run starts with: videos go in `<Videos>/BALLFIGHT` (else `<home>/Videos/BALLFIGHT`), and
@@ -34,6 +35,7 @@ pub fn default_settings(cores: usize) -> Settings {
         workers: cores.saturating_sub(1).max(1),
         encode: EncodeChoice::Best,
         search_stop: crate::model::SearchStop::Fits1000,
+        frame_rate: FrameRate::Fps30,
     }
 }
 
@@ -99,11 +101,19 @@ fn parse(bytes: &[u8], cores: usize) -> Read {
         .and_then(toml::Value::as_str)
         .and_then(SearchStop::from_name)
         .unwrap_or_default();
+    // Not a required key either (from 1.16): a file without it, or with a value this app does not know, is 30 fps,
+    // by the same rule as `encode`.
+    let frame_rate = table
+        .get("frame_rate")
+        .and_then(toml::Value::as_str)
+        .and_then(FrameRate::from_name)
+        .unwrap_or_default();
     Read::Good(Settings {
         output_folder,
         workers,
         encode,
         search_stop,
+        frame_rate,
     })
 }
 
@@ -167,7 +177,8 @@ pub fn load_settings(path: &Path, cores: usize) -> (Settings, Option<Notice>) {
     (defaults, Some(Notice { text }))
 }
 
-/// Writes the settings file (`format`, `output_folder`, `workers`, `encode`, `search_stop`) atomically, making its
+/// Writes the settings file (`format`, `output_folder`, `workers`, `encode`, `search_stop`, `frame_rate`)
+/// atomically, making its
 /// folder if needed.
 pub fn save_settings(path: &Path, s: &Settings) -> io::Result<()> {
     let file = SettingsFile {
@@ -176,6 +187,7 @@ pub fn save_settings(path: &Path, s: &Settings) -> io::Result<()> {
         workers: s.workers,
         encode: s.encode.name(),
         search_stop: s.search_stop.name(),
+        frame_rate: s.frame_rate.name(),
     };
     let text = toml::to_string(&file).map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
     write_atomic(path, text.as_bytes())
@@ -194,6 +206,7 @@ mod tests {
             workers: 5,
             encode: EncodeChoice::Best,
             search_stop: crate::model::SearchStop::Fits1000,
+            frame_rate: crate::model::FrameRate::Fps30,
         }
     }
 
@@ -243,6 +256,7 @@ mod tests {
             workers: 3,
             encode: EncodeChoice::Best,
             search_stop: crate::model::SearchStop::Fits1000,
+            frame_rate: crate::model::FrameRate::Fps30,
         };
         save_settings(&path, &gone).unwrap();
         assert_eq!(load_settings(&path, 8), (gone.clone(), None));
@@ -656,6 +670,7 @@ mod tests {
                         workers: loaded,
                         encode: EncodeChoice::Best,
                         search_stop: crate::model::SearchStop::Fits1000,
+                        frame_rate: crate::model::FrameRate::Fps30,
                     },
                     None
                 ),
@@ -682,6 +697,7 @@ mod tests {
                     workers: 4,
                     encode: EncodeChoice::Best,
                     search_stop: crate::model::SearchStop::Fits1000,
+                    frame_rate: crate::model::FrameRate::Fps30,
                 },
                 None
             )
@@ -736,6 +752,7 @@ mod tests {
         for choice in SearchStop::ALL {
             let s = Settings {
                 search_stop: choice,
+                frame_rate: crate::model::FrameRate::Fps30,
                 ..default_settings(8)
             };
             save_settings(&path, &s).unwrap();

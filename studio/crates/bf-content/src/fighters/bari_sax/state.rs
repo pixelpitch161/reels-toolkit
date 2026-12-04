@@ -98,9 +98,12 @@ impl Src for RecSrc<'_> {
         self.s16
     }
     fn sim_i(&self, t: f64) -> usize {
-        // int(min(NSIM - 1, max(0, round((t - T.T_FIGHT) * FPS))))
+        // int(min(NSIM - 1, max(0, round((t - T.T_FIGHT) * FPS)))), at the recording's own frame rate
         let n = self.nsim() as f64;
-        py_min(n - 1.0, py_max(0.0, round_half_even((t - self.t_fight) * 30.0))) as usize
+        py_min(
+            n - 1.0,
+            py_max(0.0, round_half_even((t - self.t_fight) * f64::from(self.rec.fps))),
+        ) as usize
     }
     fn p(&self, i: usize, k: usize) -> [f64; 2] {
         let i = i.min(self.nsim() - 1);

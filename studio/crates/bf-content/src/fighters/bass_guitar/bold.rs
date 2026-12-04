@@ -19,7 +19,6 @@ use bf_picture::bold::floor;
 use bf_picture::bold::px;
 use bf_picture::bold::{self, HitSize};
 use bf_picture::camera::V3;
-use bf_picture::config::FPS;
 use bf_picture::img::Img;
 use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Payload, Pic};
 use bf_picture::raster::Frame;
@@ -129,9 +128,9 @@ impl BassGuitarLook {
     fn pick_path(&self, p: &PictureCtx, i: usize, idx: f64) -> Vec<[f64; 2]> {
         let mut out = Vec::new();
         let mut last_u = -1.0;
-        for j in i..(i + 90).min(p.run.nsim) {
+        for j in i..(i + p.lf(90)).min(p.run.nsim) {
             let Some(r) = self.rows_at(p, j).into_iter().find(|r| r.ty == 0 && r.x1 == idx) else {
-                if out.is_empty() && j < i + 3 {
+                if out.is_empty() && j < i + p.lf(3) {
                     continue;
                 }
                 break;
@@ -167,9 +166,9 @@ impl BassGuitarLook {
             return None;
         }
         let i0 = p.sim_i(start);
-        let last = (i0..i).rev().take(120).find(|&j| anchors(j).is_some())?;
+        let last = (i0..i).rev().take(p.lf(120)).find(|&j| anchors(j).is_some())?;
         let r = anchors(last)?;
-        let age = (i - last) as f64 / f64::from(FPS);
+        let age = (i - last) as f64 / p.rec_fps();
         (age < TWANG_S).then(|| Fired {
             posts: [[r.x0, r.z0], [r.x1, r.z1]],
             from: p.run.p(last, self.k),
@@ -258,7 +257,7 @@ impl BassGuitarLook {
                 px::ink_disc(arr, at(*q), 1.4, dot, 1.0);
             }
         }
-        let Some(d) = self.dash(p, f.i, f.t, (FRET_GLOW_S * f64::from(FPS)) as usize) else {
+        let Some(d) = self.dash(p, f.i, f.t, (FRET_GLOW_S * p.rec_fps()) as usize) else {
             return;
         };
         let me = f.fs[k].p;
@@ -297,7 +296,7 @@ impl BassGuitarLook {
             Some((age, e)) if holding && e.i(3) == 0 => len * ((age + 0.04) / wind.max(1e-6)).clamp(0.12, 1.0),
             _ => len,
         };
-        let fade = 1.0 - d.ago as f64 / (FRET_GLOW_S * f64::from(FPS));
+        let fade = 1.0 - d.ago as f64 / (FRET_GLOW_S * p.rec_fps());
         if !holding && d.ago == 0 && d.row.a < 1.5 {
             // the dash's streak
             px::line(arr, at(a), at(me), 7.0, dot, 0.45);
@@ -342,7 +341,7 @@ impl BassGuitarLook {
         for r in rows.iter().filter(|r| r.ty == 0) {
             for back in 1..=3usize.min(i) {
                 if let Some(g) = self
-                    .rows_at(p, i - back)
+                    .rows_at(p, i.saturating_sub(p.lf(back)))
                     .into_iter()
                     .find(|g| g.ty == 0 && g.x1 == r.x1 && g.z1 <= r.z1)
                 {
@@ -371,7 +370,11 @@ impl BassGuitarLook {
                 let sweeping = bold::since(p, k, &["headstock"], f.t, 3.0)
                     .is_some_and(|(age, e)| e.i(3) == 1 || age >= wind - 0.02);
                 for back in 1..=if sweeping { 3usize.min(i) } else { 0 } {
-                    let Some(g) = self.rows_at(p, i - back).into_iter().find(|g| g.ty == 2) else {
+                    let Some(g) = self
+                        .rows_at(p, i.saturating_sub(p.lf(back)))
+                        .into_iter()
+                        .find(|g| g.ty == 2)
+                    else {
                         break;
                     };
                     let q = [g.x1, g.z1];
@@ -428,10 +431,10 @@ impl BassGuitarLook {
             && d.row.a < 1.5
         {
             for (n, back) in [2usize, 4, 6].into_iter().enumerate() {
-                if back > i {
+                if p.lf(back) > i {
                     break;
                 }
-                let q = p.run.p(i - back, k);
+                let q = p.run.p(i - p.lf(back), k);
                 if dmath::hypot(q[0] - me[0], q[1] - me[1]) < 0.25 {
                     continue;
                 }
@@ -559,7 +562,7 @@ impl BassGuitarLook {
         let i = p.sim_i(f.t.min(p.t_ko));
         // a pick that came home in the last frames: a glint on the ball
         if let Some(d) = drawn.iter().find(|d| d.k == k) {
-            for back in 1..=4usize.min(i) {
+            for back in 1..=p.lf(4).min(i) {
                 let gone = |j: usize, idx: f64| !self.rows_at(p, j).iter().any(|r| r.ty == 0 && r.x1 == idx);
                 let caught = self
                     .rows_at(p, i - back)
@@ -590,10 +593,10 @@ impl BassGuitarLook {
         }
         // the clubbed enemy flies off: speed lines behind it
         if let Some((age, _)) = bold::since(p, k, &["hit:headstock", "hit:slingshot"], f.t, 0.3)
-            && i >= 3
+            && i >= p.lf(3)
             && let Some(d) = drawn.iter().find(|d| d.k == 1 - k)
         {
-            let (now, was) = (p.run.p(i, 1 - k), p.run.p(i - 3, 1 - k));
+            let (now, was) = (p.run.p(i, 1 - k), p.run.p(i - p.lf(3), 1 - k));
             let (dx, dz) = (now[0] - was[0], now[1] - was[1]);
             let n = dmath::hypot(dx, dz);
             if n > 0.2 {

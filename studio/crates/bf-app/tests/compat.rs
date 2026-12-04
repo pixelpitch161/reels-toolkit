@@ -390,6 +390,7 @@ fn settings_from_0_1_0_read() {
                 workers: WORKERS,
                 encode: bf_app::model::EncodeChoice::Best,
                 search_stop: bf_app::model::SearchStop::Fits1000,
+                frame_rate: bf_app::model::FrameRate::Fps30,
             },
             None
         )
@@ -803,6 +804,7 @@ fn make_this_versions_files() {
         workers: WORKERS,
         encode: bf_app::model::EncodeChoice::Best,
         search_stop: bf_app::model::SearchStop::Fits1000,
+        frame_rate: bf_app::model::FrameRate::Fps30,
     });
     writer.queue(&queue);
     writer.flush();

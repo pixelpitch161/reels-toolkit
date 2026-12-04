@@ -270,7 +270,7 @@ impl BagpipesLook {
         // an enemy a ring pushed back trails speed lines
         if let (Some((age, _)), Some(b)) = (bold::since(p, k, &["hit:shockwave", "hit:wave"], t, PUSH_S), enemy) {
             let i = p.sim_i(t);
-            let (now, was) = (p.run.p(i, o), p.run.p(i.saturating_sub(2), o));
+            let (now, was) = (p.run.p(i, o), p.run.p(i.saturating_sub(p.lf(2)), o));
             let (s1, s0) = (bold::at(cam, now[0], now[1], R), bold::at(cam, was[0], was[1], R));
             let u = age / PUSH_S;
             if dmath::hypot(s1.0 - s0.0, s1.1 - s0.1) > 1.5 {
@@ -293,7 +293,7 @@ impl BagpipesLook {
             // the flight's speed lines
             if phase == FLY {
                 let i = p.sim_i(t);
-                let (now, was) = (p.run.p(i, k), p.run.p(i.saturating_sub(2), k));
+                let (now, was) = (p.run.p(i, k), p.run.p(i.saturating_sub(p.lf(2)), k));
                 let (s1, s0) = (bold::at(cam, now[0], now[1], R), bold::at(cam, was[0], was[1], R));
                 let infl = st.extra.get("infl").copied().unwrap_or(0.0);
                 if dmath::hypot(s1.0 - s0.0, s1.1 - s0.1) > 1.5 {

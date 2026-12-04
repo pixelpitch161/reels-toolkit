@@ -165,7 +165,7 @@ impl SopranoSaxLook {
     fn trail(p: &PictureCtx, i: usize, k: usize, what: f64, x: f64, z: f64) -> Vec<(f64, f64)> {
         let mut pts = vec![(x, z)];
         let mut at = (x, z);
-        for back in 1..=TRAIL.min(i) {
+        for back in 1..=p.lf(TRAIL).min(i) {
             let Some(row) = Self::hrn(p, i - back, k) else { break };
             let near = Self::flying(&row)
                 .filter(|b| b.2 % 10.0 == what)

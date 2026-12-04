@@ -1110,7 +1110,8 @@ impl Look for HornLook {
         let pts: Vec<(f64, f64, f64)> = (0..=m)
             .rev()
             .map(|back| {
-                let q = p.run.p((i as i64 - back).max(0) as usize, k);
+                // (steps of 1/30 s, so the echo trail reaches as far back at 60 fps)
+                let q = p.run.p(i.saturating_sub(p.lf(back as usize)), k);
                 (q[0], q[1], 0.55 * (1.0 - back as f64 / m.max(1) as f64))
             })
             .collect();

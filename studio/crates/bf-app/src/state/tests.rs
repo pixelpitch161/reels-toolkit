@@ -13,6 +13,7 @@ fn settings() -> Settings {
         workers: 7,
         encode: crate::model::EncodeChoice::Best,
         search_stop: crate::model::SearchStop::Fits1000,
+        frame_rate: crate::model::FrameRate::Fps30,
     }
 }
 

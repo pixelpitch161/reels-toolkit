@@ -4,7 +4,9 @@
 //! nothing is ever replaced, and a failure or Ctrl+C leaves nothing behind. `--frames A:B` renders a clip of frames
 //! A to B-1 (a folder `<a>_vs_<b>_frames<A>-<B>` holding only the mp4; the whole-video checks are left out).
 //! `--encode faster` encodes with the Faster setting (a faster x264 preset, nothing else changed); its folder also
-//! holds `encoding.txt`, saying so. The default, `best`, is the series' own encode, byte for byte.
+//! holds `encoding.txt`, saying so. The default, `best`, is the series' own encode, byte for byte. `--fps 60` makes
+//! a 60 fps video (the same fight and sound, its picture drawn twice as often: 3,660 frames, so `--frames` counts
+//! those).
 
 use std::ops::Range;
 use std::path::PathBuf;
@@ -44,20 +46,29 @@ pub struct Args {
     /// The encoder setting: best (the series' own, the default) or faster (a quicker encode, a larger file).
     #[arg(long, value_name = "SETTING", default_value = "best", value_parser = encode_speed)]
     pub encode: EncodeSpeed,
+    /// Frames a second: 30 (the series' own, the default) or 60 (smoother; about twice as long to make).
+    #[arg(long, value_name = "N", default_value = "30", value_parser = crate::frame_rate)]
+    pub fps: u32,
 }
 
 /// `A:B` as a stretch of the video's frames.
 fn clip(text: &str) -> Result<Range<usize>, String> {
-    let bad = || format!("give A:B, the first frame and the frame after the last, with A below B and B at most {NF}");
+    // (60 fps has twice the frames; the render refuses a stretch past the end of a 30 fps video)
+    let most = 2 * NF;
+    let bad = || {
+        format!(
+            "give A:B, the first frame and the frame after the last, with A below B and B at most {NF} ({most} at 60 fps)"
+        )
+    };
     let (a, b) = text.split_once(':').ok_or_else(bad)?;
     let (a, b): (usize, usize) = (
         a.trim().parse().map_err(|_| bad())?,
         b.trim().parse().map_err(|_| bad())?,
     );
-    if a < b && b <= NF {
+    if a < b && b <= most {
         Ok(a..b)
     } else {
-        Err(format!("{text} is not a stretch of the video's {NF} frames: {}", bad()))
+        Err(format!("{text} is not a stretch of the video's frames: {}", bad()))
     }
 }
 
@@ -92,6 +103,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         workers: ctx.workers,
         frames: a.frames.clone(),
         speed: a.encode,
+        fps: a.fps,
     };
     let checks: Mutex<Vec<CheckResult>> = Mutex::new(Vec::new());
     let last = Mutex::new(Instant::now());
