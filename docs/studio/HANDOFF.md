@@ -70,8 +70,17 @@ arrangement, switched on the Music screen:
   Each fighter has its own tuning beside it (Dec 3, 2026, Aedan: "the opponent is pretty quiet by comparison" in the
   tuba fights): `[music.tuning]`, a row a fighter, `level` (the Music screen's **Volume**, -6 to +6 dB added to that
   fighter's target), `showy` and `busy` (-1, 0 or +1: "How showy" shifts the performer's technique ramp by a third,
-  "How busy" shifts the writer's busyness, both only for a fighter the composer writes). The usual tuning is not
-  written. The balance is measured as a phone plays it (250 Hz high-pass), which left a low fighter 2 to 3 dB over
+  "How busy" shifts the writer's busyness, both only for a fighter the composer writes), and since Dec 4, 2026
+  `hits` (the **Backing hits** slider, -6 to +6 dB around the backing level) and `limit` (the **Backing hit limit**
+  menu: at most one added note in 8, 4, 2 or 1 sixteenths; 2 is the usual). The usual tuning is not
+  written. **Backing hits** (Dec 4, 2026, Aedan: "I also want their main attacks to make some sort of playing, even
+  if its a little quiter"; design `docs/studio/2026-12-04-backing-hits-design.md`): in the bars a written fighter
+  backs, `Writer::backing_hits` gives its ordinary hits and light moments a note each (one a limit span, a hit over a
+  light moment): a short chord-note answer high in the backing range where the other's tune starts no note within a
+  sixteenth, else a re-strike of the held note; a bass line only re-strikes or moves a note onto the moment, a drum
+  plays a ghost stroke. Each added note carries `Note::tap` (its moment's exact time) and plays plain at
+  `BACKING + hits` dB, below the -5 dB floor only when the slider asks. On its own turn a landed hit gets its note
+  past the bar's `ROOM` limit. The Music screen's switch under Band writes `music.backing_hits = false` when off. The balance is measured as a phone plays it (250 Hz high-pass), which left a low fighter 2 to 3 dB over
   its opponent on full-range speakers; since Dec 3, 2026 (Aedan: "Meet in the middle") half of what a fighter has
   under 250 Hz comes off its target (`polish::MEET`, `heard::low_lift`), so a tuba stands about 1 dB over on big
   speakers and about 1.5 dB under on a phone. The Volume slider evens a fight further.
