@@ -483,7 +483,16 @@ impl PictureCtx {
             base: tint(self.col[self.win]),
             ..CaptionStyle::default()
         };
-        ui::draw_captions(img, log, t, &self.show.cap_wins, &wins);
+        // "HORN WINS!" is written with the name as shown: "FRENCH HORN WINS!"
+        let mut cap_wins = self.show.cap_wins.clone();
+        for cap in &mut cap_wins {
+            if let Some(first) = cap.lines.first_mut()
+                && first.as_str() == self.names[self.win]
+            {
+                *first = crate::names::drawn(first).to_string();
+            }
+        }
+        ui::draw_captions(img, log, t, &cap_wins, &wins);
         ui::draw_captions(img, log, t, &self.show.cap_comment, &hi_gold);
     }
 }

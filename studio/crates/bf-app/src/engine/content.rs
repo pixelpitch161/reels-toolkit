@@ -64,7 +64,8 @@ fn make_roster() -> Roster {
                 available: on,
                 music_feeds_fight: bf_content::music_feeds_fight(name),
                 written: bf_content::composer2::idiom::sheet(name).is_some(),
-                mask: mask(name),
+                // the pixel name is the name as shown (HORN is drawn FRENCH HORN)
+                mask: mask(bf_core::roster::shown_name(name)),
                 card: if on {
                     bf_content::card(name).map(|c| card(cfg, c))
                 } else {
@@ -568,6 +569,9 @@ mod tests {
             assert_eq!(f.mask, sample::mask(name), "{name}");
         }
         assert_eq!(r.vs, sample::mask("VS"));
+        // the pixel name is the shown name
+        let horn = r.fighters.iter().find(|f| f.name == "HORN").expect("HORN");
+        assert_eq!(horn.mask, sample::mask("FRENCH HORN"));
     }
 
     #[test]
