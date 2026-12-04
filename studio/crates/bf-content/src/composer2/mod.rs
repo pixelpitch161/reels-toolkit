@@ -137,6 +137,15 @@ pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) 
             lean: composed_parts::style_of(ff.music.melody_style.as_deref()),
             seed: ff.music.music_seed,
             busy: [0, 1].map(|k| ff.music.tuning.get(&names[k]).map_or(0, |t| t.busy)),
+            // (a pinned fighter and one without a sheet have no sheet here)
+            backing: [0, 1].map(|k| {
+                (ff.music.backing_hits && sheets[k].is_some()).then(|| {
+                    ff.music
+                        .tuning
+                        .get(&names[k])
+                        .map_or(bf_core::fightfile::HIT_LIMIT, |t| t.limit)
+                })
+            }),
         };
         let parts = writer::write_parts(&brief);
         let clock = Clock { s16: grid.s16, swung };
@@ -159,6 +168,7 @@ pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) 
             let take = performer::Take {
                 seed: ff.music.music_seed,
                 showy: ff.music.tuning.get(&names[k]).map_or(0, |t| t.showy),
+                hits_db: ff.music.tuning.get(&names[k]).map_or(0.0, |t| t.hits),
             };
             let notes = performer::perform(&parts[k], k, &map, &plan, sheet, guide, &clock, take);
             // (the kit keeps its own victory solo)
