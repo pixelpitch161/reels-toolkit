@@ -50,6 +50,10 @@ impl FightFile {
         if let Some(level) = m.band_level {
             let _ = writeln!(o, "band_level = {}", w_f64(level));
         }
+        // written only when off, so every earlier file keeps its bytes
+        if !m.backing_hits {
+            o.push_str("backing_hits = false\n");
+        }
         o.push_str("\n[music.roles]\n");
         for (k, v) in &m.roles {
             let _ = writeln!(o, "{} = {}", w_key(k), w_str(v));
@@ -105,9 +109,17 @@ impl FightFile {
         if m.tuning.values().any(|t| !t.is_usual()) {
             o.push_str("\n[music.tuning]\n");
             for (k, t) in m.tuning.iter().filter(|(_, t)| !t.is_usual()) {
+                // the backing hits' settings only when they are not the usual ones, so every earlier row keeps its text
+                let mut extra = String::new();
+                if t.hits != 0.0 {
+                    let _ = write!(extra, ", hits = {}", w_f64(t.hits));
+                }
+                if t.limit != crate::fightfile::HIT_LIMIT {
+                    let _ = write!(extra, ", limit = {}", t.limit);
+                }
                 let _ = writeln!(
                     o,
-                    "{} = {{ level = {}, showy = {}, busy = {} }}",
+                    "{} = {{ level = {}, showy = {}, busy = {}{extra} }}",
                     w_key(k),
                     w_f64(t.level),
                     t.showy,

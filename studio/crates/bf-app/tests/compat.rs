@@ -698,6 +698,7 @@ fn make_this_versions_files() {
         arrangement: None,
         melody_style: None,
         band_level: None,
+        backing_hits: None,
         pinned: None,
         tuning: Vec::new(),
         base: None,

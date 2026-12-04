@@ -19,6 +19,7 @@
 //! - Strengths, accents and the shapes of bends and swells come from a small fixed set, so equal notes are built
 //!   once. A note's place in the level window is its [`WrittenNote::db`], which the player applies as a gain.
 
+use bf_core::fightfile::HITS_LEVEL;
 use bf_sound::music::written::{NoteKind, WrittenNote};
 use bf_sound::voice::engine2::play::{Bend, Mallet, Mute, Play, Stops, Swell, Technique, Vibrato};
 use bf_sound::voice::engine2::synth_drums::{DRAG_LEAD, FLAM_LEAD};
@@ -154,14 +155,18 @@ struct Work {
     accent: Option<f64>,
     /// A drum's stroke: how hard it is written.
     vel: Option<f64>,
+    /// A backing hit's note (the writer's [`Note::tap`]): plain, at the backing level and the fighter's slider.
+    tap: bool,
 }
 
 impl Work {
     fn of(n: &Note, clock: &Clock, kind: Option<NoteKind>) -> Work {
+        // a backing hit's note sounds on its moment; one that strikes the held note again is a re-strike
+        let kind = kind.or(n.tap.filter(|tap| tap.restrike).map(|_| NoteKind::Restrike));
         Work {
             s: n.s,
             len: n.len,
-            t: clock.at(n.s),
+            t: n.tap.map_or_else(|| clock.at(n.s), |tap| tap.t),
             end: clock.at(n.s + n.len),
             midi: n.midi,
             src: n.kind,
@@ -182,6 +187,7 @@ impl Work {
             slur: false,
             accent: None,
             vel: n.strength,
+            tap: n.tap.is_some(),
         }
     }
 
@@ -207,6 +213,8 @@ struct Stage<'a> {
     usual: f64,
     /// Which of the sheet's quiet colours the fight starts its turns with.
     turn: usize,
+    /// The fighter's "Backing hits" tuning, in dB around the backing level.
+    hits_db: f64,
 }
 
 impl Stage<'_> {
@@ -236,10 +244,15 @@ impl Stage<'_> {
 
     fn fits(&self, notes: &[Work], i: usize, on: Fits) -> bool {
         let w = &notes[i];
-        if w.heavy() || w.kind == NoteKind::Restrike {
+        if w.heavy() || w.kind == NoteKind::Restrike || w.tap {
             return false;
         }
         let tune = w.src == Kind::Tune;
+        // a held note a backing hit cuts short keeps to plain playing: a slow-speaking colour (a subtone) would
+        // hardly sound in what is left of it
+        if notes.get(i + 1).is_some_and(|n| n.tap && n.s < w.s + 4) {
+            return false;
+        }
         let prev = i.checked_sub(1).map(|j| &notes[j]);
         let rest_after = notes.get(i + 1).is_none_or(|n| n.s > w.s + w.len);
         match on {
@@ -267,7 +280,7 @@ impl Stage<'_> {
     /// Every note's ways but the showy ones: the phrase's colour, slurs, starts, swells, vibrato, stops.
     fn plain_ways(&self, notes: &mut [Work]) {
         for i in 0..notes.len() {
-            if notes[i].heavy() || notes[i].kind == NoteKind::Restrike {
+            if notes[i].heavy() || notes[i].kind == NoteKind::Restrike || notes[i].tap {
                 continue;
             }
             let (s, src, hit) = (notes[i].s, notes[i].src, notes[i].hit);
@@ -523,6 +536,8 @@ impl Stage<'_> {
             let dur = round(dur.max(0.03));
             let (vel, accent, level) = match (w.kind, w.hit) {
                 (NoteKind::Heavy | NoteKind::Ko, _) => (STRENGTHS[3], 1.0, db::HEAVY),
+                // a backing hit: plain, at the backing level and the fighter's slider
+                _ if w.tap => (STRENGTHS[0], 0.0, db::BACKING + self.hits_db),
                 (NoteKind::Restrike, _) => (STRENGTHS[2], w.accent.unwrap_or(0.6), db::RESTRIKE),
                 (_, hit) => {
                     let base = match w.src {
@@ -551,7 +566,8 @@ impl Stage<'_> {
             };
             // a drum's stroke is as hard as it is written, and a hit of its fighter's strikes it harder
             let vel = match (w.vel, w.hit) {
-                _ if w.heavy() || w.kind == NoteKind::Restrike => vel,
+                _ if w.heavy() || (w.kind == NoteKind::Restrike && !w.tap) => vel,
+                (Some(own), _) if w.tap => own,
                 (Some(own), None) => own,
                 (Some(own), Some(_)) => own.max(vel),
                 (None, _) => vel,
@@ -898,7 +914,8 @@ impl Stage<'_> {
                         t: w.t - early,
                         cap: cap(play.dur),
                         play: play.clone(),
-                        db: level.clamp(-5.0, db::HEAVY),
+                        // (a backing hit goes under the quiet floor when its fighter's slider asks for it)
+                        db: level.clamp(if w.tap { -5.0 - HITS_LEVEL } else { -5.0 }, db::HEAVY),
                         kind: w.kind,
                         showy: w.ways.iter().any(Way::showy),
                     },
@@ -996,6 +1013,7 @@ fn with_hits(notes: &[Note], k: usize, map: &FightMap, sheet: &Idiom, clock: &Cl
             second.grace = None;
             second.ways = if heavy { sheet.heavy_hit.to_vec() } else { Vec::new() };
             second.accent = Some(sheet.restrike);
+            second.tap = false;
             if h.ko {
                 second.len = 3;
                 second.end = h.t + 3.0 * clock.s16;
@@ -1031,6 +1049,7 @@ fn with_hits(notes: &[Note], k: usize, map: &FightMap, sheet: &Idiom, clock: &Cl
                 // the chord notes the note before had: a heavy hit may roll them under its own
                 with: at.checked_sub(1).map(|j| out[j].with.clone()).unwrap_or_default(),
                 strength: None,
+                tap: None,
             };
             let mut w = Work::of(&note, clock, Some(kind));
             w.t = h.t;
@@ -1057,12 +1076,14 @@ fn with_hits(notes: &[Note], k: usize, map: &FightMap, sheet: &Idiom, clock: &Cl
 
 /// Fighter `k`'s part as played: its written `notes` from FIGHT! to the K.O. with the fighter's hits worked in.
 /// What a take asks of the performer for one fighter.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Take {
     /// The music seed: which of the sheet's quiet colours the fight starts its turns with.
     pub seed: u64,
     /// The fighter's "How showy" tuning: its technique a third of the ramp behind (-1) or ahead (+1), all fight.
     pub showy: i32,
+    /// The fighter's "Backing hits" tuning: its backing hits' level in dB around the backing level.
+    pub hits_db: f64,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1098,6 +1119,7 @@ pub fn perform(
         phrase: &phrase,
         usual: map.usual(k),
         turn: (take.seed % 97) as usize + k,
+        hits_db: take.hits_db,
     };
     stage.plain_ways(&mut work);
     stage.showy_ways(&mut work);
@@ -1128,6 +1150,7 @@ pub fn perform_solo(notes: &[Note], sheet: &Idiom, guide: &Guide, clock: &Clock)
         phrase: &|_| None,
         usual: 1.0,
         turn: 0,
+        hits_db: 0.0,
     };
     stage.plain_ways(&mut work);
     stage.showy_ways(&mut work);
@@ -1155,7 +1178,10 @@ mod tests {
                 sh,
                 guide,
                 &clock,
-                Take { seed, showy: 0 },
+                Take {
+                    seed,
+                    ..Take::default()
+                },
             ),
             None => Vec::new(),
         })
@@ -1180,7 +1206,11 @@ mod tests {
                             s16: c.grid.s16,
                             swung: &|s| s,
                         };
-                        let take = Take { seed, showy: step };
+                        let take = Take {
+                            seed,
+                            showy: step,
+                            ..Take::default()
+                        };
                         let sh = sheet(names[k]).expect("a sheet");
                         let part = perform(&parts[k], k, &c.map, &c.plan, sh, guide, &clock, take);
                         on += part.iter().filter(|n| showy(&n.play)).count();
@@ -1368,6 +1398,60 @@ mod tests {
     }
 
     #[test]
+    fn backing_hits_play_at_the_backing_level_and_the_slider() {
+        for (names, seed) in [
+            (["TRUMPET", "CLARINET"], 2),
+            (["PIANO", "TUBA"], 3),
+            (["DRUMS", "VIOLIN"], 1),
+        ] {
+            let c = case(names, 30, seed, &JAZZ);
+            let parts = write_parts(&c.brief(&JAZZ, seed, [None, None]));
+            let clock = Clock {
+                s16: c.grid.s16,
+                swung: &|s| s,
+            };
+            for hits_db in [-6.0, 0.0, 2.5] {
+                let mut heard = 0;
+                for k in 0..2 {
+                    let sh = sheet(names[k]).unwrap();
+                    let take = Take {
+                        seed,
+                        hits_db,
+                        ..Take::default()
+                    };
+                    let part = perform(&parts[k], k, &c.map, &c.plan, sh, &JAZZ, &clock, take);
+                    for n in parts[k].iter().filter(|n| n.tap.is_some()) {
+                        // (a heavy hit on the same sixteenth takes the note)
+                        if c.map.hits[k].iter().any(|h| h.s16 == n.s && h.grade == Grade::Heavy) {
+                            continue;
+                        }
+                        let t = n.tap.unwrap().t;
+                        let w = part
+                            .iter()
+                            .find(|w| (w.t - t).abs() < 1e-9)
+                            .unwrap_or_else(|| panic!("{} has no note on its backing hit at {t}", names[k]));
+                        // (a chord's notes share its level, as every chord's do)
+                        let want = if n.kind == Kind::Chord {
+                            let all = n.with.len() + 1;
+                            (db::BACKING + hits_db - db::CHORD[all.min(db::CHORD.len() - 1)]).max(db::FLOOR)
+                        } else {
+                            db::BACKING + hits_db
+                        };
+                        assert_eq!(w.db, want, "{} at {t}", names[k]);
+                        assert_eq!(w.play.accent, 0.0);
+                        assert!(!w.showy);
+                        if sh.kit().is_none() {
+                            assert_eq!(w.play.vel, STRENGTHS[0]);
+                        }
+                        heard += 1;
+                    }
+                }
+                assert!(heard > 5, "{names:?}: {heard}");
+            }
+        }
+    }
+
+    #[test]
     fn every_note_is_in_the_fixed_sets_and_the_level_window() {
         let c = case(["TRUMPET", "TUBA"], 30, 9, &JAZZ);
         for (k, part) in played(&c, &JAZZ, 9).iter().enumerate() {
@@ -1488,7 +1572,10 @@ mod tests {
             sheet("TRUMPET").unwrap(),
             &JAZZ,
             &Clock { s16, swung: &|s| s },
-            Take { seed: 3, showy: 0 },
+            Take {
+                seed: 3,
+                ..Take::default()
+            },
         );
         let swung = perform(
             &parts[0],
@@ -1498,7 +1585,10 @@ mod tests {
             sheet("TRUMPET").unwrap(),
             &JAZZ,
             &Clock { s16, swung: &swing },
-            Take { seed: 3, showy: 0 },
+            Take {
+                seed: 3,
+                ..Take::default()
+            },
         );
         let off = |part: &[WrittenNote]| {
             part.iter()

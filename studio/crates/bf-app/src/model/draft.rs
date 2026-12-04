@@ -10,9 +10,9 @@ pub struct CaptionTexts {
     pub shorts: String,
 }
 
-/// One fighter's tuning on the Music screen (a `music.tuning` row): its Volume, "How showy" and "How busy". Only
-/// Composed plays it.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// One fighter's tuning on the Music screen (a `music.tuning` row): its Volume, "How showy", "How busy", "Backing
+/// hits" and "Backing hit limit". Only Composed plays it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FighterTuning {
     /// The fighter's roster name.
     pub fighter: String,
@@ -22,12 +22,35 @@ pub struct FighterTuning {
     pub showy: i32,
     /// Its tune sparser (-1), as the composer wrote it (0) or busier (+1).
     pub busy: i32,
+    /// How many dB louder (above 0) or quieter (below 0) its backing hits are than the backing level, -6 to +6.
+    #[serde(default)]
+    pub hits: f64,
+    /// Its backing hits' note limit: at most one added note in this many sixteenths (8, 4, 2 or 1).
+    #[serde(default = "usual_limit")]
+    pub limit: u8,
+}
+
+fn usual_limit() -> u8 {
+    bf_core::fightfile::HIT_LIMIT
+}
+
+impl Default for FighterTuning {
+    fn default() -> Self {
+        FighterTuning {
+            fighter: String::new(),
+            level: 0.0,
+            showy: 0,
+            busy: 0,
+            hits: 0.0,
+            limit: usual_limit(),
+        }
+    }
 }
 
 impl FighterTuning {
     /// Whether this is the usual tuning: nothing a fight file needs to say.
     pub fn is_usual(&self) -> bool {
-        self.level == 0.0 && self.showy == 0 && self.busy == 0
+        self.level == 0.0 && self.showy == 0 && self.busy == 0 && self.hits == 0.0 && self.limit == usual_limit()
     }
 }
 
@@ -61,6 +84,10 @@ pub struct Draft {
     /// fighters than the usual mix (a `music.band_level`, -6 to +6); `None` is the usual mix. Only Composed plays it.
     #[serde(default)]
     pub band_level: Option<f64>,
+    /// The Music screen's "Backing hits" switch: `Some(false)` when the owner (or the fight file) turned them off;
+    /// `None` plays them. Only Composed plays them.
+    #[serde(default)]
+    pub backing_hits: Option<bool>,
     /// The Music screen's tuning of each fighter, for the fighters that have one (the usual tuning is not held).
     #[serde(default)]
     pub tuning: Vec<FighterTuning>,
@@ -106,6 +133,7 @@ mod tests {
             arrangement: None,
             melody_style: None,
             band_level: None,
+            backing_hits: None,
             tuning: Vec::new(),
             pinned: None,
             base: None,

@@ -23,6 +23,7 @@ use egui::{
     UiBuilder, WidgetInfo, pos2, vec2,
 };
 
+use crate::model::draft::FighterTuning;
 use crate::model::roster::{BASS_ROLE, part_words};
 use crate::model::take::{Lane, LaneGroup, MusicView};
 use crate::model::{Step, View};
@@ -108,7 +109,17 @@ pub const BAND_LINE: &str = "Right turns the band up under the fighters, left tu
 const BAND_STEP: f64 = 0.5;
 /// Under a fighter's tuning on Composed: a fighter the composer writes, and one it does not write yet.
 pub const TUNING_LINE: &str = "Volume moves this fighter in the mix. The other two change how its part is written \
-                               and played. The middle is as the composer made it.";
+                               and played. The middle is as the composer made it. Backing hits sets how loud its \
+                               hits play while the other fighter has the tune, and the limit how often.";
+/// Under the Backing hits switch on Composed.
+pub const BACKING_HITS_LINE: &str = "While one fighter has the tune, the other's hits and moves play quiet notes.";
+/// The Backing hit limit menu, the most notes first, and the limit each sets (sixteenths between added notes).
+const HIT_LIMIT_WORDS: [(&str, u8); 4] = [
+    ("1 per half note", 8),
+    ("1 per quarter note", 4),
+    ("1 per eighth note", 2),
+    ("Every hit", 1),
+];
 pub const VOLUME_LINE: &str = "Volume moves this fighter in the mix. The middle is the usual mix.";
 /// The steps of "How showy" and "How busy", left to right (-1, 0, +1).
 const SHOWY_STEPS: [(&str, Option<&str>); 3] = [("Plainer", None), ("Usual", None), ("Showier", None)];
@@ -328,6 +339,13 @@ fn controls(ui: &mut Ui, vm: &ViewModel, inner_h: f32, out: &mut Vec<Action>) {
     if composed {
         melody_style(ui, vm, width, out);
         band_level(ui, vm, width, out);
+        let on = vm.backing_hits();
+        if buttons::wrapped_switch(ui, "Backing hits", on, width).clicked() {
+            out.push(Action::SetBackingHits(!on));
+        }
+        ui.add_space(LABEL_GAP);
+        hint(ui, BACKING_HITS_LINE);
+        ui.add_space(GROUP_GAP);
     }
 
     group_label(ui, "This take");
@@ -482,11 +500,13 @@ fn band_level(ui: &mut Ui, vm: &ViewModel, width: f32, out: &mut Vec<Action>) {
 fn tuning(ui: &mut Ui, vm: &ViewModel, side: usize, written: bool, width: f32, out: &mut Vec<Action>) {
     let most = bf_core::fightfile::FIGHTER_LEVEL;
     let kept = vm.tuning(side);
-    let set = |level: f64, showy: i32, busy: i32| Action::SetTuning {
+    let set = |t: FighterTuning| Action::SetTuning {
         side,
-        level,
-        showy,
-        busy,
+        level: t.level,
+        showy: t.showy,
+        busy: t.busy,
+        hits: t.hits,
+        limit: t.limit,
     };
     let name = format!("{} volume", kept.fighter);
     let held = ui.scope_id().with(("fighter level while dragged", side));
@@ -505,7 +525,7 @@ fn tuning(ui: &mut Ui, vm: &ViewModel, side: usize, written: bool, width: f32, o
         if slider.released {
             ui.data_mut(|d| d.remove::<f64>(held));
             if level.to_bits() != kept.level.to_bits() {
-                out.push(set(level, kept.showy, kept.busy));
+                out.push(set(FighterTuning { level, ..kept.clone() }));
             }
         } else if slider.changed {
             ui.data_mut(|d| d.insert_temp(held, level));
@@ -526,12 +546,59 @@ fn tuning(ui: &mut Ui, vm: &ViewModel, side: usize, written: bool, width: f32, o
             {
                 let step = i as i32 - 1;
                 out.push(if label == "How showy" {
-                    set(kept.level, step, kept.busy)
+                    set(FighterTuning {
+                        showy: step,
+                        ..kept.clone()
+                    })
                 } else {
-                    set(kept.level, kept.showy, step)
+                    set(FighterTuning {
+                        busy: step,
+                        ..kept.clone()
+                    })
                 });
             }
         }
+        // its backing hits: greyed while the switch is off
+        ui.add_enabled_ui(vm.backing_hits(), |ui| {
+            let most = bf_core::fightfile::HITS_LEVEL;
+            let name = format!("{} backing hits", kept.fighter);
+            let held = ui.scope_id().with(("backing hits while dragged", side));
+            let mut hits = ui.data(|d| d.get_temp::<f64>(held)).unwrap_or(kept.hits);
+            ui.add_space(LABEL_GAP);
+            group_label(ui, "Backing hits");
+            ui.horizontal(|ui| {
+                let slider = bar_slider(
+                    ui,
+                    &name,
+                    &mut hits,
+                    (-most, most),
+                    BAND_STEP,
+                    width - VALUE_W - ROW_GAP,
+                );
+                if slider.released {
+                    ui.data_mut(|d| d.remove::<f64>(held));
+                    if hits.to_bits() != kept.hits.to_bits() {
+                        out.push(set(FighterTuning { hits, ..kept.clone() }));
+                    }
+                } else if slider.changed {
+                    ui.data_mut(|d| d.insert_temp(held, hits));
+                }
+                plain(ui, RichText::new(band_words(hits)).font(mono()).color(TEXT));
+            });
+            ui.add_space(LABEL_GAP);
+            group_label(ui, "Backing hit limit");
+            let options: Vec<String> = HIT_LIMIT_WORDS.iter().map(|(w, _)| (*w).to_string()).collect();
+            let chosen = HIT_LIMIT_WORDS.iter().position(|(_, l)| *l == kept.limit).unwrap_or(2);
+            let id = format!("{} backing hit limit", kept.fighter);
+            if let Some(i) = buttons::dropdown(ui, &id, &options, chosen, width)
+                && i != chosen
+            {
+                out.push(set(FighterTuning {
+                    limit: HIT_LIMIT_WORDS[i].1,
+                    ..kept.clone()
+                }));
+            }
+        });
     }
     ui.add_space(LABEL_GAP);
     hint(ui, if written { TUNING_LINE } else { VOLUME_LINE });

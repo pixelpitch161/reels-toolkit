@@ -156,6 +156,8 @@ pub(crate) fn build(draft: &Draft) -> Result<FightFile, Unusable> {
         }
         // the Band slider (the usual mix writes nothing)
         ff.music.band_level = draft.band_level.filter(|level| *level != 0.0);
+        // the Backing hits switch (on writes nothing)
+        ff.music.backing_hits = draft.backing_hits != Some(false);
         // each fighter's tuning (the usual one writes nothing)
         ff.music.tuning = draft
             .tuning
@@ -166,6 +168,8 @@ pub(crate) fn build(draft: &Draft) -> Result<FightFile, Unusable> {
                     level: t.level,
                     showy: t.showy,
                     busy: t.busy,
+                    hits: t.hits,
+                    limit: t.limit,
                 };
                 (t.fighter.clone(), tuning)
             })
@@ -252,6 +256,7 @@ pub fn draft_of(ff: &FightFile, toml: &str) -> Draft {
                 .to_string(),
         ),
         band_level: ff.music.band_level.filter(|level| *level != 0.0),
+        backing_hits: (!ff.music.backing_hits).then_some(false),
         tuning: ff
             .music
             .tuning
@@ -262,6 +267,8 @@ pub fn draft_of(ff: &FightFile, toml: &str) -> Draft {
                 level: t.level,
                 showy: t.showy,
                 busy: t.busy,
+                hits: t.hits,
+                limit: t.limit,
             })
             .collect(),
         pinned: None,

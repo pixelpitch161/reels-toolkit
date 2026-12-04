@@ -1214,6 +1214,7 @@ fn a_fighters_tuning_is_optional_bounded_and_written_back() {
             level: -2.5,
             showy: 1,
             busy: -1,
+            ..Tuning::default()
         },
     );
     // a fighter at the usual tuning is not written
@@ -1260,4 +1261,68 @@ fn a_fighters_tuning_is_optional_bounded_and_written_back() {
         "{}",
         validate_err(&other)
     );
+}
+
+/// The backing hits (`music.backing_hits`, and `hits` and `limit` in a fighter's tuning): on by default, written only
+/// when not the usual, bounded, and read back the same.
+#[test]
+fn backing_hits_and_hit_tuning_round_trip() {
+    let plain = FightFile::parse(EPISODE).expect("the example parses");
+    assert!(plain.music.backing_hits);
+    assert!(!plain.to_toml().contains("backing_hits"));
+    let mut ff = plain.clone();
+    ff.music.backing_hits = false;
+    ff.music.tuning.insert(
+        "FLUTE".into(),
+        Tuning {
+            hits: -2.5,
+            limit: 4,
+            ..Tuning::default()
+        },
+    );
+    ff.validate(&names).expect("in range");
+    let text = ff.to_toml();
+    assert!(text.contains("\nbacking_hits = false\n"), "{text}");
+    assert!(
+        text.contains("\nFLUTE = { level = 0.0, showy = 0, busy = 0, hits = -2.5, limit = 4 }\n"),
+        "{text}"
+    );
+    let back = FightFile::parse(&text).expect("it reads back");
+    assert!(!back.music.backing_hits);
+    assert_eq!(back.music.tuning["FLUTE"], ff.music.tuning["FLUTE"]);
+    assert_eq!(back.to_toml(), text);
+}
+
+/// A tuning row from before the backing hits reads with the usual ones and writes back unchanged.
+#[test]
+fn an_old_tuning_row_reads_with_the_usual_hits() {
+    let text = FightFile::parse(EPISODE).expect("the example parses").to_toml()
+        + "\n[music.tuning]\nFLUTE = { level = -2.5, showy = 1, busy = -1 }\n";
+    let ff = FightFile::parse(&text).expect("it parses");
+    let t = ff.music.tuning["FLUTE"];
+    assert_eq!((t.hits, t.limit), (0.0, HIT_LIMIT));
+    assert!(
+        ff.to_toml()
+            .contains("\nFLUTE = { level = -2.5, showy = 1, busy = -1 }\n")
+    );
+}
+
+/// The backing hits' level and limit are checked, and so is the switch's value.
+#[test]
+fn hits_and_limit_are_checked() {
+    let text = FightFile::parse(EPISODE).expect("the example parses").to_toml();
+    for bad in [
+        "{ hits = 6.5 }",
+        "{ limit = 3 }",
+        "{ limit = -1 }",
+        "{ hits = \"loud\" }",
+    ] {
+        let e = match FightFile::parse(&format!("{text}\n[music.tuning]\nFLUTE = {bad}\n")) {
+            Ok(ff) => validate_err(&ff),
+            Err(e) => e.to_string(),
+        };
+        assert!(e.starts_with("music.tuning.FLUTE:"), "{bad}: {e}");
+    }
+    let wrong = parse_err(&with("music_seed = 1", "music_seed = 1\nbacking_hits = 1"));
+    assert!(wrong.starts_with("music.backing_hits:"), "{wrong}");
 }

@@ -65,6 +65,18 @@ pub struct Note {
     pub with: Vec<i32>,
     /// A drum's stroke: how hard it is struck, 0 to 1 (`None` for every other note: the performer's strengths).
     pub strength: Option<f64>,
+    /// A note the fighter's own hit or move added while it backs (the backing hits): when that moment happened, in
+    /// seconds, and whether the note strikes the held note before it again (else it is an answer or a ghost stroke).
+    pub tap: Option<Tap>,
+}
+
+/// A backing hit's note ([`Note::tap`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tap {
+    /// When the hit or move happened, in seconds: the note sounds then.
+    pub t: f64,
+    /// It strikes the held note before it again.
+    pub restrike: bool,
 }
 
 /// What a fighter the composer does not write sounds on a sixteenth of the song (`None`: nothing).
@@ -91,6 +103,9 @@ pub struct Brief<'a> {
     /// Each fighter's "How busy" tuning: its tune and backing a level of busyness sparser (-1) or busier (+1) than
     /// the song plan's, all fight.
     pub busy: [i32; 2],
+    /// Each fighter's backing hits: `Some(span)` when its ordinary hits and light moments add notes while it backs,
+    /// at most one in each `span` sixteenths, and every ordinary hit on its own turn gets a note; `None`: off.
+    pub backing: [Option<u8>; 2],
 }
 
 /// A number from 0 up to 1 for a seed, a fighter, a bar and a purpose: the same every time.
@@ -146,8 +161,18 @@ fn pull(grade: Grade, damage: f64, usual: f64) -> f64 {
 
 /// A light moment's pull: a quarter of an ordinary hit's.
 const LIGHT: f64 = 0.25;
-/// The most notes a tune bar holds at each level of busyness, hits' own notes included.
+/// The most notes a tune bar holds at each level of busyness, hits' own notes included (with the backing hits on, a
+/// landed hit gets its note past it).
 const ROOM: [usize; 3] = [5, 8, 11];
+/// A backing hit's ghost stroke on a drum, out of 1 (a groove stroke under 0.35 is a ghost).
+const GHOST: f64 = 0.3;
+/// How long a backing hit's answer lasts at the most, in sixteenths.
+const ANSWER: i64 = 2;
+/// The least of a held note left after an answer for it to come back, in sixteenths.
+const RESUME: i64 = 3;
+/// How long a wind's or a bowed string's held note sounds at the least before a backing hit cuts in, in
+/// sixteenths (a held note cut to a sixteenth barely speaks on a slow-starting wind).
+const HELD: i64 = 2;
 
 struct Writer<'a> {
     b: &'a Brief<'a>,
@@ -349,6 +374,7 @@ impl<'a> Writer<'a> {
             grace: None,
             with: Vec::new(),
             strength: None,
+            tap: None,
         }
     }
 
@@ -587,7 +613,7 @@ impl<'a> Writer<'a> {
             let crowded = slow && cell.iter().any(|x| x.abs_diff(slot) == 1);
             if let Some(i) = near {
                 cell[i] = slot;
-            } else if landed[slot as usize] && cell.len() < room && !crowded {
+            } else if landed[slot as usize] && (cell.len() < room || self.b.backing[k].is_some()) && !crowded {
                 cell.push(slot);
             }
             cell.sort_unstable();
@@ -789,6 +815,235 @@ impl<'a> Writer<'a> {
             self.cur[k] = last.midi;
         }
         out
+    }
+
+    /// The backing hits of fighter `k` (design `docs/studio/2026-12-04-backing-hits-design.md`): in the bars where it
+    /// backs, its ordinary landed hits and its light moments, outside its own special moves and before the K.O., at
+    /// most one in each span of its note limit (a hit over a light moment, the harder hit over the softer; none in a
+    /// span where such a moment already starts a note of its own). Each one answers with a short chord note high in
+    /// the backing range where the other fighter's tune starts no note within a sixteenth, else strikes the held
+    /// note it lands in again; a drum adds a ghost stroke. A held note an answer lands in stops for it and comes back
+    /// after it. Every added note carries its moment's time ([`Note::tap`]).
+    fn backing_hits(&mut self, k: usize) {
+        let (Some(span), Some(sheet)) = (self.b.backing[k], self.b.sheets[k]) else {
+            return;
+        };
+        let (map, plan) = (self.b.map, self.b.plan);
+        let span = i64::from(span.max(1));
+        // the sixteenths of its own special moves, as the parts keep clear of them (`make_room`)
+        let moves: Vec<(i64, i64)> = map.moves[k]
+            .iter()
+            .map(|m| (m.s16, ((m.t + m.secs) / map.s16).ceil() as i64))
+            .collect();
+        let in_move = |s: i64| moves.iter().any(|(a, z)| *a <= s && s < *z);
+        let move_after = |s: i64| {
+            moves
+                .iter()
+                .map(|(a, _)| *a)
+                .filter(|a| *a > s)
+                .min()
+                .unwrap_or(i64::MAX)
+        };
+        let backs = |s: i64| {
+            s >= map.fight16 && s < map.end16 && plan.tune(s.div_euclid(16) as usize) != Some(k) && !in_move(s)
+        };
+        // (sixteenth, time, weight): a landed hit weighs more than any light moment
+        let mut moments: Vec<(i64, f64, f64)> = map.hits[k]
+            .iter()
+            .filter(|h| h.grade == Grade::Plain && !h.ko && !h.special && backs(h.s16) && !map.in_move(k, h.t))
+            .map(|h| (h.s16, h.t, 2.0 + h.damage))
+            .chain(
+                map.lights[k]
+                    .iter()
+                    .filter(|m| backs(m.s16) && !map.in_move(k, m.t))
+                    .map(|m| (m.s16, m.t, 1.0)),
+            )
+            .collect();
+        moments.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let mut chosen: Vec<(i64, f64)> = Vec::new();
+        let mut i = 0;
+        while i < moments.len() {
+            let group = moments[i].0.div_euclid(span);
+            let mut j = i;
+            while j < moments.len() && moments[j].0.div_euclid(span) == group {
+                j += 1;
+            }
+            let heard = moments[i..j].iter().any(|m| self.parts[k].iter().any(|n| n.s == m.0));
+            if !heard
+                && let Some(best) = moments[i..j]
+                    .iter()
+                    .copied()
+                    .reduce(|a, b| if b.2 > a.2 { b } else { a })
+            {
+                chosen.push((best.0, best.1));
+            }
+            i = j;
+        }
+        let (lo, hi) = sheet.back;
+        let kit = sheet.kit();
+        // a slow instrument plays no two notes a sixteenth apart
+        let gap = if kit.is_none() && sheet.fastest > map.s16 { 2 } else { 1 };
+        // a wind's or a bow's held note sounds an eighth before a backing hit cuts in
+        let held_min = if sheet.breath.is_some() || sheet.bowed() {
+            HELD
+        } else {
+            gap
+        };
+        let answers = kit.is_none() && !self.plays_bass(k) && sheet.backing != Backing::BassLine;
+        let mut last_answer: Option<i32> = None;
+        for (s, t) in chosen {
+            let bar = s.div_euclid(16);
+            let parts = &self.parts[k];
+            let inside = parts.iter().position(|n| n.s < s && s < n.s + n.len);
+            let at = parts.partition_point(|n| n.s < s);
+            let next_start = parts.get(at).map_or(map.end16, |n| n.s).min(move_after(s));
+            if let Some(kit) = kit {
+                // a ghost stroke on the piece that keeps time; a stroke it lands in stops for it
+                let end = inside.map_or(next_start, |i| parts[i].s + parts[i].len);
+                if let Some(i) = inside {
+                    self.parts[k][i].len = s - self.parts[k][i].s;
+                }
+                let mut n = self.note(
+                    k,
+                    s,
+                    (end - s).clamp(1, 2),
+                    self.piece(k, kit, bar, kit.tick),
+                    Kind::Backing,
+                );
+                n.strength = Some(GHOST);
+                n.tap = Some(Tap { t, restrike: false });
+                self.parts[k].insert(at, n);
+                continue;
+            }
+            let tune_busy = match self.b.sheets[1 - k] {
+                Some(_) => self.parts[1 - k]
+                    .iter()
+                    .any(|n| n.kind == Kind::Tune && (n.s - s).abs() <= 1),
+                // (a fighter the composer does not write: its line says nothing of where its notes start)
+                None => true,
+            };
+            let mut answered = false;
+            if answers && !tune_busy {
+                let held = inside.map(|i| self.parts[k][i].clone());
+                let room = match &held {
+                    Some(h) if s - h.s >= held_min => (h.s + h.len - s).min(ANSWER),
+                    Some(_) => 0,
+                    None => (next_start - s).min(ANSWER),
+                };
+                let prev_start = at.checked_sub(1).map_or(i64::MIN / 2, |j| parts[j].s);
+                let room = if s - prev_start < gap || room < gap { 0 } else { room };
+                // a wind keeps a breath in the rest it answers in
+                let prev_end = at.checked_sub(1).map_or(map.fight16, |j| parts[j].s + parts[j].len);
+                let breathes =
+                    held.is_some() || sheet.breath.is_none() || s - prev_end >= 2 || next_start - (s + room) >= 2;
+                if room >= 1 && breathes {
+                    let all = self.tones(bar, lo, hi);
+                    let upper: Vec<i32> = all.iter().copied().filter(|m| *m >= (lo + hi) / 2).collect();
+                    let pool: &[i32] = if upper.is_empty() { &all } else { &upper };
+                    let want = match last_answer {
+                        Some(m) => step(pool, m, if s.div_euclid(2) % 2 == 0 { 1 } else { -1 }),
+                        None => nearest(pool, (lo + hi) / 2 + 3, &[]).unwrap_or(hi - 2),
+                    };
+                    let before = at.checked_sub(1).map(|j| parts[j].midi);
+                    let after = parts.get(at).map(|n| n.midi);
+                    let mut avoid: Vec<i32> = [before, after, last_answer].into_iter().flatten().collect();
+                    if let Some(h) = &held {
+                        avoid.push(h.midi);
+                    }
+                    if let Some((m, len)) = self.clear(k, s, room, want, &[pool, &all], &avoid)
+                        && !avoid.contains(&m)
+                        && len >= gap
+                    {
+                        let mut n = self.note(k, s, len, m, Kind::Backing);
+                        n.tap = Some(Tap { t, restrike: false });
+                        last_answer = Some(m);
+                        answered = true;
+                        let mut back_in = None;
+                        if let (Some(i), Some(h)) = (inside, held) {
+                            self.parts[k][i].len = s - h.s;
+                            self.parts[k][i].last = false;
+                            let rest = h.s + h.len - (s + len);
+                            if rest >= RESUME {
+                                back_in = Some(Note {
+                                    s: s + len,
+                                    len: rest,
+                                    hit: None,
+                                    damage: 0.0,
+                                    first: false,
+                                    peak: false,
+                                    grace: None,
+                                    tap: None,
+                                    ..h
+                                });
+                            }
+                        }
+                        self.parts[k].insert(at, n);
+                        if let Some(b) = back_in {
+                            self.parts[k].insert(at + 1, b);
+                        }
+                    }
+                }
+            }
+            if !answered
+                && let Some(i) = inside
+                && s - self.parts[k][i].s >= held_min
+                && self.parts[k][i].s + self.parts[k][i].len - s >= gap
+            {
+                // strike the held note again
+                let h = self.parts[k][i].clone();
+                let mut again = Note {
+                    s,
+                    len: h.s + h.len - s,
+                    first: false,
+                    peak: false,
+                    grace: None,
+                    tap: Some(Tap { t, restrike: true }),
+                    ..h
+                };
+                (again.hit, again.damage) = self.hit_on(k, s);
+                self.parts[k][i].len = s - h.s;
+                self.parts[k][i].last = false;
+                self.parts[k].insert(at, again);
+            } else if !answered && !answers && inside.is_none() {
+                self.bass_onto(k, s, t, at, gap);
+            }
+        }
+    }
+
+    /// A bass line meets a backing hit a sixteenth from one of its notes off the beat: that note moves onto the
+    /// moment (the note before giving way where it runs into it), where the move grinds against nothing.
+    fn bass_onto(&mut self, k: usize, s: i64, t: f64, at: usize, gap: i64) {
+        let part = &self.parts[k];
+        let prev = at.checked_sub(1);
+        // the note a sixteenth later comes forward
+        if let Some(n) = part.get(at).filter(|n| n.s == s + 1 && n.s.rem_euclid(4) != 0)
+            && prev.is_none_or(|j| s - part[j].s >= gap.max(2) && part[j].s + part[j].len <= s + 1)
+            && !self.clashes(k, s, 1, n.midi)
+        {
+            let midi = n.midi;
+            if let Some(j) = prev {
+                let p = &mut self.parts[k][j];
+                p.len = p.len.min(s - p.s);
+            }
+            let (hit, damage) = self.hit_on(k, s);
+            let n = &mut self.parts[k][at];
+            (n.s, n.len, n.hit, n.damage) = (s, n.len + 1, hit, damage);
+            n.tap = Some(Tap { t, restrike: false });
+            debug_assert_eq!(n.midi, midi);
+            return;
+        }
+        // the note a sixteenth earlier comes later
+        if let Some(j) = prev
+            && part[j].s == s - 1
+            && part[j].s.rem_euclid(4) != 0
+            && part[j].len >= 2
+            && part.get(at).is_none_or(|n| n.s - s >= gap)
+        {
+            let (hit, damage) = self.hit_on(k, s);
+            let n = &mut self.parts[k][j];
+            (n.s, n.len, n.hit, n.damage) = (s, n.len - 1, hit, damage);
+            n.tap = Some(Tap { t, restrike: false });
+        }
     }
 
     /// One bar of held backing notes for fighter `k`, under the tune already written for this bar.
@@ -1246,6 +1501,9 @@ pub fn write_parts(b: &Brief) -> [Vec<Note>; 2] {
         w.parts[k].retain(|n| n.len >= 1);
     }
     for k in 0..2 {
+        w.backing_hits(k);
+    }
+    for k in 0..2 {
         w.under_tune(k);
     }
     w.parts
@@ -1416,6 +1674,7 @@ pub(crate) mod tests {
                 lean: Style::Signature,
                 seed,
                 busy: [0; 2],
+                backing: [Some(bf_core::fightfile::HIT_LIMIT); 2],
             }
         }
     }
@@ -1481,9 +1740,12 @@ pub(crate) mod tests {
                 continue;
             }
             for w in part.windows(2) {
-                // (a chord may come again: that is its rhythm)
+                // (a chord may come again: that is its rhythm; a backing hit may strike the held note again)
                 assert!(
-                    w[0].midi != w[1].midi || w[0].kind == Kind::Chord || w[1].kind == Kind::Chord,
+                    w[0].midi != w[1].midi
+                        || w[0].kind == Kind::Chord
+                        || w[1].kind == Kind::Chord
+                        || w[1].tap.is_some_and(|t| t.restrike),
                     "{} repeats a note at {}\n{text}",
                     c.names[k],
                     w[1].s
@@ -1863,7 +2125,11 @@ pub(crate) mod tests {
                         assert!(parts[k].iter().all(|n| n.strength.is_none()));
                         continue;
                     };
-                    let (tune, back): (Vec<&Note>, Vec<&Note>) = parts[k].iter().partition(|n| n.kind == Kind::Tune);
+                    // (the backing hits' ghost strokes fall where the fighter moves, off the groove)
+                    let (tune, back): (Vec<&Note>, Vec<&Note>) = parts[k]
+                        .iter()
+                        .filter(|n| n.tap.is_none())
+                        .partition(|n| n.kind == Kind::Tune);
                     assert!(tune.len() > 20 && back.len() > 20, "{}\n{}", names[k], show(&c, &parts));
                     let met = hits_met(&c, &parts, k);
                     assert!(
@@ -1986,7 +2252,11 @@ pub(crate) mod tests {
         let mut bars = 0;
         for bar in c.plan.fight_bar..=c.plan.end_bar {
             let b16 = bar as i64 * 16;
-            let own: Vec<&Note> = parts[0].iter().filter(|n| n.s.div_euclid(16) == bar as i64).collect();
+            // (the backing hits' ghost strokes fall where the fighter moves)
+            let own: Vec<&Note> = parts[0]
+                .iter()
+                .filter(|n| n.s.div_euclid(16) == bar as i64 && n.tap.is_none())
+                .collect();
             if c.plan.tune(bar) != Some(1) || own.iter().any(|n| n.kind != Kind::Backing) || own.is_empty() {
                 continue;
             }
@@ -2117,5 +2387,287 @@ pub(crate) mod tests {
         assert!(chord.contains(&last.midi.rem_euclid(12)));
         assert_eq!(solo, write_solo(&b, 0, from, 3));
         assert!(write_solo(&b, 0, from, 0).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod backing_hits_tests {
+    use super::tests::{Case, case, check, show};
+    use super::*;
+    use crate::composer2::guide::{GENERAL, JAZZ};
+    use crate::composer2::idiom::sheet;
+    use bf_core::fightfile::{HIT_LIMIT, HIT_LIMITS};
+
+    const PAIRS: [[&str; 2]; 6] = [
+        ["TRUMPET", "CLARINET"],
+        ["PIANO", "FLUTE"],
+        ["TUBA", "VIOLIN"],
+        ["DRUMS", "TRUMPET"],
+        ["HARP", "OBOE"],
+        ["ACCORDION", "CELLO"],
+    ];
+
+    fn parts_with(c: &Case, seed: u64, backing: [Option<u8>; 2]) -> [Vec<Note>; 2] {
+        let mut b = c.brief(
+            if seed.is_multiple_of(2) { &JAZZ } else { &GENERAL },
+            seed,
+            [None, None],
+        );
+        b.backing = backing;
+        write_parts(&b)
+    }
+
+    /// The moments a fighter backs on: its ordinary hits and light moments in the bars it backs, outside its moves.
+    fn moments(c: &Case, k: usize) -> Vec<(i64, bool)> {
+        let backs = |s: i64| {
+            s >= c.map.fight16
+                && s < c.map.end16
+                && c.plan.tune(s.div_euclid(16) as usize) != Some(k)
+                && !c.map.in_move(k, s as f64 * c.map.s16)
+        };
+        let mut out: Vec<(i64, bool)> = c.map.hits[k]
+            .iter()
+            .filter(|h| h.grade == Grade::Plain && !h.ko && !h.special && backs(h.s16) && !c.map.in_move(k, h.t))
+            .map(|h| (h.s16, true))
+            .chain(
+                c.map.lights[k]
+                    .iter()
+                    .filter(|m| backs(m.s16) && !c.map.in_move(k, m.t))
+                    .map(|m| (m.s16, false)),
+            )
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// The share of spans (of `span` sixteenths) with a moment whose moment starts one of the fighter's notes.
+    fn heard(c: &Case, part: &[Note], k: usize, span: i64) -> (usize, usize) {
+        let ms = moments(c, k);
+        let groups: std::collections::BTreeSet<i64> = ms.iter().map(|m| m.0.div_euclid(span)).collect();
+        let heard = groups
+            .iter()
+            .filter(|g| {
+                part.iter()
+                    .any(|n| n.s.div_euclid(span) == **g && ms.iter().any(|m| m.0 == n.s))
+            })
+            .count();
+        (heard, groups.len())
+    }
+
+    fn taps(part: &[Note]) -> impl Iterator<Item = &Note> {
+        part.iter().filter(|n| n.tap.is_some())
+    }
+
+    #[test]
+    fn backing_hits_are_heard_and_keep_every_rule() {
+        let mut resumed = 0;
+        for names in PAIRS {
+            for seed in 1u64..=3 {
+                let c = case(names, 30, seed, &GENERAL);
+                let parts = parts_with(&c, seed, [Some(HIT_LIMIT); 2]);
+                check(&c, &parts, &[None, None]);
+                let text = show(&c, &parts);
+                for k in 0..2 {
+                    let sh = sheet(names[k]).unwrap();
+                    let (heard, all) = heard(&c, &parts[k], k, 2);
+                    let least = if sh.kit().is_some() {
+                        0.9
+                    } else if names[k] == "TUBA" {
+                        0.25
+                    } else {
+                        0.6
+                    };
+                    assert!(
+                        all < 15 || heard as f64 >= least * all as f64,
+                        "{} seed {seed}: {heard} of {all}\n{text}",
+                        names[k]
+                    );
+                    let ms = moments(&c, k);
+                    for (i, n) in parts[k].iter().enumerate().filter(|(_, n)| n.tap.is_some()) {
+                        let tap = n.tap.unwrap();
+                        assert!(ms.iter().any(|m| m.0 == n.s), "{} at {} is no moment", names[k], n.s);
+                        assert!((tap.t / c.map.s16 - n.s as f64).abs() <= 0.5 + 1e-9);
+                        if tap.restrike || sh.kit().is_some() || n.kind == Kind::Bass {
+                            continue;
+                        }
+                        // an answer: clear of the other fighter's tune notes, on the bar's chord, high in the range
+                        assert!(
+                            !parts[1 - k]
+                                .iter()
+                                .any(|o| o.kind == Kind::Tune && (o.s - n.s).abs() <= 1),
+                            "{} answers on the tune at {}\n{text}",
+                            names[k],
+                            n.s
+                        );
+                        let (lo, hi) = sh.back;
+                        assert!((lo..=hi).contains(&n.midi) && n.len <= ANSWER);
+                        let chord = parse_chord(&c.harmony.chords[n.s.div_euclid(16) as usize])
+                            .unwrap()
+                            .pcs();
+                        assert!(
+                            chord.contains(&n.midi.rem_euclid(12)),
+                            "{} off the chord at {}",
+                            names[k],
+                            n.s
+                        );
+                        if i > 0
+                            && let Some(next) = parts[k].get(i + 1)
+                            && next.s == n.s + n.len
+                            && next.midi == parts[k][i - 1].midi
+                            && parts[k][i - 1].s + parts[k][i - 1].len == n.s
+                            && next.kind != Kind::Tune
+                        {
+                            resumed += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(resumed > 0, "a held note comes back after an answer");
+    }
+
+    #[test]
+    fn the_note_limit_holds_for_every_setting() {
+        for names in [["TRUMPET", "CLARINET"], ["PIANO", "FLUTE"], ["DRUMS", "TRUMPET"]] {
+            for seed in 1u64..=3 {
+                let c = case(names, 30, seed, &GENERAL);
+                let mut last = usize::MAX;
+                for limit in HIT_LIMITS {
+                    let parts = parts_with(&c, seed, [Some(limit); 2]);
+                    check(&c, &parts, &[None, None]);
+                    let span = i64::from(limit);
+                    let mut count = 0;
+                    for k in 0..2 {
+                        let starts: Vec<i64> = taps(&parts[k]).map(|n| n.s.div_euclid(span)).collect();
+                        assert!(
+                            starts.windows(2).all(|w| w[0] != w[1]),
+                            "{} limit {limit}: two added notes in a span",
+                            names[k]
+                        );
+                        count += starts.len();
+                    }
+                    // a looser limit never adds fewer notes (8, 4, 2, 1 sixteenths)
+                    assert!(
+                        last == usize::MAX || count >= last,
+                        "{names:?} limit {limit}: {count} after {last}"
+                    );
+                    last = count;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_hit_beats_a_light_moment_in_one_span() {
+        let mut both = 0;
+        for names in PAIRS {
+            for seed in 1u64..=3 {
+                let c = case(names, 30, seed, &GENERAL);
+                for limit in [4, 8] {
+                    let parts = parts_with(&c, seed, [Some(limit); 2]);
+                    let span = i64::from(limit);
+                    for k in 0..2 {
+                        let ms = moments(&c, k);
+                        for n in taps(&parts[k]) {
+                            let g = n.s.div_euclid(span);
+                            let in_span: Vec<&(i64, bool)> = ms.iter().filter(|m| m.0.div_euclid(span) == g).collect();
+                            if in_span.iter().any(|m| m.1) {
+                                both += usize::from(in_span.iter().any(|m| !m.1));
+                                assert!(
+                                    in_span.iter().any(|m| m.1 && m.0 == n.s),
+                                    "{} limit {limit}: a light moment played over a hit at {}",
+                                    names[k],
+                                    n.s
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(both > 0, "spans with a hit and a light moment");
+    }
+
+    #[test]
+    fn switched_off_nothing_is_added() {
+        for names in PAIRS {
+            for seed in 1u64..=2 {
+                let c = case(names, 30, seed, &GENERAL);
+                let off = parts_with(&c, seed, [None; 2]);
+                check(&c, &off, &[None, None]);
+                assert!(off.iter().all(|p| taps(p).next().is_none()));
+                // one fighter off, the other on
+                let one = parts_with(&c, seed, [None, Some(HIT_LIMIT)]);
+                assert!(taps(&one[0]).next().is_none());
+            }
+        }
+    }
+
+    /// The share of fighter `k`'s ordinary hits on its own turn, outside its moves and the closing breath (after
+    /// the 10th sixteenth of a phrase's last bar), that start one of its notes.
+    fn ordinary_met(c: &Case, part: &[Note], k: usize) -> Option<f64> {
+        let (mut met, mut all) = (0, 0);
+        for h in &c.map.hits[k] {
+            let bar = h.s16.div_euclid(16) as usize;
+            let closing = c.plan.phrase_at(bar).is_some_and(|p| p.bar + p.bars - 1 == bar);
+            if h.grade != Grade::Plain
+                || h.special
+                || h.ko
+                || c.plan.tune(bar) != Some(k)
+                || c.map.in_move(k, h.s16 as f64 * c.map.s16)
+                || h.s16 >= c.map.end16
+                || (closing && h.s16.rem_euclid(16) >= 10)
+            {
+                continue;
+            }
+            all += 1;
+            met += usize::from(part.iter().any(|n| n.s == h.s16));
+        }
+        (all > 0).then(|| met as f64 / all as f64)
+    }
+
+    #[test]
+    fn every_ordinary_own_turn_hit_gets_a_note() {
+        for names in [["TRUMPET", "CLARINET"], ["PIANO", "FLUTE"], ["HARP", "OBOE"]] {
+            for seed in 1u64..=3 {
+                let c = case(names, 30, seed, &GENERAL);
+                let (on, off) = (
+                    parts_with(&c, seed, [Some(HIT_LIMIT); 2]),
+                    parts_with(&c, seed, [None; 2]),
+                );
+                for k in 0..2 {
+                    let (Some(a), Some(b)) = (ordinary_met(&c, &on[k], k), ordinary_met(&c, &off[k], k)) else {
+                        continue;
+                    };
+                    assert!(a >= b, "{} seed {seed}: {a:.2} with, {b:.2} without", names[k]);
+                    assert!(a >= 0.9, "{} seed {seed}: {a:.2}\n{}", names[k], show(&c, &on));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_bass_line_only_restrikes_and_a_drum_ghosts() {
+        let (mut bass, mut ghosts) = (0, 0);
+        for seed in 1u64..=3 {
+            let c = case(["TUBA", "VIOLIN"], 30, seed, &GENERAL);
+            let parts = parts_with(&c, seed, [Some(HIT_LIMIT); 2]);
+            for (i, n) in parts[0].iter().enumerate().filter(|(_, n)| n.tap.is_some()) {
+                bass += 1;
+                assert_eq!(n.kind, Kind::Bass, "the bass line adds no notes above itself");
+                if n.tap.unwrap().restrike {
+                    assert_eq!(n.midi, parts[0][i - 1].midi);
+                }
+            }
+            let c = case(["SNARE DRUM", "TRUMPET"], 30, seed, &GENERAL);
+            let parts = parts_with(&c, seed, [Some(HIT_LIMIT); 2]);
+            for n in taps(&parts[0]) {
+                ghosts += 1;
+                assert_eq!(n.strength, Some(GHOST));
+                assert!(!n.tap.unwrap().restrike);
+                assert!(n.len <= 2);
+            }
+        }
+        assert!(bass > 0 && ghosts > 0);
     }
 }

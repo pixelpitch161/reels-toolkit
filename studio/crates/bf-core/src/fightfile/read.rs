@@ -84,7 +84,7 @@ const TOP_KEYS: [(&str, u32); 13] = [
 ];
 
 /// The `[music]` keys, in the canonical order, each with the format it came in.
-const MUSIC_KEYS: [(&str, u32); 18] = [
+const MUSIC_KEYS: [(&str, u32); 19] = [
     ("theme", 1),
     ("arrangement", 1),
     ("pinned", 2),
@@ -96,6 +96,7 @@ const MUSIC_KEYS: [(&str, u32); 18] = [
     ("music_seed", 1),
     ("melody_style", 2),
     ("band_level", 2),
+    ("backing_hits", 2),
     ("roles", 1),
     ("lines", 1),
     ("solos", 1),
@@ -247,9 +248,12 @@ impl Music {
             let row = as_table(v, &field)?;
             if let Some(other) = row
                 .keys()
-                .find(|key| !["level", "showy", "busy"].contains(&key.as_str()))
+                .find(|key| !["level", "showy", "busy", "hits", "limit"].contains(&key.as_str()))
             {
-                return Err(err(field, format!("{other:?} is not a tuning (level, showy, busy)")));
+                return Err(err(
+                    field,
+                    format!("{other:?} is not a tuning (level, showy, busy, hits, limit)"),
+                ));
             }
             let steps = |key: &str| match row.get(key) {
                 None => Ok(0),
@@ -261,18 +265,32 @@ impl Music {
                     format!("{key} must be a whole number, found {}", kind(other)),
                 )),
             };
-            let level = match row.get("level") {
-                None => 0.0,
+            let level_of = |key: &str| match row.get(key) {
+                None => Ok(0.0),
                 Some(v) => {
-                    number(v).ok_or_else(|| err(field.clone(), format!("level must be a number, found {}", kind(v))))?
+                    number(v).ok_or_else(|| err(field.clone(), format!("{key} must be a number, found {}", kind(v))))
+                }
+            };
+            let limit = match row.get("limit") {
+                None => crate::fightfile::HIT_LIMIT,
+                Some(toml::Value::Integer(i)) => {
+                    u8::try_from(*i).map_err(|_| err(field.clone(), format!("limit = {i} is out of range")))?
+                }
+                Some(other) => {
+                    return Err(err(
+                        field,
+                        format!("limit must be a whole number, found {}", kind(other)),
+                    ));
                 }
             };
             tuning.insert(
                 k.clone(),
                 Tuning {
-                    level,
+                    level: level_of("level")?,
                     showy: steps("showy")?,
                     busy: steps("busy")?,
+                    hits: level_of("hits")?,
+                    limit,
                 },
             );
         }
@@ -294,6 +312,16 @@ impl Music {
             music_seed: as_u64(required(t, p, "music_seed")?, "music.music_seed")?,
             melody_style: opt_str(t, p, "melody_style")?,
             band_level: opt_f64(t, p, "band_level")?,
+            backing_hits: match t.get("backing_hits") {
+                None => true,
+                Some(toml::Value::Boolean(b)) => *b,
+                Some(other) => {
+                    return Err(err(
+                        path(p, "backing_hits"),
+                        format!("must be true or false, found {}", kind(other)),
+                    ));
+                }
+            },
             roles,
             lines,
             solos,

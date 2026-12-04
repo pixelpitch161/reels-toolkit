@@ -1,7 +1,7 @@
 //! The draft and what feeds the fight: the fighters, the tempo, the handicap and the music settings, the balance
 //! run, the captions, and the one place where a new generation begins (`AppState::settle`).
 
-use super::{AppState, BalanceView, Effect, FightKey, MusicKey, TakeView, idle_shortlist};
+use super::{AppState, BalanceView, Effect, FightKey, MusicKey, TakeView, TuningAsk, idle_shortlist};
 use crate::model::Platform;
 use crate::model::balance::BalanceStats;
 use crate::model::draft::{Draft, FighterTuning};
@@ -79,6 +79,7 @@ impl AppState {
             arrangement: d.arrangement.clone(),
             melody_style: d.melody_style.clone(),
             band_level: d.band_level,
+            backing_hits: d.backing_hits,
             tuning: d.tuning.clone(),
             pinned: d.pinned.clone(),
         }
@@ -441,12 +442,26 @@ impl AppState {
         self.vm.draft.band_level = (level != 0.0).then_some(level);
     }
 
-    /// The tuning of the fighter on `side`: its level kept in -6 to +6 dB and moved to the nearest half dB, its
-    /// steps kept in -1 to +1. The usual tuning is not held, so a draft without tuning writes no `music.tuning`.
-    pub(super) fn set_tuning(&mut self, side: usize, level: f64, showy: i32, busy: i32) {
-        if side > 1 || !level.is_finite() {
+    /// The Backing hits switch: off is held as `Some(false)`, on (the usual) as `None`.
+    pub(super) fn set_backing_hits(&mut self, on: bool) {
+        self.vm.draft.backing_hits = (!on).then_some(false);
+    }
+
+    /// The tuning of the fighter on `side`: its level and its backing hits' level kept in -6 to +6 dB and moved to
+    /// the nearest half dB, its steps kept in -1 to +1, a note limit that is not one of the four the usual one. The
+    /// usual tuning is not held, so a draft without tuning writes no `music.tuning`.
+    pub(super) fn set_tuning(&mut self, side: usize, t: TuningAsk) {
+        let TuningAsk {
+            level,
+            showy,
+            busy,
+            hits,
+            limit,
+        } = t;
+        if side > 1 || !level.is_finite() || !hits.is_finite() {
             return;
         }
+        let hits_most = bf_core::fightfile::HITS_LEVEL;
         let most = bf_core::fightfile::FIGHTER_LEVEL;
         let steps = bf_core::fightfile::TUNING_STEPS;
         let name = self.vm.draft.fighters[side].clone();
@@ -455,6 +470,12 @@ impl AppState {
             level: (level.clamp(-most, most) * 2.0).round() / 2.0,
             showy: showy.clamp(-steps, steps),
             busy: busy.clamp(-steps, steps),
+            hits: (hits.clamp(-hits_most, hits_most) * 2.0).round() / 2.0,
+            limit: if bf_core::fightfile::HIT_LIMITS.contains(&limit) {
+                limit
+            } else {
+                bf_core::fightfile::HIT_LIMIT
+            },
         };
         self.vm.draft.tuning.retain(|t| t.fighter != name);
         if !tuning.is_usual() {

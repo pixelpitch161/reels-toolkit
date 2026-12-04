@@ -296,6 +296,8 @@ fn a_fighters_tuning_is_kept_in_range_and_asks_for_a_take() {
         level,
         showy,
         busy,
+        hits: 0.0,
+        limit: 2,
     };
     let name = s.vm.draft.fighters[1].clone();
     s.dispatch(set(1, 2.3, 5, -5));
@@ -322,6 +324,34 @@ fn a_fighters_tuning_is_kept_in_range_and_asks_for_a_take() {
     ));
     let fx = s.dispatch(set(0, 0.0, 1, 0));
     assert!(sent(&fx).is_empty(), "the same tuning again asks for nothing");
+}
+
+/// A fighter's backing hits' level is kept in -6 to +6 dB at the nearest half dB, and a note limit that is not one
+/// of the four is the usual one. The switch off is held, on is not.
+#[test]
+fn set_tuning_keeps_hits_and_limit_in_range() {
+    let mut s = ready();
+    let set = |hits, limit| Action::SetTuning {
+        side: 0,
+        level: 0.0,
+        showy: 0,
+        busy: 0,
+        hits,
+        limit,
+    };
+    s.dispatch(set(7.0, 4));
+    assert_eq!((s.vm.tuning(0).hits, s.vm.tuning(0).limit), (6.0, 4));
+    s.dispatch(set(3.3, 3));
+    assert_eq!((s.vm.tuning(0).hits, s.vm.tuning(0).limit), (3.5, 2));
+    s.dispatch(set(f64::NAN, 8));
+    assert_eq!(s.vm.tuning(0).hits, 3.5, "not a number changes nothing");
+    s.dispatch(set(0.0, 2));
+    assert!(s.vm.draft.tuning.is_empty(), "the usual tuning is not held");
+    assert!(s.vm.backing_hits());
+    s.dispatch(Action::SetBackingHits(false));
+    assert_eq!(s.vm.draft.backing_hits, Some(false));
+    s.dispatch(Action::SetBackingHits(true));
+    assert_eq!(s.vm.draft.backing_hits, None);
 }
 
 #[test]
