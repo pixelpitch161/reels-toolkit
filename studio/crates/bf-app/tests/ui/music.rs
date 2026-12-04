@@ -9,7 +9,9 @@ use bf_app::model::queue::Queue;
 use bf_app::model::shortlist::{SearchState, Shortlist};
 use bf_app::model::take::CheckLine;
 use bf_app::model::{EncodeChoice, Settings, Step, View};
-use bf_app::screens::music::{AUTO_STYLE_LINE, BAND_LINE, CONTROLS_W, NAMES_W, TUNING_LINE, VOLUME_LINE, band_words};
+use bf_app::screens::music::{
+    AUTO_STYLE_LINE, BACKING_HITS_LINE, BAND_LINE, CONTROLS_W, NAMES_W, TUNING_LINE, VOLUME_LINE, band_words,
+};
 use bf_app::seam::{Command, Event};
 use bf_app::state::{Action, AppState, ViewModel};
 use bf_app::store::Paths;
@@ -570,6 +572,8 @@ fn each_fighter_has_its_tuning_on_composed() {
         level: -0.5,
         showy: 0,
         busy: 0,
+        hits: 0.0,
+        limit: 2,
     };
     assert_eq!(harness.state().log, vec![quieter], "an arrow key moves it half a dB");
     let draft = &harness.state().state.vm.draft;
@@ -617,13 +621,17 @@ fn each_fighter_has_its_tuning_on_composed() {
                 side: 1,
                 level: 0.0,
                 showy: 1,
-                busy: 0
+                busy: 0,
+                hits: 0.0,
+                limit: 2,
             },
             Action::SetTuning {
                 side: 0,
                 level: 0.0,
                 showy: 0,
-                busy: -1
+                busy: -1,
+                hits: 0.0,
+                limit: 2,
             },
         ]
     );
@@ -631,6 +639,81 @@ fn each_fighter_has_its_tuning_on_composed() {
     assert_eq!(
         (ff.music.tuning["CLARINET"].showy, ff.music.tuning["TRUMPET"].busy),
         (1, -1)
+    );
+}
+
+/// The Backing hits switch sits under Band on Composed, on by default. A fighter the composer writes has a Backing
+/// hits slider and a Backing hit limit menu (one per eighth note chosen), both greyed while the switch is off.
+#[test]
+fn the_backing_hits_switch_and_tuning() {
+    let _gpu = gpu();
+    let harness = showing(REF, music::vm());
+    assert!(!has(&harness, "Backing hits"), "none on Classic");
+    drop(harness);
+    let mut vm = music::composed();
+    vm.draft.fighters = ["TRUMPET".to_string(), "CLARINET".to_string()];
+    let mut harness = showing(REF, vm.clone());
+    let switch = by_role(&harness, "Backing hits", Role::Switch);
+    let band = by_role(&harness, "Band", Role::Slider);
+    assert!(switch.rect().min.y > band.rect().max.y, "under Band");
+    assert!(has(&harness, BACKING_HITS_LINE));
+    by_role(&harness, "TRUMPET backing hits", Role::Slider).scroll_to_me();
+    harness.run();
+    let menu = by_role(&harness, "TRUMPET backing hit limit", Role::ComboBox);
+    assert_eq!(menu.value().as_deref(), Some("1 per eighth note"));
+    assert!(!menu.accesskit_node().is_disabled());
+    by_role(&harness, "TRUMPET backing hits", Role::Slider).focus();
+    harness.run();
+    harness.key_press(egui::Key::ArrowLeft);
+    harness.run();
+    assert_eq!(
+        harness.state().log,
+        vec![Action::SetTuning {
+            side: 0,
+            level: 0.0,
+            showy: 0,
+            busy: 0,
+            hits: -0.5,
+            limit: 2,
+        }]
+    );
+    let ff = convert::fight_file(&harness.state().state.vm.draft).expect("a fight file");
+    assert!(
+        ff.to_toml()
+            .contains("TRUMPET = { level = 0.0, showy = 0, busy = 0, hits = -0.5 }")
+    );
+    by_role(&harness, "Backing hits", Role::Switch).scroll_to_me();
+    harness.run();
+    by_role(&harness, "Backing hits", Role::Switch).click();
+    harness.run();
+    assert_eq!(harness.state().log.last(), Some(&Action::SetBackingHits(false)));
+    assert!(!harness.state().state.vm.backing_hits());
+    let ff = convert::fight_file(&harness.state().state.vm.draft).expect("a fight file");
+    assert!(ff.to_toml().contains("backing_hits = false"));
+    drop(harness);
+
+    // switched off: the slider and the menu are greyed
+    vm.draft.backing_hits = Some(false);
+    let mut harness = showing(REF, vm);
+    by_role(&harness, "CLARINET backing hits", Role::Slider).scroll_to_me();
+    harness.run();
+    for side in ["TRUMPET", "CLARINET"] {
+        assert!(
+            by_role(&harness, &format!("{side} backing hits"), Role::Slider)
+                .accesskit_node()
+                .is_disabled()
+        );
+        assert!(
+            by_role(&harness, &format!("{side} backing hit limit"), Role::ComboBox)
+                .accesskit_node()
+                .is_disabled()
+        );
+    }
+    assert_eq!(
+        by_role(&harness, "Backing hits", Role::Switch)
+            .accesskit_node()
+            .toggled(),
+        Some(Toggled::False)
     );
 }
 

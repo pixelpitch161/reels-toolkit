@@ -295,6 +295,11 @@ impl ViewModel {
         self.draft.arrangement.as_deref().or(written) == Some(COMPOSED)
     }
 
+    /// Whether the fighter without the tune plays quiet notes on its hits (the Music screen's "Backing hits").
+    pub fn backing_hits(&self) -> bool {
+        self.draft.backing_hits != Some(false)
+    }
+
     /// The Music screen's tuning of the fighter on `side` (the usual one when the draft holds none).
     pub fn tuning(&self, side: usize) -> FighterTuning {
         let name = &self.draft.fighters[side];
@@ -402,15 +407,20 @@ pub enum Action {
     /// The Music screen's "Band" slider let go of: the band this many dB louder (or, below 0, quieter) under the
     /// fighters than the usual mix; 0 is the usual mix.
     SetBandLevel(f64),
-    /// A fighter's tuning on the Music screen changed (a slider let go of, a segment picked): the fighter on `side`
-    /// stands `level` dB louder than usual, and plays `showy` and `busy` steps from what the composer wrote; all 0
-    /// is the usual tuning.
+    /// A fighter's tuning on the Music screen changed (a slider let go of, a segment or a menu item picked): the
+    /// fighter on `side` stands `level` dB louder than usual, plays `showy` and `busy` steps from what the composer
+    /// wrote, its backing hits `hits` dB from the backing level, at most one in `limit` sixteenths; all 0 and a
+    /// limit of 2 is the usual tuning.
     SetTuning {
         side: usize,
         level: f64,
         showy: i32,
         busy: i32,
+        hits: f64,
+        limit: u8,
     },
+    /// The Music screen's "Backing hits" switch: the fighter without the tune plays quiet notes on its hits.
+    SetBackingHits(bool),
     /// "Re-roll music": a new music seed, nothing else.
     RerollMusic,
     /// "Keep this fighter's line": the fighter on `side` keeps its written line and solo under Composed.
@@ -506,8 +516,19 @@ pub(crate) struct MusicKey {
     pub arrangement: Option<String>,
     pub melody_style: Option<String>,
     pub band_level: Option<f64>,
+    pub backing_hits: Option<bool>,
     pub tuning: Vec<FighterTuning>,
     pub pinned: Option<Vec<String>>,
+}
+
+/// What a [`Action::SetTuning`] asks of one fighter's tuning.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TuningAsk {
+    pub level: f64,
+    pub showy: i32,
+    pub busy: i32,
+    pub hits: f64,
+    pub limit: u8,
 }
 
 /// The app's state: the view model plus what the screens never show.
@@ -670,7 +691,19 @@ impl AppState {
                 level,
                 showy,
                 busy,
-            } => self.set_tuning(side, level, showy, busy),
+                hits,
+                limit,
+            } => self.set_tuning(
+                side,
+                TuningAsk {
+                    level,
+                    showy,
+                    busy,
+                    hits,
+                    limit,
+                },
+            ),
+            Action::SetBackingHits(on) => self.set_backing_hits(on),
             Action::RerollMusic => self.reroll_music(),
             Action::SetPinned { side, keep } => self.set_pinned(side, keep),
             Action::SetCaptionTab(platform) => self.vm.caption_tab = platform,
@@ -835,6 +868,7 @@ fn empty_draft() -> Draft {
         arrangement: None,
         melody_style: None,
         band_level: None,
+        backing_hits: None,
         tuning: Vec::new(),
         pinned: None,
         base: None,
