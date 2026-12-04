@@ -144,6 +144,16 @@ apart. Light moments on its own turn keep today's job (they only move notes), so
   short paragraph and the switch and slider by name. Its picture of the Music screen is already due for a retake
   at the next install, so this change adds no extra step.
 
+## Calls made during the build
+
+- A wind's or a bowed string's held note sounds for an eighth before an answer or a re-strike cuts into it (a held
+  note cut to a sixteenth barely speaks on a slow-starting wind: the TENOR SAX's player check caught it). Other
+  fighters keep the sixteenth.
+- A slow instrument (one too slow for sixteenth runs at the fight's tempo) keeps its notes two sixteenths apart here
+  too.
+- A chord's re-strike strikes the whole chord again, at the chord's level.
+- A bass line's note a sixteenth off the moment (and off the beat) moves onto it, where that grinds against nothing.
+
 ## Speed
 
 The added notes reuse the backing notes' strengths and shapes, so most are already in the note cache. The Composed
