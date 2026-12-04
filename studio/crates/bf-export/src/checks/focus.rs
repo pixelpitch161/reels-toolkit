@@ -7,7 +7,6 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use bf_picture::config::FPS;
 use bf_picture::ring::Picture;
 
 use super::{CheckResult, panic_text};
@@ -31,7 +30,7 @@ pub fn focus(pic: &Picture) -> CheckResult {
     let mut worst: (f64, Option<(f64, String)>) = (0.0, None);
     let mut points = 0usize;
     for f in 0..nf {
-        let t = f as f64 / f64::from(FPS);
+        let t = f as f64 / f64::from(pic.ctx().show.grid.fps);
         let pts = match catch_unwind(AssertUnwindSafe(|| pic.focus_points(f))) {
             Ok(pts) => pts,
             Err(payload) => {

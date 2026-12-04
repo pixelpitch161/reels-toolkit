@@ -17,7 +17,9 @@ pub const W: usize = 360;
 pub const H: usize = 640;
 /// The nearest-neighbour upscale to the 1080 x 1920 output.
 pub const UP: usize = 3;
-/// Frames per second.
+/// Frames per second: the series' rate, and the looks' frame. A video can also be drawn at 60 frames a second (its
+/// grid's `fps`); the looks still count their one-frame lookbacks, flickers and frame-stepped bursts in these
+/// frames (1/30 s), so a 60 fps video looks the same, only smoother.
 pub const FPS: u32 = 30;
 /// The default length of a video in seconds.
 pub const DUR: f64 = 61.0;

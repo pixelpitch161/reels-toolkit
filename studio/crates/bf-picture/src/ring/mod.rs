@@ -43,7 +43,7 @@ use bf_core::show::Show;
 
 use self::frame::Rendered;
 use crate::camera::{Cam, Key, V3};
-use crate::config::{H, NF, W};
+use crate::config::{H, W};
 use crate::fx::Shake;
 use crate::img::{Img, Rgb8, RgbF};
 use crate::look::{Fx, Look};
@@ -401,7 +401,7 @@ impl Picture {
                 "the show was not made from this recording (its K.O. differs)".into(),
             ));
         }
-        if show.grid != ff.grid() {
+        if show.grid != ff.grid().at_fps(rec.fps) {
             return Err(recording(
                 "the show was not made from this fight file (its tempo differs)".into(),
             ));
@@ -634,9 +634,9 @@ impl Picture {
         &self.card
     }
 
-    /// `T.NF`: the number of frames of the video, 1,830.
+    /// `T.NF`: the number of frames of the video, 1,830 (3,660 at 60 fps).
     pub fn nf(&self) -> usize {
-        NF
+        self.p.show.grid.nf
     }
 
     /// Frame `f`, 360 x 640: a pure function of `f`. A number at or past [`Picture::nf`] gives the last frame.

@@ -54,6 +54,7 @@ impl Temp {
             workers: 2,
             encode: bf_app::model::EncodeChoice::Best,
             search_stop: bf_app::model::SearchStop::Fits1000,
+            frame_rate: bf_app::model::FrameRate::Fps30,
         }
     }
 }

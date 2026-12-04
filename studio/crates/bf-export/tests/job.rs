@@ -107,6 +107,7 @@ fn opts(root: &Path, workers: usize, frames: Option<std::ops::Range<usize>>) -> 
         workers,
         frames,
         speed: EncodeSpeed::Best,
+        fps: 30,
     }
 }
 

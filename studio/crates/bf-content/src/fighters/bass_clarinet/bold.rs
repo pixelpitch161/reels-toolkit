@@ -438,7 +438,7 @@ impl BassClarinetLook {
         }
         if twin > 0.0 && whirl.is_none_or(|w| w.tw <= 0.5) {
             // between whirls the twin is an echo trailing the ball
-            let was = p.run.p(p.sim_i(f.t).saturating_sub(5), k);
+            let was = p.run.p(p.sim_i(f.t).saturating_sub(p.lf(5)), k);
             let ((s, rp), (s0, rp0)) = (screen(was), screen(st.p));
             ghost_ball(arr, s, rp, twin, 0.42, Some((s0, rp0 + 1.0)));
         }
@@ -574,7 +574,7 @@ impl BassClarinetLook {
             && let Some(b) = enemy
         {
             let i = p.sim_i(t);
-            let (now, was) = (p.run.p(i, o), p.run.p(i.saturating_sub(2), o));
+            let (now, was) = (p.run.p(i, o), p.run.p(i.saturating_sub(p.lf(2)), o));
             let (s1, s0) = (bold::at(cam, now[0], now[1], R), bold::at(cam, was[0], was[1], R));
             let dir = (s1.0 - s0.0, s1.1 - s0.1);
             let u = age / FLY_S;

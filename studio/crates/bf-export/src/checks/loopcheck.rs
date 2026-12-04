@@ -61,6 +61,11 @@ pub fn steps(tail: &[Rgb8], head: &[Rgb8]) -> Vec<f64> {
 /// `big_jumps` (steps above 4 times normal, in `tail` and `head`), `nearest_to_frame_0` (the smallest `mad` to
 /// frame 0 among the tail's frames before its last second) and `fails`.
 pub fn loop_picture(tail: &[Rgb8], head: &[Rgb8]) -> CheckResult {
+    loop_picture_at(tail, head, FPS)
+}
+
+/// [`loop_picture`] for frames drawn at `fps` frames a second (30 or 60).
+pub fn loop_picture_at(tail: &[Rgb8], head: &[Rgb8], fps: usize) -> CheckResult {
     let fail = |text: &str| CheckResult::failed(PICTURE, format!("{PICTURE_TITLE}: {text}"));
     let (Some(last), Some(first)) = (tail.last(), head.first()) else {
         return fail(
@@ -86,7 +91,7 @@ pub fn loop_picture(tail: &[Rgb8], head: &[Rgb8]) -> CheckResult {
     let mut fails = 0usize;
     let mut faults = Vec::new();
     // how long before the end of the video tail frame `j` is shown (the tail ends where the video ends)
-    let before_end = |j: usize| (tail.len() - j) as f64 / FPS as f64;
+    let before_end = |j: usize| (tail.len() - j) as f64 / fps as f64;
     // ok = r <= 2.5 (a ratio that is not a number is not ok)
     if r > 2.5 || r.is_nan() {
         fails += 1;
@@ -117,7 +122,7 @@ pub fn loop_picture(tail: &[Rgb8], head: &[Rgb8]) -> CheckResult {
         ));
     }
     // d0 = [mad(f, head[0]) for f in tail[:-FPS]]: the final second is left out (a held end pose is fine)
-    let d0: Vec<f64> = tail[..tail.len().saturating_sub(FPS)]
+    let d0: Vec<f64> = tail[..tail.len().saturating_sub(fps)]
         .iter()
         .map(|f| mad(f, first))
         .collect();
@@ -146,7 +151,7 @@ pub fn loop_picture(tail: &[Rgb8], head: &[Rgb8]) -> CheckResult {
             "{PICTURE_TITLE}: the last frame flows into the first (the change is {r:.1} times a normal \
              frame-to-frame change, at most 2.5 allowed) and nothing in the last {:.0} s looks like the video \
              starting over early.",
-            tail.len() as f64 / FPS as f64
+            tail.len() as f64 / fps as f64
         )
     } else {
         format!("{PICTURE_TITLE}: {}.", faults.join("; and "))

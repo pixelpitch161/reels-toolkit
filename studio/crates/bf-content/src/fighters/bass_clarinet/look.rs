@@ -28,7 +28,7 @@ use bf_core::event::{Event, Value};
 use bf_core::py::{self, py_max, py_min};
 use bf_core::roster::FighterCfg;
 use bf_picture::camera::{Cam, V3};
-use bf_picture::config::{FPS, H, W, bayer_full, ss};
+use bf_picture::config::{H, W, bayer_full, ss};
 use bf_picture::fx::{Emit, Mark, MarkKind};
 use bf_picture::img::Img;
 use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Fx, Look, Phase, Pic, Spark};
@@ -410,7 +410,7 @@ impl BassClarinetLook {
         let om = if th_prev.is_nan() {
             1.0
         } else {
-            (row[3] - th_prev) * f64::from(FPS)
+            (row[3] - th_prev) * p.rec_fps()
         };
         Some(Whirl {
             c: [row[1], row[2]],

@@ -116,6 +116,14 @@ impl Grid {
         }
     }
 
+    /// The same grid drawn at `fps` frames a second (30, the series' rate, or 60 for a smoother video): only `fps`
+    /// and `nf` change; every time is in seconds and stays as it is.
+    pub fn at_fps(mut self, fps: u32) -> Grid {
+        self.fps = fps;
+        self.nf = (f64::from(fps) * self.dur) as usize;
+        self
+    }
+
     /// `bar_t(b)`: the start of bar `b`, `b * BAR`.
     pub fn bar_t(&self, b: f64) -> f64 {
         b * self.bar

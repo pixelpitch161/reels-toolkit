@@ -145,8 +145,8 @@ impl FlugelLook {
     fn draw_streak(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
         let col = p.col[self.k];
         for j in 1..=6usize {
-            let Some(i) = f.i.checked_sub(j * 3) else { break };
-            let (Some(a), Some(b)) = (p.run.frame_values("P", i), p.run.frame_values("P", i + 2)) else {
+            let Some(i) = f.i.checked_sub(p.lf(j * 3)) else { break };
+            let (Some(a), Some(b)) = (p.run.frame_values("P", i), p.run.frame_values("P", i + p.lf(2))) else {
                 break;
             };
             let (Some(q), Some(q2)) = (a.get(2 * self.k..2 * self.k + 2), b.get(2 * self.k..2 * self.k + 2)) else {

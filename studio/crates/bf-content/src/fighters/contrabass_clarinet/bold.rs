@@ -325,7 +325,9 @@ impl ContraLook {
         }
         // MOTORBOAT: a V of wake lines on the floor behind the ball
         if st.haste > 0.0 {
-            let pts: Vec<[f64; 2]> = (0..=6usize).map(|j| p.run.p(c.i.saturating_sub(j * 3), k)).collect();
+            let pts: Vec<[f64; 2]> = (0..=6usize)
+                .map(|j| p.run.p(c.i.saturating_sub(p.lf(j * 3)), k))
+                .collect();
             let arm = |j: usize, side: f64| -> Option<[f64; 2]> {
                 if j == 0 {
                     return Some(pts[0]);

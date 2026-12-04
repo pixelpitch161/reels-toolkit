@@ -565,10 +565,10 @@ impl HarpLook {
         // the enemy the wave knocks back: speed lines behind it
         let i = p.sim_i(f.t.min(p.t_ko));
         if let Some((age, _)) = bold::since(p, k, &["hit:wave"], f.t, 0.3)
-            && i >= 3
+            && i >= p.lf(3)
             && let Some(d) = drawn.iter().find(|d| d.k == 1 - k)
         {
-            let (now, was) = (p.run.p(i, 1 - k), p.run.p(i - 3, 1 - k));
+            let (now, was) = (p.run.p(i, 1 - k), p.run.p(i - p.lf(3), 1 - k));
             let (dx, dz) = (now[0] - was[0], now[1] - was[1]);
             let n = dmath::hypot(dx, dz);
             if n > 0.15 {

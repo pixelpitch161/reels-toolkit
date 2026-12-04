@@ -530,7 +530,7 @@ fn pre_render_with(
                 _ => None,
             })
             .collect();
-        flash::flash_from(&lum, f0)
+        flash::flash_from_at(&lum, f0, fps as usize)
     });
     let loop_r = loop_broken.unwrap_or_else(|| {
         let pics: Vec<Rgb8> = loop_frames
@@ -541,7 +541,7 @@ fn pre_render_with(
             })
             .collect();
         let (tail, head) = pics.split_at(nt.min(pics.len()));
-        loop_picture(tail, head)
+        loopcheck::loop_picture_at(tail, head, fps as usize)
     });
     Some(vec![
         focus_r,

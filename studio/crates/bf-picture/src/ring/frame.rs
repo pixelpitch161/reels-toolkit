@@ -209,7 +209,7 @@ impl Picture {
             };
         }
         let mut report = FrameReport::default();
-        let t = f as f64 / f64::from(FPS);
+        let t = f as f64 / f64::from(g.fps);
         let cam = p.camera(t);
         let l = p.lights(t, &cam);
         let mut fs = [p.fighter(0, t), p.fighter(1, t)];
@@ -230,7 +230,9 @@ impl Picture {
         let mut fr = Frame::new([10.0, 8.0, 18.0]);
         let fc = FrameCtx {
             t,
-            f,
+            // the looks' frame number (1/30 s frames): at 60 fps two video frames share it, so a look's flicker
+            // keeps its pace
+            f: f * FPS as usize / g.fps as usize,
             cam: &cam,
             l: &l,
             fs: &fs,
@@ -560,23 +562,23 @@ impl Picture {
         if need.iter().all(|&s| s <= SHARP) {
             return None;
         }
-        // held for 3 frames on either side, then eased back to the kit's zone over 15 more
-        const HOLD: usize = 3;
-        const EASE: usize = 15;
+        // held for 3 frames (of 1/30 s) on either side, then eased back to the kit's zone over 15 more
+        let per = self.p.show.grid.fps as usize / FPS as usize;
+        let (hold, ease) = (3 * per, 15 * per);
         let mut sharp = vec![SHARP; nf];
         for (j, &s) in need.iter().enumerate().filter(|&(_, &s)| s > SHARP) {
             let s = s + 1e-6;
             for (f, out) in sharp
                 .iter_mut()
                 .enumerate()
-                .take((j + HOLD + EASE + 1).min(nf))
-                .skip(j.saturating_sub(HOLD + EASE))
+                .take((j + hold + ease + 1).min(nf))
+                .skip(j.saturating_sub(hold + ease))
             {
                 let d = f.abs_diff(j);
-                let w = if d <= HOLD {
+                let w = if d <= hold {
                     1.0
                 } else {
-                    1.0 - (d - HOLD) as f64 / (EASE + 1) as f64
+                    1.0 - (d - hold) as f64 / (ease + 1) as f64
                 };
                 *out = out.max(SHARP + (s - SHARP) * w);
             }
@@ -591,7 +593,7 @@ impl Picture {
     /// depth: `|1 - zf / max(d, 1e-3)|`, as a share of the focus depth.
     fn focus_offsets(&self, f: usize) -> Vec<(f64, String)> {
         let p = &self.p;
-        let t = f as f64 / f64::from(FPS);
+        let t = f as f64 / f64::from(p.show.grid.fps);
         let cam = p.camera(t);
         let zf = cam.depth(&[SUBJECT])[0];
         let mut pts: Vec<(V3, String)> = Vec::new();

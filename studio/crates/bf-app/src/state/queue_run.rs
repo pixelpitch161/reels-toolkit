@@ -202,6 +202,11 @@ impl AppState {
                 self.vm.settings.encode = choice;
                 fx.push(Effect::SaveSettings(self.vm.settings.clone()));
             }
+            // A video already rendering keeps the frame rate it started with; the next one takes this.
+            Action::SetFrameRate(rate) if rate != self.vm.settings.frame_rate => {
+                self.vm.settings.frame_rate = rate;
+                fx.push(Effect::SaveSettings(self.vm.settings.clone()));
+            }
             // A search already running keeps the stop it started with; the next one takes this.
             Action::SetSearchStop(stop) if stop != self.vm.settings.search_stop => {
                 self.vm.settings.search_stop = stop;
@@ -411,8 +416,9 @@ impl AppState {
                 id: job.id,
                 fight_toml: job.spec.fight_toml.clone(),
                 out_root: job.spec.out_root.clone(),
-                // Settings' "Video encoding" as it stands now that the job starts.
+                // Settings' "Video encoding" and "Frame rate" as they stand now that the job starts.
                 speed: self.vm.settings.encode,
+                fps: self.vm.settings.frame_rate,
             }));
         }
     }

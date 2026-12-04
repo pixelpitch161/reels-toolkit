@@ -449,7 +449,7 @@ impl OphicleideLook {
                 last.p[1] + dmath::sin(last.th) * far,
             ];
             pts.insert(0, head);
-            age += (i - last.i) as f64 / 30.0;
+            age += (i - last.i) as f64 / p.rec_fps();
         }
         // no longer than it is
         let mut s = 0.0;

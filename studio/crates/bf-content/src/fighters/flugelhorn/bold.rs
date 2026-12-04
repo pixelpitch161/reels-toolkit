@@ -211,7 +211,7 @@ impl Nums {
 impl FlugelLook {
     /// The ball's heading at recording frame `i`, or `or` when it is hardly moving.
     fn heading(p: &PictureCtx, i: usize, k: usize, or: f64) -> f64 {
-        let (a, b) = (p.run.p(i.saturating_sub(2), k), p.run.p(i, k));
+        let (a, b) = (p.run.p(i.saturating_sub(p.lf(2)), k), p.run.p(i, k));
         let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
         if dmath::hypot(dx, dz) < 1e-3 {
             or
@@ -631,7 +631,7 @@ impl FlugelLook {
             && let Some(d) = drawn.iter().find(|d| d.k == o)
             && !f.fs[o].shattered
         {
-            let (a, b) = (p.run.p(f.i.saturating_sub(2), o), p.run.p(f.i, o));
+            let (a, b) = (p.run.p(f.i.saturating_sub(p.lf(2)), o), p.run.p(f.i, o));
             let (s0, s1) = (bold::at(cam, a[0], a[1], R), bold::at(cam, b[0], b[1], R));
             let dir = (s1.0 - s0.0, s1.1 - s0.1);
             if dmath::hypot(dir.0, dir.1) > 1.5 {

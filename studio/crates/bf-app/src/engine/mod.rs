@@ -461,6 +461,7 @@ pub(crate) mod tests {
             workers: 4,
             encode: crate::model::EncodeChoice::Best,
             search_stop: crate::model::SearchStop::Fits1000,
+            frame_rate: crate::model::FrameRate::Fps30,
         };
         let (mut s, _) = AppState::new(settings, Queue::new(), Vec::new(), 8);
         s.apply(Event::Roster(content::roster()));
@@ -641,6 +642,7 @@ pub(crate) mod tests {
                 fight_toml: String::new(),
                 out_root: unused.clone(),
                 speed: crate::model::EncodeChoice::Best,
+                fps: crate::model::FrameRate::Fps30,
             },
             Command::CancelJob { id: 1 },
             Command::CheckTools,

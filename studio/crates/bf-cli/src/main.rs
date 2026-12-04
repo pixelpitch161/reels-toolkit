@@ -493,6 +493,15 @@ pub fn encode_speed(text: &str) -> Result<bf_export::EncodeSpeed, String> {
     })
 }
 
+/// `--fps`: 30 (the series' own rate) or 60.
+pub fn frame_rate(text: &str) -> Result<u32, String> {
+    text.trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|fps| bf_export::FRAME_RATES.contains(fps))
+        .ok_or_else(|| format!("{text} is not a frame rate a video is made at; give 30 (the default) or 60"))
+}
+
 /// Stops with the stop message when Ctrl+C was pressed.
 pub fn stopped(ctx: &Ctx, what: &str) -> Done {
     if ctx.cancel.load(Ordering::SeqCst) {

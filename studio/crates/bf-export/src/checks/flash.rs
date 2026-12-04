@@ -23,6 +23,12 @@ pub const AREA: f64 = 0.25;
 /// The frames a second the series is drawn at (`reelkit.config.FPS`).
 pub const FPS: usize = bf_picture::config::FPS as usize;
 
+/// Video frames per frame of the series' rate: 1 at 30 fps, 2 at 60. The rule compares each frame with the ones
+/// up to five 30 fps frames (1/6 s) before it and merges transitions as far apart, whatever the frame rate.
+pub fn per(fps: usize) -> usize {
+    (fps / FPS).max(1)
+}
+
 const NAME: &str = "flash";
 const TITLE: &str = "Flashes";
 
@@ -74,11 +80,12 @@ pub struct Analysis {
 /// The planes must be of one size (a plane of another size than the first counts as no change).
 pub fn analyse(lum: &[Gray32], fps: usize) -> Analysis {
     let n = lum.len();
+    let back = 5 * per(fps);
     let mut area = vec![0.0f64; n];
     let mut sign = vec![0i32; n];
     for i in 1..n {
         let (mut best, mut sg) = (0.0f64, 0);
-        for k in 1..=5 {
+        for k in 1..=back {
             if i < k {
                 break;
             }
@@ -112,7 +119,7 @@ pub fn analyse(lum: &[Gray32], fps: usize) -> Analysis {
     let mut ev: Vec<(usize, i32)> = Vec::new();
     for i in (0..n).filter(|&i| area[i] >= AREA) {
         match ev.last_mut() {
-            Some(last) if last.1 == sign[i] && i - last.0 <= 5 => *last = (i, sign[i]),
+            Some(last) if last.1 == sign[i] && i - last.0 <= back => *last = (i, sign[i]),
             _ => ev.push((i, sign[i])),
         }
     }
@@ -147,6 +154,11 @@ pub fn flash(lum: &[Gray32]) -> CheckResult {
 /// Numbers: `general_flashes`, `worst_in_1s`, `largest_area` (the largest share of the frame changing by 0.1 or
 /// more, 0 to 1) and `largest_area_frame` (the frame it is on).
 pub fn flash_from(lum: &[Gray32], f0: usize) -> CheckResult {
+    flash_from_at(lum, f0, FPS)
+}
+
+/// [`flash_from`] for frames drawn at `fps` frames a second (30 or 60).
+pub fn flash_from_at(lum: &[Gray32], f0: usize, fps: usize) -> CheckResult {
     let fail = |text: &str| CheckResult::failed(NAME, format!("{TITLE}: {text}"));
     let Some(first) = lum.first() else {
         return fail("no frames were given to look at, so nothing was checked; draw the frames again.");
@@ -156,7 +168,7 @@ pub fn flash_from(lum: &[Gray32], f0: usize) -> CheckResult {
             "the frames given are empty or not all of one size, so they cannot be compared; draw the frames again.",
         );
     }
-    let a = analyse(lum, FPS);
+    let a = analyse(lum, fps);
     // i = int(np.argmax(area)): the first of the largest
     let mut i = 0;
     for (j, v) in a.area.iter().enumerate() {
@@ -164,7 +176,7 @@ pub fn flash_from(lum: &[Gray32], f0: usize) -> CheckResult {
             i = j;
         }
     }
-    let at = |frame: usize| (f0 + frame) as f64 / FPS as f64;
+    let at = |frame: usize| (f0 + frame) as f64 / fps as f64;
     let pass = a.worst <= LIMIT;
     let largest = format!(
         "the largest share of the picture changing brightness at once is {:.1} % (at {:.2} s; a flash needs {:.0} %)",
@@ -185,7 +197,7 @@ pub fn flash_from(lum: &[Gray32], f0: usize) -> CheckResult {
             .flashes
             .iter()
             .copied()
-            .find(|&s| a.flashes.iter().filter(|&&b| s <= b && b < s + FPS).count() == a.worst)
+            .find(|&s| a.flashes.iter().filter(|&&b| s <= b && b < s + fps).count() == a.worst)
             .unwrap_or(0);
         format!(
             "{TITLE}: the second from {:.2} s holds {} flashes over a quarter of the picture or more where at \

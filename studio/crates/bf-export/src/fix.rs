@@ -23,9 +23,10 @@ use bf_picture::{Gray32, Rgb8};
 use bf_sound::master::{MASTER_CEILING, Soundtrack};
 
 use crate::checks::evenout::limit;
-use crate::checks::flash::{AREA, FPS, LIMIT, rel_lum};
+use crate::checks::flash::{AREA, FPS, LIMIT, per, rel_lum};
+use crate::checks::loopcheck::loop_picture_at;
 use crate::checks::loopcheck::{HEAD_S as HEAD_S_PICTURE, TAIL_S as TAIL_S_PICTURE, steps};
-use crate::checks::{BandPlan, CheckResult, Kept, SRF, as_wav16, band_of, loop_audio, loop_picture, median};
+use crate::checks::{BandPlan, CheckResult, Kept, SRF, as_wav16, band_of, loop_audio, median};
 use bf_sound::polish::loud;
 
 /// What a fix changed: the check it is for and a plain sentence.
@@ -354,6 +355,14 @@ pub fn mix(a: &Rgb8, b: &Rgb8, t: f64) -> Rgb8 {
 /// more into frame 0 (6, 10, 15, 24, 36, 60, 90 or 120 of them, the fewest that pass). `None` when the check passes already
 /// or cannot compare the frames (it then says why).
 pub fn join_loop_picture(tail: &mut [Rgb8], head: &[Rgb8]) -> Option<String> {
+    join_loop_picture_at(tail, head, FPS)
+}
+
+/// [`join_loop_picture`] for frames drawn at `fps` frames a second (30 or 60): the spreads and blends cover as
+/// much time as at 30.
+pub fn join_loop_picture_at(tail: &mut [Rgb8], head: &[Rgb8], fps: usize) -> Option<String> {
+    let k = per(fps);
+    let loop_picture = |tail: &[Rgb8], head: &[Rgb8]| loop_picture_at(tail, head, fps);
     let r = loop_picture(tail, head);
     if r.pass || !r.numbers.contains_key("fails") || head.is_empty() || tail.len() < 2 {
         return None;
@@ -376,7 +385,7 @@ pub fn join_loop_picture(tail: &mut [Rgb8], head: &[Rgb8]) -> Option<String> {
         .filter(|&(i, q)| i < ntail && q > 6.0 && !recurring(q))
         .collect();
     for &(i, q) in &jumps {
-        let w = ((q / 3.0).ceil() as usize).clamp(2, 20).min(i + 1);
+        let w = (((q / 3.0).ceil() as usize).clamp(2, 20) * k).min(i + 1);
         let after = tail[i + 1].clone();
         for j in 1..=w {
             let at = i + 1 - j;
@@ -384,7 +393,7 @@ pub fn join_loop_picture(tail: &mut [Rgb8], head: &[Rgb8]) -> Option<String> {
         }
         parts.push(format!(
             "a jump {:.2} s before the end spread over {w} frames",
-            (tail.len() - i - 1) as f64 / FPS as f64
+            (tail.len() - i - 1) as f64 / fps as f64
         ));
     }
     if !loop_picture(tail, head).pass {
@@ -392,7 +401,7 @@ pub fn join_loop_picture(tail: &mut [Rgb8], head: &[Rgb8]) -> Option<String> {
         let n = tail.len();
         let mut used = 0;
         for m in [6usize, 10, 15, 24, 36, 60, 90, 120] {
-            let m = m.min(n);
+            let m = (m * k).min(n);
             tail.clone_from_slice(&before);
             for j in 0..m {
                 let at = n - m + j;
@@ -421,6 +430,7 @@ pub fn fix_frames(
     kept: &mut Kept,
     nf: usize,
     span: (usize, usize),
+    fps: usize,
 ) -> (Vec<Fixed>, BTreeMap<usize, Rgb8>) {
     let mut fixes = Vec::new();
     let mut changed = BTreeMap::new();
@@ -436,14 +446,13 @@ pub fn fix_frames(
             changed.insert(f, img);
         }
     };
-    let fps = FPS;
     let nt = ((TAIL_S_PICTURE * fps as f64) as usize).min(nf);
     let nh = ((HEAD_S_PICTURE * fps as f64) as usize).min(nf);
     if failed(results, "loop_picture")
         && let (Some(mut tail), Some(head)) = (frames(kept, nf - nt..nf), frames(kept, 0..nh))
-        && let Some(note) = join_loop_picture(&mut tail, &head)
+        && let Some(note) = join_loop_picture_at(&mut tail, &head, fps)
     {
-        let r = loop_picture(&tail, &head);
+        let r = loop_picture_at(&tail, &head, fps);
         for (j, img) in tail.into_iter().enumerate() {
             put(kept, &mut changed, nf - nt + j, img);
         }
@@ -455,10 +464,10 @@ pub fn fix_frames(
         && f0 < f1
         && let Some(run) = frames(kept, f0..f1)
     {
-        let mut guard = FlashGuard::rule();
+        let mut guard = FlashGuard::rule_at(fps);
         let out: Vec<Rgb8> = run.into_iter().map(|img| guard.pass(img)).collect();
         let lum: Vec<Gray32> = out.iter().map(rel_lum).collect();
-        replace(results, crate::checks::flash::flash_from(&lum, f0));
+        replace(results, crate::checks::flash::flash_from_at(&lum, f0, fps));
         for (j, img) in out.into_iter().enumerate() {
             put(kept, &mut changed, f0 + j, img);
         }
@@ -486,6 +495,8 @@ fn replace(results: &mut [CheckResult], r: CheckResult) {
 /// already comes out exactly as it went in.
 pub struct FlashGuard {
     limit: usize,
+    /// The frames a second (30 or 60).
+    fps: usize,
     /// The last five frames given out, with their luminance.
     last: VecDeque<(Rgb8, Gray32)>,
     /// The transitions so far (`(frame, sign)`, runs of one sign merged), as `analyse` makes them.
@@ -499,9 +510,15 @@ pub struct FlashGuard {
 impl FlashGuard {
     /// A guard that allows `limit` flashes in any second ([`LIMIT`] is the rule).
     pub fn new(limit: usize) -> FlashGuard {
+        FlashGuard::new_at(limit, FPS)
+    }
+
+    /// [`FlashGuard::new`] for frames drawn at `fps` frames a second (30 or 60).
+    pub fn new_at(limit: usize, fps: usize) -> FlashGuard {
         FlashGuard {
             limit,
-            last: VecDeque::with_capacity(6),
+            fps,
+            last: VecDeque::with_capacity(5 * per(fps) + 1),
             events: Vec::new(),
             i: 0,
             softened: 0,
@@ -511,6 +528,11 @@ impl FlashGuard {
     /// A guard for the rule: [`LIMIT`] flashes in any second.
     pub fn rule() -> FlashGuard {
         FlashGuard::new(LIMIT)
+    }
+
+    /// [`FlashGuard::rule`] for frames drawn at `fps` frames a second (30 or 60).
+    pub fn rule_at(fps: usize) -> FlashGuard {
+        FlashGuard::new_at(LIMIT, fps)
     }
 
     /// The next frame as it is to be shown: `img` itself, or `img` softened toward the frame before.
@@ -538,10 +560,10 @@ impl FlashGuard {
 
     fn keep(&mut self, img: Rgb8, lum: Gray32, area: f64, sign: i32) -> Rgb8 {
         if area >= AREA {
-            merge(&mut self.events, (self.i, sign));
+            merge(&mut self.events, (self.i, sign), 5 * per(self.fps));
         }
         self.i += 1;
-        if self.last.len() == 5 {
+        if self.last.len() == 5 * per(self.fps) {
             self.last.pop_front();
         }
         self.last.push_back((img.clone(), lum));
@@ -584,15 +606,16 @@ impl FlashGuard {
             return true;
         }
         let mut ev = self.events.clone();
-        merge(&mut ev, (self.i, sign));
-        worst(&flashes(&ev)) <= self.limit
+        merge(&mut ev, (self.i, sign), 5 * per(self.fps));
+        worst(&flashes(&ev), self.fps) <= self.limit
     }
 }
 
-/// `analyse`'s merge: a transition of the same sign as the last, at most 5 frames after it, replaces it.
-fn merge(ev: &mut Vec<(usize, i32)>, e: (usize, i32)) {
+/// `analyse`'s merge: a transition of the same sign as the last, at most `gap` frames after it (5 at 30 fps),
+/// replaces it.
+fn merge(ev: &mut Vec<(usize, i32)>, e: (usize, i32), gap: usize) {
     match ev.last_mut() {
-        Some(last) if last.1 == e.1 && e.0 - last.0 <= 5 => *last = e,
+        Some(last) if last.1 == e.1 && e.0 - last.0 <= gap => *last = e,
         _ => ev.push(e),
     }
 }
@@ -613,10 +636,10 @@ fn flashes(ev: &[(usize, i32)]) -> Vec<usize> {
 }
 
 /// The most flashes that start within any one second.
-fn worst(flashes: &[usize]) -> usize {
+fn worst(flashes: &[usize], fps: usize) -> usize {
     flashes
         .iter()
-        .map(|&a| flashes.iter().filter(|&&b| a <= b && b < a + FPS).count())
+        .map(|&a| flashes.iter().filter(|&&b| a <= b && b < a + fps).count())
         .max()
         .unwrap_or(0)
 }
@@ -626,6 +649,7 @@ mod tests {
     use super::*;
     use crate::checks::band;
     use crate::checks::flash;
+    use crate::checks::loop_picture;
 
     fn plain(v: u8) -> Rgb8 {
         Rgb8::filled(8, 8, &[v, v, v])

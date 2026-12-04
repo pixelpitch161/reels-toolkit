@@ -475,10 +475,10 @@ impl Look for BagpipesLook {
                 continue;
             }
             let (j0, j1) = (p.sim_i(c.t_rel), p.sim_i(c.t_land));
-            for j in (j0..j1).step_by(2) {
+            for j in (j0..j1).step_by(p.lf(2)) {
                 let q = p.run.p(j, k);
                 let v = p.run.row("V", j, k).map_or([0.0, 0.0], |r| [r[0], r[1]]);
-                let tj = p.show.grid.t_fight + j as f64 / config::FPS as f64;
+                let tj = p.show.grid.t_fight + j as f64 / p.rec_fps();
                 // back = p - v / (np.linalg.norm(v) + 1e-9) * float(RUN['RAD'][j, k]) * 0.9
                 let nv = norm2(v) + 1e-9;
                 let rad = self.rad(j, k);

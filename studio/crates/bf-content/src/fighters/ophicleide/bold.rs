@@ -220,7 +220,7 @@ impl OphicleideLook {
                     .track
                     .iter()
                     .find(|h| h.going && h.i > c.i)
-                    .map_or(1.0, |h| (h.i - c.i) as f64 / 30.0);
+                    .map_or(1.0, |h| (h.i - c.i) as f64 / p.rec_fps());
                 let u = (g.age / (g.age + go).max(1e-6)).clamp(0.0, 1.0);
                 let far = [head[0] + dx * (2.0 * A + 3.0), head[1] + dz * (2.0 * A + 3.0)];
                 floor::dashes(

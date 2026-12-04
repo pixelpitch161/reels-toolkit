@@ -23,7 +23,7 @@ use bf_core::dmath;
 use super::px::{self, bad};
 use super::{GOLD, INK, WHITE, deep, ease_out, pale};
 use crate::camera::Cam;
-use crate::config::{FPS, W};
+use crate::config::W;
 use crate::font;
 use crate::img::{Img, Rgb8};
 use crate::look::{DrawnBall, Look, Pic};
@@ -170,7 +170,7 @@ fn stretches(p: &PictureCtx, key: &str, k: usize) -> Vec<(f64, f64)> {
     if !p.run.has(key) {
         return out;
     }
-    let t_of = |i: usize| p.show.grid.t_fight + i as f64 / f64::from(FPS);
+    let t_of = |i: usize| p.show.grid.t_fight + i as f64 / p.rec_fps();
     let mut from: Option<usize> = None;
     for i in 0..p.run.nsim {
         let on = p.run.f(key, i, k).is_some_and(|v| v > 0.0);

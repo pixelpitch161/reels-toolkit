@@ -438,7 +438,7 @@ impl PianoLook {
 
     /// `trail_pos(t, sid, back)`: where shot `sid` was `back` recording frames ago.
     fn trail_pos(&self, p: &PictureCtx, t: f64, sid: i64, back: usize) -> Option<(f64, f64)> {
-        let j = p.sim_i(t).checked_sub(back)?;
+        let j = p.sim_i(t).checked_sub(p.lf(back))?;
         let k_rows = p.run.frame_values("K", j)?;
         // m = K[:, 4] == sid; r = K[np.argmax(m)]
         k_rows

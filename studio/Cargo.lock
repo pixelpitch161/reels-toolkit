@@ -547,6 +547,7 @@ dependencies = [
  "bf-core",
  "bf-export",
  "bf-picture",
+ "bf-sim",
  "bf-sound",
  "bf-story",
  "bf-testdata",

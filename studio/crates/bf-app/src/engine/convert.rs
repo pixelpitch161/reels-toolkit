@@ -948,6 +948,7 @@ mod tests {
                 workers: 4,
                 encode: crate::model::EncodeChoice::Best,
                 search_stop: crate::model::SearchStop::Fits1000,
+                frame_rate: crate::model::FrameRate::Fps30,
             },
             crate::model::queue::Queue::new(),
             Vec::new(),

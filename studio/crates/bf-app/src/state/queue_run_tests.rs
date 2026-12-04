@@ -19,6 +19,7 @@ fn settings() -> Settings {
         workers: 7,
         encode: crate::model::EncodeChoice::Best,
         search_stop: crate::model::SearchStop::Fits1000,
+        frame_rate: crate::model::FrameRate::Fps30,
     }
 }
 
@@ -1499,6 +1500,7 @@ fn the_search_stop_is_saved_and_told_to_the_engine() {
         settings_saves(&fx),
         [Settings {
             search_stop: Never,
+            frame_rate: crate::model::FrameRate::Fps30,
             ..settings()
         }],
         "the choice is saved"
