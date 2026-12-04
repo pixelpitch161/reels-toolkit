@@ -2408,7 +2408,11 @@ mod backing_hits_tests {
     ];
 
     fn parts_with(c: &Case, seed: u64, backing: [Option<u8>; 2]) -> [Vec<Note>; 2] {
-        let mut b = c.brief(if seed.is_multiple_of(2) { &JAZZ } else { &GENERAL }, seed, [None, None]);
+        let mut b = c.brief(
+            if seed.is_multiple_of(2) { &JAZZ } else { &GENERAL },
+            seed,
+            [None, None],
+        );
         b.backing = backing;
         write_parts(&b)
     }
