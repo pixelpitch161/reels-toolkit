@@ -82,6 +82,14 @@ pub const BAND_LEVEL: f64 = 6.0;
 pub const FIGHTER_LEVEL: f64 = 6.0;
 /// The most steps a fighter's "How showy" and "How busy" settings take, either way (`music.tuning`).
 pub const TUNING_STEPS: i32 = 1;
+/// The most a fighter's "Backing hits" slider moves the notes its hits add while it backs, in dB, either way
+/// (`music.tuning`).
+pub const HITS_LEVEL: f64 = 6.0;
+/// The note limits a fighter's backing hits may have: one added note in so many sixteenths (a half note, a quarter,
+/// an eighth, every hit), the Music screen's "Backing hit limit", in its order (`music.tuning`).
+pub const HIT_LIMITS: [u8; 4] = [8, 4, 2, 1];
+/// The usual note limit: one added note an eighth note.
+pub const HIT_LIMIT: u8 = 2;
 
 /// The tempos a fight file may ask for, in beats a minute (both ends included).
 pub const TEMPO_RANGE: (f64, f64) = (30.0, 300.0);
@@ -201,6 +209,10 @@ pub struct Music {
     /// optional: the Music screen's Band slider, [`BAND_LEVEL`] at most either way). A file without one plays the
     /// default; the `classic` arrangement ignores it.
     pub band_level: Option<f64>,
+    /// Whether the fighter without the tune plays quiet notes on its own hits and moves under the `composed`
+    /// arrangement, and every hit on its own turn gets a note (format 2, optional: the Music screen's "Backing hits"
+    /// switch). A file without it plays them; the `classic` arrangement ignores it.
+    pub backing_hits: bool,
     /// Who plays what (`bass`, `melody`, ...), by fighter.
     pub roles: BTreeMap<String, String>,
     /// Hand-written lines over the loop (8 notes a bar = 8ths, 4 = beats), by fighter, or by an extra line a
@@ -228,7 +240,7 @@ pub struct Music {
 }
 
 /// A fighter's tuning after the composer has written its part ([`Music::tuning`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tuning {
     /// How much louder the fighter stands in the mix than usual, in dB ([`FIGHTER_LEVEL`] at most either way).
     pub level: f64,
@@ -237,6 +249,23 @@ pub struct Tuning {
     pub showy: i32,
     /// How busy its tune is: steps sparser (under 0) or busier (over 0), [`TUNING_STEPS`] at most either way.
     pub busy: i32,
+    /// How much louder the notes its hits add while it backs are than usual, in dB ([`HITS_LEVEL`] at most either
+    /// way).
+    pub hits: f64,
+    /// Its backing hits' note limit: one added note in so many sixteenths, one of [`HIT_LIMITS`].
+    pub limit: u8,
+}
+
+impl Default for Tuning {
+    fn default() -> Tuning {
+        Tuning {
+            level: 0.0,
+            showy: 0,
+            busy: 0,
+            hits: 0.0,
+            limit: HIT_LIMIT,
+        }
+    }
 }
 
 impl Tuning {
@@ -647,6 +676,21 @@ impl Music {
                         "the level {} dB is outside -{FIGHTER_LEVEL} to +{FIGHTER_LEVEL}",
                         t.level
                     ),
+                ));
+            }
+            if !(-HITS_LEVEL..=HITS_LEVEL).contains(&t.hits) {
+                return Err(err(
+                    field,
+                    format!(
+                        "the backing hits' level {} dB is outside -{HITS_LEVEL} to +{HITS_LEVEL}",
+                        t.hits
+                    ),
+                ));
+            }
+            if !HIT_LIMITS.contains(&t.limit) {
+                return Err(err(
+                    field,
+                    format!("limit = {} is not one of {HIT_LIMITS:?} (sixteenths)", t.limit),
                 ));
             }
             for (what, steps) in [("showy", t.showy), ("busy", t.busy)] {
