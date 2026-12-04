@@ -722,6 +722,9 @@ fn re_roll_changes_only_the_music_seed() {
     let _gpu = gpu();
     let mut harness = showing(REF, music::composed());
     let before = harness.state().state.vm.draft.clone();
+    // the backing hits rows push the button below the fold: scroll to it first
+    harness.get_by_label("Re-roll music").scroll_to_me();
+    harness.run();
     let reroll = harness.get_by_label("Re-roll music");
     assert!(!reroll.accesskit_node().is_disabled());
     reroll.click();
