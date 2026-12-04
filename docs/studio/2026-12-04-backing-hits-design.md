@@ -1,6 +1,7 @@
 # Backing hits: design (2026-12-04)
 
-Status: written for Aedan's approval. Nothing is built yet.
+Status: approved by Aedan on 2026-12-04 02:18Z, with one addition: "Add a slider (or dropdown might be easier to use)
+to change the note limit, by default one added per eight note, but can be changed up or down. Approve otherwise".
 
 ## Why
 
@@ -33,6 +34,8 @@ S2. Include a Volume slider for each fighters backing hits as well".
   holds at most 5, 8 or 11 notes by busyness, and a hit past that limit gets none.
 - **S2, a switch, on by default.** The Music screen gets a switch to turn backing hits off for a fight.
 - **A volume slider per fighter.** Each fighter gets its own slider for its backing hits.
+- **A note limit the owner can change** (02:18Z, with his approval). By default one added note per eighth note, and
+  it can be set lower or higher. See 5.
 
 Ideas he saw and left out: P1 re-strike only, P2 stabs, P3 answers only, A1 landed hits only, L2 to L4 (quieter, or
 growing over the fight), O0, S1 always on, S3 switch off by default.
@@ -70,8 +73,9 @@ For each written fighter, in the bars where it backs (`plan.tune(bar) != Some(k)
 Left out, as today: anything inside the fighter's own special move (that move's sound is its voice there), the
 K.O., and a moment that already starts one of its own notes.
 
-**At most one added note per eighth note for each fighter (my call).** Inside one eighth, a landed hit wins over a
-light moment, and the harder hit wins over the softer one.
+**The note limit.** Each fighter adds at most one note per eighth note by default. The owner can change it per
+fighter (see 5). Inside one span of the limit, a landed hit wins over a light moment, and the harder hit wins over
+the softer one. Re-strikes and answers count toward the same limit.
 
 ### 2. What each moment plays (P4)
 
@@ -130,6 +134,12 @@ apart. Light moments on its own turn keep today's job (they only move notes), so
   shown only for a fighter the composer writes. It is greyed out while the switch is off. Fight file: a new `hits`
   number in the fighter's `[music.tuning]` row, written only when it is not 0. Like the other tunings, a change keeps
   the same seed and asks for a new take.
+- **The note limit.** Beside that slider, a "Backing hit limit" dropdown, also only for a fighter the composer
+  writes and greyed out while the switch is off. Its choices are "1 per half note", "1 per quarter note", "1 per
+  eighth note" (the default) and "Every hit". Fight file: a new `limit` in the fighter's `[music.tuning]` row, the
+  span in sixteenths (8, 4, 2 or 1), written only when it is not 2. A change keeps the same seed and asks for a new
+  take. The choice is per fighter (my call), so a fast hitter like the PIANO can be held back while its opponent
+  keeps every hit.
 - The hint line under the tuning group gains one sentence on what the slider does. The guide's Music section gets a
   short paragraph and the switch and slider by name. Its picture of the Music screen is already due for a retake
   at the next install, so this change adds no extra step.
@@ -145,13 +155,14 @@ the three review fights from the idea sheet against today's build.
 In the cloud, only what changed:
 
 - Writer: answers never start within a sixteenth of a tune note, never grind against the tune, sit on chord notes
-  in the upper backing range, and at most one added note falls in each eighth. A held note resumes after an answer.
+  in the upper backing range, and at most one added note falls in each span of the fighter's note limit, for every
+  setting of the dropdown. A held note resumes after an answer.
   With the switch off, both parts are exactly today's. O1: every ordinary own-turn hit outside the breath and outside
   special moves starts a note.
 - Performer: ordinary hits and light moments re-strike held notes, at -4 dB plus the slider, and none falls inside a
   special move.
-- Fight file: `backing_hits` and the `hits` tuning are read and written, and both are left out when usual.
-- The app's Music screen test covers the switch and the slider.
+- Fight file: `backing_hits` and the `hits` and `limit` tunings are read and written, and both are left out when usual.
+- The app's Music screen test covers the switch, the slider and the dropdown.
 - `classic_golden` and the kit-parity tests are unchanged. Composer 2's suites (`composer2_winds`,
   `composer2_strings`, `composer2_chords` and the rest) are updated where their counts change.
 
@@ -164,5 +175,5 @@ including the bare-click check, so that no added note is left as a lone click.
 
 ## Process
 
-Build after Aedan approves this document. It is one stage with one pull request into the build branch
+Approved 2026-12-04 02:18Z. It is one stage with one pull request into the build branch
 `claude/project-thread-h102zt` and runs through to merge without waiting. It is not installed unless he asks.
