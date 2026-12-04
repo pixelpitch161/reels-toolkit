@@ -403,7 +403,7 @@ fn two_lines(mask: &PixelMask, first: usize, rest: usize, gap: usize) -> PixelMa
 fn name_row(ui: &mut Ui, fighter: &RosterEntry) {
     let under = ui.available_width();
     let beside = (under - PORTRAIT - PORTRAIT_GAP).max(0.0);
-    let layout = name_layout(&fighter.mask, &fighter.name, beside, under);
+    let layout = name_layout(&fighter.mask, bf_core::roster::shown_name(&fighter.name), beside, under);
     ui.allocate_ui_with_layout(
         vec2(ui.available_width(), PORTRAIT),
         Layout::left_to_right(Align::Center),
@@ -721,7 +721,7 @@ mod tests {
     fn every_name_fits_a_corner_card_at_21_or_more() {
         let r = crate::engine::content::roster();
         for f in &r.fighters {
-            let l = name_layout(&f.mask, &f.name, BESIDE, UNDER);
+            let l = name_layout(&f.mask, bf_core::roster::shown_name(&f.name), BESIDE, UNDER);
             assert!(l.scale >= NAME_SMALL, "{}: scale {}", f.name, l.scale);
             let room = if l.under { UNDER } else { BESIDE };
             assert!((l.mask.w * l.scale as usize) as f32 <= room, "{} fits", f.name);

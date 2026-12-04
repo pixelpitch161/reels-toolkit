@@ -542,8 +542,8 @@ pub fn starter(left: &str, right: &str) -> Result<FightFile, ContentError> {
 
 fn no_music(left: &str, right: &str) -> ContentError {
     ContentError::NoMusic {
-        left: sentence_case(left),
-        right: sentence_case(right),
+        left: sentence_case(bf_core::roster::shown_name(left)),
+        right: sentence_case(bf_core::roster::shown_name(right)),
     }
 }
 
@@ -639,8 +639,10 @@ fn arrange(mut ff: FightFile, left: &str, right: &str, theme: &str, rl: String, 
 /// The post texts drafted for `left` vs `right` from the fighters' emoji and tags (spec section 9). A fighter
 /// without a card adds no emoji and no tags of its own.
 pub fn draft_captions(left: &str, right: &str) -> Captions {
-    let (l, r) = (sentence_case(left), sentence_case(right));
-    let (lt, rt) = (name_tag(left), name_tag(right));
+    // the names as shown (HORN is the French horn, #frenchhorn); the cards are found by roster name
+    let (sl, sr) = (bf_core::roster::shown_name(left), bf_core::roster::shown_name(right));
+    let (l, r) = (sentence_case(sl), sentence_case(sr));
+    let (lt, rt) = (name_tag(sl), name_tag(sr));
     let emoji: String = [left, right].iter().filter_map(|n| card(n)).map(|c| c.emoji).collect();
     let mut own: Vec<&str> = Vec::new();
     for tag in [left, right]
@@ -799,6 +801,20 @@ mod tests {
             r.instagram
                 .starts_with("#ballfight #trombone #flute #bandkids #marchingband #musicmemes")
         );
+    }
+
+    #[test]
+    fn the_horn_is_written_as_the_french_horn() {
+        let c = draft_captions("HORN", "FLUTE");
+        assert!(c.caption.starts_with("French horn vs Flute "), "{}", c.caption);
+        assert!(
+            c.instagram.starts_with("#ballfight #frenchhorn #flute "),
+            "{}",
+            c.instagram
+        );
+        assert_eq!(c.shorts[0], "French horn vs Flute");
+        // its card still brings its emoji
+        assert!(c.caption.contains('\u{1F4EF}'));
     }
 
     #[test]
