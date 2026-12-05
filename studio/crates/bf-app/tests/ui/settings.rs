@@ -641,12 +641,14 @@ fn ring_sides(harness: &mut Harness<'_, BfApp>, rect: Rect, inside: i32) -> [boo
 
 /// The controls of the plain fixture in reading order, with their roles and how far inside their rect the ring may
 /// lie (the slider paints its ring inside its 26 tall row).
-const CONTROLS: [(&str, Role, i32); 11] = [
+const CONTROLS: [(&str, Role, i32); 13] = [
     ("Change folder", Role::Button, 2),
     ("Worker threads", Role::Slider, 5),
     ("Worker threads value", Role::SpinButton, 2),
     ("Best quality", Role::RadioButton, 2),
     ("Faster", Role::RadioButton, 2),
+    ("30 fps", Role::RadioButton, 2),
+    ("60 fps", Role::RadioButton, 2),
     ("200 fits", Role::RadioButton, 2),
     ("1,000 fits", Role::RadioButton, 2),
     ("5,000 fits", Role::RadioButton, 2),
@@ -695,8 +697,11 @@ fn more_controls() -> Vec<(ViewModel, Vec<&'static str>)> {
     ]
 }
 
-/// Focuses `name` (scrolling it into view, as Tab does), and checks its ring is whole at its rect then.
+/// Scrolls `name` into view (the page is taller than the smallest window), focuses it, and checks its ring is whole
+/// at its rect then.
 fn ring_after_focus(harness: &mut Harness<'_, BfApp>, name: &str, role: Role, inside: i32, size: (f32, f32)) {
+    control(harness, name, role).scroll_to_me();
+    harness.run();
     control(harness, name, role).focus();
     harness.run();
     harness.run();
