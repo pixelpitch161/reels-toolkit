@@ -1,0 +1,232 @@
+//! The plain data the interface shares: what a fight is made of (the draft), what the engine reports (the roster,
+//! the shortlist, the balance numbers, a take, the queue, the library) and the app's few settings.
+//!
+//! Nothing here holds an egui type or does any work; the screens draw from these values and the seam
+//! (`crate::seam`) carries them between the interface and the engine.
+
+pub mod balance;
+pub mod draft;
+pub mod history;
+pub mod library;
+pub mod queue;
+pub mod roster;
+pub mod shortlist;
+pub mod story;
+pub mod take;
+
+use serde::{Deserialize, Serialize};
+
+/// A generation of the fight. It rises by one whenever something that feeds the fight changes; every command about
+/// the fight carries it and every answer echoes it, so an answer for an older generation is recognised as late.
+pub type Gen = u64;
+/// The number of one asked-for take (one seed's picture and sound); an answer for another take is late.
+pub type TakeId = u64;
+/// The number of one video in the render queue.
+pub type JobId = u64;
+
+/// Frames per second of the video.
+pub const FPS: u32 = 30;
+/// Frames in a video: 61 s at 30 fps.
+pub const NF: u32 = 1_830;
+/// Sound samples per second.
+pub const SR: u32 = 48_000;
+/// Sound samples in a soundtrack (61.013 s).
+pub const NA: u64 = 2_928_640;
+/// Sound samples per video frame.
+pub const SAMPLES_PER_FRAME: u64 = 1_600;
+
+/// The five steps of making a video, left to right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Step {
+    Matchup,
+    Balance,
+    Seeds,
+    Music,
+    Render,
+}
+
+/// What the workspace shows: one of the steps, the Library, the Matchups list or Settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum View {
+    Step(Step),
+    Library,
+    /// Every fight made, with its Uploaded tick (`screens::matchups`).
+    Matchups,
+    Settings,
+}
+
+/// The platform a caption is written for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Platform {
+    Instagram,
+    TikTok,
+    Shorts,
+}
+
+/// A line the app tells the owner (a file it could not read, a queue that was interrupted).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Notice {
+    pub text: String,
+}
+
+/// The app's settings, kept between runs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Settings {
+    /// Where videos are saved.
+    pub output_folder: std::path::PathBuf,
+    /// Threads the engine may use for searching, balancing and rendering.
+    pub workers: usize,
+    /// How videos are encoded (Settings' "Video encoding"); a change applies to the next video that starts.
+    #[serde(default)]
+    pub encode: EncodeChoice,
+    /// When a seed search stops on its own (Settings' "Stop the search at"); a change applies to the next search.
+    #[serde(default)]
+    pub search_stop: SearchStop,
+    /// Frames a second of a video (Settings' "Frame rate"); a change applies to the next video that starts.
+    #[serde(default)]
+    pub frame_rate: FrameRate,
+}
+
+/// The frames a second a video is made at: the series' own 30, or 60 for smoother motion (the same fight and
+/// sound, its picture drawn twice as often, so it takes about twice as long and the file is larger). The engine
+/// hands its number to `bf_export::JobOpts::fps`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum FrameRate {
+    /// 30 fps, the default.
+    #[default]
+    Fps30,
+    /// 60 fps.
+    Fps60,
+}
+
+impl FrameRate {
+    /// Both, in the order Settings shows them.
+    pub const ALL: [FrameRate; 2] = [FrameRate::Fps30, FrameRate::Fps60];
+
+    /// Frames a second.
+    pub fn fps(self) -> u32 {
+        match self {
+            FrameRate::Fps30 => 30,
+            FrameRate::Fps60 => 60,
+        }
+    }
+
+    /// The name the settings file keeps it by: "30" or "60".
+    pub fn name(self) -> &'static str {
+        match self {
+            FrameRate::Fps30 => "30",
+            FrameRate::Fps60 => "60",
+        }
+    }
+
+    /// The choice a settings file names; `None` for any other text.
+    pub fn from_name(name: &str) -> Option<FrameRate> {
+        FrameRate::ALL.into_iter().find(|c| c.name() == name)
+    }
+
+    /// What Settings calls it: "30 fps" or "60 fps".
+    pub fn label(self) -> &'static str {
+        match self {
+            FrameRate::Fps30 => "30 fps",
+            FrameRate::Fps60 => "60 fps",
+        }
+    }
+}
+
+/// When a seed search stops on its own: at this many fights that fit, or never (only Stop ends it then). The best
+/// fights that do not fit are kept as before, whatever the choice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SearchStop {
+    /// 200 fits (the stop before 1.13).
+    Fits200,
+    /// 1,000 fits, the default.
+    #[default]
+    Fits1000,
+    /// 5,000 fits.
+    Fits5000,
+    /// No limit.
+    Never,
+}
+
+impl SearchStop {
+    /// All of them, in the order Settings shows them.
+    pub const ALL: [SearchStop; 4] = [
+        SearchStop::Fits200,
+        SearchStop::Fits1000,
+        SearchStop::Fits5000,
+        SearchStop::Never,
+    ];
+
+    /// How many fits end the search; `None` for no limit.
+    pub fn fits(self) -> Option<usize> {
+        match self {
+            SearchStop::Fits200 => Some(200),
+            SearchStop::Fits1000 => Some(1_000),
+            SearchStop::Fits5000 => Some(5_000),
+            SearchStop::Never => None,
+        }
+    }
+
+    /// The name the settings file keeps it by: "200", "1000", "5000" or "none".
+    pub fn name(self) -> &'static str {
+        match self {
+            SearchStop::Fits200 => "200",
+            SearchStop::Fits1000 => "1000",
+            SearchStop::Fits5000 => "5000",
+            SearchStop::Never => "none",
+        }
+    }
+
+    /// The choice a settings file names; `None` for any other text.
+    pub fn from_name(name: &str) -> Option<SearchStop> {
+        SearchStop::ALL.into_iter().find(|c| c.name() == name)
+    }
+
+    /// What Settings calls it.
+    pub fn label(self) -> &'static str {
+        match self {
+            SearchStop::Fits200 => "200 fits",
+            SearchStop::Fits1000 => "1,000 fits",
+            SearchStop::Fits5000 => "5,000 fits",
+            SearchStop::Never => "No limit",
+        }
+    }
+}
+
+/// How a video is encoded (plan M6, decision D4): the series' own setting, or one that makes the video sooner and
+/// the file about a quarter larger. Only the encoder's preset differs; every frame and sample is the same. The
+/// engine maps it to `bf_export::EncodeSpeed` (`engine::jobs::encode_speed`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum EncodeChoice {
+    /// "Best quality": the series' own setting, the default.
+    #[default]
+    Best,
+    /// "Faster".
+    Faster,
+}
+
+impl EncodeChoice {
+    /// Both, in the order Settings shows them.
+    pub const ALL: [EncodeChoice; 2] = [EncodeChoice::Best, EncodeChoice::Faster];
+
+    /// The name the settings file keeps it by: "best" or "faster" (the names `bf_export::EncodeSpeed` uses too).
+    pub fn name(self) -> &'static str {
+        match self {
+            EncodeChoice::Best => "best",
+            EncodeChoice::Faster => "faster",
+        }
+    }
+
+    /// The choice a settings file names; `None` for any other text.
+    pub fn from_name(name: &str) -> Option<EncodeChoice> {
+        EncodeChoice::ALL.into_iter().find(|c| c.name() == name)
+    }
+
+    /// What Settings calls it: "Best quality" or "Faster".
+    pub fn label(self) -> &'static str {
+        match self {
+            EncodeChoice::Best => "Best quality",
+            EncodeChoice::Faster => "Faster",
+        }
+    }
+}
