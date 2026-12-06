@@ -266,6 +266,7 @@ fn not_made(why: &str) -> JobUpdate {
 }
 
 /// The job's thread: the fight again, then the render with its events as updates, then its end.
+#[allow(clippy::too_many_arguments)]
 fn render(
     ctx: &Ctx,
     id: JobId,
