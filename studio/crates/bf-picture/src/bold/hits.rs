@@ -575,16 +575,14 @@ impl PictureCtx {
                     life = RUN_S;
                     let last_hit = n.parts.iter().rev().find(|p| p.0 <= now).map_or(n.t0(), |p| p.0);
                     let slam = u - 4.0 * F;
-                    let mut sc = base + u32::from(now - last_hit < 2.0 * F && u < 0.0 + 1e-9);
-                    if slam >= 0.0 {
-                        sc = base + (2.0 - (slam / F).min(2.0)).round() as u32;
-                    }
+                    // (Aedan, 2026-12-06: the text does not grow when the run ends; it only turns gold)
+                    let sc = base + u32::from(now - last_hit < 2.0 * F && u < 0.0 + 1e-9);
                     let col = if slam >= 0.0 { GOLD } else { pale(self.col[n.att]) };
                     lines.push((digits, sc, col, INK));
                     let count = n.hits_at(now);
                     if count >= 2 {
-                        let (s2, c2) = if slam >= 0.0 { (2, GOLD) } else { (1, WHITE) };
-                        lines.push((format!("{count} HITS"), s2, c2, INK));
+                        let c2 = if slam >= 0.0 { GOLD } else { WHITE };
+                        lines.push((format!("{count} HITS"), 1, c2, INK));
                     }
                     rise = 8.0 * ease_out(since0 / (6.0 * F));
                     jx = 0.0;

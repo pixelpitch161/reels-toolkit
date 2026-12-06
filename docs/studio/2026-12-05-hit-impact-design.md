@@ -97,4 +97,5 @@ install unless asked.
 - A number follows the ball that was hit while it shows. Hits landing together count as one hit in `N HITS`, and
   hits landing together with the finishing hit join the K.O. number.
 - A run's number stays in a pale version of the hitter's colour while it grows and turns gold only when it ends.
+  It does not grow when it ends, and its `N HITS` line stays small (Aedan, 2026-12-06).
 - Hits that `Look::bold_hit_size` silences still get a number (and tear the ring) but no flash, jolt or crowd flash.
