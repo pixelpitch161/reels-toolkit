@@ -39,6 +39,9 @@ pub const RUN_GAP: f64 = 0.4;
 pub const CRIT_TIMES: f64 = 3.0;
 /// ...and at least this much damage.
 pub const CRIT_MIN: f64 = 4.0;
+/// A run closes once it has gone on this long, so a steady drain (the Oboe's sting lands every 0.2 s for
+/// seconds) shows a total every so often instead of one number that grows and grows.
+pub const RUN_MAX: f64 = 1.5;
 /// At most one white flash per ball in this many seconds (I2), so a fast run flickers instead of strobing.
 pub const FLASH_GAP: f64 = 0.1;
 /// Hits closer together than this count as one when the hits of a run are counted (shells landing together).
@@ -213,7 +216,7 @@ pub fn numbers(hits: &[Hit], ko: Option<usize>) -> Vec<Num> {
             continue;
         }
         match &mut open[h.att] {
-            Some(n) if n.vic == h.vic && h.t - n.t1() < RUN_GAP => n.parts.push((h.t, h.dmg)),
+            Some(n) if n.vic == h.vic && h.t - n.t1() < RUN_GAP && h.t - n.t0() < RUN_MAX => n.parts.push((h.t, h.dmg)),
             slot => {
                 if let Some(n) = slot.take() {
                     close(n, &mut out);
@@ -826,6 +829,20 @@ mod tests {
         assert_eq!(nums[2].kind, NumKind::Plain);
         // part-way through the run the number shows only the hits so far
         assert_eq!(shown(nums[0].sum_at(10.31)), 5);
+    }
+
+    #[test]
+    fn a_steady_drain_shows_a_total_every_run_max() {
+        // the Oboe's sting: a 0.3 HP hit every 0.21 s for 6 s; no number may stay open past RUN_MAX
+        let hits: Vec<Hit> = (0..29).map(|i| h(10.0 + 0.21 * f64::from(i), 1, 0.3)).collect();
+        let nums = numbers(&hits, None);
+        assert!(nums.len() >= 4, "{} numbers", nums.len());
+        for n in &nums {
+            assert!(n.t1() - n.t0() < RUN_MAX);
+            assert_eq!(n.kind, NumKind::Run);
+        }
+        let total: f64 = nums.iter().map(Num::sum).sum();
+        assert!((total - 8.7).abs() < 1e-9);
     }
 
     #[test]
