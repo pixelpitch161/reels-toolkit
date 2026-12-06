@@ -661,6 +661,8 @@ pub fn draft_captions(left: &str, right: &str) -> Captions {
     }
     instagram.push(' ');
     instagram.push_str(INSTAGRAM_TAGS);
+    // a card that tags its own name (#tuba), a mirror match or a tag in the shared list says each tag once
+    let instagram = unique_tags(&instagram);
     let mut caption = format!("{l} vs {r} ");
     if !emoji.is_empty() {
         caption.push_str(&emoji);
@@ -677,6 +679,21 @@ pub fn draft_captions(left: &str, right: &str) -> Captions {
             format!("#shorts #ballfight {lt} {rt} {SHORTS_TAGS}"),
         ],
     }
+}
+
+/// `tags` (words split by spaces) with each tag kept only the first time it appears, any letter case: "#tuba
+/// #Tuba #brass" is "#tuba #brass".
+pub fn unique_tags(tags: &str) -> String {
+    let mut seen: Vec<String> = Vec::new();
+    let mut out: Vec<&str> = Vec::new();
+    for tag in tags.split_whitespace() {
+        let key = tag.to_lowercase();
+        if !seen.contains(&key) {
+            seen.push(key);
+            out.push(tag);
+        }
+    }
+    out.join(" ")
 }
 
 /// A roster name in sentence case: "BASS DRUM" is "Bass drum".
@@ -801,6 +818,20 @@ mod tests {
             r.instagram
                 .starts_with("#ballfight #trombone #flute #bandkids #marchingband #musicmemes")
         );
+    }
+
+    #[test]
+    fn instagram_tags_say_each_tag_once() {
+        // the tuba's card tags #tuba, its name tag; a mirror match names the same fighter twice
+        for (l, r) in [("TUBA", "FLUTE"), ("TUBA", "TUBA"), ("PIANO", "SNARE DRUM")] {
+            let c = draft_captions(l, r);
+            let tags: Vec<&str> = c.instagram.split_whitespace().collect();
+            let mut once = tags.clone();
+            once.sort();
+            once.dedup();
+            assert_eq!(once.len(), tags.len(), "{}", c.instagram);
+        }
+        assert_eq!(unique_tags("#tuba #Tuba  #brass #tuba"), "#tuba #brass");
     }
 
     #[test]

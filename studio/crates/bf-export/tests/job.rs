@@ -650,13 +650,7 @@ fn full_render_passes_every_check() {
     assert_eq!((w, h, c), (1080, 1920, 3));
     let caption = std::fs::read_to_string(folder.join("caption.txt")).unwrap();
     let cap = &ep.ff.captions;
-    let want = format!(
-        "{}\ninstagram: {}\ntiktok: {}\nshorts: {}\n",
-        cap.caption,
-        cap.instagram,
-        cap.tiktok,
-        cap.shorts.join("\n")
-    );
+    let want = format!("{}\n\n{}\n", cap.caption, bf_content::unique_tags(&cap.instagram));
     assert_eq!(caption, want);
     let toml = std::fs::read_to_string(folder.join("flute_vs_trombone.toml")).unwrap();
     assert_eq!(FightFile::parse(&toml).expect("the saved fight file reads"), ep.ff);

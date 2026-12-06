@@ -268,7 +268,7 @@ fn assert_finished(ran: &Ran, folder_name: &str, root: &TempRoot) {
     assert_eq!(png_size(&folder.join("cover.png")), (1080, 1920));
     let caption = std::fs::read_to_string(folder.join("caption.txt")).unwrap();
     assert!(
-        caption.contains("instagram: ") && caption.contains("tiktok: "),
+        caption.contains("#ballfight") && !caption.contains("tiktok") && !caption.contains("#shorts"),
         "{caption}"
     );
     let secs = duration(&folder.join(format!("{folder_name}.mp4")));

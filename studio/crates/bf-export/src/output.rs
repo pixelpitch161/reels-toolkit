@@ -70,17 +70,11 @@ pub fn clip_folder_name(names: [&str; 2], seed: u64, frames: &Range<usize>, root
     }
 }
 
-/// The text of `caption.txt`: the caption, then the tags for Instagram, TikTok and Shorts as the kit's `post`
-/// step prints them (`shorts` is its lines, one under the other).
+/// The text of `caption.txt`: the caption, a blank line, then the Instagram tags with each tag said once (a fight
+/// file saved before the tags were made unique still writes them once). Ready to paste as one post.
 pub fn caption_text(ff: &FightFile) -> String {
     let c = &ff.captions;
-    format!(
-        "{}\ninstagram: {}\ntiktok: {}\nshorts: {}\n",
-        c.caption,
-        c.instagram,
-        c.tiktok,
-        c.shorts.join("\n")
-    )
+    format!("{}\n\n{}\n", c.caption, bf_content::unique_tags(&c.instagram))
 }
 
 /// An RGB picture as PNG bytes.
