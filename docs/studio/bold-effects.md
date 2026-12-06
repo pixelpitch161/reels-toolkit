@@ -67,6 +67,7 @@ All in `bf-picture/src/bold/shared.rs`, automatic when bold:
 | S11 | A level-up: gold ring and up-arrow on the ball. |
 | S12 | Slow (the ball's `st.slow`) is marked by itself. Stun, Pin, Silence and Sour are reported by the look that causes them, through `Look::bold_status` (who, kind, share of time left); the ring draws the marks. |
 | N4 | The special-move names on side ribbons. |
+| Hits | The hit effects (`bf_picture::bold::hits`, picks D1 D2 D8 D9 I2 B2 A1 K2 of 2026-12-05): every hit's damage pops off the ball that was hit, fast hits by one fighter add up into one number with `N HITS`, a hit of 3 times the hitter's median and 4 HP or more shows CRIT!, and the finishing hit's number slams in big and red while the loser's HP bar breaks up. A thin HP ring round each ball loses a torn piece on each hit, the hit ball flashes white (at most once a tenth of a second), a heavy hit sets off camera flashes in the crowd and cracks the bar, and the hit side of the HUD jolts. All of it reads the `hit` events, so a look needs nothing; a hit `bold_hit_size` silences also gets no flash or jolt (it still shows its number). `picture.hit_fx = false` in a fight file turns all of it off for that fight. |
 | VS card | The bold VS card (`bf_picture::title::bold`, picks C1 X1 X3 X5 X6 of 2026-12-03): see below. |
 
 ### The bold VS card

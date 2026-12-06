@@ -17,6 +17,7 @@
 //! S12 and the banners (N4) in [`shared`]; S5 [`floor::wave`]; S8 [`crate::fx::Marks::cap_lives`].
 
 pub mod floor;
+pub mod hits;
 pub mod px;
 pub mod shared;
 

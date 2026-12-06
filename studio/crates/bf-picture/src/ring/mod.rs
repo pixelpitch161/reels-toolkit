@@ -199,6 +199,9 @@ pub struct PictureCtx {
     pub bold: bool,
     /// The shared bold effects, worked out once from the recording (empty without [`PictureCtx::bold`]).
     pub bold_fx: crate::bold::Shared,
+    /// The bold hit effects (numbers, HP ring, flashes, HUD jolt): drawn only with the bold effects and
+    /// `picture.hit_fx` on.
+    pub hit_fx: crate::bold::hits::HitFx,
 }
 
 /// One fight's video: the frames of `kit.picture.render`.
@@ -546,6 +549,7 @@ impl Picture {
             title,
             bold: ff.bold(),
             bold_fx: crate::bold::Shared::default(),
+            hit_fx: crate::bold::hits::HitFx::default(),
             cfg,
             show,
             rec,
@@ -567,6 +571,9 @@ impl Picture {
         p.fl_col = [0, 1].map(|k| p.col[k].map(|c| c * looks[k].flare_scale()));
         if p.bold {
             p.bold_fx = crate::bold::Shared::new(&p, &looks);
+            if ff.hit_fx() {
+                p.hit_fx = crate::bold::hits::HitFx::new(&p);
+            }
         }
         p.shk = effects::shake(&p, &looks);
         p.wave_ev = ropes::wave_events(&p, &looks);

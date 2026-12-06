@@ -327,6 +327,11 @@ can show at once; the 4 s gap between names counts per fighter).
   `bf-content/src/fighters/<slug>/bold.rs`, behind `if p.bold` in its look.
 - **How to build or change a fighter's bold moves:** `docs/studio/bold-effects.md`. A new fighter needs a `bold.rs`
   too (without one its moves are drawn classic inside a bold fight, which works but looks plainer).
+- **Hit effects (Dec 5):** inside the bold effects every hit shows its damage (fast hits add up, CRIT!, a big red
+  K.O. blow), each ball wears a thin HP ring, the hit ball flashes white, heavy hits set off camera flashes in the
+  crowd and crack the HP bar, the hit side of the HUD jolts and the loser's bar breaks up at the K.O.
+  (`bf-picture/src/bold/hits.rs`, design `docs/studio/2026-12-05-hit-impact-design.md`). `picture.hit_fx = false`
+  turns them off for one fight; there is no app control.
 - **Looking at moves without rendering:** `ballfight moves <fight file> --out <new folder> [--zoom] [--kinds ...]`
   draws contact sheets of the frames round each kind of event. `fights/dev/bold_<slug>.toml` (against the target
   dummy) and `bold_<slug>_low.toml` (against a real fighter with the odds against it, for the low-HP move) exist
