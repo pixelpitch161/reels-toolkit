@@ -491,7 +491,11 @@ impl Picture {
         }
         p.post_fx(&mut img, &cam, t, &fs, &drawn);
         if p.bold {
+            // (bold hit effects) the HP rings, the white flash and the crowd's camera flashes, under the marks
+            p.bold_hits_under(&mut img, &cam, t, &fs, &drawn);
             p.bold_marks(&mut img, &cam, t, &fs, &drawn);
+            // (bold hit effects) the hits' numbers, over every mark
+            p.bold_hits_over(&mut img, &cam, t);
         }
         stage!(Stage::PostFx, StagePic::from(&img), None);
         let mut out = img.to_bytes();

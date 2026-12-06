@@ -1,6 +1,6 @@
 # Hit impact: design (2026-12-05)
 
-Status: waiting for Aedan's approval.
+Status: approved by Aedan (2026-12-05 23:49Z, "Approve") and built in `bf-picture/src/bold/hits.rs`.
 
 ## Why
 
@@ -79,8 +79,8 @@ Ideas he saw and left out: D3 to D6, D7, D10, I1, I3 to I14, B1, B3, B4, A2 to A
 
 - `bf-picture/src/bold/hits.rs` (new): the numbers (D1, D2, D9, K2) worked out once from the hit events into
   `Shared`, and their drawing; the ring (D8); the flash (I2); the crowd flashes (A1).
-- `bf-picture/src/ring/hud.rs` / `ui/hud.rs`: the bar jolt and crack (B2) and the shattering bar (K2), behind
-  `p.bold`.
+- `bf-picture/src/ring/hud.rs`: calls `bold_hits_hud` after `fight_hud` for the bar jolt and crack (B2) and the
+  shattering bar (K2), behind `p.bold`.
 - `bf-core` fight file: the optional `picture.hit_fx` key.
 - `docs/studio/bold-effects.md`: the table of what the ring does for every fighter gets the new rows.
 
@@ -91,3 +91,10 @@ flash limit, and that classic frames are unchanged. Then a bold render of a few 
 with a drum roll or other fast run, the K.O.) at 30 and 60 fps, judged by eye, with stills sent to Aedan. Tests run
 on the PC or in the cloud, whichever is faster. Build through to merge into the build branch without stopping; no
 install unless asked.
+
+## As built
+
+- A number follows the ball that was hit while it shows. Hits landing together count as one hit in `N HITS`, and
+  hits landing together with the finishing hit join the K.O. number.
+- A run's number stays in a pale version of the hitter's colour while it grows and turns gold only when it ends.
+- Hits that `Look::bold_hit_size` silences still get a number (and tear the ring) but no flash, jolt or crowd flash.

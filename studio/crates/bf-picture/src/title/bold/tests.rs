@@ -202,6 +202,7 @@ fn two_line_names_and_moved_balls_draw() {
         title_balls: Some([[70.0, 250.0, 50.0], [290.0, 380.0, 50.0]]),
         middle: None,
         effects: "bold".into(),
+        hit_fx: true,
     };
     let lay = Layout::new("BASS CLARINET", "EUPHONIUM", &seeds).expect("a layout");
     let mesh = Mesh { faces: Vec::new() };

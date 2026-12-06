@@ -1326,3 +1326,24 @@ fn hits_and_limit_are_checked() {
     let wrong = parse_err(&with("music_seed = 1", "music_seed = 1\nbacking_hits = 1"));
     assert!(wrong.starts_with("music.backing_hits:"), "{wrong}");
 }
+
+/// The bold hit effects (`picture.hit_fx`): on by default and written only when off; they need the bold effects.
+#[test]
+fn hit_fx_is_on_by_default_and_needs_bold() {
+    let plain = FightFile::parse(EPISODE).expect("the example parses");
+    assert!(plain.picture.hit_fx);
+    assert!(!plain.hit_fx(), "classic has no hit effects");
+    assert!(!plain.to_toml().contains("hit_fx"));
+    let mut ff = plain.clone();
+    ff.picture.effects = "bold".into();
+    assert!(ff.hit_fx());
+    ff.picture.hit_fx = false;
+    assert!(!ff.hit_fx());
+    let text = ff.to_toml();
+    assert!(text.contains("\nhit_fx = false\n"), "{text}");
+    let back = FightFile::parse(&text).expect("it reads back");
+    assert!(!back.picture.hit_fx);
+    assert_eq!(back.to_toml(), text);
+    let e = FightFile::parse(&text.replace("hit_fx = false", "hit_fx = 2")).expect_err("not a bool");
+    assert!(e.to_string().contains("picture.hit_fx"), "{e}");
+}

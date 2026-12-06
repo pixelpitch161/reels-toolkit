@@ -441,7 +441,7 @@ impl PictureCtx {
         });
         if !card_closed {
             let rows = [self.ability_rows(0, t), self.ability_rows(1, t)];
-            ui::fight_hud(
+            let drawn = ui::fight_hud(
                 img,
                 log,
                 &hud[0],
@@ -449,6 +449,8 @@ impl PictureCtx {
                 Some([&rows[0], &rows[1]]),
                 &HudOptions::default(),
             );
+            // (bold hit effects) the bar's crack, the loser's bar breaking up and the hit side's jolt
+            self.bold_hits_hud(img, &drawn, t);
         }
         // tuple(int(v) for v in COL[k])
         let ink = |c: [f64; 3]| -> [u8; 3] { [c[0] as u8, c[1] as u8, c[2] as u8] };

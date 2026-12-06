@@ -355,6 +355,10 @@ pub struct PictureSeeds {
     pub middle: Option<(String, Middle)>,
     /// The fight effects (format 2): one of [`EFFECTS`]; `classic` when a file gives none.
     pub effects: String,
+    /// The bold hit effects (format 2, `hit_fx`): the damage numbers, the HP ring on each ball, the white flash,
+    /// the HUD jolt, the crowd's camera flashes and the K.O. blow. On by default; they show only with the bold
+    /// effects ([`FightFile::hit_fx`]).
+    pub hit_fx: bool,
 }
 
 /// How the title card's middle word is turned (the second value of the kit's `MIDDLE`).
@@ -433,6 +437,11 @@ impl FightFile {
     /// Whether the fight is drawn with the `bold` effects ([`EFFECTS`]).
     pub fn bold(&self) -> bool {
         self.picture.effects == EFFECTS[1]
+    }
+
+    /// Whether the fight is drawn with the bold hit effects: the bold effects, and `picture.hit_fx` not false.
+    pub fn hit_fx(&self) -> bool {
+        self.bold() && self.picture.hit_fx
     }
 
     /// The particle seed: `picture.fx_seed`, or the kit's default, the sum of the fighter names' character codes
