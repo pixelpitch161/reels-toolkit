@@ -6,6 +6,7 @@
 //!   state also keeps within the cores), with what the number means under them;
 //! - "Video encoding": the segments "Best quality" and "Faster" (`SetEncode`), and what they mean;
 //! - "Frame rate": the segments "30 fps" and "60 fps" (`SetFrameRate`), and what they mean;
+//! - "Rematch intro": a switch "Show REMATCH in place of VS" (`SetRematchText`), and what it means;
 //! - "Stop the search at": the segments "200 fits", "1,000 fits", "5,000 fits" and "No limit" (`SetSearchStop`),
 //!   and what they mean;
 //! - "Video encoder": the engine's line for the ffmpeg that was found (it says where from), or what to do when
@@ -53,6 +54,12 @@ pub const ENCODING_NOTE: &str = "Best quality is the series' own setting. Faster
 pub const FRAME_RATE_NOTE: &str = "30 fps is the series' own rate. 60 fps moves more smoothly: the same fight and \
                                    sound, but the video takes about twice as long to make and the file is larger. A \
                                    change applies to the next video that starts.";
+/// What "Rematch intro" does.
+pub const REMATCH_NOTE: &str = "A fight of a pairing that already has an uploaded fight (either sides, in Matchups) \
+                                shows REMATCH along the intro card's divider instead of VS. A change applies to the \
+                                next video that starts.";
+/// The "Rematch intro" switch's words.
+pub const REMATCH_SWITCH: &str = "Show REMATCH in place of VS";
 /// The "Problems" row when the PC gave the app no folder for its files (so none for its reports either).
 pub const REPORTS_SOMEWHERE: &str = "If something goes wrong, a report is saved in the app's logs folder.";
 /// Why "Open the reports folder" cannot be used then.
@@ -120,6 +127,7 @@ fn settings_rows(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     row(ui, "Worker threads", |ui| worker_threads(ui, vm, out));
     row(ui, "Video encoding", |ui| encoding(ui, vm, out));
     row(ui, "Frame rate", |ui| frame_rate(ui, vm, out));
+    row(ui, "Rematch intro", |ui| rematch_text(ui, vm, out));
     row(ui, "Stop the search at", |ui| search_stop(ui, vm, out));
     row(ui, "Video encoder", |ui| {
         let text = match &vm.ffmpeg {
@@ -285,6 +293,16 @@ fn frame_rate(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         out.push(Action::SetFrameRate(FrameRate::ALL[i]));
     }
     note(ui, FRAME_RATE_NOTE);
+}
+
+/// The "Show REMATCH in place of VS" switch, then what it does. A click pushes `SetRematchText`.
+fn rematch_text(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    let on = vm.settings.rematch_text;
+    let width = ENCODING_W.min(ui.available_width());
+    if buttons::wrapped_switch(ui, REMATCH_SWITCH, on, width).clicked() {
+        out.push(Action::SetRematchText(!on));
+    }
+    note(ui, REMATCH_NOTE);
 }
 
 /// "200 fits", "1,000 fits", "5,000 fits" and "No limit", the chosen one inverted, then what they mean. A click on

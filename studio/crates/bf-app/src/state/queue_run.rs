@@ -120,6 +120,9 @@ pub fn why_not_add(vm: &ViewModel) -> Option<String> {
     }
 }
 
+/// The word a rematch's intro card shows in place of VS.
+pub const REMATCH: &str = "REMATCH";
+
 impl AppState {
     /// At start: a job the app closed on waits again and the queue is paused if anything waits; the notices
     /// already given are kept and the restart's own follows them.
@@ -205,6 +208,10 @@ impl AppState {
             // A video already rendering keeps the frame rate it started with; the next one takes this.
             Action::SetFrameRate(rate) if rate != self.vm.settings.frame_rate => {
                 self.vm.settings.frame_rate = rate;
+                fx.push(Effect::SaveSettings(self.vm.settings.clone()));
+            }
+            Action::SetRematchText(on) if on != self.vm.settings.rematch_text => {
+                self.vm.settings.rematch_text = on;
                 fx.push(Effect::SaveSettings(self.vm.settings.clone()));
             }
             // A search already running keeps the stop it started with; the next one takes this.
@@ -414,13 +421,49 @@ impl AppState {
             self.run.frames = None;
             fx.push(Effect::Send(Command::RunJob {
                 id: job.id,
-                fight_toml: job.spec.fight_toml.clone(),
+                fight_toml: self.job_fight_toml(&job.spec),
                 out_root: job.spec.out_root.clone(),
                 // Settings' "Video encoding" and "Frame rate" as they stand now that the job starts.
                 speed: self.vm.settings.encode,
                 fps: self.vm.settings.frame_rate,
             }));
         }
+    }
+
+    /// The fight file a job renders: its own, with REMATCH in place of VS on the intro card when Settings'
+    /// "Rematch intro" is on, the fight is a rematch ([`History::is_rematch`]) and the file has no middle word of
+    /// its own. The word goes along the divider, as the Horn vs Trombone rematch had it; where it fits at no scale
+    /// between the two names the card keeps VS, so a video never fails for it.
+    ///
+    /// [`History::is_rematch`]: crate::model::history::History::is_rematch
+    fn job_fight_toml(&self, spec: &crate::model::queue::JobSpec) -> String {
+        let own = || spec.fight_toml.clone();
+        let Some(fighters) = &spec.fighters else {
+            return own();
+        };
+        if !self.vm.settings.rematch_text {
+            return own();
+        }
+        let Ok(mut ff) = bf_core::fightfile::FightFile::parse(&spec.fight_toml) else {
+            return own();
+        };
+        let details = crate::model::history::FightDetails {
+            tempo_bpm: ff.tempo_bpm,
+            theme: ff.music.theme.clone(),
+            handicap: ff.handicap.clone(),
+        };
+        if ff.picture.middle.is_some() || !self.vm.history.is_rematch(fighters, spec.seed, Some(&details)) {
+            return own();
+        }
+        ff.picture.middle = Some((REMATCH.to_string(), bf_core::fightfile::Middle::Divider));
+        let [a, b] = match ff.fighters.as_slice() {
+            [a, b] => [a, b],
+            _ => return own(),
+        };
+        if bf_picture::title::layout::Layout::new(a, b, &ff.picture).is_err() {
+            return own();
+        }
+        ff.to_toml()
     }
 
     /// A fight is asked to be opened, landing on `step`; it replaces any open still waiting (the last one wins).

@@ -462,6 +462,7 @@ pub(crate) mod tests {
             encode: crate::model::EncodeChoice::Best,
             search_stop: crate::model::SearchStop::Fits1000,
             frame_rate: crate::model::FrameRate::Fps30,
+            rematch_text: true,
         };
         let (mut s, _) = AppState::new(settings, Queue::new(), Vec::new(), 8);
         s.apply(Event::Roster(content::roster()));

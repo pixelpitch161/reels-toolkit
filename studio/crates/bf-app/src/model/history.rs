@@ -159,6 +159,27 @@ impl History {
         counts
     }
 
+    /// Whether the fight `fighters` with `seed` and `details` is a rematch: the same pairing (either sides) has a
+    /// fight ticked as uploaded that is not this same fight (a row of the same fighters, sides and seed, and the
+    /// same details where both know them, is this fight made again).
+    pub fn is_rematch(&self, fighters: &[String; 2], seed: u64, details: Option<&FightDetails>) -> bool {
+        fn pair(f: &[String; 2]) -> [&str; 2] {
+            let (a, b) = (f[0].as_str(), f[1].as_str());
+            if a <= b { [a, b] } else { [b, a] }
+        }
+        let same = |row: &FightRecord| {
+            row.fighters == *fighters
+                && row.seed == Some(seed)
+                && match (&row.details, details) {
+                    (Some(a), Some(b)) => a == b,
+                    _ => true,
+                }
+        };
+        self.fights
+            .iter()
+            .any(|row| row.uploaded && pair(&row.fighters) == pair(fighters) && !same(row))
+    }
+
     /// (fights, distinct pairings ignoring sides, fights not uploaded).
     pub fn summary(&self) -> (usize, usize, usize) {
         let pairings: BTreeSet<[&str; 2]> = self
@@ -344,5 +365,24 @@ mod tests {
         assert!(h.delete(0));
         assert_eq!(h.fights.len(), 2);
         assert!(h.fight(0).is_none());
+    }
+
+    #[test]
+    fn a_rematch_is_another_uploaded_fight_of_the_pairing() {
+        let names = |a: &str, b: &str| [a.to_string(), b.to_string()];
+        let mut h = History::default();
+        let first = h.record(names("FLUTE", "TROMBONE"), 7, None, 1);
+        assert!(
+            !h.is_rematch(&names("FLUTE", "TROMBONE"), 9, None),
+            "nothing uploaded yet"
+        );
+        h.set_uploaded(first, true);
+        assert!(h.is_rematch(&names("FLUTE", "TROMBONE"), 9, None), "another seed");
+        assert!(h.is_rematch(&names("TROMBONE", "FLUTE"), 7, None), "the sides swapped");
+        assert!(
+            !h.is_rematch(&names("FLUTE", "TROMBONE"), 7, None),
+            "the same fight again"
+        );
+        assert!(!h.is_rematch(&names("FLUTE", "TUBA"), 9, None), "another pairing");
     }
 }

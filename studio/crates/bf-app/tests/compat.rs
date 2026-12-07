@@ -459,6 +459,7 @@ fn settings_from_0_1_0_read() {
                 encode: bf_app::model::EncodeChoice::Best,
                 search_stop: bf_app::model::SearchStop::Fits1000,
                 frame_rate: bf_app::model::FrameRate::Fps30,
+                rematch_text: true,
             },
             None
         )
@@ -873,6 +874,7 @@ fn make_this_versions_files() {
         encode: bf_app::model::EncodeChoice::Best,
         search_stop: bf_app::model::SearchStop::Fits1000,
         frame_rate: bf_app::model::FrameRate::Fps30,
+        rematch_text: true,
     });
     writer.queue(&queue);
     writer.flush();
