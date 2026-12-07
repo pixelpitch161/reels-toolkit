@@ -457,9 +457,13 @@ fn a_note_and_the_guide() {
     vm.update.note = Some("This copy has no guide.".to_string());
     let mut harness = showing(REF, vm);
     assert!(has(&harness, "This copy has no guide."), "the note under the row");
+    button(&harness, "Open the guide").scroll_to_me();
+    harness.run();
     button(&harness, "Open the guide").click();
     harness.run();
     assert_eq!(upkeep_sent(&harness), vec![Request::OpenGuide]);
+    button(&harness, "Open the reports folder").scroll_to_me();
+    harness.run();
     button(&harness, "Open the reports folder").click();
     harness.run();
     let sent = harness.state_mut().sent();
@@ -556,6 +560,8 @@ fn a_copy_that_was_not_installed_cannot_be_removed_or_update() {
     let mut harness = showing(REF, settings::vm_not_installed());
     assert!(has(&harness, NOT_INSTALLED));
     assert!(!usable(&harness, REMOVE));
+    button(&harness, REMOVE).scroll_to_me();
+    harness.run();
     button(&harness, REMOVE).click();
     harness.run();
     assert!(harness.state().log.is_empty());
@@ -641,7 +647,7 @@ fn ring_sides(harness: &mut Harness<'_, BfApp>, rect: Rect, inside: i32) -> [boo
 
 /// The controls of the plain fixture in reading order, with their roles and how far inside their rect the ring may
 /// lie (the slider paints its ring inside its 26 tall row).
-const CONTROLS: [(&str, Role, i32); 13] = [
+const CONTROLS: [(&str, Role, i32); 14] = [
     ("Change folder", Role::Button, 2),
     ("Worker threads", Role::Slider, 5),
     ("Worker threads value", Role::SpinButton, 2),
@@ -649,6 +655,7 @@ const CONTROLS: [(&str, Role, i32); 13] = [
     ("Faster", Role::RadioButton, 2),
     ("30 fps", Role::RadioButton, 2),
     ("60 fps", Role::RadioButton, 2),
+    ("Show REMATCH in place of VS", Role::Switch, 2),
     ("200 fits", Role::RadioButton, 2),
     ("1,000 fits", Role::RadioButton, 2),
     ("5,000 fits", Role::RadioButton, 2),
@@ -697,6 +704,16 @@ fn more_controls() -> Vec<(ViewModel, Vec<&'static str>)> {
     ]
 }
 
+/// Where a control's ring is drawn: around its rect, but a switch rings its 30 x 16 box, centred in the first 26
+/// of its row, not its words.
+fn ringed(role: Role, rect: Rect) -> Rect {
+    if role != Role::Switch {
+        return rect;
+    }
+    let top = (rect.min.y + 13.0 - 8.0).round();
+    Rect::from_min_size(egui::pos2(rect.min.x, top), egui::vec2(30.0, 16.0))
+}
+
 /// Scrolls `name` into view (the page is taller than the smallest window), focuses it, and checks its ring is whole
 /// at its rect then.
 fn ring_after_focus(harness: &mut Harness<'_, BfApp>, name: &str, role: Role, inside: i32, size: (f32, f32)) {
@@ -713,7 +730,7 @@ fn ring_after_focus(harness: &mut Harness<'_, BfApp>, name: &str, role: Role, in
         "{size:?}: {name} at {rect:?} is in view"
     );
     assert_eq!(
-        ring_sides(harness, rect, inside),
+        ring_sides(harness, ringed(role, rect), inside),
         [true; 4],
         "{size:?}: {name}'s ring is whole"
     );
@@ -728,7 +745,7 @@ fn every_control_shows_its_focus_ring() {
             let rect = control(&harness, name, role).rect();
             if harness.state().layout.workspace.contains_rect(rect.expand(4.0)) {
                 assert_eq!(
-                    ring_sides(&mut harness, rect, inside),
+                    ring_sides(&mut harness, ringed(role, rect), inside),
                     [false; 4],
                     "{size:?}: {name} before focus"
                 );

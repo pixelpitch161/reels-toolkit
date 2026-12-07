@@ -16,7 +16,7 @@ use crate::common::{REF, app_harness, gpu};
 /// the fight"), "HUD" ("Captions and HUD clear of the apps' buttons"), the toolbar button "Update" and the seed
 /// search's button "Stop" ("runs until you press Stop"). Then the programs and places the update and removal texts
 /// name (plan M6, Task 13): "Git" and "Rust" ("because Git (or Rust) is not installed") and the Start menu ("its Start menu and desktop shortcuts").
-const NAMES: [&str; 26] = [
+const NAMES: [&str; 29] = [
     "LU",
     "HUD",
     "Update",
@@ -43,6 +43,9 @@ const NAMES: [&str; 26] = [
     "Library",
     "Settings",
     "Queue",
+    "Matchups",
+    "REMATCH",
+    "VS",
 ];
 
 const MONTHS: [&str; 12] = [
