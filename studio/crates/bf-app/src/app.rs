@@ -355,6 +355,7 @@ impl BfApp {
             encode: crate::model::EncodeChoice::Best,
             search_stop: crate::model::SearchStop::Fits1000,
             frame_rate: crate::model::FrameRate::Fps30,
+            rematch_text: true,
         };
         let (state, _) = AppState::new(settings, Queue::new(), Vec::new(), 1);
         BfApp::with(cc, state, Link::Blank, Vec::new())
@@ -685,6 +686,7 @@ mod tests {
             encode: crate::model::EncodeChoice::Best,
             search_stop: crate::model::SearchStop::Fits1000,
             frame_rate: crate::model::FrameRate::Fps30,
+            rematch_text: true,
         };
         let paths = Paths::under(std::path::Path::new("studio data"));
         let config = real_config(&settings, Some(paths.clone()));

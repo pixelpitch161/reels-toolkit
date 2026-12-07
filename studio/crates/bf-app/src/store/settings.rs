@@ -25,6 +25,7 @@ struct SettingsFile<'a> {
     encode: &'a str,
     search_stop: &'a str,
     frame_rate: &'a str,
+    rematch_text: bool,
 }
 
 /// The settings a first run starts with: videos go in `<Videos>/BALLFIGHT` (else `<home>/Videos/BALLFIGHT`), and
@@ -36,6 +37,7 @@ pub fn default_settings(cores: usize) -> Settings {
         encode: EncodeChoice::Best,
         search_stop: crate::model::SearchStop::Fits1000,
         frame_rate: FrameRate::Fps30,
+        rematch_text: true,
     }
 }
 
@@ -108,12 +110,15 @@ fn parse(bytes: &[u8], cores: usize) -> Read {
         .and_then(toml::Value::as_str)
         .and_then(FrameRate::from_name)
         .unwrap_or_default();
+    // Not a required key either (from 1.18): a file without it, or with a value that is not true or false, is on.
+    let rematch_text = table.get("rematch_text").and_then(toml::Value::as_bool).unwrap_or(true);
     Read::Good(Settings {
         output_folder,
         workers,
         encode,
         search_stop,
         frame_rate,
+        rematch_text,
     })
 }
 
@@ -177,8 +182,8 @@ pub fn load_settings(path: &Path, cores: usize) -> (Settings, Option<Notice>) {
     (defaults, Some(Notice { text }))
 }
 
-/// Writes the settings file (`format`, `output_folder`, `workers`, `encode`, `search_stop`, `frame_rate`)
-/// atomically, making its
+/// Writes the settings file (`format`, `output_folder`, `workers`, `encode`, `search_stop`, `frame_rate`,
+/// `rematch_text`) atomically, making its
 /// folder if needed.
 pub fn save_settings(path: &Path, s: &Settings) -> io::Result<()> {
     let file = SettingsFile {
@@ -188,6 +193,7 @@ pub fn save_settings(path: &Path, s: &Settings) -> io::Result<()> {
         encode: s.encode.name(),
         search_stop: s.search_stop.name(),
         frame_rate: s.frame_rate.name(),
+        rematch_text: s.rematch_text,
     };
     let text = toml::to_string(&file).map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
     write_atomic(path, text.as_bytes())
@@ -207,6 +213,7 @@ mod tests {
             encode: EncodeChoice::Best,
             search_stop: crate::model::SearchStop::Fits1000,
             frame_rate: crate::model::FrameRate::Fps30,
+            rematch_text: true,
         }
     }
 
@@ -257,6 +264,7 @@ mod tests {
             encode: EncodeChoice::Best,
             search_stop: crate::model::SearchStop::Fits1000,
             frame_rate: crate::model::FrameRate::Fps30,
+            rematch_text: true,
         };
         save_settings(&path, &gone).unwrap();
         assert_eq!(load_settings(&path, 8), (gone.clone(), None));
@@ -671,6 +679,7 @@ mod tests {
                         encode: EncodeChoice::Best,
                         search_stop: crate::model::SearchStop::Fits1000,
                         frame_rate: crate::model::FrameRate::Fps30,
+                        rematch_text: true,
                     },
                     None
                 ),
@@ -698,6 +707,7 @@ mod tests {
                     encode: EncodeChoice::Best,
                     search_stop: crate::model::SearchStop::Fits1000,
                     frame_rate: crate::model::FrameRate::Fps30,
+                    rematch_text: true,
                 },
                 None
             )
@@ -753,6 +763,7 @@ mod tests {
             let s = Settings {
                 search_stop: choice,
                 frame_rate: crate::model::FrameRate::Fps30,
+                rematch_text: true,
                 ..default_settings(8)
             };
             save_settings(&path, &s).unwrap();

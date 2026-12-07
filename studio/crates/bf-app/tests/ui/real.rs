@@ -194,6 +194,7 @@ fn real_app<'a>(temp: &Temp, workers: usize) -> (Harness<'a, BfApp>, Relay) {
         encode: bf_app::model::EncodeChoice::Best,
         search_stop: bf_app::model::SearchStop::Fits1000,
         frame_rate: bf_app::model::FrameRate::Fps30,
+        rematch_text: true,
     };
     let watched: Relay = Arc::default();
     let keep = watched.clone();

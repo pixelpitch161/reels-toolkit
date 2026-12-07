@@ -1767,6 +1767,7 @@ mod tests {
             encode: crate::model::EncodeChoice::Best,
             search_stop: crate::model::SearchStop::Fits1000,
             frame_rate: crate::model::FrameRate::Fps30,
+            rematch_text: true,
         };
         let (mut s, fx) = AppState::new(settings, Queue::new(), Vec::new(), 8);
         pump(&handle, &mut s, fx);

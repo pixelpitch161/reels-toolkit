@@ -448,6 +448,8 @@ pub enum Action {
     SetEncode(EncodeChoice),
     /// Settings' "Frame rate": 30 or 60 fps for the next video that starts.
     SetFrameRate(crate::model::FrameRate),
+    /// Settings' "Rematch intro": REMATCH in place of VS on a rematch's card, for the next video that starts.
+    SetRematchText(bool),
     /// Settings' "Stop the search at": saved, and the engine told for the next search.
     SetSearchStop(SearchStop),
     /// A request for the upkeep seam ("Look again", "Build version {v}", "Restart now", "Remove the app", ...),
@@ -722,7 +724,9 @@ impl AppState {
             a @ Action::OpenVideoFolder(_) => self.queue_action(a, &mut fx),
             a @ Action::SetWorkers(_) => self.queue_action(a, &mut fx),
             a @ Action::Dismiss(_) => self.queue_action(a, &mut fx),
-            a @ (Action::SetEncode(_) | Action::SetFrameRate(_)) => self.queue_action(a, &mut fx),
+            a @ (Action::SetEncode(_) | Action::SetFrameRate(_) | Action::SetRematchText(_)) => {
+                self.queue_action(a, &mut fx)
+            }
             a @ Action::SetSearchStop(_) => self.queue_action(a, &mut fx),
             // Updates, the guide and removal (`upkeep.rs`).
             Action::Upkeep(r) => self.upkeep_request(r),

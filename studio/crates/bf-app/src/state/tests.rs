@@ -14,6 +14,7 @@ fn settings() -> Settings {
         encode: crate::model::EncodeChoice::Best,
         search_stop: crate::model::SearchStop::Fits1000,
         frame_rate: crate::model::FrameRate::Fps30,
+        rematch_text: true,
     }
 }
 

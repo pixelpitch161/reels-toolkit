@@ -20,6 +20,7 @@ fn settings() -> Settings {
         encode: crate::model::EncodeChoice::Best,
         search_stop: crate::model::SearchStop::Fits1000,
         frame_rate: crate::model::FrameRate::Fps30,
+        rematch_text: true,
     }
 }
 
@@ -1501,6 +1502,7 @@ fn the_search_stop_is_saved_and_told_to_the_engine() {
         [Settings {
             search_stop: Never,
             frame_rate: crate::model::FrameRate::Fps30,
+            rematch_text: true,
             ..settings()
         }],
         "the choice is saved"

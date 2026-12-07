@@ -19,6 +19,7 @@ pub fn vm() -> ViewModel {
         encode: crate::model::EncodeChoice::Best,
         search_stop: crate::model::SearchStop::Fits1000,
         frame_rate: crate::model::FrameRate::Fps30,
+        rematch_text: true,
     };
     let (mut state, _) = AppState::new(settings, Queue::new(), Vec::new(), 8);
     state.apply(Event::Roster(sample::roster()));

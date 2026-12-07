@@ -49,6 +49,7 @@ mod tests {
             encode: crate::model::EncodeChoice::Best,
             search_stop: crate::model::SearchStop::Fits1000,
             frame_rate: crate::model::FrameRate::Fps30,
+            rematch_text: true,
         };
         let (mut s, _) = AppState::new(settings, Queue::new(), Vec::new(), 1);
         s.vm.history = crate::store::history::starter();

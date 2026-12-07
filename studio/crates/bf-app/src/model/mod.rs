@@ -85,6 +85,15 @@ pub struct Settings {
     /// Frames a second of a video (Settings' "Frame rate"); a change applies to the next video that starts.
     #[serde(default)]
     pub frame_rate: FrameRate,
+    /// A rematch's intro card shows REMATCH along the divider in place of VS (Settings' "Rematch intro"; on by
+    /// default). A rematch is a pairing (either sides) with a fight ticked as uploaded that is not this same
+    /// fight. A change applies to the next video that starts.
+    #[serde(default = "on")]
+    pub rematch_text: bool,
+}
+
+fn on() -> bool {
+    true
 }
 
 /// The frames a second a video is made at: the series' own 30, or 60 for smoother motion (the same fight and

@@ -60,6 +60,7 @@ fn boot(engine: EngineHandle) -> Boot {
             encode: bf_app::model::EncodeChoice::Best,
             search_stop: bf_app::model::SearchStop::Fits1000,
             frame_rate: bf_app::model::FrameRate::Fps30,
+            rematch_text: true,
         },
         queue: Queue::new(),
         notices: Vec::new(),
@@ -700,6 +701,7 @@ fn starting_installs_the_theme_and_loads_what_was_saved() {
         encode: bf_app::model::EncodeChoice::Best,
         search_stop: bf_app::model::SearchStop::Fits1000,
         frame_rate: bf_app::model::FrameRate::Fps30,
+        rematch_text: true,
     };
     save_settings(&paths.settings(), &saved).unwrap();
     std::fs::write(paths.queue(), b"{ this is not a queue").unwrap();
