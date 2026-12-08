@@ -122,7 +122,16 @@ fn rope_point(from: [f64; 2], ang: f64) -> [f64; 2] {
 
 /// One plate of BRASS WALL: an upright brass card facing the camera, tipping outward as it drops.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn draw_plate(fr: &mut Frame, cam: &Cam, c: [f64; 2], out: [f64; 2], right: [f64; 2], h: f64, tip: f64, col: V3) {
+pub(super) fn draw_plate(
+    fr: &mut Frame,
+    cam: &Cam,
+    c: [f64; 2],
+    out: [f64; 2],
+    right: [f64; 2],
+    h: f64,
+    tip: f64,
+    col: V3,
+) {
     let hw = 0.3;
     let (sn, cs) = (dmath::sin(tip * dmath::PI / 2.0), dmath::cos(tip * dmath::PI / 2.0));
     let at = |s: f64, v: f64| {

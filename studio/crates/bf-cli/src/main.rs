@@ -30,6 +30,7 @@ mod cmd {
     pub mod check;
     pub mod frame;
     pub mod hash;
+    pub mod lab;
     pub mod levels;
     pub mod moves;
     pub mod pairs;
@@ -37,7 +38,6 @@ mod cmd {
     pub mod search;
     pub mod sim;
     pub mod sound;
-    pub mod lab;
     pub mod specials;
     pub mod story;
 }

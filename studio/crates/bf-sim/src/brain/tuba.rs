@@ -317,7 +317,12 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         if dist < 2.0 * r + w.catch && !rolling && !no_catch {
             let h = geom::add(bp, geom::scale(u, r));
             if f.balls[1 - k].shield > 0.0 {
-                let data = vec![Value::Int(k as i64), fv(h[0]), fv(h[1]), Value::Str("swallow".to_string())];
+                let data = vec![
+                    Value::Int(k as i64),
+                    fv(h[0]),
+                    fv(h[1]),
+                    Value::Str("swallow".to_string()),
+                ];
                 f.ev("block", 1 - k as i64, data);
                 s.t_in = f.t;
             } else if f.damage(k, 1 - k, w.dmg, "gulp", h, 0) {
@@ -404,7 +409,11 @@ fn spit_dir(f: &mut Fight, k: usize, draw: bool) -> V2 {
         d[ax] = if bp[ax] >= 0.0 { 1.0 } else { -1.0 };
         return d;
     }
-    let to_open = if geom::hypot(bp) > 0.3 { [-bp[0], -bp[1]] } else { dir(th) };
+    let to_open = if geom::hypot(bp) > 0.3 {
+        [-bp[0], -bp[1]]
+    } else {
+        dir(th)
+    };
     if has(f, "TA1") {
         return unit(to_open);
     }
@@ -430,7 +439,16 @@ fn gust(f: &mut Fight, k: usize) {
     f.ev(
         "fx_arc",
         k as i64,
-        vec![fv(m[0]), fv(m[1]), fv(th), fv(half), fv(0.2), fv(GUST_REACH + r), fv(0.32), Value::Int(0)],
+        vec![
+            fv(m[0]),
+            fv(m[1]),
+            fv(th),
+            fv(half),
+            fv(0.2),
+            fv(GUST_REACH + r),
+            fv(0.32),
+            Value::Int(0),
+        ],
     );
     f.ev("gust", k as i64, vec![fv(th)]);
     let rel = geom::sub(f.balls[1 - k].p, bp);
@@ -541,7 +559,11 @@ fn tick(f: &mut Fight, k: usize, dt: f64) {
                     s.p[ax] = lim.copysign(s.p[ax]);
                     s.v[ax] = -s.v[ax];
                     let left = (s.t0 + s.life - t).max(0.05);
-                    f.ev("fx_stop", k as i64, vec![Value::Int(s.id), fv(s.p[0]), fv(s.p[1]), Value::Int(0)]);
+                    f.ev(
+                        "fx_stop",
+                        k as i64,
+                        vec![Value::Int(s.id), fv(s.p[0]), fv(s.p[1]), Value::Int(0)],
+                    );
                     shot_event(f, k, s.id, s.p, s.v, rad, s.r1, left, s.style);
                     s.r0 = rad;
                     s.t0 = t;
@@ -555,7 +577,12 @@ fn tick(f: &mut Fight, k: usize, dt: f64) {
         if !gone && geom::norm(rel) < rad + r && !f.balls[o].held {
             let at = f.balls[o].p;
             if f.balls[o].shield > 0.0 {
-                let data = vec![Value::Int(k as i64), fv(at[0]), fv(at[1]), Value::Str(s.kind.to_string())];
+                let data = vec![
+                    Value::Int(k as i64),
+                    fv(at[0]),
+                    fv(at[1]),
+                    Value::Str(s.kind.to_string()),
+                ];
                 f.ev("block", o as i64, data);
             } else if f.damage(k, o, s.dmg, s.kind, at, 0) {
                 f.knock(o, unit(s.v), s.knock);
@@ -566,11 +593,19 @@ fn tick(f: &mut Fight, k: usize, dt: f64) {
                     });
                 }
             }
-            f.ev("fx_stop", k as i64, vec![Value::Int(s.id), fv(s.p[0]), fv(s.p[1]), Value::Int(1)]);
+            f.ev(
+                "fx_stop",
+                k as i64,
+                vec![Value::Int(s.id), fv(s.p[0]), fv(s.p[1]), Value::Int(1)],
+            );
             return false;
         }
         if gone {
-            f.ev("fx_stop", k as i64, vec![Value::Int(s.id), fv(s.p[0]), fv(s.p[1]), Value::Int(0)]);
+            f.ev(
+                "fx_stop",
+                k as i64,
+                vec![Value::Int(s.id), fv(s.p[0]), fv(s.p[1]), Value::Int(0)],
+            );
         }
         !gone
     });
@@ -589,7 +624,12 @@ fn tick(f: &mut Fight, k: usize, dt: f64) {
                 w.hit = true;
                 let at = f.balls[o].p;
                 if f.balls[o].shield > 0.0 {
-                    let data = vec![Value::Int(k as i64), fv(at[0]), fv(at[1]), Value::Str("bass".to_string())];
+                    let data = vec![
+                        Value::Int(k as i64),
+                        fv(at[0]),
+                        fv(at[1]),
+                        Value::Str("bass".to_string()),
+                    ];
                     f.ev("block", o as i64, data);
                 } else if f.damage(k, o, w.dmg, "bass", at, 0) {
                     f.knock(o, unit(rel), w.knock);
@@ -615,7 +655,16 @@ fn tick(f: &mut Fight, k: usize, dt: f64) {
             knock: 1.5,
             hit: false,
         });
-        let data = vec![fv(m[0]), fv(m[1]), fv(th), fv(half), fv(0.25), fv(range), fv(range / speed), Value::Int(1)];
+        let data = vec![
+            fv(m[0]),
+            fv(m[1]),
+            fv(th),
+            fv(half),
+            fv(0.25),
+            fv(range),
+            fv(range / speed),
+            Value::Int(1),
+        ];
         f.ev("fx_arc", k as i64, data);
         f.ev("bass_wave", k as i64, vec![Value::Int(3 - lab.waves_left), fv(th)]);
         lab.waves_left -= 1;
@@ -756,7 +805,12 @@ fn tick(f: &mut Fight, k: usize, dt: f64) {
                     if d < 2.0 * r + 0.14 && !f.balls[o].held {
                         let mid = geom::add(f.balls[k].p, geom::scale(rel, 0.5));
                         if f.balls[o].shield > 0.0 {
-                            let data = vec![Value::Int(k as i64), fv(mid[0]), fv(mid[1]), Value::Str("ram".to_string())];
+                            let data = vec![
+                                Value::Int(k as i64),
+                                fv(mid[0]),
+                                fv(mid[1]),
+                                Value::Str("ram".to_string()),
+                            ];
                             f.ev("block", o as i64, data);
                         } else if f.damage(k, o, 3.0, "ram", mid, 0) {
                             f.knock(o, geom::add(q.dir, unit(rel)), 1.9);
@@ -1098,7 +1152,11 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
     if holding && has(f, "TS2") {
         // the bouncer carries what it holds to the nearest rope
         let me = v.me;
-        let d = if me[0].abs() > me[1].abs() { [me[0].signum(), 0.0] } else { [0.0, me[1].signum()] };
+        let d = if me[0].abs() > me[1].abs() {
+            [me[0].signum(), 0.0]
+        } else {
+            [0.0, me[1].signum()]
+        };
         return Some(go(d, 1.7, true));
     }
     if t < lab.wall {
@@ -1111,7 +1169,11 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
         let at = geom::add(pen.c, geom::scale(from, pen.r + 2.0 * r + 0.45));
         let to = geom::sub(at, v.me);
         let d = geom::norm(to);
-        return Some(if d > 0.15 { go(to, (d * 2.5).min(1.6), true) } else { stand(v, 0.0) });
+        return Some(if d > 0.15 {
+            go(to, (d * 2.5).min(1.6), true)
+        } else {
+            stand(v, 0.0)
+        });
     }
     if inhaling && t < lab.hoover && v.dist > 2.0 * r + 0.5 {
         // its own breath drags it across the floor
@@ -1143,7 +1205,11 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
     if has(f, "TS1") {
         // the vacuum cleaner breathes with its feet: in before the oom, planted while it sucks, out after the pah
         let w = if holding {
-            go(geom::scale(v.me, -1.0), if geom::norm(v.me) > 0.4 { 0.9 } else { 0.0 }, true)
+            go(
+                geom::scale(v.me, -1.0),
+                if geom::norm(v.me) > 0.4 { 0.9 } else { 0.0 },
+                true,
+            )
         } else if inhaling {
             blocks::approach(v, 2.0 * r + 0.1, 0.45)
         } else if ph >= every - 1.4 || ph < 0.05 {
@@ -1154,7 +1220,11 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
         } else {
             blocks::back_off(v, 2.0 * r + reach + 0.4)
         };
-        return Some(if inhaling || holding { w } else { blocks::dodge(f, k, v, w) });
+        return Some(if inhaling || holding {
+            w
+        } else {
+            blocks::dodge(f, k, v, w)
+        });
     }
     if has(f, "TS2") {
         // the bouncer: between the enemy and the middle, walking it to the ropes

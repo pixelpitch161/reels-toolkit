@@ -341,7 +341,17 @@ impl TubaSound {
             let kind = e.kind.as_str();
             let mine = matches!(
                 kind,
-                "gust" | "puff" | "clang" | "stomp" | "flop" | "fx_hop" | "bass_note" | "bass_wave" | "fx_pen" | "hit" | "dash"
+                "gust"
+                    | "puff"
+                    | "clang"
+                    | "stomp"
+                    | "flop"
+                    | "fx_hop"
+                    | "bass_note"
+                    | "bass_wave"
+                    | "fx_pen"
+                    | "hit"
+                    | "dash"
             ) && event_is(H, e, 2, k)?;
             if !mine {
                 continue;

@@ -121,7 +121,9 @@ impl TubaLook {
 
     /// The hop lifts the ball; the landing squashes it.
     pub(super) fn lab_state(&self, p: &PictureCtx, st: &mut BallState, t: f64) {
-        let Some((u, h, flop, after)) = self.lab_hop(p, t) else { return };
+        let Some((u, h, flop, after)) = self.lab_hop(p, t) else {
+            return;
+        };
         if (0.0..1.0).contains(&u) {
             st.lift += if flop {
                 // up fast, hang over its shadow, and down like a stone
@@ -210,7 +212,20 @@ impl TubaLook {
                         let r = r0 + (r1 - r0) * u;
                         floor::sector(ic, c, Family::Brass, x, z, r, 1.0 - u * u, c.t, tint, 1.7, ang, half);
                         if r > 0.7 {
-                            floor::sector(ic, c, Family::Quake, x, z, r - 0.55, 0.8 * (1.0 - u), c.t, tint, 0.9, ang, half);
+                            floor::sector(
+                                ic,
+                                c,
+                                Family::Quake,
+                                x,
+                                z,
+                                r - 0.55,
+                                0.8 * (1.0 - u),
+                                c.t,
+                                tint,
+                                0.9,
+                                ang,
+                                half,
+                            );
                         }
                     } else {
                         // a gust: puffs of air, three deep
@@ -218,7 +233,20 @@ impl TubaLook {
                             let w = u - lag;
                             if w > 0.0 {
                                 let r = r0 + (r1 - r0) * bold::ease_out(w);
-                                floor::sector(ic, c, Family::Air, x, z, r, 1.0 - w, c.t, [1.1, 1.1, 1.25], kk, ang, half);
+                                floor::sector(
+                                    ic,
+                                    c,
+                                    Family::Air,
+                                    x,
+                                    z,
+                                    r,
+                                    1.0 - w,
+                                    c.t,
+                                    [1.1, 1.1, 1.25],
+                                    kk,
+                                    ang,
+                                    half,
+                                );
                             }
                         }
                     }
@@ -230,7 +258,16 @@ impl TubaLook {
                         let at = c.fs[k].p;
                         let r = e.f(8);
                         floor::shade(ic, c, at[0], at[1], r * (0.55 + 0.4 * u), 0.5);
-                        floor::ring(ic, c, at[0], at[1], r, 0.05, tint, 0.5 + 0.4 * dmath::sin(c.t * 14.0).abs());
+                        floor::ring(
+                            ic,
+                            c,
+                            at[0],
+                            at[1],
+                            r,
+                            0.05,
+                            tint,
+                            0.5 + 0.4 * dmath::sin(c.t * 14.0).abs(),
+                        );
                     }
                 }
                 _ => {}
@@ -272,7 +309,10 @@ impl TubaLook {
                 // they shoot up out of the floor one after another round the ring, and tip outward when it ends
                 let up = bold::ease_out((age - 0.012 * j as f64) / PEN_UP);
                 let (tip, gone) = end.map_or((0.0, 0.0), |d| {
-                    (bold::ease_in(d / (PEN_DOWN * 0.6)), ((d - PEN_DOWN * 0.6) / (PEN_DOWN * 0.4)).clamp(0.0, 1.0))
+                    (
+                        bold::ease_in(d / (PEN_DOWN * 0.6)),
+                        ((d - PEN_DOWN * 0.6) / (PEN_DOWN * 0.4)).clamp(0.0, 1.0),
+                    )
                 });
                 let tip = tip.max(door);
                 let h = PEN_H * up * (1.0 - gone) * (1.0 - 0.75 * door);
@@ -370,7 +410,16 @@ impl TubaLook {
                             let v = u / 0.35;
                             let out = bold::ease_out(v);
                             let k_ = if big { 1.6 } else { 1.0 };
-                            px::star(img, c, k_ * (14.0 + 34.0 * out), k_ * (5.0 + 10.0 * out), 8, 0.2, bold::WHITE, 1.0 - v);
+                            px::star(
+                                img,
+                                c,
+                                k_ * (14.0 + 34.0 * out),
+                                k_ * (5.0 + 10.0 * out),
+                                8,
+                                0.2,
+                                bold::WHITE,
+                                1.0 - v,
+                            );
                         }
                     }
                     if big && age < 2.0 * beat {
@@ -379,7 +428,10 @@ impl TubaLook {
                             let fade = (1.0 - age / (2.0 * beat)).clamp(0.0, 1.0).sqrt();
                             for j in 0..3 {
                                 let a = t * 6.0 + dmath::TAU * f64::from(j) / 3.0;
-                                let c = (d.s.0 + dmath::cos(a) * d.rp * 0.9, d.s.1 - d.rp * 1.25 + dmath::sin(a) * d.rp * 0.25);
+                                let c = (
+                                    d.s.0 + dmath::cos(a) * d.rp * 0.9,
+                                    d.s.1 - d.rp * 1.25 + dmath::sin(a) * d.rp * 0.25,
+                                );
                                 px::star(img, c, 7.0, 3.0, 5, a, bold::GOLD, fade);
                             }
                         }
@@ -389,14 +441,30 @@ impl TubaLook {
                     let u = age / 0.25;
                     let c = bold::at(cam, e.f(3), e.f(4), R);
                     let out = bold::ease_out(u);
-                    px::star(img, c, 10.0 + 26.0 * out, 4.0 + 8.0 * out, 6, u * 0.5, bold::GOLD, 1.0 - u);
+                    px::star(
+                        img,
+                        c,
+                        10.0 + 26.0 * out,
+                        4.0 + 8.0 * out,
+                        6,
+                        u * 0.5,
+                        bold::GOLD,
+                        1.0 - u,
+                    );
                     px::ring(img, c, 12.0 + 40.0 * out, 2.5 * (1.0 - u) + 0.5, bold::WHITE, 1.0 - u);
                 }
                 "fx_stop" if age < 0.28 => {
                     let u = age / 0.28;
                     let c = bold::at(cam, e.f(4), e.f(5), R);
                     if e.i(6) == 1 {
-                        px::ring(img, c, 10.0 + 44.0 * bold::ease_out(u), 3.0 * (1.0 - u) + 0.5, bold::WHITE, 1.0 - u);
+                        px::ring(
+                            img,
+                            c,
+                            10.0 + 44.0 * bold::ease_out(u),
+                            3.0 * (1.0 - u) + 0.5,
+                            bold::WHITE,
+                            1.0 - u,
+                        );
                         px::chips(img, c, age, 0.28, 9, 46.0, seed, col);
                     } else {
                         px::ring(img, c, 6.0 + 16.0 * u, 1.5, bold::WHITE, 0.6 * (1.0 - u));
@@ -421,7 +489,14 @@ impl TubaLook {
                     let m = super::mouth_of(st.p, st.th);
                     let u = age / 0.3;
                     let c = bold::at(cam, m[0], m[1], R);
-                    px::ink_ring(img, c, 9.0 + 22.0 * bold::ease_out(u), 3.0 * (1.0 - u) + 0.8, BRASS_HI, 1.0 - u);
+                    px::ink_ring(
+                        img,
+                        c,
+                        9.0 + 22.0 * bold::ease_out(u),
+                        3.0 * (1.0 - u) + 0.8,
+                        BRASS_HI,
+                        1.0 - u,
+                    );
                 }
                 _ => {}
             }

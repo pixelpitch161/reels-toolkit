@@ -17,9 +17,9 @@ pub mod blocks;
 pub mod pacing;
 pub mod starter;
 pub mod tells;
-pub mod tuba;
 #[cfg(test)]
 mod tests;
+pub mod tuba;
 
 use bf_core::dmath;
 

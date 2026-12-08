@@ -67,10 +67,11 @@ pub fn run(a: &Args, _ctx: &Ctx) -> Done {
         kos += usize::from(rec.t_ko.is_some());
         wins += usize::from(rec.winner == Some(0));
         for e in &rec.events {
-            if let Some(show) = &a.show {
-                if seed == 1 && show.split(',').any(|k| k == e.kind) {
-                    say(&format!("{:7.3} {} {:?}", e.t - t_fight, e.kind, e.fields));
-                }
+            if let Some(show) = &a.show
+                && seed == 1
+                && show.split(',').any(|k| k == e.kind)
+            {
+                say(&format!("{:7.3} {} {:?}", e.t - t_fight, e.kind, e.fields));
             }
             let mine = matches!(e.fields.first(), Some(Value::Int(0)));
             if e.kind == "hit" {
@@ -109,7 +110,10 @@ pub fn run(a: &Args, _ctx: &Ctx) -> Done {
         total / n,
         taken / n
     ));
-    let ev: Vec<String> = events.iter().map(|(k, c)| format!("{k} {:.1}", *c as f64 / n)).collect();
+    let ev: Vec<String> = events
+        .iter()
+        .map(|(k, c)| format!("{k} {:.1}", *c as f64 / n))
+        .collect();
     say(&format!("  events a fight: {}", ev.join(", ")));
     let hs: Vec<String> = hits
         .iter()
@@ -157,6 +161,11 @@ pub fn events(a: &EventsArgs, _ctx: &Ctx) -> Done {
         }
     }
     let all: Vec<String> = counts.iter().map(|(k, n)| format!("{k} {n}")).collect();
-    say(&format!("K.O. {:?}, winner {:?}; {}", rec.t_ko, rec.winner, all.join(", ")));
+    say(&format!(
+        "K.O. {:?}, winner {:?}; {}",
+        rec.t_ko,
+        rec.winner,
+        all.join(", ")
+    ));
     Ok(())
 }

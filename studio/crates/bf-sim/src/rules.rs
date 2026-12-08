@@ -497,7 +497,10 @@ impl Rules {
             put("forms", Value::List(vec![Value::Int(a), Value::Int(b)]));
         }
         if !self.lab.is_empty() {
-            put("lab", Value::List(self.lab.iter().map(|c| Value::Str(c.clone())).collect()));
+            put(
+                "lab",
+                Value::List(self.lab.iter().map(|c| Value::Str(c.clone())).collect()),
+            );
         }
         m
     }
