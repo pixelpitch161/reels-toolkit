@@ -403,6 +403,8 @@ pub fn describe_as(r#gen: Gen, draft: &Draft, rematch: bool) -> Event {
                 .pair_rules
                 .iter()
                 .filter(|(_, on)| **on != bf_core::event::Value::Bool(false))
+                // the fight rework's switches say how the fight is fought, they are not rules of this match-up
+                .filter(|(key, _)| !matches!(key.as_str(), "rework" | "forms" | "lab"))
                 .map(|(key, _)| bf_content::pair_rule_text(key).map_or_else(|| key.clone(), str::to_string))
                 .collect(),
             captions: convert::caption_texts(&bf_content::draft_captions(left, right)),
