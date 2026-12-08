@@ -6,6 +6,8 @@
 //! - [`rules`]: the rules of a fight (`class Rules`).
 //! - [`geom`]: plane geometry with numpy's order of operations (the helpers above `class Ball`).
 //! - [`ball`]: one fighter in the ring (`class Ball`).
+//! - [`brain`]: the fight rework's ground rules (Studio only, behind `rules.rework`): footwork, the fighters' brains,
+//!   the pacing rules and tells.
 //! - [`fight`]: the fight's core (`class Fight`: the launch, events, damage, knockback, motion, levels).
 //! - [`schedule`]: the order of a step (`Fight.run`), the one place that calls the weapon kinds and abilities.
 //! - [`kinds`]: the weapon kinds, one module each (`striker`: the FLUTE's baskets and cobras, and the swat rule;
@@ -20,6 +22,7 @@
 
 pub mod abilities;
 pub mod ball;
+pub mod brain;
 pub mod fight;
 pub mod geom;
 pub mod kinds;

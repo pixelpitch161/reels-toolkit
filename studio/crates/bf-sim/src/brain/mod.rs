@@ -1,0 +1,280 @@
+//! The fight rework's ground rules (Studio only, 2026-12-08; `fight.py` has none of this): footwork, the fighters'
+//! brains, the pacing rules and tells. Design: `docs/studio/2026-12-08-fight-rework-ground-rules-design.md`.
+//!
+//! Everything here is behind `rules.rework`. Without it [`State::on`] is false, every entry point returns at once,
+//! and the engine takes the code path it took before this module existed.
+//!
+//! - this module: a fighter's body and mind, and footwork ([`drive`]): the ball's real velocity eases toward what
+//!   its brain wants, within its body's limits;
+//! - [`blocks`]: the kit of moves a brain is made of;
+//! - [`pacing`]: exchanges, follow-ups, heat, dead air, heavy knocks, rope slams and the specials' set-up;
+//! - [`tells`]: what a fighter announces before it attacks, which the picture draws and the enemy's brain reads;
+//! - [`starter`]: the starter brain of every fighter (form 1).
+//!
+//! Determinism: only the fight's own state, its generator and `bf_core::dmath` are used.
+
+pub mod blocks;
+pub mod pacing;
+pub mod starter;
+pub mod tells;
+#[cfg(test)]
+mod tests;
+
+use bf_core::dmath;
+
+use crate::fight::{Fight, radius};
+use crate::geom::{self, V2};
+use crate::rules::Rules;
+
+/// A knockback boost above this leaves a fighter no control: it flies along the knock until the boost has decayed
+/// below it.
+pub const STAGGER: f64 = 0.45;
+/// The slowest a steered ball goes, as a multiple of the shared speed: never zero, so its heading survives (the
+/// weapon kinds read a ball's velocity for its direction).
+pub const MIN_PACE: f64 = 0.02;
+/// How near the enemy's body (in ring units, between the two surfaces) a steered ball stops pressing toward it.
+const BODY_GAP: f64 = 0.08;
+/// How near a rope (in ring units) a steered ball starts to turn its course along it.
+const ROPE_MARGIN: f64 = 0.6;
+
+/// A fighter's body: what its footwork can do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Body {
+    /// Top speed, as a multiple of the brain's wanted pace.
+    pub speed: f64,
+    /// How fast the pace changes, as a multiple of the move's own rate.
+    pub accel: f64,
+    /// How fast it turns, as a multiple of the move's own rate.
+    pub turn: f64,
+    /// Its weight in a bump between the two balls.
+    pub weight: f64,
+}
+
+/// What a brain wants for this step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Want {
+    /// The direction to go (a unit vector).
+    pub dir: V2,
+    /// The pace, as a multiple of the shared speed `V`.
+    pub pace: f64,
+    /// The turn rate, in degrees per second.
+    pub turn: f64,
+    /// How fast the pace may change, per second.
+    pub accel: f64,
+    /// Whether the fighter keeps off the ropes (false: it means to use them, and bounces).
+    pub ropes: bool,
+}
+
+/// One fighter's mind: its starter row and what its moves remember.
+#[derive(Clone, Debug)]
+pub struct Mind {
+    /// Its starter row (body, plan and numbers).
+    pub row: starter::Starter,
+    /// Its pace now, as a multiple of the shared speed.
+    pub pace: f64,
+    /// Which hand it strafes to: 1.0 or -1.0.
+    pub side: f64,
+    /// When it last changed hands.
+    pub t_flip: f64,
+    /// Whether a hunter has started to close for its coming strike.
+    pub closing: bool,
+    /// A charge's phase: 0 none, 1 winding up, 2 dashing.
+    pub mode: u8,
+    /// A dash's direction.
+    pub dir: V2,
+    /// The charge cycle it last started.
+    pub cycle: i64,
+    /// A charge forced by dead air: when it started (`None`: none).
+    pub forced: Option<f64>,
+    /// When it last announced a dodge.
+    pub t_dodge: f64,
+    /// When the danger it is in was first noticed (`None`: no danger).
+    pub danger_since: Option<f64>,
+    /// Whether it misread that danger (it then stays in it).
+    pub danger_missed: bool,
+    /// Whether the last step was steered (so the ropes stop it instead of bouncing it).
+    pub keeps_off_ropes: bool,
+    /// Whether it reads the enemy's tells and steps out (every fighter; of the TARGET DUMMY only its dodging
+    /// behaviour).
+    pub dodges: bool,
+    /// A strafer's burst: until when, and its pace.
+    pub jink: (f64, f64),
+}
+
+impl Mind {
+    fn new(row: starter::Starter, side: f64) -> Mind {
+        Mind {
+            row,
+            pace: 1.0,
+            side,
+            t_flip: f64::NEG_INFINITY,
+            closing: false,
+            mode: 0,
+            dir: [0.0, 0.0],
+            cycle: i64::MIN,
+            forced: None,
+            t_dodge: f64::NEG_INFINITY,
+            danger_since: None,
+            danger_missed: false,
+            keeps_off_ropes: false,
+            dodges: row.name != starter::DUMMY || row.plan == starter::Plan::Dodge,
+            jink: (f64::NEG_INFINITY, 1.0),
+        }
+    }
+}
+
+/// The rework's state of a fight.
+#[derive(Clone, Debug)]
+pub struct State {
+    /// Whether the ground rules are on (`rules.rework`).
+    pub on: bool,
+    /// The two minds, left corner first.
+    pub minds: [Mind; 2],
+    /// The pacing rules' state.
+    pub pacing: pacing::Pacing,
+    /// The tells in force.
+    pub tells: Vec<tells::Tell>,
+}
+
+impl State {
+    /// The state at the launch: on exactly when the rules say so, each fighter with its starter row.
+    pub fn new(rules: &Rules, names: [&str; 2]) -> State {
+        State {
+            on: rules.reworked(),
+            minds: [
+                Mind::new(starter::row_for(names[0], rules.form(0)), 1.0),
+                Mind::new(starter::row_for(names[1], rules.form(1)), -1.0),
+            ],
+            pacing: pacing::Pacing::new(),
+            tells: Vec::new(),
+        }
+    }
+}
+
+/// `v / |v|`, or `v` itself when it has no length.
+pub(crate) fn unit(v: V2) -> V2 {
+    let n = geom::norm(v);
+    if n > 1e-12 { geom::div(v, n) } else { v }
+}
+
+/// `v` turned a quarter turn to the left.
+pub(crate) fn perp(v: V2) -> V2 {
+    [-v[1], v[0]]
+}
+
+/// `x` held between `lo` and `hi`.
+pub(crate) fn clamp(x: f64, lo: f64, hi: f64) -> f64 {
+    if x < lo {
+        lo
+    } else if x > hi {
+        hi
+    } else {
+        x
+    }
+}
+
+/// How far enemy `o` will have moved `secs` from now, as seen from `from` (the rework's aim, GL6). A fighter flying
+/// from a knock keeps its line. One in control of its footwork is steering: what it does across the line of sight
+/// is taken as circling (it keeps its arc at its distance), and what it does along it as closing or opening that
+/// keeps half its speed.
+pub fn lead(f: &Fight, from: V2, o: usize, secs: f64) -> V2 {
+    let b = &f.balls[o];
+    if !in_control(f, o) {
+        return geom::scale(b.v, secs);
+    }
+    let r = geom::sub(b.p, from);
+    let d = geom::norm(r);
+    if d < 0.3 {
+        return geom::scale(b.v, secs);
+    }
+    let u = geom::div(r, d);
+    let along = geom::dot(b.v, u);
+    let across = geom::dot(b.v, perp(u));
+    let ang = across * secs / d;
+    let (c, s) = (dmath::cos(ang), dmath::sin(ang));
+    let d1 = (d + along * secs * 0.5).max(0.3);
+    let to = geom::add(from, geom::scale([c * u[0] - s * u[1], s * u[0] + c * u[1]], d1));
+    geom::sub(to, b.p)
+}
+
+/// Whether fighter `k` has control of its footwork now: the rework is on, its plan steers, no other step drives
+/// it, and it is not staggered.
+pub fn in_control(f: &Fight, k: usize) -> bool {
+    let b = &f.balls[k];
+    // a weapon that speeds its fighter up is flying it (THE EMBRACE's rush, BAGPIPES' flight): hands off
+    let flown = b.vmul.is_some_and(|m| m > 1.0);
+    f.brain.on && f.brain.minds[k].row.plan.steers() && !b.hopper && !b.walker && !flown && b.boost <= STAGGER
+}
+
+/// Footwork for ball `k` this step. `s` is the speed the engine would move it at (the shared speed with its
+/// knockback boost, slows and speed factors). `None`: the engine moves the ball as it always has (the rework is
+/// off, the fighter's weapon moves it, or it is staggered and flies). `Some(speed)`: the ball's heading has been
+/// turned toward what its brain wants, and it moves at `speed`.
+pub fn drive(f: &mut Fight, k: usize, dt: f64, s: f64) -> Option<f64> {
+    if !f.brain.on {
+        return None;
+    }
+    let t = f.t;
+    f.brain.tells.retain(|tell| t <= tell.t_hit + 0.05);
+    f.brain.minds[k].keeps_off_ropes = false;
+    if !in_control(f, k) {
+        // flying from a knock (or driven by its weapon): the pace it lands with is the shared speed
+        f.brain.minds[k].pace = 1.0;
+        return None;
+    }
+    let mut w = starter::want(f, k);
+    let body = f.brain.minds[k].row.body();
+    w.pace *= body.speed * pacing::heat(f, k);
+    let me = f.balls[k].p;
+    let lim = f.rules.a - radius(f, k);
+    if w.ropes {
+        // the ropes: slide along them instead of flying into them
+        let mut d = w.dir;
+        for ax in 0..2 {
+            let room = lim - me[ax].abs();
+            if room < ROPE_MARGIN && d[ax] * me[ax] > 0.0 {
+                d[ax] *= clamp(room / ROPE_MARGIN, 0.0, 1.0);
+            }
+        }
+        if geom::norm(d) < 0.15 {
+            // a dead end (a corner): cut back toward the middle
+            d = geom::scale(me, -1.0);
+        }
+        w.dir = unit(d);
+    }
+    // the enemy's body: go round it, not through it (a ball that kept pushing would clash on every step)
+    let to_foe = geom::sub(f.balls[1 - k].p, me);
+    let gap = geom::norm(to_foe) - radius(f, 0) - radius(f, 1);
+    if gap < BODY_GAP {
+        let u = unit(to_foe);
+        let into = geom::dot(w.dir, u);
+        if into > 0.0 {
+            let slide = geom::sub(w.dir, geom::scale(u, into));
+            w.dir = if geom::norm(slide) > 0.1 {
+                unit(slide)
+            } else {
+                geom::scale(perp(u), f.brain.minds[k].side)
+            };
+        }
+    }
+    let v_shared = f.rules.v;
+    let boost = f.balls[k].boost;
+    let ball = &mut f.balls[k];
+    let have = dmath::atan2(ball.v[1], ball.v[0]);
+    let want = dmath::atan2(w.dir[1], w.dir[0]);
+    let d = geom::wrap(want - have);
+    let step = geom::radians(w.turn * body.turn) * dt;
+    let turn = clamp(d, -step, step);
+    let (c, sn) = (dmath::cos(turn), dmath::sin(turn));
+    ball.v = [c * ball.v[0] - sn * ball.v[1], sn * ball.v[0] + c * ball.v[1]];
+    let mind = &mut f.brain.minds[k];
+    let da = w.accel * body.accel * dt;
+    mind.pace += clamp(w.pace - mind.pace, -da, da);
+    if mind.pace < MIN_PACE {
+        mind.pace = MIN_PACE;
+    }
+    mind.keeps_off_ropes = w.ropes;
+    // the slows and speed factors the engine applied to `s`
+    let factor = s / (v_shared * (1.0 + boost));
+    Some(v_shared * (mind.pace + boost) * factor)
+}

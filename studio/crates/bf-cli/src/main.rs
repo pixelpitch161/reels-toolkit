@@ -32,10 +32,12 @@ mod cmd {
     pub mod hash;
     pub mod levels;
     pub mod moves;
+    pub mod pairs;
     pub mod render;
     pub mod search;
     pub mod sim;
     pub mod sound;
+    pub mod specials;
     pub mod story;
 }
 
@@ -87,6 +89,10 @@ enum Command {
     Moves(cmd::moves::Args),
     /// Measure how fast this PC fights, draws and sounds a video (milestone 1's measurements).
     Bench(cmd::bench::Args),
+    /// Fight the fighters against each other and print how their fights go (a dev tool of the fight rework).
+    Pairs(cmd::pairs::Args),
+    /// Listen to every fighter's special moves and list the silent ones (dev).
+    Specials(cmd::specials::Args),
 }
 
 /// Why a command did not succeed: one sentence for stderr, exit code 1.
@@ -195,6 +201,8 @@ fn run() -> Done {
         Command::Hash(a) => cmd::hash::run(&a, &ctx),
         Command::Moves(a) => cmd::moves::run(&a, &ctx),
         Command::Bench(a) => cmd::bench::run(&a, &ctx),
+        Command::Pairs(a) => cmd::pairs::run(&a, &ctx),
+        Command::Specials(a) => cmd::specials::run(&a, &ctx),
     }
 }
 

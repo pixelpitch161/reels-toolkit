@@ -434,6 +434,17 @@ impl FightFile {
         harmony::chords_for(&m.chords_intro, &m.chord_loop, &m.chords_tail, n_bars)
     }
 
+    /// Whether the fight runs under the fight rework's ground rules: `rework = 1` in its pair rules.
+    pub fn reworked(&self) -> bool {
+        matches!(self.pair_rules.get("rework"), Some(Value::Int(1)))
+    }
+
+    /// What every hit-point figure a person sees is multiplied by: 10 for a rework fight (1000 HP, the engine
+    /// keeps its own units), else 1.
+    pub fn hp_shown(&self) -> f64 {
+        if self.reworked() { 10.0 } else { 1.0 }
+    }
+
     /// Whether the fight is drawn with the `bold` effects ([`EFFECTS`]).
     pub fn bold(&self) -> bool {
         self.picture.effects == EFFECTS[1]

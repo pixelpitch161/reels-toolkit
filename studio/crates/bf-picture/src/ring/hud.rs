@@ -388,7 +388,7 @@ impl PictureCtx {
                 }
                 let hp = self.hp_at(d.k, t);
                 // txt = str(int(math.ceil(hp - 1e-6)))
-                let txt = format!("{}", np::f64_to_i64((hp - 1e-6).ceil()));
+                let txt = format!("{}", np::f64_to_i64((hp * self.hp_x - 1e-6).ceil()));
                 let w_ = txt.chars().count() as i32 * ADV - 1;
                 let x = round_i32(d.s.0 - f64::from(w_) / 2.0);
                 let y = round_i32(d.s.1 + d.rp - 10.0);
@@ -447,7 +447,10 @@ impl PictureCtx {
                 &hud[0],
                 &hud[1],
                 Some([&rows[0], &rows[1]]),
-                &HudOptions::default(),
+                &HudOptions {
+                    hp_x: self.hp_x,
+                    ..HudOptions::default()
+                },
             );
             // (bold hit effects) the bar's crack, the loser's bar breaking up and the hit side's jolt
             self.bold_hits_hud(img, &drawn, t);

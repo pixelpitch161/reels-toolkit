@@ -135,6 +135,8 @@ pub struct HudOptions {
     pub bar_h: i32,
     /// `center` (`VS`): the text between the bars; empty for none (the bars then nearly meet).
     pub center: String,
+    /// What the HP numbers are multiplied by (1; 10 in a fight of the rework, whose fighters show 1000 HP).
+    pub hp_x: f64,
 }
 
 impl Default for HudOptions {
@@ -147,6 +149,7 @@ impl Default for HudOptions {
             ink: INK,
             bar_h: 6,
             center: "VS".to_string(),
+            hp_x: 1.0,
         }
     }
 }
@@ -578,7 +581,10 @@ pub fn fight_hud(
         let (num, num_col) = if f.ko {
             ("K.O.".to_string(), [255, 120, 96])
         } else {
-            (np::f64_to_i64((hp - 1e-6).ceil()).to_string(), [255, 240, 214])
+            (
+                np::f64_to_i64((hp * opts.hp_x - 1e-6).ceil()).to_string(),
+                [255, 240, 214],
+            )
         };
         let nw = chars(&num) * ADV - 1;
         let outline = Some(font::OUTLINE);

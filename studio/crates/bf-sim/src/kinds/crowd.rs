@@ -284,7 +284,12 @@ fn launch_throw(f: &mut Fight, pending: &Pending) {
     // tgt = O.p + O.v * fl * w.get('lead', 0.7) + self.rng.uniform(-1, 1, 2) * w.get('scatter', 0.0)
     let mut draws = [0.0; 2];
     f.rng.fill_uniform(-1.0, 1.0, &mut draws);
-    let ahead = geom::scale(geom::scale(o_v, fl), w.lead);
+    let ahead = if f.brain.on {
+        // the rework: an enemy that steers is led along its curve
+        crate::brain::lead(f, f.balls[k].p, 1 - k, fl * w.lead)
+    } else {
+        geom::scale(geom::scale(o_v, fl), w.lead)
+    };
     let tgt = geom::add(geom::add(o_p, ahead), geom::scale(draws, w.scatter));
     // tgt = np.clip(tgt, -lim, lim)
     let mut tgt = [geom::np_clip(tgt[0], -lim, lim), geom::np_clip(tgt[1], -lim, lim)];

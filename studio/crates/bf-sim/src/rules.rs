@@ -117,6 +117,15 @@ pub struct Rules {
     /// `roll_start8` (absent: 0, `int(getattr(self.R, 'roll_start8', 0))`, 5192): the 8th of the video the roll's
     /// first row belongs to, `8 * LOOP_START` (`kit/story.py` 35).
     pub roll_start8: Option<i64>,
+    /// `rework` (absent: today's fight): the fight rework's ground rules (Studio only, 2026-12-08; no `fight.py`
+    /// counterpart). `Some(1)` turns on footwork, the fighters' brains, the pacing rules and tells
+    /// ([`crate::brain`]). Listed in a recording's `rules` exactly when set, so a fight made before the rework
+    /// replays as it was.
+    pub rework: Option<i64>,
+    /// `forms` (absent: 1 each under `rework`): which form of each fighter fights, left corner first. 1 is the
+    /// fighter's starter brain with today's attacks; 2 and up are its reworked selves, as they ship. Only with
+    /// `rework`.
+    pub forms: Option<[i64; 2]>,
 }
 
 impl Rules {
@@ -148,6 +157,22 @@ impl Rules {
             swallow_rollers: None,
             roll_rows: None,
             roll_start8: None,
+            rework: None,
+            forms: None,
+        }
+    }
+
+    /// Whether the fight rework's ground rules are on (`rework = 1`).
+    pub fn reworked(&self) -> bool {
+        self.rework == Some(1)
+    }
+
+    /// Fighter `k`'s form: 0 without `rework` (today's fighter), else its entry in `forms` (1 when absent).
+    pub fn form(&self, k: usize) -> i64 {
+        if self.reworked() {
+            self.forms.map_or(1, |f| f[k])
+        } else {
+            0
         }
     }
 
@@ -223,8 +248,28 @@ impl Rules {
                         _ => return Err(SimError::new(&field, "must be a whole number")),
                     }
                 }
+                "rework" => {
+                    next.rework = match value {
+                        Value::Null => None,
+                        Value::Int(1) => Some(1),
+                        _ => return Err(SimError::new(&field, "must be 1 (the only ground rules there are)")),
+                    }
+                }
+                "forms" => {
+                    next.forms = match value {
+                        Value::Null => None,
+                        Value::List(l) => match l.as_slice() {
+                            [Value::Int(a), Value::Int(b)] if *a >= 1 && *b >= 1 => Some([*a, *b]),
+                            _ => return Err(SimError::new(&field, "must be two whole numbers, 1 or more")),
+                        },
+                        _ => return Err(SimError::new(&field, "must be two whole numbers, 1 or more")),
+                    }
+                }
                 _ => return Err(SimError::new(&field, "the engine has no rule of this name")),
             }
+        }
+        if next.forms.is_some() && !next.reworked() {
+            return Err(SimError::new("rules.forms", "only with rework = 1"));
         }
         next.check()?;
         *self = next;
@@ -424,6 +469,12 @@ impl Rules {
         if let Some(n) = self.roll_start8 {
             put("roll_start8", Value::Int(n));
         }
+        if let Some(n) = self.rework {
+            put("rework", Value::Int(n));
+        }
+        if let Some([a, b]) = self.forms {
+            put("forms", Value::List(vec![Value::Int(a), Value::Int(b)]));
+        }
         m
     }
 }
@@ -515,6 +566,44 @@ mod tests {
         assert_eq!((r.dmg_side, r.swat_cobras), (None, None));
         assert_eq!(r.steps_per_frame(), 4);
         assert_eq!(r.check(), Ok(()));
+    }
+
+    #[test]
+    fn rework_is_read_checked_and_listed() {
+        let set = |pairs: &[(&str, Value)]| {
+            let mut r = Rules::new(120.0, 2.0);
+            let map: BTreeMap<String, Value> = pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+            r.apply(&map).map(|()| r)
+        };
+        let two = |a: i64, b: i64| Value::List(vec![Value::Int(a), Value::Int(b)]);
+        let plain = Rules::new(120.0, 2.0);
+        assert!(!plain.reworked());
+        assert_eq!((plain.form(0), plain.form(1)), (0, 0));
+        assert!(!plain.to_values().contains_key("rework") && !plain.to_values().contains_key("forms"));
+
+        let on = set(&[("rework", Value::Int(1))]).unwrap();
+        assert!(on.reworked());
+        assert_eq!((on.form(0), on.form(1)), (1, 1));
+        assert_eq!(on.to_values().get("rework"), Some(&Value::Int(1)));
+        assert!(!on.to_values().contains_key("forms"));
+
+        let forms = set(&[("rework", Value::Int(1)), ("forms", two(2, 1))]).unwrap();
+        assert_eq!((forms.form(0), forms.form(1)), (2, 1));
+        assert_eq!(forms.to_values().get("forms"), Some(&two(2, 1)));
+        // what a recording lists comes back the same
+        let mut again = Rules::new(1.0, 0.0);
+        again.apply(&forms.to_values()).unwrap();
+        assert_eq!(again.to_values(), forms.to_values());
+
+        for (pairs, field) in [
+            (vec![("rework", Value::Int(2))], "rules.rework"),
+            (vec![("rework", Value::Float(1.0))], "rules.rework"),
+            (vec![("forms", two(1, 1))], "rules.forms"),
+            (vec![("rework", Value::Int(1)), ("forms", two(0, 1))], "rules.forms"),
+            (vec![("rework", Value::Int(1)), ("forms", Value::Int(1))], "rules.forms"),
+        ] {
+            assert_eq!(set(&pairs).unwrap_err().field, field, "{pairs:?}");
+        }
     }
 
     /// Every reference recording's `rules` (the episode's, the scenario overrides, the swapped handicap) applies,

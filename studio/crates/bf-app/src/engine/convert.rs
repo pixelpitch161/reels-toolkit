@@ -9,6 +9,7 @@
 //! (its last text is empty), and an opened file whose `caption` holds a line break moves its second line into the
 //! Instagram tags when it is saved again (the Instagram text's first line is the caption).
 
+use bf_core::event::Value;
 use bf_core::fightfile::{Captions, FightFile, Music};
 use bf_sound::music::Style;
 
@@ -31,6 +32,12 @@ pub(crate) enum Unusable {
 /// fighters (either way round), since its lines, solos and title hits are written for them by name; else the
 /// pair's starter (`bf_content::starter`: the kit config of a kit pair, the left fighter's home config otherwise).
 pub(crate) fn base_of(draft: &Draft) -> Result<FightFile, Unusable> {
+    Ok(base_and_origin(draft)?.0)
+}
+
+/// [`base_of`], and whether that is the fight file the draft was opened from (`false`: a fight started in the
+/// app, from the pairing's starter).
+fn base_and_origin(draft: &Draft) -> Result<(FightFile, bool), Unusable> {
     let [left, right] = [draft.fighters[0].as_str(), draft.fighters[1].as_str()];
     let base = match &draft.base {
         Some(text) => Some(FightFile::parse(text).map_err(|e| unusable(&e))?),
@@ -44,12 +51,25 @@ pub(crate) fn base_of(draft: &Draft) -> Result<FightFile, Unusable> {
         a == b
     };
     match base.filter(same_pair) {
-        Some(ff) => Ok(ff),
-        None => bf_content::starter(left, right).map_err(|e| match e {
-            bf_content::ContentError::NoMusic { .. } => Unusable::NoMusic,
-            other => unusable(&other),
-        }),
+        Some(ff) => Ok((ff, true)),
+        None => bf_content::starter(left, right)
+            .map(|ff| (ff, false))
+            .map_err(|e| match e {
+                bf_content::ContentError::NoMusic { .. } => Unusable::NoMusic,
+                other => unusable(&other),
+            }),
     }
+}
+
+/// The fight rework's switch for a fight of `left` against `right` started in the app today: its ground rules on,
+/// and each fighter in its newest form (written down, so the fight replays the same after a later rework ships).
+fn rework_rules(left: &str, right: &str) -> [(String, Value); 2] {
+    use bf_sim::brain::starter::latest_form;
+    let forms = vec![Value::Int(latest_form(left)), Value::Int(latest_form(right))];
+    [
+        ("rework".to_string(), Value::Int(1)),
+        ("forms".to_string(), Value::List(forms)),
+    ]
 }
 
 /// The part each of `fighters` plays in `ff`, left then right, as the fight file writes it (the melody when it
@@ -121,7 +141,7 @@ pub(crate) fn set_music(m: &mut Music, theme: &str, chord_loop: usize) {
 /// The fight file of a draft, as [`fight_file`] makes it, keeping apart the pair that has no music.
 pub(crate) fn build(draft: &Draft) -> Result<FightFile, Unusable> {
     let [left, right] = [draft.fighters[0].as_str(), draft.fighters[1].as_str()];
-    let mut ff = base_of(draft)?;
+    let (mut ff, from_file) = base_and_origin(draft)?;
     // Every fight made in the Studio is drawn with the bold effects (the upgraded attack visuals, 2026-11-24). A
     // series episode opened from its own file (it carries its "BALLFIGHT #N" tag) keeps the look it was posted with.
     if ff.series_tag.is_none() {
@@ -131,7 +151,16 @@ pub(crate) fn build(draft: &Draft) -> Result<FightFile, Unusable> {
     ff.fighters = vec![left.to_string(), right.to_string()];
     ff.handicap = draft.handicap.to_vec();
     ff.tempo_bpm = draft.tempo_bpm();
+    // The fight rework (2026-12-08): a fight started in the app is fought under its ground rules. A fight opened
+    // from its own file keeps what it was fought under, so every fight made before the rework replays as it was.
+    let rework: Vec<(String, Value)> = if from_file {
+        let kept = |k: &str| ff.pair_rules.get(k).map(|v| (k.to_string(), v.clone()));
+        ["rework", "forms"].into_iter().filter_map(kept).collect()
+    } else {
+        rework_rules(left, right).into()
+    };
     ff.pair_rules = bf_content::pair_rules(left, right);
+    ff.pair_rules.extend(rework);
     ff.seed = draft.seed;
     set_music(&mut ff.music, &draft.theme, draft.chord_loop);
     // The parts are the file's own; the one change the app makes is who plays bass (ruling M3-R8).
@@ -496,7 +525,6 @@ fn field_name(path: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::engine::tests::starting_draft;
-    use bf_core::event::Value;
 
     const EPISODE: &str = include_str!("../../../../fights/flute_vs_trombone.toml");
 
@@ -527,6 +555,45 @@ mod tests {
         assert_eq!(title_of(&ff), "Flute vs Trombone, seed 7");
         d.seed = None;
         assert_eq!(title_of(&fight_file(&d).expect("no seed")), "Flute vs Trombone");
+    }
+
+    #[test]
+    fn a_new_fight_is_a_rework_fight_and_an_opened_one_keeps_its_rules() {
+        // started in the app: the rework's ground rules, each fighter in its newest form
+        let d = starting_draft();
+        let new = fight_file(&d).expect("a fight file");
+        assert_eq!(new.pair_rules.get("rework"), Some(&Value::Int(1)));
+        assert_eq!(
+            new.pair_rules.get("forms"),
+            Some(&Value::List(vec![Value::Int(1), Value::Int(1)]))
+        );
+        assert_eq!(new.pair_rules.get("swat_cobras"), Some(&Value::Bool(true)));
+        assert_eq!(bf_content::validate(&new), Ok(()));
+        // opened from a file made before the rework: fought as it always was
+        let mut old = new.clone();
+        old.pair_rules.remove("rework");
+        old.pair_rules.remove("forms");
+        let toml = old.to_toml();
+        let opened = fight_file(&draft_of(&old, &toml)).expect("the old fight");
+        assert!(!opened.pair_rules.contains_key("rework") && !opened.pair_rules.contains_key("forms"));
+        assert_eq!(opened.pair_rules.get("swat_cobras"), Some(&Value::Bool(true)));
+        // opened from a rework fight's file: its rules and its forms, whatever the newest forms are by then
+        let mut made = new.clone();
+        made.pair_rules
+            .insert("forms".to_string(), Value::List(vec![Value::Int(1), Value::Int(2)]));
+        let toml = made.to_toml();
+        let opened = fight_file(&draft_of(&made, &toml)).expect("the rework fight");
+        assert_eq!(opened.pair_rules.get("rework"), Some(&Value::Int(1)));
+        assert_eq!(
+            opened.pair_rules.get("forms"),
+            Some(&Value::List(vec![Value::Int(1), Value::Int(2)]))
+        );
+        // a new pairing chosen in a draft opened from an old file is a new fight
+        let mut d = draft_of(&old, &old.to_toml());
+        d.fighters = ["TRUMPET".to_string(), "CLARINET".to_string()];
+        d.bass = None;
+        let other = fight_file(&d).expect("a new pairing");
+        assert_eq!(other.pair_rules.get("rework"), Some(&Value::Int(1)));
     }
 
     #[test]

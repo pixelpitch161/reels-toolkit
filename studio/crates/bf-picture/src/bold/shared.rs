@@ -97,11 +97,18 @@ pub struct Pop {
     pub seed: u64,
 }
 
+/// How far before its move a banner looks for the move's set-up, in seconds (the rework's longest set-up).
+const SETUP_BACK: f64 = 7.0;
+
 /// A special move's name on its fighter's side banner.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Banner {
+    /// When the move starts (its `ability` event).
     pub t0: f64,
     pub t1: f64,
+    /// When the ribbon comes in: `t0`, or in a fight of the rework the moment the fighter starts to set the move
+    /// up (its `setup` event), so the name is up while it gets into place.
+    pub t_in: f64,
     pub who: usize,
     pub name: String,
     /// It is the fighter's low-HP move: the banner is bigger and the ring dims round the fighter (S7).
@@ -245,9 +252,22 @@ impl Shared {
             for c in caps {
                 let name = c.lines.first().cloned().unwrap_or_default();
                 let low = name == p.abil.names[who][2];
+                let t_in = p
+                    .rec
+                    .events
+                    .iter()
+                    .rev()
+                    .find(|e| {
+                        e.kind == "setup"
+                            && e.who() == Some(who)
+                            && e.s(3) == name
+                            && (c.t0 - SETUP_BACK..=c.t0).contains(&e.t)
+                    })
+                    .map_or(c.t0, |e| e.t);
                 s.banners.push(Banner {
                     t0: c.t0,
                     t1: c.t1,
+                    t_in,
                     who,
                     name,
                     low,
@@ -373,6 +393,9 @@ impl PictureCtx {
         let g = &self.show.grid;
         let in_fight = g.t_fight <= t && t < self.t_hs;
         let sh = &self.bold_fx;
+        if in_fight && self.rework {
+            self.rework_marks(img, cam, t, drawn);
+        }
         if in_fight {
             for d in drawn {
                 let (k, st) = (d.k, &fs[d.k]);
@@ -636,9 +659,10 @@ impl PictureCtx {
     /// fighter's higher, the right one's just under it, so two can show at once), bigger for a low-HP move.
     pub(crate) fn bold_banners(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64) {
         for b in &self.bold_fx.banners {
-            let u = t - b.t0;
+            // the ribbon's own clock (from when it comes in) and the move's (what a look plays its name by)
+            let (u, play_u) = (t - b.t_in, (t - b.t0).max(0.0));
             // a banner is gone by the K.O., whose own words take its place
-            let hold = b.t1.min(self.t_ko) - b.t0;
+            let hold = b.t1.min(self.t_ko) - b.t_in;
             if !(0.0..hold).contains(&u) {
                 continue;
             }
@@ -652,7 +676,7 @@ impl PictureCtx {
             let k = ease_out(u / 0.14) * (1.0 - super::ease_in((u - (hold - 0.2)) / 0.2));
             let off = (1.0 - k) * -wd;
             // the ribbon in "left" coordinates, mirrored for the right fighter
-            let play = self.looks.get(b.who).and_then(|l| l.bold_banner(self, &b.name, u));
+            let play = self.looks.get(b.who).and_then(|l| l.bold_banner(self, &b.name, play_u));
             let shake = play.map_or(0.0, |q| q.shake);
             let mx = |x: f64| {
                 if left {

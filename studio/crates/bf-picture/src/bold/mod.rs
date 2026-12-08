@@ -19,6 +19,7 @@
 pub mod floor;
 pub mod hits;
 pub mod px;
+pub mod rework;
 pub mod shared;
 
 use bf_core::event::Event;

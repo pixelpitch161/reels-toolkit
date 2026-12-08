@@ -31,6 +31,9 @@ pub struct BeatSheet {
     /// Count every first use of a move as a name (the bold look, whose side banners name each one), instead of only
     /// those kept `cap_gap` apart (the classic look's one caption at a time, the kit's rule).
     pub every_name: bool,
+    /// What a hit-point figure in a miss's wording is multiplied by (`FightFile::hp_shown`: 10 for a rework fight,
+    /// else 1). The windows and the score stay in the engine's units.
+    pub hp_x: f64,
 }
 
 impl BeatSheet {
@@ -57,7 +60,13 @@ impl BeatSheet {
             min_caps: 5,
             cap_targets,
             every_name: false,
+            hp_x: 1.0,
         }
+    }
+
+    /// This sheet with its hit-point wording times `x` ([`BeatSheet::hp_x`]).
+    pub fn shown_hp(self, x: f64) -> BeatSheet {
+        BeatSheet { hp_x: x, ..self }
     }
 
     /// [`BeatSheet::series`] for a fight in the look it is drawn in: a bold fight (`FightFile::bold`) counts every
@@ -148,8 +157,8 @@ pub fn score(st: &Story, sheet: &BeatSheet) -> Verdict {
         if !hp_ok {
             misses.push(format!(
                 "winner HP {} (needs {} or less)",
-                past(st.winner_hp, sheet.max_winner_hp, true),
-                sheet.max_winner_hp
+                past(st.winner_hp * sheet.hp_x, sheet.max_winner_hp * sheet.hp_x, true),
+                sheet.max_winner_hp * sheet.hp_x
             ));
         }
         if !caps_ok {
@@ -223,6 +232,7 @@ mod tests {
             .map(|(n, v)| (n.to_string(), v))
             .collect(),
             every_name: false,
+            hp_x: 1.0,
         }
     }
 

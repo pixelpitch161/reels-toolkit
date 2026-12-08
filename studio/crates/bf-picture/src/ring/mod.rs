@@ -202,6 +202,12 @@ pub struct PictureCtx {
     /// The bold hit effects (numbers, HP ring, flashes, HUD jolt): drawn only with the bold effects and
     /// `picture.hit_fx` on.
     pub hit_fx: crate::bold::hits::HitFx,
+    /// Whether the fight was fought under the fight rework's ground rules (`rework = 1` in the recording's
+    /// rules): its tells, dashes, dodges and slams are drawn (with the bold effects), and its numbers show times
+    /// ten ([`PictureCtx::hp_x`]).
+    pub rework: bool,
+    /// What every HP and damage number on the screen is multiplied by: 10 under the rework (1000 HP), else 1.
+    pub hp_x: f64,
 }
 
 /// One fight's video: the frames of `kit.picture.render`.
@@ -501,6 +507,7 @@ impl Picture {
         let fx_seed = ff.fx_seed();
         // `import title as TT` comes before the looks: WORDS (with MIDDLE fitted) and BALLS
         let title = Layout::new(&show.names[0], &show.names[1], &ff.picture).map_err(PictureError::Title)?;
+        let reworked = matches!(rec.rules.get("rework"), Some(Value::Int(1)));
         let mut p = PictureCtx {
             run,
             names: show.names.clone(),
@@ -550,6 +557,8 @@ impl Picture {
             bold: ff.bold(),
             bold_fx: crate::bold::Shared::default(),
             hit_fx: crate::bold::hits::HitFx::default(),
+            rework: reworked,
+            hp_x: if reworked { crate::bold::rework::HP_X } else { 1.0 },
             cfg,
             show,
             rec,

@@ -33,7 +33,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         return Err(one_line_handicap(&a.fight));
     }
     let cfg = fighters(&ff)?;
-    let sheet = bf_story::BeatSheet::for_fight(cfg, ff.bold());
+    let sheet = bf_story::BeatSheet::for_fight(cfg, ff.bold()).shown_hp(ff.hp_shown());
     let base =
         bf_sim::setup_from(&ff, bf_content::roster(), 0).map_err(|e| Fail(format!("{}: {e}.", a.fight.display())))?;
     let setup_for = |h: [f64; 2], seed: u64| {
