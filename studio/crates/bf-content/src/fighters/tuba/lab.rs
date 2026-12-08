@@ -53,7 +53,7 @@ struct Flying {
 }
 
 /// The fighter's events of the last `back` seconds, with their places in the recording.
-fn recent(p: &PictureCtx, k: usize, t: f64, back: f64) -> impl Iterator<Item = (usize, &Event)> {
+pub(super) fn recent(p: &PictureCtx, k: usize, t: f64, back: f64) -> impl Iterator<Item = (usize, &Event)> {
     let i0 = p.ev_t.partition_point(|&te| te < t - back);
     let i1 = p.ev_t.partition_point(|&te| te <= t).max(i0);
     p.rec.events[i0..i1]
@@ -97,7 +97,7 @@ impl TubaLook {
     }
 
     /// The pen standing at `t`: its event, and how long ago it ended (`None`: it still stands).
-    fn lab_pen<'a>(&self, p: &'a PictureCtx, t: f64) -> Option<(&'a Event, Option<f64>)> {
+    pub(super) fn lab_pen<'a>(&self, p: &'a PictureCtx, t: f64) -> Option<(&'a Event, Option<f64>)> {
         let k = self.k;
         let i1 = p.ev_t.partition_point(|&te| te <= t);
         let (i, e) = recent(p, k, t, 12.0).filter(|(_, e)| e.kind == "fx_pen").last()?;
@@ -152,7 +152,7 @@ impl TubaLook {
         for (_, e) in recent(p, k, c.t, BACK) {
             let age = c.t - e.t;
             match e.kind.as_str() {
-                "fx_ring" => {
+                "fx_ring" if !(self.vis.u != 0 && e.i(8) <= 1) => {
                     let (x, z, r0, r1, secs, style) = (e.f(3), e.f(4), e.f(5), e.f(6), e.f(7), e.i(8));
                     let u = age / secs.max(1e-6);
                     if !(0.0..1.0).contains(&u) {
@@ -200,7 +200,7 @@ impl TubaLook {
                         }
                     }
                 }
-                "fx_arc" => {
+                "fx_arc" if !(self.vis.g != 0 && e.i(10) == 0) => {
                     let (x, z, ang, half) = (e.f(3), e.f(4), e.f(5), e.f(6));
                     let (r0, r1, secs, style) = (e.f(7), e.f(8), e.f(9), e.i(10));
                     let u = age / secs.max(1e-6);
@@ -251,7 +251,7 @@ impl TubaLook {
                         }
                     }
                 }
-                "fx_hop" if e.i(5) == 1 => {
+                "fx_hop" if e.i(5) == 1 && self.vis.u == 0 => {
                     // the belly flop: the tuba's shadow, growing as it hangs, with a ring that follows it
                     let u = age / e.f(3).max(1e-6);
                     if (0.0..1.0).contains(&u) {
@@ -273,7 +273,9 @@ impl TubaLook {
                 _ => {}
             }
         }
-        if let Some((e, end)) = self.lab_pen(p, c.t) {
+        if let Some((e, end)) = self.lab_pen(p, c.t)
+            && self.vis.b == 0
+        {
             // the pen's ring on the floor
             let fade = end.map_or(1.0, |d| 1.0 - d / PEN_DOWN);
             floor::ring(ic, c, e.f(3), e.f(4), e.f(5), 0.05, gold, 0.8 * fade);
@@ -291,7 +293,9 @@ impl TubaLook {
         }
         let k = self.k;
         let depth = |x: f64, z: f64| f.cam.depth(&[scene::to_world(x, z, 0.3)])[0];
-        if let Some((e, end)) = self.lab_pen(p, f.t) {
+        if let Some((e, end)) = self.lab_pen(p, f.t)
+            && self.vis.b == 0
+        {
             let (cx, cz, rad, half) = (e.f(3), e.f(4), e.f(5), e.f(7));
             let age = f.t - e.t;
             // the door: the plates on the tuba's side drop while it breathes in
@@ -470,7 +474,7 @@ impl TubaLook {
                         px::ring(img, c, 6.0 + 16.0 * u, 1.5, bold::WHITE, 0.6 * (1.0 - u));
                     }
                 }
-                "gust" if age < 0.3 && st.vis => {
+                "gust" if age < 0.3 && st.vis && self.vis.g == 0 => {
                     // streaks of air shoot out of the bell
                     let th = e.f(3);
                     let m = super::mouth_of(st.p, st.th);

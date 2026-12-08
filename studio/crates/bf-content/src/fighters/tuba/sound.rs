@@ -333,6 +333,18 @@ impl TubaSound {
         };
         // the bass line's steps over the chord's root: one, three, five, six, flat seven and back down
         let walk = [0, 4, 7, 9, 10, 9, 7, 4];
+        // the visual treatments that bring a sound of their own
+        let looks: String = ctx
+            .rec
+            .events
+            .iter()
+            .find(|e| e.kind == "fx_look" && e.who() == Some(k))
+            .and_then(|e| match e.fields.get(1) {
+                Some(bf_core::event::Value::Str(s)) => Some(s.clone()),
+                _ => None,
+            })
+            .unwrap_or_default();
+        let look = |code: &str| looks.split(',').any(|c| c == code);
         for e in &ctx.rec.events {
             let t = e.t;
             if t > ctx.show.t_ko + 0.01 {
@@ -352,6 +364,8 @@ impl TubaSound {
                     | "fx_pen"
                     | "hit"
                     | "dash"
+                    | "shrug"
+                    | "fx_step"
             ) && event_is(H, e, 2, k)?;
             if !mine {
                 continue;
@@ -365,6 +379,21 @@ impl TubaSound {
                     mix.place("fx", &Sig::Mono(air), t, 0.24, 0.0);
                     let x = tuba(ctx, f64::from(root + 7), 0.7, 1.0)?;
                     mix.place(&bus, &Sig::Mono(self.col(ctx, &x, t, 1.0)?.0), t, 0.42, 0.0);
+                    if look("VG3") {
+                        // the bell cannon: it goes off
+                        let bang = synth::thud(0.6, 120.0, 30.0, noise_seed(H, t * 11.0)?);
+                        mix.place("fx", &Sig::Mono(bang), t, 0.6, 0.0);
+                        mix.place("drums", &Sig::Mono(synth::crash(0.8)), t, 0.07, 0.0);
+                    }
+                }
+                "shrug" => {
+                    // the heavyweight shrugs a hit off: a dull knock on thick brass
+                    mix.place("fx", &Sig::Mono(clang(key + 24, 0.22)?), t, 0.10, 0.0);
+                }
+                "fx_step" => {
+                    // and every step of it lands
+                    let thud = synth::thud(0.16, 80.0, 44.0, noise_seed(H, t * 7.0)?);
+                    mix.place("fx", &Sig::Mono(thud), t, 0.10, 0.0);
                 }
                 "puff" => {
                     // a smoke ring: a round "poo" an octave up, sliding down as the ring floats off
@@ -384,6 +413,12 @@ impl TubaSound {
                     for j in 0..5 {
                         let at = t + 0.03 * f64::from(j);
                         mix.place("fx", &Sig::Mono(clang(key + 36 + 2 * j, 0.35)?), at, 0.09, 0.0);
+                    }
+                    if look("VB1") {
+                        // the portcullis comes down: iron on the floor
+                        let slam = synth::thud(0.5, 100.0, 36.0, noise_seed(H, t * 13.0)?);
+                        mix.place("fx", &Sig::Mono(slam), t + 0.2, 0.55, 0.0);
+                        mix.place("fx", &Sig::Mono(clang(key + 24, 0.6)?), t + 0.2, 0.16, 0.0);
                     }
                 }
                 "stomp" => {
@@ -445,6 +480,12 @@ impl TubaSound {
                         mix.place("fx", &Sig::Mono(thud), t, 0.46, 0.0);
                         let x = tuba(ctx, f64::from(root + 12), 0.5, 1.0)?;
                         mix.place(&bus, &Sig::Mono(self.col(ctx, &x, t, 1.1)?.0), t, 0.40, 0.0);
+                    } else if how("shove")? {
+                        // the shoulder
+                        let thud = synth::thud(0.3, 110.0, 46.0, noise_seed(H, t * 7.0)?);
+                        mix.place("fx", &Sig::Mono(thud), t, 0.30, 0.0);
+                        let x = tuba(ctx, f64::from(root), 0.3, 1.0)?;
+                        mix.place(&bus, &Sig::Mono(self.col(ctx, &x, t, 1.0)?.0), t, 0.26, 0.0);
                     } else if how("ring")? || how("note")? || how("bass")? {
                         let thud = synth::thud(0.3, 150.0, 60.0, noise_seed(H, t * 7.0)?);
                         mix.place("fx", &Sig::Mono(thud), t, 0.3, 0.0);

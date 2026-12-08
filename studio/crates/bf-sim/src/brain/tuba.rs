@@ -129,6 +129,13 @@ pub struct Lab {
     guard: f64,
     /// Belly full: the way it runs.
     run: V2,
+    /// The heavyweight: its speed boost after the last step, and when it last shrugged, shoved and stepped.
+    heavy_boost: f64,
+    t_shrug: f64,
+    t_shove: f64,
+    foot: i64,
+    /// Whether the picture has been told which visual treatments are on.
+    look_sent: bool,
 }
 
 fn fv(x: f64) -> Value {
@@ -231,6 +238,17 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
 
 /// The `swallow`'s step for a TUBA with try-outs, and everything else the try-outs do in a step.
 pub fn step(f: &mut Fight, k: usize, dt: f64) {
+    if !f.brain.tuba[k].look_sent {
+        // the picture's and the sound's switches: the visual treatments picked for this fight ("VA2", "VG1", ...)
+        f.brain.tuba[k].look_sent = true;
+        let codes: Vec<String> = f.rules.lab.iter().filter(|c| c.starts_with('V')).cloned().collect();
+        if !codes.is_empty() {
+            f.ev("fx_look", k as i64, vec![Value::Str(codes.join(","))]);
+        }
+    }
+    if has(f, "TX2") {
+        heavy(f, k);
+    }
     tick(f, k, dt);
     let w = swallow::weapon(f, k);
     let r = f.rules.r;
@@ -395,6 +413,53 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         f.balls[k].v = geom::scale(d, -v_shared);
     }
     f.brain.tuba[k].guard = f.t + 2.0 * beat;
+}
+
+/// `TX2`, the heavyweight: a knock that is not a heavy one does not move it (it shrugs it off, and keeps its
+/// feet), a heavy one moves it half as far; it shoulders an enemy it walks into toward the ropes; and its steps
+/// land on the half beat.
+fn heavy(f: &mut Fight, k: usize) {
+    let (t, r, beat) = (f.t, f.rules.r, f.rules.beat);
+    let o = 1 - k;
+    let me = f.balls[k].p;
+    let mut lab = f.brain.tuba[k].clone();
+    let boost = f.balls[k].boost;
+    if boost > lab.heavy_boost + 1e-9 {
+        // a new knock
+        if boost < 1.5 {
+            f.balls[k].boost = 0.0;
+            if boost >= 0.7 && t > lab.t_shrug + beat {
+                lab.t_shrug = t;
+                f.ev("shrug", k as i64, vec![fv(me[0]), fv(me[1])]);
+            }
+        } else {
+            f.balls[k].boost = boost * 0.5;
+        }
+    }
+    lab.heavy_boost = f.balls[k].boost;
+    let free = lab.oompah.is_none() && lab.hop.is_none() && t >= lab.winded;
+    let sw = f.swallow.sw[k].as_ref().filter(|s| !s.done);
+    let breathing = sw.is_some_and(|s| s.caught || t < s.t_in);
+    let rel = geom::sub(f.balls[o].p, me);
+    let d = geom::norm(rel);
+    let walking = geom::norm(f.balls[k].v) * f.brain.minds[k].pace > 0.6;
+    if free && !breathing && walking && d < 2.0 * r + 0.1 && !f.balls[o].held && t > lab.t_shove + beat {
+        // the shoulder: whatever it walks into goes toward the ropes
+        lab.t_shove = t;
+        let mid = geom::add(me, geom::scale(rel, 0.5));
+        if f.balls[o].shield <= 0.0 && f.damage(k, o, 1.0, "shove", mid, 0) {
+            f.knock(o, rel, 1.5);
+            f.ev("barge", k as i64, vec![fv(mid[0]), fv(mid[1])]);
+        }
+    }
+    let half = (t / (0.5 * beat)).floor() as i64;
+    if half != lab.foot {
+        lab.foot = half;
+        if free && walking {
+            f.ev("fx_step", k as i64, vec![fv(me[0]), fv(me[1]), Value::Int(half & 1)]);
+        }
+    }
+    f.brain.tuba[k] = lab;
 }
 
 /// Where the tuba spits what it holds: into the nearest rope (the bouncer), straight across the ring (TA1), or
@@ -1232,9 +1297,10 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
             let to = geom::scale(v.me, -1.0);
             go(to, if geom::norm(to) > 0.3 { 1.3 } else { 0.0 }, true)
         } else {
-            blocks::herd(v, 2.0 * r + 0.15, 1.7)
+            blocks::herd(v, 2.0 * r + 0.15, if has(f, "TX2") { 1.3 } else { 1.7 })
         };
-        return Some(blocks::dodge(f, k, v, w));
+        // the heavyweight does not step aside for anything
+        return Some(if has(f, "TX2") { w } else { blocks::dodge(f, k, v, w) });
     }
     None
 }

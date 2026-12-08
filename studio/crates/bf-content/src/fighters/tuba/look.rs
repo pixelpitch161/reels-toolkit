@@ -39,6 +39,10 @@ use crate::fighters::shared::reeds;
 mod bold;
 #[path = "lab.rs"]
 mod lab;
+#[path = "vis.rs"]
+mod vis;
+#[path = "vis_ink.rs"]
+mod vis_ink;
 
 /// `BRASS`: #32's brass (the bell, the dome).
 const BRASS: V3 = [232.0, 184.0, 78.0];
@@ -413,6 +417,8 @@ pub struct TubaLook {
     /// `ab[slot]['dur_beats']` of the slot that holds the shield (`unlock2` when its kind is `shield`, else
     /// `unlock1`), `None` when that ability has none.
     shield_beats: Option<f64>,
+    /// The rework try-outs' visual treatments (the plain looks when none is asked for).
+    vis: vis::Vis,
 }
 
 impl TubaLook {
@@ -555,6 +561,7 @@ impl Look for TubaLook {
             &cfg.unlock1
         };
         self.shield_beats = slot.get("dur_beats");
+        self.vis_setup(p, k);
     }
 
     // ------------------------------------------------------------ OOM-PAH SWALLOW
@@ -610,6 +617,11 @@ impl Look for TubaLook {
 
     // ------------------------------------------------------------ events
     fn shake(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        if p.bold
+            && let Some(px) = self.vis_shake(e)
+        {
+            return Some(px);
+        }
         match how(e) {
             "slam" => Some(2.5),
             "cannon" => Some(2.0),
@@ -617,6 +629,18 @@ impl Look for TubaLook {
             "gulp" => Some(0.8),
             _ => DefaultLook.shake(p, e),
         }
+    }
+
+    fn shake_more(&self, p: &PictureCtx, e: &Event) -> Vec<(f64, f64)> {
+        if p.bold { self.vis_shake_more(e) } else { Vec::new() }
+    }
+
+    fn rope_events(&self, p: &PictureCtx) -> Vec<bf_picture::ring::ropes::RopeEv> {
+        if p.bold { self.vis_rope_events(p) } else { Vec::new() }
+    }
+
+    fn flash_hit(&self, e: &Event) -> Option<bool> {
+        self.vis_flash_hit(e)
     }
 
     fn hit_glow(&self, _p: &PictureCtx, e: &Event) -> Option<(f64, f64)> {
