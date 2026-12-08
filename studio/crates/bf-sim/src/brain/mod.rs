@@ -94,6 +94,11 @@ pub struct Mind {
     pub danger_missed: bool,
     /// Whether the last step was steered (so the ropes stop it instead of bouncing it).
     pub keeps_off_ropes: bool,
+    /// Whether it reads the enemy's tells and steps out (every fighter; of the TARGET DUMMY only its dodging
+    /// behaviour).
+    pub dodges: bool,
+    /// A strafer's burst: until when, and its pace.
+    pub jink: (f64, f64),
 }
 
 impl Mind {
@@ -112,6 +117,8 @@ impl Mind {
             danger_since: None,
             danger_missed: false,
             keeps_off_ropes: false,
+            dodges: row.name != starter::DUMMY || row.plan == starter::Plan::Dodge,
+            jink: (f64::NEG_INFINITY, 1.0),
         }
     }
 }
@@ -135,8 +142,8 @@ impl State {
         State {
             on: rules.reworked(),
             minds: [
-                Mind::new(starter::row(names[0]), 1.0),
-                Mind::new(starter::row(names[1]), -1.0),
+                Mind::new(starter::row_for(names[0], rules.form(0)), 1.0),
+                Mind::new(starter::row_for(names[1], rules.form(1)), -1.0),
             ],
             pacing: pacing::Pacing::new(),
             tells: Vec::new(),
@@ -166,11 +173,37 @@ pub(crate) fn clamp(x: f64, lo: f64, hi: f64) -> f64 {
     }
 }
 
+/// How far enemy `o` will have moved `secs` from now, as seen from `from` (the rework's aim, GL6). A fighter flying
+/// from a knock keeps its line. One in control of its footwork is steering: what it does across the line of sight
+/// is taken as circling (it keeps its arc at its distance), and what it does along it as closing or opening that
+/// keeps half its speed.
+pub fn lead(f: &Fight, from: V2, o: usize, secs: f64) -> V2 {
+    let b = &f.balls[o];
+    if !in_control(f, o) {
+        return geom::scale(b.v, secs);
+    }
+    let r = geom::sub(b.p, from);
+    let d = geom::norm(r);
+    if d < 0.3 {
+        return geom::scale(b.v, secs);
+    }
+    let u = geom::div(r, d);
+    let along = geom::dot(b.v, u);
+    let across = geom::dot(b.v, perp(u));
+    let ang = across * secs / d;
+    let (c, s) = (dmath::cos(ang), dmath::sin(ang));
+    let d1 = (d + along * secs * 0.5).max(0.3);
+    let to = geom::add(from, geom::scale([c * u[0] - s * u[1], s * u[0] + c * u[1]], d1));
+    geom::sub(to, b.p)
+}
+
 /// Whether fighter `k` has control of its footwork now: the rework is on, its plan steers, no other step drives
 /// it, and it is not staggered.
 pub fn in_control(f: &Fight, k: usize) -> bool {
     let b = &f.balls[k];
-    f.brain.on && f.brain.minds[k].row.plan.steers() && !b.hopper && !b.walker && b.boost <= STAGGER
+    // a weapon that speeds its fighter up is flying it (THE EMBRACE's rush, BAGPIPES' flight): hands off
+    let flown = b.vmul.is_some_and(|m| m > 1.0);
+    f.brain.on && f.brain.minds[k].row.plan.steers() && !b.hopper && !b.walker && !flown && b.boost <= STAGGER
 }
 
 /// Footwork for ball `k` this step. `s` is the speed the engine would move it at (the shared speed with its

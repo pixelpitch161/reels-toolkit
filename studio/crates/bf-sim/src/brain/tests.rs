@@ -8,11 +8,11 @@ use bf_core::event::{Event, Value};
 use super::blocks::{Charge, Hunt};
 use super::starter::{self, Class, Cost, Plan, Starter};
 use super::tells::{self, Shape};
-use super::{MIN_PACE, STAGGER, in_control, pacing};
+use super::{MIN_PACE, STAGGER, blocks, in_control, lead, pacing};
 use crate::ball::Slot;
 use crate::fight::{Fight, Setup};
 use crate::geom;
-use crate::roster::FighterCfg;
+use crate::roster::{FighterCfg, parse_roster};
 use crate::schedule::Schedule;
 use crate::testing;
 
@@ -23,6 +23,20 @@ fn reworked<'a>(pair: &'a [FighterCfg; 2], seed: u64) -> Setup<'a> {
         .apply(&BTreeMap::from([("rework".to_string(), Value::Int(1))]))
         .unwrap();
     setup
+}
+
+/// Two fighters of the rosters (the offered ones, the new ones and the dev fighters).
+fn roster_pair(a: &str, b: &str) -> [FighterCfg; 2] {
+    let mut all = parse_roster(include_str!("../../../bf-content/data/roster.json")).expect("the roster loads");
+    all.extend(parse_roster(include_str!("../../../bf-content/data/roster_new.json")).expect("the new roster loads"));
+    all.extend(parse_roster(include_str!("../../../bf-content/data/roster_dev.json")).expect("the dev roster loads"));
+    let find = |name: &str| {
+        all.iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("{name} is not in the rosters"))
+            .clone()
+    };
+    [find(a), find(b)]
 }
 
 fn row(plan: Plan) -> Starter {
@@ -52,6 +66,7 @@ fn run_for(fight: &mut Fight, sched: &mut Schedule, secs: f64, mut each: impl Fn
     let steps = (secs / fight.rules.dt).round() as usize;
     for _ in 0..steps {
         fight.brain.pacing.t_last_hit = Some(f64::MAX);
+        fight.brain.pacing.t_last_own = [Some(f64::MAX); 2];
         sched.step(fight);
         each(fight);
     }
@@ -334,12 +349,187 @@ fn a_charge_winds_up_on_the_beat_dashes_straight_and_is_announced() {
         assert_eq!(tell.fields[1], Value::Float(1.0 * beat));
     }
     assert!(top > 2.3 * fight.rules.v, "the dash only reached {top}");
-    // a dash ends on contact: it does not grind against the enemy
+    // a dash ends on contact: it barges the enemy away (a knock, an event) and does not grind against it
+    let barges = kinds(&fight.events, "barge");
+    assert!(!barges.is_empty(), "{:?}", fight.events);
+    assert_eq!(barges[0].fields[0], Value::Int(0));
     assert!(
-        kinds(&fight.events, "clash").len() <= 4,
+        kinds(&fight.events, "clash").len() <= 8,
         "{} clashes",
         kinds(&fight.events, "clash").len()
     );
+}
+
+#[test]
+fn a_barge_is_harder_from_a_heavier_fighter() {
+    let push = |me: f64, foe: f64| {
+        let bare = testing::bare_pair();
+        let mut fight = testing::fight(&reworked(&bare, 4), false);
+        fight.balls[0].mass = Some(me);
+        fight.balls[1].mass = Some(foe);
+        fight.brain.minds[0].row = row(Plan::Charge(Charge {
+            every: 4.0,
+            wind: 1.0,
+            run: 1.1,
+            dash: 2.7,
+            out: 2.4,
+        }));
+        fight.brain.minds[1].row = row(Plan::Still);
+        fight.balls[0].p = [-1.2, 0.0];
+        fight.balls[1].p = [1.2, 0.0];
+        let mut sched = Schedule::new(&mut fight);
+        let mut top = 0.0f64;
+        let secs = 3.0 * fight.rules.beat;
+        run_for(&mut fight, &mut sched, secs, |f| top = top.max(f.balls[1].boost));
+        top
+    };
+    let (heavy, even, light) = (push(4.0, 1.0), push(2.0, 2.0), push(1.0, 4.0));
+    assert!(heavy > even && even > light && light > 0.0, "{heavy} {even} {light}");
+    // a heavy fighter's barge is a heavy knock: twice as far, and the next rope is a slam
+    assert!(heavy >= blocks::BARGE_MAX * pacing::KNOCK_X * 0.9, "{heavy}");
+}
+
+#[test]
+fn a_fighter_that_lands_nothing_for_long_sends_both_charging() {
+    let bare = testing::bare_pair();
+    let mut fight = testing::fight(&reworked(&bare, 1), false);
+    fight.brain.minds[0].row = row(Plan::Keep { d: 3.0, pace: 1.0 });
+    fight.brain.minds[1].row = row(Plan::Keep { d: 3.0, pace: 1.0 });
+    let mut sched = Schedule::new(&mut fight);
+    let (beat, dt) = (fight.rules.beat, fight.rules.dt);
+    // the left fighter keeps landing (so there is no dead air); the right one lands nothing
+    let steps = |beats: f64| (beats * beat / dt) as usize;
+    let mut step = |fight: &mut Fight| {
+        let now = fight.t.max(fight.rules.t_fight);
+        fight.brain.pacing.t_last_hit = Some(now);
+        fight.brain.pacing.t_last_own[0] = Some(now);
+        sched.step(fight);
+    };
+    for _ in 0..steps(pacing::DROUGHT_BEATS - 0.2) {
+        step(&mut fight);
+    }
+    assert!(kinds(&fight.events, "tell").is_empty(), "{:?}", fight.events);
+    for _ in 0..steps(2.0) {
+        step(&mut fight);
+    }
+    let who: Vec<_> = kinds(&fight.events, "tell")
+        .iter()
+        .map(|e| e.fields[0].clone())
+        .collect();
+    assert!(who.contains(&Value::Int(0)) && who.contains(&Value::Int(1)), "{who:?}");
+}
+
+#[test]
+fn a_fighter_is_sent_flying_at_most_once_in_a_while() {
+    let bare = testing::bare_pair();
+    let mut fight = testing::fight(&reworked(&bare, 1), false);
+    fight.knock(1, [1.0, 0.0], 1.0);
+    assert_eq!(fight.balls[1].boost, 1.0 * pacing::KNOCK_X);
+    fight.balls[1].boost = 0.0;
+    fight.knock(1, [1.0, 0.0], 1.0);
+    assert_eq!(
+        fight.balls[1].boost, 1.0,
+        "a second heavy knock at once is an ordinary one"
+    );
+    // a hit of 4% of full HP sends its victim flying whatever its weapon's knock, by the attack's own size
+    let mut fight = testing::fight(&reworked(&bare, 1), false);
+    fight.rules.dmg_scale = 0.5;
+    let at = fight.balls[1].p;
+    assert!(fight.damage(0, 1, 4.0, "test", at, 0));
+    assert_eq!(fight.balls[1].boost, pacing::KNOCK_HEAVY * pacing::KNOCK_X);
+    let mut fight = testing::fight(&reworked(&bare, 1), false);
+    assert!(fight.damage(0, 1, 3.9, "test", at, 0));
+    assert_eq!(fight.balls[1].boost, 0.0);
+}
+
+#[test]
+fn the_aim_leads_a_steering_enemy_along_its_curve() {
+    let bare = testing::bare_pair();
+    let mut fight = testing::fight(&reworked(&bare, 1), false);
+    fight.brain.minds[1].row = row(Plan::Circle { d: 2.0, pace: 1.0 });
+    fight.balls[0].p = [0.0, 0.0];
+    fight.balls[1].p = [2.0, 0.0];
+    fight.balls[1].v = [0.0, 2.6];
+    // a quarter turn of the circle later it is still 2.0 from the aimer, not out along the tangent
+    let secs = std::f64::consts::FRAC_PI_2 * 2.0 / 2.6;
+    let to = geom::add(fight.balls[1].p, lead(&fight, [0.0, 0.0], 1, secs));
+    assert!((geom::norm(to) - 2.0).abs() < 1e-9 && to[1] > 1.9, "{to:?}");
+    // an enemy flying from a knock keeps its line
+    fight.balls[1].boost = 1.0;
+    assert_eq!(lead(&fight, [0.0, 0.0], 1, 0.5), [0.0, 1.3]);
+}
+
+#[test]
+fn the_dummy_does_what_its_form_says() {
+    let pair = roster_pair("TRUMPET", starter::DUMMY);
+    let moved = |form: i64, secs: f64| {
+        let mut setup = reworked(&pair, 3);
+        setup.rules.forms = (form != 1).then_some([1, form]);
+        let mut fight = testing::fight(&setup, false);
+        fight.brain.minds[0].row = row(Plan::Keep { d: 2.6, pace: 1.0 });
+        let from = fight.balls[1].p;
+        let mut sched = Schedule::new(&mut fight);
+        let (mut path, mut last) = (0.0, from);
+        run_for(&mut fight, &mut sched, secs, |f| {
+            path += geom::norm(geom::sub(f.balls[1].p, last));
+            last = f.balls[1].p;
+        });
+        (path, fight)
+    };
+    assert_eq!(
+        starter::DUMMY_BEHAVIOURS.map(|(name, _)| name),
+        ["still", "straight", "strafing", "charging", "keep-away", "dodging"]
+    );
+    let (still, _) = moved(1, 3.0);
+    assert!(still < 0.3, "the still dummy moved {still}");
+    // straight: the shared speed, as balls fly today
+    let (straight, fight) = moved(2, 3.0);
+    assert!((straight - 3.0 * fight.rules.v).abs() < 0.2, "{straight}");
+    // strafing: it changes pace and hands
+    let (strafe, _) = moved(3, 6.0);
+    assert!(strafe > 6.0, "the strafing dummy only moved {strafe}");
+    // charging: wind-ups and dashes of its own
+    let (_, fight) = moved(4, 6.0);
+    assert!(
+        kinds(&fight.events, "dash")
+            .iter()
+            .any(|e| e.fields[0] == Value::Int(1))
+    );
+    // keep-away: it ends far from the fighter
+    let (_, fight) = moved(5, 4.0);
+    assert!(dist(&fight) > 2.4, "{}", dist(&fight));
+    // dodging: still until something is announced
+    let (dodging, _) = moved(6, 3.0);
+    assert!(
+        dodging < 0.3,
+        "the dodging dummy moved {dodging} with nothing announced"
+    );
+}
+
+#[test]
+fn every_starter_lands_on_the_still_dummy() {
+    let all: Vec<&str> = starter::ROWS
+        .iter()
+        .map(|r| r.name)
+        .filter(|n| *n != starter::DUMMY)
+        .collect();
+    let mut none = Vec::new();
+    for name in all {
+        let pair = roster_pair(name, starter::DUMMY);
+        let landed = (1..=3).any(|seed| {
+            let mut fight = testing::fight(&reworked(&pair, seed), false);
+            let mut sched = Schedule::new(&mut fight);
+            let t_end = fight.rules.t_fight + 30.0;
+            while fight.t < t_end && fight.balls[1].hp > 0.0 {
+                sched.step(&mut fight);
+            }
+            kinds(&fight.events, "hit").iter().any(|e| e.fields[0] == Value::Int(0))
+        });
+        if !landed {
+            none.push(name);
+        }
+    }
+    assert!(none.is_empty(), "no hit on the still dummy in 30 s: {none:?}");
 }
 
 #[test]
@@ -463,8 +653,9 @@ fn a_rope_slam_hurts_once_throws_back_and_can_knock_out() {
     fight.knock(1, [1.0, 0.0], 1.0);
     run_for(&mut fight, &mut sched, 0.3, |_| {});
     assert_eq!(kinds(&fight.events, "slam").len(), 1);
-    // and a slam can be the last hit
-    run_for(&mut fight, &mut sched, 1.0, |_| {});
+    // and a slam can be the last hit (once it can be sent flying again)
+    let wait = pacing::FLY_BEATS * fight.rules.beat;
+    run_for(&mut fight, &mut sched, wait, |_| {});
     fight.balls[1].hp = 1.0;
     fight.balls[1].p = [2.0, 0.0];
     fight.knock(1, [1.0, 0.0], 1.0);

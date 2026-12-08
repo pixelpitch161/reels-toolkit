@@ -262,7 +262,12 @@ fn aim(f: &Fight, o: usize, lead: f64, secs: f64) -> V2 {
         return inside_ring(f, b.p, radius(f, o));
     }
     let lim = f.rules.a - radius(f, o);
-    let to = geom::add(b.p, geom::scale(b.v, lead * secs));
+    let to = if f.brain.on {
+        // the rework: an enemy that steers is led along its curve
+        geom::add(b.p, crate::brain::lead(f, f.balls[1 - o].p, o, lead * secs))
+    } else {
+        geom::add(b.p, geom::scale(b.v, lead * secs))
+    };
     [fold(to[0], lim), fold(to[1], lim)]
 }
 

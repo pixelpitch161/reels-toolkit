@@ -293,7 +293,12 @@ pub fn mortar_fire(f: &mut Fight, k: usize, w: Option<&MortarCfg>, n: Option<i64
     } else {
         // O.p + O.v * tl * w.get('lead', 1.0)
         let b = &f.balls[o];
-        geom::add(b.p, geom::scale(geom::scale(b.v, tl), w.lead))
+        if f.brain.on {
+            // the rework: an enemy that steers is led along its curve
+            geom::add(b.p, crate::brain::lead(f, f.balls[k].p, o, tl * w.lead))
+        } else {
+            geom::add(b.p, geom::scale(geom::scale(b.v, tl), w.lead))
+        }
     };
     let salvo = f.next_salvo;
     f.next_salvo += 1;

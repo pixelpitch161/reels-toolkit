@@ -8,7 +8,8 @@
 //! - **Follow-ups (GP4).** While its victim is flying, the attacker may go after it for one more strike.
 //! - **The fight heats up (GP5).** Each level makes a fighter [`HEAT`] quicker and shortens its rests; under a
 //!   quarter of its HP it never rests.
-//! - **No dead air (GP6).** [`DEAD_AIR_BEATS`] beats without a hit: both fighters commit to a charge.
+//! - **No dead air (GP6).** [`DEAD_AIR_BEATS`] beats without a hit, or [`DROUGHT_BEATS`] beats in which one of the
+//!   two landed nothing: both fighters commit to a charge.
 //! - **Specials get set up (GP7).** A special that lands near its fighter waits, at most [`SETUP_BEATS`] beats,
 //!   until the enemy is in reach, and is announced when the wait starts (event `setup`).
 
@@ -35,11 +36,16 @@ pub const DESPERATE: f64 = 0.25;
 /// What a rope slam takes, in HP before the fight's damage scales.
 pub const SLAM_DMG: f64 = 3.0;
 /// The knockback boost a fighter must still have at the rope for a slam.
-pub const SLAM_BOOST: f64 = 1.6;
+pub const SLAM_BOOST: f64 = 0.7;
+/// The least beats between two knocks that send one fighter flying.
+pub const FLY_BEATS: f64 = 12.0;
 /// The least time between two slams of one fighter, in seconds.
 pub const SLAM_GAP: f64 = 0.9;
 /// Beats without a hit before both fighters commit to a charge.
 pub const DEAD_AIR_BEATS: f64 = 8.0;
+/// Beats in which one fighter landed nothing before both commit to a charge (and every [`DEAD_AIR_BEATS`] after,
+/// while it still has not).
+pub const DROUGHT_BEATS: f64 = 16.0;
 /// The longest a special waits for its set-up, in beats.
 pub const SETUP_BEATS: f64 = 8.0;
 /// How near the enemy must be for a special that lands near its fighter.
@@ -67,8 +73,12 @@ pub struct Pacing {
     pub followed: [bool; 2],
     /// When the last hit landed.
     pub t_last_hit: Option<f64>,
+    /// When each fighter last landed a hit of its own (or was last sent charging for landing none).
+    pub t_last_own: [Option<f64>; 2],
     /// When each fighter was last slammed.
     pub t_slam: [f64; 2],
+    /// When each fighter was last sent flying by a heavy knock.
+    pub t_flown: [f64; 2],
     /// Whether a heavy knock has made each fighter's next rope a slam.
     pub slam_armed: [bool; 2],
     /// Each fighter's special that waits for its set-up.
@@ -83,7 +93,9 @@ impl Pacing {
             rest_until: [f64::NEG_INFINITY; 2],
             followed: [false; 2],
             t_last_hit: None,
+            t_last_own: [None; 2],
             t_slam: [f64::NEG_INFINITY; 2],
+            t_flown: [f64::NEG_INFINITY; 2],
             slam_armed: [false; 2],
             setup: [None; 2],
         }
@@ -117,7 +129,14 @@ pub fn on_knock(f: &mut Fight, vic: usize, k: f64) -> f64 {
         return k;
     }
     heavy(f, 1 - vic);
-    f.brain.pacing.slam_armed[vic] = true;
+    // sent flying at most once every FLY_BEATS: a weapon that knocks hard on every hit does not juggle its enemy
+    let (t, gap) = (f.t, FLY_BEATS * f.rules.beat);
+    let p = &mut f.brain.pacing;
+    if t - p.t_flown[vic] < gap {
+        return k;
+    }
+    p.t_flown[vic] = t;
+    p.slam_armed[vic] = true;
     k * KNOCK_X
 }
 
@@ -131,8 +150,15 @@ pub fn on_hit(f: &mut Fight, att: usize, d: f64, kind: &str) {
     if kind == "slam" {
         return;
     }
-    if d >= HEAVY_HP * f.rules.hp {
+    f.brain.pacing.t_last_own[att] = Some(t);
+    // how big the attack is, whatever the fight's handicap makes of it
+    let scale = f.rules.dmg_scale * f.rules.dmg_side.map_or(1.0, |side| side[att]);
+    let nominal = if scale > 1e-9 { d / scale } else { d };
+    if nominal >= HEAVY_HP * f.rules.hp {
         heavy(f, att);
+        // a hit this big sends its victim flying whatever its weapon's own knock (GP2)
+        let away = geom::sub(f.balls[1 - att].p, f.balls[att].p);
+        f.knock(1 - att, away, KNOCK_HEAVY);
     } else {
         let p = &mut f.brain.pacing;
         if t < p.rest_until[att] && t - p.t_heavy[att] > ONE_STRIKE {
@@ -190,11 +216,20 @@ pub fn heat(f: &Fight, k: usize) -> f64 {
 
 /// Whether [`DEAD_AIR_BEATS`] beats have passed without a hit (GP6). The count starts again when this says yes.
 pub fn dead_air(f: &mut Fight) -> bool {
-    let since = f.brain.pacing.t_last_hit.unwrap_or(f.rules.t_fight);
-    if f.t - since < DEAD_AIR_BEATS * f.rules.beat {
+    let (t, beat, t_fight) = (f.t, f.rules.beat, f.rules.t_fight);
+    let p = &mut f.brain.pacing;
+    let quiet = t - p.t_last_hit.unwrap_or(t_fight) >= DEAD_AIR_BEATS * beat;
+    let dry = (0..2).find(|&k| t - p.t_last_own[k].unwrap_or(t_fight) >= DROUGHT_BEATS * beat);
+    if !quiet && dry.is_none() {
         return false;
     }
-    f.brain.pacing.t_last_hit = Some(f.t);
+    if quiet {
+        p.t_last_hit = Some(t);
+    }
+    if let Some(k) = dry {
+        // it is sent again every DEAD_AIR_BEATS while it still lands nothing
+        p.t_last_own[k] = Some(t - (DROUGHT_BEATS - DEAD_AIR_BEATS) * beat);
+    }
     true
 }
 

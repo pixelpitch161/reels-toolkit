@@ -7,7 +7,7 @@ use bf_core::event::Value;
 
 use super::tells::{self, Shape};
 use super::{Want, clamp, perp, unit};
-use crate::fight::{Fight, radius};
+use crate::fight::{Fight, mass, radius};
 use crate::geom::{self, V2};
 
 /// What a fighter sees this step.
@@ -227,6 +227,13 @@ pub fn herd(v: &View, stand: f64, burst: f64) -> Want {
     }
 }
 
+/// The knock a dash gives the enemy it runs into, between two of one weight.
+pub const BARGE: f64 = 0.6;
+/// The least knock of a barge (a light fighter into a heavy one).
+pub const BARGE_MIN: f64 = 0.3;
+/// The most (a heavy fighter into a light one).
+pub const BARGE_MAX: f64 = 1.2;
+
 /// The numbers of [`charge`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Charge {
@@ -293,8 +300,16 @@ pub fn charge(f: &mut Fight, k: usize, v: &View, p: &Charge, since: Option<f64>)
             t_hit,
         );
     }
-    // the dash is over when its time is up, or on contact (it does not grind against the enemy)
+    // the dash is over when its time is up, or on contact: it barges the enemy away (harder the heavier it is
+    // than the enemy) and does not grind against it
     let touching = v.dist < radius(f, 0) + radius(f, 1) + 0.06;
+    if f.brain.minds[k].mode == 2 && touching {
+        let o = 1 - k;
+        let push = clamp(BARGE * mass(f, k) / mass(f, o), BARGE_MIN, BARGE_MAX);
+        let mid = geom::scale(geom::add(v.me, v.foe), 0.5);
+        f.ev("barge", k as i64, vec![Value::Float(mid[0]), Value::Float(mid[1])]);
+        f.knock(o, v.u, push);
+    }
     let mind = &mut f.brain.minds[k];
     if mind.mode == 2 && (ph >= p.wind + p.run || touching) {
         mind.mode = 0;

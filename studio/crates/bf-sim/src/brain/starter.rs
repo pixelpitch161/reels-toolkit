@@ -26,6 +26,13 @@ pub enum Plan {
     Own,
     /// It stands where it is (the TARGET DUMMY: the still-target check).
     Still,
+    /// It stands where it is until the enemy announces an attack there, then steps out (the TARGET DUMMY).
+    Dodge,
+    /// It strafes round the enemy at `d` in bursts, changing hands and pace at odd moments (the TARGET DUMMY).
+    Strafe {
+        /// The distance it holds.
+        d: f64,
+    },
     /// GM1.
     Hunt(Hunt),
     /// GM2: hold `d` at `pace`.
@@ -203,13 +210,13 @@ const fn herd(name: &'static str, class: Class, every: f64, stand: f64) -> Start
     }
 }
 
-const fn charge(name: &'static str, class: Class, every: f64) -> Starter {
+const fn charge(name: &'static str, class: Class, every: f64, out: f64) -> Starter {
     let plan = Plan::Charge(Charge {
         every,
         wind: 1.0,
         run: 1.1,
         dash: 2.7,
-        out: 2.4,
+        out,
     });
     Starter {
         name,
@@ -233,6 +240,8 @@ const fn own(name: &'static str, class: Class) -> Starter {
 }
 
 /// The charge both fighters commit to after dead air (GP6).
+/// How long before its own attack lands a fighter stops dodging, in beats.
+pub const COMMIT_BEATS: f64 = 0.5;
 pub const DEAD_AIR_CHARGE: Charge = Charge {
     every: 4.0,
     wind: 1.0,
@@ -246,49 +255,51 @@ pub const FOLLOW_PACE: f64 = 1.8;
 /// The starter rows, in roster order.
 pub const ROWS: [Starter; 47] = [
     keep("PIANO", Heavy, 1.0, 0.0, 2.8),
-    circle("DRUMS", Middle, 1.0, 1.5),
+    hunt("DRUMS", Middle, 1.0, 0.0, 1.3, Cost::None),
     circle("VIOLIN", Light, 1.0, 1.9),
-    charge("BAGPIPES", Middle, 4.0),
+    // its weapon is its charge (it inflates, then flies itself at the enemy): between flights it circles
+    charge("BAGPIPES", Middle, 4.0, 2.0),
     hunt("ACCORDION", Middle, 2.0, 0.0, 1.3, Cost::Recover(1.0)),
-    cut_off("TUBA", Heavy, 4.0, 0.0, 1.5),
+    herd("TUBA", Heavy, 4.0, 1.5),
     circle("FLUTE", Light, 1.0, 1.8),
     hunt("TROMBONE", Middle, 2.0, 0.0, 1.9, Cost::Recover(1.0)),
-    keep("HORN", Middle, 1.0, 0.0, 2.6),
+    herd("HORN", Middle, 1.0, 1.5),
     keep("ORGAN", Heavy, 2.0, 0.0, 3.0),
-    herd("HARP", Heavy, 2.0, 1.4),
-    keep("UKULELE", Light, 2.0, 0.0, 2.6),
-    hunt("ACOUSTIC", Middle, 2.0, 0.0, 1.6, Cost::None),
+    // strings stand where they are laid: it circles close, weaving them round the enemy, then barges it through
+    charge("HARP", Heavy, 4.0, 1.7),
+    hunt("UKULELE", Light, 2.0, 0.0, 1.3, Cost::None),
+    cut_off("ACOUSTIC", Middle, 2.0, 0.0, 1.5),
     hunt("TRUMPET", Light, 2.0, 0.0, 1.5, Cost::None),
     cut_off("TURNTABLES", Middle, 4.0, 0.0, 1.2),
     keep("SYNTH", Middle, 2.0, 0.0, 2.2),
-    keep("CLARINET", Light, 1.0, 0.0, 3.0),
-    keep("OBOE", Light, 4.0, 0.75, 3.2),
+    hunt("CLARINET", Light, 1.0, 0.0, 1.7, Cost::None),
+    herd("OBOE", Light, 4.0, 1.5),
     hunt("BASS CLARINET", Middle, 4.0, 0.0, 1.3, Cost::Recover(1.0)),
-    keep("EUPHONIUM", Heavy, 2.0, 0.0, 3.2),
+    keep("EUPHONIUM", Heavy, 2.0, 0.0, 2.8),
     own("BASSOON", Middle),
     circle("BARI SAX", Heavy, 4.0, 2.0),
     hunt("VIOLA", Light, 4.0, 0.0, 0.9, Cost::Recover(1.0)),
     herd("ELECTRIC", Middle, 4.0, 1.3),
-    hunt("CELLO", Middle, 4.0, 0.0, 1.6, Cost::None),
+    hunt("CELLO", Middle, 4.0, 0.0, 1.3, Cost::None),
     own("CONTRABASS", Heavy),
     keep("ALTO SAX", Light, 4.0, 0.0, 2.4),
     keep("TENOR SAX", Middle, 4.0, 0.0, 2.2),
     own("SOUSAPHONE", Heavy),
-    keep("BASS DRUM", Heavy, 4.0, 0.0, 3.0),
-    keep("CORNET", Light, 2.0, 0.0, 2.8),
+    herd("BASS DRUM", Heavy, 4.0, 1.5),
+    circle("CORNET", Light, 2.0, 1.5),
     herd("CONTRABASS CLARINET", Heavy, 4.0, 1.7),
-    keep("MARIMBA", Middle, 1.0, 0.0, 2.6),
+    keep("MARIMBA", Middle, 1.0, 0.0, 1.6),
     keep("PICCOLO", Light, 1.0, 0.0, 3.3),
     keep("SOPRANO SAX", Light, 4.0, 0.0, 3.0),
     keep("MELLOPHONE", Middle, 2.0, 0.0, 2.6),
     own("TIMPANI", Heavy),
-    herd("CONTRABASSOON", Heavy, 4.0, 1.5),
+    charge("CONTRABASSOON", Heavy, 4.0, 2.0),
     hunt("FLUGELHORN", Middle, 2.0, 0.0, 1.2, Cost::Recover(1.0)),
-    circle("SNARE DRUM", Light, 1.0, 1.7),
-    hunt("OCTOBASS", Heavy, 2.0, 0.0, 2.2, Cost::Recover(1.0)),
-    keep("BASS GUITAR", Middle, 2.0, 0.0, 2.6),
-    keep("OPHICLEIDE", Heavy, 1.0, 0.0, 2.4),
-    herd("BARITONE HORN", Middle, 4.0, 1.5),
+    hunt("SNARE DRUM", Light, 1.0, 0.0, 1.7, Cost::None),
+    hunt("OCTOBASS", Heavy, 2.0, 0.0, 1.3, Cost::None),
+    cut_off("BASS GUITAR", Middle, 2.0, 0.0, 1.5),
+    herd("OPHICLEIDE", Heavy, 1.0, 1.5),
+    hunt("BARITONE HORN", Middle, 4.0, 0.0, 1.3, Cost::None),
     own("BASS SAX", Heavy),
     keep("ENGLISH HORN", Middle, 2.0, 0.0, 3.0),
     Starter {
@@ -307,6 +318,40 @@ pub fn row(name: &str) -> Starter {
     ROWS.iter().find(|r| r.name == name).copied().unwrap_or(own("", Middle))
 }
 
+/// The dev fighter the checks aim at.
+pub const DUMMY: &str = "TARGET DUMMY";
+
+/// What the TARGET DUMMY does, by its form (`forms` in the fight's rules; 1 when absent): the kinds of movement a
+/// new attack is checked against.
+pub const DUMMY_BEHAVIOURS: [(&str, Plan); 6] = [
+    ("still", Plan::Still),
+    ("straight", Plan::Own),
+    ("strafing", Plan::Strafe { d: 2.2 }),
+    (
+        "charging",
+        Plan::Charge(Charge {
+            every: 4.0,
+            wind: 1.0,
+            run: 1.1,
+            dash: 2.7,
+            out: 2.4,
+        }),
+    ),
+    ("keep-away", Plan::Keep { d: 3.0, pace: 1.0 }),
+    ("dodging", Plan::Dodge),
+];
+
+/// The starter of the fighter called `name` in its form `form`: [`row`], and for the TARGET DUMMY the behaviour of
+/// that form (a form past the last is the last).
+pub fn row_for(name: &str, form: i64) -> Starter {
+    let mut r = row(name);
+    if name == DUMMY {
+        let at = (form.max(1) as usize - 1).min(DUMMY_BEHAVIOURS.len() - 1);
+        r.plan = DUMMY_BEHAVIOURS[at].1;
+    }
+    r
+}
+
 /// `x` modulo `m`, never negative.
 fn modulo(x: f64, m: f64) -> f64 {
     let r = x - m * (x / m).floor();
@@ -319,14 +364,32 @@ fn modulo(x: f64, m: f64) -> f64 {
 pub fn want(f: &mut Fight, k: usize) -> Want {
     let v = View::of(f, k);
     let row = f.brain.minds[k].row;
-    if row.plan == Plan::Still {
-        return Want {
+    if matches!(row.plan, Plan::Still | Plan::Dodge) {
+        let w = Want {
             dir: v.u,
             pace: 0.0,
             turn: 0.0,
             accel: 20.0,
             ropes: true,
         };
+        return if row.plan == Plan::Dodge {
+            blocks::dodge(f, k, &v, w)
+        } else {
+            w
+        };
+    }
+    if let Plan::Strafe { d } = row.plan {
+        // a new burst at odd moments: either hand, a crawl or a sprint
+        if f.t >= f.brain.minds[k].jink.0 {
+            let (len, hand, pace) = (f.rng.uniform(0.25, 0.9), f.rng.random(), f.rng.uniform(0.3, 1.7));
+            let mind = &mut f.brain.minds[k];
+            mind.jink = (f.t + len, pace);
+            if hand < 0.5 {
+                mind.side = -mind.side;
+            }
+        }
+        let v = View::of(f, k);
+        return blocks::circle(&v, d, f.brain.minds[k].jink.1);
     }
     if pacing::dead_air(f) {
         let t = f.t;
@@ -346,7 +409,9 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
     } else {
         let engage = pacing::may_engage(f, k);
         match row.plan {
-            Plan::Own | Plan::Still => unreachable!("a plan that does not steer"),
+            Plan::Own | Plan::Still | Plan::Dodge | Plan::Strafe { .. } => {
+                unreachable!("a plan that does not steer, or one handled above")
+            }
             Plan::Hunt(p) => {
                 let mut closing = f.brain.minds[k].closing;
                 let w = blocks::hunt(&v, &p, engage, &mut closing);
@@ -388,6 +453,10 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
                 w.pace = 0.5;
             }
         }
+    }
+    // committed to its own attack (the half beat before it lands): it does not flinch
+    if ph > row.every - COMMIT_BEATS || ph < 0.15 || !f.brain.minds[k].dodges {
+        return w;
     }
     blocks::dodge(f, k, &v, w)
 }
