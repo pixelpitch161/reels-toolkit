@@ -1,0 +1,533 @@
+//! Scripted fights for the rework's footwork, moves and pacing rules. The fighters are the tests' bare pair (no
+//! weapon, no abilities the engine knows), given starter rows by hand, so only the code under test acts.
+
+use std::collections::BTreeMap;
+
+use bf_core::event::{Event, Value};
+
+use super::blocks::{Charge, Hunt};
+use super::starter::{self, Class, Cost, Plan, Starter};
+use super::tells::{self, Shape};
+use super::{MIN_PACE, STAGGER, in_control, pacing};
+use crate::ball::Slot;
+use crate::fight::{Fight, Setup};
+use crate::geom;
+use crate::roster::FighterCfg;
+use crate::schedule::Schedule;
+use crate::testing;
+
+fn reworked<'a>(pair: &'a [FighterCfg; 2], seed: u64) -> Setup<'a> {
+    let mut setup = testing::bare_setup(pair, seed);
+    setup
+        .rules
+        .apply(&BTreeMap::from([("rework".to_string(), Value::Int(1))]))
+        .unwrap();
+    setup
+}
+
+fn row(plan: Plan) -> Starter {
+    Starter {
+        name: "TEST",
+        class: Class::Middle,
+        plan,
+        every: 2.0,
+        lead: 0.0,
+        cost: Cost::None,
+    }
+}
+
+const HUNT: Hunt = Hunt {
+    every: 4.0,
+    lead: 0.0,
+    win: 0.3,
+    appr: 0.6,
+    reach: 1.5,
+    out: 2.7,
+    burst: 1.45,
+};
+
+/// Runs the fight for `secs`. The bare fighters never hit each other, so the dead-air rule is kept quiet (its
+/// own test steps the fight itself).
+fn run_for(fight: &mut Fight, sched: &mut Schedule, secs: f64, mut each: impl FnMut(&Fight)) {
+    let steps = (secs / fight.rules.dt).round() as usize;
+    for _ in 0..steps {
+        fight.brain.pacing.t_last_hit = Some(f64::MAX);
+        sched.step(fight);
+        each(fight);
+    }
+}
+
+fn kinds<'e>(events: &'e [Event], kind: &str) -> Vec<&'e Event> {
+    events.iter().filter(|e| e.kind == kind).collect()
+}
+
+fn dist(f: &Fight) -> f64 {
+    geom::norm(geom::sub(f.balls[1].p, f.balls[0].p))
+}
+
+#[test]
+fn off_without_rework_and_plain_with_it_until_a_plan_steers() {
+    let bare = testing::bare_pair();
+    let mut plain = testing::fight(&testing::bare_setup(&bare, 3), false);
+    assert!(!plain.brain.on);
+    let mut on = testing::fight(&reworked(&bare, 3), false);
+    assert!(on.brain.on);
+    // bare fighters have no row: nothing steers, so the two fights are the same fight
+    assert_eq!(on.brain.minds[0].row.plan, Plan::Own);
+    assert_eq!((on.balls[0].mass, on.balls[1].mass), (None, None));
+    let (mut sa, mut sb) = (Schedule::new(&mut plain), Schedule::new(&mut on));
+    for _ in 0..600 {
+        sa.step(&mut plain);
+        sb.step(&mut on);
+    }
+    for k in 0..2 {
+        assert_eq!(plain.balls[k].p, on.balls[k].p);
+        assert_eq!(plain.balls[k].v, on.balls[k].v);
+    }
+    assert_eq!(plain.events, on.events);
+}
+
+#[test]
+fn a_roster_fighter_gets_its_row_and_weight() {
+    let roster = testing::roster();
+    let mut setup = testing::episode_setup(&roster, 5);
+    setup
+        .rules
+        .apply(&BTreeMap::from([("rework".to_string(), Value::Int(1))]))
+        .unwrap();
+    let fight = Fight::new(&setup, false).unwrap();
+    assert_eq!(fight.brain.minds[0].row.name, "FLUTE");
+    assert_eq!(fight.brain.minds[1].row.name, "TROMBONE");
+    assert_eq!((fight.balls[0].mass, fight.balls[1].mass), (Some(1.0), Some(2.0)));
+    // and without the switch nothing is set
+    let plain = Fight::new(&testing::episode_setup(&roster, 5), false).unwrap();
+    assert_eq!((plain.balls[0].mass, plain.balls[1].mass), (None, None));
+}
+
+#[test]
+fn every_roster_row_is_a_fighter_once_and_none_is_retired() {
+    let mut names: Vec<&str> = starter::ROWS.iter().map(|r| r.name).collect();
+    assert!(!names.contains(&"GUITAR") && !names.contains(&"SAX"));
+    names.sort_unstable();
+    let before = names.len();
+    names.dedup();
+    assert_eq!(names.len(), before, "a fighter has two rows");
+    for f in testing::roster() {
+        assert_eq!(starter::row(&f.name).name, f.name, "{} has no starter row", f.name);
+    }
+    assert_eq!(starter::row("NOBODY").plan, Plan::Own);
+}
+
+#[test]
+fn it_turns_no_faster_than_its_turn_rate_and_its_pace_eases() {
+    let bare = testing::bare_pair();
+    let mut fight = testing::fight(&reworked(&bare, 1), false);
+    fight.brain.minds[0].row = row(Plan::Keep { d: 2.0, pace: 1.0 });
+    fight.brain.minds[1].row = row(Plan::Still);
+    let mut sched = Schedule::new(&mut fight);
+    let dt = fight.rules.dt;
+    let mut last = fight.balls[0].v;
+    let mut last_pace = fight.brain.minds[0].pace;
+    run_for(&mut fight, &mut sched, 2.0, |f| {
+        let v = f.balls[0].v;
+        let cross = last[0] * v[1] - last[1] * v[0];
+        let dot = geom::dot(last, v);
+        let turned = cross.atan2(dot).abs().to_degrees();
+        // Keep turns at 420 degrees a second
+        assert!(turned <= 420.0 * dt + 1e-6, "turned {turned} degrees in one step");
+        let pace = f.brain.minds[0].pace;
+        assert!(
+            (pace - last_pace).abs() <= 8.0 * dt + 1e-9,
+            "pace jumped {last_pace} to {pace}"
+        );
+        last = v;
+        last_pace = pace;
+    });
+}
+
+#[test]
+fn a_still_fighter_stays_put_and_keeps_a_heading() {
+    let bare = testing::bare_pair();
+    let mut fight = testing::fight(&reworked(&bare, 1), false);
+    fight.brain.minds[0].row = row(Plan::Still);
+    let mut sched = Schedule::new(&mut fight);
+    run_for(&mut fight, &mut sched, 1.0, |_| {});
+    let at = fight.balls[0].p;
+    run_for(&mut fight, &mut sched, 3.0, |_| {});
+    let b = &fight.balls[0];
+    assert!(geom::norm(geom::sub(b.p, at)) < 0.2, "the still fighter moved");
+    let speed = geom::norm(b.v);
+    assert!((speed - fight.rules.v * MIN_PACE).abs() < 1e-9, "speed {speed}");
+}
+
+#[test]
+fn in_control_it_stops_at_the_rope_and_staggered_it_bounces() {
+    let bare = testing::bare_pair();
+    let mut fight = testing::fight(&reworked(&bare, 1), false);
+    // backing away from a still enemy into the rope behind it
+    fight.brain.minds[0].row = row(Plan::Keep { d: 4.0, pace: 1.2 });
+    fight.brain.minds[1].row = row(Plan::Still);
+    fight.balls[0].p = [1.9, 0.0];
+    fight.balls[0].v = [fight.rules.v, 0.0];
+    fight.balls[1].p = [0.5, 0.0];
+    let mut sched = Schedule::new(&mut fight);
+    let lim = fight.rules.a - fight.rules.r;
+    run_for(&mut fight, &mut sched, 2.0, |f| {
+        assert!(f.balls[0].p[0].abs() <= lim + 1e-9 && f.balls[0].p[1].abs() <= lim + 1e-9);
+    });
+    assert!(kinds(&fight.events, "rope").is_empty(), "a fighter in control bounced");
+    // knocked hard at the rope: no control, and it bounces as balls always have
+    fight.balls[0].p = [2.0, 0.0];
+    fight.knock(0, [1.0, 0.0], 0.7);
+    assert!(fight.balls[0].boost > STAGGER && !in_control(&fight, 0));
+    run_for(&mut fight, &mut sched, 0.3, |_| {});
+    assert_eq!(kinds(&fight.events, "rope").len(), 1);
+}
+
+#[test]
+fn a_ball_its_weapon_moves_is_left_alone() {
+    let bare = testing::bare_pair();
+    let mut fight = testing::fight(&reworked(&bare, 1), false);
+    fight.brain.minds[0].row = row(Plan::Hunt(HUNT));
+    assert!(in_control(&fight, 0));
+    fight.balls[0].walker = true;
+    assert!(!in_control(&fight, 0));
+    fight.balls[0].walker = false;
+    fight.balls[0].hopper = true;
+    assert!(!in_control(&fight, 0));
+}
+
+#[test]
+fn a_hunter_is_in_reach_on_its_beats_and_away_between_them() {
+    let bare = testing::bare_pair();
+    let mut fight = testing::fight(&reworked(&bare, 2), false);
+    fight.brain.minds[0].row = row(Plan::Hunt(HUNT));
+    fight.brain.minds[1].row = row(Plan::Still);
+    let mut sched = Schedule::new(&mut fight);
+    run_for(&mut fight, &mut sched, 2.0, |_| {});
+    let (mut at_strike, mut between) = (Vec::new(), Vec::new());
+    let beat = fight.rules.beat;
+    let t_fight = fight.rules.t_fight;
+    run_for(&mut fight, &mut sched, 32.0 * beat, |f| {
+        let ph = ((f.t - t_fight) / beat).rem_euclid(4.0);
+        if ph < 0.05 {
+            at_strike.push(dist(f));
+        } else if (ph - 1.8).abs() < 0.05 {
+            between.push(dist(f));
+        }
+    });
+    let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+    assert!(
+        mean(&at_strike) < 1.5 + 0.4,
+        "at its strikes it is {} away",
+        mean(&at_strike)
+    );
+    assert!(mean(&between) > mean(&at_strike) + 0.5, "it never peels away");
+}
+
+#[test]
+fn keep_holds_its_distance_and_circle_goes_round() {
+    let bare = testing::bare_pair();
+    let mut fight = testing::fight(&reworked(&bare, 4), false);
+    fight.brain.minds[0].row = row(Plan::Keep { d: 2.6, pace: 1.0 });
+    fight.brain.minds[1].row = row(Plan::Still);
+    let mut sched = Schedule::new(&mut fight);
+    run_for(&mut fight, &mut sched, 2.0, |_| {});
+    let mut ds = Vec::new();
+    run_for(&mut fight, &mut sched, 4.0, |f| ds.push(dist(f)));
+    let mean = ds.iter().sum::<f64>() / ds.len() as f64;
+    assert!((mean - 2.6).abs() < 0.5, "keep: mean distance {mean}");
+
+    let mut fight = testing::fight(&reworked(&bare, 4), false);
+    fight.brain.minds[0].row = row(Plan::Circle { d: 1.8, pace: 1.0 });
+    fight.brain.minds[1].row = row(Plan::Still);
+    fight.balls[1].p = [0.0, 0.0];
+    let mut sched = Schedule::new(&mut fight);
+    run_for(&mut fight, &mut sched, 2.0, |_| {});
+    let angle = |f: &Fight| {
+        let r = geom::sub(f.balls[0].p, f.balls[1].p);
+        r[1].atan2(r[0])
+    };
+    let (mut swept, mut last, mut ds) = (0.0, angle(&fight), Vec::new());
+    run_for(&mut fight, &mut sched, 4.0, |f| {
+        let a = angle(f);
+        swept += geom::wrap(a - last);
+        last = a;
+        ds.push(dist(f));
+    });
+    let mean = ds.iter().sum::<f64>() / ds.len() as f64;
+    assert!((mean - 1.8).abs() < 0.4, "circle: mean distance {mean}");
+    assert!(f64::abs(swept) > std::f64::consts::PI, "circle: swept only {swept} rad");
+}
+
+#[test]
+fn herd_stands_on_the_centre_side_and_cut_off_catches_a_flier() {
+    let bare = testing::bare_pair();
+    let mut fight = testing::fight(&reworked(&bare, 4), false);
+    fight.brain.minds[0].row = row(Plan::Herd {
+        stand: 1.4,
+        burst: 1.5,
+        out: 2.6,
+    });
+    fight.brain.minds[1].row = row(Plan::Still);
+    fight.balls[1].p = [1.6, 0.4];
+    let mut sched = Schedule::new(&mut fight);
+    run_for(&mut fight, &mut sched, 3.0, |_| {});
+    let foe = fight.balls[1].p;
+    let me = fight.balls[0].p;
+    assert!(geom::norm(me) < geom::norm(foe), "the herder is not on the centre side");
+    assert!(
+        (dist(&fight) - 1.4).abs() < 0.5,
+        "the herder stands {} away",
+        dist(&fight)
+    );
+
+    // the enemy flies as balls always have; the cutter gets within its reach
+    let mut fight = testing::fight(&reworked(&bare, 6), false);
+    fight.brain.minds[0].row = row(Plan::CutOff {
+        reach: 1.4,
+        pace: 1.2,
+        out: 2.6,
+    });
+    let mut sched = Schedule::new(&mut fight);
+    let mut nearest = f64::MAX;
+    run_for(&mut fight, &mut sched, 4.0, |f| nearest = nearest.min(dist(f)));
+    assert!(nearest < 1.4 + 0.3, "the cutter never got nearer than {nearest}");
+}
+
+#[test]
+fn a_charge_winds_up_on_the_beat_dashes_straight_and_is_announced() {
+    let bare = testing::bare_pair();
+    let mut fight = testing::fight(&reworked(&bare, 4), false);
+    let p = Charge {
+        every: 4.0,
+        wind: 1.0,
+        run: 1.1,
+        dash: 2.7,
+        out: 2.4,
+    };
+    fight.brain.minds[0].row = row(Plan::Charge(p));
+    fight.brain.minds[1].row = row(Plan::Still);
+    let mut sched = Schedule::new(&mut fight);
+    let (beat, t_fight, dt) = (fight.rules.beat, fight.rules.t_fight, fight.rules.dt);
+    let mut top = 0.0f64;
+    run_for(&mut fight, &mut sched, 7.9 * beat, |f| {
+        if f.brain.minds[0].mode == 2 {
+            top = top.max(geom::norm(f.balls[0].v));
+            assert_eq!(f.brain.tells.iter().filter(|t| t.who == 0).count(), 1);
+        }
+    });
+    let tells = kinds(&fight.events, "tell");
+    let dashes = kinds(&fight.events, "dash");
+    assert_eq!((tells.len(), dashes.len()), (2, 2), "{:?}", fight.events);
+    for (tell, dash) in tells.iter().zip(&dashes) {
+        let cyc = (tell.t - t_fight) / beat;
+        assert!(
+            (cyc - cyc.round()).abs() < 2.0 * dt / beat && (cyc.round() as i64) % 4 == 0,
+            "wind-up at beat {cyc}"
+        );
+        assert!(
+            ((dash.t - tell.t) / beat - 1.0).abs() < 2.0 * dt / beat,
+            "the dash is not a beat later"
+        );
+        assert_eq!(tell.fields[0], Value::Int(0));
+        assert_eq!(tell.fields[1], Value::Float(1.0 * beat));
+    }
+    assert!(top > 2.3 * fight.rules.v, "the dash only reached {top}");
+    // a dash ends on contact: it does not grind against the enemy
+    assert!(
+        kinds(&fight.events, "clash").len() <= 4,
+        "{} clashes",
+        kinds(&fight.events, "clash").len()
+    );
+}
+
+#[test]
+fn a_fighter_steps_out_of_an_announced_lane_unless_it_is_staggered() {
+    let bare = testing::bare_pair();
+    let mut stepped_out = 0;
+    for seed in 1..=8 {
+        let mut fight = testing::fight(&reworked(&bare, seed), false);
+        // a herder whose place is the middle of the lane: left to itself it stays in it
+        fight.brain.minds[0].row = row(Plan::Herd {
+            stand: 2.2,
+            burst: 1.0,
+            out: 2.2,
+        });
+        fight.brain.minds[1].row = row(Plan::Still);
+        fight.balls[0].p = [0.0, 0.0];
+        fight.balls[0].v = [-fight.rules.v, 0.0];
+        fight.balls[1].p = [-2.2, 0.0];
+        let mut sched = Schedule::new(&mut fight);
+        run_for(&mut fight, &mut sched, 0.1, |_| {});
+        let lane = Shape::Line {
+            p0: [-2.2, fight.balls[0].p[1]],
+            u: [1.0, 0.0],
+            len: 5.0,
+            half: 0.85,
+        };
+        let t_hit = fight.t + 0.7;
+        tells::publish(&mut fight, 1, lane, t_hit);
+        let y0 = fight.balls[0].p[1];
+        run_for(&mut fight, &mut sched, 0.65, |_| {});
+        let out = (fight.balls[0].p[1] - y0).abs() > 0.85;
+        let missed = fight.brain.minds[0].danger_missed;
+        assert_eq!(kinds(&fight.events, "dodge").len(), usize::from(!missed), "seed {seed}");
+        assert!(out != missed, "seed {seed}: out {out}, misread {missed}");
+        stepped_out += usize::from(out);
+    }
+    assert!(stepped_out >= 5, "only {stepped_out} of 8 stepped out");
+
+    let mut fight = testing::fight(&reworked(&bare, 1), false);
+    fight.brain.minds[0].row = row(Plan::Keep { d: 2.5, pace: 0.6 });
+    fight.balls[0].p = [0.0, 0.0];
+    let mut sched = Schedule::new(&mut fight);
+    let t_hit = fight.t + 0.5;
+    tells::publish(&mut fight, 1, Shape::Circle { c: [0.0, 0.0], r: 1.5 }, t_hit);
+    fight.balls[0].boost = 3.0;
+    run_for(&mut fight, &mut sched, 0.3, |_| {});
+    assert!(kinds(&fight.events, "dodge").is_empty(), "a staggered fighter dodged");
+}
+
+#[test]
+fn a_heavy_knock_is_doubled_and_a_tap_is_not() {
+    let bare = testing::bare_pair();
+    let mut fight = testing::fight(&reworked(&bare, 1), false);
+    fight.knock(1, [1.0, 0.0], 0.5);
+    assert_eq!(fight.balls[1].boost, 0.5);
+    fight.balls[1].boost = 0.0;
+    fight.knock(1, [1.0, 0.0], 0.9);
+    assert_eq!(fight.balls[1].boost, 0.9 * pacing::KNOCK_X);
+    let mut plain = testing::fight(&testing::bare_setup(&bare, 1), false);
+    plain.knock(1, [1.0, 0.0], 0.9);
+    assert_eq!(plain.balls[1].boost, 0.9);
+}
+
+#[test]
+fn after_a_heavy_hit_the_attacker_gets_one_follow_up_then_rests_two_beats() {
+    let bare = testing::bare_pair();
+    let mut fight = testing::fight(&reworked(&bare, 1), false);
+    let mut sched = Schedule::new(&mut fight);
+    run_for(&mut fight, &mut sched, 0.5, |_| {});
+    assert!(pacing::may_engage(&fight, 0));
+    let at = fight.balls[1].p;
+    assert!(fight.damage(0, 1, 2.0, "test", at, 0));
+    fight.knock(1, [1.0, 0.0], 1.0);
+    let t0 = fight.t;
+    // the victim is flying: the follow-up is open
+    assert!(pacing::may_follow(&fight, 0) && pacing::may_engage(&fight, 0));
+    run_for(&mut fight, &mut sched, 0.1, |_| {});
+    let at = fight.balls[1].p;
+    assert!(fight.damage(0, 1, 1.0, "test", at, 0));
+    assert!(
+        !pacing::may_follow(&fight, 0) && !pacing::may_engage(&fight, 0),
+        "a second follow-up is open"
+    );
+    // the victim is free all along
+    assert!(pacing::may_engage(&fight, 1));
+    let beat = fight.rules.beat;
+    let left = t0 + 2.0 * beat - fight.t - 0.02;
+    run_for(&mut fight, &mut sched, left, |f| assert!(!pacing::may_engage(f, 0)));
+    run_for(&mut fight, &mut sched, 0.05, |_| {});
+    assert!(pacing::may_engage(&fight, 0));
+    // under a quarter of its HP it never rests
+    fight.knock(1, [1.0, 0.0], 1.0);
+    fight.balls[1].boost = 0.0;
+    assert!(!pacing::may_engage(&fight, 0));
+    fight.balls[0].hp = 24.0;
+    assert!(pacing::may_engage(&fight, 0));
+}
+
+#[test]
+fn a_rope_slam_hurts_once_throws_back_and_can_knock_out() {
+    let bare = testing::bare_pair();
+    let mut fight = testing::fight(&reworked(&bare, 1), false);
+    fight.balls[0].p = [-1.0, 0.0];
+    fight.balls[1].p = [2.0, 0.0];
+    let mut sched = Schedule::new(&mut fight);
+    fight.knock(1, [1.0, 0.0], 1.0);
+    run_for(&mut fight, &mut sched, 0.4, |_| {});
+    let slams = kinds(&fight.events, "slam");
+    assert_eq!(slams.len(), 1, "{:?}", fight.events);
+    assert_eq!(slams[0].fields[0], Value::Int(1));
+    let hits = kinds(&fight.events, "hit");
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].fields[5], Value::Str("slam".into()));
+    assert_eq!(fight.balls[1].hp, 100.0 - pacing::SLAM_DMG);
+    assert_eq!(fight.balls[0].dealt, pacing::SLAM_DMG);
+    assert!(fight.balls[1].v[0] < 0.0, "not thrown back toward the middle");
+    // a slam is not the attacker's follow-up
+    assert!(!fight.brain.pacing.followed[0]);
+    // a second heavy knock at once: within the gap, no second slam
+    fight.balls[1].p = [2.3, 0.0];
+    fight.knock(1, [1.0, 0.0], 1.0);
+    run_for(&mut fight, &mut sched, 0.3, |_| {});
+    assert_eq!(kinds(&fight.events, "slam").len(), 1);
+    // and a slam can be the last hit
+    run_for(&mut fight, &mut sched, 1.0, |_| {});
+    fight.balls[1].hp = 1.0;
+    fight.balls[1].p = [2.0, 0.0];
+    fight.knock(1, [1.0, 0.0], 1.0);
+    run_for(&mut fight, &mut sched, 0.4, |_| {});
+    assert_eq!(kinds(&fight.events, "slam").len(), 2);
+    assert!(fight.balls[1].hp < 0.0);
+}
+
+#[test]
+fn dead_air_makes_both_fighters_charge_once() {
+    let bare = testing::bare_pair();
+    let mut fight = testing::fight(&reworked(&bare, 1), false);
+    fight.brain.minds[0].row = row(Plan::Keep { d: 3.0, pace: 1.0 });
+    fight.brain.minds[1].row = row(Plan::Keep { d: 3.0, pace: 1.0 });
+    let mut sched = Schedule::new(&mut fight);
+    let (beat, dt) = (fight.rules.beat, fight.rules.dt);
+    for _ in 0..(7.9 * beat / dt) as usize {
+        sched.step(&mut fight);
+    }
+    assert!(kinds(&fight.events, "tell").is_empty());
+    for _ in 0..(4.0 * beat / dt) as usize {
+        sched.step(&mut fight);
+    }
+    let who: Vec<&Value> = kinds(&fight.events, "tell").iter().map(|e| &e.fields[0]).collect();
+    assert_eq!(who, [&Value::Int(0), &Value::Int(1)]);
+    assert_eq!(kinds(&fight.events, "dash").len(), 2);
+    assert!(
+        fight.brain.minds.iter().all(|m| m.forced.is_none() && m.mode == 0),
+        "the charge never ended"
+    );
+}
+
+#[test]
+fn a_special_that_lands_near_waits_for_reach_or_its_deadline() {
+    let roster = testing::roster();
+    let mut setup = testing::episode_setup(&roster, 5);
+    setup
+        .rules
+        .apply(&BTreeMap::from([("rework".to_string(), Value::Int(1))]))
+        .unwrap();
+    // TROMBONE's SAD TROMBONE is a shockwave; FLUTE's first unlock is not of a kind that lands near
+    let mut fight = Fight::new(&setup, false).unwrap();
+    fight.balls[0].p = [-2.0, 0.0];
+    fight.balls[1].p = [2.0, 0.0];
+    fight.t = 10.0;
+    assert!(!pacing::holds_special(&mut fight, 0, Slot::Unlock1));
+    assert!(pacing::holds_special(&mut fight, 1, Slot::Unlock1));
+    assert!(pacing::holds_special(&mut fight, 1, Slot::Unlock1));
+    let setups = kinds(&fight.events, "setup");
+    assert_eq!(setups.len(), 1);
+    assert_eq!(setups[0].fields[0], Value::Int(1));
+    assert_eq!(setups[0].fields[1], Value::Str("SAD TROMBONE".into()));
+    // in reach: it fires
+    fight.balls[0].p = [0.5, 0.0];
+    assert!(!pacing::holds_special(&mut fight, 1, Slot::Unlock1));
+    // far again: a new wait, which ends at its deadline
+    fight.balls[0].p = [-2.0, 0.0];
+    assert!(pacing::holds_special(&mut fight, 1, Slot::Unlock1));
+    fight.t += pacing::SETUP_BEATS * fight.rules.beat;
+    assert!(!pacing::holds_special(&mut fight, 1, Slot::Unlock1));
+    // without the rework nothing ever waits
+    let mut plain = Fight::new(&testing::episode_setup(&roster, 5), false).unwrap();
+    plain.balls[0].p = [-2.0, 0.0];
+    plain.balls[1].p = [2.0, 0.0];
+    assert!(!pacing::holds_special(&mut plain, 1, Slot::Unlock1));
+}

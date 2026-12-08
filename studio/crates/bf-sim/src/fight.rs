@@ -329,6 +329,9 @@ pub struct Fight<'a> {
     pub snap: abilities::snap::State,
     /// Ability kind `joke`'s state (VIOLA).
     pub joke: abilities::joke::State,
+    /// The fight rework's state: footwork, the fighters' brains, the pacing rules and tells ([`crate::brain`]).
+    /// Off, and never read, unless `rules.rework` is set.
+    pub brain: crate::brain::State,
     /// The engine's own tests only: `Some` turns on the socket trace (every socket the fight reaches logs its name
     /// here, in order; see [`Fight::socket`]). `None` in every fight the app runs, where a socket costs a test of
     /// this field and nothing else.
@@ -401,6 +404,15 @@ impl<'a> Fight<'a> {
                     .iter()
                     .any(|s| s.of(bl.cfg).slow.is_some())
         });
+        let brain = crate::brain::State::new(&rules, [balls[0].name, balls[1].name]);
+        if brain.on {
+            // weight classes (GM11): a fighter with a starter row has its body's weight in a bump
+            for (ball, mind) in balls.iter_mut().zip(&brain.minds) {
+                if !mind.row.name.is_empty() {
+                    ball.mass = Some(mind.row.body().weight);
+                }
+            }
+        }
         Fight {
             rules,
             rng,
@@ -488,6 +500,7 @@ impl<'a> Fight<'a> {
             lash: Default::default(),
             snap: Default::default(),
             joke: Default::default(),
+            brain,
             #[cfg(any(test, feature = "testing"))]
             trace_sockets: None,
         }
@@ -584,6 +597,7 @@ impl<'a> Fight<'a> {
             Value::Int(sub),
         ];
         self.ev("hit", att as i64, data);
+        crate::brain::pacing::on_hit(self, att, d, kind);
         true
     }
 
@@ -608,6 +622,9 @@ impl<'a> Fight<'a> {
         let cur = geom::div(b.v, geom::norm(b.v) + 1e-12);
         let d = geom::add(geom::scale(away, 0.8), geom::scale(cur, 0.2));
         b.v = geom::scale(geom::div(d, geom::norm(d) + 1e-12), v_shared);
+        // the rework: a heavy knock is multiplied and starts an exchange (`k` itself without it)
+        let k = crate::brain::pacing::on_knock(self, vic, k);
+        let b = &mut self.balls[vic];
         b.boost = geom::py_max(b.boost, k);
     }
 
@@ -686,6 +703,11 @@ impl<'a> Fight<'a> {
             if let Some(m) = b.vmul {
                 s *= m;
             }
+            // the rework: a fighter in control of its footwork turns toward what its brain wants and goes at its own
+            // pace (`None`, always without the rework: the ball flies on as below)
+            let steered = crate::brain::drive(self, k, dt, s);
+            let s = steered.unwrap_or(s);
+            let b = &mut self.balls[k];
             // v = B.v / (np.linalg.norm(B.v) + 1e-12) * s
             let n = geom::norm(b.v) + 1e-12;
             let v = [b.v[0] / n * s, b.v[1] / n * s];
@@ -695,6 +717,13 @@ impl<'a> Fight<'a> {
                 // fight.py 3165: lim = A - getattr(B, 'rad', R), the ball's own radius (#30 v2, inflate)
                 let lim = a - radius(self, k);
                 let b = &mut self.balls[k];
+                if steered.is_some() && self.brain.minds[k].keeps_off_ropes {
+                    // the rework: a fighter in control stops at the rope (no bounce, no draw, no event)
+                    if b.p[ax].abs() > lim {
+                        b.p[ax] = lim.copysign(b.p[ax]);
+                    }
+                    continue;
+                }
                 if b.p[ax].abs() > lim {
                     b.p[ax] = lim.copysign(b.p[ax]) * 2.0 - b.p[ax];
                     b.v[ax] = -b.v[ax];
@@ -714,6 +743,9 @@ impl<'a> Fight<'a> {
                         Value::Float(s),
                     ];
                     self.ev("rope", k as i64, data);
+                    // the rework: a fighter flying from a heavy knock is slammed (nothing without it)
+                    let boost = self.balls[k].boost;
+                    crate::brain::pacing::on_rope(self, k, boost);
                 }
             }
         }
@@ -885,6 +917,11 @@ impl<'a> Fight<'a> {
             if self.balls[k].smashed > 0.0 {
                 continue;
             }
+            // the rework: a special that lands near its fighter waits for its set-up (never without it)
+            let low_due = !self.balls[k].low_done && self.balls[k].hp < self.rules.low_hp;
+            if low_due && crate::brain::pacing::holds_special(self, k, Slot::Low) {
+                continue;
+            }
             let b = &mut self.balls[k];
             if !b.low_done && b.hp < self.rules.low_hp {
                 b.low_done = true;
@@ -905,6 +942,9 @@ impl<'a> Fight<'a> {
                     continue;
                 }
                 if self.t >= r - 1e-6 {
+                    if crate::brain::pacing::holds_special(self, k, slot) {
+                        break;
+                    }
                     abilities::trigger(self, k, slot);
                     // B.ready[slot] = self.t + B.cfg['abilities'][slot]['every_bars'] * 4 * self.R.beat
                     let every_bars = abilities::param(slot.of(self.balls[k].cfg), "every_bars");
