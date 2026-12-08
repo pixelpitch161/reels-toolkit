@@ -401,6 +401,9 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
     if let Some(w) = super::tuba::want(f, k, &v) {
         return w;
     }
+    if let Some(w) = super::euphonium::want(f, k, &v) {
+        return w;
+    }
     if pacing::dead_air(f) {
         let t = f.t;
         for mind in &mut f.brain.minds {

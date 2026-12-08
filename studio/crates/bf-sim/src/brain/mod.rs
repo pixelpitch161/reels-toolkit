@@ -14,6 +14,7 @@
 //! Determinism: only the fight's own state, its generator and `bf_core::dmath` are used.
 
 pub mod blocks;
+pub mod euphonium;
 pub mod pacing;
 pub mod starter;
 pub mod tells;
@@ -137,6 +138,8 @@ pub struct State {
     pub tells: Vec<tells::Tell>,
     /// What TUBA's try-outs remember, per fighter.
     pub tuba: [tuba::Lab; 2],
+    /// What EUPHONIUM's try-outs remember, per fighter.
+    pub euph: [euphonium::Lab; 2],
 }
 
 impl State {
@@ -151,6 +154,7 @@ impl State {
             pacing: pacing::Pacing::new(),
             tells: Vec::new(),
             tuba: [tuba::Lab::default(), tuba::Lab::default()],
+            euph: [euphonium::Lab::default(), euphonium::Lab::default()],
         }
     }
 }

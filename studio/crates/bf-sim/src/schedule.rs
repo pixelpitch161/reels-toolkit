@@ -625,7 +625,18 @@ impl Schedule {
         self.counter(fight, tune::is, |s| &mut s.n16u, tune::tick);
         // 6025 to 6029: mortar
         fight.socket("tick.mortar");
-        self.counter(fight, mortar::is, |s| &mut s.n16m, mortar::tick);
+        self.counter(
+            fight,
+            mortar::is,
+            |s| &mut s.n16m,
+            |f, k, k16| {
+                if crate::brain::euphonium::on(f, k) {
+                    crate::brain::euphonium::tick(f, k, k16);
+                } else {
+                    mortar::tick(f, k, k16);
+                }
+            },
+        );
         // 6030 to 6034: anchor
         fight.socket("tick.anchor");
         self.counter(fight, anchor::is, |s| &mut s.n16a, anchor::tick);
@@ -787,6 +798,9 @@ impl Schedule {
             }
             // 6133 to 6134
             fight.socket("weapon.swallow");
+            if crate::brain::euphonium::on(fight, k) {
+                crate::brain::euphonium::step(fight, k, dt);
+            }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);
             } else if swallow::is(fight, k) {
