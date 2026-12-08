@@ -16,8 +16,16 @@ impl AppState {
             }
             Action::SetUploaded { id, uploaded } => {
                 if self.vm.history.fight(id).is_some_and(|row| row.uploaded != uploaded) {
+                    let was = self.vm.history.has_uploaded(&self.vm.draft.fighters);
                     self.vm.history.set_uploaded(id, uploaded);
                     fx.push(Effect::SaveHistory(self.vm.history.clone()));
+                    // the preview card of the draft's pairing follows its rematch
+                    if was != self.vm.history.has_uploaded(&self.vm.draft.fighters)
+                        && self.vm.settings.rematch_text
+                        && self.can_ask()
+                    {
+                        fx.push(self.describe_fight());
+                    }
                 }
             }
             Action::AskDeleteFight => {

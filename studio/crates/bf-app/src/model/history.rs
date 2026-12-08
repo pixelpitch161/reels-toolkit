@@ -180,6 +180,15 @@ impl History {
             .any(|row| row.uploaded && pair(&row.fighters) == pair(fighters) && !same(row))
     }
 
+    /// Whether the pairing `fighters` (either sides) has any fight ticked as uploaded: the preview card's rematch,
+    /// before a seed is chosen.
+    pub fn has_uploaded(&self, fighters: &[String; 2]) -> bool {
+        self.fights.iter().any(|row| {
+            row.uploaded
+                && (row.fighters == *fighters || (row.fighters[0] == fighters[1] && row.fighters[1] == fighters[0]))
+        })
+    }
+
     /// (fights, distinct pairings ignoring sides, fights not uploaded).
     pub fn summary(&self) -> (usize, usize, usize) {
         let pairings: BTreeSet<[&str; 2]> = self

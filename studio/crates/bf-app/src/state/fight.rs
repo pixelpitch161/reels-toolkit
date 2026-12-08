@@ -108,10 +108,7 @@ impl AppState {
         }
         fx.push(self.card_or_clear());
         if fighters_changed {
-            fx.push(Effect::Send(Command::DescribeFight {
-                r#gen: self.generation,
-                draft: self.vm.draft.clone(),
-            }));
+            fx.push(self.describe_fight());
         }
         if self.vm.view == View::Step(Step::Seeds) {
             // §4: the search restarts. On any other view it restarts when Seeds is next shown.
@@ -129,6 +126,16 @@ impl AppState {
             fx.push(Effect::Send(Command::StopBalance));
         }
         self.measuring = false;
+    }
+
+    /// Asks the engine to describe the draft's fighters for this generation, the card with REMATCH in place of VS
+    /// when Settings' "Rematch intro" is on and the pairing has an uploaded fight.
+    pub(crate) fn describe_fight(&self) -> Effect {
+        Effect::Send(Command::DescribeFight {
+            r#gen: self.generation,
+            draft: self.vm.draft.clone(),
+            rematch: self.vm.settings.rematch_text && self.vm.history.has_uploaded(&self.vm.draft.fighters),
+        })
     }
 
     /// The title card when there is one, else an empty preview.

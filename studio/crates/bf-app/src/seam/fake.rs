@@ -276,7 +276,7 @@ impl Engine {
     fn take_command(&mut self, c: Command) {
         match c {
             Command::LoadRoster => self.side.emit(Event::Roster(self.roster.clone())),
-            Command::DescribeFight { r#gen, draft } => self.describe(r#gen, &draft),
+            Command::DescribeFight { r#gen, draft, .. } => self.describe(r#gen, &draft),
             Command::AutoBalance { r#gen, .. } => {
                 let mut items: Vec<(Duration, Event)> = (1..=BALANCE_STEPS)
                     .map(|done| {
@@ -935,6 +935,7 @@ mod tests {
         handle.send(Command::DescribeFight {
             r#gen: 4,
             draft: flute_trombone(None),
+            rematch: false,
         });
         let events = drain(&handle);
         assert_eq!(events.len(), 1, "{events:?}");
@@ -962,6 +963,7 @@ mod tests {
         handle.send(Command::DescribeFight {
             r#gen: 5,
             draft: draft("FLUTE", "OBOE", None),
+            rematch: false,
         });
         let events = drain(&handle);
         assert_eq!(events.len(), 1, "{events:?}");
@@ -1615,6 +1617,7 @@ mod tests {
         handle.send(Command::DescribeFight {
             r#gen: 9,
             draft: draft("NOBODY", "", None),
+            rematch: false,
         });
         let events = drain(&handle);
         assert!(matches!(&events[..], [Event::FightInfo { r#gen: 9, .. }]), "{events:?}");

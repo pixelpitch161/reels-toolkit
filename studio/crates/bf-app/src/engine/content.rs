@@ -386,6 +386,12 @@ fn ball(closeup: &bf_picture::img::Img<u8>, glass: [f64; 3], color: [u8; 3]) -> 
 ///
 /// Drawing the card takes about 40 ms, so this runs on a thread of its own, never on the coordinator.
 pub fn describe(r#gen: Gen, draft: &Draft) -> Event {
+    describe_as(r#gen, draft, false)
+}
+
+/// [`describe`], with the card showing REMATCH along the divider in place of VS when `rematch` (as the render
+/// does for a rematch, `state::queue_run`); a word that fits at no scale keeps VS.
+pub fn describe_as(r#gen: Gen, draft: &Draft, rematch: bool) -> Event {
     let [left, right] = [draft.fighters[0].as_str(), draft.fighters[1].as_str()];
     match convert::build(draft) {
         Ok(ff) => Event::FightInfo {
@@ -400,7 +406,7 @@ pub fn describe(r#gen: Gen, draft: &Draft) -> Event {
                 .map(|(key, _)| bf_content::pair_rule_text(key).map_or_else(|| key.clone(), str::to_string))
                 .collect(),
             captions: convert::caption_texts(&bf_content::draft_captions(left, right)),
-            title_card: bf_content::title_preview(&ff).ok().map(|img| Frame {
+            title_card: rematch_card(&ff, rematch).map(|img| Frame {
                 w: img.w as u32,
                 h: img.h as u32,
                 rgb: Arc::from(img.data),
@@ -415,6 +421,21 @@ pub fn describe(r#gen: Gen, draft: &Draft) -> Event {
             },
         ),
     }
+}
+
+/// The preview card of `ff`, with REMATCH in place of VS when `rematch` and the word fits; else the plain card.
+fn rematch_card(ff: &bf_core::fightfile::FightFile, rematch: bool) -> Option<bf_picture::Rgb8> {
+    if rematch && ff.picture.middle.is_none() {
+        let mut re = ff.clone();
+        re.picture.middle = Some((
+            crate::state::queue_run::REMATCH.to_string(),
+            bf_core::fightfile::Middle::Divider,
+        ));
+        if let Ok(img) = bf_content::title_preview(&re) {
+            return Some(img);
+        }
+    }
+    bf_content::title_preview(ff).ok()
 }
 
 /// The description of a pair that cannot fight, for generation `gen`: no rules, empty captions, no card, and

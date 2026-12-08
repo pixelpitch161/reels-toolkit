@@ -213,6 +213,10 @@ impl AppState {
             Action::SetRematchText(on) if on != self.vm.settings.rematch_text => {
                 self.vm.settings.rematch_text = on;
                 fx.push(Effect::SaveSettings(self.vm.settings.clone()));
+                // the preview card follows the switch
+                if self.can_ask() {
+                    fx.push(self.describe_fight());
+                }
             }
             // A search already running keeps the stop it started with; the next one takes this.
             Action::SetSearchStop(stop) if stop != self.vm.settings.search_stop => {
