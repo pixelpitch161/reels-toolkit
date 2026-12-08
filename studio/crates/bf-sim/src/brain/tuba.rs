@@ -161,7 +161,7 @@ fn mouth(f: &Fight, k: usize) -> V2 {
 /// Whether the tuba's body is busy with a special move (it does not go "oom" then).
 fn busy(f: &Fight, k: usize) -> bool {
     let lab = &f.brain.tuba[k];
-    lab.oompah.is_some() || lab.hop.is_some() || f.t < lab.winded || lab.waves_left > 0
+    lab.oompah.is_some() || lab.hop.is_some() || f.t < lab.winded || lab.waves_left > 0 || lab.pull.is_some()
 }
 
 /// A floor ring for the picture: from radius `r0` to `r1` over `secs`, in `style` (0 shock ring, 1 warning
@@ -312,7 +312,9 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
                 f.balls[1 - k].p = to;
             }
         }
-        if dist < 2.0 * r + w.catch && !rolling {
+        // "TAX" is a test switch for the page's dummy clips: no catch in the first 16 beats, so every pah blows
+        let no_catch = has(f, "TAX") && f.t - f.rules.t_fight < 16.0 * beat;
+        if dist < 2.0 * r + w.catch && !rolling && !no_catch {
             let h = geom::add(bp, geom::scale(u, r));
             if f.balls[1 - k].shield > 0.0 {
                 let data = vec![Value::Int(k as i64), fv(h[0]), fv(h[1]), Value::Str("swallow".to_string())];
@@ -640,8 +642,8 @@ fn tick(f: &mut Fight, k: usize, dt: f64) {
         } else {
             let rel = geom::sub(f.balls[o].p, c);
             let d = geom::norm(rel);
-            if d < 2.3 && d > 0.05 && !f.balls[o].held {
-                let pull = (2.0 * dt).min(d);
+            if d < 2.1 && d > 0.05 && !f.balls[o].held {
+                let pull = (2.9 * dt).min(d);
                 f.balls[o].p = geom::sub(f.balls[o].p, geom::scale(unit(rel), pull));
             }
         }
@@ -965,6 +967,10 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
         }
         AbilityKind::Slam => {
             if has(f, "TU1") {
+                // the note needs all its breath: no oom-pah while it builds
+                if f.swallow.sw[k].as_ref().is_some_and(|s| !s.done && !s.caught) {
+                    f.swallow.sw[k] = None;
+                }
                 abilities::slam::fire(f, k, ab);
                 // on the enemy itself (the pull holds it there), or in front of the bell while it is inside
                 let at = if f.balls[o].held {

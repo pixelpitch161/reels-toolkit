@@ -316,7 +316,12 @@ impl TubaLook {
                 let centre = scene::to_world(c[0], c[1], y);
                 let mut ring = ring_pts(centre, axis, r * wob, 22);
                 ring.push(ring[0]);
-                bold::thick_line(fr, cam, &ring, SMOKE, 5);
+                bold::thick_line(fr, cam, &ring, SMOKE, 7);
+                // the puff it leaves behind
+                let trail = scene::to_world(c[0] - d[0] * 0.5, c[1] - d[1] * 0.5, y);
+                let mut puff = ring_pts(trail, axis, r * 0.5, 14);
+                puff.push(puff[0]);
+                fr.line(cam, &puff, SMOKE, 2);
                 let back = scene::to_world(c[0] - d[0] * 0.16, c[1] - d[1] * 0.16, y);
                 let mut inner = ring_pts(back, axis, r * 0.72 / wob, 18);
                 inner.push(inner[0]);
