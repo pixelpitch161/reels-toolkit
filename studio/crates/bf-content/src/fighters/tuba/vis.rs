@@ -29,6 +29,8 @@ use super::{TubaLook, bayer, inhale_light, mouth_of, q3, unit};
 pub(super) struct Vis {
     /// The swallow.
     pub a: u8,
+    /// The swallow's breath kept inside its cone (0: not; 1 wind tunnel, 2 twister, 3 riptide), on the cyclone.
+    pub(super) cone: u8,
     /// The gust.
     pub g: u8,
     /// The rampage.
@@ -181,6 +183,74 @@ fn cracks(ic: &mut [V3], c: &CanvasCtx<'_>, at: [f64; 2], r: f64, n: u64, seed: 
     }
 }
 
+/// The breath's true half-angle: the engine pulls 40 degrees to either side of the bell.
+pub(super) const CONE_HALF: f64 = 0.698;
+
+/// The breath drawn only where it pulls: the cone from the ball at `at` toward `th` out to `far`, a shade
+/// darker than the floor with a bright rim, and lines that start at its far end and run in to the bell.
+/// `kind` 1: straight streaks down nine rays; 2: slanted bands that turn like a twister; 3: chevrons.
+#[allow(clippy::too_many_arguments)]
+fn cone_floor(ic: &mut [V3], c: &CanvasCtx<'_>, at: [f64; 2], th: f64, far: f64, k: f64, t: f64, kind: u8) {
+    if k <= 0.0 || far <= R {
+        return;
+    }
+    for (j, light) in ic.iter_mut().enumerate() {
+        let (dx, dz) = (c.sxp[j] - at[0], c.szp[j] - at[1]);
+        let d = dmath::hypot(dx, dz);
+        if d < R * 0.95 || d > far {
+            continue;
+        }
+        let a = adiff(dmath::atan2(dz, dx), th);
+        if a.abs() > CONE_HALF {
+            continue;
+        }
+        let b = bayer(c.xs[j], c.ys[j]);
+        let w = a / CONE_HALF;
+        let u = (d - R) / (far - R);
+        dark(light, 1.0, b, (0.42 - 0.2 * u) * k);
+        // the rim: its two sides and the far end the lines start from
+        let side = d * (CONE_HALF - a.abs());
+        if side < 0.05 || far - d < 0.06 {
+            lit(light, [1.3, 1.4, 1.8], 1.6 * k, b);
+            continue;
+        }
+        let (v, tint): (f64, V3) = match kind {
+            1 => {
+                let rc = (w * 0.5 + 0.5) * 9.0;
+                let ray = rc.floor();
+                let off = (rc - ray - 0.5).abs() * (2.0 * CONE_HALF / 9.0) * d;
+                let s = (dmath::pow(u, 0.7) * 2.2 + t * 3.4 + bold::px::rnd(ray as u64, 5)).rem_euclid(1.0);
+                (
+                    if off < 0.045 && s < 0.55 { 1.0 - s / 0.55 } else { 0.0 },
+                    [1.4, 1.5, 1.9],
+                )
+            }
+            2 => {
+                let band = dmath::cos(dmath::TAU * w + u * 11.0 + t * 13.0);
+                let back = dmath::cos(-dmath::TAU * w + u * 11.0 + t * 13.0);
+                (
+                    ((band - 0.45) * 2.4).max(0.0) + ((back - 0.8) * 2.0).max(0.0),
+                    [1.0, 1.5, 1.9],
+                )
+            }
+            _ => {
+                let s = ((u + 0.24 * w.abs()) * 3.4 + t * 3.8).rem_euclid(1.0);
+                (
+                    if s < 0.34 {
+                        (1.0 - s / 0.34) * (1.25 - 0.6 * u)
+                    } else {
+                        0.0
+                    },
+                    [2.3, 1.5, 0.35],
+                )
+            }
+        };
+        if v > 0.0 {
+            lit(light, tint, v * 2.2 * k, b);
+        }
+    }
+}
+
 /// Whirlpool arms round `at`, turning inward.
 #[allow(clippy::too_many_arguments)]
 fn spiral(ic: &mut [V3], c: &CanvasCtx<'_>, at: [f64; 2], r: f64, th: f64, t: f64, tint: V3, k: f64) {
@@ -256,6 +326,10 @@ impl TubaLook {
         for code in codes.split(',') {
             let n = code.get(2..).and_then(|s| s.parse::<u8>().ok()).unwrap_or(0);
             match code.get(..2) {
+                Some("VA") if n >= 4 => {
+                    self.vis.a = 1;
+                    self.vis.cone = n - 3;
+                }
                 Some("VA") => self.vis.a = n,
                 Some("VG") => self.vis.g = n,
                 Some("VO") => self.vis.o = n,
@@ -430,6 +504,10 @@ impl TubaLook {
         let st = &c.fs[self.k];
         let m = mouth_of(st.p, st.th);
         let far = R * 2.0 + reach;
+        if self.vis.cone != 0 {
+            cone_floor(ic, c, st.p, st.th, far, kk, c.t, self.vis.cone);
+            return;
+        }
         let (tint, gain, dim): (V3, f64, f64) = match self.vis.a {
             1 => ([0.8, 0.95, 1.3], 1.2, 0.75),
             2 => ([1.25, 1.15, 1.5], 0.0, 0.0),

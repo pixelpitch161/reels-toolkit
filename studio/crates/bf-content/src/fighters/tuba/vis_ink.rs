@@ -16,7 +16,7 @@ use bf_picture::scene::{self, R_BALL as R};
 
 use super::bold::{mix, rope_point, screen_right};
 use super::lab::recent;
-use super::vis::{EMBER, FIRE, HOT, adiff};
+use super::vis::{CONE_HALF, EMBER, FIRE, HOT, adiff};
 use super::{BRASS, BRASS_HI, TubaLook, bayer, mouth_of, ring_pts, sub, unit};
 
 /// Smoke, stone and iron.
@@ -804,6 +804,7 @@ impl TubaLook {
             let m = mouth_of(st.p, st.th);
             let ms = at(m[0], m[1], R);
             match v.a {
+                1 if v.cone != 0 => self.ink_cone(img, f, reach, kk),
                 1 => {
                     // everything loose in the ring spirals into the bell
                     for j in 0..18u64 {
@@ -1043,6 +1044,91 @@ impl TubaLook {
                             big_note(img, c, 3.2, c_, ((0.9 - since) / 0.3).clamp(0.0, 1.0));
                         }
                     }
+                }
+            }
+        }
+    }
+
+    /// The breath kept inside its cone: what flies down it, over the picture.
+    fn ink_cone(&self, img: &mut Pic, f: &FrameCtx<'_>, reach: f64, kk: f64) {
+        let (cam, t) = (f.cam, f.t);
+        let st = &f.fs[self.k];
+        let far = R * 2.0 + reach;
+        let at = |x: f64, z: f64, y: f64| bold::at(cam, x, z, y);
+        let (dx, dz) = (dmath::cos(st.th), dmath::sin(st.th));
+        // a point of the cone: `u` from the bell (0) to its far end (1), `w` across it (-1 to 1), at height `y`
+        let pt = |u: f64, w: f64, y: f64| {
+            let d = R + u * (far - R);
+            let a = st.th + w * CONE_HALF;
+            at(st.p[0] + dmath::cos(a) * d, st.p[1] + dmath::sin(a) * d, y)
+        };
+        match self.vis.cone {
+            1 => {
+                // streaks leave the far end slowly and are going flat out at the bell
+                for j in 0..18u64 {
+                    let ph = (t * 1.5 + px::rnd(j, 3)).rem_euclid(1.0);
+                    let w = ((j % 9) as f64 + 0.5) / 9.0 * 2.0 - 1.0;
+                    let (u0, u1) = (1.0 - ph * ph, 1.0 - (ph - 0.1).max(0.0) * (ph - 0.1).max(0.0));
+                    let y = |u: f64| 0.06 + R * 0.9 * (1.0 - u) * (1.0 - u);
+                    let alpha = kk * (ph * 6.0).min(1.0);
+                    px::ink_line(
+                        img,
+                        pt(u0, w * 0.96, y(u0)),
+                        pt(u1, w * 0.96, y(u1)),
+                        2.0,
+                        bold::WHITE,
+                        alpha,
+                    );
+                }
+                for j in 0..10u64 {
+                    let ph = (t * 1.2 + px::rnd(j, 41)).rem_euclid(1.0);
+                    let u = 1.0 - ph * ph;
+                    let c = pt(
+                        u,
+                        (px::rnd(j, 43) * 2.0 - 1.0) * 0.85,
+                        R * (0.3 + px::rnd(j, 47)) * (0.4 + 0.6 * u),
+                    );
+                    tile(
+                        img,
+                        c,
+                        2.0 + 2.5 * px::rnd(j, 13),
+                        t * 14.0 + j as f64,
+                        [bold::WHITE, STONE[1]][(j % 2) as usize],
+                        kk * (ph * 5.0).min(1.0),
+                    );
+                }
+            }
+            2 => {
+                // three ropes of air wind round the cone and tighten into the bell
+                let (nx, nz) = (-dz, dx);
+                for q in 0..3 {
+                    let pts: Vec<(f64, f64)> = (0..=28)
+                        .map(|i| {
+                            let s = f64::from(i) / 28.0;
+                            let d = R + s * (far - R);
+                            let rad = (dmath::tan(CONE_HALF) * d * 0.8).min(0.8);
+                            let ph = s * 6.5 + t * 11.0 + f64::from(q) * dmath::TAU / 3.0;
+                            let side = dmath::cos(ph) * rad;
+                            let y = (R + dmath::sin(ph) * rad * 0.7).max(0.04);
+                            at(st.p[0] + dx * d + nx * side, st.p[1] + dz * d + nz * side, y)
+                        })
+                        .collect();
+                    px::ink_polyline(
+                        img,
+                        &pts,
+                        2.2,
+                        if q == 0 { bold::WHITE } else { [176.0, 232.0, 255.0] },
+                        kk,
+                    );
+                }
+            }
+            _ => {
+                // gold sparks ride the chevrons in
+                for j in 0..14u64 {
+                    let ph = (t * 1.3 + px::rnd(j, 3)).rem_euclid(1.0);
+                    let u = 1.0 - ph * ph;
+                    let c = pt(u, (px::rnd(j, 7) * 2.0 - 1.0) * 0.8, 0.1 + R * 0.8 * (1.0 - u));
+                    px::glint(img, c, 3.0 + 3.0 * ph, bold::GOLD, kk * (ph * 5.0).min(1.0));
                 }
             }
         }
