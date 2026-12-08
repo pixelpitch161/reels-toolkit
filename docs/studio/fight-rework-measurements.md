@@ -230,3 +230,175 @@ OBOE                      45.0      31.2      41.3      41.7      41.8      44.9
 SNARE DRUM                48.8      51.4      49.0      45.7      51.4      47.9
 SYNTH                    111.1     114.9     102.2     116.2      94.7     112.2
 ```
+
+## Every special move, listened to
+
+The owner's standing ask: every special move plays noise or notes (some lost theirs in the composer update).
+`ballfight specials --fights 1` fights the fighters two by two as the app starts a fight (written parts, rework
+rules) and measures each move's own sound: what the fight's mix loses when the fighter's own part is silent, while
+the move runs. Levels are in dB against the fighter's whole bus; `everyday` is the fighter's own sounds away from
+its moves (hit effects and the like).
+
+All 138 moves were used and none is silent. One is faint (BASS SAX FLIPPERS). Nine are no louder than their
+fighter's everyday sounds, so the move may add nothing of its own: ACCORDION POLKA, ACOUSTIC CAPO, SYNTH LFO,
+BASS CLARINET SLAP TONGUE and LIGHTS OUT, BARI SAX CABLE SNAP, CELLO VIBRATO, BARITONE HORN INVERSION, ENGLISH HORN
+RIVER OF TUONELA. A few more are quiet (under -12 dB): PIANO SUSTAIN, CONTRABASS DOUBLE TIME, MARIMBA DEAD STROKE,
+CONTRABASS CLARINET FOG BANK and MOTORBOAT. Each fighter's rework checks its own moves again by ear.
+
+```
+fighter              special move                 heard level dB  everyday  its sound verdict
+PIANO                SUSTAIN                          3    -14.7     -18.5  later     ok
+PIANO                GLISSANDO                        3      3.4     -18.5  0.50 s    ok
+PIANO                88 KEYS                          2      3.4     -18.5  1.60 s    ok
+DRUMS                DRUM ROLL                        8     -0.3     -11.7  1.80 s    ok
+DRUMS                CRASH CYMBAL                     5     -7.9     -11.7  later     ok
+DRUMS                DOUBLE KICK                      1     -6.9     -11.7  later     ok
+VIOLIN               PIZZICATO                        4      3.0     -11.0  0.60 s    ok
+VIOLIN               TREMOLO                          2     -9.7     -11.0  0.30 s    ok
+VIOLIN               SCREECH                          1     -0.2     -11.0  1.90 s    ok
+BAGPIPES             WAR CRY                          4      5.9      -0.7  1.30 s    ok
+BAGPIPES             HIGHLAND FLING                   3      5.8      -0.7  1.00 s    ok
+BAGPIPES             BAG BURST                        1      5.7      -0.7  1.80 s    ok
+ACCORDION            POLKA                            9     -3.8      -4.7  later     cannot tell
+ACCORDION            SQUEEZEBOX                       5      3.1      -4.7  0.50 s    ok
+ACCORDION            FULL BELLOWS                     1      2.7      -4.7  later     ok
+TUBA                 OOMPAH                           6      0.7      -4.0  0.60 s    ok
+TUBA                 BRASS WALL                       3     -3.7      -4.0  1.50 s    ok
+TUBA                 SUBSONIC                         2      3.6      -4.0  2.60 s    ok
+FLUTE                FLUTTER TONGUE                   5     -6.1     -13.9  0.50 s    ok
+FLUTE                SNAKE DANCE                      3     -9.0     -13.9  0.45 s    ok
+FLUTE                PICCOLO                          1      0.1     -13.9  1.70 s    ok
+TROMBONE             SAD TROMBONE                     4      2.7     -16.7  1.50 s    ok
+TROMBONE             POWER SLIDE                      2      2.6     -16.7  0.50 s    ok
+TROMBONE             PEDAL TONE                       1      5.3     -16.7  1.00 s    ok
+HORN                 STOPPED HORN                     2     -2.8     -10.2  0.65 s    ok
+HORN                 HORN RIP                         2      2.2     -10.2  0.90 s    ok
+HORN                 FINAL FLICK                      1      3.2     -10.2  0.45 s    ok
+ORGAN                CATHEDRAL                        3     -0.8      -5.1  1.00 s    ok
+ORGAN                PULL ALL STOPS                   2      2.6      -5.1  1.00 s    ok
+ORGAN                TOCCATA                          1      9.1      -5.1  1.60 s    ok
+HARP                 PLUCK                            6      4.0     -22.2  0.60 s    ok
+HARP                 ANGEL WINGS                      4     -5.0     -22.2  0.50 s    ok
+HARP                 47 STRINGS                       1      3.0     -22.2  1.60 s    ok
+UKULELE              CHUNK                            3      5.8     -10.7  0.30 s    ok
+UKULELE              SPEED STRUM                      1      2.7     -10.7  0.30 s    ok
+UKULELE              UKE-NADO                         1      4.3     -10.7  1.00 s    ok
+ACOUSTIC             CAPO                             3     -5.8      -8.3  later     cannot tell
+ACOUSTIC             FINGERPICK                       2      0.5      -8.3  later     ok
+ACOUSTIC             BIG STRUM                        1      3.1      -8.3  later     ok
+TRUMPET              FANFARE                          3      2.0     -11.6  0.95 s    ok
+TRUMPET              DOUBLE TONGUE                    2     -3.7     -11.6  0.45 s    ok
+TRUMPET              HIGH C                           1      4.0     -11.6  2.00 s    ok
+TURNTABLES           SCRATCH                          4     -4.4      -2.8  0.40 s    ok
+TURNTABLES           REWIND                           2      2.1      -2.8  0.80 s    ok
+TURNTABLES           BASS DROP                        1      9.0      -2.8  later     ok
+SYNTH                LFO                              3      0.1      -2.5  later     cannot tell
+SYNTH                SAWTOOTH                         3      2.5      -2.5  later     ok
+SYNTH                WHITE NOISE                      1      1.6      -2.5  0.80 s    ok
+CLARINET             SQUEAK                           8      1.5      -9.9  0.35 s    ok
+CLARINET             CLARION                          5      1.1      -9.9  0.30 s    ok
+CLARINET             RHAPSODY                         1      3.2      -9.9  2.00 s    ok
+OBOE                 DOUBLE REED                      2     -1.2     -13.0  0.30 s    ok
+OBOE                 ENDLESS NOTE                     1      1.1     -13.0  later     ok
+OBOE                 ILL WIND                         1      3.0     -13.0  0.90 s    ok
+BASS CLARINET        SLAP TONGUE                      9     -5.2      -7.4  later     cannot tell
+BASS CLARINET        MULTIPHONICS                     4      0.9      -7.4  0.70 s    ok
+BASS CLARINET        LIGHTS OUT                       1     -5.6      -7.4  later     cannot tell
+EUPHONIUM            MARCHING ORDERS                  6     -0.6      -4.4  0.90 s    ok
+EUPHONIUM            IDENTITY CRISIS                  1      1.7      -4.4  0.80 s    ok
+EUPHONIUM            NOT A TUBA                       3      2.1      -4.4  later     ok
+BASSOON              STACCATO                         3     -0.1      -6.8  0.45 s    ok
+BASSOON              BOCAL HOOK                       1     -0.8      -6.8  0.30 s    ok
+BASSOON              MOUNTAIN KING                    2      0.7      -6.8  later     ok
+BARI SAX             GROWL                            5      3.8      -4.1  0.60 s    ok
+BARI SAX             SKANK                            4      3.6      -4.1  0.30 s    ok
+BARI SAX             CABLE SNAP                       1     -2.4      -4.1  later     cannot tell
+VIOLA                DOUBLE STOP                      5     -1.6      -5.9  later     ok
+VIOLA                MELODY AT LAST                   2     11.7      -5.9  later     ok
+VIOLA                VIOLA JOKE                       1     13.7      -5.9  1.20 s    ok
+ELECTRIC             DISTORTION                       4     -4.8     -17.4  0.60 s    ok
+ELECTRIC             TAPPING                          3     -1.8     -17.4  later     ok
+ELECTRIC             GUITAR SMASH                     1      9.5     -17.4  later     ok
+CELLO                VIBRATO                          3     -2.2      -2.8  later     cannot tell
+CELLO                PRELUDE                          1      2.9      -2.8  later     ok
+CELLO                SWAN SONG                        1      5.1      -2.8  later     ok
+CONTRABASS           SLAP BASS                        8      4.6     -18.8  0.35 s    ok
+CONTRABASS           DOUBLE TIME                      5    -13.9     -18.8  later     ok
+CONTRABASS           THE ELEPHANT                     1      5.5     -18.8  later     ok
+ALTO SAX             OCTAVE KEY                       5      0.5      -9.8  0.45 s    ok
+ALTO SAX             ALTISSIMO                        2      2.3      -9.8  0.45 s    ok
+ALTO SAX             ENCORE                           1     -0.4      -9.8  later     ok
+TENOR SAX            WALK THE BAR                     4     -0.9      -8.2  later     ok
+TENOR SAX            SUBTONE                          1     -2.4      -8.2  later     ok
+TENOR SAX            STAGE DIVE                       2      0.7      -8.2  later     ok
+SOUSAPHONE           HORN FLASH                       2      3.7      -6.7  0.80 s    ok
+SOUSAPHONE           DOUBLE TIME                      2      3.2      -6.7  later     ok
+SOUSAPHONE           COMPANY FRONT                    1      3.5      -6.7  later     ok
+BASS DRUM            HEARTBEAT                        3      1.6      -1.4  0.60 s    ok
+BASS DRUM            DRUM ROLL                        2      0.5      -1.4  2.00 s    ok
+BASS DRUM            1812 OVERTURE                    1      3.1      -1.4  3.00 s    ok
+CORNET               WA-WA                            3     -6.9     -20.1  0.90 s    ok
+CORNET               DERBY HAT                        2     -1.8     -20.1  0.50 s    ok
+CORNET               STOP-TIME                        1     -4.5     -20.1  later     ok
+CONTRABASS CLARINET  FOG BANK                         3    -12.5      -6.4  0.30 s    ok
+CONTRABASS CLARINET  MOTORBOAT                        2    -12.7      -6.4  0.45 s    ok
+CONTRABASS CLARINET  SHIP'S HORN                      1     -0.2      -6.4  later     ok
+MARIMBA              TREMOLO                          4      1.2     -14.1  1.00 s    ok
+MARIMBA              DEAD STROKE                      3    -14.6     -14.1  0.30 s    ok
+MARIMBA              FIVE OCTAVES                     1      6.4     -14.1  0.50 s    ok
+PICCOLO              TRILL                            5     -8.6     -20.3  0.45 s    ok
+PICCOLO              OVER THE BAND                    3      3.1     -20.3  1.80 s    ok
+PICCOLO              GLASS SHATTER                    1      1.7     -20.3  0.60 s    ok
+SOPRANO SAX          KICK THE HIVE                    2     -2.6     -21.4  0.45 s    ok
+SOPRANO SAX          BUZZ OFF                         2     -8.8     -21.4  0.90 s    ok
+SOPRANO SAX          QUEEN                            1     -1.3     -21.4  1.20 s    ok
+MELLOPHONE           HORNS UP                         3     -9.9     -49.0  later     ok
+MELLOPHONE           PRESS BOX                        1     -4.6     -49.0  1.00 s    ok
+MELLOPHONE           STADIUM ECHO                     1     -2.3     -49.0  later     ok
+TIMPANI              PEDAL SLIDE                     10      2.7     -21.0  1.20 s    ok
+TIMPANI              CROSS-STICKING                   5      0.4     -21.0  later     ok
+TIMPANI              FULL SET                         1      2.1     -21.0  later     ok
+CONTRABASSOON        WATER KEY                        1     -0.3     -14.7  0.50 s    ok
+CONTRABASSOON        HOT PIPES                        1      3.5     -14.7  0.70 s    ok
+CONTRABASSOON        FIVE AND A HALF METRES           1      4.4     -14.7  1.00 s    ok
+FLUGELHORN           FLANKING CALL                    4     -3.9     -20.5  0.50 s    ok
+FLUGELHORN           FEATHER SHOWER                   3    -10.8     -20.5  0.90 s    ok
+FLUGELHORN           TAKE WING                        1      1.7     -20.5  later     ok
+SNARE DRUM           FLAM                             4     -8.8     -13.5  later     ok
+SNARE DRUM           RIMSHOT                          2      2.7     -13.5  later     ok
+SNARE DRUM           BUZZ ROLL                        1      3.9     -13.5  1.00 s    ok
+OCTOBASS             FOOT PEDAL                       6     -4.5      -2.8  0.30 s    ok
+OCTOBASS             SEVEN LEVERS                     4      1.9      -2.8  0.30 s    ok
+OCTOBASS             BELOW HEARING                    1      5.0      -2.8  later     ok
+BASS GUITAR          FRET SLIDE                       3     -6.5     -33.9  later     ok
+BASS GUITAR          HEADSTOCK SWING                  1     -4.2     -33.9  later     ok
+BASS GUITAR          SLINGSHOT                        1     -1.0     -33.9  later     ok
+OPHICLEIDE           SHED SKIN                        7     -5.5     -16.2  0.40 s    ok
+OPHICLEIDE           CONSTRICT                        4     -0.1     -16.2  later     ok
+OPHICLEIDE           THE SERPENT                      1      0.0     -16.2  later     ok
+BARITONE HORN        INVERSION                        4     -8.0     -10.9  later     cannot tell
+BARITONE HORN        SUSPENSION                       1     -4.8     -10.9  later     ok
+BARITONE HORN        NOT A EUPHONIUM                  1     -1.4     -10.9  later     ok
+BASS SAX             FLIPPERS                         3    -15.1     -12.7  0.30 s    faint
+BASS SAX             MULTIBALL                        2     -8.7     -12.7  0.30 s    ok
+BASS SAX             TILT                             1      3.0     -12.7  later     ok
+ENGLISH HORN         RIVER OF TUONELA                 4     -6.2      -8.6  later     cannot tell
+ENGLISH HORN         STILL WATER                      2      1.6      -8.6  later     ok
+ENGLISH HORN         NEITHER ENGLISH NOR A HORN       1     -3.4      -8.6  later     ok
+
+1 special moves make little or no sound:
+BASS SAX FLIPPERS (faint)
+
+9 could not be told from the fighter's everyday sounds (as loud as the move):
+ACCORDION POLKA
+ACOUSTIC CAPO
+SYNTH LFO
+BASS CLARINET SLAP TONGUE
+BASS CLARINET LIGHTS OUT
+BARI SAX CABLE SNAP
+CELLO VIBRATO
+BARITONE HORN INVERSION
+ENGLISH HORN RIVER OF TUONELA
+
+0 were never used:
+```
