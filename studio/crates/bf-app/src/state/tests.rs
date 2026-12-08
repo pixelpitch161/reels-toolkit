@@ -181,7 +181,7 @@ fn the_roster_sets_the_starting_pair() {
     assert_eq!(count(&fx, is_describe), 1);
     // The starting pair's folder is checked (Task 12).
     assert!(
-        matches!(&sent(&fx)[..], [Command::DescribeFight { r#gen: 1, draft }, Command::CheckFolder { name, .. }]
+        matches!(&sent(&fx)[..], [Command::DescribeFight { r#gen: 1, draft, .. }, Command::CheckFolder { name, .. }]
         if draft == &s.vm.draft && name == "flute_vs_trombone")
     );
     assert_eq!(s.vm.status, "Flute vs Trombone, not balanced yet");
@@ -1554,4 +1554,32 @@ fn only_a_piano_pairs_music_restarts_its_search() {
             "{pair:?}: another loop"
         );
     }
+}
+
+#[test]
+fn the_preview_card_says_rematch_for_an_uploaded_pairing() {
+    let rematch_of = |fx: &[Effect]| {
+        sent(fx).iter().find_map(|c| match c {
+            Command::DescribeFight { rematch, .. } => Some(*rematch),
+            _ => None,
+        })
+    };
+    let mut s = ready();
+    let id =
+        s.vm.history
+            .record(["TROMBONE".to_string(), "FLUTE".to_string()], 5, None, 1);
+    assert_eq!(
+        rematch_of(&s.dispatch(Action::SetUploaded { id, uploaded: true })),
+        Some(true)
+    );
+    assert_eq!(
+        rematch_of(&s.dispatch(Action::SetRematchText(false))),
+        Some(false),
+        "the switch off"
+    );
+    assert_eq!(
+        rematch_of(&s.dispatch(Action::SetRematchText(true))),
+        Some(true),
+        "and on again"
+    );
 }

@@ -828,6 +828,7 @@ fn make_this_versions_files() {
     engine.send(Command::DescribeFight {
         r#gen: 1,
         draft: draft.clone(),
+        rematch: false,
     });
     let Event::FightInfo { captions, problem, .. } = wait_for(&engine, "the fight's description", |e| {
         matches!(e, Event::FightInfo { .. })

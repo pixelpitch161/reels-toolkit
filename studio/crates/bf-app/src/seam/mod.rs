@@ -41,6 +41,9 @@ pub enum Command {
     DescribeFight {
         r#gen: Gen,
         draft: Draft,
+        /// The card shows REMATCH in place of VS (Settings' "Rematch intro" is on and the pairing has an
+        /// uploaded fight).
+        rematch: bool,
     },
     /// Find a fair handicap: `Event::BalanceProgress`, then `Event::Balanced` (or `Event::BalanceFailed`).
     AutoBalance {
