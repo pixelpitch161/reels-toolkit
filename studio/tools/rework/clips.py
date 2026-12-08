@@ -118,8 +118,12 @@ def main():
                 failed += 1
                 print("FAIL", name, (r.stderr or r.stdout)[-600:], flush=True)
                 continue
-            sound = ["-c:a", "aac", "-b:a", "128k"] if job.get("sound") else ["-an"]
-            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src[0], *sound, "-vf", job.get("crop", RING),
+            # a rendered clip holds the whole soundtrack from its start: the clip's own stretch is cut from it
+            ins, sound = ["-i", src[0]], ["-an"]
+            if job.get("sound"):
+                ins += ["-ss", "%.3f" % job["t0"], "-t", "%.3f" % (job["t1"] - job["t0"]), "-i", src[0]]
+                sound = ["-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "128k"]
+            subprocess.run(["ffmpeg", "-v", "error", "-y", *ins, *sound, "-vf", job.get("crop", RING),
                             "-c:v", "libx264", "-crf", "26", "-preset", "slow", "-pix_fmt", "yuv420p",
                             "-movflags", "+faststart", out], check=True)
             step = max(1, (f1 - f0) // 10)
