@@ -1195,8 +1195,9 @@ fn refuse_running_old(target: &Path, old: &Manifest, new: &Manifest) -> Result<(
 }
 
 /// Makes the two shortcuts (Start menu and desktop) to the installed exe, with its icon and its folder as the
-/// working folder. An existing shortcut of that name is replaced only when it already opens this exe; one that opens
-/// something else is left as it is, and that is an error in words.
+/// working folder. An existing shortcut of that name that already opens this exe is kept as it is (never written
+/// again, so its place on the desktop stays); one that opens something else is left as it is, and that is an error
+/// in words.
 pub fn shortcuts(layout: &Layout) -> Result<(), PackError> {
     check_layout(layout)?;
     let bytes = lnk::bytes(&layout.exe(), &layout.programs, &layout.icon(), APP_NAME)?;
@@ -1212,9 +1213,10 @@ pub fn shortcuts(layout: &Layout) -> Result<(), PackError> {
                 ));
                 continue;
             }
-            if fs::read(&link).is_ok_and(|b| b == bytes) {
-                continue;
-            }
+            // Ours already: left exactly as it is. Writing it again (its item id list holds folder times, so the
+            // bytes differ from install to install) would make Windows see a new file and move the desktop icon
+            // to the next free spot, losing the place the user put it.
+            continue;
         }
         let written = fs::create_dir_all(dir)
             .map_err(|e| io_error("make the folder", dir, &e))
@@ -1244,7 +1246,7 @@ pub fn shortcuts(layout: &Layout) -> Result<(), PackError> {
 pub fn shortcuts_said(layout: &Layout) -> String {
     match shortcuts(layout) {
         Ok(()) => format!(
-            "Made the shortcuts {} and {}.",
+            "The shortcuts are in place: {} and {}.",
             layout.start_menu_link().display(),
             layout.desktop_link().display()
         ),
@@ -2485,8 +2487,20 @@ pub(crate) mod tests {
         }
         assert_eq!(names_in(&layout.start_menu), [LINK_NAME]);
         assert_eq!(names_in(&layout.desktop), [LINK_NAME]);
-        // Made again (the item id list holds folder times, so the bytes may differ), they still open the app.
+        // Made again, a shortcut that already opens the app is not written again (so the desktop icon keeps its
+        // place), even when Windows has since changed its bytes.
+        let long_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_500_000_000);
+        fs::File::options()
+            .write(true)
+            .open(layout.desktop_link())
+            .unwrap()
+            .set_modified(long_ago)
+            .unwrap();
         shortcuts(&layout).unwrap();
+        assert_eq!(
+            fs::metadata(layout.desktop_link()).unwrap().modified().unwrap(),
+            long_ago
+        );
         assert!(opens_the_app(&layout.desktop_link(), &layout));
         assert!(same_place(
             Path::new(&read_back(&layout.desktop_link())[0]),
