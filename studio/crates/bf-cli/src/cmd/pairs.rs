@@ -118,7 +118,7 @@ fn measure(rec: &Recording, rules: &Rules, until: Option<f64>) -> One {
         };
         let k = att as usize;
         let s = &mut one.side[k];
-        if matches!(e.fields.get(5), Some(Value::Str(kind)) if kind == "slam") {
+        if matches!(e.fields.get(5), Some(Value::Str(kind)) if kind == "rope_slam") {
             s.slams += 1;
             continue;
         }

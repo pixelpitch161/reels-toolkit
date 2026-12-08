@@ -330,7 +330,7 @@ what was measured: `fight-rework-measurements.md`.
   victim flying, rope slams, follow-ups, the fight heats up, no dead air, a special is set up, every strength has
   a cost), `tells.rs` (an attack is announced before it lands; a dodge reads it), `starter.rs` (form 1 of all 46:
   one table row a fighter), `tests.rs`. Events it adds to a recording: `tell`, `setup`, `dash`, `dodge`, `barge`,
-  `slam` (and hits of kind `slam`).
+  `rope_slam` (and hits of kind `rope_slam`; `slam` is the older slam ability's).
 - **1000 hit points.** The engine keeps its units (100). Everything a person sees in a rework fight is times ten:
   `FightFile::hp_shown()`, `PictureCtx::hp_x` (the HUD, the ball tags, the damage numbers), the Seeds screen and
   the beat sheet's wording (`BeatSheet::hp_x`). The fighters' own ability texts still say "below 25 HP"; each

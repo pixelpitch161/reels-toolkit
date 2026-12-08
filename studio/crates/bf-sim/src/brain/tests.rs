@@ -637,12 +637,12 @@ fn a_rope_slam_hurts_once_throws_back_and_can_knock_out() {
     let mut sched = Schedule::new(&mut fight);
     fight.knock(1, [1.0, 0.0], 1.0);
     run_for(&mut fight, &mut sched, 0.4, |_| {});
-    let slams = kinds(&fight.events, "slam");
+    let slams = kinds(&fight.events, "rope_slam");
     assert_eq!(slams.len(), 1, "{:?}", fight.events);
     assert_eq!(slams[0].fields[0], Value::Int(1));
     let hits = kinds(&fight.events, "hit");
     assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].fields[5], Value::Str("slam".into()));
+    assert_eq!(hits[0].fields[5], Value::Str("rope_slam".into()));
     assert_eq!(fight.balls[1].hp, 100.0 - pacing::SLAM_DMG);
     assert_eq!(fight.balls[0].dealt, pacing::SLAM_DMG);
     assert!(fight.balls[1].v[0] < 0.0, "not thrown back toward the middle");
@@ -652,7 +652,7 @@ fn a_rope_slam_hurts_once_throws_back_and_can_knock_out() {
     fight.balls[1].p = [2.3, 0.0];
     fight.knock(1, [1.0, 0.0], 1.0);
     run_for(&mut fight, &mut sched, 0.3, |_| {});
-    assert_eq!(kinds(&fight.events, "slam").len(), 1);
+    assert_eq!(kinds(&fight.events, "rope_slam").len(), 1);
     // and a slam can be the last hit (once it can be sent flying again)
     let wait = pacing::FLY_BEATS * fight.rules.beat;
     run_for(&mut fight, &mut sched, wait, |_| {});
@@ -660,7 +660,7 @@ fn a_rope_slam_hurts_once_throws_back_and_can_knock_out() {
     fight.balls[1].p = [2.0, 0.0];
     fight.knock(1, [1.0, 0.0], 1.0);
     run_for(&mut fight, &mut sched, 0.4, |_| {});
-    assert_eq!(kinds(&fight.events, "slam").len(), 2);
+    assert_eq!(kinds(&fight.events, "rope_slam").len(), 2);
     assert!(fight.balls[1].hp < 0.0);
 }
 

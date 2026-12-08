@@ -147,7 +147,7 @@ pub fn on_hit(f: &mut Fight, att: usize, d: f64, kind: &str) {
     }
     let t = f.t;
     f.brain.pacing.t_last_hit = Some(t);
-    if kind == "slam" {
+    if kind == "rope_slam" {
         return;
     }
     f.brain.pacing.t_last_own[att] = Some(t);
@@ -169,8 +169,8 @@ pub fn on_hit(f: &mut Fight, att: usize, d: f64, kind: &str) {
 }
 
 /// A flying ball `k` bounces off a rope with knockback boost `boost`: the rope slam (GP3). The slam is a hit of
-/// kind `slam` by the other fighter (through [`Fight::damage`], so a shield blocks it and it can knock out), event
-/// `slam` (the victim, where), and the victim is thrown back toward the middle of the ring.
+/// kind `rope_slam` by the other fighter (through [`Fight::damage`], so a shield blocks it and it can knock out), event
+/// `rope_slam` (the victim, where; not `slam`, which is the slam ability's own event and hit kind), and the victim is thrown back toward the middle of the ring.
 pub fn on_rope(f: &mut Fight, k: usize, boost: f64) {
     if !f.brain.on {
         return;
@@ -183,8 +183,8 @@ pub fn on_rope(f: &mut Fight, k: usize, boost: f64) {
     p.slam_armed[k] = false;
     p.t_slam[k] = t;
     let at = f.balls[k].p;
-    if f.damage(1 - k, k, SLAM_DMG, "slam", at, 0) {
-        f.ev("slam", k as i64, vec![Value::Float(at[0]), Value::Float(at[1])]);
+    if f.damage(1 - k, k, SLAM_DMG, "rope_slam", at, 0) {
+        f.ev("rope_slam", k as i64, vec![Value::Float(at[0]), Value::Float(at[1])]);
         let speed = geom::norm(f.balls[k].v);
         let back = unit(geom::scale(at, -1.0));
         if geom::norm(back) > 0.5 {

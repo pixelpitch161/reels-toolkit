@@ -180,7 +180,7 @@ Rules in the engine, the same for everyone. Starting values come from the test r
 - **GP2 Heavy hits send them flying.** A heavy hit throws its victim about twice as far as today and staggers it
   until it stops skidding. Taps move a victim as they do today.
 - **GP3 Rope slams.** A staggered fighter that reaches a rope fast takes about 30 of 1000 HP more, credited to
-  the attacker as a hit of kind `slam`, and is thrown back toward the middle. Once per knock and never twice
+  the attacker as a hit of kind `rope_slam`, and is thrown back toward the middle. Once per knock and never twice
   within 0.9 s. The picture marks it on the rope. Target after tuning: two to six slams a fight.
 - **GP4 Follow-ups.** While its victim is flying from a heavy hit, the attacker may sprint after it for one more
   strike. Then the GP1 break applies.
@@ -267,7 +267,7 @@ Only what changed, per the standing rule.
 - Determinism: the same new-rules fight twice gives one hash; three fights give the same hash in the cloud and on
   the PC.
 - Each kit block and each pacing rule: a small scripted fight with the expected events (`tell`, `dash`, `dodge`,
-  `slam`).
+  `rope_slam`).
 - Measured over 200 seeds for six pairs, reported with the build: time more than half a ring apart, longest wait
   for a hit, time spent in corners, slams per fight, K.O. time before and after auto-balance.
 - New golden recordings for three new-rules fights.

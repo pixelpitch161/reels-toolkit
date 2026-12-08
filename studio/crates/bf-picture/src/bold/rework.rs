@@ -160,7 +160,7 @@ impl PictureCtx {
                         1.0 - u,
                     );
                 }
-                "slam" if age < SLAM_S => {
+                "rope_slam" if age < SLAM_S => {
                     let u = age / SLAM_S;
                     let c0 = cam.wp(&[scene::to_world(e.f(3), e.f(4), R)])[0];
                     let out = ease_out(u);
