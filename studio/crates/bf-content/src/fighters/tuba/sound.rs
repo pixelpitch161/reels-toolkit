@@ -313,6 +313,138 @@ impl TubaSound {
         Ok(())
     }
 
+    /// The rework try-outs (the engine's `brain::tuba`): every new move plays its own notes and noise. A fight
+    /// without their events (every fight but a try-out's) plays nothing here.
+    fn lab(&self, ctx: &MusicCtx, bed: &dyn Bed, mix: &mut Mix) -> Played {
+        let k = self.k;
+        let bus = self.bus(ctx);
+        // a struck brass plate: three clashing partials that die fast
+        let clang = |m: i32, dur: f64| -> Result<Vec<f64>, MusicError> {
+            let n = samples(dur)?;
+            let tt = synth::tt(n);
+            let base = synth::mtof(f64::from(m));
+            let parts: Vec<Vec<f64>> = [1.0, 2.76, 5.4].iter().map(|&r| sine(base * r, n)).collect();
+            Ok((0..n)
+                .map(|i| {
+                    let s = parts[0][i] + 0.6 * parts[1][i] + 0.35 * parts[2][i];
+                    s / 1.95 * dmath::exp(-tt[i] / (dur * 0.28))
+                })
+                .collect())
+        };
+        // the bass line's steps over the chord's root: one, three, five, six, flat seven and back down
+        let walk = [0, 4, 7, 9, 10, 9, 7, 4];
+        for e in &ctx.rec.events {
+            let t = e.t;
+            if t > ctx.show.t_ko + 0.01 {
+                break;
+            }
+            let kind = e.kind.as_str();
+            let mine = matches!(
+                kind,
+                "gust" | "puff" | "clang" | "stomp" | "flop" | "fx_hop" | "bass_note" | "bass_wave" | "fx_pen" | "hit" | "dash"
+            ) && event_is(H, e, 2, k)?;
+            if !mine {
+                continue;
+            }
+            let root = self.root_at(ctx, ctx.q16(t))?;
+            let key = ctx.harmony.key_root;
+            match kind {
+                "gust" => {
+                    // the breath turned round: a rush of air under a flat, wide blat
+                    let air = synth::whoosh(0.5, 260.0, 5200.0, false, noise_seed(H, t * 3.0)?);
+                    mix.place("fx", &Sig::Mono(air), t, 0.24, 0.0);
+                    let x = tuba(ctx, f64::from(root + 7), 0.7, 1.0)?;
+                    mix.place(&bus, &Sig::Mono(self.col(ctx, &x, t, 1.0)?.0), t, 0.42, 0.0);
+                }
+                "puff" => {
+                    // a smoke ring: a round "poo" an octave up, sliding down as the ring floats off
+                    let x = tuba(ctx, f64::from(root + 12), 1.4, 0.7)?;
+                    let x = gliss(&x, -5.0, 0.5)?;
+                    mix.place(&bus, &Sig::Mono(self.col(ctx, &x, t, 0.5)?.0), t, 0.34, 0.0);
+                    let air = synth::whoosh(0.35, 200.0, 1800.0, false, noise_seed(H, t * 5.0)?);
+                    mix.place("fx", &Sig::Mono(air), t, 0.10, 0.0);
+                }
+                "clang" => {
+                    mix.place("fx", &Sig::Mono(clang(key + 36, 0.5)?), t, 0.16, 0.0);
+                    let x = tuba(ctx, f64::from(root), 0.4, 1.0)?;
+                    mix.place(&bus, &Sig::Mono(self.col(ctx, &x, t, 1.1)?.0), t, 0.30, 0.0);
+                }
+                "fx_pen" => {
+                    // the pen shoots up: plate after plate, a rising run of clangs
+                    for j in 0..5 {
+                        let at = t + 0.03 * f64::from(j);
+                        mix.place("fx", &Sig::Mono(clang(key + 36 + 2 * j, 0.35)?), at, 0.09, 0.0);
+                    }
+                }
+                "stomp" => {
+                    // each landing: the floor and a short, hard low note
+                    let thud = synth::thud(0.55, 110.0, 34.0, noise_seed(H, t * 7.0)?);
+                    mix.place("fx", &Sig::Mono(thud), t, 0.5, 0.0);
+                    let x = tuba(ctx, f64::from(root), 0.8, 1.0)?;
+                    mix.place(&bus, &Sig::Mono(self.col(ctx, &x, t, 1.0)?.0), t, 0.55, 0.0);
+                    bed.boom(ctx, mix, t, 0.25)?;
+                }
+                "fx_hop" => {
+                    if event_int(H, e, 5)? == 1 {
+                        // the belly flop's jump: a rip up two octaves, hanging while it hangs
+                        let secs = event_number(H, e, 3)?;
+                        let x = tuba(ctx, f64::from(root), secs / ctx.show.grid.beat, 0.9)?;
+                        let x = gliss(&x, 24.0, 0.3)?;
+                        mix.place(&bus, &Sig::Mono(self.col(ctx, &x, t, 0.7)?.0), t, 0.30, 0.0);
+                    } else {
+                        // a stomp's hop: a quick grunt up a fifth
+                        let x = tuba(ctx, f64::from(root + 7), 0.4, 0.8)?;
+                        mix.place(&bus, &Sig::Mono(self.col(ctx, &x, t, 0.7)?.0), t, 0.26, 0.0);
+                    }
+                }
+                "flop" => {
+                    // it lands: the lowest note it has, the floor, and the whole ring shakes
+                    let x = tuba(ctx, f64::from(key - 12), 2.5, 1.0)?;
+                    mix.place(&bus, &Sig::Mono(x), t, 0.70, 0.0);
+                    mix.place(&bus, &Sig::Mono(sub_drone(1.2, 26.0, 30.0)?), t, 0.30, 0.0);
+                    mix.place("fx", &Sig::Mono(synth::thud(0.9, 90.0, 28.0, THUD_SEED)), t, 0.7, 0.0);
+                    mix.place("drums", &Sig::Mono(synth::crash(1.4)), t, 0.10, 0.0);
+                    bed.boom(ctx, mix, t, 0.6)?;
+                }
+                "bass_note" => {
+                    // the bass line: one fat note a beat, walking up the chord and back
+                    let i = event_int(H, e, 3)?.rem_euclid(8) as usize;
+                    let x = tuba(ctx, f64::from(root + walk[i]), 0.95, 0.95)?;
+                    mix.place(&bus, &Sig::Mono(self.col(ctx, &x, t, 0.8)?.0), t, 0.55, 0.0);
+                }
+                "bass_wave" => {
+                    // three waves, three notes falling to the bottom: the octave, the fifth, the root
+                    let i = event_int(H, e, 3)?.clamp(0, 2) as usize;
+                    let x = tuba(ctx, f64::from(root + [12, 7, 0][i]), 1.0, 1.0)?;
+                    mix.place(&bus, &Sig::Mono(self.col(ctx, &x, t, 1.2)?.0), t, 0.66, 0.0);
+                    mix.place(&bus, &Sig::Mono(sub_drone(0.6, 34.0, 28.0)?), t, 0.26, 0.0);
+                    let thud = synth::thud(0.5, 100.0, 32.0, noise_seed(H, t * 7.0)?);
+                    mix.place("fx", &Sig::Mono(thud), t, 0.34, 0.0);
+                }
+                "dash" => {
+                    // a charge or the hoover dash: the note rips up as it goes
+                    let x = tuba(ctx, f64::from(root), 0.7, 0.9)?;
+                    let x = gliss(&x, 7.0, 0.2)?;
+                    mix.place(&bus, &Sig::Mono(self.col(ctx, &x, t, 0.9)?.0), t, 0.32, 0.0);
+                }
+                _ => {
+                    // the new hits
+                    let how = |name: &str| event_is_str(H, e, 7, name);
+                    if how("ram")? {
+                        let thud = synth::thud(0.45, 130.0, 42.0, noise_seed(H, t * 7.0)?);
+                        mix.place("fx", &Sig::Mono(thud), t, 0.46, 0.0);
+                        let x = tuba(ctx, f64::from(root + 12), 0.5, 1.0)?;
+                        mix.place(&bus, &Sig::Mono(self.col(ctx, &x, t, 1.1)?.0), t, 0.40, 0.0);
+                    } else if how("ring")? || how("note")? || how("bass")? {
+                        let thud = synth::thud(0.3, 150.0, 60.0, noise_seed(H, t * 7.0)?);
+                        mix.place("fx", &Sig::Mono(thud), t, 0.3, 0.0);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The second loop of `play`: its abilities and SUBSONIC's landing (tuba.py 576-605).
     fn abilities(&self, ctx: &MusicCtx, bed: &dyn Bed, mix: &mut Mix) -> Played {
         let k = self.k;
@@ -462,6 +594,7 @@ impl Sound for TubaSound {
 
     fn play(&self, ctx: &MusicCtx, bed: &dyn Bed, mix: &mut Mix) -> Played {
         self.line(ctx, bed, mix)?;
+        self.lab(ctx, bed, mix)?;
         self.abilities(ctx, bed, mix)
     }
 

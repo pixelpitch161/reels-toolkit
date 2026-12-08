@@ -37,6 +37,8 @@ use crate::fighters::shared::reeds;
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
 mod bold;
+#[path = "lab.rs"]
+mod lab;
 
 /// `BRASS`: #32's brass (the bell, the dome).
 const BRASS: V3 = [232.0, 184.0, 78.0];

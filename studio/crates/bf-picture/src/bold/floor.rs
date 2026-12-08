@@ -205,6 +205,26 @@ pub fn band(
     tint: V3,
     k: f64,
 ) {
+    sector(ic, c, family, cx, cz, r, fade, t, tint, k, 0.0, dmath::PI);
+}
+
+/// [`band`], but only the part of the ring within `half` radians of the direction `a0`: a blast that goes one
+/// way (a gust, a wave from a bell).
+#[allow(clippy::too_many_arguments)]
+pub fn sector(
+    ic: &mut [V3],
+    c: &CanvasCtx<'_>,
+    family: Family,
+    cx: f64,
+    cz: f64,
+    r: f64,
+    fade: f64,
+    t: f64,
+    tint: V3,
+    k: f64,
+    a0: f64,
+    half: f64,
+) {
     let fade = fade.clamp(0.0, 1.0);
     if bad(r) || fade <= 0.0 || k <= 0.0 {
         return;
@@ -217,6 +237,9 @@ pub fn band(
             continue;
         }
         let ang = dmath::atan2(dz, dx);
+        if half < dmath::PI && ((ang - a0 + dmath::PI).rem_euclid(dmath::TAU) - dmath::PI).abs() > half {
+            continue;
+        }
         let (v, col) = match family {
             Family::Brass => {
                 // three thin bands, the leading one brightest

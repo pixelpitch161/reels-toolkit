@@ -398,6 +398,9 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
         let v = View::of(f, k);
         return blocks::circle(&v, d, f.brain.minds[k].jink.1);
     }
+    if let Some(w) = super::tuba::want(f, k, &v) {
+        return w;
+    }
     if pacing::dead_air(f) {
         let t = f.t;
         for mind in &mut f.brain.minds {

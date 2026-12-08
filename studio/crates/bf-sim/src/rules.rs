@@ -126,6 +126,10 @@ pub struct Rules {
     /// fighter's starter brain with today's attacks; 2 and up are its reworked selves, as they ship. Only with
     /// `rework`.
     pub forms: Option<[i64; 2]>,
+    /// `lab` (absent: none): the try-out ideas of a fighter's rework that are switched on, by their pick codes
+    /// (`"TA1"`, ...). Only a fighter in a form past its starter reads them; they exist so that a fighter's page
+    /// can show each idea in the real app before any is picked, and go when the picks are built.
+    pub lab: Vec<String>,
 }
 
 impl Rules {
@@ -159,6 +163,7 @@ impl Rules {
             roll_start8: None,
             rework: None,
             forms: None,
+            lab: Vec::new(),
         }
     }
 
@@ -263,6 +268,22 @@ impl Rules {
                             _ => return Err(SimError::new(&field, "must be two whole numbers, 1 or more")),
                         },
                         _ => return Err(SimError::new(&field, "must be two whole numbers, 1 or more")),
+                    }
+                }
+                "lab" => {
+                    next.lab = match value {
+                        Value::Null => Vec::new(),
+                        Value::List(l) => {
+                            let mut codes = Vec::new();
+                            for v in l {
+                                match v {
+                                    Value::Str(c) => codes.push(c.clone()),
+                                    _ => return Err(SimError::new(&field, "must be a list of pick codes")),
+                                }
+                            }
+                            codes
+                        }
+                        _ => return Err(SimError::new(&field, "must be a list of pick codes")),
                     }
                 }
                 _ => return Err(SimError::new(&field, "the engine has no rule of this name")),
@@ -474,6 +495,9 @@ impl Rules {
         }
         if let Some([a, b]) = self.forms {
             put("forms", Value::List(vec![Value::Int(a), Value::Int(b)]));
+        }
+        if !self.lab.is_empty() {
+            put("lab", Value::List(self.lab.iter().map(|c| Value::Str(c.clone())).collect()));
         }
         m
     }

@@ -82,13 +82,13 @@ fn turn_to(a: f64, b: f64, u: f64) -> f64 {
 }
 
 /// `a` to `b`, `u` of the way.
-fn mix(a: V3, b: V3, u: f64) -> V3 {
+pub(super) fn mix(a: V3, b: V3, u: f64) -> V3 {
     std::array::from_fn(|ch| a[ch] + (b[ch] - a[ch]) * u.clamp(0.0, 1.0))
 }
 
 /// The ring-frame direction that runs level across the screen, left to right, at `(x, z)`: what an upright card
 /// there must be as wide along to face the camera.
-fn screen_right(cam: &Cam, x: f64, z: f64) -> [f64; 2] {
+pub(super) fn screen_right(cam: &Cam, x: f64, z: f64) -> [f64; 2] {
     let o = bold::at(cam, x, z, 0.0);
     let a = bold::at(cam, x + 0.1, z, 0.0);
     let b = bold::at(cam, x, z + 0.1, 0.0);
@@ -122,7 +122,7 @@ fn rope_point(from: [f64; 2], ang: f64) -> [f64; 2] {
 
 /// One plate of BRASS WALL: an upright brass card facing the camera, tipping outward as it drops.
 #[allow(clippy::too_many_arguments)]
-fn draw_plate(fr: &mut Frame, cam: &Cam, c: [f64; 2], out: [f64; 2], right: [f64; 2], h: f64, tip: f64, col: V3) {
+pub(super) fn draw_plate(fr: &mut Frame, cam: &Cam, c: [f64; 2], out: [f64; 2], right: [f64; 2], h: f64, tip: f64, col: V3) {
     let hw = 0.3;
     let (sn, cs) = (dmath::sin(tip * dmath::PI / 2.0), dmath::cos(tip * dmath::PI / 2.0));
     let at = |s: f64, v: f64| {
@@ -276,6 +276,7 @@ impl TubaLook {
         let k = self.k;
         if kk == k {
             st.th = self.bold_th(st.th, t);
+            self.lab_state(p, st, t);
             return;
         }
         match self.held_phase(kk, t) {
@@ -431,6 +432,7 @@ impl TubaLook {
         if !c.in_fight {
             return;
         }
+        self.lab_canvas(p, ic, c);
         let k = self.k;
         let gold = bold::light(bold::GOLD);
         // the aim: a dashed line from the bell to the rope the cannonball will hit, and a landing mark there
@@ -561,19 +563,21 @@ impl TubaLook {
 
     /// SUBSONIC's slab, under everything that stands in the ring.
     pub(super) fn bold_items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        let mut out = self.lab_items(p, f);
         let (Some(rad), Some(s)) = (self.low_radius, self.sub_at(p, f.t, PUNCH_S)) else {
-            return Vec::new();
+            return out;
         };
         if !f.in_fight {
-            return Vec::new();
+            return out;
         }
         let y = Self::slab_y(s, f.t);
         if y.abs() < 0.01 {
-            return Vec::new();
+            return out;
         }
         let white = (1.0 - (f.t - s.t_slam) / 0.12).clamp(0.0, 1.0);
         let white = if f.t < s.t_slam { 0.0 } else { white };
-        vec![(1e6, Box::new(BItem::Slab(s.cx, s.cz, rad, y, white)))]
+        out.push((1e6, Box::new(BItem::Slab(s.cx, s.cz, rad, y, white))));
+        out
     }
 
     pub(super) fn bold_draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
@@ -619,7 +623,9 @@ impl TubaLook {
             }
             Some(&BItem::Plate(c, out, right, h, tip, col)) => draw_plate(fr, cam, c, out, right, h, tip, col),
             Some(&BItem::Slab(cx, cz, rad, y, white)) => draw_slab(fr, cam, cx, cz, rad, y, white, p.col[k]),
-            None => {}
+            None => {
+                self.lab_draw(p, f, fr, payload);
+            }
         }
     }
 
@@ -646,6 +652,7 @@ impl TubaLook {
         if !f.in_fight || f.t >= p.t_ko {
             return;
         }
+        self.lab_ink(p, img, f, drawn);
         let k = self.k;
         let o = 1 - k;
         let (cam, t) = (f.cam, f.t);
@@ -778,8 +785,8 @@ impl TubaLook {
     /// whatever their damage.
     pub(super) fn bold_hit(e: &Event, by_damage: HitSize) -> Option<HitSize> {
         match bold::how(e) {
-            "cannon" | "slam" => Some(HitSize::Heavy),
-            "gulp" | "spit" => Some(by_damage.max(HitSize::Solid)),
+            "cannon" | "slam" | "flop" => Some(HitSize::Heavy),
+            "gulp" | "spit" | "stomp" | "ram" | "wall" | "bass" | "ring" => Some(by_damage.max(HitSize::Solid)),
             _ => Some(by_damage),
         }
     }

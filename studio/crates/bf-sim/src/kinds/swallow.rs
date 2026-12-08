@@ -62,7 +62,7 @@ pub fn is(f: &Fight, k: usize) -> bool {
 ///
 /// # Panics
 /// When fighter `k`'s weapon is not a swallow.
-fn weapon<'a>(f: &Fight<'a>, k: usize) -> &'a SwallowCfg {
+pub(crate) fn weapon<'a>(f: &Fight<'a>, k: usize) -> &'a SwallowCfg {
     let cfg = f.balls[k].cfg;
     match &cfg.weapon {
         WeaponCfg::Swallow(w) => w,
