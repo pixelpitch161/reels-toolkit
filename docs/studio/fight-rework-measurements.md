@@ -1,0 +1,232 @@
+# Fight rework ground rules: measurements (2026-12-08)
+
+What the ground rules (`rework = 1`, every fighter on its starter brain, form 1) do to the fights, measured with
+`ballfight pairs` on the build that was merged. Design: `2026-12-08-fight-rework-ground-rules-design.md`.
+
+Every pairing of the 46 fighters (1,035), from both corners, 3 seeds a corner (6,210 fights), even handicaps, every
+hit scaled by 0.45 (`--dmg 0.45`, a stand-in for the handicaps the auto-balance finds, so a fight lasts about as
+long as a balanced one). Commands:
+
+    ballfight pairs --seeds 3 --dmg 0.45            (rework fights)
+    ballfight pairs --seeds 3 --dmg 0.45 --classic  (today's fights)
+    ballfight pairs --dummy --seeds 3               (the target check)
+
+## The headline
+
+| all fighters | today | rework |
+|---|---|---|
+| hits landed per 10 s (each fighter) | 14.0 | 17.3 |
+| longest wait between a fighter's own hits (median) | 4.1 s | 3.1 s |
+| share of the fight spent far apart (over 3.5) | 25% | 6% |
+| pairings where one side lands nothing in some fight | 12 | 11 |
+| rope slams dealt per fighter per fight | 0 | 3.0 (about 6 a fight) |
+| both jammed in one corner | 0.1% | 0.1% |
+| K.O. time, median (after FIGHT!) | 44.7 s | 42.9 s |
+| fights with no K.O. before the bell | 68% | 42% |
+
+Corner pile-ups (GM10, slip out, was not picked): none found. Both fighters are jammed in one corner 0.1% of the
+time, the same as today, so nothing needs deciding there.
+
+## What the starter brains do not fix (left for each fighter's own rework)
+
+The owner's call during the build (2026-12-08): weak attacks are not tuned through the starter brains; they are
+fixed when that fighter's attacks are reworked.
+
+- Attacks aimed ahead of a ball that flies straight land less often against an enemy that steers. Hit rate against
+  today's: TENOR SAX 57%, ENGLISH HORN 60%, EUPHONIUM 64%, BARITONE HORN 80%, BASS DRUM 85%. Good early reworks.
+- Pairings with no hits today and still none: TIMPANI on BASSOON, TROMBONE on CLARINET, CELLO on BASS DRUM.
+- Rope slams are uneven: fighters whose hits are many and small rarely send anyone flying (DRUMS 0.3, CLARINET 0.2
+  a fight) because a slam needs one heavy hit (6% of the victim's hit points). Each rework gives its fighter a
+  heavy hit of its own.
+- Win rates at even handicaps are as lopsided as today (the auto-balance handles that per fight); the table is
+  there to compare a fighter before and after its rework, not to balance the roster.
+
+## Rework fights, per fighter
+
+```
+each fighter against the rest, rework fights, 3 seeds a corner, hits x0.45
+name                  wins  no KO   KO s hits/10s  shut   wait   far  toward  slams  corner
+ACCORDION               0%    74%   43.5     10.1    0%    2.0    6%     35%    5.9    0.0%
+BARITONE HORN           0%    56%   44.1      5.2    0%    8.0    4%     19%    3.0    0.0%
+CELLO                   0%    57%   44.0     16.9    3%    3.5    3%     26%    0.3    0.1%
+CONTRABASS CLARINET     0%    81%   46.8      9.3    0%    2.0    9%     24%    8.2    0.0%
+CORNET                  0%    75%   41.0     18.4    0%    1.6    1%      9%    0.3    0.1%
+ENGLISH HORN            0%    70%   42.7      5.4    0%    9.0    9%     16%    2.9    0.1%
+MELLOPHONE              0%    63%   46.4     11.8    0%    1.9    5%     13%    0.5    0.1%
+PIANO                   0%    49%   42.8     19.9    0%    2.9    2%     11%    0.0    0.1%
+PICCOLO                 0%    71%   45.0     24.4    0%    1.3    7%     11%    0.0    0.1%
+SOPRANO SAX             0%    76%   46.1     16.4    0%    2.4    4%     10%    0.7    0.1%
+SYNTH                   0%    48%   44.1    106.2    0%    1.5    1%     10%    0.1    0.1%
+TURNTABLES              0%    69%   45.8      8.2    0%    3.6    8%     24%    8.7    0.1%
+VIOLA                   0%    90%   49.1      7.1    0%    2.6    4%     22%    7.3    0.0%
+MARIMBA                 1%    53%   44.1     17.1    0%    5.3    3%     20%    0.0    0.1%
+TENOR SAX               3%    57%   44.0      4.5    0%   11.0    4%     17%    0.8    0.2%
+FLUTE                  12%    55%   45.6     28.7    0%    3.0    6%     14%    0.3    0.1%
+BASS GUITAR            14%    43%   46.5     20.5    0%    2.0    4%     34%    3.1    0.0%
+SOUSAPHONE             16%    49%   44.4      3.8    0%    8.6    4%     39%    4.4    0.3%
+EUPHONIUM              19%    50%   43.5      8.9    1%   11.0    6%     13%    0.5    0.1%
+TIMPANI                24%    84%   48.0     11.1    2%    2.8   15%     21%    6.4    0.1%
+ALTO SAX               28%    47%   45.2     15.4    0%    4.0    3%     11%    0.5    0.1%
+FLUGELHORN             30%    49%   47.2     11.3    0%    2.0    8%     34%    7.8    0.0%
+ACOUSTIC               34%    31%   46.8     19.7    0%    2.5    5%     34%    0.3    0.0%
+BASS CLARINET          37%    52%   47.3      7.3    0%    3.3    9%     26%    5.8    0.2%
+ELECTRIC               42%    19%   46.5     26.7    0%    2.0    3%     32%    0.3    0.1%
+BASSOON                49%    32%   40.5     13.1    0%    4.0    1%     26%    0.3    0.2%
+OCTOBASS               49%    26%   45.2     21.1    0%    2.1    5%     33%    1.7    0.0%
+TUBA                   52%    45%   45.2      6.6    1%    7.5    5%     21%    4.5    0.7%
+OPHICLEIDE             56%    41%   45.0     15.4    0%    2.9    5%     26%    2.0    0.0%
+VIOLIN                 57%    34%   50.0     21.1    0%    2.4    5%     15%    0.3    0.0%
+OBOE                   57%    74%   50.0     32.4    0%    4.4    3%     25%    3.1    0.0%
+UKULELE                59%    24%   46.0      8.1    0%    3.4    9%     28%    6.0    0.1%
+BASS SAX               63%    45%   45.3     20.2    0%    3.9   18%     27%    5.8    0.2%
+BASS DRUM              63%    15%   44.3      8.1    0%    4.0    3%     35%    5.6    1.4%
+BAGPIPES               68%    16%   39.2      8.2    0%    3.8    6%     39%    5.3    0.0%
+CONTRABASS             70%    10%   35.5     15.8    0%    3.4    1%     68%    3.1    0.1%
+CONTRABASSOON          71%    17%   38.7     11.5    0%    4.0    9%     28%    3.8    0.1%
+DRUMS                  72%    17%   42.4     22.8    0%    2.0    6%     39%    0.3    0.1%
+TRUMPET                76%    13%   45.0     27.6    0%    1.5    6%     28%    6.3    0.0%
+SNARE DRUM             81%     4%   34.3     40.5    0%    1.5    2%     40%    1.5    0.1%
+HARP                   83%    23%   41.9     24.6    0%    3.7    4%     30%    3.0    0.1%
+CLARINET               86%    11%   38.0     15.5    0%    2.5    1%     17%    0.2    0.2%
+BARI SAX               90%     7%   31.2      3.1    0%    7.4    3%     31%    2.7    0.2%
+ORGAN                  91%    24%   47.2     10.0    0%    2.0   12%     21%    4.5    0.1%
+TROMBONE               93%     1%   31.0     18.3    2%    1.5   16%     25%    4.6    0.0%
+HORN                  100%     0%   20.6     29.1    0%    1.5    6%     25%    3.0    0.1%
+ALL                    50%    42%   42.9     17.3    0%    3.1    6%     25%    3.0    0.1%
+shut-outs: 11 pairings
+  TIMPANI landed nothing on BASSOON in 6 of 6
+  TROMBONE landed nothing on CLARINET in 6 of 6
+  CELLO landed nothing on BASS DRUM in 4 of 6
+  CELLO landed nothing on TIMPANI in 3 of 6
+  CONTRABASSOON landed nothing on TIMPANI in 1 of 6
+  EUPHONIUM landed nothing on BASSOON in 1 of 6
+  EUPHONIUM landed nothing on UKULELE in 1 of 6
+  HARP landed nothing on TIMPANI in 1 of 6
+  TUBA landed nothing on FLUGELHORN in 1 of 6
+  TUBA landed nothing on TIMPANI in 1 of 6
+  TUBA landed nothing on TROMBONE in 1 of 6
+```
+
+## Today's fights, per fighter
+
+```
+each fighter against the rest, today's fights, 3 seeds a corner, hits x0.45
+name                  wins  no KO   KO s hits/10s  shut   wait   far  toward  slams  corner
+ACCORDION               0%    85%   46.4      5.3    0%    7.0   31%     28%    0.0    0.0%
+ACOUSTIC                0%    79%   46.4      6.5    0%    7.0   26%     27%    0.0    0.1%
+BARITONE HORN           0%    79%   46.3      6.6    0%    4.9   26%     26%    0.0    0.1%
+CELLO                   0%    80%   42.6     11.6    3%    7.5   15%     25%    0.0    0.1%
+CONTRABASS CLARINET     0%    89%   49.8      7.9    0%    4.3   31%     27%    0.0    0.0%
+CORNET                  0%    84%   44.1     18.8    0%    1.6    7%     21%    0.0    0.2%
+ENGLISH HORN            0%    81%   47.5      8.9    0%    3.6   34%     27%    0.0    0.1%
+FLUGELHORN              0%    82%   47.6      6.7    0%    5.2   29%     27%    0.0    0.1%
+MARIMBA                 0%    81%   48.2     13.2    0%    5.6   31%     28%    0.0    0.0%
+MELLOPHONE              0%    84%   45.5     12.0    0%    2.1   37%     28%    0.0    0.0%
+PIANO                   0%    77%   44.6     18.1    0%    2.9   25%     25%    0.0    0.1%
+PICCOLO                 0%    81%   47.4     24.6    0%    1.1   37%     28%    0.0    0.0%
+SOPRANO SAX             0%    86%   46.0     17.3    0%    2.3   32%     28%    0.0    0.1%
+TURNTABLES              0%    87%   46.1      8.9    0%    2.3   27%     26%    0.1    0.1%
+VIOLA                   0%   100%   53.0      6.1    0%    4.3   32%     28%    0.0    0.0%
+SYNTH                   1%    61%   45.5    101.7    0%    2.3    5%     20%    0.0    0.1%
+FLUTE                   2%    80%   48.0     17.2    0%    4.0   37%     27%    0.0    0.1%
+BASS CLARINET           7%    83%   42.3      6.0    0%    4.4   21%     20%    0.0    0.1%
+BASS GUITAR             7%    84%   49.0     19.1    0%    1.9   32%     27%    0.0    0.1%
+SOUSAPHONE              7%    68%   45.8      4.4    0%    8.1   17%     37%    0.0    0.5%
+TENOR SAX              10%    78%   42.9      8.2    1%    4.5   21%     28%    0.0    0.2%
+TIMPANI                13%    91%   41.0      8.9    2%    4.0   20%     20%    0.0    0.1%
+UKULELE                19%    78%   46.0      4.5    0%    8.0   19%     25%    0.0    0.1%
+VIOLIN                 20%    78%   48.0     11.2    0%    4.6   33%     28%    0.0    0.0%
+ELECTRIC               22%    80%   45.0     14.5    0%    4.0   25%     27%    0.0    0.1%
+TUBA                   28%    79%   44.5      4.4    0%   14.0   20%     24%    0.2    0.9%
+TRUMPET                30%    78%   46.5     12.5    0%    5.0   32%     28%    0.0    0.0%
+OCTOBASS               30%    77%   47.0     10.6    0%    5.0   31%     28%    0.0    0.1%
+DRUMS                  41%    83%   48.2      9.0    0%    6.0   33%     28%    0.1    0.1%
+SNARE DRUM             49%    73%   44.0     13.7    0%    5.7   27%     28%    0.0    0.1%
+OPHICLEIDE             52%    81%   48.0      9.1    0%    5.7   26%     29%    0.0    0.1%
+BASSOON                53%    30%   43.7     15.0    0%    3.5    2%     43%    0.0    0.5%
+ALTO SAX               67%    43%   48.8     17.7    0%    3.8   29%     26%    0.0    0.1%
+CONTRABASS             67%    13%   32.8     17.2    0%    2.3    2%     66%    0.0    0.3%
+EUPHONIUM              70%    41%   48.0     13.7    0%    5.0   24%     26%    0.0    0.1%
+BAGPIPES               71%    44%   43.4      6.5    0%    4.9   15%     29%    0.0    0.0%
+BASS SAX               72%    50%   48.3     22.1    0%    2.8   26%     27%    0.0    0.2%
+CLARINET               75%    17%   45.0     12.8    0%    3.5    3%     13%    0.0    0.2%
+BASS DRUM              75%    24%   48.3      8.4    0%    4.0   14%     38%    0.0    1.0%
+CONTRABASSOON          76%    42%   46.4      9.4    6%    4.4   33%     27%    0.0    0.1%
+ORGAN                  80%    84%   49.1      8.1    0%    4.0   33%     29%    0.1    0.0%
+HARP                   81%    54%   47.4     21.9    0%    4.7   24%     25%    0.0    0.1%
+TROMBONE               89%    29%   42.5     12.7    0%    3.5   40%     29%    0.1    0.1%
+OBOE                   93%    95%   53.2     34.2    0%    4.1   27%     27%    0.0    0.1%
+BARI SAX               93%     6%   33.0      3.1    1%    7.5   17%     41%    0.0    0.2%
+HORN                   99%    58%   35.0     12.1    0%    4.5   34%     28%    0.0    0.0%
+ALL                    50%    68%   44.7     14.0    0%    4.1   25%     28%    0.0    0.1%
+shut-outs: 12 pairings
+  CONTRABASSOON landed nothing on CONTRABASS in 6 of 6
+  CONTRABASSOON landed nothing on SOUSAPHONE in 6 of 6
+  TIMPANI landed nothing on BASSOON in 6 of 6
+  CELLO landed nothing on BASS DRUM in 5 of 6
+  BARI SAX landed nothing on TIMPANI in 3 of 6
+  CELLO landed nothing on TIMPANI in 3 of 6
+  CONTRABASSOON landed nothing on TIMPANI in 2 of 6
+  BAGPIPES landed nothing on TIMPANI in 1 of 6
+  CONTRABASSOON landed nothing on BASSOON in 1 of 6
+  TENOR SAX landed nothing on BASS CLARINET in 1 of 6
+  TENOR SAX landed nothing on CELLO in 1 of 6
+  TUBA landed nothing on ORGAN in 1 of 6
+```
+
+## The target check: hits landed per 10 s against each thing the dummy does
+
+TARGET DUMMY, 30 s a fight, 3 seeds. `still` stands where it starts, `straight` flies as every ball does today,
+`strafing` side-steps in bursts, `charging` winds up and runs at the fighter, `keep-away` holds a distance of 3,
+`dodging` steps out of every attack that is announced. A reworked attack should hold up in every column.
+
+```
+target dummy, 30 s each, rework fights, 3 seeds: hits landed per 10 s
+fighter                  still  straight  strafing  charging keep-away   dodging
+TUBA                       1.0       7.5       2.6       1.0       4.8       1.3
+BARI SAX                   3.3       5.2       4.0       3.9       3.5       2.9
+SOUSAPHONE                 5.4       4.7       3.0       5.9       1.3       5.4
+UKULELE                    3.9       6.3       5.0       9.7       4.6       3.8
+BARITONE HORN              7.0       7.7       3.7       2.3       5.0       6.2
+BASS CLARINET              6.9       6.7       7.7       7.1       7.2       6.8
+TENOR SAX                 13.3       7.2       3.6       0.3       6.3      13.2
+VIOLA                      7.4       7.7       7.1       7.4       7.3       7.4
+CONTRABASSOON              4.4      11.7      14.0      12.7      12.2       4.2
+ORGAN                      9.5       8.1       9.6      10.8       8.5       9.2
+ENGLISH HORN              12.9      10.8       5.0       7.0       7.9      13.1
+BASS DRUM                 13.5      12.4       7.5      13.6       7.1       8.3
+OPHICLEIDE                 2.7      16.8      13.5      13.3      12.1       4.3
+BAGPIPES                  12.6       9.5      11.4       9.8       8.8      11.5
+ACCORDION                 11.7       9.0      10.8       9.1      10.2      11.9
+TURNTABLES                10.5      11.1       9.8      10.3      11.3      10.5
+TIMPANI                    8.0      12.4      12.0      11.2      12.2       8.0
+FLUGELHORN                10.7      12.0      11.5      12.2      10.1      10.4
+EUPHONIUM                 18.2      14.1       3.3       6.2      13.0      18.3
+HARP                       8.0      17.3      24.3      12.2      12.7       2.1
+CONTRABASS CLARINET       12.3      12.8      12.3      11.8      12.2      12.0
+MELLOPHONE                13.0      13.0      12.1      13.0      12.7      13.0
+BASS SAX                   2.0      24.1      18.8      19.9      21.1       2.0
+MARIMBA                   21.7       7.2       9.8      11.4      15.2      21.8
+ACOUSTIC                  18.6      17.6      16.7      18.5      10.8      16.9
+SOPRANO SAX               17.0      17.1      15.3      16.3      16.8      16.8
+ALTO SAX                  21.3      17.3      10.8      14.6      18.3      22.0
+CLARINET                  23.2      13.8      13.9      19.1      17.6      21.2
+BASSOON                   24.7      17.5      14.6      17.5      14.9      24.7
+TROMBONE                  19.1      18.9      21.0      18.8      20.7      19.3
+CORNET                    20.6      19.9      19.2      20.6      19.9      20.7
+VIOLIN                    21.7      19.9      19.1      18.5      22.1      22.2
+OCTOBASS                  21.4      18.5      21.0      22.0      22.2      22.9
+CONTRABASS                23.8      23.3      19.2      24.7      15.9      23.8
+BASS GUITAR               23.7      21.8      18.0      21.9      20.5      24.1
+ELECTRIC                  22.0      21.4      23.3      22.0      18.0      22.6
+CELLO                     22.1      18.9      23.0      20.2      23.8      22.2
+PIANO                     32.8      21.3      22.6      24.8      18.6      33.0
+DRUMS                     30.5      22.7      27.4      24.8      25.2      28.7
+PICCOLO                   27.3      26.3      25.4      24.8      27.4      27.3
+HORN                      28.3      31.8      27.9      28.7      28.4      27.0
+TRUMPET                   31.0      27.7      29.8      27.6      28.2      30.3
+FLUTE                     42.3      38.1      31.9      28.6      31.3      41.8
+OBOE                      45.0      31.2      41.3      41.7      41.8      44.9
+SNARE DRUM                48.8      51.4      49.0      45.7      51.4      47.9
+SYNTH                    111.1     114.9     102.2     116.2      94.7     112.2
+```

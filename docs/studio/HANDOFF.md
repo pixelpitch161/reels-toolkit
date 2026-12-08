@@ -1,4 +1,4 @@
-# BALLFIGHT Studio: handoff brief (updated Dec 3)
+# BALLFIGHT Studio: handoff brief (updated Dec 8)
 
 ## Status (Dec 2, version 1.10.0): the packaged Studio, 45 fighters, 62 themes, the music system, the bold effects, the sound upgrade (Voice Engine 2)
 
@@ -310,6 +310,45 @@ another fighter's moves. It is in the roster (`bf-content/data/roster_dev.json`,
 name it, but never offered in the app. Its weapon and abilities are kind `dummy` (`bf_core::roster::DUMMY`), which the
 engine lets in and skips. Example: `ballfight render fights/dev/trumpet_vs_target_dummy.toml --out <folder>`. Its
 fights never "fit the series" (no lead changes); that is expected, and the render's own checks pass.
+
+## The fight rework: ground rules (Dec 8)
+
+The owner is reworking the fighters one by one (character, fighting style, attacks; fighters that move with intent
+and look powerful). Before the first fighter, the ground rules every fight follows were built. Design and the
+owner's picks: `2026-12-08-fight-rework-ground-rules-design.md`; plan: `2026-12-08-fight-rework-ground-rules-plan.md`;
+what was measured: `fight-rework-measurements.md`.
+
+- **The switch.** A fight follows the ground rules only when its fight file has `rework = 1` under `[pair_rules]`
+  (`Rules::reworked()`, `FightFile::reworked()`). A fight started in the app gets it (`bf-app/src/engine/convert.rs`,
+  `rework_rules`); a fight opened from its own file keeps what it has, so every older fight replays to the bit.
+  `forms = [n, n]` beside it says which form of each fighter fights: 1 is the starter brain, 2 and up are a
+  fighter's reworks. `bf_sim::brain::starter::latest_form(name)` is what a new fight gets. **A form is frozen
+  once it is merged**: a rework adds a form, it never edits an older one.
+- **The brain** is `bf-sim/src/brain/`: `mod.rs` (footwork: a fighter turns and changes pace, weight classes, the
+  aim that leads a steering enemy, `lead`), `blocks.rs` (the kit: hunt, keep a distance, circle, cut off, herd to
+  the ropes, wind up and charge with a barge), `pacing.rs` (the shape of a fight: exchanges, heavy hits send the
+  victim flying, rope slams, follow-ups, the fight heats up, no dead air, a special is set up, every strength has
+  a cost), `tells.rs` (an attack is announced before it lands; a dodge reads it), `starter.rs` (form 1 of all 46:
+  one table row a fighter), `tests.rs`. Events it adds to a recording: `tell`, `setup`, `dash`, `dodge`, `barge`,
+  `slam` (and hits of kind `slam`).
+- **1000 hit points.** The engine keeps its units (100). Everything a person sees in a rework fight is times ten:
+  `FightFile::hp_shown()`, `PictureCtx::hp_x` (the HUD, the ball tags, the damage numbers), the Seeds screen and
+  the beat sheet's wording (`BeatSheet::hp_x`). The fighters' own ability texts still say "below 25 HP"; each
+  rework rewrites its fighter's.
+- **The picture** of the new events is `bf-picture/src/bold/rework.rs` (bold look only): wind-up rings and aim
+  line, dash lane, dodge chips, barge burst, the rope-slam star. A banner of a move that was set up counts in.
+- **Tools.** `ballfight pairs` fights everyone against everyone and prints, per fighter, how its fights go
+  (`--classic` for today's fights, `--only NAME`, `--dmg 0.45` for fights of a normal length). `ballfight pairs
+  --dummy` is the target check: the TARGET DUMMY now has six behaviours, picked by its form (1 still, 2 straight,
+  3 strafing, 4 charging, 5 keep-away, 6 dodging: `forms = [1, 4]`), and the tool prints a fighter's hits against
+  each. `ballfight specials` listens to every special move and lists the silent ones. `studio/tools/rework/clips.py`
+  renders short real-app clips from a list of jobs (pair, seed, forms, seconds) for the fighter pages.
+- **How a fighter is reworked** (the owner's standing asks): one fighter at a time, a brainstorm page with many
+  attack ideas, every example a real app render, shown against all six dummy behaviours; every special move plays
+  noise or notes (check with `ballfight specials --only NAME`); then the build adds that fighter's form 2 (its own
+  brain file beside `starter.rs`, its attacks behind the form), raises `latest_form` for it, and the balance is
+  checked again (`ballfight pairs --only NAME`). Weak attacks are not tuned through the starter rows.
+- Not built: GM10 (slip out of a corner); no pile-ups were measured.
 
 ## The bold effects (attack upgrades, Nov 24)
 
