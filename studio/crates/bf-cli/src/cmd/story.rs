@@ -39,7 +39,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
 /// The story of `rec` under the series' beat sheet for the fight file's two fighters, and its verdict.
 pub fn judge(ff: &FightFile, rec: &Recording) -> Result<(Story, Verdict), Fail> {
     let cfg = fighters(ff)?;
-    let sheet = BeatSheet::for_fight(cfg, ff.bold());
+    let sheet = BeatSheet::for_fight(cfg, ff.bold()).shown_hp(ff.hp_shown());
     let st = story(rec, &ff.grid(), &sheet, [&cfg[0].low.name, &cfg[1].low.name]);
     let verdict = score(&st, &sheet);
     Ok((st, verdict))

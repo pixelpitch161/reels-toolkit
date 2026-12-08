@@ -412,7 +412,7 @@ impl Job<'_> {
     ) -> Result<(Checked, (usize, usize)), ExportError> {
         let cfg = &pic.ctx().cfg;
         let show = &pic.ctx().show;
-        let sheet = BeatSheet::for_fight([&cfg[0], &cfg[1]], self.ff.bold());
+        let sheet = BeatSheet::for_fight([&cfg[0], &cfg[1]], self.ff.bold()).shown_hp(self.ff.hp_shown());
         let lows = [cfg[0].low.name.as_str(), cfg[1].low.name.as_str()];
         let story = story(self.pic_rec, &show.grid, &sheet, lows);
         let plan = BandPlan::of(self.ff)?;

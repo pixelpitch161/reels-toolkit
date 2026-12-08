@@ -147,9 +147,9 @@ impl Num {
     }
 }
 
-/// The number a damage is shown as: rounded, never under 1.
-pub fn shown(dmg: f64) -> i64 {
-    (dmg.round() as i64).max(1)
+/// The number a damage is shown as: times `x` (1, or 10 in a fight of the rework), rounded, never under 1.
+pub fn shown(dmg: f64, x: f64) -> i64 {
+    ((dmg * x).round() as i64).max(1)
 }
 
 /// The median of each fighter's hits (D9's "usual hit"); 0 for a fighter without hits.
@@ -389,8 +389,8 @@ impl PictureCtx {
     fn banner_boxes(&self, t: f64) -> Vec<(f64, f64, f64, f64)> {
         let mut out = Vec::new();
         for b in &self.bold_fx.banners {
-            let u = t - b.t0;
-            let hold = b.t1.min(self.t_ko) - b.t0;
+            let u = t - b.t_in;
+            let hold = b.t1.min(self.t_ko) - b.t_in;
             if !(0.0..hold).contains(&u) {
                 continue;
             }
@@ -550,7 +550,7 @@ impl PictureCtx {
                 HitSize::Solid => 3,
                 HitSize::Heavy => 4,
             };
-            let digits = format!("-{}", shown(sum));
+            let digits = format!("-{}", shown(sum, self.hp_x));
             // what to draw: (text, scale, colour, outline), stacked from the top
             let mut lines: Vec<(String, u32, V3, V3)> = Vec::new();
             let (life, mut rise, jx);
@@ -822,11 +822,11 @@ mod tests {
         assert_eq!(nums.len(), 3);
         assert_eq!(nums[0].kind, NumKind::Run);
         assert_eq!(nums[0].hits_at(f64::INFINITY), 8);
-        assert_eq!(shown(nums[0].sum()), 14);
+        assert_eq!(shown(nums[0].sum(), 1.0), 14);
         assert_eq!(nums[1].kind, NumKind::Plain);
         assert_eq!(nums[2].kind, NumKind::Plain);
         // part-way through the run the number shows only the hits so far
-        assert_eq!(shown(nums[0].sum_at(10.31)), 5);
+        assert_eq!(shown(nums[0].sum_at(10.31), 1.0), 5);
     }
 
     #[test]
@@ -849,7 +849,7 @@ mod tests {
         let nums = numbers(&hits, None);
         assert_eq!(nums.len(), 1);
         assert_eq!(nums[0].kind, NumKind::Plain);
-        assert_eq!(shown(nums[0].sum()), 6);
+        assert_eq!(shown(nums[0].sum(), 1.0), 6);
     }
 
     #[test]
@@ -886,7 +886,7 @@ mod tests {
         let nums = numbers(&hits, Some(0));
         assert_eq!(nums.len(), 1);
         assert_eq!(nums[0].kind, NumKind::Ko);
-        assert_eq!(shown(nums[0].sum()), 3);
+        assert_eq!(shown(nums[0].sum(), 1.0), 3);
     }
 
     #[test]
@@ -903,8 +903,12 @@ mod tests {
 
     #[test]
     fn shown_damage_is_rounded_and_never_zero() {
-        assert_eq!(shown(0.4), 1);
-        assert_eq!(shown(1.5), 2);
-        assert_eq!(shown(14.63), 15);
+        assert_eq!(shown(0.4, 1.0), 1);
+        assert_eq!(shown(1.5, 1.0), 2);
+        assert_eq!(shown(14.63, 1.0), 15);
+        // the rework's 1000 HP: the same hits, times ten
+        assert_eq!(shown(0.7, 10.0), 7);
+        assert_eq!(shown(0.04, 10.0), 1);
+        assert_eq!(shown(14.63, 10.0), 146);
     }
 }

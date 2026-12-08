@@ -61,14 +61,15 @@ const SAVE_EVERY: u64 = 8;
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// What the interface shows of one candidate: the story's numbers, the ability names as shown ("Flutter tongue"),
-/// each miss with a capital first letter ("No K.O.").
-pub fn story_view(c: &Candidate, t_fight: f64) -> StoryView {
+/// each miss with a capital first letter ("No K.O."). `hp_x` is the fight's `FightFile::hp_shown`: the winner's hit
+/// points are the figure a person sees (times ten for a rework fight).
+pub fn story_view(c: &Candidate, t_fight: f64, hp_x: f64) -> StoryView {
     let st = &c.story;
     StoryView {
         seed: c.seed,
         winner: st.winner,
         t_ko: st.t_ko,
-        winner_hp: st.winner_hp,
+        winner_hp: st.winner_hp * hp_x,
         lead_changes: st.lead_changes,
         score: c.verdict.score,
         fits: c.verdict.fits,
@@ -201,6 +202,8 @@ struct Memory {
     /// Threads the last chunk ran on.
     workers: usize,
     t_fight: f64,
+    /// The fight's `FightFile::hp_shown`.
+    hp_x: f64,
     /// The worker is running: it, not the handler, sends this search's lists.
     running: bool,
 }
@@ -216,6 +219,7 @@ impl Memory {
             state: SearchState::Searching,
             workers,
             t_fight: 0.0,
+            hp_x: 1.0,
             running: true,
         }
     }
@@ -228,7 +232,7 @@ impl Memory {
                 .candidates
                 .iter()
                 .filter(|c| keep.keep(c))
-                .map(|c| story_view(c, self.t_fight))
+                .map(|c| story_view(c, self.t_fight, self.hp_x))
                 .collect(),
             fits_total: u32::try_from(self.fits).unwrap_or(u32::MAX),
             checked: self.next_seed.saturating_sub(1),
@@ -464,13 +468,14 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
         Ok(base) => base,
         Err(e) => return me.fail(ctx, unsearchable(&e.field, &ff.fighters)),
     };
-    let sheet = BeatSheet::for_fight(base.fighters, ff.bold());
+    let sheet = BeatSheet::for_fight(base.fighters, ff.bold()).shown_hp(ff.hp_shown());
     let key = search_key(&ff);
     let setup_for = |seed: u64| Setup { seed, ..base.clone() };
     {
         let mut m = lock(&me.memory);
         m.key = Some(key.clone());
         m.t_fight = ff.grid().t_fight;
+        m.hp_x = ff.hp_shown();
     }
     // where an earlier search of this key got to
     // the fits that end this search, as Settings had it when it started (no limit: it never fills)
@@ -727,7 +732,7 @@ mod tests {
                 misses: vec!["no K.O.".to_string(), "winner HP 31.00 (needs 30 or less)".to_string()],
             },
         };
-        let v = story_view(&c, 8.75);
+        let v = story_view(&c, 8.75, 1.0);
         assert_eq!(
             v,
             StoryView {

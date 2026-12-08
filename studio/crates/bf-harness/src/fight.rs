@@ -462,7 +462,7 @@ pub fn stats(name: &str, wide: bool) {
     let seeds = if wide { 1..20_001 } else { 1..n + 1 };
     let ff = fight_file(&doc, false);
     let base = setup_from(&ff, roster(), 0).expect("the fight file sets up");
-    let sheet = BeatSheet::for_fight(base.fighters, ff.bold());
+    let sheet = BeatSheet::for_fight(base.fighters, ff.bold()).shown_hp(ff.hp_shown());
     let workers = std::thread::available_parallelism().map_or(3, |w| w.get()).min(3);
     let rs = stats_of(&|seed| Setup { seed, ..base.clone() }, &sheet, seeds.clone(), workers).expect("the fights");
     let py = pooled(&st["pooled"]);

@@ -318,6 +318,13 @@ pub fn row(name: &str) -> Starter {
     ROWS.iter().find(|r| r.name == name).copied().unwrap_or(own("", Middle))
 }
 
+/// The newest form of the fighter called `name`: what the Studio writes into a new fight's `forms`, so the fight
+/// keeps replaying with the fighter it was made with after a later rework of it ships. 1 is the starter (today's
+/// attacks, a starter brain); a fighter's rework raises its number here when it merges.
+pub fn latest_form(_name: &str) -> i64 {
+    1
+}
+
 /// The dev fighter the checks aim at.
 pub const DUMMY: &str = "TARGET DUMMY";
 

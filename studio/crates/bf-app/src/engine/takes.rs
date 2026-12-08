@@ -484,12 +484,12 @@ impl Worker {
         }
         let rec = bf_sim::run(&setup, true).map_err(|e| plain(&format!("Seed {seed} cannot be fought: {e}")))?;
         let show = Show::new(&rec, &ff).map_err(|e| show_problem(seed, &e))?;
-        let sheet = BeatSheet::for_fight(setup.fighters, ff.bold());
+        let sheet = BeatSheet::for_fight(setup.fighters, ff.bold()).shown_hp(ff.hp_shown());
         let lows = [setup.fighters[0].low.name.as_str(), setup.fighters[1].low.name.as_str()];
         let story = bf_story::story(&rec, &show.grid, &sheet, lows);
         let verdict = bf_story::score(&story, &sheet);
         let candidate = Candidate { seed, story, verdict };
-        let view = story_view(&candidate, show.grid.t_fight);
+        let view = story_view(&candidate, show.grid.t_fight, ff.hp_shown());
         let colors = setup.fighters.map(|f| f.color);
         if !me.heard(ctx) {
             return Ok(());
@@ -633,7 +633,7 @@ mod tests {
     fn seeds_where(d: &Draft, ko: bool, n: usize) -> Vec<u64> {
         let ff = convert::fight_file(d).expect("a fight file");
         let base = bf_sim::setup_from(&ff, bf_content::roster(), 0).expect("a set-up");
-        let sheet = BeatSheet::for_fight(base.fighters, ff.bold());
+        let sheet = BeatSheet::for_fight(base.fighters, ff.bold()).shown_hp(ff.hp_shown());
         let mut found = Vec::new();
         for seed in 1..2_000 {
             let c = bf_story::fight(&bf_sim::Setup { seed, ..base.clone() }, &sheet).expect("a fight");
