@@ -16,6 +16,7 @@
 pub mod blocks;
 pub mod euphonium;
 pub mod flute;
+pub mod horn;
 pub mod lab;
 pub mod pacing;
 pub mod soprillo;
@@ -150,6 +151,8 @@ pub struct State {
     pub flute: [flute::State; 2],
     /// What a SUB-CONTRABASS SAX remembers, per fighter.
     pub subsax: [subsax::State; 2],
+    /// What a FRENCH HORN in its second form remembers, per fighter.
+    pub horn: [horn::State; 2],
 }
 
 impl State {
@@ -168,6 +171,7 @@ impl State {
             soprillo: [soprillo::State::default(), soprillo::State::default()],
             flute: [flute::State::default(), flute::State::default()],
             subsax: [subsax::State::default(), subsax::State::default()],
+            horn: [horn::State::default(), horn::State::default()],
         }
     }
 }

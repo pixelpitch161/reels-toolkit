@@ -491,6 +491,43 @@ everything it does is its brain file, in any fight it is in (only its footwork w
 - **The Classic sound lock** pairs each fighter without a theme fight with the next name of the list, so the
   Sub-contrabass Sax's line became SUB-CONTRABASS SAX v SOPRILLO SAX when the Soprillo arrived.
 
+### The French Horn, the fourth reworked fighter (Dec 9)
+
+Design and the owner's picks: `2026-12-09-horn-rework-design.md` (RA1 the flamethrower, RS1 the backdraft, RR2 the
+rocket rip, RF1 FLASHOVER). `latest_form("HORN")` is 2, so a new fight in the app gets the reworked Horn; a fight
+with `forms = [1, n]`, or without `rework`, is the Horn it always was (the echo call).
+
+- **The engine** is `bf-sim/src/brain/horn.rs` (the jet, its footwork and the hooks; tests in `brain/horn/tests.rs`)
+  and `brain/horn/specials.rs` (the three specials). It takes the echo kind's sixteenth (`horn::tick` answers
+  `true`, so no echo is called), a step after the echo kind's (`schedule.rs`), the three abilities
+  (`abilities/mod.rs`; it has no other) and the footwork (`starter.rs`) only when `horn::on` says so. The rocket rip
+  sends the round-2 afterburner's events (`burner`, `burner_go`, `fx_jet`, `fx_bank`, `burner_off`, `patch`), so it
+  is drawn and heard as the try-out was. Every number is a constant there; `TUNE` scales every damage number.
+- **The new name.** Its low move is shown as FLASHOVER from form 2 on: `bf_core::roster::shown_move` gives the
+  name, `ability` and `setup` events carry it, the HUD (`ring/hud.rs`, through `Recording::move_shown`), the story's
+  low move (`Setup::lows`, the export's and the check's lows), the Music screen's markers
+  (`roster::same_move`), the app's card and the composer's move list (`idiom/brass.rs`) all read it. The roster
+  name stays FINAL FLICK, so form 1 fights replay with the name they had.
+- **The picture** is `bf-content/src/fighters/horn/form2.rs` (the jet, the afterburner's flight for the rocket rip,
+  their light, floor and glows) and `form2_sp.rs` (the backdraft, the rocket rip's lanes and FLASHOVER), bold look
+  only, drawn from the events alone (a form 1 fight has none of them); the effects kit is `vfx.rs`. **The sound**
+  is `HornSound::flame` and `HornSound::specials` in `sound.rs`; the old FINAL FLICK fanfare answers FLASHOVER too,
+  as in the clips. The card's texts are in `horn/card.rs`.
+- **Proof that it is the code the owner watched:** 240 try-out runs (every opponent, five sets of stage directions,
+  2 seeds) dumped with every event on the try-out binary (codes `RA1,RS1,RR2,RF1`) and the merged one (no codes):
+  728,021 event lines, none differ but the low move's new name. Two fight files' soundtracks are byte for byte the
+  same, and their frames too, but for the HUD line that now reads FLASHOVER.
+- **Balance (ground rule 9).** `ballfight pairs --only HORN --dmg 0.45 --seeds 6`: it wins 57% of its K.O. fights
+  against the other 47 with the try-out damage numbers times 0.64 (`TUNE`; untuned it won 94%), and 34% of those
+  fights end without a K.O. The band is steep (0.7 76%, 0.62 44%, 0.6 34%). Against the six rivals of its page, 20
+  fights each from the left corner: Trumpet 4 wins of 20 K.O.s, Violin 18 of 19, Piccolo 14 of 14, Bass Drum 0 of
+  20, Clarinet 0 of 20, Harp 13 of 20.
+- **The Clarinet** beats every version of the flamethrower: it keeps out of the jet's reach (the Horn deals it
+  about 18 a fight), and damage alone does not change that. The Bass Drum, Bari Sax, Contrabassoon, Organ and
+  Snare Drum also win nearly every fight against it that ends.
+- **FLASHOVER** needs the Horn under 250 HP, so at this balance it shows about once in every two fights (0.45 a
+  fight over 282 fights).
+
 ### The try-out workbench (for the next fighters' pages)
 
 A fighter's ideas are built as real fights before the owner picks. What is shared and stays:
@@ -504,7 +541,8 @@ A fighter's ideas are built as real fights before the owner picks. What is share
   what happened; `ballfight events FIGHT.toml --show kinds` prints a fight's events with their video times;
   `clips.py` takes `"lab"` in a job.
 - When the picks are in: the picked try-outs become the fighter's own brain file and look files, and its try-out
-  code, codes and unpicked looks are deleted (the Tuba's, the Euphonium's and the Flute's were, Dec 9).
+  code, codes and unpicked looks are deleted (the Tuba's, the Euphonium's, the Flute's and the French Horn's
+  were, Dec 9).
 
 ## The colour designs (Dec 9)
 

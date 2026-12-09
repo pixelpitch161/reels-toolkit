@@ -51,6 +51,17 @@ pub struct Setup<'a> {
     pub seed: u64,
 }
 
+impl Setup<'_> {
+    /// The names the two fighters' low-HP moves carry in this fight's events: the roster's, or the name a rework
+    /// form shows it by ([`bf_core::roster::shown_move`]).
+    pub fn lows(&self) -> [&str; 2] {
+        [0, 1].map(|k| {
+            let f = self.fighters[k];
+            bf_core::roster::shown_move(&f.name, self.rules.form(k), &f.low.name)
+        })
+    }
+}
+
 /// A ring in flight (an entry of `fight.py`'s `self.waves`, made by `trigger` for the kinds `shockwave` and `wave`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Wave {

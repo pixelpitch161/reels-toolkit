@@ -105,12 +105,17 @@ pub fn has(fight: &Fight, k: usize, kind: &AbilityKind) -> bool {
 /// then does nothing, as `fight.py` does for a kind it has no branch for.
 pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
     let ab = slot.of(fight.balls[k].cfg);
+    if crate::brain::horn::on(fight, k) && !crate::brain::horn::takes(fight, k, &ab.kind) {
+        // the second form's Horn has its own three specials and no other
+        return;
+    }
     fight.socket("trigger.ability");
     let b = &mut fight.balls[k];
     let first = !b.used[slot.index()];
     b.used[slot.index()] = true;
     let data = vec![
-        Value::Str(ab.name.clone()),
+        // a rework form can show a move by another name (the second form's Horn: FLASHOVER)
+        Value::Str(crate::brain::horn::shown(fight, k, ab).to_string()),
         Value::Str(ab.kind.name().to_string()),
         Value::Int(i64::from(first)),
     ];
@@ -138,6 +143,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::soprillo::fire(fight, k, ab)
         || crate::brain::flute::fire(fight, k, ab)
         || crate::brain::subsax::fire(fight, k, ab)
+        || crate::brain::horn::fire(fight, k, ab)
     {
         return;
     }

@@ -287,9 +287,11 @@ fn mask(text: &str) -> PixelMask {
 
 /// The corner card of an offered fighter.
 fn card(cfg: &FighterCfg, c: &ContentCard) -> FighterCard {
+    // a new fight gets the fighter's newest form, which may show a move by a new name (the Horn's FLASHOVER)
+    let form = bf_sim::brain::starter::latest_form(&cfg.name);
     let ability = |tag: &str, name: &str, text: &str| AbilityLine {
         tag: tag.to_string(),
-        name: wording::display_name(name),
+        name: wording::display_name(bf_core::roster::shown_move(&cfg.name, form, name)),
         text: text.to_string(),
         key: name.to_string(),
     };

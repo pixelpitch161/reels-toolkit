@@ -330,6 +330,7 @@ pub fn latest_form(name: &str) -> i64 {
         "TUBA" => super::tuba::FORM,
         "EUPHONIUM" => super::euphonium::FORM,
         "FLUTE" => super::flute::FORM,
+        "HORN" => super::horn::FORM,
         _ => 1,
     }
 }
@@ -420,6 +421,9 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
         return w;
     }
     if let Some(w) = super::subsax::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::horn::want(f, k, &v) {
         return w;
     }
     if pacing::dead_air(f) {

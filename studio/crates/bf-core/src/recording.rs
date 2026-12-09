@@ -169,6 +169,30 @@ impl PartialEq for Recording {
 impl Eq for Recording {}
 
 impl Recording {
+    /// Fighter `k`'s form in this fight, as the engine's rules give it: 0 without the rework's ground rules
+    /// (`rework`), else its entry in `forms` (1 when absent).
+    pub fn form(&self, k: usize) -> i64 {
+        if self.rules.get("rework") != Some(&Value::Int(1)) {
+            return 0;
+        }
+        match self.rules.get("forms") {
+            Some(Value::List(forms)) => match forms.get(k) {
+                Some(Value::Int(f)) => *f,
+                _ => 1,
+            },
+            _ => 1,
+        }
+    }
+
+    /// The names fighter `k`'s low-HP move and its other moves are shown by in this fight
+    /// ([`crate::roster::shown_move`]), for the roster name `name` of one of its moves.
+    pub fn move_shown<'a>(&self, k: usize, name: &'a str) -> &'a str {
+        match self.names.get(k) {
+            Some(fighter) => crate::roster::shown_move(fighter, self.form(k), name),
+            None => name,
+        }
+    }
+
     /// Reads a `.bfrec`. Every way a file can break the format is an error that names the file; none panics.
     pub fn read(path: &Path) -> Result<Recording, RecError> {
         read_recording(path).map_err(|problem| RecError::new(path, problem))

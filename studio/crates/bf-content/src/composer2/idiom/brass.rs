@@ -339,7 +339,13 @@ static HORN: Idiom = Idiom {
     reads: Reads {
         plain_hits: &["echo"],
         lights: &["echo_call"],
-        moves: &[("STOPPED HORN", 0.65), ("HORN RIP", 0.9), ("FINAL FLICK", 0.45)],
+        // FINAL FLICK is shown as FLASHOVER in the reworked Horn's fights (its second form)
+        moves: &[
+            ("STOPPED HORN", 0.65),
+            ("HORN RIP", 0.9),
+            ("FINAL FLICK", 0.45),
+            ("FLASHOVER", 0.45),
+        ],
         sounds: &[("flick", 0.3)],
         beats: &[],
     },
