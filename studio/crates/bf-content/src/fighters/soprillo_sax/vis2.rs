@@ -13,8 +13,8 @@ use bf_picture::scene::A;
 use super::lab::world_a;
 use super::look::{CANARY, GOLD};
 use super::vis::{
-    Cx, ELEC, FIRE_IN, FIRE_MID, INK, Looks, P2, PINK, RED, WHITE, glow, glow_dot, neon, rays, recent, sdir,
-    seed_of, smoke, sparks, zap,
+    Cx, ELEC, FIRE_IN, FIRE_MID, INK, Looks, P2, PINK, RED, WHITE, glow, glow_dot, neon, rays, recent, sdir, seed_of,
+    smoke, sparks, zap,
 };
 
 const VIOLET: V3 = [190.0, 120.0, 255.0];
@@ -24,9 +24,9 @@ const STEEL_DARK: V3 = [56.0, 56.0, 76.0];
 const GLASS: V3 = [226.0, 244.0, 255.0];
 
 /// A picture with holes: nothing is drawn inside the discs, so what is drawn through it sits behind the balls.
-struct Masked<'a> {
-    img: &'a mut Pic,
-    holes: Vec<(P2, f64)>,
+pub(super) struct Masked<'a> {
+    pub img: &'a mut Pic,
+    pub holes: Vec<(P2, f64)>,
 }
 
 impl Masked<'_> {
@@ -64,14 +64,22 @@ impl Surface for Masked<'_> {
     }
 }
 
-fn holes(c: &Cx) -> Vec<(P2, f64)> {
+pub(super) fn holes(c: &Cx) -> Vec<(P2, f64)> {
     c.me.iter().chain(c.foe.iter()).map(|b| (b.0, b.1)).collect()
 }
 
 /// The rows of the picture the ring takes up (the bars and banners above and below stay as they are).
 fn ring_rows(c: &Cx, img: &Pic) -> (i32, i32) {
-    let top = bold::at(c.cam, -A, -A, 0.0).1.min(bold::at(c.cam, A, A, 0.0).1).min(bold::at(c.cam, A, -A, 0.0).1).min(bold::at(c.cam, -A, A, 0.0).1);
-    let bot = bold::at(c.cam, -A, -A, 0.0).1.max(bold::at(c.cam, A, A, 0.0).1).max(bold::at(c.cam, A, -A, 0.0).1).max(bold::at(c.cam, -A, A, 0.0).1);
+    let top = bold::at(c.cam, -A, -A, 0.0)
+        .1
+        .min(bold::at(c.cam, A, A, 0.0).1)
+        .min(bold::at(c.cam, A, -A, 0.0).1)
+        .min(bold::at(c.cam, -A, A, 0.0).1);
+    let bot = bold::at(c.cam, -A, -A, 0.0)
+        .1
+        .max(bold::at(c.cam, A, A, 0.0).1)
+        .max(bold::at(c.cam, A, -A, 0.0).1)
+        .max(bold::at(c.cam, -A, A, 0.0).1);
     let h = img.size().1 as f64;
     (((top - 150.0).max(0.0)) as i32, ((bot + 36.0).min(h - 1.0)) as i32)
 }
@@ -111,8 +119,12 @@ fn world_now(p: &PictureCtx, k: usize, t: f64) -> Option<(&Event, f64, f64, bool
 /// A point on side `i` of the square of half-size `a` (0: x = a, 1: x = -a, 2: z = a, 3: z = -a), `s` from -1 to
 /// 1 along it, pushed `out` further from the middle.
 fn side(i: usize, a: f64, s: f64, out: f64) -> [f64; 2] {
-    let sg = if i % 2 == 0 { 1.0 } else { -1.0 };
-    if i < 2 { [sg * (a + out), s * a] } else { [s * a, sg * (a + out)] }
+    let sg = if i.is_multiple_of(2) { 1.0 } else { -1.0 };
+    if i < 2 {
+        [sg * (a + out), s * a]
+    } else {
+        [s * a, sg * (a + out)]
+    }
 }
 
 // ---------------------------------------------------------------------------------------- the floor
@@ -140,7 +152,10 @@ pub(super) fn canvas(lk: Looks, k: usize, p: &PictureCtx, ic: &mut [V3], c: &Can
             }
             2 => {
                 // a grid of light on a dark floor, running outward
-                let (gx, gz) = ((x * 2.0 + t * 0.6 * x.signum()).rem_euclid(1.0), (z * 2.0 + t * 0.6 * z.signum()).rem_euclid(1.0));
+                let (gx, gz) = (
+                    (x * 2.0 + t * 0.6 * x.signum()).rem_euclid(1.0),
+                    (z * 2.0 + t * 0.6 * z.signum()).rem_euclid(1.0),
+                );
                 let on_line = gx < 0.1 || gz < 0.1;
                 let m = 1.0 - 0.72 * amt;
                 for ch in light.iter_mut() {
@@ -198,7 +213,12 @@ pub(super) fn world(lk: Looks, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) 
     match lk.v {
         1 => {
             // ---- LIGHTS OUT: one lamp, and the dark
-            let quad = [at(corners[0], 0.0), at(corners[1], 0.0), at(corners[2], 0.0), at(corners[3], 0.0)];
+            let quad = [
+                at(corners[0], 0.0),
+                at(corners[1], 0.0),
+                at(corners[2], 0.0),
+                at(corners[3], 0.0),
+            ];
             let up = {
                 let hi = bold::at(cam, 0.0, 0.0, 1.25);
                 (hi.0 - centre.0, hi.1 - centre.1)
@@ -233,12 +253,29 @@ pub(super) fn world(lk: Looks, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) 
                 for (y, w) in [(0.24, 3.5), (0.52, 4.5)] {
                     let line = [at(side(i, a, -1.0, 0.0), y), at(side(i, a, 1.0, 0.0), y)];
                     if far(i) {
-                        let mut m = Masked { img: &mut *img, holes: hole.clone() };
+                        let mut m = Masked {
+                            img: &mut *img,
+                            holes: hole.clone(),
+                        };
                         px::ink_polyline(&mut m, &line, w, GOLD, 1.0);
-                        px::line(&mut m, (line[0].0, line[0].1 - 1.0), (line[1].0, line[1].1 - 1.0), 1.2, WHITE, 0.9);
+                        px::line(
+                            &mut m,
+                            (line[0].0, line[0].1 - 1.0),
+                            (line[1].0, line[1].1 - 1.0),
+                            1.2,
+                            WHITE,
+                            0.9,
+                        );
                     } else {
                         px::ink_polyline(img, &line, w, GOLD, 1.0);
-                        px::line(img, (line[0].0, line[0].1 - 1.0), (line[1].0, line[1].1 - 1.0), 1.2, WHITE, 0.9);
+                        px::line(
+                            img,
+                            (line[0].0, line[0].1 - 1.0),
+                            (line[1].0, line[1].1 - 1.0),
+                            1.2,
+                            WHITE,
+                            0.9,
+                        );
                     }
                 }
             }
@@ -247,7 +284,13 @@ pub(super) fn world(lk: Looks, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) 
                 px::ink_line(img, lo, hi, 6.0, GOLD, 1.0);
                 px::line(img, (lo.0 - 1.5, lo.1), (hi.0 - 1.5, hi.1), 1.5, WHITE, 0.9);
                 px::ink_disc(img, hi, 6.5, GOLD, 1.0);
-                px::glint(img, (hi.0 - 2.0, hi.1 - 2.0), 5.0 + 2.0 * dmath::sin(t * 6.0 + q[0]), WHITE, 1.0);
+                px::glint(
+                    img,
+                    (hi.0 - 2.0, hi.1 - 2.0),
+                    5.0 + 2.0 * dmath::sin(t * 6.0 + q[0]),
+                    WHITE,
+                    1.0,
+                );
             }
         }
         2 => {
@@ -257,15 +300,28 @@ pub(super) fn world(lk: Looks, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) 
                 // a side that has just burnt something flares
                 let hot = hits.iter().any(|h| {
                     let q = [h.f(3), h.f(4)];
-                    let on = if i < 2 { q[0] * if i == 0 { 1.0 } else { -1.0 } } else { q[1] * if i == 2 { 1.0 } else { -1.0 } };
+                    let on = if i < 2 {
+                        q[0] * if i == 0 { 1.0 } else { -1.0 }
+                    } else {
+                        q[1] * if i == 2 { 1.0 } else { -1.0 }
+                    };
                     t - h.t < 0.14 && on > a - 0.75
                 });
                 for (j, y) in [0.14, 0.4, 0.66].iter().enumerate() {
                     let line = [at(side(i, a, -1.0, 0.0), *y), at(side(i, a, 1.0, 0.0), *y)];
-                    let col = if hot { WHITE } else if j == 1 { CANARY } else { PINK };
+                    let col = if hot {
+                        WHITE
+                    } else if j == 1 {
+                        CANARY
+                    } else {
+                        PINK
+                    };
                     let w = if hot { 5.5 } else { 3.2 };
                     if far(i) {
-                        let mut m = Masked { img: &mut *img, holes: hole.clone() };
+                        let mut m = Masked {
+                            img: &mut *img,
+                            holes: hole.clone(),
+                        };
                         neon(&mut m, &line, w, col, flick);
                     } else {
                         neon(img, &line, w, col, flick);
@@ -278,7 +334,19 @@ pub(super) fn world(lk: Looks, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) 
                     for j in 0..6u64 {
                         let s = px::rnd(seed + c.fr * 5 + i as u64 * 31, j) * 2.0 - 1.0;
                         let q = at(side(i, a, s, 0.0), 0.02);
-                        sparks(img, q, 0.02 + 0.03 * (c.fr % 3) as f64, 0.2, 3, 190.0, c.fr / 3 + j * 7 + i as u64, PINK, -PI / 2.0, 2.4, 500.0);
+                        sparks(
+                            img,
+                            q,
+                            0.02 + 0.03 * (c.fr % 3) as f64,
+                            0.2,
+                            3,
+                            190.0,
+                            c.fr / 3 + j * 7 + i as u64,
+                            PINK,
+                            -PI / 2.0,
+                            2.4,
+                            500.0,
+                        );
                     }
                 }
             }
@@ -292,7 +360,13 @@ pub(super) fn world(lk: Looks, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) 
                     glow_dot(img, lens, 20.0, PINK, 0.8);
                     px::ink_disc(img, lens, 4.5, WHITE, 1.0);
                 }
-                px::ink_disc(img, hi, 5.0, if (c.fr / 4).is_multiple_of(2) { RED } else { STEEL }, 1.0);
+                px::ink_disc(
+                    img,
+                    hi,
+                    5.0,
+                    if (c.fr / 4).is_multiple_of(2) { RED } else { STEEL },
+                    1.0,
+                );
             }
         }
         _ => {
@@ -331,7 +405,14 @@ pub(super) fn world(lk: Looks, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) 
                         px::disc(s, (rivet.0 - 0.8, rivet.1 - 0.8), 1.2, STEEL_LIGHT, 1.0);
                         if j > 0 {
                             let s1 = -1.0 + f64::from(j) * 0.25;
-                            px::line(s, at(side(i, a, s1, face_out), 0.0), at(side(i, a, s1, face_out), hgt), 1.5, STEEL_DARK, 0.9);
+                            px::line(
+                                s,
+                                at(side(i, a, s1, face_out), 0.0),
+                                at(side(i, a, s1, face_out), hgt),
+                                1.5,
+                                STEEL_DARK,
+                                0.9,
+                            );
                         }
                     }
                     // the top, in hazard stripes
@@ -360,7 +441,10 @@ pub(super) fn world(lk: Looks, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) 
                     px::polyline(s, &edge, 2.5, INK, 1.0);
                 };
                 if is_far {
-                    let mut m = Masked { img: &mut *img, holes: hole.clone() };
+                    let mut m = Masked {
+                        img: &mut *img,
+                        holes: hole.clone(),
+                    };
                     draw(&mut m);
                 } else {
                     draw(img);
@@ -370,7 +454,19 @@ pub(super) fn world(lk: Looks, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) 
                     for j in 0..7u64 {
                         let s = px::rnd(seed + c.fr * 5 + i as u64 * 31, j) * 2.0 - 1.0;
                         let q = at(side(i, a, s, 0.0), 0.0);
-                        sparks(img, q, 0.02 + 0.03 * (c.fr % 3) as f64, 0.22, 3, 230.0, c.fr / 3 + j * 7 + i as u64, FIRE_MID, -PI / 2.0, 2.6, 600.0);
+                        sparks(
+                            img,
+                            q,
+                            0.02 + 0.03 * (c.fr % 3) as f64,
+                            0.22,
+                            3,
+                            230.0,
+                            c.fr / 3 + j * 7 + i as u64,
+                            FIRE_MID,
+                            -PI / 2.0,
+                            2.6,
+                            600.0,
+                        );
                     }
                 }
             }
@@ -378,19 +474,35 @@ pub(super) fn world(lk: Looks, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) 
             for (j, q) in corners.iter().enumerate() {
                 let lamp = at([q[0] * (a + thick * 0.5) / a, q[1] * (a + thick * 0.5) / a], hgt + 0.16);
                 let on = lamp_on == (j % 2 == 0);
-                px::line(img, at([q[0] * (a + thick * 0.5) / a, q[1] * (a + thick * 0.5) / a], hgt), lamp, 5.0, INK, 1.0);
+                px::line(
+                    img,
+                    at([q[0] * (a + thick * 0.5) / a, q[1] * (a + thick * 0.5) / a], hgt),
+                    lamp,
+                    5.0,
+                    INK,
+                    1.0,
+                );
                 if on {
                     glow_dot(img, lamp, 46.0, RED, 1.0);
                 }
                 px::ink_disc(img, lamp, 7.0, if on { RED } else { [110.0, 30.0, 40.0] }, 1.0);
-                px::disc(img, (lamp.0 - 2.0, lamp.1 - 2.0), 2.0, WHITE, if on { 1.0 } else { 0.4 });
+                px::disc(
+                    img,
+                    (lamp.0 - 2.0, lamp.1 - 2.0),
+                    2.0,
+                    WHITE,
+                    if on { 1.0 } else { 0.4 },
+                );
                 let stop = age - ev.f(3);
                 if (0.0..0.7).contains(&stop) {
                     let puff = at(*q, 0.1);
                     for n in 0..5u64 {
                         let u = stop / 0.7;
                         let ang = px::rnd(seed + j as u64, n) * TAU;
-                        let pp = (puff.0 + dmath::cos(ang) * 50.0 * u, puff.1 + dmath::sin(ang) * 22.0 * u - 50.0 * u);
+                        let pp = (
+                            puff.0 + dmath::cos(ang) * 50.0 * u,
+                            puff.1 + dmath::sin(ang) * 22.0 * u - 50.0 * u,
+                        );
                         px::disc(img, pp, 7.0 + 16.0 * u, WHITE, 0.55 * (1.0 - u));
                     }
                 }
@@ -404,7 +516,11 @@ pub(super) fn world(lk: Looks, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) 
         let big = h.kind == "world_squeeze";
         // the rope is a ball's radius further out than the ball's middle
         let q = [h.f(3), h.f(4)];
-        let out = if q[0].abs() > q[1].abs() { [q[0].signum(), 0.0] } else { [0.0, q[1].signum()] };
+        let out = if q[0].abs() > q[1].abs() {
+            [q[0].signum(), 0.0]
+        } else {
+            [0.0, q[1].signum()]
+        };
         let rope_at = bold::at(cam, q[0] + out[0] * 0.5, q[1] + out[1] * 0.5, 0.4);
         let body = bold::at(cam, q[0], q[1], 0.5);
         let hs = seed_of(h);
@@ -418,9 +534,33 @@ pub(super) fn world(lk: Looks, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) 
         match lk.v {
             1 => {
                 // a flashbulb
-                glow_dot(img, rope_at, if big { 260.0 } else { 170.0 }, WHITE, 1.2 * (1.0 - u) * (1.0 - u));
-                px::ink_star(img, rope_at, 16.0 + (if big { 110.0 } else { 60.0 }) * e1, 6.0, 4, 0.0, WHITE, 1.0 - u);
-                px::ink_star(img, rope_at, 10.0 + (if big { 70.0 } else { 40.0 }) * e1, 4.0, 4, PI / 4.0, GOLD, 1.0 - u);
+                glow_dot(
+                    img,
+                    rope_at,
+                    if big { 260.0 } else { 170.0 },
+                    WHITE,
+                    1.2 * (1.0 - u) * (1.0 - u),
+                );
+                px::ink_star(
+                    img,
+                    rope_at,
+                    16.0 + (if big { 110.0 } else { 60.0 }) * e1,
+                    6.0,
+                    4,
+                    0.0,
+                    WHITE,
+                    1.0 - u,
+                );
+                px::ink_star(
+                    img,
+                    rope_at,
+                    10.0 + (if big { 70.0 } else { 40.0 }) * e1,
+                    4.0,
+                    4,
+                    PI / 4.0,
+                    GOLD,
+                    1.0 - u,
+                );
                 px::chips(img, rope_at, hage, life, if big { 12 } else { 6 }, 70.0, hs, GOLD);
             }
             2 => {
@@ -431,11 +571,44 @@ pub(super) fn world(lk: Looks, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) 
                 }
                 glow_dot(img, rope_at, 120.0, PINK, 1.0 - u);
                 px::glint(img, rope_at, 22.0 * (1.0 - u) + 8.0, WHITE, 1.0 - u);
-                sparks(img, rope_at, hage, life, if big { 16 } else { 9 }, 460.0, hs, PINK, inward, 2.4, 800.0);
+                sparks(
+                    img,
+                    rope_at,
+                    hage,
+                    life,
+                    if big { 16 } else { 9 },
+                    460.0,
+                    hs,
+                    PINK,
+                    inward,
+                    2.4,
+                    800.0,
+                );
             }
             _ => {
-                px::ink_star(img, rope_at, 14.0 + (if big { 100.0 } else { 54.0 }) * e1, 7.0, 7, hs as f64, WHITE, 1.0 - u);
-                sparks(img, rope_at, hage, life, if big { 18 } else { 10 }, 520.0, hs, FIRE_MID, inward, 2.2, 900.0);
+                px::ink_star(
+                    img,
+                    rope_at,
+                    14.0 + (if big { 100.0 } else { 54.0 }) * e1,
+                    7.0,
+                    7,
+                    hs as f64,
+                    WHITE,
+                    1.0 - u,
+                );
+                sparks(
+                    img,
+                    rope_at,
+                    hage,
+                    life,
+                    if big { 18 } else { 10 },
+                    520.0,
+                    hs,
+                    FIRE_MID,
+                    inward,
+                    2.2,
+                    900.0,
+                );
                 px::ink_ring(img, rope_at, 10.0 + 50.0 * e1, 4.0 * (1.0 - u), STEEL_LIGHT, 1.0 - u);
             }
         }
@@ -488,8 +661,22 @@ fn jar(img: &mut Pic, o: P2, rp: f64, drop: f64, a: f64) {
     let dome = (o.0, shoulder);
     px::arc(img, dome, w * 0.8, 4.0, PI * 1.12, PI * 1.36, WHITE, 0.95 * a);
     px::arc(img, dome, w * 0.8, 3.0, PI * 1.42, PI * 1.47, WHITE, 0.95 * a);
-    px::line(img, (o.0 - w * 0.8, shoulder + 6.0), (o.0 - w * 0.8, base - 12.0), 3.0, WHITE, 0.7 * a);
-    px::line(img, (o.0 + w * 0.72, shoulder + 14.0), (o.0 + w * 0.72, base - 20.0), 1.5, WHITE, 0.45 * a);
+    px::line(
+        img,
+        (o.0 - w * 0.8, shoulder + 6.0),
+        (o.0 - w * 0.8, base - 12.0),
+        3.0,
+        WHITE,
+        0.7 * a,
+    );
+    px::line(
+        img,
+        (o.0 + w * 0.72, shoulder + 14.0),
+        (o.0 + w * 0.72, base - 20.0),
+        1.5,
+        WHITE,
+        0.45 * a,
+    );
     // the knob
     let knob = (o.0, shoulder - w * 0.92 - 5.0);
     px::ink_disc(img, knob, 6.5, GLASS, a);
@@ -530,7 +717,12 @@ fn shrink(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
             let u = age / secs;
             for j in 0..36 {
                 let ang = f64::from(j) * TAU / 36.0 + t * 0.7;
-                let q = bold::at(cam, c.pos[0] + reach * dmath::cos(ang), c.pos[1] + reach * dmath::sin(ang), 0.04);
+                let q = bold::at(
+                    cam,
+                    c.pos[0] + reach * dmath::cos(ang),
+                    c.pos[1] + reach * dmath::sin(ang),
+                    0.04,
+                );
                 px::disc(img, q, 3.4, INK, 0.6);
                 px::disc(img, q, 2.2, col, 0.5 + 0.5 * u);
             }
@@ -552,7 +744,14 @@ fn shrink(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
         if !hit && age < 0.3 {
             if let Some((me, rp)) = c.me {
                 let u = age / 0.3;
-                px::ink_ring(img, me, rp * (1.0 + 5.0 * bold::ease_out(u)), 4.0 * (1.0 - u), col, 1.0 - u);
+                px::ink_ring(
+                    img,
+                    me,
+                    rp * (1.0 + 5.0 * bold::ease_out(u)),
+                    4.0 * (1.0 - u),
+                    col,
+                    1.0 - u,
+                );
             }
         } else if hit && let (Some((me, mrp)), Some((o, rp))) = (c.me, c.foe) {
             let (vx, vy) = (o.0 - me.0, o.1 - me.1);
@@ -580,7 +779,10 @@ fn shrink(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                         let ring: Vec<P2> = (0..=16)
                             .map(|i| {
                                 let ang = TAU * f64::from(i) / 16.0;
-                                (q.0 + nx * r * dmath::cos(ang) + d.0 * r * 0.3 * dmath::sin(ang), q.1 + ny * r * dmath::cos(ang) + d.1 * r * 0.3 * dmath::sin(ang))
+                                (
+                                    q.0 + nx * r * dmath::cos(ang) + d.0 * r * 0.3 * dmath::sin(ang),
+                                    q.1 + ny * r * dmath::cos(ang) + d.1 * r * 0.3 * dmath::sin(ang),
+                                )
                             })
                             .collect();
                         px::polyline(img, &ring, 4.0, INK, 0.5 * fade);
@@ -593,14 +795,23 @@ fn shrink(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                     for j in 0..6u64 {
                         let ang = px::rnd(seed + c.fr, j) * TAU;
                         let far = rp * (1.2 + px::rnd(c.fr, j + 9));
-                        px::glint(img, (o.0 + far * dmath::cos(ang), o.1 + far * dmath::sin(ang)), 7.0 * fade + 3.0, WHITE, fade);
+                        px::glint(
+                            img,
+                            (o.0 + far * dmath::cos(ang), o.1 + far * dmath::sin(ang)),
+                            7.0 * fade + 3.0,
+                            WHITE,
+                            fade,
+                        );
                     }
                 }
                 2 if age < 1.0 => {
                     // a pin, and all its air goes
                     if age < 0.1 {
                         let s = age / 0.1;
-                        let (p0, p1) = ((me.0 + vx * (s - 0.25).max(0.0), me.1 + vy * (s - 0.25).max(0.0)), (me.0 + vx * s, me.1 + vy * s));
+                        let (p0, p1) = (
+                            (me.0 + vx * (s - 0.25).max(0.0), me.1 + vy * (s - 0.25).max(0.0)),
+                            (me.0 + vx * s, me.1 + vy * s),
+                        );
                         px::line(img, p0, p1, 4.0, INK, 1.0);
                         px::line(img, p0, p1, 1.8, WHITE, 1.0);
                         px::glint(img, p1, 8.0, WHITE, 1.0);
@@ -626,7 +837,16 @@ fn shrink(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                             // it shivers as it goes down
                             for j in 0..3 {
                                 let ang = f64::from(j) * TAU / 3.0 + t * 9.0;
-                                px::arc(img, o, rp * 1.35 + 4.0 * dmath::sin(t * 40.0), 3.0, ang, ang + 0.7, WHITE, 0.9);
+                                px::arc(
+                                    img,
+                                    o,
+                                    rp * 1.35 + 4.0 * dmath::sin(t * 40.0),
+                                    3.0,
+                                    ang,
+                                    ang + 0.7,
+                                    WHITE,
+                                    0.9,
+                                );
                             }
                         }
                     }
@@ -638,10 +858,23 @@ fn shrink(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                     if age > 0.12 {
                         let u = (age - 0.12) / 0.38;
                         let foot = (o.0, o.1 + rp * 1.02);
-                        px::ink_ring(img, foot, 20.0 + 110.0 * bold::ease_out(u), 4.0 * (1.0 - u), WHITE, 1.0 - u);
+                        px::ink_ring(
+                            img,
+                            foot,
+                            20.0 + 110.0 * bold::ease_out(u),
+                            4.0 * (1.0 - u),
+                            WHITE,
+                            1.0 - u,
+                        );
                         for j in 0..5u64 {
                             let ang = px::rnd(seed, j) * TAU;
-                            px::glint(img, (o.0 + rp * 2.2 * dmath::cos(ang), o.1 - rp + rp * 1.6 * dmath::sin(ang)), 12.0 * (1.0 - u), WHITE, 1.0 - u);
+                            px::glint(
+                                img,
+                                (o.0 + rp * 2.2 * dmath::cos(ang), o.1 - rp + rp * 1.6 * dmath::sin(ang)),
+                                12.0 * (1.0 - u),
+                                WHITE,
+                                1.0 - u,
+                            );
                         }
                         smoke(img, foot, age - 0.12, 0.38, 6, 90.0, seed);
                     }
@@ -670,12 +903,26 @@ fn shrink(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                         let ang = f64::from(j) * PI / 2.0 + PI / 4.0;
                         let far = full - 4.0 - 5.0 * (0.5 + 0.5 * dmath::sin(t * 8.0));
                         let (cs, sn) = (dmath::cos(ang), dmath::sin(ang));
-                        px::ink_arrow(img, (o.0 + cs * far, o.1 + sn * far), (o.0 + cs * (far - 15.0), o.1 + sn * (far - 15.0)), 3.0, 8.0, PINK, blink);
+                        px::ink_arrow(
+                            img,
+                            (o.0 + cs * far, o.1 + sn * far),
+                            (o.0 + cs * (far - 15.0), o.1 + sn * (far - 15.0)),
+                            3.0,
+                            8.0,
+                            PINK,
+                            blink,
+                        );
                     }
                     px::ink_arc(img, o, full + 8.0, 3.5, -PI / 2.0, -PI / 2.0 + TAU * left, PINK, 1.0);
-                    if age > 0.42 && (c.fr % 5) == 0 {
+                    if age > 0.42 && c.fr.is_multiple_of(5) {
                         let ang = px::rnd(c.fr, 77) * TAU;
-                        px::glint(img, (o.0 + rp * 1.3 * dmath::cos(ang), o.1 + rp * 1.3 * dmath::sin(ang)), 7.0, WHITE, 1.0);
+                        px::glint(
+                            img,
+                            (o.0 + rp * 1.3 * dmath::cos(ang), o.1 + rp * 1.3 * dmath::sin(ang)),
+                            7.0,
+                            WHITE,
+                            1.0,
+                        );
                     }
                 }
                 2 => {
@@ -695,9 +942,31 @@ fn shrink(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                     let (g0, g1) = (PI * 1.15, PI * 1.85);
                     let c0 = (o.0, o.1 - rp * 0.2);
                     px::ink_arc(img, c0, full + 6.0, 5.0, g0, g1, [70.0, 62.0, 84.0], 0.9);
-                    px::arc(img, c0, full + 6.0, 4.0, g0, g0 + (g1 - g0) * left, if last { RED } else { CANARY }, blink);
+                    px::arc(
+                        img,
+                        c0,
+                        full + 6.0,
+                        4.0,
+                        g0,
+                        g0 + (g1 - g0) * left,
+                        if last { RED } else { CANARY },
+                        blink,
+                    );
                     let needle = g0 + (g1 - g0) * left;
-                    px::ink_line(img, (c0.0 + (full - 6.0) * dmath::cos(needle), c0.1 + (full - 6.0) * dmath::sin(needle)), (c0.0 + (full + 14.0) * dmath::cos(needle), c0.1 + (full + 14.0) * dmath::sin(needle)), 3.0, WHITE, 1.0);
+                    px::ink_line(
+                        img,
+                        (
+                            c0.0 + (full - 6.0) * dmath::cos(needle),
+                            c0.1 + (full - 6.0) * dmath::sin(needle),
+                        ),
+                        (
+                            c0.0 + (full + 14.0) * dmath::cos(needle),
+                            c0.1 + (full + 14.0) * dmath::sin(needle),
+                        ),
+                        3.0,
+                        WHITE,
+                        1.0,
+                    );
                 }
                 _ => {
                     if age >= 0.5 {
@@ -728,7 +997,14 @@ fn shrink(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                     for j in 0..3 {
                         let w = (age - 0.09 * f64::from(j)) / 0.25;
                         if (0.0..1.0).contains(&w) {
-                            px::ink_ring(img, o, rp * (0.6 + 0.9 * bold::ease_out(w)), 4.0 * (1.0 - w), WHITE, 1.0 - w);
+                            px::ink_ring(
+                                img,
+                                o,
+                                rp * (0.6 + 0.9 * bold::ease_out(w)),
+                                4.0 * (1.0 - w),
+                                WHITE,
+                                1.0 - w,
+                            );
                         }
                     }
                 }
@@ -736,11 +1012,26 @@ fn shrink(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                     // the glass goes
                     px::chips(img, (o.0, o.1 - rp), age, 0.45, 18, 150.0, seed, GLASS);
                     px::chips(img, (o.0, o.1 - rp), age, 0.45, 10, 90.0, seed + 5, WHITE);
-                    px::ink_star(img, (o.0, o.1 - rp * 0.6), 20.0 + 100.0 * e1, 8.0, 9, seed as f64, WHITE, 1.0 - u);
+                    px::ink_star(
+                        img,
+                        (o.0, o.1 - rp * 0.6),
+                        20.0 + 100.0 * e1,
+                        8.0,
+                        9,
+                        seed as f64,
+                        WHITE,
+                        1.0 - u,
+                    );
                     for j in 0..6u64 {
                         let ang = px::rnd(seed, j + 20) * TAU;
                         let far = rp * 2.6 * e1;
-                        px::glint(img, (o.0 + far * dmath::cos(ang), o.1 - rp * 0.6 + far * dmath::sin(ang)), 12.0 * (1.0 - u), WHITE, 1.0 - u);
+                        px::glint(
+                            img,
+                            (o.0 + far * dmath::cos(ang), o.1 - rp * 0.6 + far * dmath::sin(ang)),
+                            12.0 * (1.0 - u),
+                            WHITE,
+                            1.0 - u,
+                        );
                     }
                 }
             }
@@ -792,7 +1083,13 @@ fn speck(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
     // the legs it has flown, on the screen: from, to, when it got there
     let mut legs: Vec<(P2, P2, f64)> = pts
         .windows(2)
-        .map(|w| (bold::at(cam, w[0].0[0], w[0].0[1], 0.45), bold::at(cam, w[1].0[0], w[1].0[1], 0.45), w[1].1))
+        .map(|w| {
+            (
+                bold::at(cam, w[0].0[0], w[0].0[1], 0.45),
+                bold::at(cam, w[1].0[0], w[1].0[1], 0.45),
+                w[1].1,
+            )
+        })
         .collect();
     let head = c.me.map_or(bold::at(cam, c.pos[0], c.pos[1], 0.45), |m| m.0);
     if live && let Some(last) = pts.last() {
@@ -824,8 +1121,17 @@ fn speck(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                     for j in 0..n {
                         let s = px::rnd(seed + (tb * 500.0) as u64, j);
                         let drop = 60.0 * age * age * 9.0 * px::rnd(seed, j + 3);
-                        let q = (a.0 + (b.0 - a.0) * s + (px::rnd(c.fr, j) - 0.5) * 8.0, a.1 + (b.1 - a.1) * s + drop);
-                        px::glint(img, q, 3.0 + 4.0 * px::rnd(c.fr + j, 5), if j % 2 == 0 { FIRE_IN } else { CANARY }, f);
+                        let q = (
+                            a.0 + (b.0 - a.0) * s + (px::rnd(c.fr, j) - 0.5) * 8.0,
+                            a.1 + (b.1 - a.1) * s + drop,
+                        );
+                        px::glint(
+                            img,
+                            q,
+                            3.0 + 4.0 * px::rnd(c.fr + j, 5),
+                            if j % 2 == 0 { FIRE_IN } else { CANARY },
+                            f,
+                        );
                     }
                 }
             }
@@ -839,7 +1145,16 @@ fn speck(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                     let col = palette[i % palette.len()];
                     glow_dot(img, at, 60.0, col, 0.8 * (1.0 - age / 0.45));
                     sparks(img, at, age, 0.45, 11, 330.0, seed_of(h), col, 0.0, TAU, 360.0);
-                    px::ink_star(img, at, 6.0 + 26.0 * bold::ease_out(age / 0.2).min(1.0), 3.0, 6, i as f64, col, (1.0 - age / 0.2).max(0.0));
+                    px::ink_star(
+                        img,
+                        at,
+                        6.0 + 26.0 * bold::ease_out(age / 0.2).min(1.0),
+                        3.0,
+                        6,
+                        i as f64,
+                        col,
+                        (1.0 - age / 0.2).max(0.0),
+                    );
                 }
             }
             // the tally: a fuse for every pass, round the enemy
@@ -869,24 +1184,74 @@ fn speck(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                         continue;
                     }
                     let ang = px::rnd(ps, j as u64 + 60) * TAU;
-                    let far = if j == 0 { 0.0 } else { 70.0 + 80.0 * px::rnd(ps, j as u64 + 70) };
+                    let far = if j == 0 {
+                        0.0
+                    } else {
+                        70.0 + 80.0 * px::rnd(ps, j as u64 + 70)
+                    };
                     let q = (at.0 + far * dmath::cos(ang), at.1 + far * dmath::sin(ang) * 0.7 - 30.0);
                     let col = palette[j % palette.len()];
-                    let size = if j == 0 { 1.25 } else { 0.8 + 0.4 * px::rnd(ps, j as u64 + 80) };
+                    let size = if j == 0 {
+                        1.25
+                    } else {
+                        0.8 + 0.4 * px::rnd(ps, j as u64 + 80)
+                    };
                     if a < 0.2 {
                         glow_dot(img, q, 150.0 * size, col, 1.0 - a / 0.2);
-                        px::ink_star(img, q, 12.0 + 50.0 * size * bold::ease_out(a / 0.2), 5.0, 8, ang, WHITE, 1.0 - a / 0.2);
+                        px::ink_star(
+                            img,
+                            q,
+                            12.0 + 50.0 * size * bold::ease_out(a / 0.2),
+                            5.0,
+                            8,
+                            ang,
+                            WHITE,
+                            1.0 - a / 0.2,
+                        );
                     }
                     // two rings of stars, the outer one in the shell's colour
-                    sparks(img, q, a, 0.95, 22, 760.0 * size, ps + j as u64 * 97, col, 0.0, TAU, 330.0);
-                    sparks(img, q, a, 0.8, 12, 420.0 * size, ps + j as u64 * 97 + 13, WHITE, 0.0, TAU, 330.0);
+                    sparks(
+                        img,
+                        q,
+                        a,
+                        0.95,
+                        22,
+                        760.0 * size,
+                        ps + j as u64 * 97,
+                        col,
+                        0.0,
+                        TAU,
+                        330.0,
+                    );
+                    sparks(
+                        img,
+                        q,
+                        a,
+                        0.8,
+                        12,
+                        420.0 * size,
+                        ps + j as u64 * 97 + 13,
+                        WHITE,
+                        0.0,
+                        TAU,
+                        330.0,
+                    );
                     // and they crackle as they die
                     if a > 0.45 {
                         for g in 0..7u64 {
                             if px::rnd(c.fr + j as u64, g) < 0.4 {
                                 let ga = px::rnd(ps + j as u64, g + 200) * TAU;
                                 let gr = 150.0 * size * (0.5 + 0.5 * px::rnd(ps, g + 210));
-                                px::glint(img, (q.0 + gr * dmath::cos(ga), q.1 + gr * dmath::sin(ga) * 0.8 + 60.0 * a * a), 7.0, WHITE, 1.0 - (a - 0.45) / 0.55);
+                                px::glint(
+                                    img,
+                                    (
+                                        q.0 + gr * dmath::cos(ga),
+                                        q.1 + gr * dmath::sin(ga) * 0.8 + 60.0 * a * a,
+                                    ),
+                                    7.0,
+                                    WHITE,
+                                    1.0 - (a - 0.45) / 0.55,
+                                );
                             }
                         }
                     }
@@ -897,7 +1262,11 @@ fn speck(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
             // ---- LONG EXPOSURE: the lights go down and every line it has flown stays lit
             let collapse = pop_age.map(|a| bold::ease_in((a / 0.16).min(1.0)));
             let after = pop_age.unwrap_or(0.0);
-            let dark = if pop.is_some() { (1.0 - after / 0.5).max(0.0) } else { mood };
+            let dark = if pop.is_some() {
+                (1.0 - after / 0.5).max(0.0)
+            } else {
+                mood
+            };
             if dark > 0.0 {
                 let kdim = 1.0 - 0.5 * dark;
                 for y in y0..=y1 {
@@ -947,7 +1316,14 @@ fn speck(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                     let age = t - h.t;
                     if age < 0.2 {
                         let at = bold::at(cam, h.f(5), h.f(6), 0.5);
-                        px::ink_ring(img, at, 8.0 + 50.0 * bold::ease_out(age / 0.2), 3.0 * (1.0 - age / 0.2), WHITE, 1.0 - age / 0.2);
+                        px::ink_ring(
+                            img,
+                            at,
+                            8.0 + 50.0 * bold::ease_out(age / 0.2),
+                            3.0 * (1.0 - age / 0.2),
+                            WHITE,
+                            1.0 - age / 0.2,
+                        );
                     }
                 }
             }
@@ -964,7 +1340,10 @@ fn speck(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                     let (cs, sn) = (dmath::cos(ang), dmath::sin(ang));
                     let (r0, r1) = (30.0 + 240.0 * e1, 90.0 + 420.0 * e1);
                     let col = palette[j % palette.len()];
-                    let (p0, p1) = ((at.0 + cs * r0, at.1 + sn * r0 * 0.8), (at.0 + cs * r1, at.1 + sn * r1 * 0.8));
+                    let (p0, p1) = (
+                        (at.0 + cs * r0, at.1 + sn * r0 * 0.8),
+                        (at.0 + cs * r1, at.1 + sn * r1 * 0.8),
+                    );
                     glow(img, p0, p1, 14.0, col, 0.8 * (1.0 - u));
                     px::line(img, p0, p1, 4.5 * (1.0 - u) + 1.0, col, 1.0 - u);
                     px::line(img, p0, p1, 1.6, WHITE, 1.0 - u);
@@ -975,7 +1354,11 @@ fn speck(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
         _ => {
             // ---- A THOUSAND CUTS: every pass is a cut that waits, and they all open together
             let after = pop_age.unwrap_or(0.0);
-            let grey = if pop.is_some() { (1.0 - (after - 0.14) / 0.4).clamp(0.0, 1.0) } else { mood };
+            let grey = if pop.is_some() {
+                (1.0 - (after - 0.14) / 0.4).clamp(0.0, 1.0)
+            } else {
+                mood
+            };
             if grey > 0.0 {
                 for y in y0..=y1 {
                     for x in 0..w_px {
@@ -1040,7 +1423,13 @@ fn speck(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                             }
                         }
                         if fresh > 0.0 {
-                            px::glint(img, (mid.0 + sd.0 * len, mid.1 + sd.1 * len), 14.0 * fresh + 4.0, WHITE, 1.0);
+                            px::glint(
+                                img,
+                                (mid.0 + sd.0 * len, mid.1 + sd.1 * len),
+                                14.0 * fresh + 4.0,
+                                WHITE,
+                                1.0,
+                            );
                         }
                     }
                 }
@@ -1059,8 +1448,18 @@ fn speck(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                     let (cs, sn) = (dmath::cos(ang), dmath::sin(ang));
                     let len = rp * 6.0;
                     let wide = 16.0 * (1.0 - u) * (1.0 - u);
-                    let cut = [(at.0 - cs * len, at.1 - sn * len), (at.0 - sn * wide, at.1 + cs * wide), (at.0 + cs * len, at.1 + sn * len), (at.0 + sn * wide, at.1 - cs * wide)];
-                    let red = [(at.0 - cs * len * 1.05, at.1 - sn * len * 1.05), (at.0 - sn * wide * 1.7, at.1 + cs * wide * 1.7), (at.0 + cs * len * 1.05, at.1 + sn * len * 1.05), (at.0 + sn * wide * 1.7, at.1 - cs * wide * 1.7)];
+                    let cut = [
+                        (at.0 - cs * len, at.1 - sn * len),
+                        (at.0 - sn * wide, at.1 + cs * wide),
+                        (at.0 + cs * len, at.1 + sn * len),
+                        (at.0 + sn * wide, at.1 - cs * wide),
+                    ];
+                    let red = [
+                        (at.0 - cs * len * 1.05, at.1 - sn * len * 1.05),
+                        (at.0 - sn * wide * 1.7, at.1 + cs * wide * 1.7),
+                        (at.0 + cs * len * 1.05, at.1 + sn * len * 1.05),
+                        (at.0 + sn * wide * 1.7, at.1 - cs * wide * 1.7),
+                    ];
                     px::poly(img, &red, RED, 1.0 - u);
                     px::poly(img, &cut, WHITE, 1.0 - u);
                 }
@@ -1068,7 +1467,17 @@ fn speck(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                 px::ink_ring(img, at, 24.0 + 200.0 * e1, 6.0 * (1.0 - u), WHITE, 1.0 - u);
                 px::chips(img, at, age - 0.14, 0.56, 16, 170.0, ps, WHITE);
                 px::chips(img, at, age - 0.14, 0.56, 12, 120.0, ps + 9, RED);
-                rays(img, at, 40.0 + 100.0 * e1, 90.0 + 260.0 * e1, 12, ps as f64, 5.0 * (1.0 - u), WHITE, 1.0 - u);
+                rays(
+                    img,
+                    at,
+                    40.0 + 100.0 * e1,
+                    90.0 + 260.0 * e1,
+                    12,
+                    ps as f64,
+                    5.0 * (1.0 - u),
+                    WHITE,
+                    1.0 - u,
+                );
             }
         }
     }

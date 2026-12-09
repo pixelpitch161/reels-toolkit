@@ -782,6 +782,13 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
                 let at = geom::add(me, geom::scale(unit(rel), s.rad));
                 if hurt(f, k, DMG_JAB, "jab", at, 0) {
                     f.knock(o, rel, 0.25);
+                    // for the picture: where it landed, which way it went, how big the two are
+                    let u = unit(rel);
+                    f.ev(
+                        "fx_jab",
+                        k as i64,
+                        vec![fv(at[0]), fv(at[1]), fv(u[0]), fv(u[1]), fv(s.rad), fv(r_o)],
+                    );
                 }
             }
         }
