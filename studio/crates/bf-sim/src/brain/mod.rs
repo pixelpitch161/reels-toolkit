@@ -17,6 +17,7 @@ pub mod blocks;
 pub mod euphonium;
 pub mod flute;
 pub mod horn;
+pub mod horn2;
 pub mod lab;
 pub mod pacing;
 pub mod starter;
@@ -147,6 +148,7 @@ pub struct State {
     pub flute: [flute::Lab; 2],
     /// The FRENCH HORN's try-outs.
     pub horn: [horn::Lab; 2],
+    pub horn2: [horn2::Lab; 2],
 }
 
 impl State {
@@ -164,6 +166,7 @@ impl State {
             euph: [euphonium::State::default(), euphonium::State::default()],
             flute: [flute::Lab::default(), flute::Lab::default()],
             horn: [horn::Lab::default(), horn::Lab::default()],
+            horn2: [horn2::Lab::default(), horn2::Lab::default()],
         }
     }
 }
