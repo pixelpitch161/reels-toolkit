@@ -1,5 +1,5 @@
-//! SUB-CONTRABASS SAX's musical personality (on the workbench: BASS SAX's two-beat line, kept to the bottom of that
-//! horn's register until its own voice is built).
+//! SUB-CONTRABASS SAX's musical personality (a Studio fighter: its motifs are its own): the floor of the band, a
+//! bourdon and a slow walk at the very bottom, one breath a note.
 
 use crate::personality::{Ornament, Personality, Role, Step};
 
@@ -9,9 +9,9 @@ const fn s(deg: i8, len: u8) -> Step {
 
 /// SUB-CONTRABASS SAX's personality.
 pub static PERSONALITY: Personality = Personality {
-    home: 34, // B flat 1
+    home: 22, // B flat 0
     scale: [0, 2, 3, 5, 7, 8, 10],
-    register: (32, 50),
+    register: (20, 46),
     rhythms: &[&[0, 8], &[0, 8, 14], &[0, 4, 8, 12]],
     intervals: &[7, 5, 12],
     ornament: Ornament::Stab,

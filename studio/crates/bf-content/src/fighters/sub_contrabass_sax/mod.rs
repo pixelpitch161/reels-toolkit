@@ -24,19 +24,21 @@ pub mod personality;
 mod shared;
 pub mod sound;
 mod specials;
+pub mod voice;
 
 pub use card::{CARD, card};
 pub use look::SubContrabassSaxLook;
 pub use sound::SubContrabassSaxSound;
+pub use voice::SubContrabassSaxVoice;
 
 /// Its look.
 pub fn look() -> Option<Box<dyn Look>> {
     Some(Box::new(SubContrabassSaxLook::default()))
 }
 
-/// Its instrument voice: BASS SAX's for now (the roster's `pp`).
+/// Its instrument voice.
 pub fn voice() -> Option<Arc<dyn Voice>> {
-    crate::fighters::bass_sax::voice()
+    Some(Arc::new(SubContrabassSaxVoice))
 }
 
 /// Its part on side `k` of the fight `ff`.

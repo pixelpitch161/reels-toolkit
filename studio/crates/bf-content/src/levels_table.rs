@@ -99,6 +99,7 @@ pub const LEVELS: &[(&str, f64, f64, f64)] = &[
     ("BARITONE HORN", 4.0738, 0.039, 0.007),
     ("BASS SAX", 3.6950, 0.048, 0.002),
     ("ENGLISH HORN", 5.5366, 0.017, 0.004),
+    ("SUB-CONTRABASS SAX", 4.1317, 0.666, 0.005),
 ];
 
 #[cfg(test)]

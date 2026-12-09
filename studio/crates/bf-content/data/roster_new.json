@@ -807,9 +807,9 @@
     "unlock2": {"name": "WORLD RECORD", "kind": "record", "every_bars": 6},
     "low": {"name": "164 YEARS", "kind": "years"}
    },
-   "pp": "BASS SAX",
-   "register": [32, 50],
-   "idiom": "honk"
+   "pp": "SUB-CONTRABASS SAX",
+   "register": [20, 46],
+   "idiom": "floor"
   }
  ]
 }

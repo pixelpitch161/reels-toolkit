@@ -327,6 +327,10 @@ pub struct NameLayout {
     pub under: bool,
 }
 
+/// The names whose words make no two lines that fit a corner card at 21 (the 14 letters of SUB-CONTRABASS are wider
+/// than the card), and how many letters their first line takes instead: "SUB-CONTRA" over "BASS SAX".
+const HAND_SPLITS: &[(&str, usize)] = &[("SUB-CONTRABASS SAX", 10)];
+
 /// The corner card's name (interface reference 5.1: 28 tall when it fits, 21 when it does not): on one line beside
 /// the portrait at 28 or 21; else, for a name of two words or more, on two lines beside it at 21 (split at the space
 /// nearest its middle: "BASS" over "CLARINET"); else on a line of its own under the portrait, at 21 when that fits,
@@ -351,9 +355,12 @@ pub fn name_layout(mask: &PixelMask, name: &str, beside: f32, under: f32) -> Nam
         .filter(|(_, c)| **c == ' ')
         .map(|(i, _)| i)
         .min_by(|a, b| (*a as f32 - middle).abs().total_cmp(&(*b as f32 - middle).abs()));
+    // a name whose words make no two lines that fit has its split written out
+    let hand = HAND_SPLITS.iter().find(|(n, _)| *n == name).map(|(_, at)| *at);
     // two lines at the space nearest the middle; a single word too long for a line of its own under the portrait
     // (CONTRABASSOON) splits at its middle letter instead ("CONTRA" over "BASSOON")
     let halves = match split {
+        _ if hand.is_some() => hand.map(|at| (at, 0)),
         Some(at) => Some((at, 1)),
         None if !fits(mask.w, NAME_SMALL, under) && chars.len() > 1 => Some((chars.len() / 2, 0)),
         None => None,
@@ -818,6 +825,19 @@ mod tests {
         }
         let (_, contrabass) = get("CONTRABASS");
         assert_eq!((contrabass.scale, contrabass.under), (NAME_SMALL, true));
+        // SUB-CONTRABASS SAX: no space gives two lines that fit, so "SUB-CONTRA" over "BASS SAX" under the portrait
+        let (one, sub) = get("SUB-CONTRABASS SAX");
+        assert_eq!((sub.scale, sub.under), (NAME_SMALL, true));
+        assert_eq!((sub.mask.w, sub.mask.h), (10 * 6 - 1, 15));
+        for y in 0..7 {
+            for x in 0..47 {
+                assert_eq!(
+                    lit(&sub.mask, x, y + 8),
+                    lit(&one, 60 + x, y),
+                    "BASS SAX from column 60"
+                );
+            }
+        }
     }
 
     #[test]

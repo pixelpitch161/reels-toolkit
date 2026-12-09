@@ -1,8 +1,7 @@
-//! SUB-CONTRABASS SAX's part in the score while it is on the try-out workbench: every move of every try-out
-//! plays a note or a noise (the events of `bf_sim::brain::subsax`). Its notes are BASS SAX's reed an octave under
-//! that horn (`bass_sax::voice::honk` and `slap` at MIDI 20 to 34: the real horn's lowest note is the A flat at
-//! MIDI 20, about 26 Hz), doubled an octave up quietly so a small speaker still has something to play. Its own
-//! voice is built with the fighter.
+//! SUB-CONTRABASS SAX's part in the score: every move plays a note or a noise (the events of
+//! `bf_sim::brain::subsax`). Its own low notes are its voice's growled honk and slap-tongue pop
+//! ([`super::voice`]) from the horn's lowest note up (the A flat at MIDI 20, about 26 Hz), each doubled an octave up
+//! quietly so a small speaker still has something to play.
 
 use bf_core::harmony::HarmonyError;
 use bf_core::py::{py_max, round_nd};
@@ -11,13 +10,13 @@ use bf_sound::music::{MusicCtx, MusicError, Samples};
 use bf_sound::synth;
 use bf_sound::traits::{Bed, Played, Sound};
 
-use crate::fighters::bass_sax::voice;
+use super::voice;
 
 /// The name the part's errors carry.
 const H: &str = "SUB-CONTRABASS SAX";
 
-/// The lowest note of its line as the borrowed voice plays it, and of its own low notes.
-const LINE: i32 = 32;
+/// The lowest note of its line, and of its own low notes (the horn's lowest).
+const LINE: i32 = 24;
 const LOW: i32 = 20;
 
 fn bad(e: HarmonyError) -> MusicError {
@@ -45,7 +44,7 @@ impl SubContrabassSaxSound {
         if self.k == 0 { -0.12 } else { 0.12 }
     }
 
-    /// A note of the borrowed voice held for `secs`.
+    /// A note of its voice held for `secs`.
     fn note(&self, ctx: &MusicCtx, m: i32, secs: f64, vel: f64) -> Samples {
         let dur = round_nd(py_max(0.1, secs), 3);
         let x = ctx.note(
@@ -142,19 +141,6 @@ impl Sound for SubContrabassSaxSound {
                     self.low(mix, &bus, t, low + 12 + step, 0.2, 0.3, 0.0, 0.0);
                     mix.place("fx", &Sig::Mono(synth::thud(0.16, 90.0, 40.0, seed)), t, 0.14, pan);
                 }
-                // FAULT LINE: the floor tears, then it erupts
-                "crack" => {
-                    let run = e.f(4);
-                    let x = synth::whoosh(run.max(0.1), 200.0, 2400.0, false, seed);
-                    mix.place("fx", &Sig::Mono(x), t - run, 0.16, pan);
-                    self.low(mix, &bus, t - run, low + 12, run, 0.26, 7.0, run);
-                    mix.place("fx", &Sig::Mono(synth::hat(0.05, false)), t, 0.08, pan);
-                }
-                "erupt" => {
-                    self.boom(mix, t, 0.3);
-                    self.low(mix, &bus, t, low, 0.3, 0.36, 0.0, 0.0);
-                    mix.place("fx", &Sig::Mono(synth::crash(0.5)), t, 0.07, pan);
-                }
                 // TIMBER: the tower creaks up, and comes down
                 "fx_timber" => {
                     let rise = e.f(4);
@@ -182,16 +168,6 @@ impl Sound for SubContrabassSaxSound {
                     let m = low + if e.i(5) == 0 { 12 } else { 19 };
                     mix.place(&bus, &Sig::Mono(voice::slap(f64::from(m), 0.9, seed)), t, g * 1.3, pan);
                 }
-                // the long breath in
-                "fx_air" if e.i(3) == 1 => {
-                    let x = synth::whoosh(e.f(4).max(0.1), 90.0, 700.0, true, seed);
-                    mix.place("fx", &Sig::Mono(x), t, 0.12, pan);
-                }
-                // a knock it does not feel: a clank of its tubing
-                "shrug" => {
-                    mix.place("fx", &Sig::Mono(synth::thud(0.08, 420.0, 200.0, seed)), t, 0.14, pan);
-                    mix.place("fx", &Sig::Mono(synth::chime(f64::from(low + 48), 0.25)), t, 0.06, pan);
-                }
                 // the ropes hum on its note, and bite
                 "fx_hum" => {
                     let x = self.note(ctx, self.root(ctx, ctx.q16(t), LINE)? + 7, e.f(3), 0.5)?;
@@ -206,15 +182,6 @@ impl Sound for SubContrabassSaxSound {
                         pan,
                     );
                     mix.place("fx", &Sig::Mono(synth::chime(f64::from(low + 43), 0.3)), t, 0.09, pan);
-                }
-                // OCTAVE DOWN: a honk that slides down an octave, and stays there
-                "fx_octave" => {
-                    let wind = e.f(3);
-                    self.low(mix, &bus, t, low + 12, wind, 0.3, 12.0, wind);
-                }
-                "octave" => {
-                    self.low(mix, &bus, t, low, 0.9, 0.36, 0.0, 0.0);
-                    mix.place("fx", &Sig::Mono(synth::thud(0.25, 80.0, 30.0, seed)), t, 0.2, pan);
                 }
                 // 13 METRES: one note as low as the horn goes, for as long as the floor shakes
                 "far" => {
@@ -237,29 +204,6 @@ impl Sound for SubContrabassSaxSound {
                 "record_end" => {
                     self.low(mix, &bus, t, low + 12, 0.3, 0.22, 7.0, 0.3);
                 }
-                // PATENT DRAWING: a pen scratches each outline in, and it is stamped
-                "patent" => {
-                    let secs = e.f(7);
-                    let x = synth::whoosh(secs.max(0.1), 1800.0, 5200.0, true, seed);
-                    mix.place("fx", &Sig::Mono(x), t, 0.05, pan);
-                    mix.place("fx", &Sig::Mono(synth::hat(0.03, false)), t, 0.09, pan);
-                }
-                "patent_lock" => {
-                    mix.place("fx", &Sig::Mono(synth::chime(f64::from(low + 55), 0.12)), t, 0.07, pan);
-                }
-                "patent_built" => {
-                    self.low(
-                        mix,
-                        &bus,
-                        t,
-                        low + 12 + [0, 3, 7][(e.i(3).rem_euclid(3)) as usize],
-                        0.25,
-                        0.32,
-                        0.0,
-                        0.0,
-                    );
-                    mix.place("fx", &Sig::Mono(synth::thud(0.2, 140.0, 50.0, seed)), t, 0.24, pan);
-                }
                 // 164 YEARS: a growl that climbs for the whole count, a tick for every half beat, and the note itself
                 "years" => {
                     let secs = e.f(3);
@@ -270,6 +214,11 @@ impl Sound for SubContrabassSaxSound {
                         mix.place("fx", &Sig::Mono(synth::chime(m, 0.08)), t + n * 0.5 * beat, 0.05, pan);
                         n += 1.0;
                     }
+                }
+                // the lane stops turning: the drawing is signed off
+                "years_lock" => {
+                    mix.place("fx", &Sig::Mono(synth::chime(f64::from(low + 67), 0.2)), t, 0.07, pan);
+                    mix.place("fx", &Sig::Mono(synth::hat(0.04, false)), t, 0.08, pan);
                 }
                 "built" => {
                     self.boom(mix, t, 0.5);
