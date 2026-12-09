@@ -1,12 +1,13 @@
 //! LAB (arena brainstorm, 2026-12-09): how a trial arena ([`super::venue`]) draws: its lights, the stands and the
 //! crowd, the barrier, the ropes, the glows and the air over the picture.
+#![allow(clippy::needless_range_loop)]
 
 use bf_core::dmath;
 use bf_core::py::{self, py_max};
 
 use super::PictureCtx;
 use super::state::BallState;
-use super::venue::{Kind, Venue, add, fbm, h2, mix, sc, smooth, text_at, vnoise};
+use super::venue::{Kind, Venue, add, fbm, h2, mix, sc, smooth, vnoise};
 use crate::camera::{Cam, V3};
 use crate::config::{H, W};
 use crate::img::Img;
@@ -18,7 +19,11 @@ use crate::scene::{self, BARRIER_H, BARRIER_R, CORNERS, FLOOR_Y, POST_H, R_BALL,
 use crate::v3;
 
 fn ink(col: V3) -> [u8; 3] {
-    [np::clip(col[0], 0.0, 255.0) as u8, np::clip(col[1], 0.0, 255.0) as u8, np::clip(col[2], 0.0, 255.0) as u8]
+    [
+        np::clip(col[0], 0.0, 255.0) as u8,
+        np::clip(col[1], 0.0, 255.0) as u8,
+        np::clip(col[2], 0.0, 255.0) as u8,
+    ]
 }
 
 /// Adds a soft round light to a picture.
@@ -26,11 +31,17 @@ pub fn add_soft(img: &mut Img<f64>, x: f64, y: f64, r: f64, col: V3, k: f64) {
     if r <= 0.0 || k <= 0.0 {
         return;
     }
-    let (x0, x1) = ((x - r).floor().max(0.0) as i64, (x + r).ceil().min(W as f64 - 1.0) as i64);
-    let (y0, y1) = ((y - r).floor().max(0.0) as i64, (y + r).ceil().min(H as f64 - 1.0) as i64);
+    let (x0, x1) = (
+        (x - r).floor().max(0.0) as i64,
+        (x + r).ceil().min(W as f64 - 1.0) as i64,
+    );
+    let (y0, y1) = (
+        (y - r).floor().max(0.0) as i64,
+        (y + r).ceil().min(H as f64 - 1.0) as i64,
+    );
     for py_ in y0..=y1 {
         for px in x0..=x1 {
-            let d = ((px as f64 - x).powi(2) + (py_ as f64 - y).powi(2)).sqrt() / r;
+            let d = (dmath::pow(px as f64 - x, 2.0) + dmath::pow(py_ as f64 - y, 2.0)).sqrt() / r;
             if d >= 1.0 {
                 continue;
             }
@@ -45,11 +56,17 @@ pub fn add_soft(img: &mut Img<f64>, x: f64, y: f64, r: f64, col: V3, k: f64) {
 
 /// Mixes a hard disc into a picture.
 pub fn put_disc(img: &mut Img<f64>, x: f64, y: f64, r: f64, col: V3, a: f64) {
-    let (x0, x1) = ((x - r).floor().max(0.0) as i64, (x + r).ceil().min(W as f64 - 1.0) as i64);
-    let (y0, y1) = ((y - r).floor().max(0.0) as i64, (y + r).ceil().min(H as f64 - 1.0) as i64);
+    let (x0, x1) = (
+        (x - r).floor().max(0.0) as i64,
+        (x + r).ceil().min(W as f64 - 1.0) as i64,
+    );
+    let (y0, y1) = (
+        (y - r).floor().max(0.0) as i64,
+        (y + r).ceil().min(H as f64 - 1.0) as i64,
+    );
     for py_ in y0..=y1 {
         for px in x0..=x1 {
-            let d = ((px as f64 + 0.5 - x).powi(2) + (py_ as f64 + 0.5 - y).powi(2)).sqrt();
+            let d = (dmath::pow(px as f64 + 0.5 - x, 2.0) + dmath::pow(py_ as f64 + 0.5 - y, 2.0)).sqrt();
             if d > r {
                 continue;
             }
@@ -119,7 +136,12 @@ pub fn add_lines(img: &mut Img<f64>, lines: &[(Vec<(f64, f64)>, u32)], col: V3, 
 
 /// Flame colour along a flame, 0 at the root (white-hot) to 1 at the tip (deep red).
 fn flame_col(u: f64) -> V3 {
-    let stops = [[255.0, 250.0, 220.0], [255.0, 210.0, 90.0], [250.0, 130.0, 30.0], [190.0, 40.0, 20.0]];
+    let stops = [
+        [255.0, 250.0, 220.0],
+        [255.0, 210.0, 90.0],
+        [250.0, 130.0, 30.0],
+        [190.0, 40.0, 20.0],
+    ];
     let s = (u.clamp(0.0, 0.999)) * 3.0;
     let i = s.floor() as usize;
     mix(stops[i], stops[i + 1], s - i as f64)
@@ -226,7 +248,11 @@ impl PictureCtx {
                 let mut out = [0.0; 3];
                 // random tiles on the beat
                 if h2(iu as i64 * 31 + iw as i64, beat) > 0.86 && !line {
-                    let c = if h2(iu as i64, iw as i64 + beat) > 0.5 { [255.0, 60.0, 200.0] } else { [60.0, 220.0, 255.0] };
+                    let c = if h2(iu as i64, iw as i64 + beat) > 0.5 {
+                        [255.0, 60.0, 200.0]
+                    } else {
+                        [60.0, 220.0, 255.0]
+                    };
                     out = add(out, sc(c, 0.30 * pulse));
                 }
                 // the tiles under the balls light in their colour
@@ -243,26 +269,47 @@ impl PictureCtx {
                 }
                 if line {
                     let wave = 0.5 + 0.5 * dmath::sin((sx - sz) * 1.2 - t * 3.0);
-                    out = add(out, sc(mix([60.0, 220.0, 255.0], [255.0, 60.0, 200.0], wave), 0.28 + 0.25 * pulse));
+                    out = add(
+                        out,
+                        sc(
+                            mix([60.0, 220.0, 255.0], [255.0, 60.0, 200.0], wave),
+                            0.28 + 0.25 * pulse,
+                        ),
+                    );
                 }
                 out
             }
             Kind::Cathedral => {
                 // the rose window's light drifts over the stones
                 let (x, z) = super::venue::wxz(sx, sz);
-                let (cx, cz) = (x + 1.2 + 0.4 * dmath::sin(t * 0.13), z - 0.6 + 0.3 * dmath::cos(t * 0.11));
+                let (cx, cz) = (
+                    x + 1.2 + 0.4 * dmath::sin(t * 0.13),
+                    z - 0.6 + 0.3 * dmath::cos(t * 0.11),
+                );
                 let r = (cx * cx + cz * cz).sqrt();
                 if r > 2.4 {
                     return [0.0; 3];
                 }
                 let ang = dmath::atan2(cz, cx);
                 let seg = ((ang + dmath::PI) / (2.0 * dmath::PI) * 12.0).floor() as usize;
-                let lead = ((ang + dmath::PI) / (2.0 * dmath::PI) * 12.0).rem_euclid(1.0) < 0.08 || (r - 1.2).abs() < 0.06 || (r - 0.5).abs() < 0.05;
+                let lead = ((ang + dmath::PI) / (2.0 * dmath::PI) * 12.0).rem_euclid(1.0) < 0.08
+                    || (r - 1.2).abs() < 0.06
+                    || (r - 0.5).abs() < 0.05;
                 if lead {
                     return [0.0; 3];
                 }
-                let glass = [[200.0, 40.0, 50.0], [40.0, 70.0, 200.0], [230.0, 180.0, 50.0], [40.0, 150.0, 90.0], [150.0, 60.0, 170.0]];
-                let gc = if r < 0.5 { [240.0, 200.0, 80.0] } else { glass[(seg + (r > 1.2) as usize * 2) % 5] };
+                let glass = [
+                    [200.0, 40.0, 50.0],
+                    [40.0, 70.0, 200.0],
+                    [230.0, 180.0, 50.0],
+                    [40.0, 150.0, 90.0],
+                    [150.0, 60.0, 170.0],
+                ];
+                let gc = if r < 0.5 {
+                    [240.0, 200.0, 80.0]
+                } else {
+                    glass[(seg + (r > 1.2) as usize * 2) % 5]
+                };
                 let k = 0.75 * (1.0 - smooth(1.8, 2.4, r));
                 std::array::from_fn(|c| alb[c] / 255.0 * gc[c] * k)
             }
@@ -271,7 +318,7 @@ impl PictureCtx {
                 let (u, w) = ((sx * 9.0).floor() as i64, (sz * 9.0).floor() as i64);
                 let tw = h2(u, w);
                 if tw > 0.985 {
-                    let s = (dmath::sin(t * 3.0 + tw * 100.0) * 0.5 + 0.5).powi(6);
+                    let s = dmath::pow(dmath::sin(t * 3.0 + tw * 100.0) * 0.5 + 0.5, 6.0);
                     return sc([255.0, 255.0, 255.0], 0.5 * s);
                 }
                 [0.0; 3]
@@ -290,7 +337,11 @@ impl PictureCtx {
         for p in &self.bold_fx.pops {
             if p.t <= t && t - p.t < 4.0 {
                 let dt = t - p.t;
-                let k = if p.size == crate::bold::HitSize::Heavy { 0.5 } else { 0.12 };
+                let k = if p.size == crate::bold::HitSize::Heavy {
+                    0.5
+                } else {
+                    0.12
+                };
                 swing += k * dmath::exp(-dt / 1.3) * dmath::sin(2.0 * dmath::PI * 0.9 * dt);
             }
         }
@@ -327,7 +378,11 @@ impl PictureCtx {
         for (j, &y) in ROPE_Y.iter().enumerate() {
             let pts = self.rope_points(s, y, t, 15);
             let side = self.col[if s == 0 || s == 3 { 0 } else { 1 }];
-            let base = if j == 1 && v.pal.rope_mid_fighter { side.map(|c| c * 0.92) } else { v.pal.rope[j] };
+            let base = if j == 1 && v.pal.rope_mid_fighter {
+                side.map(|c| c * 0.92)
+            } else {
+                v.pal.rope[j]
+            };
             let c = if v.pal.rope_emit {
                 mix(base, [255.0, 255.0, 255.0], 0.25)
             } else {
@@ -372,7 +427,16 @@ impl PictureCtx {
             v3::add(v3::scale(p(j), 1.0 - b), v3::scale(p(j + 1), b))
         };
         let nrm = v3::div([0.0, 1.0, 0.3], v3::norm([0.0, 1.0, 0.3]));
-        let mesh = shade(l, &[nrm], &[at(0.5, 0.8)], &[[150.0, 154.0, 160.0]], None, 0.5, 0.0, 5.0)[0];
+        let mesh = shade(
+            l,
+            &[nrm],
+            &[at(0.5, 0.8)],
+            &[[150.0, 154.0, 160.0]],
+            None,
+            0.5,
+            0.0,
+            5.0,
+        )[0];
         let mesh = sc(mesh, 0.85);
         let len = 2.0 * scene::POST;
         let step = 0.32;
@@ -427,7 +491,11 @@ impl PictureCtx {
             Kind::Colosseum | Kind::Cathedral => {
                 for c in 0..4 {
                     let s = cam.wp(&[v.post_top(c)])[0];
-                    let (r, k) = if v.kind == Kind::Colosseum { (26.0, 0.55) } else { (16.0, 0.4) };
+                    let (r, k) = if v.kind == Kind::Colosseum {
+                        (26.0, 0.55)
+                    } else {
+                        (16.0, 0.4)
+                    };
                     fr.glow(s.0, s.1 - 4.0, r, [255.0, 170.0, 80.0], k * flick(c as f64));
                 }
             }
@@ -511,10 +579,15 @@ impl PictureCtx {
         let beat_j = beat + i64::from(ph_b > g.beat - 0.04);
         let spill = v.pal.spill + 0.28 * py_max(wk, 0.6 * fin);
         let moments = self.venue_moments(t, 1.2);
-        let hype = moments.iter().map(|m| m.2 * (1.0 - (t - m.0) / 1.2)).fold(0.0, f64::max);
+        let hype = moments
+            .iter()
+            .map(|m| m.2 * (1.0 - (t - m.0) / 1.2))
+            .fold(0.0, f64::max);
         let in_show = g.t_fight - 2.0 <= t;
         // the board's scrolling text (AR1)
-        let led_text: Vec<char> = format!("  {}  VS  {}  *  BALLFIGHT  *", self.names[0], self.names[1]).chars().collect();
+        let led_text: Vec<char> = format!("  {}  VS  {}  *  BALLFIGHT  *", self.names[0], self.names[1])
+            .chars()
+            .collect();
         let scroll = (t * 9.0).floor() as i64;
         for (_, item) in &items {
             match *item {
@@ -526,13 +599,22 @@ impl PictureCtx {
                     let ring: Vec<V3> = (0..10)
                         .map(|k| {
                             let a = 2.0 * dmath::PI * k as f64 / 10.0;
-                            [p.p[0] + p.r * dmath::cos(a), p.p[1] + 0.32, p.p[2] + p.r * dmath::sin(a)]
+                            [
+                                p.p[0] + p.r * dmath::cos(a),
+                                p.p[1] + 0.32,
+                                p.p[2] + p.r * dmath::sin(a),
+                            ]
                         })
                         .collect();
                     let lit = 0.75 + 0.25 * vnoise(t * 8.0, p.ph * 30.0);
                     fr.poly(cam, &ring, sc([214.0, 204.0, 190.0], 0.7 * lit), true);
                     let s = cam.wp(&[[p.p[0], p.p[1] + 0.34, p.p[2]]])[0];
-                    pil::rectangle(&mut fr.pil, (s.0 - 0.5, s.1 - 2.0, s.0 + 0.5, s.1), Some(&[240, 230, 210]), None);
+                    pil::rectangle(
+                        &mut fr.pil,
+                        (s.0 - 0.5, s.1 - 2.0, s.0 + 0.5, s.1),
+                        Some(&[240, 230, 210]),
+                        None,
+                    );
                     pil::point(&mut fr.pil, &[(s.0, s.1 - 3.0)], &[255, 220, 140]);
                 }
                 Item::Board(j) => self.venue_board(fr, cam, j, t, &led_text, scroll),
@@ -545,7 +627,9 @@ impl PictureCtx {
                     }
                     let even = py::imod_py(beat_j + q.ci as i64, 2) == 0;
                     let duck = if afx.on { afx.duck(q.row, q.p, &balls, t) } else { 0.0 };
-                    let seated = v.kind == Kind::Jazz || v.kind == Kind::Cathedral || (v.kind == Kind::Hall && hype < 0.3 && wk < 0.3);
+                    let seated = v.kind == Kind::Jazz
+                        || v.kind == Kind::Cathedral
+                        || (v.kind == Kind::Hall && hype < 0.3 && wk < 0.3);
                     let hop = !seated && ((even && on_b) || (wk > 0.3 && q.ph < wk && on_b) || (fin > 0.5 && on_b));
                     if seated {
                         y += 0.7 * rh;
@@ -581,17 +665,33 @@ impl PictureCtx {
                         np::clip(shirt[c] * tn * spill * lit, 0.0, 255.0)
                     });
                     let pic = &mut fr.pil;
-                    pil::ellipse(pic, (x - 1.9 * rh, y + 0.6 * rh, x + 1.9 * rh, y + 3.4 * rh), Some(&ink(sc(body, 0.8))), None, 1);
+                    pil::ellipse(
+                        pic,
+                        (x - 1.9 * rh, y + 0.6 * rh, x + 1.9 * rh, y + 3.4 * rh),
+                        Some(&ink(sc(body, 0.8))),
+                        None,
+                        1,
+                    );
                     let skin_mix = match v.kind {
                         Kind::Neon => 0.0,
                         _ => 0.35,
                     };
-                    let skin = [[230.0, 190.0, 160.0], [190.0, 140.0, 100.0], [120.0, 84.0, 60.0], [90.0, 60.0, 44.0]][(q.ph * 97.0) as usize % 4];
+                    let skin = [
+                        [230.0, 190.0, 160.0],
+                        [190.0, 140.0, 100.0],
+                        [120.0, 84.0, 60.0],
+                        [90.0, 60.0, 44.0],
+                    ][(q.ph * 97.0) as usize % 4];
                     let head = mix(sc(body, 0.62), sc(skin, spill * 1.1), skin_mix);
                     pil::ellipse(pic, (x - rh, y - rh, x + rh, y + rh), Some(&ink(head)), None, 1);
                     if rh >= 1.5 && v.kind != Kind::Colosseum {
                         let rim = body.map(|c| np::clip(c * 1.5 + 30.0, 0.0, 255.0));
-                        pil::line(pic, &[(x - rh * 0.6, y - rh * 0.8), (x + rh * 0.6, y - rh * 0.8)], &ink(rim), 1);
+                        pil::line(
+                            pic,
+                            &[(x - rh * 0.6, y - rh * 0.8), (x + rh * 0.6, y - rh * 0.8)],
+                            &ink(rim),
+                            1,
+                        );
                     }
                     // arms: per arena
                     let arms_up = match v.kind {
@@ -612,14 +712,25 @@ impl PictureCtx {
                             // a lighter
                             let fl = 0.7 + 0.3 * vnoise(t * 14.0, q.ph * 50.0);
                             let fx = x + 2.1 * rh;
-                            pil::ellipse(pic, (fx - 0.8, up - 2.6 * fl, fx + 0.8, up), Some(&ink(sc([255.0, 190.0, 80.0], fl))), None, 1);
+                            pil::ellipse(
+                                pic,
+                                (fx - 0.8, up - 2.6 * fl, fx + 0.8, up),
+                                Some(&ink(sc([255.0, 190.0, 80.0], fl))),
+                                None,
+                                1,
+                            );
                         }
                     }
                     let ph = q.ph;
                     match v.kind {
                         Kind::Neon if ph < 0.22 && duck <= 0.3 => {
                             // a glowstick, waving on the beat
-                            let gcs = [[80.0, 255.0, 120.0], [60.0, 220.0, 255.0], [255.0, 70.0, 210.0], [255.0, 230.0, 60.0]];
+                            let gcs = [
+                                [80.0, 255.0, 120.0],
+                                [60.0, 220.0, 255.0],
+                                [255.0, 70.0, 210.0],
+                                [255.0, 230.0, 60.0],
+                            ];
                             let gc = gcs[(ph * 40.0) as usize % 4];
                             let a = 0.6 * dmath::sin(2.0 * dmath::PI * (t / g.beat) * 0.5 + ph * 20.0);
                             let hx = x + 1.6 * rh;
@@ -632,8 +743,19 @@ impl PictureCtx {
                         Kind::Barn if ph < 0.35 => {
                             // a hat
                             let hc = ink(sc([90.0, 62.0, 38.0], spill * 1.3));
-                            pil::ellipse(pic, (x - 1.8 * rh, y - 1.0 * rh, x + 1.8 * rh, y - 0.3 * rh), Some(&hc), None, 1);
-                            pil::rectangle(pic, (x - 0.8 * rh, y - 1.8 * rh, x + 0.8 * rh, y - 0.6 * rh), Some(&hc), None);
+                            pil::ellipse(
+                                pic,
+                                (x - 1.8 * rh, y - 1.0 * rh, x + 1.8 * rh, y - 0.3 * rh),
+                                Some(&hc),
+                                None,
+                                1,
+                            );
+                            pil::rectangle(
+                                pic,
+                                (x - 0.8 * rh, y - 1.8 * rh, x + 0.8 * rh, y - 0.6 * rh),
+                                Some(&hc),
+                                None,
+                            );
                         }
                         Kind::Lights if ph < 0.22 && duck <= 0.3 => {
                             // a pom-pom shaken on the beat
@@ -641,21 +763,41 @@ impl PictureCtx {
                             let shake = if on_b { -1.0 } else { 0.0 };
                             let px_ = x + 2.0 * rh;
                             let py2 = y - 1.2 * rh + shake;
-                            pil::ellipse(pic, (px_ - 1.3 * rh, py2 - 1.1 * rh, px_ + 1.3 * rh, py2 + 1.1 * rh), Some(&ink(sc(pc, 0.95))), None, 1);
+                            pil::ellipse(
+                                pic,
+                                (px_ - 1.3 * rh, py2 - 1.1 * rh, px_ + 1.3 * rh, py2 + 1.1 * rh),
+                                Some(&ink(sc(pc, 0.95))),
+                                None,
+                                1,
+                            );
                         }
                         Kind::Rink if ph < 0.1 && duck <= 0.3 => {
                             // a scarf held up
                             let sc_ = self.col[side_k];
                             let ys = y - 1.9 * rh + if on_b && hype > 0.2 { -1.0 } else { 0.0 };
-                            pil::rectangle(pic, (x - 2.4 * rh, ys - 0.45 * rh, x + 2.4 * rh, ys + 0.45 * rh), Some(&ink(sc(sc_, 0.9))), None);
+                            pil::rectangle(
+                                pic,
+                                (x - 2.4 * rh, ys - 0.45 * rh, x + 2.4 * rh, ys + 0.45 * rh),
+                                Some(&ink(sc(sc_, 0.9))),
+                                None,
+                            );
                         }
                         Kind::Cathedral if ph < 0.12 => {
                             let s = (x + 1.2 * rh, y + 0.4 * rh);
-                            pil::rectangle(pic, (s.0 - 0.5, s.1 - 2.0, s.0 + 0.5, s.1), Some(&[230, 220, 200]), None);
+                            pil::rectangle(
+                                pic,
+                                (s.0 - 0.5, s.1 - 2.0, s.0 + 0.5, s.1),
+                                Some(&[230, 220, 200]),
+                                None,
+                            );
                             pil::point(pic, &[(s.0, s.1 - 3.0)], &[255, 210, 130]);
                         }
                         Kind::Main | Kind::Fiesta | Kind::Colosseum | Kind::Cage
-                            if duck <= 0.3 && ph < 0.07 + 0.45 * py_max(wk, 0.5 * fin) + if v.kind == Kind::Main { 0.08 } else { 0.0 } =>
+                            if duck <= 0.3
+                                && ph
+                                    < 0.07
+                                        + 0.45 * py_max(wk, 0.5 * fin)
+                                        + if v.kind == Kind::Main { 0.08 } else { 0.0 } =>
                         {
                             if v.kind == Kind::Colosseum {
                                 continue;
@@ -663,7 +805,17 @@ impl PictureCtx {
                             let tw = 0.65 + 0.35 * dmath::sin(2.0 * dmath::PI * (t / (61.0 / 137.0) + ph * 11.0));
                             let c2 = ink([255.0 * tw, 248.0 * tw, 226.0 * tw]);
                             let py_ = y - 2.2 * rh;
-                            pil::rectangle(pic, (x + rh * 0.3, py_ - py_max(1.0, rh * 0.7), x + rh * 0.3 + py_max(1.0, rh * 0.5), py_), Some(&c2), None);
+                            pil::rectangle(
+                                pic,
+                                (
+                                    x + rh * 0.3,
+                                    py_ - py_max(1.0, rh * 0.7),
+                                    x + rh * 0.3 + py_max(1.0, rh * 0.5),
+                                    py_,
+                                ),
+                                Some(&c2),
+                                None,
+                            );
                         }
                         _ => {}
                     }
@@ -702,14 +854,21 @@ impl PictureCtx {
                     let ty = tl.1 + (tr.1 - tl.1) * u;
                     (bx + (tx - bx) * w, by + (ty - by) * w)
                 };
-                let side = if dmath::sin(b.am) < 0.0 { self.col[0] } else { self.col[1] };
+                let side = if dmath::sin(b.am) < 0.0 {
+                    self.col[0]
+                } else {
+                    self.col[1]
+                };
                 let lit = mix(side, [255.0; 3], 0.35);
                 let pulse = 0.8 + 0.2 * g.beat_pulse(t, 0.18, 0.12);
                 for cx in 0..6 {
                     for cy in 0..7 {
                         let on = gl.is_some_and(|gg| cx < 5 && gg[cy][cx]);
                         let (u0, u1) = (cx as f64 / 6.0, (cx as f64 + 0.8) / 6.0);
-                        let (w0, w1) = (0.12 + 0.76 * (6 - cy) as f64 / 7.0, 0.12 + 0.76 * (6.8 - cy as f64) / 7.0);
+                        let (w0, w1) = (
+                            0.12 + 0.76 * (6 - cy) as f64 / 7.0,
+                            0.12 + 0.76 * (6.8 - cy as f64) / 7.0,
+                        );
                         let q = [at(u0, w0), at(u1, w0), at(u1, w1), at(u0, w1)];
                         let c = if on { sc(lit, pulse) } else { sc(side, 0.12) };
                         pil::polygon(&mut fr.pil, &q, &ink(c));
@@ -723,7 +882,7 @@ impl PictureCtx {
                 fr.poly(cam, &b.q, wood, true);
                 let top = cam.wp(&b.q[2..4]);
                 pil::line(&mut fr.pil, &[top[0], top[1]], &[226, 184, 96], 1);
-                let mid = cam.wp(&[v3::mean(&b.q[0..2].to_vec()), v3::mean(&b.q[2..4].to_vec())]);
+                let mid = cam.wp(&[v3::mean(&b.q[0..2]), v3::mean(&b.q[2..4])]);
                 let _ = mid;
             }
             Kind::Rock => {
@@ -742,7 +901,11 @@ impl PictureCtx {
                 // equaliser bars on the beat
                 let sp = cam.wp(&b.q);
                 let lvl = 0.25 + 0.75 * (0.5 * g.beat_pulse(t, 0.25, 0.1) + 0.5 * vnoise(k as f64 * 0.7, t * 5.0));
-                let side = if dmath::sin(b.am) < 0.0 { self.col[0] } else { self.col[1] };
+                let side = if dmath::sin(b.am) < 0.0 {
+                    self.col[0]
+                } else {
+                    self.col[1]
+                };
                 let at = |u: f64, w: f64| {
                     let bx = sp[0].0 + (sp[1].0 - sp[0].0) * u;
                     let by = sp[0].1 + (sp[1].1 - sp[0].1) * u;
@@ -768,7 +931,8 @@ impl PictureCtx {
                 let sp = cam.wp(&b.q);
                 let a = (sp[0].0 + (sp[3].0 - sp[0].0) * 0.7, sp[0].1 + (sp[3].1 - sp[0].1) * 0.7);
                 let c = (sp[1].0 + (sp[2].0 - sp[1].0) * 0.7, sp[1].1 + (sp[2].1 - sp[1].1) * 0.7);
-                let stripe = [[236.0, 76.0, 140.0], [50.0, 90.0, 190.0], [250.0, 200.0, 60.0]][(k.rem_euclid(3)) as usize];
+                let stripe =
+                    [[236.0, 76.0, 140.0], [50.0, 90.0, 190.0], [250.0, 200.0, 60.0]][(k.rem_euclid(3)) as usize];
                 pil::line(&mut fr.pil, &[a, c], &ink(stripe), 2);
             }
             Kind::Barn => {
@@ -794,8 +958,16 @@ impl PictureCtx {
                 }
             }
             Kind::Lights => {
-                let side = if dmath::sin(b.am) < 0.0 { self.col[0] } else { self.col[1] };
-                let c = if k % 4 == 0 { [236.0, 236.0, 240.0] } else { sc(side, 0.8) };
+                let side = if dmath::sin(b.am) < 0.0 {
+                    self.col[0]
+                } else {
+                    self.col[1]
+                };
+                let c = if k % 4 == 0 {
+                    [236.0, 236.0, 240.0]
+                } else {
+                    sc(side, 0.8)
+                };
                 fr.poly(cam, &b.q, c, true);
                 let top = cam.wp(&b.q[2..4]);
                 pil::line(&mut fr.pil, &[top[0], top[1]], &[250, 250, 250], 1);
@@ -813,8 +985,18 @@ impl PictureCtx {
                         let ty = sp[3].1 + (sp[2].1 - sp[3].1) * u;
                         (bx + (tx - bx) * w, by + (ty - by) * w)
                     };
-                    let banner = [at(0.15, 0.95), at(0.85, 0.95), at(0.85, 0.15), at(0.5, 0.0), at(0.15, 0.15)];
-                    let bc = if dmath::sin(b.am) < 0.0 { self.col[0] } else { self.col[1] };
+                    let banner = [
+                        at(0.15, 0.95),
+                        at(0.85, 0.95),
+                        at(0.85, 0.15),
+                        at(0.5, 0.0),
+                        at(0.15, 0.15),
+                    ];
+                    let bc = if dmath::sin(b.am) < 0.0 {
+                        self.col[0]
+                    } else {
+                        self.col[1]
+                    };
                     pil::polygon(&mut fr.pil, &banner, &ink(mix(bc, [150.0, 30.0, 30.0], 0.35)));
                     pil::line(&mut fr.pil, &[at(0.15, 0.95), at(0.85, 0.95)], &[230, 190, 90], 1);
                 }
@@ -822,7 +1004,12 @@ impl PictureCtx {
                 pil::line(&mut fr.pil, &[top[0], top[1]], &[226, 210, 176], 1);
             }
             Kind::Cage => {
-                let pal = [[120.0, 56.0, 40.0], [40.0, 70.0, 110.0], [90.0, 92.0, 96.0], [130.0, 100.0, 40.0]];
+                let pal = [
+                    [120.0, 56.0, 40.0],
+                    [40.0, 70.0, 110.0],
+                    [90.0, 92.0, 96.0],
+                    [130.0, 100.0, 40.0],
+                ];
                 let c = pal[(k / 3).rem_euclid(4) as usize];
                 fr.poly(cam, &b.q, sc(c, 0.75), true);
                 let sp = cam.wp(&b.q);
@@ -845,9 +1032,17 @@ impl PictureCtx {
                 q[2][1] = h;
                 q[3][1] = h;
                 fr.poly(cam, &q, [222.0, 226.0, 232.0], true);
-                let kick = [b.q[0], b.q[1], [b.q[1][0], b.q[0][1] + 0.08, b.q[1][2]], [b.q[0][0], b.q[0][1] + 0.08, b.q[0][2]]];
+                let kick = [
+                    b.q[0],
+                    b.q[1],
+                    [b.q[1][0], b.q[0][1] + 0.08, b.q[1][2]],
+                    [b.q[0][0], b.q[0][1] + 0.08, b.q[0][2]],
+                ];
                 fr.poly(cam, &kick, [236.0, 200.0, 40.0], true);
-                let gl = cam.wp(&[[b.q[2][0], b.q[2][1] + 0.5, b.q[2][2]], [b.q[3][0], b.q[3][1] + 0.5, b.q[3][2]]]);
+                let gl = cam.wp(&[
+                    [b.q[2][0], b.q[2][1] + 0.5, b.q[2][2]],
+                    [b.q[3][0], b.q[3][1] + 0.5, b.q[3][2]],
+                ]);
                 pil::line(&mut fr.pil, &[gl[0], gl[1]], &[190, 214, 236], 1);
                 if k % 3 == 0 {
                     let bot = cam.wp(&[[b.q[2][0], h, b.q[2][2]]]);
@@ -873,7 +1068,8 @@ impl PictureCtx {
                     let lc = mix(col, [255.0, 250.0, 240.0], 0.55);
                     for py_ in (cy - 46.0).max(0.0) as usize..((cy + 46.0).min(H as f64 - 1.0)) as usize {
                         for px in (cx - 70.0).max(0.0) as usize..((cx + 70.0).min(W as f64 - 1.0)) as usize {
-                            let d = ((px as f64 - cx) / 64.0).powi(2) + ((py_ as f64 - cy) / 40.0).powi(2);
+                            let d =
+                                dmath::pow((px as f64 - cx) / 64.0, 2.0) + dmath::pow((py_ as f64 - cy) / 40.0, 2.0);
                             if d < 1.0 {
                                 let w = 0.30 * smooth(1.0, 0.6, d);
                                 let p = img.px_mut(px, py_);
@@ -884,7 +1080,10 @@ impl PictureCtx {
                         }
                     }
                     // its beam from above the frame
-                    let src = (180.0 - amp * 0.4 * dmath::sin(2.0 * dmath::PI * sp * t + ph), if k == 0 { -40.0 } else { 700.0 });
+                    let src = (
+                        180.0 - amp * 0.4 * dmath::sin(2.0 * dmath::PI * sp * t + ph),
+                        if k == 0 { -40.0 } else { 700.0 },
+                    );
                     let beam = [src, (cx - 55.0, cy), (cx + 55.0, cy)];
                     add_poly(img, &beam, lc, 0.035, &|_, _| 1.0);
                 }
@@ -913,7 +1112,7 @@ impl PictureCtx {
                         let p2 = (s.0 + len * dmath::cos(a + wdt), s.1 + len * dmath::sin(a + wdt));
                         let src = s;
                         add_poly(img, &[src, p1, p2], lc, 0.2, &|x, y| {
-                            let d = ((x - src.0).powi(2) + (y - src.1).powi(2)).sqrt();
+                            let d = (dmath::pow(x - src.0, 2.0) + dmath::pow(y - src.1, 2.0)).sqrt();
                             (1.0 - d / 420.0).max(0.0)
                         });
                     }
@@ -959,10 +1158,33 @@ impl PictureCtx {
                 }
             }
             Kind::Fiesta => {
-                self.string_lights(img, t, &[(-10.0, 120.0, 370.0, 40.0, 30.0), (-10.0, 40.0, 370.0, 150.0, 20.0), (-10.0, 560.0, 370.0, 610.0, 26.0)], &[[255.0, 200.0, 120.0], [255.0, 120.0, 160.0], [140.0, 230.0, 255.0], [255.0, 230.0, 120.0]]);
+                self.string_lights(
+                    img,
+                    t,
+                    &[
+                        (-10.0, 120.0, 370.0, 40.0, 30.0),
+                        (-10.0, 40.0, 370.0, 150.0, 20.0),
+                        (-10.0, 560.0, 370.0, 610.0, 26.0),
+                    ],
+                    &[
+                        [255.0, 200.0, 120.0],
+                        [255.0, 120.0, 160.0],
+                        [140.0, 230.0, 255.0],
+                        [255.0, 230.0, 120.0],
+                    ],
+                );
             }
             Kind::Barn => {
-                self.string_lights(img, t, &[(-10.0, 30.0, 370.0, 100.0, 34.0), (-10.0, 110.0, 370.0, 20.0, 28.0), (-10.0, 600.0, 370.0, 560.0, 26.0)], &[[255.0, 200.0, 120.0]]);
+                self.string_lights(
+                    img,
+                    t,
+                    &[
+                        (-10.0, 30.0, 370.0, 100.0, 34.0),
+                        (-10.0, 110.0, 370.0, 20.0, 28.0),
+                        (-10.0, 600.0, 370.0, 560.0, 26.0),
+                    ],
+                    &[[255.0, 200.0, 120.0]],
+                );
                 self.motes(img, cam, t, [255.0, 220.0, 160.0], 60);
             }
             Kind::Colosseum => {
@@ -987,7 +1209,13 @@ impl PictureCtx {
                     let top = cam.wp(&[[b[0] * 0.6, 7.0, b[2] - 1.0]])[0];
                     blend(img, &[], &[(vec![top, s], 1)], [20.0, 20.0, 20.0], 1.0);
                     let k = self.cage_flicker(t, j);
-                    add_poly(img, &[s, (s.0 - 70.0, s.1 + 260.0), (s.0 + 70.0, s.1 + 260.0)], [255.0, 220.0, 160.0], 0.05 * k, &|_, y| (1.0 - (y - s.1) / 260.0).max(0.0));
+                    add_poly(
+                        img,
+                        &[s, (s.0 - 70.0, s.1 + 260.0), (s.0 + 70.0, s.1 + 260.0)],
+                        [255.0, 220.0, 160.0],
+                        0.05 * k,
+                        &|_, y| (1.0 - (y - s.1) / 260.0).max(0.0),
+                    );
                 }
                 self.haze(img, t, [110.0, 130.0, 120.0], 0.05, 0.02);
             }
@@ -1020,13 +1248,34 @@ impl PictureCtx {
         match v.kind {
             Kind::Fiesta => {
                 self.papel_picado(img, t);
-                self.confetti(img, t, &[[236.0, 76.0, 140.0], [250.0, 200.0, 60.0], [60.0, 180.0, 150.0], [60.0, 120.0, 220.0], [240.0, 120.0, 40.0]], true);
+                self.confetti(
+                    img,
+                    t,
+                    &[
+                        [236.0, 76.0, 140.0],
+                        [250.0, 200.0, 60.0],
+                        [60.0, 180.0, 150.0],
+                        [60.0, 120.0, 220.0],
+                        [240.0, 120.0, 40.0],
+                    ],
+                    true,
+                );
             }
             Kind::Main => {
-                self.confetti(img, t, &[[255.0, 210.0, 90.0], [255.0, 240.0, 200.0], [230.0, 180.0, 60.0]], false);
+                self.confetti(
+                    img,
+                    t,
+                    &[[255.0, 210.0, 90.0], [255.0, 240.0, 200.0], [230.0, 180.0, 60.0]],
+                    false,
+                );
             }
             Kind::Hall => {
-                self.confetti(img, t, &[[200.0, 30.0, 50.0], [230.0, 60.0, 80.0], [160.0, 20.0, 40.0]], false);
+                self.confetti(
+                    img,
+                    t,
+                    &[[200.0, 30.0, 50.0], [230.0, 60.0, 80.0], [160.0, 20.0, 40.0]],
+                    false,
+                );
                 // two chandeliers glinting at the top corners
                 for (k, x) in [(0, 40.0), (1, 320.0)] {
                     let y = 26.0;
@@ -1035,7 +1284,7 @@ impl PictureCtx {
                     for s in 0..9 {
                         let a = 2.0 * dmath::PI * s as f64 / 9.0 + k as f64;
                         let (sx, sy) = (x + 18.0 * dmath::cos(a), y + 9.0 * dmath::sin(a) + 6.0);
-                        let tw = (dmath::sin(t * 4.0 + s as f64 * 1.7) * 0.5 + 0.5).powi(4);
+                        let tw = dmath::pow(dmath::sin(t * 4.0 + s as f64 * 1.7) * 0.5 + 0.5, 4.0);
                         add_soft(img, sx, sy, 3.0, [255.0, 255.0, 255.0], 0.6 + 1.2 * tw);
                     }
                 }
@@ -1056,11 +1305,26 @@ impl PictureCtx {
                     let _ = k;
                     // the beams down to the field
                     let tip = (180.0, 520.0);
-                    add_poly(img, &[(x - 20.0, y), (x + 20.0, y), (tip.0 + 120.0 * if x < 180.0 { -0.2 } else { 0.2 }, tip.1)], [220.0, 230.0, 255.0], 0.035, &|_, yy| 1.0 - yy / 640.0);
+                    add_poly(
+                        img,
+                        &[
+                            (x - 20.0, y),
+                            (x + 20.0, y),
+                            (tip.0 + 120.0 * if x < 180.0 { -0.2 } else { 0.2 }, tip.1),
+                        ],
+                        [220.0, 230.0, 255.0],
+                        0.035,
+                        &|_, yy| 1.0 - yy / 640.0,
+                    );
                 }
             }
             Kind::Colosseum => {
-                self.confetti(img, t, &[[200.0, 30.0, 50.0], [230.0, 60.0, 80.0], [160.0, 20.0, 40.0]], false);
+                self.confetti(
+                    img,
+                    t,
+                    &[[200.0, 30.0, 50.0], [230.0, 60.0, 80.0], [160.0, 20.0, 40.0]],
+                    false,
+                );
             }
             Kind::Rink => {
                 // ice spray where a ball hits the boards
@@ -1073,7 +1337,11 @@ impl PictureCtx {
                         let a = 2.0 * dmath::PI * h2(q, (r.t * 100.0) as i64);
                         let sp = 1.0 + 1.6 * h2(q, 7);
                         let d = sp * dt * (1.0 - dt);
-                        let p = to_world(r.x + d * dmath::cos(a), r.z + d * dmath::sin(a), 0.2 + 2.0 * dt * (0.6 - dt));
+                        let p = to_world(
+                            r.x + d * dmath::cos(a),
+                            r.z + d * dmath::sin(a),
+                            0.2 + 2.0 * dt * (0.6 - dt),
+                        );
                         let s = cam.wp(&[p])[0];
                         put_disc(img, s.0, s.1, 1.2, [240.0, 248.0, 255.0], 0.9 * (1.0 - dt / 0.6));
                     }
@@ -1107,7 +1375,7 @@ impl PictureCtx {
             let z = (b - 0.5) * 7.0 + 0.3 * dmath::cos(t * 0.27 + a * 9.0);
             let y = (c * 5.0 + t * 0.12).rem_euclid(5.0);
             let s = cam.wp(&[[x, y, z]])[0];
-            let tw = (dmath::sin(t * 2.0 + j as f64) * 0.5 + 0.5).powi(2);
+            let tw = dmath::pow(dmath::sin(t * 2.0 + j as f64) * 0.5 + 0.5, 2.0);
             add_soft(img, s.0, s.1, 1.8, col, 0.25 + 0.5 * tw);
         }
     }
@@ -1135,8 +1403,22 @@ impl PictureCtx {
 
     /// Papel picado: cut-paper flags strung across the top and bottom, fluttering.
     fn papel_picado(&self, img: &mut Img<f64>, t: f64) {
-        let cols = [[236.0, 76.0, 140.0], [250.0, 200.0, 60.0], [60.0, 180.0, 150.0], [60.0, 120.0, 220.0], [240.0, 120.0, 40.0], [180.0, 70.0, 200.0]];
-        for (si, &(x0, y0, x1, y1, sag)) in [(-10.0, 4.0, 370.0, 60.0, 40.0), (-10.0, 96.0, 370.0, 10.0, 34.0), (-10.0, 612.0, 370.0, 590.0, 30.0)].iter().enumerate() {
+        let cols = [
+            [236.0, 76.0, 140.0],
+            [250.0, 200.0, 60.0],
+            [60.0, 180.0, 150.0],
+            [60.0, 120.0, 220.0],
+            [240.0, 120.0, 40.0],
+            [180.0, 70.0, 200.0],
+        ];
+        for (si, &(x0, y0, x1, y1, sag)) in [
+            (-10.0, 4.0, 370.0, 60.0, 40.0),
+            (-10.0, 96.0, 370.0, 10.0, 34.0),
+            (-10.0, 612.0, 370.0, 590.0, 30.0),
+        ]
+        .iter()
+        .enumerate()
+        {
             let pts: Vec<(f64, f64)> = (0..=40)
                 .map(|q| {
                     let u = q as f64 / 40.0;
@@ -1151,12 +1433,23 @@ impl PictureCtx {
                 let fl = dmath::sin(t * 3.1 + q as f64 * 0.9 + si as f64) * 2.5;
                 let (w, h) = (16.0, 20.0);
                 let col = cols[(q + si * 2) % cols.len()];
-                let poly = vec![(x - w / 2.0, y), (x + w / 2.0, y), (x + w / 2.0 + fl, y + h), (x + 4.0 + fl, y + h - 3.0), (x + fl, y + h), (x - 4.0 + fl, y + h - 3.0), (x - w / 2.0 + fl, y + h)];
+                let poly = vec![
+                    (x - w / 2.0, y),
+                    (x + w / 2.0, y),
+                    (x + w / 2.0 + fl, y + h),
+                    (x + 4.0 + fl, y + h - 3.0),
+                    (x + fl, y + h),
+                    (x - 4.0 + fl, y + h - 3.0),
+                    (x - w / 2.0 + fl, y + h),
+                ];
                 blend(img, &[poly], &[], col, 0.92);
                 // the cut-outs
                 for (cx, cy) in [(-3.5, 6.0), (3.5, 6.0), (0.0, 11.0), (-3.5, 15.0), (3.5, 15.0)] {
                     let (hx, hy) = (x + cx + fl * cy / h, y + cy);
-                    let p = img.px_mut(hx.clamp(0.0, W as f64 - 1.0) as usize, hy.clamp(0.0, H as f64 - 1.0) as usize);
+                    let p = img.px_mut(
+                        hx.clamp(0.0, W as f64 - 1.0) as usize,
+                        hy.clamp(0.0, H as f64 - 1.0) as usize,
+                    );
                     for c in 0..3 {
                         p[c] *= 0.45;
                     }
@@ -1206,7 +1499,13 @@ impl PictureCtx {
             }
             let dt = t - tm;
             let life = 1.0 - dt / 1.1;
-            let pick: Vec<usize> = if k > 1.2 { vec![0, 1, 2, 3] } else if who == 0 { vec![0, 2] } else { vec![1, 3] };
+            let pick: Vec<usize> = if k > 1.2 {
+                vec![0, 1, 2, 3]
+            } else if who == 0 {
+                vec![0, 2]
+            } else {
+                vec![1, 3]
+            };
             for si in pick {
                 let (x, z) = spots[si];
                 let hgt = 4.2 * smooth(0.0, 0.18, dt) * (0.6 + 0.4 * life);
@@ -1222,7 +1521,11 @@ impl PictureCtx {
                 for q in 0..14 {
                     let a = h2(q, si as i64 + (tm * 10.0) as i64);
                     let b = h2(q, 77);
-                    let p = [x + (a - 0.5) * 2.0 * dt, FLOOR_Y + 1.0 + hgt * 0.8 + 2.0 * b * dt - 3.0 * dt * dt, z + (b - 0.5) * 1.5 * dt];
+                    let p = [
+                        x + (a - 0.5) * 2.0 * dt,
+                        FLOOR_Y + 1.0 + hgt * 0.8 + 2.0 * b * dt - 3.0 * dt * dt,
+                        z + (b - 0.5) * 1.5 * dt,
+                    ];
                     let s = cam.wp(&[p])[0];
                     put_disc(img, s.0, s.1, 1.0, [255.0, 230.0, 150.0], 0.9 * life);
                 }
@@ -1245,10 +1548,6 @@ impl PictureCtx {
             }
         }
     }
-}
-
-fn k_or(k: usize) -> usize {
-    k
 }
 
 /// Unused now; kept for the build of a picked arena.
