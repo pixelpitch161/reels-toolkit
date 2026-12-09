@@ -512,7 +512,10 @@ mod tests {
             [("LV2", "Flutter tongue"), ("LV3", "Snake dance"), ("LOW", "Piccolo")]
         );
         assert_eq!(fc.abilities[0].key, "FLUTTER TONGUE");
-        assert_eq!(fc.abilities[0].text, "Twice as fast for 8 beats");
+        assert_eq!(
+            fc.abilities[0].text,
+            "Blowpipe: it stands still and blows 16 snake darts in 4 beats, one on every sixteenth note"
+        );
         assert_eq!(
             (fc.usually_plays.as_str(), fc.colour_name.as_str()),
             ("Melody", "Silver")
