@@ -12,8 +12,10 @@ No new fight-file key and no new switch. New code in `bf-picture/src/bold/arena_
 
 **F13 momentum bar.** A thin tug-of-war bar (3 px plus outline) just above the HUD, across the full width of the two
 HP bars: the left part in the left fighter's colour, the right part in the right fighter's, a white marker where they
-meet. The marker leans toward whoever dealt more damage in the last 3.5 s (older hits count less; built with 3.5 s, the 5 s of the plan barely moved the bar in even trades), smoothed over a
-third of a second so it slides instead of jumping. In the middle when nobody has hit. Shown from FIGHT! to the K.O.
+meet. The marker leans toward whoever has more HP: lean = tanh(HP gap / 6 engine HP), so a 60-HP gap of 1000 shown
+leans it about three quarters and a couple of hits already move it (Aedan's change of 2026-12-09: the first build leaned
+on damage dealt in the last 3.5 s, which did not read to viewers; the HP lean shows lead changes and comebacks).
+Smoothed over 0.3 s so it slides instead of jumping. In the middle when HP is level. Shown from FIGHT! to the K.O.
 The leader's side brightens a little once the lean is strong.
 
 **F25 the ring reacts.** Shocks are the heavy hits (6+ HP, the same ones that jolt the camera) and the rework's rope
@@ -39,7 +41,7 @@ every layer in, "final exchange"):
 - Classic fights and every older reference picture stay byte-exact.
 
 ## Approaches considered
-- Momentum from HP lead instead of recent damage: rejected, the HP bars already show the lead; momentum shows who is
+- Momentum from HP lead instead of recent damage: first rejected, then chosen by Aedan after the first build (see F13); the HP bars already show the lead; momentum shows who is
   on a run.
 - A music change for F30 (extra percussion or a crowd stomp): left out, the final exchange already adds every layer
   and A4 (crowd stomp-clap) was not picked.
