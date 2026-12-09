@@ -1,10 +1,12 @@
-//! SOPRILLO SAX's look while it is on the try-out workbench. The ball is its model (the gold-lacquer soprillo with
-//! its black mouthpiece and keys as big as its body); everything its try-outs do is drawn by `lab.rs` from the
-//! workbench's events. It shatters into bits of gold tube, keys and pearls.
+//! SOPRILLO SAX's look. The ball is its model (the gold-lacquer soprillo with its black mouthpiece and keys as big
+//! as its body). `attacks.rs` draws the teleport, RUN RINGS and the rope that throws it back, `specials.rs` YOUR OWN
+//! SIZE, SMALL WORLD and 33 CENTIMETRES, all from the events of its brain file (`bf_sim::brain::soprillo`). It
+//! shatters into bits of gold tube, keys and pearls.
 
-use bf_core::dmath;
+use bf_core::dmath::{self, PI};
 use bf_core::event::Event;
 use bf_core::roster::FighterCfg;
+use bf_picture::bold;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::img::Img;
 use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Look, Phase, Pic};
@@ -44,11 +46,58 @@ impl Look for SoprilloSaxLook {
         self.k = k;
     }
 
-    /// Both balls as its try-outs leave them: its own size, hops and stretches, and the shrunk enemy.
+    /// Both balls as its moves leave them: the shrunk enemy, the speck, and the squash of its two big hits.
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
-        if phase == Phase::Fight {
-            self.lab_state(p, kk, st, t);
+        if phase != Phase::Fight {
+            return;
         }
+        let k = self.k;
+        let t = t.min(p.t_ko);
+        if kk != k {
+            for e in super::attacks::recent(p, k, t, 12.0) {
+                let age = t - e.t;
+                match e.kind.as_str() {
+                    "shrink" if e.i(3) == 1 => {
+                        let (secs, x) = (e.f(4), e.f(5));
+                        let over = super::attacks::recent(p, k, t, age).any(|o| o.kind == "shrink_end" && o.t > e.t);
+                        if !over && age < secs + 0.05 {
+                            let u = bold::ease_out((age / 0.25).min(1.0));
+                            let pop = if age < 0.25 {
+                                0.12 * dmath::sin(age * 50.0) * (1.0 - u)
+                            } else {
+                                0.0
+                            };
+                            st.scale *= 1.0 + (x - 1.0) * u + pop;
+                        }
+                    }
+                    "shrink_end" if age < 0.25 => {
+                        st.scale *= 1.0 + 0.18 * dmath::sin(PI * age / 0.25);
+                    }
+                    "marks_pop" if age < 0.25 => {
+                        let q = dmath::sin(PI * age / 0.25);
+                        st.sx = Some(1.0 + 0.3 * q);
+                        st.sy = Some(1.0 - 0.25 * q);
+                    }
+                    "ring_snap" if e.i(6) == 1 && age < 0.3 => {
+                        let q = dmath::sin(PI * age / 0.3);
+                        st.sx = Some(1.0 - 0.3 * q);
+                        st.sy = Some(1.0 + 0.22 * q);
+                    }
+                    _ => {}
+                }
+            }
+            return;
+        }
+        let mut small = 1.0;
+        for e in super::attacks::recent(p, k, t, 1e9) {
+            let age = t - e.t;
+            match e.kind.as_str() {
+                "tiny" => small = 1.0 + (e.f(4) - 1.0) * bold::ease_out((age / 0.2).min(1.0)),
+                "tiny_end" => small = small + (1.0 - small) * bold::ease_out((age / 0.2).min(1.0)),
+                _ => {}
+            }
+        }
+        st.scale *= small;
     }
 
     fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
@@ -56,29 +105,21 @@ impl Look for SoprilloSaxLook {
             return None;
         }
         match e.kind.as_str() {
-            "sling_hit" if e.i(5) == 1 => Some(2.0),
-            "waltz_slam" => Some(1.3),
-            "stomp" if e.i(6) == 1 => Some(0.9 + 0.3 * e.i(7) as f64),
             "ring_snap" if e.i(6) == 1 => Some(1.1),
-            "fam_fire" => Some(0.3 + 0.12 * e.i(4) as f64),
-            "blast" => Some(0.8),
-            "rocket" | "spring" => Some(0.5),
-            "unlatch" if e.i(5) == 1 => Some(0.7),
+            "spring" => Some(0.5),
             _ => None,
         }
     }
 
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         if c.in_fight {
-            self.lab_canvas(p, ic, c);
-            super::vis::canvas(super::vis::looks(p), self.k, p, ic, c);
+            super::attacks::canvas(self.k, p, ic, c);
         }
     }
 
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
         if f.in_fight {
-            self.lab_ink(p, img, f, drawn);
-            super::vis::ink(super::vis::looks(p), self.k, p, img, f, drawn);
+            super::attacks::ink(self.k, p, img, f, drawn);
         }
     }
 

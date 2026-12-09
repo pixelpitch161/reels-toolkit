@@ -70,10 +70,10 @@ pub mod mellophone;
 pub mod piccolo;
 pub mod snare_drum;
 pub mod soprano_sax;
+pub mod soprillo_sax;
 pub mod sub_contrabass_sax;
 
 // the developer fighters (never offered)
-pub mod soprillo_sax;
 pub mod target_dummy;
 
 /// The ten older fighters (spec section 10, plan m4 Table O1), in alphabetical order: each has its folder here, a

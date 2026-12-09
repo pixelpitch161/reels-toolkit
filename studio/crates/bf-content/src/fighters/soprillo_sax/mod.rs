@@ -1,11 +1,11 @@
-//! SOPRILLO SAX: a fighter on the try-out workbench (brainstorm of Dec 9, 2026), a developer fighter until its
-//! move set is picked: never offered in the app (not in `PORTED`, no place in the score order). Its moves are the
-//! engine's workbench file (`bf_sim::brain::soprillo`), switched by a fight's pair rule `lab`.
+//! SOPRILLO SAX: the smallest saxophone, a fighter born on the rework rules (designed Dec 9, 2026, see
+//! `docs/studio/2026-12-09-soprillo-sax-design.md`). Its whole fight is the engine's brain file
+//! (`bf_sim::brain::soprillo`): RUN RINGS, the flyweight footwork with the teleport, the ropes that fire it back,
+//! YOUR OWN SIZE, SMALL WORLD and 33 CENTIMETRES.
 //!
-//! `look.rs` is its `Look` (the model as the ball; `lab.rs` draws the try-outs' events), `sound.rs` its part (a
-//! high note or noise for every move), `card.rs` its card, `personality.rs` its musical personality. Until its own
-//! voice is built it plays SOPRANO SAX's, at the top of that horn's register. Its model is Benedikt Eppelsheim's
-//! 33 cm soprillo (`studio/scripts/models/soprillo_sax_model.py`).
+//! `look.rs` is its `Look` (the model as the ball), `attacks.rs` and `specials.rs` draw its moves from the fight's
+//! events, `sound.rs` is its part, `card.rs` its card, `personality.rs` its musical personality. Its model is
+//! Benedikt Eppelsheim's 33 cm soprillo (`studio/reference/models/soprillo_sax/`).
 
 use std::sync::Arc;
 
@@ -14,13 +14,12 @@ use bf_picture::look::Look;
 use bf_sound::traits::Sound;
 use bf_sound::voice::Voice;
 
+mod attacks;
 pub mod card;
-mod lab;
 pub mod look;
 pub mod personality;
 pub mod sound;
-mod vis;
-mod vis2;
+mod specials;
 
 pub use card::{CARD, card};
 pub use look::SoprilloSaxLook;
