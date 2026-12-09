@@ -142,8 +142,8 @@ pub struct State {
     pub tuba: [tuba::State; 2],
     /// What a EUPHONIUM in its second form remembers, per fighter.
     pub euph: [euphonium::State; 2],
-    /// The Flute's try-outs.
-    pub flute: [flute::Lab; 2],
+    /// What a FLUTE in its second form remembers, per fighter.
+    pub flute: [flute::State; 2],
 }
 
 impl State {
@@ -159,7 +159,7 @@ impl State {
             tells: Vec::new(),
             tuba: [tuba::State::default(), tuba::State::default()],
             euph: [euphonium::State::default(), euphonium::State::default()],
-            flute: [flute::Lab::default(), flute::Lab::default()],
+            flute: [flute::State::default(), flute::State::default()],
         }
     }
 }

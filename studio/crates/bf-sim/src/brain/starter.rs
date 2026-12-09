@@ -325,6 +325,7 @@ pub fn latest_form(name: &str) -> i64 {
     match name {
         "TUBA" => super::tuba::FORM,
         "EUPHONIUM" => super::euphonium::FORM,
+        "FLUTE" => super::flute::FORM,
         _ => 1,
     }
 }

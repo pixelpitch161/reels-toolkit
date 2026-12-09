@@ -480,7 +480,9 @@ impl Schedule {
                 }
                 // 5938 to 5939: basket drops
                 fight.socket("beat.striker");
-                if striker::is_striker(fight, k) && !crate::brain::flute::beat(fight, k, self.kb) {
+                if crate::brain::flute::on(fight, k) {
+                    crate::brain::flute::beat(fight, k, self.kb);
+                } else if striker::is_striker(fight, k) {
                     striker::beat(fight, k, self.kb);
                 }
                 // 5940 to 5941: `hazard_beat`, for a `line` or a `trap` (HARP, milestone 4: its branch)
@@ -582,11 +584,12 @@ impl Schedule {
                 let main16 = striker::main16(fight, k);
                 let every16 = (py::round_half_even(main16 as f64 / fight.ab_mult(k)) as i64).max(1);
                 // `and not self._stunned(k)`
-                if k16k % every16 == 0 && !stunned(fight, k) && !crate::brain::flute::own_bites(fight, k) {
+                if crate::brain::flute::on(fight, k) {
+                    // the Flute's second form rears, guards and blows on the same grid
+                    crate::brain::flute::tick(fight, k, k16k);
+                } else if k16k % every16 == 0 && !stunned(fight, k) {
                     striker::fire(fight, k);
                 }
-                // the rework's try-outs run on the same grid
-                crate::brain::flute::tick(fight, k, k16k);
             }
         }
         // 5994 to 6000: thrusts start on the 16th grid, every `every` beats (haste divides it). `thrusters` (5775)
@@ -821,7 +824,9 @@ impl Schedule {
             fight.socket("weapon.striker");
             if striker::is_striker(fight, k) {
                 striker::step(fight, k, dt);
-                crate::brain::flute::step(fight, k, dt);
+                if crate::brain::flute::on(fight, k) {
+                    crate::brain::flute::step(fight, k, dt);
+                }
             }
         }
 
