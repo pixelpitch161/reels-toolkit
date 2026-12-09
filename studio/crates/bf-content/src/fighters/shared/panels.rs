@@ -393,6 +393,81 @@ pub fn bass_sax(base: &mut RgbF) {
     });
 }
 
+/// SUB-CONTRABASS SAX: its 13 metre wave on black lacquer. Wide wavefronts roll out from the panel's outer corner,
+/// each a thin gold-lit crest with a soft swell behind it, and a ruler runs across them: a tick every tenth of a
+/// wave and a long one at each crest, the way its record length is measured.
+pub fn sub_contrabass_sax(base: &mut RgbF) {
+    let (w, h) = (base.w as f64, base.h as f64);
+    shade(base, |x, y, s| {
+        let r = from_corner(x, y, s, w, h);
+        let ph = (r / 150.0).fract();
+        // the crest, lit, and the swell that follows it
+        if ph < 0.035 {
+            return (1.0, 0.2);
+        }
+        if ph < 0.3 {
+            return (1.0, 0.075 * (1.0 - ph / 0.3));
+        }
+        // the ruler: ticks along the lines that run out of the corner at 30 and 60 degrees
+        let (dx, dy) = if s > 0.0 { (x, y) } else { (w - x, h - y) };
+        let a = dmath::atan2(dy, dx).to_degrees();
+        let long = if ph > 0.93 { 20.0 } else { 9.0 };
+        for at in [30.0, 60.0] {
+            let off = ((a - at).to_radians() * r).abs();
+            if off < long && (r / 15.0).fract() < 0.14 {
+                return (1.0, 0.11);
+            }
+        }
+        (1.0, 0.0)
+    });
+}
+
+/// SOPRILLO SAX: the rings it runs. Rows of small closed loops, each a thin bright line with a shadow inside it,
+/// and on every loop a speck with a short tail behind it, caught at a different place on its lap, so the whole
+/// panel is small things running rings.
+pub fn soprillo_sax(base: &mut RgbF) {
+    const CELL: f64 = 92.0;
+    const R: f64 = 30.0;
+    shade(base, |x, y, _| {
+        let row = (y / CELL).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { CELL / 2.0 };
+        let col = ((x + ox) / CELL).floor();
+        let (gx, gy) = (
+            (((x + ox) / CELL).fract() - 0.5) * CELL,
+            ((y / CELL).fract() - 0.5) * CELL,
+        );
+        let r = dmath::hypot(gx, gy);
+        // where its speck is on this loop, and how far behind it this pixel is along the lap
+        let at = col * 2.4 + row * 1.7;
+        let behind = (at - dmath::atan2(gy, gx)).rem_euclid(dmath::TAU);
+        let (sx, sy) = (R * dmath::cos(at), R * dmath::sin(at));
+        let speck = dmath::hypot(gx - sx, gy - sy);
+        if speck < 6.5 {
+            return (1.0, 0.3);
+        }
+        if speck < 9.0 {
+            return (0.82, 0.0);
+        }
+        let off = (r - R).abs();
+        if off < 4.5 && behind < 1.5 {
+            // the tail: widest and brightest at the speck
+            let k = 1.0 - behind / 1.5;
+            if off < 1.2 + 3.3 * k {
+                return (1.0, 0.08 + 0.16 * k);
+            }
+        }
+        if off < 1.6 {
+            (1.0, 0.1)
+        } else if r < R && r > R - 7.0 {
+            (0.86, 0.0)
+        } else if r < R {
+            (0.95, 0.0)
+        } else {
+            (1.0, 0.0)
+        }
+    });
+}
+
 /// TARGET DUMMY (a developer fighter): rows of small bullseyes, each ring alternately lit and shaded.
 pub fn target_dummy(base: &mut RgbF) {
     shade(base, |x, y, _| {

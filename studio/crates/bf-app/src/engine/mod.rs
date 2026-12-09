@@ -657,6 +657,8 @@ pub(crate) mod tests {
             },
             Command::StopSearch,
             Command::LoadTake {
+                rematch: false,
+                intro: crate::seam::IntroPlan::default(),
                 take: 1,
                 draft: d.clone(),
             },

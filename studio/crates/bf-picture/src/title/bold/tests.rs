@@ -203,6 +203,7 @@ fn two_line_names_and_moved_balls_draw() {
         middle: None,
         effects: "bold".into(),
         hit_fx: true,
+        designs: [0; 2],
         opening: None,
     };
     let lay = Layout::new("BASS CLARINET", "EUPHONIUM", &seeds).expect("a layout");

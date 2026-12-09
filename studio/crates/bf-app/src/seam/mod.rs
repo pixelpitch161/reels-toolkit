@@ -93,9 +93,13 @@ pub enum Command {
     },
     /// The picture and sound of the draft's seed: `Event::TakePicture`, then `Event::TakeSound`, or
     /// `Event::TakeFailed`.
+    /// The take's card shows what the preview card shows: `rematch` puts REMATCH in place of VS, and `intro` lays
+    /// Settings' "Intro card" switches, the teams and the records over its opening.
     LoadTake {
         take: TakeId,
         draft: Draft,
+        rematch: bool,
+        intro: IntroPlan,
     },
     /// The preview is drawing (true) or idle (false), so background work can give way.
     PreviewBusy(bool),

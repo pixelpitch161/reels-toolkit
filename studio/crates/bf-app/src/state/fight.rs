@@ -142,9 +142,21 @@ impl AppState {
     }
 
     /// Asks for the preview card again, when the engine may be asked.
-    pub(crate) fn redraw_card(&self, fx: &mut Vec<Effect>) {
+    pub(crate) fn redraw_card(&mut self, fx: &mut Vec<Effect>) {
         if self.can_ask() {
             fx.push(self.describe_fight());
+        }
+        // a take's video has the card in it too
+        if self.wanted.is_some() {
+            self.retake = true;
+        }
+    }
+
+    /// Asks for the take again when its card is out of date ([`AppState::redraw_card`]).
+    pub(crate) fn retake_if_stale(&mut self, fx: &mut Vec<Effect>) {
+        if self.retake {
+            self.ask_take(fx);
+            self.retake = false;
         }
     }
 

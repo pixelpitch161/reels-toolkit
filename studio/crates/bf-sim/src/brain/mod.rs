@@ -17,11 +17,11 @@ pub mod blocks;
 pub mod euphonium;
 pub mod flute;
 pub mod horn;
-pub mod horn2;
-pub mod horn3;
 pub mod lab;
 pub mod pacing;
+pub mod soprillo;
 pub mod starter;
+pub mod subsax;
 pub mod tells;
 #[cfg(test)]
 mod tests;
@@ -147,12 +147,15 @@ pub struct State {
     pub tuba: [tuba::State; 2],
     /// What a EUPHONIUM in its second form remembers, per fighter.
     pub euph: [euphonium::State; 2],
-    /// The Flute's try-outs.
-    pub flute: [flute::Lab; 2],
-    /// The FRENCH HORN's try-outs.
-    pub horn: [horn::Lab; 2],
-    pub horn2: [horn2::Lab; 2],
-    pub horn3: [horn3::Sp; 2],
+    /// What a SOPRILLO SAX remembers, per fighter.
+    pub soprillo: [soprillo::State; 2],
+    /// What a FLUTE in its second form remembers, per fighter.
+    pub flute: [flute::State; 2],
+    /// What a SUB-CONTRABASS SAX remembers, per fighter.
+    pub subsax: [subsax::State; 2],
+    /// What a FRENCH HORN in its second form remembers, per fighter.
+    pub horn: [horn::State; 2],
+    /// The Violin's try-outs.
     pub violin: [violin::Lab; 2],
     pub violin2: [violin2::Sp; 2],
 }
@@ -170,10 +173,10 @@ impl State {
             tells: Vec::new(),
             tuba: [tuba::State::default(), tuba::State::default()],
             euph: [euphonium::State::default(), euphonium::State::default()],
-            flute: [flute::Lab::default(), flute::Lab::default()],
-            horn: [horn::Lab::default(), horn::Lab::default()],
-            horn2: [horn2::Lab::default(), horn2::Lab::default()],
-            horn3: [horn3::Sp::default(), horn3::Sp::default()],
+            soprillo: [soprillo::State::default(), soprillo::State::default()],
+            flute: [flute::State::default(), flute::State::default()],
+            subsax: [subsax::State::default(), subsax::State::default()],
+            horn: [horn::State::default(), horn::State::default()],
             violin: [violin::Lab::default(), violin::Lab::default()],
             violin2: [violin2::Sp::default(), violin2::Sp::default()],
         }

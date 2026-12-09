@@ -283,7 +283,7 @@ pub fn holds_special(f: &mut Fight, k: usize, slot: Slot) -> bool {
                 slot,
                 deadline: t + wait,
             });
-            let name = ab.name.clone();
+            let name = super::horn::shown(f, k, ab).to_string();
             f.ev("setup", k as i64, vec![Value::Str(name), Value::Float(wait)]);
             true
         }

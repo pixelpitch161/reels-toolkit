@@ -256,6 +256,57 @@ const FROZEN: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "1.19.0",
+        &[
+            (
+                "settings.toml",
+                "4550b0847ac4b65b06264a23c72d20cccfe4881fcc70849e0c800175a64c56eb",
+            ),
+            (
+                "queue.json",
+                "874ae1e213a37081e7756d0701ff9c38fc4c8cf6cf8750080529dd1316d4efd1",
+            ),
+            (
+                "fight.toml",
+                "05131be579f60387415ba634b05504d5fb5972f3b7bed1c4084bcd093c1451f3",
+            ),
+        ],
+    ),
+    (
+        "1.20.0",
+        &[
+            (
+                "settings.toml",
+                "4550b0847ac4b65b06264a23c72d20cccfe4881fcc70849e0c800175a64c56eb",
+            ),
+            (
+                "queue.json",
+                "efca143e8d330b36817e725c68c259b5227d1cc2981fedfa749ae214db2170e4",
+            ),
+            (
+                "fight.toml",
+                "6bc2278fa35bbaec6babe77b9a80267467c01ae456c872880b13734dd8888fee",
+            ),
+        ],
+    ),
+    (
+        "1.21.0",
+        &[
+            (
+                "settings.toml",
+                "4550b0847ac4b65b06264a23c72d20cccfe4881fcc70849e0c800175a64c56eb",
+            ),
+            (
+                "queue.json",
+                "e7efd9bfd5cf41d684a39269d3db357a3027317b7437f7c3f461845f9ff661a8",
+            ),
+            (
+                "fight.toml",
+                "dd892aa234cdd7806392f9273a52d6d4968ad18d17c0a11c428d577cb8b3b88c",
+            ),
+        ],
+    ),
+    (
         "1.9.0",
         &[
             (

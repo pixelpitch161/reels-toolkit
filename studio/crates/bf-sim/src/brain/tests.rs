@@ -511,6 +511,7 @@ fn every_starter_lands_on_the_still_dummy() {
     let all: Vec<&str> = starter::ROWS
         .iter()
         .map(|r| r.name)
+        // the developer fighter has no starter attack
         .filter(|n| *n != starter::DUMMY)
         .collect();
     let mut none = Vec::new();

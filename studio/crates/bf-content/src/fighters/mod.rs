@@ -70,6 +70,8 @@ pub mod mellophone;
 pub mod piccolo;
 pub mod snare_drum;
 pub mod soprano_sax;
+pub mod soprillo_sax;
+pub mod sub_contrabass_sax;
 
 // the developer fighters (never offered)
 pub mod target_dummy;
@@ -91,7 +93,7 @@ pub const OLDER: [&str; 10] = [
 
 /// The fighters made from scratch in the Studio (no Python kit reference; `data/roster_new.json`), each with its
 /// folder here.
-pub const NEW: [&str; 16] = [
+pub const NEW: [&str; 18] = [
     "CORNET",
     "CONTRABASS CLARINET",
     "MARIMBA",
@@ -108,6 +110,8 @@ pub const NEW: [&str; 16] = [
     "BARITONE HORN",
     "BASS SAX",
     "ENGLISH HORN",
+    "SUB-CONTRABASS SAX",
+    "SOPRILLO SAX",
 ];
 
 /// The developer fighters (`data/roster_dev.json`), each with its folder here: in the roster so a fight file can name
@@ -120,6 +124,7 @@ pub fn title_lines(fighter: &str) -> Option<(&'static str, &'static str)> {
     match fighter {
         "CONTRABASS CLARINET" => Some(("CONTRABASS", "CLARINET")),
         "CONTRABASSOON" => Some(("CONTRA", "BASSOON")),
+        "SUB-CONTRABASS SAX" => Some(("SUB-CONTRABASS", "SAX")),
         _ => None,
     }
 }
@@ -208,7 +213,9 @@ pub fn entry(fighter: &str) -> Option<Entry> {
         "BARITONE HORN" => entry!(baritone_horn),
         "BASS SAX" => entry!(bass_sax),
         "ENGLISH HORN" => entry!(english_horn),
+        "SUB-CONTRABASS SAX" => entry!(sub_contrabass_sax),
         "TARGET DUMMY" => entry!(target_dummy),
+        "SOPRILLO SAX" => entry!(soprillo_sax),
         _ => return None,
     })
 }

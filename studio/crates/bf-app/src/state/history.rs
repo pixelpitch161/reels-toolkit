@@ -20,8 +20,8 @@ impl AppState {
                     self.vm.history.set_uploaded(id, uploaded);
                     fx.push(Effect::SaveHistory(self.vm.history.clone()));
                     // the preview card of the draft's pairing follows its rematch and its records
-                    if was != self.card_facts() && self.can_ask() {
-                        fx.push(self.describe_fight());
+                    if was != self.card_facts() {
+                        self.redraw_card(fx);
                     }
                 }
             }

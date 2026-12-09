@@ -1,0 +1,23 @@
+"""Export the picked colour designs as painted model JSON (one process per instrument module)."""
+import os, sys, json, subprocess
+PICKS = [('d5', 'lacquer'), ('v3', 'baroque'), ('c2', 'neon'), ('p2', 'belt'), ('k3', 'vinyl'), ('a3', 'key_fade'), ('t2', 'ember'),
+         ('o3', 'equaliser'), ('e2', 'mortar'), ('m2', 'curtain'), ('f2', 'three'), ('s2', 'cover_swirl'), ('h2', 'ember')]
+OUT = os.environ.get('DESIGNS_OUT', '.')
+if __name__ == '__main__':
+    if len(sys.argv) == 3:
+        import importlib
+        M = importlib.import_module(sys.argv[1])
+        m = M.D[sys.argv[2]]()
+        keys = ('P', 'n', 'rgb', 'two', 'emit', 'gid', 'spec')
+        faces = [{k: (f[k].tolist() if hasattr(f[k], 'tolist') else f[k]) for k in keys} for f in m['faces']]
+        def clean(v):
+            if isinstance(v, (list, tuple)): return [clean(x) for x in v]
+            if isinstance(v, bool): return v
+            if hasattr(v, 'item'): v = v.item()
+            return v
+        faces = [{k: clean(v) for k, v in f.items()} for f in faces]
+        json.dump({'faces': faces}, open(f'{OUT}/{M.NAME}.json', 'w'))
+        print(M.NAME, len(faces))
+    else:
+        for mod, slug in PICKS:
+            subprocess.run([sys.executable, __file__, mod, slug], check=True)

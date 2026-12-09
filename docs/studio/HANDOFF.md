@@ -17,11 +17,11 @@ guide (`guide\index.html` in the program folder, written with the app's own pict
 Update button in the toolbar, then "Build version X", then "Restart now", and "Go back" to the version before.
 Removal is a button in Settings; it keeps settings, the queue, logs and every video.
 
-**What it can make.** Any of the 2,070 pairings (46 fighters, each against each of the other 45, either side), on any
+**What it can make.** Any of the 2,256 pairings (48 fighters, each against each of the other 47, either side), on any
 theme the pair is offered: pick the two fighters, balance, pick a seed from the shortlist with its picture and
 sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`.
 
-**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 46 names,
+**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 48 names,
 `bf_content::themes::PORTED_THEMES` 62).
 
 - **The 20 kit fighters are exact** against the Python kit: ACOUSTIC, ALTO SAX, BASS CLARINET, BASS DRUM, BASSOON,
@@ -30,10 +30,12 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
 - **The 10 older fighters were ported "close enough for the eye test"**, as the owner decided on Nov 14: ACCORDION,
   BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN. They fight, look and sound like
   themselves, but are not checked bit for bit against their old episodes. Each starts on its own home theme.
-- **The 16 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 3), each with its own move set and VS
+- **The 18 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 9), each with its own move set and VS
   card: CORNET, CONTRABASS CLARINET, MARIMBA, PICCOLO, SOPRANO SAX, MELLOPHONE, TIMPANI, CONTRABASSOON, FLUGELHORN,
   SNARE DRUM, OCTOBASS, BASS GUITAR, OPHICLEIDE, BARITONE HORN, BASS SAX (these three arrived in version 1.10.0,
-  Dec 2), ENGLISH HORN (Dec 3, `docs/superpowers/specs/2026-12-03-english-horn-fighter-design.md`). HORN is shown as
+  Dec 2), ENGLISH HORN (Dec 3, `docs/superpowers/specs/2026-12-03-english-horn-fighter-design.md`), SUB-CONTRABASS SAX (Dec 9,
+  see "The Sub-contrabass Sax" under the fight rework), SOPRILLO SAX (Dec 9, see "The Soprillo Sax" there). HORN is
+  shown as
   FRENCH HORN (its roster key stays HORN).
 - **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
   tango, heist, horror trap, hot jazz, mambo, prog duel, second line, stadium rock.
@@ -328,7 +330,7 @@ what was measured: `fight-rework-measurements.md`.
   aim that leads a steering enemy, `lead`), `blocks.rs` (the kit: hunt, keep a distance, circle, cut off, herd to
   the ropes, wind up and charge with a barge), `pacing.rs` (the shape of a fight: exchanges, heavy hits send the
   victim flying, rope slams, follow-ups, the fight heats up, no dead air, a special is set up, every strength has
-  a cost), `tells.rs` (an attack is announced before it lands; a dodge reads it), `starter.rs` (form 1 of all 46:
+  a cost), `tells.rs` (an attack is announced before it lands; a dodge reads it), `starter.rs` (form 1 of all 48:
   one table row a fighter), `tests.rs`. Events it adds to a recording: `tell`, `setup`, `dash`, `dodge`, `barge`,
   `rope_slam` (and hits of kind `rope_slam`; `slam` is the older slam ability's).
 - **1000 hit points.** The engine keeps its units (100). Everything a person sees in a rework fight is times ten:
@@ -402,6 +404,130 @@ it always was.
   making the blast worth more than the shell (shell x0.25, blast x0.9, the rest x0.42: 57% roster-wide, the
   Clarinet 5 of 12, but 45% of fights without a K.O.), which was not done.
 
+### The Flute, the third reworked fighter (Dec 9)
+
+Design and the owner's picks: `2026-12-09-flute-rework-design.md`. `latest_form("FLUTE")` is 2, so a new fight in
+the app gets the reworked Flute; a fight with `forms = [1, n]`, or without `rework`, is the Flute it always was.
+
+- **The engine** is `bf-sim/src/brain/flute.rs` (tests in `brain/flute/tests.rs`): the trapper, the strike that
+  rears for a beat and locks its lane a third of a beat before it goes, thrown baskets, the bodyguard, the
+  blowpipe (FLUTTER TONGUE), the dance (SNAKE DANCE) and the king cobra (PICCOLO). It takes the striker's beat
+  (basket drops), its sixteenth grid (in place of the nips) and a step after the striker's own (`schedule.rs`), the
+  three abilities (`abilities/mod.rs`, `flute::fire`) and the footwork (`starter.rs`, `flute::want`) only when
+  `flute::on` says so. The cobras stay the striker's own baskets, so `basket` and `strike` events are as in form
+  1 and the look finds them as before; what is new goes out as the events listed at the top of the file. Every
+  number is a constant there, not the roster's (the roster's are form 1's).
+- **The picture** is `bf-content/src/fighters/flute/snake.rs` (the charmed cobra: a posed body with coils, sway,
+  hood, rear, strike and wobble; the king is the same snake made big in steel and gold), `form2.rs` (which fight
+  is a form 2 fight, the snakes in place of the starter's cobras, the floor's shadows) and `form2_ink.rs` (the
+  crisp marks: the shadow that goes first and the fang marks, the tumbling basket, the turban bodyguard, the
+  snake darts, the dance's ribbons, the emperor's entrance), bold look only, every hook behind `FluteLook::form2`
+  (read from the recording's `rework` and `forms` rules). The bodyguard is drawn in the cobras' own steel blue
+  with their dark bands and outline (the owner's call; it was emerald on the try-out page). **The sound** is
+  `FluteSound::form2` in `sound.rs`, behind the same test. The card's texts are in `cards.rs`.
+- **Balance (ground rule 9).** `ballfight pairs --only FLUTE --dmg 0.45 --seeds 6`: it wins 59% of its K.O. fights
+  against the other 45 with the try-out damage numbers times 0.45 (`TUNE`; untuned it won 96%). About half of
+  those test fights end without a K.O. (51%; 28% at x0.5, where it wins 74%): at this scale it needs most of a
+  minute to take 1000 HP, and so do most opponents against a Flute that circles out of reach. Most pairings are
+  one-sided either way. Against the six rivals of its page, 20 fights each from the left corner: Bass Drum 12 wins
+  of 12 K.O.s, Piccolo 2 of 2, Trumpet 0 of 2, Violin 0 of 1, Clarinet 0 of 19, Harp 0 of 20.
+- **The king cobra** needs the Flute under 250 HP, so it shows in about a third of its fights at this balance
+  (32% over 270 fights; under one in ten untuned).
+- **The Clarinet, the Harp, the Horn, the Trombone, the Bass Clarinet, the Contrabassoon and the Organ** win
+  every fight against it that ends: they reach further than a cobra or stay on top of the Flute. Damage alone
+  evens those pairings only near the untuned numbers, where it beats nearly everyone else.
+
+### The Sub-contrabass Sax, the first fighter born reworked (Dec 9)
+
+Design and the owner's picks: `2026-12-09-sub-contrabass-sax-design.md`. A new fighter (the 47th), made on the
+workbench as a developer fighter and then given its roster place. It has one form: everything it does is its brain
+file, in any fight it is in (only its footwork waits for a rework fight).
+
+- **The engine** is `bf-sim/src/brain/subsax.rs` (tests in `brain/subsax/tests.rs`): 26 HERTZ (four wavefronts in a
+  cone, started on every fourth beat) and TIMBER (the horn falls along a locked lane on an enemy inside 2.5), the
+  giant steps whose footfalls stomp, the ropes that hum after its notes, 13 METRES (the floor shakes everywhere but
+  the calm patch round it), WORLD RECORD (it grows) and 164 YEARS (a lane is drawn, turns and is built, under 250
+  HP). Its roster kinds (`hertz`, `far`, `record`, `years`) carry only names, so the app, the HUD and the tools know
+  it; every number is a constant at the top of the brain file, and `BALANCE` there scales all its hits.
+- **The picture** is `bf-content/src/fighters/sub_contrabass_sax/`: `look.rs` orders the drawing, `attacks.rs` and
+  `specials.rs` draw the seven picked looks (Black tide, Demolition, Shock rings, Red hot ropes, Subwoofer, Tape
+  measure, and the assembly on the blueprint floor), `shared.rs` holds their tools. Its ball is pitch black, so its
+  look gives a lighter tone for its name, HP bar and VS-card name (`Look::hud_colour`, a hook any dark fighter can
+  use). **The sound** is `sound.rs` (a low note or noise for every move) on its own voice, `voice.rs`: Sx1 on the reed
+  engine, the bass sax's cone twice as long, in tune from its 26 Hz A flat up.
+- **The app's corner card** cannot fit its 14-letter first word at 21 tall, so `screens/matchup.rs` writes the name
+  as "SUB-CONTRA" over "BASS SAX" (`HAND_SPLITS`).
+- **Balance.** `ballfight pairs --only "SUB-CONTRABASS SAX" --dmg 0.45 --seeds 3`: 56% against the other 46 with
+  every hit at 0.7 of its try-out number (84% at 1.0). The match-ups swing hard: at 0.7 it loses all six fights to
+  13 fighters and wins all six against 16. It never beats BASS DRUM, CLARINET, HORN or TROMBONE at any scale tried:
+  they fight on top of it, where only TIMBER reaches.
+
+### The Soprillo Sax, the second fighter born reworked (Dec 9)
+
+Design and the owner's picks: `2026-12-09-soprillo-sax-design.md`. A new fighter (the 48th), made on the workbench
+as a developer fighter and then given its roster place, the same way as the Sub-contrabass Sax. It has one form:
+everything it does is its brain file, in any fight it is in (only its footwork waits for a rework fight).
+
+- **The engine** is `bf-sim/src/brain/soprillo.rs` (tests in `brain/soprillo/tests.rs`): RUN RINGS (it laps the
+  enemy, the line it draws is a fence, a closed ring snaps shut), the flyweight footwork with the teleport (once in
+  four beats it stands on the far side of the enemy, cut on the way, only where it lands inside the ropes with the
+  enemy on its way), the rope that fires it back after a hard knock, YOUR OWN SIZE (the enemy is 0.6 of its size for
+  eight beats and hits like it), SMALL WORLD (the ropes close to 1.85 for eight beats, live, and it circles inside
+  them a lap a beat) and 33 CENTIMETRES (a speck at 52 units a second, dozens of bounces, a mark a pass, one tally
+  hit at the end, under 250 HP). Its roster kinds (`rings`, `shrink`, `world`, `tiny`) carry only names; every
+  number is a constant at the top of the brain file.
+- **The picture** is `bf-content/src/fighters/soprillo_sax/`: `look.rs` orders the drawing, `attacks.rs` draws RUN
+  RINGS as a live wire, the teleport's row of afterimages and the comet off the rope, `specials.rs` the glass jar,
+  the lights out with its laps, and the long exposure. A look that shows motion is drawn from where the fighter
+  really was and is (the teleport's `fx_blink` carries both ends), never at fixed offsets from a hit. **The sound**
+  is `sound.rs` on its own voice, `voice.rs`: So1 on the reed engine, the soprano's cone at half the length, in tune
+  from its A flat at 415 Hz to the B flat two octaves up; the level table marks it piercing, so its highs are tamed.
+- **Balance.** Almost nobody can hit it, so scaling its hits alone only makes fights that never end (hits at 0.6:
+  63% wins, 47% of the test fights without a K.O.). It is frail instead: every hit on it counts double (`FRAIL`,
+  through the ball's `guard`), and its own hits are at 0.9 (`BALANCE`). `ballfight pairs --only "SOPRILLO SAX" --dmg
+  0.45 --seeds 3`: 59% against the other 47 with 4% unfinished (92% untuned). It never beats BASS CLARINET, DRUMS,
+  HARP, HORN, OPHICLEIDE, ORGAN, SOUSAPHONE, TROMBONE or TRUMPET: they reach it wherever it runs, and HORN, HARP and
+  TROMBONE end it in 8 to 16 seconds at that test scale.
+- **The Classic sound lock** pairs each fighter without a theme fight with the next name of the list, so the
+  Sub-contrabass Sax's line became SUB-CONTRABASS SAX v SOPRILLO SAX when the Soprillo arrived.
+
+### The French Horn, the fourth reworked fighter (Dec 9)
+
+Design and the owner's picks: `2026-12-09-horn-rework-design.md` (RA1 the flamethrower, RS1 the backdraft, RR2 the
+rocket rip, RF1 FLASHOVER). `latest_form("HORN")` is 2, so a new fight in the app gets the reworked Horn; a fight
+with `forms = [1, n]`, or without `rework`, is the Horn it always was (the echo call).
+
+- **The engine** is `bf-sim/src/brain/horn.rs` (the jet, its footwork and the hooks; tests in `brain/horn/tests.rs`)
+  and `brain/horn/specials.rs` (the three specials). It takes the echo kind's sixteenth (`horn::tick` answers
+  `true`, so no echo is called), a step after the echo kind's (`schedule.rs`), the three abilities
+  (`abilities/mod.rs`; it has no other) and the footwork (`starter.rs`) only when `horn::on` says so. The rocket rip
+  sends the round-2 afterburner's events (`burner`, `burner_go`, `fx_jet`, `fx_bank`, `burner_off`, `patch`), so it
+  is drawn and heard as the try-out was. Every number is a constant there; `TUNE` scales every damage number.
+- **The new name.** Its low move is shown as FLASHOVER from form 2 on: `bf_core::roster::shown_move` gives the
+  name, `ability` and `setup` events carry it, the HUD (`ring/hud.rs`, through `Recording::move_shown`), the story's
+  low move (`Setup::lows`, the export's and the check's lows), the Music screen's markers
+  (`roster::same_move`), the app's card and the composer's move list (`idiom/brass.rs`) all read it. The roster
+  name stays FINAL FLICK, so form 1 fights replay with the name they had.
+- **The picture** is `bf-content/src/fighters/horn/form2.rs` (the jet, the afterburner's flight for the rocket rip,
+  their light, floor and glows) and `form2_sp.rs` (the backdraft, the rocket rip's lanes and FLASHOVER), bold look
+  only, drawn from the events alone (a form 1 fight has none of them); the effects kit is `vfx.rs`. **The sound**
+  is `HornSound::flame` and `HornSound::specials` in `sound.rs`; the old FINAL FLICK fanfare answers FLASHOVER too,
+  as in the clips. The card's texts are in `horn/card.rs`.
+- **Proof that it is the code the owner watched:** 240 try-out runs (every opponent, five sets of stage directions,
+  2 seeds) dumped with every event on the try-out binary (codes `RA1,RS1,RR2,RF1`) and the merged one (no codes):
+  728,021 event lines, none differ but the low move's new name. Two fight files' soundtracks are byte for byte the
+  same, and their frames too, but for the HUD line that now reads FLASHOVER.
+- **Balance (ground rule 9).** `ballfight pairs --only HORN --dmg 0.45 --seeds 6`: it wins 57% of its K.O. fights
+  against the other 47 with the try-out damage numbers times 0.64 (`TUNE`; untuned it won 94%), and 34% of those
+  fights end without a K.O. The band is steep (0.7 76%, 0.62 44%, 0.6 34%). Against the six rivals of its page, 20
+  fights each from the left corner: Trumpet 4 wins of 20 K.O.s, Violin 18 of 19, Piccolo 14 of 14, Bass Drum 0 of
+  20, Clarinet 0 of 20, Harp 13 of 20.
+- **The Clarinet** beats every version of the flamethrower: it keeps out of the jet's reach (the Horn deals it
+  about 18 a fight), and damage alone does not change that. The Bass Drum, Bari Sax, Contrabassoon, Organ and
+  Snare Drum also win nearly every fight against it that ends.
+- **FLASHOVER** needs the Horn under 250 HP, so at this balance it shows about once in every two fights (0.45 a
+  fight over 282 fights).
+
 ### The try-out workbench (for the next fighters' pages)
 
 A fighter's ideas are built as real fights before the owner picks. What is shared and stays:
@@ -415,7 +541,22 @@ A fighter's ideas are built as real fights before the owner picks. What is share
   what happened; `ballfight events FIGHT.toml --show kinds` prints a fight's events with their video times;
   `clips.py` takes `"lab"` in a job.
 - When the picks are in: the picked try-outs become the fighter's own brain file and look files, and its try-out
-  code, codes and unpicked looks are deleted (the Tuba's and the Euphonium's were, Dec 9).
+  code, codes and unpicked looks are deleted (the Tuba's, the Euphonium's, the Flute's and the French Horn's
+  were, Dec 9).
+
+## The colour designs (Dec 9)
+
+Thirteen fighters have a colour design the owner picked one instrument at a time: Tuba T3 Indigo lacquer, Violin
+V30 Baroque, Clarinet C11 Neon, Piano P21 Racing belt, Drums D31 Record, Accordion A14 Keyboard fade, Trumpet TR15
+Ember, Organ O33 Equaliser, Euphonium E18 Mortar, Marimba M34 Stage curtain, Flute F6 Three joints, Sousaphone S37
+Swirl, French Horn H18 Ember. A design is the fighter's model with the paint on it (faces cut into cells), packed
+in `crates/bf-content/data/designs/<NAME>.<n>.bfpm` and listed in `bf_content::designs`. The fight file's
+`picture.designs = [left, right]` names the design each corner wears (0 or absent: the plain model), so every
+older fight draws as it did; the app writes each fighter's newest design into the fights it makes, and the
+Match-up portraits show it. FLUTE (a drawn pixel-art flute), TRUMPET and SOUSAPHONE (own sprites) take the design
+in their look's `wear`. The paint kit, the review pages' generator and the packer are in `scripts/designs/`
+(README there). The real Match-up screen's snapshot (`real_matchup_1440x900`, FLUTE v TROMBONE) shows the Flute's
+design now, so it needs updating at the next run of the app's screen tests on the PC.
 
 ## The bold effects (attack upgrades, Nov 24)
 
