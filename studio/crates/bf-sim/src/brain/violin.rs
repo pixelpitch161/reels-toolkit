@@ -35,6 +35,9 @@ const DMG_ARROW_ROPE: f64 = 3.5;
 const DMG_SKIP: f64 = 3.2;
 const DMG_RETURN: f64 = 3.0;
 const DMG_LUNGE: f64 = 5.6;
+/// The crushing wave (`BS3`): every sixteenth while it carries the enemy, and the slam at the far rope.
+const DMG_CARRY: f64 = 0.7;
+const DMG_SLAM: f64 = 8.0;
 
 /// BA1: how fast the wave crosses, how long a stroke is (units), how far off the rope the string bites.
 pub const WAVE_SPEED: f64 = 5.0;
@@ -57,7 +60,7 @@ pub const LUNGE_REACH: f64 = 2.9;
 pub const LUNGE_HALF: f64 = 0.36;
 
 #[derive(Clone, Copy, Debug, Default)]
-struct Stroke {
+pub(super) struct Stroke {
     ax: usize,
     side: f64,
     s0: f64,
@@ -67,14 +70,20 @@ struct Stroke {
     going: bool,
 }
 
+/// A wave crossing the ring from rope `ax`/`side`. `style`: 0 the bowed note, 1 a tremolo ripple, 2 one of the four
+/// that close on the middle, 3 the crushing wave that carries the enemy to the far rope.
 #[derive(Clone, Copy, Debug)]
-struct Wave {
+pub(super) struct Wave {
     ax: usize,
     side: f64,
     lo: f64,
     hi: f64,
     t0: f64,
     hit: bool,
+    speed: f64,
+    dmg: f64,
+    style: i64,
+    carry: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -108,13 +117,13 @@ struct Throw {
 pub struct Lab {
     k16: i64,
     t_fx: f64,
-    next: f64,
+    pub(super) next: f64,
     /// Where the bow points.
-    th: f64,
+    pub(super) th: f64,
     next_id: i64,
     // BA1
-    stroke: Option<Stroke>,
-    goal: Option<(usize, f64, f64)>,
+    pub(super) stroke: Option<Stroke>,
+    pub(super) goal: Option<(usize, f64, f64)>,
     t_goal: f64,
     waves: Vec<Wave>,
     // BA2
@@ -145,11 +154,11 @@ impl Lab {
     }
 }
 
-fn fv(x: f64) -> Value {
+pub(super) fn fv(x: f64) -> Value {
     Value::Float(x)
 }
 
-fn iv(x: i64) -> Value {
+pub(super) fn iv(x: i64) -> Value {
     Value::Int(x)
 }
 
@@ -193,8 +202,41 @@ fn in_ring(f: &Fight, p: V2, pad: f64) -> V2 {
     [clamp(p[0], -lim, lim), clamp(p[1], -lim, lim)]
 }
 
+/// A wave leaves rope `ax`/`side` over `lo..hi` (event `vl_wave`: ax, side, lo, hi, speed, style).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn launch(
+    f: &mut Fight,
+    k: usize,
+    lab: &mut Lab,
+    ax: usize,
+    side: f64,
+    lo: f64,
+    hi: f64,
+    speed: f64,
+    dmg: f64,
+    style: i64,
+) {
+    lab.waves.push(Wave {
+        ax,
+        side,
+        lo,
+        hi,
+        t0: f.t,
+        hit: false,
+        speed,
+        dmg,
+        style,
+        carry: false,
+    });
+    f.ev(
+        "vl_wave",
+        k as i64,
+        vec![iv(ax as i64), fv(side), fv(lo), fv(hi), fv(speed), iv(style)],
+    );
+}
+
 /// The enemy is thrown along `away`, and the rope it meets counts.
-fn throw_to_rope(f: &mut Fight, k: usize, away: V2, boost: f64, dmg: f64) {
+pub(super) fn throw_to_rope(f: &mut Fight, k: usize, away: V2, boost: f64, dmg: f64) {
     let o = 1 - k;
     let v_shared = f.rules.v;
     let ball = &mut f.balls[o];
@@ -240,7 +282,10 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) -> bool {
     match w {
         // ---- BA1 the ring is the violin
         1 => {
-            if let Some(mut s) = lab.stroke {
+            let special = super::violin2::step(f, k, dt, &mut lab);
+            if let Some(sp) = special {
+                pose = sp;
+            } else if let Some(mut s) = lab.stroke {
                 if !s.going {
                     s.going = true;
                 }
@@ -268,19 +313,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) -> bool {
                 }
                 if t >= s.t1 {
                     let (lo, hi) = (s.s0.min(s.s1), s.s0.max(s.s1));
-                    lab.waves.push(Wave {
-                        ax: s.ax,
-                        side: s.side,
-                        lo,
-                        hi,
-                        t0: t,
-                        hit: false,
-                    });
-                    f.ev(
-                        "vl_wave",
-                        k as i64,
-                        vec![iv(s.ax as i64), fv(s.side), fv(lo), fv(hi), fv(WAVE_SPEED)],
-                    );
+                    launch(f, k, &mut lab, s.ax, s.side, lo, hi, WAVE_SPEED, DMG_WAVE, 0);
                     lab.stroke = None;
                     lab.next = t + 0.75 * beat;
                 } else {
@@ -372,21 +405,58 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) -> bool {
             // the waves cross the ring
             let mut keep = Vec::new();
             for mut wv in std::mem::take(&mut lab.waves) {
-                let d = (t - wv.t0) * WAVE_SPEED;
-                if d > 2.0 * a + 0.3 {
+                let d = (t - wv.t0) * wv.speed;
+                // the four that close on the middle meet there and are spent
+                let end = if wv.style == 2 { a + 0.05 } else { 2.0 * a + 0.3 };
+                if d > end {
                     continue;
                 }
                 let front = wv.side * a - wv.side * d;
-                if !wv.hit && !held {
+                if wv.carry {
+                    // the crushing wave carries the enemy before it to the far rope, and slams it there
+                    if f.balls[o].held {
+                        wv.carry = false;
+                    } else {
+                        let far = a - ro;
+                        let at = clamp(front - wv.side * (ro + 0.02), -far, far);
+                        let b = &mut f.balls[o];
+                        b.p[wv.ax] = at;
+                        b.v[wv.ax] = 0.0;
+                        let fp = b.p;
+                        if (at + wv.side * far).abs() < 1e-6 {
+                            wv.carry = false;
+                            f.damage(k, o, DMG_SLAM, "wave", fp, 0);
+                            f.balls[o].stun = f.balls[o].stun.max(0.6);
+                            f.ev(
+                                "vl_slam",
+                                k as i64,
+                                vec![fv(fp[0]), fv(fp[1]), iv(wv.ax as i64), fv(-wv.side)],
+                            );
+                            // the far rope gives under it (the picture bows it)
+                            f.ev(
+                                "rope",
+                                o as i64,
+                                vec![iv(wv.ax as i64), iv(-wv.side as i64), fv(fp[0]), fv(fp[1]), fv(6.0)],
+                            );
+                        } else if tick {
+                            f.damage(k, o, DMG_CARRY, "wave", fp, 0);
+                        }
+                    }
+                } else if !wv.hit && !held {
                     let sd = foe[1 - wv.ax];
                     if (foe[wv.ax] - front).abs() < ro && sd > wv.lo - ro && sd < wv.hi + ro {
                         wv.hit = true;
-                        if f.damage(k, o, DMG_WAVE, "wave", foe, 0) {
-                            let mut away = [0.0; 2];
-                            away[wv.ax] = -wv.side;
-                            throw_to_rope(f, k, away, 2.8, DMG_WAVE_ROPE);
+                        let mut away = [0.0; 2];
+                        away[wv.ax] = -wv.side;
+                        if f.damage(k, o, wv.dmg, "wave", foe, 0) {
+                            match wv.style {
+                                0 => throw_to_rope(f, k, away, 2.8, DMG_WAVE_ROPE),
+                                1 => f.knock(o, away, 0.9),
+                                2 => f.knock(o, away, 2.2),
+                                _ => wv.carry = true,
+                            }
                         }
-                        f.ev("vl_wave_hit", k as i64, vec![fv(foe[0]), fv(foe[1])]);
+                        f.ev("vl_wave_hit", k as i64, vec![fv(foe[0]), fv(foe[1]), iv(wv.style)]);
                     }
                 }
                 keep.push(wv);
@@ -814,6 +884,11 @@ fn in_ring_raw(p: V2, lim: f64) -> V2 {
 pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
     if !on(f, k) {
         return None;
+    }
+    if which(f) == 1
+        && let Some(w) = super::violin2::want(f, k, v)
+    {
+        return Some(w);
     }
     let t = f.t;
     let lab = &f.brain.violin[k];

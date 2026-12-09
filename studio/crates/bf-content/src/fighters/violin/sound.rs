@@ -330,12 +330,167 @@ impl ViolinSound {
                     mix.place(&bus, &Sig::Mono(scratch(dur, seed)), tq, 0.05, pan);
                 }
                 "vl_wave" => {
-                    bowed(mix, m, 3.0, 1.0, tq, 0.24)?;
-                    mix.place("fx", &Sig::Mono(whoosh(0.9, 900.0, seed)), t, 0.16, 0.0);
+                    let st = if e.fields.len() > 6 { e.i(8) } else { 0 };
+                    match st {
+                        // a tremolo: the same note, again and again, each a sixteenth
+                        1 => bowed(mix, m, 1.0, 0.75, tq, 0.1)?,
+                        // the four closing: each rope its own open string, G D A E
+                        2 => {
+                            let (ax, side) = (e.i(3), e.f(4));
+                            let i = match (ax, side > 0.0) {
+                                (1, false) => 0,
+                                (0, true) => 1,
+                                (1, true) => 2,
+                                _ => 3,
+                            };
+                            bowed(mix, m - 12 + 7 * i, 6.0, 1.0, tq, 0.16)?;
+                            if i == 0 {
+                                mix.place("fx", &Sig::Mono(whoosh(1.0, 700.0, seed)), t, 0.2, 0.0);
+                            }
+                        }
+                        // the crushing wave: low, torn, a long scrape under it
+                        3 => {
+                            bowed(mix, m - 24, 8.0, 1.0, tq, 0.3)?;
+                            bowed(mix, m - 17, 8.0, 0.8, tq, 0.14)?;
+                            mix.place(&bus, &Sig::Mono(scratch(1.6, seed)), tq, 0.12, pan);
+                            mix.place("fx", &Sig::Mono(whoosh(1.6, 500.0, seed)), t, 0.22, 0.0);
+                        }
+                        _ => {
+                            bowed(mix, m, 3.0, 1.0, tq, 0.24)?;
+                            mix.place("fx", &Sig::Mono(whoosh(0.9, 900.0, seed)), t, 0.16, 0.0);
+                        }
+                    }
                 }
                 "vl_wave_hit" => {
-                    mix.place("fx", &Sig::Mono(synth::thud(0.4, 120.0, 45.0, seed)), t, 0.30, 0.0);
-                    bowed(mix, m + 12, 1.0, 1.0, tq, 0.16)?;
+                    let st = if e.fields.len() > 5 { e.i(5) } else { 0 };
+                    if st == 1 {
+                        mix.place("fx", &Sig::Mono(synth::thud(0.2, 160.0, 70.0, seed)), t, 0.14, 0.0);
+                    } else {
+                        mix.place("fx", &Sig::Mono(synth::thud(0.4, 120.0, 45.0, seed)), t, 0.30, 0.0);
+                        bowed(mix, m + 12, 1.0, 1.0, tq, 0.16)?;
+                    }
+                }
+                // ---- round 2: PIZZICATO
+                "vl_sling_wind" => {
+                    let wind = e.f(5);
+                    bowed(mix, m - 12, (wind / s16).round().max(1.0), 0.5, tq, 0.1)?;
+                    mix.place(&bus, &Sig::Mono(scratch(wind + 0.2, seed)), t, 0.05, pan);
+                }
+                "vl_sling" => {
+                    // the rope lets go: a deep twang, and the rush of the flight
+                    plucked(mix, m - 12, 1.0, t, 0.36)?;
+                    plucked(mix, m - 5, 0.8, t, 0.16)?;
+                    mix.place("fx", &Sig::Mono(whoosh(0.4, 2000.0, seed)), t, 0.16, pan);
+                }
+                "vl_sling_hit" => {
+                    mix.place("fx", &Sig::Mono(synth::thud(0.5, 110.0, 40.0, seed)), t, 0.38, 0.0);
+                    bowed(mix, m + 12, 2.0, 1.0, tq, 0.18)?;
+                }
+                "vl_sling_land" => mix.place("fx", &Sig::Mono(synth::thud(0.25, 160.0, 60.0, seed)), t, 0.18, 0.0),
+                "vl_pluck" => {
+                    // five plucks up the scale
+                    let i = e.i(3).max(0) as usize;
+                    plucked(mix, step(m, 2 * i), 1.0, t, 0.28)?;
+                }
+                "vl_note_hit" => {
+                    mix.place("fx", &Sig::Mono(ping(2800.0, 0.25)), t, 0.06, pan);
+                    mix.place("fx", &Sig::Mono(synth::thud(0.2, 170.0, 70.0, seed)), t, 0.16, 0.0);
+                }
+                "vl_snap_wind" => mix.place(&bus, &Sig::Mono(scratch(e.f(6) + 0.1, seed)), t, 0.06, pan),
+                "vl_snap" => {
+                    // a snap pizzicato: the string slaps the wood, then zips round the ropes
+                    plucked(mix, m - 12, 1.0, t, 0.38)?;
+                    mix.place("fx", &Sig::Mono(synth::thud(0.15, 240.0, 90.0, seed)), t, 0.26, 0.0);
+                    mix.place("fx", &Sig::Mono(whoosh(0.85, 3200.0, seed)), t, 0.1, 0.0);
+                }
+                "vl_slap" => {
+                    mix.place("fx", &Sig::Mono(synth::thud(0.35, 130.0, 50.0, seed)), t, 0.3, 0.0);
+                    plucked(mix, m + 7, 1.0, t, 0.2)?;
+                }
+                "vl_snap_meet" => {
+                    plucked(mix, m, 1.0, t, 0.22)?;
+                    plucked(mix, m + 12, 0.9, t, 0.16)?;
+                    mix.place("fx", &Sig::Mono(synth::thud(0.25, 180.0, 70.0, seed)), t, 0.18, 0.0);
+                }
+                // ---- round 2: TREMOLO
+                "vl_trem_end" => bowed(mix, m + 12, 2.0, 0.8, tq, 0.14)?,
+                "vl_dstop" => {
+                    mix.place("fx", &Sig::Mono(ping(1900.0, 0.3)), t, 0.07, pan);
+                    plucked(mix, m + 12, 0.9, t, 0.16)?;
+                }
+                "vl_plate" => {
+                    // the floor's note: higher for a finer pattern, glassy
+                    let (n, mm) = (e.i(3), e.i(4));
+                    let note = step(m, (n + mm) as usize);
+                    bowed(mix, note, 2.0, 0.6, tq, 0.1)?;
+                    let hz = 440.0 * dmath::pow(2.0, f64::from(note + 12 - 69) / 12.0);
+                    mix.place("fx", &Sig::Mono(ping(hz, 0.5)), t, 0.04, pan);
+                }
+                "vl_plate_jump" => {
+                    mix.place(
+                        "fx",
+                        &Sig::Mono(synth::hp(&scratch(0.12, seed), 3000.0, FILTER_O)),
+                        t,
+                        0.06,
+                        0.0,
+                    );
+                    mix.place("fx", &Sig::Mono(synth::thud(0.18, 90.0, 40.0, seed)), t, 0.1, 0.0);
+                }
+                "vl_plate_hit" => mix.place("fx", &Sig::Mono(synth::thud(0.3, 140.0, 55.0, seed)), t, 0.24, 0.0),
+                // ---- round 2: SCREECH
+                "vl_lap" => {
+                    // up the four strings as it runs the ropes
+                    let leg = e.f(4) / 4.0;
+                    for i in 0..4 {
+                        let at = ctx.q16(t + leg * f64::from(i));
+                        bowed(mix, m - 12 + 7 * i, (leg / s16).round().max(1.0), 0.9, at, 0.14)?;
+                    }
+                }
+                "vl_meet" => {
+                    mix.place("fx", &Sig::Mono(synth::thud(0.7, 90.0, 30.0, seed)), t, 0.45, 0.0);
+                    mix.place("fx", &Sig::Mono(glass(seed)), t, 0.12, 0.0);
+                    bowed(mix, m, 4.0, 1.0, tq, 0.2)?;
+                    bowed(mix, m + 7, 4.0, 1.0, tq, 0.16)?;
+                    bowed(mix, m + 12, 4.0, 1.0, tq, 0.14)?;
+                }
+                "vl_crush" => {
+                    let dur = e.f(6);
+                    bowed(mix, m - 12, (dur / s16).round().max(2.0), 1.0, tq, 0.2)?;
+                    mix.place(&bus, &Sig::Mono(scratch(dur, seed)), t, 0.14, pan);
+                }
+                "vl_break" => {
+                    // the string goes: a crack, a high twang, and the two ends whistling through the air
+                    plucked(mix, m + 24, 1.0, t, 0.3)?;
+                    mix.place(
+                        "fx",
+                        &Sig::Mono(synth::hp(&scratch(0.08, seed), 2500.0, FILTER_O)),
+                        t,
+                        0.22,
+                        0.0,
+                    );
+                    mix.place("fx", &Sig::Mono(synth::thud(0.3, 200.0, 80.0, seed)), t, 0.2, 0.0);
+                    mix.place("fx", &Sig::Mono(whoosh(0.5, 1600.0, seed)), t, 0.14, pan);
+                    mix.place(
+                        "fx",
+                        &Sig::Mono(synth::hp(&scratch(0.05, seed + 1), 3500.0, FILTER_O)),
+                        t + 0.5,
+                        0.24,
+                        0.0,
+                    );
+                    mix.place("fx", &Sig::Mono(whoosh(0.5, 1300.0, seed + 2)), t + 0.5, 0.12, pan);
+                }
+                "vl_whip_hit" => {
+                    mix.place("fx", &Sig::Mono(synth::thud(0.35, 130.0, 50.0, seed)), t, 0.32, 0.0);
+                    bowed(mix, m + 12, 1.0, 1.0, tq, 0.14)?;
+                }
+                "vl_restring" => {
+                    plucked(mix, m - 12, 0.8, t, 0.16)?;
+                    plucked(mix, m, 0.9, t + 0.08, 0.16)?;
+                }
+                "vl_press" => mix.place(&bus, &Sig::Mono(scratch(e.f(5), seed)), t, 0.1, pan),
+                "vl_slam" => {
+                    mix.place("fx", &Sig::Mono(synth::thud(0.7, 85.0, 30.0, seed)), t, 0.46, 0.0);
+                    bowed(mix, m - 12, 3.0, 1.0, tq, 0.22)?;
                 }
                 // BA2: the string's twang as it flies, the saw on it, the snap
                 "vl_shot" => {

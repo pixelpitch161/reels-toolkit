@@ -40,6 +40,9 @@ mod vfx;
 
 use vfx::{Field, P2};
 
+#[path = "lab2.rs"]
+mod lab2;
+
 type W2 = [f64; 2];
 
 const WHITE: V3 = [255.0, 252.0, 246.0];
@@ -126,6 +129,18 @@ fn dang(a: f64, b: f64) -> f64 {
 
 fn mix(a: V3, b: V3, s: f64) -> V3 {
     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * s)
+}
+
+/// A wave's speed and style (`bf_sim::brain::violin::launch`; the first waves had neither: 5 and 0).
+fn wave_of(e: &Event) -> (f64, i64) {
+    let sp = if e.fields.len() > 5 { e.f(7) } else { WAVE_SPEED };
+    let st = if e.fields.len() > 6 { e.i(8) } else { 0 };
+    (sp, st)
+}
+
+/// How far a wave of style `st` goes before it is spent (the four that close stop in the middle).
+fn wave_end(st: i64) -> f64 {
+    if st == 2 { A + 0.05 } else { 2.0 * A + 0.4 }
 }
 
 fn is_hit(e: &Event, what: &str) -> bool {
@@ -620,6 +635,42 @@ impl ViolinLook {
                         longbow(fr, cam, me, u, if arrow { ps.a } else { 0.0 }, arrow, col);
                     }
                     4 => {}
+                    // the slingshot: the bow held back on the run, then out ahead like a lance
+                    7 => {
+                        let reach = if ps.a >= 2.0 { 0.25 } else { -0.15 };
+                        bow(fr, cam, add(me, u, R * 0.7 + reach), u, blen, R + 0.05, 1.0);
+                    }
+                    // plucking: the bow tucked under the arm, along its side
+                    8 => {
+                        let n = perp(u);
+                        let flick = 0.06 * dmath::sin(PI * (ps.a - ps.a.floor()));
+                        bow(
+                            fr,
+                            cam,
+                            add(add(me, n, -(R * 0.95 + flick)), u, -blen * 0.45),
+                            u,
+                            blen,
+                            R + 0.02,
+                            1.0,
+                        );
+                    }
+                    // the tremolo and the strain: the bow along the rope, sawing short and fast
+                    9 => {
+                        let ax = if me[0].abs() >= me[1].abs() { 0 } else { 1 };
+                        let side = if me[ax] >= 0.0 { 1.0 } else { -1.0 };
+                        let c = rope_pt(ax, side, me[1 - ax]);
+                        let mut d = [0.0; 2];
+                        d[1 - ax] = 1.0;
+                        bow(
+                            fr,
+                            cam,
+                            add(c, d, -blen * 0.5 + 0.18 * ps.a),
+                            d,
+                            blen,
+                            ROPE_Y[1] + 0.03,
+                            -side,
+                        );
+                    }
                     // en garde: the foil
                     5 => {
                         let (pull, reach) = if ps.a < 0.0 {
@@ -692,6 +743,7 @@ impl ViolinLook {
         self.ba4_over(p, f, arr, depth);
         self.ba5_over(p, f, arr, depth);
         self.ba6_over(p, f, arr, depth);
+        self.r2_over(p, f, arr, depth);
     }
 
     /// BA1: the shivering ropes, the rosin, the wavefront.
@@ -746,34 +798,62 @@ impl ViolinLook {
                 }
                 "vl_wave" => {
                     let (ax, side, lo, hi) = (e.i(3) as usize, e.f(4), e.f(5), e.f(6));
+                    let (speed, st) = wave_of(e);
                     let age = t - e.t;
-                    let d = age * WAVE_SPEED;
-                    if d > 2.0 * A + 0.4 || age < 0.0 {
+                    let d = age * speed;
+                    let end = wave_end(st);
+                    if d > end || age < 0.0 {
                         continue;
                     }
-                    let fade = (1.0 - ss(2.0 * A - 0.6, 2.0 * A + 0.4, d)) * (0.55 + 0.45 * ss(0.0, 0.2, age));
+                    let fade = (1.0 - ss(end - 0.6, end, d)) * (0.55 + 0.45 * ss(0.0, 0.2, age));
+                    // by style: how tall, how bright, how many echoes, how much it bulges
+                    let (tall, bright, echoes, bulge_k) = match st {
+                        1 => (0.45, 0.6, 1, 0.2),
+                        2 => (1.25, 1.0, 3, 0.0),
+                        3 => (1.55, 1.0, 3, 0.0),
+                        _ => (1.0, 1.0, 3, 0.35),
+                    };
+                    let jag = |along: f64| -> f64 {
+                        if st == 3 {
+                            // a crushed note: the front is torn into teeth that grind along
+                            let x = along * 3.2 + t * 2.5;
+                            0.16 * (2.0 * (x - x.floor()) - 1.0).abs()
+                        } else {
+                            0.0
+                        }
+                    };
                     // the front bulges ahead in the middle, as a wave from a bowed stretch does; a curtain of light
                     // from the floor up, brightest at its foot, and two fainter echoes behind it
                     let (mid, halfspan) = (0.5 * (lo + hi), 0.5 * (hi - lo) + 0.35);
                     let front = |along: f64, back: f64| -> f64 {
                         let r = ((along - mid) / halfspan).clamp(-1.0, 1.0);
-                        let bulge = 0.35 * (1.0 - r * r);
+                        let bulge = bulge_k * (1.0 - r * r) + jag(along);
                         side * A - side * (d - back + bulge).max(0.0)
                     };
-                    for (j, (back, kk)) in [(0.0, 1.0), (0.38, 0.5), (0.74, 0.25)].into_iter().enumerate() {
+                    let col_w = if st == 3 {
+                        mix(col, [40.0, 10.0, 70.0], 0.35)
+                    } else {
+                        col
+                    };
+                    for (j, (back, kk)) in [(0.0, 1.0), (0.38, 0.5), (0.74, 0.25)]
+                        .into_iter()
+                        .take(echoes)
+                        .enumerate()
+                    {
                         if d - back < 0.0 {
                             continue;
                         }
-                        let steps = 44;
+                        let steps = if st == 3 { 90 } else { 44 };
+                        let (l0, l1) = if st >= 2 { (lo, hi) } else { (lo - 0.3, hi + 0.3) };
                         let line = |y: f64, shimmer: f64| -> Vec<(W2, f64)> {
                             (0..=steps)
                                 .map(|i| {
                                     let s = i as f64 / steps as f64;
-                                    let along = lo - 0.3 + (hi - lo + 0.6) * s;
+                                    let along = l0 + (l1 - l0) * s;
                                     let mut q = [0.0; 2];
                                     q[ax] = front(along, back);
                                     q[1 - ax] = along;
-                                    (q, y + shimmer * dmath::sin(along * 4.0 + t * 14.0))
+                                    (q, y * tall + shimmer * dmath::sin(along * 4.0 + t * 14.0))
                                 })
                                 .collect()
                         };
@@ -788,11 +868,21 @@ impl ViolinLook {
                         } else {
                             &[(0.04, 3.5, 0.6), (0.3, 2.0, 0.3)]
                         };
-                        for &(y, w, a) in rows {
-                            path_light(arr, depth, cam, &line(y, 0.03), w, mix(col, WHITE, 0.35), a * kk * fade);
+                        let nrow = if st == 1 { 3 } else { rows.len() };
+                        for &(y, w, a) in &rows[..nrow] {
+                            let w = if st == 1 { w * 0.6 } else { w };
+                            path_light(
+                                arr,
+                                depth,
+                                cam,
+                                &line(y, 0.03),
+                                w,
+                                mix(col_w, WHITE, 0.35),
+                                a * kk * fade * bright,
+                            );
                         }
                         if j == 0 {
-                            path_solid(arr, depth, cam, &line(0.04, 0.0), 2.0, WHITE, 0.85 * fade);
+                            path_solid(arr, depth, cam, &line(0.04, 0.0), 2.0, WHITE, 0.85 * fade * bright);
                             path_solid(
                                 arr,
                                 depth,
@@ -800,31 +890,64 @@ impl ViolinLook {
                                 &line(0.22, 0.03),
                                 1.0,
                                 mix(col, WHITE, 0.6),
-                                0.6 * fade,
+                                0.6 * fade * bright,
                             );
+                            if st == 3 {
+                                // the crushing wave's dark body and its white-hot lip
+                                path_solid(arr, depth, cam, &line(0.5, 0.0), 3.0, mix(col, INK, 0.55), 0.55 * fade);
+                                path_solid(arr, depth, cam, &line(0.95, 0.02), 1.5, WHITE, 0.7 * fade);
+                            }
                         }
                     }
                     // the air bends behind the front
                     let mut hz = Field::new();
-                    for i in 0..10 {
-                        let along = lo + (hi - lo) * (i as f64 + 0.5) / 10.0;
+                    let nh = if st == 1 { 4 } else { 10 };
+                    for i in 0..nh {
+                        let along = lo + (hi - lo) * (i as f64 + 0.5) / nh as f64;
                         let mut q = [0.0; 2];
                         q[ax] = side * A - side * (d - 0.25).max(0.0);
                         q[1 - ax] = along;
-                        let a = vfx::at(cam, q[0], q[1], 0.4);
-                        hz.oval(a.s, 0.4 * a.ppu, 0.5 * a.ppu, 0.8 * fade, a.z);
+                        let a = vfx::at(cam, q[0], q[1], 0.4 * tall);
+                        hz.oval(a.s, 0.4 * a.ppu, 0.5 * a.ppu * tall, 0.8 * fade, a.z);
                     }
-                    vfx::haze(arr, &hz, t, 2.5);
+                    vfx::haze(arr, &hz, t, if st == 3 { 4.0 } else { 2.5 });
                     // the motes it carries: rosin swept up by the sound
-                    for i in 0..14u64 {
+                    let motes = if st == 1 { 4 } else { 14 };
+                    for i in 0..motes {
                         let s = seed_of(e, 100 + i);
                         let along = lo + (hi - lo) * rnd(s, 1);
                         let lag = 0.15 + 0.5 * rnd(s, 2);
                         let mut q = [0.0; 2];
                         q[ax] = side * A - side * (d - lag).max(0.0);
                         q[1 - ax] = along + 0.1 * dmath::sin(t * 9.0 + i as f64);
-                        let a = vfx::at(cam, q[0], q[1], 0.15 + 0.6 * rnd(s, 3));
+                        let a = vfx::at(cam, q[0], q[1], (0.15 + 0.6 * rnd(s, 3)) * tall);
                         vfx::dot(arr, depth, a.s, a.z - 0.05, ROSIN, 0.7 * fade * (1.0 - lag));
+                    }
+                    if st == 3 {
+                        // it crackles: short sparks thrown up off the teeth
+                        let slot = (t * 24.0).floor();
+                        for i in 0..6u64 {
+                            let s = seed_of(e, 300 + i + 7 * slot as u64);
+                            let along = lo + (hi - lo) * rnd(s, 1);
+                            let mut q = [0.0; 2];
+                            q[ax] = front(along, 0.0);
+                            q[1 - ax] = along;
+                            let age_s = t * 24.0 - slot;
+                            sparks(
+                                arr,
+                                depth,
+                                cam,
+                                q,
+                                0.5,
+                                age_s / 24.0,
+                                0.05,
+                                3,
+                                4.0,
+                                s,
+                                mix(col, WHITE, 0.7),
+                                None,
+                            );
+                        }
                     }
                 }
                 "vl_wave_hit" => {
@@ -1616,11 +1739,18 @@ impl ViolinLook {
                 }
                 "vl_wave" => {
                     let (ax, side, lo, hi) = (e.i(3) as usize, e.f(4), e.f(5), e.f(6));
-                    let d = age * WAVE_SPEED;
-                    if d > 2.0 * A + 0.4 {
+                    let (speed, st) = wave_of(e);
+                    let d = age * speed;
+                    let end = wave_end(st);
+                    if d > end {
                         continue;
                     }
-                    let fade = 1.0 - ss(2.0 * A - 0.6, 2.0 * A + 0.4, d);
+                    let fade = (1.0 - ss(end - 0.6, end, d)) * if st == 1 { 0.45 } else { 1.0 };
+                    let bulge_k = match st {
+                        1 => 0.2,
+                        2 | 3 => 0.0,
+                        _ => 0.35,
+                    };
                     for (j, light) in ic.iter_mut().enumerate() {
                         let pos = [c.sxp[j], c.szp[j]];
                         let along = pos[1 - ax];
@@ -1630,7 +1760,7 @@ impl ViolinLook {
                         let edge = 1.0 - ss(0.0, 0.4, (lo - along).max(along - hi));
                         let dist_in = side * A - pos[ax];
                         let rr = ((along - 0.5 * (lo + hi)) / (0.5 * (hi - lo) + 0.35)).clamp(-1.0, 1.0);
-                        let dd = (dist_in * side) - d - 0.35 * (1.0 - rr * rr);
+                        let dd = (dist_in * side) - d - bulge_k * (1.0 - rr * rr);
                         // a bright crest, and the wake behind it rippling out
                         let crest = 1.4 * (1.0 - dd.abs() / 0.14).max(0.0);
                         let wake = if dd < 0.0 && dd > -0.9 {
@@ -1781,6 +1911,7 @@ impl ViolinLook {
                 floor::lane(ic, c, add(head, u, -2.0), head, 0.2, tint, 0.35);
             }
         }
+        self.r2_canvas(p, ic, c);
     }
 
     // ------------------------------------------------------------ lamps
@@ -1805,9 +1936,9 @@ impl ViolinLook {
                     let along = e.f(5) + (e.f(6) - e.f(5)) * q;
                     lamp(l, rope_pt(e.i(3) as usize, e.f(4), along), 0.9, 1.4, 1.2);
                 }
-                "vl_wave" => {
-                    let d = age * WAVE_SPEED;
-                    if d < 2.0 * A {
+                "vl_wave" if wave_of(e).1 != 1 => {
+                    let d = age * wave_of(e).0;
+                    if d < wave_end(wave_of(e).1) - 0.4 {
                         let (ax, side) = (e.i(3) as usize, e.f(4));
                         let mut q = [0.0; 2];
                         q[ax] = side * A - side * d;
@@ -1853,6 +1984,7 @@ impl ViolinLook {
         if let Some((q, y, _)) = thrown(p, k, t) {
             lamp(l, q, y + 0.2, 0.9, 0.9);
         }
+        self.r2_light(p, l, t);
     }
 
     // ------------------------------------------------------------ bloom
@@ -1906,6 +2038,15 @@ impl ViolinLook {
             let s = scr(head, R + 0.07);
             fr.glow(s.0, s.1, 20.0, mix(col, WHITE, 0.6), 0.45);
         }
+        self.r2_glows(p, f, fr);
+    }
+
+    pub(super) fn lab_rope_events(&self, p: &PictureCtx) -> Vec<bf_picture::ring::ropes::RopeEv> {
+        self.r2_rope_events(p)
+    }
+
+    pub(super) fn lab_rope_press(&self, p: &PictureCtx, s: usize, y: f64, t: f64, yy: &mut [f64]) {
+        self.r2_rope_press(p, s, y, t, yy);
     }
 
     pub(super) fn lab_shake(e: &Event) -> Option<f64> {
@@ -1923,7 +2064,7 @@ impl ViolinLook {
                 return Some(s);
             }
         }
-        None
+        Self::r2_shake(e)
     }
 }
 

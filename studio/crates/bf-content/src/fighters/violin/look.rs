@@ -228,6 +228,20 @@ impl Look for ViolinLook {
         }
     }
 
+    fn rope_events(&self, p: &PictureCtx) -> Vec<bf_picture::ring::ropes::RopeEv> {
+        if p.bold && self.lab {
+            self.lab_rope_events(p)
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn rope_press(&self, p: &PictureCtx, s: usize, y: f64, t: f64, _pts: &[[f64; 2]], yy: &mut [f64]) {
+        if p.bold && self.lab {
+            self.lab_rope_press(p, s, y, t, yy);
+        }
+    }
+
     fn shake(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
         if let Some(s) = (p.bold && self.lab).then(|| Self::lab_shake(e)).flatten() {
             return Some(s);

@@ -27,6 +27,7 @@ pub mod tells;
 mod tests;
 pub mod tuba;
 pub mod violin;
+pub mod violin2;
 
 use bf_core::dmath;
 
@@ -153,6 +154,7 @@ pub struct State {
     pub horn2: [horn2::Lab; 2],
     pub horn3: [horn3::Sp; 2],
     pub violin: [violin::Lab; 2],
+    pub violin2: [violin2::Sp; 2],
 }
 
 impl State {
@@ -173,6 +175,7 @@ impl State {
             horn2: [horn2::Lab::default(), horn2::Lab::default()],
             horn3: [horn3::Sp::default(), horn3::Sp::default()],
             violin: [violin::Lab::default(), violin::Lab::default()],
+            violin2: [violin2::Sp::default(), violin2::Sp::default()],
         }
     }
 }
