@@ -27,7 +27,6 @@ pub mod tells;
 mod tests;
 pub mod tuba;
 pub mod violin;
-pub mod violin2;
 
 use bf_core::dmath;
 
@@ -155,9 +154,9 @@ pub struct State {
     pub subsax: [subsax::State; 2],
     /// What a FRENCH HORN in its second form remembers, per fighter.
     pub horn: [horn::State; 2],
-    /// The Violin's try-outs.
-    pub violin: [violin::Lab; 2],
-    pub violin2: [violin2::Sp; 2],
+    /// What a VIOLIN in its second form remembers, per fighter, and its specials.
+    pub violin: [violin::State; 2],
+    pub violin_sp: [violin::specials::Sp; 2],
 }
 
 impl State {
@@ -177,8 +176,8 @@ impl State {
             flute: [flute::State::default(), flute::State::default()],
             subsax: [subsax::State::default(), subsax::State::default()],
             horn: [horn::State::default(), horn::State::default()],
-            violin: [violin::Lab::default(), violin::Lab::default()],
-            violin2: [violin2::Sp::default(), violin2::Sp::default()],
+            violin: [violin::State::default(), violin::State::default()],
+            violin_sp: [violin::specials::Sp::default(), violin::specials::Sp::default()],
         }
     }
 }

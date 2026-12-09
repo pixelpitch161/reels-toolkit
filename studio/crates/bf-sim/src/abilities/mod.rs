@@ -109,8 +109,8 @@ pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
         // the second form's Horn has its own three specials and no other
         return;
     }
-    if crate::brain::violin::on(fight, k) && !crate::brain::violin2::takes(fight, k, &ab.kind) {
-        // the Violin's try-outs show only what they name: its standard attack, and the round-2 special named
+    if crate::brain::violin::on(fight, k) && !crate::brain::violin::takes(fight, k, &ab.kind) {
+        // the second form's Violin has its own three specials and no other
         return;
     }
     fight.socket("trigger.ability");
@@ -147,7 +147,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::soprillo::fire(fight, k, ab)
         || crate::brain::flute::fire(fight, k, ab)
         || crate::brain::subsax::fire(fight, k, ab)
-        || crate::brain::violin2::fire(fight, k, ab)
+        || crate::brain::violin::fire(fight, k, ab)
         || crate::brain::horn::fire(fight, k, ab)
     {
         return;
