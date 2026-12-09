@@ -87,6 +87,9 @@ fn ss(a: f64, b: f64, x: f64) -> f64 {
 }
 
 /// One sample of the flamethrower: when, the ball, where the bell points, the ball's speed, burning or not.
+#[path = "lab3.rs"]
+mod lab3;
+
 #[derive(Clone, Copy)]
 struct Jet {
     t: f64,
@@ -94,6 +97,10 @@ struct Jet {
     th: f64,
     v: W2,
     on: bool,
+    /// A special's hold on the jet: its reach and width as multiples, and 1 for the blue flame.
+    rk: f64,
+    wide: f64,
+    blue: bool,
 }
 
 /// A blob of the fire: where, how high, how wide, how hot, how far through its life, and its seed.
@@ -105,6 +112,7 @@ struct Puff {
     heat: f64,
     s: f64,
     seed: u64,
+    blue: bool,
 }
 
 fn jets(p: &PictureCtx, k: usize, t: f64, back: f64) -> Vec<Jet> {
@@ -116,6 +124,9 @@ fn jets(p: &PictureCtx, k: usize, t: f64, back: f64) -> Vec<Jet> {
             th: e.f(5),
             v: [e.f(6), e.f(7)],
             on: e.i(8) == 1,
+            rk: if e.f(9) > 0.0 { e.f(9) } else { 1.0 },
+            wide: if e.f(10) > 0.0 { e.f(10) } else { 1.0 },
+            blue: e.i(11) == 1,
         })
         .collect()
 }
@@ -133,13 +144,13 @@ fn jet_puffs(js: &[Jet], t: f64) -> (Vec<Puff>, Vec<Puff>) {
                 continue;
             }
             let life = PUFF_LIFE * (0.82 + 0.42 * rnd(seed, 1));
-            let ang = j.th + (rnd(seed, 2) - 0.5) * 0.3;
+            let ang = j.th + (rnd(seed, 2) - 0.5) * 0.3 * if j.blue { 0.3 } else { 1.0 };
             let u = dirw(ang);
-            let spd = PUFF_SPEED * (0.8 + 0.4 * rnd(seed, 3));
+            let spd = PUFF_SPEED * j.rk * (0.8 + 0.4 * rnd(seed, 3));
             let reach = |a: f64| spd * (1.0 - dmath::exp(-PUFF_DRAG * a)) / PUFF_DRAG;
             let s = age / life;
             // the stream snakes: each moment's fire leaves a little to one side, and keeps that as it flies
-            let snake = (vfx::noise3(j.t * 5.5, 0.0, 0.0) - 0.5) * 0.9 * s.min(1.0) * s.min(1.0);
+            let snake = (vfx::noise3(j.t * 5.5, 0.0, 0.0) - 0.5) * 0.9 * j.wide * s.min(1.0) * s.min(1.0);
             let wob = dmath::sin(age * 14.0 + rnd(seed, 4) * TAU) * 0.12 * s.min(1.0) + snake;
             let d = R + 0.04 + reach(age.min(life * 1.6));
             let mut q = add(add(add(j.o, u, d), perp(u), wob), j.v, 0.35 * age.min(life));
@@ -155,10 +166,11 @@ fn jet_puffs(js: &[Jet], t: f64) -> (Vec<Puff>, Vec<Puff>) {
                 fire.push(Puff {
                     p: q,
                     y: 0.6 + (rnd(seed, 5) - 0.5) * 0.12 + 1.3 * age * age + up,
-                    rad: 0.07 + 0.98 * age,
-                    heat: dmath::pow(1.0 - s, 1.15) * 0.92,
+                    rad: (0.07 + 0.98 * age) * j.wide,
+                    heat: dmath::pow(1.0 - s, 1.15) * if j.blue { 1.25 } else { 0.92 },
                     s,
                     seed,
+                    blue: j.blue,
                 });
             }
             // what is left of it rises as smoke
@@ -169,9 +181,14 @@ fn jet_puffs(js: &[Jet], t: f64) -> (Vec<Puff>, Vec<Puff>) {
                     p: add(q, u, 0.25 * sa),
                     y: 0.75 + 1.3 * life * life + up + 2.4 * sa,
                     rad: 0.24 + 0.3 * ss_,
-                    heat: 0.62 * (1.0 - ss_) * ss(0.0, 0.2, ss_),
+                    heat: if j.blue {
+                        0.0
+                    } else {
+                        0.62 * (1.0 - ss_) * ss(0.0, 0.2, ss_)
+                    },
                     s: ss_,
                     seed,
+                    blue: j.blue,
                 });
             }
         }
@@ -322,6 +339,11 @@ impl HornLook {
         }
         let me = f.fs[k].p;
         let th = js.last().map_or(0.0, |j| j.th);
+        if let Some(j) = js.last() {
+            if t - j.t < 0.08 {
+                burning = j.on;
+            }
+        }
         let (fire, smoke) = jet_puffs(&js, t);
         let u = dirw(th);
 
@@ -341,14 +363,33 @@ impl HornLook {
 
         // ---- the fire
         let mut fld = Field::new();
+        let mut cold = Field::new();
         for q in &fire {
             let a = vfx::at(cam, q.p[0], q.p[1], q.y);
-            fld.splat(a.s, q.rad * a.ppu, q.heat, a.z);
+            if q.blue {
+                cold.splat(a.s, (q.rad * a.ppu).max(2.2), q.heat, a.z);
+            } else {
+                fld.splat(a.s, q.rad * a.ppu, q.heat, a.z);
+            }
         }
         let a0 = vfx::at(cam, me[0], me[1], 0.6);
         let a1 = vfx::at(cam, me[0] + u[0], me[1] + u[1], 0.6);
         let flow = ((a1.s.0 - a0.s.0) * 2.4, (a1.s.1 - a0.s.1) * 2.4 - 14.0);
         vfx::burn(arr, depth, &fld, t, &Flame::fire(flow));
+        vfx::burn(
+            arr,
+            depth,
+            &cold,
+            t,
+            &Flame {
+                bands: &lab3::BLUE,
+                cell: 5.0,
+                rough: 0.3,
+                halo: [70.0, 130.0, 255.0],
+                ..Flame::fire((flow.0 * 2.0, flow.1 * 2.0))
+            },
+        );
+        self.r3_over(p, f, arr, depth);
 
         // ---- embers: thrown out with the fire, then they float up and go out
         for j in js.iter().filter(|j| j.on) {
@@ -1401,6 +1442,7 @@ impl HornLook {
 
     /// The light the effects give: on the floor, the ropes and the balls.
     pub(super) fn r2_light(&self, p: &PictureCtx, l: &mut Lights, t: f64) {
+        self.r3_light(p, l, t);
         let k = self.k;
         let t = t.min(p.t_ko);
         let js = jets(p, k, t, 0.5);
@@ -1513,7 +1555,7 @@ impl HornLook {
                     if n_fl % 2 == 0 && e.i(8) == 1 {
                         let (o, u) = ([e.f(3), e.f(4)], dirw(e.f(5)));
                         for (d, r, kk) in [(1.4, 0.15, 0.45), (2.2, 0.2, 0.65), (3.0, 0.22, 0.5)] {
-                            let q = add(o, u, d);
+                            let q = add(o, u, d * e.f(9).max(0.3));
                             out.push((
                                 [q[0].clamp(-A + 0.1, A - 0.1), q[1].clamp(-A + 0.1, A - 0.1)],
                                 r,
@@ -1544,6 +1586,7 @@ impl HornLook {
                 _ => {}
             }
         }
+        self.r3_burns(p, t, &mut out);
         out
     }
 
@@ -1552,6 +1595,7 @@ impl HornLook {
         if !c.in_fight {
             return;
         }
+        self.r3_albedo(p, alb, c);
         let t = c.t.min(p.t_ko);
         let burns = self.burns(p, t);
         if burns.is_empty() {
@@ -1586,6 +1630,7 @@ impl HornLook {
     /// The effects in the floor's own light: where a thing will go, the rings of a blast, a floor still hot.
     #[allow(clippy::too_many_lines)]
     pub(super) fn r2_canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
+        self.r3_canvas(p, ic, c);
         let (k, t) = (self.k, c.t.min(p.t_ko));
         let o = 1 - k;
         let (me, foe) = (c.fs[k].p, c.fs[o].p);
@@ -1753,6 +1798,7 @@ impl HornLook {
 
     /// The effects' own glows in the lens.
     pub(super) fn r2_glows(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame) {
+        self.r3_glows(p, f, fr);
         let (k, t) = (self.k, f.t.min(p.t_ko));
         let fl = 0.85 + 0.15 * dmath::sin(t * 53.0);
         let scr = |x: f64, z: f64, y: f64| f.cam.wp(&[scene::to_world(x.clamp(-A, A), z.clamp(-A, A), y)])[0];

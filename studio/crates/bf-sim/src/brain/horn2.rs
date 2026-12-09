@@ -72,6 +72,7 @@ struct Puff {
     p: V2,
     v: V2,
     t0: f64,
+    wide: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -151,6 +152,10 @@ pub struct Lab {
     t_puff: f64,
     in_flame: bool,
     burn_until: f64,
+    /// Whether the jet is burning now, whatever the bar says (a special can hold it shut or open).
+    lit: bool,
+    /// What a special of round 3 does to the jet for now.
+    pub over: Over,
     burner: Option<Burner>,
     patches: Vec<Patch>,
     saw: Option<Saw>,
@@ -164,7 +169,63 @@ pub struct Lab {
     rockets: Vec<Rocket>,
 }
 
+/// A special's hold on the flamethrower: [`super::horn3`] sets it each step, and it lapses when it stops.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Over {
+    /// 0: the jet keeps its own three beats on and one off. 1: shut. 2: open.
+    pub mode: i64,
+    /// How far the jet reaches, as a multiple of its usual reach.
+    pub reach: f64,
+    /// How wide it is, as a multiple.
+    pub wide: f64,
+    /// How fast the bell follows while it burns, degrees a second (0: its usual).
+    pub turn: f64,
+    /// The bell turns at this many radians a second whatever the enemy does (0: it follows).
+    pub spin: f64,
+    /// Its damage, as a multiple.
+    pub dmg: f64,
+    /// 0 fire, 1 the blue flame.
+    pub look: i64,
+    /// The bell stays where it points.
+    pub hold: bool,
+}
+
+impl Default for Over {
+    fn default() -> Self {
+        Over {
+            mode: 0,
+            reach: 1.0,
+            wide: 1.0,
+            turn: 0.0,
+            spin: 0.0,
+            dmg: 1.0,
+            look: 0,
+            hold: false,
+        }
+    }
+}
+
 impl Lab {
+    /// Whether the jet burns now.
+    pub fn firing(&self) -> bool {
+        match self.over.mode {
+            1 => false,
+            2 => true,
+            _ => self.fire,
+        }
+    }
+
+    /// Where the bell points.
+    pub fn bell(&self) -> f64 {
+        self.th
+    }
+
+    /// Point the bell (a special that aims it).
+    pub fn aim(&mut self, th: f64) {
+        self.th = th;
+        self.th_set = true;
+    }
+
     fn id(&mut self) -> i64 {
         self.next_id += 1;
         self.next_id
@@ -256,32 +317,41 @@ pub fn tick(f: &mut Fight, k: usize, k16: i64) -> bool {
         1 => {
             if on_beat && ph == 0 {
                 lab.fire = true;
-                f.ev("flame_on", k as i64, vec![fv(3.0 * beat)]);
             }
-            if on_beat && ph == 3 && lab.fire {
+            if on_beat && ph == 3 {
                 lab.fire = false;
-                f.ev("flame_off", k as i64, vec![fv(beat)]);
             }
-            if lab.fire {
+            if lab.firing() != lab.lit {
+                lab.lit = lab.firing();
+                if lab.lit {
+                    f.ev("flame_on", k as i64, vec![fv(3.0 * beat), iv(lab.over.look)]);
+                } else {
+                    f.ev("flame_off", k as i64, vec![fv(beat)]);
+                }
+            }
+            if lab.lit {
                 tells::publish(
                     f,
                     k,
                     Shape::Line {
                         p0: me,
                         u: dirv(lab.th),
-                        len: 3.0,
-                        half: 0.55,
+                        len: 3.0 * lab.over.reach,
+                        half: 0.55 * lab.over.wide,
                     },
                     t + 0.3 * beat,
                 );
             }
             if lab.in_flame && !held {
                 lab.in_flame = false;
-                if f.damage(k, o, DMG_FLAME, "flame", foe, 0) {
+                let more = lab.over.dmg * super::horn3::soaked(f, k);
+                if f.damage(k, o, DMG_FLAME * more, "flame", foe, 0) {
                     lab.burn_until = t + 1.25 * beat;
+                    super::horn3::caught_fire(f, k);
                 }
             } else if t < lab.burn_until && k16 % 2 == 0 && !held {
-                f.damage(k, o, DMG_BURN, "burn", foe, 0);
+                let more = super::horn3::soaked(f, k);
+                f.damage(k, o, DMG_BURN * more, "burn", foe, 0);
             }
             lab.in_flame = false;
         }
@@ -456,15 +526,28 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         1 => {
             // the bell follows the enemy, slowly while it burns
             let to = ahead(f, k, me, 0.1);
-            let rate = if lab.fire { FLAME_TURN } else { 420.0 };
-            lab.th = turn_to(lab.th, ang(geom::sub(to, me)), rate.to_radians() * dt);
+            let ov = lab.over;
+            let lit = lab.firing();
+            if ov.spin != 0.0 {
+                lab.th += ov.spin * dt;
+            } else if !ov.hold {
+                let rate = if ov.turn > 0.0 {
+                    ov.turn
+                } else if lit {
+                    FLAME_TURN
+                } else {
+                    420.0
+                };
+                lab.th = turn_to(lab.th, ang(geom::sub(to, me)), rate * dmath::PI / 180.0 * dt);
+            }
             let u = dirv(lab.th);
-            if lab.fire && !stunned && t >= lab.t_puff {
+            if lit && !stunned && t >= lab.t_puff {
                 lab.t_puff = t + 1.0 / 60.0 - 1e-9;
                 lab.puffs.push(Puff {
                     p: geom::add(me, geom::scale(u, r + 0.05)),
-                    v: geom::add(geom::scale(u, PUFF_SPEED), geom::scale(f.balls[k].v, 0.35)),
+                    v: geom::add(geom::scale(u, PUFF_SPEED * ov.reach), geom::scale(f.balls[k].v, 0.35)),
                     t0: t,
+                    wide: ov.wide,
                 });
             }
             let lim = a - 0.05;
@@ -480,7 +563,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
                     }
                 }
                 let age = t - p.t0;
-                let rad = 0.16 + 0.85 * age;
+                let rad = (0.16 + 0.85 * age) * p.wide;
                 if !held && geom::norm(geom::sub(foe, p.p)) < rad + ro * 0.7 {
                     lab.in_flame = true;
                     push = push.max(1.0 - 0.65 * age / PUFF_LIFE);
@@ -492,7 +575,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
                 let q = geom::add(foe, geom::scale(u, FLAME_PUSH * push * dt));
                 f.balls[o].p = in_ring(f, q, ro);
             }
-            if fx && (lab.fire || !lab.puffs.is_empty()) {
+            if fx && (lit || !lab.puffs.is_empty()) {
                 let bv = f.balls[k].v;
                 f.ev(
                     "fx_fl",
@@ -503,7 +586,10 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
                         fv(lab.th),
                         fv(bv[0]),
                         fv(bv[1]),
-                        iv(i64::from(lab.fire && !stunned)),
+                        iv(i64::from(lit && !stunned)),
+                        fv(ov.reach),
+                        fv(ov.wide),
+                        iv(ov.look),
                     ],
                 );
             }
@@ -919,7 +1005,7 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
     Some(match w {
         // it walks its enemy down behind the fire, and backs round it while it breathes
         1 => {
-            if lab.fire {
+            if lab.firing() {
                 Want {
                     accel: 6.0,
                     ..blocks::keep(v, 2.2, 0.7)

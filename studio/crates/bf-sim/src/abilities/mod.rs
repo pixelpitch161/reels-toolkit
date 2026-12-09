@@ -104,11 +104,14 @@ pub fn has(fight: &Fight, k: usize, kind: &AbilityKind) -> bool {
 /// A kind the engine has not ported ([`AbilityKind::Unsupported`]) is announced and marked used like any other and
 /// then does nothing, as `fight.py` does for a kind it has no branch for.
 pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
-    if crate::brain::horn::on(fight, k) && crate::brain::horn2::which(fight) > 0 {
-        // the round-2 try-outs show the standard attack alone
+    let ab = slot.of(fight.balls[k].cfg);
+    if crate::brain::horn::on(fight, k)
+        && crate::brain::horn2::which(fight) > 0
+        && !crate::brain::horn3::takes(fight, k, &ab.kind)
+    {
+        // the round-2 and round-3 try-outs show only what they name: no special of today's
         return;
     }
-    let ab = slot.of(fight.balls[k].cfg);
     fight.socket("trigger.ability");
     let b = &mut fight.balls[k];
     let first = !b.used[slot.index()];
@@ -140,6 +143,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
     if crate::brain::tuba::fire(fight, k, ab)
         || crate::brain::euphonium::fire(fight, k, ab)
         || crate::brain::flute::fire(fight, k, ab)
+        || crate::brain::horn3::fire(fight, k, ab)
         || crate::brain::horn::fire(fight, k, ab)
     {
         return;

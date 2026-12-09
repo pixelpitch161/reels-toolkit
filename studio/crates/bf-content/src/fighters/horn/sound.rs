@@ -314,14 +314,27 @@ impl HornSound {
             match kind {
                 // ---- the flamethrower: one long low note under the roar, a higher one on each beat of it
                 "flame_on" => {
-                    let dur = event_number(H, e, 3)?;
+                    // a special may shut the jet early: the note stops with the fire
+                    let off = ctx
+                        .rec
+                        .events
+                        .iter()
+                        .find(|x| x.t > t && x.kind == "flame_off" && x.who() == Some(k))
+                        .map_or(f64::MAX, |x| x.t - t);
+                    let dur = event_number(H, e, 3)?.min(off).max(0.1);
+                    if event_number(H, e, 4).unwrap_or(0.0) > 0.5 {
+                        // the blue flame has its own sound
+                        continue;
+                    }
                     bar += 1;
                     note(mix, low, dur * 0.96, 0.95, tq, 0.2, 0.0)?;
                     for (j, m) in [chord[(bar) % 3], chord[(bar + 1) % 3], chord[(bar + 2) % 3] + 12]
                         .iter()
                         .enumerate()
                     {
-                        note(mix, *m, 0.5 * beat, 0.8, tq + j as f64 * beat, 0.11, 0.0)?;
+                        if (j as f64) * beat < dur - 0.1 {
+                            note(mix, *m, 0.5 * beat, 0.8, tq + j as f64 * beat, 0.11, 0.0)?;
+                        }
                     }
                     fx(mix, synth::whoosh(0.22, 500.0, 5200.0, true, seed), t, 0.16, 0.0);
                     fx(mix, synth::whoosh(dur, 160.0, 2300.0, false, seed + 1), t, 0.17, 0.0);
@@ -486,6 +499,292 @@ impl HornSound {
                         fx(mix, synth::hat(0.03, false), tq + j as f64 * 0.25 * beat, 0.09, 0.0);
                     }
                     stab(mix, r + 7, 0.07, tq + 0.75 * beat, 0.11, 0.0)?;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Round 3 of the rework's try-outs: the specials built on the flamethrower, each in the Horn's own notes
+    /// with its noise.
+    #[allow(clippy::too_many_lines)]
+    fn lab3(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        let k = self.k;
+        let bus = self.bus(ctx);
+        let r = self.tonic(ctx);
+        let chord = [r, on_scale(ctx, r + 4), r + 7, r + 12];
+        let low = if r >= 65 { r - 12 } else { r };
+        let note = |mix: &mut Mix, m: i32, dur: f64, vel: f64, at: f64, gain: f64, pan: f64| -> Played {
+            let x = self.horn(ctx, m, dur, vel, None)?;
+            mix.place(&bus, &Sig::Mono(x), at, gain, pan);
+            Ok(())
+        };
+        let stab = |mix: &mut Mix, m: i32, dur: f64, at: f64, gain: f64, pan: f64| -> Played {
+            let x = self.stopped_horn(ctx, m, dur)?;
+            mix.place(&bus, &Sig::Mono(x), at, gain, pan);
+            Ok(())
+        };
+        let fx =
+            |mix: &mut Mix, x: Vec<f64>, at: f64, gain: f64, pan: f64| mix.place("fx", &Sig::Mono(x), at, gain, pan);
+        let mut shot = 0usize;
+        for e in &ctx.rec.events {
+            let t = e.t;
+            if t > ctx.show.t_ko + 0.01 {
+                break;
+            }
+            if e.who() != Some(k) {
+                continue;
+            }
+            let kind = e.kind.as_str();
+            let known = matches!(
+                kind,
+                "backdraft"
+                    | "bd_lock"
+                    | "bd_go"
+                    | "blue"
+                    | "fwall"
+                    | "fwall_up"
+                    | "fwall_end"
+                    | "fireball"
+                    | "fb_bank"
+                    | "fb_burst"
+                    | "spin"
+                    | "rip_lock"
+                    | "rain_up"
+                    | "rain_land"
+                    | "flash"
+                    | "flash_end"
+                    | "oil_aim"
+                    | "oil"
+                    | "ignite"
+                    | "whip_tell"
+                    | "whip_go"
+            );
+            if !known {
+                continue;
+            }
+            let seed = noise_seed(H, t * 13.0)?;
+            match kind {
+                // ---- backdraft: one stopped note that swells while the bell is shut, then the whole chord at once
+                "backdraft" => {
+                    let dur = event_number(H, e, 3)?;
+                    stab(mix, low, dur * 0.5, t, 0.1, 0.0)?;
+                    stab(mix, low + 7, dur * 0.5, t + dur * 0.5, 0.15, 0.0)?;
+                    fx(mix, synth::whoosh(dur, 200.0, 3200.0, true, seed), t, 0.12, 0.0);
+                    for j in 0..6 {
+                        let u = j as f64 / 6.0;
+                        fx(
+                            mix,
+                            synth::hat(0.02, false),
+                            t + dur * (1.0 - (1.0 - u) * (1.0 - u)),
+                            0.07,
+                            0.0,
+                        );
+                    }
+                }
+                "bd_lock" => stab(mix, r + 19, 0.05, t, 0.12, 0.0)?,
+                "bd_go" => {
+                    for (j, m) in [low, r + 7, r + 12, on_scale(ctx, r + 16)].iter().enumerate() {
+                        note(mix, *m, 0.55, 1.0, t, 0.2 - 0.02 * j as f64, 0.0)?;
+                    }
+                    fx(mix, synth::thud(0.7, 150.0, 30.0, seed), t, 0.5, 0.0);
+                    fx(mix, synth::crash(0.8), t, 0.16, 0.0);
+                    fx(mix, synth::whoosh(0.6, 6000.0, 300.0, false, seed), t, 0.26, 0.0);
+                }
+                // ---- the blue flame: a high held note and its fifth over a thin hard hiss
+                "blue" => {
+                    let dur = event_number(H, e, 3)?;
+                    stab(mix, r + 7, 0.06, t, 0.14, 0.0)?;
+                    note(mix, r + 12, dur * 0.97, 0.9, t + 0.04, 0.17, 0.0)?;
+                    note(mix, r + 19, dur * 0.97, 0.7, t + 0.04, 0.1, 0.0)?;
+                    fx(mix, synth::whoosh(0.18, 900.0, 8000.0, true, seed), t, 0.16, 0.0);
+                    fx(mix, synth::whoosh(dur, 2600.0, 9000.0, false, seed + 1), t, 0.1, 0.0);
+                    fx(mix, synth::whoosh(dur, 300.0, 1400.0, false, seed + 2), t, 0.08, 0.0);
+                }
+                // ---- the wall of fire: a fuse of stopped notes up the chord, then a low fifth held under the roar
+                "fwall" => {
+                    let (rise, life) = (event_number(H, e, 7)?, event_number(H, e, 8)?);
+                    for (j, m) in chord.iter().enumerate() {
+                        stab(mix, *m, 0.06, t + rise * j as f64 / 4.0, 0.1 + 0.015 * j as f64, 0.0)?;
+                    }
+                    fx(mix, synth::whoosh(rise, 500.0, 5000.0, true, seed), t, 0.1, 0.0);
+                    note(mix, low, life * 0.5, 0.9, t + rise, 0.16, 0.0)?;
+                    note(mix, low + 7, life * 0.5, 0.8, t + rise, 0.1, 0.0)?;
+                    fx(
+                        mix,
+                        synth::whoosh(life, 140.0, 1900.0, false, seed + 1),
+                        t + rise,
+                        0.11,
+                        0.0,
+                    );
+                }
+                "fwall_up" => {
+                    fx(mix, synth::thud(0.45, 150.0, 40.0, seed), t, 0.36, 0.0);
+                    fx(mix, synth::whoosh(0.3, 400.0, 6000.0, true, seed), t, 0.18, 0.0);
+                }
+                "fwall_end" => fx(mix, synth::whoosh(0.4, 2200.0, 300.0, false, seed), t, 0.08, 0.0),
+                // ---- fireballs: a note of the chord for each, a knock off a rope, a low stab where it bursts
+                "fireball" => {
+                    shot += 1;
+                    let pan = pan_of(event_number(H, e, 4)?);
+                    note(mix, chord[shot % 3] + 12, 0.16, 1.0, t, 0.17, pan)?;
+                    fx(mix, synth::thud(0.14, 280.0, 100.0, seed), t, 0.24, pan);
+                    fx(mix, synth::whoosh(0.3, 900.0, 4200.0, true, seed), t, 0.09, pan);
+                }
+                "fb_bank" => {
+                    let pan = pan_of(event_number(H, e, 4)?);
+                    stab(mix, r + 19, 0.05, t, 0.11, pan)?;
+                    fx(mix, synth::hat(0.05, false), t, 0.12, pan);
+                }
+                "fb_burst" => {
+                    let pan = pan_of(event_number(H, e, 4)?);
+                    stab(mix, low, 0.08, t, 0.13, pan)?;
+                    fx(mix, synth::thud(0.35, 170.0, 42.0, seed), t, 0.32, pan);
+                    fx(mix, synth::whoosh(0.25, 4000.0, 500.0, false, seed), t, 0.14, pan);
+                }
+                // ---- the ring of fire: a horn rip, the scale run up through two beats, over the whirl
+                "spin" => {
+                    let (wind, dur) = (event_number(H, e, 3)?, event_number(H, e, 4)?);
+                    stab(mix, low, 0.07, t, 0.15, 0.0)?;
+                    let steps = [0, 2, 4, 5, 7, 9, 11, 12];
+                    for (j, up) in steps.iter().enumerate() {
+                        let at = t + wind + dur * 0.5 * j as f64 / 8.0;
+                        note(mix, on_scale(ctx, r + up), 0.07, 0.95, at, 0.13 + 0.008 * j as f64, 0.0)?;
+                    }
+                    note(mix, r + 12, dur * 0.5, 1.0, t + wind + dur * 0.5, 0.2, 0.0)?;
+                    for j in 0..2 {
+                        let at = t + wind + dur * 0.5 * j as f64;
+                        fx(
+                            mix,
+                            synth::whoosh(dur * 0.5, 300.0, 5200.0, j == 0, seed + j),
+                            at,
+                            0.17,
+                            0.0,
+                        );
+                    }
+                    fx(mix, synth::thud(0.3, 160.0, 46.0, seed), t + wind, 0.26, 0.0);
+                }
+                // ---- the rocket rip: the afterburner's own sound carries it; a tick as each line locks
+                "rip_lock" => {
+                    stab(mix, r + 12 + 2 * event_number(H, e, 3)? as i32, 0.05, t, 0.12, 0.0)?;
+                    fx(mix, synth::hat(0.04, false), t, 0.1, 0.0);
+                }
+                // ---- fire rain: each shot a step higher on its way up, each landing a low thump
+                "rain_up" => {
+                    shot += 1;
+                    let fall = event_number(H, e, 6)?;
+                    note(
+                        mix,
+                        on_scale(ctx, r + 2 * (shot % 6) as i32) + 12,
+                        0.1,
+                        0.95,
+                        t,
+                        0.13,
+                        0.0,
+                    )?;
+                    fx(mix, synth::thud(0.12, 320.0, 120.0, seed), t, 0.2, 0.0);
+                    fx(mix, synth::whoosh(0.28, 700.0, 6500.0, true, seed), t, 0.08, 0.0);
+                    let pan = pan_of(event_number(H, e, 4)?);
+                    fx(
+                        mix,
+                        synth::whoosh(0.3, 6500.0, 700.0, false, seed + 1),
+                        t + fall - 0.3,
+                        0.1,
+                        pan,
+                    );
+                }
+                "rain_land" => {
+                    let pan = pan_of(event_number(H, e, 4)?);
+                    stab(mix, low, 0.07, t, 0.11, pan)?;
+                    fx(mix, synth::thud(0.4, 160.0, 38.0, seed), t, 0.34, pan);
+                    fx(mix, synth::crash(0.3), t, 0.06, pan);
+                }
+                // ---- flashover: the chord climbs a note a beat as the fire closes in, then holds at the top
+                "flash" => {
+                    let (catch, shrink, hold, fade) = (
+                        event_number(H, e, 3)?,
+                        event_number(H, e, 4)?,
+                        event_number(H, e, 5)?,
+                        event_number(H, e, 6)?,
+                    );
+                    fx(mix, synth::whoosh(catch, 300.0, 6000.0, true, seed), t, 0.2, 0.0);
+                    fx(mix, synth::crash(0.9), t + catch, 0.14, 0.0);
+                    fx(mix, synth::thud(0.6, 140.0, 32.0, seed), t + catch, 0.42, 0.0);
+                    let climb = [low, low + 7, r + 12, on_scale(ctx, r + 16)];
+                    for (j, m) in climb.iter().enumerate() {
+                        note(
+                            mix,
+                            *m,
+                            shrink / 4.0 * 0.95,
+                            0.9,
+                            t + catch + shrink * j as f64 / 4.0,
+                            0.17,
+                            0.0,
+                        )?;
+                    }
+                    note(mix, r + 19, hold * 0.97, 1.0, t + catch + shrink, 0.18, 0.0)?;
+                    note(mix, low, hold * 0.97, 0.9, t + catch + shrink, 0.14, 0.0)?;
+                    let roar = shrink + hold + fade;
+                    fx(
+                        mix,
+                        synth::whoosh(roar, 120.0, 2400.0, false, seed + 1),
+                        t + catch,
+                        0.15,
+                        0.0,
+                    );
+                    fx(
+                        mix,
+                        synth::whoosh(roar, 900.0, 5000.0, false, seed + 2),
+                        t + catch,
+                        0.06,
+                        0.0,
+                    );
+                }
+                "flash_end" => {
+                    note(mix, r, 0.2, 0.7, t, 0.12, 0.0)?;
+                    fx(mix, synth::whoosh(0.5, 2400.0, 200.0, false, seed), t, 0.1, 0.0);
+                }
+                // ---- valve oil: three valve clicks, a wet throw down the scale, and the chord when it goes up
+                "oil_aim" => {
+                    let dur = event_number(H, e, 3)?;
+                    for j in 0..3 {
+                        fx(mix, synth::hat(0.03, false), t + dur * j as f64 / 3.0, 0.12, 0.0);
+                        stab(mix, r + 12 - 2 * j, 0.04, t + dur * j as f64 / 3.0, 0.1, 0.0)?;
+                    }
+                }
+                "oil" => {
+                    for (j, up) in [7, 4, 0].iter().enumerate() {
+                        note(mix, on_scale(ctx, r + up), 0.08, 0.7, t + 0.05 * j as f64, 0.12, 0.0)?;
+                    }
+                    fx(mix, synth::whoosh(0.35, 3200.0, 500.0, false, seed), t, 0.16, 0.0);
+                    fx(mix, synth::thud(0.16, 240.0, 110.0, seed), t + 0.22, 0.14, 0.0);
+                }
+                "ignite" => {
+                    let pan = pan_of(event_number(H, e, 3)?);
+                    for (j, m) in [low, r + 7, r + 12, on_scale(ctx, r + 16)].iter().enumerate() {
+                        note(mix, *m, 0.6, 1.0, t, 0.2 - 0.02 * j as f64, 0.0)?;
+                    }
+                    fx(mix, synth::thud(0.7, 150.0, 30.0, seed), t, 0.5, pan);
+                    fx(mix, synth::crash(0.8), t, 0.16, pan);
+                    fx(mix, synth::whoosh(0.5, 500.0, 7000.0, true, seed), t, 0.24, pan);
+                }
+                // ---- the fire whip: a breath drawn back, then a crack and a bitten high note, each one higher
+                "whip_tell" => {
+                    let wait = event_number(H, e, 5)?;
+                    stab(mix, low, 0.06, t, 0.12, 0.0)?;
+                    fx(mix, synth::whoosh(wait, 400.0, 3800.0, true, seed), t, 0.12, 0.0);
+                }
+                "whip_go" => {
+                    let n = event_number(H, e, 3)? as usize;
+                    let landed = event_number(H, e, 8)? > 0.5;
+                    note(mix, chord[n.min(2) + 1] + 7, 0.14, 1.0, t, 0.2, 0.0)?;
+                    fx(mix, synth::snare(0.06), t, 0.2, 0.0);
+                    fx(mix, synth::hat(0.04, false), t, 0.2, 0.0);
+                    fx(mix, synth::whoosh(0.16, 8000.0, 1200.0, false, seed), t, 0.22, 0.0);
+                    if landed {
+                        fx(mix, synth::thud(0.4, 180.0, 40.0, seed), t, 0.38, 0.0);
+                    }
                 }
                 _ => {}
             }
@@ -1224,7 +1523,8 @@ impl Sound for HornSound {
             }
         }
         self.lab(ctx, mix)?;
-        self.lab2(ctx, mix)
+        self.lab2(ctx, mix)?;
+        self.lab3(ctx, mix)
     }
 
     /// A falling wail over clattering tubing.

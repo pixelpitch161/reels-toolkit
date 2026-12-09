@@ -392,6 +392,7 @@ pub fn tick(f: &mut Fight, k: usize, k16: i64) -> bool {
         return false;
     }
     if super::horn2::which(f) > 0 {
+        super::horn3::tick(f, k, k16);
         return super::horn2::tick(f, k, k16);
     }
     let main = main_attack(f);
@@ -606,6 +607,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     if !on(f, k) {
         return;
     }
+    super::horn3::step(f, k, dt);
     super::horn2::step(f, k, dt);
     let o = 1 - k;
     let (t, r, beat, a) = (f.t, f.rules.r, f.rules.beat, f.rules.a);
@@ -1606,6 +1608,9 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
 pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
     if !on(f, k) {
         return None;
+    }
+    if let Some(w) = super::horn3::want(f, k, v) {
+        return Some(w);
     }
     if let Some(w) = super::horn2::want(f, k, v) {
         return Some(w);
