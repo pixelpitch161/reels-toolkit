@@ -1,13 +1,13 @@
 # SUB-CONTRABASS SAX model: photo references
 
-Photos on Wikimedia Commons, looked at in a browser on 2026-12-09. No copies are in the repo yet: photos to be saved
-at the build, in `photos/`, as the other models have them. Each file page names its author and licence.
+Photos from Wikimedia Commons, in `photos/` (1280 px wide copies, the PNG one saved as JPEG to keep the repo small;
+fetched on the owner's PC on 2026-12-09). Each file page names its author and licence.
 
 | File | Source | Author, licence | What it shows |
 | --- | --- | --- | --- |
-| photos to be saved at the build | https://commons.wikimedia.org/wiki/File:Full-size_Subcontrabass_Saxophone_(crop).jpg (cropped from https://commons.wikimedia.org/wiki/File:Full-size_Subcontrabass_Saxophone.jpg) | TAWhite, CC BY-SA 3.0 | Todd "Big Horn" White playing his full-size B flat subcontrabass saxophone by Benedikt Eppelsheim, 9 October 2012, seen from the player's right, whole, on its tripod stand. The main reference: outline, proportions, the top bow, the forward bell, the crook and the stand. |
-| photos to be saved at the build | https://commons.wikimedia.org/wiki/File:Todd_White_with_his_collection.jpg | TAWhite, CC BY-SA 3.0 (2014) | The same instrument from the front, far left of the back row, beside the smaller saxophones: one tall fat column, the round bell mouth near the top facing the viewer, the top bow showing above it. The reference for the front and for its size against the others. |
-| photos to be saved at the build | https://commons.wikimedia.org/wiki/File:Subcontrabass_saxophone_at_the_Musical_Instrument_Museum,_Brussels_(crop).png | Chad K, CC BY 2.0 (2014) | The compact-wrap subcontrabass by J'Élle Stainer (about 2010) in gold lacquer. Used only for the giant pad cups, the huge bell and the gold lacquer, not for the layout: it is folded low and wide, and this fighter is the tall one. |
+| `photos/Full-size_Subcontrabass_Saxophone_crop.jpg` | https://commons.wikimedia.org/wiki/File:Full-size_Subcontrabass_Saxophone_(crop).jpg (cropped from https://commons.wikimedia.org/wiki/File:Full-size_Subcontrabass_Saxophone.jpg) | TAWhite, CC BY-SA 3.0 | Todd "Big Horn" White playing his full-size B flat subcontrabass saxophone by Benedikt Eppelsheim, 9 October 2012, seen from the player's right, whole, on its tripod stand. The main reference: outline, proportions, the top bow, the forward bell, the crook and the stand. |
+| `photos/Todd_White_with_his_collection.jpg` | https://commons.wikimedia.org/wiki/File:Todd_White_with_his_collection.jpg | TAWhite, CC BY-SA 3.0 (2014) | The same instrument from the front, far left of the back row, beside the smaller saxophones: one tall fat column, the round bell mouth near the top facing the viewer, the top bow showing above it. The reference for the front and for its size against the others. |
+| `photos/Subcontrabass_saxophone_MIM_Brussels_crop.jpg` | https://commons.wikimedia.org/wiki/File:Subcontrabass_saxophone_at_the_Musical_Instrument_Museum,_Brussels_(crop).png | Chad K, CC BY 2.0 (2014) | The compact-wrap subcontrabass by J'Élle Stainer (about 2010) in gold lacquer. Used only for the giant pad cups, the huge bell and the gold lacquer, not for the layout: it is folded low and wide, and this fighter is the tall one. |
 
 ## What the photos show
 
