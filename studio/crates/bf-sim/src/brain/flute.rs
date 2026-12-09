@@ -52,7 +52,7 @@ pub const FORM: i64 = 2;
 /// shows). They are this form's own (the roster's `dmg` numbers are form 1's): the try-outs' numbers (7, 5, 1.5,
 /// 5, 16) times [`TUNE`], where the re-balance after the build put it inside the ground rules' band (rule 9, GH5:
 /// 35% to 65% of its fights against the other 45 at even handicaps; `ballfight pairs --only FLUTE --dmg 0.45`).
-const TUNE: f64 = 1.0;
+const TUNE: f64 = 0.45;
 const DMG_FANG: f64 = 7.0 * TUNE;
 const DMG_GUARD: f64 = 5.0 * TUNE;
 const DMG_DART: f64 = 1.5 * TUNE;
@@ -127,10 +127,11 @@ const KING_SIZE: f64 = 2.3;
 const KING_REACH: f64 = 3.7;
 const KING_KNOCK: f64 = 2.6;
 const KING_HEAD: f64 = 0.36;
-/// The trapper: from which beat of the four between two baskets it runs to cut the enemy off, how far ahead of
-/// the enemy and how fast; and the distance and pace of its circling otherwise.
+/// The trapper: from which beat of the four between two baskets it runs to cut the enemy off, how close to the
+/// spot the enemy is heading for it stops and how fast it runs; and the distance and pace of its circling
+/// otherwise.
 const TRAP_FROM: f64 = 2.3;
-const TRAP_AHEAD: f64 = 0.2;
+const TRAP_REACH: f64 = 0.2;
 const TRAP_PACE: f64 = 1.35;
 const CIRCLE: f64 = 2.4;
 const CIRCLE_PACE: f64 = 1.0;
@@ -754,7 +755,7 @@ pub fn want(f: &Fight, k: usize, v: &View) -> Option<Want> {
     // the trapper: before each basket it runs to where the enemy is going, then it slips away
     let ph = (st.kb.rem_euclid(TOSS_EVERY)) as f64 + (f.t - st.t_kb) / v.beat;
     if ph >= TRAP_FROM {
-        return Some(blocks::cut_off(v, TRAP_AHEAD, TRAP_PACE));
+        return Some(blocks::cut_off(v, TRAP_REACH, TRAP_PACE));
     }
     Some(blocks::circle(v, CIRCLE, CIRCLE_PACE))
 }

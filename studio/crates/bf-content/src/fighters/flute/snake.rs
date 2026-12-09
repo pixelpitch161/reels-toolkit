@@ -351,7 +351,8 @@ pub(super) fn draw(fr: &mut Frame, cam: &Cam, k: &Kind, s: &Snake, glow: f64) {
     let mut run = vec![0.0; n];
     for j in 1..n {
         let (a, c) = (s.pts[j - 1], s.pts[j]);
-        run[j] = run[j - 1] + ((c[0] - a[0]).powi(2) + (c[1] - a[1]).powi(2) + (c[2] - a[2]).powi(2)).sqrt();
+        let d = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        run[j] = run[j - 1] + (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
     }
     let total = run[n - 1].max(1e-6);
     let zseg = |j: usize| (dz[j] + dz[(j + 1).min(n - 1)]) / 2.0;
