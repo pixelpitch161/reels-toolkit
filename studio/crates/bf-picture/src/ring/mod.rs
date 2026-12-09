@@ -586,6 +586,24 @@ impl Picture {
             if ff.hit_fx() {
                 p.hit_fx = crate::bold::hits::HitFx::new(&p);
                 p.arena_fx = crate::bold::arena_fx::ArenaFx::new(&p);
+                // HA2: a heavy blow anywhere shakes all four ropes, a little less than a fighter thrown at one
+                let more: Vec<ropes::RopeEv> = p
+                    .bold_fx
+                    .pops
+                    .iter()
+                    .filter(|h| h.size == crate::bold::HitSize::Heavy)
+                    .flat_map(|h| {
+                        (0..4).map(move |side| ropes::RopeEv {
+                            t: h.t,
+                            side,
+                            x: h.x,
+                            z: h.z,
+                            spd: 2.4,
+                        })
+                    })
+                    .collect();
+                p.rope_ev.extend(more);
+                p.rope_ev.sort_by(ropes::tuple_order);
             }
         }
         p.shk = effects::shake(&p, &looks);
