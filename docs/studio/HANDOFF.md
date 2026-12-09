@@ -409,6 +409,15 @@ can show at once; the 4 s gap between names counts per fighter).
   crowd and crack the HP bar, the hit side of the HUD jolts and the loser's bar breaks up at the K.O.
   (`bf-picture/src/bold/hits.rs`, design `docs/studio/2026-12-05-hit-impact-design.md`). `picture.hit_fx = false`
   turns them off for one fight; there is no app control.
+- **Hit effects, round 3 (Dec 9):** the sizes of hits are now measured per fight (`hits::Scale`: a fight's
+  biggest few blows are heavy, at most one every 2.5 s), and the numbers, CRIT!, the pops, the crowd flashes, the
+  shake and the bar crack all share that one scale, in old and new fights alike. The finishing hit is found by the
+  order of the events (`hits::fight_events`), never by comparing rounded times. Numbers are white with an edge in
+  the hitter's colour and gold only when heavy; a combo's `N HITS` steps up at 5 and 10 hits; rope slams, dodges
+  and blocks are named (a fighter shows one DODGE and one BLOCK at most every 1.5 s); the HP ring is bolder and
+  keeps the lost piece for half a second; the K.O. number counts the finishing combo, the loser's ring bursts and
+  the winner's turns gold; a heavy blow shakes all four ropes and the K.O. sets off a storm of camera flashes.
+  Design `docs/studio/2026-12-09-hit-impact-round3-design.md`.
 - **Looking at moves without rendering:** `ballfight moves <fight file> --out <new folder> [--zoom] [--kinds ...]`
   draws contact sheets of the frames round each kind of event. `fights/dev/bold_<slug>.toml` (against the target
   dummy) and `bold_<slug>_low.toml` (against a real fighter with the odds against it, for the low-HP move) exist

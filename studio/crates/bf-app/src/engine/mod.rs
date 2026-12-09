@@ -307,7 +307,12 @@ fn route(h: &mut Handlers, describer: &Describer, ctx: &Ctx, command: Command) {
                 problem,
             );
         }
-        Command::DescribeFight { r#gen, draft, rematch } => describer.ask(ctx, r#gen, draft, rematch),
+        Command::DescribeFight {
+            r#gen,
+            draft,
+            rematch,
+            intro,
+        } => describer.ask(ctx, r#gen, draft, rematch, intro),
         Command::SetWorkers(n) => ctx.workers.store(n, Ordering::SeqCst),
         Command::SetSearchStop(stop) => ctx.search_stop.store(stop.unwrap_or(0), Ordering::SeqCst),
         Command::PreviewBusy(busy) => ctx.preview_busy.store(busy, Ordering::SeqCst),
@@ -336,7 +341,7 @@ fn route(h: &mut Handlers, describer: &Describer, ctx: &Ctx, command: Command) {
 /// The describing thread's mailbox: only the newest request waits.
 #[derive(Default)]
 struct Mailbox {
-    next: Option<(Gen, Draft, bool)>,
+    next: Option<(Gen, Draft, bool, crate::seam::IntroPlan)>,
     closed: bool,
 }
 
@@ -349,9 +354,9 @@ struct Describer {
 
 impl Describer {
     /// Leaves the request for the describing thread, replacing any older one still waiting.
-    fn ask(&self, ctx: &Ctx, r#gen: Gen, draft: Draft, rematch: bool) {
+    fn ask(&self, ctx: &Ctx, r#gen: Gen, draft: Draft, rematch: bool, intro: crate::seam::IntroPlan) {
         let (mailbox, bell) = &*self.mailbox;
-        lock(mailbox).next = Some((r#gen, draft, rematch));
+        lock(mailbox).next = Some((r#gen, draft, rematch, intro));
         bell.notify_all();
         if !self.started.get() {
             let mailbox = self.mailbox.clone();
@@ -377,7 +382,7 @@ impl Describer {
 fn describe_loop(ctx: &Ctx, mailbox: &(Mutex<Mailbox>, Condvar)) {
     let (mailbox, bell) = mailbox;
     loop {
-        let (generation, draft, rematch) = {
+        let (generation, draft, rematch, intro) = {
             let mut m = lock(mailbox);
             loop {
                 if m.closed || ctx.stopping() {
@@ -389,7 +394,7 @@ fn describe_loop(ctx: &Ctx, mailbox: &(Mutex<Mailbox>, Condvar)) {
                 m = bell.wait(m).unwrap_or_else(|e| e.into_inner());
             }
         };
-        let answer = described(generation, || content::describe_as(generation, &draft, rematch));
+        let answer = described(generation, || content::describe_as(generation, &draft, rematch, &intro));
         // A newer request is waiting: its answer replaces this one.
         if lock(mailbox).next.is_none() {
             ctx.emit(answer);
@@ -463,6 +468,7 @@ pub(crate) mod tests {
             search_stop: crate::model::SearchStop::Fits1000,
             frame_rate: crate::model::FrameRate::Fps30,
             rematch_text: true,
+            intro: Default::default(),
         };
         let (mut s, _) = AppState::new(settings, Queue::new(), Vec::new(), 8);
         s.apply(Event::Roster(content::roster()));
@@ -517,6 +523,7 @@ pub(crate) mod tests {
             r#gen: 4,
             draft: draft.clone(),
             rematch: false,
+            intro: Default::default(),
         });
         let Event::FightInfo {
             r#gen,
@@ -551,6 +558,7 @@ pub(crate) mod tests {
                 r#gen: generation,
                 draft: d.clone(),
                 rematch: false,
+                intro: Default::default(),
             });
         }
         let gens = std::cell::RefCell::new(Vec::new());
@@ -590,6 +598,7 @@ pub(crate) mod tests {
             r#gen: 1,
             draft: starting_draft(),
             rematch: false,
+            intro: Default::default(),
         });
         engine.send(Command::Shutdown);
         wait_until_alone(&waker);
@@ -612,6 +621,7 @@ pub(crate) mod tests {
             r#gen: 1,
             draft: starting_draft(),
             rematch: false,
+            intro: Default::default(),
         });
         drop(engine);
         wait_until_alone(&waker);

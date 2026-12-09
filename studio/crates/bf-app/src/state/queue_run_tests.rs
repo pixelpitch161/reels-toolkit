@@ -21,6 +21,7 @@ fn settings() -> Settings {
         search_stop: crate::model::SearchStop::Fits1000,
         frame_rate: crate::model::FrameRate::Fps30,
         rematch_text: true,
+        intro: Default::default(),
     }
 }
 
@@ -1503,6 +1504,7 @@ fn the_search_stop_is_saved_and_told_to_the_engine() {
             search_stop: Never,
             frame_rate: crate::model::FrameRate::Fps30,
             rematch_text: true,
+            intro: Default::default(),
             ..settings()
         }],
         "the choice is saved"
@@ -1514,4 +1516,50 @@ fn the_search_stop_is_saved_and_told_to_the_engine() {
     );
     // Choosing what is chosen already saves nothing.
     assert!(settings_saves(&s.dispatch(Action::SetSearchStop(Never))).is_empty());
+}
+
+#[test]
+fn a_starting_video_takes_its_opening_from_the_settings_and_the_history() {
+    use bf_core::fightfile::FightFile;
+    let mut s = ready();
+    let mut draft = s.vm.draft.clone();
+    draft.seed = Some(9120);
+    let ff = crate::engine::convert::fight_file(&draft).expect("a fight file");
+    let fighters = draft.fighters.clone();
+    let job = JobSpec {
+        fighters: Some(fighters.clone()),
+        fight_toml: ff.to_toml(),
+        ..spec("Flute vs Trombone")
+    };
+    // two uploaded fights of the flute, one of them this same fight
+    let a =
+        s.vm.history
+            .record(fighters.clone(), 9120, Some(fighters[0].clone()), 1);
+    let other = [fighters[0].clone(), "TUBA".to_string()];
+    let b = s.vm.history.record(other, 4, Some("TUBA".to_string()), 1);
+    s.vm.history.set_uploaded(a, true);
+    s.vm.history.set_uploaded(b, true);
+    let made = FightFile::parse(&s.job_fight_toml(&job)).expect("the job's fight file");
+    let o = made.picture.opening.expect("the opening");
+    assert!(o.together && o.question);
+    assert!(o.teams.is_some());
+    assert_eq!(o.records, Some([[0, 1], [0, 0]]), "this fight is not on its own card");
+    assert_eq!(made.picture.middle, None, "its own row is no rematch");
+    // the switches as they stand when it starts
+    s.vm.settings.intro = crate::model::IntroCard {
+        together: false,
+        question: false,
+        records: false,
+    };
+    let made = FightFile::parse(&s.job_fight_toml(&job)).expect("the job's fight file");
+    let o = made.picture.opening.expect("the opening");
+    assert_eq!((o.together, o.question, o.records), (false, false, None));
+    // a fight without an opening starts exactly as it was queued
+    let mut old = ff.clone();
+    old.picture.opening = None;
+    let old = JobSpec {
+        fight_toml: old.to_toml(),
+        ..job
+    };
+    assert_eq!(s.job_fight_toml(&old), old.fight_toml);
 }

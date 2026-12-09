@@ -122,6 +122,7 @@ fn seeds(case: &Value) -> PictureSeeds {
         middle,
         effects: "classic".into(),
         hit_fx: true,
+        opening: None,
     }
 }
 
@@ -403,6 +404,7 @@ fn a_middle_word_that_cannot_fit_is_the_kits_error() {
         middle: Some((word.to_string(), Middle::Divider)),
         effects: "classic".into(),
         hit_fx: true,
+        opening: None,
     };
     let got = Layout::new(&names[0], &names[1], &seeds).expect_err("it does not fit");
     assert_eq!(got, TitleError::MiddleDoesNotFit(word.to_string()));
@@ -430,6 +432,7 @@ fn without_opt_ins_the_layout_is_the_plain_cards() {
         middle: None,
         effects: "classic".into(),
         hit_fx: true,
+        opening: None,
     };
     for (a, b) in [
         ("FLUTE", "TROMBONE"),

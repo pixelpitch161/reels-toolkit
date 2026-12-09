@@ -359,6 +359,43 @@ pub struct PictureSeeds {
     /// the HUD jolt, the crowd's camera flashes and the K.O. blow. On by default; they show only with the bold
     /// effects ([`FightFile::hit_fx`]).
     pub hit_fx: bool,
+    /// The opening's hooks (format 2, `opening` and the keys beside it): who asked for the fight, the question in
+    /// the countdown, the teams and the records. `None` is the opening of every fight made before them; they show
+    /// only with the bold effects ([`FightFile::opening`]).
+    pub opening: Option<Opening>,
+}
+
+/// The words `picture.opening` may list: both names on beat 1 with VS on beat 3, and the question in the countdown.
+pub const OPENING_PARTS: [&str; 2] = ["together", "question"];
+
+/// The opening's hooks (the intro card hooks, 2026-12-09; `docs/studio/2026-12-09-intro-card-hooks-design.md`).
+/// The picture draws only what is here: the app fills it in when a render starts.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Opening {
+    /// `opening` lists `together`: both names slam on beat 1, each fighter's block on beat 2, VS on beat 3.
+    pub together: bool,
+    /// `opening` lists `question`: WHO WINS? and the two answers above the ring during the countdown.
+    pub question: bool,
+    /// `requested_by`: the handles of the people who asked for the fight, the first one first.
+    pub requested_by: Vec<String>,
+    /// `request_comment`: the first requester's comment, one line; empty for none.
+    pub comment: String,
+    /// `request_pick`: the fighter the first requester backs.
+    pub pick: Option<String>,
+    /// `request_count`: how many people asked in all; 0 when not given.
+    pub count: u32,
+    /// `teams`: each fighter's section as the card names it ("WOODWINDS"), left corner first.
+    pub teams: Option<[String; 2]>,
+    /// `records`: each fighter's wins and losses, left corner first.
+    pub records: Option<[[u32; 2]; 2]>,
+}
+
+impl Opening {
+    /// Which fighter (0 or 1) the requester backs, if the pick is one of `fighters`.
+    pub fn pick_side(&self, fighters: &[String]) -> Option<usize> {
+        let pick = self.pick.as_ref()?;
+        fighters.iter().take(2).position(|f| f == pick)
+    }
 }
 
 /// How the title card's middle word is turned (the second value of the kit's `MIDDLE`).
@@ -448,6 +485,11 @@ impl FightFile {
     /// Whether the fight is drawn with the `bold` effects ([`EFFECTS`]).
     pub fn bold(&self) -> bool {
         self.picture.effects == EFFECTS[1]
+    }
+
+    /// The opening's hooks, if the file has them and the fight is drawn with the bold effects.
+    pub fn opening(&self) -> Option<&Opening> {
+        self.picture.opening.as_ref().filter(|_| self.bold())
     }
 
     /// Whether the fight is drawn with the bold hit effects: the bold effects, and `picture.hit_fx` not false.
@@ -828,6 +870,24 @@ impl PictureSeeds {
                     "picture.middle",
                     format!("the angle must be a finite number, found {d:?}"),
                 ));
+            }
+        }
+        if let Some(o) = &self.opening {
+            if let Some(pick) = &o.pick
+                && !fighters.iter().any(|f| f == pick)
+            {
+                return Err(err(
+                    "picture.request_pick",
+                    format!("{pick} is not one of the fighters"),
+                ));
+            }
+            if o.requested_by.iter().any(|h| h.trim().is_empty()) {
+                return Err(err("picture.requested_by", "every handle needs a text"));
+            }
+            if let Some(teams) = &o.teams
+                && teams.iter().any(|t| t.trim().is_empty())
+            {
+                return Err(err("picture.teams", "both teams need a text"));
             }
         }
         Ok(())
