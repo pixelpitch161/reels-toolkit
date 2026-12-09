@@ -29,6 +29,7 @@ pub mod shards;
 pub mod state;
 pub mod venue;
 pub mod venue_draw;
+pub mod venue_main;
 
 #[cfg(test)]
 mod tests;
@@ -514,10 +515,11 @@ impl Picture {
             c.map(|v| v / top)
         });
         let crowd_tint = light_rgb.map(|c| c.map(|v| 0.78 + 0.42 * v));
-        let venue = std::env::var("BF_ARENA")
-            .ok()
-            .and_then(|c| venue::Kind::from_code(&c))
-            .map(|k| venue::Venue::new(k, col));
+        let venue = std::env::var("BF_ARENA").ok().and_then(|c| {
+            let mut parts = c.split('+').map(|p| p.trim().to_ascii_uppercase());
+            let kind = venue::Kind::from_code(&parts.next()?)?;
+            Some(venue::Venue::new(kind, col, parts.collect()))
+        });
         let mut scene = Scene::new(col);
         if let Some(v) = &venue {
             v.restyle(&mut scene);

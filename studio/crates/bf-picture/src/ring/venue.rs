@@ -96,6 +96,8 @@ pub struct Venue {
     pub pal: Pal,
     pub col: [V3; 2],
     pub props: Vec<Prop>,
+    /// Main Event round 2 try-outs switched on (`BF_ARENA=AR1+MC1+ML2`).
+    pub mods: Vec<String>,
 }
 
 pub fn mix(a: V3, b: V3, k: f64) -> V3 {
@@ -166,7 +168,7 @@ pub fn wxz(sx: f64, sz: f64) -> (f64, f64) {
 }
 
 impl Venue {
-    pub fn new(kind: Kind, col: [V3; 2]) -> Venue {
+    pub fn new(kind: Kind, col: [V3; 2], mods: Vec<String>) -> Venue {
         let dull = [
             [86.0, 70.0, 118.0],
             [118.0, 74.0, 104.0],
@@ -463,7 +465,109 @@ impl Venue {
                 }
             }
         }
-        Venue { kind, pal, col, props }
+        let mut v = Venue {
+            kind,
+            pal,
+            col,
+            props,
+            mods,
+        };
+        v.main_mods();
+        v
+    }
+
+    /// Whether Main Event try-out `code` is on.
+    pub fn m(&self, code: &str) -> bool {
+        self.mods.iter().any(|c| c == code)
+    }
+
+    /// The colour mood of a Main Event try-out (MP1 to MP4): dark and light ends of the arena's ramp.
+    pub fn tone(&self) -> Option<(V3, V3)> {
+        if self.kind != Kind::Main {
+            return None;
+        }
+        if self.m("MP1") {
+            Some(([40.0, 4.0, 8.0], [255.0, 150.0, 130.0]))
+        } else if self.m("MP2") {
+            Some(([4.0, 18.0, 40.0], [190.0, 236.0, 255.0]))
+        } else if self.m("MP3") {
+            Some(([12.0, 10.0, 6.0], [250.0, 214.0, 140.0]))
+        } else if self.m("MP4") {
+            Some(([20.0, 12.0, 8.0], [236.0, 214.0, 180.0]))
+        } else {
+            None
+        }
+    }
+
+    /// Recolours `c` along the mood's ramp, keeping its brightness.
+    pub fn rc(&self, c: V3) -> V3 {
+        match self.tone() {
+            Some((d, l)) => {
+                let lum = (0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]) / 255.0;
+                let k = (lum * 1.6).min(1.0);
+                std::array::from_fn(|i| (d[i] + (l[i] - d[i]) * k) * (0.35 + 0.65 * lum / k.max(0.05)).min(1.0))
+            }
+            None => c,
+        }
+    }
+
+    fn main_mods(&mut self) {
+        if self.kind != Kind::Main {
+            return;
+        }
+        let gold = [236.0, 196.0, 96.0];
+        if self.m("MP1") {
+            self.pal.bg = [16.0, 4.0, 6.0];
+            self.pal.amb = [0.46, 0.26, 0.26];
+            self.pal.sky = [0.14, 0.05, 0.05];
+            self.pal.spot = [1.10, 0.96, 0.90];
+            self.pal.floor_amb = [0.26, 0.12, 0.12];
+            self.pal.beam_tint = [255.0, 220.0, 200.0];
+            self.pal.tint = [1.05, 0.97, 0.95];
+        }
+        if self.m("MP2") {
+            self.pal.bg = [4.0, 8.0, 18.0];
+            self.pal.amb = [0.28, 0.36, 0.48];
+            self.pal.sky = [0.06, 0.10, 0.16];
+            self.pal.spot = [0.96, 1.02, 1.10];
+            self.pal.floor_amb = [0.14, 0.20, 0.28];
+            self.pal.beam_tint = [220.0, 240.0, 255.0];
+            self.pal.tint = [0.96, 1.0, 1.05];
+        }
+        if self.m("MP3") || self.m("MR2") {
+            self.pal.rope = [gold, gold, gold];
+            self.pal.rope_mid_fighter = false;
+        }
+        if self.m("MP3") {
+            self.pal.bg = [8.0, 6.0, 4.0];
+            self.pal.amb = [0.36, 0.32, 0.26];
+            self.pal.sky = [0.10, 0.08, 0.05];
+            self.pal.spot = [1.10, 1.02, 0.88];
+            self.pal.floor_amb = [0.18, 0.15, 0.10];
+            self.pal.beam_tint = [255.0, 232.0, 180.0];
+            self.pal.tint = [1.04, 1.0, 0.93];
+            self.pal.crowd = self.pal.crowd.map(|c| sc(c, 0.8));
+        }
+        if self.m("MP4") {
+            self.pal.bg = [12.0, 8.0, 6.0];
+            self.pal.amb = [0.42, 0.36, 0.30];
+            self.pal.sky = [0.12, 0.09, 0.06];
+            self.pal.spot = [1.14, 1.02, 0.84];
+            self.pal.floor_amb = [0.22, 0.17, 0.12];
+            self.pal.beam_tint = [255.0, 226.0, 170.0];
+            self.pal.tint = [1.06, 1.0, 0.90];
+            self.pal.rope = [[200.0, 40.0, 44.0], [236.0, 232.0, 224.0], [40.0, 60.0, 160.0]];
+            self.pal.rope_mid_fighter = false;
+            self.pal.rope_w = 2;
+        }
+        if self.m("ML3") {
+            // house lights down
+            self.pal.amb = sc(self.pal.amb, 0.55);
+            self.pal.sky = sc(self.pal.sky, 0.5);
+            self.pal.floor_amb = sc(self.pal.floor_amb, 0.5);
+            self.pal.spill *= 0.55;
+            self.pal.spot = sc(self.pal.spot, 1.12);
+        }
     }
 
     /// Restyles the scene: the skirt, the posts, the stands and the crowd.
@@ -515,15 +619,13 @@ impl Venue {
             u < 0.04 || u > 0.96
         };
         match self.kind {
-            Kind::Main => {
-                if aisle(8.0) {
-                    if top { [92.0, 84.0, 112.0] } else { [60.0, 52.0, 80.0] }
-                } else if top {
-                    [54.0, 46.0, 74.0]
-                } else {
-                    [40.0, 34.0, 58.0]
-                }
-            }
+            Kind::Main => self.rc(if aisle(8.0) {
+                if top { [92.0, 84.0, 112.0] } else { [60.0, 52.0, 80.0] }
+            } else if top {
+                [54.0, 46.0, 74.0]
+            } else {
+                [40.0, 34.0, 58.0]
+            }),
             Kind::Hall => {
                 if aisle(6.0) {
                     return if top { [110.0, 30.0, 34.0] } else { [70.0, 44.0, 30.0] };
@@ -658,7 +760,21 @@ impl Venue {
         let odd = j % 2 == 1;
         let g = |a: V3, k: f64| if odd { sc(a, k) } else { a };
         match self.kind {
-            Kind::Main => [[34.0, 30.0, 58.0], [150.0, 140.0, 184.0], [34.0, 30.0, 58.0]][band],
+            Kind::Main => {
+                let c = [[34.0, 30.0, 58.0], [150.0, 140.0, 184.0], [34.0, 30.0, 58.0]][band];
+                if band == 1 && (self.m("MR2") || self.m("MP3")) {
+                    [226.0, 184.0, 84.0]
+                } else if band == 1 && self.m("MR1") {
+                    let side = if side == 0 || side == 3 {
+                        self.col[0]
+                    } else {
+                        self.col[1]
+                    };
+                    sc(side, 0.85)
+                } else {
+                    self.rc(c)
+                }
+            }
             Kind::Hall => match band {
                 1 => [214.0, 170.0, 84.0],
                 _ => g([128.0, 22.0, 34.0], 0.7),
@@ -747,9 +863,41 @@ impl Venue {
         };
         match self.kind {
             Kind::Main => {
-                add(0.085, 0.0, POST_H, [190.0, 190.0, 204.0], 6);
-                pads(&mut add, 0.16, corner_col);
-                add(0.11, POST_H, POST_H + 0.06, [220.0, 220.0, 230.0], 6);
+                let gold = self.m("MR2") || self.m("MP3");
+                let cc = CORNERS[corner];
+                let wx = to_world(cc[0], cc[1], 0.0)[0];
+                let side = if wx < 0.0 { self.col[0] } else { self.col[1] };
+                let post = if gold {
+                    [214.0, 170.0, 70.0]
+                } else {
+                    self.rc([190.0, 190.0, 204.0])
+                };
+                let pad = if self.m("MR1") {
+                    side
+                } else if gold {
+                    [40.0, 34.0, 26.0]
+                } else if self.m("MP4") {
+                    if wx < 0.0 {
+                        [190.0, 36.0, 40.0]
+                    } else {
+                        [40.0, 60.0, 170.0]
+                    }
+                } else {
+                    corner_col
+                };
+                add(0.085, 0.0, POST_H, post, 6);
+                pads(&mut add, 0.16, pad);
+                add(
+                    0.11,
+                    POST_H,
+                    POST_H + 0.06,
+                    if gold {
+                        [250.0, 220.0, 130.0]
+                    } else {
+                        self.rc([220.0, 220.0, 230.0])
+                    },
+                    6,
+                );
             }
             Kind::Hall | Kind::Jazz => {
                 add(0.07, 0.0, POST_H, [214.0, 172.0, 92.0], 8);
@@ -850,7 +998,7 @@ impl Venue {
         match self.kind {
             Kind::Main => {
                 let check = 1.0 + 0.06 * (((x * 1.2).floor() + (z * 1.2).floor()).rem_euclid(2.0));
-                (sc([46.0, 40.0, 62.0], check), none)
+                (self.rc(sc([46.0, 40.0, 62.0], check)), none)
             }
             Kind::Hall => {
                 // red carpet with a gold border near the pit wall
@@ -972,16 +1120,43 @@ impl Venue {
         match self.kind {
             Kind::Main => {
                 let mut c = scene::canvas_albedo(sx, sz);
-                if inside {
-                    if text_at("BALLFIGHT", x, z - 0.05, 0.085) {
-                        c = mix(c, [230.0, 214.0, 255.0], 0.22);
+                if self.m("MP4") {
+                    // classic: an off-white canvas, worn
+                    c = if inside {
+                        sc([196.0, 188.0, 172.0], 0.92 + 0.08 * fbm(x * 3.0, z * 3.0))
+                    } else {
+                        [150.0, 30.0, 34.0]
+                    };
+                } else if self.m("MP3") {
+                    // black and gold: a near-black canvas with a gold border
+                    c = if inside {
+                        sc([44.0, 40.0, 34.0], 0.9 + 0.1 * fbm(x * 3.0, z * 3.0))
+                    } else {
+                        [200.0, 160.0, 70.0]
+                    };
+                } else {
+                    c = self.rc(c);
+                }
+                if inside && self.m("MC2") {
+                    // each fighter's half of the canvas in their colour, a white line between
+                    let side = if x < 0.0 { self.col[0] } else { self.col[1] };
+                    c = mix(c, sc(side, 0.8), 0.3);
+                    if x.abs() < 0.035 {
+                        c = [226.0, 222.0, 230.0];
                     }
-                    // corner logos
-                    for (cx, cz) in [(-2.2, 2.2), (2.2, -2.2)] {
-                        let (wx, wz) = wxz(cx, cz);
-                        if text_at("BF", x - wx, z - wz, 0.07) {
-                            c = mix(c, [230.0, 214.0, 255.0], 0.18);
-                        }
+                }
+                if inside && self.m("MC1") {
+                    // a centre medallion: two rings and a four-point star, each half in its fighter's colour
+                    let ang = dmath::atan2(z, x);
+                    let side = if x < 0.0 { self.col[0] } else { self.col[1] };
+                    let lite = mix(side, [255.0; 3], 0.45);
+                    let star = r < 0.3 + 0.95 * dmath::pow(dmath::cos(2.0 * (ang + dmath::PI / 4.0)).abs(), 6.0);
+                    if (r - 1.55).abs() < 0.08 || (r - 1.32).abs() < 0.035 {
+                        c = mix(c, lite, 0.7);
+                    } else if star && r < 1.25 {
+                        c = mix(c, lite, 0.55);
+                    } else if r < 1.32 {
+                        c = mix(c, sc(side, 0.55), 0.35);
                     }
                 }
                 c

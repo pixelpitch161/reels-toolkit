@@ -378,7 +378,13 @@ impl PictureCtx {
         for (j, &y) in ROPE_Y.iter().enumerate() {
             let pts = self.rope_points(s, y, t, 15);
             let side = self.col[if s == 0 || s == 3 { 0 } else { 1 }];
-            let base = if j == 1 && v.pal.rope_mid_fighter {
+            let base = if v.kind == Kind::Main && v.m("MR1") {
+                if j == 1 {
+                    mix(side, [255.0; 3], 0.3)
+                } else {
+                    side.map(|c| c * 0.92)
+                }
+            } else if j == 1 && v.pal.rope_mid_fighter {
                 side.map(|c| c * 0.92)
             } else {
                 v.pal.rope[j]
@@ -585,10 +591,9 @@ impl PictureCtx {
             .fold(0.0, f64::max);
         let in_show = g.t_fight - 2.0 <= t;
         // the board's scrolling text (AR1)
-        let led_text: Vec<char> = format!("  {}  VS  {}  *  BALLFIGHT  *", self.names[0], self.names[1])
-            .chars()
-            .collect();
+        let led_text = self.main_led_text(t);
         let scroll = (t * 9.0).floor() as i64;
+        let mut flashes: Vec<(f64, f64)> = Vec::new();
         for (_, item) in &items {
             match *item {
                 Item::Stand(j, c) => {
@@ -657,6 +662,14 @@ impl PictureCtx {
                                 _ => [230.0, 230.0, 234.0],
                             }
                         }
+                        Kind::Main if v.m("MK1") && q.p[0].abs() > 1.0 => {
+                            let fc = self.col[side_k];
+                            match q.ci % 4 {
+                                0 | 1 => sc(fc, 0.9),
+                                2 => mix(fc, [255.0; 3], 0.3),
+                                _ => v.pal.crowd[q.ci],
+                            }
+                        }
                         _ => v.pal.crowd[q.ci],
                     };
                     let body: V3 = std::array::from_fn(|c| {
@@ -664,6 +677,18 @@ impl PictureCtx {
                         let tn = if v.kind == Kind::Lights { 1.0 } else { tone[c] };
                         np::clip(shirt[c] * tn * spill * lit, 0.0, 255.0)
                     });
+                    if v.kind == Kind::Main && v.m("MK2") {
+                        // a storm of camera flashes on the big moments
+                        for (mi, m) in moments.iter().enumerate() {
+                            let dt = t - m.0;
+                            if dt < 0.3 && h2(j as i64, (m.0 * 97.0) as i64 + mi as i64) < 0.3 * m.2 {
+                                let st = h2(j as i64, 5) * 0.12;
+                                if dt >= st && dt < st + 0.1 {
+                                    flashes.push((x, y - 1.6 * rh));
+                                }
+                            }
+                        }
+                    }
                     let pic = &mut fr.pil;
                     pil::ellipse(
                         pic,
@@ -797,13 +822,19 @@ impl PictureCtx {
                                 && ph
                                     < 0.07
                                         + 0.45 * py_max(wk, 0.5 * fin)
-                                        + if v.kind == Kind::Main { 0.08 } else { 0.0 } =>
+                                        + if v.kind == Kind::Main { 0.08 } else { 0.0 }
+                                        + if v.m("ML3") { 0.22 } else { 0.0 } =>
                         {
                             if v.kind == Kind::Colosseum {
                                 continue;
                             }
                             let tw = 0.65 + 0.35 * dmath::sin(2.0 * dmath::PI * (t / (61.0 / 137.0) + ph * 11.0));
-                            let c2 = ink([255.0 * tw, 248.0 * tw, 226.0 * tw]);
+                            let pc = if v.m("MK1") && q.p[0].abs() > 1.0 {
+                                mix(self.col[side_k], [255.0; 3], 0.45)
+                            } else {
+                                [255.0, 248.0, 226.0]
+                            };
+                            let c2 = ink(sc(pc, tw));
                             let py_ = y - 2.2 * rh;
                             pil::rectangle(
                                 pic,
@@ -822,6 +853,10 @@ impl PictureCtx {
                 }
             }
         }
+        for (x, y) in flashes {
+            fr.glow(x, y, 14.0, [255.0, 255.0, 255.0], 1.7);
+            pil::point(&mut fr.pil, &[(x, y)], &[255, 255, 255]);
+        }
     }
 
     /// One face of the barrier in a trial arena.
@@ -835,7 +870,12 @@ impl PictureCtx {
         match v.kind {
             Kind::Main => {
                 // an LED board: dark face, the fighters' names scrolling round in lit cells
-                fr.poly(cam, &b.q, [14.0, 10.0, 24.0], true);
+                let flash = if v.m("MB1") { self.main_flash(t) } else { None };
+                let mut face = v.rc([14.0, 10.0, 24.0]);
+                if let Some((who, f)) = flash {
+                    face = mix(face, sc(self.col[who], 0.7), 0.75 * f);
+                }
+                fr.poly(cam, &b.q, face, true);
                 let sp = cam.wp(&b.q);
                 // the two low corners and the two high ones, each pair left to right on screen
                 let mut lo: Vec<usize> = (0..4).filter(|&i| b.q[i][1] < FLOOR_Y + 0.1).collect();
@@ -859,7 +899,16 @@ impl PictureCtx {
                 } else {
                     self.col[1]
                 };
-                let lit = mix(side, [255.0; 3], 0.35);
+                let mut lit = mix(side, [255.0; 3], 0.35);
+                let mut side = side;
+                if let Some((_, f)) = flash {
+                    lit = mix(lit, [255.0; 3], f);
+                    side = mix(side, [255.0; 3], 0.4 * f);
+                }
+                if v.m("MB1") && t >= self.t_ko {
+                    side = self.col[self.win];
+                    lit = mix(side, [255.0; 3], 0.35);
+                }
                 let pulse = 0.8 + 0.2 * g.beat_pulse(t, 0.18, 0.12);
                 for cx in 0..6 {
                     for cy in 0..7 {
@@ -1087,6 +1136,7 @@ impl PictureCtx {
                     let beam = [src, (cx - 55.0, cy), (cx + 55.0, cy)];
                     add_poly(img, &beam, lc, 0.035, &|_, _| 1.0);
                 }
+                self.main_air(img, cam, t);
             }
             Kind::Hall => {
                 self.motes(img, cam, t, [255.0, 230.0, 190.0], 50);
@@ -1261,14 +1311,7 @@ impl PictureCtx {
                     true,
                 );
             }
-            Kind::Main => {
-                self.confetti(
-                    img,
-                    t,
-                    &[[255.0, 210.0, 90.0], [255.0, 240.0, 200.0], [230.0, 180.0, 60.0]],
-                    false,
-                );
-            }
+            Kind::Main => self.main_front(img, cam, t),
             Kind::Hall => {
                 self.confetti(
                     img,
