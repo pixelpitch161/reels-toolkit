@@ -30,6 +30,27 @@ use crate::model::story::StoryView;
 use crate::model::take::{AudioTake, Frame, FrameSource, MusicView};
 use crate::model::{EncodeChoice, FrameRate, Gen, JobId, TakeId};
 
+/// What a fight's opening shows, worked out by the interface each time a card is drawn or a video starts: the
+/// switches of Settings' "Intro card", and each fighter's wins and losses over the uploaded fights (left then
+/// right; `None` when the "Records" switch is off).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IntroPlan {
+    pub together: bool,
+    pub question: bool,
+    pub records: Option<[[u32; 2]; 2]>,
+}
+
+impl Default for IntroPlan {
+    /// The opening as a fresh install shows it, with no history to count.
+    fn default() -> IntroPlan {
+        IntroPlan {
+            together: true,
+            question: true,
+            records: None,
+        }
+    }
+}
+
 /// What the interface asks of the engine.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
@@ -44,6 +65,8 @@ pub enum Command {
         /// The card shows REMATCH in place of VS (Settings' "Rematch intro" is on and the pairing has an
         /// uploaded fight).
         rematch: bool,
+        /// The parts of the opening the card shows, from Settings' "Intro card" and the matchup history.
+        intro: IntroPlan,
     },
     /// Find a fair handicap: `Event::BalanceProgress`, then `Event::Balanced` (or `Event::BalanceFailed`).
     AutoBalance {

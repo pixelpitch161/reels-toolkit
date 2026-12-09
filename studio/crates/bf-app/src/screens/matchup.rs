@@ -28,7 +28,7 @@ use crate::theme::{
 };
 use crate::widgets::buttons;
 use crate::widgets::chips::{portrait, roster_chip};
-use crate::widgets::fields::{Unit, value_field};
+use crate::widgets::fields::{Unit, text_line, value_field};
 use crate::widgets::pixel::{fit_scale, pixel_text};
 use crate::widgets::slider::bar_slider;
 use crate::wording;
@@ -76,7 +76,12 @@ const HINT: &str = "Click for the left corner, right-click for the right";
 /// The bottom strip: its padding, the gap between its rows, the dropdown, the slider at most, the value field.
 const STRIP_PAD: (f32, f32) = (16.0, 12.0);
 const STRIP_GAP: f32 = 8.0;
-const STRIP_ROWS: f32 = 3.0;
+const STRIP_ROWS: f32 = 4.0;
+/// The "Request" row: the handles, the pick and the count; the comment takes the room left, this much at least.
+const REQUEST_BY_W: f32 = 190.0;
+const REQUEST_PICK_W: f32 = 170.0;
+const REQUEST_COUNT_W: f32 = 96.0;
+const REQUEST_COMMENT_MIN_W: f32 = 90.0;
 /// The height of each pair rule after the first.
 const RULE_H: f32 = 18.0;
 const THEME_W: f32 = 220.0;
@@ -552,7 +557,7 @@ fn strip_row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     );
 }
 
-/// The bottom strip's three rows: the theme, the tempo with the two buttons, the pair rules.
+/// The bottom strip's four rows: the theme, the tempo with the two buttons, the request, the pair rules.
 fn bottom_strip(ui: &mut Ui, vm: &ViewModel, roster: &Roster, out: &mut Vec<Action>) {
     ui.spacing_mut().item_spacing = vec2(ITEM_GAP, STRIP_GAP);
     let draft = &vm.draft;
@@ -595,7 +600,61 @@ fn bottom_strip(ui: &mut Ui, vm: &ViewModel, roster: &Roster, out: &mut Vec<Acti
         }
     });
 
+    strip_row(ui, |ui| request(ui, draft, out));
+
     pair_rules(ui, &vm.pair_rules);
+}
+
+/// The "Request" row: who asked for this fight (their handles), their comment, who they said would win, and how
+/// many asked. All of it is optional; what is filled in shows on the video's opening, and nothing does when the
+/// handles are empty.
+fn request(ui: &mut Ui, draft: &Draft, out: &mut Vec<Action>) {
+    let r = &draft.request;
+    cell(
+        ui,
+        LABEL_W,
+        CONTROL_H,
+        RichText::new("Request").font(body()).color(MUTED),
+    );
+    let mut by = r.by.clone();
+    let by_w = REQUEST_BY_W.min(ui.available_width());
+    if text_line(ui, "Requested by", &mut by, "@handle, @handle", by_w)
+        .on_hover_text("Who asked for this fight. The video's opening credits them.")
+        .changed()
+    {
+        out.push(Action::SetRequestBy(by));
+    }
+    let rest = REQUEST_PICK_W + REQUEST_COUNT_W + 2.0 * ITEM_GAP;
+    let comment_w = (ui.available_width() - rest).max(REQUEST_COMMENT_MIN_W);
+    let mut comment = r.comment.clone();
+    if text_line(ui, "Their comment", &mut comment, "Their comment", comment_w)
+        .on_hover_text("Shown in a speech bubble on the intro card. Short comments read best.")
+        .changed()
+    {
+        out.push(Action::SetRequestComment(comment));
+    }
+    let picks: Vec<String> = std::iter::once("They picked nobody".to_string())
+        .chain(
+            draft
+                .fighters
+                .iter()
+                .map(|name| format!("Picked {}", wording::display_name(name))),
+        )
+        .collect();
+    let chosen = r.pick.map_or(0, |side| side + 1);
+    if let Some(i) = buttons::dropdown(ui, "Their pick", &picks, chosen, REQUEST_PICK_W)
+        && i != chosen
+    {
+        out.push(Action::SetRequestPick(i.checked_sub(1)));
+    }
+    let mut count = r.count.map(|n| n.to_string()).unwrap_or_default();
+    if text_line(ui, "How many asked", &mut count, "How many", REQUEST_COUNT_W)
+        .on_hover_text("How many people asked for this fight, if you know.")
+        .changed()
+    {
+        let digits: String = count.chars().filter(char::is_ascii_digit).take(6).collect();
+        out.push(Action::SetRequestCount(digits.parse().ok()));
+    }
 }
 
 /// "Pair rules" and the rules, one per line: the first level with the label in a 26 tall row, each further one 18 tall

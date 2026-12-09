@@ -327,11 +327,13 @@ impl Show {
         }
         let cap_ko = vec![Cap::new(t_ko, t_ko + 1.25, &["*K.O.*"])];
         let cap_wins = vec![Cap::new(t_ko + 1.3, t_ko + 3.55, &[&names[win], "WINS!"])];
-        let cap_comment = vec![Cap::new(
-            t_ko + 3.65,
-            grid.t_reassemble,
-            &["COMMENT THE", "*NEXT MATCH-UP*"],
-        )];
+        // (the opening's hooks, R6) a fight with them asks for a matchup, which is how a viewer gets named
+        let ask: [&str; 2] = if ff.opening().is_some() {
+            ["WANT A FIGHT?", "*COMMENT YOUR MATCH-UP*"]
+        } else {
+            ["COMMENT THE", "*NEXT MATCH-UP*"]
+        };
+        let cap_comment = vec![Cap::new(t_ko + 3.65, grid.t_reassemble, &ask)];
         let captions = caps_ability
             .iter()
             .flatten()

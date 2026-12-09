@@ -588,6 +588,7 @@ impl Engine {
             music_seed: 1,
             captions: sample::captions(),
             captions_edited: false,
+            request: Default::default(),
             arrangement: None,
             melody_style: None,
             band_level: None,
@@ -853,6 +854,7 @@ mod tests {
             music_seed: 1,
             captions: sample::captions(),
             captions_edited: false,
+            request: Default::default(),
             arrangement: None,
             melody_style: None,
             band_level: None,
@@ -936,6 +938,7 @@ mod tests {
             r#gen: 4,
             draft: flute_trombone(None),
             rematch: false,
+            intro: Default::default(),
         });
         let events = drain(&handle);
         assert_eq!(events.len(), 1, "{events:?}");
@@ -964,6 +967,7 @@ mod tests {
             r#gen: 5,
             draft: draft("FLUTE", "OBOE", None),
             rematch: false,
+            intro: Default::default(),
         });
         let events = drain(&handle);
         assert_eq!(events.len(), 1, "{events:?}");
@@ -1618,6 +1622,7 @@ mod tests {
             r#gen: 9,
             draft: draft("NOBODY", "", None),
             rematch: false,
+            intro: Default::default(),
         });
         let events = drain(&handle);
         assert!(matches!(&events[..], [Event::FightInfo { r#gen: 9, .. }]), "{events:?}");
@@ -1771,6 +1776,7 @@ mod tests {
             search_stop: crate::model::SearchStop::Fits1000,
             frame_rate: crate::model::FrameRate::Fps30,
             rematch_text: true,
+            intro: Default::default(),
         };
         let (mut s, fx) = AppState::new(settings, Queue::new(), Vec::new(), 8);
         pump(&handle, &mut s, fx);

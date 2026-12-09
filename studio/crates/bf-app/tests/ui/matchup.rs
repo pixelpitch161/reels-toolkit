@@ -199,7 +199,8 @@ fn the_grid_has_two_to_four_columns() {
 #[test]
 fn the_corner_cards_are_250_wide() {
     let _gpu = gpu();
-    let mut harness = showing(REF, matchup::vm());
+    // a window tall enough that the sample roster needs no scroll bar, which would take a column's room
+    let mut harness = showing((REF.0, REF.1 + 60.0), matchup::vm());
     harness.run();
     let area = workspace(&harness);
     assert_eq!(area.width(), 1030.0);
@@ -332,6 +333,44 @@ fn swap_and_balance_buttons() {
     harness.get_by_label("Balance this match-up").click();
     harness.run();
     assert_eq!(harness.state().log[1], Action::Go(View::Step(Step::Balance)));
+}
+
+/// Gives the field named `name` the keyboard and types `text` into it.
+fn type_into(harness: &mut Harness<'_, BfApp>, name: &str, text: &str) {
+    harness.get_by_label(name).focus();
+    harness.run();
+    harness.get_by_label(name).type_text(text);
+    harness.run();
+}
+
+#[test]
+fn the_request_row_fills_the_drafts_request() {
+    let _gpu = gpu();
+    for size in [REF, MIN] {
+        let mut harness = showing(size, matchup::vm());
+        harness.run();
+        type_into(&mut harness, "Requested by", "@bandkid_22");
+        type_into(&mut harness, "Their comment", "flute wins");
+        type_into(&mut harness, "How many asked", "7");
+        let r = harness.state().state.vm.draft.request.clone();
+        assert_eq!(
+            (r.by.as_str(), r.comment.as_str(), r.pick, r.count),
+            ("@bandkid_22", "flute wins", None, Some(7)),
+            "{size:?}"
+        );
+        // letters in the count are not a number
+        type_into(&mut harness, "How many asked", "x");
+        assert_eq!(harness.state().state.vm.draft.request.count, Some(7), "{size:?}");
+        // every field stays inside the strip
+        let area = workspace(&harness);
+        for name in ["Requested by", "Their comment", "Their pick", "How many asked"] {
+            let rect = harness.get_by_label(name).rect();
+            assert!(
+                rect.min.x >= area.min.x && rect.max.x <= area.max.x,
+                "{size:?}: {name} {rect:?}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -687,13 +726,17 @@ fn edge_controls(harness: &Harness<'_, BfApp>) -> Vec<(String, Role)> {
 }
 
 /// The strip's controls in reading order.
-fn strip_controls() -> [(String, Role); 5] {
+fn strip_controls() -> [(String, Role); 9] {
     [
         ("Theme".to_string(), Role::ComboBox),
         ("Tempo".to_string(), Role::Slider),
         ("Tempo in bpm".to_string(), Role::SpinButton),
         ("Swap sides".to_string(), Role::Button),
         ("Balance this match-up".to_string(), Role::Button),
+        ("Requested by".to_string(), Role::TextInput),
+        ("Their comment".to_string(), Role::TextInput),
+        ("Their pick".to_string(), Role::ComboBox),
+        ("How many asked".to_string(), Role::TextInput),
     ]
 }
 

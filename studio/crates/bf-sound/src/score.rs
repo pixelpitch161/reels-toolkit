@@ -72,8 +72,15 @@ pub fn score(ctx: &MusicCtx, bed: &dyn Bed, sounds: [&dyn Sound; 2]) -> Result<M
     let (t1, t2, t3) = (0.004, beat, 2.0 * beat);
     bed.title(ctx, &mut mix, [t1, t2, t3])?;
     a.title_blast(ctx, bed, &mut mix, t1)?;
-    bed.vs(ctx, &mut mix, t2)?;
-    b.title_blast(ctx, bed, &mut mix, t3)?;
+    if ctx.ff.opening().is_some_and(|o| o.together) {
+        // (the opening's hooks) both names are up from beat 1 and VS lands on beat 3: the right fighter's blast
+        // goes with its block on beat 2, the crack with VS
+        b.title_blast(ctx, bed, &mut mix, t2)?;
+        bed.vs(ctx, &mut mix, t3)?;
+    } else {
+        bed.vs(ctx, &mut mix, t2)?;
+        b.title_blast(ctx, bed, &mut mix, t3)?;
+    }
     bed.title_rest(ctx, &mut mix)?;
     let doors_open = synth::whoosh(
         grid.t_doors.1 - grid.t_doors.0 + 0.1,

@@ -203,6 +203,7 @@ fn two_line_names_and_moved_balls_draw() {
         middle: None,
         effects: "bold".into(),
         hit_fx: true,
+        opening: None,
     };
     let lay = Layout::new("BASS CLARINET", "EUPHONIUM", &seeds).expect("a layout");
     let mesh = Mesh { faces: Vec::new() };
@@ -333,4 +334,86 @@ fn the_balls_fall_to_their_landings() {
         let img = frame(&c, t);
         assert_ne!(img.px(x.round() as usize, y.round() as usize), &[128, 128, 128]);
     }
+}
+
+// ---------------------------------------------------------------- the opening's hooks (2026-12-09)
+fn hooks(o: bf_core::fightfile::Opening) -> crate::bold::opening::OpeningFx {
+    let names = ["FLUTE".to_string(), "TROMBONE".to_string()];
+    crate::bold::opening::OpeningFx::new(&o, &names, [[222.0, 232.0, 246.0], [120.0, 240.0, 184.0]])
+}
+
+#[test]
+fn an_opening_with_nothing_on_changes_no_frame() {
+    let plain = bold(132.0, None);
+    let off = card("FLUTE", "TROMBONE", 132.0, Some("BALLFIGHT"))
+        .with_opening(hooks(bf_core::fightfile::Opening::default()))
+        .into_bold(271, None);
+    for t in [0.0, 0.3, 0.7, 1.2, 1.6, 1.9, 60.9] {
+        assert_eq!(frame(&off, t), frame(&plain, t), "at {t} s");
+    }
+}
+
+#[test]
+fn together_moves_vs_to_beat_three() {
+    let o = bf_core::fightfile::Opening {
+        together: true,
+        ..Default::default()
+    };
+    let c = card("FLUTE", "TROMBONE", 132.0, None)
+        .with_opening(hooks(o))
+        .into_bold(271, None);
+    let beat = Grid::new(132.0).beat;
+    assert!(c.word_state(0.0, 0).is_some(), "the left name on frame 0");
+    assert!(
+        c.word_state(0.05, 2).is_none() && c.word_state(0.11, 2).is_some(),
+        "the right name a tenth later"
+    );
+    assert!(c.word_state(beat + 0.01, 1).is_none(), "no VS on beat 2");
+    assert!(c.word_state(2.0 * beat, 1).is_some(), "VS on beat 3");
+}
+
+#[test]
+fn the_blocks_and_the_bubble_are_on_the_card_and_in_the_glass() {
+    let base = bf_core::fightfile::Opening {
+        together: true,
+        ..Default::default()
+    };
+    let full = bf_core::fightfile::Opening {
+        requested_by: vec!["@bandkid_22".into()],
+        comment: "flute vs trombone!!".into(),
+        teams: Some(["WOODWINDS".into(), "BRASS".into()]),
+        records: Some([[4, 4], [7, 2]]),
+        ..base.clone()
+    };
+    let make = |o| {
+        card("FLUTE", "TROMBONE", 132.0, None)
+            .with_opening(hooks(o))
+            .into_bold(271, None)
+    };
+    let (a, b) = (make(base), make(full));
+    let g = Grid::new(132.0);
+    // beat 1: only the bubble differs, in the middle of the card
+    let (fa, fb) = (frame(&a, 0.3), frame(&b, 0.3));
+    let differs = |fa: &Rgb8, fb: &Rgb8, x: usize, y: usize| fa.px(x, y) != fb.px(x, y);
+    assert!(differs(&fa, &fb, 100, 300), "the bubble");
+    assert!(
+        !differs(&fa, &fb, 300, 180) && !differs(&fa, &fb, 60, 400),
+        "no block before beat 2"
+    );
+    // after beat 2 the blocks are up; after VS the bubble is gone
+    let t = 2.0 * g.beat + 0.4;
+    let (fa, fb) = (frame(&a, t), frame(&b, t));
+    assert!(
+        (184..336).any(|x| differs(&fa, &fb, x, 180)),
+        "the left fighter's block"
+    );
+    assert!(
+        (24..176).any(|x| differs(&fa, &fb, x, 400)),
+        "the right fighter's block"
+    );
+    // the glass that breaks carries them: just after the break the two frames still differ
+    let t = g.t_doors.0 + 0.05;
+    assert_ne!(frame(&a, t), frame(&b, t));
+    // and the card that comes back at the end has none of it
+    assert_eq!(frame(&a, g.dur - 0.05), frame(&b, g.dur - 0.05));
 }

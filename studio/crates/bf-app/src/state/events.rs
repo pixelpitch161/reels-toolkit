@@ -158,6 +158,7 @@ impl AppState {
             music_seed: 1,
             captions: self.vm.draft.captions.clone(),
             captions_edited: false,
+            request: Default::default(),
             arrangement: None,
             melody_style: None,
             band_level: None,

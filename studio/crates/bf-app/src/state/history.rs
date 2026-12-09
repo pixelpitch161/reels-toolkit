@@ -16,14 +16,11 @@ impl AppState {
             }
             Action::SetUploaded { id, uploaded } => {
                 if self.vm.history.fight(id).is_some_and(|row| row.uploaded != uploaded) {
-                    let was = self.vm.history.has_uploaded(&self.vm.draft.fighters);
+                    let was = self.card_facts();
                     self.vm.history.set_uploaded(id, uploaded);
                     fx.push(Effect::SaveHistory(self.vm.history.clone()));
-                    // the preview card of the draft's pairing follows its rematch
-                    if was != self.vm.history.has_uploaded(&self.vm.draft.fighters)
-                        && self.vm.settings.rematch_text
-                        && self.can_ask()
-                    {
+                    // the preview card of the draft's pairing follows its rematch and its records
+                    if was != self.card_facts() && self.can_ask() {
                         fx.push(self.describe_fight());
                     }
                 }
@@ -58,6 +55,7 @@ mod tests {
             search_stop: crate::model::SearchStop::Fits1000,
             frame_rate: crate::model::FrameRate::Fps30,
             rematch_text: true,
+            intro: Default::default(),
         };
         let (mut s, _) = AppState::new(settings, Queue::new(), Vec::new(), 1);
         s.vm.history = crate::store::history::starter();

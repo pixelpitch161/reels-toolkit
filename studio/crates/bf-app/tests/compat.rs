@@ -494,6 +494,7 @@ fn settings_from_0_1_0_read() {
                 search_stop: bf_app::model::SearchStop::Fits1000,
                 frame_rate: bf_app::model::FrameRate::Fps30,
                 rematch_text: true,
+                intro: Default::default(),
             },
             None
         )
@@ -833,6 +834,7 @@ fn make_this_versions_files() {
             shorts: String::new(),
         },
         captions_edited: false,
+        request: Default::default(),
         arrangement: None,
         melody_style: None,
         band_level: None,
@@ -846,6 +848,7 @@ fn make_this_versions_files() {
         r#gen: 1,
         draft: draft.clone(),
         rematch: false,
+        intro: Default::default(),
     });
     let Event::FightInfo { captions, problem, .. } = wait_for(&engine, "the fight's description", |e| {
         matches!(e, Event::FightInfo { .. })
@@ -910,6 +913,7 @@ fn make_this_versions_files() {
         search_stop: bf_app::model::SearchStop::Fits1000,
         frame_rate: bf_app::model::FrameRate::Fps30,
         rematch_text: true,
+        intro: Default::default(),
     });
     writer.queue(&queue);
     writer.flush();

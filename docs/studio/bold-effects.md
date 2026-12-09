@@ -90,6 +90,32 @@ bar 1. At the end of the video the shards fly back together, so the loop still r
 - It is judged by eye, not by reference frames. The unit tests (`title/bold/tests.rs`) pin its timeline, that
   the same fight file gives the same frames, and that unbroken shards are the picture exactly.
 
+### The opening's hooks
+
+A bold fight whose fight file has `picture.opening` (2026-12-09; design
+`docs/studio/2026-12-09-intro-card-hooks-design.md`) opens with words that give a viewer a reason to stay. A
+fight file without the key is drawn and sounds exactly as before, frame for frame.
+
+- **On the card:** with `"together"` both names slam in on beat 1, one block per fighter (team, wins and
+  losses) slides in on beat 2, and VS lands on beat 3 (the sound follows, `bf-sound/src/score.rs`). A
+  requester's comment sits in a bubble between the names until VS knocks it away.
+- **In the countdown:** with `"question"`, WHO WINS? and the two answers (the teams, or the names when both
+  are in one section) stand above the ring, and a credit line changes on each count: who asked, who they
+  picked or the second handle, how many more asked.
+- **In the fight:** the requester's handle is on a sign in the front row, and after the K.O. a plate under the
+  winner's name says CALLED IT or NOT TODAY when they picked a winner. The end caption asks for the next
+  match-up in the comments.
+- The fight file carries all of it: `opening = ["together", "question"]`, `requested_by`, `request_comment`,
+  `request_pick`, `request_count`, `teams`, `records` under `[picture]` (`bf-core/src/fightfile`). The picture
+  only draws what the file says (`bf-picture/src/bold/opening.rs`, `OpeningFx`); it never looks anything up.
+- The app writes it (`bf-app/src/engine/convert.rs`): a fight started in the app has the opening, with what
+  the Match-up screen's "Request" row holds. A fight opened from its own file keeps its opening or its lack
+  of one, unless a requester is typed for it. When a card is drawn or a video starts, `apply_intro` lays
+  Settings' "Intro card" switches, each fighter's section as its team, and its record over the fights
+  ticked as uploaded (this fight not counted) over it. A series episode never gets one.
+- Lettering is the pixel font plus `@` and `_`; handles and comments are cleaned and cut to what fits
+  (`clean`, `fit`), so nothing a viewer typed can leave the safe area or fail a render.
+
 ## The toolkit for a fighter's own moves (`bf_picture::bold`)
 
 - `bold::thick_line(fr, cam, &world_pts, col, width)`, `bold::outlined_poly(fr, cam, &world_pts, col)`,

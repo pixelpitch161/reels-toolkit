@@ -13,8 +13,9 @@ use bf_core::event::Value;
 use bf_core::fightfile::{Captions, FightFile, Music};
 use bf_sound::music::Style;
 
-use crate::model::draft::{CaptionTexts, Draft, FighterTuning};
+use crate::model::draft::{CaptionTexts, Draft, FighterTuning, Request};
 use crate::model::roster::{BASS_ROLE, parts_with_bass};
+use crate::seam::IntroPlan;
 use crate::wording;
 
 /// The part a fighter plays when its fight file names none (the kit's `T.ROLES.get(name, 'melody')`).
@@ -210,10 +211,64 @@ pub(crate) fn build(draft: &Draft) -> Result<FightFile, Unusable> {
     } else {
         ff.music.pinned.retain(|p| draft.fighters.contains(p));
     }
+    // The opening's hooks (2026-12-09): a fight started in the app has them, with the draft's request. A fight
+    // opened from its own file keeps its opening or its lack of one, so every fight made before them replays as
+    // it was, unless a requester is typed for it on the Match-up screen: crediting them needs the opening. A series
+    // episode (its "BALLFIGHT #N" tag) never gets one.
+    let asked = !draft.request.handles().is_empty();
+    if (!from_file || asked) && ff.series_tag.is_none() && ff.picture.opening.is_none() {
+        ff.picture.opening = Some(bf_core::fightfile::Opening {
+            together: true,
+            question: true,
+            ..Default::default()
+        });
+    }
+    if let Some(o) = &mut ff.picture.opening {
+        let r = &draft.request;
+        o.requested_by = r.handles();
+        o.comment = r.comment.trim().to_string();
+        o.pick = r.pick.and_then(|k| draft.fighters.get(k).cloned());
+        o.count = r.count.unwrap_or(0);
+    }
     ff.captions = captions(&draft.captions);
     ff.app_version = env!("CARGO_PKG_VERSION").to_string();
     bf_content::validate(&ff).map_err(|e| unusable(&e))?;
     Ok(ff)
+}
+
+/// Lays what the interface worked out for the opening over a fight file that has one: Settings' "Both names
+/// first" and "Who wins question" switches, each fighter's section as its team, and the records. A fight file
+/// without `picture.opening` is left exactly as it is.
+pub fn apply_intro(ff: &mut FightFile, plan: &IntroPlan) {
+    let teams = match ff.fighters.as_slice() {
+        [a, b] => team(a).zip(team(b)).map(|(a, b)| [a.to_string(), b.to_string()]),
+        _ => None,
+    };
+    if let Some(o) = &mut ff.picture.opening {
+        o.together = plan.together;
+        o.question = plan.question;
+        o.teams = teams;
+        o.records = plan.records;
+    }
+}
+
+/// [`apply_intro`] on a copy.
+pub fn with_intro(ff: &FightFile, plan: &IntroPlan) -> FightFile {
+    let mut ff = ff.clone();
+    apply_intro(&mut ff, plan);
+    ff
+}
+
+/// A fighter's team on the intro card: its section of the score.
+fn team(name: &str) -> Option<&'static str> {
+    use bf_content::Section;
+    Some(match bf_content::section(name)? {
+        Section::Woodwinds => "WOODWINDS",
+        Section::Brass => "BRASS",
+        Section::Strings => "STRINGS",
+        Section::Keys => "KEYS",
+        Section::Percussion => "PERCUSSION",
+    })
 }
 
 /// A fight file this app refuses, in words.
@@ -277,6 +332,12 @@ pub fn draft_of(ff: &FightFile, toml: &str) -> Draft {
         music_seed: ff.music.music_seed,
         captions: caption_texts(&ff.captions),
         captions_edited: true,
+        request: ff.picture.opening.as_ref().map_or_else(Request::default, |o| Request {
+            by: o.requested_by.join(", "),
+            comment: o.comment.clone(),
+            pick: o.pick_side(&fighters),
+            count: (o.count > 0).then_some(o.count),
+        }),
         arrangement: None,
         // the style the file plays (Signature when it names none), so opening a file never changes its melodies
         melody_style: Some(
@@ -1017,6 +1078,7 @@ mod tests {
                 search_stop: crate::model::SearchStop::Fits1000,
                 frame_rate: crate::model::FrameRate::Fps30,
                 rematch_text: true,
+                intro: Default::default(),
             },
             crate::model::queue::Queue::new(),
             Vec::new(),
@@ -1242,5 +1304,93 @@ mod tests {
             fight_file(&d).unwrap_err(),
             "No music is written for Flute vs Flute yet."
         );
+    }
+
+    fn asked() -> Request {
+        Request {
+            by: "@bandkid_22, tbone.tina".to_string(),
+            comment: "flute vs trombone!!".to_string(),
+            pick: Some(1),
+            count: Some(7),
+        }
+    }
+
+    #[test]
+    fn a_new_fight_has_the_opening_and_an_opened_one_keeps_its_own() {
+        use bf_core::fightfile::Opening;
+        let mut d = starting_draft();
+        d.request = Request {
+            comment: " flute vs trombone!! ".to_string(),
+            ..asked()
+        };
+        let new = fight_file(&d).expect("a fight file");
+        let o = new.picture.opening.clone().expect("the opening");
+        assert!(o.together && o.question);
+        assert_eq!(o.requested_by, ["@bandkid_22", "tbone.tina"]);
+        assert_eq!(o.comment, "flute vs trombone!!");
+        assert_eq!(o.pick.as_deref(), Some("TROMBONE"));
+        assert_eq!(o.count, 7);
+        // the teams and the records are worked out when a card is drawn or a video starts
+        assert_eq!((o.teams, o.records), (None, None));
+        // back to a draft and to a file again: the same opening
+        let toml = new.to_toml();
+        let back = draft_of(&FightFile::parse(&toml).expect("its own file"), &toml);
+        assert_eq!(back.request, asked());
+        assert_eq!(fight_file(&back).expect("again").picture.opening, new.picture.opening);
+        // nobody asked: the opening with no request
+        d.request = Request::default();
+        let plain = fight_file(&d).expect("no request");
+        let bare = Opening {
+            together: true,
+            question: true,
+            ..Opening::default()
+        };
+        assert_eq!(plain.picture.opening, Some(bare));
+        // a fight made before the opening, opened from its file: no opening, so it replays as it was
+        let mut old = plain.clone();
+        old.picture.opening = None;
+        let toml = old.to_toml();
+        let mut opened = draft_of(&old, &toml);
+        assert_eq!(opened.request, Request::default());
+        assert_eq!(fight_file(&opened).expect("the old fight").picture.opening, None);
+        // unless a requester is typed for it: crediting them needs the opening
+        opened.request.by = "@late".to_string();
+        let credited = fight_file(&opened).expect("the old fight, credited");
+        assert_eq!(
+            credited.picture.opening.map(|o| o.requested_by),
+            Some(vec!["@late".to_string()])
+        );
+        // a series episode never gets one
+        let episode = FightFile::parse(EPISODE).expect("the episode");
+        let mut d = draft_of(&episode, EPISODE);
+        d.request.by = "@late".to_string();
+        assert_eq!(fight_file(&d).expect("the episode's fight").picture.opening, None);
+    }
+
+    #[test]
+    fn the_intro_plan_is_laid_over_a_fight_with_an_opening_only() {
+        let mut ff = fight_file(&starting_draft()).expect("a fight file");
+        let plan = IntroPlan {
+            together: false,
+            question: true,
+            records: Some([[4, 4], [7, 2]]),
+        };
+        apply_intro(&mut ff, &plan);
+        let o = ff.picture.opening.clone().expect("the opening");
+        assert!(!o.together && o.question);
+        assert_eq!(o.teams, Some(["WOODWINDS".to_string(), "BRASS".to_string()]));
+        assert_eq!(o.records, Some([[4, 4], [7, 2]]));
+        assert_eq!(bf_content::validate(&ff), Ok(()));
+        let read = FightFile::parse(&ff.to_toml()).expect("its own file");
+        assert_eq!(read.picture.opening, ff.picture.opening);
+        // the switch off: no records on the card
+        apply_intro(&mut ff, &IntroPlan { records: None, ..plan });
+        assert_eq!(ff.picture.opening.as_ref().and_then(|o| o.records), None);
+        // a fight without an opening is left exactly as it is
+        let mut old = ff.clone();
+        old.picture.opening = None;
+        let before = old.to_toml();
+        apply_intro(&mut old, &plan);
+        assert_eq!(old.to_toml(), before);
     }
 }

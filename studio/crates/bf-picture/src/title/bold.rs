@@ -324,7 +324,17 @@ pub fn shatter(out: &mut RgbF, pic: &Rgb8, shards: &[Shard], v: impl Fn(&Shard) 
 // ---------------------------------------------------------------- sparks, rings, the camera
 /// `n` sparks thrown from `p0`, `u` seconds ago: small squares that fly out, fall and fade over `life`.
 #[allow(clippy::too_many_arguments)] // a burst's numbers, each its own
-fn burst(out: &mut RgbF, seed: u64, u: f64, p0: (f64, f64), n: u64, speed: f64, grav: f64, life: f64, col: [f64; 3]) {
+pub(crate) fn burst(
+    out: &mut RgbF,
+    seed: u64,
+    u: f64,
+    p0: (f64, f64),
+    n: u64,
+    speed: f64,
+    grav: f64,
+    life: f64,
+    col: [f64; 3],
+) {
     if !(0.0..life).contains(&u) {
         return;
     }
@@ -477,6 +487,14 @@ impl TitleCard {
                     let id = seed ^ (0xC0A1 + i * 2 + u64::from(sgn < 0.0));
                     burst(&mut out, id, u, p0, 7, 120.0, 240.0, 0.40, GOLD);
                 }
+            }
+            // (the opening's hooks) the blocks and the requester's bubble: part of the card until it breaks
+            if let Some(fx) = &self.opening
+                && t < g.t_doors.0
+            {
+                let name = &self.layout.words[0];
+                let bottom = (name.cy + f64::from(name.effect_h()) / 2.0) as i32 + layout::outline(name.scale);
+                crate::bold::opening::card_extras(&mut out, fx, g, t, seed, bottom);
             }
             if balls {
                 for side in 0..2 {
