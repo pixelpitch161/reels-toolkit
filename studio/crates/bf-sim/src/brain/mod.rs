@@ -15,6 +15,7 @@
 
 pub mod blocks;
 pub mod euphonium;
+pub mod flute;
 pub mod lab;
 pub mod pacing;
 pub mod starter;
@@ -141,6 +142,8 @@ pub struct State {
     pub tuba: [tuba::State; 2],
     /// What a EUPHONIUM in its second form remembers, per fighter.
     pub euph: [euphonium::State; 2],
+    /// What a FLUTE in its second form remembers, per fighter.
+    pub flute: [flute::State; 2],
 }
 
 impl State {
@@ -156,6 +159,7 @@ impl State {
             tells: Vec::new(),
             tuba: [tuba::State::default(), tuba::State::default()],
             euph: [euphonium::State::default(), euphonium::State::default()],
+            flute: [flute::State::default(), flute::State::default()],
         }
     }
 }

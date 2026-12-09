@@ -620,13 +620,13 @@ mod tests {
 
     #[test]
     fn a_new_fight_is_a_rework_fight_and_an_opened_one_keeps_its_rules() {
-        // started in the app: the rework's ground rules, each fighter in its newest form
+        // started in the app: the rework's ground rules, each fighter in its newest form (the Flute's second)
         let d = starting_draft();
         let new = fight_file(&d).expect("a fight file");
         assert_eq!(new.pair_rules.get("rework"), Some(&Value::Int(1)));
         assert_eq!(
             new.pair_rules.get("forms"),
-            Some(&Value::List(vec![Value::Int(1), Value::Int(1)]))
+            Some(&Value::List(vec![Value::Int(2), Value::Int(1)]))
         );
         assert_eq!(new.pair_rules.get("swat_cobras"), Some(&Value::Bool(true)));
         assert_eq!(bf_content::validate(&new), Ok(()));

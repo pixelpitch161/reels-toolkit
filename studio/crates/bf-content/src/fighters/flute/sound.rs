@@ -515,6 +515,155 @@ impl FluteSound {
     }
 }
 
+impl FluteSound {
+    /// The reworked flute (its second form, the engine's `brain::flute`): every new move plays its own notes and
+    /// noise. A fight whose FLUTE is not in that form plays nothing here.
+    fn form2(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        let k = self.k;
+        let rules = &ctx.rec.rules;
+        let form = match rules.get("forms") {
+            Some(Value::List(forms)) => forms.get(k).cloned(),
+            _ => None,
+        };
+        if rules.get("rework") != Some(&Value::Int(1)) || form != Some(Value::Int(2)) {
+            return Ok(());
+        }
+        let bus = self.bus(ctx);
+        let beat = ctx.show.grid.beat;
+        let mine_ev = |e: &Event| -> Result<bool, MusicError> { event_is(H, e, 2, k) };
+        let note = |mix: &mut Mix, m: i32, dur: f64, vel: f64, at: f64, gain: f64, pan: f64| -> Played {
+            let x = self.flute(ctx, own(ctx, m), dur, vel)?;
+            mix.place(&bus, &Sig::Mono(x), at, gain, pan);
+            Ok(())
+        };
+        for e in &ctx.rec.events {
+            let t = e.t;
+            if t > ctx.show.t_ko + 0.01 {
+                break;
+            }
+            let kind = e.kind.as_str();
+            if kind == "hit" {
+                if !mine_ev(e)? {
+                    continue;
+                }
+                let how = match e.fields.get(5) {
+                    Some(Value::Str(s)) => s.as_str(),
+                    _ => "",
+                };
+                let seed = noise_seed(H, t * 7.0)?;
+                match how {
+                    "fang" => {
+                        // a strike lands like a blow
+                        mix.place("fx", &Sig::Mono(synth::thud(0.22, 190.0, 70.0, seed)), t, 0.2, 0.0);
+                    }
+                    "dance_fang" => {
+                        mix.place("fx", &Sig::Mono(synth::thud(0.2, 210.0, 80.0, seed)), t, 0.16, 0.0);
+                    }
+                    "king" => {
+                        mix.place("fx", &Sig::Mono(synth::thud(0.6, 120.0, 34.0, seed)), t, 0.42, 0.0);
+                        mix.place("fx", &Sig::Mono(synth::crash(0.5)), t, 0.1, 0.0);
+                    }
+                    "guard" => {
+                        mix.place("fx", &Sig::Mono(synth::thud(0.25, 240.0, 80.0, seed)), t, 0.24, 0.0);
+                    }
+                    _ => {}
+                }
+                continue;
+            }
+            let known = matches!(
+                kind,
+                "fx_rear"
+                    | "dart"
+                    | "dart_hit"
+                    | "blowpipe"
+                    | "fx_toss"
+                    | "fx_guard_tell"
+                    | "guard"
+                    | "dance"
+                    | "dance_strike"
+                    | "king"
+            );
+            if !known || !mine_ev(e)? {
+                continue;
+            }
+            let tq = ctx.q16(t);
+            let seed = noise_seed(H, t * 11.0)?;
+            match kind {
+                "fx_rear" => {
+                    // the rear: a hiss that swells until the strike, deeper for the king
+                    let secs = event_number(H, e, 4)?;
+                    let big = event_number(H, e, 5)? > 3.0;
+                    let (lo, hi) = if big { (900.0, 4000.0) } else { (3000.0, 9000.0) };
+                    let x = synth::whoosh(secs.max(0.1), lo, hi, true, seed);
+                    mix.place("fx", &Sig::Mono(x), t, if big { 0.2 } else { 0.07 }, 0.0);
+                }
+                "blowpipe" => {
+                    // the breath in
+                    let secs = event_number(H, e, 3)?;
+                    mix.place(
+                        "fx",
+                        &Sig::Mono(synth::whoosh(secs, 500.0, 3000.0, true, seed)),
+                        t,
+                        0.14,
+                        0.0,
+                    );
+                }
+                "dart" => {
+                    // every dart is a tongued note: a run up the scale and down again, sixteen to the bar
+                    let n = event_int(H, e, 9)?.rem_euclid(16) as usize;
+                    let run = [76, 78, 79, 81, 83, 84, 87, 88, 90, 88, 87, 84, 83, 81, 79, 78];
+                    note(mix, run[n], 0.05, 0.9, tq, 0.15, -0.2)?;
+                    let puff = hiss(0.04, seed, 4000.0, 11000.0, 0.02)?;
+                    mix.place("fx", &Sig::Mono(puff), t, 0.05, 0.0);
+                }
+                "dart_hit" => {
+                    mix.place("fx", &Sig::Mono(synth::hat(0.03, false)), t, 0.09, 0.0);
+                }
+                "fx_toss" => {
+                    let secs = event_number(H, e, 7)?;
+                    mix.place(
+                        "fx",
+                        &Sig::Mono(synth::whoosh(secs * 0.8, 300.0, 1400.0, false, seed)),
+                        t,
+                        0.1,
+                        0.0,
+                    );
+                    note(mix, 83, 0.06, 0.8, tq, 0.07, 0.0)?;
+                }
+                "fx_guard_tell" => {
+                    let x = hiss(0.1, seed, 4000.0, 11000.0, 0.04)?;
+                    mix.place("fx", &Sig::Mono(x), t, 0.08, 0.0);
+                }
+                "guard" => {
+                    mix.place("fx", &Sig::Mono(synth::snare(0.05)), t, 0.12, 0.0);
+                    note(mix, 93, 0.06, 1.0, t, 0.12, 0.0)?;
+                }
+                "dance" => {
+                    // the charmer's tune while they take their places
+                    let tune = [83, 84, 83, 81, 79, 81, 83, 87];
+                    for (j, m) in tune.into_iter().enumerate() {
+                        note(mix, m, 0.16, 0.9, tq + j as f64 * beat * 0.375, 0.17, -0.1)?;
+                    }
+                }
+                "dance_strike" => {
+                    let secs = event_number(H, e, 3)?;
+                    note(mix, 88, 0.3, 1.0, t + secs, 0.2, 0.0)?;
+                    mix.place("fx", &Sig::Mono(synth::snare(0.08)), t + secs, 0.16, 0.0);
+                    mix.place("fx", &Sig::Mono(synth::crash(0.5)), t + secs, 0.07, 0.0);
+                }
+                "king" => {
+                    // the floor breaks and a low flutter-tongued note rises with the king
+                    mix.place("fx", &Sig::Mono(synth::thud(0.7, 110.0, 30.0, seed)), t, 0.4, 0.0);
+                    let x = self.fluttered(ctx, own(ctx, 72), beat * 1.8, 1.0, 18.0)?;
+                    mix.place(&bus, &Sig::Mono(x), tq, 0.2, 0.0);
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
 /// A rest where the flute needs a note (Python hands `None` to `int()` there).
 fn rest(name: &str, t: f64) -> MusicError {
     MusicError::new(
@@ -599,7 +748,8 @@ impl Sound for FluteSound {
         if !ctx.writes(self.name(ctx)) {
             self.melody(ctx, mix, &look)?;
         }
-        self.events(ctx, mix)
+        self.events(ctx, mix)?;
+        self.form2(ctx, mix)
     }
 
     /// The flute falls apart: a broken run down (#32).

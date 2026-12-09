@@ -267,7 +267,7 @@ impl FluteLook {
     }
 
     /// Where basket `bid`'s cobra is at recorded frame `i` (`COB`), when the recording says.
-    fn cobra_spot(&self, p: &PictureCtx, i: usize, bid: i64) -> Option<[f64; 2]> {
+    pub(super) fn cobra_spot(&self, p: &PictureCtx, i: usize, bid: i64) -> Option<[f64; 2]> {
         use bf_core::event::Value;
         let Value::List(sides) = p.run.nested("COB", i)? else {
             return None;
@@ -402,7 +402,8 @@ impl FluteLook {
             Some(BItem::Basket(c)) => {
                 if c.bk > 0.02 {
                     // the outline: a dark foot and a dark rim under the bigger basket
-                    let k = c.bk * BIG;
+                    // (the second form's king has a bigger basket)
+                    let k = c.bk * BIG * self.size_of(c.bid).min(1.7);
                     let (r, h) = (BASKET_R * k, BASKET_H * k);
                     fr.poly(
                         f.cam,
@@ -425,6 +426,11 @@ impl FluteLook {
             Some(BItem::Cobra(c)) => c,
             None => return,
         };
+        if self.form2 {
+            // the second form's snakes are `snake.rs`'s
+            self.form2_cobra(p, f, fr, c);
+            return;
+        }
         let pose = self.bold_pose(p, f, c);
         draw_cobra(
             fr,
@@ -495,7 +501,8 @@ impl FluteLook {
                 })
                 .collect()
         };
-        if let (Some(d), Some(age)) = (me, dance)
+        // (the second form's dance has its ribbons, `form2_ink.rs`)
+        if let (Some(d), Some(age)) = (me, dance.filter(|_| !self.form2))
             && dk > 0.02
         {
             let top = (d.s.0, d.s.1 - d.rp * 0.9);
@@ -527,7 +534,7 @@ impl FluteLook {
             }
         }
         // a cobra about to strike: a glint on its flared hood
-        for c in self.cobs(p, f) {
+        for c in self.cobs(p, f).iter().filter(|_| !self.form2) {
             let pose = self.bold_pose(p, f, c);
             if pose.wind > 0.3 && pose.size > 0.5 {
                 let s = f.cam.wp(&[pose.head])[0];
