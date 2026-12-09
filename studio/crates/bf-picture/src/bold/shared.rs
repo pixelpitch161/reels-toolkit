@@ -149,6 +149,8 @@ pub struct Shared {
     pub shield: [Vec<(f64, f64)>; 2],
     /// `(time, blocker, x, z)` of every blocked hit.
     pub blocks: Vec<(f64, usize, f64, f64)>,
+    /// HF2: the sizes of this fight's blows, which the pops and the numbers share.
+    pub scale: super::hits::Scale,
 }
 
 /// The seconds a pop of each size shows.
@@ -203,10 +205,8 @@ impl Shared {
         let mut s = Shared::default();
         // the hits that pop: not the quiet ones, and never two of one fighter's within 0.08 s unless bigger
         let mut last: [Option<(f64, HitSize)>; 2] = [None, None];
-        for (i, e) in p.rec.events.iter().enumerate() {
-            if e.t > p.t_ko + 1e-6 {
-                break;
-            }
+        let scale = super::hits::Scale::new(p, looks);
+        for (i, e) in super::hits::fight_events(p).iter().enumerate() {
             match e.kind.as_str() {
                 "hit" => {
                     let Some(att) = owner(e) else { continue };
@@ -214,9 +214,12 @@ impl Shared {
                     if looks[att].quiet_hits().contains(&how) {
                         continue;
                     }
-                    let Some(size) = looks[att].bold_hit_size(p, e, HitSize::of_damage(e.f(4))) else {
+                    let by = scale.size_at(att, e.t);
+                    let Some(size) = looks[att].bold_hit_size(p, e, by) else {
                         continue;
                     };
+                    // HF2: the fight's own scale decides; a look can still keep a hit small
+                    let size = size.min(by);
                     if let Some((t0, s0)) = last[att]
                         && e.t - t0 < 0.08
                         && size <= s0
@@ -279,6 +282,7 @@ impl Shared {
             s.haste[k] = stretches(p, "HA", k);
             s.shield[k] = stretches(p, "SH", k);
         }
+        s.scale = scale;
         s
     }
 
