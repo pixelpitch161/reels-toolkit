@@ -101,6 +101,9 @@ impl PictureCtx {
     /// With the bold hit effects the boards buckle on a shock and the front rows duck from a close ball (F25), and
     /// in the final stretch everyone jumps on the beat (F30); `fs` are the two balls as this frame draws them.
     pub(super) fn arena(&self, fr: &mut Frame, cam: &Cam, l: &Lights, t: f64, fs: &[BallState; 2]) {
+        if self.venue.is_some() {
+            return self.venue_arena(fr, cam, l, t, fs);
+        }
         let g = &self.show.grid;
         let dl = &self.lists;
         let wk = self.win_k(t);

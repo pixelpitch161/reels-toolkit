@@ -27,6 +27,8 @@ pub mod post_fx;
 pub mod ropes;
 pub mod shards;
 pub mod state;
+pub mod venue;
+pub mod venue_draw;
 
 #[cfg(test)]
 mod tests;
@@ -215,6 +217,8 @@ pub struct PictureCtx {
     pub rework: bool,
     /// What every HP and damage number on the screen is multiplied by: 10 under the rework (1000 HP), else 1.
     pub hp_x: f64,
+    /// LAB (arena brainstorm): the trial arena picked with `BF_ARENA`, or `None` (today's arena).
+    pub venue: Option<venue::Venue>,
 }
 
 /// One fight's video: the frames of `kit.picture.render`.
@@ -510,7 +514,14 @@ impl Picture {
             c.map(|v| v / top)
         });
         let crowd_tint = light_rgb.map(|c| c.map(|v| 0.78 + 0.42 * v));
-        let scene = Scene::new(col);
+        let venue = std::env::var("BF_ARENA")
+            .ok()
+            .and_then(|c| venue::Kind::from_code(&c))
+            .map(|k| venue::Venue::new(k, col));
+        let mut scene = Scene::new(col);
+        if let Some(v) = &venue {
+            v.restyle(&mut scene);
+        }
         let fx_seed = ff.fx_seed();
         // `import title as TT` comes before the looks: WORDS (with MIDDLE fitted) and BALLS
         let title = Layout::new(&show.names[0], &show.names[1], &ff.picture).map_err(PictureError::Title)?;
@@ -569,6 +580,7 @@ impl Picture {
             sign_seat: None,
             rework: reworked,
             hp_x: if reworked { crate::bold::rework::HP_X } else { 1.0 },
+            venue,
             cfg,
             show,
             rec,

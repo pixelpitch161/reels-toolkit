@@ -227,7 +227,7 @@ impl Picture {
         let to_aim = v3::sub(aim, spot);
         let axis = v3::div(to_aim, v3::norm(to_aim));
         let wk = p.win_k(t);
-        let mut fr = Frame::new([10.0, 8.0, 18.0]);
+        let mut fr = Frame::new(p.venue.as_ref().map_or([10.0, 8.0, 18.0], |v| v.pal.bg));
         let fc = FrameCtx {
             t,
             // the looks' frame number (1/30 s frames): at 60 fps two video frames share it, so a look's flicker
@@ -243,7 +243,7 @@ impl Picture {
         };
         // ---------------- arena floor: per pixel (spill under the ring, corner lights)
         let (mut arr, mut depth) = (fr.array(), fr.depth());
-        p.floor(&cam, &l, &mut arr, &mut depth);
+        p.floor(&cam, &l, &mut arr, &mut depth, t);
         stage!(Stage::Floor, StagePic::F32(arr), Some(depth));
         fr.set_array(&arr, Some(&depth));
         p.arena(&mut fr, &cam, &l, t, &fs);
@@ -376,6 +376,9 @@ impl Picture {
         for look in &p.looks {
             look.glows(p, &fc, &mut fr, &drawn);
         }
+        if p.venue.is_some() {
+            p.venue_glows(&mut fr, &cam, t);
+        }
         for ei in p.events_between(t - 0.15, t, &["hit"]) {
             let e = &p.rec.events[ei];
             let att = super::checked_owner(e);
@@ -426,8 +429,8 @@ impl Picture {
                 }
             }
         }
-        let beam_k = 0.10 + 0.04 * wk;
-        let tint = [255.0, 246.0, 230.0];
+        let beam_k = (0.10 + 0.04 * wk) * p.venue.as_ref().map_or(1.0, |v| v.pal.beam);
+        let tint = p.venue.as_ref().map_or([255.0, 246.0, 230.0], |v| v.pal.beam_tint);
         let mut img64 = img.to_f64();
         drop(img);
         for y in 0..H {
@@ -462,6 +465,9 @@ impl Picture {
                 ],
             );
         }
+        if p.venue.is_some() {
+            p.venue_air(&mut img64, &cam, t);
+        }
         // img = grade(bloom(np.clip(img, 0, 255), thr=225, k=0.22), contrast=0.18, sat=1.18)
         for v in &mut img64.data {
             *v = crate::np::clip(*v, 0.0, 255.0);
@@ -470,6 +476,11 @@ impl Picture {
         let img64 = post::bloom(&img64, 225.0, 0.22, None);
         stage!(Stage::Bloom, StagePic::F64(img64), None);
         let mut img64 = post::grade(&img64, 0.18, 1.18, 0.0, 1.0);
+        if let Some(v) = &p.venue {
+            for (i, c) in img64.data.iter_mut().enumerate() {
+                *c *= v.pal.tint[i % 3];
+            }
+        }
         stage!(Stage::Grade, StagePic::F64(img64), None);
         // img = np.clip(img * vignette(strength=0.45) * top_scrim(0.45, 100, 90), 0, 255)
         let (vig, scrim) = (
@@ -478,6 +489,12 @@ impl Picture {
         );
         for (i, c) in img64.data.iter_mut().enumerate() {
             *c = crate::np::clip(*c * vig.data[i / 3] * scrim.data[i / 3], 0.0, 255.0);
+        }
+        if p.venue.is_some() {
+            p.venue_front(&mut img64, &cam, t);
+            for c in img64.data.iter_mut() {
+                *c = crate::np::clip(*c, 0.0, 255.0);
+            }
         }
         stage!(Stage::Scrim, StagePic::F64(img64), None);
         let mut img = Pic::F64(img64);
