@@ -468,7 +468,7 @@ impl SubContrabassSaxLook {
         }
         // 164 YEARS: the ring turns to blueprint paper with its grid, and the outline's lane is lit
         if let Some((t0, secs, locked)) = years
-            && lk[6] <= 1
+            && lk[6] != 2
         {
             let age = t - t0;
             if age < secs + 0.05 {
