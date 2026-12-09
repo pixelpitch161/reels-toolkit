@@ -457,9 +457,10 @@ file, in any fight it is in (only its footwork waits for a rework fight).
   engine, the bass sax's cone twice as long, in tune from its 26 Hz A flat up.
 - **The app's corner card** cannot fit its 14-letter first word at 21 tall, so `screens/matchup.rs` writes the name
   as "SUB-CONTRA" over "BASS SAX" (`HAND_SPLITS`).
-- **Balance.** `ballfight pairs --only "SUB-CONTRABASS SAX" --dmg 0.45 --seeds 3`: 57% against the other 46 with
-  every hit at 0.7 of its try-out number (84% at 1.0). It never beats BASS DRUM, CLARINET, HORN or TROMBONE at any
-  scale tried, and beats most of the slower fighters every time: they fight on top of it, where only TIMBER reaches.
+- **Balance.** `ballfight pairs --only "SUB-CONTRABASS SAX" --dmg 0.45 --seeds 3`: 56% against the other 46 with
+  every hit at 0.7 of its try-out number (84% at 1.0). The match-ups swing hard: at 0.7 it loses all six fights to
+  13 fighters and wins all six against 16. It never beats BASS DRUM, CLARINET, HORN or TROMBONE at any scale tried:
+  they fight on top of it, where only TIMBER reaches.
 
 ### The Soprillo Sax, the second fighter born reworked (Dec 9)
 

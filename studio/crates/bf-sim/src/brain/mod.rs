@@ -148,7 +148,7 @@ pub struct State {
     pub soprillo: [soprillo::State; 2],
     /// What a FLUTE in its second form remembers, per fighter.
     pub flute: [flute::State; 2],
-    /// What a SUB-CONTRABASS SAX on the workbench remembers, per fighter.
+    /// What a SUB-CONTRABASS SAX remembers, per fighter.
     pub subsax: [subsax::State; 2],
 }
 
