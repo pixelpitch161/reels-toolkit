@@ -50,6 +50,24 @@ const NAMES: [&str; 31] = [
     "VS",
 ];
 
+/// The arenas' names as the Match-up's "Arena" dropdown shows them (2026-12-09): names, like the fighters' and
+/// themes', so "Main Event" keeps its capitals.
+const ARENAS: [&str; 13] = [
+    "Original",
+    "Main Event",
+    "Concert Hall",
+    "Rock Festival",
+    "Neon Grid",
+    "Jazz Club",
+    "Fiesta Plaza",
+    "Barn Dance",
+    "Friday Night Lights",
+    "Colosseum",
+    "Warehouse Cage",
+    "Cathedral",
+    "Ice Rink",
+];
+
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
@@ -135,6 +153,7 @@ pub(crate) fn name_words(vm: &ViewModel) -> Vec<String> {
         .iter()
         .map(|f| f.display.as_str())
         .chain(roster.themes.iter().map(|t| t.display.as_str()))
+        .chain(ARENAS)
         .flat_map(str::split_whitespace)
         .map(str::to_string)
         .collect()

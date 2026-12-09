@@ -200,7 +200,7 @@ fn the_grid_has_two_to_four_columns() {
 fn the_corner_cards_are_250_wide() {
     let _gpu = gpu();
     // a window tall enough that the sample roster needs no scroll bar, which would take a column's room
-    let mut harness = showing((REF.0, REF.1 + 60.0), matchup::vm());
+    let mut harness = showing((REF.0, REF.1 + 120.0), matchup::vm());
     harness.run();
     let area = workspace(&harness);
     assert_eq!(area.width(), 1030.0);
@@ -726,9 +726,11 @@ fn edge_controls(harness: &Harness<'_, BfApp>) -> Vec<(String, Role)> {
 }
 
 /// The strip's controls in reading order.
-fn strip_controls() -> [(String, Role); 9] {
+fn strip_controls() -> [(String, Role); 11] {
     [
         ("Theme".to_string(), Role::ComboBox),
+        ("Arena".to_string(), Role::ComboBox),
+        ("Mood".to_string(), Role::ComboBox),
         ("Tempo".to_string(), Role::Slider),
         ("Tempo in bpm".to_string(), Role::SpinButton),
         ("Swap sides".to_string(), Role::Button),
