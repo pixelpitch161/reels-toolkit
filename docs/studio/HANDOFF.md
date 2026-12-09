@@ -1,4 +1,4 @@
-# BALLFIGHT Studio: handoff brief (updated Dec 8)
+# BALLFIGHT Studio: handoff brief (updated Dec 9)
 
 ## Status (Dec 2, version 1.10.0): the packaged Studio, 45 fighters, 62 themes, the music system, the bold effects, the sound upgrade (Voice Engine 2)
 
@@ -374,6 +374,68 @@ app gets the reworked Tuba; a fight with `forms = [1, n]`, or without `rework`, 
   match-ups for it, and tuning to half against them put it at 81% roster-wide.
 - **Tools now fight a fighter in its newest form**: `ballfight pairs` (both corners) and `ballfight lab` (see below).
 
+### The Euphonium, the second reworked fighter (Dec 9)
+
+Design and the owner's picks: `2026-12-09-euphonium-rework-design.md`. `latest_form("EUPHONIUM")` is 2, so a new
+fight in the app gets the reworked Euphonium; a fight with `forms = [1, n]`, or without `rework`, is the Euphonium
+it always was.
+
+- **The engine** is `bf-sim/src/brain/euphonium.rs` (tests in `brain/euphonium/tests.rs`): the parade march, one
+  big shell every two beats whose mark creeps after the enemy and locks half a beat before it lands, point blank,
+  the craters, the marching band (MARCHING ORDERS), the switch (IDENTITY CRISIS) and the big one (NOT A TUBA). It
+  takes the mortar's turn and a step of its own (`schedule.rs`), the three abilities (`abilities/mod.rs`,
+  `euphonium::fire`) and the footwork (`starter.rs`, `euphonium::want`) only when `euphonium::on` says so. Every
+  shell is one of the mortar's own, so `mortar` and `shell` events are as in form 1; an `fx_shell` event gives the
+  picture each shell's size. Every number is a constant at the top of the file, not the roster's (the roster's are
+  form 1's).
+- **The picture** is `bf-content/src/fighters/euphonium/form2.rs` (the shell, its mark and its crater as molten
+  brass, the point-blank dragon breath, and what the three files share), `form2_moves.rs` (the full parade and the
+  great bell) and `form2_switch.rs` (the brass tubing with its three valves, and the high outlined bomb), bold
+  look only, every hook behind `EuphoniumLook::form2` (read from the recording's `rework` and `forms` rules).
+  **The sound** is `EuphoniumSound::form2` in `sound.rs`, behind the same test.
+- **Balance (ground rule 9).** `ballfight pairs --only EUPHONIUM --dmg 0.45`: it wins 60% of its K.O. fights
+  against the other 45 (31% of its fights end without a K.O.), with the try-out damage numbers times 0.42 (`TUNE`;
+  untuned it won 96%). Pairings are lopsided either way: fighters that do not sidestep the locked mark take most
+  shells and lose, and fighters that cling to it turn every shot into a point-blank blast and win. Against the six
+  rivals of its page (Trumpet, Violin, Piccolo, Bass Drum, Clarinet, Harp) it wins 32 of 120.
+- **The Clarinet** wins all of its fights against it at even handicaps: it stays in touch, so about 30 of the
+  Euphonium's shots a fight are point-blank blasts and only 5 are shells. Damage alone evens that pairing only by
+  making the blast worth more than the shell (shell x0.25, blast x0.9, the rest x0.42: 57% roster-wide, the
+  Clarinet 5 of 12, but 45% of fights without a K.O.), which was not done.
+
+### The Flute, the third reworked fighter (Dec 9)
+
+Design and the owner's picks: `2026-12-09-flute-rework-design.md`. `latest_form("FLUTE")` is 2, so a new fight in
+the app gets the reworked Flute; a fight with `forms = [1, n]`, or without `rework`, is the Flute it always was.
+
+- **The engine** is `bf-sim/src/brain/flute.rs` (tests in `brain/flute/tests.rs`): the trapper, the strike that
+  rears for a beat and locks its lane a third of a beat before it goes, thrown baskets, the bodyguard, the
+  blowpipe (FLUTTER TONGUE), the dance (SNAKE DANCE) and the king cobra (PICCOLO). It takes the striker's beat
+  (basket drops), its sixteenth grid (in place of the nips) and a step after the striker's own (`schedule.rs`), the
+  three abilities (`abilities/mod.rs`, `flute::fire`) and the footwork (`starter.rs`, `flute::want`) only when
+  `flute::on` says so. The cobras stay the striker's own baskets, so `basket` and `strike` events are as in form
+  1 and the look finds them as before; what is new goes out as the events listed at the top of the file. Every
+  number is a constant there, not the roster's (the roster's are form 1's).
+- **The picture** is `bf-content/src/fighters/flute/snake.rs` (the charmed cobra: a posed body with coils, sway,
+  hood, rear, strike and wobble; the king is the same snake made big in steel and gold), `form2.rs` (which fight
+  is a form 2 fight, the snakes in place of the starter's cobras, the floor's shadows) and `form2_ink.rs` (the
+  crisp marks: the shadow that goes first and the fang marks, the tumbling basket, the turban bodyguard, the
+  snake darts, the dance's ribbons, the emperor's entrance), bold look only, every hook behind `FluteLook::form2`
+  (read from the recording's `rework` and `forms` rules). The bodyguard is drawn in the cobras' own steel blue
+  with their dark bands and outline (the owner's call; it was emerald on the try-out page). **The sound** is
+  `FluteSound::form2` in `sound.rs`, behind the same test. The card's texts are in `cards.rs`.
+- **Balance (ground rule 9).** `ballfight pairs --only FLUTE --dmg 0.45 --seeds 6`: it wins 59% of its K.O. fights
+  against the other 45 with the try-out damage numbers times 0.45 (`TUNE`; untuned it won 96%). About half of
+  those test fights end without a K.O. (51%; 28% at x0.5, where it wins 74%): at this scale it needs most of a
+  minute to take 1000 HP, and so do most opponents against a Flute that circles out of reach. Most pairings are
+  one-sided either way. Against the six rivals of its page, 20 fights each from the left corner: Bass Drum 12 wins
+  of 12 K.O.s, Piccolo 2 of 2, Trumpet 0 of 2, Violin 0 of 1, Clarinet 0 of 19, Harp 0 of 20.
+- **The king cobra** needs the Flute under 250 HP, so it shows in about a third of its fights at this balance
+  (32% over 270 fights; under one in ten untuned).
+- **The Clarinet, the Harp, the Horn, the Trombone, the Bass Clarinet, the Contrabassoon and the Organ** win
+  every fight against it that ends: they reach further than a cobra or stay on top of the Flute. Damage alone
+  evens those pairings only near the untuned numbers, where it beats nearly everyone else.
+
 ### The Sub-contrabass Sax, the first fighter born reworked (Dec 9)
 
 Design and the owner's picks: `2026-12-09-sub-contrabass-sax-design.md`. A new fighter (the 47th), made on the
@@ -394,9 +456,10 @@ file, in any fight it is in (only its footwork waits for a rework fight).
   engine, the bass sax's cone twice as long, in tune from its 26 Hz A flat up.
 - **The app's corner card** cannot fit its 14-letter first word at 21 tall, so `screens/matchup.rs` writes the name
   as "SUB-CONTRA" over "BASS SAX" (`HAND_SPLITS`).
-- **Balance.** `ballfight pairs --only "SUB-CONTRABASS SAX" --dmg 0.45 --seeds 3`: 57% against the other 46 with
-  every hit at 0.7 of its try-out number (84% at 1.0). It never beats BASS DRUM, CLARINET, HORN or TROMBONE at any
-  scale tried, and beats most of the slower fighters every time: they fight on top of it, where only TIMBER reaches.
+- **Balance.** `ballfight pairs --only "SUB-CONTRABASS SAX" --dmg 0.45 --seeds 3`: 56% against the other 46 with
+  every hit at 0.7 of its try-out number (84% at 1.0). The match-ups swing hard: at 0.7 it loses all six fights to
+  13 fighters and wins all six against 16. It never beats BASS DRUM, CLARINET, HORN or TROMBONE at any scale tried:
+  they fight on top of it, where only TIMBER reaches.
 
 ### The try-out workbench (for the next fighters' pages)
 
@@ -411,7 +474,7 @@ A fighter's ideas are built as real fights before the owner picks. What is share
   what happened; `ballfight events FIGHT.toml --show kinds` prints a fight's events with their video times;
   `clips.py` takes `"lab"` in a job.
 - When the picks are in: the picked try-outs become the fighter's own brain file and look files, and its try-out
-  code, codes and unpicked looks are deleted (the Tuba's were, Dec 9).
+  code, codes and unpicked looks are deleted (the Tuba's, the Euphonium's and the Flute's were, Dec 9).
 
 ## The bold effects (attack upgrades, Nov 24)
 

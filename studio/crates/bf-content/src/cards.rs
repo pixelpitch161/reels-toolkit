@@ -113,13 +113,17 @@ const SCORE: [(&str, Section); 47] = [
 /// The tags both ported fighters carry.
 const BAND_TAGS: [&str; 2] = ["#bandkids", "#marchingband"];
 
+/// The weapon and its abilities are the reworked Flute's (its second form,
+/// `docs/studio/2026-12-09-flute-rework-design.md`), the one a new fight gets.
 pub(crate) static FLUTE: FighterCard = FighterCard {
     weapon: "Snake charmer",
-    text: "Cobras rise from dropped baskets and strike on the beat. Every hit that lands lets them reach further.",
+    text: "A trapper: it circles the enemy and every four beats throws a basket into its path, three on the floor at \
+           most. A cobra rears for a beat when the enemy comes within its reach, locks its aim, and bites along that \
+           line. A small cobra rides on the Flute and bites whoever touches it.",
     abilities: [
-        "Twice as fast for 8 beats",
-        "Lasts 4 beats",
-        "A wave across the ring, below 25 HP",
+        "Blowpipe: it stands still and blows 16 snake darts in 4 beats, one on every sixteenth note",
+        "The cobras leave their baskets and ring the enemy for 3 beats, then all strike inward at once",
+        "A king cobra bursts out of the floor for 8 beats, with a longer reach and a far harder bite, below 250 HP",
     ],
     colour: "Silver",
     usually_plays: "Melody",
@@ -262,18 +266,11 @@ mod tests {
         }
         let flute = card("FLUTE").expect("flute");
         assert_eq!(flute.weapon, "Snake charmer");
-        assert_eq!(
-            flute.text,
-            "Cobras rise from dropped baskets and strike on the beat. Every hit that lands lets them reach further."
-        );
-        assert_eq!(
-            flute.abilities,
-            [
-                "Twice as fast for 8 beats",
-                "Lasts 4 beats",
-                "A wave across the ring, below 25 HP"
-            ]
-        );
+        // its card is the reworked Flute's: the trapper, and what its three moves do now
+        assert!(flute.text.starts_with("A trapper: ") && flute.text.contains("throws a basket"));
+        assert!(flute.abilities[0].starts_with("Blowpipe: ") && flute.abilities[0].contains("16 snake darts"));
+        assert!(flute.abilities[1].contains("ring the enemy for 3 beats"));
+        assert!(flute.abilities[2].starts_with("A king cobra") && flute.abilities[2].ends_with("below 250 HP"));
         assert_eq!((flute.colour, flute.usually_plays), ("Silver", "Melody"));
         assert_eq!(flute.music_title, "Flute, the charmer");
         assert_eq!(

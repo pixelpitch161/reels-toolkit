@@ -483,7 +483,9 @@ impl Schedule {
                 }
                 // 5938 to 5939: basket drops
                 fight.socket("beat.striker");
-                if striker::is_striker(fight, k) {
+                if crate::brain::flute::on(fight, k) {
+                    crate::brain::flute::beat(fight, k, self.kb);
+                } else if striker::is_striker(fight, k) {
                     striker::beat(fight, k, self.kb);
                 }
                 // 5940 to 5941: `hazard_beat`, for a `line` or a `trap` (HARP, milestone 4: its branch)
@@ -585,7 +587,10 @@ impl Schedule {
                 let main16 = striker::main16(fight, k);
                 let every16 = (py::round_half_even(main16 as f64 / fight.ab_mult(k)) as i64).max(1);
                 // `and not self._stunned(k)`
-                if k16k % every16 == 0 && !stunned(fight, k) {
+                if crate::brain::flute::on(fight, k) {
+                    // the Flute's second form rears, guards and blows on the same grid
+                    crate::brain::flute::tick(fight, k, k16k);
+                } else if k16k % every16 == 0 && !stunned(fight, k) {
                     striker::fire(fight, k);
                 }
             }
@@ -630,7 +635,18 @@ impl Schedule {
         self.counter(fight, tune::is, |s| &mut s.n16u, tune::tick);
         // 6025 to 6029: mortar
         fight.socket("tick.mortar");
-        self.counter(fight, mortar::is, |s| &mut s.n16m, mortar::tick);
+        self.counter(
+            fight,
+            mortar::is,
+            |s| &mut s.n16m,
+            |f, k, k16| {
+                if crate::brain::euphonium::on(f, k) {
+                    crate::brain::euphonium::tick(f, k, k16);
+                } else {
+                    mortar::tick(f, k, k16);
+                }
+            },
+        );
         // 6030 to 6034: anchor
         fight.socket("tick.anchor");
         self.counter(fight, anchor::is, |s| &mut s.n16a, anchor::tick);
@@ -792,6 +808,9 @@ impl Schedule {
             }
             // 6133 to 6134
             fight.socket("weapon.swallow");
+            if crate::brain::euphonium::on(fight, k) {
+                crate::brain::euphonium::step(fight, k, dt);
+            }
             if crate::brain::subsax::on(fight, k) {
                 crate::brain::subsax::step(fight, k, dt);
             }
@@ -811,6 +830,9 @@ impl Schedule {
             fight.socket("weapon.striker");
             if striker::is_striker(fight, k) {
                 striker::step(fight, k, dt);
+                if crate::brain::flute::on(fight, k) {
+                    crate::brain::flute::step(fight, k, dt);
+                }
             }
         }
 
