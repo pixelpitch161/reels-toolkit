@@ -1,5 +1,5 @@
-//! LAB (arena brainstorm, 2026-12-09): how a trial arena ([`super::venue`]) draws: its lights, the stands and the
-//! crowd, the barrier, the ropes, the glows and the air over the picture.
+//! How an arena ([`super::venue`]) draws: its lights, the stands and the crowd, the barrier, the ropes, the glows
+//! and the air over the picture.
 #![allow(clippy::needless_range_loop)]
 
 use bf_core::dmath;
@@ -156,7 +156,7 @@ enum Item {
 
 impl PictureCtx {
     fn ven(&self) -> &Venue {
-        self.venue.as_ref().expect("a trial arena")
+        self.venue.as_ref().expect("an arena")
     }
 
     /// Times of the moments the arena reacts to: abilities (and whose), heavy hits, the K.O.
@@ -378,7 +378,8 @@ impl PictureCtx {
         for (j, &y) in ROPE_Y.iter().enumerate() {
             let pts = self.rope_points(s, y, t, 15);
             let side = self.col[if s == 0 || s == 3 { 0 } else { 1 }];
-            let base = if v.kind == Kind::Main && v.m("MR1") {
+            // MR1: the Main Event's ropes in each fighter's colour on their half, the middle one lighter
+            let base = if v.main() {
                 if j == 1 {
                     mix(side, [255.0; 3], 0.3)
                 } else {
@@ -662,7 +663,8 @@ impl PictureCtx {
                                 _ => [230.0, 230.0, 234.0],
                             }
                         }
-                        Kind::Main if v.m("MK1") && q.p[0].abs() > 1.0 => {
+                        // MK1: each side of the Main Event's stands in its fighter's colour, the middle mixed
+                        Kind::Main if q.p[0].abs() > 1.0 => {
                             let fc = self.col[side_k];
                             match q.ci % 4 {
                                 0 | 1 => sc(fc, 0.9),
@@ -677,8 +679,8 @@ impl PictureCtx {
                         let tn = if v.kind == Kind::Lights { 1.0 } else { tone[c] };
                         np::clip(shirt[c] * tn * spill * lit, 0.0, 255.0)
                     });
-                    if v.kind == Kind::Main && v.m("MK2") {
-                        // a storm of camera flashes on the big moments
+                    if v.main() {
+                        // MK2: a storm of camera flashes on the big moments
                         for (mi, m) in moments.iter().enumerate() {
                             let dt = t - m.0;
                             if dt < 0.3 && h2(j as i64, (m.0 * 97.0) as i64 + mi as i64) < 0.3 * m.2 {
@@ -822,14 +824,13 @@ impl PictureCtx {
                                 && ph
                                     < 0.07
                                         + 0.45 * py_max(wk, 0.5 * fin)
-                                        + if v.kind == Kind::Main { 0.08 } else { 0.0 }
-                                        + if v.m("ML3") { 0.22 } else { 0.0 } =>
+                                        + if v.kind == Kind::Main { 0.08 } else { 0.0 } =>
                         {
                             if v.kind == Kind::Colosseum {
                                 continue;
                             }
                             let tw = 0.65 + 0.35 * dmath::sin(2.0 * dmath::PI * (t / (61.0 / 137.0) + ph * 11.0));
-                            let pc = if v.m("MK1") && q.p[0].abs() > 1.0 {
+                            let pc = if v.main() && q.p[0].abs() > 1.0 {
                                 mix(self.col[side_k], [255.0; 3], 0.45)
                             } else {
                                 [255.0, 248.0, 226.0]
@@ -870,7 +871,8 @@ impl PictureCtx {
         match v.kind {
             Kind::Main => {
                 // an LED board: dark face, the fighters' names scrolling round in lit cells
-                let flash = if v.m("MB1") { self.main_flash(t) } else { None };
+                // MB1: the boards flash the hitter's colour, and turn the winner's at the K.O.
+                let flash = self.main_flash(t);
                 let mut face = v.rc([14.0, 10.0, 24.0]);
                 if let Some((who, f)) = flash {
                     face = mix(face, sc(self.col[who], 0.7), 0.75 * f);
@@ -905,7 +907,7 @@ impl PictureCtx {
                     lit = mix(lit, [255.0; 3], f);
                     side = mix(side, [255.0; 3], 0.4 * f);
                 }
-                if v.m("MB1") && t >= self.t_ko {
+                if t >= self.t_ko {
                     side = self.col[self.win];
                     lit = mix(side, [255.0; 3], 0.35);
                 }
@@ -1100,6 +1102,22 @@ impl PictureCtx {
                 let _ = led_col;
             }
         }
+        // ring reacts (F25): on a shock the barrier darkens and its top edge bends in, lit in the hitter's colour,
+        // in every arena as on today's boards
+        if let Some((dk, att)) = if self.arena_fx.on {
+            self.arena_fx.dent(b.am, t)
+        } else {
+            None
+        } {
+            if dk > 0.35 {
+                fr.poly(cam, &b.q, [10.0, 8.0, 18.0], true);
+            }
+            let top = cam.wp(&b.q[2..4]);
+            let sag = 1.0 + 2.0 * dk;
+            let mid = ((top[0].0 + top[1].0) / 2.0, (top[0].1 + top[1].1) / 2.0 + sag);
+            let edge = self.col[att].map(|c| np::clip(c * 0.6 + 110.0, 0.0, 255.0));
+            pil::line(&mut fr.pil, &[top[0], mid, top[1]], &ink(edge), 1);
+        }
     }
 
     /// The air of a trial arena, added before the bloom (beams, haze, flames, lights).
@@ -1136,7 +1154,8 @@ impl PictureCtx {
                     let beam = [src, (cx - 55.0, cy), (cx + 55.0, cy)];
                     add_poly(img, &beam, lc, 0.035, &|_, _| 1.0);
                 }
-                self.main_air(img, cam, t);
+                // MM1: cold sparks from the four posts
+                self.cold_sparks(img, cam, t);
             }
             Kind::Hall => {
                 self.motes(img, cam, t, [255.0, 230.0, 190.0], 50);
@@ -1311,7 +1330,7 @@ impl PictureCtx {
                     true,
                 );
             }
-            Kind::Main => self.main_front(img, cam, t),
+            Kind::Main => self.main_front(img, t),
             Kind::Hall => {
                 self.confetti(
                     img,

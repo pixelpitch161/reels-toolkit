@@ -218,7 +218,7 @@ pub struct PictureCtx {
     pub rework: bool,
     /// What every HP and damage number on the screen is multiplied by: 10 under the rework (1000 HP), else 1.
     pub hp_x: f64,
-    /// LAB (arena brainstorm): the trial arena picked with `BF_ARENA`, or `None` (today's arena).
+    /// The fight file's arena (`picture.venue`), or `None` for the original arena.
     pub venue: Option<venue::Venue>,
 }
 
@@ -515,11 +515,9 @@ impl Picture {
             c.map(|v| v / top)
         });
         let crowd_tint = light_rgb.map(|c| c.map(|v| 0.78 + 0.42 * v));
-        let venue = std::env::var("BF_ARENA").ok().and_then(|c| {
-            let mut parts = c.split('+').map(|p| p.trim().to_ascii_uppercase());
-            let kind = venue::Kind::from_code(&parts.next()?)?;
-            Some(venue::Venue::new(kind, col, parts.collect()))
-        });
+        // the arena (2026-12-09): `original` (and every file made before the arenas) is today's, drawn as always
+        let venue = venue::Kind::from_word(&ff.picture.venue)
+            .map(|k| venue::Venue::new(k, venue::Mood::from_word(&ff.picture.venue_mood), col));
         let mut scene = Scene::new(col);
         if let Some(v) = &venue {
             v.restyle(&mut scene);

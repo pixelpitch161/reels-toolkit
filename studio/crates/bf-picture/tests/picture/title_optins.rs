@@ -123,6 +123,8 @@ fn seeds(case: &Value) -> PictureSeeds {
         effects: "classic".into(),
         hit_fx: true,
         designs: [0; 2],
+        venue: "original".into(),
+        venue_mood: "purple".into(),
         opening: None,
     }
 }
@@ -406,6 +408,8 @@ fn a_middle_word_that_cannot_fit_is_the_kits_error() {
         effects: "classic".into(),
         hit_fx: true,
         designs: [0; 2],
+        venue: "original".into(),
+        venue_mood: "purple".into(),
         opening: None,
     };
     let got = Layout::new(&names[0], &names[1], &seeds).expect_err("it does not fit");
@@ -435,6 +439,8 @@ fn without_opt_ins_the_layout_is_the_plain_cards() {
         effects: "classic".into(),
         hit_fx: true,
         designs: [0; 2],
+        venue: "original".into(),
+        venue_mood: "purple".into(),
         opening: None,
     };
     for (a, b) in [
