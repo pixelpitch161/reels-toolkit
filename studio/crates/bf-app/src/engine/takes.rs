@@ -352,7 +352,13 @@ pub struct State {
 
 /// Takes one command and returns at once; the take is made on its own thread.
 pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
-    let Command::LoadTake { take, draft } = command else {
+    let Command::LoadTake {
+        take,
+        draft,
+        rematch,
+        intro,
+    } = command
+    else {
         return;
     };
     // A voice whose worker has ended is held by this state alone (newer workers may hold it a while longer).
@@ -369,6 +375,8 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
     });
     let worker = Worker {
         take,
+        rematch,
+        intro,
         me: voice.clone(),
         older: state.voices.clone(),
         kept: state.kept.clone(),
@@ -394,6 +402,9 @@ const PANICS_REPLACED: TakeId = 9_998;
 /// One take's worker.
 struct Worker {
     take: TakeId,
+    /// What the take's card shows beyond the fight file ([`convert::dress_card`]).
+    rematch: bool,
+    intro: crate::seam::IntroPlan,
     me: Arc<Voice>,
     /// The takes before it, already silenced.
     older: Vec<Arc<Voice>>,
@@ -448,7 +459,8 @@ impl Worker {
         if !me.heard(ctx) {
             return Ok(());
         }
-        let ff = convert::fight_file(draft)?;
+        let mut ff = convert::fight_file(draft)?;
+        convert::dress_card(&mut ff, Some(&self.intro), self.rematch);
         let Some(seed) = ff.seed else {
             return Err("Pick a seed first.".to_string());
         };
@@ -648,7 +660,12 @@ mod tests {
     }
 
     fn load(engine: &EngineHandle, take: TakeId, d: &Draft) {
-        engine.send(Command::LoadTake { take, draft: d.clone() });
+        engine.send(Command::LoadTake {
+            take,
+            draft: d.clone(),
+            rematch: false,
+            intro: crate::seam::IntroPlan::default(),
+        });
     }
 
     /// The take an event is about.
