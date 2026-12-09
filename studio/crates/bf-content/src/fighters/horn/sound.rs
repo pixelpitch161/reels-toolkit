@@ -11,6 +11,9 @@
 //! hunting call in fifths, the count-in two horns on the A chord; it falls apart as a falling wail over clattering
 //! tubing; the stinger, the solo, the reassembly run up the tonic.
 //!
+//! The second form (the flamethrower, `docs/studio/2026-12-09-horn-rework-design.md`) plays its own events:
+//! [`HornSound::flame`] and [`HornSound::specials`]. Its low move FLASHOVER also gets FINAL FLICK's fanfare.
+//!
 //! Its voice draws no noise; the part's own noise (the snap, the slide whistle, the boing, the stopped tone's buzz)
 //! comes from generators of its own seeds, as in Python.
 
@@ -243,6 +246,242 @@ impl HornSound {
     /// `self.colour(x, t, drive_k)` with its own `colour_args`.
     fn tone(&self, ctx: &MusicCtx, x: &[f64], t: f64, drive_k: f64) -> Result<(Vec<f64>, f64, f64), MusicError> {
         self.colour(ctx, x, t, drive_k, &self.colour_args())
+    }
+}
+
+impl HornSound {
+    /// The second form's flamethrower and the rocket rip's flight (the engine's `brain::horn`) in the Horn's own
+    /// notes, with their noise. A fight without their events (a form 1 fight) plays nothing here.
+    #[allow(clippy::too_many_lines)]
+    fn flame(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        let k = self.k;
+        let bus = self.bus(ctx);
+        let beat = ctx.show.grid.beat;
+        let r = self.tonic(ctx);
+        let chord = [r, on_scale(ctx, r + 4), r + 7, r + 12];
+        let low = if r >= 65 { r - 12 } else { r };
+        let note = |mix: &mut Mix, m: i32, dur: f64, vel: f64, at: f64, gain: f64, pan: f64| -> Played {
+            let x = self.horn(ctx, m, dur, vel, None)?;
+            mix.place(&bus, &Sig::Mono(x), at, gain, pan);
+            Ok(())
+        };
+        let stab = |mix: &mut Mix, m: i32, dur: f64, at: f64, gain: f64, pan: f64| -> Played {
+            let x = self.stopped_horn(ctx, m, dur)?;
+            mix.place(&bus, &Sig::Mono(x), at, gain, pan);
+            Ok(())
+        };
+        let fx =
+            |mix: &mut Mix, x: Vec<f64>, at: f64, gain: f64, pan: f64| mix.place("fx", &Sig::Mono(x), at, gain, pan);
+        let mut bar = 0usize;
+        for e in &ctx.rec.events {
+            let t = e.t;
+            if t > ctx.show.t_ko + 0.01 {
+                break;
+            }
+            if e.who() != Some(k) {
+                continue;
+            }
+            let kind = e.kind.as_str();
+            let known = matches!(
+                kind,
+                "flame_on" | "flame_off" | "burner" | "burner_go" | "fx_bank" | "burner_off"
+            );
+            if !known {
+                continue;
+            }
+            let tq = ctx.q16(t);
+            let seed = noise_seed(H, t * 11.0)?;
+            match kind {
+                // ---- the flamethrower: one long low note under the roar, a higher one on each beat of it
+                "flame_on" => {
+                    // a special may shut the jet early: the note stops with the fire
+                    let off = ctx
+                        .rec
+                        .events
+                        .iter()
+                        .find(|x| x.t > t && x.kind == "flame_off" && x.who() == Some(k))
+                        .map_or(f64::MAX, |x| x.t - t);
+                    let dur = event_number(H, e, 3)?.min(off).max(0.1);
+                    if event_number(H, e, 4).unwrap_or(0.0) > 0.5 {
+                        // the blue flame has its own sound
+                        continue;
+                    }
+                    bar += 1;
+                    note(mix, low, dur * 0.96, 0.95, tq, 0.2, 0.0)?;
+                    for (j, m) in [chord[(bar) % 3], chord[(bar + 1) % 3], chord[(bar + 2) % 3] + 12]
+                        .iter()
+                        .enumerate()
+                    {
+                        if (j as f64) * beat < dur - 0.1 {
+                            note(mix, *m, 0.5 * beat, 0.8, tq + j as f64 * beat, 0.11, 0.0)?;
+                        }
+                    }
+                    fx(mix, synth::whoosh(0.22, 500.0, 5200.0, true, seed), t, 0.16, 0.0);
+                    fx(mix, synth::whoosh(dur, 160.0, 2300.0, false, seed + 1), t, 0.17, 0.0);
+                    fx(mix, synth::thud(0.3, 140.0, 48.0, seed), t, 0.22, 0.0);
+                }
+                "flame_off" => {
+                    let dur = event_number(H, e, 3)?;
+                    fx(
+                        mix,
+                        synth::whoosh(dur * 0.85, 2600.0, 500.0, true, seed),
+                        t + 0.1 * dur,
+                        0.07,
+                        0.0,
+                    );
+                    stab(mix, r + 7, 0.08, tq + 0.75 * beat, 0.1, 0.0)?;
+                }
+                // ---- the afterburner: two coughs, then a rip up to a held high note over the engine
+                "burner" => {
+                    stab(mix, low, 0.07, t, 0.15, 0.0)?;
+                    stab(mix, low, 0.07, t + 0.25 * beat, 0.17, 0.0)?;
+                    fx(mix, synth::thud(0.16, 200.0, 70.0, seed), t, 0.2, 0.0);
+                    fx(
+                        mix,
+                        synth::thud(0.16, 220.0, 70.0, seed + 1),
+                        t + 0.25 * beat,
+                        0.24,
+                        0.0,
+                    );
+                }
+                "burner_go" => {
+                    let dur = event_number(H, e, 3)?;
+                    for (j, up) in [0, 4, 7, 10].iter().enumerate() {
+                        note(mix, on_scale(ctx, r + up), 0.07, 0.9, t + j as f64 * 0.05, 0.14, 0.0)?;
+                    }
+                    note(mix, r + 12, dur - 0.2, 1.0, t + 0.2, 0.22, 0.0)?;
+                    fx(mix, synth::whoosh(dur, 400.0, 6500.0, false, seed), t, 0.2, 0.0);
+                    fx(mix, synth::thud(0.4, 180.0, 40.0, seed), t, 0.34, 0.0);
+                }
+                "fx_bank" => {
+                    stab(mix, r + 19, 0.06, t, 0.12, pan_of(event_number(H, e, 3)?))?;
+                    fx(mix, synth::hat(0.05, false), t, 0.12, 0.0);
+                }
+                "burner_off" => note(mix, r, 0.16, 0.7, t, 0.12, 0.0)?,
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// The second form's specials (the engine's `brain::horn::specials`), each in the Horn's own notes with its
+    /// noise.
+    #[allow(clippy::too_many_lines)]
+    fn specials(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        let k = self.k;
+        let bus = self.bus(ctx);
+        let r = self.tonic(ctx);
+        let low = if r >= 65 { r - 12 } else { r };
+        let note = |mix: &mut Mix, m: i32, dur: f64, vel: f64, at: f64, gain: f64, pan: f64| -> Played {
+            let x = self.horn(ctx, m, dur, vel, None)?;
+            mix.place(&bus, &Sig::Mono(x), at, gain, pan);
+            Ok(())
+        };
+        let stab = |mix: &mut Mix, m: i32, dur: f64, at: f64, gain: f64, pan: f64| -> Played {
+            let x = self.stopped_horn(ctx, m, dur)?;
+            mix.place(&bus, &Sig::Mono(x), at, gain, pan);
+            Ok(())
+        };
+        let fx =
+            |mix: &mut Mix, x: Vec<f64>, at: f64, gain: f64, pan: f64| mix.place("fx", &Sig::Mono(x), at, gain, pan);
+        for e in &ctx.rec.events {
+            let t = e.t;
+            if t > ctx.show.t_ko + 0.01 {
+                break;
+            }
+            if e.who() != Some(k) {
+                continue;
+            }
+            let kind = e.kind.as_str();
+            let known = matches!(
+                kind,
+                "backdraft" | "bd_lock" | "bd_go" | "rip_lock" | "flash" | "flash_end"
+            );
+            if !known {
+                continue;
+            }
+            let seed = noise_seed(H, t * 13.0)?;
+            match kind {
+                // ---- backdraft: one stopped note that swells while the bell is shut, then the whole chord at once
+                "backdraft" => {
+                    let dur = event_number(H, e, 3)?;
+                    stab(mix, low, dur * 0.5, t, 0.1, 0.0)?;
+                    stab(mix, low + 7, dur * 0.5, t + dur * 0.5, 0.15, 0.0)?;
+                    fx(mix, synth::whoosh(dur, 200.0, 3200.0, true, seed), t, 0.12, 0.0);
+                    for j in 0..6 {
+                        let u = j as f64 / 6.0;
+                        fx(
+                            mix,
+                            synth::hat(0.02, false),
+                            t + dur * (1.0 - (1.0 - u) * (1.0 - u)),
+                            0.07,
+                            0.0,
+                        );
+                    }
+                }
+                "bd_lock" => stab(mix, r + 19, 0.05, t, 0.12, 0.0)?,
+                "bd_go" => {
+                    for (j, m) in [low, r + 7, r + 12, on_scale(ctx, r + 16)].iter().enumerate() {
+                        note(mix, *m, 0.55, 1.0, t, 0.2 - 0.02 * j as f64, 0.0)?;
+                    }
+                    fx(mix, synth::thud(0.7, 150.0, 30.0, seed), t, 0.5, 0.0);
+                    fx(mix, synth::crash(0.8), t, 0.16, 0.0);
+                    fx(mix, synth::whoosh(0.6, 6000.0, 300.0, false, seed), t, 0.26, 0.0);
+                }
+                // ---- the rocket rip: the afterburner's own sound carries it; a tick as each line locks
+                "rip_lock" => {
+                    stab(mix, r + 12 + 2 * event_number(H, e, 3)? as i32, 0.05, t, 0.12, 0.0)?;
+                    fx(mix, synth::hat(0.04, false), t, 0.1, 0.0);
+                }
+                // ---- flashover: the chord climbs a note a beat as the fire closes in, then holds at the top
+                "flash" => {
+                    let (catch, shrink, hold, fade) = (
+                        event_number(H, e, 3)?,
+                        event_number(H, e, 4)?,
+                        event_number(H, e, 5)?,
+                        event_number(H, e, 6)?,
+                    );
+                    fx(mix, synth::whoosh(catch, 300.0, 6000.0, true, seed), t, 0.2, 0.0);
+                    fx(mix, synth::crash(0.9), t + catch, 0.14, 0.0);
+                    fx(mix, synth::thud(0.6, 140.0, 32.0, seed), t + catch, 0.42, 0.0);
+                    let climb = [low, low + 7, r + 12, on_scale(ctx, r + 16)];
+                    for (j, m) in climb.iter().enumerate() {
+                        note(
+                            mix,
+                            *m,
+                            shrink / 4.0 * 0.95,
+                            0.9,
+                            t + catch + shrink * j as f64 / 4.0,
+                            0.17,
+                            0.0,
+                        )?;
+                    }
+                    note(mix, r + 19, hold * 0.97, 1.0, t + catch + shrink, 0.18, 0.0)?;
+                    note(mix, low, hold * 0.97, 0.9, t + catch + shrink, 0.14, 0.0)?;
+                    let roar = shrink + hold + fade;
+                    fx(
+                        mix,
+                        synth::whoosh(roar, 120.0, 2400.0, false, seed + 1),
+                        t + catch,
+                        0.15,
+                        0.0,
+                    );
+                    fx(
+                        mix,
+                        synth::whoosh(roar, 900.0, 5000.0, false, seed + 2),
+                        t + catch,
+                        0.06,
+                        0.0,
+                    );
+                }
+                "flash_end" => {
+                    note(mix, r, 0.2, 0.7, t, 0.12, 0.0)?;
+                    fx(mix, synth::whoosh(0.5, 2400.0, 200.0, false, seed), t, 0.1, 0.0);
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 }
 
@@ -505,8 +744,8 @@ impl Sound for HornSound {
                         }
                         let swish = synth::whoosh(0.35, 500.0, 6000.0, true, WHOOSH_SEED);
                         mix.place("fx", &Sig::Mono(swish), tq, 0.06, 0.0);
-                    } else if is(&cfg.low.name)? {
-                        // FINAL FLICK: a horn fanfare over the wind-up
+                    } else if is(&cfg.low.name)? || is(bf_core::roster::FLASHOVER)? {
+                        // FINAL FLICK (FLASHOVER in the second form): a horn fanfare over the wind-up
                         let r = self.tonic(ctx);
                         for (bt, m, d) in [(0.0, r, 0.25), (0.25, r + 7, 0.25), (0.5, r + 12, 0.5)] {
                             let at = tq + bt * beat;
@@ -525,7 +764,9 @@ impl Sound for HornSound {
                 _ => {}
             }
         }
-        Ok(())
+        // the second form's flamethrower and specials (their own events; a form 1 fight has none)
+        self.flame(ctx, mix)?;
+        self.specials(ctx, mix)
     }
 
     /// A falling wail over clattering tubing.

@@ -625,7 +625,7 @@ impl Schedule {
             echo::is,
             |s| &mut s.n16e,
             |f, k, k16| {
-                if !stunned(f, k) {
+                if !stunned(f, k) && !crate::brain::horn::tick(f, k, k16) {
                     echo::tick(f, k, k16);
                 }
             },
@@ -875,6 +875,7 @@ impl Schedule {
         fight.socket("later.echo");
         for k in which(fight, echo::is) {
             echo::step(fight, k, dt);
+            crate::brain::horn::step(fight, k, dt);
         }
         // 6148 to 6149
         fight.socket("later.flick");

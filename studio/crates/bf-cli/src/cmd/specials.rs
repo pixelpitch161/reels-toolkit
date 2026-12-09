@@ -84,6 +84,13 @@ fn median(xs: &[f64]) -> f64 {
     if v.is_empty() { f64::NAN } else { v[v.len() / 2] }
 }
 
+/// A fighter's three moves, by the names its newest form shows them by (the names the fights here carry: the
+/// reworked Horn's low move is FLASHOVER).
+fn moves(f: &FighterCfg) -> [&str; 3] {
+    let form = bf_sim::brain::starter::latest_form(&f.name);
+    [&f.unlock1.name, &f.unlock2.name, &f.low.name].map(|mv| bf_core::roster::shown_move(&f.name, form, mv))
+}
+
 /// How long a fighter's move's own sound is written to last (`None`: the fighter has no sheet or no such move).
 fn written_secs(fighter: &str, name: &str) -> Option<f64> {
     bf_content::composer2::idiom::sheet(fighter)?
@@ -299,9 +306,9 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         if let Some(set) = &already {
             jobs.clear();
             for f in &listed {
-                let unheard = [&f.unlock1.name, &f.unlock2.name, &f.low.name]
+                let unheard = moves(f)
                     .iter()
-                    .any(|mv| !set.contains(&(f.name.clone(), (*mv).clone())));
+                    .any(|mv| !set.contains(&(f.name.clone(), (*mv).to_string())));
                 let at = offered.iter().position(|n| *n == f.name).unwrap_or(0);
                 if let (true, Some(other)) = (unheard, find(offered[(at + step) % offered.len()])) {
                     jobs.push((f, other));
@@ -349,10 +356,10 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
     let (mut quiet, mut unsure, mut unheard) = (Vec::new(), Vec::new(), Vec::new());
     for f in listed {
         let everyday = all.everyday.get(&f.name).map(|c| median(c));
-        for mv in [&f.unlock1.name, &f.unlock2.name, &f.low.name] {
+        for mv in moves(f) {
             let levels = all
                 .heard
-                .get(&(f.name.clone(), mv.clone()))
+                .get(&(f.name.clone(), mv.to_string()))
                 .cloned()
                 .unwrap_or_default();
             let level = median(&levels);

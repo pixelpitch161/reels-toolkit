@@ -391,6 +391,25 @@ pub fn shown_name(roster_name: &str) -> &str {
     }
 }
 
+/// The name the HORN's low-HP move is shown by from its second form on (Aedan, 2026-12-09: "Final Flick should be
+/// renamed"); its roster name, FINAL FLICK, stays form 1's, so fights made before replay with the name they had.
+pub const FLASHOVER: &str = "FLASHOVER";
+
+/// The name the move `name` of the fighter `fighter` is shown by in its form `form` (a fight's `forms` entry; 0 or
+/// 1 for a fighter as it was): the roster's, unless a rework renamed it. Every `ability` and `setup` event of a
+/// fight carries this name.
+pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
+    match (fighter, name) {
+        ("HORN", "FINAL FLICK") if form >= 2 => FLASHOVER,
+        _ => name,
+    }
+}
+
+/// Whether `shown`, a name an `ability` event carries, is the fighter's move `name` (the roster's) in some form.
+pub fn same_move(fighter: &str, name: &str, shown: &str) -> bool {
+    shown == name || shown == shown_move(fighter, i64::MAX, name)
+}
+
 /// Reads the exported roster (`{"about", "format": 1, "fighters": [...]}`), keeping its order.
 pub fn parse_roster(text: &str) -> Result<Vec<FighterCfg>, RosterError> {
     let top = |field: &str, message: String| RosterError {

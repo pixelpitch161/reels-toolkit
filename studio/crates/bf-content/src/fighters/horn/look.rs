@@ -29,6 +29,10 @@ use bf_picture::{np, pil};
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
 mod bold;
+#[path = "form2.rs"]
+mod form2;
+#[path = "vfx.rs"]
+mod vfx;
 
 /// `BRASS`.
 const BRASS: V3 = [232.0, 188.0, 92.0];
@@ -924,6 +928,8 @@ impl Look for HornLook {
             "echo" => Some(0.35),
             "flick" => Some(2.5),
             "flick_rope" => Some(2.2),
+            "ram" => Some(1.3),
+            "backdraft" => Some(1.9),
             _ => DefaultLook.shake(p, e),
         }
     }
@@ -1054,7 +1060,11 @@ impl Look for HornLook {
 
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         if p.bold {
-            return self.bold_canvas(p, ic, c);
+            self.bold_canvas(p, ic, c);
+            if c.in_fight {
+                self.r2_canvas(p, ic, c);
+            }
+            return;
         }
         let k = self.k;
         // the call / echo rings light the canvas
@@ -1303,6 +1313,24 @@ impl Look for HornLook {
         layer_blend(arr, &[on_screen(&tri)], col, 1.0, None);
     }
 
+    fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, depth: &mut Img<f32>) {
+        if p.bold {
+            self.r2_over(p, f, arr, depth);
+        }
+    }
+
+    fn light(&self, p: &PictureCtx, l: &mut bf_picture::lighting::Lights, t: f64) {
+        if p.bold {
+            self.r2_light(p, l, t);
+        }
+    }
+
+    fn canvas_albedo(&self, p: &PictureCtx, alb: &mut [V3], c: &CanvasCtx<'_>) {
+        if p.bold {
+            self.r2_albedo(p, alb, c);
+        }
+    }
+
     // ------------------------------------------------------------ lens, glows
     fn shimmer_after(&self, p: &PictureCtx, img: &mut Pic, cam: &Cam, t: f64) {
         // the echo rings shimmer while they expand
@@ -1324,6 +1352,7 @@ impl Look for HornLook {
 
     fn glows(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, _drawn: &[DrawnBall]) {
         if p.bold {
+            self.r2_glows(p, f, fr);
             return self.bold_glows(p, f, fr);
         }
         // a copper aura on every ghost, brighter as it echoes

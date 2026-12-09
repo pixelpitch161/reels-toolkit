@@ -312,7 +312,7 @@ impl HornLook {
     }
 
     /// FINAL FLICK's glove, crisp and copper: the spring, the brass cuff, the hand and the flicking finger.
-    fn bold_glove(img: &mut Pic, cam: &Cam, g: &Glove, col: V3) {
+    pub(super) fn bold_glove(img: &mut Pic, cam: &Cam, g: &Glove, col: V3) {
         let (parts, stitches) = glove_world(g);
         let u = unit(g.aim);
         let nrm = [-u[1], u[0]];

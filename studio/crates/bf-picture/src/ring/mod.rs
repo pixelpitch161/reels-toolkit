@@ -210,8 +210,8 @@ pub struct PictureCtx {
     /// The opening's hooks (who asked for the fight, the question, teams and records): `None` without
     /// `picture.opening` and the bold effects.
     pub opening: Option<crate::bold::opening::OpeningFx>,
-    /// Which person of the crowd holds the requester's sign ([`PictureCtx::opening_seat`]).
-    pub sign_seat: Option<usize>,
+    /// Who in the crowd holds a requester's sign, and the name on it ([`PictureCtx::opening_signs`]).
+    pub signs: Vec<(usize, String)>,
     /// Whether the fight was fought under the fight rework's ground rules (`rework = 1` in the recording's
     /// rules): its tells, dashes, dodges and slams are drawn (with the bold effects), and its numbers show times
     /// ten ([`PictureCtx::hp_x`]).
@@ -563,7 +563,7 @@ impl Picture {
             parts: Vec::new(),
             traj: Vec::new(),
             status: hud::status_list(&rec.events),
-            abil: hud::abilities(&cfg, &rec.events, t_ko, g.beat, g.bar)?,
+            abil: hud::abilities(&cfg, &rec, t_ko, g.beat, g.bar)?,
             flash_t: Vec::new(),
             fx: Fx::new(fx_seed),
             looks: Vec::new(),
@@ -577,7 +577,7 @@ impl Picture {
             hit_fx: crate::bold::hits::HitFx::default(),
             arena_fx: crate::bold::arena_fx::ArenaFx::default(),
             opening: None,
-            sign_seat: None,
+            signs: Vec::new(),
             rework: reworked,
             hp_x: if reworked { crate::bold::rework::HP_X } else { 1.0 },
             venue,
@@ -663,8 +663,8 @@ impl Picture {
         .map_err(PictureError::Title)?;
         // a fight with the bold effects has the bold card: its balls fall into the ring and land where the
         // fighters stand on the first frame of bar 1, from which the ring draws them itself
-        // the sign's holder is picked with the camera as it shakes, so after the shake is known
-        p.sign_seat = p.opening_seat();
+        // the signs' holders are picked with the camera as it shakes, so after the shake is known
+        p.signs = p.opening_signs();
         let card = match &p.opening {
             Some(fx) => card.with_opening(fx.clone()),
             None => card,

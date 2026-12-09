@@ -546,7 +546,12 @@ pub fn starter_take(seed: Option<u64>) -> Result<Take, String> {
     let handle = engine::spawn(Arc::new(|| {}), config);
     const TAKE: TakeId = 1;
     let asked = Instant::now();
-    handle.send(Command::LoadTake { take: TAKE, draft });
+    handle.send(Command::LoadTake {
+        rematch: false,
+        intro: crate::seam::IntroPlan::default(),
+        take: TAKE,
+        draft,
+    });
     let mut picture = None;
     let result = loop {
         if asked.elapsed() > TAKE_WAIT {
