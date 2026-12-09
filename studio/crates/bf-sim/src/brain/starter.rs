@@ -302,7 +302,7 @@ pub const ROWS: [Starter; 48] = [
     hunt("BARITONE HORN", Middle, 4.0, 0.0, 1.3, Cost::None),
     own("BASS SAX", Heavy),
     keep("ENGLISH HORN", Middle, 2.0, 0.0, 3.0),
-    // a developer fighter on the try-out workbench: its footwork is its own (`super::subsax::want`)
+    // a rework fighter from the start: its footwork is its own (`super::subsax::want`), this row only its class
     herd(super::subsax::NAME, Heavy, 4.0, 2.3),
     Starter {
         name: "TARGET DUMMY",
