@@ -50,7 +50,7 @@ use bf_core::event::Value;
 
 use super::blocks::{self, View};
 use super::tells::{self, Shape};
-use super::{STAGGER, Want, clamp, lab, lead, perp, unit};
+use super::{STAGGER, Want, clamp, lead, perp, unit};
 use crate::ball::Slot;
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
@@ -483,39 +483,25 @@ fn rot(v: V2, a: f64) -> V2 {
 
 /// Whether fighter `k` is a SOPRILLO SAX on the workbench.
 pub fn on(f: &Fight, k: usize) -> bool {
-    f.brain.on && f.rules.form(k) >= 2 && f.balls[k].cfg.name == NAME
+    f.balls[k].cfg.name == NAME
 }
 
 /// The main attacks switched on, in their order (EARWORM alone when none is).
-fn attacks(f: &Fight) -> Vec<usize> {
-    let on: Vec<usize> = (0..3).filter(|i| lab::has(f, ["QA1", "QA2", "QA3"][*i])).collect();
-    if on.is_empty() { vec![0] } else { on }
+fn attacks(_f: &Fight) -> Vec<usize> {
+    vec![2]
 }
 
 /// The style switched on: 1 flyweight, 2 pest, 3 dart and freeze, 0 none.
-fn style(f: &Fight) -> u8 {
-    (1..=3u8)
-        .find(|i| lab::has(f, ["QS1", "QS2", "QS3"][usize::from(*i) - 1]))
-        .unwrap_or(0)
+fn style(_f: &Fight) -> u8 {
+    1
 }
 
 /// The special of a slot: its code's number, its name and its kind.
-fn special(f: &Fight, slot: Slot) -> (u8, &'static str, &'static str) {
+fn special(_f: &Fight, slot: Slot) -> (u8, &'static str, &'static str) {
     match slot {
-        Slot::Unlock1 if lab::has(f, "QU2") => (2, "EARS RINGING", "ringing"),
         Slot::Unlock1 => (1, "YOUR OWN SIZE", "shrink"),
-        Slot::Unlock2 if lab::has(f, "QV2") => (2, "THE WHOLE FAMILY", "family"),
-        Slot::Unlock2 if lab::has(f, "QV3") => (3, "SMALL WORLD", "world"),
-        Slot::Unlock2 if lab::has(f, "QV4") => (4, "WIND-UP TOY", "toy"),
-        Slot::Unlock2 if lab::has(f, "QV5") => (5, "HELIUM", "helium"),
-        Slot::Unlock2 if lab::has(f, "QV6") => (6, "ON REPEAT", "repeat"),
-        Slot::Unlock2 => (1, "OCTAVE LEAP", "leap"),
-        Slot::Low if lab::has(f, "QL2") => (2, "WALTZING", "waltz"),
-        Slot::Low if lab::has(f, "QL3") => (3, "DAVID AND GOLIATH", "sling"),
-        Slot::Low if lab::has(f, "QL4") => (4, "33 CENTIMETRES", "tiny"),
-        Slot::Low if lab::has(f, "QL5") => (5, "33 CENTIMETRES", "tiny"),
-        Slot::Low if lab::has(f, "QL6") => (6, "33 CENTIMETRES", "tiny"),
-        Slot::Low => (1, "33 CENTIMETRES", "tiny"),
+        Slot::Unlock2 => (3, "SMALL WORLD", "world"),
+        Slot::Low => (5, "33 CENTIMETRES", "tiny"),
     }
 }
 
@@ -531,12 +517,7 @@ pub fn title(f: &Fight, k: usize, slot: Slot) -> Option<(String, String)> {
 /// A hit of the soprillo on its enemy. `QD15` in the fight's `lab` makes every one of them 1.5 times as hard (the
 /// workbench's tuning knob).
 fn hurt(f: &mut Fight, k: usize, dmg: f64, kind: &str, at: V2, sub: i64) -> bool {
-    let amp = f
-        .rules
-        .lab
-        .iter()
-        .find_map(|c| c.strip_prefix("QD").and_then(|n| n.parse::<f64>().ok()))
-        .map_or(1.0, |n| n / 10.0);
+    let amp = 1.0;
     f.damage(k, 1 - k, dmg * amp, kind, at, sub)
 }
 
@@ -551,7 +532,7 @@ fn ready(f: &mut Fight, k: usize) {
     if f.brain.soprillo[k].ready {
         return;
     }
-    let small = lab::has(f, "QB1");
+    let small = false;
     let rad = f.rules.r * if small { POCKET } else { 1.0 };
     let hp = f.balls[k].hp;
     let s = &mut f.brain.soprillo[k];
@@ -728,11 +709,11 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     // ---- pocket size: a knock sends it farther
     let boost = f.balls[k].boost;
     let knocked = boost > s.boost + 1e-9;
-    if knocked && lab::has(f, "QB1") {
+    if knocked && false {
         f.balls[k].boost = boost * POCKET_KNOCK;
     }
     // ---- comes right back: sent flying, the first rope it meets is its springboard
-    if lab::has(f, "QB2") {
+    if true {
         if knocked && f.balls[k].boost >= SPRING_KNOCK {
             s.armed = (t + SPRING_SECS, f.balls[k].boost);
         }
@@ -2043,7 +2024,7 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
     let o = 1 - k;
     let s = &f.brain.soprillo[k];
     let rad = if s.rad > 0.0 { s.rad } else { f.rules.r };
-    let quick = if lab::has(f, "QB1") { POCKET_PACE } else { 1.0 };
+    let quick = if false { POCKET_PACE } else { 1.0 };
     if t < s.dazed {
         return Some(stand(v, 0.12));
     }

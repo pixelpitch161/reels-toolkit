@@ -810,6 +810,22 @@
    "pp": "SUB-CONTRABASS SAX",
    "register": [20, 46],
    "idiom": "floor"
+  },
+  {
+   "name": "SOPRILLO SAX",
+   "color": [255, 255, 0],
+   "dark": [128, 116, 0],
+   "corner": "blue",
+   "view": [0, 18, 0],
+   "weapon": {"kind": "rings", "style": "rings", "name": "RUN RINGS"},
+   "abilities": {
+    "unlock1": {"name": "YOUR OWN SIZE", "kind": "shrink", "every_bars": 5},
+    "unlock2": {"name": "SMALL WORLD", "kind": "world", "every_bars": 6},
+    "low": {"name": "33 CENTIMETRES", "kind": "tiny"}
+   },
+   "pp": "SOPRANO SAX",
+   "register": [70, 86],
+   "idiom": "buzz"
   }
  ]
 }

@@ -109,10 +109,11 @@ pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
     let b = &mut fight.balls[k];
     let first = !b.used[slot.index()];
     b.used[slot.index()] = true;
-    // the try-out workbench's soprillo names its specials by the fight's `lab` codes
-    let (name, kind) =
-        crate::brain::soprillo::title(fight, k, slot).unwrap_or_else(|| (ab.name.clone(), ab.kind.name().to_string()));
-    let data = vec![Value::Str(name), Value::Str(kind), Value::Int(i64::from(first))];
+    let data = vec![
+        Value::Str(ab.name.clone()),
+        Value::Str(ab.kind.name().to_string()),
+        Value::Int(i64::from(first)),
+    ];
     fight.ev("ability", k as i64, data);
     // fight.py 2840: what IDENTITY CRISIS would copy
     fight.socket("trigger.last_ab");
@@ -293,6 +294,9 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         // SUB-CONTRABASS SAX's three (Studio kinds): `brain::subsax::fire` above took them for the sax itself, and
         // they are its own body, so a fighter that copies one gets nothing
         AbilityKind::Far | AbilityKind::Record | AbilityKind::Years => {}
+        // SOPRILLO SAX's three (Studio kinds): `brain::soprillo::fire` above took them for the sax itself, and they
+        // are its own body, so a fighter that copies one gets nothing
+        AbilityKind::Shrink | AbilityKind::World | AbilityKind::Tiny => {}
         // BASS GUITAR's (Studio kinds, in its weapon's module)
         AbilityKind::FretSlide => pick::start_fret_slide(fight, k, ab),
         AbilityKind::Headstock => pick::start_headstock(fight, k, ab),
