@@ -202,6 +202,8 @@ pub struct PictureCtx {
     /// The bold hit effects (numbers, HP ring, flashes, HUD jolt): drawn only with the bold effects and
     /// `picture.hit_fx` on.
     pub hit_fx: crate::bold::hits::HitFx,
+    /// The momentum bar, the ring's reactions and the final stretch (F13, F25, F30): on with [`PictureCtx::hit_fx`].
+    pub arena_fx: crate::bold::arena_fx::ArenaFx,
     /// Whether the fight was fought under the fight rework's ground rules (`rework = 1` in the recording's
     /// rules): its tells, dashes, dodges and slams are drawn (with the bold effects), and its numbers show times
     /// ten ([`PictureCtx::hp_x`]).
@@ -557,6 +559,7 @@ impl Picture {
             bold: ff.bold(),
             bold_fx: crate::bold::Shared::default(),
             hit_fx: crate::bold::hits::HitFx::default(),
+            arena_fx: crate::bold::arena_fx::ArenaFx::default(),
             rework: reworked,
             hp_x: if reworked { crate::bold::rework::HP_X } else { 1.0 },
             cfg,
@@ -582,6 +585,7 @@ impl Picture {
             p.bold_fx = crate::bold::Shared::new(&p, &looks);
             if ff.hit_fx() {
                 p.hit_fx = crate::bold::hits::HitFx::new(&p);
+                p.arena_fx = crate::bold::arena_fx::ArenaFx::new(&p);
             }
         }
         p.shk = effects::shake(&p, &looks);
