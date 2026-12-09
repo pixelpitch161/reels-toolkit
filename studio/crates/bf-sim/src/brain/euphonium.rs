@@ -546,10 +546,14 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         lab.switch = None;
         if !f.balls[o].held {
             // the enemy stands on the mark now, whatever has shoved the Euphonium off it since
-            let q = f.balls[o].p;
+            let (q, was) = (f.balls[o].p, f.balls[k].p);
             f.balls[k].p = q;
             f.balls[o].p = mark;
-            f.ev("switch", k as i64, vec![fv(mark[0]), fv(mark[1]), fv(q[0]), fv(q[1])]);
+            f.ev(
+                "switch",
+                k as i64,
+                vec![fv(mark[0]), fv(mark[1]), fv(q[0]), fv(q[1]), fv(was[0]), fv(was[1])],
+            );
         }
     }
     // ---- the marks that chase the enemy, and the dangers it can read by now

@@ -454,7 +454,7 @@ impl EuphoniumLook {
         }
         // ---- the switch
         let mut switch_off = None;
-        if v.i != 0 {
+        if (1..=3).contains(&v.i) {
             for e in recent(p, k, t, 8.0) {
                 let age = t - e.t;
                 let seed = (e.t * 1000.0) as u64;

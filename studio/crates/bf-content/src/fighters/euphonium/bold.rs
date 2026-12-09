@@ -491,7 +491,7 @@ impl EuphoniumLook {
         }
         // the shells in the air
         for sh in &shells {
-            if !sh.ts.is_some_and(|ts| tt >= ts) && self.worn(sh.salvo) == 0 {
+            if !sh.ts.is_some_and(|ts| tt >= ts) && self.worn(sh.salvo) == 0 && !self.bomb(sh.salvo) {
                 self.shell(img, cam, sh, tt);
             }
         }

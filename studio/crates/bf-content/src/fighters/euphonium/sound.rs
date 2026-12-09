@@ -805,6 +805,53 @@ impl EuphoniumSound {
                     mix.place(&bus, &Sig::Mono(x), t, 0.36, 0.2);
                     let air = synth::whoosh(secs, 300.0, 4200.0, true, seed);
                     mix.place("fx", &Sig::Mono(air), t, 0.12, 0.0);
+                    if li >= 4 {
+                        // the bomb goes up with a thump, and whistles on its way down after the two have changed
+                        mix.place("fx", &Sig::Mono(synth::thud(0.25, 150.0, 60.0, seed)), t, 0.36, 0.0);
+                        let fall = synth::whoosh(0.5 * beat, 5200.0, 900.0, false, seed + 1);
+                        mix.place("fx", &Sig::Mono(fall), t + secs, 0.22, 0.0);
+                    }
+                    match li {
+                        // the arrows fill: a tick on each half beat, higher each time
+                        4 => {
+                            for i in 0..5 {
+                                let tick = synth::chime(topf - 5.0 + 3.0 * f64::from(i), 0.18);
+                                mix.place("fx", &Sig::Mono(tick), t + f64::from(i) * 0.5 * beat, 0.14, 0.0);
+                            }
+                        }
+                        // the hook clamps on, and the chain rattles tight
+                        5 => {
+                            let hook = clank(70.0, seed, CLANK_DUR, &CLANK_DECAYS)?;
+                            mix.place("fx", &Sig::Mono(hook), t + 0.16, 0.2, 0.0);
+                            for i in 0..9u64 {
+                                let link = clank(88.0 + (i % 3) as f64 * 2.0, seed + i, CLANK_DUR, &CLANK_DECAYS)?;
+                                let at = t + 0.22 + (secs - 0.26) * (i as f64 / 9.0).sqrt();
+                                mix.place("fx", &Sig::Mono(link), at, 0.05 + 0.006 * i as f64, 0.0);
+                            }
+                        }
+                        // the stage strains at its catch: a ratchet that speeds up
+                        6 => {
+                            let mut at = 0.08;
+                            let mut gap = 0.2;
+                            while at < secs - 0.03 {
+                                mix.place("drums", &Sig::Mono(synth::hat(0.03, false)), t + at, 0.2, 0.0);
+                                at += gap;
+                                gap = (gap * 0.86).max(0.05);
+                            }
+                            let rumble = synth::thud(secs, 70.0, 95.0, seed);
+                            mix.place("fx", &Sig::Mono(rumble), t, 0.18, 0.0);
+                        }
+                        // three valves go down
+                        7 => {
+                            for (i, press) in [0.3, 0.55, 0.8].into_iter().enumerate() {
+                                let valve = clank(76.0 + 4.0 * i as f64, seed + i as u64, CLANK_DUR, &CLANK_DECAYS)?;
+                                mix.place("fx", &Sig::Mono(valve), t + press * secs, 0.16, 0.0);
+                                let pft = synth::whoosh(0.08, 2000.0, 6000.0, false, seed + i as u64);
+                                mix.place("fx", &Sig::Mono(pft), t + press * secs, 0.1, 0.0);
+                            }
+                        }
+                        _ => {}
+                    }
                 }
                 "switch" => {
                     // they change places: the two notes of the octave swapped, and a ping
@@ -832,6 +879,77 @@ impl EuphoniumSound {
                                 mix.place("fx", &Sig::Mono(door), t + dt, 0.16, 0.0);
                                 mix.place("fx", &Sig::Mono(synth::thud(0.2, 120.0, 50.0, seed)), t + dt, 0.26, 0.0);
                             }
+                        }
+                        // the arrows are run: a sweep each way
+                        4 => {
+                            mix.place(
+                                "fx",
+                                &Sig::Mono(synth::whoosh(0.22, 600.0, 5000.0, true, seed)),
+                                t,
+                                0.26,
+                                -0.3,
+                            );
+                            mix.place(
+                                "fx",
+                                &Sig::Mono(synth::whoosh(0.22, 5000.0, 600.0, false, seed + 2)),
+                                t,
+                                0.26,
+                                0.3,
+                            );
+                            mix.place("fx", &Sig::Mono(synth::chime(topf + 12.0, 0.5)), t, 0.16, 0.0);
+                        }
+                        // the chain hauls them past each other and snaps
+                        5 => {
+                            mix.place(
+                                "fx",
+                                &Sig::Mono(synth::whoosh(0.18, 400.0, 3000.0, true, seed)),
+                                t,
+                                0.3,
+                                0.0,
+                            );
+                            let snap = clank(62.0, seed, CLANK_DUR, &CLANK_DECAYS)?;
+                            mix.place("fx", &Sig::Mono(snap), t + 0.04, 0.3, 0.0);
+                            mix.place("drums", &Sig::Mono(synth::snare(0.08)), t + 0.04, 0.22, 0.0);
+                        }
+                        // the stage swings round and locks
+                        6 => {
+                            mix.place(
+                                "fx",
+                                &Sig::Mono(synth::whoosh(0.24, 250.0, 2400.0, true, seed)),
+                                t,
+                                0.32,
+                                0.0,
+                            );
+                            mix.place(
+                                "fx",
+                                &Sig::Mono(synth::thud(0.3, 110.0, 45.0, seed)),
+                                t + 0.2,
+                                0.42,
+                                0.0,
+                            );
+                            let lock = clank(52.0, seed, CLANK_DUR, &CLANK_DECAYS)?;
+                            mix.place("fx", &Sig::Mono(lock), t + 0.2, 0.2, 0.0);
+                        }
+                        // both shoot through the tubes and pop out
+                        7 => {
+                            mix.place(
+                                "fx",
+                                &Sig::Mono(synth::whoosh(0.16, 300.0, 1800.0, true, seed)),
+                                t,
+                                0.34,
+                                0.0,
+                            );
+                            for (dt, f0) in [(0.13, 260.0), (0.17, 200.0)] {
+                                mix.place(
+                                    "fx",
+                                    &Sig::Mono(synth::thud(0.12, f0, f0 * 2.2, seed)),
+                                    t + dt,
+                                    0.36,
+                                    0.0,
+                                );
+                            }
+                            let hiss = synth::whoosh(0.5, 3000.0, 7000.0, false, seed + 3);
+                            mix.place("fx", &Sig::Mono(hiss), t + 0.15, 0.1, 0.0);
                         }
                         _ => {}
                     }

@@ -595,6 +595,7 @@ impl EuphoniumLook {
             }
         }
         self.vis2_canvas(p, ic, c);
+        self.vis3_canvas(p, ic, c);
     }
 
     /// The treatments' marks over the picture.
@@ -844,6 +845,7 @@ impl EuphoniumLook {
         }
         // ---- the band, the switch, the big one's mark
         self.vis2_ink(p, img, f, drawn);
+        self.vis3_ink(p, img, f, drawn);
         // ---- the landings
         if v.a != 0 {
             for l in self.lands_within(p, t, 0.6) {
@@ -972,6 +974,9 @@ impl EuphoniumLook {
         }
         // ---- the shells in the air
         for (sh, _) in &flying {
+            if self.bomb(sh.salvo) {
+                continue;
+            }
             if self.giant(sh.salvo) {
                 self.giant_shell(p, img, cam, sh, t, flick);
                 continue;
@@ -1053,6 +1058,7 @@ impl EuphoniumLook {
                 }
             }
         }
+        self.vis3_bombs(p, img, f, drawn);
         // ---- the big one's landing stands over everything
         self.vis2_boom(p, img, f, drawn);
     }

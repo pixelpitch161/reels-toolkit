@@ -48,6 +48,8 @@ mod lab;
 mod vis;
 #[path = "vis2.rs"]
 mod vis2;
+#[path = "vis3.rs"]
+mod vis3;
 
 /// `INK`.
 const INK: V3 = [18.0, 10.0, 26.0];
@@ -319,6 +321,8 @@ pub struct EuphoniumLook {
     sizes: Vec<(i64, f64, i64)>,
     /// The rework's visual treatments picked for this fight.
     vis: vis::Vis,
+    /// The calls of the switch, for the treatments that draw its bomb.
+    switches: Vec<vis3::Sw>,
     /// `COPIES`.
     copies: Vec<Copy>,
     /// `SWATS`: `(t, lance owner, x, z)` of the swats of its shells.
@@ -466,6 +470,7 @@ impl Look for EuphoniumLook {
             .collect();
         self.sizes.sort_by_key(|s| s.0);
         self.vis_setup(p, k);
+        self.vis3_setup(p, k);
         self.copies = ev
             .iter()
             .filter(|e| mine(e, "copy"))
