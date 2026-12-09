@@ -260,6 +260,12 @@ pub trait Look: Send + Sync {
     /// can move) implements that one instead.
     fn title_pattern(&self, base: &mut RgbF) {}
 
+    /// The colour its name, HP bar and level pips take on the HUD, for a fighter whose own colour is too dark to
+    /// read there (SUB-CONTRABASS SAX's pitch black); `None`: its roster colour.
+    fn hud_colour(&self) -> Option<[f64; 3]> {
+        None
+    }
+
     /// `title_pattern(base)` with the card's layout: the words and the balls of this card (Python's
     /// `title.WORDS` and `title.BALLS`, which the fight file's opt-ins change). This is what the card calls; the
     /// default is [`Look::title_pattern`], which does not need them.

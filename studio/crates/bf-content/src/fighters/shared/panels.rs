@@ -393,6 +393,35 @@ pub fn bass_sax(base: &mut RgbF) {
     });
 }
 
+/// SUB-CONTRABASS SAX: its 13 metre wave on black lacquer. Wide wavefronts roll out from the panel's outer corner,
+/// each a thin gold-lit crest with a soft swell behind it, and a ruler runs across them: a tick every tenth of a
+/// wave and a long one at each crest, the way its record length is measured.
+pub fn sub_contrabass_sax(base: &mut RgbF) {
+    let (w, h) = (base.w as f64, base.h as f64);
+    shade(base, |x, y, s| {
+        let r = from_corner(x, y, s, w, h);
+        let ph = (r / 150.0).fract();
+        // the crest, lit, and the swell that follows it
+        if ph < 0.035 {
+            return (1.0, 0.2);
+        }
+        if ph < 0.3 {
+            return (1.0, 0.075 * (1.0 - ph / 0.3));
+        }
+        // the ruler: ticks along the lines that run out of the corner at 30 and 60 degrees
+        let (dx, dy) = if s > 0.0 { (x, y) } else { (w - x, h - y) };
+        let a = dmath::atan2(dy, dx).to_degrees();
+        let long = if ph > 0.93 { 20.0 } else { 9.0 };
+        for at in [30.0, 60.0] {
+            let off = ((a - at).to_radians() * r).abs();
+            if off < long && (r / 15.0).fract() < 0.14 {
+                return (1.0, 0.11);
+            }
+        }
+        (1.0, 0.0)
+    });
+}
+
 /// TARGET DUMMY (a developer fighter): rows of small bullseyes, each ring alternately lit and shaded.
 pub fn target_dummy(base: &mut RgbF) {
     shade(base, |x, y, _| {

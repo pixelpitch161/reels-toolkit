@@ -27,6 +27,7 @@ pub mod double_stop;
 pub mod drum_roll;
 pub mod encore;
 pub mod endless;
+pub mod far;
 pub mod five_octaves;
 pub mod flam;
 pub mod flank;
@@ -61,6 +62,7 @@ pub mod pipe_box;
 pub mod prelude;
 pub mod press_box;
 pub mod queen;
+pub mod record;
 pub mod rewind;
 pub mod rhapsody;
 pub mod rimshot;
@@ -95,6 +97,7 @@ pub mod twin;
 pub mod vibrato;
 pub mod water_key;
 pub mod whip;
+pub mod years;
 
 /// An ability.
 #[derive(Clone, Debug, PartialEq)]
@@ -309,6 +312,12 @@ pub enum AbilityKind {
     StillWater,
     /// `neither`: ENGLISH HORN's NEITHER ENGLISH NOR A HORN (a Studio kind).
     Neither,
+    /// `far`: SUB-CONTRABASS SAX's 13 METRES (a Studio kind).
+    Far,
+    /// `record`: SUB-CONTRABASS SAX's WORLD RECORD (a Studio kind).
+    Record,
+    /// `years`: SUB-CONTRABASS SAX's 164 YEARS (a Studio kind).
+    Years,
     /// `fret_slide`: BASS GUITAR's FRET SLIDE (a Studio kind).
     FretSlide,
     /// `headstock`: BASS GUITAR's HEADSTOCK SWING (a Studio kind).
@@ -491,6 +500,12 @@ pub enum AbilitySettings {
     StillWater(still_water::StillWaterCfg),
     /// Kind `neither`.
     Neither(neither::NeitherCfg),
+    /// Kind `far`.
+    Far(far::FarCfg),
+    /// Kind `record`.
+    Record(record::RecordCfg),
+    /// Kind `years`.
+    Years(years::YearsCfg),
     /// Kind `fret_slide`.
     FretSlide(fret_slide::FretSlideCfg),
     /// Kind `headstock`.
@@ -596,6 +611,9 @@ impl AbilityKind {
             AbilityKind::River => "river",
             AbilityKind::StillWater => "still_water",
             AbilityKind::Neither => "neither",
+            AbilityKind::Far => "far",
+            AbilityKind::Record => "record",
+            AbilityKind::Years => "years",
             AbilityKind::FretSlide => "fret_slide",
             AbilityKind::Headstock => "headstock",
             AbilityKind::Slingshot => "slingshot",
@@ -695,6 +713,9 @@ impl AbilityKind {
             "river" if river::PORTED => AbilityKind::River,
             "still_water" if still_water::PORTED => AbilityKind::StillWater,
             "neither" if neither::PORTED => AbilityKind::Neither,
+            "far" if far::PORTED => AbilityKind::Far,
+            "record" if record::PORTED => AbilityKind::Record,
+            "years" if years::PORTED => AbilityKind::Years,
             "fret_slide" if fret_slide::PORTED => AbilityKind::FretSlide,
             "headstock" if headstock::PORTED => AbilityKind::Headstock,
             "slingshot" if slingshot::PORTED => AbilityKind::Slingshot,
@@ -793,6 +814,9 @@ impl AbilityKind {
             AbilityKind::River => river::REQUIRED,
             AbilityKind::StillWater => still_water::REQUIRED,
             AbilityKind::Neither => neither::REQUIRED,
+            AbilityKind::Far => far::REQUIRED,
+            AbilityKind::Record => record::REQUIRED,
+            AbilityKind::Years => years::REQUIRED,
             AbilityKind::FretSlide => fret_slide::REQUIRED,
             AbilityKind::Headstock => headstock::REQUIRED,
             AbilityKind::Slingshot => slingshot::REQUIRED,
@@ -893,6 +917,9 @@ impl AbilityKind {
             AbilityKind::River => river::ALLOWED,
             AbilityKind::StillWater => still_water::ALLOWED,
             AbilityKind::Neither => neither::ALLOWED,
+            AbilityKind::Far => far::ALLOWED,
+            AbilityKind::Record => record::ALLOWED,
+            AbilityKind::Years => years::ALLOWED,
             AbilityKind::FretSlide => fret_slide::ALLOWED,
             AbilityKind::Headstock => headstock::ALLOWED,
             AbilityKind::Slingshot => slingshot::ALLOWED,
@@ -999,6 +1026,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::River => AbilitySettings::River(river::parse(e, prefix, ab)?),
         AbilityKind::StillWater => AbilitySettings::StillWater(still_water::parse(e, prefix, ab)?),
         AbilityKind::Neither => AbilitySettings::Neither(neither::parse(e, prefix, ab)?),
+        AbilityKind::Far => AbilitySettings::Far(far::parse(e, prefix, ab)?),
+        AbilityKind::Record => AbilitySettings::Record(record::parse(e, prefix, ab)?),
+        AbilityKind::Years => AbilitySettings::Years(years::parse(e, prefix, ab)?),
         AbilityKind::FretSlide => AbilitySettings::FretSlide(fret_slide::parse(e, prefix, ab)?),
         AbilityKind::Headstock => AbilitySettings::Headstock(headstock::parse(e, prefix, ab)?),
         AbilityKind::Slingshot => AbilitySettings::Slingshot(slingshot::parse(e, prefix, ab)?),
@@ -1098,6 +1128,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::River => river::check(e, prefix, ab),
         AbilityKind::StillWater => still_water::check(e, prefix, ab),
         AbilityKind::Neither => neither::check(e, prefix, ab),
+        AbilityKind::Far => far::check(e, prefix, ab),
+        AbilityKind::Record => record::check(e, prefix, ab),
+        AbilityKind::Years => years::check(e, prefix, ab),
         AbilityKind::FretSlide => fret_slide::check(e, prefix, ab),
         AbilityKind::Headstock => headstock::check(e, prefix, ab),
         AbilityKind::Slingshot => slingshot::check(e, prefix, ab),

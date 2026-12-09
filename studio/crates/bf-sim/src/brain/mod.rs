@@ -19,6 +19,7 @@ pub mod flute;
 pub mod lab;
 pub mod pacing;
 pub mod starter;
+pub mod subsax;
 pub mod tells;
 #[cfg(test)]
 mod tests;
@@ -144,6 +145,8 @@ pub struct State {
     pub euph: [euphonium::State; 2],
     /// What a FLUTE in its second form remembers, per fighter.
     pub flute: [flute::State; 2],
+    /// What a SUB-CONTRABASS SAX remembers, per fighter.
+    pub subsax: [subsax::State; 2],
 }
 
 impl State {
@@ -160,6 +163,7 @@ impl State {
             tuba: [tuba::State::default(), tuba::State::default()],
             euph: [euphonium::State::default(), euphonium::State::default()],
             flute: [flute::State::default(), flute::State::default()],
+            subsax: [subsax::State::default(), subsax::State::default()],
         }
     }
 }

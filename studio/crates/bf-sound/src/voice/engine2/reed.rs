@@ -527,6 +527,31 @@ const BASS_SAX: Reed = Reed {
     ..JAZZ
 };
 
+/// The sub-contrabass saxophone: the bass sax's cone grown to twice its length (its lowest note the A flat near
+/// 26 Hz, a 13 metre wave), so every resonance and register sits an octave under the bass's. A mouthpiece the size
+/// of a fist (its chamber's resonance near 230 Hz), a reed as wide as a ruler that answers slowly, pads as big as
+/// saucers (a heavy, slow knock), and so much tube that the tone-hole lattice cuts off near 400 Hz: the low notes
+/// are nearly all overtone, a slow dark rattle with the breath in it. Nothing of it is high-passed away.
+const SUB_SAX: Reed = Reed {
+    tkick: 0.04,
+    x0: 0.84,
+    regs: &[(35.0, 1.0), (51.0, 2.0), (99.0, 3.0)],
+    reed_f: 800.0,
+    fc: 400.0,
+    rad_f: 400.0,
+    keys: 0.018,
+    key_t: 0.016,
+    rdir: 1.0,
+    rad2: 0.7,
+    mp_f: 230.0,
+    mp_q: 1.3,
+    form: &[(1700.0, 4.0, 1.2)],
+    breath: 0.022,
+    growl_f: 58.0,
+    hp_out: 20.0,
+    ..JAZZ
+};
+
 impl ReedParts {
     /// Ss2, the soprano saxophone, Jazz-rock: quick and bright.
     pub const SS2: ReedParts = ReedParts {
@@ -616,6 +641,12 @@ impl ReedParts {
         reed: &BASS_SAX,
         drones: None,
         vibrato: (14.0, 4.3, 0.4),
+    };
+    /// Sx1, the sub-contrabass saxophone: the bass an octave down, darker and slower still, its vibrato slower.
+    pub const SX1: ReedParts = ReedParts {
+        reed: &SUB_SAX,
+        drones: None,
+        vibrato: (12.0, 3.8, 0.45),
     };
 }
 
@@ -3187,5 +3218,39 @@ mod tests {
             assert!(x < y - 2.0, "{m}: the bass {x:.1} dB over 1 kHz, the bari {y:.1}");
         }
         assert!(bx.vibrato.1 < bs.vibrato.1 && bx.reed.mp_f < bs.reed.mp_f);
+    }
+
+    /// The sub-contrabass sax (Sx1) under the bass: in tune from its lowest A flat (26 Hz) up at both rates, darker
+    /// than the bass on the notes they share, its vibrato slower, and its lowest note really there (the 26 Hz
+    /// fundamental is not filtered out).
+    #[test]
+    fn the_sub_contrabass_sax_sits_under_the_bass() {
+        let (sx, bx) = (ReedParts::SX1, ReedParts::BX1);
+        for m in [20.0, 24.0, 29.0, 35.0, 40.0, 46.0] {
+            for fs in [SRF, 44100.0] {
+                let x = sound(&sx, &held(m, 1.6, 0.7), 1.7, fs);
+                assert!(x.iter().all(|v| v.is_finite()), "{m} at {fs}");
+                let c = pitch(&x, hz_of(m), 0.7, 1.5, fs);
+                assert!(c.abs() < 12.0, "{m} at {fs}: {c:.1} cents");
+            }
+        }
+        for m in [34.0, 39.0, 44.0] {
+            let b = |p: &ReedParts| bright(&sound(p, &held(m, 0.8, 0.7), 0.9, SRF), 0.2, 0.7, 700.0, SRF);
+            let (x, y) = (b(&sx), b(&bx));
+            assert!(
+                x < y - 2.0,
+                "{m}: the sub-contrabass {x:.1} dB over 700 Hz, the bass {y:.1}"
+            );
+        }
+        assert!(sx.vibrato.1 < bx.vibrato.1 && sx.reed.mp_f < bx.reed.mp_f);
+        let x = sound(&sx, &held(20.0, 1.6, 0.8), 1.7, SRF);
+        let (f0, f4) = (
+            at_hz(&x, hz_of(20.0), 0.7, 1.5, SRF),
+            at_hz(&x, 4.0 * hz_of(20.0), 0.7, 1.5, SRF),
+        );
+        assert!(
+            f0 > f4 - 30.0,
+            "the 26 Hz fundamental {f0:.1} dB, its fourth overtone {f4:.1}"
+        );
     }
 }
