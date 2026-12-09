@@ -350,6 +350,44 @@ what was measured: `fight-rework-measurements.md`.
   checked again (`ballfight pairs --only NAME`). Weak attacks are not tuned through the starter rows.
 - Not built: GM10 (slip out of a corner); no pile-ups were measured.
 
+### The Tuba, the first reworked fighter (Dec 9)
+
+Design and the owner's picks: `2026-12-08-tuba-rework-design.md`. `latest_form("TUBA")` is 2, so a new fight in the
+app gets the reworked Tuba; a fight with `forms = [1, n]`, or without `rework`, is the Tuba it always was.
+
+- **The engine** is `bf-sim/src/brain/tuba.rs` (tests in `brain/tuba/tests.rs`): the bouncer and heavyweight, the
+  two-beat breath with its 40 degree cone, the gust, the rampage (OOMPAH), the brass pen (BRASS WALL) and the belly
+  flop (SUBSONIC). It takes the swallow's beat and step (`schedule.rs`), the three abilities (`abilities/mod.rs`,
+  `tuba::fire`) and the footwork (`starter.rs`, `tuba::want`) only when `tuba::on` says so. Its damage numbers are
+  its own constants at the top of the file, not the roster's (the roster's are form 1's).
+- **The big impact** of a spit (`hit` of kind `cannon`) lands on the rope the enemy is thrown at. With no room for a
+  ball between the Tuba and that rope, `spit` writes the `rope` event and the hit at once and sends the enemy off
+  that rope past the Tuba; the far rope is then an ordinary bounce. (Before, the heavy-hit knock "away from the
+  attacker" flipped a rope-hugging enemy across the ring and the impact landed on the far rope.)
+- **The picture** is `bf-content/src/fighters/tuba/form2.rs` (balls and floor) and `form2_ink.rs` (what stands in
+  the ring, the crisp marks), bold look only, every hook behind `TubaLook::form2` (read from the recording's
+  `rework` and `forms` rules). **The sound** is `TubaSound::form2` in `sound.rs`, behind the same test.
+- **Balance (ground rule 9).** `ballfight pairs --only TUBA --dmg 0.45`: it wins 63% of its fights against the other
+  45 (the starter Tuba won 51%, the classic one 26%), with the try-out damage numbers times 0.85. Against the six
+  rivals of its page (Trumpet, Violin, Piccolo, Bass Drum, Clarinet, Harp) that is 22 of 120: those six are hard
+  match-ups for it, and tuning to half against them put it at 81% roster-wide.
+- **Tools now fight a fighter in its newest form**: `ballfight pairs` (both corners) and `ballfight lab` (see below).
+
+### The try-out workbench (for the next fighters' pages)
+
+A fighter's ideas are built as real fights before the owner picks. What is shared and stays:
+
+- The pair rule `lab = ["EA1", "@low:12"]` (`Rules::lab`, hidden in the app's rule list). Pick codes are read by
+  the fighter's own try-out code with `brain::lab::has(fight, "EA1")`; stage directions are the workbench's own
+  (`brain::lab::stage`, called on every beat): `@low:N`, `@1:N` and `@2:N` fire a special move on beat N for any
+  fighter in form 2 or later but the dummy.
+- A try-out fights in the form **after** the fighter's newest merged one (`forms = [2, 1]` for a fighter still on
+  its starter), so no merged form changes. `ballfight lab LEFT RIGHT --lab CODES` does that by itself and prints
+  what happened; `ballfight events FIGHT.toml --show kinds` prints a fight's events with their video times;
+  `clips.py` takes `"lab"` in a job.
+- When the picks are in: the picked try-outs become the fighter's own brain file and look files, and its try-out
+  code, codes and unpicked looks are deleted (the Tuba's were, Dec 9).
+
 ## The bold effects (attack upgrades, Nov 24)
 
 The owner picked upgraded attack visuals from a review page of all 42 fighters: twelve shared upgrades (hits in

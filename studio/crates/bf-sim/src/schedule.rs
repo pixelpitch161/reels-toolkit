@@ -464,6 +464,8 @@ impl Schedule {
                 }
                 // 5936 to 5937
                 fight.socket("beat.swallow");
+                // the rework's workbench: a stage direction of a fighter's page fires a special on its beat
+                crate::brain::lab::stage(fight, k, self.kb);
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
                 } else if swallow::is(fight, k) {

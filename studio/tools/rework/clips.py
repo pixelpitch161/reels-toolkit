@@ -11,8 +11,9 @@ Each job in jobs.json is one clip:
      "rework": true,                       false: today's fight (no ground rules); default true
      "forms": [2, 1],                      each fighter's form (1 the starter brain, 2+ its reworks; the dummy's
                                            forms 1 to 6 are its behaviours); default [1, 1]
-     "lab": ["TA1", "@low:12"],            a reworked fighter's try-outs by pick code (they need its form 2);
-                                           "@low:12" fires its low-HP special on beat 12 ("@1", "@2": the unlocks)
+     "lab": ["EA1", "@low:12"],            a fighter's try-outs by pick code (they need the form after its newest
+                                           merged one); "@low:12" fires its low-HP special on beat 12 ("@1", "@2":
+                                           the unlocks) for a fighter in form 2 or later
      "handicap": [1.0, 1.0], "dmg": 0.45,  optional (these are a pair's defaults: even corners, hits scaled so
                                            the fight lasts about as long as a balanced one)
      "t0": 12.0, "t1": 18.0,               seconds of the video

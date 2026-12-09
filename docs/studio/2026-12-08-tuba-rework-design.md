@@ -71,3 +71,11 @@ No install. No other fighter changes. The Euphonium's pages go on in parallel.
 - The numbers are the ones in the clips you watched; only damage moves in the re-balance.
 - The carried-over fix for the stray "forms" and "rework" lines in a new fight's rule list goes in with this
   build.
+
+## As built (Dec 9)
+
+Built as designed (`bf-sim/src/brain/tuba.rs`, `bf-content/src/fighters/tuba/form2.rs` and `form2_ink.rs`,
+`TubaSound::form2`). One call on the re-balance: "near half against those six" and ground rule 9 ("wins between 35%
+and 65% against the other 45") could not both hold. With the try-out damage numbers times 1.15 the Tuba won half
+against the six rivals (60 of 120) but 81% of its fights against the whole roster. The build follows the ground
+rule: damage times 0.85, 63% against the roster, 22 of 120 against the six (20 of them against the Bass Drum).

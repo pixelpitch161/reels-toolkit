@@ -1,5 +1,6 @@
-//! `ballfight lab`: fights one fighter with its rework try-outs switched on (the pair rule `lab`) and prints
-//! what happened: the events and the hits by kind. A dev tool of the fighter rework pages.
+//! `ballfight lab`: fights one fighter as it ships, or with its rework try-outs switched on (the pair rule `lab`,
+//! `bf_sim::brain::lab`), and prints what happened: the events and the hits by kind. A dev tool of the fighter
+//! rework pages.
 
 use std::collections::BTreeMap;
 
@@ -15,12 +16,13 @@ pub struct Args {
     pub left: String,
     /// Its opponent.
     pub right: String,
-    /// The try-outs to switch on, comma separated (`TA1,TS1`); none: the fighter as it is today under the rework.
+    /// The try-outs to switch on, comma separated (`EA1,ES1`): the fighter then fights in the form after its
+    /// newest merged one. None, or only stage directions (`@low:12`): the fighter as it ships.
     #[arg(long, default_value = "")]
     pub lab: String,
-    /// The opponent's form (the dummy's behaviours are its forms 1 to 6).
-    #[arg(long, default_value_t = 1)]
-    pub form: i64,
+    /// The opponent's form (the dummy's behaviours are its forms 1 to 6); its newest when left out.
+    #[arg(long)]
+    pub form: Option<i64>,
     /// How many fights.
     #[arg(long, default_value_t = 12)]
     pub seeds: u64,
@@ -43,6 +45,12 @@ pub fn run(a: &Args, _ctx: &Ctx) -> Done {
     };
     let (left, right) = (find(&a.left)?, find(&a.right)?);
     let codes: Vec<String> = a.lab.split(',').filter(|c| !c.is_empty()).map(str::to_string).collect();
+    let latest = |name: &str| bf_sim::brain::starter::latest_form(name);
+    let trying = codes.iter().any(|c| !c.starts_with('@'));
+    let forms = [
+        latest(&left.name) + i64::from(trying),
+        a.form.unwrap_or_else(|| latest(&right.name)),
+    ];
     let mut events: BTreeMap<String, usize> = BTreeMap::new();
     let mut hits: BTreeMap<String, (usize, f64)> = BTreeMap::new();
     let (mut wins, mut kos, mut secs, mut taken) = (0, 0, 0.0, 0.0);
@@ -53,7 +61,7 @@ pub fn run(a: &Args, _ctx: &Ctx) -> Done {
             .apply(&bf_content::pair_rules(&left.name, &right.name))
             .map_err(|e| Fail(e.to_string()))?;
         rules.rework = Some(1);
-        rules.forms = Some([if codes.is_empty() { 1 } else { 2 }, a.form]);
+        rules.forms = Some(forms);
         rules.lab.clone_from(&codes);
         let t_max = rules.t_max;
         let t_fight = rules.t_fight;
@@ -98,11 +106,12 @@ pub fn run(a: &Args, _ctx: &Ctx) -> Done {
     let n = a.seeds as f64;
     let total: f64 = hits.values().map(|h| h.1).sum();
     say(&format!(
-        "{} [{}] v {} (form {}): {} fights, {:.0} s each, K.O.s {}, wins {}; damage dealt {:.0} a fight, taken {:.0}",
+        "{} [{}] (form {}) v {} (form {}): {} fights, {:.0} s each, K.O.s {}, wins {}; damage dealt {:.0} a fight, taken {:.0}",
         left.name,
         a.lab,
+        forms[0],
         right.name,
-        a.form,
+        forms[1],
         a.seeds,
         secs / n,
         kos,
