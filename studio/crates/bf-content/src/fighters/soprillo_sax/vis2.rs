@@ -1405,9 +1405,18 @@ fn speck(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                         alpha = 1.0;
                     }
                     let lit = if collapse.is_some() { WHITE } else { col };
-                    glow(img, a, b, 15.0, col, 0.75 * alpha);
-                    px::line(img, a, b, 4.0, lit, alpha);
-                    px::line(img, a, b, 1.6, WHITE, alpha);
+                    // dozens of lines: only the newest glow, so the web keeps its colours
+                    // instead of piling up to white
+                    let (fresh, core) = if collapse.is_some() {
+                        (if n > 12 { 12.0 / n as f64 } else { 1.0 }, 1.0)
+                    } else {
+                        ((1.0 - old / 7.0).max(0.0), (1.0 - old / 10.0).max(0.0))
+                    };
+                    glow(img, a, b, 15.0, col, (0.07 + 0.68 * fresh) * alpha);
+                    px::line(img, a, b, 2.4 + 1.6 * fresh.max(core), lit, alpha);
+                    if core > 0.0 {
+                        px::line(img, a, b, 1.6, WHITE, alpha * core);
+                    }
                 }
                 if collapse.is_none() {
                     // the ropes it turned on
