@@ -89,8 +89,8 @@ pub struct Lab {
     /// Fire at will: until when.
     drill: f64,
     order: Option<Order>,
-    /// The switch: when the two change places.
-    switch: Option<f64>,
+    /// The switch: when the two change places, and the mark the enemy is put on.
+    switch: Option<(f64, V2)>,
     /// The mirror: until when, and when it last answered.
     mirror: f64,
     t_answer: f64,
@@ -258,7 +258,12 @@ pub fn tick(f: &mut Fight, k: usize, k16: i64) {
         }
         return;
     }
+    let shell = ["EA1", "EA2", "EA3", "EA4"].iter().any(|c| has(f, c));
     if k16 % 8 != 0 || f.brain.euph[k].switch.is_some() {
+        if !shell && f.brain.euph[k].switch.is_none() {
+            // today's mortar, as it is (it fires on every beat under a speed-up)
+            mortar::tick(f, k, k16);
+        }
         return;
     }
     let foe = f.balls[o].p;
@@ -336,7 +341,7 @@ pub fn tick(f: &mut Fight, k: usize, k16: i64) {
         };
         lob(f, k, first);
     } else {
-        mortar::mortar_fire(f, k, None, None);
+        mortar::tick(f, k, k16);
         return;
     }
     f.ev(
@@ -543,15 +548,16 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         }
     }
     // ---- the switch
-    if let Some(at) = lab.switch
+    if let Some((at, mark)) = lab.switch
         && t >= at
     {
         lab.switch = None;
         if !f.balls[o].held {
-            let (p, q) = (f.balls[k].p, f.balls[o].p);
+            // the enemy stands on the mark now, whatever has shoved the Euphonium off it since
+            let q = f.balls[o].p;
             f.balls[k].p = q;
-            f.balls[o].p = p;
-            f.ev("switch", k as i64, vec![fv(p[0]), fv(p[1]), fv(q[0]), fv(q[1])]);
+            f.balls[o].p = mark;
+            f.ev("switch", k as i64, vec![fv(mark[0]), fv(mark[1]), fv(q[0]), fv(q[1])]);
         }
     }
     // ---- the marks that chase the enemy, and the dangers it can read by now
@@ -687,6 +693,9 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
         }
         AbilityKind::Copy => {
             if has(f, "EI1") {
+                if f.brain.euph[k].switch.is_some() {
+                    return true;
+                }
                 // a big shell on its own feet, and the two change places just before it lands
                 let own = Shot {
                     style: 1,
@@ -701,7 +710,7 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
                     k as i64,
                     vec![Value::Int(1), Value::Int(f.next_salvo - 1), fv(me[0]), fv(me[1])],
                 );
-                f.brain.euph[k].switch = Some(t + 2.5 * beat);
+                f.brain.euph[k].switch = Some((t + 2.5 * beat, me));
                 f.ev("switch_call", k as i64, vec![fv(2.5 * beat), fv(me[0]), fv(me[1])]);
             } else if has(f, "EI2") {
                 f.brain.euph[k].mirror = t + 8.0 * beat;

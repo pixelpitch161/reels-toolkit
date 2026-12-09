@@ -355,7 +355,7 @@ impl EuphoniumLook {
         }
         let c = bold::at(cam, x, z, y);
         let rp = (0.17 * bold::px_per_unit(cam, x, z, y)).max(3.2) * self.slug_size(sh.salvo);
-        if !self.of_barrage(sh) {
+        if !self.of_barrage(sh) && self.slug_size(sh.salvo) < 2.0 {
             for (n, dt) in [0.07, 0.14].into_iter().enumerate() {
                 let q = shell_pos(sh, t - dt);
                 if q.3 > 0.0 {

@@ -690,7 +690,11 @@ impl EuphoniumSound {
                     // fire at will: a scale climbing a step a beat over a rolling drum
                     let secs = event_number(H, e, 3)?;
                     let n = (secs / beat).round() as i32;
-                    for (i, d) in [0, 2, 4, 5, 7, 9, 11, 12].into_iter().enumerate().take(n.max(0) as usize) {
+                    for (i, d) in [0, 2, 4, 5, 7, 9, 11, 12]
+                        .into_iter()
+                        .enumerate()
+                        .take(n.max(0) as usize)
+                    {
                         let at = tq + i as f64 * beat;
                         note(mix, topf - 12.0 + f64::from(d), 0.45 * beat, 0.95, at, 0.34)?;
                         for j in 0..4 {
@@ -774,7 +778,13 @@ impl EuphoniumSound {
                     // a drum roll under the whole barrage
                     for i in 0..18 {
                         let at = tq + f64::from(i) * beat / 4.0;
-                        mix.place("drums", &Sig::Mono(synth::snare(0.05)), at, 0.05 + 0.004 * f64::from(i), 0.0);
+                        mix.place(
+                            "drums",
+                            &Sig::Mono(synth::snare(0.05)),
+                            at,
+                            0.05 + 0.004 * f64::from(i),
+                            0.0,
+                        );
                     }
                 }
                 "roll_shell" | "ring_shell" => {

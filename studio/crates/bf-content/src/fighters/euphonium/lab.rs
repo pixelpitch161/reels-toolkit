@@ -297,7 +297,16 @@ impl EuphoniumLook {
                 }
                 "band_hit" if age < 0.3 => {
                     let at = bold::at(cam, e.f(3), e.f(4), 0.5);
-                    px::ink_star(img, at, 10.0 + 40.0 * age, 5.0, 8, e.t * 7.0, bold::WHITE, 1.0 - age / 0.3);
+                    px::ink_star(
+                        img,
+                        at,
+                        10.0 + 40.0 * age,
+                        5.0,
+                        8,
+                        e.t * 7.0,
+                        bold::WHITE,
+                        1.0 - age / 0.3,
+                    );
                     px::chips(img, at, age, 0.3, 6, 24.0, (e.t * 1000.0) as u64, BRASS);
                 }
                 "order" => {
@@ -309,11 +318,7 @@ impl EuphoniumLook {
                         let top = bold::at(cam, to[0], to[1], 1.3 * bold::ease_out(age / 0.15));
                         px::ink_line(img, foot, top, 2.5, DARK, 1.0);
                         let wave = 2.0 * dmath::sin(t * 14.0);
-                        let flag = [
-                            top,
-                            (top.0 + 15.0, top.1 + 5.0 + wave),
-                            (top.0, top.1 + 11.0),
-                        ];
+                        let flag = [top, (top.0 + 15.0, top.1 + 5.0 + wave), (top.0, top.1 + 11.0)];
                         px::ink_poly(img, &flag, col, 1.0);
                         if let Some(d) = foe {
                             chevrons(img, p, d, t, gold, 1.3);
@@ -400,7 +405,14 @@ impl EuphoniumLook {
                 "mirror_back" if age < 0.22 => {
                     if let Some(d) = me {
                         let u = age / 0.22;
-                        px::ink_ring(img, d.s, d.rp * (1.5 + 1.2 * u), 3.0 * (1.0 - u) + 0.5, bold::WHITE, 1.0 - u);
+                        px::ink_ring(
+                            img,
+                            d.s,
+                            d.rp * (1.5 + 1.2 * u),
+                            3.0 * (1.0 - u) + 0.5,
+                            bold::WHITE,
+                            1.0 - u,
+                        );
                     }
                 }
                 "drill" => {
@@ -422,7 +434,13 @@ impl EuphoniumLook {
                         let c0 = if locked { RED } else { gold };
                         px::ink_polyline(img, &world_ring(cam, sh.x1, sh.z1, 0.02, rad), 3.0, c0, 1.0);
                         let close = rad * (2.2 - 1.2 * bold::ease_in(s));
-                        px::polyline(img, &world_ring(cam, sh.x1, sh.z1, 0.02, close), 2.0, bold::WHITE, 0.4 + 0.6 * s);
+                        px::polyline(
+                            img,
+                            &world_ring(cam, sh.x1, sh.z1, 0.02, close),
+                            2.0,
+                            bold::WHITE,
+                            0.4 + 0.6 * s,
+                        );
                         for i in 0..8 {
                             let a = f64::from(i) * TAU / 8.0 + if locked { 0.0 } else { t * 2.0 };
                             let (ca, sa) = (dmath::cos(a), dmath::sin(a));
