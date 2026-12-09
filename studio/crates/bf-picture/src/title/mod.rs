@@ -122,6 +122,9 @@ pub struct TitleCard {
     /// The bold card's parts, once the card has been made bold ([`TitleCard::into_bold`]); `None` is the classic
     /// card, the port of `title.py`.
     bold: Option<Box<bold::Bold>>,
+    /// The opening's hooks on the bold card ([`TitleCard::with_opening`]): the blocks, the requester's bubble,
+    /// and with `together` the order of the slams.
+    opening: Option<Box<crate::bold::opening::OpeningFx>>,
 }
 
 /// `_ease_in(u)`.
@@ -386,10 +389,25 @@ impl TitleCard {
             sprites: [s0, s1],
             crack: fx::crack_pts(),
             bold: None,
+            opening: None,
         })
     }
 
     /// `WORDS`: where the three words rest, in the order they slam in.
+    /// This card with the opening's hooks `fx` (the intro card hooks, 2026-12-09). With `together` the slams
+    /// change order on the card's own timeline: the left name on beat 1, the right name a tenth of a second
+    /// after it, VS on beat 3 (beat 2 is the blocks'); every slam's light, dust, crack, ball and jolt follows.
+    /// The hooks are drawn only on the bold card: call this before [`TitleCard::into_bold`].
+    #[must_use]
+    pub fn with_opening(mut self, fx: crate::bold::opening::OpeningFx) -> TitleCard {
+        if fx.together() {
+            let beat = self.grid.beat;
+            self.grid.title = [0.0, 2.0 * beat, 3.0 / 30.0];
+        }
+        self.opening = Some(Box::new(fx));
+        self
+    }
+
     pub fn words(&self) -> &[Word; 3] {
         &self.layout.words
     }

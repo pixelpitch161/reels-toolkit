@@ -1347,3 +1347,76 @@ fn hit_fx_is_on_by_default_and_needs_bold() {
     let e = FightFile::parse(&text.replace("hit_fx = false", "hit_fx = 2")).expect_err("not a bool");
     assert!(e.to_string().contains("picture.hit_fx"), "{e}");
 }
+
+// ---------------------------------------------------------------- the opening's hooks (2026-12-09)
+/// The episode with the bold effects and `extra` lines in its `[picture]` table.
+fn with_picture(extra: &str) -> String {
+    with("[picture]\n", &format!("[picture]\neffects = \"bold\"\n{extra}"))
+}
+
+const OPENING_ALL: &str = "opening = [\"together\", \"question\"]\nrequested_by = [\"@bandkid_22\", \"@tbone.tina\"]\n\
+    request_comment = \"flute vs trombone!!\"\nrequest_pick = \"TROMBONE\"\nrequest_count = 7\n\
+    teams = [\"WOODWINDS\", \"BRASS\"]\nrecords = [[4, 4], [7, 2]]\n";
+
+#[test]
+fn the_opening_keys_round_trip() {
+    let ff = FightFile::parse(&with_picture(OPENING_ALL)).unwrap();
+    let o = ff.opening().expect("a bold fight with the key has an opening");
+    assert!(o.together && o.question);
+    assert_eq!(o.requested_by, strings(&["@bandkid_22", "@tbone.tina"]));
+    assert_eq!(o.comment, "flute vs trombone!!");
+    assert_eq!(o.pick.as_deref(), Some("TROMBONE"));
+    assert_eq!(o.pick_side(&ff.fighters), Some(1));
+    assert_eq!(o.count, 7);
+    assert_eq!(o.teams, Some(["WOODWINDS".to_string(), "BRASS".to_string()]));
+    assert_eq!(o.records, Some([[4, 4], [7, 2]]));
+    let again = FightFile::parse(&ff.to_toml()).unwrap();
+    assert_eq!(again, ff);
+    // an empty list is still an opening: the marker of a fight made with the hooks
+    let bare = FightFile::parse(&with_picture("opening = []\n")).unwrap();
+    assert_eq!(bare.opening(), Some(&Opening::default()));
+    assert_eq!(FightFile::parse(&bare.to_toml()).unwrap(), bare);
+}
+
+#[test]
+fn a_file_without_opening_writes_no_new_key() {
+    let text = episode().to_toml();
+    for key in ["opening", "requested_by", "request_", "teams", "records"] {
+        assert!(!text.contains(key), "{key} in a file without the hooks");
+    }
+    assert_eq!(episode().opening(), None);
+}
+
+#[test]
+fn request_keys_need_opening() {
+    let e = parse_err(&with_picture("requested_by = [\"@a\"]\n"));
+    assert!(
+        e.contains("picture.requested_by") && e.contains("picture.opening"),
+        "{e}"
+    );
+    let e = parse_err(&with_picture("records = [[1, 2], [3, 4]]\n"));
+    assert!(e.contains("picture.records"), "{e}");
+}
+
+#[test]
+fn an_unknown_opening_word_is_refused() {
+    let e = parse_err(&with_picture("opening = [\"pips\"]\n"));
+    assert!(e.contains("picture.opening") && e.contains("pips"), "{e}");
+    let e = parse_err(&with_picture("opening = []\nrecords = [[1, 2]]\n"));
+    assert!(e.contains("picture.records"), "{e}");
+    let e = parse_err(&with_picture("opening = []\nrecords = [[1, -2], [0, 0]]\n"));
+    assert!(e.contains("picture.records"), "{e}");
+}
+
+#[test]
+fn a_pick_must_be_a_fighter() {
+    let e = parse_err(&with_picture("opening = []\nrequest_pick = \"TUBA\"\n"));
+    assert!(e.contains("picture.request_pick") && e.contains("TUBA"), "{e}");
+}
+
+#[test]
+fn opening_is_none_without_bold() {
+    let ff = FightFile::parse(&with("[picture]\n", "[picture]\nopening = [\"together\"]\n")).unwrap();
+    assert!(ff.picture.opening.is_some());
+    assert_eq!(ff.opening(), None, "the hooks ride the bold effects");
+}

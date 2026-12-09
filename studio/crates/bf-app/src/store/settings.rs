@@ -26,6 +26,9 @@ struct SettingsFile<'a> {
     search_stop: &'a str,
     frame_rate: &'a str,
     rematch_text: bool,
+    intro_together: bool,
+    intro_question: bool,
+    intro_records: bool,
 }
 
 /// The settings a first run starts with: videos go in `<Videos>/BALLFIGHT` (else `<home>/Videos/BALLFIGHT`), and
@@ -38,6 +41,7 @@ pub fn default_settings(cores: usize) -> Settings {
         search_stop: crate::model::SearchStop::Fits1000,
         frame_rate: FrameRate::Fps30,
         rematch_text: true,
+        intro: Default::default(),
     }
 }
 
@@ -112,6 +116,13 @@ fn parse(bytes: &[u8], cores: usize) -> Read {
         .unwrap_or_default();
     // Not a required key either (from 1.18): a file without it, or with a value that is not true or false, is on.
     let rematch_text = table.get("rematch_text").and_then(toml::Value::as_bool).unwrap_or(true);
+    // Not required keys either (from 1.19): each is on unless the file says false.
+    let flag = |key: &str| table.get(key).and_then(toml::Value::as_bool).unwrap_or(true);
+    let intro = crate::model::IntroCard {
+        together: flag("intro_together"),
+        question: flag("intro_question"),
+        records: flag("intro_records"),
+    };
     Read::Good(Settings {
         output_folder,
         workers,
@@ -119,6 +130,7 @@ fn parse(bytes: &[u8], cores: usize) -> Read {
         search_stop,
         frame_rate,
         rematch_text,
+        intro,
     })
 }
 
@@ -194,6 +206,9 @@ pub fn save_settings(path: &Path, s: &Settings) -> io::Result<()> {
         search_stop: s.search_stop.name(),
         frame_rate: s.frame_rate.name(),
         rematch_text: s.rematch_text,
+        intro_together: s.intro.together,
+        intro_question: s.intro.question,
+        intro_records: s.intro.records,
     };
     let text = toml::to_string(&file).map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
     write_atomic(path, text.as_bytes())
@@ -214,6 +229,7 @@ mod tests {
             search_stop: crate::model::SearchStop::Fits1000,
             frame_rate: crate::model::FrameRate::Fps30,
             rematch_text: true,
+            intro: Default::default(),
         }
     }
 
@@ -247,6 +263,31 @@ mod tests {
     }
 
     #[test]
+    fn the_intro_switches_are_kept_and_are_on_when_the_file_has_none() {
+        let root = TempRoot::new("the_intro_switches_are_kept");
+        let path = root.paths().settings();
+        let mut s = mine();
+        s.intro = crate::model::IntroCard {
+            together: false,
+            question: true,
+            records: false,
+        };
+        save_settings(&path, &s).unwrap();
+        assert_eq!(load_settings(&path, 8), (s.clone(), None));
+        // a file written before the switches has none of the keys: all on
+        let text = fs::read_to_string(&path).unwrap();
+        let older: String = text
+            .lines()
+            .filter(|line| !line.starts_with("intro_"))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        assert_ne!(older, text);
+        fs::write(&path, older).unwrap();
+        s.intro = crate::model::IntroCard::default();
+        assert_eq!(load_settings(&path, 8), (s, None));
+    }
+
+    #[test]
     fn a_missing_file_gives_defaults_and_no_notice() {
         let root = TempRoot::new("a_missing_file_gives_defaults_and_no_notice");
         let path = root.paths().settings();
@@ -265,6 +306,7 @@ mod tests {
             search_stop: crate::model::SearchStop::Fits1000,
             frame_rate: crate::model::FrameRate::Fps30,
             rematch_text: true,
+            intro: Default::default(),
         };
         save_settings(&path, &gone).unwrap();
         assert_eq!(load_settings(&path, 8), (gone.clone(), None));
@@ -680,6 +722,7 @@ mod tests {
                         search_stop: crate::model::SearchStop::Fits1000,
                         frame_rate: crate::model::FrameRate::Fps30,
                         rematch_text: true,
+                        intro: Default::default(),
                     },
                     None
                 ),
@@ -708,6 +751,7 @@ mod tests {
                     search_stop: crate::model::SearchStop::Fits1000,
                     frame_rate: crate::model::FrameRate::Fps30,
                     rematch_text: true,
+                    intro: Default::default(),
                 },
                 None
             )
@@ -764,6 +808,7 @@ mod tests {
                 search_stop: choice,
                 frame_rate: crate::model::FrameRate::Fps30,
                 rematch_text: true,
+                intro: Default::default(),
                 ..default_settings(8)
             };
             save_settings(&path, &s).unwrap();

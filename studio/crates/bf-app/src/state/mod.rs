@@ -428,6 +428,14 @@ pub enum Action {
         side: usize,
         keep: bool,
     },
+    /// The Match-up screen's "Request" row: who asked for this fight (handles as typed).
+    SetRequestBy(String),
+    /// The requester's comment, shown in the bubble on the intro card.
+    SetRequestComment(String),
+    /// The fighter (0 or 1) the requester said would win, or nobody.
+    SetRequestPick(Option<usize>),
+    /// How many people asked for this fight, or not known.
+    SetRequestCount(Option<u32>),
     SetCaptionTab(Platform),
     SetCaption {
         platform: Platform,
@@ -450,6 +458,8 @@ pub enum Action {
     SetFrameRate(crate::model::FrameRate),
     /// Settings' "Rematch intro": REMATCH in place of VS on a rematch's card, for the next video that starts.
     SetRematchText(bool),
+    /// Settings' "Intro card" switches, for the next video that starts.
+    SetIntroCard(crate::model::IntroCard),
     /// Settings' "Stop the search at": saved, and the engine told for the next search.
     SetSearchStop(SearchStop),
     /// A request for the upkeep seam ("Look again", "Build version {v}", "Restart now", "Remove the app", ...),
@@ -710,6 +720,25 @@ impl AppState {
             Action::SetBackingHits(on) => self.set_backing_hits(on),
             Action::RerollMusic => self.reroll_music(),
             Action::SetPinned { side, keep } => self.set_pinned(side, keep),
+            // The request changes no fight and no sound, only words on the opening: nothing is searched or
+            // balanced again. The preview card shows the requester's bubble, so the card is drawn again.
+            Action::SetRequestBy(text) if text != self.vm.draft.request.by => {
+                self.vm.draft.request.by = text;
+                self.redraw_card(&mut fx);
+            }
+            Action::SetRequestComment(text) if text != self.vm.draft.request.comment => {
+                self.vm.draft.request.comment = text;
+                self.redraw_card(&mut fx);
+            }
+            Action::SetRequestBy(_) | Action::SetRequestComment(_) => {}
+            Action::SetRequestPick(side) => {
+                let side = side.filter(|side| *side < 2);
+                if side != self.vm.draft.request.pick {
+                    self.vm.draft.request.pick = side;
+                    self.redraw_card(&mut fx);
+                }
+            }
+            Action::SetRequestCount(count) => self.vm.draft.request.count = count.filter(|n| *n > 0),
             Action::SetCaptionTab(platform) => self.vm.caption_tab = platform,
             Action::SetCaption { platform, text } => self.set_caption(platform, text),
             Action::Transport(a) => fx.push(Effect::Player(PlayerCmd::Transport(a))),
@@ -727,6 +756,7 @@ impl AppState {
             a @ (Action::SetEncode(_) | Action::SetFrameRate(_) | Action::SetRematchText(_)) => {
                 self.queue_action(a, &mut fx)
             }
+            a @ Action::SetIntroCard(_) => self.queue_action(a, &mut fx),
             a @ Action::SetSearchStop(_) => self.queue_action(a, &mut fx),
             // Updates, the guide and removal (`upkeep.rs`).
             Action::Upkeep(r) => self.upkeep_request(r),
@@ -871,6 +901,7 @@ fn empty_draft() -> Draft {
             shorts: String::new(),
         },
         captions_edited: false,
+        request: Default::default(),
         arrangement: None,
         melody_style: None,
         band_level: None,

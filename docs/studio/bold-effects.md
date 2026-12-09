@@ -58,7 +58,7 @@ All in `bf-picture/src/bold/shared.rs`, automatic when bold:
 
 | Code | What happens by itself |
 | --- | --- |
-| S4 | Every `hit` event pops in one of three sizes by its damage (tap under 1.6, heavy from 6): star, ring and chips, and a heavy hit shakes the camera and squashes the victim. Change a hit's size or silence it with `Look::bold_hit_size` (return `None` for no pop, for example for a tick of a long grind). |
+| S4 | Every `hit` event pops in one of three sizes: star, ring and chips, and a heavy hit shakes the camera and squashes the victim. The size comes from the fight's own scale (`bf_picture::bold::hits::Scale`, since 2026-12-09): the fight's biggest few blows are heavy, at most one every 2.5 s. `Look::bold_hit_size` can call a kind of hit heavy (it then stands for heavy when no bigger blow is within 2.5 s), keep it smaller, or silence it (return `None` for no pop, for example for a tick of a long grind). It can no longer make every hit of a kind heavy. |
 | S6 | While a fighter is hasted (the run's `HA` array): afterimages, a circling note and a draining ring. |
 | S7 | A low-HP move: the ring dims round its fighter and the move's name shows big on its banner. |
 | S8 | Floor marks (`fx.mk`) live at most two beats and only the newest six show. |
@@ -67,7 +67,7 @@ All in `bf-picture/src/bold/shared.rs`, automatic when bold:
 | S11 | A level-up: gold ring and up-arrow on the ball. |
 | S12 | Slow (the ball's `st.slow`) is marked by itself. Stun, Pin, Silence and Sour are reported by the look that causes them, through `Look::bold_status` (who, kind, share of time left); the ring draws the marks. |
 | N4 | The special-move names on side ribbons. |
-| Hits | The hit effects (`bf_picture::bold::hits`, picks D1 D2 D8 D9 I2 B2 A1 K2 of 2026-12-05): every hit's damage pops off the ball that was hit, fast hits by one fighter add up into one number with `N HITS`, a hit of 3 times the hitter's median and 4 HP or more shows CRIT!, and the finishing hit's number slams in big and red while the loser's HP bar breaks up. A thin HP ring round each ball loses a torn piece on each hit, the hit ball flashes white (at most once a tenth of a second), a heavy hit sets off camera flashes in the crowd and cracks the bar, and the hit side of the HUD jolts. All of it reads the `hit` events, so a look needs nothing; a hit `bold_hit_size` silences also gets no flash or jolt (it still shows its number). `picture.hit_fx = false` in a fight file turns all of it off for that fight. |
+| Hits | The hit effects (`bf_picture::bold::hits`, picks D1 D2 D8 D9 I2 B2 A1 K2 of 2026-12-05): every hit's damage pops off the ball that was hit, fast hits by one fighter add up into one number with `N HITS`, a hit of 3 times the hitter's median and 4 HP or more shows CRIT!, and the finishing hit's number slams in big and red while the loser's HP bar breaks up. A thin HP ring round each ball loses a torn piece on each hit, the hit ball flashes white (at most once a tenth of a second), a heavy hit sets off camera flashes in the crowd and cracks the bar, and the hit side of the HUD jolts. All of it reads the `hit` events, so a look needs nothing; a hit `bold_hit_size` silences also gets no flash or jolt (it still shows its number). Round 3 (picks HF1 HF2 HF3 HC2 HN2 HN3 HR1 HA1 HA2 HK1 HK2 HX1 HX2 of 2026-12-09) put all of it on the one scale above, gave the numbers an edge in the hitter's colour, named rope slams, dodges and blocks, made the ring bolder, and added the K.O. combo number, the ring burst, the rope shake and the crowd's K.O. storm. `picture.hit_fx = false` in a fight file turns all of it off for that fight. |
 | VS card | The bold VS card (`bf_picture::title::bold`, picks C1 X1 X3 X5 X6 of 2026-12-03): see below. |
 
 ### The bold VS card
@@ -89,6 +89,33 @@ bar 1. At the end of the video the shards fly back together, so the loop still r
   beat 4.
 - It is judged by eye, not by reference frames. The unit tests (`title/bold/tests.rs`) pin its timeline, that
   the same fight file gives the same frames, and that unbroken shards are the picture exactly.
+
+### The opening's hooks
+
+A bold fight whose fight file has `picture.opening` (2026-12-09; design
+`docs/studio/2026-12-09-intro-card-hooks-design.md`) opens with words that give a viewer a reason to stay. A
+fight file without the key is drawn and sounds exactly as before, frame for frame.
+
+- **On the card:** with `"together"` both names slam in on beat 1, one block per fighter (team, wins and
+  losses) slides in on beat 2, and VS lands on beat 3 (the sound follows, `bf-sound/src/score.rs`). A
+  requester's comment sits in a bubble between the names; VS lands on top of it and it stays (Aedan, 2026-12-09).
+- **In the countdown:** with `"question"`, WHO WINS? and the two answers (the teams, or the names when both
+  are in one section) stand above the ring, and a credit line changes on each count: who asked, who they
+  picked or the second handle, how many more asked.
+- **In the fight:** a fan at the front of the crowd holds the requester's handle up on a sign, both arms raised
+  (they wear their pick's colour), and after the K.O. a plate under the
+  winner's name says CALLED IT or NOT TODAY when they picked a winner. The end caption asks for the next
+  match-up in the comments.
+- The fight file carries all of it: `opening = ["together", "question"]`, `requested_by`, `request_comment`,
+  `request_pick`, `request_count`, `teams`, `records` under `[picture]` (`bf-core/src/fightfile`). The picture
+  only draws what the file says (`bf-picture/src/bold/opening.rs`, `OpeningFx`); it never looks anything up.
+- The app writes it (`bf-app/src/engine/convert.rs`): a fight started in the app has the opening, with what
+  the Match-up screen's "Request" row holds. A fight opened from its own file keeps its opening or its lack
+  of one, unless a requester is typed for it. When a card is drawn or a video starts, `apply_intro` lays
+  Settings' "Intro card" switches, each fighter's section as its team, and its record over the fights
+  ticked as uploaded (this fight not counted) over it. A series episode never gets one.
+- Lettering is the pixel font plus `@` and `_`; handles and comments are cleaned and cut to what fits
+  (`clean`, `fit`), so nothing a viewer typed can leave the safe area or fail a render.
 
 ## The toolkit for a fighter's own moves (`bf_picture::bold`)
 

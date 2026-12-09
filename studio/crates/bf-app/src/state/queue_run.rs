@@ -218,6 +218,15 @@ impl AppState {
                     fx.push(self.describe_fight());
                 }
             }
+            // A video already rendering keeps the opening it started with; the next one takes this.
+            Action::SetIntroCard(card) if card != self.vm.settings.intro => {
+                self.vm.settings.intro = card;
+                fx.push(Effect::SaveSettings(self.vm.settings.clone()));
+                // the preview card follows the switches
+                if self.can_ask() {
+                    fx.push(self.describe_fight());
+                }
+            }
             // A search already running keeps the stop it started with; the next one takes this.
             Action::SetSearchStop(stop) if stop != self.vm.settings.search_stop => {
                 self.vm.settings.search_stop = stop;
@@ -434,10 +443,15 @@ impl AppState {
         }
     }
 
-    /// The fight file a job renders: its own, with REMATCH in place of VS on the intro card when Settings'
-    /// "Rematch intro" is on, the fight is a rematch ([`History::is_rematch`]) and the file has no middle word of
-    /// its own. The word goes along the divider, as the Horn vs Trombone rematch had it; where it fits at no scale
-    /// between the two names the card keeps VS, so a video never fails for it.
+    /// The fight file a job renders: its own, with two things worked out now that it starts.
+    ///
+    /// The opening's parts, when the file has an opening (`convert::apply_intro`): Settings' "Intro card" switches,
+    /// the fighters' teams, and their records over the uploaded fights, this fight not counted.
+    ///
+    /// REMATCH in place of VS on the intro card when Settings' "Rematch intro" is on, the fight is a rematch
+    /// ([`History::is_rematch`]) and the file has no middle word of its own. The word goes along the divider, as
+    /// the Horn vs Trombone rematch had it; where it fits at no scale between the two names the card keeps VS, so
+    /// a video never fails for it.
     ///
     /// [`History::is_rematch`]: crate::model::history::History::is_rematch
     fn job_fight_toml(&self, spec: &crate::model::queue::JobSpec) -> String {
@@ -445,9 +459,6 @@ impl AppState {
         let Some(fighters) = &spec.fighters else {
             return own();
         };
-        if !self.vm.settings.rematch_text {
-            return own();
-        }
         let Ok(mut ff) = bf_core::fightfile::FightFile::parse(&spec.fight_toml) else {
             return own();
         };
@@ -456,18 +467,26 @@ impl AppState {
             theme: ff.music.theme.clone(),
             handicap: ff.handicap.clone(),
         };
-        if ff.picture.middle.is_some() || !self.vm.history.is_rematch(fighters, spec.seed, Some(&details)) {
-            return own();
+        let mut changed = false;
+        if ff.picture.opening.is_some() {
+            let plan = self.intro_plan(fighters, Some((spec.seed, &details)));
+            crate::engine::convert::apply_intro(&mut ff, &plan);
+            changed = true;
         }
-        ff.picture.middle = Some((REMATCH.to_string(), bf_core::fightfile::Middle::Divider));
-        let [a, b] = match ff.fighters.as_slice() {
-            [a, b] => [a, b],
-            _ => return own(),
-        };
-        if bf_picture::title::layout::Layout::new(a, b, &ff.picture).is_err() {
-            return own();
+        if self.vm.settings.rematch_text
+            && ff.picture.middle.is_none()
+            && self.vm.history.is_rematch(fighters, spec.seed, Some(&details))
+        {
+            let mut re = ff.clone();
+            re.picture.middle = Some((REMATCH.to_string(), bf_core::fightfile::Middle::Divider));
+            if let [a, b] = re.fighters.as_slice()
+                && bf_picture::title::layout::Layout::new(a, b, &re.picture).is_ok()
+            {
+                ff = re;
+                changed = true;
+            }
         }
-        ff.to_toml()
+        if changed { ff.to_toml() } else { own() }
     }
 
     /// A fight is asked to be opened, landing on `step`; it replaces any open still waiting (the last one wins).

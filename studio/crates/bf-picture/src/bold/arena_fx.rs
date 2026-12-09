@@ -2,7 +2,9 @@
 //! the growth idea page, design `docs/studio/2026-12-09-ring-reacts-design.md`). They draw with the bold hit
 //! effects ([`super::hits::HitFx::on`]: the bold effects and `picture.hit_fx` not false):
 //!
-//! - F13 the momentum bar: a thin tug-of-war bar over the HUD that leans toward whoever dealt more damage lately.
+//! - F13 the momentum bar: a thin tug-of-war bar over the HUD that leans toward whoever has more HP (the owner's
+//!   change of 2026-12-09: a lean on recent damage did not read to viewers; the HP lean shows lead changes and
+//!   comebacks).
 //! - F25 the ring reacts: on a shock (a heavy hit or a rope slam) the corner posts shake and the LED boards buckle,
 //!   the buckle running outward along the boards; the front rows duck while a ball is close to the ropes on their
 //!   side.
@@ -22,14 +24,13 @@ use crate::scene::{self, CORNERS};
 use crate::ui;
 use crate::ui::hud::Hud;
 
-/// Hits count toward the momentum for this many seconds, less as they age (F13).
-pub const MOMENTUM_S: f64 = 3.5;
-/// The bar's lean is the mean of this many seconds of momentum, so it slides instead of jumping.
-const SMOOTH_S: f64 = 0.33;
-/// HP each side counts as having dealt before any hit, so one tap does not swing the bar all the way.
-const EVEN: f64 = 1.0;
+/// The HP gap (engine HP, 100 a fighter; shown x10 in rework fights) at which the bar leans about three quarters of
+/// the way: small, so a few hits' lead already shows and the bar seldom sits in the middle (F13).
+const LEAN_HP: f64 = 6.0;
+/// The bar's lean is the mean of this many seconds of HP gap, so it slides instead of jumping.
+const SMOOTH_S: f64 = 0.3;
 /// The lean from which the leader's half of the bar lights up.
-const LEAD_LIT: f64 = 0.35;
+const LEAD_LIT: f64 = 0.25;
 /// How long a corner post shakes after a shock (F25).
 const POST_S: f64 = 0.45;
 /// How far a post shakes at most, in world units (a ball is 0.6 across its radius, about 20 px).
@@ -64,8 +65,6 @@ pub struct Shock {
 pub struct ArenaFx {
     /// Whether they are drawn (the bold hit effects are on).
     pub on: bool,
-    /// Every hit that did damage up to the K.O.: `(time, hitter, damage)`, in time order.
-    pub hits: Vec<(f64, usize, f64)>,
     /// The shocks, in time order.
     pub shocks: Vec<Shock>,
     /// When the bar shows (FIGHT! is off the balls) and when it goes (the K.O.).
@@ -76,17 +75,15 @@ pub struct ArenaFx {
     pub beat: f64,
 }
 
+/// F13: the bar's lean for an HP gap (left fighter's HP minus the right's), -1 to 1 (positive: toward the left).
+pub fn lean(gap: f64) -> f64 {
+    dmath::tanh(gap / LEAN_HP)
+}
+
 impl ArenaFx {
     /// From the recording, the shared bold effects and the bold hit effects (call after both).
     pub fn new(p: &PictureCtx) -> ArenaFx {
         let g = &p.show.grid;
-        let hits = p
-            .hit_fx
-            .hits
-            .iter()
-            .filter(|h| h.dmg > 0.0 && h.t <= p.t_ko + 1e-6)
-            .map(|h| (h.t, h.att, h.dmg))
-            .collect();
         let mut shocks: Vec<Shock> = p
             .bold_fx
             .pops
@@ -117,35 +114,12 @@ impl ArenaFx {
         shocks.sort_by(|a, b| a.t.total_cmp(&b.t));
         ArenaFx {
             on: true,
-            hits,
             shocks,
             t_show: g.t_fight + 0.85,
             t_ko: p.t_ko,
             t_final: p.t_ko - FINAL_BARS * g.bar,
             beat: g.beat,
         }
-    }
-
-    /// The momentum at `t` before smoothing: -1 (the right fighter has dealt everything lately) to 1 (the left).
-    fn raw(&self, t: f64) -> f64 {
-        let i0 = self.hits.partition_point(|h| h.0 <= t - MOMENTUM_S);
-        let i1 = self.hits.partition_point(|h| h.0 <= t);
-        let mut d = [0.0f64; 2];
-        for &(th, att, dmg) in &self.hits[i0..i1.max(i0)] {
-            d[att.min(1)] += dmg * (1.0 - (t - th) / MOMENTUM_S);
-        }
-        (d[0] - d[1]) / (d[0] + d[1] + EVEN)
-    }
-
-    /// F13: the bar's lean at `t`, -1 to 1 (positive: toward the left fighter's side).
-    pub fn momentum(&self, t: f64) -> f64 {
-        let n = 6;
-        let sum: f64 = (0..n)
-            .map(|j| self.raw(t - SMOOTH_S * f64::from(j) / f64::from(n - 1)))
-            .sum();
-        // a little stronger than the share itself, so an even trade still shows who is on top
-        let m = (sum / f64::from(n)).clamp(-1.0, 1.0);
-        m.signum() * dmath::pow(m.abs(), 0.75)
     }
 
     /// The shocks that may still show at `t`, given how long they last.
@@ -233,7 +207,16 @@ impl PictureCtx {
         if !a.on || t < a.t_show || t >= a.t_ko {
             return;
         }
-        let m = a.momentum(t);
+        // the HP gap, averaged over a moment so the marker slides after a hit instead of jumping
+        let n = 6;
+        let gap: f64 = (0..n)
+            .map(|j| {
+                let tj = (t - SMOOTH_S * f64::from(j) / f64::from(n - 1)).max(a.t_show);
+                self.hp_at(0, tj) - self.hp_at(1, tj)
+            })
+            .sum::<f64>()
+            / f64::from(n);
+        let m = lean(gap);
         let (x0, x1) = (hud.bars[0].0, hud.bars[1].1);
         let (y0, y1) = (hud.top - 8, hud.top - 4);
         if x1 - x0 < 20 || y0 < 1 {
@@ -285,10 +268,9 @@ impl PictureCtx {
 mod tests {
     use super::*;
 
-    fn fx(hits: Vec<(f64, usize, f64)>, shocks: Vec<Shock>) -> ArenaFx {
+    fn fx(shocks: Vec<Shock>) -> ArenaFx {
         ArenaFx {
             on: true,
-            hits,
             shocks,
             t_show: 5.0,
             t_ko: 50.0,
@@ -298,40 +280,24 @@ mod tests {
     }
 
     #[test]
-    fn momentum_leans_toward_the_hitter_and_fades_back() {
-        let a = fx(vec![(10.0, 0, 8.0), (10.2, 0, 8.0)], vec![]);
-        assert_eq!(a.momentum(9.0), 0.0);
-        let now = a.momentum(10.6);
-        assert!(now > 0.6, "{now}");
-        let later = a.momentum(13.0);
-        assert!(later > 0.0 && later < now, "{later}");
-        assert_eq!(a.momentum(14.5), 0.0);
-        let b = fx(vec![(10.0, 1, 8.0)], vec![]);
-        assert!(b.momentum(10.6) < -0.5);
-    }
-
-    #[test]
-    fn momentum_slides_instead_of_jumping() {
-        let a = fx(vec![(10.0, 0, 20.0)], vec![]);
-        let (before, at, after) = (a.momentum(9.99), a.momentum(10.0), a.momentum(10.4));
-        assert_eq!(before, 0.0);
-        assert!(at < after, "{at} {after}");
-        assert!(at < 0.3, "the first frame after a hit only starts the slide: {at}");
+    fn the_bar_leans_toward_more_hp_and_a_small_gap_shows() {
+        assert_eq!(lean(0.0), 0.0);
+        assert!(lean(1.5) > 0.2, "a couple of taps' lead already shows: {}", lean(1.5));
+        assert!(lean(6.0) > 0.7 && lean(6.0) < 0.8);
+        assert!(lean(20.0) > 0.99);
+        assert_eq!(lean(-4.0), -lean(4.0));
     }
 
     #[test]
     fn a_shock_shakes_the_nearest_post_most_and_then_stops() {
         let c = CORNERS[0];
-        let a = fx(
-            vec![],
-            vec![Shock {
-                t: 10.0,
-                att: 0,
-                x: c[0],
-                z: c[1],
-                k: 1.0,
-            }],
-        );
+        let a = fx(vec![Shock {
+            t: 10.0,
+            att: 0,
+            x: c[0],
+            z: c[1],
+            k: 1.0,
+        }]);
         let peak = |k: usize| {
             (0..12)
                 .map(|j| a.post_shift(k, 10.0 + j as f64 / 60.0)[0].abs())
@@ -345,16 +311,13 @@ mod tests {
 
     #[test]
     fn a_buckle_runs_outward_along_the_boards() {
-        let a = fx(
-            vec![],
-            vec![Shock {
-                t: 10.0,
-                att: 1,
-                x: 3.0,
-                z: 3.0,
-                k: 1.0,
-            }],
-        );
+        let a = fx(vec![Shock {
+            t: 10.0,
+            att: 1,
+            x: 3.0,
+            z: 3.0,
+            k: 1.0,
+        }]);
         let w = scene::to_world(3.0, 3.0, 0.0);
         let am = dmath::atan2(w[0], -w[2]);
         assert_eq!(a.dent(am, 10.01).map(|d| d.1), Some(1));
@@ -368,7 +331,7 @@ mod tests {
 
     #[test]
     fn only_the_front_rows_duck_and_only_near_a_ball() {
-        let a = fx(vec![], vec![]);
+        let a = fx(vec![]);
         let person = [0.0, -1.15, -6.4];
         // a ball against the far rope, right in front of them
         let near = [Some([-2.26, -2.26]), None];
@@ -380,7 +343,7 @@ mod tests {
 
     #[test]
     fn the_final_stretch_ramps_in_and_ends_at_the_ko() {
-        let a = fx(vec![], vec![]);
+        let a = fx(vec![]);
         assert_eq!(a.fin(45.9), 0.0);
         assert!(a.fin(46.25) > 0.4 && a.fin(46.25) < 0.6);
         assert_eq!(a.fin(48.0), 1.0);
