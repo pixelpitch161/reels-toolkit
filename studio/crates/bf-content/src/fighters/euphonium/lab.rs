@@ -97,17 +97,20 @@ fn chevrons(img: &mut Pic, p: &PictureCtx, d: &DrawnBall, t: f64, col: V3, size:
 
 /// The band on the march at a frame's time: its axis, its way, where the rank is, the lane left open, the
 /// marchers' places across, and how old it is.
-struct Rank {
-    axis: usize,
-    way: f64,
-    pos: f64,
-    gap: f64,
-    slots: Vec<f64>,
-    age: f64,
+pub(super) struct Rank {
+    pub axis: usize,
+    pub way: f64,
+    pub pos: f64,
+    pub gap: f64,
+    pub slots: Vec<f64>,
+    pub age: f64,
+    /// Where it set off, and how fast it marches.
+    pub from: f64,
+    pub speed: f64,
 }
 
 impl Rank {
-    fn at(&self, s: f64) -> [f64; 2] {
+    pub(super) fn at(&self, s: f64) -> [f64; 2] {
         let mut q = [0.0, 0.0];
         q[self.axis] = self.pos;
         q[1 - self.axis] = s;
@@ -140,7 +143,7 @@ impl EuphoniumLook {
     }
 
     /// The band, if it is on the march at `t`.
-    fn rank(&self, p: &PictureCtx, t: f64) -> Option<Rank> {
+    pub(super) fn rank(&self, p: &PictureCtx, t: f64) -> Option<Rank> {
         let mut out = None;
         for e in recent(p, self.k, t, 4.0) {
             match e.kind.as_str() {
@@ -153,6 +156,8 @@ impl EuphoniumLook {
                         gap: e.f(7),
                         slots: (8..e.fields.len() + 2).map(|i| e.f(i)).collect(),
                         age,
+                        from: e.f(5),
+                        speed: e.f(6),
                     });
                 }
                 "fx_band_end" => out = None,
@@ -169,7 +174,7 @@ impl EuphoniumLook {
         for e in recent(p, k, t, BACK) {
             let age = t - e.t;
             match e.kind.as_str() {
-                "fx_arc" => {
+                "fx_arc" if self.vis.b == 0 => {
                     // point blank: stacked brass bands out of the bell, the floor shaking behind them
                     let (x, z, ang, half) = (e.f(3), e.f(4), e.f(5), e.f(6));
                     let (r0, r1, secs) = (e.f(7), e.f(8), e.f(9));
@@ -183,7 +188,7 @@ impl EuphoniumLook {
                         }
                     }
                 }
-                "fx_crater" => {
+                "fx_crater" if self.vis.a == 0 => {
                     // a crater that stays: a dark dent with a lit rim, crumbling in as it runs out
                     let (x, z, r, secs) = (e.f(3), e.f(4), e.f(5), e.f(6));
                     let left = 1.0 - age / secs.max(1e-6);
@@ -202,7 +207,7 @@ impl EuphoniumLook {
                         floor::dashes(ic, c, from, to, 0.2, 0.42, age * 4.0, tint, 1.4);
                     }
                 }
-                "big_boom" => {
+                "big_boom" if self.vis.n == 0 => {
                     // the big one lands: three brass bands race out and the floor stays scorched
                     let (x, z, r) = (e.f(3), e.f(4), e.f(5));
                     for (n, lag) in [0.0, 0.08, 0.16].into_iter().enumerate() {
@@ -223,7 +228,7 @@ impl EuphoniumLook {
             }
         }
         // the band: the lane left open is lit, the floor ahead of every marcher darkens
-        if let Some(rk) = self.rank(p, t) {
+        if let (0, Some(rk)) = (self.vis.m, self.rank(p, t)) {
             let lim = scene_half();
             let ahead = (rk.pos + rk.way * 1.4).clamp(-lim, lim);
             for &s in &rk.slots {
@@ -256,7 +261,7 @@ impl EuphoniumLook {
         for e in recent(p, k, t, BACK) {
             let age = t - e.t;
             match e.kind.as_str() {
-                "fx_arc" => {
+                "fx_arc" if self.vis.b == 0 => {
                     // the muzzle flash at the bell and its streaks
                     let (x, z, ang, half, r1, secs) = (e.f(3), e.f(4), e.f(5), e.f(6), e.f(8), e.f(9));
                     let u = age / secs.max(1e-6);
@@ -277,7 +282,7 @@ impl EuphoniumLook {
                         }
                     }
                 }
-                "fx_crater" => {
+                "fx_crater" if self.vis.a == 0 => {
                     // its broken rim, inked so it reads on the bright floor
                     let (x, z, r, secs) = (e.f(3), e.f(4), e.f(5), e.f(6));
                     let left = 1.0 - age / secs.max(1e-6);
@@ -331,7 +336,7 @@ impl EuphoniumLook {
                     }
                 }
                 "switch_off" => switch_off = Some(e.t),
-                "switch_call" => {
+                "switch_call" if self.vis.i == 0 => {
                     // it calls fire on its own feet: a broken amber ring winds up round it, and a line to the enemy
                     let secs = e.f(3);
                     let off = switch_off.is_some_and(|ts| ts >= e.t);
@@ -357,7 +362,7 @@ impl EuphoniumLook {
                         }
                     }
                 }
-                "switch" if age < 0.35 => {
+                "switch" if age < 0.35 && self.vis.i == 0 => {
                     // they change places: a flash where each one was, and two arcs crossing between them
                     let u = age / 0.35;
                     let a = bold::at(cam, e.f(3), e.f(4), R);
@@ -422,7 +427,7 @@ impl EuphoniumLook {
                         chevrons(img, p, d, t, gold, 1.0 + 0.6 * fresh);
                     }
                 }
-                "big_one" => {
+                "big_one" if self.vis.n == 0 => {
                     // the big one's mark: it follows the enemy, then locks red with brackets round it
                     let (salvo, flight, lock) = (e.i(3), e.f(4), e.f(5));
                     if age < flight
@@ -458,7 +463,7 @@ impl EuphoniumLook {
                         }
                     }
                 }
-                "big_boom" if age < 0.6 => {
+                "big_boom" if age < 0.6 && self.vis.n == 0 => {
                     let (x, z, r) = (e.f(3), e.f(4), e.f(5));
                     let u = age / 0.6;
                     let at = bold::at(cam, x, z, 0.2);
@@ -481,7 +486,7 @@ impl EuphoniumLook {
             }
         }
         // the band: a rank of marchers in tall hats, stepping on the 8ths
-        if let Some(rk) = self.rank(p, t) {
+        if let (0, Some(rk)) = (self.vis.m, self.rank(p, t)) {
             let step = (t - p.show.grid.t_fight) / (beat / 2.0);
             let mut men: Vec<[f64; 2]> = rk.slots.iter().map(|&s| rk.at(s)).collect();
             // far ones first
@@ -494,6 +499,6 @@ impl EuphoniumLook {
 }
 
 /// How far from the middle a rank shows.
-fn scene_half() -> f64 {
+pub(super) fn scene_half() -> f64 {
     2.75
 }

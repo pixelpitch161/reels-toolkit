@@ -621,6 +621,25 @@ impl EuphoniumSound {
         let topf = f64::from(top);
         let mut rows: Vec<f64> = Vec::new();
         let mut hops = 0;
+        // the visual treatments picked for this fight bring their own noises: `LA1`, `LN2`, ...
+        let looks: Vec<String> = ctx
+            .rec
+            .events
+            .iter()
+            .find(|e| e.kind == "fx_look" && e.who() == Some(k))
+            .and_then(|e| match e.fields.get(1) {
+                Some(Value::Str(codes)) => Some(codes.split(',').map(str::to_string).collect()),
+                _ => None,
+            })
+            .unwrap_or_default();
+        let look = |group: &str| -> u8 {
+            looks
+                .iter()
+                .find(|c| c.starts_with(group))
+                .and_then(|c| c[2..].parse().ok())
+                .unwrap_or(0)
+        };
+        let (la, lb, lm, li, ln) = (look("LA"), look("LB"), look("LM"), look("LI"), look("LN"));
         for e in &ctx.rec.events {
             let t = e.t;
             if t > ctx.show.t_ko + 0.01 {
@@ -649,7 +668,8 @@ impl EuphoniumSound {
                     | "skip"
                     | "bomblet"
                     | "mortar"
-            ) && event_is(H, e, 2, k)?;
+            ) && event_is(H, e, 2, k)?
+                || (la != 0 && kind == "shell" && event_is(H, e, 2, k)?);
             if !mine {
                 continue;
             }
@@ -662,12 +682,52 @@ impl EuphoniumSound {
             };
             match kind {
                 "mortar" => hops = 0,
+                "shell" => match la {
+                    // the comet lands in a rush of fire
+                    1 => {
+                        let roar = synth::whoosh(0.45, 180.0, 2400.0, false, seed);
+                        mix.place("fx", &Sig::Mono(roar), t, 0.22, 0.0);
+                    }
+                    // molten brass: a splash and a ring of metal
+                    2 => {
+                        let splash = synth::whoosh(0.3, 900.0, 6000.0, false, seed);
+                        mix.place("fx", &Sig::Mono(splash), t, 0.14, 0.0);
+                        mix.place("fx", &Sig::Mono(synth::chime(topf, 0.6)), t, 0.08, 0.0);
+                    }
+                    // the earthshaker: the floor cracks
+                    _ => {
+                        mix.place("fx", &Sig::Mono(synth::thud(0.5, 110.0, 32.0, seed)), t, 0.4, 0.0);
+                        mix.place("drums", &Sig::Mono(synth::snare(0.06)), t + 0.02, 0.12, 0.0);
+                    }
+                },
                 "blast" => {
                     // point blank: a flat blat an octave down, the bell's bang and a rush of air
                     note(mix, f64::from(self.note_at(ctx, tq)? - 12), 0.3, 1.0, t, 0.5)?;
                     mix.place("fx", &Sig::Mono(synth::thud(0.4, 150.0, 40.0, seed)), t, 0.5, 0.0);
                     let air = synth::whoosh(0.3, 400.0, 5200.0, false, seed);
                     mix.place("fx", &Sig::Mono(air), t, 0.16, 0.0);
+                    match lb {
+                        // buckshot: the shot's crack and its rattle
+                        1 => {
+                            mix.place("drums", &Sig::Mono(synth::snare(0.12)), t, 0.3, 0.0);
+                            for j in 1..5 {
+                                let at = t + 0.05 + f64::from(j) * 0.03;
+                                mix.place("drums", &Sig::Mono(synth::snare(0.03)), at, 0.08, 0.0);
+                            }
+                        }
+                        // the sound barrier: a hard crack, then nothing
+                        2 => {
+                            let crack = clank(96.0, seed, CLANK_DUR, &CLANK_DECAYS)?;
+                            mix.place("fx", &Sig::Mono(crack), t, 0.2, 0.0);
+                            mix.place("drums", &Sig::Mono(synth::crash(0.35)), t, 0.14, 0.0);
+                        }
+                        // dragon breath: a roar of flame
+                        3 => {
+                            let roar = synth::whoosh(0.55, 140.0, 1800.0, false, seed);
+                            mix.place("fx", &Sig::Mono(roar), t, 0.36, 0.0);
+                        }
+                        _ => {}
+                    }
                 }
                 "band" => {
                     // the band marches in: oom-pah on the 8ths under a field drum
@@ -678,6 +738,22 @@ impl EuphoniumSound {
                         mix.place("drums", &Sig::Mono(synth::snare(0.09)), at, 0.12, 0.0);
                         if i % 2 == 1 {
                             mix.place("drums", &Sig::Mono(synth::snare(0.05)), at + beat / 4.0, 0.07, 0.0);
+                        }
+                        match lm {
+                            // the parade's cymbals clap on the beat
+                            1 if i % 2 == 0 => mix.place("drums", &Sig::Mono(synth::crash(0.3)), at, 0.09, 0.0),
+                            // the shields stomp
+                            2 => {
+                                let iron = clank(48.0, seed + i as u64, CLANK_DUR, &CLANK_DECAYS)?;
+                                mix.place("fx", &Sig::Mono(iron), at, 0.1, 0.0);
+                                mix.place("fx", &Sig::Mono(synth::thud(0.2, 90.0, 40.0, seed)), at, 0.22, 0.0);
+                            }
+                            // the ghosts' glass bells
+                            3 => {
+                                let m = topf + [12.0, 7.0, 15.0, 10.0][(i % 4) as usize];
+                                mix.place("fx", &Sig::Mono(synth::chime(m, 0.9)), at, 0.07, 0.0);
+                            }
+                            _ => {}
                         }
                     }
                 }
@@ -736,6 +812,29 @@ impl EuphoniumSound {
                     note(mix, topf - 12.0, 0.3, 1.0, t + 0.07, 0.42)?;
                     let ping = clank(84.0, seed, CLANK_DUR, &CLANK_DECAYS)?;
                     mix.place("fx", &Sig::Mono(ping), t, 0.1, 0.0);
+                    match li {
+                        // the smoke bomb goes off
+                        1 => {
+                            mix.place("fx", &Sig::Mono(synth::thud(0.3, 140.0, 50.0, seed)), t, 0.4, 0.0);
+                            let puff = synth::whoosh(0.5, 300.0, 3000.0, false, seed);
+                            mix.place("fx", &Sig::Mono(puff), t, 0.2, 0.0);
+                        }
+                        // the bolt strikes
+                        2 => {
+                            mix.place("drums", &Sig::Mono(synth::crash(0.5)), t, 0.16, 0.0);
+                            mix.place("drums", &Sig::Mono(synth::snare(0.1)), t, 0.26, 0.0);
+                            mix.place("fx", &Sig::Mono(thunder(0.9, 44, false)?), t + 0.03, 0.22, 0.0);
+                        }
+                        // the trapdoors bang open and shut
+                        3 => {
+                            for (dt, m) in [(0.0, 55.0), (0.38, 50.0)] {
+                                let door = clank(m, seed, CLANK_DUR, &CLANK_DECAYS)?;
+                                mix.place("fx", &Sig::Mono(door), t + dt, 0.16, 0.0);
+                                mix.place("fx", &Sig::Mono(synth::thud(0.2, 120.0, 50.0, seed)), t + dt, 0.26, 0.0);
+                            }
+                        }
+                        _ => {}
+                    }
                 }
                 "switch_off" => {
                     let x = bend(&self.played(ctx, topf - 9.0, 0.35, 0.8)?, -5.0, 0.05, 0.35)?;
@@ -772,6 +871,26 @@ impl EuphoniumSound {
                     mix.place("fx", &Sig::Mono(thunder(1.6, 44, true)?), t, 0.5, 0.0);
                     mix.place("fx", &Sig::Mono(Self::boom(seed % 1000, 0.8)), t, 0.4, 0.0);
                     mix.place("drums", &Sig::Mono(synth::crash(1.2)), t, 0.1, 0.0);
+                    match ln {
+                        // the meteor: a long roar of fire
+                        1 => {
+                            let roar = synth::whoosh(1.1, 120.0, 2200.0, false, seed);
+                            mix.place("fx", &Sig::Mono(roar), t, 0.4, 0.0);
+                        }
+                        // the great bell tolls, twice
+                        2 => {
+                            for (dt, g) in [(0.0, 0.34), (beat, 0.2)] {
+                                mix.place("fx", &Sig::Mono(synth::chime(topf - 24.0, 2.4)), t + dt, g, 0.0);
+                                mix.place("fx", &Sig::Mono(synth::chime(topf - 12.0, 1.8)), t + dt, g * 0.5, 0.0);
+                            }
+                        }
+                        // the bomb: a deep rumble that rolls on
+                        3 => {
+                            mix.place("fx", &Sig::Mono(synth::thud(1.2, 70.0, 24.0, seed)), t, 0.5, 0.0);
+                            mix.place("fx", &Sig::Mono(thunder(1.8, 45, true)?), t + 0.15, 0.3, 0.0);
+                        }
+                        _ => {}
+                    }
                 }
                 "rolling" | "closing" => {
                     rows.clear();

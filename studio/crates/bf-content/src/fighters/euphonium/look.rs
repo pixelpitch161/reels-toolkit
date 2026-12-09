@@ -44,6 +44,10 @@ use crate::fighters::shared::reeds::{self, Num, Px};
 mod bold;
 #[path = "lab.rs"]
 mod lab;
+#[path = "vis.rs"]
+mod vis;
+#[path = "vis2.rs"]
+mod vis2;
 
 /// `INK`.
 const INK: V3 = [18.0, 10.0, 26.0];
@@ -313,6 +317,8 @@ pub struct EuphoniumLook {
     barrage_salvos: Vec<i64>,
     /// The rework try-outs' shells: `(salvo, splash, style)` by salvo, from the workbench's `fx_shell` events.
     sizes: Vec<(i64, f64, i64)>,
+    /// The rework's visual treatments picked for this fight.
+    vis: vis::Vis,
     /// `COPIES`.
     copies: Vec<Copy>,
     /// `SWATS`: `(t, lance owner, x, z)` of the swats of its shells.
@@ -459,6 +465,7 @@ impl Look for EuphoniumLook {
             .map(|e| (e.i(3), e.f(4), e.i(5)))
             .collect();
         self.sizes.sort_by_key(|s| s.0);
+        self.vis_setup(p, k);
         self.copies = ev
             .iter()
             .filter(|e| mine(e, "copy"))

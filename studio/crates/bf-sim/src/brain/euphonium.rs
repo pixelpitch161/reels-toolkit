@@ -69,6 +69,8 @@ struct Order {
 /// What the try-outs remember for one fighter.
 #[derive(Clone, Debug, Default)]
 pub struct Lab {
+    /// Whether the looks picked for this fight were sent to the picture.
+    look_sent: bool,
     /// The first event not yet read.
     ev_i: usize,
     /// What each flying shell does on landing, by salvo.
@@ -362,6 +364,14 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     let o = 1 - k;
     let (t, r, beat, a) = (f.t, f.rules.r, f.rules.beat, f.rules.a);
     let mut lab = std::mem::take(&mut f.brain.euph[k]);
+    if !lab.look_sent {
+        // the picture's and the sound's switches: the looks picked for this fight ("LA2", "LN1", ...)
+        lab.look_sent = true;
+        let codes: Vec<String> = f.rules.lab.iter().filter(|c| c.starts_with('L')).cloned().collect();
+        if !codes.is_empty() {
+            f.ev("fx_look", k as i64, vec![Value::Str(codes.join(","))]);
+        }
+    }
     // ---- what happened since the last step
     let news: Vec<_> = f.events[lab.ev_i.min(f.events.len())..].to_vec();
     lab.ev_i = f.events.len();
