@@ -23,6 +23,7 @@ pub mod striker;
 pub use abilities::{AbilityCfg, AbilityKind, AbilitySettings, SlowCfg};
 pub use blade::{BladeCfg, BladeMode, MAX_FRETS0};
 pub use kinds::bumpers::BumpersCfg;
+pub use kinds::hertz::HertzCfg;
 pub use kinds::levers::LeversCfg;
 pub use kinds::pick::PickCfg;
 pub use kinds::plunger::PlungerCfg;
@@ -31,7 +32,6 @@ pub use kinds::sticks::SticksCfg;
 pub use kinds::swarm::SwarmCfg;
 pub use kinds::triad::TriadCfg;
 pub use kinds::tuonela::TuonelaCfg;
-pub use kinds::hertz::HertzCfg;
 pub use kinds::{
     anchor::AnchorCfg, combo::ComboCfg, crowd::CrowdCfg, drill::DrillCfg, echo::EchoCfg, grapple::GrappleCfg,
     jump::JumpCfg, kettles::KettlesCfg, lightning::LightningCfg, line::LineCfg, mallets::MalletsCfg, mortar::MortarCfg,

@@ -1,9 +1,10 @@
-//! SUB-CONTRABASS SAX's look while it is on the try-out workbench. The ball is its model (the black-lacquer
-//! full-size horn with gold keys); everything its try-outs do is drawn by `lab.rs` from the workbench's events. It
+//! SUB-CONTRABASS SAX's look. The ball is its model (the black-lacquer full-size horn with gold keys); its attacks
+//! are drawn from the events of its brain (`bf_sim::brain::subsax`) by `attacks.rs` (26 HERTZ, TIMBER, the
+//! footfalls, the humming ropes) and `specials.rs` (13 METRES, WORLD RECORD, 164 YEARS), in the order set here. It
 //! shatters into lacquered tube, gold keys and pads.
 
 use bf_core::dmath;
-use bf_core::event::{Event, Value};
+use bf_core::event::Event;
 use bf_core::roster::FighterCfg;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::img::Img;
@@ -11,7 +12,13 @@ use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Look, Phase, Pic};
 use bf_picture::np;
 use bf_picture::ring::state::BallState;
 use bf_picture::ring::{self, PictureCtx};
-use bf_picture::scene::to_world;
+use bf_picture::scene::{R_BALL as R, to_world};
+
+use super::attacks::{
+    aim_ink, front_canvas, front_ink, hum_hit_ink, step_canvas, step_ink, timber_canvas, timber_land_ink,
+    timber_live_ink,
+};
+use super::shared::{BACK, recent};
 
 /// Its black lacquer.
 pub(super) const LACQUER: V3 = [30.0, 27.0, 36.0];
@@ -25,10 +32,10 @@ const PAD: V3 = [196.0, 160.0, 120.0];
 pub struct SubContrabassSaxLook {
     /// Its side.
     pub(super) k: usize,
-    /// The look picked for each attack on the second page's workbench (pair rule `lab`, codes `YA1` to `YY3`):
-    /// 26 HERTZ, TIMBER, the footfalls, the ropes' hum, 13 METRES, WORLD RECORD, 164 YEARS. 0: the plain one.
-    pub(super) looks: [u8; 7],
 }
+
+/// A footfall this far past its body is one of the record breaker's.
+const BIG_STEP: f64 = 1.4;
 
 impl Look for SubContrabassSaxLook {
     /// Its shatter parts: lengths of lacquered tube, gold keys and pads.
@@ -43,23 +50,11 @@ impl Look for SubContrabassSaxLook {
         self.setup_as(p, k, &p.cfg[k]);
     }
 
-    fn setup_as(&mut self, p: &PictureCtx, k: usize, _cfg: &FighterCfg) {
+    fn setup_as(&mut self, _p: &PictureCtx, k: usize, _cfg: &FighterCfg) {
         self.k = k;
-        self.looks = [0; 7];
-        if let Some(Value::List(codes)) = p.rec.rules.get("lab") {
-            for code in codes {
-                let Value::Str(code) = code else { continue };
-                let b = code.as_bytes();
-                if b.len() == 3 && b[0] == b'Y' {
-                    if let Some(g) = b"ATSRMWY".iter().position(|c| *c == b[1]) {
-                        self.looks[g] = b[2].wrapping_sub(b'0');
-                    }
-                }
-            }
-        }
     }
 
-    /// The biggest ball and the record breaker: the ball is drawn as big as it is.
+    /// The record breaker: the ball is drawn as big as it is.
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
         if kk == self.k && phase == Phase::Fight {
             st.scale *= self.scale_at(p, t);
@@ -70,31 +65,86 @@ impl Look for SubContrabassSaxLook {
         if e.who() != Some(self.k) {
             return None;
         }
-        let lk = self.looks;
         match e.kind.as_str() {
-            "fx_front" if lk[0] == 1 => Some(0.35),
-            "timber" if lk[1] == 1 => Some(2.2),
-            "fx_tick" if lk[4] == 1 => Some(0.45),
-            "fx_step" if e.f(6) > 1.4 && lk[5] == 2 => Some(1.2),
-            "built" => Some(2.2),
-            "timber" => Some(1.5),
-            "erupt" => Some(0.9),
-            "patent_built" => Some(0.6),
-            "fx_step" if e.f(6) > 1.4 => Some(0.7),
+            "timber" | "built" => Some(2.2),
+            "fx_step" if e.f(6) > BIG_STEP => Some(0.7),
             "fx_step" => Some(0.25),
             _ => None,
         }
     }
 
+    /// The floor under its attacks, in this order: the scorch of a built horn, the blueprint paper of 164 YEARS,
+    /// each attack's own marks, the lane TIMBER is about to fall in, the heat of the ropes, the lane's work light.
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
-        if c.in_fight {
-            self.lab_canvas(p, ic, c);
+        if !c.in_fight {
+            return;
         }
+        let (k, t) = (self.k, c.t.min(p.t_ko));
+        let me = c.fs[k].p;
+        let beat = p.show.grid.beat;
+        for e in recent(p, k, t, BACK) {
+            if e.kind == "built" {
+                Self::built_canvas(ic, c, e, t - e.t);
+            }
+        }
+        self.years_canvas(p, ic, c, t);
+        for e in recent(p, k, t, BACK) {
+            let age = t - e.t;
+            match e.kind.as_str() {
+                "fx_front" => front_canvas(ic, c, e, age),
+                "timber" => timber_canvas(ic, c, e, age),
+                "fx_step" if e.f(6) <= BIG_STEP => step_canvas(ic, c, e, age),
+                "fx_step" => self.stomp_canvas(ic, c, e, age),
+                "far" => self.far_canvas(ic, c, e, age, me, beat),
+                _ => {}
+            }
+        }
+        self.timber_lane(p, ic, c, t);
+        self.hum_canvas(p, ic, c, t);
+        self.years_light(p, ic, c, t);
     }
 
+    /// Its attacks over the picture: the bell's cone, 164 YEARS (its plan, then the horn in lengths), each
+    /// attack's own marks, the falling horn, the ropes, and the tape measure.
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
-        if f.in_fight {
-            self.lab_ink(p, img, f, drawn);
+        if !f.in_fight {
+            return;
+        }
+        let (k, cam) = (self.k, f.cam);
+        let t = f.t.min(p.t_ko);
+        let me = drawn.iter().find(|d| d.k == k);
+        let foe = drawn.iter().find(|d| d.k == 1 - k);
+        let (pos, th) = (f.fs[k].p, f.fs[k].th);
+        let beat = p.show.grid.beat;
+        let rad = R * self.scale_at(p, t);
+        let mouth = [pos[0] + rad * dmath::cos(th), pos[1] + rad * dmath::sin(th)];
+        for e in recent(p, k, t, BACK) {
+            if e.kind == "fx_aim" {
+                aim_ink(img, cam, e, t - e.t, mouth, th, beat);
+            }
+        }
+        self.years_plan(p, img, f, me);
+        self.years_ink(p, img, f, drawn);
+        let mut record: Option<&Event> = None;
+        for e in recent(p, k, t, BACK) {
+            let age = t - e.t;
+            match e.kind.as_str() {
+                "fx_front" => front_ink(img, cam, e, age),
+                "timber" => timber_land_ink(img, cam, e, age, drawn),
+                "fx_step" if e.f(6) <= BIG_STEP => step_ink(img, cam, e, age, drawn),
+                "fx_step" => self.stomp_ink(img, cam, e, age, drawn),
+                "hum_hit" if age < 0.35 => hum_hit_ink(img, cam, e, age, foe, t),
+                "far" => self.far_ink(img, f, e, age, beat, drawn),
+                "record" => record = Some(e),
+                _ => {}
+            }
+        }
+        if let Some(fl) = self.fall(p, t, pos, th) {
+            timber_live_ink(img, cam, &fl, t);
+        }
+        self.hum_now(p, img, cam, t);
+        if let (Some(e), Some(d)) = (record, me) {
+            self.record_ink(p, img, e, t, d);
         }
     }
 

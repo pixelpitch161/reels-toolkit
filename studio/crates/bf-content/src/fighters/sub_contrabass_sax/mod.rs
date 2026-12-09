@@ -1,11 +1,14 @@
-//! SUB-CONTRABASS SAX: a fighter on the try-out workbench (brainstorm of Dec 9, 2026), a developer fighter until
-//! its move set is picked: never offered in the app (not in `PORTED`, no place in the score order). Its moves are
-//! the engine's workbench file (`bf_sim::brain::subsax`), switched by a fight's pair rule `lab`.
+//! SUB-CONTRABASS SAX: a Studio fighter (no Python kit reference; design
+//! `docs/studio/2026-12-09-sub-contrabass-sax-design.md`), the lowest saxophone there is, and the first fighter
+//! designed as a rework fighter from the start: everything it does is its brain file (`bf_sim::brain::subsax`).
+//! 26 HERTZ (four wavefronts out of the bell) and TIMBER (the whole horn falls on a near enemy) are its attacks,
+//! it walks in giant steps and the ropes hum after its notes; 13 METRES, WORLD RECORD and 164 YEARS are its moves.
 //!
-//! `look.rs` is its `Look` (the model as the ball; `lab.rs` draws the try-outs' events), `sound.rs` its part (a
-//! low note or noise for every move), `card.rs` its card, `personality.rs` its musical personality. Until its own
-//! voice is built it plays BASS SAX's, and its part reaches an octave under that horn's register by hand. Its
-//! model is the full-size B flat subcontrabass saxophone (`studio/scripts/models/sub_contrabass_sax_model.py`).
+//! `look.rs` is its `Look` (the model as the ball, and the order its attacks are drawn in), `attacks.rs` and
+//! `specials.rs` draw them with the tools of `shared.rs`, `sound.rs` is its part (a low note or noise for every
+//! move), `voice.rs` its single reed voice, `card.rs` its card, `personality.rs` its musical personality. Its model
+//! is the full-size B flat subcontrabass saxophone (`studio/scripts/models/sub_contrabass_sax_model.py`, from the
+//! web photos in `studio/reference/models/sub_contrabass_sax/`).
 
 use std::sync::Arc;
 
@@ -14,13 +17,13 @@ use bf_picture::look::Look;
 use bf_sound::traits::Sound;
 use bf_sound::voice::Voice;
 
+mod attacks;
 pub mod card;
-mod lab;
 pub mod look;
 pub mod personality;
+mod shared;
 pub mod sound;
-mod vis;
-mod vis2;
+mod specials;
 
 pub use card::{CARD, card};
 pub use look::SubContrabassSaxLook;

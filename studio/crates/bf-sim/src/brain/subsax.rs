@@ -522,7 +522,6 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         }
     }
 
-
     // ---- 13 METRES: the floor shakes everywhere but near the sax
     if let Some((t_end, mut next)) = s.far.take() {
         if t + 1e-9 >= next {
