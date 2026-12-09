@@ -552,6 +552,39 @@ const SUB_SAX: Reed = Reed {
     ..JAZZ
 };
 
+/// The soprillo: the soprano's cone at half its length, 33 centimetres with the mouthpiece (its lowest note the A
+/// flat near 415 Hz), so every resonance and register sits an octave over the soprano's. A mouthpiece the size of a
+/// thimble (its chamber's resonance near 2.4 kHz) that also carries the top octave vent, because the body is too
+/// short for one; a reed a centimetre wide, stiff and quick, held hard by the lip and blown at a high pressure
+/// through a narrow opening; keys the size of lentils that make hardly a knock; and so little tube that the
+/// tone-hole lattice only cuts off past 3 kHz: a thin, piercing, reedy tone that speaks at once and is hard to
+/// hold in tune.
+const SOPRILLO: Reed = Reed {
+    x0: 0.045,
+    regs: &[(83.0, 1.0), (99.0, 2.0), (111.0, 3.0)],
+    zeta: 0.3,
+    g_lo: 0.42,
+    g_hi: 0.76,
+    reed_f: 4400.0,
+    fc: 3300.0,
+    rad_f: 3300.0,
+    rdir: 1.0,
+    rad2: 0.7,
+    mp_f: 2400.0,
+    mp_q: 1.5,
+    keys: 0.004,
+    key_t: 0.004,
+    tongue_t: 0.0018,
+    noise_f: (1200.0, 9000.0),
+    drift: 1.6,
+    form: &[(3800.0, 4.0, 1.2)],
+    hp_out: 180.0,
+    growl_f: 150.0,
+    att_breath: 0.06,
+    rel: 0.03,
+    ..JAZZ
+};
+
 impl ReedParts {
     /// Ss2, the soprano saxophone, Jazz-rock: quick and bright.
     pub const SS2: ReedParts = ReedParts {
@@ -647,6 +680,12 @@ impl ReedParts {
         reed: &SUB_SAX,
         drones: None,
         vibrato: (12.0, 3.8, 0.45),
+    };
+    /// So1, the soprillo: the soprano an octave up, thinner and quicker still, its vibrato fast and narrow.
+    pub const SO1: ReedParts = ReedParts {
+        reed: &SOPRILLO,
+        drones: None,
+        vibrato: (14.0, 6.4, 0.2),
     };
 }
 
@@ -3252,5 +3291,30 @@ mod tests {
             f0 > f4 - 30.0,
             "the 26 Hz fundamental {f0:.1} dB, its fourth overtone {f4:.1}"
         );
+    }
+
+    /// The soprillo (So1) over the soprano: in tune from its lowest A flat (415 Hz) to the B flat two octaves up at
+    /// both rates, brighter than the soprano on the notes they share, its vibrato quicker, its mouthpiece smaller,
+    /// and it speaks sooner.
+    #[test]
+    fn the_soprillo_sits_over_the_soprano() {
+        let (so, ss) = (ReedParts::SO1, ReedParts::SS2);
+        for m in [68.0, 72.0, 77.0, 82.0, 84.0, 89.0, 94.0] {
+            for fs in [SRF, 44100.0] {
+                let x = sound(&so, &held(m, 1.0, 0.7), 1.1, fs);
+                assert!(x.iter().all(|v| v.is_finite()), "{m} at {fs}");
+                let c = pitch(&x, hz_of(m), 0.4, 0.9, fs);
+                assert!(c.abs() < 12.0, "{m} at {fs}: {c:.1} cents");
+            }
+        }
+        for m in [70.0, 76.0, 82.0] {
+            let b = |p: &ReedParts| bright(&sound(p, &held(m, 0.8, 0.7), 0.9, SRF), 0.2, 0.7, 3000.0, SRF);
+            let (x, y) = (b(&so), b(&ss));
+            assert!(
+                x > y + 2.0,
+                "{m}: the soprillo {x:.1} dB over 3 kHz, the soprano {y:.1}"
+            );
+        }
+        assert!(so.vibrato.1 > ss.vibrato.1 && so.reed.mp_f > ss.reed.mp_f && so.reed.tongue_t < ss.reed.tongue_t);
     }
 }

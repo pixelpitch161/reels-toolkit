@@ -25,8 +25,8 @@
 //! - MARIMBA on the struck-body engine (Mc, the marimba round 2, 2026-12-02): the riff of the bars and drums round
 //!   (`tests/reference/struck_riffs.txt`, the sketch's own, code Ma1: the riff Aedan picked Ma1 on) keeps the octave
 //!   bands the round's Mc build gave it within 2 dB.
-//! - OPHICLEIDE and BARITONE HORN on the brass engine, BASS SAX, ENGLISH HORN and SUB-CONTRABASS SAX on the reed
-//!   engine (Op1, Bh1, Bx1, stage 6f, and Eh1 and Sx1, built
+//! - OPHICLEIDE and BARITONE HORN on the brass engine, BASS SAX, ENGLISH HORN, SUB-CONTRABASS SAX and SOPRILLO SAX on
+//!   the reed engine (Op1, Bh1, Bx1, stage 6f, and Eh1, Sx1 and So1, built
 //!   without a listening round, for Aedan to pick by ear): each plays its pick, in tune across its fighter's
 //!   register, and every technique its instrument has sounds and changes the note.
 //! - Every voice's repeats differ, as a player's do.
@@ -926,12 +926,13 @@ fn repeats_differ_and_the_same_note_is_the_same() {
 }
 
 /// The stage 6f fighters: the pick's code, the fighter, its register (the roster's).
-const NEW: [(&str, &str, (i32, i32)); 5] = [
+const NEW: [(&str, &str, (i32, i32)); 6] = [
     ("Op1", "OPHICLEIDE", (36, 67)),
     ("Bh1", "BARITONE HORN", (43, 70)),
     ("Bx1", "BASS SAX", (32, 58)),
     ("Eh1", "ENGLISH HORN", (52, 77)),
     ("Sx1", "SUB-CONTRABASS SAX", (20, 46)),
+    ("So1", "SOPRILLO SAX", (68, 94)),
 ];
 
 #[test]
@@ -944,6 +945,7 @@ fn the_new_fighters_play_their_built_engines() {
                 let want = match code {
                     "Eh1" => engine2::reed::ReedParts::EH1,
                     "Sx1" => engine2::reed::ReedParts::SX1,
+                    "So1" => engine2::reed::ReedParts::SO1,
                     _ => engine2::reed::ReedParts::BX1,
                 };
                 assert_eq!(*r, want, "{name}");
@@ -1007,7 +1009,7 @@ fn the_new_fighters_are_in_tune_across_their_registers() {
     for (code, name, (lo, hi)) in NEW {
         let inst = instrument(name);
         // the reed's ear holds a note within a few cents as it wanders (the reeds' own test allows 12)
-        let allowed = if matches!(code, "Bx1" | "Eh1" | "Sx1") {
+        let allowed = if matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1") {
             12.0
         } else {
             3.0
@@ -1193,7 +1195,7 @@ fn every_technique_of_the_new_fighters_sounds_and_changes_the_note() {
         }
         // a natural note asked for (another than the player's own for the pitch: the ophicleide's C4 on its 3rd
         // with five keys open, not the whole tube's 4th; the baritone's A flat on its 5th with all three valves)
-        if !matches!(code, "Bx1" | "Eh1" | "Sx1") {
+        if !matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1") {
             let (m, n) = if code == "Op1" { (60.0, 3) } else { (56.0, 5) };
             let own = engine2::play(inst, &Play::plain(m, 0.6, 0.7), 1.0, 0);
             let asked = Play {
@@ -1212,7 +1214,7 @@ fn every_technique_of_the_new_fighters_sounds_and_changes_the_note() {
             technique: Technique::Harmonic(1),
             ..Play::plain(f64::from(lo), 0.6, 0.7)
         };
-        if !matches!(code, "Bx1" | "Eh1" | "Sx1") {
+        if !matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1") {
             let x = engine2::play(inst, &pedal, 1.0, 0);
             assert!(
                 x.iter().all(|v| v.is_finite()) && rms(&x) > level * 0.003,

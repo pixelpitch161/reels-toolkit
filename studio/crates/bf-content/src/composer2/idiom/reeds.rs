@@ -46,6 +46,7 @@ const NO_SMEAR: (&str, &str) = (
 /// Every reed sheet.
 pub(super) static SHEETS: &[&Idiom] = &[
     &SOPRANO_SAX,
+    &SOPRILLO_SAX,
     &ALTO_SAX,
     &TENOR_SAX,
     &BARI_SAX,
@@ -103,6 +104,54 @@ static SOPRANO_SAX: Idiom = Idiom {
         moves: &[("KICK THE HIVE", 0.45), ("BUZZ OFF", 0.9), ("QUEEN", 1.2)],
         sounds: &[],
         beats: &[],
+    },
+    aside: &[SUNG, KEY_CLICK, AIR_TONE, ALTISSIMO],
+};
+
+/// The smallest horn there is: everything on it is quick and light, it takes little air (a breath every three
+/// bars), its runs are the fastest in the band, and bends are small because there is no tube to bend.
+static SOPRILLO_SAX: Idiom = Idiom {
+    name: "SOPRILLO SAX",
+    tune: (72, 87),
+    top: 92,
+    centre: 79,
+    backing: Backing::Held,
+    back: (68, 80),
+    fastest: 0.07,
+    breath: Some(3.0),
+    light: &[
+        on(Way::Slur, Joined),
+        on(Way::Swell, LongBacking),
+        on(Way::Tongue(SoftTongue), Fits::Backing),
+        only(Way::Tongue(Breath), LongBacking),
+        on(Way::Stop, Short),
+        only(Way::Tech(Subtone), Fits::Backing),
+    ],
+    middle: &[
+        on(Way::Scoop(-90.0), Peak),
+        on(Way::Fall(-250.0), PhraseEnd),
+        on(Way::Doit(180.0), PhraseEnd),
+        on(Way::Glide, Joined),
+        on(Way::Vibrato(12.0), LongTune),
+        on(Way::Tongue(BackTongue), Run),
+    ],
+    heavy: &[
+        on(Way::Tech(Flutter), LongTune),
+        on(Way::Tech(Shake), Peak),
+        on(Way::Scoop(-80.0), PhraseStart),
+        on(Way::Tech(Growl), LongTune),
+        on(Way::Bend(-40.0), LongTune),
+        on(Way::Tech(Slap), Short),
+        on(Way::Sforzando, LongBacking),
+    ],
+    heavy_hit: &[Way::Tech(Flutter), Way::Scoop(-120.0), Way::Fall(-300.0)],
+    restrike: 0.7,
+    reads: Reads {
+        plain_hits: &["jab", "ring", "spring"],
+        lights: &["fx_lap", "fx_blink"],
+        moves: &[("YOUR OWN SIZE", 0.5), ("SMALL WORLD", 0.5), ("33 CENTIMETRES", 0.3)],
+        sounds: &[],
+        beats: &[("tiny", 8.0)],
     },
     aside: &[SUNG, KEY_CLICK, AIR_TONE, ALTISSIMO],
 };

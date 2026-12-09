@@ -339,30 +339,28 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     let boost = f.balls[k].boost;
     let knocked = boost > s.boost + 1e-9;
     // ---- comes right back: sent flying, the first rope it meets is its springboard
-    if true {
-        if knocked && f.balls[k].boost >= SPRING_KNOCK {
-            s.armed = (t + SPRING_SECS, f.balls[k].boost);
-        }
-        if t < s.armed.0
-            && !was_carried
-            && let Some(at) = roped(f, s.ev_i, k)
-        {
-            let me = f.balls[k].p;
-            let to = geom::add(f.balls[o].p, lead(f, me, o, 0.25));
-            let d = unit(geom::sub(to, me));
-            let far = geom::norm(geom::sub(to, me)) + 1.2;
-            s.spring_go = t + SPRING_STRETCH;
-            s.spring = Some((d, s.spring_go + far / SPRING_SPEED, s.armed.1, false));
-            s.armed.0 = f64::NEG_INFINITY;
-            s.lap = None;
-            f.balls[k].held = true;
-            f.balls[k].boost = 0.0;
-            f.ev(
-                "spring",
-                k as i64,
-                vec![fv(at[0]), fv(at[1]), fv(d[0]), fv(d[1]), fv(s.armed.1)],
-            );
-        }
+    if knocked && f.balls[k].boost >= SPRING_KNOCK {
+        s.armed = (t + SPRING_SECS, f.balls[k].boost);
+    }
+    if t < s.armed.0
+        && !was_carried
+        && let Some(at) = roped(f, s.ev_i, k)
+    {
+        let me = f.balls[k].p;
+        let to = geom::add(f.balls[o].p, lead(f, me, o, 0.25));
+        let d = unit(geom::sub(to, me));
+        let far = geom::norm(geom::sub(to, me)) + 1.2;
+        s.spring_go = t + SPRING_STRETCH;
+        s.spring = Some((d, s.spring_go + far / SPRING_SPEED, s.armed.1, false));
+        s.armed.0 = f64::NEG_INFINITY;
+        s.lap = None;
+        f.balls[k].held = true;
+        f.balls[k].boost = 0.0;
+        f.ev(
+            "spring",
+            k as i64,
+            vec![fv(at[0]), fv(at[1]), fv(d[0]), fv(d[1]), fv(s.armed.1)],
+        );
     }
     if t < s.spring_go {
         // the rope stretches under it, and it takes its aim
@@ -804,3 +802,6 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
     }
     Some(w)
 }
+
+#[cfg(test)]
+mod tests;

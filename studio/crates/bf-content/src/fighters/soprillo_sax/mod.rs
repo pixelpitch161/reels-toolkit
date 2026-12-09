@@ -4,7 +4,7 @@
 //! YOUR OWN SIZE, SMALL WORLD and 33 CENTIMETRES.
 //!
 //! `look.rs` is its `Look` (the model as the ball), `attacks.rs` and `specials.rs` draw its moves from the fight's
-//! events, `sound.rs` is its part, `card.rs` its card, `personality.rs` its musical personality. Its model is
+//! events, `sound.rs` is its part and `voice.rs` its instrument, `card.rs` its card, `personality.rs` its musical personality. Its model is
 //! Benedikt Eppelsheim's 33 cm soprillo (`studio/reference/models/soprillo_sax/`).
 
 use std::sync::Arc;
@@ -20,19 +20,21 @@ pub mod look;
 pub mod personality;
 pub mod sound;
 mod specials;
+pub mod voice;
 
 pub use card::{CARD, card};
 pub use look::SoprilloSaxLook;
 pub use sound::SoprilloSaxSound;
+pub use voice::SoprilloSaxVoice;
 
 /// Its look.
 pub fn look() -> Option<Box<dyn Look>> {
     Some(Box::new(SoprilloSaxLook::default()))
 }
 
-/// Its instrument voice: SOPRANO SAX's for now (the roster's `pp`).
+/// Its instrument voice.
 pub fn voice() -> Option<Arc<dyn Voice>> {
-    crate::fighters::soprano_sax::voice()
+    Some(Arc::new(SoprilloSaxVoice))
 }
 
 /// Its part on side `k` of the fight `ff`.

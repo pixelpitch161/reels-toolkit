@@ -30,6 +30,11 @@ pub struct SoprilloSaxLook {
 }
 
 impl Look for SoprilloSaxLook {
+    /// Its own panel on the VS card ([`crate::fighters::shared::panels::soprillo_sax`]).
+    fn title_pattern(&self, base: &mut bf_picture::img::RgbF) {
+        crate::fighters::shared::panels::soprillo_sax(base);
+    }
+
     /// Its shatter parts: short lengths of gold tube, keys and pearls.
     fn shards(&self) -> Vec<String> {
         [("tube", 4), ("key", 7), ("pearl", 4)]

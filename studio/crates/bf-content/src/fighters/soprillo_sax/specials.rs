@@ -435,34 +435,35 @@ fn shrink(k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                     1.0 - u,
                 );
             }
-        } else if hit && let Some((o, rp)) = c.foe {
-            if age < 0.5 {
-                // the jar comes down over it
-                let fall = 1.0 - (age / 0.12).min(1.0);
-                jar(img, o, rp, 260.0 * fall * fall, 1.0);
-                if age > 0.12 {
-                    let u = (age - 0.12) / 0.38;
-                    let foot = (o.0, o.1 + rp * 1.02);
-                    px::ink_ring(
+        } else if hit
+            && let Some((o, rp)) = c.foe
+            && age < 0.5
+        {
+            // the jar comes down over it
+            let fall = 1.0 - (age / 0.12).min(1.0);
+            jar(img, o, rp, 260.0 * fall * fall, 1.0);
+            if age > 0.12 {
+                let u = (age - 0.12) / 0.38;
+                let foot = (o.0, o.1 + rp * 1.02);
+                px::ink_ring(
+                    img,
+                    foot,
+                    20.0 + 110.0 * bold::ease_out(u),
+                    4.0 * (1.0 - u),
+                    WHITE,
+                    1.0 - u,
+                );
+                for j in 0..5u64 {
+                    let ang = px::rnd(seed, j) * TAU;
+                    px::glint(
                         img,
-                        foot,
-                        20.0 + 110.0 * bold::ease_out(u),
-                        4.0 * (1.0 - u),
+                        (o.0 + rp * 2.2 * dmath::cos(ang), o.1 - rp + rp * 1.6 * dmath::sin(ang)),
+                        12.0 * (1.0 - u),
                         WHITE,
                         1.0 - u,
                     );
-                    for j in 0..5u64 {
-                        let ang = px::rnd(seed, j) * TAU;
-                        px::glint(
-                            img,
-                            (o.0 + rp * 2.2 * dmath::cos(ang), o.1 - rp + rp * 1.6 * dmath::sin(ang)),
-                            12.0 * (1.0 - u),
-                            WHITE,
-                            1.0 - u,
-                        );
-                    }
-                    smoke(img, foot, age - 0.12, 0.38, 6, 90.0, seed);
                 }
+                smoke(img, foot, age - 0.12, 0.38, 6, 90.0, seed);
             }
         }
     }

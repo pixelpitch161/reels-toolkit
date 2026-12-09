@@ -1,5 +1,5 @@
-//! SOPRILLO SAX's musical personality (on the workbench: quick, bright figures at the top of SOPRANO SAX's
-//! register, whose voice it borrows until its own is built).
+//! SOPRILLO SAX's musical personality (a Studio fighter: its motifs are its own): the top line of the band, quick
+//! bright skips and tumbles an octave over the soprano, and one long whistle.
 
 use crate::personality::{Ornament, Personality, Role, Step};
 
@@ -9,9 +9,9 @@ const fn s(deg: i8, len: u8) -> Step {
 
 /// SOPRILLO SAX's personality.
 pub static PERSONALITY: Personality = Personality {
-    home: 74, // D 5, so its octave is the top of the borrowed voice
+    home: 77, // F 5
     scale: [0, 2, 4, 5, 7, 9, 11],
-    register: (70, 86),
+    register: (68, 94),
     rhythms: &[
         &[0, 2, 4, 6, 8, 10, 12, 14],
         &[0, 3, 6, 8, 11, 14],
