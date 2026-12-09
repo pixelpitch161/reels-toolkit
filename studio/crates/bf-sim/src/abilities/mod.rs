@@ -136,6 +136,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
     if crate::brain::tuba::fire(fight, k, ab)
         || crate::brain::euphonium::fire(fight, k, ab)
         || crate::brain::flute::fire(fight, k, ab)
+        || crate::brain::horn::fire(fight, k, ab)
     {
         return;
     }

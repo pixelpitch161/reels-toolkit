@@ -29,6 +29,8 @@ use bf_picture::{np, pil};
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
 mod bold;
+#[path = "lab.rs"]
+mod lab;
 
 /// `BRASS`.
 const BRASS: V3 = [232.0, 188.0, 92.0];
@@ -1054,7 +1056,11 @@ impl Look for HornLook {
 
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         if p.bold {
-            return self.bold_canvas(p, ic, c);
+            self.bold_canvas(p, ic, c);
+            if c.in_fight {
+                self.lab_canvas(p, ic, c);
+            }
+            return;
         }
         let k = self.k;
         // the call / echo rings light the canvas
@@ -1319,6 +1325,9 @@ impl Look for HornLook {
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
         if p.bold {
             self.bold_after_grade(p, img, f, drawn);
+            if f.in_fight {
+                self.lab_ink(p, img, f, drawn);
+            }
         }
     }
 
