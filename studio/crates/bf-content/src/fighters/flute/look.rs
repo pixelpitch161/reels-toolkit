@@ -40,6 +40,13 @@ use bf_picture::{np, pil};
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
 mod bold;
+/// Its second form (the rework): what the looks share, the crisp marks, and the snakes themselves.
+#[path = "form2.rs"]
+mod form2;
+#[path = "form2_ink.rs"]
+mod form2_ink;
+#[path = "snake.rs"]
+mod snake;
 
 const SILVER: V3 = [206.0, 214.0, 228.0];
 const SILVER_HI: V3 = [250.0, 252.0, 255.0];
@@ -615,6 +622,12 @@ pub struct FluteLook {
     swat_ev: Vec<Swat>,
     /// `SWATS`: basket id -> the times it was swatted.
     swats: BTreeMap<i64, Vec<f64>>,
+    /// This fight's FLUTE is the reworked one (its second form): the bold picture draws `form2.rs`.
+    form2: bool,
+    /// The second form: how much bigger a basket's cobra is drawn (the king's).
+    sizes: BTreeMap<i64, f64>,
+    /// The second form: when each cobra reared, and for how long.
+    rears: BTreeMap<i64, Vec<(f64, f64)>>,
 }
 
 impl Default for FluteLook {
@@ -683,6 +696,9 @@ impl FluteLook {
             swat_down: 1.0,
             swat_ev: Vec::new(),
             swats: BTreeMap::new(),
+            form2: false,
+            sizes: BTreeMap::new(),
+            rears: BTreeMap::new(),
         }
     }
 
@@ -974,6 +990,7 @@ impl Look for FluteLook {
                 self.swats.entry(bid).or_default().push(e.t);
             }
         }
+        self.form2_setup(p, k);
     }
 
     // ------------------------------------------------------------ events
@@ -1182,6 +1199,9 @@ impl Look for FluteLook {
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         if p.bold {
             self.bold_canvas(p, ic, c);
+            if c.in_fight {
+                self.form2_canvas(p, ic, c);
+            }
         }
     }
 
@@ -1194,6 +1214,9 @@ impl Look for FluteLook {
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[bf_picture::look::DrawnBall]) {
         if p.bold {
             self.bold_after_grade(p, img, f, drawn);
+            if f.in_fight {
+                self.form2_ink(p, img, f, drawn);
+            }
         }
     }
 

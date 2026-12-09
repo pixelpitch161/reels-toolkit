@@ -402,6 +402,39 @@ it always was.
   making the blast worth more than the shell (shell x0.25, blast x0.9, the rest x0.42: 57% roster-wide, the
   Clarinet 5 of 12, but 45% of fights without a K.O.), which was not done.
 
+### The Flute, the third reworked fighter (Dec 9)
+
+Design and the owner's picks: `2026-12-09-flute-rework-design.md`. `latest_form("FLUTE")` is 2, so a new fight in
+the app gets the reworked Flute; a fight with `forms = [1, n]`, or without `rework`, is the Flute it always was.
+
+- **The engine** is `bf-sim/src/brain/flute.rs` (tests in `brain/flute/tests.rs`): the trapper, the strike that
+  rears for a beat and locks its lane a third of a beat before it goes, thrown baskets, the bodyguard, the
+  blowpipe (FLUTTER TONGUE), the dance (SNAKE DANCE) and the king cobra (PICCOLO). It takes the striker's beat
+  (basket drops), its sixteenth grid (in place of the nips) and a step after the striker's own (`schedule.rs`), the
+  three abilities (`abilities/mod.rs`, `flute::fire`) and the footwork (`starter.rs`, `flute::want`) only when
+  `flute::on` says so. The cobras stay the striker's own baskets, so `basket` and `strike` events are as in form
+  1 and the look finds them as before; what is new goes out as the events listed at the top of the file. Every
+  number is a constant there, not the roster's (the roster's are form 1's).
+- **The picture** is `bf-content/src/fighters/flute/snake.rs` (the charmed cobra: a posed body with coils, sway,
+  hood, rear, strike and wobble; the king is the same snake made big in steel and gold), `form2.rs` (which fight
+  is a form 2 fight, the snakes in place of the starter's cobras, the floor's shadows) and `form2_ink.rs` (the
+  crisp marks: the shadow that goes first and the fang marks, the tumbling basket, the turban bodyguard, the
+  snake darts, the dance's ribbons, the emperor's entrance), bold look only, every hook behind `FluteLook::form2`
+  (read from the recording's `rework` and `forms` rules). The bodyguard is drawn in the cobras' own steel blue
+  with their dark bands and outline (the owner's call; it was emerald on the try-out page). **The sound** is
+  `FluteSound::form2` in `sound.rs`, behind the same test. The card's texts are in `cards.rs`.
+- **Balance (ground rule 9).** `ballfight pairs --only FLUTE --dmg 0.45 --seeds 6`: it wins 59% of its K.O. fights
+  against the other 45 with the try-out damage numbers times 0.45 (`TUNE`; untuned it won 96%). About half of
+  those test fights end without a K.O. (51%; 28% at x0.5, where it wins 74%): at this scale it needs most of a
+  minute to take 1000 HP, and so do most opponents against a Flute that circles out of reach. Most pairings are
+  one-sided either way. Against the six rivals of its page, 20 fights each from the left corner: Bass Drum 12 wins
+  of 12 K.O.s, Piccolo 2 of 2, Trumpet 0 of 2, Violin 0 of 1, Clarinet 0 of 19, Harp 0 of 20.
+- **The king cobra** needs the Flute under 250 HP, so it shows in about a third of its fights at this balance
+  (32% over 270 fights; under one in ten untuned).
+- **The Clarinet, the Harp, the Horn, the Trombone, the Bass Clarinet, the Contrabassoon and the Organ** win
+  every fight against it that ends: they reach further than a cobra or stay on top of the Flute. Damage alone
+  evens those pairings only near the untuned numbers, where it beats nearly everyone else.
+
 ### The try-out workbench (for the next fighters' pages)
 
 A fighter's ideas are built as real fights before the owner picks. What is shared and stays:
@@ -415,7 +448,7 @@ A fighter's ideas are built as real fights before the owner picks. What is share
   what happened; `ballfight events FIGHT.toml --show kinds` prints a fight's events with their video times;
   `clips.py` takes `"lab"` in a job.
 - When the picks are in: the picked try-outs become the fighter's own brain file and look files, and its try-out
-  code, codes and unpicked looks are deleted (the Tuba's and the Euphonium's were, Dec 9).
+  code, codes and unpicked looks are deleted (the Tuba's, the Euphonium's and the Flute's were, Dec 9).
 
 ## The bold effects (attack upgrades, Nov 24)
 

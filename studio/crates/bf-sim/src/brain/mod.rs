@@ -15,6 +15,7 @@
 
 pub mod blocks;
 pub mod euphonium;
+pub mod flute;
 pub mod lab;
 pub mod pacing;
 pub mod soprillo;
@@ -144,6 +145,8 @@ pub struct State {
     pub euph: [euphonium::State; 2],
     /// What a SOPRILLO SAX on the workbench remembers, per fighter.
     pub soprillo: [soprillo::State; 2],
+    /// What a FLUTE in its second form remembers, per fighter.
+    pub flute: [flute::State; 2],
 }
 
 impl State {
@@ -160,6 +163,7 @@ impl State {
             tuba: [tuba::State::default(), tuba::State::default()],
             euph: [euphonium::State::default(), euphonium::State::default()],
             soprillo: [soprillo::State::default(), soprillo::State::default()],
+            flute: [flute::State::default(), flute::State::default()],
         }
     }
 }
