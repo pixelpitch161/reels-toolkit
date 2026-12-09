@@ -106,12 +106,26 @@ impl PictureCtx {
     }
 
     /// `draw_post(name)`: the faces of a corner post that look at the camera.
-    pub(super) fn draw_post(&self, fr: &mut Frame, cam: &Cam, l: &Lights, corner: usize) {
+    /// (bold hit effects, F25) a shaken post is drawn off its place, its shading as at rest.
+    pub(super) fn draw_post(&self, fr: &mut Frame, cam: &Cam, l: &Lights, corner: usize, t: f64) {
+        let shift = if self.arena_fx.on {
+            self.arena_fx.post_shift(corner, t)
+        } else {
+            [0.0; 3]
+        };
         for f in &self.scene.posts[corner] {
             let ctr = v3::mean(&f.q);
             if v3::dot(f.n, v3::sub(cam.pos, ctr)) > 0.0 {
                 let cc = shade(l, &[f.n], &[ctr], &[f.col], None, 0.6, 0.0, 5.0)[0];
-                fr.poly(cam, &f.q, cc, true);
+                if shift == [0.0; 3] {
+                    fr.poly(cam, &f.q, cc, true);
+                } else {
+                    let q: Vec<V3> =
+                        f.q.iter()
+                            .map(|c| [c[0] + shift[0], c[1] + shift[1], c[2] + shift[2]])
+                            .collect();
+                    fr.poly(cam, &q, cc, true);
+                }
             }
         }
     }

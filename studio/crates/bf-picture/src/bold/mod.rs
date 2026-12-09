@@ -16,6 +16,7 @@
 //! [`blob`]; S3 [`until`] with [`floor::target`], [`floor::lane`] and [`px::glint`]; S4, S6, S7, S9, S10, S11,
 //! S12 and the banners (N4) in [`shared`]; S5 [`floor::wave`]; S8 [`crate::fx::Marks::cap_lives`].
 
+pub mod arena_fx;
 pub mod floor;
 pub mod hits;
 pub mod px;

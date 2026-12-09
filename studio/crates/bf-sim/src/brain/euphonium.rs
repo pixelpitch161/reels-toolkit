@@ -23,8 +23,6 @@ use bf_core::event::Value;
 use super::blocks::{self, View};
 use super::tells::{self, Shape};
 use super::{Want, clamp, lead, perp, unit};
-use crate::abilities;
-use crate::ball::Slot;
 use crate::fight::Fight;
 use crate::geom::{self, V2};
 use crate::kinds::mortar::{self, Shell, ShellKind};
@@ -215,28 +213,12 @@ fn lob(f: &mut Fight, k: usize, s: Shot) -> i64 {
 /// How wide the big one lands.
 const GIANT: f64 = 2.0;
 
-/// The mortar's turn for a EUPHONIUM with try-outs, on every 16th: the stage directions, fire at will, and the
+/// The mortar's turn for a EUPHONIUM with try-outs, on every 16th: fire at will and the
 /// salvo every two beats in the shape that was picked.
 pub fn tick(f: &mut Fight, k: usize, k16: i64) {
     let beat = f.rules.beat;
     let (t, r) = (f.t, f.rules.r);
     let o = 1 - k;
-    if k16 % 4 == 0 {
-        // stage directions for the page's clips: "@low:12" fires that special on beat 12 ("@1", "@2": the unlocks)
-        for code in f.rules.lab.clone() {
-            let Some((slot, at)) = code.strip_prefix('@').and_then(|c| c.split_once(':')) else {
-                continue;
-            };
-            let slot = match slot {
-                "1" => Slot::Unlock1,
-                "2" => Slot::Unlock2,
-                _ => Slot::Low,
-            };
-            if at.parse::<i64>().ok() == Some(k16 / 4) {
-                abilities::trigger(f, k, slot);
-            }
-        }
-    }
     if crate::fight::stunned(f, k) {
         return;
     }

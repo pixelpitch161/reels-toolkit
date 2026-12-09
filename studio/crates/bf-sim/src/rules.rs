@@ -126,9 +126,10 @@ pub struct Rules {
     /// fighter's starter brain with today's attacks; 2 and up are its reworked selves, as they ship. Only with
     /// `rework`.
     pub forms: Option<[i64; 2]>,
-    /// `lab` (absent: none): the try-out ideas of a fighter's rework that are switched on, by their pick codes
-    /// (`"TA1"`, ...). Only a fighter in a form past its starter reads them; they exist so that a fighter's page
-    /// can show each idea in the real app before any is picked, and go when the picks are built.
+    /// `lab` (absent: none): the rework's workbench (`brain::lab`). The try-out ideas of the fighter being reworked
+    /// that are switched on, by their pick codes, and stage directions (`"@low:12"`) that fire a special on a beat.
+    /// Only a fighter in a form past its starter reads them; they exist so that a fighter's page can show each
+    /// idea in the real app before any is picked. A fighter's codes go when its picks are built.
     pub lab: Vec<String>,
 }
 

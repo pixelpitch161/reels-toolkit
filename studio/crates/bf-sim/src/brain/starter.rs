@@ -321,8 +321,11 @@ pub fn row(name: &str) -> Starter {
 /// The newest form of the fighter called `name`: what the Studio writes into a new fight's `forms`, so the fight
 /// keeps replaying with the fighter it was made with after a later rework of it ships. 1 is the starter (today's
 /// attacks, a starter brain); a fighter's rework raises its number here when it merges.
-pub fn latest_form(_name: &str) -> i64 {
-    1
+pub fn latest_form(name: &str) -> i64 {
+    match name {
+        "TUBA" => super::tuba::FORM,
+        _ => 1,
+    }
 }
 
 /// The dev fighter the checks aim at.

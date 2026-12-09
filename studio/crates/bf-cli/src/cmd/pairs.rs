@@ -322,7 +322,11 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
                             .and_then(|()| {
                                 if !a.classic {
                                     rules.rework = Some(1);
-                                    rules.forms = (form != 1).then_some([1, form]);
+                                    // every fighter as it ships (its newest form); the dummy's form is its
+                                    // behaviour
+                                    let own = |f: &FighterCfg| bf_sim::brain::starter::latest_form(&f.name);
+                                    let pair = [own(left), if a.dummy { form } else { own(right) }];
+                                    rules.forms = (pair != [1, 1]).then_some(pair);
                                 }
                                 let setup = Setup {
                                     fighters: [left, right],

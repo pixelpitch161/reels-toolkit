@@ -1,18 +1,20 @@
-//! TUBA's card: what the Match-up corner card and the Music screen say about it. From the kit module's docstring
-//! (`kit/fighters/tuba.py`), the roster entry and `docs/ballfight/RULES.md`'s colour table.
+//! TUBA's card: what the Match-up corner card and the Music screen say about it. The weapon and its abilities are
+//! the reworked Tuba's (its second form, `docs/studio/2026-12-08-tuba-rework-design.md`), the one a new fight
+//! gets; the rest is from the roster entry and `docs/ballfight/RULES.md`'s colour table.
 
 use crate::cards::FighterCard;
 
 /// Its card.
 pub static CARD: Option<FighterCard> = Some(FighterCard {
     weapon: "Oom-pah swallow",
-    text: "Every four beats the bell breathes in (oom) and sucks the enemy toward it; if the enemy touches the bell \
-           it is swallowed whole and rides inside. Two beats after the oom comes the pah: the tuba spits it out like \
-           a cannonball, and it hurts more if it hits the ropes. Every gulp lets the bell reach further.",
+    text: "A heavyweight bouncer: small knocks bounce off it and it walks the enemy to the ropes. Every four beats \
+           the bell breathes in for two beats (oom) and drags in whatever is in front of it; an enemy that reaches \
+           the bell is swallowed whole and, on the pah, spat like a cannonball into the nearest rope. A breath \
+           that catches nobody ends in a gust that blows the enemy back into the ropes.",
     abilities: [
-        "An oom-pah every 2 beats instead of 4, for 8 beats",
-        "A brass dome that blocks every hit for 6 beats",
-        "A sub note builds for 2 beats under where the enemy is heading, then the floor slams there, below 25 HP",
+        "A rampage: it winds up and charges every 2 beats, for 8 beats",
+        "A brass pen drops round the enemy for 6 beats; its only door opens while the tuba breathes in",
+        "A belly flop: it leaps and comes down on the enemy, then has to catch its breath, below 250 HP",
     ],
     colour: "Indigo",
     usually_plays: "Bass",
