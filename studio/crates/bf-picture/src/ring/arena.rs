@@ -161,6 +161,7 @@ impl PictureCtx {
         let ph_b = py::fmod_py(t, g.beat);
         let on_b = ph_b < 0.12 || ph_b > g.beat - 0.04;
         let beat_j = beat + i64::from(ph_b > g.beat - 0.04);
+        let mut sign = None;
         for (_, item) in &items {
             match *item {
                 Item::Stand(j, c) => {
@@ -275,6 +276,17 @@ impl PictureCtx {
                         pil::line(pic, &[(x - 1.6 * rh, ya), (x - 2.1 * rh + sway, up)], &arm, 1);
                         pil::line(pic, &[(x + 1.6 * rh, ya), (x + 2.1 * rh + sway, up)], &arm, 1);
                     }
+                    // (the opening's hooks) the requester's sign, held over their head through the fight
+                    if self.sign_seat == Some(j)
+                        && duck <= 0.3
+                        && g.t_fight + 0.15 <= t
+                        && t < g.t_glide
+                        && let Some(fx) = &self.opening
+                    {
+                        // drawn once the whole crowd is down: the people beside the holder must not stand on it
+                        let light: V3 = std::array::from_fn(|c| spill * (1.0 + 0.9 * tint[j][c]));
+                        sign = Some((fx, (x + sway, y), rh, body, light));
+                    }
                     let ph = q.ph;
                     // phones up (lots more for the champion)
                     if duck <= 0.3 && ph < 0.07 + 0.45 * py_max(wk, 0.5 * fin) {
@@ -307,6 +319,9 @@ impl PictureCtx {
                     }
                 }
             }
+        }
+        if let Some((fx, at, rh, body, light)) = sign {
+            fx.held_sign(&mut fr.pil, at, rh, body, light);
         }
     }
 }

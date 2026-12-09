@@ -712,6 +712,7 @@ mod tests {
             search_stop: crate::model::SearchStop::Fits1000,
             frame_rate: crate::model::FrameRate::Fps30,
             rematch_text: true,
+            intro: Default::default(),
         }
     }
 

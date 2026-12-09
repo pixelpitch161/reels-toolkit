@@ -501,5 +501,7 @@ impl PictureCtx {
         }
         ui::draw_captions(img, log, t, &cap_wins, &wins);
         ui::draw_captions(img, log, t, &self.show.cap_comment, &hi_gold);
+        // (the opening's hooks) the question and the credit in the countdown, the sign, the pick's answer
+        self.opening_ui(img, log, t, card_closed);
     }
 }

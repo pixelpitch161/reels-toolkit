@@ -146,6 +146,15 @@ pub fn title_preview(ff: &FightFile) -> Result<Rgb8, ContentError> {
             ff.series_tag.as_deref(),
             layout,
         )?;
+        // the opening's hooks, as the picture's card has them
+        let card = match ff.opening() {
+            Some(o) => {
+                let col = cfg.map(|c| c.color.map(f64::from));
+                let names = [show.names[0].clone(), show.names[1].clone()];
+                card.with_opening(bf_picture::bold::opening::OpeningFx::new(o, &names, col))
+            }
+            None => card,
+        };
         // a fight with the bold effects has the bold card (no ring under a preview: no landing)
         let card = if ff.bold() {
             card.into_bold(ff.picture.shard_seed, None)

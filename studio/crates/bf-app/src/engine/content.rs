@@ -386,12 +386,13 @@ fn ball(closeup: &bf_picture::img::Img<u8>, glass: [f64; 3], color: [u8; 3]) -> 
 ///
 /// Drawing the card takes about 40 ms, so this runs on a thread of its own, never on the coordinator.
 pub fn describe(r#gen: Gen, draft: &Draft) -> Event {
-    describe_as(r#gen, draft, false)
+    describe_as(r#gen, draft, false, &crate::seam::IntroPlan::default())
 }
 
-/// [`describe`], with the card showing REMATCH along the divider in place of VS when `rematch` (as the render
+/// [`describe`], with the opening's parts as `intro` has them (`convert::apply_intro`, as the render does), and
+/// with the card showing REMATCH along the divider in place of VS when `rematch` (as the render
 /// does for a rematch, `state::queue_run`); a word that fits at no scale keeps VS.
-pub fn describe_as(r#gen: Gen, draft: &Draft, rematch: bool) -> Event {
+pub fn describe_as(r#gen: Gen, draft: &Draft, rematch: bool, intro: &crate::seam::IntroPlan) -> Event {
     let [left, right] = [draft.fighters[0].as_str(), draft.fighters[1].as_str()];
     match convert::build(draft) {
         Ok(ff) => Event::FightInfo {
@@ -408,7 +409,7 @@ pub fn describe_as(r#gen: Gen, draft: &Draft, rematch: bool) -> Event {
                 .map(|(key, _)| bf_content::pair_rule_text(key).map_or_else(|| key.clone(), str::to_string))
                 .collect(),
             captions: convert::caption_texts(&bf_content::draft_captions(left, right)),
-            title_card: rematch_card(&ff, rematch).map(|img| Frame {
+            title_card: rematch_card(&convert::with_intro(&ff, intro), rematch).map(|img| Frame {
                 w: img.w as u32,
                 h: img.h as u32,
                 rgb: Arc::from(img.data),

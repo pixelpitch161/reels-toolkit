@@ -1,19 +1,22 @@
-//! EUPHONIUM's card: what the Match-up corner card and the Music screen say about it. From
-//! `kit/fighters/euphonium.py`'s docstring, its roster entry (BELL MORTAR every 2 beats; MARCHING ORDERS a salvo every
-//! beat for 8 beats, IDENTITY CRISIS the enemy's last ability, NOT A TUBA a barrage below 25 HP), the series colour
-//! table (amber) and its role in its kit config (the warm tenor melody of #38).
+//! EUPHONIUM's card: what the Match-up corner card and the Music screen say about it. The weapon and its abilities
+//! are the reworked Euphonium's (its second form, `docs/studio/2026-12-09-euphonium-rework-design.md`), the one a
+//! new fight gets; the rest is from `kit/fighters/euphonium.py`'s docstring, the series colour table (amber) and
+//! its role in its kit config (the warm tenor melody of #38).
 
 use crate::cards::FighterCard;
 
 /// Its card.
 pub static CARD: Option<FighterCard> = Some(FighterCard {
     weapon: "Bell mortar",
-    text: "Every two beats the upright bell lobs brass shells that arc high and land where the enemy is heading. A \
-           shadow grows where each will fall. Every salvo that lands adds half a shell to the next.",
+    text: "A parade gunner: it marches the ropes from corner to corner, a step on every beat. Every two beats the \
+           upright bell lobs one big shell whose landing mark creeps after the enemy and locks half a beat before \
+           it lands. Every landing leaves a pool of molten brass that slows the enemy for six beats, and an enemy \
+           that gets in its face takes the bell point blank instead.",
     abilities: [
-        "Marching orders: a salvo every beat for 8 beats",
-        "It copies the enemy's last move, and for a bar its ball shows the enemy's instrument in amber",
-        "A rain of shells across the whole ring, below 25 HP",
+        "Marching orders: a marching band crosses the ring in 4 beats and tramples the enemy; one lane stays open",
+        "It lobs a bomb over its own head and swaps places with the enemy just before it lands; a solid hit on it \
+         calls the swap off",
+        "The big one: a giant shell whose mark follows the enemy, then locks a beat before it lands, below 250 HP",
     ],
     colour: "Amber",
     usually_plays: "Melody",
@@ -61,7 +64,7 @@ mod tests {
                 assert!(!text.to_uppercase().contains(retired), "{text:?}");
             }
         }
-        assert!(c.abilities[2].ends_with("below 25 HP"));
+        assert!(c.abilities[2].ends_with("below 250 HP"));
         assert!(!c.can_play_bass && !c.emoji.is_empty());
         assert!(c.tags.iter().all(|t| t.starts_with('#') && *t == t.to_lowercase()));
         // the dispatch finds it

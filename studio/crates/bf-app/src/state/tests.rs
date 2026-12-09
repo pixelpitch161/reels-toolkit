@@ -15,6 +15,7 @@ fn settings() -> Settings {
         search_stop: crate::model::SearchStop::Fits1000,
         frame_rate: crate::model::FrameRate::Fps30,
         rematch_text: true,
+        intro: Default::default(),
     }
 }
 
@@ -1581,5 +1582,74 @@ fn the_preview_card_says_rematch_for_an_uploaded_pairing() {
         rematch_of(&s.dispatch(Action::SetRematchText(true))),
         Some(true),
         "and on again"
+    );
+}
+
+#[test]
+fn the_request_is_kept_on_the_draft_and_its_pick_follows_a_swap() {
+    let mut s = ready();
+    let generation = s.generation();
+    let mut fx = s.dispatch(Action::SetRequestBy("@a, @b".to_string()));
+    fx.extend(s.dispatch(Action::SetRequestComment("do it".to_string())));
+    fx.extend(s.dispatch(Action::SetRequestPick(Some(0))));
+    fx.extend(s.dispatch(Action::SetRequestCount(Some(3))));
+    let asked = sent(&fx);
+    assert_eq!(
+        asked.len(),
+        3,
+        "the card is drawn again for the handles, the comment and the pick: {asked:?}"
+    );
+    assert!(asked.iter().all(is_describe), "and nothing else is asked: {asked:?}");
+    assert!(
+        s.dispatch(Action::SetRequestBy("@a, @b".to_string())).is_empty(),
+        "no change, nothing to do"
+    );
+    assert_eq!(s.generation(), generation, "and they are no new fight");
+    let r = &s.vm.draft.request;
+    assert_eq!(
+        (r.by.as_str(), r.comment.as_str(), r.pick, r.count),
+        ("@a, @b", "do it", Some(0), Some(3))
+    );
+    assert_eq!(r.handles(), ["@a", "@b"]);
+    s.dispatch(Action::SwapSides);
+    assert_eq!(s.vm.draft.request.pick, Some(1), "they picked a fighter, not a corner");
+    s.dispatch(Action::SetRequestCount(Some(0)));
+    assert_eq!(s.vm.draft.request.count, None);
+    s.dispatch(Action::SetRequestPick(Some(2)));
+    assert_eq!(s.vm.draft.request.pick, None);
+}
+
+#[test]
+fn the_preview_card_follows_the_intro_switches_and_the_records() {
+    let intro_of = |fx: &[Effect]| {
+        sent(fx).iter().find_map(|c| match c {
+            Command::DescribeFight { intro, .. } => Some(*intro),
+            _ => None,
+        })
+    };
+    let mut s = ready();
+    let row = ["TROMBONE".to_string(), "FLUTE".to_string()];
+    let id = s.vm.history.record(row, 5, Some("FLUTE".to_string()), 1);
+    let plan = intro_of(&s.dispatch(Action::SetUploaded { id, uploaded: true })).expect("the card again");
+    assert_eq!(
+        plan.records,
+        Some([[1, 0], [0, 1]]),
+        "the flute's win, the trombone's loss"
+    );
+    let off = crate::model::IntroCard {
+        together: false,
+        question: true,
+        records: false,
+    };
+    let fx = s.dispatch(Action::SetIntroCard(off));
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::SaveSettings(set) if set.intro == off))
+    );
+    let plan = intro_of(&fx).expect("the card again");
+    assert_eq!((plan.together, plan.question, plan.records), (false, true, None));
+    assert!(
+        s.dispatch(Action::SetIntroCard(off)).is_empty(),
+        "no change, nothing to do"
     );
 }

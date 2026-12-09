@@ -42,14 +42,12 @@ use crate::fighters::shared::reeds::{self, Num, Px};
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
 mod bold;
-#[path = "lab.rs"]
-mod lab;
-#[path = "vis.rs"]
-mod vis;
-#[path = "vis2.rs"]
-mod vis2;
-#[path = "vis3.rs"]
-mod vis3;
+#[path = "form2.rs"]
+mod form2;
+#[path = "form2_moves.rs"]
+mod form2_moves;
+#[path = "form2_switch.rs"]
+mod form2_switch;
 
 /// `INK`.
 const INK: V3 = [18.0, 10.0, 26.0];
@@ -317,12 +315,12 @@ pub struct EuphoniumLook {
     lands: Vec<Land>,
     /// `BARRAGE_SALVOS`.
     barrage_salvos: Vec<i64>,
-    /// The rework try-outs' shells: `(salvo, splash, style)` by salvo, from the workbench's `fx_shell` events.
+    /// This fight's EUPHONIUM is the reworked one (its second form): the bold picture draws `form2.rs`.
+    form2: bool,
+    /// The second form's shells: `(salvo, splash, style)` by salvo, from the engine's `fx_shell` events.
     sizes: Vec<(i64, f64, i64)>,
-    /// The rework's visual treatments picked for this fight.
-    vis: vis::Vis,
-    /// The calls of the switch, for the treatments that draw its bomb.
-    switches: Vec<vis3::Sw>,
+    /// The second form's calls of the switch.
+    switches: Vec<form2_switch::Sw>,
     /// `COPIES`.
     copies: Vec<Copy>,
     /// `SWATS`: `(t, lance owner, x, z)` of the swats of its shells.
@@ -463,14 +461,14 @@ impl Look for EuphoniumLook {
         self.salvos = state::salvos(ev, k);
         self.lands = state::lands(ev, k);
         self.barrage_salvos = ev.iter().filter(|e| mine(e, "barrage")).map(|e| e.i(4)).collect();
+        self.form2_setup(p, k);
         self.sizes = ev
             .iter()
-            .filter(|e| mine(e, "fx_shell"))
+            .filter(|e| self.form2 && mine(e, "fx_shell"))
             .map(|e| (e.i(3), e.f(4), e.i(5)))
             .collect();
         self.sizes.sort_by_key(|s| s.0);
-        self.vis_setup(p, k);
-        self.vis3_setup(p, k);
+        self.switch_setup(p, k);
         self.copies = ev
             .iter()
             .filter(|e| mine(e, "copy"))

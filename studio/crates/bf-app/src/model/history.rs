@@ -180,6 +180,30 @@ impl History {
             .any(|row| row.uploaded && pair(&row.fighters) == pair(fighters) && !same(row))
     }
 
+    /// A fighter's wins and losses over the fights ticked as uploaded whose winner is known: the intro card's
+    /// record. `this` (fighters, seed, details) is the fight being made, which does not count when it is already a
+    /// row (the same rule as `is_rematch`), so making a video again never changes its own card.
+    pub fn tally(&self, fighter: &str, this: Option<(&[String; 2], u64, Option<&FightDetails>)>) -> [u32; 2] {
+        let same = |row: &FightRecord| {
+            this.is_some_and(|(fighters, seed, details)| {
+                row.fighters == *fighters
+                    && row.seed == Some(seed)
+                    && match (&row.details, details) {
+                        (Some(a), Some(b)) => a == b,
+                        _ => true,
+                    }
+            })
+        };
+        let mut record = [0, 0];
+        for row in self.fights.iter().filter(|row| row.uploaded && !same(row)) {
+            let Some(winner) = row.winner.as_deref() else { continue };
+            if row.fighters.iter().any(|f| f == fighter) {
+                record[usize::from(winner != fighter)] += 1;
+            }
+        }
+        record
+    }
+
     /// Whether the pairing `fighters` (either sides) has any fight ticked as uploaded: the preview card's rematch,
     /// before a seed is chosen.
     pub fn has_uploaded(&self, fighters: &[String; 2]) -> bool {
@@ -374,6 +398,34 @@ mod tests {
         assert!(h.delete(0));
         assert_eq!(h.fights.len(), 2);
         assert!(h.fight(0).is_none());
+    }
+
+    #[test]
+    fn a_tally_counts_uploaded_fights_with_a_winner_and_not_this_fight() {
+        let mut h = History::default();
+        let a = h.record(pair("FLUTE", "TROMBONE"), 7, Some("FLUTE".to_string()), 100);
+        let b = h.record(pair("TROMBONE", "FLUTE"), 8, Some("TROMBONE".to_string()), 100);
+        let c = h.record(pair("FLUTE", "TUBA"), 9, Some("FLUTE".to_string()), 100);
+        h.record(pair("FLUTE", "HARP"), 10, Some("HARP".to_string()), 100);
+        let e = h.record(pair("FLUTE", "CELLO"), 11, None, 100);
+        assert_eq!(h.tally("FLUTE", None), [0, 0], "nothing uploaded yet");
+        for id in [a, b, c, e] {
+            h.set_uploaded(id, true);
+        }
+        assert_eq!(
+            h.tally("FLUTE", None),
+            [2, 1],
+            "the unticked loss and the unknown winner do not count"
+        );
+        assert_eq!(h.tally("TROMBONE", None), [1, 1]);
+        assert_eq!(h.tally("OBOE", None), [0, 0]);
+        let this = pair("FLUTE", "TROMBONE");
+        assert_eq!(
+            h.tally("FLUTE", Some((&this, 7, None))),
+            [1, 1],
+            "this same fight is not on its own card"
+        );
+        assert_eq!(h.tally("FLUTE", Some((&this, 99, None))), [2, 1]);
     }
 
     #[test]

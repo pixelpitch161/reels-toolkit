@@ -58,6 +58,12 @@ pub const FRAME_RATE_NOTE: &str = "30 fps is the series' own rate. 60 fps moves 
 pub const REMATCH_NOTE: &str = "A fight of a pairing that already has an uploaded fight (either sides, in Matchups) \
                                 shows REMATCH along the intro card's divider instead of VS. A change applies to the \
                                 next video that starts.";
+/// The "Intro card" switches' words, and what the row says under them.
+pub const INTRO_SWITCHES: [&str; 3] = ["Both names first", "WHO WINS?", "Records"];
+pub const INTRO_NOTE: &str = "Both names land before VS, WHO WINS? shows in the countdown, and the records count the \
+                              fights ticked as uploaded. Only fights started in the app have this opening.";
+/// The gap between two "Intro card" switches side by side.
+const INTRO_GAP: f32 = 20.0;
 /// The "Rematch intro" switch's words.
 pub const REMATCH_SWITCH: &str = "Show REMATCH in place of VS";
 /// The "Problems" row when the PC gave the app no folder for its files (so none for its reports either).
@@ -128,6 +134,7 @@ fn settings_rows(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     row(ui, "Video encoding", |ui| encoding(ui, vm, out));
     row(ui, "Frame rate", |ui| frame_rate(ui, vm, out));
     row(ui, "Rematch intro", |ui| rematch_text(ui, vm, out));
+    row(ui, "Intro card", |ui| intro_card(ui, vm, out));
     row(ui, "Stop the search at", |ui| search_stop(ui, vm, out));
     row(ui, "Video encoder", |ui| {
         let text = match &vm.ffmpeg {
@@ -303,6 +310,36 @@ fn rematch_text(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         out.push(Action::SetRematchText(!on));
     }
     note(ui, REMATCH_NOTE);
+}
+
+/// The three "Intro card" switches, then what they do. A click pushes `SetIntroCard` with that switch turned.
+fn intro_card(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    let card = vm.settings.intro;
+    let turned = [
+        crate::model::IntroCard {
+            together: !card.together,
+            ..card
+        },
+        crate::model::IntroCard {
+            question: !card.question,
+            ..card
+        },
+        crate::model::IntroCard {
+            records: !card.records,
+            ..card
+        },
+    ];
+    let on = [card.together, card.question, card.records];
+    // side by side while the row has the room, one under the other when it has not
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(INTRO_GAP, 4.0);
+        for k in 0..3 {
+            if seen(buttons::switch(ui, INTRO_SWITCHES[k], on[k])).clicked() {
+                out.push(Action::SetIntroCard(turned[k]));
+            }
+        }
+    });
+    note(ui, INTRO_NOTE);
 }
 
 /// "200 fits", "1,000 fits", "5,000 fits" and "No limit", the chosen one inverted, then what they mean. A click on

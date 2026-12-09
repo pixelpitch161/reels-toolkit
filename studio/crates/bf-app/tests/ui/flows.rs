@@ -56,6 +56,7 @@ impl Temp {
             search_stop: bf_app::model::SearchStop::Fits1000,
             frame_rate: bf_app::model::FrameRate::Fps30,
             rematch_text: true,
+            intro: Default::default(),
         }
     }
 }

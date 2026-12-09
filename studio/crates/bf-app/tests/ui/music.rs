@@ -1175,6 +1175,7 @@ pub fn kit_vm(pair: &str, step: Step, take: bool) -> ViewModel {
         search_stop: bf_app::model::SearchStop::Fits1000,
         frame_rate: bf_app::model::FrameRate::Fps30,
         rematch_text: true,
+        intro: Default::default(),
     };
     let (mut state, _) = AppState::new(settings, Queue::new(), Vec::new(), 8);
     state.apply(Event::Roster(content::roster()));
