@@ -20,6 +20,7 @@ pub mod lab;
 pub mod pacing;
 pub mod soprillo;
 pub mod starter;
+pub mod subsax;
 pub mod tells;
 #[cfg(test)]
 mod tests;
@@ -147,6 +148,8 @@ pub struct State {
     pub soprillo: [soprillo::State; 2],
     /// What a FLUTE in its second form remembers, per fighter.
     pub flute: [flute::State; 2],
+    /// What a SUB-CONTRABASS SAX on the workbench remembers, per fighter.
+    pub subsax: [subsax::State; 2],
 }
 
 impl State {
@@ -164,6 +167,7 @@ impl State {
             euph: [euphonium::State::default(), euphonium::State::default()],
             soprillo: [soprillo::State::default(), soprillo::State::default()],
             flute: [flute::State::default(), flute::State::default()],
+            subsax: [subsax::State::default(), subsax::State::default()],
         }
     }
 }

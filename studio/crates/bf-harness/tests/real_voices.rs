@@ -281,7 +281,8 @@ fn the_bassoons_keys_and_bellows_are_their_own_not_each_other() {
 // ACOUSTIC, ELECTRIC, BASS GUITAR, UKULELE, HARP and MARIMBA play on Voice Engine 2 under Composed:
 // `engine2_built.rs`
 
-// OPHICLEIDE, BARITONE HORN and BASS SAX (stage 6f), and ENGLISH HORN, play on Voice Engine 2 under Composed:
+// OPHICLEIDE, BARITONE HORN and BASS SAX (stage 6f), ENGLISH HORN and SUB-CONTRABASS SAX play on Voice Engine 2 under
+// Composed:
 // `engine2_built.rs`
 
 #[test]

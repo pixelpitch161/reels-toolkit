@@ -136,6 +136,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::euphonium::fire(fight, k, ab)
         || crate::brain::soprillo::fire(fight, k, ab)
         || crate::brain::flute::fire(fight, k, ab)
+        || crate::brain::subsax::fire(fight, k, ab)
     {
         return;
     }
@@ -289,6 +290,9 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         AbilityKind::River => tuonela::start_river(fight, k, ab),
         AbilityKind::StillWater => tuonela::start_still_water(fight, k, ab),
         AbilityKind::Neither => tuonela::start_neither(fight, k, ab),
+        // SUB-CONTRABASS SAX's three (Studio kinds): `brain::subsax::fire` above took them for the sax itself, and
+        // they are its own body, so a fighter that copies one gets nothing
+        AbilityKind::Far | AbilityKind::Record | AbilityKind::Years => {}
         // BASS GUITAR's (Studio kinds, in its weapon's module)
         AbilityKind::FretSlide => pick::start_fret_slide(fight, k, ab),
         AbilityKind::Headstock => pick::start_headstock(fight, k, ab),
