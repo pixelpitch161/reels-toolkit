@@ -1161,6 +1161,41 @@ fn the_effects_default_to_classic_and_bold_is_opt_in() {
     assert!(e.contains("effects"), "{e}");
 }
 
+/// The arenas (2026-12-09): a file without a venue is the original arena, written back without it; a venue and a
+/// mood read, write and read back, never feed the fight, and another word is refused by name.
+#[test]
+fn venue_defaults_to_original_and_round_trips() {
+    let ff = episode();
+    assert_eq!(ff.picture.venue, "original");
+    assert_eq!(ff.picture.venue_mood, "purple");
+    let text = ff.to_toml();
+    assert!(!text.contains("venue"), "{text}");
+    let mut neon = ff.clone();
+    neon.picture.venue = "neon_grid".into();
+    neon.picture.venue_mood = "ice_blue".into();
+    let text = neon.to_toml();
+    assert!(text.contains("venue = \"neon_grid\""), "{text}");
+    assert!(text.contains("venue_mood = \"ice_blue\""), "{text}");
+    assert_eq!(FightFile::parse(&text).expect("reads back"), neon);
+    for feeds in [[false, false], [true, true]] {
+        assert_eq!(neon.search_key(&feeds), ff.search_key(&feeds));
+    }
+    let mut odd = ff.clone();
+    odd.picture.venue = "sparkly".into();
+    let e = validate_err(&odd);
+    assert!(
+        e.starts_with("picture.venue: must be one of original, main_event"),
+        "{e}"
+    );
+    let mut odd = ff.clone();
+    odd.picture.venue_mood = "sparkly".into();
+    let e = validate_err(&odd);
+    assert!(
+        e.starts_with("picture.venue_mood: must be one of purple, red_hot"),
+        "{e}"
+    );
+}
+
 /// The melody style of the Composed arrangement (sound upgrade, 2026-11-25): an optional word after the music
 /// seed. A file without it reads as none and is written back without it, so every older file is unchanged.
 #[test]

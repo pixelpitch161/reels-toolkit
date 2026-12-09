@@ -64,6 +64,28 @@ pub const ARRANGEMENTS: [&str; 2] = ["classic", "composed"];
 /// sizes, wind-up warnings, status marks and a side banner for each fighter's special move).
 pub const EFFECTS: [&str; 2] = ["classic", "bold"];
 
+/// The arenas a fight can be drawn in (the arenas of 2026-12-09, `docs/studio/2026-12-09-arenas-design.md`):
+/// `original` (the arena of every fight made before them, the default when a file gives none) and the twelve
+/// venues. Only the picture reads it; the fight is the same in every one.
+pub const VENUES: [&str; 13] = [
+    "original",
+    "main_event",
+    "concert_hall",
+    "rock_festival",
+    "neon_grid",
+    "jazz_club",
+    "fiesta_plaza",
+    "barn_dance",
+    "friday_night_lights",
+    "colosseum",
+    "warehouse_cage",
+    "cathedral",
+    "ice_rink",
+];
+
+/// The Main Event's moods (`purple` the default); the other arenas have none.
+pub const VENUE_MOODS: [&str; 5] = ["purple", "red_hot", "ice_blue", "black_gold", "classic_boxing"];
+
 /// How many fighters a fight has.
 pub const FIGHTERS: usize = 2;
 
@@ -364,6 +386,11 @@ pub struct PictureSeeds {
     /// none, so every fight made before the designs is drawn as it was. Which designs a fighter has is the
     /// content's to say (`bf_content::designs`).
     pub designs: [u32; 2],
+    /// The arena the fight is drawn in (format 2, `venue`; 2026-12-09): one of [`VENUES`], `original` when a file
+    /// gives none, so every fight made before the arenas is drawn as it was.
+    pub venue: String,
+    /// The Main Event's mood (format 2, `venue_mood`): one of [`VENUE_MOODS`], `purple` when a file gives none.
+    pub venue_mood: String,
     /// The opening's hooks (format 2, `opening` and the keys beside it): who asked for the fight, the question in
     /// the countdown, the teams and the records. `None` is the opening of every fight made before them; they show
     /// only with the bold effects ([`FightFile::opening`]).
@@ -842,6 +869,18 @@ impl PictureSeeds {
             return Err(err(
                 "picture.effects",
                 format!("must be one of {}, found {:?}", EFFECTS.join(", "), self.effects),
+            ));
+        }
+        if !VENUES.contains(&self.venue.as_str()) {
+            return Err(err(
+                "picture.venue",
+                format!("must be one of {}, found {:?}", VENUES.join(", "), self.venue),
+            ));
+        }
+        if !VENUE_MOODS.contains(&self.venue_mood.as_str()) {
+            return Err(err(
+                "picture.venue_mood",
+                format!("must be one of {}, found {:?}", VENUE_MOODS.join(", "), self.venue_mood),
             ));
         }
         for (name, (a, b)) in &self.title_lines {

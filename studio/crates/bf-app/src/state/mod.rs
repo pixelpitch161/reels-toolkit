@@ -381,6 +381,10 @@ pub enum Action {
     },
     SwapSides,
     SetTheme(String),
+    /// The Match-up screen's "Arena" row: a `picture.venue` word (any other word changes nothing).
+    SetVenue(String),
+    /// The Main Event's mood: a `picture.venue_mood` word (any other word changes nothing).
+    SetVenueMood(String),
     SetBars(u32),
     SetHandicap {
         side: usize,
@@ -688,6 +692,20 @@ impl AppState {
             Action::PickFighter { side, name } => self.pick_fighter(side, &name),
             Action::SwapSides => self.swap_sides(),
             Action::SetTheme(name) => self.set_theme(&name),
+            // the arena: the take's video is drawn in it, so a chosen seed's take is made again once a step opens or
+            // the player is used, as for the card
+            Action::SetVenue(word) => {
+                if bf_core::fightfile::VENUES.contains(&word.as_str()) && word != self.vm.draft.venue {
+                    self.vm.draft.venue = word;
+                    self.retake |= self.wanted.is_some();
+                }
+            }
+            Action::SetVenueMood(word) => {
+                if bf_core::fightfile::VENUE_MOODS.contains(&word.as_str()) && word != self.vm.draft.venue_mood {
+                    self.vm.draft.venue_mood = word;
+                    self.retake |= self.wanted.is_some();
+                }
+            }
             Action::SetBars(bars) => self.set_bars(bars),
             Action::SetHandicap { side, value, released } => self.set_handicap(side, value, released, &mut fx),
             Action::ResetHandicap => self.reset_handicap(&mut fx),
@@ -916,6 +934,8 @@ fn empty_draft() -> Draft {
         backing_hits: None,
         tuning: Vec::new(),
         pinned: None,
+        venue: crate::model::draft::new_venue(),
+        venue_mood: crate::model::draft::new_venue_mood(),
         base: None,
     }
 }

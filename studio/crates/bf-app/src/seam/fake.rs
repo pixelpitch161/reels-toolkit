@@ -595,6 +595,8 @@ impl Engine {
             backing_hits: None,
             tuning: Vec::new(),
             pinned: None,
+            venue: crate::model::draft::new_venue(),
+            venue_mood: crate::model::draft::new_venue_mood(),
             base: None,
         }
     }
@@ -861,6 +863,8 @@ mod tests {
             backing_hits: None,
             tuning: Vec::new(),
             pinned: None,
+            venue: crate::model::draft::new_venue(),
+            venue_mood: crate::model::draft::new_venue_mood(),
             base: None,
         }
     }

@@ -574,6 +574,22 @@ A fighter's ideas are built as real fights before the owner picks. What is share
   code, codes and unpicked looks are deleted (the Tuba's, the Euphonium's, the Flute's and the French Horn's
   were, Dec 9).
 
+## The arenas (Dec 9)
+
+Twelve arenas besides the original: Main Event, Concert Hall, Rock Festival, Neon Grid, Jazz Club, Fiesta Plaza, Barn
+Dance, Friday Night Lights, Colosseum, Warehouse Cage, Cathedral, Ice Rink (design
+`2026-12-09-arenas-design.md`, idea pages linked there). The fight file's `picture.venue` names the arena
+(`bf_core::fightfile::VENUES`; absent = `original`, today's arena, so every older fight draws as it did) and
+`picture.venue_mood` the Main Event's mood (`VENUE_MOODS`: purple, red_hot, ice_blue, black_gold,
+classic_boxing). Only the picture reads them: they are not in the search key. New fights start in the Main Event,
+purple; the Match-up screen's "Arena" row (with "Mood" while the Main Event is chosen) changes it. Code:
+`bf-picture/src/ring/venue.rs` (each arena's colours, lights, shapes, floor and canvas; `Kind`, `Mood`),
+`venue_draw.rs` (lights, stands, crowd, barrier, ropes, glows, air, front layer), `venue_main.rs` (the Main Event's
+board text, cold sparks, streamers); hooks in `ring/{mod,arena,canvas,state,frame}.rs` run only when the file
+names an arena. The Main Event never shows the app's name: its LED boards scroll the two fighters' names. The
+Match-up strip grew a row, so the matchup snapshots (`matchup_*`, `real_matchup_1440x900`) need updating at the
+next run of the app's screen tests on the PC.
+
 ## The colour designs (Dec 9)
 
 Thirteen fighters have a colour design the owner picked one instrument at a time: Tuba T3 Indigo lacquer, Violin

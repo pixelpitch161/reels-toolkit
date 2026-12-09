@@ -1654,6 +1654,33 @@ fn the_preview_card_follows_the_intro_switches_and_the_records() {
     );
 }
 
+/// The Match-up screen's "Arena" row (2026-12-09): a new fight starts in the Main Event, purple; an arena or mood
+/// word changes the draft, another word changes nothing, and none of it is a new fight.
+#[test]
+fn the_arena_row_sets_the_drafts_arena() {
+    let mut s = ready();
+    assert_eq!(
+        (s.vm.draft.venue.as_str(), s.vm.draft.venue_mood.as_str()),
+        ("main_event", "purple")
+    );
+    let generation = s.generation();
+    s.dispatch(Action::SetVenueMood("black_gold".to_string()));
+    s.dispatch(Action::SetVenue("cathedral".to_string()));
+    assert_eq!(
+        (s.vm.draft.venue.as_str(), s.vm.draft.venue_mood.as_str()),
+        ("cathedral", "black_gold")
+    );
+    s.dispatch(Action::SetVenue("sparkly".to_string()));
+    s.dispatch(Action::SetVenueMood("sparkly".to_string()));
+    assert_eq!(
+        (s.vm.draft.venue.as_str(), s.vm.draft.venue_mood.as_str()),
+        ("cathedral", "black_gold")
+    );
+    assert_eq!(s.generation(), generation, "the arena is no new fight");
+    s.dispatch(Action::SwapSides);
+    assert_eq!(s.vm.draft.venue, "cathedral", "a swap keeps the arena");
+}
+
 /// With a seed chosen, the take's video carries the preview card's opening and REMATCH, and a change to the request,
 /// the switches or the records asks for the take again once a step opens or the player is used, not on each key.
 #[test]

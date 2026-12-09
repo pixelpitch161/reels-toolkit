@@ -27,6 +27,9 @@ pub mod post_fx;
 pub mod ropes;
 pub mod shards;
 pub mod state;
+pub mod venue;
+pub mod venue_draw;
+pub mod venue_main;
 
 #[cfg(test)]
 mod tests;
@@ -215,6 +218,8 @@ pub struct PictureCtx {
     pub rework: bool,
     /// What every HP and damage number on the screen is multiplied by: 10 under the rework (1000 HP), else 1.
     pub hp_x: f64,
+    /// The fight file's arena (`picture.venue`), or `None` for the original arena.
+    pub venue: Option<venue::Venue>,
 }
 
 /// One fight's video: the frames of `kit.picture.render`.
@@ -510,7 +515,13 @@ impl Picture {
             c.map(|v| v / top)
         });
         let crowd_tint = light_rgb.map(|c| c.map(|v| 0.78 + 0.42 * v));
-        let scene = Scene::new(col);
+        // the arena (2026-12-09): `original` (and every file made before the arenas) is today's, drawn as always
+        let venue = venue::Kind::from_word(&ff.picture.venue)
+            .map(|k| venue::Venue::new(k, venue::Mood::from_word(&ff.picture.venue_mood), col));
+        let mut scene = Scene::new(col);
+        if let Some(v) = &venue {
+            v.restyle(&mut scene);
+        }
         let fx_seed = ff.fx_seed();
         // `import title as TT` comes before the looks: WORDS (with MIDDLE fitted) and BALLS
         let title = Layout::new(&show.names[0], &show.names[1], &ff.picture).map_err(PictureError::Title)?;
@@ -569,6 +580,7 @@ impl Picture {
             signs: Vec::new(),
             rework: reworked,
             hp_x: if reworked { crate::bold::rework::HP_X } else { 1.0 },
+            venue,
             cfg,
             show,
             rec,

@@ -140,6 +140,12 @@ impl FightFile {
         if !p.hit_fx {
             o.push_str("hit_fx = false\n");
         }
+        if p.venue != VENUES[0] {
+            let _ = writeln!(o, "venue = {}", w_str(&p.venue));
+        }
+        if p.venue_mood != VENUE_MOODS[0] {
+            let _ = writeln!(o, "venue_mood = {}", w_str(&p.venue_mood));
+        }
         if p.designs != [0; 2] {
             let _ = writeln!(o, "designs = [{}, {}]", p.designs[0], p.designs[1]);
         }
