@@ -4,7 +4,9 @@ A new fighter, designed to the rework standard from the start (a brain of its ow
 mechanics on page 1 (2026-12-09 04:01Z: "QA3 QS1 QB2 QU1 QL1 QK1", then 04:38Z: "QV3 QL5") and its looks on
 page 2 (06:20Z: "JA2 JS1 JB3 JU3 JV1 JL2 / For Small World, it should go in circles in the small arena without
 getting blocked/caught on the ropes or enemy. / For 33 Centimeters, it needs to go much faster, or at least
-have the illusion of going much faster. I'm talking dozens of bounces"). Every pick and both changes are built
+have the illusion of going much faster. I'm talking dozens of bounces", and 06:45Z on the jab: "Maybe instead
+of jabbing, it occasionally teleports and uses the afterimages for that so it looks correct"). Every pick and
+all three changes are built
 as working try-outs in the real engine and were filmed as real fight clips, so this design is short: it says
 which try-outs become the real fighter and what is still to be made.
 
@@ -13,7 +15,10 @@ which try-outs become the real fighter and what is still to be made.
 The smallest saxophone: 33 cm long, an octave above the soprano. A tiny, quick fighter that never stands
 still and makes the ring, and the enemy, small. Ball colour canary yellow (255, 255, 0) (QK1).
 
-- **Style: Flyweight (QS1).** In and out on two beats, with a jab each time it comes in.
+- **Style: Flyweight (QS1).** In and out on two beats. **Changed as asked:** the jab is now a teleport. About
+  once every four beats, from a little way off, it is gone from where it stood and stands on the far side of
+  the enemy, cutting it on the way through for the jab's damage. It only goes when the way there passes through
+  the enemy and there is room to land, 5 to 9 times a fight.
 - **RUN RINGS (QA3), the main attack.** It laps the enemy and leaves a line behind it. The drawn part is a
   fence the enemy cannot cross. When the ring closes it snaps shut in one big hit.
 - **Comes right back (QB2).** Knocked into a rope, the rope fires it straight back at the enemy.
@@ -28,9 +33,11 @@ still and makes the ring, and the enemy, small. Ball colour canary yellow (255, 
   Each mark is worth less, so one use still takes about 28% of the enemy's health (21 to 35% against the six
   test rivals), most of it in the tally.
 
-Looks: Live wire for RUN RINGS (JA2), Afterimages for the jab (JS1), Comet for Comes right back (JB3), Under
+Looks: Live wire for RUN RINGS (JA2), Afterimages for the teleport (JS1), Comet for Comes right back (JB3), Under
 glass for YOUR OWN SIZE (JU3), Lights out for SMALL WORLD (JV1) and Long exposure for 33 CENTIMETRES (JL2), as
-in the three clips at the top of the looks page. New with the two changes: the circling Soprillo trails a
+in the four clips at the top of the looks page. New with the changes: the afterimages stand along the way the
+teleport went and fade one after the other, with a fold of light where it left, a pop where it lands and a
+white cut through the enemy; the circling Soprillo trails a
 canary streak round the small ring and cuts a white slash through the enemy each time it clips it, and Long
 exposure lets only its newest lines glow so that dozens of lines stay a coloured web instead of turning white.
 No look flashes the whole screen white.
@@ -74,7 +81,8 @@ between 35% and 65% against the rest of the roster. The check is lenient, as for
 
 ## Checks
 
-- Tests for the brain: the fence of RUN RINGS stops the enemy and the closed ring hits once, a rope fires it
+- Tests for the brain: the teleport lands inside the ropes on the far side of the enemy and cuts it once, the
+  fence of RUN RINGS stops the enemy and the closed ring hits once, a rope fires it
   back, YOUR OWN SIZE ends after 8 beats, SMALL WORLD opens again and the Soprillo keeps circling while it is
   closed whatever is in its way, 33 CENTIMETRES only fires at low health, bounces at least 30 times and ends in
   one tally hit.
@@ -92,6 +100,6 @@ No install. No change to any other fighter.
   tuning, I will say so with the numbers and propose one change instead of adding a move you did not pick.
 - The numbers (speeds, reaches, timings) are the ones in the clips you watched. Only damage moves in the
   balance pass.
-- While it circles in SMALL WORLD it does not start RUN RINGS. The clips on the way past are its attack for
+- While it circles in SMALL WORLD it does not start RUN RINGS or teleport. The clips on the way past are its attack for
   those 8 beats.
 - The name on screen is SOPRILLO SAX.
