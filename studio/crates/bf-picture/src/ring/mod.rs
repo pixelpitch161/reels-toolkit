@@ -204,6 +204,11 @@ pub struct PictureCtx {
     pub hit_fx: crate::bold::hits::HitFx,
     /// The momentum bar, the ring's reactions and the final stretch (F13, F25, F30): on with [`PictureCtx::hit_fx`].
     pub arena_fx: crate::bold::arena_fx::ArenaFx,
+    /// The opening's hooks (who asked for the fight, the question, teams and records): `None` without
+    /// `picture.opening` and the bold effects.
+    pub opening: Option<crate::bold::opening::OpeningFx>,
+    /// Which person of the crowd holds the requester's sign ([`PictureCtx::opening_seat`]).
+    pub sign_seat: Option<usize>,
     /// Whether the fight was fought under the fight rework's ground rules (`rework = 1` in the recording's
     /// rules): its tells, dashes, dodges and slams are drawn (with the bold effects), and its numbers show times
     /// ten ([`PictureCtx::hp_x`]).
@@ -560,6 +565,8 @@ impl Picture {
             bold_fx: crate::bold::Shared::default(),
             hit_fx: crate::bold::hits::HitFx::default(),
             arena_fx: crate::bold::arena_fx::ArenaFx::default(),
+            opening: None,
+            sign_seat: None,
             rework: reworked,
             hp_x: if reworked { crate::bold::rework::HP_X } else { 1.0 },
             cfg,
@@ -587,6 +594,9 @@ impl Picture {
                 p.hit_fx = crate::bold::hits::HitFx::new(&p);
                 p.arena_fx = crate::bold::arena_fx::ArenaFx::new(&p);
             }
+        }
+        if let Some(o) = ff.opening() {
+            p.opening = Some(crate::bold::opening::OpeningFx::new(o, &p.names, p.col));
         }
         p.shk = effects::shake(&p, &looks);
         p.wave_ev = ropes::wave_events(&p, &looks);
@@ -623,6 +633,12 @@ impl Picture {
         .map_err(PictureError::Title)?;
         // a fight with the bold effects has the bold card: its balls fall into the ring and land where the
         // fighters stand on the first frame of bar 1, from which the ring draws them itself
+        // the sign's holder is picked with the camera as it shakes, so after the shake is known
+        p.sign_seat = p.opening_seat();
+        let card = match &p.opening {
+            Some(fx) => card.with_opening(fx.clone()),
+            None => card,
+        };
         let card = if p.bold {
             let g = &p.show.grid;
             let fps = f64::from(g.fps);

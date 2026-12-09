@@ -1,0 +1,702 @@
+//! The opening's hooks (2026-12-09): who asked for the fight, a question to answer and each fighter's team and
+//! record, on the bold card and in the ring. The design is `docs/studio/2026-12-09-intro-card-hooks-design.md`.
+//!
+//! Everything here is drawn only for a fight file with `picture.opening` ([`bf_core::fightfile::Opening`]) and
+//! the bold effects; without it nothing runs and every frame is the one it was.
+//!
+//! - On the card ([`card_extras`], inside the glass, so it breaks with it): with `together` both names slam on
+//!   beat 1, each fighter's block (team, record) slides in on beat 2 and VS lands on beat 3. A requester's comment
+//!   is a speech bubble in the middle of the card from beat 1 until VS knocks it away.
+//! - In the countdown ([`PictureCtx::opening_ui`]): WHO WINS?, the two answers, and a credit line that changes on
+//!   each count.
+//! - From FIGHT! the first requester's handle is on a sign in the crowd; at the K.O. the requester's pick is
+//!   answered.
+//!
+//! The pixel font has no `@` and no `_`, which handles need. The font is the kit's and stays as it is: this
+//! module draws its text through [`mask`], which knows the two.
+
+use bf_core::dmath;
+use bf_core::fightfile::Opening;
+use bf_core::grid::Grid;
+use bf_core::py::py_min;
+
+use super::px::{self, Surface};
+use super::{deep, ease_out};
+use crate::camera::V3;
+use crate::config::{SAFE, W};
+use crate::font;
+use crate::img::{Img, Rgb8, RgbF};
+use crate::ring::PictureCtx;
+use crate::ui::{DrawLog, Kind};
+
+/// The card's dark ink.
+const INK: V3 = [16.0, 10.0, 26.0];
+/// The card's gold: VS, the record, WHO WINS?.
+const GOLD: V3 = [255.0, 226.0, 120.0];
+/// The bubble's and the sign's paper.
+const CREAM: V3 = [248.0, 244.0, 236.0];
+/// Small grey lettering on a dark plate.
+const PALE: V3 = [200.0, 194.0, 224.0];
+/// Plain lettering on a dark plate.
+const WHITE: V3 = [255.0, 250.0, 240.0];
+
+/// A font pixel's advance (the font's own).
+const ADV: i32 = font::ADV;
+/// The most letters of a handle that are drawn.
+const HANDLE_MAX: usize = 24;
+/// The most letters of a comment that are drawn.
+const COMMENT_MAX: usize = 40;
+/// The widest a line above the ring may be.
+const LINE_W: i32 = 304;
+
+const AT: [&str; 7] = [".###.", "#...#", "#.###", "#.#.#", "#.###", "#....", ".###."];
+const UNDERSCORE: [&str; 7] = [".....", ".....", ".....", ".....", ".....", ".....", "#####"];
+
+/// The 7 rows of 5 pixels a character is drawn with: the font's, `@` and `_`; `None` for one nobody can draw.
+fn rows(ch: char) -> Option<[[bool; 5]; 7]> {
+    let own = |r: &[&str; 7]| {
+        let mut out = [[false; 5]; 7];
+        for (y, row) in r.iter().enumerate() {
+            for (x, b) in row.bytes().enumerate() {
+                out[y][x] = b == b'#';
+            }
+        }
+        out
+    };
+    match ch {
+        '@' => Some(own(&AT)),
+        '_' => Some(own(&UNDERSCORE)),
+        _ => font::glyph(ch),
+    }
+}
+
+/// `text` as it can be drawn: upper case, only the characters [`mask`] has (an emoji or an accented letter is
+/// dropped), runs of spaces made one, and at most `max` characters: a longer text ends in two dots.
+pub fn clean(text: &str, max: usize) -> String {
+    let mut out = String::new();
+    for ch in text.chars().flat_map(char::to_uppercase) {
+        if ch.is_whitespace() {
+            if !out.is_empty() && !out.ends_with(' ') {
+                out.push(' ');
+            }
+        } else if rows(ch).is_some() {
+            out.push(ch);
+        }
+    }
+    let out = out.trim_end().to_string();
+    cut(&out, max)
+}
+
+/// `text` cut to `max` characters, the last two of them dots when something was cut.
+fn cut(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let kept: String = text.chars().take(max.saturating_sub(2)).collect();
+    format!("{}..", kept.trim_end())
+}
+
+/// How wide `text` is at `scale`, in pixels.
+pub fn width(text: &str, scale: u32) -> i32 {
+    let n = text.chars().count() as i32;
+    (n * ADV - 1).max(1) * scale as i32
+}
+
+/// `text` (already [`clean`]) as a mask at `scale`, 7 font pixels high.
+pub fn mask(text: &str, scale: u32) -> Img<u8> {
+    let k = scale.max(1) as usize;
+    let n = text.chars().count();
+    let w = (n * ADV as usize).saturating_sub(1).max(1);
+    let mut m: Img<u8> = Img::new(w * k, 7 * k, 1);
+    for (i, ch) in text.chars().enumerate() {
+        let Some(g) = rows(ch) else { continue };
+        for (gy, row) in g.iter().enumerate() {
+            for (gx, &on) in row.iter().enumerate() {
+                if on {
+                    let (x0, y0) = ((i * ADV as usize + gx) * k, gy * k);
+                    for y in y0..y0 + k {
+                        m.row_mut(y)[x0..x0 + k].fill(1);
+                    }
+                }
+            }
+        }
+    }
+    m
+}
+
+/// `text` at the first of `scales` at which it is at most `avail` pixels wide; at the last one it is cut to fit.
+pub fn fit(text: &str, avail: i32, scales: &[u32]) -> (String, u32) {
+    for &s in scales {
+        if width(text, s) <= avail {
+            return (text.to_string(), s);
+        }
+    }
+    let s = scales.last().copied().unwrap_or(1);
+    let max = ((avail / s as i32 + 1) / ADV).max(3) as usize;
+    (cut(text, max), s)
+}
+
+// ---------------------------------------------------------------- drawing
+/// The pixels `x0..x1`, `y0..y1` mixed toward `col`.
+fn rect<S: Surface + ?Sized>(s: &mut S, x0: i32, y0: i32, x1: i32, y1: i32, col: V3, a: f64) {
+    for y in y0..y1 {
+        for x in x0..x1 {
+            s.mix(x, y, col, a);
+        }
+    }
+}
+
+/// A mask's set pixels in `col`, its top left at `(x, y)`.
+fn put<S: Surface + ?Sized>(s: &mut S, m: &Img<u8>, x: i32, y: i32, col: V3, a: f64) {
+    for my in 0..m.h {
+        for (mx, &on) in m.row(my).iter().enumerate() {
+            if on != 0 {
+                s.mix(x + mx as i32, y + my as i32, col, a);
+            }
+        }
+    }
+}
+
+/// Text with its top left at `(x, y)`.
+fn text<S: Surface + ?Sized>(s: &mut S, t: &str, scale: u32, x: i32, y: i32, col: V3, a: f64) {
+    put(s, &mask(t, scale), x, y, col, a);
+}
+
+/// Text over a dark outline and a drop shadow, as the captions have them.
+fn outlined<S: Surface + ?Sized>(s: &mut S, t: &str, scale: u32, x: i32, y: i32, col: V3, a: f64) {
+    let m = mask(t, scale);
+    let o = font::dilate(&m, 1);
+    put(s, &o, x - 1, y + 1, INK, a);
+    put(s, &o, x - 1, y - 1, INK, a);
+    put(s, &m, x, y, col, a);
+}
+
+/// A plate: a soft shadow, a dark outline, the fill.
+fn plate<S: Surface + ?Sized>(s: &mut S, x0: i32, y0: i32, x1: i32, y1: i32, fill: V3, a: f64) {
+    rect(s, x0 + 1, y0 + 2, x1 + 2, y1 + 3, INK, 0.45 * a);
+    rect(s, x0 - 1, y0 - 1, x1 + 1, y1 + 1, INK, a);
+    rect(s, x0, y0, x1, y1, fill, a);
+}
+
+/// A fighter's colour lightened so it reads on a dark plate.
+fn tint(c: V3) -> V3 {
+    c.map(|v| (v * 0.8 + 60.0).clamp(0.0, 255.0))
+}
+
+// ---------------------------------------------------------------- what a fight's opening shows
+/// The opening's hooks of one fight, ready to draw.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpeningFx {
+    o: Opening,
+    /// The fighters' names as the video writes them.
+    names: [String; 2],
+    col: [V3; 2],
+    /// The requesters' handles, cleaned; the first one first.
+    handles: Vec<String>,
+    comment: String,
+    /// The fighter the first requester backs.
+    pick: Option<usize>,
+    teams: Option<[String; 2]>,
+}
+
+impl OpeningFx {
+    /// The hooks of the fight file's opening `o` for the fighters `names` (roster names) in the colours `col`.
+    pub fn new(o: &Opening, names: &[String; 2], col: [V3; 2]) -> OpeningFx {
+        let handles: Vec<String> = o
+            .requested_by
+            .iter()
+            .map(|h| clean(h, HANDLE_MAX))
+            .filter(|h| !h.is_empty())
+            .collect();
+        let teams = o.teams.as_ref().map(|t| [clean(&t[0], 12), clean(&t[1], 12)]);
+        OpeningFx {
+            pick: o.pick_side(names).filter(|_| !handles.is_empty()),
+            comment: if handles.is_empty() {
+                String::new()
+            } else {
+                clean(&o.comment, COMMENT_MAX)
+            },
+            handles,
+            teams: teams.filter(|t| t.iter().all(|x| !x.is_empty())),
+            names: [0, 1].map(|k| crate::names::drawn(&names[k]).to_string()),
+            col,
+            o: o.clone(),
+        }
+    }
+
+    /// Whether both names slam on beat 1 (and VS on beat 3).
+    pub fn together(&self) -> bool {
+        self.o.together
+    }
+
+    /// The first requester's handle.
+    pub fn handle(&self) -> Option<&str> {
+        self.handles.first().map(String::as_str)
+    }
+
+    /// The two answers of the question: the teams, or the fighters' names when the teams are not given or are
+    /// the same.
+    pub fn answers(&self) -> [&str; 2] {
+        match &self.teams {
+            Some([a, b]) if a != b => [a, b],
+            _ => [&self.names[0], &self.names[1]],
+        }
+    }
+
+    /// The credit line during count `step` (0 on "3", 1 on "2", 2 on "1") and the fighter whose colour its edge
+    /// takes, if any: requested by, then the pick or a second handle, then how many more asked. A step with
+    /// nothing new keeps the line before it. Without a requester it is the call to comment, if the question is on.
+    pub fn credit(&self, step: usize) -> Option<(String, Option<usize>)> {
+        let Some(first) = self.handle() else {
+            return self.o.question.then(|| ("COMMENT BEFORE FIGHT!".to_string(), None));
+        };
+        let and = self.handles.get(1).map(|h| (format!("AND {h}"), None));
+        let mut named = 1u32;
+        let second = match self.pick {
+            Some(p) => Some((format!("THEIR PICK: {}", self.names[p]), Some(p))),
+            None => {
+                named += u32::from(and.is_some());
+                and.clone()
+            }
+        };
+        let more = self.o.count.saturating_sub(named);
+        let third = if more > 0 {
+            Some((format!("+ {more} MORE ASKED FOR THIS"), None))
+        } else if self.pick.is_some() {
+            and
+        } else {
+            None
+        };
+        let lines = [Some((format!("REQUESTED BY {first}"), None)), second, third];
+        lines.into_iter().take(step.min(2) + 1).flatten().last()
+    }
+
+    /// What the K.O. says to the requester's pick, and whether the pick won.
+    pub fn answer(&self, winner: usize) -> Option<(String, bool)> {
+        let (pick, handle) = (self.pick?, self.handle()?);
+        let won = pick == winner;
+        let word = if won { "CALLED IT" } else { "NOT TODAY" };
+        Some((format!("{word}, {handle}"), won))
+    }
+
+    /// Fighter `k`'s record as the block writes it.
+    fn record(&self, k: usize) -> Option<String> {
+        let [w, l] = self.o.records?[k];
+        Some(if w + l == 0 { "NEW".to_string() } else { format!("{w}-{l}") })
+    }
+}
+
+// ---------------------------------------------------------------- the card
+/// How wide a fighter's block is.
+const BLOCK_W: i32 = 160;
+const HEAD_H: i32 = 22;
+const ROW_H: i32 = 24;
+
+/// Where fighter `k`'s block has its top left once it has slid in: the left fighter's in the card's upper right
+/// (under its name, whose lowest pixel row is `name_a_bottom`), the right fighter's in the lower left.
+pub fn block_at(k: usize, name_a_bottom: i32) -> (i32, i32) {
+    if k == 0 {
+        (180, (name_a_bottom + 6).clamp(168, 200))
+    } else {
+        (20, 388)
+    }
+}
+
+/// The card's extras at `t` over the card `out` (before the camera's zoom): the two blocks from beat 2 and the
+/// requester's bubble from beat 1 until VS lands. `g` is the card's own timeline (with `together` its `title`
+/// times are the left name, VS on beat 3, the right name a tenth after the left). Nothing without `together`.
+pub(crate) fn card_extras(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64, seed: u64, name_a_bottom: i32) {
+    if !fx.together() {
+        return;
+    }
+    for k in 0..2 {
+        let (team, rec) = (fx.teams.as_ref().map(|t| t[k].as_str()), fx.record(k));
+        if team.is_none() && rec.is_none() {
+            continue;
+        }
+        let u = t - g.beat - 0.03 * k as f64;
+        if u < 0.0 {
+            continue;
+        }
+        // it slides in from its own edge of the frame, in whole pixels
+        let slide = ((1.0 - ease_out(u / 0.12)) * 200.0).round() as i32;
+        let (bx, by) = block_at(k, name_a_bottom);
+        let x0 = if k == 0 { bx + slide } else { bx - slide };
+        let h = if team.is_some() { HEAD_H } else { 0 } + if rec.is_some() { ROW_H } else { 0 };
+        let col = fx.col[k];
+        rect(out, x0 + 2, by + 3, x0 + BLOCK_W + 2, by + h + 3, INK, 0.45);
+        rect(out, x0 - 1, by - 1, x0 + BLOCK_W + 1, by + h + 1, INK, 1.0);
+        let mut y = by;
+        if let Some(team) = team {
+            rect(out, x0, y, x0 + BLOCK_W, y + HEAD_H, col, 1.0);
+            rect(out, x0, y + HEAD_H - 2, x0 + BLOCK_W, y + HEAD_H, deep(col), 1.0);
+            text(out, "TEAM", 1, x0 + 6, y + 7, INK, 1.0);
+            let (word, s) = fit(team, BLOCK_W - 40, &[2, 1]);
+            text(out, &word, s, x0 + 34, y + if s == 2 { 3 } else { 7 }, INK, 1.0);
+            y += HEAD_H;
+        }
+        if let Some(rec) = rec {
+            rect(out, x0, y, x0 + BLOCK_W, y + ROW_H, INK, 0.92);
+            rect(out, x0, y, x0 + 3, y + ROW_H, col, 1.0);
+            text(out, "RECORD", 1, x0 + 9, y + 9, PALE, 1.0);
+            text(out, &rec, 2, x0 + BLOCK_W - 8 - width(&rec, 2), y + 5, GOLD, 1.0);
+        }
+        // a few sparks where it stops
+        let edge = if k == 0 { x0 as f64 } else { (x0 + BLOCK_W) as f64 };
+        crate::title::bold::burst(
+            out,
+            seed ^ (0xB10C + k as u64),
+            u - 0.10,
+            (edge, f64::from(by + h / 2)),
+            8,
+            110.0,
+            220.0,
+            0.30,
+            col,
+        );
+    }
+    let Some(handle) = fx.handle() else {
+        return;
+    };
+    let (t_in, t_out) = (g.title[0] + 0.14, g.title[1]);
+    let c = (180, 300);
+    if t >= t_out {
+        // VS has landed on it: what is left of the bubble flies off as paper sparks
+        crate::title::bold::burst(
+            out,
+            seed ^ 0xB0BB,
+            t - t_out,
+            (f64::from(c.0), f64::from(c.1)),
+            16,
+            170.0,
+            260.0,
+            0.35,
+            CREAM,
+        );
+        return;
+    }
+    if t < t_in {
+        return;
+    }
+    // it drops into place over three frames of a 30 fps video
+    let u = (t - t_in) * 30.0;
+    let dy = if u < 1.0 {
+        -10
+    } else if u < 2.0 {
+        -5
+    } else if u < 3.0 {
+        -2
+    } else {
+        0
+    };
+    let pick = fx.pick.map(|p| (format!("MY PICK: {}", fx.names[p]), p));
+    if fx.comment.is_empty() {
+        // no comment: a plate with the credit
+        let (name, s) = fit(handle, 280, &[2, 1]);
+        let pick = fx.pick.map(|p| (format!("PICKS {}", fx.names[p]), p));
+        let inner = width(&name, s)
+            .max(width("REQUESTED BY", 1))
+            .max(pick.as_ref().map_or(0, |(l, _)| width(l, 1)));
+        let (w, h) = (inner + 22, 16 + 7 * s as i32 + if pick.is_some() { 20 } else { 8 });
+        let (x0, y0) = (c.0 - w / 2, c.1 - h / 2 + dy);
+        plate(out, x0, y0, x0 + w, y0 + h, INK, 1.0);
+        rect(out, x0, y0, x0 + 3, y0 + h, GOLD, 1.0);
+        text(out, "REQUESTED BY", 1, x0 + 12, y0 + 6, GOLD, 1.0);
+        text(out, &name, s, x0 + 12, y0 + 17, WHITE, 1.0);
+        if let Some((line, p)) = pick {
+            text(out, &line, 1, x0 + 12, y0 + 21 + 7 * s as i32, tint(fx.col[p]), 1.0);
+        }
+        return;
+    }
+    let (words, s) = fit(&fx.comment, 236, &[2, 1]);
+    let (name, sn) = fit(handle, 236, &[2, 1]);
+    let pick = pick.map(|(l, p)| {
+        let (l, sp) = fit(&l, 236, &[2, 1]);
+        (l, sp, p)
+    });
+    let inner = width(&words, s)
+        .max(width(&name, sn))
+        .max(pick.as_ref().map_or(0, |(l, sp, _)| width(l, *sp)));
+    let (hn, hw) = (7 * sn as i32, 7 * s as i32);
+    let hp = pick.as_ref().map_or(0, |(_, sp, _)| 7 * *sp as i32 + 6);
+    let (w, h) = ((inner + 46).max(150), 8 + hn + 6 + hw + hp + 8);
+    let (x0, y0) = (c.0 - w / 2, c.1 - h / 2 + dy);
+    plate(out, x0, y0, x0 + w, y0 + h, CREAM, 1.0);
+    // the face of whoever wrote it
+    let face = (f64::from(x0 + 18), f64::from(y0 + 18));
+    px::disc(out, face, 11.0, INK, 1.0);
+    px::disc(out, face, 10.0, [240.0, 138.0, 90.0], 1.0);
+    rect(out, x0 + 14, y0 + 14, x0 + 16, y0 + 17, INK, 1.0);
+    rect(out, x0 + 20, y0 + 14, x0 + 22, y0 + 17, INK, 1.0);
+    rect(out, x0 + 14, y0 + 21, x0 + 22, y0 + 23, INK, 1.0);
+    text(out, &name, sn, x0 + 36, y0 + 8, [112.0, 92.0, 160.0], 1.0);
+    text(out, &words, s, x0 + 36, y0 + 8 + hn + 6, INK, 1.0);
+    if let Some((line, sp, p)) = pick {
+        text(out, &line, sp, x0 + 36, y0 + 8 + hn + 6 + hw + 6, deep(fx.col[p]), 1.0);
+    }
+}
+
+// ---------------------------------------------------------------- the ring
+/// Where the sign's holder should be on the screen when the fight starts: in the crowd above the ring's upper
+/// left ropes, under the left fighter's move banner.
+const SIGN_SPOT: (f64, f64) = (62.0, 212.0);
+
+impl PictureCtx {
+    /// Which person of the crowd holds the sign: one of the two front rows, the nearest on the screen to
+    /// [`SIGN_SPOT`] as the fight starts. `None` without a requester, or with nobody near the spot.
+    pub(crate) fn opening_seat(&self) -> Option<usize> {
+        self.opening.as_ref()?.handle()?;
+        let cam = self.camera(self.show.grid.t_fight);
+        let crowd = &self.scene.crowd;
+        let heads: Vec<V3> = crowd.iter().map(|q| [q.p[0], q.p[1] + 0.55 * q.ht, q.p[2]]).collect();
+        let at = cam.wp(&heads);
+        let mut best: Option<(f64, usize)> = None;
+        for (j, q) in crowd.iter().enumerate() {
+            let d = dmath::hypot(at[j].0 - SIGN_SPOT.0, at[j].1 - SIGN_SPOT.1);
+            if q.row <= 1 && d < 60.0 && best.is_none_or(|(b, _)| d < b) {
+                best = Some((d, j));
+            }
+        }
+        best.map(|(_, j)| j)
+    }
+
+    /// The opening's hooks in the ring, on the finished bytes: the lines above the ring during the countdown, the
+    /// sign in the crowd from FIGHT!, and the answer to the requester's pick at the K.O. `card_closed`: the title
+    /// card covers the frame.
+    pub(crate) fn opening_ui(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, card_closed: bool) {
+        let Some(fx) = &self.opening else {
+            return;
+        };
+        if card_closed {
+            return;
+        }
+        let g = &self.show.grid;
+        self.opening_header(fx, img, log, t);
+        if g.t_fight + 0.15 <= t && t < g.t_glide {
+            self.opening_sign(fx, img, log, t);
+        }
+        if let Some((line, won)) = fx.answer(self.win)
+            && self.t_ko + 1.7 <= t
+            && t < self.t_ko + 3.55
+        {
+            let (line, s) = fit(&line, LINE_W, &[2, 1]);
+            let (w, h) = (width(&line, s) + 16, 7 * s as i32 + 8);
+            // it comes up from four pixels lower
+            let rise = if t < self.t_ko + 1.7 + 2.0 / 30.0 { 4 } else { 0 };
+            let (x0, y0) = (180 - w / 2, 158 + rise);
+            plate(img, x0, y0, x0 + w, y0 + h, if won { GOLD } else { PALE }, 1.0);
+            text(img, &line, s, x0 + 8, y0 + 4, INK, 1.0);
+            log.note(x0 - 1, y0 - 1, x0 + w + 2, y0 + h + 3, Kind::Label, &line);
+        }
+    }
+
+    /// WHO WINS?, the two answers and the credit line, from the card's break to FIGHT!.
+    fn opening_header(&self, fx: &OpeningFx, img: &mut Rgb8, log: &mut DrawLog, t: f64) {
+        let g = &self.show.grid;
+        let t0 = g.t_doors.0 + 0.25;
+        if !(t0 <= t && t < g.t_fight) {
+            return;
+        }
+        let a = py_min(1.0, (g.t_fight - t) / 0.1);
+        let mut y = SAFE.1 + 8;
+        if fx.o.question {
+            // it lands a size bigger for two frames
+            let s = if t < t0 + 2.0 / 30.0 { 5 } else { 4 };
+            let w = width("WHO WINS?", s);
+            let (x, yy) = (180 - w / 2, y - (7 * (s as i32 - 4)) / 2);
+            outlined(img, "WHO WINS?", s, x, yy, GOLD, a);
+            log.note(x, yy, x + w, yy + 7 * s as i32, Kind::Caption, "WHO WINS?");
+            y += 28 + 7;
+            if t >= t0 + 0.10 {
+                let [left, right] = fx.answers();
+                let whole = format!("{left} OR {right}?");
+                let s = if width(&whole, 2) <= LINE_W { 2 } else { 1 };
+                let (w, h) = (width(&whole, s), 7 * s as i32 + 8);
+                let x0 = 180 - w / 2;
+                plate(img, x0 - 8, y, x0 + w + 8, y + h, INK, 0.9 * a);
+                let step = ADV * s as i32;
+                let mut x = x0;
+                for (part, col) in [
+                    (left.to_string(), tint(self.col[0])),
+                    (" OR ".to_string(), WHITE),
+                    (format!("{right}?"), tint(self.col[1])),
+                ] {
+                    text(img, &part, s, x, y + 4, col, a);
+                    x += part.chars().count() as i32 * step;
+                }
+                log.note(x0 - 9, y - 1, x0 + w + 10, y + h + 3, Kind::Label, &whole);
+                y += h + 6;
+            }
+        }
+        if t < t0 + 0.18 {
+            return;
+        }
+        let step = (1..3).filter(|&j| t >= g.count[j].0).count();
+        let Some((line, side)) = fx.credit(step) else {
+            return;
+        };
+        let (line, s) = fit(&line, 300, &[2, 1]);
+        let (w, h) = (width(&line, s), 7 * s as i32 + 8);
+        let x0 = 180 - w / 2;
+        plate(img, x0 - 10, y, x0 + w + 8, y + h, INK, 0.9 * a);
+        let edge = side.map_or(GOLD, |k| tint(self.col[k]));
+        rect(img, x0 - 10, y, x0 - 7, y + h, edge, a);
+        text(img, &line, s, x0, y + 4, WHITE, a);
+        log.note(x0 - 11, y - 1, x0 + w + 10, y + h + 3, Kind::Label, &line);
+    }
+
+    /// The first requester's handle on a sign held up in the crowd.
+    fn opening_sign(&self, fx: &OpeningFx, img: &mut Rgb8, log: &mut DrawLog, t: f64) {
+        let (Some(seat), Some(handle)) = (self.sign_seat, fx.handle()) else {
+            return;
+        };
+        let g = &self.show.grid;
+        let q = &self.scene.crowd[seat];
+        let cam = self.camera(t);
+        let (hx, hy) = cam.wp(&[[q.p[0], q.p[1] + 0.55 * q.ht, q.p[2]]])[0];
+        // it hops with the crowd, a pixel on the beat
+        let ph = bf_core::py::fmod_py(t, g.beat);
+        let hop = if ph < 0.12 { 1 } else { 0 };
+        // short enough to stay clear of the winner's caption beside it
+        let (name, _) = fit(handle, 100, &[1]);
+        let (w, h) = (width(&name, 1) + 10, 13);
+        let cx = (hx.round() as i32).clamp(SAFE.0 + w / 2 + 2, W as i32 / 2 - w / 2);
+        let y1 = ((hy.round() as i32) - 12 - hop).max(SAFE.1 + h + 46);
+        let (x0, y0) = (cx - w / 2, y1 - h);
+        // the pole down to the holder, then the board
+        rect(img, cx - 1, y1, cx + 1, y1 + 12, [70.0, 56.0, 44.0], 1.0);
+        rect(img, x0 + 1, y0 + 2, x0 + w + 2, y1 + 2, INK, 0.45);
+        rect(img, x0 - 1, y0 - 1, x0 + w + 1, y1 + 1, INK, 1.0);
+        rect(img, x0, y0, x0 + w, y1, CREAM, 1.0);
+        rect(img, x0, y1 - 2, x0 + w, y1, [214.0, 204.0, 186.0], 1.0);
+        text(img, &name, 1, x0 + 5, y0 + 3, INK, 1.0);
+        log.note(x0 - 1, y0 - 1, x0 + w + 2, y1 + 2, Kind::Label, &name);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names() -> [String; 2] {
+        ["FLUTE".to_string(), "TROMBONE".to_string()]
+    }
+
+    fn fx(o: Opening) -> OpeningFx {
+        OpeningFx::new(&o, &names(), [[222.0, 232.0, 246.0], [120.0, 240.0, 184.0]])
+    }
+
+    #[test]
+    fn clean_keeps_only_what_can_be_drawn() {
+        assert_eq!(clean("  @band_kid \u{1F600}\u{e9}  22 ", 24), "@BAND_KID 22");
+        assert_eq!(clean("\u{1F600}\u{1F600}", 24), "");
+        assert_eq!(clean("flute   vs\ttrombone!!", 40), "FLUTE VS TROMBONE!!");
+    }
+
+    #[test]
+    fn clean_cuts_with_two_dots() {
+        assert_eq!(clean("abcdefghij", 6), "ABCD..");
+        assert_eq!(clean("abcdef", 6), "ABCDEF");
+        assert_eq!(clean("abc def ghi", 6), "ABC..");
+    }
+
+    #[test]
+    fn fit_steps_down_then_cuts() {
+        assert_eq!(fit("WOODWINDS", 120, &[2, 1]), ("WOODWINDS".to_string(), 2));
+        assert_eq!(fit("PERCUSSION X", 120, &[2, 1]), ("PERCUSSION X".to_string(), 1));
+        let (cut, s) = fit("ABCDEFGHIJKLMNOPQRSTUVWXYZ", 60, &[2, 1]);
+        assert_eq!(s, 1);
+        assert!(cut.ends_with("..") && width(&cut, 1) <= 60, "{cut}");
+    }
+
+    #[test]
+    fn mask_draws_at_and_underscore() {
+        let m = mask("@_", 1);
+        assert_eq!((m.w, m.h), (11, 7));
+        assert!((0..7).any(|y| m.row(y)[..5].iter().any(|&v| v != 0)), "the @");
+        assert!(m.row(6)[6..11].iter().all(|&v| v != 0), "the underscore's line");
+        assert!(m.row(0)[6..11].iter().all(|&v| v == 0));
+    }
+
+    #[test]
+    fn credit_lines_follow_the_counts() {
+        let all = fx(Opening {
+            requested_by: vec!["@bandkid_22".into(), "@tbone.tina".into()],
+            pick: Some("TROMBONE".into()),
+            count: 7,
+            ..Opening::default()
+        });
+        assert_eq!(all.credit(0).unwrap().0, "REQUESTED BY @BANDKID_22");
+        assert_eq!(all.credit(1).unwrap(), ("THEIR PICK: TROMBONE".to_string(), Some(1)));
+        assert_eq!(all.credit(2).unwrap().0, "+ 6 MORE ASKED FOR THIS");
+        let two = fx(Opening {
+            requested_by: vec!["@a".into(), "@b".into()],
+            count: 2,
+            ..Opening::default()
+        });
+        assert_eq!(two.credit(1).unwrap().0, "AND @B");
+        assert_eq!(two.credit(2).unwrap().0, "AND @B", "nobody more: the line before stays");
+        let one = fx(Opening {
+            requested_by: vec!["@a".into()],
+            ..Opening::default()
+        });
+        assert_eq!(one.credit(2).unwrap().0, "REQUESTED BY @A");
+        let pick_and = fx(Opening {
+            requested_by: vec!["@a".into(), "@b".into()],
+            pick: Some("FLUTE".into()),
+            ..Opening::default()
+        });
+        assert_eq!(pick_and.credit(2).unwrap().0, "AND @B");
+        // nobody asked: the call to comment, only beside the question
+        assert_eq!(fx(Opening::default()).credit(0), None);
+        let q = fx(Opening {
+            question: true,
+            ..Opening::default()
+        });
+        assert_eq!(q.credit(2).unwrap().0, "COMMENT BEFORE FIGHT!");
+    }
+
+    #[test]
+    fn a_pick_or_a_comment_without_a_handle_is_ignored() {
+        let f = fx(Opening {
+            requested_by: vec!["\u{1F600}".into()],
+            pick: Some("FLUTE".into()),
+            comment: "hello".into(),
+            count: 4,
+            ..Opening::default()
+        });
+        assert_eq!(f.handle(), None);
+        assert_eq!(f.answer(0), None);
+        assert_eq!(f.credit(1), None);
+        assert!(f.comment.is_empty());
+    }
+
+    #[test]
+    fn the_question_names_the_fighters_in_one_section() {
+        let same = fx(Opening {
+            teams: Some(["BRASS".into(), "BRASS".into()]),
+            ..Opening::default()
+        });
+        assert_eq!(same.answers(), ["FLUTE", "TROMBONE"]);
+        let two = fx(Opening {
+            teams: Some(["WOODWINDS".into(), "BRASS".into()]),
+            ..Opening::default()
+        });
+        assert_eq!(two.answers(), ["WOODWINDS", "BRASS"]);
+        assert_eq!(fx(Opening::default()).answers(), ["FLUTE", "TROMBONE"]);
+    }
+
+    #[test]
+    fn the_answer_follows_the_winner_and_a_new_fighter_has_no_numbers() {
+        let f = fx(Opening {
+            requested_by: vec!["@a".into()],
+            pick: Some("TROMBONE".into()),
+            records: Some([[0, 0], [7, 2]]),
+            ..Opening::default()
+        });
+        assert_eq!(f.answer(1), Some(("CALLED IT, @A".to_string(), true)));
+        assert_eq!(f.answer(0), Some(("NOT TODAY, @A".to_string(), false)));
+        assert_eq!(f.record(0).as_deref(), Some("NEW"));
+        assert_eq!(f.record(1).as_deref(), Some("7-2"));
+    }
+}
