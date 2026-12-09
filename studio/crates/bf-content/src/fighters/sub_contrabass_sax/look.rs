@@ -24,6 +24,8 @@ use super::shared::{BACK, recent};
 pub(super) const LACQUER: V3 = [30.0, 27.0, 36.0];
 /// Its gold keywork.
 pub(super) const KEYS: V3 = [236.0, 190.0, 84.0];
+/// The lighter tone of its black that the HUD writes it in.
+const HUD: V3 = [132.0, 124.0, 158.0];
 /// A pad's leather.
 const PAD: V3 = [196.0, 160.0, 120.0];
 
@@ -38,6 +40,16 @@ pub struct SubContrabassSaxLook {
 const BIG_STEP: f64 = 1.4;
 
 impl Look for SubContrabassSaxLook {
+    /// Its own panel on the VS card ([`crate::fighters::shared::panels::sub_contrabass_sax`]).
+    fn title_pattern(&self, base: &mut bf_picture::img::RgbF) {
+        crate::fighters::shared::panels::sub_contrabass_sax(base);
+    }
+
+    /// Pitch black cannot be read on the HUD's dark plate: its name, HP bar and pips are a steel violet there.
+    fn hud_colour(&self) -> Option<[f64; 3]> {
+        Some(HUD)
+    }
+
     /// Its shatter parts: lengths of lacquered tube, gold keys and pads.
     fn shards(&self) -> Vec<String> {
         [("tube", 6), ("key", 6), ("pad", 3)]
