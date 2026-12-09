@@ -291,7 +291,7 @@ impl SubContrabassSaxLook {
         let (tilt, show, base, landed) = if age < to_lock {
             (0.05 * dmath::sin(t * 9.0) * rise, len * rise, foot, None)
         } else if age < to_land {
-            (PI / 2.0 * over * over * over, len, foot, None)
+            (PI / 2.0 * over * over, len, foot, None)
         } else {
             // it lies, and hauls itself to where the bell fell
             let u = dir(aim);
