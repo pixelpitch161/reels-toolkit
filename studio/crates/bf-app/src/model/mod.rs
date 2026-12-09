@@ -90,6 +90,34 @@ pub struct Settings {
     /// fight. A change applies to the next video that starts.
     #[serde(default = "on")]
     pub rematch_text: bool,
+    /// The parts of the new opening a fight made in the app shows (Settings' "Intro card"; all on by default). A
+    /// change applies to the next video that starts.
+    #[serde(default)]
+    pub intro: IntroCard,
+}
+
+/// Settings' "Intro card" switches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IntroCard {
+    /// Both names slam in on beat 1, the team and record blocks on beat 2, VS on beat 3.
+    #[serde(default = "on")]
+    pub together: bool,
+    /// WHO WINS? and the section question above the ring through the countdown.
+    #[serde(default = "on")]
+    pub question: bool,
+    /// Each fighter's wins and losses over the fights ticked as uploaded.
+    #[serde(default = "on")]
+    pub records: bool,
+}
+
+impl Default for IntroCard {
+    fn default() -> IntroCard {
+        IntroCard {
+            together: true,
+            question: true,
+            records: true,
+        }
+    }
 }
 
 fn on() -> bool {

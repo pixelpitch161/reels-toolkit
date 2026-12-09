@@ -364,7 +364,10 @@ fn together_moves_vs_to_beat_three() {
         .into_bold(271, None);
     let beat = Grid::new(132.0).beat;
     assert!(c.word_state(0.0, 0).is_some(), "the left name on frame 0");
-    assert!(c.word_state(0.05, 2).is_none() && c.word_state(0.11, 2).is_some(), "the right name a tenth later");
+    assert!(
+        c.word_state(0.05, 2).is_none() && c.word_state(0.11, 2).is_some(),
+        "the right name a tenth later"
+    );
     assert!(c.word_state(beat + 0.01, 1).is_none(), "no VS on beat 2");
     assert!(c.word_state(2.0 * beat, 1).is_some(), "VS on beat 3");
 }
@@ -393,12 +396,21 @@ fn the_blocks_and_the_bubble_are_on_the_card_and_in_the_glass() {
     let (fa, fb) = (frame(&a, 0.3), frame(&b, 0.3));
     let differs = |fa: &Rgb8, fb: &Rgb8, x: usize, y: usize| fa.px(x, y) != fb.px(x, y);
     assert!(differs(&fa, &fb, 100, 300), "the bubble");
-    assert!(!differs(&fa, &fb, 300, 180) && !differs(&fa, &fb, 60, 400), "no block before beat 2");
+    assert!(
+        !differs(&fa, &fb, 300, 180) && !differs(&fa, &fb, 60, 400),
+        "no block before beat 2"
+    );
     // after beat 2 the blocks are up; after VS the bubble is gone
     let t = 2.0 * g.beat + 0.4;
     let (fa, fb) = (frame(&a, t), frame(&b, t));
-    assert!((184..336).any(|x| differs(&fa, &fb, x, 180)), "the left fighter's block");
-    assert!((24..176).any(|x| differs(&fa, &fb, x, 400)), "the right fighter's block");
+    assert!(
+        (184..336).any(|x| differs(&fa, &fb, x, 180)),
+        "the left fighter's block"
+    );
+    assert!(
+        (24..176).any(|x| differs(&fa, &fb, x, 400)),
+        "the right fighter's block"
+    );
     // the glass that breaks carries them: just after the break the two frames still differ
     let t = g.t_doors.0 + 0.05;
     assert_ne!(frame(&a, t), frame(&b, t));

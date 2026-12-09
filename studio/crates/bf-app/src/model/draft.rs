@@ -54,6 +54,32 @@ impl FighterTuning {
     }
 }
 
+/// The viewer request a fight answers: the opening credits them, shows their comment, and the K.O. answers their
+/// pick. Everything is optional; an empty request shows nothing.
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+pub struct Request {
+    /// The handles as typed, separated by commas or spaces ("@bandkid_22, @tbone.tina").
+    pub by: String,
+    /// Their comment, as typed.
+    pub comment: String,
+    /// The fighter (0 or 1) they said would win, if they said.
+    pub pick: Option<usize>,
+    /// How many people asked for this fight, if known.
+    pub count: Option<u32>,
+}
+
+impl Request {
+    /// The handles, one each, in the order typed.
+    pub fn handles(&self) -> Vec<String> {
+        self.by
+            .split([',', ' ', ';'])
+            .map(str::trim)
+            .filter(|h| !h.is_empty())
+            .map(str::to_string)
+            .collect()
+    }
+}
+
 /// The fight being made: a thin layer of choices over a fight file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Draft {
@@ -98,6 +124,9 @@ pub struct Draft {
     pub captions: CaptionTexts,
     /// The owner has typed in a caption, so drafted captions no longer replace it.
     pub captions_edited: bool,
+    /// Who asked for this fight (the Match-up screen's "Request" row); empty when nobody did.
+    #[serde(default)]
+    pub request: Request,
     /// The fight file this draft was opened from, as TOML.
     pub base: Option<String>,
 }
@@ -130,6 +159,7 @@ mod tests {
                 shorts: String::new(),
             },
             captions_edited: false,
+            request: Default::default(),
             arrangement: None,
             melody_style: None,
             band_level: None,

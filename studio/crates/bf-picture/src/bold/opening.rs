@@ -282,7 +282,11 @@ impl OpeningFx {
     /// Fighter `k`'s record as the block writes it.
     fn record(&self, k: usize) -> Option<String> {
         let [w, l] = self.o.records?[k];
-        Some(if w + l == 0 { "NEW".to_string() } else { format!("{w}-{l}") })
+        Some(if w + l == 0 {
+            "NEW".to_string()
+        } else {
+            format!("{w}-{l}")
+        })
     }
 }
 

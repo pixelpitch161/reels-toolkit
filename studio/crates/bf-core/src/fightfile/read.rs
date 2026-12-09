@@ -188,10 +188,7 @@ impl Opening {
                     _ => return Err(shape()),
                 };
                 for (x, n) in rec.iter_mut().zip(nums) {
-                    *x = n
-                        .as_integer()
-                        .and_then(|i| u32::try_from(i).ok())
-                        .ok_or_else(shape)?;
+                    *x = n.as_integer().and_then(|i| u32::try_from(i).ok()).ok_or_else(shape)?;
                 }
             }
             o.records = Some(out);

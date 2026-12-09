@@ -324,7 +324,17 @@ pub fn shatter(out: &mut RgbF, pic: &Rgb8, shards: &[Shard], v: impl Fn(&Shard) 
 // ---------------------------------------------------------------- sparks, rings, the camera
 /// `n` sparks thrown from `p0`, `u` seconds ago: small squares that fly out, fall and fade over `life`.
 #[allow(clippy::too_many_arguments)] // a burst's numbers, each its own
-pub(crate) fn burst(out: &mut RgbF, seed: u64, u: f64, p0: (f64, f64), n: u64, speed: f64, grav: f64, life: f64, col: [f64; 3]) {
+pub(crate) fn burst(
+    out: &mut RgbF,
+    seed: u64,
+    u: f64,
+    p0: (f64, f64),
+    n: u64,
+    speed: f64,
+    grav: f64,
+    life: f64,
+    col: [f64; 3],
+) {
     if !(0.0..life).contains(&u) {
         return;
     }

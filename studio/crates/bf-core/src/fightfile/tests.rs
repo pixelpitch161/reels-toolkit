@@ -1351,10 +1351,7 @@ fn hit_fx_is_on_by_default_and_needs_bold() {
 // ---------------------------------------------------------------- the opening's hooks (2026-12-09)
 /// The episode with the bold effects and `extra` lines in its `[picture]` table.
 fn with_picture(extra: &str) -> String {
-    with(
-        "[picture]\n",
-        &format!("[picture]\neffects = \"bold\"\n{extra}"),
-    )
+    with("[picture]\n", &format!("[picture]\neffects = \"bold\"\n{extra}"))
 }
 
 const OPENING_ALL: &str = "opening = [\"together\", \"question\"]\nrequested_by = [\"@bandkid_22\", \"@tbone.tina\"]\n\
@@ -1393,7 +1390,10 @@ fn a_file_without_opening_writes_no_new_key() {
 #[test]
 fn request_keys_need_opening() {
     let e = parse_err(&with_picture("requested_by = [\"@a\"]\n"));
-    assert!(e.contains("picture.requested_by") && e.contains("picture.opening"), "{e}");
+    assert!(
+        e.contains("picture.requested_by") && e.contains("picture.opening"),
+        "{e}"
+    );
     let e = parse_err(&with_picture("records = [[1, 2], [3, 4]]\n"));
     assert!(e.contains("picture.records"), "{e}");
 }
