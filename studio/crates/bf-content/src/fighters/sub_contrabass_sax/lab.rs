@@ -123,15 +123,31 @@ fn tower(img: &mut Pic, cam: &Cam, base: [f64; 2], u: [f64; 2], tilt: f64, len: 
         return;
     }
     let (sn, cs) = (dmath::sin(tilt), dmath::cos(tilt));
-    let n = [-u[1], u[0]];
-    let y0 = y0 * cs + 0.14 * sn;
+    // its width lies across its fall once it is down, and faces the camera while it stands (a horn falling
+    // across the picture would otherwise be seen edge on)
+    let o = bold::at(cam, base[0], base[1], 0.0);
+    let ex = bold::at(cam, base[0] + 1.0, base[1], 0.0);
+    let ez = bold::at(cam, base[0], base[1] + 1.0, 0.0);
+    let (ay, by) = (ex.1 - o.1, ez.1 - o.1);
+    let flat = dmath::hypot(ay, by).max(1e-9);
+    let mut right = [by / flat, -ay / flat];
+    let across = [-u[1], u[0]];
+    if right[0] * across[0] + right[1] * across[1] < 0.0 {
+        right = [-right[0], -right[1]];
+    }
+    let mix = [across[0] * sn + right[0] * cs, across[1] * sn + right[1] * cs];
+    let len_n = dmath::hypot(mix[0], mix[1]).max(1e-9);
+    let n = [mix[0] / len_n, mix[1] / len_n];
+    let y0 = y0 * cs + 0.2 * sn;
+    // the camera looks down from high up, so the upright horn is drawn half as tall again as it lies
+    let tall = 1.0 + 0.5 * cs;
     // a point `s` along the horn, `side` across it and `up` off its back
     let at = |s: f64, side: f64, up: f64| {
         bold::at(
             cam,
             base[0] + u[0] * (sn * s - cs * up) + n[0] * side,
             base[1] + u[1] * (sn * s - cs * up) + n[1] * side,
-            y0 + cs * s + sn * up,
+            y0 + cs * s * tall + sn * up,
         )
     };
     let ppu = bold::px_per_unit(cam, base[0], base[1], y0);
@@ -155,13 +171,23 @@ fn tower(img: &mut Pic, cam: &Cam, base: [f64; 2], u: [f64; 2], tilt: f64, len: 
         );
     }
     // the bow at the top, the keys down one tube, and the bell on its back near the top
-    px::ink_disc(img, at(len, 0.0, 0.0), wide * 0.98 * ppu, LACQUER, 1.0);
+    px::ink_disc(img, at(len, 0.0, 0.0), wide * 0.96 * ppu, LACQUER, 1.0);
+    px::arc(
+        img,
+        at(len, 0.0, 0.0),
+        wide * 0.6 * ppu,
+        2.0,
+        PI,
+        TAU,
+        [86.0, 80.0, 104.0],
+        0.9,
+    );
     for i in 1..=6 {
         let s = len * f64::from(i) / 7.5;
-        px::ink_disc(img, at(s, wide * 0.5, 0.0), (0.075 * ppu).max(2.0), KEYS, 1.0);
+        px::ink_disc(img, at(s, wide * 0.5, 0.0), (0.11 * ppu).max(2.5), KEYS, 1.0);
     }
-    let bell = at(len * 0.84, 0.0, 0.36);
-    let rb = (0.3 + 0.1 * (len / 2.9).min(1.3)) * ppu;
+    let bell = at(len * 0.8, 0.0, 0.42);
+    let rb = (0.34 + 0.14 * (len / 2.9).min(1.3)) * ppu;
     px::ink_disc(img, bell, rb, LACQUER, 1.0);
     px::ring(img, bell, rb * 0.92, (rb * 0.16).max(2.0), KEYS, 1.0);
     px::disc(img, bell, rb * 0.55, [120.0, 84.0, 30.0], 1.0);
@@ -794,7 +820,7 @@ impl SubContrabassSaxLook {
                             );
                         }
                         if let Some(dm) = me {
-                            let c = (dm.s.0, dm.s.1 - dm.rp * 2.4);
+                            let c = (dm.s.0, dm.s.1 + dm.rp * 2.3);
                             digits(
                                 img,
                                 c,
@@ -818,14 +844,23 @@ impl SubContrabassSaxLook {
                 let col = if locked { RED } else { CHALK };
                 let d = dir(th);
                 let n = [-d[1], d[0]];
-                let lim = A + 0.25;
-                let at = |s: f64, w: f64| {
-                    let q = [pos[0] + d[0] * s + n[0] * w, pos[1] + d[1] * s + n[1] * w];
-                    bold::at(cam, q[0].clamp(-lim, lim), q[1].clamp(-lim, lim), 0.04)
+                let at =
+                    |s: f64, w: f64| bold::at(cam, pos[0] + d[0] * s + n[0] * w, pos[1] + d[1] * s + n[1] * w, 0.04);
+                // how far along the line `w` across the lane the ropes are
+                let reach = |w: f64| {
+                    let from = [pos[0] + n[0] * w, pos[1] + n[1] * w];
+                    let mut far = 9.0_f64;
+                    for ax in 0..2 {
+                        if d[ax].abs() > 1e-6 {
+                            let s = (A * d[ax].signum() - from[ax]) / d[ax];
+                            far = far.min(s.max(0.0));
+                        }
+                    }
+                    far
                 };
                 for w in [-1.0, 1.0] {
-                    px::ink_line(img, at(0.0, w), at(9.0, w), 3.0, col, 1.0);
-                    px::line(img, at(0.3, w * 0.45), at(9.0, w * 0.45), 1.5, col, 0.7);
+                    px::ink_line(img, at(0.0, w), at(reach(w), w), 3.0, col, 1.0);
+                    px::line(img, at(0.3, w * 0.45), at(reach(w * 0.45), w * 0.45), 1.5, col, 0.7);
                 }
                 // dimension ticks every unit, the way a drawing is measured
                 for i in 1..9 {
@@ -838,7 +873,7 @@ impl SubContrabassSaxLook {
                 }
                 if let Some(dm) = me {
                     let year = 1846.0 + 164.0 * (age / secs).clamp(0.0, 1.0);
-                    let c = (dm.s.0, dm.s.1 - dm.rp * 2.4);
+                    let c = (dm.s.0, dm.s.1 + dm.rp * 2.3);
                     let plate = [
                         (c.0 - 74.0, c.1 - 30.0),
                         (c.0 + 74.0, c.1 - 30.0),
@@ -862,7 +897,7 @@ impl SubContrabassSaxLook {
         // ---- TIMBER: the tower, upright, falling, lying
         if let Some(fl) = self.fall(p, t, pos, th) {
             let u = dir(fl.aim);
-            let wide = if fl.big { 0.3 } else { 0.24 };
+            let wide = if fl.big { 0.52 } else { 0.42 };
             if fl.landed.is_none() && fl.locked {
                 // the locked lane: red corners where it will lie, closing in as it comes
                 let n = [-u[1], u[0]];
@@ -994,19 +1029,41 @@ impl SubContrabassSaxLook {
     /// A crack's line: the share `w` of it (from the bell), hot when `heat` is above 0 (1 to 2 while it glows).
     fn crack_line(&self, img: &mut Pic, cam: &Cam, e: &Event, w: f64, heat: f64, t: f64) {
         let n = (e.fields.len() - 6) / 2;
-        let upto = ((n as f64 - 1.0) * w.clamp(0.0, 1.0)).ceil() as usize + 1;
-        let pts: Vec<(f64, f64)> = (0..upto.min(n))
-            .map(|i| {
-                let (x, z) = (e.f(7 + 2 * i), e.f(8 + 2 * i));
-                // jagged: every other point steps aside
-                let j = if i == 0 || i + 1 == n {
+        // its length so far, cut into short steps that zigzag across it
+        let raw: Vec<[f64; 2]> = (0..n).map(|i| [e.f(7 + 2 * i), e.f(8 + 2 * i)]).collect();
+        let total: f64 = raw
+            .windows(2)
+            .map(|q| dmath::hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]))
+            .sum();
+        let upto = total * w.clamp(0.0, 1.0);
+        let mut pts: Vec<(f64, f64)> = Vec::new();
+        let (mut done, mut j) = (0.0, 0usize);
+        for q in raw.windows(2) {
+            let (dx, dz) = (q[1][0] - q[0][0], q[1][1] - q[0][1]);
+            let seg = dmath::hypot(dx, dz).max(1e-6);
+            let steps = (seg / 0.16).ceil().max(1.0) as usize;
+            for i in 0..steps {
+                let along = seg * i as f64 / steps as f64;
+                if done + along > upto {
+                    break;
+                }
+                let side = if j == 0 {
                     0.0
                 } else {
-                    0.09 * if i % 2 == 0 { 1.0 } else { -1.0 }
+                    0.1 * if j % 2 == 0 { 1.0 } else { -1.0 }
                 };
-                bold::at(cam, x + j, z - j, 0.02)
-            })
-            .collect();
+                let (x, z) = (
+                    q[0][0] + dx / seg * along - dz / seg * side,
+                    q[0][1] + dz / seg * along + dx / seg * side,
+                );
+                pts.push(bold::at(cam, x, z, 0.02));
+                j += 1;
+            }
+            done += seg;
+        }
+        if w >= 1.0 {
+            pts.push(bold::at(cam, raw[n - 1][0], raw[n - 1][1], 0.02));
+        }
         if pts.len() < 2 {
             return;
         }
