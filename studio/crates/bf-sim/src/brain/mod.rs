@@ -16,6 +16,7 @@
 pub mod blocks;
 pub mod lab;
 pub mod pacing;
+pub mod soprillo;
 pub mod starter;
 pub mod tells;
 #[cfg(test)]
@@ -138,6 +139,8 @@ pub struct State {
     pub tells: Vec<tells::Tell>,
     /// What a TUBA in its second form remembers, per fighter.
     pub tuba: [tuba::State; 2],
+    /// What a SOPRILLO SAX on the workbench remembers, per fighter.
+    pub soprillo: [soprillo::State; 2],
 }
 
 impl State {
@@ -152,6 +155,7 @@ impl State {
             pacing: pacing::Pacing::new(),
             tells: Vec::new(),
             tuba: [tuba::State::default(), tuba::State::default()],
+            soprillo: [soprillo::State::default(), soprillo::State::default()],
         }
     }
 }
@@ -227,7 +231,9 @@ pub fn drive(f: &mut Fight, k: usize, dt: f64, s: f64) -> Option<f64> {
         f.brain.minds[k].pace = 1.0;
         return None;
     }
-    let mut w = starter::want(f, k);
+    let w = starter::want(f, k);
+    // the try-out workbench: a soprillo on its back or in its ears changes what its enemy does
+    let mut w = soprillo::foe_want(f, k, w);
     let body = f.brain.minds[k].row.body();
     w.pace *= body.speed * pacing::heat(f, k);
     let me = f.balls[k].p;
