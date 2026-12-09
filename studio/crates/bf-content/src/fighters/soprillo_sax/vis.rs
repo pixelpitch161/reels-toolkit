@@ -1313,7 +1313,9 @@ fn bounce(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                     }
                     if live {
                         for (kw, kl, col) in [(1.0, 1.0, FIRE_OUT), (0.72, 0.82, FIRE_MID), (0.42, 0.6, FIRE_IN)] {
-                            let w = rp * 1.0 * kw;
+                            let w = rp * 1.32 * kw;
+                            let len = gone.max(rp * 2.8);
+                            let from = (me.0 - d.0 * len, me.1 - d.1 * len);
                             let tip = (me.0 + (from.0 - me.0) * kl, me.1 + (from.1 - me.1) * kl);
                             let wob = 6.0 * dmath::sin(t * 30.0 + kw * 4.0);
                             let mid = ((me.0 + tip.0) * 0.5 + nx * wob, (me.1 + tip.1) * 0.5 + ny * wob);
