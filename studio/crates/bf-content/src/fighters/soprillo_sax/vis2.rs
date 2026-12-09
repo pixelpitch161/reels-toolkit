@@ -1175,7 +1175,7 @@ fn speck(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                 let ps = seed_of(e);
                 let shells = (n / 2 + 2).min(7);
                 if age < 0.16 {
-                    glow_dot(img, at, 300.0, WHITE, 1.2 * (1.0 - age / 0.16));
+                    glow_dot(img, at, 175.0, WHITE, 0.85 * (1.0 - age / 0.16));
                 }
                 for j in 0..shells {
                     let born = j as f64 * 0.075;
@@ -1334,7 +1334,7 @@ fn speck(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                 let u = (age - 0.14) / 0.61;
                 let e1 = bold::ease_out(u);
                 let n = e.i(5).clamp(4, 16) as usize;
-                glow_dot(img, at, 340.0, WHITE, 1.3 * (1.0 - u) * (1.0 - u));
+                glow_dot(img, at, 190.0, WHITE, 0.85 * (1.0 - u) * (1.0 - u));
                 for j in 0..n {
                     let ang = TAU * j as f64 / n as f64 + seed as f64;
                     let (cs, sn) = (dmath::cos(ang), dmath::sin(ang));
@@ -1463,7 +1463,7 @@ fn speck(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                     px::poly(img, &red, RED, 1.0 - u);
                     px::poly(img, &cut, WHITE, 1.0 - u);
                 }
-                glow_dot(img, at, 260.0, WHITE, (1.0 - u) * (1.0 - u));
+                glow_dot(img, at, 170.0, WHITE, 0.8 * (1.0 - u) * (1.0 - u));
                 px::ink_ring(img, at, 24.0 + 200.0 * e1, 6.0 * (1.0 - u), WHITE, 1.0 - u);
                 px::chips(img, at, age - 0.14, 0.56, 16, 170.0, ps, WHITE);
                 px::chips(img, at, age - 0.14, 0.56, 12, 120.0, ps + 9, RED);
