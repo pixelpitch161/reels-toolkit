@@ -112,6 +112,10 @@ pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
         // the round-2 and round-3 try-outs show only what they name: no special of today's
         return;
     }
+    if crate::brain::violin::on(fight, k) {
+        // the Violin's round-1 try-outs are its standard attack alone
+        return;
+    }
     fight.socket("trigger.ability");
     let b = &mut fight.balls[k];
     let first = !b.used[slot.index()];
