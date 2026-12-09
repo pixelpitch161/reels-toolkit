@@ -18,31 +18,31 @@ use bf_picture::ring::state::BallState;
 
 use super::{FluteLook, SCALE_DK, SILVER, SILVER_HI, WICKER, WICKER_DK, WICKER_HI};
 
-type P2 = (f64, f64);
-type W2 = [f64; 2];
+pub(super) type P2 = (f64, f64);
+pub(super) type W2 = [f64; 2];
 
 /// How far back the try-outs' events are looked for, in seconds.
 const BACK: f64 = 9.0;
-const RED: V3 = [255.0, 78.0, 60.0];
+pub(super) const RED: V3 = [255.0, 78.0, 60.0];
 const VENOM: V3 = [128.0, 236.0, 84.0];
 const VENOM_DK: V3 = [44.0, 130.0, 40.0];
-const CHARM: V3 = [120.0, 250.0, 214.0];
+pub(super) const CHARM: V3 = [120.0, 250.0, 214.0];
 
 /// The fighter's events of the last `back` seconds.
-fn recent(p: &PictureCtx, k: usize, t: f64, back: f64) -> impl Iterator<Item = &Event> {
+pub(super) fn recent(p: &PictureCtx, k: usize, t: f64, back: f64) -> impl Iterator<Item = &Event> {
     let i0 = p.ev_t.partition_point(|&te| te < t - back);
     let i1 = p.ev_t.partition_point(|&te| te <= t).max(i0);
     p.rec.events[i0..i1].iter().filter(move |e| e.who() == Some(k))
 }
 
-fn on_ball(drawn: &[DrawnBall], q: P2) -> bool {
+pub(super) fn on_ball(drawn: &[DrawnBall], q: P2) -> bool {
     drawn
         .iter()
         .any(|d| dmath::hypot(q.0 - d.s.0, q.1 - d.s.1) < d.rp * 0.96)
 }
 
 /// A line that lies on the floor: it is not drawn across the balls standing on it.
-fn floor_line(img: &mut Pic, drawn: &[DrawnBall], pts: &[P2], w: f64, col: V3, a: f64, ink: bool) {
+pub(super) fn floor_line(img: &mut Pic, drawn: &[DrawnBall], pts: &[P2], w: f64, col: V3, a: f64, ink: bool) {
     let mut run: Vec<P2> = Vec::new();
     let mut put = |run: &mut Vec<P2>| {
         if run.len() > 1 {
@@ -76,11 +76,11 @@ fn floor_line(img: &mut Pic, drawn: &[DrawnBall], pts: &[P2], w: f64, col: V3, a
     put(&mut run);
 }
 
-fn fl(cam: &Cam, p: W2) -> P2 {
+pub(super) fn fl(cam: &Cam, p: W2) -> P2 {
     bold::at(cam, p[0], p[1], 0.02)
 }
 
-fn lerp(a: W2, b: W2, s: f64) -> W2 {
+pub(super) fn lerp(a: W2, b: W2, s: f64) -> W2 {
     [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s]
 }
 
@@ -89,7 +89,7 @@ fn dist(a: W2, b: W2) -> f64 {
 }
 
 /// A flat ring of radius `r` round `c` on the floor, on the screen, from angle `a0` round to `a1`.
-fn world_arc(cam: &Cam, c: W2, r: f64, a0: f64, a1: f64, n: usize) -> Vec<P2> {
+pub(super) fn world_arc(cam: &Cam, c: W2, r: f64, a0: f64, a1: f64, n: usize) -> Vec<P2> {
     (0..=n)
         .map(|i| {
             let a = a0 + (a1 - a0) * i as f64 / n as f64;
@@ -101,7 +101,18 @@ fn world_arc(cam: &Cam, c: W2, r: f64, a0: f64, a1: f64, n: usize) -> Vec<P2> {
 /// A lane on the floor from `a` along the angle `aim`, `len` long and `half` to either side, with an arrowhead:
 /// where something will strike.
 #[allow(clippy::too_many_arguments)]
-fn lane(img: &mut Pic, drawn: &[DrawnBall], cam: &Cam, a: W2, aim: f64, len: f64, half: f64, u: f64, t: f64, col: V3) {
+pub(super) fn lane(
+    img: &mut Pic,
+    drawn: &[DrawnBall],
+    cam: &Cam,
+    a: W2,
+    aim: f64,
+    len: f64,
+    half: f64,
+    u: f64,
+    t: f64,
+    col: V3,
+) {
     let (c, s) = (dmath::cos(aim), dmath::sin(aim));
     let at = |along: f64, side: f64| fl(cam, [a[0] + c * along - s * side, a[1] + s * along + c * side]);
     let alpha = 0.45 + 0.55 * u;
@@ -140,7 +151,7 @@ fn lane(img: &mut Pic, drawn: &[DrawnBall], cam: &Cam, a: W2, aim: f64, len: f64
 }
 
 /// A small outlined star burst at `c`.
-fn spark(img: &mut Pic, c: P2, r: f64, age: f64, life: f64, col: V3) {
+pub(super) fn spark(img: &mut Pic, c: P2, r: f64, age: f64, life: f64, col: V3) {
     let u = age / life;
     if (0.0..1.0).contains(&u) {
         px::ink_star(
@@ -339,7 +350,7 @@ impl FluteLook {
                 "fx_aim" => {
                     locked.push(e.i(3));
                     let secs = e.f(8);
-                    if age < secs + 0.14 {
+                    if age < secs + 0.14 && self.vis.strike == 0 {
                         let u = (age / secs.max(1e-6)).min(1.0);
                         let a = [e.f(4), e.f(5)];
                         lane(img, drawn, cam, a, e.f(6), e.f(7), e.f(9).max(0.16), u, t, RED);
@@ -358,7 +369,7 @@ impl FluteLook {
                         }
                     }
                 }
-                "fx_bite" if age < 0.3 => {
+                "fx_bite" if age < 0.3 && self.vis.strike == 0 => {
                     let c = bold::at(cam, e.f(5), e.f(6), 0.5);
                     if e.i(4) == 1 {
                         spark(img, c, 9.0, age, 0.22, bold::WHITE);
@@ -405,7 +416,7 @@ impl FluteLook {
                     px::ink_disc(img, c, 4.6, VENOM, 1.0);
                     px::disc(img, (c.0 - 1.4, c.1 - 1.4), 1.4, bold::WHITE, 0.9);
                 }
-                "dart" if live(e.i(3)) => {
+                "dart" if live(e.i(3)) && self.vis.pipe == 0 => {
                     let sp = e.f(8);
                     let q = [e.f(4) + e.f(6) * sp * age, e.f(5) + e.f(7) * sp * age];
                     let back = (age * sp).min(0.5);
@@ -491,7 +502,7 @@ impl FluteLook {
                         }
                     }
                 }
-                "fx_toss" => {
+                "fx_toss" if self.vis.toss == 0 => {
                     let s = age / e.f(7).max(1e-6);
                     if (0.0..1.0).contains(&s) {
                         let at = lerp([e.f(3), e.f(4)], [e.f(5), e.f(6)], s);
@@ -546,7 +557,7 @@ impl FluteLook {
                         }
                     }
                 }
-                "guard" if age < 0.24 => {
+                "guard" if age < 0.24 && self.vis.guard == 0 => {
                     // the bodyguard darts out of its coil and back
                     if let Some(d) = me {
                         let out = if age < 0.07 {
@@ -715,6 +726,7 @@ impl FluteLook {
         // ---- a cobra that has reared but not locked watches the enemy
         for (bid, v) in &self.rears {
             if let Some(q) = v.iter().rev().find(|q| q.0 <= t && t < q.0 + q.1)
+                && self.vis.strike == 0
                 && !p.rec.events[p.ev_t.partition_point(|&te| te < q.0)..p.ev_t.partition_point(|&te| te <= t)]
                     .iter()
                     .any(|e| e.kind == "fx_aim" && e.who() == Some(k) && e.i(3) == *bid)
@@ -779,6 +791,7 @@ impl FluteLook {
         }
         // ---- the bodyguard, coiled on the Flute
         if self.guard
+            && self.vis.guard == 0
             && let Some(d) = me
         {
             let busy = recent(p, k, t, 0.24).any(|e| e.kind == "guard");
@@ -890,7 +903,9 @@ impl FluteLook {
             floor_line(img, drawn, &pts, 2.2, c, 0.55 + 0.45 * hot.unwrap_or(0.0), true);
         }
         // ---- the dance done right: a ring round the enemy that the cobras take their places on
-        if let Some((t0, gather, _)) = dance {
+        if let Some((t0, gather, _)) = dance
+            && self.vis.dance == 0
+        {
             let u = ((t - t0) / gather.max(1e-6)).min(1.0);
             let shut = dance_strike.map_or(0.0, |ts| ((t - ts) / (0.5 * beat)).min(1.0));
             let r = 1.45 * (1.0 - 0.45 * shut);

@@ -432,6 +432,10 @@ impl FluteLook {
             Some(BItem::Cobra(c)) => c,
             None => return,
         };
+        if self.vis.snake > 0 {
+            self.vis_cobra(p, f, fr, c);
+            return;
+        }
         let pose = self.bold_pose(p, f, c);
         draw_cobra(
             fr,
@@ -532,7 +536,7 @@ impl FluteLook {
                 })
                 .collect()
         };
-        if let (Some(d), Some(age)) = (me, dance)
+        if let (Some(d), Some(age)) = (me, dance.filter(|_| self.vis.dance == 0))
             && dk > 0.02
         {
             let top = (d.s.0, d.s.1 - d.rp * 0.9);
@@ -564,7 +568,7 @@ impl FluteLook {
             }
         }
         // a cobra about to strike: a glint on its flared hood
-        for c in self.cobs(p, f) {
+        for c in self.cobs(p, f).iter().filter(|_| self.vis.snake == 0) {
             let pose = self.bold_pose(p, f, c);
             if pose.wind > 0.3 && pose.size > 0.5 {
                 let s = f.cam.wp(&[pose.head])[0];

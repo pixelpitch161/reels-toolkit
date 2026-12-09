@@ -141,6 +141,8 @@ pub struct Lab {
     hop: Option<Hop>,
     /// The serpent rests until then.
     serpent_rest: f64,
+    /// The picture has been told which looks this fight shows.
+    look_sent: bool,
 }
 
 impl Lab {
@@ -513,6 +515,14 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     let o = 1 - k;
     let (t, r, beat, a) = (f.t, f.rules.r, f.rules.beat, f.rules.a);
     let mut lab = std::mem::take(&mut f.brain.flute[k]);
+    if !lab.look_sent {
+        // the picture's and the sound's switches: the looks picked for this fight ("WS1", "WA2", ...)
+        lab.look_sent = true;
+        let codes: Vec<String> = f.rules.lab.iter().filter(|c| c.starts_with('W')).cloned().collect();
+        if !codes.is_empty() {
+            f.ev("fx_look", k as i64, vec![Value::Str(codes.join(","))]);
+        }
+    }
     // ---- what has happened since the last step
     while lab.ev_i < f.events.len() {
         let e = f.events[lab.ev_i].clone();

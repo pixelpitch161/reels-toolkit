@@ -42,6 +42,10 @@ use bf_picture::{np, pil};
 mod bold;
 #[path = "lab.rs"]
 mod lab;
+#[path = "snake.rs"]
+mod snake;
+#[path = "vis.rs"]
+mod vis;
 
 const SILVER: V3 = [206.0, 214.0, 228.0];
 const SILVER_HI: V3 = [250.0, 252.0, 255.0];
@@ -627,6 +631,8 @@ pub struct FluteLook {
     serpent: Option<i64>,
     /// The try-outs: which things in flight are globs of venom.
     spit_ids: Vec<i64>,
+    /// The rework looks: which treatment of each attack this fight shows.
+    vis: vis::Vis,
 }
 
 impl Default for FluteLook {
@@ -700,6 +706,7 @@ impl FluteLook {
             guard: false,
             serpent: None,
             spit_ids: Vec::new(),
+            vis: vis::Vis::default(),
         }
     }
 
@@ -997,6 +1004,7 @@ impl Look for FluteLook {
             .filter_map(|e| int(e, 3))
             .collect();
         self.lab_setup(p, k);
+        self.vis = vis::Vis::read(p, k);
     }
 
     // ------------------------------------------------------------ events
@@ -1210,6 +1218,7 @@ impl Look for FluteLook {
             self.bold_canvas(p, ic, c);
             if c.in_fight {
                 self.lab_canvas(p, ic, c);
+                self.vis_canvas(p, ic, c);
             }
         }
     }
@@ -1225,6 +1234,7 @@ impl Look for FluteLook {
             self.bold_after_grade(p, img, f, drawn);
             if f.in_fight {
                 self.lab_ink(p, img, f, drawn);
+                self.vis_ink(p, img, f, drawn);
             }
         }
     }
