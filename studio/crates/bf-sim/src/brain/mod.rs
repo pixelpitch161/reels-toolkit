@@ -144,7 +144,7 @@ pub struct State {
     pub tuba: [tuba::State; 2],
     /// What a EUPHONIUM in its second form remembers, per fighter.
     pub euph: [euphonium::State; 2],
-    /// What a SOPRILLO SAX on the workbench remembers, per fighter.
+    /// What a SOPRILLO SAX remembers, per fighter.
     pub soprillo: [soprillo::State; 2],
     /// What a FLUTE in its second form remembers, per fighter.
     pub flute: [flute::State; 2],
@@ -243,9 +243,7 @@ pub fn drive(f: &mut Fight, k: usize, dt: f64, s: f64) -> Option<f64> {
         f.brain.minds[k].pace = 1.0;
         return None;
     }
-    let w = starter::want(f, k);
-    // the try-out workbench: a soprillo on its back or in its ears changes what its enemy does
-    let mut w = soprillo::foe_want(f, k, w);
+    let mut w = starter::want(f, k);
     let body = f.brain.minds[k].row.body();
     w.pace *= body.speed * pacing::heat(f, k);
     let me = f.balls[k].p;
