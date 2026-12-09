@@ -316,9 +316,10 @@ fn card(cfg: &FighterCfg, c: &ContentCard) -> FighterCard {
 /// close-up: the look's own, else the model at its roster view's yaw and roll at 0.8 of the ball's radius, or at
 /// its `PORTRAIT_VIEWS` entry; the
 /// look's glass and the fighter's colour), at rest, on a transparent square of `PORTRAIT_SIDE`. `None` for a
-/// fighter without a model or a view.
+/// fighter without a model or a view. The fighter wears its newest colour design (`bf_content::designs`), as it
+/// does in a fight made today.
 fn ball_portrait(cfg: &FighterCfg) -> Option<Sprite> {
-    let mesh = bf_content::mesh(&cfg.name)?;
+    let mesh = bf_content::worn_mesh(&cfg.name)?;
     let view: Vec<f64> = cfg
         .raw
         .get("view")?
@@ -329,7 +330,7 @@ fn ball_portrait(cfg: &FighterCfg) -> Option<Sprite> {
     let [yaw, _, roll] = view[..] else {
         return None;
     };
-    let look = bf_content::look_for(&cfg.name);
+    let look = bf_content::worn_look(&cfg.name);
     let (yaw, roll, r) = PORTRAIT_VIEWS
         .iter()
         .find(|(name, ..)| *name == cfg.name)
@@ -512,7 +513,10 @@ mod tests {
             [("LV2", "Flutter tongue"), ("LV3", "Snake dance"), ("LOW", "Piccolo")]
         );
         assert_eq!(fc.abilities[0].key, "FLUTTER TONGUE");
-        assert_eq!(fc.abilities[0].text, "Twice as fast for 8 beats");
+        assert_eq!(
+            fc.abilities[0].text,
+            "Blowpipe: it stands still and blows 16 snake darts in 4 beats, one on every sixteenth note"
+        );
         assert_eq!(
             (fc.usually_plays.as_str(), fc.colour_name.as_str()),
             ("Melody", "Silver")

@@ -421,7 +421,7 @@ impl PictureCtx {
             let hp = self.hp_at(k, t);
             Fighter {
                 name: crate::names::drawn(&self.names[k]).to_string(),
-                color: self.col[k],
+                color: self.looks[k].hud_colour().unwrap_or(self.col[k]),
                 hp,
                 hp_max: 100.0,
                 trail: Some(py_max(hp, hp_lag)),

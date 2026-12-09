@@ -140,6 +140,9 @@ impl FightFile {
         if !p.hit_fx {
             o.push_str("hit_fx = false\n");
         }
+        if p.designs != [0; 2] {
+            let _ = writeln!(o, "designs = [{}, {}]", p.designs[0], p.designs[1]);
+        }
         if let Some(balls) = &p.title_balls {
             let balls: Vec<String> = balls.iter().map(|b| format!("[{}]", b.map(w_f64).join(", "))).collect();
             let _ = writeln!(o, "title_balls = [{}]", balls.join(", "));

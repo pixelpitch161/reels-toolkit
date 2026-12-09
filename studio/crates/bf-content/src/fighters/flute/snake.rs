@@ -1,10 +1,11 @@
-//! FLUTE's rework, the looks: the snakes themselves. A snake here is a body with weight: loops of it lie round the
+//! FLUTE's second form: the snakes themselves. A snake here is a body with weight: loops of it lie round the
 //! basket's mouth, the front rises in a curve and leans toward the enemy, it sways from the floor up, pulls its
 //! head back and spreads its hood before a strike, goes out straight and thin, and comes back with a wobble. Off
 //! its basket it lies on the floor along the path it took and lifts only its front.
 //!
 //! [`pose`] makes the body for one moment and [`draw`] paints it as one tapered tube with an outline, bands, a
-//! hood, a head with a jaw, eyes and a tongue. [`Kind`] is what differs between the three snakes of the page.
+//! hood, a head with a jaw, eyes and a tongue. [`Kind`] is what differs between a cobra, the king and the small
+//! ones drawn flat (`form2.rs`).
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_picture::camera::{Cam, V3};
@@ -25,10 +26,9 @@ pub(super) struct Kind {
     /// Half the open hood's width, and how open it is at rest (0 to 1).
     pub hood: f64,
     pub hood_idle: f64,
-    /// How far it sways, over how many beats, and whether it snaps from side to side.
+    /// How far it sways, and over how many beats.
     pub sway: f64,
     pub sway_beats: f64,
-    pub snap: bool,
     /// Loops of body round the basket's mouth.
     pub coils: f64,
     pub dorsal: V3,
@@ -50,69 +50,26 @@ const MOUTH: V3 = [226.0, 52.0, 84.0];
 const FANG: V3 = [255.0, 252.0, 244.0];
 const HOT: V3 = [255.0, 70.0, 80.0];
 
-/// The page's snakes: 1 the charmed cobra, 2 the heavyweight, 3 quicksilver.
-pub(super) fn kind(n: i64) -> Kind {
-    match n {
-        2 => Kind {
-            thick: 0.118,
-            tall: 0.98,
-            hood: 0.36,
-            hood_idle: 0.7,
-            sway: 0.06,
-            sway_beats: 4.0,
-            snap: false,
-            coils: 2.0,
-            dorsal: [124.0, 134.0, 170.0],
-            band: [50.0, 52.0, 92.0],
-            band_every: 0.30,
-            band_frac: 0.42,
-            belly: [236.0, 232.0, 214.0],
-            mark: [44.0, 38.0, 70.0],
-            eye: [255.0, 214.0, 96.0],
-            rim: None,
-            hi: [214.0, 222.0, 240.0],
-            ink: INK,
-        },
-        3 => Kind {
-            thick: 0.064,
-            tall: 1.34,
-            hood: 0.27,
-            hood_idle: 0.45,
-            sway: 0.2,
-            sway_beats: 2.0,
-            snap: true,
-            coils: 1.0,
-            dorsal: [226.0, 234.0, 250.0],
-            band: [255.0, 204.0, 72.0],
-            band_every: 0.34,
-            band_frac: 0.16,
-            belly: [255.0, 255.0, 255.0],
-            mark: [255.0, 204.0, 72.0],
-            eye: [255.0, 90.0, 90.0],
-            rim: Some([255.0, 204.0, 72.0]),
-            hi: [255.0, 255.0, 255.0],
-            ink: INK,
-        },
-        _ => Kind {
-            thick: 0.082,
-            tall: 1.16,
-            hood: 0.31,
-            hood_idle: 0.6,
-            sway: 0.17,
-            sway_beats: 2.0,
-            snap: false,
-            coils: 1.0,
-            dorsal: [186.0, 198.0, 224.0],
-            band: [66.0, 72.0, 118.0],
-            band_every: 0.21,
-            band_frac: 0.38,
-            belly: [244.0, 240.0, 226.0],
-            mark: [40.0, 34.0, 62.0],
-            eye: [120.0, 255.0, 220.0],
-            rim: None,
-            hi: [250.0, 252.0, 255.0],
-            ink: INK,
-        },
+/// The charmed cobra: a slim hooded snake in the Flute's steel blue with dark bands and mint eyes.
+pub(super) fn cobra() -> Kind {
+    Kind {
+        thick: 0.082,
+        tall: 1.16,
+        hood: 0.31,
+        hood_idle: 0.6,
+        sway: 0.17,
+        sway_beats: 2.0,
+        coils: 1.0,
+        dorsal: [186.0, 198.0, 224.0],
+        band: [66.0, 72.0, 118.0],
+        band_every: 0.21,
+        band_frac: 0.38,
+        belly: [244.0, 240.0, 226.0],
+        mark: [40.0, 34.0, 62.0],
+        eye: [120.0, 255.0, 220.0],
+        rim: None,
+        hi: [250.0, 252.0, 255.0],
+        ink: INK,
     }
 }
 
@@ -271,11 +228,7 @@ pub(super) fn pose(k: &Kind, i: &In<'_>) -> Snake {
     let start = [i.at[0], i.at[1], i.y0];
     let n = 16;
     let riser = |u: f64| -> [f64; 3] {
-        let sw = if k.snap {
-            (dmath::sin(ph) * 5.0).clamp(-1.0, 1.0)
-        } else {
-            dmath::sin(ph - 1.4 * u)
-        };
+        let sw = dmath::sin(ph - 1.4 * u);
         let cork = (1.0 - e) * 0.13 * s * (u * 3.0).min(1.0);
         let lat = k.sway * s * e * dmath::pow(u, 1.3) * sw * (1.0 - 0.75 * i.rear) * (0.35 + 0.65 * up)
             + 0.02 * s * i.rear * dmath::sin(i.t * 46.0 + i.seed) * u
@@ -380,8 +333,8 @@ fn stroke(fr: &mut Frame, a: P2, c: P2, w: f64, col: V3, z: f64) {
     fr.screen_poly(&quad(a, c, w, w), col, Some(z));
 }
 
-/// Paints a posed snake. `glow` (0 to 1) lights it up; `hot` reddens its eyes.
-pub(super) fn draw(fr: &mut Frame, cam: &Cam, k: &Kind, s: &Snake, glow: f64, hot: bool) {
+/// Paints a posed snake. `glow` (0 to 1) lights it up, and past 0.3 reddens its eyes.
+pub(super) fn draw(fr: &mut Frame, cam: &Cam, k: &Kind, s: &Snake, glow: f64) {
     let n = s.pts.len();
     if n < 4 || s.size < 0.12 {
         return;
@@ -658,7 +611,7 @@ pub(super) fn draw(fr: &mut Frame, cam: &Cam, k: &Kind, s: &Snake, glow: f64, ho
             );
         }
     }
-    let eye = if hot || glow > 0.3 { HOT } else { k.eye };
+    let eye = if glow > 0.3 { HOT } else { k.eye };
     for c in [0.62, -0.62] {
         let q = place(0.42, c, lift);
         if w > 2.8 {

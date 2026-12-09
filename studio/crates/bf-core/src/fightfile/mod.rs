@@ -359,6 +359,11 @@ pub struct PictureSeeds {
     /// the HUD jolt, the crowd's camera flashes and the K.O. blow. On by default; they show only with the bold
     /// effects ([`FightFile::hit_fx`]).
     pub hit_fx: bool,
+    /// The colour designs (format 2, `designs`; 2026-12-09): the number of the colour design each fighter wears,
+    /// left corner first. 0 is the instrument as it always was, 1 its first design. Both 0 when a file gives
+    /// none, so every fight made before the designs is drawn as it was. Which designs a fighter has is the
+    /// content's to say (`bf_content::designs`).
+    pub designs: [u32; 2],
     /// The opening's hooks (format 2, `opening` and the keys beside it): who asked for the fight, the question in
     /// the countdown, the teams and the records. `None` is the opening of every fight made before them; they show
     /// only with the bold effects ([`FightFile::opening`]).

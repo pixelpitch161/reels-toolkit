@@ -107,11 +107,12 @@ const MUSIC_KEYS: [(&str, u32); 19] = [
 ];
 
 /// The `[picture]` keys, in the canonical order, each with the format it came in.
-const PICTURE_KEYS: [(&str, u32); 14] = [
+const PICTURE_KEYS: [(&str, u32); 15] = [
     ("shard_seed", 1),
     ("fx_seed", 1),
     ("effects", 2),
     ("hit_fx", 2),
+    ("designs", 2),
     ("title_balls", 2),
     ("middle", 2),
     ("opening", 2),
@@ -479,7 +480,32 @@ impl PictureSeeds {
                 Some((word, turn))
             }
         };
+        let designs = match t.get("designs") {
+            None => [0; 2],
+            Some(v) => {
+                let field = "picture.designs";
+                let shape = || {
+                    err(
+                        field,
+                        "must be two whole numbers, one for each fighter (0: no colour design)",
+                    )
+                };
+                let list = as_list(v, field)?;
+                let mut out = [0u32; 2];
+                if list.len() != 2 {
+                    return Err(shape());
+                }
+                for (d, n) in out.iter_mut().zip(list) {
+                    *d = match n {
+                        toml::Value::Integer(i) => u32::try_from(*i).map_err(|_| shape())?,
+                        _ => return Err(shape()),
+                    };
+                }
+                out
+            }
+        };
         Ok(PictureSeeds {
+            designs,
             shard_seed: opt_u64(t, p, "shard_seed")?.unwrap_or(SHARD_SEED),
             fx_seed: opt_u64(t, p, "fx_seed")?,
             title_lines,
