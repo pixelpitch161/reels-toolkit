@@ -96,8 +96,7 @@ pub fn chirp(midi: f64, dur: f64, vel: f64, from: f64, seed: u64) -> Vec<f64> {
 /// a valve the breath pushes shut, the cone its resonances), So1, the soprillo: an octave over the soprano sax, a
 /// mouthpiece the size of a thimble resonating near 2.4 kHz (the soprano's at 1.3), a stiff, quick reed and keys
 /// that hardly knock: thin, piercing and quick, a fast narrow vibrato, with every saxophone technique, in a light
-/// room of its own (`docs/studio/voice-engine-2-instruments.md`, "The new fighters"). Classic keeps the note
-/// below.
+/// room of its own. Classic keeps the note below.
 pub static ENGINE2: Instrument = Instrument::built(
     "SOPRILLO SAX",
     Parts::Reed(ReedParts::SO1),

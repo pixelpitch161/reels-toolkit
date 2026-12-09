@@ -40,6 +40,14 @@ use crate::roster::{AbilityCfg, AbilityKind};
 /// The fighter.
 pub const NAME: &str = "SOPRILLO SAX";
 
+/// The balance of Dec 9, 2026, against the other 47 (`ballfight pairs --only "SOPRILLO SAX" --dmg 0.45`): almost
+/// nobody can hit it, so scaling its own hits alone only makes fights that never end (hits x0.6: 63 % wins, but 47 %
+/// of the fights without a K.O.). So its hits keep nine tenths of the try-out's numbers ([`BALANCE`], on every hit
+/// in [`hurt`]) and it is frail: every hit on it counts double ([`FRAIL`]). Together: 60 % wins, 4 % without a
+/// K.O. (untuned: 92 %).
+const BALANCE: f64 = 0.9;
+const FRAIL: f64 = 2.0;
+
 // ---- the main attacks
 /// RUN RINGS: the ring's radius past the two bodies, its pace, how long it may take (beats), the share of a lap that
 /// closes the ring, the knock that breaks it, its damage and the beats the enemy is held.
@@ -202,7 +210,7 @@ pub fn on(f: &Fight, k: usize) -> bool {
 
 /// A hit of the soprillo on its enemy.
 fn hurt(f: &mut Fight, k: usize, dmg: f64, kind: &str, at: V2, sub: i64) -> bool {
-    f.damage(k, 1 - k, dmg, kind, at, sub)
+    f.damage(k, 1 - k, dmg * BALANCE, kind, at, sub)
 }
 
 /// A point held inside the ropes, `pad` from them.
@@ -645,12 +653,13 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         }
     }
 
-    // how much of a hit lands on it: a shrunk enemy hits like its size
-    let mut guard = 1.0;
+    // how much of a hit lands on it: all of it and as much again (it is frail), and a shrunk enemy hits like its
+    // size
+    let mut guard = FRAIL;
     if s.shrunk.is_some() {
         guard *= SHRINK_WEAK;
     }
-    f.balls[k].resting = guard < 1.0;
+    f.balls[k].resting = true;
     f.balls[k].guard = guard;
     s.boost = f.balls[k].boost;
     s.ev_i = f.events.len();

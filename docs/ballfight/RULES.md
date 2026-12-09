@@ -120,6 +120,7 @@ styles, ready for crossovers and a tournament bracket.
 | MARIMBA (Studio, Nov 16) | rosewood plum | (160, 80, 160) | | BASS GUITAR (Studio, Nov 21) | ultraviolet | (150, 0, 255) |
 | OPHICLEIDE (Studio, Dec 2) | tarnished brass | (120, 104, 0) | | BASS SAX (Studio, Dec 2) | navy | (48, 64, 112) |
 | ENGLISH HORN (Studio, Dec 3) | dusk mauve | (144, 80, 96) | | SUB-CONTRABASS SAX (Studio, Dec 9) | pitch black | (34, 32, 40) |
+| SOPRILLO SAX (Studio, Dec 9) | canary yellow | (255, 255, 0) | | | | |
 
   Spares (Cello, later fighters): pick a colour clearly apart from all of these and add it here.
 - **Fighters:** first named = left corner (screen left), second = right. Weapon scaling: every landed hit grows the

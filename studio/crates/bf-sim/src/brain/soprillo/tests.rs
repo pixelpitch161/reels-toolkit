@@ -206,7 +206,7 @@ fn your_own_size_shrinks_a_near_enemy_for_eight_beats() {
     assert_eq!(hits(&f.events, "shrink").len(), 1);
     assert_eq!(f.balls[1].rad, Some(f.rules.r * SHRINK_X));
     assert!(
-        (f.balls[0].guard - SHRINK_WEAK).abs() < 1e-9,
+        f.balls[0].resting && (f.balls[0].guard - FRAIL * SHRINK_WEAK).abs() < 1e-9,
         "a shrunk enemy hits like its size"
     );
     run(&mut f, SHRINK_BEATS - 0.5);
@@ -214,7 +214,8 @@ fn your_own_size_shrinks_a_near_enemy_for_eight_beats() {
     run(&mut f, 0.6);
     assert_eq!(seen(&f.events, "shrink_end").len(), 1);
     assert_eq!(f.balls[1].rad, full);
-    assert!((f.balls[0].guard - 1.0).abs() < 1e-9);
+    // it is frail: with the enemy its own size again, every hit on it counts double
+    assert!(f.balls[0].resting && (f.balls[0].guard - FRAIL).abs() < 1e-9);
 
     // out of its reach nothing shrinks
     let mut f = testing::fight(&rework(&p, 1), false);

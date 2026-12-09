@@ -6,10 +6,10 @@ use crate::cards::FighterCard;
 /// Its card.
 pub static CARD: Option<FighterCard> = Some(FighterCard {
     weapon: "Run rings",
-    text: "The smallest saxophone there is runs laps round its enemy, and the line it draws is a fence: when the \
+    text: "The smallest horn of its family runs laps round its enemy, and the line it draws is a fence: when the \
            ring closes it snaps shut on whoever is inside. Between laps it steps in and out on the beat, and every \
            four beats it blinks straight through the enemy, cutting it on the way. Knock it into a rope and the \
-           rope fires it right back.",
+           rope fires it right back. It is so small that every hit on it counts double.",
     abilities: [
         "Your own size: the enemy is shrunk to the Soprillo's size for eight beats, and hits like its size for \
          as long",
