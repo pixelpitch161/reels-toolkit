@@ -71,12 +71,14 @@ impl Look for SoprilloSaxLook {
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         if c.in_fight {
             self.lab_canvas(p, ic, c);
+            super::vis::canvas(super::vis::looks(p), self.k, p, ic, c);
         }
     }
 
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
         if f.in_fight {
             self.lab_ink(p, img, f, drawn);
+            super::vis::ink(super::vis::looks(p), self.k, p, img, f, drawn);
         }
     }
 

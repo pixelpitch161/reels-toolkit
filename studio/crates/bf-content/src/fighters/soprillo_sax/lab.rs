@@ -59,7 +59,7 @@ fn world_ring(cam: &Cam, x: f64, z: f64, y: f64, r: f64) -> Vec<(f64, f64)> {
 }
 
 /// SMALL WORLD's half-size `age` seconds after its `world` event (closing, held, opening), if the ropes are in.
-fn world_a(e: &Event, age: f64) -> Option<f64> {
+pub(super) fn world_a(e: &Event, age: f64) -> Option<f64> {
     let (close, hold, open, small, full) = (e.f(3), e.f(4), e.f(5), e.f(6), e.f(7));
     if age < 0.0 || age > close + hold + open {
         None
@@ -231,11 +231,12 @@ impl SoprilloSaxLook {
     /// The try-outs' marks on the floor.
     pub(super) fn lab_canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         let (k, t) = (self.k, c.t.min(p.t_ko));
+        let lk = super::vis::looks(p);
         let me = c.fs[k].p;
         let beat = p.show.grid.beat;
         let mut rocket_lane: Option<([f64; 2], f64, f64)> = None;
         let mut sling_lane: Option<([f64; 2], f64, f64)> = None;
-        for e in recent(p, k, t, BACK) {
+        for e in recent(p, k, t, BACK).filter(|e| !super::vis::takes(lk, &e.kind)) {
             let age = t - e.t;
             match e.kind.as_str() {
                 "rocket_lock" => rocket_lane = Some(([e.f(3), e.f(4)], e.f(5), e.t)),
@@ -465,6 +466,7 @@ impl SoprilloSaxLook {
     #[allow(clippy::too_many_lines)]
     pub(super) fn lab_ink(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
         let (k, cam) = (self.k, f.cam);
+        let lk = super::vis::looks(p);
         let t = f.t.min(p.t_ko);
         let me = drawn.iter().find(|d| d.k == k);
         let foe = drawn.iter().find(|d| d.k == 1 - k);
@@ -501,7 +503,7 @@ impl SoprilloSaxLook {
         let mut wires: Vec<([f64; 2], [f64; 2], f64, f64)> = Vec::new();
         let mut marks = 0i64;
 
-        for e in recent(p, k, t, BACK) {
+        for e in recent(p, k, t, BACK).filter(|e| !super::vis::takes(lk, &e.kind)) {
             let age = t - e.t;
             match e.kind.as_str() {
                 // ---- EARWORM
