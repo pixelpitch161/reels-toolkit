@@ -127,8 +127,25 @@ pub struct Draft {
     /// Who asked for this fight (the Match-up screen's "Request" row); empty when nobody did.
     #[serde(default)]
     pub request: Request,
+    /// The arena (the Match-up screen's "Arena" row; 2026-12-09): a `picture.venue` word. A new fight starts in the
+    /// Main Event; a draft opened from a file keeps the file's (`original` for every fight made before the arenas).
+    #[serde(default = "new_venue")]
+    pub venue: String,
+    /// The Main Event's mood (a `picture.venue_mood` word, `purple` the usual).
+    #[serde(default = "new_venue_mood")]
+    pub venue_mood: String,
     /// The fight file this draft was opened from, as TOML.
     pub base: Option<String>,
+}
+
+/// The arena every new fight starts in: the Main Event (design choice AC2, 2026-12-09).
+pub fn new_venue() -> String {
+    bf_core::fightfile::VENUES[1].to_string()
+}
+
+/// The Main Event's usual mood.
+pub fn new_venue_mood() -> String {
+    bf_core::fightfile::VENUE_MOODS[0].to_string()
 }
 
 impl Draft {
@@ -166,6 +183,8 @@ mod tests {
             backing_hits: None,
             tuning: Vec::new(),
             pinned: None,
+            venue: new_venue(),
+            venue_mood: new_venue_mood(),
             base: None,
         }
     }

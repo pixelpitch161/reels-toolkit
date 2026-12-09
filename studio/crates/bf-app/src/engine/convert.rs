@@ -153,6 +153,10 @@ pub(crate) fn build(draft: &Draft) -> Result<FightFile, Unusable> {
     if ff.series_tag.is_none() {
         ff.picture.designs = [left, right].map(bf_content::latest_design);
     }
+    // The arena (2026-12-09): the draft's, which is the Main Event for a new fight and the file's own for one opened
+    // from its file. It only changes the picture.
+    ff.picture.venue = draft.venue.clone();
+    ff.picture.venue_mood = draft.venue_mood.clone();
     let written = written_parts(&ff, &draft.fighters);
     ff.fighters = vec![left.to_string(), right.to_string()];
     ff.handicap = draft.handicap.to_vec();
@@ -367,6 +371,8 @@ pub fn draft_of(ff: &FightFile, toml: &str) -> Draft {
             })
             .collect(),
         pinned: None,
+        venue: ff.picture.venue.clone(),
+        venue_mood: ff.picture.venue_mood.clone(),
         base: Some(toml.to_string()),
         fighters,
     }
@@ -660,6 +666,40 @@ mod tests {
         d.bass = None;
         let other = fight_file(&d).expect("a new pairing");
         assert_eq!(other.pair_rules.get("rework"), Some(&Value::Int(1)));
+    }
+
+    #[test]
+    fn a_new_fight_is_in_the_main_event_and_an_opened_one_keeps_its_arena() {
+        // started in the app: the Main Event, purple (AC2)
+        let mut d = starting_draft();
+        let new = fight_file(&d).expect("a fight file");
+        assert_eq!(
+            (new.picture.venue.as_str(), new.picture.venue_mood.as_str()),
+            ("main_event", "purple")
+        );
+        assert_eq!(bf_content::validate(&new), Ok(()));
+        // another arena and mood: written to the file, the fight's search key unchanged
+        d.venue = "neon_grid".into();
+        d.venue_mood = "red_hot".into();
+        let neon = fight_file(&d).expect("in the neon grid");
+        assert_eq!(neon.picture.venue, "neon_grid");
+        assert_eq!(neon.picture.venue_mood, "red_hot");
+        assert_eq!(neon.search_key(&[false, false]), new.search_key(&[false, false]));
+        // opened from a file made before the arenas: the original arena, as it was posted
+        let mut old = new.clone();
+        old.picture.venue = "original".into();
+        let toml = old.to_toml();
+        assert!(!toml.contains("venue"));
+        let d = draft_of(&old, &toml);
+        assert_eq!(d.venue, "original");
+        assert_eq!(fight_file(&d).expect("the old fight").picture.venue, "original");
+        // and a swap keeps the arena
+        let mut d = starting_draft();
+        d.venue = "ice_rink".into();
+        d.fighters.swap(0, 1);
+        d.handicap.swap(0, 1);
+        d.bass = d.bass.map(|i| 1 - i);
+        assert_eq!(fight_file(&d).expect("swapped").picture.venue, "ice_rink");
     }
 
     #[test]
