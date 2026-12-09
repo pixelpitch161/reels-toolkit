@@ -98,12 +98,17 @@ fight file without the key is drawn and sounds exactly as before, frame for fram
 
 - **On the card:** with `"together"` both names slam in on beat 1, one block per fighter (team, wins and
   losses) slides in on beat 2, and VS lands on beat 3 (the sound follows, `bf-sound/src/score.rs`). A
-  requester's comment sits in a bubble between the names; VS lands on top of it and it stays (Aedan, 2026-12-09).
+  requester's comment sits in a bubble between the names, wrapped onto up to three lines (120 letters at
+  most); VS lands on top of it and it stays (Aedan, 2026-12-09).
 - **In the countdown:** with `"question"`, WHO WINS? and the two answers (the teams, or the names when both
   are in one section) stand above the ring, and a credit line changes on each count: who asked, who they
   picked or the second handle, how many more asked.
-- **In the fight:** one of the front row holds the requester's handle up on a sign, both arms raised. It is drawn
-  with the crowd (`ring/arena.rs`, after the last person), so it takes the arena's light, lens and grade, and after the K.O. a plate under the
+- **In the fight:** every requester gets a sign in the crowd with their whole handle (31 letters at most), held
+  up by one of the three rows over the ring's top ropes, both arms raised: the first over the upper right ropes,
+  the second over the upper left, the third behind the top corner, any more on the nearest free seat
+  (`PictureCtx::opening_signs`: each board inside the safe area, over the ropes and clear of the others). They are
+  drawn with the crowd (`ring/arena.rs`, after the last person), so they take the arena's light, lens and grade;
+  the HUD's banners pass over them like any scenery. After the K.O. a plate under the
   winner's name says CALLED IT or NOT TODAY when they picked a winner. The end caption asks for the next
   match-up in the comments.
 - The fight file carries all of it: `opening = ["together", "question"]`, `requested_by`, `request_comment`,
@@ -111,9 +116,11 @@ fight file without the key is drawn and sounds exactly as before, frame for fram
   only draws what the file says (`bf-picture/src/bold/opening.rs`, `OpeningFx`); it never looks anything up.
 - The app writes it (`bf-app/src/engine/convert.rs`): a fight started in the app has the opening, with what
   the Match-up screen's "Request" row holds. A fight opened from its own file keeps its opening or its lack
-  of one, unless a requester is typed for it. When a card is drawn or a video starts, `apply_intro` lays
+  of one, unless a requester is typed for it. When a card is drawn, a seed's take is made or a video starts,
+  `dress_card` (`apply_intro`, then REMATCH) lays
   Settings' "Intro card" switches, each fighter's section as its team, and its record over the fights
-  ticked as uploaded (this fight not counted) over it. A series episode never gets one.
+  ticked as uploaded (this fight not counted) over it. A take already made is made again when the request,
+  the switches or the records change, once a step opens or the player is used. A series episode never gets one.
 - Lettering is the pixel font plus `@` and `_`; handles and comments are cleaned and cut to what fits
   (`clean`, `fit`), so nothing a viewer typed can leave the safe area or fail a render.
 

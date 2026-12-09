@@ -214,18 +214,14 @@ impl AppState {
                 self.vm.settings.rematch_text = on;
                 fx.push(Effect::SaveSettings(self.vm.settings.clone()));
                 // the preview card follows the switch
-                if self.can_ask() {
-                    fx.push(self.describe_fight());
-                }
+                self.redraw_card(fx);
             }
             // A video already rendering keeps the opening it started with; the next one takes this.
             Action::SetIntroCard(card) if card != self.vm.settings.intro => {
                 self.vm.settings.intro = card;
                 fx.push(Effect::SaveSettings(self.vm.settings.clone()));
                 // the preview card follows the switches
-                if self.can_ask() {
-                    fx.push(self.describe_fight());
-                }
+                self.redraw_card(fx);
             }
             // A search already running keeps the stop it started with; the next one takes this.
             Action::SetSearchStop(stop) if stop != self.vm.settings.search_stop => {
@@ -467,26 +463,13 @@ impl AppState {
             theme: ff.music.theme.clone(),
             handicap: ff.handicap.clone(),
         };
-        let mut changed = false;
-        if ff.picture.opening.is_some() {
-            let plan = self.intro_plan(fighters, Some((spec.seed, &details)));
-            crate::engine::convert::apply_intro(&mut ff, &plan);
-            changed = true;
+        let plan = self.intro_plan(fighters, Some((spec.seed, &details)));
+        let rematch = self.vm.settings.rematch_text && self.vm.history.is_rematch(fighters, spec.seed, Some(&details));
+        if crate::engine::convert::dress_card(&mut ff, Some(&plan), rematch) {
+            ff.to_toml()
+        } else {
+            own()
         }
-        if self.vm.settings.rematch_text
-            && ff.picture.middle.is_none()
-            && self.vm.history.is_rematch(fighters, spec.seed, Some(&details))
-        {
-            let mut re = ff.clone();
-            re.picture.middle = Some((REMATCH.to_string(), bf_core::fightfile::Middle::Divider));
-            if let [a, b] = re.fighters.as_slice()
-                && bf_picture::title::layout::Layout::new(a, b, &re.picture).is_ok()
-            {
-                ff = re;
-                changed = true;
-            }
-        }
-        if changed { ff.to_toml() } else { own() }
     }
 
     /// A fight is asked to be opened, landing on `step`; it replaces any open still waiting (the last one wins).

@@ -257,6 +257,33 @@ pub fn apply_intro(ff: &mut FightFile, plan: &IntroPlan) {
     }
 }
 
+/// Dresses the card of `ff` as a video of it is made: `intro` laid over its opening (when it has one, and
+/// `intro` is given), then REMATCH in place of VS when `rematch`, the file has no middle word of its own and the word
+/// fits. Whether anything changed.
+pub fn dress_card(ff: &mut FightFile, intro: Option<&IntroPlan>, rematch: bool) -> bool {
+    let mut changed = false;
+    if let Some(plan) = intro
+        && ff.picture.opening.is_some()
+    {
+        apply_intro(ff, plan);
+        changed = true;
+    }
+    if rematch && ff.picture.middle.is_none() {
+        let mut re = ff.clone();
+        re.picture.middle = Some((
+            crate::state::queue_run::REMATCH.to_string(),
+            bf_core::fightfile::Middle::Divider,
+        ));
+        if let [a, b] = re.fighters.as_slice()
+            && bf_picture::title::layout::Layout::new(a, b, &re.picture).is_ok()
+        {
+            *ff = re;
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// [`apply_intro`] on a copy.
 pub fn with_intro(ff: &FightFile, plan: &IntroPlan) -> FightFile {
     let mut ff = ff.clone();
@@ -1397,5 +1424,27 @@ mod tests {
         let before = old.to_toml();
         apply_intro(&mut old, &plan);
         assert_eq!(old.to_toml(), before);
+    }
+
+    /// A take's or a render's card: the plan over the opening, then REMATCH when asked and when the file has no
+    /// middle word of its own; nothing asked, nothing changed.
+    #[test]
+    fn the_card_is_dressed_as_the_preview_card_is() {
+        let plain = fight_file(&starting_draft()).expect("a fight file");
+        let plan = IntroPlan {
+            records: Some([[1, 0], [0, 1]]),
+            ..IntroPlan::default()
+        };
+        let mut ff = plain.clone();
+        assert!(dress_card(&mut ff, Some(&plan), true));
+        assert_eq!(ff.picture.opening.as_ref().and_then(|o| o.records), plan.records);
+        assert_eq!(ff.picture.middle.as_ref().map(|(w, _)| w.as_str()), Some("REMATCH"));
+        let mut same = plain.clone();
+        assert!(!dress_card(&mut same, None, false));
+        assert_eq!(same.to_toml(), plain.to_toml());
+        let mut own = plain.clone();
+        own.picture.middle = Some(("AGAIN".to_string(), bf_core::fightfile::Middle::Divider));
+        dress_card(&mut own, None, true);
+        assert_eq!(own.picture.middle.as_ref().map(|(w, _)| w.as_str()), Some("AGAIN"));
     }
 }
