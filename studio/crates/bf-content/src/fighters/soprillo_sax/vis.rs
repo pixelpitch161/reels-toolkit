@@ -366,6 +366,7 @@ pub(super) fn ink(lk: Looks, k: usize, p: &PictureCtx, img: &mut Pic, f: &FrameC
     let c = cx(k, p, f, drawn);
     if lk == Looks::default() {
         super::vis2::orbit(k, p, img, &c);
+        blink(k, p, img, &c);
         return;
     }
     // SMALL WORLD goes first: it changes the light the others are drawn in
@@ -380,6 +381,7 @@ pub(super) fn ink(lk: Looks, k: usize, p: &PictureCtx, img: &mut Pic, f: &FrameC
     if lk.s > 0 {
         jab(lk.s, k, p, img, &c);
     }
+    blink(k, p, img, &c);
     super::vis2::ink(lk, k, p, img, &c);
 }
 
@@ -775,6 +777,136 @@ fn rings(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
             if look == 3 {
                 smoke(img, line[line.len() / 2], age, 0.4, 6, 60.0, (*t0 * 1000.0) as u64);
             }
+        }
+    }
+}
+
+// ---- the blink (Afterimages): it is gone from one place and stands in another, and the copies of itself it left
+// on the way fade one after the other
+
+fn blink(k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
+    const LAST: f64 = 0.62;
+    let (cam, t) = (c.cam, c.t);
+    for e in recent(p, k, t, LAST + 0.1) {
+        let age = t - e.t;
+        if e.kind != "fx_blink" || age >= LAST {
+            continue;
+        }
+        let (w0, w1, wf) = ([e.f(3), e.f(4)], [e.f(5), e.f(6)], [e.f(7), e.f(8)]);
+        let cut = e.f(9) > 0.5;
+        let from = bold::at(cam, w0[0], w0[1], 0.5);
+        let to = bold::at(cam, w1[0], w1[1], 0.5);
+        let rp = c.me.map_or(40.0, |b| b.1);
+        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+        let len = dmath::hypot(dx, dy).max(1.0);
+        let d = (dx / len, dy / len);
+        let (nx, ny) = (-d.1, d.0);
+        let seed = seed_of(e);
+        {
+            // over the enemy it went through, behind itself
+            let mut m = super::vis2::Masked {
+                img: &mut *img,
+                holes: c.me.iter().map(|b| (b.0, b.1)).collect(),
+            };
+            // the line it went down
+            if age < 0.2 {
+                let a = 1.0 - age / 0.2;
+                glow(&mut m, from, to, rp * 1.5, CANARY, 0.55 * a);
+                let wd = rp * 0.5 * a;
+                let streak = [
+                    (from.0, from.1),
+                    (from.0 + dx * 0.25 + nx * wd, from.1 + dy * 0.25 + ny * wd),
+                    to,
+                    (from.0 + dx * 0.25 - nx * wd, from.1 + dy * 0.25 - ny * wd),
+                ];
+                px::poly(&mut m, &streak, WHITE, 0.55 * a);
+            }
+            // the copies, each a little later and a little fainter than the one after it
+            let n = (len / (rp * 1.45)).round().clamp(3.0, 6.0) as i32;
+            for j in 0..n {
+                let u = f64::from(j) / f64::from(n);
+                let born = 0.36 * u;
+                let a = (1.0 - (age - born).max(0.0) / 0.24).clamp(0.0, 1.0) * (0.62 + 0.38 * u);
+                if a <= 0.0 {
+                    continue;
+                }
+                let q = (from.0 + dx * u, from.1 + dy * u);
+                let r = rp * (0.82 + 0.16 * u);
+                px::disc(&mut m, q, r, CANARY, 0.55 * a);
+                px::disc(&mut m, (q.0 - r * 0.28, q.1 - r * 0.3), r * 0.3, WHITE, 0.5 * a);
+                px::ring(&mut m, q, r, 4.0, WHITE, a);
+                px::ring(&mut m, q, r + 3.5, 2.2, INK, 0.85 * a);
+            }
+        }
+        // where it was: the place folds shut
+        if age < 0.22 {
+            let w = age / 0.22;
+            let e1 = bold::ease_out(w);
+            let h = rp * (1.3 + 0.9 * e1);
+            let wd = rp * 0.9 * (1.0 - e1);
+            let fold = [
+                (from.0, from.1 - h),
+                (from.0 + wd, from.1),
+                (from.0, from.1 + h),
+                (from.0 - wd, from.1),
+            ];
+            px::ink_poly(img, &fold, WHITE, 1.0 - w);
+            sparks(img, from, age, 0.22, 6, 260.0, seed ^ 5, CANARY, 0.0, PI, 140.0);
+        }
+        // where it is now: it pops into place
+        if age < 0.26 {
+            let w = age / 0.26;
+            let e1 = bold::ease_out(w);
+            let at = c.me.map_or(to, |b| b.0);
+            px::ink_ring(img, at, rp * (1.0 + 1.1 * e1), 6.0 * (1.0 - w) + 1.0, WHITE, 1.0 - w);
+            px::ring(img, at, rp * (1.0 + 0.6 * e1), 3.0 * (1.0 - w), CANARY, 1.0 - w);
+            for j in 0..4 {
+                let a = TAU * f64::from(j) / 4.0 + 0.6;
+                let r = rp * (1.25 + 0.8 * e1);
+                px::glint(
+                    img,
+                    (at.0 + r * dmath::cos(a), at.1 + r * dmath::sin(a)),
+                    9.0 * (1.0 - w) + 2.0,
+                    WHITE,
+                    1.0 - w,
+                );
+            }
+        }
+        // the cut it made on the way through
+        if cut && age < 0.3 {
+            let w = age / 0.3;
+            let e1 = bold::ease_out(w);
+            let o = if age < 0.08 { c.foe.map(|b| b.0) } else { None }.unwrap_or(bold::at(cam, wf[0], wf[1], 0.5));
+            let fr = c.foe.map_or(60.0, |b| b.1);
+            let reach = fr * (1.25 + 0.9 * e1);
+            let wd = 11.0 * (1.0 - w) + 1.5;
+            let (p0, p1) = (
+                (o.0 - d.0 * reach, o.1 - d.1 * reach),
+                (o.0 + d.0 * reach, o.1 + d.1 * reach),
+            );
+            let slash = [p0, (o.0 + nx * wd, o.1 + ny * wd), p1, (o.0 - nx * wd, o.1 - ny * wd)];
+            px::polyline(
+                img,
+                &[slash[0], slash[1], slash[2], slash[3], slash[0]],
+                3.5,
+                INK,
+                0.85 * (1.0 - w),
+            );
+            px::poly(img, &slash, WHITE, 1.0 - w);
+            px::ink_star(img, o, 16.0 + 44.0 * e1, 7.0, 6, seed as f64, CANARY, 1.0 - w);
+            sparks(
+                img,
+                p1,
+                age,
+                0.3,
+                9,
+                440.0,
+                seed,
+                CANARY,
+                dmath::atan2(d.1, d.0),
+                0.9,
+                300.0,
+            );
         }
     }
 }

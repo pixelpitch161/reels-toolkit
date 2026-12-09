@@ -101,12 +101,17 @@ const LAP_CLOSE: f64 = 0.94;
 const DMG_RING: f64 = 20.0;
 const RING_HOLD: f64 = 0.5;
 // ---- the styles and add-ons
-/// Flyweight: its far and near distance, its pace, a jab's reach past the bodies, damage and knock.
+/// Flyweight: its far and near distance, its pace, and its small hit's damage.
 const FLY_FAR: f64 = 2.3;
 const FLY_NEAR: f64 = 1.45;
 const FLY_PACE: f64 = 1.35;
-const JAB_REACH: f64 = 0.4;
 const DMG_JAB: f64 = 3.0;
+/// The blink that took the jab's place: beats between two, how near the enemy must be, how far past it it lands.
+const BLINK_BEATS: f64 = 4.0;
+const BLINK_RANGE: f64 = 2.6;
+const BLINK_PAST: f64 = 0.8;
+/// It only goes from a little way off, so the way it went can be seen.
+const BLINK_ROOM: f64 = 0.5;
 /// Pest: its pace, and a nip's damage and the beats between two.
 const PEST_PACE: f64 = 1.9;
 const DMG_NIP: f64 = 1.8;
@@ -789,22 +794,57 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     let free = !busy(&s) && t >= s.dazed && !f.balls[o].held;
     match style(f) {
         1 => {
-            // the jab: once in its two-beat count, on the way in
+            // the blink: once in every four beats it is gone from where it stood and stands on the far
+            // side of the enemy, which is cut on the way through
             let cyc = (t - f.rules.t_fight) / beat;
-            let n = (cyc / 2.0).floor() as i64;
-            if free && n != s.jab && cyc - 2.0 * n as f64 >= 1.0 && gap < JAB_REACH {
-                s.jab = n;
-                let at = geom::add(me, geom::scale(unit(rel), s.rad));
-                if hurt(f, k, DMG_JAB, "jab", at, 0) {
-                    f.knock(o, rel, 0.25);
-                    // for the picture: where it landed, which way it went, how big the two are
-                    let u = unit(rel);
-                    f.ev(
-                        "fx_jab",
-                        k as i64,
-                        vec![fv(at[0]), fv(at[1]), fv(u[0]), fv(u[1]), fv(s.rad), fv(r_o)],
-                    );
+            let n = (cyc / BLINK_BEATS).floor() as i64;
+            let own = !f.balls[k].held && s.tiny.is_none();
+            // where it would land: straight through the enemy if there is room behind it, else a little to one
+            // side, as long as the way there still goes through the enemy. With no such place it waits.
+            let mut land = None;
+            if free && own && n != s.jab && cyc - BLINK_BEATS * n as f64 >= 0.5 && gap < BLINK_RANGE && gap > BLINK_ROOM
+            {
+                let lim = (f.rules.a - s.rad).max(0.0);
+                let a0 = ang(unit(rel));
+                'find: for past in [BLINK_PAST, 0.5 * BLINK_PAST] {
+                    let far = r_o + s.rad + past;
+                    for turn in [0.0, 0.35, -0.35, 0.7, -0.7] {
+                        let q = geom::add(foe, geom::scale(dir(a0 + turn), far));
+                        let leg = geom::sub(q, me);
+                        let along = clamp(geom::dot(rel, leg) / geom::dot(leg, leg).max(1e-9), 0.0, 1.0);
+                        let miss = geom::norm(geom::sub(rel, geom::scale(leg, along)));
+                        if q[0].abs() <= lim && q[1].abs() <= lim && miss <= r_o + 0.6 * s.rad {
+                            land = Some(q);
+                            break 'find;
+                        }
+                    }
                 }
+            }
+            if let Some(to) = land {
+                s.jab = n;
+                let u = unit(rel);
+                let onward = unit(geom::sub(to, me));
+                f.balls[k].p = to;
+                f.balls[k].v = geom::scale(onward, f.rules.v);
+                let at = geom::sub(foe, geom::scale(u, r_o));
+                let hit = hurt(f, k, DMG_JAB, "jab", at, 0);
+                if hit {
+                    f.knock(o, onward, 0.25);
+                }
+                // for the picture: where it left, where it stands now, where the enemy was, whether it cut
+                f.ev(
+                    "fx_blink",
+                    k as i64,
+                    vec![
+                        fv(me[0]),
+                        fv(me[1]),
+                        fv(to[0]),
+                        fv(to[1]),
+                        fv(foe[0]),
+                        fv(foe[1]),
+                        fv(if hit { 1.0 } else { 0.0 }),
+                    ],
+                );
             }
         }
         2 => {
