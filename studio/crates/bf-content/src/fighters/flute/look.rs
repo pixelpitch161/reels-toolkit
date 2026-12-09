@@ -40,6 +40,8 @@ use bf_picture::{np, pil};
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
 mod bold;
+#[path = "lab.rs"]
+mod lab;
 
 const SILVER: V3 = [206.0, 214.0, 228.0];
 const SILVER_HI: V3 = [250.0, 252.0, 255.0];
@@ -615,6 +617,16 @@ pub struct FluteLook {
     swat_ev: Vec<Swat>,
     /// `SWATS`: basket id -> the times it was swatted.
     swats: BTreeMap<i64, Vec<f64>>,
+    /// The rework try-outs: how much bigger a basket's cobra is drawn.
+    sizes: BTreeMap<i64, f64>,
+    /// The try-outs: when each cobra reared, and for how long.
+    rears: BTreeMap<i64, Vec<(f64, f64)>>,
+    /// The try-outs: a bodyguard rides on the Flute.
+    guard: bool,
+    /// The try-outs: the great serpent's basket.
+    serpent: Option<i64>,
+    /// The try-outs: which things in flight are globs of venom.
+    spit_ids: Vec<i64>,
 }
 
 impl Default for FluteLook {
@@ -683,6 +695,11 @@ impl FluteLook {
             swat_down: 1.0,
             swat_ev: Vec::new(),
             swats: BTreeMap::new(),
+            sizes: BTreeMap::new(),
+            rears: BTreeMap::new(),
+            guard: false,
+            serpent: None,
+            spit_ids: Vec::new(),
         }
     }
 
@@ -974,6 +991,12 @@ impl Look for FluteLook {
                 self.swats.entry(bid).or_default().push(e.t);
             }
         }
+        self.spit_ids = ev
+            .iter()
+            .filter(|e| e.kind == "spit" && me(int(e, 2)))
+            .filter_map(|e| int(e, 3))
+            .collect();
+        self.lab_setup(p, k);
     }
 
     // ------------------------------------------------------------ events
@@ -1176,12 +1199,18 @@ impl Look for FluteLook {
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, _phase: bf_picture::look::Phase, _gl: f64) {
         if p.bold {
             self.bold_state(p, kk, st, t);
+            if kk == self.k {
+                self.lab_state(p, st, t);
+            }
         }
     }
 
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         if p.bold {
             self.bold_canvas(p, ic, c);
+            if c.in_fight {
+                self.lab_canvas(p, ic, c);
+            }
         }
     }
 
@@ -1194,6 +1223,9 @@ impl Look for FluteLook {
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[bf_picture::look::DrawnBall]) {
         if p.bold {
             self.bold_after_grade(p, img, f, drawn);
+            if f.in_fight {
+                self.lab_ink(p, img, f, drawn);
+            }
         }
     }
 

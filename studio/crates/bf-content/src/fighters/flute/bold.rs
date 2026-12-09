@@ -181,6 +181,13 @@ impl FluteLook {
         } else {
             0.0
         };
+        // the rework try-outs: a rear is a long wind-up, and some cobras are bigger
+        let wind = if c.strike.is_none() {
+            wind.max(self.rear_k(c.bid, tk))
+        } else {
+            wind
+        };
+        let sz = self.size_of(c.bid);
         let away = dmath::hypot(c.cp[0] - c.home[0], c.cp[1] - c.home[1]) > 0.05;
         let y_base = if away { 0.04 } else { BASKET_H * 0.9 };
         let base = to_world(c.cp[0], c.cp[1], y_base);
@@ -188,9 +195,9 @@ impl FluteLook {
         let lift = if away {
             0.0
         } else {
-            BASKET_H * 0.9 * (BIG - 1.0) * c.bk.min(1.0)
+            BASKET_H * 0.9 * (BIG * sz - 1.0) * c.bk.min(1.0)
         };
-        let grow = 1.0 + (BIG - 1.0) * (1.0 - out);
+        let grow = (1.0 + (BIG - 1.0) * (1.0 - out)) * (1.0 + (sz - 1.0) * (1.0 - 0.6 * out));
         let back = sub(to_world(pose.face[0], pose.face[1], 0.0), to_world(0.0, 0.0, 0.0));
         let n = pose.pts.len();
         let bigger = |q: V3, s: f64| -> V3 {
@@ -224,7 +231,7 @@ impl FluteLook {
             pts,
             head: bigger(pose.head, 1.0),
             face: pose.face,
-            size: pose.e * c.bk.min(1.0) * (1.0 + 0.2 * (1.0 - 0.5 * out)) * (1.0 + 0.4 * wind),
+            size: pose.e * c.bk.min(1.0) * (1.0 + 0.2 * (1.0 - 0.5 * out)) * (1.0 + 0.4 * wind) * sz,
             glow,
             wind,
             striking: c.strike.is_some(),
@@ -267,7 +274,7 @@ impl FluteLook {
     }
 
     /// Where basket `bid`'s cobra is at recorded frame `i` (`COB`), when the recording says.
-    fn cobra_spot(&self, p: &PictureCtx, i: usize, bid: i64) -> Option<[f64; 2]> {
+    pub(super) fn cobra_spot(&self, p: &PictureCtx, i: usize, bid: i64) -> Option<[f64; 2]> {
         use bf_core::event::Value;
         let Value::List(sides) = p.run.nested("COB", i)? else {
             return None;
@@ -402,7 +409,7 @@ impl FluteLook {
             Some(BItem::Basket(c)) => {
                 if c.bk > 0.02 {
                     // the outline: a dark foot and a dark rim under the bigger basket
-                    let k = c.bk * BIG;
+                    let k = c.bk * BIG * self.size_of(c.bid).min(1.7);
                     let (r, h) = (BASKET_R * k, BASKET_H * k);
                     fr.poly(
                         f.cam,
@@ -437,11 +444,41 @@ impl FluteLook {
             p.col[self.k],
             pose.glow,
         );
+        // the king wears a crown
+        if self.size_of(c.bid) >= 2.2 && pose.size > 1.2 {
+            let h = pose.head;
+            let o = f.cam.wp(&[h, [h[0] + 1.0, h[1], h[2]], [h[0], h[1], h[2] + 1.0]]);
+            let (ax, az) = (o[2].1 - o[0].1, -(o[1].1 - o[0].1));
+            let m = dmath::hypot(ax, az).max(1e-6);
+            let sgn = if (o[1].0 - o[0].0) * ax + (o[2].0 - o[0].0) * az < 0.0 {
+                -1.0
+            } else {
+                1.0
+            };
+            let (rx, rz) = (sgn * ax / m, sgn * az / m);
+            let (w, y0, hh) = (0.2, h[1] + 0.2, 0.2);
+            let at = |u: f64, v: f64| [h[0] + rx * w * u, y0 + hh * v, h[2] + rz * w * u];
+            let crown = [
+                at(-1.0, 0.0),
+                at(-1.15, 1.0),
+                at(-0.5, 0.45),
+                at(0.0, 1.15),
+                at(0.5, 0.45),
+                at(1.15, 1.0),
+                at(1.0, 0.0),
+            ];
+            bold::outlined_poly(fr, f.cam, &crown, bold::GOLD);
+            for u in [-1.15, 0.0, 1.15] {
+                bold::blob(fr, f.cam, at(u, if u == 0.0 { 1.2 } else { 1.05 }), 0.035, bold::WHITE);
+            }
+        }
         // a thicker body over the look's own, banded the same way, up to the neck
         let nseg = pose.pts.len() - 1;
         if pose.size > 0.3 && nseg >= 3 {
-            let w = 0.19 * bold::px_per_unit(f.cam, c.cp[0], c.cp[1], 0.5) * pose.size.min(1.0);
-            let width = |j: usize| ((w * (0.6 + 0.4 * j as f64 / nseg as f64)).round() as u32).clamp(3, 12);
+            let cap = self.size_of(c.bid).max(1.0);
+            let w = 0.19 * bold::px_per_unit(f.cam, c.cp[0], c.cp[1], 0.5) * pose.size.min(cap);
+            let width =
+                |j: usize| ((w * (0.6 + 0.4 * j as f64 / nseg as f64)).round() as u32).clamp(3, (12.0 * cap) as u32);
             for j in 0..nseg - 1 {
                 fr.line(f.cam, &pose.pts[j..j + 2], INK, width(j) + 2);
             }

@@ -515,6 +515,373 @@ impl FluteSound {
     }
 }
 
+impl FluteSound {
+    /// The rework try-outs (the engine's `brain::flute`): every new move plays its own notes and noise. A fight
+    /// without their events (every fight but a try-out's) plays nothing here.
+    fn lab(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        let k = self.k;
+        let bus = self.bus(ctx);
+        let beat = ctx.show.grid.beat;
+        let ev = &ctx.rec.events;
+        let mine_ev = |e: &Event| -> Result<bool, MusicError> { event_is(H, e, 2, k) };
+        // which things in flight are globs of venom, and whether the cobras strike the try-outs' way
+        let mut spits: Vec<i64> = Vec::new();
+        let mut own_bites = false;
+        for e in ev {
+            if e.kind == "spit" && mine_ev(e)? {
+                spits.push(event_int(H, e, 3)?);
+            }
+            if e.kind == "fx_rear" && mine_ev(e)? {
+                own_bites = true;
+            }
+        }
+        let note = |mix: &mut Mix, m: i32, dur: f64, vel: f64, at: f64, gain: f64, pan: f64| -> Played {
+            let x = self.flute(ctx, own(ctx, m), dur, vel)?;
+            mix.place(&bus, &Sig::Mono(x), at, gain, pan);
+            Ok(())
+        };
+        for e in ev {
+            let t = e.t;
+            if t > ctx.show.t_ko + 0.01 {
+                break;
+            }
+            let kind = e.kind.as_str();
+            if kind == "hit" {
+                if !mine_ev(e)? {
+                    continue;
+                }
+                let how = match e.fields.get(5) {
+                    Some(Value::Str(s)) => s.as_str(),
+                    _ => "",
+                };
+                let seed = noise_seed(H, t * 7.0)?;
+                match how {
+                    "fang" if own_bites => {
+                        // a strike done right lands like a blow
+                        mix.place("fx", &Sig::Mono(synth::thud(0.22, 190.0, 70.0, seed)), t, 0.2, 0.0);
+                    }
+                    "corner_fang" | "dance_fang" => {
+                        mix.place("fx", &Sig::Mono(synth::thud(0.2, 210.0, 80.0, seed)), t, 0.16, 0.0);
+                    }
+                    "king" => {
+                        mix.place("fx", &Sig::Mono(synth::thud(0.6, 120.0, 34.0, seed)), t, 0.42, 0.0);
+                        mix.place("fx", &Sig::Mono(synth::crash(0.5)), t, 0.1, 0.0);
+                    }
+                    "venom" => {
+                        mix.place("fx", &Sig::Mono(synth::thud(0.07, 620.0, 300.0, seed)), t, 0.06, 0.0);
+                    }
+                    "guard" => {
+                        mix.place("fx", &Sig::Mono(synth::thud(0.25, 240.0, 80.0, seed)), t, 0.24, 0.0);
+                    }
+                    "conga" => {
+                        mix.place("fx", &Sig::Mono(synth::thud(0.2, 200.0, 90.0, seed)), t, 0.18, 0.0);
+                        mix.place("fx", &Sig::Mono(synth::hat(0.05, true)), t, 0.06, 0.0);
+                    }
+                    "needle" => {
+                        mix.place("fx", &Sig::Mono(synth::snare(0.05)), t, 0.14, 0.0);
+                        mix.place(
+                            "fx",
+                            &Sig::Mono(synth::chime(f64::from(own(ctx, 100)), 0.3)),
+                            t,
+                            0.08,
+                            0.0,
+                        );
+                    }
+                    "hatchling" => {
+                        mix.place("fx", &Sig::Mono(synth::hat(0.03, false)), t, 0.05, 0.0);
+                    }
+                    _ => {}
+                }
+                continue;
+            }
+            let known = matches!(
+                kind,
+                "fx_rear"
+                    | "fx_venom"
+                    | "fx_spit_tell"
+                    | "spit"
+                    | "dart"
+                    | "glob_hit"
+                    | "blowpipe"
+                    | "fx_toss"
+                    | "coil"
+                    | "fx_guard_tell"
+                    | "guard"
+                    | "hatch"
+                    | "corner"
+                    | "corners_strike"
+                    | "dance"
+                    | "dance_strike"
+                    | "charm"
+                    | "charm_off"
+                    | "conga"
+                    | "daze"
+                    | "king"
+                    | "piccolo"
+                    | "needle_tell"
+                    | "needle"
+                    | "serpent"
+            );
+            if !known || !mine_ev(e)? {
+                continue;
+            }
+            let tq = ctx.q16(t);
+            let seed = noise_seed(H, t * 11.0)?;
+            match kind {
+                "fx_rear" => {
+                    // the rear: a hiss that swells until the strike, deeper for a bigger snake
+                    let secs = event_number(H, e, 4)?;
+                    let big = event_number(H, e, 5)? > 3.0;
+                    let (lo, hi) = if big { (900.0, 4000.0) } else { (3000.0, 9000.0) };
+                    let x = synth::whoosh(secs.max(0.1), lo, hi, true, seed);
+                    mix.place("fx", &Sig::Mono(x), t, if big { 0.2 } else { 0.07 }, 0.0);
+                }
+                "fx_venom" => {
+                    let doses = event_int(H, e, 3)?;
+                    if doses > 0 {
+                        note(mix, 74 + 2 * doses as i32, 0.05, 0.7, t, 0.07, 0.3)?;
+                    }
+                }
+                "fx_spit_tell" => {
+                    let x = hiss(0.2, seed, 2500.0, 8000.0, 0.08)?;
+                    mix.place("fx", &Sig::Mono(x), t, 0.05, 0.0);
+                }
+                "spit" => {
+                    mix.place(
+                        "fx",
+                        &Sig::Mono(synth::whoosh(0.14, 1200.0, 5200.0, false, seed)),
+                        t,
+                        0.12,
+                        0.0,
+                    );
+                    note(mix, 91, 0.04, 0.9, t, 0.06, -0.3)?;
+                }
+                "glob_hit" => {
+                    if spits.contains(&event_int(H, e, 3)?) {
+                        mix.place("fx", &Sig::Mono(synth::thud(0.14, 320.0, 90.0, seed)), t, 0.2, 0.0);
+                        mix.place(
+                            "fx",
+                            &Sig::Mono(synth::whoosh(0.12, 800.0, 3000.0, false, seed)),
+                            t,
+                            0.08,
+                            0.0,
+                        );
+                    } else {
+                        mix.place("fx", &Sig::Mono(synth::hat(0.03, false)), t, 0.09, 0.0);
+                    }
+                }
+                "blowpipe" => {
+                    // the breath in
+                    let secs = event_number(H, e, 3)?;
+                    mix.place(
+                        "fx",
+                        &Sig::Mono(synth::whoosh(secs, 500.0, 3000.0, true, seed)),
+                        t,
+                        0.14,
+                        0.0,
+                    );
+                }
+                "dart" => {
+                    // every dart is a tongued note: a run up the scale and down again, sixteen to the bar
+                    let n = event_int(H, e, 9)?.rem_euclid(16) as usize;
+                    let run = [76, 78, 79, 81, 83, 84, 87, 88, 90, 88, 87, 84, 83, 81, 79, 78];
+                    note(mix, run[n], 0.05, 0.9, tq, 0.15, -0.2)?;
+                    let puff = hiss(0.04, seed, 4000.0, 11000.0, 0.02)?;
+                    mix.place("fx", &Sig::Mono(puff), t, 0.05, 0.0);
+                }
+                "fx_toss" => {
+                    let secs = event_number(H, e, 7)?;
+                    mix.place(
+                        "fx",
+                        &Sig::Mono(synth::whoosh(secs * 0.8, 300.0, 1400.0, false, seed)),
+                        t,
+                        0.1,
+                        0.0,
+                    );
+                    note(mix, 83, 0.06, 0.8, tq, 0.07, 0.0)?;
+                }
+                "coil" => {
+                    // the squeeze: a flutter-tongued low note under two creaks
+                    let secs = event_number(H, e, 4)?;
+                    let x = self.fluttered(ctx, own(ctx, 76), secs * 0.9, 0.8, 22.0)?;
+                    mix.place(&bus, &Sig::Mono(x), t, 0.12, 0.0);
+                    for j in 0..2 {
+                        let creak = synth::thud(0.12, 260.0 - 60.0 * f64::from(j), 140.0, seed + j as u64);
+                        mix.place("fx", &Sig::Mono(creak), t + f64::from(j) * secs * 0.45, 0.14, 0.0);
+                    }
+                }
+                "fx_guard_tell" => {
+                    let x = hiss(0.1, seed, 4000.0, 11000.0, 0.04)?;
+                    mix.place("fx", &Sig::Mono(x), t, 0.08, 0.0);
+                }
+                "guard" => {
+                    mix.place("fx", &Sig::Mono(synth::snare(0.05)), t, 0.12, 0.0);
+                    note(mix, 93, 0.06, 1.0, t, 0.12, 0.0)?;
+                }
+                "hatch" => {
+                    // the baskets crack and the brood chirps
+                    let wait = event_number(H, e, 4)?;
+                    mix.place("fx", &Sig::Mono(synth::snare(0.04)), t + wait, 0.14, 0.0);
+                    for j in 0..6 {
+                        let at = t + wait + f64::from(j) * beat / 6.0;
+                        note(
+                            mix,
+                            [88, 91, 90, 93, 91, 95][j as usize],
+                            0.04,
+                            0.8,
+                            at,
+                            0.08,
+                            0.3 - 0.1 * f64::from(j),
+                        )?;
+                    }
+                    let x = self.fluttered(ctx, own(ctx, 91), event_number(H, e, 5)? * 0.4, 0.6, 28.0)?;
+                    mix.place(&bus, &Sig::Mono(x), t + wait + beat, 0.07, 0.0);
+                }
+                "corner" => {
+                    // four hops, four notes up the chord
+                    let n = event_int(H, e, 3)?.clamp(0, 3) as usize;
+                    mix.place(
+                        "fx",
+                        &Sig::Mono(synth::whoosh(0.16, 900.0, 5000.0, true, seed)),
+                        t,
+                        0.14,
+                        0.0,
+                    );
+                    note(mix, [76, 79, 83, 88][n], 0.12, 1.0, tq, 0.2, 0.0)?;
+                }
+                "corners_strike" => {
+                    let secs = event_number(H, e, 3)?;
+                    for m in [76, 83, 88] {
+                        note(mix, m, 0.3, 1.0, t + secs, 0.14, 0.0)?;
+                    }
+                    mix.place("fx", &Sig::Mono(synth::snare(0.08)), t + secs, 0.16, 0.0);
+                }
+                "dance" => {
+                    // the charmer's tune while they take their places
+                    let tune = [83, 84, 83, 81, 79, 81, 83, 87];
+                    for (j, m) in tune.into_iter().enumerate() {
+                        note(mix, m, 0.16, 0.9, tq + j as f64 * beat * 0.375, 0.17, -0.1)?;
+                    }
+                }
+                "dance_strike" => {
+                    let secs = event_number(H, e, 3)?;
+                    note(mix, 88, 0.3, 1.0, t + secs, 0.2, 0.0)?;
+                    mix.place("fx", &Sig::Mono(synth::snare(0.08)), t + secs, 0.16, 0.0);
+                    mix.place("fx", &Sig::Mono(synth::crash(0.5)), t + secs, 0.07, 0.0);
+                }
+                "charm" => {
+                    // two notes, round and round
+                    let secs = event_number(H, e, 3)?;
+                    let n = (secs / (beat * 0.5)).round() as usize;
+                    for j in 0..n {
+                        let m = if j % 2 == 0 { 83 } else { 84 };
+                        note(
+                            mix,
+                            m,
+                            beat * 0.42,
+                            0.7,
+                            tq + j as f64 * beat * 0.5,
+                            0.15,
+                            if j % 2 == 0 { -0.4 } else { 0.4 },
+                        )?;
+                    }
+                }
+                "charm_off" => {
+                    mix.place("fx", &Sig::Mono(synth::snare(0.06)), t, 0.2, 0.0);
+                    note(mix, 76, 0.12, 1.0, t, 0.14, 0.0)?;
+                }
+                "conga" => {
+                    // a conga beat under a riff, for as long as the line runs
+                    let secs = event_number(H, e, 3)?;
+                    let n = (secs / beat).round() as usize;
+                    let riff = [76, 79, 83, 79, 76, 79, 84, 83];
+                    for j in 0..n {
+                        let at = tq + j as f64 * beat;
+                        mix.place(
+                            "drums",
+                            &Sig::Mono(synth::thud(0.16, 170.0, 80.0, seed + j as u64)),
+                            at,
+                            0.2,
+                            -0.2,
+                        );
+                        mix.place(
+                            "drums",
+                            &Sig::Mono(synth::thud(0.1, 260.0, 150.0, seed + 50 + j as u64)),
+                            at + beat * 0.5,
+                            0.14,
+                            0.2,
+                        );
+                        if j % 4 == 3 {
+                            mix.place(
+                                "drums",
+                                &Sig::Mono(synth::thud(0.1, 300.0, 170.0, seed + 90)),
+                                at + beat * 0.75,
+                                0.14,
+                                0.3,
+                            );
+                        }
+                        note(mix, riff[j % 8], 0.1, 0.9, at, 0.15, 0.0)?;
+                        note(mix, riff[(j + 1) % 8], 0.08, 0.8, at + beat * 0.5, 0.11, 0.0)?;
+                    }
+                }
+                "daze" => {
+                    for j in 0..3 {
+                        let x = synth::chime(f64::from(own(ctx, 100 - 4 * j)), 0.35);
+                        mix.place(
+                            "fx",
+                            &Sig::Mono(x),
+                            t + f64::from(j) * 0.11,
+                            0.08,
+                            0.3 - 0.3 * f64::from(j),
+                        );
+                    }
+                }
+                "king" => {
+                    // the floor breaks and a low flutter-tongued note rises with the king
+                    mix.place("fx", &Sig::Mono(synth::thud(0.7, 110.0, 30.0, seed)), t, 0.4, 0.0);
+                    let x = self.fluttered(ctx, own(ctx, 72), beat * 1.8, 1.0, 18.0)?;
+                    mix.place(&bus, &Sig::Mono(x), tq, 0.2, 0.0);
+                }
+                "piccolo" => {
+                    // up an octave: a quick run to the top
+                    for (j, m) in [88, 91, 95, 100].into_iter().enumerate() {
+                        note(mix, m, 0.05, 1.0, t + j as f64 * 0.06, 0.13, 0.0)?;
+                    }
+                }
+                "needle_tell" => {
+                    let secs = event_number(H, e, 3)?;
+                    for j in 0..3 {
+                        mix.place(
+                            "fx",
+                            &Sig::Mono(synth::hat(0.03, false)),
+                            t + f64::from(j) * secs / 3.0,
+                            0.07,
+                            0.0,
+                        );
+                    }
+                }
+                "needle" => {
+                    mix.place(
+                        "fx",
+                        &Sig::Mono(synth::whoosh(0.2, 2500.0, 9000.0, true, seed)),
+                        t,
+                        0.2,
+                        0.0,
+                    );
+                    let left = event_int(H, e, 8)?;
+                    note(mix, 100 - 2 * left as i32, 0.08, 1.0, t, 0.16, 0.0)?;
+                }
+                "serpent" => {
+                    let x = hiss(0.8, seed, 900.0, 5000.0, 0.4)?;
+                    mix.place("fx", &Sig::Mono(x), t, 0.1, 0.0);
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
 /// A rest where the flute needs a note (Python hands `None` to `int()` there).
 fn rest(name: &str, t: f64) -> MusicError {
     MusicError::new(
@@ -599,7 +966,8 @@ impl Sound for FluteSound {
         if !ctx.writes(self.name(ctx)) {
             self.melody(ctx, mix, &look)?;
         }
-        self.events(ctx, mix)
+        self.events(ctx, mix)?;
+        self.lab(ctx, mix)
     }
 
     /// The flute falls apart: a broken run down (#32).
