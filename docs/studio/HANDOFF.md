@@ -1,4 +1,4 @@
-# BALLFIGHT Studio: handoff brief (updated Dec 8)
+# BALLFIGHT Studio: handoff brief (updated Dec 9)
 
 ## Status (Dec 2, version 1.10.0): the packaged Studio, 45 fighters, 62 themes, the music system, the bold effects, the sound upgrade (Voice Engine 2)
 
@@ -373,6 +373,35 @@ app gets the reworked Tuba; a fight with `forms = [1, n]`, or without `rework`, 
   match-ups for it, and tuning to half against them put it at 81% roster-wide.
 - **Tools now fight a fighter in its newest form**: `ballfight pairs` (both corners) and `ballfight lab` (see below).
 
+### The Euphonium, the second reworked fighter (Dec 9)
+
+Design and the owner's picks: `2026-12-09-euphonium-rework-design.md`. `latest_form("EUPHONIUM")` is 2, so a new
+fight in the app gets the reworked Euphonium; a fight with `forms = [1, n]`, or without `rework`, is the Euphonium
+it always was.
+
+- **The engine** is `bf-sim/src/brain/euphonium.rs` (tests in `brain/euphonium/tests.rs`): the parade march, one
+  big shell every two beats whose mark creeps after the enemy and locks half a beat before it lands, point blank,
+  the craters, the marching band (MARCHING ORDERS), the switch (IDENTITY CRISIS) and the big one (NOT A TUBA). It
+  takes the mortar's turn and a step of its own (`schedule.rs`), the three abilities (`abilities/mod.rs`,
+  `euphonium::fire`) and the footwork (`starter.rs`, `euphonium::want`) only when `euphonium::on` says so. Every
+  shell is one of the mortar's own, so `mortar` and `shell` events are as in form 1; an `fx_shell` event gives the
+  picture each shell's size. Every number is a constant at the top of the file, not the roster's (the roster's are
+  form 1's).
+- **The picture** is `bf-content/src/fighters/euphonium/form2.rs` (the shell, its mark and its crater as molten
+  brass, the point-blank dragon breath, and what the three files share), `form2_moves.rs` (the full parade and the
+  great bell) and `form2_switch.rs` (the brass tubing with its three valves, and the high outlined bomb), bold
+  look only, every hook behind `EuphoniumLook::form2` (read from the recording's `rework` and `forms` rules).
+  **The sound** is `EuphoniumSound::form2` in `sound.rs`, behind the same test.
+- **Balance (ground rule 9).** `ballfight pairs --only EUPHONIUM --dmg 0.45`: it wins 60% of its K.O. fights
+  against the other 45 (31% of its fights end without a K.O.), with the try-out damage numbers times 0.42 (`TUNE`;
+  untuned it won 96%). Pairings are lopsided either way: fighters that do not sidestep the locked mark take most
+  shells and lose, and fighters that cling to it turn every shot into a point-blank blast and win. Against the six
+  rivals of its page (Trumpet, Violin, Piccolo, Bass Drum, Clarinet, Harp) it wins 32 of 120.
+- **The Clarinet** wins all of its fights against it at even handicaps: it stays in touch, so about 30 of the
+  Euphonium's shots a fight are point-blank blasts and only 5 are shells. Damage alone evens that pairing only by
+  making the blast worth more than the shell (shell x0.25, blast x0.9, the rest x0.42: 57% roster-wide, the
+  Clarinet 5 of 12, but 45% of fights without a K.O.), which was not done.
+
 ### The try-out workbench (for the next fighters' pages)
 
 A fighter's ideas are built as real fights before the owner picks. What is shared and stays:
@@ -386,7 +415,7 @@ A fighter's ideas are built as real fights before the owner picks. What is share
   what happened; `ballfight events FIGHT.toml --show kinds` prints a fight's events with their video times;
   `clips.py` takes `"lab"` in a job.
 - When the picks are in: the picked try-outs become the fighter's own brain file and look files, and its try-out
-  code, codes and unpicked looks are deleted (the Tuba's were, Dec 9).
+  code, codes and unpicked looks are deleted (the Tuba's and the Euphonium's were, Dec 9).
 
 ## The bold effects (attack upgrades, Nov 24)
 
