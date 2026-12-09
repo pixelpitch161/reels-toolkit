@@ -1,6 +1,6 @@
 # Hit impact, round 3: design (2026-12-09)
 
-Status: waiting for Aedan's approval. Follows `2026-12-05-hit-impact-design.md` (D1 D2 D8 D9 I2 B2 A1 K2, built in
+Status: approved by Aedan (2026-12-09 02:41Z, "Approve") and built in `bf-picture/src/bold/hits.rs`. Follows `2026-12-05-hit-impact-design.md` (D1 D2 D8 D9 I2 B2 A1 K2, built in
 `bf-picture/src/bold/hits.rs`).
 
 ## Why
@@ -104,7 +104,7 @@ Ideas he saw and left out: HC1, HP1, HP2, HP3 (numbers stay where they are today
 7. **Crowd (HA1).** 7 flashes on a solid blow, 56 on a heavy one (as today), 190 spread over 1.6 s from the K.O.
    The storm is checked against the flash check on three fights before merging and thinned if it comes near.
 8. **Ropes (HA2).** A heavy blow adds a rope shake on all four sides, the same shake a fighter hitting a rope
-   makes, at reduced strength.
+   makes, a little under a fighter thrown at one (speed 2.4).
 9. **Tags (HN2, HX1, HX2).** `ROPE SLAM` in gold, size 1, above its number. `DODGE` in white and `BLOCK` in
    ice blue, size 2, over the fighter for 0.55 s. A fighter shows at most one DODGE and one BLOCK every 1.5 s:
    Trumpet v Clarinet has 34 dodges and shows about 15 tags, Organ v Synth has 70 blocks and shows about 6.
