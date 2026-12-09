@@ -17,41 +17,41 @@ use bf_picture::scene::{A, R_BALL as R};
 use super::look::{KEYS, LACQUER, SubContrabassSaxLook};
 
 /// How far back the try-outs' events are looked for, in seconds.
-const BACK: f64 = 9.0;
+pub(super) const BACK: f64 = 9.0;
 /// The red of a locked mark.
-const RED: V3 = [255.0, 84.0, 56.0];
+pub(super) const RED: V3 = [255.0, 84.0, 56.0];
 /// Blueprint blue, and the white of its lines.
-const BLUE: V3 = [52.0, 96.0, 206.0];
-const CHALK: V3 = [236.0, 244.0, 255.0];
+pub(super) const BLUE: V3 = [52.0, 96.0, 206.0];
+pub(super) const CHALK: V3 = [236.0, 244.0, 255.0];
 /// The violet of the octave drop.
 const VIOLET: V3 = [150.0, 96.0, 232.0];
 /// Light that darkens the floor, light that turns it to blueprint paper, and warm light.
-const DARKEN: V3 = [-0.55, -0.55, -0.45];
-const PAPER: V3 = [-0.62, -0.36, 0.2];
-const WARM: V3 = [1.3, 1.0, 0.35];
+pub(super) const DARKEN: V3 = [-0.55, -0.55, -0.45];
+pub(super) const PAPER: V3 = [-0.62, -0.36, 0.2];
+pub(super) const WARM: V3 = [1.3, 1.0, 0.35];
 
 /// The fighter's events of the last `back` seconds.
-fn recent(p: &PictureCtx, k: usize, t: f64, back: f64) -> impl Iterator<Item = &Event> {
+pub(super) fn recent(p: &PictureCtx, k: usize, t: f64, back: f64) -> impl Iterator<Item = &Event> {
     let i0 = p.ev_t.partition_point(|&te| te < t - back);
     let i1 = p.ev_t.partition_point(|&te| te <= t).max(i0);
     p.rec.events[i0..i1].iter().filter(move |e| e.who() == Some(k))
 }
 
 /// The fighter's events of the last `back` seconds and of the next `fwd`.
-fn around(p: &PictureCtx, k: usize, t: f64, back: f64, fwd: f64) -> impl Iterator<Item = &Event> {
+pub(super) fn around(p: &PictureCtx, k: usize, t: f64, back: f64, fwd: f64) -> impl Iterator<Item = &Event> {
     let i0 = p.ev_t.partition_point(|&te| te < t - back);
     let i1 = p.ev_t.partition_point(|&te| te <= t + fwd).max(i0);
     p.rec.events[i0..i1].iter().filter(move |e| e.who() == Some(k))
 }
 
-fn dir(a: f64) -> [f64; 2] {
+pub(super) fn dir(a: f64) -> [f64; 2] {
     [dmath::cos(a), dmath::sin(a)]
 }
 
 /// A flat arc of radius `r` round the ring-frame point `(x, z)` at height `y`, from angle `a0` to `a1`, on the
 /// screen.
 #[allow(clippy::too_many_arguments)]
-fn world_arc(cam: &Cam, x: f64, z: f64, y: f64, r: f64, a0: f64, a1: f64, n: usize) -> Vec<(f64, f64)> {
+pub(super) fn world_arc(cam: &Cam, x: f64, z: f64, y: f64, r: f64, a0: f64, a1: f64, n: usize) -> Vec<(f64, f64)> {
     (0..=n)
         .map(|i| {
             let a = a0 + (a1 - a0) * i as f64 / n as f64;
@@ -60,7 +60,7 @@ fn world_arc(cam: &Cam, x: f64, z: f64, y: f64, r: f64, a0: f64, a1: f64, n: usi
         .collect()
 }
 
-fn world_ring(cam: &Cam, x: f64, z: f64, y: f64, r: f64) -> Vec<(f64, f64)> {
+pub(super) fn world_ring(cam: &Cam, x: f64, z: f64, y: f64, r: f64) -> Vec<(f64, f64)> {
     world_arc(cam, x, z, y, r, 0.0, TAU, 44)
 }
 
@@ -83,7 +83,7 @@ fn segments(ch: char) -> [bool; 7] {
 }
 
 /// A number in seven-segment digits `h` pixels high, centred on `c` (a `.` is a point).
-fn digits(img: &mut Pic, c: (f64, f64), text: &str, h: f64, w: f64, col: V3, a: f64) {
+pub(super) fn digits(img: &mut Pic, c: (f64, f64), text: &str, h: f64, w: f64, col: V3, a: f64) {
     let dw = h * 0.52;
     let step = dw + h * 0.26;
     let n = text.chars().filter(|ch| *ch != '.').count() as f64;
@@ -118,7 +118,17 @@ fn digits(img: &mut Pic, c: (f64, f64), text: &str, h: f64, w: f64, col: V3, a: 
 /// The tower: the whole horn standing on `base` (ring frame), `len` long, tipped `tilt` radians from upright
 /// toward `u`, `wide` to either side.
 #[allow(clippy::too_many_arguments)]
-fn tower(img: &mut Pic, cam: &Cam, base: [f64; 2], u: [f64; 2], tilt: f64, len: f64, y0: f64, wide: f64) {
+pub(super) fn tower(
+    img: &mut Pic,
+    cam: &Cam,
+    base: [f64; 2],
+    u: [f64; 2],
+    tilt: f64,
+    len: f64,
+    y0: f64,
+    wide: f64,
+    al: f64,
+) {
     if len < 0.08 {
         return;
     }
@@ -160,18 +170,18 @@ fn tower(img: &mut Pic, cam: &Cam, base: [f64; 2], u: [f64; 2], tilt: f64, len: 
             at(len, c + wide * 0.46, 0.0),
             at(len, c - wide * 0.46, 0.0),
         ];
-        px::ink_poly(img, &quad, LACQUER, 1.0);
+        px::ink_poly(img, &quad, LACQUER, al);
         px::line(
             img,
             at(0.1, c - wide * 0.2, 0.0),
             at(len * 0.96, c - wide * 0.2, 0.0),
             1.5,
             [86.0, 80.0, 104.0],
-            0.9,
+            0.9 * al,
         );
     }
     // the bow at the top, the keys down one tube, and the bell on its back near the top
-    px::ink_disc(img, at(len, 0.0, 0.0), wide * 0.96 * ppu, LACQUER, 1.0);
+    px::ink_disc(img, at(len, 0.0, 0.0), wide * 0.96 * ppu, LACQUER, al);
     px::arc(
         img,
         at(len, 0.0, 0.0),
@@ -180,33 +190,50 @@ fn tower(img: &mut Pic, cam: &Cam, base: [f64; 2], u: [f64; 2], tilt: f64, len: 
         PI,
         TAU,
         [86.0, 80.0, 104.0],
-        0.9,
+        0.9 * al,
     );
     for i in 1..=6 {
         let s = len * f64::from(i) / 7.5;
-        px::ink_disc(img, at(s, wide * 0.5, 0.0), (0.11 * ppu).max(2.5), KEYS, 1.0);
+        px::ink_disc(img, at(s, wide * 0.5, 0.0), (0.11 * ppu).max(2.5), KEYS, al);
     }
     let bell = at(len * 0.8, 0.0, 0.42);
     let rb = (0.34 + 0.14 * (len / 2.9).min(1.3)) * ppu;
-    px::ink_disc(img, bell, rb, LACQUER, 1.0);
-    px::ring(img, bell, rb * 0.92, (rb * 0.16).max(2.0), KEYS, 1.0);
-    px::disc(img, bell, rb * 0.55, [120.0, 84.0, 30.0], 1.0);
+    px::ink_disc(img, bell, rb, LACQUER, al);
+    px::ring(img, bell, rb * 0.92, (rb * 0.16).max(2.0), KEYS, al);
+    px::disc(img, bell, rb * 0.55, [120.0, 84.0, 30.0], al);
+}
+
+/// Where the year's plate goes on the screen: beside the ball `dm` at `pos`, on the side away from the lane it
+/// draws along `d`, so the plate never covers the lane.
+pub(super) fn plate_c(img: &Pic, cam: &Cam, pos: [f64; 2], d: [f64; 2], dm: &DrawnBall) -> (f64, f64) {
+    let (a, b) = (
+        bold::at(cam, pos[0], pos[1], 0.0),
+        bold::at(cam, pos[0] + d[0], pos[1] + d[1], 0.0),
+    );
+    let len = dmath::hypot(b.0 - a.0, b.1 - a.1).max(1e-6);
+    let (ux, uy) = ((b.0 - a.0) / len, (b.1 - a.1) / len);
+    let (w, h) = img.size();
+    let reach = dm.rp * 1.25 + 40.0 + 44.0 * ux.abs();
+    (
+        (dm.s.0 - ux * reach).clamp(84.0, w as f64 - 84.0),
+        (dm.s.1 - uy * reach).clamp(90.0, h as f64 - 150.0),
+    )
 }
 
 /// One fall at a frame's time: where it stands, its aim, how long the tower is, how far it has tipped, the lane
 /// (its length and half-width), whether it has locked, and its age since the landing.
-struct Fall {
-    base: [f64; 2],
-    foot: [f64; 2],
-    aim: f64,
-    show: f64,
-    tilt: f64,
-    len: f64,
-    half: f64,
-    locked: bool,
-    to_land: f64,
-    landed: Option<f64>,
-    big: bool,
+pub(super) struct Fall {
+    pub(super) base: [f64; 2],
+    pub(super) foot: [f64; 2],
+    pub(super) aim: f64,
+    pub(super) show: f64,
+    pub(super) tilt: f64,
+    pub(super) len: f64,
+    pub(super) half: f64,
+    pub(super) locked: bool,
+    pub(super) to_land: f64,
+    pub(super) landed: Option<f64>,
+    pub(super) big: bool,
 }
 
 impl SubContrabassSaxLook {
@@ -233,7 +260,7 @@ impl SubContrabassSaxLook {
     }
 
     /// The fall under way at `t`, if any. `me` is where the ball is now and `th` its bell's aim.
-    fn fall(&self, p: &PictureCtx, t: f64, me: [f64; 2], th: f64) -> Option<Fall> {
+    pub(super) fn fall(&self, p: &PictureCtx, t: f64, me: [f64; 2], th: f64) -> Option<Fall> {
         let mut out: Option<(&Event, Option<&Event>)> = None;
         for e in recent(p, self.k, t, 3.0) {
             match e.kind.as_str() {
@@ -249,7 +276,7 @@ impl SubContrabassSaxLook {
         }
         let (e0, lock) = out?;
         let age = t - e0.t;
-        let (to_lock, to_fall, to_land, to_up) = (e0.f(3), e0.f(4), e0.f(5), e0.f(6));
+        let (to_lock, to_land, to_up) = (e0.f(3), e0.f(5), e0.f(6));
         if age > to_up + 0.02 {
             return None;
         }
@@ -259,11 +286,12 @@ impl SubContrabassSaxLook {
             None => (me, th, len0),
         };
         let rise = bold::ease_out((age / to_lock.max(1e-6)).min(1.0));
-        let (tilt, show, base, landed) = if age < to_fall {
+        // it starts to go over the moment it locks, slowly, then all at once
+        let over = ((age - to_lock) / (to_land - to_lock).max(1e-6)).clamp(0.0, 1.0);
+        let (tilt, show, base, landed) = if age < to_lock {
             (0.05 * dmath::sin(t * 9.0) * rise, len * rise, foot, None)
         } else if age < to_land {
-            let w = (age - to_fall) / (to_land - to_fall).max(1e-6);
-            (PI / 2.0 * w * w, len, foot, None)
+            (PI / 2.0 * over * over * over, len, foot, None)
         } else {
             // it lies, and hauls itself to where the bell fell
             let u = dir(aim);
@@ -292,11 +320,12 @@ impl SubContrabassSaxLook {
         let me = c.fs[k].p;
         let th = c.fs[k].th;
         let beat = p.show.grid.beat;
+        let lk = self.looks;
         let mut years: Option<(f64, f64, bool)> = None;
         for e in recent(p, k, t, BACK) {
             let age = t - e.t;
             match e.kind.as_str() {
-                "fx_front" => {
+                "fx_front" if lk[0] == 0 => {
                     // a wavefront: a gold band inside its cone, the floor shaking behind it
                     let (x, z, ang, half, speed, reach) = (e.f(3), e.f(4), e.f(5), e.f(6), e.f(7), e.f(8));
                     let r = 0.15 + speed * age;
@@ -334,7 +363,7 @@ impl SubContrabassSaxLook {
                         }
                     }
                 }
-                "timber" => {
+                "timber" if lk[1] == 0 => {
                     // where it fell: a scorched lane that fades
                     let (x, z, ang, len) = (e.f(3), e.f(4), e.f(5), e.f(6));
                     if age < 1.2 {
@@ -361,7 +390,7 @@ impl SubContrabassSaxLook {
                         }
                     }
                 }
-                "fx_step" => {
+                "fx_step" if lk[if e.f(6) > 1.4 { 5 } else { 2 }] == 0 => {
                     // a footfall: the floor jumps round the foot
                     let (x, z, reach) = (e.f(3), e.f(4), e.f(6));
                     let u = age / 0.4;
@@ -390,7 +419,7 @@ impl SubContrabassSaxLook {
                         half,
                     );
                 }
-                "far" => {
+                "far" if lk[4] == 0 => {
                     // 13 METRES: the floor rolls everywhere but round the sax
                     let (secs, r0) = (e.f(3), e.f(4));
                     if age < secs {
@@ -438,7 +467,9 @@ impl SubContrabassSaxLook {
             }
         }
         // 164 YEARS: the ring turns to blueprint paper with its grid, and the outline's lane is lit
-        if let Some((t0, secs, locked)) = years {
+        if let Some((t0, secs, locked)) = years
+            && lk[6] <= 1
+        {
             let age = t - t0;
             if age < secs + 0.05 {
                 let k_in = (age / (1.2 * beat)).min(1.0);
@@ -457,6 +488,7 @@ impl SubContrabassSaxLook {
         // TIMBER: the shadow of what is about to fall
         if let Some(fl) = self.fall(p, t, me, th)
             && fl.landed.is_none()
+            && lk[1] == 0
         {
             let u = dir(fl.aim);
             let b = [fl.foot[0] + u[0] * fl.len, fl.foot[1] + u[1] * fl.len];
@@ -467,6 +499,7 @@ impl SubContrabassSaxLook {
             };
             floor::lane(ic, c, fl.foot, b, fl.half, DARKEN, k_in);
         }
+        self.vis_canvas(p, ic, c);
     }
 
     /// Whether the crack of the event `e` was closed early by `t` (a fourth crack opened).
@@ -494,6 +527,7 @@ impl SubContrabassSaxLook {
         let foe = drawn.iter().find(|d| d.k == 1 - k);
         let (pos, th) = (f.fs[k].p, f.fs[k].th);
         let beat = p.show.grid.beat;
+        let lk = self.looks;
         let rad = R * self.scale_at(p, t);
         let mouth = [pos[0] + rad * dmath::cos(th), pos[1] + rad * dmath::sin(th)];
         let mut years: Option<(f64, f64, bool)> = None;
@@ -540,7 +574,7 @@ impl SubContrabassSaxLook {
                         }
                     }
                 }
-                "fx_front" => {
+                "fx_front" if lk[0] == 0 => {
                     // the wavefront itself: a thick gold arc with a dark one on its heels
                     let (x, z, ang, half, speed, reach) = (e.f(3), e.f(4), e.f(5), e.f(6), e.f(7), e.f(8));
                     let r = 0.15 + speed * age;
@@ -600,7 +634,7 @@ impl SubContrabassSaxLook {
                         }
                     }
                 }
-                "timber" if age < 0.5 => {
+                "timber" if age < 0.5 && lk[1] == 0 => {
                     // it lands: a flash at the bell's end and dust along its whole length
                     let (x, z, ang, len, hit) = (e.f(3), e.f(4), e.f(5), e.f(6), e.i(7) == 1);
                     let u = dir(ang);
@@ -617,7 +651,7 @@ impl SubContrabassSaxLook {
                     }
                     px::chips(img, tip, age, 0.5, 10, 70.0, (e.t * 1000.0) as u64 + 9, KEYS);
                 }
-                "fx_step" if age < 0.3 => {
+                "fx_step" if age < 0.3 && lk[if e.f(6) > 1.4 { 5 } else { 2 }] == 0 => {
                     let at = bold::at(cam, e.f(3), e.f(4), 0.05);
                     let big = e.f(6) > 1.4;
                     px::chips(
@@ -651,7 +685,7 @@ impl SubContrabassSaxLook {
                     }
                 }
                 "fx_hum" => hum_until = hum_until.max(e.t + e.f(3)),
-                "hum_hit" if age < 0.3 => {
+                "hum_hit" if age < 0.3 && lk[3] == 0 => {
                     let at = bold::at(cam, e.f(3), e.f(4), 0.8);
                     px::ink_star(
                         img,
@@ -693,7 +727,7 @@ impl SubContrabassSaxLook {
                         px::ink_polyline(img, &arc, 6.0, VIOLET, 1.0 - age / 0.35);
                     }
                 }
-                "far" => {
+                "far" if lk[4] == 0 => {
                     // the calm round the sax: a gold ring that pulses on the 8ths
                     let (secs, r0) = (e.f(3), e.f(4));
                     if age < secs {
@@ -779,7 +813,7 @@ impl SubContrabassSaxLook {
                 }
                 "built" => {
                     years = None;
-                    if age < 0.7 {
+                    if age < 0.7 && lk[6] == 0 {
                         // 2010: the drawing is built all at once, the whole horn slamming down its lane
                         let (x, z, ang, hit, half) = (e.f(3), e.f(4), e.f(5), e.i(6) == 1, e.f(7));
                         let u = age / 0.7;
@@ -820,7 +854,7 @@ impl SubContrabassSaxLook {
                             );
                         }
                         if let Some(dm) = me {
-                            let c = (dm.s.0, dm.s.1 + dm.rp * 2.3);
+                            let c = plate_c(img, cam, [x, z], d, dm);
                             digits(
                                 img,
                                 c,
@@ -838,7 +872,9 @@ impl SubContrabassSaxLook {
         }
 
         // ---- 164 YEARS: the draughtsman's outline of the whole horn, and the years counting up
-        if let Some((t0, secs, locked)) = years {
+        if let Some((t0, secs, locked)) = years
+            && lk[6] != 2
+        {
             let age = t - t0;
             if age < secs + 0.05 {
                 let col = if locked { RED } else { CHALK };
@@ -859,11 +895,17 @@ impl SubContrabassSaxLook {
                     far
                 };
                 for w in [-1.0, 1.0] {
+                    if lk[6] == 1 {
+                        break;
+                    }
                     px::ink_line(img, at(0.0, w), at(reach(w), w), 3.0, col, 1.0);
                     px::line(img, at(0.3, w * 0.45), at(reach(w * 0.45), w * 0.45), 1.5, col, 0.7);
                 }
                 // dimension ticks every unit, the way a drawing is measured
                 for i in 1..9 {
+                    if lk[6] == 1 {
+                        break;
+                    }
                     let s = f64::from(i);
                     let q = [pos[0] + d[0] * s, pos[1] + d[1] * s];
                     if q[0].abs() < A && q[1].abs() < A {
@@ -873,7 +915,7 @@ impl SubContrabassSaxLook {
                 }
                 if let Some(dm) = me {
                     let year = 1846.0 + 164.0 * (age / secs).clamp(0.0, 1.0);
-                    let c = (dm.s.0, dm.s.1 + dm.rp * 2.3);
+                    let c = plate_c(img, cam, pos, d, dm);
                     let plate = [
                         (c.0 - 74.0, c.1 - 30.0),
                         (c.0 + 74.0, c.1 - 30.0),
@@ -895,7 +937,9 @@ impl SubContrabassSaxLook {
         }
 
         // ---- TIMBER: the tower, upright, falling, lying
-        if let Some(fl) = self.fall(p, t, pos, th) {
+        if lk[1] == 0
+            && let Some(fl) = self.fall(p, t, pos, th)
+        {
             let u = dir(fl.aim);
             let wide = if fl.big { 0.52 } else { 0.42 };
             if fl.landed.is_none() && fl.locked {
@@ -922,7 +966,7 @@ impl SubContrabassSaxLook {
                     px::ink_cross(img, at(fl.len * 0.6, 0.0), 9.0, 3.0, RED, 1.0);
                 }
             }
-            tower(img, cam, fl.base, u, fl.tilt, fl.show, R * 0.9, wide);
+            tower(img, cam, fl.base, u, fl.tilt, fl.show, R * 0.9, wide, 1.0);
         }
 
         // ---- long breath: the air it holds, a gauge round the ball
@@ -946,7 +990,7 @@ impl SubContrabassSaxLook {
         }
 
         // ---- the ropes hum: all four shake in a standing wave
-        if t < hum_until {
+        if t < hum_until && lk[3] == 0 {
             let a = ((hum_until - t) / 0.25).min(1.0);
             for (ax, sg) in [(0usize, 1.0), (0, -1.0), (1, 1.0), (1, -1.0)] {
                 let wave: Vec<(f64, f64)> = (0..=36)
@@ -993,7 +1037,7 @@ impl SubContrabassSaxLook {
         }
 
         // ---- WORLD RECORD: the plaque over the record breaker (2.74 metres)
-        if let (Some((t0, secs)), Some(d)) = (record, me) {
+        if let (Some((t0, secs)), Some(d), 0) = (record, me, lk[5]) {
             let age = t - t0;
             if age < secs {
                 let pop = bold::ease_out((age / 0.25).min(1.0)) * ((secs - age) / 0.2).min(1.0);
@@ -1024,6 +1068,7 @@ impl SubContrabassSaxLook {
                 }
             }
         }
+        self.vis_ink(p, img, f, drawn);
     }
 
     /// A crack's line: the share `w` of it (from the bell), hot when `heat` is above 0 (1 to 2 while it glows).

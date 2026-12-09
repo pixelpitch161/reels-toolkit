@@ -19,6 +19,8 @@ mod lab;
 pub mod look;
 pub mod personality;
 pub mod sound;
+mod vis;
+mod vis2;
 
 pub use card::{CARD, card};
 pub use look::SubContrabassSaxLook;

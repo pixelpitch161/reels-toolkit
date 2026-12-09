@@ -3,7 +3,7 @@
 //! shatters into lacquered tube, gold keys and pads.
 
 use bf_core::dmath;
-use bf_core::event::Event;
+use bf_core::event::{Event, Value};
 use bf_core::roster::FighterCfg;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::img::Img;
@@ -25,6 +25,9 @@ const PAD: V3 = [196.0, 160.0, 120.0];
 pub struct SubContrabassSaxLook {
     /// Its side.
     pub(super) k: usize,
+    /// The look picked for each attack on the second page's workbench (pair rule `lab`, codes `YA1` to `YY3`):
+    /// 26 HERTZ, TIMBER, the footfalls, the ropes' hum, 13 METRES, WORLD RECORD, 164 YEARS. 0: the plain one.
+    pub(super) looks: [u8; 7],
 }
 
 impl Look for SubContrabassSaxLook {
@@ -40,8 +43,20 @@ impl Look for SubContrabassSaxLook {
         self.setup_as(p, k, &p.cfg[k]);
     }
 
-    fn setup_as(&mut self, _p: &PictureCtx, k: usize, _cfg: &FighterCfg) {
+    fn setup_as(&mut self, p: &PictureCtx, k: usize, _cfg: &FighterCfg) {
         self.k = k;
+        self.looks = [0; 7];
+        if let Some(Value::List(codes)) = p.rec.rules.get("lab") {
+            for code in codes {
+                let Value::Str(code) = code else { continue };
+                let b = code.as_bytes();
+                if b.len() == 3 && b[0] == b'Y' {
+                    if let Some(g) = b"ATSRMWY".iter().position(|c| *c == b[1]) {
+                        self.looks[g] = b[2].wrapping_sub(b'0');
+                    }
+                }
+            }
+        }
     }
 
     /// The biggest ball and the record breaker: the ball is drawn as big as it is.
@@ -55,7 +70,12 @@ impl Look for SubContrabassSaxLook {
         if e.who() != Some(self.k) {
             return None;
         }
+        let lk = self.looks;
         match e.kind.as_str() {
+            "fx_front" if lk[0] == 1 => Some(0.35),
+            "timber" if lk[1] == 1 => Some(2.2),
+            "fx_tick" if lk[4] == 1 => Some(0.45),
+            "fx_step" if e.f(6) > 1.4 && lk[5] == 2 => Some(1.2),
             "built" => Some(2.2),
             "timber" => Some(1.5),
             "erupt" => Some(0.9),

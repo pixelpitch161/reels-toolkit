@@ -945,6 +945,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     if let Some((t_end, mut next)) = s.far.take() {
         if t + 1e-9 >= next {
             next += 0.5 * beat;
+            f.ev("fx_tick", k as i64, vec![]);
             let q = geom::sub(f.balls[o].p, f.balls[k].p);
             if geom::norm(q) > FAR_R && !f.balls[o].held {
                 let at = f.balls[o].p;
