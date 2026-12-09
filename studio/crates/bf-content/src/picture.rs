@@ -18,6 +18,7 @@ use bf_core::roster::FighterCfg;
 use bf_core::show::Show;
 use bf_picture::Rgb8;
 use bf_picture::config::{H, W};
+use bf_picture::look::Look;
 use bf_picture::ring::{Picture, PictureError};
 use bf_picture::sprite::Mesh;
 use bf_picture::title::layout::Layout;
@@ -34,14 +35,48 @@ fn model_json(name: &str) -> Option<&'static str> {
     crate::fighters::mesh_json(name)
 }
 
-/// The roster entry and the model of the fighter `name` on side `k`, or the error that this app has none.
-fn fighter(name: &str, k: usize) -> Result<(&'static FighterCfg, Mesh), ContentError> {
+/// The roster entry and the model of the fighter `name` on side `k` wearing its colour design `design` (0: none;
+/// the painted model then, [`crate::designs`]), or the error that this app has none.
+fn fighter(name: &str, k: usize, design: u32) -> Result<(&'static FighterCfg, Mesh), ContentError> {
     let missing = || ContentError::field(format!("fighters[{k}]"), format!("{name} has no look yet"));
     let cfg = roster().iter().find(|f| f.name == name).ok_or_else(missing)?;
     let json = model_json(&cfg.name).ok_or_else(missing)?;
+    if let Some(painted) = crate::designs::painted(&cfg.name, design) {
+        return Ok((cfg, painted));
+    }
     let mesh = Mesh::from_json(json)
         .map_err(|e| ContentError::Picture(PictureError::Mesh(format!("{name}'s model cannot be read: {e}"))))?;
     Ok((cfg, mesh))
+}
+
+/// The two fighters of `show` as `ff` has them drawn: each one's roster entry, its model and its look, wearing
+/// the colour design `picture.designs` names for its corner.
+#[allow(clippy::type_complexity)]
+fn cast(
+    show: &Show,
+    ff: &FightFile,
+) -> Result<([&'static FighterCfg; 2], [Mesh; 2], [Box<dyn Look>; 2]), ContentError> {
+    let d = ff.picture.designs;
+    let [(cfg0, mesh0), (cfg1, mesh1)] = [fighter(&show.names[0], 0, d[0])?, fighter(&show.names[1], 1, d[1])?];
+    let mut looks = [look_for(&show.names[0]), look_for(&show.names[1])];
+    for (k, look) in looks.iter_mut().enumerate() {
+        crate::designs::dress(look.as_mut(), &show.names[k], d[k]);
+    }
+    Ok(([cfg0, cfg1], [mesh0, mesh1], looks))
+}
+
+/// The model the app shows the roster fighter `name` with: its newest colour design's
+/// ([`crate::designs::latest_design`]), else its own ([`mesh`]).
+pub fn worn_mesh(name: &str) -> Option<Mesh> {
+    crate::designs::painted(name, crate::designs::latest_design(name)).or_else(|| mesh(name))
+}
+
+/// The look of the roster fighter `name` wearing its newest colour design, for the app's portraits: [`look_for`],
+/// told the design.
+pub fn worn_look(name: &str) -> Box<dyn Look> {
+    let mut look = look_for(name);
+    crate::designs::dress(look.as_mut(), name, crate::designs::latest_design(name));
+    look
 }
 
 /// The model of the roster fighter `name` (the mesh its sprites are drawn from), or `None` for a fighter whose
@@ -75,11 +110,9 @@ fn panic_text(payload: Box<dyn Any + Send>) -> String {
 pub fn build_picture(rec: Arc<Recording>, ff: &FightFile) -> Result<Picture, ContentError> {
     validate(ff)?;
     let show = Show::new(&rec, ff)?;
-    let [(cfg0, mesh0), (cfg1, mesh1)] = [fighter(&show.names[0], 0)?, fighter(&show.names[1], 1)?];
-    let looks = [look_for(&show.names[0]), look_for(&show.names[1])];
-    let built = catch_unwind(AssertUnwindSafe(|| {
-        Picture::new(rec, ff, show, [cfg0, cfg1], [mesh0, mesh1], looks)
-    }));
+    crate::designs::check(ff)?;
+    let (cfg, meshes, looks) = cast(&show, ff)?;
+    let built = catch_unwind(AssertUnwindSafe(|| Picture::new(rec, ff, show, cfg, meshes, looks)));
     match built {
         Ok(result) => result.map_err(ContentError::Picture),
         Err(payload) => Err(ContentError::Picture(PictureError::Recording(format!(
@@ -126,10 +159,9 @@ fn view(cfg: &FighterCfg) -> Result<(f64, f64), ContentError> {
 pub fn title_preview(ff: &FightFile) -> Result<Rgb8, ContentError> {
     ff.validate(&name_status)?;
     let show = Show::placeholder(ff);
-    let [(cfg0, mesh0), (cfg1, mesh1)] = [fighter(&show.names[0], 0)?, fighter(&show.names[1], 1)?];
-    let views = [view(cfg0)?, view(cfg1)?];
-    let looks = [look_for(&show.names[0]), look_for(&show.names[1])];
-    let (cfg, meshes) = ([cfg0, cfg1], [mesh0, mesh1]);
+    crate::designs::check(ff)?;
+    let (cfg, meshes, looks) = cast(&show, ff)?;
+    let views = [view(cfg[0])?, view(cfg[1])?];
     let drawn = catch_unwind(AssertUnwindSafe(|| {
         // the fight file's title opt-ins (two-line names, moved balls, a middle word), as the picture's card has
         let layout = Layout::new(&show.names[0], &show.names[1], &ff.picture)?;
@@ -219,7 +251,7 @@ mod tests {
     fn the_ported_fighters_have_models() {
         for name in crate::PORTED {
             let m = mesh(name).unwrap_or_else(|| panic!("{name} has no model"));
-            assert_eq!(Some(m), fighter(name, 0).ok().map(|(_, m)| m), "{name}");
+            assert_eq!(Some(m), fighter(name, 0, 0).ok().map(|(_, m)| m), "{name}");
         }
         // a roster fighter's model is its folder's; a name outside the roster has none
         for f in roster() {

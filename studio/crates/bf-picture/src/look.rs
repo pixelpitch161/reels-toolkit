@@ -29,6 +29,7 @@ use crate::raster::Frame;
 use crate::ring::PictureCtx;
 use crate::ring::ropes::RopeEv;
 use crate::ring::state::{BallState, Wave};
+use crate::sprite::Mesh;
 use crate::title::GLASS;
 use crate::title::layout::Layout;
 use crate::ui::DrawLog;
@@ -306,6 +307,14 @@ pub trait Look: Send + Sync {
     fn cfg_summary(&self) -> Option<String> {
         None
     }
+
+    /// The colour design the fight file has this fighter wear (`picture.designs`, 2026-12-09): called once, right
+    /// after the look is made and before every other hook, with the design's number (1 is the first; never 0) and
+    /// the fighter's model with that design painted on, if the design has one. The picture is handed the painted
+    /// model as the fighter's model, so the default (nothing) is right for a look that draws its instrument from
+    /// the picture's model. A look that draws the instrument itself (its own sprite, close-up or copies) takes
+    /// the design here.
+    fn wear(&mut self, design: u32, painted: Option<&Mesh>) {}
 
     /// `title_closeup(r)`: the look's own close-up sprite for the VS card, RGBA and square, for a ball of radius
     /// `r` pixels; `None` (the default) for the fighter's model.

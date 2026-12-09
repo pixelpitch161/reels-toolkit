@@ -506,6 +506,20 @@ A fighter's ideas are built as real fights before the owner picks. What is share
 - When the picks are in: the picked try-outs become the fighter's own brain file and look files, and its try-out
   code, codes and unpicked looks are deleted (the Tuba's, the Euphonium's and the Flute's were, Dec 9).
 
+## The colour designs (Dec 9)
+
+Thirteen fighters have a colour design the owner picked one instrument at a time: Tuba T3 Indigo lacquer, Violin
+V30 Baroque, Clarinet C11 Neon, Piano P21 Racing belt, Drums D31 Record, Accordion A14 Keyboard fade, Trumpet TR15
+Ember, Organ O33 Equaliser, Euphonium E18 Mortar, Marimba M34 Stage curtain, Flute F6 Three joints, Sousaphone S37
+Swirl, French Horn H18 Ember. A design is the fighter's model with the paint on it (faces cut into cells), packed
+in `crates/bf-content/data/designs/<NAME>.<n>.bfpm` and listed in `bf_content::designs`. The fight file's
+`picture.designs = [left, right]` names the design each corner wears (0 or absent: the plain model), so every
+older fight draws as it did; the app writes each fighter's newest design into the fights it makes, and the
+Match-up portraits show it. FLUTE (a drawn pixel-art flute), TRUMPET and SOUSAPHONE (own sprites) take the design
+in their look's `wear`. The paint kit, the review pages' generator and the packer are in `scripts/designs/`
+(README there). The real Match-up screen's snapshot (`real_matchup_1440x900`, FLUTE v TROMBONE) shows the Flute's
+design now, so it needs updating at the next run of the app's screen tests on the PC.
+
 ## The bold effects (attack upgrades, Nov 24)
 
 The owner picked upgraded attack visuals from a review page of all 42 fighters: twelve shared upgrades (hits in
