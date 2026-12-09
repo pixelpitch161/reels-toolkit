@@ -6,6 +6,7 @@ use bf_core::event::Event;
 use bf_core::py::{self, py_max};
 
 use super::PictureCtx;
+use super::state::BallState;
 use crate::camera::{Cam, V3};
 use crate::config::{H, W};
 use crate::lighting::{Lights, shade};
@@ -78,23 +79,34 @@ enum Item {
 
 impl PictureCtx {
     /// `led_colour(am, t, wk)`: the LED boards: each fighter's colour on its own side, a chase that steps on the
-    /// beat, gold for the champion.
+    /// beat, gold for the champion. (Bold hit effects, F30: in the final stretch the chase steps twice a beat and
+    /// the boards glow brighter.)
     pub fn led_colour(&self, am: f64, t: f64, wk: f64) -> V3 {
         let g = &self.show.grid;
-        let beat = t / g.beat;
+        let fin = self.arena_fx.fin(t);
+        let beat = if fin > 0.0 { 2.0 * t / g.beat } else { t / g.beat };
         let u = py::fmod_py(am / (2.0 * dmath::PI) * 16.0 + beat, 4.0);
         let side = if dmath::sin(am) < 0.0 { self.col[0] } else { self.col[1] };
         let base = if u < 2.0 { side } else { side.map(|c| c * 0.42 + 40.0) };
-        let k = 0.55 + 0.45 * g.beat_pulse(t, 0.18, 0.12);
+        let mut k = 0.55 + 0.45 * g.beat_pulse(t, 0.18, 0.12);
+        if fin > 0.0 {
+            k *= 1.0 + 0.3 * fin;
+        }
         let gold = [255.0, 200.0, 90.0];
         std::array::from_fn(|c| (base[c] * (1.0 - wk) + gold[c] * wk) * k)
     }
 
     /// `arena(fr, cam, L, t)`: tiers, people and LED boards in one painter pass (far to near).
-    pub(super) fn arena(&self, fr: &mut Frame, cam: &Cam, l: &Lights, t: f64) {
+    ///
+    /// With the bold hit effects the boards buckle on a shock and the front rows duck from a close ball (F25), and
+    /// in the final stretch everyone jumps on the beat (F30); `fs` are the two balls as this frame draws them.
+    pub(super) fn arena(&self, fr: &mut Frame, cam: &Cam, l: &Lights, t: f64, fs: &[BallState; 2]) {
         let g = &self.show.grid;
         let dl = &self.lists;
         let wk = self.win_k(t);
+        let afx = &self.arena_fx;
+        let fin = afx.fin(t);
+        let balls: [Option<[f64; 2]>; 2] = std::array::from_fn(|k| (afx.on && fs[k].vis).then_some(fs[k].p));
         // (opt-in crowd_laugh) lk = max over the looks that laugh, from 0
         let mut lk = 0.0;
         for look in &self.looks {
@@ -145,7 +157,7 @@ impl PictureCtx {
             .filter(|&ft| ft <= t && ft > t - 0.1)
             .collect();
         let nflash = recent.len() as i64;
-        let spill = 0.48 + 0.28 * wk;
+        let spill = 0.48 + 0.28 * py_max(wk, 0.6 * fin);
         let ph_b = py::fmod_py(t, g.beat);
         let on_b = ph_b < 0.12 || ph_b > g.beat - 0.04;
         let beat_j = beat + i64::from(ph_b > g.beat - 0.04);
@@ -157,20 +169,41 @@ impl PictureCtx {
                 Item::Board(j) => {
                     let b = &self.scene.barrier[j];
                     let col = self.led_colour(b.am, t, wk);
-                    fr.poly(cam, &b.q, col.map(|c| c * 0.55 + 18.0), true);
+                    let dent = if afx.on { afx.dent(b.am, t) } else { None };
+                    let Some((dk, att)) = dent else {
+                        fr.poly(cam, &b.q, col.map(|c| (c * 0.55 + 18.0).min(255.0)), true);
+                        let top = cam.wp(&b.q[2..4]);
+                        let edge = col.map(|c| np::clip(c * 0.9 + 60.0, 0.0, 255.0));
+                        pil::line(&mut fr.pil, &[top[0], top[1]], &ink(edge), 1);
+                        continue;
+                    };
+                    // (F25) buckled: the board goes dark and its top edge bends in, lit in the hitter's colour
+                    let dark = [10.0, 8.0, 18.0];
+                    let fill: V3 = std::array::from_fn(|c| {
+                        let lit = (col[c] * 0.55 + 18.0).min(255.0);
+                        lit + (dark[c] - lit) * 0.85 * dk
+                    });
+                    fr.poly(cam, &b.q, fill, true);
                     let top = cam.wp(&b.q[2..4]);
-                    let edge = col.map(|c| np::clip(c * 0.9 + 60.0, 0.0, 255.0));
-                    pil::line(&mut fr.pil, &[top[0], top[1]], &ink(edge), 1);
+                    let sag = 1.0 + 2.0 * dk;
+                    let mid = ((top[0].0 + top[1].0) / 2.0, (top[0].1 + top[1].1) / 2.0 + sag);
+                    let edge = self.col[att].map(|c| np::clip(c * 0.6 + 110.0, 0.0, 255.0));
+                    pil::line(&mut fr.pil, &[top[0], mid, top[1]], &ink(edge), 1);
                 }
                 Item::Person(j) => {
                     let q = &crowd[j];
                     let (x, mut y) = sp[j];
                     let even = py::imod_py(beat_j + q.ci as i64, 2) == 0;
-                    let hop = (even && on_b) || (wk > 0.3 && q.ph < wk && on_b);
-                    if hop {
-                        y -= 1.0;
-                    }
                     let rh = 0.15 * cam.f / dh[j];
+                    // (F25) the front rows duck from a ball close to the ropes on their side
+                    let duck = if afx.on { afx.duck(q.row, q.p, &balls, t) } else { 0.0 };
+                    let hop = (even && on_b) || (wk > 0.3 && q.ph < wk && on_b) || (fin > 0.5 && on_b);
+                    if duck > 0.3 {
+                        y += (1.6 * rh * duck).round().max(1.0);
+                    } else if hop {
+                        // (F30) the whole crowd jumps on the beat in the final stretch
+                        y -= if fin > 0.5 && rh >= 1.4 { 2.0 } else { 1.0 };
+                    }
                     // (opt-in crowd_laugh) heads bob "ha-ha-ha", bodies rock and lean back, each at its own phase
                     let mut sway = 0.0;
                     if lk > 0.0 {
@@ -233,17 +266,18 @@ impl PictureCtx {
                         };
                         pil::line(pic, &ends, &ink(rim), 1);
                     }
-                    // (opt-in crowd_laugh) arms thrown up, every third person
-                    if lk > 0.3 && rh >= 1.2 && j % 3 == 0 {
+                    // (opt-in crowd_laugh) arms thrown up, every third person; (F30) in the final stretch too
+                    let arms = py_max(lk, if duck > 0.3 { 0.0 } else { fin });
+                    if arms > 0.3 && rh >= 1.2 && j % 3 == 0 {
                         let ya = y + 0.9 * rh;
                         let arm = ink(body.map(|v| v * 0.8));
-                        let up = ya - 1.6 * rh * lk;
+                        let up = ya - 1.6 * rh * arms;
                         pil::line(pic, &[(x - 1.6 * rh, ya), (x - 2.1 * rh + sway, up)], &arm, 1);
                         pil::line(pic, &[(x + 1.6 * rh, ya), (x + 2.1 * rh + sway, up)], &arm, 1);
                     }
                     let ph = q.ph;
                     // phones up (lots more for the champion)
-                    if ph < 0.07 + 0.45 * wk {
+                    if duck <= 0.3 && ph < 0.07 + 0.45 * py_max(wk, 0.5 * fin) {
                         let tw = 0.65 + 0.35 * dmath::sin(2.0 * dmath::PI * (t / WP + ph * 11.0));
                         let c2 = ink([255.0 * tw, 248.0 * tw, 226.0 * tw]);
                         let py_ = y - 2.2 * rh;

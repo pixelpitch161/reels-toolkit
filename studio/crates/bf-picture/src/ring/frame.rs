@@ -246,7 +246,7 @@ impl Picture {
         p.floor(&cam, &l, &mut arr, &mut depth);
         stage!(Stage::Floor, StagePic::F32(arr), Some(depth));
         fr.set_array(&arr, Some(&depth));
-        p.arena(&mut fr, &cam, &l, t);
+        p.arena(&mut fr, &cam, &l, t, &fs);
         stage!(Stage::Arena, StagePic::U8(fr.pil), Some(fr.dep));
         // ---------------- ring skirt (front sides only face the camera)
         p.skirt(&mut fr, &cam, &l);
@@ -261,7 +261,7 @@ impl Picture {
         stage!(Stage::Canvas, StagePic::F32(arr), Some(depth));
         fr.set_array(&arr, Some(&depth));
         // ---------------- back ropes + posts
-        p.draw_post(&mut fr, &cam, &l, BACK);
+        p.draw_post(&mut fr, &cam, &l, BACK, t);
         p.draw_rope_side(&mut fr, &cam, &l, t, 2);
         p.draw_rope_side(&mut fr, &cam, &l, t, 3);
         // ---------------- balls, the fighters' items, posts (painter by depth)
@@ -298,7 +298,7 @@ impl Picture {
         let paint = |fr: &mut Frame, items: &[(f64, Item)], drawn: &mut Vec<DrawnBall>| {
             for (_, item) in items {
                 match item {
-                    Item::Post(corner) => p.draw_post(fr, &cam, &l, *corner),
+                    Item::Post(corner) => p.draw_post(fr, &cam, &l, *corner, t),
                     Item::Ball(k) => {
                         let (mut arr, mut depth) = (fr.array(), fr.depth());
                         let (s, rp) = p.draw_ball(&mut arr, &mut depth, &cam, *k, &fs[*k], t);
@@ -313,7 +313,7 @@ impl Picture {
         // ---------------- front ropes + posts
         p.draw_rope_side(&mut fr, &cam, &l, t, 0);
         p.draw_rope_side(&mut fr, &cam, &l, t, 1);
-        p.draw_post(&mut fr, &cam, &l, FRONT);
+        p.draw_post(&mut fr, &cam, &l, FRONT, t);
         late_items.sort_by(by_depth);
         paint(&mut fr, &late_items, &mut drawn);
         let (mut arr, mut depth) = (fr.array(), fr.depth());

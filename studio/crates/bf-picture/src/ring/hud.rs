@@ -454,6 +454,8 @@ impl PictureCtx {
             );
             // (bold hit effects) the bar's crack, the loser's bar breaking up and the hit side's jolt
             self.bold_hits_hud(img, &drawn, t);
+            // (bold hit effects, F13) the momentum bar over the HUD
+            self.bold_momentum(img, &drawn, t);
         }
         // tuple(int(v) for v in COL[k])
         let ink = |c: [f64; 3]| -> [u8; 3] { [c[0] as u8, c[1] as u8, c[2] as u8] };
