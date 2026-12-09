@@ -102,8 +102,8 @@ fight file without the key is drawn and sounds exactly as before, frame for fram
 - **In the countdown:** with `"question"`, WHO WINS? and the two answers (the teams, or the names when both
   are in one section) stand above the ring, and a credit line changes on each count: who asked, who they
   picked or the second handle, how many more asked.
-- **In the fight:** a fan at the front of the crowd holds the requester's handle up on a sign, both arms raised
-  (they wear their pick's colour), and after the K.O. a plate under the
+- **In the fight:** one of the front row holds the requester's handle up on a sign, both arms raised. It is drawn
+  with the crowd (`ring/arena.rs`, after the last person), so it takes the arena's light, lens and grade, and after the K.O. a plate under the
   winner's name says CALLED IT or NOT TODAY when they picked a winner. The end caption asks for the next
   match-up in the comments.
 - The fight file carries all of it: `opening = ["together", "question"]`, `requested_by`, `request_comment`,
