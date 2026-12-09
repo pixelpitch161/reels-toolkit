@@ -107,15 +107,98 @@ const MUSIC_KEYS: [(&str, u32); 19] = [
 ];
 
 /// The `[picture]` keys, in the canonical order, each with the format it came in.
-const PICTURE_KEYS: [(&str, u32); 7] = [
+const PICTURE_KEYS: [(&str, u32); 14] = [
     ("shard_seed", 1),
     ("fx_seed", 1),
     ("effects", 2),
     ("hit_fx", 2),
     ("title_balls", 2),
     ("middle", 2),
+    ("opening", 2),
+    ("requested_by", 2),
+    ("request_comment", 2),
+    ("request_pick", 2),
+    ("request_count", 2),
+    ("teams", 2),
+    ("records", 2),
     ("title_lines", 2),
 ];
+
+/// The `[picture]` keys that say something only beside `opening`.
+const OPENING_KEYS: [&str; 6] = [
+    "requested_by",
+    "request_comment",
+    "request_pick",
+    "request_count",
+    "teams",
+    "records",
+];
+
+impl Opening {
+    /// The opening's hooks of the `[picture]` table `t`: `None` without the `opening` key (any of the keys beside
+    /// it is then an error).
+    fn read(t: &toml::Table) -> Result<Option<Opening>, FightFileError> {
+        let p = "picture";
+        let Some(parts) = t.get("opening") else {
+            if let Some(key) = OPENING_KEYS.iter().find(|k| t.contains_key(**k)) {
+                return Err(err(path(p, key), "needs picture.opening beside it"));
+            }
+            return Ok(None);
+        };
+        let mut o = Opening::default();
+        for part in str_list(parts, "picture.opening")? {
+            match part.as_str() {
+                "together" => o.together = true,
+                "question" => o.question = true,
+                other => {
+                    return Err(err(
+                        "picture.opening",
+                        format!("must list only {}, found {other:?}", OPENING_PARTS.join(", ")),
+                    ));
+                }
+            }
+        }
+        if let Some(v) = t.get("requested_by") {
+            o.requested_by = str_list(v, "picture.requested_by")?;
+        }
+        o.comment = opt_str(t, p, "request_comment")?.unwrap_or_default();
+        o.pick = opt_str(t, p, "request_pick")?;
+        o.count = match opt_u64(t, p, "request_count")? {
+            Some(n) => u32::try_from(n).map_err(|_| err("picture.request_count", "is too large"))?,
+            None => 0,
+        };
+        if let Some(v) = t.get("teams") {
+            let field = "picture.teams";
+            o.teams = Some(
+                <[String; 2]>::try_from(str_list(v, field)?)
+                    .map_err(|_| err(field, "must be two texts, the left fighter's team first"))?,
+            );
+        }
+        if let Some(v) = t.get("records") {
+            let field = "picture.records";
+            let shape = || err(field, "must be two records, each [wins, losses]");
+            let rows = as_list(v, field)?;
+            if rows.len() != 2 {
+                return Err(shape());
+            }
+            let mut out = [[0u32; 2]; 2];
+            for (rec, row) in out.iter_mut().zip(rows) {
+                let nums = match row {
+                    toml::Value::Array(a) if a.len() == 2 => a,
+                    _ => return Err(shape()),
+                };
+                for (x, n) in rec.iter_mut().zip(nums) {
+                    *x = n
+                        .as_integer()
+                        .and_then(|i| u32::try_from(i).ok())
+                        .ok_or_else(shape)?;
+                }
+            }
+            o.records = Some(out);
+        }
+        Ok(Some(o))
+    }
+}
 
 /// The `[captions]` keys, each with the format it came in.
 const CAPTION_KEYS: [(&str, u32); 4] = [("caption", 1), ("instagram", 1), ("tiktok", 1), ("shorts", 1)];
@@ -416,6 +499,7 @@ impl PictureSeeds {
                     ));
                 }
             },
+            opening: Opening::read(t)?,
         })
     }
 }

@@ -151,6 +151,34 @@ impl FightFile {
             };
             let _ = writeln!(o, "middle = [{}, {turn}]", w_str(word));
         }
+        // the opening's hooks: nothing at all for a file without them, so every earlier file keeps its bytes
+        if let Some(op) = &p.opening {
+            let parts: Vec<String> = [(op.together, OPENING_PARTS[0]), (op.question, OPENING_PARTS[1])]
+                .into_iter()
+                .filter(|(on, _)| *on)
+                .map(|(_, word)| word.to_string())
+                .collect();
+            let _ = writeln!(o, "opening = {}", w_strs(&parts));
+            if !op.requested_by.is_empty() {
+                let _ = writeln!(o, "requested_by = {}", w_strs(&op.requested_by));
+            }
+            if !op.comment.is_empty() {
+                let _ = writeln!(o, "request_comment = {}", w_str(&op.comment));
+            }
+            if let Some(pick) = &op.pick {
+                let _ = writeln!(o, "request_pick = {}", w_str(pick));
+            }
+            if op.count > 0 {
+                let _ = writeln!(o, "request_count = {}", op.count);
+            }
+            if let Some(teams) = &op.teams {
+                let _ = writeln!(o, "teams = {}", w_strs(teams));
+            }
+            if let Some(recs) = &op.records {
+                let rows: Vec<String> = recs.iter().map(|r| format!("[{}, {}]", r[0], r[1])).collect();
+                let _ = writeln!(o, "records = [{}]", rows.join(", "));
+            }
+        }
         o.push_str("\n[picture.title_lines]\n");
         for (k, (a, b)) in &p.title_lines {
             let _ = writeln!(o, "{} = [{}, {}]", w_key(k), w_str(a), w_str(b));
