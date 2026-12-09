@@ -961,7 +961,7 @@ impl SubContrabassSaxLook {
                     at(0.2, -1.0),
                 ];
                 px::ink_polyline(img, &quad, 3.0, RED, 1.0);
-                let blink = (fl.to_land * 14.0).sin() > 0.0;
+                let blink = dmath::sin(fl.to_land * 14.0) > 0.0;
                 if blink {
                     px::ink_cross(img, at(fl.len * 0.6, 0.0), 9.0, 3.0, RED, 1.0);
                 }

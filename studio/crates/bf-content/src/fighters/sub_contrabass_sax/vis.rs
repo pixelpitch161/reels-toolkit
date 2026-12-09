@@ -505,7 +505,7 @@ fn timber_live_ink(img: &mut Pic, cam: &Cam, fl: &Fall, look: u8, t: f64) {
     };
     let y0 = R * 0.9;
     if fl.landed.is_none() {
-        let blink = (fl.to_land * 14.0).sin() > 0.0;
+        let blink = dmath::sin(fl.to_land * 14.0) > 0.0;
         match look {
             1 => {
                 // DEMOLITION: black and yellow hazard tape round the lane, crawling once it is locked
