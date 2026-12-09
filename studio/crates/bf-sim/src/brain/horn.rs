@@ -233,6 +233,8 @@ pub struct Lab {
     wall: Option<Wall>,
     /// The flick done right: ropes the flung enemy has met, until when they count.
     pin: (i64, f64),
+    /// No second rope counts before this (a corner is two ropes at once).
+    t_pin: f64,
     section: Vec<Blast>,
     tube: Option<Tube>,
 }
@@ -639,7 +641,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
                     let raw = d / f.rules.dmg_scale.max(1e-6);
                     let foe = f.balls[o].p;
                     let me = f.balls[k].p;
-                    if raw >= 2.5 && t >= lab.crack_ready && geom::norm(geom::sub(foe, me)) < 2.7 {
+                    if raw >= 1.5 && t >= lab.crack_ready && geom::norm(geom::sub(foe, me)) < 2.7 {
                         lab.crack_ready = t + 4.0 * beat;
                         let landed = f.damage(k, o, DMG_CRACK, "crack", foe, 0);
                         if landed {
@@ -673,18 +675,31 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
                 shoot(f, k, s, 1);
                 lab.shots.push(s);
             }
-            "rope" if int(&e.fields[0]) == o as i64 && t < lab.pin.1 && e.fields.len() >= 5 => {
+            "rope" if int(&e.fields[0]) == o as i64 && t < lab.pin.1 && t >= lab.t_pin && e.fields.len() >= 5 => {
+                lab.t_pin = t + 0.18;
                 // the flick done right: the flung enemy pays at every rope it meets after the first, three at most
                 lab.pin.0 += 1;
+                let at = [num(&e.fields[3]), num(&e.fields[4])];
                 if (2..=4).contains(&lab.pin.0) {
-                    let at = [num(&e.fields[3]), num(&e.fields[4])];
                     f.damage(k, o, DMG_PIN, "pinball", at, lab.pin.0);
-                    f.balls[o].boost = f.balls[o].boost.max(2.2);
                     f.ev("fx_pin", k as i64, vec![iv(lab.pin.0), fv(at[0]), fv(at[1])]);
+                }
+                if lab.pin.0 < 4 {
+                    // off every rope it goes back across the ring, a little to one side, as fast as it came
+                    let back = unit([-at[0], -at[1]]);
+                    let side = if lab.pin.0 % 2 == 0 { 0.62 } else { -0.62 };
+                    let dir = [back[0] - side * back[1], back[1] + side * back[0]];
+                    f.knock(o, dir, 3.0);
                 }
             }
             _ => {}
         }
+    }
+    if t < lab.pin.1 && (1..4).contains(&lab.pin.0) {
+        // the pinball: between the ropes the flung enemy keeps flying (a ball this fast cannot steer)
+        let ball = &mut f.balls[o];
+        ball.stun = 0.0;
+        ball.boost = ball.boost.max(2.3);
     }
     let me = f.balls[k].p;
     let foe = f.balls[o].p;
@@ -1260,11 +1275,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         }
         if b.state == 1 {
             // the lane runs along `axis`, so it is placed across it
-            b.coord = clamp(
-                ahead(f, k, me, (b.t_hit - t).max(0.0))[1 - b.axis],
-                -a + b.half,
-                a - b.half,
-            );
+            b.coord = clamp(foe[1 - b.axis], -a + b.half, a - b.half);
             if t >= b.t_lock {
                 b.state = 2;
                 let mut p0 = [0.0, 0.0];
@@ -1290,7 +1301,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
             b.state = 3;
             let off = (foe[1 - b.axis] - b.coord).abs();
             let mut landed = false;
-            if off < b.half + ro * 0.6 && !held {
+            if off < b.half + ro * 0.3 && !held {
                 landed = f.damage(k, o, b.dmg, "section", foe, b.i);
                 if landed {
                     let mut dir = [0.0, 0.0];
@@ -1547,7 +1558,7 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
                         half: 0.5,
                         dmg: DMG_SECTION,
                         t_tell,
-                        t_lock: t_tell + 0.9 * beat,
+                        t_lock: t_tell + 0.45 * beat,
                         t_hit: t_tell + 1.25 * beat,
                         state: 0,
                     });
@@ -1559,10 +1570,10 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
                         axis: (i % 2) as usize ^ 1,
                         wall: i,
                         coord: 0.0,
-                        half: 0.85,
+                        half: 0.75,
                         dmg: DMG_CROSS,
                         t_tell,
-                        t_lock: t_tell + 1.1 * beat,
+                        t_lock: t_tell + 0.7 * beat,
                         t_hit: t_tell + 1.5 * beat,
                         state: 0,
                     });
