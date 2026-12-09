@@ -8,7 +8,7 @@
 //!   every footfall a stomp), `ZS2` long breath (three beats in while it backs off, five beats out while it
 //!   advances), `ZS3` back to the ropes (it slides along a rope, bell to the ring, and is not moved by a light
 //!   knock).
-//! - **Main attack** (none: `ZA1`; several: they take turns): `ZA1` 26 HERTZ (wavefronts out of the bell, in a
+//! - **Main attack** (none: `ZA1`; several: they take turns, and TIMBER beside another falls only on a near enemy): `ZA1` 26 HERTZ (wavefronts out of the bell, in a
 //!   cone), `ZA2` FAULT LINE (a crack runs at the enemy, erupts and stays open), `ZA3` TIMBER (the whole horn
 //!   falls on the enemy and gets up where its bell landed).
 //! - **Add-ons**: `ZB1` biggest ball, `ZB2` the ropes hum after each of its notes.
@@ -74,6 +74,8 @@ const CRACKS: usize = 3;
 const TIMBER_LEN: f64 = 2.9;
 const TIMBER_HALF: f64 = 0.6;
 const TIMBER_NEAR: f64 = 3.3;
+/// With a second main attack beside it, the horn falls only on an enemy this near.
+const TIMBER_CLOSE: f64 = 2.5;
 const TIMBER_BEATS: [f64; 4] = [0.6, 1.0, 1.25, 2.25];
 const TIMBER_CREEP: f64 = 1.6;
 const DMG_TIMBER: f64 = 13.5;
@@ -407,7 +409,17 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
     }
     let atts = attacks(f);
     let n = f.brain.subsax[k].n_att;
-    let att = atts[(n.rem_euclid(atts.len() as i64)) as usize];
+    let mut att = atts[(n.rem_euclid(atts.len() as i64)) as usize];
+    if atts.len() > 1 && atts.contains(&2) {
+        // TIMBER beside another attack: the horn falls on an enemy that is near, and the other reaches a far one
+        let near = geom::norm(geom::sub(f.balls[1 - k].p, f.balls[k].p)) < TIMBER_CLOSE;
+        let others: Vec<usize> = atts.iter().copied().filter(|a| *a != 2).collect();
+        att = if near {
+            2
+        } else {
+            others[(n.rem_euclid(others.len() as i64)) as usize]
+        };
+    }
     let long = style(f) == 2;
     let due = if long {
         let c = kb.rem_euclid(BREATH.0);
