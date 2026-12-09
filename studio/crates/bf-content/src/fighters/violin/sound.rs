@@ -117,6 +117,44 @@ fn squeal(dur: f64) -> Vec<f64> {
         .collect()
 }
 
+/// A rush of air: band-passed noise that swells in and dies, `dur` long, centred near `f` Hz.
+fn whoosh(dur: f64, f: f64, seed: u64) -> Vec<f64> {
+    let n = samples(dur);
+    let x = synth::bp(&synth::noise(seed, n), f * 0.5, f * 1.6, FILTER_O);
+    synth::tt(n)
+        .iter()
+        .zip(&x)
+        .map(|(&t, v)| {
+            let u = t / dur;
+            v * dmath::sin(PI * u.min(1.0)) * dmath::sin(PI * u.min(1.0))
+        })
+        .collect()
+}
+
+/// Glass shattering: a crack of bright noise and a shower of high pings that scatter over a quarter second.
+fn glass(seed: u64) -> Vec<f64> {
+    let dur = 0.9;
+    let n = samples(dur);
+    let crack = synth::hp(&synth::noise(seed, n), 3500.0, FILTER_O);
+    let env = synth::expenv(n, 0.05, 0.001);
+    let mut x: Vec<f64> = crack.iter().zip(&env).map(|(a, e)| a * e * 0.8).collect();
+    let tt = synth::tt(n);
+    for j in 0..16u64 {
+        let r = |i: u64| (dmath::sin((seed + j * 7 + i) as f64 * 12.9898) * 43_758.545_3).rem_euclid(1.0);
+        let f = 2600.0 + 5200.0 * r(1);
+        let t0 = 0.22 * r(2) * r(2);
+        let dec = 0.04 + 0.2 * r(3);
+        let a = 0.25 + 0.3 * r(4);
+        for (i, &t) in tt.iter().enumerate() {
+            if t >= t0 {
+                let u = t - t0;
+                x[i] += a * dmath::sin(2.0 * PI * f * u) * dmath::exp(-u / dec);
+            }
+        }
+    }
+    x
+}
+
 /// VIOLIN's part.
 #[derive(Clone, Copy, Debug)]
 pub struct ViolinSound {
@@ -227,6 +265,139 @@ impl ViolinSound {
             }
         }
         out
+    }
+
+    /// The second form (`bf_sim::brain::violin`, its `vl_` events), played: bowed notes with a fifth, the
+    /// slingshot's creak, twang and fifth, a real tremolo, the four open strings in turn and then together, in the
+    /// fight's key. Nothing for a fight without those events.
+    #[allow(clippy::too_many_lines)]
+    fn form2(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        let (bus, pan) = (self.bus(ctx), self.pan());
+        let s16 = ctx.show.grid.s16;
+        ctx.harmony.scale_notes(67, 96, None).map_err(bad)?;
+        let any = self.mine(ctx).any(|e| e.kind.starts_with("vl_"));
+        if !any {
+            return Ok(());
+        }
+        let mut saw = 0usize;
+        for e in self.mine(ctx) {
+            let (t, tq) = (e.t, ctx.q16(e.t));
+            let kind = e.kind.as_str();
+            let is_hit = |what: &str| kind == "hit" && event_is_str(H, e, 7, what).unwrap_or(false);
+            if !kind.starts_with("vl_") && !kind.starts_with("hit") {
+                continue;
+            }
+            if kind == "vl_pose" || kind.starts_with("vl_fx") || kind == "vl_seek" {
+                continue;
+            }
+            let seed = noise_seed(H, t * 17.0)?;
+            let m = self.line(ctx, tq)?;
+            let bowed = |mix: &mut Mix, m: i32, n16: f64, vel: f64, at: f64, gain: f64| -> Played {
+                let x = self.bow_note(ctx, m, n16, vel)?;
+                mix.place(&bus, &Sig::Mono(x), at, gain, pan);
+                Ok(())
+            };
+            let plucked = |mix: &mut Mix, m: i32, vel: f64, at: f64, gain: f64| -> Played {
+                let x = self.pluck(ctx, m, vel)?;
+                mix.place(&bus, &Sig::Mono(x), at, gain, pan);
+                Ok(())
+            };
+            match kind {
+                // BA1: a long stroke on the rope, a fifth over it, rosin under it; the note swells off as the wave
+                "vl_stroke" => {
+                    let dur = e.f(7);
+                    let n16 = (dur / s16).round().max(2.0);
+                    bowed(mix, m - 12, n16, 0.8, tq, 0.26)?;
+                    bowed(mix, m - 5, n16, 0.6, tq, 0.12)?;
+                    mix.place(&bus, &Sig::Mono(scratch(dur, seed)), tq, 0.05, pan);
+                }
+                "vl_wave" => {
+                    let st = if e.fields.len() > 6 { e.i(8) } else { 0 };
+                    match st {
+                        // a tremolo: the same note, again and again, each a sixteenth
+                        1 => bowed(mix, m, 1.0, 0.75, tq, 0.1)?,
+                        // the four closing: each rope its own open string, G D A E
+                        2 => {
+                            let (ax, side) = (e.i(3), e.f(4));
+                            let i = match (ax, side > 0.0) {
+                                (1, false) => 0,
+                                (0, true) => 1,
+                                (1, true) => 2,
+                                _ => 3,
+                            };
+                            bowed(mix, m - 12 + 7 * i, 6.0, 1.0, tq, 0.16)?;
+                            if i == 0 {
+                                mix.place("fx", &Sig::Mono(whoosh(1.0, 700.0, seed)), t, 0.2, 0.0);
+                            }
+                        }
+                        // the crushing wave: low, torn, a long scrape under it
+                        3 => {
+                            bowed(mix, m - 24, 8.0, 1.0, tq, 0.3)?;
+                            bowed(mix, m - 17, 8.0, 0.8, tq, 0.14)?;
+                            mix.place(&bus, &Sig::Mono(scratch(1.6, seed)), tq, 0.12, pan);
+                            mix.place("fx", &Sig::Mono(whoosh(1.6, 500.0, seed)), t, 0.22, 0.0);
+                        }
+                        _ => {
+                            bowed(mix, m, 3.0, 1.0, tq, 0.24)?;
+                            mix.place("fx", &Sig::Mono(whoosh(0.9, 900.0, seed)), t, 0.16, 0.0);
+                        }
+                    }
+                }
+                "vl_wave_hit" => {
+                    let st = if e.fields.len() > 5 { e.i(5) } else { 0 };
+                    if st == 1 {
+                        mix.place("fx", &Sig::Mono(synth::thud(0.2, 160.0, 70.0, seed)), t, 0.14, 0.0);
+                    } else {
+                        mix.place("fx", &Sig::Mono(synth::thud(0.4, 120.0, 45.0, seed)), t, 0.30, 0.0);
+                        bowed(mix, m + 12, 1.0, 1.0, tq, 0.16)?;
+                    }
+                }
+                // ---- round 2: PIZZICATO
+                "vl_sling_wind" => {
+                    let wind = e.f(5);
+                    bowed(mix, m - 12, (wind / s16).round().max(1.0), 0.5, tq, 0.1)?;
+                    mix.place(&bus, &Sig::Mono(scratch(wind + 0.2, seed)), t, 0.05, pan);
+                }
+                "vl_sling" => {
+                    // the rope lets go: a deep twang, and the rush of the flight
+                    plucked(mix, m - 12, 1.0, t, 0.36)?;
+                    plucked(mix, m - 5, 0.8, t, 0.16)?;
+                    mix.place("fx", &Sig::Mono(whoosh(0.4, 2000.0, seed)), t, 0.16, pan);
+                }
+                "vl_sling_hit" => {
+                    mix.place("fx", &Sig::Mono(synth::thud(0.5, 110.0, 40.0, seed)), t, 0.38, 0.0);
+                    bowed(mix, m + 12, 2.0, 1.0, tq, 0.18)?;
+                }
+                "vl_sling_land" => mix.place("fx", &Sig::Mono(synth::thud(0.25, 160.0, 60.0, seed)), t, 0.18, 0.0),
+                // ---- round 2: TREMOLO
+                "vl_trem_end" => bowed(mix, m + 12, 2.0, 0.8, tq, 0.14)?,
+                // ---- round 2: SCREECH
+                "vl_lap" => {
+                    // up the four strings as it runs the ropes
+                    let leg = e.f(4) / 4.0;
+                    for i in 0..4 {
+                        let at = ctx.q16(t + leg * f64::from(i));
+                        bowed(mix, m - 12 + 7 * i, (leg / s16).round().max(1.0), 0.9, at, 0.14)?;
+                    }
+                }
+                "vl_meet" => {
+                    mix.place("fx", &Sig::Mono(synth::thud(0.7, 90.0, 30.0, seed)), t, 0.45, 0.0);
+                    mix.place("fx", &Sig::Mono(glass(seed)), t, 0.12, 0.0);
+                    bowed(mix, m, 4.0, 1.0, tq, 0.2)?;
+                    bowed(mix, m + 7, 4.0, 1.0, tq, 0.16)?;
+                    bowed(mix, m + 12, 4.0, 1.0, tq, 0.14)?;
+                }
+                "hit" if is_hit("saw") => {
+                    // up-bow, down-bow: the string sawn in sixteenths
+                    let mm = if saw.is_multiple_of(2) { m } else { m + 7 };
+                    saw += 1;
+                    bowed(mix, mm, 1.0, 0.7, tq, 0.12)?;
+                    mix.place(&bus, &Sig::Mono(scratch(0.05, seed)), tq, 0.04, pan);
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     /// Its own events up to the K.O.
@@ -423,7 +594,7 @@ impl Sound for ViolinSound {
                 _ => {}
             }
         }
-        Ok(())
+        self.form2(ctx, mix)
     }
 
     /// The bow scrapes off the strings: a falling run of short bowed notes with rosin scratch.

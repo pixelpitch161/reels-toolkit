@@ -528,6 +528,36 @@ with `forms = [1, n]`, or without `rework`, is the Horn it always was (the echo 
 - **FLASHOVER** needs the Horn under 250 HP, so at this balance it shows about once in every two fights (0.45 a
   fight over 282 fights).
 
+### The Violin, the fifth reworked fighter (Dec 9)
+
+Design and the owner's picks: `2026-12-09-violin-rework-design.md` (BA1 the ring is the violin, BP1 the slingshot
+for PIZZICATO, BT1 the tremolo storm for TREMOLO, BS1 all four strings for SCREECH). `latest_form("VIOLIN")` is 2,
+so a new fight in the app gets the reworked Violin; a fight with `forms = [1, n]`, or without `rework`, is the
+Violin it always was (the spinning bow).
+
+- **The engine** is `bf-sim/src/brain/violin.rs` (the stroke, its wave, its footwork and the hooks; tests in
+  `brain/violin/tests.rs`) and `brain/violin/specials.rs` (the three specials, state in `f.brain.violin_sp`). It
+  takes the blade kind's step (`violin::step` answers `true`, so the bow never spins), the three abilities
+  (`abilities/mod.rs`; it has no other) and the footwork (`starter.rs`) only when `violin::on` says so. Every
+  number is a constant there; `TUNE` scales every damage number. The try-out codes, the five unpicked standard
+  attacks, the six unpicked specials and the crushing wave style (3) are gone.
+- **The picture** is `bf-content/src/fighters/violin/form2.rs` (the bow on the rope, the shivering ropes, rosin,
+  the waves, their light, floor and glows) and `form2_sp.rs` (the slingshot, the tremolo and the lap and clash, and
+  the sideways rope twang through `rope_events`; `rope_press` was only the snapped string's and is gone), bold look
+  only, drawn from the `vl_` events alone (a form 1 fight has none). It borrows the Horn's effects kit
+  (`horn/vfx.rs`). **The sound** is `ViolinSound::form2` in `sound.rs`. The card's texts are in `violin/card.rs`.
+- **Proof that it is the code the owner watched:** 235 try-out runs (every opponent, five sets of stage directions,
+  2 seeds) dumped with every event on the try-out binary (codes `BA1,BP1,BT1,BS1`) and the merged one (no codes):
+  1,016,913 event lines, none differ. Four fight files (no stage, `@1:6`, `@2:6`, `@low:6`, VIOLIN v TRUMPET seed 3)
+  give byte-identical soundtracks and 488 identical frames (every 15th).
+- **Balance (ground rule 9).** `ballfight pairs --only VIOLIN --dmg 0.45 --seeds 6`: it wins 62% of its K.O. fights
+  against the other 47 with the try-out damage numbers times 0.75 (`TUNE`; untuned it won 93%), but 63% of those
+  fights end without a K.O. (it lives on the ropes, out of most fighters' reach, and its average K.O. comes at 51 s).
+  The band is steep (0.8 77%, 0.72 48%, 0.7 25%). Against the six rivals of its page, 20 fights each from the left
+  corner: Trumpet 6 wins of 6 K.O.s, French Horn 14 of 15, Piccolo 3 of 3, Bass Drum 1 of 13, Clarinet 0 of 2, Harp
+  1 of 13.
+- **SCREECH** needs the Violin under 250 HP; at this balance it shows in about two fights in five (79 of 188).
+
 ### The try-out workbench (for the next fighters' pages)
 
 A fighter's ideas are built as real fights before the owner picks. What is shared and stays:

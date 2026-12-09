@@ -784,7 +784,7 @@ impl Schedule {
             // 6119 to 6120: `blade_step`. In thrust mode that is the thrust step, which is also where a live lance
             // swats the enemy's cobras (`swat_cobras`, fight.py 753 to 754) and shells (`swat_shells`, 755 to 756).
             fight.socket("weapon.blade");
-            if blade::is_blade(fight, k) {
+            if blade::is_blade(fight, k) && !crate::brain::violin::step(fight, k, dt) {
                 blade::step(fight, k, dt);
             }
             //   6121 to 6122  orbit (a frozen kind)

@@ -8,12 +8,14 @@
 //! fan violet), PIZZICATO's darts in flight, and SCREECH's jagged, shivering ring on the canvas.
 
 use bf_core::dmath;
+use bf_core::event::Event;
 use bf_core::py::py_min;
 use bf_core::roster::FighterCfg;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::config::BAYER;
+use bf_picture::img::Img;
 use bf_picture::lighting::{Lights, shade};
-use bf_picture::look::{CanvasCtx, FrameCtx, Look, Payload};
+use bf_picture::look::{CanvasCtx, DefaultLook, DrawnBall, FrameCtx, Look, Payload};
 use bf_picture::raster::Frame;
 use bf_picture::ring::state::{BallState, Wave};
 use bf_picture::ring::{PictureCtx, layer_blend};
@@ -25,6 +27,10 @@ use crate::fighters::shared::older::{Dart, draw_dart};
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
 mod bold;
+
+/// The rework's round-1 try-outs (`bf_sim::brain::violin`), drawn.
+#[path = "form2.rs"]
+mod form2;
 
 /// `STICK`: pernambuco.
 const STICK: V3 = [92.0, 44.0, 30.0];
@@ -162,6 +168,8 @@ pub struct ViolinLook {
     mult: f64,
     /// What the bold look works out from the recording (empty without the bold effects).
     bold: bold::Bold,
+    /// Whether it fights in its second form (the ring is the violin, drawn by `form2`).
+    form2: bool,
 }
 
 impl Look for ViolinLook {
@@ -183,6 +191,7 @@ impl Look for ViolinLook {
         self.mult = cfg.unlock2.get("mult").unwrap_or(1.0);
         if p.bold {
             self.bold = Self::bold_setup(p, k, cfg);
+            self.form2 = Self::lab_on(p, k);
         }
     }
 
@@ -195,7 +204,43 @@ impl Look for ViolinLook {
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         if p.bold {
             self.bold_canvas(p, ic, c);
+            if self.form2 {
+                self.lab_canvas(p, ic, c);
+            }
         }
+    }
+
+    fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, depth: &mut Img<f32>) {
+        if p.bold && self.form2 {
+            self.lab_over(p, f, arr, depth);
+        }
+    }
+
+    fn light(&self, p: &PictureCtx, l: &mut Lights, t: f64) {
+        if p.bold && self.form2 {
+            self.lab_light(p, l, t);
+        }
+    }
+
+    fn glows(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, _drawn: &[DrawnBall]) {
+        if p.bold && self.form2 {
+            self.lab_glows(p, f, fr);
+        }
+    }
+
+    fn rope_events(&self, p: &PictureCtx) -> Vec<bf_picture::ring::ropes::RopeEv> {
+        if p.bold && self.form2 {
+            self.lab_rope_events(p)
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn shake(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        if let Some(s) = (p.bold && self.form2).then(|| Self::lab_shake(e)).flatten() {
+            return Some(s);
+        }
+        DefaultLook.shake(p, e)
     }
 
     fn after_grade(
@@ -243,6 +288,9 @@ impl Look for ViolinLook {
     }
 
     fn items_ball(&self, p: &PictureCtx, f: &FrameCtx<'_>, st: &BallState) -> Vec<(f64, Payload)> {
+        if p.bold && self.form2 {
+            return self.lab_items_ball(p, f);
+        }
         if p.bold {
             return self.bold_items_ball(f, st);
         }
@@ -279,6 +327,9 @@ impl Look for ViolinLook {
     }
 
     fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+        if let Some(it) = payload.downcast_ref::<form2::LabItem>() {
+            return self.lab_draw_item(p, f, fr, it);
+        }
         if p.bold {
             return self.bold_draw_item(p, f, fr, payload);
         }
