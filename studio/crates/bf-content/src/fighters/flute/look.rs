@@ -34,6 +34,7 @@ use bf_picture::ring::state::{BallState, Wave};
 use bf_picture::ring::{PictureCtx, layer_blend, screen};
 use bf_picture::scene::{AP, R_BALL as R, to_world};
 use bf_picture::shadows::proj_point;
+use bf_picture::sprite::Mesh;
 use bf_picture::title::layout;
 use bf_picture::{np, pil};
 
@@ -144,6 +145,26 @@ pub fn piccolo_rd(rd: f64, ang: f64, t: f64) -> f64 {
 /// row of key cups and an ink outline. `yaw` swings the flute a little (foreshortening), `roll` is its tilt in
 /// the ball, both in degrees.
 pub fn flute_sprite(r: u32, yaw: f64, roll: f64) -> Img<u8> {
+    flute_sprite_worn(r, yaw, roll, 0)
+}
+
+/// Colour design 1 of the FLUTE, "Three joints" (the owner's pick F6, 2026-12-09): a flute comes apart in three
+/// pieces and each has its own blue, as `(shadow, body, highlight)`: palest ice for the head joint, mid blue for
+/// the body, steel blue for the foot. Silver rings mark the two joints; the keys, the lip plate and the crown stay
+/// silver.
+const THREE_JOINTS: [[V3; 3]; 3] = [
+    [[180.0, 203.0, 242.0], [236.0, 243.0, 255.0], [250.0, 252.0, 255.0]],
+    [[112.0, 138.0, 192.0], [170.0, 196.0, 240.0], [198.0, 216.0, 246.0]],
+    [[58.0, 72.0, 108.0], [88.0, 108.0, 156.0], [134.0, 150.0, 188.0]],
+];
+/// Where the head joint ends and the foot joint starts, as shares of the flute's length from the crown (the foot
+/// carries the last key).
+const JOINTS: [f64; 2] = [0.31, 0.83];
+
+/// [`flute_sprite`] wearing colour design `design` (`picture.designs`): 0 is the silver flute, 1 Three joints
+/// ([`THREE_JOINTS`]); a number it has no design for draws the silver flute.
+pub fn flute_sprite_worn(r: u32, yaw: f64, roll: f64, design: u32) -> Img<u8> {
+    let three = design == 1;
     let n = 2 * r as usize + 5;
     let c = (n as f64 - 1.0) / 2.0;
     let r = f64::from(r);
@@ -189,6 +210,18 @@ pub fn flute_sprite(r: u32, yaw: f64, roll: f64) -> Img<u8> {
                 0
             };
             let mut col = bytes(tone[band]);
+            let mut inside = inside;
+            if three {
+                let share = (u + len / 2.0) / len;
+                let joint = usize::from(share >= JOINTS[0]) + usize::from(share >= JOINTS[1]);
+                col = bytes(THREE_JOINTS[joint][band]);
+                // a silver ring round each joint, a little proud of the tube as the crown is
+                let half = py_max(0.8, len * 0.014);
+                if JOINTS.iter().any(|j| (share - j).abs() * len <= half) && v.abs() <= th / 2.0 + 0.7 {
+                    col = bytes(if band == 0 { SILVER } else { SILVER_HI });
+                    inside = true;
+                }
+            }
             if keys {
                 col = key_col;
             }
@@ -598,6 +631,8 @@ enum Item {
 /// The FLUTE's look: `class Look(base.Look)` of `kit/fighters/flute.py`.
 #[derive(Clone, Debug)]
 pub struct FluteLook {
+    /// The colour design it wears ([`Look::wear`]); 0: none.
+    design: u32,
     /// Its side.
     k: usize,
     /// `cfg['view'][2]`: the roll of its instrument in the ball.
@@ -684,6 +719,7 @@ impl FluteLook {
     /// baskets.
     pub fn new() -> FluteLook {
         FluteLook {
+            design: 0,
             k: 0,
             roll: VIEW_ROLL,
             rise: 1.0,
@@ -896,12 +932,16 @@ impl Look for FluteLook {
         flute_keys(base);
     }
 
+    fn wear(&mut self, design: u32, _painted: Option<&Mesh>) {
+        self.design = design;
+    }
+
     fn title_closeup(&self, r: u32) -> Option<Img<u8>> {
-        Some(flute_sprite(r, 0.0, self.roll))
+        Some(flute_sprite_worn(r, 0.0, self.roll, self.design))
     }
 
     fn sprite(&self, r: u32, yaw: f64, roll: f64) -> Option<Img<u8>> {
-        Some(flute_sprite(r, yaw, roll))
+        Some(flute_sprite_worn(r, yaw, roll, self.design))
     }
 
     fn setup(&mut self, p: &PictureCtx, k: usize) {

@@ -66,6 +66,115 @@ impl Mesh {
     }
 }
 
+/// What a painted model starts with ([`Mesh::from_painted`]): the letters and the format's number.
+const PAINTED_MAGIC: [u8; 8] = *b"BFPM\x01\0\0\0";
+
+/// Reads the bytes of a painted model in order, refusing to read past the end.
+struct Bytes<'a> {
+    data: &'a [u8],
+    at: usize,
+}
+
+impl Bytes<'_> {
+    fn take<const N: usize>(&mut self) -> Result<[u8; N], String> {
+        let end = self.at.checked_add(N).filter(|&e| e <= self.data.len());
+        let end = end.ok_or_else(|| format!("the painted model ends early, at byte {}", self.at))?;
+        let mut out = [0; N];
+        out.copy_from_slice(&self.data[self.at..end]);
+        self.at = end;
+        Ok(out)
+    }
+
+    fn u32(&mut self) -> Result<usize, String> {
+        Ok(u32::from_le_bytes(self.take()?) as usize)
+    }
+
+    fn f32(&mut self) -> Result<f64, String> {
+        Ok(f64::from(f32::from_le_bytes(self.take()?)))
+    }
+
+    /// A list's length, refused when the bytes left cannot hold that many entries of `size` bytes.
+    fn count(&mut self, size: usize) -> Result<usize, String> {
+        let n = self.u32()?;
+        match n.checked_mul(size) {
+            Some(bytes) if bytes <= self.data.len() - self.at => Ok(n),
+            _ => Err(format!("the painted model lists {n} entries but ends before them")),
+        }
+    }
+
+    fn v3s(&mut self) -> Result<Vec<V3>, String> {
+        let n = self.count(12)?;
+        (0..n).map(|_| Ok([self.f32()?, self.f32()?, self.f32()?])).collect()
+    }
+}
+
+impl Mesh {
+    /// Reads a painted model (`bf-content/data/designs/<NAME>.<n>.bfpm`, written by
+    /// `studio/scripts/designs/pack.py`): a fighter's model with a colour design painted on, its faces cut into
+    /// the small cells the paint needs. A painted model has ten times the faces of a plain one, so it is packed:
+    /// the corners, the normals and the paints (colour, two-sided, unshaded, ground, shine) are each listed once
+    /// and a face names its own by number. All numbers are little-endian; positions and normals are `f32`.
+    ///
+    /// ```text
+    /// "BFPM" 1 0 0 0
+    /// u32 n, n x [f32; 3]                       the corners
+    /// u32 n, n x [f32; 3]                       the normals
+    /// u32 n, n x (r, g, b, flags: u8, f32)      the paints: flags 1 two-sided, 2 unshaded, 4 ground; the shine
+    /// u32 n, n x (u8 k, u16 paint, u32 normal, k x u32 corner)   the faces, in drawing order
+    /// ```
+    ///
+    /// # Errors
+    /// What is wrong with the bytes, in words: not a painted model, cut short, or a face naming a corner, a normal
+    /// or a paint the model does not list.
+    pub fn from_painted(data: &[u8]) -> Result<Mesh, String> {
+        let mut b = Bytes { data, at: 0 };
+        if b.take::<8>().ok() != Some(PAINTED_MAGIC) {
+            return Err("not a painted model (it does not start with BFPM 1)".to_string());
+        }
+        let corners = b.v3s()?;
+        let normals = b.v3s()?;
+        let n = b.count(8)?;
+        let mut paints = Vec::with_capacity(n);
+        for _ in 0..n {
+            let [r, g, bl, flags] = b.take()?;
+            paints.push(([f64::from(r), f64::from(g), f64::from(bl)], flags, b.f32()?));
+        }
+        let n = b.count(7)?;
+        let mut faces = Vec::with_capacity(n);
+        for i in 0..n {
+            let [k] = b.take()?;
+            let paint = usize::from(u16::from_le_bytes(b.take()?));
+            let normal = b.u32()?;
+            let missing = |what: &str, j: usize| {
+                format!("face {i} of the painted model names {what} {j}, which it does not list")
+            };
+            let &(rgb, flags, spec) = paints.get(paint).ok_or_else(|| missing("paint", paint))?;
+            let n = *normals.get(normal).ok_or_else(|| missing("normal", normal))?;
+            let mut p = Vec::with_capacity(usize::from(k));
+            for _ in 0..k {
+                let j = b.u32()?;
+                p.push(*corners.get(j).ok_or_else(|| missing("corner", j))?);
+            }
+            faces.push(Face {
+                p,
+                n,
+                rgb,
+                two: flags & 1 != 0,
+                emit: flags & 2 != 0,
+                gid: if flags & 4 != 0 { 1 } else { 2 },
+                spec,
+            });
+        }
+        if b.at != data.len() {
+            return Err(format!(
+                "the painted model has {} bytes after its last face",
+                data.len() - b.at
+            ));
+        }
+        Ok(Mesh { faces })
+    }
+}
+
 type V3 = [f64; 3];
 
 /// `a @ b` for two 3-vectors, and one element of a numpy matrix product (`P @ R.T`, `Rz @ Ry`: a row of the
@@ -542,6 +651,72 @@ impl SpriteCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A painted model of one triangle and one square, packed by hand as `studio/scripts/designs/pack.py` packs.
+    fn painted_bytes() -> Vec<u8> {
+        let mut b = PAINTED_MAGIC.to_vec();
+        let f = |b: &mut Vec<u8>, x: f32| b.extend_from_slice(&x.to_le_bytes());
+        let u = |b: &mut Vec<u8>, x: u32| b.extend_from_slice(&x.to_le_bytes());
+        u(&mut b, 4);
+        for c in [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]] {
+            c.into_iter().for_each(|x| f(&mut b, x));
+        }
+        u(&mut b, 1);
+        [0.0, 0.0, 1.0].into_iter().for_each(|x| f(&mut b, x));
+        u(&mut b, 2);
+        b.extend_from_slice(&[200, 100, 50, 1 | 2]);
+        f(&mut b, 0.0);
+        b.extend_from_slice(&[10, 20, 30, 4]);
+        f(&mut b, 0.5);
+        u(&mut b, 2);
+        b.push(3);
+        b.extend_from_slice(&1u16.to_le_bytes());
+        u(&mut b, 0);
+        [0, 1, 2].into_iter().for_each(|i| u(&mut b, i));
+        b.push(4);
+        b.extend_from_slice(&0u16.to_le_bytes());
+        u(&mut b, 0);
+        [0, 1, 2, 3].into_iter().for_each(|i| u(&mut b, i));
+        b
+    }
+
+    #[test]
+    fn a_painted_model_reads_into_faces() {
+        let m = Mesh::from_painted(&painted_bytes()).expect("reads");
+        assert_eq!(m.faces.len(), 2);
+        let (a, b) = (&m.faces[0], &m.faces[1]);
+        assert_eq!(a.p, vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]]);
+        assert_eq!(
+            (a.rgb, a.two, a.emit, a.gid, a.spec),
+            ([10.0, 20.0, 30.0], false, false, 1, 0.5)
+        );
+        assert_eq!(
+            (b.p.len(), b.rgb, b.two, b.emit, b.gid, b.spec),
+            (4, [200.0, 100.0, 50.0], true, true, 2, 0.0)
+        );
+        assert_eq!(b.n, [0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn a_broken_painted_model_is_refused_in_words() {
+        let good = painted_bytes();
+        assert!(
+            Mesh::from_painted(b"{\"faces\": []}")
+                .unwrap_err()
+                .contains("not a painted model")
+        );
+        for cut in [9, 40, good.len() - 1] {
+            let e = Mesh::from_painted(&good[..cut]).unwrap_err();
+            assert!(e.contains("ends"), "{cut}: {e}");
+        }
+        let mut long = good.clone();
+        long.push(0);
+        assert!(Mesh::from_painted(&long).unwrap_err().contains("after its last face"));
+        let mut wrong = good.clone();
+        let at = good.len() - 4;
+        wrong[at] = 9; // the square's last corner: 9 of 4
+        assert!(Mesh::from_painted(&wrong).unwrap_err().contains("corner 9"));
+    }
 
     /// A right-angled triangle near the canvas corner: the right angle at (1, 1), the long edge on x + y = 10.
     const S: [[f64; 2]; 3] = [[1.0, 1.0], [9.0, 1.0], [1.0, 9.0]];

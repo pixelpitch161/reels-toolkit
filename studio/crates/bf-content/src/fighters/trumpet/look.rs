@@ -683,6 +683,8 @@ pub struct TrumpetLook {
     /// up with (its own, or another fighter's when it is made with that fighter's entry). `None` for an entry whose
     /// model this app does not have: asking such a look for a sprite panics, saying so.
     mesh: Option<Mesh>,
+    /// The TRUMPET's model with the colour design it wears painted on ([`Look::wear`]); `None`: none.
+    painted: Option<Mesh>,
     /// `self.T.SOLO.get(self.name, [])`.
     solo: Vec<(f64, i32, f64)>,
     /// `_ATLAS`: the sprites drawn so far, by `(radius, roll)`.
@@ -981,7 +983,12 @@ impl Look for TrumpetLook {
         self.view_roll = view(2);
         self.pp = cfg.pp.clone();
         // the kit's models are named by `pp`; the app's by the fighter whose roster entry holds that `pp`
-        self.mesh = crate::picture::mesh(&cfg.name);
+        // (the colour design it wears is the TRUMPET's own: a look made with another fighter's entry draws that
+        // fighter's model as it is)
+        self.mesh = match &self.painted {
+            Some(painted) if cfg.name == "TRUMPET" => Some(painted.clone()),
+            _ => crate::picture::mesh(&cfg.name),
+        };
         // (the kit's atlas is one module-level table for every TRUMPET look of the process: a look set up again
         // starts its own)
         self.atlas.lock().unwrap_or_else(|e| e.into_inner()).clear();
@@ -1033,6 +1040,10 @@ impl Look for TrumpetLook {
         (glass, (py::imod_py(rl + 180, 360) - 180) as f64)
     }
 
+    fn wear(&mut self, _design: u32, painted: Option<&Mesh>) {
+        self.painted = painted.cloned();
+    }
+
     /// Its own in-ball sprite: always side-on at its view's yaw (no sway), at the roll `ball()` set.
     fn sprite(&self, r: u32, _yaw: f64, roll: f64) -> Option<Img<u8>> {
         let key = (r.clamp(SPR_RADII.0, SPR_RADII.1), roll as i64);
@@ -1040,7 +1051,7 @@ impl Look for TrumpetLook {
         // a look not set up yet (no roster entry given) draws the TRUMPET's own model, at its view's yaw 0
         let mesh = match &self.mesh {
             Some(mesh) => mesh,
-            None if self.pp.is_empty() => own_mesh(),
+            None if self.pp.is_empty() => self.painted.as_ref().unwrap_or_else(|| own_mesh()),
             None => panic!("the TRUMPET's look has no model to draw for {:?}", self.pp),
         };
         let sprite = atlas

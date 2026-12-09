@@ -1327,6 +1327,30 @@ fn hits_and_limit_are_checked() {
     assert!(wrong.starts_with("music.backing_hits:"), "{wrong}");
 }
 
+/// The colour designs (`picture.designs`): none by default and written only when a fighter wears one.
+#[test]
+fn designs_are_none_by_default_and_round_trip() {
+    let plain = FightFile::parse(FORMAT1).expect("format 1");
+    assert_eq!(plain.picture.designs, [0, 0]);
+    assert!(!plain.to_toml().contains("designs"));
+    let mut ff = FightFile::parse(&plain.to_toml()).expect("format 2");
+    ff.picture.designs = [1, 0];
+    let text = ff.to_toml();
+    assert!(text.contains("\ndesigns = [1, 0]\n"), "{text}");
+    let back = FightFile::parse(&text).expect("reads back");
+    assert_eq!(back.picture.designs, [1, 0]);
+    assert_eq!(back.to_toml(), text);
+    for bad in [
+        "designs = [1]",
+        "designs = [1, -1]",
+        "designs = [1, \"a\"]",
+        "designs = true",
+    ] {
+        let e = FightFile::parse(&text.replace("designs = [1, 0]", bad)).expect_err(bad);
+        assert!(e.to_string().contains("picture.designs"), "{e}");
+    }
+}
+
 /// The bold hit effects (`picture.hit_fx`): on by default and written only when off; they need the bold effects.
 #[test]
 fn hit_fx_is_on_by_default_and_needs_bold() {
