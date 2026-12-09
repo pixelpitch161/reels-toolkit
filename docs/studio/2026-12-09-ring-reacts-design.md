@@ -12,7 +12,7 @@ No new fight-file key and no new switch. New code in `bf-picture/src/bold/arena_
 
 **F13 momentum bar.** A thin tug-of-war bar (3 px plus outline) just above the HUD, across the full width of the two
 HP bars: the left part in the left fighter's colour, the right part in the right fighter's, a white marker where they
-meet. The marker leans toward whoever dealt more damage in the last 5 s (older hits count less), smoothed over a
+meet. The marker leans toward whoever dealt more damage in the last 3.5 s (older hits count less; built with 3.5 s, the 5 s of the plan barely moved the bar in even trades), smoothed over a
 third of a second so it slides instead of jumping. In the middle when nobody has hit. Shown from FIGHT! to the K.O.
 The leader's side brightens a little once the lean is strong.
 
