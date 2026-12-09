@@ -17,11 +17,11 @@ guide (`guide\index.html` in the program folder, written with the app's own pict
 Update button in the toolbar, then "Build version X", then "Restart now", and "Go back" to the version before.
 Removal is a button in Settings; it keeps settings, the queue, logs and every video.
 
-**What it can make.** Any of the 2,162 pairings (47 fighters, each against each of the other 46, either side), on any
+**What it can make.** Any of the 2,256 pairings (48 fighters, each against each of the other 47, either side), on any
 theme the pair is offered: pick the two fighters, balance, pick a seed from the shortlist with its picture and
 sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`.
 
-**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 47 names,
+**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 48 names,
 `bf_content::themes::PORTED_THEMES` 62).
 
 - **The 20 kit fighters are exact** against the Python kit: ACOUSTIC, ALTO SAX, BASS CLARINET, BASS DRUM, BASSOON,
@@ -30,11 +30,12 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
 - **The 10 older fighters were ported "close enough for the eye test"**, as the owner decided on Nov 14: ACCORDION,
   BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN. They fight, look and sound like
   themselves, but are not checked bit for bit against their old episodes. Each starts on its own home theme.
-- **The 17 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 9), each with its own move set and VS
+- **The 18 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 9), each with its own move set and VS
   card: CORNET, CONTRABASS CLARINET, MARIMBA, PICCOLO, SOPRANO SAX, MELLOPHONE, TIMPANI, CONTRABASSOON, FLUGELHORN,
   SNARE DRUM, OCTOBASS, BASS GUITAR, OPHICLEIDE, BARITONE HORN, BASS SAX (these three arrived in version 1.10.0,
   Dec 2), ENGLISH HORN (Dec 3, `docs/superpowers/specs/2026-12-03-english-horn-fighter-design.md`), SUB-CONTRABASS SAX (Dec 9,
-  see "The Sub-contrabass Sax" under the fight rework). HORN is shown as
+  see "The Sub-contrabass Sax" under the fight rework), SOPRILLO SAX (Dec 9, see "The Soprillo Sax" there). HORN is
+  shown as
   FRENCH HORN (its roster key stays HORN).
 - **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
   tango, heist, horror trap, hot jazz, mambo, prog duel, second line, stadium rock.
@@ -329,7 +330,7 @@ what was measured: `fight-rework-measurements.md`.
   aim that leads a steering enemy, `lead`), `blocks.rs` (the kit: hunt, keep a distance, circle, cut off, herd to
   the ropes, wind up and charge with a barge), `pacing.rs` (the shape of a fight: exchanges, heavy hits send the
   victim flying, rope slams, follow-ups, the fight heats up, no dead air, a special is set up, every strength has
-  a cost), `tells.rs` (an attack is announced before it lands; a dodge reads it), `starter.rs` (form 1 of all 47:
+  a cost), `tells.rs` (an attack is announced before it lands; a dodge reads it), `starter.rs` (form 1 of all 48:
   one table row a fighter), `tests.rs`. Events it adds to a recording: `tell`, `setup`, `dash`, `dodge`, `barge`,
   `rope_slam` (and hits of kind `rope_slam`; `slam` is the older slam ability's).
 - **1000 hit points.** The engine keeps its units (100). Everything a person sees in a rework fight is times ten:
@@ -460,6 +461,35 @@ file, in any fight it is in (only its footwork waits for a rework fight).
   every hit at 0.7 of its try-out number (84% at 1.0). The match-ups swing hard: at 0.7 it loses all six fights to
   13 fighters and wins all six against 16. It never beats BASS DRUM, CLARINET, HORN or TROMBONE at any scale tried:
   they fight on top of it, where only TIMBER reaches.
+
+### The Soprillo Sax, the second fighter born reworked (Dec 9)
+
+Design and the owner's picks: `2026-12-09-soprillo-sax-design.md`. A new fighter (the 48th), made on the workbench
+as a developer fighter and then given its roster place, the same way as the Sub-contrabass Sax. It has one form:
+everything it does is its brain file, in any fight it is in (only its footwork waits for a rework fight).
+
+- **The engine** is `bf-sim/src/brain/soprillo.rs` (tests in `brain/soprillo/tests.rs`): RUN RINGS (it laps the
+  enemy, the line it draws is a fence, a closed ring snaps shut), the flyweight footwork with the teleport (once in
+  four beats it stands on the far side of the enemy, cut on the way, only where it lands inside the ropes with the
+  enemy on its way), the rope that fires it back after a hard knock, YOUR OWN SIZE (the enemy is 0.6 of its size for
+  eight beats and hits like it), SMALL WORLD (the ropes close to 1.85 for eight beats, live, and it circles inside
+  them a lap a beat) and 33 CENTIMETRES (a speck at 52 units a second, dozens of bounces, a mark a pass, one tally
+  hit at the end, under 250 HP). Its roster kinds (`rings`, `shrink`, `world`, `tiny`) carry only names; every
+  number is a constant at the top of the brain file.
+- **The picture** is `bf-content/src/fighters/soprillo_sax/`: `look.rs` orders the drawing, `attacks.rs` draws RUN
+  RINGS as a live wire, the teleport's row of afterimages and the comet off the rope, `specials.rs` the glass jar,
+  the lights out with its laps, and the long exposure. A look that shows motion is drawn from where the fighter
+  really was and is (the teleport's `fx_blink` carries both ends), never at fixed offsets from a hit. **The sound**
+  is `sound.rs` on its own voice, `voice.rs`: So1 on the reed engine, the soprano's cone at half the length, in tune
+  from its A flat at 415 Hz to the B flat two octaves up; the level table marks it piercing, so its highs are tamed.
+- **Balance.** Almost nobody can hit it, so scaling its hits alone only makes fights that never end (hits at 0.6:
+  63% wins, 47% of the test fights without a K.O.). It is frail instead: every hit on it counts double (`FRAIL`,
+  through the ball's `guard`), and its own hits are at 0.9 (`BALANCE`). `ballfight pairs --only "SOPRILLO SAX" --dmg
+  0.45 --seeds 3`: 59% against the other 47 with 4% unfinished (92% untuned). It never beats BASS CLARINET, DRUMS,
+  HARP, HORN, OPHICLEIDE, ORGAN, SOUSAPHONE, TROMBONE or TRUMPET: they reach it wherever it runs, and HORN, HARP and
+  TROMBONE end it in 8 to 16 seconds at that test scale.
+- **The Classic sound lock** pairs each fighter without a theme fight with the next name of the list, so the
+  Sub-contrabass Sax's line became SUB-CONTRABASS SAX v SOPRILLO SAX when the Soprillo arrived.
 
 ### The try-out workbench (for the next fighters' pages)
 

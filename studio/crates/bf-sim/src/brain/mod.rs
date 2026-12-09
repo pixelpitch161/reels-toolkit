@@ -18,6 +18,7 @@ pub mod euphonium;
 pub mod flute;
 pub mod lab;
 pub mod pacing;
+pub mod soprillo;
 pub mod starter;
 pub mod subsax;
 pub mod tells;
@@ -143,6 +144,8 @@ pub struct State {
     pub tuba: [tuba::State; 2],
     /// What a EUPHONIUM in its second form remembers, per fighter.
     pub euph: [euphonium::State; 2],
+    /// What a SOPRILLO SAX remembers, per fighter.
+    pub soprillo: [soprillo::State; 2],
     /// What a FLUTE in its second form remembers, per fighter.
     pub flute: [flute::State; 2],
     /// What a SUB-CONTRABASS SAX remembers, per fighter.
@@ -162,6 +165,7 @@ impl State {
             tells: Vec::new(),
             tuba: [tuba::State::default(), tuba::State::default()],
             euph: [euphonium::State::default(), euphonium::State::default()],
+            soprillo: [soprillo::State::default(), soprillo::State::default()],
             flute: [flute::State::default(), flute::State::default()],
             subsax: [subsax::State::default(), subsax::State::default()],
         }

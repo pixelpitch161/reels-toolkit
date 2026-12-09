@@ -28,6 +28,7 @@ pub mod plunger;
 pub mod pulse;
 pub mod rake;
 pub mod rests;
+pub mod rings;
 pub mod roll;
 pub mod roll_charge;
 pub mod scratch_floor;

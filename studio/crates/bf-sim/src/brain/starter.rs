@@ -253,7 +253,7 @@ pub const DEAD_AIR_CHARGE: Charge = Charge {
 pub const FOLLOW_PACE: f64 = 1.8;
 
 /// The starter rows, in roster order.
-pub const ROWS: [Starter; 48] = [
+pub const ROWS: [Starter; 49] = [
     keep("PIANO", Heavy, 1.0, 0.0, 2.8),
     hunt("DRUMS", Middle, 1.0, 0.0, 1.3, Cost::None),
     circle("VIOLIN", Light, 1.0, 1.9),
@@ -304,6 +304,8 @@ pub const ROWS: [Starter; 48] = [
     keep("ENGLISH HORN", Middle, 2.0, 0.0, 3.0),
     // a rework fighter from the start: its footwork is its own (`super::subsax::want`), this row only its class
     herd(super::subsax::NAME, Heavy, 4.0, 2.3),
+    // a rework fighter from the start: its footwork is its own (`super::soprillo::want`), this row only its class
+    circle(super::soprillo::NAME, Light, 1.0, 1.9),
     Starter {
         name: "TARGET DUMMY",
         class: Middle,
@@ -409,6 +411,9 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
         return w;
     }
     if let Some(w) = super::euphonium::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::soprillo::want(f, k, &v) {
         return w;
     }
     if let Some(w) = super::flute::want(f, k, &v) {

@@ -72,6 +72,7 @@ pub mod runway;
 pub mod seven_levers;
 pub mod shatter;
 pub mod shed_skin;
+pub mod shrink;
 pub mod slap;
 pub mod slingshot;
 pub mod smash;
@@ -92,11 +93,13 @@ pub mod sweep;
 pub mod take_wing;
 pub mod tapping;
 pub mod tilt;
+pub mod tiny;
 pub mod tremolo;
 pub mod twin;
 pub mod vibrato;
 pub mod water_key;
 pub mod whip;
+pub mod world;
 pub mod years;
 
 /// An ability.
@@ -318,6 +321,12 @@ pub enum AbilityKind {
     Record,
     /// `years`: SUB-CONTRABASS SAX's 164 YEARS (a Studio kind).
     Years,
+    /// `shrink`: SOPRILLO SAX's YOUR OWN SIZE (a Studio kind).
+    Shrink,
+    /// `world`: SOPRILLO SAX's SMALL WORLD (a Studio kind).
+    World,
+    /// `tiny`: SOPRILLO SAX's 33 CENTIMETRES (a Studio kind).
+    Tiny,
     /// `fret_slide`: BASS GUITAR's FRET SLIDE (a Studio kind).
     FretSlide,
     /// `headstock`: BASS GUITAR's HEADSTOCK SWING (a Studio kind).
@@ -506,6 +515,12 @@ pub enum AbilitySettings {
     Record(record::RecordCfg),
     /// Kind `years`.
     Years(years::YearsCfg),
+    /// Kind `shrink`.
+    Shrink(shrink::ShrinkCfg),
+    /// Kind `world`.
+    World(world::WorldCfg),
+    /// Kind `tiny`.
+    Tiny(tiny::TinyCfg),
     /// Kind `fret_slide`.
     FretSlide(fret_slide::FretSlideCfg),
     /// Kind `headstock`.
@@ -614,6 +629,9 @@ impl AbilityKind {
             AbilityKind::Far => "far",
             AbilityKind::Record => "record",
             AbilityKind::Years => "years",
+            AbilityKind::Shrink => "shrink",
+            AbilityKind::World => "world",
+            AbilityKind::Tiny => "tiny",
             AbilityKind::FretSlide => "fret_slide",
             AbilityKind::Headstock => "headstock",
             AbilityKind::Slingshot => "slingshot",
@@ -716,6 +734,9 @@ impl AbilityKind {
             "far" if far::PORTED => AbilityKind::Far,
             "record" if record::PORTED => AbilityKind::Record,
             "years" if years::PORTED => AbilityKind::Years,
+            "shrink" if shrink::PORTED => AbilityKind::Shrink,
+            "world" if world::PORTED => AbilityKind::World,
+            "tiny" if tiny::PORTED => AbilityKind::Tiny,
             "fret_slide" if fret_slide::PORTED => AbilityKind::FretSlide,
             "headstock" if headstock::PORTED => AbilityKind::Headstock,
             "slingshot" if slingshot::PORTED => AbilityKind::Slingshot,
@@ -817,6 +838,9 @@ impl AbilityKind {
             AbilityKind::Far => far::REQUIRED,
             AbilityKind::Record => record::REQUIRED,
             AbilityKind::Years => years::REQUIRED,
+            AbilityKind::Shrink => shrink::REQUIRED,
+            AbilityKind::World => world::REQUIRED,
+            AbilityKind::Tiny => tiny::REQUIRED,
             AbilityKind::FretSlide => fret_slide::REQUIRED,
             AbilityKind::Headstock => headstock::REQUIRED,
             AbilityKind::Slingshot => slingshot::REQUIRED,
@@ -920,6 +944,9 @@ impl AbilityKind {
             AbilityKind::Far => far::ALLOWED,
             AbilityKind::Record => record::ALLOWED,
             AbilityKind::Years => years::ALLOWED,
+            AbilityKind::Shrink => shrink::ALLOWED,
+            AbilityKind::World => world::ALLOWED,
+            AbilityKind::Tiny => tiny::ALLOWED,
             AbilityKind::FretSlide => fret_slide::ALLOWED,
             AbilityKind::Headstock => headstock::ALLOWED,
             AbilityKind::Slingshot => slingshot::ALLOWED,
@@ -1029,6 +1056,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::Far => AbilitySettings::Far(far::parse(e, prefix, ab)?),
         AbilityKind::Record => AbilitySettings::Record(record::parse(e, prefix, ab)?),
         AbilityKind::Years => AbilitySettings::Years(years::parse(e, prefix, ab)?),
+        AbilityKind::Shrink => AbilitySettings::Shrink(shrink::parse(e, prefix, ab)?),
+        AbilityKind::World => AbilitySettings::World(world::parse(e, prefix, ab)?),
+        AbilityKind::Tiny => AbilitySettings::Tiny(tiny::parse(e, prefix, ab)?),
         AbilityKind::FretSlide => AbilitySettings::FretSlide(fret_slide::parse(e, prefix, ab)?),
         AbilityKind::Headstock => AbilitySettings::Headstock(headstock::parse(e, prefix, ab)?),
         AbilityKind::Slingshot => AbilitySettings::Slingshot(slingshot::parse(e, prefix, ab)?),
@@ -1131,6 +1161,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::Far => far::check(e, prefix, ab),
         AbilityKind::Record => record::check(e, prefix, ab),
         AbilityKind::Years => years::check(e, prefix, ab),
+        AbilityKind::Shrink => shrink::check(e, prefix, ab),
+        AbilityKind::World => world::check(e, prefix, ab),
+        AbilityKind::Tiny => tiny::check(e, prefix, ab),
         AbilityKind::FretSlide => fret_slide::check(e, prefix, ab),
         AbilityKind::Headstock => headstock::check(e, prefix, ab),
         AbilityKind::Slingshot => slingshot::check(e, prefix, ab),

@@ -422,6 +422,52 @@ pub fn sub_contrabass_sax(base: &mut RgbF) {
     });
 }
 
+/// SOPRILLO SAX: the rings it runs. Rows of small closed loops, each a thin bright line with a shadow inside it,
+/// and on every loop a speck with a short tail behind it, caught at a different place on its lap, so the whole
+/// panel is small things running rings.
+pub fn soprillo_sax(base: &mut RgbF) {
+    const CELL: f64 = 92.0;
+    const R: f64 = 30.0;
+    shade(base, |x, y, _| {
+        let row = (y / CELL).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { CELL / 2.0 };
+        let col = ((x + ox) / CELL).floor();
+        let (gx, gy) = (
+            (((x + ox) / CELL).fract() - 0.5) * CELL,
+            ((y / CELL).fract() - 0.5) * CELL,
+        );
+        let r = dmath::hypot(gx, gy);
+        // where its speck is on this loop, and how far behind it this pixel is along the lap
+        let at = col * 2.4 + row * 1.7;
+        let behind = (at - dmath::atan2(gy, gx)).rem_euclid(dmath::TAU);
+        let (sx, sy) = (R * dmath::cos(at), R * dmath::sin(at));
+        let speck = dmath::hypot(gx - sx, gy - sy);
+        if speck < 6.5 {
+            return (1.0, 0.3);
+        }
+        if speck < 9.0 {
+            return (0.82, 0.0);
+        }
+        let off = (r - R).abs();
+        if off < 4.5 && behind < 1.5 {
+            // the tail: widest and brightest at the speck
+            let k = 1.0 - behind / 1.5;
+            if off < 1.2 + 3.3 * k {
+                return (1.0, 0.08 + 0.16 * k);
+            }
+        }
+        if off < 1.6 {
+            (1.0, 0.1)
+        } else if r < R && r > R - 7.0 {
+            (0.86, 0.0)
+        } else if r < R {
+            (0.95, 0.0)
+        } else {
+            (1.0, 0.0)
+        }
+    });
+}
+
 /// TARGET DUMMY (a developer fighter): rows of small bullseyes, each ring alternately lit and shaded.
 pub fn target_dummy(base: &mut RgbF) {
     shade(base, |x, y, _| {
