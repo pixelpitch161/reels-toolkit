@@ -174,7 +174,8 @@ fn fire(f: &mut Fight, k: usize, p0: V2, d: V2, speed: f64, hit: [f64; 3], b_max
 
 /// The grid tick: on its grid a piccolo that is not stunned fires a bank shot at the enemy.
 pub fn tick(f: &mut Fight, k: usize, k16: i64) {
-    if stunned(f, k) {
+    // a rework try-out fires its own (`brain::piccolo`)
+    if stunned(f, k) || crate::brain::piccolo::on(f, k) {
         return;
     }
     let w = weapon(f, k).clone();

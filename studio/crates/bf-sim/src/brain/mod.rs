@@ -21,6 +21,7 @@ pub mod horn2;
 pub mod horn3;
 pub mod lab;
 pub mod pacing;
+pub mod piccolo;
 pub mod starter;
 pub mod tells;
 #[cfg(test)]
@@ -155,6 +156,7 @@ pub struct State {
     pub horn3: [horn3::Sp; 2],
     pub violin: [violin::Lab; 2],
     pub violin2: [violin2::Sp; 2],
+    pub piccolo: [piccolo::Lab; 2],
 }
 
 impl State {
@@ -176,6 +178,7 @@ impl State {
             horn3: [horn3::Sp::default(), horn3::Sp::default()],
             violin: [violin::Lab::default(), violin::Lab::default()],
             violin2: [violin2::Sp::default(), violin2::Sp::default()],
+            piccolo: [piccolo::Lab::default(), piccolo::Lab::default()],
         }
     }
 }

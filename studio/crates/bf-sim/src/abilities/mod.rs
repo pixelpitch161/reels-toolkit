@@ -112,6 +112,10 @@ pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
         // the round-2 and round-3 try-outs show only what they name: no special of today's
         return;
     }
+    if crate::brain::piccolo::on(fight, k) {
+        // the Piccolo's try-outs show only its standard attack
+        return;
+    }
     if crate::brain::violin::on(fight, k) && !crate::brain::violin2::takes(fight, k, &ab.kind) {
         // the Violin's try-outs show only what they name: its standard attack, and the round-2 special named
         return;

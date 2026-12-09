@@ -26,6 +26,10 @@ use crate::fighters::shared::reeds::{self, Num};
 #[path = "bold.rs"]
 mod bold;
 
+/// The rework's round-1 try-outs, drawn.
+#[path = "lab.rs"]
+mod lab;
+
 /// A needle's white-hot head and core.
 const WHITE: V3 = [255.0, 255.0, 246.0];
 /// The grenadilla body.
@@ -149,6 +153,10 @@ pub struct PiccoloLook {
     shatter: Option<f64>,
     /// What the bold look works out from the recording (empty without the bold effects).
     bold: bold::Bold,
+    /// Whether it fights with a rework try-out (`lab`), which one, and what it fired.
+    lab: bool,
+    which: i64,
+    tracks: Vec<lab::Track>,
 }
 
 impl std::fmt::Debug for PiccoloLook {
@@ -254,10 +262,18 @@ impl Look for PiccoloLook {
         self.shatter = state::shatter(ev, k);
         if p.bold {
             self.bold = Self::bold_setup(ev, k);
+            self.lab = Self::lab_on(p, k);
+            if self.lab {
+                self.which = Self::lab_which(p, k);
+                self.tracks = lab::tracks(ev, k);
+            }
         }
     }
 
-    fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+    fn shake(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        if p.bold && self.lab {
+            return Self::lab_shake(e);
+        }
         match (e.kind.as_str(), how(e)) {
             ("hit", "needle") => Some(0.15),
             ("pierce", _) if e.who() == Some(self.k) => Some(0.5),
@@ -379,7 +395,11 @@ impl Look for PiccoloLook {
 
     fn rope_events(&self, p: &PictureCtx) -> Vec<bf_picture::ring::ropes::RopeEv> {
         if p.bold {
-            return self.bold_rope_events();
+            let mut out = self.bold_rope_events();
+            if self.lab {
+                out.extend(self.lab_rope_events(p));
+            }
+            return out;
         }
         Vec::new()
     }
@@ -393,8 +413,29 @@ impl Look for PiccoloLook {
         self.bold_hit(e, by_damage)
     }
 
+    fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &bf_picture::look::CanvasCtx<'_>) {
+        if p.bold && self.lab {
+            self.lab_canvas(p, ic, c);
+        }
+    }
+
+    fn light(&self, p: &PictureCtx, l: &mut bf_picture::lighting::Lights, t: f64) {
+        if p.bold && self.lab {
+            self.lab_light(p, l, t);
+        }
+    }
+
+    fn glows(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, _drawn: &[bf_picture::look::DrawnBall]) {
+        if p.bold && self.lab {
+            self.lab_glows(p, f, fr);
+        }
+    }
+
     fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _d: &mut Img<f32>) {
         if p.bold {
+            if self.lab {
+                self.lab_over(p, f, arr, _d);
+            }
             // the needles are drawn crisp after the grade (`bold_after_grade`)
             return;
         }
