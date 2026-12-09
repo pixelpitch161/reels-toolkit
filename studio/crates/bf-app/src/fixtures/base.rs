@@ -20,6 +20,7 @@ pub fn vm() -> ViewModel {
         search_stop: crate::model::SearchStop::Fits1000,
         frame_rate: crate::model::FrameRate::Fps30,
         rematch_text: true,
+        intro: Default::default(),
     };
     let (mut state, _) = AppState::new(settings, Queue::new(), Vec::new(), 8);
     state.apply(Event::Roster(sample::roster()));

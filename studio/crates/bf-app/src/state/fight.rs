@@ -129,13 +129,51 @@ impl AppState {
     }
 
     /// Asks the engine to describe the draft's fighters for this generation, the card with REMATCH in place of VS
-    /// when Settings' "Rematch intro" is on and the pairing has an uploaded fight.
+    /// when Settings' "Rematch intro" is on and the pairing has an uploaded fight, and with the opening's parts as
+    /// Settings' "Intro card" and the history have them.
     pub(crate) fn describe_fight(&self) -> Effect {
+        let (rematch, intro) = self.card_facts();
         Effect::Send(Command::DescribeFight {
             r#gen: self.generation,
             draft: self.vm.draft.clone(),
-            rematch: self.vm.settings.rematch_text && self.vm.history.has_uploaded(&self.vm.draft.fighters),
+            rematch,
+            intro,
         })
+    }
+
+    /// Asks for the preview card again, when the engine may be asked.
+    pub(crate) fn redraw_card(&self, fx: &mut Vec<Effect>) {
+        if self.can_ask() {
+            fx.push(self.describe_fight());
+        }
+    }
+
+    /// What the preview card of the draft's pairing shows beyond the fighters: REMATCH, and the opening's parts.
+    /// The card is drawn again when either changes.
+    pub(crate) fn card_facts(&self) -> (bool, crate::seam::IntroPlan) {
+        (
+            self.vm.settings.rematch_text && self.vm.history.has_uploaded(&self.vm.draft.fighters),
+            self.intro_plan(&self.vm.draft.fighters, None),
+        )
+    }
+
+    /// What the opening of a fight of `fighters` shows now: Settings' "Intro card" switches, and each fighter's
+    /// wins and losses over the uploaded fights when "Records" is on. `this` (seed, details) is the fight being
+    /// made, which is not counted on its own card.
+    pub(crate) fn intro_plan(
+        &self,
+        fighters: &[String; 2],
+        this: Option<(u64, &crate::model::history::FightDetails)>,
+    ) -> crate::seam::IntroPlan {
+        let card = self.vm.settings.intro;
+        let this = this.map(|(seed, details)| (fighters, seed, Some(details)));
+        crate::seam::IntroPlan {
+            together: card.together,
+            question: card.question,
+            records: card
+                .records
+                .then(|| [0, 1].map(|k| self.vm.history.tally(&fighters[k], this))),
+        }
     }
 
     /// The title card when there is one, else an empty preview.
@@ -267,6 +305,8 @@ impl AppState {
         d.fighters.swap(0, 1);
         d.handicap.swap(0, 1);
         d.bass = d.bass.map(|side| 1 - side);
+        // the requester picked a fighter, not a corner
+        d.request.pick = d.request.pick.map(|side| 1 - side);
         let now = self.vm.draft.fighters.clone();
         let before = [now[1].clone(), now[0].clone()];
         // both orders written apart: the other order is another kit config, not this one swapped

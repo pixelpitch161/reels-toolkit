@@ -142,7 +142,7 @@ impl EuphoniumLook {
     }
 
     /// Its landings from `span` seconds ago up to `t` (and the K.O.).
-    fn lands_within(&self, p: &PictureCtx, t: f64, span: f64) -> impl Iterator<Item = &Land> {
+    pub(super) fn lands_within(&self, p: &PictureCtx, t: f64, span: f64) -> impl Iterator<Item = &Land> {
         let i0 = self.lands.partition_point(|l| l.t < t - span);
         let i1 = self.lands.partition_point(|l| l.t <= t);
         let t_ko = p.t_ko;
@@ -218,7 +218,7 @@ impl EuphoniumLook {
                 fx.mk.add(
                     l.t,
                     Mark {
-                        size: 0.44,
+                        size: 0.44 * self.splash_of(l.salvo, &l.kind) / self.splash(&l.kind),
                         col: [44.0, 34.0, 30.0],
                         life: 2.5,
                         n: 1,
@@ -275,7 +275,10 @@ impl EuphoniumLook {
             .filter(|(sh, _)| !self.of_barrage(sh))
             .map(|(sh, s)| (sh.salvo, sh.j, sh.x1, sh.z1, *s, false));
         for g in groups(salvos, self.splash("mortar")) {
-            floor::target(ic, c, g.c[0], g.c[1], g.r, g.v, tint);
+            // (the second form's molten mark is drawn by `form2.rs`)
+            if !self.form2 {
+                floor::target(ic, c, g.c[0], g.c[1], g.r, g.v, tint);
+            }
         }
         for (sh, s) in flying.iter().filter(|(sh, _)| self.of_barrage(sh)) {
             // (its bright mark is drawn after the grade, over the dimmed ring)
@@ -283,6 +286,9 @@ impl EuphoniumLook {
         }
         // one brass boom for a salvo; every shell of NOT A TUBA booms by itself
         for g in self.booms(p, t) {
+            if self.form2 {
+                continue;
+            }
             let age = t - g.v;
             let r = g.r * (0.3 + 1.0 * bold::ease_out(age / 0.22));
             let gain = if g.hit { 1.3 } else { 0.7 };
@@ -302,7 +308,7 @@ impl EuphoniumLook {
         for l in self.lands_within(p, t, CRATER_S) {
             let age = t - l.t;
             let splash = self.splash(&l.kind);
-            if l.hit != 0 {
+            if l.hit != 0 && !self.form2 {
                 // the crater: a dark dent with a lit rim, gone in two beats
                 let left = 1.0 - age / CRATER_S;
                 floor::shade(ic, c, l.x, l.z, splash * 0.62, 0.6 * left);
@@ -310,9 +316,10 @@ impl EuphoniumLook {
             }
         }
         for (sh, s) in &flying {
-            let splash = self.splash(if self.of_barrage(sh) { "barrage" } else { "mortar" });
+            let splash = self.splash_of(sh.salvo, if self.of_barrage(sh) { "barrage" } else { "mortar" });
             floor::shade(ic, c, sh.x1, sh.z1, 0.12 + (splash * 0.85 - 0.12) * s, 0.3 + 0.45 * s);
         }
+        self.form2_canvas(p, ic, c);
     }
 
     pub(super) fn bold_over_ring(
@@ -444,6 +451,9 @@ impl EuphoniumLook {
         }
         // the booms: two stacked brass rings race out from a salvo's middle (from each shell of NOT A TUBA)...
         for g in self.booms(p, tt) {
+            if self.form2 {
+                continue;
+            }
             let age = tt - g.v;
             let reach = g.r * if g.hit { 1.15 } else { 0.8 };
             for (n, back) in [0.0, 0.2].into_iter().enumerate() {
@@ -457,6 +467,9 @@ impl EuphoniumLook {
         }
         // ...and a star and chips where each shell came down
         for l in self.lands_within(p, tt, BOOM_S) {
+            if self.form2 {
+                continue;
+            }
             let age = tt - l.t;
             let u = age / BOOM_S;
             let at = bold::at(cam, l.x, l.z, 0.12);
@@ -472,7 +485,7 @@ impl EuphoniumLook {
         }
         // the shells in the air
         for sh in &shells {
-            if !sh.ts.is_some_and(|ts| tt >= ts) {
+            if !sh.ts.is_some_and(|ts| tt >= ts) && !self.form2 {
                 self.shell(img, cam, sh, tt);
             }
         }
@@ -570,6 +583,7 @@ impl EuphoniumLook {
                 mirror(img, d, 1.0 - back / SWEEP_S, col);
             }
         }
+        self.form2_ink(p, img, f, drawn);
     }
 
     /// A salvo that lands on the enemy pops once, as big as all its shells together, not once a shell.
