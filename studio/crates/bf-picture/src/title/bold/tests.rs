@@ -400,7 +400,7 @@ fn the_blocks_and_the_bubble_are_on_the_card_and_in_the_glass() {
         !differs(&fa, &fb, 300, 180) && !differs(&fa, &fb, 60, 400),
         "no block before beat 2"
     );
-    // after beat 2 the blocks are up; after VS the bubble is gone
+    // after beat 2 the blocks are up; VS has landed on the bubble, which is still there beside it
     let t = 2.0 * g.beat + 0.4;
     let (fa, fb) = (frame(&a, t), frame(&b, t));
     assert!(
@@ -410,6 +410,14 @@ fn the_blocks_and_the_bubble_are_on_the_card_and_in_the_glass() {
     assert!(
         (24..176).any(|x| differs(&fa, &fb, x, 400)),
         "the right fighter's block"
+    );
+    assert!(
+        (40..110).any(|x| differs(&fa, &fb, x, 300)),
+        "the bubble's left end, beside VS"
+    );
+    assert!(
+        (150..210).any(|x| !differs(&fa, &fb, x, 300)),
+        "VS is on top of its middle"
     );
     // the glass that breaks carries them: just after the break the two frames still differ
     let t = g.t_doors.0 + 0.05;

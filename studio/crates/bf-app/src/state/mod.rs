@@ -720,10 +720,24 @@ impl AppState {
             Action::SetBackingHits(on) => self.set_backing_hits(on),
             Action::RerollMusic => self.reroll_music(),
             Action::SetPinned { side, keep } => self.set_pinned(side, keep),
-            // The request changes no fight and no sound, only words on the opening, so nothing is asked again.
-            Action::SetRequestBy(text) => self.vm.draft.request.by = text,
-            Action::SetRequestComment(text) => self.vm.draft.request.comment = text,
-            Action::SetRequestPick(side) => self.vm.draft.request.pick = side.filter(|side| *side < 2),
+            // The request changes no fight and no sound, only words on the opening: nothing is searched or
+            // balanced again. The preview card shows the requester's bubble, so the card is drawn again.
+            Action::SetRequestBy(text) if text != self.vm.draft.request.by => {
+                self.vm.draft.request.by = text;
+                self.redraw_card(&mut fx);
+            }
+            Action::SetRequestComment(text) if text != self.vm.draft.request.comment => {
+                self.vm.draft.request.comment = text;
+                self.redraw_card(&mut fx);
+            }
+            Action::SetRequestBy(_) | Action::SetRequestComment(_) => {}
+            Action::SetRequestPick(side) => {
+                let side = side.filter(|side| *side < 2);
+                if side != self.vm.draft.request.pick {
+                    self.vm.draft.request.pick = side;
+                    self.redraw_card(&mut fx);
+                }
+            }
             Action::SetRequestCount(count) => self.vm.draft.request.count = count.filter(|n| *n > 0),
             Action::SetCaptionTab(platform) => self.vm.caption_tab = platform,
             Action::SetCaption { platform, text } => self.set_caption(platform, text),

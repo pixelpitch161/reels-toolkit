@@ -98,11 +98,12 @@ fight file without the key is drawn and sounds exactly as before, frame for fram
 
 - **On the card:** with `"together"` both names slam in on beat 1, one block per fighter (team, wins and
   losses) slides in on beat 2, and VS lands on beat 3 (the sound follows, `bf-sound/src/score.rs`). A
-  requester's comment sits in a bubble between the names until VS knocks it away.
+  requester's comment sits in a bubble between the names; VS lands on top of it and it stays (Aedan, 2026-12-09).
 - **In the countdown:** with `"question"`, WHO WINS? and the two answers (the teams, or the names when both
   are in one section) stand above the ring, and a credit line changes on each count: who asked, who they
   picked or the second handle, how many more asked.
-- **In the fight:** the requester's handle is on a sign in the front row, and after the K.O. a plate under the
+- **In the fight:** a fan at the front of the crowd holds the requester's handle up on a sign, both arms raised
+  (they wear their pick's colour), and after the K.O. a plate under the
   winner's name says CALLED IT or NOT TODAY when they picked a winner. The end caption asks for the next
   match-up in the comments.
 - The fight file carries all of it: `opening = ["together", "question"]`, `requested_by`, `request_comment`,

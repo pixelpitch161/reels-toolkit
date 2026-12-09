@@ -6,7 +6,7 @@
 //!
 //! - On the card ([`card_extras`], inside the glass, so it breaks with it): with `together` both names slam on
 //!   beat 1, each fighter's block (team, record) slides in on beat 2 and VS lands on beat 3. A requester's comment
-//!   is a speech bubble in the middle of the card from beat 1 until VS knocks it away.
+//!   is a speech bubble in the middle of the card from beat 1; VS lands on top of it and it stays.
 //! - In the countdown ([`PictureCtx::opening_ui`]): WHO WINS?, the two answers, and a credit line that changes on
 //!   each count.
 //! - From FIGHT! the first requester's handle is on a sign in the crowd; at the K.O. the requester's pick is
@@ -306,8 +306,8 @@ pub fn block_at(k: usize, name_a_bottom: i32) -> (i32, i32) {
     }
 }
 
-/// The card's extras at `t` over the card `out` (before the camera's zoom): the two blocks from beat 2 and the
-/// requester's bubble from beat 1 until VS lands. `g` is the card's own timeline (with `together` its `title`
+/// The card's extras at `t` over the card `out` (before the camera's zoom): the two blocks from beat 2 (the
+/// requester's bubble is under the words: [`card_bubble`]). `g` is the card's own timeline (with `together` its `title`
 /// times are the left name, VS on beat 3, the right name a tenth after the left). Nothing without `together`.
 pub(crate) fn card_extras(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64, seed: u64, name_a_bottom: i32) {
     if !fx.together() {
@@ -359,26 +359,20 @@ pub(crate) fn card_extras(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64, seed
             col,
         );
     }
+}
+
+/// The requester's bubble at `t` on a door's picture `out`, under the card's words: it drops in between the names
+/// just after beat 1 and stays for the rest of the card, so VS lands on top of it and covers its middle.
+/// Nothing without `together` or without a requester.
+pub(crate) fn card_bubble(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64) {
+    if !fx.together() {
+        return;
+    }
     let Some(handle) = fx.handle() else {
         return;
     };
-    let (t_in, t_out) = (g.title[0] + 0.14, g.title[1]);
+    let t_in = g.title[0] + 0.14;
     let c = (180, 300);
-    if t >= t_out {
-        // VS has landed on it: what is left of the bubble flies off as paper sparks
-        crate::title::bold::burst(
-            out,
-            seed ^ 0xB0BB,
-            t - t_out,
-            (f64::from(c.0), f64::from(c.1)),
-            16,
-            170.0,
-            260.0,
-            0.35,
-            CREAM,
-        );
-        return;
-    }
     if t < t_in {
         return;
     }
@@ -444,6 +438,11 @@ pub(crate) fn card_extras(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64, seed
 /// Where the sign's holder should be on the screen when the fight starts: in the crowd above the ring's upper
 /// left ropes, under the left fighter's move banner.
 const SIGN_SPOT: (f64, f64) = (62.0, 212.0);
+/// Where the fan's head is on the screen as the fight starts: low enough that the board above it is under the
+/// left move banner, high enough that the fan stands clear of the ropes.
+const SIGN_HEAD_Y: f64 = 166.0;
+/// The widest handle on the K.O. answer plate: the plate stays clear of the fan, whose body ends at x 89 at most.
+const ANSWER_W: i32 = 164;
 
 impl PictureCtx {
     /// Which person of the crowd holds the sign: one of the two front rows, the nearest on the screen to
@@ -483,13 +482,18 @@ impl PictureCtx {
             && self.t_ko + 1.7 <= t
             && t < self.t_ko + 3.55
         {
-            let (line, s) = fit(&line, LINE_W, &[2, 1]);
-            let (w, h) = (width(&line, s) + 16, 7 * s as i32 + 8);
+            // two lines, the word then the handle, narrow enough to stand beside the fan with the sign
+            let (word, handle) = line.split_once(", ").unwrap_or((&line, ""));
+            let word = format!("{word},");
+            let (handle, s) = fit(handle, ANSWER_W, &[2, 1]);
+            let row = 7 * s as i32;
+            let (w, h) = (width(&word, 2).max(width(&handle, s)) + 16, 14 + 5 + row + 8);
             // it comes up from four pixels lower
             let rise = if t < self.t_ko + 1.7 + 2.0 / 30.0 { 4 } else { 0 };
             let (x0, y0) = (180 - w / 2, 158 + rise);
             plate(img, x0, y0, x0 + w, y0 + h, if won { GOLD } else { PALE }, 1.0);
-            text(img, &line, s, x0 + 8, y0 + 4, INK, 1.0);
+            text(img, &word, 2, 180 - width(&word, 2) / 2, y0 + 4, INK, 1.0);
+            text(img, &handle, s, 180 - width(&handle, s) / 2, y0 + 4 + 14 + 5, INK, 1.0);
             log.note(x0 - 1, y0 - 1, x0 + w + 2, y0 + h + 3, Kind::Label, &line);
         }
     }
@@ -549,31 +553,70 @@ impl PictureCtx {
         log.note(x0 - 11, y - 1, x0 + w + 10, y + h + 3, Kind::Label, &line);
     }
 
-    /// The first requester's handle on a sign held up in the crowd.
+    /// The first requester's handle on a sign a fan holds up at the front of the crowd: the fan (head, body, both
+    /// arms raised, a hand on each side of the board's lower edge) and the board above their head. They wear their
+    /// pick's colour. The two stand where the seat [`PictureCtx::opening_seat`] chose is, moved to where the board
+    /// is clear of the move banners and the winner's caption, and follow the camera with the crowd around them.
     fn opening_sign(&self, fx: &OpeningFx, img: &mut Rgb8, log: &mut DrawLog, t: f64) {
         let (Some(seat), Some(handle)) = (self.sign_seat, fx.handle()) else {
             return;
         };
         let g = &self.show.grid;
         let q = &self.scene.crowd[seat];
-        let cam = self.camera(t);
-        let (hx, hy) = cam.wp(&[[q.p[0], q.p[1] + 0.55 * q.ht, q.p[2]]])[0];
-        // it hops with the crowd, a pixel on the beat
-        let ph = bf_core::py::fmod_py(t, g.beat);
-        let hop = if ph < 0.12 { 1 } else { 0 };
+        let head = [[q.p[0], q.p[1] + 0.55 * q.ht, q.p[2]]];
+        let (hx, hy) = self.camera(t).wp(&head)[0];
+        let (sx, sy) = self.camera(g.t_fight).wp(&head)[0];
         // short enough to stay clear of the winner's caption beside it
         let (name, _) = fit(handle, 100, &[1]);
         let (w, h) = (width(&name, 1) + 10, 13);
-        let cx = (hx.round() as i32).clamp(SAFE.0 + w / 2 + 2, W as i32 / 2 - w / 2);
-        let y1 = ((hy.round() as i32) - 12 - hop).max(SAFE.1 + h + 46);
+        // where the fan's head is as the fight starts, and from there with the camera
+        let home = (f64::from((SAFE.0 + 2 + w / 2).max(60)), SIGN_HEAD_Y);
+        // everyone hops on the beat, a pixel; the fan too, and the board with them
+        let ph = bf_core::py::fmod_py(t, g.beat);
+        let hop = if ph < 0.12 { 1 } else { 0 };
+        let cx = ((home.0 + hx - sx).round() as i32).clamp(SAFE.0 + w / 2 + 2, W as i32 / 2 - w / 2);
+        let fy = ((home.1 + hy - sy).round() as i32).max(SAFE.1 + h + 46 + 11) - hop;
+        // the board: its lower edge two pixels above the fan's raised hands
+        let y1 = fy - 11;
         let (x0, y0) = (cx - w / 2, y1 - h);
-        // the pole down to the holder, then the board
-        rect(img, cx - 1, y1, cx + 1, y1 + 12, [70.0, 56.0, 44.0], 1.0);
+        let shirt = match fx.pick {
+            Some(k) => fx.col[k].map(|v| v * 0.78),
+            None => [226.0, 170.0, 84.0],
+        };
+        let (skin, dark) = ([236.0, 190.0, 150.0], deep(shirt));
+        // the fan, back to front: body, arms up to the board, head, hands on the board
+        rect(img, cx - 8, fy + 5, cx + 8, fy + 17, INK, 1.0);
+        rect(img, cx - 7, fy + 6, cx + 7, fy + 17, shirt, 1.0);
+        rect(img, cx - 7, fy + 14, cx + 7, fy + 17, dark, 1.0);
+        for sgn in [-1, 1] {
+            // from the shoulder out and up to the hand under the board, two pixels thick with an ink edge
+            let at = |i: i32| (cx + sgn * (8 + i / 4) - 1, fy + 7 - i);
+            for i in 0..=14 {
+                let (ax, ay) = at(i);
+                rect(img, ax - 1, ay - 1, ax + 3, ay + 2, INK, 1.0);
+            }
+            for i in 0..=14 {
+                let (ax, ay) = at(i);
+                rect(img, ax, ay, ax + 2, ay + 1, shirt, 1.0);
+            }
+        }
+        px::disc(img, (f64::from(cx), f64::from(fy)), 5.6, INK, 1.0);
+        px::disc(img, (f64::from(cx), f64::from(fy)), 4.6, skin, 1.0);
+        // hair from behind: the fan faces the ring
+        rect(img, cx - 4, fy - 4, cx + 4, fy - 1, [74.0, 52.0, 40.0], 1.0);
+        rect(img, cx - 3, fy - 5, cx + 3, fy - 4, [74.0, 52.0, 40.0], 1.0);
+        // the board
         rect(img, x0 + 1, y0 + 2, x0 + w + 2, y1 + 2, INK, 0.45);
         rect(img, x0 - 1, y0 - 1, x0 + w + 1, y1 + 1, INK, 1.0);
         rect(img, x0, y0, x0 + w, y1, CREAM, 1.0);
         rect(img, x0, y1 - 2, x0 + w, y1, [214.0, 204.0, 186.0], 1.0);
         text(img, &name, 1, x0 + 5, y0 + 3, INK, 1.0);
+        // a hand over the board's lower edge on each side
+        for sgn in [-1, 1] {
+            let hx = cx + sgn * 11;
+            rect(img, hx - 2, y1 - 3, hx + 2, y1 + 2, INK, 1.0);
+            rect(img, hx - 1, y1 - 2, hx + 1, y1 + 1, skin, 1.0);
+        }
         log.note(x0 - 1, y0 - 1, x0 + w + 2, y1 + 2, Kind::Label, &name);
     }
 }
