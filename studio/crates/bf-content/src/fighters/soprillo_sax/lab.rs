@@ -58,6 +58,20 @@ fn world_ring(cam: &Cam, x: f64, z: f64, y: f64, r: f64) -> Vec<(f64, f64)> {
     world_arc(cam, x, z, y, r, 0.0, TAU, 40)
 }
 
+/// SMALL WORLD's half-size `age` seconds after its `world` event (closing, held, opening), if the ropes are in.
+fn world_a(e: &Event, age: f64) -> Option<f64> {
+    let (close, hold, open, small, full) = (e.f(3), e.f(4), e.f(5), e.f(6), e.f(7));
+    if age < 0.0 || age > close + hold + open {
+        None
+    } else if age < close {
+        Some(full + (small - full) * age / close)
+    } else if age < close + hold {
+        Some(small)
+    } else {
+        Some(small + (full - small) * (age - close - hold) / open)
+    }
+}
+
 /// Where a lane from `p0` along `u` leaves the ring.
 fn to_rope(p0: [f64; 2], u: [f64; 2]) -> [f64; 2] {
     let mut far = 4.0 * A;
@@ -115,6 +129,37 @@ impl SoprilloSaxLook {
                     }
                     "shrink_end" if age < 0.25 => {
                         st.scale *= 1.0 + 0.18 * dmath::sin(PI * age / 0.25);
+                    }
+                    "float" => {
+                        // in the bubble: off the floor, bobbing
+                        let over = recent(p, k, t, age).any(|o| o.kind == "pop" && o.t > e.t);
+                        if !over && age < e.f(3) + 0.05 {
+                            let u = bold::ease_out((age / 0.3).min(1.0));
+                            st.lift += u * (0.5 + 0.07 * dmath::sin(t * 4.0));
+                            st.air_bias = 1.0;
+                            st.scale *= 1.0 + 0.08 * u;
+                        }
+                    }
+                    "toy_wind" if age < e.f(5) => {
+                        st.sx = Some(1.0 + 0.06 * dmath::sin(t * 40.0));
+                    }
+                    "toy" => {
+                        // a wound-up toy waddles
+                        let over = recent(p, k, t, age).any(|o| o.kind == "toy_end" && o.t > e.t);
+                        if !over && age < e.f(3) {
+                            let w = dmath::sin(t * TAU / (0.5 * p.show.grid.beat));
+                            st.sx = Some(1.0 + 0.07 * w);
+                            st.sy = Some(1.0 - 0.07 * w);
+                        }
+                    }
+                    "repeat" if age < e.f(3) => {
+                        st.sx = Some(0.86);
+                        st.sy = Some(1.1);
+                    }
+                    "marks_pop" if age < 0.25 => {
+                        let q = dmath::sin(PI * age / 0.25);
+                        st.sx = Some(1.0 + 0.3 * q);
+                        st.sy = Some(1.0 - 0.25 * q);
                     }
                     "ring_snap" if e.i(6) == 1 && age < 0.3 => {
                         let q = dmath::sin(PI * age / 0.3);
@@ -341,6 +386,33 @@ impl SoprilloSaxLook {
                         1.3,
                     );
                 }
+                "world" => {
+                    // the floor outside the ropes goes dark
+                    if let Some(a_now) = world_a(e, age)
+                        && a_now < A - 1e-3
+                    {
+                        let (h, m) = ((A - a_now) / 2.0, (A + a_now) / 2.0);
+                        for side in [-1.0, 1.0] {
+                            floor::lane(ic, c, [side * m, -A], [side * m, A], h, DARKEN, 0.9);
+                            floor::lane(ic, c, [-a_now, side * m], [a_now, side * m], h, DARKEN, 0.9);
+                        }
+                    }
+                }
+                "toy_bonk" | "world_zap" | "world_squeeze" if age < 0.3 => {
+                    let u = age / 0.3;
+                    floor::band(
+                        ic,
+                        c,
+                        Family::Strings,
+                        e.f(3),
+                        e.f(4),
+                        0.2 + 0.8 * u,
+                        1.0 - u,
+                        c.t,
+                        WARM,
+                        1.4,
+                    );
+                }
                 "waltz_slam" if age < 0.45 => {
                     let u = age / 0.45;
                     floor::band(
@@ -417,6 +489,17 @@ impl SoprilloSaxLook {
         let mut sling_aim: Option<([f64; 2], f64)> = None;
         let mut stone: Option<([f64; 2], f64, f64)> = None;
         let mut family: Option<&Event> = None;
+        // round 2
+        let mut world: Option<&Event> = None;
+        let mut key: Option<(f64, f64, bool)> = None;
+        let mut bub: Option<([f64; 2], [f64; 2], f64, f64)> = None;
+        let mut bub_born = 0.0;
+        let mut float: Option<(f64, f64)> = None;
+        let mut warn: Option<(f64, f64)> = None;
+        let mut tape: Option<&Event> = None;
+        let mut fast = false;
+        let mut wires: Vec<([f64; 2], [f64; 2], f64, f64)> = Vec::new();
+        let mut marks = 0i64;
 
         for e in recent(p, k, t, BACK) {
             let age = t - e.t;
@@ -699,6 +782,9 @@ impl SoprilloSaxLook {
                 // ---- 33 CENTIMETRES
                 "tiny" => {
                     tiny = Some((e.t, e.f(3)));
+                    fast = e.i(7) >= 4;
+                    marks = 0;
+                    wires.clear();
                     zips.clear();
                     zips.push(([e.f(5), e.f(6)], e.t));
                     if age < 0.3
@@ -730,6 +816,152 @@ impl SoprilloSaxLook {
                     {
                         px::ink_ring(img, d.s, d.rp * (0.4 + 3.0 * age), 3.0, CANARY, 1.0 - age / 0.3);
                     }
+                }
+                // ---- the fast speck's tripwires and tally
+                "wire" => wires.push(([e.f(3), e.f(4)], [e.f(5), e.f(6)], e.t, e.f(7))),
+                "wire_hit" => {
+                    let q = [e.f(3), e.f(4)];
+                    // the wire that went off is the one the point lies on
+                    let on = |w: &([f64; 2], [f64; 2], f64, f64)| {
+                        let (ax, ay, bx, by) = (w.0[0], w.0[1], w.1[0], w.1[1]);
+                        let (vx, vy) = (bx - ax, by - ay);
+                        let n2 = (vx * vx + vy * vy).max(1e-9);
+                        let u = (((q[0] - ax) * vx + (q[1] - ay) * vy) / n2).clamp(0.0, 1.0);
+                        dmath::hypot(ax + u * vx - q[0], ay + u * vy - q[1]) < 0.03
+                    };
+                    if let Some(i) = wires.iter().position(on) {
+                        wires.remove(i);
+                    }
+                    if age < 0.22 {
+                        let at = bold::at(cam, q[0], q[1], 0.3);
+                        px::ink_star(
+                            img,
+                            at,
+                            8.0 + 36.0 * age / 0.22,
+                            4.0,
+                            6,
+                            e.t * 7.0,
+                            CANARY,
+                            1.0 - age / 0.22,
+                        );
+                    }
+                }
+                "mark" => marks = e.i(3),
+                "marks_pop" => {
+                    marks = 0;
+                    if age < 0.45 {
+                        let (u, n) = (age / 0.45, e.i(5).min(16) as f64);
+                        let at = bold::at(cam, e.f(3), e.f(4), 0.5);
+                        px::ink_star(
+                            img,
+                            at,
+                            30.0 + (90.0 + 8.0 * n) * u,
+                            14.0,
+                            12,
+                            e.t * 3.0,
+                            bold::WHITE,
+                            1.0 - u,
+                        );
+                        px::ink_star(img, at, 16.0 + (50.0 + 4.0 * n) * u, 7.0, 8, e.t * 5.0, CANARY, 1.0 - u);
+                        px::ink_ring(img, at, 20.0 + 160.0 * u, 5.0 * (1.0 - u), CANARY, 1.0 - u);
+                        px::chips(
+                            img,
+                            at,
+                            age,
+                            0.45,
+                            10 + e.i(5).min(16) as u64,
+                            120.0,
+                            seed_of(e),
+                            CANARY,
+                        );
+                    }
+                }
+                // ---- SMALL WORLD
+                "world" => world = Some(e),
+                "world_end" => world = None,
+                "world_squeeze" if age < 0.3 => {
+                    let u = age / 0.3;
+                    let at = bold::at(cam, e.f(3), e.f(4), 0.4);
+                    px::ink_star(img, at, 20.0 + 90.0 * u, 10.0, 10, e.t * 3.0, bold::WHITE, 1.0 - u);
+                    px::chips(img, at, age, 0.3, 10, 70.0, seed_of(e), CANARY);
+                }
+                "world_zap" if age < 0.22 => {
+                    let u = age / 0.22;
+                    let at = bold::at(cam, e.f(3), e.f(4), 0.4);
+                    px::ink_star(img, at, 10.0 + 44.0 * u, 5.0, 7, e.t * 7.0, CANARY, 1.0 - u);
+                    px::chips(img, at, age, 0.22, 5, 40.0, seed_of(e), bold::WHITE);
+                }
+                // ---- WIND-UP TOY
+                "toy_wind" => key = Some((e.t, e.f(5), true)),
+                "toy" => key = Some((e.t, e.f(3), false)),
+                "toy_end" | "toy_miss" => key = None,
+                "toy_bonk" if age < 0.3 => {
+                    let u = age / 0.3;
+                    let at = bold::at(cam, e.f(3), e.f(4), 0.4);
+                    px::ink_star(img, at, 14.0 + 60.0 * u, 7.0, 8, e.t * 5.0, bold::WHITE, 1.0 - u);
+                    px::chips(img, at, age, 0.3, 7, 60.0, seed_of(e), GOLD);
+                }
+                // ---- HELIUM
+                "fx_bubble" => {
+                    if age < e.f(3)
+                        && let Some(d) = me
+                    {
+                        // the bubble swells at its bell
+                        let u = age / e.f(3);
+                        let q = (
+                            d.s.0 + d.rp * 1.15 * dmath::cos(th),
+                            d.s.1 - d.rp * 1.15 * dmath::sin(th) * 0.5,
+                        );
+                        px::ink_ring(img, q, 3.0 + 0.45 * ppu * u, 2.0, bold::WHITE, 0.9);
+                    }
+                }
+                "bubble" => {
+                    bub = Some(([e.f(3), e.f(4)], [e.f(3), e.f(4)], e.t, e.t));
+                    bub_born = e.t;
+                }
+                "fx_bub_pt" => {
+                    if let Some(b) = &mut bub {
+                        *b = (b.1, [e.f(3), e.f(4)], b.3, e.t);
+                    }
+                }
+                "bubble_miss" => {
+                    bub = None;
+                    if age < 0.25 {
+                        let at = bold::at(cam, e.f(3), e.f(4), 0.5);
+                        px::chips(img, at, age, 0.25, 8, 45.0, seed_of(e), bold::WHITE);
+                    }
+                }
+                "float" => {
+                    bub = None;
+                    float = Some((e.t, e.f(3)));
+                }
+                "pop" => {
+                    float = None;
+                    if age < 0.35 {
+                        let u = age / 0.35;
+                        let at = bold::at(cam, e.f(3), e.f(4), 0.6);
+                        px::ink_star(img, at, 24.0 + 90.0 * u, 12.0, 11, e.t * 3.0, bold::WHITE, 1.0 - u);
+                        px::chips(img, at, age, 0.35, 14, 100.0, seed_of(e), bold::WHITE);
+                    }
+                }
+                // ---- ON REPEAT
+                "fx_repeat" => warn = Some((e.t, e.f(3))),
+                "repeat" => {
+                    warn = None;
+                    tape = Some(e);
+                }
+                "repeat_end" => {
+                    tape = None;
+                    if age < 0.35 {
+                        let u = age / 0.35;
+                        let at = bold::at(cam, e.f(3), e.f(4), 0.5);
+                        px::ink_star(img, at, 22.0 + 90.0 * u, 11.0, 10, e.t * 3.0, bold::WHITE, 1.0 - u);
+                        px::chips(img, at, age, 0.35, 10, 80.0, seed_of(e), CANARY);
+                    }
+                }
+                "repeat_break" => {
+                    warn = None;
+                    tape = None;
                 }
                 // ---- WALTZING
                 "waltz" => waltz = Some((e.t, e.f(3))),
@@ -998,18 +1230,244 @@ impl SoprilloSaxLook {
             }
         }
 
+        // ---- SMALL WORLD: the ropes, where they are now
+        if let Some(e) = world
+            && let Some(a) = world_a(e, t - e.t)
+            && a < A - 1e-3
+        {
+            let closing = t - e.t < e.f(3);
+            for y in [0.22, 0.5] {
+                let c: Vec<(f64, f64)> = [(-a, -a), (a, -a), (a, a), (-a, a), (-a, -a)]
+                    .iter()
+                    .map(|q| bold::at(cam, q.0, q.1, y))
+                    .collect();
+                px::ink_polyline(img, &c, if closing { 4.0 } else { 3.0 }, CANARY, 1.0);
+            }
+            for q in [(-a, -a), (a, -a), (a, a), (-a, a)] {
+                let (lo, hi) = (bold::at(cam, q.0, q.1, 0.0), bold::at(cam, q.0, q.1, 0.62));
+                px::ink_line(img, lo, hi, 5.0, bold::WHITE, 1.0);
+                px::ink_disc(img, hi, 4.0, CANARY, 1.0);
+            }
+            if closing {
+                // the ropes on the move: ticks that run in from the old ropes
+                let u = (t - e.t) / e.f(3);
+                for side in [-1.0, 1.0] {
+                    for i in 0..3 {
+                        let z = (f64::from(i) - 1.0) * a * 0.6;
+                        let out = a + (A - a) * 0.5;
+                        px::ink_arrow(
+                            img,
+                            bold::at(cam, side * out, z, 0.3),
+                            bold::at(cam, side * (a + 0.08), z, 0.3),
+                            3.0,
+                            8.0,
+                            CANARY,
+                            0.5 + 0.5 * u,
+                        );
+                        px::ink_arrow(
+                            img,
+                            bold::at(cam, z, side * out, 0.3),
+                            bold::at(cam, z, side * (a + 0.08), 0.3),
+                            3.0,
+                            8.0,
+                            CANARY,
+                            0.5 + 0.5 * u,
+                        );
+                    }
+                }
+            }
+        }
+
+        // ---- WIND-UP TOY: the key in the enemy's back, turning
+        if let Some((t0, secs, winding)) = key
+            && t - t0 < secs + 0.05
+            && let Some(o) = foe
+        {
+            let age = t - t0;
+            // it turns fast while it is wound, then with the march, slower as it runs down
+            let left = 1.0 - age / secs;
+            let spin = if winding {
+                age * 26.0
+            } else {
+                -(secs * 9.0) * (1.0 - left * left)
+            };
+            let root = (o.s.0, o.s.1 - o.rp * 0.9);
+            let top = (o.s.0, o.s.1 - o.rp * 1.75);
+            px::ink_line(img, root, top, 6.0, GOLD, 1.0);
+            let w = o.rp * 0.6 * dmath::cos(spin);
+            for sg in [-1.0, 1.0] {
+                let wing = (top.0 + sg * w, top.1 - 2.0);
+                px::ink_line(img, top, wing, 5.0, GOLD, 1.0);
+                px::ink_ring(
+                    img,
+                    wing,
+                    (o.rp * 0.3 * dmath::cos(spin).abs()).max(3.0),
+                    4.0,
+                    GOLD,
+                    1.0,
+                );
+            }
+            if !winding {
+                px::arc(
+                    img,
+                    o.s,
+                    o.rp + 9.0,
+                    3.0,
+                    -PI / 2.0,
+                    -PI / 2.0 + TAU * left,
+                    bold::WHITE,
+                    1.0,
+                );
+                if (age / (0.5 * beat)).fract() < 0.5 {
+                    px::note(
+                        img,
+                        (
+                            o.s.0 + o.rp * 1.2,
+                            o.s.1 - o.rp * 1.2 - 14.0 * (age / (0.5 * beat)).fract(),
+                        ),
+                        GOLD,
+                        1.0,
+                    );
+                }
+            }
+        }
+
+        // ---- HELIUM: the bubble on its way, and the enemy inside it
+        if let Some((p0, p1, t_a, t_b)) = bub {
+            // it drifts on from its last two drawn points
+            let dtp = (t_b - t_a).max(1e-3);
+            let u = ((t - t_b) / dtp).clamp(0.0, 1.5);
+            let at = bold::at(cam, p1[0] + (p1[0] - p0[0]) * u, p1[1] + (p1[1] - p0[1]) * u, 0.55);
+            // it swells for its first beat
+            let grown = 0.45 + 0.55 * ((t - bub_born) / beat).clamp(0.0, 1.0);
+            let r = 0.5 * ppu * grown * (1.0 + 0.05 * dmath::sin(t * 9.0));
+            px::disc(img, at, r, bold::WHITE, 0.16);
+            px::ink_ring(img, at, r, 2.5, bold::WHITE, 0.95);
+            px::arc(img, at, r * 0.72, 3.0, -2.4, -1.5, bold::WHITE, 0.95);
+        }
+        if let Some((t0, secs)) = float
+            && t - t0 < secs + 0.05
+            && let Some(o) = foe
+        {
+            let age = t - t0;
+            let r = o.rp * 1.22;
+            px::disc(img, o.s, r, bold::WHITE, 0.14);
+            px::ink_ring(img, o.s, r, 3.0, bold::WHITE, 0.95);
+            px::arc(img, o.s, r * 0.76, 4.0, -2.4, -1.5, bold::WHITE, 0.95);
+            // its string hangs down and sways
+            let string: Vec<(f64, f64)> = (0..=6)
+                .map(|i| {
+                    let v = f64::from(i) / 6.0;
+                    (
+                        o.s.0 + 5.0 * dmath::sin(t * 4.0 + v * 4.0) * v,
+                        o.s.1 + r + v * o.rp * 0.9,
+                    )
+                })
+                .collect();
+            px::ink_polyline(img, &string, 2.0, bold::WHITE, 0.95);
+            let left = 1.0 - age / secs;
+            px::arc(img, o.s, r + 9.0, 3.0, -PI / 2.0, -PI / 2.0 + TAU * left, CANARY, 1.0);
+        }
+
+        // ---- ON REPEAT: the tape symbol over the enemy, and the way back
+        let rewind = |img: &mut Pic, c: (f64, f64), sz: f64, a: f64| {
+            for dx in [0.0, sz * 1.1] {
+                let x = c.0 - sz * 1.05 + dx;
+                px::ink_poly(
+                    img,
+                    &[(x, c.1), (x + sz, c.1 - sz * 0.8), (x + sz, c.1 + sz * 0.8)],
+                    CANARY,
+                    a,
+                );
+            }
+        };
+        if let Some((t0, secs)) = warn
+            && t - t0 < secs + 0.3
+            && let Some(o) = foe
+        {
+            let age = t - t0;
+            let u = (age / secs).min(1.0);
+            px::ink_ring(img, o.s, o.rp * (1.9 - 0.7 * u), 3.0, CANARY, 0.6 + 0.4 * u);
+            if (age * 8.0).fract() < 0.6 {
+                rewind(img, (o.s.0, o.s.1 - o.rp * 1.6), 9.0, 1.0);
+            }
+        }
+        if let Some(e) = tape
+            && t - e.t < e.f(3) + 0.05
+        {
+            let age = t - e.t;
+            let n = (e.fields.len() - 4) / 2;
+            let u = (age / e.f(3)).min(1.0);
+            // the way back, as dots: the ones behind it are gone
+            let pts: Vec<(f64, f64)> = (0..n)
+                .map(|i| bold::at(cam, e.f(4 + 2 * i), e.f(5 + 2 * i), 0.1))
+                .collect();
+            let done = (u * (n.max(1) - 1) as f64) as usize;
+            if pts.len() > done + 1 {
+                px::ink_polyline(img, &pts[done..], 2.0, bold::WHITE, 0.8);
+            }
+            for (i, q) in pts.iter().enumerate().skip(done) {
+                px::ink_disc(img, *q, if i + 1 == n { 6.0 } else { 3.0 }, CANARY, 1.0);
+            }
+            if let Some(o) = foe {
+                rewind(img, (o.s.0, o.s.1 - o.rp * 1.6), 11.0, 1.0);
+                // the picture tears a little, like a tape wound back
+                for i in 0..3 {
+                    let y = o.s.1 - o.rp + 2.0 * o.rp * ((t * 7.0 + f64::from(i) * 0.37).fract());
+                    px::line(
+                        img,
+                        (o.s.0 - o.rp * 1.3, y),
+                        (o.s.0 + o.rp * 1.3, y),
+                        2.0,
+                        bold::WHITE,
+                        0.7,
+                    );
+                }
+            }
+        }
+
+        // ---- the fast speck's tripwires and its tally round the enemy
+        for w in &wires {
+            let age = t - w.2;
+            if age < w.3 {
+                let (a, b) = (bold::at(cam, w.0[0], w.0[1], 0.06), bold::at(cam, w.1[0], w.1[1], 0.06));
+                let armed = age > 0.3 * beat;
+                let fade = ((w.3 - age) / 0.25).min(1.0);
+                if armed {
+                    px::ink_line(img, a, b, 2.5, CANARY, fade);
+                } else {
+                    px::line(img, a, b, 2.5, CANARY, 0.45);
+                }
+            }
+        }
+        if marks > 0
+            && let Some(o) = foe
+        {
+            for i in 0..marks.min(24) {
+                let a = -PI / 2.0 + TAU * i as f64 / 16.0;
+                let far = o.rp + 10.0 + if i >= 16 { 9.0 } else { 0.0 };
+                let q = (o.s.0 + far * dmath::cos(a), o.s.1 + far * dmath::sin(a));
+                px::ink_disc(img, q, 3.5, CANARY, 1.0);
+            }
+        }
+
         // ---- 33 CENTIMETRES: the speck's trail from bounce to bounce, and its clock
         if let Some((t0, secs)) = tiny {
             let age = t - t0;
             if age < secs + 0.05 {
                 let mut line: Vec<(f64, f64)> = zips
                     .iter()
-                    .filter(|z| t - z.1 < 0.45)
+                    .filter(|z| t - z.1 < if fast { 0.3 } else { 0.45 })
                     .map(|z| bold::at(cam, z.0[0], z.0[1], 0.45))
                     .collect();
                 if let Some(d) = me {
                     line.push(d.s);
-                    if line.len() > 1 {
+                    if line.len() > 1 && fast {
+                        // at this speed it is a streak of light
+                        px::polyline(img, &line, 13.0, CANARY, 0.45);
+                        px::polyline(img, &line, 6.0, CANARY, 0.9);
+                        px::polyline(img, &line, 2.5, bold::WHITE, 1.0);
+                    } else if line.len() > 1 {
                         px::polyline(img, &line, 7.0, CANARY, 0.55);
                         px::polyline(img, &line, 2.5, bold::WHITE, 0.95);
                     }

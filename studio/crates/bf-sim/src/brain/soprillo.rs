@@ -17,6 +17,12 @@
 //!   head), `QV2` THE WHOLE FAMILY (six saxes sweep the ring lane by lane). **Low HP**: `QL1` 33 CENTIMETRES
 //!   (default; a speck that zips through the enemy), `QL2` WALTZING (it waltzes the enemy into four ropes), `QL3`
 //!   DAVID AND GOLIATH (up to three sling stones).
+//! - **Round 2** (Dec 9): second specials `QV3` SMALL WORLD (the ropes close in to a ring its own size),
+//!   `QV4` WIND-UP TOY (it winds the enemy up and the enemy marches into the ropes), `QV5` HELIUM (a bubble lifts
+//!   the enemy off its feet and every hit bats it about), `QV6` ON REPEAT (the enemy is rewound along its own last
+//!   four beats). The low move, many times faster: `QL4` with tripwires (every leg stays on the floor), `QL5`
+//!   with a tally (every pass is a mark, and all of them go off at the end), `QL6` batting (every pass knocks the
+//!   enemy the way it flew).
 //!
 //! Events (all its own; the picture's and the sound's try-out files read them): `fx_size` (scale, seconds),
 //! `latch` (x, y, seconds), `unlatch` (x, y, why: 0 it let go, 1 scraped off, 2 knocked off), `worm_miss`,
@@ -29,8 +35,15 @@
 //! `fam_fire` (lane, order, 1 when it hit), `tiny` (seconds, scale, x, y), `fx_zip` (x, y, dx, dy), `tiny_end` (x, y),
 //! `waltz_go`, `waltz` (bar seconds, bars), `waltz_slam` (x, y, which), `waltz_end` (x, y), `waltz_miss`, `sling`
 //! (which, whirl seconds), `sling_lock` (x, y, aim), `sling_shot` (x, y, aim), `sling_hit` (x, y, 1 when it hit),
-//! `fx_dart` (x0, y0, x1, y1). Hits: `worm`, `kick`, `scrape` (the enemy's, on it), `rocket`, `ring`, `spring`,
-//! `jab`, `nip`, `shrink`, `blast`, `stomp`, `family`, `zip`, `waltz`, `sling`.
+//! `fx_dart` (x0, y0, x1, y1). Round 2: `world` (seconds closing, held, opening, small half-size, full half-size),
+//! `world_squeeze` (x, y), `world_zap` (x, y), `world_end`, `toy_go`, `toy_wind` (x, y, seconds), `toy` (seconds,
+//! dx, dy), `toy_bonk` (x, y, which), `toy_end`, `toy_miss`, `fx_bubble` (seconds), `bubble` (x, y, seconds),
+//! `fx_bub_pt` (x, y), `bubble_miss` (x, y), `float` (seconds, x, y), `pop` (x, y), `fx_repeat` (seconds),
+//! `repeat` (seconds, then the path's points x, y from now back), `repeat_end` (x, y, how far), `repeat_break`,
+//! `tiny` gains a fifth value (the variant: 0 the first, 4, 5, 6), `wire` (x0, y0, x1, y1, seconds), `wire_hit`
+//! (x, y), `mark` (how many), `marks_pop` (x, y, how many). Hits: `worm`, `kick`, `scrape` (the enemy's, on it), `rocket`, `ring`, `spring`,
+//! `jab`, `nip`, `shrink`, `blast`, `stomp`, `family`, `zip`, `waltz`, `sling`, `squeeze`, `wire`, `bonk`, `pop`,
+//! `repeat`, `tally`.
 
 use bf_core::dmath;
 use bf_core::event::Value;
@@ -179,6 +192,107 @@ const DMG_SLING: f64 = 24.0;
 const SLING_KNOCK: f64 = 1.6;
 const SLING_STUN: f64 = 1.0;
 
+// ---- round 2
+/// SMALL WORLD: the ring's half-size while it lasts, the beats the ropes take to close, stay and open, what the
+/// closing ropes do to an enemy they push, what a touch of them costs it after and the beats between two touches.
+const WORLD_A: f64 = 1.85;
+const WORLD_CLOSE: f64 = 1.0;
+const WORLD_BEATS: f64 = 8.0;
+const WORLD_OPEN: f64 = 0.3;
+const DMG_SQUEEZE: f64 = 6.0;
+const DMG_WIRE: f64 = 2.5;
+const WORLD_GAP: f64 = 0.75;
+/// WIND-UP TOY: the beats its dart tries, the beats of winding, the beats and pace of the march, a bonk on a rope
+/// and the beats between two.
+const TOY_TRY: f64 = 2.5;
+const TOY_WIND: f64 = 0.75;
+const TOY_BEATS: f64 = 8.0;
+const TOY_PACE: f64 = 1.7;
+const DMG_BONK: f64 = 4.0;
+const TOY_GAP: f64 = 0.3;
+/// HELIUM: the beats it blows, the bubble's speed, turn (radians a second), size and life (beats); the beats the
+/// enemy floats, its weight meanwhile, the knock every hit of the soprillo gives it, and the pop.
+const BUB_WIND: f64 = 0.5;
+const BUB_SPEED: f64 = 3.0;
+const BUB_TURN: f64 = 2.2;
+const BUB_R: f64 = 0.5;
+const BUB_BEATS: f64 = 4.0;
+/// The beats the fresh bubble only swells and drifts, and its drift.
+const BUB_ARM: f64 = 1.0;
+const BUB_DRIFT: f64 = 1.1;
+const FLOAT_BEATS: f64 = 6.0;
+const FLOAT_MASS: f64 = 0.35;
+const FLOAT_KNOCK: f64 = 1.3;
+const DMG_POP: f64 = 9.0;
+/// ON REPEAT: the beats of its own past the enemy is dragged back through, the beats of warning, how many times
+/// faster than it happened, the damage at the end (a floor, more for every ring unit of the way, and a cap), and
+/// the stun (beats).
+const REP_BEATS: f64 = 4.0;
+const REP_WIND: f64 = 0.75;
+const REP_FAST: f64 = 3.0;
+const DMG_REP: (f64, f64, f64) = (4.0, 1.8, 14.0);
+const REP_STUN: f64 = 0.5;
+/// The fast speck (the low move's round 2): its speed, turn, the bend of a bounce and the seconds between two
+/// passes that count; a pass; a tripwire's life (beats), when it arms (beats) and its hit; a tally mark's hit at
+/// the end; the knock of a batting pass.
+const FAST_SPEED: f64 = 17.0;
+const FAST_HOME: f64 = 2.4;
+const FAST_BEND: f64 = 65.0;
+const FAST_GAP: f64 = 0.14;
+const DMG_FAST: f64 = 2.2;
+const WIRE_BEATS: f64 = 2.5;
+const WIRE_ARM: f64 = 0.3;
+const DMG_TRIP: f64 = 1.2;
+const DMG_MARK: f64 = 1.9;
+const DMG_TALLY_PASS: f64 = 0.6;
+const BAT_KNOCK: f64 = 1.6;
+
+/// SMALL WORLD under way.
+#[derive(Clone, Debug)]
+struct World {
+    t0: f64,
+    t_end: f64,
+    a0: f64,
+    t_zap: f64,
+    squeezed: bool,
+}
+
+/// WIND-UP TOY: the dart, the winding (until), and the march (until, heading, last bonk, bonks).
+#[derive(Clone, Debug)]
+struct Toy {
+    t_try: f64,
+    wind: Option<f64>,
+    march: Option<(f64, V2, f64, i64)>,
+    dodged: bool,
+}
+
+/// HELIUM's bubble: when it leaves the bell, where it is and where it heads, until when, its last drawn point.
+#[derive(Clone, Debug)]
+struct Bubble {
+    t_go: f64,
+    at: Option<(V2, V2)>,
+    t_end: f64,
+    t_pt: f64,
+}
+
+/// ON REPEAT: when the rewind starts, and once it has: since when, for how long, the path back and its length.
+#[derive(Clone, Debug)]
+struct Repeat {
+    t_go: f64,
+    back: Option<(f64, f64, Vec<V2>, f64)>,
+    hp: f64,
+}
+
+/// A tripwire: its ends, when it arms and dies, and whether it has gone off.
+#[derive(Clone, Debug)]
+struct Wire {
+    a: V2,
+    b: V2,
+    t_arm: f64,
+    t_end: f64,
+    used: bool,
+}
+
 /// An earworm: the dart, then the ride.
 #[derive(Clone, Debug)]
 struct Worm {
@@ -244,6 +358,10 @@ struct Tiny {
     t_end: f64,
     dir: V2,
     t_hit: f64,
+    /// The variant (0 the first; 4 tripwires, 5 tally, 6 batting), where this leg began, and the tally.
+    kind: u8,
+    from: V2,
+    marks: i64,
 }
 
 /// A waltz under way: when it began, where the enemy was, and the rope points it is led to (point, rope, when).
@@ -307,6 +425,15 @@ pub struct State {
     tiny: Option<Tiny>,
     waltz: Option<Waltz>,
     sling: Option<Sling>,
+    world: Option<World>,
+    toy: Option<Toy>,
+    bubble: Option<Bubble>,
+    /// HELIUM: the enemy floats until, its own weight, and whether it dodged before.
+    float: Option<(f64, Option<f64>, bool)>,
+    /// ON REPEAT: where the enemy has been lately (time, place), and the rewind.
+    trail: Vec<(f64, V2)>,
+    repeat: Option<Repeat>,
+    wires: Vec<Wire>,
 }
 
 fn fv(x: f64) -> Value {
@@ -360,9 +487,16 @@ fn special(f: &Fight, slot: Slot) -> (u8, &'static str, &'static str) {
         Slot::Unlock1 if lab::has(f, "QU2") => (2, "EARS RINGING", "ringing"),
         Slot::Unlock1 => (1, "YOUR OWN SIZE", "shrink"),
         Slot::Unlock2 if lab::has(f, "QV2") => (2, "THE WHOLE FAMILY", "family"),
+        Slot::Unlock2 if lab::has(f, "QV3") => (3, "SMALL WORLD", "world"),
+        Slot::Unlock2 if lab::has(f, "QV4") => (4, "WIND-UP TOY", "toy"),
+        Slot::Unlock2 if lab::has(f, "QV5") => (5, "HELIUM", "helium"),
+        Slot::Unlock2 if lab::has(f, "QV6") => (6, "ON REPEAT", "repeat"),
         Slot::Unlock2 => (1, "OCTAVE LEAP", "leap"),
         Slot::Low if lab::has(f, "QL2") => (2, "WALTZING", "waltz"),
         Slot::Low if lab::has(f, "QL3") => (3, "DAVID AND GOLIATH", "sling"),
+        Slot::Low if lab::has(f, "QL4") => (4, "33 CENTIMETRES", "tiny"),
+        Slot::Low if lab::has(f, "QL5") => (5, "33 CENTIMETRES", "tiny"),
+        Slot::Low if lab::has(f, "QL6") => (6, "33 CENTIMETRES", "tiny"),
         Slot::Low => (1, "33 CENTIMETRES", "tiny"),
     }
 }
@@ -390,7 +524,7 @@ fn hurt(f: &mut Fight, k: usize, dmg: f64, kind: &str, at: V2, sub: i64) -> bool
 
 /// A point held inside the ropes, `pad` from them.
 fn inside(f: &Fight, p: V2, pad: f64) -> V2 {
-    let lim = f.rules.a - pad;
+    let lim = (f.rules.a - pad).max(0.0);
     [clamp(p[0], -lim, lim), clamp(p[1], -lim, lim)]
 }
 
@@ -429,6 +563,7 @@ fn busy(s: &State) -> bool {
         || s.tiny.is_some()
         || s.waltz.is_some()
         || s.sling.is_some()
+        || s.toy.as_ref().is_some_and(|x| x.march.is_none())
 }
 
 /// Whether it flies or rides by itself (the engine's own movement leaves it alone).
@@ -1057,19 +1192,55 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     // ---- 33 CENTIMETRES
     if let Some(mut ty) = s.tiny.take() {
         let me = f.balls[k].p;
-        let to = geom::sub(geom::add(f.balls[o].p, lead(f, me, o, 0.15)), me);
-        let d = dir(turn(ang(ty.dir), ang(to), TINY_HOME * dt));
-        let (mut d, met) = fly(f, k, d, TINY_SPEED, dt);
+        let fast = ty.kind >= 4;
+        let (speed, home, bend, gap) = if fast {
+            (FAST_SPEED, FAST_HOME, FAST_BEND, FAST_GAP)
+        } else {
+            (TINY_SPEED, TINY_HOME, TINY_BEND, TINY_GAP)
+        };
+        let to = geom::sub(
+            geom::add(f.balls[o].p, lead(f, me, o, if fast { 0.06 } else { 0.15 })),
+            me,
+        );
+        let d = dir(turn(ang(ty.dir), ang(to), home * dt));
+        let (mut d, met) = fly(f, k, d, speed, dt);
         if met.is_some() {
-            d = bent(f, k, d, TINY_BEND, TINY_SPEED);
+            d = bent(f, k, d, bend, speed);
             let at = f.balls[k].p;
             f.ev("fx_zip", k as i64, vec![fv(at[0]), fv(at[1]), fv(d[0]), fv(d[1])]);
+            if ty.kind == 4 {
+                // the leg it just flew stays on the floor
+                let secs = WIRE_BEATS * beat;
+                s.wires.push(Wire {
+                    a: ty.from,
+                    b: at,
+                    t_arm: t + WIRE_ARM * beat,
+                    t_end: t + secs,
+                    used: false,
+                });
+                let data = vec![fv(ty.from[0]), fv(ty.from[1]), fv(at[0]), fv(at[1]), fv(secs)];
+                f.ev("wire", k as i64, data);
+            }
+            ty.from = at;
         }
         ty.dir = d;
-        if t > ty.t_hit + TINY_GAP && through(f, k, me, s.rad * 0.5 + 0.1) {
+        if t > ty.t_hit + gap && through(f, k, me, s.rad * 0.5 + 0.1) {
             ty.t_hit = t;
             let at = f.balls[o].p;
-            hurt(f, k, DMG_ZIP, "zip", at, 0);
+            let dmg = match ty.kind {
+                5 => DMG_TALLY_PASS,
+                4 | 6 => DMG_FAST,
+                _ => DMG_ZIP,
+            };
+            if hurt(f, k, dmg, "zip", at, 0) {
+                if ty.kind == 5 {
+                    ty.marks += 1;
+                    f.ev("mark", k as i64, vec![iv(ty.marks)]);
+                }
+                if ty.kind == 6 {
+                    f.knock(o, d, BAT_KNOCK);
+                }
+            }
         }
         if t >= ty.t_end {
             let rad = s.rad;
@@ -1078,9 +1249,34 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
             let at = inside(f, f.balls[k].p, rad);
             f.balls[k].p = at;
             f.ev("tiny_end", k as i64, vec![fv(at[0]), fv(at[1])]);
+            if ty.kind == 5 && ty.marks > 0 {
+                // every mark goes off at once
+                let foe = f.balls[o].p;
+                f.ev("marks_pop", k as i64, vec![fv(foe[0]), fv(foe[1]), iv(ty.marks)]);
+                if hurt(f, k, DMG_MARK * ty.marks as f64, "tally", foe, ty.marks) {
+                    f.knock(o, geom::sub(foe, at), 0.9);
+                }
+            }
         } else {
             s.tiny = Some(ty);
         }
+    }
+    // the tripwires it left: one that has armed goes off under the enemy, once
+    if !s.wires.is_empty() {
+        let foe = f.balls[o].p;
+        let mut wires = std::mem::take(&mut s.wires);
+        for w in &mut wires {
+            if !w.used && t >= w.t_arm && t < w.t_end && !f.balls[o].held {
+                let q = geom::seg_pt(foe, w.a, w.b);
+                if geom::norm(geom::sub(foe, q)) < r_o * 0.55 {
+                    w.used = true;
+                    f.ev("wire_hit", k as i64, vec![fv(q[0]), fv(q[1])]);
+                    hurt(f, k, DMG_TRIP, "wire", q, 0);
+                }
+            }
+        }
+        wires.retain(|w| t < w.t_end && !w.used);
+        s.wires = wires;
     }
 
     // ---- WALTZING
@@ -1243,6 +1439,240 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         }
     }
 
+    // ---- SMALL WORLD
+    if let Some(mut w) = s.world.take() {
+        let close = WORLD_CLOSE * beat;
+        let open = WORLD_OPEN * beat;
+        let small = WORLD_A.min(w.a0);
+        let a_now = if t < w.t0 + close {
+            w.a0 + (small - w.a0) * ((t - w.t0) / close)
+        } else if t < w.t_end {
+            small
+        } else {
+            small + (w.a0 - small) * ((t - w.t_end) / open).min(1.0)
+        };
+        f.rules.a = a_now;
+        for b in 0..2 {
+            let lim = (a_now - radius(f, b)).max(0.0);
+            let p = f.balls[b].p;
+            let q = [clamp(p[0], -lim, lim), clamp(p[1], -lim, lim)];
+            let pushed = geom::norm(geom::sub(p, q)) > 1e-6;
+            f.balls[b].p = q;
+            let moving = t > w.t0 + 0.35 * close && t < w.t0 + close;
+            if b == o && pushed && moving && !w.squeezed && !f.balls[o].held {
+                // the closing ropes carry it in a way, then catch it
+                w.squeezed = true;
+                f.ev("world_squeeze", k as i64, vec![fv(q[0]), fv(q[1])]);
+                if hurt(f, k, DMG_SQUEEZE, "squeeze", q, 0) {
+                    f.knock(o, geom::scale(q, -1.0), 0.9);
+                }
+            }
+        }
+        if t >= w.t0 + close && t < w.t_end && t > w.t_zap + WORLD_GAP * beat && !f.balls[o].held {
+            // the ropes are live while the ring is small
+            let p = f.balls[o].p;
+            let lim = a_now - radius(f, o);
+            if p[0].abs().max(p[1].abs()) > lim - 0.06 {
+                w.t_zap = t;
+                f.ev("world_zap", k as i64, vec![fv(p[0]), fv(p[1])]);
+                if hurt(f, k, DMG_WIRE, "wire", p, 1) {
+                    f.knock(o, geom::scale(p, -1.0), 0.8);
+                }
+            }
+        }
+        if t >= w.t_end + open {
+            f.rules.a = w.a0;
+            f.ev("world_end", k as i64, vec![]);
+        } else {
+            s.world = Some(w);
+        }
+    }
+
+    // ---- WIND-UP TOY
+    if let Some(mut ty) = s.toy.take() {
+        let mut keep = true;
+        let (me, foe) = (f.balls[k].p, f.balls[o].p);
+        if let Some((t_end, mut d, mut t_bonk, mut n)) = ty.march {
+            let lim = f.rules.a - radius(f, o) - 0.04;
+            let mut bonk = false;
+            for ax in 0..2 {
+                if foe[ax].abs() >= lim && foe[ax] * d[ax] > 0.0 {
+                    d[ax] = -d[ax];
+                    bonk = true;
+                }
+            }
+            if bonk && t > t_bonk + TOY_GAP * beat {
+                t_bonk = t;
+                n += 1;
+                f.ev("toy_bonk", k as i64, vec![fv(foe[0]), fv(foe[1]), iv(n)]);
+                hurt(f, k, DMG_BONK, "bonk", foe, n);
+            }
+            ty.march = Some((t_end, d, t_bonk, n));
+            if t >= t_end {
+                keep = false;
+                f.brain.minds[o].dodges = ty.dodged;
+                f.ev("toy_end", k as i64, vec![]);
+            }
+        } else if let Some(t_w) = ty.wind {
+            if t >= t_w {
+                // it lets go: the toy marches off, away from it, on a slant that takes it round the ring
+                let away = geom::sub(foe, me);
+                let sx = if away[0] >= 0.0 { 1.0 } else { -1.0 };
+                let sy = if away[1] >= 0.0 { 1.0 } else { -1.0 };
+                let d = if away[0].abs() >= away[1].abs() {
+                    unit([sx * 0.8, sy * 0.6])
+                } else {
+                    unit([sx * 0.6, sy * 0.8])
+                };
+                let secs = TOY_BEATS * beat;
+                ty.dodged = f.brain.minds[o].dodges;
+                f.brain.minds[o].dodges = false;
+                ty.march = Some((t + secs, d, f64::NEG_INFINITY, 0));
+                f.ev("toy", k as i64, vec![fv(secs), fv(d[0]), fv(d[1])]);
+            }
+        } else {
+            let gap = geom::norm(geom::sub(foe, me)) - radius(f, o) - s.rad;
+            if gap < 0.2 && !f.balls[o].held && f.balls[k].boost <= STAGGER {
+                let secs = TOY_WIND * beat;
+                ty.wind = Some(t + secs);
+                let b = &mut f.balls[o];
+                b.stun = b.stun.max(secs);
+                f.ev("toy_wind", k as i64, vec![fv(foe[0]), fv(foe[1]), fv(secs)]);
+            } else if t >= ty.t_try {
+                keep = false;
+                f.ev("toy_miss", k as i64, vec![]);
+            }
+        }
+        if keep {
+            s.toy = Some(ty);
+        }
+    }
+
+    // ---- HELIUM
+    if let Some(mut bb) = s.bubble.take() {
+        let mut keep = true;
+        let (me, foe) = (f.balls[k].p, f.balls[o].p);
+        if bb.at.is_none() && t + 1e-9 >= bb.t_go {
+            let d = unit(geom::sub(foe, me));
+            let p = inside(f, geom::add(me, geom::scale(d, s.rad + BUB_R)), BUB_R);
+            bb.at = Some((p, d));
+            bb.t_pt = t;
+            f.ev("bubble", k as i64, vec![fv(p[0]), fv(p[1]), fv(bb.t_end - t)]);
+        }
+        if let Some((mut p, mut d)) = bb.at {
+            d = dir(turn(ang(d), ang(geom::sub(foe, p)), BUB_TURN * dt));
+            let armed = t >= bb.t_go + BUB_ARM * beat;
+            p = geom::add(p, geom::scale(d, if armed { BUB_SPEED } else { BUB_DRIFT } * dt));
+            let lim = f.rules.a - BUB_R;
+            for ax in 0..2 {
+                if p[ax].abs() > lim {
+                    p[ax] = lim.copysign(p[ax]);
+                    d[ax] = -d[ax];
+                }
+            }
+            bb.at = Some((p, d));
+            if t >= bb.t_pt + 0.05 {
+                bb.t_pt = t;
+                f.ev("fx_bub_pt", k as i64, vec![fv(p[0]), fv(p[1])]);
+            }
+            if armed && geom::norm(geom::sub(foe, p)) < r_o + BUB_R * 0.5 && !f.balls[o].held && s.float.is_none() {
+                // caught: it floats
+                keep = false;
+                let secs = FLOAT_BEATS * beat;
+                let own = f.balls[o].mass;
+                f.balls[o].mass = Some(FLOAT_MASS);
+                let dodged = f.brain.minds[o].dodges;
+                f.brain.minds[o].dodges = false;
+                s.float = Some((t + secs, own, dodged));
+                f.ev("float", k as i64, vec![fv(secs), fv(foe[0]), fv(foe[1])]);
+            } else if t >= bb.t_end {
+                keep = false;
+                f.ev("bubble_miss", k as i64, vec![fv(p[0]), fv(p[1])]);
+            }
+        }
+        if keep {
+            s.bubble = Some(bb);
+        }
+    }
+    if let Some((t_end, own, dodged)) = s.float {
+        // every hit of the soprillo bats the balloon away
+        let hits = f.events[s.ev_i.min(f.events.len())..]
+            .iter()
+            .filter(|e| e.kind == "hit" && e.fields[0] == Value::Int(k as i64))
+            .count();
+        if hits > 0 {
+            let (me, foe) = (f.balls[k].p, f.balls[o].p);
+            f.knock(o, geom::sub(foe, me), FLOAT_KNOCK);
+        }
+        if t >= t_end {
+            s.float = None;
+            f.balls[o].mass = own;
+            f.brain.minds[o].dodges = dodged;
+            let foe = f.balls[o].p;
+            f.ev("pop", k as i64, vec![fv(foe[0]), fv(foe[1])]);
+            hurt(f, k, DMG_POP, "pop", foe, 0);
+        }
+    }
+
+    // ---- ON REPEAT
+    if special(f, Slot::Unlock2).2 == "repeat" {
+        // where the enemy has been, these last beats
+        if s.repeat.as_ref().is_none_or(|r| r.back.is_none()) {
+            s.trail.push((t, f.balls[o].p));
+        }
+        let from = t - REP_BEATS * beat;
+        let old = s.trail.iter().take_while(|x| x.0 < from).count();
+        s.trail.drain(..old);
+    }
+    if let Some(mut rp) = s.repeat.take() {
+        let mut keep = true;
+        if let Some((t0, secs, path, far)) = &rp.back {
+            let n = path.len();
+            let u = clamp((t - t0) / secs, 0.0, 1.0) * (n - 1) as f64;
+            let i = (u as usize).min(n - 2);
+            let fr = u - i as f64;
+            let p = geom::add(geom::scale(path[i], 1.0 - fr), geom::scale(path[i + 1], fr));
+            f.balls[o].p = inside(f, p, radius(f, o));
+            if t >= t0 + secs {
+                keep = false;
+                f.balls[o].held = false;
+                let at = f.balls[o].p;
+                let dmg = (DMG_REP.0 + DMG_REP.1 * far).min(DMG_REP.2);
+                f.ev("repeat_end", k as i64, vec![fv(at[0]), fv(at[1]), fv(*far)]);
+                if hurt(f, k, dmg, "repeat", at, 0) {
+                    let b = &mut f.balls[o];
+                    b.stun = b.stun.max(REP_STUN * beat);
+                }
+                s.trail.clear();
+            }
+        } else if rp.hp - f.balls[k].hp >= WORM_OFF {
+            // a real hit while it winds the tape back, and the tape snaps
+            keep = false;
+            f.ev("repeat_break", k as i64, vec![]);
+        } else if t + 1e-9 >= rp.t_go && !f.balls[o].held && s.trail.len() >= 8 {
+            // the tape runs back: the enemy's last beats, newest first
+            let path: Vec<V2> = s.trail.iter().rev().map(|x| x.1).collect();
+            let far: f64 = path.windows(2).map(|w| geom::norm(geom::sub(w[1], w[0]))).sum();
+            let secs = (s.trail[s.trail.len() - 1].0 - s.trail[0].0) / REP_FAST;
+            f.balls[o].held = true;
+            f.balls[o].boost = 0.0;
+            let mut data = vec![fv(secs)];
+            let stride = (path.len() / 14).max(1);
+            for q in path.iter().step_by(stride) {
+                data.push(fv(q[0]));
+                data.push(fv(q[1]));
+            }
+            f.ev("repeat", k as i64, data);
+            rp.back = Some((t, secs, path, far));
+        } else if t >= rp.t_go + beat {
+            keep = false;
+            f.ev("repeat_break", k as i64, vec![]);
+        }
+        if keep {
+            s.repeat = Some(rp);
+        }
+    }
+
     // its bell follows the enemy when nothing else aims it
     if s.rocket.is_none() && s.sling.is_none() && s.blast_at.is_none() {
         let th = f.balls[k].th;
@@ -1362,12 +1792,86 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
             f.balls[k].rad = Some(rad);
             f.balls[k].held = true;
             f.balls[k].boost = 0.0;
+            let (num, _, _) = special(f, slot);
+            let kind = if num >= 4 { num } else { 0 };
             f.brain.soprillo[k].tiny = Some(Tiny {
                 t_end: t + secs,
                 dir: dir(to_foe),
                 t_hit: f64::NEG_INFINITY,
+                kind,
+                from: me,
+                marks: 0,
             });
-            f.ev("tiny", k as i64, vec![fv(secs), fv(TINY_X), fv(me[0]), fv(me[1])]);
+            let data = vec![fv(secs), fv(TINY_X), fv(me[0]), fv(me[1]), iv(i64::from(kind))];
+            f.ev("tiny", k as i64, data);
+        }
+        "world" => {
+            if f.brain.soprillo[k].world.is_none() {
+                let a0 = f.rules.a;
+                let (close, hold, open) = (WORLD_CLOSE * beat, WORLD_BEATS * beat, WORLD_OPEN * beat);
+                f.brain.soprillo[k].world = Some(World {
+                    t0: t,
+                    t_end: t + close + hold,
+                    a0,
+                    t_zap: f64::NEG_INFINITY,
+                    squeezed: false,
+                });
+                // the enemy knows the strip along every rope is closing
+                let half = (a0 - WORLD_A) / 2.0;
+                for (ax, side) in [(0usize, 1.0), (0, -1.0), (1, 1.0), (1, -1.0)] {
+                    let mut p0 = [0.0, 0.0];
+                    let mut u = [0.0, 0.0];
+                    p0[ax] = side * (a0 - half);
+                    p0[1 - ax] = -a0;
+                    u[1 - ax] = 1.0;
+                    let strip = Shape::Line {
+                        p0,
+                        u,
+                        len: 2.0 * a0,
+                        half,
+                    };
+                    tells::publish(f, k, strip, t + close);
+                }
+                f.ev(
+                    "world",
+                    k as i64,
+                    vec![fv(close), fv(hold), fv(open), fv(WORLD_A), fv(a0)],
+                );
+            }
+        }
+        "toy" => {
+            cut(f);
+            f.brain.soprillo[k].toy = Some(Toy {
+                t_try: t + TOY_TRY * beat,
+                wind: None,
+                march: None,
+                dodged: true,
+            });
+            f.ev("toy_go", k as i64, vec![]);
+        }
+        "helium" => {
+            if f.brain.soprillo[k].bubble.is_none() && f.brain.soprillo[k].float.is_none() {
+                let secs = BUB_WIND * beat;
+                f.brain.soprillo[k].bubble = Some(Bubble {
+                    t_go: t + secs,
+                    at: None,
+                    t_end: t + secs + (BUB_ARM + BUB_BEATS) * beat,
+                    t_pt: t,
+                });
+                f.ev("fx_bubble", k as i64, vec![fv(secs)]);
+            }
+        }
+        "repeat" => {
+            if f.brain.soprillo[k].repeat.is_none() {
+                let secs = REP_WIND * beat;
+                let hp = f.balls[k].hp;
+                f.brain.soprillo[k].repeat = Some(Repeat {
+                    t_go: t + secs,
+                    back: None,
+                    hp,
+                });
+                f.ev("fx_repeat", k as i64, vec![fv(secs)]);
+            }
         }
         "waltz" => {
             cut(f);
@@ -1447,6 +1951,16 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
     }
     if s.waltz.is_some() {
         return Some(go(v.u, 2.6, 900.0));
+    }
+    if let Some(ty) = &s.toy
+        && ty.march.is_none()
+    {
+        if ty.wind.is_some() {
+            // it turns the key
+            return Some(stand(v, 0.0));
+        }
+        let to = geom::sub(geom::add(v.foe, geom::scale(v.foe_v, 0.08)), v.me);
+        return Some(go(to, WORM_PACE * quick, 900.0));
     }
     if s.worm.is_some() {
         // the dart: straight at it
@@ -1572,6 +2086,27 @@ pub fn foe_want(f: &mut Fight, k: usize, w: Want) -> Want {
             turn: 420.0,
             accel: 10.0,
             ropes: false,
+        };
+    }
+    if let Some(ty) = &s.toy
+        && let Some((t_end, d, _, _)) = ty.march
+    {
+        // a wound-up toy marches straight on, and runs down over its last beat
+        let left = (t_end - f.t) / f.rules.beat;
+        return Want {
+            dir: d,
+            pace: TOY_PACE * clamp(left, 0.35, 1.0),
+            turn: 3000.0,
+            accel: 60.0,
+            ropes: false,
+        };
+    }
+    if s.float.is_some() {
+        // a balloon does not walk
+        return Want {
+            pace: 0.0,
+            accel: 30.0,
+            ..w
         };
     }
     if s.ringing.is_some() {

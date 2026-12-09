@@ -356,6 +356,128 @@ impl Sound for SoprilloSaxSound {
                     self.play_note(ctx, mix, &bus, t, lo, 0.2, 0.2)?;
                     self.thump(mix, t, 0.14);
                 }
+                // SMALL WORLD: the ropes ratchet in click by click and thud shut; a live rope cracks; they twang out
+                "world" => {
+                    let close = e.f(3);
+                    for i in 0..6 {
+                        self.tick(mix, t + close * f64::from(i) / 6.0, 0.1 + 0.02 * f64::from(i));
+                    }
+                    self.zip(mix, t, close, false, 0.14);
+                    mix.place(
+                        "fx",
+                        &Sig::Mono(synth::thud(0.25, 160.0, 50.0, seed)),
+                        t + close,
+                        0.3,
+                        pan,
+                    );
+                    self.play_note(ctx, mix, &bus, t + close, lo, 0.3, 0.24)?;
+                }
+                "world_squeeze" => {
+                    self.thump(mix, t, 0.3);
+                    self.play_note(ctx, mix, &bus, t, hi, 0.15, 0.26)?;
+                }
+                "world_zap" => {
+                    mix.place("fx", &Sig::Mono(synth::snare(0.05)), t, 0.12, pan);
+                    mix.place("fx", &Sig::Mono(synth::chime(98.0, 0.1)), t, 0.06, pan);
+                }
+                "world_end" => {
+                    mix.place("fx", &Sig::Mono(synth::pluck(45.0, 0.4)), t, 0.2, pan);
+                    self.zip(mix, t, 0.2, true, 0.12);
+                }
+                // WIND-UP TOY: the key ratchets, a music box plays and runs down, and a bonk on every rope
+                "toy_go" => self.zip(mix, t, 0.2, true, 0.1),
+                "toy_wind" => {
+                    let secs = e.f(5);
+                    for i in 0..5 {
+                        let ti = t + secs * f64::from(i) / 5.0;
+                        self.tick(mix, ti, 0.14);
+                        mix.place(
+                            "fx",
+                            &Sig::Mono(synth::chime(84.0 + 2.0 * f64::from(i), 0.06)),
+                            ti,
+                            0.05,
+                            pan,
+                        );
+                    }
+                }
+                "toy" => {
+                    let secs = e.f(3);
+                    let (mut tn, mut gap, mut i) = (0.0, 0.5 * beat, 0usize);
+                    while tn < secs - 1e-6 {
+                        let tones = self.tones(ctx, ctx.q16(t + tn), HIGH)?;
+                        let m = tones[(i * 2) % tones.len()];
+                        mix.place(
+                            "fx",
+                            &Sig::Mono(synth::chime(f64::from(m + 12), 0.25)),
+                            t + tn,
+                            0.07,
+                            pan,
+                        );
+                        if secs - tn < 1.5 * beat {
+                            gap *= 1.35;
+                        }
+                        tn += gap;
+                        i += 1;
+                    }
+                }
+                "toy_bonk" => {
+                    self.thump(mix, t, 0.26);
+                    mix.place("fx", &Sig::Mono(synth::chime(79.0, 0.12)), t, 0.06, pan);
+                }
+                "toy_end" => self.tick(mix, t, 0.12),
+                "toy_miss" => self.tick(mix, t, 0.1),
+                // HELIUM: a breath, a bloop as the bubble leaves, a squeak up when it catches, and a pop
+                "fx_bubble" => self.zip(mix, t, e.f(3).max(0.05), true, 0.1),
+                "bubble" => {
+                    mix.place("fx", &Sig::Mono(synth::pluck(72.0, 0.12)), t, 0.14, pan);
+                }
+                "float" => {
+                    self.run(ctx, mix, &bus, t, &[mid, hi, TOP], 0.07, 0.24)?;
+                    self.zip(mix, t, 0.3, true, 0.12);
+                }
+                "bubble_miss" => self.tick(mix, t, 0.1),
+                "pop" => {
+                    mix.place("fx", &Sig::Mono(synth::snare(0.06)), t, 0.3, pan);
+                    self.thump(mix, t, 0.3);
+                    self.play_note(ctx, mix, &bus, t, lo, 0.2, 0.26)?;
+                }
+                // ON REPEAT: a held note as the tape stops, its tune run backwards at speed, a thud where it ends
+                "fx_repeat" => {
+                    self.play_note(ctx, mix, &bus, t, hi, e.f(3), 0.2)?;
+                    self.tick(mix, t, 0.14);
+                }
+                "repeat" => {
+                    let secs = e.f(3).max(0.1);
+                    self.run(ctx, mix, &bus, t, &[hi, mid, lo, mid, hi, mid, lo, lo], secs / 8.0, 0.2)?;
+                    self.zip(mix, t, secs, false, 0.14);
+                }
+                "repeat_end" => {
+                    self.thump(mix, t, 0.34);
+                    mix.place("fx", &Sig::Mono(synth::snare(0.07)), t, 0.2, pan);
+                    self.play_note(ctx, mix, &bus, t, hi, 0.25, 0.3)?;
+                }
+                "repeat_break" => self.tick(mix, t, 0.12),
+                // the fast speck: a tripwire pings, a tally mark is a step up a scale, and the tally goes off
+                "wire_hit" => {
+                    mix.place("fx", &Sig::Mono(synth::chime(96.0, 0.08)), t, 0.06, pan);
+                    self.tick(mix, t, 0.1);
+                }
+                "mark" => {
+                    let n = e.i(3).min(16) as f64;
+                    mix.place("fx", &Sig::Mono(synth::chime(72.0 + n, 0.08)), t, 0.06, pan);
+                }
+                "marks_pop" => {
+                    let n = e.i(5).min(16) as f64;
+                    mix.place(
+                        "fx",
+                        &Sig::Mono(synth::kick(1.0, 0.3, 120.0, 40.0)),
+                        t,
+                        0.3 + 0.015 * n,
+                        pan,
+                    );
+                    mix.place("fx", &Sig::Mono(synth::crash(0.6)), t, 0.06 + 0.004 * n, pan);
+                    self.play_note(ctx, mix, &bus, t, hi, 0.4, 0.32)?;
+                }
                 // WALTZING: oom pah pah for four bars (its own tune: the root, then the chord twice), a slam on
                 // every one
                 "waltz_go" => self.zip(mix, t, 0.25, true, 0.1),
