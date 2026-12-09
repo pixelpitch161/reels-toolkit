@@ -488,7 +488,7 @@ impl TitleCard {
                     burst(&mut out, id, u, p0, 7, 120.0, 240.0, 0.40, GOLD);
                 }
             }
-            // (the opening's hooks) the blocks and the requester's bubble: part of the card until it breaks
+            // (the opening's hooks) the two blocks: part of the card until it breaks
             if let Some(fx) = &self.opening
                 && t < g.t_doors.0
             {
@@ -540,6 +540,13 @@ impl TitleCard {
         }
         if side == 0 {
             self.tag(&mut layer, &mut alpha);
+        }
+        // (the opening's hooks) the requester's bubble, under the names and VS: VS lands on it and covers it
+        if let Some(fx) = &self.opening
+            && !closing
+            && t < g.t_doors.0
+        {
+            crate::bold::opening::card_bubble(&mut layer, fx, g, t);
         }
         self.words_on(side, t, 0.0, &mut layer, &mut alpha, log);
         if t < g.dur - 1.0 {

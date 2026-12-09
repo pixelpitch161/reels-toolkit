@@ -1593,7 +1593,17 @@ fn the_request_is_kept_on_the_draft_and_its_pick_follows_a_swap() {
     fx.extend(s.dispatch(Action::SetRequestComment("do it".to_string())));
     fx.extend(s.dispatch(Action::SetRequestPick(Some(0))));
     fx.extend(s.dispatch(Action::SetRequestCount(Some(3))));
-    assert!(sent(&fx).is_empty(), "words on the opening ask the engine nothing");
+    let asked = sent(&fx);
+    assert_eq!(
+        asked.len(),
+        3,
+        "the card is drawn again for the handles, the comment and the pick: {asked:?}"
+    );
+    assert!(asked.iter().all(is_describe), "and nothing else is asked: {asked:?}");
+    assert!(
+        s.dispatch(Action::SetRequestBy("@a, @b".to_string())).is_empty(),
+        "no change, nothing to do"
+    );
     assert_eq!(s.generation(), generation, "and they are no new fight");
     let r = &s.vm.draft.request;
     assert_eq!(

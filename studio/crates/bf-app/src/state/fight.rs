@@ -141,6 +141,13 @@ impl AppState {
         })
     }
 
+    /// Asks for the preview card again, when the engine may be asked.
+    pub(crate) fn redraw_card(&self, fx: &mut Vec<Effect>) {
+        if self.can_ask() {
+            fx.push(self.describe_fight());
+        }
+    }
+
     /// What the preview card of the draft's pairing shows beyond the fighters: REMATCH, and the opening's parts.
     /// The card is drawn again when either changes.
     pub(crate) fn card_facts(&self) -> (bool, crate::seam::IntroPlan) {
