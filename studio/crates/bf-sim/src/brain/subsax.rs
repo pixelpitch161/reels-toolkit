@@ -185,9 +185,14 @@ pub fn on(f: &Fight, k: usize) -> bool {
     f.balls[k].cfg.name == NAME
 }
 
+/// The balance check's one knob: every hit of the sax is its try-out number times this. 0.7 wins 57% of its fights
+/// against the other 46 (`ballfight pairs --only "SUB-CONTRABASS SAX" --dmg 0.45 --seeds 3`; 1.0 wins 84%, 0.65 51%,
+/// 0.75 61%).
+const BALANCE: f64 = 0.7;
+
 /// A hit of the sax on its enemy.
 fn hurt(f: &mut Fight, k: usize, dmg: f64, kind: &str, at: V2) -> bool {
-    f.damage(k, 1 - k, dmg, kind, at, 0)
+    f.damage(k, 1 - k, dmg * BALANCE, kind, at, 0)
 }
 
 /// The bell's mouth: a ball's radius out along its aim.
