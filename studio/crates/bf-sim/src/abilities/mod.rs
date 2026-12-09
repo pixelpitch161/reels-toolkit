@@ -109,11 +109,10 @@ pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
     let b = &mut fight.balls[k];
     let first = !b.used[slot.index()];
     b.used[slot.index()] = true;
-    let data = vec![
-        Value::Str(ab.name.clone()),
-        Value::Str(ab.kind.name().to_string()),
-        Value::Int(i64::from(first)),
-    ];
+    // the try-out workbench's sax names its specials by the fight's `lab` codes
+    let (name, kind) =
+        crate::brain::subsax::title(fight, k, slot).unwrap_or_else(|| (ab.name.clone(), ab.kind.name().to_string()));
+    let data = vec![Value::Str(name), Value::Str(kind), Value::Int(i64::from(first))];
     fight.ev("ability", k as i64, data);
     // fight.py 2840: what IDENTITY CRISIS would copy
     fight.socket("trigger.last_ab");
@@ -133,7 +132,7 @@ pub fn trigger_quiet<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
 /// branch, in Python's order; each goes to the module that owns the kind (its own, or its weapon's).
 pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
     fight.socket("trigger.dispatch");
-    if crate::brain::tuba::fire(fight, k, ab) {
+    if crate::brain::tuba::fire(fight, k, ab) || crate::brain::subsax::fire(fight, k, ab) {
         return;
     }
     match &ab.kind {

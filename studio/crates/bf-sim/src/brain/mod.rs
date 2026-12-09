@@ -17,6 +17,7 @@ pub mod blocks;
 pub mod lab;
 pub mod pacing;
 pub mod starter;
+pub mod subsax;
 pub mod tells;
 #[cfg(test)]
 mod tests;
@@ -138,6 +139,8 @@ pub struct State {
     pub tells: Vec<tells::Tell>,
     /// What a TUBA in its second form remembers, per fighter.
     pub tuba: [tuba::State; 2],
+    /// What a SUB-CONTRABASS SAX on the workbench remembers, per fighter.
+    pub subsax: [subsax::State; 2],
 }
 
 impl State {
@@ -152,6 +155,7 @@ impl State {
             pacing: pacing::Pacing::new(),
             tells: Vec::new(),
             tuba: [tuba::State::default(), tuba::State::default()],
+            subsax: [subsax::State::default(), subsax::State::default()],
         }
     }
 }

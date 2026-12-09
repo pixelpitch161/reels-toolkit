@@ -103,6 +103,7 @@ fighters! {
     "BASS SAX" => bass_sax,
     "ENGLISH HORN" => english_horn,
     "TARGET DUMMY" => target_dummy,
+    "SUB-CONTRABASS SAX" => sub_contrabass_sax,
 }
 
 #[cfg(test)]
