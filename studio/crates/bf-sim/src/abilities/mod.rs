@@ -133,6 +133,9 @@ pub fn trigger_quiet<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
 /// branch, in Python's order; each goes to the module that owns the kind (its own, or its weapon's).
 pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
     fight.socket("trigger.dispatch");
+    if crate::brain::tuba::fire(fight, k, ab) {
+        return;
+    }
     match &ab.kind {
         // 2841 to 2846 (a wave's `detune` is the ring's: `wave::ring`)
         AbilityKind::Shockwave => shockwave::fire(fight, k, ab),

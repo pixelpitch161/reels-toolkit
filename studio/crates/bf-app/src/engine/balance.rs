@@ -222,7 +222,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::engine::tests::starting_draft;
+    use crate::engine::tests::posted_draft;
     use crate::engine::{test_engine, wait_for};
     use crate::seam::EngineHandle;
 
@@ -249,7 +249,7 @@ mod tests {
     fn draft_with(handicap: [f64; 2]) -> Draft {
         Draft {
             handicap,
-            ..starting_draft()
+            ..posted_draft()
         }
     }
 

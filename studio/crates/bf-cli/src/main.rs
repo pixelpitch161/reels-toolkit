@@ -30,6 +30,7 @@ mod cmd {
     pub mod check;
     pub mod frame;
     pub mod hash;
+    pub mod lab;
     pub mod levels;
     pub mod moves;
     pub mod pairs;
@@ -93,6 +94,10 @@ enum Command {
     Pairs(cmd::pairs::Args),
     /// Listen to every fighter's special moves and list the silent ones (dev).
     Specials(cmd::specials::Args),
+    /// Fight a fighter with its rework try-outs switched on and print what happened (dev).
+    Lab(cmd::lab::Args),
+    /// Fight a fight file and print its events with their video times (dev).
+    Events(cmd::lab::EventsArgs),
 }
 
 /// Why a command did not succeed: one sentence for stderr, exit code 1.
@@ -203,6 +208,8 @@ fn run() -> Done {
         Command::Bench(a) => cmd::bench::run(&a, &ctx),
         Command::Pairs(a) => cmd::pairs::run(&a, &ctx),
         Command::Specials(a) => cmd::specials::run(&a, &ctx),
+        Command::Lab(a) => cmd::lab::run(&a, &ctx),
+        Command::Events(a) => cmd::lab::events(&a, &ctx),
     }
 }
 

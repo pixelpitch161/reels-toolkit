@@ -469,6 +469,18 @@ pub(crate) mod tests {
         s.vm.draft.clone()
     }
 
+    /// The starting draft as a fight made before the fight rework and opened from its own file, so it is fought
+    /// under the rules that the numbers pinned in these tests (the kit's handicap, seeds, K.O. times) were measured
+    /// under. A fight started in the app today is a rework fight; convert's own tests cover that.
+    pub(crate) fn posted_draft() -> Draft {
+        let mut d = starting_draft();
+        let mut ff = convert::fight_file(&d).expect("a fight file");
+        ff.pair_rules.remove("rework");
+        ff.pair_rules.remove("forms");
+        d.base = Some(ff.to_toml());
+        d
+    }
+
     /// Waits up to 5 s until nothing but the test holds `probe`, so every engine thread has ended.
     fn wait_until_alone(probe: &Waker) {
         let deadline = Instant::now() + Duration::from_secs(5);

@@ -464,7 +464,11 @@ impl Schedule {
                 }
                 // 5936 to 5937
                 fight.socket("beat.swallow");
-                if swallow::is(fight, k) {
+                // the rework's workbench: a stage direction of a fighter's page fires a special on its beat
+                crate::brain::lab::stage(fight, k, self.kb);
+                if crate::brain::tuba::on(fight, k) {
+                    crate::brain::tuba::beat(fight, k, self.kb);
+                } else if swallow::is(fight, k) {
                     swallow::beat(fight, k, self.kb);
                 }
                 // the Studio's own kinds (no `fight.py` line)
@@ -785,7 +789,9 @@ impl Schedule {
             }
             // 6133 to 6134
             fight.socket("weapon.swallow");
-            if swallow::is(fight, k) {
+            if crate::brain::tuba::on(fight, k) {
+                crate::brain::tuba::step(fight, k, dt);
+            } else if swallow::is(fight, k) {
                 swallow::step(fight, k, dt);
             }
             // the Studio's own kinds (no `fight.py` line)

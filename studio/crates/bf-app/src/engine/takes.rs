@@ -617,13 +617,13 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
-    use crate::engine::tests::starting_draft;
+    use crate::engine::tests::posted_draft;
     use crate::engine::{test_engine, wait_for};
     use crate::seam::EngineHandle;
 
     /// The starting draft under the kit's handicap for this pair, 2.0 and 0.4, with `seed`.
     fn draft(seed: Option<u64>) -> Draft {
-        let mut d = starting_draft();
+        let mut d = posted_draft();
         d.handicap = [2.0, 0.4];
         d.seed = seed;
         d

@@ -147,7 +147,7 @@ fn it_turns_no_faster_than_its_turn_rate_and_its_pace_eases() {
         let v = f.balls[0].v;
         let cross = last[0] * v[1] - last[1] * v[0];
         let dot = geom::dot(last, v);
-        let turned = cross.atan2(dot).abs().to_degrees();
+        let turned = bf_core::dmath::atan2(cross, dot).abs().to_degrees();
         // Keep turns at 420 degrees a second
         assert!(turned <= 420.0 * dt + 1e-6, "turned {turned} degrees in one step");
         let pace = f.brain.minds[0].pace;
@@ -261,7 +261,7 @@ fn keep_holds_its_distance_and_circle_goes_round() {
     run_for(&mut fight, &mut sched, 2.0, |_| {});
     let angle = |f: &Fight| {
         let r = geom::sub(f.balls[0].p, f.balls[1].p);
-        r[1].atan2(r[0])
+        bf_core::dmath::atan2(r[1], r[0])
     };
     let (mut swept, mut last, mut ds) = (0.0, angle(&fight), Vec::new());
     run_for(&mut fight, &mut sched, 4.0, |f| {

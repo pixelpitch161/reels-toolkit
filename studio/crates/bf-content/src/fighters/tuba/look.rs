@@ -37,6 +37,10 @@ use crate::fighters::shared::reeds;
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
 mod bold;
+#[path = "form2.rs"]
+mod form2;
+#[path = "form2_ink.rs"]
+mod form2_ink;
 
 /// `BRASS`: #32's brass (the bell, the dome).
 const BRASS: V3 = [232.0, 184.0, 78.0];
@@ -411,6 +415,8 @@ pub struct TubaLook {
     /// `ab[slot]['dur_beats']` of the slot that holds the shield (`unlock2` when its kind is `shield`, else
     /// `unlock1`), `None` when that ability has none.
     shield_beats: Option<f64>,
+    /// This fight's TUBA is the reworked one (its second form): the bold picture draws `form2.rs`.
+    form2: bool,
 }
 
 impl TubaLook {
@@ -553,6 +559,7 @@ impl Look for TubaLook {
             &cfg.unlock1
         };
         self.shield_beats = slot.get("dur_beats");
+        self.form2_setup(p, k);
     }
 
     // ------------------------------------------------------------ OOM-PAH SWALLOW
@@ -608,6 +615,12 @@ impl Look for TubaLook {
 
     // ------------------------------------------------------------ events
     fn shake(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        if p.bold
+            && self.form2
+            && let Some(px) = self.form2_shake(e)
+        {
+            return Some(px);
+        }
         match how(e) {
             "slam" => Some(2.5),
             "cannon" => Some(2.0),
@@ -615,6 +628,26 @@ impl Look for TubaLook {
             "gulp" => Some(0.8),
             _ => DefaultLook.shake(p, e),
         }
+    }
+
+    fn shake_more(&self, p: &PictureCtx, e: &Event) -> Vec<(f64, f64)> {
+        if p.bold && self.form2 {
+            self.form2_shake_more(e)
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn rope_events(&self, p: &PictureCtx) -> Vec<bf_picture::ring::ropes::RopeEv> {
+        if p.bold && self.form2 {
+            self.form2_rope_events(p)
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn flash_hit(&self, e: &Event) -> Option<bool> {
+        if self.form2 { self.form2_flash_hit(e) } else { None }
     }
 
     fn hit_glow(&self, _p: &PictureCtx, e: &Event) -> Option<(f64, f64)> {

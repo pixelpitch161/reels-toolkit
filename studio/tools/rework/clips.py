@@ -11,6 +11,9 @@ Each job in jobs.json is one clip:
      "rework": true,                       false: today's fight (no ground rules); default true
      "forms": [2, 1],                      each fighter's form (1 the starter brain, 2+ its reworks; the dummy's
                                            forms 1 to 6 are its behaviours); default [1, 1]
+     "lab": ["EA1", "@low:12"],            a fighter's try-outs by pick code (they need the form after its newest
+                                           merged one); "@low:12" fires its low-HP special on beat 12 ("@1", "@2":
+                                           the unlocks) for a fighter in form 2 or later
      "handicap": [1.0, 1.0], "dmg": 0.45,  optional (these are a pair's defaults: even corners, hits scaled so
                                            the fight lasts about as long as a balanced one)
      "t0": 12.0, "t1": 18.0,               seconds of the video
@@ -70,10 +73,12 @@ def fight_file(job, path):
         text = re.sub(r"^dmg_scale = .*$", "dmg_scale = %s" % job["dmg"], text, flags=re.M)
     if "seed" in job:
         text = re.sub(r"^seed = .*$", "seed = %d" % job["seed"], text, flags=re.M)
-    text = re.sub(r"^(rework|forms) = .*\n", "", text, flags=re.M)
+    text = re.sub(r"^(rework|forms|lab) = .*\n", "", text, flags=re.M)
     if job.get("rework", True):
         forms = job.get("forms", [1, 1])
         rules = "rework = 1\nforms = [%d, %d]\n" % tuple(forms)
+        if job.get("lab"):
+            rules += "lab = [%s]\n" % ", ".join('"%s"' % c for c in job["lab"])
         if "[pair_rules]\n" in text:
             text = text.replace("[pair_rules]\n", "[pair_rules]\n" + rules, 1)
         else:

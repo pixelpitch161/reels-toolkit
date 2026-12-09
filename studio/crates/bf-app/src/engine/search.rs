@@ -620,7 +620,7 @@ mod tests {
     use bf_story::{Story, Verdict};
 
     use super::*;
-    use crate::engine::tests::starting_draft;
+    use crate::engine::tests::posted_draft;
     use crate::engine::{EngineConfig, convert, wait_for};
     use crate::model::draft::Draft;
     use crate::model::shortlist::{Finish, SearchState, Shortlist};
@@ -676,7 +676,7 @@ mod tests {
 
     /// The starting draft under the kit's handicap for this pair, 2.0 and 0.4.
     fn draft() -> Draft {
-        let mut d = starting_draft();
+        let mut d = posted_draft();
         d.handicap = [2.0, 0.4];
         d
     }

@@ -82,13 +82,13 @@ fn turn_to(a: f64, b: f64, u: f64) -> f64 {
 }
 
 /// `a` to `b`, `u` of the way.
-fn mix(a: V3, b: V3, u: f64) -> V3 {
+pub(super) fn mix(a: V3, b: V3, u: f64) -> V3 {
     std::array::from_fn(|ch| a[ch] + (b[ch] - a[ch]) * u.clamp(0.0, 1.0))
 }
 
 /// The ring-frame direction that runs level across the screen, left to right, at `(x, z)`: what an upright card
 /// there must be as wide along to face the camera.
-fn screen_right(cam: &Cam, x: f64, z: f64) -> [f64; 2] {
+pub(super) fn screen_right(cam: &Cam, x: f64, z: f64) -> [f64; 2] {
     let o = bold::at(cam, x, z, 0.0);
     let a = bold::at(cam, x + 0.1, z, 0.0);
     let b = bold::at(cam, x, z + 0.1, 0.0);
@@ -103,7 +103,7 @@ fn screen_right(cam: &Cam, x: f64, z: f64) -> [f64; 2] {
 }
 
 /// Where a ball leaving `from` along `ang` meets the ropes.
-fn rope_point(from: [f64; 2], ang: f64) -> [f64; 2] {
+pub(super) fn rope_point(from: [f64; 2], ang: f64) -> [f64; 2] {
     let d = unit(ang);
     let lim = A - R;
     let mut s = f64::INFINITY;
@@ -215,7 +215,7 @@ fn draw_slab(fr: &mut Frame, cam: &Cam, cx: f64, cz: f64, rad: f64, y: f64, whit
 impl TubaLook {
     /// The ride inside the bell that `t` belongs to, from its gulp until the bell has swung back after the
     /// spit, with the pah that ends it.
-    fn ride(&self, t: f64, after: f64) -> Option<(&Held, &Pah)> {
+    pub(super) fn ride(&self, t: f64, after: f64) -> Option<(&Held, &Pah)> {
         let h = self.held.iter().find(|h| h.t_gulp <= t && t < h.t_spit + after)?;
         let q = self.pahs.iter().find(|q| q.caught == 1 && q.t == h.t_spit)?;
         Some((h, q))
@@ -240,7 +240,7 @@ impl TubaLook {
     }
 
     /// The ball, the bold aim and the bell's mouth at `t`, from the recording.
-    fn bold_mouth(&self, p: &PictureCtx, t: f64) -> ([f64; 2], f64, [f64; 2]) {
+    pub(super) fn bold_mouth(&self, p: &PictureCtx, t: f64) -> ([f64; 2], f64, [f64; 2]) {
         let i = p.sim_i(t);
         let at = p.run.p(i, self.k);
         let th = self.bold_th(p.run.f("TH", i, self.k).unwrap_or(0.0), t);
@@ -276,6 +276,9 @@ impl TubaLook {
         let k = self.k;
         if kk == k {
             st.th = self.bold_th(st.th, t);
+            if self.form2 {
+                self.form2_state(p, kk, st, t);
+            }
             return;
         }
         match self.held_phase(kk, t) {
@@ -290,11 +293,17 @@ impl TubaLook {
         if let Some((age, _)) = bold::since(p, k, &["hit:slam"], t, PUNCH_S) {
             st.lift += 0.75 * dmath::sin(dmath::PI * age / PUNCH_S);
         }
+        if self.form2 {
+            self.form2_state(p, kk, st, t);
+        }
     }
 
     /// The classic sparks and puffs, from the bell where the bold picture has it (it has swung round to the
     /// spit).
     pub(super) fn bold_fx_setup(&self, p: &PictureCtx, fx: &mut Fx) {
+        if self.form2 {
+            self.form2_fx(p, fx);
+        }
         let k = self.k;
         let origin = up(0.0, 0.0, 0.0);
         for o in &self.ooms {
@@ -396,6 +405,9 @@ impl TubaLook {
             return;
         }
         let Some((reach, kk)) = self.inhaling(c.t) else { return };
+        if self.form2 {
+            return self.form2_breath(ic, c, reach, kk);
+        }
         let tint = [0.85, 0.85, 1.2];
         for (j, light) in ic.iter_mut().enumerate() {
             let b = bayer(c.xs[j], c.ys[j]);
@@ -430,6 +442,9 @@ impl TubaLook {
     pub(super) fn bold_canvas_after(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         if !c.in_fight {
             return;
+        }
+        if self.form2 {
+            self.form2_canvas(p, ic, c);
         }
         let k = self.k;
         let gold = bold::light(bold::GOLD);
@@ -552,7 +567,7 @@ impl TubaLook {
                 out.push((depth, Box::new(BItem::Plate(c, dir, right, h, tip, col))));
             }
         }
-        if !st.shattered && st.scale > 0.5 {
+        if !st.shattered && st.scale > 0.5 && !(self.form2 && st.lift >= 0.25) {
             let (rings, _) = bell_rings(st.p, st.th, 0.0, 0.0);
             out.push((f.cam.depth(&[rings[4].0])[0], Box::new(BItem::Bell)));
         }
@@ -561,19 +576,21 @@ impl TubaLook {
 
     /// SUBSONIC's slab, under everything that stands in the ring.
     pub(super) fn bold_items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        let mut out = if self.form2 { self.form2_items(p, f) } else { Vec::new() };
         let (Some(rad), Some(s)) = (self.low_radius, self.sub_at(p, f.t, PUNCH_S)) else {
-            return Vec::new();
+            return out;
         };
         if !f.in_fight {
-            return Vec::new();
+            return out;
         }
         let y = Self::slab_y(s, f.t);
         if y.abs() < 0.01 {
-            return Vec::new();
+            return out;
         }
         let white = (1.0 - (f.t - s.t_slam) / 0.12).clamp(0.0, 1.0);
         let white = if f.t < s.t_slam { 0.0 } else { white };
-        vec![(1e6, Box::new(BItem::Slab(s.cx, s.cz, rad, y, white)))]
+        out.push((1e6, Box::new(BItem::Slab(s.cx, s.cz, rad, y, white))));
+        out
     }
 
     pub(super) fn bold_draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
@@ -619,12 +636,17 @@ impl TubaLook {
             }
             Some(&BItem::Plate(c, out, right, h, tip, col)) => draw_plate(fr, cam, c, out, right, h, tip, col),
             Some(&BItem::Slab(cx, cz, rad, y, white)) => draw_slab(fr, cam, cx, cz, rad, y, white, p.col[k]),
-            None => {}
+            None => {
+                self.form2_draw(f, fr, payload);
+            }
         }
     }
 
     /// The pah's blast in the lens, from the bell where the bold picture has it.
     pub(super) fn bold_shimmer_after(&self, p: &PictureCtx, img: &mut Pic, cam: &Cam, t: f64) {
+        if self.form2 {
+            self.form2_shimmer(p, img, cam, t);
+        }
         for s in &self.subs {
             if s.t_slam <= t && t < s.t_slam + 1.0 && s.t_slam < p.t_hs {
                 let u = t - s.t_slam;
@@ -645,6 +667,9 @@ impl TubaLook {
     pub(super) fn bold_after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
         if !f.in_fight || f.t >= p.t_ko {
             return;
+        }
+        if self.form2 {
+            self.form2_ink(p, img, f, drawn);
         }
         let k = self.k;
         let o = 1 - k;
@@ -778,8 +803,8 @@ impl TubaLook {
     /// whatever their damage.
     pub(super) fn bold_hit(e: &Event, by_damage: HitSize) -> Option<HitSize> {
         match bold::how(e) {
-            "cannon" | "slam" => Some(HitSize::Heavy),
-            "gulp" | "spit" => Some(by_damage.max(HitSize::Solid)),
+            "cannon" | "slam" | "flop" => Some(HitSize::Heavy),
+            "gulp" | "spit" | "ram" => Some(by_damage.max(HitSize::Solid)),
             _ => Some(by_damage),
         }
     }
