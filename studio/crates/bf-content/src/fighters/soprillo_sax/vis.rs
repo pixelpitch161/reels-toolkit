@@ -363,12 +363,14 @@ pub(super) fn canvas(lk: Looks, k: usize, p: &PictureCtx, ic: &mut [V3], c: &Can
 
 /// Everything the looks draw over the picture.
 pub(super) fn ink(lk: Looks, k: usize, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+    let c = cx(k, p, f, drawn);
     if lk == Looks::default() {
+        super::vis2::orbit(k, p, img, &c);
         return;
     }
-    let c = cx(k, p, f, drawn);
     // SMALL WORLD goes first: it changes the light the others are drawn in
     super::vis2::world(lk, k, p, img, &c);
+    super::vis2::orbit(k, p, img, &c);
     if lk.a > 0 {
         rings(lk.a, k, p, img, &c);
     }

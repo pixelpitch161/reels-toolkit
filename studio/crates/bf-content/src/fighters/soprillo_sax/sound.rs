@@ -553,7 +553,7 @@ impl Sound for SoprilloSaxSound {
             .filter(|e| e.kind == "hit" && e.who() == Some(k));
         for e in hits {
             let kind = e.s(7);
-            if kind == "jab" || kind == "nip" || kind == "zip" {
+            if kind == "jab" || kind == "nip" || kind == "zip" || kind == "orbit" {
                 let ms = self.tones(ctx, ctx.q16(e.t), HIGH)?;
                 let n = (e.t / 0.13) as usize;
                 let g = if kind == "nip" { 0.16 } else { 0.24 };

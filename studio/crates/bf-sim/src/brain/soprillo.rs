@@ -199,6 +199,15 @@ const WORLD_A: f64 = 1.85;
 const WORLD_CLOSE: f64 = 1.0;
 const WORLD_BEATS: f64 = 8.0;
 const WORLD_OPEN: f64 = 0.3;
+/// While the ring is small the Soprillo runs rings round it: a lap's length (beats), how far inside the ropes its
+/// circle lies, how fast it is drawn onto the circle, the beats between two clips of the enemy on the way past,
+/// their damage and their knock.
+const ORBIT_BEATS: f64 = 1.0;
+const ORBIT_IN: f64 = 0.1;
+const ORBIT_PULL: f64 = 5.0;
+const ORBIT_GAP: f64 = 0.5;
+const DMG_ORBIT: f64 = 1.2;
+const ORBIT_KNOCK: f64 = 0.7;
 const DMG_SQUEEZE: f64 = 6.0;
 const DMG_WIRE: f64 = 2.5;
 const WORLD_GAP: f64 = 0.75;
@@ -235,16 +244,16 @@ const REP_STUN: f64 = 0.5;
 /// The fast speck (the low move's round 2): its speed, turn, the bend of a bounce and the seconds between two
 /// passes that count; a pass; a tripwire's life (beats), when it arms (beats) and its hit; a tally mark's hit at
 /// the end; the knock of a batting pass.
-const FAST_SPEED: f64 = 17.0;
+const FAST_SPEED: f64 = 52.0;
 const FAST_HOME: f64 = 2.4;
 const FAST_BEND: f64 = 65.0;
-const FAST_GAP: f64 = 0.14;
+const FAST_GAP: f64 = 0.06;
 const DMG_FAST: f64 = 2.2;
 const WIRE_BEATS: f64 = 2.5;
 const WIRE_ARM: f64 = 0.3;
 const DMG_TRIP: f64 = 1.2;
-const DMG_MARK: f64 = 1.9;
-const DMG_TALLY_PASS: f64 = 0.6;
+const DMG_MARK: f64 = 1.45;
+const DMG_TALLY_PASS: f64 = 0.4;
 const BAT_KNOCK: f64 = 1.6;
 
 /// SMALL WORLD under way.
@@ -255,6 +264,10 @@ struct World {
     a0: f64,
     t_zap: f64,
     squeezed: bool,
+    /// Its laps of the small ring: which way round, whether it is on them, and its last clip of the enemy.
+    spin: f64,
+    on: bool,
+    t_pass: f64,
 }
 
 /// WIND-UP TOY: the dart, the winding (until), and the march (until, heading, last bonk, bonks).
@@ -564,6 +577,7 @@ fn busy(s: &State) -> bool {
         || s.waltz.is_some()
         || s.sling.is_some()
         || s.toy.as_ref().is_some_and(|x| x.march.is_none())
+        || s.world.as_ref().is_some_and(|w| w.on)
 }
 
 /// Whether it flies or rides by itself (the engine's own movement leaves it alone).
@@ -574,6 +588,7 @@ fn carried(s: &State) -> bool {
         || s.leap.as_ref().is_some_and(|l| l.up)
         || s.tiny.is_some()
         || s.waltz.as_ref().is_some_and(|w| w.dance.is_some())
+        || s.world.as_ref().is_some_and(|w| w.on)
 }
 
 /// The fighter's beat: its main attack starts.
@@ -1487,6 +1502,44 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
                 }
             }
         }
+        // it runs rings round the small ring, and nothing in there stops it: not the ropes, not the enemy
+        if t < w.t_end && s.tiny.is_none() && s.spring.is_none() {
+            let p0 = f.balls[k].p;
+            let lim = (a_now - s.rad).max(0.0);
+            let want_r = (small - s.rad - ORBIT_IN).max(0.3);
+            let r0 = geom::norm(p0);
+            let th0 = if r0 > 1e-6 { ang(p0) } else { 0.0 };
+            let r = r0 + clamp(want_r - r0, -ORBIT_PULL * dt, ORBIT_PULL * dt);
+            // it gathers speed as the ropes come in
+            let up = clamp((t - w.t0) / close, 0.25, 1.0);
+            let th = th0 + w.spin * dmath::TAU / (ORBIT_BEATS * beat) * up * dt;
+            let q = geom::scale(dir(th), r);
+            let p = [clamp(q[0], -lim, lim), clamp(q[1], -lim, lim)];
+            let along = dir(th + w.spin * dmath::PI / 2.0);
+            f.balls[k].p = p;
+            f.balls[k].v = geom::scale(along, f.rules.v);
+            f.balls[k].held = true;
+            f.balls[k].boost = 0.0;
+            if t > w.t_pass + ORBIT_GAP * beat && t > w.t0 + 0.5 * close && through(f, k, p0, s.rad * 0.4) {
+                w.t_pass = t;
+                let at = f.balls[o].p;
+                f.ev(
+                    "fx_orbit",
+                    k as i64,
+                    vec![fv(at[0]), fv(at[1]), fv(along[0]), fv(along[1])],
+                );
+                if hurt(f, k, DMG_ORBIT, "orbit", at, 0) {
+                    // on its way past it sends the enemy at the live ropes
+                    let out = if geom::norm(at) > 0.05 { unit(at) } else { along };
+                    f.knock(o, geom::add(out, geom::scale(along, 0.6)), ORBIT_KNOCK);
+                }
+            }
+        } else if w.on && t >= w.t_end {
+            w.on = false;
+            if s.tiny.is_none() {
+                f.balls[k].held = false;
+            }
+        }
         if t >= w.t_end + open {
             f.rules.a = w.a0;
             f.ev("world_end", k as i64, vec![]);
@@ -1814,7 +1867,15 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
         }
         "world" => {
             if f.brain.soprillo[k].world.is_none() {
+                cut(f);
                 let a0 = f.rules.a;
+                // round the way that meets the enemy sooner
+                let foe = f.balls[o].p;
+                let spin = if me[0] * foe[1] - me[1] * foe[0] >= 0.0 {
+                    1.0
+                } else {
+                    -1.0
+                };
                 let (close, hold, open) = (WORLD_CLOSE * beat, WORLD_BEATS * beat, WORLD_OPEN * beat);
                 f.brain.soprillo[k].world = Some(World {
                     t0: t,
@@ -1822,6 +1883,9 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
                     a0,
                     t_zap: f64::NEG_INFINITY,
                     squeezed: false,
+                    spin,
+                    on: true,
+                    t_pass: f64::NEG_INFINITY,
                 });
                 // the enemy knows the strip along every rope is closing
                 let half = (a0 - WORLD_A) / 2.0;
@@ -1842,7 +1906,7 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
                 f.ev(
                     "world",
                     k as i64,
-                    vec![fv(close), fv(hold), fv(open), fv(WORLD_A), fv(a0)],
+                    vec![fv(close), fv(hold), fv(open), fv(WORLD_A), fv(a0), fv(spin)],
                 );
             }
         }

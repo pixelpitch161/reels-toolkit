@@ -1039,6 +1039,121 @@ fn shrink(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
     }
 }
 
+// ---- SMALL WORLD's laps (every look, and the plain one)
+
+/// The Soprillo's laps of the small ring: the streak it drags round its circle, and its clip of the enemy on the
+/// way past.
+pub(super) fn orbit(k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
+    let (cam, t) = (c.cam, c.t);
+    let Some((e, _, _, _)) = world_now(p, k, t) else {
+        return;
+    };
+    let (close, hold, spin) = (e.f(3), e.f(4), e.f(8));
+    let age = t - e.t;
+    if spin != 0.0
+        && age > 0.25 * close
+        && age < close + hold
+        && let Some((me, rp)) = c.me
+    {
+        let r = dmath::hypot(c.pos[0], c.pos[1]);
+        let th = dmath::atan2(c.pos[1], c.pos[0]);
+        // it comes up to speed as the ropes close, and the streak grows with it
+        let up = ((age - 0.25 * close) / (0.75 * close)).clamp(0.0, 1.0);
+        let out = ((close + hold - age) / 0.2).clamp(0.0, 1.0);
+        let long = 4.2 * up * out;
+        if r > 0.2 && long > 0.05 {
+            let at = |ph: f64, side: f64| {
+                let a = th - spin * ph;
+                let rr = r + side;
+                bold::at(cam, rr * dmath::cos(a), rr * dmath::sin(a), 0.5)
+            };
+            let half = |ph: f64| 0.42 * dmath::pow((1.0 - ph / long).max(0.0), 0.7);
+            let n = 36;
+            let ribbon = |k_w: f64| -> Vec<P2> {
+                let mut pts: Vec<P2> = (0..=n)
+                    .map(|i| f64::from(i) / f64::from(n) * long)
+                    .map(|ph| at(ph, half(ph) * k_w))
+                    .collect();
+                pts.extend(
+                    (0..=n)
+                        .rev()
+                        .map(|i| f64::from(i) / f64::from(n) * long)
+                        .map(|ph| at(ph, -half(ph) * k_w)),
+                );
+                pts
+            };
+            let mut m = Masked {
+                img: &mut *img,
+                holes: holes(c),
+            };
+            let outer = ribbon(1.0);
+            let mut edge = outer.clone();
+            edge.push(outer[0]);
+            let mid: Vec<P2> = (0..=n).map(|i| at(f64::from(i) / f64::from(n) * long, 0.0)).collect();
+            super::vis::glow_pts(&mut m, &mid, rp * 1.1, CANARY, 0.6);
+            px::polyline(&mut m, &edge, 4.0, INK, 0.85);
+            px::poly(&mut m, &outer, CANARY, 0.95);
+            px::poly(&mut m, &ribbon(0.45), WHITE, 0.95);
+            // the copies of itself it leaves behind
+            for j in 1..=5 {
+                let ph = long * f64::from(j) / 6.5;
+                let q = at(ph, 0.0);
+                let a = 0.8 - 0.13 * f64::from(j);
+                px::ring(&mut m, q, rp * (1.0 - 0.09 * f64::from(j)), 3.0, WHITE, a);
+                px::ring(&mut m, q, rp * (1.0 - 0.09 * f64::from(j)) + 2.5, 1.5, INK, 0.6 * a);
+            }
+            // the air in front of it
+            let ahead = at(-0.3, 0.0);
+            let (dx, dy) = (ahead.0 - me.0, ahead.1 - me.1);
+            let ang = dmath::atan2(dy, dx);
+            px::ink_arc(&mut m, me, rp * 1.3, 4.0, ang - 0.9, ang + 0.9, WHITE, up * out);
+        }
+    }
+    // the clip on the way past
+    for ev in recent(p, k, t, 0.3) {
+        let a = t - ev.t;
+        if ev.kind != "fx_orbit" || a >= 0.24 {
+            continue;
+        }
+        let at = [ev.f(3), ev.f(4)];
+        let d = sdir(cam, at, [ev.f(5), ev.f(6)], 0.5);
+        let o = c.foe.map_or(bold::at(cam, at[0], at[1], 0.5), |b| b.0);
+        let rp = c.foe.map_or(60.0, |b| b.1);
+        let u = a / 0.24;
+        let e1 = bold::ease_out(u);
+        let reach = rp * (1.2 + 1.3 * e1);
+        let (p0, p1) = (
+            (o.0 - d.0 * reach, o.1 - d.1 * reach),
+            (o.0 + d.0 * reach, o.1 + d.1 * reach),
+        );
+        let w = 9.0 * (1.0 - u) + 1.5;
+        let (nx, ny) = (-d.1, d.0);
+        let slash = [p0, (o.0 + nx * w, o.1 + ny * w), p1, (o.0 - nx * w, o.1 - ny * w)];
+        px::polyline(
+            img,
+            &[slash[0], slash[1], slash[2], slash[3], slash[0]],
+            3.0,
+            INK,
+            0.8 * (1.0 - u),
+        );
+        px::poly(img, &slash, WHITE, 1.0 - u);
+        px::ink_star(img, o, 14.0 + 40.0 * e1, 6.0, 6, seed_of(ev) as f64, CANARY, 1.0 - u);
+        sparks(
+            img,
+            p1,
+            a,
+            0.24,
+            8,
+            420.0,
+            seed_of(ev),
+            CANARY,
+            dmath::atan2(d.1, d.0),
+            0.9,
+            300.0,
+        );
+    }
+}
+
 // ---- JL: 33 CENTIMETRES
 
 fn speck(look: u8, k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
