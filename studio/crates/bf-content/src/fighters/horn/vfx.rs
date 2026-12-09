@@ -428,6 +428,7 @@ pub fn outline(arr: &mut Img<f32>, depth: &Img<f32>, pts: &[P2], z: f64, w: f64,
 }
 
 /// A jagged path from `a` to `b`: each half is broken again, `depth` times.
+#[allow(dead_code)]
 pub fn bolt_path(a: P2, b: P2, seed: u64, rough: f64, depth: u32) -> Vec<P2> {
     let mut pts = vec![a, b];
     let mut amp = dmath::hypot(b.0 - a.0, b.1 - a.1) * rough;
@@ -454,6 +455,7 @@ pub fn bolt_path(a: P2, b: P2, seed: u64, rough: f64, depth: u32) -> Vec<P2> {
 }
 
 /// Lightning along a path: a wide glow, a coloured body and a white core. `k` 0 to 1 is how bright.
+#[allow(dead_code)]
 pub fn bolt(arr: &mut Img<f32>, depth: &Img<f32>, pts: &[P2], z: f64, w: f64, col: V3, k: f64) {
     for wd in pts.windows(2) {
         let (a, b) = (wd[0], wd[1]);

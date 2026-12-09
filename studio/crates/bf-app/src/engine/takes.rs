@@ -167,10 +167,10 @@ pub fn markers(story: &Story, show: &Show) -> Vec<(f32, String)> {
             .iter()
             .find(|f| &f.name == name)
             .map(|f| f.low.name.as_str());
-        let first = story
-            .firsts
-            .iter()
-            .find(|(_, who, ability)| *who == k && Some(ability.as_str()) == low);
+        // a rework form can show the move by another name (the second form's Horn: FLASHOVER)
+        let first = story.firsts.iter().find(|(_, who, ability)| {
+            *who == k && low.is_some_and(|low| bf_core::roster::same_move(name, low, ability))
+        });
         if let Some(&(t, _, _)) = first {
             m.push((t, "Desperation"));
         }
@@ -485,7 +485,7 @@ impl Worker {
         let rec = bf_sim::run(&setup, true).map_err(|e| plain(&format!("Seed {seed} cannot be fought: {e}")))?;
         let show = Show::new(&rec, &ff).map_err(|e| show_problem(seed, &e))?;
         let sheet = BeatSheet::for_fight(setup.fighters, ff.bold()).shown_hp(ff.hp_shown());
-        let lows = [setup.fighters[0].low.name.as_str(), setup.fighters[1].low.name.as_str()];
+        let lows = setup.lows();
         let story = bf_story::story(&rec, &show.grid, &sheet, lows);
         let verdict = bf_story::score(&story, &sheet);
         let candidate = Candidate { seed, story, verdict };

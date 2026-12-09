@@ -1,24 +1,27 @@
 //! HORN's card: what the Match-up corner card and the Music screen say about it.
 //!
-//! Sources: the docstring of `kit/fighters/horn.py`, its roster entry (a call on every beat, up to 4 echo ghosts,
-//! one more per landed blast; STOPPED HORN 6 beats, HORN RIP 8 beats, FINAL FLICK below 25 HP), the colour table of
+//! The weapon and its abilities are the reworked French Horn's (its second form,
+//! `docs/studio/2026-12-09-horn-rework-design.md`), the one a new fight gets: the flamethrower, the backdraft, the
+//! rocket rip and FLASHOVER. The rest comes from the docstring of `kit/fighters/horn.py`, the colour table of
 //! `docs/ballfight/RULES.md` (copper) and its kit config `ballfight_trombone_vs_horn` (role `melody`).
 
 use crate::cards::FighterCard;
 
 /// Its card.
 pub static CARD: Option<FighterCard> = Some(FighterCard {
-    weapon: "Echo call",
-    text: "On every beat a round blast rings out of the ball. Echo ghosts trail along its path and repeat each call a \
-           beat later. Every blast that lands adds a ghost, up to four.",
+    weapon: "Flamethrower",
+    text: "The bell breathes fire for three beats, then takes a beat of breath. It stands off at the length of its \
+           flame and walks the jet onto the enemy, who keeps burning for a beat after. The bell turns slowly while it \
+           burns, so the way out is round the side of the jet.",
     abilities: [
-        "A copper hand plugs the bell and blocks every hit for 6 beats",
-        "Twice as fast for 8 beats: the echoes come back on the eighths",
-        "A giant glove flicks the enemy into the ropes, below 25 HP",
+        "Backdraft: the hand shuts the bell for 2 beats, then a wide cone of fire throws the enemy into the ropes",
+        "Rocket rip: three dashes from rope to rope, each lane shown first, leaving a trail of fire",
+        "Flashover: the floor burns from the ropes inward until only a small circle in the middle is safe, below 250 \
+         HP",
     ],
     colour: "Copper",
     usually_plays: "Melody",
-    music_title: "French horn, the echo call",
+    music_title: "French horn, the flamethrower",
     music_text: "A round, mellow call on every beat, each echo quieter and darker, a hunting call in fifths.",
     can_play_bass: false,
     // No horn of its own among the emoji: the postal horn is the nearest.
@@ -62,7 +65,7 @@ mod tests {
                 assert!(!text.to_uppercase().contains(retired), "{text:?}");
             }
         }
-        assert!(c.abilities[2].ends_with("below 25 HP"));
+        assert!(c.abilities[2].starts_with("Flashover: ") && c.abilities[2].ends_with("below 250 HP"));
         assert!(!c.can_play_bass && !c.emoji.is_empty());
         assert!(c.tags.iter().all(|t| t.starts_with('#') && *t == t.to_lowercase()));
         // the dispatch finds it

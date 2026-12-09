@@ -29,7 +29,8 @@ pub struct Args {
     /// The damage scale.
     #[arg(long, default_value_t = 0.45)]
     pub dmg: f64,
-    /// Print one fight's events of these kinds (comma separated) instead of the sums.
+    /// Print one fight's events of these kinds (comma separated) instead of the sums; `*` prints every event of every
+    /// fight.
     #[arg(long)]
     pub show: Option<String>,
 }
@@ -76,8 +77,8 @@ pub fn run(a: &Args, _ctx: &Ctx) -> Done {
         wins += usize::from(rec.winner == Some(0));
         for e in &rec.events {
             if let Some(show) = &a.show
-                && seed == 1
-                && show.split(',').any(|k| k == e.kind)
+                && (seed == 1 || show.starts_with('*'))
+                && show.split(',').any(|k| k == e.kind || k == "*")
             {
                 say(&format!("{:7.3} {} {:?}", e.t - t_fight, e.kind, e.fields));
             }

@@ -552,7 +552,7 @@ impl Picture {
             parts: Vec::new(),
             traj: Vec::new(),
             status: hud::status_list(&rec.events),
-            abil: hud::abilities(&cfg, &rec.events, t_ko, g.beat, g.bar)?,
+            abil: hud::abilities(&cfg, &rec, t_ko, g.beat, g.bar)?,
             flash_t: Vec::new(),
             fx: Fx::new(fx_seed),
             looks: Vec::new(),
