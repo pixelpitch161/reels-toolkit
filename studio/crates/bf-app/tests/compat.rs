@@ -893,6 +893,8 @@ fn make_this_versions_files() {
         pinned: None,
         tuning: Vec::new(),
         base: None,
+        venue: bf_app::model::draft::new_venue(),
+        venue_mood: bf_app::model::draft::new_venue_mood(),
     };
     assert_eq!(draft.fighters, ["FLUTE", "TROMBONE"], "the starting pair");
     engine.send(Command::DescribeFight {
