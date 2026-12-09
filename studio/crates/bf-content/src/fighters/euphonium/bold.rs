@@ -157,6 +157,11 @@ impl EuphoniumLook {
             .filter(|l| l.kind != "barrage")
             .map(|l| (l.salvo, l.j, l.x, l.z, l.t, l.hit != 0));
         let mut out = groups(salvos, self.splash("mortar"));
+        for g in &mut out {
+            if let Some((splash, _)) = self.size(g.salvo) {
+                g.r = splash;
+            }
+        }
         let splash = self.splash("barrage");
         out.extend(recent().filter(|l| l.kind == "barrage").map(|l| Group {
             salvo: l.salvo,
@@ -218,7 +223,7 @@ impl EuphoniumLook {
                 fx.mk.add(
                     l.t,
                     Mark {
-                        size: 0.44,
+                        size: 0.44 * self.splash_of(l.salvo, &l.kind) / self.splash(&l.kind),
                         col: [44.0, 34.0, 30.0],
                         life: 2.5,
                         n: 1,
@@ -275,7 +280,8 @@ impl EuphoniumLook {
             .filter(|(sh, _)| !self.of_barrage(sh))
             .map(|(sh, s)| (sh.salvo, sh.j, sh.x1, sh.z1, *s, false));
         for g in groups(salvos, self.splash("mortar")) {
-            floor::target(ic, c, g.c[0], g.c[1], g.r, g.v, tint);
+            let r = self.size(g.salvo).map_or(g.r, |s| s.0);
+            floor::target(ic, c, g.c[0], g.c[1], r, g.v, tint);
         }
         for (sh, s) in flying.iter().filter(|(sh, _)| self.of_barrage(sh)) {
             // (its bright mark is drawn after the grade, over the dimmed ring)
@@ -301,7 +307,7 @@ impl EuphoniumLook {
         }
         for l in self.lands_within(p, t, CRATER_S) {
             let age = t - l.t;
-            let splash = self.splash(&l.kind);
+            let splash = self.splash_of(l.salvo, &l.kind);
             if l.hit != 0 {
                 // the crater: a dark dent with a lit rim, gone in two beats
                 let left = 1.0 - age / CRATER_S;
@@ -310,9 +316,10 @@ impl EuphoniumLook {
             }
         }
         for (sh, s) in &flying {
-            let splash = self.splash(if self.of_barrage(sh) { "barrage" } else { "mortar" });
+            let splash = self.splash_of(sh.salvo, if self.of_barrage(sh) { "barrage" } else { "mortar" });
             floor::shade(ic, c, sh.x1, sh.z1, 0.12 + (splash * 0.85 - 0.12) * s, 0.3 + 0.45 * s);
         }
+        self.lab_canvas(p, ic, c);
     }
 
     pub(super) fn bold_over_ring(
@@ -347,7 +354,7 @@ impl EuphoniumLook {
             return;
         }
         let c = bold::at(cam, x, z, y);
-        let rp = (0.17 * bold::px_per_unit(cam, x, z, y)).max(3.2);
+        let rp = (0.17 * bold::px_per_unit(cam, x, z, y)).max(3.2) * self.slug_size(sh.salvo);
         if !self.of_barrage(sh) {
             for (n, dt) in [0.07, 0.14].into_iter().enumerate() {
                 let q = shell_pos(sh, t - dt);
@@ -570,6 +577,7 @@ impl EuphoniumLook {
                 mirror(img, d, 1.0 - back / SWEEP_S, col);
             }
         }
+        self.lab_ink(p, img, f, drawn);
     }
 
     /// A salvo that lands on the enemy pops once, as big as all its shells together, not once a shell.

@@ -611,6 +611,213 @@ impl EuphoniumSound {
         Ok(())
     }
 
+    /// The rework try-outs (the engine's `brain::euphonium`): every new move plays its own notes and noise. A fight
+    /// without their events (every fight but a try-out's) plays nothing here.
+    fn lab(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        let k = self.k;
+        let bus = self.bus(ctx);
+        let beat = ctx.show.grid.beat;
+        let top = self.top(ctx);
+        let topf = f64::from(top);
+        let mut rows: Vec<f64> = Vec::new();
+        let mut hops = 0;
+        for e in &ctx.rec.events {
+            let t = e.t;
+            if t > ctx.show.t_ko + 0.01 {
+                break;
+            }
+            let kind = e.kind.as_str();
+            let mine = matches!(
+                kind,
+                "blast"
+                    | "band"
+                    | "band_hit"
+                    | "drill"
+                    | "order"
+                    | "fx_order_end"
+                    | "switch_call"
+                    | "switch"
+                    | "switch_off"
+                    | "mirror"
+                    | "mirror_back"
+                    | "big_one"
+                    | "big_boom"
+                    | "rolling"
+                    | "closing"
+                    | "roll_shell"
+                    | "ring_shell"
+                    | "skip"
+                    | "bomblet"
+                    | "mortar"
+            ) && event_is(H, e, 2, k)?;
+            if !mine {
+                continue;
+            }
+            let tq = ctx.q16(t);
+            let seed = noise_seed(H, t * 7.0)?;
+            let note = |mix: &mut Mix, m: f64, dur: f64, vel: f64, at: f64, gain: f64| -> Played {
+                let x = self.played(ctx, m, dur, vel)?;
+                mix.place(&bus, &Sig::Mono(x.to_vec()), at, gain, 0.2);
+                Ok(())
+            };
+            match kind {
+                "mortar" => hops = 0,
+                "blast" => {
+                    // point blank: a flat blat an octave down, the bell's bang and a rush of air
+                    note(mix, f64::from(self.note_at(ctx, tq)? - 12), 0.3, 1.0, t, 0.5)?;
+                    mix.place("fx", &Sig::Mono(synth::thud(0.4, 150.0, 40.0, seed)), t, 0.5, 0.0);
+                    let air = synth::whoosh(0.3, 400.0, 5200.0, false, seed);
+                    mix.place("fx", &Sig::Mono(air), t, 0.16, 0.0);
+                }
+                "band" => {
+                    // the band marches in: oom-pah on the 8ths under a field drum
+                    for i in 0..8 {
+                        let at = tq + f64::from(i) * beat / 2.0;
+                        let m = if i % 2 == 0 { topf - 19.0 } else { topf - 7.0 };
+                        note(mix, m, 0.4 * beat, 0.9, at, if i % 2 == 0 { 0.4 } else { 0.26 })?;
+                        mix.place("drums", &Sig::Mono(synth::snare(0.09)), at, 0.12, 0.0);
+                        if i % 2 == 1 {
+                            mix.place("drums", &Sig::Mono(synth::snare(0.05)), at + beat / 4.0, 0.07, 0.0);
+                        }
+                    }
+                }
+                "band_hit" => {
+                    note(mix, topf - 12.0, 0.2, 1.0, t, 0.36)?;
+                    mix.place("drums", &Sig::Mono(synth::crash(0.5)), t, 0.06, 0.0);
+                    mix.place("fx", &Sig::Mono(synth::thud(0.25, 180.0, 60.0, seed)), t, 0.3, 0.0);
+                }
+                "drill" => {
+                    // fire at will: a scale climbing a step a beat over a rolling drum
+                    let secs = event_number(H, e, 3)?;
+                    let n = (secs / beat).round() as i32;
+                    for (i, d) in [0, 2, 4, 5, 7, 9, 11, 12].into_iter().enumerate().take(n.max(0) as usize) {
+                        let at = tq + i as f64 * beat;
+                        note(mix, topf - 12.0 + f64::from(d), 0.45 * beat, 0.95, at, 0.34)?;
+                        for j in 0..4 {
+                            let at = at + f64::from(j) * beat / 4.0;
+                            mix.place("drums", &Sig::Mono(synth::snare(0.05)), at, 0.07, 0.0);
+                        }
+                    }
+                }
+                "order" => {
+                    // orders: left, right, left on a field drum, and the shell whistling down on the last step
+                    let secs = event_number(H, e, 7)?;
+                    let n = (secs / (beat / 2.0)).round() as i32;
+                    for i in 0..n {
+                        let at = tq + f64::from(i) * beat / 2.0;
+                        mix.place("drums", &Sig::Mono(synth::snare(0.08)), at, 0.13, 0.0);
+                        if i % 2 == 0 {
+                            note(mix, topf - 12.0, 0.2 * beat, 0.9, at, 0.3)?;
+                        }
+                    }
+                    let fall = gliss(&self.played(ctx, topf, secs, 0.7)?, -12.0, secs)?;
+                    mix.place(&bus, &Sig::Mono(fall), t, 0.2, 0.2);
+                }
+                "fx_order_end" => {
+                    // broken: the call cracks
+                    let x = bend(&self.played(ctx, topf - 7.0, 0.3, 0.8)?, -4.0, 0.05, 0.3)?;
+                    mix.place(&bus, &Sig::Mono(x), t, 0.3, 0.2);
+                }
+                "switch_call" => {
+                    // it calls fire on itself: a note that climbs an octave until they change places
+                    let secs = event_number(H, e, 3)?;
+                    let x = gliss(&self.played(ctx, topf - 17.0, secs, 0.9)?, 12.0, secs)?;
+                    mix.place(&bus, &Sig::Mono(x), t, 0.36, 0.2);
+                    let air = synth::whoosh(secs, 300.0, 4200.0, true, seed);
+                    mix.place("fx", &Sig::Mono(air), t, 0.12, 0.0);
+                }
+                "switch" => {
+                    // they change places: the two notes of the octave swapped, and a ping
+                    note(mix, topf, 0.12, 1.0, t, 0.42)?;
+                    note(mix, topf - 12.0, 0.3, 1.0, t + 0.07, 0.42)?;
+                    let ping = clank(84.0, seed, CLANK_DUR, &CLANK_DECAYS)?;
+                    mix.place("fx", &Sig::Mono(ping), t, 0.1, 0.0);
+                }
+                "switch_off" => {
+                    let x = bend(&self.played(ctx, topf - 9.0, 0.35, 0.8)?, -5.0, 0.05, 0.35)?;
+                    mix.place(&bus, &Sig::Mono(x), t, 0.3, 0.2);
+                }
+                "mirror" => {
+                    // the mirror goes up: a glassy chord over a soft held fifth
+                    for (i, d) in [0.0, 7.0, 12.0].into_iter().enumerate() {
+                        let at = tq + i as f64 * 0.06;
+                        mix.place("fx", &Sig::Mono(synth::chime(topf + d, 1.2)), at, 0.12, 0.0);
+                    }
+                    note(mix, topf - 5.0, 1.5 * beat, 0.6, tq, 0.26)?;
+                }
+                "mirror_back" => {
+                    // an answer: the note thrown back, with a ping of glass
+                    note(mix, f64::from(self.note_at(ctx, tq)?), 0.18, 0.95, t, 0.34)?;
+                    mix.place("fx", &Sig::Mono(synth::chime(topf + 12.0, 0.4)), t, 0.1, 0.0);
+                }
+                "big_one" => {
+                    // the big one: a pedal that swells while the whistle falls two octaves
+                    let secs = event_number(H, e, 4)?;
+                    note(mix, topf - 24.0, secs, 1.0, tq, 0.4)?;
+                    let fall = gliss(&self.played(ctx, topf + 5.0, secs, 0.6)?, -24.0, secs)?;
+                    mix.place(&bus, &Sig::Mono(fall), t, 0.2, 0.2);
+                    let air = synth::whoosh(secs, 200.0, 3600.0, true, seed);
+                    mix.place("fx", &Sig::Mono(air), t, 0.14, 0.0);
+                    let lock = clank(72.0, seed, CLANK_DUR, &CLANK_DECAYS)?;
+                    mix.place("fx", &Sig::Mono(lock), t + event_number(H, e, 5)?, 0.14, 0.0);
+                }
+                "big_boom" => {
+                    for (d, g) in [(-24.0, 0.5), (-12.0, 0.4), (-5.0, 0.3)] {
+                        note(mix, topf + d, 1.2 * beat, 1.0, t, g)?;
+                    }
+                    mix.place("fx", &Sig::Mono(thunder(1.6, 44, true)?), t, 0.5, 0.0);
+                    mix.place("fx", &Sig::Mono(Self::boom(seed % 1000, 0.8)), t, 0.4, 0.0);
+                    mix.place("drums", &Sig::Mono(synth::crash(1.2)), t, 0.1, 0.0);
+                }
+                "rolling" | "closing" => {
+                    rows.clear();
+                    // a drum roll under the whole barrage
+                    for i in 0..18 {
+                        let at = tq + f64::from(i) * beat / 4.0;
+                        mix.place("drums", &Sig::Mono(synth::snare(0.05)), at, 0.05 + 0.004 * f64::from(i), 0.0);
+                    }
+                }
+                "roll_shell" | "ring_shell" => {
+                    // one note for every row or ring that lands: down the scale for the rolling barrage, up for the
+                    // closing ring
+                    let tl = ctx.q16(t);
+                    if !rows.contains(&tl) {
+                        rows.push(tl);
+                        let i = (rows.len() - 1).min(4);
+                        let m = if kind == "roll_shell" {
+                            [0, -2, -4, -5, -7][i]
+                        } else {
+                            [-12, -5, 0, 0, 0][i]
+                        };
+                        note(mix, f64::from(top + m), 0.45 * beat, 1.0, tl, 0.4)?;
+                    }
+                }
+                "skip" => {
+                    // a skipping shell's next landing: a step up each hop
+                    hops += 1;
+                    note(mix, f64::from(self.note_at(ctx, tq)? + 5 * hops - 5), 0.15, 0.9, t, 0.3)?;
+                }
+                "bomblet" => {
+                    let tl = ctx.q16(t);
+                    if !rows.contains(&tl) {
+                        rows.push(tl);
+                        if rows.len() > 8 {
+                            rows.remove(0);
+                        }
+                        // the cluster bursts: a crackle and a grace note
+                        note(mix, f64::from(self.note_at(ctx, tq)? + 7), 0.1, 0.8, t, 0.24)?;
+                        for j in 0..4 {
+                            let at = t + f64::from(j) * 0.028;
+                            mix.place("drums", &Sig::Mono(synth::snare(0.04)), at, 0.08, 0.0);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     /// `wah_wah(mix, tq, t)`: IDENTITY CRISIS copies SAD TROMBONE: the euphonium plays the plunger wah-wah down to the
     /// tonic, in amber (#48: for a moment the euphonium IS a trombone).
     fn wah_wah(&self, ctx: &MusicCtx, mix: &mut Mix, tq: f64, t: f64) -> Played {
@@ -704,6 +911,7 @@ impl Sound for EuphoniumSound {
 
     fn play_with(&self, ctx: &MusicCtx, bed: &dyn Bed, mix: &mut Mix, enemy: &dyn Sound) -> Played {
         self.salvos(ctx, mix)?;
+        self.lab(ctx, mix)?;
         self.events(ctx, bed, mix, enemy)
     }
 

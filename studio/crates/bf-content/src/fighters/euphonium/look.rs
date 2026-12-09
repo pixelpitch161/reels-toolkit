@@ -42,6 +42,8 @@ use crate::fighters::shared::reeds::{self, Num, Px};
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
 mod bold;
+#[path = "lab.rs"]
+mod lab;
 
 /// `INK`.
 const INK: V3 = [18.0, 10.0, 26.0];
@@ -309,6 +311,8 @@ pub struct EuphoniumLook {
     lands: Vec<Land>,
     /// `BARRAGE_SALVOS`.
     barrage_salvos: Vec<i64>,
+    /// The rework try-outs' shells: `(salvo, splash, style)` by salvo, from the workbench's `fx_shell` events.
+    sizes: Vec<(i64, f64, i64)>,
     /// `COPIES`.
     copies: Vec<Copy>,
     /// `SWATS`: `(t, lance owner, x, z)` of the swats of its shells.
@@ -449,6 +453,8 @@ impl Look for EuphoniumLook {
         self.salvos = state::salvos(ev, k);
         self.lands = state::lands(ev, k);
         self.barrage_salvos = ev.iter().filter(|e| mine(e, "barrage")).map(|e| e.i(4)).collect();
+        self.sizes = ev.iter().filter(|e| mine(e, "fx_shell")).map(|e| (e.i(3), e.f(4), e.i(5))).collect();
+        self.sizes.sort_by_key(|s| s.0);
         self.copies = ev
             .iter()
             .filter(|e| mine(e, "copy"))
