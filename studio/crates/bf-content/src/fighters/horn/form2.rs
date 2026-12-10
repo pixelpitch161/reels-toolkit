@@ -82,6 +82,10 @@ fn ss(a: f64, b: f64, x: f64) -> f64 {
 #[path = "form2_sp.rs"]
 mod sp;
 
+/// TRY-OUTS of the flamethrower's look (`BF_HORN_FL=RV1` .. `RV6`).
+#[path = "form2_rv.rs"]
+mod rv;
+
 #[derive(Clone, Copy)]
 struct Jet {
     t: f64,
@@ -299,7 +303,7 @@ impl HornLook {
     }
 
     /// The flamethrower.
-    fn flamethrower(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>, depth: &Img<f32>) {
+    fn flamethrower(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>, depth: &mut Img<f32>) {
         let (k, t) = (self.k, f.t.min(p.t_ko));
         let cam = f.cam;
         let o = 1 - k;
@@ -307,17 +311,20 @@ impl HornLook {
         let mut burning = false;
         let mut breath: Option<f64> = None;
         let mut seen = false;
+        let (mut on_t, mut off_t) = (None, None);
         for e in recent(p, k, t, 3.0) {
             match e.kind.as_str() {
                 "flame_on" => {
                     burning = true;
                     breath = None;
                     seen = true;
+                    on_t = Some(e.t);
                 }
                 "flame_off" => {
                     burning = false;
                     breath = Some(e.t);
                     seen = true;
+                    off_t = Some(e.t);
                 }
                 _ => {}
             }
@@ -332,6 +339,18 @@ impl HornLook {
                 burning = j.on;
             }
         }
+        if rv::on() {
+            let st = rv::State {
+                burning,
+                breath,
+                on_t,
+                off_t,
+            };
+            rv::draw(rv::style(), p, f, k, arr, depth, &js, &st);
+            self.r3_over(p, f, arr, depth);
+            return;
+        }
+        let depth: &Img<f32> = depth;
         let (fire, smoke) = jet_puffs(&js, t);
         let u = dirw(th);
 
@@ -739,7 +758,7 @@ impl HornLook {
                     n += 1.0;
                 }
                 if n > 3.0 {
-                    let w = (n / 24.0f64).min(1.0) * fl;
+                    let w = (n / 24.0f64).min(1.0) * fl * if rv::on() { rv::lamp_k() } else { 1.0 };
                     l.point(scene::to_world(sx / n, sz / n, 0.75), rgb.map(|c: f64| c * w), r);
                 }
             }
@@ -777,7 +796,7 @@ impl HornLook {
         for e in recent(p, k, t, 7.0) {
             let age = t - e.t;
             match e.kind.as_str() {
-                "fx_fl" if age < 2.4 => {
+                "fx_fl" if age < 2.4 && !rv::on() => {
                     n_fl += 1;
                     if n_fl % 2 == 0 && e.i(8) == 1 {
                         let (o, u) = ([e.f(3), e.f(4)], dirw(e.f(5)));
@@ -842,6 +861,9 @@ impl HornLook {
     #[allow(clippy::too_many_lines)]
     pub(super) fn r2_canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         self.r3_canvas(p, ic, c);
+        if rv::on() && c.in_fight {
+            rv::canvas(p, self.k, ic, c);
+        }
         let (k, t) = (self.k, c.t.min(p.t_ko));
         let o = 1 - k;
         let (me, foe) = (c.fs[k].p, c.fs[o].p);
@@ -914,7 +936,7 @@ impl HornLook {
         for e in recent(p, k, t, 0.5) {
             let age = t - e.t;
             match e.kind.as_str() {
-                "fx_fl" if age < 0.04 && e.i(8) == 1 => {
+                "fx_fl" if age < 0.04 && e.i(8) == 1 && !rv::on() => {
                     let u = dirw(e.f(5));
                     for (d, r, a) in [(0.9, 16.0, 0.34), (1.7, 22.0, 0.26), (2.4, 20.0, 0.16)] {
                         let s = scr(e.f(3) + u[0] * d, e.f(4) + u[1] * d, 0.7);
