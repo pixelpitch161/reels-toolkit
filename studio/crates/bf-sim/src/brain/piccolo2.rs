@@ -80,9 +80,24 @@ enum Hold {
     /// PG1: the held note, then the burst.
     Frost { t0: f64, burst: f64 },
     /// PG2: aiming the glass needle.
-    Glass { t0: f64, lock: f64, fire: f64, u: V2, b: V2, tgt: V2 },
+    Glass {
+        t0: f64,
+        lock: f64,
+        fire: f64,
+        u: V2,
+        b: V2,
+        tgt: V2,
+    },
     /// PG3: the four panes, then the break.
-    Box { t0: f64, c: V2, n: usize, next: f64, brk: f64, order: [usize; 4], out_: bool },
+    Box {
+        t0: f64,
+        c: V2,
+        n: usize,
+        next: f64,
+        brk: f64,
+        order: [usize; 4],
+        out_: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -173,10 +188,7 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
         }
         "PT2" if !busy && lab.sp.stitch.is_none() => {
             lab.aim = None;
-            lab.sp.hold = Some(Hold::Stitch {
-                t0: t,
-                fire: t + beat,
-            });
+            lab.sp.hold = Some(Hold::Stitch { t0: t, fire: t + beat });
             f.ev("pt_wind", k as i64, vec![fv(beat)]);
         }
         "PT3" if !busy => {
@@ -254,7 +266,11 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
                 order,
                 out_: false,
             });
-            f.ev("pg_box", k as i64, vec![fv(c[0]), fv(c[1]), fv(BOX_HALF), fv(4.5 * beat)]);
+            f.ev(
+                "pg_box",
+                k as i64,
+                vec![fv(c[0]), fv(c[1]), fv(BOX_HALF), fv(4.5 * beat)],
+            );
         }
         _ => {}
     }
@@ -350,7 +366,18 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
             let l = if n % 2 == 0 { l0 } else { l1 };
             lab.th = ang(l.0);
             let p0 = geom::add(me, geom::scale(l.0, r + 0.1));
-            shoot(f, k, lab, 3, n % 2, p0, geom::scale(l.0, SHOT_SPEED), SHOT_R, DMG_TRILL, 1);
+            shoot(
+                f,
+                k,
+                lab,
+                3,
+                n % 2,
+                p0,
+                geom::scale(l.0, SHOT_SPEED),
+                SHOT_R,
+                DMG_TRILL,
+                1,
+            );
             lab.sp.trill = Some((until, next + TRILL_BEATS * beat / TRILL_SHOTS as f64, n + 1));
         } else if n >= TRILL_SHOTS || t > until {
             lab.sp.trill = None;
@@ -359,7 +386,10 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
         } else {
             lab.th = turn_to(lab.th, ang(geom::sub(foe, me)), 12.0 * dt);
         }
-        out = Some((9, ((t - (until - TRILL_BEATS * beat)) / (TRILL_BEATS * beat)).clamp(0.0, 1.0)));
+        out = Some((
+            9,
+            ((t - (until - TRILL_BEATS * beat)) / (TRILL_BEATS * beat)).clamp(0.0, 1.0),
+        ));
     }
 
     // ---- PT2 the stitch's seam: where its needle is, and the pull once it is spent
@@ -387,7 +417,14 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
             f.ev(
                 "pt_pull",
                 k as i64,
-                vec![fv(p0[0]), fv(p0[1]), fv(p1[0]), fv(p1[1]), iv(i64::from(caught)), iv(ax as i64)],
+                vec![
+                    fv(p0[0]),
+                    fv(p0[1]),
+                    fv(p1[0]),
+                    fv(p1[1]),
+                    iv(i64::from(caught)),
+                    iv(ax as i64),
+                ],
             );
         }
     }
@@ -425,10 +462,18 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
             let lead_ = geom::add(foe, geom::scale(foe_v, 0.8 * (lb.t1 - t)));
             lb.to = [clamp(lead_[0], -lim, lim), clamp(lead_[1], -lim, lim)];
             if fx {
-                f.ev("po_lob_aim", k as i64, vec![iv(lb.n), fv(lb.to[0]), fv(lb.to[1]), iv(0)]);
+                f.ev(
+                    "po_lob_aim",
+                    k as i64,
+                    vec![iv(lb.n), fv(lb.to[0]), fv(lb.to[1]), iv(0)],
+                );
             }
         } else if t - dt < lb.t1 - 0.5 * beat {
-            f.ev("po_lob_aim", k as i64, vec![iv(lb.n), fv(lb.to[0]), fv(lb.to[1]), iv(1)]);
+            f.ev(
+                "po_lob_aim",
+                k as i64,
+                vec![iv(lb.n), fv(lb.to[0]), fv(lb.to[1]), iv(1)],
+            );
         }
         if t >= lb.t1 {
             let foe = f.balls[o].p;
@@ -437,10 +482,18 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
             if hit && f.damage(k, o, DMG_LOB, "lob", foe, lb.n) {
                 let ball = &mut f.balls[o];
                 ball.stun = ball.stun.max(0.35 * beat);
-                let away = if d > 0.05 { unit(geom::sub(foe, lb.to)) } else { unit(geom::sub(foe, me)) };
+                let away = if d > 0.05 {
+                    unit(geom::sub(foe, lb.to))
+                } else {
+                    unit(geom::sub(foe, me))
+                };
                 f.knock(o, away, 1.6);
             }
-            f.ev("po_land", k as i64, vec![fv(lb.to[0]), fv(lb.to[1]), iv(i64::from(hit)), iv(lb.n)]);
+            f.ev(
+                "po_land",
+                k as i64,
+                vec![fv(lb.to[0]), fv(lb.to[1]), iv(i64::from(hit)), iv(lb.n)],
+            );
             let _ = lb.from;
         } else {
             keep.push(lb);
@@ -459,7 +512,11 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
         match h {
             Hold::Stitch { t0, fire } => {
                 // across the ring the long way, drifting toward the enemy along the other
-                let along = if (foe[0] - me[0]).abs() > (foe[1] - me[1]).abs() { 0 } else { 1 };
+                let along = if (foe[0] - me[0]).abs() > (foe[1] - me[1]).abs() {
+                    0
+                } else {
+                    1
+                };
                 let ax = 1 - along;
                 let drift = if foe[along] >= me[along] { 1.0 } else { -1.0 };
                 let cross = if me[ax] > 0.0 { -1.0 } else { 1.0 };
@@ -525,10 +582,29 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
                     f.ev(
                         "pc_aim",
                         k as i64,
-                        vec![fv(me[0]), fv(me[1]), fv(bo[0]), fv(bo[1]), fv(tgt[0]), fv(tgt[1]), iv(2)],
+                        vec![
+                            fv(me[0]),
+                            fv(me[1]),
+                            fv(bo[0]),
+                            fv(bo[1]),
+                            fv(tgt[0]),
+                            fv(tgt[1]),
+                            iv(2),
+                        ],
                     );
                     let p0 = geom::add(me, geom::scale(u, r + 0.1));
-                    shoot(f, k, lab, 0, 1, p0, geom::scale(u, SHOT_SPEED * 1.3), SHOT_R * 1.4, DMG_TOP_SHOT, 3);
+                    shoot(
+                        f,
+                        k,
+                        lab,
+                        0,
+                        1,
+                        p0,
+                        geom::scale(u, SHOT_SPEED * 1.3),
+                        SHOT_R * 1.4,
+                        DMG_TOP_SHOT,
+                        3,
+                    );
                     lab.th = ang(u);
                 }
                 lab.sp.hold = if hit || front > TOP_REACH {
@@ -550,7 +626,18 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
                         let p0 = geom::add(p0, geom::scale(unit(p0), -0.06));
                         let aim = geom::add(foe, geom::scale(foe_v, 0.25));
                         let u = unit(geom::sub(aim, p0));
-                        shoot(f, k, lab, 8, 1, p0, geom::scale(u, SHARD_SPEED), 0.08, DMG_FROST_SHARD, 0);
+                        shoot(
+                            f,
+                            k,
+                            lab,
+                            8,
+                            1,
+                            p0,
+                            geom::scale(u, SHARD_SPEED),
+                            0.08,
+                            DMG_FROST_SHARD,
+                            0,
+                        );
                     }
                     f.ev("pg_burst", k as i64, vec![iv(FROST_SHARDS)]);
                     lab.sp.hold = None;
@@ -573,20 +660,46 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
                     f.ev(
                         "pc_aim",
                         k as i64,
-                        vec![fv(me[0]), fv(me[1]), fv(b[0]), fv(b[1]), fv(tgt[0]), fv(tgt[1]), iv(i64::from(t >= lock))],
+                        vec![
+                            fv(me[0]),
+                            fv(me[1]),
+                            fv(b[0]),
+                            fv(b[1]),
+                            fv(tgt[0]),
+                            fv(tgt[1]),
+                            iv(i64::from(t >= lock)),
+                        ],
                     );
                 }
                 lab.th = turn_to(lab.th, ang(u), 12.0 * dt);
                 if t >= fire {
                     let p0 = geom::add(me, geom::scale(u, r + 0.1));
-                    shoot(f, k, lab, 7, 0, p0, geom::scale(u, GLASS_SPEED), SHOT_R * 1.6, DMG_GLASS, 2);
+                    shoot(
+                        f,
+                        k,
+                        lab,
+                        7,
+                        0,
+                        p0,
+                        geom::scale(u, GLASS_SPEED),
+                        SHOT_R * 1.6,
+                        DMG_GLASS,
+                        2,
+                    );
                     lab.sp.hold = None;
                     lab.next = t + beat;
                     let b = &mut f.balls[k];
                     b.v = geom::scale(u, -f.rules.v);
                     b.boost = 1.6;
                 } else {
-                    lab.sp.hold = Some(Hold::Glass { t0, lock, fire, u, b, tgt });
+                    lab.sp.hold = Some(Hold::Glass {
+                        t0,
+                        lock,
+                        fire,
+                        u,
+                        b,
+                        tgt,
+                    });
                 }
             }
             Hold::Box {
@@ -608,7 +721,11 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
                 while n < 4 && t >= next {
                     let s = order[n];
                     // each rising note rings one pane, brighter
-                    f.ev("pg_pane", k as i64, vec![iv(n as i64), iv(s as i64), fv(c[0]), fv(c[1]), fv(BOX_HALF)]);
+                    f.ev(
+                        "pg_pane",
+                        k as i64,
+                        vec![iv(n as i64), iv(s as i64), fv(c[0]), fv(c[1]), fv(BOX_HALF)],
+                    );
                     n += 1;
                     next += beat;
                 }
@@ -618,7 +735,11 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
                         let ball = &mut f.balls[o];
                         ball.stun = ball.stun.max(0.5 * beat);
                     }
-                    f.ev("pg_break", k as i64, vec![fv(c[0]), fv(c[1]), fv(BOX_HALF), iv(i64::from(inside))]);
+                    f.ev(
+                        "pg_break",
+                        k as i64,
+                        vec![fv(c[0]), fv(c[1]), fv(BOX_HALF), iv(i64::from(inside))],
+                    );
                     lab.sp.panes = [false; 4];
                     lab.sp.hold = None;
                     lab.next = t + beat;

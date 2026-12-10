@@ -203,7 +203,12 @@ fn shatter_web(a: f64, seed: u64, blows: &[V2]) -> Vec<(f64, Vec<V2>)> {
                 }
                 if st >= 1 && r() < 0.2 {
                     let side = if r() < 0.5 { -1.0 } else { 1.0 };
-                    forks.push((q, dir + side * (0.35 + 0.35 * r()), f0 + run / SHF_RUN, 2 + (r() * 3.0) as i32));
+                    forks.push((
+                        q,
+                        dir + side * (0.35 + 0.35 * r()),
+                        f0 + run / SHF_RUN,
+                        2 + (r() * 3.0) as i32,
+                    ));
                 }
                 p = q;
             }
@@ -244,9 +249,10 @@ fn shatter_web(a: f64, seed: u64, blows: &[V2]) -> Vec<(f64, Vec<V2>)> {
                     continue;
                 }
                 let (sa, sb) = (&spokes[j], &spokes[(j + 1) % m]);
-                let (Some((pa, la)), Some((pb, lb))) =
-                    (at_radius(sa, c, rr * (0.9 + 0.2 * r())), at_radius(sb, c, rr * (0.9 + 0.2 * r())))
-                else {
+                let (Some((pa, la)), Some((pb, lb))) = (
+                    at_radius(sa, c, rr * (0.9 + 0.2 * r())),
+                    at_radius(sb, c, rr * (0.9 + 0.2 * r())),
+                ) else {
                     continue;
                 };
                 // a slight bow toward the blow, as rings in glass do
@@ -281,7 +287,11 @@ fn shatter_web(a: f64, seed: u64, blows: &[V2]) -> Vec<(f64, Vec<V2>)> {
         .collect();
     let gap = |q: V2, all: &[(V2, V2)]| all.iter().map(|&(a, b)| seg_dist(q, a, b)).fold(f64::MAX, f64::min);
     for _ in 0..40 {
-        let Some((far, d)) = samples.iter().map(|&q| (q, gap(q, &all))).max_by(|x, y| x.1.total_cmp(&y.1)) else {
+        let Some((far, d)) = samples
+            .iter()
+            .map(|&q| (q, gap(q, &all)))
+            .max_by(|x, y| x.1.total_cmp(&y.1))
+        else {
             break;
         };
         if d < 0.5 {
@@ -436,7 +446,11 @@ pub(super) fn fire(f: &mut Fight, k: usize, lab: &mut Lab, code: &str, ab: &Abil
             if b.glass.is_none() && b.statue <= t {
                 let wind = beat;
                 b.glass = Some((t + wind, me, false));
-                f.ev("pst_note", k as i64, vec![fv(me[0]), fv(me[1]), fv(wind), fv(STATUE_SPEED)]);
+                f.ev(
+                    "pst_note",
+                    k as i64,
+                    vec![fv(me[0]), fv(me[1]), fv(wind), fv(STATUE_SPEED)],
+                );
             }
         }
         "PG4" if !busy => {
@@ -445,7 +459,11 @@ pub(super) fn fire(f: &mut Fight, k: usize, lab: &mut Lab, code: &str, ab: &Abil
             let c = [clamp(foe[0], -m, m), clamp(foe[1], -m, m)];
             let dur = FLOOR_BEATS * beat;
             b.floor = Some((t, t + dur, c));
-            f.ev("pfl_glass", k as i64, vec![fv(c[0]), fv(c[1]), fv(dur), fv(FLOOR_R0), fv(FLOOR_R1)]);
+            f.ev(
+                "pfl_glass",
+                k as i64,
+                vec![fv(c[0]), fv(c[1]), fv(dur), fv(FLOOR_R0), fv(FLOOR_R1)],
+            );
         }
         "PG6" if !busy => {
             lab.aim = None;
@@ -462,7 +480,11 @@ pub(super) fn fire(f: &mut Fight, k: usize, lab: &mut Lab, code: &str, ab: &Abil
             let b1 = cl([-0.75 * b0[0] + j(1), -0.75 * b0[1] + j(2)]);
             let side = if h01(seed, 905) < 0.5 { 1.0 } else { -1.0 };
             let b2 = cl([-side * b0[1] * 0.8 + j(3), side * b0[0] * 0.8 + j(4)]);
-            let b2 = if geom::norm(geom::sub(b2, b0)) < 1.2 { cl([b2[0] * -1.0, b2[1]]) } else { b2 };
+            let b2 = if geom::norm(geom::sub(b2, b0)) < 1.2 {
+                cl([b2[0] * -1.0, b2[1]])
+            } else {
+                b2
+            };
             let blows = [b0, b1, b2];
             let web = shatter_web(aa, seed, &blows);
             let mut segs = Vec::new();
@@ -485,7 +507,16 @@ pub(super) fn fire(f: &mut Fight, k: usize, lab: &mut Lab, code: &str, ab: &Abil
                 }
                 f.ev("pgf_path", k as i64, data);
             }
-            b.shf = Some(Shf { t0: t, c0, d, segs, last: 0.0, blows, landed: 0, rumble: 0.0 });
+            b.shf = Some(Shf {
+                t0: t,
+                c0,
+                d,
+                segs,
+                last: 0.0,
+                blows,
+                landed: 0,
+                rumble: 0.0,
+            });
         }
         "PG5" => {
             if b.lines.is_empty() {
@@ -549,7 +580,11 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
                 if hit && f.damage(k, o, DMG_PECK, "peck", foe, i) {
                     f.knock(o, unit(geom::sub(to, from)), 0.9);
                 }
-                f.ev("pb_peck", k as i64, vec![iv(i), fv(to[0]), fv(to[1]), iv(i64::from(hit))]);
+                f.ev(
+                    "pb_peck",
+                    k as i64,
+                    vec![iv(i), fv(to[0]), fv(to[1]), iv(i64::from(hit))],
+                );
             }
         } else if t >= bd.next && t < bd.until {
             // the next bird folds its wings and dives at where they will be
@@ -612,7 +647,11 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
     if t < b.lost && !held {
         // its heading is pulled off course, one way then the other, every quarter beat
         let q = (t / (beat / 4.0)).floor() as i64;
-        let side = if (q * 2_654_435_761_i64).rem_euclid(7) < 4 { 1.0 } else { -1.0 };
+        let side = if (q * 2_654_435_761_i64).rem_euclid(7) < 4 {
+            1.0
+        } else {
+            -1.0
+        };
         let ball = &mut f.balls[o];
         let (c, s) = (dmath::cos(side * 5.0 * dt), dmath::sin(side * 5.0 * dt));
         ball.v = [ball.v[0] * c - ball.v[1] * s, ball.v[0] * s + ball.v[1] * c];
@@ -695,7 +734,11 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
                 let ball = &mut f.balls[o];
                 ball.stun = ball.stun.max(STATUE_BEATS * beat);
             }
-            f.ev("pst_glass", k as i64, vec![fv(foe[0]), fv(foe[1]), fv(STATUE_BEATS * beat)]);
+            f.ev(
+                "pst_glass",
+                k as i64,
+                vec![fv(foe[0]), fv(foe[1]), fv(STATUE_BEATS * beat)],
+            );
             b.glass = None;
             // its next bank shot is quick: it wants that glass broken
             lab.next = lab.next.min(t);
@@ -734,7 +777,11 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
                 ball.stun = ball.stun.max(beat);
                 ball.v = [0.0; 2];
             }
-            f.ev("pfl_break", k as i64, vec![fv(c[0]), fv(c[1]), fv(rr), iv(i64::from(on))]);
+            f.ev(
+                "pfl_break",
+                k as i64,
+                vec![fv(c[0]), fv(c[1]), fv(rr), iv(i64::from(on))],
+            );
             b.floor = None;
             lab.next = t + beat;
         } else {
@@ -751,10 +798,14 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
             }
             // it bends a little toward them as it runs
             let want = unit(geom::sub(foe, ln.p));
-            let turn = clamp(dmath::atan2(
-                ln.u[0] * want[1] - ln.u[1] * want[0],
-                ln.u[0] * want[0] + ln.u[1] * want[1],
-            ), -0.12, 0.12);
+            let turn = clamp(
+                dmath::atan2(
+                    ln.u[0] * want[1] - ln.u[1] * want[0],
+                    ln.u[0] * want[0] + ln.u[1] * want[1],
+                ),
+                -0.12,
+                0.12,
+            );
             ln.u = dirv(ang(ln.u) + turn);
             ln.p = geom::add(ln.p, geom::scale(ln.u, SPIRE_STEP));
             ln.next += SPIRE_STEP / SPIRE_SPEED;
@@ -786,7 +837,11 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
             if near && !held {
                 f.damage(k, o, DMG_SPIRE_BREAK, "spire_break", foe, 0);
             }
-            f.ev("psp_shatter", k as i64, vec![iv(i64::from(near && !held)), iv(b.spires.len() as i64)]);
+            f.ev(
+                "psp_shatter",
+                k as i64,
+                vec![iv(i64::from(near && !held)), iv(b.spires.len() as i64)],
+            );
             b.lines.clear();
             b.spires.clear();
             b.shatter_at = f64::MAX;
@@ -808,7 +863,11 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
         let th = t1 + SHF_SWEEP * beat;
         if t >= th && t >= sf.rumble {
             sf.rumble = t + beat / 8.0;
-            f.ev("pgf_rumble", k as i64, vec![fv(((t - th) / (SHF_HOLD * beat)).clamp(0.0, 1.0))]);
+            f.ev(
+                "pgf_rumble",
+                k as i64,
+                vec![fv(((t - th) / (SHF_HOLD * beat)).clamp(0.0, 1.0))],
+            );
         }
         if t >= t1 && !held && t >= sf.last + 0.12 {
             // a crack burns where the light has just run through it

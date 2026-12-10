@@ -15,8 +15,8 @@
 //! - `PG6` the shattered floor: three blows crack the floor like a pane of glass (straight spokes, rings between them,
 //!   cracks stopping where they meet); light runs corner to corner through the cracks alone; then every shard pops up.
 
-use super::*;
 use super::lab2::{lip, ring_in, shard};
+use super::*;
 
 /// The engine's numbers (`bf_sim::brain::piccolo::sp2`).
 const BIRD_R: f64 = 1.45;
@@ -58,7 +58,15 @@ fn bird(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, q: W2, y: f64, u: W2, f
     for s in [-1.0, 1.0] {
         let tip = add(back, n, s * span);
         let mid = add(lerp(q, tip, 0.5), u, 0.04);
-        path_light(arr, depth, cam, &[(q, y), (mid, y + lift * 0.6), (tip, y + lift)], 3.0, col, 1.0 * k);
+        path_light(
+            arr,
+            depth,
+            cam,
+            &[(q, y), (mid, y + lift * 0.6), (tip, y + lift)],
+            3.0,
+            col,
+            1.0 * k,
+        );
     }
     wline(arr, depth, cam, q, add(q, u, -0.22), y, 2.2, WHITE, 0.8 * k);
     wglow(arr, depth, cam, q, y, 0.14, WHITE, 1.0 * k);
@@ -92,13 +100,35 @@ fn floor_fn_glass(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, c: W2, age: f
     for j in 0..5 {
         let th = TAU * j as f64 / 5.0 + age * 1.3;
         let y = 0.3 + 0.9 * ((age * 0.7 + j as f64 * 0.2).rem_euclid(1.0));
-        star(arr, depth, cam, add(c, dirw(th), CLEAR + 0.22), y, 0.18, age * 4.0 + j as f64, WHITE, 0.8);
+        star(
+            arr,
+            depth,
+            cam,
+            add(c, dirw(th), CLEAR + 0.22),
+            y,
+            0.18,
+            age * 4.0 + j as f64,
+            WHITE,
+            0.8,
+        );
     }
     wglow(arr, depth, cam, c, 0.7, 0.9, ICE, 0.25);
 }
 
 /// A burst of spinning glass from `c`, `age` old, `n` pieces, flung `speed` out.
-fn burst(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, c: W2, y: f64, r0: f64, age: f64, life: f64, n: u64, speed: f64, seed: u64) {
+fn burst(
+    arr: &mut Img<f32>,
+    depth: &Img<f32>,
+    cam: &Cam,
+    c: W2,
+    y: f64,
+    r0: f64,
+    age: f64,
+    life: f64,
+    n: u64,
+    speed: f64,
+    seed: u64,
+) {
     if !(0.0..life).contains(&age) {
         return;
     }
@@ -108,7 +138,16 @@ fn burst(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, c: W2, y: f64, r0: f64
         let v = speed * (0.5 + rnd(seed, j + 50));
         let q = add(c, dirw(th), r0 + v * age);
         let yy = (y + (1.0 + 2.0 * rnd(seed, j + 90)) * age - 4.5 * age * age).max(0.03);
-        shard(arr, depth, cam, q, yy, 0.07 + 0.06 * rnd(seed, j + 7), age * 13.0 + j as f64, 1.0 - a);
+        shard(
+            arr,
+            depth,
+            cam,
+            q,
+            yy,
+            0.07 + 0.06 * rnd(seed, j + 7),
+            age * 13.0 + j as f64,
+            1.0 - a,
+        );
     }
 }
 
@@ -127,7 +166,9 @@ impl PiccoloLook {
                 // ---- PT4 birdsong
                 "pb_flock" => {
                     let (dur, n) = (e.f(3), e.i(4));
-                    let gone = recent(p, k, t, age + 1e-6).find(|g| g.kind == "pb_gone" && g.t >= e.t).map(|g| g.t);
+                    let gone = recent(p, k, t, age + 1e-6)
+                        .find(|g| g.kind == "pb_gone" && g.t >= e.t)
+                        .map(|g| g.t);
                     let end = gone.unwrap_or(e.t + dur + 0.6);
                     if t > end + 0.5 {
                         continue;
@@ -145,7 +186,10 @@ impl PiccoloLook {
                         let mut y = 0.75 + 0.08 * dmath::sin(t * 5.0 + i as f64);
                         let mut fold = 0.0;
                         // a dive, and the climb back to its place
-                        if let Some(d) = recent(p, k, t, 0.6).filter(|d| d.kind == "pb_dive" && d.i(3) == i).last() {
+                        if let Some(d) = recent(p, k, t, 0.6)
+                            .filter(|d| d.kind == "pb_dive" && d.i(3) == i)
+                            .last()
+                        {
                             let (a0, a1, dt_) = ([d.f(4), d.f(5)], [d.f(6), d.f(7)], d.f(8));
                             let s = (t - d.t) / dt_;
                             if s < 1.0 {
@@ -181,7 +225,9 @@ impl PiccoloLook {
                 // ---- PT5 the key ring
                 "pk_ring" => {
                     let dur = e.f(3);
-                    let back = recent(p, k, t, age + 1e-6).find(|g| g.kind == "pk_back" && g.t >= e.t).map(|g| g.t);
+                    let back = recent(p, k, t, age + 1e-6)
+                        .find(|g| g.kind == "pk_back" && g.t >= e.t)
+                        .map(|g| g.t);
                     let end = back.unwrap_or(e.t + dur);
                     if t > end + 0.2 {
                         continue;
@@ -192,7 +238,9 @@ impl PiccoloLook {
                         let at = |tt: f64| th0 + (tt - e.t) * KEY_SPIN * TAU;
                         let q = add(me, dirw(at(t)), KEY_R * out);
                         // the arc it sweeps, fading behind
-                        let arc: Vec<(W2, f64)> = (0..8).map(|j| (add(me, dirw(at(t - 0.012 * j as f64)), KEY_R * out), 0.5)).collect();
+                        let arc: Vec<(W2, f64)> = (0..8)
+                            .map(|j| (add(me, dirw(at(t - 0.012 * j as f64)), KEY_R * out), 0.5))
+                            .collect();
                         path_light(arr, depth, cam, &arc, 5.0, silver, 0.25 * out);
                         path_light(arr, depth, cam, &arc, 1.6, WHITE, 0.6 * out);
                         // the key: a cup and its lever
@@ -217,7 +265,17 @@ impl PiccoloLook {
                         let (lp, _) = lip(p, k, t, me);
                         for i in 0..4 {
                             let ph = (age * (8.0 + 20.0 * g) + i as f64 / 4.0).rem_euclid(1.0);
-                            wring(arr, depth, cam, lp, 0.42, 0.4 * (1.0 - ph) + 0.04, 1.0, ICE, 0.9 * ph * (1.0 - g));
+                            wring(
+                                arr,
+                                depth,
+                                cam,
+                                lp,
+                                0.42,
+                                0.4 * (1.0 - ph) + 0.04,
+                                1.0,
+                                ICE,
+                                0.9 * ph * (1.0 - g),
+                            );
                         }
                     } else {
                         let r = (age - wind) * speed;
@@ -247,11 +305,28 @@ impl PiccoloLook {
                         // its bearings spinning over its head: a broken ring turning, and a needle that cannot settle
                         for s in 0..3 {
                             let a0 = age * (5.0 + s as f64) + s as f64 * 2.1;
-                            let pts: Vec<(W2, f64)> = (0..10).map(|j| (add(foe, dirw(a0 + 0.17 * j as f64), 0.5 + 0.08 * s as f64), 1.0 + 0.05 * s as f64)).collect();
+                            let pts: Vec<(W2, f64)> = (0..10)
+                                .map(|j| {
+                                    (
+                                        add(foe, dirw(a0 + 0.17 * j as f64), 0.5 + 0.08 * s as f64),
+                                        1.0 + 0.05 * s as f64,
+                                    )
+                                })
+                                .collect();
                             path_light(arr, depth, cam, &pts, 1.8, ICE, 0.75 * fade);
                         }
                         let wob = dmath::sin(age * 9.0) * 1.4 + age * 3.0;
-                        wline(arr, depth, cam, add(foe, dirw(wob), -0.3), add(foe, dirw(wob), 0.3), 1.05, 2.0, WHITE, 0.8 * fade);
+                        wline(
+                            arr,
+                            depth,
+                            cam,
+                            add(foe, dirw(wob), -0.3),
+                            add(foe, dirw(wob), 0.3),
+                            1.05,
+                            2.0,
+                            WHITE,
+                            0.8 * fade,
+                        );
                     }
                 }
                 // ---- PO4 the chandelier
@@ -282,12 +357,29 @@ impl PiccoloLook {
                         let hang = 0.25 + 0.1 * (i % 2) as f64;
                         path_light(arr, depth, cam, &[(top, y), (top, y - hang)], 1.6, ICE, 0.9);
                         let tw = 0.5 + 0.5 * dmath::sin(t * 11.0 + i as f64 * 2.3);
-                        wglow(arr, depth, cam, top, y - hang, 0.07, WHITE, (0.5 + 0.6 * g) * (0.5 + 0.5 * tw));
+                        wglow(
+                            arr,
+                            depth,
+                            cam,
+                            top,
+                            y - hang,
+                            0.07,
+                            WHITE,
+                            (0.5 + 0.6 * g) * (0.5 + 0.5 * tw),
+                        );
                         if (i + (t * 6.0) as usize) % 5 == 0 {
                             star(arr, depth, cam, top, y - hang, 0.15 + 0.15 * g, t * 4.0, WHITE, 0.7);
                         }
                     }
-                    path_light(arr, depth, cam, &[(c, y + 0.4), (c, y - 0.45)], 2.0, mix(ICE, WHITE, 0.5), 0.9);
+                    path_light(
+                        arr,
+                        depth,
+                        cam,
+                        &[(c, y + 0.4), (c, y - 0.45)],
+                        2.0,
+                        mix(ICE, WHITE, 0.5),
+                        0.9,
+                    );
                     wglow(arr, depth, cam, c, y - 0.45, 0.12 + 0.12 * g, WHITE, 0.8 + 0.4 * g);
                 }
                 "pch_fall" => {
@@ -296,7 +388,17 @@ impl PiccoloLook {
                     if (0.0..0.7).contains(&a2) {
                         burst(arr, depth, cam, c, 0.3, 0.2, a2, 0.7, 36, 2.4, seed_of(e, 13));
                         let a = a2 / 0.7;
-                        wring(arr, depth, cam, c, 0.06, 0.3 + CHAND_R * a * 1.3, 2.4, ICE, 0.9 * (1.0 - a));
+                        wring(
+                            arr,
+                            depth,
+                            cam,
+                            c,
+                            0.06,
+                            0.3 + CHAND_R * a * 1.3,
+                            2.4,
+                            ICE,
+                            0.9 * (1.0 - a),
+                        );
                         if a2 < 0.1 {
                             wglow(arr, depth, cam, c, 0.4, 1.2, WHITE, 1.2 * (1.0 - a2 / 0.1));
                         }
@@ -319,20 +421,46 @@ impl PiccoloLook {
                     let r = age * speed;
                     if r < ECHO_REACH + 2.0 {
                         let fade = 1.0 - ss(ECHO_REACH - 1.0, ECHO_REACH + 2.0, r);
-                        let srcs = [c, [2.0 * A - c[0], c[1]], [c[0], 2.0 * A - c[1]], [-2.0 * A - c[0], c[1]], [c[0], -2.0 * A - c[1]]];
+                        let srcs = [
+                            c,
+                            [2.0 * A - c[0], c[1]],
+                            [c[0], 2.0 * A - c[1]],
+                            [-2.0 * A - c[0], c[1]],
+                            [c[0], -2.0 * A - c[1]],
+                        ];
                         for (j, s) in srcs.iter().enumerate() {
                             if r < 0.3 {
                                 continue;
                             }
                             let (cc, w, kk) = if j == 0 { (warm, 3.0, 0.9) } else { (ICE, 2.0, 0.65) };
                             ring_in(arr, depth, cam, *s, 0.42, r, w, cc, kk * fade);
-                            ring_in(arr, depth, cam, *s, 0.42, (r - 0.18).max(0.05), 1.0, WHITE, 0.4 * kk * fade);
+                            ring_in(
+                                arr,
+                                depth,
+                                cam,
+                                *s,
+                                0.42,
+                                (r - 0.18).max(0.05),
+                                1.0,
+                                WHITE,
+                                0.4 * kk * fade,
+                            );
                         }
                     }
                 }
                 "pec_hit" if age < 0.2 => {
                     let q = [e.f(4), e.f(5)];
-                    star(arr, depth, cam, q, 0.6, 0.4 * (1.0 - age / 0.2), 0.0, if e.i(3) == 0 { WHITE } else { ICE }, 0.9);
+                    star(
+                        arr,
+                        depth,
+                        cam,
+                        q,
+                        0.6,
+                        0.4 * (1.0 - age / 0.2),
+                        0.0,
+                        if e.i(3) == 0 { WHITE } else { ICE },
+                        0.9,
+                    );
                 }
                 // ---- PO6 the glass statue
                 "pst_note" => {
@@ -370,7 +498,9 @@ impl PiccoloLook {
                 }
                 "pst_glass" => {
                     let dur = e.f(5);
-                    let brk = recent(p, k, t, age + 1e-6).find(|g| g.kind == "pst_break" && g.t >= e.t).map(|g| g.t);
+                    let brk = recent(p, k, t, age + 1e-6)
+                        .find(|g| g.kind == "pst_break" && g.t >= e.t)
+                        .map(|g| g.t);
                     let end = brk.unwrap_or(e.t + dur);
                     if t < end {
                         let c = [e.f(3), e.f(4)];
@@ -380,16 +510,47 @@ impl PiccoloLook {
                         let sh = (age * 1.2).rem_euclid(1.0);
                         let q = add(c, dirw(0.3 + TAU * sh), CLEAR + 0.08);
                         path_light(arr, depth, cam, &[(q, 0.1), (q, 1.0 * up)], 3.0, WHITE, 0.5);
-                        star(arr, depth, cam, add(c, dirw(age * 2.0), CLEAR), 1.0, 0.25, age * 3.0, WHITE, 0.8);
+                        star(
+                            arr,
+                            depth,
+                            cam,
+                            add(c, dirw(age * 2.0), CLEAR),
+                            1.0,
+                            0.25,
+                            age * 3.0,
+                            WHITE,
+                            0.8,
+                        );
                     }
                 }
                 "pst_break" => {
                     if age < 0.6 {
                         let c = [e.f(3), e.f(4)];
                         let big = if e.i(5) == 1 { 1.0 } else { 0.6 };
-                        burst(arr, depth, cam, c, 0.5, CLEAR, age, 0.6, (28.0 * big) as u64, 2.6 * big, seed_of(e, 31));
+                        burst(
+                            arr,
+                            depth,
+                            cam,
+                            c,
+                            0.5,
+                            CLEAR,
+                            age,
+                            0.6,
+                            (28.0 * big) as u64,
+                            2.6 * big,
+                            seed_of(e, 31),
+                        );
                         if age < 0.1 {
-                            prism(arr, depth, cam, c, CLEAR + 0.08 + age, 1.1, 0.3, 1.5 * (1.0 - age / 0.1));
+                            prism(
+                                arr,
+                                depth,
+                                cam,
+                                c,
+                                CLEAR + 0.08 + age,
+                                1.1,
+                                0.3,
+                                1.5 * (1.0 - age / 0.1),
+                            );
                         }
                         if e.i(5) == 1 {
                             star(arr, depth, cam, c, 0.7, 1.3 * (1.0 - age / 0.6), 0.2, WHITE, 1.2);
@@ -399,7 +560,9 @@ impl PiccoloLook {
                 // ---- PG4 the glass floor: the cracks, in the air just over it
                 "pfl_glass" => {
                     let (c, dur, r0, r1) = ([e.f(3), e.f(4)], e.f(5), e.f(6), e.f(7));
-                    let brk = recent(p, k, t, age + 1e-6).find(|g| g.kind == "pfl_break" && g.t >= e.t).map(|g| g.t);
+                    let brk = recent(p, k, t, age + 1e-6)
+                        .find(|g| g.kind == "pfl_break" && g.t >= e.t)
+                        .map(|g| g.t);
                     let end = brk.unwrap_or(e.t + dur);
                     if t < end {
                         let g = (age / dur).min(1.0);
@@ -423,7 +586,16 @@ impl PiccoloLook {
                             let rad = rr * ri as f64 / 3.5;
                             if g * 3.0 > ri as f64 - 0.5 {
                                 let pts: Vec<(W2, f64)> = (0..=36)
-                                    .map(|j| (add(c, dirw(TAU * j as f64 / 36.0), rad + 0.06 * (rnd(seed, 100 + ri * 40 + (j % 36)) - 0.5)), 0.03))
+                                    .map(|j| {
+                                        (
+                                            add(
+                                                c,
+                                                dirw(TAU * j as f64 / 36.0),
+                                                rad + 0.06 * (rnd(seed, 100 + ri * 40 + (j % 36)) - 0.5),
+                                            ),
+                                            0.03,
+                                        )
+                                    })
                                     .collect();
                                 path_light(arr, depth, cam, &pts, 1.2, ICE, 0.45);
                             }
@@ -454,7 +626,9 @@ impl PiccoloLook {
                 // ---- PG5 crystal spires
                 "psp_spire" => {
                     let q = [e.f(4), e.f(5)];
-                    let sh = recent(p, k, t, age + 1e-6).find(|g| g.kind == "psp_shatter" && g.t >= e.t).map(|g| g.t);
+                    let sh = recent(p, k, t, age + 1e-6)
+                        .find(|g| g.kind == "psp_shatter" && g.t >= e.t)
+                        .map(|g| g.t);
                     if let Some(ts) = sh {
                         let a2 = t - ts;
                         if a2 < 0.5 {
@@ -485,7 +659,15 @@ impl PiccoloLook {
                             for c in 0..16u64 {
                                 let th = TAU * (c as f64 + 0.5 * rnd(seed, c)) / 16.0;
                                 let l = 0.15 + 0.22 * rnd(seed, c + 20);
-                                path_light(arr, depth, cam, &[(q, 0.03), (add(q, dirw(th), l), 0.03)], 1.1, WHITE, 0.75);
+                                path_light(
+                                    arr,
+                                    depth,
+                                    cam,
+                                    &[(q, 0.03), (add(q, dirw(th), l), 0.03)],
+                                    1.1,
+                                    WHITE,
+                                    0.75,
+                                );
                             }
                             wglow(arr, depth, cam, q, 0.04, 0.16, WHITE, 0.9);
                         }
@@ -501,14 +683,36 @@ impl PiccoloLook {
                         star(arr, depth, cam, q, 0.2, 1.7 * (1.0 - a3), 0.4, WHITE, 1.5);
                         wglow(arr, depth, cam, q, 0.2, 0.9, WHITE, 1.0 * (1.0 - a3));
                     }
-                    wring(arr, depth, cam, q, 0.04, 0.2 + 2.4 * ss(0.0, 0.35, age), 3.0, WHITE, 1.0 * (1.0 - a));
-                    wring(arr, depth, cam, q, 0.04, 0.1 + 1.4 * ss(0.05, 0.45, age), 2.0, ICE, 0.8 * (1.0 - a));
+                    wring(
+                        arr,
+                        depth,
+                        cam,
+                        q,
+                        0.04,
+                        0.2 + 2.4 * ss(0.0, 0.35, age),
+                        3.0,
+                        WHITE,
+                        1.0 * (1.0 - a),
+                    );
+                    wring(
+                        arr,
+                        depth,
+                        cam,
+                        q,
+                        0.04,
+                        0.1 + 1.4 * ss(0.05, 0.45, age),
+                        2.0,
+                        ICE,
+                        0.8 * (1.0 - a),
+                    );
                     burst(arr, depth, cam, q, 0.05, 0.05, age, 0.6, 18, 2.2, seed);
                     sparks(arr, depth, cam, q, 0.08, age, 0.35, 16, 3.2, seed + 3, WHITE, None);
                 }
                 // ---- PG6 the shattered floor: a crack racing through the glass, then the light racing along it
                 "pgf_path" => {
-                    let Some(g) = recent(p, k, t, age + 1e-6).find(|g| g.kind == "pgf_glass" && (g.t - e.t).abs() < 1e-6) else {
+                    let Some(g) =
+                        recent(p, k, t, age + 1e-6).find(|g| g.kind == "pgf_glass" && (g.t - e.t).abs() < 1e-6)
+                    else {
                         continue;
                     };
                     let (beat, c0, t1, tb) = shf_of(g);
@@ -539,15 +743,44 @@ impl PiccoloLook {
                         let pe = lerp(pa, pb, fe);
                         let nr = perp([(pb[0] - pa[0]) / l, (pb[1] - pa[1]) / l]);
                         // the crack: a white hairline with a faint ice edge beside it, the glass bending the light
-                        path_light(arr, depth, cam, &[(pa, 0.03), (pe, 0.03)], 1.1 + 3.0 * flare, WHITE, 0.5 + 1.0 * flare);
-                        path_light(arr, depth, cam, &[(add(pa, nr, 0.03), 0.03), (add(pe, nr, 0.03), 0.03)], 1.0, ICE, 0.3);
+                        path_light(
+                            arr,
+                            depth,
+                            cam,
+                            &[(pa, 0.03), (pe, 0.03)],
+                            1.1 + 3.0 * flare,
+                            WHITE,
+                            0.5 + 1.0 * flare,
+                        );
+                        path_light(
+                            arr,
+                            depth,
+                            cam,
+                            &[(add(pa, nr, 0.03), 0.03), (add(pe, nr, 0.03), 0.03)],
+                            1.0,
+                            ICE,
+                            0.3,
+                        );
                         if fe < 1.0 {
                             // the tip of a crack still racing: a white-hot streak and spitting sparks
                             let back = lerp(pa, pb, (fe - 0.35 / l).max(0.0));
                             path_light(arr, depth, cam, &[(back, 0.04), (pe, 0.04)], 2.6, WHITE, 1.1);
                             wglow(arr, depth, cam, pe, 0.05, 0.18, WHITE, 1.0);
                             let fl = (age * 9.0).fract();
-                            sparks(arr, depth, cam, pe, 0.05, fl * 0.14, 0.14, 3, 1.8, pseed + (age * 9.0) as u64, WHITE, None);
+                            sparks(
+                                arr,
+                                depth,
+                                cam,
+                                pe,
+                                0.05,
+                                fl * 0.14,
+                                0.14,
+                                3,
+                                1.8,
+                                pseed + (age * 9.0) as u64,
+                                WHITE,
+                                None,
+                            );
                         }
                         if fr >= 0.0 && fe >= 1.0 {
                             // the light, only inside the crack: lit where the front has passed, burning just behind it
@@ -573,7 +806,15 @@ impl PiccoloLook {
                                 let h = (1.0 - since / (SHF_HOT * beat)).clamp(0.0, 1.0);
                                 let kk = 1.0 + 1.2 * h + hold * (0.7 + 0.8 * pulse) + 1.0 * flare;
                                 let cl = mix(AMBER, WHITE, flare.min(1.0));
-                                path_light(arr, depth, cam, &[(qa, 0.04), (qb, 0.04)], 2.2 + 3.5 * h + 2.0 * hold + 3.0 * flare, cl, kk);
+                                path_light(
+                                    arr,
+                                    depth,
+                                    cam,
+                                    &[(qa, 0.04), (qb, 0.04)],
+                                    2.2 + 3.5 * h + 2.0 * hold + 3.0 * flare,
+                                    cl,
+                                    kk,
+                                );
                                 if h > 0.4 && len(sub(qb, qa)) > 0.1 {
                                     wglow(arr, depth, cam, lerp(qa, qb, 0.5), 0.05, 0.2, AMBER, 0.35 * h);
                                 }
@@ -583,14 +824,40 @@ impl PiccoloLook {
                                     wglow(arr, depth, cam, hd, 0.06, 0.2, WHITE, 1.0);
                                     star(arr, depth, cam, hd, 0.08, 0.22, age * 9.0 + j as f64, WHITE, 1.0);
                                     let fl = (age * 11.0 + j as f64 * 0.3).fract();
-                                    sparks(arr, depth, cam, hd, 0.06, fl * 0.12, 0.12, 2, 1.6, pseed + j as u64 * 13 + (age * 11.0) as u64, AMBER, None);
+                                    sparks(
+                                        arr,
+                                        depth,
+                                        cam,
+                                        hd,
+                                        0.06,
+                                        fl * 0.12,
+                                        0.12,
+                                        2,
+                                        1.6,
+                                        pseed + j as u64 * 13 + (age * 11.0) as u64,
+                                        AMBER,
+                                        None,
+                                    );
                                 }
                             }
                             // as it is about to go, light spits up out of the cracks
                             let tick = (age * 14.0) as u64;
                             if hold > 0.0 && rnd(pseed, tick * 31 + j as u64) < 0.08 + 0.3 * hold {
                                 let fl = (age * 14.0).fract();
-                                sparks(arr, depth, cam, lerp(pa, pb, rnd(pseed, tick + 7 + j as u64)), 0.05, fl * 0.07, 0.07 + 0.2, 3, 2.6, pseed + tick + j as u64, mix(AMBER, WHITE, 0.4), None);
+                                sparks(
+                                    arr,
+                                    depth,
+                                    cam,
+                                    lerp(pa, pb, rnd(pseed, tick + 7 + j as u64)),
+                                    0.05,
+                                    fl * 0.07,
+                                    0.07 + 0.2,
+                                    3,
+                                    2.6,
+                                    pseed + tick + j as u64,
+                                    mix(AMBER, WHITE, 0.4),
+                                    None,
+                                );
                             }
                         }
                         done += l;
@@ -599,17 +866,31 @@ impl PiccoloLook {
                 "pgf_zap" if age < 0.3 => {
                     let (q, c) = ([e.f(3), e.f(4)], [e.f(5), e.f(6)]);
                     let a = age / 0.3;
-                    wline(arr, depth, cam, c, q, 0.25, 4.0, mix(AMBER, WHITE, 0.4), 1.4 * (1.0 - a));
+                    wline(
+                        arr,
+                        depth,
+                        cam,
+                        c,
+                        q,
+                        0.25,
+                        4.0,
+                        mix(AMBER, WHITE, 0.4),
+                        1.4 * (1.0 - a),
+                    );
                     star(arr, depth, cam, q, 0.5, 0.9 * (1.0 - a), age * 6.0, WHITE, 1.2);
                     sparks(arr, depth, cam, q, 0.2, age, 0.3, 10, 2.6, seed_of(e, 77), AMBER, None);
                 }
                 "pgf_break" if age < 1.5 => {
                     let seed = seed_of(e, 81);
                     // the floor's own pieces: shards from along the cracks, and between them
-                    let glass = recent(p, k, t, age + 6.0).filter(|g| g.kind == "pgf_glass" && g.t <= e.t).last();
+                    let glass = recent(p, k, t, age + 6.0)
+                        .filter(|g| g.kind == "pgf_glass" && g.t <= e.t)
+                        .last();
                     let mut segs: Vec<(W2, W2)> = Vec::new();
                     if let Some(g) = glass {
-                        for pe in recent(p, k, t, age + 6.0).filter(|x| x.kind == "pgf_path" && (x.t - g.t).abs() < 1e-6) {
+                        for pe in
+                            recent(p, k, t, age + 6.0).filter(|x| x.kind == "pgf_path" && (x.t - g.t).abs() < 1e-6)
+                        {
                             let n = pe.i(5).max(2) as usize;
                             for j in 0..n - 1 {
                                 segs.push(([pe.f(6 + 2 * j), pe.f(7 + 2 * j)], [pe.f(8 + 2 * j), pe.f(9 + 2 * j)]));
@@ -620,9 +901,16 @@ impl PiccoloLook {
                     for j in 0..240u64 {
                         let q0 = if !segs.is_empty() && j % 3 != 0 {
                             let (a0, a1) = segs[(rnd(seed, j) * segs.len() as f64) as usize % segs.len()];
-                            add(lerp(a0, a1, rnd(seed, j + 300)), dirw(rnd(seed, j + 330) * TAU), 0.12 * rnd(seed, j + 360))
+                            add(
+                                lerp(a0, a1, rnd(seed, j + 300)),
+                                dirw(rnd(seed, j + 330) * TAU),
+                                0.12 * rnd(seed, j + 360),
+                            )
                         } else {
-                            [(rnd(seed, j) * 2.0 - 1.0) * (A - 0.2), (rnd(seed, j + 300) * 2.0 - 1.0) * (A - 0.2)]
+                            [
+                                (rnd(seed, j) * 2.0 - 1.0) * (A - 0.2),
+                                (rnd(seed, j + 300) * 2.0 - 1.0) * (A - 0.2),
+                            ]
                         };
                         let ag = age - 0.06 * rnd(seed, j + 600);
                         if ag < 0.0 {
@@ -630,7 +918,11 @@ impl PiccoloLook {
                         }
                         let vy = 3.5 + 3.8 * rnd(seed, j + 900);
                         let y = (0.03 + vy * ag - 4.5 * ag * ag).max(0.03);
-                        let q = add(q0, dirw(rnd(seed, j + 1200) * TAU), (0.3 + 0.5 * rnd(seed, j + 1250)) * ag);
+                        let q = add(
+                            q0,
+                            dirw(rnd(seed, j + 1200) * TAU),
+                            (0.3 + 0.5 * rnd(seed, j + 1250)) * ag,
+                        );
                         let spin = ag * (8.0 + 12.0 * rnd(seed, j + 1800)) + j as f64;
                         let glint = 0.6 + 0.4 * dmath::sin(spin * 2.0).abs();
                         let fade = (1.0 - (ag / 1.4).min(1.0)) * glint;
@@ -642,16 +934,45 @@ impl PiccoloLook {
                     // a shock ring tearing out across the floor
                     let a = (age / 0.5).min(1.0);
                     if age < 0.5 {
-                        wring(arr, depth, cam, [e.f(3), e.f(4)], 0.05, 0.3 + 4.2 * ss(0.0, 1.0, a), 4.0, WHITE, 1.2 * (1.0 - a));
+                        wring(
+                            arr,
+                            depth,
+                            cam,
+                            [e.f(3), e.f(4)],
+                            0.05,
+                            0.3 + 4.2 * ss(0.0, 1.0, a),
+                            4.0,
+                            WHITE,
+                            1.2 * (1.0 - a),
+                        );
                     }
                     if e.i(5) == 1 {
                         let q = [e.f(3), e.f(4)];
-                        star(arr, depth, cam, q, 0.7, 1.8 * (1.0 - (age / 1.1).min(1.0)), 0.0, WHITE, 1.3);
+                        star(
+                            arr,
+                            depth,
+                            cam,
+                            q,
+                            0.7,
+                            1.8 * (1.0 - (age / 1.1).min(1.0)),
+                            0.0,
+                            WHITE,
+                            1.3,
+                        );
                         burst(arr, depth, cam, q, 0.1, CLEAR, age, 0.8, 26, 2.8, seed + 5);
                         // stunned: shards circling over its head
                         for j in 0..5 {
                             let th = age * 7.0 + TAU * j as f64 / 5.0;
-                            shard(arr, depth, cam, add(q, dirw(th), CLEAR * 0.6), 1.15, 0.09, age * 9.0, (1.0 - age / 1.5).max(0.0));
+                            shard(
+                                arr,
+                                depth,
+                                cam,
+                                add(q, dirw(th), CLEAR * 0.6),
+                                1.15,
+                                0.09,
+                                age * 9.0,
+                                (1.0 - age / 1.5).max(0.0),
+                            );
                         }
                     }
                 }
@@ -775,7 +1096,11 @@ impl PiccoloLook {
                         for o in [-1.6, 0.0, 1.6] {
                             let q = add(at, side, o);
                             if q[0].abs() < A && q[1].abs() < A {
-                                l.point(scene::to_world(q[0], q[1], 0.3), [0.55 * (1.0 + hold), 0.38 * (1.0 + hold), 0.08], 2.2);
+                                l.point(
+                                    scene::to_world(q[0], q[1], 0.3),
+                                    [0.55 * (1.0 + hold), 0.38 * (1.0 + hold), 0.08],
+                                    2.2,
+                                );
                             }
                         }
                     }
@@ -832,7 +1157,13 @@ impl PiccoloLook {
                 let big = e.kind == "pgf_break";
                 let q = if big { [e.f(3), e.f(4)] } else { [e.f(4), e.f(5)] };
                 for (sd, at) in [(1usize, [A, q[1]]), (3, [-A, q[1]]), (0, [q[0], A]), (2, [q[0], -A])] {
-                    out.push(RopeEv { t: e.t + len(sub(at, q)) / 12.0, side: sd, x: at[0], z: at[1], spd: if big { 3.4 } else { 1.6 } });
+                    out.push(RopeEv {
+                        t: e.t + len(sub(at, q)) / 12.0,
+                        side: sd,
+                        x: at[0],
+                        z: at[1],
+                        spd: if big { 3.4 } else { 1.6 },
+                    });
                 }
             }
             if e.kind == "pec_note" {

@@ -373,7 +373,15 @@ fn fly(f: &mut Fight, k: usize, lab: &mut Lab, dt: f64) {
                     q.v = geom::scale(dirv(th + sp::SPLIT_ANG), spd);
                     q.dmg *= sp::SPLIT_KEEP;
                     q.h += 1;
-                    spawn.push((6, q.h, q.p, geom::scale(dirv(th - sp::SPLIT_ANG), spd), q.r, q.dmg, q.bounces));
+                    spawn.push((
+                        6,
+                        q.h,
+                        q.p,
+                        geom::scale(dirv(th - sp::SPLIT_ANG), spd),
+                        q.r,
+                        q.dmg,
+                        q.bounces,
+                    ));
                 }
                 f.ev(
                     "pc_bounce",

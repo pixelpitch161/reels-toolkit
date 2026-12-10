@@ -43,9 +43,11 @@ impl PiccoloSound {
         let fx = |mix: &mut Mix, x: Vec<f64>, t: f64, g: f64| mix.place("fx", &Sig::Mono(x), t, g, 0.0);
         for e in self.mine_lab(ctx) {
             let kind = e.kind.as_str();
-            let mine = ["pt_", "po_", "pg_", "pb_", "pk_", "pe_", "pch_", "pec_", "pst_", "pfl_", "psp_", "pgf_"]
-                .iter()
-                .any(|p| kind.starts_with(p))
+            let mine = [
+                "pt_", "po_", "pg_", "pb_", "pk_", "pe_", "pch_", "pec_", "pst_", "pfl_", "psp_", "pgf_",
+            ]
+            .iter()
+            .any(|p| kind.starts_with(p))
                 && kind != "pch_at";
             let shot = (kind == "pc_proj" || kind == "pc_hit") && (3..=8).contains(&e.i(4));
             if !(mine || shot) || kind == "pt_lines" || kind == "pgf_path" {
@@ -100,7 +102,14 @@ impl PiccoloSound {
                     let n = ((wind / (s16 / 2.0)).round() as i32).clamp(2, 12);
                     for i in 0..n {
                         let mi = self.step_up(ctx, top - 12, i64::from(i) + 1, tq)?;
-                        note(mix, mi.min(top), 0.04, 0.4 + 0.05 * f64::from(i), tq + f64::from(i) * s16 / 2.0, 0.08)?;
+                        note(
+                            mix,
+                            mi.min(top),
+                            0.04,
+                            0.4 + 0.05 * f64::from(i),
+                            tq + f64::from(i) * s16 / 2.0,
+                            0.08,
+                        )?;
                     }
                     // the top note itself, held and piercing
                     note(mix, top, 0.9, 1.0, tq + wind, 0.34)?;
@@ -174,13 +183,25 @@ impl PiccoloSound {
                 "pb_gone" => {
                     for i in 0..4 {
                         let ti = t + f64::from(i) * 0.06;
-                        note(mix, self.step_up(ctx, top - 12, 3 + 2 * i64::from(i), tq)?, 0.04, 0.5, ti, 0.06)?;
+                        note(
+                            mix,
+                            self.step_up(ctx, top - 12, 3 + 2 * i64::from(i), tq)?,
+                            0.04,
+                            0.5,
+                            ti,
+                            0.06,
+                        )?;
                     }
                 }
                 // PT5 the key ring: keys clicking out, a whirr, the clack of each cut
                 "pk_ring" => {
                     for i in 0..6 {
-                        fx(mix, ping(1900.0 + 150.0 * f64::from(i), 0.05), t + f64::from(i) * 0.025, 0.05);
+                        fx(
+                            mix,
+                            ping(1900.0 + 150.0 * f64::from(i), 0.05),
+                            t + f64::from(i) * 0.025,
+                            0.05,
+                        );
                     }
                     fx(mix, whoosh(e.f(3), 2200.0, seed), t, 0.04);
                     note(mix, self.step_up(ctx, m, 3, tq)?, 0.08, 0.6, tq, 0.1)?;
@@ -192,7 +213,12 @@ impl PiccoloSound {
                 }
                 "pk_back" => {
                     for i in 0..6 {
-                        fx(mix, ping(2600.0 - 150.0 * f64::from(i), 0.04), t + f64::from(i) * 0.02, 0.04);
+                        fx(
+                            mix,
+                            ping(2600.0 - 150.0 * f64::from(i), 0.04),
+                            t + f64::from(i) * 0.02,
+                            0.04,
+                        );
                     }
                 }
                 // PT6 out of earshot: a run climbing past the top, then only a thin whine
@@ -202,7 +228,14 @@ impl PiccoloSound {
                     for i in 0..n {
                         let mi = self.step_up(ctx, top - 12, i64::from(i) + 1, tq)?;
                         let fade = 1.0 - f64::from(i) / f64::from(n);
-                        note(mix, mi.min(top), 0.04, 0.5, tq + f64::from(i) * s16 / 2.0, 0.09 * fade + 0.02)?;
+                        note(
+                            mix,
+                            mi.min(top),
+                            0.04,
+                            0.5,
+                            tq + f64::from(i) * s16 / 2.0,
+                            0.09 * fade + 0.02,
+                        )?;
                     }
                     fx(mix, ping(9500.0, 0.9), t + wind, 0.03);
                 }
@@ -218,7 +251,14 @@ impl PiccoloSound {
                     let n = 4;
                     for i in 0..n {
                         let ti = tq + dur * f64::from(i) / f64::from(n);
-                        note(mix, self.step_up(ctx, top - 12, 2 * i64::from(i) + 1, ti)?, dur / f64::from(n), 0.7, ti, 0.16)?;
+                        note(
+                            mix,
+                            self.step_up(ctx, top - 12, 2 * i64::from(i) + 1, ti)?,
+                            dur / f64::from(n),
+                            0.7,
+                            ti,
+                            0.16,
+                        )?;
                     }
                 }
                 "pch_fall" => {
@@ -265,7 +305,14 @@ impl PiccoloSound {
                     fx(mix, crash(24, dur, seed), t, 0.07);
                     for i in 0..3 {
                         let ti = tq + dur * f64::from(i) / 3.0;
-                        note(mix, self.step_up(ctx, top - 12, 3 * i64::from(i) + 2, ti)?, dur / 3.0, 0.75, ti, 0.18)?;
+                        note(
+                            mix,
+                            self.step_up(ctx, top - 12, 3 * i64::from(i) + 2, ti)?,
+                            dur / 3.0,
+                            0.75,
+                            ti,
+                            0.18,
+                        )?;
                     }
                 }
                 "pfl_break" => {
@@ -279,7 +326,12 @@ impl PiccoloSound {
                 "psp_call" => note(mix, self.step_up(ctx, m, 2, tq)?, 0.1, 0.7, tq, 0.12)?,
                 "psp_spire" => {
                     let li = e.i(3);
-                    fx(mix, ping(3000.0 + 500.0 * li as f64 + 30.0 * ((t * 40.0) as i64 % 12) as f64, 0.1), t, 0.025);
+                    fx(
+                        mix,
+                        ping(3000.0 + 500.0 * li as f64 + 30.0 * ((t * 40.0) as i64 % 12) as f64, 0.1),
+                        t,
+                        0.025,
+                    );
                 }
                 "psp_hit" => {
                     fx(mix, synth::thud(0.3, 160.0, 60.0, seed), t, 0.26);
@@ -299,7 +351,14 @@ impl PiccoloSound {
                     let t1 = tq + 1.5 * b;
                     for i in 0..8 {
                         let ti = t1 + f64::from(i) * b / 8.0;
-                        note(mix, self.step_up(ctx, top - 12, i64::from(i), ti)?, b / 8.0, 0.7 + 0.04 * f64::from(i), ti, 0.2)?;
+                        note(
+                            mix,
+                            self.step_up(ctx, top - 12, i64::from(i), ti)?,
+                            b / 8.0,
+                            0.7 + 0.04 * f64::from(i),
+                            ti,
+                            0.2,
+                        )?;
                     }
                     fx(mix, whoosh(b, 6000.0, seed + 9), t1, 0.1);
                     let th = t1 + b;
@@ -307,7 +366,14 @@ impl PiccoloSound {
                     for i in 0..n {
                         let g = f64::from(i) / f64::from(n);
                         let ti = th + f64::from(i) * s16 / 2.0;
-                        note(mix, if i % 2 == 0 { top } else { under }, 0.06, 0.7 + 0.3 * g, ti, 0.1 + 0.14 * g)?;
+                        note(
+                            mix,
+                            if i % 2 == 0 { top } else { under },
+                            0.06,
+                            0.7 + 0.3 * g,
+                            ti,
+                            0.1 + 0.14 * g,
+                        )?;
                     }
                     fx(mix, whoosh(0.5 * b, 4000.0, seed + 11), th, 0.12);
                 }
@@ -315,7 +381,14 @@ impl PiccoloSound {
                     fx(mix, synth::thud(0.4, 110.0, 38.0, seed), t, 0.34);
                     fx(mix, crash(30, 0.25, seed + 1), t, 0.24);
                     fx(mix, ping(5600.0 + 600.0 * e.i(3) as f64, 0.3), t, 0.08);
-                    note(mix, self.step_up(ctx, top - 12, 2 * e.i(3) as i64, tq)?, 0.12, 0.9, t, 0.14)?;
+                    note(
+                        mix,
+                        self.step_up(ctx, top - 12, 2 * e.i(3) as i64, tq)?,
+                        0.12,
+                        0.9,
+                        t,
+                        0.14,
+                    )?;
                 }
                 "pgf_rumble" => fx(mix, synth::thud(0.12, 70.0, 40.0, seed), t, 0.06 + 0.12 * e.f(3)),
                 "pgf_zap" => {
@@ -350,8 +423,19 @@ impl PiccoloSound {
                     }
                     6 => {
                         let h = e.i(5);
-                        let up = if h == 0 { top } else { self.step_up(ctx, top - 12, 2 * h, t)? };
-                        note(mix, up, if h == 0 { 0.3 * beat } else { 0.08 }, 0.9 - 0.1 * h as f64, t, 0.24 - 0.04 * h as f64)?;
+                        let up = if h == 0 {
+                            top
+                        } else {
+                            self.step_up(ctx, top - 12, 2 * h, t)?
+                        };
+                        note(
+                            mix,
+                            up,
+                            if h == 0 { 0.3 * beat } else { 0.08 },
+                            0.9 - 0.1 * h as f64,
+                            t,
+                            0.24 - 0.04 * h as f64,
+                        )?;
                     }
                     7 => {
                         note(mix, top, 0.4 * beat, 1.0, tq, 0.3)?;
