@@ -92,10 +92,15 @@ impl AltoSaxSound {
         let mut root = last;
         let mut last_sizzle = -9.0;
         let mut sky_root = last;
+        let mut sat_root = last;
+        let mut pulse_n = 0_i64;
         let fx = |mix: &mut Mix, x: Vec<f64>, t: f64, g: f64, p: f64| mix.place("fx", &Sig::Mono(x), t, g, p);
         for e in self.mine_lab(ctx) {
             let kind = e.kind.as_str();
-            if !(kind.starts_with("al_") || kind.starts_with("an_")) || kind == "al_pose" {
+            if !(kind.starts_with("al_") || kind.starts_with("an_") || kind.starts_with("au_"))
+                || kind == "al_pose"
+                || kind == "au_col"
+            {
                 continue;
             }
             let (t, tq) = (e.t, ctx.q16(e.t));
@@ -255,6 +260,68 @@ impl AltoSaxSound {
                         synth::thud(0.6, 120.0, 42.0, seed),
                         tq,
                         if hit { 0.5 } else { 0.3 },
+                        0.0,
+                    );
+                    fx(mix, hiss(0.7, seed + 7), tq, 0.14, 0.0);
+                }
+                // the satellite rises: a glide up into a high note held as it climbs, a rush of air
+                "au_sat" => {
+                    sat_root = m;
+                    pulse_n = 0;
+                    let rise = (e.f(4) - t).max(beat * 0.5);
+                    let top = self.lab_up(ctx, sat_root, 7, tq)?;
+                    let x = gliss(
+                        &self.tone(ctx, f64::from(top), rise * 1.2, 0.9, None)?,
+                        12.0,
+                        rise * 0.8,
+                    )?;
+                    let (sig, gg) = self.coloured(ctx, &x, tq)?;
+                    mix.place(&bus, &Sig::Mono(sig), tq, 0.3 * gg, pan * 0.5);
+                    fx(mix, whoosh(rise * 1.3, 1400.0, seed), tq, 0.12, 0.0);
+                }
+                // each beat's thump down the column: a line that circles round the chord, an accent when it lands
+                "au_pulse" => {
+                    const STEPS: [i64; 8] = [4, 6, 5, 7, 6, 8, 7, 9];
+                    let hit = e.i(5) == 1;
+                    let mj = self.lab_up(ctx, sat_root, STEPS[(pulse_n % 8) as usize], tq)?;
+                    pulse_n += 1;
+                    put(
+                        mix,
+                        mj,
+                        beat * 0.45,
+                        if hit { 1.0 } else { 0.75 },
+                        if hit { Some(0.15) } else { None },
+                        tq,
+                        if hit { 0.4 } else { 0.28 },
+                    )?;
+                    fx(
+                        mix,
+                        synth::thud(0.25, 140.0, 60.0, seed),
+                        tq,
+                        if hit { 0.22 } else { 0.1 },
+                        0.0,
+                    );
+                    if hit {
+                        fx(mix, hiss(0.25, seed + 3), tq, 0.1, pan);
+                    }
+                }
+                // the column's burn: a hiss
+                "au_burn" => {
+                    fx(mix, hiss(0.12, seed), t, 0.05, pan);
+                }
+                // it lands: the top note held over a boom
+                "au_land" => {
+                    let hit = e.i(5) == 1;
+                    let top = self.lab_up(ctx, sat_root, 11, tq)?;
+                    put(mix, top, beat * 1.2, 1.0, Some(0.25), tq, if hit { 0.48 } else { 0.32 })?;
+                    let x = self.tone(ctx, f64::from(top - 12), beat * 1.2, 0.8, None)?;
+                    let (sig, gg) = self.coloured(ctx, &x, tq)?;
+                    mix.place(&bus, &Sig::Mono(sig), tq, 0.2 * gg, -pan);
+                    fx(
+                        mix,
+                        synth::thud(0.7, 110.0, 38.0, seed),
+                        tq,
+                        if hit { 0.55 } else { 0.32 },
                         0.0,
                     );
                     fx(mix, hiss(0.7, seed + 7), tq, 0.14, 0.0);

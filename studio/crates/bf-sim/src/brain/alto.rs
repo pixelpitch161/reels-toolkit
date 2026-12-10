@@ -22,6 +22,9 @@ use crate::geom::{self, V2};
 #[path = "alto_sp.rs"]
 pub mod sp;
 
+#[path = "alto_sat.rs"]
+pub mod sat;
+
 /// Damage, in points of 100 (a fight of 1000 shows ten times these).
 const DMG_SWEEP: f64 = 4.5;
 const DMG_STRIPE: f64 = 1.0;
@@ -94,6 +97,8 @@ pub struct Lab {
     cyc: Option<Cycle>,
     /// The first special's try-out (AN15), when the `lab` rule names it.
     sky: sp::Sky,
+    /// The second special's try-out (AU13).
+    sat: sat::Sat,
 }
 
 fn fv(x: f64) -> Value {
@@ -120,6 +125,11 @@ pub fn which(f: &Fight) -> (i64, i64) {
     (0, 0)
 }
 
+/// Whether the try-outs take this special (the first's or the second's).
+pub fn takes(f: &Fight, k: usize, kind: &crate::roster::AbilityKind) -> bool {
+    sp::takes(f, k, kind) || sat::takes(f, k, kind)
+}
+
 /// Whether fighter `k` is an ALTO SAX with a try-out on.
 pub fn on(f: &Fight, k: usize) -> bool {
     f.brain.on && f.rules.form(k) >= 2 && f.balls[k].name == "ALTO SAX" && which(f).0 > 0
@@ -140,7 +150,7 @@ fn axis(ax: usize, s: f64) -> V2 {
 
 /// The try-out's step for fighter `k`: false when it is not on (today's spotlight runs instead).
 #[allow(clippy::too_many_lines)]
-pub fn step(f: &mut Fight, k: usize, _dt: f64) -> bool {
+pub fn step(f: &mut Fight, k: usize, dt: f64) -> bool {
     if !on(f, k) {
         return false;
     }
@@ -166,7 +176,7 @@ pub fn step(f: &mut Fight, k: usize, _dt: f64) -> bool {
         lab.next = t + beat;
     }
     // ---- a new box round them
-    if lab.cyc.is_none() && t >= lab.next && !held && !lab.sky.on {
+    if lab.cyc.is_none() && t >= lab.next && !held && !lab.sky.on && !lab.sat.on {
         let c = [clamp(foe[0], -lim_e, lim_e), clamp(foe[1], -lim_e, lim_e)];
         let mut open: Vec<((usize, f64), f64)> = Vec::new();
         let mut rope_mask = 0_i64;
@@ -327,6 +337,17 @@ pub fn step(f: &mut Fight, k: usize, _dt: f64) -> bool {
     if ran && !lab.sky.on {
         lab.next = lab.next.max(t + beat);
     }
+    // ---- the second special
+    let mut st = std::mem::take(&mut lab.sat);
+    let ran = st.on;
+    if let Some(q) = sat::step(f, k, &mut st, dt) {
+        look_at = q;
+        mode = 3;
+    }
+    lab.sat = st;
+    if ran && !lab.sat.on {
+        lab.next = lab.next.max(t + beat);
+    }
     // ---- where it faces: the light it is playing, else them
     let to = geom::sub(look_at, me);
     if geom::norm(to) > 1e-6 {
@@ -347,6 +368,16 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
     let a = f.rules.a;
     let lim = a - radius(f, k);
     let lab = &f.brain.alto[k];
+    if lab.sat.on {
+        // it is up in the air: its step flies it
+        return Some(Want {
+            dir: v.u,
+            pace: 0.0,
+            turn: 0.0,
+            accel: 1.0,
+            ropes: true,
+        });
+    }
     if lab.sky.on && lab.cyc.is_none() {
         // it drifts slowly round the edge, never in a hurry
         let th = dmath::atan2(v.me[1], v.me[0]) + 0.6;
