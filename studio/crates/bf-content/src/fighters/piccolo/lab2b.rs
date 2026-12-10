@@ -476,39 +476,43 @@ impl PiccoloLook {
                 }
                 // ---- PG6 the shattered floor: a crack, growing, then lit, then gone with the floor
                 "pgf_glass" => {
-                    // the blows: a white crush where each one lands, glass spitting out of it
-                    let (beat, _, _, tb) = shf_of(&e);
+                    // where each blow landed: a white crush in the glass
+                    let (_, _, _, tb) = shf_of(&e);
                     if t < tb + 0.12 {
-                        for (bi, f0) in SHF_BLOWS.iter().enumerate() {
-                            let tb_i = e.t + f0 * SHF_GLAZE * beat;
-                            if t < tb_i {
-                                continue;
+                        for g in recent(p, k, t, age + 1e-6).filter(|g| g.kind == "pgf_blow" && g.t >= e.t) {
+                            let q = [g.f(4), g.f(5)];
+                            let seed = seed_of(g, 90);
+                            for c in 0..16u64 {
+                                let th = TAU * (c as f64 + 0.5 * rnd(seed, c)) / 16.0;
+                                let l = 0.15 + 0.22 * rnd(seed, c + 20);
+                                path_light(arr, depth, cam, &[(q, 0.03), (add(q, dirw(th), l), 0.03)], 1.1, WHITE, 0.75);
                             }
-                            let q = [e.f(9 + 2 * bi), e.f(10 + 2 * bi)];
-                            let ab = t - tb_i;
-                            let seed = seed_of(&e, 90 + bi as u64);
-                            for c in 0..12u64 {
-                                let th = TAU * (c as f64 + 0.5 * rnd(seed, c)) / 12.0;
-                                let l = 0.1 + 0.14 * rnd(seed, c + 20);
-                                path_light(arr, depth, cam, &[(q, 0.03), (add(q, dirw(th), l), 0.03)], 1.0, WHITE, 0.7);
-                            }
-                            wglow(arr, depth, cam, q, 0.04, 0.12, WHITE, 0.8);
-                            if ab < 0.22 {
-                                let a = ab / 0.22;
-                                star(arr, depth, cam, q, 0.15, 0.9 * (1.0 - a), 0.4, WHITE, 1.3);
-                                wring(arr, depth, cam, q, 0.04, 0.15 + 0.6 * a, 1.6, WHITE, 0.9 * (1.0 - a));
-                                sparks(arr, depth, cam, q, 0.05, ab, 0.22, 8, 2.4, seed, ICE, None);
-                            }
+                            wglow(arr, depth, cam, q, 0.04, 0.16, WHITE, 0.9);
                         }
                     }
                 }
-                // ---- PG6 the shattered floor: a crack running through the glass, then the light running along it
+                // a blow on the glass: a flash, two shock rings, glass spat up out of it
+                "pgf_blow" if age < 0.6 => {
+                    let q = [e.f(4), e.f(5)];
+                    let a = age / 0.6;
+                    let seed = seed_of(e, 92);
+                    if age < 0.3 {
+                        let a3 = age / 0.3;
+                        star(arr, depth, cam, q, 0.2, 1.7 * (1.0 - a3), 0.4, WHITE, 1.5);
+                        wglow(arr, depth, cam, q, 0.2, 0.9, WHITE, 1.0 * (1.0 - a3));
+                    }
+                    wring(arr, depth, cam, q, 0.04, 0.2 + 2.4 * ss(0.0, 0.35, age), 3.0, WHITE, 1.0 * (1.0 - a));
+                    wring(arr, depth, cam, q, 0.04, 0.1 + 1.4 * ss(0.05, 0.45, age), 2.0, ICE, 0.8 * (1.0 - a));
+                    burst(arr, depth, cam, q, 0.05, 0.05, age, 0.6, 18, 2.2, seed);
+                    sparks(arr, depth, cam, q, 0.08, age, 0.35, 16, 3.2, seed + 3, WHITE, None);
+                }
+                // ---- PG6 the shattered floor: a crack racing through the glass, then the light racing along it
                 "pgf_path" => {
                     let Some(g) = recent(p, k, t, age + 1e-6).find(|g| g.kind == "pgf_glass" && (g.t - e.t).abs() < 1e-6) else {
                         continue;
                     };
                     let (beat, c0, t1, tb) = shf_of(g);
-                    if t >= tb + 0.12 {
+                    if t >= tb + 0.15 {
                         continue;
                     }
                     let run = g.f(7);
@@ -521,8 +525,9 @@ impl PiccoloLook {
                     let sweep = SHF_SWEEP * beat;
                     let fr = if t >= t1 { (t - t1) / sweep } else { -1.0 };
                     let hold = ((t - (t1 + sweep)) / (SHF_HOLD * beat)).clamp(0.0, 1.0);
-                    let pulse = 0.5 + 0.5 * dmath::sin(age * 40.0);
-                    let flare = if t >= tb { 1.0 - (t - tb) / 0.12 } else { 0.0 };
+                    let pulse = 0.5 + 0.5 * dmath::sin(age * 48.0 + e.i(3) as f64);
+                    let flare = if t >= tb { 1.0 - (t - tb) / 0.15 } else { 0.0 };
+                    let pseed = seed_of(e, 95);
                     let mut done = 0.0;
                     for j in 0..n - 1 {
                         let (pa, pb) = (pts[j], pts[j + 1]);
@@ -534,11 +539,15 @@ impl PiccoloLook {
                         let pe = lerp(pa, pb, fe);
                         let nr = perp([(pb[0] - pa[0]) / l, (pb[1] - pa[1]) / l]);
                         // the crack: a white hairline with a faint ice edge beside it, the glass bending the light
-                        path_light(arr, depth, cam, &[(pa, 0.03), (pe, 0.03)], 1.0, WHITE, 0.45 + 0.6 * flare);
+                        path_light(arr, depth, cam, &[(pa, 0.03), (pe, 0.03)], 1.1 + 3.0 * flare, WHITE, 0.5 + 1.0 * flare);
                         path_light(arr, depth, cam, &[(add(pa, nr, 0.03), 0.03), (add(pe, nr, 0.03), 0.03)], 1.0, ICE, 0.3);
                         if fe < 1.0 {
-                            // the tip of a crack still running
-                            wglow(arr, depth, cam, pe, 0.04, 0.09, WHITE, 1.0);
+                            // the tip of a crack still racing: a white-hot streak and spitting sparks
+                            let back = lerp(pa, pb, (fe - 0.35 / l).max(0.0));
+                            path_light(arr, depth, cam, &[(back, 0.04), (pe, 0.04)], 2.6, WHITE, 1.1);
+                            wglow(arr, depth, cam, pe, 0.05, 0.18, WHITE, 1.0);
+                            let fl = (age * 9.0).fract();
+                            sparks(arr, depth, cam, pe, 0.05, fl * 0.14, 0.14, 3, 1.8, pseed + (age * 9.0) as u64, WHITE, None);
                         }
                         if fr >= 0.0 && fe >= 1.0 {
                             // the light, only inside the crack: lit where the front has passed, burning just behind it
@@ -562,55 +571,87 @@ impl PiccoloLook {
                                 let (qa, qb) = (lerp(pa, pb, v0), lerp(pa, pb, v1));
                                 let since = (fr - shf_s(c0, lerp(qa, qb, 0.5))) * sweep;
                                 let h = (1.0 - since / (SHF_HOT * beat)).clamp(0.0, 1.0);
-                                let kk = 0.9 + 1.0 * h + 0.5 * hold * pulse + 1.0 * flare;
+                                let kk = 1.0 + 1.2 * h + hold * (0.7 + 0.8 * pulse) + 1.0 * flare;
                                 let cl = mix(AMBER, WHITE, flare.min(1.0));
-                                path_light(arr, depth, cam, &[(qa, 0.04), (qb, 0.04)], 1.6 + 2.0 * h + 1.5 * flare, cl, kk);
-                                if h > 0.5 && len(sub(qb, qa)) > 0.12 {
-                                    wglow(arr, depth, cam, lerp(qa, qb, 0.5), 0.04, 0.12, AMBER, 0.18 * h);
+                                path_light(arr, depth, cam, &[(qa, 0.04), (qb, 0.04)], 2.2 + 3.5 * h + 2.0 * hold + 3.0 * flare, cl, kk);
+                                if h > 0.4 && len(sub(qb, qa)) > 0.1 {
+                                    wglow(arr, depth, cam, lerp(qa, qb, 0.5), 0.05, 0.2, AMBER, 0.35 * h);
                                 }
                                 if cut && fr < 1.0 {
-                                    // the head of the light running along the crack
+                                    // the head of the light racing along the crack
                                     let hd = if s0 < s1 { qb } else { qa };
-                                    wglow(arr, depth, cam, hd, 0.05, 0.09, WHITE, 0.9);
-                                    star(arr, depth, cam, hd, 0.06, 0.12, age * 9.0 + j as f64, WHITE, 0.8);
+                                    wglow(arr, depth, cam, hd, 0.06, 0.2, WHITE, 1.0);
+                                    star(arr, depth, cam, hd, 0.08, 0.22, age * 9.0 + j as f64, WHITE, 1.0);
+                                    let fl = (age * 11.0 + j as f64 * 0.3).fract();
+                                    sparks(arr, depth, cam, hd, 0.06, fl * 0.12, 0.12, 2, 1.6, pseed + j as u64 * 13 + (age * 11.0) as u64, AMBER, None);
                                 }
+                            }
+                            // as it is about to go, light spits up out of the cracks
+                            let tick = (age * 14.0) as u64;
+                            if hold > 0.0 && rnd(pseed, tick * 31 + j as u64) < 0.08 + 0.3 * hold {
+                                let fl = (age * 14.0).fract();
+                                sparks(arr, depth, cam, lerp(pa, pb, rnd(pseed, tick + 7 + j as u64)), 0.05, fl * 0.07, 0.07 + 0.2, 3, 2.6, pseed + tick + j as u64, mix(AMBER, WHITE, 0.4), None);
                             }
                         }
                         done += l;
                     }
                 }
-                "pgf_zap" if age < 0.25 => {
+                "pgf_zap" if age < 0.3 => {
                     let (q, c) = ([e.f(3), e.f(4)], [e.f(5), e.f(6)]);
-                    let a = age / 0.25;
-                    wline(arr, depth, cam, c, q, 0.25, 3.0, mix(warm, WHITE, 0.5), 1.0 - a);
-                    star(arr, depth, cam, q, 0.5, 0.7 * (1.0 - a), age * 6.0, WHITE, 1.1);
-                    sparks(arr, depth, cam, q, 0.2, age, 0.25, 6, 2.2, seed_of(e, 77), warm, None);
+                    let a = age / 0.3;
+                    wline(arr, depth, cam, c, q, 0.25, 4.0, mix(AMBER, WHITE, 0.4), 1.4 * (1.0 - a));
+                    star(arr, depth, cam, q, 0.5, 0.9 * (1.0 - a), age * 6.0, WHITE, 1.2);
+                    sparks(arr, depth, cam, q, 0.2, age, 0.3, 10, 2.6, seed_of(e, 77), AMBER, None);
                 }
-                "pgf_break" if age < 1.1 => {
+                "pgf_break" if age < 1.5 => {
                     let seed = seed_of(e, 81);
-                    // every shard of the floor pops up, spins, and falls back
-                    for j in 0..110u64 {
-                        let q0 = [(rnd(seed, j) * 2.0 - 1.0) * (A - 0.2), (rnd(seed, j + 300) * 2.0 - 1.0) * (A - 0.2)];
-                        let delay = 0.05 * rnd(seed, j + 600);
-                        let ag = age - delay;
+                    // the floor's own pieces: shards from along the cracks, and between them
+                    let glass = recent(p, k, t, age + 6.0).filter(|g| g.kind == "pgf_glass" && g.t <= e.t).last();
+                    let mut segs: Vec<(W2, W2)> = Vec::new();
+                    if let Some(g) = glass {
+                        for pe in recent(p, k, t, age + 6.0).filter(|x| x.kind == "pgf_path" && (x.t - g.t).abs() < 1e-6) {
+                            let n = pe.i(5).max(2) as usize;
+                            for j in 0..n - 1 {
+                                segs.push(([pe.f(6 + 2 * j), pe.f(7 + 2 * j)], [pe.f(8 + 2 * j), pe.f(9 + 2 * j)]));
+                            }
+                        }
+                    }
+                    // every shard of the floor pops up high, spins catching the light, and falls back
+                    for j in 0..240u64 {
+                        let q0 = if !segs.is_empty() && j % 3 != 0 {
+                            let (a0, a1) = segs[(rnd(seed, j) * segs.len() as f64) as usize % segs.len()];
+                            add(lerp(a0, a1, rnd(seed, j + 300)), dirw(rnd(seed, j + 330) * TAU), 0.12 * rnd(seed, j + 360))
+                        } else {
+                            [(rnd(seed, j) * 2.0 - 1.0) * (A - 0.2), (rnd(seed, j + 300) * 2.0 - 1.0) * (A - 0.2)]
+                        };
+                        let ag = age - 0.06 * rnd(seed, j + 600);
                         if ag < 0.0 {
                             continue;
                         }
-                        let vy = 3.0 + 2.6 * rnd(seed, j + 900);
-                        let y = (0.03 + vy * ag - 5.0 * ag * ag).max(0.03);
-                        let drift = dirw(rnd(seed, j + 1200) * TAU);
-                        let q = add(q0, drift, 0.35 * ag);
-                        let fade = 1.0 - (ag / 1.0).min(1.0);
-                        shard(arr, depth, cam, q, y, 0.11 + 0.12 * rnd(seed, j + 1500), ag * (8.0 + 10.0 * rnd(seed, j + 1800)) + j as f64, fade);
+                        let vy = 3.5 + 3.8 * rnd(seed, j + 900);
+                        let y = (0.03 + vy * ag - 4.5 * ag * ag).max(0.03);
+                        let q = add(q0, dirw(rnd(seed, j + 1200) * TAU), (0.3 + 0.5 * rnd(seed, j + 1250)) * ag);
+                        let spin = ag * (8.0 + 12.0 * rnd(seed, j + 1800)) + j as f64;
+                        let glint = 0.6 + 0.4 * dmath::sin(spin * 2.0).abs();
+                        let fade = (1.0 - (ag / 1.4).min(1.0)) * glint;
+                        shard(arr, depth, cam, q, y, 0.12 + 0.18 * rnd(seed, j + 1500), spin, fade);
+                        if j % 7 == 0 && dmath::sin(spin * 2.0).abs() > 0.92 {
+                            star(arr, depth, cam, q, y, 0.18, spin, WHITE, 0.9 * fade);
+                        }
+                    }
+                    // a shock ring tearing out across the floor
+                    let a = (age / 0.5).min(1.0);
+                    if age < 0.5 {
+                        wring(arr, depth, cam, [e.f(3), e.f(4)], 0.05, 0.3 + 4.2 * ss(0.0, 1.0, a), 4.0, WHITE, 1.2 * (1.0 - a));
                     }
                     if e.i(5) == 1 {
                         let q = [e.f(3), e.f(4)];
-                        star(arr, depth, cam, q, 0.7, 1.4 * (1.0 - age / 1.1), 0.0, WHITE, 1.2);
-                        burst(arr, depth, cam, q, 0.1, CLEAR, age, 0.7, 18, 2.2, seed + 5);
+                        star(arr, depth, cam, q, 0.7, 1.8 * (1.0 - (age / 1.1).min(1.0)), 0.0, WHITE, 1.3);
+                        burst(arr, depth, cam, q, 0.1, CLEAR, age, 0.8, 26, 2.8, seed + 5);
                         // stunned: shards circling over its head
-                        for j in 0..4 {
-                            let th = age * 7.0 + TAU * j as f64 / 4.0;
-                            shard(arr, depth, cam, add(q, dirw(th), CLEAR * 0.6), 1.15, 0.08, age * 9.0, (1.0 - age / 1.1).max(0.0));
+                        for j in 0..5 {
+                            let th = age * 7.0 + TAU * j as f64 / 5.0;
+                            shard(arr, depth, cam, add(q, dirw(th), CLEAR * 0.6), 1.15, 0.09, age * 9.0, (1.0 - age / 1.5).max(0.0));
                         }
                     }
                 }
@@ -688,13 +729,18 @@ impl PiccoloLook {
                         floor_fn(ic, c, ice, &|_| 0.1 * gl);
                         for (bi, f0) in SHF_BLOWS.iter().enumerate() {
                             if age >= f0 * SHF_GLAZE * beat {
-                                floor::disc(ic, c, e.f(9 + 2 * bi), e.f(10 + 2 * bi), 0.3, ice, 0.45);
+                                floor::disc(ic, c, e.f(9 + 2 * bi), e.f(10 + 2 * bi), 0.4, ice, 0.55);
                             }
                         }
                     }
                 }
-                "pgf_break" if age < 0.9 => {
-                    floor_fn(ic, c, [-0.5, -0.5, -0.45], &|_| 0.45 * (1.0 - age / 0.9));
+                "pgf_break" if age < 1.2 => {
+                    // a white blink as it goes, then the floor torn away under the shards
+                    if age < 0.06 {
+                        floor_fn(ic, c, white, &|_| 0.6 * (1.0 - age / 0.06));
+                    } else {
+                        floor_fn(ic, c, [-0.5, -0.5, -0.45], &|_| 0.6 * (1.0 - age / 1.2));
+                    }
                 }
                 _ => {}
             }
@@ -714,7 +760,26 @@ impl PiccoloLook {
                     lamp(l, [e.f(3), e.f(4)], 0.6, 2.4 * (1.0 - age / 0.35), 2.0)
                 }
                 "psp_hit" if age < 0.25 => lamp(l, [e.f(3), e.f(4)], 0.8, 2.0 * (1.0 - age / 0.25), 1.6),
-                "pgf_break" if age < 0.3 => lamp(l, [0.0, 0.0], 1.2, 2.0 * (1.0 - age / 0.3), 4.0),
+                "pgf_break" if age < 0.4 => lamp(l, [e.f(3), e.f(4)], 1.2, 3.5 * (1.0 - age / 0.4), 5.0),
+                "pgf_blow" if age < 0.25 => lamp(l, [e.f(4), e.f(5)], 0.6, 2.6 * (1.0 - age / 0.25), 2.6),
+                "pgf_glass" => {
+                    // the light racing through the floor lights the fighters gold as it passes them
+                    let (beat, c0, t1, tb) = shf_of(&e);
+                    if t >= t1 && t < tb {
+                        let sweep = SHF_SWEEP * beat;
+                        let fr = ((t - t1) / sweep).min(1.0);
+                        let hold = ((t - t1 - sweep) / (SHF_HOLD * beat)).clamp(0.0, 1.0);
+                        let d = [-c0[0] / len(c0), -c0[1] / len(c0)];
+                        let at = add(c0, d, fr * 2.0 * len(c0));
+                        let side = perp(d);
+                        for o in [-1.6, 0.0, 1.6] {
+                            let q = add(at, side, o);
+                            if q[0].abs() < A && q[1].abs() < A {
+                                l.point(scene::to_world(q[0], q[1], 0.3), [0.55 * (1.0 + hold), 0.38 * (1.0 + hold), 0.08], 2.2);
+                            }
+                        }
+                    }
+                }
                 "pgf_zap" if age < 0.15 => lamp(l, [e.f(3), e.f(4)], 0.4, 1.4 * (1.0 - age / 0.15), 1.4),
                 _ => {}
             }
@@ -731,9 +796,15 @@ impl PiccoloLook {
                     let s = scr([e.f(3), e.f(4)], 0.5);
                     fr.glow(s.0, s.1, 50.0, mix(ICE, WHITE, 0.5), 0.9 * (1.0 - age / 0.4));
                 }
-                "pgf_break" if age < 0.35 && e.i(5) == 1 => {
+                "pgf_break" if age < 0.4 => {
+                    let s = scr([0.0, 0.0], 0.3);
+                    fr.glow(s.0, s.1, 220.0, mix(ICE, WHITE, 0.6), 0.6 * (1.0 - age / 0.4));
                     let s = scr([e.f(3), e.f(4)], 0.5);
-                    fr.glow(s.0, s.1, 60.0, mix(ICE, WHITE, 0.5), 0.9 * (1.0 - age / 0.35));
+                    fr.glow(s.0, s.1, 80.0, WHITE, 1.0 * (1.0 - age / 0.4));
+                }
+                "pgf_blow" if age < 0.3 => {
+                    let s = scr([e.f(4), e.f(5)], 0.2);
+                    fr.glow(s.0, s.1, 60.0, WHITE, 0.7 * (1.0 - age / 0.3));
                 }
                 "pgf_zap" if age < 0.15 => {
                     let s = scr([e.f(3), e.f(4)], 0.4);
@@ -756,6 +827,14 @@ impl PiccoloLook {
     pub(super) fn sb_rope_events(&self, p: &PictureCtx) -> Vec<RopeEv> {
         let mut out = Vec::new();
         for e in p.rec.events.iter().filter(|e| e.who() == Some(self.k)) {
+            if e.kind == "pgf_blow" || e.kind == "pgf_break" {
+                // a blow, and the floor going, shake all four ropes
+                let big = e.kind == "pgf_break";
+                let q = if big { [e.f(3), e.f(4)] } else { [e.f(4), e.f(5)] };
+                for (sd, at) in [(1usize, [A, q[1]]), (3, [-A, q[1]]), (0, [q[0], A]), (2, [q[0], -A])] {
+                    out.push(RopeEv { t: e.t + len(sub(at, q)) / 12.0, side: sd, x: at[0], z: at[1], spd: if big { 3.4 } else { 1.6 } });
+                }
+            }
             if e.kind == "pec_note" {
                 let (c, speed) = ([e.f(4), e.f(5)], e.f(6));
                 for (s, q) in [(1usize, [A, c[1]]), (3, [-A, c[1]]), (0, [c[0], A]), (2, [c[0], -A])] {

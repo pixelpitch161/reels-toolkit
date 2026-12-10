@@ -8,7 +8,8 @@ asked for more glass ideas. From the second page he picked two (00:39Z: "PT4 PO5
 third: "the entire floor turns to glass and cracks. Over the course of a beat, the cracks light up from one corner
 to another and damage above them. Then, all the shard of glass of the floor break and pop up, stunning the enemy".
 That idea was built as the try-out PG6. After the first clip he asked for the floor to "crack like real glass",
-with the light inside the cracks rather than across the whole floor (00:52Z), and it was rebuilt that way. Every pick is a working try-out in the real engine that has been watched as
+with the light inside the cracks rather than across the whole floor (00:52Z), and it was rebuilt that way. Then he
+asked for it to be "much more dramatic", with cracks in the open spots too (01:12Z). Every pick is a working try-out in the real engine that has been watched as
 a real fight clip with sound, so this design is short. It says which try-outs become the real Piccolo and what
 changes on the way.
 
@@ -31,6 +32,8 @@ changes on the way.
   - From each blow, nearly straight spokes run out. They kink and fork now and then.
   - Short straight cracks join the spokes into rings, close together near the blow and sparse further out.
   - A crack stops where it meets one already there. This is why the later blows' cracks end on the first blow's.
+  - Where the floor is still whole, more cracks run in from the nearest crack and on through the open glass. This
+    goes on until no spot, corners included, is more than half a unit from a crack.
 
   Then, over one beat, light runs **through the cracks alone**, from the corner nearest the Piccolo to the far
   corner. The floor itself does not light up. Where the light has just passed, a crack burns anyone on it for 8.
@@ -46,13 +49,20 @@ The looks and sound are the ones in the clips:
 - **Echo canon:** a warm ring for each note and ice rings coming back off the ropes, the ropes twanging and the
   floor lit under each ring. A real canon: each echo is played quieter, exactly when its ring arrives.
 - **Shattered floor:**
-  - Picture: each blow is a white crush with a flash and a spray of sparks. The cracks run out from it as white
-    hairlines with a faint ice edge, the glass bending the light, and the tip of a running crack glows. The light
-    is gold, inside the cracks only, with a white-hot head running along each crack. Anyone a crack burns gets a
-    zap. At the break the cracks flare white and more than a hundred spinning shards pop up, with shards
-    circling over the stunned enemy.
-  - Sound: three pings and thuds for the blows, crackling glass, then eight notes climbing as the light runs.
-    The top note is held, and the floor gives way with a crash, a thump and the top note.
+  - Picture, the blows: each blow is a flash and two shock rings, with glass spat up out of it. The ring shakes
+    and all four ropes jump, and a white crush is left in the glass.
+  - Picture, the cracks: they race out as white-hot streaks that spit sparks, and leave white hairlines with a
+    faint ice edge, the glass bending the light.
+  - Picture, the light: it is gold and runs inside the cracks only, with a white-hot, sparking head racing along
+    each crack. It lights the fighters gold as it passes them, and anyone a crack burns gets a zap.
+  - Picture, before the break: the cracks pulse brighter and brighter, light spits up out of them, and the ring
+    shudders harder each eighth of a beat.
+  - Picture, the break: a white blink, the cracks flaring, and a shock ring tearing across the floor. The ring
+    shakes hard and the ropes jump. 240 spinning shards, taken from along the cracks, pop up high and glint as
+    they turn. The floor shows torn away beneath them, and shards circle over the stunned enemy.
+  - Sound: a deep boom, a crash and a high note for each blow. Glass crackles as it breaks, and eight notes climb
+    as the light runs. Then the top note and the one under it are trilled, louder and louder, with a low shudder
+    under it, until the floor gives way with a long crash, a sub-thump and the top note in two octaves.
 
 ## How it is built
 

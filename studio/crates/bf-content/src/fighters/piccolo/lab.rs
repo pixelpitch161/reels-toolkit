@@ -1457,6 +1457,12 @@ impl PiccoloLook {
     }
 
     pub(super) fn lab_shake(e: &Event) -> Option<f64> {
+        // PG6: each blow on the glass, and the floor shuddering harder before it goes
+        match e.kind.as_str() {
+            "pgf_blow" => return Some(1.4),
+            "pgf_rumble" => return Some(0.25 + 0.75 * e.f(3)),
+            _ => {}
+        }
         for (what, s) in [
             ("jab", 0.6),
             ("shot", 1.3),
@@ -1483,6 +1489,8 @@ impl PiccoloLook {
             ("floor", 1.5),
             ("spire", 1.1),
             ("spire_break", 0.6),
+            ("crack", 0.45),
+            ("shatter_floor", 2.6),
         ] {
             if is_hit(e, what) {
                 return Some(s);

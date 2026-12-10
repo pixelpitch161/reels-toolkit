@@ -292,32 +292,44 @@ impl PiccoloSound {
                 // PG6 the shattered floor: three blows on the glass, crackling as it glazes, a run climbing as the light
                 // runs corner to corner, the top note held, then the whole floor gives way
                 "pgf_glass" => {
+                    // the glass crackling as it breaks, a run climbing as the light races corner to corner, then the
+                    // top and the note under it trilled, louder and louder, until it goes
                     let b = e.f(3);
-                    for (i, f0) in [0.0, 0.2, 0.35].iter().enumerate() {
-                        let i = i as i32;
-                        let ti = t + f0 * 1.5 * b;
-                        fx(mix, ping(5200.0 + 700.0 * f64::from(i), 0.25), ti, 0.07);
-                        fx(mix, synth::thud(0.14, 420.0, 180.0, seed + i as u64), ti, 0.13);
-                        fx(mix, crash(10, 0.12, seed + 20 + i as u64), ti, 0.12);
-                    }
-                    fx(mix, crash(36, 1.5 * b, seed), t, 0.09);
+                    fx(mix, crash(70, 1.5 * b, seed), t + 0.05, 0.14);
                     let t1 = tq + 1.5 * b;
                     for i in 0..8 {
                         let ti = t1 + f64::from(i) * b / 8.0;
-                        note(mix, self.step_up(ctx, top - 12, i64::from(i), ti)?, b / 8.0, 0.6 + 0.05 * f64::from(i), ti, 0.15)?;
+                        note(mix, self.step_up(ctx, top - 12, i64::from(i), ti)?, b / 8.0, 0.7 + 0.04 * f64::from(i), ti, 0.2)?;
                     }
-                    fx(mix, whoosh(b, 6000.0, seed + 9), t1, 0.07);
-                    note(mix, top, 0.5 * b, 0.9, t1 + b, 0.2)?;
+                    fx(mix, whoosh(b, 6000.0, seed + 9), t1, 0.1);
+                    let th = t1 + b;
+                    let n = ((0.5 * b) / (s16 / 2.0)).round().max(2.0) as i32;
+                    for i in 0..n {
+                        let g = f64::from(i) / f64::from(n);
+                        let ti = th + f64::from(i) * s16 / 2.0;
+                        note(mix, if i % 2 == 0 { top } else { under }, 0.06, 0.7 + 0.3 * g, ti, 0.1 + 0.14 * g)?;
+                    }
+                    fx(mix, whoosh(0.5 * b, 4000.0, seed + 11), th, 0.12);
                 }
+                "pgf_blow" => {
+                    fx(mix, synth::thud(0.4, 110.0, 38.0, seed), t, 0.34);
+                    fx(mix, crash(30, 0.25, seed + 1), t, 0.24);
+                    fx(mix, ping(5600.0 + 600.0 * e.i(3) as f64, 0.3), t, 0.08);
+                    note(mix, self.step_up(ctx, top - 12, 2 * e.i(3) as i64, tq)?, 0.12, 0.9, t, 0.14)?;
+                }
+                "pgf_rumble" => fx(mix, synth::thud(0.12, 70.0, 40.0, seed), t, 0.06 + 0.12 * e.f(3)),
                 "pgf_zap" => {
                     fx(mix, whoosh(0.1, 7500.0, seed), t, 0.06);
                     fx(mix, ping(6400.0, 0.08), t, 0.05);
                     fx(mix, synth::thud(0.12, 260.0, 110.0, seed), t, 0.1);
                 }
                 "pgf_break" => {
-                    fx(mix, crash(90, 0.6, seed), t, 0.42);
-                    fx(mix, synth::thud(0.45, 120.0, 45.0, seed + 3), t, 0.3);
-                    note(mix, top, 0.5, 1.0, tq, 0.28)?;
+                    fx(mix, crash(160, 0.9, seed), t, 0.55);
+                    fx(mix, crash(60, 0.25, seed + 7), t, 0.3);
+                    fx(mix, synth::thud(0.8, 90.0, 28.0, seed + 3), t, 0.5);
+                    fx(mix, synth::thud(0.2, 300.0, 120.0, seed + 4), t, 0.22);
+                    note(mix, top, 0.7, 1.0, tq, 0.3)?;
+                    note(mix, top - 12, 0.7, 1.0, tq, 0.22)?;
                     if e.i(5) == 1 {
                         note(mix, self.step_up(ctx, top - 12, 4, tq)?, 0.4, 0.9, tq, 0.18)?;
                     }

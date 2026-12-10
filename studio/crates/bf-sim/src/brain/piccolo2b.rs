@@ -83,6 +83,10 @@ struct Shf {
     d: V2,
     segs: Vec<(V2, V2)>,
     last: f64,
+    /// The blows, how many have landed, when the floor next shudders.
+    blows: [V2; 3],
+    landed: usize,
+    rumble: f64,
 }
 
 /// A number in [0, 1) from `seed` and `i`.
@@ -265,6 +269,63 @@ fn shatter_web(a: f64, seed: u64, blows: &[V2]) -> Vec<(f64, Vec<V2>)> {
             }
         }
     }
+    // the open spots: where the floor is still whole, a crack runs in from the nearest crack and on through it, as
+    // the stress in a pane finds the last unbroken glass; until nowhere is more than half a unit from a crack
+    let g = 14;
+    let inner = lim - 0.15;
+    let samples: Vec<V2> = (0..g * g)
+        .map(|i| {
+            let (x, y) = ((i % g) as f64 / (g - 1) as f64, (i / g) as f64 / (g - 1) as f64);
+            [(2.0 * x - 1.0) * inner, (2.0 * y - 1.0) * inner]
+        })
+        .collect();
+    let gap = |q: V2, all: &[(V2, V2)]| all.iter().map(|&(a, b)| seg_dist(q, a, b)).fold(f64::MAX, f64::min);
+    for _ in 0..40 {
+        let Some((far, d)) = samples.iter().map(|&q| (q, gap(q, &all))).max_by(|x, y| x.1.total_cmp(&y.1)) else {
+            break;
+        };
+        if d < 0.5 {
+            break;
+        }
+        // the nearest point of the cracks already there
+        let mut from = far;
+        let mut best = f64::MAX;
+        for &(a, b) in &all {
+            let ab = geom::sub(b, a);
+            let u = (geom::dot(geom::sub(far, a), ab) / geom::dot(ab, ab).max(1e-12)).clamp(0.0, 1.0);
+            let q = geom::add(a, geom::scale(ab, u));
+            let dq = geom::norm(geom::sub(far, q));
+            if dq < best {
+                best = dq;
+                from = q;
+            }
+        }
+        let mut dir = ang(geom::sub(far, from));
+        let mut p = from;
+        let mut pts = vec![from];
+        for _ in 0..14 {
+            dir += 0.2 * (r() - 0.5);
+            let q0 = geom::add(p, geom::scale(dirv(dir), 0.35 + 0.3 * r()));
+            let (mut q, edge) = clip(p, q0);
+            let stop = arrest(p, q, &all, from);
+            if let Some(u) = stop {
+                q = geom::add(p, geom::scale(geom::sub(q, p), u));
+            }
+            all.push((p, q));
+            pts.push(q);
+            if edge || stop.is_some() {
+                break;
+            }
+            p = q;
+        }
+        let start = blows
+            .iter()
+            .enumerate()
+            .map(|(bi, &c)| SHF_BLOWS[bi.min(2)] + geom::norm(geom::sub(from, c)) / SHF_RUN)
+            .fold(f64::MAX, f64::min)
+            .min(0.7);
+        out.push((start, pts));
+    }
     out
 }
 
@@ -424,7 +485,7 @@ pub(super) fn fire(f: &mut Fight, k: usize, lab: &mut Lab, code: &str, ab: &Abil
                 }
                 f.ev("pgf_path", k as i64, data);
             }
-            b.shf = Some(Shf { t0: t, c0, d, segs, last: 0.0 });
+            b.shf = Some(Shf { t0: t, c0, d, segs, last: 0.0, blows, landed: 0, rumble: 0.0 });
         }
         "PG5" => {
             if b.lines.is_empty() {
@@ -737,6 +798,18 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
         let t1 = sf.t0 + SHF_GLAZE * beat;
         let tb = t1 + (SHF_SWEEP + SHF_HOLD) * beat;
         out = Some((19, ((t - sf.t0) / (tb - sf.t0)).clamp(0.0, 1.0)));
+        // each blow lands (for the picture's shake and the sound's timing)
+        while sf.landed < 3 && t >= sf.t0 + SHF_BLOWS[sf.landed] * SHF_GLAZE * beat {
+            let q = sf.blows[sf.landed];
+            f.ev("pgf_blow", k as i64, vec![iv(sf.landed as i64), fv(q[0]), fv(q[1])]);
+            sf.landed += 1;
+        }
+        // the glass shudders harder and harder before it goes
+        let th = t1 + SHF_SWEEP * beat;
+        if t >= th && t >= sf.rumble {
+            sf.rumble = t + beat / 8.0;
+            f.ev("pgf_rumble", k as i64, vec![fv(((t - th) / (SHF_HOLD * beat)).clamp(0.0, 1.0))]);
+        }
         if t >= t1 && !held && t >= sf.last + 0.12 {
             // a crack burns where the light has just run through it
             let hot = SHF_HOT * beat;
