@@ -56,7 +56,7 @@ const LOOP_NOTES: i64 = 8;
 pub const LOOP_SPEED: f64 = 11.0;
 /// PO1: lobs, and how near the drop must land.
 const LOBS: i64 = 3;
-pub const LOB_R: f64 = 0.95;
+pub const LOB_R: f64 = 1.0;
 /// PO2: the top note's ring: how fast it spreads, how far.
 pub const TOP_SPEED: f64 = 10.0;
 pub const TOP_REACH: f64 = 7.0;
@@ -412,7 +412,17 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
         out = Some((10, 0.0));
     }
     let mut keep = Vec::new();
-    for lb in std::mem::take(&mut lab.sp.lobs) {
+    for mut lb in std::mem::take(&mut lab.sp.lobs) {
+        // it falls where they are going: the spot follows them until half a beat before it lands
+        if t < lb.t1 - 0.5 * beat {
+            let lead_ = geom::add(foe, geom::scale(foe_v, 0.8 * (lb.t1 - t)));
+            lb.to = [clamp(lead_[0], -lim, lim), clamp(lead_[1], -lim, lim)];
+            if fx {
+                f.ev("po_lob_aim", k as i64, vec![iv(lb.n), fv(lb.to[0]), fv(lb.to[1]), iv(0)]);
+            }
+        } else if t - dt < lb.t1 - 0.5 * beat {
+            f.ev("po_lob_aim", k as i64, vec![iv(lb.n), fv(lb.to[0]), fv(lb.to[1]), iv(1)]);
+        }
         if t >= lb.t1 {
             let foe = f.balls[o].p;
             let d = geom::norm(geom::sub(foe, lb.to));

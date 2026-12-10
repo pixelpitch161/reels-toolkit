@@ -17,7 +17,7 @@ use super::*;
 /// The engine's numbers (`bf_sim::brain::piccolo::sp`).
 const TOP_SPEED: f64 = 10.0;
 const TOP_REACH: f64 = 7.0;
-const LOB_R: f64 = 0.95;
+const LOB_R: f64 = 1.0;
 const PANE_H: f64 = 0.95;
 
 /// The rope sides of the box, in the engine's order (0 +x, 1 +y, 2 -x, 3 -y): the pane's two ends.
@@ -118,6 +118,14 @@ fn lip(p: &PictureCtx, k: usize, t: f64, me: W2) -> (W2, W2) {
 /// The point at height `h` on a lob's arc, `s` of the way.
 fn lob_at(a: W2, b: W2, s: f64) -> (W2, f64) {
     (lerp(a, b, s), 0.45 + 2.0 * 4.0 * s * (1.0 - s) - 0.25 * s)
+}
+
+/// Where lob `n` thrown by event `e` is falling now: the last spot it was aimed at.
+fn lob_to(p: &PictureCtx, k: usize, e: &Event, t: f64) -> W2 {
+    recent(p, k, t, (t - e.t).max(0.0) + 1e-6)
+        .filter(|a| a.kind == "po_lob_aim" && a.t >= e.t && a.i(3) == e.i(8))
+        .last()
+        .map_or([e.f(5), e.f(6)], |a| [a.f(4), a.f(5)])
 }
 
 impl PiccoloLook {
@@ -347,7 +355,8 @@ impl PiccoloLook {
                 }
                 // PO1: a lofted note: up over the ring and straight down
                 "po_lob" => {
-                    let (a, b, dur) = ([e.f(3), e.f(4)], [e.f(5), e.f(6)], e.f(7));
+                    let (a, dur) = ([e.f(3), e.f(4)], e.f(7));
+                    let b = lob_to(p, k, e, t);
                     if age < dur {
                         let s = age / dur;
                         let pts: Vec<(W2, f64)> = (0..10)
@@ -666,7 +675,8 @@ impl PiccoloLook {
                     }
                 }
                 "po_lob" => {
-                    let (a, b, dur) = ([e.f(3), e.f(4)], [e.f(5), e.f(6)], e.f(7));
+                    let (a, dur) = ([e.f(3), e.f(4)], e.f(7));
+                    let b = lob_to(p, k, e, t);
                     if age < dur {
                         let s = age / dur;
                         let (q, y) = lob_at(a, b, s);
@@ -745,7 +755,7 @@ impl PiccoloLook {
             let age = t - e.t;
             match e.kind.as_str() {
                 "po_lob" if age < e.f(7) => {
-                    let (q, y) = lob_at([e.f(3), e.f(4)], [e.f(5), e.f(6)], age / e.f(7));
+                    let (q, y) = lob_at([e.f(3), e.f(4)], lob_to(p, k, e, t), age / e.f(7));
                     lamp(l, q, y, 1.2, 1.4);
                 }
                 "po_land" | "pg_break" if age < 0.25 => lamp(l, [e.f(3), e.f(4)], 0.6, 2.4 * (1.0 - age / 0.25), 1.8),
@@ -777,7 +787,7 @@ impl PiccoloLook {
             let age = t - e.t;
             match e.kind.as_str() {
                 "po_lob" if age < e.f(7) => {
-                    let (q, y) = lob_at([e.f(3), e.f(4)], [e.f(5), e.f(6)], age / e.f(7));
+                    let (q, y) = lob_at([e.f(3), e.f(4)], lob_to(p, k, e, t), age / e.f(7));
                     let s = scr(q, y);
                     fr.glow(s.0, s.1, 22.0, mix(col, WHITE, 0.6), 0.6);
                 }
