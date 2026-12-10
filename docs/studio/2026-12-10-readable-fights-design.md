@@ -23,7 +23,7 @@ designs, Main Event), watched frame by frame:
 
 From the page https://claude.ai/artifact/FPJgjfr58etnAtFkcUhmka (15 ideas, each a real clip next to today;
 source in the project files under `ballfight-studio/readable-fights/`). His words, 2026-12-10 00:27Z:
-"WW1 WH3 WH4 WC3 WC4".
+"WW1 WH3 WH4 WC3 WC4", plus a size slider (below).
 
 - **WW1, the ring keeps its colour.** The lost part of the HP ring is a dim shade of the fighter's colour (42% of
   it) instead of near-black, with a thin pale line round the outside. It still drains, tears and flashes as today
@@ -45,6 +45,15 @@ source in the project files under `ballfight-studio/readable-fights/`). His word
   A fighter's own effects on itself (shields, auras) stay on top of it. Hit sparks and particles still fly over
   both. Off from the K.O. on.
 
+Added by Aedan, 2026-12-10 00:30Z: "I also want to try smaller damage numbers. Add a slider to change the size of
+the damage numbers and hit count".
+
+- **Number size slider.** Settings gets a row "Damage numbers" with a slider from 50% to 150% in steps of 5%, a
+  value field, and 100% (today's sizes) as the default. It sizes every hit number block: the damage digits, the
+  `N HITS` line, `ROPE SLAM`, `CRIT!` and `NX USUAL`. Like "Rematch intro", it is written into each fight when its
+  video starts (`picture.number_size`, absent = 100%, so old files keep their look), and the preview follows it.
+  WH3's spacing uses the scaled sizes.
+
 Not picked: WW2 floor disc, WW3 name plates, WW4 vivid colours, WH1 number plates, WH2 streaks, WH6 glow, WC1
 calmer arena, WC2 back-row camera flashes, WX1 and WX2 removals.
 
@@ -54,6 +63,11 @@ calmer arena, WC2 back-row camera flashes, WX1 and WX2 removals.
   that fighter; only plain numbers and combos give way. Otherwise a tap right after a crit would wipe it.
 - **WC4 is per fighter.** The try-out put every over-ring effect behind both balls, which also pushed a fighter's
   own shield behind itself. The build only puts the other fighter's effects behind.
+- **The slider moves in whole-pixel steps.** The numbers are pixel text (each font pixel is a whole 3 x 3 block in
+  the video), so a size is rounded to whole font pixels and never goes below the smallest text the game has. At 50%
+  a tap is the smallest size and solid and heavy numbers share the next one; at 150% every size is about half as
+  big again. Neighbouring slider steps can look the same.
+- **The K.O. number keeps its size**, so the finish still slams in big; the slider sizes everything else.
 - **Where it applies.** Bold fights with the hit effects on, i.e. every fight made in the app. Old episode files
   keep their look, as every bold change has.
 
@@ -63,6 +77,9 @@ calmer arena, WC2 back-row camera flashes, WX1 and WX2 removals.
 - `bf-picture/src/ring/frame.rs`: WC4 round each look's `over_ring` call (keep the other ball's pixels before
   it, lay them back after).
 - `bf-content/src/fighters/tuba/form2_ink.rs`: WC3.
+- Slider: `bf-core` fight file key `picture.number_size`; `bf-picture` hits.rs scales each line's font size by it;
+  `bf-app` Settings row (`screens/settings.rs`, stored in `store/settings.rs`), written into the fight with the
+  other settings when a video starts, and the preview redrawn when it changes.
 - Tests: number placement keeps two fighters' numbers apart when the balls touch; an older run fades when a newer
   number starts and a crit does not; the ring's lost part is never darker than the fighter's colour times 0.42.
   Checks: `cargo test -p bf-picture bold::hits`, `no_std_maths`, fmt and clippy, and a still of Tuba v French Horn
