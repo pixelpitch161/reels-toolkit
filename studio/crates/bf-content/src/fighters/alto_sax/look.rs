@@ -304,7 +304,7 @@ impl Look for AltoSaxLook {
             st.glow = py_max(st.glow, 0.45);
         }
         if self.lab.on {
-            let h = self.sat_lift(tc);
+            let h = self.sat_lift(tc).max(self.cols_lift(tc));
             if h > 0.0 {
                 st.lift = st.lift.max(h);
                 st.air_bias = st.air_bias.max(3.0 * h);

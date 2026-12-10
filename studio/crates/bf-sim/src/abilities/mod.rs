@@ -160,6 +160,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::piccolo::sp::fire(fight, k, ab)
         || crate::brain::alto::sp::fire(fight, k, ab)
         || crate::brain::alto::sat::fire(fight, k, ab)
+        || crate::brain::alto::cols::fire(fight, k, ab)
         || crate::brain::horn::fire(fight, k, ab)
     {
         return;

@@ -41,6 +41,9 @@ mod sky;
 #[path = "lab_sat.rs"]
 mod sat;
 
+#[path = "lab_cols.rs"]
+mod cols;
+
 type W2 = [f64; 2];
 
 // the engine's numbers (bf_sim::brain::alto)
@@ -329,6 +332,8 @@ pub(super) struct Lab {
     skies: Vec<sky::Sky>,
     /// The second special's flights (AU13).
     sats: Vec<sat::Sat>,
+    /// The low special's dance floors (AF19).
+    floors: Vec<cols::Floor>,
 }
 
 /// Reads fighter `k`'s try-out from the events.
@@ -337,6 +342,7 @@ pub(super) fn parse(ev: &[Event], k: usize, col: V3) -> Lab {
         col,
         skies: sky::parse(ev, k),
         sats: sat::parse(ev, k),
+        floors: cols::parse(ev, k),
         ..Lab::default()
     };
     let mut cur = (0.0, 0.0);
@@ -615,6 +621,7 @@ impl AltoSaxLook {
         }
         self.sky_canvas(ic, c, t);
         self.sat_canvas(ic, c, t);
+        self.cols_canvas(ic, c, t);
     }
 
     // ------------------------------------------------------------ above the floor
@@ -680,6 +687,7 @@ impl AltoSaxLook {
         let depth: &Img<f32> = depth;
         self.sky_over(f, arr, depth, t);
         self.sat_over(f, fr, arr, depth, t);
+        self.cols_over(f, fr, arr, depth, t);
         for sw in self.lab_live(t) {
             let (core, glow_c) = cols(th, self.lab.col, sw.ax);
             let head = sw.head(t);
@@ -1040,6 +1048,7 @@ impl AltoSaxLook {
         }
         self.sky_light(l, t);
         self.sat_light(l, t);
+        self.cols_light(l, t);
         let th = self.lab.theme;
         for sw in self.lab_live(t) {
             let (_, glow_c) = cols(th, self.lab.col, sw.ax);
@@ -1076,6 +1085,7 @@ impl AltoSaxLook {
         let t = f.t.min(p.t_ko + 0.6);
         self.sky_glows(f, fr, t);
         self.sat_glows(f, fr, t);
+        self.cols_glows(f, fr, t);
         let th = self.lab.theme;
         let scr = |q: W2, y: f64| f.cam.wp(&[scene::to_world(q[0].clamp(-A, A), q[1].clamp(-A, A), y)])[0];
         for sw in self.lab_live(t) {
@@ -1130,6 +1140,9 @@ impl AltoSaxLook {
         if let Some(v) = sat::shake(e) {
             return Some(v);
         }
+        if let Some(v) = cols::shake(e) {
+            return Some(v);
+        }
         if e.kind == "al_seal" {
             return Some(if e.i(6) == 1 { 1.7 } else { 0.5 });
         }
@@ -1173,6 +1186,9 @@ impl AltoSaxLook {
 
     /// Whether one of its lights is running at `t` (its bell glows).
     pub(super) fn lab_running(&self, t: f64) -> bool {
-        self.lab.sweeps.iter().any(|s| s.t0 <= t && t < s.t1) || self.sky_running(t) || self.sat_running(t)
+        self.lab.sweeps.iter().any(|s| s.t0 <= t && t < s.t1)
+            || self.sky_running(t)
+            || self.sat_running(t)
+            || self.cols_running(t)
     }
 }

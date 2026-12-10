@@ -2,6 +2,10 @@
 //! each side of the box a step higher than the last, so the box builds like a riff; a touch on a stripe is a short
 //! growled stab and a hiss; the sweep catching them a squeal; the seal a held growl over a boom.
 //!
+//! The low special's try-out AF19, Light columns: the floor wakes with a run up the chord; each beat's columns are a
+//! stabbed chord on a line that climbs and turns back, the rise that catches them growled, with a thud and a rush
+//! of air under it; a hop is a quick scoop; the last beat's columns hold the top note over a boom.
+//!
 //! The first special's try-out AN15, Constellation: every star is a note, up the scale down one side of the
 //! figure and back down the other; the joining light is a long held note; the shooting star a glide up and a
 //! whoosh; its landing the top note over a boom.
@@ -94,12 +98,17 @@ impl AltoSaxSound {
         let mut sky_root = last;
         let mut sat_root = last;
         let mut pulse_n = 0_i64;
+        let mut cols_root = last;
         let fx = |mix: &mut Mix, x: Vec<f64>, t: f64, g: f64, p: f64| mix.place("fx", &Sig::Mono(x), t, g, p);
         for e in self.mine_lab(ctx) {
             let kind = e.kind.as_str();
-            if !(kind.starts_with("al_") || kind.starts_with("an_") || kind.starts_with("au_"))
+            if !(kind.starts_with("al_")
+                || kind.starts_with("an_")
+                || kind.starts_with("au_")
+                || kind.starts_with("af_"))
                 || kind == "al_pose"
                 || kind == "au_col"
+                || kind == "af_beat"
             {
                 continue;
             }
@@ -325,6 +334,57 @@ impl AltoSaxSound {
                         0.0,
                     );
                     fx(mix, hiss(0.7, seed + 7), tq, 0.14, 0.0);
+                }
+                // the dance floor wakes: a run up the chord in 16ths, a rush of air
+                "af_floor" => {
+                    cols_root = m;
+                    for (j, st) in [0_i64, 2, 4, 7].into_iter().enumerate() {
+                        let tj = tq + j as f64 * s16;
+                        let mj = self.lab_up(ctx, cols_root, st, tj)?;
+                        put(mix, mj, s16 * 0.95, 0.7 + 0.08 * j as f64, None, tj, 0.3)?;
+                    }
+                    fx(mix, whoosh(beat, 2000.0, seed), tq, 0.08, 0.0);
+                }
+                // a hop: a quick scoop
+                "af_hop" => {
+                    fx(mix, whoosh(0.22, 2600.0, seed), tq, 0.05, pan);
+                }
+                // each beat's columns: a stabbed chord on a line that climbs and turns back; the last holds on
+                "af_rise" => {
+                    const STEPS: [i64; 8] = [4, 6, 5, 7, 6, 8, 7, 9];
+                    let b = e.i(3).clamp(0, 7);
+                    let hit = e.i(4) == 1;
+                    let last_beat = b == 7;
+                    let mj = self.lab_up(ctx, cols_root, STEPS[b as usize], tq)?;
+                    let under = self.lab_up(ctx, cols_root, STEPS[b as usize] - 2, tq)?;
+                    let dur = if last_beat { beat * 1.3 } else { beat * 0.4 };
+                    put(
+                        mix,
+                        mj,
+                        dur,
+                        if hit { 1.0 } else { 0.78 },
+                        if hit { Some(0.18) } else { None },
+                        tq,
+                        if hit { 0.42 } else { 0.3 },
+                    )?;
+                    let x = self.tone(ctx, f64::from(under), dur, 0.7, None)?;
+                    let (sig, gg) = self.coloured(ctx, &x, tq)?;
+                    mix.place(&bus, &Sig::Mono(sig), tq, 0.18 * gg, -pan);
+                    fx(
+                        mix,
+                        synth::thud(if last_beat { 0.6 } else { 0.25 }, 150.0, 55.0, seed),
+                        tq,
+                        if hit { 0.24 } else { 0.12 } + if last_beat { 0.2 } else { 0.0 },
+                        0.0,
+                    );
+                    fx(mix, whoosh(0.3, 2400.0, seed + 5), tq - 0.04, 0.07, 0.0);
+                    if hit {
+                        fx(mix, hiss(0.3, seed + 3), tq, 0.1, pan);
+                    }
+                }
+                // the burn: a hiss
+                "af_burn" => {
+                    fx(mix, hiss(0.12, seed), t, 0.05, pan);
                 }
                 _ => {}
             }
