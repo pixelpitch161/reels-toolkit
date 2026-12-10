@@ -43,6 +43,9 @@ mod vfx;
 #[path = "lab2.rs"]
 mod lab2;
 
+#[path = "lab2b.rs"]
+mod lab2b;
+
 use vfx::P2;
 
 type W2 = [f64; 2];
@@ -1041,6 +1044,7 @@ impl PiccoloLook {
             }
         }
         self.sp_over(p, f, arr, depth);
+        self.sb_over(p, f, arr, depth);
     }
 
     // ------------------------------------------------------------ the floor
@@ -1288,6 +1292,7 @@ impl PiccoloLook {
             }
         }
         self.sp_canvas(p, ic, c);
+        self.sb_canvas(p, ic, c);
     }
 
     // ------------------------------------------------------------ lights
@@ -1337,6 +1342,7 @@ impl PiccoloLook {
             }
         }
         self.sp_light(p, l, t);
+        self.sb_light(p, l, t);
     }
 
     // ------------------------------------------------------------ bloom
@@ -1392,6 +1398,7 @@ impl PiccoloLook {
             }
         }
         self.sp_glows(p, f, fr);
+        self.sb_glows(p, f, fr);
     }
 
     // ------------------------------------------------------------ the ropes ring
@@ -1445,6 +1452,7 @@ impl PiccoloLook {
             }
         }
         out.extend(self.sp_rope_events(p));
+        out.extend(self.sb_rope_events(p));
         out
     }
 
@@ -1465,6 +1473,16 @@ impl PiccoloLook {
             ("glass", 1.4),
             ("shard", 0.15),
             ("box", 1.7),
+            ("peck", 0.3),
+            ("key", 0.3),
+            ("earshot", 0.5),
+            ("chandelier", 1.6),
+            ("echo", 0.2),
+            ("statue", 0.8),
+            ("statue_break", 1.5),
+            ("floor", 1.5),
+            ("spire", 1.1),
+            ("spire_break", 0.6),
         ] {
             if is_hit(e, what) {
                 return Some(s);

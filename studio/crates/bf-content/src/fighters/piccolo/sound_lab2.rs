@@ -43,7 +43,10 @@ impl PiccoloSound {
         let fx = |mix: &mut Mix, x: Vec<f64>, t: f64, g: f64| mix.place("fx", &Sig::Mono(x), t, g, 0.0);
         for e in self.mine_lab(ctx) {
             let kind = e.kind.as_str();
-            let mine = kind.starts_with("pt_") || kind.starts_with("po_") || kind.starts_with("pg_");
+            let mine = ["pt_", "po_", "pg_", "pb_", "pk_", "pe_", "pch_", "pec_", "pst_", "pfl_", "psp_"]
+                .iter()
+                .any(|p| kind.starts_with(p))
+                && kind != "pch_at";
             let shot = (kind == "pc_proj" || kind == "pc_hit") && (3..=8).contains(&e.i(4));
             if !(mine || shot) || kind == "pt_lines" {
                 continue;
@@ -146,6 +149,145 @@ impl PiccoloSound {
                     if e.i(6) == 1 {
                         fx(mix, synth::thud(0.45, 120.0, 40.0, seed), t, 0.32);
                     }
+                }
+                // ---- take two
+                // PT4 birdsong: bird calls, quick grace notes and little trills up high
+                "pb_flock" => {
+                    for i in 0..6 {
+                        let ti = tq + f64::from(i) * s16 / 2.0;
+                        let up = self.step_up(ctx, top - 12, i64::from(i % 3) * 2 + 3, ti)?;
+                        note(mix, up, 0.04, 0.6, ti, 0.08)?;
+                    }
+                    fx(mix, whoosh(0.4, 3200.0, seed), t, 0.06);
+                }
+                "pb_dive" => {
+                    // a call: a grace note flicked up to a short note
+                    let i = e.i(3);
+                    let hi = self.step_up(ctx, top - 12, 4 + (i % 3), tq)?;
+                    note(mix, hi - 2, 0.03, 0.5, t, 0.06)?;
+                    note(mix, hi, 0.07, 0.75, t + 0.04, 0.1)?;
+                }
+                "pb_peck" if e.i(6) == 1 => {
+                    fx(mix, synth::thud(0.1, 300.0, 140.0, seed), t, 0.12);
+                    fx(mix, ping(5200.0, 0.06), t, 0.03);
+                }
+                "pb_gone" => {
+                    for i in 0..4 {
+                        let ti = t + f64::from(i) * 0.06;
+                        note(mix, self.step_up(ctx, top - 12, 3 + 2 * i64::from(i), tq)?, 0.04, 0.5, ti, 0.06)?;
+                    }
+                }
+                // PT5 the key ring: keys clicking out, a whirr, the clack of each cut
+                "pk_ring" => {
+                    for i in 0..6 {
+                        fx(mix, ping(1900.0 + 150.0 * f64::from(i), 0.05), t + f64::from(i) * 0.025, 0.05);
+                    }
+                    fx(mix, whoosh(e.f(3), 2200.0, seed), t, 0.04);
+                    note(mix, self.step_up(ctx, m, 3, tq)?, 0.08, 0.6, tq, 0.1)?;
+                }
+                "pk_cut" => {
+                    fx(mix, ping(2100.0, 0.07), t, 0.07);
+                    fx(mix, synth::thud(0.12, 260.0, 110.0, seed), t, 0.12);
+                    note(mix, self.step_up(ctx, m, 2 + e.i(3) % 3, tq)?, 0.05, 0.7, t, 0.08)?;
+                }
+                "pk_back" => {
+                    for i in 0..6 {
+                        fx(mix, ping(2600.0 - 150.0 * f64::from(i), 0.04), t + f64::from(i) * 0.02, 0.04);
+                    }
+                }
+                // PT6 out of earshot: a run climbing past the top, then only a thin whine
+                "pe_note" => {
+                    let wind = e.f(5);
+                    let n = ((wind / (s16 / 2.0)).round() as i32).clamp(2, 12);
+                    for i in 0..n {
+                        let mi = self.step_up(ctx, top - 12, i64::from(i) + 1, tq)?;
+                        let fade = 1.0 - f64::from(i) / f64::from(n);
+                        note(mix, mi.min(top), 0.04, 0.5, tq + f64::from(i) * s16 / 2.0, 0.09 * fade + 0.02)?;
+                    }
+                    fx(mix, ping(9500.0, 0.9), t + wind, 0.03);
+                }
+                "pe_lost" => {
+                    fx(mix, ping(7800.0, 1.2), t, 0.04);
+                    fx(mix, ping(7950.0, 1.2), t, 0.035);
+                    fx(mix, synth::thud(0.2, 150.0, 70.0, seed), t, 0.12);
+                }
+                // PO4 the chandelier: crystal tinkling as it hangs, the note climbing, the crash
+                "pch_hang" => {
+                    let dur = e.f(5);
+                    fx(mix, crash(14, dur, seed), t, 0.05);
+                    let n = 4;
+                    for i in 0..n {
+                        let ti = tq + dur * f64::from(i) / f64::from(n);
+                        note(mix, self.step_up(ctx, top - 12, 2 * i64::from(i) + 1, ti)?, dur / f64::from(n), 0.7, ti, 0.16)?;
+                    }
+                }
+                "pch_fall" => {
+                    fx(mix, whoosh(0.12, 2500.0, seed), t, 0.1);
+                    fx(mix, crash(60, 0.5, seed + 1), t + 0.12, 0.34);
+                    note(mix, top, 0.5, 1.0, t + 0.12, 0.28)?;
+                    if e.i(5) == 1 {
+                        fx(mix, synth::thud(0.4, 120.0, 45.0, seed), t + 0.12, 0.3);
+                    }
+                }
+                // PO5 echo canon: four notes, and each rope plays each one back, quieter, when its ring arrives
+                "pec_note" => {
+                    let n = e.i(3);
+                    let mm = self.step_up(ctx, top - 12, [1, 3, 5, 8][(n.clamp(0, 3)) as usize], tq)?;
+                    note(mix, mm, 0.7 * beat, 0.9, tq, 0.22)?;
+                    let c = [e.f(4), e.f(5)];
+                    let a = 3.0;
+                    for d in [a - c[0], a + c[0], a - c[1], a + c[1]] {
+                        let back = 2.0 * d.max(0.1) / e.f(6);
+                        note(mix, mm, 0.5 * beat, 0.55, t + back, 0.08)?;
+                    }
+                }
+                "pec_hit" => fx(mix, synth::thud(0.08, 280.0, 120.0, seed), t, 0.06),
+                // PO6 the glass statue: frost gathering, a held note, the crack of the glass closing; the break
+                "pst_note" => {
+                    fx(mix, crash(10, e.f(5), seed), t, 0.05);
+                    note(mix, top, e.f(5) + 0.3, 0.9, tq, 0.24)?;
+                }
+                "pst_glass" => {
+                    fx(mix, crash(20, 0.15, seed), t, 0.18);
+                    fx(mix, synth::thud(0.2, 200.0, 90.0, seed), t, 0.14);
+                }
+                "pst_break" => {
+                    let big = if e.i(5) == 1 { 1.0 } else { 0.5 };
+                    fx(mix, crash(40, 0.3, seed), t, 0.3 * big);
+                    if e.i(5) == 1 {
+                        note(mix, self.step_up(ctx, m, 5, tq)?, 0.3, 1.0, t, 0.22)?;
+                        fx(mix, synth::thud(0.35, 130.0, 50.0, seed), t, 0.28);
+                    }
+                }
+                // PG4 the glass floor: creaks and cracks under a climbing note, then it gives
+                "pfl_glass" => {
+                    let dur = e.f(5);
+                    fx(mix, crash(24, dur, seed), t, 0.07);
+                    for i in 0..3 {
+                        let ti = tq + dur * f64::from(i) / 3.0;
+                        note(mix, self.step_up(ctx, top - 12, 3 * i64::from(i) + 2, ti)?, dur / 3.0, 0.75, ti, 0.18)?;
+                    }
+                }
+                "pfl_break" => {
+                    fx(mix, crash(55, 0.45, seed), t, 0.34);
+                    note(mix, top, 0.45, 1.0, tq, 0.28)?;
+                    if e.i(6) == 1 {
+                        fx(mix, synth::thud(0.5, 100.0, 38.0, seed), t, 0.34);
+                    }
+                }
+                // PG5 crystal spires: a chime for each spire, climbing, and the crash when they all go
+                "psp_call" => note(mix, self.step_up(ctx, m, 2, tq)?, 0.1, 0.7, tq, 0.12)?,
+                "psp_spire" => {
+                    let li = e.i(3);
+                    fx(mix, ping(3000.0 + 500.0 * li as f64 + 30.0 * ((t * 40.0) as i64 % 12) as f64, 0.1), t, 0.025);
+                }
+                "psp_hit" => {
+                    fx(mix, synth::thud(0.3, 160.0, 60.0, seed), t, 0.26);
+                    note(mix, self.step_up(ctx, m, 4, tq)?, 0.2, 1.0, t, 0.18)?;
+                }
+                "psp_shatter" => {
+                    fx(mix, crash(50, 0.35, seed), t, 0.3);
+                    note(mix, top, 0.35, 1.0, tq, 0.24)?;
                 }
                 // ---- the shots
                 "pc_proj" => match e.i(4) {

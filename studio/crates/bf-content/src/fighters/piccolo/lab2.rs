@@ -76,7 +76,7 @@ fn folded(p: W2, u: W2, legs: usize) -> Vec<W2> {
 }
 
 /// A ring of light round `c` clipped to the ring.
-fn ring_in(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, c: W2, y: f64, r: f64, w: f64, col: V3, k: f64) {
+pub(super) fn ring_in(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, c: W2, y: f64, r: f64, w: f64, col: V3, k: f64) {
     let n = ((r * 40.0).ceil() as usize).clamp(16, 240);
     let mut run: Vec<(W2, f64)> = Vec::new();
     for i in 0..=n {
@@ -96,7 +96,7 @@ fn ring_in(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, c: W2, y: f64, r: f6
 }
 
 /// A shard of glass: a small spinning triangle, edges of ice, a white glint in it.
-fn shard(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, q: W2, y: f64, size: f64, rot: f64, k: f64) {
+pub(super) fn shard(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, q: W2, y: f64, size: f64, rot: f64, k: f64) {
     let pts: Vec<(W2, f64)> = (0..4)
         .map(|i| {
             let a = rot + TAU * i as f64 / 3.0;
@@ -109,7 +109,7 @@ fn shard(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, q: W2, y: f64, size: f
 }
 
 /// The lip of the piccolo: where its notes leave, from its last pose.
-fn lip(p: &PictureCtx, k: usize, t: f64, me: W2) -> (W2, W2) {
+pub(super) fn lip(p: &PictureCtx, k: usize, t: f64, me: W2) -> (W2, W2) {
     let th = last(p, k, "pc_pose", t, 0.1).map_or(0.0, |e| e.f(3));
     let u = dirw(th);
     (add(me, u, CLEAR), u)

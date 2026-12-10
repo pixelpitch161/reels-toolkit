@@ -109,12 +109,14 @@ pub struct Sp {
     /// PG3: the panes up (side index: 0 +x, 1 +y, 2 -x, 3 -y), last knock.
     panes: [bool; 4],
     t_knock: f64,
+    /// Take two (specials of their own): see `piccolo2b.rs`.
+    pub(super) b: super::sp2::Sp2,
 }
 
 impl Sp {
     /// Whether a special has the body (it stands still for it).
     pub(super) fn holds(&self) -> bool {
-        self.hold.is_some()
+        self.hold.is_some() || self.b.holds()
     }
 }
 
@@ -124,9 +126,9 @@ pub fn takes(f: &Fight, k: usize, kind: &AbilityKind) -> bool {
         return false;
     }
     let codes: &[&str] = match kind {
-        AbilityKind::Haste => &["PT1", "PT2", "PT3"],
-        AbilityKind::OverBand => &["PO1", "PO2", "PO3"],
-        AbilityKind::Shatter => &["PG1", "PG2", "PG3"],
+        AbilityKind::Haste => &["PT1", "PT2", "PT3", "PT4", "PT5", "PT6"],
+        AbilityKind::OverBand => &["PO1", "PO2", "PO3", "PO4", "PO5", "PO6"],
+        AbilityKind::Shatter => &["PG1", "PG2", "PG3", "PG4", "PG5"],
         _ => &[],
     };
     codes.iter().any(|c| has(f, c))
@@ -134,12 +136,12 @@ pub fn takes(f: &Fight, k: usize, kind: &AbilityKind) -> bool {
 
 /// The code named for this kind.
 fn code(f: &Fight, kind: &AbilityKind) -> &'static str {
-    let codes: [&'static str; 3] = match kind {
-        AbilityKind::Haste => ["PT1", "PT2", "PT3"],
-        AbilityKind::OverBand => ["PO1", "PO2", "PO3"],
-        _ => ["PG1", "PG2", "PG3"],
+    let codes: &[&'static str] = match kind {
+        AbilityKind::Haste => &["PT1", "PT2", "PT3", "PT4", "PT5", "PT6"],
+        AbilityKind::OverBand => &["PO1", "PO2", "PO3", "PO4", "PO5", "PO6"],
+        _ => &["PG1", "PG2", "PG3", "PG4", "PG5"],
     };
-    codes.into_iter().find(|c| has(f, c)).unwrap_or("")
+    codes.iter().copied().find(|c| has(f, c)).unwrap_or("")
 }
 
 /// The axis and sign of a rope, from its side index (0 +x, 1 +y, 2 -x, 3 -y).
@@ -158,7 +160,12 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     let o = 1 - k;
     let foe = f.balls[o].p;
     let busy = lab.sp.hold.is_some();
-    match code(f, &ab.kind) {
+    let c = code(f, &ab.kind);
+    if super::sp2::fire(f, k, &mut lab, c, ab) {
+        f.brain.piccolo[k] = lab;
+        return true;
+    }
+    match c {
         "PT1" if lab.sp.trill.is_none() => {
             lab.aim = None;
             lab.sp.trill = Some((t + TRILL_BEATS * beat, t, 0));
@@ -314,7 +321,7 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
     let foe_v = f.balls[o].v;
     let ro = radius(f, o);
     let held = f.balls[o].held;
-    let mut out: Option<(i64, f64)> = None;
+    let mut out: Option<(i64, f64)> = super::sp2::step(f, k, dt, lab, fx);
 
     // ---- PT1 the crossfire trill: the two lines, a shot down one then the other
     if let Some((until, next, n)) = lab.sp.trill {

@@ -26,6 +26,9 @@ use crate::geom::{self, V2};
 /// Round 2: the specials on PA2.
 #[path = "piccolo2.rs"]
 pub mod sp;
+/// Round 2, take two: specials of their own, not built from the bank shot.
+#[path = "piccolo2b.rs"]
+pub mod sp2;
 
 /// Damage, in points of 100 (a fight of 1000 shows ten times these).
 const DMG_JAB: f64 = 4.8;
@@ -326,6 +329,10 @@ fn fly(f: &mut Fight, k: usize, lab: &mut Lab, dt: f64) {
                     (8, _) => f.knock(o, u, 0.4),
                     _ => f.knock(o, u, 1.6),
                 }
+            }
+            if landed {
+                // PO6: a hit on a glass statue shatters it
+                sp2::on_hit(f, k, lab, foe);
             }
             if q.kind == 7 {
                 // the glass shatters inside them: splinters out the far side, in a cone
@@ -954,6 +961,12 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
         2 => {
             if lab.aim.is_some() || lab.sp.holds() {
                 stand
+            } else if lab.sp.b.closes(t) {
+                // the key ring: in close, so the keys brush them
+                Want {
+                    accel: 16.0,
+                    ..blocks::keep(v, 1.55, 1.25)
+                }
             } else {
                 Want {
                     accel: 10.0,
