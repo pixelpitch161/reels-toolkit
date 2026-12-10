@@ -47,6 +47,11 @@ const WHITE: V3 = [255.0, 252.0, 244.0];
 
 // ------------------------------------------------------------------ small maths
 
+/// x squared.
+fn sq(x: f64) -> f64 {
+    x * x
+}
+
 fn ss(a: f64, b: f64, x: f64) -> f64 {
     let u = ((x - a) / (b - a)).clamp(0.0, 1.0);
     u * u * (3.0 - 2.0 * u)
@@ -452,7 +457,7 @@ impl AltoSaxLook {
                                 light[ch] *= 1.0 - 0.55 * vs * fade;
                             }
                             let vc = (1.0 - d / 0.3).max(0.0);
-                            let vg = (1.0 - d / 0.8).max(0.0).powi(2);
+                            let vg = sq((1.0 - d / 0.8).max(0.0));
                             let n = vfx::fbm3(along * 2.2 - t * 0.7, d * 6.0 + 3.0, t * 0.5);
                             let crust = ss(0.46, 0.6, n);
                             let u = (d / 0.3).min(1.0);
@@ -469,7 +474,7 @@ impl AltoSaxLook {
                                     (u - 0.4) / 0.6,
                                 )
                             };
-                            put(hot, vc.powf(0.5) * (1.0 - 0.85 * crust) * amp);
+                            put(hot, vc.sqrt() * (1.0 - 0.85 * crust) * amp);
                             put(fl(0, [255.0, 60.0, 0.0], 0.7), vg * 0.3 * amp);
                             put(fl(0, [255.0, 200.0, 40.0], 1.2), vc * flare);
                         }
@@ -480,7 +485,7 @@ impl AltoSaxLook {
                                 light[ch] *= 1.0 - 0.4 * vs * fade;
                             }
                             let f = flick(sw, along, t);
-                            let vh = (1.0 - d / 0.95).max(0.0).powi(2);
+                            let vh = sq((1.0 - d / 0.95).max(0.0));
                             let vr = (1.0 - d / 0.1).max(0.0);
                             put(lt(glow_c, 1.1), (vh * 0.5 + vr * 0.7) * amp * f);
                             put(lt(core, 1.0), vr * 0.4 * amp * f + vh * flare * 0.8);
@@ -492,7 +497,7 @@ impl AltoSaxLook {
                                 light[ch] *= 1.0 - 0.5 * vs * fade;
                             }
                             let vl = (1.0 - d / 0.07).max(0.0);
-                            let vg = (1.0 - d / 0.4).max(0.0).powi(2);
+                            let vg = sq((1.0 - d / 0.4).max(0.0));
                             let mut vp = 0.0;
                             for i in 0..3 {
                                 let pos = (t * 7.0 + i as f64 * 2.1 + sw.seed() as f64 * 0.001)
@@ -509,7 +514,7 @@ impl AltoSaxLook {
                             for ch in 0..3 {
                                 light[ch] *= 1.0 - 0.45 * vs * fade;
                             }
-                            let vg = (1.0 - d / STRIPE_HW).max(0.0).powf(0.5);
+                            let vg = (1.0 - d / STRIPE_HW).max(0.0).sqrt();
                             put(fl(3, glow_c, 1.1), vg * 0.7 * amp);
                             let cell = ((q[0] / 0.05).floor() as i64 * 7919 + (q[1] / 0.05).floor() as i64) as u64;
                             let g = rnd(cell, tick);
