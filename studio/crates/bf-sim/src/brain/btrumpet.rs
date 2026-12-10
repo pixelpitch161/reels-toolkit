@@ -1,18 +1,22 @@
 //! BASS TRUMPET, a new fighter on the try-out workbench (brainstorm of Dec 10, 2026): a developer fighter until its
-//! move set is picked. Its standard attack is the pick of round 1b, SW22 **chain blade** (a variation on BB1, the
-//! sword motif): the three rising notes of the motif, one a beat, each pay out a third of a chain from the bell;
-//! the blade on the chain's end whirls round the horn without ever stopping and cuts whatever it passes; on the
-//! bar's last beat it reels the chain back in. Its footwork keeps the enemy a chain's length away and drifts round
-//! it. No specials yet: its unlocks never come and its low-HP special is the dummy's (nothing).
+//! move set is picked. Its standard attack is round 2's pick, CH13 **hammer throw** (the SW22 chain blade with
+//! physics): the blade spins round the horn on a short chain, out of the enemy's reach; the motif's three rising
+//! notes, one a beat, each spin it faster (a note that comes while the blade is out counts once it is back); at full speed it lets the chain run the moment the blade's way points at
+//! the enemy, so the blade flies straight on at them, cuts, and bounces off them (or off the ropes); then the horn
+//! reels it back in and spins it up again. A spinning blade that meets them (they came in close) cuts a little and
+//! bounces back the other way. Its footwork keeps the enemy just outside the spinning blade's reach.
 //!
-//! The pair rule `lab` picks the theme the picture draws (`SW22S` polished steel, `SW22T` storm, `SW22B` bronze
-//! age, `SW22E` ember; steel when none) and may scale its damage (`SWD<n>`: times n/10, for tuning).
+//! The pair rule `lab` picks the theme the picture draws (`CH13S` or `SW22S` polished steel, `CH13T`/`SW22T` storm,
+//! `CH13B`/`SW22B` bronze age, `CH13E`/`SW22E` ember; steel when none) and may scale its damage (`SWD<n>`: times
+//! n/10, for tuning).
 //!
-//! The blade's angle is the horn's facing (the chain hangs from the bell), a pure function of the fight's time, so
-//! the picture reads it off the ball. Events (its own): `bt_note` (which note, chain from, chain to, seconds it
-//! takes, theme, blade angle, how far the enemy is), `bt_reel` (chain from, chain to, seconds, theme, blade angle), `bt_hit` (x, y,
-//! blade angle, theme). Hits: `chain`. The blade's angle at any time is the last event's angle plus
-//! [`omega`] times the time since.
+//! The blade moves in pieces the picture can work out from the events alone, each from the event that starts it:
+//! `bt_spin` (blade angle, way round (+1/-1), spin from, spin to, seconds the change takes, theme): round the horn
+//! at [`SPIN_R`], the spin changing evenly; `bt_throw` and `bt_bounce` (blade's middle x, y, velocity x, y, theme or
+//! what it bounced off: 0 the enemy, 1 a rope): flying straight, slowed by [`DRAG`]; `bt_reel` (distance, angle,
+//! seconds, way round, spin at the end, the blade's way x, y): pulled straight back to [`SPIN_R`] while it starts
+//! to turn again. Also `bt_note` (which note, whether it spun the blade up, theme) and `bt_hit` (x, y, the blade's
+//! way minus a quarter turn, theme, 0 spinning or 1 thrown). Hits: `chain` (spinning) and `throw`.
 
 use bf_core::dmath;
 use bf_core::event::Value;
@@ -25,39 +29,80 @@ use crate::geom::{self, V2};
 /// The fighter.
 pub const NAME: &str = "BASS TRUMPET";
 
-/// The chain's length (from the horn's centre to the blade's grip) when it is reeled in, and after the third note.
-pub const CHAIN_MIN: f64 = 0.75;
-pub const CHAIN_MAX: f64 = 2.15;
-/// The blade, from the grip to its point.
+/// The chain while it spins (horn's centre to the blade's grip), and the blade, grip to point.
+pub const CHAIN: f64 = 0.9;
 pub const BLADE: f64 = 0.95;
-/// Beats a note takes to pay out its third of the chain, and the reel-in at the bar's end.
-const GROW: f64 = 0.3;
-const REEL: f64 = 0.45;
-/// Beats a whole turn of the blade takes (it always turns the same way).
-pub const TURN_BEATS: f64 = 1.5;
-/// A cut: its damage and its knock (along the blade's way).
-const DMG_CUT: f64 = 4.4;
-const KNOCK: f64 = 0.7;
-/// Its footwork: how far inside the blade's point it keeps the enemy's centre.
-const HOLD: f64 = 0.55;
+/// How far from the horn's centre the blade's middle turns.
+pub const SPIN_R: f64 = CHAIN + 0.5 * BLADE;
+/// Radians a second it spins: idle, then after each of the motif's notes.
+pub const SPIN: [f64; 4] = [3.0, 4.4, 5.8, 7.4];
+/// Beats a note takes to spin it up.
+const GROW: f64 = 0.4;
+/// How much a thrown blade slows, per second (its speed falls as e to the minus this times the time).
+pub const DRAG: f64 = 0.6;
+/// The longest the chain runs out (horn's centre to the blade's middle), and the most seconds a throw flies.
+const CHAIN_OUT: f64 = 4.4;
+const FLY_MAX: f64 = 0.6;
+/// Seconds it flies on after it bounced off the enemy, before the reel starts.
+const AFTER: f64 = 0.16;
+/// How much speed a bounce keeps: off the enemy, off a rope.
+const BOUNCE: f64 = 0.5;
+const ROPE: f64 = 0.6;
+/// The reel: units a second, and the shortest it takes.
+const REEL_V: f64 = 8.0;
+const REEL_MIN: f64 = 0.22;
+/// Where it throws from: the blade's middle at most this far from the enemy's centre.
+const THROW_RANGE: f64 = 4.6;
+/// ... and at least this far (closer, it is a spinning cut, not a throw).
+const THROW_MIN: f64 = 2.0;
+/// Cuts: a spinning blade's, a thrown blade's, and their knocks.
+const DMG_SPIN: f64 = 3.4;
+const DMG_THROW: f64 = 16.2;
+const KNOCK_SPIN: f64 = 1.2;
+const KNOCK_THROW: f64 = 1.0;
+/// Its footwork: how far from the enemy's centre it stands (the spinning point reaches CHAIN + BLADE), and how
+/// much further back it steps once the blade is nearly spun up, to give the throw room.
+pub const STAND: f64 = 2.85;
+const ROOM: f64 = 0.6;
 /// How far ahead round the circle (radians) its spot is, and how many spots it weighs.
 const AHEAD: f64 = 0.55;
 const SPOTS: usize = 24;
+
+/// What the blade is doing.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Phase {
+    #[default]
+    Spin,
+    Fly,
+    Reel,
+}
 
 /// What a BASS TRUMPET remembers.
 #[derive(Clone, Debug, Default)]
 pub struct State {
     ready: bool,
-    /// The fight's time its blade started turning, and its angle then.
-    t0: f64,
-    phi0: f64,
-    /// The chain: from, to, when the change started and how long it takes.
-    from: f64,
-    to: f64,
-    t_change: f64,
-    secs: f64,
-    /// When the bar's reel-in is due (none until the third note).
-    reel_at: Option<f64>,
+    phase: Phase,
+    /// The spin: the blade's angle when this piece began and when, which way round, the spin from and to and how
+    /// long the change takes; how many notes have spun it up.
+    t_spin: f64,
+    phi_spin: f64,
+    sgn: f64,
+    w_from: f64,
+    w_to: f64,
+    w_secs: f64,
+    level: usize,
+    /// The flight: where the blade's middle was and how fast it went when this piece began, and when; when it was
+    /// thrown and when it bounced off the enemy.
+    t_fly: f64,
+    p_fly: V2,
+    v_fly: V2,
+    t_throw: f64,
+    t_bounced: Option<f64>,
+    /// The reel: when it began, from how far and what angle, how long it takes.
+    t_reel: f64,
+    r_reel: f64,
+    th_reel: f64,
+    reel_secs: f64,
     /// When its last cut landed.
     t_cut: f64,
     /// The theme (0 steel, 1 storm, 2 bronze, 3 ember) and the damage knob.
@@ -77,20 +122,41 @@ fn ang(v: V2) -> f64 {
     dmath::atan2(v[1], v[0])
 }
 
+fn dirv(a: f64) -> V2 {
+    [dmath::cos(a), dmath::sin(a)]
+}
+
 /// Whether fighter `k` is a BASS TRUMPET.
 pub fn on(f: &Fight, k: usize) -> bool {
     f.balls[k].cfg.name == NAME
 }
 
-/// How fast the blade turns, radians a second.
-pub fn omega(beat: f64) -> f64 {
-    dmath::TAU / (TURN_BEATS * beat)
+/// How far a spin that changes evenly from `w0` to `w1` over `secs` has turned after `tau` seconds.
+pub fn turned(w0: f64, w1: f64, secs: f64, tau: f64) -> f64 {
+    let s = secs.max(1e-6);
+    let a = tau.clamp(0.0, s);
+    w0 * a + (w1 - w0) * a * a / (2.0 * s) + w1 * (tau - s).max(0.0)
 }
 
-/// The chain's length at `t`, from a change that started at `t0` and takes `secs`.
-pub fn chain_at(from: f64, to: f64, t0: f64, secs: f64, t: f64) -> f64 {
-    let u = clamp((t - t0) / secs.max(1e-6), 0.0, 1.0);
-    from + (to - from) * u * u * (3.0 - 2.0 * u)
+/// The spin after `tau` seconds of a change from `w0` to `w1` over `secs`.
+pub fn spin_at(w0: f64, w1: f64, secs: f64, tau: f64) -> f64 {
+    w0 + (w1 - w0) * (tau / secs.max(1e-6)).clamp(0.0, 1.0)
+}
+
+/// Where a blade thrown from `p` at `v` is after `tau` seconds, and how fast it goes then.
+pub fn flown(p: V2, v: V2, tau: f64) -> (V2, V2) {
+    let e = dmath::exp(-DRAG * tau);
+    let s = (1.0 - e) / DRAG;
+    ([p[0] + v[0] * s, p[1] + v[1] * s], [v[0] * e, v[1] * e])
+}
+
+/// The reel after `tau` of `secs`: how far out the blade's middle is and how far round it has turned (it starts
+/// turning again as it comes in, reaching `w` at the end).
+pub fn reeled(r0: f64, secs: f64, w: f64, tau: f64) -> (f64, f64) {
+    let u = (tau / secs.max(1e-6)).clamp(0.0, 1.0);
+    let e = u * u * (3.0 - 2.0 * u);
+    let a = tau.clamp(0.0, secs);
+    (r0 + (SPIN_R - r0) * e, w * a * a / (2.0 * secs.max(1e-6)))
 }
 
 /// The first step of a fight.
@@ -98,11 +164,12 @@ fn ready(f: &mut Fight, k: usize) {
     if f.brain.btrumpet[k].ready {
         return;
     }
-    let theme = if super::lab::has(f, "SW22T") {
+    let has = |a: &str, b: &str| super::lab::has(f, a) || super::lab::has(f, b);
+    let theme = if has("CH13T", "SW22T") {
         1
-    } else if super::lab::has(f, "SW22B") {
+    } else if has("CH13B", "SW22B") {
         2
-    } else if super::lab::has(f, "SW22E") {
+    } else if has("CH13E", "SW22E") {
         3
     } else {
         0
@@ -116,24 +183,37 @@ fn ready(f: &mut Fight, k: usize) {
     let (t, th) = (f.t, f.balls[k].th);
     let s = &mut f.brain.btrumpet[k];
     s.ready = true;
-    s.t0 = t;
-    s.phi0 = th;
-    s.from = CHAIN_MIN;
-    s.to = CHAIN_MIN;
-    s.t_change = t;
-    s.secs = 1.0;
     s.t_cut = f64::NEG_INFINITY;
     s.theme = theme;
     s.dmg_x = dmg_x;
+    s.sgn = 1.0;
+    spin_from(f, k, t, th, SPIN[0], SPIN[0], 0.0);
 }
 
-/// The chain's length now.
-fn chain(s: &State, t: f64) -> f64 {
-    chain_at(s.from, s.to, s.t_change, s.secs, t)
+/// Starts a piece of spin at `t`: the blade at `phi`, spin changing from `w0` to `w1` over `secs`.
+fn spin_from(f: &mut Fight, k: usize, t: f64, phi: f64, w0: f64, w1: f64, secs: f64) {
+    let s = &mut f.brain.btrumpet[k];
+    s.phase = Phase::Spin;
+    s.t_spin = t;
+    s.phi_spin = phi;
+    s.w_from = w0;
+    s.w_to = w1;
+    s.w_secs = secs;
+    let data = vec![fv(phi), fv(s.sgn), fv(w0), fv(w1), fv(secs), iv(s.theme)];
+    f.ev("bt_spin", k as i64, data);
 }
 
-/// The fighter's beat: the first three beats of every bar are the motif's three notes, each paying out a third of
-/// the chain; the reel-in comes at the end of the fourth.
+/// The spinning blade's angle and spin now.
+fn spin_now(s: &State, t: f64) -> (f64, f64) {
+    let tau = t - s.t_spin;
+    (
+        s.phi_spin + s.sgn * turned(s.w_from, s.w_to, s.w_secs, tau),
+        spin_at(s.w_from, s.w_to, s.w_secs, tau),
+    )
+}
+
+/// The fighter's beat: the first three beats of every bar are the motif's three notes; each spins a spinning blade
+/// up a step.
 pub fn beat(f: &mut Fight, k: usize, kb: i64) {
     ready(f, k);
     let which = kb.rem_euclid(4);
@@ -141,84 +221,219 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
         return;
     }
     let (t, beat) = (f.t, f.rules.beat);
-    let s = &mut f.brain.btrumpet[k];
-    let phi = s.phi0 + omega(beat) * (t - s.t0);
-    let now = chain(s, t);
-    let to = CHAIN_MIN + (CHAIN_MAX - CHAIN_MIN) * (which + 1) as f64 / 3.0;
-    s.from = now;
-    s.to = to;
-    s.t_change = t;
-    s.secs = GROW * beat;
-    s.reel_at = (which == 2).then_some(t + (2.0 - REEL) * beat);
+    let s = &f.brain.btrumpet[k];
+    let up = s.level < 3;
+    let spinning = s.phase == Phase::Spin;
     let theme = s.theme;
-    let gap = geom::norm(geom::sub(f.balls[1 - k].p, f.balls[k].p));
-    let data = vec![iv(which), fv(now), fv(to), fv(GROW * beat), iv(theme), fv(phi), fv(gap)];
-    f.ev("bt_note", k as i64, data);
+    if up && spinning {
+        let (phi, w) = spin_now(s, t);
+        let level = s.level + 1;
+        f.brain.btrumpet[k].level = level;
+        spin_from(f, k, t, phi, w, SPIN[level], GROW * beat);
+    } else if up {
+        // flying or reeling in: the note is kept for when it spins again
+        f.brain.btrumpet[k].level += 1;
+    }
+    f.ev("bt_note", k as i64, vec![iv(which), iv(i64::from(up)), iv(theme)]);
 }
 
-/// The fighter's step: the blade turns (the horn faces it), the chain pays out or reels in, and a blade that
-/// sweeps over the enemy cuts it.
+/// The blade's middle and its way (a unit vector) while it flies.
+fn flying(s: &State, t: f64) -> (V2, V2) {
+    let (p, v) = flown(s.p_fly, s.v_fly, t - s.t_fly);
+    (p, v)
+}
+
+/// The closest point to `c` on the blade whose middle is `p` and way is `u`.
+fn closest(p: V2, u: V2, c: V2) -> V2 {
+    let a = clamp(geom::dot(geom::sub(c, p), u), -0.5 * BLADE, 0.5 * BLADE);
+    geom::add(p, geom::scale(u, a))
+}
+
+/// Starts the reel at `t` from the blade's middle at `p`, flying along `u`.
+fn reel_from(f: &mut Fight, k: usize, t: f64, p: V2, u: V2) {
+    let me = f.balls[k].p;
+    let q = geom::sub(p, me);
+    let r0 = geom::norm(q).max(SPIN_R);
+    let th = ang(q);
+    let secs = ((r0 - SPIN_R) / REEL_V).max(REEL_MIN);
+    let s = &mut f.brain.btrumpet[k];
+    s.phase = Phase::Reel;
+    s.t_reel = t;
+    s.r_reel = r0;
+    s.th_reel = th;
+    s.reel_secs = secs;
+    s.level = 0;
+    let data = vec![fv(r0), fv(th), fv(secs), fv(s.sgn), fv(SPIN[0]), fv(u[0]), fv(u[1])];
+    f.ev("bt_reel", k as i64, data);
+}
+
+/// A cut by fighter `k` at `at` with the blade going along `way`.
+#[allow(clippy::too_many_arguments)]
+fn cut(f: &mut Fight, k: usize, at: V2, way: V2, kind: i64, dmg: f64, knock: V2, kk: f64) {
+    let o = 1 - k;
+    let s = &mut f.brain.btrumpet[k];
+    s.t_cut = f.t;
+    let data = vec![
+        fv(at[0]),
+        fv(at[1]),
+        fv(ang(way) - 0.5 * dmath::PI),
+        iv(s.theme),
+        iv(kind),
+    ];
+    let dmg = dmg * s.dmg_x;
+    f.ev("bt_hit", k as i64, data);
+    let what = if kind == 1 { "throw" } else { "chain" };
+    if f.damage(k, o, dmg, what, at, 0) {
+        f.knock(o, knock, kk);
+    }
+}
+
+/// The fighter's step: the blade spins, flies or reels in; the horn faces it.
 pub fn step(f: &mut Fight, k: usize, dt: f64) {
     ready(f, k);
     let o = 1 - k;
-    let (t, beat) = (f.t, f.rules.beat);
+    let t = f.t;
     // no specials yet: its unlocks never come
     f.balls[k].ready = [None, None];
-    let w = omega(beat);
-    let mut s = std::mem::take(&mut f.brain.btrumpet[k]);
-    if let Some(at) = s.reel_at
-        && t + 1e-9 >= at
-    {
-        s.reel_at = None;
-        let now = chain(&s, t);
-        s.from = now;
-        s.to = CHAIN_MIN;
-        s.t_change = t;
-        s.secs = REEL * beat;
-        let phi = s.phi0 + w * (t - s.t0);
-        f.ev(
-            "bt_reel",
-            k as i64,
-            vec![fv(now), fv(CHAIN_MIN), fv(REEL * beat), iv(s.theme), fv(phi)],
-        );
-    }
-    let phi = s.phi0 + w * (t - s.t0);
-    f.balls[k].th = phi.rem_euclid(dmath::TAU);
-    // the blade's sweep over this step
-    let l = chain(&s, t);
     let (me, foe) = (f.balls[k].p, f.balls[o].p);
-    let q = geom::sub(foe, me);
-    let d = geom::norm(q);
     let r_o = radius(f, o);
-    let reach = l + BLADE;
-    let swept = w * dt;
-    if d > 1e-6 && d - 0.8 * r_o <= reach && d + 0.8 * r_o >= l && !f.balls[o].held {
-        let wide = dmath::asin((0.7 * r_o / d).min(1.0));
-        let rel = geom::wrap(ang(q) - (phi - swept));
-        let once = t > s.t_cut + 0.5 * TURN_BEATS * beat;
-        if rel > -wide && rel < swept + wide && once {
-            s.t_cut = t;
-            let at = foe;
-            let tang = [-dmath::sin(phi), dmath::cos(phi)];
-            let data = vec![fv(at[0]), fv(at[1]), fv(phi), iv(s.theme)];
-            f.ev("bt_hit", k as i64, data);
-            if f.damage(k, o, DMG_CUT * s.dmg_x, "chain", at, 0) {
-                let away = geom::add(geom::scale(tang, 0.6), unit(q));
-                f.knock(o, away, KNOCK);
+    let held = f.balls[o].held;
+    let lim = f.rules.a - 0.12;
+    let s = f.brain.btrumpet[k].clone();
+    match s.phase {
+        Phase::Spin => {
+            let (phi, w) = spin_now(&s, t);
+            f.balls[k].th = phi.rem_euclid(dmath::TAU);
+            let u = dirv(phi);
+            let way = geom::scale([-u[1], u[0]], s.sgn);
+            let mid = geom::add(me, geom::scale(u, SPIN_R));
+            let q = geom::sub(foe, me);
+            let d = geom::norm(q);
+            // they came inside its reach: the blade cuts and bounces back the other way
+            let rel = geom::wrap(ang(q) - phi) * s.sgn;
+            let wide = dmath::asin(((r_o + 0.08) / d.max(1e-6)).min(1.0));
+            let inside = d - r_o < CHAIN + BLADE && d + r_o > CHAIN + 0.12;
+            if inside && rel > 0.0 && rel < wide && t - s.t_cut > 0.15 && !held {
+                let at = closest(mid, u, foe);
+                let knock = geom::add(geom::scale(way, 0.6), unit(q));
+                cut(f, k, at, way, 0, DMG_SPIN, knock, KNOCK_SPIN);
+                f.brain.btrumpet[k].sgn = -s.sgn;
+                spin_from(f, k, t, phi, 0.6 * w, SPIN[s.level], 0.35);
+                return;
+            }
+            // at full spin, it lets go the moment the blade's way points at them
+            let full = s.level == 3 && t - s.t_spin >= s.w_secs;
+            let to = geom::sub(foe, mid);
+            let dd = geom::norm(to);
+            if full && dd < THROW_RANGE && dd > THROW_MIN && !held {
+                let on_line = geom::dot(way, geom::scale(to, 1.0 / dd));
+                let tol = dmath::cos((w * dt * 0.6).max(0.035));
+                if on_line >= tol {
+                    let v = geom::scale(way, w * SPIN_R);
+                    let st = &mut f.brain.btrumpet[k];
+                    st.phase = Phase::Fly;
+                    st.t_fly = t;
+                    st.p_fly = mid;
+                    st.v_fly = v;
+                    st.t_throw = t;
+                    st.t_bounced = None;
+                    st.level = 0;
+                    let theme = st.theme;
+                    f.ev(
+                        "bt_throw",
+                        k as i64,
+                        vec![fv(mid[0]), fv(mid[1]), fv(v[0]), fv(v[1]), iv(theme)],
+                    );
+                }
+            }
+        }
+        Phase::Fly => {
+            let (p, v) = flying(&s, t);
+            let u = unit(v);
+            f.balls[k].th = ang(geom::sub(p, me)).rem_euclid(dmath::TAU);
+            // done: the chain ran out, it flew long enough, or it is a moment past bouncing off them
+            let out = geom::norm(geom::sub(p, me)) > CHAIN_OUT;
+            let long = t - s.t_throw > FLY_MAX;
+            let past = s.t_bounced.is_some_and(|tb| t - tb > AFTER);
+            if out || long || past {
+                reel_from(f, k, t, p, u);
+                return;
+            }
+            // it meets them: a cut, and it bounces off
+            let c = closest(p, u, foe);
+            let n = geom::sub(c, foe);
+            let dn = geom::norm(n);
+            if s.t_bounced.is_none() && dn < r_o + 0.06 && !held {
+                let nn = if dn > 1e-6 {
+                    geom::scale(n, 1.0 / dn)
+                } else {
+                    geom::scale(u, -1.0)
+                };
+                let vn = geom::dot(v, nn);
+                if vn < 0.0 {
+                    cut(f, k, c, u, 1, DMG_THROW, u, KNOCK_THROW);
+                    let v2 = geom::sub(v, geom::scale(nn, (1.0 + BOUNCE) * vn));
+                    let p2 = geom::add(p, geom::scale(nn, (r_o + 0.06 - dn).max(0.0)));
+                    let st = &mut f.brain.btrumpet[k];
+                    st.t_fly = t;
+                    st.p_fly = p2;
+                    st.v_fly = v2;
+                    st.t_bounced = Some(t);
+                    f.ev(
+                        "bt_bounce",
+                        k as i64,
+                        vec![fv(p2[0]), fv(p2[1]), fv(v2[0]), fv(v2[1]), iv(0)],
+                    );
+                    return;
+                }
+            }
+            // the ropes
+            for ax in 0..2 {
+                if p[ax].abs() > lim && v[ax] * p[ax] > 0.0 {
+                    let mut v2 = v;
+                    v2[ax] = -v[ax] * ROPE;
+                    let mut p2 = p;
+                    p2[ax] = lim * p[ax].signum();
+                    let st = &mut f.brain.btrumpet[k];
+                    st.t_fly = t;
+                    st.p_fly = p2;
+                    st.v_fly = v2;
+                    f.ev(
+                        "bt_bounce",
+                        k as i64,
+                        vec![fv(p2[0]), fv(p2[1]), fv(v2[0]), fv(v2[1]), iv(1)],
+                    );
+                    return;
+                }
+            }
+        }
+        Phase::Reel => {
+            let tau = t - s.t_reel;
+            let (_, turn) = reeled(s.r_reel, s.reel_secs, SPIN[0], tau);
+            let phi = s.th_reel + s.sgn * turn;
+            f.balls[k].th = phi.rem_euclid(dmath::TAU);
+            if tau >= s.reel_secs {
+                let lv = s.level;
+                spin_from(f, k, t, phi, SPIN[0], SPIN[lv], GROW * f.rules.beat);
             }
         }
     }
-    f.brain.btrumpet[k] = s;
 }
 
-/// What a BASS TRUMPET wants for this step (`None`: the fighter is not one): a spot on the circle a chain's length
-/// round the enemy, a little ahead of where it is now along its strafing hand, kept inside the ropes. So it drifts
-/// round them at the blade's reach and slips along the circle, not back into the ropes, when they close in.
+/// What a BASS TRUMPET wants for this step (`None`: the fighter is not one): a spot on the circle [`STAND`] round
+/// the enemy (further once the blade is nearly spun up), a little ahead of where it is now along its strafing hand,
+/// kept inside the ropes. So it stays just outside its spinning blade's reach, drifts round them, and steps back to
+/// throw.
 pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
     if !on(f, k) {
         return None;
     }
-    let d = CHAIN_MAX + BLADE - HOLD;
+    let s = &f.brain.btrumpet[k];
+    let d = if s.phase == Phase::Spin && s.level >= 2 {
+        STAND + ROOM
+    } else {
+        STAND
+    };
     let b = ang(geom::sub(v.me, v.foe));
     let side = if v.tg[1] * -v.u[0] - v.tg[0] * -v.u[1] >= 0.0 {
         1.0

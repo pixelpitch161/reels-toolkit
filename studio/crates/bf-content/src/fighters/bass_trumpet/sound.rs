@@ -1,9 +1,11 @@
-//! BASS TRUMPET's part while it is on the try-out workbench: the chain blade (`bf_sim::brain::btrumpet`) as music.
-//! Every bar the sword motif's three rising notes pay out the chain (TROMBONE's voice, borrowed: bass trumpets are
-//! played by trombonists), each with a rattle of chain; the bar's reel-in is a low stab and the chain whipping back;
-//! the blade swishes once a turn; and each cut rings in its theme (a steel shing, a thunderclap, a bronze gong, a
-//! hiss of hot metal).
+//! BASS TRUMPET's part while it is on the try-out workbench: the hammer throw (`bf_sim::brain::btrumpet`) as
+//! music. Every bar the sword motif's three rising notes spin the blade up (TROMBONE's voice, borrowed: bass
+//! trumpets are played by trombonists), each with a rattle of chain; the blade swishes once a turn, louder and
+//! shorter as it speeds up; the throw is a rush of air with the chain running out, a rope it bounces off clanks,
+//! the reel-in is a low stab and the chain whipping back; and each cut rings in its theme (a steel shing, a
+//! thunderclap, a bronze gong, a hiss of hot metal).
 
+use bf_core::dmath;
 use bf_core::harmony::HarmonyError;
 use bf_core::py::{py_max, round_nd};
 use bf_sound::mix::{Mix, Sig};
@@ -16,8 +18,6 @@ const H: &str = "BASS TRUMPET";
 
 /// The lowest root of the motif.
 const LOW: i32 = 46;
-/// Beats a turn of the blade takes (the engine's).
-const TURN_BEATS: f64 = 1.5;
 
 fn bad(e: HarmonyError) -> MusicError {
     MusicError::new(H, e.to_string())
@@ -106,15 +106,29 @@ impl Sound for BassTrumpetSound {
             .take_while(|e| e.t <= t_ko + 0.01)
             .filter(|e| e.who() == Some(k))
             .collect();
-        // the blade's swish, once a turn, from its first note to the K.O.
-        if let Some(first) = mine.iter().find(|e| e.kind == "bt_note") {
-            let turn = TURN_BEATS * beat;
-            let mut n = 0.0;
-            while first.t + n * turn < t_ko {
-                let t = first.t + n * turn;
-                let x = synth::whoosh(0.35 * turn, 500.0, 2600.0, true, seed_at(t));
-                mix.place("fx", &Sig::Mono(x), t, 0.035, pan);
-                n += 1.0;
+        // the blade's swish, once a turn while it spins, from the spin pieces (`bt_spin`) to the next piece
+        let pieces: Vec<_> = mine
+            .iter()
+            .filter(|e| matches!(e.kind.as_str(), "bt_spin" | "bt_throw" | "bt_bounce" | "bt_reel"))
+            .collect();
+        for (j, e) in pieces.iter().enumerate() {
+            if e.kind != "bt_spin" {
+                continue;
+            }
+            let end = pieces.get(j + 1).map_or(t_ko, |n| n.t).min(t_ko);
+            let (w0, w1, secs) = (e.f(5), e.f(6), e.f(7).max(1e-6));
+            let (mut a, mut t) = (0.0, e.t);
+            let dt = 0.01;
+            while t < end {
+                let w = w0 + (w1 - w0) * ((t - e.t) / secs).clamp(0.0, 1.0);
+                let a2 = a + w * dt;
+                if (a2 / dmath::TAU).floor() > (a / dmath::TAU).floor() {
+                    let turn = dmath::TAU / w.max(0.5);
+                    let x = synth::whoosh(0.4 * turn, 500.0, 2600.0, true, seed_at(t));
+                    mix.place("fx", &Sig::Mono(x), t, 0.02 + 0.006 * w, pan);
+                }
+                a = a2;
+                t += dt;
             }
         }
         for e in mine {
@@ -129,7 +143,18 @@ impl Sound for BassTrumpetSound {
                     let m = tones[which.min(tones.len() - 1)];
                     let (secs, vel) = [(0.8 * beat, 0.8), (0.8 * beat, 0.9), (1.5 * beat, 1.0)][which];
                     mix.place(&bus, &Sig::Mono(self.note(ctx, m, secs, vel)?), tq, 0.3, pan);
-                    self.rattle(mix, t, e.f(6), 3 + which, 0.05);
+                    self.rattle(mix, t, 0.3 * beat, 3 + which, 0.05);
+                }
+                // the throw: a rush of air and the chain running out after the blade
+                "bt_throw" => {
+                    let x = synth::whoosh(0.45, 400.0, 3600.0, true, seed);
+                    mix.place("fx", &Sig::Mono(x), t, 0.12, pan);
+                    self.rattle(mix, t, 0.35, 9, 0.05);
+                }
+                // off a rope: a clank
+                "bt_bounce" if e.i(7) == 1 => {
+                    mix.place("fx", &Sig::Mono(synth::thud(0.1, 700.0, 300.0, seed)), t, 0.14, pan);
+                    mix.place("fx", &Sig::Mono(synth::hat(0.08, true)), t, 0.06, pan);
                 }
                 // the reel-in: a low stab, the chain whipping back
                 "bt_reel" => {
