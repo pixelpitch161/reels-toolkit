@@ -125,7 +125,7 @@ fn parse(bytes: &[u8], cores: usize) -> Read {
         question: flag("intro_question"),
         records: flag("intro_records"),
     };
-    // Not a required key either (from 1.22): a file without it, or with a value that is not a whole number, is
+    // Not a required key either (from 1.23): a file without it, or with a value that is not a whole number, is
     // 100%; any other number is kept inside 50% to 150% on a step of 5.
     let number_size = table
         .get("number_size")
