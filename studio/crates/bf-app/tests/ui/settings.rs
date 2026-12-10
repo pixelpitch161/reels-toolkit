@@ -43,7 +43,7 @@ const ROWS: [&str; 10] = [
 
 /// The shell showing `vm` as it is.
 /// A window tall enough that the "Updates" row and its buttons show without scrolling.
-const TALL: (f32, f32) = (1440.0, 1020.0);
+const TALL: (f32, f32) = (1440.0, 1140.0);
 
 fn showing<'a>(size: (f32, f32), vm: ViewModel) -> Harness<'a, BfApp> {
     let mut harness = app_harness(size, move |cc| BfApp::showing(cc, vm));
@@ -650,7 +650,7 @@ fn ring_sides(harness: &mut Harness<'_, BfApp>, rect: Rect, inside: i32) -> [boo
 
 /// The controls of the plain fixture in reading order, with their roles and how far inside their rect the ring may
 /// lie (the slider paints its ring inside its 26 tall row).
-const CONTROLS: [(&str, Role, i32); 17] = [
+const CONTROLS: [(&str, Role, i32); 19] = [
     ("Change folder", Role::Button, 2),
     ("Worker threads", Role::Slider, 5),
     ("Worker threads value", Role::SpinButton, 2),
@@ -662,6 +662,8 @@ const CONTROLS: [(&str, Role, i32); 17] = [
     ("Both names first", Role::Switch, 2),
     ("WHO WINS?", Role::Switch, 2),
     ("Records", Role::Switch, 2),
+    ("Damage numbers", Role::Slider, 5),
+    ("Damage numbers value", Role::SpinButton, 2),
     ("200 fits", Role::RadioButton, 2),
     ("1,000 fits", Role::RadioButton, 2),
     ("5,000 fits", Role::RadioButton, 2),
