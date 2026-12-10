@@ -96,11 +96,11 @@ fn bayer(x: usize, y: usize) -> f64 {
 /// Heat on the screen, and how deep it is.
 pub struct Field {
     pub heat: Vec<f32>,
-    zs: Vec<f32>,
-    x0: usize,
-    y0: usize,
-    x1: usize,
-    y1: usize,
+    pub zs: Vec<f32>,
+    pub x0: usize,
+    pub y0: usize,
+    pub x1: usize,
+    pub y1: usize,
 }
 
 impl Default for Field {

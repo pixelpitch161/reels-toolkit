@@ -32,6 +32,7 @@ mod bold;
 #[path = "form2.rs"]
 mod form2;
 #[path = "vfx.rs"]
+#[allow(dead_code)] // shared with the Violin, which uses the soft fire this look no longer draws
 mod vfx;
 
 /// `BRASS`.
@@ -1352,7 +1353,6 @@ impl Look for HornLook {
 
     fn glows(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, _drawn: &[DrawnBall]) {
         if p.bold {
-            self.r2_glows(p, f, fr);
             return self.bold_glows(p, f, fr);
         }
         // a copper aura on every ghost, brighter as it echoes
