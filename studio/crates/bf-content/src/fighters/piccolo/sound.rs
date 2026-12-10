@@ -17,8 +17,8 @@ use bf_sound::voice::real::{self, RealNotes};
 
 use super::state;
 
-#[path = "sound_lab.rs"]
-mod lab;
+#[path = "sound_form2.rs"]
+mod form2;
 use super::voice::{REWORK, tone};
 
 /// The name the part's errors carry.
@@ -305,7 +305,7 @@ impl Sound for PiccoloSound {
             let tq = ctx.q16(t0);
             self.put(ctx, mix, &self.played(ctx, f64::from(top), 4.0 * beat, 0.9)?, tq, 0.18)?;
         }
-        self.lab(ctx, mix)
+        self.form2(ctx, mix)
     }
 
     /// A falling run, glassy and quick.

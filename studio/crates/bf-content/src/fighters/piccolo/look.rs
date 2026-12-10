@@ -26,9 +26,9 @@ use crate::fighters::shared::reeds::{self, Num};
 #[path = "bold.rs"]
 mod bold;
 
-/// The rework's round-1 try-outs, drawn.
-#[path = "lab.rs"]
-mod lab;
+/// The second form (the bank shot and its three specials), drawn.
+#[path = "form2.rs"]
+mod form2;
 
 /// A needle's white-hot head and core.
 const WHITE: V3 = [255.0, 255.0, 246.0];
@@ -153,10 +153,9 @@ pub struct PiccoloLook {
     shatter: Option<f64>,
     /// What the bold look works out from the recording (empty without the bold effects).
     bold: bold::Bold,
-    /// Whether it fights with a rework try-out (`lab`), which one, and what it fired.
-    lab: bool,
-    which: i64,
-    tracks: Vec<lab::Track>,
+    /// Whether it fights in its second form (`form2`), and the shots it fired.
+    form2: bool,
+    tracks: Vec<form2::Track>,
 }
 
 impl std::fmt::Debug for PiccoloLook {
@@ -262,17 +261,16 @@ impl Look for PiccoloLook {
         self.shatter = state::shatter(ev, k);
         if p.bold {
             self.bold = Self::bold_setup(ev, k);
-            self.lab = Self::lab_on(p, k);
-            if self.lab {
-                self.which = Self::lab_which(p, k);
-                self.tracks = lab::tracks(ev, k);
+            self.form2 = Self::form2_on(p, k);
+            if self.form2 {
+                self.tracks = form2::tracks(ev, k);
             }
         }
     }
 
     fn shake(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
-        if p.bold && self.lab {
-            return Self::lab_shake(e);
+        if p.bold && self.form2 {
+            return Self::form2_shake(e);
         }
         match (e.kind.as_str(), how(e)) {
             ("hit", "needle") => Some(0.15),
@@ -396,8 +394,8 @@ impl Look for PiccoloLook {
     fn rope_events(&self, p: &PictureCtx) -> Vec<bf_picture::ring::ropes::RopeEv> {
         if p.bold {
             let mut out = self.bold_rope_events();
-            if self.lab {
-                out.extend(self.lab_rope_events(p));
+            if self.form2 {
+                out.extend(self.form2_rope_events(p));
             }
             return out;
         }
@@ -414,27 +412,27 @@ impl Look for PiccoloLook {
     }
 
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &bf_picture::look::CanvasCtx<'_>) {
-        if p.bold && self.lab {
-            self.lab_canvas(p, ic, c);
+        if p.bold && self.form2 {
+            self.form2_canvas(p, ic, c);
         }
     }
 
     fn light(&self, p: &PictureCtx, l: &mut bf_picture::lighting::Lights, t: f64) {
-        if p.bold && self.lab {
-            self.lab_light(p, l, t);
+        if p.bold && self.form2 {
+            self.form2_light(p, l, t);
         }
     }
 
     fn glows(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, _drawn: &[bf_picture::look::DrawnBall]) {
-        if p.bold && self.lab {
-            self.lab_glows(p, f, fr);
+        if p.bold && self.form2 {
+            self.form2_glows(p, f, fr);
         }
     }
 
     fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _d: &mut Img<f32>) {
         if p.bold {
-            if self.lab {
-                self.lab_over(p, f, arr, _d);
+            if self.form2 {
+                self.form2_over(p, f, arr, _d);
             }
             // the needles are drawn crisp after the grade (`bold_after_grade`)
             return;

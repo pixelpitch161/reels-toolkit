@@ -787,7 +787,7 @@ impl Schedule {
             if blade::is_blade(fight, k) && !crate::brain::violin::step(fight, k, dt) {
                 blade::step(fight, k, dt);
             }
-            // PICCOLO's rework try-outs (`brain::piccolo`): its needles are off while one is on
+            // the second form's PICCOLO (`brain::piccolo`): its needles are off, it fires its bank shot
             if needle::is(fight, k) {
                 crate::brain::piccolo::step(fight, k, dt);
             }

@@ -332,6 +332,7 @@ pub fn latest_form(name: &str) -> i64 {
         "FLUTE" => super::flute::FORM,
         "HORN" => super::horn::FORM,
         "VIOLIN" => super::violin::FORM,
+        "PICCOLO" => super::piccolo::FORM,
         _ => 1,
     }
 }
