@@ -391,11 +391,18 @@ pub struct PictureSeeds {
     pub venue: String,
     /// The Main Event's mood (format 2, `venue_mood`): one of [`VENUE_MOODS`], `purple` when a file gives none.
     pub venue_mood: String,
+    /// The size of the hit numbers (format 2, `number_size`; 2026-12-10): every damage number, combo count, CRIT!
+    /// and ROPE SLAM but the K.O. blow's, as a share of their own size, from [`NUMBER_SIZE`]'s low to its high.
+    /// 1.0 when a file gives none, so every fight made before it is drawn as it was. Set from the app's Settings.
+    pub number_size: f64,
     /// The opening's hooks (format 2, `opening` and the keys beside it): who asked for the fight, the question in
     /// the countdown, the teams and the records. `None` is the opening of every fight made before them; they show
     /// only with the bold effects ([`FightFile::opening`]).
     pub opening: Option<Opening>,
 }
+
+/// The range of `picture.number_size`: half to one and a half times the numbers' own size.
+pub const NUMBER_SIZE: (f64, f64) = (0.5, 1.5);
 
 /// The words `picture.opening` may list: both names on beat 1 with VS on beat 3, and the question in the countdown.
 pub const OPENING_PARTS: [&str; 2] = ["together", "question"];
@@ -875,6 +882,15 @@ impl PictureSeeds {
             return Err(err(
                 "picture.venue",
                 format!("must be one of {}, found {:?}", VENUES.join(", "), self.venue),
+            ));
+        }
+        if !(NUMBER_SIZE.0..=NUMBER_SIZE.1).contains(&self.number_size) {
+            return Err(err(
+                "picture.number_size",
+                format!(
+                    "must be from {} to {}, found {}",
+                    NUMBER_SIZE.0, NUMBER_SIZE.1, self.number_size
+                ),
             ));
         }
         if !VENUE_MOODS.contains(&self.venue_mood.as_str()) {

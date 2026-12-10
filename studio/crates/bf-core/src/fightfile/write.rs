@@ -146,6 +146,9 @@ impl FightFile {
         if p.venue_mood != VENUE_MOODS[0] {
             let _ = writeln!(o, "venue_mood = {}", w_str(&p.venue_mood));
         }
+        if p.number_size != 1.0 {
+            let _ = writeln!(o, "number_size = {}", w_f64(p.number_size));
+        }
         if p.designs != [0; 2] {
             let _ = writeln!(o, "designs = [{}, {}]", p.designs[0], p.designs[1]);
         }

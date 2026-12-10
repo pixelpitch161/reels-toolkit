@@ -85,3 +85,7 @@ calmer arena, WC2 back-row camera flashes, WX1 and WX2 removals.
   Checks: `cargo test -p bf-picture bold::hits`, `no_std_maths`, fmt and clippy, and a still of Tuba v French Horn
   and Flute v Euphonium next to the page's clips.
 - Merge into the build branch, not installed until Aedan asks.
+
+## Built (2026-12-10)
+
+Built as designed, with one call made while checking stills: once the K.O. number is up, the other numbers give way to it the same way as WH4 (0.1 s), because a number of the other fighter's could sit against the K.O. block and read as one line. The Settings value is kept as a whole percent (50 to 150, steps of 5) in settings.toml as `number_size`; the fight file gets it as `picture.number_size` when a video starts (only fights made in the app; 100% writes nothing).

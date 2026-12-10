@@ -187,6 +187,47 @@ enum Item {
     Look(usize, Payload),
 }
 
+/// WC4: how much of a ball is laid back over the other fighter's effects.
+const BALL_OVER: f32 = 0.82;
+/// WC4: the soft edge of what is laid back, in pixels.
+const BALL_FEATHER: f64 = 2.5;
+
+/// WC4: fighter `k`'s ball pixels as drawn (index into `arr.data`, colour, how much of it goes back), if drawn.
+fn keep_ball(arr: &Img<f32>, drawn: &[DrawnBall], k: usize) -> Vec<(usize, [f32; 3], f32)> {
+    let mut out = Vec::new();
+    let Some(d) = drawn.iter().find(|d| d.k == k) else {
+        return out;
+    };
+    let r = d.rp * 0.97;
+    if r.is_nan() || r <= 0.0 || arr.c < 3 || arr.w == 0 || arr.h == 0 {
+        return out;
+    }
+    let clampi = |v: f64, hi: usize| (v.max(0.0) as usize).min(hi - 1);
+    let (x0, x1) = (clampi((d.s.0 - r).floor(), arr.w), clampi((d.s.0 + r).ceil(), arr.w));
+    let (y0, y1) = (clampi((d.s.1 - r).floor(), arr.h), clampi((d.s.1 + r).ceil(), arr.h));
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let (dx, dy) = (x as f64 + 0.5 - d.s.0, y as f64 + 0.5 - d.s.1);
+            let dd = (dx * dx + dy * dy).sqrt();
+            if dd <= r {
+                let i = (y * arr.w + x) * arr.c;
+                let edge = ((r - dd) / BALL_FEATHER).clamp(0.0, 1.0) as f32;
+                out.push((i, [arr.data[i], arr.data[i + 1], arr.data[i + 2]], BALL_OVER * edge));
+            }
+        }
+    }
+    out
+}
+
+/// WC4: lays kept ball pixels back over what was drawn since.
+fn lay_back(arr: &mut Img<f32>, kept: &[(usize, [f32; 3], f32)]) {
+    for &(i, c, a) in kept {
+        for (v, k) in arr.data[i..i + 3].iter_mut().zip(c) {
+            *v = *v * (1.0 - a) + k * a;
+        }
+    }
+}
+
 /// `tuple(col)` as the colour of a glow.
 fn glow(fr: &mut Frame, s: (f64, f64), r: f64, col: V3, inten: f64) {
     fr.glow(s.0, s.1, r, col, inten);
@@ -319,8 +360,16 @@ impl Picture {
         let (mut arr, mut depth) = (fr.array(), fr.depth());
         stage!(Stage::Painter, StagePic::F32(arr), Some(depth));
         // ---------------- the fighters' effects over the ring, shards, sparks
-        for look in &p.looks {
+        // WC4 (2026-12-10): the other fighter's effects pass behind a ball; a fighter's own stay on top of it
+        let behind = p.bold && p.hit_fx.on && t < p.t_ko;
+        for (j, look) in p.looks.iter().enumerate() {
+            let kept = if behind {
+                keep_ball(&arr, &drawn, 1 - j)
+            } else {
+                Vec::new()
+            };
             look.over_ring(p, &fc, &mut fr, &mut arr, &mut depth);
+            lay_back(&mut arr, &kept);
         }
         p.draw_shards(&mut arr, &cam, t);
         if p.bold {

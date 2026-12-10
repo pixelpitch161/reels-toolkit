@@ -1176,6 +1176,7 @@ pub fn kit_vm(pair: &str, step: Step, take: bool) -> ViewModel {
         frame_rate: bf_app::model::FrameRate::Fps30,
         rematch_text: true,
         intro: Default::default(),
+        number_size: 100,
     };
     let (mut state, _) = AppState::new(settings, Queue::new(), Vec::new(), 8);
     state.apply(Event::Roster(content::roster()));
@@ -1213,6 +1214,7 @@ pub fn kit_vm(pair: &str, step: Step, take: bool) -> ViewModel {
             draft,
             rematch: false,
             intro: bf_app::seam::IntroPlan::default(),
+            number_size: 1.0,
         });
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(180);
         while vm.take.music.is_none() {

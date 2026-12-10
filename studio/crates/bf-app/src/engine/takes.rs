@@ -357,6 +357,7 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
         draft,
         rematch,
         intro,
+        number_size,
     } = command
     else {
         return;
@@ -377,6 +378,7 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
         take,
         rematch,
         intro,
+        number_size,
         me: voice.clone(),
         older: state.voices.clone(),
         kept: state.kept.clone(),
@@ -405,6 +407,8 @@ struct Worker {
     /// What the take's card shows beyond the fight file ([`convert::dress_card`]).
     rematch: bool,
     intro: crate::seam::IntroPlan,
+    /// Settings' "Damage numbers" ([`Command::LoadTake`]).
+    number_size: f64,
     me: Arc<Voice>,
     /// The takes before it, already silenced.
     older: Vec<Arc<Voice>>,
@@ -461,6 +465,7 @@ impl Worker {
         }
         let mut ff = convert::fight_file(draft)?;
         convert::dress_card(&mut ff, Some(&self.intro), self.rematch);
+        ff.picture.number_size = self.number_size;
         let Some(seed) = ff.seed else {
             return Err("Pick a seed first.".to_string());
         };
@@ -665,6 +670,7 @@ mod tests {
             draft: d.clone(),
             rematch: false,
             intro: crate::seam::IntroPlan::default(),
+            number_size: 1.0,
         });
     }
 

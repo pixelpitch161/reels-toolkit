@@ -218,6 +218,8 @@ pub struct PictureCtx {
     pub rework: bool,
     /// What every HP and damage number on the screen is multiplied by: 10 under the rework (1000 HP), else 1.
     pub hp_x: f64,
+    /// The size of the hit numbers (`picture.number_size`): 1 is their own size.
+    pub number_size: f64,
     /// The fight file's arena (`picture.venue`), or `None` for the original arena.
     pub venue: Option<venue::Venue>,
 }
@@ -580,6 +582,7 @@ impl Picture {
             signs: Vec::new(),
             rework: reworked,
             hp_x: if reworked { crate::bold::rework::HP_X } else { 1.0 },
+            number_size: ff.picture.number_size,
             venue,
             cfg,
             show,

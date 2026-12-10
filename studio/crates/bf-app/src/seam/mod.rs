@@ -94,12 +94,14 @@ pub enum Command {
     /// The picture and sound of the draft's seed: `Event::TakePicture`, then `Event::TakeSound`, or
     /// `Event::TakeFailed`.
     /// The take's card shows what the preview card shows: `rematch` puts REMATCH in place of VS, and `intro` lays
-    /// Settings' "Intro card" switches, the teams and the records over its opening.
+    /// Settings' "Intro card" switches, the teams and the records over its opening. `number_size` is Settings'
+    /// "Damage numbers" as the fight file's `picture.number_size` (1.0 = today's size).
     LoadTake {
         take: TakeId,
         draft: Draft,
         rematch: bool,
         intro: IntroPlan,
+        number_size: f64,
     },
     /// The preview is drawing (true) or idle (false), so background work can give way.
     PreviewBusy(bool),

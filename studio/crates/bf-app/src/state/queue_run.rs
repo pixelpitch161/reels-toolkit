@@ -216,6 +216,12 @@ impl AppState {
                 // the preview card follows the switch
                 self.redraw_card(fx);
             }
+            // A video already rendering keeps the size it started with; the next one and the preview take this.
+            Action::SetNumberSize(pct) if crate::model::fit_number_size(pct) != self.vm.settings.number_size => {
+                self.vm.settings.number_size = crate::model::fit_number_size(pct);
+                fx.push(Effect::SaveSettings(self.vm.settings.clone()));
+                self.redraw_card(fx);
+            }
             // A video already rendering keeps the opening it started with; the next one takes this.
             Action::SetIntroCard(card) if card != self.vm.settings.intro => {
                 self.vm.settings.intro = card;
@@ -449,6 +455,8 @@ impl AppState {
     /// the Horn vs Trombone rematch had it; where it fits at no scale between the two names the card keeps VS, so
     /// a video never fails for it.
     ///
+    /// The damage numbers' size: Settings' "Damage numbers" as it stands now (`picture.number_size`).
+    ///
     /// [`History::is_rematch`]: crate::model::history::History::is_rematch
     fn job_fight_toml(&self, spec: &crate::model::queue::JobSpec) -> String {
         let own = || spec.fight_toml.clone();
@@ -465,7 +473,11 @@ impl AppState {
         };
         let plan = self.intro_plan(fighters, Some((spec.seed, &details)));
         let rematch = self.vm.settings.rematch_text && self.vm.history.is_rematch(fighters, spec.seed, Some(&details));
-        if crate::engine::convert::dress_card(&mut ff, Some(&plan), rematch) {
+        // Settings' "Damage numbers"; 100% leaves the file as it is.
+        let size = crate::model::number_scale(self.vm.settings.number_size);
+        let sized = (ff.picture.number_size - size).abs() > 1e-9;
+        ff.picture.number_size = size;
+        if crate::engine::convert::dress_card(&mut ff, Some(&plan), rematch) | sized {
             ff.to_toml()
         } else {
             own()

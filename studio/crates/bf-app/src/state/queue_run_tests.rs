@@ -22,6 +22,7 @@ fn settings() -> Settings {
         frame_rate: crate::model::FrameRate::Fps30,
         rematch_text: true,
         intro: Default::default(),
+        number_size: 100,
     }
 }
 
@@ -1562,4 +1563,37 @@ fn a_starting_video_takes_its_opening_from_the_settings_and_the_history() {
         ..job
     };
     assert_eq!(s.job_fight_toml(&old), old.fight_toml);
+}
+
+#[test]
+fn the_damage_number_size_is_saved_and_rides_on_the_next_video() {
+    use bf_core::fightfile::FightFile;
+    let mut s = ready();
+    // a size off the step or out of the range is kept on it
+    let fx = s.dispatch(Action::SetNumberSize(72));
+    assert_eq!(settings_saves(&fx).last().map(|x| x.number_size), Some(70));
+    assert_eq!(s.vm.settings.number_size, 70);
+    let fx = s.dispatch(Action::SetNumberSize(400));
+    assert_eq!(s.vm.settings.number_size, 150);
+    assert_eq!(settings_saves(&fx).len(), 1);
+    // the same size again saves nothing
+    assert!(settings_saves(&s.dispatch(Action::SetNumberSize(150))).is_empty());
+    s.dispatch(Action::SetNumberSize(75));
+    let mut draft = s.vm.draft.clone();
+    draft.seed = Some(9120);
+    let ff = crate::engine::convert::fight_file(&draft).expect("a fight file");
+    let job = JobSpec {
+        fighters: Some(draft.fighters.clone()),
+        fight_toml: ff.to_toml(),
+        ..spec("Flute vs Trombone")
+    };
+    let made = FightFile::parse(&s.job_fight_toml(&job)).expect("the job's fight file");
+    assert_eq!(made.picture.number_size, 0.75);
+    // back at 100% the file says nothing of it
+    s.dispatch(Action::SetNumberSize(100));
+    assert!(!s.job_fight_toml(&job).contains("number_size"));
+    // a fight not made in the app starts exactly as it was queued
+    let opened = JobSpec { fighters: None, ..job };
+    s.dispatch(Action::SetNumberSize(50));
+    assert_eq!(s.job_fight_toml(&opened), opened.fight_toml);
 }

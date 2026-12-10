@@ -357,6 +357,7 @@ impl BfApp {
             frame_rate: crate::model::FrameRate::Fps30,
             rematch_text: true,
             intro: Default::default(),
+            number_size: 100,
         };
         let (state, _) = AppState::new(settings, Queue::new(), Vec::new(), 1);
         BfApp::with(cc, state, Link::Blank, Vec::new())
@@ -689,6 +690,7 @@ mod tests {
             frame_rate: crate::model::FrameRate::Fps30,
             rematch_text: true,
             intro: Default::default(),
+            number_size: 100,
         };
         let paths = Paths::under(std::path::Path::new("studio data"));
         let config = real_config(&settings, Some(paths.clone()));
