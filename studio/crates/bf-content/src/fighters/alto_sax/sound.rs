@@ -38,6 +38,10 @@ use bf_sound::voice::real::Repeats;
 
 use super::voice::{TAIL, TONE, tone_real};
 
+/// The rework try-out's sounds (`bf_sim::brain::alto`).
+#[path = "sound_lab.rs"]
+mod lab;
+
 /// The name the part's errors carry.
 const H: &str = "ALTO SAX";
 
@@ -436,7 +440,7 @@ impl Sound for AltoSaxSound {
                 _ => {}
             }
         }
-        Ok(())
+        self.lab(ctx, mix)
     }
 
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {

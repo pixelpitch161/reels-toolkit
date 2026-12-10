@@ -37,6 +37,10 @@ use crate::fighters::shared::reeds::{self, Num, WHITE};
 #[path = "bold.rs"]
 mod bold;
 
+/// The rework try-out AL10 (Afterglow), drawn from its `al_*` events.
+#[path = "lab.rs"]
+mod lab;
+
 /// `WARM`: the pool's light (a tungsten follow-spot).
 const WARM: V3 = [1.0, 0.93, 0.80];
 /// `HOT`: ALTISSIMO, white-hot.
@@ -209,6 +213,8 @@ pub struct AltoSaxLook {
     enc: Vec<(f64, f64)>,
     /// `PHONE_BURN`: `(time, x, y)` of each phone light that burned.
     phone_burn: Vec<(f64, f64, f64)>,
+    /// The rework try-out, when it fights with one (bold look only).
+    lab: lab::Lab,
 }
 
 impl AltoSaxLook {
@@ -281,6 +287,11 @@ impl Look for AltoSaxLook {
         self.burns = mine("burn").map(|e| (e.t, e.f(4), e.f(5))).collect();
         self.enc = mine("encore").map(|e| (e.t, e.f(3))).collect();
         self.phone_burn = mine("phone_burn").map(|e| (e.t, e.f(3), e.f(4))).collect();
+        self.lab = if p.bold {
+            lab::parse(&p.rec.events, k)
+        } else {
+            lab::Lab::default()
+        };
     }
 
     // ------------------------------------------------------------ state: its bell glows while a light runs
@@ -289,6 +300,9 @@ impl Look for AltoSaxLook {
             return;
         }
         let tc = py_min(t, p.t_ko);
+        if self.lab.on && self.lab_running(tc) {
+            st.glow = py_max(st.glow, 0.45);
+        }
         for s in &self.spots {
             if s.t0 <= tc && tc < s.t1 {
                 // max(st['glow'], 0.25 + 0.15 * (s['kind'] == 0))
@@ -301,7 +315,18 @@ impl Look for AltoSaxLook {
     }
 
     fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+        if self.lab.on {
+            return Self::lab_shake(e);
+        }
         if e.kind == "encore" { Some(0.8) } else { None }
+    }
+
+    fn rope_events(&self, _p: &PictureCtx) -> Vec<bf_picture::ring::ropes::RopeEv> {
+        if self.lab.on {
+            self.lab_rope_events()
+        } else {
+            Vec::new()
+        }
     }
 
     fn spark(&self, _p: &PictureCtx, e: &Event) -> Spark {
@@ -318,6 +343,9 @@ impl Look for AltoSaxLook {
 
     /// The lights brighten whatever passes under them (the balls): a point light over each pool.
     fn light(&self, p: &PictureCtx, l: &mut Lights, t: f64) {
+        if self.lab.on {
+            self.lab_light(p, l, t);
+        }
         if !(p.show.grid.t_fight <= t && t < p.t_ko) {
             return;
         }
@@ -413,6 +441,9 @@ impl Look for AltoSaxLook {
     // ------------------------------------------------------------ the canvas: the pools of light, the dimmed ring
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         if p.bold {
+            if self.lab.on {
+                self.lab_canvas(p, ic, c);
+            }
             return self.bold_canvas(p, ic, c);
         }
         let bayer = config::bayer_full();
@@ -492,6 +523,9 @@ impl Look for AltoSaxLook {
     // ------------------------------------------------------------ the cones from the rafters, the phones' rays
     fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, arr: &mut Img<f32>, _depth: &mut Img<f32>) {
         if p.bold {
+            if self.lab.on {
+                self.lab_over(p, f, fr, arr, _depth);
+            }
             return self.bold_over_ring(p, f, fr, arr);
         }
         let cam = f.cam;
@@ -560,6 +594,9 @@ impl Look for AltoSaxLook {
     }
 
     fn glows(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, _drawn: &[DrawnBall]) {
+        if self.lab.on {
+            self.lab_glows(p, f, fr);
+        }
         for s in self.lights_at(p, f.in_fight, f.i) {
             if s.kind == 3 {
                 continue;

@@ -13,6 +13,7 @@
 //!
 //! Determinism: only the fight's own state, its generator and `bf_core::dmath` are used.
 
+pub mod alto;
 pub mod blocks;
 pub mod euphonium;
 pub mod flute;
@@ -157,6 +158,8 @@ pub struct State {
     pub violin: [violin::Lab; 2],
     pub violin2: [violin2::Sp; 2],
     pub piccolo: [piccolo::Lab; 2],
+    /// The ALTO SAX's try-outs.
+    pub alto: [alto::Lab; 2],
 }
 
 impl State {
@@ -179,6 +182,7 @@ impl State {
             violin: [violin::Lab::default(), violin::Lab::default()],
             violin2: [violin2::Sp::default(), violin2::Sp::default()],
             piccolo: [piccolo::Lab::default(), piccolo::Lab::default()],
+            alto: [alto::Lab::default(), alto::Lab::default()],
         }
     }
 }
