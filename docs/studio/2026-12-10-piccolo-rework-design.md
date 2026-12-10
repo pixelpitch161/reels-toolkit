@@ -7,7 +7,8 @@ close to the standard attack (2026-12-10 00:13Z). He said specials only need to 
 asked for more glass ideas. From the second page he picked two (00:39Z: "PT4 PO5") and gave his own idea for the
 third: "the entire floor turns to glass and cracks. Over the course of a beat, the cracks light up from one corner
 to another and damage above them. Then, all the shard of glass of the floor break and pop up, stunning the enemy".
-That idea was built as the try-out PG6. Every pick is a working try-out in the real engine that has been watched as
+That idea was built as the try-out PG6. After the first clip he asked for the floor to "crack like real glass",
+with the light inside the cracks rather than across the whole floor (00:52Z), and it was rebuilt that way. Every pick is a working try-out in the real engine that has been watched as
 a real fight clip with sound, so this design is short. It says which try-outs become the real Piccolo and what
 changes on the way.
 
@@ -25,12 +26,18 @@ changes on the way.
   across the ring, and every rope sends each note back as a ring of its own, so the ring fills with crossing
   rings. Each ring that passes the enemy hits once for 3.5. It is light, but up to twenty rings can land.
 - **GLASS SHATTER: the shattered floor (PG6, Aedan's idea).** This is the low-health move. Three blows strike the
-  glass and the whole floor glazes. Over a beat and a half, cracks run out from the blows across the floor. Then,
-  over one beat, the cracks light up gold from the corner nearest the Piccolo to the far corner. A crack burns
-  anyone on it for 8 while it is lit, for half a beat, and at most once every 0.12 s. The cracks glow and pulse
-  for half a beat more. Then every shard of the floor breaks and pops up into the air: 50 damage and a stun of a
-  beat and a quarter. The enemy is always on the floor, so only a held enemy escapes the break. The Piccolo stands
-  and plays through the whole move.
+  floor, which is now a pane of glass. The first lands under the enemy, the next across from it, and the last off
+  to one side. The floor cracks the way real glass does, over a beat and a half:
+  - From each blow, nearly straight spokes run out. They kink and fork now and then.
+  - Short straight cracks join the spokes into rings, close together near the blow and sparse further out.
+  - A crack stops where it meets one already there. This is why the later blows' cracks end on the first blow's.
+
+  Then, over one beat, light runs **through the cracks alone**, from the corner nearest the Piccolo to the far
+  corner. The floor itself does not light up. Where the light has just passed, a crack burns anyone on it for 8.
+  It burns for a third of a beat, at most once every 0.12 s. The cracks keep glowing gold and pulse for half a
+  beat more. Then every shard of the floor breaks and pops up into the air: 50 damage and a stun of a beat and a
+  quarter. The enemy is always on the floor, so only a held enemy escapes the break. The Piccolo stands and plays
+  through the whole move.
 
 The looks and sound are the ones in the clips:
 - **Bank shot:** the aim line on the floor, then the needle and its trail, rope hits and lamps.
@@ -39,9 +46,11 @@ The looks and sound are the ones in the clips:
 - **Echo canon:** a warm ring for each note and ice rings coming back off the ropes, the ropes twanging and the
   floor lit under each ring. A real canon: each echo is played quieter, exactly when its ring arrives.
 - **Shattered floor:**
-  - Picture: white stars where the blows land, then the glaze and the crack web. A bright front runs corner to
-    corner over the floor, with sparks where it lights each crack and a zap onto anyone it burns. Then a flash
-    and more than a hundred spinning shards popping up, with shards circling over the stunned enemy.
+  - Picture: each blow is a white crush with a flash and a spray of sparks. The cracks run out from it as white
+    hairlines with a faint ice edge, the glass bending the light, and the tip of a running crack glows. The light
+    is gold, inside the cracks only, with a white-hot head running along each crack. Anyone a crack burns gets a
+    zap. At the break the cracks flare white and more than a hundred spinning shards pop up, with shards
+    circling over the stunned enemy.
   - Sound: three pings and thuds for the blows, crackling glass, then eight notes climbing as the light runs.
     The top note is held, and the floor gives way with a crash, a thump and the top note.
 
@@ -81,8 +90,8 @@ of 60:
 - Average fight: 32 s
 
 In the set's fights, birdsong comes 3.7 times a fight and the canon 2.3. The shattered floor fired in about one
-fight in four. When it was set to fire, it came 1.35 times a fight, burned about 2.9 times each go, and its break
-caught the enemy 91% of the time.
+fight in four. When it was set to fire, it came 1.35 times a fight, burned about twice each go, and its break
+caught the enemy 93% of the time.
 
 After the build, the damage numbers are tuned until it wins between 35% and 65% of its fights against the whole
 roster (`ballfight pairs --only PICCOLO`). This is the rule the earlier builds followed. The French Horn and the
@@ -96,8 +105,8 @@ there.
   - The bank shot aims for a beat, locks at 0.6, flies at 18, passes through for 65 and adds 25 for the rope.
   - Birdsong lasts six beats with one dive every half beat, and each peck does 10.
   - The canon plays four notes, and each ring and echo hits at most once for 3.5.
-  - The shattered floor comes only at low health. Cracks burn only after the front has lit them and only for
-    half a beat. The break comes three beats after the call, does 50 and stuns a beat and a quarter.
+  - The shattered floor comes only at low health. Cracks burn only after the light has run through them and only
+    for a third of a beat. A crack stops where it meets another. The break comes three beats after the call, does 50 and stuns a beat and a quarter.
 - `ballfight specials --only PICCOLO` hears every special move.
 - `cargo fmt`, clippy, the `no_std_maths` test and the app's engine tests run before the merge.
 

@@ -293,10 +293,12 @@ impl PiccoloSound {
                 // runs corner to corner, the top note held, then the whole floor gives way
                 "pgf_glass" => {
                     let b = e.f(3);
-                    for i in 0..3 {
-                        let ti = t + 0.06 * f64::from(i);
+                    for (i, f0) in [0.0, 0.2, 0.35].iter().enumerate() {
+                        let i = i as i32;
+                        let ti = t + f0 * 1.5 * b;
                         fx(mix, ping(5200.0 + 700.0 * f64::from(i), 0.25), ti, 0.07);
-                        fx(mix, synth::thud(0.12, 420.0, 180.0, seed + i as u64), ti, 0.1);
+                        fx(mix, synth::thud(0.14, 420.0, 180.0, seed + i as u64), ti, 0.13);
+                        fx(mix, crash(10, 0.12, seed + 20 + i as u64), ti, 0.12);
                     }
                     fx(mix, crash(36, 1.5 * b, seed), t, 0.09);
                     let t1 = tq + 1.5 * b;

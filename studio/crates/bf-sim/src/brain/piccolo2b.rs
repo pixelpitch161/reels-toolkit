@@ -72,7 +72,7 @@ const SPIRE_LINES: usize = 3;
 pub const SHF_GLAZE: f64 = 1.5;
 pub const SHF_SWEEP: f64 = 1.0;
 pub const SHF_HOLD: f64 = 0.5;
-const SHF_HOT: f64 = 0.5;
+const SHF_HOT: f64 = 0.35;
 const SHF_STUN: f64 = 1.25;
 
 /// PG6's floor: when it was called, its corner, the way the light runs, every crack (from, to, when it lights).
@@ -81,7 +81,7 @@ struct Shf {
     t0: f64,
     c0: V2,
     d: V2,
-    segs: Vec<(V2, V2, f64)>,
+    segs: Vec<(V2, V2)>,
     last: f64,
 }
 
@@ -96,61 +96,172 @@ fn h01(seed: u64, i: u64) -> f64 {
     (x >> 11) as f64 / (1u64 << 53) as f64
 }
 
-/// The cracks of a floor shattered from three impacts: each a path, with where along it it starts (0-1 of the glaze).
-fn shatter_web(a: f64, seed: u64) -> Vec<(f64, Vec<V2>)> {
+/// PG6: how far a crack runs in one glaze (units), and when each blow lands (fraction of the glaze).
+pub const SHF_RUN: f64 = 10.0;
+const SHF_BLOWS: [f64; 3] = [0.0, 0.2, 0.35];
+
+/// Where segment `p`-`q` first meets segment `a`-`b`: the fraction along `p`-`q`.
+fn meet(p: V2, q: V2, a: V2, b: V2) -> Option<f64> {
+    let r = geom::sub(q, p);
+    let s = geom::sub(b, a);
+    let den = r[0] * s[1] - r[1] * s[0];
+    if den.abs() < 1e-12 {
+        return None;
+    }
+    let ap = geom::sub(a, p);
+    let u = (ap[0] * s[1] - ap[1] * s[0]) / den;
+    let v = (ap[0] * r[1] - ap[1] * r[0]) / den;
+    ((0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v)).then_some(u)
+}
+
+/// How far along `p`-`q` it may run before it meets a crack already there (glass stops a crack at a crack);
+/// `skip` is a point it starts from that may touch others (its blow, or the crack it forks from).
+fn arrest(p: V2, q: V2, all: &[(V2, V2)], skip: V2) -> Option<f64> {
+    let mut best: Option<f64> = None;
+    for &(a, b) in all {
+        if let Some(u) = meet(p, q, a, b) {
+            let at = geom::add(p, geom::scale(geom::sub(q, p), u));
+            if geom::norm(geom::sub(at, skip)) < 0.06 || geom::norm(geom::sub(at, p)) < 1e-6 {
+                continue;
+            }
+            best = Some(best.map_or(u, |x: f64| x.min(u)));
+        }
+    }
+    best
+}
+
+/// The point at distance `r` from `c` along a spoke, and how far along the spoke it is.
+fn at_radius(pts: &[V2], c: V2, r: f64) -> Option<(V2, f64)> {
+    let mut run = 0.0;
+    for w in pts.windows(2) {
+        let (da, db) = (geom::norm(geom::sub(w[0], c)), geom::norm(geom::sub(w[1], c)));
+        let l = geom::norm(geom::sub(w[1], w[0]));
+        if da <= r && db >= r && db > da {
+            let f = (r - da) / (db - da);
+            return Some((geom::add(w[0], geom::scale(geom::sub(w[1], w[0]), f)), run + f * l));
+        }
+        run += l;
+    }
+    None
+}
+
+/// The cracks of a floor of glass struck at `blows` (the first under the enemy): from each blow, nearly straight
+/// spokes that kink and fork now and then, and rings of short straight cracks between them, tighter near the blow;
+/// every crack stops where it meets one already there. Each crack is a path with when it starts to run (fraction of
+/// the glaze); it runs at `SHF_RUN`.
+fn shatter_web(a: f64, seed: u64, blows: &[V2]) -> Vec<(f64, Vec<V2>)> {
     let lim = a - 0.12;
     let mut n = 0u64;
     let mut r = || {
         n += 1;
         h01(seed, n)
     };
-    let mut out = Vec::new();
-    let base = r() * TAU_;
-    for c in 0..3 {
-        let th = base + TAU_ * c as f64 / 3.0 + 0.4 * (r() - 0.5);
-        let ctr = geom::scale(dirv(th), (0.3 + 0.35 * r()) * a);
-        let m = 9;
-        let mut rad: Vec<Vec<V2>> = Vec::new();
+    let mut out: Vec<(f64, Vec<V2>)> = Vec::new();
+    let mut all: Vec<(V2, V2)> = Vec::new();
+    let clip = |p: V2, q: V2| -> (V2, bool) {
+        if q[0].abs() < lim && q[1].abs() < lim {
+            return (q, false);
+        }
+        let st = geom::sub(q, p);
+        let mut f = 1.0f64;
+        for ax in 0..2 {
+            if st[ax].abs() > 1e-9 {
+                f = f.min(((lim * st[ax].signum() - p[ax]) / st[ax]).max(0.0));
+            }
+        }
+        (geom::add(p, geom::scale(st, f)), true)
+    };
+    for (bi, &c) in blows.iter().enumerate() {
+        let f0 = SHF_BLOWS[bi.min(2)];
+        let m = [14usize, 10, 8][bi.min(2)];
+        let base = r() * TAU_;
+        let mut spokes: Vec<Vec<V2>> = Vec::new();
+        // forks: (from, heading, when it starts, steps left)
+        let mut forks: Vec<(V2, f64, f64, i32)> = Vec::new();
         for j in 0..m {
-            let mut dir = TAU_ * j as f64 / m as f64 + 0.4 * (r() - 0.5);
-            let mut p = ctr;
-            let mut pts = vec![ctr];
-            for _ in 0..16 {
-                dir += 0.4 * (r() - 0.5);
-                let st = geom::scale(dirv(dir), 0.3 + 0.08 * r());
-                let q = geom::add(p, st);
-                if q[0].abs() >= lim || q[1].abs() >= lim {
-                    let mut f = 1.0f64;
-                    for ax in 0..2 {
-                        if st[ax].abs() > 1e-9 {
-                            let room = (lim * st[ax].signum() - p[ax]) / st[ax];
-                            f = f.min(room.max(0.0));
-                        }
-                    }
-                    pts.push(geom::add(p, geom::scale(st, f)));
+            let mut dir = base + TAU_ * (j as f64 + 0.6 * (r() - 0.5)) / m as f64;
+            let mut p = c;
+            let mut pts = vec![c];
+            let mut run = 0.0;
+            for st in 0..14 {
+                dir += 0.16 * (r() - 0.5);
+                let q0 = geom::add(p, geom::scale(dirv(dir), 0.4 + 0.45 * r()));
+                let (mut q, edge) = clip(p, q0);
+                let stop = arrest(p, q, &all, c);
+                if let Some(u) = stop {
+                    q = geom::add(p, geom::scale(geom::sub(q, p), u));
+                }
+                all.push((p, q));
+                run += geom::norm(geom::sub(q, p));
+                pts.push(q);
+                if edge || stop.is_some() {
                     break;
                 }
-                pts.push(q);
+                if st >= 1 && r() < 0.2 {
+                    let side = if r() < 0.5 { -1.0 } else { 1.0 };
+                    forks.push((q, dir + side * (0.35 + 0.35 * r()), f0 + run / SHF_RUN, 2 + (r() * 3.0) as i32));
+                }
                 p = q;
             }
-            rad.push(pts);
+            spokes.push(pts);
         }
-        for (j, pts) in rad.iter().enumerate() {
-            let _ = j;
-            out.push((0.0, pts.clone()));
+        for (i, pts) in spokes.iter().enumerate() {
+            let _ = i;
+            out.push((f0, pts.clone()));
         }
-        // rings of crack between the spokes, as glass breaks round a blow
-        for s in [2usize, 4, 7] {
-            for j in 0..m {
-                let (pa, pb) = (&rad[j], &rad[(j + 1) % m]);
-                if pa.len() > s && pb.len() > s {
-                    let (qa, qb) = (pa[s], pb[s]);
-                    let mid = geom::scale(geom::add(qa, qb), 0.5);
-                    let out_ = unit(geom::sub(mid, ctr));
-                    let mid = geom::add(mid, geom::scale(out_, 0.12 * (r() - 0.3)));
-                    let d0 = geom::norm(geom::sub(qa, ctr)) / (16.0 * 0.34);
-                    out.push((d0.min(0.9), vec![qa, mid, qb]));
+        for (from, mut dir, t0, steps) in forks {
+            let mut p = from;
+            let mut pts = vec![from];
+            for _ in 0..steps {
+                dir += 0.16 * (r() - 0.5);
+                let q0 = geom::add(p, geom::scale(dirv(dir), 0.3 + 0.35 * r()));
+                let (mut q, edge) = clip(p, q0);
+                let stop = arrest(p, q, &all, from);
+                if let Some(u) = stop {
+                    q = geom::add(p, geom::scale(geom::sub(q, p), u));
                 }
+                all.push((p, q));
+                pts.push(q);
+                if edge || stop.is_some() {
+                    break;
+                }
+                p = q;
+            }
+            if pts.len() > 1 {
+                out.push((t0, pts));
+            }
+        }
+        // the rings: short straight cracks from spoke to spoke, close together near the blow, sparse far out
+        let rings: [(f64, f64); 5] = [(0.28, 0.95), (0.6, 0.9), (1.05, 0.7), (1.7, 0.5), (2.5, 0.3)];
+        for (rr, chance) in rings {
+            let rr = rr * (0.85 + 0.3 * r());
+            for j in 0..m {
+                if r() > chance {
+                    continue;
+                }
+                let (sa, sb) = (&spokes[j], &spokes[(j + 1) % m]);
+                let (Some((pa, la)), Some((pb, lb))) =
+                    (at_radius(sa, c, rr * (0.9 + 0.2 * r())), at_radius(sb, c, rr * (0.9 + 0.2 * r())))
+                else {
+                    continue;
+                };
+                // a slight bow toward the blow, as rings in glass do
+                let mid = geom::scale(geom::add(pa, pb), 0.5);
+                let inw = unit(geom::sub(c, mid));
+                let mid = geom::add(mid, geom::scale(inw, 0.04 * geom::norm(geom::sub(pb, pa)) * r()));
+                let mut pts = vec![pa];
+                let mut p = pa;
+                for q in [mid, pb] {
+                    let stop = arrest(p, q, &all, if q == mid { pa } else { pb });
+                    let q2 = stop.map_or(q, |u| geom::add(p, geom::scale(geom::sub(q, p), u)));
+                    all.push((p, q2));
+                    pts.push(q2);
+                    if stop.is_some() {
+                        break;
+                    }
+                    p = q2;
+                }
+                out.push((f0 + la.max(lb) / SHF_RUN, pts));
             }
         }
     }
@@ -277,22 +388,34 @@ pub(super) fn fire(f: &mut Fight, k: usize, lab: &mut Lab, code: &str, ab: &Abil
         }
         "PG6" if !busy => {
             lab.aim = None;
+            let aa = f.rules.a;
             // the light runs away from it: from the corner nearest it to the far one
-            let c0 = [f.rules.a * me[0].signum(), f.rules.a * me[1].signum()];
+            let c0 = [aa * me[0].signum(), aa * me[1].signum()];
             let d = unit(geom::scale(c0, -1.0));
             let seed = (t * 1000.0) as u64 ^ (k as u64 + 1).wrapping_mul(0x5851_F42D_4C95_7F2D);
-            let web = shatter_web(f.rules.a, seed);
-            let span = 2.0 * f.rules.a * std::f64::consts::SQRT_2;
-            let t1 = t + SHF_GLAZE * beat;
+            // three blows on the glass: under the enemy, across from it, and off to one side
+            let m = aa - 0.7;
+            let cl = |q: V2| [clamp(q[0], -m, m), clamp(q[1], -m, m)];
+            let j = |i: u64| 0.8 * (h01(seed, 900 + i) - 0.5);
+            let b0 = cl(foe);
+            let b1 = cl([-0.75 * b0[0] + j(1), -0.75 * b0[1] + j(2)]);
+            let side = if h01(seed, 905) < 0.5 { 1.0 } else { -1.0 };
+            let b2 = cl([-side * b0[1] * 0.8 + j(3), side * b0[0] * 0.8 + j(4)]);
+            let b2 = if geom::norm(geom::sub(b2, b0)) < 1.2 { cl([b2[0] * -1.0, b2[1]]) } else { b2 };
+            let blows = [b0, b1, b2];
+            let web = shatter_web(aa, seed, &blows);
             let mut segs = Vec::new();
             for (_, pts) in &web {
                 for w in pts.windows(2) {
-                    let mid = geom::scale(geom::add(w[0], w[1]), 0.5);
-                    let s01 = (geom::dot(geom::sub(mid, c0), d) / span).clamp(0.0, 1.0);
-                    segs.push((w[0], w[1], t1 + s01 * SHF_SWEEP * beat));
+                    segs.push((w[0], w[1]));
                 }
             }
-            f.ev("pgf_glass", k as i64, vec![fv(beat), fv(c0[0]), fv(c0[1]), iv(web.len() as i64)]);
+            let mut head = vec![fv(beat), fv(c0[0]), fv(c0[1]), iv(web.len() as i64), fv(SHF_RUN), iv(3)];
+            for q in blows {
+                head.push(fv(q[0]));
+                head.push(fv(q[1]));
+            }
+            f.ev("pgf_glass", k as i64, head);
             for (i, (d0, pts)) in web.iter().enumerate() {
                 let mut data = vec![iv(i as i64), fv(*d0), iv(pts.len() as i64)];
                 for q in pts {
@@ -613,13 +736,28 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
     if let Some(mut sf) = b.shf.take() {
         let t1 = sf.t0 + SHF_GLAZE * beat;
         let tb = t1 + (SHF_SWEEP + SHF_HOLD) * beat;
-        let _ = (sf.c0, sf.d);
         out = Some((19, ((t - sf.t0) / (tb - sf.t0)).clamp(0.0, 1.0)));
         if t >= t1 && !held && t >= sf.last + 0.12 {
+            // a crack burns where the light has just run through it
             let hot = SHF_HOT * beat;
-            let on = sf.segs.iter().find(|s| t >= s.2 && t < s.2 + hot && seg_dist(foe, s.0, s.1) < ro + 0.04);
-            if let Some(s) = on {
-                let q = s.0;
+            let span = 2.0 * f.rules.a * std::f64::consts::SQRT_2;
+            let mut on: Option<V2> = None;
+            for &(p, q) in &sf.segs {
+                let pq = geom::sub(q, p);
+                let l2 = geom::dot(pq, pq).max(1e-12);
+                let u = (geom::dot(geom::sub(foe, p), pq) / l2).clamp(0.0, 1.0);
+                let at = geom::add(p, geom::scale(pq, u));
+                if geom::norm(geom::sub(foe, at)) >= ro + 0.04 {
+                    continue;
+                }
+                let s01 = (geom::dot(geom::sub(at, sf.c0), sf.d) / span).clamp(0.0, 1.0);
+                let tl = t1 + s01 * SHF_SWEEP * beat;
+                if t >= tl && t < tl + hot {
+                    on = Some(at);
+                    break;
+                }
+            }
+            if let Some(q) = on {
                 sf.last = t;
                 f.damage(k, o, DMG_CRACK, "crack", foe, 0);
                 f.ev("pgf_zap", k as i64, vec![fv(foe[0]), fv(foe[1]), fv(q[0]), fv(q[1])]);
