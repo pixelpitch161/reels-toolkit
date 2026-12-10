@@ -74,6 +74,7 @@ pub mod soprillo_sax;
 pub mod sub_contrabass_sax;
 
 // the developer fighters (never offered)
+pub mod bass_trumpet;
 pub mod target_dummy;
 
 /// The ten older fighters (spec section 10, plan m4 Table O1), in alphabetical order: each has its folder here, a
@@ -116,7 +117,7 @@ pub const NEW: [&str; 18] = [
 
 /// The developer fighters (`data/roster_dev.json`), each with its folder here: in the roster so a fight file can name
 /// them, never offered in the app (not in `PORTED`, no place in the score order). The TARGET DUMMY never attacks.
-pub const DEV: [&str; 1] = ["TARGET DUMMY"];
+pub const DEV: [&str; 2] = ["TARGET DUMMY", "BASS TRUMPET"];
 
 /// The two lines a fighter's name takes on the VS card when one line would be too small (the kit's `TITLE_LINES`,
 /// which its configs set per episode); `None` for a name that fits on one.
@@ -215,6 +216,7 @@ pub fn entry(fighter: &str) -> Option<Entry> {
         "ENGLISH HORN" => entry!(english_horn),
         "SUB-CONTRABASS SAX" => entry!(sub_contrabass_sax),
         "TARGET DUMMY" => entry!(target_dummy),
+        "BASS TRUMPET" => entry!(bass_trumpet),
         "SOPRILLO SAX" => entry!(soprillo_sax),
         _ => return None,
     })

@@ -1,5 +1,5 @@
 {
- "about": "The developer fighters: never offered in the app (not in PORTED, no place in the score order), in the same format as roster.json and appended to it by bf_content::registry::roster() so a fight file can name them. TARGET DUMMY has no weapon and no abilities (kind \"dummy\", bf_core::roster::DUMMY): it drifts round the ring, never attacks and can still be knocked out. Its unlocks never come (it deals no damage, so it never levels up); every_bars is there because the engine reads it of any unlock.",
+ "about": "The developer fighters: never offered in the app (not in PORTED, no place in the score order), in the same format as roster.json and appended to it by bf_content::registry::roster() so a fight file can name them. BASS TRUMPET is a new fighter on the try-out workbench (bf_sim::brain::btrumpet: its standard attack and footwork are there; its weapon and abilities here are only names, and its specials do not exist yet). TARGET DUMMY has no weapon and no abilities (kind \"dummy\", bf_core::roster::DUMMY): it drifts round the ring, never attacks and can still be knocked out. Its unlocks never come (it deals no damage, so it never levels up); every_bars is there because the engine reads it of any unlock.",
  "format": 1,
  "fighters": [
   {
@@ -17,6 +17,22 @@
    "pp": "MARIMBA",
    "register": [60, 84],
    "idiom": "mallets"
+  },
+  {
+   "name": "BASS TRUMPET",
+   "color": [212, 146, 58],
+   "dark": [120, 78, 24],
+   "corner": "red",
+   "view": [0, 16, 0],
+   "weapon": {"kind": "dummy", "name": "CHAIN BLADE"},
+   "abilities": {
+    "unlock1": {"name": "NONE", "kind": "dummy", "every_bars": 999},
+    "unlock2": {"name": "NONE", "kind": "dummy", "every_bars": 999},
+    "low": {"name": "NONE", "kind": "dummy"}
+   },
+   "pp": "TROMBONE",
+   "register": [40, 70],
+   "idiom": "combo"
   }
  ]
 }

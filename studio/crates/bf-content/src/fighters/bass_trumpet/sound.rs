@@ -1,0 +1,193 @@
+//! BASS TRUMPET's part while it is on the try-out workbench: the chain blade (`bf_sim::brain::btrumpet`) as music.
+//! Every bar the sword motif's three rising notes pay out the chain (TROMBONE's voice, borrowed: bass trumpets are
+//! played by trombonists), each with a rattle of chain; the bar's reel-in is a low stab and the chain whipping back;
+//! the blade swishes once a turn; and each cut rings in its theme (a steel shing, a thunderclap, a bronze gong, a
+//! hiss of hot metal).
+
+use bf_core::harmony::HarmonyError;
+use bf_core::py::{py_max, round_nd};
+use bf_sound::mix::{Mix, Sig};
+use bf_sound::music::{MusicCtx, MusicError, Samples};
+use bf_sound::synth;
+use bf_sound::traits::{Bed, Played, Sound};
+
+/// The name the part's errors carry.
+const H: &str = "BASS TRUMPET";
+
+/// The lowest root of the motif.
+const LOW: i32 = 46;
+/// Beats a turn of the blade takes (the engine's).
+const TURN_BEATS: f64 = 1.5;
+
+fn bad(e: HarmonyError) -> MusicError {
+    MusicError::new(H, e.to_string())
+}
+
+/// A seed from an event's time, so two sounds of one kind are not the same samples.
+fn seed_at(t: f64) -> u64 {
+    (py_max(0.0, t) * 1000.0) as u64 % 9973
+}
+
+/// BASS TRUMPET's part.
+#[derive(Clone, Copy, Debug)]
+pub struct BassTrumpetSound {
+    k: usize,
+}
+
+impl BassTrumpetSound {
+    /// The part of the fighter on side `k` (0 is the left corner).
+    pub fn new(k: usize) -> BassTrumpetSound {
+        BassTrumpetSound { k }
+    }
+
+    fn pan(&self) -> f64 {
+        if self.k == 0 { -0.15 } else { 0.15 }
+    }
+
+    /// A note of the borrowed voice held for `secs`.
+    fn note(&self, ctx: &MusicCtx, m: i32, secs: f64, vel: f64) -> Samples {
+        let dur = round_nd(py_max(0.1, secs), 3);
+        let x = ctx.note(
+            &ctx.cfg[self.k].pp,
+            f64::from(m),
+            dur,
+            round_nd(dur + 0.3, 2),
+            round_nd(vel, 1),
+        )?;
+        Ok(x.to_vec())
+    }
+
+    /// The motif's notes at `t`: the chord's root from [`LOW`] up and the chord tones above it.
+    fn motif(&self, ctx: &MusicCtx, t: f64) -> Result<Vec<i32>, MusicError> {
+        let ch = ctx.harmony.chord_at(t);
+        let r = ctx.harmony.root_above(ch, LOW).map_err(bad)?;
+        let tones = ctx.harmony.chord_tones(r, r + 12, ch).map_err(bad)?;
+        Ok(if tones.len() >= 3 {
+            tones
+        } else {
+            vec![r, r + 4, r + 7, r + 12]
+        })
+    }
+
+    /// A rattle of chain: `n` quick ticks over `secs`.
+    fn rattle(&self, mix: &mut Mix, t: f64, secs: f64, n: usize, gain: f64) {
+        for j in 0..n {
+            let at = t + secs * j as f64 / n as f64;
+            mix.place("fx", &Sig::Mono(synth::hat(0.025, false)), at, gain, self.pan());
+        }
+    }
+}
+
+impl Sound for BassTrumpetSound {
+    fn k(&self) -> usize {
+        self.k
+    }
+
+    fn bus_gain(&self) -> f64 {
+        1.4
+    }
+
+    fn send(&self) -> f64 {
+        0.22
+    }
+
+    fn band(&self) -> (f64, f64) {
+        (70.0, 1400.0)
+    }
+
+    fn play(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        let k = self.k;
+        let (bus, pan) = (self.bus(ctx), self.pan());
+        let (beat, t_ko) = (ctx.show.grid.beat, ctx.show.t_ko);
+        let mine: Vec<_> = ctx
+            .rec
+            .events
+            .iter()
+            .take_while(|e| e.t <= t_ko + 0.01)
+            .filter(|e| e.who() == Some(k))
+            .collect();
+        // the blade's swish, once a turn, from its first note to the K.O.
+        if let Some(first) = mine.iter().find(|e| e.kind == "bt_note") {
+            let turn = TURN_BEATS * beat;
+            let mut n = 0.0;
+            while first.t + n * turn < t_ko {
+                let t = first.t + n * turn;
+                let x = synth::whoosh(0.35 * turn, 500.0, 2600.0, true, seed_at(t));
+                mix.place("fx", &Sig::Mono(x), t, 0.035, pan);
+                n += 1.0;
+            }
+        }
+        for e in mine {
+            let t = e.t;
+            let seed = seed_at(t);
+            match e.kind.as_str() {
+                // the sword motif: up the chord, one note a beat, the third held
+                "bt_note" => {
+                    let which = e.i(3).clamp(0, 2) as usize;
+                    let tq = ctx.q16(t);
+                    let tones = self.motif(ctx, tq)?;
+                    let m = tones[which.min(tones.len() - 1)];
+                    let (secs, vel) = [(0.8 * beat, 0.8), (0.8 * beat, 0.9), (1.5 * beat, 1.0)][which];
+                    mix.place(&bus, &Sig::Mono(self.note(ctx, m, secs, vel)?), tq, 0.3, pan);
+                    self.rattle(mix, t, e.f(6), 3 + which, 0.05);
+                }
+                // the reel-in: a low stab, the chain whipping back
+                "bt_reel" => {
+                    let tq = ctx.q16(t);
+                    let r = self.motif(ctx, tq)?[0] - 12;
+                    mix.place(&bus, &Sig::Mono(self.note(ctx, r, 0.4 * beat, 0.9)?), tq, 0.22, pan);
+                    let secs = e.f(5);
+                    let x = synth::whoosh(secs.max(0.1), 700.0, 3200.0, false, seed);
+                    mix.place("fx", &Sig::Mono(x), t, 0.07, pan);
+                    self.rattle(mix, t, secs, 5, 0.045);
+                }
+                // a cut, in its theme
+                "bt_hit" => match e.i(6) {
+                    1 => {
+                        mix.place("fx", &Sig::Mono(synth::hat(0.18, true)), t, 0.12, pan);
+                        mix.place(
+                            "fx",
+                            &Sig::Mono(synth::thud(0.35, 110.0, 36.0, seed)),
+                            t + 0.02,
+                            0.2,
+                            pan,
+                        );
+                        let x = synth::whoosh(0.3, 2000.0, 7000.0, false, seed);
+                        mix.place("fx", &Sig::Mono(x), t, 0.08, pan);
+                    }
+                    2 => {
+                        mix.place("fx", &Sig::Mono(synth::chime(55.0, 1.4)), t, 0.14, pan);
+                        mix.place("fx", &Sig::Mono(synth::chime(62.0, 1.0)), t, 0.06, pan);
+                        mix.place("fx", &Sig::Mono(synth::thud(0.16, 220.0, 80.0, seed)), t, 0.16, pan);
+                    }
+                    3 => {
+                        let x = synth::whoosh(0.4, 3000.0, 9000.0, false, seed);
+                        mix.place("fx", &Sig::Mono(x), t, 0.09, pan);
+                        mix.place("fx", &Sig::Mono(synth::thud(0.12, 320.0, 120.0, seed)), t, 0.16, pan);
+                        mix.place("fx", &Sig::Mono(synth::hat(0.22, true)), t, 0.05, pan);
+                    }
+                    _ => {
+                        let m = 94.0 + f64::from((seed % 5) as u32);
+                        mix.place("fx", &Sig::Mono(synth::chime(m, 0.4)), t, 0.1, pan);
+                        mix.place("fx", &Sig::Mono(synth::thud(0.07, 900.0, 400.0, seed)), t, 0.14, pan);
+                        mix.place("fx", &Sig::Mono(synth::hat(0.09, true)), t, 0.06, pan);
+                    }
+                },
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        let bus = self.bus(ctx);
+        let t_hs = ctx.show.t_hs;
+        let tones = self.motif(ctx, t_hs)?;
+        for (j, &m) in tones.iter().rev().take(3).enumerate() {
+            let x = self.note(ctx, m, 0.3, 0.8)?;
+            mix.place(&bus, &Sig::Mono(x), t_hs + 0.14 * j as f64, 0.24, self.pan());
+        }
+        self.rattle(mix, t_hs, 0.5, 8, 0.05);
+        Ok(())
+    }
+}
