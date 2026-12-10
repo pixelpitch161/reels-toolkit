@@ -40,6 +40,9 @@ use super::PiccoloLook;
 #[allow(dead_code, clippy::duplicate_mod)]
 mod vfx;
 
+#[path = "lab2.rs"]
+mod lab2;
+
 use vfx::P2;
 
 type W2 = [f64; 2];
@@ -446,6 +449,12 @@ impl PiccoloLook {
                         wglow(arr, depth, cam, tail[0], 0.38, 0.05, WHITE, 1.2);
                     }
                 }
+                // round 2's shots
+                3..=8 => {
+                    if live {
+                        self.sp_track(tr, t, arr, depth, cam, col);
+                    }
+                }
                 // a note of the ladder: an orb ringed as many times as its harmonic
                 _ => {
                     let nc = note_col(col, tr.h);
@@ -487,7 +496,9 @@ impl PiccoloLook {
                 let s = age0 / 0.18;
                 let big = match tr.kind {
                     0 => 0.55,
-                    1 => 0.22,
+                    1 | 5 => 0.22,
+                    8 => 0.0,
+                    3..=7 => 0.4,
                     _ => 0.6 - 0.1 * tr.h as f64,
                 };
                 let c = if tr.kind == 2 {
@@ -529,8 +540,12 @@ impl PiccoloLook {
                     let u = unit(tr.legs.last().map_or([1.0, 0.0], |l| l.2));
                     let s = (tr.id as u64) * 13 + 7;
                     let (size, n, c) = match tr.kind {
-                        0 => (1.0, 14, WHITE),
+                        0 => (if tr.h == 1 { 1.4 } else { 1.0 }, 14, WHITE),
                         1 => (0.35, 4, mix(col, WHITE, 0.4)),
+                        3 | 4 | 6 => (0.7, 8, mix(col, WHITE, 0.4)),
+                        5 => (0.45, 5, ICE),
+                        7 => (1.2, 16, ICE),
+                        8 => (0.25, 3, ICE),
                         _ => (0.9 - 0.12 * tr.h as f64, 6 + 2 * tr.h as u64, note_col(col, tr.h)),
                     };
                     let a = age / 0.35;
@@ -1025,6 +1040,7 @@ impl PiccoloLook {
                 _ => {}
             }
         }
+        self.sp_over(p, f, arr, depth);
     }
 
     // ------------------------------------------------------------ the floor
@@ -1271,6 +1287,7 @@ impl PiccoloLook {
                 _ => {}
             }
         }
+        self.sp_canvas(p, ic, c);
     }
 
     // ------------------------------------------------------------ lights
@@ -1288,7 +1305,7 @@ impl PiccoloLook {
             );
         };
         for tr in &self.tracks {
-            if t >= tr.t0 && t <= tr.t1 && tr.kind != 1 {
+            if t >= tr.t0 && t <= tr.t1 && !matches!(tr.kind, 1 | 5 | 8) {
                 lamp(l, tr.at(t), 0.4, if tr.kind == 0 { 1.4 } else { 0.45 }, 1.0);
             }
             if let Some((th, q)) = tr.hit {
@@ -1319,6 +1336,7 @@ impl PiccoloLook {
                 _ => {}
             }
         }
+        self.sp_light(p, l, t);
     }
 
     // ------------------------------------------------------------ bloom
@@ -1373,6 +1391,7 @@ impl PiccoloLook {
                 _ => {}
             }
         }
+        self.sp_glows(p, f, fr);
     }
 
     // ------------------------------------------------------------ the ropes ring
@@ -1425,6 +1444,7 @@ impl PiccoloLook {
                 _ => {}
             }
         }
+        out.extend(self.sp_rope_events(p));
         out
     }
 
@@ -1435,6 +1455,16 @@ impl PiccoloLook {
             ("razor", 1.5),
             ("gust", 0.8),
             ("rope_throw", 1.1),
+            ("trill", 0.4),
+            ("stitch", 0.45),
+            ("pull", 1.0),
+            ("loop", 0.25),
+            ("lob", 1.2),
+            ("daze", 0.9),
+            ("split", 0.5),
+            ("glass", 1.4),
+            ("shard", 0.15),
+            ("box", 1.7),
         ] {
             if is_hit(e, what) {
                 return Some(s);

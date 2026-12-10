@@ -23,6 +23,10 @@ use super::{Want, clamp, lead, perp, unit};
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
 
+/// Round 2: the specials on PA2.
+#[path = "piccolo2.rs"]
+pub mod sp;
+
 /// Damage, in points of 100 (a fight of 1000 shows ten times these).
 const DMG_JAB: f64 = 4.8;
 const DMG_SHOT: f64 = 6.5;
@@ -142,6 +146,8 @@ pub struct Lab {
     rung: i64,
     /// A thrown enemy's rope hit to come: until, first event to look at, damage.
     rope: Option<(f64, usize, f64)>,
+    /// Round 2's specials.
+    sp: sp::Sp,
 }
 
 impl Lab {
@@ -251,7 +257,7 @@ fn to_wall(p: V2, u: V2, lim: f64) -> f64 {
 #[allow(clippy::too_many_arguments)]
 fn shoot(f: &mut Fight, k: usize, lab: &mut Lab, kind: i64, h: i64, p: V2, v: V2, r: f64, dmg: f64, bounces: i64) {
     let id = lab.id();
-    let pierce = kind == 0 || h == 4;
+    let pierce = matches!(kind, 0 | 3..=7) || (kind == 2 && h == 4);
     lab.projs.push(Proj {
         id,
         kind,
@@ -272,12 +278,30 @@ fn shoot(f: &mut Fight, k: usize, lab: &mut Lab, kind: i64, h: i64, p: V2, v: V2
     );
 }
 
-/// The shots, pellets and notes fly; each hits once and bounces off the ropes while it has bounces.
+/// The name of a hit by what it fired.
+fn hit_name(kind: i64) -> &'static str {
+    match kind {
+        0 => "shot",
+        3 => "trill",
+        4 => "stitch",
+        5 => "loop",
+        6 => "split",
+        7 => "glass",
+        8 => "shard",
+        _ => "note",
+    }
+}
+
+/// The shots, pellets and notes fly; each hits once and bounces off the ropes while it has bounces. A stitch (kind 4)
+/// may hit again after each rope; a splitting note (6) splits in two at each rope; a glass needle (7) shatters into
+/// splinters (8) inside the enemy.
 fn fly(f: &mut Fight, k: usize, lab: &mut Lab, dt: f64) {
     let o = 1 - k;
     let a = f.rules.a;
     let ro = radius(f, o);
     let mut keep = Vec::new();
+    // (kind, gen, where, velocity, radius, damage, bounces)
+    let mut spawn: Vec<(i64, i64, V2, V2, f64, f64, i64)> = Vec::new();
     for mut q in std::mem::take(&mut lab.projs) {
         let lim = a - q.r;
         q.p = geom::add(q.p, geom::scale(q.v, dt));
@@ -286,15 +310,33 @@ fn fly(f: &mut Fight, k: usize, lab: &mut Lab, dt: f64) {
         if !q.hit && !f.balls[o].held && geom::norm(geom::sub(foe, q.p)) < ro + q.r {
             q.hit = true;
             let u = unit(q.v);
-            let landed = f.damage(k, o, q.dmg, if q.kind == 0 { "shot" } else { "note" }, foe, q.h);
+            let landed = f.damage(k, o, q.dmg, hit_name(q.kind), foe, q.h);
             if landed {
                 match (q.kind, q.h) {
                     (0, _) => throw_to_rope(f, k, lab, u, 3.2, DMG_SHOT_ROPE),
+                    (6, 0) => throw_to_rope(f, k, lab, u, 2.6, DMG_SHOT_ROPE),
                     (1, _) => f.knock(o, u, 1.2),
-                    (_, 1) => f.knock(o, u, 3.4),
-                    (_, 4) => f.knock(o, u, 2.2),
+                    (2, 1) => f.knock(o, u, 3.4),
+                    (2, 4) => f.knock(o, u, 2.2),
+                    (3, _) => f.knock(o, u, 1.3),
+                    (4, _) => f.knock(o, u, 0.5),
+                    (5, _) => f.knock(o, u, 0.8),
+                    (6, _) => f.knock(o, u, 1.0),
+                    (7, _) => f.knock(o, u, 2.0),
+                    (8, _) => f.knock(o, u, 0.4),
                     _ => f.knock(o, u, 1.6),
                 }
+            }
+            if q.kind == 7 {
+                // the glass shatters inside them: splinters out the far side, in a cone
+                let th = ang(u);
+                let out = geom::add(foe, geom::scale(u, ro + 0.12));
+                for i in 0..sp::SPLINTERS {
+                    let s = (i as f64 / (sp::SPLINTERS - 1) as f64 - 0.5) * 1.2;
+                    let spd = 9.0 + 3.0 * ((i * 7) % 5) as f64 / 4.0;
+                    spawn.push((8, 0, out, geom::scale(dirv(th + s), spd), 0.07, sp::DMG_SPLINTER, 1));
+                }
+                f.ev("pg_shatter", k as i64, vec![fv(foe[0]), fv(foe[1]), fv(u[0]), fv(u[1])]);
             }
             f.ev(
                 "pc_hit",
@@ -313,6 +355,18 @@ fn fly(f: &mut Fight, k: usize, lab: &mut Lab, dt: f64) {
                         q.p[i] = q.p[i].signum() * (2.0 * lim - q.p[i].abs());
                         q.v[i] = -q.v[i];
                     }
+                }
+                if q.kind == 4 {
+                    q.hit = false;
+                }
+                if q.kind == 6 {
+                    // the note splits: the half that bounces bends one way, a new half the other
+                    let th = ang(q.v);
+                    let spd = geom::norm(q.v);
+                    q.v = geom::scale(dirv(th + sp::SPLIT_ANG), spd);
+                    q.dmg *= sp::SPLIT_KEEP;
+                    q.h += 1;
+                    spawn.push((6, q.h, q.p, geom::scale(dirv(th - sp::SPLIT_ANG), spd), q.r, q.dmg, q.bounces));
                 }
                 f.ev(
                     "pc_bounce",
@@ -333,46 +387,56 @@ fn fly(f: &mut Fight, k: usize, lab: &mut Lab, dt: f64) {
         }
     }
     lab.projs = keep;
+    for (kind, h, p, v, r, dmg, b) in spawn {
+        shoot(f, k, lab, kind, h, p, v, r, dmg, b);
+    }
+}
+
+/// The bank shot off rope `ax`/`sign` from `me` at an enemy at `foe` moving `fv_`: its length, the aim, the bounce
+/// point and where it meets them; `None` if that rope has none.
+fn bank_off(me: V2, foe: V2, fv_: V2, lim: f64, ax: usize, sign: f64) -> Option<(f64, V2, V2, V2)> {
+    let mut tgt = foe;
+    // lead by the flight's time, twice over to settle it
+    for _ in 0..2 {
+        let mut m = tgt;
+        m[ax] = 2.0 * lim * sign - m[ax];
+        let secs = geom::norm(geom::sub(m, me)) / SHOT_SPEED;
+        tgt = [
+            clamp(foe[0] + fv_[0] * secs, -lim, lim),
+            clamp(foe[1] + fv_[1] * secs, -lim, lim),
+        ];
+    }
+    let mut m = tgt;
+    m[ax] = 2.0 * lim * sign - m[ax];
+    let d = geom::sub(m, me);
+    let len = geom::norm(d);
+    let u = unit(d);
+    if u[ax] * sign < 0.2 {
+        return None;
+    }
+    let s = (sign * lim - me[ax]) / u[ax];
+    let b = geom::add(me, geom::scale(u, s));
+    if b[1 - ax].abs() > lim {
+        return None;
+    }
+    Some((len, u, b, tgt))
 }
 
 /// The best bank shot from `me` at an enemy at `foe` moving `fv_`: the aim, the bounce point and where it meets them.
 fn bank(me: V2, foe: V2, fv_: V2, lim: f64) -> (V2, V2, V2) {
-    let mut best = (f64::MAX, [1.0, 0.0], me, foe);
+    let mut best: Option<(f64, V2, V2, V2)> = None;
     for (ax, sign) in [(0, 1.0), (1, 1.0), (0, -1.0), (1, -1.0)] {
-        let mut tgt = foe;
-        // lead by the flight's time, twice over to settle it
-        for _ in 0..2 {
-            let mut m = tgt;
-            m[ax] = 2.0 * lim * sign - m[ax];
-            let secs = geom::norm(geom::sub(m, me)) / SHOT_SPEED;
-            tgt = [
-                clamp(foe[0] + fv_[0] * secs, -lim, lim),
-                clamp(foe[1] + fv_[1] * secs, -lim, lim),
-            ];
-        }
-        let mut m = tgt;
-        m[ax] = 2.0 * lim * sign - m[ax];
-        let d = geom::sub(m, me);
-        let len = geom::norm(d);
-        let u = unit(d);
-        if u[ax] * sign < 0.2 {
-            continue;
-        }
-        let s = (sign * lim - me[ax]) / u[ax];
-        let b = geom::add(me, geom::scale(u, s));
-        if b[1 - ax].abs() > lim {
-            continue;
-        }
         // shorter is surer, and a steep bounce is a fair one
-        if len < best.0 {
-            best = (len, u, b, tgt);
+        if let Some(c) = bank_off(me, foe, fv_, lim, ax, sign)
+            && best.is_none_or(|b| c.0 < b.0)
+        {
+            best = Some(c);
         }
     }
-    if best.0 == f64::MAX {
-        let u = unit(geom::sub(foe, me));
-        return (u, me, foe);
+    match best {
+        Some(b) => (b.1, b.2, b.3),
+        None => (unit(geom::sub(foe, me)), me, foe),
     }
-    (best.1, best.2, best.3)
 }
 
 /// The step. `true`: the needles are off this step (a try-out is on).
@@ -506,7 +570,10 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) -> bool {
         }
         // ---- PA2 the bank shot
         2 => {
-            if let Some(mut am) = lab.aim {
+            let split = t < lab.sp.split_until;
+            if let Some(sp_pose) = sp::step(f, k, dt, &mut lab, fx) {
+                pose = sp_pose;
+            } else if let Some(mut am) = lab.aim {
                 pose = (3, clamp((t - am.t0) / (am.fire - am.t0), 0.0, 1.0));
                 if t < am.lock {
                     let (u, b, tgt) = bank(me, foe, foe_v, a - SHOT_R);
@@ -542,7 +609,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) -> bool {
                         f,
                         k,
                         &mut lab,
-                        0,
+                        if split { 6 } else { 0 },
                         0,
                         p0,
                         geom::scale(am.u, SHOT_SPEED),
@@ -563,8 +630,8 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) -> bool {
                 let (u, b, tgt) = bank(me, foe, foe_v, a - SHOT_R);
                 let am = Aim {
                     t0: t,
-                    lock: t + 0.6 * beat,
-                    fire: t + beat,
+                    lock: t + if split { 0.3 } else { 0.6 } * beat,
+                    fire: t + if split { 0.55 } else { 1.0 } * beat,
                     u,
                     bounce: b,
                     tgt,
@@ -885,7 +952,7 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
             }
         }
         2 => {
-            if lab.aim.is_some() {
+            if lab.aim.is_some() || lab.sp.holds() {
                 stand
             } else {
                 Want {

@@ -11,6 +11,9 @@ use bf_sound::traits::Played;
 
 use super::{H, PiccoloSound};
 
+#[path = "sound_lab2.rs"]
+mod sound_lab2;
+
 fn samples(seconds: f64) -> usize {
     (seconds.max(0.0) * SRF) as usize
 }
@@ -126,7 +129,7 @@ impl PiccoloSound {
                             self.put(ctx, mix, &x, t, 0.11)?;
                             fx(mix, whoosh(0.05, 2600.0, seed), t, 0.03);
                         }
-                        _ => {
+                        2 => {
                             // the ladder: harmonics 1 2 3 4 over the line's note two octaves down
                             let base = top - 24;
                             let up = [0, 12, 19, 24][(h.clamp(1, 4) - 1) as usize];
@@ -137,6 +140,7 @@ impl PiccoloSound {
                                 fx(mix, whoosh(0.2, 5200.0, seed), t, 0.07);
                             }
                         }
+                        _ => {}
                     }
                 }
                 "pc_bounce" => {
@@ -151,7 +155,7 @@ impl PiccoloSound {
                             note(mix, self.step_up(ctx, m, 4, tq)?, 0.2, 1.0, tq, 0.18)?;
                         }
                         1 => fx(mix, synth::thud(0.1, 260.0, 110.0, seed), t, 0.1),
-                        _ => {
+                        2 => {
                             let g = 0.12 + 0.04 * (5 - h) as f64;
                             fx(
                                 mix,
@@ -161,6 +165,7 @@ impl PiccoloSound {
                             );
                             fx(mix, ping(2400.0 + 600.0 * h as f64, 0.15), t, 0.04);
                         }
+                        _ => {}
                     }
                 }
                 "pc_rope_hit" => fx(mix, synth::thud(0.3, 110.0, 45.0, seed), t, 0.26),
@@ -201,6 +206,6 @@ impl PiccoloSound {
                 _ => {}
             }
         }
-        Ok(())
+        self.lab2(ctx, mix)
     }
 }
