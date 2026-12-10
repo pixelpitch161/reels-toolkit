@@ -86,39 +86,29 @@ pub fn takes(f: &Fight, k: usize, kind: &AbilityKind) -> bool {
     super::on(f, k) && matches!(kind, AbilityKind::Octave) && theme(f).is_some()
 }
 
-/// The shape, turned (a quarter turn `rot` times, mirrored when `flip`) and moved by `c`: its middle line and both
-/// sides.
-fn shape(c: V2, rot: usize, flip: bool) -> ([V2; 10], [V2; 10], [V2; 10]) {
-    let tr = |p: V2| {
-        let p = [if flip { -p[0] } else { p[0] } * SIZE, p[1] * SIZE];
-        let q = match rot % 4 {
-            0 => p,
-            1 => [-p[1], p[0]],
-            2 => [-p[0], -p[1]],
-            _ => [p[1], -p[0]],
-        };
-        [q[0] + c[0], q[1] + c[1]]
-    };
-    let mid: [V2; 10] = std::array::from_fn(|i| tr(MID[i]));
+/// A point of the shape (mirrored when `flip`, scaled by `sc`) in the ring, stood upright on the screen: the camera
+/// looks from the near side, so screen right is the ring's (1, -1) diagonal and screen down its (1, 1) diagonal. The
+/// sketch's y runs down the sax, so the mouthpiece and the bell end up on top and the bend at the bottom.
+fn upright(p: V2, flip: bool, sc: f64) -> V2 {
+    let x = if flip { -p[0] } else { p[0] } * SIZE * sc;
+    let y = p[1] * SIZE * sc;
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    [(x + y) * h, (y - x) * h]
+}
+
+/// The shape, stood upright (mirrored when `flip`, scaled by `sc`) and moved by `c`: its middle line and both sides.
+fn shape(c: V2, flip: bool, sc: f64) -> ([V2; 10], [V2; 10], [V2; 10]) {
+    let mid: [V2; 10] = std::array::from_fn(|i| geom::add(upright(MID[i], flip, sc), c));
     let nrm = |i: usize| {
         let (q, r) = (mid[(i + 1).min(9)], mid[i.saturating_sub(1)]);
         let d = geom::sub(q, r);
         let n = geom::norm(d).max(1e-9);
         [-d[1] / n, d[0] / n]
     };
-    let l: [V2; 10] = std::array::from_fn(|i| geom::add(mid[i], geom::scale(nrm(i), WID[i] * SIZE)));
-    let r: [V2; 10] = std::array::from_fn(|i| geom::sub(mid[i], geom::scale(nrm(i), WID[i] * SIZE)));
+    let w = SIZE * sc;
+    let l: [V2; 10] = std::array::from_fn(|i| geom::add(mid[i], geom::scale(nrm(i), WID[i] * w)));
+    let r: [V2; 10] = std::array::from_fn(|i| geom::sub(mid[i], geom::scale(nrm(i), WID[i] * w)));
     (mid, l, r)
-}
-
-fn seat_at(rot: usize, flip: bool) -> V2 {
-    let p = [if flip { -SEAT[0] } else { SEAT[0] } * SIZE, SEAT[1] * SIZE];
-    match rot % 4 {
-        0 => p,
-        1 => [-p[1], p[0]],
-        2 => [-p[0], -p[1]],
-        _ => [p[1], -p[0]],
-    }
 }
 
 fn inside(poly: &[V2], p: V2) -> bool {
@@ -173,12 +163,13 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     let me = f.balls[k].p;
     let edge = a - 0.15;
     // the way round that keeps the whole shape in the ring with them in its body, and the Alto outside it
-    let mut best: Option<(f64, V2, usize, bool)> = None;
-    for rot in 0..4 {
-        for flip in [false, true] {
-            let st = seat_at(rot, flip);
+    let mut best: Option<(f64, V2, bool, f64)> = None;
+    for flip in [false, true] {
+        // full size if it fits round them, smaller near a corner
+        for (n, sc) in [1.0, 0.85, 0.72].into_iter().enumerate() {
+            let st = upright(SEAT, flip, sc);
             let mut c = geom::sub(foe, st);
-            let (_, l, r) = shape(c, rot, flip);
+            let (_, l, r) = shape(c, flip, sc);
             for ax in 0..2 {
                 let lo = l.iter().chain(r.iter()).map(|p| p[ax]).fold(f64::MAX, f64::min);
                 let hi = l.iter().chain(r.iter()).map(|p| p[ax]).fold(f64::MIN, f64::max);
@@ -190,20 +181,23 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
                     c[ax] += -edge - lo;
                 }
             }
-            let (_, l, r) = shape(c, rot, flip);
+            let (_, l, r) = shape(c, flip, sc);
             let poly = loop_of(&l, &r);
             let moved = geom::norm(geom::sub(geom::add(c, st), foe));
-            let cost = moved + if inside(&poly, me) { 3.0 } else { 0.0 } + if inside(&poly, foe) { 0.0 } else { 2.0 };
+            let cost = moved
+                + 0.4 * n as f64
+                + if inside(&poly, me) { 3.0 } else { 0.0 }
+                + if inside(&poly, foe) { 0.0 } else { 2.0 };
             if best.is_none_or(|b| cost < b.0) {
-                best = Some((cost, c, rot, flip));
+                best = Some((cost, c, flip, sc));
             }
         }
     }
-    let Some((_, c, rot, flip)) = best else {
+    let Some((_, c, flip, sc)) = best else {
         f.brain.alto[k] = lab;
         return true;
     };
-    let (mid, l, r) = shape(c, rot, flip);
+    let (mid, l, r) = shape(c, flip, sc);
     let mut stars: Vec<V2> = l.to_vec();
     stars.extend(r.iter().rev());
     let bell = mid[9];
