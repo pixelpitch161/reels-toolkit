@@ -232,8 +232,8 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     for s in &stars {
         data.extend([fv(s[0]), fv(s[1])]);
     }
-    for i in 0..10 {
-        data.extend([fv(mid[i][0]), fv(mid[i][1])]);
+    for m in &mid {
+        data.extend([fv(m[0]), fv(m[1])]);
     }
     f.ev("an_sky", k as i64, data);
     lab.sky = Sky {

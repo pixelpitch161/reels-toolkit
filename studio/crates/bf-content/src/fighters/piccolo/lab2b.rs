@@ -367,7 +367,7 @@ impl PiccoloLook {
                             WHITE,
                             (0.5 + 0.6 * g) * (0.5 + 0.5 * tw),
                         );
-                        if (i + (t * 6.0) as usize) % 5 == 0 {
+                        if (i + (t * 6.0) as usize).is_multiple_of(5) {
                             star(arr, depth, cam, top, y - hang, 0.15 + 0.15 * g, t * 4.0, WHITE, 0.7);
                         }
                     }
@@ -651,7 +651,7 @@ impl PiccoloLook {
                 // ---- PG6 the shattered floor: a crack, growing, then lit, then gone with the floor
                 "pgf_glass" => {
                     // where each blow landed: a white crush in the glass
-                    let (_, _, _, tb) = shf_of(&e);
+                    let (_, _, _, tb) = shf_of(e);
                     if t < tb + 0.12 {
                         for g in recent(p, k, t, age + 1e-6).filter(|g| g.kind == "pgf_blow" && g.t >= e.t) {
                             let q = [g.f(4), g.f(5)];
@@ -1043,7 +1043,7 @@ impl PiccoloLook {
                     floor::ring(ic, c, e.f(3), e.f(4), CLEAR + 0.1, 0.06, ice, 0.6);
                 }
                 "pgf_glass" => {
-                    let (beat, _, _, tb) = shf_of(&e);
+                    let (beat, _, _, tb) = shf_of(e);
                     if t < tb {
                         // still glass: a faint cold glaze, and the floor frosted white round each blow
                         let gl = (age / (SHF_GLAZE * beat) * 3.0).min(1.0);
@@ -1085,7 +1085,7 @@ impl PiccoloLook {
                 "pgf_blow" if age < 0.25 => lamp(l, [e.f(4), e.f(5)], 0.6, 2.6 * (1.0 - age / 0.25), 2.6),
                 "pgf_glass" => {
                     // the light racing through the floor lights the fighters gold as it passes them
-                    let (beat, c0, t1, tb) = shf_of(&e);
+                    let (beat, c0, t1, tb) = shf_of(e);
                     if t >= t1 && t < tb {
                         let sweep = SHF_SWEEP * beat;
                         let fr = ((t - t1) / sweep).min(1.0);

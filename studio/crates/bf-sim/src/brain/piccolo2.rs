@@ -759,30 +759,31 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
     }
 
     // ---- PG3's panes keep it in
-    if let Some(Hold::Box { c, out_, .. }) = lab.sp.hold {
-        if !out_ && !held {
-            let inner = BOX_HALF - ro;
-            let ball = &mut f.balls[o];
-            let mut knocked = None;
-            for s in 0..4 {
-                if !lab.sp.panes[s] {
-                    continue;
-                }
-                let (ax, sg) = side_axis(s);
-                if sg * (ball.p[ax] - c[ax]) > inner {
-                    ball.p[ax] = c[ax] + sg * inner;
-                    if sg * ball.v[ax] > 0.0 {
-                        ball.v[ax] = -ball.v[ax];
-                        knocked = Some((s, ball.p));
-                    }
+    if let Some(Hold::Box { c, out_, .. }) = lab.sp.hold
+        && !out_
+        && !held
+    {
+        let inner = BOX_HALF - ro;
+        let ball = &mut f.balls[o];
+        let mut knocked = None;
+        for s in 0..4 {
+            if !lab.sp.panes[s] {
+                continue;
+            }
+            let (ax, sg) = side_axis(s);
+            if sg * (ball.p[ax] - c[ax]) > inner {
+                ball.p[ax] = c[ax] + sg * inner;
+                if sg * ball.v[ax] > 0.0 {
+                    ball.v[ax] = -ball.v[ax];
+                    knocked = Some((s, ball.p));
                 }
             }
-            if let Some((s, p)) = knocked {
-                if t - lab.sp.t_knock > 0.12 {
-                    lab.sp.t_knock = t;
-                    f.ev("pg_knock", k as i64, vec![iv(s as i64), fv(p[0]), fv(p[1])]);
-                }
-            }
+        }
+        if let Some((s, p)) = knocked
+            && t - lab.sp.t_knock > 0.12
+        {
+            lab.sp.t_knock = t;
+            f.ev("pg_knock", k as i64, vec![iv(s as i64), fv(p[0]), fv(p[1])]);
         }
     }
     out

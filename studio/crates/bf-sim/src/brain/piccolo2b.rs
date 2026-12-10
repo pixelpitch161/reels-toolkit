@@ -481,7 +481,7 @@ pub(super) fn fire(f: &mut Fight, k: usize, lab: &mut Lab, code: &str, ab: &Abil
             let side = if h01(seed, 905) < 0.5 { 1.0 } else { -1.0 };
             let b2 = cl([-side * b0[1] * 0.8 + j(3), side * b0[0] * 0.8 + j(4)]);
             let b2 = if geom::norm(geom::sub(b2, b0)) < 1.2 {
-                cl([b2[0] * -1.0, b2[1]])
+                cl([-b2[0], b2[1]])
             } else {
                 b2
             };

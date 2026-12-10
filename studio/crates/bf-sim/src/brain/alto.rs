@@ -170,9 +170,9 @@ pub fn step(f: &mut Fight, k: usize, _dt: f64) -> bool {
         let c = [clamp(foe[0], -lim_e, lim_e), clamp(foe[1], -lim_e, lim_e)];
         let mut open: Vec<((usize, f64), f64)> = Vec::new();
         let mut rope_mask = 0_i64;
-        for ax in 0..2 {
+        for (ax, &cx) in c.iter().enumerate() {
             for (j, s) in [-1.0, 1.0].into_iter().enumerate() {
-                let lane = c[ax] + s * BOX_H;
+                let lane = cx + s * BOX_H;
                 if s * lane > lim_e - ROPE_IS_SIDE {
                     rope_mask |= 1 << (ax * 2 + j);
                 } else {
@@ -251,19 +251,19 @@ pub fn step(f: &mut Fight, k: usize, _dt: f64) -> bool {
             cy.hit = false;
         }
         // ---- the running light burns once a sweep, and pushes them into the box
-        if let Some(st) = cy.stripes.last().copied() {
-            if t <= st.t1 {
-                mode = 1;
-                let head = st.head(t);
-                look_at = head;
-                if !cy.hit && !held && geom::norm(geom::sub(foe, head)) < LIGHT_R + 0.6 * ro {
-                    cy.hit = true;
-                    if f.damage(k, o, DMG_SWEEP, "sweep", foe, 0) {
-                        let inside = if cy.c[st.ax] > st.lane { 1.0 } else { -1.0 };
-                        f.knock(o, axis(st.ax, inside), 2.4);
-                    }
-                    f.ev("al_burn", k as i64, vec![fv(foe[0]), fv(foe[1])]);
+        if let Some(st) = cy.stripes.last().copied()
+            && t <= st.t1
+        {
+            mode = 1;
+            let head = st.head(t);
+            look_at = head;
+            if !cy.hit && !held && geom::norm(geom::sub(foe, head)) < LIGHT_R + 0.6 * ro {
+                cy.hit = true;
+                if f.damage(k, o, DMG_SWEEP, "sweep", foe, 0) {
+                    let inside = if cy.c[st.ax] > st.lane { 1.0 } else { -1.0 };
+                    f.knock(o, axis(st.ax, inside), 2.4);
                 }
+                f.ev("al_burn", k as i64, vec![fv(foe[0]), fv(foe[1])]);
             }
         }
         // ---- the stripes are a fence: touching one burns (once a 16th) and throws them back off it
@@ -294,12 +294,10 @@ pub fn step(f: &mut Fight, k: usize, _dt: f64) -> bool {
                 .order
                 .iter()
                 .all(|&side| side.1 * (cy.lane(side) - foe[side.0]) > 0.0);
-            if inside && !held {
-                if f.damage(k, o, DMG_SEAL, "seal", foe, 0) {
-                    let b = &mut f.balls[o];
-                    // a stunned ball is skipped by the mover; its velocity is kept (a zero one never turns again)
-                    b.stun = b.stun.max(0.6 * beat);
-                }
+            if inside && !held && f.damage(k, o, DMG_SEAL, "seal", foe, 0) {
+                let b = &mut f.balls[o];
+                // a stunned ball is skipped by the mover; its velocity is kept (a zero one never turns again)
+                b.stun = b.stun.max(0.6 * beat);
             }
             f.ev(
                 "al_seal",

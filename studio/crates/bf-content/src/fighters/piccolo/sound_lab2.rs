@@ -381,14 +381,7 @@ impl PiccoloSound {
                     fx(mix, synth::thud(0.4, 110.0, 38.0, seed), t, 0.34);
                     fx(mix, crash(30, 0.25, seed + 1), t, 0.24);
                     fx(mix, ping(5600.0 + 600.0 * e.i(3) as f64, 0.3), t, 0.08);
-                    note(
-                        mix,
-                        self.step_up(ctx, top - 12, 2 * e.i(3) as i64, tq)?,
-                        0.12,
-                        0.9,
-                        t,
-                        0.14,
-                    )?;
+                    note(mix, self.step_up(ctx, top - 12, 2 * e.i(3), tq)?, 0.12, 0.9, t, 0.14)?;
                 }
                 "pgf_rumble" => fx(mix, synth::thud(0.12, 70.0, 40.0, seed), t, 0.06 + 0.12 * e.f(3)),
                 "pgf_zap" => {
