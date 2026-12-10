@@ -35,8 +35,11 @@ mod tests;
 pub const FORM: i64 = 2;
 /// The re-balance after the build: every damage number of this form (the shot's and the specials') times this, to
 /// put it inside the ground rules' band (rule 9, GH5: 35% to 65% of its fights against the other fighters at even
-/// handicaps). The try-outs' numbers are the ones before it.
-pub(crate) const TUNE: f64 = 1.0;
+/// handicaps). `ballfight pairs --only PICCOLO --dmg 0.45 --seeds 6` at 0.53: it wins 60% of the fights that end in
+/// a K.O. (12 seeds 61%), and 51% of them end without one. Untuned (1.0) it won 98%; 0.7 91%, 0.55 69%, 0.54 62%,
+/// 0.52 54%, 0.5 37%, 0.47 9%. The Clarinet and the Bass Drum still beat it nearly every time. The try-outs'
+/// numbers are the ones before it.
+pub(crate) const TUNE: f64 = 0.53;
 
 /// Damage, in points of 100 (a fight of 1000 shows ten times these).
 const DMG_SHOT: f64 = 6.5 * TUNE;

@@ -558,6 +558,32 @@ Violin it always was (the spinning bow).
   1 of 13.
 - **SCREECH** needs the Violin under 250 HP; at this balance it shows in about two fights in five (79 of 188).
 
+### The Piccolo, the sixth reworked fighter (Dec 10)
+
+Design and the owner's picks: `2026-12-10-piccolo-rework-design.md` (PA2 the bank shot, PT4 birdsong for TRILL, PO5
+the echo canon for OVER THE BAND, and the owner's own shattered floor for GLASS SHATTER, built as PG6 in its third
+version). `latest_form("PICCOLO")` is 2, so a new fight in the app gets the reworked Piccolo; a fight with
+`forms = [1, n]`, or without `rework`, is the Piccolo it always was (the needles).
+
+- **The engine** is `bf-sim/src/brain/piccolo.rs` (the bank shot, its footwork and the hooks; tests in
+  `brain/piccolo/tests.rs`) and `brain/piccolo/specials.rs` (the three specials; their state is `sp` inside
+  `f.brain.piccolo`). It takes the needle kind's step (`schedule.rs` asks `piccolo::step`, and the needle grid asks
+  `piccolo::on`), the three abilities (`abilities/mod.rs`; it has no other) and the footwork (`starter.rs`) only
+  when `piccolo::on` says so. Every number is a constant there; `TUNE` scales every damage number. The try-out
+  codes, the five unpicked standard attacks, both takes' unpicked specials and their shot kinds are gone.
+- **The picture** is `bf-content/src/fighters/piccolo/form2.rs` (the aim, the shot, its bounces and hits) and
+  `form2_sp.rs` (the birds, the canon's rings, the shattered floor), bold look only, drawn from the `pc_`, `pb_`,
+  `pec_` and `pgf_` events alone. **The sound** is `sound_form2.rs` and `sound_form2_sp.rs`.
+- **Proof that it is the code the owner watched:** 235 try-out runs (every opponent, five sets of stage directions,
+  2 seeds) dumped with every event on the try-out binary (codes `PA2,PT4,PO5,PG6`) and the merged one (no codes):
+  959,418 event lines, none differ. Four fight files (no stage, `@1:6`, `@2:6`, `@low:6`, PICCOLO v TRUMPET seed 3)
+  give byte-identical soundtracks and 488 identical frames (every 15th).
+- **Balance (ground rule 9).** `ballfight pairs --only PICCOLO --dmg 0.45 --seeds 6`: it wins 60% of its K.O. fights
+  with the try-out damage numbers times 0.53 (`TUNE`; untuned it won 98%), and 51% of its fights end without a K.O.
+  The band is steep (0.55 69%, 0.5 37%). Against the six rivals of its page, 20 fights each from the left corner:
+  Trumpet 1 win of 1 K.O., French Horn 8 of 19, Violin 0 of 1, Bass Drum 2 of 17, Clarinet 0 of 20 (it stays out of
+  reach: the Piccolo deals 35 a fight), Harp no K.O.
+
 ### The try-out workbench (for the next fighters' pages)
 
 A fighter's ideas are built as real fights before the owner picks. What is shared and stays:
@@ -571,8 +597,8 @@ A fighter's ideas are built as real fights before the owner picks. What is share
   what happened; `ballfight events FIGHT.toml --show kinds` prints a fight's events with their video times;
   `clips.py` takes `"lab"` in a job.
 - When the picks are in: the picked try-outs become the fighter's own brain file and look files, and its try-out
-  code, codes and unpicked looks are deleted (the Tuba's, the Euphonium's, the Flute's and the French Horn's
-  were, Dec 9).
+  code, codes and unpicked looks are deleted (the Tuba's, the Euphonium's, the Flute's, the French Horn's and the
+  Violin's were, Dec 9; the Piccolo's, Dec 10).
 
 ## The arenas (Dec 9)
 
