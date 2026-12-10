@@ -246,7 +246,7 @@ impl FluteLook {
 
     /// The light on the canvas: a lane where a cobra that is winding up will lunge.
     pub(super) fn bold_canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
-        if !c.in_fight || c.t >= p.t_ko || (self.form2 && super::fv::on()) {
+        if !c.in_fight || c.t >= p.t_ko || self.form2 {
             return;
         }
         let tint = bold::light(p.col[self.k]);
@@ -412,8 +412,14 @@ impl FluteLook {
                         true,
                     );
                     fr.poly(f.cam, &ngon(c.home[0], c.home[1], h - 0.004, r + 0.045, 1.0), INK, true);
-                    if self.form2 && super::fv::on() {
-                        super::fv::basket(fr, f.cam, c.home[0], c.home[1], k);
+                    if self.form2 {
+                        // FC6: it rattles when the Flute takes a hard hit
+                        let shake = 0.03 * self.flinch_k(f.t);
+                        let (dx, dz) = (
+                            shake * dmath::sin(f.t * 83.0 + c.bid as f64),
+                            shake * dmath::cos(f.t * 71.0 + c.bid as f64),
+                        );
+                        super::crystal::basket(fr, f.cam, c.home[0] + dx, c.home[1] + dz, k, self.in_basket(c));
                     } else {
                         draw_basket(fr, f.cam, f.l, c.home[0], c.home[1], k);
                     }

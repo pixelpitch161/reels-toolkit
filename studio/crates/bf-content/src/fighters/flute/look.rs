@@ -41,14 +41,14 @@ use bf_picture::{np, pil};
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
 mod bold;
+/// The second form's crystal look.
+#[path = "form2_crystal.rs"]
+mod crystal;
 /// Its second form (the rework): what the looks share, the crisp marks, and the snakes themselves.
 #[path = "form2.rs"]
 mod form2;
 #[path = "form2_ink.rs"]
 mod form2_ink;
-/// TRY-OUTS of the standard attack's look (`BF_FLUTE_LK=FV1` .. `FV6`).
-#[path = "form2_fv.rs"]
-mod fv;
 #[path = "snake.rs"]
 mod snake;
 
@@ -666,6 +666,8 @@ pub struct FluteLook {
     sizes: BTreeMap<i64, f64>,
     /// The second form: when each cobra reared, and for how long.
     rears: BTreeMap<i64, Vec<(f64, f64)>>,
+    /// The second form: when its cobras flinched from a hard hit on the Flute (FC6).
+    flinch: Vec<f64>,
 }
 
 impl Default for FluteLook {
@@ -738,6 +740,7 @@ impl FluteLook {
             form2: false,
             sizes: BTreeMap::new(),
             rears: BTreeMap::new(),
+            flinch: Vec::new(),
         }
     }
 
@@ -1057,9 +1060,9 @@ impl Look for FluteLook {
     }
 
     fn fx_setup(&self, p: &PictureCtx, fx: &mut Fx) {
-        // a basket lands: a puff of wicker dust (the try-out looks draw square dust of their own)
+        // a basket lands: a puff of wicker dust (the second form draws square dust of its own)
         for (bid, b) in &self.baskets {
-            if b.t_drop < p.t_ko && !(self.form2 && fv::on()) {
+            if b.t_drop < p.t_ko && !self.form2 {
                 fx.pa.emit(
                     b.t_drop + 0.05,
                     up(b.home[0], b.home[1], 0.05),
@@ -1105,8 +1108,8 @@ impl Look for FluteLook {
             };
             let pos = up(x, z, R);
             match text(e, 7) {
-                // a cobra bites (the try-out looks draw their own bite)
-                "fang" if self.form2 && fv::on() => {}
+                // a cobra bites (the second form draws its own bite)
+                "fang" if self.form2 => {}
                 "fang" => {
                     fx.bu.add(t, pos, SILV, 0.55, None, false);
                     fx.fl.add(t, pos, p.fl_col[att], 1.2, 0.4, 0.03, 0.2, 0.0);
@@ -1243,17 +1246,14 @@ impl Look for FluteLook {
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         if p.bold {
             self.bold_canvas(p, ic, c);
-            if c.in_fight {
-                self.form2_canvas(p, ic, c);
-            }
         }
     }
 
     fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
         if p.bold {
             self.bold_canvas_overlay(p, f, arr);
-            if self.form2 && f.in_fight && fv::on() {
-                self.fv_floor(p, f, arr);
+            if self.form2 && f.in_fight {
+                self.crystal_floor(p, f, arr);
             }
         }
     }
@@ -1263,6 +1263,8 @@ impl Look for FluteLook {
             self.bold_after_grade(p, img, f, drawn);
             if f.in_fight {
                 self.form2_ink(p, img, f, drawn);
+            } else if self.form2 {
+                self.crystal_finish(p, img, f, drawn);
             }
         }
     }
@@ -1275,8 +1277,8 @@ impl Look for FluteLook {
         f: &FrameCtx<'_>,
         drawn: &[bf_picture::look::DrawnBall],
     ) {
-        if p.bold && self.form2 && f.in_fight && fv::on() {
-            self.fv_post(p, img, f, drawn);
+        if p.bold && self.form2 && f.in_fight {
+            self.crystal_post(p, img, f, drawn);
         }
     }
 
