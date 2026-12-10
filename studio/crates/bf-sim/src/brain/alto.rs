@@ -20,9 +20,9 @@ use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
 
 /// Damage, in points of 100 (a fight of 1000 shows ten times these).
-const DMG_SWEEP: f64 = 5.0;
-const DMG_STRIPE: f64 = 1.1;
-const DMG_SEAL: f64 = 17.0;
+const DMG_SWEEP: f64 = 4.5;
+const DMG_STRIPE: f64 = 1.0;
+const DMG_SEAL: f64 = 16.0;
 
 /// Half the box's side.
 pub const BOX_H: f64 = 1.5;
@@ -30,6 +30,9 @@ pub const BOX_H: f64 = 1.5;
 pub const STRIPE_HW: f64 = 0.22;
 /// The sweeping light's radius.
 pub const LIGHT_R: f64 = 0.7;
+/// How far behind a stripe it stands, and how far to the side of them along it.
+const HIDE: f64 = 1.2;
+const HIDE_SIDE: f64 = 1.3;
 /// In beats: from one sweep to the next, a sweep's run, from the last run's end to the seal, the box's fade after
 /// the seal, the rest before the next box.
 const GAP: f64 = 2.0;
@@ -289,8 +292,8 @@ pub fn step(f: &mut Fight, k: usize, _dt: f64) -> bool {
             if inside && !held {
                 if f.damage(k, o, DMG_SEAL, "seal", foe, 0) {
                     let b = &mut f.balls[o];
+                    // a stunned ball is skipped by the mover; its velocity is kept (a zero one never turns again)
                     b.stun = b.stun.max(0.6 * beat);
-                    b.v = [0.0, 0.0];
                 }
             }
             f.ev(
@@ -336,31 +339,60 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
             ..blocks::keep(v, 2.8, 1.0)
         });
     };
-    // the side to guard: the next one still to sweep, else the last
-    let i = cy.stripes.len().min(cy.order.len().saturating_sub(1));
-    let Some(&(ax, s)) = cy.order.get(i) else {
-        return Some(blocks::keep(v, 2.8, 1.0));
-    };
-    let lane = cy.lane((ax, s));
-    let mut goal = cy.c;
-    goal[ax] = lane + s * 1.1;
-    let goal = [clamp(goal[0], -lim, lim), clamp(goal[1], -lim, lim)];
-    // round the box, not through it: by the outside corner nearer it
-    let out = BOX_H + 1.0;
-    let (d_box, _) = seg_near(cy.c, v.me, goal);
-    let go = if d_box < BOX_H * 0.95 {
-        let mut c1 = cy.c;
-        c1[ax] += s * out;
-        let mut c2 = c1;
-        c1[1 - ax] += out;
-        c2[1 - ax] -= out;
-        let c1 = [clamp(c1[0], -lim, lim), clamp(c1[1], -lim, lim)];
-        let c2 = [clamp(c2[0], -lim, lim), clamp(c2[1], -lim, lim)];
-        if geom::norm(geom::sub(c1, v.me)) < geom::norm(geom::sub(c2, v.me)) {
-            c1
-        } else {
-            c2
+    // it hides behind its afterglow: on the far side of a stripe from them (a lit one, or the one about to be lit),
+    // as far from them as it can get without a long run
+    let t = f.t;
+    let mut lanes: Vec<(usize, f64)> = cy
+        .stripes
+        .iter()
+        .filter(|st| t >= st.t0)
+        .map(|st| (st.ax, st.lane))
+        .collect();
+    if let Some(&side) = cy.order.get(cy.stripes.len()) {
+        lanes.push((side.0, cy.lane(side)));
+    }
+    let foe = v.foe;
+    let mut best: Option<(f64, V2)> = None;
+    for (ax, lane) in lanes {
+        let other = 1 - ax;
+        let away = if foe[ax] >= lane { -1.0 } else { 1.0 };
+        let Some(along) = [HIDE, HIDE * 0.6]
+            .into_iter()
+            .map(|g| lane + away * g)
+            .find(|q| q.abs() <= lim)
+        else {
+            continue;
+        };
+        let mut spot = [0.0; 2];
+        spot[ax] = along;
+        let off = if v.me[other] >= foe[other] { 1.0 } else { -1.0 };
+        spot[other] = clamp(foe[other] + off * HIDE_SIDE, -lim, lim);
+        let score = geom::norm(geom::sub(spot, foe)) - 0.45 * geom::norm(geom::sub(spot, v.me));
+        if best.is_none_or(|(b, _)| score > b) {
+            best = Some((score, spot));
         }
+    }
+    let Some((_, goal)) = best else {
+        return Some(Want {
+            accel: 12.0,
+            ..blocks::keep(v, 3.0, 1.0)
+        });
+    };
+    // round them, not past them: by the corner of a square round them that makes the shorter way
+    let out = 1.7;
+    let (d_foe, _) = seg_near(foe, v.me, goal);
+    let go = if d_foe < 1.3 && geom::norm(geom::sub(goal, v.me)) > 0.3 {
+        let mut pick = goal;
+        let mut cost = f64::INFINITY;
+        for (sx, sy) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+            let q = [clamp(foe[0] + sx * out, -lim, lim), clamp(foe[1] + sy * out, -lim, lim)];
+            let c = geom::norm(geom::sub(q, v.me)) + geom::norm(geom::sub(goal, q));
+            if c < cost {
+                cost = c;
+                pick = q;
+            }
+        }
+        pick
     } else {
         goal
     };

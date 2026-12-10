@@ -288,7 +288,7 @@ impl Look for AltoSaxLook {
         self.enc = mine("encore").map(|e| (e.t, e.f(3))).collect();
         self.phone_burn = mine("phone_burn").map(|e| (e.t, e.f(3), e.f(4))).collect();
         self.lab = if p.bold {
-            lab::parse(&p.rec.events, k)
+            lab::parse(&p.rec.events, k, p.col[k])
         } else {
             lab::Lab::default()
         };

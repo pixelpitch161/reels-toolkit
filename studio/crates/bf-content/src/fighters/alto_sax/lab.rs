@@ -308,6 +308,8 @@ struct Seal {
 pub(super) struct Lab {
     pub on: bool,
     theme: i64,
+    /// The Alto's own colour.
+    col: V3,
     sweeps: Vec<Sw>,
     seals: Vec<Seal>,
     burns: Vec<(f64, W2)>,
@@ -315,8 +317,8 @@ pub(super) struct Lab {
 }
 
 /// Reads fighter `k`'s try-out from the events.
-pub(super) fn parse(ev: &[Event], k: usize) -> Lab {
-    let mut lab = Lab::default();
+pub(super) fn parse(ev: &[Event], k: usize, col: V3) -> Lab {
+    let mut lab = Lab { col, ..Lab::default() };
     let mut cur = (0.0, 0.0);
     for e in ev.iter().filter(|e| e.who() == Some(k)) {
         match e.kind.as_str() {
@@ -349,16 +351,12 @@ pub(super) fn parse(ev: &[Event], k: usize) -> Lab {
     lab
 }
 
-/// A theme's colours for a stripe along axis `ax`: its core and its glow (0 to 255).
-fn cols(theme: i64, ax: i64) -> (V3, V3) {
+/// A theme's colours for a stripe along axis `ax`: its core and its glow (0 to 255). The neon tubes are all the
+/// Alto's own colour (`own`).
+fn cols(theme: i64, own: V3, ax: i64) -> (V3, V3) {
+    let _ = ax;
     match theme {
-        1 => {
-            if ax == 0 {
-                ([255.0, 228.0, 248.0], [255.0, 46.0, 186.0])
-            } else {
-                ([226.0, 252.0, 255.0], [30.0, 214.0, 255.0])
-            }
-        }
+        1 => (mix(own, WHITE, 0.62), own.map(|v| (v * 1.08).min(255.0))),
         2 => ([255.0, 110.0, 96.0], [255.0, 8.0, 8.0]),
         3 => ([255.0, 238.0, 176.0], [255.0, 168.0, 34.0]),
         _ => ([255.0, 190.0, 40.0], [255.0, 70.0, 0.0]),
@@ -430,7 +428,7 @@ impl AltoSaxLook {
                     let (fade, flare, build) = sw.amp(t);
                     let pulse = 1.0 + 0.35 * build * (0.5 + 0.5 * dmath::sin(t * 40.0));
                     let amp = fade * pulse;
-                    let (core, glow_c) = cols(th, sw.ax);
+                    let (core, glow_c) = cols(th, self.lab.col, sw.ax);
                     let mut add_l = [0.0_f64; 3];
                     let mut put = |col: V3, v: f64| {
                         for ch in 0..3 {
@@ -468,6 +466,10 @@ impl AltoSaxLook {
                         }
                         // neon: the tube's halo on the floor and its bright reflection right under it
                         1 => {
+                            let vs = (1.0 - d / 0.6).max(0.0);
+                            for ch in 0..3 {
+                                light[ch] *= 1.0 - 0.4 * vs * fade;
+                            }
                             let f = flick(sw, along, t);
                             let vh = (1.0 - d / 0.95).max(0.0).powi(2);
                             let vr = (1.0 - d / 0.1).max(0.0);
@@ -523,7 +525,7 @@ impl AltoSaxLook {
                     }
                     let age = t - s.t;
                     let kk = dmath::exp(-age / 0.3);
-                    let (core, glow_c) = cols(th, 0);
+                    let (core, glow_c) = cols(th, self.lab.col, 0);
                     let v = match th {
                         0 => (0.15 + 0.7 * ss(0.45, 0.7, vfx::fbm3(q[0] * 2.0, q[1] * 2.0, t))) * kk,
                         1 => {
@@ -547,7 +549,7 @@ impl AltoSaxLook {
                         }
                     };
                     let col = if th == 1 {
-                        mix(lt(glow_c, 1.0), lt(cols(1, 1).1, 1.0), 0.5)
+                        mix(lt(glow_c, 1.0), lt(cols(1, self.lab.col, 1).1, 1.0), 0.5)
                     } else {
                         fl(th, glow_c, 1.0)
                     };
@@ -562,7 +564,7 @@ impl AltoSaxLook {
         for sw in &live {
             if t <= sw.t1 {
                 let h = sw.head(t);
-                let (_, glow_c) = cols(th, sw.ax);
+                let (_, glow_c) = cols(th, self.lab.col, sw.ax);
                 floor::disc(ic, c, h[0], h[1], LIGHT_R, fl(th, mix(glow_c, WHITE, 0.3), 1.0), 0.5);
                 floor::disc(
                     ic,
@@ -579,7 +581,7 @@ impl AltoSaxLook {
         for &(tb, q) in &self.lab.burns {
             let age = t - tb;
             if (0.0..0.5).contains(&age) {
-                let (_, glow_c) = cols(th, 0);
+                let (_, glow_c) = cols(th, self.lab.col, 0);
                 floor::disc(
                     ic,
                     c,
@@ -648,14 +650,14 @@ impl AltoSaxLook {
         // the running lights' cones (before the depth-tested effects, as the bold look draws its own)
         for sw in self.lab_live(t) {
             if t <= sw.t1 {
-                let (_, glow_c) = cols(th, sw.ax);
+                let (_, glow_c) = cols(th, self.lab.col, sw.ax);
                 let fade = ss(sw.t0, sw.t0 + 0.08, t) * (1.0 - ss(sw.t1 - 0.06, sw.t1, t));
                 self.lab_cone(f, fr, arr, sw.head(t), mix(glow_c, WHITE, 0.55), fade);
             }
         }
         let depth: &Img<f32> = depth;
         for sw in self.lab_live(t) {
-            let (core, glow_c) = cols(th, sw.ax);
+            let (core, glow_c) = cols(th, self.lab.col, sw.ax);
             let head = sw.head(t);
             let (fade, flare, build) = sw.amp(t);
             let pulse = 1.0 + 0.35 * build * (0.5 + 0.5 * dmath::sin(t * 40.0));
@@ -879,12 +881,12 @@ impl AltoSaxLook {
             if !(0.0..0.9).contains(&age) {
                 continue;
             }
-            let (core, glow_c) = cols(th, 0);
+            let (core, glow_c) = cols(th, self.lab.col, 0);
             let kk = dmath::exp(-age / 0.3);
             let rise = 0.4 + 2.2 * ss(0.0, 0.35, age);
             for sw in self.lab.sweeps.iter().filter(|sw| (s.t - sw.seal).abs() < 0.1) {
                 let (gc, cc) = if th == 1 {
-                    (cols(th, sw.ax).1, cols(th, sw.ax).0)
+                    (cols(th, self.lab.col, sw.ax).1, cols(th, self.lab.col, sw.ax).0)
                 } else {
                     (glow_c, core)
                 };
@@ -956,7 +958,7 @@ impl AltoSaxLook {
         for &(tb, q) in &self.lab.burns {
             let age = t - tb;
             if (0.0..0.6).contains(&age) {
-                let (core, glow_c) = cols(th, 0);
+                let (core, glow_c) = cols(th, self.lab.col, 0);
                 sparks(
                     arr,
                     depth,
@@ -987,7 +989,7 @@ impl AltoSaxLook {
         for &(tz, q) in &self.lab.sizzles {
             let age = t - tz;
             if (0.0..0.35).contains(&age) {
-                let (core, glow_c) = cols(th, 0);
+                let (core, glow_c) = cols(th, self.lab.col, 0);
                 sparks(
                     arr,
                     depth,
@@ -1014,7 +1016,7 @@ impl AltoSaxLook {
         }
         let th = self.lab.theme;
         for sw in self.lab_live(t) {
-            let (_, glow_c) = cols(th, sw.ax);
+            let (_, glow_c) = cols(th, self.lab.col, sw.ax);
             let (fade, flare, _) = sw.amp(t);
             let c = glow_c.map(|v| v / 255.0);
             if t <= sw.t1 {
@@ -1031,7 +1033,7 @@ impl AltoSaxLook {
         for s in &self.lab.seals {
             let age = t - s.t;
             if (0.0..0.6).contains(&age) {
-                let c = cols(th, 0).1.map(|v| v / 255.0);
+                let c = cols(th, self.lab.col, 0).1.map(|v| v / 255.0);
                 l.point(
                     scene::to_world(s.c[0], s.c[1], 1.0),
                     c.map(|v| v * 1.1 * (1.0 - age / 0.6)),
@@ -1049,7 +1051,7 @@ impl AltoSaxLook {
         let th = self.lab.theme;
         let scr = |q: W2, y: f64| f.cam.wp(&[scene::to_world(q[0].clamp(-A, A), q[1].clamp(-A, A), y)])[0];
         for sw in self.lab_live(t) {
-            let (core, glow_c) = cols(th, sw.ax);
+            let (core, glow_c) = cols(th, self.lab.col, sw.ax);
             let (fade, flare, build) = sw.amp(t);
             let head = sw.head(t);
             if t <= sw.t1 {
@@ -1067,7 +1069,7 @@ impl AltoSaxLook {
         for s in &self.lab.seals {
             let age = t - s.t;
             if (0.0..0.6).contains(&age) {
-                let (core, glow_c) = cols(th, 0);
+                let (core, glow_c) = cols(th, self.lab.col, 0);
                 let c = scr(s.c, 0.3);
                 fr.glow(c.0, c.1, 70.0, glow_c, 0.22 * (1.0 - age / 0.6));
                 if s.inside {
@@ -1080,7 +1082,13 @@ impl AltoSaxLook {
             let age = t - tb;
             if (0.0..0.3).contains(&age) {
                 let s = scr(q, 0.6);
-                fr.glow(s.0, s.1, 36.0, mix(cols(th, 0).1, WHITE, 0.5), 0.8 * (1.0 - age / 0.3));
+                fr.glow(
+                    s.0,
+                    s.1,
+                    36.0,
+                    mix(cols(th, self.lab.col, 0).1, WHITE, 0.5),
+                    0.8 * (1.0 - age / 0.3),
+                );
             }
         }
     }
