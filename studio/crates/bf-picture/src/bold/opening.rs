@@ -287,16 +287,40 @@ impl OpeningFx {
     /// A requester's handle `name` on a sign one of the crowd holds over their head, drawn with the crowd (so the
     /// lens, the light and everything in front treat it as part of the arena): both arms up to the board's lower
     /// corners, the board in the arena's light. `(x, y)` is the holder's head on the picture and `rh` its radius,
-    /// `body` their colour as drawn, `light` the crowd's light on them a channel.
-    pub(crate) fn held_sign(pic: &mut Rgb8, name: &str, (x, y): (f64, f64), rh: f64, body: V3, light: V3) {
+    /// `body` their colour as drawn, `light` the crowd's light on them a channel. The original arena's card.
+    pub(crate) fn held_sign(pic: &mut Rgb8, name: &str, at: (f64, f64), rh: f64, body: V3, light: V3) {
+        Self::held_sign_as(pic, name, at, rh, body, light, &SignLook::CARD);
+    }
+
+    /// [`OpeningFx::held_sign`] with the board an arena's own `look` ([`SignLook`]). The board is as wide and as
+    /// high as the original's, so the seats [`PictureCtx::opening_signs`] picked fit it too.
+    pub(crate) fn held_sign_as(
+        pic: &mut Rgb8,
+        name: &str,
+        (x, y): (f64, f64),
+        rh: f64,
+        body: V3,
+        light: V3,
+        look: &SignLook,
+    ) {
         let (w, h) = (sign_w(name), SIGN_H);
         let (cx, top) = (x.round() as i32, (y - rh).round() as i32);
         // the board's lower edge a little above the head, centred on the holder
         let y1 = top - 2;
         let x0 = cx - w / 2;
         let y0 = y1 - h;
-        let lit = |c: V3, k: f64| -> V3 { std::array::from_fn(|i| (c[i] * light[i] * k).clamp(0.0, 255.0)) };
-        let (arm, edge) = (body.map(|v| (v * 1.15).min(255.0)), body.map(|v| v * 0.35));
+        let x1 = x0 + w;
+        let lit = |(c, k): (V3, f64)| -> V3 {
+            if look.glows {
+                c
+            } else {
+                std::array::from_fn(|i| (c[i] * light[i] * k).clamp(0.0, 255.0))
+            }
+        };
+        let (arm, edge) = (
+            body.map(|v| (v * 1.15).min(255.0)),
+            look.edge.map_or(body.map(|v| v * 0.35), lit),
+        );
         // the arms, from each shoulder up and out to a hand under the board
         let reach = (2.0 * rh).round() as i32;
         let (sh, n) = (
@@ -310,10 +334,53 @@ impl OpeningFx {
             }
         }
         // the board: a dark edge, the paper, a shaded lower lip, the handle
-        rect(pic, x0 - 1, y0 - 1, x0 + w + 1, y1 + 1, edge, 1.0);
-        rect(pic, x0, y0, x0 + w, y1, lit(CREAM, 2.2), 1.0);
-        rect(pic, x0, y1 - 2, x0 + w, y1, lit(CREAM, 1.7), 1.0);
-        text(pic, name, 1, x0 + 4, y0 + 2, lit(INK, 1.0), 1.0);
+        rect(pic, x0 - 1, y0 - 1, x1 + 1, y1 + 1, edge, 1.0);
+        rect(pic, x0, y0, x1, y1, lit(look.paper), 1.0);
+        rect(pic, x0, y1 - 2, x1, y1, lit(look.lip), 1.0);
+        match look.deco {
+            SignDeco::Plain => {}
+            SignDeco::Trim(c) => {
+                // a painted border just inside the edge
+                let c = lit(c);
+                rect(pic, x0, y0, x1, y0 + 1, c, 1.0);
+                rect(pic, x0, y0, x0 + 1, y1, c, 1.0);
+                rect(pic, x1 - 1, y0, x1, y1, c, 1.0);
+            }
+            SignDeco::Planks(c) => {
+                // two planks and the nail heads
+                let c = lit(c);
+                let mid = y0 + h / 2;
+                rect(pic, x0, mid, x1, mid + 1, c, 1.0);
+                for nx in [x0 + 1, x1 - 2] {
+                    rect(pic, nx, y0 + 1, nx + 1, y0 + 2, c, 1.0);
+                    rect(pic, nx, mid + 2, nx + 1, mid + 3, c, 1.0);
+                }
+            }
+            SignDeco::Scroll(c) => {
+                // the rolled ends, a little taller than the sheet
+                let c = lit(c);
+                rect(pic, x0 - 3, y0 - 2, x0 + 1, y1 + 2, c, 1.0);
+                rect(pic, x1 - 1, y0 - 2, x1 + 3, y1 + 2, c, 1.0);
+            }
+            SignDeco::Zigzag(c) => {
+                // papel picado teeth along the top
+                let c = lit(c);
+                let mut zx = x0;
+                while zx < x1 {
+                    rect(pic, zx, y0 - 2, (zx + 2).min(x1), y0, c, 1.0);
+                    zx += 4;
+                }
+                rect(pic, x0, y1 - 3, x1, y1 - 2, c, 1.0);
+            }
+            SignDeco::Tubes(c) => {
+                // the neon tube's frame, lit
+                rect(pic, x0, y0, x1, y0 + 1, c, 1.0);
+                rect(pic, x0, y1 - 1, x1, y1, c, 1.0);
+                rect(pic, x0, y0, x0 + 1, y1, c, 1.0);
+                rect(pic, x1 - 1, y0, x1, y1, c, 1.0);
+            }
+        }
+        text(pic, name, 1, x0 + 4, y0 + 2, lit(look.ink), 1.0);
         // the hands over the board's lower edge
         for sgn in [-1, 1] {
             let hx = cx + sgn * reach;
@@ -537,6 +604,47 @@ fn wrap(text: &str, avail: i32, scale: u32) -> Option<Vec<String>> {
 /// How tall a sign's board is, and its lettering's margin each side.
 const SIGN_H: i32 = 11;
 const SIGN_PAD: i32 = 4;
+
+/// What a sign in the crowd is made of in an arena: each colour with how strongly the crowd's light lifts it
+/// (the original card's paper is `CREAM` at 2.2). `glows`: the board makes its own light and is drawn as given.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SignLook {
+    pub paper: (V3, f64),
+    pub lip: (V3, f64),
+    pub ink: (V3, f64),
+    /// The outline; `None`: the holder's own colour, darkened (the original card).
+    pub edge: Option<(V3, f64)>,
+    pub deco: SignDeco,
+    pub glows: bool,
+}
+
+/// What an arena's sign has besides its paper and its lettering.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum SignDeco {
+    Plain,
+    /// A painted border in this colour.
+    Trim((V3, f64)),
+    /// A wooden board of two planks, nailed.
+    Planks((V3, f64)),
+    /// A scroll with rolled ends.
+    Scroll((V3, f64)),
+    /// Papel picado teeth along the top and a stripe at the foot.
+    Zigzag((V3, f64)),
+    /// A lit neon frame (drawn as given).
+    Tubes(V3),
+}
+
+impl SignLook {
+    /// The original arena's card: cream poster board, dark marker.
+    pub(crate) const CARD: SignLook = SignLook {
+        paper: (CREAM, 2.2),
+        lip: (CREAM, 1.7),
+        ink: (INK, 1.0),
+        edge: None,
+        deco: SignDeco::Plain,
+        glows: false,
+    };
+}
 
 /// How wide the board is for `name`.
 fn sign_w(name: &str) -> i32 {
