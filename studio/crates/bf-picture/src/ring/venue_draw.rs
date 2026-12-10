@@ -8,6 +8,7 @@ use bf_core::py::{self, py_max};
 use super::PictureCtx;
 use super::state::BallState;
 use super::venue::{Kind, Venue, add, fbm, h2, mix, sc, smooth, vnoise};
+use crate::bold::opening::{OpeningFx, SignDeco, SignLook};
 use crate::camera::{Cam, V3};
 use crate::config::{H, W};
 use crate::img::Img;
@@ -153,6 +154,10 @@ enum Item {
     Board(usize),
     Table(usize),
 }
+
+/// A requester's sign as the crowd pass meets its holder: the name, the head on the picture, its radius, the
+/// holder's colour, the crowd's light on them and the board's look.
+type HeldSign<'a> = (&'a str, (f64, f64), f64, V3, V3, SignLook);
 
 impl PictureCtx {
     fn ven(&self) -> &Venue {
@@ -595,6 +600,9 @@ impl PictureCtx {
         let led_text = self.main_led_text(t);
         let scroll = (t * 9.0).floor() as i64;
         let mut flashes: Vec<(f64, f64)> = Vec::new();
+        // (the opening's hooks) the requesters' signs, drawn once the whole crowd is down
+        let mut signs: Vec<HeldSign<'_>> = Vec::new();
+        let sign_on = g.t_fight + 0.15 <= t && t < g.t_glide;
         for (_, item) in &items {
             match *item {
                 Item::Stand(j, c) => {
@@ -633,7 +641,13 @@ impl PictureCtx {
                     }
                     let even = py::imod_py(beat_j + q.ci as i64, 2) == 0;
                     let duck = if afx.on { afx.duck(q.row, q.p, &balls, t) } else { 0.0 };
-                    let seated = v.kind == Kind::Jazz
+                    // a requester's sign: its holder stands, both arms on the board
+                    let sign = if sign_on && duck <= 0.3 {
+                        self.signs.iter().find(|(seat, _)| *seat == j).map(|(_, n)| n.as_str())
+                    } else {
+                        None
+                    };
+                    let seated = sign.is_none() && v.kind == Kind::Jazz
                         || v.kind == Kind::Cathedral
                         || (v.kind == Kind::Hall && hype < 0.3 && wk < 0.3);
                     let hop = !seated && ((even && on_b) || (wk > 0.3 && q.ph < wk && on_b) || (fin > 0.5 && on_b));
@@ -728,6 +742,11 @@ impl PictureCtx {
                         Kind::Jazz | Kind::Cathedral => false,
                         _ => false,
                     } || (fin > 0.3 && j % 3 == 0);
+                    if let Some(name) = sign {
+                        let light: V3 = std::array::from_fn(|c| spill * (1.0 + 0.9 * tint[j][c]));
+                        signs.push((name, (x, y), rh, body, light, self.sign_look(side_k)));
+                        continue;
+                    }
                     if arms_up && duck <= 0.3 && rh >= 1.0 && j % 2 == 0 {
                         let ya = y + 0.9 * rh;
                         let pump = if v.kind == Kind::Rock && !on_b { 0.6 } else { 1.0 };
@@ -857,6 +876,132 @@ impl PictureCtx {
         for (x, y) in flashes {
             fr.glow(x, y, 14.0, [255.0, 255.0, 255.0], 1.7);
             pil::point(&mut fr.pil, &[(x, y)], &[255, 255, 255]);
+        }
+        // far to near, as the crowd was drawn
+        for (name, at, rh, body, light, look) in signs {
+            if look.glows
+                && let SignDeco::Tubes(c) = look.deco
+            {
+                // the neon sign lights the people around it
+                fr.glow(at.0, at.1 - rh - 2.0 - 5.5, 10.0 + 2.0 * name.len() as f64, c, 0.9);
+            }
+            OpeningFx::held_sign_as(&mut fr.pil, name, at, rh, body, light, &look);
+        }
+    }
+
+    /// The sign a requester's holder raises in this arena, in the arena's own material; `side`: the fighter whose
+    /// half of the stands the holder is in.
+    fn sign_look(&self, side: usize) -> SignLook {
+        let v = self.ven();
+        let fc = self.col[side];
+        // dark lettering on a light fighter colour, white on a dark one
+        let on_fc = if 0.299 * fc[0] + 0.587 * fc[1] + 0.114 * fc[2] > 150.0 {
+            ([16.0, 10.0, 26.0], 1.0)
+        } else {
+            ([255.0, 250.0, 240.0], 2.2)
+        };
+        let k = |c: [f64; 3], k: f64| (c, k);
+        match v.kind {
+            Kind::Main => SignLook::CARD,
+            // a concert programme placard: cream card, gold rule, black type
+            Kind::Hall => SignLook {
+                paper: k([246.0, 238.0, 220.0], 2.0),
+                lip: k([226.0, 214.0, 190.0], 1.7),
+                ink: k([20.0, 14.0, 10.0], 1.0),
+                edge: Some(k([70.0, 46.0, 24.0], 1.0)),
+                deco: SignDeco::Trim(k([214.0, 168.0, 72.0], 2.0)),
+                glows: false,
+            },
+            // black poster board, yellow paint marker
+            Kind::Rock => SignLook {
+                paper: k([34.0, 32.0, 36.0], 1.6),
+                lip: k([22.0, 22.0, 24.0], 1.4),
+                ink: k([255.0, 222.0, 60.0], 2.6),
+                edge: Some(k([200.0, 200.0, 200.0], 0.9)),
+                deco: SignDeco::Plain,
+                glows: false,
+            },
+            // a little LED sign: magenta tube frame, cyan letters, its own light
+            Kind::Neon => SignLook {
+                paper: k([16.0, 10.0, 34.0], 1.0),
+                lip: k([16.0, 10.0, 34.0], 1.0),
+                ink: k([120.0, 255.0, 236.0], 1.0),
+                edge: Some(k([6.0, 4.0, 12.0], 1.0)),
+                deco: SignDeco::Tubes([255.0, 80.0, 214.0]),
+                glows: true,
+            },
+            // a chalkboard in a wooden frame
+            Kind::Jazz => SignLook {
+                paper: k([40.0, 50.0, 44.0], 1.6),
+                lip: k([32.0, 40.0, 36.0], 1.6),
+                ink: k([240.0, 236.0, 222.0], 2.2),
+                edge: Some(k([120.0, 76.0, 40.0], 1.6)),
+                deco: SignDeco::Trim(k([140.0, 92.0, 50.0], 1.8)),
+                glows: false,
+            },
+            // a hot pink painted banner with papel picado teeth
+            Kind::Fiesta => SignLook {
+                paper: k([236.0, 62.0, 142.0], 1.7),
+                lip: k([196.0, 40.0, 110.0], 1.7),
+                ink: k([255.0, 252.0, 236.0], 3.2),
+                edge: None,
+                deco: SignDeco::Zigzag(k([255.0, 206.0, 40.0], 2.2)),
+                glows: false,
+            },
+            // a painted plank sign
+            Kind::Barn => SignLook {
+                paper: k([156.0, 108.0, 64.0], 1.9),
+                lip: k([124.0, 84.0, 48.0], 1.9),
+                ink: k([252.0, 240.0, 212.0], 3.0),
+                edge: Some(k([66.0, 42.0, 24.0], 1.6)),
+                deco: SignDeco::Planks(k([88.0, 58.0, 32.0], 1.9)),
+                glows: false,
+            },
+            // poster board in the home side's colour
+            Kind::Lights => SignLook {
+                paper: k(fc, 1.9),
+                lip: k(sc(fc, 0.8), 1.9),
+                ink: on_fc,
+                edge: None,
+                deco: SignDeco::Trim(k([250.0, 250.0, 250.0], 2.0)),
+                glows: false,
+            },
+            // a parchment scroll
+            Kind::Colosseum => SignLook {
+                paper: k([238.0, 216.0, 168.0], 1.5),
+                lip: k([214.0, 188.0, 140.0], 1.5),
+                ink: k([96.0, 40.0, 20.0], 1.0),
+                edge: Some(k([130.0, 96.0, 52.0], 1.3)),
+                deco: SignDeco::Scroll(k([200.0, 164.0, 112.0], 1.4)),
+                glows: false,
+            },
+            // torn cardboard, red spray paint
+            Kind::Cage => SignLook {
+                paper: k([188.0, 148.0, 100.0], 1.9),
+                lip: k([150.0, 116.0, 76.0], 1.9),
+                ink: k([214.0, 32.0, 30.0], 2.0),
+                edge: Some(k([92.0, 70.0, 46.0], 1.6)),
+                deco: SignDeco::Plain,
+                glows: false,
+            },
+            // a dark oak hymn board with gold lettering
+            Kind::Cathedral => SignLook {
+                paper: k([74.0, 46.0, 30.0], 1.8),
+                lip: k([56.0, 36.0, 22.0], 1.8),
+                ink: k([250.0, 220.0, 150.0], 2.3),
+                edge: Some(k([30.0, 20.0, 12.0], 1.0)),
+                deco: SignDeco::Trim(k([206.0, 164.0, 72.0], 2.0)),
+                glows: false,
+            },
+            // white foam board, trimmed in the side's colour like the scarves
+            Kind::Rink => SignLook {
+                paper: k([242.0, 248.0, 255.0], 2.0),
+                lip: k([212.0, 226.0, 240.0], 1.9),
+                ink: k([20.0, 40.0, 92.0], 1.0),
+                edge: None,
+                deco: SignDeco::Trim(k(fc, 1.9)),
+                glows: false,
+            },
         }
     }
 
@@ -1445,6 +1590,7 @@ impl PictureCtx {
     /// Strings of bulbs hung across the frame: `(x0, y0, x1, y1, sag)` in screen pixels.
     fn string_lights(&self, img: &mut Img<f64>, t: f64, strings: &[(f64, f64, f64, f64, f64)], cols: &[V3]) {
         for (si, &(x0, y0, x1, y1, sag)) in strings.iter().enumerate() {
+            let (y0, y1, sag) = self.over_signs(y0, y1, sag);
             let pts: Vec<(f64, f64)> = (0..=40)
                 .map(|q| {
                     let u = q as f64 / 40.0;
@@ -1460,6 +1606,16 @@ impl PictureCtx {
                 add_soft(img, x, y, 12.0, col, 0.35 * tw);
                 put_disc(img, x, y, 2.2, mix(col, [255.0; 3], 0.6), 1.0);
             }
+        }
+    }
+
+    /// A string hung across the top of the picture, `(y0, y1, sag)`, lifted toward the top when the fight has
+    /// requesters' signs, so it hangs over the signs and not in front of them. The strings across the bottom stay.
+    fn over_signs(&self, y0: f64, y1: f64, sag: f64) -> (f64, f64, f64) {
+        if self.signs.is_empty() || y0.min(y1) > H as f64 / 2.0 {
+            (y0, y1, sag)
+        } else {
+            (0.72 * y0, 0.72 * y1, 0.72 * sag)
         }
     }
 
@@ -1481,6 +1637,7 @@ impl PictureCtx {
         .iter()
         .enumerate()
         {
+            let (y0, y1, sag) = self.over_signs(y0, y1, sag);
             let pts: Vec<(f64, f64)> = (0..=40)
                 .map(|q| {
                     let u = q as f64 / 40.0;
