@@ -316,7 +316,7 @@ impl FluteLook {
 
     /// Cobra `c` as the new snakes pose it: its kind, its body, and how lit up it is.
     pub(super) fn snake_at(&self, p: &PictureCtx, f: &FrameCtx<'_>, c: &Cobra) -> (Kind, Snake, f64) {
-        let t = f.t;
+        let t = if super::fv::on() { super::fv::step_t(f.t) } else { f.t };
         let tk = t.min(p.t_ko);
         let sz = self.size_of(c.bid);
         let kind = if sz >= KING_FROM { king_kind() } else { snake::cobra() };
@@ -429,7 +429,12 @@ impl FluteLook {
     /// Draws cobra `c` the new way; the king wears its crown.
     pub(super) fn form2_cobra(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, c: &Cobra) {
         let (kind, sn, glow) = self.snake_at(p, f, c);
-        snake::draw(fr, f.cam, &kind, &sn, glow);
+        if super::fv::on() {
+            let in_basket = dmath::hypot(c.cp[0] - c.home[0], c.cp[1] - c.home[1]) <= 0.05;
+            super::fv::snake(fr, f.cam, &kind, &sn, glow, in_basket);
+        } else {
+            snake::draw(fr, f.cam, &kind, &sn, glow);
+        }
         if self.size_of(c.bid) >= KING_FROM && sn.size > 1.2 {
             crown(fr, f.cam, sn.head, sn.size);
         }
@@ -441,9 +446,11 @@ impl FluteLook {
             return;
         }
         let (k, t) = (self.k, c.t.min(p.t_ko));
+        let fv = super::fv::on();
         for e in recent(p, k, t, BACK) {
             let age = t - e.t;
             match e.kind.as_str() {
+                "fx_toss" if fv => {}
                 "fx_toss" => {
                     // the thrown basket's shadow, and the spot it will land on
                     let s = age / e.f(7).max(1e-6);
@@ -470,7 +477,7 @@ impl FluteLook {
         let foe = p.run.p(i, 1 - k);
         for (bid, b) in &self.baskets {
             let k_in = Self::basket_k(b, t);
-            if k_in < 0.5 || t < b.t_drop + self.beat * self.rise * 0.6 {
+            if fv || k_in < 0.5 || t < b.t_drop + self.beat * self.rise * 0.6 {
                 continue;
             }
             let at = self.cobra_spot(p, i, *bid).unwrap_or(b.home);
@@ -493,6 +500,7 @@ impl FluteLook {
         for e in recent(p, k, t, BACK) {
             let age = t - e.t;
             match e.kind.as_str() {
+                "fx_rear" | "fx_aim" if fv => {}
                 // the strike's shadow goes first: it creeps from the basket to the enemy, then lies down the lane
                 "fx_rear" if age < e.f(4) => {
                     if let Some(from) = self.cobra_spot(p, i, e.i(3)) {

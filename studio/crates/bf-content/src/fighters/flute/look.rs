@@ -46,6 +46,9 @@ mod bold;
 mod form2;
 #[path = "form2_ink.rs"]
 mod form2_ink;
+/// TRY-OUTS of the standard attack's look (`BF_FLUTE_LK=FV1` .. `FV6`).
+#[path = "form2_fv.rs"]
+mod fv;
 #[path = "snake.rs"]
 mod snake;
 
@@ -1054,9 +1057,9 @@ impl Look for FluteLook {
     }
 
     fn fx_setup(&self, p: &PictureCtx, fx: &mut Fx) {
-        // a basket lands: a puff of wicker dust
+        // a basket lands: a puff of wicker dust (the try-out looks draw square dust of their own)
         for (bid, b) in &self.baskets {
-            if b.t_drop < p.t_ko {
+            if b.t_drop < p.t_ko && !(self.form2 && fv::on()) {
                 fx.pa.emit(
                     b.t_drop + 0.05,
                     up(b.home[0], b.home[1], 0.05),
@@ -1102,7 +1105,8 @@ impl Look for FluteLook {
             };
             let pos = up(x, z, R);
             match text(e, 7) {
-                // a cobra bites
+                // a cobra bites (the try-out looks draw their own bite)
+                "fang" if self.form2 && fv::on() => {}
                 "fang" => {
                     fx.bu.add(t, pos, SILV, 0.55, None, false);
                     fx.fl.add(t, pos, p.fl_col[att], 1.2, 0.4, 0.03, 0.2, 0.0);
@@ -1248,6 +1252,9 @@ impl Look for FluteLook {
     fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
         if p.bold {
             self.bold_canvas_overlay(p, f, arr);
+            if self.form2 && f.in_fight && fv::on() {
+                self.fv_floor(p, f, arr);
+            }
         }
     }
 
@@ -1257,6 +1264,19 @@ impl Look for FluteLook {
             if f.in_fight {
                 self.form2_ink(p, img, f, drawn);
             }
+        }
+    }
+
+    fn after_post(
+        &self,
+        p: &PictureCtx,
+        img: &mut Img<u8>,
+        _log: &mut bf_picture::ui::DrawLog,
+        f: &FrameCtx<'_>,
+        drawn: &[bf_picture::look::DrawnBall],
+    ) {
+        if p.bold && self.form2 && f.in_fight && fv::on() {
+            self.fv_post(p, img, f, drawn);
         }
     }
 

@@ -69,6 +69,10 @@ impl FluteLook {
             }
         }
 
+        if super::fv::on() {
+            self.fv_ink(p, img, f, drawn);
+        }
+
         let kind = snake::cobra();
         // the darts are pale so they show in flight; the bodyguard is a cobra like the others, in their colours
         let dart_kind = Kind {
@@ -105,9 +109,12 @@ impl FluteLook {
         let live = |id: i64| !ended.contains(&id);
         let mut locked: Vec<(i64, f64)> = Vec::new();
 
+        let fv = super::fv::on();
         for e in recent(p, k, t, BACK) {
             let age = t - e.t;
             match e.kind.as_str() {
+                // the try-out looks draw these their own way
+                "fx_aim" | "fx_bite" | "fx_toss" if fv => {}
                 // ================= the strike: the shadow lies down the lane (floor); here its red edges and head
                 "fx_aim" => {
                     locked.push((e.i(3), e.t));
@@ -334,7 +341,7 @@ impl FluteLook {
 
         // ---- a cobra that has reared but not locked yet: the head of its shadow creeps ahead of it
         for e in recent(p, k, t, 2.0) {
-            if e.kind != "fx_rear" || t >= e.t + e.f(4) || locked.iter().any(|l| l.0 == e.i(3) && l.1 >= e.t) {
+            if fv || e.kind != "fx_rear" || t >= e.t + e.f(4) || locked.iter().any(|l| l.0 == e.i(3) && l.1 >= e.t) {
                 continue;
             }
             let bid = e.i(3);
