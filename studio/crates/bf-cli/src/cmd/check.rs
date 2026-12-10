@@ -35,7 +35,8 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
     let cfg = &pic.ctx().cfg;
     let show = &pic.ctx().show;
     let sheet = BeatSheet::for_fight([&cfg[0], &cfg[1]], ff.bold()).shown_hp(ff.hp_shown());
-    let st_story = story(&rec, &show.grid, &sheet, [&cfg[0].low.name, &cfg[1].low.name]);
+    let lows = [rec.move_shown(0, &cfg[0].low.name), rec.move_shown(1, &cfg[1].low.name)];
+    let st_story = story(&rec, &show.grid, &sheet, lows);
     let plan = BandPlan::of(&ff).map_err(content)?;
     note(&format!("check: drawing and measuring on {} threads", ctx.workers));
     let results = pre_render(&pic, &st, show, &st_story, &plan, ctx.workers, ctx.cancel)

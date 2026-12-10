@@ -27,6 +27,9 @@ pub mod post_fx;
 pub mod ropes;
 pub mod shards;
 pub mod state;
+pub mod venue;
+pub mod venue_draw;
+pub mod venue_main;
 
 #[cfg(test)]
 mod tests;
@@ -207,14 +210,18 @@ pub struct PictureCtx {
     /// The opening's hooks (who asked for the fight, the question, teams and records): `None` without
     /// `picture.opening` and the bold effects.
     pub opening: Option<crate::bold::opening::OpeningFx>,
-    /// Which person of the crowd holds the requester's sign ([`PictureCtx::opening_seat`]).
-    pub sign_seat: Option<usize>,
+    /// Who in the crowd holds a requester's sign, and the name on it ([`PictureCtx::opening_signs`]).
+    pub signs: Vec<(usize, String)>,
     /// Whether the fight was fought under the fight rework's ground rules (`rework = 1` in the recording's
     /// rules): its tells, dashes, dodges and slams are drawn (with the bold effects), and its numbers show times
     /// ten ([`PictureCtx::hp_x`]).
     pub rework: bool,
     /// What every HP and damage number on the screen is multiplied by: 10 under the rework (1000 HP), else 1.
     pub hp_x: f64,
+    /// The size of the hit numbers (`picture.number_size`): 1 is their own size.
+    pub number_size: f64,
+    /// The fight file's arena (`picture.venue`), or `None` for the original arena.
+    pub venue: Option<venue::Venue>,
 }
 
 /// One fight's video: the frames of `kit.picture.render`.
@@ -510,7 +517,13 @@ impl Picture {
             c.map(|v| v / top)
         });
         let crowd_tint = light_rgb.map(|c| c.map(|v| 0.78 + 0.42 * v));
-        let scene = Scene::new(col);
+        // the arena (2026-12-09): `original` (and every file made before the arenas) is today's, drawn as always
+        let venue = venue::Kind::from_word(&ff.picture.venue)
+            .map(|k| venue::Venue::new(k, venue::Mood::from_word(&ff.picture.venue_mood), col));
+        let mut scene = Scene::new(col);
+        if let Some(v) = &venue {
+            v.restyle(&mut scene);
+        }
         let fx_seed = ff.fx_seed();
         // `import title as TT` comes before the looks: WORDS (with MIDDLE fitted) and BALLS
         let title = Layout::new(&show.names[0], &show.names[1], &ff.picture).map_err(PictureError::Title)?;
@@ -552,7 +565,7 @@ impl Picture {
             parts: Vec::new(),
             traj: Vec::new(),
             status: hud::status_list(&rec.events),
-            abil: hud::abilities(&cfg, &rec.events, t_ko, g.beat, g.bar)?,
+            abil: hud::abilities(&cfg, &rec, t_ko, g.beat, g.bar)?,
             flash_t: Vec::new(),
             fx: Fx::new(fx_seed),
             looks: Vec::new(),
@@ -566,9 +579,11 @@ impl Picture {
             hit_fx: crate::bold::hits::HitFx::default(),
             arena_fx: crate::bold::arena_fx::ArenaFx::default(),
             opening: None,
-            sign_seat: None,
+            signs: Vec::new(),
             rework: reworked,
             hp_x: if reworked { crate::bold::rework::HP_X } else { 1.0 },
+            number_size: ff.picture.number_size,
+            venue,
             cfg,
             show,
             rec,
@@ -651,8 +666,8 @@ impl Picture {
         .map_err(PictureError::Title)?;
         // a fight with the bold effects has the bold card: its balls fall into the ring and land where the
         // fighters stand on the first frame of bar 1, from which the ring draws them itself
-        // the sign's holder is picked with the camera as it shakes, so after the shake is known
-        p.sign_seat = p.opening_seat();
+        // the signs' holders are picked with the camera as it shakes, so after the shake is known
+        p.signs = p.opening_signs();
         let card = match &p.opening {
             Some(fx) => card.with_opening(fx.clone()),
             None => card,

@@ -167,10 +167,10 @@ pub fn markers(story: &Story, show: &Show) -> Vec<(f32, String)> {
             .iter()
             .find(|f| &f.name == name)
             .map(|f| f.low.name.as_str());
-        let first = story
-            .firsts
-            .iter()
-            .find(|(_, who, ability)| *who == k && Some(ability.as_str()) == low);
+        // a rework form can show the move by another name (the second form's Horn: FLASHOVER)
+        let first = story.firsts.iter().find(|(_, who, ability)| {
+            *who == k && low.is_some_and(|low| bf_core::roster::same_move(name, low, ability))
+        });
         if let Some(&(t, _, _)) = first {
             m.push((t, "Desperation"));
         }
@@ -352,7 +352,14 @@ pub struct State {
 
 /// Takes one command and returns at once; the take is made on its own thread.
 pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
-    let Command::LoadTake { take, draft } = command else {
+    let Command::LoadTake {
+        take,
+        draft,
+        rematch,
+        intro,
+        number_size,
+    } = command
+    else {
         return;
     };
     // A voice whose worker has ended is held by this state alone (newer workers may hold it a while longer).
@@ -369,6 +376,9 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
     });
     let worker = Worker {
         take,
+        rematch,
+        intro,
+        number_size,
         me: voice.clone(),
         older: state.voices.clone(),
         kept: state.kept.clone(),
@@ -394,6 +404,11 @@ const PANICS_REPLACED: TakeId = 9_998;
 /// One take's worker.
 struct Worker {
     take: TakeId,
+    /// What the take's card shows beyond the fight file ([`convert::dress_card`]).
+    rematch: bool,
+    intro: crate::seam::IntroPlan,
+    /// Settings' "Damage numbers" ([`Command::LoadTake`]).
+    number_size: f64,
     me: Arc<Voice>,
     /// The takes before it, already silenced.
     older: Vec<Arc<Voice>>,
@@ -448,7 +463,9 @@ impl Worker {
         if !me.heard(ctx) {
             return Ok(());
         }
-        let ff = convert::fight_file(draft)?;
+        let mut ff = convert::fight_file(draft)?;
+        convert::dress_card(&mut ff, Some(&self.intro), self.rematch);
+        ff.picture.number_size = self.number_size;
         let Some(seed) = ff.seed else {
             return Err("Pick a seed first.".to_string());
         };
@@ -485,7 +502,7 @@ impl Worker {
         let rec = bf_sim::run(&setup, true).map_err(|e| plain(&format!("Seed {seed} cannot be fought: {e}")))?;
         let show = Show::new(&rec, &ff).map_err(|e| show_problem(seed, &e))?;
         let sheet = BeatSheet::for_fight(setup.fighters, ff.bold()).shown_hp(ff.hp_shown());
-        let lows = [setup.fighters[0].low.name.as_str(), setup.fighters[1].low.name.as_str()];
+        let lows = setup.lows();
         let story = bf_story::story(&rec, &show.grid, &sheet, lows);
         let verdict = bf_story::score(&story, &sheet);
         let candidate = Candidate { seed, story, verdict };
@@ -648,7 +665,13 @@ mod tests {
     }
 
     fn load(engine: &EngineHandle, take: TakeId, d: &Draft) {
-        engine.send(Command::LoadTake { take, draft: d.clone() });
+        engine.send(Command::LoadTake {
+            take,
+            draft: d.clone(),
+            rematch: false,
+            intro: crate::seam::IntroPlan::default(),
+            number_size: 1.0,
+        });
     }
 
     /// The take an event is about.

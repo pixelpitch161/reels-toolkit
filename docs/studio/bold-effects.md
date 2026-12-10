@@ -67,7 +67,7 @@ All in `bf-picture/src/bold/shared.rs`, automatic when bold:
 | S11 | A level-up: gold ring and up-arrow on the ball. |
 | S12 | Slow (the ball's `st.slow`) is marked by itself. Stun, Pin, Silence and Sour are reported by the look that causes them, through `Look::bold_status` (who, kind, share of time left); the ring draws the marks. |
 | N4 | The special-move names on side ribbons. |
-| Hits | The hit effects (`bf_picture::bold::hits`, picks D1 D2 D8 D9 I2 B2 A1 K2 of 2026-12-05): every hit's damage pops off the ball that was hit, fast hits by one fighter add up into one number with `N HITS`, a hit of 3 times the hitter's median and 4 HP or more shows CRIT!, and the finishing hit's number slams in big and red while the loser's HP bar breaks up. A thin HP ring round each ball loses a torn piece on each hit, the hit ball flashes white (at most once a tenth of a second), a heavy hit sets off camera flashes in the crowd and cracks the bar, and the hit side of the HUD jolts. All of it reads the `hit` events, so a look needs nothing; a hit `bold_hit_size` silences also gets no flash or jolt (it still shows its number). Round 3 (picks HF1 HF2 HF3 HC2 HN2 HN3 HR1 HA1 HA2 HK1 HK2 HX1 HX2 of 2026-12-09) put all of it on the one scale above, gave the numbers an edge in the hitter's colour, named rope slams, dodges and blocks, made the ring bolder, and added the K.O. combo number, the ring burst, the rope shake and the crowd's K.O. storm. `picture.hit_fx = false` in a fight file turns all of it off for that fight. |
+| Hits | The hit effects (`bf_picture::bold::hits`, picks D1 D2 D8 D9 I2 B2 A1 K2 of 2026-12-05): every hit's damage pops off the ball that was hit, fast hits by one fighter add up into one number with `N HITS`, a hit of 3 times the hitter's median and 4 HP or more shows CRIT!, and the finishing hit's number slams in big and red while the loser's HP bar breaks up. A thin HP ring round each ball loses a torn piece on each hit, the hit ball flashes white (at most once a tenth of a second), a heavy hit sets off camera flashes in the crowd and cracks the bar, and the hit side of the HUD jolts. All of it reads the `hit` events, so a look needs nothing; a hit `bold_hit_size` silences also gets no flash or jolt (it still shows its number). Round 3 (picks HF1 HF2 HF3 HC2 HN2 HN3 HR1 HA1 HA2 HK1 HK2 HX1 HX2 of 2026-12-09) put all of it on the one scale above, gave the numbers an edge in the hitter's colour, named rope slams, dodges and blocks, made the ring bolder, and added the K.O. combo number, the ring burst, the rope shake and the crowd's K.O. storm. Easier-to-follow fights (picks WW1 WH3 WH4 WC3 WC4 of 2026-12-10): the lost part of the HP ring keeps the fighter's colour, darkened, with a thin pale outer line; each number stands fully on its own side of the ball that was hit and steps outward past the other fighter's numbers; a newer number on the same fighter fades an older plain or combo number in 0.1 s (CRIT! and K.O. keep their time); and until the K.O. the other fighter's effects drawn over the ring pass behind a ball. `picture.number_size` (0.5 to 1.5, Settings' "Damage numbers") scales every number and hit count but the K.O. number. `picture.hit_fx = false` in a fight file turns all of it off for that fight. |
 | VS card | The bold VS card (`bf_picture::title::bold`, picks C1 X1 X3 X5 X6 of 2026-12-03): see below. |
 
 ### The bold VS card
@@ -98,12 +98,17 @@ fight file without the key is drawn and sounds exactly as before, frame for fram
 
 - **On the card:** with `"together"` both names slam in on beat 1, one block per fighter (team, wins and
   losses) slides in on beat 2, and VS lands on beat 3 (the sound follows, `bf-sound/src/score.rs`). A
-  requester's comment sits in a bubble between the names; VS lands on top of it and it stays (Aedan, 2026-12-09).
+  requester's comment sits in a bubble between the names, wrapped onto up to three lines (120 letters at
+  most); VS lands on top of it and it stays (Aedan, 2026-12-09).
 - **In the countdown:** with `"question"`, WHO WINS? and the two answers (the teams, or the names when both
   are in one section) stand above the ring, and a credit line changes on each count: who asked, who they
   picked or the second handle, how many more asked.
-- **In the fight:** one of the front row holds the requester's handle up on a sign, both arms raised. It is drawn
-  with the crowd (`ring/arena.rs`, after the last person), so it takes the arena's light, lens and grade, and after the K.O. a plate under the
+- **In the fight:** every requester gets a sign in the crowd with their whole handle (31 letters at most), held
+  up by one of the three rows over the ring's top ropes, both arms raised: the first over the upper right ropes,
+  the second over the upper left, the third behind the top corner, any more on the nearest free seat
+  (`PictureCtx::opening_signs`: each board inside the safe area, over the ropes and clear of the others). They are
+  drawn with the crowd (`ring/arena.rs`, after the last person), so they take the arena's light, lens and grade;
+  the HUD's banners pass over them like any scenery. After the K.O. a plate under the
   winner's name says CALLED IT or NOT TODAY when they picked a winner. The end caption asks for the next
   match-up in the comments.
 - The fight file carries all of it: `opening = ["together", "question"]`, `requested_by`, `request_comment`,
@@ -111,11 +116,21 @@ fight file without the key is drawn and sounds exactly as before, frame for fram
   only draws what the file says (`bf-picture/src/bold/opening.rs`, `OpeningFx`); it never looks anything up.
 - The app writes it (`bf-app/src/engine/convert.rs`): a fight started in the app has the opening, with what
   the Match-up screen's "Request" row holds. A fight opened from its own file keeps its opening or its lack
-  of one, unless a requester is typed for it. When a card is drawn or a video starts, `apply_intro` lays
+  of one, unless a requester is typed for it. When a card is drawn, a seed's take is made or a video starts,
+  `dress_card` (`apply_intro`, then REMATCH) lays
   Settings' "Intro card" switches, each fighter's section as its team, and its record over the fights
-  ticked as uploaded (this fight not counted) over it. A series episode never gets one.
+  ticked as uploaded (this fight not counted) over it. A take already made is made again when the request,
+  the switches or the records change, once a step opens or the player is used. A series episode never gets one.
 - Lettering is the pixel font plus `@` and `_`; handles and comments are cleaned and cut to what fits
   (`clean`, `fit`), so nothing a viewer typed can leave the safe area or fail a render.
+
+## No whole-picture flashes
+
+A fighter's flash lights the ring, not the screen (WC3, 2026-12-10): a charge, a burst or a blast is a local light
+round the ball or the move (`px::disc` in the move's colour fading over about a tenth of a second, a white core,
+`fr.glow`), never a fill or a wash over the whole frame. A fight has a hit every tenth of a second at its busiest,
+and a screen that goes white hides who hits whom. The crowd's camera flashes and the K.O.'s own effects are the
+ring's, not a fighter's, and stay as they are.
 
 ## The toolkit for a fighter's own moves (`bf_picture::bold`)
 

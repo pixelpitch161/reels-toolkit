@@ -381,6 +381,10 @@ pub enum Action {
     },
     SwapSides,
     SetTheme(String),
+    /// The Match-up screen's "Arena" row: a `picture.venue` word (any other word changes nothing).
+    SetVenue(String),
+    /// The Main Event's mood: a `picture.venue_mood` word (any other word changes nothing).
+    SetVenueMood(String),
     SetBars(u32),
     SetHandicap {
         side: usize,
@@ -460,6 +464,8 @@ pub enum Action {
     SetRematchText(bool),
     /// Settings' "Intro card" switches, for the next video that starts.
     SetIntroCard(crate::model::IntroCard),
+    /// Settings' "Damage numbers", in percent (50 to 150, steps of 5), for the next video that starts and the preview.
+    SetNumberSize(u32),
     /// Settings' "Stop the search at": saved, and the engine told for the next search.
     SetSearchStop(SearchStop),
     /// A request for the upkeep seam ("Look again", "Build version {v}", "Restart now", "Remove the app", ...),
@@ -557,6 +563,9 @@ pub struct AppState {
     music: Option<MusicKey>,
     /// The take whose answers are wanted; any other take's are late.
     wanted: Option<TakeId>,
+    /// The take's card is out of date (the request, the intro switches or a rematch changed since it was asked
+    /// for): it is asked for again when a step is opened or the player is used, not on every key typed.
+    retake: bool,
     /// The last take number given out.
     last_take: TakeId,
     /// The current pair's VS title card, shown while there is no take.
@@ -660,6 +669,7 @@ impl AppState {
             fed: None,
             music: None,
             wanted: None,
+            retake: false,
             last_take: 0,
             title_card: None,
             measuring: false,
@@ -684,6 +694,20 @@ impl AppState {
             Action::PickFighter { side, name } => self.pick_fighter(side, &name),
             Action::SwapSides => self.swap_sides(),
             Action::SetTheme(name) => self.set_theme(&name),
+            // the arena: the take's video is drawn in it, so a chosen seed's take is made again once a step opens or
+            // the player is used, as for the card
+            Action::SetVenue(word) => {
+                if bf_core::fightfile::VENUES.contains(&word.as_str()) && word != self.vm.draft.venue {
+                    self.vm.draft.venue = word;
+                    self.retake |= self.wanted.is_some();
+                }
+            }
+            Action::SetVenueMood(word) => {
+                if bf_core::fightfile::VENUE_MOODS.contains(&word.as_str()) && word != self.vm.draft.venue_mood {
+                    self.vm.draft.venue_mood = word;
+                    self.retake |= self.wanted.is_some();
+                }
+            }
             Action::SetBars(bars) => self.set_bars(bars),
             Action::SetHandicap { side, value, released } => self.set_handicap(side, value, released, &mut fx),
             Action::ResetHandicap => self.reset_handicap(&mut fx),
@@ -741,7 +765,10 @@ impl AppState {
             Action::SetRequestCount(count) => self.vm.draft.request.count = count.filter(|n| *n > 0),
             Action::SetCaptionTab(platform) => self.vm.caption_tab = platform,
             Action::SetCaption { platform, text } => self.set_caption(platform, text),
-            Action::Transport(a) => fx.push(Effect::Player(PlayerCmd::Transport(a))),
+            Action::Transport(a) => {
+                self.retake_if_stale(&mut fx);
+                fx.push(Effect::Player(PlayerCmd::Transport(a)));
+            }
             // The output folder, the queue, the library and the settings (`queue_run.rs`).
             a @ Action::ChangeFolder => self.queue_action(a, &mut fx),
             a @ Action::CreateFolder => self.queue_action(a, &mut fx),
@@ -756,7 +783,7 @@ impl AppState {
             a @ (Action::SetEncode(_) | Action::SetFrameRate(_) | Action::SetRematchText(_)) => {
                 self.queue_action(a, &mut fx)
             }
-            a @ Action::SetIntroCard(_) => self.queue_action(a, &mut fx),
+            a @ (Action::SetIntroCard(_) | Action::SetNumberSize(_)) => self.queue_action(a, &mut fx),
             a @ Action::SetSearchStop(_) => self.queue_action(a, &mut fx),
             // Updates, the guide and removal (`upkeep.rs`).
             Action::Upkeep(r) => self.upkeep_request(r),
@@ -811,6 +838,7 @@ impl AppState {
         match view {
             View::Step(step) => {
                 self.vm.step = step;
+                self.retake_if_stale(fx);
                 match step {
                     Step::Balance => self.open_balance(fx),
                     Step::Seeds if self.vm.shortlist.state == SearchState::Idle => self.start_search(fx),
@@ -908,6 +936,8 @@ fn empty_draft() -> Draft {
         backing_hits: None,
         tuning: Vec::new(),
         pinned: None,
+        venue: crate::model::draft::new_venue(),
+        venue_mood: crate::model::draft::new_venue_mood(),
         base: None,
     }
 }

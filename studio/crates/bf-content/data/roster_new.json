@@ -794,6 +794,38 @@
    "pp": "ENGLISH HORN",
    "register": [52, 77],
    "idiom": "nasal"
+  },
+  {
+   "name": "SUB-CONTRABASS SAX",
+   "color": [34, 32, 40],
+   "dark": [14, 13, 18],
+   "corner": "blue",
+   "view": [0, 20, 0],
+   "weapon": {"kind": "hertz", "style": "hertz", "name": "26 HERTZ"},
+   "abilities": {
+    "unlock1": {"name": "13 METRES", "kind": "far", "every_bars": 5},
+    "unlock2": {"name": "WORLD RECORD", "kind": "record", "every_bars": 6},
+    "low": {"name": "164 YEARS", "kind": "years"}
+   },
+   "pp": "SUB-CONTRABASS SAX",
+   "register": [20, 46],
+   "idiom": "floor"
+  },
+  {
+   "name": "SOPRILLO SAX",
+   "color": [255, 255, 0],
+   "dark": [128, 116, 0],
+   "corner": "blue",
+   "view": [0, 18, 0],
+   "weapon": {"kind": "rings", "style": "rings", "name": "RUN RINGS"},
+   "abilities": {
+    "unlock1": {"name": "YOUR OWN SIZE", "kind": "shrink", "every_bars": 5},
+    "unlock2": {"name": "SMALL WORLD", "kind": "world", "every_bars": 6},
+    "low": {"name": "33 CENTIMETRES", "kind": "tiny"}
+   },
+   "pp": "SOPRILLO SAX",
+   "register": [68, 94],
+   "idiom": "whistle"
   }
  ]
 }

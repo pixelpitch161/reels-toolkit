@@ -165,6 +165,8 @@ fn paste_ghost(arr: &mut Img<f32>, spr: &Img<u8>, tint: V3, alpha: f64, cx: f64,
 /// SOUSAPHONE's look: `Look` of `kit/fighters/sousaphone.py`.
 #[derive(Debug)]
 pub struct SousaphoneLook {
+    /// The model with the colour design it wears painted on ([`Look::wear`]); `None`: its own model.
+    painted: Option<Mesh>,
     /// Its side.
     k: usize,
     /// `T.T_FIGHT`.
@@ -204,6 +206,7 @@ impl SousaphoneLook {
     /// view), and it has no sets.
     pub fn new() -> SousaphoneLook {
         SousaphoneLook {
+            painted: None,
             k: 0,
             t_fight: 0.0,
             beat: 0.5,
@@ -235,6 +238,11 @@ impl SousaphoneLook {
         (yc, roll)
     }
 
+    /// The model its sprites are drawn from: the painted one of the colour design it wears, else its own.
+    fn model(&self) -> &Mesh {
+        self.painted.as_ref().unwrap_or_else(|| mesh())
+    }
+
     /// `ghost_sprite(r)`: its model at the card's view, `max(6, int(r))` pixels, kept by radius.
     fn ghost_sprite(&self, r: f64) -> Arc<Img<u8>> {
         let r = (r as i64).max(6) as u32;
@@ -243,7 +251,7 @@ impl SousaphoneLook {
         Arc::clone(
             cache
                 .entry(r)
-                .or_insert_with(|| Arc::new(padded_sprite(mesh(), r, yc, roll, PAD))),
+                .or_insert_with(|| Arc::new(padded_sprite(self.model(), r, yc, roll, PAD))),
         )
     }
 
@@ -353,13 +361,17 @@ impl Look for SousaphoneLook {
         self.fl_w = cfg.unlock1.get("width").unwrap_or(0.5);
     }
 
+    fn wear(&mut self, _design: u32, painted: Option<&Mesh>) {
+        self.painted = painted.cloned();
+    }
+
     fn sprite(&self, r: u32, yaw: f64, roll: f64) -> Option<Img<u8>> {
-        Some(padded_sprite(mesh(), r, yaw, roll, PAD))
+        Some(padded_sprite(self.model(), r, yaw, roll, PAD))
     }
 
     fn title_closeup(&self, r: u32) -> Option<Img<u8>> {
         let (yc, roll) = self.yaw_roll();
-        Some(padded_sprite(mesh(), r, yc, roll, PAD))
+        Some(padded_sprite(self.model(), r, yc, roll, PAD))
     }
 
     // ------------------------------------------------------------ state

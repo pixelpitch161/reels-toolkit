@@ -226,7 +226,56 @@ const KO_STORM_N: u64 = 190;
 pub const TAG_GAP: f64 = 1.5;
 const ICE: V3 = [200.0, 232.0, 255.0];
 const DARK_RED: V3 = [122.0, 10.0, 6.0];
-const WELL: V3 = [40.0, 30.0, 52.0];
+/// WH3: the gap between a hit ball's centre and the near edge of its number.
+const SIDE_GAP: f64 = 18.0;
+/// WH4: how long an older number takes to fade once a newer one starts on the same fighter.
+const GIVE_WAY_S: f64 = 3.0 * F;
+
+/// WH4: when the first number after `nums[j]` on the same fighter started, if one has by `now`.
+pub fn newer_on(nums: &[Num], j: usize, now: f64) -> Option<f64> {
+    let n = &nums[j];
+    nums[j + 1..]
+        .iter()
+        .take_while(|m| m.t0() <= now + 1e-9)
+        .find(|m| m.vic == n.vic && m.t0() > n.t0())
+        .map(Num::t0)
+}
+
+/// WH3: a number's centre `cx`, moved sideways toward `side` (+1 right, -1 left) past each of the other fighter's
+/// numbers (`theirs`, boxes left, top, right, bottom) that its box (`bw` wide, from `top`, `bh` high) would cover.
+pub fn step_aside(mut cx: f64, side: f64, (bw, top, bh): (f64, f64, f64), theirs: &[(f64, f64, f64, f64)]) -> f64 {
+    for _ in 0..4 {
+        let bx = (cx - bw / 2.0, top, cx + bw / 2.0, top + bh);
+        let Some(b) = theirs.iter().find(|b| overlaps(bx, **b)) else {
+            break;
+        };
+        cx = if side > 0.0 {
+            b.2 + 3.0 + bw / 2.0
+        } else {
+            b.0 - 3.0 - bw / 2.0
+        };
+    }
+    cx
+}
+
+/// The number size slider: a line's font size `sc` (pixels to a font pixel) times `k`, in whole font pixels and
+/// never below the smallest text (1).
+pub fn sized(sc: u32, k: f64) -> u32 {
+    if (k - 1.0).abs() < 1e-9 {
+        return sc;
+    }
+    ((f64::from(sc) * k).round() as u32).max(1)
+}
+
+/// WW1: how much of a fighter's colour the lost part of its HP ring keeps.
+pub const LOST_KEEP: f64 = 0.42;
+/// WW1: the dark the lost part of the ring is mixed toward (the old well's colour, by its share).
+const LOST_TINT: V3 = [18.0, 14.0, 24.0];
+
+/// WW1: the colour of the lost part of a fighter's HP ring: a dim shade of its own colour, never black.
+pub fn lost_colour(col: V3) -> V3 {
+    [0, 1, 2].map(|i| col[i] * LOST_KEEP + LOST_TINT[i])
+}
 
 /// One hit as the numbers see it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -785,7 +834,10 @@ impl PictureCtx {
             let ended = hx.ko.is_some() && t >= self.t_ko;
             if !(ended && k == self.lose) {
                 px::ring(img, d.s, r, w + 2.0, INK, 0.85);
-                px::ring(img, d.s, r, w, WELL, 1.0);
+                // WW1: what is lost stays the fighter's colour, dimmed, with a thin pale line round it, so the
+                // ring never goes dark
+                px::ring(img, d.s, r, w, lost_colour(self.col[k]), 1.0);
+                px::ring(img, d.s, r + w / 2.0 + 1.4, 1.2, pale(self.col[k]), 0.9);
                 // HR1: what was just lost stays on the ring for a moment: white, then red, then it drains
                 let lag = (self.hp_at(k, (t - 0.45).max(g.t_fight)) / 100.0).clamp(0.0, 1.0);
                 let age = hx
@@ -872,6 +924,8 @@ impl PictureCtx {
         let tc = self.fx_clock(t);
         let banners = self.banner_boxes(t);
         let mut placed: Vec<(f64, f64, f64, f64)> = Vec::new();
+        // WH3: whose numbers each placed box holds
+        let mut placed_vic: Vec<usize> = Vec::new();
         let scale = &self.bold_fx.scale;
         // HF2: a number's size by this fight's own numbers and by its biggest blow
         let size_of = |n: &Num, sum: f64, now: f64| -> HitSize {
@@ -905,7 +959,7 @@ impl PictureCtx {
         // HK1: the run that the K.O. number counts in makes way for it
         let ko_num = hx.nums.iter().find(|n| n.kind == NumKind::Ko && n.more > 0);
         let i0 = hx.nums.partition_point(|n| n.t0() < tc - 3.0);
-        for n in &hx.nums[i0..] {
+        for (j, n) in hx.nums.iter().enumerate().skip(i0) {
             // the K.O. blow runs on the real clock: it slams in while the picture is frozen
             let now = if n.kind == NumKind::Ko { t } else { tc };
             if n.t0() > now {
@@ -1055,15 +1109,40 @@ impl PictureCtx {
                     f.0 += 1;
                 }
             }
-            let a = tail_fade(u, life, if n.kind == NumKind::Ko { 8.0 * F } else { 6.0 * F });
+            let mut a = tail_fade(u, life, if n.kind == NumKind::Ko { 8.0 * F } else { 6.0 * F });
+            // WH4: a newer number on the same fighter sends a plain number or a combo away at once (a CRIT! and the
+            // K.O. keep their time)
+            if matches!(n.kind, NumKind::Plain | NumKind::Run)
+                && let Some(t_new) = newer_on(&hx.nums, j, now)
+            {
+                a *= (1.0 - (now - t_new) / GIVE_WAY_S).clamp(0.0, 1.0);
+            }
+            // WH4 at the end: once the K.O. number is up, every other number gives way to it the same way
+            if n.kind != NumKind::Ko
+                && let Some(t_ko) = hx.nums.iter().find(|m| m.kind == NumKind::Ko).map(Num::t0)
+                && now > t_ko
+            {
+                a *= (1.0 - (now - t_ko) / GIVE_WAY_S).clamp(0.0, 1.0);
+            }
             if a <= 0.0 {
                 continue;
+            }
+            // the number size slider (`picture.number_size`): every line but the K.O. blow's, in whole font pixels
+            if n.kind != NumKind::Ko {
+                for l in &mut lines {
+                    l.1 = sized(l.1, self.number_size);
+                }
             }
             // the block of lines: beside the ball that was hit, away from the hitter, above it
             let sizes: Vec<(f64, f64)> = lines.iter().map(|l| text_size(&l.0, l.1)).collect();
             let bw = sizes.iter().map(|s| s.0).fold(0.0, f64::max);
             let bh: f64 = sizes.iter().map(|s| s.1 + 2.0).sum::<f64>() - 2.0;
-            let off = if n.kind == NumKind::Ko { 0.0 } else { 22.0 };
+            // WH3: a number stands fully out on its own side of the ball that was hit, away from the hitter
+            let off = if n.kind == NumKind::Ko {
+                0.0
+            } else {
+                SIDE_GAP + bw / 2.0
+            };
             let mut cx = v.0 + side * off;
             let mut top = v.1 - 20.0 - bh - rise;
             if n.kind == NumKind::Ko {
@@ -1072,6 +1151,16 @@ impl PictureCtx {
             // inside the safe zone, above the HUD, clear of the banners and of the numbers already placed
             let (lo, hi) = (f64::from(SAFE.0) + 2.0 + bw / 2.0, f64::from(SAFE.2) - 2.0 - bw / 2.0);
             cx = cx.clamp(lo, hi.max(lo));
+            // WH3: a number of the other fighter's in the way moves this one sideways, outward, never on top of it
+            if n.kind != NumKind::Ko {
+                let theirs: Vec<(f64, f64, f64, f64)> = placed
+                    .iter()
+                    .zip(&placed_vic)
+                    .filter(|(_, v)| **v != n.vic)
+                    .map(|(b, _)| *b)
+                    .collect();
+                cx = step_aside(cx, side, (bw, top, bh), &theirs).clamp(lo, hi.max(lo));
+            }
             for _ in 0..4 {
                 let bx = (cx - bw / 2.0, top, cx + bw / 2.0, top + bh);
                 if let Some(b) = banners.iter().chain(placed.iter()).find(|b| overlaps(bx, **b)) {
@@ -1087,6 +1176,7 @@ impl PictureCtx {
             }
             top = top.clamp(f64::from(SAFE.1) + 2.0, HUD_TOP - bh - 2.0);
             placed.push((cx - bw / 2.0, top, cx + bw / 2.0, top + bh));
+            placed_vic.push(n.vic);
             // K2 and D9: a burst behind the first moments
             if let NumKind::Crit(_) = n.kind
                 && u < 8.0 * F
@@ -1345,6 +1435,77 @@ mod tests {
         assert_eq!(s.size_at(0, 0.0), Tap);
         // an empty fight has no sizes
         assert_eq!(Scale::of(Vec::new()).size_at(0, 1.0), Tap);
+    }
+
+    #[test]
+    fn the_two_fighters_numbers_stand_apart_when_the_balls_touch() {
+        // balls touching at x 170 (hit, its hitter on the right) and x 190 (hit, its hitter on the left)
+        let (bw, bh) = (40.0, 20.0);
+        let left = 170.0 - (SIDE_GAP + bw / 2.0);
+        let right = 190.0 + (SIDE_GAP + bw / 2.0);
+        // each number stands fully on its own side of its own ball
+        assert!(left + bw / 2.0 <= 170.0 - SIDE_GAP + 1e-9 && right - bw / 2.0 >= 190.0 + SIDE_GAP - 1e-9);
+        assert!(left + bw / 2.0 < right - bw / 2.0);
+        // a number pushed in on top of the other fighter's steps aside, outward, and clears it
+        let theirs = [(150.0, 100.0, 190.0, 120.0)];
+        let cx = step_aside(175.0, 1.0, (bw, 104.0, bh), &theirs);
+        assert!(cx - bw / 2.0 >= 190.0, "{cx}");
+        let cx = step_aside(165.0, -1.0, (bw, 104.0, bh), &theirs);
+        assert!(cx + bw / 2.0 <= 150.0, "{cx}");
+        // one clear of it stays where it is
+        assert_eq!(step_aside(240.0, 1.0, (bw, 104.0, bh), &theirs), 240.0);
+    }
+
+    #[test]
+    fn a_newer_number_on_the_same_fighter_sends_the_older_one_away() {
+        // fighter 1 is hit by a run at 10.0, then by a plain hit at 10.5; fighter 0 is hit at 10.2
+        let mut hits: Vec<Hit> = (0..3).map(|i| h(10.0 + 0.1 * f64::from(i), 0, 1.0)).collect();
+        hits.push(h(10.21, 1, 1.0));
+        hits.push(h(10.9, 0, 1.0));
+        let nums = numbers(&hits, None);
+        let run = nums
+            .iter()
+            .position(|n| n.kind == NumKind::Run && n.vic == 1)
+            .expect("a run");
+        assert_eq!(
+            newer_on(&nums, run, 10.8),
+            None,
+            "the other fighter's number does not send it away"
+        );
+        assert_eq!(newer_on(&nums, run, 10.95), Some(10.9));
+    }
+
+    #[test]
+    fn the_size_slider_keeps_whole_font_pixels_and_the_smallest_text() {
+        assert_eq!(sized(3, 1.0), 3);
+        assert_eq!(sized(3, 0.5), 2);
+        assert_eq!(sized(1, 0.5), 1);
+        assert_eq!(sized(4, 1.5), 6);
+        assert_eq!(sized(2, 0.75), 2);
+    }
+
+    #[test]
+    fn the_lost_part_of_the_ring_keeps_some_colour_and_is_never_black() {
+        for col in [
+            [0.0, 0.0, 0.0],
+            [255.0, 255.0, 255.0],
+            [200.0, 30.0, 40.0],
+            [20.0, 40.0, 220.0],
+        ] {
+            let l = lost_colour(col);
+            assert!((0..3).all(|i| l[i] >= LOST_TINT[i] - 1e-9), "{l:?}");
+            // and it is darker than the fighter's own colour, so the ring still reads as lost
+            assert!(
+                l.iter().sum::<f64>()
+                    <= col
+                        .iter()
+                        .sum::<f64>()
+                        .max(LOST_TINT.iter().sum::<f64>() / (1.0 - LOST_KEEP))
+            );
+        }
+        // a bright red stays red: its red still leads by far
+        let r = lost_colour([220.0, 40.0, 40.0]);
+        assert!(r[0] > 2.0 * r[1] && r[0] > 2.0 * r[2], "{r:?}");
     }
 
     #[test]

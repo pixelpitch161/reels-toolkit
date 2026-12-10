@@ -46,10 +46,12 @@ const NO_SMEAR: (&str, &str) = (
 /// Every reed sheet.
 pub(super) static SHEETS: &[&Idiom] = &[
     &SOPRANO_SAX,
+    &SOPRILLO_SAX,
     &ALTO_SAX,
     &TENOR_SAX,
     &BARI_SAX,
     &BASS_SAX,
+    &SUB_CONTRABASS_SAX,
     &CLARINET,
     &BASS_CLARINET,
     &CONTRABASS_CLARINET,
@@ -102,6 +104,54 @@ static SOPRANO_SAX: Idiom = Idiom {
         moves: &[("KICK THE HIVE", 0.45), ("BUZZ OFF", 0.9), ("QUEEN", 1.2)],
         sounds: &[],
         beats: &[],
+    },
+    aside: &[SUNG, KEY_CLICK, AIR_TONE, ALTISSIMO],
+};
+
+/// The smallest horn there is: everything on it is quick and light, it takes little air (a breath every three
+/// bars), its runs are the fastest in the band, and bends are small because there is no tube to bend.
+static SOPRILLO_SAX: Idiom = Idiom {
+    name: "SOPRILLO SAX",
+    tune: (72, 87),
+    top: 92,
+    centre: 79,
+    backing: Backing::Held,
+    back: (68, 80),
+    fastest: 0.07,
+    breath: Some(3.0),
+    light: &[
+        on(Way::Slur, Joined),
+        on(Way::Swell, LongBacking),
+        on(Way::Tongue(SoftTongue), Fits::Backing),
+        only(Way::Tongue(Breath), LongBacking),
+        on(Way::Stop, Short),
+        only(Way::Tech(Subtone), Fits::Backing),
+    ],
+    middle: &[
+        on(Way::Scoop(-90.0), Peak),
+        on(Way::Fall(-250.0), PhraseEnd),
+        on(Way::Doit(180.0), PhraseEnd),
+        on(Way::Glide, Joined),
+        on(Way::Vibrato(12.0), LongTune),
+        on(Way::Tongue(BackTongue), Run),
+    ],
+    heavy: &[
+        on(Way::Tech(Flutter), LongTune),
+        on(Way::Tech(Shake), Peak),
+        on(Way::Scoop(-80.0), PhraseStart),
+        on(Way::Tech(Growl), LongTune),
+        on(Way::Bend(-40.0), LongTune),
+        on(Way::Tech(Slap), Short),
+        on(Way::Sforzando, LongBacking),
+    ],
+    heavy_hit: &[Way::Tech(Flutter), Way::Scoop(-120.0), Way::Fall(-300.0)],
+    restrike: 0.7,
+    reads: Reads {
+        plain_hits: &["jab", "ring", "spring"],
+        lights: &["fx_lap", "fx_blink"],
+        moves: &[("YOUR OWN SIZE", 0.5), ("SMALL WORLD", 0.5), ("33 CENTIMETRES", 0.3)],
+        sounds: &[],
+        beats: &[("tiny", 8.0)],
     },
     aside: &[SUNG, KEY_CLICK, AIR_TONE, ALTISSIMO],
 };
@@ -293,6 +343,54 @@ static BASS_SAX: Idiom = Idiom {
         moves: &[("FLIPPERS", 0.3), ("MULTIBALL", 0.3), ("TILT", 0.0)],
         sounds: &[("tilt_start", 2.1)],
         beats: &[],
+    },
+    aside: &[SUNG, KEY_CLICK, AIR_TONE, ALTISSIMO],
+};
+
+/// The lowest horn there is: everything takes a great deal of air and a moment to speak, so it plays few, long notes
+/// (a breath every bar) and its runs are slow.
+static SUB_CONTRABASS_SAX: Idiom = Idiom {
+    name: "SUB-CONTRABASS SAX",
+    tune: (24, 41),
+    top: 46,
+    centre: 32,
+    backing: Backing::BassLine,
+    back: (20, 32),
+    fastest: 0.18,
+    breath: Some(1.0),
+    light: &[
+        on(Way::Slur, Joined),
+        on(Way::Swell, LongBacking),
+        on(Way::Tongue(SoftTongue), Fits::Backing),
+        only(Way::Tongue(Breath), LongBacking),
+        on(Way::Stop, Short),
+        only(Way::Tech(Subtone), Fits::Backing),
+    ],
+    middle: &[
+        on(Way::Scoop(-120.0), Peak),
+        on(Way::Fall(-300.0), PhraseEnd),
+        on(Way::Doit(150.0), PhraseEnd),
+        on(Way::Glide, Joined),
+        on(Way::Vibrato(12.0), LongTune),
+        on(Way::Tongue(BackTongue), Run),
+        on(Way::Tech(Slap), Short),
+    ],
+    heavy: &[
+        on(Way::Tech(Growl), LongTune),
+        on(Way::Tech(Flutter), LongTune),
+        on(Way::Scoop(-100.0), PhraseStart),
+        on(Way::Tech(Shake), Peak),
+        on(Way::Bend(-60.0), LongTune),
+        on(Way::Sforzando, LongBacking),
+    ],
+    heavy_hit: &[Way::Tech(Growl), Way::Fall(-400.0)],
+    restrike: 0.7,
+    reads: Reads {
+        plain_hits: &["front", "timber", "stomp", "hum"],
+        lights: &["fx_aim", "fx_timber"],
+        moves: &[("13 METRES", 0.0), ("WORLD RECORD", 0.5), ("164 YEARS", 0.0)],
+        sounds: &[("built", 1.2)],
+        beats: &[("far", 6.0), ("years", 6.0)],
     },
     aside: &[SUNG, KEY_CLICK, AIR_TONE, ALTISSIMO],
 };

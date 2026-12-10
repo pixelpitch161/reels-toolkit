@@ -134,7 +134,7 @@ impl std::error::Error for Halt {}
 /// does that; it would be a fault in a weapon kind, and the video would show the fighter leaving the screen).
 pub fn fight(setup: &Setup, sheet: &BeatSheet) -> Result<Candidate, SimError> {
     let (rec, watch) = bf_sim::run_watched(setup, false)?;
-    let lows = [setup.fighters[0].low.name.as_str(), setup.fighters[1].low.name.as_str()];
+    let lows = setup.lows();
     let story = story_at(&rec, setup.rules.t_fight, sheet, lows);
     let mut verdict = score(&story, sheet);
     if watch.outside > OUTSIDE_FOR {

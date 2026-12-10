@@ -148,6 +148,15 @@ pub(crate) fn build(draft: &Draft) -> Result<FightFile, Unusable> {
     if ff.series_tag.is_none() {
         ff.picture.effects = bf_core::fightfile::EFFECTS[1].to_string();
     }
+    // The colour designs (2026-12-09): in every fight made in the Studio each fighter wears its newest colour design
+    // (none for a fighter without one), written down in the file. A series episode keeps the look it was posted with.
+    if ff.series_tag.is_none() {
+        ff.picture.designs = [left, right].map(bf_content::latest_design);
+    }
+    // The arena (2026-12-09): the draft's, which is the Main Event for a new fight and the file's own for one opened
+    // from its file. It only changes the picture.
+    ff.picture.venue = draft.venue.clone();
+    ff.picture.venue_mood = draft.venue_mood.clone();
     let written = written_parts(&ff, &draft.fighters);
     ff.fighters = vec![left.to_string(), right.to_string()];
     ff.handicap = draft.handicap.to_vec();
@@ -250,6 +259,33 @@ pub fn apply_intro(ff: &mut FightFile, plan: &IntroPlan) {
         o.teams = teams;
         o.records = plan.records;
     }
+}
+
+/// Dresses the card of `ff` as a video of it is made: `intro` laid over its opening (when it has one, and
+/// `intro` is given), then REMATCH in place of VS when `rematch`, the file has no middle word of its own and the word
+/// fits. Whether anything changed.
+pub fn dress_card(ff: &mut FightFile, intro: Option<&IntroPlan>, rematch: bool) -> bool {
+    let mut changed = false;
+    if let Some(plan) = intro
+        && ff.picture.opening.is_some()
+    {
+        apply_intro(ff, plan);
+        changed = true;
+    }
+    if rematch && ff.picture.middle.is_none() {
+        let mut re = ff.clone();
+        re.picture.middle = Some((
+            crate::state::queue_run::REMATCH.to_string(),
+            bf_core::fightfile::Middle::Divider,
+        ));
+        if let [a, b] = re.fighters.as_slice()
+            && bf_picture::title::layout::Layout::new(a, b, &re.picture).is_ok()
+        {
+            *ff = re;
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// [`apply_intro`] on a copy.
@@ -362,6 +398,8 @@ pub fn draft_of(ff: &FightFile, toml: &str) -> Draft {
             })
             .collect(),
         pinned: None,
+        venue: ff.picture.venue.clone(),
+        venue_mood: ff.picture.venue_mood.clone(),
         base: Some(toml.to_string()),
         fighters,
     }
@@ -620,13 +658,13 @@ mod tests {
 
     #[test]
     fn a_new_fight_is_a_rework_fight_and_an_opened_one_keeps_its_rules() {
-        // started in the app: the rework's ground rules, each fighter in its newest form
+        // started in the app: the rework's ground rules, each fighter in its newest form (the Flute's second)
         let d = starting_draft();
         let new = fight_file(&d).expect("a fight file");
         assert_eq!(new.pair_rules.get("rework"), Some(&Value::Int(1)));
         assert_eq!(
             new.pair_rules.get("forms"),
-            Some(&Value::List(vec![Value::Int(1), Value::Int(1)]))
+            Some(&Value::List(vec![Value::Int(2), Value::Int(1)]))
         );
         assert_eq!(new.pair_rules.get("swat_cobras"), Some(&Value::Bool(true)));
         assert_eq!(bf_content::validate(&new), Ok(()));
@@ -655,6 +693,40 @@ mod tests {
         d.bass = None;
         let other = fight_file(&d).expect("a new pairing");
         assert_eq!(other.pair_rules.get("rework"), Some(&Value::Int(1)));
+    }
+
+    #[test]
+    fn a_new_fight_is_in_the_main_event_and_an_opened_one_keeps_its_arena() {
+        // started in the app: the Main Event, purple (AC2)
+        let mut d = starting_draft();
+        let new = fight_file(&d).expect("a fight file");
+        assert_eq!(
+            (new.picture.venue.as_str(), new.picture.venue_mood.as_str()),
+            ("main_event", "purple")
+        );
+        assert_eq!(bf_content::validate(&new), Ok(()));
+        // another arena and mood: written to the file, the fight's search key unchanged
+        d.venue = "neon_grid".into();
+        d.venue_mood = "red_hot".into();
+        let neon = fight_file(&d).expect("in the neon grid");
+        assert_eq!(neon.picture.venue, "neon_grid");
+        assert_eq!(neon.picture.venue_mood, "red_hot");
+        assert_eq!(neon.search_key(&[false, false]), new.search_key(&[false, false]));
+        // opened from a file made before the arenas: the original arena, as it was posted
+        let mut old = new.clone();
+        old.picture.venue = "original".into();
+        let toml = old.to_toml();
+        assert!(!toml.contains("venue"));
+        let d = draft_of(&old, &toml);
+        assert_eq!(d.venue, "original");
+        assert_eq!(fight_file(&d).expect("the old fight").picture.venue, "original");
+        // and a swap keeps the arena
+        let mut d = starting_draft();
+        d.venue = "ice_rink".into();
+        d.fighters.swap(0, 1);
+        d.handicap.swap(0, 1);
+        d.bass = d.bass.map(|i| 1 - i);
+        assert_eq!(fight_file(&d).expect("swapped").picture.venue, "ice_rink");
     }
 
     #[test]
@@ -1079,6 +1151,7 @@ mod tests {
                 frame_rate: crate::model::FrameRate::Fps30,
                 rematch_text: true,
                 intro: Default::default(),
+                number_size: 100,
             },
             crate::model::queue::Queue::new(),
             Vec::new(),
@@ -1392,5 +1465,27 @@ mod tests {
         let before = old.to_toml();
         apply_intro(&mut old, &plan);
         assert_eq!(old.to_toml(), before);
+    }
+
+    /// A take's or a render's card: the plan over the opening, then REMATCH when asked and when the file has no
+    /// middle word of its own; nothing asked, nothing changed.
+    #[test]
+    fn the_card_is_dressed_as_the_preview_card_is() {
+        let plain = fight_file(&starting_draft()).expect("a fight file");
+        let plan = IntroPlan {
+            records: Some([[1, 0], [0, 1]]),
+            ..IntroPlan::default()
+        };
+        let mut ff = plain.clone();
+        assert!(dress_card(&mut ff, Some(&plan), true));
+        assert_eq!(ff.picture.opening.as_ref().and_then(|o| o.records), plan.records);
+        assert_eq!(ff.picture.middle.as_ref().map(|(w, _)| w.as_str()), Some("REMATCH"));
+        let mut same = plain.clone();
+        assert!(!dress_card(&mut same, None, false));
+        assert_eq!(same.to_toml(), plain.to_toml());
+        let mut own = plain.clone();
+        own.picture.middle = Some(("AGAIN".to_string(), bf_core::fightfile::Middle::Divider));
+        dress_card(&mut own, None, true);
+        assert_eq!(own.picture.middle.as_ref().map(|(w, _)| w.as_str()), Some("AGAIN"));
     }
 }

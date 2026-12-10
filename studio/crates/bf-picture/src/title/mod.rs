@@ -378,6 +378,9 @@ impl TitleCard {
     ) -> Result<TitleCard, TitleError> {
         let (p0, a0, s0) = build_side(0, &show.names[0], colors[0], darks[0], &looks[0], &layout, builtin[0])?;
         let (p1, a1, s1) = build_side(1, &show.names[1], colors[1], darks[1], &looks[1], &layout, builtin[1])?;
+        // a fighter too dark to read (its look says so with `hud_colour`) has its name, flare and sparks in
+        // that lighter tone; its panel keeps its own colour
+        let colors = [0, 1].map(|k| looks[k].look.hud_colour().unwrap_or(colors[k]));
         Ok(TitleCard {
             grid: show.grid.clone(),
             colors,
