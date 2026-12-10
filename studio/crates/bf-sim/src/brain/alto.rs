@@ -19,6 +19,9 @@ use super::{Want, clamp, unit};
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
 
+#[path = "alto_sp.rs"]
+pub mod sp;
+
 /// Damage, in points of 100 (a fight of 1000 shows ten times these).
 const DMG_SWEEP: f64 = 4.5;
 const DMG_STRIPE: f64 = 1.0;
@@ -89,6 +92,8 @@ pub struct Lab {
     next: f64,
     started: bool,
     cyc: Option<Cycle>,
+    /// The first special's try-out (AN15), when the `lab` rule names it.
+    sky: sp::Sky,
 }
 
 fn fv(x: f64) -> Value {
@@ -161,7 +166,7 @@ pub fn step(f: &mut Fight, k: usize, _dt: f64) -> bool {
         lab.next = t + beat;
     }
     // ---- a new box round them
-    if lab.cyc.is_none() && t >= lab.next && !held {
+    if lab.cyc.is_none() && t >= lab.next && !held && !lab.sky.on {
         let c = [clamp(foe[0], -lim_e, lim_e), clamp(foe[1], -lim_e, lim_e)];
         let mut open: Vec<((usize, f64), f64)> = Vec::new();
         let mut rope_mask = 0_i64;
@@ -313,6 +318,17 @@ pub fn step(f: &mut Fight, k: usize, _dt: f64) -> bool {
             lab.cyc = Some(cy);
         }
     }
+    // ---- the first special
+    let mut sky = std::mem::take(&mut lab.sky);
+    let ran = sky.on;
+    if let Some(q) = sp::step(f, k, &mut sky) {
+        look_at = q;
+        mode = 2;
+    }
+    lab.sky = sky;
+    if ran && !lab.sky.on {
+        lab.next = lab.next.max(t + beat);
+    }
     // ---- where it faces: the light it is playing, else them
     let to = geom::sub(look_at, me);
     if geom::norm(to) > 1e-6 {
@@ -333,6 +349,23 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
     let a = f.rules.a;
     let lim = a - radius(f, k);
     let lab = &f.brain.alto[k];
+    if lab.sky.on && lab.cyc.is_none() {
+        // it drifts slowly round the edge, never in a hurry
+        let th = dmath::atan2(v.me[1], v.me[0]) + 0.6;
+        let r = lim * 1.2;
+        let goal = [
+            clamp(r * dmath::cos(th), -lim + 0.1, lim - 0.1),
+            clamp(r * dmath::sin(th), -lim + 0.1, lim - 0.1),
+        ];
+        let d = geom::sub(goal, v.me);
+        return Some(Want {
+            dir: unit(d),
+            pace: 0.45,
+            turn: 240.0,
+            accel: 6.0,
+            ropes: true,
+        });
+    }
     let Some(cy) = &lab.cyc else {
         return Some(Want {
             accel: 12.0,

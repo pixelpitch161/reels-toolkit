@@ -116,8 +116,8 @@ pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
         // the Piccolo's try-outs show only what they name: its standard attack, and the round-2 special named
         return;
     }
-    if crate::brain::alto::on(fight, k) {
-        // the Alto's try-outs show only their standard attack
+    if crate::brain::alto::on(fight, k) && !crate::brain::alto::sp::takes(fight, k, &ab.kind) {
+        // the Alto's try-outs show only what they name: their standard attack, and the special named
         return;
     }
     if crate::brain::violin::on(fight, k) && !crate::brain::violin2::takes(fight, k, &ab.kind) {
@@ -158,6 +158,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::horn3::fire(fight, k, ab)
         || crate::brain::violin2::fire(fight, k, ab)
         || crate::brain::piccolo::sp::fire(fight, k, ab)
+        || crate::brain::alto::sp::fire(fight, k, ab)
         || crate::brain::horn::fire(fight, k, ab)
     {
         return;

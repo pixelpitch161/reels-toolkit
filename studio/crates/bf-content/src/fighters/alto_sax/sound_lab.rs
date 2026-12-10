@@ -1,6 +1,10 @@
 //! The rework try-out AL10, Afterglow (`bf_sim::brain::alto`), heard: every light's run is a scale run up the alto,
 //! each side of the box a step higher than the last, so the box builds like a riff; a touch on a stripe is a short
 //! growled stab and a hiss; the sweep catching them a squeal; the seal a held growl over a boom.
+//!
+//! The first special's try-out AN15, Constellation: every star is a note, up the scale down one side of the
+//! figure and back down the other; the joining light is a long held note; the shooting star a glide up and a
+//! whoosh; its landing the top note over a boom.
 
 use bf_core::dmath::{self, PI};
 use bf_core::event::Event;
@@ -87,10 +91,11 @@ impl AltoSaxSound {
         let mut last = lo + 12;
         let mut root = last;
         let mut last_sizzle = -9.0;
+        let mut sky_root = last;
         let fx = |mix: &mut Mix, x: Vec<f64>, t: f64, g: f64, p: f64| mix.place("fx", &Sig::Mono(x), t, g, p);
         for e in self.mine_lab(ctx) {
             let kind = e.kind.as_str();
-            if !kind.starts_with("al_") || kind == "al_pose" {
+            if !(kind.starts_with("al_") || kind.starts_with("an_")) || kind == "al_pose" {
                 continue;
             }
             let (t, tq) = (e.t, ctx.q16(e.t));
@@ -184,6 +189,75 @@ impl AltoSaxSound {
                     if inside {
                         fx(mix, hiss(0.8, seed + 7), tq, 0.16, 0.0);
                     }
+                }
+                // the constellation: its root, and the long note under the joining light
+                "an_sky" => {
+                    sky_root = m;
+                    let (tl, run) = (ctx.q16(e.f(9)), e.f(10));
+                    let top = self.lab_up(ctx, sky_root, 9, tl)?;
+                    put(mix, top, run * 0.95, 0.8, None, tl, 0.3)?;
+                    fx(mix, whoosh(run, 3200.0, seed + 5), tl, 0.05, pan);
+                }
+                // a star: up the scale down one side, back down the other
+                "an_star" => {
+                    let i = e.i(3).max(0);
+                    let j = if i < 10 { i } else { 19 - i };
+                    let mj = self.lab_up(ctx, sky_root, j, tq)?;
+                    let hit = e.i(6) == 1;
+                    put(
+                        mix,
+                        mj,
+                        s16 * 0.85,
+                        if hit { 0.95 } else { 0.7 },
+                        None,
+                        tq,
+                        if hit { 0.34 } else { 0.26 },
+                    )?;
+                    if hit {
+                        fx(mix, hiss(0.18, seed), tq, 0.08, pan);
+                    }
+                }
+                // the joining light ran over them: a squeal
+                "an_draw" => {
+                    let hi = self.lab_up(ctx, sky_root, 11, tq)?;
+                    let x = gliss(&self.tone(ctx, f64::from(hi), s16 * 2.0, 1.0, Some(0.12))?, 2.0, 0.04)?;
+                    let (sig, gg) = self.coloured(ctx, &x, tq)?;
+                    mix.place(&bus, &Sig::Mono(sig), tq, 0.34 * gg, pan * 0.6);
+                    fx(mix, hiss(0.3, seed), tq, 0.1, pan);
+                }
+                // a touch on a line: a low stab and a hiss (at most one an 8th)
+                "an_fence" => {
+                    if tq - last_sizzle >= beat / 2.0 - 1e-6 {
+                        last_sizzle = tq;
+                        put(mix, sky_root - 12, s16 * 1.2, 0.85, Some(0.35), tq, 0.22)?;
+                    }
+                    fx(mix, hiss(0.2, seed), t, 0.07, pan);
+                }
+                // the shooting star: a glide up into the top and a rush of air
+                "an_shot" => {
+                    let fl = e.f(9);
+                    let top = self.lab_up(ctx, sky_root, 11, tq)?;
+                    let x = gliss(&self.tone(ctx, f64::from(top), fl * 1.1, 0.95, None)?, 7.0, fl * 0.8)?;
+                    let (sig, gg) = self.coloured(ctx, &x, tq)?;
+                    mix.place(&bus, &Sig::Mono(sig), tq, 0.32 * gg, pan * 0.5);
+                    fx(mix, whoosh(fl * 1.2, 2600.0, seed), tq, 0.16, 0.0);
+                }
+                // it lands: the top note held over a boom
+                "an_land" => {
+                    let hit = e.i(5) == 1;
+                    let top = self.lab_up(ctx, sky_root, 14, tq)?;
+                    put(mix, top, beat * 1.2, 1.0, Some(0.25), tq, if hit { 0.48 } else { 0.32 })?;
+                    let x = self.tone(ctx, f64::from(top - 12), beat * 1.2, 0.8, None)?;
+                    let (sig, gg) = self.coloured(ctx, &x, tq)?;
+                    mix.place(&bus, &Sig::Mono(sig), tq, 0.2 * gg, -pan);
+                    fx(
+                        mix,
+                        synth::thud(0.6, 120.0, 42.0, seed),
+                        tq,
+                        if hit { 0.5 } else { 0.3 },
+                        0.0,
+                    );
+                    fx(mix, hiss(0.7, seed + 7), tq, 0.14, 0.0);
                 }
                 _ => {}
             }
