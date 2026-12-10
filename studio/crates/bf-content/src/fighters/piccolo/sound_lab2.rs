@@ -43,12 +43,12 @@ impl PiccoloSound {
         let fx = |mix: &mut Mix, x: Vec<f64>, t: f64, g: f64| mix.place("fx", &Sig::Mono(x), t, g, 0.0);
         for e in self.mine_lab(ctx) {
             let kind = e.kind.as_str();
-            let mine = ["pt_", "po_", "pg_", "pb_", "pk_", "pe_", "pch_", "pec_", "pst_", "pfl_", "psp_"]
+            let mine = ["pt_", "po_", "pg_", "pb_", "pk_", "pe_", "pch_", "pec_", "pst_", "pfl_", "psp_", "pgf_"]
                 .iter()
                 .any(|p| kind.starts_with(p))
                 && kind != "pch_at";
             let shot = (kind == "pc_proj" || kind == "pc_hit") && (3..=8).contains(&e.i(4));
-            if !(mine || shot) || kind == "pt_lines" {
+            if !(mine || shot) || kind == "pt_lines" || kind == "pgf_path" {
                 continue;
             }
             let (t, tq) = (e.t, ctx.q16(e.t));
@@ -288,6 +288,37 @@ impl PiccoloSound {
                 "psp_shatter" => {
                     fx(mix, crash(50, 0.35, seed), t, 0.3);
                     note(mix, top, 0.35, 1.0, tq, 0.24)?;
+                }
+                // PG6 the shattered floor: three blows on the glass, crackling as it glazes, a run climbing as the light
+                // runs corner to corner, the top note held, then the whole floor gives way
+                "pgf_glass" => {
+                    let b = e.f(3);
+                    for i in 0..3 {
+                        let ti = t + 0.06 * f64::from(i);
+                        fx(mix, ping(5200.0 + 700.0 * f64::from(i), 0.25), ti, 0.07);
+                        fx(mix, synth::thud(0.12, 420.0, 180.0, seed + i as u64), ti, 0.1);
+                    }
+                    fx(mix, crash(36, 1.5 * b, seed), t, 0.09);
+                    let t1 = tq + 1.5 * b;
+                    for i in 0..8 {
+                        let ti = t1 + f64::from(i) * b / 8.0;
+                        note(mix, self.step_up(ctx, top - 12, i64::from(i), ti)?, b / 8.0, 0.6 + 0.05 * f64::from(i), ti, 0.15)?;
+                    }
+                    fx(mix, whoosh(b, 6000.0, seed + 9), t1, 0.07);
+                    note(mix, top, 0.5 * b, 0.9, t1 + b, 0.2)?;
+                }
+                "pgf_zap" => {
+                    fx(mix, whoosh(0.1, 7500.0, seed), t, 0.06);
+                    fx(mix, ping(6400.0, 0.08), t, 0.05);
+                    fx(mix, synth::thud(0.12, 260.0, 110.0, seed), t, 0.1);
+                }
+                "pgf_break" => {
+                    fx(mix, crash(90, 0.6, seed), t, 0.42);
+                    fx(mix, synth::thud(0.45, 120.0, 45.0, seed + 3), t, 0.3);
+                    note(mix, top, 0.5, 1.0, tq, 0.28)?;
+                    if e.i(5) == 1 {
+                        note(mix, self.step_up(ctx, top - 12, 4, tq)?, 0.4, 0.9, tq, 0.18)?;
+                    }
                 }
                 // ---- the shots
                 "pc_proj" => match e.i(4) {

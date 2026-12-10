@@ -128,7 +128,7 @@ pub fn takes(f: &Fight, k: usize, kind: &AbilityKind) -> bool {
     let codes: &[&str] = match kind {
         AbilityKind::Haste => &["PT1", "PT2", "PT3", "PT4", "PT5", "PT6"],
         AbilityKind::OverBand => &["PO1", "PO2", "PO3", "PO4", "PO5", "PO6"],
-        AbilityKind::Shatter => &["PG1", "PG2", "PG3", "PG4", "PG5"],
+        AbilityKind::Shatter => &["PG1", "PG2", "PG3", "PG4", "PG5", "PG6"],
         _ => &[],
     };
     codes.iter().any(|c| has(f, c))
@@ -139,7 +139,7 @@ fn code(f: &Fight, kind: &AbilityKind) -> &'static str {
     let codes: &[&'static str] = match kind {
         AbilityKind::Haste => &["PT1", "PT2", "PT3", "PT4", "PT5", "PT6"],
         AbilityKind::OverBand => &["PO1", "PO2", "PO3", "PO4", "PO5", "PO6"],
-        _ => &["PG1", "PG2", "PG3", "PG4", "PG5"],
+        _ => &["PG1", "PG2", "PG3", "PG4", "PG5", "PG6"],
     };
     codes.iter().copied().find(|c| has(f, c)).unwrap_or("")
 }

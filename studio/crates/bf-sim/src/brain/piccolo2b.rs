@@ -15,6 +15,9 @@
 //! GLASS SHATTER:
 //! - `PG4` the glass floor: the floor under the enemy turns to glass, slippery and cracking; the top note breaks it.
 //! - `PG5` crystal spires: three lines of glass spires burst up out of the floor toward the enemy, then shatter.
+//! - `PG6` the shattered floor (Aedan's idea): the whole floor turns to glass and cracks; over a beat the cracks light
+//!   up from one corner to the other and burn whoever stands on them; then every shard of the floor breaks and pops up,
+//!   stunning the enemy.
 
 use super::*;
 use crate::abilities;
@@ -31,6 +34,8 @@ const DMG_STATUE_BREAK: f64 = 6.0;
 const DMG_FLOOR: f64 = 8.0;
 const DMG_SPIRE: f64 = 2.5;
 const DMG_SPIRE_BREAK: f64 = 1.5;
+const DMG_CRACK: f64 = 0.8;
+const DMG_SHATTER_FLOOR: f64 = 5.0;
 
 /// PT4: birds, how far out they circle, how long a dive takes.
 pub const BIRDS: i64 = 6;
@@ -63,6 +68,94 @@ pub const SPIRE_SPEED: f64 = 6.0;
 pub const SPIRE_STEP: f64 = 0.28;
 const SPIRE_HIT: f64 = 0.15;
 const SPIRE_LINES: usize = 3;
+/// PG6: beats to glaze and crack, to light corner to corner, to hold before it breaks; how long a lit crack burns.
+pub const SHF_GLAZE: f64 = 1.5;
+pub const SHF_SWEEP: f64 = 1.0;
+pub const SHF_HOLD: f64 = 0.5;
+const SHF_HOT: f64 = 0.5;
+const SHF_STUN: f64 = 1.25;
+
+/// PG6's floor: when it was called, its corner, the way the light runs, every crack (from, to, when it lights).
+#[derive(Clone, Debug)]
+struct Shf {
+    t0: f64,
+    c0: V2,
+    d: V2,
+    segs: Vec<(V2, V2, f64)>,
+    last: f64,
+}
+
+/// A number in [0, 1) from `seed` and `i`.
+fn h01(seed: u64, i: u64) -> f64 {
+    let mut x = seed ^ i.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+    x ^= x >> 33;
+    (x >> 11) as f64 / (1u64 << 53) as f64
+}
+
+/// The cracks of a floor shattered from three impacts: each a path, with where along it it starts (0-1 of the glaze).
+fn shatter_web(a: f64, seed: u64) -> Vec<(f64, Vec<V2>)> {
+    let lim = a - 0.12;
+    let mut n = 0u64;
+    let mut r = || {
+        n += 1;
+        h01(seed, n)
+    };
+    let mut out = Vec::new();
+    let base = r() * TAU_;
+    for c in 0..3 {
+        let th = base + TAU_ * c as f64 / 3.0 + 0.4 * (r() - 0.5);
+        let ctr = geom::scale(dirv(th), (0.3 + 0.35 * r()) * a);
+        let m = 9;
+        let mut rad: Vec<Vec<V2>> = Vec::new();
+        for j in 0..m {
+            let mut dir = TAU_ * j as f64 / m as f64 + 0.4 * (r() - 0.5);
+            let mut p = ctr;
+            let mut pts = vec![ctr];
+            for _ in 0..16 {
+                dir += 0.4 * (r() - 0.5);
+                let st = geom::scale(dirv(dir), 0.3 + 0.08 * r());
+                let q = geom::add(p, st);
+                if q[0].abs() >= lim || q[1].abs() >= lim {
+                    let mut f = 1.0f64;
+                    for ax in 0..2 {
+                        if st[ax].abs() > 1e-9 {
+                            let room = (lim * st[ax].signum() - p[ax]) / st[ax];
+                            f = f.min(room.max(0.0));
+                        }
+                    }
+                    pts.push(geom::add(p, geom::scale(st, f)));
+                    break;
+                }
+                pts.push(q);
+                p = q;
+            }
+            rad.push(pts);
+        }
+        for (j, pts) in rad.iter().enumerate() {
+            let _ = j;
+            out.push((0.0, pts.clone()));
+        }
+        // rings of crack between the spokes, as glass breaks round a blow
+        for s in [2usize, 4, 7] {
+            for j in 0..m {
+                let (pa, pb) = (&rad[j], &rad[(j + 1) % m]);
+                if pa.len() > s && pb.len() > s {
+                    let (qa, qb) = (pa[s], pb[s]);
+                    let mid = geom::scale(geom::add(qa, qb), 0.5);
+                    let out_ = unit(geom::sub(mid, ctr));
+                    let mid = geom::add(mid, geom::scale(out_, 0.12 * (r() - 0.3)));
+                    let d0 = geom::norm(geom::sub(qa, ctr)) / (16.0 * 0.34);
+                    out.push((d0.min(0.9), vec![qa, mid, qb]));
+                }
+            }
+        }
+    }
+    out
+}
 
 #[derive(Clone, Copy, Debug)]
 struct Birds {
@@ -105,12 +198,14 @@ pub struct Sp2 {
     lines: Vec<Line>,
     spires: Vec<V2>,
     shatter_at: f64,
+    /// PG6.
+    shf: Option<Shf>,
 }
 
 impl Sp2 {
     /// Whether a take-two special has the body (it stands still for it).
     pub(super) fn holds(&self) -> bool {
-        self.chand.is_some() || self.echo.is_some() || self.floor.is_some()
+        self.chand.is_some() || self.echo.is_some() || self.floor.is_some() || self.shf.is_some()
     }
 
     /// Whether the key ring is out (it closes in).
@@ -179,6 +274,34 @@ pub(super) fn fire(f: &mut Fight, k: usize, lab: &mut Lab, code: &str, ab: &Abil
             let dur = FLOOR_BEATS * beat;
             b.floor = Some((t, t + dur, c));
             f.ev("pfl_glass", k as i64, vec![fv(c[0]), fv(c[1]), fv(dur), fv(FLOOR_R0), fv(FLOOR_R1)]);
+        }
+        "PG6" if !busy => {
+            lab.aim = None;
+            // the light runs away from it: from the corner nearest it to the far one
+            let c0 = [f.rules.a * me[0].signum(), f.rules.a * me[1].signum()];
+            let d = unit(geom::scale(c0, -1.0));
+            let seed = (t * 1000.0) as u64 ^ (k as u64 + 1).wrapping_mul(0x5851_F42D_4C95_7F2D);
+            let web = shatter_web(f.rules.a, seed);
+            let span = 2.0 * f.rules.a * std::f64::consts::SQRT_2;
+            let t1 = t + SHF_GLAZE * beat;
+            let mut segs = Vec::new();
+            for (_, pts) in &web {
+                for w in pts.windows(2) {
+                    let mid = geom::scale(geom::add(w[0], w[1]), 0.5);
+                    let s01 = (geom::dot(geom::sub(mid, c0), d) / span).clamp(0.0, 1.0);
+                    segs.push((w[0], w[1], t1 + s01 * SHF_SWEEP * beat));
+                }
+            }
+            f.ev("pgf_glass", k as i64, vec![fv(beat), fv(c0[0]), fv(c0[1]), iv(web.len() as i64)]);
+            for (i, (d0, pts)) in web.iter().enumerate() {
+                let mut data = vec![iv(i as i64), fv(*d0), iv(pts.len() as i64)];
+                for q in pts {
+                    data.push(fv(q[0]));
+                    data.push(fv(q[1]));
+                }
+                f.ev("pgf_path", k as i64, data);
+            }
+            b.shf = Some(Shf { t0: t, c0, d, segs, last: 0.0 });
         }
         "PG5" => {
             if b.lines.is_empty() {
@@ -483,6 +606,36 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, lab: &mut Lab, fx: bool) ->
             b.lines.clear();
             b.spires.clear();
             b.shatter_at = f64::MAX;
+        }
+    }
+
+    // ---- PG6 the shattered floor
+    if let Some(mut sf) = b.shf.take() {
+        let t1 = sf.t0 + SHF_GLAZE * beat;
+        let tb = t1 + (SHF_SWEEP + SHF_HOLD) * beat;
+        let _ = (sf.c0, sf.d);
+        out = Some((19, ((t - sf.t0) / (tb - sf.t0)).clamp(0.0, 1.0)));
+        if t >= t1 && !held && t >= sf.last + 0.12 {
+            let hot = SHF_HOT * beat;
+            let on = sf.segs.iter().find(|s| t >= s.2 && t < s.2 + hot && seg_dist(foe, s.0, s.1) < ro + 0.04);
+            if let Some(s) = on {
+                let q = s.0;
+                sf.last = t;
+                f.damage(k, o, DMG_CRACK, "crack", foe, 0);
+                f.ev("pgf_zap", k as i64, vec![fv(foe[0]), fv(foe[1]), fv(q[0]), fv(q[1])]);
+            }
+        }
+        if t >= tb {
+            let hit = !held && f.damage(k, o, DMG_SHATTER_FLOOR, "shatter_floor", foe, 0);
+            if hit {
+                let ball = &mut f.balls[o];
+                ball.stun = ball.stun.max(SHF_STUN * beat);
+                ball.v = [0.0; 2];
+            }
+            f.ev("pgf_break", k as i64, vec![fv(foe[0]), fv(foe[1]), iv(i64::from(hit))]);
+            lab.next = t + beat;
+        } else {
+            b.shf = Some(sf);
         }
     }
 
