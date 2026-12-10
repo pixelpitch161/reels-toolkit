@@ -1196,6 +1196,30 @@ fn venue_defaults_to_original_and_round_trips() {
     );
 }
 
+/// The damage numbers' size (2026-12-10): a file without it is 1.0 and written back without it, so older files
+/// keep their bytes; another size reads, writes and reads back, never feeds the fight, and a size out of range is
+/// refused by name.
+#[test]
+fn number_size_defaults_to_one_and_round_trips() {
+    let ff = episode();
+    assert_eq!(ff.picture.number_size, 1.0);
+    assert!(!ff.to_toml().contains("number_size"));
+    let mut small = ff.clone();
+    small.picture.number_size = 0.75;
+    let text = small.to_toml();
+    assert!(text.contains("number_size = 0.75"), "{text}");
+    assert_eq!(FightFile::parse(&text).expect("reads back"), small);
+    for feeds in [[false, false], [true, true]] {
+        assert_eq!(small.search_key(&feeds), ff.search_key(&feeds));
+    }
+    for odd in [0.4, 1.6, f64::NAN] {
+        let mut big = ff.clone();
+        big.picture.number_size = odd;
+        let e = validate_err(&big);
+        assert!(e.starts_with("picture.number_size: must be from 0.5 to 1.5"), "{e}");
+    }
+}
+
 /// The melody style of the Composed arrangement (sound upgrade, 2026-11-25): an optional word after the music
 /// seed. A file without it reads as none and is written back without it, so every older file is unchanged.
 #[test]

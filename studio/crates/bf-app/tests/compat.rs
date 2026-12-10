@@ -563,6 +563,7 @@ fn settings_from_0_1_0_read() {
                 frame_rate: bf_app::model::FrameRate::Fps30,
                 rematch_text: true,
                 intro: Default::default(),
+                number_size: 100,
             },
             None
         )
@@ -984,6 +985,7 @@ fn make_this_versions_files() {
         frame_rate: bf_app::model::FrameRate::Fps30,
         rematch_text: true,
         intro: Default::default(),
+        number_size: 100,
     });
     writer.queue(&queue);
     writer.flush();

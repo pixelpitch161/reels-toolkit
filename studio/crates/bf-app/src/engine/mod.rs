@@ -469,6 +469,7 @@ pub(crate) mod tests {
             frame_rate: crate::model::FrameRate::Fps30,
             rematch_text: true,
             intro: Default::default(),
+            number_size: 100,
         };
         let (mut s, _) = AppState::new(settings, Queue::new(), Vec::new(), 8);
         s.apply(Event::Roster(content::roster()));
@@ -659,6 +660,7 @@ pub(crate) mod tests {
             Command::LoadTake {
                 rematch: false,
                 intro: crate::seam::IntroPlan::default(),
+                number_size: 1.0,
                 take: 1,
                 draft: d.clone(),
             },

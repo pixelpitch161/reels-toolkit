@@ -107,7 +107,7 @@ const MUSIC_KEYS: [(&str, u32); 19] = [
 ];
 
 /// The `[picture]` keys, in the canonical order, each with the format it came in.
-const PICTURE_KEYS: [(&str, u32); 17] = [
+const PICTURE_KEYS: [(&str, u32); 18] = [
     ("shard_seed", 1),
     ("fx_seed", 1),
     ("effects", 2),
@@ -115,6 +115,7 @@ const PICTURE_KEYS: [(&str, u32); 17] = [
     ("designs", 2),
     ("venue", 2),
     ("venue_mood", 2),
+    ("number_size", 2),
     ("title_balls", 2),
     ("middle", 2),
     ("opening", 2),
@@ -516,6 +517,7 @@ impl PictureSeeds {
             effects: opt_str(t, p, "effects")?.unwrap_or_else(|| EFFECTS[0].to_string()),
             venue: opt_str(t, p, "venue")?.unwrap_or_else(|| VENUES[0].to_string()),
             venue_mood: opt_str(t, p, "venue_mood")?.unwrap_or_else(|| VENUE_MOODS[0].to_string()),
+            number_size: opt_f64(t, p, "number_size")?.unwrap_or(1.0),
             hit_fx: match t.get("hit_fx") {
                 None => true,
                 Some(toml::Value::Boolean(b)) => *b,

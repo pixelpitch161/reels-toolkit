@@ -1176,6 +1176,7 @@ mod tests {
         handle.send(Command::LoadTake {
             rematch: false,
             intro: crate::seam::IntroPlan::default(),
+            number_size: 1.0,
             take: 9,
             draft: flute_trombone(Some(18433)),
         });
@@ -1205,6 +1206,7 @@ mod tests {
         handle.send(Command::LoadTake {
             rematch: false,
             intro: crate::seam::IntroPlan::default(),
+            number_size: 1.0,
             take: 10,
             draft: flute_trombone(Some(77)),
         });
@@ -1220,6 +1222,7 @@ mod tests {
             handle.send(Command::LoadTake {
                 rematch: false,
                 intro: crate::seam::IntroPlan::default(),
+                number_size: 1.0,
                 take,
                 draft: flute_trombone(Some(seed)),
             });
@@ -1600,6 +1603,7 @@ mod tests {
         handle.send(Command::LoadTake {
             rematch: false,
             intro: crate::seam::IntroPlan::default(),
+            number_size: 1.0,
             take: 1,
             draft: flute_trombone(None),
         });
@@ -1693,12 +1697,14 @@ mod tests {
         handle.send(Command::LoadTake {
             rematch: false,
             intro: crate::seam::IntroPlan::default(),
+            number_size: 1.0,
             take: 1,
             draft: flute_trombone(Some(18433)),
         });
         handle.send(Command::LoadTake {
             rematch: false,
             intro: crate::seam::IntroPlan::default(),
+            number_size: 1.0,
             take: 2,
             draft: flute_trombone(Some(5627)),
         });
@@ -1793,6 +1799,7 @@ mod tests {
             frame_rate: crate::model::FrameRate::Fps30,
             rematch_text: true,
             intro: Default::default(),
+            number_size: 100,
         };
         let (mut s, fx) = AppState::new(settings, Queue::new(), Vec::new(), 8);
         pump(&handle, &mut s, fx);

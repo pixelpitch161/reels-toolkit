@@ -549,6 +549,7 @@ pub fn starter_take(seed: Option<u64>) -> Result<Take, String> {
     handle.send(Command::LoadTake {
         rematch: false,
         intro: crate::seam::IntroPlan::default(),
+        number_size: 1.0,
         take: TAKE,
         draft,
     });

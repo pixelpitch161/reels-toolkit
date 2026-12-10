@@ -78,6 +78,7 @@ impl AppState {
             draft: self.vm.draft.clone(),
             rematch,
             intro,
+            number_size: crate::model::number_scale(self.vm.settings.number_size),
         }));
     }
 
