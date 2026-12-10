@@ -787,6 +787,10 @@ impl Schedule {
             if blade::is_blade(fight, k) && !crate::brain::violin::step(fight, k, dt) {
                 blade::step(fight, k, dt);
             }
+            // the second form's PICCOLO (`brain::piccolo`): its needles are off, it fires its bank shot
+            if needle::is(fight, k) {
+                crate::brain::piccolo::step(fight, k, dt);
+            }
             //   6121 to 6122  orbit (a frozen kind)
             // 6123 to 6124
             fight.socket("weapon.combo");

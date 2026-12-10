@@ -109,6 +109,10 @@ pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
         // the second form's Horn has its own three specials and no other
         return;
     }
+    if crate::brain::piccolo::on(fight, k) && !crate::brain::piccolo::takes(fight, k, &ab.kind) {
+        // the second form's Piccolo has its own three specials and no other
+        return;
+    }
     if crate::brain::violin::on(fight, k) && !crate::brain::violin::takes(fight, k, &ab.kind) {
         // the second form's Violin has its own three specials and no other
         return;
@@ -148,6 +152,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::flute::fire(fight, k, ab)
         || crate::brain::subsax::fire(fight, k, ab)
         || crate::brain::violin::fire(fight, k, ab)
+        || crate::brain::piccolo::fire(fight, k, ab)
         || crate::brain::horn::fire(fight, k, ab)
     {
         return;

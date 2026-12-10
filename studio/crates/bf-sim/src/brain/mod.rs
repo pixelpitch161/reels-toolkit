@@ -19,6 +19,7 @@ pub mod flute;
 pub mod horn;
 pub mod lab;
 pub mod pacing;
+pub mod piccolo;
 pub mod soprillo;
 pub mod starter;
 pub mod subsax;
@@ -157,6 +158,8 @@ pub struct State {
     /// What a VIOLIN in its second form remembers, per fighter, and its specials.
     pub violin: [violin::State; 2],
     pub violin_sp: [violin::specials::Sp; 2],
+    /// What a PICCOLO in its second form remembers, per fighter, with its specials.
+    pub piccolo: [piccolo::State; 2],
 }
 
 impl State {
@@ -178,6 +181,7 @@ impl State {
             horn: [horn::State::default(), horn::State::default()],
             violin: [violin::State::default(), violin::State::default()],
             violin_sp: [violin::specials::Sp::default(), violin::specials::Sp::default()],
+            piccolo: [piccolo::State::default(), piccolo::State::default()],
         }
     }
 }
