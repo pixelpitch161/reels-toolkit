@@ -35,9 +35,11 @@ pub const BLADE: f64 = 0.95;
 /// How far from the horn's centre the blade's middle turns.
 pub const SPIN_R: f64 = CHAIN + 0.5 * BLADE;
 /// Radians a second it spins: idle, then after each of the motif's notes.
-pub const SPIN: [f64; 4] = [3.0, 4.4, 5.8, 7.4];
+pub const SPIN: [f64; 4] = [4.5, 6.5, 8.5, 10.5];
+/// How many notes spin it fast enough to throw.
+const THROW_AT: usize = 2;
 /// Beats a note takes to spin it up.
-const GROW: f64 = 0.4;
+const GROW: f64 = 0.3;
 /// How much a thrown blade slows, per second (its speed falls as e to the minus this times the time).
 pub const DRAG: f64 = 0.6;
 /// The longest the chain runs out (horn's centre to the blade's middle), and the most seconds a throw flies.
@@ -54,10 +56,10 @@ const REEL_MIN: f64 = 0.22;
 /// Where it throws from: the blade's middle at most this far from the enemy's centre.
 const THROW_RANGE: f64 = 4.6;
 /// ... and at least this far (closer, it is a spinning cut, not a throw).
-const THROW_MIN: f64 = 2.0;
+const THROW_MIN: f64 = 1.0;
 /// Cuts: a spinning blade's, a thrown blade's, and their knocks.
-const DMG_SPIN: f64 = 3.4;
-const DMG_THROW: f64 = 16.2;
+const DMG_SPIN: f64 = 2.4;
+const DMG_THROW: f64 = 11.3;
 const KNOCK_SPIN: f64 = 1.2;
 const KNOCK_THROW: f64 = 1.0;
 /// Its footwork: how far from the enemy's centre it stands (the spinning point reaches CHAIN + BLADE), and how
@@ -322,7 +324,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
                 return;
             }
             // at full spin, it lets go the moment the blade's way points at them
-            let full = s.level == 3 && t - s.t_spin >= s.w_secs;
+            let full = s.level >= THROW_AT && w >= SPIN[THROW_AT] - 1e-9;
             let to = geom::sub(foe, mid);
             let dd = geom::norm(to);
             if full && dd < THROW_RANGE && dd > THROW_MIN && !held {
@@ -429,7 +431,7 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
         return None;
     }
     let s = &f.brain.btrumpet[k];
-    let d = if s.phase == Phase::Spin && s.level >= 2 {
+    let d = if s.phase == Phase::Spin && s.level + 1 >= THROW_AT {
         STAND + ROOM
     } else {
         STAND
