@@ -1,0 +1,487 @@
+//! The VS-card panel patterns of the fighters made from scratch (Nov 16, 2026), one function each, drawn the way
+//! the older fighters' panels are (`bf_picture::title::patterns`): `base` is the panel's gradient over the whole
+//! card, changed in place, and `SIDE` ([`layout::side`]) tells the two halves apart (above zero is the left
+//! fighter's, the top left). Each look's `title_pattern` calls its own function here. Judged by eye, not ported.
+
+use bf_core::dmath;
+use bf_picture::img::RgbF;
+use bf_picture::title::layout;
+
+/// Every pixel of `base` with its `(x, y)` and its distance from the divider (`SIDE`): `f` gives a multiplier
+/// and a lift (added as `255 * lift`) for that pixel.
+fn shade(base: &mut RgbF, f: impl Fn(f64, f64, f64) -> (f64, f64)) {
+    let side = layout::side();
+    for y in 0..base.h {
+        for x in 0..base.w {
+            let s = side.px(x, y)[0];
+            let (mul, lift) = f(x as f64, y as f64, s);
+            for v in base.px_mut(x, y).iter_mut() {
+                *v = *v * mul + 255.0 * lift;
+            }
+        }
+    }
+}
+
+/// The distance from the panel's own outer corner (the top left above the divider, the bottom right below it).
+fn from_corner(x: f64, y: f64, s: f64, w: f64, h: f64) -> f64 {
+    let (cx, cy) = if s > 0.0 { (0.0, 0.0) } else { (w, h) };
+    dmath::hypot(x - cx, y - cy)
+}
+
+/// CORNET: rows of small wrapped coils (the cornet's tight loops of tubing), each ring lit on its inner edge.
+pub fn cornet(base: &mut RgbF) {
+    shade(base, |x, y, _| {
+        let row = (y / 64.0).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { 32.0 };
+        let (gx, gy) = (((x + ox) / 64.0).fract() - 0.5, (y / 64.0).fract() - 0.5);
+        let r = dmath::hypot(gx * 1.3, gy) * 64.0;
+        if r > 28.0 {
+            return (0.94, 0.0);
+        }
+        let q = (r / 7.0).fract();
+        if q < 0.25 {
+            (1.0, 0.09)
+        } else if q > 0.8 {
+            (0.86, 0.0)
+        } else {
+            (1.0, 0.0)
+        }
+    });
+}
+
+/// MARIMBA: rosewood bars of stepped lengths side by side, with a resonator tube's round mouth under each.
+pub fn marimba(base: &mut RgbF) {
+    shade(base, |x, y, _| {
+        let col = (x / 30.0).floor();
+        let fx = (x / 30.0).fract();
+        let len = 150.0 + 90.0 * (1.0 + dmath::sin(col * 0.7)) / 2.0;
+        let fy = y % 300.0;
+        let top = (300.0 - len) / 2.0;
+        if fx < 0.14 {
+            return (0.78, 0.0);
+        }
+        if fy > top && fy < top + len {
+            // the bar: grain across it, a lit top edge and a mounting hole near each end
+            let grain = 0.03 * dmath::sin(fy * 0.9 + col * 3.0);
+            let edge = if fy - top < 5.0 { 0.08 } else { 0.0 };
+            let hole = ((fx - 0.57) * 30.0).abs() < 2.5
+                && ((fy - top - 18.0).abs() < 2.5 || (top + len - 18.0 - fy).abs() < 2.5);
+            if hole { (0.6, 0.0) } else { (1.04 + grain, edge) }
+        } else {
+            let r = dmath::hypot(
+                (fx - 0.57) * 30.0,
+                fy - if fy < top { top / 2.0 } else { 300.0 - top / 2.0 },
+            );
+            if r < 9.0 {
+                (0.66, 0.0)
+            } else if r < 12.0 {
+                (1.0, 0.07)
+            } else {
+                (0.88, 0.0)
+            }
+        }
+    });
+}
+
+/// PICCOLO: bright, thin streaks of a high whistle leaning along the divider, with small tone holes in rows.
+pub fn piccolo(base: &mut RgbF) {
+    shade(base, |x, y, s| {
+        let along = x * 0.77 + y * 0.64;
+        let lane = (s / 26.0).fract();
+        let streak = if lane < 0.08 { 0.07 } else { 0.0 };
+        let (gx, gy) = ((along / 40.0).fract() - 0.5, lane - 0.55);
+        let r = dmath::hypot(gx * 40.0, gy * 26.0);
+        let hole = if r < 4.0 {
+            (0.7, 0.0)
+        } else if r < 6.5 {
+            (1.0, 0.12)
+        } else {
+            (1.0, 0.0)
+        };
+        let glint = if ((along + s * 3.0) / 97.0).fract() < 0.015 {
+            0.10
+        } else {
+            0.0
+        };
+        (hole.0, hole.1 + streak + glint)
+    });
+}
+
+/// SOPRANO SAX: a straight body's rows of pearl-topped keys, slanting across the panel.
+pub fn soprano_sax(base: &mut RgbF) {
+    shade(base, |x, y, _| {
+        let (u, v) = (x * 0.9 + y * 0.44, -x * 0.44 + y * 0.9);
+        let lane = (v / 70.0).fract();
+        let rod = if (lane - 0.5).abs() < 0.03 { 0.06 } else { 0.0 };
+        let (gx, gy) = ((u / 46.0).fract() - 0.5, lane - 0.5);
+        let r = dmath::hypot(gx * 46.0, gy * 70.0);
+        if r < 6.0 {
+            (1.0, 0.18)
+        } else if r < 13.0 {
+            (0.82, 0.0)
+        } else if r < 15.0 {
+            (1.0, 0.08)
+        } else {
+            (0.97, rod)
+        }
+    });
+}
+
+/// MELLOPHONE: the forward bell's flare, wide rings opening from the panel's outer corner.
+pub fn mellophone(base: &mut RgbF) {
+    let (w, h) = (base.w as f64, base.h as f64);
+    shade(base, |x, y, s| {
+        let r = from_corner(x, y, s, w, h);
+        let q = (r.sqrt() / 2.2).fract();
+        let fade = (1.0 - r / 900.0).max(0.25);
+        if q < 0.12 {
+            (1.0, 0.11 * fade)
+        } else if q > 0.85 {
+            (1.0 - 0.14 * fade, 0.0)
+        } else {
+            (1.0, 0.0)
+        }
+    });
+}
+
+/// TIMPANI: a hammered copper kettle, a honeycomb of dimples each lit at the top left and shaded at the bottom right.
+pub fn timpani(base: &mut RgbF) {
+    shade(base, |x, y, _| {
+        let row = (y / 22.0).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { 13.0 };
+        let (gx, gy) = (((x + ox) / 26.0).fract() - 0.5, (y / 22.0).fract() - 0.5);
+        let r = dmath::hypot(gx * 26.0, gy * 22.0);
+        if r > 10.0 {
+            return (0.9, 0.0);
+        }
+        let light = -(gx + gy) * 1.4;
+        (1.0 + 0.1 * light.min(0.0), 0.08 * light.max(0.0))
+    });
+}
+
+/// CONTRABASSOON: thick plumbing pipes along the divider, shaded round, with a collar and bolts at each joint.
+pub fn contrabassoon(base: &mut RgbF) {
+    shade(base, |x, y, s| {
+        let lane = (s.abs() / 52.0).fract();
+        let along = x * 0.77 + y * 0.64;
+        if lane > 0.62 {
+            return (0.8, 0.0);
+        }
+        let t = lane / 0.62;
+        let round = dmath::sin(t * dmath::PI);
+        let joint = (along / 150.0).fract();
+        if joint < 0.06 {
+            let bolt = (t - 0.2).abs() < 0.08 || (t - 0.8).abs() < 0.08;
+            return if bolt { (1.0, 0.16) } else { (0.9 + 0.12 * round, 0.05) };
+        }
+        let shine = if (t - 0.3).abs() < 0.05 { 0.07 } else { 0.0 };
+        (0.86 + 0.16 * round, shine)
+    });
+}
+
+/// SNARE DRUM: the snare wires stretched across the panel under a row of tension lugs along the divider.
+pub fn snare_drum(base: &mut RgbF) {
+    shade(base, |x, y, s| {
+        let along = x * 0.77 + y * 0.64;
+        if s.abs() > 12.0 && s.abs() < 40.0 {
+            // the lugs: short bars with a lit edge, one every 60 px
+            let f = (along / 60.0).fract();
+            if f < 0.3 {
+                let lit = if s.abs() < 16.0 { 0.12 } else { 0.03 };
+                return (0.9, lit);
+            }
+        }
+        let wire = (s / 7.0).fract();
+        let crimp = 0.5 + 0.5 * dmath::sin(along / 9.0);
+        if wire < 0.18 {
+            (1.0, 0.05 + 0.04 * crimp)
+        } else {
+            (0.96, 0.0)
+        }
+    });
+}
+
+/// OCTOBASS: tall wood grain (long wavy vertical streaks of the body's spruce and maple), crossed every 150 px by a
+/// row of brass lever bars, each a short horizontal bar with a lit top edge and a dark pivot dot at its end.
+pub fn octobass(base: &mut RgbF) {
+    shade(base, |x, y, _| {
+        let band = y % 150.0;
+        if (40.0..58.0).contains(&band) {
+            // the levers: one bar every 46 px across, a gap between
+            let fx = x % 46.0;
+            if fx < 34.0 {
+                let lit = if band < 43.0 { 0.16 } else { 0.06 };
+                let pivot = dmath::hypot(fx - 30.0, band - 49.0) < 4.0;
+                return if pivot { (0.55, 0.0) } else { (1.0, lit) };
+            }
+        }
+        // the grain: wavy streaks that run down the panel
+        let wave = x + 9.0 * dmath::sin(y / 70.0 + x / 40.0);
+        let g = (wave / 11.0).fract();
+        if g < 0.12 {
+            (0.86, 0.0)
+        } else if g < 0.2 {
+            (1.0, 0.035)
+        } else {
+            (0.97, 0.0)
+        }
+    });
+}
+
+/// BASS GUITAR: four heavy strings running across the panel on the diagonal, over fret bars that close up toward the
+/// top, with a dot inlay between some of them.
+pub fn bass_guitar(base: &mut RgbF) {
+    shade(base, |x, y, s| {
+        // four strings, thick and lit along their top edge
+        let string = (s.abs() / 22.0).floor();
+        let across = (s.abs() / 22.0).fract();
+        if s.abs() < 88.0 && across < 0.14 {
+            let lit = if across < 0.05 { 0.14 } else { 0.06 };
+            return (1.0, lit + 0.01 * string);
+        }
+        // fret bars across the strings' run, closer together further up
+        let along = x * 0.77 + y * 0.64;
+        let gap = 90.0 - 0.04 * y.max(0.0);
+        let f = (along / gap.max(36.0)).fract();
+        if f < 0.06 {
+            return (0.88, 0.04);
+        }
+        // a dot inlay in the middle of every third space
+        let space = (along / gap.max(36.0)).floor() as i64;
+        if space % 3 == 0 && s.abs() < 110.0 && s.abs() > 92.0 && (f - 0.5).abs() < 0.08 {
+            return (1.0, 0.1);
+        }
+        (0.96, 0.0)
+    });
+}
+
+/// OPHICLEIDE: rows of its big flat key cups on their long levers, over the fine weave of its case's cloth.
+pub fn ophicleide(base: &mut RgbF) {
+    shade(base, |x, y, _| {
+        // every other row is set half a step across, as the keys alternate down the two tubes
+        let row = (y / 132.0).floor() as i64;
+        let cx = (x + if row % 2 == 0 { 0.0 } else { 78.0 }) % 156.0;
+        let cy = y % 132.0;
+        let d = dmath::hypot(cx - 48.0, cy - 60.0);
+        if d < 30.0 {
+            // the cup: a lit rim, a flat face lit from the top left, a dark rivet where the lever is fixed
+            return if d > 25.0 {
+                (1.0, 0.17)
+            } else if d < 5.0 {
+                (0.7, 0.0)
+            } else {
+                (1.0, 0.07 + 0.03 * ((108.0 - cx - cy) / 60.0).clamp(-1.0, 1.0))
+            };
+        }
+        // its lever: a bar from the cup to a pivot post
+        if (56.0..64.0).contains(&cy) && (78.0..140.0).contains(&cx) {
+            let post = dmath::hypot(cx - 134.0, cy - 60.0) < 6.0;
+            return if post {
+                (0.6, 0.0)
+            } else {
+                (1.0, if cy < 59.0 { 0.13 } else { 0.05 })
+            };
+        }
+        // the cloth: a fine diagonal weave
+        if ((x + y) / 7.0).fract() < 0.18 || (x - y).rem_euclid(21.0) < 1.3 {
+            (0.9, 0.0)
+        } else {
+            (0.97, 0.0)
+        }
+    });
+}
+
+/// BARITONE HORN: a march card. Five-line staves run across the panel; on every stave three round valve caps stand
+/// in a triangle (its three notes), each with a lit pearl in the middle, joined by thin bars.
+pub fn baritone_horn(base: &mut RgbF) {
+    shade(base, |x, y, _| {
+        let band = y % 170.0;
+        // the three caps of this stave's chord, every 210 px across (every other stave shifted half-way)
+        let row = (y / 170.0).floor() as i64;
+        let fx = (x + if row % 2 == 0 { 0.0 } else { 105.0 }) % 210.0;
+        let caps = [(60.0, 100.0), (105.0, 44.0), (150.0, 100.0)];
+        for (cx, cy) in caps {
+            let d = dmath::hypot(fx - cx, band - cy);
+            if d < 5.0 {
+                return (1.0, 0.2);
+            }
+            if d < 13.0 {
+                return (1.0, 0.085);
+            }
+            if d < 15.5 {
+                return (0.8, 0.0);
+            }
+        }
+        // the bars that join them
+        for (a, b) in [(caps[0], caps[1]), (caps[1], caps[2]), (caps[2], caps[0])] {
+            let (vx, vy) = (b.0 - a.0, b.1 - a.1);
+            let u = (((fx - a.0) * vx + (band - a.1) * vy) / (vx * vx + vy * vy)).clamp(0.0, 1.0);
+            if dmath::hypot(fx - a.0 - u * vx, band - a.1 - u * vy) < 1.6 {
+                return (1.0, 0.06);
+            }
+        }
+        // the stave: five lines 14 px apart
+        if (30.0..=90.0).contains(&band) && ((band - 30.0) % 14.0) < 2.0 {
+            return (0.84, 0.0);
+        }
+        (0.97, 0.0)
+    });
+}
+
+/// ENGLISH HORN: the black river of Tuonela. Slow ripples run across the panel in long bands, each with a lit crest,
+/// and white swans glide along them, one to a band (staggered), each a small body with its neck curved up.
+pub fn english_horn(base: &mut RgbF) {
+    shade(base, |x, y, _| {
+        let band = y.rem_euclid(120.0);
+        let row = (y / 120.0).floor();
+        // a swan to a band, every 260 px across, staggered row by row
+        let sx = (x + row * 130.0).rem_euclid(260.0) - 130.0;
+        let sy = band - 70.0;
+        // the body: a long oval on the water
+        let (bx, by) = (sx / 26.0, sy / 10.0);
+        if bx * bx + by * by < 1.0 {
+            return (1.0, 0.2);
+        }
+        // the neck: a curve up from the front of the body, and the head
+        let nx = sx - 18.0 - 6.0 * dmath::sin((sy + 10.0) / 30.0 * dmath::PI);
+        if (-40.0..-6.0).contains(&sy) && nx.abs() < 3.2 {
+            return (1.0, 0.18);
+        }
+        if dmath::hypot(sx - 22.0, sy + 42.0) < 6.0 {
+            return (1.0, 0.18);
+        }
+        // its reflection under it, darker
+        let (rx, ry) = (sx / 24.0, (sy - 14.0) / 6.0);
+        if rx * rx + ry * ry < 1.0 {
+            return (0.7, 0.0);
+        }
+        // the ripples: a wavy crest across each band
+        let crest = 96.0 + 6.0 * dmath::sin(x / 46.0 + row * 1.7);
+        let d = (band - crest).abs();
+        if d < 1.6 {
+            return (1.0, 0.05);
+        }
+        if d < 5.0 {
+            return (0.86, 0.0);
+        }
+        (0.95 - 0.07 * (band / 120.0), 0.0)
+    });
+}
+
+/// BASS SAX: rows of its big key pads seen from above, each a lit brass rim round a shaded leather cup with a
+/// bright resonator dot in its middle, the rows staggered like the pads down the horn's body.
+pub fn bass_sax(base: &mut RgbF) {
+    shade(base, |x, y, _| {
+        let row = (y / 64.0).floor();
+        let fx = (x + if row.rem_euclid(2.0) < 1.0 { 0.0 } else { 37.0 }).rem_euclid(74.0) - 37.0;
+        let fy = y.rem_euclid(64.0) - 32.0;
+        let d = dmath::hypot(fx, fy);
+        if d < 5.0 {
+            // the resonator
+            (1.0, 0.16)
+        } else if d < 20.0 {
+            // the leather cup, darker toward its lower right
+            (if fx + fy > 6.0 { 0.8 } else { 0.88 }, 0.0)
+        } else if d < 25.0 {
+            // the rim, lit on its upper left
+            (1.0, if fx + fy < 0.0 { 0.14 } else { 0.05 })
+        } else if d < 27.0 {
+            (0.7, 0.0)
+        } else {
+            (0.97, 0.0)
+        }
+    });
+}
+
+/// SUB-CONTRABASS SAX: its 13 metre wave on black lacquer. Wide wavefronts roll out from the panel's outer corner,
+/// each a thin gold-lit crest with a soft swell behind it, and a ruler runs across them: a tick every tenth of a
+/// wave and a long one at each crest, the way its record length is measured.
+pub fn sub_contrabass_sax(base: &mut RgbF) {
+    let (w, h) = (base.w as f64, base.h as f64);
+    shade(base, |x, y, s| {
+        let r = from_corner(x, y, s, w, h);
+        let ph = (r / 150.0).fract();
+        // the crest, lit, and the swell that follows it
+        if ph < 0.035 {
+            return (1.0, 0.2);
+        }
+        if ph < 0.3 {
+            return (1.0, 0.075 * (1.0 - ph / 0.3));
+        }
+        // the ruler: ticks along the lines that run out of the corner at 30 and 60 degrees
+        let (dx, dy) = if s > 0.0 { (x, y) } else { (w - x, h - y) };
+        let a = dmath::atan2(dy, dx).to_degrees();
+        let long = if ph > 0.93 { 20.0 } else { 9.0 };
+        for at in [30.0, 60.0] {
+            let off = ((a - at).to_radians() * r).abs();
+            if off < long && (r / 15.0).fract() < 0.14 {
+                return (1.0, 0.11);
+            }
+        }
+        (1.0, 0.0)
+    });
+}
+
+/// SOPRILLO SAX: the rings it runs. Rows of small closed loops, each a thin bright line with a shadow inside it,
+/// and on every loop a speck with a short tail behind it, caught at a different place on its lap, so the whole
+/// panel is small things running rings.
+pub fn soprillo_sax(base: &mut RgbF) {
+    const CELL: f64 = 92.0;
+    const R: f64 = 30.0;
+    shade(base, |x, y, _| {
+        let row = (y / CELL).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { CELL / 2.0 };
+        let col = ((x + ox) / CELL).floor();
+        let (gx, gy) = (
+            (((x + ox) / CELL).fract() - 0.5) * CELL,
+            ((y / CELL).fract() - 0.5) * CELL,
+        );
+        let r = dmath::hypot(gx, gy);
+        // where its speck is on this loop, and how far behind it this pixel is along the lap
+        let at = col * 2.4 + row * 1.7;
+        let behind = (at - dmath::atan2(gy, gx)).rem_euclid(dmath::TAU);
+        let (sx, sy) = (R * dmath::cos(at), R * dmath::sin(at));
+        let speck = dmath::hypot(gx - sx, gy - sy);
+        if speck < 6.5 {
+            return (1.0, 0.3);
+        }
+        if speck < 9.0 {
+            return (0.82, 0.0);
+        }
+        let off = (r - R).abs();
+        if off < 4.5 && behind < 1.5 {
+            // the tail: widest and brightest at the speck
+            let k = 1.0 - behind / 1.5;
+            if off < 1.2 + 3.3 * k {
+                return (1.0, 0.08 + 0.16 * k);
+            }
+        }
+        if off < 1.6 {
+            (1.0, 0.1)
+        } else if r < R && r > R - 7.0 {
+            (0.86, 0.0)
+        } else if r < R {
+            (0.95, 0.0)
+        } else {
+            (1.0, 0.0)
+        }
+    });
+}
+
+/// TARGET DUMMY (a developer fighter): rows of small bullseyes, each ring alternately lit and shaded.
+pub fn target_dummy(base: &mut RgbF) {
+    shade(base, |x, y, _| {
+        let row = (y / 72.0).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { 36.0 };
+        let (gx, gy) = (((x + ox) / 72.0).fract() - 0.5, (y / 72.0).fract() - 0.5);
+        let r = dmath::hypot(gx, gy) * 72.0;
+        if r > 30.0 {
+            return (0.94, 0.0);
+        }
+        if ((r / 7.5).floor() as i64) % 2 == 0 {
+            (1.0, 0.07)
+        } else {
+            (0.9, 0.0)
+        }
+    });
+}

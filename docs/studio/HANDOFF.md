@@ -1,8 +1,912 @@
-# BALLFIGHT Studio: handoff brief for a new Claude Code project (Nov 10)
+# BALLFIGHT Studio: handoff brief (updated Dec 10)
 
-The user is building the BALLFIGHT software themselves in a Claude Code project. **Start here, then read the files
-below in this order.** Everything about how a fight is simulated, drawn, scored and rendered already exists in this repo
-as the episode kit; the software is a front end + packaging on top of it, not a rewrite.
+## Status (Dec 2, version 1.10.0): the packaged Studio, 45 fighters, 62 themes, the music system, the bold effects, the sound upgrade (Voice Engine 2)
+
+**Rust is now the source of truth for BALLFIGHT. The Python kit in `projects/ballfight/` is a frozen archive: it is
+kept so old episodes replay, and no new work goes there.** Its README is not edited by this build (nothing under
+`projects/` is). If the owner asks, a session may add this one line to the top of `projects/ballfight/README.md`, and
+nothing else:
+
+> This kit is a frozen archive: BALLFIGHT is now made with BALLFIGHT Studio (`studio/`), and no new work goes here.
+
+**What the owner has.** BALLFIGHT Studio, a Windows program installed in a plain folder with a desktop and a Start
+menu shortcut (no installer, no admin prompt). It opens on its five steps (Match-up, Balance, Seeds, Music, Render),
+with a live preview with sound, the shortlist of seeds, the render queue, the Library of finished videos and
+Settings. Everything it shows and saves is made by the real engine. It comes with its own ffmpeg and a one-page
+guide (`guide\index.html` in the program folder, written with the app's own pictures). It updates itself: the
+Update button in the toolbar, then "Build version X", then "Restart now", and "Go back" to the version before.
+Removal is a button in Settings; it keeps settings, the queue, logs and every video.
+
+**What it can make.** Any of the 2,256 pairings (48 fighters, each against each of the other 47, either side), on any
+theme the pair is offered: pick the two fighters, balance, pick a seed from the shortlist with its picture and
+sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`.
+
+**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 48 names,
+`bf_content::themes::PORTED_THEMES` 62).
+
+- **The 20 kit fighters are exact** against the Python kit: ACOUSTIC, ALTO SAX, BASS CLARINET, BASS DRUM, BASSOON,
+  CELLO, CLARINET, CONTRABASS, ELECTRIC, EUPHONIUM, FLUTE, HORN, OBOE, ORGAN, PIANO, SOUSAPHONE, TENOR SAX, TROMBONE,
+  TRUMPET, TUBA.
+- **The 10 older fighters were ported "close enough for the eye test"**, as the owner decided on Nov 14: ACCORDION,
+  BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN. They fight, look and sound like
+  themselves, but are not checked bit for bit against their old episodes. Each starts on its own home theme.
+- **The 18 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 9), each with its own move set and VS
+  card: CORNET, CONTRABASS CLARINET, MARIMBA, PICCOLO, SOPRANO SAX, MELLOPHONE, TIMPANI, CONTRABASSOON, FLUGELHORN,
+  SNARE DRUM, OCTOBASS, BASS GUITAR, OPHICLEIDE, BARITONE HORN, BASS SAX (these three arrived in version 1.10.0,
+  Dec 2), ENGLISH HORN (Dec 3, `docs/superpowers/specs/2026-12-03-english-horn-fighter-design.md`), SUB-CONTRABASS SAX (Dec 9,
+  see "The Sub-contrabass Sax" under the fight rework), SOPRILLO SAX (Dec 9, see "The Soprillo Sax" there). HORN is
+  shown as
+  FRENCH HORN (its roster key stays HORN).
+- **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
+  tango, heist, horror trap, hot jazz, mambo, prog duel, second line, stadium rock.
+- **The 12 older themes were ported the same way, by eye and ear**: Balkan fire, brass house, dark breakbeat, drift
+  phonk, gothic horror, industrial, noir jazz, orchestral drill, sea shanty, ska-punk, spaghetti western, villain
+  march.
+- **36 more themes were made in the Studio** (Nov 16 to 18), sorted into the theme picker's categories.
+- A pair is offered only the themes whose music has every hit its fighters play. When a pairing is uneven,
+  Auto-balance sets the handicap so the fight is fair. GUITAR and SAX stay retired: their roster entries are kept so
+  old episodes replay, and they are never offered.
+
+**The music system** (milestone 5, `docs/studio/2026-11-15-ballfight-studio-plan-m5-music.md`). Each fight has an
+arrangement, switched on the Music screen:
+
+- **Composed**, the default for every new pairing: the theme's layered arrangement follows the fight's story (fills
+  at lead changes, a breakdown at a desperation move, everything in for the final exchange, the tape stop at the
+  K.O., the victory section, the build back into frame 0), and each fighter's part and victory solo are written by
+  Composer 2 (`bf-content/src/composer2/`, below: "Which fighters the composer writes") from the fight, the
+  fighter's idiom sheet, the theme family's style guide and the music seed. The Music screen re-rolls the music
+  seed and can keep one fighter's line as it is; the other's part then keeps clear of that line. The first composer
+  (`compose`, its styles and its harmony pass, the `melodies` survey) was removed on Dec 3, 2026 once every fighter
+  had a sheet: `composer.rs` keeps only the Auto pick of the melody style, which is now a lean of the writer, and a
+  fighter's `personality.rs` is read for its signature motifs alone.
+  Since the sound upgrade's stage 2 (Nov 25, 2026) every theme's Composed band plays its own patterns: a `GROOVE`
+  beside the theme's `TABLE` (`bf-sound/src/music/groove.rs` explains the step strings), with its swing, its bus
+  levels and the buses that get a phone's overtones. **A new theme needs a groove**: `bf-harness/tests/bands.rs`
+  fails a theme that plays the shared patterns or whose band loses more than 5 dB on a phone. Measure and tune it with
+  `cargo run --release -p bf-harness --example bands -- <theme>` (it renders, it is not a test run).
+  The Composed master keeps each fighter `polish::OVER_BAND` dB over its band by ear: 3 dB since Nov 26, 2026 (it was
+  5, which Aedan heard as a band "way too quiet"; 1 dB suited some fights and not others, so the default is halfway).
+  The Music screen's **Band** slider moves it for one fight: `music.band_level`, -6 to +6 dB in half dB (0, the usual
+  mix, is not written), each fighter standing `OVER_BAND - band_level` over the band; `ballfight sound --band-level`
+  does the same. A louder band lowers the render band check's floor by as much, so its fix never undoes the slider.
+  Each fighter has its own tuning beside it (Dec 3, 2026, Aedan: "the opponent is pretty quiet by comparison" in the
+  tuba fights): `[music.tuning]`, a row a fighter, `level` (the Music screen's **Volume**, -6 to +6 dB added to that
+  fighter's target), `showy` and `busy` (-1, 0 or +1: "How showy" shifts the performer's technique ramp by a third,
+  "How busy" shifts the writer's busyness, both only for a fighter the composer writes), and since Dec 4, 2026
+  `hits` (the **Backing hits** slider, -6 to +6 dB around the backing level) and `limit` (the **Backing hit limit**
+  menu: at most one added note in 8, 4, 2 or 1 sixteenths; 2 is the usual). The usual tuning is not
+  written. **Backing hits** (Dec 4, 2026, Aedan: "I also want their main attacks to make some sort of playing, even
+  if its a little quiter"; design `docs/studio/2026-12-04-backing-hits-design.md`): in the bars a written fighter
+  backs, `Writer::backing_hits` gives its ordinary hits and light moments a note each (one a limit span, a hit over a
+  light moment): a short chord-note answer high in the backing range where the other's tune starts no note within a
+  sixteenth, else a re-strike of the held note; a bass line only re-strikes or moves a note onto the moment, a drum
+  plays a ghost stroke. Each added note carries `Note::tap` (its moment's exact time) and plays plain at
+  `BACKING + hits` dB, below the -5 dB floor only when the slider asks. On its own turn a landed hit gets its note
+  past the bar's `ROOM` limit. The Music screen's switch under Band writes `music.backing_hits = false` when off. The balance is measured as a phone plays it (250 Hz high-pass), which left a low fighter 2 to 3 dB over
+  its opponent on full-range speakers; since Dec 3, 2026 (Aedan: "Meet in the middle") half of what a fighter has
+  under 250 Hz comes off its target (`polish::MEET`, `heard::low_lift`), so a tuba stands about 1 dB over on big
+  speakers and about 1.5 dB under on a phone. The Volume slider evens a fight further.
+  Before FIGHT! the master holds the same place (`polish::intro`, since Dec 3, 2026: Aedan heard the fighters as
+  "pretty much inaudible" in the intro): where the fighters stand lower over the band on the title card than in
+  the fight, half the difference goes onto them and half comes off the band's music, 4 dB each at the most.
+  **Which fighters the composer writes** (Composer 2, `bf-content/src/composer2/`): a fighter with an idiom sheet
+  (`composer2/idiom/{brass,flutes,reeds,bowed,plucked,keys,struck,electronic}.rs`: the pilot's TRUMPET, CLARINET
+  and TUBA, since stage 2 every brass, flute and reed fighter, since stage 3 the five bowed strings, since stage 4
+  the plucked strings and the keyboards, which play chords under the other fighter's tune: `Backing::Chords`, a
+  written note of `Kind::Chord` with its other notes in `Note::with`, strummed or rolled by the performer; since
+  stage 5 every fighter but the TARGET DUMMY: the marimba and timpani, the drums (`Backing::Groove(&Kit)`: a
+  written groove under the other fighter's tune and under the drum's own phrases of strokes, `Note::strength` how
+  hard each is struck, `WrittenPart::own_levels` so the player leaves the voice's own balance alone), the SYNTH
+  (`Backing::Arp`) and the TURNTABLES; a part whose written notes are more than its voice's plain note gives them
+  through `Sound::written_note`, as the synth's waveforms and the decks' stabs). A sheet names the tune range, the techniques by level of the ramp, the heavy-hit sound and
+  the fighter kind's own events (`Reads`: its ordinary hits, its light moments, its special moves and how long each
+  one's sound lasts, `sounds` for a move sound that starts on an event of its own, `beats` for one whose length is
+  the music's). Its `sound.rs` skips its
+  ordinary notes and its solo under `ctx.writes(name)` and keeps its effects and special-move sounds.
+  **Style guides** (`composer2/guide.rs`): one `Guide` per theme family (`ALL`, `guide_of(theme)`; a theme without
+  a family is a march) holds the tune's rhythm cells and closes at three levels, the bass line, the chord rhythm,
+  the drum groove (`Beat::{Low, Back, Tick}`, played on each drum's own pieces through `Kit::down`, `back`, `tick`
+  and `leans`), the middle section's chords and the techniques the style leaves out (`left_out`; a heavy hit keeps
+  its own). A new family needs a guide in `ALL` and a line in `tests/composer2_guides.rs`. The player levels a
+  note by up to 18 dB (`player::REACH`); `written_report` lists any note out of its reach.
+  `bf-harness/tests/composer2_winds.rs`, `composer2_strings.rs`, `composer2_chords.rs` and `composer2_struck.rs`
+  simulate one fight per converted fighter, `composer2_guides.rs` one fight per theme family, and hold
+  it to the pilot's rules (`tests/written/mod.rs`); a new fighter needs a sheet, the split and a line in its
+  family's suite. To find a sound someone heard in a fight, `written_report <toml> <bfrec> --notes` lists every note
+  that is not a plain one with its time and how it is played, and `--master` prints how the master set each
+  fighter against the band (its stand before the trim, the trim, what its lows gave back). A fighter's own fixed
+  sounds (a title chord, a stinger, a move's tune) follow the fight's key under Composed through
+  `fighters/shared/keyed.rs`. A note too short to speak at its strength (a
+  grace note on a slow reed) is blown harder by the player (`player::sounded`).
+  After changing `OVER_BAND`, write the level table again (`ballfight levels fights/dev/bold_<fighter>.toml ...`,
+  one per fighter, `--write crates/bf-content/src/levels_table.rs`).
+  Stage 3 (S1) gives fighters a voice toward the real instrument, under Composed only (Classic keeps the ported
+  tone bit for bit): the saxes first (`bari_tone_real`, the alto's and soprano's `tone_real`, `tenor_tone_real`).
+  A voice that plays through `ctx.note` opts in with `Voice::reworked` and `Voice::note_real`; parts with their own
+  tone functions (alto, bari, tenor) choose the real tone under `ctx.composed_on()`. Repeats of one note take turns
+  among three variants (`voice::real::Repeats`). The shared pieces are in `bf-sound/src/voice/real.rs` (`levels`,
+  `reshape`, `buzz`, `wobble`). From the low instruments on, a voice is reworked from the outside instead: its own
+  note through an overtone `Correction` (a peak or dip at each of the first seven harmonics, `real::correct`), a
+  slower start and a quicker stop (`real::Rework`, `Voice::rework`). `references -- correct "<FIGHTER>"` writes
+  the table, refining it until the corrected notes match the real ones. A peak can only lift an overtone that is
+  there, so overtones a voice barely has (15 dB or more under the real balance) are first added (`real::Fill`,
+  `real::fill`: the note's own fundamental as an analytic signal, raised to each harmonic, so the added partials
+  follow its vibrato and bends); the reworked note keeps the voice's own loudness. A note still over 5 dB off whose
+  own fundamental is weak (the electric's pickup notch at 63) has the overtones it lacks against its strongest added
+  too, at the real balance beside its fundamental, so a `Fill` level can be over the fundamental. A plucked or
+  struck voice sets `Rework::keep_shape` (`real::follow`: its own loudness moment by moment), because the narrow
+  peaks rebuild its low harmonics over tens of milliseconds and would soften its snap into a swell. Parts that make
+  their own notes (piccolo, oboe, clarinet, bass clarinet, bassoon, marimba, the bagpipes' chanter, the accordion's
+  reeds) keep their Classic function and add a `played` (or `ch`, `bsn`, `chord`) that reworks it under Composed
+  through `real::RealNotes`. A fighter measured against a relative FluidR3
+  lacks is aimed at it shaded (`references.rs` `tilt`: cornet 0.5 and flugelhorn 1 dB per harmonic mellower than the
+  trumpet, mellophone 0.5 brighter than the horn), so a family keeps its voices apart; the euphonium is aimed 1.5 dB
+  per harmonic brighter than FluidR3's tuba, which is nearly pure at the euphonium's pitches and left it muffled. A
+  `Fill` lays overtones in only up to the eighth, so a filled voice's brightness stopped dead there (the final
+  spectrogram review, Nov 26: the brass and clarinets 19 to 31 dB darker above the eighth than the real ones, with
+  only breath noise left). `Rework::tail` (`real::tail`, tables from `references -- tail "<FIGHTER>"`) carries the
+  trumpet, cornet, flugelhorn, horn, the three clarinets and the chanter on above it: the real 9th to 12th (beside
+  the 5th to 8th together), then falling on to the 24th, adding only what a note's own harmonics lack.
+  `references -- compare` prints it ("above the eighth") and `real_voices.rs` holds those voices to at most 12 dB
+  darker there than the real ones. Drums (timpani, bass drum, the kit, the
+  snare drum) and the synth get only the repeats' differences: a drum's overtones are not a note's harmonics, and
+  the synth has no real instrument (the snare's strokes take turns through its own `played`). The turntables are
+  left as they are: every scratch already follows the floor's own curve and noise. FluidR3 is silent for the tuba above 72 and
+  the contrabass above 57; those notes keep the table's last row. The real instruments' fingerprints are
+  `bf-harness/tests/reference/fluidr3.json`, made on the owner's PC (FluidR3 through fluidsynth, tools in
+  `F:\bf-refs`, `references -- render`); `references -- profile` prints a voice's overtone table from them and
+  `references -- compare "<FIGHTER>"` measures a reworked voice note by note. `tests/real_voices.rs` is S1's test:
+  every note nearer its own real instrument than its rivals, and at most 6 dB from it.
+- **Classic**: each theme's ported bed with the fighters' kit lines and solos. The series' own match-ups (a kit pair,
+  an older episode's pair, and every imported episode) keep Classic, so they sound as they always did. Classic is
+  one click away for any other fight.
+
+**Proof that it matches the kit** (`docs/studio/m3-measurements.md`). Every kit pairing passed its pair gate (17
+pairs plus milestone 1's FLUTE vs TROMBONE). Rendered from the kit's own fights, 17 of the 18 kit episodes pass all
+15 checks; the 18th is TROMBONE vs HORN (see the limits below).
+
+**How fast it is** (this PC, `docs/studio/m6-measurements.md`): the seed search runs about 6,000 to 7,000 fights a
+second; a whole 61 s video takes about 82 seconds with "Best quality" (most of it is the video encoder) and less
+with "Faster" (Settings).
+
+## Where the program and its data live
+
+The installed program (`bf-pack`, `studio/crates/bf-pack/README.md`):
+
+```
+%LOCALAPPDATA%\Programs\BALLFIGHT Studio\
+  ballfight-studio.exe   ballfight.ico   update.toml   MANIFEST.txt
+  ffmpeg\ffmpeg.exe  ffmpeg\ffprobe.exe  ffmpeg\LICENSE.txt  ffmpeg\ABOUT.txt
+  guide\index.html  guide\pictures\*.png
+  .next\       (only while an update waits for a restart)
+  .previous\   (the version before the last update, for "Go back")
+%APPDATA%\Microsoft\Windows\Start Menu\Programs\BALLFIGHT Studio.lnk
+<Desktop>\BALLFIGHT Studio.lnk
+```
+
+The app's data:
+
+```
+%APPDATA%\BALLFIGHT Studio\config\     settings.toml  queue.json
+%LOCALAPPDATA%\BALLFIGHT Studio\cache\  shortlists\
+%LOCALAPPDATA%\BALLFIGHT Studio\data\   logs\  source\  build\  downloads\
+```
+
+`logs\` holds `start.txt` (what the last start found: version, graphics card, ffmpeg, output folder, any error) and
+`crash-YYYYMMDD-HHMMSS.txt` fault reports (the newest 20). When something goes wrong, ask the owner for those files.
+`source\` is the app's own copy of the repo for updates, `build\` its build folder (several GB), `downloads\` the
+ffmpeg archive. Videos go to `Videos\BALLFIGHT\<a>_vs_<b>\` unless Settings says otherwise.
+
+**How the owner starts it:** the owner double-clicks the app. Build sessions use the `ballfight` command line and
+the app's options as `studio/README.md` and `studio/crates/bf-app/README.md` describe.
+
+## How a version reaches the owner
+
+Updates follow release tags, not a branch (route A of the packaging plan's decision D1: the app builds the new
+version on this PC; no download, no token in the app).
+
+1. Bump `[workspace.package] version` in `studio/Cargo.toml` (and let cargo update `Cargo.lock`).
+2. Add the version's frozen saved files (the rule for `tests/compat/<version>/`, below).
+3. Run the **quick install check** (below), commit and push. Don't wait for CI (`.github/workflows/studio.yml`):
+   it runs in the background, and anything it catches is fixed in the next version. Before tagging, open the last
+   GitHub run of the previous tag (Actions, workflow `studio`) and fix what it caught: nobody else looks (lesson of
+   1.8.0 and 1.8.1, whose checks were red for two releases). The two jobs run on GitHub's Windows machines for every push and
+   pull request (since 2026-11-26, to keep this PC free); a manual run can ask for this PC's runner instead
+   (`tools/pc-runner/README.md`).
+   The first builds the
+   command line and the app, tests bf-core, bf-sim and bf-pack, renders and encodes the example episode, tests the
+   app without a window and checks the package (each step runs even when an earlier one failed, unless it needs
+   that step's output); the second runs `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D
+   warnings` and the tests of bf-story, bf-sound, bf-picture, bf-content and bf-export. bf-harness (which needs
+   git-ignored reference files) and the interface tests (which need a DirectX 12 adapter) run only on this PC.
+4. Push the tag `studio-v<version>` on that commit (`studio-v<version>-rc.1` for a candidate).
+5. The owner clicks Update in the app. The app fetches the newest `studio-v*` tag into `data\source`, runs
+   `cargo build --release --locked -p bf-app` there at below-normal priority, checks that the new exe names the
+   tag's version and commit, and offers "Restart now".
+
+### Quick install check (the default for every install)
+
+The owner, Nov 16, 2026: speed over exhaustive checks. The full release suite (3,679 tests in 170 groups) took about
+77 minutes on this PC: about 42 minutes to compile the test programs and about 32 minutes to run them. Installs don't
+run it. From `studio/`, in the main folder:
+
+1. `cargo build --release -p bf-app -p bf-pack` (the two exes the install uses).
+2. `cargo test --release -p bf-app` (the app's own tests and every screen and flow, including the real-roster check
+   of the fighter and theme counts in `tests/ui/matchup.rs`; about 5 minutes of running).
+3. `cargo test --release -p bf-cli --test e2e` (one whole video renders end to end; about 1 minute).
+4. Only the tests for what changed since the last tag (`git diff --stat studio-v<last>..HEAD`): for a new or changed
+   fighter, its `cargo test --release -p bf-harness --test fighter_<name>`; for a changed crate, `cargo test
+   --release -p <crate>`. Skip the other fighters' match checks, the theme parity checks and the composer sweeps.
+
+Then install with `studio\target\release\ballfight-pack.exe install --exe studio\target\release\ballfight-studio.exe
+--from <repo root>`. On this PC, five `bf-app` update/search tests can time out when many tests run at once; rerun
+them alone before calling them failures. The fighter tests for bagpipes, bari_sax, synth, turntables and viola fail
+here only because their git-ignored cache files are missing.
+
+The GUITAR and SAX guard test (`bf-app/tests/retired.rs`) was removed on the owner's word (Nov 16, 2026: "The
+checks for Guitar and Sax are unnecessary and you can remove those altogether"). The two stay retired; only the
+test is gone.
+
+A tag's version must equal the workspace version. A version tagged twice is not offered again (it is not newer). A
+pre-release is offered only to an app that is itself a pre-release of that version or older.
+
+**The rule for `tests/compat/<version>/`.** Every release adds a folder for its own version, made once with the
+app's own code and then frozen; no folder is ever rewritten. From `studio/`:
+`BF_BLESS=1 cargo test --release -p bf-app --test compat make_this_versions_files` (it refuses a folder that already
+holds files), then add the new folder's SHA-256s to `FROZEN` in `crates/bf-app/tests/compat.rs`, as
+`tests/compat/0.1.0/README.md` describes.
+
+## What a build session needs on this PC
+
+- Git, signed in to GitHub (the credential manager is already set up), and rustup. The toolchain is pinned in
+  `studio/rust-toolchain.toml` (1.99.1); rustup fetches it by itself.
+- Work in `studio/`. The gates before any commit: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D
+  warnings`, and the tests of what changed (below). GitHub CI runs fmt, clippy and the tests of every crate but
+  bf-harness (see the release steps above). An install runs only the quick install check above.
+- **Feature and fighter work tests only what is needed** (the owner, Nov 16, 2026: "For adding features, make the
+  tests only test what is necessary."). While building, and before merging, run only the tests of the crates and
+  fighters you changed (`cargo test -p <crate>`, `--test fighter_<name>`), plus `cargo check --workspace
+  --all-targets` so nothing else breaks to compile, and the count snapshots in `bf-app/tests/ui` when a count
+  changes. Don't run the whole suite; GitHub CI does that.
+- **Tests run on this PC, never in a cloud container** (the owner, Nov 23, 2026). A thread that works on this PC
+  (Remote Control) runs its tests here as above. A thread in a cloud container builds and tests nothing there: it
+  pushes, and names the tests it needs in its last commit's message, one line each, `PC-Tests: -p bf-sim --test
+  violin_quick` (what follows `cargo test --release --locked` in `studio/`), at most 10 lines; one line can name
+  several test files (`-p bf-harness --test a --test b`) or filters (`--lib -- music:: polish`). The `pc-tests`
+  workflow runs them on this PC's runner, with the reference cache and DirectX 12, so bf-harness and the interface
+  tests run too; the result is on that run's page (Actions, `pc-tests`). The same rules choose the tests: only what
+  changed, none for a small change. Every push that touches `studio/` also runs the `studio` checks on this PC.
+  Setup, the switch (`BF_PC_RUNNER`) and fixes: `tools/pc-runner/README.md`. The runner keeps its own build folder in
+  `F:\bf-runner\target` (30 to 95 GB), which counts toward the 150 GB to keep free on F:.
+- The reference Python (`.studio-tools\py313`) only for the exact route below.
+- **Nothing under `projects/`, `reelkit/` or `series/` is ever edited.** `git status --short projects reelkit series`
+  must be empty before every commit.
+
+### Disk space: build folders (read before making a worktree)
+
+One Rust build folder (`target`) of this repo grows to 30-95 GB, and the owner's F: drive filled twice (Nov 14 and
+Nov 16, 2026) from threads each keeping their own. The rules:
+
+- **Default: no worktree.** Build in the main folder, so its one `studio\target` is shared. (One shared
+  `CARGO_TARGET_DIR` for several checkouts building at the same time gave stale-crate errors, so sharing is only for
+  one checkout.)
+- **If a thread needs its own checkout**, make it as a git worktree at `.wt\<name>` (git-excluded) and point its
+  builds at `.wt\<name>-target`: `$env:CARGO_TARGET_DIR = "<repo>\.wt\<name>-target"`, and
+  `$env:CARGO_PROFILE_DEV_DEBUG = "line-tables-only"` to roughly halve its debug build. Never put clones, worktrees or
+  `target-*` folders anywhere else (not next to the repo, not in `studio\`), so the cleanup script finds them.
+- **At most three own build folders at once.** Before making one, run the cleanup script's report and check free
+  space on F: (keep at least 150 GB free).
+- **When the work is merged and pushed, clean up before ending the thread:**
+  `powershell -ExecutionPolicy Bypass -File studio\scripts\clean-builds.ps1 -Apply`. It lists every checkout with
+  its size; it deletes only checkouts that are clean, pushed and merged into the build branch, and never one a program
+  is running from. `-TrimMain` also drops the main folder's debug build when nothing uses it. Without `-Apply` it only
+  reports.
+- Keep `studio\reference\.cache` (pinned test data, slow to remake); the script never touches `studio\reference`.
+
+## The TARGET DUMMY (developer fighter, Nov 18)
+
+Engine 2 was scrapped on Nov 18 (the owner's call: Engine 1's look and characters stay; only cooler effects were ever
+wanted, to be shown visually before they are built). The one thing kept from it is the idea of a **TARGET DUMMY**:
+a straw training dummy that never attacks, drifts round the ring and can still be knocked out, for example renders of
+another fighter's moves. It is in the roster (`bf-content/data/roster_dev.json`, `fighters::DEV`) so a fight file can
+name it, but never offered in the app. Its weapon and abilities are kind `dummy` (`bf_core::roster::DUMMY`), which the
+engine lets in and skips. Example: `ballfight render fights/dev/trumpet_vs_target_dummy.toml --out <folder>`. Its
+fights never "fit the series" (no lead changes); that is expected, and the render's own checks pass.
+
+## The fight rework: ground rules (Dec 8)
+
+The owner is reworking the fighters one by one (character, fighting style, attacks; fighters that move with intent
+and look powerful). Before the first fighter, the ground rules every fight follows were built. Design and the
+owner's picks: `2026-12-08-fight-rework-ground-rules-design.md`; plan: `2026-12-08-fight-rework-ground-rules-plan.md`;
+what was measured: `fight-rework-measurements.md`.
+
+- **The switch.** A fight follows the ground rules only when its fight file has `rework = 1` under `[pair_rules]`
+  (`Rules::reworked()`, `FightFile::reworked()`). A fight started in the app gets it (`bf-app/src/engine/convert.rs`,
+  `rework_rules`); a fight opened from its own file keeps what it has, so every older fight replays to the bit.
+  `forms = [n, n]` beside it says which form of each fighter fights: 1 is the starter brain, 2 and up are a
+  fighter's reworks. `bf_sim::brain::starter::latest_form(name)` is what a new fight gets. **A form is frozen
+  once it is merged**: a rework adds a form, it never edits an older one.
+- **The brain** is `bf-sim/src/brain/`: `mod.rs` (footwork: a fighter turns and changes pace, weight classes, the
+  aim that leads a steering enemy, `lead`), `blocks.rs` (the kit: hunt, keep a distance, circle, cut off, herd to
+  the ropes, wind up and charge with a barge), `pacing.rs` (the shape of a fight: exchanges, heavy hits send the
+  victim flying, rope slams, follow-ups, the fight heats up, no dead air, a special is set up, every strength has
+  a cost), `tells.rs` (an attack is announced before it lands; a dodge reads it), `starter.rs` (form 1 of all 48:
+  one table row a fighter), `tests.rs`. Events it adds to a recording: `tell`, `setup`, `dash`, `dodge`, `barge`,
+  `rope_slam` (and hits of kind `rope_slam`; `slam` is the older slam ability's).
+- **1000 hit points.** The engine keeps its units (100). Everything a person sees in a rework fight is times ten:
+  `FightFile::hp_shown()`, `PictureCtx::hp_x` (the HUD, the ball tags, the damage numbers), the Seeds screen and
+  the beat sheet's wording (`BeatSheet::hp_x`). The fighters' own ability texts still say "below 25 HP"; each
+  rework rewrites its fighter's.
+- **The picture** of the new events is `bf-picture/src/bold/rework.rs` (bold look only): wind-up rings and aim
+  line, dash lane, dodge chips, barge burst, the rope-slam star. A banner of a move that was set up counts in.
+- **Tools.** `ballfight pairs` fights everyone against everyone and prints, per fighter, how its fights go
+  (`--classic` for today's fights, `--only NAME`, `--dmg 0.45` for fights of a normal length). `ballfight pairs
+  --dummy` is the target check: the TARGET DUMMY now has six behaviours, picked by its form (1 still, 2 straight,
+  3 strafing, 4 charging, 5 keep-away, 6 dodging: `forms = [1, 4]`), and the tool prints a fighter's hits against
+  each. `ballfight specials` listens to every special move and lists the silent ones. `studio/tools/rework/clips.py`
+  renders short real-app clips from a list of jobs (pair, seed, forms, seconds) for the fighter pages.
+- **How a fighter is reworked** (the owner's standing asks): one fighter at a time, a brainstorm page with many
+  attack ideas, every example a real app render, shown against all six dummy behaviours; every special move plays
+  noise or notes (check with `ballfight specials --only NAME`); then the build adds that fighter's form 2 (its own
+  brain file beside `starter.rs`, its attacks behind the form), raises `latest_form` for it, and the balance is
+  checked again (`ballfight pairs --only NAME`). Weak attacks are not tuned through the starter rows.
+- Not built: GM10 (slip out of a corner); no pile-ups were measured.
+
+### The Tuba, the first reworked fighter (Dec 9)
+
+Design and the owner's picks: `2026-12-08-tuba-rework-design.md`. `latest_form("TUBA")` is 2, so a new fight in the
+app gets the reworked Tuba; a fight with `forms = [1, n]`, or without `rework`, is the Tuba it always was.
+
+- **The engine** is `bf-sim/src/brain/tuba.rs` (tests in `brain/tuba/tests.rs`): the bouncer and heavyweight, the
+  two-beat breath with its 40 degree cone, the gust, the rampage (OOMPAH), the brass pen (BRASS WALL) and the belly
+  flop (SUBSONIC). It takes the swallow's beat and step (`schedule.rs`), the three abilities (`abilities/mod.rs`,
+  `tuba::fire`) and the footwork (`starter.rs`, `tuba::want`) only when `tuba::on` says so. Its damage numbers are
+  its own constants at the top of the file, not the roster's (the roster's are form 1's).
+- **The big impact** of a spit (`hit` of kind `cannon`) lands on the rope the enemy is thrown at. With no room for a
+  ball between the Tuba and that rope, `spit` writes the `rope` event and the hit at once and sends the enemy off
+  that rope past the Tuba; the far rope is then an ordinary bounce. (Before, the heavy-hit knock "away from the
+  attacker" flipped a rope-hugging enemy across the ring and the impact landed on the far rope.)
+- **The picture** is `bf-content/src/fighters/tuba/form2.rs` (balls and floor) and `form2_ink.rs` (what stands in
+  the ring, the crisp marks), bold look only, every hook behind `TubaLook::form2` (read from the recording's
+  `rework` and `forms` rules). **The sound** is `TubaSound::form2` in `sound.rs`, behind the same test.
+- **Balance (ground rule 9).** `ballfight pairs --only TUBA --dmg 0.45`: it wins 63% of its fights against the other
+  45 (the starter Tuba won 51%, the classic one 26%), with the try-out damage numbers times 0.85. Against the six
+  rivals of its page (Trumpet, Violin, Piccolo, Bass Drum, Clarinet, Harp) that is 22 of 120: those six are hard
+  match-ups for it, and tuning to half against them put it at 81% roster-wide.
+- **Tools now fight a fighter in its newest form**: `ballfight pairs` (both corners) and `ballfight lab` (see below).
+
+### The Euphonium, the second reworked fighter (Dec 9)
+
+Design and the owner's picks: `2026-12-09-euphonium-rework-design.md`. `latest_form("EUPHONIUM")` is 2, so a new
+fight in the app gets the reworked Euphonium; a fight with `forms = [1, n]`, or without `rework`, is the Euphonium
+it always was.
+
+- **The engine** is `bf-sim/src/brain/euphonium.rs` (tests in `brain/euphonium/tests.rs`): the parade march, one
+  big shell every two beats whose mark creeps after the enemy and locks half a beat before it lands, point blank,
+  the craters, the marching band (MARCHING ORDERS), the switch (IDENTITY CRISIS) and the big one (NOT A TUBA). It
+  takes the mortar's turn and a step of its own (`schedule.rs`), the three abilities (`abilities/mod.rs`,
+  `euphonium::fire`) and the footwork (`starter.rs`, `euphonium::want`) only when `euphonium::on` says so. Every
+  shell is one of the mortar's own, so `mortar` and `shell` events are as in form 1; an `fx_shell` event gives the
+  picture each shell's size. Every number is a constant at the top of the file, not the roster's (the roster's are
+  form 1's).
+- **The picture** is `bf-content/src/fighters/euphonium/form2.rs` (what the files share), `form2_comic.rs` (the
+  standard attack in the comic-book look Aedan picked on Dec 11, code EV1: a brass cannonball, a dashed target
+  that snaps to a red ring at the lock, a BOOM star over the hit flash, cel-shaded pools that set to a stain, a
+  comic flame for the point-blank blast; floor shapes in `canvas_overlay`, the star in `after_post`),
+  `form2_moves.rs` (the full parade, the great bell and the victory parade) and `form2_switch.rs` (the brass
+  tubing with its three valves, and the high outlined bomb), bold look only, every hook behind
+  `EuphoniumLook::form2` (read from the recording's `rework` and `forms` rules). Aedan's Dec 11 picks on top of
+  EV1: EC2 (the euphonium fills more of its ball in bright brass, `sprite_k` and `ball_lit`; its bell leans toward
+  the next mark through the sprite's roll, `comic_lean`, in 4-degree steps so the sprite cache stays small; the
+  ball kicks back and squashes as a shell leaves, `comic_kick` from `bold_state`), EC7 (the specials in the same
+  comic look: flat tones and ink edges, every floor mark hard-edged in `canvas_overlay` instead of the soft floor
+  light, a BONG star over everything where the great bell lands) and EC8 (after a K.O. win the band falls in
+  behind it for a lap of the ring with ticker tape and notes from the bell: `parade_state` moves the winner in
+  `Phase::Tail`, back to the engine's glide home by `gl`). **Form 3** (Dec 11, Aedan: the point blank "doesn't
+  really fit the kit. Just make it shoot close to itself") is form 2 without point blank (`brain::euphonium::FORM`
+  = 3, `FORM_2` kept frozen so form 2 fights replay the same): an enemy in touch gets the shell, landing beside
+  the Euphonium. Picture and sound draw forms 2 and 3 alike. `pairs --only EUPHONIUM --dmg 0.45 --seeds 6`: 66% of
+  its K.O. fights won (form 2: 60%), 28% with no K.O.
+  **The sound** is `EuphoniumSound::form2` in `sound.rs`, behind the same test.
+- **Balance (ground rule 9).** `ballfight pairs --only EUPHONIUM --dmg 0.45`: it wins 60% of its K.O. fights
+  against the other 45 (31% of its fights end without a K.O.), with the try-out damage numbers times 0.42 (`TUNE`;
+  untuned it won 96%). Pairings are lopsided either way: fighters that do not sidestep the locked mark take most
+  shells and lose, and fighters that cling to it turn every shot into a point-blank blast and win. Against the six
+  rivals of its page (Trumpet, Violin, Piccolo, Bass Drum, Clarinet, Harp) it wins 32 of 120.
+- **The Clarinet** wins all of its fights against it at even handicaps: it stays in touch, so about 30 of the
+  Euphonium's shots a fight are point-blank blasts and only 5 are shells. Damage alone evens that pairing only by
+  making the blast worth more than the shell (shell x0.25, blast x0.9, the rest x0.42: 57% roster-wide, the
+  Clarinet 5 of 12, but 45% of fights without a K.O.), which was not done.
+
+### The Flute, the third reworked fighter (Dec 9)
+
+Design and the owner's picks: `2026-12-09-flute-rework-design.md`. `latest_form("FLUTE")` is 2, so a new fight in
+the app gets the reworked Flute; a fight with `forms = [1, n]`, or without `rework`, is the Flute it always was.
+
+- **The engine** is `bf-sim/src/brain/flute.rs` (tests in `brain/flute/tests.rs`): the trapper, the strike that
+  rears for a beat and locks its lane a third of a beat before it goes, thrown baskets, the bodyguard, the
+  blowpipe (FLUTTER TONGUE), the dance (SNAKE DANCE) and the king cobra (PICCOLO). It takes the striker's beat
+  (basket drops), its sixteenth grid (in place of the nips) and a step after the striker's own (`schedule.rs`), the
+  three abilities (`abilities/mod.rs`, `flute::fire`) and the footwork (`starter.rs`, `flute::want`) only when
+  `flute::on` says so. The cobras stay the striker's own baskets, so `basket` and `strike` events are as in form
+  1 and the look finds them as before; what is new goes out as the events listed at the top of the file. Every
+  number is a constant there, not the roster's (the roster's are form 1's).
+- **The picture** is `bf-content/src/fighters/flute/snake.rs` (the charmed cobra: a posed body with coils, sway,
+  hood, rear, strike and wobble; the king is the same snake made big in steel and gold), `form2.rs` (which fight
+  is a form 2 fight, the snakes in place of the starter's cobras, the floor's shadows) and `form2_ink.rs` (the
+  crisp marks: the shadow that goes first and the fang marks, the tumbling basket, the turban bodyguard, the
+  snake darts, the dance's ribbons, the emperor's entrance), bold look only, every hook behind `FluteLook::form2`
+  (read from the recording's `rework` and `forms` rules). The bodyguard is drawn in the cobras' own steel blue
+  with their dark bands and outline (the owner's call; it was emerald on the try-out page). **The sound** is
+  `FluteSound::form2` in `sound.rs`, behind the same test. The card's texts are in `cards.rs`.
+- **Balance (ground rule 9).** `ballfight pairs --only FLUTE --dmg 0.45 --seeds 6`: it wins 59% of its K.O. fights
+  against the other 45 with the try-out damage numbers times 0.45 (`TUNE`; untuned it won 96%). About half of
+  those test fights end without a K.O. (51%; 28% at x0.5, where it wins 74%): at this scale it needs most of a
+  minute to take 1000 HP, and so do most opponents against a Flute that circles out of reach. Most pairings are
+  one-sided either way. Against the six rivals of its page, 20 fights each from the left corner: Bass Drum 12 wins
+  of 12 K.O.s, Piccolo 2 of 2, Trumpet 0 of 2, Violin 0 of 1, Clarinet 0 of 19, Harp 0 of 20.
+- **The king cobra** needs the Flute under 250 HP, so it shows in about a third of its fights at this balance
+  (32% over 270 fights; under one in ten untuned).
+- **The Clarinet, the Harp, the Horn, the Trombone, the Bass Clarinet, the Contrabassoon and the Organ** win
+  every fight against it that ends: they reach further than a cobra or stay on top of the Flute. Damage alone
+  evens those pairings only near the untuned numbers, where it beats nearly everyone else.
+
+### The Sub-contrabass Sax, the first fighter born reworked (Dec 9)
+
+Design and the owner's picks: `2026-12-09-sub-contrabass-sax-design.md`. A new fighter (the 47th), made on the
+workbench as a developer fighter and then given its roster place. It has one form: everything it does is its brain
+file, in any fight it is in (only its footwork waits for a rework fight).
+
+- **The engine** is `bf-sim/src/brain/subsax.rs` (tests in `brain/subsax/tests.rs`): 26 HERTZ (four wavefronts in a
+  cone, started on every fourth beat) and TIMBER (the horn falls along a locked lane on an enemy inside 2.5), the
+  giant steps whose footfalls stomp, the ropes that hum after its notes, 13 METRES (the floor shakes everywhere but
+  the calm patch round it), WORLD RECORD (it grows) and 164 YEARS (a lane is drawn, turns and is built, under 250
+  HP). Its roster kinds (`hertz`, `far`, `record`, `years`) carry only names, so the app, the HUD and the tools know
+  it; every number is a constant at the top of the brain file, and `BALANCE` there scales all its hits.
+- **The picture** is `bf-content/src/fighters/sub_contrabass_sax/`: `look.rs` orders the drawing, `attacks.rs` and
+  `specials.rs` draw the seven picked looks (Black tide, Demolition, Shock rings, Red hot ropes, Subwoofer, Tape
+  measure, and the assembly on the blueprint floor), `shared.rs` holds their tools. Its ball is pitch black, so its
+  look gives a lighter tone for its name, HP bar and VS-card name (`Look::hud_colour`, a hook any dark fighter can
+  use). **The sound** is `sound.rs` (a low note or noise for every move) on its own voice, `voice.rs`: Sx1 on the reed
+  engine, the bass sax's cone twice as long, in tune from its 26 Hz A flat up.
+- **The app's corner card** cannot fit its 14-letter first word at 21 tall, so `screens/matchup.rs` writes the name
+  as "SUB-CONTRA" over "BASS SAX" (`HAND_SPLITS`).
+- **Balance.** `ballfight pairs --only "SUB-CONTRABASS SAX" --dmg 0.45 --seeds 3`: 56% against the other 46 with
+  every hit at 0.7 of its try-out number (84% at 1.0). The match-ups swing hard: at 0.7 it loses all six fights to
+  13 fighters and wins all six against 16. It never beats BASS DRUM, CLARINET, HORN or TROMBONE at any scale tried:
+  they fight on top of it, where only TIMBER reaches.
+
+### The Soprillo Sax, the second fighter born reworked (Dec 9)
+
+Design and the owner's picks: `2026-12-09-soprillo-sax-design.md`. A new fighter (the 48th), made on the workbench
+as a developer fighter and then given its roster place, the same way as the Sub-contrabass Sax. It has one form:
+everything it does is its brain file, in any fight it is in (only its footwork waits for a rework fight).
+
+- **The engine** is `bf-sim/src/brain/soprillo.rs` (tests in `brain/soprillo/tests.rs`): RUN RINGS (it laps the
+  enemy, the line it draws is a fence, a closed ring snaps shut), the flyweight footwork with the teleport (once in
+  four beats it stands on the far side of the enemy, cut on the way, only where it lands inside the ropes with the
+  enemy on its way), the rope that fires it back after a hard knock, YOUR OWN SIZE (the enemy is 0.6 of its size for
+  eight beats and hits like it), SMALL WORLD (the ropes close to 1.85 for eight beats, live, and it circles inside
+  them a lap a beat) and 33 CENTIMETRES (a speck at 52 units a second, dozens of bounces, a mark a pass, one tally
+  hit at the end, under 250 HP). Its roster kinds (`rings`, `shrink`, `world`, `tiny`) carry only names; every
+  number is a constant at the top of the brain file.
+- **The picture** is `bf-content/src/fighters/soprillo_sax/`: `look.rs` orders the drawing, `attacks.rs` draws RUN
+  RINGS as a live wire, the teleport's row of afterimages and the comet off the rope, `specials.rs` the glass jar,
+  the lights out with its laps, and the long exposure. A look that shows motion is drawn from where the fighter
+  really was and is (the teleport's `fx_blink` carries both ends), never at fixed offsets from a hit. **The sound**
+  is `sound.rs` on its own voice, `voice.rs`: So1 on the reed engine, the soprano's cone at half the length, in tune
+  from its A flat at 415 Hz to the B flat two octaves up; the level table marks it piercing, so its highs are tamed.
+- **Balance.** Almost nobody can hit it, so scaling its hits alone only makes fights that never end (hits at 0.6:
+  63% wins, 47% of the test fights without a K.O.). It is frail instead: every hit on it counts double (`FRAIL`,
+  through the ball's `guard`), and its own hits are at 0.9 (`BALANCE`). `ballfight pairs --only "SOPRILLO SAX" --dmg
+  0.45 --seeds 3`: 59% against the other 47 with 4% unfinished (92% untuned). It never beats BASS CLARINET, DRUMS,
+  HARP, HORN, OPHICLEIDE, ORGAN, SOUSAPHONE, TROMBONE or TRUMPET: they reach it wherever it runs, and HORN, HARP and
+  TROMBONE end it in 8 to 16 seconds at that test scale.
+- **The Classic sound lock** pairs each fighter without a theme fight with the next name of the list, so the
+  Sub-contrabass Sax's line became SUB-CONTRABASS SAX v SOPRILLO SAX when the Soprillo arrived.
+
+### The French Horn, the fourth reworked fighter (Dec 9)
+
+Design and the owner's picks: `2026-12-09-horn-rework-design.md` (RA1 the flamethrower, RS1 the backdraft, RR2 the
+rocket rip, RF1 FLASHOVER). `latest_form("HORN")` is 2, so a new fight in the app gets the reworked Horn; a fight
+with `forms = [1, n]`, or without `rework`, is the Horn it always was (the echo call).
+
+- **The engine** is `bf-sim/src/brain/horn.rs` (the jet, its footwork and the hooks; tests in `brain/horn/tests.rs`)
+  and `brain/horn/specials.rs` (the three specials). It takes the echo kind's sixteenth (`horn::tick` answers
+  `true`, so no echo is called), a step after the echo kind's (`schedule.rs`), the three abilities
+  (`abilities/mod.rs`; it has no other) and the footwork (`starter.rs`) only when `horn::on` says so. The rocket rip
+  sends the round-2 afterburner's events (`burner`, `burner_go`, `fx_jet`, `fx_bank`, `burner_off`, `patch`), so it
+  is drawn and heard as the try-out was. Every number is a constant there; `TUNE` scales every damage number.
+- **The new name.** Its low move is shown as FLASHOVER from form 2 on: `bf_core::roster::shown_move` gives the
+  name, `ability` and `setup` events carry it, the HUD (`ring/hud.rs`, through `Recording::move_shown`), the story's
+  low move (`Setup::lows`, the export's and the check's lows), the Music screen's markers
+  (`roster::same_move`), the app's card and the composer's move list (`idiom/brass.rs`) all read it. The roster
+  name stays FINAL FLICK, so form 1 fights replay with the name they had.
+- **The picture** is `bf-content/src/fighters/horn/form2.rs` (the jet, the afterburner's flight for the rocket rip,
+  their light, floor and glows) and `form2_sp.rs` (the backdraft, the rocket rip's lanes and FLASHOVER), bold look
+  only, drawn from the events alone (a form 1 fight has none of them); the effects kit is `vfx.rs`. **The sound**
+  is `HornSound::flame` and `HornSound::specials` in `sound.rs`; the old FINAL FLICK fanfare answers FLASHOVER too,
+  as in the clips. The card's texts are in `horn/card.rs`.
+- **Proof that it is the code the owner watched:** 240 try-out runs (every opponent, five sets of stage directions,
+  2 seeds) dumped with every event on the try-out binary (codes `RA1,RS1,RR2,RF1`) and the merged one (no codes):
+  728,021 event lines, none differ but the low move's new name. Two fight files' soundtracks are byte for byte the
+  same, and their frames too, but for the HUD line that now reads FLASHOVER.
+- **Balance (ground rule 9).** `ballfight pairs --only HORN --dmg 0.45 --seeds 6`: it wins 57% of its K.O. fights
+  against the other 47 with the try-out damage numbers times 0.64 (`TUNE`; untuned it won 94%), and 34% of those
+  fights end without a K.O. The band is steep (0.7 76%, 0.62 44%, 0.6 34%). Against the six rivals of its page, 20
+  fights each from the left corner: Trumpet 4 wins of 20 K.O.s, Violin 18 of 19, Piccolo 14 of 14, Bass Drum 0 of
+  20, Clarinet 0 of 20, Harp 13 of 20.
+- **The Clarinet** beats every version of the flamethrower: it keeps out of the jet's reach (the Horn deals it
+  about 18 a fight), and damage alone does not change that. The Bass Drum, Bari Sax, Contrabassoon, Organ and
+  Snare Drum also win nearly every fight against it that ends.
+- **FLASHOVER** needs the Horn under 250 HP, so at this balance it shows about once in every two fights (0.45 a
+  fight over 282 fights).
+
+### The Violin, the fifth reworked fighter (Dec 9)
+
+Design and the owner's picks: `2026-12-09-violin-rework-design.md` (BA1 the ring is the violin, BP1 the slingshot
+for PIZZICATO, BT1 the tremolo storm for TREMOLO, BS1 all four strings for SCREECH). `latest_form("VIOLIN")` is 2,
+so a new fight in the app gets the reworked Violin; a fight with `forms = [1, n]`, or without `rework`, is the
+Violin it always was (the spinning bow).
+
+- **The engine** is `bf-sim/src/brain/violin.rs` (the stroke, its wave, its footwork and the hooks; tests in
+  `brain/violin/tests.rs`) and `brain/violin/specials.rs` (the three specials, state in `f.brain.violin_sp`). It
+  takes the blade kind's step (`violin::step` answers `true`, so the bow never spins), the three abilities
+  (`abilities/mod.rs`; it has no other) and the footwork (`starter.rs`) only when `violin::on` says so. Every
+  number is a constant there; `TUNE` scales every damage number. The try-out codes, the five unpicked standard
+  attacks, the six unpicked specials and the crushing wave style (3) are gone.
+- **The picture** is `bf-content/src/fighters/violin/form2.rs` (the bow on the rope, the shivering ropes, rosin,
+  the waves, their light, floor and glows) and `form2_sp.rs` (the slingshot, the tremolo and the lap and clash, and
+  the sideways rope twang through `rope_events`; `rope_press` was only the snapped string's and is gone), bold look
+  only, drawn from the `vl_` events alone (a form 1 fight has none). It borrows the Horn's effects kit
+  (`horn/vfx.rs`). **The sound** is `ViolinSound::form2` in `sound.rs`. The card's texts are in `violin/card.rs`.
+- **Proof that it is the code the owner watched:** 235 try-out runs (every opponent, five sets of stage directions,
+  2 seeds) dumped with every event on the try-out binary (codes `BA1,BP1,BT1,BS1`) and the merged one (no codes):
+  1,016,913 event lines, none differ. Four fight files (no stage, `@1:6`, `@2:6`, `@low:6`, VIOLIN v TRUMPET seed 3)
+  give byte-identical soundtracks and 488 identical frames (every 15th).
+- **Balance (ground rule 9).** `ballfight pairs --only VIOLIN --dmg 0.45 --seeds 6`: it wins 62% of its K.O. fights
+  against the other 47 with the try-out damage numbers times 0.75 (`TUNE`; untuned it won 93%), but 63% of those
+  fights end without a K.O. (it lives on the ropes, out of most fighters' reach, and its average K.O. comes at 51 s).
+  The band is steep (0.8 77%, 0.72 48%, 0.7 25%). Against the six rivals of its page, 20 fights each from the left
+  corner: Trumpet 6 wins of 6 K.O.s, French Horn 14 of 15, Piccolo 3 of 3, Bass Drum 1 of 13, Clarinet 0 of 2, Harp
+  1 of 13.
+- **SCREECH** needs the Violin under 250 HP; at this balance it shows in about two fights in five (79 of 188).
+
+### The Piccolo, the sixth reworked fighter (Dec 10)
+
+Design and the owner's picks: `2026-12-10-piccolo-rework-design.md` (PA2 the bank shot, PT4 birdsong for TRILL, PO5
+the echo canon for OVER THE BAND, and the owner's own shattered floor for GLASS SHATTER, built as PG6 in its third
+version). `latest_form("PICCOLO")` is 2, so a new fight in the app gets the reworked Piccolo; a fight with
+`forms = [1, n]`, or without `rework`, is the Piccolo it always was (the needles).
+
+- **The engine** is `bf-sim/src/brain/piccolo.rs` (the bank shot, its footwork and the hooks; tests in
+  `brain/piccolo/tests.rs`) and `brain/piccolo/specials.rs` (the three specials; their state is `sp` inside
+  `f.brain.piccolo`). It takes the needle kind's step (`schedule.rs` asks `piccolo::step`, and the needle grid asks
+  `piccolo::on`), the three abilities (`abilities/mod.rs`; it has no other) and the footwork (`starter.rs`) only
+  when `piccolo::on` says so. Every number is a constant there; `TUNE` scales every damage number. The try-out
+  codes, the five unpicked standard attacks, both takes' unpicked specials and their shot kinds are gone.
+- **The picture** is `bf-content/src/fighters/piccolo/form2.rs` (the aim, the shot, its bounces and hits) and
+  `form2_sp.rs` (the birds, the canon's rings, the shattered floor), bold look only, drawn from the `pc_`, `pb_`,
+  `pec_` and `pgf_` events alone. **The sound** is `sound_form2.rs` and `sound_form2_sp.rs`.
+- **Proof that it is the code the owner watched:** 235 try-out runs (every opponent, five sets of stage directions,
+  2 seeds) dumped with every event on the try-out binary (codes `PA2,PT4,PO5,PG6`) and the merged one (no codes):
+  959,418 event lines, none differ. Four fight files (no stage, `@1:6`, `@2:6`, `@low:6`, PICCOLO v TRUMPET seed 3)
+  give byte-identical soundtracks and 488 identical frames (every 15th).
+- **Balance (ground rule 9).** `ballfight pairs --only PICCOLO --dmg 0.45 --seeds 6`: it wins 60% of its K.O. fights
+  with the try-out damage numbers times 0.53 (`TUNE`; untuned it won 98%), and 51% of its fights end without a K.O.
+  The band is steep (0.55 69%, 0.5 37%). Against the six rivals of its page, 20 fights each from the left corner:
+  Trumpet 1 win of 1 K.O., French Horn 8 of 19, Violin 0 of 1, Bass Drum 2 of 17, Clarinet 0 of 20 (it stays out of
+  reach: the Piccolo deals 35 a fight), Harp no K.O.
+
+### The Alto Sax, the seventh reworked fighter (Dec 11)
+
+Design and the owner's picks: `2026-12-11-alto-sax-rework-design.md` (AL10N AFTERGLOW, the neon box, in its second
+take; AN15P CONSTELLATION for OCTAVE KEY; AU13S SATELLITE for ALTISSIMO; AF19R LAST DANCE for ENCORE). Each move came
+from a big sketch batch, then variations, then four themed renders. `latest_form("ALTO SAX")` is 2, so a new fight
+in the app gets the reworked Alto; a fight with `forms = [1, n]`, or without `rework`, is the Alto it always was
+(the spotlight solo).
+
+- **The engine** is `bf-sim/src/brain/alto.rs` (the afterglow, its footwork and the hooks; tests in
+  `brain/alto/tests.rs`) and `brain/alto/{sp,sat,cols}.rs` (the three specials; their state is inside
+  `f.brain.alto`). It takes the spotlight's step (`schedule.rs` asks `alto::step`, the spotlight grid asks
+  `alto::on`), the three abilities (`abilities/mod.rs`; it has no other) and the footwork (`starter.rs`) only when
+  `alto::on` says so. `TUNE` scales every damage number.
+- **The names.** The three specials show as CONSTELLATION, SATELLITE and LAST DANCE from form 2 on
+  (`bf_core::roster::shown_move`, as the Horn's FLASHOVER); the roster keeps form 1's names.
+- **The picture** is `bf-content/src/fighters/alto_sax/form2.rs` (the tubes, the box, the seal) and
+  `form2_sky.rs`, `form2_sat.rs`, `form2_cols.rs`, bold look only, drawn from the `al_`, `an_`, `au_` and `af_`
+  events. **The sound** is `sound_form2.rs`. In a venue the specials' night is a deep blue dome painted on the floor
+  (`night` in `form2.rs`), so it reads on dark floors; the original arena is unchanged.
+- **Proof that it is the code the owner watched:** 235 try-out runs (every opponent, five sets of stage directions,
+  2 seeds) dumped with every event on the try-out binary (codes `AL10N,AN15P,AU13S,AF19R`) and the merged one (no
+  codes, before `TUNE`): 970,337 event lines, none differ but the three shown names. Four fight files (no stage,
+  `@1:6`, `@2:6`, `@low:6`, ALTO SAX v TRUMPET seed 1) give byte-identical soundtracks and 488 frames that differ
+  only where the new names are written.
+- **Balance (ground rule 9).** `ballfight pairs --only "ALTO SAX" --dmg 0.45 --seeds 6`: it wins 63% of its K.O.
+  fights at `TUNE` 0.56 (12 seeds 62%; untuned 96%), and 71% of its fights end without a K.O. The band is steep
+  (0.6 77%, 0.55 58%). The Clarinet, Soprillo, Trombone, Violin, Bari Sax and Bass Drum beat it nearly every time.
+
+### The try-out workbench (for the next fighters' pages)
+
+A fighter's ideas are built as real fights before the owner picks. What is shared and stays:
+
+- The pair rule `lab = ["EA1", "@low:12"]` (`Rules::lab`, hidden in the app's rule list). Pick codes are read by
+  the fighter's own try-out code with `brain::lab::has(fight, "EA1")`; stage directions are the workbench's own
+  (`brain::lab::stage`, called on every beat): `@low:N`, `@1:N` and `@2:N` fire a special move on beat N for any
+  fighter in form 2 or later but the dummy.
+- A try-out fights in the form **after** the fighter's newest merged one (`forms = [2, 1]` for a fighter still on
+  its starter), so no merged form changes. `ballfight lab LEFT RIGHT --lab CODES` does that by itself and prints
+  what happened; `ballfight events FIGHT.toml --show kinds` prints a fight's events with their video times;
+  `clips.py` takes `"lab"` in a job.
+- When the picks are in: the picked try-outs become the fighter's own brain file and look files, and its try-out
+  code, codes and unpicked looks are deleted (the Tuba's, the Euphonium's, the Flute's, the French Horn's and the
+  Violin's were, Dec 9; the Piccolo's, Dec 10; the Alto Sax's, Dec 11).
+
+## The arenas (Dec 9)
+
+Twelve arenas besides the original: Main Event, Concert Hall, Rock Festival, Neon Grid, Jazz Club, Fiesta Plaza, Barn
+Dance, Friday Night Lights, Colosseum, Warehouse Cage, Cathedral, Ice Rink (design
+`2026-12-09-arenas-design.md`, idea pages linked there). The fight file's `picture.venue` names the arena
+(`bf_core::fightfile::VENUES`; absent = `original`, today's arena, so every older fight draws as it did) and
+`picture.venue_mood` the Main Event's mood (`VENUE_MOODS`: purple, red_hot, ice_blue, black_gold,
+classic_boxing). Only the picture reads them: they are not in the search key. New fights start in the Main Event,
+purple; the Match-up screen's "Arena" row (with "Mood" while the Main Event is chosen) changes it. Code:
+`bf-picture/src/ring/venue.rs` (each arena's colours, lights, shapes, floor and canvas; `Kind`, `Mood`),
+`venue_draw.rs` (lights, stands, crowd, barrier, ropes, glows, air, front layer), `venue_main.rs` (the Main Event's
+board text, cold sparks, streamers); hooks in `ring/{mod,arena,canvas,state,frame}.rs` run only when the file
+names an arena. The Main Event never shows the app's name: its LED boards scroll the two fighters' names. The
+Match-up strip grew a row, so the matchup snapshots (`matchup_*`, `real_matchup_1440x900`) need updating at the
+next run of the app's screen tests on the PC.
+
+## Every arena: the rule for every addition (Dec 10)
+
+**Every new fighter, attack, special, effect and arena must work in every arena: the original, the twelve venues,
+the Main Event's moods and any arena added later** (the owner's rule, Dec 10, after GLASS SHATTER's glass floor
+was lost in the new arenas). Before a branch with any of those merges:
+
+1. Run the every-arena check from `studio/`: `ballfight arenas <fight file> --fighter K` (K = 0 or 1, the fighter
+   with the new work; `--at 9.6,10.1 --only-at` for chosen moments) or `ballfight arenas <any fight file> --roster
+   --only <NAME>` (the fighter against the TRUMPET, its latest form, every ability staged). It draws each moment
+   in every arena with and without the fighter's own effects (`Picture::mute_effects`) and fails an arena where
+   the effects lose more than half their pixels or half their strength (how far the pixels move, colour
+   included) against the original, and marks one under 70% as weaker. The sheets (`<out>/*_FAIL.png` and
+   `*_WEAK.png`, or every moment with `--all-sheets`) show each arena side by side: look at them too.
+2. Fix what fails, then run `cargo test --release -p bf-cli --test every_arena` (known moments held in every
+   arena). A new arena must pass `ballfight arenas <file> --roster` for the whole roster.
+
+How to write effects that pass (code: `bf-picture/src/ring/{canvas,floor_fx,frame}.rs`, `bf-content/src/arena_check.rs`):
+
+- **Never assume the violet canvas.** Each arena has its own floor (`Venue::canvas`), from near-black (Neon Grid,
+  Rock Festival) to near-white (Ice Rink, Colosseum, Classic Boxing). A piece of floor that an effect draws (a
+  slab, a hole's wall) takes `PictureCtx::venue_floor`; a colour painted onto the canvas by scaling its light
+  (`light *= colour / CANVAS_RIM`) takes `PictureCtx::floor_paint` in a venue (PIANO's roll does both). An effect
+  that changes the floor itself changes the albedo (`Look::canvas_albedo`, venue only: PICCOLO's glass floor).
+- **Canvas light reads on any floor.** In a venue the canvas pass reflects the looks' added canvas light (decals,
+  rings, glows) at least as brightly as the original canvas did, in their own colour (`canvas::fx_gain`), so
+  a decal made on the violet canvas still shows on a dark floor, and what the looks darken (a dimmed ring, a
+  scorch, house lights down) darkens at least as much, down to black; `floor_fx` then dims a bright floor a little round
+  strong effect light, so it does not wash out. Both run only in a venue: the original arena's frames stay
+  byte-identical (check with `ballfight frame` against the last release binary).
+- **The crowd and its hooks belong to every arena.** `venue_draw.rs` draws its own crowd: anything the original
+  crowd does for a look (`crowd_laugh`, flashbulbs on `flash_t`, signs) must be done there too.
+- The Main Event's boards and every other drawn name use `names::drawn` (FRENCH HORN, not HORN).
+
+## The colour designs (Dec 9)
+
+Fourteen fighters have a colour design the owner picked one instrument at a time: Tuba T3 Indigo lacquer, Violin
+V30 Baroque, Clarinet C11 Neon, Piano P21 Racing belt, Drums D31 Record, Accordion A14 Keyboard fade, Trumpet TR15
+Ember, Organ O33 Equaliser, Euphonium E18 Mortar, Marimba M34 Stage curtain, Flute F6 Three joints, Sousaphone S37
+Swirl, French Horn H18 Ember, Timpani TI11 Tempered steel. A design is the fighter's model with the paint on it (faces cut into cells), packed
+in `crates/bf-content/data/designs/<NAME>.<n>.bfpm` and listed in `bf_content::designs`. The fight file's
+`picture.designs = [left, right]` names the design each corner wears (0 or absent: the plain model), so every
+older fight draws as it did; the app writes each fighter's newest design into the fights it makes, and the
+Match-up portraits show it. FLUTE (a drawn pixel-art flute), TRUMPET and SOUSAPHONE (own sprites) take the design
+in their look's `wear`. The paint kit, the review pages' generator and the packer are in `scripts/designs/`
+(README there). The real Match-up screen's snapshot (`real_matchup_1440x900`, FLUTE v TROMBONE) shows the Flute's
+design now, so it needs updating at the next run of the app's screen tests on the PC.
+
+## The bold effects (attack upgrades, Nov 24)
+
+The owner picked upgraded attack visuals from a review page of all 42 fighters: twelve shared upgrades (hits in
+three sizes, weapons that stop on contact, wind-up warnings, a speed-up look, a low-HP spotlight, shields that show
+the block, livelier ropes, a level-up pop, status marks, less floor mess), a new look for all four moves of every
+fighter, and the special-move names on **side banners** (each fighter's own ribbon from its own side, so two names
+can show at once; the 4 s gap between names counts per fighter).
+
+- **Opt-in, look-only.** A fight file asks for them with `picture.effects = "bold"` (a format 2 key; the default
+  `classic` is every frame exactly as before, which is what the series' videos and the reference pictures use). The
+  app sets `bold` for every fight it builds (`bf-app/src/engine/convert.rs`), except an imported series episode.
+  Nothing of the fight, its timing or its sound changes.
+- **Where:** the toolkit and the ring's own upgrades in `bf-picture/src/bold/`; each fighter's moves in
+  `bf-content/src/fighters/<slug>/bold.rs`, behind `if p.bold` in its look.
+- **How to build or change a fighter's bold moves:** `docs/studio/bold-effects.md`. A new fighter needs a `bold.rs`
+  too (without one its moves are drawn classic inside a bold fight, which works but looks plainer).
+- **Hit effects (Dec 5):** inside the bold effects every hit shows its damage (fast hits add up, CRIT!, a big red
+  K.O. blow), each ball wears a thin HP ring, the hit ball flashes white, heavy hits set off camera flashes in the
+  crowd and crack the HP bar, the hit side of the HUD jolts and the loser's bar breaks up at the K.O.
+  (`bf-picture/src/bold/hits.rs`, design `docs/studio/2026-12-05-hit-impact-design.md`). `picture.hit_fx = false`
+  turns them off for one fight; there is no app control.
+- **Hit effects, round 3 (Dec 9):** the sizes of hits are now measured per fight (`hits::Scale`: a fight's
+  biggest few blows are heavy, at most one every 2.5 s), and the numbers, CRIT!, the pops, the crowd flashes, the
+  shake and the bar crack all share that one scale, in old and new fights alike. The finishing hit is found by the
+  order of the events (`hits::fight_events`), never by comparing rounded times. Numbers are white with an edge in
+  the hitter's colour and gold only when heavy; a combo's `N HITS` steps up at 5 and 10 hits; rope slams, dodges
+  and blocks are named (a fighter shows one DODGE and one BLOCK at most every 1.5 s); the HP ring is bolder and
+  keeps the lost piece for half a second; the K.O. number counts the finishing combo, the loser's ring bursts and
+  the winner's turns gold; a heavy blow shakes all four ropes and the K.O. sets off a storm of camera flashes.
+  Design `docs/studio/2026-12-09-hit-impact-round3-design.md`.
+- **Looking at moves without rendering:** `ballfight moves <fight file> --out <new folder> [--zoom] [--kinds ...]`
+  draws contact sheets of the frames round each kind of event. `fights/dev/bold_<slug>.toml` (against the target
+  dummy) and `bold_<slug>_low.toml` (against a real fighter with the odds against it, for the low-HP move) exist
+  for every fighter.
+
+## Voice Engine 2 (realistic instruments, from Nov 26)
+
+Voice Engine 2 is the Studio's own instrument synthesizer. Since stage 1b each instrument family has its **own built
+engine**, modelled from how the instrument physically works and judged by ear, with real recordings as the reference
+for facts (the owner's rule, 2026-11-26): the piano is the struck-string engine (`strings.rs` with `board.rs`, the
+owner's pick P16), the organ the pipe engine (`pipes.rs`, O8); since stage 2 the acoustic, electric, bass guitar,
+ukulele and harp play the plucked-string engine (`plucked.rs`, the picks A6, E2, B3, U6, H3), with a wooden body
+(`body.rs`) for the acoustic, the ukulele and the harp and an amp and cabinet (`amp.rs`, through the voice's
+`Space.amp`, playing on the fighter's whole bus in the Composed polish) for the electric and the bass; since stage 3
+the violin, viola, cello, contrabass and octobass play the bowed-string engine (`bowed.rs`, the picks Vn3, Va3, Vc1,
+Cb1, Oc2: a string held by a bow's friction, its twist, the player's ear, the body; plucks as the string's modes); since
+stage 4 the saxophones, clarinets, oboe, bassoons, bagpipes and accordion play the reed engine (`reed.rs`, the picks
+Ss2, As2, Ts2, Bs2, Cl1, Bc1, Cc1, Ob1, Bn1, Cf2, Bp1, Ac1: a reed valve on a bore of tuned resonances, the register
+vent, the player's tuning and ear; the accordion's free reeds; the bagpipe's grace notes and held drones);
+since stage 5 the trumpet, cornet, flugelhorn, horn, mellophone, trombone, euphonium, tuba and sousaphone play the brass
+engine (`brass.rs`, the picks Tp1, Co1, Fh1, Hn1, Me1, Tb1, Eu1, Tu1, Su1: the lips a mass on a spring against the
+horn's resonances, the blare of the bore, the player's ear made offline into `brass_tune.rs`, mutes and the hand) and
+the flute and piccolo the flute engine (`flute.rs`, Fl1, Pc1: an air jet driving the tube); since stage 6a the
+marimba plays the struck-body engine (`struck.rs`: a bar's modes struck by a mallet on a nonlinear spring, its
+tube; since stage 6e the pick Mc of the marimba round 2: the real bar's longer ring and overtones, the wood's knock,
+every stroke its own, and the part's notes into its tone stage at 0.35 of their level, unsqueezed); since stage 6f the
+three newest fighters join their families' engines, built here without a listening round and waiting for the owner's
+pick by ear: the ophicleide (Op1, a keyed brass cone: keys over big side holes, a note through an open key a little
+brighter, key clicks) and the baritone horn (Bh1, between the trombone and the euphonium) on the brass engine, the bass
+sax (Bx1, under the bari) on the reed engine. The snare drum, the bass drum, the DRUMS kit and the timpani keep the
+sound they have today: Aedan
+heard every built drum (rounds 1 to 3, the ports of Bd3, Sn8 and Dk8) as worse than today's (2026-12-01). Since
+stage 6d they play every technique on that same sound (`synth_drums.rs`: today's strokes at any sample rate, each
+technique built from their parts, a hi-hat and a ride in the kit's own style); a voice names them with
+`Voice::techniques`, not `Voice::engine2`, so their fights and every plain note stay today's, byte for byte, and only a
+note the composition system asks some other way (`MusicCtx::note_played`, Composed) plays them. Every
+instrument plays all its techniques (pedals, harmonics, stops, swell box, picks, slaps, palm mutes, bends...), and
+the engines run one note at a time at any sample rate (a plugin could use them later). Stage 1's **recipe** engine (overtones measured from recordings) is kept but played by no fighter. It all
+plays only under the Composed arrangement; Classic is untouched, byte for byte. The families follow one stage at a
+time, each with its own engine and voice lab, stopping at a listening page for the owner's review
+(`docs/studio/2026-11-26-voice-engine-2-design.md`, "Revision: built engines").
+
+- **Where:** the engines in `bf-sound/src/voice/engine2/` (`strings.rs`, `board.rs`, `pipes.rs`, `plucked.rs`, `bowed.rs`,
+  `reed.rs`, `brass.rs` with `brass_tune.rs`, `flute.rs`, `struck.rs`, `synth_drums.rs`, `body.rs`, `amp.rs`,
+  `eq.rs`; `play.rs` for how a note is played; `space.rs` for width and an instrument's own room; the kept recipe
+  engine's format, player and parts); each fighter's instrument in `bf-content/src/fighters/<slug>/voice.rs`
+  (`ENGINE2`, built with `Instrument::built`; `RECIPE` the kept recipe voice; the four drums' `TECHNIQUES` instead);
+  parts ask for notes with `MusicCtx::note_played`. The built voices' yardstick is `bf-harness/tests/engine2_built.rs` (the listening riffs against the real instruments' octave
+  bands and the owner's picks as built); each technique has its own unit test beside its engine. The recordings
+  tool is `cargo run --release -p bf-harness --example recipes -- <fetch|study|measure|check|reference|sets>`, the
+  measuring `bf-harness/src/e2measure.rs`.
+- **The licence rule:** a shipped recipe is measured only from CC0 or "free for any use" recordings. CC BY and
+  CC BY-SA sets may be studied (general facts about the instrument), never shipped from; non-commercial and
+  all-rights-reserved sets are not used at all. Every set is listed in `docs/studio/voice-engine-2-sources.md`.
+  Recordings are never committed (they live in the git-ignored `studio/reference/.cache/`).
+- **Adding a family** (a later stage): `recipes fetch` and `recipes study` its sets (PC-only sets by Remote
+  Control) and write its sheet in `docs/studio/voice-engine-2-instruments.md` (working parts, every technique, the
+  spread across the sources, the published acoustics); sketch its engine from its parts in a voice lab and let the
+  owner pick by ear (rounds of named variants); port the pick into `engine2/` (one sample or one short block at a
+  time, the sample rate passed in, never a fixed 48 kHz) with a test per technique; give the fighter its `ENGINE2`
+  (`Instrument::built`) and add it to `engine2_built.rs`; then `ballfight levels <fights> --write
+  crates/bf-content/src/levels_table.rs` for its row, and the speed check (at most 25% slower than before on its
+  fights).
+- **Playing:** `docs/studio/voice-engine-2-playing.md` lists what a note can ask for (accent, swell, pedals, mute,
+  technique, stops, swell box, chord size...) and each instrument's techniques, for the owner's composition system.
+- **The band (stage 7):** each theme's real band instruments (basses, pianos, strings, brass, guitars, accordions,
+  and a theme's clarinet, sax or flute) play the fighters' Voice Engine 2 voices under Composed, through
+  `bf-content/src/themes/band.rs` (`band::play`: the same notes at the same times and strengths; sections as three
+  players; a measured level per layer so each bus keeps today's loudness). Drums and percussion, synth-genre themes,
+  tonewheel and combo organs and instruments with no fighter keep today's sound. A theme's groove names its band's
+  light room (`Groove::room`: club, dance hall, concert hall, stadium, street, rock room, church; one `band_room` bus)
+  and its rigs (`Groove::rigs`: a rock band's guitar and bass through the fighters' amps). The survey of every theme
+  is in `docs/studio/voice-engine-2-instruments.md`, "The band (stage 7)". A new theme plays a real instrument the
+  same way: list the voice in `Theme::voices`, wrap the layer's sound in `band::play` with a `band::Part`, and measure
+  its level against the synth it replaces.
+- **The review (stage 8, Dec 2):** every built voice and the drums' techniques were measured for clicks, clipping,
+  aliasing, tuning, copies and dead techniques. Six faults were fixed (plucked repeats that were exact copies, the
+  pulled plucks' and the plain bagpipe note's start clicks, an unsettled reed fingering 76 cents sharp, the flutes'
+  soft tongue doing nothing); every approved riff stays within 0.12 dB. Four deeper faults are left for model work
+  (the oboe's top notes silent, the octobass's lowest notes and the viola's soft open C out of tune, one loud
+  contrabassoon note flat), and the taste list waits on the owner's ear: `voice-engine-2-instruments.md`, "Stage 8:
+  the review", and the page "Every Voice, Reviewed".
+
+## How to add a fighter
+
+The default is the **quick route** the 10 older fighters used (the owner's Nov 14 decision, ruling M4-R16): a
+faithful-looking, faithful-sounding port, judged by eye and ear. The seed finder handicaps pairs to be fair, so a
+new fighter's fights need not match anything bit for bit. A theme is added the same way (its folder in
+`bf-content/src/themes/`, its bed, its arrangement table, its card, `PORTED_THEMES`).
+
+1. **Kinds.** Any new weapon or ability is a new module (`bf-core/src/roster/kinds|abilities/` and
+   `bf-sim/src/kinds|abilities/`); existing ones are not changed, so no existing fight changes.
+2. **Its folder** in `studio/crates/bf-content/src/fighters/<slug>/`, shaped like a merged one (`organ`, `contrabass`,
+   `bagpipes`, `bari_sax`, `turntables`): its look, voice and part, card, title pattern, and its musical personality
+   (`personality.rs`, 2 to 4 signature motifs). Its colour is a new, unique one in the table of
+   `docs/ballfight/RULES.md`.
+3. **Offer it:** add the name to `PORTED` in `bf-content/src/registry.rs`, and give it a starter pairing and a home
+   theme in `bf-content/src/starter.rs`, as the older fighters have.
+4. **Proof, small:** a short test file like `studio/crates/bf-sim/tests/violin_quick.rs` (its fights against 3 or 4
+   different fighters run to the end and a K.O. happens in a normal share of seeds), run with
+   `cargo test -p bf-sim --test <slug>_quick`; `cargo test -p bf-content` (the registry and personality tests take
+   the new name); and `cargo test --release -p bf-sim --test all_pairings` (about 10 to 20 seconds): every
+   pairing, from both corners, fights 3 seeds to the end with no panic, no NaN and nobody leaving the ring. It
+   reads the rosters, so a new fighter is in it as soon as its roster entry is; after a new weapon kind, run it
+   once with `ALL_PAIRINGS_SEEDS=40` too (about 2.5 minutes). It caught TUBA v VIOLIN and BASS GUITAR's runaway
+   dash in 1.8.1. Then from `studio/`, with a fight file for the new pairing:
+   `ballfight search <fight file> --stop 10`, then `ballfight render <fight file> --out <folder> --seed N` with one
+   of its fits. Look at a few frames (the card, mid-fight with an ability, the K.O.; `ballfight frame <fight file>
+   --frame N --out <file.png>`) next to the old episode's look; the render's own checks pass, or the report says
+   which one fails and why that is acceptable.
+5. **Every arena:** `ballfight arenas <fight file> --roster --only <NAME>` passes (section "Every arena", above),
+   for a new fighter and for every new attack or effect of an old one.
+6. `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check --workspace --all-targets`
+   and the tests above (not the whole suite: CI runs that), on this PC (from the cloud: `PC-Tests:` lines, above),
+   then the release steps above.
+
+**The exact route (optional)**, used by the 20 kit fighters in milestone 3, only when a fighter must match a Python
+reference bit for bit: export its references from the frozen kit (`python -m tools.studio_export fighter_<slug>`,
+then `cache fighters/<slug>`, with the Python and environment of `studio/README.md`; an export reads the kit and
+never writes to it), then pass the gates of
+`docs/studio/2026-11-11-ballfight-studio-plan-m3-kit-roster.md` Task 6 step 5: `cargo test -p bf-sim --test
+fighter_<slug>` (and with `-- --include-ignored`), `cargo test --release -p bf-sim --test fighter_<slug> stats`,
+`cargo test -p bf-content --test look_<slug> --test voice_<slug> --test sound_<slug>` (and with
+`--include-ignored`), and milestone 1's `replay`, `golden_frames` and `stems` unchanged.
+
+## What is left
+
+1. **Milestone 6 is finished:** the user guide and version 1.0.0 shipped, and every version since has its
+   `studio-v*` tag. New fighters and themes follow the steps in this file.
+2. **Milestone 3's last two tasks** (62 and 63): the long measurement runs and the tidy list. The measurements file
+   says which sections are still empty and why.
+
+## Known limits
+
+- **The render fixes what a check would fail instead of stopping** (Aedan, Nov 18, 2026: "All tests that would
+  make the render fail should be fixed rather than just stopping the render"). `bf-export/src/fix.rs` holds the
+  fixes and its table: the lens's sharp zone is widened where a fighter would be blurred (focus), when the safe-zone
+  check fails the count-in is kept inside the safe zone and the checks run again (this cures FIGHT! at 138 BPM; anything
+  still sticking out is only noted: the safe zone never stops a render, Aedan, Nov 22, 2026), a fighter covered by the music is turned up there, and where 12 dB is not enough the music is turned down there too (band), the loudness is evened out (levels), the
+  loop point's sound and picture are joined, flashes are softened (on the checked stretch and, by a guard, on every
+  frame given to ffmpeg), and a finished file that fails its own checks (or an ffmpeg that stops) is made once more
+  with the flashes held one under the rule. Each fix leaves a passing video exactly as it was and adds a sentence
+  to its check's summary. **No check stops a render** (Aedan, Dec 2, 2026, after the band check stopped a TUBA vs
+  SOUSAPHONE render): a check that still fails after its fix (and the finished file's one re-make) is only noted
+  and the video is made anyway, under either arrangement (`checks::never_stop`, in `job.rs`); the app's Music view
+  notes it the same way, so a take is never kept off the queue by a check. Only a fault that leaves no video (a
+  frame that cannot be drawn, ffmpeg stopping) still stops it. The band check never measures a fighter against its
+  own bus (`BandPlan::bed`): the hot jazz, klezmer and oompah polka bands have a part on the bus `tuba`, which is
+  also the TUBA fighter's, so the TUBA was measured against itself and no lift could pass. Under Composed the band
+  check reads the fighters over the band by ear (`checks::band::band_heard`), and after any sound fix the
+  loudness is brought back to -14 LUFS. `ballfight check` still reports the checks before any fix (for
+  diagnosis); the Music view of the app shows them after the sound fixes, as the render does.
+- **TROMBONE vs HORN on brass trailer** fails the levels check before the fix (the brass trailer ending is too quiet
+  after a late K.O.); the render evens it out.
+- **The band check ignores an early K.O.** It looks at 32 to 44 s, so a fight with a K.O. at 31 s would fail it. The
+  seed finder only offers K.O.s between 49 and 53 s, so this does not affect real videos.
+- **Four kit crossovers have no fit at an even handicap** (CELLO vs FLUTE, BASS DRUM vs HORN, EUPHONIUM vs CLARINET,
+  ELECTRIC vs BASSOON; the kit finds none either). Use Auto-balance.
+- **Some older fighters need a big handicap** against some kit fighters (VIOLIN against TROMBONE, for example).
+  Auto-balance handles it.
+- **A very late K.O. can leave the winner no solo.**
+- **A fight the Studio runs itself is its own fight**: it matches the kit's fight for at least the first 25 seconds,
+  then tiny rounding differences take over (by design).
+- **The preview's speed tests can fail when the PC is busy**; they pass on a quiet PC.
+- **The folder dialog may open behind the app** (it has no parent window; `studio/crates/bf-app/README.md`).
+- **The exe's own icon in Explorer** is Windows' generic one; the shortcuts and the window have the app's icon.
+
+## Background from before the port (history)
+
+The sections below were written before the Studio existed, when the plan was a front end on top of the Python kit.
+They are kept for the series rules and the reading list; where they speak of the Python kit as the engine, the
+Studio has replaced it.
 
 ## 1. Read these (in order, ~600 lines total)
 
@@ -13,7 +917,7 @@ as the episode kit; the software is a front end + packaging on top of it, not a 
    crossover rules, retired fighters, no episode number, no approval waits).
 4. `docs/PLAYBOOK.md`: the video rules behind them (61.0 s, 1080x1920, 30 fps, safe zone, loop point, loudness, flashes).
 5. One finished kit episode end to end: `projects/ballfight/examples/flute_vs_trombone/` (a ~60-line config) and its
-   episode folder, to see a config → mp4 run.
+   episode folder, to see a config to mp4 run.
 
 Don't read the other ~55 idea files, logs or old episode folders unless a task needs one (they're history).
 
@@ -26,10 +930,11 @@ Don't read the other ~55 idea files, logs or old episode folders unless a task n
   CLARINET, CONTRABASS, ELECTRIC, EUPHONIUM, FLUTE, HORN, OBOE, ORGAN, PIANO, SOUSAPHONE, TENOR SAX, TROMBONE, TRUMPET,
   TUBA. **14 moods:** baroque_storm, big_top, bossa_noir, brass_trailer, dark_disco,
   dark_drumline, dark_tango, heist, horror_trap, hot_jazz, mambo, prog_duel, second_line, stadium_rock.
-- **Not in the kit yet (in old episode folders only):** fighters ACCORDION, BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH,
-  TURNTABLES, UKULELE, VIOLA, VIOLIN; their moods (drift phonk, Balkan fire, noir jazz, sea shanty, dark breakbeat,
-  villain march, spaghetti western, gothic horror, brass house, ska-punk, industrial, orchestral drill). Porting steps:
-  the kit README; progress: `docs/log/ballfight_studio.md`. **GUITAR and SAX are retired**: keep their roster entries
+- **Not in the kit (old episode folders only), but in the Studio since milestone 4:** fighters ACCORDION, BAGPIPES,
+  BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN; their moods (drift phonk, Balkan fire, noir jazz,
+  sea shanty, dark breakbeat, villain march, spaghetti western, gothic horror, brass house, ska-punk, industrial,
+  orchestral drill). They live only in the Studio; the kit is not changed for them. Progress:
+  `docs/log/ballfight_studio.md`. **GUITAR and SAX are retired**: keep their roster entries
   (old episodes replay), never offer them in the app.
 - **Checks that must keep passing:** `tools/ballfight_replay_hash.py` (every finished episode replays identically), the
   kit's `check` (safe zone, focus, levels / consistent loudness, band, flash, loop) and `verify`.
@@ -53,10 +958,10 @@ Don't read the other ~55 idea files, logs or old episode folders unless a task n
 - PC specs: Windows version, CPU cores, RAM, free disk (a render keeps ~1.2 GB of raw frames), GPU (not needed).
 - Where outputs go (default `Videos\BALLFIGHT\<a>_vs_<b>\`) and what each export includes (mp4, caption.txt, config).
 - How much control they want in v1: fighter pick, sides, mood, tempo, handicap slider / auto-balance, seed browser,
-  schematic preview, history (PLAN.md's list), and anything later (arenas, 3–4 fighter brawls, tournaments, the
+  schematic preview, history (PLAN.md's list), and anything later (arenas, 3 or 4 fighter brawls, tournaments, the
   "all instruments vs the band director" boss fight from `docs/ideas/requests.md`).
 - Whether the app stays in this repo (recommended: it imports the kit directly) and how they'll get updates (git pull).
-- Whether new fighters / moods will still come from Claude sessions (yes so far: the ideas chat drafts, a session builds,
+- Whether new fighters / moods will still come from building sessions (yes so far: the ideas chat drafts, a session builds,
   the app picks them up after an update).
 
 ## 5. Useful references
