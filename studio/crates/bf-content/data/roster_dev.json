@@ -1,5 +1,5 @@
 {
- "about": "The developer fighters: never offered in the app (not in PORTED, no place in the score order), in the same format as roster.json and appended to it by bf_content::registry::roster() so a fight file can name them. BASS TRUMPET is a new fighter on the try-out workbench (bf_sim::brain::btrumpet: its standard attack and footwork are there; its weapon and abilities here are only names, and its specials do not exist yet). TARGET DUMMY has no weapon and no abilities (kind \"dummy\", bf_core::roster::DUMMY): it drifts round the ring, never attacks and can still be knocked out. Its unlocks never come (it deals no damage, so it never levels up); every_bars is there because the engine reads it of any unlock.",
+ "about": "The developer fighters: never offered in the app (not in PORTED, no place in the score order), in the same format as roster.json and appended to it by bf_content::registry::roster() so a fight file can name them. BASS TRUMPET is a new fighter on the try-out workbench (bf_sim::brain::btrumpet: its standard attack and footwork are there; its weapon and abilities here are only names: the brain plays its three specials, VALKYRIE RIDE, SHIELD CHARGE and SPLITTING THE ANVIL, by these names). TARGET DUMMY has no weapon and no abilities (kind \"dummy\", bf_core::roster::DUMMY): it drifts round the ring, never attacks and can still be knocked out. Its unlocks never come (it deals no damage, so it never levels up); every_bars is there because the engine reads it of any unlock.",
  "format": 1,
  "fighters": [
   {
@@ -28,7 +28,7 @@
    "abilities": {
     "unlock1": {"name": "VALKYRIE RIDE", "kind": "dummy", "every_bars": 5},
     "unlock2": {"name": "SHIELD CHARGE", "kind": "dummy", "every_bars": 6},
-    "low": {"name": "NONE", "kind": "dummy"}
+    "low": {"name": "SPLITTING THE ANVIL", "kind": "dummy"}
    },
    "pp": "TROMBONE",
    "register": [40, 70],

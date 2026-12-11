@@ -15,6 +15,7 @@ use bf_picture::look::Look;
 use bf_sound::traits::Sound;
 use bf_sound::voice::Voice;
 
+mod anvil;
 pub mod card;
 mod charge;
 mod lab;

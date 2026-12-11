@@ -27,6 +27,7 @@ use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
 use crate::roster::AbilityCfg;
 
+pub mod anvil;
 pub mod charge;
 pub mod ride;
 
@@ -118,6 +119,8 @@ pub struct State {
     ride: Option<ride::Ride>,
     /// The level 3 special (SHIELD CHARGE), while it winds up and charges.
     charge: Option<charge::Charge>,
+    /// The low special (SPLITTING THE ANVIL), from the anvil's fall to its last burst.
+    anvil: Option<anvil::Anvil>,
 }
 
 fn fv(x: f64) -> Value {
@@ -141,8 +144,8 @@ pub fn on(f: &Fight, k: usize) -> bool {
     f.balls[k].cfg.name == NAME
 }
 
-/// `fire`'s branch for the BASS TRUMPET: its level 2 special, VALKYRIE RIDE ([`ride`]), and its level 3 special,
-/// SHIELD CHARGE ([`charge`]); says whether it took it.
+/// `fire`'s branch for the BASS TRUMPET: its level 2 special, VALKYRIE RIDE ([`ride`]), its level 3 special,
+/// SHIELD CHARGE ([`charge`]), and its low special, SPLITTING THE ANVIL ([`anvil`]); says whether it took it.
 pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     if !on(f, k) {
         return false;
@@ -151,6 +154,8 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
         ride::start(f, k);
     } else if ab.name == charge::NAME {
         charge::start(f, k);
+    } else if ab.name == anvil::NAME {
+        anvil::start(f, k);
     } else {
         return false;
     }
@@ -259,7 +264,8 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
     let (t, beat) = (f.t, f.rules.beat);
     let s = &f.brain.btrumpet[k];
     let up = s.level < 3;
-    let spinning = s.phase == Phase::Spin;
+    // while it waits to split the anvil the blade stays at full spin: the note is kept for later
+    let spinning = s.phase == Phase::Spin && !anvil::busy(s);
     let theme = s.theme;
     if up && spinning {
         let (phi, w) = spin_now(s, t);
@@ -336,9 +342,15 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     if f.brain.btrumpet[k].charge.is_some() {
         hold(f, k, 0);
     }
+    // and while the anvil is under way, both wait
+    if f.brain.btrumpet[k].anvil.is_some() {
+        hold(f, k, 0);
+        hold(f, k, 1);
+    }
     ride::step(f, k);
     charge::step(f, k, dt);
-    let busy = charge::busy(&f.brain.btrumpet[k]);
+    anvil::step(f, k, dt);
+    let busy = charge::busy(&f.brain.btrumpet[k]) || anvil::busy(&f.brain.btrumpet[k]);
     let (me, foe) = (f.balls[k].p, f.balls[o].p);
     let r_o = radius(f, o);
     let held = f.balls[o].held;
@@ -473,7 +485,17 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
         return None;
     }
     let s = &f.brain.btrumpet[k];
-    // its charge first: it backs away to wind up, then stands and aims
+    // the anvil first: it stands at it, facing it, until the blow
+    if let Some((dir, pace)) = anvil::stand(s, v.me) {
+        return Some(Want {
+            dir,
+            pace,
+            turn: 720.0,
+            accel: 10.0,
+            ropes: true,
+        });
+    }
+    // its charge next: it backs away to wind up, then stands and aims
     if let Some((dir, pace)) = charge::want_dir(s, v.me, v.foe, v.lim) {
         return Some(Want {
             dir,

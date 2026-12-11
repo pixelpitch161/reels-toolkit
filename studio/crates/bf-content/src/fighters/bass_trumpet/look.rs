@@ -7,12 +7,14 @@ use bf_core::event::Event;
 use bf_core::roster::FighterCfg;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::img::Img;
-use bf_picture::look::{CanvasCtx, FrameCtx, Look};
+use bf_picture::look::{CanvasCtx, FrameCtx, Look, Phase};
 use bf_picture::np;
 use bf_picture::raster::Frame;
+use bf_picture::ring::state::BallState;
 use bf_picture::ring::{self, PictureCtx};
 use bf_picture::scene::to_world;
 
+use super::anvil::Anvil;
 use super::charge::Charge;
 use super::lab::Lab;
 use super::ride::Ride;
@@ -35,6 +37,8 @@ pub struct BassTrumpetLook {
     pub(super) ride: Ride,
     /// Its level 3 special, SHIELD CHARGE, read off the fight's events.
     pub(super) charge: Charge,
+    /// Its low special, SPLITTING THE ANVIL, read off the fight's events.
+    pub(super) anvil: Anvil,
 }
 
 impl Look for BassTrumpetLook {
@@ -55,6 +59,14 @@ impl Look for BassTrumpetLook {
         self.lab = Lab::read(p, k);
         self.ride = Ride::read(p, k);
         self.charge = Charge::read(p, k);
+        self.anvil = Anvil::read(p, k);
+    }
+
+    /// The enemy thrown up into the air by the anvil's burst.
+    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+        if phase == Phase::Fight && kk != self.k {
+            self.anvil.lift(t.min(p.t_ko), st);
+        }
     }
 
     fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
@@ -66,6 +78,10 @@ impl Look for BassTrumpetLook {
             "bk_hit" => Some(0.6),
             "bs_hit" => Some(0.9),
             "bs_stop" if e.i(5) == 1 => Some(0.35),
+            "ba_land" => Some(0.5),
+            "ba_split" => Some(0.45),
+            "ba_burst" if e.i(5) == 0 => Some(1.0),
+            "ba_burst" => Some(0.35),
             _ => None,
         }
     }
@@ -74,6 +90,7 @@ impl Look for BassTrumpetLook {
         if c.in_fight {
             self.ride.canvas(ic, c);
             self.charge.canvas(ic, c, self.k);
+            self.anvil.canvas(ic, c);
             self.lab_canvas(p, ic, c);
         }
     }
@@ -82,6 +99,7 @@ impl Look for BassTrumpetLook {
         if f.in_fight {
             self.ride.over(f, self.k, arr, depth);
             self.charge.over(f, self.k, arr, depth);
+            self.anvil.over(f, arr, depth);
             self.lab_over(p, f, arr, depth);
         }
     }

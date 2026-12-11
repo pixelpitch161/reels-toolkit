@@ -933,11 +933,18 @@ impl<'a> Fight<'a> {
             if low_due && crate::brain::pacing::holds_special(self, k, Slot::Low) {
                 continue;
             }
+            // a BASS TRUMPET's low waits while its other specials are under way
+            if low_due && crate::brain::btrumpet::anvil::holds(self, k) {
+                continue;
+            }
             let b = &mut self.balls[k];
             if !b.low_done && b.hp < self.rules.low_hp {
                 b.low_done = true;
-                // the TARGET DUMMY's `low` (kind `dummy`) is no ability: nothing is announced, nothing fires
-                if matches!(&b.cfg.low.kind, AbilityKind::Unsupported(kind) if kind == bf_core::roster::DUMMY) {
+                // the TARGET DUMMY's `low` (kind `dummy`, named NONE) is no ability: nothing is announced, nothing
+                // fires (a try-out fighter's named dummy low is its brain's, as its unlocks are)
+                if matches!(&b.cfg.low.kind, AbilityKind::Unsupported(kind) if kind == bf_core::roster::DUMMY)
+                    && b.cfg.low.name == "NONE"
+                {
                     continue;
                 }
                 abilities::trigger(self, k, Slot::Low);
