@@ -69,6 +69,12 @@ fn shf_of(e: &Event) -> (f64, W2, f64, f64) {
     (beat, [e.f(4), e.f(5)], t1, t1 + (SHF_SWEEP + SHF_HOLD) * beat)
 }
 
+/// Smoothstep on 0-1.
+fn smooth01(x: f64) -> f64 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
 /// How far (0-1) the light has to run, corner `c0` to the far corner, to reach `q`.
 fn shf_s(c0: W2, q: W2) -> f64 {
     let span = 2.0 * len(c0);
@@ -633,6 +639,45 @@ impl PiccoloLook {
                     }
                 }
                 _ => {}
+            }
+        }
+    }
+
+    /// GLASS SHATTER in a venue: the ring floor itself turns to glass (the violet glass of the original canvas,
+    /// which the cracks' gold and the ice glaze were made for) as the glaze comes on, stays glass until the break
+    /// and goes back to the venue's floor while the torn-away floor is dark. The original arena's canvas is that
+    /// glass already, so it is never touched there.
+    pub(super) fn sp_albedo(&self, p: &PictureCtx, alb: &mut [V3], c: &CanvasCtx<'_>) {
+        if p.venue.is_none() {
+            return;
+        }
+        let (k, t) = (self.k, c.t.min(p.t_ko + 0.4));
+        let mut g: f64 = 0.0;
+        for e in recent(p, k, t, 6.0) {
+            let age = t - e.t;
+            match e.kind.as_str() {
+                "pgf_glass" => {
+                    let (beat, _, _, tb) = shf_of(e);
+                    if t < tb {
+                        g = g.max((age / (SHF_GLAZE * beat) * 3.0).min(1.0));
+                    }
+                }
+                "pgf_break" if age < 1.2 => g = g.max(1.0 - smooth01(age / 1.2)),
+                _ => {}
+            }
+        }
+        if g <= 0.0 {
+            return;
+        }
+        for (j, a) in alb.iter_mut().enumerate() {
+            let m = c.sxp[j].abs().max(c.szp[j].abs());
+            // the ring floor, out to the ropes, in pixel steps of a quarter
+            let w = (((A + 0.06 - m) / 0.12).clamp(0.0, 1.0) * 4.0).round() / 4.0 * g;
+            if w > 0.0 {
+                let glass = scene::canvas_albedo(c.sxp[j], c.szp[j]);
+                for ch in 0..3 {
+                    a[ch] += (glass[ch] - a[ch]) * w;
+                }
             }
         }
     }

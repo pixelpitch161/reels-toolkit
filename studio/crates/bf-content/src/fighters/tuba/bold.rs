@@ -152,9 +152,10 @@ fn draw_plate(fr: &mut Frame, cam: &Cam, c: [f64; 2], out: [f64; 2], right: [f64
 }
 
 /// SUBSONIC's slab: a round piece of the floor at height `y`. Sunk, it shows the far wall of its hole; raised, its
-/// near wall under a lit top. `white` flashes the top.
+/// near wall under a lit top. `white` flashes the top. `floor` is the floor it is cut from (the canvas, or the
+/// arena's own floor there: [`PictureCtx::venue_floor`]).
 #[allow(clippy::too_many_arguments)]
-fn draw_slab(fr: &mut Frame, cam: &Cam, cx: f64, cz: f64, rad: f64, y: f64, white: f64, col: V3) {
+fn draw_slab(fr: &mut Frame, cam: &Cam, cx: f64, cz: f64, rad: f64, y: f64, white: f64, col: V3, floor: V3) {
     let n = 32;
     let circle = |h: f64| -> Vec<V3> {
         (0..n)
@@ -167,7 +168,7 @@ fn draw_slab(fr: &mut Frame, cam: &Cam, cx: f64, cz: f64, rad: f64, y: f64, whit
     let rim = cam.wp(&circle(0.0));
     let dy = bold::at(cam, cx, cz, y).1 - bold::at(cam, cx, cz, 0.0).1;
     let yc = rim.iter().map(|q| q.1).sum::<f64>() / rim.len() as f64;
-    let floor_col: V3 = std::array::from_fn(|ch| scene::CANVAS[ch] * 0.8 + col[ch] * 0.2);
+    let floor_col: V3 = std::array::from_fn(|ch| floor[ch] * 0.8 + col[ch] * 0.2);
     let wall = mix(MOUTH_DARK, col, 0.25);
     let mut closed = circle(0.0);
     closed.push(closed[0]);
@@ -635,7 +636,10 @@ impl TubaLook {
                 }
             }
             Some(&BItem::Plate(c, out, right, h, tip, col)) => draw_plate(fr, cam, c, out, right, h, tip, col),
-            Some(&BItem::Slab(cx, cz, rad, y, white)) => draw_slab(fr, cam, cx, cz, rad, y, white, p.col[k]),
+            Some(&BItem::Slab(cx, cz, rad, y, white)) => {
+                let floor = p.venue_floor(cx, cz, rad * 0.6, f.t).unwrap_or(scene::CANVAS);
+                draw_slab(fr, cam, cx, cz, rad, y, white, p.col[k], floor);
+            }
             None => {
                 self.form2_draw(f, fr, payload);
             }
