@@ -154,6 +154,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::violin::fire(fight, k, ab)
         || crate::brain::piccolo::fire(fight, k, ab)
         || crate::brain::horn::fire(fight, k, ab)
+        || crate::brain::btrumpet::fire(fight, k, ab)
     {
         return;
     }
