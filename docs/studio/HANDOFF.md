@@ -389,10 +389,13 @@ it always was.
   shell is one of the mortar's own, so `mortar` and `shell` events are as in form 1; an `fx_shell` event gives the
   picture each shell's size. Every number is a constant at the top of the file, not the roster's (the roster's are
   form 1's).
-- **The picture** is `bf-content/src/fighters/euphonium/form2.rs` (the shell, its mark and its crater as molten
-  brass, the point-blank dragon breath, and what the three files share), `form2_moves.rs` (the full parade and the
-  great bell) and `form2_switch.rs` (the brass tubing with its three valves, and the high outlined bomb), bold
-  look only, every hook behind `EuphoniumLook::form2` (read from the recording's `rework` and `forms` rules).
+- **The picture** is `bf-content/src/fighters/euphonium/form2.rs` (what the files share), `form2_comic.rs` (the
+  standard attack in the comic-book look Aedan picked on Dec 11, code EV1: a brass cannonball, a dashed target
+  that snaps to a red ring at the lock, a BOOM star over the hit flash, cel-shaded pools that set to a stain, a
+  comic flame for the point-blank blast; floor shapes in `canvas_overlay`, the star in `after_post`),
+  `form2_moves.rs` (the full parade and the great bell) and `form2_switch.rs` (the brass tubing with its three
+  valves, and the high outlined bomb), bold look only, every hook behind `EuphoniumLook::form2` (read from the
+  recording's `rework` and `forms` rules).
   **The sound** is `EuphoniumSound::form2` in `sound.rs`, behind the same test.
 - **Balance (ground rule 9).** `ballfight pairs --only EUPHONIUM --dmg 0.45`: it wins 60% of its K.O. fights
   against the other 45 (31% of its fights end without a K.O.), with the try-out damage numbers times 0.42 (`TUNE`;

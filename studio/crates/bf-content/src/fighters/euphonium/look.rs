@@ -42,9 +42,9 @@ use crate::fighters::shared::reeds::{self, Num, Px};
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
 mod bold;
-/// TRY-OUTS of the standard attack's look (`BF_EUPH_LK=EV1` .. `EV6`).
-#[path = "form2_ev.rs"]
-mod ev;
+/// The second form's standard attack in the comic-book look.
+#[path = "form2_comic.rs"]
+mod comic;
 #[path = "form2.rs"]
 mod form2;
 #[path = "form2_moves.rs"]
@@ -823,7 +823,7 @@ impl Look for EuphoniumLook {
         }
     }
 
-    /// The try-out looks' landings, over everything.
+    /// The second form's landings (the BOOM star), over the hit flash and the health ring.
     fn after_post(
         &self,
         p: &PictureCtx,
@@ -832,15 +832,15 @@ impl Look for EuphoniumLook {
         f: &FrameCtx<'_>,
         _drawn: &[bf_picture::look::DrawnBall],
     ) {
-        if p.bold && self.form2 && f.in_fight && ev::on() {
-            self.ev_post(p, img, f);
+        if p.bold && self.form2 && f.in_fight {
+            self.comic_post(p, img, f);
         }
     }
 
-    /// The try-out looks' marks on the floor, under the balls.
+    /// The second form's marks on the floor (targets, craters, scorch, shadows), under the balls.
     fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
-        if p.bold && self.form2 && f.in_fight && ev::on() {
-            self.ev_floor(p, f, arr);
+        if p.bold && self.form2 && f.in_fight {
+            self.comic_floor(p, f, arr);
         }
     }
 
