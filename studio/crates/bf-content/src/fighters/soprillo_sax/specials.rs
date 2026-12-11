@@ -1,6 +1,6 @@
-//! SOPRILLO SAX's specials as drawn: YOUR OWN SIZE under a glass jar, SMALL WORLD with the lights out and the
-//! Soprillo circling inside the closed ropes, and 33 CENTIMETRES as a long exposure of every line it flew. See
-//! `attacks.rs` for the kit.
+//! SOPRILLO SAX's specials as drawn: SMALL WORLD with the lights out and the Soprillo circling inside the closed
+//! ropes, and 33 CENTIMETRES as a long exposure of every line it flew (YOUR OWN SIZE is the live-wire lasso in
+//! `wire.rs`). See `attacks.rs` for the kit.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::Event;
@@ -11,11 +11,10 @@ use bf_picture::look::{CanvasCtx, Pic};
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::A;
 
-use super::attacks::{Cx, ELEC, FIRE_MID, INK, P2, PINK, WHITE, glow, glow_dot, recent, sdir, seed_of, smoke, sparks};
+use super::attacks::{Cx, ELEC, FIRE_MID, INK, P2, PINK, WHITE, glow, glow_dot, recent, sdir, seed_of, sparks};
 use super::look::{CANARY, GOLD};
 
 const VIOLET: V3 = [190.0, 120.0, 255.0];
-const GLASS: V3 = [226.0, 244.0, 255.0];
 
 /// A picture with holes: nothing is drawn inside the discs, so what is drawn through it sits behind the balls.
 pub(super) struct Masked<'a> {
@@ -308,214 +307,7 @@ pub(super) fn world(k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
 // ---------------------------------------------------------------------------------------- JU and JL
 
 pub(super) fn ink(k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
-    shrink(k, p, img, c);
     speck(k, p, img, c);
-}
-
-/// YOUR OWN SIZE's glass jar round the screen point `o` (the shrunk ball, `rp` pixels), `drop` pixels above its
-/// place.
-fn jar(img: &mut Pic, o: P2, rp: f64, drop: f64, a: f64) {
-    let w = rp * 1.62;
-    let base = o.1 + rp * 1.02 - drop;
-    let shoulder = o.1 - rp * 1.0 - drop;
-    let squash = 0.32;
-    let mut shape: Vec<P2> = Vec::new();
-    // the bottom rim, front half
-    for i in 0..=10 {
-        let ang = PI - PI * f64::from(i) / 10.0;
-        shape.push((o.0 + w * dmath::cos(ang), base + w * squash * dmath::sin(ang)));
-    }
-    // up the right side, over the dome, down the left
-    for i in 0..=14 {
-        let ang = PI * f64::from(i) / 14.0;
-        shape.push((o.0 + w * dmath::cos(ang), shoulder - w * 0.92 * dmath::sin(ang)));
-    }
-    px::poly(img, &shape, GLASS, 0.16 * a);
-    let mut edge = shape.clone();
-    edge.push(shape[0]);
-    px::polyline(img, &edge, 5.0, INK, 0.75 * a);
-    px::polyline(img, &edge, 2.5, GLASS, a);
-    // the back of the rim
-    let back: Vec<P2> = (0..=10)
-        .map(|i| {
-            let ang = PI + PI * f64::from(i) / 10.0;
-            (o.0 + w * dmath::cos(ang), base + w * squash * dmath::sin(ang))
-        })
-        .collect();
-    px::polyline(img, &back, 1.5, GLASS, 0.6 * a);
-    // the light on the glass
-    let dome = (o.0, shoulder);
-    px::arc(img, dome, w * 0.8, 4.0, PI * 1.12, PI * 1.36, WHITE, 0.95 * a);
-    px::arc(img, dome, w * 0.8, 3.0, PI * 1.42, PI * 1.47, WHITE, 0.95 * a);
-    px::line(
-        img,
-        (o.0 - w * 0.8, shoulder + 6.0),
-        (o.0 - w * 0.8, base - 12.0),
-        3.0,
-        WHITE,
-        0.7 * a,
-    );
-    px::line(
-        img,
-        (o.0 + w * 0.72, shoulder + 14.0),
-        (o.0 + w * 0.72, base - 20.0),
-        1.5,
-        WHITE,
-        0.45 * a,
-    );
-    // the knob
-    let knob = (o.0, shoulder - w * 0.92 - 5.0);
-    px::ink_disc(img, knob, 6.5, GLASS, a);
-    px::disc(img, (knob.0 - 2.0, knob.1 - 2.0), 2.0, WHITE, a);
-}
-
-fn shrink(k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
-    let (cam, t) = (c.cam, c.t);
-    let mut wind: Option<&Event> = None;
-    let mut fire: Option<&Event> = None;
-    let mut shrunk: Option<&Event> = None;
-    let mut end: Option<&Event> = None;
-    for e in recent(p, k, t, 9.0) {
-        match e.kind.as_str() {
-            "fx_shrink" => wind = Some(e),
-            "shrink" => {
-                fire = Some(e);
-                wind = None;
-                shrunk = (e.i(3) == 1).then_some(e);
-            }
-            "shrink_end" => {
-                shrunk = None;
-                end = Some(e);
-            }
-            _ => {}
-        }
-    }
-    let col = GLASS;
-
-    // ---- the wind-up: how far it reaches, and the breath it takes
-    if let Some(e) = wind {
-        let (age, secs, reach) = (t - e.t, e.f(3), e.f(4));
-        if age < secs {
-            let u = age / secs;
-            for j in 0..36 {
-                let ang = f64::from(j) * TAU / 36.0 + t * 0.7;
-                let q = bold::at(
-                    cam,
-                    c.pos[0] + reach * dmath::cos(ang),
-                    c.pos[1] + reach * dmath::sin(ang),
-                    0.04,
-                );
-                px::disc(img, q, 3.4, INK, 0.6);
-                px::disc(img, q, 2.2, col, 0.5 + 0.5 * u);
-            }
-            if let Some((me, rp)) = c.me {
-                for j in 0..3 {
-                    let w = (u * 2.0 + f64::from(j) / 3.0).rem_euclid(1.0);
-                    px::ink_ring(img, me, rp * (2.7 - 1.6 * w), 2.0 + 2.0 * w, col, w);
-                }
-                px::glint(img, (me.0, me.1 - rp * 0.2), 6.0 + 14.0 * u, WHITE, 1.0);
-            }
-        }
-    }
-
-    // ---- the moment it goes off
-    if let Some(e) = fire {
-        let age = t - e.t;
-        let hit = e.i(3) == 1;
-        let seed = seed_of(e);
-        if !hit && age < 0.3 {
-            if let Some((me, rp)) = c.me {
-                let u = age / 0.3;
-                px::ink_ring(
-                    img,
-                    me,
-                    rp * (1.0 + 5.0 * bold::ease_out(u)),
-                    4.0 * (1.0 - u),
-                    col,
-                    1.0 - u,
-                );
-            }
-        } else if hit
-            && let Some((o, rp)) = c.foe
-            && age < 0.5
-        {
-            // the jar comes down over it
-            let fall = 1.0 - (age / 0.12).min(1.0);
-            jar(img, o, rp, 260.0 * fall * fall, 1.0);
-            if age > 0.12 {
-                let u = (age - 0.12) / 0.38;
-                let foot = (o.0, o.1 + rp * 1.02);
-                px::ink_ring(
-                    img,
-                    foot,
-                    20.0 + 110.0 * bold::ease_out(u),
-                    4.0 * (1.0 - u),
-                    WHITE,
-                    1.0 - u,
-                );
-                for j in 0..5u64 {
-                    let ang = px::rnd(seed, j) * TAU;
-                    px::glint(
-                        img,
-                        (o.0 + rp * 2.2 * dmath::cos(ang), o.1 - rp + rp * 1.6 * dmath::sin(ang)),
-                        12.0 * (1.0 - u),
-                        WHITE,
-                        1.0 - u,
-                    );
-                }
-                smoke(img, foot, age - 0.12, 0.38, 6, 90.0, seed);
-            }
-        }
-    }
-
-    // ---- while it is small
-    if let (Some(e), Some((o, rp))) = (shrunk, c.foe) {
-        let (age, secs) = (t - e.t, e.f(4));
-        if age < secs {
-            let left = 1.0 - age / secs;
-            let last = left * secs < c.beat;
-            let blink = if last { 0.5 + 0.5 * dmath::sin(t * 26.0) } else { 1.0 };
-            if age >= 0.5 {
-                jar(img, o, rp, 0.0, blink.max(0.55));
-            }
-            let knob = (o.0, o.1 - rp * 1.0 - rp * 1.62 * 0.92 - 5.0);
-            px::ink_arc(img, knob, 13.0, 3.5, -PI / 2.0, -PI / 2.0 + TAU * left, CANARY, 1.0);
-        }
-    }
-
-    // ---- and when it wears off
-    if let (Some(e), Some((o, rp))) = (end, c.foe) {
-        let age = t - e.t;
-        let seed = seed_of(e);
-        if age < 0.45 {
-            let u = age / 0.45;
-            let e1 = bold::ease_out(u);
-            // the glass goes
-            px::chips(img, (o.0, o.1 - rp), age, 0.45, 18, 150.0, seed, GLASS);
-            px::chips(img, (o.0, o.1 - rp), age, 0.45, 10, 90.0, seed + 5, WHITE);
-            px::ink_star(
-                img,
-                (o.0, o.1 - rp * 0.6),
-                20.0 + 100.0 * e1,
-                8.0,
-                9,
-                seed as f64,
-                WHITE,
-                1.0 - u,
-            );
-            for j in 0..6u64 {
-                let ang = px::rnd(seed, j + 20) * TAU;
-                let far = rp * 2.6 * e1;
-                px::glint(
-                    img,
-                    (o.0 + far * dmath::cos(ang), o.1 - rp * 0.6 + far * dmath::sin(ang)),
-                    12.0 * (1.0 - u),
-                    WHITE,
-                    1.0 - u,
-                );
-            }
-        }
-    }
 }
 
 // ---- SMALL WORLD's laps (every look, and the plain one)

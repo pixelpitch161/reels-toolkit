@@ -436,9 +436,10 @@ impl Look for ClarinetLook {
             // its SQUEAK freezes the enemy
             st.extra.insert("stun".to_string(), self.stun_at(p.t_ko, kk, t));
             if kk == self.k {
-                // st['scale'], st['jump'] = sc, ph (nothing reads `jump`, so it is not kept)
+                // st['scale'], st['jump'] = sc, ph (nothing reads `jump`, so it is not kept); times what the enemy's
+                // look has done to its size already (the Soprillo Sax's YOUR OWN SIZE shrinks it)
                 let (sc, ph) = self.jump_phase(p.t_ko, t);
-                st.scale = sc;
+                st.scale *= sc;
                 if ph.is_some() {
                     // `sc` came from `ts[j]`, a numpy array's element, so this glow is a numpy float64 scalar and
                     // the ball's sprite is lit in float64 (ruling M3-R37); outside a window the kit's glow is the

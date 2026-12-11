@@ -23,7 +23,6 @@ pub(super) const FIRE_OUT: V3 = [255.0, 84.0, 28.0];
 pub(super) const FIRE_MID: V3 = [255.0, 168.0, 36.0];
 pub(super) const FIRE_IN: V3 = [255.0, 244.0, 170.0];
 pub(super) const PINK: V3 = [255.0, 96.0, 190.0];
-const SMOKE: V3 = [72.0, 62.0, 84.0];
 
 pub(super) type P2 = (f64, f64);
 
@@ -33,7 +32,6 @@ pub(super) struct Cx<'a> {
     pub t: f64,
     /// The frame's number, for flicker.
     pub fr: u64,
-    pub beat: f64,
     /// The fighters on the screen: centre and radius in pixels (the Soprillo, the enemy).
     pub me: Option<(P2, f64)>,
     pub foe: Option<(P2, f64)>,
@@ -153,25 +151,6 @@ pub(super) fn flame<S: Surface + ?Sized>(s: &mut S, base: P2, h: f64, w: f64, ph
     px::poly(s, &tongue(0.36, 1.7), FIRE_IN, a);
 }
 
-/// Puffs of smoke that rise from round `c` and thin out.
-pub(super) fn smoke<S: Surface + ?Sized>(s: &mut S, c: P2, age: f64, life: f64, n: u64, reach: f64, seed: u64) {
-    if age < 0.0 || age >= life {
-        return;
-    }
-    let u = age / life;
-    for i in 0..n {
-        let ang = px::rnd(seed, i * 2 + 40) * TAU;
-        let far = reach * (0.3 + 0.7 * px::rnd(seed, i * 2 + 41)) * bold::ease_out(u);
-        let q = (
-            c.0 + dmath::cos(ang) * far,
-            c.1 + dmath::sin(ang) * far * 0.45 - 46.0 * u,
-        );
-        let r = 5.0 + 11.0 * u + 4.0 * px::rnd(seed, i + 90);
-        px::disc(s, q, r + 1.5, INK, 0.3 * (1.0 - u));
-        px::disc(s, q, r, SMOKE, 0.5 * (1.0 - u));
-    }
-}
-
 /// Rays that shoot out of `c`: thin wedges from `r0` to `r1`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn rays<S: Surface + ?Sized>(
@@ -234,7 +213,6 @@ pub(super) fn cx<'a>(k: usize, p: &PictureCtx, f: &FrameCtx<'a>, drawn: &[DrawnB
         cam: f.cam,
         t: f.t.min(p.t_ko),
         fr: f.f as u64,
-        beat: p.show.grid.beat,
         me: ball(drawn.iter().find(|d| d.k == k)),
         foe: ball(drawn.iter().find(|d| d.k == 1 - k)),
         pos,

@@ -66,17 +66,17 @@ impl Look for SoprilloSaxLook {
                         let (secs, x) = (e.f(4), e.f(5));
                         let over = super::attacks::recent(p, k, t, age).any(|o| o.kind == "shrink_end" && o.t > e.t);
                         if !over && age < secs + 0.05 {
-                            let u = bold::ease_out((age / 0.25).min(1.0));
-                            let pop = if age < 0.25 {
-                                0.12 * dmath::sin(age * 50.0) * (1.0 - u)
-                            } else {
-                                0.0
-                            };
-                            st.scale *= 1.0 + (x - 1.0) * u + pop;
+                            // squeezed down as the lasso cinches round it (wire.rs)
+                            st.scale *= 1.0 + (x - 1.0) * super::wire::cinch(age);
                         }
                     }
                     "shrink_end" if age < 0.25 => {
-                        st.scale *= 1.0 + 0.18 * dmath::sin(PI * age / 0.25);
+                        // it grows back as the collar bursts, overshooting
+                        let x = super::attacks::recent(p, k, t, 12.0)
+                            .filter(|o| o.kind == "shrink" && o.i(3) == 1 && o.t < e.t)
+                            .last()
+                            .map_or(1.0, |o| o.f(5));
+                        st.scale *= x + (1.0 - x) * super::wire::back(age / 0.18);
                     }
                     "marks_pop" if age < 0.25 => {
                         let q = dmath::sin(PI * age / 0.25);

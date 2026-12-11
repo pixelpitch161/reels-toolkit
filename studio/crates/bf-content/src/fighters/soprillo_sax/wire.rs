@@ -1,10 +1,17 @@
-//! RUN RINGS drawn as a live wire (QR1, Aedan's pick of the 2026-12-11 restyle): a canary wire with a dark ink
-//! edge and a white bolt jumping along it in hard pixel steps. The lap's line starts where it joins its circle,
-//! a dashed ring crawls round where it will close, the snap closes a clean circle (the fence the game checks), and
-//! a catch jerks the ring tight round the enemy and shocks them on top of the hit flash. Only the picture: the
-//! fight and its sound are the same as before.
+//! RUN RINGS and YOUR OWN SIZE drawn as a live wire (QR1 and QY1, Aedan's picks of the 2026-12-11 restyle): a
+//! canary wire with a dark ink edge and a white bolt jumping along it in hard pixel steps.
 //!
-//! The picture is 360 x 640 here (it is shown three times as large), so a line 3 pixels wide is 9 on the video.
+//! RUN RINGS: the lap's line starts where it joins its circle, a dashed ring crawls round where it will close, the
+//! snap closes a clean circle (the fence the game checks), and a catch jerks the ring tight round the enemy and
+//! shocks them on top of the hit flash.
+//!
+//! YOUR OWN SIZE is a lasso of the same wire: the dashed ring crawls round the enemy as the bell crackles, a wire
+//! is thrown from the bell and the loop cinches them down to size under a white star; a live collar rides at their
+//! feet with eight pips, one going dark each beat, and at the end the collar bursts into falling pieces with a
+//! shock ring on the floor. A miss breaks the loop and the bell coughs soot.
+//!
+//! Only the picture: the fight and its sound are the same as before. The picture is 360 x 640 here (it is shown
+//! three times as large), so a line 3 pixels wide is 9 on the video.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_picture::bold::px::{self, Surface};
@@ -117,13 +124,26 @@ fn rx<'a, 'b>(k: usize, c: &'a Cx<'b>, f: &FrameCtx<'_>) -> Rx<'a, 'b> {
         cam: c.cam,
         t: c.t,
         foe_at,
-        foe_r: 0.6 * o.scale,
+        foe_r: BALL * o.scale,
         foe: c.foe.unwrap_or((at, 20.0)),
         f15: (c.t * 15.0) as u64,
     }
 }
 
 impl Rx<'_, '_> {
+    /// The Soprillo's bell, near enough: up and to the right of its ball.
+    fn bell(&self) -> Option<P2> {
+        self.c.me.map(|(m, r)| (m.0 + 0.55 * r, m.1 - 0.6 * r))
+    }
+
+    /// A loop on the floor round the enemy, `r` ring units across, from its front (the point nearest the camera)
+    /// round and back to it.
+    fn foe_loop(&self, r: f64) -> Vec<P2> {
+        let ring = scr(self.cam, &circle(self.foe_at, r, 72), 0.02);
+        let front = (0..72).fold(0, |b, i| if ring[i].1 > ring[b].1 { i } else { b });
+        (0..=72).map(|i| ring[(front + i) % 72]).collect()
+    }
+
     /// The enemy's floor row on the screen: what of a floor ring round it is above this row is behind it.
     fn foe_floor(&self) -> f64 {
         bold::at(self.cam, self.foe_at[0], self.foe_at[1], 0.0).1
@@ -139,7 +159,19 @@ impl Rx<'_, '_> {
         if self.c.foe.is_some() {
             holes.push((self.foe.0, self.foe.1 * 1.02, cut.unwrap_or(f64::INFINITY)));
         }
-        Behind { s, holes }
+        Behind {
+            s,
+            holes,
+            above: f64::NEG_INFINITY,
+        }
+    }
+
+    /// A surface that keeps only what is below the enemy's floor row and off the Soprillo: the front of a floor
+    /// ring round the enemy, drawn again over its HP ring.
+    fn front<'s, S: Surface + ?Sized>(&self, s: &'s mut S) -> Behind<'s, S> {
+        let mut b = self.behind(s, Some(self.foe_floor()));
+        b.above = self.foe_floor();
+        b
     }
 }
 
@@ -148,14 +180,18 @@ impl Rx<'_, '_> {
 struct Behind<'a, S: Surface + ?Sized> {
     s: &'a mut S,
     holes: Vec<(P2, f64, f64)>,
+    /// Nothing is drawn above this row.
+    above: f64,
 }
 
 impl<S: Surface + ?Sized> Behind<'_, S> {
     fn open(&self, x: i32, y: i32) -> bool {
         let (cx, cy) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
-        self.holes
-            .iter()
-            .all(|(c, r, cut)| cy >= *cut || (cx - c.0) * (cx - c.0) + (cy - c.1) * (cy - c.1) > r * r)
+        cy >= self.above
+            && self
+                .holes
+                .iter()
+                .all(|(c, r, cut)| cy >= *cut || (cx - c.0) * (cx - c.0) + (cy - c.1) * (cy - c.1) > r * r)
     }
 }
 
@@ -249,7 +285,7 @@ fn line_now(x: &Rx, l: &Lap, y: f64) -> Vec<P2> {
 }
 
 /// Overshooting ease: past 1 and back, for a snap.
-fn back(u: f64) -> f64 {
+pub(super) fn back(u: f64) -> f64 {
     let v = u.clamp(0.0, 1.0) - 1.0;
     1.0 + 2.701_58 * v * v * v + 1.701_58 * v * v
 }
@@ -434,7 +470,7 @@ fn bits<S: Surface + ?Sized>(
 
 // ------------------------------------------------------------------------------------------ the hooks
 
-/// Everything RUN RINGS draws over the picture (`after_grade`).
+/// Everything RUN RINGS and YOUR OWN SIZE draw over the picture (`after_grade`).
 pub(super) fn ink(k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx, f: &FrameCtx<'_>) {
     let x = rx(k, c, f);
     let rs = runs(p, k, x.t);
@@ -448,9 +484,10 @@ pub(super) fn ink(k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx, f: &FrameCtx<
         let lean = pressed(&x, l);
         wire_lap(&x, img, l, lean);
     }
+    lasso_ink(&x, img, &lasso(p, k, x.t));
 }
 
-/// The catch's burst, on top of the hit flash, the HP ring and the numbers (`after_post`).
+/// The catch's burst and the cinch's star, on top of the hit flash, the HP ring and the numbers (`after_post`).
 pub(super) fn post(k: usize, p: &PictureCtx, img: &mut Img<u8>, c: &Cx, f: &FrameCtx<'_>) {
     let x = rx(k, c, f);
     let rs = runs(p, k, x.t);
@@ -459,6 +496,7 @@ pub(super) fn post(k: usize, p: &PictureCtx, img: &mut Img<u8>, c: &Cx, f: &Fram
     {
         wire_burst(&x, img, s, x.t - s.t);
     }
+    lasso_post(&x, img, &lasso(p, k, x.t));
 }
 
 /// The marks RUN RINGS leaves on the floor (`canvas`): a canary flash and a scorch ring where the enemy was caught.
@@ -706,6 +744,22 @@ fn wire_burst(x: &Rx, img: &mut Img<u8>, s: &Snap, age: f64) {
     );
 }
 
+/// A wire along `line` broken `age` seconds ago: seven pieces that drop one after another and blink out.
+fn pieces<S: Surface + ?Sized>(s: &mut S, line: &[P2], age: f64) {
+    for j in 0..7usize {
+        let drop = (age - j as f64 * 0.045).max(0.0);
+        let on = drop < 0.18 || ((drop * 24.0) as usize + j).is_multiple_of(2);
+        if drop < 0.42 && on {
+            let piece: Vec<P2> = part(line, j as f64 / 7.0 + 0.012, (j + 1) as f64 / 7.0 - 0.012)
+                .iter()
+                .map(|q| (q.0, q.1 + 260.0 * drop * drop))
+                .collect();
+            px::polyline(s, &piece, 6.0, INK, 1.0);
+            px::polyline(s, &piece, 4.0, CANARY, 1.0);
+        }
+    }
+}
+
 fn wire_broke(x: &Rx, img: &mut Pic, l: &Lap, age: f64) {
     if age > 0.6 || l.pts.len() < 2 {
         return;
@@ -715,19 +769,7 @@ fn wire_broke(x: &Rx, img: &mut Pic, l: &Lap, age: f64) {
     if line.len() < 2 {
         return;
     }
-    let mut b = x.behind(img, None);
-    for j in 0..7usize {
-        let drop = (age - j as f64 * 0.045).max(0.0);
-        let on = drop < 0.18 || ((drop * 24.0) as usize + j).is_multiple_of(2);
-        if drop < 0.42 && on {
-            let piece: Vec<P2> = part(&line, j as f64 / 7.0 + 0.012, (j + 1) as f64 / 7.0 - 0.012)
-                .iter()
-                .map(|q| (q.0, q.1 + 260.0 * drop * drop))
-                .collect();
-            px::polyline(&mut b, &piece, 6.0, INK, 1.0);
-            px::polyline(&mut b, &piece, 4.0, CANARY, 1.0);
-        }
-    }
+    pieces(&mut x.behind(img, None), &line, age);
     let end = line[line.len() - 1];
     if age < 0.1 {
         star(img, end, 15.0, 3.4, 6, 0.5, WHITE, 1.0, 2.0);
@@ -747,4 +789,307 @@ fn wire_broke(x: &Rx, img: &mut Pic, l: &Lap, age: f64) {
         0.0,
         TAU,
     );
+}
+
+// ------------------------------------------------------------------------------------------ YOUR OWN SIZE
+
+/// A ball's radius in ring units at its own size.
+const BALL: f64 = 0.6;
+/// The lasso's room round the enemy at its own size, and round it once it is small (ring units).
+const LOOSE: f64 = 0.42;
+const SNUG: f64 = 0.2;
+/// The loop waits this long after the throw lands, then takes `CINCH` to pull tight.
+const CINCH_AT: f64 = 0.05;
+const CINCH: f64 = 0.22;
+/// A pip that has gone dark.
+const SPENT: V3 = [74.0, 68.0, 88.0];
+
+/// How far the loop has cinched `age` seconds after the throw (0 loose, 1 tight; it overshoots a little): the
+/// enemy is squeezed down with it (`look.rs`).
+pub(super) fn cinch(age: f64) -> f64 {
+    if age < CINCH_AT {
+        0.0
+    } else {
+        back((age - CINCH_AT) / CINCH)
+    }
+}
+
+/// YOUR OWN SIZE as its events tell it.
+#[derive(Default)]
+struct Lasso {
+    /// The wind-up: when it began and how long it lasts.
+    wind: Option<(f64, f64)>,
+    /// The throw: when, and whether it caught the enemy.
+    throw: Option<(f64, bool)>,
+    /// The collar: when it went on, how long it holds and how small it holds them.
+    on: Option<(f64, f64, f64)>,
+    /// The collar's break: when, and how small it had held them.
+    off: Option<(f64, f64)>,
+}
+
+fn lasso(p: &PictureCtx, k: usize, t: f64) -> Lasso {
+    let mut out = Lasso::default();
+    let mut held = BALL;
+    for e in recent(p, k, t, 9.0) {
+        match e.kind.as_str() {
+            "fx_shrink" => out.wind = Some((e.t, e.f(3))),
+            "shrink" => {
+                let hit = e.i(3) == 1;
+                held = e.f(5);
+                out.wind = None;
+                out.throw = Some((e.t, hit));
+                out.on = hit.then_some((e.t, e.f(4), held));
+            }
+            "shrink_end" => {
+                out.on = None;
+                out.off = Some((e.t, held));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The loop's radius (ring units) `age` seconds after a catch that holds them at `held`.
+fn loop_r(x: &Rx, age: f64, held: f64) -> f64 {
+    let r = BALL + LOOSE + (BALL * held + SNUG - BALL - LOOSE) * cinch(age);
+    r.max(x.foe_r + 0.08)
+}
+
+/// Where the thrown wire lands on a loop: the point of its front half nearest the bell (with the bell).
+fn knot(x: &Rx, ring: &[P2]) -> Option<(P2, P2)> {
+    let b = x.bell()?;
+    let row = x.foe_floor();
+    let d = |q: &P2| dmath::hypot(q.0 - b.0, q.1 - b.1);
+    let q = ring
+        .iter()
+        .copied()
+        .filter(|q| q.1 >= row)
+        .fold(*ring.first()?, |m, q| if d(&q) < d(&m) { q } else { m });
+    Some((b, q))
+}
+
+/// Everything YOUR OWN SIZE lays on the floor round the enemy: the tell, the loop, the collar and its pips, the
+/// break. Drawn twice: whole under the balls (`after_grade`, round them) and its front half again over the HP ring.
+fn lasso_floor<S: Surface + ?Sized>(x: &Rx, s: &mut S, ls: &Lasso) {
+    // ---- the wind-up: a dashed ring draws itself round them and crawls
+    if let Some((t0, secs)) = ls.wind
+        && x.t - t0 < secs
+    {
+        let round = x.foe_loop(x.foe_r + LOOSE);
+        let drawn = part(&round, 0.0, ((x.t - t0) / (0.4 * secs)).min(1.0));
+        dashes(s, &drawn, 6.0, 4.0, -x.t * 23.0, 4.0, INK, 0.85);
+        dashes(s, &drawn, 6.0, 4.0, -x.t * 23.0, 2.2, CANARY, 1.0);
+    }
+    // ---- the collar bursts: pieces drop and blink out, and a shock ring runs over the floor
+    if let Some((t0, held)) = ls.off {
+        let age = x.t - t0;
+        if age < 0.6 {
+            pieces(s, &x.foe_loop((BALL * held + SNUG + 2.0 * age).max(x.foe_r + 0.1)), age);
+        }
+        if age < 0.4 {
+            let u = age / 0.4;
+            let shock = x.foe_loop(BALL + 0.1 + 1.3 * bold::ease_out(u));
+            px::polyline(s, &shock, 3.4 * (1.0 - u) + 1.0, INK, 1.0);
+            px::polyline(s, &shock, 1.7 * (1.0 - u) + 0.3, CANARY, 1.0);
+        }
+    }
+    let Some((t0, hit)) = ls.throw else {
+        return;
+    };
+    let (age, seed) = (x.t - t0, (t0 * 1000.0) as u64);
+    // ---- out of reach: the loop breaks and drops
+    if !hit {
+        if age < 0.6 {
+            pieces(s, &x.foe_loop(x.foe_r + LOOSE), age);
+        }
+        return;
+    }
+    let Some((_, secs, held)) = ls.on else {
+        return;
+    };
+    if age >= secs {
+        return;
+    }
+    // ---- caught: the loop cinches them down to size
+    if age < CINCH_AT + CINCH {
+        wire(s, &x.foe_loop(loop_r(x, age, held)), 1.0, seed, x.f15, false);
+        return;
+    }
+    // ---- the collar: hot as it bites, calm, then fizzing again in the last beat; a pip goes dark each beat
+    let per = secs / 8.0;
+    let left = secs - age;
+    let lit = ((left / per).ceil() as usize).clamp(1, 8);
+    let hot = if age < CINCH_AT + CINCH + 0.3 {
+        1.0 - (age - CINCH_AT - CINCH) / 0.3
+    } else if lit == 1 {
+        1.0 - left / per
+    } else {
+        0.0
+    };
+    let ring = x.foe_loop(x.foe_r + SNUG);
+    wire(s, &ring, hot, seed, x.f15, hot <= 0.0);
+    let blink = lit == 1 && (x.t * 12.0) as i64 % 2 == 1;
+    for i in 0..8usize {
+        let on = i < lit && !(blink && i == 0);
+        ink_sq(s, ring[i * 9], 2.2, if on { CANARY } else { SPENT }, INK, 1.0);
+    }
+    // the pip that has just gone dark pops
+    if lit < 8 {
+        let since = age - (8 - lit) as f64 * per;
+        bits(
+            s,
+            ring[lit * 9],
+            since,
+            0.25,
+            6,
+            90.0,
+            seed + lit as u64,
+            &[CANARY, WHITE],
+            INK,
+            0.8,
+            300.0,
+            -PI / 2.0,
+            2.4,
+        );
+    }
+}
+
+/// YOUR OWN SIZE under the balls (`after_grade`): the floor part, the bell crackling as it winds up, the wire
+/// thrown from the bell, and a cough of soot when it misses.
+fn lasso_ink(x: &Rx, img: &mut Pic, ls: &Lasso) {
+    lasso_floor(x, &mut x.behind(img, Some(x.foe_floor())), ls);
+    let Some(b) = x.bell() else {
+        return;
+    };
+    if let Some((t0, secs)) = ls.wind
+        && x.t - t0 < secs
+    {
+        for j in 0..2u64 {
+            let a = px::rnd(x.f15 * 5, j) * TAU;
+            let q = (b.0 + 11.0 * dmath::cos(a), b.1 + 11.0 * dmath::sin(a));
+            zap(
+                img,
+                b,
+                q,
+                2.5,
+                x.f15 * 3 + j,
+                1.0,
+                if j == 0 { WHITE } else { CANARY },
+                1.0,
+            );
+        }
+    }
+    let Some((t0, hit)) = ls.throw else {
+        return;
+    };
+    let (age, seed) = (x.t - t0, (t0 * 1000.0) as u64);
+    if hit {
+        if let Some((_, held)) = ls.on.map(|o| (o.0, o.2))
+            && age < 0.1
+            && let Some((b, q)) = knot(x, &x.foe_loop(loop_r(x, age, held)))
+        {
+            let u = (age / 0.04).min(1.0);
+            wire(
+                img,
+                &[b, (b.0 + (q.0 - b.0) * u, b.1 + (q.1 - b.1) * u)],
+                1.0,
+                seed + 5,
+                x.f15,
+                true,
+            );
+        }
+    } else if age < 0.8 {
+        if age < 0.08 {
+            star(img, b, 10.0, 3.0, 6, 0.3, WHITE, 1.0, 2.0);
+        }
+        bits(
+            img,
+            (b.0, b.1 - 3.0),
+            age,
+            0.8,
+            12,
+            60.0,
+            seed + 77,
+            &[SOOT, SOOT, [60.0, 48.0, 80.0]],
+            SOOT_RIM,
+            2.0,
+            -60.0,
+            -PI / 2.0,
+            PI * 1.4,
+        );
+    }
+}
+
+/// YOUR OWN SIZE over everything (`after_post`): the floor part's front half again, the throw's star on the hit,
+/// the sparks off the knot as the loop pulls tight, and the star where the collar bursts.
+fn lasso_post(x: &Rx, img: &mut Img<u8>, ls: &Lasso) {
+    lasso_floor(x, &mut x.front(img), ls);
+    if let Some((t0, _)) = ls.off {
+        let age = x.t - t0;
+        let front = x.foe_loop(x.foe_r + SNUG)[0];
+        if age < 0.1 {
+            star(img, front, 12.0, 3.0, 6, 0.5, WHITE, 1.0, 2.0);
+        }
+        bits(
+            img,
+            front,
+            age,
+            0.4,
+            12,
+            200.0,
+            (t0 * 1000.0) as u64,
+            &[WHITE, CANARY],
+            INK,
+            1.0,
+            300.0,
+            0.0,
+            TAU,
+        );
+    }
+    let Some((t0, true)) = ls.throw else {
+        return;
+    };
+    let age = x.t - t0;
+    if age > 1.0 {
+        return;
+    }
+    let seed = (t0 * 1000.0) as u64;
+    let (fc, fr) = x.foe;
+    if age < 0.1 {
+        let u = age / 0.1;
+        star(
+            img,
+            fc,
+            fr * (0.95 + 0.4 * u),
+            fr * 0.42,
+            8,
+            seed as f64,
+            WHITE,
+            1.0,
+            2.6,
+        );
+    }
+    // the loop is tight when the cinch first comes to 1
+    let tight = CINCH_AT + 0.37 * CINCH;
+    if let Some((_, q)) = knot(x, &x.foe_loop(x.foe_r + SNUG)) {
+        if age > tight && age < tight + 0.07 {
+            star(img, q, 11.0, 3.0, 6, 0.4, WHITE, 1.0, 2.0);
+        }
+        bits(
+            img,
+            q,
+            age - tight,
+            0.45,
+            14,
+            200.0,
+            seed,
+            &[CANARY, WHITE],
+            INK,
+            1.2,
+            300.0,
+            0.0,
+            TAU,
+        );
+    }
 }
