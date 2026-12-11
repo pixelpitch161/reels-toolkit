@@ -14,6 +14,7 @@ use bf_picture::ring::{self, PictureCtx};
 use bf_picture::scene::to_world;
 
 use super::lab::Lab;
+use super::ride::Ride;
 
 /// Its brass.
 const BRASS: V3 = [212.0, 160.0, 72.0];
@@ -29,6 +30,8 @@ pub struct BassTrumpetLook {
     pub(super) k: usize,
     /// The chain blade, read off the fight's events.
     pub(super) lab: Lab,
+    /// Its level 2 special, VALKYRIE RIDE, read off the fight's events.
+    pub(super) ride: Ride,
 }
 
 impl Look for BassTrumpetLook {
@@ -47,6 +50,7 @@ impl Look for BassTrumpetLook {
     fn setup_as(&mut self, p: &PictureCtx, k: usize, _cfg: &FighterCfg) {
         self.k = k;
         self.lab = Lab::read(p, k);
+        self.ride = Ride::read(p, k);
     }
 
     fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
@@ -55,18 +59,21 @@ impl Look for BassTrumpetLook {
         }
         match e.kind.as_str() {
             "bt_hit" => Some(0.35),
+            "bk_hit" => Some(0.6),
             _ => None,
         }
     }
 
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         if c.in_fight {
+            self.ride.canvas(ic, c);
             self.lab_canvas(p, ic, c);
         }
     }
 
     fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, depth: &mut Img<f32>) {
         if f.in_fight {
+            self.ride.over(f, self.k, arr, depth);
             self.lab_over(p, f, arr, depth);
         }
     }

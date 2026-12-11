@@ -3,7 +3,8 @@
 //! trumpets are played by trombonists), each with a rattle of chain; the blade swishes once a turn, louder and
 //! shorter as it speeds up; the throw is a rush of air with the chain running out, a rope it bounces off clanks,
 //! the reel-in is a low stab and the chain whipping back; and each cut rings in its theme (a steel shing, a
-//! thunderclap, a bronze gong, a hiss of hot metal).
+//! thunderclap, a bronze gong, a hiss of hot metal). VALKYRIE RIDE: a horn call for each lane, hooves at the gallop
+//! and a rush of air as its rider crosses, and a heavy blow where it tramples them.
 
 use bf_core::dmath;
 use bf_core::harmony::HarmonyError;
@@ -165,6 +166,57 @@ impl Sound for BassTrumpetSound {
                     let x = synth::whoosh(secs.max(0.1), 700.0, 3200.0, false, seed);
                     mix.place("fx", &Sig::Mono(x), t, 0.07, pan);
                     self.rattle(mix, t, secs, 5, 0.045);
+                }
+                // VALKYRIE RIDE: each lane is a horn call (da-da-DAAH, a chord tone higher each lane), its rider a
+                // gallop of hooves and a rush of air across the ring
+                "bk_lane" => {
+                    let i = e.i(3).clamp(0, 9) as usize;
+                    let tq = ctx.q16(t);
+                    let tones = self.motif(ctx, tq)?;
+                    let n = tones.len();
+                    let m = tones[i % n] + 12 * (i / n) as i32;
+                    let call = [(0.0, m, 0.22, 0.85), (0.33, m, 0.14, 0.8), (0.5, m + 7, 0.6, 1.0)];
+                    for (dt, mm, secs, vel) in call {
+                        let x = self.note(ctx, mm, secs * beat * 2.0, vel)?;
+                        mix.place(&bus, &Sig::Mono(x), tq + dt * beat, 0.26, pan);
+                    }
+                    let (go, secs) = (t + e.f(8), e.f(9).max(0.1));
+                    let mid_x = 0.25 * (e.f(4) + e.f(6) - e.f(5) - e.f(7));
+                    let side = (mid_x / 2.75).clamp(-0.8, 0.8);
+                    let x = synth::whoosh(secs + 0.15, 300.0, 2400.0, true, seed);
+                    mix.place("fx", &Sig::Mono(x), go - 0.05, 0.13, side);
+                    let mut g = 0;
+                    while 0.16 * f64::from(g) < secs + 0.05 {
+                        for (j, (off, gain)) in [(0.0, 0.1), (0.045, 0.09), (0.1, 0.15)].into_iter().enumerate() {
+                            let thud = synth::thud(0.07, 170.0, 60.0, seed + 7 * g as u64 + j as u64);
+                            mix.place("fx", &Sig::Mono(thud), go + 0.16 * f64::from(g) + off, gain, side);
+                        }
+                        g += 1;
+                    }
+                }
+                // a rider tramples them: a heavy blow, and the theme's ring
+                "bk_hit" => {
+                    mix.place("fx", &Sig::Mono(synth::thud(0.3, 120.0, 40.0, seed)), t, 0.22, pan);
+                    mix.place("fx", &Sig::Mono(synth::hat(0.15, true)), t, 0.07, pan);
+                    match e.i(8) {
+                        1 => {
+                            mix.place("fx", &Sig::Mono(synth::chime(84.0, 0.8)), t, 0.09, pan);
+                            mix.place("fx", &Sig::Mono(synth::chime(91.0, 0.6)), t + 0.03, 0.05, pan);
+                        }
+                        2 => {
+                            mix.place("fx", &Sig::Mono(synth::chime(96.0, 1.2)), t, 0.07, pan);
+                            let x = synth::whoosh(0.5, 300.0, 1200.0, false, seed);
+                            mix.place("fx", &Sig::Mono(x), t, 0.07, pan);
+                        }
+                        3 => {
+                            mix.place("fx", &Sig::Mono(synth::thud(0.6, 70.0, 28.0, seed)), t, 0.22, pan);
+                            mix.place("fx", &Sig::Mono(synth::hat(0.3, true)), t + 0.02, 0.08, pan);
+                        }
+                        _ => {
+                            let x = synth::whoosh(0.4, 3000.0, 9000.0, false, seed);
+                            mix.place("fx", &Sig::Mono(x), t, 0.08, pan);
+                        }
+                    }
                 }
                 // a cut, in its theme
                 "bt_hit" => match e.i(6) {

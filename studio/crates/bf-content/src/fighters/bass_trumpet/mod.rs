@@ -1,6 +1,7 @@
 //! BASS TRUMPET: a new fighter on the try-out workbench (brainstorm of Dec 10, 2026), a developer fighter until its
 //! move set is picked: never offered in the app (not in `PORTED`, no place in the score order). Its moves are the
-//! engine's workbench file (`bf_sim::brain::btrumpet`): for now the standard attack SW22, the chain blade.
+//! engine's workbench file (`bf_sim::brain::btrumpet`): for now the standard attack CH13, the hammer throw, and the level
+//! 2 special VALKYRIE RIDE (`ride.rs` draws it).
 //!
 //! `look.rs` is its `Look` (the model as the ball; `lab.rs` draws the chain and the blade from the workbench's
 //! events), `sound.rs` its part (the sword motif's three notes, the chain and the cuts), `card.rs` its card,
@@ -18,6 +19,7 @@ pub mod card;
 mod lab;
 pub mod look;
 pub mod personality;
+mod ride;
 pub mod sound;
 
 pub use card::{CARD, card};

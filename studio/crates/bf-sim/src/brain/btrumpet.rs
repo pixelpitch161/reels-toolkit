@@ -25,6 +25,9 @@ use super::blocks::View;
 use super::{Want, clamp, unit};
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
+use crate::roster::AbilityCfg;
+
+pub mod ride;
 
 /// The fighter.
 pub const NAME: &str = "BASS TRUMPET";
@@ -110,6 +113,8 @@ pub struct State {
     /// The theme (0 steel, 1 storm, 2 bronze, 3 ember) and the damage knob.
     theme: i64,
     dmg_x: f64,
+    /// The level 2 special (VALKYRIE RIDE), while its riders come.
+    ride: Option<ride::Ride>,
 }
 
 fn fv(x: f64) -> Value {
@@ -131,6 +136,15 @@ fn dirv(a: f64) -> V2 {
 /// Whether fighter `k` is a BASS TRUMPET.
 pub fn on(f: &Fight, k: usize) -> bool {
     f.balls[k].cfg.name == NAME
+}
+
+/// `fire`'s branch for the BASS TRUMPET: its level 2 special, VALKYRIE RIDE ([`ride`]); says whether it took it.
+pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
+    if !on(f, k) || ab.name != ride::NAME {
+        return false;
+    }
+    ride::start(f, k);
+    true
 }
 
 /// How far a spin that changes evenly from `w0` to `w1` over `secs` has turned after `tau` seconds.
@@ -295,8 +309,9 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     ready(f, k);
     let o = 1 - k;
     let t = f.t;
-    // no specials yet: its unlocks never come
-    f.balls[k].ready = [None, None];
+    // one special so far (VALKYRIE RIDE, unlock 1): unlock 2 never comes
+    f.balls[k].ready[1] = None;
+    ride::step(f, k);
     let (me, foe) = (f.balls[k].p, f.balls[o].p);
     let r_o = radius(f, o);
     let held = f.balls[o].held;
@@ -431,6 +446,16 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
         return None;
     }
     let s = &f.brain.btrumpet[k];
+    // while its riders come, it first steps out of any lane it stands in
+    if let Some(out) = ride::clear_of_lanes(s, v.me, f.t, v.lim) {
+        return Some(Want {
+            dir: out,
+            pace: 1.3,
+            turn: 720.0,
+            accel: 10.0,
+            ropes: true,
+        });
+    }
     let d = if s.phase == Phase::Spin && s.level + 1 >= THROW_AT {
         STAND + ROOM
     } else {

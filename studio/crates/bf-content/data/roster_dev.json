@@ -26,7 +26,7 @@
    "view": [0, 16, 0],
    "weapon": {"kind": "dummy", "name": "CHAIN BLADE"},
    "abilities": {
-    "unlock1": {"name": "NONE", "kind": "dummy", "every_bars": 999},
+    "unlock1": {"name": "VALKYRIE RIDE", "kind": "dummy", "every_bars": 5},
     "unlock2": {"name": "NONE", "kind": "dummy", "every_bars": 999},
     "low": {"name": "NONE", "kind": "dummy"}
    },

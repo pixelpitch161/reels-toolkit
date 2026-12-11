@@ -137,7 +137,7 @@ fn p16(x: f64) -> f64 {
 // ------------------------------------------------------------------ drawing in light
 
 /// Light in a soft disc, `r` pixels.
-fn glow(arr: &mut Img<f32>, depth: &Img<f32>, c: P2, r: f64, z: f64, col: V3, k: f64) {
+pub(super) fn glow(arr: &mut Img<f32>, depth: &Img<f32>, c: P2, r: f64, z: f64, col: V3, k: f64) {
     if !(c.0.is_finite() && c.1.is_finite()) || k <= 0.0 {
         return;
     }
@@ -154,7 +154,7 @@ fn glow(arr: &mut Img<f32>, depth: &Img<f32>, c: P2, r: f64, z: f64, col: V3, k:
 }
 
 /// A line of light `w` pixels wide with a soft edge.
-fn beam(arr: &mut Img<f32>, depth: &Img<f32>, a: P2, b: P2, z: f64, w: f64, col: V3, k: f64) {
+pub(super) fn beam(arr: &mut Img<f32>, depth: &Img<f32>, a: P2, b: P2, z: f64, w: f64, col: V3, k: f64) {
     if !(a.0.is_finite() && a.1.is_finite() && b.0.is_finite() && b.1.is_finite()) || k <= 0.0 {
         return;
     }
@@ -189,7 +189,7 @@ fn beam(arr: &mut Img<f32>, depth: &Img<f32>, a: P2, b: P2, z: f64, w: f64, col:
 }
 
 /// A four-point glint of light, `r` pixels.
-fn star(arr: &mut Img<f32>, depth: &Img<f32>, c: P2, r: f64, z: f64, col: V3, k: f64) {
+pub(super) fn star(arr: &mut Img<f32>, depth: &Img<f32>, c: P2, r: f64, z: f64, col: V3, k: f64) {
     for (dx, dy) in [(1.0, 0.0), (0.0, 1.0)] {
         beam(
             arr,
@@ -544,7 +544,7 @@ impl Lab {
 // ------------------------------------------------------------------ the floor
 
 /// `v` (0 to 1) in three dithered steps at canvas pixel `j`, as the floor's own marks are.
-fn steps(c: &CanvasCtx<'_>, j: usize, v: f64) -> f64 {
+pub(super) fn steps(c: &CanvasCtx<'_>, j: usize, v: f64) -> f64 {
     (v.clamp(0.0, 1.0) * 3.0 + BAYER[c.ys[j] % 4][c.xs[j] % 4] * 0.9).floor() / 3.0
 }
 
