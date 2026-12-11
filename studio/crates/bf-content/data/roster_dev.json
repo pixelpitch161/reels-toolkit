@@ -27,7 +27,7 @@
    "weapon": {"kind": "dummy", "name": "CHAIN BLADE"},
    "abilities": {
     "unlock1": {"name": "VALKYRIE RIDE", "kind": "dummy", "every_bars": 5},
-    "unlock2": {"name": "NONE", "kind": "dummy", "every_bars": 999},
+    "unlock2": {"name": "SHIELD CHARGE", "kind": "dummy", "every_bars": 6},
     "low": {"name": "NONE", "kind": "dummy"}
    },
    "pp": "TROMBONE",

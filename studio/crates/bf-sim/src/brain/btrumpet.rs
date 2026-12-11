@@ -27,6 +27,7 @@ use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
 use crate::roster::AbilityCfg;
 
+pub mod charge;
 pub mod ride;
 
 /// The fighter.
@@ -115,6 +116,8 @@ pub struct State {
     dmg_x: f64,
     /// The level 2 special (VALKYRIE RIDE), while its riders come.
     ride: Option<ride::Ride>,
+    /// The level 3 special (SHIELD CHARGE), while it winds up and charges.
+    charge: Option<charge::Charge>,
 }
 
 fn fv(x: f64) -> Value {
@@ -138,13 +141,30 @@ pub fn on(f: &Fight, k: usize) -> bool {
     f.balls[k].cfg.name == NAME
 }
 
-/// `fire`'s branch for the BASS TRUMPET: its level 2 special, VALKYRIE RIDE ([`ride`]); says whether it took it.
+/// `fire`'s branch for the BASS TRUMPET: its level 2 special, VALKYRIE RIDE ([`ride`]), and its level 3 special,
+/// SHIELD CHARGE ([`charge`]); says whether it took it.
 pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
-    if !on(f, k) || ab.name != ride::NAME {
+    if !on(f, k) {
         return false;
     }
-    ride::start(f, k);
+    if ab.name == ride::NAME {
+        ride::start(f, k);
+    } else if ab.name == charge::NAME {
+        charge::start(f, k);
+    } else {
+        return false;
+    }
     true
+}
+
+/// Keeps special `slot` (0 unlock 1, 1 unlock 2) from firing before the next beat: the other one is under way.
+fn hold(f: &mut Fight, k: usize, slot: usize) {
+    let next = f.t + f.rules.beat;
+    if let Some(r) = f.balls[k].ready[slot]
+        && r < next
+    {
+        f.balls[k].ready[slot] = Some(next);
+    }
 }
 
 /// How far a spin that changes evenly from `w0` to `w1` over `secs` has turned after `tau` seconds.
@@ -309,9 +329,16 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     ready(f, k);
     let o = 1 - k;
     let t = f.t;
-    // one special so far (VALKYRIE RIDE, unlock 1): unlock 2 never comes
-    f.balls[k].ready[1] = None;
+    // one special at a time: while the riders come the charge waits, and while it charges the riders wait
+    if f.brain.btrumpet[k].ride.is_some() {
+        hold(f, k, 1);
+    }
+    if f.brain.btrumpet[k].charge.is_some() {
+        hold(f, k, 0);
+    }
     ride::step(f, k);
+    charge::step(f, k, dt);
+    let busy = charge::busy(&f.brain.btrumpet[k]);
     let (me, foe) = (f.balls[k].p, f.balls[o].p);
     let r_o = radius(f, o);
     let held = f.balls[o].held;
@@ -330,7 +357,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
             let rel = geom::wrap(ang(q) - phi) * s.sgn;
             let wide = dmath::asin(((r_o + 0.08) / d.max(1e-6)).min(1.0));
             let inside = d - r_o < CHAIN + BLADE && d + r_o > CHAIN + 0.12;
-            if inside && rel > 0.0 && rel < wide && t - s.t_cut > 0.15 && !held {
+            if inside && rel > 0.0 && rel < wide && t - s.t_cut > 0.15 && !held && !busy {
                 let at = closest(mid, u, foe);
                 let knock = geom::add(geom::scale(way, 0.6), unit(q));
                 cut(f, k, at, way, 0, DMG_SPIN, knock, KNOCK_SPIN);
@@ -342,7 +369,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
             let full = s.level >= THROW_AT && w >= SPIN[THROW_AT] - 1e-9;
             let to = geom::sub(foe, mid);
             let dd = geom::norm(to);
-            if full && dd < THROW_RANGE && dd > THROW_MIN && !held {
+            if full && dd < THROW_RANGE && dd > THROW_MIN && !held && !busy {
                 let on_line = geom::dot(way, geom::scale(to, 1.0 / dd));
                 let tol = dmath::cos((w * dt * 0.6).max(0.035));
                 if on_line >= tol {
@@ -446,6 +473,16 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
         return None;
     }
     let s = &f.brain.btrumpet[k];
+    // its charge first: it backs away to wind up, then stands and aims
+    if let Some((dir, pace)) = charge::want_dir(s, v.me, v.foe, v.lim) {
+        return Some(Want {
+            dir,
+            pace,
+            turn: 720.0,
+            accel: 10.0,
+            ropes: true,
+        });
+    }
     // while its riders come, it first steps out of any lane it stands in
     if let Some(out) = ride::clear_of_lanes(s, v.me, f.t, v.lim) {
         return Some(Want {

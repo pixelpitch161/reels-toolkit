@@ -4,7 +4,10 @@
 //! shorter as it speeds up; the throw is a rush of air with the chain running out, a rope it bounces off clanks,
 //! the reel-in is a low stab and the chain whipping back; and each cut rings in its theme (a steel shing, a
 //! thunderclap, a bronze gong, a hiss of hot metal). VALKYRIE RIDE: a horn call for each lane, hooves at the gallop
-//! and a rush of air as its rider crosses, and a heavy blow where it tramples them.
+//! and a rush of air as its rider crosses, and a heavy blow where it tramples them. SHIELD CHARGE: a low note held
+//! under the shields' whirr as it winds up, faster and louder; a clang where a shield bats them; the wall locking
+//! with a clank and a high stab; a roar of air and a low blast as it charges; the biggest blow of all where it
+//! meets them, ringing in its theme; a crash where a charge that missed meets the rope.
 
 use bf_core::dmath;
 use bf_core::harmony::HarmonyError;
@@ -132,10 +135,109 @@ impl Sound for BassTrumpetSound {
                 t += dt;
             }
         }
+        // SHIELD CHARGE's whirr: a swish each half turn of the shields, faster and louder as they wind up
+        for (j, e) in mine.iter().enumerate() {
+            if e.kind != "bs_wind" {
+                continue;
+            }
+            let wind = e.f(4).max(1e-6);
+            let lock = mine[j + 1..]
+                .iter()
+                .find(|n| n.kind == "bs_lock")
+                .map_or(e.t + wind, |n| n.t);
+            let end = (lock + 0.15).min(t_ko);
+            let (mut a, mut t) = (0.0, e.t);
+            let dt = 0.01;
+            while t < end {
+                let s = ((t - e.t) / wind).clamp(0.0, 1.0);
+                let w = 3.0 + 15.0 * s * s;
+                let a2 = a + w * dt;
+                if (a2 / dmath::PI).floor() > (a / dmath::PI).floor() {
+                    let half = dmath::PI / w;
+                    let x = synth::whoosh(0.6 * half, 300.0, 1800.0 + 100.0 * w, true, seed_at(t));
+                    mix.place("fx", &Sig::Mono(x), t, 0.025 + 0.007 * w, pan);
+                }
+                a = a2;
+                t += dt;
+            }
+        }
         for e in mine {
             let t = e.t;
             let seed = seed_at(t);
             match e.kind.as_str() {
+                // SHIELD CHARGE winds up: a low note held under the whirr
+                "bs_wind" => {
+                    let tq = ctx.q16(t);
+                    let r = self.motif(ctx, tq)?[0] - 12;
+                    let secs = e.f(4) + 0.2;
+                    mix.place(&bus, &Sig::Mono(self.note(ctx, r, secs, 0.7)?), tq, 0.2, pan);
+                }
+                // a shield bats them away: a clang
+                "bs_bat" => {
+                    mix.place("fx", &Sig::Mono(synth::thud(0.12, 520.0, 200.0, seed)), t, 0.16, pan);
+                    mix.place("fx", &Sig::Mono(synth::chime(74.0, 0.35)), t, 0.06, pan);
+                    mix.place("fx", &Sig::Mono(synth::hat(0.1, true)), t, 0.05, pan);
+                }
+                // the wall locks: a clank and a high stab
+                "bs_lock" => {
+                    mix.place("fx", &Sig::Mono(synth::thud(0.1, 380.0, 140.0, seed)), t, 0.16, pan);
+                    mix.place("fx", &Sig::Mono(synth::hat(0.06, false)), t, 0.07, pan);
+                    let tq = ctx.q16(t);
+                    let tones = self.motif(ctx, tq)?;
+                    let m = tones[tones.len() - 1];
+                    mix.place(&bus, &Sig::Mono(self.note(ctx, m, 0.3 * beat, 1.0)?), tq, 0.26, pan);
+                }
+                // the charge: a roar of air and a low blast
+                "bs_go" => {
+                    let x = synth::whoosh(0.6, 250.0, 3200.0, true, seed);
+                    mix.place("fx", &Sig::Mono(x), t, 0.16, pan);
+                    let tq = ctx.q16(t);
+                    let r = self.motif(ctx, tq)?[0];
+                    mix.place(&bus, &Sig::Mono(self.note(ctx, r, 0.7 * beat, 1.0)?), tq, 0.3, pan);
+                }
+                // it meets them: the biggest blow, ringing in its theme
+                "bs_hit" => {
+                    mix.place("fx", &Sig::Mono(synth::thud(0.5, 95.0, 30.0, seed)), t, 0.32, pan);
+                    mix.place(
+                        "fx",
+                        &Sig::Mono(synth::thud(0.14, 420.0, 160.0, seed + 1)),
+                        t,
+                        0.18,
+                        pan,
+                    );
+                    mix.place("fx", &Sig::Mono(synth::hat(0.3, true)), t, 0.08, pan);
+                    match e.i(7) {
+                        1 => {
+                            mix.place("fx", &Sig::Mono(synth::chime(79.0, 1.0)), t, 0.1, pan);
+                            mix.place("fx", &Sig::Mono(synth::chime(86.0, 0.8)), t + 0.03, 0.07, pan);
+                            mix.place("fx", &Sig::Mono(synth::chime(91.0, 0.6)), t + 0.06, 0.05, pan);
+                        }
+                        2 => {
+                            mix.place(
+                                "fx",
+                                &Sig::Mono(synth::thud(0.9, 60.0, 24.0, seed + 2)),
+                                t + 0.03,
+                                0.24,
+                                pan,
+                            );
+                            let x = synth::whoosh(0.7, 200.0, 900.0, false, seed);
+                            mix.place("fx", &Sig::Mono(x), t, 0.09, pan);
+                        }
+                        3 => {
+                            mix.place("fx", &Sig::Mono(synth::chime(50.0, 1.8)), t, 0.16, pan);
+                            mix.place("fx", &Sig::Mono(synth::chime(57.0, 1.2)), t, 0.07, pan);
+                        }
+                        _ => {
+                            let x = synth::whoosh(0.5, 3000.0, 9000.0, false, seed);
+                            mix.place("fx", &Sig::Mono(x), t, 0.1, pan);
+                        }
+                    }
+                }
+                // a charge that missed meets the rope: a crash
+                "bs_stop" if e.i(5) == 1 => {
+                    mix.place("fx", &Sig::Mono(synth::thud(0.22, 200.0, 70.0, seed)), t, 0.2, pan);
+                    mix.place("fx", &Sig::Mono(synth::hat(0.18, true)), t, 0.06, pan);
+                }
                 // the sword motif: up the chord, one note a beat, the third held
                 "bt_note" => {
                     let which = e.i(3).clamp(0, 2) as usize;

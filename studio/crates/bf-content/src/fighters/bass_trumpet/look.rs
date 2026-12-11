@@ -13,6 +13,7 @@ use bf_picture::raster::Frame;
 use bf_picture::ring::{self, PictureCtx};
 use bf_picture::scene::to_world;
 
+use super::charge::Charge;
 use super::lab::Lab;
 use super::ride::Ride;
 
@@ -32,6 +33,8 @@ pub struct BassTrumpetLook {
     pub(super) lab: Lab,
     /// Its level 2 special, VALKYRIE RIDE, read off the fight's events.
     pub(super) ride: Ride,
+    /// Its level 3 special, SHIELD CHARGE, read off the fight's events.
+    pub(super) charge: Charge,
 }
 
 impl Look for BassTrumpetLook {
@@ -51,6 +54,7 @@ impl Look for BassTrumpetLook {
         self.k = k;
         self.lab = Lab::read(p, k);
         self.ride = Ride::read(p, k);
+        self.charge = Charge::read(p, k);
     }
 
     fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
@@ -60,6 +64,8 @@ impl Look for BassTrumpetLook {
         match e.kind.as_str() {
             "bt_hit" => Some(0.35),
             "bk_hit" => Some(0.6),
+            "bs_hit" => Some(0.9),
+            "bs_stop" if e.i(5) == 1 => Some(0.35),
             _ => None,
         }
     }
@@ -67,6 +73,7 @@ impl Look for BassTrumpetLook {
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         if c.in_fight {
             self.ride.canvas(ic, c);
+            self.charge.canvas(ic, c, self.k);
             self.lab_canvas(p, ic, c);
         }
     }
@@ -74,6 +81,7 @@ impl Look for BassTrumpetLook {
     fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, depth: &mut Img<f32>) {
         if f.in_fight {
             self.ride.over(f, self.k, arr, depth);
+            self.charge.over(f, self.k, arr, depth);
             self.lab_over(p, f, arr, depth);
         }
     }
