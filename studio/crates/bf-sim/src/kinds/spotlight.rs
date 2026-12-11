@@ -163,7 +163,7 @@ pub fn spot_pos(sp: &Spot, t: f64) -> V2 {
 /// `spot_tick(k, k16)` (4399 to 4460), from `run()` 6076 to 6080, on every 16th: the burns of every live light,
 /// ENCORE's phone lights on every 8th, and a new sweep on the weapon's grid.
 pub fn tick(f: &mut Fight, k: usize, k16: i64) {
-    // the rework try-outs (`brain::alto`) sweep their own lights
+    // the second form (`brain::alto`) sweeps its own lights
     if crate::brain::alto::on(f, k) {
         return;
     }

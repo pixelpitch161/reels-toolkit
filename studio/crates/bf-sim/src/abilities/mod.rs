@@ -118,7 +118,7 @@ pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
         return;
     }
     if crate::brain::alto::on(fight, k) && !crate::brain::alto::takes(fight, k, &ab.kind) {
-        // the Alto's try-outs show only what they name: their standard attack, and the special named
+        // the second form's Alto has its own three specials and no other
         return;
     }
     fight.socket("trigger.ability");

@@ -1,15 +1,8 @@
-//! ALTO SAX's second special try-out AU13, Satellite (`bf_sim::brain::alto::sat`), in the picture. It rises off the
-//! floor, circles the ring high over the ropes and pours a column of light down on them; the column's foot chases
-//! them, thumps on every beat, and when it drops back a ring of force runs out from where it lands. Four themes,
-//! from `au_sat`:
-//!
-//! - 0 satellite: two panels of orchid light open either side of it and a beacon blinks on top; the column is
-//!   white-hot with an orchid edge, a ring of light marks its orbit.
-//! - 1 moon: it becomes a pale moon with a soft halo, the ring dims to night, the column is cool moonlight.
-//! - 2 drone: four spinning rotor rings round it and red and green running lights; the column is a scanning beam
-//!   with bands of light running down it.
-//! - 3 planetarium: a pale gold star with a dome's grid and a field of stars on the dimmed floor (as the first
-//!   special's AN15P); the column is gold.
+//! SATELLITE (`bf_sim::brain::alto::sat`) in the picture, in the satellite look the owner picked (AU13S): it rises
+//! off the floor and circles the ring high over the ropes, two panels of orchid light open either side of it and a
+//! beacon blinking on top, a ring of light marking its orbit; it pours a white-hot column with an orchid edge down
+//! on them; the column's foot chases them and thumps on every beat, and when it drops back a ring of force runs out
+//! from where it lands.
 
 use super::*;
 
@@ -17,7 +10,6 @@ use super::*;
 #[derive(Clone, Debug, Default)]
 pub(super) struct Sat {
     t0: f64,
-    theme: i64,
     t_rise: f64,
     t_col0: f64,
     t_col1: f64,
@@ -42,7 +34,6 @@ pub(super) fn parse(ev: &[Event], k: usize) -> Vec<Sat> {
         match e.kind.as_str() {
             "au_sat" => out.push(Sat {
                 t0: e.t,
-                theme: e.i(3),
                 t_rise: e.f(4),
                 t_col0: e.f(5),
                 t_col1: e.f(6),
@@ -81,23 +72,14 @@ pub(super) fn parse(ev: &[Event], k: usize) -> Vec<Sat> {
     out
 }
 
-/// A theme's colours: the column's core, its edge and glow, the satellite's own light.
-fn pal(theme: i64, own: V3) -> (V3, V3, V3) {
-    match theme {
-        1 => ([240.0, 244.0, 255.0], [190.0, 200.0, 255.0], [236.0, 236.0, 255.0]),
-        2 => (mix(own, WHITE, 0.55), own, [255.0, 70.0, 70.0]),
-        3 => ([255.0, 246.0, 220.0], [255.0, 196.0, 104.0], [255.0, 226.0, 160.0]),
-        _ => (WHITE, mix(own, WHITE, 0.2), mix(own, WHITE, 0.5)),
-    }
+/// The colours: the column's core, its edge and glow, the satellite's own light.
+fn pal(own: V3) -> (V3, V3, V3) {
+    (WHITE, mix(own, WHITE, 0.2), mix(own, WHITE, 0.5))
 }
 
-/// Floor light: the warm planetarium carries no blue (it reads cream on the violet floor).
-fn flo(theme: i64, c: V3, s: f64) -> V3 {
-    let mut v = c.map(|x| x / 255.0 * s);
-    if theme == 3 {
-        v[2] = 0.0;
-    }
-    v
+/// A colour as floor light.
+fn flo(c: V3, s: f64) -> V3 {
+    c.map(|x| x / 255.0 * s)
 }
 
 impl Sat {
@@ -158,7 +140,7 @@ const RB: f64 = 0.6;
 
 impl AltoSaxLook {
     fn sats_live(&self, t: f64) -> impl Iterator<Item = &Sat> {
-        self.lab.sats.iter().filter(move |s| s.live(t))
+        self.form2.sats.iter().filter(move |s| s.live(t))
     }
 
     /// How high its own ball is lifted at `t`.
@@ -170,57 +152,27 @@ impl AltoSaxLook {
 
     pub(super) fn sat_canvas(&self, ic: &mut [V3], c: &CanvasCtx<'_>, t: f64) {
         for sat in self.sats_live(t) {
-            let th = sat.theme;
             let amp = sat.amp(t);
-            let (core, edge, _) = pal(th, self.lab.col);
+            let (core, edge, _) = pal(self.form2.col);
             // the ring dims under it; the moon and the planetarium make it night
-            let dim = match th {
-                1 => 0.6,
-                3 => 0.66,
-                _ => 0.3,
-            } * amp;
-            let tick = (t * 6.0).floor() as u64;
-            for (j, light) in ic.iter_mut().enumerate() {
+            let dim = 0.3 * amp;
+            for light in ic.iter_mut() {
                 for v in light.iter_mut() {
                     *v *= 1.0 - dim;
-                }
-                if th == 3 || th == 1 {
-                    // a faint field of stars; the planetarium adds the dome's grid round the middle
-                    let q = [c.sxp[j], c.szp[j]];
-                    let cell = ((q[0] / 0.07).floor() as i64 * 7919 + (q[1] / 0.07).floor() as i64) as u64;
-                    if rnd(cell, 3) > 0.978 {
-                        let tw = 0.6 + 0.4 * rnd(cell, tick);
-                        let v = flo(th, mix(core, WHITE, 0.3), 0.8 * tw * amp);
-                        for ch in 0..3 {
-                            light[ch] += v[ch];
-                        }
-                    }
-                    if th == 3 {
-                        let dc = len(q);
-                        let rr = dc / 0.9;
-                        let ring = (1.0 - (rr - rr.round()).abs() * 0.9 / 0.03).max(0.0);
-                        let ang = dmath::atan2(q[1], q[0]) / (PI / 6.0);
-                        let spoke =
-                            (1.0 - (ang - ang.round()).abs() * (PI / 6.0) * dc / 0.025).max(0.0) * ss(0.3, 0.6, dc);
-                        let v = flo(3, edge, 0.16 * ring.max(spoke) * amp);
-                        for ch in 0..3 {
-                            light[ch] += v[ch];
-                        }
-                    }
                 }
             }
             let Some((_, foot)) = sat.at(t) else { continue };
             // the column's pool, hot in the middle, a flash on each thump
             let ck = sat.col_k(t);
             if ck > 0.0 {
-                floor::disc(ic, c, foot[0], foot[1], sat.col_r * 1.7, flo(th, edge, 0.9), 0.55 * ck);
-                floor::disc(ic, c, foot[0], foot[1], sat.col_r, flo(th, core, 1.2), 0.75 * ck);
+                floor::disc(ic, c, foot[0], foot[1], sat.col_r * 1.7, flo(edge, 0.9), 0.55 * ck);
+                floor::disc(ic, c, foot[0], foot[1], sat.col_r, flo(core, 1.2), 0.75 * ck);
             }
             // where it burned: a scorch that fades
             for &(tb, q) in &sat.burns {
                 let age = t - tb;
                 if (0.0..0.6).contains(&age) {
-                    floor::disc(ic, c, q[0], q[1], 0.5, flo(th, edge, 1.0), 0.4 * (1.0 - age / 0.6));
+                    floor::disc(ic, c, q[0], q[1], 0.5, flo(edge, 1.0), 0.4 * (1.0 - age / 0.6));
                 }
             }
             if let Some((tl, q, hit)) = sat.land {
@@ -233,10 +185,10 @@ impl AltoSaxLook {
                         q[0],
                         q[1],
                         0.6 + 3.0 * age,
-                        flo(th, edge, 1.1),
+                        flo(edge, 1.1),
                         (if hit { 0.9 } else { 0.6 }) * k,
                     );
-                    floor::disc(ic, c, q[0], q[1], 0.45, flo(th, core, 1.3), 0.8 * k);
+                    floor::disc(ic, c, q[0], q[1], 0.45, flo(core, 1.3), 0.8 * k);
                 }
             }
         }
@@ -302,9 +254,8 @@ impl AltoSaxLook {
     pub(super) fn sat_over(&self, f: &FrameCtx<'_>, fr: &mut Frame, arr: &mut Img<f32>, depth: &Img<f32>, t: f64) {
         let cam = f.cam;
         for (si, sat) in self.sats_live(t).enumerate() {
-            let th = sat.theme;
             let amp = sat.amp(t);
-            let (core, edge, own) = pal(th, self.lab.col);
+            let (core, edge, own) = pal(self.form2.col);
             let seed = (sat.t0 * 1000.0) as u64 + si as u64;
             let Some((p, foot)) = sat.at(t) else { continue };
             let h = sat.h(t);
@@ -313,7 +264,7 @@ impl AltoSaxLook {
             // ---- its orbit: a faint ring of light at its height, brightest behind it
             if up > 0.3 && t < sat.t_orb1 + 0.3 {
                 let k = amp * ss(0.3, 0.9, up) * (1.0 - ss(sat.t_orb1, sat.t_orb1 + 0.3, t));
-                let ring_col = if th == 3 { edge } else { mix(edge, WHITE, 0.3) };
+                let ring_col = { mix(edge, WHITE, 0.3) };
                 // the orbit's height round the ring, as the satellite's own (lower on the near side)
                 let hy = |q: W2| {
                     let near = ((q[0] + q[1]) / (2.0 * sat.ro.max(1.0)) + 0.5).clamp(0.0, 1.0);
@@ -365,16 +316,7 @@ impl AltoSaxLook {
                         0.9 * ck * dmath::sin(PI * s),
                     );
                 }
-                if th == 2 {
-                    // the drone's scan: bands of light running down the beam
-                    for m in 0..4 {
-                        let s = ((t * 2.2 + m as f64 * 0.25).fract()).clamp(0.0, 1.0);
-                        let q = lerp(p, foot, s);
-                        let y = (yc - 0.35) * (1.0 - s) + 0.05;
-                        let r = 0.16 + (sat.col_r - 0.16) * s;
-                        wring(arr, depth, cam, q, y, r, 1.6, core, 0.7 * ck);
-                    }
-                }
+
                 wring(arr, depth, cam, foot, 0.04, sat.col_r, 2.0, core, 0.6 * ck);
             }
             // ---- the beat's thumps: a ring running out from the foot
@@ -433,123 +375,50 @@ impl AltoSaxLook {
             // ---- the satellite itself, round its ball
             if up > 0.05 {
                 let k = ss(0.05, 0.4, up);
-                match th {
-                    // panels of light either side along its path, a blinking beacon on top
-                    0 => {
-                        let a = dmath::atan2(p[1], p[0]);
-                        let tang = dirw(a + PI / 2.0);
-                        for sgn in [-1.0, 1.0] {
-                            let c0 = add(p, tang, sgn * 1.35);
-                            let n = dirw(a);
-                            let corners = [
-                                (add(add(c0, tang, -0.55), n, -0.3), yc),
-                                (add(add(c0, tang, 0.55), n, -0.3), yc),
-                                (add(add(c0, tang, 0.55), n, 0.3), yc),
-                                (add(add(c0, tang, -0.55), n, 0.3), yc),
-                                (add(add(c0, tang, -0.55), n, -0.3), yc),
-                            ];
-                            path_light(arr, depth, cam, &corners, 4.0, edge, 0.5 * k);
-                            path_light(arr, depth, cam, &corners, 1.3, own, 0.9 * k);
-                            for m in 1..5 {
-                                let s = m as f64 / 5.0 * 1.1 - 0.55;
-                                wline(
-                                    arr,
-                                    depth,
-                                    cam,
-                                    add(add(c0, tang, s), n, -0.3),
-                                    add(add(c0, tang, s), n, 0.3),
-                                    yc,
-                                    1.0,
-                                    own,
-                                    0.6 * k,
-                                );
-                            }
+                {
+                    let a = dmath::atan2(p[1], p[0]);
+                    let tang = dirw(a + PI / 2.0);
+                    for sgn in [-1.0, 1.0] {
+                        let c0 = add(p, tang, sgn * 1.35);
+                        let n = dirw(a);
+                        let corners = [
+                            (add(add(c0, tang, -0.55), n, -0.3), yc),
+                            (add(add(c0, tang, 0.55), n, -0.3), yc),
+                            (add(add(c0, tang, 0.55), n, 0.3), yc),
+                            (add(add(c0, tang, -0.55), n, 0.3), yc),
+                            (add(add(c0, tang, -0.55), n, -0.3), yc),
+                        ];
+                        path_light(arr, depth, cam, &corners, 4.0, edge, 0.5 * k);
+                        path_light(arr, depth, cam, &corners, 1.3, own, 0.9 * k);
+                        for m in 1..5 {
+                            let s = m as f64 / 5.0 * 1.1 - 0.55;
                             wline(
                                 arr,
                                 depth,
                                 cam,
-                                add(p, tang, sgn * 0.5),
-                                add(p, tang, sgn * 0.8),
+                                add(add(c0, tang, s), n, -0.3),
+                                add(add(c0, tang, s), n, 0.3),
                                 yc,
-                                2.0,
+                                1.0,
                                 own,
-                                0.9 * k,
+                                0.6 * k,
                             );
                         }
-                        let blink = if (t * 2.5).fract() < 0.18 { 1.0 } else { 0.25 };
-                        wglow(arr, depth, cam, p, yc + 0.95, 0.35, own, blink * k);
-                        star(arr, depth, cam, p, yc + 0.95, 0.4 * blink, 0.0, WHITE, blink * k);
-                    }
-                    // a pale moon's halo
-                    1 => {
-                        wglow(arr, depth, cam, p, yc, 2.0, edge, 0.9 * k);
-                        wring(arr, depth, cam, p, yc, 0.85, 3.0, core, 0.5 * k);
-                        wring(arr, depth, cam, p, yc, 1.25, 1.4, edge, 0.3 * k);
-                    }
-                    // four rotor rings that spin, red and green running lights
-                    2 => {
-                        for m in 0..4 {
-                            let a = PI / 4.0 + m as f64 * PI / 2.0;
-                            let q = add(p, dirw(a), 1.05);
-                            wline(arr, depth, cam, add(p, dirw(a), 0.5), q, yc + 0.1, 2.4, own, 0.8 * k);
-                            wglow(arr, depth, cam, q, yc + 0.15, 0.5, own, 0.35 * k);
-                            wring(arr, depth, cam, q, yc + 0.15, 0.42, 2.0, core, 0.75 * k);
-                            let sp = t * 40.0 + m as f64;
-                            wline(
-                                arr,
-                                depth,
-                                cam,
-                                add(q, dirw(sp), -0.4),
-                                add(q, dirw(sp), 0.4),
-                                yc + 0.15,
-                                1.6,
-                                WHITE,
-                                0.7 * k,
-                            );
-                        }
-                        let blink = if (t * 3.0).fract() < 0.5 { 1.0 } else { 0.3 };
-                        wglow(
+                        wline(
                             arr,
                             depth,
                             cam,
-                            add(p, dirw(PI * 0.75), 1.05),
-                            yc + 0.2,
-                            0.38,
-                            [255.0, 60.0, 60.0],
-                            1.3 * blink * k,
-                        );
-                        wglow(
-                            arr,
-                            depth,
-                            cam,
-                            add(p, dirw(-PI * 0.25), 1.05),
-                            yc + 0.2,
-                            0.38,
-                            [60.0, 255.0, 120.0],
-                            1.3 * (1.3 - blink) * k,
+                            add(p, tang, sgn * 0.5),
+                            add(p, tang, sgn * 0.8),
+                            yc,
+                            2.0,
+                            own,
+                            0.9 * k,
                         );
                     }
-                    // a pale gold star round it, its points turning
-                    _ => {
-                        star(arr, depth, cam, p, yc, 1.1, t * 1.5, core, 0.8 * k);
-                        wglow(arr, depth, cam, p, yc, 1.1, edge, 0.45 * k);
-                        for m in 0..6_u64 {
-                            let a = t * 0.8 + m as f64 * TAU / 6.0;
-                            let q = add(p, dirw(a), 0.95);
-                            let tw = 0.5 + 0.5 * dmath::sin(t * 6.0 + m as f64);
-                            star(
-                                arr,
-                                depth,
-                                cam,
-                                q,
-                                yc + 0.1 * dmath::sin(a * 2.0),
-                                0.16,
-                                0.3,
-                                core,
-                                tw * k,
-                            );
-                        }
-                    }
+                    let blink = if (t * 2.5).fract() < 0.18 { 1.0 } else { 0.25 };
+                    wglow(arr, depth, cam, p, yc + 0.95, 0.35, own, blink * k);
+                    star(arr, depth, cam, p, yc + 0.95, 0.4 * blink, 0.0, WHITE, blink * k);
                 }
                 // the rise and the fall: a streak of light under it
                 if t < sat.t_rise + 0.1 || t > sat.t_down0 {
@@ -601,7 +470,7 @@ impl AltoSaxLook {
 
     pub(super) fn sat_light(&self, l: &mut Lights, t: f64) {
         for sat in self.sats_live(t) {
-            let (_, edge, _) = pal(sat.theme, self.lab.col);
+            let (_, edge, _) = pal(self.form2.col);
             let c = edge.map(|v| v / 255.0);
             let Some((p, foot)) = sat.at(t) else { continue };
             let ck = sat.col_k(t) * sat.amp(t);
@@ -629,14 +498,12 @@ impl AltoSaxLook {
     pub(super) fn sat_glows(&self, f: &FrameCtx<'_>, fr: &mut Frame, t: f64) {
         let scr = |q: W2, y: f64| f.cam.wp(&[scene::to_world(q[0].clamp(-A, A), q[1].clamp(-A, A), y)])[0];
         for sat in self.sats_live(t) {
-            let (core, edge, _) = pal(sat.theme, self.lab.col);
+            let (core, edge, _) = pal(self.form2.col);
             let Some((p, foot)) = sat.at(t) else { continue };
             let amp = sat.amp(t);
             let s = scr(p, RB + sat.h(t));
             fr.glow(s.0, s.1, 40.0, edge, 0.35 * amp);
-            if sat.theme == 1 {
-                fr.glow(s.0, s.1, 70.0, core, 0.35 * amp);
-            }
+
             let ck = sat.col_k(t) * amp;
             if ck > 0.0 {
                 let g = scr(foot, 0.1);
@@ -654,7 +521,7 @@ impl AltoSaxLook {
 
     /// Whether it is up (its bell glows).
     pub(super) fn sat_running(&self, t: f64) -> bool {
-        self.lab.sats.iter().any(|s| s.t0 <= t && t < s.t_land)
+        self.form2.sats.iter().any(|s| s.t0 <= t && t < s.t_land)
     }
 }
 

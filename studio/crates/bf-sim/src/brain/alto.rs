@@ -1,15 +1,22 @@
-//! ALTO SAX's rework try-outs, round 1: the standard attack AL10, Afterglow, a variation on the spotlight sweep
-//! (AA7). A spotlight runs a straight lane across the whole ring every other beat, and where it has been the floor
-//! stays hot: a stripe. Four sweeps lay the four sides of a box round the enemy (a rope can be a side), then the box
-//! seals with a flare. Touching a stripe burns and throws them back off it, so the stripes are a fence. The Alto
-//! walks round the outside of the box it is building, to the side still open.
+//! ALTO SAX's second form, its rework of Dec 10 to 11, 2026 (design `docs/studio/2026-12-11-alto-sax-rework-design.md`):
+//! AFTERGLOW. An ALTO SAX fights this way in a rework fight whose `forms` gives it form 2; form 1 (its starter) and
+//! every fight without `rework` keep the spotlight solo and the roster's abilities untouched. A form is frozen once it
+//! is merged: a later rework of the Alto is a form 3 beside this file.
 //!
-//! An ALTO SAX in a form past its merged one, in a fight whose `lab` rule names `AL10` (or a themed `AL10L`,
-//! `AL10N`, `AL10X`, `AL10G`), fights this way in place of its spotlight solo, and its specials are off. The theme
-//! is the picture's only: it rides on `al_box`.
+//! - **Afterglow** ([`step`], the owner's AL10N, second take): a spotlight runs a straight lane across the whole ring
+//!   every other beat, and where it has been the floor stays lit: a neon stripe in the Alto's own colour. Four sweeps
+//!   lay the four sides of a box round the enemy (a rope can be a side), then the box seals with a flare. Touching a
+//!   stripe burns and throws them back off it, so the stripes are a fence.
+//! - **Its footwork** ([`want`]): it hides behind its afterglow, on the far side of a stripe from them (a lit one or
+//!   the next to light), going round them by a corner rather than past them.
+//! - **CONSTELLATION** ([`sp`], level 2, form 1's OCTAVE KEY), **SATELLITE** ([`sat`], level 3, form 1's ALTISSIMO)
+//!   and **LAST DANCE** ([`cols`], below a quarter of its health, form 1's ENCORE): the roster keeps form 1's names,
+//!   and `bf_core::roster::shown_move` shows these from form 2 on.
 //!
-//! Events: `al_pose` (30 a second: facing, mode), `al_box` (a box starts), `al_sweep` (a light runs a lane),
-//! `al_burn` (the light caught them), `al_sizzle` (they touched a stripe), `al_seal` (the box flares).
+//! The spotlight solo is off for this form (the schedule's spotlight step asks [`step`], and the spotlight grid asks
+//! [`on`]). Events: `al_pose` (30 a second: facing, mode), `al_box` (a box starts), `al_sweep` (a light runs a lane),
+//! `al_burn` (the light caught them), `al_sizzle` (they touched a stripe), `al_seal` (the box flares); the specials'
+//! events are listed in their files. The damage numbers below are before the re-balance ([`TUNE`]).
 
 use bf_core::dmath;
 use bf_core::event::Value;
@@ -19,19 +26,26 @@ use super::{Want, clamp, unit};
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
 
-#[path = "alto_sp.rs"]
-pub mod sp;
-
-#[path = "alto_sat.rs"]
-pub mod sat;
-
-#[path = "alto_cols.rs"]
 pub mod cols;
+pub mod sat;
+pub mod sp;
+#[cfg(test)]
+mod tests;
+
+/// The form of the Alto this file is.
+pub const FORM: i64 = 2;
+/// The re-balance after the build: every damage number of this form (the standard attack's and the specials')
+/// times this, to put it inside the ground rules' band (rule 9, GH5: 35% to 65% of its fights against the other
+/// fighters at even handicaps). `ballfight pairs --only "ALTO SAX" --dmg 0.45 --seeds 6` at 0.56: it wins 63% of
+/// the fights that end in a K.O. (12 seeds 62%), and 71% of them end without one. Untuned (1.0) it won 96%; 0.65
+/// 86%, 0.6 77%, 0.58 73%, 0.55 58%, 0.45 4%. The Clarinet, the Soprillo, the Trombone, the Violin, the Bari Sax
+/// and the Bass Drum beat it nearly every time. The try-outs' numbers are the ones before it.
+pub(crate) const TUNE: f64 = 0.56;
 
 /// Damage, in points of 100 (a fight of 1000 shows ten times these).
-const DMG_SWEEP: f64 = 4.5;
-const DMG_STRIPE: f64 = 1.0;
-const DMG_SEAL: f64 = 16.0;
+const DMG_SWEEP: f64 = 4.5 * TUNE;
+const DMG_STRIPE: f64 = 1.0 * TUNE;
+const DMG_SEAL: f64 = 16.0 * TUNE;
 
 /// Half the box's side.
 pub const BOX_H: f64 = 1.5;
@@ -89,20 +103,20 @@ impl Cycle {
     }
 }
 
-/// One ALTO SAX's try-out state.
+/// What an ALTO SAX in its second form remembers, per fighter, with its specials' parts.
 #[derive(Clone, Debug, Default)]
-pub struct Lab {
+pub struct State {
     k16: i64,
     t_fx: f64,
     th: f64,
     next: f64,
     started: bool,
     cyc: Option<Cycle>,
-    /// The first special's try-out (AN15), when the `lab` rule names it.
+    /// CONSTELLATION.
     sky: sp::Sky,
-    /// The second special's try-out (AU13).
+    /// SATELLITE.
     sat: sat::Sat,
-    /// The low special's try-out (AF19).
+    /// LAST DANCE.
     cols: cols::Cols,
 }
 
@@ -114,30 +128,18 @@ fn iv(x: i64) -> Value {
     Value::Int(x)
 }
 
-/// Which idea this fight's ALTO SAX try-outs use (10: AL10; 0: none) and its theme (0 lava, 1 neon tubes, 2 laser
-/// grid, 3 burnt gold).
-pub fn which(f: &Fight) -> (i64, i64) {
-    for c in &f.rules.lab {
-        let th = match c.as_str() {
-            "AL10" | "AL10L" => 0,
-            "AL10N" => 1,
-            "AL10X" => 2,
-            "AL10G" => 3,
-            _ => continue,
-        };
-        return (10, th);
-    }
-    (0, 0)
-}
+/// The look `al_box` carries for the picture: 1, the neon tubes (the owner's pick; 0, 2 and 3 were the try-outs'
+/// other looks).
+const LOOK: i64 = 1;
 
-/// Whether the try-outs take this special (the first's or the second's).
+/// Whether this form fires a special of this kind (its three are its own; it has no other).
 pub fn takes(f: &Fight, k: usize, kind: &crate::roster::AbilityKind) -> bool {
     sp::takes(f, k, kind) || sat::takes(f, k, kind) || cols::takes(f, k, kind)
 }
 
-/// Whether fighter `k` is an ALTO SAX with a try-out on.
+/// Whether fighter `k` is an ALTO SAX in this form in a rework fight.
 pub fn on(f: &Fight, k: usize) -> bool {
-    f.brain.on && f.rules.form(k) >= 2 && f.balls[k].name == "ALTO SAX" && which(f).0 > 0
+    f.brain.on && f.rules.form(k) == FORM && f.balls[k].name == "ALTO SAX"
 }
 
 /// Distance from `q` to the segment `a`..`b`, and the nearest point.
@@ -153,7 +155,7 @@ fn axis(ax: usize, s: f64) -> V2 {
     if ax == 0 { [s, 0.0] } else { [0.0, s] }
 }
 
-/// The try-out's step for fighter `k`: false when it is not on (today's spotlight runs instead).
+/// This form's step for fighter `k`: false when it is not on (form 1's spotlight runs instead).
 #[allow(clippy::too_many_lines)]
 pub fn step(f: &mut Fight, k: usize, dt: f64) -> bool {
     if !on(f, k) {
@@ -161,8 +163,8 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) -> bool {
     }
     let o = 1 - k;
     let (t, beat, a) = (f.t, f.rules.beat, f.rules.a);
-    let theme = which(f).1;
-    let mut lab = std::mem::take(&mut f.brain.alto[k]);
+    let theme = LOOK;
+    let mut st = std::mem::take(&mut f.brain.alto[k]);
     let me = f.balls[k].p;
     let foe = f.balls[o].p;
     let ro = radius(f, o);
@@ -170,18 +172,18 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) -> bool {
     let lim_e = a - ro;
     let edge = a - 0.05;
     let k16 = (t / (beat / 4.0)).floor() as i64;
-    let tick = k16 != lab.k16;
-    lab.k16 = k16;
-    let fx = t >= lab.t_fx;
+    let tick = k16 != st.k16;
+    st.k16 = k16;
+    let fx = t >= st.t_fx;
     if fx {
-        lab.t_fx = t + 1.0 / 30.0 - 1e-9;
+        st.t_fx = t + 1.0 / 30.0 - 1e-9;
     }
-    if !lab.started {
-        lab.started = true;
-        lab.next = t + beat;
+    if !st.started {
+        st.started = true;
+        st.next = t + beat;
     }
     // ---- a new box round them
-    if lab.cyc.is_none() && t >= lab.next && !held && !lab.sky.on && !lab.sat.on && !lab.cols.on {
+    if st.cyc.is_none() && t >= st.next && !held && !st.sky.on && !st.sat.on && !st.cols.on {
         let c = [clamp(foe[0], -lim_e, lim_e), clamp(foe[1], -lim_e, lim_e)];
         let mut open: Vec<((usize, f64), f64)> = Vec::new();
         let mut rope_mask = 0_i64;
@@ -209,7 +211,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) -> bool {
         }
         data.extend([iv(rope_mask), fv(seal_t), fv(end_t)]);
         f.ev("al_box", k as i64, data);
-        lab.cyc = Some(Cycle {
+        st.cyc = Some(Cycle {
             c,
             t0: t,
             order,
@@ -219,11 +221,11 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) -> bool {
             end_t,
             sealed: false,
         });
-        lab.next = end_t + REST * beat;
+        st.next = end_t + REST * beat;
     }
     let mut mode = 0_i64;
     let mut look_at = foe;
-    if let Some(mut cy) = lab.cyc.take() {
+    if let Some(mut cy) = st.cyc.take() {
         // ---- the sweeps, one every other beat
         let due = cy.stripes.len();
         if due < cy.order.len() && t >= cy.t0 + due as f64 * GAP * beat {
@@ -238,7 +240,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) -> bool {
             let s0 = if me[other] < 0.0 { -1.0 } else { 1.0 };
             p0[other] = s0 * edge;
             p1[other] = -s0 * edge;
-            let st = Stripe {
+            let sw = Stripe {
                 a: p0,
                 b: p1,
                 t0: t,
@@ -262,21 +264,21 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) -> bool {
                     fv(cy.end_t),
                 ],
             );
-            cy.stripes.push(st);
+            cy.stripes.push(sw);
             cy.hit = false;
         }
         // ---- the running light burns once a sweep, and pushes them into the box
-        if let Some(st) = cy.stripes.last().copied()
-            && t <= st.t1
+        if let Some(sw) = cy.stripes.last().copied()
+            && t <= sw.t1
         {
             mode = 1;
-            let head = st.head(t);
+            let head = sw.head(t);
             look_at = head;
             if !cy.hit && !held && geom::norm(geom::sub(foe, head)) < LIGHT_R + 0.6 * ro {
                 cy.hit = true;
                 if f.damage(k, o, DMG_SWEEP, "sweep", foe, 0) {
-                    let inside = if cy.c[st.ax] > st.lane { 1.0 } else { -1.0 };
-                    f.knock(o, axis(st.ax, inside), 2.4);
+                    let inside = if cy.c[sw.ax] > sw.lane { 1.0 } else { -1.0 };
+                    f.knock(o, axis(sw.ax, inside), 2.4);
                 }
                 f.ev("al_burn", k as i64, vec![fv(foe[0]), fv(foe[1])]);
             }
@@ -284,20 +286,20 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) -> bool {
         // ---- the stripes are a fence: touching one burns (once a 16th) and throws them back off it
         if t < cy.end_t && !held {
             let mut burned = false;
-            for st in &cy.stripes {
-                let (d, near) = seg_near(foe, st.a, st.head(t));
+            for sw in &cy.stripes {
+                let (d, near) = seg_near(foe, sw.a, sw.head(t));
                 if d < ro + STRIPE_HW {
-                    let n = if foe[st.ax] >= st.lane { 1.0 } else { -1.0 };
+                    let n = if foe[sw.ax] >= sw.lane { 1.0 } else { -1.0 };
                     let b = &mut f.balls[o];
-                    if b.v[st.ax] * n < 0.0 {
-                        b.v[st.ax] = -b.v[st.ax];
+                    if b.v[sw.ax] * n < 0.0 {
+                        b.v[sw.ax] = -b.v[sw.ax];
                     }
                     if tick && !burned {
                         burned = true;
                         if f.damage(k, o, DMG_STRIPE, "stripe", near, 0) {
-                            f.knock(o, axis(st.ax, n), 1.8);
+                            f.knock(o, axis(sw.ax, n), 1.8);
                         }
-                        f.ev("al_sizzle", k as i64, vec![fv(near[0]), fv(near[1]), iv(st.ax as i64)]);
+                        f.ev("al_sizzle", k as i64, vec![fv(near[0]), fv(near[1]), iv(sw.ax as i64)]);
                     }
                 }
             }
@@ -328,52 +330,52 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) -> bool {
             );
         }
         if t < cy.end_t {
-            lab.cyc = Some(cy);
+            st.cyc = Some(cy);
         }
     }
     // ---- the first special
-    let mut sky = std::mem::take(&mut lab.sky);
+    let mut sky = std::mem::take(&mut st.sky);
     let ran = sky.on;
     if let Some(q) = sp::step(f, k, &mut sky) {
         look_at = q;
         mode = 2;
     }
-    lab.sky = sky;
-    if ran && !lab.sky.on {
-        lab.next = lab.next.max(t + beat);
+    st.sky = sky;
+    if ran && !st.sky.on {
+        st.next = st.next.max(t + beat);
     }
     // ---- the second special
-    let mut st = std::mem::take(&mut lab.sat);
-    let ran = st.on;
-    if let Some(q) = sat::step(f, k, &mut st, dt) {
+    let mut sa = std::mem::take(&mut st.sat);
+    let ran = sa.on;
+    if let Some(q) = sat::step(f, k, &mut sa, dt) {
         look_at = q;
         mode = 3;
     }
-    lab.sat = st;
-    if ran && !lab.sat.on {
-        lab.next = lab.next.max(t + beat);
+    st.sat = sa;
+    if ran && !st.sat.on {
+        st.next = st.next.max(t + beat);
     }
     // ---- the low special
-    let mut cs = std::mem::take(&mut lab.cols);
+    let mut cs = std::mem::take(&mut st.cols);
     let ran = cs.on;
-    let busy = lab.sky.on || lab.sat.on;
+    let busy = st.sky.on || st.sat.on;
     if let Some(q) = cols::step(f, k, &mut cs, busy) {
         look_at = q;
         mode = 4;
     }
-    lab.cols = cs;
-    if ran && !lab.cols.on {
-        lab.next = lab.next.max(t + beat);
+    st.cols = cs;
+    if ran && !st.cols.on {
+        st.next = st.next.max(t + beat);
     }
     // ---- where it faces: the light it is playing, else them
     let to = geom::sub(look_at, me);
     if geom::norm(to) > 1e-6 {
-        lab.th = dmath::atan2(to[1], to[0]);
+        st.th = dmath::atan2(to[1], to[0]);
     }
     if fx {
-        f.ev("al_pose", k as i64, vec![fv(lab.th), iv(mode)]);
+        f.ev("al_pose", k as i64, vec![fv(st.th), iv(mode)]);
     }
-    f.brain.alto[k] = lab;
+    f.brain.alto[k] = st;
     true
 }
 
@@ -384,8 +386,8 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
     }
     let a = f.rules.a;
     let lim = a - radius(f, k);
-    let lab = &f.brain.alto[k];
-    if lab.cols.on {
+    let st = &f.brain.alto[k];
+    if st.cols.on {
         // it stands on its dark tile between hops; its step flies the hops
         return Some(Want {
             dir: v.u,
@@ -395,7 +397,7 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
             ropes: true,
         });
     }
-    if lab.sat.on {
+    if st.sat.on {
         // it is up in the air: its step flies it
         return Some(Want {
             dir: v.u,
@@ -405,7 +407,7 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
             ropes: true,
         });
     }
-    if lab.sky.on && lab.cyc.is_none() {
+    if st.sky.on && st.cyc.is_none() {
         // it drifts slowly round the edge, never in a hurry
         let th = dmath::atan2(v.me[1], v.me[0]) + 0.6;
         let r = lim * 1.2;
@@ -422,7 +424,7 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
             ropes: true,
         });
     }
-    let Some(cy) = &lab.cyc else {
+    let Some(cy) = &st.cyc else {
         return Some(Want {
             accel: 12.0,
             ..blocks::keep(v, 2.8, 1.0)
@@ -434,8 +436,8 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
     let mut lanes: Vec<(usize, f64)> = cy
         .stripes
         .iter()
-        .filter(|st| t >= st.t0)
-        .map(|st| (st.ax, st.lane))
+        .filter(|sw| t >= sw.t0)
+        .map(|sw| (sw.ax, sw.lane))
         .collect();
     if let Some(&side) = cy.order.get(cy.stripes.len()) {
         lanes.push((side.0, cy.lane(side)));

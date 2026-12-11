@@ -1,12 +1,10 @@
-//! ALTO SAX's low special (its low-HP slot, today ENCORE), try-out AF19, Light columns: Aedan's pick from the last
-//! dance variations (AE30). The ring's floor turns into a dance floor of 6 by 6 tiles. On each of eight beats a new
+//! **LAST DANCE**, the second form's low special (its low-HP slot; form 1's ENCORE, shown by this name from form 2
+//! on): AF19, the light columns, in its rainbow look (AF19R), the owner's pick from the last dance variations
+//! (AE30). The ring's floor turns into a dance floor of 6 by 6 tiles. On each of eight beats a new
 //! pattern lights (checker one way, checker the other, every other row, then the 3 by 3 round them) and every lit
 //! tile shoots a column of light straight up: the rise hits them and knocks them toward a dark tile, and a lit tile
 //! burns them on every 16th they stay on it. The Alto hops to a dark tile clear of them just before each beat lands.
 //! While it hops it is airborne: nothing clashes with it, and this step flies it.
-//!
-//! It runs when the fight's `lab` rule names `AF19` (or a themed `AF19L` light columns, `AF19R` rainbow, `AF19N`
-//! orchid neon, `AF19C` cathedral) beside the standard attack's code; the theme is the picture's only.
 //!
 //! Events: `af_floor` (its timetable), `af_beat` (a beat's pattern: its lit tiles as a 36-bit mask), `af_rise` (the
 //! columns reach full height: whether they hit), `af_burn` (a 16th's burn caught them), `af_hop` (a hop: from, to and
@@ -19,8 +17,8 @@ use crate::geom::{self, V2};
 use crate::roster::{AbilityCfg, AbilityKind};
 
 /// Damage, in points of 100.
-const DMG_RISE: f64 = 1.5;
-const DMG_BURN: f64 = 0.5;
+const DMG_RISE: f64 = 1.5 * super::TUNE;
+const DMG_BURN: f64 = 0.5 * super::TUNE;
 /// How hard the rise knocks them toward a dark tile.
 const KNOCK: f64 = 1.0;
 /// Tiles across.
@@ -51,20 +49,13 @@ pub struct Cols {
     hop: Option<(V2, V2, f64, f64)>,
 }
 
-/// This fight's theme for the light columns, if its `lab` rule names it.
-pub fn theme(f: &Fight) -> Option<i64> {
-    f.rules.lab.iter().find_map(|c| match c.as_str() {
-        "AF19" | "AF19L" => Some(0),
-        "AF19R" => Some(1),
-        "AF19N" => Some(2),
-        "AF19C" => Some(3),
-        _ => None,
-    })
-}
+/// The look `af_floor` carries for the picture: 1, the rainbow (the owner's pick; 0, 2 and 3 were the try-outs'
+/// other looks).
+const LOOK: i64 = 1;
 
-/// Whether the try-out takes this special.
+/// Whether this form fires this special.
 pub fn takes(f: &Fight, k: usize, kind: &AbilityKind) -> bool {
-    super::on(f, k) && matches!(kind, AbilityKind::Encore) && theme(f).is_some()
+    super::on(f, k) && matches!(kind, AbilityKind::Encore)
 }
 
 /// A tile's side, and the centre of tile (i, j) (i along x, j along y).
@@ -139,7 +130,7 @@ fn best_dark(a: f64, mask: u64, skip: Option<(i64, i64)>, cost: impl Fn(V2) -> f
     best.map(|b| b.1)
 }
 
-/// The special fires: the floor turns into tiles (now, or when the special that is up ends). False when this try-out
+/// The special fires: the floor turns into tiles (now, or when the special that is up ends). False when this form
 /// does not take it.
 pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     if !takes(f, k, &ab.kind) {
@@ -156,7 +147,7 @@ fn begin(f: &mut Fight, k: usize, c: &mut Cols) {
     let (t, beat, a) = (f.t, f.rules.beat, f.rules.a);
     // on the beat grid, so the 16ths' burns line up with the patterns
     let t0 = ((t / beat) - 0.02).ceil() * beat;
-    let theme = theme(f).unwrap_or(0);
+    let theme = LOOK;
     f.ev(
         "af_floor",
         k as i64,

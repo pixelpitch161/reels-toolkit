@@ -977,7 +977,7 @@ impl Schedule {
         // 6183 to 6184
         fight.socket("later.spotlight");
         for k in which(fight, spotlight::is) {
-            // the ALTO SAX's rework try-outs (`brain::alto`) run in place of its spotlight solo
+            // the second form's ALTO SAX (`brain::alto`) runs in place of its spotlight solo
             if !crate::brain::alto::step(fight, k, dt) {
                 spotlight::step(fight, k, dt);
             }

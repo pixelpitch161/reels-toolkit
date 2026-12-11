@@ -1,11 +1,8 @@
-//! ALTO SAX's second special (its level 3 slot, today ALTISSIMO), try-out AU13, Satellite: Aedan's pick from the
-//! ascension variations (AT30). It rises off the floor, circles the ring high over the ropes like a satellite and
+//! **SATELLITE**, the second form's second special (its level 3 slot; form 1's ALTISSIMO, shown by this name from
+//! form 2 on): AU13 in its satellite look (AU13S), the owner's pick from the ascension variations (AT30). It rises off the floor, circles the ring high over the ropes like a satellite and
 //! pours a column of light down on them from wherever it is: the column's foot chases them and burns on every 16th,
 //! and thumps on every beat. Then it flies to a spot clear of them and drops, with a ring of force out from where it
 //! lands. While it is up it is airborne: nothing clashes with it, and this step flies it.
-//!
-//! It runs when the fight's `lab` rule names `AU13` (or a themed `AU13S` satellite, `AU13M` moon, `AU13D` drone,
-//! `AU13P` planetarium) beside the standard attack's code; the theme is the picture's only.
 //!
 //! Events: `au_sat` (its timetable), `au_col` (30 a second: where it is and the column's foot), `au_burn` (a 16th's
 //! burn caught them), `au_pulse` (a beat's thump), `au_land` (it lands).
@@ -18,9 +15,9 @@ use crate::roster::{AbilityCfg, AbilityKind};
 use bf_core::dmath;
 
 /// Damage, in points of 100.
-const DMG_BURN: f64 = 0.7;
-const DMG_PULSE: f64 = 2.2;
-const DMG_LAND: f64 = 8.0;
+const DMG_BURN: f64 = 0.7 * super::TUNE;
+const DMG_PULSE: f64 = 2.2 * super::TUNE;
+const DMG_LAND: f64 = 8.0 * super::TUNE;
 /// The column's foot: its radius and how fast it chases them (units a beat).
 const COL_R: f64 = 0.55;
 const CHASE: f64 = 1.45;
@@ -54,27 +51,20 @@ pub struct Sat {
     t_fx: f64,
 }
 
-/// This fight's theme for the satellite, if its `lab` rule names it.
-pub fn theme(f: &Fight) -> Option<i64> {
-    f.rules.lab.iter().find_map(|c| match c.as_str() {
-        "AU13" | "AU13S" => Some(0),
-        "AU13M" => Some(1),
-        "AU13D" => Some(2),
-        "AU13P" => Some(3),
-        _ => None,
-    })
-}
+/// The look `au_sat` carries for the picture: 0, the satellite (the owner's pick; 1 to 3 were the try-outs' other
+/// looks).
+const LOOK: i64 = 0;
 
-/// Whether the try-out takes this special.
+/// Whether this form fires this special.
 pub fn takes(f: &Fight, k: usize, kind: &AbilityKind) -> bool {
-    super::on(f, k) && matches!(kind, AbilityKind::Altissimo) && theme(f).is_some()
+    super::on(f, k) && matches!(kind, AbilityKind::Altissimo)
 }
 
 fn ring_pt(ro: f64, th: f64) -> V2 {
     [ro * dmath::cos(th), ro * dmath::sin(th)]
 }
 
-/// The special fires: it starts to rise. False when this try-out does not take it.
+/// The special fires: it starts to rise. False when this form does not take it.
 pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     if !takes(f, k, &ab.kind) {
         return false;
@@ -96,7 +86,7 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     };
     let th_f = dmath::atan2(foe[1], foe[0]);
     let turn = if geom::wrap(th_f - th0) >= 0.0 { 1.0 } else { -1.0 };
-    let theme = theme(f).unwrap_or(0);
+    let theme = LOOK;
     f.ev(
         "au_sat",
         k as i64,

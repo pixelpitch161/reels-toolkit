@@ -1,14 +1,17 @@
-//! The rework try-out AL10, Afterglow (`bf_sim::brain::alto`), heard: every light's run is a scale run up the alto,
+//! ALTO SAX's second form (`bf_sim::brain::alto`), heard. AFTERGLOW: every light's run is a scale run up the alto,
 //! each side of the box a step higher than the last, so the box builds like a riff; a touch on a stripe is a short
 //! growled stab and a hiss; the sweep catching them a squeal; the seal a held growl over a boom.
 //!
-//! The low special's try-out AF19, Light columns: the floor wakes with a run up the chord; each beat's columns are a
-//! stabbed chord on a line that climbs and turns back, the rise that catches them growled, with a thud and a rush
-//! of air under it; a hop is a quick scoop; the last beat's columns hold the top note over a boom.
+//! LAST DANCE, the light columns: the floor wakes with a run up the chord; each beat's columns are a stabbed chord
+//! on a line that climbs and turns back, the rise that catches them growled, with a thud and a rush of air under
+//! it; a hop is a quick scoop; the last beat's columns hold the top note over a boom.
 //!
-//! The first special's try-out AN15, Constellation: every star is a note, up the scale down one side of the
-//! figure and back down the other; the joining light is a long held note; the shooting star a glide up and a
-//! whoosh; its landing the top note over a boom.
+//! CONSTELLATION: every star is a note, up the scale down one side of the figure and back down the other; the
+//! joining light is a long held note; the shooting star a glide up and a whoosh; its landing the top note over a
+//! boom.
+//!
+//! SATELLITE: each beat's thump down the column is a line that circles round the chord, accented when it lands;
+//! the column's burn a hiss; its landing the top note held over a boom.
 
 use bf_core::dmath::{self, PI};
 use bf_core::event::Event;
@@ -57,7 +60,7 @@ impl AltoSaxSound {
     }
 
     /// Its line's note at `t` in its register, or `last` where the line rests.
-    fn lab_line(&self, ctx: &MusicCtx, t: f64, last: i32) -> Result<i32, MusicError> {
+    fn form2_line(&self, ctx: &MusicCtx, t: f64, last: i32) -> Result<i32, MusicError> {
         let (lo, hi) = self.register(ctx);
         Ok(ctx
             .line_at(self.name(ctx), t)?
@@ -65,7 +68,7 @@ impl AltoSaxSound {
     }
 
     /// The `b`th note of the scale above `m`, held in its register (an octave down past the top).
-    fn lab_up(&self, ctx: &MusicCtx, m: i32, b: i64, t: f64) -> Result<i32, MusicError> {
+    fn form2_up(&self, ctx: &MusicCtx, m: i32, b: i64, t: f64) -> Result<i32, MusicError> {
         let hi = self.register(ctx).1 + 5;
         if b <= 0 {
             return Ok(m);
@@ -81,8 +84,8 @@ impl AltoSaxSound {
         Ok(n)
     }
 
-    /// The try-out's sounds.
-    pub(super) fn lab(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+    /// The second form's sounds.
+    pub(super) fn form2(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
         if !self.mine_lab(ctx).any(|e| e.kind == "al_pose") {
             return Ok(());
         }
@@ -114,7 +117,7 @@ impl AltoSaxSound {
             }
             let (t, tq) = (e.t, ctx.q16(e.t));
             let seed = noise_seed(H, t * 17.0)?;
-            let m = self.lab_line(ctx, tq, last)?;
+            let m = self.form2_line(ctx, tq, last)?;
             last = m;
             let put = |mix: &mut Mix, m: i32, dur: f64, vel: f64, growl: Option<f64>, at: f64, g: f64| -> Played {
                 let x = self.tone(ctx, f64::from(m), dur, vel, growl)?;
@@ -137,7 +140,7 @@ impl AltoSaxSound {
                     let n = ((run / s16).round() as i64).clamp(2, 12);
                     for j in 0..n {
                         let tj = tq + j as f64 * s16;
-                        let mj = self.lab_up(ctx, root, 2 * i + j, tj)?;
+                        let mj = self.form2_up(ctx, root, 2 * i + j, tj)?;
                         let acc = if j == 0 {
                             0.95
                         } else {
@@ -149,7 +152,7 @@ impl AltoSaxSound {
                 }
                 // the light catches them: a squeal a fifth above the run
                 "al_burn" => {
-                    let hi = self.lab_up(ctx, m, 4, tq)?;
+                    let hi = self.form2_up(ctx, m, 4, tq)?;
                     let x = gliss(
                         &self.tone(ctx, f64::from(hi + 12), s16 * 2.0, 1.0, Some(0.12))?,
                         2.0,
@@ -179,7 +182,7 @@ impl AltoSaxSound {
                 // the seal: a held growl on top of the run, a boom under it
                 "al_seal" => {
                     let inside = e.i(6) == 1;
-                    let top = self.lab_up(ctx, root, 7, tq)?;
+                    let top = self.form2_up(ctx, root, 7, tq)?;
                     put(
                         mix,
                         top,
@@ -208,7 +211,7 @@ impl AltoSaxSound {
                 "an_sky" => {
                     sky_root = m;
                     let (tl, run) = (ctx.q16(e.f(9)), e.f(10));
-                    let top = self.lab_up(ctx, sky_root, 9, tl)?;
+                    let top = self.form2_up(ctx, sky_root, 9, tl)?;
                     put(mix, top, run * 0.95, 0.8, None, tl, 0.3)?;
                     fx(mix, whoosh(run, 3200.0, seed + 5), tl, 0.05, pan);
                 }
@@ -216,7 +219,7 @@ impl AltoSaxSound {
                 "an_star" => {
                     let i = e.i(3).max(0);
                     let j = if i < 10 { i } else { 19 - i };
-                    let mj = self.lab_up(ctx, sky_root, j, tq)?;
+                    let mj = self.form2_up(ctx, sky_root, j, tq)?;
                     let hit = e.i(6) == 1;
                     put(
                         mix,
@@ -233,7 +236,7 @@ impl AltoSaxSound {
                 }
                 // the joining light ran over them: a squeal
                 "an_draw" => {
-                    let hi = self.lab_up(ctx, sky_root, 11, tq)?;
+                    let hi = self.form2_up(ctx, sky_root, 11, tq)?;
                     let x = gliss(&self.tone(ctx, f64::from(hi), s16 * 2.0, 1.0, Some(0.12))?, 2.0, 0.04)?;
                     let (sig, gg) = self.coloured(ctx, &x, tq)?;
                     mix.place(&bus, &Sig::Mono(sig), tq, 0.34 * gg, pan * 0.6);
@@ -250,7 +253,7 @@ impl AltoSaxSound {
                 // the shooting star: a glide up into the top and a rush of air
                 "an_shot" => {
                     let fl = e.f(9);
-                    let top = self.lab_up(ctx, sky_root, 11, tq)?;
+                    let top = self.form2_up(ctx, sky_root, 11, tq)?;
                     let x = gliss(&self.tone(ctx, f64::from(top), fl * 1.1, 0.95, None)?, 7.0, fl * 0.8)?;
                     let (sig, gg) = self.coloured(ctx, &x, tq)?;
                     mix.place(&bus, &Sig::Mono(sig), tq, 0.32 * gg, pan * 0.5);
@@ -259,7 +262,7 @@ impl AltoSaxSound {
                 // it lands: the top note held over a boom
                 "an_land" => {
                     let hit = e.i(5) == 1;
-                    let top = self.lab_up(ctx, sky_root, 14, tq)?;
+                    let top = self.form2_up(ctx, sky_root, 14, tq)?;
                     put(mix, top, beat * 1.2, 1.0, Some(0.25), tq, if hit { 0.48 } else { 0.32 })?;
                     let x = self.tone(ctx, f64::from(top - 12), beat * 1.2, 0.8, None)?;
                     let (sig, gg) = self.coloured(ctx, &x, tq)?;
@@ -278,7 +281,7 @@ impl AltoSaxSound {
                     sat_root = m;
                     pulse_n = 0;
                     let rise = (e.f(4) - t).max(beat * 0.5);
-                    let top = self.lab_up(ctx, sat_root, 7, tq)?;
+                    let top = self.form2_up(ctx, sat_root, 7, tq)?;
                     let x = gliss(
                         &self.tone(ctx, f64::from(top), rise * 1.2, 0.9, None)?,
                         12.0,
@@ -292,7 +295,7 @@ impl AltoSaxSound {
                 "au_pulse" => {
                     const STEPS: [i64; 8] = [4, 6, 5, 7, 6, 8, 7, 9];
                     let hit = e.i(5) == 1;
-                    let mj = self.lab_up(ctx, sat_root, STEPS[(pulse_n % 8) as usize], tq)?;
+                    let mj = self.form2_up(ctx, sat_root, STEPS[(pulse_n % 8) as usize], tq)?;
                     pulse_n += 1;
                     put(
                         mix,
@@ -321,7 +324,7 @@ impl AltoSaxSound {
                 // it lands: the top note held over a boom
                 "au_land" => {
                     let hit = e.i(5) == 1;
-                    let top = self.lab_up(ctx, sat_root, 11, tq)?;
+                    let top = self.form2_up(ctx, sat_root, 11, tq)?;
                     put(mix, top, beat * 1.2, 1.0, Some(0.25), tq, if hit { 0.48 } else { 0.32 })?;
                     let x = self.tone(ctx, f64::from(top - 12), beat * 1.2, 0.8, None)?;
                     let (sig, gg) = self.coloured(ctx, &x, tq)?;
@@ -340,7 +343,7 @@ impl AltoSaxSound {
                     cols_root = m;
                     for (j, st) in [0_i64, 2, 4, 7].into_iter().enumerate() {
                         let tj = tq + j as f64 * s16;
-                        let mj = self.lab_up(ctx, cols_root, st, tj)?;
+                        let mj = self.form2_up(ctx, cols_root, st, tj)?;
                         put(mix, mj, s16 * 0.95, 0.7 + 0.08 * j as f64, None, tj, 0.3)?;
                     }
                     fx(mix, whoosh(beat, 2000.0, seed), tq, 0.08, 0.0);
@@ -355,8 +358,8 @@ impl AltoSaxSound {
                     let b = e.i(3).clamp(0, 7);
                     let hit = e.i(4) == 1;
                     let last_beat = b == 7;
-                    let mj = self.lab_up(ctx, cols_root, STEPS[b as usize], tq)?;
-                    let under = self.lab_up(ctx, cols_root, STEPS[b as usize] - 2, tq)?;
+                    let mj = self.form2_up(ctx, cols_root, STEPS[b as usize], tq)?;
+                    let under = self.form2_up(ctx, cols_root, STEPS[b as usize] - 2, tq)?;
                     let dur = if last_beat { beat * 1.3 } else { beat * 0.4 };
                     put(
                         mix,

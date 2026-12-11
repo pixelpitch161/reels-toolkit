@@ -1,12 +1,9 @@
-//! ALTO SAX's first special (its level 2 slot, today OCTAVE KEY), try-out AN15, Constellation: Aedan's pick from
-//! the neon sign variations (AS29). Stars come out on the canvas one at a time round the outline of a giant
+//! **CONSTELLATION**, the second form's first special (its level 2 slot; form 1's OCTAVE KEY, shown by this name
+//! from form 2 on): AN15 in its planetarium look (AN15P), the owner's pick from the neon sign variations (AS29). Stars come out on the canvas one at a time round the outline of a giant
 //! saxophone drawn round them, and each one stings whatever is near it as it lights. Then lines join the stars, a
 //! light running round the outline (it burns them if it runs over them), and the joined lines are a fence: touching
 //! one burns and throws them back in. Last, the bell end lets go a shooting star that streaks round and lands on
 //! them. The Alto meanwhile drifts slowly round the edge of the ring.
-//!
-//! It runs when the fight's `lab` rule names `AN15` (or a themed `AN15C` constellation, `AN15P` planetarium,
-//! `AN15F` fireflies, `AN15G` gold leaf) beside the standard attack's code; the theme is the picture's only.
 //!
 //! Events: `an_sky` (the shape and its timetable), `an_star` (a star lights), `an_draw` (the joining light ran over
 //! them), `an_fence` (they touched a line), `an_shot` (the shooting star leaves the bell), `an_land` (it lands).
@@ -18,10 +15,10 @@ use crate::geom::{self, V2};
 use crate::roster::{AbilityCfg, AbilityKind};
 
 /// Damage, in points of 100.
-const DMG_STAR: f64 = 1.2;
-const DMG_DRAW: f64 = 3.0;
-const DMG_FENCE: f64 = 0.8;
-const DMG_SHOT: f64 = 14.0;
+const DMG_STAR: f64 = 1.2 * super::TUNE;
+const DMG_DRAW: f64 = 3.0 * super::TUNE;
+const DMG_FENCE: f64 = 0.8 * super::TUNE;
+const DMG_SHOT: f64 = 14.0 * super::TUNE;
 /// A star's sting reaches this far past their edge; the shooting star's landing this far.
 const STAR_R: f64 = 0.75;
 const SHOT_R: f64 = 1.0;
@@ -70,20 +67,13 @@ pub struct Sky {
     k16: i64,
 }
 
-/// This fight's theme for the constellation, if its `lab` rule names it.
-pub fn theme(f: &Fight) -> Option<i64> {
-    f.rules.lab.iter().find_map(|c| match c.as_str() {
-        "AN15" | "AN15C" => Some(0),
-        "AN15P" => Some(1),
-        "AN15F" => Some(2),
-        "AN15G" => Some(3),
-        _ => None,
-    })
-}
+/// The look `an_sky` carries for the picture: 1, the planetarium (the owner's pick; 0, 2 and 3 were the try-outs'
+/// other looks).
+const LOOK: i64 = 1;
 
-/// Whether the try-out takes this special.
+/// Whether this form fires this special.
 pub fn takes(f: &Fight, k: usize, kind: &AbilityKind) -> bool {
-    super::on(f, k) && matches!(kind, AbilityKind::Octave) && theme(f).is_some()
+    super::on(f, k) && matches!(kind, AbilityKind::Octave)
 }
 
 /// A point of the shape (mirrored when `flip`, scaled by `sc`) in the ring, stood upright on the screen: the camera
@@ -147,14 +137,14 @@ fn along(pts: &[V2], s: f64) -> V2 {
     pts[pts.len() - 1]
 }
 
-/// The special fires: lays the constellation out round them. False when this try-out does not take it.
+/// The special fires: lays the constellation out round them. False when this form does not take it.
 pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     if !takes(f, k, &ab.kind) {
         return false;
     }
-    let mut lab = std::mem::take(&mut f.brain.alto[k]);
-    if lab.sky.on {
-        f.brain.alto[k] = lab;
+    let mut st = std::mem::take(&mut f.brain.alto[k]);
+    if st.sky.on {
+        f.brain.alto[k] = st;
         return true;
     }
     let o = 1 - k;
@@ -194,7 +184,7 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
         }
     }
     let Some((_, c, flip, sc)) = best else {
-        f.brain.alto[k] = lab;
+        f.brain.alto[k] = st;
         return true;
     };
     let (mid, l, r) = shape(c, flip, sc);
@@ -205,7 +195,7 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
         let d = geom::sub(mid[9], mid[8]);
         geom::scale(d, 1.0 / geom::norm(d).max(1e-9))
     };
-    let theme = theme(f).unwrap_or(0);
+    let theme = LOOK;
     let mut data = vec![
         iv(theme),
         fv(c[0]),
@@ -230,7 +220,7 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
         data.extend([fv(m[0]), fv(m[1])]);
     }
     f.ev("an_sky", k as i64, data);
-    lab.sky = Sky {
+    st.sky = Sky {
         on: true,
         t0: t,
         stars,
@@ -242,7 +232,7 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
         landed: false,
         k16: -1,
     };
-    f.brain.alto[k] = lab;
+    f.brain.alto[k] = st;
     true
 }
 
