@@ -8,6 +8,7 @@
 //! [`shown_order`]), the fight a new match-up begins from ([`starter`], [`draft_captions`]) and its VS title card
 //! before any fight exists ([`title_preview`]).
 
+pub mod arena_check;
 mod cards;
 pub mod composed_parts;
 pub mod composer;

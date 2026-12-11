@@ -22,12 +22,14 @@ impl PictureCtx {
             .max_by(|a, b| a.1.total_cmp(&b.1))
     }
 
-    /// The Main Event boards' text (MB1): the two names, then the winner after the K.O. Never the app's name.
+    /// The Main Event boards' text (MB1): the two names as the video shows them (the HORN is the FRENCH HORN), then
+    /// the winner after the K.O. Never the app's name.
     pub(super) fn main_led_text(&self, t: f64) -> Vec<char> {
+        let name = |k: usize| crate::names::drawn(&self.names[k]);
         let s = if t >= self.t_ko {
-            format!("  K.O.  *  {} WINS  *", self.names[self.win])
+            format!("  K.O.  *  {} WINS  *", name(self.win))
         } else {
-            format!("  {}  VS  {}  *", self.names[0], self.names[1])
+            format!("  {}  VS  {}  *", name(0), name(1))
         };
         s.chars().collect()
     }

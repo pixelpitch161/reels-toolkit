@@ -535,6 +535,11 @@ impl PiccoloLook {
 
     // ------------------------------------------------------------ the floor
 
+    /// The canvas albedo: GLASS SHATTER's glass floor in a venue.
+    pub(super) fn form2_albedo(&self, p: &PictureCtx, alb: &mut [V3], c: &CanvasCtx<'_>) {
+        self.sp_albedo(p, alb, c);
+    }
+
     pub(super) fn form2_canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         if !c.in_fight {
             return;

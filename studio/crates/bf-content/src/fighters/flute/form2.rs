@@ -8,32 +8,27 @@
 //! light (the head's shadow, the shadow that goes first, the thrown basket's shadow, the king's broken floor).
 //! `form2_ink.rs` holds the crisp marks on the finished picture.
 
-use bf_core::dmath::{self, PI};
+use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::{Event, Value};
 use bf_picture::bold;
-use bf_picture::bold::floor;
 use bf_picture::bold::px;
 use bf_picture::camera::{Cam, V3};
-use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Pic};
+use bf_picture::look::{DrawnBall, FrameCtx, Pic};
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
+use bf_picture::scene::to_ring;
 
 use super::snake::{self, In, Kind, Snake};
-use super::{BASKET_H, BASKET_R, Cobra, FluteLook, WICKER, WICKER_DK, WICKER_HI};
+use super::{BASKET_H, BASKET_R, Cobra, FluteLook};
 
 pub(super) type P2 = (f64, f64);
 pub(super) type W2 = [f64; 2];
 
 /// How far back this form's events are looked for, in seconds.
 pub(super) const BACK: f64 = 9.0;
-pub(super) const RED: V3 = [255.0, 78.0, 60.0];
-pub(super) const CHARM: V3 = [120.0, 250.0, 214.0];
 pub(super) const GOLD: V3 = [255.0, 204.0, 72.0];
-/// The strike's shadow, and the cracks round the king.
-pub(super) const SHADOW: V3 = [26.0, 14.0, 40.0];
 pub(super) const CRACK: V3 = [30.0, 20.0, 46.0];
-const MOUTH: V3 = [226.0, 52.0, 84.0];
 
 /// How much bigger than the starter's the reworked baskets and snakes are.
 pub(super) const BIG: f64 = 1.4;
@@ -96,113 +91,9 @@ pub(super) fn lerp(a: W2, b: W2, s: f64) -> W2 {
     [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s]
 }
 
-/// A flat ring of radius `r` round `c` on the floor, on the screen, from angle `a0` round to `a1`.
-pub(super) fn world_arc(cam: &Cam, c: W2, r: f64, a0: f64, a1: f64, n: usize) -> Vec<P2> {
-    (0..=n)
-        .map(|i| {
-            let a = a0 + (a1 - a0) * i as f64 / n as f64;
-            fl(cam, [c[0] + r * dmath::cos(a), c[1] + r * dmath::sin(a)])
-        })
-        .collect()
-}
-
-/// A small outlined star burst at `c`.
-pub(super) fn spark(img: &mut Pic, c: P2, r: f64, age: f64, life: f64, col: V3) {
-    let u = age / life;
-    if (0.0..1.0).contains(&u) {
-        px::ink_star(
-            img,
-            c,
-            r * (0.5 + 0.9 * bold::ease_out(u)),
-            r * 0.35,
-            6,
-            age * 9.0,
-            col,
-            1.0 - u * u,
-        );
-    }
-}
-
-/// A small snake drawn flat on the finished picture along `pts`, head first, `w` pixels thick: a dart, the
-/// bodyguard.
-pub(super) fn worm(img: &mut Pic, pts: &[P2], w: f64, k: &Kind, head: bool, open: bool) {
-    let n = pts.len();
-    if n < 2 {
-        return;
-    }
-    px::polyline(img, pts, w + 2.4, k.ink, 1.0);
-    for j in 0..n - 1 {
-        let col = if (j / 2) % 2 == 0 { k.dorsal } else { k.band };
-        let wj = if head {
-            (w * (1.0 - 0.55 * j as f64 / n as f64)).max(1.2)
-        } else {
-            w
-        };
-        px::line(img, pts[j], pts[j + 1], wj, col, 1.0);
-    }
-    if !head {
-        return;
-    }
-    let (a, b) = (pts[0], pts[1]);
-    let l = dmath::hypot(a.0 - b.0, a.1 - b.1).max(1e-6);
-    let (ux, uy) = ((a.0 - b.0) / l, (a.1 - b.1) / l);
-    let at = |f: f64, s: f64| (a.0 + (ux * f - uy * s) * w, a.1 + (uy * f + ux * s) * w);
-    if open {
-        px::ink_poly(
-            img,
-            &[at(-0.5, 0.3), at(0.5, 1.2), at(1.9, 1.25), at(0.5, 0.25)],
-            k.dorsal,
-            1.0,
-        );
-        px::ink_poly(
-            img,
-            &[at(-0.5, -0.3), at(0.5, -1.2), at(1.9, -1.25), at(0.5, -0.25)],
-            k.belly,
-            1.0,
-        );
-        px::poly(img, &[at(0.3, 0.0), at(1.7, 0.85), at(1.7, -0.85)], MOUTH, 1.0);
-    } else {
-        px::ink_poly(
-            img,
-            &[
-                at(-0.5, 0.85),
-                at(0.8, 1.05),
-                at(1.9, 0.3),
-                at(1.9, -0.3),
-                at(0.8, -1.05),
-                at(-0.5, -0.85),
-            ],
-            k.dorsal,
-            1.0,
-        );
-    }
-    for sd in [0.5, -0.5] {
-        px::disc(img, at(0.55, sd * if open { 1.5 } else { 1.0 }), 0.9, k.eye, 1.0);
-    }
-}
-
 pub(super) fn unit2(a: P2, b: P2) -> P2 {
     let l = dmath::hypot(b.0 - a.0, b.1 - a.1).max(1e-6);
     ((b.0 - a.0) / l, (b.1 - a.1) / l)
-}
-
-/// A wicker basket drawn flat on the finished picture, `rp` pixels across its mouth, turned by `rot`.
-pub(super) fn basket_px(img: &mut Pic, c: P2, rp: f64, rot: f64, a: f64) {
-    let (cr, sr) = (dmath::cos(rot), dmath::sin(rot));
-    let at = |x: f64, y: f64| (c.0 + (x * cr - y * sr) * rp, c.1 + (x * sr + y * cr) * rp);
-    px::ink_poly(
-        img,
-        &[at(-1.0, -0.62), at(1.0, -0.62), at(0.7, 0.85), at(-0.7, 0.85)],
-        WICKER,
-        a,
-    );
-    for (y, w) in [(-0.2, 0.9), (0.25, 0.8)] {
-        px::line(img, at(-w, y), at(w, y), 1.4, WICKER_DK, a);
-    }
-    for x in [-0.45, 0.0, 0.45] {
-        px::line(img, at(x * 1.2, -0.55), at(x * 0.9, 0.8), 1.0, WICKER_DK, 0.7 * a);
-    }
-    px::ink_line(img, at(-1.08, -0.7), at(1.08, -0.7), (rp * 0.3).max(2.0), WICKER_HI, a);
 }
 
 /// A ribbon in the air from `a` to `b` on the screen: it sags by `sag` pixels and a wave of `amp` runs down it.
@@ -282,6 +173,7 @@ impl FluteLook {
         self.form2 = rules.get("rework") == Some(&Value::Int(1)) && form == Some(Value::Int(2));
         self.sizes.clear();
         self.rears.clear();
+        self.flinch.clear();
         if !self.form2 {
             return;
         }
@@ -299,6 +191,52 @@ impl FluteLook {
                 _ => {}
             }
         }
+        self.find_flinches(p, k);
+    }
+
+    /// FC6: when the cobras flinch. A hard hit on the Flute (a hit worth at least `FLINCH_AT`) makes them duck,
+    /// at most once in `FLINCH_GAP` seconds, so a flurry of small hits does not keep them down.
+    fn find_flinches(&mut self, p: &PictureCtx, k: usize) {
+        const FLINCH_AT: f64 = 0.8;
+        const FLINCH_GAP: f64 = 1.6;
+        let mut last = f64::NEG_INFINITY;
+        for e in p.rec.events.iter() {
+            if e.kind == "hit"
+                && e.who() == Some(1 - k)
+                && e.i(3) == k as i64
+                && e.f(4) >= FLINCH_AT
+                && e.t < p.t_ko
+                && e.t >= last + FLINCH_GAP
+            {
+                self.flinch.push(e.t);
+                last = e.t;
+            }
+        }
+    }
+
+    /// FC6: how far the cobras have ducked at `t`, 0 to 1: down fast, back up over half a second.
+    pub(super) fn flinch_k(&self, t: f64) -> f64 {
+        let i = self.flinch.partition_point(|&q| q <= t);
+        if i == 0 {
+            return 0.0;
+        }
+        let age = t - self.flinch[i - 1];
+        if age < 0.06 {
+            age / 0.06
+        } else {
+            let u = ((age - 0.06) / 0.5).clamp(0.0, 1.0);
+            1.0 - u * u * (3.0 - 2.0 * u)
+        }
+    }
+
+    /// FC8: how far the cobras have risen for the win, 0 to 1: once the Flute has won by a K.O. and the hit has
+    /// stopped, they rise together over a third of a second.
+    pub(super) fn finish_k(&self, p: &PictureCtx, t: f64) -> f64 {
+        if p.win != self.k || !p.t_ko.is_finite() || t < p.t_hs {
+            return 0.0;
+        }
+        let u = ((t - p.t_hs - 0.1) / 0.35).clamp(0.0, 1.0);
+        u * u * (3.0 - 2.0 * u)
     }
 
     /// How far a cobra's rear is, 0 to 1.
@@ -312,6 +250,12 @@ impl FluteLook {
     /// How much bigger than a cobra this one is drawn (the king's is bigger; 1 in every fight but a form 2's).
     pub(super) fn size_of(&self, bid: i64) -> f64 {
         self.sizes.get(&bid).copied().unwrap_or(1.0)
+    }
+
+    /// What lies in cobra `c`'s basket: nothing while it is out of it, else whether it is the king.
+    pub(super) fn in_basket(&self, c: &Cobra) -> Option<bool> {
+        let home = dmath::hypot(c.cp[0] - c.home[0], c.cp[1] - c.home[1]) <= 0.05;
+        home.then(|| self.size_of(c.bid) >= KING_FROM)
     }
 
     /// Cobra `c` as the new snakes pose it: its kind, its body, and how lit up it is.
@@ -389,6 +333,24 @@ impl FluteLook {
                 moving = (dmath::hypot(q[0] - c.cp[0], q[1] - c.cp[1]) / 0.1).clamp(0.0, 1.0);
             }
         }
+        // FC6: a cobra resting in its basket ducks from a hard hit on the Flute
+        let duck = if c.strike.is_none() && rear < 0.05 && !away {
+            self.flinch_k(tk)
+        } else {
+            0.0
+        };
+        // FC8: when the Flute wins they all rise together, hoods open, and turn to hiss at us
+        let fin = self.finish_k(p, t);
+        let rear = rear.max(fin);
+        let rise = (rise * (1.0 - 0.8 * duck)).max(fin);
+        let aim = if fin > 0.0 {
+            let (ex, ez) = to_ring(f.cam.pos[0], f.cam.pos[2]);
+            let to_us = dmath::atan2(ez - c.cp[1], ex - c.cp[0]);
+            let turn = (to_us - c.aim + PI).rem_euclid(TAU) - PI;
+            c.aim + turn * fin
+        } else {
+            c.aim
+        };
         let wide = BIG * sz.min(1.7) * c.bk.min(1.0);
         let (y0, rim) = if away {
             (0.035, 0.0)
@@ -399,6 +361,7 @@ impl FluteLook {
             Some(q) if t < q.1 + 0.12 => 0.45,
             _ => 0.15 * rear,
         };
+        glow = glow.max(0.35 * fin);
         if t >= p.t_solo - 0.8 {
             glow = glow.max(0.6 * p.solo_env(t));
         }
@@ -408,7 +371,7 @@ impl FluteLook {
                 at: c.cp,
                 y0,
                 rim,
-                aim: c.aim,
+                aim,
                 t: t_pose,
                 beat: self.beat,
                 seed: c.bid as f64,
@@ -429,93 +392,10 @@ impl FluteLook {
     /// Draws cobra `c` the new way; the king wears its crown.
     pub(super) fn form2_cobra(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, c: &Cobra) {
         let (kind, sn, glow) = self.snake_at(p, f, c);
-        snake::draw(fr, f.cam, &kind, &sn, glow);
+        let in_basket = dmath::hypot(c.cp[0] - c.home[0], c.cp[1] - c.home[1]) <= 0.05;
+        super::crystal::snake(fr, f.cam, &kind, &sn, glow, in_basket);
         if self.size_of(c.bid) >= KING_FROM && sn.size > 1.2 {
             crown(fr, f.cam, sn.head, sn.size);
-        }
-    }
-
-    /// This form's marks in the floor's own light.
-    pub(super) fn form2_canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
-        if !self.form2 {
-            return;
-        }
-        let (k, t) = (self.k, c.t.min(p.t_ko));
-        for e in recent(p, k, t, BACK) {
-            let age = t - e.t;
-            match e.kind.as_str() {
-                "fx_toss" => {
-                    // the thrown basket's shadow, and the spot it will land on
-                    let s = age / e.f(7).max(1e-6);
-                    if (0.0..1.0).contains(&s) {
-                        let at = lerp([e.f(3), e.f(4)], [e.f(5), e.f(6)], s);
-                        floor::shade(ic, c, at[0], at[1], 0.3, 0.3 + 0.25 * (2.0 * s - 1.0).abs());
-                        floor::shade(ic, c, e.f(5), e.f(6), 0.42, 0.22 * s);
-                    }
-                }
-                "king" => {
-                    // the floor is broken where the king came up
-                    let left = e.f(4) - age;
-                    if left > 0.0 {
-                        let k_in = (age / 0.2).min(1.0) * (left * 3.0).min(1.0);
-                        floor::shade(ic, c, e.f(5), e.f(6), 0.95, 0.5 * k_in);
-                        floor::shade(ic, c, e.f(5), e.f(6), 0.6, 0.35 * k_in);
-                    }
-                }
-                _ => {}
-            }
-        }
-        // the snakes' shadows: under the raised head, so its height can be read
-        let i = p.sim_i(t);
-        let foe = p.run.p(i, 1 - k);
-        for (bid, b) in &self.baskets {
-            let k_in = Self::basket_k(b, t);
-            if k_in < 0.5 || t < b.t_drop + self.beat * self.rise * 0.6 {
-                continue;
-            }
-            let at = self.cobra_spot(p, i, *bid).unwrap_or(b.home);
-            let size = BIG * self.size_of(*bid).min(1.9);
-            let aim = dmath::atan2(foe[1] - at[1], foe[0] - at[0]);
-            let mut q = [
-                at[0] + dmath::cos(aim) * 0.2 * size,
-                at[1] + dmath::sin(aim) * 0.2 * size,
-            ];
-            if let Some((t0, t_hit, t_end, a, len)) = self.strike_at(*bid, t) {
-                let out = if t < t_hit {
-                    (t - t0) / (t_hit - t0).max(1e-6)
-                } else {
-                    (1.0 - (t - t_hit) / (t_end - t_hit).max(1e-6)).max(0.0)
-                };
-                q = [at[0] + dmath::cos(a) * len * out, at[1] + dmath::sin(a) * len * out];
-            }
-            floor::shade(ic, c, q[0], q[1], 0.2 * size, 0.3);
-        }
-        for e in recent(p, k, t, BACK) {
-            let age = t - e.t;
-            match e.kind.as_str() {
-                // the strike's shadow goes first: it creeps from the basket to the enemy, then lies down the lane
-                "fx_rear" if age < e.f(4) => {
-                    if let Some(from) = self.cobra_spot(p, i, e.i(3)) {
-                        let u = age / e.f(4).max(1e-6);
-                        for j in 1..=18 {
-                            let q = lerp(from, foe, 0.95 * u * f64::from(j) / 18.0);
-                            floor::shade(ic, c, q[0], q[1], 0.17, 0.2);
-                        }
-                    }
-                }
-                "fx_aim" if age < e.f(8) + 0.1 => {
-                    let (ca, sa) = (dmath::cos(e.f(6)), dmath::sin(e.f(6)));
-                    for j in 1..=20 {
-                        let s = e.f(7) * f64::from(j) / 20.0;
-                        floor::shade(ic, c, e.f(4) + ca * s, e.f(5) + sa * s, 0.2, 0.3);
-                    }
-                }
-                "king" if age < e.f(4) => {
-                    let k_in = (age / 0.3).min(1.0) * ((e.f(4) - age) * 3.0).min(1.0);
-                    floor::shade(ic, c, e.f(5), e.f(6), 1.1, 0.42 * k_in);
-                }
-                _ => {}
-            }
         }
     }
 
