@@ -188,8 +188,17 @@ impl EuphoniumLook {
         let tc = t.min(p.t_ko);
         let i = self.salvos.partition_point(|s| s.t <= tc);
         if let Some(j) = i.checked_sub(1) {
-            let age = tc - self.salvos[j].t;
-            if age < 0.12 {
+            let s = &self.salvos[j];
+            let age = tc - s.t;
+            if self.form2 && !self.giant(s.salvo) && !self.bomb(s.salvo) {
+                // the comic look's kick: back from the shot and squashed, then home (EC2)
+                let (dx, dz, k) = self.comic_kick(p, t);
+                st.p = [st.p[0] + dx, st.p[1] + dz];
+                if k > 0.0 && st.sx.is_none() && st.sy.is_none() {
+                    st.sx = Some(1.0 + 0.10 * k);
+                    st.sy = Some(1.0 - 0.14 * k);
+                }
+            } else if age < 0.12 {
                 st.scale *= 1.0 + 0.14 * (1.0 - age / 0.12);
             }
         }
@@ -210,10 +219,19 @@ impl EuphoniumLook {
     /// smoke puffs, dust or motes (the smoke ring, the boom and the mirror sweep say it).
     pub(super) fn bold_fx_setup(&self, p: &PictureCtx, fx: &mut Fx) {
         let col = p.col[self.k];
+        // the second form's standard shells draw their own launch and landing (comic look), with no round flares
+        // or soft scorch; the big one and the switch bomb keep theirs
+        let own = |salvo: i64| self.form2 && !self.giant(salvo) && !self.bomb(salvo);
         for s in self.salvos.iter().take_while(|s| s.t <= p.t_ko) {
+            if own(s.salvo) {
+                continue;
+            }
             fx.fl.add(s.t, self.top(p, s.t), col, 1.2, 0.35, 0.03, 0.2, 0.0);
         }
         for l in self.lands.iter().take_while(|l| l.t <= p.t_ko) {
+            if own(l.salvo) {
+                continue;
+            }
             if l.hit != 0 {
                 fx.mk.add(
                     l.t,
@@ -316,10 +334,13 @@ impl EuphoniumLook {
             }
         }
         for (sh, s) in &flying {
+            // (the second form's shadows are hard, in the comic look: `form2_comic.rs`)
+            if self.form2 {
+                continue;
+            }
             let splash = self.splash_of(sh.salvo, if self.of_barrage(sh) { "barrage" } else { "mortar" });
             floor::shade(ic, c, sh.x1, sh.z1, 0.12 + (splash * 0.85 - 0.12) * s, 0.3 + 0.45 * s);
         }
-        self.form2_canvas(p, ic, c);
     }
 
     pub(super) fn bold_over_ring(
@@ -492,6 +513,9 @@ impl EuphoniumLook {
         // a smoke ring out of the bell for every salvo, and a column of them for NOT A TUBA
         let i0 = self.salvos.partition_point(|s| s.t < tt - RING_S);
         for s in self.salvos[i0..].iter().take_while(|s| s.t <= tt) {
+            if self.form2 && !self.giant(s.salvo) && !self.bomb(s.salvo) {
+                continue;
+            }
             self.smoke_ring(p, img, cam, s.t, tt - s.t, 1.0);
         }
         if let Some((age, e)) = bold::since(p, k, &["barrage"], tt, 1.0) {

@@ -389,10 +389,24 @@ it always was.
   shell is one of the mortar's own, so `mortar` and `shell` events are as in form 1; an `fx_shell` event gives the
   picture each shell's size. Every number is a constant at the top of the file, not the roster's (the roster's are
   form 1's).
-- **The picture** is `bf-content/src/fighters/euphonium/form2.rs` (the shell, its mark and its crater as molten
-  brass, the point-blank dragon breath, and what the three files share), `form2_moves.rs` (the full parade and the
-  great bell) and `form2_switch.rs` (the brass tubing with its three valves, and the high outlined bomb), bold
-  look only, every hook behind `EuphoniumLook::form2` (read from the recording's `rework` and `forms` rules).
+- **The picture** is `bf-content/src/fighters/euphonium/form2.rs` (what the files share), `form2_comic.rs` (the
+  standard attack in the comic-book look Aedan picked on Dec 11, code EV1: a brass cannonball, a dashed target
+  that snaps to a red ring at the lock, a BOOM star over the hit flash, cel-shaded pools that set to a stain, a
+  comic flame for the point-blank blast; floor shapes in `canvas_overlay`, the star in `after_post`),
+  `form2_moves.rs` (the full parade, the great bell and the victory parade) and `form2_switch.rs` (the brass
+  tubing with its three valves, and the high outlined bomb), bold look only, every hook behind
+  `EuphoniumLook::form2` (read from the recording's `rework` and `forms` rules). Aedan's Dec 11 picks on top of
+  EV1: EC2 (the euphonium fills more of its ball in bright brass, `sprite_k` and `ball_lit`; its bell leans toward
+  the next mark through the sprite's roll, `comic_lean`, in 4-degree steps so the sprite cache stays small; the
+  ball kicks back and squashes as a shell leaves, `comic_kick` from `bold_state`), EC7 (the specials in the same
+  comic look: flat tones and ink edges, every floor mark hard-edged in `canvas_overlay` instead of the soft floor
+  light, a BONG star over everything where the great bell lands) and EC8 (after a K.O. win the band falls in
+  behind it for a lap of the ring with ticker tape and notes from the bell: `parade_state` moves the winner in
+  `Phase::Tail`, back to the engine's glide home by `gl`). **Form 3** (Dec 11, Aedan: the point blank "doesn't
+  really fit the kit. Just make it shoot close to itself") is form 2 without point blank (`brain::euphonium::FORM`
+  = 3, `FORM_2` kept frozen so form 2 fights replay the same): an enemy in touch gets the shell, landing beside
+  the Euphonium. Picture and sound draw forms 2 and 3 alike. `pairs --only EUPHONIUM --dmg 0.45 --seeds 6`: 66% of
+  its K.O. fights won (form 2: 60%), 28% with no K.O.
   **The sound** is `EuphoniumSound::form2` in `sound.rs`, behind the same test.
 - **Balance (ground rule 9).** `ballfight pairs --only EUPHONIUM --dmg 0.45`: it wins 60% of its K.O. fights
   against the other 45 (31% of its fights end without a K.O.), with the try-out damage numbers times 0.42 (`TUNE`;
