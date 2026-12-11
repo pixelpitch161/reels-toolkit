@@ -393,9 +393,16 @@ it always was.
   standard attack in the comic-book look Aedan picked on Dec 11, code EV1: a brass cannonball, a dashed target
   that snaps to a red ring at the lock, a BOOM star over the hit flash, cel-shaded pools that set to a stain, a
   comic flame for the point-blank blast; floor shapes in `canvas_overlay`, the star in `after_post`),
-  `form2_moves.rs` (the full parade and the great bell) and `form2_switch.rs` (the brass tubing with its three
-  valves, and the high outlined bomb), bold look only, every hook behind `EuphoniumLook::form2` (read from the
-  recording's `rework` and `forms` rules).
+  `form2_moves.rs` (the full parade, the great bell and the victory parade) and `form2_switch.rs` (the brass
+  tubing with its three valves, and the high outlined bomb), bold look only, every hook behind
+  `EuphoniumLook::form2` (read from the recording's `rework` and `forms` rules). Aedan's Dec 11 picks on top of
+  EV1: EC2 (the euphonium fills more of its ball in bright brass, `sprite_k` and `ball_lit`; its bell leans toward
+  the next mark through the sprite's roll, `comic_lean`, in 4-degree steps so the sprite cache stays small; the
+  ball kicks back and squashes as a shell leaves, `comic_kick` from `bold_state`), EC7 (the specials in the same
+  comic look: flat tones and ink edges, every floor mark hard-edged in `canvas_overlay` instead of the soft floor
+  light, a BONG star over everything where the great bell lands) and EC8 (after a K.O. win the band falls in
+  behind it for a lap of the ring with ticker tape and notes from the bell: `parade_state` moves the winner in
+  `Phase::Tail`, back to the engine's glide home by `gl`).
   **The sound** is `EuphoniumSound::form2` in `sound.rs`, behind the same test.
 - **Balance (ground rule 9).** `ballfight pairs --only EUPHONIUM --dmg 0.45`: it wins 60% of its K.O. fights
   against the other 45 (31% of its fights end without a K.O.), with the try-out damage numbers times 0.42 (`TUNE`;
