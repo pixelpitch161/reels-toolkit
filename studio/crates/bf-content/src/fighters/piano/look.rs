@@ -875,6 +875,12 @@ impl Look for PianoLook {
                         add[ch] += sk * 0.18 * col[ch];
                     }
                 }
+                // in a venue: the same colours on its own floor (`mul * rim` is the colour painted)
+                if mul != [1.0; 3]
+                    && let Some(f) = p.floor_paint(c.sxp[j], c.szp[j], t)
+                {
+                    mul = f.mul(std::array::from_fn(|ch| mul[ch] * rim[ch]));
+                }
                 for ch in 0..3 {
                     light[ch] = light[ch] * mul[ch] + add[ch];
                 }

@@ -417,6 +417,12 @@ impl Look for PiccoloLook {
         }
     }
 
+    fn canvas_albedo(&self, p: &PictureCtx, alb: &mut [V3], c: &bf_picture::look::CanvasCtx<'_>) {
+        if p.bold && self.form2 {
+            self.form2_albedo(p, alb, c);
+        }
+    }
+
     fn light(&self, p: &PictureCtx, l: &mut bf_picture::lighting::Lights, t: f64) {
         if p.bold && self.form2 {
             self.form2_light(p, l, t);

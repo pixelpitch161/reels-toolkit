@@ -547,6 +547,22 @@ impl PictureCtx {
         let afx = &self.arena_fx;
         let fin = afx.fin(t);
         let balls: [Option<[f64; 2]>; 2] = std::array::from_fn(|k| (afx.on && fs[k].vis).then_some(fs[k].p));
+        // (opt-in crowd_laugh, as the original arena) the largest of the looks' laughs: VIOLA JOKE
+        let lk = self
+            .looks
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| !self.fx_muted[*k])
+            .filter_map(|(_, look)| look.crowd_laugh(self, t))
+            .fold(0.0, py_max);
+        // the crowd's flashbulbs (as the original arena): on the hits the looks list, every ability and the K.O.
+        let recent: Vec<f64> = self
+            .flash_t
+            .iter()
+            .copied()
+            .filter(|&ft| ft <= t && ft > t - 0.1)
+            .collect();
+        let nflash = recent.len() as i64;
         let mut items: Vec<(f64, Item)> = Vec::new();
         let facing = |n: &[V3], c: &[V3]| -> Vec<usize> {
             (0..n.len())
@@ -659,6 +675,14 @@ impl PictureCtx {
                     } else if hop {
                         y -= if fin > 0.5 && rh >= 1.4 { 2.0 } else { 1.0 };
                     }
+                    // (opt-in crowd_laugh) heads bob "ha-ha-ha", bodies rock, each at its own phase, seated or not
+                    let mut sway = 0.0;
+                    if lk > 0.0 {
+                        let ph = q.ph * 2.0 * dmath::PI;
+                        y -=
+                            lk * (1.2 + 1.2 * dmath::sin(2.0 * dmath::PI * 5.2 * t + ph).abs()) * py_max(1.0, rh * 0.8);
+                        sway = lk * 1.3 * dmath::sin(2.0 * dmath::PI * 1.7 * t + ph) * py_max(1.0, rh * 0.6);
+                    }
                     let side_k = if q.p[0] < 0.0 { 0 } else { 1 };
                     let tone = if q.p[0] < -1.5 {
                         self.crowd_tint[0]
@@ -691,7 +715,7 @@ impl PictureCtx {
                     let body: V3 = std::array::from_fn(|c| {
                         let lit = 1.0 + 0.9 * tint[j][c];
                         let tn = if v.kind == Kind::Lights { 1.0 } else { tone[c] };
-                        np::clip(shirt[c] * tn * spill * lit, 0.0, 255.0)
+                        np::clip(shirt[c] * tn * spill * lit * (1.0 + 0.25 * lk), 0.0, 255.0)
                     });
                     if v.main() {
                         // MK2: a storm of camera flashes on the big moments
@@ -724,7 +748,13 @@ impl PictureCtx {
                         [90.0, 60.0, 44.0],
                     ][(q.ph * 97.0) as usize % 4];
                     let head = mix(sc(body, 0.62), sc(skin, spill * 1.1), skin_mix);
-                    pil::ellipse(pic, (x - rh, y - rh, x + rh, y + rh), Some(&ink(head)), None, 1);
+                    pil::ellipse(
+                        pic,
+                        (x - rh + sway, y - rh, x + rh + sway, y + rh),
+                        Some(&ink(head)),
+                        None,
+                        1,
+                    );
                     if rh >= 1.5 && v.kind != Kind::Colosseum {
                         let rim = body.map(|c| np::clip(c * 1.5 + 30.0, 0.0, 255.0));
                         pil::line(
@@ -747,7 +777,14 @@ impl PictureCtx {
                         signs.push((name, (x, y), rh, body, light, self.sign_look(side_k)));
                         continue;
                     }
-                    if arms_up && duck <= 0.3 && rh >= 1.0 && j % 2 == 0 {
+                    // (opt-in crowd_laugh) arms thrown up, every third person
+                    if lk > 0.3 && duck <= 0.3 && rh >= 1.2 && j % 3 == 0 {
+                        let ya = y + 0.9 * rh;
+                        let arm = ink(sc(body, 0.8));
+                        let up = ya - 1.6 * rh * lk;
+                        pil::line(pic, &[(x - 1.6 * rh, ya), (x - 2.1 * rh + sway, up)], &arm, 1);
+                        pil::line(pic, &[(x + 1.6 * rh, ya), (x + 2.1 * rh + sway, up)], &arm, 1);
+                    } else if arms_up && duck <= 0.3 && rh >= 1.0 && j % 2 == 0 {
                         let ya = y + 0.9 * rh;
                         let pump = if v.kind == Kind::Rock && !on_b { 0.6 } else { 1.0 };
                         let up = ya - 1.7 * rh * pump;
@@ -768,6 +805,21 @@ impl PictureCtx {
                         }
                     }
                     let ph = q.ph;
+                    // a flashbulb (no cameras in the Colosseum)
+                    if v.kind != Kind::Colosseum
+                        && let Some(&last) = recent.last()
+                    {
+                        let roll = np::f64_to_i64(ph * 997.0) + np::f64_to_i64(last * 100.0);
+                        if py::imod_py(roll, 47) < 1 + nflash {
+                            pil::ellipse(
+                                pic,
+                                (x - 1.6, y - 2.6 * rh - 1.6, x + 1.6, y - 2.6 * rh + 1.6),
+                                Some(&[255, 255, 255]),
+                                None,
+                                1,
+                            );
+                        }
+                    }
                     match v.kind {
                         Kind::Neon if ph < 0.22 && duck <= 0.3 => {
                             // a glowstick, waving on the beat

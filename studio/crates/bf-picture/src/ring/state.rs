@@ -532,6 +532,19 @@ impl PictureCtx {
 
     /// `lights(t, cam)`: the spot, the two corner lights, the attack flares and the looks' own lights.
     pub fn lights(&self, t: f64, cam: &Cam) -> Lights {
+        let mut l = self.lights_base(t, cam);
+        self.fx.fl.apply(&mut l, self.fx_clock(t));
+        for (k, look) in self.looks.iter().enumerate() {
+            if !self.fx_muted[k] {
+                look.light(self, &mut l, t);
+            }
+        }
+        l
+    }
+
+    /// The lights of [`PictureCtx::lights`] without the fighters' effects (the attack flares and the looks' own
+    /// lights): the spot, the corner lights and the arena's.
+    pub fn lights_base(&self, t: f64, cam: &Cam) -> Lights {
         let mut l = Lights::new([0.36, 0.33, 0.44], [0.10, 0.08, 0.14]);
         l.view = cam.view();
         let d = v3::sub(SPOT, self.spot_aim(t));
@@ -541,10 +554,6 @@ impl PictureCtx {
         l.point(self.scene.blue_light, self.light_rgb[1].map(|c| c * 1.1 * rk), 2.6);
         if self.venue.is_some() {
             self.venue_lights(&mut l, t);
-        }
-        self.fx.fl.apply(&mut l, self.fx_clock(t));
-        for look in &self.looks {
-            look.light(self, &mut l, t);
         }
         l
     }

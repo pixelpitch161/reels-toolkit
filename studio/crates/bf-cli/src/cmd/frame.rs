@@ -30,6 +30,9 @@ pub struct Args {
     /// Read this recording instead of fighting the seed.
     #[arg(long, value_name = "FILE")]
     rec: Option<PathBuf>,
+    /// Leave fighter K's own effects out (0 or 1), as the every-arena check does (dev).
+    #[arg(long, value_name = "K", value_parser = clap::value_parser!(u64).range(0..2))]
+    mute: Option<u64>,
 }
 
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
@@ -39,8 +42,11 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
     need_ko(&rec)?;
     stopped(ctx, "the frame")?;
     let seed = rec.seed;
-    let pic =
+    let mut pic =
         bf_content::build_picture(Arc::new(rec), &ff).map_err(|e| Fail(format!("{}: {e}.", a.fight.display())))?;
+    if let Some(k) = a.mute {
+        pic.mute_effects(usize::try_from(k).unwrap_or(0));
+    }
     stopped(ctx, "the frame")?;
     let f = usize::try_from(a.frame).unwrap_or(0);
     let (img, _, report) = pic.frame_reported(f);

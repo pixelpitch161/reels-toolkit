@@ -1,7 +1,7 @@
 """Export the picked colour designs as painted model JSON (one process per instrument module)."""
 import os, sys, json, subprocess
 PICKS = [('d5', 'lacquer'), ('v3', 'baroque'), ('c2', 'neon'), ('p2', 'belt'), ('k3', 'vinyl'), ('a3', 'key_fade'), ('t2', 'ember'),
-         ('o3', 'equaliser'), ('e2', 'mortar'), ('m2', 'curtain'), ('f2', 'three'), ('s2', 'cover_swirl'), ('h2', 'ember')]
+         ('o3', 'equaliser'), ('e2', 'mortar'), ('m2', 'curtain'), ('f2', 'three'), ('s2', 'cover_swirl'), ('h2', 'ember'), ('ti2', 'tempered')]
 OUT = os.environ.get('DESIGNS_OUT', '.')
 if __name__ == '__main__':
     if len(sys.argv) == 3:

@@ -25,6 +25,7 @@ use clap::{CommandFactory, Parser, Subcommand};
 use serde_json::Value;
 
 mod cmd {
+    pub mod arenas;
     pub mod balance;
     pub mod bench;
     pub mod check;
@@ -98,6 +99,8 @@ enum Command {
     Lab(cmd::lab::Args),
     /// Fight a fight file and print its events with their video times (dev).
     Events(cmd::lab::EventsArgs),
+    /// Check that a fighter's effects read in every arena (dev; every new fighter, attack and effect).
+    Arenas(cmd::arenas::Args),
 }
 
 /// Why a command did not succeed: one sentence for stderr, exit code 1.
@@ -210,6 +213,7 @@ fn run() -> Done {
         Command::Specials(a) => cmd::specials::run(&a, &ctx),
         Command::Lab(a) => cmd::lab::run(&a, &ctx),
         Command::Events(a) => cmd::lab::events(&a, &ctx),
+        Command::Arenas(a) => cmd::arenas::run(&a, &ctx),
     }
 }
 
