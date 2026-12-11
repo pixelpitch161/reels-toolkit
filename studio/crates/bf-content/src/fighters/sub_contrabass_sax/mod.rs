@@ -20,6 +20,7 @@ use bf_sound::voice::Voice;
 
 mod attacks;
 pub mod card;
+mod far13;
 mod lacquer;
 pub mod look;
 pub mod personality;

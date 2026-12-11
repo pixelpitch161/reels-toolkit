@@ -15,6 +15,7 @@ use bf_picture::ring::{self, PictureCtx};
 use bf_picture::scene::to_world;
 
 use super::attacks::hum_hit_ink;
+use super::far13;
 use super::shared::{BACK, recent};
 
 /// Its black lacquer.
@@ -78,6 +79,7 @@ impl Look for SubContrabassSaxLook {
             "timber" | "built" => Some(2.2),
             "fx_step" if e.f(6) > BIG_STEP => Some(0.7),
             "fx_step" => Some(0.25),
+            "hit" if far13::style().is_some() && bf_picture::bold::how(e) == "rumble" => Some(0.35),
             _ => None,
         }
     }
@@ -102,7 +104,7 @@ impl Look for SubContrabassSaxLook {
             let age = t - e.t;
             match e.kind.as_str() {
                 "fx_step" if e.f(6) > BIG_STEP => self.stomp_canvas(ic, c, e, age),
-                "far" => self.far_canvas(ic, c, e, age, me, beat),
+                "far" if far13::style().is_none() => self.far_canvas(ic, c, e, age, me, beat),
                 _ => {}
             }
         }
@@ -130,10 +132,13 @@ impl Look for SubContrabassSaxLook {
             match e.kind.as_str() {
                 "fx_step" if e.f(6) > BIG_STEP => self.stomp_ink(img, cam, e, age, drawn),
                 "hum_hit" if age < 0.35 => hum_hit_ink(img, cam, e, age, foe, t),
-                "far" => self.far_ink(img, f, e, age, beat, drawn),
+                "far" if far13::style().is_none() => self.far_ink(img, f, e, age, beat, drawn),
                 "record" => record = Some(e),
                 _ => {}
             }
+        }
+        if let Some(zm) = far13::style() {
+            self.far13_air(p, img, f, drawn, zm);
         }
         self.lacquer_air(p, img, f, drawn);
         self.hum_now(p, img, cam, t);
@@ -145,6 +150,9 @@ impl Look for SubContrabassSaxLook {
     /// Its standard attack's marks on the floor, under the balls ([`super::lacquer`]).
     fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
         if f.in_fight {
+            if let Some(zm) = far13::style() {
+                self.far13_floor(p, f, arr, zm);
+            }
             self.lacquer_floor(p, f, arr);
         }
     }
