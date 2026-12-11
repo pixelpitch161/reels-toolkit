@@ -1,6 +1,6 @@
-//! SUB-CONTRABASS SAX's three specials in the picture (the looks Aedan picked on Dec 9, 2026): 13 METRES turns the
-//! floor into a SUBWOOFER, WORLD RECORD is measured with a TAPE MEASURE, and 164 YEARS counts up on blueprint paper
-//! while the horn arrives in lengths that drop into its lane (SOME ASSEMBLY REQUIRED), then is built.
+//! SUB-CONTRABASS SAX's last two specials in the picture (the looks Aedan picked on Dec 9, 2026; 13 METRES is in
+//! `flood.rs`): WORLD RECORD is measured with a TAPE MEASURE, and 164 YEARS counts up on blueprint paper while the
+//! horn arrives in lengths that drop into its lane (SOME ASSEMBLY REQUIRED), then is built.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::Event;
@@ -16,8 +16,6 @@ use super::attacks::{FIRE, arc_pts, inside, runs};
 use super::look::{KEYS, LACQUER, SubContrabassSaxLook};
 use super::shared::{BACK, BLUE, CHALK, DARKEN, PAPER, RED, WARM, digits, dir, plate_c, recent, tower, world_ring};
 
-/// Light that undoes `DARKEN`.
-const UNDARK: V3 = [0.55, 0.55, 0.45];
 /// A ribbon's red.
 const RIBBON: V3 = [214.0, 44.0, 52.0];
 /// A tape measure's yellow.
@@ -35,84 +33,6 @@ fn lane_reach(from: [f64; 2], d: [f64; 2]) -> f64 {
 }
 
 impl SubContrabassSaxLook {
-    // ---- 13 METRES, the subwoofer
-
-    /// The lights go down and the whole floor is a speaker, pumping on every eighth; round the sax it is calm.
-    pub(super) fn far_canvas(&self, ic: &mut [V3], c: &CanvasCtx<'_>, e: &Event, age: f64, me: [f64; 2], beat: f64) {
-        let (secs, r0) = (e.f(3), e.f(4));
-        if age >= secs {
-            return;
-        }
-        let k_in = (age / 0.3).min(1.0) * ((secs - age) / 0.3).min(1.0);
-        let ph = (age / (0.5 * beat)).fract();
-        let pulse = (1.0 - ph / 0.5).max(0.0);
-        floor::disc(ic, c, 0.0, 0.0, 9.0, DARKEN, 1.45 * k_in);
-        floor::disc(ic, c, me[0], me[1], r0, UNDARK, 1.45 * k_in);
-        floor::disc(
-            ic,
-            c,
-            me[0],
-            me[1],
-            r0,
-            [0.5, 0.4, 0.12],
-            0.7 * k_in * (0.55 + 0.45 * pulse),
-        );
-        for i in 1..=5 {
-            let r = r0 + f64::from(i) * 0.72 + 0.16 * pulse;
-            floor::ring(ic, c, me[0], me[1], r, 0.07, WARM, 1.5 * k_in * (0.45 + 0.55 * pulse));
-        }
-    }
-
-    /// The calm circle's edge, the speaker's rings, and the enemy shaking while it is out on the floor.
-    pub(super) fn far_ink(&self, img: &mut Pic, f: &FrameCtx<'_>, e: &Event, age: f64, beat: f64, drawn: &[DrawnBall]) {
-        let (secs, r0) = (e.f(3), e.f(4));
-        if age >= secs {
-            return;
-        }
-        let (cam, k) = (f.cam, self.k);
-        let pos = f.fs[k].p;
-        let k_in = (age / 0.3).min(1.0) * ((secs - age) / 0.3).min(1.0);
-        let ph = (age / (0.5 * beat)).fract();
-        let pulse = (1.0 - ph / 0.5).max(0.0);
-        // the calm circle's edge
-        for run in runs(cam, &arc_pts(pos[0], pos[1], r0, 0.0, TAU, 56), 0.03, drawn) {
-            px::ink_polyline(img, &run, 2.5 + 2.5 * pulse, bold::GOLD, k_in);
-        }
-        for i in 1..=5 {
-            let r = r0 + f64::from(i) * 0.72 + 0.16 * pulse;
-            for run in runs(cam, &arc_pts(pos[0], pos[1], r, 0.0, TAU, 72), 0.03, drawn) {
-                px::polyline(img, &run, 1.5 + 2.0 * pulse, bold::GOLD, k_in * (0.55 + 0.45 * pulse));
-            }
-        }
-        if let Some(d) = drawn.iter().find(|d| d.k == k) {
-            px::ink_ring(
-                img,
-                d.s,
-                d.rp * (1.12 + 0.1 * pulse),
-                2.0 + 3.0 * pulse,
-                bold::GOLD,
-                k_in,
-            );
-        }
-        // the enemy shakes while it is out on the floor
-        if let Some(o) = drawn.iter().find(|d| d.k == 1 - k) {
-            let q = f.fs[1 - k].p;
-            if dmath::hypot(q[0] - pos[0], q[1] - pos[1]) > r0 {
-                for i in 0..3 {
-                    let y = o.s.1 + o.rp * (0.9 + 0.3 * f64::from(i));
-                    let wob = 3.0 * dmath::sin(f.t * 40.0 + f64::from(i));
-                    let zig: Vec<(f64, f64)> = (0..=6)
-                        .map(|j| {
-                            let x = o.s.0 - o.rp + o.rp * 2.0 * f64::from(j) / 6.0 + wob;
-                            (x, y + if j % 2 == 0 { -3.0 } else { 3.0 })
-                        })
-                        .collect();
-                    px::ink_polyline(img, &zig, 2.0, bold::GOLD, 0.9 * k_in);
-                }
-            }
-        }
-    }
-
     // ---- WORLD RECORD, the tape measure
 
     /// A footfall of the record breaker on the floor.
