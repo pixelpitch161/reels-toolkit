@@ -557,6 +557,9 @@ impl TitleCard {
             if !word.panel.is_on(side) {
                 continue;
             }
+            if j == 1 && crate::bold::introlab::hide_vs(&self.grid, t) {
+                continue;
+            }
             let Some((k, a)) = self.word_state(t, j) else {
                 continue;
             };

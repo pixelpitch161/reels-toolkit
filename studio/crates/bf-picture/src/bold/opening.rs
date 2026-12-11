@@ -30,15 +30,15 @@ use crate::ring::PictureCtx;
 use crate::ui::{DrawLog, Kind};
 
 /// The card's dark ink.
-const INK: V3 = [16.0, 10.0, 26.0];
+pub(crate) const INK: V3 = [16.0, 10.0, 26.0];
 /// The card's gold: VS, the record, WHO WINS?.
-const GOLD: V3 = [255.0, 226.0, 120.0];
+pub(crate) const GOLD: V3 = [255.0, 226.0, 120.0];
 /// The bubble's and the sign's paper.
-const CREAM: V3 = [248.0, 244.0, 236.0];
+pub(crate) const CREAM: V3 = [248.0, 244.0, 236.0];
 /// Small grey lettering on a dark plate.
-const PALE: V3 = [200.0, 194.0, 224.0];
+pub(crate) const PALE: V3 = [200.0, 194.0, 224.0];
 /// Plain lettering on a dark plate.
-const WHITE: V3 = [255.0, 250.0, 240.0];
+pub(crate) const WHITE: V3 = [255.0, 250.0, 240.0];
 
 /// A font pixel's advance (the font's own).
 const ADV: i32 = font::ADV;
@@ -47,7 +47,7 @@ const HANDLE_MAX: usize = 31;
 /// The most letters of a comment that are drawn.
 const COMMENT_MAX: usize = 120;
 /// The widest a line above the ring may be.
-const LINE_W: i32 = 304;
+pub(crate) const LINE_W: i32 = 304;
 
 const AT: [&str; 7] = [".###.", "#...#", "#.###", "#.#.#", "#.###", "#....", ".###."];
 const UNDERSCORE: [&str; 7] = [".....", ".....", ".....", ".....", ".....", ".....", "#####"];
@@ -88,7 +88,7 @@ pub fn clean(text: &str, max: usize) -> String {
 }
 
 /// `text` cut to `max` characters, the last two of them dots when something was cut.
-fn cut(text: &str, max: usize) -> String {
+pub(crate) fn cut(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_string();
     }
@@ -138,7 +138,7 @@ pub fn fit(text: &str, avail: i32, scales: &[u32]) -> (String, u32) {
 
 // ---------------------------------------------------------------- drawing
 /// The pixels `x0..x1`, `y0..y1` mixed toward `col`.
-fn rect<S: Surface + ?Sized>(s: &mut S, x0: i32, y0: i32, x1: i32, y1: i32, col: V3, a: f64) {
+pub(crate) fn rect<S: Surface + ?Sized>(s: &mut S, x0: i32, y0: i32, x1: i32, y1: i32, col: V3, a: f64) {
     for y in y0..y1 {
         for x in x0..x1 {
             s.mix(x, y, col, a);
@@ -147,7 +147,7 @@ fn rect<S: Surface + ?Sized>(s: &mut S, x0: i32, y0: i32, x1: i32, y1: i32, col:
 }
 
 /// A mask's set pixels in `col`, its top left at `(x, y)`.
-fn put<S: Surface + ?Sized>(s: &mut S, m: &Img<u8>, x: i32, y: i32, col: V3, a: f64) {
+pub(crate) fn put<S: Surface + ?Sized>(s: &mut S, m: &Img<u8>, x: i32, y: i32, col: V3, a: f64) {
     for my in 0..m.h {
         for (mx, &on) in m.row(my).iter().enumerate() {
             if on != 0 {
@@ -158,12 +158,12 @@ fn put<S: Surface + ?Sized>(s: &mut S, m: &Img<u8>, x: i32, y: i32, col: V3, a: 
 }
 
 /// Text with its top left at `(x, y)`.
-fn text<S: Surface + ?Sized>(s: &mut S, t: &str, scale: u32, x: i32, y: i32, col: V3, a: f64) {
+pub(crate) fn text<S: Surface + ?Sized>(s: &mut S, t: &str, scale: u32, x: i32, y: i32, col: V3, a: f64) {
     put(s, &mask(t, scale), x, y, col, a);
 }
 
 /// Text over a dark outline and a drop shadow, as the captions have them.
-fn outlined<S: Surface + ?Sized>(s: &mut S, t: &str, scale: u32, x: i32, y: i32, col: V3, a: f64) {
+pub(crate) fn outlined<S: Surface + ?Sized>(s: &mut S, t: &str, scale: u32, x: i32, y: i32, col: V3, a: f64) {
     let m = mask(t, scale);
     let o = font::dilate(&m, 1);
     put(s, &o, x - 1, y + 1, INK, a);
@@ -172,14 +172,14 @@ fn outlined<S: Surface + ?Sized>(s: &mut S, t: &str, scale: u32, x: i32, y: i32,
 }
 
 /// A plate: a soft shadow, a dark outline, the fill.
-fn plate<S: Surface + ?Sized>(s: &mut S, x0: i32, y0: i32, x1: i32, y1: i32, fill: V3, a: f64) {
+pub(crate) fn plate<S: Surface + ?Sized>(s: &mut S, x0: i32, y0: i32, x1: i32, y1: i32, fill: V3, a: f64) {
     rect(s, x0 + 1, y0 + 2, x1 + 2, y1 + 3, INK, 0.45 * a);
     rect(s, x0 - 1, y0 - 1, x1 + 1, y1 + 1, INK, a);
     rect(s, x0, y0, x1, y1, fill, a);
 }
 
 /// A fighter's colour lightened so it reads on a dark plate.
-fn tint(c: V3) -> V3 {
+pub(crate) fn tint(c: V3) -> V3 {
     c.map(|v| (v * 0.8 + 60.0).clamp(0.0, 255.0))
 }
 
@@ -187,16 +187,16 @@ fn tint(c: V3) -> V3 {
 /// The opening's hooks of one fight, ready to draw.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OpeningFx {
-    o: Opening,
+    pub(crate) o: Opening,
     /// The fighters' names as the video writes them.
-    names: [String; 2],
-    col: [V3; 2],
+    pub(crate) names: [String; 2],
+    pub(crate) col: [V3; 2],
     /// The requesters' handles, cleaned; the first one first.
-    handles: Vec<String>,
-    comment: String,
+    pub(crate) handles: Vec<String>,
+    pub(crate) comment: String,
     /// The fighter the first requester backs.
-    pick: Option<usize>,
-    teams: Option<[String; 2]>,
+    pub(crate) pick: Option<usize>,
+    pub(crate) teams: Option<[String; 2]>,
 }
 
 impl OpeningFx {
@@ -389,7 +389,7 @@ impl OpeningFx {
     }
 
     /// Fighter `k`'s record as the block writes it.
-    fn record(&self, k: usize) -> Option<String> {
+    pub(crate) fn record(&self, k: usize) -> Option<String> {
         let [w, l] = self.o.records?[k];
         Some(if w + l == 0 {
             "NEW".to_string()
@@ -401,9 +401,9 @@ impl OpeningFx {
 
 // ---------------------------------------------------------------- the card
 /// How wide a fighter's block is.
-const BLOCK_W: i32 = 160;
-const HEAD_H: i32 = 22;
-const ROW_H: i32 = 24;
+pub(crate) const BLOCK_W: i32 = 160;
+pub(crate) const HEAD_H: i32 = 22;
+pub(crate) const ROW_H: i32 = 24;
 
 /// Where fighter `k`'s block has its top left once it has slid in: the left fighter's in the card's upper right
 /// (under its name, whose lowest pixel row is `name_a_bottom`), the right fighter's in the lower left.
@@ -420,6 +420,9 @@ pub fn block_at(k: usize, name_a_bottom: i32) -> (i32, i32) {
 /// times are the left name, VS on beat 3, the right name a tenth after the left). Nothing without `together`.
 pub(crate) fn card_extras(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64, seed: u64, name_a_bottom: i32) {
     if !fx.together() {
+        return;
+    }
+    if crate::bold::introlab::card_blocks(out, fx, g, t, seed, name_a_bottom) {
         return;
     }
     for k in 0..2 {
@@ -480,6 +483,9 @@ pub(crate) fn card_bubble(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64) {
     let Some(handle) = fx.handle() else {
         return;
     };
+    if crate::bold::introlab::card_bubble(out, fx, g, t) {
+        return;
+    }
     let t_in = g.title[0] + 0.14;
     let c = (180, 300);
     if t < t_in {
@@ -562,11 +568,11 @@ pub(crate) fn card_bubble(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64) {
 }
 
 /// The widest a line of the requester's bubble may be.
-const BUBBLE_W: i32 = 252;
+pub(crate) const BUBBLE_W: i32 = 252;
 
 /// `text` broken at its spaces into lines at most `avail` pixels wide at `scale` (a word too long for a line is
 /// broken inside it). `None` when `text` is empty.
-fn wrap(text: &str, avail: i32, scale: u32) -> Option<Vec<String>> {
+pub(crate) fn wrap(text: &str, avail: i32, scale: u32) -> Option<Vec<String>> {
     let per = ((avail / scale as i32 + 1) / ADV).max(1) as usize;
     let mut lines: Vec<String> = Vec::new();
     let mut line = String::new();
@@ -742,7 +748,9 @@ impl PictureCtx {
         if card_closed {
             return;
         }
-        self.opening_header(fx, img, log, t);
+        if !crate::bold::introlab::ring_words(self, fx, img, log, t) {
+            self.opening_header(fx, img, log, t);
+        }
         if let Some((line, won)) = fx.answer(self.win)
             && self.t_ko + 1.7 <= t
             && t < self.t_ko + 3.55

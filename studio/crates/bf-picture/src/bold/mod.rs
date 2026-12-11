@@ -19,6 +19,7 @@
 pub mod arena_fx;
 pub mod floor;
 pub mod hits;
+pub mod introlab;
 pub mod opening;
 pub mod px;
 pub mod rework;

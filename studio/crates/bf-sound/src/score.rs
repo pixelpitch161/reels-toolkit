@@ -89,7 +89,13 @@ pub fn score(ctx: &MusicCtx, bed: &dyn Bed, sounds: [&dyn Sound; 2]) -> Result<M
         WHOOSH_RISE,
         WHOOSH_SEED,
     );
-    place(&mut mix, doors_open, grid.t_doors.0 - 0.05, 0.14);
+    // THROWAWAY (intro card brainstorm, IT1): the card breaks a bar later
+    let lab_shift = if std::env::var("BF_INTROLAB").is_ok_and(|v| v.split(',').any(|c| c.trim().eq_ignore_ascii_case("IT1"))) {
+        bar
+    } else {
+        0.0
+    };
+    place(&mut mix, doors_open, grid.t_doors.0 - 0.05 + lab_shift, 0.14);
 
     // ---- bar 1: the count-in on the second chord, FIGHT! (music.py 318-323)
     bed.count_in(ctx, &mut mix)?;
