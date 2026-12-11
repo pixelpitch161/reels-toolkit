@@ -35,6 +35,55 @@ fn pixels() -> &'static (Vec<f64>, Vec<f64>) {
     })
 }
 
+/// The floor the fighters' effects were made on, at ring-frame `(sx, sz)`: the original arena's canvas, apron and
+/// edge without its faint marks. In an arena the effects' light is reflected as this floor reflected it.
+pub(super) fn fx_albedo(sx: f64, sz: f64) -> V3 {
+    let m = sx.abs().max(sz.abs());
+    if m > AP - 0.08 {
+        [224.0, 214.0, 236.0]
+    } else if m > scene::A {
+        scene::CANVAS_RIM
+    } else {
+        scene::CANVAS
+    }
+}
+
+/// One canvas pixel in a venue, for a look that paints a colour onto the floor by scaling its light
+/// (`light *= colour / CANVAS_RIM`, which only shows `colour` on the original canvas): [`PictureCtx::floor_paint`].
+#[derive(Clone, Copy, Debug)]
+pub struct FloorPaint {
+    /// The venue's albedo here.
+    alb: V3,
+    /// What the canvas pass scales added light by here ([`fx_gain`]).
+    k: V3,
+}
+
+impl FloorPaint {
+    /// The light factor that shows `colour` (an albedo, 0-255) at this pixel, whatever the venue's floor.
+    pub fn mul(&self, colour: V3) -> V3 {
+        std::array::from_fn(|ch| {
+            if colour[ch] >= self.alb[ch] {
+                (colour[ch] - self.alb[ch] + self.k[ch]) / self.k[ch]
+            } else {
+                colour[ch] / self.alb[ch].max(1.0)
+            }
+        })
+    }
+}
+
+/// What a venue's canvas scales the effects' added light by, where its albedo is `alb` and the original canvas's
+/// (with the looks' own albedo) `fx`: in each channel the brighter of the two, so the effects' light shows at least
+/// as it did on the original canvas, in its own colour, on any floor (a violet light on green turf stays violet).
+pub(super) fn fx_gain(alb: V3, fx: V3) -> V3 {
+    std::array::from_fn(|ch| alb[ch].max(fx[ch]))
+}
+
+/// How much brighter (luma) `col` is than `base`.
+fn luma_up(col: V3, base: V3) -> f32 {
+    let d = 0.299 * (col[0] - base[0]) + 0.587 * (col[1] - base[1]) + 0.114 * (col[2] - base[2]);
+    d.max(0.0) as f32
+}
+
 /// `CANVAS_GRID = MaskGrid((-5.4, 5.4, -5.4, 5.4, 0.03))`.
 pub(super) fn canvas_grid() -> MaskGrid {
     MaskGrid::new([-5.4, 5.4, -5.4, 5.4, 0.03])
@@ -63,6 +112,34 @@ pub(super) fn circle_angles(n: usize) -> Vec<f64> {
 }
 
 impl PictureCtx {
+    /// The arena's own canvas colour around ring-frame `(sx, sz)` (the mean of nine samples `r` apart), for an
+    /// effect that shows a piece of the floor (a slab, a hole's wall, a sheet laid on it). `None` in the original
+    /// arena, where the effect keeps its own colour (`scene::CANVAS` and the like), so its frames stay the same.
+    /// Never assume the violet canvas in a venue: every arena has its own floor.
+    pub fn venue_floor(&self, sx: f64, sz: f64, r: f64, t: f64) -> Option<V3> {
+        let v = self.venue.as_ref()?;
+        let mut c = [0.0; 3];
+        for i in -1..=1 {
+            for j in -1..=1 {
+                let a = v.canvas(sx + r * i as f64, sz + r * j as f64, t);
+                (0..3).for_each(|ch| c[ch] += a[ch] / 9.0);
+            }
+        }
+        Some(c)
+    }
+
+    /// In a venue, how to paint a colour onto the canvas at ring-frame `(sx, sz)` by scaling its light: see
+    /// [`FloorPaint::mul`]. `None` in the original arena, where `colour / CANVAS_RIM` (or `/ CANVAS`) is right.
+    pub fn floor_paint(&self, sx: f64, sz: f64, t: f64) -> Option<FloorPaint> {
+        let v = self.venue.as_ref()?;
+        let alb = v.canvas(sx, sz, t);
+        let fx = fx_albedo(sx, sz);
+        Some(FloorPaint {
+            alb,
+            k: fx_gain(alb, fx),
+        })
+    }
+
     /// The arena floor, per pixel: the spill under the ring and the corner lights, dithered in steps of 6. Fills
     /// the `float32` picture and the depth buffer (`arr[:] = ...`, `depth[:] = dd`).
     pub(super) fn floor(&self, cam: &Cam, l: &Lights, arr: &mut Img<f32>, depth: &mut Img<f32>, t: f64) {
@@ -221,6 +298,7 @@ impl PictureCtx {
         axis: V3,
         arr: &mut Img<f32>,
         depth: &mut Img<f32>,
+        fx: Option<&mut super::floor_fx::FloorFx<'_>>,
     ) {
         let (cam, l, t, spot) = (f.cam, f.l, f.t, f.spot);
         let (px, py_) = pixels();
@@ -257,67 +335,125 @@ impl PictureCtx {
             Some(v) => (0..n).map(|j| v.canvas(sxp[j], szp[j], t)).collect(),
             None => (0..n).map(|j| canvas_albedo(sxp[j], szp[j])).collect(),
         };
+        // (an arena) the floor the effects were made on, for their light: see `venue_fx` below
+        let mut alb_fx: Option<Vec<V3>> = fx.as_ref().map(|_| (0..n).map(|j| fx_albedo(sxp[j], szp[j])).collect());
         // the looks' albedo (opt-in `canvas_albedo`)
-        for look in &self.looks {
-            look.canvas_albedo(self, &mut alb, &c);
+        for (k, look) in self.looks.iter().enumerate() {
+            if !self.fx_muted[k] {
+                look.canvas_albedo(self, &mut alb, &c);
+                if let Some(a) = alb_fx.as_mut() {
+                    look.canvas_albedo(self, a, &c);
+                }
+            }
         }
         let dither: Vec<f64> = (0..n).map(|j| bayer(xs[j], ys[j])).collect();
         // fading marks
         self.fx.mk.apply(&mut alb, &sxp, &szp, self.fx_clock(t), Some(&dither));
+        if let Some(a) = alb_fx.as_mut() {
+            self.fx.mk.apply(a, &sxp, &szp, self.fx_clock(t), Some(&dither));
+        }
         let sh = self.canvas_grid.sample(&self.canvas_shadows(f, spot), &xp, &zp);
         let (cos0, cos1) = scene::spot_cos();
-        let amb = l.amb.map(|c| c * 0.75);
-        let mut ic: Vec<V3> = Vec::with_capacity(n);
-        for j in 0..n {
-            // v = [Xp - spot[0], -spot[1], Zp - spot[2]]
-            let v = [xp[j] - spot[0], -spot[1] * 1.0, zp[j] - spot[2]];
-            let dist = v3::norm(v);
-            let cosang = v3::dot(v, axis) / dist;
-            let cone = np::clip((cosang - cos0) / (cos1 - cos0), 0.0, 1.0);
-            let lam = spot[1] / dist;
-            // (1 - 0.85 * sh): sh is float32, and so is this
-            let open = f64::from(1.0f32 - 0.85f32 * sh[j]);
-            let k = open * cone * lam * 0.86;
-            let mut light = [amb[0] + k * 1.0, amb[1] + k * 0.98, amb[2] + k * 0.95];
-            for (lp, lc, r_) in &l.points {
-                let dl = ((lp[0] - xp[j]) * (lp[0] - xp[j]) + lp[1] * lp[1] + (lp[2] - zp[j]) * (lp[2] - zp[j])).sqrt();
-                let q = dl / r_;
-                let w = lp[1] / dl / (1.0 + q * q);
-                for c in 0..3 {
-                    light[c] += w * lc[c] * 0.8;
+        let light_of = |l: &Lights| -> Vec<V3> {
+            let amb = l.amb.map(|c| c * 0.75);
+            let mut ic: Vec<V3> = Vec::with_capacity(n);
+            for j in 0..n {
+                // v = [Xp - spot[0], -spot[1], Zp - spot[2]]
+                let v = [xp[j] - spot[0], -spot[1] * 1.0, zp[j] - spot[2]];
+                let dist = v3::norm(v);
+                let cosang = v3::dot(v, axis) / dist;
+                let cone = np::clip((cosang - cos0) / (cos1 - cos0), 0.0, 1.0);
+                let lam = spot[1] / dist;
+                // (1 - 0.85 * sh): sh is float32, and so is this
+                let open = f64::from(1.0f32 - 0.85f32 * sh[j]);
+                let k = open * cone * lam * 0.86;
+                let mut light = [amb[0] + k * 1.0, amb[1] + k * 0.98, amb[2] + k * 0.95];
+                for (lp, lc, r_) in &l.points {
+                    let dl =
+                        ((lp[0] - xp[j]) * (lp[0] - xp[j]) + lp[1] * lp[1] + (lp[2] - zp[j]) * (lp[2] - zp[j])).sqrt();
+                    let q = dl / r_;
+                    let w = lp[1] / dl / (1.0 + q * q);
+                    for c in 0..3 {
+                        light[c] += w * lc[c] * 0.8;
+                    }
                 }
+                ic.push(light);
             }
-            ic.push(light);
-        }
+            ic
+        };
+        let mut ic = light_of(l);
+        // (an arena) the light without the fighters' effects: the arena's own lights only
+        let ic_base: Option<Vec<V3>> = fx.as_ref().map(|x| light_of(x.base));
         // decals: each fighter's canvas light, the rings (in the run's order), then after-decals (darkening)
-        for look in &self.looks {
-            look.canvas_first(self, &mut ic, &c);
+        let on = |k: usize| !self.fx_muted[k];
+        for (k, look) in self.looks.iter().enumerate() {
+            if on(k) {
+                look.canvas_first(self, &mut ic, &c);
+            }
         }
-        for look in &self.looks {
-            look.canvas(self, &mut ic, &c);
+        for (k, look) in self.looks.iter().enumerate() {
+            if on(k) {
+                look.canvas(self, &mut ic, &c);
+            }
         }
         if f.in_fight {
             for w in self.run.waves(f.i) {
-                self.looks[w.owner].canvas_wave(self, &mut ic, &c, w);
+                if on(w.owner) {
+                    self.looks[w.owner].canvas_wave(self, &mut ic, &c, w);
+                }
             }
         }
-        for look in &self.looks {
-            look.canvas_after(self, &mut ic, &c);
+        for (k, look) in self.looks.iter().enumerate() {
+            if on(k) {
+                look.canvas_after(self, &mut ic, &c);
+            }
         }
         // col = alb * Ic, then the looks' paint over the lit canvas (opt-in `canvas_paint`)
         let mut col: Vec<V3> = (0..n)
             .map(|j| std::array::from_fn(|ch| alb[j][ch] * ic[j][ch]))
             .collect();
+        // (an arena) the canvas without the effects, to measure what they add
+        let mut col_base: Option<Vec<V3>> = None;
+        if let (Some(base), Some(a_fx)) = (&ic_base, &alb_fx) {
+            // `venue_fx`: the effects' light falls on the floor at least as brightly as it fell on the original
+            // canvas they were made on ([`fx_gain`]): on a dark floor (the Neon Grid's) it would vanish. What darkens (a shadow, a scorch) darkens the arena's own floor by the same
+            // share.
+            let mut cb = Vec::with_capacity(n);
+            for j in 0..n {
+                cb.push(std::array::from_fn(|ch| alb[j][ch] * base[j][ch]));
+                let gain = fx_gain(alb[j], a_fx[j]);
+                for ch in 0..3 {
+                    let d = ic[j][ch] - base[j][ch];
+                    let k = if d > 0.0 { gain[ch] } else { alb[j][ch] };
+                    col[j][ch] = alb[j][ch] * base[j][ch] + k * d;
+                }
+            }
+            col_base = Some(cb);
+        }
         if self.venue.is_some() {
             for j in 0..n {
                 let e = self.venue_canvas_add(sxp[j], szp[j], t, alb[j], fs);
                 for ch in 0..3 {
                     col[j][ch] += e[ch];
                 }
+                if let Some(cb) = col_base.as_mut() {
+                    for ch in 0..3 {
+                        cb[j][ch] += e[ch];
+                    }
+                }
             }
         }
-        for look in &self.looks {
-            look.canvas_paint(self, &mut col, &ic, &c);
+        for (k, look) in self.looks.iter().enumerate() {
+            if on(k) {
+                look.canvas_paint(self, &mut col, &ic, &c);
+            }
+        }
+        if let (Some(x), Some(cb)) = (fx, &col_base) {
+            for j in 0..n {
+                let i = ys[j] * W + xs[j];
+                x.floor[i] = true;
+                x.light[i] += luma_up(col[j], cb[j]);
+            }
         }
         for j in 0..n {
             let at = arr.at(xs[j], ys[j]);

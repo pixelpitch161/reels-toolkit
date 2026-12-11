@@ -183,11 +183,15 @@ impl PictureCtx {
         if self.show.grid.t_fight <= t && t < self.t_hs {
             let i = self.sim_i(py_min(t, self.t_ko));
             for w in self.run.waves(i) {
-                self.looks[w.owner].shimmer(self, img, cam, t, w);
+                if !self.fx_muted[w.owner] {
+                    self.looks[w.owner].shimmer(self, img, cam, t, w);
+                }
             }
         }
-        for l in &self.looks {
-            l.shimmer_after(self, img, cam, t);
+        for (k, l) in self.looks.iter().enumerate() {
+            if !self.fx_muted[k] {
+                l.shimmer_after(self, img, cam, t);
+            }
         }
     }
 }

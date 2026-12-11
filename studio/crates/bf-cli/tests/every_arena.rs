@@ -1,0 +1,132 @@
+//! Every arena (the owner's rule, 2026-12-10): every fighter's effects must read in every arena, the original, the
+//! twelve venues, the Main Event's moods and any arena added later (`bf_content::arena_check::arenas`). These tests
+//! hold known moments to the every-arena check ([`bf_content::arena_check`]), each a moment an arena once broke:
+//!
+//! - PICCOLO's GLASS SHATTER: the floor turns to glass and its cracks light up gold. The glass never showed on the
+//!   new arenas' floors and the cracks' light washed out on the bright ones.
+//! - PIANO's key hits: canvas decals made on the violet canvas, lost on the dark floors (Neon Grid, Rock Festival).
+//!
+//! Run with `cargo test --release -p bf-cli --test every_arena` (a debug build draws slowly). The whole roster is
+//! checked by `ballfight arenas <fight file> --roster` (docs/studio/HANDOFF.md, "Every arena"). A new arena joins
+//! these tests by itself, through `arenas()`.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use bf_content::arena_check::{self, Share};
+use bf_core::event::Value;
+use bf_core::fightfile::{EFFECTS, FightFile};
+use bf_core::recording::Recording;
+
+/// The fight file the fights are made from.
+fn template() -> FightFile {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fights/trumpet_vs_clarinet.toml");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    FightFile::parse(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// `a` against `b` in the bold look, their newest forms, in the original arena; `lab` stages `a`'s specials.
+fn fight_file(a: &str, b: &str, lab: &[&str]) -> FightFile {
+    use bf_sim::brain::starter::latest_form;
+    let mut ff = template();
+    ff.fighters = vec![a.to_string(), b.to_string()];
+    ff.picture.effects = EFFECTS[1].to_string();
+    ff.picture.designs = [a, b].map(bf_content::latest_design);
+    ff.picture.venue = "original".to_string();
+    ff.picture.venue_mood = "purple".to_string();
+    ff.handicap = vec![1.0, 1.0];
+    ff.dmg_scale = 0.45;
+    let m = &mut ff.music;
+    m.lines.clear();
+    m.solos.clear();
+    m.title_hits.clear();
+    m.mix.clear();
+    m.roles.clear();
+    m.roles.insert(a.to_string(), "melody".to_string());
+    m.roles.insert(b.to_string(), "line".to_string());
+    ff.pair_rules = bf_content::pair_rules(a, b);
+    let forms = [latest_form(a), latest_form(b)];
+    ff.pair_rules.insert("rework".to_string(), Value::Int(1));
+    ff.pair_rules.insert(
+        "forms".to_string(),
+        Value::List(forms.iter().map(|f| Value::Int(*f)).collect()),
+    );
+    if !lab.is_empty() {
+        let lab = lab.iter().map(|s| Value::Str((*s).to_string())).collect();
+        ff.pair_rules.insert("lab".to_string(), Value::List(lab));
+    }
+    ff
+}
+
+/// The first seed from 1 whose fight has a K.O.
+fn fought(ff: &FightFile) -> Recording {
+    for seed in 1..=12 {
+        let setup = bf_sim::setup_from(ff, bf_content::roster(), seed).expect("setup");
+        let rec = bf_sim::run(&setup, true).expect("fight");
+        if rec.t_ko.is_some() && rec.winner.is_some() {
+            return rec;
+        }
+    }
+    panic!("{}: no K.O. in 12 seeds", ff.fighters.join(" v "));
+}
+
+/// The first time fighter `k` has an event of `kind` (whose text field 1 is `name`, if given).
+fn first(rec: &Recording, k: usize, kind: &str, name: Option<&str>) -> f64 {
+    rec.events
+        .iter()
+        .find(|e| {
+            e.who() == Some(k)
+                && e.kind == kind
+                && name.is_none_or(|n| e.fields.get(1).is_some_and(|v| matches!(v, Value::Str(s) if s == n)))
+        })
+        .unwrap_or_else(|| panic!("no {kind} {name:?} for fighter {k}"))
+        .t
+}
+
+/// Draws fighter `k`'s effects at `times` in every arena and fails on every arena where they do not read.
+fn check(ff: &FightFile, rec: Recording, k: usize, times: &[f64]) {
+    let frames: Vec<usize> = times.iter().map(|t| (t * 30.0).round() as usize).collect();
+    let workers = std::thread::available_parallelism().map_or(2, |n| n.get());
+    let drawn = arena_check::draw_all(&Arc::new(rec), ff, k, &frames, workers).expect("drawn");
+    let mut bad: Vec<String> = Vec::new();
+    for (f, row) in frames.iter().zip(arena_check::shares(&drawn)) {
+        let s0: &Share = &row[0];
+        assert!(
+            s0.seen >= arena_check::MIN_SEEN,
+            "frame {f}: the effects barely show in the original ({} px)",
+            s0.seen
+        );
+        for s in row.iter().filter(|s| s.fails()) {
+            bad.push(format!(
+                "frame {f} {}: {:.0}% of the pixels, {:.0}% of the strength",
+                arena_check::arena_name(s.arena),
+                s.share() * 100.0,
+                s.strength_share() * 100.0
+            ));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "{}: the effects do not read in\n{}",
+        ff.fighters[k],
+        bad.join("\n")
+    );
+}
+
+#[test]
+fn glass_shatter_reads_in_every_arena() {
+    let ff = fight_file("PICCOLO", "TRUMPET", &["@low:12"]);
+    let rec = fought(&ff);
+    let glass = first(&rec, 0, "pgf_glass", None);
+    let brk = first(&rec, 0, "pgf_break", None);
+    // the floor turning to glass under the blows; its cracks lit gold just before it breaks; the shards
+    check(&ff, rec, 0, &[glass + 0.3, brk - 0.15, brk + 0.1]);
+}
+
+#[test]
+fn piano_keys_read_in_every_arena() {
+    let ff = fight_file("PIANO", "TRUMPET", &[]);
+    let rec = fought(&ff);
+    let t = first(&rec, 0, "hit", None);
+    check(&ff, rec, 0, &[t + 0.15, t + 0.6]);
+}

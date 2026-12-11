@@ -1,4 +1,4 @@
-# BALLFIGHT Studio: handoff brief (updated Dec 9)
+# BALLFIGHT Studio: handoff brief (updated Dec 10)
 
 ## Status (Dec 2, version 1.10.0): the packaged Studio, 45 fighters, 62 themes, the music system, the bold effects, the sound upgrade (Voice Engine 2)
 
@@ -616,6 +616,38 @@ names an arena. The Main Event never shows the app's name: its LED boards scroll
 Match-up strip grew a row, so the matchup snapshots (`matchup_*`, `real_matchup_1440x900`) need updating at the
 next run of the app's screen tests on the PC.
 
+## Every arena: the rule for every addition (Dec 10)
+
+**Every new fighter, attack, special, effect and arena must work in every arena: the original, the twelve venues,
+the Main Event's moods and any arena added later** (the owner's rule, Dec 10, after GLASS SHATTER's glass floor
+was lost in the new arenas). Before a branch with any of those merges:
+
+1. Run the every-arena check from `studio/`: `ballfight arenas <fight file> --fighter K` (K = 0 or 1, the fighter
+   with the new work; `--at 9.6,10.1 --only-at` for chosen moments) or `ballfight arenas <any fight file> --roster
+   --only <NAME>` (the fighter against the TRUMPET, its latest form, every ability staged). It draws each moment
+   in every arena with and without the fighter's own effects (`Picture::mute_effects`) and fails an arena where
+   the effects lose more than half their pixels or half their strength (how far the pixels move, colour
+   included) against the original, and marks one under 70% as weaker. The sheets (`<out>/*_FAIL.png` and
+   `*_WEAK.png`, or every moment with `--all-sheets`) show each arena side by side: look at them too.
+2. Fix what fails, then run `cargo test --release -p bf-cli --test every_arena` (known moments held in every
+   arena). A new arena must pass `ballfight arenas <file> --roster` for the whole roster.
+
+How to write effects that pass (code: `bf-picture/src/ring/{canvas,floor_fx,frame}.rs`, `bf-content/src/arena_check.rs`):
+
+- **Never assume the violet canvas.** Each arena has its own floor (`Venue::canvas`), from near-black (Neon Grid,
+  Rock Festival) to near-white (Ice Rink, Colosseum, Classic Boxing). A piece of floor that an effect draws (a
+  slab, a hole's wall) takes `PictureCtx::venue_floor`; a colour painted onto the canvas by scaling its light
+  (`light *= colour / CANVAS_RIM`) takes `PictureCtx::floor_paint` in a venue (PIANO's roll does both). An effect
+  that changes the floor itself changes the albedo (`Look::canvas_albedo`, venue only: PICCOLO's glass floor).
+- **Canvas light reads on any floor.** In a venue the canvas pass reflects the looks' added canvas light (decals,
+  rings, glows) at least as brightly as the original canvas did, in their own colour (`canvas::fx_gain`), so
+  a decal made on the violet canvas still shows on a dark floor; `floor_fx` then dims a bright floor a little round
+  strong effect light, so it does not wash out. Both run only in a venue: the original arena's frames stay
+  byte-identical (check with `ballfight frame` against the last release binary).
+- **The crowd and its hooks belong to every arena.** `venue_draw.rs` draws its own crowd: anything the original
+  crowd does for a look (`crowd_laugh`, flashbulbs on `flash_t`, signs) must be done there too.
+- The Main Event's boards and every other drawn name use `names::drawn` (FRENCH HORN, not HORN).
+
 ## The colour designs (Dec 9)
 
 Thirteen fighters have a colour design the owner picked one instrument at a time: Tuba T3 Indigo lacquer, Violin
@@ -770,7 +802,9 @@ new fighter's fights need not match anything bit for bit. A theme is added the s
    of its fits. Look at a few frames (the card, mid-fight with an ability, the K.O.; `ballfight frame <fight file>
    --frame N --out <file.png>`) next to the old episode's look; the render's own checks pass, or the report says
    which one fails and why that is acceptable.
-5. `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check --workspace --all-targets`
+5. **Every arena:** `ballfight arenas <fight file> --roster --only <NAME>` passes (section "Every arena", above),
+   for a new fighter and for every new attack or effect of an old one.
+6. `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check --workspace --all-targets`
    and the tests above (not the whole suite: CI runs that), on this PC (from the cloud: `PC-Tests:` lines, above),
    then the release steps above.
 

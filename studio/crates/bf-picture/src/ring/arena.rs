@@ -112,7 +112,10 @@ impl PictureCtx {
         let balls: [Option<[f64; 2]>; 2] = std::array::from_fn(|k| (afx.on && fs[k].vis).then_some(fs[k].p));
         // (opt-in crowd_laugh) lk = max over the looks that laugh, from 0
         let mut lk = 0.0;
-        for look in &self.looks {
+        for (k, look) in self.looks.iter().enumerate() {
+            if self.fx_muted[k] {
+                continue;
+            }
             if let Some(v) = look.crowd_laugh(self, t) {
                 lk = py_max(lk, v);
             }
