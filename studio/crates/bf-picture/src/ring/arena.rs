@@ -284,7 +284,7 @@ impl PictureCtx {
                     }
                     // (the opening's hooks) a requester's sign, held over their head through the fight
                     if duck <= 0.3
-                        && g.t_fight + 0.15 <= t
+                        && self.sign_from() <= t
                         && t < g.t_glide
                         && let Some((_, name)) = self.signs.iter().find(|(seat, _)| *seat == j)
                     {
