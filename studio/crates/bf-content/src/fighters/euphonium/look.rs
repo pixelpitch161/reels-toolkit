@@ -333,6 +333,8 @@ pub struct EuphoniumLook {
     dup: Option<Box<dyn Look>>,
     /// The enemy's view roll (`P.CFG[e]['view'][2]`): the amber stranger's.
     enemy_roll: f64,
+    /// The colour design it wears (0 = the plain brass model; 1 = E18 Mortar, black with a glowing bell).
+    design: u32,
     /// `self.cfg['view']`: its own view's yaw centre and swing (for `extra_sprites`).
     view: (f64, f64),
     /// `self.cfg['view']` as `cfg_summary` names it.
@@ -541,13 +543,27 @@ impl Look for EuphoniumLook {
         if self.form2 { 0.98 } else { 0.80 }
     }
 
-    /// The second form's euphonium in the bold look: bright polished brass, not a dim statuette (EC2).
+    /// The colour design it wears: the picture paints the model, so only `ball_lit` needs to know.
+    fn wear(&mut self, design: u32, _painted: Option<&bf_picture::sprite::Mesh>) {
+        self.design = design;
+    }
+
+    /// The second form's euphonium in the bold look: bright polished brass, not a dim statuette (EC2). A colour
+    /// design keeps its own colours: its lights are lifted and its darks kept, with no warm push toward brass.
     fn ball_lit<'a>(&'a self, p: &'a PictureCtx, kk: usize, st: &BallState, _t: f64) -> Option<Tint<'a>> {
         if !(p.bold && self.form2 && kk == self.k) || st.extra.get("crisis").copied().unwrap_or(0.0) > 0.5 {
             return None;
         }
-        // less of it while the ball glows (the winner's solo), or the brass washes out
+        // less of it while the ball glows (the winner's solo), or the colours wash out
         let k = (1.0 - st.glow).clamp(0.0, 1.0) as f32;
+        if self.design != 0 {
+            return Some(Box::new(move |lit: &mut Img<f32>| {
+                for v in &mut lit.data {
+                    // a contrast lift about the dark end: black stays black, the glow brightens
+                    *v *= 1.0 + 0.18 * k;
+                }
+            }));
+        }
         Some(Box::new(move |lit: &mut Img<f32>| {
             for px in lit.data.as_chunks_mut::<3>().0 {
                 // a warm lift: brighter, the shadows kept dark enough to read the tubing
