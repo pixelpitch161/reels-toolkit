@@ -20,7 +20,7 @@ use bf_core::fightfile::Opening;
 use bf_core::grid::Grid;
 use bf_core::py::py_min;
 
-use super::px::{self, Surface};
+use super::px::Surface;
 use super::{deep, ease_out};
 use crate::camera::V3;
 use crate::config::SAFE;
@@ -29,16 +29,18 @@ use crate::img::{Img, Rgb8, RgbF};
 use crate::ring::PictureCtx;
 use crate::ui::{DrawLog, Kind};
 
+pub(crate) mod look;
+
 /// The card's dark ink.
-pub(crate) const INK: V3 = [16.0, 10.0, 26.0];
+const INK: V3 = [16.0, 10.0, 26.0];
 /// The card's gold: VS, the record, WHO WINS?.
-pub(crate) const GOLD: V3 = [255.0, 226.0, 120.0];
+const GOLD: V3 = [255.0, 226.0, 120.0];
 /// The bubble's and the sign's paper.
-pub(crate) const CREAM: V3 = [248.0, 244.0, 236.0];
+const CREAM: V3 = [248.0, 244.0, 236.0];
 /// Small grey lettering on a dark plate.
-pub(crate) const PALE: V3 = [200.0, 194.0, 224.0];
+const PALE: V3 = [200.0, 194.0, 224.0];
 /// Plain lettering on a dark plate.
-pub(crate) const WHITE: V3 = [255.0, 250.0, 240.0];
+const WHITE: V3 = [255.0, 250.0, 240.0];
 
 /// A font pixel's advance (the font's own).
 const ADV: i32 = font::ADV;
@@ -47,7 +49,7 @@ const HANDLE_MAX: usize = 31;
 /// The most letters of a comment that are drawn.
 const COMMENT_MAX: usize = 120;
 /// The widest a line above the ring may be.
-pub(crate) const LINE_W: i32 = 304;
+const LINE_W: i32 = 304;
 
 const AT: [&str; 7] = [".###.", "#...#", "#.###", "#.#.#", "#.###", "#....", ".###."];
 const UNDERSCORE: [&str; 7] = [".....", ".....", ".....", ".....", ".....", ".....", "#####"];
@@ -88,7 +90,7 @@ pub fn clean(text: &str, max: usize) -> String {
 }
 
 /// `text` cut to `max` characters, the last two of them dots when something was cut.
-pub(crate) fn cut(text: &str, max: usize) -> String {
+fn cut(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_string();
     }
@@ -138,7 +140,7 @@ pub fn fit(text: &str, avail: i32, scales: &[u32]) -> (String, u32) {
 
 // ---------------------------------------------------------------- drawing
 /// The pixels `x0..x1`, `y0..y1` mixed toward `col`.
-pub(crate) fn rect<S: Surface + ?Sized>(s: &mut S, x0: i32, y0: i32, x1: i32, y1: i32, col: V3, a: f64) {
+fn rect<S: Surface + ?Sized>(s: &mut S, x0: i32, y0: i32, x1: i32, y1: i32, col: V3, a: f64) {
     for y in y0..y1 {
         for x in x0..x1 {
             s.mix(x, y, col, a);
@@ -147,7 +149,7 @@ pub(crate) fn rect<S: Surface + ?Sized>(s: &mut S, x0: i32, y0: i32, x1: i32, y1
 }
 
 /// A mask's set pixels in `col`, its top left at `(x, y)`.
-pub(crate) fn put<S: Surface + ?Sized>(s: &mut S, m: &Img<u8>, x: i32, y: i32, col: V3, a: f64) {
+fn put<S: Surface + ?Sized>(s: &mut S, m: &Img<u8>, x: i32, y: i32, col: V3, a: f64) {
     for my in 0..m.h {
         for (mx, &on) in m.row(my).iter().enumerate() {
             if on != 0 {
@@ -158,12 +160,12 @@ pub(crate) fn put<S: Surface + ?Sized>(s: &mut S, m: &Img<u8>, x: i32, y: i32, c
 }
 
 /// Text with its top left at `(x, y)`.
-pub(crate) fn text<S: Surface + ?Sized>(s: &mut S, t: &str, scale: u32, x: i32, y: i32, col: V3, a: f64) {
+fn text<S: Surface + ?Sized>(s: &mut S, t: &str, scale: u32, x: i32, y: i32, col: V3, a: f64) {
     put(s, &mask(t, scale), x, y, col, a);
 }
 
 /// Text over a dark outline and a drop shadow, as the captions have them.
-pub(crate) fn outlined<S: Surface + ?Sized>(s: &mut S, t: &str, scale: u32, x: i32, y: i32, col: V3, a: f64) {
+fn outlined<S: Surface + ?Sized>(s: &mut S, t: &str, scale: u32, x: i32, y: i32, col: V3, a: f64) {
     let m = mask(t, scale);
     let o = font::dilate(&m, 1);
     put(s, &o, x - 1, y + 1, INK, a);
@@ -172,14 +174,14 @@ pub(crate) fn outlined<S: Surface + ?Sized>(s: &mut S, t: &str, scale: u32, x: i
 }
 
 /// A plate: a soft shadow, a dark outline, the fill.
-pub(crate) fn plate<S: Surface + ?Sized>(s: &mut S, x0: i32, y0: i32, x1: i32, y1: i32, fill: V3, a: f64) {
+fn plate<S: Surface + ?Sized>(s: &mut S, x0: i32, y0: i32, x1: i32, y1: i32, fill: V3, a: f64) {
     rect(s, x0 + 1, y0 + 2, x1 + 2, y1 + 3, INK, 0.45 * a);
     rect(s, x0 - 1, y0 - 1, x1 + 1, y1 + 1, INK, a);
     rect(s, x0, y0, x1, y1, fill, a);
 }
 
 /// A fighter's colour lightened so it reads on a dark plate.
-pub(crate) fn tint(c: V3) -> V3 {
+fn tint(c: V3) -> V3 {
     c.map(|v| (v * 0.8 + 60.0).clamp(0.0, 255.0))
 }
 
@@ -187,16 +189,16 @@ pub(crate) fn tint(c: V3) -> V3 {
 /// The opening's hooks of one fight, ready to draw.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OpeningFx {
-    pub(crate) o: Opening,
+    o: Opening,
     /// The fighters' names as the video writes them.
-    pub(crate) names: [String; 2],
-    pub(crate) col: [V3; 2],
+    names: [String; 2],
+    col: [V3; 2],
     /// The requesters' handles, cleaned; the first one first.
-    pub(crate) handles: Vec<String>,
-    pub(crate) comment: String,
+    handles: Vec<String>,
+    comment: String,
     /// The fighter the first requester backs.
-    pub(crate) pick: Option<usize>,
-    pub(crate) teams: Option<[String; 2]>,
+    pick: Option<usize>,
+    teams: Option<[String; 2]>,
 }
 
 impl OpeningFx {
@@ -389,7 +391,7 @@ impl OpeningFx {
     }
 
     /// Fighter `k`'s record as the block writes it.
-    pub(crate) fn record(&self, k: usize) -> Option<String> {
+    fn record(&self, k: usize) -> Option<String> {
         let [w, l] = self.o.records?[k];
         Some(if w + l == 0 {
             "NEW".to_string()
@@ -401,9 +403,9 @@ impl OpeningFx {
 
 // ---------------------------------------------------------------- the card
 /// How wide a fighter's block is.
-pub(crate) const BLOCK_W: i32 = 160;
-pub(crate) const HEAD_H: i32 = 22;
-pub(crate) const ROW_H: i32 = 24;
+const BLOCK_W: i32 = 160;
+const HEAD_H: i32 = 22;
+const ROW_H: i32 = 24;
 
 /// Where fighter `k`'s block has its top left once it has slid in: the left fighter's in the card's upper right
 /// (under its name, whose lowest pixel row is `name_a_bottom`), the right fighter's in the lower left.
@@ -420,9 +422,6 @@ pub fn block_at(k: usize, name_a_bottom: i32) -> (i32, i32) {
 /// times are the left name, VS on beat 3, the right name a tenth after the left). Nothing without `together`.
 pub(crate) fn card_extras(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64, seed: u64, name_a_bottom: i32) {
     if !fx.together() {
-        return;
-    }
-    if crate::bold::introlab::card_blocks(out, fx, g, t, seed, name_a_bottom) {
         return;
     }
     for k in 0..2 {
@@ -480,10 +479,7 @@ pub(crate) fn card_bubble(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64) {
     if !fx.together() {
         return;
     }
-    let Some(handle) = fx.handle() else {
-        return;
-    };
-    if crate::bold::introlab::card_bubble(out, fx, g, t) {
+    if fx.handle().is_none() {
         return;
     }
     let t_in = g.title[0] + 0.14;
@@ -502,77 +498,16 @@ pub(crate) fn card_bubble(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64) {
     } else {
         0
     };
-    let pick = fx.pick.map(|p| (format!("MY PICK: {}", fx.names[p]), p));
-    if fx.comment.is_empty() {
-        // no comment: a plate with the credit
-        let (name, s) = fit(handle, 280, &[2, 1]);
-        let pick = fx.pick.map(|p| (format!("PICKS {}", fx.names[p]), p));
-        let inner = width(&name, s)
-            .max(width("REQUESTED BY", 1))
-            .max(pick.as_ref().map_or(0, |(l, _)| width(l, 1)));
-        let (w, h) = (inner + 22, 16 + 7 * s as i32 + if pick.is_some() { 20 } else { 8 });
-        let (x0, y0) = (c.0 - w / 2, c.1 - h / 2 + dy);
-        plate(out, x0, y0, x0 + w, y0 + h, INK, 1.0);
-        rect(out, x0, y0, x0 + 3, y0 + h, GOLD, 1.0);
-        text(out, "REQUESTED BY", 1, x0 + 12, y0 + 6, GOLD, 1.0);
-        text(out, &name, s, x0 + 12, y0 + 17, WHITE, 1.0);
-        if let Some((line, p)) = pick {
-            text(out, &line, 1, x0 + 12, y0 + 21 + 7 * s as i32, tint(fx.col[p]), 1.0);
-        }
-        return;
-    }
-    // the whole comment: big on up to two lines, else small on up to three
-    let (lines, s) = match wrap(&fx.comment, BUBBLE_W, 2) {
-        Some(l) if l.len() <= 2 => (l, 2),
-        _ => (wrap(&fx.comment, BUBBLE_W, 1).unwrap_or_default(), 1),
-    };
-    let mut lines = lines;
-    if lines.len() > 3 {
-        // what does not fit ends in two dots
-        let per = ((BUBBLE_W + 1) / ADV) as usize;
-        lines[2] = cut(&format!("{} {}", lines[2], lines[3]), per);
-        lines.truncate(3);
-    }
-    let (name, sn) = fit(handle, BUBBLE_W, &[2, 1]);
-    let pick = pick.map(|(l, p)| {
-        let (l, sp) = fit(&l, BUBBLE_W, &[2, 1]);
-        (l, sp, p)
-    });
-    let lead = 7 * s as i32 + 3 * s as i32;
-    let inner = lines
-        .iter()
-        .map(|l| width(l, s))
-        .max()
-        .unwrap_or(0)
-        .max(width(&name, sn))
-        .max(pick.as_ref().map_or(0, |(l, sp, _)| width(l, *sp)));
-    let (hn, hw) = (7 * sn as i32, lead * lines.len() as i32 - 3 * s as i32);
-    let hp = pick.as_ref().map_or(0, |(_, sp, _)| 7 * *sp as i32 + 6);
-    let (w, h) = ((inner + 46).max(150), 8 + hn + 6 + hw + hp + 8);
-    let (x0, y0) = (c.0 - w / 2, c.1 - h / 2 + dy);
-    plate(out, x0, y0, x0 + w, y0 + h, CREAM, 1.0);
-    // the face of whoever wrote it
-    let face = (f64::from(x0 + 18), f64::from(y0 + 18));
-    px::disc(out, face, 11.0, INK, 1.0);
-    px::disc(out, face, 10.0, [240.0, 138.0, 90.0], 1.0);
-    rect(out, x0 + 14, y0 + 14, x0 + 16, y0 + 17, INK, 1.0);
-    rect(out, x0 + 20, y0 + 14, x0 + 22, y0 + 17, INK, 1.0);
-    rect(out, x0 + 14, y0 + 21, x0 + 22, y0 + 23, INK, 1.0);
-    text(out, &name, sn, x0 + 36, y0 + 8, [112.0, 92.0, 160.0], 1.0);
-    for (i, line) in lines.iter().enumerate() {
-        text(out, line, s, x0 + 36, y0 + 8 + hn + 6 + lead * i as i32, INK, 1.0);
-    }
-    if let Some((line, sp, p)) = pick {
-        text(out, &line, sp, x0 + 36, y0 + 8 + hn + 6 + hw + 6, deep(fx.col[p]), 1.0);
-    }
+    // (2026-12-11) a chat comment that hops on the beat
+    look::chat_card(out, fx, (c.0, c.1 + dy + look::bounce(g, t)), 1.0);
 }
 
 /// The widest a line of the requester's bubble may be.
-pub(crate) const BUBBLE_W: i32 = 252;
+const BUBBLE_W: i32 = 252;
 
 /// `text` broken at its spaces into lines at most `avail` pixels wide at `scale` (a word too long for a line is
 /// broken inside it). `None` when `text` is empty.
-pub(crate) fn wrap(text: &str, avail: i32, scale: u32) -> Option<Vec<String>> {
+fn wrap(text: &str, avail: i32, scale: u32) -> Option<Vec<String>> {
     let per = ((avail / scale as i32 + 1) / ADV).max(1) as usize;
     let mut lines: Vec<String> = Vec::new();
     let mut line = String::new();
@@ -748,7 +683,9 @@ impl PictureCtx {
         if card_closed {
             return;
         }
-        if !crate::bold::introlab::ring_words(self, fx, img, log, t) {
+        if fx.pinned() {
+            self.pinned_comment(fx, img, log, t);
+        } else {
             self.opening_header(fx, img, log, t);
         }
         if let Some((line, won)) = fx.answer(self.win)
@@ -771,7 +708,30 @@ impl PictureCtx {
         }
     }
 
-    /// WHO WINS?, the two answers and the credit line, from the card's break to FIGHT!.
+    /// How tall WHO WINS?, the two answers and the tallest credit line are together, once all are up; `None` when
+    /// there is nothing to draw.
+    fn header_h(&self, fx: &OpeningFx) -> Option<i32> {
+        let mut h = 0;
+        if fx.o.question {
+            let [left, right] = fx.answers();
+            let s = if width(&format!("{left} OR {right}?"), 2) <= LINE_W {
+                2
+            } else {
+                1
+            };
+            h += 28 + 7 + 7 * s as i32 + 8;
+        }
+        let credit = (0..3)
+            .filter_map(|step| fx.credit(step))
+            .map(|(line, _)| 7 * fit(&line, 300, &[2, 1]).1 as i32 + 8)
+            .max();
+        match credit {
+            Some(c) => Some(h + if h > 0 { 6 } else { 0 } + c),
+            None => (h > 0).then_some(h),
+        }
+    }
+
+    /// WHO WINS?, the two answers and the credit line, from the card's break to FIGHT!, on the broadcast bar.
     fn opening_header(&self, fx: &OpeningFx, img: &mut Rgb8, log: &mut DrawLog, t: f64) {
         let g = &self.show.grid;
         let t0 = g.t_doors.0 + 0.25;
@@ -780,6 +740,9 @@ impl PictureCtx {
         }
         let a = py_min(1.0, (g.t_fight - t) / 0.1);
         let mut y = SAFE.1 + 8;
+        if let Some(h) = self.header_h(fx) {
+            self.header_bar(img, y, y + h, t);
+        }
         if fx.o.question {
             // it lands a size bigger for two frames
             let s = if t < t0 + 2.0 / 30.0 { 5 } else { 4 };

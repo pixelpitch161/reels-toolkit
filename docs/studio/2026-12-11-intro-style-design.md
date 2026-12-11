@@ -1,6 +1,6 @@
 # Intro card style and readability: design (2026-12-11)
 
-Status: waiting for Aedan's approval. Picture only: no change to the fight, its timing or its sound.
+Status: approved by Aedan (2026-12-11 03:56Z, "Approve") and built. Picture only: no change to the fight, its timing or its sound.
 
 ## Why
 
@@ -26,7 +26,7 @@ IH1 replaces IA5's soft band (the page said the two replace each other), so the 
 
 - **IC1, the comment stays up.** The comment no longer shatters with the card. At the break it lifts out of the
   glass and rises to the top of the picture over 0.22 s, stays there through the whole count, and at FIGHT! + 0.2 s
-  flies to the requester's sign in the crowd, shrinking and fading over 0.3 s. It takes the place of WHO WINS?,
+  flies to the requester's sign in the crowd, fading over 0.3 s; the sign goes up in the crowd as it arrives. It takes the place of WHO WINS?,
   the two answers and the credit lines in the count. At 132 bpm the comment is now readable from 0.14 s to 3.8 s
   instead of 0.76 s (about 3.0 s at 164 bpm, 4.8 s at 104 bpm).
 - **IN3, records in the HUD.** Each fighter's record sits in a chip beside its name in the HUD from the break to

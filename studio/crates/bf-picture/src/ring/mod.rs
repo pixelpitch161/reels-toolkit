@@ -680,7 +680,7 @@ impl Picture {
         let card = if p.bold {
             let g = &p.show.grid;
             let fps = f64::from(g.fps);
-            let t = (crate::bold::introlab::land(g) * fps).ceil() / fps;
+            let t = (g.bar * fps).ceil() / fps;
             let cam = p.camera(t);
             let landing = [0, 1].map(|k| {
                 let (at, r) = p.ball_on_screen(&cam, &p.fighter(k, t));

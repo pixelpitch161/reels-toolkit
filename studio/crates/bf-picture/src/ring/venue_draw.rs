@@ -618,7 +618,7 @@ impl PictureCtx {
         let mut flashes: Vec<(f64, f64)> = Vec::new();
         // (the opening's hooks) the requesters' signs, drawn once the whole crowd is down
         let mut signs: Vec<HeldSign<'_>> = Vec::new();
-        let sign_on = crate::bold::introlab::sign_from(self) <= t && t < g.t_glide;
+        let sign_on = self.sign_from() <= t && t < g.t_glide;
         for (_, item) in &items {
             match *item {
                 Item::Stand(j, c) => {

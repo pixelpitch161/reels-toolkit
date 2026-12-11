@@ -171,11 +171,10 @@ pub fn door_offset(g: &Grid, t: f64) -> f64 {
     if t >= g.dur - g.t_close {
         return OPEN_PX * unit(back(g, t));
     }
-    let brk = crate::bold::introlab::brk(g);
-    if t < brk {
+    if t < g.t_doors.0 {
         return 0.0;
     }
-    OPEN_PX * unit((t - brk) / SHATTER_S)
+    OPEN_PX * unit((t - g.t_doors.0) / SHATTER_S)
 }
 
 /// The bold card's cover frame: the last frame before beat 4, where both names, `VS` and both balls are up and
@@ -397,7 +396,7 @@ impl TitleCard {
         let g = &self.grid;
         let ink: RgbF = Img::filled(W, H, &INK);
         let mut log = DrawLog::new();
-        let before = crate::bold::introlab::brk(g) - 1.0 / f64::from(g.fps);
+        let before = g.t_doors.0 - 1.0 / f64::from(g.fps);
         let frozen = bytes(&self.bold_picture(seed, ink.clone(), before, landing.is_none(), &mut log));
         let bare = bytes(&self.bold_picture(seed, ink, g.dur - g.t_close, false, &mut log));
         self.bold = Some(Box::new(Bold {
@@ -423,13 +422,13 @@ impl TitleCard {
     /// Whether the ring must not draw its own fighters at `t`: on a bold card whose balls fall into the ring,
     /// until they land at the start of bar 1. Before that the card's own balls are the fighters.
     pub fn hides_fighters(&self, t: f64) -> bool {
-        self.bold.as_ref().is_some_and(|b| b.landing.is_some()) && t < crate::bold::introlab::land(&self.grid)
+        self.bold.as_ref().is_some_and(|b| b.landing.is_some()) && t < self.grid.bar
     }
 
     /// The bold card over the finished frame, in place: see the module.
     pub(super) fn draw_bold(&self, b: &Bold, img: &mut Rgb8, log: &mut DrawLog, t: f64) {
         let g = &self.grid;
-        let t0 = crate::bold::introlab::brk(g);
+        let t0 = g.t_doors.0;
         if t >= g.dur - g.t_close {
             // the end of the video: the shards fly back together, then the whole card with the ghost name
             let k = back(g, t);
@@ -449,7 +448,7 @@ impl TitleCard {
             return;
         }
         let u = t - t0;
-        let falling = b.landing.is_some() && t < crate::bold::introlab::land(g) + 0.30;
+        let falling = b.landing.is_some() && t < g.bar + 0.30;
         if u >= SHATTER_S && !falling {
             return;
         }
@@ -491,12 +490,11 @@ impl TitleCard {
             }
             // (the opening's hooks) the two blocks: part of the card until it breaks
             if let Some(fx) = &self.opening
-                && t < crate::bold::introlab::brk(g)
+                && t < g.t_doors.0
             {
                 let name = &self.layout.words[0];
                 let bottom = (name.cy + f64::from(name.effect_h()) / 2.0) as i32 + layout::outline(name.scale);
                 crate::bold::opening::card_extras(&mut out, fx, g, t, seed, bottom);
-                crate::bold::introlab::card_over(&mut out, fx, g, t);
             }
             if balls {
                 for side in 0..2 {
@@ -546,7 +544,7 @@ impl TitleCard {
         // (the opening's hooks) the requester's bubble, under the names and VS: VS lands on it and covers it
         if let Some(fx) = &self.opening
             && !closing
-            && t < crate::bold::introlab::brk(g)
+            && t < g.t_doors.0
         {
             crate::bold::opening::card_bubble(&mut layer, fx, g, t);
         }
@@ -639,7 +637,7 @@ impl TitleCard {
             let bob = 3.0 * dmath::sin(2.0 * dmath::PI * t / g.bar + side as f64 * dmath::PI) * unit(v / 0.4);
             (b.cx, b.cy - bounce + bob)
         };
-        let t4 = crate::bold::introlab::brk(g) - 0.10;
+        let t4 = 3.0 * g.beat;
         if t >= t4 {
             let o = self.layout.balls[1 - side];
             let len = py_max(1.0, dmath::hypot(o.cx - b.cx, o.cy - b.cy));
@@ -655,13 +653,13 @@ impl TitleCard {
     /// broke, in a thrown arc, and shrinks to the ring's size; at the start of bar 1 it is the landing exactly.
     fn falling_ball(&self, side: usize, to: Landing, t: f64) -> Option<(f64, f64, f64)> {
         let g = &self.grid;
-        let t0 = crate::bold::introlab::brk(g);
+        let t0 = g.t_doors.0;
         // where the card's ball was on the last picture before the break, through the camera's zoom
         let z = zoom_at(g, t0);
         let (x0, y0, r0) = self.bold_ball(side, t0)?;
         let (x0, y0, r0) = (CENTRE.0 + (x0 - CENTRE.0) * z, CENTRE.1 + (y0 - CENTRE.1) * z, r0 * z);
         // thrown, not carried: it rises a little, then drops ever faster and hits the floor at speed
-        let k = unit((t - t0) / py_max(1e-6, crate::bold::introlab::land(g) - t0));
+        let k = unit((t - t0) / py_max(1e-6, g.bar - t0));
         Some((
             lerp(x0, to.at.0, k),
             lerp(y0, to.at.1, k) - 240.0 * k * (1.0 - k),
@@ -673,10 +671,9 @@ impl TitleCard {
     fn falling_balls(&self, out: &mut RgbF, landing: &[Landing; 2], t: f64) {
         let g = &self.grid;
         for (side, &to) in landing.iter().enumerate() {
-            let land = crate::bold::introlab::land(g);
-            if t >= land {
+            if t >= g.bar {
                 // landed: the ring's own fighter is there now; a ring of dust spreads on the floor around it
-                let k = (t - land) / 0.30;
+                let k = (t - g.bar) / 0.30;
                 if k < 1.0 {
                     let rx = to.r * lerp(0.6, 2.4, ease_out(k));
                     let (cx, cy) = (to.at.0, to.at.1 + to.r * 0.9);
