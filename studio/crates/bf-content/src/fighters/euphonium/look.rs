@@ -28,7 +28,7 @@ use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{H, W, bayer_full, ss};
 use bf_picture::fx::{Emit, Mark, MarkKind};
 use bf_picture::img::Img;
-use bf_picture::look::{BallSprite, CanvasCtx, FrameCtx, Fx, Look, Phase, Pic, Spark};
+use bf_picture::look::{BallSprite, CanvasCtx, FrameCtx, Fx, Look, Phase, Pic, Spark, Tint};
 use bf_picture::np;
 use bf_picture::raster::Frame;
 use bf_picture::ring::effects::up;
@@ -506,7 +506,7 @@ impl Look for EuphoniumLook {
     }
 
     // ---------------------------------------------------------------- IDENTITY CRISIS in the ball
-    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, gl: f64) {
         if kk != self.k {
             return;
         }
@@ -521,13 +521,41 @@ impl Look for EuphoniumLook {
         if p.bold && phase == Phase::Fight {
             self.bold_state(p, st, t);
         }
+        if p.bold && phase == Phase::Tail {
+            // the victory parade (EC8)
+            self.parade_state(p, st, t, gl);
+        }
     }
 
     fn ball(&self, p: &PictureCtx, kk: usize, _st: &BallState, t: f64, glass: [f64; 3], roll: f64) -> ([f64; 3], f64) {
         if p.bold && kk == self.k {
-            return (glass, self.bold_roll(p, t, roll));
+            let roll = self.bold_roll(p, t, roll);
+            // the second form's bell leans toward its mark (EC2)
+            return (glass, if self.form2 { roll + self.comic_lean(p, t) } else { roll });
         }
         (glass, roll)
+    }
+
+    /// The second form's euphonium fills more of its ball (EC2).
+    fn sprite_k(&self) -> f64 {
+        if self.form2 { 0.98 } else { 0.80 }
+    }
+
+    /// The second form's euphonium in the bold look: bright polished brass, not a dim statuette (EC2).
+    fn ball_lit<'a>(&'a self, p: &'a PictureCtx, kk: usize, st: &BallState, _t: f64) -> Option<Tint<'a>> {
+        if !(p.bold && self.form2 && kk == self.k) || st.extra.get("crisis").copied().unwrap_or(0.0) > 0.5 {
+            return None;
+        }
+        // less of it while the ball glows (the winner's solo), or the brass washes out
+        let k = (1.0 - st.glow).clamp(0.0, 1.0) as f32;
+        Some(Box::new(move |lit: &mut Img<f32>| {
+            for px in lit.data.as_chunks_mut::<3>().0 {
+                // a warm lift: brighter, the shadows kept dark enough to read the tubing
+                px[0] = px[0] * (1.0 + 0.30 * k) + 14.0 * k;
+                px[1] = px[1] * (1.0 + 0.26 * k) + 8.0 * k;
+                px[2] *= 1.0 + 0.05 * k;
+            }
+        }))
     }
 
     fn ball_sprite<'a>(
@@ -842,6 +870,9 @@ impl Look for EuphoniumLook {
         if p.bold && self.form2 && f.in_fight {
             self.comic_floor(p, f, arr);
         }
+        if p.bold {
+            self.parade_floor(p, f, arr);
+        }
     }
 
     // ---------------------------------------------------------------- the shells in the air, shards
@@ -938,6 +969,7 @@ impl Look for EuphoniumLook {
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[bf_picture::look::DrawnBall]) {
         if p.bold {
             self.bold_after_grade(p, img, f, drawn);
+            self.parade_ink(p, img, f, drawn);
         }
     }
 

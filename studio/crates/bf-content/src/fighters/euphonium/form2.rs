@@ -15,7 +15,7 @@ use bf_core::event::{Event, Value};
 use bf_picture::bold;
 use bf_picture::bold::px;
 use bf_picture::camera::{Cam, V3};
-use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Pic};
+use bf_picture::look::{DrawnBall, FrameCtx, Pic};
 use bf_picture::ring::PictureCtx;
 
 use super::EuphoniumLook;
@@ -25,7 +25,6 @@ pub(super) const FIRE: V3 = [255.0, 150.0, 40.0];
 pub(super) const HOT: V3 = [255.0, 250.0, 226.0];
 pub(super) const SOOT: V3 = [52.0, 40.0, 48.0];
 pub(super) const RED: V3 = [255.0, 70.0, 48.0];
-pub(super) const GOLD_L: V3 = [1.55, 1.2, 0.55];
 
 /// A flat ring of radius `r` round the ring-frame point `(x, z)` at height `y`, on the screen.
 pub(super) fn world_ring(cam: &Cam, x: f64, z: f64, y: f64, r: f64, n: u32) -> Vec<(f64, f64)> {
@@ -173,16 +172,6 @@ impl EuphoniumLook {
     /// Whether a salvo is the big one.
     pub(super) fn giant(&self, salvo: i64) -> bool {
         self.size(salvo).is_some_and(|s| s.1 == 3)
-    }
-
-    /// The second form's marks on the floor: the band's and the switch's (the standard shell's marks, craters and
-    /// scorch are drawn in the comic look under the balls, `comic_floor`).
-    pub(super) fn form2_canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
-        if !self.form2 {
-            return;
-        }
-        self.moves_canvas(p, ic, c);
-        self.switch_canvas(p, ic, c);
     }
 
     /// The second form's marks over the picture: the band and the switch, the standard attack in the comic look,

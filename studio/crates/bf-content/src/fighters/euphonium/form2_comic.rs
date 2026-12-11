@@ -30,26 +30,26 @@ use super::{EuphoniumLook, ShellRow, shell_pos};
 type P2 = (f64, f64);
 
 // ---------------------------------------------------------------- colours
-const INK: V3 = [22.0, 14.0, 30.0];
-const WHITE: V3 = [255.0, 252.0, 244.0];
-const SHADOW: V3 = [24.0, 14.0, 40.0];
+pub(super) const INK: V3 = [22.0, 14.0, 30.0];
+pub(super) const WHITE: V3 = [255.0, 252.0, 244.0];
+pub(super) const SHADOW: V3 = [24.0, 14.0, 40.0];
 /// Ash: the scorch on a dark floor.
-const ASH: V3 = [128.0, 116.0, 120.0];
-const RED: V3 = [240.0, 60.0, 52.0];
-const GOLD: V3 = [255.0, 214.0, 96.0];
+pub(super) const ASH: V3 = [128.0, 116.0, 120.0];
+pub(super) const RED: V3 = [240.0, 60.0, 52.0];
+pub(super) const GOLD: V3 = [255.0, 214.0, 96.0];
 /// Brass in four flat tones, light to deep, and the edge between facets.
-const B_LIGHT: V3 = [255.0, 230.0, 146.0];
-const B_MID: V3 = [234.0, 168.0, 54.0];
-const B_DARK: V3 = [156.0, 96.0, 28.0];
-const B_DEEP: V3 = [94.0, 54.0, 24.0];
+pub(super) const B_LIGHT: V3 = [255.0, 230.0, 146.0];
+pub(super) const B_MID: V3 = [234.0, 168.0, 54.0];
+pub(super) const B_DARK: V3 = [156.0, 96.0, 28.0];
+pub(super) const B_DEEP: V3 = [94.0, 54.0, 24.0];
 /// Flame.
-const F_RED: V3 = [230.0, 62.0, 34.0];
-const F_ORANGE: V3 = [255.0, 140.0, 32.0];
-const F_YELLOW: V3 = [255.0, 218.0, 70.0];
-const SMOKE: V3 = [214.0, 208.0, 200.0];
+pub(super) const F_RED: V3 = [230.0, 62.0, 34.0];
+pub(super) const F_ORANGE: V3 = [255.0, 140.0, 32.0];
+pub(super) const F_YELLOW: V3 = [255.0, 218.0, 70.0];
+pub(super) const SMOKE: V3 = [214.0, 208.0, 200.0];
 
 /// A time cut into `fps` steps: hand-drawn frames.
-fn tq(t: f64, fps: f64) -> f64 {
+pub(super) fn tq(t: f64, fps: f64) -> f64 {
     (t * fps).floor() / fps
 }
 
@@ -251,6 +251,9 @@ impl EuphoniumLook {
         for l in self.comic_lands(t, p) {
             land_floor(arr, cam, &l);
         }
+        // the specials' floor (EC7): the band, the great bell, the switch bomb's shadow
+        self.moves_floor(p, cam, t, arr);
+        self.switch_floor(p, cam, t, arr);
         let fly = self.comic_flying(p, cam, t);
         for fl in &fly {
             shadow(arr, cam, fl);
@@ -287,6 +290,7 @@ impl EuphoniumLook {
         for l in self.comic_lands(t, p) {
             burst(img, cam, &l);
         }
+        self.comic_bong(p, img, f);
     }
 }
 
@@ -540,6 +544,47 @@ fn launch(img: &mut Pic, cam: &Cam, l: &Launch) {
 }
 
 // ---------------------------------------------------------------- the landing above the floor
+/// A jagged comic BOOM star of `n` points round `c`, `rr` its reach: yellow with an ink edge, orange inside, a
+/// white core. Shared with the specials (the band's hits, the great bell's landing, the switch).
+pub(super) fn boom_star<S: Surface + ?Sized>(img: &mut S, c: P2, rr: f64, n: u64, seed: u64) {
+    let pts: Vec<P2> = (0..n)
+        .map(|i| {
+            let a = i as f64 * TAU / n as f64 + seed as f64 * 0.01;
+            let k = if i % 2 == 0 { 1.0 } else { 0.55 } * (0.8 + 0.35 * px::rnd(seed, i));
+            (c.0 + dmath::cos(a) * rr * k, c.1 + dmath::sin(a) * rr * k * 0.8)
+        })
+        .collect();
+    px::ink_poly(img, &pts, F_YELLOW, 1.0);
+    let inner: Vec<P2> = pts
+        .iter()
+        .map(|q| (c.0 + (q.0 - c.0) * 0.62, c.1 + (q.1 - c.1) * 0.62))
+        .collect();
+    px::poly(img, &inner, F_ORANGE, 1.0);
+    let core: Vec<P2> = pts
+        .iter()
+        .map(|q| (c.0 + (q.0 - c.0) * 0.32, c.1 + (q.1 - c.1) * 0.32))
+        .collect();
+    px::poly(img, &core, WHITE, 1.0);
+}
+
+/// A flat comic puff: a smoke disc with an ink edge and a lit bump on its top left.
+pub(super) fn puff<S: Surface + ?Sized>(img: &mut S, c: P2, r: f64) {
+    if r < 0.8 {
+        return;
+    }
+    px::ink_disc(img, c, r, SMOKE, 1.0);
+    px::disc(img, (c.0 - r * 0.3, c.1 - r * 0.32), r * 0.45, WHITE, 1.0);
+}
+
+/// A world ring at height `y` as screen points (closed).
+pub(super) fn ring_pts(cam: &Cam, x: f64, z: f64, y: f64, r: f64, n: usize) -> Vec<P2> {
+    closed(&circ(cam, x, z, y, n, 0.0, |_| r))
+}
+
+/// A flat disc on the floor round `(x, z)` (a hard shadow or stain).
+pub(super) fn floor_disc(s: &mut Img<f32>, cam: &Cam, x: f64, z: f64, r: f64, col: V3, a: f64) {
+    px::poly(s, &circ(cam, x, z, 0.01, 28, 0.0, |_| r), col, a);
+}
 fn burst<S: Surface + ?Sized>(img: &mut S, cam: &Cam, l: &Landed) {
     let ag = tq(l.age, 12.0);
     let u = ag / 0.55;
@@ -554,24 +599,7 @@ fn burst<S: Surface + ?Sized>(img: &mut S, cam: &Cam, l: &Landed) {
         if u < 0.5 {
             let rr =
                 size * 0.85 * (0.75 + 0.25 * (u / 0.15).min(1.0)) * (1.0 - ((u - 0.35) / 0.15).clamp(0.0, 1.0) * 0.5);
-            let pts: Vec<P2> = (0..14)
-                .map(|i| {
-                    let a = i as f64 * TAU / 14.0 + l.seed as f64 * 0.01;
-                    let k = if i % 2 == 0 { 1.0 } else { 0.55 } * (0.8 + 0.35 * px::rnd(l.seed, i));
-                    (c.0 + dmath::cos(a) * rr * k, c.1 + dmath::sin(a) * rr * k * 0.8)
-                })
-                .collect();
-            px::ink_poly(img, &pts, F_YELLOW, 1.0);
-            let inner: Vec<P2> = pts
-                .iter()
-                .map(|q| (c.0 + (q.0 - c.0) * 0.62, c.1 + (q.1 - c.1) * 0.62))
-                .collect();
-            px::poly(img, &inner, F_ORANGE, 1.0);
-            let core: Vec<P2> = pts
-                .iter()
-                .map(|q| (c.0 + (q.0 - c.0) * 0.32, c.1 + (q.1 - c.1) * 0.32))
-                .collect();
-            px::poly(img, &core, WHITE, 1.0);
+            boom_star(img, c, rr, 14, l.seed);
         } else {
             for i in 0..3u64 {
                 let a = px::rnd(l.seed, i + 20) * TAU;
@@ -637,5 +665,121 @@ fn shell(img: &mut Pic, cam: &Cam, fl: &Fly, t: f64) {
         );
         px::disc(img, (c.0 - rp * 0.4, c.1 - rp * 0.42), rp * 0.26, B_LIGHT, 1.0);
         px::disc(img, (c.0 - rp * 0.48, c.1 - rp * 0.5), rp * 0.1, WHITE, 1.0);
+    }
+}
+
+// ---------------------------------------------------------------- the euphonium in the ball (EC2)
+/// How far the bell leans toward its mark at most, in degrees.
+const LEAN_MAX: f64 = 48.0;
+/// The lean is drawn in steps of this many degrees (each step is a sprite of its own).
+const LEAN_STEP: f64 = 4.0;
+/// How long the kick of a shot lasts, in seconds.
+const KICK_T: f64 = 0.26;
+/// How far the ball kicks back, in ring units.
+const KICK_D: f64 = 0.13;
+
+/// The kick of a shot `age` seconds old: up fast, back slowly, 0 to 1.
+fn kick(age: f64) -> f64 {
+    if !(0.0..KICK_T).contains(&age) {
+        0.0
+    } else if age < 0.035 {
+        age / 0.035
+    } else {
+        let u = 1.0 - (age - 0.035) / (KICK_T - 0.035);
+        u * u
+    }
+}
+
+impl EuphoniumLook {
+    /// A standard salvo's shells as they leave: `(x0, z0, x1, z1)` of the first.
+    fn shot_of(&self, p: &PictureCtx, salvo: i64, t_fire: f64) -> Option<ShellRow> {
+        self.live_shells(p, t_fire + 0.02)
+            .into_iter()
+            .find(|sh| sh.salvo == salvo)
+    }
+
+    /// Where the bell aims at `t`: the next shell's mark in the half second before it leaves, the newest shell's
+    /// mark while one is in the air, the enemy otherwise.
+    fn aim_at(&self, p: &PictureCtx, t: f64) -> (f64, f64) {
+        let std_shot = |salvo: i64| !self.giant(salvo) && !self.bomb(salvo);
+        let i = self.salvos.partition_point(|s| s.t <= t);
+        if let Some(next) = self.salvos.get(i)
+            && next.t - t < 0.5
+            && std_shot(next.salvo)
+            && let Some(sh) = self.shot_of(p, next.salvo, next.t)
+        {
+            return (sh.x1, sh.z1);
+        }
+        if let Some(sh) = self
+            .live_shells(p, t)
+            .into_iter()
+            .filter(|sh| std_shot(sh.salvo) && !sh.ts.is_some_and(|ts| t >= ts))
+            .max_by(|a, b| a.t0.total_cmp(&b.t0))
+        {
+            return (sh.x1, sh.z1);
+        }
+        let q = p.run.p(p.sim_i(t), 1 - self.k);
+        (q[0], q[1])
+    }
+
+    /// The bell's lean toward where it aims at `t`, in degrees of the sprite's roll (positive leans it left).
+    fn lean_once(&self, p: &PictureCtx, t: f64) -> f64 {
+        let cam = p.camera(t);
+        let (tx, tz) = self.aim_at(p, t);
+        let q = p.run.p(p.sim_i(t), self.k);
+        let b = at(&cam, q[0], q[1], R);
+        let m = at(&cam, tx, tz, 0.0);
+        let rp = (R * bold::px_per_unit(&cam, q[0], q[1], R)).max(4.0);
+        -LEAN_MAX * dmath::tanh((m.0 - b.0) / (3.0 * rp))
+    }
+
+    /// EC2: the bell leans toward its mark (the enemy between shots), swings smoothly, jolts upright when a shell
+    /// leaves and settles back upright after the K.O. In whole steps of [`LEAN_STEP`].
+    pub(super) fn comic_lean(&self, p: &PictureCtx, t: f64) -> f64 {
+        let t0 = p.show.grid.t_fight;
+        if t < t0 || t >= p.t_hs {
+            return 0.0;
+        }
+        let tc = t.min(p.t_ko);
+        // a fifth of a second of looking, averaged: the bell swings instead of snapping
+        let n = 6;
+        let lean = (0..n)
+            .map(|i| self.lean_once(p, (tc - 0.04 * i as f64).max(t0)))
+            .sum::<f64>()
+            / n as f64;
+        let i = self.salvos.partition_point(|s| s.t <= tc);
+        let jolt = i.checked_sub(1).map_or(0.0, |j| {
+            if self.giant(self.salvos[j].salvo) {
+                0.0
+            } else {
+                kick(tc - self.salvos[j].t)
+            }
+        });
+        let settle = ((t - t0) / 0.4).min(1.0) * (1.0 - ((t - p.t_ko) / 0.6).clamp(0.0, 1.0));
+        let lean = lean * (1.0 - 0.75 * jolt) * settle;
+        (lean / LEAN_STEP).round() * LEAN_STEP
+    }
+
+    /// EC2: the ball kicks back from a standard shell as it leaves (away from its mark) and squashes, then rolls
+    /// back. Returns `(dx, dz, squash)`; the squash is 0 to 1.
+    pub(super) fn comic_kick(&self, p: &PictureCtx, t: f64) -> (f64, f64, f64) {
+        let tc = t.min(p.t_ko);
+        let i = self.salvos.partition_point(|s| s.t <= tc);
+        let Some(s) = i.checked_sub(1).map(|j| &self.salvos[j]) else {
+            return (0.0, 0.0, 0.0);
+        };
+        let k = kick(tc - s.t);
+        if k <= 0.0 || self.giant(s.salvo) || self.bomb(s.salvo) {
+            return (0.0, 0.0, 0.0);
+        }
+        let Some(sh) = self.shot_of(p, s.salvo, s.t) else {
+            return (0.0, 0.0, k);
+        };
+        let (dx, dz) = (sh.x1 - sh.x0, sh.z1 - sh.z0);
+        let l = dmath::hypot(dx, dz);
+        if l < 1e-6 {
+            return (0.0, 0.0, k);
+        }
+        (-dx / l * KICK_D * k, -dz / l * KICK_D * k, k)
     }
 }

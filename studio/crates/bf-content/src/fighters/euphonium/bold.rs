@@ -188,8 +188,17 @@ impl EuphoniumLook {
         let tc = t.min(p.t_ko);
         let i = self.salvos.partition_point(|s| s.t <= tc);
         if let Some(j) = i.checked_sub(1) {
-            let age = tc - self.salvos[j].t;
-            if age < 0.12 {
+            let s = &self.salvos[j];
+            let age = tc - s.t;
+            if self.form2 && !self.giant(s.salvo) && !self.bomb(s.salvo) {
+                // the comic look's kick: back from the shot and squashed, then home (EC2)
+                let (dx, dz, k) = self.comic_kick(p, t);
+                st.p = [st.p[0] + dx, st.p[1] + dz];
+                if k > 0.0 && st.sx.is_none() && st.sy.is_none() {
+                    st.sx = Some(1.0 + 0.10 * k);
+                    st.sy = Some(1.0 - 0.14 * k);
+                }
+            } else if age < 0.12 {
                 st.scale *= 1.0 + 0.14 * (1.0 - age / 0.12);
             }
         }
@@ -325,13 +334,13 @@ impl EuphoniumLook {
             }
         }
         for (sh, s) in &flying {
-            if self.form2 && !self.giant(sh.salvo) && !self.bomb(sh.salvo) {
+            // (the second form's shadows are hard, in the comic look: `form2_comic.rs`)
+            if self.form2 {
                 continue;
             }
             let splash = self.splash_of(sh.salvo, if self.of_barrage(sh) { "barrage" } else { "mortar" });
             floor::shade(ic, c, sh.x1, sh.z1, 0.12 + (splash * 0.85 - 0.12) * s, 0.3 + 0.45 * s);
         }
-        self.form2_canvas(p, ic, c);
     }
 
     pub(super) fn bold_over_ring(
