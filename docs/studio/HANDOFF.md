@@ -402,7 +402,11 @@ it always was.
   comic look: flat tones and ink edges, every floor mark hard-edged in `canvas_overlay` instead of the soft floor
   light, a BONG star over everything where the great bell lands) and EC8 (after a K.O. win the band falls in
   behind it for a lap of the ring with ticker tape and notes from the bell: `parade_state` moves the winner in
-  `Phase::Tail`, back to the engine's glide home by `gl`).
+  `Phase::Tail`, back to the engine's glide home by `gl`). **Form 3** (Dec 11, Aedan: the point blank "doesn't
+  really fit the kit. Just make it shoot close to itself") is form 2 without point blank (`brain::euphonium::FORM`
+  = 3, `FORM_2` kept frozen so form 2 fights replay the same): an enemy in touch gets the shell, landing beside
+  the Euphonium. Picture and sound draw forms 2 and 3 alike. `pairs --only EUPHONIUM --dmg 0.45 --seeds 6`: 66% of
+  its K.O. fights won (form 2: 60%), 28% with no K.O.
   **The sound** is `EuphoniumSound::form2` in `sound.rs`, behind the same test.
 - **Balance (ground rule 9).** `ballfight pairs --only EUPHONIUM --dmg 0.45`: it wins 60% of its K.O. fights
   against the other 45 (31% of its fights end without a K.O.), with the try-out damage numbers times 0.42 (`TUNE`;

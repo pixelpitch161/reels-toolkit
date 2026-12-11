@@ -3,6 +3,11 @@
 //! starter) and every fight without `rework` keep the `mortar` kind and the roster's abilities untouched. A form
 //! is frozen once it is merged: a later rework of the Euphonium is a form 3 beside this file.
 //!
+//! **Form 3** (Aedan, 2026-12-11: the point blank "doesn't really fit the kit. Just make it shoot close to itself")
+//! is form 2 without point blank: an enemy in touch as a shell comes due gets the shell like any other, its mark
+//! on the enemy right beside the Euphonium (a shell never hurts its owner). Everything else is form 2's, so form 2
+//! fights replay as they always have.
+//!
 //! - **Style** ([`want`]): the parade march. It keeps to the ropes and goes from corner to corner, a step on the
 //!   beat and a halt off it, and at each corner it turns toward whichever next corner is further from the enemy.
 //! - **The shell** ([`tick`]): one big shell every two beats. Its landing mark creeps after the enemy at a walk
@@ -42,8 +47,9 @@ use crate::roster::{AbilityCfg, AbilityKind};
 #[cfg(test)]
 mod tests;
 
-/// The form of the Euphonium this file is.
-pub const FORM: i64 = 2;
+/// The newest form of the Euphonium this file is (form 3: form 2 without point blank), and the form it grew from.
+pub const FORM: i64 = 3;
+pub const FORM_2: i64 = 2;
 
 /// What its hits take, in the engine's HP before the fight's damage scale and handicap (a tenth of what the app
 /// shows). They are this form's own (the roster's `dmg` numbers are form 1's): the try-outs' numbers (12, 6, 7,
@@ -170,7 +176,7 @@ fn fv(x: f64) -> Value {
 
 /// Whether fighter `k` is a EUPHONIUM in its second form.
 pub fn on(f: &Fight, k: usize) -> bool {
-    f.brain.on && f.rules.form(k) == FORM && f.balls[k].cfg.name == "EUPHONIUM"
+    f.brain.on && matches!(f.rules.form(k), FORM_2 | FORM) && f.balls[k].cfg.name == "EUPHONIUM"
 }
 
 /// Where the enemy will be `secs` from now, as the rework aims.
@@ -254,8 +260,8 @@ pub fn tick(f: &mut Fight, k: usize, k16: i64) {
     let me = f.balls[k].p;
     let foe = f.balls[o].p;
     let dist = geom::norm(geom::sub(foe, me));
-    // ---- point blank: an enemy on top of it gets the bell in its face
-    if dist < 2.0 * r + BLANK_GAP && !f.balls[o].held {
+    // ---- point blank (form 2 only): an enemy on top of it gets the bell in its face; form 3 shells it
+    if f.rules.form(k) == FORM_2 && dist < 2.0 * r + BLANK_GAP && !f.balls[o].held {
         let u = unit(geom::sub(foe, me));
         let th = dmath::atan2(u[1], u[0]);
         let data = vec![

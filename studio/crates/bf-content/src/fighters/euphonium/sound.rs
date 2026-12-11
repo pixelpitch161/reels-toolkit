@@ -620,7 +620,8 @@ impl EuphoniumSound {
             Some(Value::List(forms)) => forms.get(k).cloned(),
             _ => None,
         };
-        if rules.get("rework") != Some(&Value::Int(1)) || form != Some(Value::Int(2)) {
+        // form 3 (no point blank) sounds as form 2 does
+        if rules.get("rework") != Some(&Value::Int(1)) || !matches!(form, Some(Value::Int(2 | 3))) {
             return Ok(());
         }
         let bus = self.bus(ctx);

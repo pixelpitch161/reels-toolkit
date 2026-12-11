@@ -128,7 +128,8 @@ impl EuphoniumLook {
             Some(Value::List(forms)) => forms.get(k).cloned(),
             _ => None,
         };
-        self.form2 = rules.get("rework") == Some(&Value::Int(1)) && form == Some(Value::Int(2));
+        // form 3 (no point blank) is drawn as form 2 is
+        self.form2 = rules.get("rework") == Some(&Value::Int(1)) && matches!(form, Some(Value::Int(2 | 3)));
     }
 
     /// The size of a salvo's shell (its splash and its style), when the engine sent one.
