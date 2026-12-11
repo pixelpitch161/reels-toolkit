@@ -4,11 +4,12 @@
 //! 26 HERTZ (four wavefronts out of the bell) and TIMBER (the whole horn falls on a near enemy) are its attacks,
 //! it walks in giant steps and the ropes hum after its notes; 13 METRES, WORLD RECORD and 164 YEARS are its moves.
 //!
-//! `look.rs` is its `Look` (the model as the ball, and the order its attacks are drawn in), `attacks.rs` and
-//! `specials.rs` draw them with the tools of `shared.rs`, `sound.rs` is its part (a low note or noise for every
-//! move), `voice.rs` its single reed voice, `card.rs` its card, `personality.rs` its musical personality. Its model
-//! is the full-size B flat subcontrabass saxophone (`studio/scripts/models/sub_contrabass_sax_model.py`, from the
-//! web photos in `studio/reference/models/sub_contrabass_sax/`).
+//! `look.rs` is its `Look` (the model as the ball, and the order its attacks are drawn in); `lacquer.rs` (its
+//! standard attack in liquid lacquer), `attacks.rs` (the humming ropes) and `specials.rs` draw them with the tools
+//! of `shared.rs`. `sound.rs` is its part (a low note or noise for every move), `voice.rs` its single reed voice,
+//! `card.rs` its card, `personality.rs` its musical personality. Its model is the full-size B flat subcontrabass
+//! saxophone (`studio/scripts/models/sub_contrabass_sax_model.py`, from the web photos in
+//! `studio/reference/models/sub_contrabass_sax/`).
 
 use std::sync::Arc;
 
@@ -19,9 +20,9 @@ use bf_sound::voice::Voice;
 
 mod attacks;
 pub mod card;
+mod lacquer;
 pub mod look;
 pub mod personality;
-mod restyle;
 mod shared;
 pub mod sound;
 mod specials;
