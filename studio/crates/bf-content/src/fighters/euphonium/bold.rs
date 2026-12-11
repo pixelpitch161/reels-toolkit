@@ -210,10 +210,12 @@ impl EuphoniumLook {
     /// smoke puffs, dust or motes (the smoke ring, the boom and the mirror sweep say it).
     pub(super) fn bold_fx_setup(&self, p: &PictureCtx, fx: &mut Fx) {
         let col = p.col[self.k];
-        for s in self.salvos.iter().take_while(|s| s.t <= p.t_ko) {
+        // the try-out looks draw their own launch and landings, with no round flares or soft scorch
+        let ev = self.form2 && super::ev::on();
+        for s in self.salvos.iter().take_while(|s| s.t <= p.t_ko && !ev) {
             fx.fl.add(s.t, self.top(p, s.t), col, 1.2, 0.35, 0.03, 0.2, 0.0);
         }
-        for l in self.lands.iter().take_while(|l| l.t <= p.t_ko) {
+        for l in self.lands.iter().take_while(|l| l.t <= p.t_ko && !ev) {
             if l.hit != 0 {
                 fx.mk.add(
                     l.t,
@@ -316,6 +318,9 @@ impl EuphoniumLook {
             }
         }
         for (sh, s) in &flying {
+            if self.form2 && super::ev::on() && !self.giant(sh.salvo) && !self.bomb(sh.salvo) {
+                continue;
+            }
             let splash = self.splash_of(sh.salvo, if self.of_barrage(sh) { "barrage" } else { "mortar" });
             floor::shade(ic, c, sh.x1, sh.z1, 0.12 + (splash * 0.85 - 0.12) * s, 0.3 + 0.45 * s);
         }
@@ -492,6 +497,9 @@ impl EuphoniumLook {
         // a smoke ring out of the bell for every salvo, and a column of them for NOT A TUBA
         let i0 = self.salvos.partition_point(|s| s.t < tt - RING_S);
         for s in self.salvos[i0..].iter().take_while(|s| s.t <= tt) {
+            if self.form2 && super::ev::on() && !self.giant(s.salvo) && !self.bomb(s.salvo) {
+                continue;
+            }
             self.smoke_ring(p, img, cam, s.t, tt - s.t, 1.0);
         }
         if let Some((age, e)) = bold::since(p, k, &["barrage"], tt, 1.0) {

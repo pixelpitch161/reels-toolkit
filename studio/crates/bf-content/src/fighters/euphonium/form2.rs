@@ -308,6 +308,12 @@ impl EuphoniumLook {
         if !self.form2 {
             return;
         }
+        if super::ev::on() {
+            // the try-out looks draw the shell's marks on the floor themselves (`canvas_overlay`)
+            self.moves_canvas(p, ic, c);
+            self.switch_canvas(p, ic, c);
+            return;
+        }
         let (k, t) = (self.k, c.t.min(p.t_ko));
         let beat = p.show.grid.beat;
         // the marks of the shells in the air
@@ -403,6 +409,22 @@ impl EuphoniumLook {
     /// The second form's marks over the picture.
     pub(super) fn form2_ink(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
         if !self.form2 {
+            return;
+        }
+        if super::ev::on() {
+            // the try-out looks: the band and the switch as merged, then the standard attack their own way
+            let t = f.t.min(p.t_ko);
+            self.moves_ink(p, img, f, drawn);
+            self.switch_ink(p, img, f, drawn);
+            self.ev_ink(p, img, f, drawn);
+            for sh in self.live_shells(p, t) {
+                let s = (t - sh.t0) / (sh.t1 - sh.t0).max(1e-6);
+                if self.giant(sh.salvo) && (0.0..1.0).contains(&s) && !sh.ts.is_some_and(|ts| t >= ts) {
+                    self.giant_shell(img, f.cam, &sh, t);
+                }
+            }
+            self.switch_bombs(p, img, f, drawn);
+            self.big_boom(p, img, f);
             return;
         }
         let (k, cam) = (self.k, f.cam);

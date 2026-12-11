@@ -42,6 +42,9 @@ use crate::fighters::shared::reeds::{self, Num, Px};
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
 mod bold;
+/// TRY-OUTS of the standard attack's look (`BF_EUPH_LK=EV1` .. `EV6`).
+#[path = "form2_ev.rs"]
+mod ev;
 #[path = "form2.rs"]
 mod form2;
 #[path = "form2_moves.rs"]
@@ -817,6 +820,27 @@ impl Look for EuphoniumLook {
             for v in light.iter_mut() {
                 *v *= 1.0 - s;
             }
+        }
+    }
+
+    /// The try-out looks' landings, over everything.
+    fn after_post(
+        &self,
+        p: &PictureCtx,
+        img: &mut Img<u8>,
+        _log: &mut bf_picture::ui::DrawLog,
+        f: &FrameCtx<'_>,
+        _drawn: &[bf_picture::look::DrawnBall],
+    ) {
+        if p.bold && self.form2 && f.in_fight && ev::on() {
+            self.ev_post(p, img, f);
+        }
+    }
+
+    /// The try-out looks' marks on the floor, under the balls.
+    fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
+        if p.bold && self.form2 && f.in_fight && ev::on() {
+            self.ev_floor(p, f, arr);
         }
     }
 
