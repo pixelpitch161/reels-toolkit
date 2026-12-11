@@ -8,6 +8,7 @@ use bf_core::event::Event;
 use bf_picture::bold::px::{self, Surface};
 use bf_picture::bold::{self, floor};
 use bf_picture::camera::{Cam, V3};
+use bf_picture::img::Img;
 use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Pic};
 use bf_picture::ring::PictureCtx;
 
@@ -277,10 +278,11 @@ pub(super) fn recent(p: &PictureCtx, k: usize, t: f64, back: f64) -> impl Iterat
 /// The attacks' marks on the floor.
 pub(super) fn canvas(k: usize, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
     let t = c.t.min(p.t_ko);
+    let look = super::run_looks::run_look(p);
     for e in recent(p, k, t, 9.0) {
         let age = t - e.t;
         match e.kind.as_str() {
-            "ring_snap" if e.i(6) == 1 && age < 1.4 => {
+            "ring_snap" if look.is_none() && e.i(6) == 1 && age < 1.4 => {
                 // the burn it leaves
                 let (x, z) = (e.f(3), e.f(4));
                 if age < 0.35 {
@@ -290,6 +292,9 @@ pub(super) fn canvas(k: usize, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>)
             }
             _ => {}
         }
+    }
+    if let Some(lk) = look {
+        super::run_looks::canvas(lk, k, p, ic, c, t);
     }
     super::specials::canvas(k, p, ic, c, t);
 }
@@ -302,10 +307,21 @@ pub(super) fn ink(k: usize, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, dra
     // SMALL WORLD goes first: it changes the light the others are drawn in
     super::specials::world(k, p, img, &c);
     super::specials::orbit(k, p, img, &c);
-    rings(k, p, img, &c);
+    match super::run_looks::run_look(p) {
+        Some(lk) => super::run_looks::ink(lk, k, p, img, &c, f),
+        None => rings(k, p, img, &c),
+    }
     bounce(k, p, img, &c);
     blink(k, p, img, &c);
     super::specials::ink(k, p, img, &c);
+}
+
+/// What its moves draw on the finished frame, over the hit flash and the numbers: only RUN RINGS' try-out looks.
+pub(super) fn post(k: usize, p: &PictureCtx, img: &mut Img<u8>, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+    if let Some(lk) = super::run_looks::run_look(p) {
+        let c = cx(k, p, f, drawn);
+        super::run_looks::post(lk, k, p, img, &c, f);
+    }
 }
 
 // ---- JA: RUN RINGS

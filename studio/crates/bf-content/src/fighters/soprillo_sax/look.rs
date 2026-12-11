@@ -128,6 +128,20 @@ impl Look for SoprilloSaxLook {
         }
     }
 
+    /// RUN RINGS' try-out looks draw their catch over the hit flash and the numbers.
+    fn after_post(
+        &self,
+        p: &PictureCtx,
+        img: &mut Img<u8>,
+        _log: &mut bf_picture::ui::DrawLog,
+        f: &FrameCtx<'_>,
+        drawn: &[DrawnBall],
+    ) {
+        if f.in_fight {
+            super::attacks::post(self.k, p, img, f, drawn);
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn draw_shard(
         &self,
