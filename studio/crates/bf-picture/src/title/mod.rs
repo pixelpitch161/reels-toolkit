@@ -570,9 +570,12 @@ impl TitleCard {
             };
             let settled = (k - 1.0).abs() < 0.06 && a >= 1.0 && off == 0.0;
             let halved = word.panel == Panel::Both;
-            let (cx, cy) = (word.cx, word.cy);
+            let (cx, cy) = (
+                word.cx,
+                word.cy + f64::from(crate::bold::introlab::hop(t, self.grid.beat)),
+            );
             // the stamps: one a line (#38, scaled about the block), the turned middle word (#54), or the word
-            let (stamped, texts, note): (_, Vec<&str>, bool) = if let Some(lines) = &word.lines {
+            let (mut stamped, texts, note): (_, Vec<&str>, bool) = if let Some(lines) = &word.lines {
                 let l: Vec<(&str, f64, f64)> = lines.iter().map(|(ln, dy)| (ln.as_str(), cx, cy + dy * k)).collect();
                 let stamped = words::stamp_words(W, H, &l, word.scale, k, col, a, 0.0);
                 // note=settled and (spec['side'] == side or side == 0), each line
@@ -590,6 +593,10 @@ impl TitleCard {
                 for (n, &(x0, y0, x1, y1)) in stamped.noted.iter().enumerate() {
                     log.note(x0, y0, x1, y1, Kind::Caption, texts[n.min(texts.len() - 1)]);
                 }
+            }
+            if !halved {
+                let fighter = self.colors[j / 2];
+                crate::bold::introlab::style_word(&mut stamped.layer, j, col, fighter, self.grid.beat, t, layer, alpha);
             }
             let wl = &stamped.layer;
             for by in 0..wl.h {

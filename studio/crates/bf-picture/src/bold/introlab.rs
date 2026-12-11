@@ -158,7 +158,9 @@ fn short(comment: &str) -> String {
 }
 
 /// The comment bubble with its centre at `c`, lettered `size`, in `a`; its box `[x0, y0, x1, y1]`. `comment`
-/// false: the plate without the comment (REQUESTED BY and the handle).
+/// false: the plate without the comment (REQUESTED BY and the handle). `age`: seconds since it first showed (the
+/// typing and the wipe-in go by it).
+#[allow(clippy::too_many_arguments)]
 fn bubble<S: Surface + ?Sized>(
     s: &mut S,
     fx: &OpeningFx,
@@ -166,7 +168,46 @@ fn bubble<S: Surface + ?Sized>(
     size: Size,
     comment: bool,
     a: f64,
+    age: f64,
 ) -> [i32; 4] {
+    // IP3 (a tilted note) and IM3 (a wipe-in) are drawn off the picture first, then laid on it
+    let tilt = on("IP3");
+    let wipe = on("IM3") && age < WIPE;
+    if (tilt || wipe) && !OFF.with(std::cell::Cell::get) {
+        OFF.with(|o| o.set(true));
+        let draw = |im: &mut RgbF| bubble(im, fx, c, size, comment, 1.0, age);
+        let mut b = RgbF::new(360, 640, 3);
+        let mut w = RgbF::filled(360, 640, &[255.0, 255.0, 255.0]);
+        let r = draw(&mut b);
+        draw(&mut w);
+        OFF.with(|o| o.set(false));
+        let p = ease_out(age / WIPE);
+        let edge = r[0] - 6 + ((r[2] - r[0] + 16) as f64 * p) as i32;
+        let cy = (r[1] + r[3]) / 2;
+        for y in (r[1] - 12).max(0)..(r[3] + 16).min(640) {
+            let shift = if tilt {
+                ((cy - y) as f64 / 13.0).round() as i32
+            } else {
+                0
+            };
+            for x in (r[0] - 12).max(0)..(r[2] + 16).min(360) {
+                if wipe && x > edge {
+                    continue;
+                }
+                let (pb, pw) = (b.px(x as usize, y as usize), w.px(x as usize, y as usize));
+                let al = 1.0 - ((pw[0] - pb[0]) + (pw[1] - pb[1]) + (pw[2] - pb[2])) / (3.0 * 255.0);
+                if al <= 0.004 {
+                    continue;
+                }
+                let col = [pb[0] / al, pb[1] / al, pb[2] / al].map(|v| v.clamp(0.0, 255.0));
+                s.mix(x + shift, y, col, al.min(1.0) * a);
+            }
+            if wipe && p < 1.0 && (r[1] - 2..r[3] + 4).contains(&y) {
+                rect(s, edge - 1 + shift, y, edge + 2 + shift, y + 1, GOLD, a);
+            }
+        }
+        return r;
+    }
     let Some(handle) = fx.handle() else {
         return [0; 4];
     };
@@ -228,44 +269,196 @@ fn bubble<S: Surface + ?Sized>(
         lines[2] = cut(&format!("{} {}", lines[2], lines[3]), per);
         lines.truncate(3);
     }
+    let (chat, paper, tail, framed) = (on("IP1"), on("IP3"), on("IP2"), on("IP4"));
     let (name, sn) = fit(handle, avail, &[2, 1]);
     let pick = fx.pick.map(|p| {
         let (l, sp) = fit(&format!("MY PICK: {}", fx.names[p]), avail, &[2, 1]);
         (l, sp, p)
     });
+    let count = fx.o.count.max(fx.handles.len() as u32);
+    let heart_w = if chat && count > 1 {
+        16 + width(&count.to_string(), 2) + 8
+    } else {
+        0
+    };
     let lead = 7 * s_ as i32 + 3 * s_ as i32;
     let inner = lines
         .iter()
         .map(|l| width(l, s_))
         .max()
         .unwrap_or(0)
-        .max(width(&name, sn))
-        .max(pick.as_ref().map_or(0, |(l, sp, _)| width(l, *sp)));
+        .max(width(&name, sn) + heart_w)
+        .max(
+            pick.as_ref()
+                .map_or(0, |(l, sp, _)| width(l, *sp) + if chat { 12 } else { 0 }),
+        );
     let (hn, hw) = (7 * sn as i32, lead * lines.len() as i32 - 3 * s_ as i32);
-    let hp = pick.as_ref().map_or(0, |(_, sp, _)| 7 * *sp as i32 + 6);
+    let hp = pick
+        .as_ref()
+        .map_or(0, |(_, sp, _)| 7 * *sp as i32 + if chat { 12 } else { 6 });
     let (w, h) = ((inner + 46).max(150), 8 + hn + 6 + hw + hp + 8);
     let (x0, y0) = (c.0 - w / 2, c.1 - h / 2);
-    plate(s, x0, y0, x0 + w, y0 + h, CREAM, a);
+    let (x1, y1) = (x0 + w, y0 + h);
+    // the plate
+    let fill = if chat {
+        [30.0, 26.0, 48.0]
+    } else if paper {
+        [250.0, 247.0, 236.0]
+    } else {
+        CREAM
+    };
+    if chat {
+        round_plate(s, x0, y0, x1, y1, fill, [86.0, 76.0, 128.0], a);
+    } else {
+        plate(s, x0, y0, x1, y1, fill, a);
+    }
+    if tail {
+        // a speech tail from the bottom edge, pointing down and right, toward the crowd where the sign goes up
+        let (bx0, bx1, tip) = (x1 - 52, x1 - 30, (x1 - 14, y1 + 14));
+        for r in 0..=14 {
+            let f = f64::from(r) / 14.0;
+            let xa = (f64::from(bx0) + f64::from(tip.0 - bx0) * f).round() as i32;
+            let xb = (f64::from(bx1) + f64::from(tip.0 - bx1) * f).round() as i32;
+            rect(s, xa + 1, y1 + r + 2, xb + 3, y1 + r + 3, INK, 0.45 * a);
+            rect(s, xa - 1, y1 + r, xb + 2, y1 + r + 1, INK, a);
+        }
+        for r in -1..=12 {
+            let f = f64::from(r.max(0)) / 14.0;
+            let xa = (f64::from(bx0) + f64::from(tip.0 - bx0) * f).round() as i32;
+            let xb = (f64::from(bx1) + f64::from(tip.0 - bx1) * f).round() as i32;
+            rect(s, xa, y1 + r, xb + 1, y1 + r + 1, fill, a);
+        }
+    }
+    if framed && let Some(p) = fx.pick {
+        {
+            let pc = tint(fx.col[p]);
+            rect(s, x0, y0, x1, y0 + 3, pc, a);
+            rect(s, x0, y1 - 3, x1, y1, pc, a);
+            rect(s, x0, y0, x0 + 3, y1, pc, a);
+            rect(s, x1 - 3, y0, x1, y1, pc, a);
+            for r in 0..18 {
+                rect(s, x1 - 18 + r, y0 + r, x1, y0 + r + 1, pc, a);
+            }
+            rect(s, x1 - 18, y0 - 1, x1 + 1, y0, INK, a);
+        }
+    }
+    let ty = |i: usize| y0 + 8 + hn + 6 + lead * i as i32;
+    if paper {
+        // ruled paper: a red margin left of the words, a blue rule under each line, tape on the top corners
+        rect(s, x0 + 31, y0 + 2, x0 + 32, y1 - 2, [226.0, 120.0, 120.0], a);
+        for i in 0..lines.len() {
+            rect(
+                s,
+                x0 + 33,
+                ty(i) + 7 * s_ as i32 + 1,
+                x1 - 6,
+                ty(i) + 7 * s_ as i32 + 2,
+                [176.0, 198.0, 232.0],
+                a,
+            );
+        }
+        rect(
+            s,
+            x0 + 33,
+            y0 + 8 + hn + 2,
+            x1 - 6,
+            y0 + 8 + hn + 3,
+            [176.0, 198.0, 232.0],
+            a,
+        );
+        for &tx in &[x0 - 6, x1 - 22] {
+            rect(s, tx, y0 - 5, tx + 28, y0 + 6, [222.0, 210.0, 168.0], 0.82 * a);
+            rect(s, tx, y0 - 5, tx + 28, y0 - 4, [246.0, 238.0, 210.0], 0.82 * a);
+        }
+    }
+    // the face, or (IP1) an avatar with the handle's first letter
     let face = (f64::from(x0 + 18), f64::from(y0 + 18));
-    px::disc(s, face, 11.0, INK, a);
-    px::disc(s, face, 10.0, [240.0, 138.0, 90.0], a);
-    rect(s, x0 + 14, y0 + 14, x0 + 16, y0 + 17, INK, a);
-    rect(s, x0 + 20, y0 + 14, x0 + 22, y0 + 17, INK, a);
-    rect(s, x0 + 14, y0 + 21, x0 + 22, y0 + 23, INK, a);
-    text(s, &name, sn, x0 + 36, y0 + 8, [112.0, 92.0, 160.0], a);
+    if chat {
+        let ac = fx.pick.map_or(GOLD, |p| tint(fx.col[p]));
+        px::disc(s, face, 12.0, INK, a);
+        px::disc(s, face, 11.0, ac, a);
+        let initial: String = handle
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .take(1)
+            .collect::<String>()
+            .to_uppercase();
+        text(s, &initial, 2, x0 + 13, y0 + 12, INK, a);
+    } else {
+        px::disc(s, face, 11.0, INK, a);
+        px::disc(s, face, 10.0, [240.0, 138.0, 90.0], a);
+        rect(s, x0 + 14, y0 + 14, x0 + 16, y0 + 17, INK, a);
+        rect(s, x0 + 20, y0 + 14, x0 + 22, y0 + 17, INK, a);
+        rect(s, x0 + 14, y0 + 21, x0 + 22, y0 + 23, INK, a);
+    }
+    let name_col = if chat { WHITE } else { [112.0, 92.0, 160.0] };
+    text(s, &name, sn, x0 + 36, y0 + 8, name_col, a);
+    if heart_w > 0 {
+        let hx = x1 - heart_w - 4;
+        heart(s, hx, y0 + 9, [240.0, 84.0, 112.0], a);
+        text(s, &count.to_string(), 2, hx + 18, y0 + 8, [200.0, 196.0, 216.0], a);
+    }
+    // the comment, typed in (IM1) or whole
+    let ink = if chat {
+        [226.0, 224.0, 238.0]
+    } else if paper {
+        [36.0, 40.0, 92.0]
+    } else {
+        INK
+    };
+    let total: usize = lines.iter().map(|l| l.chars().count()).sum();
+    let typed = if on("IM1") {
+        ((age.max(0.0) * TYPE_RATE) as usize).min(total)
+    } else {
+        total
+    };
+    let mut left = typed;
+    let mut cursor = None;
     for (i, line) in lines.iter().enumerate() {
-        text(s, line, s_, x0 + 36, y0 + 8 + hn + 6 + lead * i as i32, INK, a);
+        let n = line.chars().count().min(left);
+        left -= n;
+        let shown: String = line.chars().take(n).collect();
+        text(s, &shown, s_, x0 + 36, ty(i), ink, a);
+        if n < line.chars().count() && cursor.is_none() {
+            cursor = Some((x0 + 36 + width(&shown, s_) + if n > 0 { s_ as i32 } else { 0 }, ty(i)));
+        }
+    }
+    if let Some((cx, cy)) = cursor
+        && (age * 4.0).fract() < 0.6
+    {
+        {
+            rect(s, cx, cy, cx + 5 * s_ as i32, cy + 7 * s_ as i32, ink, a);
+        }
     }
     if let Some((line, sp, p)) = pick {
-        text(s, &line, sp, x0 + 36, y0 + 8 + hn + 6 + hw + 6, deep(fx.col[p]), a);
+        let shown = typed >= total && (!on("IM1") || age >= f64::from(total as u32) / TYPE_RATE + 0.12);
+        if shown {
+            let yp = y0 + 8 + hn + 6 + hw + 6;
+            if chat {
+                let lw = width(&line, sp);
+                round_plate(
+                    s,
+                    x0 + 32,
+                    yp - 3,
+                    x0 + 32 + lw + 9,
+                    yp + 7 * sp as i32 + 3,
+                    tint(fx.col[p]),
+                    INK,
+                    a,
+                );
+                text(s, &line, sp, x0 + 37, yp, INK, a);
+            } else {
+                text(s, &line, sp, x0 + 36, yp, deep(fx.col[p]), a);
+            }
+        }
     }
-    [x0, y0, x0 + w, y0 + h]
+    [x0, y0, x1, y1]
 }
 
 /// The card's bubble at `t` when a try-out changes it (drawn under the card's words, as today's). `true`: drawn
 /// here, today's is skipped.
 pub(crate) fn card_bubble(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64) -> bool {
-    let lab = on("IT1") || on("IC2") || on("IC3") || on("IL1");
+    let lab = on("IT1") || on("IC2") || on("IC3") || on("IL1") || style_bubble();
     if !lab || fx.handle().is_none() {
         return false;
     }
@@ -289,7 +482,15 @@ pub(crate) fn card_bubble(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64) -> b
         0
     };
     let size = if on("IL1") { Size::Big(3) } else { Size::Today };
-    bubble(out, fx, (180, 300 + dy), size, !on("IC2"), 1.0);
+    bubble(
+        out,
+        fx,
+        (180, 300 + dy + hop(t, g.beat)),
+        size,
+        !on("IC2"),
+        1.0,
+        t - t_in,
+    );
     true
 }
 
@@ -298,6 +499,10 @@ pub(crate) fn card_bubble(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64) -> b
 pub(crate) fn card_blocks(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64, seed: u64, name_a_bottom: i32) -> bool {
     if on("IN1") {
         // the records are in the ring, under the fighters, during the count
+        return true;
+    }
+    if on("IK3") {
+        ribbon_blocks(out, fx, g, t, name_a_bottom);
         return true;
     }
     let (words, big, slanted) = (on("IN2"), on("IL1"), on("IL2"));
@@ -393,7 +598,7 @@ pub(crate) fn card_over(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64) {
     let dy = [-14, -7, -3].get(u as usize).copied().unwrap_or(0);
     let has_comment = !fx.comment.is_empty() && fx.handle().is_some();
     let b = if fx.handle().is_some() {
-        bubble(out, fx, (180, 300 + dy), Size::Big(5), has_comment, 1.0)
+        bubble(out, fx, (180, 300 + dy), Size::Big(5), has_comment, 1.0, 9.0)
     } else {
         [120, 270, 240, 330]
     };
@@ -483,7 +688,7 @@ pub(crate) fn ring_words(p: &PictureCtx, fx: &OpeningFx, img: &mut Rgb8, log: &m
     }
     let mut y = crate::config::SAFE.1 + 8;
     // IA5: a dark band under the words above the ring, so they read on every arena
-    if on("IA5") && counting {
+    if on("IA5") && !on("IH1") && !on("IH2") && counting {
         for yy in 0..150 {
             let k = if yy < 90 {
                 0.62
@@ -555,7 +760,9 @@ pub(crate) fn ring_words(p: &PictureCtx, fx: &OpeningFx, img: &mut Rgb8, log: &m
             // its height, to know where its centre goes
             let mut probe = RgbF::new(360, 640, 3);
             let size = if on("IL1") { Size::Big(3) } else { Size::Today };
-            let b = bubble(&mut probe, fx, (180, 300), size, true, 1.0);
+            OFF.with(|o| o.set(true));
+            let b = bubble(&mut probe, fx, (180, 300), size, true, 1.0, 99.0);
+            OFF.with(|o| o.set(false));
             let h = b[3] - b[1];
             let top = (y + h / 2) as f64;
             let k = ease_out((t - tb) / 0.22);
@@ -568,7 +775,51 @@ pub(crate) fn ring_words(p: &PictureCtx, fx: &OpeningFx, img: &mut Rgb8, log: &m
                 cy += (118.0 - cy) * v;
                 a = 1.0 - v;
             }
-            let r = bubble(img, fx, (cx.round() as i32, cy.round() as i32), size, true, a);
+            // IH1 / IH2: the band restyled, sized to the pinned comment
+            let pin = k * if t >= end {
+                1.0 - ease_out((t - end) / PIN_FLY)
+            } else {
+                1.0
+            };
+            let bw = b[2] - b[0];
+            let low = y + h + if on("IP2") { 14 } else { 0 };
+            if on("IH1") {
+                broadcast_bar(img, p, y - 10, low + 10, pin);
+            }
+            let shift = if on("IH2") {
+                -(((1.0 - pin) * f64::from(low + 24)).round() as i32)
+            } else {
+                0
+            };
+            if on("IH2") {
+                big_screen(
+                    img,
+                    180 - bw / 2 - 12,
+                    y - 10 + shift,
+                    180 + bw / 2 + 12,
+                    low + 10 + shift,
+                    pin,
+                );
+            }
+            let age = t - (g.title[0] + 0.14);
+            let r = bubble(
+                img,
+                fx,
+                (cx.round() as i32, cy.round() as i32 + hop(t, g.beat)),
+                size,
+                true,
+                a,
+                age,
+            );
+            if on("IH2") && pin > 0.0 {
+                screen_lines(
+                    img,
+                    180 - bw / 2 - 10,
+                    y - 8 + shift,
+                    180 + bw / 2 + 10,
+                    low + 8 + shift,
+                );
+            }
             log.note(r[0], r[1], r[2], r[3], Kind::Label, "pinned comment");
         }
         return handled;
@@ -887,9 +1138,311 @@ pub(crate) fn hud_records(p: &PictureCtx, img: &mut Rgb8, bars: &[(i32, i32, i32
         let nw = width(&name, 1);
         let rw = width(&r, 1);
         let x = if k == 0 { xa + nw + 5 } else { xb - nw - 5 - rw - 6 };
-        rect(img, x - 2, y - 1, x + rw + 3, y + 8, [40.0, 30.0, 10.0], 0.95);
-        rect(img, x - 1, y, x + rw + 2, y + 7, [90.0, 70.0, 20.0], 0.95);
-        text(img, &r, 1, x, y, GOLD, 1.0);
+        let y = y + if t < p.show.grid.t_fight + 0.3 {
+            hop(t, p.show.grid.beat)
+        } else {
+            0
+        };
+        if on("IR1") {
+            let c = deep(p.col[k]).map(|v| v * 0.85 + 20.0);
+            rect(img, x - 3, y - 2, x + rw + 4, y + 9, tint(p.col[k]), 1.0);
+            rect(img, x - 2, y - 1, x + rw + 3, y + 8, c, 1.0);
+            text(img, &r, 1, x, y, WHITE, 1.0);
+        } else if on("IR2") {
+            rect(img, x - 2, y - 1, x + rw + 3, y + 8, INK, 1.0);
+            rect(img, x - 1, y, x + rw + 2, y + 7, [30.0, 26.0, 44.0], 1.0);
+            let (wins, losses) = r.split_once('-').unwrap_or((r.as_str(), ""));
+            text(img, wins, 1, x, y, [110.0, 232.0, 124.0], 1.0);
+            let xd = x + width(wins, 1) + 1;
+            text(img, "-", 1, xd, y, [150.0, 146.0, 166.0], 1.0);
+            text(img, losses, 1, xd + width("-", 1) + 1, y, [255.0, 112.0, 112.0], 1.0);
+        } else {
+            rect(img, x - 2, y - 1, x + rw + 3, y + 8, [40.0, 30.0, 10.0], 0.95);
+            rect(img, x - 1, y, x + rw + 2, y + 7, [90.0, 70.0, 20.0], 0.95);
+            text(img, &r, 1, x, y, GOLD, 1.0);
+        }
         let _ = put::<Rgb8>;
+    }
+}
+
+// ---------------------------------------------------------------- style try-outs (round 2, 2026-12-11)
+thread_local! {
+    /// Set while a bubble is drawn off the picture, so the inner draw is a plain one.
+    static OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+/// IM3: how long the wipe-in takes.
+const WIPE: f64 = 0.30;
+/// IM1: letters typed a second.
+const TYPE_RATE: f64 = 40.0;
+
+/// A plate with its corners cut by a pixel (rounded at this size), an edge colour and a drop shadow.
+#[allow(clippy::too_many_arguments)]
+fn round_plate<S: Surface + ?Sized>(s: &mut S, x0: i32, y0: i32, x1: i32, y1: i32, fill: V3, edge: V3, a: f64) {
+    rect(s, x0 + 2, y0 + 3, x1 + 2, y1 + 3, INK, 0.45 * a);
+    rect(s, x0 + 1, y0 - 1, x1 - 1, y1 + 1, edge, a);
+    rect(s, x0 - 1, y0 + 1, x1 + 1, y1 - 1, edge, a);
+    rect(s, x0, y0, x1, y1, edge, a);
+    rect(s, x0 + 1, y0, x1 - 1, y1, fill, a);
+    rect(s, x0, y0 + 1, x1, y1 - 1, fill, a);
+}
+
+/// A small pixel heart, 14 by 12, its top left at `(x, y)`.
+fn heart<S: Surface + ?Sized>(s: &mut S, x: i32, y: i32, col: V3, a: f64) {
+    const ROWS: [&str; 6] = [".XX.XX.", "XXXXXXX", "XXXXXXX", ".XXXXX.", "..XXX..", "...X..."];
+    for (r, row) in ROWS.iter().enumerate() {
+        for (k, ch) in row.chars().enumerate() {
+            if ch == 'X' {
+                rect(
+                    s,
+                    x + 2 * k as i32,
+                    y + 2 * r as i32,
+                    x + 2 * k as i32 + 2,
+                    y + 2 * r as i32 + 2,
+                    col,
+                    a,
+                );
+            }
+        }
+    }
+}
+
+/// IM2: how far up a plate hops at `t` (negative: up), 3 pixels on each beat, settling in a sixth of a second.
+pub(crate) fn hop(t: f64, beat: f64) -> i32 {
+    if !on("IM2") || beat <= 0.0 {
+        return 0;
+    }
+    let ph = (t / beat).rem_euclid(1.0) * beat;
+    if ph < 0.16 {
+        -((3.0 * (1.0 - ph / 0.16)).round() as i32)
+    } else {
+        0
+    }
+}
+
+/// IK1 and IK2: restyle a word of the card before it goes on the card. `j`: 0 and 2 the names, 1 the VS; `col`
+/// the colour it was stamped in, `fighter` its fighter's own colour. IK1 lays the letters' depth on `layer` (behind,
+/// so it is drawn first) and drops the stamp's flat shadow.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn style_word(
+    wl: &mut crate::title::words::WordLayer,
+    j: usize,
+    col: V3,
+    fighter: V3,
+    beat: f64,
+    t: f64,
+    layer: &mut RgbF,
+    alpha: &mut crate::img::Img<f64>,
+) {
+    let (depth, foil) = (on("IK1") && j != 1, on("IK2"));
+    if !(depth || foil) || wl.w == 0 {
+        return;
+    }
+    let (w, h) = (wl.w, wl.h);
+    let shadow = crate::title::INK.map(|c| c * 0.5);
+    let near = |p: &[f64], c: V3| (p[0] - c[0]).abs() + (p[1] - c[1]).abs() + (p[2] - c[2]).abs() < 6.0;
+    let letter: Vec<bool> = (0..w * h)
+        .map(|i| wl.alpha[i] > 0.5 && !near(&wl.rgb[i * 3..i * 3 + 3], shadow))
+        .collect();
+    if depth {
+        for i in (1..=9).rev() {
+            let (dx, dy) = (i / 2, i);
+            let c = if i == 9 {
+                INK
+            } else {
+                fighter.map(|v| v * (0.78 - 0.055 * i as f64))
+            };
+            for by in 0..h {
+                for bx in 0..w {
+                    let m = by * w + bx;
+                    if !letter[m] {
+                        continue;
+                    }
+                    let (tx, ty) = (bx + dx, by + dy);
+                    if tx < w && ty < h && letter[ty * w + tx] {
+                        continue;
+                    }
+                    let (x, y) = (wl.x + tx, wl.y + ty);
+                    if x >= layer.w || y >= layer.h {
+                        continue;
+                    }
+                    let wa = wl.alpha[m];
+                    for (p, &cc) in layer.px_mut(x, y).iter_mut().zip(&c) {
+                        *p = *p * (1.0 - wa) + cc * wa;
+                    }
+                    let ap = &mut alpha.px_mut(x, y)[0];
+                    *ap = ap.max(wa);
+                }
+            }
+        }
+        for (al, &is) in wl.alpha.iter_mut().zip(&letter) {
+            if !is {
+                *al = 0.0;
+            }
+        }
+    }
+    if foil {
+        let pale = col.map(|c| (c * 0.55 + 255.0 * 0.45).clamp(0.0, 255.0));
+        let is_fill = |m: usize, rgb: &[f64]| {
+            letter[m] && (near(&rgb[m * 3..m * 3 + 3], col) || near(&rgb[m * 3..m * 3 + 3], pale))
+        };
+        let rows: Vec<usize> = (0..w * h).filter(|&m| is_fill(m, &wl.rgb)).map(|m| m / w).collect();
+        let (Some(&top), Some(&bot)) = (rows.iter().min(), rows.iter().max()) else {
+            return;
+        };
+        let light = col.map(|c| c * 0.3 + 255.0 * 0.7);
+        let dark = col.map(|c| c * 0.62);
+        let ph = (t / beat).rem_euclid(1.0) * beat;
+        let glint = (ph < 0.34).then(|| -12.0 + (w as f64 + 30.0) * ph / 0.34);
+        let fills: Vec<usize> = (0..w * h).filter(|&m| is_fill(m, &wl.rgb)).collect();
+        for m in fills {
+            let (bx, by) = (m % w, m / w);
+            let f = (by - top) as f64 / (bot - top).max(1) as f64;
+            let mut c = if f < 0.45 {
+                let u = f / 0.45;
+                [0, 1, 2].map(|k| light[k] + (col[k] - light[k]) * u)
+            } else {
+                let u = (f - 0.45) / 0.55;
+                [0, 1, 2].map(|k| col[k] + (dark[k] - col[k]) * u)
+            };
+            if near(&wl.rgb[m * 3..m * 3 + 3], pale) && f < 0.5 {
+                c = c.map(|v| v * 0.5 + 255.0 * 0.5);
+            }
+            if let Some(g) = glint {
+                let d = bx as f64 + (by - top) as f64 * 0.55 - g;
+                if (-2.5..2.5).contains(&d) {
+                    c = c.map(|v| v * 0.12 + 255.0 * 0.88);
+                }
+            }
+            wl.rgb[m * 3..m * 3 + 3].copy_from_slice(&c);
+        }
+    }
+}
+
+/// Whether a style try-out changes the comment bubble (so the card draws the lab's bubble).
+fn style_bubble() -> bool {
+    ["IP1", "IP2", "IP3", "IP4", "IM1", "IM2", "IM3"].iter().any(|c| on(c))
+}
+
+/// IK3: the team on a slanted ribbon in the fighter's colour, the record in a round gold medal at the end nearest
+/// the middle of the card.
+fn ribbon_blocks(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64, name_a_bottom: i32) {
+    for k in 0..2 {
+        let (team, record) = (fx.teams.as_ref().map(|t| t[k].clone()), rec(fx, k, false));
+        let u = t - g.beat - 0.03 * k as f64;
+        if u < 0.0 || (team.is_none() && record.is_none()) {
+            continue;
+        }
+        let col = fx.col[k];
+        let bw = 196;
+        let slide = ((1.0 - ease_out(u / 0.12)) * 220.0).round() as i32;
+        let (bx, by) = if k == 0 {
+            (340 - bw, (name_a_bottom + 8).clamp(170, 200))
+        } else {
+            (20, 388)
+        };
+        let x0 = if k == 0 { bx + slide } else { bx - slide };
+        let (mx, rx0, rx1) = if k == 0 {
+            (x0 + 25, x0 + 25, x0 + bw)
+        } else {
+            (x0 + bw - 25, x0, x0 + bw - 25)
+        };
+        let ry = by + 6;
+        if let Some(team) = &team {
+            let (word, s) = fit(team, bw - 70, &[2, 1]);
+            slab(out, rx0, ry, rx1, ry + 24, tint(col), deep(col), 1.0);
+            let tx = if k == 0 { rx0 + 32 } else { rx0 + 14 };
+            text(out, &word, s, tx, ry + (24 - 7 * s as i32) / 2, INK, 1.0);
+        }
+        if let Some(r) = &record {
+            // two short ribbon tails under the medal
+            for i in 0..12 {
+                rect(
+                    out,
+                    mx - 15 + i / 4,
+                    ry + 28 + i,
+                    mx - 5 + i / 4,
+                    ry + 29 + i,
+                    deep(col),
+                    1.0,
+                );
+                rect(
+                    out,
+                    mx + 5 - i / 4,
+                    ry + 28 + i,
+                    mx + 15 - i / 4,
+                    ry + 29 + i,
+                    deep(col),
+                    1.0,
+                );
+            }
+            let c = (f64::from(mx), f64::from(ry + 12));
+            px::disc(out, (c.0 + 1.0, c.1 + 2.0), 25.0, INK, 0.45);
+            px::disc(out, c, 25.0, INK, 1.0);
+            px::disc(out, c, 24.0, [170.0, 112.0, 26.0], 1.0);
+            px::disc(out, c, 21.0, [240.0, 190.0, 64.0], 1.0);
+            px::disc(out, (c.0 - 6.0, c.1 - 8.0), 7.0, [252.0, 222.0, 128.0], 0.45);
+            let (word, s) = fit(r, 40, &[2, 1]);
+            let w = width(&word, s);
+            text(out, &word, s, mx - w / 2 + 1, ry + 12 - 7 * s as i32 / 2, INK, 1.0);
+        }
+        let edge = if k == 0 { x0 as f64 } else { (x0 + bw) as f64 };
+        crate::title::bold::burst(
+            out,
+            0xB10C + k as u64,
+            u - 0.10,
+            (edge, f64::from(ry + 12)),
+            8,
+            110.0,
+            220.0,
+            0.30,
+            col,
+        );
+    }
+}
+
+/// IH1: a crisp bar across the screen behind the pinned comment, each half edged in its fighter's colour.
+fn broadcast_bar(img: &mut Rgb8, p: &PictureCtx, y0: i32, y1: i32, a: f64) {
+    if a <= 0.0 {
+        return;
+    }
+    rect(img, 0, y0, 360, y1, INK, 0.84 * a);
+    for (yy, h) in [(y0 - 4, 4), (y1, 4)] {
+        for x in 0..360 {
+            let split = 180 + (yy - y0).signum() * 4;
+            let c = if x < split { tint(p.col[0]) } else { tint(p.col[1]) };
+            rect(img, x, yy, x + 1, yy + h, c, a);
+        }
+    }
+    rect(img, 0, y0, 360, y0 + 1, [255.0, 255.0, 255.0], 0.12 * a);
+}
+
+/// IH2: a big screen hanging over the ring on two cables, behind the pinned comment.
+fn big_screen(img: &mut Rgb8, x0: i32, y0: i32, x1: i32, y1: i32, a: f64) {
+    if a <= 0.0 {
+        return;
+    }
+    let metal = [74.0, 76.0, 90.0];
+    for cx in [x0 + 26, x1 - 26] {
+        rect(img, cx - 1, 0, cx + 1, y0 - 4, [34.0, 34.0, 44.0], a);
+    }
+    rect(img, x0 - 2, y0 + 4, x1 + 4, y1 + 6, INK, 0.5 * a);
+    rect(img, x0 - 4, y0 - 4, x1 + 4, y1 + 4, INK, a);
+    rect(img, x0 - 3, y0 - 3, x1 + 3, y1 + 3, metal, a);
+    rect(img, x0 - 3, y0 - 3, x1 + 3, y0 - 2, [140.0, 142.0, 156.0], a);
+    rect(img, x0, y0, x1, y1, [12.0, 12.0, 24.0], 0.96 * a);
+    for (bx, by) in [(x0 - 2, y0 - 2), (x1, y0 - 2), (x0 - 2, y1), (x1, y1)] {
+        rect(img, bx, by, bx + 2, by + 2, [170.0, 172.0, 186.0], a);
+    }
+}
+
+/// IH2: the screen's scan lines, over whatever it shows.
+fn screen_lines(img: &mut Rgb8, x0: i32, y0: i32, x1: i32, y1: i32) {
+    for y in (y0..y1).step_by(3) {
+        for x in x0..x1 {
+            img.dim(x, y, 0.84);
+        }
+    }
+    for x in x0..x1 {
+        img.add(x, y0, [60.0, 90.0, 150.0], 0.25);
     }
 }
