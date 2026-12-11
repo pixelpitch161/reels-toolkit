@@ -22,7 +22,7 @@ use bf_picture::camera::{Cam, V3};
 use bf_picture::img::Img;
 use bf_picture::look::{DrawnBall, FrameCtx, Pic};
 use bf_picture::ring::PictureCtx;
-use bf_picture::scene::R_BALL as R;
+use bf_picture::scene::{self, R_BALL as R};
 
 use super::form2::{recent, spot_seed};
 use super::{EuphoniumLook, ShellRow, shell_pos};
@@ -33,6 +33,8 @@ type P2 = (f64, f64);
 const INK: V3 = [22.0, 14.0, 30.0];
 const WHITE: V3 = [255.0, 252.0, 244.0];
 const SHADOW: V3 = [24.0, 14.0, 40.0];
+/// Ash: the scorch on a dark floor.
+const ASH: V3 = [128.0, 116.0, 120.0];
 const RED: V3 = [240.0, 60.0, 52.0];
 const GOLD: V3 = [255.0, 214.0, 96.0];
 /// Brass in four flat tones, light to deep, and the edge between facets.
@@ -241,7 +243,10 @@ impl EuphoniumLook {
             crater(arr, cam, &c, t);
         }
         for b in self.comic_blasts(p, t) {
-            scorch(arr, cam, &b);
+            // on a dark floor (Neon Grid, Rock Festival, Black and Gold) the scorch is ash, not shadow
+            let floor = p.venue_floor(b.x, b.z, 0.6, t).unwrap_or(scene::CANVAS);
+            let dark = 0.3 * floor[0] + 0.55 * floor[1] + 0.15 * floor[2] < 70.0;
+            scorch(arr, cam, &b, dark);
         }
         for l in self.comic_lands(t, p) {
             land_floor(arr, cam, &l);
@@ -434,17 +439,39 @@ fn fan_pts(cam: &Cam, b: &Blast, wide: f64, y: f64, d0: f64, dist: &dyn Fn(usize
     pts
 }
 
-fn scorch(s: &mut Img<f32>, cam: &Cam, b: &Blast) {
+fn scorch(s: &mut Img<f32>, cam: &Cam, b: &Blast, dark: bool) {
     if !(0.1..1.4).contains(&b.age) {
         return;
     }
-    let a = if b.age < 0.8 { 0.34 } else { 0.18 };
+    let a: f64 = if b.age < 0.8 { 0.34 } else { 0.18 };
     let reach = b.reach * 0.92;
     let pts = fan_pts(cam, b, 0.95, 0.012, 0.6, &|j, w| {
         let bow = 0.55 + 0.45 * dmath::cos((w - 0.5) * PI);
         reach * bow * if j % 2 == 0 { 1.0 } else { 0.86 }
     });
-    px::poly(s, &pts, SHADOW, a);
+    if dark {
+        px::poly(s, &pts, ASH, (a * 1.5).min(0.5));
+    } else {
+        px::poly(s, &pts, SHADOW, a);
+    }
+    // a burnt edge that cools down the comic flame's colours, and char streaks out from the bell: a dark scorch
+    // alone vanishes on the dark floors (Neon Grid, Black and Gold)
+    let fade = if b.age < 1.1 { 1.0 } else { 0.6 };
+    let edge_col = if b.age < 0.5 {
+        F_ORANGE
+    } else if b.age < 0.9 {
+        F_RED
+    } else {
+        B_DARK
+    };
+    px::polyline(s, &pts[1..pts.len() - 1], 2.0, edge_col, fade);
+    for i in 0..5u64 {
+        let w = (i as f64 + 0.5) / 5.0;
+        let ang = b.ang + b.half * 0.8 * (2.0 * w - 1.0);
+        let q0 = polar(cam, b.x, b.z, ang, 0.8 + 0.15 * px::rnd(b.seed, i), 0.012);
+        let q1 = polar(cam, b.x, b.z, ang, reach * (0.55 + 0.3 * px::rnd(b.seed, i + 7)), 0.012);
+        px::line(s, q0, q1, 1.5, B_DARK, 0.85 * fade);
+    }
 }
 
 // ---------------------------------------------------------------- the point-blank blast
