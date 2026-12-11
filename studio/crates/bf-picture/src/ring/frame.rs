@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 use bf_core::dmath;
 
 use super::canvas::circle_angles;
+use super::floor_fx::FloorFx;
 use super::{Picture, SHARP};
 use crate::camera::V3;
 use crate::config::{FPS, H, W, ss};
@@ -294,11 +295,22 @@ impl Picture {
         stage!(Stage::Skirt, StagePic::U8(fr.pil), Some(fr.dep));
         // ---------------- canvas: per pixel
         let (mut arr, mut depth) = (fr.array(), fr.depth());
-        p.canvas(&fc, &fs, axis, &mut arr, &mut depth);
+        // (an arena) what the fighters' effects do to its floor (`floor_fx`); never in the original arena
+        let lights_base = p.venue.as_ref().map(|_| p.lights_base(t, &cam));
+        let mut floor_fx = lights_base.as_ref().map(FloorFx::new);
+        p.canvas(&fc, &fs, axis, &mut arr, &mut depth, floor_fx.as_mut());
         // lines on the canvas
-        for look in &p.looks {
-            look.canvas_overlay(p, &fc, &mut arr);
+        let before = floor_fx.as_ref().map(|_| arr.clone());
+        for (k, look) in p.looks.iter().enumerate() {
+            if !p.fx_muted[k] {
+                look.canvas_overlay(p, &fc, &mut arr);
+            }
         }
+        if let (Some(x), Some(b)) = (floor_fx.as_mut(), &before) {
+            x.add_drawn(b, &arr);
+        }
+        drop(before);
+        let canvas_arr = floor_fx.as_ref().map(|_| arr.clone());
         stage!(Stage::Canvas, StagePic::F32(arr), Some(depth));
         fr.set_array(&arr, Some(&depth));
         // ---------------- back ropes + posts
@@ -327,7 +339,7 @@ impl Picture {
                 dest.push((dz, Item::Look(k, pay)));
             }
         }
-        for k in 0..2 {
+        for k in (0..2).filter(|&k| !p.fx_muted[k]) {
             for (dz, pay) in p.looks[k].items_free(p, &fc) {
                 items.push((dz, Item::Look(k, pay)));
             }
@@ -362,18 +374,25 @@ impl Picture {
         // ---------------- the fighters' effects over the ring, shards, sparks
         // WC4 (2026-12-10): the other fighter's effects pass behind a ball; a fighter's own stay on top of it
         let behind = p.bold && p.hit_fx.on && t < p.t_ko;
+        let painted = floor_fx.as_ref().map(|_| arr.clone());
         for (j, look) in p.looks.iter().enumerate() {
             let kept = if behind {
                 keep_ball(&arr, &drawn, 1 - j)
             } else {
                 Vec::new()
             };
-            look.over_ring(p, &fc, &mut fr, &mut arr, &mut depth);
+            if !p.fx_muted[j] {
+                look.over_ring(p, &fc, &mut fr, &mut arr, &mut depth);
+            }
             lay_back(&mut arr, &kept);
         }
         p.draw_shards(&mut arr, &cam, t);
         if p.bold {
             p.bold_rope_sparks(&mut arr, &cam, t);
+        }
+        if let (Some(mut x), Some(painted), Some(canvas_arr)) = (floor_fx, painted, canvas_arr) {
+            x.add_drawn(&painted, &arr);
+            x.backing(&mut arr, &canvas_arr, &painted);
         }
         stage!(Stage::OverRing, StagePic::F32(arr), None);
         p.sparks(&mut arr, &cam, t);
@@ -422,8 +441,10 @@ impl Picture {
                 );
             }
         }
-        for look in &p.looks {
-            look.glows(p, &fc, &mut fr, &drawn);
+        for (k, look) in p.looks.iter().enumerate() {
+            if !p.fx_muted[k] {
+                look.glows(p, &fc, &mut fr, &drawn);
+            }
         }
         if p.venue.is_some() {
             p.venue_glows(&mut fr, &cam, t);
@@ -431,6 +452,9 @@ impl Picture {
         for ei in p.events_between(t - 0.15, t, &["hit"]) {
             let e = &p.rec.events[ei];
             let att = super::checked_owner(e);
+            if p.fx_muted[att] {
+                continue;
+            }
             if let Some((r, a)) = p.looks[att].hit_glow(p, e) {
                 let s = cam.wp(&[scene::to_world(e.f(5), e.f(6), R)])[0];
                 let col = p.fl_col[att].map(|c| c * 0.7 + 70.0);
@@ -552,8 +576,10 @@ impl Picture {
             p.bold_spotlight(&mut img, t, &drawn);
         }
         // crisp status overlays (after the grade)
-        for look in &p.looks {
-            look.after_grade(p, &mut img, &fc, &drawn);
+        for (k, look) in p.looks.iter().enumerate() {
+            if !p.fx_muted[k] {
+                look.after_grade(p, &mut img, &fc, &drawn);
+            }
         }
         p.post_fx(&mut img, &cam, t, &fs, &drawn);
         if p.bold {
@@ -568,8 +594,10 @@ impl Picture {
         drop(img);
         let mut log = DrawLog::new();
         // the looks' overlays on the bytes (opt-in `after_post`)
-        for look in &p.looks {
-            look.after_post(p, &mut out, &mut log, &fc, &drawn);
+        for (k, look) in p.looks.iter().enumerate() {
+            if !p.fx_muted[k] {
+                look.after_post(p, &mut out, &mut log, &fc, &drawn);
+            }
         }
         // ---------------- UI: countdown, HP numbers in the balls, fight HUD, captions
         p.countdown(&mut out, &mut log, t, cs, self.counts_inside);
@@ -606,6 +634,13 @@ impl Picture {
     /// render turns this on only when the safe-zone check fails, so a video that passes is drawn as before.
     pub fn keep_counts_inside(&mut self) {
         self.counts_inside = true;
+    }
+
+    /// Leaves fighter `k`'s own effects out of every frame (its canvas marks, lights, items in the air, effects
+    /// over the ring, glows, shimmers and crisp overlays; its ball and what it holds stay). For the every-arena
+    /// check, which draws a moment with and without them; never in a video.
+    pub fn mute_effects(&mut self, k: usize) {
+        self.p.fx_muted[k] = true;
     }
 
     /// The lens's sharp zone on frame `f`: [`SHARP`], or wider where [`Picture::widen_focus`] widened it.

@@ -21,6 +21,7 @@ pub mod arena;
 pub mod ball;
 pub mod canvas;
 pub mod effects;
+pub mod floor_fx;
 pub mod frame;
 pub mod hud;
 pub mod post_fx;
@@ -222,6 +223,9 @@ pub struct PictureCtx {
     pub number_size: f64,
     /// The fight file's arena (`picture.venue`), or `None` for the original arena.
     pub venue: Option<venue::Venue>,
+    /// The fighters whose own effects are left out of the frame ([`Picture::mute_effects`]): the every-arena
+    /// check draws a moment with and without them to measure how well they show. False in every video.
+    pub fx_muted: [bool; 2],
 }
 
 /// One fight's video: the frames of `kit.picture.render`.
@@ -584,6 +588,7 @@ impl Picture {
             hp_x: if reworked { crate::bold::rework::HP_X } else { 1.0 },
             number_size: ff.picture.number_size,
             venue,
+            fx_muted: [false; 2],
             cfg,
             show,
             rec,

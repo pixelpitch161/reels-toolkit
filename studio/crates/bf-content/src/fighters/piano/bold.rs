@@ -25,6 +25,7 @@ use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Payload, Pic};
 use bf_picture::np;
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
+use bf_picture::ring::canvas::FloorPaint;
 use bf_picture::scene::{A, CANVAS_RIM, R_BALL as R, to_world};
 
 use super::{BAR, BRASS, HOLE, KEY_B, KEY_W, Kind, LAT, PAPER, PAPER_DK, PianoLook, Shot, WOOD, int, is_black, num};
@@ -278,9 +279,19 @@ impl PianoLook {
         };
         let sk = (sus / 0.25).min(1.0);
         let bayer = bayer_full();
-        let paint = |light: &mut V3, colr: V3, k_col: f64| {
-            for ch in 0..3 {
-                light[ch] *= colr[ch] / rim[ch] * k_col;
+        // paper, ink and brass painted on the apron: `colour / rim` on the original canvas, the venue's own
+        // floor elsewhere (`fp`)
+        let paint = |light: &mut V3, colr: V3, k_col: f64, fp: Option<&FloorPaint>| match fp {
+            None => {
+                for ch in 0..3 {
+                    light[ch] *= colr[ch] / rim[ch] * k_col;
+                }
+            }
+            Some(f) => {
+                let m = f.mul(colr.map(|v| v * k_col));
+                for ch in 0..3 {
+                    light[ch] *= m[ch];
+                }
             }
         };
         for (j, light) in ic.iter_mut().enumerate() {
@@ -289,6 +300,8 @@ impl PianoLook {
                 continue;
             }
             let bay = bayer.px(c.xs[j], c.ys[j])[0];
+            let fp = p.floor_paint(c.sxp[j], c.szp[j], t);
+            let fp = fp.as_ref();
             let mut add = [0.0; 3];
             let on_paper = !gone && o >= BAR + edge && o <= BAR + DEPTH && la.abs() <= LAT;
             if on_paper {
@@ -321,7 +334,7 @@ impl PianoLook {
                         }
                     }
                 }
-                paint(light, colr, k_col);
+                paint(light, colr, k_col, fp);
                 for ch in 0..3 {
                     add[ch] += sk * 0.22 * gold[ch];
                 }
@@ -330,12 +343,12 @@ impl PianoLook {
             let bar_d = (o - (BAR - 0.022)).abs();
             if la.abs() <= LAT + 0.05 {
                 if bar_d < 0.03 {
-                    paint(light, BRASS, 1.2);
+                    paint(light, BRASS, 1.2, fp);
                     for ch in 0..3 {
                         add[ch] += sk * 0.5 * gold[ch];
                     }
                 } else if bar_d < 0.045 {
-                    paint(light, INK, 1.0);
+                    paint(light, INK, 1.0, fp);
                 }
             }
             let mut gl = 0.0;
@@ -358,13 +371,18 @@ impl PianoLook {
             let sp_d = (o - SPOOL).abs();
             if sp_d < 0.035 && la.abs() <= LAT + 0.02 {
                 if gone || sp_d > 0.02 {
-                    paint(light, WOOD, if (ph * 2.0).rem_euclid(1.0) < 0.5 { 1.15 } else { 0.8 });
+                    paint(
+                        light,
+                        WOOD,
+                        if (ph * 2.0).rem_euclid(1.0) < 0.5 { 1.15 } else { 0.8 },
+                        fp,
+                    );
                 } else {
-                    paint(light, PAPER_DK, 0.8);
+                    paint(light, PAPER_DK, 0.8, fp);
                 }
             }
             if sp_d < 0.04 && (la.abs() - (LAT + 0.06)).abs() < 0.045 {
-                paint(light, BRASS, 1.0);
+                paint(light, BRASS, 1.0, fp);
             }
             for ch in 0..3 {
                 light[ch] += add[ch];

@@ -1110,8 +1110,9 @@ impl Venue {
                 let mut c = scene::canvas_albedo(sx, sz);
                 if self.mood == Mood::Classic {
                     // classic: an off-white canvas, worn
+                    // (0.85 of the first off-white: room for the fighters' light to show on it)
                     c = if inside {
-                        sc([196.0, 188.0, 172.0], 0.92 + 0.08 * fbm(x * 3.0, z * 3.0))
+                        sc([167.0, 160.0, 146.0], 0.92 + 0.08 * fbm(x * 3.0, z * 3.0))
                     } else {
                         [150.0, 30.0, 34.0]
                     };
@@ -1422,7 +1423,8 @@ impl Venue {
                 if !inside {
                     return [190.0, 196.0, 206.0];
                 }
-                let mut c = sc([146.0, 164.0, 186.0], 0.94 + 0.08 * fbm(sx * 2.0, sz * 2.0));
+                // (0.85 of the first ice: room for the fighters' light to show on it)
+                let mut c = sc([124.0, 139.0, 158.0], 0.94 + 0.08 * fbm(sx * 2.0, sz * 2.0));
                 // skate scratches
                 let sx2 = vnoise(sx * 0.7, sz * 0.7) * 20.0;
                 if ((sx * 1.3 + sz * 2.1 + sx2).rem_euclid(1.0)) < 0.03 {
