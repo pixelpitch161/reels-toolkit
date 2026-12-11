@@ -8,8 +8,8 @@ use std::sync::OnceLock;
 use bf_core::grid::Grid;
 
 use super::opening::{
-    BLOCK_W, CREAM, GOLD, HEAD_H, INK, OpeningFx, PALE, ROW_H, WHITE, cut, fit, outlined, plate, put, rect, text,
-    tint, width, wrap,
+    BLOCK_W, CREAM, GOLD, HEAD_H, INK, OpeningFx, PALE, ROW_H, WHITE, cut, fit, outlined, plate, put, rect, text, tint,
+    width, wrap,
 };
 use super::px::{self, Surface};
 use super::{deep, ease_out};
@@ -74,7 +74,11 @@ fn rec(fx: &OpeningFx, k: usize, words: bool) -> Option<String> {
     Some(if w + l == 0 {
         if words { "FIRST FIGHT".into() } else { "NEW".into() }
     } else if words {
-        format!("{w} WIN{} {l} LOSS{}", if w == 1 { "" } else { "S" }, if l == 1 { "" } else { "ES" })
+        format!(
+            "{w} WIN{} {l} LOSS{}",
+            if w == 1 { "" } else { "S" },
+            if l == 1 { "" } else { "ES" }
+        )
     } else {
         format!("{w}-{l}")
     })
@@ -82,6 +86,7 @@ fn rec(fx: &OpeningFx, k: usize, words: bool) -> Option<String> {
 
 // ---------------------------------------------------------------- shapes
 /// A broadcast slab (IL2): a parallelogram leaning right, a stripe of `accent` down its left edge, a light top edge.
+#[allow(clippy::too_many_arguments)]
 fn slab<S: Surface + ?Sized>(s: &mut S, x0: i32, y0: i32, x1: i32, y1: i32, fill: V3, accent: V3, a: f64) {
     let h = (y1 - y0).max(1);
     let lean = 6;
@@ -96,7 +101,15 @@ fn slab<S: Surface + ?Sized>(s: &mut S, x0: i32, y0: i32, x1: i32, y1: i32, fill
         rect(s, x0 + dx, y, x1 + dx, y + 1, fill, a);
         rect(s, x0 + dx, y, x0 + dx + 4, y + 1, accent, a);
     }
-    rect(s, x0 + lean + 4, y0, x1 + lean, y0 + 1, fill.map(|v| (v * 1.3 + 30.0).min(255.0)), a);
+    rect(
+        s,
+        x0 + lean + 4,
+        y0,
+        x1 + lean,
+        y0 + 1,
+        fill.map(|v| (v * 1.3 + 30.0).min(255.0)),
+        a,
+    );
 }
 
 /// A gold count badge: a dark disc in a gold ring with the count in it.
@@ -106,7 +119,15 @@ fn badge<S: Surface + ?Sized>(s: &mut S, c: (f64, f64), r: f64, word: &str, scal
     px::disc(s, c, r, GOLD, a);
     px::disc(s, c, r - 3.0, INK, a);
     let w = width(word, scale);
-    text(s, word, scale, c.0.round() as i32 - w / 2, c.1.round() as i32 - 7 * scale as i32 / 2, GOLD, a);
+    text(
+        s,
+        word,
+        scale,
+        c.0.round() as i32 - w / 2,
+        c.1.round() as i32 - 7 * scale as i32 / 2,
+        GOLD,
+        a,
+    );
 }
 
 // ---------------------------------------------------------------- the bubble, anywhere
@@ -138,11 +159,22 @@ fn short(comment: &str) -> String {
 
 /// The comment bubble with its centre at `c`, lettered `size`, in `a`; its box `[x0, y0, x1, y1]`. `comment`
 /// false: the plate without the comment (REQUESTED BY and the handle).
-fn bubble<S: Surface + ?Sized>(s: &mut S, fx: &OpeningFx, c: (i32, i32), size: Size, comment: bool, a: f64) -> [i32; 4] {
+fn bubble<S: Surface + ?Sized>(
+    s: &mut S,
+    fx: &OpeningFx,
+    c: (i32, i32),
+    size: Size,
+    comment: bool,
+    a: f64,
+) -> [i32; 4] {
     let Some(handle) = fx.handle() else {
         return [0; 4];
     };
-    let body = if on("IC3") { short(&fx.comment) } else { fx.comment.clone() };
+    let body = if on("IC3") {
+        short(&fx.comment)
+    } else {
+        fx.comment.clone()
+    };
     if !comment || body.is_empty() {
         let (name, sn) = fit(handle, 280, &[2, 1]);
         let pick = fx.pick.map(|p| (format!("PICKS {}", fx.names[p]), p));
@@ -165,8 +197,16 @@ fn bubble<S: Surface + ?Sized>(s: &mut S, fx: &OpeningFx, c: (i32, i32), size: S
         }
         return [x0, y0, x0 + w, y0 + h];
     }
-    let size = if on("IC3") && size == Size::Today { Size::Big(3) } else { size };
-    let avail = if matches!(size, Size::Big(_)) { 300 } else { super::opening::BUBBLE_W };
+    let size = if on("IC3") && size == Size::Today {
+        Size::Big(3)
+    } else {
+        size
+    };
+    let avail = if matches!(size, Size::Big(_)) {
+        300
+    } else {
+        super::opening::BUBBLE_W
+    };
     let (mut lines, s_) = match size {
         Size::Big(n) => {
             let mut l = wrap(&body, avail, 2).unwrap_or_default();
@@ -327,7 +367,17 @@ pub(crate) fn card_blocks(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64, seed
             }
         }
         let edge = if k == 0 { x0 as f64 } else { (x0 + bw) as f64 };
-        crate::title::bold::burst(out, seed ^ (0xB10C + k as u64), u - 0.10, (edge, f64::from(by + h / 2)), 8, 110.0, 220.0, 0.30, col);
+        crate::title::bold::burst(
+            out,
+            seed ^ (0xB10C + k as u64),
+            u - 0.10,
+            (edge, f64::from(by + h / 2)),
+            8,
+            110.0,
+            220.0,
+            0.30,
+            col,
+        );
     }
     true
 }
@@ -352,7 +402,14 @@ pub(crate) fn card_over(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64) {
     let word = g.count[step].1;
     let fresh = t - g.count[step].0 < 2.0 / 30.0;
     let (cx, cy) = (226.0, f64::from(b[3]) + 2.0);
-    badge(out, (cx, cy), if fresh { 22.0 } else { 19.0 }, word, if fresh { 4 } else { 3 }, 1.0);
+    badge(
+        out,
+        (cx, cy),
+        if fresh { 22.0 } else { 19.0 },
+        word,
+        if fresh { 4 } else { 3 },
+        1.0,
+    );
 }
 
 // ---------------------------------------------------------------- above the arena, during the count
@@ -384,7 +441,11 @@ fn subs(fx: &OpeningFx, g: &Grid) -> Vec<(f64, f64, String)> {
     let mut t = brk(g) + 0.05;
     if let Some(h) = fx.handle() {
         let more = fx.o.count.saturating_sub(fx.handles.len() as u32);
-        let who = if more > 0 { format!("{h} +{more} ASKED:") } else { format!("{h} ASKED:") };
+        let who = if more > 0 {
+            format!("{h} +{more} ASKED:")
+        } else {
+            format!("{h} ASKED:")
+        };
         out.push((t, t + 1.0, who));
         t += 1.0;
     }
@@ -424,8 +485,20 @@ pub(crate) fn ring_words(p: &PictureCtx, fx: &OpeningFx, img: &mut Rgb8, log: &m
     // IA5: a dark band under the words above the ring, so they read on every arena
     if on("IA5") && counting {
         for yy in 0..150 {
-            let k = if yy < 90 { 0.62 } else { 0.62 * (1.0 - f64::from(yy - 90) / 60.0) };
-            rect(img, 0, 88 + yy, 360, 89 + yy, INK, k * py_min1((t - t0) / 0.12) * py_min1((g.t_fight - t) / 0.1));
+            let k = if yy < 90 {
+                0.62
+            } else {
+                0.62 * (1.0 - f64::from(yy - 90) / 60.0)
+            };
+            rect(
+                img,
+                0,
+                88 + yy,
+                360,
+                89 + yy,
+                INK,
+                k * py_min1((t - t0) / 0.12) * py_min1((g.t_fight - t) / 0.1),
+            );
         }
     }
     let mut handled = on("IT1");
@@ -435,7 +508,15 @@ pub(crate) fn ring_words(p: &PictureCtx, fx: &OpeningFx, img: &mut Rgb8, log: &m
         if counting && fx.o.question {
             let s = if t < t0 + 2.0 / 30.0 { 5 } else { 4 };
             let w = width("WHO WINS?", s);
-            outlined(img, "WHO WINS?", s, 180 - w / 2, y - (7 * (s as i32 - 4)) / 2, GOLD, py_min1((g.t_fight - t) / 0.1));
+            outlined(
+                img,
+                "WHO WINS?",
+                s,
+                180 - w / 2,
+                y - (7 * (s as i32 - 4)) / 2,
+                GOLD,
+                py_min1((g.t_fight - t) / 0.1),
+            );
         }
         // under WHO WINS? in the count; in the fight the first row the side banners leave free
         let rows = banner_rows(p, t);
@@ -533,14 +614,30 @@ pub(crate) fn ring_words(p: &PictureCtx, fx: &OpeningFx, img: &mut Rgb8, log: &m
         if slanted {
             let s = 3;
             let w = width("WHO WINS?", s);
-            slab(img, 180 - w / 2 - 16, y, 180 + w / 2 + 10, y + 7 * s as i32 + 10, GOLD, [22.0, 18.0, 36.0], a);
+            slab(
+                img,
+                180 - w / 2 - 16,
+                y,
+                180 + w / 2 + 10,
+                y + 7 * s as i32 + 10,
+                GOLD,
+                [22.0, 18.0, 36.0],
+                a,
+            );
             text(img, "WHO WINS?", s, 180 - w / 2, y + 5, INK, a);
             y += 7 * s as i32 + 10 + 6;
         } else {
             let s = if t < t0 + 2.0 / 30.0 { 5 } else { 4 };
             let w = width("WHO WINS?", s);
             outlined(img, "WHO WINS?", s, 180 - w / 2, y - (7 * (s as i32 - 4)) / 2, GOLD, a);
-            log.note(180 - w / 2, y, 180 + w / 2, y + 7 * s as i32, Kind::Caption, "WHO WINS?");
+            log.note(
+                180 - w / 2,
+                y,
+                180 + w / 2,
+                y + 7 * s as i32,
+                Kind::Caption,
+                "WHO WINS?",
+            );
             y += 35;
         }
     }
@@ -640,7 +737,11 @@ fn answers_line(p: &PictureCtx, fx: &OpeningFx, img: &mut Rgb8, log: &mut DrawLo
 /// IA3: the answers as two chips in the fighters' colours; the requester's pick has a gold frame and a marker.
 fn poll(p: &PictureCtx, fx: &OpeningFx, img: &mut Rgb8, log: &mut DrawLog, y: i32, a: f64) -> i32 {
     let names = [fx.names[0].as_str(), fx.names[1].as_str()];
-    let s = if names.iter().map(|n| width(n, 2) + 20).sum::<i32>() + 30 <= 316 { 2 } else { 1 };
+    let s = if names.iter().map(|n| width(n, 2) + 20).sum::<i32>() + 30 <= 316 {
+        2
+    } else {
+        1
+    };
     let ws = names.map(|n| width(n, s) + 20);
     let gap = 40;
     let total = ws[0] + gap + ws[1];
@@ -665,7 +766,15 @@ fn poll(p: &PictureCtx, fx: &OpeningFx, img: &mut Rgb8, log: &mut DrawLog, y: i3
         x = x1 + gap;
     }
     let ow = width("OR", 2);
-    outlined(img, "OR", 2, 180 - total / 2 + ws[0] + (gap - ow) / 2, y + (h - 14) / 2, WHITE, a);
+    outlined(
+        img,
+        "OR",
+        2,
+        180 - total / 2 + ws[0] + (gap - ow) / 2,
+        y + (h - 14) / 2,
+        WHITE,
+        a,
+    );
     y + h + 16
 }
 
@@ -673,7 +782,12 @@ fn poll(p: &PictureCtx, fx: &OpeningFx, img: &mut Rgb8, log: &mut DrawLog, y: i3
 fn scoreboard(p: &PictureCtx, fx: &OpeningFx, img: &mut Rgb8, log: &mut DrawLog, y: i32, a: f64) -> i32 {
     let recs = [0, 1].map(|k| rec(fx, k, false).unwrap_or_default());
     let names = [fx.names[0].as_str(), fx.names[1].as_str()];
-    let need = |s: u32| (0..2).map(|k| width(names[k], s) + width(&recs[k], 2) + 22).sum::<i32>() + 34;
+    let need = |s: u32| {
+        (0..2)
+            .map(|k| width(names[k], s) + width(&recs[k], 2) + 22)
+            .sum::<i32>()
+            + 34
+    };
     let s = if need(2) <= 316 { 2 } else { 1 };
     let h = 24;
     let parts = [0, 1].map(|k| width(names[k], s) + width(&recs[k], 2) + 22);
@@ -766,9 +880,8 @@ pub(crate) fn hud_records(p: &PictureCtx, img: &mut Rgb8, bars: &[(i32, i32, i32
     if t >= p.show.grid.t_glide {
         return;
     }
-    for k in 0..2 {
+    for (k, &(xa, xb, yb0, _)) in bars.iter().enumerate() {
         let Some(r) = rec(fx, k, false) else { continue };
-        let (xa, xb, yb0, _) = bars[k];
         let y = yb0 - 3 - 7;
         let name = crate::names::drawn(&p.names[k]).to_string();
         let nw = width(&name, 1);
