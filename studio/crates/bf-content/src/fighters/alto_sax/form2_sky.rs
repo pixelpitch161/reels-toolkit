@@ -112,7 +112,7 @@ impl Sky {
     }
 
     /// The whole figure's strength: up over the first half beat, down over the last.
-    fn amp(&self, t: f64) -> f64 {
+    pub(super) fn amp(&self, t: f64) -> f64 {
         ss(self.t0, self.t0 + 0.4, t) * (1.0 - ss(self.t_end - 0.7, self.t_end, t))
     }
 
@@ -160,13 +160,13 @@ impl Sky {
 }
 
 impl AltoSaxLook {
-    fn skies_live(&self, t: f64) -> impl Iterator<Item = &Sky> {
+    pub(super) fn skies_live(&self, t: f64) -> impl Iterator<Item = &Sky> {
         self.form2.skies.iter().filter(move |s| s.live(t))
     }
 
     // ------------------------------------------------------------ the floor
 
-    pub(super) fn sky_canvas(&self, ic: &mut [V3], c: &CanvasCtx<'_>, t: f64) {
+    pub(super) fn sky_canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>, t: f64) {
         for sky in self.skies_live(t) {
             let amp = sky.amp(t);
             let (_, halo, _, tail) = pal();
@@ -176,10 +176,9 @@ impl AltoSaxLook {
             for (j, light) in ic.iter_mut().enumerate() {
                 let q = [c.sxp[j], c.szp[j]];
                 let dc = len(sub(q, sky.cen));
-                let reach = { 1.0 };
-                let m = 1.0 - dim * reach;
-                for v in light.iter_mut() {
-                    *v *= m;
+                let m = night(p, q, t, dim, 0.0);
+                for ch in 0..3 {
+                    light[ch] *= m[ch];
                 }
                 {
                     // a faint field of stars and the dome's grid: rings round the figure and spokes out of it
@@ -202,8 +201,6 @@ impl AltoSaxLook {
                     }
                 }
             }
-            // gold leaf is laid into a scorched band, so it reads gold and not white on the pale floor
-
             // a little pool of light under every star that is out, a flash where one lands on them
             for (i, s) in sky.stars.iter().enumerate() {
                 let ts = sky.star_t(i);

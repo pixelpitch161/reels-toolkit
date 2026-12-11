@@ -100,7 +100,7 @@ impl Floor {
     }
 
     /// The whole floor's strength: in as it wakes, out after the last beat.
-    fn amp(&self, t: f64) -> f64 {
+    pub(super) fn amp(&self, t: f64) -> f64 {
         ss(self.t0, self.t_on, t) * (1.0 - ss(self.t_last, self.t_end, t))
     }
 
@@ -204,7 +204,7 @@ fn fill_grad(arr: &mut Img<f32>, poly: &[(f64, f64)], (y_top, y_bot): (f64, f64)
 }
 
 impl AltoSaxLook {
-    fn floors_live(&self, t: f64) -> impl Iterator<Item = &Floor> {
+    pub(super) fn floors_live(&self, t: f64) -> impl Iterator<Item = &Floor> {
         self.form2.floors.iter().filter(move |s| s.live(t))
     }
 
@@ -215,7 +215,7 @@ impl AltoSaxLook {
 
     // ------------------------------------------------------------ the floor
 
-    pub(super) fn cols_canvas(&self, ic: &mut [V3], c: &CanvasCtx<'_>, t: f64) {
+    pub(super) fn cols_canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>, t: f64) {
         for fl_ in self.floors_live(t) {
             let amp = fl_.amp(t);
             if amp <= 0.0 {
@@ -245,9 +245,10 @@ impl AltoSaxLook {
                         0.0
                     }
                 });
-                // the floor darkens, more under a lit tile so its colour reads true
-                for v in light.iter_mut() {
-                    *v *= 1.0 - dim - 0.25 * lk;
+                // the floor darkens, more under a lit tile so its colour reads true (in a venue: the night's blue)
+                let m = night(p, q, t, dim, 0.25 * lk);
+                for ch in 0..3 {
+                    light[ch] *= m[ch];
                 }
                 // the grout (the cathedral's lead is thicker)
                 if e < lead {

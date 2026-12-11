@@ -43,6 +43,23 @@ type W2 = [f64; 2];
 // the engine's numbers (bf_sim::brain::alto)
 const LIGHT_R: f64 = 0.7;
 const WHITE: V3 = [255.0, 252.0, 244.0];
+/// In a venue, the night of CONSTELLATION, SATELLITE and LAST DANCE is a planetarium's deep blue dome painted on the floor
+/// (`PictureCtx::floor_paint`): a dark floor (the Neon Grid's, the Rock Festival's) has no light left to dim, so
+/// dimming alone would not show there. The original arena keeps its dimmed violet.
+const DOME: V3 = [30.0, 34.0, 104.0];
+
+/// The light factor of a canvas pixel under a night of depth `dim + more` (0 to 1): the original arena's dimmed canvas,
+/// or in a venue the floor painted [`DOME`] by about that share. LAST DANCE's floor darkens the same way.
+fn night(p: &PictureCtx, q: W2, t: f64, dim: f64, more: f64) -> V3 {
+    match p.floor_paint(q[0], q[1], t) {
+        Some(fp) => {
+            // a little deeper than the original's dim, so a mid-toned floor (the Main Event's) turns blue too
+            let (m, w) = (fp.mul(DOME), ((dim + more) * 1.25).min(1.0));
+            std::array::from_fn(|ch| 1.0 + (m[ch] - 1.0) * w)
+        }
+        None => [1.0 - dim - more; 3],
+    }
+}
 
 // ------------------------------------------------------------------ small maths
 
@@ -496,9 +513,9 @@ impl AltoSaxLook {
                 floor::disc(ic, c, q[0], q[1], 0.5 + age, fl(glow_c, 1.1), 0.6 * (1.0 - age / 0.5));
             }
         }
-        self.sky_canvas(ic, c, t);
-        self.sat_canvas(ic, c, t);
-        self.cols_canvas(ic, c, t);
+        self.sky_canvas(p, ic, c, t);
+        self.sat_canvas(p, ic, c, t);
+        self.cols_canvas(p, ic, c, t);
     }
 
     // ------------------------------------------------------------ above the floor

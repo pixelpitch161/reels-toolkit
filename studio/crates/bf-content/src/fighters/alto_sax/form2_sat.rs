@@ -96,7 +96,7 @@ impl Sat {
     }
 
     /// The whole effect's strength: up as it rises, down after it lands.
-    fn amp(&self, t: f64) -> f64 {
+    pub(super) fn amp(&self, t: f64) -> f64 {
         ss(self.t0, self.t_rise, t) * (1.0 - ss(self.t_land + 0.1, self.t_end, t))
     }
 
@@ -139,7 +139,7 @@ const NEAR_DROP: f64 = 0.35;
 const RB: f64 = 0.6;
 
 impl AltoSaxLook {
-    fn sats_live(&self, t: f64) -> impl Iterator<Item = &Sat> {
+    pub(super) fn sats_live(&self, t: f64) -> impl Iterator<Item = &Sat> {
         self.form2.sats.iter().filter(move |s| s.live(t))
     }
 
@@ -150,15 +150,16 @@ impl AltoSaxLook {
 
     // ------------------------------------------------------------ the floor
 
-    pub(super) fn sat_canvas(&self, ic: &mut [V3], c: &CanvasCtx<'_>, t: f64) {
+    pub(super) fn sat_canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>, t: f64) {
         for sat in self.sats_live(t) {
             let amp = sat.amp(t);
             let (core, edge, _) = pal(self.form2.col);
-            // the ring dims under it; the moon and the planetarium make it night
+            // the ring dims under it (in a venue: a share of the night's blue dome)
             let dim = 0.3 * amp;
-            for light in ic.iter_mut() {
-                for v in light.iter_mut() {
-                    *v *= 1.0 - dim;
+            for (j, light) in ic.iter_mut().enumerate() {
+                let m = night(p, [c.sxp[j], c.szp[j]], t, dim, 0.0);
+                for ch in 0..3 {
+                    light[ch] *= m[ch];
                 }
             }
             let Some((_, foot)) = sat.at(t) else { continue };
