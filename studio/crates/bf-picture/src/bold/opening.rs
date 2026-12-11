@@ -20,7 +20,7 @@ use bf_core::fightfile::Opening;
 use bf_core::grid::Grid;
 use bf_core::py::py_min;
 
-use super::px::{self, Surface};
+use super::px::Surface;
 use super::{deep, ease_out};
 use crate::camera::V3;
 use crate::config::SAFE;
@@ -28,6 +28,8 @@ use crate::font;
 use crate::img::{Img, Rgb8, RgbF};
 use crate::ring::PictureCtx;
 use crate::ui::{DrawLog, Kind};
+
+pub(crate) mod look;
 
 /// The card's dark ink.
 const INK: V3 = [16.0, 10.0, 26.0];
@@ -477,9 +479,9 @@ pub(crate) fn card_bubble(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64) {
     if !fx.together() {
         return;
     }
-    let Some(handle) = fx.handle() else {
+    if fx.handle().is_none() {
         return;
-    };
+    }
     let t_in = g.title[0] + 0.14;
     let c = (180, 300);
     if t < t_in {
@@ -496,69 +498,8 @@ pub(crate) fn card_bubble(out: &mut RgbF, fx: &OpeningFx, g: &Grid, t: f64) {
     } else {
         0
     };
-    let pick = fx.pick.map(|p| (format!("MY PICK: {}", fx.names[p]), p));
-    if fx.comment.is_empty() {
-        // no comment: a plate with the credit
-        let (name, s) = fit(handle, 280, &[2, 1]);
-        let pick = fx.pick.map(|p| (format!("PICKS {}", fx.names[p]), p));
-        let inner = width(&name, s)
-            .max(width("REQUESTED BY", 1))
-            .max(pick.as_ref().map_or(0, |(l, _)| width(l, 1)));
-        let (w, h) = (inner + 22, 16 + 7 * s as i32 + if pick.is_some() { 20 } else { 8 });
-        let (x0, y0) = (c.0 - w / 2, c.1 - h / 2 + dy);
-        plate(out, x0, y0, x0 + w, y0 + h, INK, 1.0);
-        rect(out, x0, y0, x0 + 3, y0 + h, GOLD, 1.0);
-        text(out, "REQUESTED BY", 1, x0 + 12, y0 + 6, GOLD, 1.0);
-        text(out, &name, s, x0 + 12, y0 + 17, WHITE, 1.0);
-        if let Some((line, p)) = pick {
-            text(out, &line, 1, x0 + 12, y0 + 21 + 7 * s as i32, tint(fx.col[p]), 1.0);
-        }
-        return;
-    }
-    // the whole comment: big on up to two lines, else small on up to three
-    let (lines, s) = match wrap(&fx.comment, BUBBLE_W, 2) {
-        Some(l) if l.len() <= 2 => (l, 2),
-        _ => (wrap(&fx.comment, BUBBLE_W, 1).unwrap_or_default(), 1),
-    };
-    let mut lines = lines;
-    if lines.len() > 3 {
-        // what does not fit ends in two dots
-        let per = ((BUBBLE_W + 1) / ADV) as usize;
-        lines[2] = cut(&format!("{} {}", lines[2], lines[3]), per);
-        lines.truncate(3);
-    }
-    let (name, sn) = fit(handle, BUBBLE_W, &[2, 1]);
-    let pick = pick.map(|(l, p)| {
-        let (l, sp) = fit(&l, BUBBLE_W, &[2, 1]);
-        (l, sp, p)
-    });
-    let lead = 7 * s as i32 + 3 * s as i32;
-    let inner = lines
-        .iter()
-        .map(|l| width(l, s))
-        .max()
-        .unwrap_or(0)
-        .max(width(&name, sn))
-        .max(pick.as_ref().map_or(0, |(l, sp, _)| width(l, *sp)));
-    let (hn, hw) = (7 * sn as i32, lead * lines.len() as i32 - 3 * s as i32);
-    let hp = pick.as_ref().map_or(0, |(_, sp, _)| 7 * *sp as i32 + 6);
-    let (w, h) = ((inner + 46).max(150), 8 + hn + 6 + hw + hp + 8);
-    let (x0, y0) = (c.0 - w / 2, c.1 - h / 2 + dy);
-    plate(out, x0, y0, x0 + w, y0 + h, CREAM, 1.0);
-    // the face of whoever wrote it
-    let face = (f64::from(x0 + 18), f64::from(y0 + 18));
-    px::disc(out, face, 11.0, INK, 1.0);
-    px::disc(out, face, 10.0, [240.0, 138.0, 90.0], 1.0);
-    rect(out, x0 + 14, y0 + 14, x0 + 16, y0 + 17, INK, 1.0);
-    rect(out, x0 + 20, y0 + 14, x0 + 22, y0 + 17, INK, 1.0);
-    rect(out, x0 + 14, y0 + 21, x0 + 22, y0 + 23, INK, 1.0);
-    text(out, &name, sn, x0 + 36, y0 + 8, [112.0, 92.0, 160.0], 1.0);
-    for (i, line) in lines.iter().enumerate() {
-        text(out, line, s, x0 + 36, y0 + 8 + hn + 6 + lead * i as i32, INK, 1.0);
-    }
-    if let Some((line, sp, p)) = pick {
-        text(out, &line, sp, x0 + 36, y0 + 8 + hn + 6 + hw + 6, deep(fx.col[p]), 1.0);
-    }
+    // (2026-12-11) a chat comment that hops on the beat
+    look::chat_card(out, fx, (c.0, c.1 + dy + look::bounce(g, t)), 1.0);
 }
 
 /// The widest a line of the requester's bubble may be.
@@ -742,7 +683,11 @@ impl PictureCtx {
         if card_closed {
             return;
         }
-        self.opening_header(fx, img, log, t);
+        if fx.pinned() {
+            self.pinned_comment(fx, img, log, t);
+        } else {
+            self.opening_header(fx, img, log, t);
+        }
         if let Some((line, won)) = fx.answer(self.win)
             && self.t_ko + 1.7 <= t
             && t < self.t_ko + 3.55
@@ -763,7 +708,30 @@ impl PictureCtx {
         }
     }
 
-    /// WHO WINS?, the two answers and the credit line, from the card's break to FIGHT!.
+    /// How tall WHO WINS?, the two answers and the tallest credit line are together, once all are up; `None` when
+    /// there is nothing to draw.
+    fn header_h(&self, fx: &OpeningFx) -> Option<i32> {
+        let mut h = 0;
+        if fx.o.question {
+            let [left, right] = fx.answers();
+            let s = if width(&format!("{left} OR {right}?"), 2) <= LINE_W {
+                2
+            } else {
+                1
+            };
+            h += 28 + 7 + 7 * s as i32 + 8;
+        }
+        let credit = (0..3)
+            .filter_map(|step| fx.credit(step))
+            .map(|(line, _)| 7 * fit(&line, 300, &[2, 1]).1 as i32 + 8)
+            .max();
+        match credit {
+            Some(c) => Some(h + if h > 0 { 6 } else { 0 } + c),
+            None => (h > 0).then_some(h),
+        }
+    }
+
+    /// WHO WINS?, the two answers and the credit line, from the card's break to FIGHT!, on the broadcast bar.
     fn opening_header(&self, fx: &OpeningFx, img: &mut Rgb8, log: &mut DrawLog, t: f64) {
         let g = &self.show.grid;
         let t0 = g.t_doors.0 + 0.25;
@@ -772,6 +740,9 @@ impl PictureCtx {
         }
         let a = py_min(1.0, (g.t_fight - t) / 0.1);
         let mut y = SAFE.1 + 8;
+        if let Some(h) = self.header_h(fx) {
+            self.header_bar(img, y, y + h, t);
+        }
         if fx.o.question {
             // it lands a size bigger for two frames
             let s = if t < t0 + 2.0 / 30.0 { 5 } else { 4 };
