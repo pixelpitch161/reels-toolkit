@@ -409,7 +409,7 @@ impl SubContrabassSaxLook {
         let (me, th) = (f.fs[k].p, f.fs[k].th);
         let st = style();
         if st == ZR21 {
-            self.plan_panel(p, img, cam, t, me, th);
+            self.plan_panel(p, img, cam, t);
         }
         for e in recent(p, k, t, BACK) {
             let age = t - e.t;
@@ -484,16 +484,22 @@ impl SubContrabassSaxLook {
     }
 
     /// ZR21: the blueprint panel the volley draws on the floor, from the aim until its last front is out.
-    fn plan_panel(&self, p: &PictureCtx, img: &mut Img<f32>, cam: &Cam, t: f64, me: [f64; 2], th: f64) {
+    fn plan_panel(&self, p: &PictureCtx, img: &mut Img<f32>, cam: &Cam, t: f64) {
+        let aims: Vec<&Event> = recent(p, self.k, t, BACK).filter(|e| e.kind == "fx_aim").collect();
+        for (i, aim) in aims.iter().enumerate() {
+            let next = aims.get(i + 1).map_or(f64::INFINITY, |e| e.t);
+            self.plan_panel_of(p, img, cam, t, aim, next);
+        }
+    }
+
+    /// One volley's panel: `aim` is its aim, `next` when the next aim starts (its fronts are the ones between).
+    fn plan_panel_of(&self, p: &PictureCtx, img: &mut Img<f32>, cam: &Cam, t: f64, aim: &Event, next: f64) {
         let k = self.k;
         let beat = p.show.grid.beat;
-        let Some(aim) = recent(p, k, t, BACK).filter(|e| e.kind == "fx_aim").last() else {
-            return;
-        };
         let age = t - aim.t;
         let (half, secs, n) = (aim.f(6), aim.f(7), aim.i(8));
         let fronts: Vec<&Event> = recent(p, k, t, BACK)
-            .filter(|e| e.kind == "fx_front" && e.t >= aim.t - 1e-6)
+            .filter(|e| e.kind == "fx_front" && e.t >= aim.t - 1e-6 && e.t < next)
             .collect();
         let reach = fronts.first().map_or(REACH, |e| e.f(8));
         // the panel stays while it aims and while a front of this volley is still on the floor, then fades
@@ -511,7 +517,8 @@ impl SubContrabassSaxLook {
                 .collect()
         };
         let live = on_floor(t);
-        let a = if age < aim_end || !live.is_empty() {
+        let aiming = age < aim_end && next > t;
+        let a = if aiming || !live.is_empty() {
             1.0
         } else if !on_floor(t - 0.12).is_empty() {
             0.66
@@ -520,17 +527,17 @@ impl SubContrabassSaxLook {
         } else {
             return;
         };
-        let grow = if age < aim_end {
+        let grow = if aiming {
             0.6 + 1.0 * bold::ease_out((age / secs.max(1e-6)).min(1.0))
         } else {
             0.0
         };
         let last = if live.is_empty() { on_floor(t - 0.24) } else { live };
         let rr = last.iter().map(|r| r + 0.3).fold(grow, f64::max).min(reach);
-        let rad = R;
+        // drawn from the first front's mouth, or the aim's own mouth and bearing before it fires
         let (cx, cz, ang) = match fronts.first() {
             Some(e) => (e.f(3), e.f(4), e.f(5)),
-            None => (me[0] + rad * dmath::cos(th), me[1] + rad * dmath::sin(th), th),
+            None => (aim.f(3), aim.f(4), aim.f(5)),
         };
         let panel = band(cam, cx, cz, ang, half * 1.04, 0.12, rr, 0.01, 28);
         px::poly(img, &panel, BLUE, 0.82 * a);
