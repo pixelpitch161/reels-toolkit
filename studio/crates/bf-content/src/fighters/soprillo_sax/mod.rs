@@ -18,10 +18,10 @@ mod attacks;
 pub mod card;
 pub mod look;
 pub mod personality;
-mod run_looks;
 pub mod sound;
 mod specials;
 pub mod voice;
+mod wire;
 
 pub use card::{CARD, card};
 pub use look::SoprilloSaxLook;
