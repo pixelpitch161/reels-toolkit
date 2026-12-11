@@ -214,18 +214,20 @@ impl AppState {
                 self.vm.settings.rematch_text = on;
                 fx.push(Effect::SaveSettings(self.vm.settings.clone()));
                 // the preview card follows the switch
-                if self.can_ask() {
-                    fx.push(self.describe_fight());
-                }
+                self.redraw_card(fx);
+            }
+            // A video already rendering keeps the size it started with; the next one and the preview take this.
+            Action::SetNumberSize(pct) if crate::model::fit_number_size(pct) != self.vm.settings.number_size => {
+                self.vm.settings.number_size = crate::model::fit_number_size(pct);
+                fx.push(Effect::SaveSettings(self.vm.settings.clone()));
+                self.redraw_card(fx);
             }
             // A video already rendering keeps the opening it started with; the next one takes this.
             Action::SetIntroCard(card) if card != self.vm.settings.intro => {
                 self.vm.settings.intro = card;
                 fx.push(Effect::SaveSettings(self.vm.settings.clone()));
                 // the preview card follows the switches
-                if self.can_ask() {
-                    fx.push(self.describe_fight());
-                }
+                self.redraw_card(fx);
             }
             // A search already running keeps the stop it started with; the next one takes this.
             Action::SetSearchStop(stop) if stop != self.vm.settings.search_stop => {
@@ -453,6 +455,8 @@ impl AppState {
     /// the Horn vs Trombone rematch had it; where it fits at no scale between the two names the card keeps VS, so
     /// a video never fails for it.
     ///
+    /// The damage numbers' size: Settings' "Damage numbers" as it stands now (`picture.number_size`).
+    ///
     /// [`History::is_rematch`]: crate::model::history::History::is_rematch
     fn job_fight_toml(&self, spec: &crate::model::queue::JobSpec) -> String {
         let own = || spec.fight_toml.clone();
@@ -467,26 +471,17 @@ impl AppState {
             theme: ff.music.theme.clone(),
             handicap: ff.handicap.clone(),
         };
-        let mut changed = false;
-        if ff.picture.opening.is_some() {
-            let plan = self.intro_plan(fighters, Some((spec.seed, &details)));
-            crate::engine::convert::apply_intro(&mut ff, &plan);
-            changed = true;
+        let plan = self.intro_plan(fighters, Some((spec.seed, &details)));
+        let rematch = self.vm.settings.rematch_text && self.vm.history.is_rematch(fighters, spec.seed, Some(&details));
+        // Settings' "Damage numbers"; 100% leaves the file as it is.
+        let size = crate::model::number_scale(self.vm.settings.number_size);
+        let sized = (ff.picture.number_size - size).abs() > 1e-9;
+        ff.picture.number_size = size;
+        if crate::engine::convert::dress_card(&mut ff, Some(&plan), rematch) | sized {
+            ff.to_toml()
+        } else {
+            own()
         }
-        if self.vm.settings.rematch_text
-            && ff.picture.middle.is_none()
-            && self.vm.history.is_rematch(fighters, spec.seed, Some(&details))
-        {
-            let mut re = ff.clone();
-            re.picture.middle = Some((REMATCH.to_string(), bf_core::fightfile::Middle::Divider));
-            if let [a, b] = re.fighters.as_slice()
-                && bf_picture::title::layout::Layout::new(a, b, &re.picture).is_ok()
-            {
-                ff = re;
-                changed = true;
-            }
-        }
-        if changed { ff.to_toml() } else { own() }
     }
 
     /// A fight is asked to be opened, landing on `step`; it replaces any open still waiting (the last one wins).

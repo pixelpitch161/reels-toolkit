@@ -1161,6 +1161,65 @@ fn the_effects_default_to_classic_and_bold_is_opt_in() {
     assert!(e.contains("effects"), "{e}");
 }
 
+/// The arenas (2026-12-09): a file without a venue is the original arena, written back without it; a venue and a
+/// mood read, write and read back, never feed the fight, and another word is refused by name.
+#[test]
+fn venue_defaults_to_original_and_round_trips() {
+    let ff = episode();
+    assert_eq!(ff.picture.venue, "original");
+    assert_eq!(ff.picture.venue_mood, "purple");
+    let text = ff.to_toml();
+    assert!(!text.contains("venue"), "{text}");
+    let mut neon = ff.clone();
+    neon.picture.venue = "neon_grid".into();
+    neon.picture.venue_mood = "ice_blue".into();
+    let text = neon.to_toml();
+    assert!(text.contains("venue = \"neon_grid\""), "{text}");
+    assert!(text.contains("venue_mood = \"ice_blue\""), "{text}");
+    assert_eq!(FightFile::parse(&text).expect("reads back"), neon);
+    for feeds in [[false, false], [true, true]] {
+        assert_eq!(neon.search_key(&feeds), ff.search_key(&feeds));
+    }
+    let mut odd = ff.clone();
+    odd.picture.venue = "sparkly".into();
+    let e = validate_err(&odd);
+    assert!(
+        e.starts_with("picture.venue: must be one of original, main_event"),
+        "{e}"
+    );
+    let mut odd = ff.clone();
+    odd.picture.venue_mood = "sparkly".into();
+    let e = validate_err(&odd);
+    assert!(
+        e.starts_with("picture.venue_mood: must be one of purple, red_hot"),
+        "{e}"
+    );
+}
+
+/// The damage numbers' size (2026-12-10): a file without it is 1.0 and written back without it, so older files
+/// keep their bytes; another size reads, writes and reads back, never feeds the fight, and a size out of range is
+/// refused by name.
+#[test]
+fn number_size_defaults_to_one_and_round_trips() {
+    let ff = episode();
+    assert_eq!(ff.picture.number_size, 1.0);
+    assert!(!ff.to_toml().contains("number_size"));
+    let mut small = ff.clone();
+    small.picture.number_size = 0.75;
+    let text = small.to_toml();
+    assert!(text.contains("number_size = 0.75"), "{text}");
+    assert_eq!(FightFile::parse(&text).expect("reads back"), small);
+    for feeds in [[false, false], [true, true]] {
+        assert_eq!(small.search_key(&feeds), ff.search_key(&feeds));
+    }
+    for odd in [0.4, 1.6, f64::NAN] {
+        let mut big = ff.clone();
+        big.picture.number_size = odd;
+        let e = validate_err(&big);
+        assert!(e.starts_with("picture.number_size: must be from 0.5 to 1.5"), "{e}");
+    }
+}
+
 /// The melody style of the Composed arrangement (sound upgrade, 2026-11-25): an optional word after the music
 /// seed. A file without it reads as none and is written back without it, so every older file is unchanged.
 #[test]
@@ -1325,6 +1384,30 @@ fn hits_and_limit_are_checked() {
     }
     let wrong = parse_err(&with("music_seed = 1", "music_seed = 1\nbacking_hits = 1"));
     assert!(wrong.starts_with("music.backing_hits:"), "{wrong}");
+}
+
+/// The colour designs (`picture.designs`): none by default and written only when a fighter wears one.
+#[test]
+fn designs_are_none_by_default_and_round_trip() {
+    let plain = FightFile::parse(FORMAT1).expect("format 1");
+    assert_eq!(plain.picture.designs, [0, 0]);
+    assert!(!plain.to_toml().contains("designs"));
+    let mut ff = FightFile::parse(&plain.to_toml()).expect("format 2");
+    ff.picture.designs = [1, 0];
+    let text = ff.to_toml();
+    assert!(text.contains("\ndesigns = [1, 0]\n"), "{text}");
+    let back = FightFile::parse(&text).expect("reads back");
+    assert_eq!(back.picture.designs, [1, 0]);
+    assert_eq!(back.to_toml(), text);
+    for bad in [
+        "designs = [1]",
+        "designs = [1, -1]",
+        "designs = [1, \"a\"]",
+        "designs = true",
+    ] {
+        let e = FightFile::parse(&text.replace("designs = [1, 0]", bad)).expect_err(bad);
+        assert!(e.to_string().contains("picture.designs"), "{e}");
+    }
 }
 
 /// The bold hit effects (`picture.hit_fx`): on by default and written only when off; they need the bold effects.

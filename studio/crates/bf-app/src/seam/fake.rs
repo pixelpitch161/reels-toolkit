@@ -323,7 +323,7 @@ impl Engine {
                 }
             }
             Command::SetFilters { r#gen, filters } => self.set_filters(r#gen, filters),
-            Command::LoadTake { take, draft } => {
+            Command::LoadTake { take, draft, .. } => {
                 let items = self.take_items(take, &draft);
                 self.take = Some(self.script(items));
             }
@@ -595,6 +595,8 @@ impl Engine {
             backing_hits: None,
             tuning: Vec::new(),
             pinned: None,
+            venue: crate::model::draft::new_venue(),
+            venue_mood: crate::model::draft::new_venue_mood(),
             base: None,
         }
     }
@@ -861,6 +863,8 @@ mod tests {
             backing_hits: None,
             tuning: Vec::new(),
             pinned: None,
+            venue: crate::model::draft::new_venue(),
+            venue_mood: crate::model::draft::new_venue_mood(),
             base: None,
         }
     }
@@ -1170,6 +1174,9 @@ mod tests {
     fn a_take_arrives_picture_then_sound() {
         let handle = engine(Pace::Instant);
         handle.send(Command::LoadTake {
+            rematch: false,
+            intro: crate::seam::IntroPlan::default(),
+            number_size: 1.0,
             take: 9,
             draft: flute_trombone(Some(18433)),
         });
@@ -1197,6 +1204,9 @@ mod tests {
 
         // Any seed has a take: one the mock-ups never listed too.
         handle.send(Command::LoadTake {
+            rematch: false,
+            intro: crate::seam::IntroPlan::default(),
+            number_size: 1.0,
             take: 10,
             draft: flute_trombone(Some(77)),
         });
@@ -1210,6 +1220,9 @@ mod tests {
         let handle = engine(Pace::Instant);
         for (take, seed) in [(3, 13), (4, 20_413)] {
             handle.send(Command::LoadTake {
+                rematch: false,
+                intro: crate::seam::IntroPlan::default(),
+                number_size: 1.0,
                 take,
                 draft: flute_trombone(Some(seed)),
             });
@@ -1588,6 +1601,9 @@ mod tests {
 
         // A take with no seed, a draft with no seed to queue and a job whose file is not a fight file.
         handle.send(Command::LoadTake {
+            rematch: false,
+            intro: crate::seam::IntroPlan::default(),
+            number_size: 1.0,
             take: 1,
             draft: flute_trombone(None),
         });
@@ -1679,10 +1695,16 @@ mod tests {
 
         // And for a take: the newer take's picture and sound, and nothing of the older one after it.
         handle.send(Command::LoadTake {
+            rematch: false,
+            intro: crate::seam::IntroPlan::default(),
+            number_size: 1.0,
             take: 1,
             draft: flute_trombone(Some(18433)),
         });
         handle.send(Command::LoadTake {
+            rematch: false,
+            intro: crate::seam::IntroPlan::default(),
+            number_size: 1.0,
             take: 2,
             draft: flute_trombone(Some(5627)),
         });
@@ -1777,6 +1799,7 @@ mod tests {
             frame_rate: crate::model::FrameRate::Fps30,
             rematch_text: true,
             intro: Default::default(),
+            number_size: 100,
         };
         let (mut s, fx) = AppState::new(settings, Queue::new(), Vec::new(), 8);
         pump(&handle, &mut s, fx);

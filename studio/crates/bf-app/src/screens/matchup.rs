@@ -5,8 +5,9 @@
 //! edges. The roster's grid has as many columns as fit with every name whole beside its "Left" or "Right" (ruling
 //! M2-R24: three at the reference window, two at the minimum). Each column scrolls by itself when its content does
 //! not fit, and then shows a solid scroll bar without being hovered (the roster does at the minimum window). The
-//! bottom strip (a 1 px `LINE_SOFT` line above it, padded 12 x 16, rows 26 tall and 8 apart) holds three rows:
-//! "Theme", "Tempo" with "Swap sides" and "Balance this match-up" at the right, and "Pair rules", one line per rule
+//! bottom strip (a 1 px `LINE_SOFT` line above it, padded 12 x 16, rows 26 tall and 8 apart) holds its rows:
+//! "Theme", "Arena" (with "Mood" while the Main Event is chosen), "Tempo" with "Swap sides" and "Balance this
+//! match-up" at the right, "Request", and "Pair rules", one line per rule
 //! (the strip grows 18 for each rule after the first). When the pair cannot fight, the reason stands between the
 //! columns and the strip in `TEXT_STRONG`, and "Balance this match-up" is disabled with it. A corner card's ability
 //! lines wrap inside the card.
@@ -76,7 +77,7 @@ const HINT: &str = "Click for the left corner, right-click for the right";
 /// The bottom strip: its padding, the gap between its rows, the dropdown, the slider at most, the value field.
 const STRIP_PAD: (f32, f32) = (16.0, 12.0);
 const STRIP_GAP: f32 = 8.0;
-const STRIP_ROWS: f32 = 4.0;
+const STRIP_ROWS: f32 = 5.0;
 /// The "Request" row: the handles, the pick and the count; the comment takes the room left, this much at least.
 const REQUEST_BY_W: f32 = 190.0;
 const REQUEST_PICK_W: f32 = 170.0;
@@ -85,6 +86,8 @@ const REQUEST_COMMENT_MIN_W: f32 = 90.0;
 /// The height of each pair rule after the first.
 const RULE_H: f32 = 18.0;
 const THEME_W: f32 = 220.0;
+/// The Main Event's "Mood" dropdown.
+const MOOD_W: f32 = 170.0;
 const SLIDER_MAX_W: f32 = 220.0;
 const SLIDER_MIN_W: f32 = 40.0;
 const FIELD_W: f32 = 86.0;
@@ -327,6 +330,10 @@ pub struct NameLayout {
     pub under: bool,
 }
 
+/// The names whose words make no two lines that fit a corner card at 21 (the 14 letters of SUB-CONTRABASS are wider
+/// than the card), and how many letters their first line takes instead: "SUB-CONTRA" over "BASS SAX".
+const HAND_SPLITS: &[(&str, usize)] = &[("SUB-CONTRABASS SAX", 10)];
+
 /// The corner card's name (interface reference 5.1: 28 tall when it fits, 21 when it does not): on one line beside
 /// the portrait at 28 or 21; else, for a name of two words or more, on two lines beside it at 21 (split at the space
 /// nearest its middle: "BASS" over "CLARINET"); else on a line of its own under the portrait, at 21 when that fits,
@@ -351,9 +358,12 @@ pub fn name_layout(mask: &PixelMask, name: &str, beside: f32, under: f32) -> Nam
         .filter(|(_, c)| **c == ' ')
         .map(|(i, _)| i)
         .min_by(|a, b| (*a as f32 - middle).abs().total_cmp(&(*b as f32 - middle).abs()));
+    // a name whose words make no two lines that fit has its split written out
+    let hand = HAND_SPLITS.iter().find(|(n, _)| *n == name).map(|(_, at)| *at);
     // two lines at the space nearest the middle; a single word too long for a line of its own under the portrait
     // (CONTRABASSOON) splits at its middle letter instead ("CONTRA" over "BASSOON")
     let halves = match split {
+        _ if hand.is_some() => hand.map(|at| (at, 0)),
         Some(at) => Some((at, 1)),
         None if !fits(mask.w, NAME_SMALL, under) && chars.len() > 1 => Some((chars.len() / 2, 0)),
         None => None,
@@ -557,7 +567,7 @@ fn strip_row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     );
 }
 
-/// The bottom strip's four rows: the theme, the tempo with the two buttons, the request, the pair rules.
+/// The bottom strip's five rows: the theme, the arena, the tempo with the two buttons, the request, the pair rules.
 fn bottom_strip(ui: &mut Ui, vm: &ViewModel, roster: &Roster, out: &mut Vec<Action>) {
     ui.spacing_mut().item_spacing = vec2(ITEM_GAP, STRIP_GAP);
     let draft = &vm.draft;
@@ -573,6 +583,8 @@ fn bottom_strip(ui: &mut Ui, vm: &ViewModel, roster: &Roster, out: &mut Vec<Acti
             line(ui, RichText::new(&theme.text).font(small()).color(MUTED));
         }
     });
+
+    strip_row(ui, |ui| arena(ui, draft, out));
 
     strip_row(ui, |ui| {
         // Laid out left to right, so the keyboard reaches the tempo before the buttons; the buttons' room is kept
@@ -603,6 +615,49 @@ fn bottom_strip(ui: &mut Ui, vm: &ViewModel, roster: &Roster, out: &mut Vec<Acti
     strip_row(ui, |ui| request(ui, draft, out));
 
     pair_rules(ui, &vm.pair_rules);
+}
+
+/// The arenas as the "Arena" dropdown shows them, in [`bf_core::fightfile::VENUES`]' order.
+const VENUE_NAMES: [&str; 13] = [
+    "Original",
+    "Main Event",
+    "Concert Hall",
+    "Rock Festival",
+    "Neon Grid",
+    "Jazz Club",
+    "Fiesta Plaza",
+    "Barn Dance",
+    "Friday Night Lights",
+    "Colosseum",
+    "Warehouse Cage",
+    "Cathedral",
+    "Ice Rink",
+];
+
+/// The Main Event's moods as the "Mood" dropdown shows them, in [`bf_core::fightfile::VENUE_MOODS`]' order.
+const MOOD_NAMES: [&str; 5] = ["Purple", "Red hot", "Ice blue", "Black and gold", "Classic boxing"];
+
+/// The "Arena" row (2026-12-09): where the fight is drawn, and the Main Event's mood while it is chosen. Only the
+/// picture changes; the fight and its seeds stay the same.
+fn arena(ui: &mut Ui, draft: &Draft, out: &mut Vec<Action>) {
+    use bf_core::fightfile::{VENUE_MOODS, VENUES};
+    cell(ui, LABEL_W, CONTROL_H, RichText::new("Arena").font(body()).color(MUTED));
+    let names: Vec<String> = VENUE_NAMES.iter().map(|n| n.to_string()).collect();
+    let chosen = VENUES.iter().position(|v| *v == draft.venue).unwrap_or(0);
+    if let Some(i) = buttons::dropdown(ui, "Arena", &names, chosen, THEME_W)
+        && i != chosen
+    {
+        out.push(Action::SetVenue(VENUES[i].to_string()));
+    }
+    if draft.venue == VENUES[1] {
+        let moods: Vec<String> = MOOD_NAMES.iter().map(|n| n.to_string()).collect();
+        let chosen = VENUE_MOODS.iter().position(|v| *v == draft.venue_mood).unwrap_or(0);
+        if let Some(i) = buttons::dropdown(ui, "Mood", &moods, chosen, MOOD_W)
+            && i != chosen
+        {
+            out.push(Action::SetVenueMood(VENUE_MOODS[i].to_string()));
+        }
+    }
 }
 
 /// The "Request" row: who asked for this fight (their handles), their comment, who they said would win, and how
@@ -818,6 +873,19 @@ mod tests {
         }
         let (_, contrabass) = get("CONTRABASS");
         assert_eq!((contrabass.scale, contrabass.under), (NAME_SMALL, true));
+        // SUB-CONTRABASS SAX: no space gives two lines that fit, so "SUB-CONTRA" over "BASS SAX" under the portrait
+        let (one, sub) = get("SUB-CONTRABASS SAX");
+        assert_eq!((sub.scale, sub.under), (NAME_SMALL, true));
+        assert_eq!((sub.mask.w, sub.mask.h), (10 * 6 - 1, 15));
+        for y in 0..7 {
+            for x in 0..47 {
+                assert_eq!(
+                    lit(&sub.mask, x, y + 8),
+                    lit(&one, 60 + x, y),
+                    "BASS SAX from column 60"
+                );
+            }
+        }
     }
 
     #[test]

@@ -713,6 +713,7 @@ mod tests {
             frame_rate: crate::model::FrameRate::Fps30,
             rematch_text: true,
             intro: Default::default(),
+            number_size: 100,
         }
     }
 

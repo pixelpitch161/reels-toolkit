@@ -94,6 +94,30 @@ pub struct Settings {
     /// change applies to the next video that starts.
     #[serde(default)]
     pub intro: IntroCard,
+    /// The size of the damage numbers and hit counts, in percent of today's (Settings' "Damage numbers", 50 to 150
+    /// in steps of 5; 100 by default). The K.O. number keeps its size. A change applies to the next video that
+    /// starts and to the preview.
+    #[serde(default = "full_size")]
+    pub number_size: u32,
+}
+
+/// The damage numbers' size range in Settings, in percent, and the slider's step.
+pub const NUMBER_SIZE_PCT: (u32, u32, u32) = (50, 150, 5);
+
+fn full_size() -> u32 {
+    100
+}
+
+/// A "Damage numbers" percent kept inside the range and on a step of 5.
+pub fn fit_number_size(pct: u32) -> u32 {
+    let (lo, hi, step) = NUMBER_SIZE_PCT;
+    let p = pct.clamp(lo, hi);
+    ((p + step / 2) / step * step).clamp(lo, hi)
+}
+
+/// The fight file's `picture.number_size` for a percent.
+pub fn number_scale(pct: u32) -> f64 {
+    f64::from(fit_number_size(pct)) / 100.0
 }
 
 /// Settings' "Intro card" switches.

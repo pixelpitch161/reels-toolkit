@@ -71,9 +71,14 @@ impl AppState {
             loading: true,
             ..TakeView::default()
         };
+        self.retake = false;
+        let (rematch, intro) = self.card_facts();
         fx.push(Effect::Send(Command::LoadTake {
             take: self.last_take,
             draft: self.vm.draft.clone(),
+            rematch,
+            intro,
+            number_size: crate::model::number_scale(self.vm.settings.number_size),
         }));
     }
 

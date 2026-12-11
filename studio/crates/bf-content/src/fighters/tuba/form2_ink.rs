@@ -42,19 +42,6 @@ pub(super) enum VItem {
     Bar([f64; 2], [f64; 2], f64, f64, V3, bool),
 }
 
-/// A white (or any colour of) flash over the whole picture.
-fn flash(img: &mut Pic, col: V3, a: f64) {
-    if a <= 0.0 {
-        return;
-    }
-    let (w, h) = Surface::size(img);
-    for y in 0..h {
-        for x in 0..w {
-            Surface::add(img, x as i32, y as i32, col, a);
-        }
-    }
-}
-
 /// A small tumbling tile.
 fn tile(img: &mut Pic, c: (f64, f64), s: f64, rot: f64, col: V3, a: f64) {
     let pts: Vec<(f64, f64)> = (0..4)
@@ -602,7 +589,10 @@ impl TubaLook {
             if let Some(c) = hit_at
                 && since < 0.4
             {
-                flash(img, HOT, 0.65 * (1.0 - since / 0.1));
+                // WC3 (2026-12-10): the flash lights the spot it lands on, never the whole picture
+                let k = (1.0 - since / 0.12).max(0.0);
+                px::disc(img, c, 60.0 + 40.0 * (since / 0.12).min(1.0), HOT, 0.55 * k);
+                px::disc(img, c, 26.0, bold::WHITE, 0.8 * k);
                 let u = since / 0.4;
                 px::star(
                     img,

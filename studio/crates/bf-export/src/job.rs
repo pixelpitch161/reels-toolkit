@@ -413,7 +413,8 @@ impl Job<'_> {
         let cfg = &pic.ctx().cfg;
         let show = &pic.ctx().show;
         let sheet = BeatSheet::for_fight([&cfg[0], &cfg[1]], self.ff.bold()).shown_hp(self.ff.hp_shown());
-        let lows = [cfg[0].low.name.as_str(), cfg[1].low.name.as_str()];
+        let rec = &pic.ctx().rec;
+        let lows = [rec.move_shown(0, &cfg[0].low.name), rec.move_shown(1, &cfg[1].low.name)];
         let story = story(self.pic_rec, &show.grid, &sheet, lows);
         let plan = BandPlan::of(self.ff)?;
         let checked = pre_render_keeping(pic, st, show, &story, &plan, self.workers, self.cancel)

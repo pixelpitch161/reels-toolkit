@@ -65,7 +65,7 @@ pub(super) fn circle_angles(n: usize) -> Vec<f64> {
 impl PictureCtx {
     /// The arena floor, per pixel: the spill under the ring and the corner lights, dithered in steps of 6. Fills
     /// the `float32` picture and the depth buffer (`arr[:] = ...`, `depth[:] = dd`).
-    pub(super) fn floor(&self, cam: &Cam, l: &Lights, arr: &mut Img<f32>, depth: &mut Img<f32>) {
+    pub(super) fn floor(&self, cam: &Cam, l: &Lights, arr: &mut Img<f32>, depth: &mut Img<f32>, t: f64) {
         let (xs, ys) = pixels();
         let (gx, gz, dd) = cam.ground_hit(xs, ys, FLOOR_Y);
         for i in 0..W * H {
@@ -74,6 +74,12 @@ impl PictureCtx {
             // I = [0.20, 0.18, 0.26] + (np.exp(-np.maximum(rr - 4.6, 0) / 3.0) * 0.55) * [1.0, 0.95, 1.05]
             let e = dmath::exp(-np::maximum(rr - 4.6, 0.0) / 3.0) * 0.55;
             let mut light = [0.0 + 0.20 + e * 1.0, 0.0 + 0.18 + e * 0.95, 0.0 + 0.26 + e * 1.05];
+            let ven = self.venue.as_ref().map(|v| {
+                let fa = v.pal.floor_amb;
+                let k = v.pal.floor_spill / 0.55;
+                light = [fa[0] + e * k, fa[1] + e * 0.95 * k, fa[2] + e * 1.05 * k];
+                v.floor(x, z, t, self.show.grid.beat)
+            });
             for (lp, lc, r_) in &l.points {
                 let h = lp[1] - FLOOR_Y;
                 let dist = ((lp[0] - x) * (lp[0] - x) + h * h + (lp[2] - z) * (lp[2] - z)).sqrt();
@@ -88,7 +94,11 @@ impl PictureCtx {
             let b = bayer(i % W, i / W);
             for c in 0..3 {
                 // arr[:] = np.floor(alb * I / 6 + BAYER_FULL[..., None]) * 6
-                arr.data[i * 3 + c] = ((ARENA_FLOOR[c] * check * light[c] / 6.0 + b).floor() * 6.0) as f32;
+                let v = match &ven {
+                    Some((alb, emit)) => alb[c] * light[c] + emit[c],
+                    None => ARENA_FLOOR[c] * check * light[c],
+                };
+                arr.data[i * 3 + c] = ((v / 6.0 + b).floor() * 6.0) as f32;
             }
             depth.data[i] = dd[i] as f32;
         }
@@ -132,6 +142,9 @@ impl PictureCtx {
 
     /// `draw_rope_side(s)`: the three ropes of side `s`; the middle one in its fighter's colour.
     pub(super) fn draw_rope_side(&self, fr: &mut Frame, cam: &Cam, l: &Lights, t: f64, s: usize) {
+        if self.venue.is_some() && self.venue_rope_side(fr, cam, l, t, s) {
+            return;
+        }
         // np.array([[0, 1.0, 0.3]]) / np.linalg.norm([0, 1, 0.3])
         let up = [0.0, 1.0, 0.3];
         let nrm = v3::div(up, v3::norm(up));
@@ -240,7 +253,10 @@ impl PictureCtx {
             ys: &ys,
             xs: &xs,
         };
-        let mut alb: Vec<V3> = (0..n).map(|j| canvas_albedo(sxp[j], szp[j])).collect();
+        let mut alb: Vec<V3> = match &self.venue {
+            Some(v) => (0..n).map(|j| v.canvas(sxp[j], szp[j], t)).collect(),
+            None => (0..n).map(|j| canvas_albedo(sxp[j], szp[j])).collect(),
+        };
         // the looks' albedo (opt-in `canvas_albedo`)
         for look in &self.looks {
             look.canvas_albedo(self, &mut alb, &c);
@@ -292,6 +308,14 @@ impl PictureCtx {
         let mut col: Vec<V3> = (0..n)
             .map(|j| std::array::from_fn(|ch| alb[j][ch] * ic[j][ch]))
             .collect();
+        if self.venue.is_some() {
+            for j in 0..n {
+                let e = self.venue_canvas_add(sxp[j], szp[j], t, alb[j], fs);
+                for ch in 0..3 {
+                    col[j][ch] += e[ch];
+                }
+            }
+        }
         for look in &self.looks {
             look.canvas_paint(self, &mut col, &ic, &c);
         }

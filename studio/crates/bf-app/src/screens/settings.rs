@@ -7,6 +7,8 @@
 //! - "Video encoding": the segments "Best quality" and "Faster" (`SetEncode`), and what they mean;
 //! - "Frame rate": the segments "30 fps" and "60 fps" (`SetFrameRate`), and what they mean;
 //! - "Rematch intro": a switch "Show REMATCH in place of VS" (`SetRematchText`), and what it means;
+//! - "Damage numbers": a slider from 50% to 150% in steps of 5 and a value field (`SetNumberSize`), and what it
+//!   means;
 //! - "Stop the search at": the segments "200 fits", "1,000 fits", "5,000 fits" and "No limit" (`SetSearchStop`),
 //!   and what they mean;
 //! - "Video encoder": the engine's line for the ffmpeg that was found (it says where from), or what to do when
@@ -103,6 +105,16 @@ const WHOLE: Unit<'static> = Unit {
     decimals: 0,
 };
 
+/// How the damage numbers' size is written: a whole percent.
+const PERCENT: Unit<'static> = Unit {
+    prefix: "",
+    suffix: "%",
+    decimals: 0,
+};
+/// What "Damage numbers" does.
+const NUMBER_SIZE_NOTE: &str = "The size of the damage numbers and hit counts in the fight. The K.O. number keeps its \
+     size. Applies to the next video that starts and to the preview.";
+
 /// Draws it into `ui` from `vm`, pushing what the owner does to `out`.
 pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let area = ScrollArea::vertical()
@@ -135,6 +147,7 @@ fn settings_rows(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     row(ui, "Frame rate", |ui| frame_rate(ui, vm, out));
     row(ui, "Rematch intro", |ui| rematch_text(ui, vm, out));
     row(ui, "Intro card", |ui| intro_card(ui, vm, out));
+    row(ui, "Damage numbers", |ui| number_size(ui, vm, out));
     row(ui, "Stop the search at", |ui| search_stop(ui, vm, out));
     row(ui, "Video encoder", |ui| {
         let text = match &vm.ffmpeg {
@@ -270,6 +283,32 @@ fn worker_threads(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             wording::plural(cores as u64, "core", "cores")
         ),
     );
+}
+
+/// The damage numbers' slider (50% to 150%, steps of 5) and its value field, then what it means. A change pushes
+/// `SetNumberSize` with the new percent, kept on a step of 5.
+fn number_size(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    let (lo, hi, step) = crate::model::NUMBER_SIZE_PCT;
+    let range = (f64::from(lo), f64::from(hi));
+    let current = vm.settings.number_size;
+    let slider_w = (ui.available_width() - VALUE_W - ITEM_GAP).floor();
+    ui.horizontal(|ui| {
+        let mut on_slider = f64::from(current);
+        let moved = bar_slider(ui, "Damage numbers", &mut on_slider, range, f64::from(step), slider_w);
+        let mut in_field = f64::from(current);
+        value_field(ui, "Damage numbers value", &mut in_field, range, PERCENT, VALUE_W);
+        let wanted = if moved.changed {
+            Some(on_slider)
+        } else {
+            (in_field != f64::from(current)).then_some(in_field)
+        };
+        if let Some(wanted) = wanted.map(|n| crate::model::fit_number_size(n.round().clamp(range.0, range.1) as u32))
+            && wanted != current
+        {
+            out.push(Action::SetNumberSize(wanted));
+        }
+    });
+    note(ui, NUMBER_SIZE_NOTE);
 }
 
 /// "Best quality" and "Faster", the chosen one inverted, then what they mean. A click on the other pushes

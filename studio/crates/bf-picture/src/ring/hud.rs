@@ -4,6 +4,7 @@
 
 use bf_core::event::Event;
 use bf_core::py::py_max;
+use bf_core::recording::Recording;
 use bf_core::roster::FighterCfg;
 use serde_json::Value as Json;
 
@@ -110,9 +111,12 @@ fn hold(cfg: &FighterCfg, slot: &str, beat: f64, bar: f64) -> Result<f64, Pictur
 }
 
 /// `_abil_build()` and `ABIL_HOLD`: the HUD's ability list from the run's events up to the K.O.
+///
+/// A move a rework renamed shows by its new name in a fight of that form ([`Recording::move_shown`]), as its
+/// `ability` events carry it.
 pub(super) fn abilities(
     cfg: &[FighterCfg; 2],
-    ev: &[Event],
+    rec: &Recording,
     t_ko: f64,
     beat: f64,
     bar: f64,
@@ -122,19 +126,16 @@ pub(super) fn abilities(
     for k in 0..2 {
         for (s, (slot, _)) in SLOTS.iter().enumerate() {
             let ab = ability(&cfg[k], slot)?;
-            names[k][s] = ab
-                .get("name")
-                .and_then(Json::as_str)
-                .ok_or_else(|| {
-                    PictureError::Roster(format!("{}'s ability {slot} has no name in the roster", cfg[k].name))
-                })?
-                .to_string();
+            let name = ab.get("name").and_then(Json::as_str).ok_or_else(|| {
+                PictureError::Roster(format!("{}'s ability {slot} has no name in the roster", cfg[k].name))
+            })?;
+            names[k][s] = rec.move_shown(k, name).to_string();
             holds[k][s] = hold(&cfg[k], slot, beat, bar)?;
         }
     }
     let mut unlock: [[Option<f64>; 3]; 2] = Default::default();
     let mut uses: [[Vec<f64>; 3]; 2] = Default::default();
-    for e in ev {
+    for e in &rec.events {
         if e.t > t_ko + 1e-6 {
             break;
         }
@@ -421,7 +422,7 @@ impl PictureCtx {
             let hp = self.hp_at(k, t);
             Fighter {
                 name: crate::names::drawn(&self.names[k]).to_string(),
-                color: self.col[k],
+                color: self.looks[k].hud_colour().unwrap_or(self.col[k]),
                 hp,
                 hp_max: 100.0,
                 trail: Some(py_max(hp, hp_lag)),

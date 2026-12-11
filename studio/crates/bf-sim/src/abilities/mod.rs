@@ -105,23 +105,20 @@ pub fn has(fight: &Fight, k: usize, kind: &AbilityKind) -> bool {
 /// then does nothing, as `fight.py` does for a kind it has no branch for.
 pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
     let ab = slot.of(fight.balls[k].cfg);
-    if crate::brain::horn::on(fight, k)
-        && crate::brain::horn2::which(fight) > 0
-        && !crate::brain::horn3::takes(fight, k, &ab.kind)
-    {
-        // the round-2 and round-3 try-outs show only what they name: no special of today's
+    if crate::brain::horn::on(fight, k) && !crate::brain::horn::takes(fight, k, &ab.kind) {
+        // the second form's Horn has its own three specials and no other
         return;
     }
-    if crate::brain::piccolo::on(fight, k) && !crate::brain::piccolo::sp::takes(fight, k, &ab.kind) {
-        // the Piccolo's try-outs show only what they name: its standard attack, and the round-2 special named
+    if crate::brain::piccolo::on(fight, k) && !crate::brain::piccolo::takes(fight, k, &ab.kind) {
+        // the second form's Piccolo has its own three specials and no other
+        return;
+    }
+    if crate::brain::violin::on(fight, k) && !crate::brain::violin::takes(fight, k, &ab.kind) {
+        // the second form's Violin has its own three specials and no other
         return;
     }
     if crate::brain::alto::on(fight, k) && !crate::brain::alto::takes(fight, k, &ab.kind) {
         // the Alto's try-outs show only what they name: their standard attack, and the special named
-        return;
-    }
-    if crate::brain::violin::on(fight, k) && !crate::brain::violin2::takes(fight, k, &ab.kind) {
-        // the Violin's try-outs show only what they name: its standard attack, and the round-2 special named
         return;
     }
     fight.socket("trigger.ability");
@@ -129,7 +126,8 @@ pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
     let first = !b.used[slot.index()];
     b.used[slot.index()] = true;
     let data = vec![
-        Value::Str(ab.name.clone()),
+        // a rework form can show a move by another name (the second form's Horn: FLASHOVER)
+        Value::Str(crate::brain::horn::shown(fight, k, ab).to_string()),
         Value::Str(ab.kind.name().to_string()),
         Value::Int(i64::from(first)),
     ];
@@ -154,10 +152,11 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
     fight.socket("trigger.dispatch");
     if crate::brain::tuba::fire(fight, k, ab)
         || crate::brain::euphonium::fire(fight, k, ab)
+        || crate::brain::soprillo::fire(fight, k, ab)
         || crate::brain::flute::fire(fight, k, ab)
-        || crate::brain::horn3::fire(fight, k, ab)
-        || crate::brain::violin2::fire(fight, k, ab)
-        || crate::brain::piccolo::sp::fire(fight, k, ab)
+        || crate::brain::subsax::fire(fight, k, ab)
+        || crate::brain::violin::fire(fight, k, ab)
+        || crate::brain::piccolo::fire(fight, k, ab)
         || crate::brain::alto::sp::fire(fight, k, ab)
         || crate::brain::alto::sat::fire(fight, k, ab)
         || crate::brain::alto::cols::fire(fight, k, ab)
@@ -315,6 +314,12 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         AbilityKind::River => tuonela::start_river(fight, k, ab),
         AbilityKind::StillWater => tuonela::start_still_water(fight, k, ab),
         AbilityKind::Neither => tuonela::start_neither(fight, k, ab),
+        // SUB-CONTRABASS SAX's three (Studio kinds): `brain::subsax::fire` above took them for the sax itself, and
+        // they are its own body, so a fighter that copies one gets nothing
+        AbilityKind::Far | AbilityKind::Record | AbilityKind::Years => {}
+        // SOPRILLO SAX's three (Studio kinds): `brain::soprillo::fire` above took them for the sax itself, and they
+        // are its own body, so a fighter that copies one gets nothing
+        AbilityKind::Shrink | AbilityKind::World | AbilityKind::Tiny => {}
         // BASS GUITAR's (Studio kinds, in its weapon's module)
         AbilityKind::FretSlide => pick::start_fret_slide(fight, k, ab),
         AbilityKind::Headstock => pick::start_headstock(fight, k, ab),

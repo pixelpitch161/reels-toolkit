@@ -16,6 +16,7 @@ fn settings() -> Settings {
         frame_rate: crate::model::FrameRate::Fps30,
         rematch_text: true,
         intro: Default::default(),
+        number_size: 100,
     }
 }
 
@@ -285,7 +286,7 @@ fn music_settings_keep_the_generation() {
     assert_eq!(s.vm.draft.seed, Some(18433));
     assert!(matches!(
         &sent(&fx)[..],
-        [Command::LoadTake { take: 2, draft }] if draft.seed == Some(18433) && draft.chord_loop == 0
+        [Command::LoadTake { take: 2, draft, .. }] if draft.seed == Some(18433) && draft.chord_loop == 0
     ));
 }
 
@@ -378,7 +379,7 @@ fn the_band_level_is_kept_in_range_and_asks_for_a_take() {
     assert_eq!(s.generation(), before);
     assert!(matches!(
         &sent(&fx)[..],
-        [Command::LoadTake { take: 2, draft }] if draft.seed == Some(18433) && draft.band_level == Some(3.0)
+        [Command::LoadTake { take: 2, draft, .. }] if draft.seed == Some(18433) && draft.band_level == Some(3.0)
     ));
     let fx = s.dispatch(Action::SetBandLevel(3.0));
     assert!(sent(&fx).is_empty(), "the same level again asks for nothing");
@@ -716,12 +717,12 @@ fn choosing_a_seed_asks_for_its_take() {
     assert!(s.vm.take.loading);
     // The output folder is checked again for the new seed (Task 12).
     assert!(
-        matches!(&sent(&fx)[..], [Command::LoadTake { take: 1, draft }, Command::CheckFolder { .. }]
+        matches!(&sent(&fx)[..], [Command::LoadTake { take: 1, draft, .. }, Command::CheckFolder { .. }]
         if draft.seed == Some(18433))
     );
     let fx = s.dispatch(Action::SelectSeed(20418));
     assert!(
-        matches!(&sent(&fx)[..], [Command::LoadTake { take: 2, draft }, Command::CheckFolder { .. }]
+        matches!(&sent(&fx)[..], [Command::LoadTake { take: 2, draft, .. }, Command::CheckFolder { .. }]
         if draft.seed == Some(20418))
     );
 }
@@ -1652,4 +1653,75 @@ fn the_preview_card_follows_the_intro_switches_and_the_records() {
         s.dispatch(Action::SetIntroCard(off)).is_empty(),
         "no change, nothing to do"
     );
+}
+
+/// The Match-up screen's "Arena" row (2026-12-09): a new fight starts in the Main Event, purple; an arena or mood
+/// word changes the draft, another word changes nothing, and none of it is a new fight.
+#[test]
+fn the_arena_row_sets_the_drafts_arena() {
+    let mut s = ready();
+    assert_eq!(
+        (s.vm.draft.venue.as_str(), s.vm.draft.venue_mood.as_str()),
+        ("main_event", "purple")
+    );
+    let generation = s.generation();
+    s.dispatch(Action::SetVenueMood("black_gold".to_string()));
+    s.dispatch(Action::SetVenue("cathedral".to_string()));
+    assert_eq!(
+        (s.vm.draft.venue.as_str(), s.vm.draft.venue_mood.as_str()),
+        ("cathedral", "black_gold")
+    );
+    s.dispatch(Action::SetVenue("sparkly".to_string()));
+    s.dispatch(Action::SetVenueMood("sparkly".to_string()));
+    assert_eq!(
+        (s.vm.draft.venue.as_str(), s.vm.draft.venue_mood.as_str()),
+        ("cathedral", "black_gold")
+    );
+    assert_eq!(s.generation(), generation, "the arena is no new fight");
+    s.dispatch(Action::SwapSides);
+    assert_eq!(s.vm.draft.venue, "cathedral", "a swap keeps the arena");
+}
+
+/// With a seed chosen, the take's video carries the preview card's opening and REMATCH, and a change to the request,
+/// the switches or the records asks for the take again once a step opens or the player is used, not on each key.
+#[test]
+fn the_takes_card_carries_the_opening_and_is_made_again_when_it_changes() {
+    let take_asked = |fx: &[Effect]| {
+        sent(fx).iter().find_map(|c| match c {
+            Command::LoadTake {
+                take, rematch, intro, ..
+            } => Some((*take, *rematch, *intro)),
+            _ => None,
+        })
+    };
+    let mut s = ready();
+    let row = ["TROMBONE".to_string(), "FLUTE".to_string()];
+    let id = s.vm.history.record(row, 5, Some("FLUTE".to_string()), 1);
+    s.dispatch(Action::SetUploaded { id, uploaded: true });
+    let (first, rematch, intro) = take_asked(&s.dispatch(Action::SelectSeed(18433))).expect("a take");
+    assert!(rematch, "the pairing was uploaded before");
+    assert_eq!(
+        intro.records,
+        Some([[1, 0], [0, 1]]),
+        "the records, as the preview card has them"
+    );
+    for action in [
+        Action::SetRequestBy("@a".to_string()),
+        Action::SetRequestComment("do it".to_string()),
+    ] {
+        let fx = s.dispatch(action.clone());
+        assert!(take_asked(&fx).is_none(), "not on every key: {action:?}");
+    }
+    let (again, _, _) = take_asked(&go(&mut s, Step::Seeds)).expect("asked again on opening a step");
+    assert!(again > first);
+    assert_eq!(s.vm.draft.request.comment, "do it");
+    assert!(take_asked(&go(&mut s, Step::Seeds)).is_none(), "once");
+    s.dispatch(Action::SetIntroCard(crate::model::IntroCard {
+        together: true,
+        question: true,
+        records: false,
+    }));
+    let fx = s.dispatch(Action::Transport(crate::model::take::TransportAction::PlayPause));
+    let (_, _, intro) = take_asked(&fx).expect("asked again when the player is used");
+    assert_eq!(intro.records, None);
 }

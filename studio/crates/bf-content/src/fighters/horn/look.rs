@@ -29,11 +29,10 @@ use bf_picture::{np, pil};
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
 mod bold;
-#[path = "lab.rs"]
-mod lab;
-#[path = "lab2.rs"]
-mod lab2;
+#[path = "form2.rs"]
+mod form2;
 #[path = "vfx.rs"]
+#[allow(dead_code)] // shared with the Violin, which uses the soft fire this look no longer draws
 mod vfx;
 
 /// `BRASS`.
@@ -930,13 +929,8 @@ impl Look for HornLook {
             "echo" => Some(0.35),
             "flick" => Some(2.5),
             "flick_rope" => Some(2.2),
-            "rocket" => Some(1.0),
-            "bolt" | "ram" => Some(1.3),
-            "backdraft" | "ignite" => Some(1.9),
-            "whip" => Some(1.5),
-            "fireball" | "rain" => Some(1.0),
-            "saw_slam" => Some(1.7),
-            "saw" => Some(0.3),
+            "ram" => Some(1.3),
+            "backdraft" => Some(1.9),
             _ => DefaultLook.shake(p, e),
         }
     }
@@ -1069,7 +1063,6 @@ impl Look for HornLook {
         if p.bold {
             self.bold_canvas(p, ic, c);
             if c.in_fight {
-                self.lab_canvas(p, ic, c);
                 self.r2_canvas(p, ic, c);
             }
             return;
@@ -1355,15 +1348,11 @@ impl Look for HornLook {
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
         if p.bold {
             self.bold_after_grade(p, img, f, drawn);
-            if f.in_fight {
-                self.lab_ink(p, img, f, drawn);
-            }
         }
     }
 
     fn glows(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, _drawn: &[DrawnBall]) {
         if p.bold {
-            self.r2_glows(p, f, fr);
             return self.bold_glows(p, f, fr);
         }
         // a copper aura on every ghost, brighter as it echoes

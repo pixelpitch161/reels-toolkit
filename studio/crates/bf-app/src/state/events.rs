@@ -165,6 +165,8 @@ impl AppState {
             backing_hits: None,
             tuning: Vec::new(),
             pinned: None,
+            venue: crate::model::draft::new_venue(),
+            venue_mood: crate::model::draft::new_venue_mood(),
             base: None,
         };
         self.vm.roster = Some(roster);

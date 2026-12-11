@@ -420,7 +420,12 @@ fn pre_render_with(
     let nf = pic.nf();
     let fps = show.grid.fps;
     let cfg = &pic.ctx().cfg;
-    let (f0, f1) = flash_span(show, story, [&cfg[0].low.name, &cfg[1].low.name]);
+    let rec = &pic.ctx().rec;
+    let (f0, f1) = flash_span(
+        show,
+        story,
+        [rec.move_shown(0, &cfg[0].low.name), rec.move_shown(1, &cfg[1].low.name)],
+    );
     let (f0, f1) = (f0.min(nf), f1.min(nf));
     let safe = safezone::frames(nf, fps);
     let nt = ((loopcheck::TAIL_S * f64::from(fps)) as usize).min(nf);

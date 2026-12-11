@@ -539,6 +539,9 @@ impl PictureCtx {
         let rk = 1.0 + 0.25 * self.show.grid.beat_pulse(t, 0.2, 0.12);
         l.point(self.scene.red_light, self.light_rgb[0].map(|c| c * 1.1 * rk), 2.6);
         l.point(self.scene.blue_light, self.light_rgb[1].map(|c| c * 1.1 * rk), 2.6);
+        if self.venue.is_some() {
+            self.venue_lights(&mut l, t);
+        }
         self.fx.fl.apply(&mut l, self.fx_clock(t));
         for look in &self.looks {
             look.light(self, &mut l, t);

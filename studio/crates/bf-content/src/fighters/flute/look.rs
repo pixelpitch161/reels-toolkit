@@ -34,18 +34,23 @@ use bf_picture::ring::state::{BallState, Wave};
 use bf_picture::ring::{PictureCtx, layer_blend, screen};
 use bf_picture::scene::{AP, R_BALL as R, to_world};
 use bf_picture::shadows::proj_point;
+use bf_picture::sprite::Mesh;
 use bf_picture::title::layout;
 use bf_picture::{np, pil};
 
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
 mod bold;
-#[path = "lab.rs"]
-mod lab;
+/// The second form's crystal look.
+#[path = "form2_crystal.rs"]
+mod crystal;
+/// Its second form (the rework): what the looks share, the crisp marks, and the snakes themselves.
+#[path = "form2.rs"]
+mod form2;
+#[path = "form2_ink.rs"]
+mod form2_ink;
 #[path = "snake.rs"]
 mod snake;
-#[path = "vis.rs"]
-mod vis;
 
 const SILVER: V3 = [206.0, 214.0, 228.0];
 const SILVER_HI: V3 = [250.0, 252.0, 255.0];
@@ -143,6 +148,26 @@ pub fn piccolo_rd(rd: f64, ang: f64, t: f64) -> f64 {
 /// row of key cups and an ink outline. `yaw` swings the flute a little (foreshortening), `roll` is its tilt in
 /// the ball, both in degrees.
 pub fn flute_sprite(r: u32, yaw: f64, roll: f64) -> Img<u8> {
+    flute_sprite_worn(r, yaw, roll, 0)
+}
+
+/// Colour design 1 of the FLUTE, "Three joints" (the owner's pick F6, 2026-12-09): a flute comes apart in three
+/// pieces and each has its own blue, as `(shadow, body, highlight)`: palest ice for the head joint, mid blue for
+/// the body, steel blue for the foot. Silver rings mark the two joints; the keys, the lip plate and the crown stay
+/// silver.
+const THREE_JOINTS: [[V3; 3]; 3] = [
+    [[180.0, 203.0, 242.0], [236.0, 243.0, 255.0], [250.0, 252.0, 255.0]],
+    [[112.0, 138.0, 192.0], [170.0, 196.0, 240.0], [198.0, 216.0, 246.0]],
+    [[58.0, 72.0, 108.0], [88.0, 108.0, 156.0], [134.0, 150.0, 188.0]],
+];
+/// Where the head joint ends and the foot joint starts, as shares of the flute's length from the crown (the foot
+/// carries the last key).
+const JOINTS: [f64; 2] = [0.31, 0.83];
+
+/// [`flute_sprite`] wearing colour design `design` (`picture.designs`): 0 is the silver flute, 1 Three joints
+/// ([`THREE_JOINTS`]); a number it has no design for draws the silver flute.
+pub fn flute_sprite_worn(r: u32, yaw: f64, roll: f64, design: u32) -> Img<u8> {
+    let three = design == 1;
     let n = 2 * r as usize + 5;
     let c = (n as f64 - 1.0) / 2.0;
     let r = f64::from(r);
@@ -188,6 +213,18 @@ pub fn flute_sprite(r: u32, yaw: f64, roll: f64) -> Img<u8> {
                 0
             };
             let mut col = bytes(tone[band]);
+            let mut inside = inside;
+            if three {
+                let share = (u + len / 2.0) / len;
+                let joint = usize::from(share >= JOINTS[0]) + usize::from(share >= JOINTS[1]);
+                col = bytes(THREE_JOINTS[joint][band]);
+                // a silver ring round each joint, a little proud of the tube as the crown is
+                let half = py_max(0.8, len * 0.014);
+                if JOINTS.iter().any(|j| (share - j).abs() * len <= half) && v.abs() <= th / 2.0 + 0.7 {
+                    col = bytes(if band == 0 { SILVER } else { SILVER_HI });
+                    inside = true;
+                }
+            }
             if keys {
                 col = key_col;
             }
@@ -597,6 +634,8 @@ enum Item {
 /// The FLUTE's look: `class Look(base.Look)` of `kit/fighters/flute.py`.
 #[derive(Clone, Debug)]
 pub struct FluteLook {
+    /// The colour design it wears ([`Look::wear`]); 0: none.
+    design: u32,
     /// Its side.
     k: usize,
     /// `cfg['view'][2]`: the roll of its instrument in the ball.
@@ -621,18 +660,14 @@ pub struct FluteLook {
     swat_ev: Vec<Swat>,
     /// `SWATS`: basket id -> the times it was swatted.
     swats: BTreeMap<i64, Vec<f64>>,
-    /// The rework try-outs: how much bigger a basket's cobra is drawn.
+    /// This fight's FLUTE is the reworked one (its second form): the bold picture draws `form2.rs`.
+    form2: bool,
+    /// The second form: how much bigger a basket's cobra is drawn (the king's).
     sizes: BTreeMap<i64, f64>,
-    /// The try-outs: when each cobra reared, and for how long.
+    /// The second form: when each cobra reared, and for how long.
     rears: BTreeMap<i64, Vec<(f64, f64)>>,
-    /// The try-outs: a bodyguard rides on the Flute.
-    guard: bool,
-    /// The try-outs: the great serpent's basket.
-    serpent: Option<i64>,
-    /// The try-outs: which things in flight are globs of venom.
-    spit_ids: Vec<i64>,
-    /// The rework looks: which treatment of each attack this fight shows.
-    vis: vis::Vis,
+    /// The second form: when its cobras flinched from a hard hit on the Flute (FC6).
+    flinch: Vec<f64>,
 }
 
 impl Default for FluteLook {
@@ -689,6 +724,7 @@ impl FluteLook {
     /// baskets.
     pub fn new() -> FluteLook {
         FluteLook {
+            design: 0,
             k: 0,
             roll: VIEW_ROLL,
             rise: 1.0,
@@ -701,12 +737,10 @@ impl FluteLook {
             swat_down: 1.0,
             swat_ev: Vec::new(),
             swats: BTreeMap::new(),
+            form2: false,
             sizes: BTreeMap::new(),
             rears: BTreeMap::new(),
-            guard: false,
-            serpent: None,
-            spit_ids: Vec::new(),
-            vis: vis::Vis::default(),
+            flinch: Vec::new(),
         }
     }
 
@@ -904,12 +938,16 @@ impl Look for FluteLook {
         flute_keys(base);
     }
 
+    fn wear(&mut self, design: u32, _painted: Option<&Mesh>) {
+        self.design = design;
+    }
+
     fn title_closeup(&self, r: u32) -> Option<Img<u8>> {
-        Some(flute_sprite(r, 0.0, self.roll))
+        Some(flute_sprite_worn(r, 0.0, self.roll, self.design))
     }
 
     fn sprite(&self, r: u32, yaw: f64, roll: f64) -> Option<Img<u8>> {
-        Some(flute_sprite(r, yaw, roll))
+        Some(flute_sprite_worn(r, yaw, roll, self.design))
     }
 
     fn setup(&mut self, p: &PictureCtx, k: usize) {
@@ -998,13 +1036,7 @@ impl Look for FluteLook {
                 self.swats.entry(bid).or_default().push(e.t);
             }
         }
-        self.spit_ids = ev
-            .iter()
-            .filter(|e| e.kind == "spit" && me(int(e, 2)))
-            .filter_map(|e| int(e, 3))
-            .collect();
-        self.lab_setup(p, k);
-        self.vis = vis::Vis::read(p, k);
+        self.form2_setup(p, k);
     }
 
     // ------------------------------------------------------------ events
@@ -1028,9 +1060,9 @@ impl Look for FluteLook {
     }
 
     fn fx_setup(&self, p: &PictureCtx, fx: &mut Fx) {
-        // a basket lands: a puff of wicker dust
+        // a basket lands: a puff of wicker dust (the second form draws square dust of its own)
         for (bid, b) in &self.baskets {
-            if b.t_drop < p.t_ko {
+            if b.t_drop < p.t_ko && !self.form2 {
                 fx.pa.emit(
                     b.t_drop + 0.05,
                     up(b.home[0], b.home[1], 0.05),
@@ -1076,7 +1108,8 @@ impl Look for FluteLook {
             };
             let pos = up(x, z, R);
             match text(e, 7) {
-                // a cobra bites
+                // a cobra bites (the second form draws its own bite)
+                "fang" if self.form2 => {}
                 "fang" => {
                     fx.bu.add(t, pos, SILV, 0.55, None, false);
                     fx.fl.add(t, pos, p.fl_col[att], 1.2, 0.4, 0.03, 0.2, 0.0);
@@ -1207,25 +1240,21 @@ impl Look for FluteLook {
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, _phase: bf_picture::look::Phase, _gl: f64) {
         if p.bold {
             self.bold_state(p, kk, st, t);
-            if kk == self.k {
-                self.lab_state(p, st, t);
-            }
         }
     }
 
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         if p.bold {
             self.bold_canvas(p, ic, c);
-            if c.in_fight {
-                self.lab_canvas(p, ic, c);
-                self.vis_canvas(p, ic, c);
-            }
         }
     }
 
     fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
         if p.bold {
             self.bold_canvas_overlay(p, f, arr);
+            if self.form2 && f.in_fight {
+                self.crystal_floor(p, f, arr);
+            }
         }
     }
 
@@ -1233,9 +1262,23 @@ impl Look for FluteLook {
         if p.bold {
             self.bold_after_grade(p, img, f, drawn);
             if f.in_fight {
-                self.lab_ink(p, img, f, drawn);
-                self.vis_ink(p, img, f, drawn);
+                self.form2_ink(p, img, f, drawn);
+            } else if self.form2 {
+                self.crystal_finish(p, img, f, drawn);
             }
+        }
+    }
+
+    fn after_post(
+        &self,
+        p: &PictureCtx,
+        img: &mut Img<u8>,
+        _log: &mut bf_picture::ui::DrawLog,
+        f: &FrameCtx<'_>,
+        drawn: &[bf_picture::look::DrawnBall],
+    ) {
+        if p.bold && self.form2 && f.in_fight {
+            self.crystal_post(p, img, f, drawn);
         }
     }
 

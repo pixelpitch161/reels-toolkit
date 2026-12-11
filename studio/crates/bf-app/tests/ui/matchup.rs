@@ -200,7 +200,7 @@ fn the_grid_has_two_to_four_columns() {
 fn the_corner_cards_are_250_wide() {
     let _gpu = gpu();
     // a window tall enough that the sample roster needs no scroll bar, which would take a column's room
-    let mut harness = showing((REF.0, REF.1 + 60.0), matchup::vm());
+    let mut harness = showing((REF.0, REF.1 + 120.0), matchup::vm());
     harness.run();
     let area = workspace(&harness);
     assert_eq!(area.width(), 1030.0);
@@ -726,9 +726,11 @@ fn edge_controls(harness: &Harness<'_, BfApp>) -> Vec<(String, Role)> {
 }
 
 /// The strip's controls in reading order.
-fn strip_controls() -> [(String, Role); 9] {
+fn strip_controls() -> [(String, Role); 11] {
     [
         ("Theme".to_string(), Role::ComboBox),
+        ("Arena".to_string(), Role::ComboBox),
+        ("Mood".to_string(), Role::ComboBox),
         ("Tempo".to_string(), Role::Slider),
         ("Tempo in bpm".to_string(), Role::SpinButton),
         ("Swap sides".to_string(), Role::Button),
@@ -1038,7 +1040,7 @@ fn a_column_scrolled_to_a_chosen_chip_does_not_fade_it_and_shows_its_bar() {
     );
 }
 
-/// Task 60: the real roster's Match-up (all 46 fighters, every one offered, and the 62 themes): no chip says
+/// Task 60: the real roster's Match-up (all 48 fighters, every one offered, and the 62 themes): no chip says
 /// "not built", the status bar counts what the app has, and the 13-letter BASS CLARINET fits its corner card at 21
 /// tall on two lines (the 10-letter CONTRABASS at 21 under the portrait).
 #[test]
@@ -1048,7 +1050,7 @@ fn the_whole_kit_roster() {
     let mut harness = showing(REF, vm.clone());
     harness.run();
     assert!(
-        harness.query_by_label("46 fighters, 62 themes").is_some(),
+        harness.query_by_label("48 fighters, 62 themes").is_some(),
         "the status bar"
     );
     assert!(harness.query_all_by_label(NOT_BUILT).next().is_none());

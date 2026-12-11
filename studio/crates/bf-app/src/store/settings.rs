@@ -29,6 +29,7 @@ struct SettingsFile<'a> {
     intro_together: bool,
     intro_question: bool,
     intro_records: bool,
+    number_size: u32,
 }
 
 /// The settings a first run starts with: videos go in `<Videos>/BALLFIGHT` (else `<home>/Videos/BALLFIGHT`), and
@@ -42,6 +43,7 @@ pub fn default_settings(cores: usize) -> Settings {
         frame_rate: FrameRate::Fps30,
         rematch_text: true,
         intro: Default::default(),
+        number_size: 100,
     }
 }
 
@@ -123,6 +125,14 @@ fn parse(bytes: &[u8], cores: usize) -> Read {
         question: flag("intro_question"),
         records: flag("intro_records"),
     };
+    // Not a required key either (from 1.23): a file without it, or with a value that is not a whole number, is
+    // 100%; any other number is kept inside 50% to 150% on a step of 5.
+    let number_size = table
+        .get("number_size")
+        .and_then(toml::Value::as_integer)
+        .map_or(100, |n| {
+            crate::model::fit_number_size(u32::try_from(n.max(0)).unwrap_or(u32::MAX))
+        });
     Read::Good(Settings {
         output_folder,
         workers,
@@ -131,6 +141,7 @@ fn parse(bytes: &[u8], cores: usize) -> Read {
         frame_rate,
         rematch_text,
         intro,
+        number_size,
     })
 }
 
@@ -195,7 +206,7 @@ pub fn load_settings(path: &Path, cores: usize) -> (Settings, Option<Notice>) {
 }
 
 /// Writes the settings file (`format`, `output_folder`, `workers`, `encode`, `search_stop`, `frame_rate`,
-/// `rematch_text`) atomically, making its
+/// `rematch_text`, the intro switches, `number_size`) atomically, making its
 /// folder if needed.
 pub fn save_settings(path: &Path, s: &Settings) -> io::Result<()> {
     let file = SettingsFile {
@@ -209,6 +220,7 @@ pub fn save_settings(path: &Path, s: &Settings) -> io::Result<()> {
         intro_together: s.intro.together,
         intro_question: s.intro.question,
         intro_records: s.intro.records,
+        number_size: s.number_size,
     };
     let text = toml::to_string(&file).map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
     write_atomic(path, text.as_bytes())
@@ -230,6 +242,7 @@ mod tests {
             frame_rate: crate::model::FrameRate::Fps30,
             rematch_text: true,
             intro: Default::default(),
+            number_size: 100,
         }
     }
 
@@ -260,6 +273,33 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains("format = 1"), "{text}");
         assert_eq!(files_in(&root.paths().config), vec!["settings.toml"]);
+    }
+
+    #[test]
+    fn the_damage_number_size_is_kept_and_is_100_when_the_file_has_none() {
+        let root = TempRoot::new("the_damage_number_size_is_kept");
+        let path = root.paths().settings();
+        let mut s = mine();
+        s.number_size = 65;
+        save_settings(&path, &s).unwrap();
+        assert_eq!(load_settings(&path, 8), (s.clone(), None));
+        let text = fs::read_to_string(&path).unwrap();
+        let without: String = text
+            .lines()
+            .filter(|line| !line.starts_with("number_size"))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        assert_ne!(without, text);
+        for (written, read) in [
+            ("", 100),
+            ("number_size = 3\n", 50),
+            ("number_size = 133\n", 135),
+            ("number_size = \"big\"\n", 100),
+        ] {
+            fs::write(&path, format!("{without}{written}")).unwrap();
+            s.number_size = read;
+            assert_eq!(load_settings(&path, 8), (s.clone(), None), "{written}");
+        }
     }
 
     #[test]
@@ -307,6 +347,7 @@ mod tests {
             frame_rate: crate::model::FrameRate::Fps30,
             rematch_text: true,
             intro: Default::default(),
+            number_size: 100,
         };
         save_settings(&path, &gone).unwrap();
         assert_eq!(load_settings(&path, 8), (gone.clone(), None));
@@ -723,6 +764,7 @@ mod tests {
                         frame_rate: crate::model::FrameRate::Fps30,
                         rematch_text: true,
                         intro: Default::default(),
+                        number_size: 100,
                     },
                     None
                 ),
@@ -752,6 +794,7 @@ mod tests {
                     frame_rate: crate::model::FrameRate::Fps30,
                     rematch_text: true,
                     intro: Default::default(),
+                    number_size: 100,
                 },
                 None
             )

@@ -187,6 +187,47 @@ enum Item {
     Look(usize, Payload),
 }
 
+/// WC4: how much of a ball is laid back over the other fighter's effects.
+const BALL_OVER: f32 = 0.82;
+/// WC4: the soft edge of what is laid back, in pixels.
+const BALL_FEATHER: f64 = 2.5;
+
+/// WC4: fighter `k`'s ball pixels as drawn (index into `arr.data`, colour, how much of it goes back), if drawn.
+fn keep_ball(arr: &Img<f32>, drawn: &[DrawnBall], k: usize) -> Vec<(usize, [f32; 3], f32)> {
+    let mut out = Vec::new();
+    let Some(d) = drawn.iter().find(|d| d.k == k) else {
+        return out;
+    };
+    let r = d.rp * 0.97;
+    if r.is_nan() || r <= 0.0 || arr.c < 3 || arr.w == 0 || arr.h == 0 {
+        return out;
+    }
+    let clampi = |v: f64, hi: usize| (v.max(0.0) as usize).min(hi - 1);
+    let (x0, x1) = (clampi((d.s.0 - r).floor(), arr.w), clampi((d.s.0 + r).ceil(), arr.w));
+    let (y0, y1) = (clampi((d.s.1 - r).floor(), arr.h), clampi((d.s.1 + r).ceil(), arr.h));
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let (dx, dy) = (x as f64 + 0.5 - d.s.0, y as f64 + 0.5 - d.s.1);
+            let dd = (dx * dx + dy * dy).sqrt();
+            if dd <= r {
+                let i = (y * arr.w + x) * arr.c;
+                let edge = ((r - dd) / BALL_FEATHER).clamp(0.0, 1.0) as f32;
+                out.push((i, [arr.data[i], arr.data[i + 1], arr.data[i + 2]], BALL_OVER * edge));
+            }
+        }
+    }
+    out
+}
+
+/// WC4: lays kept ball pixels back over what was drawn since.
+fn lay_back(arr: &mut Img<f32>, kept: &[(usize, [f32; 3], f32)]) {
+    for &(i, c, a) in kept {
+        for (v, k) in arr.data[i..i + 3].iter_mut().zip(c) {
+            *v = *v * (1.0 - a) + k * a;
+        }
+    }
+}
+
 /// `tuple(col)` as the colour of a glow.
 fn glow(fr: &mut Frame, s: (f64, f64), r: f64, col: V3, inten: f64) {
     fr.glow(s.0, s.1, r, col, inten);
@@ -227,7 +268,7 @@ impl Picture {
         let to_aim = v3::sub(aim, spot);
         let axis = v3::div(to_aim, v3::norm(to_aim));
         let wk = p.win_k(t);
-        let mut fr = Frame::new([10.0, 8.0, 18.0]);
+        let mut fr = Frame::new(p.venue.as_ref().map_or([10.0, 8.0, 18.0], |v| v.pal.bg));
         let fc = FrameCtx {
             t,
             // the looks' frame number (1/30 s frames): at 60 fps two video frames share it, so a look's flicker
@@ -243,7 +284,7 @@ impl Picture {
         };
         // ---------------- arena floor: per pixel (spill under the ring, corner lights)
         let (mut arr, mut depth) = (fr.array(), fr.depth());
-        p.floor(&cam, &l, &mut arr, &mut depth);
+        p.floor(&cam, &l, &mut arr, &mut depth, t);
         stage!(Stage::Floor, StagePic::F32(arr), Some(depth));
         fr.set_array(&arr, Some(&depth));
         p.arena(&mut fr, &cam, &l, t, &fs);
@@ -319,8 +360,16 @@ impl Picture {
         let (mut arr, mut depth) = (fr.array(), fr.depth());
         stage!(Stage::Painter, StagePic::F32(arr), Some(depth));
         // ---------------- the fighters' effects over the ring, shards, sparks
-        for look in &p.looks {
+        // WC4 (2026-12-10): the other fighter's effects pass behind a ball; a fighter's own stay on top of it
+        let behind = p.bold && p.hit_fx.on && t < p.t_ko;
+        for (j, look) in p.looks.iter().enumerate() {
+            let kept = if behind {
+                keep_ball(&arr, &drawn, 1 - j)
+            } else {
+                Vec::new()
+            };
             look.over_ring(p, &fc, &mut fr, &mut arr, &mut depth);
+            lay_back(&mut arr, &kept);
         }
         p.draw_shards(&mut arr, &cam, t);
         if p.bold {
@@ -376,6 +425,9 @@ impl Picture {
         for look in &p.looks {
             look.glows(p, &fc, &mut fr, &drawn);
         }
+        if p.venue.is_some() {
+            p.venue_glows(&mut fr, &cam, t);
+        }
         for ei in p.events_between(t - 0.15, t, &["hit"]) {
             let e = &p.rec.events[ei];
             let att = super::checked_owner(e);
@@ -426,8 +478,8 @@ impl Picture {
                 }
             }
         }
-        let beam_k = 0.10 + 0.04 * wk;
-        let tint = [255.0, 246.0, 230.0];
+        let beam_k = (0.10 + 0.04 * wk) * p.venue.as_ref().map_or(1.0, |v| v.pal.beam);
+        let tint = p.venue.as_ref().map_or([255.0, 246.0, 230.0], |v| v.pal.beam_tint);
         let mut img64 = img.to_f64();
         drop(img);
         for y in 0..H {
@@ -462,6 +514,9 @@ impl Picture {
                 ],
             );
         }
+        if p.venue.is_some() {
+            p.venue_air(&mut img64, &cam, t);
+        }
         // img = grade(bloom(np.clip(img, 0, 255), thr=225, k=0.22), contrast=0.18, sat=1.18)
         for v in &mut img64.data {
             *v = crate::np::clip(*v, 0.0, 255.0);
@@ -470,6 +525,11 @@ impl Picture {
         let img64 = post::bloom(&img64, 225.0, 0.22, None);
         stage!(Stage::Bloom, StagePic::F64(img64), None);
         let mut img64 = post::grade(&img64, 0.18, 1.18, 0.0, 1.0);
+        if let Some(v) = &p.venue {
+            for (i, c) in img64.data.iter_mut().enumerate() {
+                *c *= v.pal.tint[i % 3];
+            }
+        }
         stage!(Stage::Grade, StagePic::F64(img64), None);
         // img = np.clip(img * vignette(strength=0.45) * top_scrim(0.45, 100, 90), 0, 255)
         let (vig, scrim) = (
@@ -478,6 +538,12 @@ impl Picture {
         );
         for (i, c) in img64.data.iter_mut().enumerate() {
             *c = crate::np::clip(*c * vig.data[i / 3] * scrim.data[i / 3], 0.0, 255.0);
+        }
+        if p.venue.is_some() {
+            p.venue_front(&mut img64, &cam, t);
+            for c in img64.data.iter_mut() {
+                *c = crate::np::clip(*c, 0.0, 255.0);
+            }
         }
         stage!(Stage::Scrim, StagePic::F64(img64), None);
         let mut img = Pic::F64(img64);
