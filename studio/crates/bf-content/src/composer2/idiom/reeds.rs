@@ -195,7 +195,15 @@ static ALTO_SAX: Idiom = Idiom {
     reads: Reads {
         plain_hits: &["burn"],
         lights: &["spot"],
-        moves: &[("OCTAVE KEY", 0.45), ("ALTISSIMO", 0.45), ("ENCORE", 0.0)],
+        // the reworked Alto's (its second form) show as CONSTELLATION, SATELLITE and LAST DANCE
+        moves: &[
+            ("OCTAVE KEY", 0.45),
+            ("ALTISSIMO", 0.45),
+            ("ENCORE", 0.0),
+            ("CONSTELLATION", 0.45),
+            ("SATELLITE", 0.45),
+            ("LAST DANCE", 0.0),
+        ],
         sounds: &[("encore", 2.5)],
         beats: &[],
     },

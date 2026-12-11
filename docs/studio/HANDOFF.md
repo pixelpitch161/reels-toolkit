@@ -584,6 +584,34 @@ version). `latest_form("PICCOLO")` is 2, so a new fight in the app gets the rewo
   Trumpet 1 win of 1 K.O., French Horn 8 of 19, Violin 0 of 1, Bass Drum 2 of 17, Clarinet 0 of 20 (it stays out of
   reach: the Piccolo deals 35 a fight), Harp no K.O.
 
+### The Alto Sax, the seventh reworked fighter (Dec 11)
+
+Design and the owner's picks: `2026-12-11-alto-sax-rework-design.md` (AL10N AFTERGLOW, the neon box, in its second
+take; AN15P CONSTELLATION for OCTAVE KEY; AU13S SATELLITE for ALTISSIMO; AF19R LAST DANCE for ENCORE). Each move came
+from a big sketch batch, then variations, then four themed renders. `latest_form("ALTO SAX")` is 2, so a new fight
+in the app gets the reworked Alto; a fight with `forms = [1, n]`, or without `rework`, is the Alto it always was
+(the spotlight solo).
+
+- **The engine** is `bf-sim/src/brain/alto.rs` (the afterglow, its footwork and the hooks; tests in
+  `brain/alto/tests.rs`) and `brain/alto/{sp,sat,cols}.rs` (the three specials; their state is inside
+  `f.brain.alto`). It takes the spotlight's step (`schedule.rs` asks `alto::step`, the spotlight grid asks
+  `alto::on`), the three abilities (`abilities/mod.rs`; it has no other) and the footwork (`starter.rs`) only when
+  `alto::on` says so. `TUNE` scales every damage number.
+- **The names.** The three specials show as CONSTELLATION, SATELLITE and LAST DANCE from form 2 on
+  (`bf_core::roster::shown_move`, as the Horn's FLASHOVER); the roster keeps form 1's names.
+- **The picture** is `bf-content/src/fighters/alto_sax/form2.rs` (the tubes, the box, the seal) and
+  `form2_sky.rs`, `form2_sat.rs`, `form2_cols.rs`, bold look only, drawn from the `al_`, `an_`, `au_` and `af_`
+  events. **The sound** is `sound_form2.rs`. In a venue the specials' night is a deep blue dome painted on the floor
+  (`night` in `form2.rs`), so it reads on dark floors; the original arena is unchanged.
+- **Proof that it is the code the owner watched:** 235 try-out runs (every opponent, five sets of stage directions,
+  2 seeds) dumped with every event on the try-out binary (codes `AL10N,AN15P,AU13S,AF19R`) and the merged one (no
+  codes, before `TUNE`): 970,337 event lines, none differ but the three shown names. Four fight files (no stage,
+  `@1:6`, `@2:6`, `@low:6`, ALTO SAX v TRUMPET seed 1) give byte-identical soundtracks and 488 frames that differ
+  only where the new names are written.
+- **Balance (ground rule 9).** `ballfight pairs --only "ALTO SAX" --dmg 0.45 --seeds 6`: it wins 63% of its K.O.
+  fights at `TUNE` 0.56 (12 seeds 62%; untuned 96%), and 71% of its fights end without a K.O. The band is steep
+  (0.6 77%, 0.55 58%). The Clarinet, Soprillo, Trombone, Violin, Bari Sax and Bass Drum beat it nearly every time.
+
 ### The try-out workbench (for the next fighters' pages)
 
 A fighter's ideas are built as real fights before the owner picks. What is shared and stays:
@@ -598,7 +626,7 @@ A fighter's ideas are built as real fights before the owner picks. What is share
   `clips.py` takes `"lab"` in a job.
 - When the picks are in: the picked try-outs become the fighter's own brain file and look files, and its try-out
   code, codes and unpicked looks are deleted (the Tuba's, the Euphonium's, the Flute's, the French Horn's and the
-  Violin's were, Dec 9; the Piccolo's, Dec 10).
+  Violin's were, Dec 9; the Piccolo's, Dec 10; the Alto Sax's, Dec 11).
 
 ## The arenas (Dec 9)
 

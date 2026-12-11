@@ -395,12 +395,22 @@ pub fn shown_name(roster_name: &str) -> &str {
 /// renamed"); its roster name, FINAL FLICK, stays form 1's, so fights made before replay with the name they had.
 pub const FLASHOVER: &str = "FLASHOVER";
 
+/// The names the ALTO SAX's three specials are shown by from its second form on (its rework, Dec 11, 2026): the
+/// constellation, the satellite and the light columns took the places of OCTAVE KEY, ALTISSIMO and ENCORE, whose
+/// roster names stay form 1's.
+pub const CONSTELLATION: &str = "CONSTELLATION";
+pub const SATELLITE: &str = "SATELLITE";
+pub const LAST_DANCE: &str = "LAST DANCE";
+
 /// The name the move `name` of the fighter `fighter` is shown by in its form `form` (a fight's `forms` entry; 0 or
 /// 1 for a fighter as it was): the roster's, unless a rework renamed it. Every `ability` and `setup` event of a
 /// fight carries this name.
 pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
     match (fighter, name) {
         ("HORN", "FINAL FLICK") if form >= 2 => FLASHOVER,
+        ("ALTO SAX", "OCTAVE KEY") if form >= 2 => CONSTELLATION,
+        ("ALTO SAX", "ALTISSIMO") if form >= 2 => SATELLITE,
+        ("ALTO SAX", "ENCORE") if form >= 2 => LAST_DANCE,
         _ => name,
     }
 }

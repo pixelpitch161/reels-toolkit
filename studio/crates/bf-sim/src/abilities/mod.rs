@@ -117,6 +117,10 @@ pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
         // the second form's Violin has its own three specials and no other
         return;
     }
+    if crate::brain::alto::on(fight, k) && !crate::brain::alto::takes(fight, k, &ab.kind) {
+        // the second form's Alto has its own three specials and no other
+        return;
+    }
     fight.socket("trigger.ability");
     let b = &mut fight.balls[k];
     let first = !b.used[slot.index()];
@@ -153,6 +157,9 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::subsax::fire(fight, k, ab)
         || crate::brain::violin::fire(fight, k, ab)
         || crate::brain::piccolo::fire(fight, k, ab)
+        || crate::brain::alto::sp::fire(fight, k, ab)
+        || crate::brain::alto::sat::fire(fight, k, ab)
+        || crate::brain::alto::cols::fire(fight, k, ab)
         || crate::brain::horn::fire(fight, k, ab)
     {
         return;
