@@ -61,19 +61,14 @@ pub struct FloorPaint {
 impl FloorPaint {
     /// The light factor that shows `colour` (an albedo, 0-255) at this pixel, whatever the venue's floor.
     pub fn mul(&self, colour: V3) -> V3 {
-        std::array::from_fn(|ch| {
-            if colour[ch] >= self.alb[ch] {
-                (colour[ch] - self.alb[ch] + self.k[ch]) / self.k[ch]
-            } else {
-                colour[ch] / self.alb[ch].max(1.0)
-            }
-        })
+        std::array::from_fn(|ch| ((colour[ch] - self.alb[ch] + self.k[ch]) / self.k[ch].max(1.0)).max(0.0))
     }
 }
 
-/// What a venue's canvas scales the effects' added light by, where its albedo is `alb` and the original canvas's
-/// (with the looks' own albedo) `fx`: in each channel the brighter of the two, so the effects' light shows at least
-/// as it did on the original canvas, in its own colour, on any floor (a violet light on green turf stays violet).
+/// What a venue's canvas scales the effects' light by, where its albedo is `alb` and the original canvas's (with the
+/// looks' own albedo) `fx`: in each channel the brighter of the two, so the effects' light shows at least as it did
+/// on the original canvas, in its own colour, on any floor (a violet light on green turf stays violet), and what they
+/// darken darkens at least as much (down to black on a dark floor).
 pub(super) fn fx_gain(alb: V3, fx: V3) -> V3 {
     std::array::from_fn(|ch| alb[ch].max(fx[ch]))
 }
@@ -416,16 +411,16 @@ impl PictureCtx {
         let mut col_base: Option<Vec<V3>> = None;
         if let (Some(base), Some(a_fx)) = (&ic_base, &alb_fx) {
             // `venue_fx`: the effects' light falls on the floor at least as brightly as it fell on the original
-            // canvas they were made on ([`fx_gain`]): on a dark floor (the Neon Grid's) it would vanish. What darkens (a shadow, a scorch) darkens the arena's own floor by the same
-            // share.
+            // canvas they were made on ([`fx_gain`]): on a dark floor (the Neon Grid's) it would vanish. What they
+            // darken (a dimmed ring, a scorch, the house lights down) darkens it at least as much, down to black:
+            // a share of a dark floor's own dark would not show.
             let mut cb = Vec::with_capacity(n);
             for j in 0..n {
                 cb.push(std::array::from_fn(|ch| alb[j][ch] * base[j][ch]));
                 let gain = fx_gain(alb[j], a_fx[j]);
                 for ch in 0..3 {
                     let d = ic[j][ch] - base[j][ch];
-                    let k = if d > 0.0 { gain[ch] } else { alb[j][ch] };
-                    col[j][ch] = alb[j][ch] * base[j][ch] + k * d;
+                    col[j][ch] = (alb[j][ch] * base[j][ch] + gain[ch] * d).max(0.0);
                 }
             }
             col_base = Some(cb);

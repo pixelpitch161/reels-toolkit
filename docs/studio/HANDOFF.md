@@ -641,7 +641,8 @@ How to write effects that pass (code: `bf-picture/src/ring/{canvas,floor_fx,fram
   that changes the floor itself changes the albedo (`Look::canvas_albedo`, venue only: PICCOLO's glass floor).
 - **Canvas light reads on any floor.** In a venue the canvas pass reflects the looks' added canvas light (decals,
   rings, glows) at least as brightly as the original canvas did, in their own colour (`canvas::fx_gain`), so
-  a decal made on the violet canvas still shows on a dark floor; `floor_fx` then dims a bright floor a little round
+  a decal made on the violet canvas still shows on a dark floor, and what the looks darken (a dimmed ring, a
+  scorch, house lights down) darkens at least as much, down to black; `floor_fx` then dims a bright floor a little round
   strong effect light, so it does not wash out. Both run only in a venue: the original arena's frames stay
   byte-identical (check with `ballfight frame` against the last release binary).
 - **The crowd and its hooks belong to every arena.** `venue_draw.rs` draws its own crowd: anything the original
