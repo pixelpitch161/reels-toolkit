@@ -5,7 +5,8 @@
 //! it walks in giant steps and the ropes hum after its notes; 13 METRES, WORLD RECORD and 164 YEARS are its moves.
 //!
 //! `look.rs` is its `Look` (the model as the ball, and the order its attacks are drawn in); `lacquer.rs` (its
-//! standard attack in liquid lacquer), `attacks.rs` (the humming ropes) and `specials.rs` draw them with the tools
+//! standard attack in liquid lacquer), `flood.rs` (13 METRES in lacquer), `attacks.rs` (the humming ropes) and
+//! `specials.rs` draw them with the tools
 //! of `shared.rs`. `sound.rs` is its part (a low note or noise for every move), `voice.rs` its single reed voice,
 //! `card.rs` its card, `personality.rs` its musical personality. Its model is the full-size B flat subcontrabass
 //! saxophone (`studio/scripts/models/sub_contrabass_sax_model.py`, from the web photos in
@@ -20,7 +21,7 @@ use bf_sound::voice::Voice;
 
 mod attacks;
 pub mod card;
-mod far13;
+mod flood;
 mod lacquer;
 pub mod look;
 pub mod personality;

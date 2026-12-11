@@ -1,7 +1,7 @@
 //! SUB-CONTRABASS SAX's look. The ball is its model (the black-lacquer full-size horn with gold keys); its attacks
 //! are drawn from the events of its brain (`bf_sim::brain::subsax`) by `lacquer.rs` (26 HERTZ, TIMBER and the
-//! footfalls in liquid lacquer), `attacks.rs` (the humming ropes) and `specials.rs` (13 METRES, WORLD RECORD,
-//! 164 YEARS), in the order set here. It shatters into lacquered tube, gold keys and pads.
+//! footfalls in liquid lacquer), `flood.rs` (13 METRES in lacquer), `attacks.rs` (the humming ropes) and
+//! `specials.rs` (WORLD RECORD, 164 YEARS), in the order set here. It shatters into lacquered tube, gold keys and pads.
 
 use bf_core::dmath;
 use bf_core::event::Event;
@@ -15,7 +15,6 @@ use bf_picture::ring::{self, PictureCtx};
 use bf_picture::scene::to_world;
 
 use super::attacks::hum_hit_ink;
-use super::far13;
 use super::shared::{BACK, recent};
 
 /// Its black lacquer.
@@ -79,21 +78,19 @@ impl Look for SubContrabassSaxLook {
             "timber" | "built" => Some(2.2),
             "fx_step" if e.f(6) > BIG_STEP => Some(0.7),
             "fx_step" => Some(0.25),
-            "hit" if far13::style().is_some() && bf_picture::bold::how(e) == "rumble" => Some(0.35),
+            "hit" if bf_picture::bold::how(e) == "rumble" => Some(0.35),
             _ => None,
         }
     }
 
     /// The floor under its moves, in this order: the scorch of a built horn, the blueprint paper of 164 YEARS, the
-    /// record breaker's stomps, 13 METRES, the heat of the ropes, the work light of 164 YEARS. (Its standard
+    /// record breaker's stomps, the heat of the ropes, the work light of 164 YEARS. (13 METRES and its standard
     /// attack's marks are on the canvas overlay, under the balls.)
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         if !c.in_fight {
             return;
         }
         let (k, t) = (self.k, c.t.min(p.t_ko));
-        let me = c.fs[k].p;
-        let beat = p.show.grid.beat;
         for e in recent(p, k, t, BACK) {
             if e.kind == "built" {
                 Self::built_canvas(ic, c, e, t - e.t);
@@ -101,11 +98,8 @@ impl Look for SubContrabassSaxLook {
         }
         self.years_canvas(p, ic, c, t);
         for e in recent(p, k, t, BACK) {
-            let age = t - e.t;
-            match e.kind.as_str() {
-                "fx_step" if e.f(6) > BIG_STEP => self.stomp_canvas(ic, c, e, age),
-                "far" if far13::style().is_none() => self.far_canvas(ic, c, e, age, me, beat),
-                _ => {}
+            if e.kind == "fx_step" && e.f(6) > BIG_STEP {
+                self.stomp_canvas(ic, c, e, t - e.t);
             }
         }
         self.hum_canvas(p, ic, c, t);
@@ -113,8 +107,8 @@ impl Look for SubContrabassSaxLook {
     }
 
     /// Its attacks over the picture: 164 YEARS (its plan, then the horn in lengths), the record breaker's stomps,
-    /// 13 METRES, the hummed ropes' hits, the standard attack in lacquer (with the horn), the ropes, and the tape
-    /// measure.
+    /// the hummed ropes' hits, 13 METRES's drops, the standard attack in lacquer (with the horn), the ropes, and the
+    /// tape measure.
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
         if !f.in_fight {
             return;
@@ -123,7 +117,6 @@ impl Look for SubContrabassSaxLook {
         let t = f.t.min(p.t_ko);
         let me = drawn.iter().find(|d| d.k == k);
         let foe = drawn.iter().find(|d| d.k == 1 - k);
-        let beat = p.show.grid.beat;
         self.years_plan(p, img, f, me);
         self.years_ink(p, img, f, drawn);
         let mut record: Option<&Event> = None;
@@ -132,14 +125,11 @@ impl Look for SubContrabassSaxLook {
             match e.kind.as_str() {
                 "fx_step" if e.f(6) > BIG_STEP => self.stomp_ink(img, cam, e, age, drawn),
                 "hum_hit" if age < 0.35 => hum_hit_ink(img, cam, e, age, foe, t),
-                "far" if far13::style().is_none() => self.far_ink(img, f, e, age, beat, drawn),
                 "record" => record = Some(e),
                 _ => {}
             }
         }
-        if let Some(zm) = far13::style() {
-            self.far13_air(p, img, f, drawn, zm);
-        }
+        self.flood_air(p, img, f);
         self.lacquer_air(p, img, f, drawn);
         self.hum_now(p, img, cam, t);
         if let (Some(e), Some(d)) = (record, me) {
@@ -147,12 +137,11 @@ impl Look for SubContrabassSaxLook {
         }
     }
 
-    /// Its standard attack's marks on the floor, under the balls ([`super::lacquer`]).
+    /// 13 METRES's lacquer ([`super::flood`]) and its standard attack's marks ([`super::lacquer`]) on the floor,
+    /// under the balls.
     fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
         if f.in_fight {
-            if let Some(zm) = far13::style() {
-                self.far13_floor(p, f, arr, zm);
-            }
+            self.flood_floor(p, f, arr);
             self.lacquer_floor(p, f, arr);
         }
     }
