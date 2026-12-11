@@ -21,6 +21,7 @@ mod attacks;
 pub mod card;
 pub mod look;
 pub mod personality;
+mod restyle;
 mod shared;
 pub mod sound;
 mod specials;

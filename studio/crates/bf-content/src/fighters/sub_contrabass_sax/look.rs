@@ -18,6 +18,7 @@ use super::attacks::{
     aim_ink, front_canvas, front_ink, hum_hit_ink, step_canvas, step_ink, timber_canvas, timber_land_ink,
     timber_live_ink,
 };
+use super::restyle;
 use super::shared::{BACK, recent};
 
 /// Its black lacquer.
@@ -100,18 +101,26 @@ impl Look for SubContrabassSaxLook {
             }
         }
         self.years_canvas(p, ic, c, t);
+        // (a try-out look draws these on the canvas overlay instead)
+        let ro = restyle::on();
         for e in recent(p, k, t, BACK) {
             let age = t - e.t;
             match e.kind.as_str() {
-                "fx_front" => front_canvas(ic, c, e, age),
-                "timber" => timber_canvas(ic, c, e, age),
-                "fx_step" if e.f(6) <= BIG_STEP => step_canvas(ic, c, e, age),
+                "fx_front" if !ro => front_canvas(ic, c, e, age),
+                "timber" if !ro => timber_canvas(ic, c, e, age),
+                "fx_step" if e.f(6) <= BIG_STEP => {
+                    if !ro {
+                        step_canvas(ic, c, e, age);
+                    }
+                }
                 "fx_step" => self.stomp_canvas(ic, c, e, age),
                 "far" => self.far_canvas(ic, c, e, age, me, beat),
                 _ => {}
             }
         }
-        self.timber_lane(p, ic, c, t);
+        if !ro {
+            self.timber_lane(p, ic, c, t);
+        }
         self.hum_canvas(p, ic, c, t);
         self.years_light(p, ic, c, t);
     }
@@ -130,8 +139,9 @@ impl Look for SubContrabassSaxLook {
         let beat = p.show.grid.beat;
         let rad = R * self.scale_at(p, t);
         let mouth = [pos[0] + rad * dmath::cos(th), pos[1] + rad * dmath::sin(th)];
+        let ro = restyle::on();
         for e in recent(p, k, t, BACK) {
-            if e.kind == "fx_aim" {
+            if e.kind == "fx_aim" && !ro {
                 aim_ink(img, cam, e, t - e.t, mouth, th, beat);
             }
         }
@@ -141,9 +151,13 @@ impl Look for SubContrabassSaxLook {
         for e in recent(p, k, t, BACK) {
             let age = t - e.t;
             match e.kind.as_str() {
-                "fx_front" => front_ink(img, cam, e, age),
-                "timber" => timber_land_ink(img, cam, e, age, drawn),
-                "fx_step" if e.f(6) <= BIG_STEP => step_ink(img, cam, e, age, drawn),
+                "fx_front" if !ro => front_ink(img, cam, e, age),
+                "timber" if !ro => timber_land_ink(img, cam, e, age, drawn),
+                "fx_step" if e.f(6) <= BIG_STEP => {
+                    if !ro {
+                        step_ink(img, cam, e, age, drawn);
+                    }
+                }
                 "fx_step" => self.stomp_ink(img, cam, e, age, drawn),
                 "hum_hit" if age < 0.35 => hum_hit_ink(img, cam, e, age, foe, t),
                 "far" => self.far_ink(img, f, e, age, beat, drawn),
@@ -151,12 +165,21 @@ impl Look for SubContrabassSaxLook {
                 _ => {}
             }
         }
-        if let Some(fl) = self.fall(p, t, pos, th) {
+        if ro {
+            self.restyle_air(p, img, f, drawn);
+        } else if let Some(fl) = self.fall(p, t, pos, th) {
             timber_live_ink(img, cam, &fl, t);
         }
         self.hum_now(p, img, cam, t);
         if let (Some(e), Some(d)) = (record, me) {
             self.record_ink(p, img, e, t, d);
+        }
+    }
+
+    /// A try-out look's marks on the floor, under the balls ([`super::restyle`]).
+    fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
+        if restyle::on() && f.in_fight {
+            self.restyle_floor(p, f, arr);
         }
     }
 
