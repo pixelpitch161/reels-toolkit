@@ -5,9 +5,10 @@
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::Event;
+use bf_picture::bold;
 use bf_picture::bold::px::{self, Surface};
-use bf_picture::bold::{self, floor};
 use bf_picture::camera::{Cam, V3};
+use bf_picture::img::Img;
 use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Pic};
 use bf_picture::ring::PictureCtx;
 
@@ -22,7 +23,6 @@ pub(super) const FIRE_OUT: V3 = [255.0, 84.0, 28.0];
 pub(super) const FIRE_MID: V3 = [255.0, 168.0, 36.0];
 pub(super) const FIRE_IN: V3 = [255.0, 244.0, 170.0];
 pub(super) const PINK: V3 = [255.0, 96.0, 190.0];
-const SMOKE: V3 = [72.0, 62.0, 84.0];
 
 pub(super) type P2 = (f64, f64);
 
@@ -32,7 +32,6 @@ pub(super) struct Cx<'a> {
     pub t: f64,
     /// The frame's number, for flicker.
     pub fr: u64,
-    pub beat: f64,
     /// The fighters on the screen: centre and radius in pixels (the Soprillo, the enemy).
     pub me: Option<(P2, f64)>,
     pub foe: Option<(P2, f64)>,
@@ -78,31 +77,6 @@ pub(super) fn glow_pts<S: Surface + ?Sized>(s: &mut S, pts: &[P2], w: f64, col: 
 
 pub(super) fn glow_dot<S: Surface + ?Sized>(s: &mut S, c: P2, r: f64, col: V3, a: f64) {
     glow(s, c, c, r, col, a);
-}
-
-/// A jagged bolt from `p` to `q`: `n` pieces thrown up to `amp` pixels off the line, pinned at both ends.
-pub(super) fn bolt(p: P2, q: P2, seed: u64, amp: f64, n: usize) -> Vec<P2> {
-    let (vx, vy) = (q.0 - p.0, q.1 - p.1);
-    let l = dmath::hypot(vx, vy).max(1e-6);
-    let (nx, ny) = (-vy / l, vx / l);
-    (0..=n)
-        .map(|i| {
-            let u = i as f64 / n as f64;
-            let off = (px::rnd(seed, i as u64) - 0.5) * 2.0 * amp * dmath::sin(PI * u);
-            (p.0 + vx * u + nx * off, p.1 + vy * u + ny * off)
-        })
-        .collect()
-}
-
-/// A bolt of electricity, drawn.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn zap<S: Surface + ?Sized>(s: &mut S, p: P2, q: P2, seed: u64, amp: f64, w: f64, col: V3, a: f64) {
-    let n = ((dmath::hypot(q.0 - p.0, q.1 - p.1) / 16.0) as usize).clamp(3, 14);
-    let pts = bolt(p, q, seed, amp, n);
-    glow_pts(s, &pts, w * 3.5, col, 0.5 * a);
-    px::polyline(s, &pts, w + 2.0, INK, 0.6 * a);
-    px::polyline(s, &pts, w, col, a);
-    px::polyline(s, &pts, (w * 0.45).max(1.0), WHITE, a);
 }
 
 /// `n` sparks thrown from `c` `age` seconds ago: bright streaks that fly out round the direction `a0` (within
@@ -177,25 +151,6 @@ pub(super) fn flame<S: Surface + ?Sized>(s: &mut S, base: P2, h: f64, w: f64, ph
     px::poly(s, &tongue(0.36, 1.7), FIRE_IN, a);
 }
 
-/// Puffs of smoke that rise from round `c` and thin out.
-pub(super) fn smoke<S: Surface + ?Sized>(s: &mut S, c: P2, age: f64, life: f64, n: u64, reach: f64, seed: u64) {
-    if age < 0.0 || age >= life {
-        return;
-    }
-    let u = age / life;
-    for i in 0..n {
-        let ang = px::rnd(seed, i * 2 + 40) * TAU;
-        let far = reach * (0.3 + 0.7 * px::rnd(seed, i * 2 + 41)) * bold::ease_out(u);
-        let q = (
-            c.0 + dmath::cos(ang) * far,
-            c.1 + dmath::sin(ang) * far * 0.45 - 46.0 * u,
-        );
-        let r = 5.0 + 11.0 * u + 4.0 * px::rnd(seed, i + 90);
-        px::disc(s, q, r + 1.5, INK, 0.3 * (1.0 - u));
-        px::disc(s, q, r, SMOKE, 0.5 * (1.0 - u));
-    }
-}
-
 /// Rays that shoot out of `c`: thin wedges from `r0` to `r1`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn rays<S: Surface + ?Sized>(
@@ -258,7 +213,6 @@ pub(super) fn cx<'a>(k: usize, p: &PictureCtx, f: &FrameCtx<'a>, drawn: &[DrawnB
         cam: f.cam,
         t: f.t.min(p.t_ko),
         fr: f.f as u64,
-        beat: p.show.grid.beat,
         me: ball(drawn.iter().find(|d| d.k == k)),
         foe: ball(drawn.iter().find(|d| d.k == 1 - k)),
         pos,
@@ -277,20 +231,7 @@ pub(super) fn recent(p: &PictureCtx, k: usize, t: f64, back: f64) -> impl Iterat
 /// The attacks' marks on the floor.
 pub(super) fn canvas(k: usize, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
     let t = c.t.min(p.t_ko);
-    for e in recent(p, k, t, 9.0) {
-        let age = t - e.t;
-        match e.kind.as_str() {
-            "ring_snap" if e.i(6) == 1 && age < 1.4 => {
-                // the burn it leaves
-                let (x, z) = (e.f(3), e.f(4));
-                if age < 0.35 {
-                    floor::disc(ic, c, x, z, 1.5, [0.5, 1.1, 1.5], 1.2 * (1.0 - age / 0.35));
-                }
-                floor::ring(ic, c, x, z, 0.66, 0.16, [-0.6, -0.6, -0.5], 0.9 * (1.0 - age / 1.4));
-            }
-            _ => {}
-        }
-    }
+    super::wire::canvas(k, p, ic, c, t);
     super::specials::canvas(k, p, ic, c, t);
 }
 
@@ -302,211 +243,20 @@ pub(super) fn ink(k: usize, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, dra
     // SMALL WORLD goes first: it changes the light the others are drawn in
     super::specials::world(k, p, img, &c);
     super::specials::orbit(k, p, img, &c);
-    rings(k, p, img, &c);
+    super::wire::ink(k, p, img, &c, f);
     bounce(k, p, img, &c);
     blink(k, p, img, &c);
     super::specials::ink(k, p, img, &c);
 }
 
-// ---- JA: RUN RINGS
-
-/// The line it has drawn, in the look's style.
-fn ring_line<S: Surface + ?Sized>(img: &mut S, c: &Cx, line: &[P2], hot: f64, seed: u64) {
-    if line.len() < 2 {
-        return;
-    }
-    // a live wire: the arc never sits still
-    px::polyline(img, line, 6.0, INK, 0.85);
-    for strand in 0..2u64 {
-        let amp = if strand == 0 { 5.5 } else { 9.0 } * (1.0 + hot);
-        let pts: Vec<P2> = walk(line, 13.0)
-            .iter()
-            .enumerate()
-            .map(|(i, (q, d))| {
-                let off = (px::rnd(seed + c.fr * 7 + strand * 131, i as u64) - 0.5) * 2.0 * amp;
-                (q.0 - d.1 * off, q.1 + d.0 * off)
-            })
-            .collect();
-        if strand == 0 {
-            glow_pts(img, &pts, 13.0, ELEC, 0.5);
-            px::polyline(img, &pts, 4.5, ELEC, 1.0);
-            px::polyline(img, &pts, 2.0, WHITE, 1.0);
-        } else {
-            px::polyline(img, &pts, 1.5, WHITE, 0.75);
-        }
-    }
-    // sparks jump off it
-    let spots = walk(line, 31.0);
-    for (j, spot) in spots.iter().enumerate().take(40) {
-        if px::rnd(seed + c.fr * 13, j as u64 + 500) < 0.13 {
-            let q = spot.0;
-            px::glint(img, (q.0, q.1 - 3.0), 7.0 + 5.0 * px::rnd(c.fr, j as u64), WHITE, 1.0);
-        }
-    }
-}
-
-fn rings(k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
-    let (cam, t) = (c.cam, c.t);
-    #[allow(clippy::type_complexity)]
-    let mut lap: Option<(f64, Vec<[f64; 2]>, [f64; 2], f64)> = None;
-    let mut gone: Option<(f64, Vec<[f64; 2]>)> = None;
-    let mut snap: Option<(&Event, Vec<[f64; 2]>)> = None;
-    for e in recent(p, k, t, 9.0) {
-        match e.kind.as_str() {
-            "fx_lap" => {
-                lap = Some((e.t, Vec::new(), [e.f(6), e.f(7)], e.f(4)));
-                gone = None;
-            }
-            "fx_lap_pt" => {
-                if let Some(l) = &mut lap {
-                    l.1.push([e.f(3), e.f(4)]);
-                }
-            }
-            "ring_snap" => snap = Some((e, lap.take().map(|l| l.1).unwrap_or_default())),
-            "ring_break" => {
-                if let Some(l) = lap.take() {
-                    gone = Some((e.t, l.1));
-                }
-            }
-            _ => {}
-        }
-    }
-    let col = ELEC;
-
-    // ---- the ring going shut
-    if let Some((e, pts)) = &snap {
-        let age = t - e.t;
-        let (x, z, r, hit) = (e.f(3), e.f(4), e.f(5), e.i(6) == 1);
-        let seed = seed_of(e);
-        let at = bold::at(cam, x, z, 0.5);
-        let floor_at = bold::at(cam, x, z, 0.05);
-        if age < 0.6 && pts.len() > 2 {
-            let u = bold::ease_out((age / 0.14).min(1.0));
-            let tight = if hit { 0.64 / r.max(0.3) } else { 0.12 };
-            let s = 1.0 + (tight - 1.0) * u;
-            let line: Vec<P2> = pts
-                .iter()
-                .chain(pts.first())
-                .map(|q| bold::at(cam, x + (q[0] - x) * s, z + (q[1] - z) * s, 0.06))
-                .collect();
-            let gone_at = if hit { 0.5 } else { 0.3 };
-            if age < gone_at {
-                let hot = dmath::sin(PI * (age / 0.36).min(1.0));
-                ring_line(
-                    &mut super::specials::Masked {
-                        img: &mut *img,
-                        holes: c.me.iter().map(|b| (b.0, b.1 * 1.04)).collect(),
-                    },
-                    c,
-                    &line,
-                    hot,
-                    seed,
-                );
-            } else if !hit {
-                smoke(img, floor_at, age - 0.3, 0.3, 5, 30.0, seed);
-            }
-        }
-        if hit {
-            // the whole ring earths through what is inside it
-            if age > 0.05 && age < 0.34 && pts.len() > 2 {
-                let fade = 1.0 - (age - 0.05) / 0.29;
-                for j in 0..7usize {
-                    let q = pts[j * pts.len() / 7];
-                    let from = bold::at(cam, x + (q[0] - x) * 0.8, z + (q[1] - z) * 0.8, 0.06);
-                    zap(img, from, at, seed + c.fr * 17 + j as u64, 16.0, 3.5, ELEC, fade);
-                }
-            }
-            if age < 0.14 {
-                let w = age / 0.14;
-                glow_dot(img, at, 210.0, WHITE, 1.1 * (1.0 - w));
-                px::ink_star(img, at, 40.0 + 110.0 * w, 16.0, 9, seed as f64, WHITE, 1.0 - w);
-            }
-            if age > 0.08 {
-                sparks(img, at, age - 0.08, 0.55, 22, 520.0, seed, ELEC, 0.0, TAU, 900.0);
-                px::ink_ring(
-                    img,
-                    at,
-                    20.0 + 150.0 * bold::ease_out(((age - 0.08) / 0.3).min(1.0)),
-                    5.0 * (1.0 - (age - 0.08) / 0.3).max(0.0),
-                    ELEC,
-                    (1.0 - (age - 0.08) / 0.3).max(0.0),
-                );
-            }
-            // and it keeps crawling over the enemy for a moment
-            if age > 0.2
-                && age < 0.75
-                && let Some((o, rp)) = c.foe
-            {
-                for j in 0..3u64 {
-                    let a0 = px::rnd(seed + c.fr * 3, j) * TAU;
-                    let a1 = a0 + 1.2 + px::rnd(seed + c.fr * 5, j);
-                    let from = (o.0 + rp * dmath::cos(a0), o.1 + rp * dmath::sin(a0));
-                    let to = (o.0 + rp * dmath::cos(a1), o.1 + rp * dmath::sin(a1));
-                    zap(
-                        img,
-                        from,
-                        to,
-                        seed + c.fr * 29 + j,
-                        9.0,
-                        2.0,
-                        ELEC,
-                        1.0 - (age - 0.2) / 0.55,
-                    );
-                }
-            }
-        }
-    }
-
-    // ---- the line it is drawing
-    if let Some((t0, pts, centre, r)) = &lap {
-        // where the ring will close
-        for j in 0..18 {
-            let a = f64::from(j) * TAU / 18.0 + t * 0.9;
-            let q = bold::at(cam, centre[0] + r * dmath::cos(a), centre[1] + r * dmath::sin(a), 0.04);
-            px::disc(img, q, 3.2, INK, 0.5);
-            px::disc(img, q, 2.0, col, 0.9);
-        }
-        if !pts.is_empty() {
-            let mut line: Vec<P2> = pts.iter().map(|q| bold::at(cam, q[0], q[1], 0.05)).collect();
-            line.push(bold::at(cam, c.pos[0], c.pos[1], 0.05));
-            let seed = (*t0 * 1000.0) as u64;
-            ring_line(
-                &mut super::specials::Masked {
-                    img: &mut *img,
-                    holes: c.me.iter().map(|b| (b.0, b.1 * 1.04)).collect(),
-                },
-                c,
-                &line,
-                0.0,
-                seed,
-            );
-            let (q0, head) = (line[0], line[line.len() - 1]);
-            let pulse = 0.5 + 0.5 * dmath::sin(t * 14.0);
-            px::ink_disc(img, q0, 6.0, WHITE, 1.0);
-            px::ring(img, q0, 11.0 + 4.0 * pulse, 2.5, ELEC, 1.0);
-            for j in 0..3u64 {
-                let a = px::rnd(c.fr, j + 70) * TAU;
-                let far = (head.0 + 30.0 * dmath::cos(a), head.1 + 18.0 * dmath::sin(a));
-                zap(img, head, far, c.fr * 3 + j, 7.0, 1.8, ELEC, 0.9);
-            }
-            px::glint(img, head, 13.0, WHITE, 1.0);
-        }
-    }
-    if let Some((t0, pts)) = &gone {
-        // knocked out of it: the line dies
-        let age = t - t0;
-        if age < 0.4 && pts.len() > 1 {
-            let line: Vec<P2> = pts.iter().map(|q| bold::at(cam, q[0], q[1], 0.05)).collect();
-            let a = 1.0 - age / 0.4;
-            px::polyline(img, &line, 4.0, INK, 0.5 * a);
-            px::polyline(img, &line, 2.0, col, a);
-        }
-    }
+/// What its moves draw on the finished frame, over the hit flash and the numbers: RUN RINGS' catch.
+pub(super) fn post(k: usize, p: &PictureCtx, img: &mut Img<u8>, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+    let c = cx(k, p, f, drawn);
+    super::wire::post(k, p, img, &c, f);
 }
 
 // ---- the blink (Afterimages): it is gone from one place and stands in another, and the copies of itself it left
 // on the way fade one after the other
-
 fn blink(k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
     const LAST: f64 = 0.62;
     let (cam, t) = (c.cam, c.t);

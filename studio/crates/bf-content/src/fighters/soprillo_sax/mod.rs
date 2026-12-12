@@ -21,6 +21,7 @@ pub mod personality;
 pub mod sound;
 mod specials;
 pub mod voice;
+mod wire;
 
 pub use card::{CARD, card};
 pub use look::SoprilloSaxLook;
