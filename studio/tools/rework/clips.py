@@ -18,7 +18,9 @@ Each job in jobs.json is one clip:
                                            the fight lasts about as long as a balanced one)
      "t0": 12.0, "t1": 18.0,               seconds of the video
      "crop": "crop=1080:1200:0:320,scale=540:600",   optional ffmpeg filter; default: the ring
-     "sound": false}                       true keeps the clip's sound
+     "sound": false,                       true keeps the clip's sound
+     "venue": "ice_rink", "mood": "red_hot",   optional arena (and Main Event mood); default: the file's own
+     "designs": [1, 0]}                    optional colour designs the two wear (0 = plain); default: the file's own
 
 A fight only has a video when it ends in a K.O. before 58 s. Against the TARGET DUMMY, which never fights back,
 raise "dmg" until it does (the damage numbers on screen grow with it), or give the dummy's corner a handicap.
@@ -67,6 +69,14 @@ def fight_file(job, path):
         text = text.replace("[picture]\n", '[picture]\neffects = "bold"\n', 1)
         # even corners, and hits scaled so a fight lasts about as long as a balanced one
         job = {"handicap": [1.0, 1.0], "dmg": 0.45, **job}
+    for k, key_ in (("venue", "venue"), ("mood", "venue_mood")):
+        if k in job:
+            text = re.sub(r"^%s = .*\n" % key_, "", text, flags=re.M)
+            text = text.replace("[picture]\n", '[picture]\n%s = "%s"\n' % (key_, job[k]), 1)
+    if "designs" in job:
+        # the colour designs the two wear (0 = the plain model), as the app writes them for a new fight
+        text = re.sub(r"^designs = .*\n", "", text, flags=re.M)
+        text = text.replace("[picture]\n", "[picture]\ndesigns = [%d, %d]\n" % tuple(job["designs"]), 1)
     if "handicap" in job:
         text = re.sub(r"^handicap = .*$", "handicap = [%s, %s]" % tuple(job["handicap"]), text, flags=re.M)
     if "dmg" in job:

@@ -1,9 +1,9 @@
 //! ALTO SAX's card: what the Match-up corner card and the Music screen say about it.
 //!
-//! Sources: the docstring of `kit/fighters/alto_sax.py`, its roster entry (a sweep every 4 beats, the light 0.03
-//! wider and the burn 0.06 hotter per sweep that lands; OCTAVE KEY 8 beats, ALTISSIMO 8 beats, ENCORE 8 beats below
-//! 25 HP), the colour table of `docs/ballfight/RULES.md` (orchid) and its kit config
-//! `ballfight_altosax_vs_tenorsax` (role `melody`; the tags of its captions).
+//! The weapon and its abilities are the reworked Alto's (its second form,
+//! `docs/studio/2026-12-11-alto-sax-rework-design.md`), the one a new fight gets: the afterglow, the constellation,
+//! the satellite and the last dance. The rest comes from the colour table of `docs/ballfight/RULES.md` (orchid) and
+//! its kit config `ballfight_altosax_vs_tenorsax` (role `melody`; the tags of its captions).
 
 use crate::cards::FighterCard;
 
@@ -12,18 +12,23 @@ const TAGS: [&str; 2] = ["#altosax", "#saxophone"];
 
 /// Its card.
 pub static CARD: Option<FighterCard> = Some(FighterCard {
-    weapon: "Spotlight solo",
-    text: "Every bar a spotlight swings down and sweeps across the enemy's path, burning what it catches on every \
-           16th note. Every sweep that lands makes the light wider and hotter.",
+    weapon: "Afterglow",
+    text: "Every other beat a spotlight runs a lane across the whole ring, and where it has been a neon tube stays \
+           lit on the floor. Four lanes box the enemy in, the tubes burn and throw back whoever touches them, and \
+           the box seals with a flare. It hides behind its own afterglow.",
     abilities: [
-        "A second light crosses the first for 8 beats",
-        "A narrow, white-hot light for 8 beats",
-        "The light chases the enemy for 8 beats and the phones in the stands join in, below 25 HP",
+        "Constellation: stars come out round them in the shape of a giant sax, the lines join, and the bell fires a \
+         shooting star",
+        "Satellite: it rises over the ropes, circles the ring and pours a column of light on them, then drops back \
+         with a ring of force",
+        "Last Dance: the floor turns into a disco floor, every beat its lit tiles shoot columns of light while it \
+         hops the dark ones, below 25 HP",
     ],
     colour: "Orchid",
     usually_plays: "Melody",
-    music_title: "Alto sax, the spotlight",
-    music_text: "The bright lead. Its line in eighths under every sweep, a squeal on every burn.",
+    music_title: "Alto sax, the afterglow",
+    music_text: "The bright lead. Every light's run is a scale up the alto, each side of the box a step higher, \
+                 so a box builds like a riff; a growl on every touch, a squeal on every catch.",
     can_play_bass: false,
     emoji: "\u{1F3B7}",
     tags: &TAGS,
