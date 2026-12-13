@@ -77,7 +77,7 @@ pub struct MusicView {
 }
 
 /// What the owner does with the transport.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum TransportAction {
     PlayPause,
     /// Frames forward (or back, when negative).
@@ -87,6 +87,9 @@ pub enum TransportAction {
     ScrubEnd,
     SetLoop(bool),
     SetSafeZone(bool),
+    /// Highlights (UM5): `Some` plays only these moments (seconds from, to), in order, from the first, starting over
+    /// after the last while on; `None` plays the whole video on from the playhead.
+    Highlights(Option<Vec<(f32, f32)>>),
 }
 
 /// Whether the preview can be heard.
@@ -107,6 +110,8 @@ pub struct TransportView {
     pub looping: bool,
     pub safe_zone: bool,
     pub sound: SoundState,
+    /// Only the highlight moments play (UM5).
+    pub highlights: bool,
 }
 
 /// What the interface tells the preview player.

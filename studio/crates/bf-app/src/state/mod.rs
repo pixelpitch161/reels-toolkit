@@ -454,6 +454,8 @@ pub enum Action {
     AddToQueue,
     Queue(QueueAction),
     Transport(TransportAction),
+    /// Highlights (UM5): plays only the take's highlight moments, or the whole video again.
+    ToggleHighlights,
     RefreshLibrary,
     SelectVideo(PathBuf),
     Reopen(PathBuf),
@@ -631,6 +633,7 @@ impl AppState {
                 looping: true,
                 safe_zone: false,
                 sound: SoundState::None,
+                highlights: false,
             },
             caption_tab: Platform::Instagram,
             folder: FolderState::Unknown,
@@ -786,6 +789,23 @@ impl AppState {
             Action::Transport(a) => {
                 self.retake_if_stale(&mut fx);
                 fx.push(Effect::Player(PlayerCmd::Transport(a)));
+            }
+            Action::ToggleHighlights => {
+                self.retake_if_stale(&mut fx);
+                let moments = if self.vm.transport.highlights {
+                    Some(None)
+                } else {
+                    let story = self.vm.take.story.as_ref();
+                    story
+                        .map(crate::model::story::highlights)
+                        .filter(|m| !m.is_empty())
+                        .map(Some)
+                };
+                if let Some(moments) = moments {
+                    fx.push(Effect::Player(PlayerCmd::Transport(TransportAction::Highlights(
+                        moments,
+                    ))));
+                }
             }
             // The output folder, the queue, the library and the settings (`queue_run.rs`).
             a @ Action::ChangeFolder => self.queue_action(a, &mut fx),

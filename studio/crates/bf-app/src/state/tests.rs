@@ -1356,6 +1356,7 @@ fn transport(frame: u32, sound: SoundState) -> TransportView {
         looping: true,
         safe_zone: false,
         sound,
+        highlights: false,
     }
 }
 
@@ -2020,4 +2021,58 @@ fn new_fighters_reset_the_ribbon_scale() {
     assert_eq!(s.vm.ribbon, RibbonScale { full: 24.0 });
     s.dispatch(pick(1, "OBOE"));
     assert_eq!(s.vm.ribbon, RibbonScale::DEFAULT);
+}
+
+// UM5: Highlights.
+
+#[test]
+fn toggling_highlights_sends_the_takes_moments() {
+    let mut s = ready();
+    assert!(
+        played(&s.dispatch(Action::ToggleHighlights)).is_empty(),
+        "no take, no moments"
+    );
+    let take = take_of(&s.dispatch(Action::SelectSeed(18433)));
+    s.apply(picture(take, sample::story(18433)));
+    let want = crate::model::story::highlights(&sample::story(18433));
+    assert!(!want.is_empty());
+    let fx = s.dispatch(Action::ToggleHighlights);
+    assert!(
+        matches!(&played(&fx)[..], [PlayerCmd::Transport(TransportAction::Highlights(Some(spans)))] if *spans == want),
+        "{fx:?}"
+    );
+    // The player says they play: the same key turns them off.
+    s.player_view(
+        TransportView {
+            highlights: true,
+            ..s.vm.transport.clone()
+        },
+        None,
+    );
+    let fx = s.dispatch(Action::ToggleHighlights);
+    assert!(
+        matches!(
+            &played(&fx)[..],
+            [PlayerCmd::Transport(TransportAction::Highlights(None))]
+        ),
+        "{fx:?}"
+    );
+}
+
+#[test]
+fn a_new_take_turns_highlights_off() {
+    let mut s = ready();
+    let take = take_of(&s.dispatch(Action::SelectSeed(18433)));
+    s.apply(picture(take, sample::story(18433)));
+    s.player_view(
+        TransportView {
+            highlights: true,
+            ..s.vm.transport.clone()
+        },
+        None,
+    );
+    assert!(s.vm.transport.highlights);
+    let take = take_of(&s.dispatch(Action::SelectSeed(5627)));
+    s.apply(picture(take, sample::story(5627)));
+    assert!(!s.vm.transport.highlights);
 }

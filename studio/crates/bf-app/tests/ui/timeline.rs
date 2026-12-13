@@ -60,7 +60,7 @@ fn transport(harness: &Harness<'_, BfApp>) -> Vec<TransportAction> {
         .log
         .iter()
         .filter_map(|a| match a {
-            Action::Transport(t) => Some(*t),
+            Action::Transport(t) => Some(t.clone()),
             _ => None,
         })
         .collect()
@@ -91,9 +91,9 @@ fn is_disabled(harness: &Harness<'_, BfApp>, label: &str) -> bool {
 }
 
 /// The time a scrub action carries, if it is one.
-fn scrub_time(action: TransportAction) -> Option<f32> {
+fn scrub_time(action: &TransportAction) -> Option<f32> {
     match action {
-        TransportAction::ScrubTo(t) => Some(t),
+        TransportAction::ScrubTo(t) => Some(*t),
         _ => None,
     }
 }
@@ -280,7 +280,7 @@ fn clicking_the_story_scrubs() {
     harness.run();
     let log = transport(&harness);
     assert_eq!(log.len(), 2, "{log:?}");
-    let t = scrub_time(log[0]).expect("a scrub");
+    let t = scrub_time(&log[0]).expect("a scrub");
     assert!((t - 30.5).abs() < 0.05, "{t}");
     assert_eq!(log[1], TransportAction::ScrubEnd);
 
@@ -290,7 +290,7 @@ fn clicking_the_story_scrubs() {
     harness.run();
     let log = transport(&harness);
     assert_eq!(log.len(), 4, "{log:?}");
-    assert!(scrub_time(log[2]).is_some_and(|t| (t - 30.5).abs() < 0.05));
+    assert!(scrub_time(&log[2]).is_some_and(|t| (t - 30.5).abs() < 0.05));
     assert_eq!(log[3], TransportAction::ScrubEnd);
 }
 
@@ -312,14 +312,14 @@ fn dragging_scrubs_while_it_moves_and_ends_once_outside() {
     harness.run();
     harness.run();
     let log = transport(&harness);
-    let times: Vec<f32> = log.iter().filter_map(|&a| scrub_time(a)).collect();
+    let times: Vec<f32> = log.iter().filter_map(scrub_time).collect();
     assert_eq!(times.len(), 3, "{log:?}");
     assert!((times[0] - 30.5).abs() < 0.05);
     let want = ribbon::t_of(900.0, LANES_LEFT, LANES_W);
     assert!((times[1] - want).abs() < 0.05, "{} against {want}", times[1]);
     assert_eq!(times[2], 0.0, "left of the lanes is the start");
     assert_eq!(log.last(), Some(&TransportAction::ScrubEnd));
-    assert_eq!(log.iter().filter(|&&a| a == TransportAction::ScrubEnd).count(), 1);
+    assert_eq!(log.iter().filter(|a| **a == TransportAction::ScrubEnd).count(), 1);
 }
 
 #[test]
@@ -683,9 +683,9 @@ fn a_take_cleared_mid_drag_ends_the_scrub_once() {
     release(&harness, at);
     harness.run();
     let log = transport(&harness);
-    assert!(scrub_time(log[0]).is_some(), "{log:?}");
+    assert!(scrub_time(&log[0]).is_some(), "{log:?}");
     assert_eq!(
-        log.iter().filter(|&&a| a == TransportAction::ScrubEnd).count(),
+        log.iter().filter(|a| **a == TransportAction::ScrubEnd).count(),
         1,
         "{log:?}"
     );

@@ -71,6 +71,7 @@ pub fn with_take() -> ViewModel {
         looping: true,
         safe_zone: false,
         sound: SoundState::Ready,
+        highlights: false,
     };
     vm.status = AppState::showing(vm.clone()).status();
     vm

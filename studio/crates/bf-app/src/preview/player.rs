@@ -84,6 +84,8 @@ pub struct Player {
     wall_pos: u64,
     looping: bool,
     safe_zone: bool,
+    /// Highlights (UM5): only these moments play. A new take or a cleared one turns them off.
+    moments: Option<Moments>,
     /// Inside a scrub, and whether it was playing when the scrub began.
     scrub: Option<bool>,
     /// The number of the frame on screen (the playhead's own, or one held before it).
@@ -132,6 +134,7 @@ impl Player {
             wall_pos: 0,
             looping: true,
             safe_zone: false,
+            moments: None,
             scrub: None,
             shown: None,
             late_at: None,
@@ -160,6 +163,7 @@ impl Player {
                 self.take = Some(take);
                 self.sound_take = None;
                 self.sound = SoundState::Building;
+                self.moments = None;
                 self.still = None;
                 self.pos = pos_of(step(start, 0));
                 self.scrub = None;
@@ -203,6 +207,20 @@ impl Player {
     }
 
     fn transport(&mut self, action: TransportAction) {
+        if let TransportAction::Highlights(moments) = action {
+            self.moments = moments
+                .map(|m| moment_ranges(&m))
+                .filter(|m| !m.is_empty())
+                .map(|spans| Moments { spans, at: 0 });
+            if let Some(first) = self.moments.as_ref().map(|m| m.spans[0].0) {
+                // From the first moment, playing.
+                self.leave_scrub_paused();
+                self.halt();
+                self.pos = first;
+                self.play();
+            }
+            return;
+        }
         match action {
             TransportAction::PlayPause => {
                 self.leave_scrub_paused();
@@ -242,6 +260,7 @@ impl Player {
                 }
             }
             TransportAction::SetSafeZone(on) => self.safe_zone = on,
+            TransportAction::Highlights(_) => {}
         }
     }
 
@@ -334,6 +353,7 @@ impl Player {
             looping: self.looping,
             safe_zone: self.safe_zone,
             sound: if r.lost { SoundState::NoDevice } else { self.sound },
+            highlights: self.moments.is_some(),
         }
     }
 
@@ -372,6 +392,7 @@ impl Player {
         }
         self.sound_take = None;
         self.sound = SoundState::None;
+        self.moments = None;
         self.still = still;
         self.pos = 0;
         self.scrub = None;
@@ -383,6 +404,7 @@ impl Player {
 
     /// Starts playback from `pos`: on the sound when it has arrived and starts, else on the wall clock.
     fn play(&mut self) {
+        self.anchor_moments();
         self.playing = true;
         self.sounding = false;
         if self.waiting.is_some() {
@@ -474,9 +496,44 @@ impl Player {
             self.sound = SoundState::NoDevice;
             self.restart_wall();
         }
+        if self.playing && self.waiting.is_none() && self.next_moment(!r.playing) {
+            // The sound follows the jump.
+            self.halt();
+            self.play();
+            return;
+        }
         if self.playing && !r.playing {
             self.halt();
         }
+    }
+
+    /// With Highlights on, playback starts inside a moment: the one under the playhead, else the next one (the first
+    /// after the last).
+    fn anchor_moments(&mut self) {
+        let Some(m) = &mut self.moments else {
+            return;
+        };
+        if let Some(i) = m.spans.iter().position(|&(from, to)| (from..to).contains(&self.pos)) {
+            m.at = i;
+            return;
+        }
+        m.at = m.spans.iter().position(|&(from, _)| from > self.pos).unwrap_or(0);
+        self.pos = m.spans[m.at].0;
+    }
+
+    /// With Highlights on, once the playhead leaves the moment playing (or playback ends), moves it to the next
+    /// moment's start, the first after the last. True when it moved.
+    fn next_moment(&mut self, ended: bool) -> bool {
+        let Some(m) = &mut self.moments else {
+            return false;
+        };
+        let (from, to) = m.spans[m.at];
+        if !ended && (from..to).contains(&self.pos) {
+            return false;
+        }
+        m.at = (m.at + 1) % m.spans.len();
+        self.pos = m.spans[m.at].0;
+        true
     }
 
     /// Tells the scheduler which frames are wanted now, after a command. It never waits on the scheduler's lock
@@ -502,6 +559,23 @@ impl Player {
             std::thread::yield_now();
         }
     }
+}
+
+/// Highlights (UM5): the moments to play as sample ranges in order, and the one playing.
+struct Moments {
+    spans: Vec<(u64, u64)>,
+    at: usize,
+}
+
+/// Moments in seconds as sample ranges, in order; empty or backward ones are left out.
+fn moment_ranges(moments: &[(f32, f32)]) -> Vec<(u64, u64)> {
+    let mut spans: Vec<(u64, u64)> = moments
+        .iter()
+        .map(|&(from, to)| (scrub_pos(from), scrub_pos(to)))
+        .filter(|(from, to)| to > from)
+        .collect();
+    spans.sort_unstable();
+    spans
 }
 
 /// The position for a scrub to `t` seconds: `t * 48,000` rounded down, kept in `0..NA` (anything not a positive
@@ -633,6 +707,69 @@ mod tests {
 
     fn act(p: &mut Player, a: TransportAction) {
         p.run(PlayerCmd::Transport(a));
+    }
+
+    /// Highlights at 1 to 2 s and 5 to 6 s: frames 30 to 59 and 150 to 179.
+    fn moments() -> TransportAction {
+        TransportAction::Highlights(Some(vec![(1.0, 2.0), (5.0, 6.0)]))
+    }
+
+    /// The playhead's frame after each of `n` frames of wall-clock time.
+    fn run_frames(p: &mut Player, hand: &Hand, n: usize) -> Vec<u32> {
+        (0..n)
+            .map(|_| {
+                hand.forward(frames(1));
+                p.tick();
+                p.view().frame
+            })
+            .collect()
+    }
+
+    #[test]
+    fn highlights_play_only_the_moments() {
+        let (mut p, hand, _log) = faked();
+        load(&mut p, 1, TestSource::new(), 0, false);
+        act(&mut p, moments());
+        let v = p.view();
+        assert!(v.highlights);
+        assert!(v.playing, "the moments play");
+        assert_eq!(v.frame, 30, "from the first moment");
+        let seen = run_frames(&mut p, &hand, 140);
+        assert!(seen.iter().all(|f| !(61..150).contains(f)), "{seen:?}");
+        let last_of_first = seen.iter().position(|&f| f >= 59).expect("the first moment ends");
+        assert!(seen[last_of_first + 1] >= 150, "{seen:?}");
+    }
+
+    #[test]
+    fn highlights_wrap_while_on() {
+        let (mut p, hand, _log) = faked();
+        act(&mut p, TransportAction::SetLoop(false));
+        load(&mut p, 1, TestSource::new(), 0, false);
+        act(&mut p, moments());
+        let seen = run_frames(&mut p, &hand, 61);
+        let back = seen.iter().position(|&f| f == 30).expect("back at the first moment");
+        assert!(seen[..back].contains(&179), "{seen:?}");
+        assert!(p.view().playing);
+    }
+
+    #[test]
+    fn highlights_off_plays_on_from_the_playhead() {
+        let (mut p, hand, _log) = faked();
+        load(&mut p, 1, TestSource::new(), 0, false);
+        act(&mut p, moments());
+        run_frames(&mut p, &hand, 40);
+        let at = p.view().frame;
+        assert!((150..180).contains(&at), "{at}");
+        act(&mut p, TransportAction::Highlights(None));
+        assert!(!p.view().highlights);
+        assert_eq!(p.view().frame, at, "no jump");
+        let seen = run_frames(&mut p, &hand, 40);
+        assert!(seen.windows(2).all(|w| w[1] >= w[0]), "straight on: {seen:?}");
+        assert!(*seen.last().unwrap() > 180);
+        // A new take never inherits them.
+        act(&mut p, moments());
+        load(&mut p, 2, TestSource::new(), 0, false);
+        assert!(!p.view().highlights);
     }
 
     #[test]
