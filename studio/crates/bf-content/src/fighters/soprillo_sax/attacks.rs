@@ -18,11 +18,9 @@ use super::look::CANARY;
 
 pub(super) const WHITE: V3 = bold::WHITE;
 pub(super) const INK: V3 = bold::INK;
-pub(super) const ELEC: V3 = [90.0, 215.0, 255.0];
 pub(super) const FIRE_OUT: V3 = [255.0, 84.0, 28.0];
 pub(super) const FIRE_MID: V3 = [255.0, 168.0, 36.0];
 pub(super) const FIRE_IN: V3 = [255.0, 244.0, 170.0];
-pub(super) const PINK: V3 = [255.0, 96.0, 190.0];
 
 pub(super) type P2 = (f64, f64);
 
@@ -238,7 +236,7 @@ pub(super) fn ink(k: usize, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, dra
     super::wire::ink(k, p, img, &c, f);
     bounce(k, p, img, &c);
     blink(k, p, img, &c);
-    super::specials::ink(k, p, img, &c);
+    super::specials::ink(k, p, img, &c, f);
 }
 
 /// What its moves draw on the finished frame, over the hit flash and the numbers: RUN RINGS' catch.
@@ -246,6 +244,7 @@ pub(super) fn post(k: usize, p: &PictureCtx, img: &mut Img<u8>, f: &FrameCtx<'_>
     let c = cx(k, p, f, drawn);
     super::wire::post(k, p, img, &c, f);
     super::world::post(k, p, img, &c, f);
+    super::specials::post(k, p, img, &c, f);
 }
 
 // ---- the blink (Afterimages): it is gone from one place and stands in another, and the copies of itself it left
@@ -393,6 +392,8 @@ fn bounce(k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
                 flying = None;
                 landed = Some(e);
             }
+            // 33 CENTIMETRES can start straight off the rope: the speck has its own picture
+            "tiny" => flying = None,
             _ => {}
         }
     }
