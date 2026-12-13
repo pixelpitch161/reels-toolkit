@@ -1,4 +1,5 @@
-//! BASS TRUMPET's low special SPLITTING THE ANVIL (try-out AV1, `bf_sim::brain::btrumpet::anvil`) in the picture:
+//! BASS TRUMPET's low special SPLITTING THE ANVIL (the owner's pick AV1E, `bf_sim::brain::btrumpet::anvil`) in the
+//! picture:
 //! a giant anvil falls in front of it (its shadow growing on the floor), lands with a puff of dust and a ring on the
 //! floor; the spinning blade comes round and one blow splits it (a flash on its face, a fountain of sparks, a white-hot
 //! seam), and the two halves lean apart, red-hot inside. Three cracks of fire race out over the floor from the split,
@@ -6,9 +7,7 @@
 //! and broken floor (the middle one first and biggest), with a shock ring and a scorch; an enemy caught in the middle
 //! burst is thrown up into the air. Then the cracks cool, the halves fade.
 //!
-//! Four themes, from `ba_drop` (the engine's `AV1E`, `AV1B`, `AV1G`, `AV1I`): 0 ember (an iron anvil glowing
-//! orange, cracks of fire), 1 black iron (a black anvil with red-hot edges, cracks of lava and black smoke), 2 gold
-//! (a gilded anvil, cracks of golden light), 3 ice (an anvil of ice, cracks of frost light and bursts of ice shards).
+//! Ember: an iron anvil glowing orange, cracks of fire.
 
 #![allow(clippy::too_many_arguments)]
 
@@ -53,7 +52,7 @@ const WANDER: f64 = 0.13;
 const FORKS: [(usize, f64, f64); 3] = [(4, 1.0, 0.4), (8, -1.0, 0.34), (12, 1.0, 0.26)];
 const WHITE: V3 = [255.0, 255.0, 255.0];
 
-/// One theme's colours.
+/// The anvil's colours (ember).
 #[derive(Clone, Copy, Debug)]
 struct Sc {
     /// The anvil: its iron, its shadow side, its ink, its lit edge, and inside it where it split.
@@ -71,58 +70,18 @@ struct Sc {
     crev: V3,
 }
 
-fn sc(theme: usize) -> Sc {
-    match theme {
-        1 => Sc {
-            body: [50.0, 48.0, 54.0],
-            shade: [22.0, 20.0, 24.0],
-            ink: [4.0, 4.0, 6.0],
-            edge: [255.0, 84.0, 40.0],
-            top: [118.0, 114.0, 124.0],
-            hot: [255.0, 60.0, 20.0],
-            fire: [[140.0, 20.0, 10.0], [255.0, 64.0, 20.0], [255.0, 180.0, 110.0]],
-            glow: [255.0, 56.0, 18.0],
-            chunk: [30.0, 26.0, 28.0],
-            crev: [14.0, 6.0, 6.0],
-        },
-        2 => Sc {
-            body: [222.0, 168.0, 44.0],
-            shade: [150.0, 98.0, 20.0],
-            ink: [84.0, 52.0, 8.0],
-            edge: [255.0, 246.0, 200.0],
-            top: [255.0, 236.0, 160.0],
-            hot: [255.0, 236.0, 150.0],
-            fire: [[214.0, 150.0, 30.0], [255.0, 218.0, 96.0], [255.0, 250.0, 220.0]],
-            glow: [255.0, 214.0, 110.0],
-            chunk: [190.0, 140.0, 40.0],
-            crev: [70.0, 40.0, 6.0],
-        },
-        3 => Sc {
-            body: [168.0, 214.0, 240.0],
-            shade: [96.0, 150.0, 196.0],
-            ink: [30.0, 60.0, 104.0],
-            edge: [245.0, 252.0, 255.0],
-            top: [232.0, 248.0, 255.0],
-            hot: [210.0, 244.0, 255.0],
-            fire: [[70.0, 150.0, 224.0], [150.0, 222.0, 255.0], [240.0, 252.0, 255.0]],
-            glow: [150.0, 214.0, 255.0],
-            chunk: [200.0, 236.0, 255.0],
-            crev: [20.0, 44.0, 86.0],
-        },
-        _ => Sc {
-            body: [74.0, 68.0, 74.0],
-            shade: [34.0, 28.0, 32.0],
-            ink: [16.0, 8.0, 6.0],
-            edge: [255.0, 150.0, 60.0],
-            top: [170.0, 160.0, 156.0],
-            hot: [255.0, 120.0, 30.0],
-            fire: [[184.0, 38.0, 26.0], [255.0, 122.0, 30.0], [255.0, 224.0, 122.0]],
-            glow: [255.0, 120.0, 30.0],
-            chunk: [60.0, 40.0, 36.0],
-            crev: [26.0, 10.0, 6.0],
-        },
-    }
-}
+const SC: Sc = Sc {
+    body: [74.0, 68.0, 74.0],
+    shade: [34.0, 28.0, 32.0],
+    ink: [16.0, 8.0, 6.0],
+    edge: [255.0, 150.0, 60.0],
+    top: [170.0, 160.0, 156.0],
+    hot: [255.0, 120.0, 30.0],
+    fire: [[184.0, 38.0, 26.0], [255.0, 122.0, 30.0], [255.0, 224.0, 122.0]],
+    glow: [255.0, 120.0, 30.0],
+    chunk: [60.0, 40.0, 36.0],
+    crev: [26.0, 10.0, 6.0],
+};
 
 fn ramp(x: f64) -> f64 {
     x.clamp(0.0, 1.0)
@@ -211,7 +170,6 @@ impl Crack {
 /// One anvil, from its events.
 #[derive(Clone, Debug, Default)]
 struct One {
-    theme: usize,
     /// Where it lands, the way it faces (toward them), when it began to fall and for how long.
     at: W2,
     way: W2,
@@ -329,7 +287,6 @@ impl Anvil {
             }
             match e.kind.as_str() {
                 "ba_drop" => ones.push(One {
-                    theme: e.i(8).clamp(0, 3) as usize,
                     at: [e.f(3), e.f(4)],
                     way: [e.f(5), e.f(6)],
                     t_drop: e.t,
@@ -391,7 +348,7 @@ impl Anvil {
     pub(super) fn canvas(&self, ic: &mut [V3], c: &CanvasCtx<'_>) {
         let t = c.t;
         for o in self.live(t) {
-            let pl = sc(o.theme);
+            let pl = SC;
             let (glo, hot) = (light(pl.glow), light(pl.fire[1]));
             let land = o.t_drop + o.drop;
             let falling = t < land;
@@ -538,7 +495,7 @@ impl Anvil {
     pub(super) fn over(&self, f: &FrameCtx<'_>, arr: &mut Img<f32>, depth: &Img<f32>) {
         let t = f.t;
         for o in self.live(t) {
-            let pl = sc(o.theme);
+            let pl = SC;
             let there = o.there(t);
             if there > 0.0 {
                 anvil(arr, depth, f.cam, o, &pl, t, there);
@@ -560,7 +517,7 @@ impl Anvil {
                         let age = t - tb;
                         if (0.0..BURST).contains(&age) {
                             let big = if i == 0 { 1.0 } else { 0.72 };
-                            burst(arr, depth, f.cam, cr.pts[N], age / BURST, &pl, o.theme, tb, big);
+                            burst(arr, depth, f.cam, cr.pts[N], age / BURST, &pl, tb, big);
                         }
                     }
                 }
@@ -882,7 +839,7 @@ fn cracks(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, o: &One, pl: &Sc, t: 
 
 /// A burst where a crack ends (`x` 0 to 1 of its time): a flash, a geyser of fire, broken floor flung up, sparks;
 /// black iron's smoke, ice's shards. `big` scales it.
-fn burst(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, at: W2, x: f64, pl: &Sc, theme: usize, t0: f64, big: f64) {
+fn burst(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, at: W2, x: f64, pl: &Sc, t0: f64, big: f64) {
     let base = vfx::at(cam, at[0], at[1], 0.3);
     let age = x * BURST;
     let k = 1.0 - x;
@@ -964,15 +921,7 @@ fn burst(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, at: W2, x: f64, pl: &S
             .collect();
         let al = 1.0 - ramp((x - 0.75) / 0.25);
         vfx::poly(arr, depth, &pts, c.z - 0.2, pl.chunk, al);
-        vfx::outline(
-            arr,
-            depth,
-            &pts,
-            c.z - 0.21,
-            1.0,
-            if theme == 3 { WHITE } else { pl.fire[1] },
-            0.8 * al,
-        );
+        vfx::outline(arr, depth, &pts, c.z - 0.21, 1.0, pl.fire[1], 0.8 * al);
     }
     // sparks
     let n = (22.0 * big) as u64;
@@ -990,26 +939,5 @@ fn burst(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, at: W2, x: f64, pl: &S
         };
         let (p0, p1) = (pos((age - 0.05).max(0.0)), pos(age));
         vfx::streak(arr, depth, p0.s, p1.s, p1.z - 0.3, pl.fire[(i % 3) as usize], 1.3 * k);
-    }
-    if theme == 1 && x > 0.2 {
-        // black iron: black smoke rolling up after the fire
-        for i in 0..6u64 {
-            let s = (x - 0.2) / 0.8;
-            let h = 0.4 + 1.8 * s * big + 0.3 * vfx::rnd(seed, i + 300);
-            let p = add(
-                at,
-                dirw(dmath::TAU * vfx::rnd(seed, i + 310)),
-                0.3 * vfx::rnd(seed, i + 320),
-            );
-            let c = vfx::at(cam, p[0], p[1], h);
-            let r = (0.25 + 0.35 * s) * big * c.ppu;
-            let pts: Vec<P2> = (0..10)
-                .map(|v| {
-                    let q = PI * 2.0 * v as f64 / 10.0;
-                    (c.s.0 + dmath::cos(q) * r, c.s.1 + dmath::sin(q) * r * 0.8)
-                })
-                .collect();
-            vfx::poly(arr, depth, &pts, c.z - 0.3, [28.0, 22.0, 24.0], 0.55 * (1.0 - s));
-        }
     }
 }

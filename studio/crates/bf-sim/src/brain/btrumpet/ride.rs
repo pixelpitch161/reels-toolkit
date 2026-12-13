@@ -1,5 +1,5 @@
-//! The BASS TRUMPET's level 2 special on the try-out workbench, VALKYRIE RIDE (try-out VK1, "every lane on them",
-//! a variation on SG16 Ride of the Valkyries): four burning riders on winged horses charge across the ring, rope to
+//! The BASS TRUMPET's level 2 special, VALKYRIE RIDE (the owner's pick VK1E, "every lane on them", a variation on
+//! SG16 Ride of the Valkyries, in ember): four burning riders on winged horses charge across the ring, rope to
 //! rope, one every [`EVERY`] beats. Each lane lights up [`WARN`] beats before its rider comes, aimed through where
 //! the enemy stands; each lane turns a quarter round from the last, so the riders come from every side in
 //! turn, and every lane runs at 45 degrees to the line from the enemy to the horn, so no lane runs over the horn.
@@ -7,11 +7,9 @@
 //! lane is announced to the enemy's brain as a tell, so it may step out of it. While the riders come, the horn steps
 //! out of any lane it stands in.
 //!
-//! Events: `bk_ride` (theme) when it starts; `bk_lane` (which rider, start x, z, end x, z, seconds until it goes,
-//! seconds it takes to cross, theme), from which the picture and the sound work out the whole charge; `bk_hit`
-//! (x, z, which rider, the rider's way x, z, theme); `bk_end`. Hits: `ride`. The theme is the picture's only (0
-//! ember riders, 1 winged gold, 2 ghost blue, 3 storm clouds), from the pair rule `lab` (`VK1E`, `VK1G`, `VK1B`,
-//! `VK1S`; ember when none).
+//! Events: `bk_ride` when it starts; `bk_lane` (which rider, start x, z, end x, z, seconds until it goes, seconds
+//! it takes to cross), from which the picture and the sound work out the whole charge; `bk_hit` (x, z, which rider,
+//! the rider's way x, z); `bk_end`. Hits: `ride`.
 
 use bf_core::dmath;
 
@@ -69,32 +67,15 @@ impl Lane {
 pub struct Ride {
     t0: f64,
     lanes: Vec<Lane>,
-    theme: i64,
-}
-
-/// The picture's theme for the ride, from the pair rule `lab`.
-fn theme(f: &Fight) -> i64 {
-    let has = |c: &str| super::super::lab::has(f, c);
-    if has("VK1G") {
-        1
-    } else if has("VK1B") {
-        2
-    } else if has("VK1S") {
-        3
-    } else {
-        0
-    }
 }
 
 /// Starts the ride.
 pub fn start(f: &mut Fight, k: usize) {
-    let th = theme(f);
     f.brain.btrumpet[k].ride = Some(Ride {
         t0: f.t,
         lanes: Vec::new(),
-        theme: th,
     });
-    f.ev("bk_ride", k as i64, vec![iv(th)]);
+    f.ev("bk_ride", k as i64, Vec::new());
 }
 
 /// Where a line from `p` along `u` meets the square of half-size `lim` (`p` inside it).
@@ -143,7 +124,6 @@ fn announce(f: &mut Fight, k: usize, i: usize, ride: &mut Ride) {
         fv(p1[1]),
         fv(warn),
         fv(secs),
-        iv(ride.theme),
     ];
     f.ev("bk_lane", k as i64, data);
     let shape = Shape::Line {
@@ -170,7 +150,6 @@ pub fn step(f: &mut Fight, k: usize) {
     let foe = f.balls[o].p;
     let r_o = radius(f, o);
     let held = f.balls[o].held;
-    let dmg_x = f.brain.btrumpet[k].dmg_x;
     for i in 0..ride.lanes.len() {
         let lane = ride.lanes[i];
         if lane.hit || held || t < lane.t_go || t > lane.t_go + lane.secs {
@@ -186,9 +165,9 @@ pub fn step(f: &mut Fight, k: usize) {
             let side = if geom::dot(gap, n) >= 0.0 { 1.0 } else { -1.0 };
             let knock = unit(geom::add(u, geom::scale(n, 0.8 * side)));
             let hit = geom::add(foe, geom::scale(unit(gap), -r_o));
-            let data = vec![fv(hit[0]), fv(hit[1]), iv(i as i64), fv(u[0]), fv(u[1]), iv(ride.theme)];
+            let data = vec![fv(hit[0]), fv(hit[1]), iv(i as i64), fv(u[0]), fv(u[1])];
             f.ev("bk_hit", k as i64, data);
-            if f.damage(k, o, DMG_RIDE * dmg_x, "ride", hit, 0) {
+            if f.damage(k, o, DMG_RIDE, "ride", hit, 0) {
                 f.knock(o, knock, KNOCK_RIDE);
             }
         }

@@ -1,22 +1,17 @@
-//! BASS TRUMPET, a new fighter on the try-out workbench (brainstorm of Dec 10, 2026): a developer fighter until its
-//! move set is picked. Its standard attack is round 2's pick, CH13 **hammer throw** (the SW22 chain blade with
-//! physics): the blade spins round the horn on a short chain, out of the enemy's reach; the motif's three rising
+//! BASS TRUMPET, the 49th fighter, born reworked (brainstorm of Dec 10, 2026; the owner's picks: CH13E, VK1E,
+//! SL2E, AV1E, all in ember). Its standard attack is CH13 **hammer throw**: the blade spins round the horn on a short chain, out of the enemy's reach; the motif's three rising
 //! notes, one a beat, each spin it faster (a note that comes while the blade is out counts once it is back); at full speed it lets the chain run the moment the blade's way points at
 //! the enemy, so the blade flies straight on at them, cuts, and bounces off them (or off the ropes); then the horn
 //! reels it back in and spins it up again. A spinning blade that meets them (they came in close) cuts a little and
 //! bounces back the other way. Its footwork keeps the enemy just outside the spinning blade's reach.
 //!
-//! The pair rule `lab` picks the theme the picture draws (`CH13S` or `SW22S` polished steel, `CH13T`/`SW22T` storm,
-//! `CH13B`/`SW22B` bronze age, `CH13E`/`SW22E` ember; steel when none) and may scale its damage (`SWD<n>`: times
-//! n/10, for tuning).
-//!
 //! The blade moves in pieces the picture can work out from the events alone, each from the event that starts it:
-//! `bt_spin` (blade angle, way round (+1/-1), spin from, spin to, seconds the change takes, theme): round the horn
-//! at [`SPIN_R`], the spin changing evenly; `bt_throw` and `bt_bounce` (blade's middle x, y, velocity x, y, theme or
-//! what it bounced off: 0 the enemy, 1 a rope): flying straight, slowed by [`DRAG`]; `bt_reel` (distance, angle,
+//! `bt_spin` (blade angle, way round (+1/-1), spin from, spin to, seconds the change takes): round the horn
+//! at [`SPIN_R`], the spin changing evenly; `bt_throw` and `bt_bounce` (blade's middle x, y, velocity x, y; a bounce
+//! also what it bounced off: 0 the enemy, 1 a rope): flying straight, slowed by [`DRAG`]; `bt_reel` (distance, angle,
 //! seconds, way round, spin at the end, the blade's way x, y): pulled straight back to [`SPIN_R`] while it starts
-//! to turn again. Also `bt_note` (which note, whether it spun the blade up, theme) and `bt_hit` (x, y, the blade's
-//! way minus a quarter turn, theme, 0 spinning or 1 thrown). Hits: `chain` (spinning) and `throw`.
+//! to turn again. Also `bt_note` (which note, whether it spun the blade up) and `bt_hit` (x, y, the blade's way
+//! minus a quarter turn, 0 spinning or 1 thrown). Hits: `chain` (spinning) and `throw`.
 
 use bf_core::dmath;
 use bf_core::event::Value;
@@ -112,9 +107,6 @@ pub struct State {
     reel_secs: f64,
     /// When its last cut landed.
     t_cut: f64,
-    /// The theme (0 steel, 1 storm, 2 bronze, 3 ember) and the damage knob.
-    theme: i64,
-    dmg_x: f64,
     /// The level 2 special (VALKYRIE RIDE), while its riders come.
     ride: Option<ride::Ride>,
     /// The level 3 special (SHIELD CHARGE), while it winds up and charges.
@@ -205,28 +197,10 @@ fn ready(f: &mut Fight, k: usize) {
     if f.brain.btrumpet[k].ready {
         return;
     }
-    let has = |a: &str, b: &str| super::lab::has(f, a) || super::lab::has(f, b);
-    let theme = if has("CH13T", "SW22T") {
-        1
-    } else if has("CH13B", "SW22B") {
-        2
-    } else if has("CH13E", "SW22E") {
-        3
-    } else {
-        0
-    };
-    let dmg_x = f
-        .rules
-        .lab
-        .iter()
-        .find_map(|c| c.strip_prefix("SWD").and_then(|n| n.parse::<f64>().ok()))
-        .map_or(1.0, |n| n / 10.0);
     let (t, th) = (f.t, f.balls[k].th);
     let s = &mut f.brain.btrumpet[k];
     s.ready = true;
     s.t_cut = f64::NEG_INFINITY;
-    s.theme = theme;
-    s.dmg_x = dmg_x;
     s.sgn = 1.0;
     spin_from(f, k, t, th, SPIN[0], SPIN[0], 0.0);
 }
@@ -240,7 +214,7 @@ fn spin_from(f: &mut Fight, k: usize, t: f64, phi: f64, w0: f64, w1: f64, secs: 
     s.w_from = w0;
     s.w_to = w1;
     s.w_secs = secs;
-    let data = vec![fv(phi), fv(s.sgn), fv(w0), fv(w1), fv(secs), iv(s.theme)];
+    let data = vec![fv(phi), fv(s.sgn), fv(w0), fv(w1), fv(secs)];
     f.ev("bt_spin", k as i64, data);
 }
 
@@ -266,7 +240,6 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
     let up = s.level < 3;
     // while it waits to split the anvil the blade stays at full spin: the note is kept for later
     let spinning = s.phase == Phase::Spin && !anvil::busy(s);
-    let theme = s.theme;
     if up && spinning {
         let (phi, w) = spin_now(s, t);
         let level = s.level + 1;
@@ -276,7 +249,7 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
         // flying or reeling in: the note is kept for when it spins again
         f.brain.btrumpet[k].level += 1;
     }
-    f.ev("bt_note", k as i64, vec![iv(which), iv(i64::from(up)), iv(theme)]);
+    f.ev("bt_note", k as i64, vec![iv(which), iv(i64::from(up))]);
 }
 
 /// The blade's middle and its way (a unit vector) while it flies.
@@ -315,14 +288,7 @@ fn cut(f: &mut Fight, k: usize, at: V2, way: V2, kind: i64, dmg: f64, knock: V2,
     let o = 1 - k;
     let s = &mut f.brain.btrumpet[k];
     s.t_cut = f.t;
-    let data = vec![
-        fv(at[0]),
-        fv(at[1]),
-        fv(ang(way) - 0.5 * dmath::PI),
-        iv(s.theme),
-        iv(kind),
-    ];
-    let dmg = dmg * s.dmg_x;
+    let data = vec![fv(at[0]), fv(at[1]), fv(ang(way) - 0.5 * dmath::PI), iv(kind)];
     f.ev("bt_hit", k as i64, data);
     let what = if kind == 1 { "throw" } else { "chain" };
     if f.damage(k, o, dmg, what, at, 0) {
@@ -394,12 +360,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
                     st.t_throw = t;
                     st.t_bounced = None;
                     st.level = 0;
-                    let theme = st.theme;
-                    f.ev(
-                        "bt_throw",
-                        k as i64,
-                        vec![fv(mid[0]), fv(mid[1]), fv(v[0]), fv(v[1]), iv(theme)],
-                    );
+                    f.ev("bt_throw", k as i64, vec![fv(mid[0]), fv(mid[1]), fv(v[0]), fv(v[1])]);
                 }
             }
         }

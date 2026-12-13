@@ -1,5 +1,5 @@
-//! The BASS TRUMPET's low special on the try-out workbench, SPLITTING THE ANVIL (try-out AV1, "three cracks", a
-//! variation on LW14): once it has its feet again after the hit that brought it this low (at most [`WAIT_MAX`]
+//! The BASS TRUMPET's low special, SPLITTING THE ANVIL (the owner's pick AV1E, "three cracks", a variation on
+//! LW14, in ember): once it has its feet again after the hit that brought it this low (at most [`WAIT_MAX`]
 //! seconds), a giant anvil drops in front of it, between it and the enemy ([`AHEAD`]), and it stands at
 //! the anvil while its blade whirls up to full speed; the first time the spinning blade comes round to the anvil
 //! after it has landed, that one blow splits it (and the blade bounces back the other way, as off the enemy). Three
@@ -9,12 +9,10 @@
 //! burst at most lands. Until the blow the blade neither throws nor cuts; after it, it is free again and the horn
 //! goes back to its footwork. While the anvil is under way its other specials wait, and it waits for them.
 //!
-//! Events: `ba_drop` (anvil x, z, way x, z, seconds it falls, theme) when it starts; `ba_land` (x, z, theme) as it
-//! lands; `ba_split` (anvil x, z, the
-//! three crack ends x, z: middle, left, right, seconds the cracks run, theme) at the blow; `ba_burst` (x, z, which
-//! (0 middle, 1 left, 2 right), whether it landed, theme) at each crack's end; `ba_end`. Hits: `anvil`. The theme
-//! is the picture's only (0 ember, 1 black iron, 2 gold, 3 ice), from the pair rule `lab` (`AV1E`, `AV1B`, `AV1G`,
-//! `AV1I`; ember when none).
+//! Events: `ba_drop` (anvil x, z, way x, z, seconds it falls) when it starts; `ba_land` (x, z) as it lands;
+//! `ba_split` (anvil x, z, the three crack ends x, z: middle, left, right, seconds the cracks run) at the blow;
+//! `ba_burst` (x, z, which (0 middle, 1 left, 2 right), whether it landed) at each crack's end; `ba_end`. Hits:
+//! `anvil`.
 
 use super::super::tells::{self, Shape};
 use super::super::{clamp, unit};
@@ -64,7 +62,6 @@ pub struct Anvil {
     t0: f64,
     at: V2,
     way: V2,
-    theme: i64,
     /// The blow: when, the crack ends (middle, left, right), and seconds the cracks run.
     t_split: Option<f64>,
     ends: [V2; 3],
@@ -73,20 +70,6 @@ pub struct Anvil {
     down: bool,
     done: [bool; 3],
     hit: bool,
-}
-
-/// The picture's theme for the anvil, from the pair rule `lab`.
-fn theme(f: &Fight) -> i64 {
-    let has = |c: &str| super::super::lab::has(f, c);
-    if has("AV1B") {
-        1
-    } else if has("AV1G") {
-        2
-    } else if has("AV1I") {
-        3
-    } else {
-        0
-    }
 }
 
 /// `p` held inside the square of half-size `lim`.
@@ -116,18 +99,16 @@ fn drop(f: &mut Fight, k: usize) {
         dirv(f.balls[k].th)
     };
     let at = inside(geom::add(me, geom::scale(way, AHEAD)), f.rules.a - 0.35);
-    let th = theme(f);
     f.brain.btrumpet[k].anvil = Some(Anvil {
         t0: t,
         at,
         way,
-        theme: th,
         ..Anvil::default()
     });
     f.ev(
         "ba_drop",
         k as i64,
-        vec![fv(at[0]), fv(at[1]), fv(way[0]), fv(way[1]), fv(DROP), iv(th)],
+        vec![fv(at[0]), fv(at[1]), fv(way[0]), fv(way[1]), fv(DROP)],
     );
     let s = &f.brain.btrumpet[k];
     if s.phase == Blade::Spin {
@@ -195,7 +176,6 @@ fn split(f: &mut Fight, k: usize, av: &mut Anvil) {
         fv(e[2][0]),
         fv(e[2][1]),
         fv(crack),
-        iv(av.theme),
     ];
     f.ev("ba_split", k as i64, data);
     for (i, &c) in e.iter().enumerate() {
@@ -218,7 +198,7 @@ fn burst(f: &mut Fight, k: usize, av: &mut Anvil, i: usize) {
     let reach = BURST_R[i] + 0.5 * radius(f, o);
     let mut landed = false;
     if !av.hit && !f.balls[o].held && geom::norm(geom::sub(foe, p)) < reach {
-        let dmg = DMG[i] * f.brain.btrumpet[k].dmg_x;
+        let dmg = DMG[i];
         if f.damage(k, o, dmg, "anvil", p, i as i64) {
             landed = true;
             av.hit = true;
@@ -233,7 +213,7 @@ fn burst(f: &mut Fight, k: usize, av: &mut Anvil, i: usize) {
     f.ev(
         "ba_burst",
         k as i64,
-        vec![fv(p[0]), fv(p[1]), iv(i as i64), iv(i64::from(landed)), iv(av.theme)],
+        vec![fv(p[0]), fv(p[1]), iv(i as i64), iv(i64::from(landed))],
     );
 }
 
@@ -254,7 +234,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
             let tau = t - av.t0;
             if !av.down && tau >= DROP - 1e-9 {
                 av.down = true;
-                let data = vec![fv(av.at[0]), fv(av.at[1]), iv(av.theme)];
+                let data = vec![fv(av.at[0]), fv(av.at[1])];
                 f.ev("ba_land", k as i64, data);
                 // an enemy where it lands is shoved off
                 let o = 1 - k;

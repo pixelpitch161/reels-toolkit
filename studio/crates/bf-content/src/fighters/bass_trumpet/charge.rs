@@ -1,13 +1,12 @@
-//! BASS TRUMPET's level 3 special SHIELD CHARGE (try-out SL2, `bf_sim::brain::btrumpet::charge`) in the picture:
+//! BASS TRUMPET's level 3 special SHIELD CHARGE (the owner's pick SL2E, `bf_sim::brain::btrumpet::charge`) in the
+//! picture:
 //! four round shields rise round the horn and whirl up, faster and faster, into a glowing blur with a ring of light
 //! under it on the floor; then they swing round and lock in a wall in front of it (a flash on each boss) and it
 //! charges, the shields glowing hot, speed streaks and embers behind it and its track burning on the floor. Where it
 //! meets them, a big burst of sparks flung on along its way and a shock ring on the floor; where they hit the rope
 //! after it (the slam), another burst; a charge that misses ends against the rope in a shower of sparks.
 //!
-//! Four themes, from `bs_wind` (the engine's `SL2E`, `SL2G`, `SL2S`, `SL2I`): 0 ember (red-hot shields with gold
-//! rims), 1 gold (gilded shields, white light), 2 storm (slate shields with lightning crackling between them), 3
-//! black iron (black shields with glowing red rims).
+//! Ember: red-hot shields with gold rims.
 
 #![allow(clippy::too_many_arguments)]
 
@@ -52,9 +51,8 @@ const FLASH: f64 = 0.22;
 const TRACK: f64 = 1.4;
 /// How long after the hit a rope they reach is the slam.
 const SLAM_AFTER: f64 = 1.2;
-const WHITE: V3 = [255.0, 255.0, 255.0];
 
-/// One theme's colours.
+/// The shields' colours (ember).
 #[derive(Clone, Copy, Debug)]
 struct Sc {
     face: V3,
@@ -65,47 +63,18 @@ struct Sc {
     fire: [V3; 3],
 }
 
-fn sc(theme: usize) -> Sc {
-    match theme {
-        1 => Sc {
-            face: [214.0, 158.0, 36.0],
-            rim: [255.0, 242.0, 190.0],
-            boss: [255.0, 250.0, 226.0],
-            dark: [110.0, 72.0, 14.0],
-            glow: [255.0, 214.0, 110.0],
-            fire: [[201.0, 138.0, 28.0], [255.0, 214.0, 90.0], [255.0, 248.0, 210.0]],
-        },
-        2 => Sc {
-            face: [70.0, 78.0, 112.0],
-            rim: [207.0, 224.0, 255.0],
-            boss: [255.0, 255.0, 255.0],
-            dark: [22.0, 24.0, 38.0],
-            glow: [160.0, 196.0, 255.0],
-            fire: [[90.0, 110.0, 190.0], [170.0, 200.0, 255.0], [255.0, 255.0, 255.0]],
-        },
-        3 => Sc {
-            face: [44.0, 42.0, 46.0],
-            rim: [255.0, 96.0, 40.0],
-            boss: [210.0, 206.0, 214.0],
-            dark: [14.0, 12.0, 14.0],
-            glow: [255.0, 84.0, 30.0],
-            fire: [[150.0, 24.0, 12.0], [255.0, 84.0, 30.0], [255.0, 196.0, 120.0]],
-        },
-        _ => Sc {
-            face: [184.0, 48.0, 26.0],
-            rim: [255.0, 224.0, 122.0],
-            boss: [255.0, 243.0, 200.0],
-            dark: [92.0, 20.0, 10.0],
-            glow: [255.0, 120.0, 30.0],
-            fire: [[184.0, 38.0, 26.0], [255.0, 122.0, 30.0], [255.0, 224.0, 122.0]],
-        },
-    }
-}
+const SC: Sc = Sc {
+    face: [184.0, 48.0, 26.0],
+    rim: [255.0, 224.0, 122.0],
+    boss: [255.0, 243.0, 200.0],
+    dark: [92.0, 20.0, 10.0],
+    glow: [255.0, 120.0, 30.0],
+    fire: [[184.0, 38.0, 26.0], [255.0, 122.0, 30.0], [255.0, 224.0, 122.0]],
+};
 
 /// One charge, from its events.
 #[derive(Clone, Debug, Default)]
 struct One {
-    theme: usize,
     /// When it began to wind up, and for how long.
     t_wind: f64,
     wind: f64,
@@ -224,9 +193,8 @@ impl Charge {
             }
             match e.kind.as_str() {
                 "bs_wind" => ones.push(One {
-                    theme: e.i(3).clamp(0, 3) as usize,
                     t_wind: e.t,
-                    wind: e.f(4),
+                    wind: e.f(3),
                     u_lock: [1.0, 0.0],
                     u_go: [1.0, 0.0],
                     ..One::default()
@@ -299,7 +267,7 @@ impl Charge {
         }
         let me = c.fs[k].p;
         for o in ones {
-            let pl = sc(o.theme);
+            let pl = SC;
             let (glo, hot, core) = (light(pl.glow), light(pl.fire[1]), light(pl.fire[2]));
             // the whirl's ring of light, brightest once wound up, gone as the shields lock
             let tau = t - o.t_wind;
@@ -398,7 +366,7 @@ impl Charge {
         let t = f.t;
         let me = f.fs[k].p;
         for o in self.live(t) {
-            let pl = sc(o.theme);
+            let pl = SC;
             let tau = t - o.t_wind;
             let (phi, w) = whirl(tau, o.wind);
             let kl = o.t_lock.map_or(0.0, |tl| smooth((t - tl) / (0.8 * o.lock.max(1e-6))));
@@ -456,24 +424,12 @@ impl Charge {
                     }
                 }
             }
-            if o.theme == 2 && blur > 0.3 && !f.f.is_multiple_of(2) {
-                // the storm: lightning jumps from shield to shield
-                for i in 0..4 {
-                    let (pa, pb) = (items[i * 4].1, items[((i + 1) % 4) * 4].1);
-                    let (sa, sb) = (
-                        vfx::at(f.cam, pa[0], pa[1], Y + 0.1),
-                        vfx::at(f.cam, pb[0], pb[1], Y + 0.1),
-                    );
-                    let pts = vfx::bolt_path(sa.s, sb.s, f.f as u64 * 7 + i as u64, 0.3, 3);
-                    vfx::bolt(arr, depth, &pts, sa.z.min(sb.z) - 0.1, 1.0, pl.glow, 1.1 * blur * a);
-                }
-            }
             if going {
                 streaks(arr, depth, f.cam, me, face, &pl, o, t);
             }
             items.sort_by(|x, y| y.0.total_cmp(&x.0));
             for (_, p, th, al) in items {
-                shield(arr, depth, f.cam, p, th, &pl, al, hot, o.theme);
+                shield(arr, depth, f.cam, p, th, &pl, al, hot);
             }
             // the lock: a flash on each boss
             if let Some(tl) = o.t_lock {
@@ -497,7 +453,7 @@ impl Charge {
             if let Some((th, at, u)) = o.hit {
                 let age = t - th;
                 if (0.0..BURST).contains(&age) {
-                    burst(arr, depth, f.cam, at, u, age / BURST, &pl, o.theme, th, 1.0);
+                    burst(arr, depth, f.cam, at, u, age / BURST, &pl, th, 1.0);
                 }
             }
             if let Some((ts, at)) = o.slam {
@@ -509,7 +465,7 @@ impl Charge {
                     } else {
                         [0.0, -at[1].signum()]
                     };
-                    burst(arr, depth, f.cam, at, u, age / BURST, &pl, o.theme, ts, 0.75);
+                    burst(arr, depth, f.cam, at, u, age / BURST, &pl, ts, 0.75);
                 }
             }
             if o.how == 1
@@ -518,18 +474,7 @@ impl Charge {
                 let age = t - ts;
                 if (0.0..BURST).contains(&age) {
                     let at = add(o.p_stop, face, 0.6);
-                    burst(
-                        arr,
-                        depth,
-                        f.cam,
-                        at,
-                        [-face[0], -face[1]],
-                        age / BURST,
-                        &pl,
-                        o.theme,
-                        ts,
-                        0.55,
-                    );
+                    burst(arr, depth, f.cam, at, [-face[0], -face[1]], age / BURST, &pl, ts, 0.55);
                 }
             }
         }
@@ -538,7 +483,7 @@ impl Charge {
 
 /// One round shield standing up at floor point `p`, its face turned to floor angle `th`: its face, a dark edge and
 /// its rim, and on the side that faces the camera an inner ring and the boss; glowing when `hot`.
-fn shield(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, p: W2, th: f64, pl: &Sc, a: f64, hot: f64, theme: usize) {
+fn shield(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, p: W2, th: f64, pl: &Sc, a: f64, hot: f64) {
     if a <= 0.01 {
         return;
     }
@@ -575,12 +520,6 @@ fn shield(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, p: W2, th: f64, pl: &
     }
     let pts = ring(1.0);
     let face = if front { pl.face } else { pl.face.map(|x| x * 0.72) };
-    let face = if theme == 3 && hot > 0.0 {
-        // black iron warms toward red as it whirls and charges
-        [face[0] + 60.0 * hot, face[1] + 8.0 * hot, face[2]]
-    } else {
-        face
-    };
     vfx::poly(arr, depth, &pts, z, face, a);
     vfx::outline(arr, depth, &pts, z, (0.07 * c.ppu).max(2.5), pl.dark, a);
     vfx::outline(arr, depth, &pts, z - 0.001, (0.04 * c.ppu).max(1.5), pl.rim, a);
@@ -634,18 +573,7 @@ fn streaks(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, me: W2, u: W2, pl: &
 
 /// A burst of light where it hit them (or the rope): a star, a glow, sparks flung on along `u`; the storm's bolt
 /// from above. `big` scales it.
-fn burst(
-    arr: &mut Img<f32>,
-    depth: &Img<f32>,
-    cam: &Cam,
-    at: W2,
-    u: W2,
-    x: f64,
-    pl: &Sc,
-    theme: usize,
-    t0: f64,
-    big: f64,
-) {
+fn burst(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, at: W2, u: W2, x: f64, pl: &Sc, t0: f64, big: f64) {
     let c = vfx::at(cam, at[0], at[1], 0.55);
     let k = 1.0 - x;
     star(arr, depth, c.s, (26.0 * k + 4.0) * big, c.z - 0.6, pl.boss, k);
@@ -675,10 +603,5 @@ fn burst(
         };
         let (p0, p1) = (pos((age - 0.05).max(0.0)), pos(age));
         vfx::streak(arr, depth, p0.s, p1.s, p1.z - 0.3, pl.fire[(i % 3) as usize], 1.4 * k);
-    }
-    if theme == 2 && x < 0.5 {
-        let top = (c.s.0 + 8.0, c.s.1 - 4.5 * c.ppu);
-        let pts = vfx::bolt_path(top, c.s, seed, 0.3, 5);
-        vfx::bolt(arr, depth, &pts, c.z - 0.6, 2.0, WHITE, 1.4 * (1.0 - 2.0 * x));
     }
 }

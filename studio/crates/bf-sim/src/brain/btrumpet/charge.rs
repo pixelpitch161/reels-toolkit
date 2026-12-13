@@ -1,5 +1,5 @@
-//! The BASS TRUMPET's level 3 special on the try-out workbench, SHIELD CHARGE (try-out SL2, "one big charge", a
-//! variation on SH18 shield wall): four shields whirl up round the horn into a glowing blur while it backs away
+//! The BASS TRUMPET's level 3 special, SHIELD CHARGE (the owner's pick SL2E, "one big charge", a variation on
+//! SH18 shield wall, in ember): four shields whirl up round the horn into a glowing blur while it backs away
 //! from the enemy toward the ropes for a long run ([`WIND`] beats), and an enemy that comes up against the whirl
 //! is batted away (a little damage and a knock that makes room for the run); then they swing round and lock in front of it,
 //! and it aims, turning to face them ([`LOCK`] beats, a tell on the line it will take); then it charges once, [`SPEED`] times the shared
@@ -7,11 +7,10 @@
 //! (in front of it) slam them on along its way, always hard enough to send them flying (so a rope they reach is a slam). It stops at
 //! the hit, at the rope, or after [`GO_MAX`] seconds. While it charges, the blade neither throws nor cuts.
 //!
-//! Events: `bs_wind` (theme, seconds it winds up) when it starts; `bs_bat` (x, z, way x, z, theme) where a shield
-//! bats them away; `bs_lock` (x, z, aim x, z, seconds until it goes,
-//! theme); `bs_go` (x, z, way x, z, speed, theme); `bs_hit` (x, z, way x, z, theme); `bs_stop` (x, z, how: 0 it hit
-//! them, 1 a rope, 2 it ran out of time, theme); `bs_end`. Hits: `charge`, `shield` (the bat). The theme is the picture's only (0 ember,
-//! 1 gold, 2 storm, 3 black iron), from the pair rule `lab` (`SL2E`, `SL2G`, `SL2S`, `SL2I`; ember when none).
+//! Events: `bs_wind` (seconds it winds up) when it starts; `bs_bat` (x, z, way x, z) where a shield bats them away;
+//! `bs_lock` (x, z, aim x, z, seconds until it goes); `bs_go` (x, z, way x, z, speed); `bs_hit` (x, z, way x, z);
+//! `bs_stop` (x, z, how: 0 it hit them, 1 a rope, 2 it ran out of time); `bs_end`. Hits: `charge`, `shield` (the
+//! bat).
 
 use bf_core::dmath;
 
@@ -62,37 +61,20 @@ pub struct Charge {
     t0: f64,
     /// Its way: aimed at the lock, turned after them while it runs.
     u: V2,
-    theme: i64,
     /// When the whirl last batted them.
     t_bat: f64,
 }
 
-/// The picture's theme for the charge, from the pair rule `lab`.
-fn theme(f: &Fight) -> i64 {
-    let has = |c: &str| super::super::lab::has(f, c);
-    if has("SL2G") {
-        1
-    } else if has("SL2S") {
-        2
-    } else if has("SL2I") {
-        3
-    } else {
-        0
-    }
-}
-
 /// Starts the charge: the shields whirl up.
 pub fn start(f: &mut Fight, k: usize) {
-    let th = theme(f);
     let wind = WIND * f.rules.beat;
     f.brain.btrumpet[k].charge = Some(Charge {
         phase: Phase::Wind,
         t0: f.t,
         u: [1.0, 0.0],
-        theme: th,
         t_bat: f64::NEG_INFINITY,
     });
-    f.ev("bs_wind", k as i64, vec![iv(th), fv(wind)]);
+    f.ev("bs_wind", k as i64, vec![fv(wind)]);
 }
 
 /// Whether a charge is under way (the blade neither throws nor cuts).
@@ -113,15 +95,11 @@ fn to_rope(p: V2, u: V2, lim: f64) -> f64 {
 }
 
 /// The whirl bats them away along `u` (from its centre to theirs).
-fn bat(f: &mut Fight, k: usize, ch: &Charge, u: V2) {
+fn bat(f: &mut Fight, k: usize, u: V2) {
     let o = 1 - k;
     let at = geom::add(f.balls[k].p, geom::scale(u, ORBIT));
-    f.ev(
-        "bs_bat",
-        k as i64,
-        vec![fv(at[0]), fv(at[1]), fv(u[0]), fv(u[1]), iv(ch.theme)],
-    );
-    let dmg = DMG_BAT * f.brain.btrumpet[k].dmg_x;
+    f.ev("bs_bat", k as i64, vec![fv(at[0]), fv(at[1]), fv(u[0]), fv(u[1])]);
+    let dmg = DMG_BAT;
     if f.damage(k, o, dmg, "shield", at, 0) {
         let v = &f.balls[o];
         if v.walking || v.swan.is_some() || v.strut.is_some() || v.dive.is_some() {
@@ -135,10 +113,10 @@ fn bat(f: &mut Fight, k: usize, ch: &Charge, u: V2) {
 }
 
 /// Ends the charge's run: its speed back to its own, and why it stopped.
-fn stop(f: &mut Fight, k: usize, ch: &Charge, how: i64) {
+fn stop(f: &mut Fight, k: usize, how: i64) {
     f.balls[k].vmul = None;
     let p = f.balls[k].p;
-    f.ev("bs_stop", k as i64, vec![fv(p[0]), fv(p[1]), iv(how), iv(ch.theme)]);
+    f.ev("bs_stop", k as i64, vec![fv(p[0]), fv(p[1]), iv(how)]);
     f.ev("bs_end", k as i64, vec![]);
     f.brain.btrumpet[k].charge = None;
 }
@@ -159,7 +137,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     let d = geom::norm(to);
     if ch.phase != Phase::Go && d < ORBIT + SHIELD_R + r_o - 0.1 && t - ch.t_bat > BAT_GAP && !f.balls[o].held {
         ch.t_bat = t;
-        bat(f, k, &ch, unit(to));
+        bat(f, k, unit(to));
     }
     match ch.phase {
         Phase::Wind => {
@@ -169,7 +147,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
                 ch.t0 = t;
                 ch.u = unit(geom::sub(foe, me));
                 let lock = LOCK * beat;
-                let data = vec![fv(me[0]), fv(me[1]), fv(ch.u[0]), fv(ch.u[1]), fv(lock), iv(ch.theme)];
+                let data = vec![fv(me[0]), fv(me[1]), fv(ch.u[0]), fv(ch.u[1]), fv(lock)];
                 f.ev("bs_lock", k as i64, data);
                 let len = to_rope(me, ch.u, lim);
                 let run = len / (SPEED * f.rules.v);
@@ -192,7 +170,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
                 let b = &mut f.balls[k];
                 b.v = geom::scale(ch.u, v);
                 b.vmul = Some(SPEED);
-                let data = vec![fv(me[0]), fv(me[1]), fv(ch.u[0]), fv(ch.u[1]), fv(SPEED), iv(ch.theme)];
+                let data = vec![fv(me[0]), fv(me[1]), fv(ch.u[0]), fv(ch.u[1]), fv(SPEED)];
                 f.ev("bs_go", k as i64, data);
             }
         }
@@ -203,9 +181,9 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
             let ahead = d > 1e-6 && geom::dot(ch.u, geom::scale(to, 1.0 / d)) > 0.35;
             if d < r_k + r_o + spd * dt + 0.02 && ahead && !held {
                 let at = geom::add(me, geom::scale(unit(to), r_k));
-                let data = vec![fv(at[0]), fv(at[1]), fv(ch.u[0]), fv(ch.u[1]), iv(ch.theme)];
+                let data = vec![fv(at[0]), fv(at[1]), fv(ch.u[0]), fv(ch.u[1])];
                 f.ev("bs_hit", k as i64, data);
-                let dmg = DMG * f.brain.btrumpet[k].dmg_x;
+                let dmg = DMG;
                 if f.damage(k, o, dmg, "charge", at, 0) {
                     // the charge always sends them flying, so a rope they reach is a slam
                     f.brain.pacing.t_flown[o] = f64::NEG_INFINITY;
@@ -214,17 +192,17 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
                 }
                 // it pulls up behind its shields
                 f.balls[k].v = geom::scale(ch.u, -f.rules.v);
-                stop(f, k, &ch, 0);
+                stop(f, k, 0);
                 return;
             }
             // the rope ahead
             let next = geom::add(me, geom::scale(ch.u, spd * dt * 1.5));
             if next[0].abs() > lim || next[1].abs() > lim {
-                stop(f, k, &ch, 1);
+                stop(f, k, 1);
                 return;
             }
             if t - ch.t0 > GO_MAX {
-                stop(f, k, &ch, 2);
+                stop(f, k, 2);
                 return;
             }
             // it turns a little after them while they are ahead

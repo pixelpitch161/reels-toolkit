@@ -1,12 +1,10 @@
-//! BASS TRUMPET's level 2 special VALKYRIE RIDE (try-out VK1, `bf_sim::brain::btrumpet::ride`) in the picture: four
-//! burning winged horses, each with a Valkyrie on its back, charge rope to rope along lanes that light up a beat
+//! BASS TRUMPET's level 2 special VALKYRIE RIDE (the owner's pick VK1E, `bf_sim::brain::btrumpet::ride`) in the
+//! picture: four burning winged horses, each with a Valkyrie on its back, charge rope to rope along lanes that light up a beat
 //! before their rider comes. The horn calls each lane with a ring of its colour; the lane burns on the floor with
 //! arrows running the way the rider will come; the rider gallops through with a streak behind it and leaves the
 //! lane burnt; where it tramples the enemy, a burst of sparks along its way and a shock ring on the floor.
 //!
-//! Four themes, from `bk_lane` (the engine's `VK1E`, `VK1G`, `VK1B`, `VK1S`): 0 ember riders (horses of fire), 1
-//! winged gold (gilded horses with white wings), 2 ghost blue (pale see-through riders), 3 storm clouds (dark riders
-//! with lightning crackling from their spears).
+//! Ember riders: horses of fire.
 //!
 //! The rider is drawn standing up in screen space (the sketch page's rider, ported): its feet on the floor where the
 //! engine puts it, sized by how near the camera it is, facing left or right by its way across the screen, tipped a
@@ -43,9 +41,8 @@ const BURST: f64 = 0.45;
 const OVER: f64 = 0.12;
 /// The rider's size: local units (the sketch's) in ring units.
 const LOCAL: f64 = 0.43;
-const WHITE: V3 = [255.0, 255.0, 255.0];
 
-/// One theme's colours.
+/// The riders' colours (ember).
 #[derive(Clone, Copy, Debug)]
 struct Rc {
     body: V3,
@@ -58,66 +55,20 @@ struct Rc {
     head: V3,
     fire: [V3; 3],
     trail: V3,
-    /// How solid the rider is (the ghosts are see-through).
-    solid: f64,
 }
 
-fn rc(theme: usize) -> Rc {
-    match theme {
-        1 => Rc {
-            body: [240.0, 184.0, 64.0],
-            dark: [122.0, 82.0, 16.0],
-            hi: [255.0, 242.0, 176.0],
-            rider: [255.0, 242.0, 200.0],
-            wing: [255.0, 255.0, 255.0],
-            glow: [255.0, 210.0, 90.0],
-            shaft: [122.0, 90.0, 42.0],
-            head: [255.0, 255.0, 255.0],
-            fire: [[201.0, 138.0, 28.0], [255.0, 210.0, 74.0], [255.0, 246.0, 200.0]],
-            trail: [255.0, 210.0, 74.0],
-            solid: 1.0,
-        },
-        2 => Rc {
-            body: [127.0, 210.0, 255.0],
-            dark: [29.0, 74.0, 122.0],
-            hi: [232.0, 251.0, 255.0],
-            rider: [216.0, 244.0, 255.0],
-            wing: [191.0, 234.0, 255.0],
-            glow: [110.0, 200.0, 255.0],
-            shaft: [58.0, 90.0, 122.0],
-            head: [255.0, 255.0, 255.0],
-            fire: [[42.0, 106.0, 184.0], [127.0, 210.0, 255.0], [232.0, 251.0, 255.0]],
-            trail: [127.0, 210.0, 255.0],
-            solid: 0.72,
-        },
-        3 => Rc {
-            body: [90.0, 95.0, 120.0],
-            dark: [26.0, 28.0, 42.0],
-            hi: [223.0, 232.0, 255.0],
-            rider: [201.0, 210.0, 234.0],
-            wing: [154.0, 164.0, 196.0],
-            glow: [170.0, 200.0, 255.0],
-            shaft: [58.0, 63.0, 85.0],
-            head: [255.0, 255.0, 255.0],
-            fire: [[58.0, 63.0, 96.0], [143.0, 156.0, 207.0], [255.0, 255.0, 255.0]],
-            trail: [207.0, 224.0, 255.0],
-            solid: 1.0,
-        },
-        _ => Rc {
-            body: [255.0, 122.0, 30.0],
-            dark: [138.0, 30.0, 18.0],
-            hi: [255.0, 224.0, 122.0],
-            rider: [255.0, 217.0, 160.0],
-            wing: [255.0, 207.0, 122.0],
-            glow: [255.0, 120.0, 30.0],
-            shaft: [106.0, 58.0, 26.0],
-            head: [255.0, 243.0, 200.0],
-            fire: [[184.0, 38.0, 26.0], [255.0, 122.0, 30.0], [255.0, 224.0, 122.0]],
-            trail: [255.0, 122.0, 30.0],
-            solid: 1.0,
-        },
-    }
-}
+const RC: Rc = Rc {
+    body: [255.0, 122.0, 30.0],
+    dark: [138.0, 30.0, 18.0],
+    hi: [255.0, 224.0, 122.0],
+    rider: [255.0, 217.0, 160.0],
+    wing: [255.0, 207.0, 122.0],
+    glow: [255.0, 120.0, 30.0],
+    shaft: [106.0, 58.0, 26.0],
+    head: [255.0, 243.0, 200.0],
+    fire: [[184.0, 38.0, 26.0], [255.0, 122.0, 30.0], [255.0, 224.0, 122.0]],
+    trail: [255.0, 122.0, 30.0],
+};
 
 /// One rider's lane, from its `bk_lane`.
 #[derive(Clone, Copy, Debug)]
@@ -167,7 +118,6 @@ struct Hit {
 /// The ride, read off the fight's events.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Ride {
-    theme: usize,
     lanes: Vec<Lane>,
     hits: Vec<Hit>,
 }
@@ -183,7 +133,6 @@ impl Ride {
         for e in p.rec.events.iter().filter(|e| e.who() == Some(k)) {
             match e.kind.as_str() {
                 "bk_lane" => {
-                    ride.theme = e.i(10).clamp(0, 3) as usize;
                     ride.lanes.push(Lane {
                         t: e.t,
                         i: e.i(3).clamp(0, 9) as usize,
@@ -224,7 +173,7 @@ impl Ride {
         if lanes.is_empty() && hits.is_empty() {
             return;
         }
-        let pl = rc(self.theme);
+        let pl = RC;
         let (trail, glo, hot, core) = (light(pl.trail), light(pl.glow), light(pl.fire[1]), light(pl.fire[2]));
         for (j, li) in ic.iter_mut().enumerate() {
             let q = [c.sxp[j], c.szp[j]];
@@ -316,7 +265,7 @@ impl Ride {
     /// Over the ring: the horn's call for each lane, each rider with its streak, and each hit's burst.
     pub(super) fn over(&self, f: &FrameCtx<'_>, k: usize, arr: &mut Img<f32>, depth: &Img<f32>) {
         let t = f.t;
-        let pl = rc(self.theme);
+        let pl = RC;
         let me = f.fs[k].p;
         for l in &self.lanes {
             let age = t - l.t;
@@ -363,19 +312,12 @@ impl Ride {
             }
             let c = vfx::at(f.cam, p[0], p[1], 0.75);
             glow(arr, depth, c.s, 0.95 * c.ppu, c.z, pl.glow, 0.38 * a);
-            rider(arr, depth, f.cam, p, u, t, a * pl.solid, &pl, l.i as f64);
-            if self.theme == 3 && !(f.f / 2 + l.i).is_multiple_of(3) {
-                // lightning from the spear's point to the floor
-                let tip = rider_point(f.cam, p, u, 3.6, 2.95);
-                let fl = vfx::at(f.cam, p[0] + u[0] * 1.0, p[1] + u[1] * 1.0, 0.0);
-                let pts = vfx::bolt_path(tip.0, fl.s, seed + f.f as u64, 0.35, 4);
-                vfx::bolt(arr, depth, &pts, fl.z - 0.4, 1.0, pl.trail, 1.2 * a);
-            }
+            rider(arr, depth, f.cam, p, u, t, a, &pl, l.i as f64);
         }
         for h in &self.hits {
             let age = t - h.t;
             if (0.0..BURST).contains(&age) {
-                burst(arr, depth, f.cam, h, age / BURST, &pl, self.theme);
+                burst(arr, depth, f.cam, h, age / BURST, &pl);
             }
         }
     }
@@ -432,7 +374,7 @@ fn lane(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, l: &Lane, t: f64, pl: &
     }
 }
 
-/// The horn's call: a ring of the theme's colour out from the horn as a lane lights.
+/// The horn's call: a ring of its colour out from the horn as a lane lights.
 fn call(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, me: W2, u: f64, pl: &Rc) {
     let c = vfx::at(cam, me[0], me[1], 0.5);
     let r = (0.55 + 0.9 * u) * c.ppu;
@@ -451,7 +393,7 @@ fn call(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, me: W2, u: f64, pl: &Rc
 }
 
 /// A trample: a burst of light, sparks flung on along the rider's way.
-fn burst(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, h: &Hit, u: f64, pl: &Rc, theme: usize) {
+fn burst(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, h: &Hit, u: f64, pl: &Rc) {
     let c = vfx::at(cam, h.at[0], h.at[1], 0.5);
     let k = 1.0 - u;
     star(arr, depth, c.s, 16.0 * k + 3.0, c.z - 0.6, pl.hi, k);
@@ -481,12 +423,6 @@ fn burst(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, h: &Hit, u: f64, pl: &
         let (p0, p1) = (pos((age - 0.05).max(0.0)), pos(age));
         let col = pl.fire[(i % 3) as usize];
         vfx::streak(arr, depth, p0.s, p1.s, p1.z - 0.3, col, 1.3 * k);
-    }
-    if theme == 3 && u < 0.5 {
-        // the storm's strike from above
-        let top = (c.s.0 + 6.0, c.s.1 - 4.0 * c.ppu);
-        let pts = vfx::bolt_path(top, c.s, seed, 0.3, 5);
-        vfx::bolt(arr, depth, &pts, c.z - 0.6, 2.0, WHITE, 1.4 * (1.0 - 2.0 * u));
     }
 }
 

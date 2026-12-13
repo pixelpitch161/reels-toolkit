@@ -1,13 +1,10 @@
-//! BASS TRUMPET's try-out CH13, the hammer throw (`bf_sim::brain::btrumpet`), in the picture. A chain runs out of
+//! BASS TRUMPET's standard attack, the hammer throw (`bf_sim::brain::btrumpet`), in the picture (the owner's pick
+//! CH13E, in ember). A chain runs out of
 //! the bell to a sword's grip; the blade spins round the horn at mid height, faster on each of the motif's notes,
 //! leaving a smear of its own colour behind it; at full spin the chain runs out and the blade flies straight at the
 //! enemy, cuts, bounces off them tumbling (or off a rope, with a clang of sparks), and is reeled back in. Where it
-//! cuts, a slash and sparks. Four themes, from `bt_spin`:
-//!
-//! - 0 polished steel: a mirror-bright sword, a white streak behind it, a glint as it turns to the light.
-//! - 1 storm: a gunmetal blade with an electric edge, sparks crackling along the chain, lightning on every cut.
-//! - 2 bronze age: a leaf-shaped bronze blade on a bronze chain, a gold streak, a gong ring on the floor per cut.
-//! - 3 ember: a red-hot blade on an iron chain, a fire ribbon shedding embers, scorch marks where it cut.
+//! cuts, a slash and sparks. Ember: a red-hot blade on an iron chain, a fire ribbon shedding embers, scorch marks
+//! where it cut.
 //!
 //! Where the blade is comes from the engine's pieces (`bt_spin`, `bt_throw`, `bt_bounce`, `bt_reel`) worked out the
 //! engine's way (`bf_sim::brain::btrumpet::{turned, flown, reeled}`, copied here).
@@ -92,10 +89,6 @@ fn mix(a: V3, b: V3, s: f64) -> V3 {
     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * s)
 }
 
-fn scale(a: V3, s: f64) -> V3 {
-    a.map(|c| (c * s).clamp(0.0, 255.0))
-}
-
 /// The engine's spin: turned after `tau` of a change from `w0` to `w1` over `secs`, and the spin then.
 fn turned(w0: f64, w1: f64, secs: f64, tau: f64) -> f64 {
     let sc = secs.max(1e-6);
@@ -124,14 +117,6 @@ fn reeled(r0: f64, secs: f64, w: f64, tau: f64) -> (f64, f64) {
 
 fn rnd(seed: u64, n: u64) -> f64 {
     vfx::rnd(seed, n)
-}
-
-/// `x` to the 16th, for glints.
-fn p16(x: f64) -> f64 {
-    let x2 = x * x;
-    let x4 = x2 * x2;
-    let x8 = x4 * x4;
-    x8 * x8
 }
 
 // ------------------------------------------------------------------ drawing in light
@@ -256,10 +241,9 @@ struct Cut {
     phi: f64,
 }
 
-/// A theme's colours.
+/// The blade's colours (ember).
 #[derive(Clone, Copy, Debug)]
 struct Pal {
-    blade: V3,
     edge: V3,
     dark: V3,
     guard: V3,
@@ -272,64 +256,22 @@ struct Pal {
     smear: f64,
 }
 
-fn pal(theme: usize) -> Pal {
-    match theme {
-        1 => Pal {
-            blade: [70.0, 80.0, 104.0],
-            edge: [160.0, 236.0, 255.0],
-            dark: [10.0, 12.0, 22.0],
-            guard: [56.0, 62.0, 80.0],
-            chain: [74.0, 80.0, 96.0],
-            link: [150.0, 220.0, 255.0],
-            trail: [60.0, 140.0, 255.0],
-            glow: [120.0, 200.0, 255.0],
-            spark: [190.0, 240.0, 255.0],
-            smear: 0.46,
-        },
-        2 => Pal {
-            blade: [214.0, 148.0, 58.0],
-            edge: [255.0, 228.0, 150.0],
-            dark: [46.0, 26.0, 8.0],
-            guard: [176.0, 116.0, 44.0],
-            chain: [160.0, 108.0, 48.0],
-            link: [255.0, 212.0, 130.0],
-            trail: [255.0, 186.0, 80.0],
-            glow: [255.0, 210.0, 120.0],
-            spark: [255.0, 220.0, 130.0],
-            smear: 0.44,
-        },
-        3 => Pal {
-            blade: [255.0, 140.0, 40.0],
-            edge: [255.0, 236.0, 150.0],
-            dark: [70.0, 16.0, 6.0],
-            guard: [70.0, 52.0, 44.0],
-            chain: [62.0, 52.0, 48.0],
-            link: [255.0, 130.0, 40.0],
-            trail: [255.0, 104.0, 16.0],
-            glow: [255.0, 160.0, 50.0],
-            spark: [255.0, 190.0, 80.0],
-            smear: 0.5,
-        },
-        _ => Pal {
-            blade: [198.0, 208.0, 224.0],
-            edge: [255.0, 255.0, 255.0],
-            dark: [24.0, 26.0, 34.0],
-            guard: [222.0, 176.0, 84.0],
-            chain: [116.0, 122.0, 134.0],
-            link: [226.0, 232.0, 242.0],
-            trail: [200.0, 226.0, 255.0],
-            glow: [210.0, 232.0, 255.0],
-            spark: [255.0, 250.0, 236.0],
-            smear: 0.44,
-        },
-    }
-}
+const PAL: Pal = Pal {
+    edge: [255.0, 236.0, 150.0],
+    dark: [70.0, 16.0, 6.0],
+    guard: [70.0, 52.0, 44.0],
+    chain: [62.0, 52.0, 48.0],
+    link: [255.0, 130.0, 40.0],
+    trail: [255.0, 104.0, 16.0],
+    glow: [255.0, 160.0, 50.0],
+    spark: [255.0, 190.0, 80.0],
+    smear: 0.5,
+};
 
 /// The hammer throw as the fight's events tell it.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Lab {
     on: bool,
-    theme: usize,
     pieces: Vec<Piece>,
     cuts: Vec<Cut>,
     throws: Vec<Flash>,
@@ -362,10 +304,6 @@ impl Pose {
     fn tip(&self) -> W2 {
         add(self.mid, self.u, 0.5 * BLADE)
     }
-
-    fn phi(&self) -> f64 {
-        dmath::atan2(self.u[1], self.u[0])
-    }
 }
 
 impl Lab {
@@ -381,7 +319,6 @@ impl Lab {
             match e.kind.as_str() {
                 "bt_spin" => {
                     lab.on = true;
-                    lab.theme = e.i(8).clamp(0, 3) as usize;
                     lab.pieces.push(Piece::Spin {
                         t,
                         phi: e.f(3),
@@ -556,13 +493,10 @@ impl BassTrumpetLook {
         let Some(ps) = lab.pose(c.t, st.p) else {
             return;
         };
-        let pl = pal(lab.theme);
+        let pl = PAL;
         let tint = light(pl.trail);
         let marks: Vec<(W2, f64)> = lab.recent(c.t, MARK_LIFE).map(|(cut, age)| (cut.at, age)).collect();
-        let theme = lab.theme;
         let hot = light([255.0, 150.0, 50.0]);
-        let gold = light([255.0, 210.0, 110.0]);
-        let flash = light(pl.glow);
         // the blade's shadow, and the glow of the smear along where its point went
         let (g0, g1) = (ps.guard(), ps.tip());
         let tr = lab.trail(c.t, st.p, 8);
@@ -612,51 +546,17 @@ impl BassTrumpetLook {
             }
             for &(at, age) in &marks {
                 let d = dmath::hypot(x - at[0], z - at[1]);
-                match theme {
-                    // a scorch that glows, then cools
-                    3 => {
-                        if d < 0.42 {
-                            let v = steps(c, j, (0.42 - d) / 0.2) * (1.0 - age / MARK_LIFE);
-                            let m = 1.0 - 0.55 * v;
-                            for ch in li.iter_mut() {
-                                *ch *= m;
-                            }
-                            if age < 0.8 && d < 0.22 {
-                                let g = steps(c, j, (0.22 - d) / 0.12) * (1.0 - age / 0.8) * 0.9;
-                                for ch in 0..3 {
-                                    li[ch] += g * hot[ch];
-                                }
-                            }
-                        }
+                // a scorch that glows, then cools
+                if d < 0.42 {
+                    let v = steps(c, j, (0.42 - d) / 0.2) * (1.0 - age / MARK_LIFE);
+                    let m = 1.0 - 0.55 * v;
+                    for ch in li.iter_mut() {
+                        *ch *= m;
                     }
-                    // the gong's ring runs out across the floor
-                    2 => {
-                        if age < 0.7 {
-                            let r = 0.3 + 2.4 * age;
-                            let band = 1.0 - (d - r).abs() / 0.09;
-                            if band > 0.0 {
-                                let v = steps(c, j, band) * (1.0 - age / 0.7) * 0.8;
-                                for ch in 0..3 {
-                                    li[ch] += v * gold[ch];
-                                }
-                            }
-                        }
-                    }
-                    // the strike lights the floor
-                    1 => {
-                        if age < 0.16 && d < 1.0 {
-                            let v = steps(c, j, (1.0 - d) / 0.5) * (1.0 - age / 0.16);
-                            for ch in 0..3 {
-                                li[ch] += v * flash[ch];
-                            }
-                        }
-                    }
-                    _ => {
-                        if age < 0.12 && d < 0.6 {
-                            let v = steps(c, j, (0.6 - d) / 0.3) * (1.0 - age / 0.12) * 0.7;
-                            for ch in 0..3 {
-                                li[ch] += v * flash[ch];
-                            }
+                    if age < 0.8 && d < 0.22 {
+                        let g = steps(c, j, (0.22 - d) / 0.12) * (1.0 - age / 0.8) * 0.9;
+                        for ch in 0..3 {
+                            li[ch] += g * hot[ch];
                         }
                     }
                 }
@@ -671,12 +571,12 @@ impl BassTrumpetLook {
         let lab = &self.lab;
         let st = &f.fs[self.k];
         let t = f.t;
-        let pl = pal(lab.theme);
+        let pl = PAL;
         if let Some(ps) = lab.pose(t, st.p) {
             let tr = lab.trail(t, st.p, 14);
-            smear(arr, depth, f.cam, &tr, &pl, lab.theme, lab, st.p, t, f.f);
-            chain(arr, depth, f.cam, &ps, &pl, lab.theme, f.f);
-            blade(arr, depth, f.cam, &ps, &pl, lab.theme, f.f);
+            smear(arr, depth, f.cam, &tr, &pl, lab, st.p, t);
+            chain(arr, depth, f.cam, &ps, &pl);
+            blade(arr, depth, f.cam, &ps, &pl, f.f);
         }
         for (th, age) in Lab::flashes(&lab.throws, t, THROW_LIFE) {
             burst(arr, depth, f.cam, th, age, &pl);
@@ -685,7 +585,7 @@ impl BassTrumpetLook {
             clang(arr, depth, f.cam, cl, age, &pl);
         }
         for (cut, age) in lab.recent(t, CUT_LIFE) {
-            slash(arr, depth, f.cam, cut, age, &pl, lab.theme, f.f);
+            slash(arr, depth, f.cam, cut, age, &pl);
         }
     }
 }
@@ -749,18 +649,7 @@ fn clang(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, cl: &Flash, age: f64, 
 
 /// The smear behind the blade: a fading ribbon of its colour where the blade was over the last moment (a fan while
 /// it spins, a band while it flies) and a bright streak where its point went.
-fn smear(
-    arr: &mut Img<f32>,
-    depth: &Img<f32>,
-    cam: &Cam,
-    tr: &[Pose],
-    pl: &Pal,
-    theme: usize,
-    lab: &Lab,
-    me: W2,
-    t: f64,
-    fr: usize,
-) {
+fn smear(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, tr: &[Pose], pl: &Pal, lab: &Lab, me: W2, t: f64) {
     if tr.len() < 2 {
         return;
     }
@@ -797,48 +686,27 @@ fn smear(
         );
         beam(arr, depth, a.s, b.s, a.z.min(b.z) - 0.025, 1.2, WHITE, 0.8 * u * u * u);
     }
-    match theme {
-        // embers shed off the point, left behind where it was, rising and fading
-        3 => {
-            for i in 0..18u64 {
-                let life = 0.7 + 0.3 * rnd(i, 1);
-                let age = (t / life + rnd(i, 2)).fract() * life;
-                let u = age / life;
-                let Some(was) = lab.pose(t - age.min(TRAIL_T * 2.0), me) else {
-                    continue;
-                };
-                let along = 0.45 + 0.55 * rnd(i, 3);
-                let q0 = add(was.guard(), was.u, (BLADE - GRIP) * along);
-                let side = [-was.u[1], was.u[0]];
-                let q = add(q0, side, 0.25 * u * (rnd(i, 5) - 0.5));
-                let y = Y_BLADE + 0.6 * u + 0.1 * dmath::sin(9.0 * age + 6.0 * rnd(i, 4));
-                let p = vfx::at(cam, q[0], q[1], y);
-                let col = mix([255.0, 220.0, 120.0], [255.0, 70.0, 10.0], u);
-                glow(arr, depth, p.s, 2.2, p.z - 0.02, col, 0.9 * (1.0 - u));
-            }
-        }
-        // sparks crackle off the point
-        1 => {
-            for i in 0..2u64 {
-                let sd = fr as u64 * 31 + i;
-                if rnd(sd, 7) < 0.55 {
-                    let pick = &tr[((rnd(sd, 8) * 0.5 * n as f64) as usize).min(n)];
-                    let q0w = add(pick.guard(), pick.u, (BLADE - GRIP) * (0.5 + 0.5 * rnd(sd, 9)));
-                    let q0 = vfx::at(cam, q0w[0], q0w[1], Y_BLADE);
-                    let back = [-pick.u[1], pick.u[0]];
-                    let q1w = add(q0w, back, 0.25 * (rnd(sd, 10) - 0.5) + 0.1);
-                    let q1 = vfx::at(cam, q1w[0], q1w[1], Y_BLADE + 0.15);
-                    let pts = vfx::bolt_path(q0.s, q1.s, fr as u64 * 13 + i, 0.35, 2);
-                    vfx::bolt(arr, depth, &pts, q0.z.min(q1.z) - 0.02, 1.0, pl.glow, 0.7);
-                }
-            }
-        }
-        _ => {}
+    // embers shed off the point, left behind where it was, rising and fading
+    for i in 0..18u64 {
+        let life = 0.7 + 0.3 * rnd(i, 1);
+        let age = (t / life + rnd(i, 2)).fract() * life;
+        let u = age / life;
+        let Some(was) = lab.pose(t - age.min(TRAIL_T * 2.0), me) else {
+            continue;
+        };
+        let along = 0.45 + 0.55 * rnd(i, 3);
+        let q0 = add(was.guard(), was.u, (BLADE - GRIP) * along);
+        let side = [-was.u[1], was.u[0]];
+        let q = add(q0, side, 0.25 * u * (rnd(i, 5) - 0.5));
+        let y = Y_BLADE + 0.6 * u + 0.1 * dmath::sin(9.0 * age + 6.0 * rnd(i, 4));
+        let p = vfx::at(cam, q[0], q[1], y);
+        let col = mix([255.0, 220.0, 120.0], [255.0, 70.0, 10.0], u);
+        glow(arr, depth, p.s, 2.2, p.z - 0.02, col, 0.9 * (1.0 - u));
     }
 }
 
 /// The chain from the bell to the pommel: taut while it spins or reels, sagging toward the floor as it runs out.
-fn chain(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, ps: &Pose, pl: &Pal, theme: usize, fr: usize) {
+fn chain(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, ps: &Pose, pl: &Pal) {
     let pom = ps.pommel();
     let to = unitw([pom[0] - ps.me[0], pom[1] - ps.me[1]]);
     let bell = add(ps.me, to, BELL);
@@ -875,48 +743,20 @@ fn chain(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, ps: &Pose, pl: &Pal, t
         if j % 2 == 0 {
             vfx::pix(arr, depth, a.s, a.z - 0.01, pl.link, 1.0);
         }
-        if theme == 3 && j % 2 == 1 {
+        if j % 2 == 1 {
             glow(arr, depth, a.s, 2.0, a.z - 0.01, pl.link, 0.35);
-        }
-    }
-    // storm: an arc jumps between links now and then
-    if theme == 1 && pts.len() > 3 {
-        let i = (rnd(fr as u64, 21) * (pts.len() - 3) as f64) as usize;
-        if rnd(fr as u64, 22) < 0.6 {
-            let (a, b) = (pts[i], pts[i + 2]);
-            let path = vfx::bolt_path(a.s, b.s, fr as u64 * 7 + 3, 0.6, 2);
-            vfx::bolt(arr, depth, &path, a.z.min(b.z) - 0.02, 1.0, pl.glow, 0.6);
         }
     }
 }
 
 /// The sword on the chain's end: the grip and guard, then the blade, lit on its leading side.
-fn blade(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, ps: &Pose, pl: &Pal, theme: usize, fr: usize) {
+fn blade(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, ps: &Pose, pl: &Pal, fr: usize) {
     let u = ps.u;
     let nl = [-u[1], u[0]];
     let pommel = ps.pommel();
     let guard = ps.guard();
     let len = BLADE - GRIP;
-    let hw = |s: f64| -> f64 {
-        match theme {
-            // a leaf-shaped bronze blade
-            2 => 0.16 * dmath::sin(PI * (0.16 + 0.84 * s)),
-            3 => {
-                if s < 0.6 {
-                    0.14
-                } else {
-                    0.14 * (1.0 - s) / 0.4
-                }
-            }
-            _ => {
-                if s < 0.6 {
-                    0.12
-                } else {
-                    0.12 * (1.0 - s) / 0.4
-                }
-            }
-        }
-    };
+    let hw = |s: f64| -> f64 { if s < 0.6 { 0.14 } else { 0.14 * (1.0 - s) / 0.4 } };
     let at = |q: W2| vfx::at(cam, q[0], q[1], Y_BLADE);
     // the grip and the guard
     let (gp, gg) = (at(pommel), at(guard));
@@ -936,11 +776,7 @@ fn blade(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, ps: &Pose, pl: &Pal, t
         .collect();
     let lead: Vec<vfx::At> = (0..=ns).map(|j| side(j as f64 / ns as f64, 1.0)).collect();
     let back: Vec<vfx::At> = (0..=ns).map(|j| side(j as f64 / ns as f64, -1.0)).collect();
-    let (hi, lo) = if theme == 3 {
-        ([255.0, 232.0, 150.0], [255.0, 104.0, 26.0])
-    } else {
-        (scale(pl.blade, 1.18), scale(pl.blade, 0.72))
-    };
+    let (hi, lo) = ([255.0, 232.0, 150.0], [255.0, 104.0, 26.0]);
     // the outline, a pixel round the body: the two long edges and the guard's end
     for j in 0..ns {
         let z = lead[j].z.min(lead[j + 1].z).min(back[j].z).min(back[j + 1].z) - 0.015;
@@ -980,35 +816,15 @@ fn blade(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, ps: &Pose, pl: &Pal, t
         );
         vfx::seg(arr, depth, lead[j].s, lead[j + 1].s, z - 0.005, 1.0, pl.edge, 0.9);
     }
-    let tip = at(add(guard, u, len));
-    let mid = at(add(guard, u, len * 0.55));
-    match theme {
-        // red-hot: a glow along the blade's middle
-        3 => {
-            for (j, m) in mids.iter().enumerate() {
-                let flick = 0.8 + 0.2 * rnd(fr as u64, j as u64 + 40);
-                glow(arr, depth, m.s, 5.0, m.z - 0.03, [255.0, 170.0, 70.0], 0.6 * flick);
-            }
-        }
-        // an electric edge
-        1 => {
-            let path = vfx::bolt_path(lead[0].s, tip.s, fr as u64 * 5 + 1, 0.12, 2);
-            vfx::bolt(arr, depth, &path, tip.z.min(lead[0].z) - 0.03, 1.0, pl.glow, 0.55);
-        }
-        _ => {}
-    }
-    // a glint as the flat of the blade turns to the light (screen right is the ring's (1, -1))
-    if theme == 0 || theme == 2 {
-        let g = p16(dmath::cos(2.0 * (ps.phi() + PI * 0.25)).max(0.0));
-        if g > 0.02 {
-            star(arr, depth, mid.s, 7.0 * g + 2.0, mid.z - 0.04, WHITE, 0.9 * g);
-        }
-        glow(arr, depth, tip.s, 2.0, tip.z - 0.03, pl.edge, 0.5);
+    // red-hot: a glow along the blade's middle
+    for (j, m) in mids.iter().enumerate() {
+        let flick = 0.8 + 0.2 * rnd(fr as u64, j as u64 + 40);
+        glow(arr, depth, m.s, 5.0, m.z - 0.03, [255.0, 170.0, 70.0], 0.6 * flick);
     }
 }
 
-/// A cut: a slash across the enemy along the blade's way, sparks thrown off it, and the theme's own flourish.
-fn slash(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, cut: &Cut, age: f64, pl: &Pal, theme: usize, fr: usize) {
+/// A cut: a slash across the enemy along the blade's way, sparks thrown off it, and a burst of embers.
+fn slash(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, cut: &Cut, age: f64, pl: &Pal) {
     let tg = dirw(cut.phi + PI * 0.5);
     let u = age / CUT_LIFE;
     let c = vfx::at(cam, cut.at[0], cut.at[1], 0.6);
@@ -1035,46 +851,17 @@ fn slash(arr: &mut Img<f32>, depth: &Img<f32>, cam: &Cam, cut: &Cut, age: f64, p
         let (p0, p1) = (pos((age - 0.05).max(0.0)), pos(age));
         vfx::streak(arr, depth, p0.s, p1.s, p1.z - 0.3, pl.spark, 1.3 * (1.0 - u));
     }
-    match theme {
-        // the strike: lightning from above onto the cut
-        1 if age < 0.18 => {
-            let top = vfx::at(cam, cut.at[0] - 0.4, cut.at[1] - 0.2, 4.5);
-            let path = vfx::bolt_path(top.s, c.s, seed + fr as u64 % 2, 0.22, 4);
-            let k = if fr.is_multiple_of(2) { 1.0 } else { 0.65 };
-            vfx::bolt(arr, depth, &path, z, 1.6, pl.glow, k * (1.0 - age / 0.18));
-            glow(arr, depth, c.s, 16.0, z, pl.glow, 0.5 * (1.0 - age / 0.18));
-        }
-        // the gong: a ring of gold round the cut
-        2 if age < 0.4 => {
-            let r = 10.0 + 60.0 * age;
-            let n = 40;
-            let k = 0.9 * (1.0 - age / 0.4);
-            for j in 0..n {
-                let (a0, a1) = (TAU * j as f64 / n as f64, TAU * (j + 1) as f64 / n as f64);
-                let p0 = (c.s.0 + dmath::cos(a0) * r, c.s.1 + dmath::sin(a0) * r * 0.55);
-                let p1 = (c.s.0 + dmath::cos(a1) * r, c.s.1 + dmath::sin(a1) * r * 0.55);
-                beam(arr, depth, p0, p1, z, 2.0, pl.glow, k);
-            }
-        }
-        // a burst of embers
-        3 => {
-            for i in 0..16u64 {
-                let a = TAU * rnd(seed, i + 60);
-                let sp = 0.6 + 1.2 * rnd(seed, i + 80);
-                let vy = 0.8 + 1.4 * rnd(seed, i + 100);
-                let q = [
-                    cut.at[0] + dmath::cos(a) * sp * age,
-                    cut.at[1] + dmath::sin(a) * sp * age,
-                ];
-                let p = vfx::at(cam, q[0], q[1], (0.6 + vy * age - 1.6 * age * age).max(0.02));
-                let col = mix([255.0, 230.0, 140.0], [255.0, 60.0, 10.0], u);
-                glow(arr, depth, p.s, 2.4, p.z - 0.3, col, 1.0 - u);
-            }
-        }
-        // steel: a bright flash
-        0 if age < 0.1 => {
-            glow(arr, depth, c.s, 12.0, z, WHITE, 0.7 * (1.0 - age / 0.1));
-        }
-        _ => {}
+    // a burst of embers
+    for i in 0..16u64 {
+        let a = TAU * rnd(seed, i + 60);
+        let sp = 0.6 + 1.2 * rnd(seed, i + 80);
+        let vy = 0.8 + 1.4 * rnd(seed, i + 100);
+        let q = [
+            cut.at[0] + dmath::cos(a) * sp * age,
+            cut.at[1] + dmath::sin(a) * sp * age,
+        ];
+        let p = vfx::at(cam, q[0], q[1], (0.6 + vy * age - 1.6 * age * age).max(0.02));
+        let col = mix([255.0, 230.0, 140.0], [255.0, 60.0, 10.0], u);
+        glow(arr, depth, p.s, 2.4, p.z - 0.3, col, 1.0 - u);
     }
 }

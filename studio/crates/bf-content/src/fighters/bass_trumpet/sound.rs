@@ -2,15 +2,14 @@
 //! music. Every bar the sword motif's three rising notes spin the blade up (TROMBONE's voice, borrowed: bass
 //! trumpets are played by trombonists), each with a rattle of chain; the blade swishes once a turn, louder and
 //! shorter as it speeds up; the throw is a rush of air with the chain running out, a rope it bounces off clanks,
-//! the reel-in is a low stab and the chain whipping back; and each cut rings in its theme (a steel shing, a
-//! thunderclap, a bronze gong, a hiss of hot metal). VALKYRIE RIDE: a horn call for each lane, hooves at the gallop
+//! the reel-in is a low stab and the chain whipping back; and each cut is a hiss of hot metal. VALKYRIE RIDE: a horn call for each lane, hooves at the gallop
 //! and a rush of air as its rider crosses, and a heavy blow where it tramples them. SHIELD CHARGE: a low note held
 //! under the shields' whirr as it winds up, faster and louder; a clang where a shield bats them; the wall locking
 //! with a clank and a high stab; a roar of air and a low blast as it charges; the biggest blow of all where it
-//! meets them, ringing in its theme; a crash where a charge that missed meets the rope. SPLITTING THE ANVIL: a
+//! meets them, with a hiss of fire; a crash where a charge that missed meets the rope. SPLITTING THE ANVIL: a
 //! whistle as the anvil falls and a heavy, ringing thud as it lands; the blow is the anvil's own high ring with a
 //! crack and a low stab of the horn, the cracks crackle as they run, and each burst is a boom and a roar of fire
-//! (the middle one biggest), ringing in its theme.
+//! (the middle one biggest), with a hiss of fire.
 
 use bf_core::dmath;
 use bf_core::harmony::HarmonyError;
@@ -143,7 +142,7 @@ impl Sound for BassTrumpetSound {
             if e.kind != "bs_wind" {
                 continue;
             }
-            let wind = e.f(4).max(1e-6);
+            let wind = e.f(3).max(1e-6);
             let lock = mine[j + 1..]
                 .iter()
                 .find(|n| n.kind == "bs_lock")
@@ -172,7 +171,7 @@ impl Sound for BassTrumpetSound {
                 "bs_wind" => {
                     let tq = ctx.q16(t);
                     let r = self.motif(ctx, tq)?[0] - 12;
-                    let secs = e.f(4) + 0.2;
+                    let secs = e.f(3) + 0.2;
                     mix.place(&bus, &Sig::Mono(self.note(ctx, r, secs, 0.7)?), tq, 0.2, pan);
                 }
                 // a shield bats them away: a clang
@@ -198,7 +197,7 @@ impl Sound for BassTrumpetSound {
                     let r = self.motif(ctx, tq)?[0];
                     mix.place(&bus, &Sig::Mono(self.note(ctx, r, 0.7 * beat, 1.0)?), tq, 0.3, pan);
                 }
-                // it meets them: the biggest blow, ringing in its theme
+                // it meets them: the biggest blow, with a hiss of fire
                 "bs_hit" => {
                     mix.place("fx", &Sig::Mono(synth::thud(0.5, 95.0, 30.0, seed)), t, 0.32, pan);
                     mix.place(
@@ -209,32 +208,8 @@ impl Sound for BassTrumpetSound {
                         pan,
                     );
                     mix.place("fx", &Sig::Mono(synth::hat(0.3, true)), t, 0.08, pan);
-                    match e.i(7) {
-                        1 => {
-                            mix.place("fx", &Sig::Mono(synth::chime(79.0, 1.0)), t, 0.1, pan);
-                            mix.place("fx", &Sig::Mono(synth::chime(86.0, 0.8)), t + 0.03, 0.07, pan);
-                            mix.place("fx", &Sig::Mono(synth::chime(91.0, 0.6)), t + 0.06, 0.05, pan);
-                        }
-                        2 => {
-                            mix.place(
-                                "fx",
-                                &Sig::Mono(synth::thud(0.9, 60.0, 24.0, seed + 2)),
-                                t + 0.03,
-                                0.24,
-                                pan,
-                            );
-                            let x = synth::whoosh(0.7, 200.0, 900.0, false, seed);
-                            mix.place("fx", &Sig::Mono(x), t, 0.09, pan);
-                        }
-                        3 => {
-                            mix.place("fx", &Sig::Mono(synth::chime(50.0, 1.8)), t, 0.16, pan);
-                            mix.place("fx", &Sig::Mono(synth::chime(57.0, 1.2)), t, 0.07, pan);
-                        }
-                        _ => {
-                            let x = synth::whoosh(0.5, 3000.0, 9000.0, false, seed);
-                            mix.place("fx", &Sig::Mono(x), t, 0.1, pan);
-                        }
-                    }
+                    let x = synth::whoosh(0.5, 3000.0, 9000.0, false, seed);
+                    mix.place("fx", &Sig::Mono(x), t, 0.1, pan);
                 }
                 // SPLITTING THE ANVIL: the anvil falls with a whistle
                 "ba_drop" => {
@@ -256,13 +231,7 @@ impl Sound for BassTrumpetSound {
                 }
                 // the blow: the anvil's high ring, a crack, a low stab, and the cracks crackling as they run
                 "ba_split" => {
-                    let theme = e.i(12);
-                    let ring = match theme {
-                        2 => [84.0, 91.0, 96.0],
-                        3 => [88.0, 95.0, 100.0],
-                        1 => [72.0, 79.0, 84.0],
-                        _ => [76.0, 83.0, 88.0],
-                    };
+                    let ring = [76.0, 83.0, 88.0];
                     for (j, (m, secs)) in ring.into_iter().zip([1.6, 1.1, 0.7]).enumerate() {
                         let gain = [0.14, 0.08, 0.05][j];
                         mix.place("fx", &Sig::Mono(synth::chime(m, secs)), t + 0.01 * j as f64, gain, pan);
@@ -278,7 +247,7 @@ impl Sound for BassTrumpetSound {
                         mix.place("fx", &Sig::Mono(synth::hat(0.02, false)), at, 0.06, pan);
                     }
                 }
-                // a burst: a boom and a roar of fire, the middle one biggest, ringing in its theme
+                // a burst: a boom and a roar of fire, the middle one biggest, and a hiss
                 "ba_burst" => {
                     let main = e.i(5) == 0;
                     let g = if main { 1.0 } else { 0.55 };
@@ -287,25 +256,8 @@ impl Sound for BassTrumpetSound {
                     let x = synth::whoosh(0.6, 200.0, 1600.0, true, seed);
                     mix.place("fx", &Sig::Mono(x), t, 0.12 * g, side);
                     mix.place("fx", &Sig::Mono(synth::hat(0.3, true)), t, 0.07 * g, side);
-                    match e.i(7) {
-                        1 => {
-                            let deep = synth::thud(0.9, 52.0, 20.0, seed + 2);
-                            mix.place("fx", &Sig::Mono(deep), t + 0.02, 0.22 * g, side);
-                        }
-                        2 => {
-                            mix.place("fx", &Sig::Mono(synth::chime(86.0, 1.0)), t, 0.08 * g, side);
-                            mix.place("fx", &Sig::Mono(synth::chime(93.0, 0.7)), t + 0.03, 0.05 * g, side);
-                        }
-                        3 => {
-                            mix.place("fx", &Sig::Mono(synth::chime(98.0, 0.6)), t, 0.07 * g, side);
-                            mix.place("fx", &Sig::Mono(synth::chime(105.0, 0.5)), t + 0.02, 0.05 * g, side);
-                            mix.place("fx", &Sig::Mono(synth::hat(0.25, true)), t + 0.03, 0.06 * g, side);
-                        }
-                        _ => {
-                            let x = synth::whoosh(0.5, 3000.0, 9000.0, false, seed);
-                            mix.place("fx", &Sig::Mono(x), t, 0.08 * g, side);
-                        }
-                    }
+                    let x = synth::whoosh(0.5, 3000.0, 9000.0, false, seed);
+                    mix.place("fx", &Sig::Mono(x), t, 0.08 * g, side);
                 }
                 // a charge that missed meets the rope: a crash
                 "bs_stop" if e.i(5) == 1 => {
@@ -370,62 +322,20 @@ impl Sound for BassTrumpetSound {
                         g += 1;
                     }
                 }
-                // a rider tramples them: a heavy blow, and the theme's ring
+                // a rider tramples them: a heavy blow and a hiss of fire
                 "bk_hit" => {
                     mix.place("fx", &Sig::Mono(synth::thud(0.3, 120.0, 40.0, seed)), t, 0.22, pan);
                     mix.place("fx", &Sig::Mono(synth::hat(0.15, true)), t, 0.07, pan);
-                    match e.i(8) {
-                        1 => {
-                            mix.place("fx", &Sig::Mono(synth::chime(84.0, 0.8)), t, 0.09, pan);
-                            mix.place("fx", &Sig::Mono(synth::chime(91.0, 0.6)), t + 0.03, 0.05, pan);
-                        }
-                        2 => {
-                            mix.place("fx", &Sig::Mono(synth::chime(96.0, 1.2)), t, 0.07, pan);
-                            let x = synth::whoosh(0.5, 300.0, 1200.0, false, seed);
-                            mix.place("fx", &Sig::Mono(x), t, 0.07, pan);
-                        }
-                        3 => {
-                            mix.place("fx", &Sig::Mono(synth::thud(0.6, 70.0, 28.0, seed)), t, 0.22, pan);
-                            mix.place("fx", &Sig::Mono(synth::hat(0.3, true)), t + 0.02, 0.08, pan);
-                        }
-                        _ => {
-                            let x = synth::whoosh(0.4, 3000.0, 9000.0, false, seed);
-                            mix.place("fx", &Sig::Mono(x), t, 0.08, pan);
-                        }
-                    }
+                    let x = synth::whoosh(0.4, 3000.0, 9000.0, false, seed);
+                    mix.place("fx", &Sig::Mono(x), t, 0.08, pan);
                 }
-                // a cut, in its theme
-                "bt_hit" => match e.i(6) {
-                    1 => {
-                        mix.place("fx", &Sig::Mono(synth::hat(0.18, true)), t, 0.12, pan);
-                        mix.place(
-                            "fx",
-                            &Sig::Mono(synth::thud(0.35, 110.0, 36.0, seed)),
-                            t + 0.02,
-                            0.2,
-                            pan,
-                        );
-                        let x = synth::whoosh(0.3, 2000.0, 7000.0, false, seed);
-                        mix.place("fx", &Sig::Mono(x), t, 0.08, pan);
-                    }
-                    2 => {
-                        mix.place("fx", &Sig::Mono(synth::chime(55.0, 1.4)), t, 0.14, pan);
-                        mix.place("fx", &Sig::Mono(synth::chime(62.0, 1.0)), t, 0.06, pan);
-                        mix.place("fx", &Sig::Mono(synth::thud(0.16, 220.0, 80.0, seed)), t, 0.16, pan);
-                    }
-                    3 => {
-                        let x = synth::whoosh(0.4, 3000.0, 9000.0, false, seed);
-                        mix.place("fx", &Sig::Mono(x), t, 0.09, pan);
-                        mix.place("fx", &Sig::Mono(synth::thud(0.12, 320.0, 120.0, seed)), t, 0.16, pan);
-                        mix.place("fx", &Sig::Mono(synth::hat(0.22, true)), t, 0.05, pan);
-                    }
-                    _ => {
-                        let m = 94.0 + f64::from((seed % 5) as u32);
-                        mix.place("fx", &Sig::Mono(synth::chime(m, 0.4)), t, 0.1, pan);
-                        mix.place("fx", &Sig::Mono(synth::thud(0.07, 900.0, 400.0, seed)), t, 0.14, pan);
-                        mix.place("fx", &Sig::Mono(synth::hat(0.09, true)), t, 0.06, pan);
-                    }
-                },
+                // a cut: a hiss of hot metal
+                "bt_hit" => {
+                    let x = synth::whoosh(0.4, 3000.0, 9000.0, false, seed);
+                    mix.place("fx", &Sig::Mono(x), t, 0.09, pan);
+                    mix.place("fx", &Sig::Mono(synth::thud(0.12, 320.0, 120.0, seed)), t, 0.16, pan);
+                    mix.place("fx", &Sig::Mono(synth::hat(0.22, true)), t, 0.05, pan);
+                }
                 _ => {}
             }
         }
