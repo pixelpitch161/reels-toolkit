@@ -114,7 +114,7 @@ impl Look for SubContrabassSaxLook {
         let foe = drawn.iter().find(|d| d.k == 1 - k);
         self.years_plan(p, img, f, me);
         self.years_ink(p, img, f, drawn);
-        self.stomp_air(p, img, cam, t, drawn);
+        self.stomp_air(p, img, cam, t);
         for e in recent(p, k, t, BACK) {
             let age = t - e.t;
             if e.kind == "hum_hit" && age < 0.35 {
