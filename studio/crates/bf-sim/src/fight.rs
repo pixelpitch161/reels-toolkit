@@ -940,11 +940,8 @@ impl<'a> Fight<'a> {
             let b = &mut self.balls[k];
             if !b.low_done && b.hp < self.rules.low_hp {
                 b.low_done = true;
-                // the TARGET DUMMY's `low` (kind `dummy`, named NONE) is no ability: nothing is announced, nothing
-                // fires (a try-out fighter's named dummy low is its brain's, as its unlocks are)
-                if matches!(&b.cfg.low.kind, AbilityKind::Unsupported(kind) if kind == bf_core::roster::DUMMY)
-                    && b.cfg.low.name == "NONE"
-                {
+                // the TARGET DUMMY's `low` (kind `dummy`) is no ability: nothing is announced, nothing fires
+                if matches!(&b.cfg.low.kind, AbilityKind::Unsupported(kind) if kind == bf_core::roster::DUMMY) {
                     continue;
                 }
                 abilities::trigger(self, k, Slot::Low);

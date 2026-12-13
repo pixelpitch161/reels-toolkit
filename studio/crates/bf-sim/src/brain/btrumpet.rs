@@ -20,7 +20,7 @@ use super::blocks::View;
 use super::{Want, clamp, unit};
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
-use crate::roster::AbilityCfg;
+use crate::roster::{AbilityCfg, AbilityKind};
 
 pub mod anvil;
 pub mod charge;
@@ -142,14 +142,11 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     if !on(f, k) {
         return false;
     }
-    if ab.name == ride::NAME {
-        ride::start(f, k);
-    } else if ab.name == charge::NAME {
-        charge::start(f, k);
-    } else if ab.name == anvil::NAME {
-        anvil::start(f, k);
-    } else {
-        return false;
+    match ab.kind {
+        AbilityKind::ValkyrieRide => ride::start(f, k),
+        AbilityKind::ShieldCharge => charge::start(f, k),
+        AbilityKind::SplitAnvil => anvil::start(f, k),
+        _ => return false,
     }
     true
 }
