@@ -149,6 +149,10 @@ impl AppState {
             e @ Event::Folder { .. } => self.queue_event(e, fx),
             e @ Event::FolderPicked { .. } => self.queue_event(e, fx),
             e @ Event::Problem { .. } => self.queue_event(e, fx),
+            // The fight cards' frames and the arena previews (`pictures.rs`).
+            e @ (Event::CardFrames { .. } | Event::CardFramesFailed { .. } | Event::ArenaPreview { .. }) => {
+                self.take_pictures(e)
+            }
         }
     }
 

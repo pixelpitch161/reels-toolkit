@@ -156,6 +156,24 @@ pub enum Command {
     RevealFolder {
         path: PathBuf,
     },
+    /// Draw one seed's fight card (UM4): the frames at `times` (seconds of the video), 120 x 214: `Event::CardFrames`
+    /// or `Event::CardFramesFailed`. `gen` is the pictures' generation.
+    CardFrames {
+        r#gen: Gen,
+        draft: Draft,
+        seed: u64,
+        times: [f32; 3],
+    },
+    /// Draw the frame at 20 s of `seed` (or, if it has no K.O., of the first of seeds 1 to 20 that has one) in every
+    /// arena, the Main Event in the draft's mood, and in the Main Event's other moods (US15): one
+    /// `Event::ArenaPreview` each, 180 x 320.
+    ArenaPreviews {
+        r#gen: Gen,
+        draft: Draft,
+        seed: u64,
+    },
+    /// Stop drawing card frames and previews, and drop every one asked for.
+    StopPictures,
     /// The app is closing: stop everything.
     Shutdown,
 }
@@ -248,6 +266,24 @@ pub enum Event {
     },
     FolderPicked {
         path: Option<PathBuf>,
+    },
+    /// A fight card's frames, in the order asked; a frame the render would refuse is left out.
+    CardFrames {
+        r#gen: Gen,
+        seed: u64,
+        frames: Vec<Frame>,
+    },
+    /// No card frames for `seed`: it has no K.O., or the fight or its picture broke off.
+    CardFramesFailed {
+        r#gen: Gen,
+        seed: u64,
+    },
+    /// One arena's preview; `mood` is the Main Event's mood, `None` for the other arenas.
+    ArenaPreview {
+        r#gen: Gen,
+        venue: String,
+        mood: Option<String>,
+        frame: Frame,
     },
     /// Something went wrong that no other event covers, in words.
     Problem {

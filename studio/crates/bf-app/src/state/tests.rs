@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::model::shortlist::Finish;
-use crate::model::take::AudioTake;
+use crate::model::take::{AudioTake, CardPics};
 use crate::seam::sample;
 
 fn settings() -> Settings {
@@ -2075,4 +2075,200 @@ fn a_new_take_turns_highlights_off() {
     let take = take_of(&s.dispatch(Action::SelectSeed(5627)));
     s.apply(picture(take, sample::story(5627)));
     assert!(!s.vm.transport.highlights);
+}
+
+// UM4, US15: fight-card frames and arena previews.
+
+/// Searching, with the sample list on screen.
+fn listed() -> AppState {
+    let mut s = ready();
+    searching(&mut s);
+    s.apply(Event::Shortlist {
+        r#gen: s.generation(),
+        list: sample_list(),
+    });
+    s
+}
+
+/// The picture commands among `fx`.
+fn picture_asks(fx: &[Effect]) -> Vec<Command> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::Send(c @ (Command::CardFrames { .. } | Command::ArenaPreviews { .. } | Command::StopPictures)) => {
+                Some(c.clone())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn small(w: u32, h: u32) -> Frame {
+    Frame {
+        w,
+        h,
+        rgb: vec![9; (w * h * 3) as usize].into(),
+    }
+}
+
+#[test]
+fn only_cards_on_screen_are_asked_for() {
+    let mut s = listed();
+    let rows = s.vm.shortlist.rows.clone();
+    let fx = s.dispatch(Action::CardsShown(vec![rows[0].seed, rows[2].seed]));
+    let asks = picture_asks(&fx);
+    assert_eq!(asks.len(), 2, "{asks:?}");
+    for (ask, row) in asks.iter().zip([&rows[0], &rows[2]]) {
+        let Command::CardFrames {
+            r#gen,
+            draft,
+            seed,
+            times,
+        } = ask
+        else {
+            panic!("{ask:?}")
+        };
+        assert_eq!((*r#gen, *seed), (s.vm.pictures.r#gen, row.seed));
+        assert_eq!(Some(*times), crate::model::story::card_times(row));
+        assert_eq!(draft.fighters, s.vm.draft.fighters);
+    }
+    assert_eq!(s.vm.pictures.cards.len(), 2);
+    assert!(s.vm.pictures.cards.values().all(|c| *c == CardPics::Asked));
+    // A seed that is not in the list has no story to time its frames by.
+    assert!(picture_asks(&s.dispatch(Action::CardsShown(vec![77]))).is_empty());
+}
+
+#[test]
+fn a_card_is_asked_for_once() {
+    let mut s = listed();
+    let [a, b] = [0, 1].map(|i| s.vm.shortlist.rows[i].seed);
+    assert_eq!(picture_asks(&s.dispatch(Action::CardsShown(vec![a]))).len(), 1);
+    assert!(
+        picture_asks(&s.dispatch(Action::CardsShown(vec![a]))).is_empty(),
+        "asked already"
+    );
+    let frames = vec![small(120, 214); 3];
+    s.apply(Event::CardFrames {
+        r#gen: s.vm.pictures.r#gen,
+        seed: a,
+        frames: frames.clone(),
+    });
+    assert_eq!(s.vm.pictures.cards.get(&a), Some(&CardPics::Ready(frames)));
+    assert!(
+        picture_asks(&s.dispatch(Action::CardsShown(vec![a]))).is_empty(),
+        "drawn already"
+    );
+    s.dispatch(Action::CardsShown(vec![b]));
+    s.apply(Event::CardFramesFailed {
+        r#gen: s.vm.pictures.r#gen,
+        seed: b,
+    });
+    assert_eq!(s.vm.pictures.cards.get(&b), Some(&CardPics::Failed));
+    assert!(
+        picture_asks(&s.dispatch(Action::CardsShown(vec![b]))).is_empty(),
+        "failed stays failed"
+    );
+}
+
+#[test]
+fn a_new_generation_forgets_the_pictures() {
+    let mut s = listed();
+    let a = s.vm.shortlist.rows[0].seed;
+    s.dispatch(Action::CardsShown(vec![a]));
+    s.dispatch(Action::PreviewsWanted);
+    let old = s.vm.pictures.r#gen;
+    let fx = s.dispatch(Action::SetBars(s.vm.draft.bars + 2));
+    assert!(picture_asks(&fx).contains(&Command::StopPictures), "{fx:?}");
+    assert!(s.vm.pictures.r#gen > old);
+    assert!(s.vm.pictures.cards.is_empty());
+    // Late answers for the old pictures are dropped.
+    s.apply(Event::CardFrames {
+        r#gen: old,
+        seed: a,
+        frames: vec![small(120, 214); 3],
+    });
+    s.apply(Event::ArenaPreview {
+        r#gen: old,
+        venue: "original".to_string(),
+        mood: None,
+        frame: small(180, 320),
+    });
+    assert!(s.vm.pictures.cards.is_empty());
+    assert!(s.vm.pictures.arenas.is_empty());
+    // The new fight's previews are asked for again.
+    described(&mut s);
+    assert_eq!(picture_asks(&s.dispatch(Action::PreviewsWanted)).len(), 1);
+}
+
+#[test]
+fn previews_are_asked_for_once_per_generation() {
+    // Not before the fighters are described.
+    let mut s = ready();
+    assert!(picture_asks(&s.dispatch(Action::PreviewsWanted)).is_empty());
+    described(&mut s);
+    let asks = picture_asks(&s.dispatch(Action::PreviewsWanted));
+    assert!(
+        matches!(&asks[..], [Command::ArenaPreviews { r#gen, seed: 1, .. }] if *r#gen == s.vm.pictures.r#gen),
+        "no seed yet: seed 1, {asks:?}"
+    );
+    assert!(picture_asks(&s.dispatch(Action::PreviewsWanted)).is_empty(), "once");
+    s.apply(Event::ArenaPreview {
+        r#gen: s.vm.pictures.r#gen,
+        venue: "original".to_string(),
+        mood: None,
+        frame: small(180, 320),
+    });
+    assert_eq!(s.vm.pictures.arenas.len(), 1);
+
+    // With a list, the first fit; with a seed picked, that seed.
+    let mut s = listed();
+    let fit =
+        s.vm.shortlist
+            .rows
+            .iter()
+            .find(|r| r.fits)
+            .map(|r| r.seed)
+            .expect("a fit");
+    let asks = picture_asks(&s.dispatch(Action::PreviewsWanted));
+    assert!(
+        matches!(&asks[..], [Command::ArenaPreviews { seed, .. }] if *seed == fit),
+        "{asks:?}"
+    );
+    let mut s = listed();
+    let picked = s.vm.shortlist.rows[3].seed;
+    s.dispatch(Action::SelectSeed(picked));
+    let asks = picture_asks(&s.dispatch(Action::PreviewsWanted));
+    assert!(
+        matches!(&asks[..], [Command::ArenaPreviews { seed, .. }] if *seed == picked),
+        "{asks:?}"
+    );
+}
+
+#[test]
+fn a_new_arena_redraws_the_cards_and_keeps_the_previews() {
+    let mut s = listed();
+    let a = s.vm.shortlist.rows[0].seed;
+    s.dispatch(Action::CardsShown(vec![a]));
+    s.dispatch(Action::PreviewsWanted);
+    let old = s.vm.pictures.r#gen;
+    s.apply(Event::ArenaPreview {
+        r#gen: old,
+        venue: "original".to_string(),
+        mood: None,
+        frame: small(180, 320),
+    });
+    let fx = s.dispatch(Action::SetVenue("ice_rink".to_string()));
+    assert!(picture_asks(&fx).contains(&Command::StopPictures), "{fx:?}");
+    assert!(s.vm.pictures.r#gen > old);
+    assert!(s.vm.pictures.cards.is_empty());
+    assert_eq!(s.vm.pictures.arenas.len(), 1, "the previews stay");
+    // The cards are drawn again in the new arena, and the previews still to come are asked for again.
+    let asks = picture_asks(&s.dispatch(Action::CardsShown(vec![a])));
+    assert!(
+        matches!(&asks[..], [Command::CardFrames { draft, .. }] if draft.venue == "ice_rink"),
+        "{asks:?}"
+    );
+    assert_eq!(picture_asks(&s.dispatch(Action::PreviewsWanted)).len(), 1);
+    // A mood that changes nothing asks for nothing.
+    let mood = s.vm.draft.venue_mood.clone();
+    assert!(picture_asks(&s.dispatch(Action::SetVenueMood(mood))).is_empty());
 }

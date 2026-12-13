@@ -9,6 +9,7 @@
 pub mod events;
 pub mod fight;
 pub mod history;
+pub mod pictures;
 pub mod queue_run;
 pub mod seeds;
 pub mod upkeep;
@@ -24,7 +25,7 @@ use crate::model::queue::Queue;
 use crate::model::roster::{BASS_ROLE, PairMusic, Roster, RosterEntry, ThemeEntry, bass_can_move, parts_with_bass};
 use crate::model::shortlist::{FilterSpec, SearchState, Shortlist};
 use crate::model::story::StoryView;
-use crate::model::take::{Frame, MusicView, PlayerCmd, SoundState, TransportAction, TransportView};
+use crate::model::take::{Frame, MusicView, PictureCache, PlayerCmd, SoundState, TransportAction, TransportView};
 use crate::model::{EncodeChoice, Gen, JobId, Notice, Platform, SearchStop, Settings, Step, TakeId, View};
 use crate::seam::upkeep::{SampleUpkeep, Upkeep};
 use crate::seam::{Command, Event};
@@ -84,6 +85,8 @@ pub struct ViewModel {
     /// The pair's ribbon scale (US6): fixed from the first shortlist that holds 20 fits, kept for the pair, back to
     /// the default when the fighters change.
     pub ribbon: RibbonScale,
+    /// The fight cards' frames and the arena previews (UM4, US15).
+    pub pictures: PictureCache,
     pub take: TakeView,
     /// The fights whose takes failed a check with this fight and this music, each with the first check it failed,
     /// in the order found. Forgotten when the fight or its music changes.
@@ -456,6 +459,10 @@ pub enum Action {
     Transport(TransportAction),
     /// Highlights (UM5): plays only the take's highlight moments, or the whole video again.
     ToggleHighlights,
+    /// The seeds whose fight cards are on screen, pushed by the cards panel each frame (UM4).
+    CardsShown(Vec<u64>),
+    /// The Show section is open: the arena previews are wanted (US15).
+    PreviewsWanted,
     RefreshLibrary,
     SelectVideo(PathBuf),
     Reopen(PathBuf),
@@ -590,6 +597,8 @@ pub struct AppState {
     held: bool,
     /// The pair's ribbon scale is fixed (`ViewModel.ribbon`); a change of fighters frees it.
     ribbon_fixed: bool,
+    /// The arena previews were asked for in the pictures' generation (`pictures.rs`).
+    previews_asked: bool,
     /// The generation the current fighters were described for (`DescribeFight`): a description for it or any
     /// later generation is of these fighters.
     described: Gen,
@@ -625,6 +634,7 @@ impl AppState {
             filters: FilterSpec::default(),
             shortlist: idle_shortlist(settings.workers),
             ribbon: RibbonScale::DEFAULT,
+            pictures: PictureCache::default(),
             take: TakeView::default(),
             transport: TransportView {
                 enabled: false,
@@ -695,6 +705,7 @@ impl AppState {
             fighters_known: false,
             held: false,
             ribbon_fixed: false,
+            previews_asked: false,
             described: 0,
             run: queue_run::QueueRun::default(),
             failed_frame: None,
@@ -721,12 +732,14 @@ impl AppState {
                 if bf_core::fightfile::VENUES.contains(&word.as_str()) && word != self.vm.draft.venue {
                     self.vm.draft.venue = word;
                     self.retake |= self.wanted.is_some();
+                    self.new_look(&mut fx);
                 }
             }
             Action::SetVenueMood(word) => {
                 if bf_core::fightfile::VENUE_MOODS.contains(&word.as_str()) && word != self.vm.draft.venue_mood {
                     self.vm.draft.venue_mood = word;
                     self.retake |= self.wanted.is_some();
+                    self.new_look(&mut fx);
                 }
             }
             Action::SetBars(bars) => self.set_bars(bars),
@@ -790,6 +803,8 @@ impl AppState {
                 self.retake_if_stale(&mut fx);
                 fx.push(Effect::Player(PlayerCmd::Transport(a)));
             }
+            Action::CardsShown(seeds) => self.cards_shown(&seeds, &mut fx),
+            Action::PreviewsWanted => self.previews_wanted(&mut fx),
             Action::ToggleHighlights => {
                 self.retake_if_stale(&mut fx);
                 let moments = if self.vm.transport.highlights {

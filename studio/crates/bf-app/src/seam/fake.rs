@@ -375,7 +375,32 @@ impl Engine {
                 state: FolderState::Ok { taken: false },
             }),
             Command::PickFolder { .. } => self.side.emit(Event::FolderPicked { path: None }),
-            Command::PreviewBusy(_) | Command::RevealFolder { .. } | Command::Shutdown => {}
+            Command::CardFrames {
+                r#gen,
+                draft,
+                seed,
+                times,
+            } => {
+                let take = sample::frames(self.colors(&draft.fighters));
+                let (w, h) = crate::engine::frames::CARD;
+                let frames = times.map(|t| take.draw(frame_at(t)).shrink(w, h)).to_vec();
+                self.side.emit(Event::CardFrames { r#gen, seed, frames });
+            }
+            Command::ArenaPreviews { r#gen, draft, .. } => {
+                let (w, h) = crate::engine::frames::PREVIEW;
+                let frame = sample::frames(self.colors(&draft.fighters))
+                    .draw(frame_at(crate::engine::frames::PREVIEW_AT))
+                    .shrink(w, h);
+                for (venue, mood) in crate::engine::frames::arenas(&draft.venue_mood) {
+                    self.side.emit(Event::ArenaPreview {
+                        r#gen,
+                        venue: venue.to_string(),
+                        mood,
+                        frame: frame.clone(),
+                    });
+                }
+            }
+            Command::StopPictures | Command::PreviewBusy(_) | Command::RevealFolder { .. } | Command::Shutdown => {}
         }
     }
 
@@ -739,6 +764,16 @@ fn job_items(id: JobId, fight_toml: &str, out_root: &Path) -> Vec<(Duration, Eve
         }),
     ));
     items
+}
+
+/// The frame shown at `t` seconds of the video.
+fn frame_at(t: f32) -> u32 {
+    let at = (t * crate::model::FPS as f32).round();
+    if at.is_finite() && at > 0.0 {
+        (at as u32).min(crate::model::NF - 1)
+    } else {
+        0
+    }
 }
 
 #[cfg(test)]

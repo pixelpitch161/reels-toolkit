@@ -1,6 +1,7 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use super::TakeId;
+use super::{Gen, TakeId};
 
 /// One picture of the video, `w` x `h` pixels of RGB: 360 x 640 unless said.
 #[derive(Clone, Debug, PartialEq)]
@@ -8,6 +9,59 @@ pub struct Frame {
     pub w: u32,
     pub h: u32,
     pub rgb: Arc<[u8]>,
+}
+
+impl Frame {
+    /// The frame scaled to `w` x `h`: each pixel the mean of the pixels it covers, rounded to the nearest (360 x 640
+    /// to 120 x 214 takes blocks of 3 x 3 or 3 x 2). A frame whose bytes do not match its size gives a black frame.
+    pub fn shrink(&self, w: u32, h: u32) -> Frame {
+        let (sw, sh, tw, th) = (self.w as usize, self.h as usize, w as usize, h as usize);
+        let mut rgb = vec![0u8; tw * th * 3];
+        if sw > 0 && sh > 0 && self.rgb.len() == sw * sh * 3 {
+            let span = |i: usize, to: usize, from: usize| {
+                let a = i * from / to;
+                (a, ((i + 1) * from / to).clamp(a + 1, from))
+            };
+            for y in 0..th {
+                let (y0, y1) = span(y, th, sh);
+                for x in 0..tw {
+                    let (x0, x1) = span(x, tw, sw);
+                    let mut sum = [0u32; 3];
+                    for row in y0..y1 {
+                        for px in self.rgb[(row * sw + x0) * 3..(row * sw + x1) * 3].as_chunks::<3>().0 {
+                            for (total, &v) in sum.iter_mut().zip(px) {
+                                *total += u32::from(v);
+                            }
+                        }
+                    }
+                    let n = ((y1 - y0) * (x1 - x0)) as u32;
+                    for (out, total) in rgb[(y * tw + x) * 3..][..3].iter_mut().zip(sum) {
+                        *out = ((total + n / 2) / n) as u8;
+                    }
+                }
+            }
+        }
+        Frame { w, h, rgb: rgb.into() }
+    }
+}
+
+/// A fight card's three frames (UM4), as far as they have come.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CardPics {
+    Asked,
+    Ready(Vec<Frame>),
+    /// No K.O., or the fight broke off: the card shows its words alone.
+    Failed,
+}
+
+/// The fight cards' frames and the arena previews (US15) drawn for the fight on screen. `gen` is the pictures'
+/// own generation: a new fight, arena or mood starts a new one, and an answer for an older one is late.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PictureCache {
+    pub r#gen: Gen,
+    pub cards: BTreeMap<u64, CardPics>,
+    /// Each arena's preview by (arena, the Main Event's mood).
+    pub arenas: BTreeMap<(String, Option<String>), Frame>,
 }
 
 /// Draws the frames of one take on demand, on whichever thread asks (the preview draws ahead on several).
@@ -134,4 +188,40 @@ pub enum PlayerCmd {
         audio: AudioTake,
     },
     Transport(TransportAction),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(w: u32, h: u32, rgb: &[u8]) -> Frame {
+        Frame {
+            w,
+            h,
+            rgb: rgb.to_vec().into(),
+        }
+    }
+
+    #[test]
+    fn shrinking_takes_the_mean_of_each_block() {
+        // 4 x 2 to 2 x 1: each pixel the rounded mean of a 2 x 2 block.
+        let f = frame(
+            4,
+            2,
+            &[
+                0, 0, 0, 10, 10, 10, 100, 0, 0, 200, 0, 0, 1, 1, 1, 2, 2, 2, 0, 50, 0, 0, 51, 0,
+            ],
+        );
+        let s = f.shrink(2, 1);
+        assert_eq!((s.w, s.h), (2, 1));
+        assert_eq!(&s.rgb[..], &[3, 3, 3, 75, 25, 0]);
+        // 360 x 640 to 120 x 214: blocks of 3 x 3 or 3 x 2 pixels, every pixel covered.
+        let big = frame(360, 640, &vec![200; 360 * 640 * 3]);
+        let card = big.shrink(120, 214);
+        assert_eq!((card.w, card.h, card.rgb.len()), (120, 214, 120 * 214 * 3));
+        assert!(card.rgb.iter().all(|&v| v == 200));
+        // A frame whose bytes do not match its size gives a black one, never a panic.
+        let odd = frame(4, 4, &[1, 2, 3]).shrink(2, 2);
+        assert_eq!(&odd.rgb[..], &[0; 12]);
+    }
 }
