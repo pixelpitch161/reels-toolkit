@@ -11,6 +11,7 @@ pub mod fight;
 pub mod history;
 pub mod pictures;
 pub mod queue_run;
+pub mod requests;
 pub mod seeds;
 pub mod upkeep;
 
@@ -116,6 +117,8 @@ pub struct ViewModel {
     pub app_line: String,
     /// Settings' "Remove" row: the button, the question, or the removal on its way.
     pub removal: upkeep::RemovalView,
+    /// The fight request list (UF1).
+    pub requests: requests::RequestsView,
 }
 
 /// What to do when every fight tried fails the same check ([`ViewModel::theme_way_out`]).
@@ -463,6 +466,12 @@ pub enum Action {
     CardsShown(Vec<u64>),
     /// The Show section is open: the arena previews are wanted (US15).
     PreviewsWanted,
+    /// The Requests drawer's "Refresh": fetch the request list now (UF1).
+    RefreshRequests,
+    /// Start the request list's row (an index into `RequestsView::rows`) as a new draft (UF1).
+    StartRequest(usize),
+    /// Start the first open request whose pair is in the app (UF1).
+    NextRequest,
     RefreshLibrary,
     SelectVideo(PathBuf),
     Reopen(PathBuf),
@@ -526,6 +535,8 @@ pub enum Effect {
     SaveSettings(Settings),
     SaveQueue(Queue),
     SaveHistory(History),
+    /// The request list's text, as fetched (`store::requests`).
+    SaveRequests(String),
 }
 
 /// What feeds the fight (§4): an answer belongs to the current fight only while this stays the same.
@@ -609,6 +620,12 @@ pub struct AppState {
     /// What updates and removal go through: a sample that is always what `vm.update` was when the state was made,
     /// until `set_upkeep` gives the real one (`seam::upkeep`).
     upkeep: Box<dyn Upkeep>,
+    /// Fetching the request list (`requests.rs`).
+    requests: requests::Fetching,
+    /// Where the request list's times come from.
+    clock: requests::Clock,
+    /// Effects a poll gave outside `dispatch` and `apply` (`take_later`).
+    later: Vec<Effect>,
 }
 
 impl AppState {
@@ -661,6 +678,7 @@ impl AppState {
             app_line: crate::version::line(),
             removal: upkeep::RemovalView::Closed,
             failed_fits: Vec::new(),
+            requests: requests::RequestsView::default(),
         };
         let mut state = AppState::bare(vm);
         state.after_restart();
@@ -709,6 +727,9 @@ impl AppState {
             described: 0,
             run: queue_run::QueueRun::default(),
             failed_frame: None,
+            requests: requests::Fetching::default(),
+            clock: requests::Clock::system(),
+            later: Vec::new(),
         }
     }
 
@@ -805,6 +826,10 @@ impl AppState {
             }
             Action::CardsShown(seeds) => self.cards_shown(&seeds, &mut fx),
             Action::PreviewsWanted => self.previews_wanted(&mut fx),
+            // The request list (`requests.rs`).
+            Action::RefreshRequests => self.refresh_requests(),
+            Action::StartRequest(i) => self.start_request(i, &mut fx),
+            Action::NextRequest => self.next_request(&mut fx),
             Action::ToggleHighlights => {
                 self.retake_if_stale(&mut fx);
                 let moments = if self.vm.transport.highlights {
@@ -857,6 +882,7 @@ impl AppState {
         self.settle(&mut fx);
         self.after_queue_run(Some(generation), &mut fx);
         self.poll_upkeep();
+        fx.append(&mut self.later);
         self.vm.status = self.status();
         fx
     }
@@ -868,6 +894,7 @@ impl AppState {
         self.settle(&mut fx);
         self.after_queue_run(None, &mut fx);
         self.poll_upkeep();
+        fx.append(&mut self.later);
         self.vm.status = self.status();
         fx
     }

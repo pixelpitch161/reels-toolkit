@@ -183,6 +183,8 @@ impl AppState {
             base: None,
         };
         self.vm.roster = Some(roster);
+        // A request list that came before the roster is read now.
+        self.read_requests();
         self.vm.draft.bass = self.first_bass();
         // The starting pair starts as any new match-up of it does (the kit pair's handicap, its theme's loop).
         self.start_pair();

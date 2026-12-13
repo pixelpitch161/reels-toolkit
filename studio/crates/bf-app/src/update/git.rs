@@ -56,6 +56,19 @@ const CLONE_LIMIT: Duration = Duration::from_secs(30 * 60);
 const GIT_LIMIT: Duration = Duration::from_secs(5 * 60);
 /// The longest a build may take (a first build that also installs a new Rust toolchain is the slow case).
 const BUILD_LIMIT: Duration = Duration::from_secs(3 * 60 * 60);
+/// The longest a fetch of the request list may take.
+const REQUESTS_LIMIT: Duration = Duration::from_secs(2 * 60);
+
+/// The branch the spreadsheet update pushes the request list to (UF1), and the ref the app's copy keeps it in. The
+/// branch is replaced at each update, so it is fetched with `+`; nothing is ever built from it.
+const REQUEST_BRANCH: &str = "refs/heads/ballfight-requests";
+const REQUEST_REF: &str = "refs/ballfight/requests";
+/// When GitHub has no request branch yet.
+pub const NO_REQUEST_BRANCH: &str =
+    "The request list is not on GitHub yet. It appears after the next spreadsheet update.";
+/// When the request branch holds no list.
+pub const NO_REQUEST_FILE: &str =
+    "The request branch on GitHub has no requests.json in it, so the request list could not be read.";
 
 /// The git setting that marks the app's own copy of the source.
 const MARK: &str = "ballfightstudio.updatecopy";
@@ -340,6 +353,36 @@ impl Source for GitSource {
         )
         .map_err(|e| format!("Git could not fetch the releases. {}", sentence(&e)))?;
         Ok(newer(current, &self.tags()?))
+    }
+
+    /// The request list (UF1): the request branch fetched into the copy's own ref (no branch of the copy's is made
+    /// and nothing is checked out), then its `requests.json` as it is in git.
+    fn fetch_requests(&self, cancel: &AtomicBool) -> Result<String, String> {
+        let _lock = self.lock()?;
+        self.own_copy()?;
+        let o = OsStr::new;
+        let refspec = format!("+{REQUEST_BRANCH}:{REQUEST_REF}");
+        let fetched = self.git(
+            &[o("fetch"), o("--no-tags"), o("--quiet"), o("origin"), o(&refspec)],
+            REQUESTS_LIMIT,
+            cancel,
+        );
+        if let Err(e) = fetched {
+            // No branch on GitHub yet, or no way to reach it: the branch list tells them apart.
+            let never = AtomicBool::new(false);
+            let heads = self.git(
+                &[o("ls-remote"), o("--heads"), o("origin"), o(REQUEST_BRANCH)],
+                REQUESTS_LIMIT,
+                &never,
+            );
+            return Err(match heads {
+                Ok(listed) if listed.is_empty() => NO_REQUEST_BRANCH.to_string(),
+                _ => format!("Git could not fetch the request list. {}", sentence(&e)),
+            });
+        }
+        let blob = format!("{REQUEST_REF}:requests.json");
+        self.git(&[o("cat-file"), o("blob"), o(&blob)], GIT_LIMIT, cancel)
+            .map_err(|_| NO_REQUEST_FILE.to_string())
     }
 
     fn build(&self, r: &Release, progress: &dyn Fn(String), cancel: &AtomicBool) -> Result<Built, String> {
@@ -1027,6 +1070,98 @@ mod tests {
         odd.tag_prefix = "v".into();
         let s = GitSource::for_tests(odd, g, cargo);
         assert!(s.newest(&v).unwrap_err().contains("release tags"));
+    }
+
+    /// `repo` gains the request branch (a branch of its own, with no history of main's) holding `requests.json`
+    /// as `text`, and is left on main again.
+    fn request_branch(g: &Path, repo: &Path, text: &str) {
+        let have = git_in(g, repo, &["branch", "--list", "ballfight-requests"]);
+        if have.is_empty() {
+            git_in(g, repo, &["switch", "--quiet", "--orphan", "ballfight-requests"]);
+        } else {
+            git_in(g, repo, &["switch", "--quiet", "ballfight-requests"]);
+        }
+        std::fs::write(repo.join("requests.json"), text).unwrap();
+        commit_all(g, repo, "the request list");
+        git_in(g, repo, &["switch", "--quiet", "main"]);
+    }
+
+    #[test]
+    fn requests_come_from_their_branch() {
+        let Some((g, cargo)) = tools() else { return };
+        let dir = TempDir::new("git-requests");
+        let repo = dir.path().join("upstream");
+        upstream(&g, &cargo, &repo, &[("0.6.1", Kind::default(), false)]);
+        let first = "{\"format\":1,\"requests\":[]}";
+        request_branch(&g, &repo, first);
+        let config = config_for(dir.path(), &repo);
+        source_copy(&g, &repo, &config.source);
+        let s = GitSource::for_tests(config.clone(), g.clone(), cargo);
+        let never = AtomicBool::new(false);
+        assert_eq!(s.fetch_requests(&never).as_deref(), Ok(first));
+        // The next fetch gets the newer list, and the copy's own branches and files are as they were.
+        let newer = "{\"format\":1,\"requests\":[{\"fight\":\"Flute vs Tuba\"}]}";
+        request_branch(&g, &repo, newer);
+        assert_eq!(s.fetch_requests(&never).as_deref(), Ok(newer));
+        assert_eq!(
+            git_in(&g, &config.source, &["branch", "--list"]),
+            "* main",
+            "no branch of the copy's own was made"
+        );
+        assert!(!config.source.join("requests.json").exists(), "nothing was checked out");
+    }
+
+    #[test]
+    fn a_missing_branch_says_so() {
+        let Some((g, cargo)) = tools() else { return };
+        let dir = TempDir::new("git-no-requests");
+        let repo = dir.path().join("upstream");
+        upstream(&g, &cargo, &repo, &[("0.6.1", Kind::default(), false)]);
+        let config = config_for(dir.path(), &repo);
+        source_copy(&g, &repo, &config.source);
+        let s = GitSource::for_tests(config, g.clone(), cargo);
+        let never = AtomicBool::new(false);
+        assert_eq!(s.fetch_requests(&never), Err(NO_REQUEST_BRANCH.to_string()));
+        // A branch with no list in it says that.
+        git_in(&g, &repo, &["switch", "--quiet", "--orphan", "ballfight-requests"]);
+        std::fs::write(repo.join("notes.txt"), "no list here").unwrap();
+        commit_all(&g, &repo, "no list");
+        git_in(&g, &repo, &["switch", "--quiet", "main"]);
+        assert_eq!(s.fetch_requests(&never), Err(NO_REQUEST_FILE.to_string()));
+    }
+
+    #[test]
+    fn a_working_clone_is_refused_for_requests_too() {
+        let Some((g, cargo)) = tools() else { return };
+        let dir = TempDir::new("git-requests-working");
+        let repo = dir.path().join("upstream");
+        upstream(&g, &cargo, &repo, &[("0.6.1", Kind::default(), false)]);
+        request_branch(&g, &repo, "{\"requests\":[]}");
+        let config = config_for(dir.path(), &repo);
+        std::fs::create_dir_all(config.source.parent().unwrap()).unwrap();
+        git_in(
+            &g,
+            config.source.parent().unwrap(),
+            &[
+                "clone",
+                "--quiet",
+                "--",
+                &repo.to_string_lossy(),
+                &config.source.to_string_lossy(),
+            ],
+        );
+        let mine = config.source.join("studio").join("my work.txt");
+        std::fs::write(&mine, b"unsaved work").unwrap();
+        let s = GitSource::for_tests(config.clone(), g.clone(), cargo);
+        let never = AtomicBool::new(false);
+        let err = s.fetch_requests(&never).unwrap_err();
+        assert!(err.contains("someone may be working on"), "{err}");
+        assert_eq!(std::fs::read(&mine).unwrap(), b"unsaved work");
+        assert_eq!(
+            git_in(&g, &config.source, &["for-each-ref", "refs/ballfight"]),
+            "",
+            "nothing was fetched into it"
+        );
     }
 
     #[test]

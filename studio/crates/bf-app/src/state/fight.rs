@@ -6,6 +6,7 @@ use super::{AppState, BalanceView, Effect, FightKey, MusicKey, TakeView, TuningA
 use crate::model::Platform;
 use crate::model::balance::BalanceStats;
 use crate::model::draft::{Draft, FighterTuning};
+use crate::model::roster::Roster;
 use crate::model::shortlist::SearchState;
 use crate::model::take::PlayerCmd;
 use crate::seam::Command;
@@ -269,75 +270,14 @@ impl AppState {
         self.start_pair();
     }
 
-    /// The draft's two fighters begin a new match-up from their starter (`Roster::start_of`, the engine's own
-    /// rule): the kit pair's handicap (ruling M3-R6), the fighter whose part is the bass on bass, and, while the
-    /// draft is in the starter's theme, the starter's chord loop. When the draft's theme cannot be played by the
-    /// two (ruling M3-R2), the draft moves to the starter's theme, and a notice says so. A pair the roster knows no
-    /// start for keeps the even handicap and the first fighter that can play bass, and moves to the first theme it
-    /// can play if it must.
+    /// The draft's two fighters begin a new match-up from their starter: `pair_start`'s rules, with its notice. What
+    /// was said about the other pair's music is not this pair's.
     pub(super) fn start_pair(&mut self) {
         let Some(roster) = self.vm.roster.as_ref() else {
             return;
         };
-        let fighters = self.vm.draft.fighters.clone();
-        let start = roster.start_of(&fighters);
-        // What was said about the other pair's music is not this pair's.
         self.vm.pair_music = None;
-        let offered: Vec<String> = roster.themes_for(&fighters).iter().map(|t| t.name.clone()).collect();
-        let old = self.vm.draft.theme.clone();
-        let mut notice = None;
-        if !offered.contains(&old) {
-            let new = start
-                .as_ref()
-                .map(|s| s.theme.clone())
-                .filter(|t| offered.contains(t))
-                .or_else(|| offered.first().cloned());
-            if let Some(new) = new {
-                let display = |name: &str| {
-                    roster
-                        .themes
-                        .iter()
-                        .find(|t| t.name == name)
-                        .map_or_else(|| name.to_string(), |t| t.display.clone())
-                };
-                let refused: Vec<String> = roster
-                    .themes
-                    .iter()
-                    .find(|t| t.name == old)
-                    .map(|t| {
-                        fighters
-                            .iter()
-                            .filter(|f| t.refuses.contains(f))
-                            .map(|f| crate::wording::display_name(f))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                let who = if refused.is_empty() {
-                    crate::wording::versus(&fighters)
-                } else {
-                    refused.join(" and ")
-                };
-                notice = Some(format!(
-                    "{who} cannot play in {}, so the theme is now {}.",
-                    display(&old),
-                    display(&new)
-                ));
-                self.set_theme(&new);
-            }
-        }
-        if let Some(start) = start {
-            let d = &mut self.vm.draft;
-            d.handicap = start.handicap;
-            if let Some(side) = start.roles.iter().position(|r| r == crate::model::roster::BASS_ROLE) {
-                d.bass = Some(side);
-            } else {
-                d.bass = None;
-            }
-            if d.theme == start.theme {
-                d.chord_loop = start.chord_loop;
-            }
-        }
-        if let Some(text) = notice {
+        if let Some(text) = pair_start(roster, &mut self.vm.draft) {
             self.vm.notices.push(crate::model::Notice { text });
         }
     }
@@ -618,4 +558,84 @@ fn with_first_line(text: &str, line: &str) -> String {
         Some(i) => format!("{line}{}", &text[i..]),
         None => line.to_string(),
     }
+}
+
+/// The fighter (0 or 1) that plays bass in a new match-up of `d`'s two: the first whose card says it can.
+pub(crate) fn first_bass_of(roster: &Roster, d: &Draft) -> Option<usize> {
+    (0..2).find(|&side| {
+        roster
+            .fighters
+            .iter()
+            .find(|f| f.name == d.fighters[side])
+            .and_then(|f| f.card.as_ref())
+            .is_some_and(|card| card.can_play_bass)
+    })
+}
+
+/// `d`'s two fighters begin a new match-up from their starter (`Roster::start_of`, the engine's own rule): the kit
+/// pair's handicap (ruling M3-R6), the fighter whose part is the bass on bass, and, while the draft is in the
+/// starter's theme, the starter's chord loop. When the draft's theme cannot be played by the two (ruling M3-R2), the
+/// draft moves to the starter's theme, and the notice that says so is given back. A pair the roster knows no start
+/// for keeps the even handicap and the first fighter that can play bass, and moves to the first theme it can play
+/// if it must.
+pub(crate) fn pair_start(roster: &Roster, d: &mut Draft) -> Option<String> {
+    let fighters = d.fighters.clone();
+    let start = roster.start_of(&fighters);
+    let offered: Vec<String> = roster.themes_for(&fighters).iter().map(|t| t.name.clone()).collect();
+    let old = d.theme.clone();
+    let mut notice = None;
+    if !offered.contains(&old) {
+        let new = start
+            .as_ref()
+            .map(|s| s.theme.clone())
+            .filter(|t| offered.contains(t))
+            .or_else(|| offered.first().cloned());
+        if let Some(theme) = new.and_then(|new| roster.themes.iter().find(|t| t.name == new)) {
+            let display = |name: &str| {
+                roster
+                    .themes
+                    .iter()
+                    .find(|t| t.name == name)
+                    .map_or_else(|| name.to_string(), |t| t.display.clone())
+            };
+            let refused: Vec<String> = roster
+                .themes
+                .iter()
+                .find(|t| t.name == old)
+                .map(|t| {
+                    fighters
+                        .iter()
+                        .filter(|f| t.refuses.contains(f))
+                        .map(|f| crate::wording::display_name(f))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let who = if refused.is_empty() {
+                crate::wording::versus(&fighters)
+            } else {
+                refused.join(" and ")
+            };
+            notice = Some(format!(
+                "{who} cannot play in {}, so the theme is now {}.",
+                display(&old),
+                theme.display
+            ));
+            // As `set_theme` with no fight file's music: the theme's tempo range, and its first loop.
+            d.theme = theme.name.clone();
+            d.bars = d.bars.max(theme.bars.0).min(theme.bars.1);
+            d.chord_loop = 0;
+        }
+    }
+    if let Some(start) = start {
+        d.handicap = start.handicap;
+        if let Some(side) = start.roles.iter().position(|r| r == crate::model::roster::BASS_ROLE) {
+            d.bass = Some(side);
+        } else {
+            d.bass = None;
+        }
+        if d.theme == start.theme {
+            d.chord_loop = start.chord_loop;
+        }
+    }
+    notice
 }

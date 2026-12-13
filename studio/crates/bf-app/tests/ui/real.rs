@@ -218,6 +218,7 @@ fn real_app<'a>(temp: &Temp, workers: usize) -> (Harness<'a, BfApp>, Relay) {
             cc,
             Boot {
                 history: bf_app::model::history::History::default(),
+                requests: None,
                 engine,
                 writer: Some(Writer::start(paths)),
                 audio: Box::new(NoAudio::new("No sound device in tests.")),

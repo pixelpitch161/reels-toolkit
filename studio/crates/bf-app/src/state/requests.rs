@@ -1,0 +1,271 @@
+//! The fight request list as the state keeps it (UF1).
+//!
+//! - It is fetched through the upkeep (`seam::upkeep`, from the request branch on GitHub) at start, every
+//!   [`REFRESH_EVERY`] seconds and on "Refresh", one fetch at a time; `poll_requests` runs from `poll_upkeep`, after
+//!   every action and event and once a frame.
+//! - A good answer replaces the rows and, when it differs from the list shown, is saved (`Effect::SaveRequests`). A
+//!   failure, or text that is not the list, keeps the rows and sets `problem`, with a notice only when its words
+//!   differ from the last failure's.
+//! - The rows are read against the roster, so a list that comes before the roster is shown once it arrives.
+//! - `StartRequest` opens a new draft for a request: the one picking its pair makes (`request_draft`), with the
+//!   request's handles, comment, pick and count. `NextRequest` starts the first open one whose pair is in the app.
+//!   Whether a request is open, made or done follows the history (`model::requests::state_of`).
+
+use std::fmt;
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use super::fight::{first_bass_of, pair_start};
+use super::{AppState, Effect};
+use crate::model::Notice;
+use crate::model::draft::{Draft, Request};
+use crate::model::requests::{Pair, RequestRow, RequestState, check_list, parse_requests, state_of};
+
+/// How often the list is fetched again, in seconds.
+pub const REFRESH_EVERY: u64 = 1_800;
+
+/// Which requests the Requests drawer lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum RequestFilter {
+    /// Requests not posted yet whose two fighters are in the app.
+    #[default]
+    CanMake,
+    /// Requests for a fighter the app does not have yet.
+    NotInApp,
+    /// Requests that are not one-on-one fights.
+    OtherIdeas,
+    /// Requests whose video was posted.
+    Done,
+}
+
+/// The request list as the desk shows it.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct RequestsView {
+    /// The rows, in the list's own order (most asked first).
+    pub rows: Vec<RequestRow>,
+    /// When the list shown was fetched (for the copy saved by an earlier start: when it was saved), in seconds since
+    /// 1970 UTC.
+    pub fetched: Option<u64>,
+    /// Why the last fetch failed, in words; `None` once one succeeds.
+    pub problem: Option<String>,
+    /// How many rows of the list could not be read.
+    pub skipped: usize,
+    pub filter: RequestFilter,
+    pub search: String,
+    /// The row open in the drawer.
+    pub selected: Option<usize>,
+}
+
+/// The time in seconds since 1970 UTC: the PC's, or a test's.
+#[derive(Clone)]
+pub struct Clock(Arc<dyn Fn() -> u64 + Send + Sync>);
+
+impl Clock {
+    pub fn new(now: impl Fn() -> u64 + Send + Sync + 'static) -> Clock {
+        Clock(Arc::new(now))
+    }
+
+    /// The PC's clock.
+    pub fn system() -> Clock {
+        Clock::new(|| SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()))
+    }
+
+    pub fn now(&self) -> u64 {
+        (self.0)()
+    }
+}
+
+impl fmt::Debug for Clock {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Clock")
+    }
+}
+
+/// What the state remembers about fetching the list.
+#[derive(Debug, Default)]
+pub(super) struct Fetching {
+    /// The list's text as last taken, read again when the roster arrives.
+    text: Option<String>,
+    /// When the last fetch was asked for; `None`: never, so the next poll asks.
+    asked: Option<u64>,
+    /// A fetch was asked for and has not been answered.
+    waiting: bool,
+    /// "Refresh" was asked for.
+    refresh: bool,
+    /// The newest of the upkeep's answers taken.
+    seen: u64,
+    /// The words of the last failure a notice was given for.
+    said: Option<String>,
+}
+
+impl Fetching {
+    /// A new upkeep starts afresh: its first poll fetches, and its answers are numbered from 1 again.
+    pub(super) fn new_upkeep(&mut self) {
+        self.asked = None;
+        self.waiting = false;
+        self.seen = 0;
+    }
+}
+
+impl AppState {
+    /// Sets the clock the request list's times come from (tests; the PC's otherwise).
+    pub fn set_clock(&mut self, clock: Clock) {
+        self.clock = clock;
+    }
+
+    /// The effects a poll gave outside `dispatch` and `apply` (a list to save), for the caller to carry out; the
+    /// next `dispatch` or `apply` gives them too.
+    pub fn take_later(&mut self) -> Vec<Effect> {
+        std::mem::take(&mut self.later)
+    }
+
+    /// The copy an earlier start saved (`store::requests::load_requests`), shown until a fetch answers: not when one
+    /// already has, nor when it is not the list.
+    pub fn show_saved_requests(&mut self, text: String, saved: u64) {
+        if self.vm.requests.fetched.is_some() || check_list(&text).is_err() {
+            return;
+        }
+        self.requests.text = Some(text);
+        self.vm.requests.fetched = Some(saved);
+        self.read_requests();
+    }
+
+    /// Asks for the list when a fetch is due (at start, `REFRESH_EVERY` after the last, or after "Refresh") and no
+    /// other is waiting, then takes the upkeep's answer if there is a new one. `now` is in seconds since 1970 UTC; a
+    /// clock that went back fetches at once.
+    pub fn poll_requests(&mut self, now: u64) {
+        let r = &self.requests;
+        let due = r.refresh || r.asked.is_none_or(|at| now < at || now - at >= REFRESH_EVERY);
+        if due && !r.waiting && !super::upkeep::closing(&self.vm) {
+            self.requests.asked = Some(now);
+            self.requests.refresh = false;
+            self.requests.waiting = true;
+            self.upkeep.fetch_requests();
+        }
+        let Some((n, answer)) = self.upkeep.requests(self.requests.seen) else {
+            return;
+        };
+        self.requests.seen = n;
+        self.requests.waiting = false;
+        match answer.and_then(|text| check_list(&text).map(|()| text)) {
+            Ok(text) => {
+                if self.requests.text.as_deref() != Some(text.as_str()) {
+                    self.later.push(Effect::SaveRequests(text.clone()));
+                    self.requests.text = Some(text);
+                    self.read_requests();
+                }
+                self.vm.requests.fetched = Some(now);
+                self.vm.requests.problem = None;
+                self.requests.said = None;
+            }
+            Err(why) => {
+                if self.requests.said.as_deref() != Some(why.as_str()) {
+                    self.vm.notices.push(Notice { text: why.clone() });
+                    self.requests.said = Some(why.clone());
+                }
+                self.vm.requests.problem = Some(why);
+            }
+        }
+    }
+
+    /// The rows of the list's text, read against the roster (none until it arrives); the open row stays open when
+    /// the new list still has it.
+    pub(super) fn read_requests(&mut self) {
+        let (Some(text), Some(roster)) = (self.requests.text.as_deref(), self.vm.roster.as_ref()) else {
+            return;
+        };
+        let Ok((rows, skipped)) = parse_requests(text, roster) else {
+            return;
+        };
+        let view = &mut self.vm.requests;
+        let open = view.selected.and_then(|i| view.rows.get(i)).map(|r| r.fight.clone());
+        view.selected = open.and_then(|fight| rows.iter().position(|r| r.fight == fight));
+        view.rows = rows;
+        view.skipped = skipped;
+    }
+
+    /// `RefreshRequests`: fetch now (once the fetch on its way, if any, has answered).
+    pub(super) fn refresh_requests(&mut self) {
+        self.requests.refresh = true;
+    }
+
+    /// The draft that starting the pair `pair` makes: the current draft with these two fighters, as picking them
+    /// would start them (`pair_start`'s rules: the kit pair's handicap, the bass, the theme they can play), with no
+    /// seed and no request; and the notice the theme change gives, if any.
+    fn paired_draft(&self, pair: &[String; 2]) -> (Draft, Option<String>) {
+        let mut d = self.vm.draft.clone();
+        d.fighters = pair.clone();
+        d.handicap = [1.0, 1.0];
+        d.base = None;
+        d.captions_edited = false;
+        d.seed = None;
+        d.request = Request::default();
+        let Some(roster) = self.vm.roster.as_ref() else {
+            return (d, None);
+        };
+        d.bass = first_bass_of(roster, &d);
+        let notice = pair_start(roster, &mut d);
+        (d, notice)
+    }
+
+    /// The draft that starting the pair `pair` makes (see `paired_draft`): Task 7's health check measures it, so a
+    /// checked handicap is the one the desk uses.
+    pub fn request_draft(&self, pair: &[String; 2]) -> Draft {
+        self.paired_draft(pair).0
+    }
+
+    /// `StartRequest(i)`: a new draft for row `i` when its two fighters are in the app (two different ones): the
+    /// request names the row's fight, every handle, the example comment (else the first ask's words) and its pick,
+    /// and how many asked. The row is the one open in the drawer.
+    pub(super) fn start_request(&mut self, i: usize, fx: &mut Vec<Effect>) {
+        let Some(row) = self.vm.requests.rows.get(i).cloned() else {
+            return;
+        };
+        let Pair::Fighters(pair) = &row.pair else {
+            return;
+        };
+        if pair[0] == pair[1] || self.vm.roster.is_none() {
+            return;
+        }
+        let (mut draft, notice) = self.paired_draft(pair);
+        let shown = if row.example.trim().is_empty() {
+            row.asks.first().map(|a| a.said.clone()).unwrap_or_default()
+        } else {
+            row.example.clone()
+        };
+        let pick = row
+            .asks
+            .iter()
+            .find(|a| a.said.trim() == shown.trim())
+            .and_then(|a| a.pick);
+        draft.request = Request {
+            by: row
+                .asks
+                .iter()
+                .map(|a| a.handle.as_str())
+                .filter(|h| !h.is_empty())
+                .collect::<Vec<_>>()
+                .join(", "),
+            comment: shown,
+            pick,
+            count: (row.people > 0).then_some(row.people),
+            fight: Some(row.fight.clone()),
+        };
+        self.vm.requests.selected = Some(i);
+        if let Some(text) = notice {
+            self.vm.notices.push(Notice { text });
+        }
+        self.open_draft(draft, fx);
+    }
+
+    /// `NextRequest`: starts the first request, in the list's order, that is open and whose pair is in the app.
+    pub(super) fn next_request(&mut self, fx: &mut Vec<Effect>) {
+        let history = &self.vm.history;
+        let next = self.vm.requests.rows.iter().position(|row| {
+            matches!(&row.pair, Pair::Fighters(p) if p[0] != p[1]) && state_of(row, history) == RequestState::Open
+        });
+        if let Some(i) = next {
+            self.start_request(i, fx);
+        }
+    }
+}

@@ -1,0 +1,441 @@
+//! The fight request list (UF1): `requests.json` as the spreadsheet update writes it to the request branch on
+//! GitHub, read into rows the desk can start; and whether each request has been made, or made and posted, as the
+//! history says.
+//!
+//! The file (format 1; fields the app does not know are ignored):
+//!
+//! ```json
+//! { "format": 1, "updated": "2026-12-13T03:00:00Z",
+//!   "requests": [ { "fight": "Flute vs Tuba", "kind": "Rematch", "people": 3,
+//!                   "asks": [ { "platform": "YT", "handle": "@sample_one", "said": "...", "pick": "Tuba" } ],
+//!                   "last_asked": "2026-11-08", "example": "...", "notes": "" } ] }
+//! ```
+//!
+//! It is read leniently: a row that cannot be read (no `fight`, a count in words) is left out and counted, any
+//! `kind` the app does not know reads as New, and the rows keep the file's order (the sheet's: most asked first).
+//! Only text that is not that JSON at all is refused, in a sentence.
+
+use serde::Deserialize;
+
+use crate::model::history::History;
+use crate::model::roster::Roster;
+
+/// What kind of request a row is: the sheet's Kind column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RequestKind {
+    /// A pair not made yet.
+    New,
+    /// A pair made before, asked for again.
+    Rematch,
+    /// A fighter the app does not have yet.
+    NotInApp,
+    /// Not a one-on-one fight (a boss fight, a tournament).
+    OtherIdea,
+}
+
+impl RequestKind {
+    /// The sheet's word for it; any other word reads as New.
+    pub fn from_sheet(word: &str) -> RequestKind {
+        match squeeze(word).as_str() {
+            "rematch" => RequestKind::Rematch,
+            "not in app yet" | "not in the app yet" => RequestKind::NotInApp,
+            "other idea" | "other ideas" => RequestKind::OtherIdea,
+            _ => RequestKind::New,
+        }
+    }
+}
+
+/// The two fighters a request names, as the roster knows them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Pair {
+    /// Their roster names, in the order the request names them.
+    Fighters([String; 2]),
+    /// The first name the roster lacks, as the request writes it (the whole fight when it does not name two).
+    Missing(String),
+}
+
+/// One person's ask.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ask {
+    /// "YT", "IG" or "TT".
+    pub platform: String,
+    pub handle: String,
+    /// Their whole comment.
+    pub said: String,
+    /// The side (0 left, 1 right) they said would win, when they said and it is one of the two.
+    pub pick: Option<usize>,
+}
+
+/// One row of the request list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RequestRow {
+    /// As the sheet writes it: "French Horn vs Trombone".
+    pub fight: String,
+    pub kind: RequestKind,
+    pub pair: Pair,
+    /// How many people asked.
+    pub people: u32,
+    pub asks: Vec<Ask>,
+    /// The date of the newest ask, as the sheet writes it ("2026-12-08").
+    pub last_asked: String,
+    /// The sheet's example comment.
+    pub example: String,
+    pub notes: String,
+}
+
+/// Whether a request has been answered (`state_of`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RequestState {
+    Open,
+    /// A video was made for it (the history row `fight_id`) and not ticked as uploaded.
+    Made {
+        fight_id: u64,
+    },
+    /// A video made for it was ticked as uploaded.
+    Done {
+        fight_id: u64,
+    },
+}
+
+/// Why text that came as the request list is refused.
+pub const NOT_THE_LIST: &str = "The request file is not a request list this version can read.";
+
+#[derive(Deserialize)]
+struct FileIn {
+    requests: Vec<serde_json::Value>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct RowIn {
+    fight: Option<String>,
+    kind: String,
+    people: Option<u32>,
+    asks: Vec<AskIn>,
+    last_asked: String,
+    example: String,
+    notes: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct AskIn {
+    platform: String,
+    handle: String,
+    said: String,
+    pick: Option<String>,
+}
+
+/// Whether `json` is the request list at all, with no roster: `parse_requests`' one refusal.
+pub fn check_list(json: &str) -> Result<(), String> {
+    serde_json::from_str::<FileIn>(json)
+        .map(|_| ())
+        .map_err(|_| NOT_THE_LIST.to_string())
+}
+
+/// The rows of `json` as `roster` knows their fighters, and how many rows were left out; `Err` (a sentence) only
+/// when the text is not the list at all.
+pub fn parse_requests(json: &str, roster: &Roster) -> Result<(Vec<RequestRow>, usize), String> {
+    let file: FileIn = serde_json::from_str(json).map_err(|_| NOT_THE_LIST.to_string())?;
+    let mut rows = Vec::new();
+    let mut skipped = 0;
+    for value in file.requests {
+        let row = serde_json::from_value::<RowIn>(value)
+            .ok()
+            .and_then(|r| row_from(r, roster));
+        match row {
+            Some(row) => rows.push(row),
+            None => skipped += 1,
+        }
+    }
+    Ok((rows, skipped))
+}
+
+/// A row as read, with its fighters found in `roster`; `None` for a row with no fight.
+fn row_from(r: RowIn, roster: &Roster) -> Option<RequestRow> {
+    let fight = r.fight.map(|f| f.trim().to_string()).filter(|f| !f.is_empty())?;
+    let halves = split_fight(&fight);
+    let pair = match &halves {
+        None => Pair::Missing(fight.clone()),
+        Some((a, b)) => match (roster_name(a, roster), roster_name(b, roster)) {
+            (Some(a), Some(b)) => Pair::Fighters([a, b]),
+            (None, _) => Pair::Missing(a.clone()),
+            (_, None) => Pair::Missing(b.clone()),
+        },
+    };
+    let side_of = |pick: &str| -> Option<usize> {
+        let (a, b) = halves.as_ref()?;
+        let named =
+            |half: &str| squeeze(half) == squeeze(pick) || roster_name(pick, roster) == roster_name(half, roster);
+        if named(a) {
+            Some(0)
+        } else if named(b) {
+            Some(1)
+        } else {
+            None
+        }
+    };
+    let asks: Vec<Ask> = r
+        .asks
+        .into_iter()
+        .map(|a| Ask {
+            pick: a.pick.as_deref().and_then(side_of),
+            platform: a.platform.trim().to_string(),
+            handle: a.handle.trim().to_string(),
+            said: a.said,
+        })
+        .collect();
+    Some(RequestRow {
+        people: r.people.unwrap_or(asks.len() as u32),
+        kind: RequestKind::from_sheet(&r.kind),
+        fight,
+        pair,
+        asks,
+        last_asked: r.last_asked.trim().to_string(),
+        example: r.example,
+        notes: r.notes,
+    })
+}
+
+/// The two names of a fight: split at "vs", "vs.", "v" or "v." standing between spaces, in any case.
+pub fn split_fight(fight: &str) -> Option<(String, String)> {
+    let words: Vec<&str> = fight.split_whitespace().collect();
+    let at = words
+        .iter()
+        .position(|w| matches!(w.to_lowercase().as_str(), "vs" | "vs." | "v" | "v."))?;
+    if at == 0 || at + 1 >= words.len() {
+        return None;
+    }
+    Some((words[..at].join(" "), words[at + 1..].join(" ")))
+}
+
+/// The roster name of the fighter `name` stands for: its roster name, its name as listed or as shown ("French
+/// Horn" for HORN), in any case, with hyphens and spaces alike. Only a fighter that is ready to fight.
+pub fn roster_name(name: &str, roster: &Roster) -> Option<String> {
+    let want = squeeze(name);
+    if want.is_empty() {
+        return None;
+    }
+    roster
+        .fighters
+        .iter()
+        .filter(|f| f.available)
+        .find(|f| {
+            squeeze(&f.name) == want
+                || squeeze(&f.display) == want
+                || squeeze(bf_core::roster::shown_name(&f.name)) == want
+        })
+        .map(|f| f.name.clone())
+}
+
+/// `text` lower case, hyphens as spaces, one space between words.
+fn squeeze(text: &str) -> String {
+    text.to_lowercase()
+        .replace('-', " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Whether `row` has been made, or made and posted: Done when a history row made for it (its video's request names
+/// the same fight, in any case) is ticked as uploaded, Made when one is not; the newest such row is named.
+pub fn state_of(row: &RequestRow, history: &History) -> RequestState {
+    let want = squeeze(&row.fight);
+    let made = history.fights.iter().filter(|f| {
+        f.video
+            .as_ref()
+            .and_then(|v| v.request.as_ref())
+            .is_some_and(|r| squeeze(&r.fight) == want)
+    });
+    let newest = |uploaded: bool| {
+        made.clone()
+            .filter(|f| !uploaded || f.uploaded)
+            .max_by_key(|f| (f.made, f.id))
+            .map(|f| f.id)
+    };
+    if let Some(fight_id) = newest(true) {
+        RequestState::Done { fight_id }
+    } else if let Some(fight_id) = newest(false) {
+        RequestState::Made { fight_id }
+    } else {
+        RequestState::Open
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::history::{RequestLink, VideoFacts};
+    use crate::seam::sample;
+
+    /// The sample roster with a MARIMBA, as the real one has.
+    fn with_marimba() -> Roster {
+        let mut r = sample::roster();
+        let mut m = r.fighters[0].clone();
+        m.name = "MARIMBA".to_string();
+        m.display = "Marimba".to_string();
+        r.fighters.push(m);
+        r
+    }
+
+    #[test]
+    fn a_sheet_row_becomes_a_request() {
+        let json = r#"{"format":1,"updated":"2026-12-13T03:00:00Z","requests":[
+            {"fight":"Flute vs Tuba","kind":"Rematch","people":3,
+             "asks":[{"platform":"YT","handle":"@sample_one","said":"Tuba flattens it this time","pick":"Tuba"},
+                     {"platform":"TT","handle":"@sample_two","said":"rematch please"}],
+             "last_asked":"2026-11-08","example":"Tuba flattens it this time","notes":"Made once"}]}"#;
+        let (rows, skipped) = parse_requests(json, &sample::roster()).unwrap();
+        assert_eq!(skipped, 0);
+        assert_eq!(
+            rows,
+            vec![RequestRow {
+                fight: "Flute vs Tuba".to_string(),
+                kind: RequestKind::Rematch,
+                pair: Pair::Fighters(["FLUTE".to_string(), "TUBA".to_string()]),
+                people: 3,
+                asks: vec![
+                    Ask {
+                        platform: "YT".to_string(),
+                        handle: "@sample_one".to_string(),
+                        said: "Tuba flattens it this time".to_string(),
+                        pick: Some(1),
+                    },
+                    Ask {
+                        platform: "TT".to_string(),
+                        handle: "@sample_two".to_string(),
+                        said: "rematch please".to_string(),
+                        pick: None,
+                    },
+                ],
+                last_asked: "2026-11-08".to_string(),
+                example: "Tuba flattens it this time".to_string(),
+                notes: "Made once".to_string(),
+            }]
+        );
+    }
+
+    #[test]
+    fn names_match_shown_or_roster_names_in_any_case() {
+        let r = sample::roster();
+        for name in ["french horn", "FRENCH HORN", "Horn", "horn", " French  Horn "] {
+            assert_eq!(roster_name(name, &r).as_deref(), Some("HORN"), "{name}");
+        }
+        assert_eq!(roster_name("bari-sax", &r).as_deref(), Some("BARI SAX"));
+        assert_eq!(roster_name("Bass clarinet", &r).as_deref(), Some("BASS CLARINET"));
+        assert_eq!(roster_name("Vibraphone", &r), None);
+        assert_eq!(roster_name("Sax", &r), None, "the retired sax is no fighter");
+        assert_eq!(roster_name("", &r), None);
+        // A fighter the roster shows disabled is not one to fight with.
+        let mut off = r.clone();
+        off.fighters.iter_mut().find(|f| f.name == "TUBA").unwrap().available = false;
+        assert_eq!(roster_name("Tuba", &off), None);
+    }
+
+    #[test]
+    fn odd_rows_load_leniently() {
+        let json = r#"{"format":1,"extra":true,"requests":[
+            {"fight":"Bari Sax v. Tuba","kind":"Remix","people":2,"colour":"red",
+             "asks":[{"platform":"IG","handle":"@sample_three","said":"bari wins","pick":"bari sax"}]},
+            {"kind":"New","people":1},
+            {"fight":"  ","kind":"New"},
+            {"fight":"Marimba vs Vibraphone","kind":"Not in app yet","people":3},
+            {"fight":"Everyone vs the band director","kind":"Other idea"},
+            {"fight":"Flute vs Tuba","people":"three"},
+            {"fight":"Battle royale","kind":"other ideas"}
+        ]}"#;
+        let (rows, skipped) = parse_requests(json, &with_marimba()).unwrap();
+        assert_eq!(skipped, 3, "two rows with no fight, one whose count is words");
+        let fights: Vec<&str> = rows.iter().map(|r| r.fight.as_str()).collect();
+        assert_eq!(
+            fights,
+            [
+                "Bari Sax v. Tuba",
+                "Marimba vs Vibraphone",
+                "Everyone vs the band director",
+                "Battle royale"
+            ],
+            "the file's order"
+        );
+        assert_eq!(rows[0].kind, RequestKind::New, "an unknown kind reads as New");
+        assert_eq!(
+            rows[0].pair,
+            Pair::Fighters(["BARI SAX".to_string(), "TUBA".to_string()])
+        );
+        assert_eq!(rows[0].asks[0].pick, Some(0));
+        assert_eq!(rows[1].kind, RequestKind::NotInApp);
+        assert_eq!(rows[1].pair, Pair::Missing("Vibraphone".to_string()));
+        assert_eq!(rows[2].kind, RequestKind::OtherIdea);
+        assert_eq!(rows[2].pair, Pair::Missing("Everyone".to_string()));
+        assert_eq!(rows[2].people, 0, "no count and no asks");
+        assert_eq!(rows[3].kind, RequestKind::OtherIdea);
+        assert_eq!(rows[3].pair, Pair::Missing("Battle royale".to_string()));
+        assert_eq!(
+            split_fight("flute VS. tuba"),
+            Some(("flute".to_string(), "tuba".to_string()))
+        );
+        assert_eq!(
+            split_fight("French Horn v Trombone"),
+            Some(("French Horn".to_string(), "Trombone".to_string()))
+        );
+        assert_eq!(split_fight("vs Tuba"), None);
+        assert_eq!(split_fight("Tuba vs"), None);
+        assert_eq!(split_fight("Flute versus Tuba"), None);
+    }
+
+    #[test]
+    fn text_that_is_not_the_list_is_a_sentence() {
+        let r = sample::roster();
+        for text in [
+            "",
+            "<html>Not found</html>",
+            "[1, 2]",
+            "{\"format\":1}",
+            "{\"requests\":5}",
+        ] {
+            let err = parse_requests(text, &r).unwrap_err();
+            assert_eq!(err, NOT_THE_LIST, "{text}");
+            assert_eq!(check_list(text), Err(NOT_THE_LIST.to_string()), "{text}");
+        }
+        assert_eq!(check_list("{\"requests\":[{\"fight\":\"Flute vs Tuba\"}]}"), Ok(()));
+        assert!(NOT_THE_LIST.starts_with(char::is_uppercase) && NOT_THE_LIST.ends_with('.'));
+        assert_eq!(parse_requests("{\"requests\":[]}", &r), Ok((Vec::new(), 0)));
+    }
+
+    #[test]
+    fn a_request_is_made_then_done() {
+        let (rows, _) = parse_requests(
+            r#"{"requests":[{"fight":"Flute vs Tuba","people":3}]}"#,
+            &sample::roster(),
+        )
+        .unwrap();
+        let row = &rows[0];
+        let mut h = History::default();
+        assert_eq!(state_of(row, &h), RequestState::Open);
+        let id = h.record(["FLUTE".to_string(), "TUBA".to_string()], 5, None, 100);
+        assert_eq!(
+            state_of(row, &h),
+            RequestState::Open,
+            "a fight of the pair made for no request"
+        );
+        let facts = VideoFacts {
+            venue: "original".to_string(),
+            mood: None,
+            folder: None,
+            winner_hp: None,
+            t_ko: None,
+            lead_changes: None,
+            tags: Vec::new(),
+            request: Some(RequestLink {
+                fight: "flute VS tuba".to_string(),
+                handles: Vec::new(),
+                people: 3,
+                comment: String::new(),
+            }),
+        };
+        h.set_video(id, facts);
+        assert_eq!(state_of(row, &h), RequestState::Made { fight_id: id });
+        h.set_uploaded(id, true);
+        assert_eq!(state_of(row, &h), RequestState::Done { fight_id: id });
+    }
+}

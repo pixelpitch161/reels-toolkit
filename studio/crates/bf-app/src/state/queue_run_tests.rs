@@ -1341,6 +1341,11 @@ mod upkeep {
         fn sent(&self) -> Vec<Request> {
             self.sent.clone()
         }
+        // No request list: fetches are never answered.
+        fn fetch_requests(&mut self) {}
+        fn requests(&self, _after: u64) -> Option<(u64, Result<String, String>)> {
+            None
+        }
     }
 
     fn scripted(removal: Result<Vec<String>, String>) -> AppState {

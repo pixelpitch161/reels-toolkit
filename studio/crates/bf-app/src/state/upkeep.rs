@@ -135,6 +135,7 @@ impl AppState {
     /// Gives the state the upkeep it talks to (`main.rs`: the one for this start, `seam::upkeep::for_this_start`).
     pub fn set_upkeep(&mut self, upkeep: Box<dyn Upkeep>) {
         self.upkeep = upkeep;
+        self.requests.new_upkeep();
         self.poll_upkeep();
     }
 
@@ -192,8 +193,11 @@ impl AppState {
     /// `apply`), and once a frame from the app's `logic`, since the upkeep's work (a look, a build, a removal plan)
     /// ends on threads of its own. A removal plan's answer becomes the question; a removal's answer that did not
     /// remove the app returns to it with its sentence; once the app is to close with words to say, Settings is shown,
-    /// where they are; a question left open when Settings is left is closed.
+    /// where they are; a question left open when Settings is left is closed. The request list is fetched and taken
+    /// here too (`poll_requests`): a list to save waits in `later`.
     pub fn poll_upkeep(&mut self) {
+        let now = self.clock.now();
+        self.poll_requests(now);
         self.upkeep.set_rendering(self.vm.queue.rendering().is_some());
         self.vm.update = self.upkeep.view();
         let answered = self.upkeep.answered();

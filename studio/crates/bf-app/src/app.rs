@@ -56,6 +56,8 @@ pub struct Boot {
     pub queue: Queue,
     /// Every fight made (the matchup history).
     pub history: History,
+    /// The request list an earlier start saved, and when (`store::requests::load_requests`).
+    pub requests: Option<(String, u64)>,
     /// What loading the settings, the queue and the history had to say.
     pub notices: Vec<Notice>,
     /// The PC's cores.
@@ -198,21 +200,22 @@ pub fn start_with(
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     engine::files::set_parent_window(cc);
     let mut notices = Vec::new();
-    let (settings, queue, history, writer) = match paths.clone() {
+    let (settings, queue, history, requests, writer) = match paths.clone() {
         Some(paths) => {
             let (settings, settings_notice) = load_settings(&paths.settings(), cores);
             let (queue, queue_notice) = load_queue(&paths.queue());
             let (history, history_notice) = load_history(&paths.history());
+            let requests = crate::store::requests::load_requests(&paths.requests());
             notices.extend(settings_notice);
             notices.extend(queue_notice);
             notices.extend(history_notice);
-            (settings, queue, history, Some(Writer::start(paths)))
+            (settings, queue, history, requests, Some(Writer::start(paths)))
         }
         None => {
             notices.push(Notice {
                 text: NO_FOLDER.to_string(),
             });
-            (default_settings(cores), Queue::new(), starter_history(), None)
+            (default_settings(cores), Queue::new(), starter_history(), None, None)
         }
     };
     let engine = match kind {
@@ -227,6 +230,7 @@ pub fn start_with(
         settings,
         queue,
         history,
+        requests,
         notices,
         cores,
     };
@@ -325,6 +329,9 @@ impl BfApp {
         let workers = boot.settings.workers;
         let (mut state, pending) = AppState::new(boot.settings, boot.queue, boot.notices, boot.cores);
         state.vm.history = boot.history;
+        if let Some((text, saved)) = boot.requests {
+            state.show_saved_requests(text, saved);
+        }
         let started = Instant::now();
         let now: Now = Box::new(move || started.elapsed());
         let player = Player::new(workers, boot.audio, now, waker(&cc.egui_ctx));
@@ -495,6 +502,11 @@ fn carry_out(link: &mut Link, effects: Vec<Effect>) {
                     writer.history(&history);
                 }
             }
+            (Link::Live(live), Effect::SaveRequests(json)) => {
+                if let Some(writer) = &live.writer {
+                    writer.requests(&json);
+                }
+            }
             (Link::Showing { sent }, Effect::Send(command)) => sent.push(command),
             (Link::Showing { .. } | Link::Blank, _) => {}
         }
@@ -624,6 +636,8 @@ impl eframe::App for BfApp {
                 carry_out(&mut self.link, effects);
             }
         }
+        // What the frame's poll of the upkeep gave (a request list to save), carried out once the link is free.
+        let mut later = Vec::new();
         if let Link::Live(live) = &mut self.link {
             let picture = live.player.tick();
             let view = live.player.view();
@@ -633,6 +647,7 @@ impl eframe::App for BfApp {
             }
             self.state.player_view(view, live.player.failed_frame());
             self.state.poll_upkeep();
+            later = self.state.take_later();
             if let Some(writer) = &live.writer {
                 for text in writer.problems() {
                     self.state.vm.notices.push(Notice { text });
@@ -645,6 +660,7 @@ impl eframe::App for BfApp {
                 self.show_frame(frame);
             }
         }
+        carry_out(&mut self.link, later);
         self.note(began);
     }
 

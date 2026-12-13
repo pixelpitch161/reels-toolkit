@@ -9,6 +9,7 @@ pub mod draft;
 pub mod history;
 pub mod library;
 pub mod queue;
+pub mod requests;
 pub mod roster;
 pub mod shortlist;
 pub mod story;

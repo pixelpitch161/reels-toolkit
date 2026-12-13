@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use super::*;
+use crate::model::requests::Pair;
 use crate::model::shortlist::Finish;
 use crate::model::take::{AudioTake, CardPics};
 use crate::seam::sample;
@@ -2271,4 +2272,248 @@ fn a_new_arena_redraws_the_cards_and_keeps_the_previews() {
     // A mood that changes nothing asks for nothing.
     let mood = s.vm.draft.venue_mood.clone();
     assert!(picture_asks(&s.dispatch(Action::SetVenueMood(mood))).is_empty());
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The request list (UF1)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// A clock for `s` that the test moves, starting at `at` seconds.
+fn test_clock(s: &mut AppState, at: u64) -> Arc<std::sync::atomic::AtomicU64> {
+    let t = Arc::new(std::sync::atomic::AtomicU64::new(at));
+    let read = Arc::clone(&t);
+    s.set_clock(requests::Clock::new(move || {
+        read.load(std::sync::atomic::Ordering::Relaxed)
+    }));
+    t
+}
+
+/// Gives `s` a sample upkeep whose request list answers `answer`, and the handle that changes the answer.
+fn requests_upkeep(
+    s: &mut AppState,
+    answer: Option<Result<String, String>>,
+) -> Arc<std::sync::Mutex<crate::seam::upkeep::SampleRequests>> {
+    let up = SampleUpkeep::showing(s.vm.update.clone());
+    let sample = up.requests_sample();
+    sample.lock().unwrap().answer = answer;
+    s.set_upkeep(Box::new(up));
+    sample
+}
+
+fn moved(t: &std::sync::atomic::AtomicU64, to: u64) {
+    t.store(to, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn saved(fx: &[Effect]) -> Vec<String> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::SaveRequests(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn row_index(s: &AppState, fight: &str) -> usize {
+    s.vm.requests.rows.iter().position(|r| r.fight == fight).unwrap()
+}
+
+#[test]
+fn requests_are_fetched_at_start_and_every_30_minutes() {
+    let sample_list = crate::fixtures::requests::SAMPLE;
+    let mut s = ready();
+    let t = test_clock(&mut s, 1_000);
+    let up = requests_upkeep(&mut s, Some(Ok(sample_list.to_string())));
+    let fetches = || up.lock().unwrap().fetches;
+    assert_eq!(fetches(), 1, "at start");
+    assert_eq!(s.vm.requests.fetched, Some(1_000));
+    assert_eq!(s.vm.requests.rows.len(), 13);
+    assert_eq!(s.vm.requests.rows[0].fight, "French Horn vs Trombone");
+    assert_eq!(s.vm.requests.problem, None);
+    // The good answer is saved, with the next effects the state gives.
+    let fx = s.dispatch(Action::SetCaptionTab(Platform::TikTok));
+    assert_eq!(saved(&fx), [sample_list.to_string()]);
+    moved(&t, 1_000 + requests::REFRESH_EVERY - 1);
+    s.poll_upkeep();
+    assert_eq!(fetches(), 1, "not yet");
+    moved(&t, 1_000 + requests::REFRESH_EVERY);
+    s.poll_upkeep();
+    assert_eq!(fetches(), 2, "30 minutes on");
+    assert_eq!(s.vm.requests.fetched, Some(2_800));
+    assert!(saved(&s.take_later()).is_empty(), "the same list is not saved again");
+    // "Refresh" fetches at once.
+    moved(&t, 2_900);
+    let fx = s.dispatch(Action::RefreshRequests);
+    assert_eq!(fetches(), 3);
+    assert!(saved(&fx).is_empty());
+    assert_eq!(s.vm.requests.fetched, Some(2_900));
+    // While a fetch has not been answered, no other is asked for.
+    up.lock().unwrap().answer = None;
+    moved(&t, 2_950);
+    s.dispatch(Action::RefreshRequests);
+    s.dispatch(Action::RefreshRequests);
+    moved(&t, 2_950 + requests::REFRESH_EVERY);
+    s.poll_upkeep();
+    assert_eq!(fetches(), 4);
+}
+
+#[test]
+fn a_list_fetched_before_the_roster_shows_once_it_arrives() {
+    let (mut s, _) = AppState::new(settings(), queue(), Vec::new(), 8);
+    test_clock(&mut s, 50);
+    requests_upkeep(&mut s, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    assert!(s.vm.requests.rows.is_empty(), "the fighters are not known yet");
+    assert_eq!(s.vm.requests.fetched, Some(50));
+    s.apply(Event::Roster(sample::roster()));
+    assert_eq!(s.vm.requests.rows.len(), 13);
+    let horn = &s.vm.requests.rows[0];
+    assert_eq!(horn.pair, Pair::Fighters(["HORN".to_string(), "TROMBONE".to_string()]));
+}
+
+#[test]
+fn a_failed_fetch_keeps_the_last_copy_and_says_so_once() {
+    let mut s = ready();
+    let t = test_clock(&mut s, 1_000);
+    let up = requests_upkeep(&mut s, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    s.take_later();
+    let rows = s.vm.requests.rows.clone();
+    assert!(!rows.is_empty());
+    let notices = s.vm.notices.len();
+    let offline = "Git could not fetch the request list. Git said \"could not resolve host\".";
+    up.lock().unwrap().answer = Some(Err(offline.to_string()));
+    moved(&t, 2_800);
+    s.poll_upkeep();
+    assert_eq!(s.vm.requests.rows, rows, "the last copy stays");
+    assert_eq!(
+        s.vm.requests.fetched,
+        Some(1_000),
+        "it is still the copy fetched at the start"
+    );
+    assert_eq!(s.vm.requests.problem.as_deref(), Some(offline));
+    assert_eq!(s.vm.notices.len(), notices + 1);
+    assert_eq!(s.vm.notices.last().unwrap().text, offline);
+    moved(&t, 4_600);
+    s.poll_upkeep();
+    assert_eq!(s.vm.notices.len(), notices + 1, "the same words are not said twice");
+    // Other words are said.
+    let gone = "The request list is not on GitHub yet. It appears after the next spreadsheet update.";
+    up.lock().unwrap().answer = Some(Err(gone.to_string()));
+    moved(&t, 6_400);
+    s.poll_upkeep();
+    assert_eq!(s.vm.notices.len(), notices + 2);
+    // Text that is not the list is a failure too: nothing is saved, and the rows stay.
+    up.lock().unwrap().answer = Some(Ok("<html>Not found</html>".to_string()));
+    moved(&t, 8_200);
+    s.poll_upkeep();
+    assert_eq!(s.vm.requests.rows, rows);
+    assert_eq!(
+        s.vm.requests.problem.as_deref(),
+        Some(crate::model::requests::NOT_THE_LIST)
+    );
+    assert!(saved(&s.take_later()).is_empty());
+    // A good answer clears the problem.
+    up.lock().unwrap().answer = Some(Ok(crate::fixtures::requests::SAMPLE.to_string()));
+    moved(&t, 10_000);
+    s.poll_upkeep();
+    assert_eq!(s.vm.requests.problem, None);
+    assert_eq!(s.vm.requests.fetched, Some(10_000));
+}
+
+#[test]
+fn starting_a_request_fills_the_draft() {
+    let mut s = ready();
+    test_clock(&mut s, 1_000);
+    requests_upkeep(&mut s, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    let i = row_index(&s, "Flute vs Tuba");
+    let row = s.vm.requests.rows[i].clone();
+    let fx = s.dispatch(Action::StartRequest(i));
+    assert_eq!(s.vm.draft.fighters, ["FLUTE".to_string(), "TUBA".to_string()]);
+    assert_eq!(s.vm.draft.seed, None);
+    assert_eq!(s.vm.requests.selected, Some(i));
+    let r = &s.vm.draft.request;
+    assert_eq!(r.fight.as_deref(), Some("Flute vs Tuba"));
+    assert_eq!(r.by, "@sample_tubatime, @sample_windy, @sample_oompah");
+    assert_eq!(r.comment, row.example);
+    assert_eq!(r.pick, Some(1), "the example comment picks the tuba");
+    assert_eq!(r.count, Some(3));
+    assert_eq!(count(&fx, is_describe), 1, "the new pair is described");
+    // The draft is the one picking the pair makes (start_pair's rules), with the request on it.
+    let mut by_hand = ready();
+    by_hand.dispatch(pick(1, "TUBA"));
+    let mut want = by_hand.vm.draft.clone();
+    want.request = s.vm.draft.request.clone();
+    assert_eq!(s.vm.draft, want);
+    assert_eq!(
+        s.request_draft(&["FLUTE".to_string(), "TUBA".to_string()]).fighters,
+        want.fighters
+    );
+    // With no example, the first ask's words are the comment, and its pick the pick.
+    s.vm.requests.rows[i].example.clear();
+    s.dispatch(Action::StartRequest(i));
+    assert_eq!(s.vm.draft.request.comment, "Tuba flattens the flute this time");
+    assert_eq!(s.vm.draft.request.pick, Some(1));
+    // A request whose pair is not in the app, or a row that is not there, starts nothing.
+    let before = s.vm.draft.clone();
+    let missing = row_index(&s, "Marimba vs Vibraphone");
+    s.dispatch(Action::StartRequest(missing));
+    s.dispatch(Action::StartRequest(999));
+    assert_eq!(s.vm.draft, before);
+}
+
+#[test]
+fn made_and_done_follow_the_history() {
+    use crate::model::requests::{RequestState, state_of};
+    let mut s = ready();
+    test_clock(&mut s, 1_000);
+    requests_upkeep(&mut s, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    let i = row_index(&s, "Flute vs Tuba");
+    s.dispatch(Action::StartRequest(i));
+    let link = crate::state::queue_run::video_facts(&s.vm);
+    assert_eq!(link.request.as_ref().map(|r| r.fight.as_str()), Some("Flute vs Tuba"));
+    let row = s.vm.requests.rows[i].clone();
+    assert_eq!(state_of(&row, &s.vm.history), RequestState::Open);
+    let id =
+        s.vm.history
+            .record(["FLUTE".to_string(), "TUBA".to_string()], 7, None, 900);
+    s.vm.history.set_video(id, link);
+    assert_eq!(state_of(&row, &s.vm.history), RequestState::Made { fight_id: id });
+    s.dispatch(Action::SetUploaded { id, uploaded: true });
+    assert_eq!(state_of(&row, &s.vm.history), RequestState::Done { fight_id: id });
+}
+
+#[test]
+fn next_request_skips_made_and_missing_pairs() {
+    let mut s = ready();
+    test_clock(&mut s, 1_000);
+    requests_upkeep(&mut s, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    // The first rows: Horn vs Trombone (made below), Flute vs Horn (done below), Alto Sax vs Horn (open).
+    for (n, fight) in ["French Horn vs Trombone", "Flute vs French Horn"]
+        .into_iter()
+        .enumerate()
+    {
+        s.dispatch(Action::StartRequest(row_index(&s, fight)));
+        let facts = crate::state::queue_run::video_facts(&s.vm);
+        let fighters = s.vm.draft.fighters.clone();
+        let id = s.vm.history.record(fighters, 1, None, 100 + n as u64);
+        s.vm.history.set_video(id, facts);
+        if n == 1 {
+            s.vm.history.set_uploaded(id, true);
+        }
+    }
+    s.dispatch(Action::NextRequest);
+    assert_eq!(s.vm.draft.request.fight.as_deref(), Some("Alto Sax vs French Horn"));
+    assert_eq!(s.vm.requests.selected, Some(row_index(&s, "Alto Sax vs French Horn")));
+    // Rows whose pair is not in the app are passed over: with every pair the app has made, nothing starts.
+    let open: Vec<usize> = (0..s.vm.requests.rows.len())
+        .filter(|&i| matches!(s.vm.requests.rows[i].pair, Pair::Fighters(_)))
+        .collect();
+    for i in open {
+        s.dispatch(Action::StartRequest(i));
+        let facts = crate::state::queue_run::video_facts(&s.vm);
+        let fighters = s.vm.draft.fighters.clone();
+        let id = s.vm.history.record(fighters, 1, None, 200 + i as u64);
+        s.vm.history.set_video(id, facts);
+    }
+    let before = s.vm.draft.clone();
+    s.dispatch(Action::NextRequest);
+    assert_eq!(s.vm.draft, before);
 }

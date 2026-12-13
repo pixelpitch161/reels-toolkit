@@ -5,5 +5,6 @@ pub mod matchup;
 pub mod matchups;
 pub mod music;
 pub mod render;
+pub mod requests;
 pub mod seeds;
 pub mod settings;

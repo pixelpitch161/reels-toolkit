@@ -51,6 +51,7 @@ impl Drop for Temp {
 fn boot(engine: EngineHandle) -> Boot {
     Boot {
         history: bf_app::model::history::History::default(),
+        requests: None,
         engine,
         writer: None,
         audio: Box::new(NoAudio::new("No sound device in tests.")),
