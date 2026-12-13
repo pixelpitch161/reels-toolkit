@@ -9,6 +9,7 @@ use crate::model::draft::{Draft, FighterTuning};
 use crate::model::shortlist::SearchState;
 use crate::model::take::PlayerCmd;
 use crate::seam::Command;
+use crate::widgets::ribbon::RibbonScale;
 
 /// The lowest and highest damage multiplier.
 const HANDICAP: (f64, f64) = (0.05, 12.0);
@@ -114,6 +115,8 @@ impl AppState {
             self.described = self.generation;
             self.fighters_known = false;
             self.held = false;
+            self.vm.ribbon = RibbonScale::DEFAULT;
+            self.ribbon_fixed = false;
         }
         fx.push(self.card_or_clear());
         if fighters_changed {

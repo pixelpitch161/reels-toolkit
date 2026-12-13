@@ -2,8 +2,9 @@
 //! line; on the timeline the K.O. window, 49 to 53 s, shaded `RAISED` over the full height; the left fighter's colour
 //! filled between the centre line and the lead curve above the line while it leads, the right fighter's colour below
 //! while it leads; a 2 px `TEXT_STRONG` bar at the K.O., inset 2 from top and bottom. The curve starts on the centre
-//! line at FIGHT!, has one point per hit, straight lines between points, and returns to the line at the K.O. A 42 HP
-//! lead fills a side, leaving 1 px.
+//! line at FIGHT!, has one point per hit, straight lines between points, and returns to the line at the K.O. How
+//! far a lead reaches is the pair's [`RibbonScale`] (US6): a lead of the scale's `full` HP fills a side, leaving 1 px,
+//! and smaller leads reach the square root of their share of it, so the small swings of a 1000 HP fight still show.
 //!
 //! It is 41 tall on the timeline (drawn there with [`paint`], where the timeline's scrub owns the input) and 28 tall
 //! in a shortlist row ([`small`], which takes no input and so needs no focus ring or name of its own).
@@ -14,7 +15,7 @@
 //! - a FIGHT! time that is not a number counts as 0, and one outside 0 to 61 s is moved to the nearer end;
 //! - a K.O. time that is not a finite number, or lies before FIGHT! or after 61 s, counts as no K.O.: no bar, and the
 //!   curve ends at the last hit;
-//! - a lead beyond 42 HP fills its side and no more; hits on one instant draw a vertical edge;
+//! - a lead beyond the scale's `full` fills its side and no more; hits on one instant draw a vertical edge;
 //! - an empty lead draws the centre line only (and the bar, if there is a K.O.); a curve of one point draws no fill;
 //! - the ability marks are not the ribbon's business (the timeline's lanes draw them), so they change nothing here;
 //! - a rect that is not finite or has no width or no height draws nothing; one too low for a fill draws the line;
@@ -32,8 +33,10 @@ use crate::theme::{FAINT, LINE, RAISED, TEXT_STRONG, rgb};
 pub const DUR: f32 = 61.0;
 /// The K.O. window, in seconds.
 const KO_WINDOW: (f32, f32) = (49.0, 53.0);
-/// The lead, in HP, that fills a side.
+/// The lead, in engine HP, that fills a side until the pair has 20 fits.
 const FULL_LEAD: f32 = 42.0;
+/// How many fits the pair's own scale waits for.
+const SCALE_FITS: usize = 20;
 /// The small ribbon's height.
 const SMALL_H: f32 = 28.0;
 /// The K.O. bar's width, and how far it stops short of the top and the bottom.
@@ -56,15 +59,62 @@ pub fn t_of(x: f32, left: f32, width: f32) -> f32 {
     if t.is_nan() { 0.0 } else { t.clamp(0.0, DUR) }
 }
 
+/// How a lead in engine HP becomes the share of a side the ribbon fills (US6). One scale is kept for a pair: the
+/// biggest lead among its first 20 fits fills a side; before that, 42 HP does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RibbonScale {
+    /// The lead, in engine HP, that fills a side.
+    pub full: f32,
+}
+
+impl RibbonScale {
+    pub const DEFAULT: RibbonScale = RibbonScale { full: FULL_LEAD };
+
+    /// The scale for a pair from its fits: the biggest lead, either side's, over every fit given. None for fewer
+    /// than 20 fits, or when no fit has a lead that can be used.
+    pub fn from_fits(fits: &[StoryView]) -> Option<RibbonScale> {
+        if fits.len() < SCALE_FITS {
+            return None;
+        }
+        let full = fits
+            .iter()
+            .flat_map(|f| f.lead.iter().map(|&(_, l)| l.abs()))
+            .filter(|l| l.is_finite())
+            .fold(0.0f32, f32::max);
+        (full > 0.0).then_some(RibbonScale { full })
+    }
+
+    /// The share of a side a lead fills, signed as the lead: `sign × √(min(|lead| / full, 1))`. A lead that is not
+    /// a number fills nothing; a scale whose `full` cannot be used counts as the default.
+    pub fn fill(&self, lead: f32) -> f32 {
+        if lead.is_nan() {
+            return 0.0;
+        }
+        let full = if self.full.is_finite() && self.full > 0.0 {
+            self.full
+        } else {
+            FULL_LEAD
+        };
+        let share = (lead.abs() / full).min(1.0).sqrt();
+        if lead < 0.0 { -share } else { share }
+    }
+}
+
+impl Default for RibbonScale {
+    fn default() -> Self {
+        RibbonScale::DEFAULT
+    }
+}
+
 /// How far a lead of `lead` HP (either fighter's) reaches from the centre line of a ribbon whose half height is
-/// `mid`: `min(|lead| * (mid - 1) / 42, mid - 1)`. Never negative: a lead that is not a number, or a ribbon with no
-/// room (`mid` not finite or 1 and under), gives 0.
-pub fn lead_height(lead: f32, mid: f32) -> f32 {
+/// `mid`: `|scale.fill(lead)| * (mid - 1)`. Never negative: a lead that is not a number, or a ribbon with no room
+/// (`mid` not finite or 1 and under), gives 0.
+pub fn lead_height(lead: f32, mid: f32, scale: RibbonScale) -> f32 {
     let cap = mid - 1.0;
     if lead.is_nan() || !cap.is_finite() || cap <= 0.0 {
         return 0.0;
     }
-    (lead.abs() * cap / FULL_LEAD).min(cap)
+    (scale.fill(lead).abs() * cap).min(cap)
 }
 
 /// FIGHT!, inside the video.
@@ -135,7 +185,7 @@ fn quad(mesh: &mut Mesh, (left, right): (f32, f32), (y_left, y_right): (f32, f32
 /// lead changes hands between two points, each side's quad meets the centre line where the straight line between
 /// them crosses it, so the fills follow the curve exactly. Empty when `rect` cannot be used or the curve has one
 /// point; every vertex lies inside `rect`.
-pub fn mesh(story: &StoryView, rect: Rect, colors: [Color32; 2]) -> Mesh {
+pub fn mesh(story: &StoryView, rect: Rect, colors: [Color32; 2], scale: RibbonScale) -> Mesh {
     let mut mesh = Mesh::default();
     if !usable(rect) {
         return mesh;
@@ -146,7 +196,7 @@ pub fn mesh(story: &StoryView, rect: Rect, colors: [Color32; 2]) -> Mesh {
     let x = |t: f32| x_of(t, rect.min.x, rect.width()).clamp(rect.min.x, rect.max.x);
     // The height above the line (positive) or below it (negative).
     let signed = |lead: f32| {
-        let height = lead_height(lead, mid);
+        let height = lead_height(lead, mid, scale);
         if lead < 0.0 { -height } else { height }
     };
     for pair in points.windows(2) {
@@ -174,19 +224,27 @@ pub fn mesh(story: &StoryView, rect: Rect, colors: [Color32; 2]) -> Mesh {
 /// Draws the ribbon of `story` in `rect` with `painter`, in this order: the K.O. window when `ko_window` (the
 /// timeline's), the centre line, the fills in the two fighters' `colors` (left, right), and the K.O. bar. Nothing
 /// is drawn outside `rect`, and nothing at all when `rect` cannot be used.
-pub fn paint(painter: &Painter, rect: Rect, story: &StoryView, colors: [[u8; 3]; 2], ko_window: bool) {
-    paint_in(
-        painter,
-        rect,
-        story,
-        [rgb(colors[0]), rgb(colors[1])],
-        TEXT_STRONG,
-        ko_window,
-    );
+pub fn paint(
+    painter: &Painter,
+    rect: Rect,
+    story: &StoryView,
+    colors: [[u8; 3]; 2],
+    ko_window: bool,
+    scale: RibbonScale,
+) {
+    let fills = [rgb(colors[0]), rgb(colors[1])];
+    paint_in(painter, rect, story, (fills, TEXT_STRONG), ko_window, scale);
 }
 
 /// [`paint`] with the fill colours and the bar's colour given.
-fn paint_in(painter: &Painter, rect: Rect, story: &StoryView, fills: [Color32; 2], bar: Color32, ko_window: bool) {
+fn paint_in(
+    painter: &Painter,
+    rect: Rect,
+    story: &StoryView,
+    (fills, bar): ([Color32; 2], Color32),
+    ko_window: bool,
+    scale: RibbonScale,
+) {
     if !usable(rect) {
         return;
     }
@@ -199,7 +257,7 @@ fn paint_in(painter: &Painter, rect: Rect, story: &StoryView, fills: [Color32; 2
     let line_top = line_top(rect);
     let line = Rect::from_x_y_ranges(rect.x_range(), line_top..=line_top + 1.0);
     painter.rect_filled(line.intersect(rect), 0.0, LINE);
-    let fill = mesh(story, rect, fills);
+    let fill = mesh(story, rect, fills, scale);
     if !fill.is_empty() {
         painter.add(Shape::mesh(fill));
     }
@@ -217,7 +275,7 @@ fn paint_in(painter: &Painter, rect: Rect, story: &StoryView, fills: [Color32; 2
 /// The small ribbon of a shortlist row: `width` wide (a width that is not a finite number above zero takes no
 /// room) and 28 tall, with no K.O. window. It takes no input. Inside a disabled parent it draws its fills and bar
 /// `FAINT`.
-pub fn small(ui: &mut Ui, story: &StoryView, colors: [[u8; 3]; 2], width: f32) -> Response {
+pub fn small(ui: &mut Ui, story: &StoryView, colors: [[u8; 3]; 2], width: f32, scale: RibbonScale) -> Response {
     let width = if width.is_finite() { width.max(0.0) } else { 0.0 };
     let (rect, response) = ui.allocate_exact_size(vec2(width, SMALL_H), Sense::hover());
     if ui.is_rect_visible(rect) {
@@ -229,7 +287,7 @@ pub fn small(ui: &mut Ui, story: &StoryView, colors: [[u8; 3]; 2], width: f32) -
             painter.set_opacity(1.0);
             ([FAINT, FAINT], FAINT)
         };
-        paint_in(&painter, rect, story, fills, bar, false);
+        paint_in(&painter, rect, story, (fills, bar), false, scale);
     }
     response
 }
@@ -240,6 +298,43 @@ mod tests {
 
     use super::*;
     use crate::model::story::AbilityMark;
+
+    /// `n` fits, the k-th with a biggest lead of `k` engine HP (either side's).
+    fn fits(n: usize) -> Vec<StoryView> {
+        (1..=n)
+            .map(|k| {
+                let lead = if k % 2 == 0 { k as f32 } else { -(k as f32) };
+                StoryView {
+                    lead: vec![(10.0, 1.0), (20.0, lead), (30.0, 0.5)],
+                    ..story()
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_scale_waits_for_twenty_fits() {
+        assert_eq!(RibbonScale::from_fits(&fits(19)), None);
+        assert_eq!(RibbonScale::from_fits(&fits(20)), Some(RibbonScale { full: 20.0 }));
+        assert_eq!(RibbonScale::from_fits(&fits(23)), Some(RibbonScale { full: 23.0 }));
+        assert_eq!(RibbonScale::DEFAULT, RibbonScale { full: 42.0 });
+        assert_eq!(RibbonScale::default(), RibbonScale::DEFAULT);
+    }
+
+    #[test]
+    fn fill_is_a_square_root() {
+        let scale = RibbonScale { full: 16.0 };
+        assert_eq!(scale.fill(4.0), 0.5);
+        assert_eq!(scale.fill(-16.0), -1.0);
+        assert_eq!(scale.fill(40.0), 1.0);
+        assert_eq!(scale.fill(0.0), 0.0);
+        assert_eq!(scale.fill(f32::NAN), 0.0, "no lead is no fill");
+        assert_eq!(
+            RibbonScale { full: 0.0 }.fill(21.0),
+            RibbonScale::DEFAULT.fill(21.0),
+            "a scale that cannot be used is the default"
+        );
+    }
 
     const FLUTE: Color32 = Color32::from_rgb(0xde, 0xe8, 0xf6);
     const TROMBONE: Color32 = Color32::from_rgb(0x78, 0xf0, 0xb8);
@@ -256,12 +351,15 @@ mod tests {
             fits: true,
             misses: Vec::new(),
             t_fight: 3.6,
-            lead: vec![(10.0, 21.0), (20.0, -21.0)],
+            // A quarter of 42 HP each way: half a side on the default (square-root) scale.
+            lead: vec![(10.0, 10.5), (20.0, -10.5)],
             firsts: vec![AbilityMark {
                 t: 12.0,
                 who: 0,
                 name: "Flutter tongue".to_string(),
             }],
+            hp_x: 1.0,
+            lc_t: vec![15.0],
         }
     }
 
@@ -309,45 +407,69 @@ mod tests {
 
     #[test]
     fn a_42_hp_lead_fills_a_side() {
-        assert_eq!(lead_height(42.0, 20.5), 19.5);
-        assert_eq!(lead_height(100.0, 20.5), 19.5);
-        assert_eq!(lead_height(21.0, 20.5), 9.75);
-        assert_eq!(lead_height(0.0, 20.5), 0.0);
-        assert_eq!(lead_height(-21.0, 20.5), 9.75, "the size of the lead, whoever has it");
+        assert_eq!(lead_height(42.0, 20.5, RibbonScale::DEFAULT), 19.5);
+        assert_eq!(lead_height(100.0, 20.5, RibbonScale::DEFAULT), 19.5);
+        assert_eq!(
+            lead_height(10.5, 20.5, RibbonScale::DEFAULT),
+            9.75,
+            "a quarter of 42 HP reaches half way"
+        );
+        assert_eq!(lead_height(0.0, 20.5, RibbonScale::DEFAULT), 0.0);
+        assert_eq!(
+            lead_height(-10.5, 20.5, RibbonScale::DEFAULT),
+            9.75,
+            "the size of the lead, whoever has it"
+        );
     }
 
     #[test]
     fn a_height_is_never_negative_or_not_a_number() {
-        assert_eq!(lead_height(f32::NAN, 20.5), 0.0, "no lead is no height");
         assert_eq!(
-            lead_height(f32::INFINITY, 20.5),
+            lead_height(f32::NAN, 20.5, RibbonScale::DEFAULT),
+            0.0,
+            "no lead is no height"
+        );
+        assert_eq!(
+            lead_height(f32::INFINITY, 20.5, RibbonScale::DEFAULT),
             19.5,
             "an infinite lead fills the side"
         );
-        assert_eq!(lead_height(21.0, 0.5), 0.0, "a ribbon 1 tall has no room");
-        assert_eq!(lead_height(21.0, -3.0), 0.0, "nor one with a negative height");
-        assert_eq!(lead_height(21.0, f32::NAN), 0.0, "nor one whose height is not a number");
-        assert_eq!(lead_height(f32::INFINITY, f32::INFINITY), 0.0);
+        assert_eq!(
+            lead_height(21.0, 0.5, RibbonScale::DEFAULT),
+            0.0,
+            "a ribbon 1 tall has no room"
+        );
+        assert_eq!(
+            lead_height(21.0, -3.0, RibbonScale::DEFAULT),
+            0.0,
+            "nor one with a negative height"
+        );
+        assert_eq!(
+            lead_height(21.0, f32::NAN, RibbonScale::DEFAULT),
+            0.0,
+            "nor one whose height is not a number"
+        );
+        assert_eq!(lead_height(f32::INFINITY, f32::INFINITY, RibbonScale::DEFAULT), 0.0);
     }
 
     #[test]
     fn the_curve_runs_from_fight_through_each_hit_to_the_ko() {
         assert_eq!(
             curve(&story()),
-            vec![(3.6, 0.0), (10.0, 21.0), (20.0, -21.0), (51.0, 0.0)]
+            vec![(3.6, 0.0), (10.0, 10.5), (20.0, -10.5), (51.0, 0.0)]
         );
     }
 
     #[test]
     fn without_a_ko_the_curve_ends_at_the_last_hit() {
         let story = StoryView { t_ko: None, ..story() };
-        assert_eq!(curve(&story), vec![(3.6, 0.0), (10.0, 21.0), (20.0, -21.0)]);
+        assert_eq!(curve(&story), vec![(3.6, 0.0), (10.0, 10.5), (20.0, -10.5)]);
     }
 
     #[test]
     fn the_mesh_is_one_quad_per_side_per_step() {
         let colors = [FLUTE, TROMBONE];
-        let mesh = mesh(&story(), rect(), colors);
+        let mesh = mesh(&story(), rect(), colors, RibbonScale::DEFAULT);
         assert_eq!(mesh.indices.len() / 3, 2 * 3 * 2);
         check(&mesh, rect(), colors);
         let centre = centre_y(rect());
@@ -362,7 +484,7 @@ mod tests {
     #[test]
     fn a_lead_change_crosses_the_line_where_the_straight_line_does() {
         let rect = rect();
-        let mesh = mesh(&story(), rect, [FLUTE, TROMBONE]);
+        let mesh = mesh(&story(), rect, [FLUTE, TROMBONE], RibbonScale::DEFAULT);
         let x15 = x_of(15.0, rect.min.x, rect.width());
         let centre = centre_y(rect);
         let at_crossing = mesh
@@ -391,7 +513,7 @@ mod tests {
             ..story()
         };
         assert_eq!(curve(&story), vec![(3.6, 0.0), (51.0, 0.0)]);
-        let mesh = mesh(&story, rect(), [FLUTE, TROMBONE]);
+        let mesh = mesh(&story, rect(), [FLUTE, TROMBONE], RibbonScale::DEFAULT);
         check(&mesh, rect(), [FLUTE, TROMBONE]);
         let centre = centre_y(rect());
         assert!(mesh.vertices.iter().all(|v| v.pos.y == centre), "no fill");
@@ -405,18 +527,18 @@ mod tests {
             ..story()
         };
         assert_eq!(curve(&story), vec![(3.6, 0.0)]);
-        assert!(mesh(&story, rect(), [FLUTE, TROMBONE]).is_empty());
+        assert!(mesh(&story, rect(), [FLUTE, TROMBONE], RibbonScale::DEFAULT).is_empty());
     }
 
     #[test]
     fn hits_out_of_order_are_put_in_order() {
         let story = StoryView {
-            lead: vec![(20.0, -21.0), (10.0, 21.0)],
+            lead: vec![(20.0, -10.5), (10.0, 10.5)],
             ..story()
         };
         assert_eq!(
             curve(&story),
-            vec![(3.6, 0.0), (10.0, 21.0), (20.0, -21.0), (51.0, 0.0)]
+            vec![(3.6, 0.0), (10.0, 10.5), (20.0, -10.5), (51.0, 0.0)]
         );
     }
 
@@ -446,7 +568,7 @@ mod tests {
     fn a_ko_that_cannot_be_used_counts_as_none() {
         for t_ko in [Some(f64::NAN), Some(f64::INFINITY), Some(70.0), Some(2.0), Some(-1.0)] {
             let story = StoryView { t_ko, ..story() };
-            assert_eq!(curve(&story), vec![(3.6, 0.0), (10.0, 21.0), (20.0, -21.0)], "{t_ko:?}");
+            assert_eq!(curve(&story), vec![(3.6, 0.0), (10.0, 10.5), (20.0, -10.5)], "{t_ko:?}");
         }
         let at_end = StoryView {
             t_ko: Some(61.0),
@@ -511,8 +633,8 @@ mod tests {
             ],
             ..story()
         };
-        let plain = mesh(&story(), rect(), [FLUTE, TROMBONE]);
-        let marked = mesh(&marks, rect(), [FLUTE, TROMBONE]);
+        let plain = mesh(&story(), rect(), [FLUTE, TROMBONE], RibbonScale::DEFAULT);
+        let marked = mesh(&marks, rect(), [FLUTE, TROMBONE], RibbonScale::DEFAULT);
         assert_eq!(marked.vertices, plain.vertices);
         assert_eq!(marked.indices, plain.indices);
     }
@@ -534,7 +656,7 @@ mod tests {
             ..story()
         };
         for rect in [rect(), Rect::from_min_size(pos2(-50.0, 3.0), vec2(1320.0, 41.0))] {
-            let mesh = mesh(&story, rect, [FLUTE, TROMBONE]);
+            let mesh = mesh(&story, rect, [FLUTE, TROMBONE], RibbonScale::DEFAULT);
             assert!(!mesh.is_empty());
             check(&mesh, rect, [FLUTE, TROMBONE]);
             let top = mesh.vertices.iter().map(|v| v.pos.y).fold(f32::INFINITY, f32::min);
@@ -557,7 +679,10 @@ mod tests {
             Rect::from_min_max(pos2(10.0, -f32::MAX), pos2(410.0, f32::MAX)),
         ];
         for rect in rects {
-            assert!(mesh(&story(), rect, [FLUTE, TROMBONE]).is_empty(), "{rect:?}");
+            assert!(
+                mesh(&story(), rect, [FLUTE, TROMBONE], RibbonScale::DEFAULT).is_empty(),
+                "{rect:?}"
+            );
         }
     }
 
@@ -574,7 +699,7 @@ mod tests {
             Rect::from_min_size(pos2(0.0, 7.25), vec2(400.0, 28.5)),
         ] {
             let row = (rect.center().y - 0.5).round();
-            let mesh = mesh(&story, rect, [FLUTE, TROMBONE]);
+            let mesh = mesh(&story, rect, [FLUTE, TROMBONE], RibbonScale::DEFAULT);
             assert!(!mesh.is_empty());
             for v in &mesh.vertices {
                 assert_eq!(v.pos.y, row + 0.5, "the base lies in the line's row {row} in {rect:?}");
@@ -585,7 +710,7 @@ mod tests {
     #[test]
     fn a_ribbon_too_low_for_any_fill_lies_on_its_line() {
         let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 1.5));
-        let mesh = mesh(&story(), rect, [FLUTE, TROMBONE]);
+        let mesh = mesh(&story(), rect, [FLUTE, TROMBONE], RibbonScale::DEFAULT);
         check(&mesh, rect, [FLUTE, TROMBONE]);
         assert!(mesh.vertices.iter().all(|v| v.pos.y == centre_y(rect)));
     }

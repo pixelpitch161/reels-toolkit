@@ -225,7 +225,7 @@ fn story_lanes(ui: &mut Ui, vm: &ViewModel, story: &StoryView, rect: Rect, scrub
     let colors = vm.colors();
     let (r0, r1) = lane(1);
     let ribbon_rect = Rect::from_x_y_ranges(lanes.x_range(), r0..=r1);
-    ribbon::paint(&painter, ribbon_rect, story, colors, true);
+    ribbon::paint(&painter, ribbon_rect, story, colors, true, vm.ribbon);
     let x_of = |t: f32| ribbon::x_of(t, lanes.min.x, lanes.width());
     for mark in &story.firsts {
         if !(mark.who < 2 && mark.t.is_finite() && (0.0..=DUR).contains(&mark.t)) {

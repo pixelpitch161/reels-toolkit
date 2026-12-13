@@ -27,7 +27,7 @@ use crate::theme::{
 use crate::widgets::buttons;
 use crate::widgets::chips::{fighter_bar, object_row};
 use crate::widgets::fields::{self, Unit};
-use crate::widgets::ribbon;
+use crate::widgets::ribbon::{self, RibbonScale};
 use crate::wording;
 
 /// The filters column's width.
@@ -628,7 +628,7 @@ fn rows(ui: &mut Ui, vm: &ViewModel, rect: Rect, cols: SeedColumns, out: &mut Ve
             let response = ui
                 .scope_builder(UiBuilder::new().scope_id(id), |ui| {
                     object_row(ui, &name, chosen, ROW_H, |ui| {
-                        row_cells(ui, story, shown_rank, chosen, cols, &names, colors);
+                        row_cells(ui, story, shown_rank, chosen, cols, &names, (colors, vm.ribbon));
                     })
                     .0
                 })
@@ -683,7 +683,7 @@ fn row_cells(
     chosen: bool,
     cols: SeedColumns,
     names: &[String; 2],
-    colors: [[u8; 3]; 2],
+    (colors, scale): ([[u8; 3]; 2], RibbonScale),
 ) {
     let [rank_r, seed_r, lead_r, winner_r, ko_r, changes_r, story_r] = column_rects(ui.max_rect(), cols);
     let mono_text = |text: String| RichText::new(text).font(mono());
@@ -691,7 +691,7 @@ fn row_cells(
     cell(ui, rank_r, 0, false, |ui| plain(ui, mono_text(rank).color(MUTED)));
     cell(ui, seed_r, 1, false, |ui| plain(ui, mono_text(story.seed.to_string())));
     cell(ui, lead_r, 2, false, |ui| {
-        ribbon::small(ui, story, colors, lead_r.width())
+        ribbon::small(ui, story, colors, lead_r.width(), scale)
     });
     let ending = ending(story);
     cell(ui, winner_r, 3, false, |ui| {

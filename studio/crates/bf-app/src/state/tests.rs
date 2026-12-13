@@ -1964,3 +1964,60 @@ fn a_held_handicap_waits_for_its_release() {
     assert_eq!(count(&fx, is_measure), 1, "{fx:?}");
     assert_eq!(count(&fx, is_auto_balance), 0, "{fx:?}");
 }
+
+// US6: the pair's ribbon scale.
+
+/// A shortlist of `n` fits whose biggest lead is `biggest` engine HP.
+fn fit_list(n: usize, biggest: f32) -> Shortlist {
+    let rows = (0..n)
+        .map(|i| {
+            let mut story = sample::story(1000 + i as u64);
+            story.fits = true;
+            story.lead = vec![(10.0, 2.0), (20.0, if i == 0 { biggest } else { 1.0 })];
+            story
+        })
+        .collect();
+    Shortlist {
+        rows,
+        fits_total: n as u32,
+        ..sample_list()
+    }
+}
+
+#[test]
+fn the_ribbon_scale_is_fixed_at_twenty_fits() {
+    let mut s = ready();
+    searching(&mut s);
+    assert_eq!(s.vm.ribbon, RibbonScale::DEFAULT);
+    s.apply(Event::Shortlist {
+        r#gen: s.generation(),
+        list: fit_list(19, 30.0),
+    });
+    assert_eq!(s.vm.ribbon, RibbonScale::DEFAULT, "19 fits are not enough");
+    s.apply(Event::Shortlist {
+        r#gen: s.generation(),
+        list: fit_list(20, 24.0),
+    });
+    assert_eq!(s.vm.ribbon, RibbonScale { full: 24.0 });
+    s.apply(Event::Shortlist {
+        r#gen: s.generation(),
+        list: fit_list(40, 60.0),
+    });
+    assert_eq!(s.vm.ribbon, RibbonScale { full: 24.0 }, "fixed for the pair");
+    // A new handicap is the same pair: the scale stays.
+    s.dispatch(handicap(0, 2.0, true));
+    assert_eq!(s.vm.ribbon, RibbonScale { full: 24.0 });
+}
+
+#[test]
+fn new_fighters_reset_the_ribbon_scale() {
+    let mut s = ready();
+    searching(&mut s);
+    s.apply(Event::Shortlist {
+        r#gen: s.generation(),
+        list: fit_list(20, 24.0),
+    });
+    assert_eq!(s.vm.ribbon, RibbonScale { full: 24.0 });
+    s.dispatch(pick(1, "OBOE"));
+    assert_eq!(s.vm.ribbon, RibbonScale::DEFAULT);
+}

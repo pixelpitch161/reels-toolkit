@@ -305,17 +305,18 @@ pub fn story(seed: u64) -> StoryView {
         *v += d * (i as f64 / 29.0).powi(3);
     }
     let score = 6.2 + r() * 1.7;
-    let lead = l
+    let lead: Vec<(f32, f32)> = l
         .iter()
         .enumerate()
         .map(|(i, &v)| ((T_FIGHT + (ko - T_FIGHT) * i as f64 / 29.0) as f32, v as f32))
         .collect();
+    let lc_t = lead_changes(&lead);
     StoryView {
         seed,
         winner: Some(winner),
         t_ko: Some(ko),
         winner_hp: left,
-        lead_changes: lead_changes(&l),
+        lead_changes: lc_t.len() as u32,
         score,
         fits: true,
         misses: Vec::new(),
@@ -329,20 +330,22 @@ pub fn story(seed: u64) -> StoryView {
                 name: name.to_string(),
             })
             .collect(),
+        hp_x: 1.0,
+        lc_t,
     }
 }
 
-/// How often the lead changes hands: sign flips of the lead, counting only points outside the band -5 to 5.
-fn lead_changes(l: &[f64]) -> u32 {
-    let mut changes = 0;
+/// When the lead changes hands: the sign flips of the lead, counting only points outside the band -5 to 5.
+fn lead_changes(lead: &[(f32, f32)]) -> Vec<f32> {
+    let mut changes = Vec::new();
     let mut side: Option<bool> = None;
-    for &v in l {
+    for &(t, v) in lead {
         if v.abs() <= 5.0 {
             continue;
         }
         let ahead = v > 0.0;
         if side.is_some_and(|s| s != ahead) {
-            changes += 1;
+            changes.push(t);
         }
         side = Some(ahead);
     }

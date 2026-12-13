@@ -30,6 +30,7 @@ use crate::seam::upkeep::{SampleUpkeep, Upkeep};
 use crate::seam::{Command, Event};
 use crate::update::UpdateView;
 use crate::update::worker::Request;
+use crate::widgets::ribbon::RibbonScale;
 use crate::wording;
 use crate::wording::NO_DEVICE;
 
@@ -80,6 +81,9 @@ pub struct ViewModel {
     pub balance: BalanceView,
     pub filters: FilterSpec,
     pub shortlist: Shortlist,
+    /// The pair's ribbon scale (US6): fixed from the first shortlist that holds 20 fits, kept for the pair, back to
+    /// the default when the fighters change.
+    pub ribbon: RibbonScale,
     pub take: TakeView,
     /// The fights whose takes failed a check with this fight and this music, each with the first check it failed,
     /// in the order found. Forgotten when the fight or its music changes.
@@ -582,6 +586,8 @@ pub struct AppState {
     fighters_known: bool,
     /// A handicap slider or field is held: nothing starts by itself until it is let go.
     held: bool,
+    /// The pair's ribbon scale is fixed (`ViewModel.ribbon`); a change of fighters frees it.
+    ribbon_fixed: bool,
     /// The generation the current fighters were described for (`DescribeFight`): a description for it or any
     /// later generation is of these fighters.
     described: Gen,
@@ -616,6 +622,7 @@ impl AppState {
             balance: BalanceView::default(),
             filters: FilterSpec::default(),
             shortlist: idle_shortlist(settings.workers),
+            ribbon: RibbonScale::DEFAULT,
             take: TakeView::default(),
             transport: TransportView {
                 enabled: false,
@@ -684,6 +691,7 @@ impl AppState {
             balance_failed: false,
             fighters_known: false,
             held: false,
+            ribbon_fixed: false,
             described: 0,
             run: queue_run::QueueRun::default(),
             failed_frame: None,

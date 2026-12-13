@@ -85,6 +85,8 @@ pub fn story_view(c: &Candidate, t_fight: f64, hp_x: f64) -> StoryView {
                 name: wording::display_name(name),
             })
             .collect(),
+        hp_x,
+        lc_t: st.lc_t.iter().map(|&t| t as f32).collect(),
     }
 }
 
@@ -758,6 +760,8 @@ mod tests {
                         name: "Slide".to_string(),
                     },
                 ],
+                hp_x: 1.0,
+                lc_t: vec![20.0, 30.0, 41.0],
             }
         );
     }

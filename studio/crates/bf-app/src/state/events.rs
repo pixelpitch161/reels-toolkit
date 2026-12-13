@@ -90,6 +90,7 @@ impl AppState {
                 if stopped && self.vm.shortlist.state == SearchState::Searching {
                     self.vm.shortlist.state = SearchState::Stopped;
                 }
+                self.fix_ribbon();
             }
             Event::TakePicture { take, story, frames } => {
                 if self.wanted != Some(take) {

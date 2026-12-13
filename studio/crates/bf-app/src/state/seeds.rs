@@ -4,6 +4,7 @@ use super::{AppState, Effect, TakeView};
 use crate::model::shortlist::{FilterSpec, SearchState};
 use crate::model::{Step, View};
 use crate::seam::Command;
+use crate::widgets::ribbon::RibbonScale;
 
 /// The K.O. filter's bounds, in seconds.
 const KO: (f64, f64) = (30.0, 58.0);
@@ -21,6 +22,18 @@ impl AppState {
             draft: self.vm.draft.clone(),
             filters: self.vm.filters.clone(),
         }));
+    }
+
+    /// The pair's ribbon scale, from the first shortlist that holds 20 fits (US6); kept from then on.
+    pub(super) fn fix_ribbon(&mut self) {
+        if self.ribbon_fixed {
+            return;
+        }
+        let fits: Vec<_> = self.vm.shortlist.rows.iter().filter(|r| r.fits).cloned().collect();
+        if let Some(scale) = RibbonScale::from_fits(&fits) {
+            self.vm.ribbon = scale;
+            self.ribbon_fixed = true;
+        }
     }
 
     /// "Keep searching": only when no search is running (one already asked for, or a full shortlist, stays).
