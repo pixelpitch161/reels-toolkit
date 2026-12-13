@@ -25,6 +25,7 @@ mod flood;
 mod lacquer;
 pub mod look;
 pub mod personality;
+mod record;
 mod shared;
 pub mod sound;
 mod specials;

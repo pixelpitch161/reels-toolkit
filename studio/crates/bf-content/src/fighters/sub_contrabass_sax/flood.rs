@@ -27,6 +27,8 @@ const BRIGHT: V3 = [226.0, 220.0, 248.0];
 const WHITE: V3 = bold::WHITE;
 /// The dark of a drop's edge.
 const INK: V3 = [18.0, 15.0, 22.0];
+/// The lacquer on a dark floor, where black cannot show: wet and lit, a glossy dark violet.
+const LIT_LACQUER: V3 = [90.0, 82.0, 116.0];
 
 /// 13 METRES at one moment.
 struct Far {
@@ -224,10 +226,12 @@ fn circle<S: Surface + ?Sized>(img: &mut S, cam: &Cam, c: [f64; 2], r: f64, w: f
     }
 }
 
-/// The black lacquer laid outside the calm circle (out to `reach`), with two soft reflections of the lights.
-fn lacquer<S: Surface + ?Sized>(img: &mut S, cam: &Cam, m: &Mask, s: &Far, reach: f64) {
+/// The black lacquer laid outside the calm circle (out to `reach`), with two soft reflections of the lights; on a
+/// dark floor it is lit and its reflections are brighter.
+fn lacquer<S: Surface + ?Sized>(img: &mut S, cam: &Cam, m: &Mask, s: &Far, reach: f64, dark: bool) {
     let mut c = Clip { s: img, m };
-    px::poly(&mut c, &disc_pts(cam, s.me, reach, 0.01, 72), LACQUER, 0.93 * s.kin);
+    let body = if dark { LIT_LACQUER } else { LACQUER };
+    px::poly(&mut c, &disc_pts(cam, s.me, reach, 0.01, 72), body, 0.93 * s.kin);
     let k = bold::px_per_unit(cam, 0.0, 0.0, 0.0);
     for (p0, p1) in [([-2.6, -2.2], [1.9, -2.8]), ([-2.8, 0.6], [0.3, -2.9])] {
         px::line(
@@ -236,7 +240,7 @@ fn lacquer<S: Surface + ?Sized>(img: &mut S, cam: &Cam, m: &Mask, s: &Far, reach
             bold::at(cam, p1[0], p1[1], 0.01),
             0.5 * k,
             WHITE,
-            0.06 * s.kin,
+            if dark { 0.16 } else { 0.06 } * s.kin,
         );
     }
 }
@@ -260,7 +264,7 @@ fn lac_edge<S: Surface + ?Sized>(img: &mut S, cam: &Cam, s: &Far, dark: bool) {
 /// the enemy wades in it.
 fn flood(img: &mut Img<f32>, cam: &Cam, m: &Mask, s: &Far, dark: bool) {
     let reach = s.r0 + 7.0 * bold::ease_out(s.age / 0.35);
-    lacquer(img, cam, m, s, reach);
+    lacquer(img, cam, m, s, reach, dark);
     {
         let mut c = Clip { s: &mut *img, m };
         for &age in &s.ticks {
