@@ -673,6 +673,7 @@ pub(crate) mod tests {
             Command::Enqueue {
                 draft: d.clone(),
                 out_root: unused.clone(),
+                facts: None,
             },
             Command::RunJob {
                 id: 1,

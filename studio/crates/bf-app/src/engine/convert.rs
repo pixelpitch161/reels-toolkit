@@ -373,6 +373,8 @@ pub fn draft_of(ff: &FightFile, toml: &str) -> Draft {
             comment: o.comment.clone(),
             pick: o.pick_side(&fighters),
             count: (o.count > 0).then_some(o.count),
+            // the file does not say which request row it answered
+            fight: None,
         }),
         arrangement: None,
         // the style the file plays (Signature when it names none), so opening a file never changes its melodies
@@ -1385,6 +1387,7 @@ mod tests {
             comment: "flute vs trombone!!".to_string(),
             pick: Some(1),
             count: Some(7),
+            fight: None,
         }
     }
 

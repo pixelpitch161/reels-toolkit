@@ -109,6 +109,8 @@ pub enum Command {
     Enqueue {
         draft: Draft,
         out_root: PathBuf,
+        /// The video's facts for the history (`JobSpec::facts`), carried as they are.
+        facts: Option<crate::model::history::VideoFacts>,
     },
     /// Render one queued video: a stream of `Event::Job`. `speed` is Settings' "Video encoding" as it stood when the
     /// job started.

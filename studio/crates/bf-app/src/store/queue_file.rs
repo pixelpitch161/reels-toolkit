@@ -198,6 +198,7 @@ mod tests {
             seed: 18433,
             fight_toml: "seed = 18433\n[left]\nname = \"FLUTE\"\n".to_string(),
             out_root: PathBuf::from(r"C:\Users\Zoë Ångström\Videos\BALLFIGHT 動画"),
+            facts: None,
         }
     }
 

@@ -28,8 +28,10 @@ use std::path::{Path, PathBuf};
 
 use super::{Action, AppState, Effect, LibraryView, QueueAction, ViewModel};
 use crate::model::draft::Draft;
+use crate::model::history::{RequestLink, VideoFacts};
 use crate::model::library::FolderState;
 use crate::model::queue::{JobState, JobUpdate};
+use crate::model::story;
 use crate::model::{Gen, JobId, Notice, Step, View};
 use crate::seam::{Command, Event};
 use crate::wording;
@@ -67,6 +69,34 @@ enum OpenWhat {
     File(PathBuf),
     /// A queued job's fight text.
     Text(String),
+}
+
+/// The video's facts for the history as it is queued: the draft's arena (the Main Event with its mood), the take's
+/// story (none before it is drawn) and the request row it was started from, with who asked and what they said.
+pub fn video_facts(vm: &ViewModel) -> VideoFacts {
+    let d = &vm.draft;
+    let story = vm.take.story.as_ref();
+    let request = d.request.fight.clone().map(|fight| {
+        let handles = d.request.handles();
+        RequestLink {
+            fight,
+            people: d.request.count.unwrap_or(handles.len() as u32),
+            handles,
+            comment: d.request.comment.clone(),
+        }
+    });
+    VideoFacts {
+        venue: d.venue.clone(),
+        mood: (d.venue == bf_core::fightfile::VENUES[1]).then(|| d.venue_mood.clone()),
+        folder: None,
+        winner_hp: story.map(|s| s.winner_hp),
+        t_ko: story.and_then(|s| s.t_ko),
+        lead_changes: story.map(|s| s.lead_changes),
+        tags: story.map_or_else(Vec::new, |s| {
+            story::tags(s).iter().map(|t| t.words().to_string()).collect()
+        }),
+        request,
+    }
 }
 
 /// Why "Add to queue" cannot do anything now, in words; `None` when it can. The first of these that holds: a fight
@@ -165,6 +195,7 @@ impl AppState {
                     fx.push(Effect::Send(Command::Enqueue {
                         draft: self.vm.draft.clone(),
                         out_root: self.vm.settings.output_folder.clone(),
+                        facts: Some(video_facts(&self.vm)),
                     }));
                 }
             }
@@ -381,6 +412,10 @@ impl AppState {
             JobUpdate::Done { .. } | JobUpdate::Failed { .. } | JobUpdate::Cancelled
         );
         let is_done = matches!(update, JobUpdate::Done { .. });
+        let folder = match &update {
+            JobUpdate::Done { folder, .. } => Some(folder.clone()),
+            _ => None,
+        };
         let finished = match &update {
             JobUpdate::Done {
                 winner, finished_at, ..
@@ -394,10 +429,11 @@ impl AppState {
                         theme: ff.music.theme.clone(),
                         handicap: ff.handicap.clone(),
                     });
+                let facts = job.spec.facts.clone();
                 job.spec
                     .fighters
                     .clone()
-                    .map(|f| (f, job.spec.seed, details, *winner, *finished_at))
+                    .map(|f| (f, job.spec.seed, details, *winner, *finished_at, facts))
             }),
             _ => None,
         };
@@ -413,9 +449,12 @@ impl AppState {
             }
             // Review Focus 4: whatever the end, the queue goes on.
             self.save_and_run_next(fx);
-            if let Some((fighters, seed, details, winner, made)) = finished {
+            if let Some((fighters, seed, details, winner, made, facts)) = finished {
                 let winner = winner.and_then(|side| fighters.get(side).cloned());
-                self.vm.history.record_with(fighters, seed, details, winner, made);
+                let row = self.vm.history.record_with(fighters, seed, details, winner, made);
+                if let Some(facts) = facts {
+                    self.vm.history.set_video(row, VideoFacts { folder, ..facts });
+                }
                 fx.push(Effect::SaveHistory(self.vm.history.clone()));
             }
             if is_done {

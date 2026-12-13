@@ -7,8 +7,13 @@
 //! A row made before 1.8.2 knows only the fighters and the seed; a fight with those is taken as that row, as before,
 //! and the row then learns the rest. A pairing ignores sides: Flute vs Trombone and Trombone vs Flute are one
 //! pairing. The roster chips count uploaded fights only.
+//!
+//! Since the desk (2026-12-13) a row made by a render also keeps its video's facts ([`VideoFacts`]): the arena, the
+//! story, the folder and the request it answered, which the newest render of that fight replaces. Its one uploaded
+//! tick is the only tick there is: To post and Episodes both show it.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
@@ -33,6 +38,50 @@ pub struct FightRecord {
     /// The tempo, theme and handicap it was made with; missing in a row made before 1.8.2.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub details: Option<FightDetails>,
+    /// What its newest video holds; missing in a row made before the desk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<VideoFacts>,
+}
+
+/// What one video holds beyond its fight (theme, tempo and handicap stay in [`FightDetails`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VideoFacts {
+    /// The arena (a `picture.venue` word).
+    pub venue: String,
+    /// The Main Event's mood; none in the other arenas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mood: Option<String>,
+    /// The video's own folder, once it is done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<PathBuf>,
+    /// The winner's shown HP left at the K.O.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub winner_hp: Option<f64>,
+    /// The K.O., in seconds of the video.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub t_ko: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead_changes: Option<u32>,
+    /// The story tags, in words ("Photo finish").
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// The request it answers, if it was started from one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<RequestLink>,
+}
+
+/// The request a video answers: the request list's row, who asked and what they said.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RequestLink {
+    /// The request row's fight ("French Horn vs Trombone").
+    pub fight: String,
+    #[serde(default)]
+    pub handles: Vec<String>,
+    /// How many people asked.
+    #[serde(default)]
+    pub people: u32,
+    #[serde(default)]
+    pub comment: String,
 }
 
 /// What else makes a fight with the same fighters and seed another video.
@@ -107,6 +156,7 @@ impl History {
             made,
             uploaded: false,
             details,
+            video: None,
         });
         self.next_id = id.saturating_add(1);
         id
@@ -117,6 +167,17 @@ impl History {
         match self.fights.iter_mut().find(|row| row.id == id) {
             Some(row) => {
                 row.uploaded = uploaded;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Keeps `facts` as row `id`'s video, in place of any older one. False when there is no row `id`.
+    pub fn set_video(&mut self, id: u64, facts: VideoFacts) -> bool {
+        match self.fights.iter_mut().find(|row| row.id == id) {
+            Some(row) => {
+                row.video = Some(facts);
                 true
             }
             None => false,
@@ -234,6 +295,69 @@ mod tests {
 
     fn pair(a: &str, b: &str) -> [String; 2] {
         [a.to_string(), b.to_string()]
+    }
+
+    /// A video's facts in `venue`; the handle is an invented sample.
+    fn facts(venue: &str, mood: Option<&str>) -> VideoFacts {
+        VideoFacts {
+            venue: venue.to_string(),
+            mood: mood.map(str::to_string),
+            folder: Some(std::path::PathBuf::from("Videos").join("Flute vs Tuba 3")),
+            winner_hp: Some(4.0),
+            t_ko: Some(50.8),
+            lead_changes: Some(4),
+            tags: vec!["Photo finish".to_string()],
+            request: Some(RequestLink {
+                fight: "Flute vs Tuba".to_string(),
+                handles: vec!["@sample_viewer".to_string()],
+                people: 3,
+                comment: "sample: tuba all the way".to_string(),
+            }),
+        }
+    }
+
+    #[test]
+    fn the_same_fight_again_keeps_one_row_and_its_tick() {
+        let mut h = History::default();
+        let details = || {
+            Some(FightDetails {
+                tempo_bpm: 120.0,
+                theme: "big_top".to_string(),
+                handicap: vec![1.0, 0.42],
+            })
+        };
+        let id = h.record_with(pair("FLUTE", "TUBA"), 890, details(), Some("FLUTE".to_string()), 100);
+        assert!(h.set_video(id, facts("ice_rink", None)));
+        assert!(h.set_uploaded(id, true));
+        let again = h.record_with(pair("FLUTE", "TUBA"), 890, details(), Some("FLUTE".to_string()), 200);
+        assert_eq!(again, id);
+        assert!(h.set_video(again, facts("main_event", Some("red_hot"))));
+        assert_eq!(h.fights.len(), 1);
+        let row = h.fight(id).expect("the row");
+        assert!(row.uploaded, "the tick stays");
+        assert_eq!(row.made, 200);
+        assert_eq!(
+            row.video,
+            Some(facts("main_event", Some("red_hot"))),
+            "the facts follow the newest video"
+        );
+        assert!(!h.set_video(99, facts("original", None)), "no such row");
+    }
+
+    #[test]
+    fn old_rows_load_without_a_video() {
+        let old = "next_id = 1\n\n[[fights]]\nid = 0\nfighters = [\"FLUTE\", \"TUBA\"]\nseed = 890\nmade = 100\nuploaded = true\n";
+        let h: History = toml::from_str(old).expect("an old history");
+        assert_eq!(h.fights[0].video, None);
+        assert!(
+            !toml::to_string(&h).expect("written").contains("video"),
+            "nothing new is written for it"
+        );
+        // a row with its video goes out and comes back whole
+        let mut h = h;
+        assert!(h.set_video(0, facts("main_event", Some("red_hot"))));
+        let back: History = toml::from_str(&toml::to_string(&h).expect("written")).expect("read back");
+        assert_eq!(back, h);
     }
 
     #[test]

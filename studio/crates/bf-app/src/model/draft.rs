@@ -66,6 +66,9 @@ pub struct Request {
     pub pick: Option<usize>,
     /// How many people asked for this fight, if known.
     pub count: Option<u32>,
+    /// The request list's row this fight was started from ("French Horn vs Trombone"), if any.
+    #[serde(default)]
+    pub fight: Option<String>,
 }
 
 impl Request {

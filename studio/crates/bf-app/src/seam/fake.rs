@@ -327,7 +327,7 @@ impl Engine {
                 let items = self.take_items(take, &draft);
                 self.take = Some(self.script(items));
             }
-            Command::Enqueue { draft, out_root } => self.enqueue(&draft, out_root),
+            Command::Enqueue { draft, out_root, facts } => self.enqueue(&draft, out_root, facts),
             Command::RunJob {
                 id,
                 fight_toml,
@@ -535,7 +535,7 @@ impl Engine {
         ]
     }
 
-    fn enqueue(&self, draft: &Draft, out_root: PathBuf) {
+    fn enqueue(&self, draft: &Draft, out_root: PathBuf, facts: Option<crate::model::history::VideoFacts>) {
         let (Some(seed), Some(fight_toml)) = (draft.seed, fight_toml(draft)) else {
             let problem = match draft.seed {
                 None => "Pick a seed first.".to_string(),
@@ -559,6 +559,7 @@ impl Engine {
                 fight_toml,
                 out_root,
                 fighters: Some(draft.fighters.clone()),
+                facts,
             },
         });
     }
@@ -945,6 +946,7 @@ mod tests {
         handle.send(Command::Enqueue {
             draft: flute_trombone(Some(seed)),
             out_root: out_root.to_path_buf(),
+            facts: None,
         });
         let events = drain_until(handle, |e| matches!(e, Event::Enqueued { .. }));
         assert_eq!(events.len(), 1, "{events:?}");
@@ -1647,6 +1649,7 @@ mod tests {
         handle.send(Command::Enqueue {
             draft: flute_trombone(None),
             out_root: temp_root("odd"),
+            facts: None,
         });
         let events = drain(&handle);
         assert!(matches!(&events[..], [Event::EnqueueFailed { .. }]), "{events:?}");

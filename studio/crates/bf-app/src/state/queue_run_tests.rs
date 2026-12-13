@@ -238,6 +238,7 @@ fn spec(title: &str) -> JobSpec {
         seed: 9120,
         fight_toml: format!("# {title}\nseed = 9120\n"),
         out_root: root(),
+        facts: None,
     }
 }
 
@@ -341,7 +342,7 @@ fn adding_sends_exactly_when_nothing_is_in_the_way() {
             }
             None => {
                 assert_eq!(fx.len(), 1, "{fx:?}");
-                assert!(matches!(&sent(&fx)[..], [Command::Enqueue { draft, out_root }]
+                assert!(matches!(&sent(&fx)[..], [Command::Enqueue { draft, out_root, .. }]
                     if draft == &s.vm.draft && draft.seed == Some(20418) && out_root == &root()));
             }
         }
@@ -1495,6 +1496,68 @@ fn rendering_the_same_fight_again_keeps_one_row() {
     assert_eq!(rows[0].made, 200);
     assert_eq!(rows[0].winner.as_deref(), Some("TROMBONE"));
     assert!(rows[0].uploaded);
+}
+
+#[test]
+fn a_finished_job_records_its_video() {
+    use crate::model::history::{RequestLink, VideoFacts};
+    // Queued: the draft's arena, the take's story and the started request (a sample handle) go with the job.
+    let mut s = all_well();
+    s.vm.draft.venue = "main_event".to_string();
+    s.vm.draft.venue_mood = "red_hot".to_string();
+    s.vm.draft.request.by = "@sample_viewer, @sample_two".to_string();
+    s.vm.draft.request.comment = "sample: who wins?".to_string();
+    s.vm.draft.request.count = Some(5);
+    s.vm.draft.request.fight = Some("Flute vs Trombone".to_string());
+    let story = s.vm.take.story.clone().expect("the take's story");
+    let fx = s.dispatch(Action::AddToQueue);
+    let Some(Command::Enqueue { facts: Some(facts), .. }) = sent(&fx).into_iter().next() else {
+        panic!("{fx:?}")
+    };
+    let want = VideoFacts {
+        venue: "main_event".to_string(),
+        mood: Some("red_hot".to_string()),
+        folder: None,
+        winner_hp: Some(story.winner_hp),
+        t_ko: story.t_ko,
+        lead_changes: Some(story.lead_changes),
+        tags: crate::model::story::tags(&story)
+            .iter()
+            .map(|t| t.words().to_string())
+            .collect(),
+        request: Some(RequestLink {
+            fight: "Flute vs Trombone".to_string(),
+            handles: vec!["@sample_viewer".to_string(), "@sample_two".to_string()],
+            people: 5,
+            comment: "sample: who wins?".to_string(),
+        }),
+    };
+    assert_eq!(facts, want);
+    // Done: the row keeps them, with the video's folder.
+    let mut s = ready();
+    let mut spec = spec("Flute vs Trombone");
+    spec.fighters = Some(["FLUTE".to_string(), "TROMBONE".to_string()]);
+    spec.facts = Some(want.clone());
+    s.apply(Event::Enqueued { spec });
+    let fx = s.apply(job(1, done_at(Some(0), 100)));
+    let row = &s.vm.history.fights[0];
+    assert_eq!(
+        row.video,
+        Some(VideoFacts {
+            folder: Some(root().join("flute_vs_trombone")),
+            ..want
+        })
+    );
+    assert_eq!(history_saves(&fx), vec![s.vm.history.clone()]);
+    // An arena with no moods keeps none, and a request typed by hand (no request row) links none.
+    let mut s = all_well();
+    s.vm.draft.venue = "ice_rink".to_string();
+    s.vm.draft.request.by = "@sample_viewer".to_string();
+    let fx = s.dispatch(Action::AddToQueue);
+    let Some(Command::Enqueue { facts: Some(facts), .. }) = sent(&fx).into_iter().next() else {
+        panic!("{fx:?}")
+    };
+    assert_eq!((facts.mood, facts.request), (None, None));
 }
 
 #[test]

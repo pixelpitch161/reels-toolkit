@@ -39,6 +39,7 @@ pub fn spec(title: &str, colors: [[u8; 3]; 2], theme: &str, seed: u64) -> JobSpe
         seed,
         fight_toml: format!("seed = {seed}\n"),
         out_root: videos(),
+        facts: None,
     }
 }
 
