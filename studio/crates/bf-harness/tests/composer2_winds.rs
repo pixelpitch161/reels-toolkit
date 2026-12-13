@@ -11,6 +11,7 @@ written::fights! {
     mellophone: "MELLOPHONE" v "CLARINET",
     trombone: "TROMBONE" v "TRUMPET",
     baritone_horn: "BARITONE HORN" v "TRUMPET",
+    bass_trumpet: "BASS TRUMPET" v "TRUMPET",
     euphonium: "EUPHONIUM" v "CLARINET",
     sousaphone: "SOUSAPHONE" v "TRUMPET",
     ophicleide: "OPHICLEIDE" v "CLARINET",

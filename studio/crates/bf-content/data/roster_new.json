@@ -839,9 +839,9 @@
     "unlock2": {"name": "SHIELD CHARGE", "kind": "shield_charge", "every_bars": 6},
     "low": {"name": "SPLITTING THE ANVIL", "kind": "split_anvil"}
    },
-   "pp": "TROMBONE",
+   "pp": "BASS TRUMPET",
    "register": [40, 70],
-   "idiom": "combo"
+   "idiom": "fanfare"
   }
  ]
 }

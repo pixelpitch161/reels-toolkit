@@ -1,10 +1,9 @@
 //! BASS TRUMPET's standard attack, the hammer throw (`bf_sim::brain::btrumpet`), in the picture (the owner's pick
-//! CH13E, in ember). A chain runs out of
-//! the bell to a sword's grip; the blade spins round the horn at mid height, faster on each of the motif's notes,
-//! leaving a smear of its own colour behind it; at full spin the chain runs out and the blade flies straight at the
-//! enemy, cuts, bounces off them tumbling (or off a rope, with a clang of sparks), and is reeled back in. Where it
-//! cuts, a slash and sparks. Ember: a red-hot blade on an iron chain, a fire ribbon shedding embers, scorch marks
-//! where it cut.
+//! CH13E, in ember). A chain runs out of the bell to a sword's grip; the blade spins round the horn at mid height,
+//! faster on each of the motif's notes, leaving a smear of its own colour behind it; at full spin the chain runs out
+//! and the blade flies straight at the enemy, cuts, bounces off them tumbling (or off a rope, with a clang of sparks),
+//! and is reeled back in. Where it cuts, a slash and sparks. Ember: a red-hot blade on an iron chain, a fire ribbon
+//! shedding embers, scorch marks where it cut.
 //!
 //! Where the blade is comes from the engine's pieces (`bt_spin`, `bt_throw`, `bt_bounce`, `bt_reel`) worked out the
 //! engine's way (`bf_sim::brain::btrumpet::{turned, flown, reeled}`, copied here).

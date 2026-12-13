@@ -1,15 +1,14 @@
-//! BASS TRUMPET's part while it is on the try-out workbench: the hammer throw (`bf_sim::brain::btrumpet`) as
-//! music. Every bar the sword motif's three rising notes spin the blade up (TROMBONE's voice, borrowed: bass
-//! trumpets are played by trombonists), each with a rattle of chain; the blade swishes once a turn, louder and
-//! shorter as it speeds up; the throw is a rush of air with the chain running out, a rope it bounces off clanks,
-//! the reel-in is a low stab and the chain whipping back; and each cut is a hiss of hot metal. VALKYRIE RIDE: a horn call for each lane, hooves at the gallop
-//! and a rush of air as its rider crosses, and a heavy blow where it tramples them. SHIELD CHARGE: a low note held
-//! under the shields' whirr as it winds up, faster and louder; a clang where a shield bats them; the wall locking
-//! with a clank and a high stab; a roar of air and a low blast as it charges; the biggest blow of all where it
-//! meets them, with a hiss of fire; a crash where a charge that missed meets the rope. SPLITTING THE ANVIL: a
-//! whistle as the anvil falls and a heavy, ringing thud as it lands; the blow is the anvil's own high ring with a
-//! crack and a low stab of the horn, the cracks crackle as they run, and each burst is a boom and a roar of fire
-//! (the middle one biggest), with a hiss of fire.
+//! BASS TRUMPET's part: the hammer throw (`bf_sim::brain::btrumpet`) as music. Every bar the sword motif's three rising
+//! notes spin the blade up (its own voice, `voice.rs`), each with a rattle of chain; the blade swishes once a turn,
+//! louder and shorter as it speeds up; the throw is a rush of air with the chain running out, a rope it bounces off
+//! clanks, the reel-in is a low stab and the chain whipping back; and each cut is a hiss of hot metal. VALKYRIE RIDE: a
+//! horn call for each lane, hooves at the gallop and a rush of air as its rider crosses, and a heavy blow where it
+//! tramples them. SHIELD CHARGE: a low note held under the shields' whirr as it winds up, faster and louder; a clang
+//! where a shield bats them; the wall locking with a clank and a high stab; a roar of air and a low blast as it
+//! charges; the biggest blow of all where it meets them, with a hiss of fire; a crash where a charge that missed meets
+//! the rope. SPLITTING THE ANVIL: a whistle as the anvil falls and a heavy, ringing thud as it lands; the blow is the
+//! anvil's own high ring with a crack and a low stab of the horn, the cracks crackle as they run, and each burst is a
+//! boom and a roar of fire (the middle one biggest), with a hiss of fire.
 
 use bf_core::dmath;
 use bf_core::harmony::HarmonyError;
@@ -50,7 +49,7 @@ impl BassTrumpetSound {
         if self.k == 0 { -0.15 } else { 0.15 }
     }
 
-    /// A note of the borrowed voice held for `secs`.
+    /// A note of its voice held for `secs`.
     fn note(&self, ctx: &MusicCtx, m: i32, secs: f64, vel: f64) -> Samples {
         let dur = round_nd(py_max(0.1, secs), 3);
         let x = ctx.note(

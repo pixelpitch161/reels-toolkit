@@ -25,6 +25,8 @@ use crate::roster::{AbilityCfg, AbilityKind};
 pub mod anvil;
 pub mod charge;
 pub mod ride;
+#[cfg(test)]
+mod tests;
 
 /// The fighter.
 pub const NAME: &str = "BASS TRUMPET";

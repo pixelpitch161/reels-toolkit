@@ -1,12 +1,11 @@
-//! BASS TRUMPET: a new fighter on the try-out workbench (brainstorm of Dec 10, 2026), a developer fighter until its
-//! move set is picked: never offered in the app (not in `PORTED`, no place in the score order). Its moves are the
-//! engine's workbench file (`bf_sim::brain::btrumpet`): for now the standard attack CH13, the hammer throw, the level
-//! 2 special VALKYRIE RIDE (`ride.rs` draws it) and the level 3 special SHIELD CHARGE (`charge.rs` draws it).
+//! BASS TRUMPET, the 49th fighter, born reworked (brainstorm of Dec 10, 2026; the owner's picks CH13E, VK1E, SL2E
+//! and AV1E, all in ember). Its moves are the engine's (`bf_sim::brain::btrumpet`): the standard attack HAMMER
+//! THROW, the level 2 special VALKYRIE RIDE (`ride.rs` draws it), the level 3 special SHIELD CHARGE (`charge.rs`)
+//! and the low special SPLITTING THE ANVIL (`anvil.rs`).
 //!
-//! `look.rs` is its `Look` (the model as the ball; `lab.rs` draws the chain and the blade from the workbench's
-//! events), `sound.rs` its part (the sword motif's three notes, the chain and the cuts), `card.rs` its card,
-//! `personality.rs` its musical personality. Until its own voice and model are built it plays TROMBONE's voice
-//! (bass trumpets are played by trombonists) and wears the TRUMPET's model.
+//! `look.rs` is its `Look` (the model as the ball; `lab.rs` draws the chain and the red-hot blade from the fight's
+//! events), `sound.rs` its part (the sword motif's three notes, the chain and the cuts) and `voice.rs` its
+//! instrument, `card.rs` its card, `personality.rs` its musical personality.
 
 use std::sync::Arc;
 
@@ -23,19 +22,21 @@ pub mod look;
 pub mod personality;
 mod ride;
 pub mod sound;
+pub mod voice;
 
 pub use card::{CARD, card};
 pub use look::BassTrumpetLook;
 pub use sound::BassTrumpetSound;
+pub use voice::BassTrumpetVoice;
 
 /// Its look.
 pub fn look() -> Option<Box<dyn Look>> {
     Some(Box::new(BassTrumpetLook::default()))
 }
 
-/// Its instrument voice: TROMBONE's for now (the roster's `pp`).
+/// Its instrument voice.
 pub fn voice() -> Option<Arc<dyn Voice>> {
-    crate::fighters::trombone::voice()
+    Some(Arc::new(BassTrumpetVoice))
 }
 
 /// Its part on side `k` of the fight `ff`.

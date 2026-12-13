@@ -566,8 +566,54 @@ impl BrassParts {
         top: 72.0,
         ..TRUMPET
     };
+    /// Bt1, the bass trumpet in B flat (the 49th fighter's, Dec 2026): a trumpet built an octave down, the trombone's
+    /// length of tube (its fundamental the trombone's B flat) but the trumpet's shape: four rotary valves, a long,
+    /// narrow cylindrical bore (11.4 mm, under the tenor trombone's) and a modest bell (22 cm), played with a trombone
+    /// mouthpiece. So it has the trombone's ring (the mouthpiece's) over a narrower, more cylindrical tube: a firmer,
+    /// brighter, more focused note than the trombone's, the trumpet's edge an octave down, that turns to a hard
+    /// brassy blare when loud (the long cylinder steepens the wave). Played straight, little vibrato (Wagner's
+    /// heroic calls). It takes the straight, cup, harmon, plunger and practice mutes; no hand in the bell, so a
+    /// stopped note is an open one.
+    pub const BT1: BrassParts = BrassParts {
+        name: "Bt1",
+        m0: 34.0,
+        valves: 11,
+        minpart: 1,
+        maxpart: 12,
+        nmodes: 16,
+        r1: 0.72,
+        w1: 0.22,
+        zc: 2.9e6,
+        zp: 30e6,
+        fmp: 480.0,
+        sig: 1.3,
+        fc: 800.0,
+        q0: 33.0,
+        qlo: 18.0,
+        mu: 2.0,
+        lw: 0.0125,
+        lcyl: 2.3,
+        bell_fc: 600.0,
+        bell2: 0.45,
+        bell_lp: 8500.0,
+        fref: 233.0,
+        pmin: 950.0,
+        pmax: 8800.0,
+        vib_cents: 4.0,
+        vib_hz: 5.4,
+        vib_wait: 0.3,
+        amin: -0.6,
+        nalpha: 9,
+        mute_ok: 0x07F,
+        mutes: super::brass_tune::BT1_MUTES,
+        full: super::brass_tune::BT1_FULL,
+        gain: super::brass_tune::BT1_GAIN,
+        table: super::brass_tune::BT1,
+        top: 74.0,
+        ..TRUMPET
+    };
     /// Every pick, for the table maker and the tests.
-    pub const PICKS: [BrassParts; 11] = [
+    pub const PICKS: [BrassParts; 12] = [
         BrassParts::TP1,
         BrassParts::CO1,
         BrassParts::FH1,
@@ -579,6 +625,7 @@ impl BrassParts {
         BrassParts::SU1,
         BrassParts::OP1,
         BrassParts::BH1,
+        BrassParts::BT1,
     ];
 
     /// What a lowering costs the player: the valves pressed, or on a keyed horn the keys moved from the whole tube
@@ -3152,6 +3199,32 @@ pub(super) mod tests {
         }
         // the tongue stops are the player's, not a mute's
         assert_ne!(with(&op, Mute::Choked), open(&op));
+    }
+
+    /// The bass trumpet (Bt1) sits on its notes from the bottom of its fighter's register to the top, held (vibrato
+    /// off): the table's trial runs.
+    #[test]
+    fn the_bass_trumpet_plays_in_tune_across_its_range() {
+        let p = pick("Bt1");
+        for m in [40.0, 43.0, 46.0, 50.0, 53.0, 58.0, 62.0, 65.0, 68.0, 70.0] {
+            let x = render(&p, &still(m, 1.0, 0.7), 0, FS);
+            let c = pitch(&x, hz(m), 0.4, 0.9, FS);
+            assert!(c.abs() < 3.0, "Bt1 {m}: {c:.2} cents");
+        }
+    }
+
+    /// The bass trumpet is not a trombone: the same length of tube, but a trumpet's narrower bore and smaller bell,
+    /// so on the same notes its upper harmonics (6th to 12th) stand higher against the fundamental.
+    #[test]
+    fn the_bass_trumpet_is_brighter_than_the_trombone() {
+        for m in [46.0, 53.0, 60.0] {
+            let up = |name: &str| {
+                let x = render(&pick(name), &still(m, 0.6, 0.7), 0, FS);
+                upper(&x, hz(m), 6, 12, 0.2, 0.5, FS)
+            };
+            let (tb, bt) = (up("Tb1"), up("Bt1"));
+            assert!(bt > tb + 1.0, "{m}: Tb1 {tb:.1}, Bt1 {bt:.1} dB");
+        }
     }
 
     /// The baritone is not a euphonium: on the same notes its upper harmonics (6th to 12th) stand higher against

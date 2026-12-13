@@ -1,5 +1,5 @@
-//! BASS TRUMPET's look while it is on the try-out workbench. The ball is its model (the TRUMPET's for now); the
-//! chain and the whirling blade are drawn by `lab.rs` from the workbench's events. It shatters into brass tube,
+//! BASS TRUMPET's look. The ball is its model; the chain and the red-hot blade are drawn by `lab.rs` from the
+//! fight's events. It shatters into brass tube,
 //! valves and links of chain.
 
 use bf_core::dmath;
@@ -42,6 +42,11 @@ pub struct BassTrumpetLook {
 }
 
 impl Look for BassTrumpetLook {
+    /// Its own panel on the VS card ([`crate::fighters::shared::panels::bass_trumpet`]).
+    fn title_pattern(&self, base: &mut bf_picture::img::RgbF) {
+        crate::fighters::shared::panels::bass_trumpet(base);
+    }
+
     /// Its shatter parts: lengths of brass tube, valves and links of its chain.
     fn shards(&self) -> Vec<String> {
         [("tube", 6), ("valve", 4), ("link", 5)]
