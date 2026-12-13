@@ -1,5 +1,6 @@
 //! The draft and what feeds the fight: the fighters, the tempo, the handicap and the music settings, the balance
-//! run, the captions, and the one place where a new generation begins (`AppState::settle`).
+//! run, the captions, and the one place where a new generation begins (`AppState::settle`), which also starts the
+//! fight's background work as soon as both corners are filled (`AppState::kick`, US3).
 
 use super::{AppState, BalanceView, Effect, FightKey, MusicKey, TakeView, TuningAsk, idle_shortlist};
 use crate::model::Platform;
@@ -7,7 +8,6 @@ use crate::model::balance::BalanceStats;
 use crate::model::draft::{Draft, FighterTuning};
 use crate::model::shortlist::SearchState;
 use crate::model::take::PlayerCmd;
-use crate::model::{Step, View};
 use crate::seam::Command;
 
 /// The lowest and highest damage multiplier.
@@ -15,10 +15,16 @@ const HANDICAP: (f64, f64) = (0.05, 12.0);
 
 impl AppState {
     /// The one place every action and event goes through, at its end (and wherever an action must ask the engine
-    /// something about the fight it has just made). When what feeds the fight differs from what fed the current
-    /// generation, a new generation begins. When only the music settings changed and a seed is chosen, a new take
-    /// of that seed is asked for. Calling it again with nothing changed does nothing.
+    /// something about the fight it has just made): `refeed`, then `kick`. Calling it again with nothing changed
+    /// does nothing.
     pub(crate) fn settle(&mut self, fx: &mut Vec<Effect>) {
+        self.refeed(fx);
+        self.kick(fx);
+    }
+
+    /// When what feeds the fight differs from what fed the current generation, a new generation begins. When only
+    /// the music settings changed and a seed is chosen, a new take of that seed is asked for.
+    pub(crate) fn refeed(&mut self, fx: &mut Vec<Effect>) {
         let Some(key) = self.fight_key() else {
             return;
         };
@@ -95,6 +101,7 @@ impl AppState {
         self.vm.balance = BalanceView::default();
         self.measuring = false;
         self.balance_stopped = false;
+        self.balance_failed = false;
         self.vm.take = TakeView::default();
         self.vm.failed_fits.clear();
         self.wanted = None;
@@ -105,13 +112,35 @@ impl AppState {
             self.vm.pair_music = None;
             self.vm.fight_problem = None;
             self.described = self.generation;
+            self.fighters_known = false;
+            self.held = false;
         }
         fx.push(self.card_or_clear());
         if fighters_changed {
             fx.push(self.describe_fight());
         }
-        if self.vm.view == View::Step(Step::Seeds) {
-            // §4: the search restarts. On any other view it restarts when Seeds is next shown.
+    }
+
+    /// Starts the fight's background work as soon as it may (US3): once both fighters are described with no
+    /// problem and no handicap is held, a fight with no numbers is balanced when its handicap is even and measured
+    /// otherwise; once it has numbers, or the owner stopped its balance, the search starts. A balance or measurement
+    /// that failed starts nothing more in its generation. On any view; the arena, the mood, the intro switches, the
+    /// captions and the request never get here with anything new to start, as they feed no fight.
+    pub(crate) fn kick(&mut self, fx: &mut Vec<Effect>) {
+        if !self.can_ask() || !self.fighters_known || self.held || self.balance_failed {
+            return;
+        }
+        let b = &self.vm.balance;
+        if b.stats.is_none() && b.running.is_none() && !self.measuring && !self.balance_stopped {
+            if self.vm.draft.handicap == [1.0, 1.0] {
+                self.auto_balance(fx);
+            } else {
+                self.measure(fx);
+            }
+            return;
+        }
+        let ready = b.stats.is_some() || (self.balance_stopped && b.running.is_none() && !self.measuring);
+        if ready && self.vm.shortlist.state == SearchState::Idle {
             self.start_search(fx);
         }
     }
@@ -372,13 +401,15 @@ impl AppState {
     }
 
     /// One fighter's damage multiplier, kept in 0.05 to 12.0 and rounded to two decimals; measured on release.
+    /// While the slider or field is held nothing starts (`kick`), so a drag does not measure every step.
     pub(super) fn set_handicap(&mut self, side: usize, value: f64, released: bool, fx: &mut Vec<Effect>) {
         if side > 1 || !value.is_finite() {
             return;
         }
         self.vm.draft.handicap[side] = (value.clamp(HANDICAP.0, HANDICAP.1) * 100.0).round() / 100.0;
+        self.held = !released;
         if released {
-            self.settle(fx);
+            self.refeed(fx);
             self.measure(fx);
         }
     }
@@ -394,28 +425,17 @@ impl AppState {
             return;
         };
         self.vm.draft.handicap = series;
-        self.settle(fx);
+        self.held = false;
+        self.refeed(fx);
         self.measure(fx);
     }
 
+    /// An even fight, measured (a handicap set by hand is measured, never balanced away).
     pub(super) fn reset_handicap(&mut self, fx: &mut Vec<Effect>) {
         self.vm.draft.handicap = [1.0, 1.0];
-        self.settle(fx);
+        self.held = false;
+        self.refeed(fx);
         self.measure(fx);
-    }
-
-    /// The Balance step opens: with no numbers and nothing running, balance an even fight, measure any other; but
-    /// not when the owner stopped a balance run in this generation.
-    pub(super) fn open_balance(&mut self, fx: &mut Vec<Effect>) {
-        let b = &self.vm.balance;
-        if b.stats.is_some() || b.running.is_some() || self.measuring || self.balance_stopped {
-            return;
-        }
-        if self.vm.draft.handicap == [1.0, 1.0] {
-            self.auto_balance(fx);
-        } else {
-            self.measure(fx);
-        }
     }
 
     fn measure(&mut self, fx: &mut Vec<Effect>) {
@@ -440,8 +460,8 @@ impl AppState {
         }));
     }
 
-    /// Stops a balance run; its progress and result, if still on their way, are then ignored. Opening Balance again
-    /// in this generation does not start another by itself (ruling M2-R16).
+    /// Stops a balance run; its progress and result, if still on their way, are then ignored. No other starts by
+    /// itself in this generation (ruling M2-R16); the search starts with the handicap the draft has (`kick`).
     pub(super) fn stop_balance(&mut self, fx: &mut Vec<Effect>) {
         if self.vm.balance.running.take().is_some() {
             self.balance_stopped = true;

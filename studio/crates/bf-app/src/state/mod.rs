@@ -573,8 +573,15 @@ pub struct AppState {
     /// A measurement was asked for in this generation and has not come back.
     measuring: bool,
     /// The owner stopped a balance run in this generation, or a balance run or measurement failed
-    /// (`Event::BalanceFailed`), so opening Balance does not start another by itself.
+    /// (`Event::BalanceFailed`), so no other starts by itself (`kick`).
     balance_stopped: bool,
+    /// A balance run or measurement failed in this generation: neither another nor the search starts by itself.
+    balance_failed: bool,
+    /// The current fighters were described with no problem (`Event::FightInfo`): until then nothing starts by
+    /// itself. A change of fighters clears it.
+    fighters_known: bool,
+    /// A handicap slider or field is held: nothing starts by itself until it is let go.
+    held: bool,
     /// The generation the current fighters were described for (`DescribeFight`): a description for it or any
     /// later generation is of these fighters.
     described: Gen,
@@ -674,6 +681,9 @@ impl AppState {
             title_card: None,
             measuring: false,
             balance_stopped: false,
+            balance_failed: false,
+            fighters_known: false,
+            held: false,
             described: 0,
             run: queue_run::QueueRun::default(),
             failed_frame: None,
@@ -831,19 +841,14 @@ impl AppState {
         self.vm.status = self.status();
     }
 
-    /// Shows a step, the Library or Settings. Opening Balance with nothing measured balances or measures; opening
-    /// Seeds with no search asked for starts one.
+    /// Shows a step, the Library or Settings. Opening a step starts no work: the balance and the search start as
+    /// soon as both corners are filled (`kick`, US3).
     fn go(&mut self, view: View, fx: &mut Vec<Effect>) {
         self.vm.view = view;
         match view {
             View::Step(step) => {
                 self.vm.step = step;
                 self.retake_if_stale(fx);
-                match step {
-                    Step::Balance => self.open_balance(fx),
-                    Step::Seeds if self.vm.shortlist.state == SearchState::Idle => self.start_search(fx),
-                    _ => {}
-                }
             }
             // The library is scanned each time it opens.
             View::Library => self.scan_library(fx),

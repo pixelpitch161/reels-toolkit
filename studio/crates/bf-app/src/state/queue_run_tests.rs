@@ -34,6 +34,28 @@ fn ready() -> AppState {
 }
 
 /// The commands among `effects`, in order.
+/// The fighters' description arrives for the current generation, with no problem: the balance starts (US3).
+fn described(s: &mut AppState) -> Vec<Effect> {
+    s.apply(Event::FightInfo {
+        r#gen: s.generation(),
+        pair_rules: Vec::new(),
+        captions: sample::captions(),
+        title_card: None,
+        problem: None,
+        music: None,
+    })
+}
+
+/// The fighters described and the balance's numbers in: the search runs.
+fn searching(s: &mut AppState) {
+    described(s);
+    s.apply(Event::Balanced {
+        r#gen: s.generation(),
+        handicap: s.vm.draft.handicap,
+        stats: sample::stats(),
+    });
+}
+
 fn sent(effects: &[Effect]) -> Vec<Command> {
     effects
         .iter()
@@ -468,7 +490,7 @@ fn the_status_counts_down() {
 #[test]
 fn the_rendering_line_outranks_the_search_but_not_a_problem() {
     let mut s = ready();
-    s.dispatch(Action::Go(View::Step(Step::Seeds)));
+    searching(&mut s);
     assert_eq!(s.vm.status, "Searching on 7 cores");
     s.apply(enqueued("Tuba vs Bass drum"));
     assert_eq!(s.vm.status, "Rendering Tuba vs Bass drum");
@@ -945,7 +967,7 @@ fn opened(s: &AppState, fighters: [&str; 2], seed: u64) -> Event {
 fn a_background_result_does_not_cancel_an_open() {
     let mut s = ready();
     // A balance run is going when the owner reopens a video.
-    s.dispatch(Action::Go(View::Step(Step::Balance)));
+    described(&mut s);
     assert!(s.vm.balance.running.is_some());
     s.dispatch(Action::Go(View::Library));
     let entries = library(&mut s);
@@ -1046,15 +1068,16 @@ fn an_opened_fight_lands_through_its_step() {
         let fx = s.apply(opened(&s, ["TUBA", "BASS DRUM"], 9120));
         assert_eq!(s.vm.view, View::Step(step));
         assert_eq!(s.vm.step, step);
-        let balances = sent(&fx)
-            .iter()
-            .filter(|c| matches!(c, Command::AutoBalance { .. }))
-            .count();
-        match step {
-            Step::Seeds => assert_eq!((starts(&fx, s.generation()), balances), (1, 0), "{fx:?}"),
-            Step::Balance => assert_eq!((starts(&fx, s.generation()), balances), (0, 1), "{fx:?}"),
-            _ => assert_eq!((starts(&fx, s.generation()), balances), (0, 0), "{fx:?}"),
-        }
+        let balances = |fx: &[Effect]| {
+            sent(fx)
+                .iter()
+                .filter(|c| matches!(c, Command::AutoBalance { .. }))
+                .count()
+        };
+        // The step it lands on starts nothing; the fighters' description starts the balance (US3).
+        assert_eq!((starts(&fx, s.generation()), balances(&fx)), (0, 0), "{step:?}: {fx:?}");
+        let fx = described(&mut s);
+        assert_eq!((starts(&fx, s.generation()), balances(&fx)), (0, 1), "{step:?}: {fx:?}");
     }
 }
 

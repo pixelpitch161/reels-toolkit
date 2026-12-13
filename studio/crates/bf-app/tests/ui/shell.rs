@@ -209,10 +209,11 @@ fn clicking_a_step_goes_there() {
     harness.run();
     assert_eq!(harness.state().state.vm.view, View::Step(Step::Seeds));
     assert_eq!(harness.state().log, vec![Action::Go(View::Step(Step::Seeds))]);
-    // In showing mode the commands are kept, not sent, and each is given once.
+    // In showing mode the commands are kept, not sent, and each is given once. Opening a step starts no work:
+    // the balance and the search start as soon as both corners are filled (US3).
     let sent = harness.state_mut().sent();
     assert!(
-        sent.iter().any(|c| matches!(c, Command::StartSearch { .. })),
+        !sent.iter().any(|c| matches!(c, Command::StartSearch { .. })),
         "{sent:?}"
     );
     assert!(harness.state_mut().sent().is_empty());

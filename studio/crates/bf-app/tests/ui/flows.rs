@@ -195,6 +195,27 @@ fn row_reads(harness: &Harness<'_, BfApp>, seed: u64, start: &str) -> bool {
 }
 
 /// Every command that has arrived on the engine side since the last call.
+/// The fighters' description and the balance's numbers for the current generation: the search starts (US3).
+fn described_and_balanced(harness: &mut Harness<'_, BfApp>, side: &EngineSide) {
+    let r#gen = harness.state().state.generation();
+    side.emit(Event::FightInfo {
+        r#gen,
+        pair_rules: Vec::new(),
+        captions: sample::captions(),
+        title_card: None,
+        problem: None,
+        music: None,
+    });
+    harness.run_ok();
+    let handicap = harness.state().state.vm.draft.handicap;
+    side.emit(Event::Balanced {
+        r#gen,
+        handicap,
+        stats: sample::stats(),
+    });
+    harness.run_ok();
+}
+
 fn received(side: &EngineSide) -> Vec<Command> {
     side.commands.try_iter().collect()
 }
@@ -300,6 +321,7 @@ fn a_late_shortlist_is_not_shown() {
     let (mut harness, side) = hand_app(|engine| boot(engine, &temp));
     side.emit(Event::Roster(sample::roster()));
     harness.run_ok();
+    described_and_balanced(&mut harness, &side);
     press(&mut harness, "3 Seeds");
     let searches = |side: &EngineSide| -> Vec<u64> {
         received(side)
@@ -341,8 +363,9 @@ fn a_late_shortlist_is_not_shown() {
     );
     assert!(harness.state().state.vm.shortlist.rows.is_empty());
     // The same list for the search now asked for is shown, so the check above can fail.
+    described_and_balanced(&mut harness, &side);
     let now = searches(&side);
-    assert_eq!(now.len(), 1, "opening Seeds again asked for the new fight's search");
+    assert_eq!(now.len(), 1, "the new fight's numbers asked for its search");
     side.emit(Event::Shortlist {
         r#gen: now[0],
         list: list(SearchState::Stopped),
@@ -515,9 +538,12 @@ fn the_sample_app_says_so_in_the_status_bar() {
         !shows_in(&harness, "30 fighters", status),
         "the note stands where the counts would"
     );
+    // The sample engine answers at once, so the balance may already be running (US3): whatever the line says.
+    let line = harness.state().state.vm.status.clone();
+    assert!(!line.is_empty());
     assert!(
-        shows_in(&harness, "Flute vs Trombone, not balanced yet", status),
-        "the status line is still there"
+        shows_in(&harness, &line, status),
+        "the status line is still there: {line}"
     );
     harness.state_mut().shutdown();
 }

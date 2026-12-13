@@ -41,7 +41,11 @@ pub fn vm() -> ViewModel {
         problem: None,
         music: Some(sample::pair_music(&state.vm.draft)),
     });
-    state.vm
+    // The description starts the balance at once (US3); the screens are drawn at the moment before it does.
+    state.vm.balance = Default::default();
+    let mut vm = state.vm;
+    vm.status = AppState::showing(vm.clone()).status();
+    vm
 }
 
 /// The base with a take: on Seeds, handicap `[2.0, 0.4]`, the first sample story chosen (seed 18433, won by

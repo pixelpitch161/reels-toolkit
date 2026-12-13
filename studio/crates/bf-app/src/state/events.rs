@@ -39,7 +39,9 @@ impl AppState {
                     // These two cannot fight: stop what is working on the fight.
                     self.stop_running(fx);
                 }
+                self.fighters_known = problem.is_none();
                 self.vm.fight_problem = problem;
+                self.kick(fx);
             }
             Event::BalanceProgress { r#gen, done, total } => {
                 if r#gen == self.generation && self.vm.balance.running.is_some() {
@@ -52,19 +54,22 @@ impl AppState {
                 }
                 self.vm.balance.running = None;
                 if handicap != self.vm.draft.handicap {
-                    // A new generation, whose numbers these are.
+                    // A new generation, whose numbers these are: not measured again (`refeed`, not `settle`).
                     self.vm.draft.handicap = handicap;
-                    self.settle(fx);
+                    self.refeed(fx);
                 }
                 self.numbers(stats);
+                self.kick(fx);
             }
             Event::Measured { r#gen, stats } => {
                 if r#gen == self.generation {
                     self.numbers(stats);
+                    self.kick(fx);
                 }
             }
-            // A run that could not finish ends on screen (ruling M2-R29): nothing is running any more, opening
-            // Balance does not try again by itself in this generation, and the reason is a notice.
+            // A run that could not finish ends on screen (ruling M2-R29): nothing is running any more, nothing
+            // starts again by itself in this generation (neither a balance nor the search), and the reason is a
+            // notice.
             Event::BalanceFailed { r#gen, text } => {
                 if r#gen != self.generation {
                     return;
@@ -72,6 +77,7 @@ impl AppState {
                 self.vm.balance.running = None;
                 self.measuring = false;
                 self.balance_stopped = true;
+                self.balance_failed = true;
                 self.vm.notices.push(Notice { text });
             }
             Event::Shortlist { r#gen, list } => {

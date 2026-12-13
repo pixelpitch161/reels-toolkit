@@ -497,39 +497,34 @@ fn releasing_the_handicap_measures() {
 }
 
 #[test]
-fn opening_balance_balances_once() {
+fn opening_a_step_starts_no_work() {
     let mut s = ready();
-    let fx = go(&mut s, Step::Balance);
-    assert_eq!(s.vm.view, View::Step(Step::Balance));
-    assert_eq!(s.vm.step, Step::Balance);
-    assert_eq!(count(&fx, is_auto_balance), 1);
-    assert_eq!(sent(&fx).len(), 1);
-    assert!(s.vm.balance.running.is_some());
-    go(&mut s, Step::Matchup);
-    assert!(sent(&go(&mut s, Step::Balance)).is_empty());
+    for step in [Step::Balance, Step::Seeds, Step::Music] {
+        assert_eq!(count(&go(&mut s, step), is_fight_work), 0, "{step:?}");
+    }
+    assert_eq!(s.vm.view, View::Step(Step::Music));
+    assert_eq!(s.vm.step, Step::Music);
+    // The description starts the balance, once; opening Balance or Seeds adds nothing.
+    assert_eq!(count(&described(&mut s), is_auto_balance), 1);
+    for step in [Step::Balance, Step::Seeds] {
+        assert_eq!(count(&go(&mut s, step), is_fight_work), 0, "{step:?}");
+    }
 
-    // With a handicap of its own the fight is measured, once.
-    let mut s = ready();
-    s.dispatch(handicap(0, 2.0, false));
-    let fx = go(&mut s, Step::Balance);
-    assert_eq!(count(&fx, is_measure), 1);
-    assert_eq!(sent(&fx).len(), 1);
-    go(&mut s, Step::Matchup);
-    assert!(sent(&go(&mut s, Step::Balance)).is_empty());
-
-    // With numbers already there, nothing is asked.
+    // With numbers already there, the description starts the search instead.
     let mut s = ready();
     s.apply(Event::Measured {
         r#gen: s.generation(),
         stats: sample::stats(),
     });
-    assert!(sent(&go(&mut s, Step::Balance)).is_empty());
+    let fx = described(&mut s);
+    assert_eq!(count(&fx, is_auto_balance) + count(&fx, is_measure), 0, "{fx:?}");
+    assert_eq!(count(&fx, is_start_search), 1, "{fx:?}");
 }
 
 #[test]
 fn a_balanced_handicap_keeps_its_numbers() {
     let mut s = ready();
-    go(&mut s, Step::Balance);
+    described(&mut s);
     let old = s.generation();
     s.apply(Event::BalanceProgress {
         r#gen: old,
@@ -547,9 +542,11 @@ fn a_balanced_handicap_keeps_its_numbers() {
     assert_eq!(s.vm.balance.stats, Some(sample::stats()));
     assert_eq!(s.vm.balance.running, None);
     assert!(
-        sent(&fx).is_empty(),
-        "a finished balance is not stopped, and Balance starts no search"
+        matches!(&sent(&fx)[..], [Command::StartSearch { r#gen, .. }] if *r#gen == old + 1),
+        "a finished balance is not stopped, and its numbers start the search: {fx:?}"
     );
+    assert_eq!(s.vm.status, "Searching on 7 cores");
+    s.dispatch(Action::StopSearch);
     assert_eq!(s.vm.status, "Balanced on 3,000 fights in 1.4 s");
 
     // The numbers belong to the new generation: a measurement for the old one is late.
@@ -565,7 +562,7 @@ fn a_balanced_handicap_keeps_its_numbers() {
 
     // The same handicap keeps the generation.
     let mut s = ready();
-    go(&mut s, Step::Balance);
+    described(&mut s);
     let generation = s.generation();
     s.apply(Event::Balanced {
         r#gen: generation,
@@ -579,9 +576,12 @@ fn a_balanced_handicap_keeps_its_numbers() {
 #[test]
 fn a_stopped_balance_ignores_what_was_on_its_way() {
     let mut s = ready();
-    go(&mut s, Step::Balance);
+    described(&mut s);
     let fx = s.dispatch(Action::StopBalance);
-    assert!(matches!(&sent(&fx)[..], [Command::StopBalance]));
+    assert!(matches!(
+        &sent(&fx)[..],
+        [Command::StopBalance, Command::StartSearch { .. }]
+    ));
     assert_eq!(s.vm.balance.running, None);
     let before = s.vm.clone();
     for event in [
@@ -604,9 +604,9 @@ fn a_stopped_balance_ignores_what_was_on_its_way() {
 #[test]
 fn a_failed_balance_ends_on_screen() {
     let text = "The balance could not finish: a fight broke off.";
-    // A balance run that fails: nothing runs, the reason is a notice, and opening Balance does not retry.
+    // A balance run that fails: nothing runs, the reason is a notice, and nothing retries by itself.
     let mut s = ready();
-    go(&mut s, Step::Balance);
+    described(&mut s);
     assert!(s.vm.balance.running.is_some());
     let fx = s.apply(Event::BalanceFailed {
         r#gen: s.generation(),
@@ -623,8 +623,8 @@ fn a_failed_balance_ends_on_screen() {
 
     // A measurement that fails ends the same way.
     let mut s = ready();
-    s.dispatch(handicap(0, 2.0, false));
-    assert_eq!(count(&go(&mut s, Step::Balance), is_measure), 1);
+    described(&mut s);
+    assert_eq!(count(&s.dispatch(handicap(0, 2.0, true)), is_measure), 1);
     s.apply(Event::BalanceFailed {
         r#gen: s.generation(),
         text: text.to_string(),
@@ -635,7 +635,7 @@ fn a_failed_balance_ends_on_screen() {
 
     // A failure of another generation changes nothing.
     let mut s = ready();
-    go(&mut s, Step::Balance);
+    described(&mut s);
     let before = s.vm.clone();
     assert!(
         s.apply(Event::BalanceFailed {
@@ -648,9 +648,14 @@ fn a_failed_balance_ends_on_screen() {
 }
 
 #[test]
-fn opening_seeds_starts_one_search() {
+fn numbers_start_one_search() {
     let mut s = ready();
-    let fx = go(&mut s, Step::Seeds);
+    described(&mut s);
+    let fx = s.apply(Event::Balanced {
+        r#gen: s.generation(),
+        handicap: [1.0, 1.0],
+        stats: sample::stats(),
+    });
     assert_eq!(count(&fx, is_start_search), 1);
     assert_eq!(sent(&fx).len(), 1);
     assert!(matches!(&sent(&fx)[0], Command::StartSearch { r#gen, filters, .. }
@@ -676,36 +681,26 @@ fn opening_seeds_starts_one_search() {
 }
 
 #[test]
-fn a_new_fight_on_seeds_restarts_the_search() {
-    let mut s = ready();
-    s.dispatch(Action::AutoBalance);
-    go(&mut s, Step::Seeds);
-    let old = s.generation();
-    let fx = s.apply(Event::Balanced {
-        r#gen: old,
-        handicap: [2.0, 0.4],
-        stats: sample::stats(),
-    });
-    assert_eq!(count(&fx, is_start_search), 1);
-    assert!(
-        sent(&fx)
-            .iter()
-            .any(|c| matches!(c, Command::StartSearch { r#gen, draft, .. }
-        if *r#gen == old + 1 && draft.handicap == [2.0, 0.4]))
-    );
-    assert_eq!(s.vm.shortlist.state, SearchState::Searching);
-
-    let mut s = ready();
-    go(&mut s, Step::Balance);
-    let fx = s.apply(Event::Balanced {
-        r#gen: s.generation(),
-        handicap: [2.0, 0.4],
-        stats: sample::stats(),
-    });
-    assert_eq!(count(&fx, is_start_search), 0);
-    assert_eq!(s.vm.shortlist.state, SearchState::Idle);
-    // It restarts when Seeds is next shown.
-    assert_eq!(count(&go(&mut s, Step::Seeds), is_start_search), 1);
+fn a_new_fight_restarts_the_search_on_any_view() {
+    for step in [Step::Matchup, Step::Balance, Step::Seeds, Step::Music] {
+        let mut s = ready();
+        described(&mut s);
+        go(&mut s, step);
+        let old = s.generation();
+        let fx = s.apply(Event::Balanced {
+            r#gen: old,
+            handicap: [2.0, 0.4],
+            stats: sample::stats(),
+        });
+        let searches: Vec<Command> = sent(&fx).into_iter().filter(is_start_search).collect();
+        assert!(
+            matches!(&searches[..], [Command::StartSearch { r#gen, draft, .. }]
+                if *r#gen == old + 1 && draft.handicap == [2.0, 0.4]),
+            "{step:?}: {fx:?}"
+        );
+        assert_eq!(s.vm.shortlist.state, SearchState::Searching);
+        assert_eq!(count(&go(&mut s, Step::Seeds), is_start_search), 0, "once");
+    }
 }
 
 #[test]
@@ -731,6 +726,9 @@ fn choosing_a_seed_asks_for_its_take() {
 fn the_picture_starts_at_fight() {
     for (step, autoplay) in [(Step::Seeds, true), (Step::Music, false)] {
         let mut s = ready();
+        if step == Step::Seeds {
+            searching(&mut s);
+        }
         go(&mut s, step);
         let take = take_of(&s.dispatch(Action::SelectSeed(18433)));
         let fx = s.apply(picture(take, story_with(18433, 3.6, Some(1))));
@@ -1083,7 +1081,7 @@ fn the_theme_feeds_a_note_weapon_fight() {
 #[test]
 fn an_opened_draft_always_begins_a_new_generation() {
     let mut s = ready();
-    go(&mut s, Step::Seeds);
+    searching(&mut s);
     let before = s.generation();
     let opened = Draft {
         seed: Some(20418),
@@ -1099,8 +1097,11 @@ fn an_opened_draft_always_begins_a_new_generation() {
     assert_eq!(s.vm.draft.seed, Some(20418), "the seed survives");
     assert_eq!(count(&fx, is_describe), 1);
     assert_eq!(count(&fx, |c| matches!(c, Command::StopSearch)), 1);
-    let searches: Vec<Command> = sent(&fx).into_iter().filter(is_start_search).collect();
-    assert!(matches!(&searches[..], [Command::StartSearch { r#gen, .. }] if *r#gen == before + 1));
+    assert_eq!(
+        count(&fx, is_fight_work),
+        1,
+        "only the stop: the new work waits for the fighters' description"
+    );
     assert_eq!(
         count(&fx, |c| matches!(c, Command::LoadTake { .. })),
         0,
@@ -1116,11 +1117,16 @@ fn an_opened_draft_always_begins_a_new_generation() {
 
     // A description for the generation before the opening is late.
     // (The opened seed's folder check, which this direct call skipped, goes out with the next event: Task 12.)
-    let before_info = s.vm.clone();
+    // (The status line is worked out again after every event; the direct calls above skipped it.)
+    let without_status = |vm: &ViewModel| ViewModel {
+        status: String::new(),
+        ..vm.clone()
+    };
+    let before_info = without_status(&s.vm);
     let fx = s.apply(fight_info(before, sample::captions()));
     assert!(matches!(&sent(&fx)[..], [Command::CheckFolder { .. }]), "{fx:?}");
     assert_eq!(fx.len(), 1);
-    assert_eq!(s.vm, before_info);
+    assert_eq!(without_status(&s.vm), before_info);
 }
 
 #[test]
@@ -1163,7 +1169,7 @@ fn a_description_of_the_other_order_is_dropped_after_a_swap_and_back() {
 #[test]
 fn a_late_searching_update_keeps_the_stop() {
     let mut s = ready();
-    go(&mut s, Step::Seeds);
+    searching(&mut s);
     s.dispatch(Action::StopSearch);
     s.apply(Event::Shortlist {
         r#gen: s.generation(),
@@ -1171,13 +1177,13 @@ fn a_late_searching_update_keeps_the_stop() {
     });
     assert_eq!(s.vm.shortlist.state, SearchState::Stopped);
     assert_eq!(s.vm.shortlist.rows, sample::stories(), "the rows are taken");
-    assert_eq!(s.vm.status, "Flute vs Trombone, not balanced yet");
+    assert_eq!(s.vm.status, "Balanced on 3,000 fights in 1.4 s");
 }
 
 #[test]
 fn keep_searching_acts_only_when_no_search_runs() {
     let mut s = ready();
-    go(&mut s, Step::Seeds);
+    searching(&mut s);
     assert!(sent(&s.dispatch(Action::SearchOn)).is_empty(), "already searching");
     s.apply(Event::Shortlist {
         r#gen: s.generation(),
@@ -1192,7 +1198,7 @@ fn keep_searching_acts_only_when_no_search_runs() {
 #[test]
 fn a_fight_problem_stops_what_runs() {
     let mut s = ready();
-    go(&mut s, Step::Seeds);
+    searching(&mut s);
     s.dispatch(Action::AutoBalance);
     let fx = s.apply(Event::FightInfo {
         r#gen: s.generation(),
@@ -1209,12 +1215,13 @@ fn a_fight_problem_stops_what_runs() {
 }
 
 #[test]
-fn a_stopped_balance_is_not_restarted_by_opening_balance() {
+fn a_stopped_balance_is_not_restarted_by_itself() {
     let mut s = ready();
-    go(&mut s, Step::Balance);
+    described(&mut s);
     s.dispatch(Action::StopBalance);
     go(&mut s, Step::Matchup);
-    assert!(sent(&go(&mut s, Step::Balance)).is_empty(), "the owner stopped it");
+    let fx = go(&mut s, Step::Balance);
+    assert_eq!(count(&fx, is_fight_work), 0, "the owner stopped it: {fx:?}");
     assert_eq!(count(&s.dispatch(Action::AutoBalance), is_auto_balance), 1);
     s.dispatch(Action::StopBalance);
     let fx = s.dispatch(handicap(0, 1.0, true));
@@ -1222,11 +1229,9 @@ fn a_stopped_balance_is_not_restarted_by_opening_balance() {
 
     // A new generation forgets the stop.
     let mut s = ready();
-    go(&mut s, Step::Balance);
+    described(&mut s);
     s.dispatch(Action::StopBalance);
-    go(&mut s, Step::Matchup);
-    s.dispatch(Action::SetBars(30));
-    assert_eq!(count(&go(&mut s, Step::Balance), is_auto_balance), 1);
+    assert_eq!(count(&s.dispatch(Action::SetBars(30)), is_auto_balance), 1);
 }
 
 #[test]
@@ -1246,7 +1251,7 @@ fn the_status_follows_one_order() {
     s.apply(picture(take, sample::story(18433)));
     assert_eq!(s.vm.status, "Seed 18433 is ready");
     // 2. A running search outranks the take; stopping it gives the take back.
-    go(&mut s, Step::Seeds);
+    described(&mut s);
     assert_eq!(s.vm.status, "Searching on 7 cores");
     s.dispatch(Action::StopSearch);
     assert_eq!(s.vm.status, "Seed 18433 is ready");
@@ -1267,10 +1272,9 @@ fn the_status_follows_one_order() {
     });
     assert_eq!(s.vm.status, "These two cannot fight yet.");
 
-    // On Seeds, a Balanced that begins a new generation restarts the search, and the status says so.
+    // A Balanced that begins a new generation restarts the search, and the status says so.
     let mut s = ready();
-    s.dispatch(Action::AutoBalance);
-    go(&mut s, Step::Seeds);
+    described(&mut s);
     s.apply(Event::Balanced {
         r#gen: s.generation(),
         handicap: [2.0, 0.4],
@@ -1531,30 +1535,33 @@ fn the_series_handicap_comes_back() {
 /// Review Focus 7: for a PIANO pair a theme (so its key) or loop change is a new fight, so the search starts over;
 /// for any other pair it is not.
 #[test]
-fn only_a_piano_pairs_music_restarts_its_search() {
+fn only_a_piano_pairs_music_restarts_its_work() {
     let mut s = real();
+    let renumbered = |c: &Command| matches!(c, Command::AutoBalance { .. } | Command::Measure { .. });
     for (pair, restarts) in [(["PIANO", "ORGAN"], true), (["FLUTE", "TROMBONE"], false)] {
         s.dispatch(pick(0, pair[0]));
         s.dispatch(pick(1, pair[1]));
         s.dispatch(Action::SetTheme("big_top".to_string()));
-        go(&mut s, Step::Seeds);
+        searching(&mut s);
         let generation = s.generation();
         let fx = s.dispatch(Action::SetTheme("brass_trailer".to_string()));
         assert_eq!(s.generation() != generation, restarts, "{pair:?}: another theme");
         assert_eq!(
-            count(&fx, is_start_search),
+            count(&fx, |c| matches!(c, Command::StopSearch)),
             usize::from(restarts),
             "{pair:?}: another theme"
         );
+        assert_eq!(
+            count(&fx, renumbered),
+            usize::from(restarts),
+            "{pair:?}: another theme is a new fight, whose numbers come first: {fx:?}"
+        );
+        searching(&mut s);
         let generation = s.generation();
         let fx = s.dispatch(Action::SetChordLoop(1));
         assert_eq!(s.vm.draft.chord_loop, 1);
         assert_eq!(s.generation() != generation, restarts, "{pair:?}: another loop");
-        assert_eq!(
-            count(&fx, is_start_search),
-            usize::from(restarts),
-            "{pair:?}: another loop"
-        );
+        assert_eq!(count(&fx, renumbered), usize::from(restarts), "{pair:?}: another loop");
     }
 }
 
@@ -1724,4 +1731,236 @@ fn the_takes_card_carries_the_opening_and_is_made_again_when_it_changes() {
     let fx = s.dispatch(Action::Transport(crate::model::take::TransportAction::PlayPause));
     let (_, _, intro) = take_asked(&fx).expect("asked again when the player is used");
     assert_eq!(intro.records, None);
+}
+
+// US3: balance and search start as soon as both corners are filled and the fighters are described.
+
+/// The commands that start or stop the fight's background work.
+fn is_fight_work(c: &Command) -> bool {
+    matches!(
+        c,
+        Command::AutoBalance { .. }
+            | Command::Measure { .. }
+            | Command::StopBalance
+            | Command::StartSearch { .. }
+            | Command::StopSearch
+    )
+}
+
+/// The fighters' description arrives for the current generation, with no problem.
+fn described(s: &mut AppState) -> Vec<Effect> {
+    s.apply(fight_info(s.generation(), sample::captions()))
+}
+
+/// The fighters described and the numbers in (the balance's, or the measurement's): the search runs.
+fn searching(s: &mut AppState) {
+    described(s);
+    let stats = sample::stats();
+    let event = if s.vm.balance.running.is_some() {
+        Event::Balanced {
+            r#gen: s.generation(),
+            handicap: s.vm.draft.handicap,
+            stats,
+        }
+    } else {
+        Event::Measured {
+            r#gen: s.generation(),
+            stats,
+        }
+    };
+    s.apply(event);
+    assert_eq!(
+        s.vm.shortlist.state,
+        SearchState::Searching,
+        "{:?}",
+        s.vm.draft.fighters
+    );
+}
+
+#[test]
+fn both_corners_start_the_balance() {
+    let mut s = ready();
+    assert_eq!(s.vm.draft.handicap, [1.0, 1.0]);
+    let fx = described(&mut s);
+    let balances: Vec<Command> = sent(&fx).into_iter().filter(is_auto_balance).collect();
+    assert!(
+        matches!(&balances[..], [Command::AutoBalance { r#gen, .. }] if *r#gen == s.generation()),
+        "{fx:?}"
+    );
+    assert_eq!(count(&fx, is_start_search), 0, "the search waits for the numbers");
+    assert!(s.vm.balance.running.is_some());
+    assert_eq!(s.vm.view, View::Step(Step::Matchup), "on any view");
+}
+
+#[test]
+fn an_uneven_handicap_is_measured() {
+    let mut s = ready();
+    let opened = Draft {
+        handicap: [0.42, 0.56],
+        ..s.vm.draft.clone()
+    };
+    let mut fx = Vec::new();
+    s.open_draft(opened, &mut fx);
+    assert_eq!(count(&fx, is_fight_work), 0, "not before the description");
+    let fx = described(&mut s);
+    let measures: Vec<Command> = sent(&fx).into_iter().filter(is_measure).collect();
+    assert!(
+        matches!(&measures[..], [Command::Measure { r#gen, draft }]
+            if *r#gen == s.generation() && draft.handicap == [0.42, 0.56]),
+        "{fx:?}"
+    );
+    assert_eq!(count(&fx, is_auto_balance), 0);
+}
+
+#[test]
+fn numbers_start_the_search() {
+    let mut s = ready();
+    described(&mut s);
+    let old = s.generation();
+    let fx = s.apply(Event::Balanced {
+        r#gen: old,
+        handicap: [0.42, 0.56],
+        stats: sample::stats(),
+    });
+    assert_eq!(s.generation(), old + 1);
+    let searches: Vec<Command> = sent(&fx).into_iter().filter(is_start_search).collect();
+    assert!(
+        matches!(&searches[..], [Command::StartSearch { r#gen, draft, .. }]
+            if *r#gen == old + 1 && draft.handicap == [0.42, 0.56]),
+        "{fx:?}"
+    );
+    assert_eq!(
+        count(&fx, is_measure),
+        0,
+        "a balance's own result is not measured again"
+    );
+    assert_eq!(s.vm.balance.stats, Some(sample::stats()));
+    assert_eq!(s.vm.shortlist.state, SearchState::Searching);
+
+    // A measurement's numbers start it too.
+    let mut s = ready();
+    let opened = Draft {
+        handicap: [0.42, 0.56],
+        ..s.vm.draft.clone()
+    };
+    s.open_draft(opened, &mut Vec::new());
+    described(&mut s);
+    let fx = s.apply(Event::Measured {
+        r#gen: s.generation(),
+        stats: sample::stats(),
+    });
+    assert_eq!(count(&fx, is_start_search), 1, "{fx:?}");
+}
+
+#[test]
+fn a_stopped_balance_searches_with_the_handicap_it_has() {
+    let mut s = ready();
+    described(&mut s);
+    let fx = s.dispatch(Action::StopBalance);
+    assert!(
+        matches!(&sent(&fx)[..], [Command::StopBalance, Command::StartSearch { r#gen, draft, .. }]
+            if *r#gen == s.generation() && draft.handicap == [1.0, 1.0]),
+        "{fx:?}"
+    );
+}
+
+#[test]
+fn a_failed_balance_starts_nothing_more() {
+    let mut s = ready();
+    described(&mut s);
+    assert!(s.vm.balance.running.is_some(), "the description started the balance");
+    let fx = s.apply(Event::BalanceFailed {
+        r#gen: s.generation(),
+        text: "The balance could not finish: a fight broke off.".to_string(),
+    });
+    assert_eq!(count(&fx, is_start_search), 0, "{fx:?}");
+    assert_eq!(count(&fx, is_auto_balance), 0, "{fx:?}");
+    // Nothing later in this generation starts it again by itself.
+    let fx = s.dispatch(Action::SetVenue("concert_hall".to_string()));
+    assert_eq!(count(&fx, is_fight_work), 0, "{fx:?}");
+}
+
+#[test]
+fn show_caption_and_request_changes_start_nothing() {
+    let mut s = ready();
+    described(&mut s);
+    assert!(s.vm.balance.running.is_some(), "the description started the balance");
+    let changes = |venue: &str, mood: &str, words: &str| {
+        vec![
+            Action::SetVenue(venue.to_string()),
+            Action::SetVenueMood(mood.to_string()),
+            Action::SetCaption {
+                platform: Platform::Shorts,
+                text: words.to_string(),
+            },
+            Action::SetRequestBy(format!("@sample_{words}")),
+        ]
+    };
+    for action in changes("concert_hall", "red_hot", "kid") {
+        let fx = s.dispatch(action.clone());
+        assert_eq!(count(&fx, is_fight_work), 0, "while balancing: {action:?} {fx:?}");
+    }
+    // And once the numbers are in and the search runs.
+    s.apply(Event::Balanced {
+        r#gen: s.generation(),
+        handicap: [1.0, 1.0],
+        stats: sample::stats(),
+    });
+    assert_eq!(s.vm.shortlist.state, SearchState::Searching);
+    for action in changes("jazz_club", "ice_blue", "fan") {
+        let fx = s.dispatch(action.clone());
+        assert_eq!(count(&fx, is_fight_work), 0, "while searching: {action:?} {fx:?}");
+    }
+}
+
+#[test]
+fn nothing_starts_before_the_fighters_are_described() {
+    let (mut s, _) = AppState::new(settings(), queue(), Vec::new(), 8);
+    let fx = s.apply(Event::Roster(sample::roster()));
+    assert_eq!(count(&fx, is_fight_work), 0, "{fx:?}");
+    // A description that says the pair cannot fight starts nothing either.
+    let fx = s.apply(Event::FightInfo {
+        r#gen: s.generation(),
+        pair_rules: Vec::new(),
+        captions: sample::captions(),
+        title_card: None,
+        problem: Some("These two cannot fight yet.".to_string()),
+        music: None,
+    });
+    assert_eq!(count(&fx, is_fight_work), 0, "{fx:?}");
+    // A pair that can fight starts once it is described.
+    let fx = s.dispatch(pick(1, "OBOE"));
+    assert_eq!(count(&fx, is_fight_work), 0, "{fx:?}");
+    let fx = described(&mut s);
+    assert_eq!(count(&fx, is_auto_balance), 1, "{fx:?}");
+}
+
+#[test]
+fn a_held_handicap_waits_for_its_release() {
+    let mut s = ready();
+    described(&mut s);
+    s.apply(Event::Balanced {
+        r#gen: s.generation(),
+        handicap: [1.0, 1.0],
+        stats: sample::stats(),
+    });
+    // Moving a handicap slider stops what runs on the old fight and starts nothing until it is let go.
+    for value in [1.2, 1.5, 1.8] {
+        let fx = s.dispatch(handicap(0, value, false));
+        assert_eq!(
+            count(&fx, |c| matches!(
+                c,
+                Command::AutoBalance { .. } | Command::Measure { .. } | Command::StartSearch { .. }
+            )),
+            0,
+            "{fx:?}"
+        );
+    }
+    let fx = s.dispatch(handicap(0, 1.8, true));
+    assert_eq!(count(&fx, is_measure), 1, "{fx:?}");
+    assert_eq!(count(&fx, is_auto_balance) + count(&fx, is_start_search), 0, "{fx:?}");
+    // Resetting measures the even fight; it does not balance it away from even.
+    let fx = s.dispatch(Action::ResetHandicap);
+    assert_eq!(count(&fx, is_measure), 1, "{fx:?}");
+    assert_eq!(count(&fx, is_auto_balance), 0, "{fx:?}");
 }
