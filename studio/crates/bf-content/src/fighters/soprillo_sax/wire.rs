@@ -103,19 +103,19 @@ fn runs(p: &PictureCtx, k: usize, t: f64) -> Runs {
 
 /// What the drawing needs: the frame, the enemy (ring point, radius in ring units, its floor row on the
 /// screen) and the flicker clocks.
-struct Rx<'a, 'b> {
-    c: &'a Cx<'b>,
-    cam: &'a Cam,
-    t: f64,
-    foe_at: [f64; 2],
-    foe_r: f64,
+pub(super) struct Rx<'a, 'b> {
+    pub c: &'a Cx<'b>,
+    pub cam: &'a Cam,
+    pub t: f64,
+    pub foe_at: [f64; 2],
+    pub foe_r: f64,
     /// The enemy as drawn (centre, radius), or where it stands.
-    foe: (P2, f64),
+    pub foe: (P2, f64),
     /// 15 steps a second: pixel flicker.
-    f15: u64,
+    pub f15: u64,
 }
 
-fn rx<'a, 'b>(k: usize, c: &'a Cx<'b>, f: &FrameCtx<'_>) -> Rx<'a, 'b> {
+pub(super) fn rx<'a, 'b>(k: usize, c: &'a Cx<'b>, f: &FrameCtx<'_>) -> Rx<'a, 'b> {
     let o = &f.fs[1 - k];
     let foe_at = o.p;
     let at = bold::at(c.cam, foe_at[0], foe_at[1], 0.5);
@@ -145,13 +145,13 @@ impl Rx<'_, '_> {
     }
 
     /// The enemy's floor row on the screen: what of a floor ring round it is above this row is behind it.
-    fn foe_floor(&self) -> f64 {
+    pub(super) fn foe_floor(&self) -> f64 {
         bold::at(self.cam, self.foe_at[0], self.foe_at[1], 0.0).1
     }
 
     /// A surface that keeps what is drawn behind the Soprillo, and behind the enemy above the row `cut` (`None`:
     /// all of it).
-    fn behind<'s, S: Surface + ?Sized>(&self, s: &'s mut S, cut: Option<f64>) -> Behind<'s, S> {
+    pub(super) fn behind<'s, S: Surface + ?Sized>(&self, s: &'s mut S, cut: Option<f64>) -> Behind<'s, S> {
         let mut holes = Vec::new();
         if let Some(m) = self.c.me {
             holes.push((m.0, m.1 * 1.04, f64::INFINITY));
@@ -177,7 +177,7 @@ impl Rx<'_, '_> {
 
 /// A picture with holes: nothing is drawn inside a hole's disc above its row, so what is drawn through it sits
 /// behind the balls (and a floor ring round one passes in front of it below its floor row).
-struct Behind<'a, S: Surface + ?Sized> {
+pub(super) struct Behind<'a, S: Surface + ?Sized> {
     s: &'a mut S,
     holes: Vec<(P2, f64, f64)>,
     /// Nothing is drawn above this row.
@@ -297,7 +297,7 @@ fn len_of(pts: &[P2]) -> f64 {
 }
 
 /// The piece of `pts` from `u0` to `u1` of its length.
-fn part(pts: &[P2], u0: f64, u1: f64) -> Vec<P2> {
+pub(super) fn part(pts: &[P2], u0: f64, u1: f64) -> Vec<P2> {
     let l = len_of(pts);
     let (a, b) = (u0 * l, u1 * l);
     let mut out = Vec::new();
@@ -358,20 +358,30 @@ fn pressed(x: &Rx, l: &Lap) -> Option<[f64; 2]> {
 
 // ------------------------------------------------------------------------------------------ pixel kit
 
-fn sq<S: Surface + ?Sized>(s: &mut S, c: P2, h: f64, col: V3, a: f64) {
+pub(super) fn sq<S: Surface + ?Sized>(s: &mut S, c: P2, h: f64, col: V3, a: f64) {
     let (x0, y0) = ((c.0 - h).round(), (c.1 - h).round());
     let (x1, y1) = ((c.0 + h).round().max(x0 + 1.0), (c.1 + h).round().max(y0 + 1.0));
     px::poly(s, &[(x0, y0), (x1, y0), (x1, y1), (x0, y1)], col, a);
 }
 
-fn ink_sq<S: Surface + ?Sized>(s: &mut S, c: P2, h: f64, col: V3, edge: V3, a: f64) {
+pub(super) fn ink_sq<S: Surface + ?Sized>(s: &mut S, c: P2, h: f64, col: V3, edge: V3, a: f64) {
     sq(s, c, h + 1.0, edge, a);
     sq(s, c, h, col, a);
 }
 
 /// A star with a thick dark edge.
 #[allow(clippy::too_many_arguments)]
-fn star<S: Surface + ?Sized>(s: &mut S, c: P2, ro: f64, ri: f64, n: usize, rot: f64, col: V3, a: f64, edge: f64) {
+pub(super) fn star<S: Surface + ?Sized>(
+    s: &mut S,
+    c: P2,
+    ro: f64,
+    ri: f64,
+    n: usize,
+    rot: f64,
+    col: V3,
+    a: f64,
+    edge: f64,
+) {
     if ro < 1.0 {
         return;
     }
@@ -384,7 +394,7 @@ fn star<S: Surface + ?Sized>(s: &mut S, c: P2, ro: f64, ri: f64, n: usize, rot: 
 
 /// A bolt along `pts` in hard pixel steps: points every `step` pixels thrown up to `amp` off the line (the ends
 /// pinned), on whole pixels.
-fn step_bolt(pts: &[P2], amp: f64, seed: u64, step: f64) -> Vec<P2> {
+pub(super) fn step_bolt(pts: &[P2], amp: f64, seed: u64, step: f64) -> Vec<P2> {
     let w = walk(pts, step);
     let n = w.len();
     let mut out: Vec<P2> = w
@@ -433,7 +443,7 @@ fn dashes<S: Surface + ?Sized>(s: &mut S, pts: &[P2], on: f64, off: f64, phase: 
 /// `n` square bits thrown from `c` `age` seconds ago: they fly out round `a0` (within `spread`), slow, fall with
 /// `grav` (negative rises) and shrink, each in its colour with an `edge` round it.
 #[allow(clippy::too_many_arguments)]
-fn bits<S: Surface + ?Sized>(
+pub(super) fn bits<S: Surface + ?Sized>(
     s: &mut S,
     c: P2,
     age: f64,
@@ -534,7 +544,7 @@ pub(super) fn canvas(k: usize, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>,
 
 /// The wire: a canary core with a dark edge, a white bolt jumping along it in pixel steps and square sparks
 /// hopping off it. `bare` draws the wire alone.
-fn wire<S: Surface + ?Sized>(s: &mut S, pts: &[P2], hot: f64, seed: u64, f15: u64, bare: bool) {
+pub(super) fn wire<S: Surface + ?Sized>(s: &mut S, pts: &[P2], hot: f64, seed: u64, f15: u64, bare: bool) {
     if pts.len() < 2 {
         return;
     }
@@ -802,7 +812,7 @@ const SNUG: f64 = 0.2;
 const CINCH_AT: f64 = 0.05;
 const CINCH: f64 = 0.22;
 /// A pip that has gone dark.
-const SPENT: V3 = [74.0, 68.0, 88.0];
+pub(super) const SPENT: V3 = [74.0, 68.0, 88.0];
 
 /// How far the loop has cinched `age` seconds after the throw (0 loose, 1 tight; it overshoots a little): the
 /// enemy is squeezed down with it (`look.rs`).

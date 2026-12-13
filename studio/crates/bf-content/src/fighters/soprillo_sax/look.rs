@@ -1,6 +1,7 @@
 //! SOPRILLO SAX's look. The ball is its model (the gold-lacquer soprillo with its black mouthpiece and keys as big
-//! as its body). `attacks.rs` draws the teleport, RUN RINGS and the rope that throws it back, `specials.rs` YOUR OWN
-//! SIZE, SMALL WORLD and 33 CENTIMETRES, all from the events of its brain file (`bf_sim::brain::soprillo`). It
+//! as its body). `attacks.rs` draws the teleport and the rope that throws it back, `wire.rs` RUN RINGS and YOUR OWN
+//! SIZE, `world.rs` SMALL WORLD and `specials.rs` 33 CENTIMETRES, all from the events of its brain file
+//! (`bf_sim::brain::soprillo`). It
 //! shatters into bits of gold tube, keys and pearls.
 
 use bf_core::dmath::{self, PI};

@@ -3,7 +3,7 @@
 //! (`bf_sim::brain::soprillo`): RUN RINGS, the flyweight footwork with the teleport, the ropes that fire it back,
 //! YOUR OWN SIZE, SMALL WORLD and 33 CENTIMETRES.
 //!
-//! `look.rs` is its `Look` (the model as the ball), `attacks.rs` and `specials.rs` draw its moves from the fight's
+//! `look.rs` is its `Look` (the model as the ball), `attacks.rs`, `wire.rs`, `world.rs` and `specials.rs` draw its moves from the fight's
 //! events, `sound.rs` is its part and `voice.rs` its instrument, `card.rs` its card, `personality.rs` its musical personality. Its model is
 //! Benedikt Eppelsheim's 33 cm soprillo (`studio/reference/models/soprillo_sax/`).
 
@@ -22,6 +22,7 @@ pub mod sound;
 mod specials;
 pub mod voice;
 mod wire;
+mod world;
 
 pub use card::{CARD, card};
 pub use look::SoprilloSaxLook;

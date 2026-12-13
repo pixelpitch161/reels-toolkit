@@ -1,7 +1,7 @@
 //! SOPRILLO SAX's attacks as drawn: the shared kit (glows, bolts, sparks, flames), RUN RINGS as a live wire, the
-//! teleport with its row of afterimages, and COMES RIGHT BACK as a comet off the rope. `specials.rs` holds YOUR OWN
-//! SIZE, SMALL WORLD and 33 CENTIMETRES. Everything is drawn from the fight's events (`bf_sim::brain::soprillo`
-//! lists them): the picture never changes the fight or its sound.
+//! teleport with its row of afterimages, and COMES RIGHT BACK as a comet off the rope. `wire.rs` holds RUN RINGS'
+//! live wire and YOUR OWN SIZE, `world.rs` SMALL WORLD and `specials.rs` 33 CENTIMETRES. Everything is drawn from
+//! the fight's events (`bf_sim::brain::soprillo` lists them): the picture never changes the fight or its sound.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::Event;
@@ -66,12 +66,6 @@ pub(super) fn glow<S: Surface + ?Sized>(s: &mut S, p: P2, q: P2, w: f64, col: V3
                 s.add(x, y, col, a * v * v);
             }
         }
-    }
-}
-
-pub(super) fn glow_pts<S: Surface + ?Sized>(s: &mut S, pts: &[P2], w: f64, col: V3, a: f64) {
-    for pair in pts.windows(2) {
-        glow(s, pair[0], pair[1], w, col, a);
     }
 }
 
@@ -232,7 +226,6 @@ pub(super) fn recent(p: &PictureCtx, k: usize, t: f64, back: f64) -> impl Iterat
 pub(super) fn canvas(k: usize, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
     let t = c.t.min(p.t_ko);
     super::wire::canvas(k, p, ic, c, t);
-    super::specials::canvas(k, p, ic, c, t);
 }
 
 // ---------------------------------------------------------------------------------------- the marks
@@ -241,8 +234,7 @@ pub(super) fn canvas(k: usize, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>)
 pub(super) fn ink(k: usize, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
     let c = cx(k, p, f, drawn);
     // SMALL WORLD goes first: it changes the light the others are drawn in
-    super::specials::world(k, p, img, &c);
-    super::specials::orbit(k, p, img, &c);
+    super::world::ink(k, p, img, &c, f);
     super::wire::ink(k, p, img, &c, f);
     bounce(k, p, img, &c);
     blink(k, p, img, &c);
@@ -253,6 +245,7 @@ pub(super) fn ink(k: usize, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, dra
 pub(super) fn post(k: usize, p: &PictureCtx, img: &mut Img<u8>, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
     let c = cx(k, p, f, drawn);
     super::wire::post(k, p, img, &c, f);
+    super::world::post(k, p, img, &c, f);
 }
 
 // ---- the blink (Afterimages): it is gone from one place and stands in another, and the copies of itself it left
