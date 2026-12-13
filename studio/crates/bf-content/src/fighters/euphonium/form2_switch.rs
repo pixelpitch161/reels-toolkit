@@ -4,13 +4,14 @@
 
 use bf_core::dmath;
 use bf_picture::bold;
-use bf_picture::bold::floor;
 use bf_picture::bold::px;
 use bf_picture::camera::{Cam, V3};
-use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Pic};
+use bf_picture::img::Img;
+use bf_picture::look::{DrawnBall, FrameCtx, Pic};
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
+use super::comic::{B_DARK, B_DEEP, B_LIGHT, B_MID, SHADOW, floor_disc, puff, tq};
 use super::form2::{FIRE, HOT, SOOT, floor_line};
 use super::{BRASS, BRASS_HI, EuphoniumLook, SMOKE, ShellRow};
 
@@ -120,21 +121,19 @@ fn arrive(img: &mut Pic, d: &DrawnBall, col: V3, age: f64, seed: u64) {
     px::chips(img, d.s, age, 0.45, 8, d.rp * 2.4, seed, col);
 }
 
-/// A puff of steam going up from the screen point `s`.
+/// Steam going up from the screen point `s`: flat comic puffs, in steps.
 fn steam(img: &mut Pic, s: P2, age: f64, seed: u64) {
-    let w = age / 0.65;
+    let w = tq(age, 12.0) / 0.65;
     if !(0.0..1.0).contains(&w) {
         return;
     }
-    for i in 0..5u64 {
+    for i in 0..4u64 {
         let dx = (px::rnd(seed, i) - 0.5) * 16.0;
         let up = (9.0 + 16.0 * px::rnd(seed, i + 9)) * bold::ease_out(w);
-        px::disc(
+        puff(
             img,
             (s.0 + dx * (0.4 + w), s.1 - up),
-            3.0 + 4.0 * w,
-            SMOKE,
-            0.8 * (1.0 - w),
+            (2.5 + 3.5 * w) * (1.0 - 0.6 * w * w),
         );
     }
 }
@@ -217,30 +216,26 @@ impl EuphoniumLook {
         self.switches.iter().any(|s| s.salvo == salvo)
     }
 
-    /// The floor under the switch.
-    pub(super) fn switch_canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
-        if !self.form2 {
-            return;
-        }
-        let t = c.t.min(p.t_ko);
+    /// The floor under the switch, hard-edged under the balls (comic look, `canvas_overlay`): the bomb's
+    /// shadow, small and pale while it is high.
+    pub(super) fn switch_floor(&self, p: &PictureCtx, cam: &Cam, t: f64, arr: &mut Img<f32>) {
         for sw in &self.switches {
-            let age = t - sw.t0;
-            if !(0.0..sw.secs + 1.2).contains(&age) {
+            let age = tq(t - sw.t0, 12.0);
+            let end = sw.secs + 0.5 * p.show.grid.beat;
+            if !(0.0..end).contains(&age) {
                 continue;
             }
-            // the bomb's shadow, small while it is high
-            if age < sw.secs + 0.5 * p.show.grid.beat {
-                let s = age / (sw.secs + 0.5 * p.show.grid.beat);
-                let lift = dmath::pow((4.0 * s * (1.0 - s)).max(0.0), 0.6);
-                floor::shade(
-                    ic,
-                    c,
-                    sw.mark[0],
-                    sw.mark[1],
-                    0.95 - 0.45 * lift,
-                    0.3 + 0.25 * (1.0 - lift),
-                );
-            }
+            let s = age / end;
+            let lift = dmath::pow((4.0 * s * (1.0 - s)).max(0.0), 0.6);
+            floor_disc(
+                arr,
+                cam,
+                sw.mark[0],
+                sw.mark[1],
+                0.6 - 0.3 * lift,
+                SHADOW,
+                0.25 + 0.3 * (1.0 - lift),
+            );
         }
     }
 
@@ -349,13 +344,7 @@ impl EuphoniumLook {
                 for i in 1..=4u64 {
                     let q = bomb_pos(&sh, t - 0.035 * i as f64);
                     if q.3 > 0.0 {
-                        px::disc(
-                            img,
-                            bold::at(cam, q.0, q.1, q.2),
-                            rp * (0.75 - 0.12 * i as f64),
-                            SMOKE,
-                            0.8 - 0.15 * i as f64,
-                        );
+                        puff(img, bold::at(cam, q.0, q.1, q.2), rp * (0.7 - 0.14 * i as f64));
                     }
                 }
                 px::speed_lines(img, c, rp * 1.2, (0.0, -1.0), 20.0, 5, SMOKE, 0.9);
@@ -372,12 +361,12 @@ impl EuphoniumLook {
             let hot = s > 0.8 && flick.is_multiple_of(2);
             px::disc(img, c, rp + 3.6, bold::WHITE, 1.0);
             px::disc(img, c, rp + 2.0, bold::INK, 1.0);
-            px::disc(img, c, rp, if hot { FIRE } else { bold::deep(BRASS) }, 1.0);
+            px::disc(img, c, rp, if hot { FIRE } else { B_DARK }, 1.0);
             px::disc(
                 img,
-                (c.0 - rp * 0.12, c.1 - rp * 0.14),
-                rp * 0.84,
-                if hot { HOT } else { BRASS },
+                (c.0 - rp * 0.16, c.1 - rp * 0.18),
+                rp * 0.8,
+                if hot { HOT } else { B_MID },
                 1.0,
             );
             let rock = 0.35 * dmath::sin(t * 7.0) + if falling { 0.5 } else { -0.2 };
@@ -387,10 +376,10 @@ impl EuphoniumLook {
                 (c.0 - band.0, c.1 - band.1),
                 (c.0 + band.0, c.1 + band.1),
                 2.4,
-                bold::deep(BRASS),
+                B_DEEP,
                 1.0,
             );
-            px::disc(img, (c.0 - rp * 0.4, c.1 - rp * 0.42), rp * 0.3, BRASS_HI, 1.0);
+            px::disc(img, (c.0 - rp * 0.4, c.1 - rp * 0.42), rp * 0.3, B_LIGHT, 1.0);
             px::disc(img, (c.0 - rp * 0.46, c.1 - rp * 0.48), rp * 0.12, bold::WHITE, 1.0);
             let nub = (c.0 + rp * 0.5, c.1 - rp * 0.86);
             let tip = (nub.0 + rp * 0.34, nub.1 - rp * 0.42);
@@ -427,9 +416,19 @@ fn tell(img: &mut Pic, x: &Ctx<'_>, age: f64, secs: f64, wa: W2, wb: W2) {
             pts.reverse();
         }
         let pts = part(&pts, grow);
-        floor_line(img, drawn, &pts, swell, if last { BRASS_HI } else { BRASS }, 1.0, true);
-        let hi: Vec<P2> = pts.iter().map(|q| (q.0 - 1.0, q.1 - 1.6)).collect();
-        floor_line(img, drawn, &hi, 1.6, BRASS_HI, 0.95, false);
+        floor_line(img, drawn, &pts, swell, if last { B_LIGHT } else { B_DARK }, 1.0, true);
+        let mid: Vec<P2> = pts.iter().map(|q| (q.0 - 0.5, q.1 - 1.0)).collect();
+        floor_line(
+            img,
+            drawn,
+            &mid,
+            swell * 0.55,
+            if last { BRASS_HI } else { B_MID },
+            1.0,
+            false,
+        );
+        let hi: Vec<P2> = pts.iter().map(|q| (q.0 - 1.0, q.1 - 1.8)).collect();
+        floor_line(img, drawn, &hi, 1.4, B_LIGHT, 1.0, false);
         let mut back = pts.clone();
         back.reverse();
         mouth(img, pts[pts.len() - 1], heading(&pts), BRASS, 1.0);

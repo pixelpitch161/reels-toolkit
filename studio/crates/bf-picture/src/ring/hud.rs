@@ -453,6 +453,8 @@ impl PictureCtx {
                     ..HudOptions::default()
                 },
             );
+            // (the opening's look) each fighter's record beside its name
+            crate::bold::opening::look::hud_records(self, img, &drawn.bars, t);
             // (bold hit effects) the bar's crack, the loser's bar breaking up and the hit side's jolt
             self.bold_hits_hud(img, &drawn, t);
             // (bold hit effects, F13) the momentum bar over the HUD
