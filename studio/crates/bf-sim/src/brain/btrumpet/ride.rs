@@ -32,7 +32,7 @@ pub const RIDER_R: f64 = 0.5;
 /// How far inside the ropes a lane starts and ends.
 const EDGE: f64 = 0.25;
 /// A trample, and its knock.
-const DMG_RIDE: f64 = 7.0;
+const DMG_RIDE: f64 = 7.0 * super::TUNE;
 const KNOCK_RIDE: f64 = 1.4;
 /// How near a lane the horn may stand before it steps out.
 const CLEAR: f64 = 1.3;

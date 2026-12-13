@@ -31,7 +31,7 @@ pub const SPEED: f64 = 3.0;
 const TRACK: f64 = 0.9;
 const GO_MAX: f64 = 1.1;
 /// The hit, and its knock.
-const DMG: f64 = 16.0;
+const DMG: f64 = 16.0 * super::TUNE;
 const KNOCK: f64 = 1.8;
 /// How far behind it, from the enemy, it backs off to wind up.
 const BACK: f64 = 6.0;
@@ -40,7 +40,7 @@ pub const ORBIT: f64 = 1.35;
 pub const SHIELD_R: f64 = 0.46;
 /// The whirl's bat: its damage, the knock's way and speed boost (they fly off, but it starts no exchange and arms
 /// no slam), and the least seconds between two bats.
-const DMG_BAT: f64 = 1.0;
+const DMG_BAT: f64 = 1.0 * super::TUNE;
 const BAT_BOOST: f64 = 1.8;
 const BAT_GAP: f64 = 0.3;
 

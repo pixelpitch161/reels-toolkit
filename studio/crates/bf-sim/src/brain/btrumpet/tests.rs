@@ -82,6 +82,14 @@ fn a_bass_trumpet_is_on_in_every_fight_and_nobody_else_is() {
     assert!(on(&testing::fight(&testing::bare_setup(&p, 1), false), 0));
     // it was a rework fighter from its first day: it has no older form
     assert_eq!(crate::brain::starter::latest_form(NAME), 1);
+    // it is frail: once it has stepped, every hit on it counts 1.75 times, and the opponent's do not
+    let mut f = testing::fight(&rework(&p, 1), false);
+    let mut sched = Schedule::new(&mut f);
+    for _ in 0..200 {
+        sched.step(&mut f);
+    }
+    assert!(f.balls[0].resting && (f.balls[0].guard - FRAIL).abs() < 1e-12);
+    assert!(!f.balls[1].resting);
 }
 
 #[test]

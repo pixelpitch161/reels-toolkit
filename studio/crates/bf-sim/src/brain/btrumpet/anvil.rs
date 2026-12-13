@@ -45,7 +45,7 @@ const CRACK: f64 = 0.5;
 pub const SIDE_LAG: [f64; 3] = [0.0, 0.08, 0.16];
 /// Each burst's reach from its middle (the enemy's centre within it and half its body), its damage and its knock.
 pub const BURST_R: [f64; 3] = [1.15, 0.9, 0.9];
-const DMG: [f64; 3] = [18.0, 7.0, 7.0];
+const DMG: [f64; 3] = [18.0 * super::TUNE, 7.0 * super::TUNE, 7.0 * super::TUNE];
 const KNOCK: [f64; 3] = [1.6, 1.0, 1.0];
 /// The shortest and longest a crack runs.
 const LEN_MIN: f64 = 2.0;

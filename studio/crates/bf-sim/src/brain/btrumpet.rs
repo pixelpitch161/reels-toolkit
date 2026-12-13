@@ -59,9 +59,18 @@ const REEL_MIN: f64 = 0.22;
 const THROW_RANGE: f64 = 4.6;
 /// ... and at least this far (closer, it is a spinning cut, not a throw).
 const THROW_MIN: f64 = 1.0;
+/// The balance of Dec 13, 2026, against the other 48 (`ballfight pairs --only "BASS TRUMPET" --dmg 0.45 --seeds
+/// 12`): untuned it won 98% of its fights, as its footwork keeps most enemies outside the spinning blade and the
+/// blade cuts any that come in; scaling its hits alone only made fights that never end (x0.5: 72% wins, half the
+/// fights without a K.O.). So every hit of its blade and its specials keeps four fifths of the try-out's numbers
+/// ([`TUNE`]), and it is frail: every hit on it counts 1.75 times ([`FRAIL`]). Together: 62% wins, no fight without
+/// a K.O., the K.O. at 34 s on average. The Contrabassoon, the French Horn, the Soprillo and the Trombone beat it
+/// every time, the Harp and the Viola nearly always.
+pub(crate) const TUNE: f64 = 0.8;
+const FRAIL: f64 = 1.75;
 /// Cuts: a spinning blade's, a thrown blade's, and their knocks.
-const DMG_SPIN: f64 = 2.4;
-const DMG_THROW: f64 = 11.3;
+const DMG_SPIN: f64 = 2.4 * TUNE;
+const DMG_THROW: f64 = 11.3 * TUNE;
 const KNOCK_SPIN: f64 = 1.2;
 const KNOCK_THROW: f64 = 1.0;
 /// Its footwork: how far from the enemy's centre it stands (the spinning point reaches CHAIN + BLADE), and how
@@ -298,6 +307,9 @@ fn cut(f: &mut Fight, k: usize, at: V2, way: V2, kind: i64, dmg: f64, knock: V2,
 /// The fighter's step: the blade spins, flies or reels in; the horn faces it.
 pub fn step(f: &mut Fight, k: usize, dt: f64) {
     ready(f, k);
+    // how much of a hit lands on it: all of it and three quarters again (it is frail)
+    f.balls[k].resting = true;
+    f.balls[k].guard = FRAIL;
     let o = 1 - k;
     let t = f.t;
     // one special at a time: while the riders come the charge waits, and while it charges the riders wait
