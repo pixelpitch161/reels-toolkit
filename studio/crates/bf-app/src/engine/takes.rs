@@ -21,6 +21,15 @@
 //! seed answers at once. A kept take holds the picture, the story view, the `f32` master and the Music view: the
 //! `f64` master and the stems (about half a gigabyte) are dropped as soon as the checks and the lanes are made.
 //!
+//! **Wall takes.** `WallTakes` asks for the takes the autopilot's review wall wants now, in its order (the pair
+//! shown first, then the next pair). Each is made as a desk take is, on a thread of its own, its picture sent after
+//! the one before it in the set has sent its own (or ended), so the pictures come in the wall's order. A wall take in
+//! progress that the newest set no longer holds is silenced before its next stage, as a replaced desk take is; one
+//! the newest set still holds goes on and is not started again. Wall takes and desk takes never silence each other:
+//! a `LoadTake` silences only desk takes and a `WallTakes` only wall takes. They share the one-soundtrack turn.
+//! Finished wall takes are kept apart from the desk's: the last [`KEEP_WALL`], keyed by the fight file's text, so a
+//! take wanted again answers at once.
+//!
 //! **Failures.** Every failure is `TakeFailed` with a plain sentence. A panic on the worker is caught there and is
 //! also `TakeFailed` ("Something went wrong while making the take, so it stopped. Try again."), unless a newer take
 //! has replaced it. The engine's ending silences every take; a soundtrack being built then finishes by itself.
@@ -49,6 +58,8 @@ use crate::wording;
 
 /// How many finished takes are kept.
 pub const KEEP: usize = 3;
+/// How many finished wall takes are kept (two pairs' three fights).
+pub const KEEP_WALL: usize = 6;
 /// What a take's worker does, in the panic sentence.
 const WHAT: &str = "making the take";
 /// A beat is sounding when its RMS is above -50 dBFS: its mean square above (10 ^ (-50 / 20)) ^ 2.
@@ -281,17 +292,17 @@ struct Kept {
     music: MusicView,
 }
 
-/// Puts `take` first in `kept`, replacing one of the same key, and returns what no longer fits (to be dropped
+/// Puts `take` first in `kept`, replacing one of the same key, and returns what no longer fits past `most` (to be dropped
 /// outside the lock: a picture is large). Only the newest take keeps its stems: every older one drops them, as the
 /// `f64` master is dropped (freeing a buffer is quick, so they are dropped here).
-fn keep(kept: &mut Vec<Kept>, take: Kept) -> Vec<Kept> {
+fn keep(kept: &mut Vec<Kept>, take: Kept, most: usize) -> Vec<Kept> {
     kept.retain(|k| k.key != take.key);
     for older in kept.iter_mut() {
         older.audio.stems = Vec::new();
     }
     kept.insert(0, take);
-    if kept.len() > KEEP {
-        kept.split_off(KEEP)
+    if kept.len() > most {
+        kept.split_off(most)
     } else {
         Vec::new()
     }
@@ -310,6 +321,18 @@ fn kept_take(kept: &mut Vec<Kept>, key: &str) -> Option<Kept> {
 struct Voice {
     quiet: Arc<AtomicBool>,
     speaking: AtomicBool,
+    /// Set once the take has sent its picture or ended (a wall take after it in its set waits for this).
+    pictured: AtomicBool,
+}
+
+impl Voice {
+    fn new(ctx: &Ctx) -> Voice {
+        Voice {
+            quiet: ctx.cancel_flag(),
+            speaking: AtomicBool::new(false),
+            pictured: AtomicBool::new(false),
+        }
+    }
 }
 
 /// Clears `speaking` when the send is over, even by a panic.
@@ -369,17 +392,23 @@ impl Drop for SoundTurn<'_> {
     }
 }
 
-/// What this handler keeps between commands: the takes still running (to silence them), the kept takes and the
-/// turn to build a soundtrack.
+/// What this handler keeps between commands: the desk's takes still running (to silence them), the wall's takes
+/// started for its newest set, the kept takes of each, and the turn to build a soundtrack.
 #[derive(Default)]
 pub struct State {
     voices: Vec<Arc<Voice>>,
     kept: Arc<Mutex<Vec<Kept>>>,
+    wall: Vec<(TakeId, Arc<Voice>)>,
+    wall_kept: Arc<Mutex<Vec<Kept>>>,
     sound_turn: Arc<AtomicBool>,
 }
 
-/// Takes one command and returns at once; the take is made on its own thread.
+/// Takes one command and returns at once; each take is made on its own thread.
 pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
+    if let Command::WallTakes { takes } = command {
+        wall_takes(state, ctx, takes);
+        return;
+    }
     let Command::LoadTake {
         take,
         draft,
@@ -398,10 +427,7 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
     for v in &state.voices {
         v.quiet.store(true, Ordering::SeqCst);
     }
-    let voice = Arc::new(Voice {
-        quiet: ctx.cancel_flag(),
-        speaking: AtomicBool::new(false),
-    });
+    let voice = Arc::new(Voice::new(ctx));
     let worker = Worker {
         take,
         rematch,
@@ -409,7 +435,9 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
         number_size,
         me: voice.clone(),
         older: state.voices.clone(),
+        after: None,
         kept: state.kept.clone(),
+        keep: KEEP,
         sound_turn: state.sound_turn.clone(),
     };
     if ctx.spawn(
@@ -420,6 +448,58 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
     ) {
         state.voices.push(voice);
     }
+}
+
+/// The wall's newest set: the started takes it no longer holds are silenced, those it still holds go on, and the
+/// rest are started in its order, each after the one before it in the set (see the module's words).
+fn wall_takes(state: &mut State, ctx: &Ctx, takes: Vec<crate::seam::WallTake>) {
+    let (still, dropped): (Vec<_>, Vec<_>) = std::mem::take(&mut state.wall)
+        .into_iter()
+        .partition(|(id, _)| takes.iter().any(|t| t.take == *id));
+    // silenced before any new worker starts, as `handle` does for the desk (the handshake in `Voice::say`)
+    for (_, v) in &dropped {
+        v.quiet.store(true, Ordering::SeqCst);
+    }
+    let older: Vec<Arc<Voice>> = dropped
+        .into_iter()
+        .map(|(_, v)| v)
+        .filter(|v| Arc::strong_count(v) > 1)
+        .collect();
+    let mut started = still;
+    let mut before: Option<Arc<Voice>> = None;
+    for t in takes {
+        if let Some((_, v)) = started.iter().find(|(id, _)| *id == t.take) {
+            before = Some(v.clone());
+            continue;
+        }
+        let voice = Arc::new(Voice::new(ctx));
+        let worker = Worker {
+            take: t.take,
+            rematch: t.rematch,
+            intro: t.intro,
+            number_size: t.number_size,
+            me: voice.clone(),
+            older: older.clone(),
+            after: before.clone(),
+            kept: state.wall_kept.clone(),
+            keep: KEEP_WALL,
+            sound_turn: state.sound_turn.clone(),
+        };
+        let (take, draft) = (t.take, t.draft);
+        if ctx.spawn(
+            "engine: wall take",
+            WHAT,
+            move |ctx| worker.run(&ctx, &draft),
+            move |problem| Event::TakeFailed { take, problem },
+        ) {
+            started.push((take, voice.clone()));
+        } else {
+            // never made: the take after it does not wait for it
+            voice.pictured.store(true, Ordering::SeqCst);
+        }
+        before = Some(voice);
+    }
+    state.wall = started;
 }
 
 /// Tests: a take with this number panics as it starts.
@@ -440,7 +520,11 @@ struct Worker {
     me: Arc<Voice>,
     /// The takes before it, already silenced.
     older: Vec<Arc<Voice>>,
+    /// A wall take: the take before it in its set, whose picture goes first.
+    after: Option<Arc<Voice>>,
+    /// The kept takes it looks in and joins (the desk's or the wall's), and how many of them are kept.
     kept: Arc<Mutex<Vec<Kept>>>,
+    keep: usize,
     sound_turn: Arc<AtomicBool>,
 }
 
@@ -470,6 +554,29 @@ impl Worker {
                 fail(panic_sentence(WHAT));
             }
         }
+        self.me.pictured.store(true, Ordering::SeqCst);
+    }
+
+    /// A wall take waits until the take before it in its set has sent its picture (or ended); false once it is
+    /// silenced meanwhile.
+    fn in_turn(&self, ctx: &Ctx) -> bool {
+        if let Some(before) = &self.after {
+            while !before.pictured.load(Ordering::SeqCst) {
+                if !self.me.heard(ctx) {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        self.me.heard(ctx)
+    }
+
+    /// Sends the picture once it is this take's turn ([`Worker::in_turn`]); whether it was sent.
+    fn picture(&self, ctx: &Ctx, story: StoryView, frames: Arc<dyn FrameSource>) -> bool {
+        let take = self.take;
+        let sent = self.in_turn(ctx) && self.me.say(ctx, Event::TakePicture { take, story, frames });
+        self.me.pictured.store(true, Ordering::SeqCst);
+        sent
     }
 
     /// Makes the take, sending its events; the words of a failure. Returns quietly once the take is silenced.
@@ -501,14 +608,7 @@ impl Worker {
         // Bound first, so the lock's guard (a temporary) is dropped before anything is sent.
         let found = kept_take(&mut lock(&self.kept), &key);
         if let Some(k) = found {
-            if me.say(
-                ctx,
-                Event::TakePicture {
-                    take,
-                    story: k.story,
-                    frames: k.frames,
-                },
-            ) {
+            if self.picture(ctx, k.story, k.frames) {
                 me.say(
                     ctx,
                     Event::TakeSound {
@@ -546,15 +646,7 @@ impl Worker {
         // as the render does: a subject the lens would blur is kept sharp
         picture.widen_focus();
         let frames: Arc<dyn FrameSource> = Arc::new(PictureSource(Arc::new(picture)));
-        let sent = me.say(
-            ctx,
-            Event::TakePicture {
-                take,
-                story: view.clone(),
-                frames: frames.clone(),
-            },
-        );
-        if !sent {
+        if !self.picture(ctx, view.clone(), frames.clone()) {
             return Ok(());
         }
 
@@ -606,6 +698,7 @@ impl Worker {
                 audio: audio.clone(),
                 music: music.clone(),
             },
+            self.keep,
         );
         drop(gone);
         me.say(ctx, Event::TakeSound { take, audio, music });
@@ -736,6 +829,115 @@ mod tests {
         engine.send(Command::Shutdown);
         drop(engine);
         _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Asks for the wall's takes `takes` (take id, draft), in that order.
+    fn wall(engine: &EngineHandle, takes: &[(TakeId, &Draft)]) {
+        engine.send(Command::WallTakes {
+            takes: takes
+                .iter()
+                .map(|(take, d)| crate::seam::WallTake {
+                    take: *take,
+                    draft: (*d).clone(),
+                    rematch: false,
+                    intro: crate::seam::IntroPlan::default(),
+                    number_size: 1.0,
+                })
+                .collect(),
+        });
+    }
+
+    /// The takes `want` each answered with a picture and a sound (or failed), gathered for up to `seconds`.
+    fn answered(engine: &EngineHandle, seconds: f64, want: &[TakeId]) -> Vec<Event> {
+        let mut pictures: Vec<TakeId> = Vec::new();
+        let mut sounds: Vec<TakeId> = Vec::new();
+        gather(engine, seconds, |e| {
+            match e {
+                Event::TakePicture { take, .. } => pictures.push(*take),
+                Event::TakeSound { take, .. } => sounds.push(*take),
+                Event::TakeFailed { take, problem } => panic!("take {take} failed: {problem}"),
+                _ => {}
+            }
+            want.iter().all(|t| pictures.contains(t) && sounds.contains(t))
+        })
+    }
+
+    /// Whether `events` hold a picture and a sound for each of `takes`.
+    fn each_has_both(events: &[Event], takes: &[TakeId]) -> bool {
+        takes.iter().all(|t| {
+            events
+                .iter()
+                .any(|e| matches!(e, Event::TakePicture { take, .. } if take == t))
+                && events
+                    .iter()
+                    .any(|e| matches!(e, Event::TakeSound { take, .. } if take == t))
+        })
+    }
+
+    fn ko_drafts(n: usize) -> Vec<Draft> {
+        seeds_where(&draft(None), true, n)
+            .into_iter()
+            .map(|s| draft(Some(s)))
+            .collect()
+    }
+
+    #[test]
+    fn wall_takes_never_silence_the_desk_take() {
+        let d = ko_drafts(3);
+        let (engine, root) = test_engine();
+        load(&engine, 1, &d[0]);
+        wall(&engine, &[(2, &d[1]), (3, &d[2])]);
+        let got = answered(&engine, 240.0, &[1, 2, 3]);
+        assert!(each_has_both(&got, &[1, 2, 3]), "{got:?}");
+        close(engine, root);
+    }
+
+    #[test]
+    fn a_desk_take_never_silences_wall_takes() {
+        let d = ko_drafts(3);
+        let (engine, root) = test_engine();
+        wall(&engine, &[(2, &d[0]), (3, &d[1])]);
+        load(&engine, 4, &d[2]);
+        let got = answered(&engine, 240.0, &[2, 3, 4]);
+        assert!(each_has_both(&got, &[2, 3, 4]), "{got:?}");
+        close(engine, root);
+    }
+
+    #[test]
+    fn a_newer_wall_set_drops_what_it_no_longer_wants() {
+        let d = ko_drafts(3);
+        let (engine, root) = test_engine();
+        wall(&engine, &[(2, &d[0]), (3, &d[1])]);
+        wall(&engine, &[(4, &d[2])]);
+        let got = answered(&engine, 240.0, &[4]);
+        assert!(each_has_both(&got, &[4]), "{got:?}");
+        let pictured = got
+            .iter()
+            .position(|e| matches!(e, Event::TakePicture { take: 4, .. }))
+            .expect("4's picture");
+        let more = gather(&engine, 3.0, |_| false);
+        let late: Vec<&Event> = got[pictured..]
+            .iter()
+            .chain(&more)
+            .filter(|e| take_of(e) == Some(3))
+            .collect();
+        assert!(late.is_empty(), "{late:?}");
+        close(engine, root);
+    }
+
+    #[test]
+    fn a_kept_wall_take_answers_at_once() {
+        let d = ko_drafts(1);
+        let (engine, root) = test_engine();
+        wall(&engine, &[(2, &d[0])]);
+        let got = answered(&engine, 240.0, &[2]);
+        assert!(each_has_both(&got, &[2]), "{got:?}");
+        let asked = Instant::now();
+        wall(&engine, &[(5, &d[0])]);
+        let again = answered(&engine, 1.0, &[5]);
+        assert!(each_has_both(&again, &[5]), "{again:?}");
+        assert!(asked.elapsed() < Duration::from_secs(1));
+        close(engine, root);
     }
 
     // ------------------------------------------------------------ units
@@ -943,7 +1145,7 @@ mod tests {
     fn the_last_three_takes_are_kept() {
         let mut list = Vec::new();
         for key in ["a", "b", "c"] {
-            assert!(keep(&mut list, kept(key)).is_empty());
+            assert!(keep(&mut list, kept(key), KEEP).is_empty());
         }
         let keys = |list: &Vec<Kept>| list.iter().map(|k| k.key.clone()).collect::<Vec<_>>();
         assert_eq!(keys(&list), ["c", "b", "a"]);
@@ -952,10 +1154,10 @@ mod tests {
         assert_eq!(keys(&list), ["a", "c", "b"]);
         assert!(kept_take(&mut list, "z").is_none());
         // a fourth pushes out the oldest; the same key again replaces itself
-        let gone = keep(&mut list, kept("d"));
+        let gone = keep(&mut list, kept("d"), KEEP);
         assert_eq!(keys(&gone), ["b"]);
         assert_eq!(keys(&list), ["d", "a", "c"]);
-        assert!(keep(&mut list, kept("c")).is_empty());
+        assert!(keep(&mut list, kept("c"), KEEP).is_empty());
         assert_eq!(keys(&list), ["c", "d", "a"]);
     }
 
@@ -970,9 +1172,9 @@ mod tests {
             k
         };
         let mut list = Vec::new();
-        keep(&mut list, with_stems("a"));
+        keep(&mut list, with_stems("a"), KEEP);
         assert_eq!(list[0].audio.stems.len(), 2, "the newest take keeps its stems");
-        keep(&mut list, with_stems("b"));
+        keep(&mut list, with_stems("b"), KEEP);
         assert_eq!(list[0].key, "b");
         assert_eq!(list[0].audio.stems.len(), 2);
         assert!(list[1].audio.stems.is_empty(), "a kept older take drops them");
