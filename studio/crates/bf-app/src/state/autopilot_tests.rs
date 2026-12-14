@@ -205,7 +205,7 @@ fn enqueues(effects: &[Effect]) -> Vec<(Draft, VideoFacts, Option<Hold>)> {
     sent(effects)
         .into_iter()
         .filter_map(|c| match c {
-            Command::Enqueue { draft, facts, hold, .. } => Some((draft, facts.unwrap(), hold)),
+            Command::Enqueue { draft, facts, hold, .. } => Some((draft, *facts.unwrap(), hold)),
             _ => None,
         })
         .collect()

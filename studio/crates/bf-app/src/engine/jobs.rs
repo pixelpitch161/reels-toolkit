@@ -101,7 +101,7 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
             out_root,
             facts,
             hold,
-        } => ctx.emit(enqueue(&draft, out_root, facts, hold)),
+        } => ctx.emit(enqueue(&draft, out_root, facts.map(|f| *f), hold)),
         Command::RunJob {
             id,
             fight_toml,
@@ -1083,10 +1083,10 @@ mod tests {
         engine.send(Command::Enqueue {
             draft: d.clone(),
             out_root: root.join("out"),
-            facts: Some(crate::model::history::VideoFacts {
+            facts: Some(Box::new(crate::model::history::VideoFacts {
                 run: Some(4),
                 ..crate::model::history::VideoFacts::default()
-            }),
+            })),
             hold: None,
         });
         let Event::EnqueueFailed {

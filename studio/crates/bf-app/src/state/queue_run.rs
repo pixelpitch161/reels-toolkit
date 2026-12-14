@@ -205,7 +205,7 @@ impl AppState {
                     fx.push(Effect::Send(Command::Enqueue {
                         draft: self.vm.draft.clone(),
                         out_root: self.vm.settings.output_folder.clone(),
-                        facts: Some(video_facts(&self.vm)),
+                        facts: Some(Box::new(video_facts(&self.vm))),
                         hold: None,
                     }));
                 }

@@ -1152,7 +1152,7 @@ impl AppState {
         fx.push(Effect::Send(Command::Enqueue {
             draft,
             out_root: self.vm.settings.output_folder.clone(),
-            facts: Some(facts),
+            facts: Some(Box::new(facts)),
             hold,
         }));
         self.save_book(fx);

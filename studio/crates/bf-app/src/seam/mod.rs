@@ -128,8 +128,9 @@ pub enum Command {
     Enqueue {
         draft: Draft,
         out_root: PathBuf,
-        /// The video's facts for the history (`JobSpec::facts`), carried as they are.
-        facts: Option<crate::model::history::VideoFacts>,
+        /// The video's facts for the history (`JobSpec::facts`), carried as they are (boxed: inline they made this
+        /// variant over 200 bytes bigger than the next, clippy's `large_enum_variant`, on Windows).
+        facts: Option<Box<crate::model::history::VideoFacts>>,
         /// What the video waits for before it may start (`JobSpec::hold`), carried as it is.
         hold: Option<Hold>,
     },

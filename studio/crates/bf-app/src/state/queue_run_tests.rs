@@ -1540,7 +1540,7 @@ fn a_finished_job_records_its_video() {
         run: None,
         post_day: None,
     };
-    assert_eq!(facts, want);
+    assert_eq!(*facts, want);
     // Done: the row keeps them, with the video's folder.
     let mut s = ready();
     let mut spec = spec("Flute vs Trombone");

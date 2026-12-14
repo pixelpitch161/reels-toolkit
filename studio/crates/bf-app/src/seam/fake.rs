@@ -360,7 +360,7 @@ impl Engine {
                 out_root,
                 facts,
                 hold,
-            } => self.enqueue(&draft, out_root, facts, hold),
+            } => self.enqueue(&draft, out_root, facts.map(|f| *f), hold),
             Command::RunJob {
                 id,
                 fight_toml,
