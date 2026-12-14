@@ -17,7 +17,7 @@ use bf_app::screens::desk::{self, DeskLayout};
 use bf_app::state::post::to_post;
 use bf_app::state::{Action, AppState, ViewModel};
 use egui::accesskit::Toggled;
-use egui::{Event, Id, Key, Modifiers, PointerButton, Rect, TextureHandle, Ui, UiBuilder, pos2, vec2};
+use egui::{Event, Id, Key, Modifiers, PointerButton, Rect, TextureHandle, Ui, UiBuilder, pos2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
