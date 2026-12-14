@@ -54,7 +54,6 @@ impl AppState {
     }
 
     /// Seconds since the last mouse or key anywhere on the PC; `None` when the PC does not say.
-    #[expect(dead_code, reason = "timing reads it from the autopilot plan's Task 6")]
     pub(crate) fn idle_seconds(&self) -> Option<u64> {
         (self.timing.idle.0)()
     }

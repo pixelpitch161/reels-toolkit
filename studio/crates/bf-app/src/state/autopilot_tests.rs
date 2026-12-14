@@ -1,0 +1,1141 @@
+//! State tests of the autopilot's run (UR3, Task 5 of the autopilot plan): they drive `dispatch`, `apply` and
+//! `autopilot_pick` only, on the sample roster (with three themes) and the sample request list (sample handles), at
+//! a fixed time.
+
+use std::collections::BTreeSet;
+
+use bf_core::fightfile::{VENUE_MOODS, VENUES};
+use chrono::{NaiveDate, TimeZone as _};
+
+#[allow(unused_imports)]
+use super::tests::*;
+use super::*;
+use crate::model::autopilot::{AutopilotBook, PairShow, Phase, Rule, Run, SelfStart, Stage, Trust, When, card_key};
+use crate::model::balance::BalanceStats;
+use crate::model::health::{HealthBook, HealthRow};
+use crate::model::history::{FightDetails, RequestLink, VideoFacts};
+use crate::model::queue::{Hold, JobSpec, JobUpdate, StepKey, StepState};
+use crate::model::roster::ThemeEntry;
+use crate::seam::sample;
+use crate::state::autopilot::{AutopilotAction as A, Cell, CellKind};
+use crate::state::timing::Idle;
+
+const VERSION: &str = "1.25.0";
+
+/// The local time of day `d` of December 2026 at `h`:`m`, in seconds since 1970 UTC.
+fn at(d: u32, h: u32, m: u32) -> u64 {
+    let t = NaiveDate::from_ymd_opt(2026, 12, d)
+        .unwrap()
+        .and_hms_opt(h, m, 0)
+        .unwrap();
+    chrono::Local.from_local_datetime(&t).earliest().unwrap().timestamp() as u64
+}
+
+/// Monday 14 December 2026, noon.
+fn now() -> u64 {
+    at(14, 12, 0)
+}
+
+fn today() -> NaiveDate {
+    NaiveDate::from_ymd_opt(2026, 12, 14).unwrap()
+}
+
+fn day(d: u32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(2026, 12, d).unwrap()
+}
+
+fn w(t: &str) -> String {
+    t.to_string()
+}
+
+/// The sample roster with three themes, each with a tempo range: Big top (90 to 130 bpm), Dark waltz (80 to 100)
+/// and Swing (120 to 160). With no traits, the three are recommended in this order.
+fn roster() -> crate::model::roster::Roster {
+    let mut r = sample::roster();
+    let theme = |name: &str, tempo: (f64, f64)| ThemeEntry {
+        name: w(name),
+        display: w(name),
+        tempo,
+        ..r.themes[0].clone()
+    };
+    r.themes = vec![
+        theme("big_top", (90.0, 130.0)),
+        theme("dark_waltz", (80.0, 100.0)),
+        theme("swing", (120.0, 160.0)),
+    ];
+    r
+}
+
+/// The sample list's pairs that are in the app.
+const PAIRS: [(&str, &str); 8] = [
+    ("HORN", "TROMBONE"),
+    ("FLUTE", "HORN"),
+    ("ALTO SAX", "HORN"),
+    ("EUPHONIUM", "HORN"),
+    ("FLUTE", "TUBA"),
+    ("ALTO SAX", "CLARINET"),
+    ("BARI SAX", "SOUSAPHONE"),
+    ("BARI SAX", "TRUMPET"),
+];
+
+/// This version's health check of every listed pair but `skip`, as the sample engine finds them: Horn vs Trombone
+/// can't be made, Flute vs Horn, Bari Sax vs Sousaphone and Bari Sax vs Trumpet are uneven, the rest fair. `fed` is
+/// what fed the checked fights ("34 bars"; "" for none like the run's).
+fn health_book(skip: Option<[&str; 2]>, fed: &str) -> HealthBook {
+    let mut book = HealthBook::default();
+    for (l, r) in PAIRS {
+        if skip == Some([l, r]) {
+            continue;
+        }
+        let pair = pair_of(l, r);
+        book.put(HealthRow {
+            stats: sample::health(&pair),
+            pair,
+            version: w(VERSION),
+            handicap: [1.0, 0.8],
+            failed: None,
+            checked: now(),
+            fed: w(fed),
+        });
+    }
+    book
+}
+
+/// The history: Flute vs Tuba made on 7 November in the Neon Grid with Swing and ticked uploaded (so the request,
+/// asked again on 8 November, is open and the pair is a rematch), and five Piano vs Organ videos of the last five
+/// days in five other arenas, all with Big top.
+fn history() -> crate::model::history::History {
+    let mut h = crate::model::history::History::default();
+    let details = |theme: &str| FightDetails {
+        tempo_bpm: 120.0,
+        theme: w(theme),
+        handicap: vec![1.0, 1.0],
+    };
+    let flute_tuba = h.record_with(
+        pair_of("FLUTE", "TUBA"),
+        77,
+        Some(details("swing")),
+        None,
+        at(7, 12, 0) - 30 * 86_400,
+    );
+    h.set_video(
+        flute_tuba,
+        VideoFacts {
+            venue: w(VENUES[4]),
+            request: Some(RequestLink {
+                fight: w("Flute vs Tuba"),
+                handles: vec![w("@sample_tubatime")],
+                people: 1,
+                comment: String::new(),
+            }),
+            ..VideoFacts::default()
+        },
+    );
+    h.set_uploaded(flute_tuba, true);
+    for (n, venue) in [2, 3, 5, 6, 7].into_iter().enumerate() {
+        let id = h.record_with(
+            pair_of("PIANO", "ORGAN"),
+            n as u64 + 1,
+            Some(details("big_top")),
+            None,
+            at(9 + n as u32, 12, 0),
+        );
+        h.set_video(
+            id,
+            VideoFacts {
+                venue: w(VENUES[venue]),
+                ..VideoFacts::default()
+            },
+        );
+    }
+    h
+}
+
+/// An app planning a run at noon on 14 December: the roster, the history, every pair checked (but `skip`), the
+/// request list, and a PC that says when it is idle.
+fn planning_with(skip: Option<[&str; 2]>, fed: &str) -> AppState {
+    let mut s = ready_with(roster());
+    s.set_health_version(VERSION);
+    test_clock(&mut s, now());
+    s.vm.history = history();
+    s.set_health_book(health_book(skip, fed));
+    requests_upkeep(&mut s, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    s.vm.autopilot.idle_known = true;
+    s.take_later();
+    s
+}
+
+fn planning() -> AppState {
+    planning_with(None, "")
+}
+
+/// The finds asked for among `effects`: (run, pair, draft, balance, filters).
+fn finds(effects: &[Effect]) -> Vec<(u64, usize, Draft, bool, crate::model::shortlist::FilterSpec)> {
+    sent(effects)
+        .into_iter()
+        .filter_map(|c| match c {
+            Command::FindFights {
+                run,
+                pair,
+                draft,
+                balance,
+                filters,
+            } => Some((run, pair, draft, balance, filters)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn found_pairs(effects: &[Effect]) -> Vec<usize> {
+    finds(effects).into_iter().map(|f| f.1).collect()
+}
+
+fn saves(effects: &[Effect]) -> Vec<AutopilotBook> {
+    effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::SaveAutopilot(b) => Some(b.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn enqueues(effects: &[Effect]) -> Vec<(Draft, VideoFacts, Option<Hold>)> {
+    sent(effects)
+        .into_iter()
+        .filter_map(|c| match c {
+            Command::Enqueue { draft, facts, hold, .. } => Some((draft, facts.unwrap(), hold)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn pauses(effects: &[Effect]) -> Vec<bool> {
+    sent(effects)
+        .into_iter()
+        .filter_map(|c| match c {
+            Command::PauseFinding(on) => Some(on),
+            _ => None,
+        })
+        .collect()
+}
+
+fn cards(effects: &[Effect]) -> Vec<(u64, Draft)> {
+    sent(effects)
+        .into_iter()
+        .filter_map(|c| match c {
+            Command::PlanCard { key, draft, .. } => Some((key, draft)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The sample shortlist's fits, best first.
+fn fits() -> Vec<StoryView> {
+    sample::stories().into_iter().filter(|s| s.fits).collect()
+}
+
+fn found(run: u64, pair: usize, fits: Vec<StoryView>) -> Event {
+    Event::Found {
+        run,
+        pair,
+        handicap: [1.2, 0.9],
+        stats: None,
+        fits,
+        checked: 4_096,
+        captions: sample::captions(),
+    }
+}
+
+fn run(s: &AppState) -> &Run {
+    s.vm.autopilot.book.run.as_ref().expect("a run")
+}
+
+fn stage(s: &AppState, i: usize) -> Stage {
+    run(s).pairs[i].stage.clone()
+}
+
+fn act(s: &mut AppState, a: A) -> Vec<Effect> {
+    s.dispatch(Action::Autopilot(a))
+}
+
+fn fight_names(s: &AppState) -> Vec<String> {
+    s.vm.autopilot
+        .plan
+        .rows
+        .iter()
+        .filter(|r| s.vm.autopilot.plan.ticked.contains(&r.fight))
+        .map(|r| r.fight.clone())
+        .collect()
+}
+
+/// The three top Fair requests, in the list's order.
+fn top_three() -> Vec<String> {
+    ["Alto Sax vs French Horn", "Euphonium vs French Horn", "Flute vs Tuba"]
+        .map(w)
+        .to_vec()
+}
+
+#[test]
+fn the_plan_ticks_the_top_three_fair_requests() {
+    let mut s = planning();
+    let plan = &s.vm.autopilot.plan;
+    assert_eq!(plan.rows.len(), 12, "the open requests, other ideas left out");
+    assert_eq!(fight_names(&s), top_three());
+    let row = |f: &str| s.vm.autopilot.plan.rows.iter().find(|r| r.fight == f).unwrap().clone();
+    assert!(row("Flute vs French Horn").tickable, "uneven can be ticked");
+    assert!(
+        row("Flute vs French Horn")
+            .why
+            .as_deref()
+            .unwrap()
+            .starts_with("Uneven")
+    );
+    assert!(!row("French Horn vs Trombone").tickable, "can't make");
+    assert!(!row("Marimba vs Vibraphone").tickable, "not in the app");
+    // The owner's ticks stand when the rows are read again.
+    act(
+        &mut s,
+        A::Tick {
+            fight: w("Flute vs Tuba"),
+            on: false,
+        },
+    );
+    act(
+        &mut s,
+        A::Tick {
+            fight: w("Flute vs French Horn"),
+            on: true,
+        },
+    );
+    act(
+        &mut s,
+        A::Tick {
+            fight: w("French Horn vs Trombone"),
+            on: true,
+        },
+    );
+    s.vm.history.set_uploaded(2, true);
+    s.dispatch(Action::SetCaptionTab(crate::model::Platform::TikTok));
+    assert_eq!(
+        fight_names(&s),
+        [
+            "Flute vs French Horn",
+            "Alto Sax vs French Horn",
+            "Euphonium vs French Horn"
+        ]
+        .map(w)
+    );
+    // Opening Autopilot asks for each pair's title card once; an answer is kept.
+    let fx = go(&mut s, View::Autopilot);
+    let asked = cards(&fx);
+    assert_eq!(asked.len(), 3);
+    let pairs = s.vm.autopilot.plan.pairs();
+    for ((key, draft), (pair, show)) in asked.iter().zip(pairs.iter().zip(&s.vm.autopilot.plan.shows)) {
+        assert_eq!(*key, card_key(&pair.fighters, show));
+        assert_eq!(draft.venue, show.venue);
+    }
+    s.apply(Event::PlanCard {
+        key: asked[0].0,
+        frame: Some(crate::model::take::Frame {
+            w: 1,
+            h: 1,
+            rgb: std::sync::Arc::from(vec![0u8; 3]),
+        }),
+    });
+    assert!(s.vm.autopilot.cards.contains_key(&asked[0].0));
+    go(&mut s, View::Desk);
+    assert!(cards(&go(&mut s, View::Autopilot)).is_empty(), "asked once");
+}
+
+#[test]
+fn the_run_plan_fills_each_pair_from_the_house_rules() {
+    let s = planning();
+    let shows = &s.vm.autopilot.plan.shows;
+    assert_eq!(shows.len(), 3);
+    let last_five: Vec<String> = [2, 3, 5, 6, 7].map(|i| w(VENUES[i])).to_vec();
+    // Alto Sax vs Horn and Euphonium vs Horn: arenas the last five videos did not use, different from each other.
+    for show in &shows[..2] {
+        assert!(!last_five.contains(&show.venue), "{}", show.venue);
+        assert_ne!(show.venue, VENUES[0], "never Original");
+        assert!(!show.rematch);
+    }
+    assert_ne!(shows[0].venue, shows[1].venue);
+    assert_eq!(
+        shows[0].venue, VENUES[1],
+        "the Main Event was never used: it comes first"
+    );
+    assert!(VENUE_MOODS.contains(&shows[0].mood.as_str()));
+    // The theme: the first recommended not used this week (Big top was), the next pair's not the first pair's.
+    assert_eq!(shows[0].theme, "dark_waltz");
+    assert_eq!(shows[1].theme, "swing");
+    // The tempo: the bars nearest the theme's recommended tempo for the pair (energy 2: the middle of the range).
+    let d = s.request_draft(&pair_of("ALTO SAX", "HORN"));
+    assert_eq!(shows[0].bars, crate::model::draft::nearest_bars(&d, (24, 42), 90.0));
+    assert_eq!(shows[1].bars, crate::model::draft::nearest_bars(&d, (24, 42), 140.0));
+    // Flute vs Tuba is a rematch: its last arena and theme.
+    assert!(shows[2].rematch);
+    assert_eq!((shows[2].venue.as_str(), shows[2].theme.as_str()), (VENUES[4], "swing"));
+    // The plan changes until Start, the run is fixed from then on.
+    let mut s = planning();
+    act(&mut s, A::Start);
+    let fixed = run(&s).pairs.iter().map(|p| p.show.clone()).collect::<Vec<PairShow>>();
+    act(
+        &mut s,
+        A::SetCell {
+            pair: 0,
+            cell: Cell::Arena(w(VENUES[9])),
+        },
+    );
+    assert_eq!(run(&s).pairs.iter().map(|p| p.show.clone()).collect::<Vec<_>>(), fixed);
+}
+
+#[test]
+fn a_cell_change_is_for_this_run_unless_saved() {
+    let mut s = planning();
+    let before = s.vm.autopilot.plan.shows.clone();
+    go(&mut s, View::Autopilot);
+    let fx = act(
+        &mut s,
+        A::SetCell {
+            pair: 1,
+            cell: Cell::Arena(w(VENUES[10])),
+        },
+    );
+    let shows = &s.vm.autopilot.plan.shows;
+    assert_eq!(shows[1].venue, VENUES[10]);
+    assert_eq!((&shows[0], &shows[2]), (&before[0], &before[2]), "only that pair");
+    assert_eq!(s.vm.autopilot.book.rules.arena, Rule::Auto);
+    assert!(saves(&fx).is_empty());
+    assert!(s.vm.autopilot.plan.edited.contains(&CellKind::Arena));
+    // Its new card is asked for, and only its.
+    let asked = cards(&fx);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(
+        asked[0].0,
+        card_key(&s.vm.autopilot.plan.pairs()[1].fighters, &shows[1])
+    );
+    // A theme the pair may not be set in, or an unknown arena, changes nothing.
+    act(
+        &mut s,
+        A::SetCell {
+            pair: 0,
+            cell: Cell::Theme(w("polka")),
+        },
+    );
+    act(
+        &mut s,
+        A::SetCell {
+            pair: 0,
+            cell: Cell::Arena(w("moon")),
+        },
+    );
+    assert_eq!(s.vm.autopilot.plan.shows[0], before[0]);
+    // Saved: the arena is a house rule, kept, and every pair but the rematch takes it.
+    let fx = act(&mut s, A::SaveCell(CellKind::Arena));
+    assert_eq!(s.vm.autopilot.book.rules.arena, Rule::Fixed(w(VENUES[10])));
+    assert_eq!(saves(&fx).last().unwrap().rules.arena, Rule::Fixed(w(VENUES[10])));
+    let shows = &s.vm.autopilot.plan.shows;
+    assert_eq!(
+        (shows[0].venue.as_str(), shows[1].venue.as_str()),
+        (VENUES[10], VENUES[10])
+    );
+    assert_eq!(shows[2].venue, VENUES[4]);
+}
+
+#[test]
+fn start_finds_one_pair_at_a_time() {
+    let mut s = planning();
+    let fx = act(&mut s, A::Start);
+    let r = run(&s);
+    assert_eq!(
+        (r.id, r.trust, r.when, r.pairs.len()),
+        (1, Trust::FindIPick, When::TONIGHT, 3)
+    );
+    assert_eq!(s.vm.autopilot.book.next_run, 2);
+    // Tonight at 2:00 AM is tomorrow's 2:00 AM.
+    assert_eq!(r.hold_at, Some(at(15, 2, 0)));
+    let f = finds(&fx);
+    assert_eq!(f.len(), 1, "one pair at a time");
+    let (id, pair, draft, balance, filters) = f[0].clone();
+    assert_eq!((id, pair, balance), (1, 0, true));
+    assert_eq!(filters, crate::model::shortlist::FilterSpec::default());
+    assert_eq!(Some(draft), r.pairs[0].draft.clone());
+    assert!(matches!(stage(&s, 0), Stage::Balancing { .. }));
+    assert_eq!(saves(&fx).last(), Some(&s.vm.autopilot.book));
+    assert!(s.finding());
+    // Progress moves the stage, and is not saved.
+    let fx = s.apply(Event::FindProgress {
+        run: 1,
+        pair: 0,
+        step: crate::seam::FindStep::Search,
+        done: 12,
+        total: 2_048,
+    });
+    assert_eq!(
+        stage(&s, 0),
+        Stage::Searching {
+            fits: 12,
+            checked: 2_048
+        }
+    );
+    assert!(saves(&fx).is_empty());
+    // An answer for another run changes nothing.
+    let fx = s.apply(found(7, 0, fits()));
+    assert!(finds(&fx).is_empty());
+    // Its answer: the handicap and captions go into the pair's fight, and the next pair is found.
+    let fx = s.apply(found(1, 0, fits()));
+    assert_eq!(found_pairs(&fx), [1]);
+    let p = &run(&s).pairs[0];
+    assert_eq!(p.handicap, Some([1.2, 0.9]));
+    let d = p.draft.as_ref().unwrap();
+    assert_eq!((d.handicap, &d.captions), ([1.2, 0.9], &sample::captions()));
+    assert_eq!(saves(&fx).last(), Some(&s.vm.autopilot.book));
+    // Start again while it runs does nothing.
+    assert!(finds(&act(&mut s, A::Start)).is_empty());
+    assert_eq!(run(&s).id, 1);
+}
+
+#[test]
+fn a_checked_pair_starts_without_a_balance() {
+    // The health check was fed as the run's first pair is (its bars): its numbers stand, no balance.
+    let probe = planning();
+    let bars = probe.vm.autopilot.plan.shows[0].bars;
+    let mut s = planning_with(None, &format!("{bars} bars"));
+    let fx = act(&mut s, A::Start);
+    let f = finds(&fx);
+    assert!(!f[0].3, "no balance");
+    assert_eq!(f[0].2.handicap, [1.0, 0.8], "the handicap the check found");
+    assert!(matches!(stage(&s, 0), Stage::Searching { .. }));
+    // Fed another way, it starts from the check's handicap and balances.
+    let mut s = planning();
+    let f = finds(&act(&mut s, A::Start));
+    assert!(f[0].3);
+    assert_eq!(f[0].2.handicap, [1.0, 0.8]);
+}
+
+#[test]
+fn desk_work_pauses_finding() {
+    let mut s = planning();
+    act(&mut s, A::Start);
+    // A desk balance.
+    let fx = s.dispatch(Action::AutoBalance);
+    assert!(s.vm.balance.running.is_some());
+    assert_eq!(pauses(&fx), [true]);
+    assert!(
+        pauses(&s.dispatch(Action::SetCaptionTab(crate::model::Platform::TikTok))).is_empty(),
+        "once"
+    );
+    // A pair found meanwhile: the next one is held too.
+    let fx = s.apply(found(1, 0, fits()));
+    assert_eq!(found_pairs(&fx), [1]);
+    assert_eq!(pauses(&fx), [true]);
+    let fx = s.apply(Event::Balanced {
+        r#gen: s.generation(),
+        handicap: s.vm.draft.handicap,
+        stats: sample::stats(),
+    });
+    assert_eq!(pauses(&fx), [false]);
+    // A desk search.
+    let fx = s.dispatch(Action::SearchOn);
+    if s.vm.shortlist.state == SearchState::Searching {
+        assert_eq!(pauses(&fx), [true]);
+        assert_eq!(pauses(&s.dispatch(Action::StopSearch)), [false]);
+    }
+    // A measurement.
+    let fx = s.dispatch(handicap(0, 1.3, true));
+    assert_eq!(pauses(&fx), [true]);
+    let fx = s.apply(Event::Measured {
+        r#gen: s.generation(),
+        stats: sample::stats(),
+    });
+    assert_eq!(pauses(&fx), [false]);
+    // Desk work while nothing is found sends nothing.
+    let mut s = planning();
+    assert!(pauses(&s.dispatch(Action::AutoBalance)).is_empty());
+}
+
+#[test]
+fn the_health_check_waits_while_the_run_finds() {
+    // Flute vs Tuba is not checked yet: its check runs as the list arrives.
+    let mut s = planning_with(Some(["FLUTE", "TUBA"]), "");
+    assert_eq!(s.vm.health.running, Some(pair_of("FLUTE", "TUBA")));
+    let fx = act(&mut s, A::Start);
+    assert_eq!(count(&fx, is_stop_health), 1, "Start stops the check");
+    let fx = s.apply(Event::HealthStopped {
+        pair: pair_of("FLUTE", "TUBA"),
+    });
+    assert!(health_checks(&fx).is_empty(), "not while the run finds");
+    let fx = s.apply(found(1, 0, fits()));
+    assert!(health_checks(&fx).is_empty());
+    s.apply(found(1, 1, fits()));
+    // The last pair found, all on the wall: the check goes on.
+    let fx = s.apply(found(1, 2, fits()));
+    assert!(!s.finding());
+    assert_eq!(health_checks(&fx), [pair_of("FLUTE", "TUBA")]);
+}
+
+#[test]
+fn find_i_pick_puts_the_pair_on_the_wall() {
+    let mut s = planning();
+    act(&mut s, A::Start);
+    let fx = s.apply(found(1, 0, fits()));
+    assert_eq!(stage(&s, 0), Stage::OnWall);
+    assert_eq!(run(&s).pairs[0].order, crate::model::story::different_order(&fits()));
+    assert_eq!(run(&s).pairs[0].shown, 0);
+    assert!(enqueues(&fx).is_empty(), "nothing is picked for the owner");
+    assert_eq!(run(&s).waiting(), 1);
+}
+
+#[test]
+fn render_the_best_queues_the_first_fight() {
+    let mut s = planning();
+    act(&mut s, A::SetTrust(Trust::RenderBest));
+    act(&mut s, A::Start);
+    let fx = s.apply(found(1, 0, fits()));
+    let q = enqueues(&fx);
+    assert_eq!(q.len(), 1);
+    let (draft, facts, hold) = q[0].clone();
+    let best = fits()[0].clone();
+    assert_eq!(draft.seed, Some(best.seed));
+    assert_eq!(stage(&s, 0), Stage::Picked { seed: best.seed });
+    let show = &run(&s).pairs[0].show;
+    assert_eq!(
+        (&draft.venue, &draft.theme, draft.bars),
+        (&show.venue, &show.theme, show.bars)
+    );
+    assert_eq!(draft.show, Some(crate::model::draft::ShowChoices::of(&s.vm.settings)));
+    assert_eq!(draft.request.fight.as_deref(), Some("Alto Sax vs French Horn"));
+    assert_eq!(draft.request.by, "@sample_altoace, @sample_reedy, @sample_section4");
+    assert_eq!(
+        (facts.run, facts.request.as_ref().map(|r| r.fight.as_str())),
+        (Some(1), Some("Alto Sax vs French Horn"))
+    );
+    assert_eq!(
+        (facts.winner_hp, facts.t_ko, facts.lead_changes),
+        (Some(best.winner_hp), best.t_ko, Some(best.lead_changes))
+    );
+    assert_eq!(hold, Some(Hold::At(at(15, 2, 0))));
+    assert_eq!(found_pairs(&fx), [1], "the run goes on");
+    assert_eq!(facts.post_day, None);
+    // Now holds nothing; When the PC is idle holds until the PC is idle.
+    for (when, hold) in [(When::Now, None), (When::Idle, Some(Hold::Idle))] {
+        let mut s = planning();
+        act(&mut s, A::SetTrust(Trust::RenderBest));
+        act(&mut s, A::SetWhen(when));
+        act(&mut s, A::Start);
+        assert_eq!(enqueues(&s.apply(found(1, 0, fits())))[0].2, hold);
+    }
+    // A PC that cannot say when it is idle cannot choose it.
+    let mut s = planning();
+    s.vm.autopilot.idle_known = false;
+    act(&mut s, A::SetWhen(When::Idle));
+    assert_eq!(s.vm.autopilot.plan.when, When::TONIGHT);
+}
+
+#[test]
+fn ready_to_post_gives_each_video_a_posting_day() {
+    let mut s = planning();
+    // A video in To post already holds the 16th.
+    let id = s.vm.history.newest_first()[0].id;
+    let mut facts = s.vm.history.fight(id).unwrap().video.clone().unwrap();
+    facts.post_day = Some(day(16));
+    s.vm.history.set_video(id, facts);
+    act(&mut s, A::SetTrust(Trust::ReadyToPost));
+    act(&mut s, A::Start);
+    let mut days = Vec::new();
+    for pair in 0..3 {
+        let fx = s.apply(found(1, pair, fits()));
+        days.push(enqueues(&fx)[0].1.post_day);
+    }
+    assert_eq!(days, [Some(today()), Some(day(15)), Some(day(17))]);
+    let kept: Vec<_> = run(&s).pairs.iter().map(|p| p.post_day).collect();
+    assert_eq!(kept, days);
+    assert!(
+        run(&s).pairs.iter().all(|p| p.stage != Stage::OnWall),
+        "nothing waits on the wall"
+    );
+}
+
+/// A run of three pairs started with Find fights, I pick and its first pair found.
+fn on_the_wall() -> AppState {
+    let mut s = planning();
+    act(&mut s, A::Start);
+    s.apply(found(1, 0, fits()));
+    s
+}
+
+#[test]
+fn a_pick_joins_the_queue_with_the_plan_and_the_request() {
+    let mut s = on_the_wall();
+    let story = fits()[2].clone();
+    let mut fx = Vec::new();
+    s.autopilot_pick(0, story.clone(), &mut fx);
+    let q = enqueues(&fx);
+    assert_eq!(q.len(), 1);
+    let (draft, facts, hold) = q[0].clone();
+    let kept = run(&s).pairs[0].draft.clone().unwrap();
+    assert_eq!(
+        draft,
+        Draft {
+            seed: Some(story.seed),
+            ..kept
+        }
+    );
+    assert_eq!(draft.request.comment, "Alto sax vs french horn, sax wins");
+    assert_eq!(draft.request.pick, Some(0));
+    assert_eq!(draft.request.count, Some(3));
+    let link = facts.request.unwrap();
+    assert_eq!(
+        (link.fight.as_str(), link.people, link.handles.len()),
+        ("Alto Sax vs French Horn", 3, 3)
+    );
+    assert_eq!(facts.venue, run(&s).pairs[0].show.venue);
+    assert_eq!(hold, Some(Hold::At(at(15, 2, 0))));
+    assert_eq!(stage(&s, 0), Stage::Picked { seed: story.seed });
+    assert!(!saves(&fx).is_empty());
+    // Picked again (the wall set Picked itself first): queued once only.
+    let mut fx = Vec::new();
+    s.autopilot_pick(0, story.clone(), &mut fx);
+    assert!(enqueues(&fx).is_empty());
+    // A pair still waiting to be found, or one not in the run, is left alone.
+    let mut fx = Vec::new();
+    s.autopilot_pick(2, story.clone(), &mut fx);
+    s.autopilot_pick(9, story, &mut fx);
+    assert!(enqueues(&fx).is_empty());
+}
+
+#[test]
+fn the_pair_follows_its_job() {
+    let mut s = on_the_wall();
+    let story = fits()[0].clone();
+    let mut fx = Vec::new();
+    s.autopilot_pick(0, story.clone(), &mut fx);
+    let (draft, facts, hold) = enqueues(&fx)[0].clone();
+    // Another video of the same pair and seed from the desk is not the run's.
+    s.dispatch(Action::Queue(QueueAction::Pause));
+    s.apply(Event::Enqueued {
+        spec: JobSpec {
+            title: w("Alto sax vs Horn"),
+            colors: [[1, 2, 3], [4, 5, 6]],
+            theme: w("Dark waltz"),
+            seed: story.seed,
+            fight_toml: format!("seed = {}\n", story.seed),
+            out_root: s.vm.settings.output_folder.clone(),
+            fighters: Some(draft.fighters.clone()),
+            facts: None,
+            show: None,
+            hold: None,
+        },
+    });
+    assert_eq!(stage(&s, 0), Stage::Picked { seed: story.seed });
+    s.dispatch(Action::Queue(QueueAction::Remove(1)));
+    let fx = s.apply(Event::Enqueued {
+        spec: JobSpec {
+            title: w("Alto sax vs Horn"),
+            colors: [[1, 2, 3], [4, 5, 6]],
+            theme: w("Dark waltz"),
+            seed: story.seed,
+            fight_toml: format!("seed = {}\n", story.seed),
+            out_root: s.vm.settings.output_folder.clone(),
+            fighters: Some(draft.fighters.clone()),
+            facts: Some(facts),
+            show: draft.show,
+            hold,
+        },
+    });
+    let job = s.vm.queue.jobs.last().unwrap().id;
+    assert_eq!(stage(&s, 0), Stage::Queued { job });
+    assert!(!saves(&fx).is_empty());
+    s.dispatch(Action::Queue(QueueAction::Resume));
+    if s.vm.queue.rendering() != Some(job) {
+        // the timing lane holds it until its time: start it as that time would
+        s.vm.queue.start(job);
+        s.dispatch(Action::SetCaptionTab(crate::model::Platform::TikTok));
+    }
+    assert_eq!(stage(&s, 0), Stage::Rendering { job });
+    s.apply(Event::Job {
+        id: job,
+        update: JobUpdate::Step {
+            key: StepKey::Loudness,
+            state: StepState::Done,
+            note: Some(w(
+                "Levels: fine. The soundtrack's loudness was evened out automatically before the render (quiet \
+                 stretches raised by up to 2.1 dB).",
+            )),
+        },
+    });
+    s.apply(Event::Job {
+        id: job,
+        update: JobUpdate::Step {
+            key: StepKey::Flashes,
+            state: StepState::Done,
+            note: Some(w("Flashes: fine.")),
+        },
+    });
+    let folder = PathBuf::from("Videos").join("alto_sax_vs_horn");
+    s.apply(Event::Job {
+        id: job,
+        update: JobUpdate::Done {
+            folder: folder.clone(),
+            seconds: 48.0,
+            winner: Some(0),
+            finished_at: now(),
+        },
+    });
+    assert_eq!(
+        stage(&s, 0),
+        Stage::Done {
+            job,
+            folder: folder.clone()
+        }
+    );
+    assert_eq!(
+        run(&s).pairs[0].fixed,
+        [w(
+            "The soundtrack's loudness was evened out automatically before the render (quiet stretches raised by up \
+            to 2.1 dB)."
+        )]
+    );
+    // Play opens the video with the PC's own player; Show file shows it in its folder.
+    let video = folder.join("alto_sax_vs_horn.mp4");
+    assert_eq!(
+        sent(&act(&mut s, A::PlayVideo(0))),
+        [Command::OpenFile { path: video.clone() }]
+    );
+    assert_eq!(
+        sent(&act(&mut s, A::ShowVideo(0))),
+        [Command::RevealFile { path: video }]
+    );
+    assert!(sent(&act(&mut s, A::PlayVideo(1))).is_empty(), "not made yet");
+    // A video that fails fails its pair.
+    let mut fx = Vec::new();
+    s.apply(found(1, 1, fits()));
+    s.autopilot_pick(1, fits()[1].clone(), &mut fx);
+    let (draft, facts, hold) = enqueues(&fx)[0].clone();
+    s.apply(Event::Enqueued {
+        spec: JobSpec {
+            title: w("Euphonium vs Horn"),
+            colors: [[1, 2, 3], [4, 5, 6]],
+            theme: w("Swing"),
+            seed: fits()[1].seed,
+            fight_toml: format!("seed = {}\n", fits()[1].seed),
+            out_root: s.vm.settings.output_folder.clone(),
+            fighters: Some(draft.fighters.clone()),
+            facts: Some(facts),
+            show: draft.show,
+            hold,
+        },
+    });
+    let job = s.vm.queue.jobs.last().unwrap().id;
+    if s.vm.queue.rendering() != Some(job) {
+        s.vm.queue.start(job);
+    }
+    s.apply(Event::Job {
+        id: job,
+        update: JobUpdate::Failed {
+            headline: w("The video could not be saved"),
+            detail: w("The output folder is full."),
+            hint: crate::model::queue::FailHint::CheckFolder,
+        },
+    });
+    assert_eq!(
+        stage(&s, 1),
+        Stage::Failed {
+            reason: w("The video could not be saved")
+        }
+    );
+}
+
+#[test]
+fn a_pair_with_no_fit_goes_to_the_summary_and_the_run_goes_on() {
+    let mut s = planning();
+    act(&mut s, A::SetTrust(Trust::RenderBest));
+    act(&mut s, A::Start);
+    // No fight fits.
+    let fx = s.apply(Event::Found {
+        run: 1,
+        pair: 0,
+        handicap: [1.2, 0.9],
+        stats: Some(BalanceStats {
+            fit_rate: 0.0,
+            lead_changes_mean: 1.0,
+            ..sample::stats()
+        }),
+        fits: Vec::new(),
+        checked: 4_096,
+        captions: sample::captions(),
+    });
+    assert_eq!(
+        stage(&s, 0),
+        Stage::NoFit {
+            reason: w("No fight fits: Test fights average 1.0 lead changes; the story needs 2.")
+        }
+    );
+    assert_eq!(found_pairs(&fx), [1]);
+    // Without the balance's figures, the seeds checked.
+    let fx = s.apply(found(1, 1, Vec::new()));
+    match stage(&s, 1) {
+        Stage::NoFit { reason } => assert!(
+            reason.starts_with("No fight fits: none of 4,096 fights checked"),
+            "{reason}"
+        ),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(found_pairs(&fx), [2]);
+    // A find that fails.
+    let fx = s.apply(Event::FindFailed {
+        run: 1,
+        pair: 2,
+        text: w("Each fighter's handicap must be a number above 0."),
+    });
+    assert_eq!(
+        stage(&s, 2),
+        Stage::Failed {
+            reason: w("Each fighter's handicap must be a number above 0.")
+        }
+    );
+    assert!(finds(&fx).is_empty());
+    assert_eq!(run(&s).phase(), Phase::Ended);
+    assert_eq!(run(&s).waiting(), 0, "with Render the best nothing waits on the wall");
+    // A fighter the roster lost: the pair fails with why and the next is found.
+    let mut s = planning();
+    act(&mut s, A::Start);
+    let mut book = s.vm.autopilot.book.clone();
+    let r = book.run.as_mut().unwrap();
+    r.pairs[0].stage = Stage::Waiting;
+    r.pairs[0].fighters[1] = w("VIBRAPHONE");
+    let mut s2 = ready_with(roster());
+    test_clock(&mut s2, now());
+    s2.set_autopilot_book(book);
+    let fx = s2.dispatch(Action::SetCaptionTab(crate::model::Platform::TikTok));
+    assert_eq!(
+        stage(&s2, 0),
+        Stage::Failed {
+            reason: w("Vibraphone is no longer a fighter in the app.")
+        }
+    );
+    assert_eq!(found_pairs(&fx), [1]);
+}
+
+#[test]
+fn make_it_anyway_finds_again_with_one_lead_change() {
+    let mut s = planning();
+    act(&mut s, A::Start);
+    s.apply(found(1, 0, Vec::new()));
+    s.apply(found(1, 1, fits()));
+    s.apply(found(1, 2, fits()));
+    assert!(matches!(stage(&s, 0), Stage::NoFit { .. }));
+    // Anyway on a pair on the wall does nothing.
+    assert!(finds(&act(&mut s, A::Anyway(1))).is_empty());
+    let fx = act(&mut s, A::Anyway(0));
+    let f = finds(&fx);
+    assert_eq!(f.len(), 1);
+    let (_, pair, draft, balance, filters) = f[0].clone();
+    assert_eq!((pair, balance, filters.min_lead_changes), (0, false, 1));
+    assert_eq!(draft.handicap, [1.2, 0.9], "the handicap found");
+    assert!(run(&s).pairs[0].one_lead_change);
+    assert!(!saves(&fx).is_empty());
+    s.apply(found(1, 0, fits()));
+    assert_eq!(stage(&s, 0), Stage::OnWall);
+}
+
+#[test]
+fn stop_ends_the_finding() {
+    let mut s = planning();
+    act(&mut s, A::Start);
+    s.apply(found(1, 0, fits()));
+    let fx = act(&mut s, A::Stop);
+    assert!(sent(&fx).contains(&Command::StopFinding));
+    assert_eq!(stage(&s, 0), Stage::OnWall);
+    for i in 1..3 {
+        assert_eq!(
+            stage(&s, i),
+            Stage::Failed {
+                reason: w("Stopped before its fights were found.")
+            }
+        );
+    }
+    assert!(!saves(&fx).is_empty());
+    assert!(!s.finding());
+    // The stopped find's answers change nothing.
+    let fx = s.apply(Event::FindStopped { run: 1, pair: 1 });
+    assert!(finds(&fx).is_empty());
+    assert!(matches!(stage(&s, 1), Stage::Failed { .. }));
+    // The run ends once the wall's pair is picked and made; PlanNext clears an ended run only.
+    act(&mut s, A::PlanNext);
+    assert!(s.vm.autopilot.book.run.is_some(), "not ended yet");
+    if let Some(r) = s.vm.autopilot.book.run.as_mut() {
+        r.pairs[0].stage = Stage::Failed { reason: w("x") };
+    }
+    let fx = act(&mut s, A::PlanNext);
+    assert!(s.vm.autopilot.book.run.is_none());
+    assert_eq!(saves(&fx).last().unwrap().run, None);
+    assert_eq!(fight_names(&s), top_three(), "the plan ticks the top three again");
+}
+
+#[test]
+fn a_saved_run_comes_back_as_it_was() {
+    let mut s = planning();
+    act(&mut s, A::Start);
+    s.apply(found(1, 0, fits()));
+    let mut fx = Vec::new();
+    s.autopilot_pick(0, fits()[0].clone(), &mut fx);
+    let (draft, facts, hold) = enqueues(&fx)[0].clone();
+    s.dispatch(Action::Queue(QueueAction::Pause));
+    s.apply(Event::Enqueued {
+        spec: JobSpec {
+            title: w("Alto sax vs Horn"),
+            colors: [[1, 2, 3], [4, 5, 6]],
+            theme: w("Dark waltz"),
+            seed: fits()[0].seed,
+            fight_toml: format!("seed = {}\n", fits()[0].seed),
+            out_root: s.vm.settings.output_folder.clone(),
+            fighters: Some(draft.fighters.clone()),
+            facts: Some(facts),
+            show: draft.show,
+            hold,
+        },
+    });
+    s.apply(found(1, 1, fits()));
+    s.apply(Event::FindProgress {
+        run: 1,
+        pair: 2,
+        step: crate::seam::FindStep::Search,
+        done: 3,
+        total: 1_024,
+    });
+    // The app closes with pair 0 queued, pair 1 on the wall and pair 2 searching.
+    let book = s.vm.autopilot.book.clone();
+    let queue = s.vm.queue.clone();
+    assert!(matches!(stage(&s, 0), Stage::Queued { .. }));
+    let (mut s, _) = AppState::new(settings(), queue, Vec::new(), 8);
+    test_clock(&mut s, now());
+    s.set_autopilot_book(book.clone());
+    assert_eq!(stage(&s, 2), Stage::Waiting);
+    let fx = s.apply(Event::Roster(roster()));
+    // Pair 2 finds again; nothing else is sent again.
+    let f = finds(&fx);
+    assert_eq!(f.len(), 1);
+    assert_eq!(
+        (f[0].1, &f[0].2),
+        (2, book.run.as_ref().unwrap().pairs[2].draft.as_ref().unwrap())
+    );
+    assert!(enqueues(&fx).is_empty());
+    assert_eq!(stage(&s, 0), book.run.as_ref().unwrap().pairs[0].stage);
+    assert_eq!(stage(&s, 1), Stage::OnWall);
+    // A pick of the queued pair (contract 1) queues nothing again.
+    let mut fx = Vec::new();
+    s.autopilot_pick(0, fits()[0].clone(), &mut fx);
+    assert!(enqueues(&fx).is_empty());
+    // An ended run's summary is still there.
+    let mut ended = book.clone();
+    for p in &mut ended.run.as_mut().unwrap().pairs {
+        p.stage = Stage::Failed {
+            reason: w("Stopped before its fights were found."),
+        };
+    }
+    let mut s = ready_with(roster());
+    s.set_autopilot_book(ended.clone());
+    s.dispatch(Action::SetCaptionTab(crate::model::Platform::TikTok));
+    assert_eq!(s.vm.autopilot.book.run, ended.run);
+}
+
+#[test]
+fn the_usual_run_starts_itself_once_a_day() {
+    let mut s = planning();
+    act(&mut s, A::SetTrust(Trust::RenderBest));
+    act(&mut s, A::SetWhen(When::Now));
+    act(
+        &mut s,
+        A::Tick {
+            fight: w("Flute vs Tuba"),
+            on: false,
+        },
+    );
+    let fx = act(&mut s, A::SaveUsual);
+    let usual = saves(&fx).last().unwrap().usual.clone();
+    assert_eq!(
+        (usual.trust, usual.when, usual.count),
+        (Trust::RenderBest, When::Now, 2)
+    );
+    act(&mut s, A::SetSelfStart(SelfStart::WhenIdle));
+    // Not idle long enough.
+    s.set_idle(Idle::fixed(Some(599)));
+    let fx = s.dispatch(Action::SetCaptionTab(crate::model::Platform::TikTok));
+    assert!(s.vm.autopilot.book.run.is_none());
+    assert!(finds(&fx).is_empty());
+    // Idle for ten minutes: the usual run starts, from the plan's top rows.
+    s.set_idle(Idle::fixed(Some(600)));
+    let fx = s.dispatch(Action::SetCaptionTab(crate::model::Platform::Instagram));
+    let r = run(&s);
+    assert_eq!((r.trust, r.when, r.pairs.len()), (Trust::RenderBest, When::Now, 2));
+    assert_eq!(r.pairs[0].request.as_ref().unwrap().fight, "Alto Sax vs French Horn");
+    assert_eq!(s.vm.autopilot.book.self_started, Some(today()));
+    assert_eq!(found_pairs(&fx), [0]);
+    // Once a day: stopped and ended, it does not start again today.
+    act(&mut s, A::Stop);
+    assert_eq!(run(&s).phase(), Phase::Ended);
+    s.dispatch(Action::SetCaptionTab(crate::model::Platform::TikTok));
+    assert_eq!(run(&s).id, 1);
+    // Every night at 1:00 AM: from 1:00 to 6:00 AM, once.
+    let mut s = planning();
+    let t = test_clock(&mut s, at(15, 0, 59));
+    act(&mut s, A::SetSelfStart(SelfStart::Nightly));
+    assert!(s.vm.autopilot.book.run.is_none());
+    moved(&t, at(15, 1, 0));
+    s.dispatch(Action::SetCaptionTab(crate::model::Platform::TikTok));
+    assert_eq!(run(&s).pairs.len(), 3);
+    assert_eq!(run(&s).trust, Trust::FindIPick);
+    // Nothing to tick still marks the day.
+    let mut s = planning();
+    for f in top_three() {
+        act(&mut s, A::Tick { fight: f, on: false });
+    }
+    s.vm.autopilot.book.usual.count = 0;
+    let t = test_clock(&mut s, at(15, 7, 0));
+    let fx = act(&mut s, A::SetSelfStart(SelfStart::Nightly));
+    assert!(saves(&fx).last().unwrap().self_started.is_none());
+    moved(&t, at(16, 2, 0));
+    let fx = s.dispatch(Action::SetCaptionTab(crate::model::Platform::TikTok));
+    assert!(s.vm.autopilot.book.run.is_none());
+    assert_eq!(s.vm.autopilot.book.self_started, Some(day(16)));
+    assert!(!saves(&fx).is_empty());
+}
+
+#[test]
+fn a_typed_pair_joins_the_run() {
+    let mut s = planning();
+    act(&mut s, A::AddPair([w("PIANO"), w("CELLO")]));
+    // The same fighter twice, a fighter the app lacks, a pair already planned (either order): refused.
+    act(&mut s, A::AddPair([w("PIANO"), w("PIANO")]));
+    act(&mut s, A::AddPair([w("GUITAR"), w("PIANO")]));
+    act(&mut s, A::AddPair([w("CELLO"), w("PIANO")]));
+    act(&mut s, A::AddPair([w("TUBA"), w("FLUTE")]));
+    let pairs = s.vm.autopilot.plan.pairs();
+    assert_eq!(pairs.len(), 4);
+    assert_eq!(
+        (pairs[3].fighters.clone(), pairs[3].request),
+        (pair_of("PIANO", "CELLO"), None)
+    );
+    assert_eq!(s.vm.autopilot.plan.shows.len(), 4);
+    let used: BTreeSet<_> = s.vm.autopilot.plan.shows[..2].iter().map(|x| x.venue.clone()).collect();
+    assert!(
+        !used.contains(&s.vm.autopilot.plan.shows[3].venue),
+        "earlier pairs count as used"
+    );
+    act(&mut s, A::Start);
+    let p = &run(&s).pairs[3];
+    assert_eq!(
+        (p.fighters.clone(), p.request.clone()),
+        (pair_of("PIANO", "CELLO"), None)
+    );
+    assert_eq!(p.draft.as_ref().unwrap().request.fight, None);
+    // RemovePair takes a typed pair out, or unticks a request's.
+    let mut s = planning();
+    act(&mut s, A::AddPair([w("PIANO"), w("CELLO")]));
+    act(&mut s, A::RemovePair(3));
+    act(&mut s, A::RemovePair(0));
+    let fighters: Vec<_> = s.vm.autopilot.plan.pairs().into_iter().map(|p| p.fighters).collect();
+    assert_eq!(fighters, [pair_of("EUPHONIUM", "HORN"), pair_of("FLUTE", "TUBA")]);
+}
