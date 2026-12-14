@@ -108,6 +108,11 @@ fn desk_states() -> Vec<ViewModel> {
         vm.desk.right = RightPanel::More(row);
         all.push(vm);
     }
+    // the output folder missing: its words and "Create folder" in the Caption row's More and at the foot
+    let mut missing = recipe::vm();
+    missing.folder = bf_app::model::library::FolderState::Missing;
+    missing.desk.right = RightPanel::More(RecipeRow::Caption);
+    all.push(missing);
     let mut roster = recipe::vm();
     roster.desk.open = Some(RecipeRow::Fighters);
     roster.desk.right = RightPanel::Roster { side: 1 };
@@ -269,4 +274,33 @@ fn the_wording_rule() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// The section of `html` under the heading with `id`, up to the next heading, as plain words.
+fn section(html: &str, id: &str) -> String {
+    let start = html
+        .find(&format!("<h2 id=\"{id}\">"))
+        .unwrap_or_else(|| panic!("a section {id:?}"));
+    let rest = &html[start + 4..];
+    let words = plain(&rest[..rest.find("<h2").unwrap_or(rest.len())]);
+    words.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The guide says what the desk does now: the Requests chips filter the list (they do not sort it), Updating names
+/// the toolbar's Update button, and a missing output folder is created from the Caption row's More.
+#[test]
+fn the_guide_says_what_the_desk_does_now() {
+    let html = page();
+    let request = section(&html, "request");
+    assert!(!request.contains("sort the list"), "the chips filter: {request}");
+    assert!(request.contains("filter the list"), "{request}");
+    let updating = section(&html, "updating");
+    assert!(
+        updating.contains("Update button") && updating.contains("toolbar"),
+        "{updating}"
+    );
+    let wrong = section(&html, "wrong");
+    for words in ["Create folder", "Change folder", "Caption", "More"] {
+        assert!(wrong.contains(words), "{words:?} in: {wrong}");
+    }
 }

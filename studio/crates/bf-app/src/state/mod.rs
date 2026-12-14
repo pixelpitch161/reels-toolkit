@@ -282,8 +282,9 @@ impl ViewModel {
     }
 
     /// When the take's soundtrack fails one of its checks (a fit can: the search does not listen to the music,
-    /// milestone 3 Task 43), what that means in words: its video would stop at that check, and what to try
-    /// instead ("Try seed 7731, the next fight that fits."). `None` while the take passes, or has no sound yet.
+    /// milestone 3 Task 43), which check, and what to try instead ("Try seed 7731, the next fight that fits.").
+    /// `None` while the take passes, or has no sound yet. The real engine lets every take through once the checks'
+    /// fixes have run (`engine::takes`), so only the sample engine's takes fail here.
     pub fn failed_take_words(&self) -> Option<String> {
         let seed = self.draft.seed?;
         let failed = self.take.music.as_ref()?.checks.iter().find(|c| !c.pass)?;
@@ -293,7 +294,7 @@ impl ViewModel {
             (None, None) => "Try another seed.".to_string(),
         };
         Some(format!(
-            "Seed {seed} fails the check \"{}\", so its video would stop there and nothing would be saved. {next}",
+            "Seed {seed} fails the check \"{}\", and its fix could not put it right. {next}",
             failed.title
         ))
     }
@@ -990,6 +991,10 @@ impl AppState {
             | Action::AskDeleteEpisode
             | Action::KeepEpisode
             | Action::DeleteEpisode(_)) => self.episodes_action(a, &mut fx),
+        }
+        // the files shown from To post are counted while it stays open (`post.rs`)
+        if self.vm.view != View::Desk || self.vm.desk.drawer != Some(crate::model::desk::Drawer::ToPost) {
+            self.vm.post.file_shown.clear();
         }
         self.settle(&mut fx);
         self.after_queue_run(Some(generation), &mut fx);

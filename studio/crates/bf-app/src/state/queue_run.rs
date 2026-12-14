@@ -100,10 +100,25 @@ pub fn video_facts(vm: &ViewModel) -> VideoFacts {
     }
 }
 
+/// The output folder's problem in words, when it is missing or cannot be written to; `None` when it can be used or
+/// has not been checked yet. The Caption row's More shows it, with "Create folder" when the folder is missing.
+pub fn folder_words(vm: &ViewModel) -> Option<String> {
+    let path = vm.settings.output_folder.display();
+    match &vm.folder {
+        FolderState::Missing => Some(format!(
+            "The output folder {path} is missing. Create it, or choose another folder."
+        )),
+        FolderState::NotWritable(_) => Some(format!(
+            "The output folder {path} cannot be written to. Choose another folder."
+        )),
+        FolderState::Unknown | FolderState::Ok { .. } => None,
+    }
+}
+
 /// Why "Add to queue" cannot do anything now, in words; `None` when it can. The first of these that holds: a fight
 /// problem; no seed; a take problem; the take still being drawn; its sound still being built (its checks not made
-/// yet); the take's soundtrack failing a check, so its video
-/// would stop there (`ViewModel::failed_take_words`); the output folder not checked yet, missing or not writable;
+/// yet); the take's soundtrack failing a check its fix could not put right, with the next fight to try
+/// (`ViewModel::failed_take_words`); the output folder not checked yet, missing or not writable ([`folder_words`]);
 /// ffmpeg not answered yet, not found, or the app's own copy broken (its own sentence).
 pub fn why_not_add(vm: &ViewModel) -> Option<String> {
     if let Some(problem) = &vm.fight_problem {
@@ -124,20 +139,11 @@ pub fn why_not_add(vm: &ViewModel) -> Option<String> {
     if let Some(words) = vm.failed_take_words() {
         return Some(words);
     }
-    let path = vm.settings.output_folder.display();
-    match &vm.folder {
-        FolderState::Unknown => return Some("Checking the output folder.".to_string()),
-        FolderState::Missing => {
-            return Some(format!(
-                "The output folder {path} is missing. Create it, or choose another folder."
-            ));
-        }
-        FolderState::NotWritable(_) => {
-            return Some(format!(
-                "The output folder {path} cannot be written to. Choose another folder."
-            ));
-        }
-        FolderState::Ok { .. } => {}
+    if vm.folder == FolderState::Unknown {
+        return Some("Checking the output folder.".to_string());
+    }
+    if let Some(words) = folder_words(vm) {
+        return Some(words);
     }
     match &vm.ffmpeg {
         None => Some("Looking for ffmpeg.".to_string()),

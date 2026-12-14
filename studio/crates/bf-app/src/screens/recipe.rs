@@ -3,8 +3,8 @@
 //! A closed row is one line, 38 tall: a chevron, the row's name (76 wide) and its summary right-aligned, cut with
 //! "…". The open row shows its controls under its line; they reuse the step screens' pieces (the request fields,
 //! the tempo, the theme picker, the win split). The column scrolls when an open row does not fit; "Add to queue"
-//! stays at its foot. The roster the Fighters section's find field filters is drawn in the right panel by
-//! [`roster`].
+//! stays at its foot, with why it waits in words over it while it cannot add (the foot grows by those lines). The
+//! roster the Fighters section's find field filters is drawn in the right panel by [`roster`].
 
 use egui::accesskit::Role;
 use egui::{
@@ -16,9 +16,10 @@ use crate::model::Platform;
 use crate::model::desk::{RecipeRow, RightPanel};
 use crate::model::draft::{MOOD_NAMES, ShowChoices, VENUE_NAMES, mood_name, venue_name};
 use crate::model::health::{self, Health};
+use crate::model::library::FolderState;
 use crate::model::roster::{Roster, RosterEntry};
 use crate::model::shortlist::FilterSpec;
-use crate::screens::{balance, matchup, seeds, settings};
+use crate::screens::{balance, matchup, more, seeds, settings};
 use crate::state::queue_run::why_not_add;
 use crate::state::{Action, ViewModel};
 use crate::theme::{
@@ -69,7 +70,16 @@ pub const PAIR_RULES: &str = "Pair rules";
 /// The recipe column: the six rows of `RecipeRow`, one open at a time, and "Add to queue" at its foot.
 pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let full = ui.max_rect();
-    let foot = Rect::from_min_max(pos2(full.min.x, (full.max.y - FOOT_H).max(full.min.y)), full.max);
+    // why "Add to queue" waits, in words over it: the foot grows by the words' lines
+    let why = why_not_add(vm);
+    let words_w = (full.width() - 2.0 * PAD_X).max(0.0);
+    let why_h = why.as_ref().map_or(0.0, |w| {
+        ui.painter().layout(w.clone(), body(), TEXT_STRONG, words_w).size().y + GAP
+    });
+    let foot = Rect::from_min_max(
+        pos2(full.min.x, (full.max.y - FOOT_H - why_h).max(full.min.y)),
+        full.max,
+    );
     let rows = Rect::from_min_max(full.min, pos2(full.max.x, foot.min.y));
     let mut column = ui.new_child(
         UiBuilder::new()
@@ -108,9 +118,9 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         UiBuilder::new()
             .id_salt("recipe foot")
             .max_rect(foot.shrink(PAD_X))
-            .layout(Layout::left_to_right(Align::Center)),
+            .layout(Layout::top_down(Align::Min)),
     );
-    add_to_queue(&mut c, vm, out);
+    add_to_queue(&mut c, vm, why, out);
 }
 
 /// A row's summary when closed.
@@ -846,24 +856,37 @@ fn captions(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     }
 }
 
-/// "Add to queue" and its key cap; disabled, saying why on hover, while the fight cannot be queued.
-fn add_to_queue(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
-    ui.spacing_mut().item_spacing.x = GAP;
-    match why_not_add(vm) {
-        None => {
-            if buttons::primary(ui, "Add to queue").clicked() {
-                out.push(Action::AddToQueue);
-            }
-        }
-        Some(why) => {
-            buttons::disabled(ui, "Add to queue", &why);
-        }
+/// "Add to queue" and its key cap. While the fight cannot be queued it is disabled, and `why` stands over it in
+/// words (and on hover); with the output folder missing, "Create folder" stands beside it, as on the Render screen.
+fn add_to_queue(ui: &mut Ui, vm: &ViewModel, why: Option<String>, out: &mut Vec<Action>) {
+    ui.spacing_mut().item_spacing = vec2(GAP, GAP);
+    if let Some(words) = &why {
+        wrapped(ui, RichText::new(words).font(body()).color(TEXT_STRONG));
     }
-    let cap = ui.painter().layout_no_wrap(ADD_KEYS.to_owned(), small(), MUTED);
-    let (rect, _) = ui.allocate_exact_size(cap.size() + vec2(10.0, 6.0), Sense::hover());
-    ui.painter()
-        .rect_stroke(rect, RADIUS, Stroke::new(1.0, LINE), StrokeKind::Inside);
-    ui.painter().galley(rect.min + vec2(5.0, 3.0), cap, FAINT);
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), CONTROL_H),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            match &why {
+                None => {
+                    if buttons::primary(ui, "Add to queue").clicked() {
+                        out.push(Action::AddToQueue);
+                    }
+                }
+                Some(why) => {
+                    buttons::disabled(ui, "Add to queue", why);
+                    if vm.folder == FolderState::Missing && buttons::boxed(ui, more::CREATE_FOLDER).clicked() {
+                        out.push(Action::CreateFolder);
+                    }
+                }
+            }
+            let cap = ui.painter().layout_no_wrap(ADD_KEYS.to_owned(), small(), MUTED);
+            let (rect, _) = ui.allocate_exact_size(cap.size() + vec2(10.0, 6.0), Sense::hover());
+            ui.painter()
+                .rect_stroke(rect, RADIUS, Stroke::new(1.0, LINE), StrokeKind::Inside);
+            ui.painter().galley(rect.min + vec2(5.0, 3.0), cap, FAINT);
+        },
+    );
 }
 
 #[cfg(test)]

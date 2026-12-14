@@ -161,30 +161,20 @@ fn add_to_queue_pushes() {
 }
 
 #[test]
-fn the_failed_job_names_the_check_and_the_numbers() {
+fn the_failed_job_says_what_stopped_it() {
     let _gpu = gpu();
     let mut harness = showing(REF, render::vm());
     assert!(in_row(&harness, OBOE_ROW, FAILED_HEADLINE).is_some());
     assert!(in_row(&harness, OBOE_ROW, FAILED_DETAIL).is_some());
-    in_row(&harness, OBOE_ROW, "Open in Music").unwrap().click();
-    harness.run();
     in_row(&harness, OBOE_ROW, "Queue again").unwrap().click();
     harness.run();
-    assert_eq!(
-        queue_actions(&harness),
-        vec![
-            QueueAction::OpenIn {
-                id: OBOE,
-                row: Some(bf_app::model::desk::RecipeRow::Music)
-            },
-            QueueAction::Requeue(OBOE)
-        ]
-    );
+    assert_eq!(queue_actions(&harness), vec![QueueAction::Requeue(OBOE)]);
     drop(harness);
 
     // Each hint has its own button, and some have none.
     for (hint, button) in [
         (FailHint::OpenInSeeds, Some("Open on the desk")),
+        (FailHint::OpenInMusic, Some("Open in Music")),
         (FailHint::CheckFolder, Some("Change folder")),
         (FailHint::InstallFfmpeg, None),
         (FailHint::None, None),
@@ -208,6 +198,10 @@ fn the_failed_job_names_the_check_and_the_numbers() {
             harness.run();
             let expected = match hint {
                 FailHint::OpenInSeeds => Action::Queue(QueueAction::OpenIn { id: OBOE, row: None }),
+                FailHint::OpenInMusic => Action::Queue(QueueAction::OpenIn {
+                    id: OBOE,
+                    row: Some(bf_app::model::desk::RecipeRow::Music),
+                }),
                 _ => Action::ChangeFolder,
             };
             assert_eq!(harness.state().log, vec![expected]);

@@ -4,7 +4,8 @@
 //!   ticked Uploaded, newest first ([`to_post`]). The panel shows the one picked (`SelectPost`), else the first.
 //! - The screen copies a text itself (egui's clipboard) and pushes `PostCopied`: the state marks it "Copied" and asks
 //!   for the video file to be shown selected in its folder (`Command::RevealFile`), ready to drag into the upload
-//!   page. "Show file" (`ShowPostFile`) only shows it. A reply copied is only marked.
+//!   page: only on the video's first copy while To post stays open, so one video opens one File Explorer window.
+//!   "Show file" (`ShowPostFile`) only shows it, each time. A reply copied is only marked.
 //! - The one Uploaded tick is `SetUploaded` (the history's own, `history.rs`): the video leaves To post, Episodes
 //!   shows it ticked and its request is Done (`model::requests::state_of`).
 
@@ -35,6 +36,10 @@ pub struct PostView {
     pub selected: Option<u64>,
     /// The last thing copied, and for which video: its button says "Copied".
     pub copied: Option<(u64, PostCopy)>,
+    /// The videos whose file has been shown since To post opened: a copy shows a video's file only the first time,
+    /// so the four copies of one video open one File Explorer window. Emptied whenever To post is not open on the
+    /// desk after an action (`AppState::dispatch`).
+    pub file_shown: std::collections::BTreeSet<u64>,
 }
 
 /// The library entry of a history row's video: the one in the row's video folder.
@@ -135,18 +140,19 @@ impl AppState {
         }
     }
 
-    /// `PostCopied { id, what }`: marks it copied; a caption or title also shows the video file.
+    /// `PostCopied { id, what }`: marks it copied; a caption or title also shows the video file, the first time
+    /// for that video while To post is open.
     pub(super) fn post_copied(&mut self, id: u64, what: PostCopy, fx: &mut Vec<Effect>) {
         if self.vm.history.fight(id).is_none() {
             return;
         }
         self.vm.post.copied = Some((id, what));
-        if !matches!(what, PostCopy::Reply(_)) {
+        if !matches!(what, PostCopy::Reply(_)) && !self.vm.post.file_shown.contains(&id) {
             self.show_post_file(id, fx);
         }
     }
 
-    /// `ShowPostFile(id)`: the video file of row `id` selected in its folder.
+    /// `ShowPostFile(id)`: the video file of row `id` selected in its folder, each time it is asked for.
     pub(super) fn show_post_file(&mut self, id: u64, fx: &mut Vec<Effect>) {
         let Some(row) = self.vm.history.fight(id) else {
             return;
@@ -155,6 +161,7 @@ impl AppState {
             fx.push(Effect::Send(Command::RevealFile {
                 path: video_file(entry),
             }));
+            self.vm.post.file_shown.insert(id);
         }
     }
 }
