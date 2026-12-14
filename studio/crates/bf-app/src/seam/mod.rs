@@ -109,6 +109,8 @@ pub enum Command {
     Enqueue {
         draft: Draft,
         out_root: PathBuf,
+        /// The video's facts for the history (`JobSpec::facts`), carried as they are.
+        facts: Option<crate::model::history::VideoFacts>,
     },
     /// Render one queued video: a stream of `Event::Job`. `speed` is Settings' "Video encoding" as it stood when the
     /// job started.
@@ -156,6 +158,43 @@ pub enum Command {
     RevealFolder {
         path: PathBuf,
     },
+    /// Delete a video's folder (Episodes' Delete, Task 15): only a folder holding nothing but what a render leaves,
+    /// each file by name, then the empty folder. Answered by `Event::VideoDeleted`.
+    DeleteVideo {
+        folder: PathBuf,
+    },
+    /// Show a file selected in its folder in the PC's file browser (Task 13): only a file that is there, else
+    /// `Event::Problem`.
+    RevealFile {
+        path: PathBuf,
+    },
+    /// Draw one seed's fight card (UM4): the frames at `times` (seconds of the video), 120 x 214: `Event::CardFrames`
+    /// or `Event::CardFramesFailed`. `gen` is the pictures' generation.
+    CardFrames {
+        r#gen: Gen,
+        draft: Draft,
+        seed: u64,
+        times: [f32; 3],
+    },
+    /// Draw the frame at 20 s of `seed` (or, if it has no K.O., of the first of seeds 1 to 20 that has one) in every
+    /// arena, the Main Event in the draft's mood, and in the Main Event's other moods (US15): one
+    /// `Event::ArenaPreview` each, 180 x 320.
+    ArenaPreviews {
+        r#gen: Gen,
+        draft: Draft,
+        seed: u64,
+    },
+    /// Stop drawing card frames and previews, and drop every one asked for.
+    StopPictures,
+    /// Check a requested pair's health (UF24): the same balance run as `AutoBalance`, from the draft's handicap, on
+    /// half the engine's threads, beside any other work: `Event::Health`, `Event::HealthFailed` or, once stopped,
+    /// `Event::HealthStopped`. A newer check stops the one running.
+    CheckHealth {
+        pair: [String; 2],
+        draft: Draft,
+    },
+    /// Stop the health check that runs, if any: it answers `Event::HealthStopped` within a fight or two.
+    StopHealth,
     /// The app is closing: stop everything.
     Shutdown,
 }
@@ -248,6 +287,45 @@ pub enum Event {
     },
     FolderPicked {
         path: Option<PathBuf>,
+    },
+    /// A fight card's frames, in the order asked; a frame the render would refuse is left out.
+    CardFrames {
+        r#gen: Gen,
+        seed: u64,
+        frames: Vec<Frame>,
+    },
+    /// No card frames for `seed`: it has no K.O., or the fight or its picture broke off.
+    CardFramesFailed {
+        r#gen: Gen,
+        seed: u64,
+    },
+    /// One arena's preview; `mood` is the Main Event's mood, `None` for the other arenas.
+    ArenaPreview {
+        r#gen: Gen,
+        venue: String,
+        mood: Option<String>,
+        frame: Frame,
+    },
+    /// A requested pair's health check found this handicap and these figures at it.
+    Health {
+        pair: [String; 2],
+        handicap: [f64; 2],
+        stats: BalanceStats,
+    },
+    /// A requested pair's health check could not finish, with why in words.
+    HealthFailed {
+        pair: [String; 2],
+        text: String,
+    },
+    /// A requested pair's health check was stopped before it finished.
+    HealthStopped {
+        pair: [String; 2],
+    },
+    /// The answer to `DeleteVideo`: `problem` is `None` when the folder is gone (deleted, or not there to begin
+    /// with), else why it is still there, in words (refused, or only partly deleted).
+    VideoDeleted {
+        folder: PathBuf,
+        problem: Option<String>,
     },
     /// Something went wrong that no other event covers, in words.
     Problem {

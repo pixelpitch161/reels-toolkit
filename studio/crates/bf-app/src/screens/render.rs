@@ -17,44 +17,32 @@
 use std::path::MAIN_SEPARATOR;
 
 use egui::accesskit::Role;
-use egui::text::{LayoutJob, TextWrapping};
+use egui::text::LayoutJob;
 use egui::{
     Align, Label, Layout, Margin, Painter, Popup, Rect, Response, RichText, ScrollArea, Sense, Shape, Stroke,
-    StrokeKind, Style, TextBuffer, TextEdit, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    StrokeKind, Style, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 
+use crate::model::JobId;
+use crate::model::desk::RecipeRow;
 use crate::model::library::FolderState;
 use crate::model::queue::{FailHint, Job, JobState, STEP_ORDER, StepKey, StepLine, StepState};
-use crate::model::{JobId, Platform, Step, View};
-use crate::state::queue_run::why_not_add;
-use crate::state::{Action, PICK_THEME, QueueAction, ViewModel};
+use crate::state::{Action, QueueAction, ViewModel};
 use crate::theme::{
-    CONTROL_H, FAINT, GROUND, HAIRLINE, LINE, LINE_SOFT, MUTED, ON_LIGHT, RADIUS, RADIUS_ROW, RAISED, TEXT,
-    TEXT_STRONG, body, rgb, section, small, value as mono,
+    CONTROL_H, FAINT, HAIRLINE, LINE_SOFT, MUTED, ON_LIGHT, RADIUS, RADIUS_ROW, RAISED, TEXT, TEXT_STRONG, body, rgb,
+    section, small, value as mono,
 };
 use crate::widgets::buttons;
 use crate::widgets::chips::{fighter_bar, object_row};
-use crate::widgets::fields::{self, ring_above};
+use crate::widgets::fields::{self};
 use crate::widgets::icons::{self, Icon};
 use crate::wording;
 
 /// The check list's width.
 pub const CHECKS_W: f32 = 330.0;
 
-/// "This fight": its padding, the gap under its heading, the gap between its rows.
-const FIGHT_PAD: f32 = 14.0;
-const HEADING_GAP: f32 = 10.0;
-const ROW_GAP: f32 = 6.0;
 /// The width of the labels "Caption" and "Saves to", and where the lines under them start.
 const LABEL_W: f32 = 70.0;
-const INDENT: f32 = 78.0;
-/// The caption tabs.
-const SEGMENTS_W: f32 = 270.0;
-/// The gap between the box's label and the box.
-const BOX_LABEL_GAP: f32 = 4.0;
-/// The caption box: three lines of body text, padded 8 at the sides and 6 above and below.
-const BOX_LINES: f32 = 3.0;
-const BOX_PAD: (f32, f32) = (8.0, 6.0);
 /// The gap between small controls in one row, and between a label and its control.
 const GAP: f32 = 4.0;
 const LABEL_GAP: f32 = 8.0;
@@ -83,13 +71,16 @@ const ICON_GAP: f32 = 8.0;
 const MENU_ITEM: (f32, f32) = (150.0, 24.0);
 const MENU_PAD_X: f32 = 8.0;
 
-/// The check list's note.
-pub const CHECKS_NOTE: &str =
-    "Every video goes through these in order. A failed check stops that video and the queue moves on.";
+/// The check list's note (US1): the checks fix what they find, and never stop a video for it.
+pub const CHECKS_NOTE: &str = "The checks fix what they find and say so here.";
 /// The check list with no video to show.
 pub const NO_CHECKS: &str = "Nothing is rendering. A video's checks show here while it renders.";
 /// The queue's header with nothing waiting or rendering.
 pub const NOTHING_QUEUED: &str = "Nothing is queued. Add this fight to render it.";
+/// A stopped job's offer when another seed is the fix: its fight opens on the desk, among the fight cards.
+pub const OPEN_ON_DESK: &str = "Open on the desk";
+/// A stopped job's offer when the music is the fix: its fight opens on the desk with the Music row open.
+pub const OPEN_IN_MUSIC: &str = "Open in Music";
 /// The header's hint with two or more waiting.
 pub const DRAG_HINT: &str = "Drag a waiting video to change the order";
 
@@ -121,34 +112,6 @@ pub fn step_note(key: StepKey) -> &'static str {
         StepKey::Verify => "Length, loop and flashes again, on the mp4",
         StepKey::Soundtrack | StepKey::Band | StepKey::Frames | StepKey::Encode => "",
     }
-}
-
-/// Draws it into `ui` from `vm`, pushing what the owner does to `out`.
-pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
-    let full = ui.max_rect();
-    let split = (full.max.x - CHECKS_W).max(full.min.x);
-    let left = Rect::from_x_y_ranges(full.min.x..=split, full.y_range());
-    let right = Rect::from_x_y_ranges(split..=full.max.x, full.y_range());
-
-    let mut column = ui.new_child(UiBuilder::new().id_salt("render fight and queue").max_rect(left));
-    let fight_bottom = this_fight(&mut column, vm, left, out);
-    let painter = ui.painter();
-    painter.rect_filled(
-        Rect::from_x_y_ranges(left.x_range(), fight_bottom - 1.0..=fight_bottom),
-        0.0,
-        LINE_SOFT,
-    );
-    let queue_rect = Rect::from_x_y_ranges(left.x_range(), fight_bottom..=full.max.y.max(fight_bottom));
-    let mut column = ui.new_child(UiBuilder::new().id_salt("render queue").max_rect(queue_rect));
-    queue(&mut column, vm, queue_rect, out);
-
-    ui.painter().rect_filled(
-        Rect::from_x_y_ranges(split..=split + 1.0, full.y_range()),
-        0.0,
-        LINE_SOFT,
-    );
-    let mut column = ui.new_child(UiBuilder::new().id_salt("render checks").max_rect(right));
-    checks(&mut column, vm, right);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -194,116 +157,37 @@ fn wrapped_h(ui: &Ui, text: &str, font: egui::FontId, width: f32) -> f32 {
 // This fight
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The platform's name as its tab shows it.
-fn platform_name(platform: Platform) -> &'static str {
-    match platform {
-        Platform::Instagram => "Instagram",
-        Platform::TikTok => "TikTok",
-        Platform::Shorts => "Shorts",
-    }
-}
-
-/// "This fight", in `column` (the left column), padded 14; returns the y its divider lies on.
-fn this_fight(ui: &mut Ui, vm: &ViewModel, column: Rect, out: &mut Vec<Action>) -> f32 {
-    let inner = column.shrink(FIGHT_PAD);
-    let (x0, x1) = (inner.min.x, inner.max.x.max(inner.min.x));
-    let mut y = inner.min.y;
-    let row = |y: f32, h: f32| Rect::from_x_y_ranges(x0..=x1, y..=y + h);
-    let indented = |y: f32, h: f32| Rect::from_x_y_ranges((x0 + INDENT).min(x1)..=x1, y..=y + h);
-    let centred = Layout::left_to_right(Align::Center);
-
-    // The heading.
-    let heading_h = line_h(ui, &section());
-    let mut c = child(ui, row(y, heading_h), "heading", centred);
-    c.spacing_mut().item_spacing.x = LABEL_GAP;
-    plain(&mut c, RichText::new("This fight").font(section()).color(TEXT));
-    let take = match vm.draft.seed {
-        Some(seed) => format!("Seed {seed}, music take {:04}", vm.draft.music_seed),
-        None => "No seed picked yet".to_string(),
-    };
-    plain(&mut c, RichText::new(take).font(small()).color(MUTED));
-    y += heading_h + HEADING_GAP;
-
-    // The caption tabs.
-    let mut c = child(ui, row(y, CONTROL_H), "caption tabs", centred);
+/// The "Saves to" row, laid left to right in `c`: the label, the video's folder and "Change folder" (the Render
+/// screen and the desk's Caption More panel).
+pub(crate) fn saves_to(c: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     c.spacing_mut().item_spacing.x = 0.0;
-    label_cell(&mut c, "Caption");
-    c.add_space(LABEL_GAP);
-    let tabs = [Platform::Instagram, Platform::TikTok, Platform::Shorts];
-    let options = tabs.map(|p| (platform_name(p), None));
-    let chosen = tabs.iter().position(|p| *p == vm.caption_tab);
-    let width = SEGMENTS_W.min(c.available_width());
-    if let Some(i) = buttons::segmented(&mut c, "Caption", &options, chosen, width)
-        && tabs[i] != vm.caption_tab
-    {
-        out.push(Action::SetCaptionTab(tabs[i]));
-    }
-    c.add_space(LABEL_GAP);
-    plain(
-        &mut c,
-        RichText::new("Drafted for you. Edit freely.")
-            .font(small())
-            .color(MUTED),
-    );
-    y += CONTROL_H + ROW_GAP;
-
-    // The caption box.
-    let name = format!("Text and tags for {}", platform_name(vm.caption_tab));
-    let small_h = line_h(ui, &small());
-    let mut c = child(ui, indented(y, small_h), "caption label", centred);
-    plain(&mut c, RichText::new(&name).font(small()).color(MUTED));
-    y += small_h + BOX_LABEL_GAP;
-    let box_h = (BOX_LINES * line_h(ui, &body()) + 2.0 * BOX_PAD.1).round();
-    caption_box(ui, vm, indented(y, box_h), &name, out);
-    y += box_h + ROW_GAP;
-
-    // Where it saves.
-    let mut c = child(ui, row(y, CONTROL_H), "saves to", centred);
-    c.spacing_mut().item_spacing.x = 0.0;
-    label_cell(&mut c, "Saves to");
+    label_cell(c, "Saves to");
     c.add_space(LABEL_GAP);
     let stem = wording::folder_stem(&vm.draft.fighters);
     let folder = format!(
         "{}{MAIN_SEPARATOR}{stem}{MAIN_SEPARATOR}",
         vm.settings.output_folder.display()
     );
-    let change = button_w(&c, "Change folder");
+    let change = button_w(c, "Change folder");
     let field_w = (c.available_width() - change - LABEL_GAP).max(0.0);
-    fields::read_field(&mut c, "Saves to", &folder, field_w);
+    fields::read_field(c, "Saves to", &folder, field_w);
     c.add_space(LABEL_GAP);
-    if buttons::boxed(&mut c, "Change folder").clicked() {
+    if buttons::boxed(c, "Change folder").clicked() {
         out.push(Action::ChangeFolder);
     }
-    y += CONTROL_H + ROW_GAP;
-    if let (FolderState::Ok { taken: true }, Some(seed)) = (&vm.folder, vm.draft.seed) {
-        let mut c = child(ui, indented(y, small_h), "taken", centred);
-        let text = format!("That folder exists, so this one will be named {stem}_seed{seed}.");
-        plain(&mut c, RichText::new(text).font(small()).color(MUTED));
-        y += small_h + ROW_GAP;
-    }
+}
 
-    // What it saves, and "Add to queue".
-    let files = format!("{stem}.mp4, cover.png, caption.txt and the fight file");
-    let files = RichText::new(files).font(small()).color(MUTED);
-    match why_not_add(vm) {
-        None => {
-            let rect = indented(y, CONTROL_H);
-            let mut c = child(ui, rect, "add", Layout::right_to_left(Align::Center));
-            if buttons::primary(&mut c, "Add to queue").clicked() {
-                out.push(Action::AddToQueue);
-            }
-            c.add_space(LABEL_GAP);
-            c.with_layout(centred, |c| plain(c, files));
-            y += CONTROL_H;
-        }
-        Some(reason) => {
-            let mut c = child(ui, indented(y, small_h), "files", centred);
-            plain(&mut c, files);
-            y += small_h + ROW_GAP;
-            y += waiting_to_add(ui, vm, indented(y, CONTROL_H), &reason, out);
-        }
+/// What a video of the draft saves, in its folder: "{stem}.mp4, cover.png, caption.txt and the fight file", and
+/// the folder's name when one of that name exists already.
+pub(crate) fn saved_files(vm: &ViewModel) -> Vec<String> {
+    let stem = wording::folder_stem(&vm.draft.fighters);
+    let mut lines = vec![format!("{stem}.mp4, cover.png, caption.txt and the fight file")];
+    if let (FolderState::Ok { taken: true }, Some(seed)) = (&vm.folder, vm.draft.seed) {
+        lines.push(format!(
+            "That folder exists, so this one will be named {stem}_seed{seed}."
+        ));
     }
-    y + FIGHT_PAD
+    lines
 }
 
 /// A label of the "This fight" rows: body `MUTED`, 70 wide.
@@ -313,114 +197,11 @@ fn label_cell(ui: &mut Ui, text: &str) {
     });
 }
 
-/// "Add to queue" disabled, with `reason` beside it in `TEXT_STRONG` (wrapped onto as many lines as it needs) and,
-/// with the folder missing, "Create folder" between them. Laid from the right in `rect`'s width from its top;
-/// returns the height it took.
-fn waiting_to_add(ui: &mut Ui, vm: &ViewModel, rect: Rect, reason: &str, out: &mut Vec<Action>) -> f32 {
-    let create = vm.folder == FolderState::Missing;
-    let mut buttons_w = button_w(ui, "Add to queue");
-    if create {
-        buttons_w += GAP + button_w(ui, "Create folder");
-    }
-    if let Some(next) = vm.failed_take_words().and(vm.next_fit()) {
-        buttons_w += GAP + button_w(ui, &format!("Use seed {next}"));
-    }
-    let pick_theme = vm.theme_way_out().is_some();
-    if pick_theme {
-        buttons_w += GAP + button_w(ui, PICK_THEME);
-    }
-    let words_w = (rect.width() - buttons_w - LABEL_GAP).max(0.0);
-    let words_h = wrapped_h(ui, reason, body(), words_w);
-    let height = words_h.max(CONTROL_H);
-    let buttons = Rect::from_x_y_ranges(rect.max.x - buttons_w..=rect.max.x, rect.min.y..=rect.min.y + CONTROL_H);
-    // The buttons sit level with the words' first line when the words take more than one.
-    let mut c = child(ui, buttons, "add buttons", Layout::left_to_right(Align::Center));
-    if create && buttons::boxed(&mut c, "Create folder").clicked() {
-        out.push(Action::CreateFolder);
-    }
-    buttons::disabled(&mut c, "Add to queue", reason);
-    // a take whose soundtrack fails a check: the next fight that fits, a click away
-    if let Some(next) = vm.failed_take_words().and(vm.next_fit())
-        && buttons::boxed(&mut c, &format!("Use seed {next}")).clicked()
-    {
-        out.push(Action::SelectSeed(next));
-    }
-    // every fight tried fails the same check: the theme is the trouble
-    if pick_theme && buttons::boxed(&mut c, PICK_THEME).clicked() {
-        out.push(Action::Go(View::Step(Step::Matchup)));
-    }
-    let top = if words_h < CONTROL_H {
-        rect.min.y + (CONTROL_H - words_h) / 2.0
-    } else {
-        rect.min.y
-    };
-    let words = Rect::from_min_size(pos2(rect.min.x, top), vec2(words_w, words_h));
-    let mut c = child(ui, words, "add reason", Layout::top_down(Align::Max));
-    c.add(
-        Label::new(RichText::new(reason).font(body()).color(TEXT_STRONG))
-            .selectable(false)
-            .wrap()
-            .halign(Align::Max),
-    );
-    height
-}
-
-/// The caption of `vm.caption_tab` in a three-line box over `well`, named `name`; it scrolls inside the box, and
-/// every edit pushes `SetCaption`.
-fn caption_box(ui: &mut Ui, vm: &ViewModel, well: Rect, name: &str, out: &mut Vec<Action>) {
-    let platform = vm.caption_tab;
-    let captions = &vm.draft.captions;
-    let mut text = match platform {
-        Platform::Instagram => captions.instagram.clone(),
-        Platform::TikTok => captions.tiktok.clone(),
-        Platform::Shorts => captions.shorts.clone(),
-    };
-    let painter = ui.painter().clone();
-    painter.rect_filled(well, RADIUS, GROUND);
-    let inside = well.shrink2(vec2(BOX_PAD.0, BOX_PAD.1));
-    let mut c = ui.new_child(
-        UiBuilder::new()
-            .id_salt(("caption box", platform_name(platform)))
-            .max_rect(inside),
-    );
-    let mut layouter = |ui: &Ui, buffer: &dyn TextBuffer, wrap_width: f32| {
-        let shown = drawable(ui, buffer.as_str());
-        let mut job = LayoutJob::simple(shown, body(), TEXT, wrap_width);
-        job.wrap = TextWrapping::wrap_at_width(wrap_width);
-        ui.fonts_mut(|f| f.layout_job(job))
-    };
-    let area = ScrollArea::vertical()
-        .id_salt("caption scroll")
-        .auto_shrink([false, false])
-        .max_height(inside.height());
-    let response = buttons::scrolled(&mut c, area, |ui| {
-        ui.add(
-            TextEdit::multiline(&mut text)
-                .id_salt("caption text")
-                .frame(egui::Frame::NONE)
-                .margin(Margin::ZERO)
-                .desired_width(f32::INFINITY)
-                .desired_rows(BOX_LINES as usize)
-                .text_color(TEXT)
-                .layouter(&mut layouter),
-        )
-        .accessible_name(name)
-    })
-    .inner;
-    painter.rect_stroke(well, RADIUS, Stroke::new(1.0, LINE), StrokeKind::Inside);
-    if response.changed() {
-        out.push(Action::SetCaption { platform, text });
-    }
-    if response.has_focus() {
-        ring_above(ui, well);
-    }
-}
-
 /// `text` with each character no font of `ui` can draw replaced by "?", one for one, so the picture of the text has
 /// as many characters as the text (the box's cursor counts characters). The fonts include the PC's own (eframe's
 /// system fonts), so on a PC with an emoji font the emoji are drawn as they are. Characters that join the one before
 /// them into one picture are left alone: the character they join decides what is drawn.
-fn drawable(ui: &Ui, text: &str) -> String {
+pub(crate) fn drawable(ui: &Ui, text: &str) -> String {
     ui.fonts_mut(|f| {
         let font = body();
         text.chars()
@@ -473,7 +254,7 @@ fn queue_words(vm: &ViewModel) -> String {
 }
 
 /// The queue: its header, then its rows in a scroll area.
-fn queue(ui: &mut Ui, vm: &ViewModel, rect: Rect, out: &mut Vec<Action>) {
+pub(crate) fn queue(ui: &mut Ui, vm: &ViewModel, rect: Rect, out: &mut Vec<Action>) {
     let header = Rect::from_min_size(rect.min, vec2(rect.width(), HEADER_H.min(rect.height())));
     ui.painter().rect_filled(
         Rect::from_x_y_ranges(rect.x_range(), header.max.y - 1.0..=header.max.y),
@@ -621,10 +402,10 @@ fn row_state(job: &Job) -> RowState {
         },
         JobState::Failed { headline, detail, hint } => {
             let mut offers = vec![again];
-            let open_in = |step| Action::Queue(QueueAction::OpenIn { id, step });
+            let open_in = |row| Action::Queue(QueueAction::OpenIn { id, row });
             match hint {
-                FailHint::OpenInSeeds => offers.push(("Open in Seeds", open_in(Step::Seeds))),
-                FailHint::OpenInMusic => offers.push(("Open in Music", open_in(Step::Music))),
+                FailHint::OpenInSeeds => offers.push((OPEN_ON_DESK, open_in(None))),
+                FailHint::OpenInMusic => offers.push((OPEN_IN_MUSIC, open_in(Some(RecipeRow::Music)))),
                 FailHint::CheckFolder => offers.push(("Change folder", Action::ChangeFolder)),
                 FailHint::InstallFfmpeg | FailHint::None => {}
             }
@@ -877,8 +658,9 @@ fn thumbnail(painter: &Painter, rect: Rect, colors: [[u8; 3]; 2]) {
 // The check list
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The check list of the job shown, in `column`, padded 14 x 12.
-fn checks(ui: &mut Ui, vm: &ViewModel, column: Rect) {
+/// The check list of the job shown, in `column`, padded 14 x 12. With `wrap` a line's note wraps onto as many
+/// lines as it needs (the Queue drawer, US1); without, it ends in "…" (the Render screen).
+pub(crate) fn checks(ui: &mut Ui, vm: &ViewModel, column: Rect, wrap: bool) {
     let inner = column.shrink2(vec2(CHECKS_PAD.0, CHECKS_PAD.1));
     let mut c = ui.new_child(
         UiBuilder::new()
@@ -902,7 +684,7 @@ fn checks(ui: &mut Ui, vm: &ViewModel, column: Rect) {
             ui.add_space(CHECKS_GAP);
         }
         let line = job.steps.iter().find(|l| l.key == *key);
-        check_line(ui, job, *key, line);
+        check_line(ui, job, *key, line, wrap);
     }
 }
 
@@ -927,7 +709,7 @@ fn check_note(job: &Job, key: StepKey, line: Option<&StepLine>) -> String {
 
 /// One line of the check list, at least 26 tall: its icon and name, and its note under the name in small `MUTED`.
 /// To do: `MUTED` with a `FAINT` icon; in progress (and the line a job failed at): `TEXT_STRONG`; done: `TEXT`.
-fn check_line(ui: &mut Ui, job: &Job, key: StepKey, line: Option<&StepLine>) {
+fn check_line(ui: &mut Ui, job: &Job, key: StepKey, line: Option<&StepLine>, wrap: bool) {
     let state = line.map_or(StepState::Todo, |l| l.state);
     let (icon, icon_colour, colour) = match state {
         StepState::Done => (Icon::Done, TEXT, TEXT),
@@ -936,7 +718,12 @@ fn check_line(ui: &mut Ui, job: &Job, key: StepKey, line: Option<&StepLine>) {
     };
     let note = check_note(job, key, line);
     let name_h = line_h(ui, &body());
-    let note_h = if note.is_empty() { 0.0 } else { line_h(ui, &small()) };
+    let note_w = (ui.available_width() - ICON - ICON_GAP).max(1.0);
+    let note_h = match (note.is_empty(), wrap) {
+        (true, _) => 0.0,
+        (false, false) => line_h(ui, &small()),
+        (false, true) => wrapped_h(ui, &note, small(), note_w),
+    };
     // The name sits where it would in the middle of a 26 tall line; a note adds its height under it.
     let pad = ((CHECK_H - name_h) / 2.0).max(0.0).floor();
     let height = (pad + name_h + note_h + pad).max(CHECK_H);
@@ -953,6 +740,11 @@ fn check_line(ui: &mut Ui, job: &Job, key: StepKey, line: Option<&StepLine>) {
     let mut c = child(ui, words, step_title(key), Layout::top_down(Align::Min));
     plain(&mut c, RichText::new(step_title(key)).font(body()).color(colour));
     if !note.is_empty() {
-        plain(&mut c, RichText::new(note).font(small()).color(MUTED));
+        let text = RichText::new(note).font(small()).color(MUTED);
+        if wrap {
+            wrapped(&mut c, text);
+        } else {
+            plain(&mut c, text);
+        }
     }
 }

@@ -28,6 +28,10 @@ use super::{
 };
 use crate::seam::Waker;
 
+/// Why the request list cannot be fetched on a PC without the update's tools (git and cargo).
+pub const NO_TOOLS_FOR_REQUESTS: &str =
+    "The app's update tools are not set up on this PC, so the request list cannot be fetched.";
+
 /// What the interface asks of the worker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
@@ -38,6 +42,8 @@ pub enum Request {
     GoBack,
     OpenGuide,
     Remove,
+    /// Fetch the fight request list (UF1): answered through `Worker::requests`, not counted in `answered`.
+    FetchRequests,
 }
 
 /// A step that the worker calls with the installed copy.
@@ -161,6 +167,8 @@ struct Inner {
     answered: u64,
     /// The app was removed: every later request is let go.
     removed: bool,
+    /// The newest answer to `FetchRequests`, numbered from 1 (`Worker::requests`).
+    requests: Option<(u64, Result<String, String>)>,
 }
 
 /// The update worker: one thread, its requests, and what it shows.
@@ -192,6 +200,7 @@ impl Worker {
             note: None,
             answered: 0,
             removed: false,
+            requests: None,
         }));
         let cancel = Arc::new(AtomicBool::new(false));
         let guide = setup
@@ -244,6 +253,13 @@ impl Worker {
     /// the same sentence as the last one too), so the interface can tell every answer apart. Never waits.
     pub fn answered(&self) -> u64 {
         self.inner.lock().unwrap_or_else(|p| p.into_inner()).answered
+    }
+
+    /// The newest answer to a request-list fetch when it is newer than answer `after` (answers are numbered from
+    /// 1), so a poll copies the list only once. Never waits.
+    pub fn requests(&self, after: u64) -> Option<(u64, Result<String, String>)> {
+        let inner = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        inner.requests.as_ref().filter(|(n, _)| *n > after).cloned()
     }
 
     /// What to show now.
@@ -314,6 +330,22 @@ fn work(
     // A "Build" sent while a build was running (a second click) is not a new request once that build has ended.
     let mut build_ended: Option<Instant> = None;
     for (r, sent) in rx {
+        if r == Request::FetchRequests {
+            // The request list has an answer of its own: it leaves the note and the count of answers alone, so
+            // a fetch every half hour never touches what the update rows show, or a removal waiting for its answer.
+            if inner.lock().unwrap_or_else(|p| p.into_inner()).removed {
+                continue;
+            }
+            let answer = match &setup.source {
+                Err(_) => Err(NO_TOOLS_FOR_REQUESTS.to_string()),
+                Ok(source) => source.fetch_requests(&AtomicBool::new(false)),
+            };
+            set(&|i| {
+                let n = i.requests.as_ref().map_or(0, |(n, _)| *n) + 1;
+                i.requests = Some((n, answer.clone()));
+            });
+            continue;
+        }
         'req: {
             // After a removal the app only closes: nothing else may act on the folders that were removed.
             if inner.lock().unwrap_or_else(|p| p.into_inner()).removed {
@@ -412,6 +444,8 @@ fn work(
                     set(&|i| i.state = after.clone());
                 }
                 Request::StopBuild => {}
+                // Answered before this block, so it never gets here.
+                Request::FetchRequests => {}
                 Request::Restart => {
                     let kept = matches!(state(), State::ReadyKept(_));
                     if !matches!(state(), State::Ready(_) | State::ReadyKept(_)) {
@@ -614,6 +648,49 @@ mod tests {
         assert_eq!(view.state, UpdateState::NotInstalled);
         assert_eq!((view.previous, view.guide, view.close), (None, None, None));
         assert!(log.lock().unwrap().is_empty());
+    }
+
+    /// Waits up to 10 s for an answer to a request-list fetch newer than `after`.
+    fn fetched(w: &Worker, after: u64) -> Option<(u64, Result<String, String>)> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let got = w.requests(after);
+            if got.is_some() || Instant::now() > deadline {
+                return got;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn a_fetch_of_the_request_list_has_an_answer_of_its_own() {
+        let dir = TempDir::new("worker-requests");
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let (src, _) = fake(Ok(None), quick_build());
+        let w = Worker::start(setup(Some(a_fake_install(dir.path())), Ok(src), log), no_wake());
+        until(&w, 10, |v| v.state != UpdateState::Checking);
+        let answered = w.answered();
+        assert_eq!(w.requests(0), None, "nothing fetched yet");
+        w.send(Request::FetchRequests);
+        assert_eq!(fetched(&w, 0), Some((1, Err(super::super::NO_REQUESTS.to_string()))));
+        assert_eq!(w.requests(1), None, "each answer is given once");
+        w.send(Request::FetchRequests);
+        assert_eq!(fetched(&w, 1).map(|(n, _)| n), Some(2));
+        assert_eq!(w.answered(), answered, "not counted among the update's answers");
+        assert_eq!(w.view().state, UpdateState::UpToDate);
+        // With no tools to fetch with, the list says so in its own words.
+        let dir = TempDir::new("worker-requests-no-tools");
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let w = Worker::start(
+            setup(
+                Some(a_fake_install(dir.path())),
+                Err(super::super::NO_TOOLS.to_string()),
+                log,
+            ),
+            no_wake(),
+        );
+        w.send(Request::FetchRequests);
+        assert_eq!(fetched(&w, 0), Some((1, Err(NO_TOOLS_FOR_REQUESTS.to_string()))));
     }
 
     #[test]

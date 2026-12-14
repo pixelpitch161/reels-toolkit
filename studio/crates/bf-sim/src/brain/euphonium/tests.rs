@@ -26,10 +26,15 @@ fn pair(other: &str) -> [FighterCfg; 2] {
     [find("EUPHONIUM"), find(other)]
 }
 
-/// A rework fight with the EUPHONIUM (left) in its second form.
+/// A rework fight with the EUPHONIUM (left) in its newest form.
 fn form2<'a>(pair: &'a [FighterCfg; 2], seed: u64) -> Setup<'a> {
+    form_n(pair, seed, FORM)
+}
+
+/// A rework fight with the EUPHONIUM (left) in form `n`.
+fn form_n<'a>(pair: &'a [FighterCfg; 2], seed: u64, n: i64) -> Setup<'a> {
     let mut setup = testing::bare_setup(pair, seed);
-    let forms = Value::List(vec![Value::Int(FORM), Value::Int(1)]);
+    let forms = Value::List(vec![Value::Int(n), Value::Int(1)]);
     setup
         .rules
         .apply(&BTreeMap::from([
@@ -139,9 +144,29 @@ fn the_mark_creeps_after_the_enemy_and_locks_half_a_beat_before_the_landing() {
 }
 
 #[test]
+fn form_3_shells_an_enemy_in_touch_instead_of_the_point_blank() {
+    let p = pair("TARGET DUMMY");
+    let mut f = testing::fight(&form_n(&p, 1, FORM), false);
+    let _sched = Schedule::new(&mut f);
+    let r = f.rules.r;
+    assert!(on(&f, 0));
+    place(&mut f, [0.0, 0.0], [2.0 * r + 0.3, 0.0]);
+    tick(&mut f, 0, 8);
+    assert_eq!(
+        count(&f.events, "blast") + count(&f.events, "fx_arc"),
+        0,
+        "no bell in its face"
+    );
+    assert_eq!(f.shells.len(), 1, "a shell instead");
+    let land = f.shells[0].p1;
+    assert!(geom::norm(land) < 2.0 * r + 1.0, "close to itself: {land:?}");
+}
+
+#[test]
 fn point_blank_only_fires_at_an_enemy_in_touch_as_a_shell_comes_due() {
     let p = pair("TARGET DUMMY");
-    let mut f = testing::fight(&form2(&p, 1), false);
+    // (form 2's: it stays as it was merged)
+    let mut f = testing::fight(&form_n(&p, 1, FORM_2), false);
     let _sched = Schedule::new(&mut f);
     let r = f.rules.r;
     // in touch, but no shell is due: nothing

@@ -120,6 +120,30 @@ fn stem_name(stem: &str) -> String {
     wording::display_name(&stem.replace('_', " "))
 }
 
+/// Which of the two fighters (`names`, compared without case) a stem is named after.
+fn fighter_of(stem: &str, names: [&str; 2]) -> Option<usize> {
+    names.iter().position(|n| n.to_lowercase() == stem.to_lowercase())
+}
+
+/// The name of a stem's lane, as [`lanes`] names it: the fighter's name as shown, else the stem in sentence case.
+pub fn lane_name(stem: &str, names: [&str; 2]) -> String {
+    match fighter_of(stem, names) {
+        Some(k) => wording::display_name(names[k]),
+        None => stem_name(stem),
+    }
+}
+
+/// Each stem as `f32`, keyed by its lane's name ([`lane_name`]), for hearing a lane alone.
+pub fn stems_by_lane(stems: &BTreeMap<String, Vec<[f64; 2]>>, names: [&str; 2]) -> Vec<(String, Arc<[[f32; 2]]>)> {
+    stems
+        .iter()
+        .map(|(stem, samples)| {
+            let sound: Arc<[[f32; 2]]> = samples.iter().map(|f| [f[0] as f32, f[1] as f32]).collect();
+            (lane_name(stem, names), sound)
+        })
+        .collect()
+}
+
 /// The Music screen's lanes: one per stem. A stem named after one of the two fighters (`names`, compared without
 /// case) is a `Fighters` lane with that fighter's colour and its name as shown, the fighters first in their order;
 /// every other stem is a `Band` lane, named in sentence case. `beat` is the beat in seconds: where a stem sounds is
@@ -129,7 +153,7 @@ pub fn lanes(stems: &BTreeMap<String, Vec<[f64; 2]>>, names: [&str; 2], colors: 
         let n = (beat * bf_sound::SR as f64).round();
         if n.is_finite() && n >= 1.0 { n as usize } else { 0 }
     };
-    let fighter = |stem: &str| names.iter().position(|n| n.to_lowercase() == stem.to_lowercase());
+    let fighter = |stem: &str| fighter_of(stem, names);
     let mut fighters: Vec<(usize, Lane)> = Vec::new();
     let mut band = Vec::new();
     for (stem, samples) in stems {
@@ -139,14 +163,14 @@ pub fn lanes(stems: &BTreeMap<String, Vec<[f64; 2]>>, names: [&str; 2], colors: 
                 k,
                 Lane {
                     group: LaneGroup::Fighters,
-                    name: wording::display_name(names[k]),
+                    name: lane_name(stem, names),
                     color: Some(colors[k]),
                     clips,
                 },
             )),
             None => band.push(Lane {
                 group: LaneGroup::Band,
-                name: stem_name(stem),
+                name: lane_name(stem, names),
                 color: None,
                 clips,
             }),
@@ -258,9 +282,13 @@ struct Kept {
 }
 
 /// Puts `take` first in `kept`, replacing one of the same key, and returns what no longer fits (to be dropped
-/// outside the lock: a picture is large).
+/// outside the lock: a picture is large). Only the newest take keeps its stems: every older one drops them, as the
+/// `f64` master is dropped (freeing a buffer is quick, so they are dropped here).
 fn keep(kept: &mut Vec<Kept>, take: Kept) -> Vec<Kept> {
     kept.retain(|k| k.key != take.key);
+    for older in kept.iter_mut() {
+        older.audio.stems = Vec::new();
+    }
     kept.insert(0, take);
     if kept.len() > KEEP {
         kept.split_off(KEEP)
@@ -557,6 +585,7 @@ impl Worker {
         let_through(&mut checks);
         let audio = AudioTake {
             samples: st.master.iter().map(|f| [f[0] as f32, f[1] as f32]).collect(),
+            stems: stems_by_lane(&st.stems, names),
         };
         drop(st);
         drop(turn);
@@ -904,6 +933,7 @@ mod tests {
             frames: Arc::new(Blank),
             audio: AudioTake {
                 samples: Arc::from(Vec::new()),
+                stems: Vec::new(),
             },
             music: crate::seam::sample::music(),
         }
@@ -927,6 +957,50 @@ mod tests {
         assert_eq!(keys(&list), ["d", "a", "c"]);
         assert!(keep(&mut list, kept("c")).is_empty());
         assert_eq!(keys(&list), ["c", "d", "a"]);
+    }
+
+    #[test]
+    fn kept_takes_drop_their_stems() {
+        let with_stems = |key: &str| {
+            let mut k = kept(key);
+            k.audio.stems = vec![
+                ("Flute".to_string(), Arc::from(vec![[0.1f32; 2]; 8])),
+                ("Band hits".to_string(), Arc::from(vec![[0.2f32; 2]; 8])),
+            ];
+            k
+        };
+        let mut list = Vec::new();
+        keep(&mut list, with_stems("a"));
+        assert_eq!(list[0].audio.stems.len(), 2, "the newest take keeps its stems");
+        keep(&mut list, with_stems("b"));
+        assert_eq!(list[0].key, "b");
+        assert_eq!(list[0].audio.stems.len(), 2);
+        assert!(list[1].audio.stems.is_empty(), "a kept older take drops them");
+        assert_eq!(list[1].audio.samples.len(), 0, "and keeps its mix");
+        // Going back to a kept take gives its mix without stems.
+        let back = kept_take(&mut list, "a").expect("kept");
+        assert!(back.audio.stems.is_empty());
+    }
+
+    #[test]
+    fn stems_are_keyed_by_their_lane_names() {
+        let stems: BTreeMap<String, Vec<[f64; 2]>> = [("band_hits", 0.25), ("flute", 0.5)]
+            .into_iter()
+            .map(|(name, v)| (name.to_string(), vec![[v, -v]; 3]))
+            .collect();
+        let names = ["FLUTE", "TROMBONE"];
+        let keyed = stems_by_lane(&stems, names);
+        let lane_names: Vec<String> = lanes(&stems, names, [[1, 2, 3], [4, 5, 6]], 0.5)
+            .into_iter()
+            .map(|l| l.name)
+            .collect();
+        let mut keys: Vec<&str> = keyed.iter().map(|(n, _)| n.as_str()).collect();
+        keys.sort_unstable();
+        let mut want: Vec<&str> = lane_names.iter().map(String::as_str).collect();
+        want.sort_unstable();
+        assert_eq!(keys, want);
+        let flute = &keyed.iter().find(|(n, _)| n == "Flute").expect("Flute's stem").1;
+        assert_eq!(&flute[..], &[[0.5f32, -0.5]; 3]);
     }
 
     #[test]

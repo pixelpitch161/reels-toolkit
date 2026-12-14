@@ -10,8 +10,8 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     weapon: "Bell mortar",
     text: "A parade gunner: it marches the ropes from corner to corner, a step on every beat. Every two beats the \
            upright bell lobs one big shell whose landing mark creeps after the enemy and locks half a beat before \
-           it lands. Every landing leaves a pool of molten brass that slows the enemy for six beats, and an enemy \
-           that gets in its face takes the bell point blank instead.",
+           it lands, even right beside itself. Every landing leaves a pool of molten brass that slows the enemy for \
+           six beats.",
     abilities: [
         "Marching orders: a marching band crosses the ring in 4 beats and tramples the enemy; one lane stays open",
         "It lobs a bomb over its own head and swaps places with the enemy just before it lands; a solid hit on it \

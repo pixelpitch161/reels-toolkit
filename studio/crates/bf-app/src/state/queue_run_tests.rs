@@ -3,9 +3,10 @@
 use std::path::PathBuf;
 
 use super::why_not_add;
+use crate::model::desk::{Drawer, RecipeRow};
 use crate::model::library::FolderState;
 use crate::model::queue::{FailHint, JobSpec, JobState, JobUpdate, Queue};
-use crate::model::{JobId, Notice, Settings, Step, TakeId, View};
+use crate::model::{JobId, Notice, Settings, TakeId, View};
 use crate::seam::{Command, Event, sample};
 use crate::state::{Action, AppState, Effect, QueueAction};
 
@@ -34,6 +35,28 @@ fn ready() -> AppState {
 }
 
 /// The commands among `effects`, in order.
+/// The fighters' description arrives for the current generation, with no problem: the balance starts (US3).
+fn described(s: &mut AppState) -> Vec<Effect> {
+    s.apply(Event::FightInfo {
+        r#gen: s.generation(),
+        pair_rules: Vec::new(),
+        captions: sample::captions(),
+        title_card: None,
+        problem: None,
+        music: None,
+    })
+}
+
+/// The fighters described and the balance's numbers in: the search runs.
+fn searching(s: &mut AppState) {
+    described(s);
+    s.apply(Event::Balanced {
+        r#gen: s.generation(),
+        handicap: s.vm.draft.handicap,
+        stats: sample::stats(),
+    });
+}
+
 fn sent(effects: &[Effect]) -> Vec<Command> {
     effects
         .iter()
@@ -100,6 +123,7 @@ fn sound(take: TakeId) -> Event {
         take,
         audio: crate::model::take::AudioTake {
             samples: std::sync::Arc::from(vec![[0.0f32; 2]; 4]),
+            stems: Vec::new(),
         },
         music: sample::music(),
     }
@@ -216,6 +240,8 @@ fn spec(title: &str) -> JobSpec {
         seed: 9120,
         fight_toml: format!("# {title}\nseed = 9120\n"),
         out_root: root(),
+        facts: None,
+        show: None,
     }
 }
 
@@ -319,7 +345,7 @@ fn adding_sends_exactly_when_nothing_is_in_the_way() {
             }
             None => {
                 assert_eq!(fx.len(), 1, "{fx:?}");
-                assert!(matches!(&sent(&fx)[..], [Command::Enqueue { draft, out_root }]
+                assert!(matches!(&sent(&fx)[..], [Command::Enqueue { draft, out_root, .. }]
                     if draft == &s.vm.draft && draft.seed == Some(20418) && out_root == &root()));
             }
         }
@@ -468,7 +494,7 @@ fn the_status_counts_down() {
 #[test]
 fn the_rendering_line_outranks_the_search_but_not_a_problem() {
     let mut s = ready();
-    s.dispatch(Action::Go(View::Step(Step::Seeds)));
+    searching(&mut s);
     assert_eq!(s.vm.status, "Searching on 7 cores");
     s.apply(enqueued("Tuba vs Bass drum"));
     assert_eq!(s.vm.status, "Rendering Tuba vs Bass drum");
@@ -655,7 +681,7 @@ fn a_picked_folder_is_saved_checked_and_scanned() {
 #[test]
 fn reopening_loads_the_fight() {
     let mut s = ready();
-    s.dispatch(Action::Go(View::Library));
+    s.dispatch(Action::Go(View::Episodes));
     let entries = library(&mut s);
     let fx = s.dispatch(Action::Reopen(entries[0].folder.clone()));
     assert_eq!(
@@ -673,8 +699,7 @@ fn reopening_loads_the_fight() {
         title: "Flute vs Trombone, seed 20418".to_string(),
     });
     assert_eq!(s.generation(), before + 1);
-    assert_eq!(s.vm.view, View::Step(Step::Matchup));
-    assert_eq!(s.vm.step, Step::Matchup);
+    assert_eq!(s.vm.view, View::Desk, "Episodes' Reopen lands on the desk");
     assert_eq!(s.vm.draft.seed, Some(20418));
     assert_eq!(s.vm.status, "Opened Flute vs Trombone, seed 20418");
     let commands = sent(&fx);
@@ -691,7 +716,7 @@ fn reopening_loads_the_fight() {
     // The take arriving keeps the line; the next thing the owner changes replaces it.
     s.apply(picture(take_of(&fx), 20418));
     assert_eq!(s.vm.status, "Opened Flute vs Trombone, seed 20418");
-    s.dispatch(Action::Go(View::Step(Step::Music)));
+    s.dispatch(Action::Go(View::Settings));
     assert_eq!(s.vm.status, "Seed 20418 is ready");
 
     // A fight that opens without being asked for (or after the owner moved on) is late.
@@ -709,7 +734,7 @@ fn reopening_loads_the_fight() {
 #[test]
 fn an_opened_fight_is_late_once_the_owner_has_moved_on() {
     let mut s = ready();
-    s.dispatch(Action::Go(View::Library));
+    s.dispatch(Action::Go(View::Episodes));
     let entries = library(&mut s);
     s.dispatch(Action::Reopen(entries[1].folder.clone()));
     s.dispatch(Action::PickFighter {
@@ -731,12 +756,13 @@ fn an_opened_fight_is_late_once_the_owner_has_moved_on() {
 }
 
 #[test]
-fn open_in_music_lands_on_music() {
+fn open_in_music_lands_on_the_music_row() {
     let mut s = two_jobs();
     s.apply(job(1, failed()));
+    s.dispatch(Action::OpenDrawer(Drawer::Queue));
     let fx = s.dispatch(Action::Queue(QueueAction::OpenIn {
         id: 1,
-        step: Step::Music,
+        row: Some(RecipeRow::Music),
     }));
     assert_eq!(
         sent(&fx),
@@ -750,17 +776,15 @@ fn open_in_music_lands_on_music() {
         draft,
         title: "Tuba vs Bass drum, seed 9120".to_string(),
     });
-    assert_eq!(s.vm.view, View::Step(Step::Music));
-    assert_eq!(s.vm.step, Step::Music);
+    assert_eq!(s.vm.view, View::Desk);
+    assert_eq!(s.vm.desk.open, Some(RecipeRow::Music));
+    assert_eq!(s.vm.desk.drawer, None, "the Queue drawer closes so the fight shows");
     // The job rendering outranks the opened line.
     assert_eq!(s.vm.status, "Rendering Flute vs Trombone");
     // An unknown job opens nothing.
     assert!(
-        s.dispatch(Action::Queue(QueueAction::OpenIn {
-            id: 77,
-            step: Step::Seeds,
-        }))
-        .is_empty()
+        s.dispatch(Action::Queue(QueueAction::OpenIn { id: 77, row: None }))
+            .is_empty()
     );
 }
 
@@ -824,7 +848,7 @@ fn a_late_job_update_changes_nothing() {
 #[test]
 fn the_library_is_scanned_and_late_answers_change_nothing() {
     let mut s = ready();
-    let fx = s.dispatch(Action::Go(View::Library));
+    let fx = s.dispatch(Action::Go(View::Episodes));
     assert_eq!(sent(&fx), vec![Command::ScanLibrary { root: root() }]);
     assert!(s.vm.library.scanning);
     let fx = s.dispatch(Action::RefreshLibrary);
@@ -945,9 +969,9 @@ fn opened(s: &AppState, fighters: [&str; 2], seed: u64) -> Event {
 fn a_background_result_does_not_cancel_an_open() {
     let mut s = ready();
     // A balance run is going when the owner reopens a video.
-    s.dispatch(Action::Go(View::Step(Step::Balance)));
+    described(&mut s);
     assert!(s.vm.balance.running.is_some());
-    s.dispatch(Action::Go(View::Library));
+    s.dispatch(Action::Go(View::Episodes));
     let entries = library(&mut s);
     s.dispatch(Action::Reopen(entries[1].folder.clone()));
     let generation = s.generation();
@@ -965,11 +989,11 @@ fn a_background_result_does_not_cancel_an_open() {
         "the opened fight replaces what the balance left"
     );
     assert_eq!(s.vm.draft.seed, Some(9120));
-    assert_eq!(s.vm.view, View::Step(Step::Matchup));
+    assert_eq!(s.vm.view, View::Desk);
     assert!(sent(&fx).iter().any(|c| matches!(c, Command::LoadTake { .. })));
 
     // A second roster arriving in between does not cancel one either.
-    s.dispatch(Action::Go(View::Library));
+    s.dispatch(Action::Go(View::Episodes));
     let entries = library(&mut s);
     s.dispatch(Action::Reopen(entries[0].folder.clone()));
     s.apply(Event::Roster(sample::roster()));
@@ -979,19 +1003,16 @@ fn a_background_result_does_not_cancel_an_open() {
 }
 
 #[test]
-fn two_opens_in_a_row_land_on_the_second_ones_step() {
+fn two_opens_in_a_row_land_on_the_second_ones_row() {
     let mut s = two_jobs();
     s.apply(job(1, failed()));
     s.dispatch(Action::Queue(QueueAction::OpenIn {
         id: 1,
-        step: Step::Music,
+        row: Some(RecipeRow::Music),
     }));
-    s.dispatch(Action::Queue(QueueAction::OpenIn {
-        id: 1,
-        step: Step::Seeds,
-    }));
+    s.dispatch(Action::Queue(QueueAction::OpenIn { id: 1, row: None }));
     s.apply(opened(&s, ["TUBA", "BASS DRUM"], 9120));
-    assert_eq!(s.vm.view, View::Step(Step::Seeds));
+    assert_eq!((s.vm.view, s.vm.desk.open), (View::Desk, None));
     // One open was waiting, so a second answer is late.
     let generation = s.generation();
     assert!(s.apply(opened(&s, ["TUBA", "BASS DRUM"], 9120)).is_empty());
@@ -1014,16 +1035,16 @@ fn an_unrelated_problem_does_not_lose_an_open() {
 }
 
 #[test]
-fn on_seeds_an_open_into_music_starts_no_search() {
+fn an_open_into_music_starts_no_search() {
     let mut s = two_jobs();
     s.apply(job(1, failed()));
-    s.dispatch(Action::Go(View::Step(Step::Seeds)));
+    s.dispatch(Action::Go(View::Desk));
     s.dispatch(Action::Queue(QueueAction::OpenIn {
         id: 1,
-        step: Step::Music,
+        row: Some(RecipeRow::Music),
     }));
     let fx = s.apply(opened(&s, ["TUBA", "BASS DRUM"], 9120));
-    assert_eq!(s.vm.view, View::Step(Step::Music));
+    assert_eq!(s.vm.desk.open, Some(RecipeRow::Music));
     assert!(
         !sent(&fx).iter().any(|c| matches!(c, Command::StartSearch { .. })),
         "{fx:?}"
@@ -1031,7 +1052,7 @@ fn on_seeds_an_open_into_music_starts_no_search() {
 }
 
 #[test]
-fn an_opened_fight_lands_through_its_step() {
+fn an_opened_fight_lands_on_its_row_and_starts_nothing_itself() {
     let starts = |fx: &[Effect], generation| {
         sent(fx)
             .iter()
@@ -1040,21 +1061,21 @@ fn an_opened_fight_lands_through_its_step() {
     };
     let mut s = two_jobs();
     s.apply(job(1, failed()));
-    for step in [Step::Seeds, Step::Music, Step::Balance] {
-        s.dispatch(Action::Go(View::Step(Step::Matchup)));
-        s.dispatch(Action::Queue(QueueAction::OpenIn { id: 1, step }));
+    for row in [None, Some(RecipeRow::Music), Some(RecipeRow::Balance)] {
+        s.dispatch(Action::Go(View::Episodes));
+        s.dispatch(Action::Queue(QueueAction::OpenIn { id: 1, row }));
         let fx = s.apply(opened(&s, ["TUBA", "BASS DRUM"], 9120));
-        assert_eq!(s.vm.view, View::Step(step));
-        assert_eq!(s.vm.step, step);
-        let balances = sent(&fx)
-            .iter()
-            .filter(|c| matches!(c, Command::AutoBalance { .. }))
-            .count();
-        match step {
-            Step::Seeds => assert_eq!((starts(&fx, s.generation()), balances), (1, 0), "{fx:?}"),
-            Step::Balance => assert_eq!((starts(&fx, s.generation()), balances), (0, 1), "{fx:?}"),
-            _ => assert_eq!((starts(&fx, s.generation()), balances), (0, 0), "{fx:?}"),
-        }
+        assert_eq!((s.vm.view, s.vm.desk.open), (View::Desk, row));
+        let balances = |fx: &[Effect]| {
+            sent(fx)
+                .iter()
+                .filter(|c| matches!(c, Command::AutoBalance { .. }))
+                .count()
+        };
+        // The row it lands on starts nothing; the fighters' description starts the balance (US3).
+        assert_eq!((starts(&fx, s.generation()), balances(&fx)), (0, 0), "{row:?}: {fx:?}");
+        let fx = described(&mut s);
+        assert_eq!((starts(&fx, s.generation()), balances(&fx)), (0, 1), "{row:?}: {fx:?}");
     }
 }
 
@@ -1317,6 +1338,11 @@ mod upkeep {
         fn sent(&self) -> Vec<Request> {
             self.sent.clone()
         }
+        // No request list: fetches are never answered.
+        fn fetch_requests(&mut self) {}
+        fn requests(&self, _after: u64) -> Option<(u64, Result<String, String>)> {
+            None
+        }
     }
 
     fn scripted(removal: Result<Vec<String>, String>) -> AppState {
@@ -1395,7 +1421,7 @@ mod upkeep {
         let mut s = with(UpdateState::UpToDate);
         s.dispatch(Action::AskRemove);
         assert!(matches!(s.vm.removal, RemovalView::Asking { .. }));
-        s.dispatch(Action::Go(View::Library));
+        s.dispatch(Action::Go(View::Episodes));
         assert_eq!(s.vm.removal, RemovalView::Closed);
         s.dispatch(Action::Go(View::Settings));
         assert_eq!(s.vm.removal, RemovalView::Closed, "asked afresh with the button");
@@ -1406,7 +1432,7 @@ mod upkeep {
     #[test]
     fn closing_words_open_settings() {
         let mut s = with(UpdateState::UpToDate);
-        s.dispatch(Action::Go(View::Step(Step::Matchup)));
+        s.dispatch(Action::Go(View::Desk));
         let mut v = view(UpdateState::UpToDate);
         v.close = Some(vec!["BALLFIGHT Studio was removed from here.".to_string()]);
         s.set_upkeep(Box::new(SampleUpkeep::showing(v)));
@@ -1472,6 +1498,122 @@ fn rendering_the_same_fight_again_keeps_one_row() {
     assert_eq!(rows[0].made, 200);
     assert_eq!(rows[0].winner.as_deref(), Some("TROMBONE"));
     assert!(rows[0].uploaded);
+}
+
+#[test]
+fn a_finished_job_records_its_video() {
+    use crate::model::history::{RequestLink, VideoFacts};
+    // Queued: the draft's arena, the take's story and the started request (a sample handle) go with the job.
+    let mut s = all_well();
+    s.vm.draft.venue = "main_event".to_string();
+    s.vm.draft.venue_mood = "red_hot".to_string();
+    s.vm.draft.request.by = "@sample_viewer, @sample_two".to_string();
+    s.vm.draft.request.comment = "sample: who wins?".to_string();
+    s.vm.draft.request.count = Some(5);
+    s.vm.draft.request.fight = Some("Flute vs Trombone".to_string());
+    let story = s.vm.take.story.clone().expect("the take's story");
+    let fx = s.dispatch(Action::AddToQueue);
+    let Some(Command::Enqueue { facts: Some(facts), .. }) = sent(&fx).into_iter().next() else {
+        panic!("{fx:?}")
+    };
+    let want = VideoFacts {
+        venue: "main_event".to_string(),
+        mood: Some("red_hot".to_string()),
+        folder: None,
+        winner_hp: Some(story.winner_hp),
+        t_ko: story.t_ko,
+        lead_changes: Some(story.lead_changes),
+        tags: crate::model::story::tags(&story)
+            .iter()
+            .map(|t| t.words().to_string())
+            .collect(),
+        request: Some(RequestLink {
+            fight: "Flute vs Trombone".to_string(),
+            handles: vec!["@sample_viewer".to_string(), "@sample_two".to_string()],
+            people: 5,
+            comment: "sample: who wins?".to_string(),
+        }),
+    };
+    assert_eq!(facts, want);
+    // Done: the row keeps them, with the video's folder.
+    let mut s = ready();
+    let mut spec = spec("Flute vs Trombone");
+    spec.fighters = Some(["FLUTE".to_string(), "TROMBONE".to_string()]);
+    spec.facts = Some(want.clone());
+    s.apply(Event::Enqueued { spec });
+    let fx = s.apply(job(1, done_at(Some(0), 100)));
+    let row = &s.vm.history.fights[0];
+    assert_eq!(
+        row.video,
+        Some(VideoFacts {
+            folder: Some(root().join("flute_vs_trombone")),
+            ..want
+        })
+    );
+    assert_eq!(history_saves(&fx), vec![s.vm.history.clone()]);
+    // An arena with no moods keeps none, and a request typed by hand (no request row) links none.
+    let mut s = all_well();
+    s.vm.draft.venue = "ice_rink".to_string();
+    s.vm.draft.request.by = "@sample_viewer".to_string();
+    let fx = s.dispatch(Action::AddToQueue);
+    let Some(Command::Enqueue { facts: Some(facts), .. }) = sent(&fx).into_iter().next() else {
+        panic!("{fx:?}")
+    };
+    assert_eq!((facts.mood, facts.request), (None, None));
+}
+
+#[test]
+fn rendering_a_request_again_from_a_file_keeps_its_link() {
+    use crate::model::history::{RequestLink, VideoFacts};
+    use crate::model::requests::{RequestState, parse_requests, state_of};
+    let (rows, _) = parse_requests(
+        r#"{"requests":[{"fight":"Flute vs Trombone","people":2}]}"#,
+        &sample::roster(),
+    )
+    .unwrap();
+    let request = &rows[0];
+    let facts = VideoFacts {
+        venue: "original".to_string(),
+        mood: None,
+        folder: None,
+        winner_hp: None,
+        t_ko: None,
+        lead_changes: None,
+        tags: Vec::new(),
+        request: Some(RequestLink {
+            fight: "Flute vs Trombone".to_string(),
+            handles: vec!["@sample_viewer".to_string()],
+            people: 2,
+            comment: "sample: who wins?".to_string(),
+        }),
+    };
+    let render = |s: &mut AppState, id: JobId, facts: VideoFacts, at: u64| {
+        let mut spec = spec("Flute vs Trombone");
+        spec.fighters = Some(["FLUTE".to_string(), "TROMBONE".to_string()]);
+        spec.facts = Some(facts);
+        s.apply(Event::Enqueued { spec });
+        s.apply(job(id, done_at(Some(0), at)));
+    };
+    // Made for the request and ticked Uploaded: Done.
+    let mut s = ready();
+    render(&mut s, 1, facts.clone(), 100);
+    s.vm.history.set_uploaded(0, true);
+    assert_eq!(state_of(request, &s.vm.history), RequestState::Done { fight_id: 0 });
+    // Opened from its file (which names no request row) and rendered again: the same row, still the request's.
+    render(
+        &mut s,
+        2,
+        VideoFacts {
+            request: None,
+            ..facts.clone()
+        },
+        200,
+    );
+    let rows = &s.vm.history.fights;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(rows[0].uploaded);
+    assert_eq!(rows[0].video.as_ref().and_then(|v| v.request.clone()), facts.request);
+    assert_eq!(state_of(request, &s.vm.history), RequestState::Done { fight_id: 0 });
 }
 
 #[test]

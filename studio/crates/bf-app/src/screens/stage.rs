@@ -14,7 +14,6 @@ use egui::{
     Align, Color32, Label, Layout, Rect, RichText, Sense, TextureHandle, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 
-use crate::model::{Step, View};
 use crate::preview::scale::{preview_size, shade};
 use crate::state::ViewModel;
 use crate::theme::{GROUND, MUTED, small};
@@ -32,11 +31,29 @@ const SHADE_ALPHA: f32 = 0.6;
 
 /// Draws the column into `ui` from `vm`, with `picture` when the player has one to show.
 pub fn show(ui: &mut Ui, vm: &ViewModel, picture: Option<&TextureHandle>) {
+    draw(ui, vm, picture, preview_size);
+}
+
+/// The desk's Theatre (Task 11): the column as [`show`] draws it, with the picture as large as fits (the largest
+/// 9:16 picture in whole pixels, at a fractional scale), so it plays larger than a whole-number scale allows.
+pub fn show_large(ui: &mut Ui, vm: &ViewModel, picture: Option<&TextureHandle>) {
+    draw(ui, vm, picture, largest_fit);
+}
+
+/// The largest 9:16 picture that fits `avail` (physical pixels), rounded down to whole pixels.
+pub fn largest_fit(avail: (f32, f32)) -> (f32, f32) {
+    let (aw, ah) = (avail.0.max(0.0).floor(), avail.1.max(0.0).floor());
+    let w = aw.min((ah * PICTURE.0 / PICTURE.1).floor());
+    let h = ah.min((w * PICTURE.1 / PICTURE.0).floor());
+    (w, h)
+}
+
+fn draw(ui: &mut Ui, vm: &ViewModel, picture: Option<&TextureHandle>, size_of: fn((f32, f32)) -> (f32, f32)) {
     let column = ui.max_rect();
     let ppp = ui.ctx().pixels_per_point();
     let snap = |v: f32| (v * ppp).round() / ppp;
     let area_h = (column.height() - CAPTION_ROOM).max(0.0);
-    let (pw, ph) = preview_size((column.width() * ppp, area_h * ppp));
+    let (pw, ph) = size_of((column.width() * ppp, area_h * ppp));
     let size = vec2(pw / ppp, ph / ppp);
     let min = pos2(
         snap(column.center().x - size.x / 2.0),
@@ -79,8 +96,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, picture: Option<&TextureHandle>) {
 
 /// The line under the preview: the problem, when there is one (why the pair cannot fight, else why the take cannot
 /// be made, in the status line's order); "Drawing seed {n}" while a take loads; for a take, "Seed {n}, the real
-/// picture and sound" on Seeds and Music and "{Left} vs {Right}, seed {n}" anywhere else; without one, "Title card,
-/// also saved as the cover image".
+/// picture and sound"; without one, "Title card, also saved as the cover image".
 pub fn caption(vm: &ViewModel) -> String {
     let take = &vm.take;
     if let Some(problem) = vm.fight_problem.as_ref().or(take.problem.as_ref()) {
@@ -94,10 +110,5 @@ pub fn caption(vm: &ViewModel) -> String {
     let Some(story) = &take.story else {
         return "Title card, also saved as the cover image".to_string();
     };
-    if matches!(vm.view, View::Step(Step::Seeds | Step::Music)) {
-        format!("Seed {}, the real picture and sound", story.seed)
-    } else {
-        let [left, right] = vm.names();
-        format!("{left} vs {right}, seed {}", story.seed)
-    }
+    format!("Seed {}, the real picture and sound", story.seed)
 }

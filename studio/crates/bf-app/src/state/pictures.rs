@@ -1,0 +1,116 @@
+//! The fight cards' frames and the arena previews (UM4, US15): which to ask the engine for, and what came back.
+//!
+//! The pictures have a generation of their own (`PictureCache::gen`): a new fight (a new generation of the fight)
+//! or a new arena or mood starts a new one, so nothing drawn for the old fight or the old arena is shown. A new
+//! fight forgets every picture; a new arena or mood forgets the card frames and keeps the previews, which show
+//! every arena anyway. Either way the engine stops drawing what it was asked for before.
+
+use super::{AppState, Effect};
+use crate::engine::frames::PREVIEWS;
+use crate::model::story;
+use crate::model::take::{CardPics, PictureCache};
+use crate::seam::{Command, Event};
+
+impl AppState {
+    /// The cards on screen: asks for the frames of each seed in the list not asked for yet in the pictures'
+    /// generation. A seed with no K.O. has none: its card is marked failed at once.
+    pub(crate) fn cards_shown(&mut self, seeds: &[u64], fx: &mut Vec<Effect>) {
+        for &seed in seeds {
+            if self.vm.pictures.cards.contains_key(&seed) {
+                continue;
+            }
+            let Some(row) = self.vm.shortlist.rows.iter().find(|r| r.seed == seed) else {
+                continue;
+            };
+            let pics = match story::card_times(row) {
+                Some(times) => {
+                    fx.push(Effect::Send(Command::CardFrames {
+                        r#gen: self.vm.pictures.r#gen,
+                        draft: self.vm.draft.clone(),
+                        seed,
+                        times,
+                    }));
+                    CardPics::Asked
+                }
+                None => CardPics::Failed,
+            };
+            self.vm.pictures.cards.insert(seed, pics);
+        }
+    }
+
+    /// The Show section is open: once per pictures' generation, once the fighters are described with no problem,
+    /// asks for every arena's preview of the selected seed, else the first fit, else seed 1 (the engine takes the
+    /// first of seeds 1 to 20 with a K.O. when that one has none).
+    pub(crate) fn previews_wanted(&mut self, fx: &mut Vec<Effect>) {
+        if self.previews_asked || !self.fighters_known || self.vm.fight_problem.is_some() {
+            return;
+        }
+        let fit = || self.vm.shortlist.rows.iter().find(|r| r.fits).map(|r| r.seed);
+        let seed = self.vm.draft.seed.or_else(fit).unwrap_or(1);
+        fx.push(Effect::Send(Command::ArenaPreviews {
+            r#gen: self.vm.pictures.r#gen,
+            draft: self.vm.draft.clone(),
+            seed,
+        }));
+        self.previews_asked = true;
+    }
+
+    /// A new fight: every picture is forgotten, and the engine stops drawing any it was asked for.
+    pub(crate) fn forget_pictures(&mut self, fx: &mut Vec<Effect>) {
+        let asked = self.pictures_asked();
+        self.vm.pictures = PictureCache {
+            r#gen: self.vm.pictures.r#gen + 1,
+            ..PictureCache::default()
+        };
+        self.previews_asked = false;
+        if asked {
+            fx.push(Effect::Send(Command::StopPictures));
+        }
+    }
+
+    /// Whether anything was asked for in the pictures' generation.
+    fn pictures_asked(&self) -> bool {
+        self.previews_asked || self.vm.pictures.cards.values().any(|c| *c == CardPics::Asked)
+    }
+
+    /// A new arena or mood: the card frames are drawn again in it; the previews stay, and those still to come are
+    /// asked for again.
+    pub(crate) fn new_look(&mut self, fx: &mut Vec<Effect>) {
+        if self.pictures_asked() {
+            fx.push(Effect::Send(Command::StopPictures));
+        }
+        let pictures = &mut self.vm.pictures;
+        pictures.r#gen += 1;
+        pictures.cards.clear();
+        if pictures.arenas.len() < PREVIEWS {
+            self.previews_asked = false;
+        }
+    }
+
+    /// The engine's pictures: kept when they belong to the pictures' generation.
+    pub(crate) fn take_pictures(&mut self, event: Event) {
+        let pictures = &mut self.vm.pictures;
+        match event {
+            Event::CardFrames { r#gen, seed, frames } if r#gen == pictures.r#gen => {
+                let pics = if frames.is_empty() {
+                    CardPics::Failed
+                } else {
+                    CardPics::Ready(frames)
+                };
+                pictures.cards.insert(seed, pics);
+            }
+            Event::CardFramesFailed { r#gen, seed } if r#gen == pictures.r#gen => {
+                pictures.cards.insert(seed, CardPics::Failed);
+            }
+            Event::ArenaPreview {
+                r#gen,
+                venue,
+                mood,
+                frame,
+            } if r#gen == pictures.r#gen => {
+                pictures.arenas.insert((venue, mood), frame);
+            }
+            _ => {}
+        }
+    }
+}

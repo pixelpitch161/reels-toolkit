@@ -5,9 +5,11 @@
 //! power cut in the middle of a write leaves the previous file as it was. A file the app cannot use is moved aside
 //! (`settings.toml` -> `settings.corrupt-1.toml`), never deleted.
 
+pub mod health;
 pub mod history;
 pub mod library;
 pub mod queue_file;
+pub mod requests;
 pub mod settings;
 pub mod shortlist_cache;
 
@@ -21,6 +23,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crate::model::Settings;
+use crate::model::health::HealthBook;
 use crate::model::history::History;
 use crate::model::queue::Queue;
 
@@ -70,6 +73,16 @@ impl Paths {
     /// `config/history.toml`.
     pub fn history(&self) -> PathBuf {
         self.config.join("history.toml")
+    }
+
+    /// `config/requests.json`: the saved copy of the fight request list.
+    pub fn requests(&self) -> PathBuf {
+        self.config.join("requests.json")
+    }
+
+    /// `config/health.toml`: each requested pair's last health check.
+    pub fn health(&self) -> PathBuf {
+        self.config.join("health.toml")
     }
 
     /// `cache/shortlists`.
@@ -388,6 +401,10 @@ struct State {
     queue: Option<Queue>,
     /// The newest matchup history not yet taken by the thread.
     history: Option<History>,
+    /// The newest request list not yet taken by the thread.
+    requests: Option<String>,
+    /// The newest request health book not yet taken by the thread.
+    health: Option<HealthBook>,
     /// How many writes have been asked for.
     asked: u64,
     /// `asked` as it was when the newest finished round of writes began.
@@ -479,6 +496,22 @@ impl Writer {
         self.shared.work.notify_one();
     }
 
+    /// Asks for the fight request list to be saved. Returns at once.
+    pub fn requests(&self, json: &str) {
+        let mut state = self.shared.lock();
+        state.requests = Some(json.to_string());
+        state.asked += 1;
+        self.shared.work.notify_one();
+    }
+
+    /// Asks for the request health book to be saved. Returns at once.
+    pub fn health(&self, book: &HealthBook) {
+        let mut state = self.shared.lock();
+        state.health = Some(book.clone());
+        state.asked += 1;
+        self.shared.work.notify_one();
+    }
+
     /// Waits until everything asked for so far is on disk, or has failed and is in `problems`.
     pub fn flush(&self) {
         let mut state = self.shared.lock();
@@ -556,7 +589,11 @@ fn run(shared: &Shared, paths: &Paths) {
         {
             let mut state = shared.lock();
             loop {
-                let pending = state.settings.is_some() || state.queue.is_some() || state.history.is_some();
+                let pending = state.settings.is_some()
+                    || state.queue.is_some()
+                    || state.history.is_some()
+                    || state.requests.is_some()
+                    || state.health.is_some();
                 #[cfg(test)]
                 let pending = pending && !state.held;
                 if pending || state.closing {
@@ -564,7 +601,13 @@ fn run(shared: &Shared, paths: &Paths) {
                 }
                 state = shared.work.wait(state).unwrap_or_else(|poisoned| poisoned.into_inner());
             }
-            if state.closing && state.settings.is_none() && state.queue.is_none() && state.history.is_none() {
+            if state.closing
+                && state.settings.is_none()
+                && state.queue.is_none()
+                && state.history.is_none()
+                && state.requests.is_none()
+                && state.health.is_none()
+            {
                 return;
             }
         }
@@ -579,6 +622,8 @@ struct InFlight<'a> {
     settings: Option<Settings>,
     queue: Option<Queue>,
     history: Option<History>,
+    requests: Option<String>,
+    health: Option<HealthBook>,
 }
 
 impl Drop for InFlight<'_> {
@@ -596,6 +641,12 @@ impl Drop for InFlight<'_> {
         if state.history.is_none() {
             state.history = self.history.take();
         }
+        if state.requests.is_none() {
+            state.requests = self.requests.take();
+        }
+        if state.health.is_none() {
+            state.health = self.health.take();
+        }
     }
 }
 
@@ -606,12 +657,16 @@ fn write_pending(shared: &Shared, paths: &Paths) {
         settings: None,
         queue: None,
         history: None,
+        requests: None,
+        health: None,
     };
     let mark = {
         let mut state = shared.lock();
         in_flight.settings = state.settings.take();
         in_flight.queue = state.queue.take();
         in_flight.history = state.history.take();
+        in_flight.requests = state.requests.take();
+        in_flight.health = state.health.take();
         state.asked
     };
     let mut problems = Vec::new();
@@ -643,6 +698,30 @@ fn write_pending(shared: &Shared, paths: &Paths) {
             Some(problem) => problems.push(problem),
         }
         in_flight.history = None;
+    }
+    if let Some(json) = &in_flight.requests {
+        let path = paths.requests();
+        match requests::save_requests(&path, json) {
+            Ok(()) => files += 1,
+            Err(e) => problems.push(format!(
+                "The request list could not be saved in {}: {}.",
+                path.display(),
+                crate::seam::upkeep::without_os_errors(&e.to_string())
+            )),
+        }
+        in_flight.requests = None;
+    }
+    if let Some(book) = &in_flight.health {
+        let path = paths.health();
+        match health::save_health(&path, book) {
+            Ok(()) => files += 1,
+            Err(e) => problems.push(format!(
+                "The request health could not be saved in {}: {}.",
+                path.display(),
+                crate::seam::upkeep::without_os_errors(&e.to_string())
+            )),
+        }
+        in_flight.health = None;
     }
     let mut state = shared.lock();
     for problem in problems {

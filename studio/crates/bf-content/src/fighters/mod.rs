@@ -74,6 +74,7 @@ pub mod soprillo_sax;
 pub mod sub_contrabass_sax;
 
 // the developer fighters (never offered)
+pub mod bass_trumpet;
 pub mod target_dummy;
 
 /// The ten older fighters (spec section 10, plan m4 Table O1), in alphabetical order: each has its folder here, a
@@ -93,7 +94,7 @@ pub const OLDER: [&str; 10] = [
 
 /// The fighters made from scratch in the Studio (no Python kit reference; `data/roster_new.json`), each with its
 /// folder here.
-pub const NEW: [&str; 18] = [
+pub const NEW: [&str; 19] = [
     "CORNET",
     "CONTRABASS CLARINET",
     "MARIMBA",
@@ -112,6 +113,7 @@ pub const NEW: [&str; 18] = [
     "ENGLISH HORN",
     "SUB-CONTRABASS SAX",
     "SOPRILLO SAX",
+    "BASS TRUMPET",
 ];
 
 /// The developer fighters (`data/roster_dev.json`), each with its folder here: in the roster so a fight file can name
@@ -215,6 +217,7 @@ pub fn entry(fighter: &str) -> Option<Entry> {
         "ENGLISH HORN" => entry!(english_horn),
         "SUB-CONTRABASS SAX" => entry!(sub_contrabass_sax),
         "TARGET DUMMY" => entry!(target_dummy),
+        "BASS TRUMPET" => entry!(bass_trumpet),
         "SOPRILLO SAX" => entry!(soprillo_sax),
         _ => return None,
     })

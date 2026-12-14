@@ -824,7 +824,7 @@ mod tests {
             );
         }
         // every fighter of the roster but the practice dummy has a sheet
-        assert_eq!(names.len(), 48);
+        assert_eq!(names.len(), 49);
         assert!(sheet("TARGET DUMMY").is_none());
     }
 

@@ -1,8 +1,11 @@
-//! Every screen at the smallest window, 1280 x 800 (Review Focus 5): every control named, none outside the window
-//! unless it sits in a scroll area, every primary button in the workspace, and a picture of each.
+//! Every view at the smallest window, 1280 x 800 (Review Focus 5): the desk with each recipe row open, each drawer,
+//! Episodes and Settings; every control named, none outside the window unless it sits in a scroll area, "Add to
+//! queue" inside the window wherever the recipe shows, and pictures of Episodes and Settings.
 
 use bf_app::app::BfApp;
-use bf_app::fixtures::{balance, library, matchup, music, render, seeds, settings};
+use bf_app::fixtures::{desk, drawers, recipe, settings};
+use bf_app::model::View;
+use bf_app::model::desk::{Drawer, RecipeRow};
 use bf_app::seam::sample;
 use bf_app::state::ViewModel;
 use egui::Rect;
@@ -12,23 +15,48 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
 use crate::common::{MIN, app_harness, gpu};
 
-/// The seven screens: the picture's name, the fixture, the screen's primary buttons (Settings has none), and
-/// whether the stage shows the VS title card.
-fn screens() -> Vec<(&'static str, ViewModel, &'static [&'static str], bool)> {
-    vec![
-        ("matchup", matchup::vm(), &["Balance this match-up"], true),
-        ("balance", balance::vm(), &["Search seeds"], true),
-        ("seeds", seeds::vm(), &["Use seed 18433"], false),
-        ("music", music::vm(), &["Go to render"], false),
-        ("render", render::vm(), &["Add to queue"], false),
-        ("library", library::vm(), &["Reopen"], false),
-        ("settings", settings::vm(), &[], false),
-    ]
+/// Every view: its name, the fixture, the primary buttons that must be in the window, and whether the stage shows
+/// the VS title card.
+fn screens() -> Vec<(String, ViewModel, &'static [&'static str], bool)> {
+    let mut all = Vec::new();
+    let mut none = desk::with_take();
+    none.desk.open = None;
+    all.push(("desk".to_string(), none, &["Add to queue"][..], false));
+    for row in RecipeRow::ALL {
+        let mut vm = desk::with_take();
+        vm.desk.open = Some(row);
+        all.push((format!("desk, {} open", row.name()), vm, &["Add to queue"][..], false));
+    }
+    let mut more = desk::with_take();
+    more.desk.right = bf_app::model::desk::RightPanel::More(RecipeRow::Balance);
+    all.push(("desk, Balance's More".to_string(), more, &[][..], false));
+    all.push((
+        "Requests".to_string(),
+        drawers::requests_open("Flute vs Tuba"),
+        &["Make this video"][..],
+        true,
+    ));
+    all.push(("To post".to_string(), drawers::to_post().0, &[][..], true));
+    let mut queue = recipe::queue();
+    queue.desk.drawer = Some(Drawer::Queue);
+    all.push(("Queue".to_string(), queue, &[][..], true));
+    all.push(("episodes".to_string(), episodes(), &[][..], false));
+    all.push(("settings".to_string(), settings::vm(), &[][..], false));
+    all
 }
 
-/// The shell showing `vm` at the smallest window, settled, with the title card on the stage when `card`.
+/// Episodes on its fixture.
+fn episodes() -> ViewModel {
+    let mut vm = drawers::episodes().0;
+    vm.view = View::Episodes;
+    vm
+}
+
+/// The app showing `vm` at the smallest window, settled, with the title card on the stage when `card`.
 fn showing<'a>(vm: ViewModel, card: bool) -> Harness<'a, BfApp> {
     let mut harness = app_harness(MIN, move |cc| BfApp::showing(cc, vm));
+    // "How long ago" and "This week" count from the fixtures' time, not the PC's clock.
+    bf_app::screens::requests::set_now(&harness.ctx, drawers::NOW);
     if card {
         let vm = &harness.state().state.vm;
         let masks = [0, 1].map(|side| vm.fighter(side).expect("a fighter").mask.clone());
@@ -67,7 +95,7 @@ fn in_scroll_area(rect: Rect, bars: &[Rect]) -> bool {
 }
 
 #[test]
-fn every_screen_fits_the_smallest_window() {
+fn every_control_fits_the_smallest_window() {
     let _gpu = gpu();
     let window = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(MIN.0, MIN.1));
     for (name, vm, primaries, card) in screens() {
@@ -83,61 +111,35 @@ fn every_screen_fits_the_smallest_window() {
             }
         }
         assert!(outside.is_empty(), "{name}: outside the window: {outside:?}");
-        let workspace = harness.state().layout.workspace;
         for primary in primaries {
             let button = harness
                 .query_all_by_label(primary)
                 .find(|n| n.accesskit_node().role() == Role::Button)
                 .unwrap_or_else(|| panic!("{name}: the primary button {primary:?}"));
             assert!(
-                workspace.contains_rect(button.rect()),
-                "{name}: {primary:?} at {:?} is not inside the workspace {workspace:?}",
+                window.contains_rect(button.rect()),
+                "{name}: {primary:?} at {:?} is not inside the window",
                 button.rect()
             );
         }
     }
 }
 
-/// The picture `<screen>_1280x800` of the screen named `screen` in `screens()`. One harness per test, so a bless
+/// The picture `<screen>_1280x800` of the view named `screen` in `screens()`. One harness per test, so a bless
 /// rewrites each picture on its own.
 fn matches(screen: &str) {
     let _gpu = gpu();
     let (name, vm, _, card) = screens()
         .into_iter()
         .find(|s| s.0 == screen)
-        .expect("a screen of the seven");
+        .expect("a view of the list");
     let mut harness = showing(vm, card);
     harness.snapshot(format!("{name}_1280x800"));
 }
 
 #[test]
-fn matchup_matches_at_1280x800() {
-    matches("matchup");
-}
-
-#[test]
-fn balance_matches_at_1280x800() {
-    matches("balance");
-}
-
-#[test]
-fn seeds_matches_at_1280x800() {
-    matches("seeds");
-}
-
-#[test]
-fn music_matches_at_1280x800() {
-    matches("music");
-}
-
-#[test]
-fn render_matches_at_1280x800() {
-    matches("render");
-}
-
-#[test]
-fn library_matches_at_1280x800() {
-    matches("library");
+fn episodes_matches_at_1280x800() {
+    matches("episodes");
 }
 
 #[test]

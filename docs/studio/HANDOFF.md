@@ -10,9 +10,9 @@ nothing else:
 > This kit is a frozen archive: BALLFIGHT is now made with BALLFIGHT Studio (`studio/`), and no new work goes here.
 
 **What the owner has.** BALLFIGHT Studio, a Windows program installed in a plain folder with a desktop and a Start
-menu shortcut (no installer, no admin prompt). It opens on its five steps (Match-up, Balance, Seeds, Music, Render),
-with a live preview with sound, the shortlist of seeds, the render queue, the Library of finished videos and
-Settings. Everything it shows and saves is made by the real engine. It comes with its own ffmpeg and a one-page
+menu shortcut (no installer, no admin prompt). It opens on the desk (since the Dec 14 redesign, below "The desk"; before
+it, five step screens: Match-up, Balance, Seeds, Music, Render), with a live preview with sound, the fight cards of
+the search, the request list, the render queue, To post, Episodes (every fight and video) and Settings. Everything it shows and saves is made by the real engine. It comes with its own ffmpeg and a one-page
 guide (`guide\index.html` in the program folder, written with the app's own pictures). It updates itself: the
 Update button in the toolbar, then "Build version X", then "Restart now", and "Go back" to the version before.
 Removal is a button in Settings; it keeps settings, the queue, logs and every video.
@@ -30,11 +30,12 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
 - **The 10 older fighters were ported "close enough for the eye test"**, as the owner decided on Nov 14: ACCORDION,
   BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN. They fight, look and sound like
   themselves, but are not checked bit for bit against their old episodes. Each starts on its own home theme.
-- **The 18 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 9), each with its own move set and VS
+- **The 19 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 13), each with its own move set and VS
   card: CORNET, CONTRABASS CLARINET, MARIMBA, PICCOLO, SOPRANO SAX, MELLOPHONE, TIMPANI, CONTRABASSOON, FLUGELHORN,
   SNARE DRUM, OCTOBASS, BASS GUITAR, OPHICLEIDE, BARITONE HORN, BASS SAX (these three arrived in version 1.10.0,
   Dec 2), ENGLISH HORN (Dec 3, `docs/superpowers/specs/2026-12-03-english-horn-fighter-design.md`), SUB-CONTRABASS SAX (Dec 9,
-  see "The Sub-contrabass Sax" under the fight rework), SOPRILLO SAX (Dec 9, see "The Soprillo Sax" there). HORN is
+  see "The Sub-contrabass Sax" under the fight rework), SOPRILLO SAX (Dec 9, see "The Soprillo Sax" there), BASS
+  TRUMPET (Dec 13, see "The Bass Trumpet" there). HORN is
   shown as
   FRENCH HORN (its roster key stays HORN).
 - **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
@@ -168,6 +169,42 @@ pairs plus milestone 1's FLUTE vs TROMBONE). Rendered from the kit's own fights,
 **How fast it is** (this PC, `docs/studio/m6-measurements.md`): the seed search runs about 6,000 to 7,000 fights a
 second; a whole 61 s video takes about 82 seconds with "Best quality" (most of it is the video encoder) and less
 with "Faster" (Settings).
+
+## The desk (Dec 14): the app's one screen
+
+The owner's UI round 2 picks (UR1 desk, UR2.1 request inbox, UR2.7 post kit, US1 US2 US3 US4 US6 US11 US12 US15 US21
+US23 UM4 UM5 UM8 UF1 UF24, one Uploaded tick per video): design `docs/studio/2026-12-13-desk-design.md`, plan
+`docs/superpowers/plans/2026-12-13-desk-redesign.md` (PR #85). The five step screens, Matchups and the Library are
+gone; older sections that say "the Match-up/Balance/Seeds/Music/Render screen" now mean that row of the recipe and
+its More panel.
+
+- **Layout** (`screens/desk.rs`): the toolbar (Desk, Episodes, Settings; Update, which opens Settings and is filled in when a version is ready; the drawer
+  buttons Requests R, To post P, Queue Q with their counts), the recipe on the left (`screens/recipe.rs`: Request,
+  Fighters, Show, Balance, Music, Caption, one row open at a time, "Add to queue" Ctrl+Enter at its foot), the stage
+  (`screens/stage.rs`, Theatre on F), the right panel (`screens/cards.rs` fight cards with three frames each, the
+  roster while a corner is chosen, or `screens/more.rs` for the open row), the timeline (`screens/timeline.rs`:
+  Highlights, each fighter's lanes heard alone, Who leads) and the status bar (the app's note, the request health
+  line). Drawers slide over from the right: `requests.rs`, `post.rs`, `queue_drawer.rs`. Episodes is
+  `screens/episodes.rs`. Keys: `screens::desk::keys` (R P Q, N next request, H highlights, S star, F, Esc,
+  Ctrl+Enter); letters never act while a text field has the keyboard.
+- **Work that starts by itself**: the balance starts once both corners are filled, then the search (US3, settles in
+  `state/fight.rs`); card frames for cards on screen (`engine/frames.rs`); the arena previews when Show opens; the
+  request health lane (`engine/health.rs`, `state/health.rs`: auto-balance on half the cores, only while the app is
+  idle, once per pair and app version, kept in `config\health.toml`; Fair is 40 to 60%).
+- **Requests**: `config\requests.json` (format 1, `model/requests.rs`), fetched from the branch `ballfight-requests`
+  through the update copy (`update/git.rs`, same git rules as updates). The `fight-request-sheet-update` skill
+  writes and pushes it after a spreadsheet update; until it has, the drawer says the list is not on GitHub yet. The
+  sample engine shows `fixtures::requests::SAMPLE` (invented handles; never put real commenters' handles in
+  fixtures, tests or pictures).
+- **To post**: one Uploaded tick per video (it leaves the list, shows as uploaded in Episodes, marks its request
+  done); Copy title / Copy description (YouTube), Copy caption (Instagram, TikTok), Show file, and replies to the
+  people who asked. The app never posts anywhere.
+- **Tests**: `tests/ui/desk.rs`, `recipe.rs`, `cards.rs`, `timeline.rs`, `requests.rs`, `post.rs`,
+  `queue_drawer.rs`, `episodes.rs`, `shell.rs` (the views), `flows.rs` (a request to the Uploaded tick on the sample
+  engine), `real.rs` (`the_real_desk`; `a_whole_video_with_the_real_engine` by name, ignored). Snapshots `desk_*`,
+  `requests_*`, `post_*`, `queue_*`, `episodes_*`, `real_desk_1440x900`. `wording::sentence_case_everywhere` knows the
+  desk's proper words (moods, request fights, weekdays, YT/IG/TT). The guide's pictures follow the seven steps on
+  the desk (`1-request` to `7-post`, then `episodes`, `settings`, `update-ready`, `failed-job`).
 
 ## Where the program and its data live
 
@@ -389,10 +426,24 @@ it always was.
   shell is one of the mortar's own, so `mortar` and `shell` events are as in form 1; an `fx_shell` event gives the
   picture each shell's size. Every number is a constant at the top of the file, not the roster's (the roster's are
   form 1's).
-- **The picture** is `bf-content/src/fighters/euphonium/form2.rs` (the shell, its mark and its crater as molten
-  brass, the point-blank dragon breath, and what the three files share), `form2_moves.rs` (the full parade and the
-  great bell) and `form2_switch.rs` (the brass tubing with its three valves, and the high outlined bomb), bold
-  look only, every hook behind `EuphoniumLook::form2` (read from the recording's `rework` and `forms` rules).
+- **The picture** is `bf-content/src/fighters/euphonium/form2.rs` (what the files share), `form2_comic.rs` (the
+  standard attack in the comic-book look Aedan picked on Dec 11, code EV1: a brass cannonball, a dashed target
+  that snaps to a red ring at the lock, a BOOM star over the hit flash, cel-shaded pools that set to a stain, a
+  comic flame for the point-blank blast; floor shapes in `canvas_overlay`, the star in `after_post`),
+  `form2_moves.rs` (the full parade, the great bell and the victory parade) and `form2_switch.rs` (the brass
+  tubing with its three valves, and the high outlined bomb), bold look only, every hook behind
+  `EuphoniumLook::form2` (read from the recording's `rework` and `forms` rules). Aedan's Dec 11 picks on top of
+  EV1: EC2 (the euphonium fills more of its ball in bright brass, `sprite_k` and `ball_lit`; its bell leans toward
+  the next mark through the sprite's roll, `comic_lean`, in 4-degree steps so the sprite cache stays small; the
+  ball kicks back and squashes as a shell leaves, `comic_kick` from `bold_state`), EC7 (the specials in the same
+  comic look: flat tones and ink edges, every floor mark hard-edged in `canvas_overlay` instead of the soft floor
+  light, a BONG star over everything where the great bell lands) and EC8 (after a K.O. win the band falls in
+  behind it for a lap of the ring with ticker tape and notes from the bell: `parade_state` moves the winner in
+  `Phase::Tail`, back to the engine's glide home by `gl`). **Form 3** (Dec 11, Aedan: the point blank "doesn't
+  really fit the kit. Just make it shoot close to itself") is form 2 without point blank (`brain::euphonium::FORM`
+  = 3, `FORM_2` kept frozen so form 2 fights replay the same): an enemy in touch gets the shell, landing beside
+  the Euphonium. Picture and sound draw forms 2 and 3 alike. `pairs --only EUPHONIUM --dmg 0.45 --seeds 6`: 66% of
+  its K.O. fights won (form 2: 60%), 28% with no K.O.
   **The sound** is `EuphoniumSound::form2` in `sound.rs`, behind the same test.
 - **Balance (ground rule 9).** `ballfight pairs --only EUPHONIUM --dmg 0.45`: it wins 60% of its K.O. fights
   against the other 45 (31% of its fights end without a K.O.), with the try-out damage numbers times 0.42 (`TUNE`;
@@ -491,6 +542,36 @@ everything it does is its brain file, in any fight it is in (only its footwork w
 - **The Classic sound lock** pairs each fighter without a theme fight with the next name of the list, so the
   Sub-contrabass Sax's line became SUB-CONTRABASS SAX v SOPRILLO SAX when the Soprillo arrived.
 
+### The Bass Trumpet, the third fighter born reworked (Dec 10 to 13)
+
+The owner's picks, one move at a time from rough sketches to real clips in four themes: CH13 the hammer throw (the
+blade bounces off them and spins back, faster at his ask), VK1 the riders, SL2 one big charge, AV1 splitting the
+anvil, all four in ember (CH13E, VK1E, SL2E, AV1E). A new fighter (the 49th), built on the workbench as a developer
+fighter and then given its roster place; it has one form, everything it does is its brain file.
+
+- **The engine** is `bf-sim/src/brain/btrumpet.rs` with `btrumpet/ride.rs`, `charge.rs` and `anvil.rs` (tests in
+  `btrumpet/tests.rs`): HAMMER THROW (the blade spins round it on a chain, faster on each of the motif's notes; at
+  full spin it is thrown straight at the enemy, bounces off them or a rope, and is reeled back in; a spinning blade
+  that meets them cuts and spins back the other way), VALKYRIE RIDE (four burning riders cross the ring rope to rope,
+  each lane aimed through the enemy and announced as a tell), SHIELD CHARGE (four shields whirl up as it backs away,
+  lock in front, and it charges once, its biggest hit) and SPLITTING THE ANVIL (under 250 HP: an anvil drops in
+  front of it, one blow of the blade splits it, three cracks of fire run at them and burst; only one burst lands).
+  Its roster kinds (`hammer_throw`, `valkyrie_ride`, `shield_charge`, `split_anvil`) carry only names; every number
+  is a constant in the brain files. The picture and the sound work everything out from the moves' own events
+  (`bt_*`, `bk_*`, `bs_*`, `ba_*`, listed at the top of each file).
+- **The picture** is `bf-content/src/fighters/bass_trumpet/`: `lab.rs` draws the chain and the red-hot blade, `ride.rs`
+  the riders, `charge.rs` the shields, `anvil.rs` the anvil and the cracks; the lab's other themes were removed when
+  ember was picked (the frames stayed byte-identical). **The sound** is `sound.rs` on its own voice, `voice.rs`: Bt1 on
+  the brass engine, the trombone's length of tube on four rotary valves with a trumpet's narrower bore and small
+  bell, brighter than the trombone (`brass.rs` tests both), in tune across its register 40 to 70.
+- **Balance.** Untuned it won 98%: its footwork keeps most enemies outside the spinning blade and the blade cuts any
+  that come in, so scaling its hits alone only made fights that never end (x0.5: 72%, half without a K.O.). Its hits
+  keep four fifths of the try-out's numbers (`TUNE`) and it is frail, every hit on it counting 1.75 times (`FRAIL`,
+  through the ball's `guard`). `ballfight pairs --only "BASS TRUMPET" --dmg 0.45 --seeds 12`: 62% with every fight
+  ending in a K.O., at 34 s on average. CONTRABASSOON, HORN, SOPRILLO SAX and TROMBONE beat it every time, HARP and
+  VIOLA nearly always.
+- **The Classic sound lock** gained BASS TRUMPET v PIANO (the list wraps round to its first name).
+
 ### The French Horn, the fourth reworked fighter (Dec 9)
 
 Design and the owner's picks: `2026-12-09-horn-rework-design.md` (RA1 the flamethrower, RS1 the backdraft, RR2 the
@@ -584,6 +665,34 @@ version). `latest_form("PICCOLO")` is 2, so a new fight in the app gets the rewo
   Trumpet 1 win of 1 K.O., French Horn 8 of 19, Violin 0 of 1, Bass Drum 2 of 17, Clarinet 0 of 20 (it stays out of
   reach: the Piccolo deals 35 a fight), Harp no K.O.
 
+### The Alto Sax, the seventh reworked fighter (Dec 11)
+
+Design and the owner's picks: `2026-12-11-alto-sax-rework-design.md` (AL10N AFTERGLOW, the neon box, in its second
+take; AN15P CONSTELLATION for OCTAVE KEY; AU13S SATELLITE for ALTISSIMO; AF19R LAST DANCE for ENCORE). Each move came
+from a big sketch batch, then variations, then four themed renders. `latest_form("ALTO SAX")` is 2, so a new fight
+in the app gets the reworked Alto; a fight with `forms = [1, n]`, or without `rework`, is the Alto it always was
+(the spotlight solo).
+
+- **The engine** is `bf-sim/src/brain/alto.rs` (the afterglow, its footwork and the hooks; tests in
+  `brain/alto/tests.rs`) and `brain/alto/{sp,sat,cols}.rs` (the three specials; their state is inside
+  `f.brain.alto`). It takes the spotlight's step (`schedule.rs` asks `alto::step`, the spotlight grid asks
+  `alto::on`), the three abilities (`abilities/mod.rs`; it has no other) and the footwork (`starter.rs`) only when
+  `alto::on` says so. `TUNE` scales every damage number.
+- **The names.** The three specials show as CONSTELLATION, SATELLITE and LAST DANCE from form 2 on
+  (`bf_core::roster::shown_move`, as the Horn's FLASHOVER); the roster keeps form 1's names.
+- **The picture** is `bf-content/src/fighters/alto_sax/form2.rs` (the tubes, the box, the seal) and
+  `form2_sky.rs`, `form2_sat.rs`, `form2_cols.rs`, bold look only, drawn from the `al_`, `an_`, `au_` and `af_`
+  events. **The sound** is `sound_form2.rs`. In a venue the specials' night is a deep blue dome painted on the floor
+  (`night` in `form2.rs`), so it reads on dark floors; the original arena is unchanged.
+- **Proof that it is the code the owner watched:** 235 try-out runs (every opponent, five sets of stage directions,
+  2 seeds) dumped with every event on the try-out binary (codes `AL10N,AN15P,AU13S,AF19R`) and the merged one (no
+  codes, before `TUNE`): 970,337 event lines, none differ but the three shown names. Four fight files (no stage,
+  `@1:6`, `@2:6`, `@low:6`, ALTO SAX v TRUMPET seed 1) give byte-identical soundtracks and 488 frames that differ
+  only where the new names are written.
+- **Balance (ground rule 9).** `ballfight pairs --only "ALTO SAX" --dmg 0.45 --seeds 6`: it wins 63% of its K.O.
+  fights at `TUNE` 0.56 (12 seeds 62%; untuned 96%), and 71% of its fights end without a K.O. The band is steep
+  (0.6 77%, 0.55 58%). The Clarinet, Soprillo, Trombone, Violin, Bari Sax and Bass Drum beat it nearly every time.
+
 ### The try-out workbench (for the next fighters' pages)
 
 A fighter's ideas are built as real fights before the owner picks. What is shared and stays:
@@ -598,7 +707,7 @@ A fighter's ideas are built as real fights before the owner picks. What is share
   `clips.py` takes `"lab"` in a job.
 - When the picks are in: the picked try-outs become the fighter's own brain file and look files, and its try-out
   code, codes and unpicked looks are deleted (the Tuba's, the Euphonium's, the Flute's, the French Horn's and the
-  Violin's were, Dec 9; the Piccolo's, Dec 10).
+  Violin's were, Dec 9; the Piccolo's, Dec 10; the Alto Sax's, Dec 11).
 
 ## The arenas (Dec 9)
 

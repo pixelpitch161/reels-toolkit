@@ -12,16 +12,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eframe::wgpu;
-use egui::{CentralPanel, Color32, Frame as Fill, Margin, Panel, Rect, Stroke, TextureHandle, TextureOptions, Ui};
+use egui::{TextureHandle, TextureOptions, Ui};
 
 use crate::engine::{self, EngineConfig, STOP_WAIT};
 use crate::model::history::History;
 use crate::model::queue::Queue;
 use crate::model::take::Frame;
-use crate::model::{Notice, Settings, Step, View};
+use crate::model::{Notice, Settings};
 use crate::preview::audio::AudioOut;
 use crate::preview::player::{Now, Player};
-use crate::screens::{balance, library, matchup, matchups, music, render, seeds, settings, shell, stage, timeline};
+use crate::screens::desk::{self, DeskLayout};
 use crate::seam::fake::{self, Pace};
 use crate::seam::{Command, EngineHandle, Waker};
 use crate::state::{Action, AppState, Effect, ViewModel};
@@ -29,14 +29,8 @@ use crate::store::history::{load_history, starter as starter_history};
 use crate::store::queue_file::load_queue;
 use crate::store::settings::{default_settings, load_settings};
 use crate::store::{Paths, Writer};
-use crate::theme::{self, BOUT_H, GROUND, LINE_SOFT, PANEL, RAISED, STAGE, STAGE_W, STATUS_H, TIMELINE_H, TOOLBAR_H};
+use crate::theme::{self, GROUND};
 
-/// The notice strip's height.
-const NOTICE_H: f32 = 34.0;
-/// The side padding of the toolbar, the status bar and the notice strip.
-const PAD_X: i8 = 10;
-/// The side padding of the bout bar.
-const BOUT_PAD_X: i8 = 16;
 /// What the notice says when the PC gives the app no folder for its files.
 pub const NO_FOLDER: &str =
     "This PC gave the app no folder for its settings, so changes are kept only until it closes.";
@@ -56,33 +50,14 @@ pub struct Boot {
     pub queue: Queue,
     /// Every fight made (the matchup history).
     pub history: History,
+    /// The request list an earlier start saved, and when (`store::requests::load_requests`).
+    pub requests: Option<(String, u64)>,
+    /// Each requested pair's last health check, as an earlier start saved it (`store::health::load_health`).
+    pub health: crate::model::health::HealthBook,
     /// What loading the settings, the queue and the history had to say.
     pub notices: Vec<Notice>,
     /// The PC's cores.
     pub cores: usize,
-}
-
-/// Where the shell's regions were drawn in the last frame, in points.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ShellLayout {
-    pub toolbar: Rect,
-    pub bout: Rect,
-    pub workspace: Rect,
-    pub stage: Rect,
-    pub timeline: Rect,
-    pub status: Rect,
-}
-
-impl ShellLayout {
-    /// Before the first frame: nowhere.
-    const NONE: ShellLayout = ShellLayout {
-        toolbar: Rect::NOTHING,
-        bout: Rect::NOTHING,
-        workspace: Rect::NOTHING,
-        stage: Rect::NOTHING,
-        timeline: Rect::NOTHING,
-        status: Rect::NOTHING,
-    };
 }
 
 /// The app's links to the world outside the interface.
@@ -108,7 +83,7 @@ struct Live {
 pub struct BfApp {
     pub state: AppState,
     /// Where the regions were drawn in the last frame.
-    pub layout: ShellLayout,
+    pub layout: DeskLayout,
     /// Every action the screens pushed, in order, since the app was built. In a long session it never grows past
     /// `LOG_CAP`: at that size the oldest are dropped, keeping the newest `LOG_KEEP`.
     pub log: Vec<Action>,
@@ -198,21 +173,32 @@ pub fn start_with(
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     engine::files::set_parent_window(cc);
     let mut notices = Vec::new();
-    let (settings, queue, history, writer) = match paths.clone() {
+    let (settings, queue, history, requests, health, writer) = match paths.clone() {
         Some(paths) => {
             let (settings, settings_notice) = load_settings(&paths.settings(), cores);
             let (queue, queue_notice) = load_queue(&paths.queue());
             let (history, history_notice) = load_history(&paths.history());
+            let requests = crate::store::requests::load_requests(&paths.requests());
+            let (health, health_notice) = crate::store::health::load_health(&paths.health());
             notices.extend(settings_notice);
             notices.extend(queue_notice);
             notices.extend(history_notice);
-            (settings, queue, history, Some(Writer::start(paths)))
+            notices.extend(health_notice);
+            (settings, queue, history, requests, health, Some(Writer::start(paths)))
         }
         None => {
             notices.push(Notice {
                 text: NO_FOLDER.to_string(),
             });
-            (default_settings(cores), Queue::new(), starter_history(), None)
+            let health = Default::default();
+            (
+                default_settings(cores),
+                Queue::new(),
+                starter_history(),
+                None,
+                health,
+                None,
+            )
         }
     };
     let engine = match kind {
@@ -227,6 +213,8 @@ pub fn start_with(
         settings,
         queue,
         history,
+        requests,
+        health,
         notices,
         cores,
     };
@@ -325,6 +313,10 @@ impl BfApp {
         let workers = boot.settings.workers;
         let (mut state, pending) = AppState::new(boot.settings, boot.queue, boot.notices, boot.cores);
         state.vm.history = boot.history;
+        if let Some((text, saved)) = boot.requests {
+            state.show_saved_requests(text, saved);
+        }
+        state.set_health_book(boot.health);
         let started = Instant::now();
         let now: Now = Box::new(move || started.elapsed());
         let player = Player::new(workers, boot.audio, now, waker(&cc.egui_ctx));
@@ -337,7 +329,7 @@ impl BfApp {
         BfApp::with(cc, state, Link::Live(Box::new(live)), pending)
     }
 
-    /// The shell showing `vm` as given, for screen tests. Actions are dispatched, so the state changes as it
+    /// The app showing `vm` as given, for screen tests. Actions are dispatched, so the state changes as it
     /// would, but their effects are not carried out: commands are kept for `sent`, player and store effects are
     /// dropped, and the view model's transport stays what it was given. The preview has a picture only once
     /// `show_frame` gives it one.
@@ -366,7 +358,7 @@ impl BfApp {
     fn with(cc: &eframe::CreationContext<'_>, state: AppState, link: Link, pending: Vec<Effect>) -> BfApp {
         BfApp {
             state,
-            layout: ShellLayout::NONE,
+            layout: DeskLayout::NONE,
             log: Vec::new(),
             slowest_update_ms: 0.0,
             status_note: None,
@@ -495,111 +487,19 @@ fn carry_out(link: &mut Link, effects: Vec<Effect>) {
                     writer.history(&history);
                 }
             }
+            (Link::Live(live), Effect::SaveRequests(json)) => {
+                if let Some(writer) = &live.writer {
+                    writer.requests(&json);
+                }
+            }
+            (Link::Live(live), Effect::SaveHealth(book)) => {
+                if let Some(writer) = &live.writer {
+                    writer.health(&book);
+                }
+            }
             (Link::Showing { sent }, Effect::Send(command)) => sent.push(command),
             (Link::Showing { .. } | Link::Blank, _) => {}
         }
-    }
-}
-
-/// The screen for `vm.view`.
-fn workspace(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
-    match vm.view {
-        View::Step(Step::Matchup) => matchup::show(ui, vm, out),
-        View::Step(Step::Balance) => balance::show(ui, vm, out),
-        View::Step(Step::Seeds) => seeds::show(ui, vm, out),
-        View::Step(Step::Music) => music::show(ui, vm, out),
-        View::Step(Step::Render) => render::show(ui, vm, out),
-        View::Library => library::show(ui, vm, out),
-        View::Matchups => matchups::show(ui, vm, out),
-        View::Settings => settings::show(ui, vm, out),
-    }
-}
-
-/// A panel's fill with `pad_x` at each side.
-fn fill(colour: Color32, pad_x: i8) -> Fill {
-    Fill::new().fill(colour).inner_margin(Margin::symmetric(pad_x, 0))
-}
-
-/// The regions of section 4, each screen pushing what the owner does into `out`: the toolbar 40 and the bout bar 48
-/// at the top, the status bar 24 and the timeline 112 at the bottom, the stage column 410 on the right, the notice
-/// strip (34, only while there is a notice) above the workspace, and the workspace in what is left. Panels touch
-/// with 1 px `LINE_SOFT` dividers, drawn inside the panel they belong to. `note` is the status bar's right-hand
-/// note, if any (`BfApp::status_note`).
-fn panels(
-    ui: &mut Ui,
-    vm: &ViewModel,
-    note: Option<&str>,
-    picture: Option<&TextureHandle>,
-    out: &mut Vec<Action>,
-) -> ShellLayout {
-    let top = |id: &'static str, size: f32| {
-        Panel::top(id)
-            .exact_size(size)
-            .resizable(false)
-            .show_separator_line(false)
-    };
-    let bottom = |id: &'static str, size: f32| {
-        Panel::bottom(id)
-            .exact_size(size)
-            .resizable(false)
-            .show_separator_line(false)
-    };
-    let toolbar = top("toolbar", TOOLBAR_H)
-        .frame(fill(PANEL, PAD_X))
-        .show(ui, |ui| shell::toolbar(ui, vm, out))
-        .response
-        .rect;
-    let bout = top("bout", BOUT_H)
-        .frame(fill(PANEL, BOUT_PAD_X))
-        .show(ui, |ui| shell::bout_bar(ui, vm))
-        .response
-        .rect;
-    let status = bottom("status", STATUS_H)
-        .frame(fill(GROUND, PAD_X))
-        .show(ui, |ui| shell::status_bar(ui, vm, note))
-        .response
-        .rect;
-    let timeline = bottom("timeline", TIMELINE_H)
-        .frame(fill(PANEL, 0))
-        .show(ui, |ui| timeline::show(ui, vm, out))
-        .response
-        .rect;
-    let stage = Panel::right("stage")
-        .exact_size(STAGE_W)
-        .resizable(false)
-        .show_separator_line(false)
-        .frame(fill(STAGE, 0))
-        .show(ui, |ui| stage::show(ui, vm, picture))
-        .response
-        .rect;
-    let notice = (!vm.notices.is_empty()).then(|| {
-        top("notice", NOTICE_H)
-            .frame(fill(RAISED, PAD_X))
-            .show(ui, |ui| shell::notice(ui, vm, out))
-            .response
-            .rect
-    });
-    let workspace = CentralPanel::default()
-        .frame(fill(PANEL, 0))
-        .show(ui, |ui| workspace(ui, vm, out))
-        .response
-        .rect;
-
-    let painter = ui.painter();
-    let line = Stroke::new(1.0, LINE_SOFT);
-    for below in [Some(toolbar), Some(bout), notice].into_iter().flatten() {
-        painter.hline(below.x_range(), below.bottom() - 0.5, line);
-    }
-    painter.hline(timeline.x_range(), timeline.top() + 0.5, line);
-    painter.vline(stage.left() + 0.5, stage.y_range(), line);
-
-    ShellLayout {
-        toolbar,
-        bout,
-        workspace,
-        stage,
-        timeline,
-        status,
     }
 }
 
@@ -624,6 +524,8 @@ impl eframe::App for BfApp {
                 carry_out(&mut self.link, effects);
             }
         }
+        // What the frame's poll of the upkeep gave (a request list to save), carried out once the link is free.
+        let mut later = Vec::new();
         if let Link::Live(live) = &mut self.link {
             let picture = live.player.tick();
             let view = live.player.view();
@@ -633,6 +535,7 @@ impl eframe::App for BfApp {
             }
             self.state.player_view(view, live.player.failed_frame());
             self.state.poll_upkeep();
+            later = self.state.take_later();
             if let Some(writer) = &live.writer {
                 for text in writer.problems() {
                     self.state.vm.notices.push(Notice { text });
@@ -645,6 +548,7 @@ impl eframe::App for BfApp {
                 self.show_frame(frame);
             }
         }
+        carry_out(&mut self.link, later);
         self.note(began);
     }
 
@@ -654,12 +558,17 @@ impl eframe::App for BfApp {
             return;
         }
         let mut out = Vec::new();
-        shell::keys(ui.ctx(), &mut out);
+        desk::keys(ui.ctx(), &self.state.vm, &mut out);
         let picture = self.picture();
         let note = self.status_note.as_deref();
-        self.layout = panels(ui, &self.state.vm, note, picture.as_ref(), &mut out);
-        if !out.is_empty() {
-            // The frame was drawn from the state before these actions: draw the next one from after.
+        self.layout = desk::show(ui, &self.state.vm, note, picture.as_ref(), &mut out);
+        // The frame was drawn from the state before these actions: draw the next one from after. Asks for pictures
+        // change nothing on screen until their answers come (which wake the app themselves), and are pushed every
+        // frame until then, so they alone ask for no frame.
+        if out
+            .iter()
+            .any(|a| !matches!(a, Action::PreviewsWanted | Action::CardsShown(_)))
+        {
             ui.ctx().request_repaint();
         }
         for action in out {

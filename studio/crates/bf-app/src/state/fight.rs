@@ -1,24 +1,32 @@
 //! The draft and what feeds the fight: the fighters, the tempo, the handicap and the music settings, the balance
-//! run, the captions, and the one place where a new generation begins (`AppState::settle`).
+//! run, the captions, and the one place where a new generation begins (`AppState::settle`), which also starts the
+//! fight's background work as soon as both corners are filled (`AppState::kick`, US3).
 
 use super::{AppState, BalanceView, Effect, FightKey, MusicKey, TakeView, TuningAsk, idle_shortlist};
 use crate::model::Platform;
 use crate::model::balance::BalanceStats;
 use crate::model::draft::{Draft, FighterTuning};
+use crate::model::roster::Roster;
 use crate::model::shortlist::SearchState;
 use crate::model::take::PlayerCmd;
-use crate::model::{Step, View};
 use crate::seam::Command;
+use crate::widgets::ribbon::RibbonScale;
 
 /// The lowest and highest damage multiplier.
 const HANDICAP: (f64, f64) = (0.05, 12.0);
 
 impl AppState {
     /// The one place every action and event goes through, at its end (and wherever an action must ask the engine
-    /// something about the fight it has just made). When what feeds the fight differs from what fed the current
-    /// generation, a new generation begins. When only the music settings changed and a seed is chosen, a new take
-    /// of that seed is asked for. Calling it again with nothing changed does nothing.
+    /// something about the fight it has just made): `refeed`, then `kick`. Calling it again with nothing changed
+    /// does nothing.
     pub(crate) fn settle(&mut self, fx: &mut Vec<Effect>) {
+        self.refeed(fx);
+        self.kick(fx);
+    }
+
+    /// When what feeds the fight differs from what fed the current generation, a new generation begins. When only
+    /// the music settings changed and a seed is chosen, a new take of that seed is asked for.
+    pub(crate) fn refeed(&mut self, fx: &mut Vec<Effect>) {
         let Some(key) = self.fight_key() else {
             return;
         };
@@ -57,9 +65,20 @@ impl AppState {
     /// notes are its weapon, the theme (it gives the key and the chord loops), the chord loop and the music seed
     /// (ruling M2-R14). `None` until the roster arrives.
     pub(crate) fn fight_key(&self) -> Option<FightKey> {
-        self.vm.roster.as_ref()?;
-        let d = &self.vm.draft;
-        let notes_are_a_weapon = (0..2).any(|side| self.vm.fighter(side).is_some_and(|f| f.music_feeds_fight));
+        self.key_of(&self.vm.draft)
+    }
+
+    /// What feeds the fight of the draft `d` (see `fight_key`); the health lane compares a request's draft with the
+    /// one its pair was checked with.
+    pub(crate) fn key_of(&self, d: &Draft) -> Option<FightKey> {
+        let roster = self.vm.roster.as_ref()?;
+        let notes_are_a_weapon = d.fighters.iter().any(|name| {
+            roster
+                .fighters
+                .iter()
+                .find(|f| &f.name == name)
+                .is_some_and(|f| f.music_feeds_fight)
+        });
         Some(FightKey {
             fighters: d.fighters.clone(),
             bars: d.bars,
@@ -95,6 +114,7 @@ impl AppState {
         self.vm.balance = BalanceView::default();
         self.measuring = false;
         self.balance_stopped = false;
+        self.balance_failed = false;
         self.vm.take = TakeView::default();
         self.vm.failed_fits.clear();
         self.wanted = None;
@@ -105,13 +125,39 @@ impl AppState {
             self.vm.pair_music = None;
             self.vm.fight_problem = None;
             self.described = self.generation;
+            self.fighters_known = false;
+            self.held = false;
+            self.vm.ribbon = RibbonScale::DEFAULT;
+            self.ribbon_fixed = false;
+            self.forget_stars();
         }
+        self.forget_pictures(fx);
         fx.push(self.card_or_clear());
         if fighters_changed {
             fx.push(self.describe_fight());
         }
-        if self.vm.view == View::Step(Step::Seeds) {
-            // §4: the search restarts. On any other view it restarts when Seeds is next shown.
+    }
+
+    /// Starts the fight's background work as soon as it may (US3): once both fighters are described with no
+    /// problem and no handicap is held, a fight with no numbers is balanced when its handicap is even and measured
+    /// otherwise; once it has numbers, or the owner stopped its balance, the search starts. A balance or measurement
+    /// that failed starts nothing more in its generation. On any view; the arena, the mood, the intro switches, the
+    /// captions and the request never get here with anything new to start, as they feed no fight.
+    pub(crate) fn kick(&mut self, fx: &mut Vec<Effect>) {
+        if !self.can_ask() || !self.fighters_known || self.held || self.balance_failed {
+            return;
+        }
+        let b = &self.vm.balance;
+        if b.stats.is_none() && b.running.is_none() && !self.measuring && !self.balance_stopped {
+            if self.vm.draft.handicap == [1.0, 1.0] {
+                self.auto_balance(fx);
+            } else {
+                self.measure(fx);
+            }
+            return;
+        }
+        let ready = b.stats.is_some() || (self.balance_stopped && b.running.is_none() && !self.measuring);
+        if ready && self.vm.shortlist.state == SearchState::Idle {
             self.start_search(fx);
         }
     }
@@ -164,20 +210,20 @@ impl AppState {
     /// The card is drawn again when either changes.
     pub(crate) fn card_facts(&self) -> (bool, crate::seam::IntroPlan) {
         (
-            self.vm.settings.rematch_text && self.vm.history.has_uploaded(&self.vm.draft.fighters),
-            self.intro_plan(&self.vm.draft.fighters, None),
+            self.vm.show_choices().rematch_text && self.vm.history.has_uploaded(&self.vm.draft.fighters),
+            self.intro_plan(self.vm.show_choices().intro, &self.vm.draft.fighters, None),
         )
     }
 
-    /// What the opening of a fight of `fighters` shows now: Settings' "Intro card" switches, and each fighter's
+    /// What the opening of a fight of `fighters` shows now: the video's "Intro card" switches `card`, and each fighter's
     /// wins and losses over the uploaded fights when "Records" is on. `this` (seed, details) is the fight being
     /// made, which is not counted on its own card.
     pub(crate) fn intro_plan(
         &self,
+        card: crate::model::IntroCard,
         fighters: &[String; 2],
         this: Option<(u64, &crate::model::history::FightDetails)>,
     ) -> crate::seam::IntroPlan {
-        let card = self.vm.settings.intro;
         let this = this.map(|(seed, details)| (fighters, seed, Some(details)));
         crate::seam::IntroPlan {
             together: card.together,
@@ -229,82 +275,36 @@ impl AppState {
         }
         let d = &mut self.vm.draft;
         d.fighters[side] = name.to_string();
+        // The request row the draft was started from (hidden) goes once the two are not its pair any more, so this
+        // video never answers it; what the request fields show stays, to keep or clear by hand.
+        if d.request.fight.as_deref().is_some_and(|fight| {
+            !self
+                .vm
+                .roster
+                .as_ref()
+                .is_some_and(|r| names_pair(fight, &d.fighters, r))
+        }) {
+            d.request.fight = None;
+        }
         d.handicap = [1.0, 1.0];
         d.base = None;
         d.captions_edited = false;
         self.vm.draft.bass = self.first_bass();
         self.start_pair();
+        // a new video: Settings' show choices, and a rematch's look (US21)
+        let mut d = self.vm.draft.clone();
+        self.rematch_look(&mut d);
+        self.vm.draft = d;
     }
 
-    /// The draft's two fighters begin a new match-up from their starter (`Roster::start_of`, the engine's own
-    /// rule): the kit pair's handicap (ruling M3-R6), the fighter whose part is the bass on bass, and, while the
-    /// draft is in the starter's theme, the starter's chord loop. When the draft's theme cannot be played by the
-    /// two (ruling M3-R2), the draft moves to the starter's theme, and a notice says so. A pair the roster knows no
-    /// start for keeps the even handicap and the first fighter that can play bass, and moves to the first theme it
-    /// can play if it must.
+    /// The draft's two fighters begin a new match-up from their starter: `pair_start`'s rules, with its notice. What
+    /// was said about the other pair's music is not this pair's.
     pub(super) fn start_pair(&mut self) {
         let Some(roster) = self.vm.roster.as_ref() else {
             return;
         };
-        let fighters = self.vm.draft.fighters.clone();
-        let start = roster.start_of(&fighters);
-        // What was said about the other pair's music is not this pair's.
         self.vm.pair_music = None;
-        let offered: Vec<String> = roster.themes_for(&fighters).iter().map(|t| t.name.clone()).collect();
-        let old = self.vm.draft.theme.clone();
-        let mut notice = None;
-        if !offered.contains(&old) {
-            let new = start
-                .as_ref()
-                .map(|s| s.theme.clone())
-                .filter(|t| offered.contains(t))
-                .or_else(|| offered.first().cloned());
-            if let Some(new) = new {
-                let display = |name: &str| {
-                    roster
-                        .themes
-                        .iter()
-                        .find(|t| t.name == name)
-                        .map_or_else(|| name.to_string(), |t| t.display.clone())
-                };
-                let refused: Vec<String> = roster
-                    .themes
-                    .iter()
-                    .find(|t| t.name == old)
-                    .map(|t| {
-                        fighters
-                            .iter()
-                            .filter(|f| t.refuses.contains(f))
-                            .map(|f| crate::wording::display_name(f))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                let who = if refused.is_empty() {
-                    crate::wording::versus(&fighters)
-                } else {
-                    refused.join(" and ")
-                };
-                notice = Some(format!(
-                    "{who} cannot play in {}, so the theme is now {}.",
-                    display(&old),
-                    display(&new)
-                ));
-                self.set_theme(&new);
-            }
-        }
-        if let Some(start) = start {
-            let d = &mut self.vm.draft;
-            d.handicap = start.handicap;
-            if let Some(side) = start.roles.iter().position(|r| r == crate::model::roster::BASS_ROLE) {
-                d.bass = Some(side);
-            } else {
-                d.bass = None;
-            }
-            if d.theme == start.theme {
-                d.chord_loop = start.chord_loop;
-            }
-        }
-        if let Some(text) = notice {
+        if let Some(text) = pair_start(roster, &mut self.vm.draft) {
             self.vm.notices.push(crate::model::Notice { text });
         }
     }
@@ -372,13 +372,15 @@ impl AppState {
     }
 
     /// One fighter's damage multiplier, kept in 0.05 to 12.0 and rounded to two decimals; measured on release.
+    /// While the slider or field is held nothing starts (`kick`), so a drag does not measure every step.
     pub(super) fn set_handicap(&mut self, side: usize, value: f64, released: bool, fx: &mut Vec<Effect>) {
         if side > 1 || !value.is_finite() {
             return;
         }
         self.vm.draft.handicap[side] = (value.clamp(HANDICAP.0, HANDICAP.1) * 100.0).round() / 100.0;
+        self.held = !released;
         if released {
-            self.settle(fx);
+            self.refeed(fx);
             self.measure(fx);
         }
     }
@@ -394,28 +396,17 @@ impl AppState {
             return;
         };
         self.vm.draft.handicap = series;
-        self.settle(fx);
+        self.held = false;
+        self.refeed(fx);
         self.measure(fx);
     }
 
+    /// An even fight, measured (a handicap set by hand is measured, never balanced away).
     pub(super) fn reset_handicap(&mut self, fx: &mut Vec<Effect>) {
         self.vm.draft.handicap = [1.0, 1.0];
-        self.settle(fx);
+        self.held = false;
+        self.refeed(fx);
         self.measure(fx);
-    }
-
-    /// The Balance step opens: with no numbers and nothing running, balance an even fight, measure any other; but
-    /// not when the owner stopped a balance run in this generation.
-    pub(super) fn open_balance(&mut self, fx: &mut Vec<Effect>) {
-        let b = &self.vm.balance;
-        if b.stats.is_some() || b.running.is_some() || self.measuring || self.balance_stopped {
-            return;
-        }
-        if self.vm.draft.handicap == [1.0, 1.0] {
-            self.auto_balance(fx);
-        } else {
-            self.measure(fx);
-        }
     }
 
     fn measure(&mut self, fx: &mut Vec<Effect>) {
@@ -440,8 +431,8 @@ impl AppState {
         }));
     }
 
-    /// Stops a balance run; its progress and result, if still on their way, are then ignored. Opening Balance again
-    /// in this generation does not start another by itself (ruling M2-R16).
+    /// Stops a balance run; its progress and result, if still on their way, are then ignored. No other starts by
+    /// itself in this generation (ruling M2-R16); the search starts with the handicap the draft has (`kick`).
     pub(super) fn stop_balance(&mut self, fx: &mut Vec<Effect>) {
         if self.vm.balance.running.take().is_some() {
             self.balance_stopped = true;
@@ -453,6 +444,13 @@ impl AppState {
     pub(super) fn numbers(&mut self, stats: BalanceStats) {
         self.measuring = false;
         self.vm.balance.stats = Some(stats);
+    }
+
+    /// Numbers for the current fight that came from elsewhere (a request's health check, UF24): kept as a
+    /// balance's are, then the work they allow starts (`kick`: the search, once the fighters are described).
+    pub(super) fn adopt_numbers(&mut self, stats: BalanceStats, fx: &mut Vec<Effect>) {
+        self.numbers(stats);
+        self.kick(fx);
     }
 
     pub(super) fn set_chord_loop(&mut self, i: usize) {
@@ -594,4 +592,97 @@ fn with_first_line(text: &str, line: &str) -> String {
         Some(i) => format!("{line}{}", &text[i..]),
         None => line.to_string(),
     }
+}
+
+/// The fighter (0 or 1) that plays bass in a new match-up of `d`'s two: the first whose card says it can.
+pub(crate) fn first_bass_of(roster: &Roster, d: &Draft) -> Option<usize> {
+    (0..2).find(|&side| {
+        roster
+            .fighters
+            .iter()
+            .find(|f| f.name == d.fighters[side])
+            .and_then(|f| f.card.as_ref())
+            .is_some_and(|card| card.can_play_bass)
+    })
+}
+
+/// `d`'s two fighters begin a new match-up from their starter (`Roster::start_of`, the engine's own rule): the kit
+/// pair's handicap (ruling M3-R6), the fighter whose part is the bass on bass, and, while the draft is in the
+/// starter's theme, the starter's chord loop. When the draft's theme cannot be played by the two (ruling M3-R2), the
+/// draft moves to the starter's theme, and the notice that says so is given back. A pair the roster knows no start
+/// for keeps the even handicap and the first fighter that can play bass, and moves to the first theme it can play
+/// if it must.
+pub(crate) fn pair_start(roster: &Roster, d: &mut Draft) -> Option<String> {
+    let fighters = d.fighters.clone();
+    let start = roster.start_of(&fighters);
+    let offered: Vec<String> = roster.themes_for(&fighters).iter().map(|t| t.name.clone()).collect();
+    let old = d.theme.clone();
+    let mut notice = None;
+    if !offered.contains(&old) {
+        let new = start
+            .as_ref()
+            .map(|s| s.theme.clone())
+            .filter(|t| offered.contains(t))
+            .or_else(|| offered.first().cloned());
+        if let Some(theme) = new.and_then(|new| roster.themes.iter().find(|t| t.name == new)) {
+            let display = |name: &str| {
+                roster
+                    .themes
+                    .iter()
+                    .find(|t| t.name == name)
+                    .map_or_else(|| name.to_string(), |t| t.display.clone())
+            };
+            let refused: Vec<String> = roster
+                .themes
+                .iter()
+                .find(|t| t.name == old)
+                .map(|t| {
+                    fighters
+                        .iter()
+                        .filter(|f| t.refuses.contains(f))
+                        .map(|f| crate::wording::display_name(f))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let who = if refused.is_empty() {
+                crate::wording::versus(&fighters)
+            } else {
+                refused.join(" and ")
+            };
+            notice = Some(format!(
+                "{who} cannot play in {}, so the theme is now {}.",
+                display(&old),
+                theme.display
+            ));
+            // As `set_theme` with no fight file's music: the theme's tempo range, and its first loop.
+            d.theme = theme.name.clone();
+            d.bars = d.bars.max(theme.bars.0).min(theme.bars.1);
+            d.chord_loop = 0;
+        }
+    }
+    if let Some(start) = start {
+        d.handicap = start.handicap;
+        if let Some(side) = start.roles.iter().position(|r| r == crate::model::roster::BASS_ROLE) {
+            d.bass = Some(side);
+        } else {
+            d.bass = None;
+        }
+        if d.theme == start.theme {
+            d.chord_loop = start.chord_loop;
+        }
+    }
+    notice
+}
+
+/// Whether the request row's fight `fight` names the two `fighters`, in either order (`requests::roster_name`).
+fn names_pair(fight: &str, fighters: &[String; 2], roster: &Roster) -> bool {
+    use crate::model::requests::{roster_name, split_fight};
+    let Some((a, b)) = split_fight(fight) else {
+        return false;
+    };
+    let (Some(a), Some(b)) = (roster_name(&a, roster), roster_name(&b, roster)) else {
+        return false;
+    };
+    let [left, right] = fighters;
+    (&a == left && &b == right) || (&a == right && &b == left)
 }

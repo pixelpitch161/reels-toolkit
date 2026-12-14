@@ -1,0 +1,287 @@
+//! Request health (UF24): whether a requested pair can make a good video, from a balance run of it in the
+//! background, kept per pair and per app version.
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::balance::BalanceStats;
+use crate::model::requests::{Pair, RequestRow};
+
+/// How a request's pair would do as a video, in the words the desk shows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Health {
+    /// Not checked under this app version yet.
+    Unchecked,
+    /// Its check runs now.
+    Checking,
+    /// At the best handicap each side wins 40 to 60% of the test fights; `left_share` is the left fighter's.
+    Fair { left_share: f64 },
+    /// At the best handicap fighter `side` still wins more than 60% of them, `share` of them.
+    Uneven { side: usize, share: f64 },
+    /// No test fight fits the story, or the check could not finish: why, in words.
+    CantMake { reason: String },
+    /// A name the app has no fighter for.
+    NotInApp { name: String },
+}
+
+/// Fair, Uneven or Can't make, from a check's figures: Can't make when no test fight fits (the reason in words),
+/// Fair when the left fighter wins 40 to 60% (`BalanceStats::in_range`), else Uneven for the side that wins more.
+pub fn judge(stats: &BalanceStats) -> Health {
+    if !stats.fit_rate.is_finite() || stats.fit_rate <= 0.0 {
+        Health::CantMake { reason: reason(stats) }
+    } else if stats.in_range() {
+        Health::Fair {
+            left_share: stats.win_share,
+        }
+    } else if stats.win_share > 0.60 {
+        Health::Uneven {
+            side: 0,
+            share: stats.win_share,
+        }
+    } else {
+        Health::Uneven {
+            side: 1,
+            share: 1.0 - stats.win_share,
+        }
+    }
+}
+
+/// Why no test fight fits, the first that applies: too many fights with no K.O. (a quarter or more), too few lead
+/// changes for the story (fewer than 2 on average), else the K.O.s fall outside the story's window.
+pub fn reason(stats: &BalanceStats) -> String {
+    if stats.no_ko_share >= 0.25 {
+        format!("{}% of test fights end with no K.O.", percent(stats.no_ko_share))
+    } else if stats.lead_changes_mean < 2.0 {
+        format!(
+            "Test fights average {:.1} lead changes; the story needs 2.",
+            stats.lead_changes_mean
+        )
+    } else {
+        "No test fight ends between 49 and 53 s.".to_string()
+    }
+}
+
+/// A share (0 to 1) as a whole percent.
+fn percent(share: f64) -> i64 {
+    (share * 100.0).round() as i64
+}
+
+/// The health as one line: "Fair · Flute 47% / Tuba 53%", "Uneven · Tuba wins 63%", "Can't make · {reason}",
+/// "Not in the app · Vibraphone", "Checking", "Not checked yet". `names` are the two fighters' shown names.
+pub fn line(h: &Health, names: [&str; 2]) -> String {
+    match h {
+        Health::Unchecked => "Not checked yet".to_string(),
+        Health::Checking => "Checking".to_string(),
+        Health::Fair { left_share } => {
+            let left = percent(*left_share);
+            format!("Fair · {} {left}% / {} {}%", names[0], names[1], 100 - left)
+        }
+        Health::Uneven { side, share } => format!("Uneven · {} wins {}%", names[(*side).min(1)], percent(*share)),
+        Health::CantMake { reason } => format!("Can't make · {reason}"),
+        Health::NotInApp { name } => format!("Not in the app · {name}"),
+    }
+}
+
+/// One pair's last check.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HealthRow {
+    /// The two fighters' roster names, in the request's order.
+    pub pair: [String; 2],
+    /// The app version that checked it.
+    pub version: String,
+    /// The handicap the check found.
+    pub handicap: [f64; 2],
+    /// The figures of the check's 3,000 test fights at that handicap.
+    pub stats: BalanceStats,
+    /// Why the check could not finish, when it could not: the pair is then Can't make with these words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+    /// When it was checked, in seconds since 1970 UTC.
+    pub checked: u64,
+    /// What fed the checked fight apart from the pair and the handicap, in words ("34 bars"): a request whose draft
+    /// is fed the same way takes the check's figures as its balance.
+    #[serde(default)]
+    pub fed: String,
+}
+
+/// Every pair's last check: one row per pair, the newest.
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+pub struct HealthBook {
+    #[serde(default)]
+    pub rows: Vec<HealthRow>,
+}
+
+impl HealthBook {
+    /// The pair's row when `version` checked it (the pair in its order).
+    pub fn get(&self, pair: &[String; 2], version: &str) -> Option<&HealthRow> {
+        self.rows.iter().find(|r| &r.pair == pair && r.version == version)
+    }
+
+    /// Keeps `row` as its pair's row, in place of the one before.
+    pub fn put(&mut self, row: HealthRow) {
+        match self.rows.iter_mut().find(|r| r.pair == row.pair) {
+            Some(old) => *old = row,
+            None => self.rows.push(row),
+        }
+    }
+}
+
+/// A request's health: Not in the app for a name the roster lacks, Checking while its pair's check runs, the
+/// judgement of its pair's row for `version` (Can't make with the words of a check that could not finish), else
+/// Not checked yet.
+pub fn health_of(row: &RequestRow, book: &HealthBook, running: Option<&[String; 2]>, version: &str) -> Health {
+    let pair = match &row.pair {
+        Pair::Fighters(pair) => pair,
+        Pair::Missing(name) => return Health::NotInApp { name: name.clone() },
+    };
+    if running == Some(pair) {
+        return Health::Checking;
+    }
+    match book.get(pair, version) {
+        Some(HealthRow {
+            failed: Some(words), ..
+        }) => Health::CantMake { reason: words.clone() },
+        Some(r) => judge(&r.stats),
+        None => Health::Unchecked,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::seam::sample;
+
+    fn stats(win_share: f64, fit_rate: f64) -> BalanceStats {
+        BalanceStats {
+            win_share,
+            fit_rate,
+            ..sample::stats()
+        }
+    }
+
+    #[test]
+    fn judge_splits_fair_uneven_and_cant_make() {
+        assert_eq!(judge(&stats(0.47, 0.06)), Health::Fair { left_share: 0.47 });
+        assert_eq!(judge(&stats(0.40, 0.06)), Health::Fair { left_share: 0.40 });
+        assert_eq!(judge(&stats(0.60, 0.06)), Health::Fair { left_share: 0.60 });
+        assert_eq!(judge(&stats(0.63, 0.06)), Health::Uneven { side: 0, share: 0.63 });
+        match judge(&stats(0.26, 0.06)) {
+            Health::Uneven { side, share } => {
+                assert_eq!(side, 1);
+                assert!((share - 0.74).abs() < 1e-9, "{share}");
+            }
+            other => panic!("{other:?}"),
+        }
+        let none_fit = stats(0.47, 0.0);
+        assert_eq!(
+            judge(&none_fit),
+            Health::CantMake {
+                reason: reason(&none_fit)
+            }
+        );
+    }
+
+    #[test]
+    fn reasons_read_plainly() {
+        let mut s = stats(0.5, 0.0);
+        s.no_ko_share = 0.41;
+        s.lead_changes_mean = 1.2;
+        assert_eq!(reason(&s), "41% of test fights end with no K.O.");
+        s.no_ko_share = 0.10;
+        assert_eq!(reason(&s), "Test fights average 1.2 lead changes; the story needs 2.");
+        s.lead_changes_mean = 3.4;
+        assert_eq!(reason(&s), "No test fight ends between 49 and 53 s.");
+        let names = ["Flute", "Tuba"];
+        assert_eq!(
+            line(&Health::Fair { left_share: 0.47 }, names),
+            "Fair · Flute 47% / Tuba 53%"
+        );
+        assert_eq!(
+            line(&Health::Uneven { side: 1, share: 0.632 }, names),
+            "Uneven · Tuba wins 63%"
+        );
+        assert_eq!(
+            line(
+                &Health::CantMake {
+                    reason: "41% of test fights end with no K.O.".to_string()
+                },
+                names
+            ),
+            "Can't make · 41% of test fights end with no K.O."
+        );
+        assert_eq!(
+            line(
+                &Health::NotInApp {
+                    name: "Vibraphone".to_string()
+                },
+                names
+            ),
+            "Not in the app · Vibraphone"
+        );
+        assert_eq!(line(&Health::Checking, names), "Checking");
+        assert_eq!(line(&Health::Unchecked, names), "Not checked yet");
+    }
+
+    #[test]
+    fn the_book_keeps_one_row_per_pair() {
+        let pair = ["FLUTE".to_string(), "TUBA".to_string()];
+        let row = |version: &str, win: f64| HealthRow {
+            pair: pair.clone(),
+            version: version.to_string(),
+            handicap: [1.0, 0.42],
+            stats: stats(win, 0.06),
+            failed: None,
+            checked: 100,
+            fed: "34".to_string(),
+        };
+        let mut book = HealthBook::default();
+        book.put(row("1.25.0", 0.47));
+        assert_eq!(book.get(&pair, "1.25.0").map(|r| r.stats.win_share), Some(0.47));
+        assert_eq!(
+            book.get(&pair, "1.26.0"),
+            None,
+            "another version's row is not this one's"
+        );
+        book.put(row("1.26.0", 0.52));
+        assert_eq!(book.rows.len(), 1);
+        assert_eq!(book.get(&pair, "1.26.0").map(|r| r.stats.win_share), Some(0.52));
+        let other = ["TUBA".to_string(), "FLUTE".to_string()];
+        assert_eq!(book.get(&other, "1.26.0"), None, "the pair is in its order");
+    }
+
+    #[test]
+    fn a_request_shows_its_pairs_health() {
+        use crate::model::requests::parse_requests;
+        let (rows, _) = parse_requests(
+            r#"{"requests":[{"fight":"Flute vs Tuba"},{"fight":"Marimba vs Vibraphone"}]}"#,
+            &sample::roster(),
+        )
+        .unwrap();
+        let pair = ["FLUTE".to_string(), "TUBA".to_string()];
+        let mut book = HealthBook::default();
+        assert_eq!(health_of(&rows[0], &book, None, "1.25.0"), Health::Unchecked);
+        assert_eq!(health_of(&rows[0], &book, Some(&pair), "1.25.0"), Health::Checking);
+        assert_eq!(
+            health_of(&rows[1], &book, None, "1.25.0"),
+            Health::NotInApp {
+                name: "Marimba".to_string()
+            },
+            "the first name the roster lacks"
+        );
+        book.put(HealthRow {
+            pair: pair.clone(),
+            version: "1.25.0".to_string(),
+            handicap: [1.0, 1.0],
+            stats: stats(0.5, 0.0),
+            failed: Some("The balance could not finish: the fight broke off.".to_string()),
+            checked: 5,
+            fed: String::new(),
+        });
+        assert_eq!(
+            health_of(&rows[0], &book, None, "1.25.0"),
+            Health::CantMake {
+                reason: "The balance could not finish: the fight broke off.".to_string()
+            }
+        );
+        assert_eq!(health_of(&rows[0], &book, None, "1.26.0"), Health::Unchecked);
+    }
+}
