@@ -1009,7 +1009,7 @@ impl AppState {
             | Action::StarSelected
             | Action::TagFilter(_)
             | Action::StarredOnly(_)
-            | Action::Escape) => self.desk_action(a),
+            | Action::Escape) => self.desk_action(a, &mut fx),
             // Lane A (Task 8's frame, Task 11) adds its arms below this line.
 
             // Lane B (Tasks 9, 10, 14) adds its arms below this line.

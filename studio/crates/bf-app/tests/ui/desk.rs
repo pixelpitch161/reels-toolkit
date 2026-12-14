@@ -16,9 +16,8 @@ use bf_app::model::{Step, View};
 use bf_app::screens::desk::{self, DeskLayout};
 use bf_app::state::post::to_post;
 use bf_app::state::{Action, AppState, ViewModel};
-use bf_app::widgets::fields;
 use egui::accesskit::Toggled;
-use egui::{Area, Event, Id, Key, Modifiers, Order, PointerButton, Rect, TextureHandle, Ui, UiBuilder, pos2, vec2};
+use egui::{Event, Id, Key, Modifiers, PointerButton, Rect, TextureHandle, Ui, UiBuilder, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
@@ -31,16 +30,10 @@ pub(crate) struct Desk {
     pub layout: Option<DeskLayout>,
     /// Every action the desk pushed, in order.
     pub log: Vec<Action>,
-    /// A text field the harness draws inside the drawer while it is open, standing in for the Requests search until
-    /// Task 12's drawer is merged (see the lane's notes).
-    pub field: Option<String>,
     /// A picture to show on the stage, uploaded on the next frame.
     pub picture: Option<Frame>,
     texture: Option<TextureHandle>,
 }
-
-/// The name of the harness's own text field.
-pub(crate) const FIELD: &str = "Find a request";
 
 /// The desk showing `vm` in a window of `size`, as the app will draw it: one pixel per point, the theme installed.
 pub(crate) fn harness<'a>(size: (f32, f32), vm: ViewModel) -> Harness<'a, Desk> {
@@ -48,7 +41,6 @@ pub(crate) fn harness<'a>(size: (f32, f32), vm: ViewModel) -> Harness<'a, Desk> 
         state: AppState::showing(vm),
         layout: None,
         log: Vec::new(),
-        field: None,
         picture: None,
         texture: None,
     };
@@ -61,8 +53,8 @@ pub(crate) fn harness<'a>(size: (f32, f32), vm: ViewModel) -> Harness<'a, Desk> 
         .build_ui_state(frame, desk)
 }
 
-/// One frame: the keys, the desk over the whole window (not inside the harness's margin), the stand-in field, then
-/// each action dispatched in order.
+/// One frame: the keys, the desk over the whole window (not inside the harness's margin), then each action
+/// dispatched in order.
 fn frame(ui: &mut Ui, desk: &mut Desk) {
     let ctx = ui.ctx().clone();
     if let Some(frame) = desk.picture.take() {
@@ -77,14 +69,6 @@ fn frame(ui: &mut Ui, desk: &mut Desk) {
     let mut out = Vec::new();
     desk::keys(&ctx, &desk.state.vm, &mut out);
     let layout = desk::show(&mut root, &desk.state.vm, desk.texture.as_ref(), &mut out);
-    if let (Some(text), Some(drawer)) = (desk.field.as_mut(), layout.drawer) {
-        Area::new(Id::unique("harness field"))
-            .order(Order::Tooltip)
-            .fixed_pos(drawer.min + vec2(20.0, 60.0))
-            .show(&ctx, |ui| {
-                fields::text_line(ui, FIELD, text, "Find a fighter or @handle", 300.0)
-            });
-    }
     for action in out {
         desk.state.dispatch(action.clone());
         desk.log.push(action);
@@ -317,9 +301,8 @@ fn letter_keys_type_into_a_focused_field() {
     vm.requests.selected = Some(2);
     let draft = vm.draft.clone();
     let mut harness = harness(REF, vm);
-    harness.state_mut().field = Some(String::new());
     harness.run();
-    harness.get_by_label(FIELD).focus();
+    harness.get_by_label("Search requests").focus();
     harness.run();
     for (key, letter) in [
         (Key::R, "r"),
@@ -337,14 +320,66 @@ fn letter_keys_type_into_a_focused_field() {
     harness.key_press(Key::Enter);
     harness.run();
     let desk = harness.state();
-    assert_eq!(desk.field.as_deref(), Some("rpqhfsn"));
-    assert!(desk.log.is_empty(), "{:?}", desk.log);
     let vm = &desk.state.vm;
+    assert_eq!(vm.requests.search, "rpqhfsn");
+    assert!(
+        desk.log.iter().all(|a| matches!(a, Action::RequestSearch(_))),
+        "only the search changed: {:?}",
+        desk.log
+    );
     assert_eq!(vm.desk.drawer, Some(Drawer::Requests));
     assert!(vm.desk.stars.is_empty());
     assert!(!vm.desk.theatre);
     assert!(!vm.transport.highlights);
     assert_eq!(vm.draft, draft, "no request started");
+}
+
+#[test]
+fn dragging_a_request_onto_the_recipe_starts_it() {
+    let _gpu = gpu();
+    let mut vm = fixture::vm();
+    vm.desk.drawer = Some(Drawer::Requests);
+    let fight = "Bari Sax vs Trumpet";
+    let i = vm
+        .requests
+        .rows
+        .iter()
+        .position(|r| r.fight == fight)
+        .expect("the sample list has it");
+    let mut harness = harness(REF, vm);
+    harness.run();
+    let from = harness
+        .query_all_by_role(egui::accesskit::Role::Button)
+        .find(|n| {
+            n.accesskit_node()
+                .label()
+                .is_some_and(|l| l.starts_with(&format!("{fight}, ")) && l.contains(" asked"))
+        })
+        .expect("its row")
+        .rect()
+        .center();
+    harness.hover_at(from);
+    harness.run();
+    harness.drag_at(from);
+    harness.run();
+    let to = layout(&harness).recipe.center();
+    for step in 1..=8 {
+        harness.hover_at(from + (to - from) * (step as f32 / 8.0));
+        harness.run();
+    }
+    harness.drop_at(to);
+    harness.run();
+    assert!(
+        harness.state().log.contains(&Action::StartRequest(i)),
+        "{:?}",
+        harness.state().log
+    );
+    let request = &harness.state().state.vm.draft.request;
+    assert_eq!(
+        request.fight,
+        Some(fight.to_string()),
+        "the drawer's request was started"
+    );
 }
 
 #[test]

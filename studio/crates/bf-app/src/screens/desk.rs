@@ -156,6 +156,10 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, picture: Option<&TextureHandle>, out: &
         drawer_frame(ui.ctx(), vm, which, rect, scrim, out);
         rect
     });
+    // A request row dragged out of the drawer starts when it is dropped on the recipe.
+    if vm.desk.drawer == Some(Drawer::Requests) && !theatre {
+        requests::take_dropped_request(ui, recipe, out);
+    }
 
     DeskLayout {
         toolbar,

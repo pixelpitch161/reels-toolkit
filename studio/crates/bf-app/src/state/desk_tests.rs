@@ -97,3 +97,26 @@ fn stars_and_the_tag_filter_last_until_the_fighters_change() {
     assert!(s.vm.desk.stars.is_empty());
     assert_eq!((s.vm.desk.tag, s.vm.desk.starred_only), (None, false));
 }
+
+#[test]
+fn opening_to_post_scans_the_library() {
+    let scans = |fx: &[Effect]| {
+        fx.iter()
+            .filter(|e| matches!(e, Effect::Send(Command::ScanLibrary { .. })))
+            .count()
+    };
+    let mut s = ready();
+    let fx = s.dispatch(Action::OpenDrawer(Drawer::ToPost));
+    assert_eq!(
+        scans(&fx),
+        1,
+        "the videos on disk are looked for when To post opens: {fx:?}"
+    );
+    assert!(s.vm.library.scanning);
+    let fx = s.dispatch(Action::OpenDrawer(Drawer::ToPost));
+    assert_eq!(scans(&fx), 0, "closing it scans nothing");
+    for drawer in [Drawer::Requests, Drawer::Queue] {
+        let fx = s.dispatch(Action::OpenDrawer(drawer));
+        assert_eq!(scans(&fx), 0, "{drawer:?} needs no scan");
+    }
+}
