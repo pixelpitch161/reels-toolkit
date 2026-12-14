@@ -728,7 +728,7 @@ fn noon_in_november_2026(day: u64) -> u64 {
 }
 
 /// A cover: the two fighters' colours split on a diagonal, 180 x 320, the left colour in the top-left half.
-fn cover(colors: [[u8; 3]; 2]) -> Frame {
+pub fn cover(colors: [[u8; 3]; 2]) -> Frame {
     let (w, h) = (180u32, 320u32);
     let mut c = Canvas::new(w, h, colors[1]);
     for y in 0..h {
@@ -772,6 +772,7 @@ pub fn library() -> Vec<(LibraryEntry, Frame)> {
             seed: Some(seed),
             modified: noon_in_november_2026(day),
             problem: problem.map(str::to_string),
+            post: None,
         };
         (entry, cover(colors))
     })

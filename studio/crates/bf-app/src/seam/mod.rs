@@ -158,6 +158,11 @@ pub enum Command {
     RevealFolder {
         path: PathBuf,
     },
+    /// Show a file selected in its folder in the PC's file browser (Task 13): only a file that is there, else
+    /// `Event::Problem`.
+    RevealFile {
+        path: PathBuf,
+    },
     /// Draw one seed's fight card (UM4): the frames at `times` (seconds of the video), 120 x 214: `Event::CardFrames`
     /// or `Event::CardFramesFailed`. `gen` is the pictures' generation.
     CardFrames {

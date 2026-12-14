@@ -15,6 +15,21 @@ pub struct LibraryEntry {
     pub fight_path: Option<std::path::PathBuf>,
     /// Why this video cannot be reopened, in words ("Made by a newer version of the app.").
     pub problem: Option<String>,
+    /// The texts to post it with, from its fight file; `None` when that could not be read.
+    pub post: Option<PostTexts>,
+}
+
+/// What the post panel copies for one video, from its fight file (Task 13).
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct PostTexts {
+    /// The Shorts title (`shorts[0]`).
+    pub youtube_title: String,
+    /// The Shorts description (`shorts[1]`), a blank line, its tags (`shorts[2]`).
+    pub youtube_description: String,
+    /// The caption, a blank line, the Instagram tags: exactly `caption.txt`.
+    pub instagram: String,
+    /// The caption, a blank line, the TikTok tags.
+    pub tiktok: String,
 }
 
 /// What the app knows about the output folder (or a video's folder in it).

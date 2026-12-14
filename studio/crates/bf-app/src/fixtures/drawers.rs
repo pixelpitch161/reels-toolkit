@@ -2,9 +2,13 @@
 //!
 //! Every handle here is an invented sample (`fixtures::requests::SAMPLE`), never a real commenter's.
 
+use std::path::PathBuf;
+
 use super::desk;
 use crate::model::desk::Drawer;
 use crate::model::history::{History, RequestLink, VideoFacts};
+use crate::model::library::{LibraryEntry, PostTexts};
+use crate::seam::sample;
 use crate::state::ViewModel;
 
 /// "Now" in the drawer fixtures: three hours after the sample list was fetched (`desk::FETCHED`).
@@ -101,6 +105,107 @@ pub fn requests_done() -> ViewModel {
         false,
     );
     vm
+}
+
+/// The output folder of the post fixtures.
+pub fn videos() -> PathBuf {
+    PathBuf::from("Videos").join("BALLFIGHT")
+}
+
+/// The post texts of a sample video `title`.
+pub fn post_texts(title: &str) -> PostTexts {
+    PostTexts {
+        youtube_title: format!("{title}, the rematch"),
+        youtube_description: format!("{title}: two instruments fight to the music.\n\n#shorts #ballfight"),
+        instagram: format!(
+            "The rematch you asked for. Comment the next match-up\n\n#ballfight #{}\n",
+            "brass"
+        ),
+        tiktok: "The rematch you asked for. Comment the next match-up\n\n#fyp #ballfight\n".to_string(),
+    }
+}
+
+/// A rendered video of `pair` (shown names) with `seed` made at `made`: its history row's video folder and its
+/// Library entry and cover. Returns the row's id.
+pub fn rendered(vm: &mut ViewModel, pair: [&str; 2], seed: u64, made: u64, uploaded: bool, on_disk: bool) -> u64 {
+    let names = pair.map(|p| p.to_uppercase());
+    let stem = format!("{}_{seed}", crate::wording::folder_stem(&names));
+    let folder = videos().join(&stem);
+    let id = vm.history.record(names.clone(), seed, Some(names[0].clone()), made);
+    let title = format!("{} vs {}", pair[0], pair[1]);
+    vm.history.set_video(
+        id,
+        VideoFacts {
+            venue: "main_event".to_string(),
+            mood: Some("purple".to_string()),
+            folder: Some(folder.clone()),
+            winner_hp: Some(4.0),
+            t_ko: Some(50.8),
+            lead_changes: Some(4),
+            tags: vec!["Photo finish".to_string(), "Back and forth".to_string()],
+            request: None,
+        },
+    );
+    vm.history.set_uploaded(id, uploaded);
+    if on_disk {
+        let colors = [0, 1].map(|i| {
+            vm.roster
+                .as_ref()
+                .and_then(|r| r.fighters.iter().find(|f| f.name == names[i]).map(|f| f.color))
+                .unwrap_or([0x80; 3])
+        });
+        vm.library.entries.push(LibraryEntry {
+            folder: folder.clone(),
+            title: title.clone(),
+            colors,
+            seed: Some(seed),
+            modified: made,
+            fight_path: Some(folder.join(format!("{stem}.toml"))),
+            problem: None,
+            post: Some(post_texts(&title)),
+        });
+        vm.library.covers.insert(folder, sample::cover(colors));
+    }
+    id
+}
+
+/// The ids of [`to_post`]'s videos: Flute vs Tuba (2 minutes old, for the request Flute vs Tuba asked by three
+/// people), Tuba vs Euphonium (yesterday), Alto sax vs Clarinet (uploaded) and Bari sax vs Trumpet (not on disk).
+pub struct PostIds {
+    pub flute_tuba: u64,
+    pub tuba_euphonium: u64,
+    pub uploaded: u64,
+    pub gone: u64,
+}
+
+/// The desk with To post open: two videos to post, newest first, one uploaded and one whose folder is gone.
+pub fn to_post() -> (ViewModel, PostIds) {
+    let mut vm = desk::vm();
+    vm.desk.drawer = Some(Drawer::ToPost);
+    let uploaded = rendered(&mut vm, ["Alto sax", "Clarinet"], 4410, NOW - 3 * 86_400, true, true);
+    let gone = rendered(&mut vm, ["Bari sax", "Trumpet"], 77, NOW - 2 * 86_400, false, false);
+    let tuba_euphonium = rendered(&mut vm, ["Tuba", "Euphonium"], 2207, NOW - 86_400, false, true);
+    let flute_tuba = rendered(&mut vm, ["Flute", "Tuba"], 890, NOW - 120, false, true);
+    let handles = vm.requests.rows[row_of(&vm, "Flute vs Tuba")]
+        .asks
+        .iter()
+        .map(|a| a.handle.clone())
+        .collect();
+    let mut facts = vm.history.fight(flute_tuba).unwrap().video.clone().unwrap();
+    facts.request = Some(RequestLink {
+        fight: "Flute vs Tuba".to_string(),
+        handles,
+        people: 3,
+        comment: "Tuba flattens the flute this time".to_string(),
+    });
+    vm.history.set_video(flute_tuba, facts);
+    let ids = PostIds {
+        flute_tuba,
+        tuba_euphonium,
+        uploaded,
+        gone,
+    };
+    (vm, ids)
 }
 
 #[cfg(test)]

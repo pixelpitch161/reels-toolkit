@@ -4,6 +4,7 @@
 use super::tests::*;
 use super::*;
 use crate::fixtures::drawers;
+use crate::seam::Command;
 use crate::state::requests::{RequestFilter, ago, filter_of, matches_search};
 
 fn fights(s: &AppState) -> Vec<String> {
@@ -90,4 +91,113 @@ fn ago_says_how_long_in_words() {
     assert_eq!(ago(0, 3 * 3_600), "3 hours ago");
     assert_eq!(ago(0, 86_400), "1 day ago");
     assert_eq!(ago(0, 5 * 86_400), "5 days ago");
+}
+
+// Task 13
+
+#[test]
+fn to_post_lists_unticked_videos_newest_first() {
+    use crate::state::post::to_post;
+    let (vm, ids) = drawers::to_post();
+    assert_eq!(
+        to_post(&vm.history, &vm.library.entries),
+        [ids.flute_tuba, ids.tuba_euphonium],
+        "not the uploaded one, nor the one whose folder is gone"
+    );
+    assert!(to_post(&vm.history, &[]).is_empty(), "no folder on disk");
+    let s = AppState::showing(vm);
+    assert_eq!(crate::state::post::shown(&s.vm), Some(ids.flute_tuba));
+}
+
+#[test]
+fn a_post_copy_marks_it_and_shows_the_video_file() {
+    use crate::state::post::PostCopy;
+    let (vm, ids) = drawers::to_post();
+    let mut s = AppState::showing(vm);
+    let fx = s.dispatch(Action::PostCopied {
+        id: ids.flute_tuba,
+        what: PostCopy::Instagram,
+    });
+    let file = drawers::videos()
+        .join("flute_vs_tuba_890")
+        .join("flute_vs_tuba_890.mp4");
+    assert_eq!(sent(&fx), [Command::RevealFile { path: file.clone() }]);
+    assert_eq!(s.vm.post.copied, Some((ids.flute_tuba, PostCopy::Instagram)));
+    let fx = s.dispatch(Action::PostCopied {
+        id: ids.flute_tuba,
+        what: PostCopy::Reply(0),
+    });
+    assert!(sent(&fx).is_empty(), "a reply shows no file");
+    let fx = s.dispatch(Action::ShowPostFile(ids.flute_tuba));
+    assert_eq!(sent(&fx), [Command::RevealFile { path: file }]);
+    assert!(
+        sent(&s.dispatch(Action::ShowPostFile(ids.gone))).is_empty(),
+        "no folder on disk"
+    );
+    s.dispatch(Action::SelectPost(ids.tuba_euphonium));
+    assert_eq!(crate::state::post::shown(&s.vm), Some(ids.tuba_euphonium));
+    s.dispatch(Action::SelectPost(ids.uploaded));
+    assert_eq!(
+        s.vm.post.selected,
+        Some(ids.tuba_euphonium),
+        "an uploaded video is not to post"
+    );
+}
+
+#[test]
+fn post_replies_name_each_handle() {
+    use crate::state::post::replies;
+    let (vm, ids) = drawers::to_post();
+    assert_eq!(
+        replies(&vm, ids.flute_tuba),
+        [
+            (
+                "@sample_tubatime your Flute vs Tuba rematch is up!".to_string(),
+                Some("TT".to_string())
+            ),
+            (
+                "@sample_windy your Flute vs Tuba rematch is up!".to_string(),
+                Some("TT".to_string())
+            ),
+            (
+                "@sample_oompah your Flute vs Tuba rematch is up!".to_string(),
+                Some("TT".to_string())
+            ),
+        ]
+    );
+    assert!(replies(&vm, ids.tuba_euphonium).is_empty(), "no request");
+    let mut vm = vm;
+    let mut facts = vm.history.fight(ids.tuba_euphonium).unwrap().video.clone().unwrap();
+    facts.request = Some(crate::model::history::RequestLink {
+        fight: "Alto Sax vs Clarinet".to_string(),
+        handles: vec!["sample_licorice".to_string()],
+        people: 2,
+        comment: String::new(),
+    });
+    vm.history.set_video(ids.tuba_euphonium, facts);
+    assert_eq!(
+        replies(&vm, ids.tuba_euphonium),
+        [(
+            "@sample_licorice your Alto Sax vs Clarinet fight is up!".to_string(),
+            Some("IG".to_string())
+        )],
+        "a New request's fight; a handle without its @"
+    );
+}
+
+#[test]
+fn ticking_a_post_uploaded_makes_its_request_done() {
+    use crate::model::requests::{RequestState, state_of};
+    use crate::state::post::to_post;
+    let (vm, ids) = drawers::to_post();
+    let mut s = AppState::showing(vm);
+    let row = s.vm.requests.rows[drawers::row_of(&s.vm, "Flute vs Tuba")].clone();
+    assert!(matches!(state_of(&row, &s.vm.history), RequestState::Made { .. }));
+    s.dispatch(Action::SetUploaded {
+        id: ids.flute_tuba,
+        uploaded: true,
+    });
+    assert_eq!(to_post(&s.vm.history, &s.vm.library.entries), [ids.tuba_euphonium]);
+    assert!(matches!(state_of(&row, &s.vm.history), RequestState::Done { .. }));
+    assert_eq!(crate::state::post::shown(&s.vm), Some(ids.tuba_euphonium));
 }

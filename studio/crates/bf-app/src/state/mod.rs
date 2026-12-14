@@ -132,6 +132,8 @@ pub struct ViewModel {
     // Lane B (Tasks 9, 10, 14) adds its view fields below this line.
 
     // Lane C (Tasks 12, 13, 15) adds its view fields below this line.
+    /// The To post drawer: the video its panel shows and what was copied (Task 13).
+    pub post: post::PostView,
 }
 
 /// What to do when every fight tried fails the same check ([`ViewModel::theme_way_out`]).
@@ -558,6 +560,16 @@ pub enum Action {
     FilterRequests(requests::RequestFilter),
     /// A request row clicked: it opens in the drawer (an index into `RequestsView::rows`; Task 12).
     SelectRequest(usize),
+    /// A video in To post clicked: the post panel shows it (a history row's id; Task 13).
+    SelectPost(u64),
+    /// The post panel copied a text of row `id`'s video (the screen copies it): marked Copied, and a caption also
+    /// shows the video file (Task 13).
+    PostCopied {
+        id: u64,
+        what: post::PostCopy,
+    },
+    /// The post panel's "Show file": the video file selected in its folder (Task 13).
+    ShowPostFile(u64),
 }
 
 /// The Matchups tab's own state: the selected row, and whether its deletion is being asked about.
@@ -744,6 +756,7 @@ impl AppState {
             // Lane B (Tasks 9, 10, 14) adds its view fields below this line.
 
             // Lane C (Tasks 12, 13, 15) adds its view fields below this line.
+            post: Default::default(),
         };
         let mut state = AppState::bare(vm);
         state.after_restart();
@@ -969,6 +982,9 @@ impl AppState {
             Action::RequestSearch(text) => self.request_search(text),
             Action::FilterRequests(filter) => self.filter_requests(filter),
             Action::SelectRequest(i) => self.select_request(i),
+            Action::SelectPost(id) => self.select_post(id),
+            Action::PostCopied { id, what } => self.post_copied(id, what, &mut fx),
+            Action::ShowPostFile(id) => self.show_post_file(id, &mut fx),
         }
         self.settle(&mut fx);
         self.after_queue_run(Some(generation), &mut fx);

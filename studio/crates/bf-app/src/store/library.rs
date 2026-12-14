@@ -9,7 +9,7 @@ use std::time::UNIX_EPOCH;
 use chrono::TimeZone as _;
 
 use super::{pause_before_retry, retry_busy};
-use crate::model::library::{FolderState, LibraryEntry};
+use crate::model::library::{FolderState, LibraryEntry, PostTexts};
 use crate::model::take::Frame;
 
 /// The file that makes a folder a video folder.
@@ -46,6 +46,8 @@ pub struct FightSummary {
     /// The two fighters' colours, left then right.
     pub colors: [[u8; 3]; 2],
     pub seed: Option<u64>,
+    /// The texts to post the video with (`None` when the reader gives none).
+    pub post: Option<PostTexts>,
 }
 
 /// One entry for each video under `root`, newest first (by the cover's modified time, then by folder).
@@ -124,6 +126,7 @@ fn video(folder: PathBuf, name: &str, read: &dyn Fn(&str) -> Result<FightSummary
         modified,
         fight_path: None,
         problem: None,
+        post: None,
     };
     let problem = match fight_files(&entry.folder).as_deref() {
         None => FOLDER_UNREADABLE.to_string(),
@@ -140,6 +143,7 @@ fn video(folder: PathBuf, name: &str, read: &dyn Fn(&str) -> Result<FightSummary
                     }
                     entry.colors = summary.colors;
                     entry.seed = summary.seed;
+                    entry.post = summary.post;
                     return Some(entry);
                 }
                 Err(problem) => problem,
@@ -376,6 +380,7 @@ mod tests {
             title: text.trim().to_string(),
             colors: COLORS,
             seed: Some(text.len() as u64),
+            post: None,
         })
     }
 
@@ -609,6 +614,7 @@ mod tests {
                     modified: 1_794_312_000,
                     fight_path: Some(newer.join("flute_vs_trombone.toml")),
                     problem: None,
+                    post: None,
                 },
                 LibraryEntry {
                     folder: older.clone(),
@@ -618,6 +624,7 @@ mod tests {
                     modified: 1_794_225_600,
                     fight_path: Some(older.join("tuba_vs_bass_drum.toml")),
                     problem: None,
+                    post: None,
                 },
             ]
         );
@@ -656,6 +663,7 @@ mod tests {
                     modified: 1_794_000_100,
                     fight_path: Some(kept.join("flute_vs_trombone.toml")),
                     problem: None,
+                    post: None,
                 },
                 LibraryEntry {
                     folder: first.clone(),
@@ -665,6 +673,7 @@ mod tests {
                     modified: 1_794_000_000,
                     fight_path: Some(first.join("flute_vs_trombone.toml")),
                     problem: None,
+                    post: None,
                 },
             ]
         );

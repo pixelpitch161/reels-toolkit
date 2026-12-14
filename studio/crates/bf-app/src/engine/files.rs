@@ -22,6 +22,8 @@
 //! - `PickFolder`: the folder dialog, then `FolderPicked`. One dialog at a time: a `PickFolder` while one is open
 //!   is ignored (the open one answers). Once [`set_parent_window`] has been given the app's window, the dialog
 //!   belongs to it: it opens in front of the app, and the app's window takes no clicks while it is open.
+//! - `RevealFile`: shows the file selected in its folder in the PC's file browser (`explorer.exe /select,`) without
+//!   waiting for it; only a file that is there is shown, else a `Problem` in words.
 //! - `RevealFolder`: shows the folder in the PC's file browser without waiting for it; only a folder that is there
 //!   is shown (never a file, which the browser would open with its program), else a `Problem` in words.
 //!
@@ -48,7 +50,7 @@ use bf_export::output;
 
 use super::convert::{draft_of, plain, title_of};
 use super::{Ctx, lock, problem};
-use crate::model::library::FolderState;
+use crate::model::library::{FolderState, PostTexts};
 use crate::model::take::Frame;
 use crate::seam::{Command, Event};
 use crate::store::library::{self, FightSummary};
@@ -95,6 +97,18 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
         Command::CheckFolder { root, name } => folder(state, ctx, root, name, false),
         Command::CreateFolder { root } => folder(state, ctx, root, String::new(), true),
         Command::PickFolder { start } => pick(state, ctx, start),
+        Command::RevealFile { path } => {
+            ctx.spawn(
+                "engine: show file",
+                "showing the file",
+                move |ctx| {
+                    if let Err(text) = reveal_file(&path) {
+                        ctx.emit(problem(text));
+                    }
+                },
+                problem,
+            );
+        }
         Command::RevealFolder { path } => {
             ctx.spawn(
                 "engine: show folder",
@@ -743,7 +757,29 @@ fn summary(text: &str) -> Result<FightSummary, String> {
         title: wording::versus(&names),
         colors: [color_of(&names[0]), color_of(&names[1])],
         seed: ff.seed,
+        post: Some(post_texts(&ff)),
     })
+}
+
+/// The texts to post a video with, from its fight file (Task 13): YouTube's title is `shorts[0]`, its description
+/// `shorts[1]` with `shorts[2]` (the tags) under it after a blank line; Instagram's is exactly `caption.txt`
+/// (`output::caption_text`); TikTok's the caption, a blank line, the TikTok tags, each said once. A missing Shorts
+/// text is empty.
+pub fn post_texts(ff: &FightFile) -> PostTexts {
+    let c = &ff.captions;
+    let short = |i: usize| c.shorts.get(i).map(|s| s.trim().to_string()).unwrap_or_default();
+    let (description, tags) = (short(1), short(2));
+    let youtube_description = match (description.is_empty(), tags.is_empty()) {
+        (_, true) => description,
+        (true, false) => tags,
+        (false, false) => format!("{description}\n\n{tags}"),
+    };
+    PostTexts {
+        youtube_title: short(0),
+        youtube_description,
+        instagram: output::caption_text(ff),
+        tiktok: format!("{}\n\n{}\n", c.caption, bf_content::unique_tags(&c.tiktok)),
+    }
 }
 
 /// A fighter's colour from the roster.
@@ -969,6 +1005,36 @@ fn reveal(path: &Path) -> Result<(), String> {
     })
 }
 
+/// Shows the file `path` selected in its folder in the PC's file browser (Task 13): only a file that is there,
+/// else a sentence.
+fn reveal_file(path: &Path) -> Result<(), String> {
+    let file = reveal_file_target(path)?;
+    desktop::show_file(&file).map_err(|_| {
+        format!(
+            "The app could not show {} in File Explorer. Open its folder from File Explorer yourself.",
+            file.display()
+        )
+    })
+}
+
+/// The file to show for `path`, made absolute; an error in words for anything but a file that is there.
+fn reveal_file_target(path: &Path) -> Result<PathBuf, String> {
+    if path.as_os_str().is_empty() {
+        return Err("There is no file to show.".to_string());
+    }
+    match fs::metadata(path) {
+        Ok(meta) if meta.is_file() => Ok(std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())),
+        Ok(_) => Err(format!(
+            "{} is a folder, not a file, so it was not shown.",
+            path.display()
+        )),
+        Err(_) => Err(format!(
+            "The file {} is not there any more, so it cannot be shown. Check that its drive is connected.",
+            path.display()
+        )),
+    }
+}
+
 /// The folder to show for `path`, without a trailing separator; an error in words for anything but a folder that is
 /// there (a file is never handed to the file browser, which would open it with its program).
 fn reveal_target(path: &Path) -> Result<PathBuf, String> {
@@ -1024,6 +1090,28 @@ mod desktop {
         std::thread::spawn(move || child.wait());
         Ok(())
     }
+
+    /// Starts File Explorer with `file` selected in its folder (`explorer.exe /select,"<file>"`) and returns without
+    /// waiting for it.
+    #[cfg(windows)]
+    pub fn show_file(file: &Path) -> io::Result<()> {
+        use std::os::windows::process::CommandExt as _;
+        let explorer = std::env::var_os("SystemRoot").map_or_else(
+            || PathBuf::from("explorer.exe"),
+            |root| PathBuf::from(root).join("explorer.exe"),
+        );
+        // One argument, passed exactly: Explorer does not read its command line the usual way.
+        let mut arg = std::ffi::OsString::from("/select,\"");
+        arg.push(file);
+        arg.push("\"");
+        std::process::Command::new(explorer).raw_arg(arg).spawn().map(drop)
+    }
+
+    /// Elsewhere the file browser cannot select a file: its folder is shown.
+    #[cfg(not(windows))]
+    pub fn show_file(file: &Path) -> io::Result<()> {
+        show_folder(file.parent().unwrap_or(file))
+    }
 }
 
 /// Tests: the desktop calls record what they were asked and open nothing. A dialog started at a folder a test has
@@ -1055,6 +1143,14 @@ mod desktop {
 
     pub fn show_folder(folder: &Path) -> io::Result<()> {
         lock(&SHOWN).push(folder.to_path_buf());
+        Ok(())
+    }
+
+    /// Every file shown selected in the file browser.
+    pub static SHOWN_FILES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+    pub fn show_file(file: &Path) -> io::Result<()> {
+        lock(&SHOWN_FILES).push(file.to_path_buf());
         Ok(())
     }
 }
@@ -1620,6 +1716,72 @@ mod tests {
         if let Some(drive) = missing_drive() {
             assert_eq!(dialog_start(&drive.join("BALLFIGHT")), None);
         }
+    }
+
+    #[test]
+    fn the_post_texts_come_from_the_fight_file() {
+        let (_temp, videos) = output_folder("the_post_texts_come_from_the_fight_file");
+        let mut ff = bf_content::starter("FLUTE", "TROMBONE").expect("the pair's fight");
+        ff.seed = Some(7);
+        ff.captions.caption = "Flute vs Trombone, who wins?".to_string();
+        ff.captions.instagram = "#ballfight #flute #ballfight".to_string();
+        ff.captions.tiktok = "#fyp #brass".to_string();
+        ff.captions.shorts = vec![
+            "Flute vs Trombone".to_string(),
+            "Two instruments fight to the music.".to_string(),
+            "#shorts #ballfight".to_string(),
+        ];
+        video(&videos, "flute_vs_trombone", &ff.to_toml());
+        let (engine, root) = test_engine();
+        engine.send(Command::ScanLibrary { root: videos.clone() });
+        let (entries, _) = library_of(&engine, &videos);
+        let post = entries[0].post.clone().expect("the post texts");
+        assert_eq!(post.youtube_title, "Flute vs Trombone");
+        assert_eq!(
+            post.youtube_description,
+            "Two instruments fight to the music.\n\n#shorts #ballfight"
+        );
+        assert_eq!(post.instagram, output::caption_text(&ff), "exactly caption.txt");
+        assert_eq!(post.instagram, "Flute vs Trombone, who wins?\n\n#ballfight #flute\n");
+        assert_eq!(post.tiktok, "Flute vs Trombone, who wins?\n\n#fyp #brass\n");
+        // no Shorts texts: empty
+        ff.captions.shorts.clear();
+        assert_eq!(post_texts(&ff).youtube_title, "");
+        assert_eq!(post_texts(&ff).youtube_description, "");
+        finish(engine, &root);
+    }
+
+    #[test]
+    fn reveal_file_only_shows_a_file_that_is_there() {
+        let (_temp, videos) = output_folder("reveal_file_only_shows_a_file_that_is_there");
+        let folder = video(&videos, "flute_vs_trombone", &fight_toml(7, [1.0, 1.0]));
+        let file = folder.join("cover.png");
+        let (engine, root) = test_engine();
+        engine.send(Command::RevealFile { path: file.clone() });
+        wait_until("showing the file", || {
+            lock(&desktop::SHOWN_FILES)
+                .iter()
+                .any(|p| p.as_os_str() == file.as_os_str())
+        });
+        engine.send(Command::RevealFile { path: folder.clone() });
+        assert_eq!(
+            problem_text(&engine),
+            format!("{} is a folder, not a file, so it was not shown.", folder.display())
+        );
+        let gone = folder.join("flute_vs_trombone.mp4");
+        engine.send(Command::RevealFile { path: gone.clone() });
+        assert_eq!(
+            problem_text(&engine),
+            format!(
+                "The file {} is not there any more, so it cannot be shown. Check that its drive is connected.",
+                gone.display()
+            )
+        );
+        engine.send(Command::RevealFile { path: PathBuf::new() });
+        assert_eq!(problem_text(&engine), "There is no file to show.");
+        let shown = lock(&desktop::SHOWN_FILES).clone();
+        assert!(!shown.contains(&folder) && !shown.contains(&gone));
+        finish(engine, &root);
     }
 
     #[test]
