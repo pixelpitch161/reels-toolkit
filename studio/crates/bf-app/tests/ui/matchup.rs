@@ -216,3 +216,36 @@ fn the_whole_roster_is_offered_on_the_desk() {
         "every fighter of the real roster is built"
     );
 }
+
+#[test]
+fn the_music_rows_tempo_has_room() {
+    let _gpu = gpu();
+    for size in [REF, MIN] {
+        let harness = showing(size, matchup::vm(), RecipeRow::Music);
+        let recipe = harness.state().layout.recipe;
+        let slider = control(&harness, "Tempo", Role::Slider).rect();
+        assert!(
+            slider.width() >= 100.0,
+            "{size:?}: the slider is {} wide",
+            slider.width()
+        );
+        assert!(recipe.contains_rect(slider), "{size:?}: {slider:?} in {recipe:?}");
+        let bars = format!("{} bars fit in 61 seconds", harness.state().state.vm.draft.bars);
+        let note = harness
+            .query_all_by(|n| n.value().or_else(|| n.label()).is_some_and(|t| t == bars))
+            .next()
+            .unwrap_or_else(|| panic!("{size:?}: the bars count"))
+            .rect();
+        let whole = harness.ctx.fonts_mut(|f| {
+            f.layout_no_wrap(bars.clone(), bf_app::theme::small(), egui::Color32::WHITE)
+                .size()
+                .x
+        });
+        assert!(
+            note.width() + 0.5 >= whole,
+            "{size:?}: the note is cut: {} of {whole}",
+            note.width()
+        );
+        assert!(recipe.contains_rect(note), "{size:?}: {note:?} in {recipe:?}");
+    }
+}

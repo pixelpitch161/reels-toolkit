@@ -159,6 +159,70 @@ fn closed_rows_say_what_is_chosen() {
     }
 }
 
+/// `text` typed on the keyboard as the app gets it: each letter's key going down, its text, the key going up.
+fn type_keys<S>(harness: &mut Harness<'_, S>, text: &str) {
+    for ch in text.chars() {
+        let key = if ch == ' ' {
+            Key::Space
+        } else {
+            Key::from_name(&ch.to_ascii_uppercase().to_string()).expect("a letter key")
+        };
+        harness.key_down(key);
+        harness.event(egui::Event::Text(ch.to_string()));
+        harness.key_up(key);
+        harness.run();
+    }
+}
+
+/// Whether the desk's letter keys acted: Theatre (F), Highlights (H), a star (S), a drawer or the next request.
+fn desk_keys_acted(log: &[Action]) -> bool {
+    log.iter().any(|a| {
+        matches!(
+            a,
+            Action::Theatre(_)
+                | Action::ToggleHighlights
+                | Action::StarSelected
+                | Action::Star(_)
+                | Action::OpenDrawer(_)
+                | Action::NextRequest
+        )
+    })
+}
+
+#[test]
+fn typing_with_fighters_open_finds_and_leaves_the_desk_keys_alone() {
+    let _gpu = gpu();
+    // opening the row by its line, as the owner does
+    let mut harness = slot_harness((1000.0, 836.0), recipe::cards(), recipe_and_panel);
+    harness.run();
+    harness.get_by_label("Fighters").click();
+    harness.run();
+    type_keys(&mut harness, "flute");
+    assert_eq!(harness.state().state.vm.desk.find, "flute");
+    assert!(!desk_keys_acted(&harness.state().log), "{:?}", harness.state().log);
+    // the field takes the keyboard once: moved elsewhere, it stays there and the letters act on the desk again
+    harness.get_by_label("Swap").focus();
+    harness.run();
+    harness.run();
+    harness.key_press(Key::S);
+    harness.run();
+    assert!(
+        harness.state().log.contains(&Action::StarSelected),
+        "{:?}",
+        harness.state().log
+    );
+    // choosing a corner to change, with the row already open
+    let mut vm = recipe::cards();
+    vm.desk.open = Some(RecipeRow::Fighters);
+    let mut harness = slot_harness((1000.0, 836.0), vm, recipe_and_panel);
+    harness.run();
+    harness.get_by_label("Change the left corner").click();
+    harness.run();
+    type_keys(&mut harness, "horn sax");
+    assert_eq!(harness.state().state.vm.desk.find, "horn sax");
+    assert!(!desk_keys_acted(&harness.state().log), "{:?}", harness.state().log);
+}
+
 #[test]
 fn typing_a_name_finds_a_fighter() {
     let _gpu = gpu();
@@ -171,10 +235,8 @@ fn typing_a_name_finds_a_fighter() {
         RightPanel::Roster { side: 1 },
         "the roster fills the right panel"
     );
-    let field = harness.get_by_label("Find a fighter");
-    field.focus();
-    harness.run();
-    harness.get_by_label("Find a fighter").type_text("tub");
+    // choosing the corner gave the find field the keyboard
+    type_keys(&mut harness, "tub");
     harness.run();
     assert_eq!(harness.state().state.vm.desk.find, "tub");
     // the roster panel lists the matches, the best first

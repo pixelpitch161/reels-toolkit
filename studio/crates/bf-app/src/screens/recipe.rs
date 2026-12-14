@@ -8,7 +8,7 @@
 
 use egui::accesskit::Role;
 use egui::{
-    Align, Color32, Key, Label, Layout, Rect, Response, RichText, ScrollArea, Sense, Shape, Stroke, StrokeKind,
+    Align, Color32, Id, Key, Label, Layout, Rect, Response, RichText, ScrollArea, Sense, Shape, Stroke, StrokeKind,
     TextEdit, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 
@@ -68,6 +68,7 @@ pub const PAIR_RULES: &str = "Pair rules";
 
 /// The recipe column: the six rows of `RecipeRow`, one open at a time, and "Add to queue" at its foot.
 pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    note_find_focus(ui, vm);
     let full = ui.max_rect();
     let foot = Rect::from_min_max(pos2(full.min.x, (full.max.y - FOOT_H).max(full.min.y)), full.max);
     let rows = Rect::from_min_max(full.min, pos2(full.max.x, foot.min.y));
@@ -343,6 +344,29 @@ fn changing(vm: &ViewModel) -> Option<usize> {
     }
 }
 
+/// Where the Fighters row stood last frame (open, and the corner being changed), kept in egui's memory.
+fn find_state_id() -> Id {
+    Id::unique("recipe find state")
+}
+
+/// Whether the find field takes the keyboard this frame, kept in egui's memory for `fighters`.
+fn find_focus_id() -> Id {
+    Id::unique("recipe find focus now")
+}
+
+/// The find field takes the keyboard once each time the Fighters row opens and each time a corner is chosen to
+/// change, so typing a name never reaches the desk's letter keys; between those moments it leaves the keyboard where
+/// the owner puts it.
+fn note_find_focus(ui: &Ui, vm: &ViewModel) {
+    let now = (vm.desk.open == Some(RecipeRow::Fighters), changing(vm));
+    let before = ui.data(|d| d.get_temp::<(bool, Option<usize>)>(find_state_id()));
+    let focus = now != before.unwrap_or_default() && now.0 && (!before.is_some_and(|b| b.0) || now.1.is_some());
+    ui.data_mut(|d| {
+        d.insert_temp(find_state_id(), now);
+        d.insert_temp(find_focus_id(), focus);
+    });
+}
+
 /// The two corners (a click changes one: the roster fills the right panel), Swap, the find field and, when the pair
 /// will not work, what to do about it.
 fn fighters(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
@@ -357,6 +381,9 @@ fn fighters(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         let mut text = vm.desk.find.clone();
         let w = ui.available_width();
         let response = text_line(ui, FIND, &mut text, "Type a name", w);
+        if ui.data(|d| d.get_temp::<bool>(find_focus_id()).unwrap_or(false)) {
+            response.request_focus();
+        }
         let side = changing(vm).unwrap_or(1);
         if response.changed() {
             if changing(vm).is_none() {
@@ -772,14 +799,10 @@ fn music(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         }
     });
     let (range, suggested) = matchup::tempo_range(vm, roster);
-    ui.allocate_ui_with_layout(
-        vec2(ui.available_width(), CONTROL_H),
-        Layout::left_to_right(Align::Center),
-        |ui| {
-            ui.spacing_mut().item_spacing.x = GAP;
-            matchup::tempo_controls(ui, &vm.draft, range, suggested, 0.0, out);
-        },
-    );
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
+        matchup::tempo_controls(ui, &vm.draft, range, suggested, FIELD_LABEL_W, out);
+    });
     ui.horizontal(|ui| {
         if buttons::boxed(ui, "Re-roll music").clicked() {
             out.push(Action::RerollMusic);

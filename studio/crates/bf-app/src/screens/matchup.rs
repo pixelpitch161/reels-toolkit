@@ -22,7 +22,7 @@ use egui::{Align, Label, Layout, RichText, Ui, vec2};
 use crate::model::draft::Draft;
 use crate::model::roster::{PixelMask, Roster, Section};
 use crate::state::{Action, ViewModel};
-use crate::theme::{CONTROL_H, LABEL_W, MUTED, TEXT, body, small};
+use crate::theme::{CONTROL_H, MUTED, body, small};
 use crate::widgets::buttons;
 use crate::widgets::fields::{Unit, text_line, value_field};
 use crate::widgets::slider::bar_slider;
@@ -31,10 +31,6 @@ use crate::wording;
 const SLIDER_MAX_W: f32 = 220.0;
 const SLIDER_MIN_W: f32 = 40.0;
 const FIELD_W: f32 = 86.0;
-/// The space a row's items keep between them.
-const ITEM_GAP: f32 = 8.0;
-/// A button's side padding (as the buttons widget pads its label).
-const BUTTON_PAD_X: f32 = 10.0;
 
 /// How the value field writes a tempo: "133.77 bpm".
 const BPM: Unit<'static> = Unit {
@@ -156,71 +152,71 @@ pub(crate) fn request_count(ui: &mut Ui, draft: &Draft, width: f32, out: &mut Ve
     }
 }
 
-/// The width of `text` in `font`.
-fn text_width(ui: &Ui, text: &str, font: egui::FontId) -> f32 {
-    ui.painter().layout_no_wrap(text.to_owned(), font, TEXT).size().x
-}
-
-/// "Tempo", the slider over the theme's `bars` range in whole bars, the value field in bpm and the note "{bars} bars
-/// fit in 61 seconds" (or, when the recommended bar count `suggested` differs from the draft's, the flat button
-/// "Use {bpm} bpm" that sets it: [`use_tempo_label`]), leaving `keep` (and the gap before it) free at the row's right end. The slider is as wide as
-/// the row allows, at most 220; the note is cut short when even the narrowest slider leaves it too little room.
+/// The recipe's Music row's tempo, on two lines. The first: "Tempo" in a column `label_w` wide, the slider over the
+/// theme's `bars` range in whole bars (as wide as the line allows, at most 220) and the value field in bpm. The
+/// second, under the slider: the note "{bars} bars fit in 61 seconds", or, when the recommended bar count `suggested`
+/// differs from the draft's, the flat button "Use {bpm} bpm" that sets it ([`use_tempo_label`]). Items keep the
+/// caller's item spacing between them.
 pub(crate) fn tempo_controls(
     ui: &mut Ui,
     draft: &Draft,
     range: (u32, u32),
     suggested: Option<u32>,
-    keep: f32,
+    label_w: f32,
     out: &mut Vec<Action>,
 ) {
     let range = (range.0.min(range.1), range.0.max(range.1));
     let suggested = suggested.filter(|&b| b != draft.bars && (range.0..=range.1).contains(&b));
-    let note = format!("{} bars fit in 61 seconds", draft.bars);
-    let use_label = suggested.map(|b| use_tempo_label(tempo_of(draft, b)));
-    let note_w = match &use_label {
-        Some(label) => (text_width(ui, label, body()) + 2.0 * BUTTON_PAD_X).ceil(),
-        None => text_width(ui, &note, small()).ceil(),
-    };
-    let room = ui.available_width() - keep - ITEM_GAP;
-    let fixed = LABEL_W + ITEM_GAP + ITEM_GAP + FIELD_W + ITEM_GAP;
-    let slider_w = (room - fixed - note_w - ITEM_GAP)
+    let gap = ui.spacing().item_spacing.x;
+    let full = ui.available_width();
+    let slider_w = (full - label_w - gap - gap - FIELD_W)
         .clamp(SLIDER_MIN_W, SLIDER_MAX_W)
         .floor();
-    let note_cell = (room - fixed - slider_w - ITEM_GAP).max(0.0);
-
-    cell(ui, LABEL_W, CONTROL_H, RichText::new("Tempo").font(body()).color(MUTED));
-    let mut bars = f64::from(draft.bars);
-    let moved = bar_slider(
-        ui,
-        "Tempo",
-        &mut bars,
-        (f64::from(range.0), f64::from(range.1)),
-        1.0,
-        slider_w,
-    );
     let mut wanted = None;
-    if moved.changed {
-        wanted = Some(bars.round() as u32);
-    }
-    let shown = draft.tempo_bpm();
-    let mut bpm = shown;
-    let ends = (tempo_of(draft, range.0), tempo_of(draft, range.1));
-    value_field(ui, TEMPO_FIELD, &mut bpm, ends, BPM, FIELD_W);
-    if bpm != shown {
-        wanted = Some(nearest_bars(draft, range, bpm));
-    }
+    ui.allocate_ui_with_layout(vec2(full, CONTROL_H), Layout::left_to_right(Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        cell(ui, label_w, CONTROL_H, RichText::new("Tempo").font(body()).color(MUTED));
+        let mut bars = f64::from(draft.bars);
+        let moved = bar_slider(
+            ui,
+            "Tempo",
+            &mut bars,
+            (f64::from(range.0), f64::from(range.1)),
+            1.0,
+            slider_w,
+        );
+        if moved.changed {
+            wanted = Some(bars.round() as u32);
+        }
+        let shown = draft.tempo_bpm();
+        let mut bpm = shown;
+        let ends = (tempo_of(draft, range.0), tempo_of(draft, range.1));
+        value_field(ui, TEMPO_FIELD, &mut bpm, ends, BPM, FIELD_W);
+        if bpm != shown {
+            wanted = Some(nearest_bars(draft, range, bpm));
+        }
+    });
+    ui.allocate_ui_with_layout(vec2(full, CONTROL_H), Layout::left_to_right(Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        ui.add_space(label_w + gap);
+        match suggested {
+            Some(bars) => {
+                let label = use_tempo_label(tempo_of(draft, bars));
+                if buttons::flat(ui, &label).on_hover_text(USE_TEMPO_HINT).clicked() {
+                    out.push(Action::SetBars(bars));
+                }
+            }
+            None => {
+                let note = format!("{} bars fit in 61 seconds", draft.bars);
+                let w = ui.available_width();
+                cell(ui, w, CONTROL_H, RichText::new(note).font(small()).color(MUTED));
+            }
+        }
+    });
     if let Some(bars) = wanted
         && bars != draft.bars
     {
         out.push(Action::SetBars(bars));
-    }
-    match (suggested, use_label) {
-        (Some(bars), Some(label)) => {
-            if buttons::flat(ui, &label).on_hover_text(USE_TEMPO_HINT).clicked() {
-                out.push(Action::SetBars(bars));
-            }
-        }
-        _ => cell(ui, note_cell, CONTROL_H, RichText::new(note).font(small()).color(MUTED)),
     }
 }
 
