@@ -93,6 +93,9 @@ fn the_wall_draws_three_fights() {
             .next()
             .is_some()
     );
+    // the key strip and the next pair (before the buttons below pick and move the wall on)
+    assert!(has(&harness, "Sound follows the pointer"));
+    assert!(has(&harness, "Next: Alto Sax vs French Horn · ready"));
     // hovering the second tile moves the sound there
     harness.get_by_label("Fight 2").hover();
     harness.run();
@@ -118,9 +121,6 @@ fn the_wall_draws_three_fights() {
             WallAction::PauseAll
         ]
     );
-    // the key strip and the next pair
-    assert!(has(&harness, "Sound follows the pointer"));
-    assert!(has(&harness, "Next: Alto Sax vs French Horn · ready"));
     // no pictures yet: the tiles are raised boxes, still named
     let harness = wall(WORK, autopilot::wall(), false);
     assert!(has(&harness, "Fight 1 video"));

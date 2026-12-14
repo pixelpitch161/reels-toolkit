@@ -287,7 +287,9 @@ fn the_rules_editor_sets_rules() {
     harness.get_by_role_and_label(Role::ComboBox, "Posting hour").click();
     harness.run();
     // the hours' list is longer than the menu: the hour is scrolled to first
-    harness.get_by_role_and_label(Role::ListBoxOption, "7 PM").scroll_to_me();
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "7 PM")
+        .scroll_to_me();
     harness.run();
     harness.get_by_role_and_label(Role::ListBoxOption, "7 PM").click();
     harness.run();
@@ -305,7 +307,8 @@ fn the_rules_editor_sets_rules() {
                 rule: Rule::Fixed("big_top".to_string())
             },
             AutopilotAction::SetPostRule(PostRule { hour: 19, every: 1 }),
-            AutopilotAction::SetPostRule(PostRule { hour: 18, every: 2 }),
+            // the hour chosen just before is kept (the state took it)
+            AutopilotAction::SetPostRule(PostRule { hour: 19, every: 2 }),
             AutopilotAction::EditRules(false),
         ]
     );

@@ -19,7 +19,7 @@ use crate::model::take::{AudioTake, FrameSource, PlayerCmd, TransportAction};
 use crate::seam::{Command, Event, WallTake};
 
 /// What the Review view draws from.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ReviewView {
     /// The run's pair on the wall, by its place in the run.
     pub pair: Option<usize>,
@@ -27,12 +27,26 @@ pub struct ReviewView {
     pub slots: Vec<WallSlot>,
     /// The slot whose sound is heard.
     pub heard: usize,
-    /// The players play the highlights only.
+    /// The players loop the highlights only (as the wall starts: the design's "loops its highlights"); H shows
+    /// the whole fights.
     pub highlights: bool,
     /// All three are paused.
     pub paused: bool,
     /// The muted players show their card frames (the PC was too slow for three videos at once).
     pub stills: bool,
+}
+
+impl Default for ReviewView {
+    fn default() -> ReviewView {
+        ReviewView {
+            pair: None,
+            slots: Vec::new(),
+            heard: 0,
+            highlights: true,
+            paused: false,
+            stills: false,
+        }
+    }
 }
 
 /// One of the wall's three fights.

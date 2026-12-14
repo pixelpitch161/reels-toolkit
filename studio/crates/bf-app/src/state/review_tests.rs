@@ -85,8 +85,11 @@ fn wall_takes(effects: &[Effect]) -> Vec<WallTake> {
         .expect("a WallTakes")
 }
 
-/// Each `Enqueue` among `effects`: its seed, fighters, run and hold.
-fn enqueued(effects: &[Effect]) -> Vec<(Option<u64>, [String; 2], Option<u64>, Option<Hold>)> {
+/// An `Enqueue`'s seed, fighters, run and hold.
+type Queued = (Option<u64>, [String; 2], Option<u64>, Option<Hold>);
+
+/// Each `Enqueue` among `effects`.
+fn enqueued(effects: &[Effect]) -> Vec<Queued> {
     sent(effects)
         .into_iter()
         .filter_map(|c| match c {
@@ -179,7 +182,7 @@ fn takes_load_into_their_slots() {
         "the desk's player is not told"
     );
     assert!(
-        matches!(&wall(&fx)[..], [WallCmd::Load { slot: 1, take, moments: None, .. }] if *take == slot.take),
+        matches!(&wall(&fx)[..], [WallCmd::Load { slot: 1, take, moments: Some(_), .. }] if *take == slot.take),
         "{fx:?}"
     );
     assert_eq!(s.vm.review.slots[1].story.as_ref().map(|t| t.seed), Some(12));
@@ -323,6 +326,16 @@ fn space_and_h_reach_all_three() {
     let fx = act(&mut s, WallAction::PauseAll);
     assert!(!s.vm.review.paused);
     assert_eq!(wall(&fx), [WallCmd::Pause(false)]);
+    // Highlights loop from the start (the design); H shows the whole fights, and H again the highlights.
+    assert!(s.vm.review.highlights);
+    let fx = act(&mut s, WallAction::Highlights);
+    assert!(!s.vm.review.highlights);
+    assert!(
+        wall(&fx)
+            .iter()
+            .all(|c| matches!(c, WallCmd::Moments { moments: None, .. }))
+    );
+    assert_eq!(wall(&fx).len(), 3);
     let fx = act(&mut s, WallAction::Highlights);
     assert!(s.vm.review.highlights);
     let moments: Vec<_> = wall(&fx)
@@ -333,16 +346,7 @@ fn space_and_h_reach_all_three() {
         })
         .collect();
     assert_eq!(moments, [(0, true), (1, true), (2, true)]);
-    let fx = act(&mut s, WallAction::Highlights);
-    assert!(!s.vm.review.highlights);
-    assert!(
-        wall(&fx)
-            .iter()
-            .all(|c| matches!(c, WallCmd::Moments { moments: None, .. }))
-    );
-    assert_eq!(wall(&fx).len(), 3);
     // With Highlights on, a picture that comes loads with its moments.
-    act(&mut s, WallAction::Highlights);
     let fx = act(&mut s, WallAction::More);
     assert!(
         wall(&fx).iter().all(|c| !matches!(c, WallCmd::Load { .. })),
@@ -358,6 +362,20 @@ fn space_and_h_reach_all_three() {
             ..
         }]
     ));
+}
+
+/// The design: each fight on the wall loops its highlights from the start; H shows the whole fight.
+#[test]
+fn the_wall_loops_highlights_from_the_start() {
+    let mut s = three();
+    go(&mut s, View::Review);
+    assert!(s.vm.review.highlights);
+    let take = s.vm.review.slots[0].take;
+    let fx = s.apply(picture(take, story_with(11, 3.0, Some(0))));
+    assert!(
+        matches!(&wall(&fx)[..], [WallCmd::Load { slot: 0, moments: Some(m), .. }] if !m.is_empty()),
+        "{fx:?}"
+    );
 }
 
 #[test]
