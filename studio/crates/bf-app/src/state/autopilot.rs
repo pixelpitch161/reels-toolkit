@@ -172,7 +172,6 @@ impl AppState {
     pub(crate) fn autopilot_tick(&mut self, _fx: &mut Vec<Effect>) {}
 
     /// The fight `story` was picked for pair `pair` of the run (on the wall, or by the run itself).
-    #[expect(dead_code, reason = "the wall calls it from the autopilot plan's Task 7")]
     pub(crate) fn autopilot_pick(&mut self, _pair: usize, _story: StoryView, _fx: &mut Vec<Effect>) {}
 
     /// The run is finding a pair now.

@@ -726,7 +726,6 @@ pub struct AppState {
     #[expect(dead_code, reason = "the run is built in the autopilot plan's Task 5")]
     autopilot: autopilot::Lane,
     /// The review wall (`review.rs`).
-    #[expect(dead_code, reason = "the wall is built in the autopilot plan's Task 7")]
     wall: review::Wall,
     /// Held videos, idle time and keeping the PC awake (`timing.rs`).
     timing: timing::Timing,
@@ -1203,5 +1202,7 @@ mod drawer_tests;
 mod frame_tests;
 #[cfg(test)]
 mod recipe_tests;
+#[cfg(test)]
+mod review_tests;
 #[cfg(test)]
 mod views_tests;
