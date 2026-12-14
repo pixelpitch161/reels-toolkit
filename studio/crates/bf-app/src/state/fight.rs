@@ -210,20 +210,20 @@ impl AppState {
     /// The card is drawn again when either changes.
     pub(crate) fn card_facts(&self) -> (bool, crate::seam::IntroPlan) {
         (
-            self.vm.settings.rematch_text && self.vm.history.has_uploaded(&self.vm.draft.fighters),
-            self.intro_plan(&self.vm.draft.fighters, None),
+            self.vm.show_choices().rematch_text && self.vm.history.has_uploaded(&self.vm.draft.fighters),
+            self.intro_plan(self.vm.show_choices().intro, &self.vm.draft.fighters, None),
         )
     }
 
-    /// What the opening of a fight of `fighters` shows now: Settings' "Intro card" switches, and each fighter's
+    /// What the opening of a fight of `fighters` shows now: the video's "Intro card" switches `card`, and each fighter's
     /// wins and losses over the uploaded fights when "Records" is on. `this` (seed, details) is the fight being
     /// made, which is not counted on its own card.
     pub(crate) fn intro_plan(
         &self,
+        card: crate::model::IntroCard,
         fighters: &[String; 2],
         this: Option<(u64, &crate::model::history::FightDetails)>,
     ) -> crate::seam::IntroPlan {
-        let card = self.vm.settings.intro;
         let this = this.map(|(seed, details)| (fighters, seed, Some(details)));
         crate::seam::IntroPlan {
             together: card.together,
@@ -280,6 +280,10 @@ impl AppState {
         d.captions_edited = false;
         self.vm.draft.bass = self.first_bass();
         self.start_pair();
+        // a new video: Settings' show choices, and a rematch's look (US21)
+        let mut d = self.vm.draft.clone();
+        self.rematch_look(&mut d);
+        self.vm.draft = d;
     }
 
     /// The draft's two fighters begin a new match-up from their starter: `pair_start`'s rules, with its notice. What

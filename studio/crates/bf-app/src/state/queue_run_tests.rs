@@ -240,6 +240,7 @@ fn spec(title: &str) -> JobSpec {
         fight_toml: format!("# {title}\nseed = 9120\n"),
         out_root: root(),
         facts: None,
+        show: None,
     }
 }
 

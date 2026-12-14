@@ -148,7 +148,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         LINE_SOFT,
     );
     let mut column = ui.new_child(UiBuilder::new().id_salt("render checks").max_rect(right));
-    checks(&mut column, vm, right);
+    checks(&mut column, vm, right, false);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -259,21 +259,8 @@ fn this_fight(ui: &mut Ui, vm: &ViewModel, column: Rect, out: &mut Vec<Action>) 
 
     // Where it saves.
     let mut c = child(ui, row(y, CONTROL_H), "saves to", centred);
-    c.spacing_mut().item_spacing.x = 0.0;
-    label_cell(&mut c, "Saves to");
-    c.add_space(LABEL_GAP);
+    saves_to(&mut c, vm, out);
     let stem = wording::folder_stem(&vm.draft.fighters);
-    let folder = format!(
-        "{}{MAIN_SEPARATOR}{stem}{MAIN_SEPARATOR}",
-        vm.settings.output_folder.display()
-    );
-    let change = button_w(&c, "Change folder");
-    let field_w = (c.available_width() - change - LABEL_GAP).max(0.0);
-    fields::read_field(&mut c, "Saves to", &folder, field_w);
-    c.add_space(LABEL_GAP);
-    if buttons::boxed(&mut c, "Change folder").clicked() {
-        out.push(Action::ChangeFolder);
-    }
     y += CONTROL_H + ROW_GAP;
     if let (FolderState::Ok { taken: true }, Some(seed)) = (&vm.folder, vm.draft.seed) {
         let mut c = child(ui, indented(y, small_h), "taken", centred);
@@ -304,6 +291,39 @@ fn this_fight(ui: &mut Ui, vm: &ViewModel, column: Rect, out: &mut Vec<Action>) 
         }
     }
     y + FIGHT_PAD
+}
+
+/// The "Saves to" row, laid left to right in `c`: the label, the video's folder and "Change folder" (the Render
+/// screen and the desk's Caption More panel).
+pub(crate) fn saves_to(c: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    c.spacing_mut().item_spacing.x = 0.0;
+    label_cell(c, "Saves to");
+    c.add_space(LABEL_GAP);
+    let stem = wording::folder_stem(&vm.draft.fighters);
+    let folder = format!(
+        "{}{MAIN_SEPARATOR}{stem}{MAIN_SEPARATOR}",
+        vm.settings.output_folder.display()
+    );
+    let change = button_w(c, "Change folder");
+    let field_w = (c.available_width() - change - LABEL_GAP).max(0.0);
+    fields::read_field(c, "Saves to", &folder, field_w);
+    c.add_space(LABEL_GAP);
+    if buttons::boxed(c, "Change folder").clicked() {
+        out.push(Action::ChangeFolder);
+    }
+}
+
+/// What a video of the draft saves, in its folder: "{stem}.mp4, cover.png, caption.txt and the fight file", and
+/// the folder's name when one of that name exists already.
+pub(crate) fn saved_files(vm: &ViewModel) -> Vec<String> {
+    let stem = wording::folder_stem(&vm.draft.fighters);
+    let mut lines = vec![format!("{stem}.mp4, cover.png, caption.txt and the fight file")];
+    if let (FolderState::Ok { taken: true }, Some(seed)) = (&vm.folder, vm.draft.seed) {
+        lines.push(format!(
+            "That folder exists, so this one will be named {stem}_seed{seed}."
+        ));
+    }
+    lines
 }
 
 /// A label of the "This fight" rows: body `MUTED`, 70 wide.
@@ -420,7 +440,7 @@ fn caption_box(ui: &mut Ui, vm: &ViewModel, well: Rect, name: &str, out: &mut Ve
 /// as many characters as the text (the box's cursor counts characters). The fonts include the PC's own (eframe's
 /// system fonts), so on a PC with an emoji font the emoji are drawn as they are. Characters that join the one before
 /// them into one picture are left alone: the character they join decides what is drawn.
-fn drawable(ui: &Ui, text: &str) -> String {
+pub(crate) fn drawable(ui: &Ui, text: &str) -> String {
     ui.fonts_mut(|f| {
         let font = body();
         text.chars()
@@ -473,7 +493,7 @@ fn queue_words(vm: &ViewModel) -> String {
 }
 
 /// The queue: its header, then its rows in a scroll area.
-fn queue(ui: &mut Ui, vm: &ViewModel, rect: Rect, out: &mut Vec<Action>) {
+pub(crate) fn queue(ui: &mut Ui, vm: &ViewModel, rect: Rect, out: &mut Vec<Action>) {
     let header = Rect::from_min_size(rect.min, vec2(rect.width(), HEADER_H.min(rect.height())));
     ui.painter().rect_filled(
         Rect::from_x_y_ranges(rect.x_range(), header.max.y - 1.0..=header.max.y),
@@ -877,8 +897,9 @@ fn thumbnail(painter: &Painter, rect: Rect, colors: [[u8; 3]; 2]) {
 // The check list
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The check list of the job shown, in `column`, padded 14 x 12.
-fn checks(ui: &mut Ui, vm: &ViewModel, column: Rect) {
+/// The check list of the job shown, in `column`, padded 14 x 12. With `wrap` a line's note wraps onto as many
+/// lines as it needs (the Queue drawer, US1); without, it ends in "…" (the Render screen).
+pub(crate) fn checks(ui: &mut Ui, vm: &ViewModel, column: Rect, wrap: bool) {
     let inner = column.shrink2(vec2(CHECKS_PAD.0, CHECKS_PAD.1));
     let mut c = ui.new_child(
         UiBuilder::new()
@@ -902,7 +923,7 @@ fn checks(ui: &mut Ui, vm: &ViewModel, column: Rect) {
             ui.add_space(CHECKS_GAP);
         }
         let line = job.steps.iter().find(|l| l.key == *key);
-        check_line(ui, job, *key, line);
+        check_line(ui, job, *key, line, wrap);
     }
 }
 
@@ -927,7 +948,7 @@ fn check_note(job: &Job, key: StepKey, line: Option<&StepLine>) -> String {
 
 /// One line of the check list, at least 26 tall: its icon and name, and its note under the name in small `MUTED`.
 /// To do: `MUTED` with a `FAINT` icon; in progress (and the line a job failed at): `TEXT_STRONG`; done: `TEXT`.
-fn check_line(ui: &mut Ui, job: &Job, key: StepKey, line: Option<&StepLine>) {
+fn check_line(ui: &mut Ui, job: &Job, key: StepKey, line: Option<&StepLine>, wrap: bool) {
     let state = line.map_or(StepState::Todo, |l| l.state);
     let (icon, icon_colour, colour) = match state {
         StepState::Done => (Icon::Done, TEXT, TEXT),
@@ -936,7 +957,12 @@ fn check_line(ui: &mut Ui, job: &Job, key: StepKey, line: Option<&StepLine>) {
     };
     let note = check_note(job, key, line);
     let name_h = line_h(ui, &body());
-    let note_h = if note.is_empty() { 0.0 } else { line_h(ui, &small()) };
+    let note_w = (ui.available_width() - ICON - ICON_GAP).max(1.0);
+    let note_h = match (note.is_empty(), wrap) {
+        (true, _) => 0.0,
+        (false, false) => line_h(ui, &small()),
+        (false, true) => wrapped_h(ui, &note, small(), note_w),
+    };
     // The name sits where it would in the middle of a 26 tall line; a note adds its height under it.
     let pad = ((CHECK_H - name_h) / 2.0).max(0.0).floor();
     let height = (pad + name_h + note_h + pad).max(CHECK_H);
@@ -953,6 +979,11 @@ fn check_line(ui: &mut Ui, job: &Job, key: StepKey, line: Option<&StepLine>) {
     let mut c = child(ui, words, step_title(key), Layout::top_down(Align::Min));
     plain(&mut c, RichText::new(step_title(key)).font(body()).color(colour));
     if !note.is_empty() {
-        plain(&mut c, RichText::new(note).font(small()).color(MUTED));
+        let text = RichText::new(note).font(small()).color(MUTED);
+        if wrap {
+            wrapped(&mut c, text);
+        } else {
+            plain(&mut c, text);
+        }
     }
 }

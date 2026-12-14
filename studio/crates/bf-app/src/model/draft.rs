@@ -139,11 +139,75 @@ pub struct Draft {
     pub venue_mood: String,
     /// The fight file this draft was opened from, as TOML.
     pub base: Option<String>,
+    /// This video's show choices (the desk's Show section); `None` takes Settings' (the defaults).
+    #[serde(default)]
+    pub show: Option<ShowChoices>,
+}
+
+/// What a video shows beyond its fight, chosen per video in the Show section; Settings keeps the defaults. None of
+/// them changes the fight, so changing one never starts a balance or a search.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ShowChoices {
+    /// REMATCH in place of VS on a rematch's card.
+    pub rematch_text: bool,
+    /// The intro card's switches.
+    pub intro: super::IntroCard,
+    /// The damage numbers' size, in percent (50 to 150, steps of 5).
+    pub number_size: u32,
+    pub frame_rate: super::FrameRate,
+}
+
+impl ShowChoices {
+    /// Settings' choices: what a video shows until its own are chosen.
+    pub fn of(settings: &super::Settings) -> ShowChoices {
+        ShowChoices {
+            rematch_text: settings.rematch_text,
+            intro: settings.intro,
+            number_size: settings.number_size,
+            frame_rate: settings.frame_rate,
+        }
+    }
 }
 
 /// The arena every new fight starts in: the Main Event (design choice AC2, 2026-12-09).
 pub fn new_venue() -> String {
     bf_core::fightfile::VENUES[1].to_string()
+}
+
+/// The arenas' shown names, in [`bf_core::fightfile::VENUES`]' order.
+pub const VENUE_NAMES: [&str; 13] = [
+    "Original",
+    "Main Event",
+    "Concert Hall",
+    "Rock Festival",
+    "Neon Grid",
+    "Jazz Club",
+    "Fiesta Plaza",
+    "Barn Dance",
+    "Friday Night Lights",
+    "Colosseum",
+    "Warehouse Cage",
+    "Cathedral",
+    "Ice Rink",
+];
+
+/// The Main Event's moods' shown names, in [`bf_core::fightfile::VENUE_MOODS`]' order.
+pub const MOOD_NAMES: [&str; 5] = ["Purple", "Red hot", "Ice blue", "Black and gold", "Classic boxing"];
+
+/// An arena's shown name ("Main Event"); the word itself for one this version does not know.
+pub fn venue_name(word: &str) -> String {
+    bf_core::fightfile::VENUES
+        .iter()
+        .position(|v| *v == word)
+        .map_or_else(|| word.to_string(), |i| VENUE_NAMES[i].to_string())
+}
+
+/// A Main Event mood's shown name ("Purple"); the word itself for one this version does not know.
+pub fn mood_name(word: &str) -> String {
+    bf_core::fightfile::VENUE_MOODS
+        .iter()
+        .position(|v| *v == word)
+        .map_or_else(|| word.to_string(), |i| MOOD_NAMES[i].to_string())
 }
 
 /// The Main Event's usual mood.
@@ -189,6 +253,7 @@ mod tests {
             venue: new_venue(),
             venue_mood: new_venue_mood(),
             base: None,
+            show: None,
         }
     }
 

@@ -206,6 +206,8 @@ impl AppState {
         };
         d.bass = first_bass_of(roster, &d);
         let notice = pair_start(roster, &mut d);
+        // a new video: Settings' show choices, and a rematch's look (US21)
+        self.rematch_look(&mut d);
         (d, notice)
     }
 

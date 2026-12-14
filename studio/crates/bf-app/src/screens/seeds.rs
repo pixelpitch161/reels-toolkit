@@ -207,7 +207,7 @@ fn push_filters(vm: &ViewModel, spec: FilterSpec, out: &mut Vec<Action>) {
     }
 }
 
-fn filters_column(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+pub(crate) fn filters_column(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let inner = ui.max_rect().shrink2(vec2(FILTERS_PAD.0, FILTERS_PAD.1));
     let width = inner.width().max(0.0);
     let mut top = ui.new_child(

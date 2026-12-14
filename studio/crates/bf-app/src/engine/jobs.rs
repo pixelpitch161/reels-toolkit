@@ -185,6 +185,7 @@ fn enqueue(draft: &Draft, out_root: PathBuf, facts: Option<crate::model::history
             out_root,
             fighters: Some(draft.fighters.clone()),
             facts,
+            show: draft.show,
         },
     }
 }
@@ -777,6 +778,7 @@ mod tests {
             fight_toml: String::new(),
             out_root: PathBuf::from("unused"),
             facts: None,
+            show: None,
         }
     }
 

@@ -200,7 +200,7 @@ fn paint_text(painter: &Painter, rect: Rect, text: &str, font: egui::FontId, col
     );
 }
 
-fn controls_column(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+pub(crate) fn controls_column(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let rect = ui.max_rect();
     let area = ScrollArea::vertical()
         .id_salt("music controls scroll")

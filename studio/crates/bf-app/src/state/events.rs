@@ -186,6 +186,7 @@ impl AppState {
             venue: crate::model::draft::new_venue(),
             venue_mood: crate::model::draft::new_venue_mood(),
             base: None,
+            show: None,
         };
         self.vm.roster = Some(roster);
         // A request list that came before the roster is read now.
