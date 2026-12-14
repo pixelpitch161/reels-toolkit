@@ -16,6 +16,7 @@ use egui::style::{ScrollFadeStyle, ScrollStyle};
 use egui::text::LayoutJob;
 use egui::{Align, FontId, Label, Layout, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2};
 
+use super::episodes::colour_of;
 use crate::model::history::FightRecord;
 use crate::state::{Action, ViewModel};
 use crate::store::library::local_date;
@@ -56,8 +57,6 @@ const ITEM_GAP: f32 = 8.0;
 /// The scroll bar, as the Library's.
 const BAR_W: f32 = 6.0;
 const BAR_MARGIN: f32 = 4.0;
-/// A fighter the roster does not know.
-const UNKNOWN: [u8; 3] = [0x80, 0x80, 0x80];
 const BUTTON_PAD_X: f32 = 10.0;
 
 /// "28 fights · 26 pairings · 1 not uploaded" ("not uploaded" left out when every fight is uploaded).
@@ -76,11 +75,7 @@ pub fn summary_line(vm: &ViewModel) -> String {
 
 /// "Flute vs Trombone, seed 2210" (without the seed when it is not known).
 pub fn fight_words(row: &FightRecord) -> String {
-    let versus = wording::versus(&row.fighters);
-    match row.seed {
-        Some(seed) => format!("{versus}, seed {seed}"),
-        None => versus,
-    }
+    super::episodes::fight_words(&row.fighters, row.seed)
 }
 
 /// A tempo for the seed column: "120", or "132.5" for one between whole beats a minute.
@@ -90,15 +85,6 @@ fn tempo(bpm: f64) -> String {
     } else {
         format!("{bpm:.1}")
     }
-}
-
-/// A fighter's colour: the roster's, else the compiled-in roster's, else grey.
-fn colour_of(vm: &ViewModel, name: &str) -> [u8; 3] {
-    vm.roster
-        .as_ref()
-        .and_then(|r| r.fighters.iter().find(|f| f.name == name).map(|f| f.color))
-        .or_else(|| bf_content::roster().iter().find(|f| f.name == name).map(|f| f.color))
-        .unwrap_or(UNKNOWN)
 }
 
 /// Draws it into `ui` from `vm`, pushing what the owner does to `out`.

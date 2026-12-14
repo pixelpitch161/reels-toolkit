@@ -28,10 +28,11 @@
 //! - `CheckTools`: `Ok("ffmpeg (sample), found on this PC")`. `CheckFolder` and `CreateFolder`: the folder can be written and the name
 //!   is free, with the command's root and name (empty for `CreateFolder`). `PickFolder`: no folder picked.
 //! - `StopBalance`, `StopSearch`: the run stops and sends nothing more. `SetWorkers`: the searches' "cores" from then
-//!   on (7, the mock-up's, until told). `PreviewBusy`, `RevealFolder`: nothing. `Shutdown`: the thread ends.
+//!   on (7, the mock-up's, until told). `PreviewBusy`, `RevealFolder`, `RevealFile`: nothing. `Shutdown`: the thread
+//!   ends.
 //!
 //! It never reads or writes a file and never touches a folder: `OpenFight` does not open the path, `CreateFolder`
-//! creates nothing, `RevealFolder` shows nothing, `PickFolder` shows no dialog, a job saves nothing.
+//! creates nothing, `RevealFolder` and `RevealFile` show nothing, `DeleteVideo` deletes nothing, `PickFolder` shows no dialog, a job saves nothing.
 //!
 //! Every answer about the fight carries the generation of the command it answers, and every answer about a take or a
 //! job its take number or job id. A newer command of the same kind replaces the run in progress: a new balance run,
@@ -413,6 +414,8 @@ impl Engine {
             | Command::StopHealth
             | Command::PreviewBusy(_)
             | Command::RevealFolder { .. }
+            | Command::RevealFile { .. }
+            | Command::DeleteVideo { .. }
             | Command::Shutdown => {}
         }
     }
