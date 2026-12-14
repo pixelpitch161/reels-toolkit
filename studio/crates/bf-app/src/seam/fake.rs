@@ -400,7 +400,20 @@ impl Engine {
                     });
                 }
             }
-            Command::StopPictures | Command::PreviewBusy(_) | Command::RevealFolder { .. } | Command::Shutdown => {}
+            // A health check answers at once, with the sample's figures for the pair.
+            Command::CheckHealth { pair, .. } => {
+                let stats = sample::health(&pair);
+                self.side.emit(Event::Health {
+                    pair,
+                    handicap: BALANCED,
+                    stats,
+                });
+            }
+            Command::StopPictures
+            | Command::StopHealth
+            | Command::PreviewBusy(_)
+            | Command::RevealFolder { .. }
+            | Command::Shutdown => {}
         }
     }
 
@@ -1057,6 +1070,32 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn a_health_check_is_answered_for_its_pair() {
+        let handle = engine(Pace::Instant);
+        let horn = ["HORN".to_string(), "TROMBONE".to_string()];
+        handle.send(Command::CheckHealth {
+            pair: horn.clone(),
+            draft: flute_trombone(None),
+        });
+        handle.send(Command::StopHealth);
+        let events = drain_until(&handle, |e| matches!(e, Event::Health { .. }));
+        match &events[..] {
+            [Event::Health { pair, handicap, stats }] => {
+                assert_eq!(*pair, horn);
+                assert_eq!(*handicap, [2.0, 0.4]);
+                assert_eq!(*stats, sample::health(&horn));
+            }
+            other => panic!("{other:?}"),
+        }
+        // The sample's figures: French Horn vs Trombone fits no test fight; a pair it has no figures for is even.
+        assert_eq!(sample::health(&horn).fit_rate, 0.0);
+        let tuba = ["FLUTE".to_string(), "TUBA".to_string()];
+        assert_eq!(sample::health(&tuba).win_share, 0.47);
+        let other = ["PIANO".to_string(), "TUBA".to_string()];
+        assert_eq!(sample::health(&other).win_share, 0.5);
     }
 
     #[test]

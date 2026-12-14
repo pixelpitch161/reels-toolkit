@@ -381,6 +381,32 @@ pub fn stats() -> BalanceStats {
     }
 }
 
+/// What the sample engine's health check finds for a pair (UF24): the win share the real app (1.25.0) measured for
+/// the sample request list's pairs on 2026-12-13, 3,000 fights each, else an even split; French Horn vs Trombone
+/// fits no test fight (its fights have about one lead change of the two the story needs). The rest as [`stats`].
+pub fn health(pair: &[String; 2]) -> BalanceStats {
+    const MEASURED: [(&str, &str, f64); 8] = [
+        ("HORN", "TROMBONE", 0.72),
+        ("FLUTE", "HORN", 0.37),
+        ("ALTO SAX", "HORN", 0.49),
+        ("EUPHONIUM", "HORN", 0.42),
+        ("FLUTE", "TUBA", 0.47),
+        ("ALTO SAX", "CLARINET", 0.54),
+        ("BARI SAX", "SOUSAPHONE", 0.74),
+        ("BARI SAX", "TRUMPET", 0.37),
+    ];
+    let win_share = MEASURED
+        .iter()
+        .find(|(left, right, _)| pair[0] == *left && pair[1] == *right)
+        .map_or(0.5, |m| m.2);
+    let mut s = BalanceStats { win_share, ..stats() };
+    if pair[0] == "HORN" && pair[1] == "TROMBONE" {
+        s.fit_rate = 0.0;
+        s.lead_changes_mean = 1.0;
+    }
+    s
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Pictures
 // ---------------------------------------------------------------------------------------------------------------

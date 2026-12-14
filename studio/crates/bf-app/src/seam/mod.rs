@@ -176,6 +176,15 @@ pub enum Command {
     },
     /// Stop drawing card frames and previews, and drop every one asked for.
     StopPictures,
+    /// Check a requested pair's health (UF24): the same balance run as `AutoBalance`, from the draft's handicap, on
+    /// half the engine's threads, beside any other work: `Event::Health`, `Event::HealthFailed` or, once stopped,
+    /// `Event::HealthStopped`. A newer check stops the one running.
+    CheckHealth {
+        pair: [String; 2],
+        draft: Draft,
+    },
+    /// Stop the health check that runs, if any: it answers `Event::HealthStopped` within a fight or two.
+    StopHealth,
     /// The app is closing: stop everything.
     Shutdown,
 }
@@ -286,6 +295,21 @@ pub enum Event {
         venue: String,
         mood: Option<String>,
         frame: Frame,
+    },
+    /// A requested pair's health check found this handicap and these figures at it.
+    Health {
+        pair: [String; 2],
+        handicap: [f64; 2],
+        stats: BalanceStats,
+    },
+    /// A requested pair's health check could not finish, with why in words.
+    HealthFailed {
+        pair: [String; 2],
+        text: String,
+    },
+    /// A requested pair's health check was stopped before it finished.
+    HealthStopped {
+        pair: [String; 2],
     },
     /// Something went wrong that no other event covers, in words.
     Problem {

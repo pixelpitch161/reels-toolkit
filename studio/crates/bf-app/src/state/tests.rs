@@ -2517,3 +2517,321 @@ fn next_request_skips_made_and_missing_pairs() {
     s.dispatch(Action::NextRequest);
     assert_eq!(s.vm.draft, before);
 }
+
+// The health lane (UF24).
+
+/// The pairs `CheckHealth` asked about among `effects`, in order.
+fn health_checks(effects: &[Effect]) -> Vec<[String; 2]> {
+    sent(effects)
+        .into_iter()
+        .filter_map(|c| match c {
+            Command::CheckHealth { pair, .. } => Some(pair),
+            _ => None,
+        })
+        .collect()
+}
+
+fn is_stop_health(c: &Command) -> bool {
+    matches!(c, Command::StopHealth)
+}
+
+fn pair_of(left: &str, right: &str) -> [String; 2] {
+    [left.to_string(), right.to_string()]
+}
+
+/// The first request of the sample list.
+fn horn_trombone() -> [String; 2] {
+    pair_of("HORN", "TROMBONE")
+}
+
+/// The health books saved among `effects`.
+fn health_saves(effects: &[Effect]) -> Vec<crate::model::health::HealthBook> {
+    effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::SaveHealth(book) => Some(book.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The list's pairs that are in the app, in its order, each once.
+fn listed_pairs(s: &AppState) -> Vec<[String; 2]> {
+    let mut pairs: Vec<[String; 2]> = Vec::new();
+    for row in &s.vm.requests.rows {
+        if let Pair::Fighters(p) = &row.pair
+            && p[0] != p[1]
+            && !pairs.contains(p)
+        {
+            pairs.push(p.clone());
+        }
+    }
+    pairs
+}
+
+/// A health check's answer: the sample figures with this win share and fit rate, at x1.0 / x0.8.
+fn health_answer(pair: [String; 2], win_share: f64, fit_rate: f64) -> Event {
+    Event::Health {
+        pair,
+        handicap: [1.0, 0.8],
+        stats: BalanceStats {
+            win_share,
+            fit_rate,
+            ..sample::stats()
+        },
+    }
+}
+
+/// Answers the check of `first` with `answer`, then every check that follows, until none does; returns the pairs
+/// checked, in order.
+fn answer_all(s: &mut AppState, first: [String; 2], answer: impl Fn([String; 2]) -> Event) -> Vec<[String; 2]> {
+    let mut checked = vec![first];
+    loop {
+        let fx = s.apply(answer(checked.last().unwrap().clone()));
+        match &health_checks(&fx)[..] {
+            [] => return checked,
+            [next] => checked.push(next.clone()),
+            more => panic!("one check at a time: {more:?}"),
+        }
+    }
+}
+
+/// An app whose request list arrives while it searches (version "1.25.0"): no health check starts until the
+/// search is stopped, then the list's first pair is checked. With the handle that changes the list.
+fn checking() -> (AppState, Arc<std::sync::Mutex<crate::seam::upkeep::SampleRequests>>) {
+    let mut s = ready();
+    s.set_health_version("1.25.0");
+    test_clock(&mut s, 1_000);
+    searching(&mut s);
+    let up = requests_upkeep(&mut s, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    assert_eq!(s.vm.requests.rows.len(), 13);
+    assert!(health_checks(&s.take_later()).is_empty(), "not while the search runs");
+    assert_eq!(s.vm.health.running, None);
+    let fx = s.dispatch(Action::StopSearch);
+    assert_eq!(health_checks(&fx), [horn_trombone()]);
+    assert_eq!(s.vm.health.running, Some(horn_trombone()));
+    (s, up)
+}
+
+#[test]
+fn health_checks_wait_for_quiet() {
+    let (mut s, _) = checking();
+    assert_eq!((s.vm.health.done, s.vm.health.total), (0, 8));
+    // The check is of the draft that starting the request makes.
+    let mut quiet = ready();
+    test_clock(&mut quiet, 1_000);
+    requests_upkeep(&mut quiet, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    let fx = quiet.take_later();
+    let draft = sent(&fx).into_iter().find_map(|c| match c {
+        Command::CheckHealth { pair, draft } => Some((pair, draft)),
+        _ => None,
+    });
+    assert_eq!(
+        draft,
+        Some((horn_trombone(), quiet.request_draft(&horn_trombone()))),
+        "a quiet app checks as soon as the list arrives"
+    );
+    // One check at a time: nothing more starts while it runs.
+    let fx = s.dispatch(Action::SetCaptionTab(Platform::TikTok));
+    assert!(health_checks(&fx).is_empty());
+    s.poll_upkeep();
+    assert!(health_checks(&s.take_later()).is_empty());
+    // Its answer is kept and saved, and the next pair in the list's order is checked.
+    let fx = s.apply(health_answer(horn_trombone(), 0.72, 0.0));
+    let row = s.vm.health.book.get(&horn_trombone(), "1.25.0").cloned().unwrap();
+    assert_eq!(
+        (row.handicap, row.stats.win_share, row.failed),
+        ([1.0, 0.8], 0.72, None)
+    );
+    assert_eq!(row.checked, 1_000);
+    assert_eq!(health_saves(&fx), [s.vm.health.book.clone()]);
+    assert_eq!(health_checks(&fx), [pair_of("FLUTE", "HORN")]);
+    assert_eq!(s.vm.health.running, Some(pair_of("FLUTE", "HORN")));
+    assert_eq!((s.vm.health.done, s.vm.health.total), (1, 8));
+    // A check that could not finish is Can't make, with its words.
+    let fx = s.apply(Event::HealthFailed {
+        pair: pair_of("FLUTE", "HORN"),
+        text: "The health check could not finish: the fight broke off.".to_string(),
+    });
+    let row =
+        s.vm.health
+            .book
+            .get(&pair_of("FLUTE", "HORN"), "1.25.0")
+            .cloned()
+            .unwrap();
+    assert_eq!(
+        row.failed.as_deref(),
+        Some("The health check could not finish: the fight broke off.")
+    );
+    assert_eq!(health_saves(&fx).len(), 1);
+    assert_eq!(health_checks(&fx).len(), 1, "the next pair");
+}
+
+#[test]
+fn foreground_work_stops_the_health_check() {
+    // A balance.
+    let (mut s, _) = checking();
+    let fx = s.dispatch(Action::AutoBalance);
+    assert_eq!((count(&fx, is_auto_balance), count(&fx, is_stop_health)), (1, 1));
+    // A search.
+    let (mut s, _) = checking();
+    let fx = s.dispatch(Action::SearchOn);
+    assert_eq!((count(&fx, is_start_search), count(&fx, is_stop_health)), (1, 1));
+    // A render.
+    let (mut s, _) = checking();
+    let fx = s.apply(Event::Enqueued {
+        spec: crate::model::queue::JobSpec {
+            title: "Flute vs Trombone".to_string(),
+            colors: [[0xde, 0xe8, 0xf6], [0x78, 0xf0, 0xb8]],
+            theme: "Big top".to_string(),
+            seed: 9120,
+            fight_toml: "seed = 9120\n".to_string(),
+            out_root: PathBuf::from("Videos"),
+            fighters: None,
+            facts: None,
+        },
+    });
+    assert!(s.vm.queue.rendering().is_some());
+    assert_eq!(count(&fx, is_stop_health), 1);
+    // Playback: the stop goes out with the effects the app's next frame takes.
+    let (mut s, _) = checking();
+    let playing = TransportView {
+        playing: true,
+        ..s.vm.transport.clone()
+    };
+    s.player_view(playing.clone(), None);
+    assert_eq!(count(&s.take_later(), is_stop_health), 1);
+    // The stop is sent once, and nothing starts while the work goes on, even once the check has stopped.
+    s.poll_upkeep();
+    let fx = s.dispatch(Action::SetCaptionTab(Platform::TikTok));
+    assert_eq!(count(&fx, is_stop_health) + count(&s.take_later(), is_stop_health), 0);
+    let fx = s.apply(Event::HealthStopped { pair: horn_trombone() });
+    assert!(health_checks(&fx).is_empty());
+    assert_eq!(s.vm.health.running, None);
+    assert!(s.vm.health.book.rows.is_empty());
+    // Once it is quiet again, the stopped pair is checked first.
+    s.player_view(
+        TransportView {
+            playing: false,
+            ..playing
+        },
+        None,
+    );
+    assert_eq!(health_checks(&s.take_later()), [horn_trombone()]);
+}
+
+#[test]
+fn a_late_health_answer_is_dropped() {
+    // The pair left the list while it was checked.
+    let (mut s, up) = checking();
+    let mut list: serde_json::Value = serde_json::from_str(crate::fixtures::requests::SAMPLE).unwrap();
+    list["requests"].as_array_mut().unwrap().remove(0);
+    up.lock().unwrap().answer = Some(Ok(list.to_string()));
+    s.dispatch(Action::RefreshRequests);
+    assert!(s.vm.requests.rows.iter().all(|r| r.fight != "French Horn vs Trombone"));
+    let fx = s.apply(health_answer(horn_trombone(), 0.72, 0.0));
+    assert!(s.vm.health.book.rows.is_empty());
+    assert!(health_saves(&fx).is_empty());
+    assert_eq!(health_checks(&fx), [pair_of("FLUTE", "HORN")], "the lane is free again");
+    // The app's version changed while it was checked.
+    let (mut s, _) = checking();
+    s.set_health_version("1.26.0");
+    let fx = s.apply(health_answer(horn_trombone(), 0.72, 0.0));
+    assert!(s.vm.health.book.rows.is_empty());
+    assert!(health_saves(&fx).is_empty());
+    assert_eq!(
+        health_checks(&fx),
+        [horn_trombone()],
+        "checked again for the new version"
+    );
+    // An answer about another pair than the one being checked changes nothing.
+    let fx = s.apply(health_answer(pair_of("FLUTE", "TUBA"), 0.5, 0.06));
+    assert!(s.vm.health.book.rows.is_empty());
+    assert_eq!(s.vm.health.running, Some(horn_trombone()));
+    assert!(health_checks(&fx).is_empty());
+    let fx = s.apply(Event::HealthStopped {
+        pair: pair_of("FLUTE", "TUBA"),
+    });
+    assert_eq!(s.vm.health.running, Some(horn_trombone()));
+    assert!(health_checks(&fx).is_empty());
+}
+
+#[test]
+fn each_pair_is_checked_once_per_version() {
+    let (mut s, _) = checking();
+    let pairs = listed_pairs(&s);
+    assert_eq!(pairs.len(), 8);
+    let checked = answer_all(&mut s, horn_trombone(), |pair| health_answer(pair, 0.5, 0.06));
+    assert_eq!(checked, pairs, "each pair once, in the list's order");
+    assert_eq!((s.vm.health.done, s.vm.health.total), (8, 8));
+    assert_eq!(s.vm.health.running, None);
+    s.poll_upkeep();
+    assert!(
+        health_checks(&s.take_later()).is_empty(),
+        "nothing more for this version"
+    );
+    // A book an earlier start saved counts as checked.
+    let book = s.vm.health.book.clone();
+    let mut again = ready();
+    again.set_health_version("1.25.0");
+    again.set_health_book(book.clone());
+    test_clock(&mut again, 5_000);
+    requests_upkeep(&mut again, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    assert!(health_checks(&again.take_later()).is_empty());
+    assert_eq!((again.vm.health.done, again.vm.health.total), (8, 8));
+    // Under the next version each pair is checked again, from the first; a pair keeps one row.
+    s.set_health_version("1.26.0");
+    s.poll_upkeep();
+    assert_eq!(health_checks(&s.take_later()), [horn_trombone()]);
+    assert_eq!(s.vm.health.done, 0);
+    let fx = s.apply(health_answer(horn_trombone(), 0.5, 0.06));
+    assert_eq!(s.vm.health.book.rows.len(), 8);
+    assert!(s.vm.health.book.get(&horn_trombone(), "1.26.0").is_some());
+    assert_eq!(health_checks(&fx), [pair_of("FLUTE", "HORN")]);
+}
+
+#[test]
+fn a_checked_request_goes_straight_to_the_search() {
+    let (mut s, _) = checking();
+    let stats = BalanceStats {
+        win_share: 0.47,
+        ..sample::stats()
+    };
+    answer_all(&mut s, horn_trombone(), |pair| Event::Health {
+        pair,
+        handicap: [1.0, 0.42],
+        stats: stats.clone(),
+    });
+    let i = row_index(&s, "Flute vs Tuba");
+    let mut fx = s.dispatch(Action::StartRequest(i));
+    assert_eq!(s.vm.draft.handicap, [1.0, 0.42], "the checked handicap");
+    assert_eq!(s.vm.balance.stats.as_ref(), Some(&stats), "and its numbers");
+    fx.extend(described(&mut s));
+    assert_eq!(count(&fx, is_start_search), 1);
+    assert_eq!(count(&fx, is_auto_balance) + count(&fx, is_measure), 0);
+    assert_eq!(s.vm.shortlist.state, SearchState::Searching);
+    // Checked with other bars than the request's draft has now: the handicap is taken, and measured.
+    let bars = s.vm.draft.bars;
+    let (lo, hi) = s.vm.theme().unwrap().bars;
+    s.dispatch(Action::SetBars(if bars < hi { bars + 1 } else { lo }));
+    let mut fx = s.dispatch(Action::StartRequest(i));
+    assert_eq!(s.vm.draft.handicap, [1.0, 0.42]);
+    assert_eq!(s.vm.balance.stats, None);
+    fx.extend(described(&mut s));
+    assert_eq!((count(&fx, is_measure), count(&fx, is_start_search)), (1, 0));
+}
+
+#[test]
+fn next_request_skips_cant_make() {
+    let (mut s, _) = checking();
+    // French Horn vs Trombone fits no test fight; every other pair is fair.
+    answer_all(&mut s, horn_trombone(), |pair| {
+        let fit = if pair == horn_trombone() { 0.0 } else { 0.06 };
+        health_answer(pair, 0.5, fit)
+    });
+    s.dispatch(Action::NextRequest);
+    assert_eq!(s.vm.draft.request.fight.as_deref(), Some("Flute vs French Horn"));
+    // It can still be started by hand.
+    s.dispatch(Action::StartRequest(row_index(&s, "French Horn vs Trombone")));
+    assert_eq!(s.vm.draft.fighters, horn_trombone());
+}

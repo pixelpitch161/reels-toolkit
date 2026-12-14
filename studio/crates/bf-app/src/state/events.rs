@@ -153,6 +153,10 @@ impl AppState {
             e @ (Event::CardFrames { .. } | Event::CardFramesFailed { .. } | Event::ArenaPreview { .. }) => {
                 self.take_pictures(e)
             }
+            // The health lane (`health.rs`).
+            Event::Health { pair, handicap, stats } => self.health_answer(pair, Ok((handicap, stats)), fx),
+            Event::HealthFailed { pair, text } => self.health_answer(pair, Err(text), fx),
+            Event::HealthStopped { pair } => self.health_stopped(&pair),
         }
     }
 

@@ -682,7 +682,11 @@ mod tests {
         let dir = TempDir::new("worker-requests-no-tools");
         let log = Arc::new(Mutex::new(Vec::new()));
         let w = Worker::start(
-            setup(Some(a_fake_install(dir.path())), Err(super::super::NO_TOOLS.to_string()), log),
+            setup(
+                Some(a_fake_install(dir.path())),
+                Err(super::super::NO_TOOLS.to_string()),
+                log,
+            ),
             no_wake(),
         );
         w.send(Request::FetchRequests);

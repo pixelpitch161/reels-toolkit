@@ -65,9 +65,20 @@ impl AppState {
     /// notes are its weapon, the theme (it gives the key and the chord loops), the chord loop and the music seed
     /// (ruling M2-R14). `None` until the roster arrives.
     pub(crate) fn fight_key(&self) -> Option<FightKey> {
-        self.vm.roster.as_ref()?;
-        let d = &self.vm.draft;
-        let notes_are_a_weapon = (0..2).any(|side| self.vm.fighter(side).is_some_and(|f| f.music_feeds_fight));
+        self.key_of(&self.vm.draft)
+    }
+
+    /// What feeds the fight of the draft `d` (see `fight_key`); the health lane compares a request's draft with the
+    /// one its pair was checked with.
+    pub(crate) fn key_of(&self, d: &Draft) -> Option<FightKey> {
+        let roster = self.vm.roster.as_ref()?;
+        let notes_are_a_weapon = d.fighters.iter().any(|name| {
+            roster
+                .fighters
+                .iter()
+                .find(|f| &f.name == name)
+                .is_some_and(|f| f.music_feeds_fight)
+        });
         Some(FightKey {
             fighters: d.fighters.clone(),
             bars: d.bars,
@@ -417,6 +428,13 @@ impl AppState {
     pub(super) fn numbers(&mut self, stats: BalanceStats) {
         self.measuring = false;
         self.vm.balance.stats = Some(stats);
+    }
+
+    /// Numbers for the current fight that came from elsewhere (a request's health check, UF24): kept as a
+    /// balance's are, then the work they allow starts (`kick`: the search, once the fighters are described).
+    pub(super) fn adopt_numbers(&mut self, stats: BalanceStats, fx: &mut Vec<Effect>) {
+        self.numbers(stats);
+        self.kick(fx);
     }
 
     pub(super) fn set_chord_loop(&mut self, i: usize) {

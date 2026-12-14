@@ -194,7 +194,7 @@ impl AppState {
     /// ends on threads of its own. A removal plan's answer becomes the question; a removal's answer that did not
     /// remove the app returns to it with its sentence; once the app is to close with words to say, Settings is shown,
     /// where they are; a question left open when Settings is left is closed. The request list is fetched and taken
-    /// here too (`poll_requests`): a list to save waits in `later`.
+    /// here too (`poll_requests`): a list to save waits in `later`, as do the health lane's commands (`health_tick`).
     pub fn poll_upkeep(&mut self) {
         let now = self.clock.now();
         self.poll_requests(now);
@@ -229,5 +229,9 @@ impl AppState {
         {
             self.vm.removal = RemovalView::Closed;
         }
+        // The health lane decides last, with the queue's run and the upkeep as they now stand (`health.rs`).
+        let mut later = std::mem::take(&mut self.later);
+        self.health_tick(&mut later);
+        self.later = later;
     }
 }

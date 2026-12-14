@@ -8,7 +8,8 @@
 //!   differ from the last failure's.
 //! - The rows are read against the roster, so a list that comes before the roster is shown once it arrives.
 //! - `StartRequest` opens a new draft for a request: the one picking its pair makes (`request_draft`), with the
-//!   request's handles, comment, pick and count. `NextRequest` starts the first open one whose pair is in the app.
+//!   request's handles, comment, pick and count, at the handicap its pair's health check found (`health.rs`).
+//!   `NextRequest` starts the first open one whose pair is in the app and is not Can't make.
 //!   Whether a request is open, made or done follows the history (`model::requests::state_of`).
 
 use std::fmt;
@@ -228,6 +229,11 @@ impl AppState {
             return;
         }
         let (mut draft, notice) = self.paired_draft(pair);
+        // A pair this version checked starts at the handicap found, with its figures when fed the same (`health.rs`).
+        let checked = self.checked_start(pair, &draft);
+        if let Some((handicap, _)) = &checked {
+            draft.handicap = *handicap;
+        }
         let shown = if row.example.trim().is_empty() {
             row.asks.first().map(|a| a.said.clone()).unwrap_or_default()
         } else {
@@ -256,13 +262,19 @@ impl AppState {
             self.vm.notices.push(Notice { text });
         }
         self.open_draft(draft, fx);
+        if let Some((_, Some(stats))) = checked {
+            self.adopt_numbers(stats, fx);
+        }
     }
 
-    /// `NextRequest`: starts the first request, in the list's order, that is open and whose pair is in the app.
+    /// `NextRequest`: starts the first request, in the list's order, that is open, whose pair is in the app and that
+    /// this version's health check does not call Can't make.
     pub(super) fn next_request(&mut self, fx: &mut Vec<Effect>) {
         let history = &self.vm.history;
         let next = self.vm.requests.rows.iter().position(|row| {
-            matches!(&row.pair, Pair::Fighters(p) if p[0] != p[1]) && state_of(row, history) == RequestState::Open
+            matches!(&row.pair, Pair::Fighters(p) if p[0] != p[1])
+                && state_of(row, history) == RequestState::Open
+                && !self.cant_make(row)
         });
         if let Some(i) = next {
             self.start_request(i, fx);

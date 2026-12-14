@@ -58,6 +58,8 @@ pub struct Boot {
     pub history: History,
     /// The request list an earlier start saved, and when (`store::requests::load_requests`).
     pub requests: Option<(String, u64)>,
+    /// Each requested pair's last health check, as an earlier start saved it (`store::health::load_health`).
+    pub health: crate::model::health::HealthBook,
     /// What loading the settings, the queue and the history had to say.
     pub notices: Vec<Notice>,
     /// The PC's cores.
@@ -200,22 +202,32 @@ pub fn start_with(
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     engine::files::set_parent_window(cc);
     let mut notices = Vec::new();
-    let (settings, queue, history, requests, writer) = match paths.clone() {
+    let (settings, queue, history, requests, health, writer) = match paths.clone() {
         Some(paths) => {
             let (settings, settings_notice) = load_settings(&paths.settings(), cores);
             let (queue, queue_notice) = load_queue(&paths.queue());
             let (history, history_notice) = load_history(&paths.history());
             let requests = crate::store::requests::load_requests(&paths.requests());
+            let (health, health_notice) = crate::store::health::load_health(&paths.health());
             notices.extend(settings_notice);
             notices.extend(queue_notice);
             notices.extend(history_notice);
-            (settings, queue, history, requests, Some(Writer::start(paths)))
+            notices.extend(health_notice);
+            (settings, queue, history, requests, health, Some(Writer::start(paths)))
         }
         None => {
             notices.push(Notice {
                 text: NO_FOLDER.to_string(),
             });
-            (default_settings(cores), Queue::new(), starter_history(), None, None)
+            let health = Default::default();
+            (
+                default_settings(cores),
+                Queue::new(),
+                starter_history(),
+                None,
+                health,
+                None,
+            )
         }
     };
     let engine = match kind {
@@ -231,6 +243,7 @@ pub fn start_with(
         queue,
         history,
         requests,
+        health,
         notices,
         cores,
     };
@@ -332,6 +345,7 @@ impl BfApp {
         if let Some((text, saved)) = boot.requests {
             state.show_saved_requests(text, saved);
         }
+        state.set_health_book(boot.health);
         let started = Instant::now();
         let now: Now = Box::new(move || started.elapsed());
         let player = Player::new(workers, boot.audio, now, waker(&cc.egui_ctx));
@@ -505,6 +519,11 @@ fn carry_out(link: &mut Link, effects: Vec<Effect>) {
             (Link::Live(live), Effect::SaveRequests(json)) => {
                 if let Some(writer) = &live.writer {
                     writer.requests(&json);
+                }
+            }
+            (Link::Live(live), Effect::SaveHealth(book)) => {
+                if let Some(writer) = &live.writer {
+                    writer.health(&book);
                 }
             }
             (Link::Showing { sent }, Effect::Send(command)) => sent.push(command),

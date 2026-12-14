@@ -73,6 +73,7 @@ fn boot(engine: EngineHandle, temp: &Temp) -> Boot {
     Boot {
         history: bf_app::model::history::History::default(),
         requests: None,
+        health: Default::default(),
         engine,
         writer: Some(Writer::start(temp.paths())),
         audio: Box::new(NoAudio::new("No sound device in tests.")),
@@ -95,6 +96,7 @@ fn sample_app<'a>(temp: &Temp) -> Harness<'a, BfApp> {
             Boot {
                 history: bf_app::model::history::History::default(),
                 requests: None,
+                health: Default::default(),
                 engine,
                 writer: Some(Writer::start(paths)),
                 audio: Box::new(NoAudio::new("No sound device in tests.")),
@@ -521,6 +523,7 @@ fn the_sample_app_says_so_in_the_status_bar() {
             Boot {
                 history: bf_app::model::history::History::default(),
                 requests: None,
+                health: Default::default(),
                 engine,
                 writer: Some(Writer::start(paths)),
                 audio: Box::new(NoAudio::new("No sound device in tests.")),

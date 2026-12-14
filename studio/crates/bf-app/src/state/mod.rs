@@ -8,6 +8,7 @@
 
 pub mod events;
 pub mod fight;
+pub mod health;
 pub mod history;
 pub mod pictures;
 pub mod queue_run;
@@ -119,6 +120,8 @@ pub struct ViewModel {
     pub removal: upkeep::RemovalView,
     /// The fight request list (UF1).
     pub requests: requests::RequestsView,
+    /// Each requested pair's health and the check running now (UF24).
+    pub health: health::HealthView,
 }
 
 /// What to do when every fight tried fails the same check ([`ViewModel::theme_way_out`]).
@@ -537,6 +540,8 @@ pub enum Effect {
     SaveHistory(History),
     /// The request list's text, as fetched (`store::requests`).
     SaveRequests(String),
+    /// Each requested pair's last health check (`store::health`).
+    SaveHealth(crate::model::health::HealthBook),
 }
 
 /// What feeds the fight (§4): an answer belongs to the current fight only while this stays the same.
@@ -626,6 +631,8 @@ pub struct AppState {
     clock: requests::Clock,
     /// Effects a poll gave outside `dispatch` and `apply` (`take_later`).
     later: Vec<Effect>,
+    /// The health lane (`health.rs`).
+    health: health::Lane,
 }
 
 impl AppState {
@@ -679,6 +686,7 @@ impl AppState {
             removal: upkeep::RemovalView::Closed,
             failed_fits: Vec::new(),
             requests: requests::RequestsView::default(),
+            health: health::HealthView::default(),
         };
         let mut state = AppState::bare(vm);
         state.after_restart();
@@ -730,6 +738,7 @@ impl AppState {
             requests: requests::Fetching::default(),
             clock: requests::Clock::system(),
             later: Vec::new(),
+            health: health::Lane::default(),
         }
     }
 
@@ -906,9 +915,16 @@ impl AppState {
         if self.vm.transport == transport && self.failed_frame == failed_frame {
             return;
         }
+        let playing_changed = self.vm.transport.playing != transport.playing;
         self.vm.transport = transport;
         self.failed_frame = failed_frame;
         self.vm.status = self.status();
+        // Playback is foreground work: the health lane stops for it and goes on after it (`health.rs`).
+        if playing_changed {
+            let mut later = std::mem::take(&mut self.later);
+            self.health_tick(&mut later);
+            self.later = later;
+        }
     }
 
     /// Shows a step, the Library or Settings. Opening a step starts no work: the balance and the search start as

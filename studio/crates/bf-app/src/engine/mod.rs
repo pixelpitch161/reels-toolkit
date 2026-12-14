@@ -1,15 +1,17 @@
 //! The real engine behind the seam: one coordinator thread that takes the interface's commands and hands each to
 //! the code that answers it.
 //!
-//! The coordinator never does long work itself. Describing a fight, loading the roster, and everything the six
-//! handlers start (balance, search, takes, pictures, jobs, files) runs on a thread of its own, started with [`Ctx::spawn`],
-//! and answers through the [`EventSender`] in [`Ctx`]. The coordinator's routing is written once, here:
+//! The coordinator never does long work itself. Describing a fight, loading the roster, and everything the seven
+//! handlers start (balance, search, takes, pictures, health, jobs, files) runs on a thread of its own, started with
+//! [`Ctx::spawn`], and answers through the [`EventSender`] in [`Ctx`]. The coordinator's routing is written once,
+//! here:
 //!
 //! - `LoadRoster`, `DescribeFight`, `SetWorkers`, `PreviewBusy` and `Shutdown` are answered here;
 //! - `AutoBalance`, `Measure` and `StopBalance` go to [`balance::handle`];
 //! - `StartSearch`, `StopSearch` and `SetFilters` go to [`search::handle`];
 //! - `LoadTake` goes to [`takes::handle`];
 //! - `CardFrames`, `ArenaPreviews` and `StopPictures` go to [`frames::handle`];
+//! - `CheckHealth` and `StopHealth` go to [`health::handle`];
 //! - `Enqueue`, `RunJob`, `CancelJob` and `CheckTools` go to [`jobs::handle`];
 //! - `ScanLibrary`, `OpenFight`, `OpenFightText`, `CheckFolder`, `CreateFolder`, `PickFolder` and `RevealFolder` go
 //!   to [`files::handle`].
@@ -42,6 +44,7 @@ pub mod content;
 pub mod convert;
 pub mod files;
 pub mod frames;
+pub mod health;
 pub mod jobs;
 pub mod search;
 pub mod takes;
@@ -268,13 +271,14 @@ pub fn spawn(waker: Waker, config: EngineConfig) -> EngineHandle {
     handle
 }
 
-/// What the six handlers keep between commands.
+/// What the seven handlers keep between commands.
 #[derive(Default)]
 struct Handlers {
     balance: balance::State,
     search: search::State,
     takes: takes::State,
     frames: frames::State,
+    health: health::State,
     jobs: jobs::State,
     files: files::State,
 }
@@ -331,6 +335,7 @@ fn route(h: &mut Handlers, describer: &Describer, ctx: &Ctx, command: Command) {
         c @ (Command::CardFrames { .. } | Command::ArenaPreviews { .. } | Command::StopPictures) => {
             frames::handle(&mut h.frames, ctx, c)
         }
+        c @ (Command::CheckHealth { .. } | Command::StopHealth) => health::handle(&mut h.health, ctx, c),
         c @ (Command::Enqueue { .. } | Command::RunJob { .. } | Command::CancelJob { .. } | Command::CheckTools) => {
             jobs::handle(&mut h.jobs, ctx, c)
         }
@@ -708,6 +713,11 @@ pub(crate) mod tests {
                 seed: 1,
             },
             Command::StopPictures,
+            Command::CheckHealth {
+                pair: ["FLUTE".to_string(), "TROMBONE".to_string()],
+                draft: d.clone(),
+            },
+            Command::StopHealth,
             Command::LoadRoster,
         ];
         for c in commands {
