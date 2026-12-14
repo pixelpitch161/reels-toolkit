@@ -20,7 +20,8 @@ use super::fight::{first_bass_of, pair_start};
 use super::{AppState, Effect};
 use crate::model::Notice;
 use crate::model::draft::{Draft, Request};
-use crate::model::requests::{Pair, RequestRow, RequestState, check_list, parse_requests, state_of};
+use crate::model::history::History;
+use crate::model::requests::{Pair, RequestKind, RequestRow, RequestState, check_list, parse_requests, state_of};
 
 /// How often the list is fetched again, in seconds.
 pub const REFRESH_EVERY: u64 = 1_800;
@@ -55,6 +56,77 @@ pub struct RequestsView {
     pub search: String,
     /// The row open in the drawer.
     pub selected: Option<usize>,
+}
+
+/// Which filter a row is listed under: Done once its video is ticked Uploaded, else Other ideas for a request
+/// that is not a one-on-one fight, else Not in the app yet when a name is not a fighter, else Can make (Made rows
+/// too: they stay until ticked).
+pub fn filter_of(row: &RequestRow, history: &History) -> RequestFilter {
+    if matches!(state_of(row, history), RequestState::Done { .. }) {
+        RequestFilter::Done
+    } else if row.kind == RequestKind::OtherIdea {
+        RequestFilter::OtherIdeas
+    } else if matches!(row.pair, Pair::Missing(_)) {
+        RequestFilter::NotInApp
+    } else {
+        RequestFilter::CanMake
+    }
+}
+
+/// Whether `row` matches the search `needle` (any case): a part of its fight as written, of a fighter's roster or
+/// shown name, or of a handle (with or without its "@"). An empty search matches every row.
+pub fn matches_search(row: &RequestRow, needle: &str) -> bool {
+    let needle = needle.trim().to_lowercase();
+    if needle.is_empty() {
+        return true;
+    }
+    let bare = needle.trim_start_matches('@');
+    let mut words: Vec<String> = vec![row.fight.to_lowercase()];
+    if let Pair::Fighters(pair) = &row.pair {
+        for name in pair {
+            words.push(name.to_lowercase());
+            words.push(crate::wording::display_name(name).to_lowercase());
+        }
+    }
+    let in_words = words.iter().any(|w| w.contains(&needle));
+    in_words
+        || row.asks.iter().any(|a| {
+            let handle = a.handle.to_lowercase();
+            handle.contains(&needle) || (!bare.is_empty() && handle.trim_start_matches('@').contains(bare))
+        })
+}
+
+impl RequestsView {
+    /// The rows the drawer lists (indexes into `rows`): those under the filter that match the search, most asked
+    /// first (rows asked by as many people keep the list's order).
+    pub fn listed(&self, history: &History) -> Vec<usize> {
+        let mut at: Vec<usize> = (0..self.rows.len())
+            .filter(|&i| {
+                let row = &self.rows[i];
+                filter_of(row, history) == self.filter && matches_search(row, &self.search)
+            })
+            .collect();
+        at.sort_by_key(|&i| std::cmp::Reverse(self.rows[i].people));
+        at
+    }
+
+    /// How many rows `filter` holds, whatever the search.
+    pub fn count(&self, filter: RequestFilter, history: &History) -> usize {
+        self.rows.iter().filter(|r| filter_of(r, history) == filter).count()
+    }
+}
+
+/// How long ago `then` was at `now` (seconds since 1970 UTC), in words: "just now", "5 minutes ago", "3 hours
+/// ago", "2 days ago"; a time after `now` is "just now".
+pub fn ago(then: u64, now: u64) -> String {
+    let secs = now.saturating_sub(then);
+    let (n, one, many) = match secs {
+        0..60 => return "just now".to_string(),
+        60..3_600 => (secs / 60, "minute", "minutes"),
+        3_600..86_400 => (secs / 3_600, "hour", "hours"),
+        _ => (secs / 86_400, "day", "days"),
+    };
+    format!("{} ago", crate::wording::plural(n, one, many))
 }
 
 /// The time in seconds since 1970 UTC: the PC's, or a test's.
@@ -183,6 +255,34 @@ impl AppState {
         view.selected = open.and_then(|fight| rows.iter().position(|r| r.fight == fight));
         view.rows = rows;
         view.skipped = skipped;
+    }
+
+    /// `RequestSearch`: the drawer's search; the open row closes when the search hides it.
+    pub(super) fn request_search(&mut self, text: String) {
+        self.vm.requests.search = text;
+        self.keep_selection_listed();
+    }
+
+    /// `FilterRequests`: the drawer's filter; the open row closes when the filter hides it.
+    pub(super) fn filter_requests(&mut self, filter: RequestFilter) {
+        self.vm.requests.filter = filter;
+        self.keep_selection_listed();
+    }
+
+    /// `SelectRequest(i)`: opens row `i` of the list in the drawer (no work starts); a row the drawer does not list
+    /// changes nothing.
+    pub(super) fn select_request(&mut self, i: usize) {
+        if self.vm.requests.listed(&self.vm.history).contains(&i) {
+            self.vm.requests.selected = Some(i);
+        }
+    }
+
+    /// Closes the open row when the drawer no longer lists it, so Enter never starts a row that is not shown.
+    fn keep_selection_listed(&mut self) {
+        let listed = self.vm.requests.listed(&self.vm.history);
+        if self.vm.requests.selected.is_some_and(|i| !listed.contains(&i)) {
+            self.vm.requests.selected = None;
+        }
     }
 
     /// `RefreshRequests`: fetch now (once the fetch on its way, if any, has answered).

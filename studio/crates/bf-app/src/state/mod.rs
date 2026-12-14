@@ -552,6 +552,12 @@ pub enum Action {
     // Lane B (Tasks 9, 10, 14) adds its actions below this line.
 
     // Lane C (Tasks 12, 13, 15) adds its actions below this line.
+    /// The Requests drawer's search, by fighter or handle (Task 12).
+    RequestSearch(String),
+    /// The Requests drawer's filter chips (Task 12).
+    FilterRequests(requests::RequestFilter),
+    /// A request row clicked: it opens in the drawer (an index into `RequestsView::rows`; Task 12).
+    SelectRequest(usize),
 }
 
 /// The Matchups tab's own state: the selected row, and whether its deletion is being asked about.
@@ -960,6 +966,9 @@ impl AppState {
             // Lane B (Tasks 9, 10, 14) adds its arms below this line.
 
             // Lane C (Tasks 12, 13, 15) adds its arms below this line.
+            Action::RequestSearch(text) => self.request_search(text),
+            Action::FilterRequests(filter) => self.filter_requests(filter),
+            Action::SelectRequest(i) => self.select_request(i),
         }
         self.settle(&mut fx);
         self.after_queue_run(Some(generation), &mut fx);
