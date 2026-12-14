@@ -242,3 +242,83 @@ fn one_column_in_a_narrow_panel() {
     assert!(narrow[0].0.min.x == narrow[1].0.min.x, "one column: {narrow:?}");
     assert!(narrow[0].0.max.x <= PANEL_MIN.0);
 }
+
+#[test]
+fn the_series_line_sits_clear_of_the_numbers() {
+    let _gpu = gpu();
+    // Flute vs Trombone given a series' own handicap (a kit pair); with another handicap set, its way back shows too
+    let mut vm = recipe::uneven();
+    let fighters = vm.draft.fighters.clone();
+    vm.roster
+        .as_mut()
+        .expect("the sample roster")
+        .kit_pairs
+        .push(bf_app::model::roster::KitPair {
+            fighters,
+            theme: vm.draft.theme.clone(),
+            chord_loop: Vec::new(),
+            handicap: [0.86, 1.0],
+            roles: ["lead".to_string(), "bass".to_string()],
+        });
+    vm.draft.handicap = [1.5, 0.7];
+    let mut harness = slot_harness(PANEL, vm, panel);
+    harness.state_mut().state.dispatch(Action::More(RecipeRow::Balance));
+    harness.run();
+    let line = harness
+        .query_all_by(|n| {
+            n.value()
+                .or_else(|| n.label())
+                .is_some_and(|t| t.starts_with("The series' handicap for this match-up"))
+        })
+        .next()
+        .expect("the series line")
+        .rect();
+    let back = harness.get_by_label("Use the series' handicap").rect();
+    let note = harness
+        .query_all_by(|n| {
+            n.value()
+                .or_else(|| n.label())
+                .is_some_and(|t| t.starts_with("Damage is the only thing you can change here"))
+        })
+        .next()
+        .expect("the note under the handicap rows")
+        .rect();
+    // The numbers box's first heading sits 10 under the box's top edge.
+    let numbers_top = harness.get_by_label("Typical K.O.").rect().min.y - 10.0;
+    assert!(
+        line.min.y >= note.max.y,
+        "the series line is under the note: {line:?} {note:?}"
+    );
+    assert!(
+        line.max.y < numbers_top && back.max.y < numbers_top,
+        "the series line {line:?} and its button {back:?} end above the numbers' box at {numbers_top}"
+    );
+    // and on a row of its own: nothing else of the column is drawn across it
+    let across: Vec<String> = harness
+        .query_all_by(|n| n.value().or_else(|| n.label()).is_some_and(|t| !t.is_empty()))
+        .filter(|n| {
+            let r = n.rect();
+            r.min.y < line.max.y && r.max.y > line.min.y && r.width() < PANEL.0 - 1.0
+        })
+        .filter_map(|n| n.accesskit_node().value().or_else(|| n.accesskit_node().label()))
+        .filter(|t| !t.starts_with("The series' handicap") && t != "Use the series' handicap")
+        .collect();
+    assert!(across.is_empty(), "drawn across the series line: {across:?}");
+}
+
+#[test]
+fn music_more_says_where_the_tempo_is_set() {
+    let _gpu = gpu();
+    let mut harness = slot_harness(PANEL, recipe::vm(), panel);
+    harness.state_mut().state.dispatch(Action::More(RecipeRow::Music));
+    harness.run();
+    assert!(has(&harness, bf_app::screens::music::TEMPO_HINT), "the tempo hint");
+    assert!(
+        bf_app::screens::music::TEMPO_HINT.contains("the recipe's Music row"),
+        "the tempo is set in the recipe's Music row on the desk"
+    );
+    assert!(!has(
+        &harness,
+        "Tempo is set on Match-up, because it changes the fight."
+    ));
+}

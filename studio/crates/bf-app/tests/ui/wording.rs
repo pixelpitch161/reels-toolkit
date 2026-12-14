@@ -9,7 +9,7 @@ use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
-use crate::common::{REF, app_harness, gpu};
+use crate::common::{REF, app_harness, gpu, wgpu_setup};
 
 /// Words that keep their capital letter anywhere in a line: first three that the interface reference and the plan
 /// use and the brief's list left out (named in the task report), then the brief's list. "LU" (loudness units, "0.4 LU under
@@ -112,6 +112,41 @@ pub(crate) fn showing<'a>(vm: ViewModel) -> Harness<'a, BfApp> {
     harness
 }
 
+/// A screen drawn the way the desk frame calls its slots.
+pub(crate) type Slot = fn(&mut egui::Ui, &ViewModel, &mut Vec<bf_app::state::Action>);
+
+/// `slot` showing `vm` as it is in a region of `size`, settled; what it pushes is dropped.
+pub(crate) fn slot_showing<'a>(size: (f32, f32), vm: ViewModel, slot: Slot) -> Harness<'a, ViewModel> {
+    let mut harness = Harness::builder()
+        .with_size(egui::Vec2::new(size.0, size.1))
+        .with_pixels_per_point(1.0)
+        .with_render_cursor(false)
+        .wgpu_setup(wgpu_setup())
+        .with_context_setup(bf_app::theme::install)
+        .build_ui_state(
+            move |ui, vm: &mut ViewModel| {
+                let ctx = ui.ctx().clone();
+                let mut root = egui::Ui::new(
+                    ctx.clone(),
+                    egui::Id::unique("slot root"),
+                    egui::UiBuilder::new().max_rect(ctx.content_rect()),
+                );
+                slot(&mut root, vm, &mut Vec::new());
+            },
+            vm,
+        );
+    harness.run();
+    harness
+}
+
+/// The whole desk (toolbar, recipe, stage, right panel, timeline, status bar and any drawer) showing `vm` at the
+/// reference window, settled.
+pub(crate) fn desk_showing<'a>(vm: ViewModel) -> Harness<'a, ViewModel> {
+    slot_showing(REF, vm, |ui, vm, out| {
+        bf_app::screens::desk::show(ui, vm, None, out);
+    })
+}
+
 /// Whether a node is the caption text box, or a line of text inside it: what is typed there is the series' own.
 fn is_caption_box(node: &egui_kittest::Node<'_>) -> bool {
     let mut at = Some(*node);
@@ -129,7 +164,7 @@ fn is_caption_box(node: &egui_kittest::Node<'_>) -> bool {
 
 /// Every accessible name and every text on screen (a label keeps its text in its value), except what is typed in
 /// the caption box.
-pub(crate) fn texts(harness: &Harness<'_, BfApp>) -> Vec<String> {
+pub(crate) fn texts<S>(harness: &Harness<'_, S>) -> Vec<String> {
     harness
         .query_all_by(|_| true)
         .flat_map(|n| {
@@ -381,4 +416,43 @@ fn removal_refused() -> String {
     let layout = bf_pack::install::Layout::under(std::path::Path::new(r"C:\Users\owner\AppData\Local\Not here"));
     let refused = bf_pack::remove::removal_plan(&layout).expect_err("nothing is there");
     bf_app::seam::upkeep::without_os_errors(&refused.to_string())
+}
+
+/// The guide's page.
+fn guide_page() -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/guide/index.html");
+    std::fs::read_to_string(path).expect("the guide's page")
+}
+
+/// US1: the checks fix what they find and say so; nothing on screen or in the guide says a failed check stops a
+/// video. The Queue drawer's checks header says the new words.
+#[test]
+fn no_words_say_a_check_stops_a_video() {
+    let _gpu = gpu();
+    const STOPS: &str = "stops that video";
+    let mut queue = bf_app::fixtures::recipe::queue();
+    queue.desk.drawer = Some(bf_app::model::desk::Drawer::Queue);
+    let shown = texts(&desk_showing(queue));
+    assert!(
+        shown
+            .iter()
+            .any(|t| t == "The checks fix what they find and say so here."),
+        "the Queue drawer's checks header"
+    );
+    assert_eq!(
+        bf_app::screens::render::CHECKS_NOTE,
+        "The checks fix what they find and say so here."
+    );
+    let mut all = shown;
+    for (_, vm) in fixtures() {
+        all.extend(texts(&showing(vm)));
+    }
+    let said: Vec<&String> = all.iter().filter(|t| t.to_lowercase().contains(STOPS)).collect();
+    assert!(said.is_empty(), "on screen: {said:?}");
+    let page = guide_page().to_lowercase();
+    assert!(!page.contains(STOPS), "the guide says a check {STOPS}");
+    assert!(
+        !page.contains("only saved when every check passes"),
+        "the guide says a video is saved only when every check passes"
+    );
 }
