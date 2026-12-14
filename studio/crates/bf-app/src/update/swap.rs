@@ -496,6 +496,8 @@ mod tests {
         }
     }
 
+    // Holding a file open so that it cannot move is a Windows share mode; the app only ships for Windows.
+    #[cfg(windows)]
     #[test]
     fn a_failed_swap_puts_everything_back() {
         let dir = TempDir::new("swap-fails");
@@ -541,6 +543,7 @@ mod tests {
         assert_eq!(at_start(&inst, Some(&logs)), AtStart::Nothing);
     }
 
+    #[cfg(windows)]
     fn hold(path: &Path) -> std::fs::File {
         use std::os::windows::fs::OpenOptionsExt;
         // FILE_SHARE_READ only: no rename or delete while this is open.

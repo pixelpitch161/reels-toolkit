@@ -57,7 +57,7 @@ pub const FRAME_RATE_NOTE: &str = "30 fps is the series' own rate. 60 fps moves 
                                    sound, but the video takes about twice as long to make and the file is larger. A \
                                    change applies to the next video that starts.";
 /// What "Rematch intro" does.
-pub const REMATCH_NOTE: &str = "A fight of a pairing that already has an uploaded fight (either sides, in Matchups) \
+pub const REMATCH_NOTE: &str = "A fight of a pairing that already has an uploaded fight (either side, in Episodes) \
                                 shows REMATCH along the intro card's divider instead of VS. A change applies to the \
                                 next video that starts.";
 /// The "Intro card" switches' words, and what the row says under them.
@@ -313,7 +313,7 @@ fn number_size(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
 
 /// "Best quality" and "Faster", the chosen one inverted, then what they mean. A click on the other pushes
 /// `SetEncode`.
-fn encoding(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+pub(crate) fn encoding(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     ui.add_space((CONTROL_H - SEGMENT_H) / 2.0);
     let options: Vec<(&str, Option<&str>)> = EncodeChoice::ALL.iter().map(|c| (c.label(), None)).collect();
     let chosen = EncodeChoice::ALL.iter().position(|c| *c == vm.settings.encode);

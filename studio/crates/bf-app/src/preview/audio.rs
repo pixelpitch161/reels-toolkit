@@ -499,6 +499,7 @@ mod tests {
         let mut out = NoAudio::new("No sound here.");
         let audio = AudioTake {
             samples: vec![[0.0; 2]; 4].into(),
+            stems: Vec::new(),
         };
         assert_eq!(out.start(audio, 0, true), Err("No sound here.".to_string()));
         assert_eq!(out.position(), None);
@@ -598,6 +599,7 @@ mod tests {
         let mut out = open_audio();
         let audio = AudioTake {
             samples: vec![[0.0; 2]; 48_000].into(),
+            stems: Vec::new(),
         };
         out.start(audio, 0, false).expect("the sound starts");
         let until = Instant::now() + Duration::from_secs(2);

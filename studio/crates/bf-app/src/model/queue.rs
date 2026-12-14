@@ -42,6 +42,14 @@ pub struct JobSpec {
     /// the history was kept; such a job records nothing when it finishes.
     #[serde(default)]
     pub fighters: Option<[String; 2]>,
+    /// The video's arena, story and request, fixed when it was queued (its folder comes when it is done). Missing
+    /// in a job queued before the desk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub facts: Option<crate::model::history::VideoFacts>,
+    /// The video's own show choices, as its draft had them when it was queued; `None` takes Settings' as they
+    /// stand when it starts (and in a job queued before the desk).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show: Option<crate::model::draft::ShowChoices>,
 }
 
 /// One line of a job's check list.
@@ -466,6 +474,8 @@ mod tests {
             seed: 18433,
             fight_toml: "seed = 18433\n".to_string(),
             out_root: std::path::PathBuf::from("Videos/BALLFIGHT"),
+            facts: None,
+            show: None,
         };
         let job = |id, state| Job {
             id,
@@ -523,6 +533,8 @@ mod tests {
             seed: 18433,
             fight_toml: "seed = 18433\n".to_string(),
             out_root: std::path::PathBuf::from("Videos/BALLFIGHT"),
+            facts: None,
+            show: None,
         }
     }
 

@@ -3,11 +3,12 @@
 use std::sync::Arc;
 
 use super::*;
+use crate::model::requests::Pair;
 use crate::model::shortlist::Finish;
-use crate::model::take::AudioTake;
+use crate::model::take::{AudioTake, CardPics};
 use crate::seam::sample;
 
-fn settings() -> Settings {
+pub(super) fn settings() -> Settings {
     Settings {
         output_folder: PathBuf::from("Videos").join("BALLFIGHT"),
         workers: 7,
@@ -20,7 +21,7 @@ fn settings() -> Settings {
     }
 }
 
-fn queue() -> Queue {
+pub(super) fn queue() -> Queue {
     Queue {
         jobs: Vec::new(),
         paused: false,
@@ -29,7 +30,7 @@ fn queue() -> Queue {
 }
 
 /// The commands among `effects`, in order.
-fn sent(effects: &[Effect]) -> Vec<Command> {
+pub(super) fn sent(effects: &[Effect]) -> Vec<Command> {
     effects
         .iter()
         .filter_map(|e| match e {
@@ -40,7 +41,7 @@ fn sent(effects: &[Effect]) -> Vec<Command> {
 }
 
 /// The player commands among `effects`, in order.
-fn played(effects: &[Effect]) -> Vec<&PlayerCmd> {
+pub(super) fn played(effects: &[Effect]) -> Vec<&PlayerCmd> {
     effects
         .iter()
         .filter_map(|e| match e {
@@ -50,49 +51,49 @@ fn played(effects: &[Effect]) -> Vec<&PlayerCmd> {
         .collect()
 }
 
-fn count(effects: &[Effect], what: fn(&Command) -> bool) -> usize {
+pub(super) fn count(effects: &[Effect], what: fn(&Command) -> bool) -> usize {
     sent(effects).iter().filter(|c| what(c)).count()
 }
 
-fn is_measure(c: &Command) -> bool {
+pub(super) fn is_measure(c: &Command) -> bool {
     matches!(c, Command::Measure { .. })
 }
 
-fn is_auto_balance(c: &Command) -> bool {
+pub(super) fn is_auto_balance(c: &Command) -> bool {
     matches!(c, Command::AutoBalance { .. })
 }
 
-fn is_start_search(c: &Command) -> bool {
+pub(super) fn is_start_search(c: &Command) -> bool {
     matches!(c, Command::StartSearch { .. })
 }
 
-fn is_describe(c: &Command) -> bool {
+pub(super) fn is_describe(c: &Command) -> bool {
     matches!(c, Command::DescribeFight { .. })
 }
 
 /// A new app that has its roster: FLUTE vs TROMBONE, generation 1.
-fn ready() -> AppState {
+pub(super) fn ready() -> AppState {
     let (mut s, _) = AppState::new(settings(), queue(), Vec::new(), 8);
     s.apply(Event::Roster(sample::roster()));
     s
 }
 
-fn go(s: &mut AppState, step: Step) -> Vec<Effect> {
-    s.dispatch(Action::Go(View::Step(step)))
+pub(super) fn go(s: &mut AppState, view: View) -> Vec<Effect> {
+    s.dispatch(Action::Go(view))
 }
 
-fn handicap(side: usize, value: f64, released: bool) -> Action {
+pub(super) fn handicap(side: usize, value: f64, released: bool) -> Action {
     Action::SetHandicap { side, value, released }
 }
 
-fn pick(side: usize, name: &str) -> Action {
+pub(super) fn pick(side: usize, name: &str) -> Action {
     Action::PickFighter {
         side,
         name: name.to_string(),
     }
 }
 
-fn fight_info(generation: Gen, captions: CaptionTexts) -> Event {
+pub(super) fn fight_info(generation: Gen, captions: CaptionTexts) -> Event {
     Event::FightInfo {
         r#gen: generation,
         pair_rules: vec!["A live lance knocks a risen cobra flat.".to_string()],
@@ -103,7 +104,7 @@ fn fight_info(generation: Gen, captions: CaptionTexts) -> Event {
     }
 }
 
-fn sample_list() -> Shortlist {
+pub(super) fn sample_list() -> Shortlist {
     Shortlist {
         rows: sample::stories(),
         fits_total: 212,
@@ -113,7 +114,7 @@ fn sample_list() -> Shortlist {
     }
 }
 
-fn story_with(seed: u64, t_fight: f64, winner: Option<usize>) -> StoryView {
+pub(super) fn story_with(seed: u64, t_fight: f64, winner: Option<usize>) -> StoryView {
     StoryView {
         t_fight,
         winner,
@@ -121,7 +122,7 @@ fn story_with(seed: u64, t_fight: f64, winner: Option<usize>) -> StoryView {
     }
 }
 
-fn picture(take: TakeId, story: StoryView) -> Event {
+pub(super) fn picture(take: TakeId, story: StoryView) -> Event {
     Event::TakePicture {
         take,
         story,
@@ -129,14 +130,15 @@ fn picture(take: TakeId, story: StoryView) -> Event {
     }
 }
 
-fn quiet() -> AudioTake {
+pub(super) fn quiet() -> AudioTake {
     AudioTake {
         samples: Arc::from(vec![[0.0f32; 2]; 4]),
+        stems: Vec::new(),
     }
 }
 
 /// The take number the last `LoadTake` among `effects` asked for.
-fn take_of(effects: &[Effect]) -> TakeId {
+pub(super) fn take_of(effects: &[Effect]) -> TakeId {
     sent(effects)
         .iter()
         .rev()
@@ -150,7 +152,7 @@ fn take_of(effects: &[Effect]) -> TakeId {
 #[test]
 fn starts_by_asking_for_the_roster() {
     let (s, fx) = AppState::new(settings(), queue(), Vec::new(), 8);
-    assert_eq!(s.vm.view, View::Step(Step::Matchup));
+    assert_eq!(s.vm.view, View::Desk, "the app starts on the desk");
     assert_eq!(
         sent(&fx),
         vec![
@@ -236,7 +238,7 @@ fn every_fight_input_starts_a_new_generation() {
     ];
     for action in actions {
         let mut s = ready();
-        go(&mut s, Step::Seeds);
+        go(&mut s, View::Desk);
         s.apply(Event::Shortlist {
             r#gen: s.generation(),
             list: sample_list(),
@@ -247,7 +249,7 @@ fn every_fight_input_starts_a_new_generation() {
             stats: sample::stats(),
         });
         assert!(s.vm.balance.stats.is_some());
-        go(&mut s, Step::Matchup);
+        go(&mut s, View::Desk);
         let before = s.generation();
         let fx = s.dispatch(action.clone());
         assert_eq!(s.generation(), before + 1, "{action:?}");
@@ -398,7 +400,7 @@ fn notes_that_are_a_weapon_feed_the_fight() {
 #[test]
 fn late_results_are_dropped() {
     let mut s = ready();
-    go(&mut s, Step::Seeds);
+    go(&mut s, View::Desk);
     let first = take_of(&s.dispatch(Action::SelectSeed(20418)));
     let second = take_of(&s.dispatch(Action::SelectSeed(7731)));
     assert_ne!(first, second);
@@ -497,39 +499,38 @@ fn releasing_the_handicap_measures() {
 }
 
 #[test]
-fn opening_balance_balances_once() {
+fn opening_a_view_starts_no_work() {
     let mut s = ready();
-    let fx = go(&mut s, Step::Balance);
-    assert_eq!(s.vm.view, View::Step(Step::Balance));
-    assert_eq!(s.vm.step, Step::Balance);
-    assert_eq!(count(&fx, is_auto_balance), 1);
-    assert_eq!(sent(&fx).len(), 1);
-    assert!(s.vm.balance.running.is_some());
-    go(&mut s, Step::Matchup);
-    assert!(sent(&go(&mut s, Step::Balance)).is_empty());
+    for view in [View::Episodes, View::Settings, View::Desk] {
+        assert_eq!(count(&go(&mut s, view), is_fight_work), 0, "{view:?}");
+    }
+    assert_eq!(s.vm.view, View::Desk);
+    // The description starts the balance, once; opening the desk or a recipe row adds nothing.
+    assert_eq!(count(&described(&mut s), is_auto_balance), 1);
+    assert_eq!(count(&go(&mut s, View::Desk), is_fight_work), 0);
+    for row in crate::model::desk::RecipeRow::ALL {
+        assert_eq!(
+            count(&s.dispatch(Action::OpenRow(Some(row))), is_fight_work),
+            0,
+            "{row:?}"
+        );
+    }
 
-    // With a handicap of its own the fight is measured, once.
-    let mut s = ready();
-    s.dispatch(handicap(0, 2.0, false));
-    let fx = go(&mut s, Step::Balance);
-    assert_eq!(count(&fx, is_measure), 1);
-    assert_eq!(sent(&fx).len(), 1);
-    go(&mut s, Step::Matchup);
-    assert!(sent(&go(&mut s, Step::Balance)).is_empty());
-
-    // With numbers already there, nothing is asked.
+    // With numbers already there, the description starts the search instead.
     let mut s = ready();
     s.apply(Event::Measured {
         r#gen: s.generation(),
         stats: sample::stats(),
     });
-    assert!(sent(&go(&mut s, Step::Balance)).is_empty());
+    let fx = described(&mut s);
+    assert_eq!(count(&fx, is_auto_balance) + count(&fx, is_measure), 0, "{fx:?}");
+    assert_eq!(count(&fx, is_start_search), 1, "{fx:?}");
 }
 
 #[test]
 fn a_balanced_handicap_keeps_its_numbers() {
     let mut s = ready();
-    go(&mut s, Step::Balance);
+    described(&mut s);
     let old = s.generation();
     s.apply(Event::BalanceProgress {
         r#gen: old,
@@ -547,9 +548,11 @@ fn a_balanced_handicap_keeps_its_numbers() {
     assert_eq!(s.vm.balance.stats, Some(sample::stats()));
     assert_eq!(s.vm.balance.running, None);
     assert!(
-        sent(&fx).is_empty(),
-        "a finished balance is not stopped, and Balance starts no search"
+        matches!(&sent(&fx)[..], [Command::StartSearch { r#gen, .. }] if *r#gen == old + 1),
+        "a finished balance is not stopped, and its numbers start the search: {fx:?}"
     );
+    assert_eq!(s.vm.status, "Searching on 7 cores");
+    s.dispatch(Action::StopSearch);
     assert_eq!(s.vm.status, "Balanced on 3,000 fights in 1.4 s");
 
     // The numbers belong to the new generation: a measurement for the old one is late.
@@ -565,7 +568,7 @@ fn a_balanced_handicap_keeps_its_numbers() {
 
     // The same handicap keeps the generation.
     let mut s = ready();
-    go(&mut s, Step::Balance);
+    described(&mut s);
     let generation = s.generation();
     s.apply(Event::Balanced {
         r#gen: generation,
@@ -579,9 +582,12 @@ fn a_balanced_handicap_keeps_its_numbers() {
 #[test]
 fn a_stopped_balance_ignores_what_was_on_its_way() {
     let mut s = ready();
-    go(&mut s, Step::Balance);
+    described(&mut s);
     let fx = s.dispatch(Action::StopBalance);
-    assert!(matches!(&sent(&fx)[..], [Command::StopBalance]));
+    assert!(matches!(
+        &sent(&fx)[..],
+        [Command::StopBalance, Command::StartSearch { .. }]
+    ));
     assert_eq!(s.vm.balance.running, None);
     let before = s.vm.clone();
     for event in [
@@ -604,9 +610,9 @@ fn a_stopped_balance_ignores_what_was_on_its_way() {
 #[test]
 fn a_failed_balance_ends_on_screen() {
     let text = "The balance could not finish: a fight broke off.";
-    // A balance run that fails: nothing runs, the reason is a notice, and opening Balance does not retry.
+    // A balance run that fails: nothing runs, the reason is a notice, and nothing retries by itself.
     let mut s = ready();
-    go(&mut s, Step::Balance);
+    described(&mut s);
     assert!(s.vm.balance.running.is_some());
     let fx = s.apply(Event::BalanceFailed {
         r#gen: s.generation(),
@@ -616,26 +622,26 @@ fn a_failed_balance_ends_on_screen() {
     assert_eq!(s.vm.balance.running, None);
     assert_eq!(s.vm.balance.stats, None);
     assert_eq!(s.vm.notices, vec![Notice { text: text.to_string() }]);
-    go(&mut s, Step::Matchup);
-    assert!(sent(&go(&mut s, Step::Balance)).is_empty(), "no retry loop");
+    go(&mut s, View::Desk);
+    assert!(sent(&go(&mut s, View::Desk)).is_empty(), "no retry loop");
     // The button still starts one by hand.
     assert_eq!(count(&s.dispatch(Action::AutoBalance), is_auto_balance), 1);
 
     // A measurement that fails ends the same way.
     let mut s = ready();
-    s.dispatch(handicap(0, 2.0, false));
-    assert_eq!(count(&go(&mut s, Step::Balance), is_measure), 1);
+    described(&mut s);
+    assert_eq!(count(&s.dispatch(handicap(0, 2.0, true)), is_measure), 1);
     s.apply(Event::BalanceFailed {
         r#gen: s.generation(),
         text: text.to_string(),
     });
-    go(&mut s, Step::Matchup);
-    assert!(sent(&go(&mut s, Step::Balance)).is_empty(), "no retry loop");
+    go(&mut s, View::Desk);
+    assert!(sent(&go(&mut s, View::Desk)).is_empty(), "no retry loop");
     assert_eq!(s.vm.notices.len(), 1);
 
     // A failure of another generation changes nothing.
     let mut s = ready();
-    go(&mut s, Step::Balance);
+    described(&mut s);
     let before = s.vm.clone();
     assert!(
         s.apply(Event::BalanceFailed {
@@ -648,18 +654,23 @@ fn a_failed_balance_ends_on_screen() {
 }
 
 #[test]
-fn opening_seeds_starts_one_search() {
+fn numbers_start_one_search() {
     let mut s = ready();
-    let fx = go(&mut s, Step::Seeds);
+    described(&mut s);
+    let fx = s.apply(Event::Balanced {
+        r#gen: s.generation(),
+        handicap: [1.0, 1.0],
+        stats: sample::stats(),
+    });
     assert_eq!(count(&fx, is_start_search), 1);
     assert_eq!(sent(&fx).len(), 1);
     assert!(matches!(&sent(&fx)[0], Command::StartSearch { r#gen, filters, .. }
         if *r#gen == s.generation() && *filters == FilterSpec::default()));
     assert_eq!(s.vm.shortlist.state, SearchState::Searching);
     assert_eq!(s.vm.status, "Searching on 7 cores");
-    assert!(sent(&go(&mut s, Step::Seeds)).is_empty());
-    go(&mut s, Step::Music);
-    assert!(sent(&go(&mut s, Step::Seeds)).is_empty());
+    assert!(sent(&go(&mut s, View::Desk)).is_empty());
+    go(&mut s, View::Desk);
+    assert!(sent(&go(&mut s, View::Desk)).is_empty());
 
     // The shortlist arrives; stopping and going on.
     s.apply(Event::Shortlist {
@@ -676,42 +687,32 @@ fn opening_seeds_starts_one_search() {
 }
 
 #[test]
-fn a_new_fight_on_seeds_restarts_the_search() {
-    let mut s = ready();
-    s.dispatch(Action::AutoBalance);
-    go(&mut s, Step::Seeds);
-    let old = s.generation();
-    let fx = s.apply(Event::Balanced {
-        r#gen: old,
-        handicap: [2.0, 0.4],
-        stats: sample::stats(),
-    });
-    assert_eq!(count(&fx, is_start_search), 1);
-    assert!(
-        sent(&fx)
-            .iter()
-            .any(|c| matches!(c, Command::StartSearch { r#gen, draft, .. }
-        if *r#gen == old + 1 && draft.handicap == [2.0, 0.4]))
-    );
-    assert_eq!(s.vm.shortlist.state, SearchState::Searching);
-
-    let mut s = ready();
-    go(&mut s, Step::Balance);
-    let fx = s.apply(Event::Balanced {
-        r#gen: s.generation(),
-        handicap: [2.0, 0.4],
-        stats: sample::stats(),
-    });
-    assert_eq!(count(&fx, is_start_search), 0);
-    assert_eq!(s.vm.shortlist.state, SearchState::Idle);
-    // It restarts when Seeds is next shown.
-    assert_eq!(count(&go(&mut s, Step::Seeds), is_start_search), 1);
+fn a_new_fight_restarts_the_search_on_any_view() {
+    for view in [View::Desk, View::Episodes, View::Settings] {
+        let mut s = ready();
+        described(&mut s);
+        go(&mut s, view);
+        let old = s.generation();
+        let fx = s.apply(Event::Balanced {
+            r#gen: old,
+            handicap: [2.0, 0.4],
+            stats: sample::stats(),
+        });
+        let searches: Vec<Command> = sent(&fx).into_iter().filter(is_start_search).collect();
+        assert!(
+            matches!(&searches[..], [Command::StartSearch { r#gen, draft, .. }]
+                if *r#gen == old + 1 && draft.handicap == [2.0, 0.4]),
+            "{view:?}: {fx:?}"
+        );
+        assert_eq!(s.vm.shortlist.state, SearchState::Searching);
+        assert_eq!(count(&go(&mut s, View::Desk), is_start_search), 0, "once");
+    }
 }
 
 #[test]
 fn choosing_a_seed_asks_for_its_take() {
     let mut s = ready();
-    go(&mut s, Step::Seeds);
+    go(&mut s, View::Desk);
     let fx = s.dispatch(Action::SelectSeed(18433));
     assert_eq!(s.vm.draft.seed, Some(18433));
     assert!(s.vm.take.loading);
@@ -729,9 +730,13 @@ fn choosing_a_seed_asks_for_its_take() {
 
 #[test]
 fn the_picture_starts_at_fight() {
-    for (step, autoplay) in [(Step::Seeds, true), (Step::Music, false)] {
+    // On the desk the picked fight plays at once; a take asked while Episodes or Settings shows waits paused.
+    for (view, autoplay) in [(View::Desk, true), (View::Episodes, false)] {
         let mut s = ready();
-        go(&mut s, step);
+        if view == View::Desk {
+            searching(&mut s);
+        }
+        go(&mut s, view);
         let take = take_of(&s.dispatch(Action::SelectSeed(18433)));
         let fx = s.apply(picture(take, story_with(18433, 3.6, Some(1))));
         match &played(&fx)[..] {
@@ -745,13 +750,13 @@ fn the_picture_starts_at_fight() {
             ] => {
                 assert_eq!(*t, take);
                 assert_eq!(*start, 108);
-                assert_eq!(*a, autoplay, "{step:?}");
+                assert_eq!(*a, autoplay, "{view:?}");
             }
             other => panic!("expected one Load, got {other:?}"),
         }
         assert!(!s.vm.take.loading);
         assert_eq!(s.vm.take.story.as_ref().map(|t| t.seed), Some(18433));
-        let status = if step == Step::Seeds {
+        let status = if view == View::Desk {
             "Searching on 7 cores"
         } else {
             "Seed 18433 is ready"
@@ -828,18 +833,22 @@ fn every_fit_failing_the_same_check_says_try_another_theme() {
 #[test]
 fn a_seed_with_no_winner_cannot_be_used() {
     let mut s = ready();
-    go(&mut s, Step::Seeds);
+    go(&mut s, View::Desk);
     s.dispatch(Action::UseSeed);
-    assert_eq!(s.vm.view, View::Step(Step::Seeds), "no take yet");
+    assert_eq!(s.vm.desk.open, None, "no take yet");
     let take = take_of(&s.dispatch(Action::SelectSeed(902)));
     s.apply(picture(take, story_with(902, 3.6, None)));
     s.dispatch(Action::UseSeed);
-    assert_eq!(s.vm.view, View::Step(Step::Seeds));
+    assert_eq!(s.vm.desk.open, None);
     let take = take_of(&s.dispatch(Action::SelectSeed(18433)));
     s.apply(picture(take, story_with(18433, 3.6, Some(1))));
     s.dispatch(Action::UseSeed);
-    assert_eq!(s.vm.view, View::Step(Step::Music));
-    assert_eq!(s.vm.step, Step::Music);
+    assert_eq!(
+        s.vm.desk.open,
+        Some(crate::model::desk::RecipeRow::Music),
+        "the Music row opens"
+    );
+    assert_eq!(s.vm.view, View::Desk);
 }
 
 #[test]
@@ -943,11 +952,11 @@ fn a_fight_problem_holds_every_request() {
     });
     assert_eq!(s.vm.fight_problem.as_deref(), Some("These two cannot fight yet."));
     assert_eq!(s.vm.status, "These two cannot fight yet.");
-    assert!(sent(&go(&mut s, Step::Balance)).is_empty());
+    assert!(sent(&go(&mut s, View::Desk)).is_empty());
     assert!(sent(&s.dispatch(Action::AutoBalance)).is_empty());
     assert!(sent(&s.dispatch(handicap(0, 2.0, true))).is_empty());
     assert!(sent(&s.dispatch(Action::ResetHandicap)).is_empty());
-    assert!(sent(&go(&mut s, Step::Seeds)).is_empty());
+    assert!(sent(&go(&mut s, View::Desk)).is_empty());
     assert!(sent(&s.dispatch(Action::SearchOn)).is_empty());
     assert!(sent(&s.dispatch(Action::SelectSeed(18433))).is_empty());
     assert_eq!(s.vm.shortlist.state, SearchState::Idle);
@@ -1015,14 +1024,14 @@ fn showing_keeps_the_view_model() {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// A new app with `roster`.
-fn ready_with(roster: Roster) -> AppState {
+pub(super) fn ready_with(roster: Roster) -> AppState {
     let (mut s, _) = AppState::new(settings(), queue(), Vec::new(), 8);
     s.apply(Event::Roster(roster));
     s
 }
 
 /// The sample roster with a second theme, "dark_waltz".
-fn two_themes() -> Roster {
+pub(super) fn two_themes() -> Roster {
     let mut roster = sample::roster();
     let second = ThemeEntry {
         name: "dark_waltz".to_string(),
@@ -1035,8 +1044,8 @@ fn two_themes() -> Roster {
 }
 
 /// Gives the generation everything it can hold: a search with rows, numbers, a chosen seed with its picture.
-fn with_everything(s: &mut AppState) {
-    go(s, Step::Seeds);
+pub(super) fn with_everything(s: &mut AppState) {
+    go(s, View::Desk);
     s.apply(Event::Shortlist {
         r#gen: s.generation(),
         list: sample_list(),
@@ -1047,10 +1056,10 @@ fn with_everything(s: &mut AppState) {
     });
     let take = take_of(&s.dispatch(Action::SelectSeed(18433)));
     s.apply(picture(take, sample::story(18433)));
-    go(s, Step::Matchup);
+    go(s, View::Desk);
 }
 
-fn assert_cleared(s: &AppState, what: &str) {
+pub(super) fn assert_cleared(s: &AppState, what: &str) {
     assert_eq!(s.vm.draft.seed, None, "{what}");
     assert!(s.vm.shortlist.rows.is_empty(), "{what}");
     assert_eq!(s.vm.shortlist.state, SearchState::Idle, "{what}");
@@ -1083,7 +1092,7 @@ fn the_theme_feeds_a_note_weapon_fight() {
 #[test]
 fn an_opened_draft_always_begins_a_new_generation() {
     let mut s = ready();
-    go(&mut s, Step::Seeds);
+    searching(&mut s);
     let before = s.generation();
     let opened = Draft {
         seed: Some(20418),
@@ -1099,8 +1108,11 @@ fn an_opened_draft_always_begins_a_new_generation() {
     assert_eq!(s.vm.draft.seed, Some(20418), "the seed survives");
     assert_eq!(count(&fx, is_describe), 1);
     assert_eq!(count(&fx, |c| matches!(c, Command::StopSearch)), 1);
-    let searches: Vec<Command> = sent(&fx).into_iter().filter(is_start_search).collect();
-    assert!(matches!(&searches[..], [Command::StartSearch { r#gen, .. }] if *r#gen == before + 1));
+    assert_eq!(
+        count(&fx, is_fight_work),
+        1,
+        "only the stop: the new work waits for the fighters' description"
+    );
     assert_eq!(
         count(&fx, |c| matches!(c, Command::LoadTake { .. })),
         0,
@@ -1116,11 +1128,16 @@ fn an_opened_draft_always_begins_a_new_generation() {
 
     // A description for the generation before the opening is late.
     // (The opened seed's folder check, which this direct call skipped, goes out with the next event: Task 12.)
-    let before_info = s.vm.clone();
+    // (The status line is worked out again after every event; the direct calls above skipped it.)
+    let without_status = |vm: &ViewModel| ViewModel {
+        status: String::new(),
+        ..vm.clone()
+    };
+    let before_info = without_status(&s.vm);
     let fx = s.apply(fight_info(before, sample::captions()));
     assert!(matches!(&sent(&fx)[..], [Command::CheckFolder { .. }]), "{fx:?}");
     assert_eq!(fx.len(), 1);
-    assert_eq!(s.vm, before_info);
+    assert_eq!(without_status(&s.vm), before_info);
 }
 
 #[test]
@@ -1163,7 +1180,7 @@ fn a_description_of_the_other_order_is_dropped_after_a_swap_and_back() {
 #[test]
 fn a_late_searching_update_keeps_the_stop() {
     let mut s = ready();
-    go(&mut s, Step::Seeds);
+    searching(&mut s);
     s.dispatch(Action::StopSearch);
     s.apply(Event::Shortlist {
         r#gen: s.generation(),
@@ -1171,13 +1188,13 @@ fn a_late_searching_update_keeps_the_stop() {
     });
     assert_eq!(s.vm.shortlist.state, SearchState::Stopped);
     assert_eq!(s.vm.shortlist.rows, sample::stories(), "the rows are taken");
-    assert_eq!(s.vm.status, "Flute vs Trombone, not balanced yet");
+    assert_eq!(s.vm.status, "Balanced on 3,000 fights in 1.4 s");
 }
 
 #[test]
 fn keep_searching_acts_only_when_no_search_runs() {
     let mut s = ready();
-    go(&mut s, Step::Seeds);
+    searching(&mut s);
     assert!(sent(&s.dispatch(Action::SearchOn)).is_empty(), "already searching");
     s.apply(Event::Shortlist {
         r#gen: s.generation(),
@@ -1192,7 +1209,7 @@ fn keep_searching_acts_only_when_no_search_runs() {
 #[test]
 fn a_fight_problem_stops_what_runs() {
     let mut s = ready();
-    go(&mut s, Step::Seeds);
+    searching(&mut s);
     s.dispatch(Action::AutoBalance);
     let fx = s.apply(Event::FightInfo {
         r#gen: s.generation(),
@@ -1209,12 +1226,13 @@ fn a_fight_problem_stops_what_runs() {
 }
 
 #[test]
-fn a_stopped_balance_is_not_restarted_by_opening_balance() {
+fn a_stopped_balance_is_not_restarted_by_itself() {
     let mut s = ready();
-    go(&mut s, Step::Balance);
+    described(&mut s);
     s.dispatch(Action::StopBalance);
-    go(&mut s, Step::Matchup);
-    assert!(sent(&go(&mut s, Step::Balance)).is_empty(), "the owner stopped it");
+    go(&mut s, View::Desk);
+    let fx = go(&mut s, View::Desk);
+    assert_eq!(count(&fx, is_fight_work), 0, "the owner stopped it: {fx:?}");
     assert_eq!(count(&s.dispatch(Action::AutoBalance), is_auto_balance), 1);
     s.dispatch(Action::StopBalance);
     let fx = s.dispatch(handicap(0, 1.0, true));
@@ -1222,11 +1240,9 @@ fn a_stopped_balance_is_not_restarted_by_opening_balance() {
 
     // A new generation forgets the stop.
     let mut s = ready();
-    go(&mut s, Step::Balance);
+    described(&mut s);
     s.dispatch(Action::StopBalance);
-    go(&mut s, Step::Matchup);
-    s.dispatch(Action::SetBars(30));
-    assert_eq!(count(&go(&mut s, Step::Balance), is_auto_balance), 1);
+    assert_eq!(count(&s.dispatch(Action::SetBars(30)), is_auto_balance), 1);
 }
 
 #[test]
@@ -1241,12 +1257,12 @@ fn the_status_follows_one_order() {
     });
     assert_eq!(s.vm.status, "Balanced on 3,000 fights in 1.4 s");
     // 3. A take outranks the numbers.
-    go(&mut s, Step::Music);
+    go(&mut s, View::Desk);
     let take = take_of(&s.dispatch(Action::SelectSeed(18433)));
     s.apply(picture(take, sample::story(18433)));
     assert_eq!(s.vm.status, "Seed 18433 is ready");
     // 2. A running search outranks the take; stopping it gives the take back.
-    go(&mut s, Step::Seeds);
+    described(&mut s);
     assert_eq!(s.vm.status, "Searching on 7 cores");
     s.dispatch(Action::StopSearch);
     assert_eq!(s.vm.status, "Seed 18433 is ready");
@@ -1267,10 +1283,9 @@ fn the_status_follows_one_order() {
     });
     assert_eq!(s.vm.status, "These two cannot fight yet.");
 
-    // On Seeds, a Balanced that begins a new generation restarts the search, and the status says so.
+    // A Balanced that begins a new generation restarts the search, and the status says so.
     let mut s = ready();
-    s.dispatch(Action::AutoBalance);
-    go(&mut s, Step::Seeds);
+    described(&mut s);
     s.apply(Event::Balanced {
         r#gen: s.generation(),
         handicap: [2.0, 0.4],
@@ -1344,7 +1359,7 @@ fn the_bars_stay_inside_the_theme() {
 }
 
 /// The transport as the player shows it with a take loaded at frame `frame`, with `sound`.
-fn transport(frame: u32, sound: SoundState) -> TransportView {
+pub(super) fn transport(frame: u32, sound: SoundState) -> TransportView {
     TransportView {
         enabled: true,
         frame,
@@ -1352,6 +1367,8 @@ fn transport(frame: u32, sound: SoundState) -> TransportView {
         looping: true,
         safe_zone: false,
         sound,
+        highlights: false,
+        solo: None,
     }
 }
 
@@ -1373,7 +1390,7 @@ fn the_players_view_is_copied_and_its_lines_join_the_status_order() {
     // 2. A frame that could not be drawn outranks it, and the search, and goes when the player says it is drawn.
     s.player_view(transport(1200, SoundState::NoDevice), Some(1200));
     assert_eq!(s.vm.status, "Frame 1200 could not be drawn. Try another seed.");
-    go(&mut s, Step::Seeds);
+    go(&mut s, View::Desk);
     assert_eq!(
         s.vm.status, "Frame 1200 could not be drawn. Try another seed.",
         "it outranks the search"
@@ -1407,7 +1424,7 @@ fn the_same_view_again_changes_nothing() {
 }
 
 /// A new app with the engine's own roster (milestone 3: the 20 kit fighters and 14 themes).
-fn real() -> AppState {
+pub(super) fn real() -> AppState {
     ready_with(crate::engine::content::roster())
 }
 
@@ -1531,30 +1548,33 @@ fn the_series_handicap_comes_back() {
 /// Review Focus 7: for a PIANO pair a theme (so its key) or loop change is a new fight, so the search starts over;
 /// for any other pair it is not.
 #[test]
-fn only_a_piano_pairs_music_restarts_its_search() {
+fn only_a_piano_pairs_music_restarts_its_work() {
     let mut s = real();
+    let renumbered = |c: &Command| matches!(c, Command::AutoBalance { .. } | Command::Measure { .. });
     for (pair, restarts) in [(["PIANO", "ORGAN"], true), (["FLUTE", "TROMBONE"], false)] {
         s.dispatch(pick(0, pair[0]));
         s.dispatch(pick(1, pair[1]));
         s.dispatch(Action::SetTheme("big_top".to_string()));
-        go(&mut s, Step::Seeds);
+        searching(&mut s);
         let generation = s.generation();
         let fx = s.dispatch(Action::SetTheme("brass_trailer".to_string()));
         assert_eq!(s.generation() != generation, restarts, "{pair:?}: another theme");
         assert_eq!(
-            count(&fx, is_start_search),
+            count(&fx, |c| matches!(c, Command::StopSearch)),
             usize::from(restarts),
             "{pair:?}: another theme"
         );
+        assert_eq!(
+            count(&fx, renumbered),
+            usize::from(restarts),
+            "{pair:?}: another theme is a new fight, whose numbers come first: {fx:?}"
+        );
+        searching(&mut s);
         let generation = s.generation();
         let fx = s.dispatch(Action::SetChordLoop(1));
         assert_eq!(s.vm.draft.chord_loop, 1);
         assert_eq!(s.generation() != generation, restarts, "{pair:?}: another loop");
-        assert_eq!(
-            count(&fx, is_start_search),
-            usize::from(restarts),
-            "{pair:?}: another loop"
-        );
+        assert_eq!(count(&fx, renumbered), usize::from(restarts), "{pair:?}: another loop");
     }
 }
 
@@ -1712,10 +1732,10 @@ fn the_takes_card_carries_the_opening_and_is_made_again_when_it_changes() {
         let fx = s.dispatch(action.clone());
         assert!(take_asked(&fx).is_none(), "not on every key: {action:?}");
     }
-    let (again, _, _) = take_asked(&go(&mut s, Step::Seeds)).expect("asked again on opening a step");
+    let (again, _, _) = take_asked(&go(&mut s, View::Desk)).expect("asked again on opening a step");
     assert!(again > first);
     assert_eq!(s.vm.draft.request.comment, "do it");
-    assert!(take_asked(&go(&mut s, Step::Seeds)).is_none(), "once");
+    assert!(take_asked(&go(&mut s, View::Desk)).is_none(), "once");
     s.dispatch(Action::SetIntroCard(crate::model::IntroCard {
         together: true,
         question: true,
@@ -1724,4 +1744,1234 @@ fn the_takes_card_carries_the_opening_and_is_made_again_when_it_changes() {
     let fx = s.dispatch(Action::Transport(crate::model::take::TransportAction::PlayPause));
     let (_, _, intro) = take_asked(&fx).expect("asked again when the player is used");
     assert_eq!(intro.records, None);
+}
+
+// US3: balance and search start as soon as both corners are filled and the fighters are described.
+
+/// The commands that start or stop the fight's background work.
+pub(super) fn is_fight_work(c: &Command) -> bool {
+    matches!(
+        c,
+        Command::AutoBalance { .. }
+            | Command::Measure { .. }
+            | Command::StopBalance
+            | Command::StartSearch { .. }
+            | Command::StopSearch
+    )
+}
+
+/// The fighters' description arrives for the current generation, with no problem.
+pub(super) fn described(s: &mut AppState) -> Vec<Effect> {
+    s.apply(fight_info(s.generation(), sample::captions()))
+}
+
+/// The fighters described and the numbers in (the balance's, or the measurement's): the search runs.
+pub(super) fn searching(s: &mut AppState) {
+    described(s);
+    let stats = sample::stats();
+    let event = if s.vm.balance.running.is_some() {
+        Event::Balanced {
+            r#gen: s.generation(),
+            handicap: s.vm.draft.handicap,
+            stats,
+        }
+    } else {
+        Event::Measured {
+            r#gen: s.generation(),
+            stats,
+        }
+    };
+    s.apply(event);
+    assert_eq!(
+        s.vm.shortlist.state,
+        SearchState::Searching,
+        "{:?}",
+        s.vm.draft.fighters
+    );
+}
+
+#[test]
+fn both_corners_start_the_balance() {
+    let mut s = ready();
+    assert_eq!(s.vm.draft.handicap, [1.0, 1.0]);
+    let fx = described(&mut s);
+    let balances: Vec<Command> = sent(&fx).into_iter().filter(is_auto_balance).collect();
+    assert!(
+        matches!(&balances[..], [Command::AutoBalance { r#gen, .. }] if *r#gen == s.generation()),
+        "{fx:?}"
+    );
+    assert_eq!(count(&fx, is_start_search), 0, "the search waits for the numbers");
+    assert!(s.vm.balance.running.is_some());
+    assert_eq!(s.vm.view, View::Desk);
+}
+
+#[test]
+fn an_uneven_handicap_is_measured() {
+    let mut s = ready();
+    let opened = Draft {
+        handicap: [0.42, 0.56],
+        ..s.vm.draft.clone()
+    };
+    let mut fx = Vec::new();
+    s.open_draft(opened, &mut fx);
+    assert_eq!(count(&fx, is_fight_work), 0, "not before the description");
+    let fx = described(&mut s);
+    let measures: Vec<Command> = sent(&fx).into_iter().filter(is_measure).collect();
+    assert!(
+        matches!(&measures[..], [Command::Measure { r#gen, draft }]
+            if *r#gen == s.generation() && draft.handicap == [0.42, 0.56]),
+        "{fx:?}"
+    );
+    assert_eq!(count(&fx, is_auto_balance), 0);
+}
+
+#[test]
+fn numbers_start_the_search() {
+    let mut s = ready();
+    described(&mut s);
+    let old = s.generation();
+    let fx = s.apply(Event::Balanced {
+        r#gen: old,
+        handicap: [0.42, 0.56],
+        stats: sample::stats(),
+    });
+    assert_eq!(s.generation(), old + 1);
+    let searches: Vec<Command> = sent(&fx).into_iter().filter(is_start_search).collect();
+    assert!(
+        matches!(&searches[..], [Command::StartSearch { r#gen, draft, .. }]
+            if *r#gen == old + 1 && draft.handicap == [0.42, 0.56]),
+        "{fx:?}"
+    );
+    assert_eq!(
+        count(&fx, is_measure),
+        0,
+        "a balance's own result is not measured again"
+    );
+    assert_eq!(s.vm.balance.stats, Some(sample::stats()));
+    assert_eq!(s.vm.shortlist.state, SearchState::Searching);
+
+    // A measurement's numbers start it too.
+    let mut s = ready();
+    let opened = Draft {
+        handicap: [0.42, 0.56],
+        ..s.vm.draft.clone()
+    };
+    s.open_draft(opened, &mut Vec::new());
+    described(&mut s);
+    let fx = s.apply(Event::Measured {
+        r#gen: s.generation(),
+        stats: sample::stats(),
+    });
+    assert_eq!(count(&fx, is_start_search), 1, "{fx:?}");
+}
+
+#[test]
+fn a_stopped_balance_searches_with_the_handicap_it_has() {
+    let mut s = ready();
+    described(&mut s);
+    let fx = s.dispatch(Action::StopBalance);
+    assert!(
+        matches!(&sent(&fx)[..], [Command::StopBalance, Command::StartSearch { r#gen, draft, .. }]
+            if *r#gen == s.generation() && draft.handicap == [1.0, 1.0]),
+        "{fx:?}"
+    );
+}
+
+#[test]
+fn a_failed_balance_starts_nothing_more() {
+    let mut s = ready();
+    described(&mut s);
+    assert!(s.vm.balance.running.is_some(), "the description started the balance");
+    let fx = s.apply(Event::BalanceFailed {
+        r#gen: s.generation(),
+        text: "The balance could not finish: a fight broke off.".to_string(),
+    });
+    assert_eq!(count(&fx, is_start_search), 0, "{fx:?}");
+    assert_eq!(count(&fx, is_auto_balance), 0, "{fx:?}");
+    // Nothing later in this generation starts it again by itself.
+    let fx = s.dispatch(Action::SetVenue("concert_hall".to_string()));
+    assert_eq!(count(&fx, is_fight_work), 0, "{fx:?}");
+}
+
+#[test]
+fn show_caption_and_request_changes_start_nothing() {
+    let mut s = ready();
+    described(&mut s);
+    assert!(s.vm.balance.running.is_some(), "the description started the balance");
+    let changes = |venue: &str, mood: &str, words: &str| {
+        vec![
+            Action::SetVenue(venue.to_string()),
+            Action::SetVenueMood(mood.to_string()),
+            Action::SetCaption {
+                platform: Platform::Shorts,
+                text: words.to_string(),
+            },
+            Action::SetRequestBy(format!("@sample_{words}")),
+        ]
+    };
+    for action in changes("concert_hall", "red_hot", "kid") {
+        let fx = s.dispatch(action.clone());
+        assert_eq!(count(&fx, is_fight_work), 0, "while balancing: {action:?} {fx:?}");
+    }
+    // And once the numbers are in and the search runs.
+    s.apply(Event::Balanced {
+        r#gen: s.generation(),
+        handicap: [1.0, 1.0],
+        stats: sample::stats(),
+    });
+    assert_eq!(s.vm.shortlist.state, SearchState::Searching);
+    for action in changes("jazz_club", "ice_blue", "fan") {
+        let fx = s.dispatch(action.clone());
+        assert_eq!(count(&fx, is_fight_work), 0, "while searching: {action:?} {fx:?}");
+    }
+}
+
+#[test]
+fn nothing_starts_before_the_fighters_are_described() {
+    let (mut s, _) = AppState::new(settings(), queue(), Vec::new(), 8);
+    let fx = s.apply(Event::Roster(sample::roster()));
+    assert_eq!(count(&fx, is_fight_work), 0, "{fx:?}");
+    // A description that says the pair cannot fight starts nothing either.
+    let fx = s.apply(Event::FightInfo {
+        r#gen: s.generation(),
+        pair_rules: Vec::new(),
+        captions: sample::captions(),
+        title_card: None,
+        problem: Some("These two cannot fight yet.".to_string()),
+        music: None,
+    });
+    assert_eq!(count(&fx, is_fight_work), 0, "{fx:?}");
+    // A pair that can fight starts once it is described.
+    let fx = s.dispatch(pick(1, "OBOE"));
+    assert_eq!(count(&fx, is_fight_work), 0, "{fx:?}");
+    let fx = described(&mut s);
+    assert_eq!(count(&fx, is_auto_balance), 1, "{fx:?}");
+}
+
+#[test]
+fn a_held_handicap_waits_for_its_release() {
+    let mut s = ready();
+    described(&mut s);
+    s.apply(Event::Balanced {
+        r#gen: s.generation(),
+        handicap: [1.0, 1.0],
+        stats: sample::stats(),
+    });
+    // Moving a handicap slider stops what runs on the old fight and starts nothing until it is let go.
+    for value in [1.2, 1.5, 1.8] {
+        let fx = s.dispatch(handicap(0, value, false));
+        assert_eq!(
+            count(&fx, |c| matches!(
+                c,
+                Command::AutoBalance { .. } | Command::Measure { .. } | Command::StartSearch { .. }
+            )),
+            0,
+            "{fx:?}"
+        );
+    }
+    let fx = s.dispatch(handicap(0, 1.8, true));
+    assert_eq!(count(&fx, is_measure), 1, "{fx:?}");
+    assert_eq!(count(&fx, is_auto_balance) + count(&fx, is_start_search), 0, "{fx:?}");
+    // Resetting measures the even fight; it does not balance it away from even.
+    let fx = s.dispatch(Action::ResetHandicap);
+    assert_eq!(count(&fx, is_measure), 1, "{fx:?}");
+    assert_eq!(count(&fx, is_auto_balance), 0, "{fx:?}");
+}
+
+// US6: the pair's ribbon scale.
+
+/// A shortlist of `n` fits whose biggest lead is `biggest` engine HP.
+pub(super) fn fit_list(n: usize, biggest: f32) -> Shortlist {
+    let rows = (0..n)
+        .map(|i| {
+            let mut story = sample::story(1000 + i as u64);
+            story.fits = true;
+            story.lead = vec![(10.0, 2.0), (20.0, if i == 0 { biggest } else { 1.0 })];
+            story
+        })
+        .collect();
+    Shortlist {
+        rows,
+        fits_total: n as u32,
+        ..sample_list()
+    }
+}
+
+#[test]
+fn the_ribbon_scale_is_fixed_at_twenty_fits() {
+    let mut s = ready();
+    searching(&mut s);
+    assert_eq!(s.vm.ribbon, RibbonScale::DEFAULT);
+    s.apply(Event::Shortlist {
+        r#gen: s.generation(),
+        list: fit_list(19, 30.0),
+    });
+    assert_eq!(s.vm.ribbon, RibbonScale::DEFAULT, "19 fits are not enough");
+    s.apply(Event::Shortlist {
+        r#gen: s.generation(),
+        list: fit_list(20, 24.0),
+    });
+    assert_eq!(s.vm.ribbon, RibbonScale { full: 24.0 });
+    s.apply(Event::Shortlist {
+        r#gen: s.generation(),
+        list: fit_list(40, 60.0),
+    });
+    assert_eq!(s.vm.ribbon, RibbonScale { full: 24.0 }, "fixed for the pair");
+    // A new handicap is the same pair: the scale stays.
+    s.dispatch(handicap(0, 2.0, true));
+    assert_eq!(s.vm.ribbon, RibbonScale { full: 24.0 });
+}
+
+#[test]
+fn new_fighters_reset_the_ribbon_scale() {
+    let mut s = ready();
+    searching(&mut s);
+    s.apply(Event::Shortlist {
+        r#gen: s.generation(),
+        list: fit_list(20, 24.0),
+    });
+    assert_eq!(s.vm.ribbon, RibbonScale { full: 24.0 });
+    s.dispatch(pick(1, "OBOE"));
+    assert_eq!(s.vm.ribbon, RibbonScale::DEFAULT);
+}
+
+// UM5: Highlights.
+
+#[test]
+fn toggling_highlights_sends_the_takes_moments() {
+    let mut s = ready();
+    assert!(
+        played(&s.dispatch(Action::ToggleHighlights)).is_empty(),
+        "no take, no moments"
+    );
+    let take = take_of(&s.dispatch(Action::SelectSeed(18433)));
+    s.apply(picture(take, sample::story(18433)));
+    let want = crate::model::story::highlights(&sample::story(18433));
+    assert!(!want.is_empty());
+    let fx = s.dispatch(Action::ToggleHighlights);
+    assert!(
+        matches!(&played(&fx)[..], [PlayerCmd::Transport(TransportAction::Highlights(Some(spans)))] if *spans == want),
+        "{fx:?}"
+    );
+    // The player says they play: the same key turns them off.
+    s.player_view(
+        TransportView {
+            highlights: true,
+            ..s.vm.transport.clone()
+        },
+        None,
+    );
+    let fx = s.dispatch(Action::ToggleHighlights);
+    assert!(
+        matches!(
+            &played(&fx)[..],
+            [PlayerCmd::Transport(TransportAction::Highlights(None))]
+        ),
+        "{fx:?}"
+    );
+}
+
+#[test]
+fn a_new_take_turns_highlights_off() {
+    let mut s = ready();
+    let take = take_of(&s.dispatch(Action::SelectSeed(18433)));
+    s.apply(picture(take, sample::story(18433)));
+    s.player_view(
+        TransportView {
+            highlights: true,
+            ..s.vm.transport.clone()
+        },
+        None,
+    );
+    assert!(s.vm.transport.highlights);
+    let take = take_of(&s.dispatch(Action::SelectSeed(5627)));
+    s.apply(picture(take, sample::story(5627)));
+    assert!(!s.vm.transport.highlights);
+}
+
+// UM4, US15: fight-card frames and arena previews.
+
+/// Searching, with the sample list on screen.
+pub(super) fn listed() -> AppState {
+    let mut s = ready();
+    searching(&mut s);
+    s.apply(Event::Shortlist {
+        r#gen: s.generation(),
+        list: sample_list(),
+    });
+    s
+}
+
+/// The picture commands among `fx`.
+pub(super) fn picture_asks(fx: &[Effect]) -> Vec<Command> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::Send(c @ (Command::CardFrames { .. } | Command::ArenaPreviews { .. } | Command::StopPictures)) => {
+                Some(c.clone())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+pub(super) fn small(w: u32, h: u32) -> Frame {
+    Frame {
+        w,
+        h,
+        rgb: vec![9; (w * h * 3) as usize].into(),
+    }
+}
+
+#[test]
+fn only_cards_on_screen_are_asked_for() {
+    let mut s = listed();
+    let rows = s.vm.shortlist.rows.clone();
+    let fx = s.dispatch(Action::CardsShown(vec![rows[0].seed, rows[2].seed]));
+    let asks = picture_asks(&fx);
+    assert_eq!(asks.len(), 2, "{asks:?}");
+    for (ask, row) in asks.iter().zip([&rows[0], &rows[2]]) {
+        let Command::CardFrames {
+            r#gen,
+            draft,
+            seed,
+            times,
+        } = ask
+        else {
+            panic!("{ask:?}")
+        };
+        assert_eq!((*r#gen, *seed), (s.vm.pictures.r#gen, row.seed));
+        assert_eq!(Some(*times), crate::model::story::card_times(row));
+        assert_eq!(draft.fighters, s.vm.draft.fighters);
+    }
+    assert_eq!(s.vm.pictures.cards.len(), 2);
+    assert!(s.vm.pictures.cards.values().all(|c| *c == CardPics::Asked));
+    // A seed that is not in the list has no story to time its frames by.
+    assert!(picture_asks(&s.dispatch(Action::CardsShown(vec![77]))).is_empty());
+}
+
+#[test]
+fn a_card_is_asked_for_once() {
+    let mut s = listed();
+    let [a, b] = [0, 1].map(|i| s.vm.shortlist.rows[i].seed);
+    assert_eq!(picture_asks(&s.dispatch(Action::CardsShown(vec![a]))).len(), 1);
+    assert!(
+        picture_asks(&s.dispatch(Action::CardsShown(vec![a]))).is_empty(),
+        "asked already"
+    );
+    let frames = vec![small(120, 214); 3];
+    s.apply(Event::CardFrames {
+        r#gen: s.vm.pictures.r#gen,
+        seed: a,
+        frames: frames.clone(),
+    });
+    assert_eq!(s.vm.pictures.cards.get(&a), Some(&CardPics::Ready(frames)));
+    assert!(
+        picture_asks(&s.dispatch(Action::CardsShown(vec![a]))).is_empty(),
+        "drawn already"
+    );
+    s.dispatch(Action::CardsShown(vec![b]));
+    s.apply(Event::CardFramesFailed {
+        r#gen: s.vm.pictures.r#gen,
+        seed: b,
+    });
+    assert_eq!(s.vm.pictures.cards.get(&b), Some(&CardPics::Failed));
+    assert!(
+        picture_asks(&s.dispatch(Action::CardsShown(vec![b]))).is_empty(),
+        "failed stays failed"
+    );
+}
+
+#[test]
+fn a_new_generation_forgets_the_pictures() {
+    let mut s = listed();
+    let a = s.vm.shortlist.rows[0].seed;
+    s.dispatch(Action::CardsShown(vec![a]));
+    s.dispatch(Action::PreviewsWanted);
+    let old = s.vm.pictures.r#gen;
+    let fx = s.dispatch(Action::SetBars(s.vm.draft.bars + 2));
+    assert!(picture_asks(&fx).contains(&Command::StopPictures), "{fx:?}");
+    assert!(s.vm.pictures.r#gen > old);
+    assert!(s.vm.pictures.cards.is_empty());
+    // Late answers for the old pictures are dropped.
+    s.apply(Event::CardFrames {
+        r#gen: old,
+        seed: a,
+        frames: vec![small(120, 214); 3],
+    });
+    s.apply(Event::ArenaPreview {
+        r#gen: old,
+        venue: "original".to_string(),
+        mood: None,
+        frame: small(180, 320),
+    });
+    assert!(s.vm.pictures.cards.is_empty());
+    assert!(s.vm.pictures.arenas.is_empty());
+    // The new fight's previews are asked for again.
+    described(&mut s);
+    assert_eq!(picture_asks(&s.dispatch(Action::PreviewsWanted)).len(), 1);
+}
+
+#[test]
+fn previews_are_asked_for_once_per_generation() {
+    // Not before the fighters are described.
+    let mut s = ready();
+    assert!(picture_asks(&s.dispatch(Action::PreviewsWanted)).is_empty());
+    described(&mut s);
+    let asks = picture_asks(&s.dispatch(Action::PreviewsWanted));
+    assert!(
+        matches!(&asks[..], [Command::ArenaPreviews { r#gen, seed: 1, .. }] if *r#gen == s.vm.pictures.r#gen),
+        "no seed yet: seed 1, {asks:?}"
+    );
+    assert!(picture_asks(&s.dispatch(Action::PreviewsWanted)).is_empty(), "once");
+    s.apply(Event::ArenaPreview {
+        r#gen: s.vm.pictures.r#gen,
+        venue: "original".to_string(),
+        mood: None,
+        frame: small(180, 320),
+    });
+    assert_eq!(s.vm.pictures.arenas.len(), 1);
+
+    // With a list, the first fit; with a seed picked, that seed.
+    let mut s = listed();
+    let fit =
+        s.vm.shortlist
+            .rows
+            .iter()
+            .find(|r| r.fits)
+            .map(|r| r.seed)
+            .expect("a fit");
+    let asks = picture_asks(&s.dispatch(Action::PreviewsWanted));
+    assert!(
+        matches!(&asks[..], [Command::ArenaPreviews { seed, .. }] if *seed == fit),
+        "{asks:?}"
+    );
+    let mut s = listed();
+    let picked = s.vm.shortlist.rows[3].seed;
+    s.dispatch(Action::SelectSeed(picked));
+    let asks = picture_asks(&s.dispatch(Action::PreviewsWanted));
+    assert!(
+        matches!(&asks[..], [Command::ArenaPreviews { seed, .. }] if *seed == picked),
+        "{asks:?}"
+    );
+}
+
+#[test]
+fn a_new_arena_redraws_the_cards_and_keeps_the_previews() {
+    let mut s = listed();
+    let a = s.vm.shortlist.rows[0].seed;
+    s.dispatch(Action::CardsShown(vec![a]));
+    s.dispatch(Action::PreviewsWanted);
+    let old = s.vm.pictures.r#gen;
+    s.apply(Event::ArenaPreview {
+        r#gen: old,
+        venue: "original".to_string(),
+        mood: None,
+        frame: small(180, 320),
+    });
+    let fx = s.dispatch(Action::SetVenue("ice_rink".to_string()));
+    assert!(picture_asks(&fx).contains(&Command::StopPictures), "{fx:?}");
+    assert!(s.vm.pictures.r#gen > old);
+    assert!(s.vm.pictures.cards.is_empty());
+    assert_eq!(s.vm.pictures.arenas.len(), 1, "the previews stay");
+    // The cards are drawn again in the new arena, and the previews still to come are asked for again.
+    let asks = picture_asks(&s.dispatch(Action::CardsShown(vec![a])));
+    assert!(
+        matches!(&asks[..], [Command::CardFrames { draft, .. }] if draft.venue == "ice_rink"),
+        "{asks:?}"
+    );
+    assert_eq!(picture_asks(&s.dispatch(Action::PreviewsWanted)).len(), 1);
+    // A mood that changes nothing asks for nothing.
+    let mood = s.vm.draft.venue_mood.clone();
+    assert!(picture_asks(&s.dispatch(Action::SetVenueMood(mood))).is_empty());
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The request list (UF1)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// A clock for `s` that the test moves, starting at `at` seconds.
+pub(super) fn test_clock(s: &mut AppState, at: u64) -> Arc<std::sync::atomic::AtomicU64> {
+    let t = Arc::new(std::sync::atomic::AtomicU64::new(at));
+    let read = Arc::clone(&t);
+    s.set_clock(requests::Clock::new(move || {
+        read.load(std::sync::atomic::Ordering::Relaxed)
+    }));
+    t
+}
+
+/// Gives `s` a sample upkeep whose request list answers `answer`, and the handle that changes the answer.
+pub(super) fn requests_upkeep(
+    s: &mut AppState,
+    answer: Option<Result<String, String>>,
+) -> Arc<std::sync::Mutex<crate::seam::upkeep::SampleRequests>> {
+    let up = SampleUpkeep::showing(s.vm.update.clone());
+    let sample = up.requests_sample();
+    sample.lock().unwrap().answer = answer;
+    s.set_upkeep(Box::new(up));
+    sample
+}
+
+pub(super) fn moved(t: &std::sync::atomic::AtomicU64, to: u64) {
+    t.store(to, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(super) fn saved(fx: &[Effect]) -> Vec<String> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::SaveRequests(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+pub(super) fn row_index(s: &AppState, fight: &str) -> usize {
+    s.vm.requests.rows.iter().position(|r| r.fight == fight).unwrap()
+}
+
+#[test]
+fn requests_are_fetched_at_start_and_every_30_minutes() {
+    let sample_list = crate::fixtures::requests::SAMPLE;
+    let mut s = ready();
+    let t = test_clock(&mut s, 1_000);
+    let up = requests_upkeep(&mut s, Some(Ok(sample_list.to_string())));
+    let fetches = || up.lock().unwrap().fetches;
+    assert_eq!(fetches(), 1, "at start");
+    assert_eq!(s.vm.requests.fetched, Some(1_000));
+    assert_eq!(s.vm.requests.rows.len(), 13);
+    assert_eq!(s.vm.requests.rows[0].fight, "French Horn vs Trombone");
+    assert_eq!(s.vm.requests.problem, None);
+    // The good answer is saved, with the next effects the state gives.
+    let fx = s.dispatch(Action::SetCaptionTab(Platform::TikTok));
+    assert_eq!(saved(&fx), [sample_list.to_string()]);
+    moved(&t, 1_000 + requests::REFRESH_EVERY - 1);
+    s.poll_upkeep();
+    assert_eq!(fetches(), 1, "not yet");
+    moved(&t, 1_000 + requests::REFRESH_EVERY);
+    s.poll_upkeep();
+    assert_eq!(fetches(), 2, "30 minutes on");
+    assert_eq!(s.vm.requests.fetched, Some(2_800));
+    assert!(saved(&s.take_later()).is_empty(), "the same list is not saved again");
+    // "Refresh" fetches at once.
+    moved(&t, 2_900);
+    let fx = s.dispatch(Action::RefreshRequests);
+    assert_eq!(fetches(), 3);
+    assert!(saved(&fx).is_empty());
+    assert_eq!(s.vm.requests.fetched, Some(2_900));
+    // While a fetch has not been answered, no other is asked for.
+    up.lock().unwrap().answer = None;
+    moved(&t, 2_950);
+    s.dispatch(Action::RefreshRequests);
+    s.dispatch(Action::RefreshRequests);
+    moved(&t, 2_950 + requests::REFRESH_EVERY);
+    s.poll_upkeep();
+    assert_eq!(fetches(), 4);
+}
+
+#[test]
+fn a_list_fetched_before_the_roster_shows_once_it_arrives() {
+    let (mut s, _) = AppState::new(settings(), queue(), Vec::new(), 8);
+    test_clock(&mut s, 50);
+    requests_upkeep(&mut s, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    assert!(s.vm.requests.rows.is_empty(), "the fighters are not known yet");
+    assert_eq!(s.vm.requests.fetched, Some(50));
+    s.apply(Event::Roster(sample::roster()));
+    assert_eq!(s.vm.requests.rows.len(), 13);
+    let horn = &s.vm.requests.rows[0];
+    assert_eq!(horn.pair, Pair::Fighters(["HORN".to_string(), "TROMBONE".to_string()]));
+}
+
+#[test]
+fn a_failed_fetch_keeps_the_last_copy_and_says_so_once() {
+    let mut s = ready();
+    let t = test_clock(&mut s, 1_000);
+    let up = requests_upkeep(&mut s, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    s.take_later();
+    let rows = s.vm.requests.rows.clone();
+    assert!(!rows.is_empty());
+    let notices = s.vm.notices.len();
+    let offline = "Git could not fetch the request list. Git said \"could not resolve host\".";
+    up.lock().unwrap().answer = Some(Err(offline.to_string()));
+    moved(&t, 2_800);
+    s.poll_upkeep();
+    assert_eq!(s.vm.requests.rows, rows, "the last copy stays");
+    assert_eq!(
+        s.vm.requests.fetched,
+        Some(1_000),
+        "it is still the copy fetched at the start"
+    );
+    assert_eq!(s.vm.requests.problem.as_deref(), Some(offline));
+    assert_eq!(s.vm.notices.len(), notices + 1);
+    assert_eq!(s.vm.notices.last().unwrap().text, offline);
+    moved(&t, 4_600);
+    s.poll_upkeep();
+    assert_eq!(s.vm.notices.len(), notices + 1, "the same words are not said twice");
+    // Other words are said.
+    let gone = "The request list is not on GitHub yet. It appears after the next spreadsheet update.";
+    up.lock().unwrap().answer = Some(Err(gone.to_string()));
+    moved(&t, 6_400);
+    s.poll_upkeep();
+    assert_eq!(s.vm.notices.len(), notices + 2);
+    // Text that is not the list is a failure too: nothing is saved, and the rows stay.
+    up.lock().unwrap().answer = Some(Ok("<html>Not found</html>".to_string()));
+    moved(&t, 8_200);
+    s.poll_upkeep();
+    assert_eq!(s.vm.requests.rows, rows);
+    assert_eq!(
+        s.vm.requests.problem.as_deref(),
+        Some(crate::model::requests::NOT_THE_LIST)
+    );
+    assert!(saved(&s.take_later()).is_empty());
+    // A good answer clears the problem.
+    up.lock().unwrap().answer = Some(Ok(crate::fixtures::requests::SAMPLE.to_string()));
+    moved(&t, 10_000);
+    s.poll_upkeep();
+    assert_eq!(s.vm.requests.problem, None);
+    assert_eq!(s.vm.requests.fetched, Some(10_000));
+}
+
+#[test]
+fn a_failure_is_said_once_by_its_kind_not_gits_words() {
+    let mut s = ready();
+    let t = test_clock(&mut s, 1_000);
+    let up = requests_upkeep(&mut s, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    let notices = s.vm.notices.len();
+    let offline = |ms: u32| {
+        format!(
+            "Git could not fetch the request list. Git said \"fatal: unable to access 'https://github.com/sample/repo/': \
+             Failed to connect to github.com port 443 after {ms} ms: Could not connect to server\"."
+        )
+    };
+    let mut at = 1_000;
+    let mut fail = |s: &mut AppState, why: String| {
+        up.lock().unwrap().answer = Some(Err(why));
+        at += requests::REFRESH_EVERY;
+        moved(&t, at);
+        s.poll_upkeep();
+    };
+    fail(&mut s, offline(21_045));
+    assert_eq!(s.vm.notices.len(), notices + 1);
+    fail(&mut s, offline(21_311));
+    assert_eq!(
+        s.vm.notices.len(),
+        notices + 1,
+        "the same failure with other figures is not said again"
+    );
+    assert_eq!(
+        s.vm.requests.problem,
+        Some(offline(21_311)),
+        "the drawer shows git's newest words"
+    );
+    // Another kind of failure is said.
+    fail(&mut s, crate::update::git::NO_REQUEST_FILE.to_string());
+    assert_eq!(s.vm.notices.len(), notices + 2);
+    fail(&mut s, crate::update::ANOTHER_COPY.to_string());
+    assert_eq!(s.vm.notices.len(), notices + 3);
+    // And the first kind again, after another, is said again.
+    fail(&mut s, offline(20_998));
+    assert_eq!(s.vm.notices.len(), notices + 4);
+}
+
+#[test]
+fn starting_a_request_fills_the_draft() {
+    let mut s = ready();
+    test_clock(&mut s, 1_000);
+    requests_upkeep(&mut s, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    let i = row_index(&s, "Flute vs Tuba");
+    let row = s.vm.requests.rows[i].clone();
+    let fx = s.dispatch(Action::StartRequest(i));
+    assert_eq!(s.vm.draft.fighters, ["FLUTE".to_string(), "TUBA".to_string()]);
+    assert_eq!(s.vm.draft.seed, None);
+    assert_eq!(s.vm.requests.selected, Some(i));
+    let r = &s.vm.draft.request;
+    assert_eq!(r.fight.as_deref(), Some("Flute vs Tuba"));
+    assert_eq!(r.by, "@sample_tubatime, @sample_windy, @sample_oompah");
+    assert_eq!(r.comment, row.example);
+    assert_eq!(r.pick, Some(1), "the example comment picks the tuba");
+    assert_eq!(r.count, Some(3));
+    assert_eq!(count(&fx, is_describe), 1, "the new pair is described");
+    // The draft is the one picking the pair makes (start_pair's rules), with the request on it.
+    let mut by_hand = ready();
+    by_hand.dispatch(pick(1, "TUBA"));
+    let mut want = by_hand.vm.draft.clone();
+    want.request = s.vm.draft.request.clone();
+    assert_eq!(s.vm.draft, want);
+    assert_eq!(
+        s.request_draft(&["FLUTE".to_string(), "TUBA".to_string()]).fighters,
+        want.fighters
+    );
+    // With no example, the first ask's words are the comment, and its pick the pick.
+    s.vm.requests.rows[i].example.clear();
+    s.dispatch(Action::StartRequest(i));
+    assert_eq!(s.vm.draft.request.comment, "Tuba flattens the flute this time");
+    assert_eq!(s.vm.draft.request.pick, Some(1));
+    // A request whose pair is not in the app, or a row that is not there, starts nothing.
+    let before = s.vm.draft.clone();
+    let missing = row_index(&s, "Marimba vs Vibraphone");
+    s.dispatch(Action::StartRequest(missing));
+    s.dispatch(Action::StartRequest(999));
+    assert_eq!(s.vm.draft, before);
+}
+
+/// Noon UTC on 12 December 2026: a video made then answers every ask of the sample list (the newest is of 11
+/// December), on any PC's clock.
+pub(super) const AFTER_THE_ASKS: u64 = 1_797_076_800;
+
+#[test]
+fn made_and_done_follow_the_history() {
+    use crate::model::requests::{RequestState, state_of};
+    let mut s = ready();
+    test_clock(&mut s, 1_000);
+    requests_upkeep(&mut s, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    let i = row_index(&s, "Flute vs Tuba");
+    s.dispatch(Action::StartRequest(i));
+    let link = crate::state::queue_run::video_facts(&s.vm);
+    assert_eq!(link.request.as_ref().map(|r| r.fight.as_str()), Some("Flute vs Tuba"));
+    let row = s.vm.requests.rows[i].clone();
+    assert_eq!(state_of(&row, &s.vm.history), RequestState::Open);
+    let id =
+        s.vm.history
+            .record(["FLUTE".to_string(), "TUBA".to_string()], 7, None, AFTER_THE_ASKS);
+    s.vm.history.set_video(id, link);
+    assert_eq!(state_of(&row, &s.vm.history), RequestState::Made { fight_id: id });
+    s.dispatch(Action::SetUploaded { id, uploaded: true });
+    assert_eq!(state_of(&row, &s.vm.history), RequestState::Done { fight_id: id });
+}
+
+#[test]
+fn a_new_corner_lets_the_request_go_and_a_swap_keeps_it() {
+    let mut s = ready();
+    test_clock(&mut s, 1_000);
+    requests_upkeep(&mut s, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    s.dispatch(Action::StartRequest(row_index(&s, "Flute vs Tuba")));
+    let shown = s.vm.draft.request.clone();
+    assert_eq!(shown.fight.as_deref(), Some("Flute vs Tuba"));
+    // Swapping sides is still Flute vs Tuba.
+    s.dispatch(Action::SwapSides);
+    assert_eq!(s.vm.draft.fighters, pair_of("TUBA", "FLUTE"));
+    assert_eq!(s.vm.draft.request.fight.as_deref(), Some("Flute vs Tuba"));
+    // Another fighter in a corner is another video: the link to the request row goes, the typed fields stay.
+    s.dispatch(Action::PickFighter {
+        side: 0,
+        name: "HORN".to_string(),
+    });
+    assert_eq!(s.vm.draft.fighters, pair_of("HORN", "FLUTE"));
+    assert_eq!(s.vm.draft.request.fight, None);
+    assert_eq!(s.vm.draft.request.by, shown.by);
+    assert_eq!(s.vm.draft.request.comment, shown.comment);
+    assert_eq!(s.vm.draft.request.count, shown.count);
+    assert_eq!(crate::state::queue_run::video_facts(&s.vm).request, None);
+    // Back to the request's pair does not bring the link back: only starting the request does.
+    s.dispatch(Action::PickFighter {
+        side: 0,
+        name: "TUBA".to_string(),
+    });
+    assert_eq!(s.vm.draft.request.fight, None);
+}
+
+#[test]
+fn a_rematch_asked_after_its_video_is_open_again() {
+    use crate::model::requests::{RequestState, state_of};
+    use chrono::TimeZone as _;
+    let noon = |month: u32, day: u32| {
+        let t = chrono::Local
+            .with_ymd_and_hms(2026, month, day, 12, 0, 0)
+            .single()
+            .unwrap();
+        u64::try_from(t.timestamp()).unwrap()
+    };
+    let mut s = ready();
+    test_clock(&mut s, noon(12, 12));
+    requests_upkeep(&mut s, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    // Flute vs Tuba (last asked 8 November) was made and posted on 7 November.
+    let flute_tuba = row_index(&s, "Flute vs Tuba");
+    s.dispatch(Action::StartRequest(flute_tuba));
+    let facts = crate::state::queue_run::video_facts(&s.vm);
+    let id = s.vm.history.record(pair_of("FLUTE", "TUBA"), 1, None, noon(11, 7));
+    s.vm.history.set_video(id, facts);
+    s.dispatch(Action::SetUploaded { id, uploaded: true });
+    let row = s.vm.requests.rows[flute_tuba].clone();
+    assert_eq!(state_of(&row, &s.vm.history), RequestState::Open);
+    assert_eq!(
+        requests::filter_of(&row, &s.vm.history),
+        requests::RequestFilter::CanMake
+    );
+    // Every other request that can be made is made today: N offers Flute vs Tuba.
+    for i in 0..s.vm.requests.rows.len() {
+        if i == flute_tuba || !matches!(s.vm.requests.rows[i].pair, Pair::Fighters(_)) {
+            continue;
+        }
+        s.dispatch(Action::StartRequest(i));
+        let facts = crate::state::queue_run::video_facts(&s.vm);
+        let fighters = s.vm.draft.fighters.clone();
+        let id = s.vm.history.record(fighters, 1, None, noon(12, 12));
+        s.vm.history.set_video(id, facts);
+    }
+    s.dispatch(Action::NextRequest);
+    assert_eq!(s.vm.draft.request.fight.as_deref(), Some("Flute vs Tuba"));
+    // Made on the day of the newest ask, it answers it.
+    let facts = crate::state::queue_run::video_facts(&s.vm);
+    let again = s.vm.history.record(pair_of("FLUTE", "TUBA"), 2, None, noon(11, 8));
+    s.vm.history.set_video(again, facts);
+    assert_eq!(state_of(&row, &s.vm.history), RequestState::Made { fight_id: again });
+}
+
+#[test]
+fn next_request_skips_made_and_missing_pairs() {
+    let mut s = ready();
+    test_clock(&mut s, 1_000);
+    requests_upkeep(&mut s, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    // The first rows: Horn vs Trombone (made below), Flute vs Horn (done below), Alto Sax vs Horn (open).
+    for (n, fight) in ["French Horn vs Trombone", "Flute vs French Horn"]
+        .into_iter()
+        .enumerate()
+    {
+        s.dispatch(Action::StartRequest(row_index(&s, fight)));
+        let facts = crate::state::queue_run::video_facts(&s.vm);
+        let fighters = s.vm.draft.fighters.clone();
+        let id = s.vm.history.record(fighters, 1, None, AFTER_THE_ASKS + n as u64);
+        s.vm.history.set_video(id, facts);
+        if n == 1 {
+            s.vm.history.set_uploaded(id, true);
+        }
+    }
+    s.dispatch(Action::NextRequest);
+    assert_eq!(s.vm.draft.request.fight.as_deref(), Some("Alto Sax vs French Horn"));
+    assert_eq!(s.vm.requests.selected, Some(row_index(&s, "Alto Sax vs French Horn")));
+    // Rows whose pair is not in the app are passed over: with every pair the app has made, nothing starts.
+    let open: Vec<usize> = (0..s.vm.requests.rows.len())
+        .filter(|&i| matches!(s.vm.requests.rows[i].pair, Pair::Fighters(_)))
+        .collect();
+    for i in open {
+        s.dispatch(Action::StartRequest(i));
+        let facts = crate::state::queue_run::video_facts(&s.vm);
+        let fighters = s.vm.draft.fighters.clone();
+        let id = s.vm.history.record(fighters, 1, None, AFTER_THE_ASKS + 200 + i as u64);
+        s.vm.history.set_video(id, facts);
+    }
+    let before = s.vm.draft.clone();
+    s.dispatch(Action::NextRequest);
+    assert_eq!(s.vm.draft, before);
+}
+
+// The health lane (UF24).
+
+/// The pairs `CheckHealth` asked about among `effects`, in order.
+pub(super) fn health_checks(effects: &[Effect]) -> Vec<[String; 2]> {
+    sent(effects)
+        .into_iter()
+        .filter_map(|c| match c {
+            Command::CheckHealth { pair, .. } => Some(pair),
+            _ => None,
+        })
+        .collect()
+}
+
+pub(super) fn is_stop_health(c: &Command) -> bool {
+    matches!(c, Command::StopHealth)
+}
+
+pub(super) fn pair_of(left: &str, right: &str) -> [String; 2] {
+    [left.to_string(), right.to_string()]
+}
+
+/// The first request of the sample list.
+pub(super) fn horn_trombone() -> [String; 2] {
+    pair_of("HORN", "TROMBONE")
+}
+
+/// The health books saved among `effects`.
+pub(super) fn health_saves(effects: &[Effect]) -> Vec<crate::model::health::HealthBook> {
+    effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::SaveHealth(book) => Some(book.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The list's pairs that are in the app, in its order, each once.
+pub(super) fn listed_pairs(s: &AppState) -> Vec<[String; 2]> {
+    let mut pairs: Vec<[String; 2]> = Vec::new();
+    for row in &s.vm.requests.rows {
+        if let Pair::Fighters(p) = &row.pair
+            && p[0] != p[1]
+            && !pairs.contains(p)
+        {
+            pairs.push(p.clone());
+        }
+    }
+    pairs
+}
+
+/// A health check's answer: the sample figures with this win share and fit rate, at x1.0 / x0.8.
+pub(super) fn health_answer(pair: [String; 2], win_share: f64, fit_rate: f64) -> Event {
+    Event::Health {
+        pair,
+        handicap: [1.0, 0.8],
+        stats: BalanceStats {
+            win_share,
+            fit_rate,
+            ..sample::stats()
+        },
+    }
+}
+
+/// Answers the check of `first` with `answer`, then every check that follows, until none does; returns the pairs
+/// checked, in order.
+pub(super) fn answer_all(
+    s: &mut AppState,
+    first: [String; 2],
+    answer: impl Fn([String; 2]) -> Event,
+) -> Vec<[String; 2]> {
+    let mut checked = vec![first];
+    loop {
+        let fx = s.apply(answer(checked.last().unwrap().clone()));
+        match &health_checks(&fx)[..] {
+            [] => return checked,
+            [next] => checked.push(next.clone()),
+            more => panic!("one check at a time: {more:?}"),
+        }
+    }
+}
+
+/// An app whose request list arrives while it searches (version "1.25.0"): no health check starts until the
+/// search is stopped, then the list's first pair is checked. With the handle that changes the list.
+pub(super) fn checking() -> (AppState, Arc<std::sync::Mutex<crate::seam::upkeep::SampleRequests>>) {
+    let mut s = ready();
+    s.set_health_version("1.25.0");
+    test_clock(&mut s, 1_000);
+    searching(&mut s);
+    let up = requests_upkeep(&mut s, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    assert_eq!(s.vm.requests.rows.len(), 13);
+    assert!(health_checks(&s.take_later()).is_empty(), "not while the search runs");
+    assert_eq!(s.vm.health.running, None);
+    let fx = s.dispatch(Action::StopSearch);
+    assert_eq!(health_checks(&fx), [horn_trombone()]);
+    assert_eq!(s.vm.health.running, Some(horn_trombone()));
+    (s, up)
+}
+
+#[test]
+fn health_checks_wait_for_quiet() {
+    let (mut s, _) = checking();
+    assert_eq!((s.vm.health.done, s.vm.health.total), (0, 8));
+    // The check is of the draft that starting the request makes.
+    let mut quiet = ready();
+    test_clock(&mut quiet, 1_000);
+    requests_upkeep(&mut quiet, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    let fx = quiet.take_later();
+    let draft = sent(&fx).into_iter().find_map(|c| match c {
+        Command::CheckHealth { pair, draft } => Some((pair, draft)),
+        _ => None,
+    });
+    assert_eq!(
+        draft,
+        Some((horn_trombone(), quiet.request_draft(&horn_trombone()))),
+        "a quiet app checks as soon as the list arrives"
+    );
+    // One check at a time: nothing more starts while it runs.
+    let fx = s.dispatch(Action::SetCaptionTab(Platform::TikTok));
+    assert!(health_checks(&fx).is_empty());
+    s.poll_upkeep();
+    assert!(health_checks(&s.take_later()).is_empty());
+    // Its answer is kept and saved, and the next pair in the list's order is checked.
+    let fx = s.apply(health_answer(horn_trombone(), 0.72, 0.0));
+    let row = s.vm.health.book.get(&horn_trombone(), "1.25.0").cloned().unwrap();
+    assert_eq!(
+        (row.handicap, row.stats.win_share, row.failed),
+        ([1.0, 0.8], 0.72, None)
+    );
+    assert_eq!(row.checked, 1_000);
+    assert_eq!(health_saves(&fx), [s.vm.health.book.clone()]);
+    assert_eq!(health_checks(&fx), [pair_of("FLUTE", "HORN")]);
+    assert_eq!(s.vm.health.running, Some(pair_of("FLUTE", "HORN")));
+    assert_eq!((s.vm.health.done, s.vm.health.total), (1, 8));
+    // A check that could not finish is Can't make, with its words.
+    let fx = s.apply(Event::HealthFailed {
+        pair: pair_of("FLUTE", "HORN"),
+        text: "The health check could not finish: the fight broke off.".to_string(),
+    });
+    let row =
+        s.vm.health
+            .book
+            .get(&pair_of("FLUTE", "HORN"), "1.25.0")
+            .cloned()
+            .unwrap();
+    assert_eq!(
+        row.failed.as_deref(),
+        Some("The health check could not finish: the fight broke off.")
+    );
+    assert_eq!(health_saves(&fx).len(), 1);
+    assert_eq!(health_checks(&fx).len(), 1, "the next pair");
+}
+
+#[test]
+fn foreground_work_stops_the_health_check() {
+    // A balance.
+    let (mut s, _) = checking();
+    let fx = s.dispatch(Action::AutoBalance);
+    assert_eq!((count(&fx, is_auto_balance), count(&fx, is_stop_health)), (1, 1));
+    // A search.
+    let (mut s, _) = checking();
+    let fx = s.dispatch(Action::SearchOn);
+    assert_eq!((count(&fx, is_start_search), count(&fx, is_stop_health)), (1, 1));
+    // A render.
+    let (mut s, _) = checking();
+    let fx = s.apply(Event::Enqueued {
+        spec: crate::model::queue::JobSpec {
+            title: "Flute vs Trombone".to_string(),
+            colors: [[0xde, 0xe8, 0xf6], [0x78, 0xf0, 0xb8]],
+            theme: "Big top".to_string(),
+            seed: 9120,
+            fight_toml: "seed = 9120\n".to_string(),
+            out_root: PathBuf::from("Videos"),
+            fighters: None,
+            facts: None,
+            show: None,
+        },
+    });
+    assert!(s.vm.queue.rendering().is_some());
+    assert_eq!(count(&fx, is_stop_health), 1);
+    // Playback: the stop goes out with the effects the app's next frame takes.
+    let (mut s, _) = checking();
+    let playing = TransportView {
+        playing: true,
+        ..s.vm.transport.clone()
+    };
+    s.player_view(playing.clone(), None);
+    assert_eq!(count(&s.take_later(), is_stop_health), 1);
+    // The stop is sent once, and nothing starts while the work goes on, even once the check has stopped.
+    s.poll_upkeep();
+    let fx = s.dispatch(Action::SetCaptionTab(Platform::TikTok));
+    assert_eq!(count(&fx, is_stop_health) + count(&s.take_later(), is_stop_health), 0);
+    let fx = s.apply(Event::HealthStopped { pair: horn_trombone() });
+    assert!(health_checks(&fx).is_empty());
+    assert_eq!(s.vm.health.running, None);
+    assert!(s.vm.health.book.rows.is_empty());
+    // Once it is quiet again, the stopped pair is checked first.
+    s.player_view(
+        TransportView {
+            playing: false,
+            ..playing
+        },
+        None,
+    );
+    assert_eq!(health_checks(&s.take_later()), [horn_trombone()]);
+}
+
+#[test]
+fn a_late_health_answer_is_dropped() {
+    // The pair left the list while it was checked.
+    let (mut s, up) = checking();
+    let mut list: serde_json::Value = serde_json::from_str(crate::fixtures::requests::SAMPLE).unwrap();
+    list["requests"].as_array_mut().unwrap().remove(0);
+    up.lock().unwrap().answer = Some(Ok(list.to_string()));
+    s.dispatch(Action::RefreshRequests);
+    assert!(s.vm.requests.rows.iter().all(|r| r.fight != "French Horn vs Trombone"));
+    let fx = s.apply(health_answer(horn_trombone(), 0.72, 0.0));
+    assert!(s.vm.health.book.rows.is_empty());
+    assert!(health_saves(&fx).is_empty());
+    assert_eq!(health_checks(&fx), [pair_of("FLUTE", "HORN")], "the lane is free again");
+    // The app's version changed while it was checked.
+    let (mut s, _) = checking();
+    s.set_health_version("1.26.0");
+    let fx = s.apply(health_answer(horn_trombone(), 0.72, 0.0));
+    assert!(s.vm.health.book.rows.is_empty());
+    assert!(health_saves(&fx).is_empty());
+    assert_eq!(
+        health_checks(&fx),
+        [horn_trombone()],
+        "checked again for the new version"
+    );
+    // An answer about another pair than the one being checked changes nothing.
+    let fx = s.apply(health_answer(pair_of("FLUTE", "TUBA"), 0.5, 0.06));
+    assert!(s.vm.health.book.rows.is_empty());
+    assert_eq!(s.vm.health.running, Some(horn_trombone()));
+    assert!(health_checks(&fx).is_empty());
+    let fx = s.apply(Event::HealthStopped {
+        pair: pair_of("FLUTE", "TUBA"),
+    });
+    assert_eq!(s.vm.health.running, Some(horn_trombone()));
+    assert!(health_checks(&fx).is_empty());
+}
+
+#[test]
+fn each_pair_is_checked_once_per_version() {
+    let (mut s, _) = checking();
+    let pairs = listed_pairs(&s);
+    assert_eq!(pairs.len(), 8);
+    let checked = answer_all(&mut s, horn_trombone(), |pair| health_answer(pair, 0.5, 0.06));
+    assert_eq!(checked, pairs, "each pair once, in the list's order");
+    assert_eq!((s.vm.health.done, s.vm.health.total), (8, 8));
+    assert_eq!(s.vm.health.running, None);
+    s.poll_upkeep();
+    assert!(
+        health_checks(&s.take_later()).is_empty(),
+        "nothing more for this version"
+    );
+    // A book an earlier start saved counts as checked.
+    let book = s.vm.health.book.clone();
+    let mut again = ready();
+    again.set_health_version("1.25.0");
+    again.set_health_book(book.clone());
+    test_clock(&mut again, 5_000);
+    requests_upkeep(&mut again, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    assert!(health_checks(&again.take_later()).is_empty());
+    assert_eq!((again.vm.health.done, again.vm.health.total), (8, 8));
+    // Under the next version each pair is checked again, from the first; a pair keeps one row.
+    s.set_health_version("1.26.0");
+    s.poll_upkeep();
+    assert_eq!(health_checks(&s.take_later()), [horn_trombone()]);
+    assert_eq!(s.vm.health.done, 0);
+    let fx = s.apply(health_answer(horn_trombone(), 0.5, 0.06));
+    assert_eq!(s.vm.health.book.rows.len(), 8);
+    assert!(s.vm.health.book.get(&horn_trombone(), "1.26.0").is_some());
+    assert_eq!(health_checks(&fx), [pair_of("FLUTE", "HORN")]);
+}
+
+#[test]
+fn a_checked_request_goes_straight_to_the_search() {
+    let (mut s, _) = checking();
+    let stats = BalanceStats {
+        win_share: 0.47,
+        ..sample::stats()
+    };
+    answer_all(&mut s, horn_trombone(), |pair| Event::Health {
+        pair,
+        handicap: [1.0, 0.42],
+        stats: stats.clone(),
+    });
+    let i = row_index(&s, "Flute vs Tuba");
+    let mut fx = s.dispatch(Action::StartRequest(i));
+    assert_eq!(s.vm.draft.handicap, [1.0, 0.42], "the checked handicap");
+    assert_eq!(s.vm.balance.stats.as_ref(), Some(&stats), "and its numbers");
+    fx.extend(described(&mut s));
+    assert_eq!(count(&fx, is_start_search), 1);
+    assert_eq!(count(&fx, is_auto_balance) + count(&fx, is_measure), 0);
+    assert_eq!(s.vm.shortlist.state, SearchState::Searching);
+    // Checked with other bars than the request's draft has now: the handicap is taken, and measured.
+    let bars = s.vm.draft.bars;
+    let (lo, hi) = s.vm.theme().unwrap().bars;
+    s.dispatch(Action::SetBars(if bars < hi { bars + 1 } else { lo }));
+    let mut fx = s.dispatch(Action::StartRequest(i));
+    assert_eq!(s.vm.draft.handicap, [1.0, 0.42]);
+    assert_eq!(s.vm.balance.stats, None);
+    fx.extend(described(&mut s));
+    assert_eq!((count(&fx, is_measure), count(&fx, is_start_search)), (1, 0));
+}
+
+#[test]
+fn next_request_skips_cant_make() {
+    let (mut s, _) = checking();
+    // French Horn vs Trombone fits no test fight; every other pair is fair.
+    answer_all(&mut s, horn_trombone(), |pair| {
+        let fit = if pair == horn_trombone() { 0.0 } else { 0.06 };
+        health_answer(pair, 0.5, fit)
+    });
+    s.dispatch(Action::NextRequest);
+    assert_eq!(s.vm.draft.request.fight.as_deref(), Some("Flute vs French Horn"));
+    // It can still be started by hand.
+    s.dispatch(Action::StartRequest(row_index(&s, "French Horn vs Trombone")));
+    assert_eq!(s.vm.draft.fighters, horn_trombone());
 }

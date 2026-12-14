@@ -8,8 +8,10 @@
 //! **Which one runs.**
 //! - The state starts with [`SampleUpkeep`]: it shows what it was made with (`NotInstalled` for a new state, the
 //!   fixture's view for `AppState::showing`), keeps the requests it is sent for tests to read, and answers each one
-//!   without doing anything (a removal: "This is the sample app, so nothing was removed."). It never starts a
-//!   program, reads the network, git or cargo, or touches a file.
+//!   without doing anything (a removal: "This is the sample app, so nothing was removed."). A fetch of the request
+//!   list gets the answer it was given ([`SampleRequests`]): none for the state's own, the sample list for a sample
+//!   run, a sentence for a copy that was not installed. It never starts a program, reads the network, git or cargo,
+//!   or touches a file.
 //! - [`for_this_start`] is called from one place, `main.rs`, with the folder the start's fault reports go to. It
 //!   gives the real one, `live::LiveUpkeep`, only for a real start (not `--fixtures`, not `--smoke`) of an installed
 //!   copy (`update::installed()`); every other start gets the sample, not installed, with that reports folder.
@@ -34,6 +36,8 @@ pub const SAMPLE_KEPT: &str = "This is the sample app, so nothing was removed.";
 pub const NO_FOLDERS: &str = "Windows did not say where the app's folders are, so nothing can be removed.";
 /// When the removal plan could not be started.
 pub const NO_PLAN: &str = "The app could not work out what removing it would do, so nothing was removed.";
+/// Why a copy that was not installed has no request list from GitHub.
+pub const NO_REQUESTS_HERE: &str = "This copy was not installed, so it cannot fetch the request list from GitHub.";
 
 /// What the app can be asked to do about itself, and what it shows of it.
 pub trait Upkeep: Send + fmt::Debug {
@@ -55,6 +59,23 @@ pub trait Upkeep: Send + fmt::Debug {
     fn sent(&self) -> Vec<Request> {
         Vec::new()
     }
+    /// Starts fetching the fight request list (UF1); never waits.
+    fn fetch_requests(&mut self);
+    /// The newest answer to a fetch, when it is newer than answer `after` (answers are numbered from 1, so a poll
+    /// copies the list once): the JSON, or why not as a whole sentence. Never waits.
+    fn requests(&self, after: u64) -> Option<(u64, Result<String, String>)>;
+}
+
+/// What the sample answers when the request list is fetched, shared with whoever made the sample so a test can
+/// change the answer between fetches.
+#[derive(Debug, Default)]
+pub struct SampleRequests {
+    /// What each fetch answers; `None`: fetches are never answered.
+    pub answer: Option<Result<String, String>>,
+    /// The fetches asked for so far.
+    pub fetches: u64,
+    /// The newest answer, numbered from 1.
+    pub last: Option<(u64, Result<String, String>)>,
 }
 
 /// An upkeep that shows what it was made with and answers every request without doing anything: the state's own
@@ -66,6 +87,7 @@ pub struct SampleUpkeep {
     asked: bool,
     answered: u64,
     sent: Arc<Mutex<Vec<Request>>>,
+    requests: Arc<Mutex<SampleRequests>>,
 }
 
 /// What the sample says before a removal of an installed copy: Task 11's own words for a made-up install (nothing on
@@ -147,7 +169,19 @@ impl SampleUpkeep {
             asked: false,
             answered: 0,
             sent: Arc::default(),
+            requests: Arc::default(),
         }
+    }
+
+    /// The same sample, answering every fetch of the request list with `answer`.
+    pub fn answering_requests(self, answer: Result<String, String>) -> SampleUpkeep {
+        self.requests.lock().unwrap_or_else(|p| p.into_inner()).answer = Some(answer);
+        self
+    }
+
+    /// What its fetches of the request list answer, and how many were asked for (shared: a test changes it).
+    pub fn requests_sample(&self) -> Arc<Mutex<SampleRequests>> {
+        Arc::clone(&self.requests)
     }
 }
 
@@ -180,15 +214,35 @@ impl Upkeep for SampleUpkeep {
     fn sent(&self) -> Vec<Request> {
         self.sent.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
+
+    fn fetch_requests(&mut self) {
+        let mut r = self.requests.lock().unwrap_or_else(|p| p.into_inner());
+        r.fetches += 1;
+        if let Some(answer) = r.answer.clone() {
+            let n = r.last.as_ref().map_or(0, |(n, _)| *n) + 1;
+            r.last = Some((n, answer));
+        }
+    }
+
+    fn requests(&self, after: u64) -> Option<(u64, Result<String, String>)> {
+        let r = self.requests.lock().unwrap_or_else(|p| p.into_inner());
+        r.last.as_ref().filter(|(n, _)| *n > after).cloned()
+    }
 }
 
 /// The upkeep for this start, woken through `ctx`, its fault reports in `reports` (the folder the start's fault hook
-/// writes to). `real` is false for `--smoke` and `--fixtures`. The real one only for a real start of an installed
-/// copy; any other start (a developer's build in `target\`, a copy not installed by `ballfight-pack install`) gets
-/// the sample, not installed. Called by `main.rs` only.
+/// writes to). `real` is false for `--smoke`, `--fixtures` and the guide pictures. The real one only for a real
+/// start of an installed copy; any other start (a developer's build in `target\`, a copy not installed by
+/// `ballfight-pack install`) gets the sample, not installed. A sample run's request list is the sample list; a real
+/// start of a copy that was not installed has none, and says why. Called by `main.rs` only.
 pub fn for_this_start(ctx: &egui::Context, real: bool, reports: Option<PathBuf>) -> Box<dyn Upkeep> {
-    if !real || crate::update::installed().is_none() {
-        return Box::new(SampleUpkeep::not_installed(reports));
+    if !real {
+        let list = crate::fixtures::requests::SAMPLE.to_string();
+        return Box::new(SampleUpkeep::not_installed(reports).answering_requests(Ok(list)));
+    }
+    if crate::update::installed().is_none() {
+        let why = NO_REQUESTS_HERE.to_string();
+        return Box::new(SampleUpkeep::not_installed(reports).answering_requests(Err(why)));
     }
     let ctx = ctx.clone();
     let waker: crate::seam::Waker = Arc::new(move || ctx.request_repaint());
@@ -289,6 +343,14 @@ mod live {
 
         fn removal(&self) -> Option<Result<Vec<String>, String>> {
             self.plan.lock().unwrap_or_else(|p| p.into_inner()).clone()
+        }
+
+        fn fetch_requests(&mut self) {
+            self.worker.send(Request::FetchRequests);
+        }
+
+        fn requests(&self, after: u64) -> Option<(u64, Result<String, String>)> {
+            self.worker.requests(after)
         }
     }
 }

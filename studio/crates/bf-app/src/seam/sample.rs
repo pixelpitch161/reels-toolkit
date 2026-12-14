@@ -305,17 +305,18 @@ pub fn story(seed: u64) -> StoryView {
         *v += d * (i as f64 / 29.0).powi(3);
     }
     let score = 6.2 + r() * 1.7;
-    let lead = l
+    let lead: Vec<(f32, f32)> = l
         .iter()
         .enumerate()
         .map(|(i, &v)| ((T_FIGHT + (ko - T_FIGHT) * i as f64 / 29.0) as f32, v as f32))
         .collect();
+    let lc_t = lead_changes(&lead);
     StoryView {
         seed,
         winner: Some(winner),
         t_ko: Some(ko),
         winner_hp: left,
-        lead_changes: lead_changes(&l),
+        lead_changes: lc_t.len() as u32,
         score,
         fits: true,
         misses: Vec::new(),
@@ -329,20 +330,22 @@ pub fn story(seed: u64) -> StoryView {
                 name: name.to_string(),
             })
             .collect(),
+        hp_x: 1.0,
+        lc_t,
     }
 }
 
-/// How often the lead changes hands: sign flips of the lead, counting only points outside the band -5 to 5.
-fn lead_changes(l: &[f64]) -> u32 {
-    let mut changes = 0;
+/// When the lead changes hands: the sign flips of the lead, counting only points outside the band -5 to 5.
+fn lead_changes(lead: &[(f32, f32)]) -> Vec<f32> {
+    let mut changes = Vec::new();
     let mut side: Option<bool> = None;
-    for &v in l {
+    for &(t, v) in lead {
         if v.abs() <= 5.0 {
             continue;
         }
         let ahead = v > 0.0;
         if side.is_some_and(|s| s != ahead) {
-            changes += 1;
+            changes.push(t);
         }
         side = Some(ahead);
     }
@@ -376,6 +379,32 @@ pub fn stats() -> BalanceStats {
         ],
         seconds: 1.4,
     }
+}
+
+/// What the sample engine's health check finds for a pair (UF24): the win share the real app (1.25.0) measured for
+/// the sample request list's pairs on 2026-12-13, 3,000 fights each, else an even split; French Horn vs Trombone
+/// fits no test fight (its fights have about one lead change of the two the story needs). The rest as [`stats`].
+pub fn health(pair: &[String; 2]) -> BalanceStats {
+    const MEASURED: [(&str, &str, f64); 8] = [
+        ("HORN", "TROMBONE", 0.72),
+        ("FLUTE", "HORN", 0.37),
+        ("ALTO SAX", "HORN", 0.49),
+        ("EUPHONIUM", "HORN", 0.42),
+        ("FLUTE", "TUBA", 0.47),
+        ("ALTO SAX", "CLARINET", 0.54),
+        ("BARI SAX", "SOUSAPHONE", 0.74),
+        ("BARI SAX", "TRUMPET", 0.37),
+    ];
+    let win_share = MEASURED
+        .iter()
+        .find(|(left, right, _)| pair[0] == *left && pair[1] == *right)
+        .map_or(0.5, |m| m.2);
+    let mut s = BalanceStats { win_share, ..stats() };
+    if pair[0] == "HORN" && pair[1] == "TROMBONE" {
+        s.fit_rate = 0.0;
+        s.lead_changes_mean = 1.0;
+    }
+    s
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -577,6 +606,7 @@ pub fn audio() -> AudioTake {
     }
     AudioTake {
         samples: samples.into(),
+        stems: Vec::new(),
     }
 }
 
@@ -699,7 +729,7 @@ fn noon_in_november_2026(day: u64) -> u64 {
 }
 
 /// A cover: the two fighters' colours split on a diagonal, 180 x 320, the left colour in the top-left half.
-fn cover(colors: [[u8; 3]; 2]) -> Frame {
+pub fn cover(colors: [[u8; 3]; 2]) -> Frame {
     let (w, h) = (180u32, 320u32);
     let mut c = Canvas::new(w, h, colors[1]);
     for y in 0..h {
@@ -743,6 +773,8 @@ pub fn library() -> Vec<(LibraryEntry, Frame)> {
             seed: Some(seed),
             modified: noon_in_november_2026(day),
             problem: problem.map(str::to_string),
+            post: None,
+            fight: None,
         };
         (entry, cover(colors))
     })

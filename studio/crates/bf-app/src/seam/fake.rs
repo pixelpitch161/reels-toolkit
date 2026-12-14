@@ -28,10 +28,12 @@
 //! - `CheckTools`: `Ok("ffmpeg (sample), found on this PC")`. `CheckFolder` and `CreateFolder`: the folder can be written and the name
 //!   is free, with the command's root and name (empty for `CreateFolder`). `PickFolder`: no folder picked.
 //! - `StopBalance`, `StopSearch`: the run stops and sends nothing more. `SetWorkers`: the searches' "cores" from then
-//!   on (7, the mock-up's, until told). `PreviewBusy`, `RevealFolder`: nothing. `Shutdown`: the thread ends.
+//!   on (7, the mock-up's, until told). `PreviewBusy`, `RevealFolder`, `RevealFile`: nothing. `Shutdown`: the thread
+//!   ends.
 //!
 //! It never reads or writes a file and never touches a folder: `OpenFight` does not open the path, `CreateFolder`
-//! creates nothing, `RevealFolder` shows nothing, `PickFolder` shows no dialog, a job saves nothing.
+//! creates nothing, `RevealFolder` and `RevealFile` show nothing, `DeleteVideo` deletes nothing
+//! (yet answers `VideoDeleted` gone), `PickFolder` shows no dialog, a job saves nothing.
 //!
 //! Every answer about the fight carries the generation of the command it answers, and every answer about a take or a
 //! job its take number or job id. A newer command of the same kind replaces the run in progress: a new balance run,
@@ -327,7 +329,7 @@ impl Engine {
                 let items = self.take_items(take, &draft);
                 self.take = Some(self.script(items));
             }
-            Command::Enqueue { draft, out_root } => self.enqueue(&draft, out_root),
+            Command::Enqueue { draft, out_root, facts } => self.enqueue(&draft, out_root, facts),
             Command::RunJob {
                 id,
                 fight_toml,
@@ -375,7 +377,48 @@ impl Engine {
                 state: FolderState::Ok { taken: false },
             }),
             Command::PickFolder { .. } => self.side.emit(Event::FolderPicked { path: None }),
-            Command::PreviewBusy(_) | Command::RevealFolder { .. } | Command::Shutdown => {}
+            Command::CardFrames {
+                r#gen,
+                draft,
+                seed,
+                times,
+            } => {
+                let take = sample::frames(self.colors(&draft.fighters));
+                let (w, h) = crate::engine::frames::CARD;
+                let frames = times.map(|t| take.draw(frame_at(t)).shrink(w, h)).to_vec();
+                self.side.emit(Event::CardFrames { r#gen, seed, frames });
+            }
+            Command::ArenaPreviews { r#gen, draft, .. } => {
+                let (w, h) = crate::engine::frames::PREVIEW;
+                let frame = sample::frames(self.colors(&draft.fighters))
+                    .draw(frame_at(crate::engine::frames::PREVIEW_AT))
+                    .shrink(w, h);
+                for (venue, mood) in crate::engine::frames::arenas(&draft.venue_mood) {
+                    self.side.emit(Event::ArenaPreview {
+                        r#gen,
+                        venue: venue.to_string(),
+                        mood,
+                        frame: frame.clone(),
+                    });
+                }
+            }
+            // A health check answers at once, with the sample's figures for the pair.
+            Command::CheckHealth { pair, .. } => {
+                let stats = sample::health(&pair);
+                self.side.emit(Event::Health {
+                    pair,
+                    handicap: BALANCED,
+                    stats,
+                });
+            }
+            Command::StopPictures
+            | Command::StopHealth
+            | Command::PreviewBusy(_)
+            | Command::RevealFolder { .. }
+            | Command::RevealFile { .. }
+            | Command::Shutdown => {}
+            // The sample deletes nothing, and says the folder is gone, as the engine does for a folder it deleted.
+            Command::DeleteVideo { folder } => self.side.emit(Event::VideoDeleted { folder, problem: None }),
         }
     }
 
@@ -510,7 +553,7 @@ impl Engine {
         ]
     }
 
-    fn enqueue(&self, draft: &Draft, out_root: PathBuf) {
+    fn enqueue(&self, draft: &Draft, out_root: PathBuf, facts: Option<crate::model::history::VideoFacts>) {
         let (Some(seed), Some(fight_toml)) = (draft.seed, fight_toml(draft)) else {
             let problem = match draft.seed {
                 None => "Pick a seed first.".to_string(),
@@ -534,6 +577,8 @@ impl Engine {
                 fight_toml,
                 out_root,
                 fighters: Some(draft.fighters.clone()),
+                facts,
+                show: draft.show,
             },
         });
     }
@@ -598,6 +643,7 @@ impl Engine {
             venue: crate::model::draft::new_venue(),
             venue_mood: crate::model::draft::new_venue_mood(),
             base: None,
+            show: None,
         }
     }
 }
@@ -741,6 +787,16 @@ fn job_items(id: JobId, fight_toml: &str, out_root: &Path) -> Vec<(Duration, Eve
     items
 }
 
+/// The frame shown at `t` seconds of the video.
+fn frame_at(t: f32) -> u32 {
+    let at = (t * crate::model::FPS as f32).round();
+    if at.is_finite() && at > 0.0 {
+        (at as u32).min(crate::model::NF - 1)
+    } else {
+        0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
@@ -866,6 +922,7 @@ mod tests {
             venue: crate::model::draft::new_venue(),
             venue_mood: crate::model::draft::new_venue_mood(),
             base: None,
+            show: None,
         }
     }
 
@@ -910,6 +967,7 @@ mod tests {
         handle.send(Command::Enqueue {
             draft: flute_trombone(Some(seed)),
             out_root: out_root.to_path_buf(),
+            facts: None,
         });
         let events = drain_until(handle, |e| matches!(e, Event::Enqueued { .. }));
         assert_eq!(events.len(), 1, "{events:?}");
@@ -1020,6 +1078,32 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn a_health_check_is_answered_for_its_pair() {
+        let handle = engine(Pace::Instant);
+        let horn = ["HORN".to_string(), "TROMBONE".to_string()];
+        handle.send(Command::CheckHealth {
+            pair: horn.clone(),
+            draft: flute_trombone(None),
+        });
+        handle.send(Command::StopHealth);
+        let events = drain_until(&handle, |e| matches!(e, Event::Health { .. }));
+        match &events[..] {
+            [Event::Health { pair, handicap, stats }] => {
+                assert_eq!(*pair, horn);
+                assert_eq!(*handicap, [2.0, 0.4]);
+                assert_eq!(*stats, sample::health(&horn));
+            }
+            other => panic!("{other:?}"),
+        }
+        // The sample's figures: French Horn vs Trombone fits no test fight; a pair it has no figures for is even.
+        assert_eq!(sample::health(&horn).fit_rate, 0.0);
+        let tuba = ["FLUTE".to_string(), "TUBA".to_string()];
+        assert_eq!(sample::health(&tuba).win_share, 0.47);
+        let other = ["PIANO".to_string(), "TUBA".to_string()];
+        assert_eq!(sample::health(&other).win_share, 0.5);
     }
 
     #[test]
@@ -1543,6 +1627,18 @@ mod tests {
             "{events:?}"
         );
 
+        // a delete is answered gone, and nothing is touched
+        let folder = temp_root("delete");
+        std::fs::create_dir_all(&folder).unwrap();
+        handle.send(Command::DeleteVideo { folder: folder.clone() });
+        let events = drain(&handle);
+        assert!(
+            matches!(&events[..], [Event::VideoDeleted { folder: f, problem: None }] if *f == folder),
+            "{events:?}"
+        );
+        assert!(folder.exists());
+        std::fs::remove_dir(&folder).unwrap();
+
         let starting = Draft {
             seed: Some(18433),
             ..flute_trombone(None)
@@ -1612,6 +1708,7 @@ mod tests {
         handle.send(Command::Enqueue {
             draft: flute_trombone(None),
             out_root: temp_root("odd"),
+            facts: None,
         });
         let events = drain(&handle);
         assert!(matches!(&events[..], [Event::EnqueueFailed { .. }]), "{events:?}");
@@ -1785,8 +1882,9 @@ mod tests {
 
     #[test]
     fn the_app_state_runs_on_it() {
+        use crate::model::desk::RecipeRow;
         use crate::model::queue::{JobState, Queue};
-        use crate::model::{Settings, Step, View};
+        use crate::model::{Settings, View};
         use crate::state::{Action, AppState};
 
         let handle = engine(Pace::Instant);
@@ -1808,12 +1906,12 @@ mod tests {
         assert_eq!(s.vm.folder, FolderState::Ok { taken: false });
         assert_eq!(s.vm.ffmpeg, Some(Ok("ffmpeg (sample), found on this PC".to_string())));
 
-        let fx = s.dispatch(Action::Go(View::Step(Step::Balance)));
+        let fx = s.dispatch(Action::OpenRow(Some(RecipeRow::Balance)));
         pump(&handle, &mut s, fx);
         assert_eq!(s.vm.draft.handicap, BALANCED);
         assert_eq!(s.vm.balance.stats, Some(sample::stats()));
 
-        let fx = s.dispatch(Action::Go(View::Step(Step::Seeds)));
+        let fx = s.dispatch(Action::Go(View::Desk));
         pump(&handle, &mut s, fx);
         assert_eq!(s.vm.shortlist.rows, sample::stories());
         assert_eq!(s.vm.shortlist.state, SearchState::Stopped);

@@ -1,9 +1,10 @@
 //! The search, its filters, the chosen seed and its take.
 
 use super::{AppState, Effect, TakeView};
+use crate::model::desk::RecipeRow;
 use crate::model::shortlist::{FilterSpec, SearchState};
-use crate::model::{Step, View};
 use crate::seam::Command;
+use crate::widgets::ribbon::RibbonScale;
 
 /// The K.O. filter's bounds, in seconds.
 const KO: (f64, f64) = (30.0, 58.0);
@@ -21,6 +22,18 @@ impl AppState {
             draft: self.vm.draft.clone(),
             filters: self.vm.filters.clone(),
         }));
+    }
+
+    /// The pair's ribbon scale, from the first shortlist that holds 20 fits (US6); kept from then on.
+    pub(super) fn fix_ribbon(&mut self) {
+        if self.ribbon_fixed {
+            return;
+        }
+        let fits: Vec<_> = self.vm.shortlist.rows.iter().filter(|r| r.fits).cloned().collect();
+        if let Some(scale) = RibbonScale::from_fits(&fits) {
+            self.vm.ribbon = scale;
+            self.ribbon_fixed = true;
+        }
     }
 
     /// "Keep searching": only when no search is running (one already asked for, or a full shortlist, stays).
@@ -78,15 +91,14 @@ impl AppState {
             draft: self.vm.draft.clone(),
             rematch,
             intro,
-            number_size: crate::model::number_scale(self.vm.settings.number_size),
+            number_size: crate::model::number_scale(self.vm.show_choices().number_size),
         }));
     }
 
-    /// Goes on to Music with the chosen seed, only when its fight has a winner.
+    /// Goes on to Music with the chosen seed (the recipe's Music row opens), only when its fight has a winner.
     pub(super) fn use_seed(&mut self) {
         if self.vm.take.story.as_ref().is_some_and(|s| s.winner.is_some()) {
-            self.vm.view = View::Step(Step::Music);
-            self.vm.step = Step::Music;
+            self.vm.desk.open = Some(RecipeRow::Music);
         }
     }
 }

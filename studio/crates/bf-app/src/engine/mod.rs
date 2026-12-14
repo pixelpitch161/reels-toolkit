@@ -1,17 +1,20 @@
 //! The real engine behind the seam: one coordinator thread that takes the interface's commands and hands each to
 //! the code that answers it.
 //!
-//! The coordinator never does long work itself. Describing a fight, loading the roster, and everything the five
-//! handlers start (balance, search, takes, jobs, files) runs on a thread of its own, started with [`Ctx::spawn`],
-//! and answers through the [`EventSender`] in [`Ctx`]. The coordinator's routing is written once, here:
+//! The coordinator never does long work itself. Describing a fight, loading the roster, and everything the seven
+//! handlers start (balance, search, takes, pictures, health, jobs, files) runs on a thread of its own, started with
+//! [`Ctx::spawn`], and answers through the [`EventSender`] in [`Ctx`]. The coordinator's routing is written once,
+//! here:
 //!
 //! - `LoadRoster`, `DescribeFight`, `SetWorkers`, `PreviewBusy` and `Shutdown` are answered here;
 //! - `AutoBalance`, `Measure` and `StopBalance` go to [`balance::handle`];
 //! - `StartSearch`, `StopSearch` and `SetFilters` go to [`search::handle`];
 //! - `LoadTake` goes to [`takes::handle`];
+//! - `CardFrames`, `ArenaPreviews` and `StopPictures` go to [`frames::handle`];
+//! - `CheckHealth` and `StopHealth` go to [`health::handle`];
 //! - `Enqueue`, `RunJob`, `CancelJob` and `CheckTools` go to [`jobs::handle`];
-//! - `ScanLibrary`, `OpenFight`, `OpenFightText`, `CheckFolder`, `CreateFolder`, `PickFolder` and `RevealFolder` go
-//!   to [`files::handle`].
+//! - `ScanLibrary`, `OpenFight`, `OpenFightText`, `CheckFolder`, `CreateFolder`, `PickFolder`, `RevealFolder`,
+//!   `RevealFile` and `DeleteVideo` go to [`files::handle`].
 //!
 //! **Ending.** `Shutdown`, or the interface dropping its [`EngineHandle`], ends the coordinator. As it ends it sets
 //! every cancel flag made with [`Ctx::cancel_flag`] and the engine's own stop flag ([`Ctx::stopping`]), refuses
@@ -40,6 +43,8 @@ pub mod balance;
 pub mod content;
 pub mod convert;
 pub mod files;
+pub mod frames;
+pub mod health;
 pub mod jobs;
 pub mod search;
 pub mod takes;
@@ -266,12 +271,14 @@ pub fn spawn(waker: Waker, config: EngineConfig) -> EngineHandle {
     handle
 }
 
-/// What the five handlers keep between commands.
+/// What the seven handlers keep between commands.
 #[derive(Default)]
 struct Handlers {
     balance: balance::State,
     search: search::State,
     takes: takes::State,
+    frames: frames::State,
+    health: health::State,
     jobs: jobs::State,
     files: files::State,
 }
@@ -325,6 +332,10 @@ fn route(h: &mut Handlers, describer: &Describer, ctx: &Ctx, command: Command) {
             search::handle(&mut h.search, ctx, c)
         }
         c @ Command::LoadTake { .. } => takes::handle(&mut h.takes, ctx, c),
+        c @ (Command::CardFrames { .. } | Command::ArenaPreviews { .. } | Command::StopPictures) => {
+            frames::handle(&mut h.frames, ctx, c)
+        }
+        c @ (Command::CheckHealth { .. } | Command::StopHealth) => health::handle(&mut h.health, ctx, c),
         c @ (Command::Enqueue { .. } | Command::RunJob { .. } | Command::CancelJob { .. } | Command::CheckTools) => {
             jobs::handle(&mut h.jobs, ctx, c)
         }
@@ -334,7 +345,9 @@ fn route(h: &mut Handlers, describer: &Describer, ctx: &Ctx, command: Command) {
         | Command::CheckFolder { .. }
         | Command::CreateFolder { .. }
         | Command::PickFolder { .. }
-        | Command::RevealFolder { .. }) => files::handle(&mut h.files, ctx, c),
+        | Command::RevealFolder { .. }
+        | Command::RevealFile { .. }
+        | Command::DeleteVideo { .. }) => files::handle(&mut h.files, ctx, c),
     }
 }
 
@@ -667,6 +680,7 @@ pub(crate) mod tests {
             Command::Enqueue {
                 draft: d.clone(),
                 out_root: unused.clone(),
+                facts: None,
             },
             Command::RunJob {
                 id: 1,
@@ -689,6 +703,23 @@ pub(crate) mod tests {
             },
             Command::PickFolder { start: unused.clone() },
             Command::RevealFolder { path: unused.clone() },
+            Command::CardFrames {
+                r#gen: 1,
+                draft: d.clone(),
+                seed: 1,
+                times: [10.0, 20.0, 30.0],
+            },
+            Command::ArenaPreviews {
+                r#gen: 1,
+                draft: d.clone(),
+                seed: 1,
+            },
+            Command::StopPictures,
+            Command::CheckHealth {
+                pair: ["FLUTE".to_string(), "TROMBONE".to_string()],
+                draft: d.clone(),
+            },
+            Command::StopHealth,
             Command::LoadRoster,
         ];
         for c in commands {

@@ -647,6 +647,8 @@ fn a_queue_from_0_1_0_reads_with_its_warning() {
         // Checked below by opening it.
         fight_toml: String::new(),
         out_root: PathBuf::from(OUTPUT_FOLDER),
+        facts: None,
+        show: None,
     };
     let done = queue.job(1).expect("the finished video").clone();
     assert_eq!(
@@ -962,6 +964,7 @@ fn make_this_versions_files() {
         pinned: None,
         tuning: Vec::new(),
         base: None,
+        show: None,
         venue: bf_app::model::draft::new_venue(),
         venue_mood: bf_app::model::draft::new_venue_mood(),
     };
@@ -990,6 +993,7 @@ fn make_this_versions_files() {
         engine.send(Command::Enqueue {
             draft: draft.clone(),
             out_root: out_root.clone(),
+            facts: None,
         });
         match wait_for(&engine, "the queued job", |e| {
             matches!(e, Event::Enqueued { .. } | Event::EnqueueFailed { .. })

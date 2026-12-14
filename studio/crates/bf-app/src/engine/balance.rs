@@ -121,7 +121,7 @@ fn send(ctx: &Ctx, cancel: &AtomicBool, e: Event) {
 
 /// The fight of the draft at seed 0 and its beat sheet, as `bf-cli`'s `balance` builds them; or why there is none,
 /// as a sentence.
-fn fight_of(draft: &Draft, what: &str) -> Result<(Setup<'static>, BeatSheet), String> {
+pub(super) fn fight_of(draft: &Draft, what: &str) -> Result<(Setup<'static>, BeatSheet), String> {
     if !draft.handicap.iter().all(|x| x.is_finite() && *x > 0.0) {
         return Err(format!(
             "This handicap cannot be {what}: each fighter's handicap must be a number above 0."
@@ -135,14 +135,14 @@ fn fight_of(draft: &Draft, what: &str) -> Result<(Setup<'static>, BeatSheet), St
 }
 
 /// The fight of `seed` under handicap `h`: only the damage handicap and the seed change.
-fn under(base: &Setup<'static>, h: [f64; 2], seed: u64) -> Setup<'static> {
+pub(super) fn under(base: &Setup<'static>, h: [f64; 2], seed: u64) -> Setup<'static> {
     let mut s = Setup { seed, ..base.clone() };
     s.rules.dmg_side = Some(h);
     s
 }
 
 /// Why a run that was not stopped gave no figures, as a sentence.
-fn failed(what: &str, why: &str) -> String {
+pub(super) fn failed(what: &str, why: &str) -> String {
     convert::plain(&format!("the {what} could not finish: {why}"))
 }
 

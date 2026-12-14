@@ -1,28 +1,22 @@
-//! The Balance screen (interface reference, section 5.2): the win split, the damage handicap, the four numbers, when
-//! the K.O. lands, and the way on to the search.
+//! The Balance screen's controls (interface reference, section 5.2), now in the desk's Balance More panel (Task 16):
+//! the win split, the damage handicap, the four numbers and when the K.O. lands.
 
 use bf_app::app::BfApp;
 use bf_app::fixtures::{balance, base};
-use bf_app::model::{Step, View};
 use bf_app::screens::balance::{HISTOGRAM, WIN_SPLIT, one_in};
-use bf_app::seam::sample;
 use bf_app::state::{Action, ViewModel};
-use bf_app::theme::large_fill;
-use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2};
+use egui::{Event, Modifiers, PointerButton, Pos2, pos2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
-use crate::common::{MIN, REF, app_harness, gpu, pixels};
+use crate::common::{REF, app_harness, gpu, pixels};
 
-const NOTE: &str =
-    "Damage is the only thing you can change here. Reach, timing and abilities stay exactly as each fighter was built.";
-const FOOTER: &str = "Changing the handicap gives a new set of fights, so the search starts over.";
 const NOT_MEASURED: &str = "Not measured yet. Auto-balance finds the handicap for you.";
 const RESET: &str = "Reset both to ×1.00";
 
 /// The shell showing `vm` as it is.
 fn showing<'a>(size: (f32, f32), vm: ViewModel) -> Harness<'a, BfApp> {
-    app_harness(size, move |cc| BfApp::showing(cc, vm))
+    app_harness(size, move |cc| BfApp::showing(cc, more(vm)))
 }
 
 /// Whether a node with exactly `label` is on screen (there may be several).
@@ -80,67 +74,7 @@ fn release(harness: &Harness<'_, BfApp>, at: Pos2) {
 
 /// The base on Balance with no numbers and nothing running.
 fn unmeasured() -> ViewModel {
-    let mut vm = base::vm();
-    vm.view = View::Step(Step::Balance);
-    vm.step = Step::Balance;
-    vm
-}
-
-/// The pixel at `share` of `rect`'s width, at its middle height.
-fn at_share(rect: Rect, share: f32) -> (u32, u32) {
-    ((rect.min.x + share * rect.width()) as u32, rect.center().y as u32)
-}
-
-#[test]
-fn every_word_of_the_mock_up() {
-    let _gpu = gpu();
-    let mut harness = showing(REF, balance::vm());
-    harness.run();
-    for label in [
-        "Flute wins 47%",
-        "Trombone wins 53%",
-        "3,000 fights, on seeds the search never uses",
-        "40%",
-        "60%",
-        "In range",
-        "Damage handicap",
-        RESET,
-        "Auto-balance",
-        "Flute damage",
-        "Trombone damage",
-        NOTE,
-        "Typical K.O.",
-        "50.6 s",
-        "Most land between 44.2 and 56.9 s",
-        "Lead changes",
-        "2.6",
-        "On average per fight",
-        "No K.O. by 58 s",
-        "4%",
-        "These never reach the shortlist",
-        "Fit the beat sheet",
-        "8%",
-        "About 1 fight in 12",
-        "When the K.O. lands",
-        "Lighter bars are inside the beat sheet's window, 49 to 53 s",
-        "30 s",
-        "37 s",
-        "44 s",
-        "51 s",
-        "58 s",
-        FOOTER,
-        "Search seeds",
-    ] {
-        assert!(has(&harness, label), "{label:?} is on screen");
-    }
-    for value in ["×2.00", "×0.40"] {
-        assert!(
-            harness.query_all_by_value(value).next().is_some(),
-            "{value:?} is on screen"
-        );
-    }
-    assert!(!has(&harness, NOT_MEASURED));
-    assert!(!has(&harness, "Stop balancing"));
+    base::vm()
 }
 
 #[test]
@@ -153,79 +87,6 @@ fn one_in_reads_the_fit_rate() {
     for nothing in [f64::NAN, f64::INFINITY, -0.1] {
         assert_eq!(one_in(nothing), "–", "{nothing} is no value");
     }
-}
-
-#[test]
-fn the_column_is_780_wide_and_centred() {
-    let _gpu = gpu();
-    for size in [REF, MIN] {
-        let mut harness = showing(size, balance::vm());
-        harness.run();
-        let workspace = harness.state().layout.workspace;
-        let left = (workspace.center().x - 390.0).round();
-        let bar = harness.get_by_label(WIN_SPLIT).rect();
-        assert_eq!(
-            (bar.min.x, bar.width()),
-            (left, 780.0),
-            "the bar spans the column at {size:?}"
-        );
-        let flute = harness.get_by_label("Flute wins 47%").rect();
-        assert_eq!(flute.min.x, left, "the left share starts the column");
-        let trombone = harness.get_by_label("Trombone wins 53%").rect();
-        assert!((trombone.max.x - (left + 780.0)).abs() <= 1.0, "{trombone:?}");
-        let search = harness.get_by_label("Search seeds").rect();
-        assert!((search.max.x - (left + 780.0)).abs() <= 1.0, "{search:?}");
-        let histogram = harness.get_by_label(HISTOGRAM).rect();
-        assert_eq!((histogram.min.x, histogram.width()), (left, 780.0));
-        let top = harness.get_by_label("Flute wins 47%").rect().min.y;
-        assert!(
-            (top - (workspace.min.y + 28.0)).abs() <= 1.0,
-            "28 above the column: {top}"
-        );
-    }
-}
-
-#[test]
-fn the_split_bar_follows_the_share() {
-    let _gpu = gpu();
-    let mut harness = showing(REF, balance::vm());
-    harness.run();
-    let colors = harness.state().state.vm.colors();
-    let bar = harness.get_by_label(WIN_SPLIT).rect();
-    let at = [
-        at_share(bar, 0.46),
-        at_share(bar, 0.48),
-        at_share(bar, 0.40),
-        at_share(bar, 0.60),
-        (at_share(bar, 0.40).0, bar.min.y as u32 - 3),
-        (at_share(bar, 0.60).0, bar.max.y as u32 + 2),
-    ];
-    let seen = pixels(&mut harness, &at);
-    let fill = |c: [u8; 3]| {
-        let c = large_fill(c);
-        [c.r(), c.g(), c.b()]
-    };
-    assert_eq!(seen[0], fill(colors[0]), "Flute's share is Flute's large fill");
-    assert_eq!(seen[1], fill(colors[1]), "the rest is Trombone's");
-    assert_eq!(seen[2], [255; 3], "the 40 % mark");
-    assert_eq!(seen[3], [255; 3], "the 60 % mark");
-    assert_eq!(seen[4], [255; 3], "the marks reach above the bar");
-    assert_eq!(seen[5], [255; 3], "and below it");
-}
-
-#[test]
-fn the_split_bar_has_its_fighters_top_edges() {
-    let _gpu = gpu();
-    let mut harness = showing(REF, balance::vm());
-    harness.run();
-    let colors = harness.state().state.vm.colors();
-    let bar = harness.get_by_label(WIN_SPLIT).rect();
-    let top = bar.min.y as u32;
-    let seen = pixels(
-        &mut harness,
-        &[(at_share(bar, 0.2).0, top), (at_share(bar, 0.8).0, top + 1)],
-    );
-    assert_eq!(seen, colors.to_vec(), "a 2 px top edge in each fighter's full colour");
 }
 
 #[test]
@@ -345,18 +206,6 @@ fn typing_a_handicap_sets_it_and_releases() {
 }
 
 #[test]
-fn passing_through_a_field_changes_nothing() {
-    let _gpu = gpu();
-    let mut harness = showing(REF, balance::vm());
-    harness.run();
-    harness.get_by_label("Flute damage value").focus();
-    harness.run();
-    harness.get_by_label("Search seeds").focus();
-    harness.run();
-    assert!(handicaps(&harness).is_empty(), "{:?}", harness.state().log);
-}
-
-#[test]
 fn the_arrow_keys_move_a_slider_a_step_and_release() {
     let _gpu = gpu();
     let mut harness = showing(REF, balance::vm());
@@ -373,11 +222,7 @@ fn the_arrow_keys_move_a_slider_a_step_and_release() {
 #[test]
 fn the_buttons_push_their_actions() {
     let _gpu = gpu();
-    for (label, action) in [
-        (RESET, Action::ResetHandicap),
-        ("Auto-balance", Action::AutoBalance),
-        ("Search seeds", Action::Go(View::Step(Step::Seeds))),
-    ] {
+    for (label, action) in [(RESET, Action::ResetHandicap), ("Auto-balance", Action::AutoBalance)] {
         let mut harness = showing(REF, balance::vm());
         harness.run();
         harness.get_by_label(label).click();
@@ -470,30 +315,6 @@ fn a_k_o_range_the_wrong_way_round_reads_as_none() {
 }
 
 #[test]
-fn the_two_shares_add_up_to_100() {
-    let _gpu = gpu();
-    for share in [0.475, 0.4949, 0.505, 0.125, 0.995, 0.0, 1.0] {
-        let mut vm = balance::vm();
-        vm.balance.stats.as_mut().expect("numbers").win_share = share;
-        let mut harness = showing(REF, vm);
-        harness.run();
-        let percent = |prefix: &str| -> u32 {
-            let node = harness
-                .query_all_by_label_contains(prefix)
-                .find(|n| text_of(n).ends_with('%'))
-                .unwrap_or_else(|| panic!("{prefix} at {share}"));
-            let label = text_of(&node);
-            label[prefix.len()..]
-                .trim_end_matches('%')
-                .parse()
-                .expect("a whole percentage")
-        };
-        let (left, right) = (percent("Flute wins "), percent("Trombone wins "));
-        assert_eq!(left + right, 100, "{share}: {left} + {right}");
-    }
-}
-
-#[test]
 fn a_share_on_a_bound_is_in_range() {
     let _gpu = gpu();
     for (share, words) in [
@@ -552,176 +373,6 @@ fn a_fight_problem_holds_auto_balance() {
     assert!(harness.state().log.is_empty(), "{:?}", harness.state().log);
 }
 
-/// Whether a `TEXT_STRONG` pixel lies 1 to 5 px outside `rect` on the side `side` ("above", "below", "left",
-/// "right"), along a line through `along` (a share of that side's length).
-fn ring_beside(harness: &mut Harness<'_, BfApp>, rect: Rect, side: &str, along: f32) -> bool {
-    let at: Vec<(u32, u32)> = (1..=5)
-        .map(|d| {
-            let d = d as f32;
-            let x = rect.min.x + along * rect.width();
-            let y = rect.min.y + along * rect.height();
-            match side {
-                "above" => (x, rect.min.y - d),
-                "below" => (x, rect.max.y - 1.0 + d),
-                "left" => (rect.min.x - d, y),
-                _ => (rect.max.x - 1.0 + d, y),
-            }
-        })
-        .map(|(x, y)| (x as u32, y as u32))
-        .collect();
-    pixels(harness, &at).contains(&[255; 3])
-}
-
-/// Whether a `TEXT_STRONG` pixel lies on the slider's row edge (its ring is drawn inside the 26 tall row), on the
-/// side `side`, at `along` of its width.
-fn ring_on_row_edge(harness: &mut Harness<'_, BfApp>, row: Rect, side: &str, along: f32) -> bool {
-    let x = (row.min.x + along * row.width()) as u32;
-    let ys: Vec<(u32, u32)> = (0..4)
-        .map(|d| match side {
-            "above" => (x, row.min.y as u32 + d),
-            _ => (x, row.max.y as u32 - 1 - d),
-        })
-        .collect();
-    pixels(harness, &ys).contains(&[255; 3])
-}
-
-#[test]
-fn every_control_shows_its_focus_ring() {
-    let _gpu = gpu();
-    for size in [REF, MIN] {
-        let mut harness = showing(size, balance::vm());
-        harness.run();
-        // Buttons and the value fields: the ring is 2 px outside them. With nothing focused there is none.
-        let controls = [
-            RESET,
-            "Auto-balance",
-            "Search seeds",
-            "Flute damage value",
-            "Trombone damage value",
-        ];
-        let sides = ["above", "below", "left", "right"];
-        for label in controls {
-            let rect = harness.get_by_label(label).rect();
-            for side in sides {
-                assert!(
-                    !ring_beside(&mut harness, rect, side, 0.3),
-                    "{label} has no ring before focus"
-                );
-            }
-        }
-        for label in controls {
-            let rect = harness.get_by_label(label).rect();
-            harness.get_by_label(label).focus();
-            harness.run();
-            for side in sides {
-                assert!(
-                    ring_beside(&mut harness, rect, side, 0.3),
-                    "{label}: ring {side} at {size:?}"
-                );
-            }
-        }
-        // The sliders: the ring is inside their 26 tall rows, which touch; the lower row must not cover the upper
-        // row's ring, nor the upper the lower's.
-        for label in ["Flute damage", "Trombone damage"] {
-            let row = harness.get_by_label(label).rect();
-            harness.get_by_label(label).focus();
-            harness.run();
-            for side in ["above", "below"] {
-                assert!(
-                    ring_on_row_edge(&mut harness, row, side, 0.1),
-                    "{label}: ring {side} at {size:?}"
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn tab_walks_the_screen_in_order() {
-    let _gpu = gpu();
-    let mut harness = showing(REF, balance::vm());
-    harness.run();
-    let order = [
-        RESET,
-        "Auto-balance",
-        "Flute damage",
-        "Flute damage value",
-        "Trombone damage",
-        "Trombone damage value",
-        "Search seeds",
-    ];
-    harness.get_by_label(order[0]).focus();
-    harness.run();
-    for pair in order.windows(2) {
-        assert!(
-            harness.get_by_label(pair[0]).is_focused(),
-            "{} has the keyboard",
-            pair[0]
-        );
-        harness.key_press(egui::Key::Tab);
-        harness.run();
-        assert!(
-            harness.get_by_label(pair[1]).is_focused(),
-            "Tab from {} goes to {}",
-            pair[0],
-            pair[1]
-        );
-    }
-    assert!(handicaps(&harness).is_empty(), "walking through changes nothing");
-}
-
-#[test]
-fn at_the_minimum_size_while_balancing() {
-    let _gpu = gpu();
-    let mut harness = showing(MIN, balance::running());
-    harness.run();
-    let workspace = harness.state().layout.workspace;
-    for label in [
-        "Stop balancing",
-        RESET,
-        "Flute damage",
-        "Trombone damage",
-        "Search seeds",
-        "Balance progress",
-    ] {
-        let rect = harness.get_by_label(label).rect();
-        assert!(workspace.contains_rect(rect), "{label} {rect:?} inside {workspace:?}");
-    }
-    assert!(has(&harness, "Trying handicaps, step 9 of 29"));
-}
-
-#[test]
-fn at_the_minimum_size() {
-    let _gpu = gpu();
-    for vm in [balance::vm(), unmeasured()] {
-        let mut harness = showing(MIN, vm);
-        harness.run();
-        let workspace = harness.state().layout.workspace;
-        for label in ["Search seeds", "Auto-balance", RESET, "Flute damage", "Trombone damage"] {
-            let rect = harness.get_by_label(label).rect();
-            assert!(workspace.contains_rect(rect), "{label} {rect:?} inside {workspace:?}");
-        }
-        let histogram = harness.get_by_label(HISTOGRAM).rect();
-        assert!(
-            histogram.height() >= 60.0 && histogram.height() < 120.0,
-            "{histogram:?}"
-        );
-        let search = harness.get_by_label("Search seeds").rect();
-        assert!(
-            search.max.y <= workspace.max.y - 28.0 + 0.5,
-            "28 below the column: {search:?} in {workspace:?}"
-        );
-    }
-}
-
-#[test]
-fn the_histogram_is_120_tall_at_the_reference_size() {
-    let _gpu = gpu();
-    let mut harness = showing(REF, balance::vm());
-    harness.run();
-    assert_eq!(harness.get_by_label(HISTOGRAM).rect().height(), 120.0);
-}
-
 #[test]
 fn nothing_is_unnamed() {
     let _gpu = gpu();
@@ -732,24 +383,12 @@ fn nothing_is_unnamed() {
     }
 }
 
-#[test]
-fn balance_matches() {
-    let _gpu = gpu();
-    let mut harness = showing(REF, balance::vm());
-    let vm = &harness.state().state.vm;
-    let masks = [0, 1].map(|side| vm.fighter(side).expect("a fighter").mask.clone());
-    let card = sample::title_card(vm.colors(), [&masks[0], &masks[1]]);
-    harness.state_mut().show_frame(card);
-    harness.run();
-    harness.snapshot("balance_1440x900");
-}
-
 /// A kit pair's Balance screen names the series' handicap for the match-up (ruling M3-R6) and, once the handicap
 /// has moved from it, offers the way back.
 #[test]
 fn a_kit_pair_names_its_series_handicap() {
     let _gpu = gpu();
-    let mut vm = crate::music::kit_vm("bassdrum_vs_tuba", bf_app::model::Step::Balance, false);
+    let mut vm = crate::music::kit_vm("bassdrum_vs_tuba", Some(bf_app::model::desk::RecipeRow::Balance), false);
     let words = bf_app::screens::balance::series_words([0.86, 1.0]);
     assert_eq!(words, "The series' handicap for this match-up: ×0.86 and ×1.00.");
     let harness = showing_vm(vm.clone());
@@ -771,7 +410,16 @@ fn a_kit_pair_names_its_series_handicap() {
 }
 
 fn showing_vm<'a>(vm: bf_app::state::ViewModel) -> egui_kittest::Harness<'a, bf_app::app::BfApp> {
-    let mut harness = crate::common::app_harness(crate::common::REF, move |cc| bf_app::app::BfApp::showing(cc, vm));
+    let mut harness =
+        crate::common::app_harness(crate::common::REF, move |cc| bf_app::app::BfApp::showing(cc, more(vm)));
     harness.run();
     harness
+}
+
+/// The desk with this piece's More panel open (Task 16: the step screen is retired, its controls live there).
+fn more(mut vm: ViewModel) -> ViewModel {
+    use bf_app::model::desk::{RecipeRow, RightPanel};
+    vm.desk.open = Some(RecipeRow::Balance);
+    vm.desk.right = RightPanel::More(RecipeRow::Balance);
+    vm
 }

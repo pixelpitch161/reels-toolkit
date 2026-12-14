@@ -1,7 +1,10 @@
 //! What a balance run or a measurement found.
 
-/// The numbers of a set of fights on seeds the search never uses.
-#[derive(Clone, Debug, PartialEq)]
+use serde::{Deserialize, Serialize};
+
+/// The numbers of a set of fights on seeds the search never uses. Kept in the request health book
+/// (`config/health.toml`), so it reads and writes as TOML.
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
 pub struct BalanceStats {
     pub fights: u32,
     /// The left fighter's share of decided fights.

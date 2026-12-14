@@ -6,7 +6,7 @@ use crate::model::draft::Draft;
 use crate::model::roster::Roster;
 use crate::model::shortlist::SearchState;
 use crate::model::take::PlayerCmd;
-use crate::model::{FPS, NF, Notice, Step, View};
+use crate::model::{FPS, NF, Notice, View};
 use crate::seam::Event;
 
 impl AppState {
@@ -39,7 +39,9 @@ impl AppState {
                     // These two cannot fight: stop what is working on the fight.
                     self.stop_running(fx);
                 }
+                self.fighters_known = problem.is_none();
                 self.vm.fight_problem = problem;
+                self.kick(fx);
             }
             Event::BalanceProgress { r#gen, done, total } => {
                 if r#gen == self.generation && self.vm.balance.running.is_some() {
@@ -52,19 +54,22 @@ impl AppState {
                 }
                 self.vm.balance.running = None;
                 if handicap != self.vm.draft.handicap {
-                    // A new generation, whose numbers these are.
+                    // A new generation, whose numbers these are: not measured again (`refeed`, not `settle`).
                     self.vm.draft.handicap = handicap;
-                    self.settle(fx);
+                    self.refeed(fx);
                 }
                 self.numbers(stats);
+                self.kick(fx);
             }
             Event::Measured { r#gen, stats } => {
                 if r#gen == self.generation {
                     self.numbers(stats);
+                    self.kick(fx);
                 }
             }
-            // A run that could not finish ends on screen (ruling M2-R29): nothing is running any more, opening
-            // Balance does not try again by itself in this generation, and the reason is a notice.
+            // A run that could not finish ends on screen (ruling M2-R29): nothing is running any more, nothing
+            // starts again by itself in this generation (neither a balance nor the search), and the reason is a
+            // notice.
             Event::BalanceFailed { r#gen, text } => {
                 if r#gen != self.generation {
                     return;
@@ -72,6 +77,7 @@ impl AppState {
                 self.vm.balance.running = None;
                 self.measuring = false;
                 self.balance_stopped = true;
+                self.balance_failed = true;
                 self.vm.notices.push(Notice { text });
             }
             Event::Shortlist { r#gen, list } => {
@@ -84,6 +90,7 @@ impl AppState {
                 if stopped && self.vm.shortlist.state == SearchState::Searching {
                     self.vm.shortlist.state = SearchState::Stopped;
                 }
+                self.fix_ribbon();
             }
             Event::TakePicture { take, story, frames } => {
                 if self.wanted != Some(take) {
@@ -99,8 +106,11 @@ impl AppState {
                     take,
                     frames,
                     start,
-                    autoplay: self.vm.view == View::Step(Step::Seeds),
+                    autoplay: self.vm.view == View::Desk,
                 }));
+                // The player turns Highlights and a lane heard alone off for a new take.
+                self.vm.transport.highlights = false;
+                self.vm.transport.solo = None;
                 self.vm.take.story = Some(story);
                 self.vm.take.loading = false;
             }
@@ -140,6 +150,16 @@ impl AppState {
             e @ Event::Folder { .. } => self.queue_event(e, fx),
             e @ Event::FolderPicked { .. } => self.queue_event(e, fx),
             e @ Event::Problem { .. } => self.queue_event(e, fx),
+            // Episodes' Delete answered (`episodes.rs`).
+            Event::VideoDeleted { folder, problem } => self.video_deleted(folder, problem, fx),
+            // The fight cards' frames and the arena previews (`pictures.rs`).
+            e @ (Event::CardFrames { .. } | Event::CardFramesFailed { .. } | Event::ArenaPreview { .. }) => {
+                self.take_pictures(e)
+            }
+            // The health lane (`health.rs`).
+            Event::Health { pair, handicap, stats } => self.health_answer(pair, Ok((handicap, stats)), fx),
+            Event::HealthFailed { pair, text } => self.health_answer(pair, Err(text), fx),
+            Event::HealthStopped { pair } => self.health_stopped(&pair),
         }
     }
 
@@ -168,8 +188,11 @@ impl AppState {
             venue: crate::model::draft::new_venue(),
             venue_mood: crate::model::draft::new_venue_mood(),
             base: None,
+            show: None,
         };
         self.vm.roster = Some(roster);
+        // A request list that came before the roster is read now.
+        self.read_requests();
         self.vm.draft.bass = self.first_bass();
         // The starting pair starts as any new match-up of it does (the kit pair's handicap, its theme's loop).
         self.start_pair();

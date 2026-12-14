@@ -10,9 +10,9 @@ nothing else:
 > This kit is a frozen archive: BALLFIGHT is now made with BALLFIGHT Studio (`studio/`), and no new work goes here.
 
 **What the owner has.** BALLFIGHT Studio, a Windows program installed in a plain folder with a desktop and a Start
-menu shortcut (no installer, no admin prompt). It opens on its five steps (Match-up, Balance, Seeds, Music, Render),
-with a live preview with sound, the shortlist of seeds, the render queue, the Library of finished videos and
-Settings. Everything it shows and saves is made by the real engine. It comes with its own ffmpeg and a one-page
+menu shortcut (no installer, no admin prompt). It opens on the desk (since the Dec 14 redesign, below "The desk"; before
+it, five step screens: Match-up, Balance, Seeds, Music, Render), with a live preview with sound, the fight cards of
+the search, the request list, the render queue, To post, Episodes (every fight and video) and Settings. Everything it shows and saves is made by the real engine. It comes with its own ffmpeg and a one-page
 guide (`guide\index.html` in the program folder, written with the app's own pictures). It updates itself: the
 Update button in the toolbar, then "Build version X", then "Restart now", and "Go back" to the version before.
 Removal is a button in Settings; it keeps settings, the queue, logs and every video.
@@ -169,6 +169,42 @@ pairs plus milestone 1's FLUTE vs TROMBONE). Rendered from the kit's own fights,
 **How fast it is** (this PC, `docs/studio/m6-measurements.md`): the seed search runs about 6,000 to 7,000 fights a
 second; a whole 61 s video takes about 82 seconds with "Best quality" (most of it is the video encoder) and less
 with "Faster" (Settings).
+
+## The desk (Dec 14): the app's one screen
+
+The owner's UI round 2 picks (UR1 desk, UR2.1 request inbox, UR2.7 post kit, US1 US2 US3 US4 US6 US11 US12 US15 US21
+US23 UM4 UM5 UM8 UF1 UF24, one Uploaded tick per video): design `docs/studio/2026-12-13-desk-design.md`, plan
+`docs/superpowers/plans/2026-12-13-desk-redesign.md` (PR #85). The five step screens, Matchups and the Library are
+gone; older sections that say "the Match-up/Balance/Seeds/Music/Render screen" now mean that row of the recipe and
+its More panel.
+
+- **Layout** (`screens/desk.rs`): the toolbar (Desk, Episodes, Settings; Update, which opens Settings and is filled in when a version is ready; the drawer
+  buttons Requests R, To post P, Queue Q with their counts), the recipe on the left (`screens/recipe.rs`: Request,
+  Fighters, Show, Balance, Music, Caption, one row open at a time, "Add to queue" Ctrl+Enter at its foot), the stage
+  (`screens/stage.rs`, Theatre on F), the right panel (`screens/cards.rs` fight cards with three frames each, the
+  roster while a corner is chosen, or `screens/more.rs` for the open row), the timeline (`screens/timeline.rs`:
+  Highlights, each fighter's lanes heard alone, Who leads) and the status bar (the app's note, the request health
+  line). Drawers slide over from the right: `requests.rs`, `post.rs`, `queue_drawer.rs`. Episodes is
+  `screens/episodes.rs`. Keys: `screens::desk::keys` (R P Q, N next request, H highlights, S star, F, Esc,
+  Ctrl+Enter); letters never act while a text field has the keyboard.
+- **Work that starts by itself**: the balance starts once both corners are filled, then the search (US3, settles in
+  `state/fight.rs`); card frames for cards on screen (`engine/frames.rs`); the arena previews when Show opens; the
+  request health lane (`engine/health.rs`, `state/health.rs`: auto-balance on half the cores, only while the app is
+  idle, once per pair and app version, kept in `config\health.toml`; Fair is 40 to 60%).
+- **Requests**: `config\requests.json` (format 1, `model/requests.rs`), fetched from the branch `ballfight-requests`
+  through the update copy (`update/git.rs`, same git rules as updates). The `fight-request-sheet-update` skill
+  writes and pushes it after a spreadsheet update; until it has, the drawer says the list is not on GitHub yet. The
+  sample engine shows `fixtures::requests::SAMPLE` (invented handles; never put real commenters' handles in
+  fixtures, tests or pictures).
+- **To post**: one Uploaded tick per video (it leaves the list, shows as uploaded in Episodes, marks its request
+  done); Copy title / Copy description (YouTube), Copy caption (Instagram, TikTok), Show file, and replies to the
+  people who asked. The app never posts anywhere.
+- **Tests**: `tests/ui/desk.rs`, `recipe.rs`, `cards.rs`, `timeline.rs`, `requests.rs`, `post.rs`,
+  `queue_drawer.rs`, `episodes.rs`, `shell.rs` (the views), `flows.rs` (a request to the Uploaded tick on the sample
+  engine), `real.rs` (`the_real_desk`; `a_whole_video_with_the_real_engine` by name, ignored). Snapshots `desk_*`,
+  `requests_*`, `post_*`, `queue_*`, `episodes_*`, `real_desk_1440x900`. `wording::sentence_case_everywhere` knows the
+  desk's proper words (moods, request fights, weekdays, YT/IG/TT). The guide's pictures follow the seven steps on
+  the desk (`1-request` to `7-post`, then `episodes`, `settings`, `update-ready`, `failed-job`).
 
 ## Where the program and its data live
 
