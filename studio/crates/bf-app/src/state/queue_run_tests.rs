@@ -941,6 +941,9 @@ fn a_problem_becomes_a_notice_and_can_be_dismissed() {
     });
     s.apply(Event::EnqueueFailed {
         problem: "The fight file could not be made.".to_string(),
+        run: None,
+        fighters: ["FLUTE".to_string(), "TROMBONE".to_string()],
+        seed: Some(1),
     });
     let texts = |s: &AppState| s.vm.notices.iter().map(|n| n.text.clone()).collect::<Vec<_>>();
     assert_eq!(

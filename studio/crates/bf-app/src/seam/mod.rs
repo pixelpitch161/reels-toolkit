@@ -309,8 +309,13 @@ pub enum Event {
     Enqueued {
         spec: JobSpec,
     },
+    /// The draft could not be queued: why, in words, and which video it was (the run its facts name, if any, and
+    /// the draft's fighters and seed), so the run can fail its pair.
     EnqueueFailed {
         problem: String,
+        run: Option<u64>,
+        fighters: [String; 2],
+        seed: Option<u64>,
     },
     Job {
         id: JobId,

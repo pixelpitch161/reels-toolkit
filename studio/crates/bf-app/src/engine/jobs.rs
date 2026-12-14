@@ -169,14 +169,18 @@ fn enqueue(
     facts: Option<crate::model::history::VideoFacts>,
     hold: Option<crate::model::queue::Hold>,
 ) -> Event {
+    let refused = |problem: String| Event::EnqueueFailed {
+        problem,
+        run: facts.as_ref().and_then(|f| f.run),
+        fighters: draft.fighters.clone(),
+        seed: draft.seed,
+    };
     let Some(seed) = draft.seed else {
-        return Event::EnqueueFailed {
-            problem: "Pick a seed first.".to_string(),
-        };
+        return refused("Pick a seed first.".to_string());
     };
     let ff = match fight_file(draft) {
         Ok(ff) => ff,
-        Err(problem) => return Event::EnqueueFailed { problem },
+        Err(problem) => return refused(problem),
     };
     let colour = |name: &str| {
         bf_content::roster()
@@ -1052,11 +1056,17 @@ mod tests {
             facts: None,
             hold: None,
         });
-        let Event::EnqueueFailed { problem } = wait_for(&engine, 5.0, |e| matches!(e, Event::EnqueueFailed { .. }))
+        let Event::EnqueueFailed {
+            problem,
+            run,
+            fighters,
+            seed,
+        } = wait_for(&engine, 5.0, |e| matches!(e, Event::EnqueueFailed { .. }))
         else {
             unreachable!()
         };
         assert_eq!(problem, "Pick a seed first.");
+        assert_eq!((run, &fighters, seed), (None, &d.fighters, None), "a desk video");
         // with a seed it is queued, fixed as it is now
         d.seed = Some(392);
         let spec = enqueued(&engine, d.clone(), root.join("out"));
@@ -1068,19 +1078,28 @@ mod tests {
         assert_eq!(spec.out_root, root.join("out"));
         let ff = FightFile::parse(&spec.fight_toml).expect("its fight file");
         assert_eq!(ff, fight_file(&d).expect("the draft's fight file"));
-        // a draft that cannot fight says why
+        // a draft that cannot fight says why, and which run's video it was
         d.handicap[0] = 0.0;
         engine.send(Command::Enqueue {
-            draft: d,
+            draft: d.clone(),
             out_root: root.join("out"),
-            facts: None,
+            facts: Some(crate::model::history::VideoFacts {
+                run: Some(4),
+                ..crate::model::history::VideoFacts::default()
+            }),
             hold: None,
         });
-        let Event::EnqueueFailed { problem } = wait_for(&engine, 5.0, |e| matches!(e, Event::EnqueueFailed { .. }))
+        let Event::EnqueueFailed {
+            problem,
+            run,
+            fighters,
+            seed,
+        } = wait_for(&engine, 5.0, |e| matches!(e, Event::EnqueueFailed { .. }))
         else {
             unreachable!()
         };
         assert!(problem.starts_with("This fight cannot be used: "), "{problem}");
+        assert_eq!((run, &fighters, seed), (Some(4), &d.fighters, Some(392)));
         engine.send(Command::Shutdown);
         std::fs::remove_dir(&root).expect("nothing was written");
     }

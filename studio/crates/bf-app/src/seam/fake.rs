@@ -683,7 +683,12 @@ impl Engine {
                 None => "Pick a seed first.".to_string(),
                 Some(_) => "This fight could not be written as a fight file.".to_string(),
             };
-            self.side.emit(Event::EnqueueFailed { problem });
+            self.side.emit(Event::EnqueueFailed {
+                problem,
+                run: facts.as_ref().and_then(|f| f.run),
+                fighters: draft.fighters.clone(),
+                seed: draft.seed,
+            });
             return;
         };
         let theme = self
