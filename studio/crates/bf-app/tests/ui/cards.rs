@@ -1,16 +1,19 @@
 //! The fight cards and More (Task 10), drawn in the right panel's own region (670 × 656 at the reference window,
 //! 510 × 556 at the smallest). The desk's keys go through `screens::desk::keys` first, as the app does.
 
+use bf_app::app::BfApp;
 use bf_app::fixtures::recipe;
 use bf_app::model::desk::{RecipeRow, RightPanel};
+use bf_app::model::shortlist::SearchState;
 use bf_app::model::story::{self, StoryTag};
 use bf_app::screens::{cards, more};
 use bf_app::state::{Action, ViewModel};
+use egui::accesskit::Role;
 use egui::{Key, Rect, Ui};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
-use crate::common::gpu;
+use crate::common::{MIN, REF, app_harness, gpu};
 use crate::recipe::{Desk, PANEL, PANEL_MIN, has, slot_harness};
 
 /// The right panel as the desk frame draws it: the cards, or a row's More.
@@ -321,4 +324,89 @@ fn music_more_says_where_the_tempo_is_set() {
         &harness,
         "Tempo is set on Match-up, because it changes the fight."
     ));
+}
+
+/// The header's chips and its search button: "All n", one per story tag, "Starred n".
+fn header_controls(vm: &ViewModel) -> Vec<String> {
+    let fits: Vec<_> = vm.shortlist.rows.iter().filter(|s| s.fits).collect();
+    let mut names = vec![format!("All {}", fits.len())];
+    for tag in StoryTag::ALL {
+        let n = fits.iter().filter(|s| story::tags(s).contains(&tag)).count();
+        let short = if tag == StoryTag::LastSecondSwing {
+            "Last-second"
+        } else {
+            tag.words()
+        };
+        names.push(format!("{short} {n}"));
+    }
+    names.push("Starred 0".to_string());
+    names
+}
+
+#[test]
+fn every_chip_and_the_search_button_lie_inside_the_panel() {
+    let _gpu = gpu();
+    for size in [REF, MIN] {
+        let mut vm = recipe::cards();
+        vm.shortlist.state = SearchState::Searching;
+        let mut names = header_controls(&vm);
+        names.push(cards::STOP_SEARCH.to_string());
+        let mut harness = app_harness(size, move |cc| BfApp::showing(cc, vm));
+        harness.run();
+        let right = harness.state().layout.right;
+        let mut bottom = 0.0f32;
+        for name in &names {
+            let rect = harness.get_by_label(name).rect();
+            assert!(right.contains_rect(rect), "{size:?}: {name} {rect:?} in {right:?}");
+            bottom = bottom.max(rect.max.y);
+        }
+        // the cards start under the header, however many lines it takes
+        let first = harness
+            .query_all_by_role(Role::Button)
+            .filter(|n| n.accesskit_node().label().is_some_and(|l| l.starts_with("Seed ")))
+            .map(|n| n.rect().min.y)
+            .fold(f32::INFINITY, f32::min);
+        assert!(
+            first > bottom,
+            "{size:?}: the first card at {first} is under the chips ending at {bottom}"
+        );
+    }
+}
+
+#[test]
+fn the_search_button_stops_and_resumes_the_search() {
+    let _gpu = gpu();
+    let mut vm = recipe::cards();
+    vm.shortlist.state = SearchState::Searching;
+    let mut harness = slot_harness(PANEL_MIN, vm, panel);
+    harness.run();
+    assert!(!has(&harness, cards::KEEP_SEARCHING), "nothing to resume while it runs");
+    harness.get_by_label(cards::STOP_SEARCH).click();
+    harness.run();
+    assert!(
+        harness.state().log.contains(&Action::StopSearch),
+        "{:?}",
+        harness.state().log
+    );
+    assert_eq!(harness.state().state.vm.shortlist.state, SearchState::Stopped);
+    harness.run();
+    assert!(!has(&harness, cards::STOP_SEARCH), "nothing to stop once stopped");
+    harness.get_by_label(cards::KEEP_SEARCHING).click();
+    harness.run();
+    assert!(
+        harness.state().log.contains(&Action::SearchOn),
+        "{:?}",
+        harness.state().log
+    );
+    // a full shortlist cannot go on, and before a search starts there is nothing to stop
+    for state in [SearchState::Full, SearchState::Idle] {
+        let mut vm = recipe::cards();
+        vm.shortlist.state = state;
+        let mut harness = slot_harness(PANEL_MIN, vm, panel);
+        harness.run();
+        assert!(
+            !has(&harness, cards::STOP_SEARCH) && !has(&harness, cards::KEEP_SEARCHING),
+            "{state:?}"
+        );
+    }
 }

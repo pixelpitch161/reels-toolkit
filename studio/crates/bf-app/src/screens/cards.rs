@@ -1,11 +1,13 @@
 //! The fight cards (UM4, US12, US6, Task 10): frames, story tags, the pair's ribbon and a star.
 //!
-//! The header says "Fights", how many fit of how many were checked, and holds the tag chips ("All 60", "Comeback 9",
-//! ..., "Starred 2"). The cards are two to a row when the panel is 640 wide or more, else one. A card shows its three
-//! frames (grey boxes while they are drawn, none when they failed), "{Winner} wins by {hp} HP · K.O. {m:ss.s}", its
-//! story tags, its ribbon on the pair's scale and a star. A click selects it (its take loads, `SelectSeed`); Enter
-//! and S are the desk's keys (`screens::desk::keys`). Each frame the panel pushes `CardsShown` with the seeds on
-//! screen when one of them has no pictures asked for yet, so only the cards in view are drawn.
+//! The header says "Fights", how many fit of how many were checked, "Stop search" while the search runs or "Keep
+//! searching" once it was stopped, and holds the tag chips ("All 60", "Comeback 9", ..., "Starred 2"); its line
+//! wraps when they do not fit, and the cards start under it. The cards are two to a row when the panel is 640 wide
+//! or more, else one. A card shows its three frames (grey boxes while they are drawn, none when they failed),
+//! "{Winner} wins by {hp} HP · K.O. {m:ss.s}", its story tags, its ribbon on the pair's scale and a star. A click
+//! selects it (its take loads, `SelectSeed`); Enter and S are the desk's keys (`screens::desk::keys`). Each frame the
+//! panel pushes `CardsShown` with the seeds on screen when one of them has no pictures asked for yet, so only the
+//! cards in view are drawn.
 
 use egui::accesskit::Role;
 use egui::{
@@ -13,6 +15,7 @@ use egui::{
     WidgetInfo, pos2, vec2,
 };
 
+use crate::model::shortlist::SearchState;
 use crate::model::story::{self, StoryTag, StoryView};
 use crate::model::take::CardPics;
 use crate::state::{Action, ViewModel};
@@ -28,6 +31,8 @@ use crate::wording;
 /// The panel's padding, the header's height and the gap between cards.
 const PAD: f32 = 12.0;
 const HEADER_H: f32 = 40.0;
+/// The space above and below the header's lines (one line of buttons is 40 tall with it).
+const HEADER_PAD_Y: f32 = 7.0;
 const CARD_GAP: f32 = 10.0;
 /// Two columns from this panel width.
 pub const TWO_COLUMNS_FROM: f32 = 640.0;
@@ -44,6 +49,9 @@ const LINES_H: f32 = 18.0 + LINE_GAP + TAG_H + LINE_GAP + 28.0;
 
 /// While the pair is balanced, before the search starts.
 pub const BALANCING: &str = "Balancing, then the search starts";
+/// The header's search button: while the search runs, and once it was stopped and could go on.
+pub const STOP_SEARCH: &str = "Stop search";
+pub const KEEP_SEARCHING: &str = "Keep searching";
 /// The heading of the fights outside the beat sheet.
 pub const OUTSIDE: &str = "Outside the beat sheet";
 
@@ -96,15 +104,20 @@ fn shown(vm: &ViewModel) -> (Vec<&StoryView>, Vec<&StoryView>) {
 pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let full = ui.max_rect();
     ui.painter().rect_filled(full, 0.0, PANEL);
-    let header = Rect::from_min_size(full.min, vec2(full.width(), HEADER_H));
+    // the header's line wraps when its chips do not fit, and the cards start under however many lines it takes
+    // (as `horizontal_wrapped` does: the first line's height is the room given, the lines after it grow below)
+    let header = Rect::from_min_size(
+        pos2(full.min.x + PAD, full.min.y + HEADER_PAD_Y),
+        vec2(full.width() - 2.0 * PAD, HEADER_H - 2.0 * HEADER_PAD_Y),
+    );
     let mut c = ui.new_child(
         UiBuilder::new()
             .id_salt("cards header")
-            .max_rect(header.shrink2(vec2(PAD, 0.0)))
-            .layout(Layout::left_to_right(Align::Center)),
+            .max_rect(header)
+            .layout(Layout::left_to_right(Align::Center).with_main_wrap(true)),
     );
     header_row(&mut c, vm, out);
-    let header_bottom = c.min_rect().max.y.max(header.max.y);
+    let header_bottom = (c.min_rect().max.y + HEADER_PAD_Y).max(full.min.y + HEADER_H);
     ui.painter()
         .hline(full.x_range(), header_bottom - 0.5, Stroke::new(1.0, LINE_SOFT));
     let list = Rect::from_min_max(pos2(full.min.x, header_bottom), full.max);
@@ -157,7 +170,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     }
 }
 
-/// "Fights", the count, and the tag chips.
+/// "Fights", the count, Stop search or Keep searching, and the tag chips; the line wraps in a narrow panel.
 fn header_row(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
     ui.add(Label::new(RichText::new("Fights").font(section()).color(TEXT)).selectable(false));
@@ -167,6 +180,20 @@ fn header_row(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         wording::thousands(vm.shortlist.checked)
     );
     ui.add(Label::new(RichText::new(count).font(small()).color(MUTED)).selectable(false));
+    // stop a search that runs (on every core it may use), or let one that was stopped go on
+    match vm.shortlist.state {
+        SearchState::Searching => {
+            if buttons::boxed(ui, STOP_SEARCH).clicked() {
+                out.push(Action::StopSearch);
+            }
+        }
+        SearchState::Stopped => {
+            if buttons::boxed(ui, KEEP_SEARCHING).clicked() {
+                out.push(Action::SearchOn);
+            }
+        }
+        SearchState::Idle | SearchState::Full => {}
+    }
     ui.add_space(6.0);
     let fits: Vec<&StoryView> = vm.shortlist.rows.iter().filter(|s| s.fits).collect();
     let all_on = vm.desk.tag.is_none() && !vm.desk.starred_only;
