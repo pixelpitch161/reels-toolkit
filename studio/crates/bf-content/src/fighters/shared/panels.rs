@@ -468,6 +468,57 @@ pub fn soprillo_sax(base: &mut RgbF) {
     });
 }
 
+/// BASS TRUMPET: the sword motif's blades. Rows of short swords, each a lit blade with a dark guard and grip, every
+/// other one turned the other way (the blade that bounces off and spins back), each trailing a short arc of its
+/// spin and a few embers off its point.
+pub fn bass_trumpet(base: &mut RgbF) {
+    const CELL: f64 = 88.0;
+    shade(base, |x, y, _| {
+        let row = (y / CELL).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { CELL / 2.0 };
+        let col = ((x + ox) / CELL).floor();
+        let (gx, gy) = (
+            (((x + ox) / CELL).fract() - 0.5) * CELL,
+            ((y / CELL).fract() - 0.5) * CELL,
+        );
+        // each sword's way: up to the right, or (every other one) up to the left
+        let flip = (col as i64 + row as i64).rem_euclid(2) == 1;
+        let a: f64 = if flip { -2.45 } else { -0.69 };
+        let (c, sn) = (dmath::cos(a), dmath::sin(a));
+        let (u, v) = (gx * c + gy * sn, -gx * sn + gy * c);
+        // the blade, tapering to its point at u = 30, its upper edge lit
+        if (-8.0..30.0).contains(&u) {
+            let half = 4.2 * (1.0 - ((u - 18.0) / 12.0).max(0.0));
+            if v.abs() < half {
+                return if v < -half * 0.2 { (1.0, 0.26) } else { (1.0, 0.13) };
+            }
+        }
+        // the guard, the grip and the pommel
+        if (-12.0..-8.0).contains(&u) && v.abs() < 11.0 {
+            return (0.74, 0.0);
+        }
+        if (-24.0..-12.0).contains(&u) && v.abs() < 2.4 {
+            return (0.8, 0.0);
+        }
+        if dmath::hypot(u + 26.5, v) < 3.6 {
+            return (1.0, 0.16);
+        }
+        // embers off the point
+        for (eu, ev, r) in [(36.0, -5.0, 2.2), (41.0, 3.0, 1.6), (34.5, 7.0, 1.3)] {
+            if dmath::hypot(u - eu, v - ev) < r {
+                return (1.0, 0.22);
+            }
+        }
+        // the spin's arc behind the blade
+        let r = dmath::hypot(gx, gy);
+        let behind = (dmath::atan2(v, u)).rem_euclid(dmath::TAU);
+        if (33.0..35.5).contains(&r) && behind > 0.4 && behind < 1.9 {
+            return (1.0, 0.06 * (1.9 - behind));
+        }
+        (1.0, 0.0)
+    });
+}
+
 /// TARGET DUMMY (a developer fighter): rows of small bullseyes, each ring alternately lit and shaded.
 pub fn target_dummy(base: &mut RgbF) {
     shade(base, |x, y, _| {

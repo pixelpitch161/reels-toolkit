@@ -72,12 +72,14 @@ pub mod runway;
 pub mod seven_levers;
 pub mod shatter;
 pub mod shed_skin;
+pub mod shield_charge;
 pub mod shrink;
 pub mod slap;
 pub mod slingshot;
 pub mod smash;
 pub mod snap;
 pub mod snip;
+pub mod split_anvil;
 pub mod spout;
 pub mod stadium_echo;
 pub mod stagedive;
@@ -96,6 +98,7 @@ pub mod tilt;
 pub mod tiny;
 pub mod tremolo;
 pub mod twin;
+pub mod valkyrie_ride;
 pub mod vibrato;
 pub mod water_key;
 pub mod whip;
@@ -327,6 +330,12 @@ pub enum AbilityKind {
     World,
     /// `tiny`: SOPRILLO SAX's 33 CENTIMETRES (a Studio kind).
     Tiny,
+    /// `valkyrie_ride`: BASS TRUMPET's VALKYRIE RIDE (a Studio kind).
+    ValkyrieRide,
+    /// `shield_charge`: BASS TRUMPET's SHIELD CHARGE (a Studio kind).
+    ShieldCharge,
+    /// `split_anvil`: BASS TRUMPET's SPLITTING THE ANVIL (a Studio kind).
+    SplitAnvil,
     /// `fret_slide`: BASS GUITAR's FRET SLIDE (a Studio kind).
     FretSlide,
     /// `headstock`: BASS GUITAR's HEADSTOCK SWING (a Studio kind).
@@ -521,6 +530,12 @@ pub enum AbilitySettings {
     World(world::WorldCfg),
     /// Kind `tiny`.
     Tiny(tiny::TinyCfg),
+    /// Kind `valkyrie_ride`.
+    ValkyrieRide(valkyrie_ride::ValkyrieRideCfg),
+    /// Kind `shield_charge`.
+    ShieldCharge(shield_charge::ShieldChargeCfg),
+    /// Kind `split_anvil`.
+    SplitAnvil(split_anvil::SplitAnvilCfg),
     /// Kind `fret_slide`.
     FretSlide(fret_slide::FretSlideCfg),
     /// Kind `headstock`.
@@ -632,6 +647,9 @@ impl AbilityKind {
             AbilityKind::Shrink => "shrink",
             AbilityKind::World => "world",
             AbilityKind::Tiny => "tiny",
+            AbilityKind::ValkyrieRide => "valkyrie_ride",
+            AbilityKind::ShieldCharge => "shield_charge",
+            AbilityKind::SplitAnvil => "split_anvil",
             AbilityKind::FretSlide => "fret_slide",
             AbilityKind::Headstock => "headstock",
             AbilityKind::Slingshot => "slingshot",
@@ -737,6 +755,9 @@ impl AbilityKind {
             "shrink" if shrink::PORTED => AbilityKind::Shrink,
             "world" if world::PORTED => AbilityKind::World,
             "tiny" if tiny::PORTED => AbilityKind::Tiny,
+            "valkyrie_ride" if valkyrie_ride::PORTED => AbilityKind::ValkyrieRide,
+            "shield_charge" if shield_charge::PORTED => AbilityKind::ShieldCharge,
+            "split_anvil" if split_anvil::PORTED => AbilityKind::SplitAnvil,
             "fret_slide" if fret_slide::PORTED => AbilityKind::FretSlide,
             "headstock" if headstock::PORTED => AbilityKind::Headstock,
             "slingshot" if slingshot::PORTED => AbilityKind::Slingshot,
@@ -841,6 +862,9 @@ impl AbilityKind {
             AbilityKind::Shrink => shrink::REQUIRED,
             AbilityKind::World => world::REQUIRED,
             AbilityKind::Tiny => tiny::REQUIRED,
+            AbilityKind::ValkyrieRide => valkyrie_ride::REQUIRED,
+            AbilityKind::ShieldCharge => shield_charge::REQUIRED,
+            AbilityKind::SplitAnvil => split_anvil::REQUIRED,
             AbilityKind::FretSlide => fret_slide::REQUIRED,
             AbilityKind::Headstock => headstock::REQUIRED,
             AbilityKind::Slingshot => slingshot::REQUIRED,
@@ -947,6 +971,9 @@ impl AbilityKind {
             AbilityKind::Shrink => shrink::ALLOWED,
             AbilityKind::World => world::ALLOWED,
             AbilityKind::Tiny => tiny::ALLOWED,
+            AbilityKind::ValkyrieRide => valkyrie_ride::ALLOWED,
+            AbilityKind::ShieldCharge => shield_charge::ALLOWED,
+            AbilityKind::SplitAnvil => split_anvil::ALLOWED,
             AbilityKind::FretSlide => fret_slide::ALLOWED,
             AbilityKind::Headstock => headstock::ALLOWED,
             AbilityKind::Slingshot => slingshot::ALLOWED,
@@ -1059,6 +1086,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::Shrink => AbilitySettings::Shrink(shrink::parse(e, prefix, ab)?),
         AbilityKind::World => AbilitySettings::World(world::parse(e, prefix, ab)?),
         AbilityKind::Tiny => AbilitySettings::Tiny(tiny::parse(e, prefix, ab)?),
+        AbilityKind::ValkyrieRide => AbilitySettings::ValkyrieRide(valkyrie_ride::parse(e, prefix, ab)?),
+        AbilityKind::ShieldCharge => AbilitySettings::ShieldCharge(shield_charge::parse(e, prefix, ab)?),
+        AbilityKind::SplitAnvil => AbilitySettings::SplitAnvil(split_anvil::parse(e, prefix, ab)?),
         AbilityKind::FretSlide => AbilitySettings::FretSlide(fret_slide::parse(e, prefix, ab)?),
         AbilityKind::Headstock => AbilitySettings::Headstock(headstock::parse(e, prefix, ab)?),
         AbilityKind::Slingshot => AbilitySettings::Slingshot(slingshot::parse(e, prefix, ab)?),
@@ -1164,6 +1194,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::Shrink => shrink::check(e, prefix, ab),
         AbilityKind::World => world::check(e, prefix, ab),
         AbilityKind::Tiny => tiny::check(e, prefix, ab),
+        AbilityKind::ValkyrieRide => valkyrie_ride::check(e, prefix, ab),
+        AbilityKind::ShieldCharge => shield_charge::check(e, prefix, ab),
+        AbilityKind::SplitAnvil => split_anvil::check(e, prefix, ab),
         AbilityKind::FretSlide => fret_slide::check(e, prefix, ab),
         AbilityKind::Headstock => headstock::check(e, prefix, ab),
         AbilityKind::Slingshot => slingshot::check(e, prefix, ab),

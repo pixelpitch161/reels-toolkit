@@ -472,6 +472,9 @@ impl Schedule {
                 if crate::brain::subsax::on(fight, k) {
                     crate::brain::subsax::beat(fight, k, self.kb);
                 }
+                if crate::brain::btrumpet::on(fight, k) {
+                    crate::brain::btrumpet::beat(fight, k, self.kb);
+                }
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
                 } else if swallow::is(fight, k) {
@@ -823,6 +826,9 @@ impl Schedule {
             }
             if crate::brain::subsax::on(fight, k) {
                 crate::brain::subsax::step(fight, k, dt);
+            }
+            if crate::brain::btrumpet::on(fight, k) {
+                crate::brain::btrumpet::step(fight, k, dt);
             }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);

@@ -30,11 +30,12 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
 - **The 10 older fighters were ported "close enough for the eye test"**, as the owner decided on Nov 14: ACCORDION,
   BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN. They fight, look and sound like
   themselves, but are not checked bit for bit against their old episodes. Each starts on its own home theme.
-- **The 18 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 9), each with its own move set and VS
+- **The 19 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 13), each with its own move set and VS
   card: CORNET, CONTRABASS CLARINET, MARIMBA, PICCOLO, SOPRANO SAX, MELLOPHONE, TIMPANI, CONTRABASSOON, FLUGELHORN,
   SNARE DRUM, OCTOBASS, BASS GUITAR, OPHICLEIDE, BARITONE HORN, BASS SAX (these three arrived in version 1.10.0,
   Dec 2), ENGLISH HORN (Dec 3, `docs/superpowers/specs/2026-12-03-english-horn-fighter-design.md`), SUB-CONTRABASS SAX (Dec 9,
-  see "The Sub-contrabass Sax" under the fight rework), SOPRILLO SAX (Dec 9, see "The Soprillo Sax" there). HORN is
+  see "The Sub-contrabass Sax" under the fight rework), SOPRILLO SAX (Dec 9, see "The Soprillo Sax" there), BASS
+  TRUMPET (Dec 13, see "The Bass Trumpet" there). HORN is
   shown as
   FRENCH HORN (its roster key stays HORN).
 - **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
@@ -504,6 +505,36 @@ everything it does is its brain file, in any fight it is in (only its footwork w
   TROMBONE end it in 8 to 16 seconds at that test scale.
 - **The Classic sound lock** pairs each fighter without a theme fight with the next name of the list, so the
   Sub-contrabass Sax's line became SUB-CONTRABASS SAX v SOPRILLO SAX when the Soprillo arrived.
+
+### The Bass Trumpet, the third fighter born reworked (Dec 10 to 13)
+
+The owner's picks, one move at a time from rough sketches to real clips in four themes: CH13 the hammer throw (the
+blade bounces off them and spins back, faster at his ask), VK1 the riders, SL2 one big charge, AV1 splitting the
+anvil, all four in ember (CH13E, VK1E, SL2E, AV1E). A new fighter (the 49th), built on the workbench as a developer
+fighter and then given its roster place; it has one form, everything it does is its brain file.
+
+- **The engine** is `bf-sim/src/brain/btrumpet.rs` with `btrumpet/ride.rs`, `charge.rs` and `anvil.rs` (tests in
+  `btrumpet/tests.rs`): HAMMER THROW (the blade spins round it on a chain, faster on each of the motif's notes; at
+  full spin it is thrown straight at the enemy, bounces off them or a rope, and is reeled back in; a spinning blade
+  that meets them cuts and spins back the other way), VALKYRIE RIDE (four burning riders cross the ring rope to rope,
+  each lane aimed through the enemy and announced as a tell), SHIELD CHARGE (four shields whirl up as it backs away,
+  lock in front, and it charges once, its biggest hit) and SPLITTING THE ANVIL (under 250 HP: an anvil drops in
+  front of it, one blow of the blade splits it, three cracks of fire run at them and burst; only one burst lands).
+  Its roster kinds (`hammer_throw`, `valkyrie_ride`, `shield_charge`, `split_anvil`) carry only names; every number
+  is a constant in the brain files. The picture and the sound work everything out from the moves' own events
+  (`bt_*`, `bk_*`, `bs_*`, `ba_*`, listed at the top of each file).
+- **The picture** is `bf-content/src/fighters/bass_trumpet/`: `lab.rs` draws the chain and the red-hot blade, `ride.rs`
+  the riders, `charge.rs` the shields, `anvil.rs` the anvil and the cracks; the lab's other themes were removed when
+  ember was picked (the frames stayed byte-identical). **The sound** is `sound.rs` on its own voice, `voice.rs`: Bt1 on
+  the brass engine, the trombone's length of tube on four rotary valves with a trumpet's narrower bore and small
+  bell, brighter than the trombone (`brass.rs` tests both), in tune across its register 40 to 70.
+- **Balance.** Untuned it won 98%: its footwork keeps most enemies outside the spinning blade and the blade cuts any
+  that come in, so scaling its hits alone only made fights that never end (x0.5: 72%, half without a K.O.). Its hits
+  keep four fifths of the try-out's numbers (`TUNE`) and it is frail, every hit on it counting 1.75 times (`FRAIL`,
+  through the ball's `guard`). `ballfight pairs --only "BASS TRUMPET" --dmg 0.45 --seeds 12`: 62% with every fight
+  ending in a K.O., at 34 s on average. CONTRABASSOON, HORN, SOPRILLO SAX and TROMBONE beat it every time, HARP and
+  VIOLA nearly always.
+- **The Classic sound lock** gained BASS TRUMPET v PIANO (the list wraps round to its first name).
 
 ### The French Horn, the fourth reworked fighter (Dec 9)
 
