@@ -1,3 +1,4 @@
+pub mod autopilot;
 pub mod balance;
 pub mod base;
 pub mod desk;

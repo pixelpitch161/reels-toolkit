@@ -183,7 +183,8 @@ pub struct PostIds {
     pub gone: u64,
 }
 
-/// The desk with To post open: two videos to post, newest first, one uploaded and one whose folder is gone.
+/// The desk with To post open: two videos to post, newest first (Flute vs Tuba from an autopilot run, to be posted
+/// today at 6 PM), one uploaded and one whose folder is gone.
 pub fn to_post() -> (ViewModel, PostIds) {
     let mut vm = desk::vm();
     vm.desk.drawer = Some(Drawer::ToPost);
@@ -203,6 +204,9 @@ pub fn to_post() -> (ViewModel, PostIds) {
         people: 3,
         comment: "Tuba flattens the flute this time".to_string(),
     });
+    // an autopilot run's video, Ready to post: its posting day is today (`NOW`'s day)
+    facts.run = Some(1);
+    facts.post_day = Some(super::autopilot::today());
     vm.history.set_video(flute_tuba, facts);
     let ids = PostIds {
         flute_tuba,
