@@ -750,13 +750,23 @@ fn write_pending(shared: &Shared, paths: &Paths) {
     }
     if let Some(book) = &in_flight.autopilot {
         let path = paths.autopilot();
-        match autopilot::save_autopilot(&path, book) {
-            Ok(()) => files += 1,
-            Err(e) => problems.push(format!(
-                "The autopilot's run could not be saved in {}: {}.",
+        // a book that could not be read at start is kept aside first, never written over (as `save_keeping_unread`)
+        if let Err(err) = keep_unread(&path, "unread") {
+            problems.push(format!(
+                "The autopilot's run was not saved to {}, because the old autopilot file there could not be kept safe \
+                 first. {} Change the autopilot again to try once more.",
                 path.display(),
-                crate::seam::upkeep::without_os_errors(&e.to_string())
-            )),
+                plain_reason(&err)
+            ));
+        } else {
+            match autopilot::save_autopilot(&path, book) {
+                Ok(()) => files += 1,
+                Err(e) => problems.push(format!(
+                    "The autopilot's run could not be saved in {}: {}.",
+                    path.display(),
+                    crate::seam::upkeep::without_os_errors(&e.to_string())
+                )),
+            }
         }
         in_flight.autopilot = None;
     }

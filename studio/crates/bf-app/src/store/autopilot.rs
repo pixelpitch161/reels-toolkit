@@ -1,14 +1,16 @@
 //! The autopilot's book, `config/autopilot.toml` (UR3): the house rules, the usual run, and the run going on (or the
 //! last one, for its summary), each pair with its whole draft once the run has started.
 //!
-//! A book that cannot be read starts empty with [`UNREADABLE`]: the rules and the usual run go back to the design's,
-//! and a run that was going on is gone (its held videos stay in the queue, which has its own file). The next change
-//! saves over the file.
+//! A book that cannot be read (opened or understood: a passing lock, a newer version's file) starts empty with
+//! [`UNREADABLE`]: the rules and the usual run go back to the design's, and a run that was going on is not shown (its
+//! held videos stay in the queue, which has its own file). The file is left where it is and marked unread, so the
+//! writer moves it aside as `autopilot.unread-N.toml` before the first save writes over it, as it does for the
+//! settings, the queue and the history (ruling M2-R9).
 
 use std::io;
 use std::path::Path;
 
-use super::{read_patiently, write_atomic};
+use super::{clear_unread, mark_unread, next_aside_name, read_patiently, write_atomic};
 use crate::model::Notice;
 use crate::model::autopilot::AutopilotBook;
 
@@ -17,24 +19,33 @@ pub const UNREADABLE: &str = "The autopilot's file could not be read, so its hou
                               and the last run is not shown.";
 
 /// Reads the book: an empty one and no notice when there is no file; an empty one and [`UNREADABLE`] when it
-/// cannot be opened or understood.
+/// cannot be opened or understood, the file then marked unread and the notice naming the copy the first save keeps.
 pub fn load_autopilot(path: &Path) -> (AutopilotBook, Option<Notice>) {
     let unreadable = || {
-        Some(Notice {
-            text: UNREADABLE.to_string(),
-        })
+        mark_unread(path);
+        let text = format!(
+            "{UNREADABLE} If the autopilot changes first, the old file is kept as {}.",
+            next_aside_name(path, "unread")
+        );
+        (AutopilotBook::default(), Some(Notice { text }))
     };
     let bytes = match read_patiently(path) {
         Ok(bytes) => bytes,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return (AutopilotBook::default(), None),
-        Err(_) => return (AutopilotBook::default(), unreadable()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            clear_unread(path);
+            return (AutopilotBook::default(), None);
+        }
+        Err(_) => return unreadable(),
     };
     match std::str::from_utf8(&bytes)
         .ok()
         .and_then(|text| toml::from_str(text).ok())
     {
-        Some(book) => (book, None),
-        None => (AutopilotBook::default(), unreadable()),
+        Some(book) => {
+            clear_unread(path);
+            (book, None)
+        }
+        None => unreadable(),
     }
 }
 
@@ -186,9 +197,41 @@ mod tests {
         std::fs::write(&path, "run = 5\n").unwrap();
         let (got, notice) = load_autopilot(&path);
         assert_eq!(got, AutopilotBook::default());
-        assert_eq!(notice.map(|n| n.text).as_deref(), Some(UNREADABLE));
+        let text = notice.map(|n| n.text).unwrap_or_default();
+        assert!(text.starts_with(UNREADABLE), "{text}");
         // not text at all
         std::fs::write(&path, [0xff, 0xfe, 0x00]).unwrap();
-        assert_eq!(load_autopilot(&path).1.map(|n| n.text).as_deref(), Some(UNREADABLE));
+        let text = load_autopilot(&path).1.map(|n| n.text).unwrap_or_default();
+        assert!(text.starts_with(UNREADABLE), "{text}");
+    }
+
+    /// A book that cannot be read (a newer version's, a damaged one) is kept as `autopilot.unread-1.toml` before the
+    /// first save writes the new one; a readable book is written over with no copy.
+    #[test]
+    fn an_unreadable_book_is_kept_before_the_first_save() {
+        let root = TempRoot::new("autopilot-kept");
+        let paths = root.paths();
+        let path = paths.autopilot();
+        let kept = paths.config.join("autopilot.unread-1.toml");
+        std::fs::create_dir_all(&paths.config).unwrap();
+        std::fs::write(&path, "run = 5\n").unwrap();
+        let (got, notice) = load_autopilot(&path);
+        let text = notice.unwrap().text;
+        assert!(
+            text.contains("the old file is kept as autopilot.unread-1.toml."),
+            "{text}"
+        );
+        let writer = crate::store::Writer::start(paths.clone());
+        writer.autopilot(&got);
+        writer.flush();
+        assert!(writer.problems().is_empty(), "{:?}", writer.problems());
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), "run = 5\n");
+        assert_eq!(load_autopilot(&path), (got, None));
+        // read now, so the next save writes over it and keeps nothing
+        writer.autopilot(&book());
+        writer.flush();
+        assert!(writer.problems().is_empty(), "{:?}", writer.problems());
+        assert_eq!(load_autopilot(&path), (book(), None));
+        assert!(!paths.config.join("autopilot.unread-2.toml").exists());
     }
 }
