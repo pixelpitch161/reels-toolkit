@@ -60,12 +60,7 @@ pub fn keys(ctx: &Context, out: &mut Vec<Action>) {
 /// close with nothing to say ("Restart now" and "Go back" started the program that finishes them). Closing words
 /// (after a removal) are shown in Settings first, which closes on the person's click.
 pub fn toolbar(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
-    if matches!(vm.update.state, UpdateState::Building { .. }) {
-        ui.ctx().request_repaint_after(BUILD_TICK);
-    }
-    if vm.update.close.as_ref().is_some_and(Vec::is_empty) {
-        ui.ctx().send_viewport_cmd(ViewportCommand::Close);
-    }
+    window_duties(ui, vm);
     ui.horizontal_centered(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         plain(ui, RichText::new("BALLFIGHT Studio").font(section()).color(TEXT));
@@ -94,6 +89,17 @@ pub fn toolbar(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             }
         });
     });
+}
+
+/// What the update needs of the window, done by whichever toolbar is drawn: a repaint each second while a new
+/// version is being built, and closing the window once the upkeep says the app should close with nothing to say.
+pub(crate) fn window_duties(ui: &Ui, vm: &ViewModel) {
+    if matches!(vm.update.state, UpdateState::Building { .. }) {
+        ui.ctx().request_repaint_after(BUILD_TICK);
+    }
+    if vm.update.close.as_ref().is_some_and(Vec::is_empty) {
+        ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+    }
 }
 
 /// What hovering the disabled "Update" button says, when it is disabled: once the app is to close (after a removal,
