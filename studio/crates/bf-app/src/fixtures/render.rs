@@ -3,9 +3,10 @@
 use std::path::PathBuf;
 
 use super::base;
+use crate::model::desk::RecipeRow;
 use crate::model::library::FolderState;
 use crate::model::queue::{FailHint, JobSpec, JobState, JobUpdate, Queue, STEP_ORDER, StepKey, StepLine, StepState};
-use crate::model::{JobId, NF, Step, View};
+use crate::model::{JobId, NF, View};
 use crate::seam::{Event, sample};
 use crate::state::{AppState, ViewModel};
 
@@ -146,8 +147,8 @@ pub fn queue() -> Queue {
 /// sends it, so the status line is the state's own: "Rendering Tuba vs Bass drum, about 20 s left".
 pub fn vm() -> ViewModel {
     let mut vm = base::with_take();
-    vm.view = View::Step(Step::Render);
-    vm.step = Step::Render;
+    vm.view = View::Desk;
+    vm.desk.open = Some(RecipeRow::Caption);
     vm.draft.music_seed = 417;
     vm.draft.captions = sample::captions();
     vm.folder = FolderState::Ok { taken: false };
@@ -174,7 +175,8 @@ mod tests {
     #[test]
     fn the_render_fixture_is_the_mock_up() {
         let vm = vm();
-        assert_eq!(vm.view, View::Step(Step::Render));
+        assert_eq!(vm.view, View::Desk);
+        assert_eq!(vm.desk.open, Some(RecipeRow::Caption));
         assert_eq!(vm.draft.seed, Some(18433));
         assert_eq!(vm.draft.music_seed, 417);
         assert_eq!(vm.caption_tab, Platform::Instagram);

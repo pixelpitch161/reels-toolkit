@@ -6,7 +6,7 @@ use crate::model::draft::Draft;
 use crate::model::roster::Roster;
 use crate::model::shortlist::SearchState;
 use crate::model::take::PlayerCmd;
-use crate::model::{FPS, NF, Notice, Step, View};
+use crate::model::{FPS, NF, Notice, View};
 use crate::seam::Event;
 
 impl AppState {
@@ -106,7 +106,7 @@ impl AppState {
                     take,
                     frames,
                     start,
-                    autoplay: self.vm.view == View::Step(Step::Seeds),
+                    autoplay: self.vm.view == View::Desk,
                 }));
                 // The player turns Highlights and a lane heard alone off for a new take.
                 self.vm.transport.highlights = false;

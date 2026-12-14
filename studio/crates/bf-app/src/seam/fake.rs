@@ -1868,8 +1868,9 @@ mod tests {
 
     #[test]
     fn the_app_state_runs_on_it() {
+        use crate::model::desk::RecipeRow;
         use crate::model::queue::{JobState, Queue};
-        use crate::model::{Settings, Step, View};
+        use crate::model::{Settings, View};
         use crate::state::{Action, AppState};
 
         let handle = engine(Pace::Instant);
@@ -1891,12 +1892,12 @@ mod tests {
         assert_eq!(s.vm.folder, FolderState::Ok { taken: false });
         assert_eq!(s.vm.ffmpeg, Some(Ok("ffmpeg (sample), found on this PC".to_string())));
 
-        let fx = s.dispatch(Action::Go(View::Step(Step::Balance)));
+        let fx = s.dispatch(Action::OpenRow(Some(RecipeRow::Balance)));
         pump(&handle, &mut s, fx);
         assert_eq!(s.vm.draft.handicap, BALANCED);
         assert_eq!(s.vm.balance.stats, Some(sample::stats()));
 
-        let fx = s.dispatch(Action::Go(View::Step(Step::Seeds)));
+        let fx = s.dispatch(Action::Go(View::Desk));
         pump(&handle, &mut s, fx);
         assert_eq!(s.vm.shortlist.rows, sample::stories());
         assert_eq!(s.vm.shortlist.state, SearchState::Stopped);

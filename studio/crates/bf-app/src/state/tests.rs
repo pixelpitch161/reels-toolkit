@@ -78,8 +78,8 @@ pub(super) fn ready() -> AppState {
     s
 }
 
-pub(super) fn go(s: &mut AppState, step: Step) -> Vec<Effect> {
-    s.dispatch(Action::Go(View::Step(step)))
+pub(super) fn go(s: &mut AppState, view: View) -> Vec<Effect> {
+    s.dispatch(Action::Go(view))
 }
 
 pub(super) fn handicap(side: usize, value: f64, released: bool) -> Action {
@@ -152,7 +152,7 @@ pub(super) fn take_of(effects: &[Effect]) -> TakeId {
 #[test]
 fn starts_by_asking_for_the_roster() {
     let (s, fx) = AppState::new(settings(), queue(), Vec::new(), 8);
-    assert_eq!(s.vm.view, View::Step(Step::Matchup));
+    assert_eq!(s.vm.view, View::Desk, "the app starts on the desk");
     assert_eq!(
         sent(&fx),
         vec![
@@ -238,7 +238,7 @@ fn every_fight_input_starts_a_new_generation() {
     ];
     for action in actions {
         let mut s = ready();
-        go(&mut s, Step::Seeds);
+        go(&mut s, View::Desk);
         s.apply(Event::Shortlist {
             r#gen: s.generation(),
             list: sample_list(),
@@ -249,7 +249,7 @@ fn every_fight_input_starts_a_new_generation() {
             stats: sample::stats(),
         });
         assert!(s.vm.balance.stats.is_some());
-        go(&mut s, Step::Matchup);
+        go(&mut s, View::Desk);
         let before = s.generation();
         let fx = s.dispatch(action.clone());
         assert_eq!(s.generation(), before + 1, "{action:?}");
@@ -400,7 +400,7 @@ fn notes_that_are_a_weapon_feed_the_fight() {
 #[test]
 fn late_results_are_dropped() {
     let mut s = ready();
-    go(&mut s, Step::Seeds);
+    go(&mut s, View::Desk);
     let first = take_of(&s.dispatch(Action::SelectSeed(20418)));
     let second = take_of(&s.dispatch(Action::SelectSeed(7731)));
     assert_ne!(first, second);
@@ -499,17 +499,21 @@ fn releasing_the_handicap_measures() {
 }
 
 #[test]
-fn opening_a_step_starts_no_work() {
+fn opening_a_view_starts_no_work() {
     let mut s = ready();
-    for step in [Step::Balance, Step::Seeds, Step::Music] {
-        assert_eq!(count(&go(&mut s, step), is_fight_work), 0, "{step:?}");
+    for view in [View::Episodes, View::Settings, View::Desk] {
+        assert_eq!(count(&go(&mut s, view), is_fight_work), 0, "{view:?}");
     }
-    assert_eq!(s.vm.view, View::Step(Step::Music));
-    assert_eq!(s.vm.step, Step::Music);
-    // The description starts the balance, once; opening Balance or Seeds adds nothing.
+    assert_eq!(s.vm.view, View::Desk);
+    // The description starts the balance, once; opening the desk or a recipe row adds nothing.
     assert_eq!(count(&described(&mut s), is_auto_balance), 1);
-    for step in [Step::Balance, Step::Seeds] {
-        assert_eq!(count(&go(&mut s, step), is_fight_work), 0, "{step:?}");
+    assert_eq!(count(&go(&mut s, View::Desk), is_fight_work), 0);
+    for row in crate::model::desk::RecipeRow::ALL {
+        assert_eq!(
+            count(&s.dispatch(Action::OpenRow(Some(row))), is_fight_work),
+            0,
+            "{row:?}"
+        );
     }
 
     // With numbers already there, the description starts the search instead.
@@ -618,8 +622,8 @@ fn a_failed_balance_ends_on_screen() {
     assert_eq!(s.vm.balance.running, None);
     assert_eq!(s.vm.balance.stats, None);
     assert_eq!(s.vm.notices, vec![Notice { text: text.to_string() }]);
-    go(&mut s, Step::Matchup);
-    assert!(sent(&go(&mut s, Step::Balance)).is_empty(), "no retry loop");
+    go(&mut s, View::Desk);
+    assert!(sent(&go(&mut s, View::Desk)).is_empty(), "no retry loop");
     // The button still starts one by hand.
     assert_eq!(count(&s.dispatch(Action::AutoBalance), is_auto_balance), 1);
 
@@ -631,8 +635,8 @@ fn a_failed_balance_ends_on_screen() {
         r#gen: s.generation(),
         text: text.to_string(),
     });
-    go(&mut s, Step::Matchup);
-    assert!(sent(&go(&mut s, Step::Balance)).is_empty(), "no retry loop");
+    go(&mut s, View::Desk);
+    assert!(sent(&go(&mut s, View::Desk)).is_empty(), "no retry loop");
     assert_eq!(s.vm.notices.len(), 1);
 
     // A failure of another generation changes nothing.
@@ -664,9 +668,9 @@ fn numbers_start_one_search() {
         if *r#gen == s.generation() && *filters == FilterSpec::default()));
     assert_eq!(s.vm.shortlist.state, SearchState::Searching);
     assert_eq!(s.vm.status, "Searching on 7 cores");
-    assert!(sent(&go(&mut s, Step::Seeds)).is_empty());
-    go(&mut s, Step::Music);
-    assert!(sent(&go(&mut s, Step::Seeds)).is_empty());
+    assert!(sent(&go(&mut s, View::Desk)).is_empty());
+    go(&mut s, View::Desk);
+    assert!(sent(&go(&mut s, View::Desk)).is_empty());
 
     // The shortlist arrives; stopping and going on.
     s.apply(Event::Shortlist {
@@ -684,10 +688,10 @@ fn numbers_start_one_search() {
 
 #[test]
 fn a_new_fight_restarts_the_search_on_any_view() {
-    for step in [Step::Matchup, Step::Balance, Step::Seeds, Step::Music] {
+    for view in [View::Desk, View::Episodes, View::Settings] {
         let mut s = ready();
         described(&mut s);
-        go(&mut s, step);
+        go(&mut s, view);
         let old = s.generation();
         let fx = s.apply(Event::Balanced {
             r#gen: old,
@@ -698,17 +702,17 @@ fn a_new_fight_restarts_the_search_on_any_view() {
         assert!(
             matches!(&searches[..], [Command::StartSearch { r#gen, draft, .. }]
                 if *r#gen == old + 1 && draft.handicap == [2.0, 0.4]),
-            "{step:?}: {fx:?}"
+            "{view:?}: {fx:?}"
         );
         assert_eq!(s.vm.shortlist.state, SearchState::Searching);
-        assert_eq!(count(&go(&mut s, Step::Seeds), is_start_search), 0, "once");
+        assert_eq!(count(&go(&mut s, View::Desk), is_start_search), 0, "once");
     }
 }
 
 #[test]
 fn choosing_a_seed_asks_for_its_take() {
     let mut s = ready();
-    go(&mut s, Step::Seeds);
+    go(&mut s, View::Desk);
     let fx = s.dispatch(Action::SelectSeed(18433));
     assert_eq!(s.vm.draft.seed, Some(18433));
     assert!(s.vm.take.loading);
@@ -726,12 +730,13 @@ fn choosing_a_seed_asks_for_its_take() {
 
 #[test]
 fn the_picture_starts_at_fight() {
-    for (step, autoplay) in [(Step::Seeds, true), (Step::Music, false)] {
+    // On the desk the picked fight plays at once; a take asked while Episodes or Settings shows waits paused.
+    for (view, autoplay) in [(View::Desk, true), (View::Episodes, false)] {
         let mut s = ready();
-        if step == Step::Seeds {
+        if view == View::Desk {
             searching(&mut s);
         }
-        go(&mut s, step);
+        go(&mut s, view);
         let take = take_of(&s.dispatch(Action::SelectSeed(18433)));
         let fx = s.apply(picture(take, story_with(18433, 3.6, Some(1))));
         match &played(&fx)[..] {
@@ -745,13 +750,13 @@ fn the_picture_starts_at_fight() {
             ] => {
                 assert_eq!(*t, take);
                 assert_eq!(*start, 108);
-                assert_eq!(*a, autoplay, "{step:?}");
+                assert_eq!(*a, autoplay, "{view:?}");
             }
             other => panic!("expected one Load, got {other:?}"),
         }
         assert!(!s.vm.take.loading);
         assert_eq!(s.vm.take.story.as_ref().map(|t| t.seed), Some(18433));
-        let status = if step == Step::Seeds {
+        let status = if view == View::Desk {
             "Searching on 7 cores"
         } else {
             "Seed 18433 is ready"
@@ -828,18 +833,22 @@ fn every_fit_failing_the_same_check_says_try_another_theme() {
 #[test]
 fn a_seed_with_no_winner_cannot_be_used() {
     let mut s = ready();
-    go(&mut s, Step::Seeds);
+    go(&mut s, View::Desk);
     s.dispatch(Action::UseSeed);
-    assert_eq!(s.vm.view, View::Step(Step::Seeds), "no take yet");
+    assert_eq!(s.vm.desk.open, None, "no take yet");
     let take = take_of(&s.dispatch(Action::SelectSeed(902)));
     s.apply(picture(take, story_with(902, 3.6, None)));
     s.dispatch(Action::UseSeed);
-    assert_eq!(s.vm.view, View::Step(Step::Seeds));
+    assert_eq!(s.vm.desk.open, None);
     let take = take_of(&s.dispatch(Action::SelectSeed(18433)));
     s.apply(picture(take, story_with(18433, 3.6, Some(1))));
     s.dispatch(Action::UseSeed);
-    assert_eq!(s.vm.view, View::Step(Step::Music));
-    assert_eq!(s.vm.step, Step::Music);
+    assert_eq!(
+        s.vm.desk.open,
+        Some(crate::model::desk::RecipeRow::Music),
+        "the Music row opens"
+    );
+    assert_eq!(s.vm.view, View::Desk);
 }
 
 #[test]
@@ -943,11 +952,11 @@ fn a_fight_problem_holds_every_request() {
     });
     assert_eq!(s.vm.fight_problem.as_deref(), Some("These two cannot fight yet."));
     assert_eq!(s.vm.status, "These two cannot fight yet.");
-    assert!(sent(&go(&mut s, Step::Balance)).is_empty());
+    assert!(sent(&go(&mut s, View::Desk)).is_empty());
     assert!(sent(&s.dispatch(Action::AutoBalance)).is_empty());
     assert!(sent(&s.dispatch(handicap(0, 2.0, true))).is_empty());
     assert!(sent(&s.dispatch(Action::ResetHandicap)).is_empty());
-    assert!(sent(&go(&mut s, Step::Seeds)).is_empty());
+    assert!(sent(&go(&mut s, View::Desk)).is_empty());
     assert!(sent(&s.dispatch(Action::SearchOn)).is_empty());
     assert!(sent(&s.dispatch(Action::SelectSeed(18433))).is_empty());
     assert_eq!(s.vm.shortlist.state, SearchState::Idle);
@@ -1036,7 +1045,7 @@ pub(super) fn two_themes() -> Roster {
 
 /// Gives the generation everything it can hold: a search with rows, numbers, a chosen seed with its picture.
 pub(super) fn with_everything(s: &mut AppState) {
-    go(s, Step::Seeds);
+    go(s, View::Desk);
     s.apply(Event::Shortlist {
         r#gen: s.generation(),
         list: sample_list(),
@@ -1047,7 +1056,7 @@ pub(super) fn with_everything(s: &mut AppState) {
     });
     let take = take_of(&s.dispatch(Action::SelectSeed(18433)));
     s.apply(picture(take, sample::story(18433)));
-    go(s, Step::Matchup);
+    go(s, View::Desk);
 }
 
 pub(super) fn assert_cleared(s: &AppState, what: &str) {
@@ -1221,8 +1230,8 @@ fn a_stopped_balance_is_not_restarted_by_itself() {
     let mut s = ready();
     described(&mut s);
     s.dispatch(Action::StopBalance);
-    go(&mut s, Step::Matchup);
-    let fx = go(&mut s, Step::Balance);
+    go(&mut s, View::Desk);
+    let fx = go(&mut s, View::Desk);
     assert_eq!(count(&fx, is_fight_work), 0, "the owner stopped it: {fx:?}");
     assert_eq!(count(&s.dispatch(Action::AutoBalance), is_auto_balance), 1);
     s.dispatch(Action::StopBalance);
@@ -1248,7 +1257,7 @@ fn the_status_follows_one_order() {
     });
     assert_eq!(s.vm.status, "Balanced on 3,000 fights in 1.4 s");
     // 3. A take outranks the numbers.
-    go(&mut s, Step::Music);
+    go(&mut s, View::Desk);
     let take = take_of(&s.dispatch(Action::SelectSeed(18433)));
     s.apply(picture(take, sample::story(18433)));
     assert_eq!(s.vm.status, "Seed 18433 is ready");
@@ -1381,7 +1390,7 @@ fn the_players_view_is_copied_and_its_lines_join_the_status_order() {
     // 2. A frame that could not be drawn outranks it, and the search, and goes when the player says it is drawn.
     s.player_view(transport(1200, SoundState::NoDevice), Some(1200));
     assert_eq!(s.vm.status, "Frame 1200 could not be drawn. Try another seed.");
-    go(&mut s, Step::Seeds);
+    go(&mut s, View::Desk);
     assert_eq!(
         s.vm.status, "Frame 1200 could not be drawn. Try another seed.",
         "it outranks the search"
@@ -1723,10 +1732,10 @@ fn the_takes_card_carries_the_opening_and_is_made_again_when_it_changes() {
         let fx = s.dispatch(action.clone());
         assert!(take_asked(&fx).is_none(), "not on every key: {action:?}");
     }
-    let (again, _, _) = take_asked(&go(&mut s, Step::Seeds)).expect("asked again on opening a step");
+    let (again, _, _) = take_asked(&go(&mut s, View::Desk)).expect("asked again on opening a step");
     assert!(again > first);
     assert_eq!(s.vm.draft.request.comment, "do it");
-    assert!(take_asked(&go(&mut s, Step::Seeds)).is_none(), "once");
+    assert!(take_asked(&go(&mut s, View::Desk)).is_none(), "once");
     s.dispatch(Action::SetIntroCard(crate::model::IntroCard {
         together: true,
         question: true,
@@ -1793,7 +1802,7 @@ fn both_corners_start_the_balance() {
     );
     assert_eq!(count(&fx, is_start_search), 0, "the search waits for the numbers");
     assert!(s.vm.balance.running.is_some());
-    assert_eq!(s.vm.view, View::Step(Step::Matchup), "on any view");
+    assert_eq!(s.vm.view, View::Desk);
 }
 
 #[test]

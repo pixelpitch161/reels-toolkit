@@ -2,10 +2,12 @@
 //!
 //! The transport row (30 tall under the panel's 1 px top line, padded 10 at each side, a 1 px `LINE_SOFT` below):
 //! the play or pause button, the time ("0:31.40 / 1:01.00"), what the sound is doing when it cannot be heard yet, a
-//! spacer, on Seeds the hint about scrubbing, then the "Loop" and "Safe zone" toggles. Under it the story, 81 tall:
-//! a 120 wide column naming the three lanes, then the lanes, 0 to 61 s left to right: each fighter's first use of each
-//! ability (left fighter above, right below) and the lead ribbon between them, with the 1 px playhead across all
-//! three. Before a seed is picked the story holds one line saying so and the controls are disabled.
+//! spacer, then "Highlights" (H) and "Theatre" (F) with their key caps, "Loop" and "Safe zone"; with Highlights on
+//! it says "Highlights: {n} moments, {s} of {ko}". Under it the story, 149 tall: a 120 wide column naming the four
+//! lanes, then the lanes, 0 to 61 s left to right: Highlights (the take's highlight moments as bars), the left
+//! fighter's first use of each ability, Who leads (the ribbon on the pair's scale, `vm.ribbon`) and the right
+//! fighter's, with the 1 px playhead across them all. Before a seed is picked the story holds one line saying so and
+//! the controls are disabled.
 //!
 //! The lanes are one control, "Story timeline" (a slider whose value is the playhead's time in seconds). Pressing on
 //! it pushes `ScrubTo` at once and again whenever the time under the pointer changes while it is held; `ScrubEnd`
@@ -20,13 +22,9 @@
 //! from the widgets so nothing else acts on it too. They do nothing while the transport is not enabled, and nothing
 //! while a control other than the story timeline has the keyboard: a text field types them, a button or switch is
 //! pressed by Space, and a slider or value field moves by the arrows, so taking them there would do two things at
-//! once. 1 to 5 are the shell's and are never touched here.
+//! once.
 //!
-//! On the desk (`desk` true, Task 11) the transport row holds play, the time, "Highlights" (H) and "Theatre" (F)
-//! with their key caps, "Loop" and "Safe zone"; with Highlights on it says "Highlights: {n} moments, {s} of {ko}".
-//! The lanes are four, 149 tall in all: Highlights (the take's highlight moments as bars), the left fighter's moves,
-//! Who leads (the ribbon on the pair's scale, `vm.ribbon`) and the right fighter's moves. While the Music row is
-//! open the music lanes of the take follow, in a list that scrolls, each named by a button: clicking a lane's name
+//! While the Music row is open the music lanes of the take follow, in a list that scrolls, each named by a button: clicking a lane's name
 //! plays that lane alone (`TransportAction::Solo`), clicking it again plays the mix. In Theatre only the transport
 //! row is drawn.
 //!
@@ -41,7 +39,7 @@ use egui::{
 use crate::model::desk::RecipeRow;
 use crate::model::story::{StoryView, highlights};
 use crate::model::take::{Lane, SoundState, TransportAction, TransportView};
-use crate::model::{FPS, NF, Step, View};
+use crate::model::{FPS, NF};
 use crate::preview::clock::{TOTAL, timecode};
 use crate::screens::desk::keyed;
 use crate::screens::music::clip_x;
@@ -57,14 +55,10 @@ use crate::wording::{self, NO_DEVICE};
 
 /// The line the story holds before a seed is picked.
 pub const EMPTY: &str = "The fight's story appears here once you pick a seed.";
-/// The hint on Seeds.
-pub const SCRUB_HINT: &str = "Drag anywhere on the story to scrub";
 /// What the transport says while the sound is being built.
 pub const BUILDING: &str = "Building the sound";
 /// What hovering a transport control says before there is a take to play.
 pub const NO_TAKE: &str = "Pick a seed first.";
-/// The words beside the shaded K.O. window, on Seeds.
-pub const KO_WINDOW: &str = "K.O. window";
 /// What hovering a music lane's name says: it plays the lane alone, or the mix again.
 pub const PLAY_ALONE: &str = "Click to hear this lane alone";
 pub const PLAY_MIX: &str = "Click to hear the whole mix again";
@@ -74,7 +68,7 @@ const PAD_X: f32 = 10.0;
 /// What a lane of the story shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum LaneKind {
-    /// The take's highlight moments (desk only).
+    /// The take's highlight moments.
     Highlights,
     /// A fighter's first use of each ability (0 left, 1 right).
     Moves(usize),
@@ -82,12 +76,6 @@ enum LaneKind {
     Leads,
 }
 
-/// The shell's three lanes and their heights: the left fighter's abilities, the lead ribbon, the right fighter's.
-const SHELL_LANES: [(LaneKind, f32); 3] = [
-    (LaneKind::Moves(0), 20.0),
-    (LaneKind::Leads, 41.0),
-    (LaneKind::Moves(1), 20.0),
-];
 /// The desk's four lanes (149 tall, the 180 timeline less its transport row): Highlights, the left fighter's
 /// abilities, Who leads, the right fighter's abilities.
 const DESK_LANES: [(LaneKind, f32); 4] = [
@@ -109,9 +97,6 @@ const MARK_H: f32 = 14.0;
 const NAME_GAP: f32 = 5.0;
 /// The room kept between an ability's name and the next mark in its lane.
 const NAME_ROOM: f32 = 4.0;
-/// The end of the K.O. window, in seconds, and the gap before its words.
-const KO_WINDOW_END: f32 = 53.0;
-const KO_WORDS_GAP: f32 = 4.0;
 /// Room kept inside the lanes for the focus ring (2 px of gap, then 2 px of ring), so no clip cuts it off.
 const RING_ROOM: f32 = 4.0;
 
@@ -126,8 +111,8 @@ enum Scrub {
     Ended,
 }
 
-/// Draws it into `ui` from `vm`, pushing what the owner does to `out`: today's timeline, or the desk's (`desk`).
-pub fn show(ui: &mut Ui, vm: &ViewModel, desk: bool, out: &mut Vec<Action>) {
+/// Draws it into `ui` from `vm`, pushing what the owner does to `out`.
+pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let full = ui.max_rect();
     let scrub_id = ui.make_persistent_id("story timeline");
     if ui.is_enabled() {
@@ -136,15 +121,15 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, desk: bool, out: &mut Vec<Action>) {
 
     let top = full.min.y + 1.0;
     let row = Rect::from_min_max(pos2(full.min.x, top), pos2(full.max.x, top + TRANSPORT_H));
-    transport_row(ui, vm, row, desk, out);
+    transport_row(ui, vm, row, out);
     ui.painter()
         .hline(row.x_range(), row.max.y - 0.5, Stroke::new(1.0, LINE_SOFT));
 
-    if desk && vm.desk.theatre {
+    if vm.desk.theatre {
         end_unseen_scrub(ui.ctx(), scrub_id, out);
         return;
     }
-    let music_open = desk && vm.desk.open == Some(RecipeRow::Music);
+    let music_open = vm.desk.open == Some(RecipeRow::Music);
     let story_bottom = if music_open {
         (row.max.y + DESK_STORY_H).min(full.max.y)
     } else {
@@ -155,10 +140,9 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, desk: bool, out: &mut Vec<Action>) {
         let music_rect = Rect::from_min_max(pos2(full.min.x, story_bottom), full.max);
         music_lanes(ui, vm, music_rect, out);
     }
-    let lanes: &[(LaneKind, f32)] = if desk { &DESK_LANES } else { &SHELL_LANES };
     let scrubbed = match &vm.take.story {
         Some(story) => {
-            story_lanes(ui, vm, story, story_rect, lanes, desk, scrub_id, out);
+            story_lanes(ui, vm, story, story_rect, &DESK_LANES, scrub_id, out);
             true
         }
         None => {
@@ -222,10 +206,9 @@ pub fn highlights_line(vm: &ViewModel) -> Option<String> {
     ))
 }
 
-/// The transport row in `row`: play or pause, the time and the sound's state on the left; the Seeds hint, "Loop"
-/// and "Safe zone" on the right. On the desk, "Highlights" and "Theatre" come before "Loop", the Highlights line
-/// after the time, and there is no Seeds hint.
-fn transport_row(ui: &mut Ui, vm: &ViewModel, row: Rect, desk: bool, out: &mut Vec<Action>) {
+/// The transport row in `row`: play or pause, the time, then the Highlights line or the sound's state on the left;
+/// "Highlights", "Theatre", "Loop" and "Safe zone" on the right.
+fn transport_row(ui: &mut Ui, vm: &ViewModel, row: Rect, out: &mut Vec<Action>) {
     let t = &vm.transport;
     let inner = row.shrink2(vec2(PAD_X, 0.0));
     let layout = Layout::left_to_right(Align::Center);
@@ -241,7 +224,7 @@ fn transport_row(ui: &mut Ui, vm: &ViewModel, row: Rect, desk: bool, out: &mut V
         let time = format!("{} / {TOTAL}", timecode(shown_frame(t)));
         let colour = if t.enabled { TEXT } else { MUTED };
         plain(ui, RichText::new(time).font(timecode_font()).color(colour));
-        let highlights_words = if desk { highlights_line(vm) } else { None };
+        let highlights_words = highlights_line(vm);
         let sound = match t.sound {
             SoundState::Building => Some(BUILDING),
             SoundState::NoDevice => Some(NO_DEVICE),
@@ -262,26 +245,20 @@ fn transport_row(ui: &mut Ui, vm: &ViewModel, row: Rect, desk: bool, out: &mut V
                 buttons::disabled(ui, "Safe zone", NO_TAKE);
                 buttons::disabled(ui, "Loop", NO_TAKE);
             }
-            if desk {
-                ui.add_space(6.0);
-                if keyed(ui, "Theatre", None, "F", vm.desk.theatre).clicked() {
-                    out.push(Action::Theatre(!vm.desk.theatre));
+            ui.add_space(6.0);
+            if keyed(ui, "Theatre", None, "F", vm.desk.theatre).clicked() {
+                out.push(Action::Theatre(!vm.desk.theatre));
+            }
+            let moments = vm.take.story.as_ref().is_some_and(|s| !highlights(s).is_empty());
+            if t.enabled && moments {
+                if keyed(ui, "Highlights", None, "H", t.highlights).clicked() {
+                    out.push(Action::ToggleHighlights);
                 }
-                let moments = vm.take.story.as_ref().is_some_and(|s| !highlights(s).is_empty());
-                if t.enabled && moments {
-                    if keyed(ui, "Highlights", None, "H", t.highlights).clicked() {
-                        out.push(Action::ToggleHighlights);
-                    }
-                } else {
-                    buttons::disabled(ui, "Highlights", NO_TAKE);
-                }
+            } else {
+                buttons::disabled(ui, "Highlights", NO_TAKE);
             }
             ui.spacing_mut().item_spacing.x = 8.0;
-            if !desk && vm.view == View::Step(Step::Seeds) && vm.take.story.is_some() {
-                ui.add_space(8.0);
-                plain(ui, RichText::new(SCRUB_HINT).font(small()).color(MUTED));
-            }
-            // What the sound is doing takes what is left between the time and the hint, cut short if it must be.
+            // What the sound is doing takes what is left between the time and the buttons, cut short if it must be.
             if let Some(line) = line {
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     let text = RichText::new(line).font(small()).color(MUTED);
@@ -292,8 +269,8 @@ fn transport_row(ui: &mut Ui, vm: &ViewModel, row: Rect, desk: bool, out: &mut V
     });
 }
 
-/// The story of a take in `rect`: the lane names, the lanes (one control), the highlight bars (desk), the ability
-/// marks, the ribbon, the K.O. window's words on Seeds (not on the desk), and the playhead over them all. `kinds`
+/// The story of a take in `rect`: the lane names, the lanes (one control), the highlight bars, the ability marks,
+/// the ribbon, and the playhead over them all. `kinds`
 /// gives the lanes top to bottom with their heights.
 #[allow(clippy::too_many_arguments)]
 fn story_lanes(
@@ -302,7 +279,6 @@ fn story_lanes(
     story: &StoryView,
     rect: Rect,
     kinds: &[(LaneKind, f32)],
-    desk: bool,
     scrub_id: Id,
     out: &mut Vec<Action>,
 ) {
@@ -382,13 +358,6 @@ fn story_lanes(
             words(ui, cell, RichText::new(&mark.name).font(small()).color(colour));
         }
     }
-    if !desk && vm.view == View::Step(Step::Seeds) {
-        let left = x_of(KO_WINDOW_END).round() + KO_WORDS_GAP;
-        let cell = Rect::from_min_max(pos2(left, r0), pos2(lanes.max.x - NAME_ROOM, (r0 + r1) / 2.0));
-        if cell.width() > 0.0 {
-            words(ui, cell, RichText::new(KO_WINDOW).font(small()).color(MUTED));
-        }
-    }
 
     // The playhead, over everything in the lanes.
     let x = x_of(seconds as f32).floor().clamp(lanes.min.x, lanes.max.x - 1.0);
@@ -398,7 +367,7 @@ fn story_lanes(
     }
 }
 
-/// The music lanes of the take in `rect` (desk, while the Music row is open): one row per lane in a list that
+/// The music lanes of the take in `rect` (while the Music row is open): one row per lane in a list that
 /// scrolls, its name a button that plays the lane alone, or the mix again when it is the one heard alone; its clips
 /// as on the Music screen. "Building the sound" until the sound is built; nothing before a seed is picked.
 fn music_lanes(ui: &mut Ui, vm: &ViewModel, rect: Rect, out: &mut Vec<Action>) {

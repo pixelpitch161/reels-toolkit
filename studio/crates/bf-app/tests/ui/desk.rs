@@ -1,22 +1,22 @@
 //! The desk frame, toolbar and keys (Task 8): the regions at their measurements, the toolbar's names and counts, the
 //! status bar, the drawer and its scrim, and the keys through the real state.
 //!
-//! The desk is drawn by its own harness ([`harness`]) until Task 16 puts it in the app: each frame runs
-//! `desk::keys`, draws `desk::show` over the whole window and dispatches what they pushed to an `AppState`, as the app
-//! does with today's shell. Timeline tests (Task 11) draw the desk through it too.
+//! The desk is drawn by its own harness ([`harness`]): each frame runs `desk::keys`, draws `desk::show` over the whole
+//! window and dispatches what they pushed to an `AppState`, as the app does (Task 16), without the app's engine,
+//! player and log. Timeline tests (Task 11) draw the desk through it too.
 
 use std::sync::Arc;
 
 use bf_app::fixtures::desk as fixture;
+use bf_app::model::View;
 use bf_app::model::desk::{Drawer, RecipeRow};
 use bf_app::model::requests::{Pair, RequestState, state_of};
 use bf_app::model::shortlist::SearchState;
 use bf_app::model::take::Frame;
-use bf_app::model::{Step, View};
 use bf_app::screens::desk::{self, DeskLayout};
 use bf_app::state::post::to_post;
 use bf_app::state::{Action, AppState, ViewModel};
-use egui::accesskit::Toggled;
+use egui::accesskit::{Role, Toggled};
 use egui::{Event, Id, Key, Modifiers, PointerButton, Rect, TextureHandle, Ui, UiBuilder, pos2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
@@ -68,7 +68,7 @@ fn frame(ui: &mut Ui, desk: &mut Desk) {
     );
     let mut out = Vec::new();
     desk::keys(&ctx, &desk.state.vm, &mut out);
-    let layout = desk::show(&mut root, &desk.state.vm, desk.texture.as_ref(), &mut out);
+    let layout = desk::show(&mut root, &desk.state.vm, None, desk.texture.as_ref(), &mut out);
     for action in out {
         desk.state.dispatch(action.clone());
         desk.log.push(action);
@@ -215,23 +215,45 @@ fn the_toolbar_names() {
     let health = harness.get_by_label("Request health: 8 of 8 checked").rect();
     assert!(status.contains_rect(health) && health.max.x > 1300.0, "{health:?}");
 
-    // Until the switch the tabs go where today's toolbar goes.
-    for name in ["Episodes", "Settings", "Desk"] {
-        harness.get_by_label(name).click();
+    // The tabs go to their views, each drawn under the same toolbar, the open one inverted; "Requests" from
+    // Settings opens its drawer on the desk.
+    for (name, view) in [
+        ("Episodes", View::Episodes),
+        ("Settings", View::Settings),
+        ("Desk", View::Desk),
+    ] {
+        harness.get_by_role_and_label(Role::Button, name).click();
         harness.run();
+        assert_eq!(harness.state().state.vm.view, view);
+        assert_eq!(
+            harness
+                .get_by_role_and_label(Role::Button, name)
+                .accesskit_node()
+                .toggled(),
+            Some(Toggled::True),
+            "{name}"
+        );
+        let l = layout(&harness);
+        assert_eq!(l.workspace == Rect::NOTHING, view == View::Desk, "{name}");
+        assert_eq!(l.recipe == Rect::NOTHING, view != View::Desk, "{name}");
     }
+    harness.get_by_role_and_label(Role::Button, "Settings").click();
+    harness.run();
+    assert_eq!(layout(&harness).workspace, rect(0.0, 40.0, 1440.0, 876.0));
     harness.get_by_label(&requests).click();
     harness.run();
-    let step = harness.state().state.vm.step;
     assert_eq!(
         harness.state().log,
         [
-            Action::Go(View::Matchups),
+            Action::Go(View::Episodes),
             Action::Go(View::Settings),
-            Action::Go(View::Step(step)),
+            Action::Go(View::Desk),
+            Action::Go(View::Settings),
             Action::OpenDrawer(Drawer::Requests),
         ]
     );
+    let vm = &harness.state().state.vm;
+    assert_eq!((vm.view, vm.desk.drawer), (View::Desk, Some(Drawer::Requests)));
 }
 
 #[test]
@@ -424,7 +446,6 @@ fn the_right_panel_and_the_recipe_call_their_slots() {
             let mut vm = fixture::with_take();
             vm.desk.right = right;
             vm.desk.drawer = drawer;
-            vm.view = View::Step(Step::Seeds);
             let mut harness = harness(REF, vm);
             harness.run();
             assert_eq!(layout(&harness).right, rect(770.0, 40.0, 1440.0, 696.0));

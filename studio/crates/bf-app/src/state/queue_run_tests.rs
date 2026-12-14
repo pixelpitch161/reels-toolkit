@@ -3,9 +3,10 @@
 use std::path::PathBuf;
 
 use super::why_not_add;
+use crate::model::desk::{Drawer, RecipeRow};
 use crate::model::library::FolderState;
 use crate::model::queue::{FailHint, JobSpec, JobState, JobUpdate, Queue};
-use crate::model::{JobId, Notice, Settings, Step, TakeId, View};
+use crate::model::{JobId, Notice, Settings, TakeId, View};
 use crate::seam::{Command, Event, sample};
 use crate::state::{Action, AppState, Effect, QueueAction};
 
@@ -680,7 +681,7 @@ fn a_picked_folder_is_saved_checked_and_scanned() {
 #[test]
 fn reopening_loads_the_fight() {
     let mut s = ready();
-    s.dispatch(Action::Go(View::Library));
+    s.dispatch(Action::Go(View::Episodes));
     let entries = library(&mut s);
     let fx = s.dispatch(Action::Reopen(entries[0].folder.clone()));
     assert_eq!(
@@ -698,8 +699,7 @@ fn reopening_loads_the_fight() {
         title: "Flute vs Trombone, seed 20418".to_string(),
     });
     assert_eq!(s.generation(), before + 1);
-    assert_eq!(s.vm.view, View::Step(Step::Matchup));
-    assert_eq!(s.vm.step, Step::Matchup);
+    assert_eq!(s.vm.view, View::Desk, "Episodes' Reopen lands on the desk");
     assert_eq!(s.vm.draft.seed, Some(20418));
     assert_eq!(s.vm.status, "Opened Flute vs Trombone, seed 20418");
     let commands = sent(&fx);
@@ -716,7 +716,7 @@ fn reopening_loads_the_fight() {
     // The take arriving keeps the line; the next thing the owner changes replaces it.
     s.apply(picture(take_of(&fx), 20418));
     assert_eq!(s.vm.status, "Opened Flute vs Trombone, seed 20418");
-    s.dispatch(Action::Go(View::Step(Step::Music)));
+    s.dispatch(Action::Go(View::Settings));
     assert_eq!(s.vm.status, "Seed 20418 is ready");
 
     // A fight that opens without being asked for (or after the owner moved on) is late.
@@ -734,7 +734,7 @@ fn reopening_loads_the_fight() {
 #[test]
 fn an_opened_fight_is_late_once_the_owner_has_moved_on() {
     let mut s = ready();
-    s.dispatch(Action::Go(View::Library));
+    s.dispatch(Action::Go(View::Episodes));
     let entries = library(&mut s);
     s.dispatch(Action::Reopen(entries[1].folder.clone()));
     s.dispatch(Action::PickFighter {
@@ -756,12 +756,13 @@ fn an_opened_fight_is_late_once_the_owner_has_moved_on() {
 }
 
 #[test]
-fn open_in_music_lands_on_music() {
+fn open_in_music_lands_on_the_music_row() {
     let mut s = two_jobs();
     s.apply(job(1, failed()));
+    s.dispatch(Action::OpenDrawer(Drawer::Queue));
     let fx = s.dispatch(Action::Queue(QueueAction::OpenIn {
         id: 1,
-        step: Step::Music,
+        row: Some(RecipeRow::Music),
     }));
     assert_eq!(
         sent(&fx),
@@ -775,17 +776,15 @@ fn open_in_music_lands_on_music() {
         draft,
         title: "Tuba vs Bass drum, seed 9120".to_string(),
     });
-    assert_eq!(s.vm.view, View::Step(Step::Music));
-    assert_eq!(s.vm.step, Step::Music);
+    assert_eq!(s.vm.view, View::Desk);
+    assert_eq!(s.vm.desk.open, Some(RecipeRow::Music));
+    assert_eq!(s.vm.desk.drawer, None, "the Queue drawer closes so the fight shows");
     // The job rendering outranks the opened line.
     assert_eq!(s.vm.status, "Rendering Flute vs Trombone");
     // An unknown job opens nothing.
     assert!(
-        s.dispatch(Action::Queue(QueueAction::OpenIn {
-            id: 77,
-            step: Step::Seeds,
-        }))
-        .is_empty()
+        s.dispatch(Action::Queue(QueueAction::OpenIn { id: 77, row: None }))
+            .is_empty()
     );
 }
 
@@ -849,7 +848,7 @@ fn a_late_job_update_changes_nothing() {
 #[test]
 fn the_library_is_scanned_and_late_answers_change_nothing() {
     let mut s = ready();
-    let fx = s.dispatch(Action::Go(View::Library));
+    let fx = s.dispatch(Action::Go(View::Episodes));
     assert_eq!(sent(&fx), vec![Command::ScanLibrary { root: root() }]);
     assert!(s.vm.library.scanning);
     let fx = s.dispatch(Action::RefreshLibrary);
@@ -972,7 +971,7 @@ fn a_background_result_does_not_cancel_an_open() {
     // A balance run is going when the owner reopens a video.
     described(&mut s);
     assert!(s.vm.balance.running.is_some());
-    s.dispatch(Action::Go(View::Library));
+    s.dispatch(Action::Go(View::Episodes));
     let entries = library(&mut s);
     s.dispatch(Action::Reopen(entries[1].folder.clone()));
     let generation = s.generation();
@@ -990,11 +989,11 @@ fn a_background_result_does_not_cancel_an_open() {
         "the opened fight replaces what the balance left"
     );
     assert_eq!(s.vm.draft.seed, Some(9120));
-    assert_eq!(s.vm.view, View::Step(Step::Matchup));
+    assert_eq!(s.vm.view, View::Desk);
     assert!(sent(&fx).iter().any(|c| matches!(c, Command::LoadTake { .. })));
 
     // A second roster arriving in between does not cancel one either.
-    s.dispatch(Action::Go(View::Library));
+    s.dispatch(Action::Go(View::Episodes));
     let entries = library(&mut s);
     s.dispatch(Action::Reopen(entries[0].folder.clone()));
     s.apply(Event::Roster(sample::roster()));
@@ -1004,19 +1003,16 @@ fn a_background_result_does_not_cancel_an_open() {
 }
 
 #[test]
-fn two_opens_in_a_row_land_on_the_second_ones_step() {
+fn two_opens_in_a_row_land_on_the_second_ones_row() {
     let mut s = two_jobs();
     s.apply(job(1, failed()));
     s.dispatch(Action::Queue(QueueAction::OpenIn {
         id: 1,
-        step: Step::Music,
+        row: Some(RecipeRow::Music),
     }));
-    s.dispatch(Action::Queue(QueueAction::OpenIn {
-        id: 1,
-        step: Step::Seeds,
-    }));
+    s.dispatch(Action::Queue(QueueAction::OpenIn { id: 1, row: None }));
     s.apply(opened(&s, ["TUBA", "BASS DRUM"], 9120));
-    assert_eq!(s.vm.view, View::Step(Step::Seeds));
+    assert_eq!((s.vm.view, s.vm.desk.open), (View::Desk, None));
     // One open was waiting, so a second answer is late.
     let generation = s.generation();
     assert!(s.apply(opened(&s, ["TUBA", "BASS DRUM"], 9120)).is_empty());
@@ -1039,16 +1035,16 @@ fn an_unrelated_problem_does_not_lose_an_open() {
 }
 
 #[test]
-fn on_seeds_an_open_into_music_starts_no_search() {
+fn an_open_into_music_starts_no_search() {
     let mut s = two_jobs();
     s.apply(job(1, failed()));
-    s.dispatch(Action::Go(View::Step(Step::Seeds)));
+    s.dispatch(Action::Go(View::Desk));
     s.dispatch(Action::Queue(QueueAction::OpenIn {
         id: 1,
-        step: Step::Music,
+        row: Some(RecipeRow::Music),
     }));
     let fx = s.apply(opened(&s, ["TUBA", "BASS DRUM"], 9120));
-    assert_eq!(s.vm.view, View::Step(Step::Music));
+    assert_eq!(s.vm.desk.open, Some(RecipeRow::Music));
     assert!(
         !sent(&fx).iter().any(|c| matches!(c, Command::StartSearch { .. })),
         "{fx:?}"
@@ -1056,7 +1052,7 @@ fn on_seeds_an_open_into_music_starts_no_search() {
 }
 
 #[test]
-fn an_opened_fight_lands_through_its_step() {
+fn an_opened_fight_lands_on_its_row_and_starts_nothing_itself() {
     let starts = |fx: &[Effect], generation| {
         sent(fx)
             .iter()
@@ -1065,22 +1061,21 @@ fn an_opened_fight_lands_through_its_step() {
     };
     let mut s = two_jobs();
     s.apply(job(1, failed()));
-    for step in [Step::Seeds, Step::Music, Step::Balance] {
-        s.dispatch(Action::Go(View::Step(Step::Matchup)));
-        s.dispatch(Action::Queue(QueueAction::OpenIn { id: 1, step }));
+    for row in [None, Some(RecipeRow::Music), Some(RecipeRow::Balance)] {
+        s.dispatch(Action::Go(View::Episodes));
+        s.dispatch(Action::Queue(QueueAction::OpenIn { id: 1, row }));
         let fx = s.apply(opened(&s, ["TUBA", "BASS DRUM"], 9120));
-        assert_eq!(s.vm.view, View::Step(step));
-        assert_eq!(s.vm.step, step);
+        assert_eq!((s.vm.view, s.vm.desk.open), (View::Desk, row));
         let balances = |fx: &[Effect]| {
             sent(fx)
                 .iter()
                 .filter(|c| matches!(c, Command::AutoBalance { .. }))
                 .count()
         };
-        // The step it lands on starts nothing; the fighters' description starts the balance (US3).
-        assert_eq!((starts(&fx, s.generation()), balances(&fx)), (0, 0), "{step:?}: {fx:?}");
+        // The row it lands on starts nothing; the fighters' description starts the balance (US3).
+        assert_eq!((starts(&fx, s.generation()), balances(&fx)), (0, 0), "{row:?}: {fx:?}");
         let fx = described(&mut s);
-        assert_eq!((starts(&fx, s.generation()), balances(&fx)), (0, 1), "{step:?}: {fx:?}");
+        assert_eq!((starts(&fx, s.generation()), balances(&fx)), (0, 1), "{row:?}: {fx:?}");
     }
 }
 
@@ -1426,7 +1421,7 @@ mod upkeep {
         let mut s = with(UpdateState::UpToDate);
         s.dispatch(Action::AskRemove);
         assert!(matches!(s.vm.removal, RemovalView::Asking { .. }));
-        s.dispatch(Action::Go(View::Library));
+        s.dispatch(Action::Go(View::Episodes));
         assert_eq!(s.vm.removal, RemovalView::Closed);
         s.dispatch(Action::Go(View::Settings));
         assert_eq!(s.vm.removal, RemovalView::Closed, "asked afresh with the button");
@@ -1437,7 +1432,7 @@ mod upkeep {
     #[test]
     fn closing_words_open_settings() {
         let mut s = with(UpdateState::UpToDate);
-        s.dispatch(Action::Go(View::Step(Step::Matchup)));
+        s.dispatch(Action::Go(View::Desk));
         let mut v = view(UpdateState::UpToDate);
         v.close = Some(vec!["BALLFIGHT Studio was removed from here.".to_string()]);
         s.set_upkeep(Box::new(SampleUpkeep::showing(v)));

@@ -7,7 +7,7 @@ use super::fonts;
 
 /// Window background, status bar, text and value field wells.
 pub const GROUND: Color32 = Color32::from_rgb(0x1e, 0x1e, 0x1e);
-/// Toolbar, bout bar, workspaces, side panels, timeline. The base fighter fills are mixed over.
+/// Toolbar, workspaces, side panels, timeline. The base fighter fills are mixed over.
 pub const PANEL: Color32 = Color32::from_rgb(0x28, 0x28, 0x28);
 /// The column behind the 9:16 preview.
 pub const STAGE: Color32 = Color32::from_rgb(0x2b, 0x2b, 0x2b);
@@ -48,12 +48,6 @@ pub const VALUE_H: f32 = 22.0;
 pub const ROW_H: f32 = 30.0;
 /// The toolbar.
 pub const TOOLBAR_H: f32 = 40.0;
-/// The bout bar.
-pub const BOUT_H: f32 = 48.0;
-/// The stage column beside the workspace.
-pub const STAGE_W: f32 = 410.0;
-/// The story timeline, transport row included.
-pub const TIMELINE_H: f32 = 112.0;
 /// The transport row at the top of the story timeline.
 pub const TRANSPORT_H: f32 = 30.0;
 /// The status bar.

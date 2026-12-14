@@ -32,7 +32,7 @@ use crate::model::roster::{BASS_ROLE, PairMusic, Roster, RosterEntry, ThemeEntry
 use crate::model::shortlist::{FilterSpec, SearchState, Shortlist};
 use crate::model::story::StoryView;
 use crate::model::take::{Frame, MusicView, PictureCache, PlayerCmd, SoundState, TransportAction, TransportView};
-use crate::model::{EncodeChoice, Gen, JobId, Notice, Platform, SearchStop, Settings, Step, TakeId, View};
+use crate::model::{EncodeChoice, Gen, JobId, Notice, Platform, SearchStop, Settings, TakeId, View};
 use crate::seam::upkeep::{SampleUpkeep, Upkeep};
 use crate::seam::{Command, Event};
 use crate::update::UpdateView;
@@ -74,8 +74,6 @@ pub struct LibraryView {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ViewModel {
     pub view: View,
-    /// The step last shown: the one the toolbar marks while the Library or Settings is open.
-    pub step: Step,
     pub roster: Option<Roster>,
     pub draft: Draft,
     /// The pair rules switched on for the two fighters, in words.
@@ -104,10 +102,8 @@ pub struct ViewModel {
     pub ffmpeg: Option<Result<String, String>>,
     pub queue: Queue,
     pub selected_job: Option<JobId>,
-    /// Every fight made (`model::history`); the Matchups tab lists it, the roster chips count from it.
+    /// Every fight made (`model::history`); Episodes lists it, the roster chips count from it.
     pub history: History,
-    /// The Matchups tab's selection and question.
-    pub matchups: MatchupsView,
     pub library: LibraryView,
     pub settings: Settings,
     /// The PC's cores.
@@ -392,11 +388,18 @@ pub enum QueueAction {
     Resume,
     Cancel(JobId),
     Remove(JobId),
-    Move { id: JobId, to: usize },
+    Move {
+        id: JobId,
+        to: usize,
+    },
     Requeue(JobId),
     Select(JobId),
     OpenFolder(JobId),
-    OpenIn { id: JobId, step: Step },
+    /// A stopped job's fight opened on the desk, with the recipe row `row` open (`None`: the fight cards).
+    OpenIn {
+        id: JobId,
+        row: Option<crate::model::desk::RecipeRow>,
+    },
 }
 
 /// What the owner does.
@@ -517,19 +520,11 @@ pub enum Action {
     KeepApp,
     /// "Open the reports folder": the fault reports folder in the PC's file browser (`RevealFolder`).
     OpenReports,
-    /// A row of the Matchups tab is picked.
-    SelectFight(u64),
-    /// A row's Uploaded tick is clicked.
+    /// A video's Uploaded tick is clicked (To post, Episodes).
     SetUploaded {
         id: u64,
         uploaded: bool,
     },
-    /// The Matchups footer's "Delete": asks before deleting the selected row.
-    AskDeleteFight,
-    /// "Keep it": the question goes away.
-    KeepFight,
-    /// The question's "Delete": the row goes from the history.
-    DeleteFight(u64),
     // The desk (`desk.rs`, Task 8). None of these starts work.
     /// Opens a recipe row, closing the one that was open; `None` closes it.
     OpenRow(Option<crate::model::desk::RecipeRow>),
@@ -604,13 +599,6 @@ pub enum Action {
     KeepEpisode,
     /// The question's "Delete": the history row and its video folder go (Task 15).
     DeleteEpisode(crate::model::episodes::EpisodeKey),
-}
-
-/// The Matchups tab's own state: the selected row, and whether its deletion is being asked about.
-#[derive(Clone, Debug, PartialEq, Default)]
-pub struct MatchupsView {
-    pub selected: Option<u64>,
-    pub asking_delete: bool,
 }
 
 /// What the state asks for in return.
@@ -741,8 +729,7 @@ impl AppState {
             }),
         ];
         let vm = ViewModel {
-            view: View::Step(Step::Matchup),
-            step: Step::Matchup,
+            view: View::Desk,
             roster: None,
             draft: empty_draft(),
             pair_rules: Vec::new(),
@@ -770,7 +757,6 @@ impl AppState {
             queue,
             selected_job: None,
             history: History::default(),
-            matchups: MatchupsView::default(),
             library: LibraryView::default(),
             settings,
             cores,
@@ -988,11 +974,7 @@ impl AppState {
             Action::AskRemove => self.ask_remove(),
             Action::KeepApp => self.keep_app(),
             // The matchup history (`history.rs`).
-            a @ (Action::SelectFight(_)
-            | Action::SetUploaded { .. }
-            | Action::AskDeleteFight
-            | Action::KeepFight
-            | Action::DeleteFight(_)) => self.history_action(a, &mut fx),
+            a @ Action::SetUploaded { .. } => self.history_action(a, &mut fx),
             Action::OpenReports => {
                 if let Some(path) = self.vm.update.reports.clone() {
                     fx.push(Effect::Send(Command::RevealFolder { path }));
@@ -1072,19 +1054,17 @@ impl AppState {
         }
     }
 
-    /// Shows a step, the Library or Settings. Opening a step starts no work: the balance and the search start as
-    /// soon as both corners are filled (`kick`, US3).
+    /// Shows the desk, Episodes or Settings. Opening the desk starts no work (the balance and the search start as
+    /// soon as both corners are filled, `kick`, US3) but asks again for a take that went stale; Episodes looks for
+    /// the videos on disk each time it opens and drops a delete question left from an earlier visit.
     fn go(&mut self, view: View, fx: &mut Vec<Effect>) {
         self.vm.view = view;
         match view {
-            View::Step(step) => {
-                self.vm.step = step;
-                self.retake_if_stale(fx);
+            View::Desk => self.retake_if_stale(fx),
+            View::Episodes => {
+                self.scan_library(fx);
+                self.vm.episodes.asking_delete = false;
             }
-            // The library is scanned each time it opens.
-            View::Library => self.scan_library(fx),
-            // A delete question does not outlive the visit it was asked in.
-            View::Matchups => self.vm.matchups.asking_delete = false,
             View::Settings => {}
         }
     }
@@ -1203,3 +1183,5 @@ mod lane_a_tests;
 mod lane_b_tests;
 #[cfg(test)]
 mod lane_c_tests;
+#[cfg(test)]
+mod lane_d_tests;

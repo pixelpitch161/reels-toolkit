@@ -6,11 +6,11 @@ use std::sync::Arc;
 use bf_app::app::BfApp;
 use bf_app::fixtures::base;
 use bf_app::fixtures::desk as fixture;
+use bf_app::model::View;
 use bf_app::model::desk::RecipeRow;
 use bf_app::model::story::AbilityMark;
 use bf_app::model::story::highlights;
 use bf_app::model::take::{Frame, SoundState, TransportAction};
-use bf_app::model::{Step, View};
 use bf_app::screens::{stage, timeline};
 use bf_app::seam::sample;
 use bf_app::state::{Action, ViewModel};
@@ -35,16 +35,24 @@ const ABILITIES: [&str; 5] = [
     "Pedal tone",
 ];
 
-/// At the reference size: the lanes start after the 120 wide name column and fill the rest of the 1440 window.
-const LANES_LEFT: f32 = 120.0;
-const LANES_W: f32 = 1320.0;
-/// The timeline is 764 to 876; under its 1 px top line the transport row is 30 tall, then the story's three lanes
-/// (20, 41 and 20 tall) from 795.
-const STORY_TOP: f32 = 795.0;
+/// At the reference size the app shows the desk, whose timeline is 330 to 1440, 696 to 876: the lanes start after
+/// the 120 wide name column and fill the rest of it.
+const LANES_LEFT: f32 = 450.0;
+const LANES_W: f32 = 990.0;
+/// Under the timeline's 1 px top line the transport row is 30 tall, then Highlights (28 tall), and the story's
+/// three lanes (30, 61 and 30 tall) from 755.
+const STORY_TOP: f32 = 755.0;
 /// A y inside each of the three lanes.
-const LANE_YS: [u32; 3] = [805, 835, 866];
+const LANE_YS: [u32; 3] = [770, 815, 861];
+/// A y in the lead ribbon's lane.
+const LEADS_Y: f32 = 815.0;
 
-/// The shell showing `vm` as it is.
+/// The point on the lead ribbon at `t` seconds.
+fn on_lanes(t: f32) -> Pos2 {
+    pos2(ribbon::x_of(t, LANES_LEFT, LANES_W), LEADS_Y)
+}
+
+/// The app showing `vm` as it is.
 fn showing<'a>(size: (f32, f32), vm: ViewModel) -> Harness<'a, BfApp> {
     app_harness(size, move |cc| BfApp::showing(cc, vm))
 }
@@ -154,12 +162,8 @@ fn the_caption_follows_the_take() {
 
     let mut take = base::with_take();
     assert_eq!(stage::caption(&take), "Seed 18433, the real picture and sound");
-    take.view = View::Step(Step::Music);
+    take.view = View::Episodes;
     assert_eq!(stage::caption(&take), "Seed 18433, the real picture and sound");
-    take.view = View::Step(Step::Render);
-    assert_eq!(stage::caption(&take), "Flute vs Trombone, seed 18433");
-    take.view = View::Library;
-    assert_eq!(stage::caption(&take), "Flute vs Trombone, seed 18433");
 }
 
 #[test]
@@ -186,8 +190,8 @@ fn the_time_reads_the_frame() {
     assert!(harness.query_by_label("0:31.40 / 1:01.00").is_some());
     assert!(!is_disabled(&harness, "Play"));
     assert!(
-        harness.query_by_label("Drag anywhere on the story to scrub").is_some(),
-        "the Seeds hint"
+        harness.query_by_label("Drag anywhere on the story to scrub").is_none(),
+        "the shell's hint is gone"
     );
     let node = harness.get_by_label("Story timeline");
     assert_eq!(node.accesskit_node().role(), Role::Slider);
@@ -232,29 +236,16 @@ fn the_lanes_are_named() {
     let snake = harness.get_by_label("Snake dance").rect();
     let want = ribbon::x_of(30.62, LANES_LEFT, LANES_W) + 7.0;
     assert!((snake.min.x - want).abs() <= 2.0, "{} against {want}", snake.min.x);
-    assert!(snake.max.y <= STORY_TOP + 20.0, "Flute's ability is in the top lane");
+    assert!(snake.max.y <= STORY_TOP + 30.0, "Flute's ability is in the top lane");
     let pedal = harness.get_by_label("Pedal tone").rect();
     assert!(
-        pedal.min.y >= STORY_TOP + 61.0,
+        pedal.min.y >= STORY_TOP + 91.0,
         "Trombone's ability is in the bottom lane"
     );
     assert!(
-        harness.query_by_label("K.O. window").is_some(),
-        "the window is named on Seeds"
+        harness.query_by_label("K.O. window").is_none(),
+        "the desk does not name the shell's K.O. window"
     );
-}
-
-#[test]
-fn the_k_o_window_is_named_only_on_seeds() {
-    let _gpu = gpu();
-    let mut vm = base::with_take();
-    vm.view = View::Step(Step::Music);
-    vm.step = Step::Music;
-    let mut harness = showing(REF, vm);
-    harness.run();
-    assert!(harness.query_by_label("K.O. window").is_none());
-    assert!(harness.query_by_label("Drag anywhere on the story to scrub").is_none());
-    assert!(harness.query_by_label("Snake dance").is_some());
 }
 
 #[test]
@@ -278,7 +269,7 @@ fn clicking_the_story_scrubs() {
     let _gpu = gpu();
     let mut harness = showing(REF, base::with_take());
     harness.run();
-    let at = pos2(780.0, 835.0);
+    let at = on_lanes(30.5);
     press(&harness, at);
     harness.run();
     release(&harness, at);
@@ -304,9 +295,9 @@ fn dragging_scrubs_while_it_moves_and_ends_once_outside() {
     let _gpu = gpu();
     let mut harness = showing(REF, base::with_take());
     harness.run();
-    press(&harness, pos2(780.0, 835.0));
+    press(&harness, on_lanes(30.5));
     harness.run();
-    harness.event(Event::PointerMoved(pos2(900.0, 835.0)));
+    harness.event(Event::PointerMoved(on_lanes(40.0)));
     harness.run();
     // Held still: no new scrub.
     harness.run();
@@ -320,7 +311,7 @@ fn dragging_scrubs_while_it_moves_and_ends_once_outside() {
     let times: Vec<f32> = log.iter().filter_map(scrub_time).collect();
     assert_eq!(times.len(), 3, "{log:?}");
     assert!((times[0] - 30.5).abs() < 0.05);
-    let want = ribbon::t_of(900.0, LANES_LEFT, LANES_W);
+    let want = 40.0;
     assert!((times[1] - want).abs() < 0.05, "{} against {want}", times[1]);
     assert_eq!(times[2], 0.0, "left of the lanes is the start");
     assert_eq!(log.last(), Some(&TransportAction::ScrubEnd));
@@ -332,7 +323,7 @@ fn losing_the_window_ends_a_scrub() {
     let _gpu = gpu();
     let mut harness = showing(REF, base::with_take());
     harness.run();
-    let at = pos2(780.0, 835.0);
+    let at = on_lanes(30.5);
     press(&harness, at);
     harness.run();
     harness.input_mut().focused = false;
@@ -344,9 +335,9 @@ fn losing_the_window_ends_a_scrub() {
     harness.input_mut().focused = true;
     harness.event(Event::WindowFocused(true));
     harness.run();
-    harness.event(Event::PointerMoved(pos2(900.0, 835.0)));
+    harness.event(Event::PointerMoved(on_lanes(40.0)));
     harness.run();
-    release(&harness, pos2(900.0, 835.0));
+    release(&harness, on_lanes(40.0));
     harness.run();
     assert_eq!(transport(&harness), ended);
 }
@@ -411,7 +402,7 @@ fn the_keys_leave_a_text_field_alone() {
     let mut out = Vec::new();
     let mut harness = widget_harness((1440.0, 200.0), |ui| {
         fields::text_line(ui, "Caption", &mut text, "Write a caption", 200.0);
-        timeline::show(ui, &vm, false, &mut out);
+        timeline::show(ui, &vm, &mut out);
     });
     harness.run();
     harness.get_by_label("Caption").click();
@@ -473,7 +464,7 @@ fn the_story_timeline_shows_its_focus() {
     harness.run();
     // The ring and its gap take the 4 px just inside the lanes, so no clip cuts them; this pixel is left of FIGHT!,
     // in the upper half of the ribbon lane: plain panel until the ring is drawn there.
-    let ring = (LANES_LEFT as u32 + 1, 825);
+    let ring = (LANES_LEFT as u32 + 1, 800);
     let white = [TEXT_STRONG.r(), TEXT_STRONG.g(), TEXT_STRONG.b()];
     assert_ne!(pixels(&mut harness, &[ring])[0], white);
     harness.get_by_label("Story timeline").focus();
@@ -486,16 +477,17 @@ fn the_story_timeline_shows_its_focus() {
 // ---------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn the_preview_is_360x640_at_the_reference_size() {
+fn the_preview_is_338x600_at_the_reference_size() {
     let _gpu = gpu();
     let mut harness = showing(REF, base::with_take());
     harness.state_mut().show_frame(plain(255));
     harness.run();
     let preview = harness.get_by_label("Preview").rect();
-    assert_eq!((preview.width(), preview.height()), (360.0, 640.0));
+    assert!((preview.width() - 338.0).abs() <= 1.0, "{preview:?}");
+    assert_eq!(preview.height(), 600.0);
     let stage = harness.state().layout.stage;
     assert!(stage.contains_rect(preview));
-    assert_eq!(preview.center().x, stage.center().x, "centred");
+    assert!((preview.center().x - stage.center().x).abs() <= 0.5, "centred");
     let caption = harness.get_by_label("Seed 18433, the real picture and sound").rect();
     assert!(
         caption.min.y >= preview.max.y + 8.0 - 0.5,
@@ -511,7 +503,9 @@ fn it_fits_at_the_minimum_size() {
     harness.state_mut().show_frame(plain(255));
     harness.run();
     let preview = harness.get_by_label("Preview").rect();
-    assert_eq!((preview.width(), preview.height()), (310.0, 552.0));
+    // The desk's stage at 1280 x 800: 500 tall, 9:16.
+    assert_eq!(preview.height(), 500.0);
+    assert!((preview.width() - 281.0).abs() <= 1.0, "{preview:?}");
     let layout = harness.state().layout;
     assert!(layout.stage.contains_rect(preview), "{preview:?} in {:?}", layout.stage);
     let caption = harness.get_by_label("Seed 18433, the real picture and sound").rect();
@@ -583,21 +577,8 @@ fn nothing_is_unnamed() {
 #[test]
 fn the_timeline_matches() {
     let _gpu = gpu();
-    // The workspace is masked: its screens are drawn and pictured by their own tasks. The two harnesses' results
-    // are gathered, so both pictures are compared (and blessed) before the test fails.
+    // The shell's empty timeline picture is retired with the shell (Task 16); the desk pictures it in desk_*.
     let mut results = SnapshotResults::new();
-    let mut harness = showing(REF, base::vm());
-    let vm = &harness.state().state.vm;
-    let masks = [0, 1].map(|side| vm.fighter(side).expect("a fighter").mask.clone());
-    let card = sample::title_card(vm.colors(), [&masks[0], &masks[1]]);
-    harness.state_mut().show_frame(card);
-    harness.run();
-    let workspace: Rect = harness.state().layout.workspace;
-    harness.mask(workspace);
-    harness.snapshot("timeline_empty");
-    results.extend_harness(&mut harness);
-    drop(harness);
-
     // The story on the desk (Task 11): the stage and the desk's timeline; the regions other lanes draw are masked.
     let mut harness = desk_harness(REF, fixture::with_take());
     let frame = sample::frames(harness.state().state.vm.colors()).draw(942);
@@ -814,7 +795,7 @@ fn enter_on_the_focused_timeline_does_not_scrub() {
     let mut harness = showing(REF, base::with_take());
     harness.run();
     // A real click first, so the pointer's last place is on the lanes.
-    let at = pos2(780.0, 835.0);
+    let at = on_lanes(30.5);
     press(&harness, at);
     harness.run();
     release(&harness, at);
@@ -844,7 +825,11 @@ fn escape_after_tab_gives_space_back_to_the_transport() {
     assert!(harness.ctx.memory(|m| m.focused()).is_none());
     harness.key_press(Key::Space);
     harness.run();
-    assert_eq!(harness.state().log, vec![Action::Transport(TransportAction::PlayPause)]);
+    // Esc is also the desk's own key (it closes what is open; here nothing is), then Space plays.
+    assert_eq!(
+        harness.state().log,
+        vec![Action::Escape, Action::Transport(TransportAction::PlayPause)]
+    );
 }
 
 #[test]
@@ -873,7 +858,7 @@ fn a_take_cleared_mid_drag_ends_the_scrub_once() {
     let _gpu = gpu();
     let mut harness = showing(REF, base::with_take());
     harness.run();
-    let at = pos2(780.0, 835.0);
+    let at = on_lanes(30.5);
     press(&harness, at);
     harness.run();
     harness.state_mut().state.vm.take.story = None;
@@ -939,7 +924,7 @@ fn inside_a_disabled_parent_nothing_takes_input() {
                 stage::show(ui, &vm, Some(texture))
             });
             ui.scope_builder(egui::UiBuilder::new().max_rect(bottom), |ui| {
-                timeline::show(ui, &vm, false, &mut out)
+                timeline::show(ui, &vm, &mut out)
             });
         });
     });

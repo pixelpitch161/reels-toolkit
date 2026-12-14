@@ -27,12 +27,13 @@
 use std::path::{Path, PathBuf};
 
 use super::{Action, AppState, Effect, LibraryView, QueueAction, ViewModel};
+use crate::model::desk::RecipeRow;
 use crate::model::draft::Draft;
 use crate::model::history::{RequestLink, VideoFacts};
 use crate::model::library::FolderState;
 use crate::model::queue::{JobState, JobUpdate};
 use crate::model::story;
-use crate::model::{Gen, JobId, Notice, Step, View};
+use crate::model::{Gen, JobId, Notice, View};
 use crate::seam::{Command, Event};
 use crate::wording;
 
@@ -51,12 +52,12 @@ pub(crate) struct QueueRun {
     folder_named: bool,
 }
 
-/// A fight asked to be opened: what was asked for, and the step it lands on.
+/// A fight asked to be opened: what was asked for, and the recipe row it lands on (`None`: the fight cards).
 #[derive(Debug)]
 struct PendingOpen {
     /// For the record; the answer (`FightOpened`) does not echo it, so the last asked-for open is the one answered.
     _what: OpenWhat,
-    step: Step,
+    row: Option<RecipeRow>,
 }
 
 #[derive(Debug)]
@@ -216,7 +217,7 @@ impl AppState {
                     .find(|e| e.folder == folder && e.problem.is_none())
                     .and_then(|e| e.fight_path.clone());
                 if let Some(path) = path {
-                    self.ask_open(OpenWhat::File(path.clone()), Step::Matchup);
+                    self.ask_open(OpenWhat::File(path.clone()), None);
                     fx.push(Effect::Send(Command::OpenFight { path }));
                 }
             }
@@ -322,10 +323,10 @@ impl AppState {
                     fx.push(Effect::Send(Command::RevealFolder { path }));
                 }
             }
-            QueueAction::OpenIn { id, step } => {
+            QueueAction::OpenIn { id, row } => {
                 if let Some(job) = q.job(id) {
                     let toml = job.spec.fight_toml.clone();
-                    self.ask_open(OpenWhat::Text(toml.clone()), step);
+                    self.ask_open(OpenWhat::Text(toml.clone()), row);
                     fx.push(Effect::Send(Command::OpenFightText { toml }));
                 }
             }
@@ -529,9 +530,10 @@ impl AppState {
         }
     }
 
-    /// A fight is asked to be opened, landing on `step`; it replaces any open still waiting (the last one wins).
-    fn ask_open(&mut self, what: OpenWhat, step: Step) {
-        self.run.pending_open = Some(PendingOpen { _what: what, step });
+    /// A fight is asked to be opened, landing on the desk with `row` open; it replaces any open still waiting (the
+    /// last one wins).
+    fn ask_open(&mut self, what: OpenWhat, row: Option<RecipeRow>) {
+        self.run.pending_open = Some(PendingOpen { _what: what, row });
     }
 
     fn on_fight_opened(&mut self, draft: Draft, title: String, fx: &mut Vec<Effect>) {
@@ -539,14 +541,14 @@ impl AppState {
             // Nobody asked, or the person moved on since (ruling M2-R20).
             return;
         };
-        // The view first, so opening the draft does not start a search for the step the person is leaving (from
-        // Seeds into Music, say); the opened fight replaces whatever the engine left meanwhile; then its step opens
-        // as the person would open it (Balance balances, Seeds searches once).
-        let view = View::Step(open.step);
-        self.vm.view = view;
-        self.vm.step = open.step;
+        // The desk first, with the drawer closed so the fight shows; the opened fight replaces whatever the engine
+        // left meanwhile (its balance and search start by themselves once both corners are filled); then its row
+        // opens.
+        self.vm.view = View::Desk;
+        self.vm.desk.drawer = None;
+        self.vm.desk.open = open.row;
         self.open_draft(draft, fx);
-        self.go(view, fx);
+        self.go(View::Desk, fx);
         if self.vm.draft.seed.is_some() {
             self.ask_take(fx);
         }

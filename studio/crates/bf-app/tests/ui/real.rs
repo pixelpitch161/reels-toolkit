@@ -18,10 +18,12 @@ use std::time::{Duration, Instant};
 
 use bf_app::app::{BfApp, Boot};
 use bf_app::engine::{self, EngineConfig, content};
+use bf_app::model::Settings;
+use bf_app::model::desk::{Drawer, RecipeRow};
 use bf_app::model::queue::Queue;
-use bf_app::model::{Settings, Step, View};
 use bf_app::preview::audio::NoAudio;
 use bf_app::seam::{Command, EngineHandle, Waker, channel};
+use bf_app::state::Action;
 use bf_app::store::settings::default_settings;
 use bf_app::store::{Paths, Writer};
 use bf_core::fightfile::FightFile;
@@ -343,71 +345,58 @@ fn press(harness: &mut Harness<'_, BfApp>, label: &str, seconds: u64) {
     harness.step();
 }
 
-/// The shortlist's rows on screen, top to bottom: their names ("Seed 18433, ...").
-fn rows(harness: &Harness<'_, BfApp>) -> Vec<String> {
-    let mut rows: Vec<(String, Rect)> = harness
+/// The fight cards on screen, top to bottom: their names ("Seed 18433").
+fn cards(harness: &Harness<'_, BfApp>) -> Vec<String> {
+    let mut cards: Vec<(String, Rect)> = harness
         .query_all_by_role(Role::Button)
         .filter_map(|n| {
             let label = n.accesskit_node().label()?;
-            (label.starts_with("Seed ") && label.contains(',')).then(|| (label, n.rect()))
+            let digits = label.strip_prefix("Seed ")?;
+            digits.chars().all(|c| c.is_ascii_digit()).then(|| (label, n.rect()))
         })
         .collect();
-    rows.sort_by(|a, b| a.1.min.y.total_cmp(&b.1.min.y));
-    rows.into_iter().map(|(label, _)| label).collect()
+    cards.sort_by(|a, b| (a.1.min.y, a.1.min.x).partial_cmp(&(b.1.min.y, b.1.min.x)).unwrap());
+    cards.into_iter().map(|(label, _)| label).collect()
 }
 
-/// The seed a row's name starts with ("Seed 18,433, ..." or "Seed 18433, ...").
-fn seed_of(row: &str) -> u64 {
-    row.trim_start_matches("Seed ")
-        .split(", ")
-        .next()
-        .and_then(|n| n.replace([',', ' '], "").parse().ok())
-        .unwrap_or_else(|| panic!("a seed in {row:?}"))
+/// The seed a card's name gives ("Seed 18433").
+fn seed_of(card: &str) -> u64 {
+    card.trim_start_matches("Seed ")
+        .parse()
+        .unwrap_or_else(|_| panic!("a seed in {card:?}"))
 }
 
 #[test]
-fn the_real_match_up_screen() {
+fn the_real_desk() {
     let _gpu = gpu();
-    let temp = Temp::new("matchup");
+    let temp = Temp::new("desk");
     let (mut harness, watched) = real_app(&temp, 2);
-    // the counts follow the registry: every fighter it offers is ready
-    let roster = content::roster();
-    let total = roster.fighters.len();
-    let ready = roster.fighters.iter().filter(|f| f.available).count();
-    assert!((2..=total).contains(&ready), "{ready} of {total} ready");
-    // the roster header: "N fighters" once every fighter is built, else "R of N ready"
-    let ready_line = if ready == total {
-        format!("{total} fighters")
-    } else {
-        format!("{ready} of {total} ready")
-    };
-    let themes = roster.themes.len();
-    let status_line = format!(
-        "{ready} fighters, {themes} {}",
-        if themes == 1 { "theme" } else { "themes" }
-    );
-    let wanted = [
-        "Snake charmer",
-        "Slide lance",
-        "C5 to A6",
-        "E2 to F4",
-        ready_line.as_str(),
-        "A live lance knocks a risen cobra flat.",
-        status_line.as_str(),
-    ];
-    wait_until(&mut harness, "the real Match-up screen", 10, |h| {
-        wanted.iter().all(|w| shows(h, w))
-    });
-    // The pair rules came with the title card: wait until the stage shows it.
+    wait_until(&mut harness, "the roster", 10, |h| h.state().state.vm.roster.is_some());
+    // The title card comes with the fighters' description: wait until the stage shows it.
     wait_until(&mut harness, "the title card on the stage", 10, |h| {
         h.state().has_picture()
     });
     harness.run_ok();
-    for w in wanted {
-        assert!(shows(&harness, w), "{w:?} is on screen");
-    }
-    // Every fighter offered can be picked (the two in the corners are named for their corner); the ones not built
-    // yet are there, and cannot be.
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+    // The status bar shows what the app does, not the sample note.
+    let status = harness.state().layout.status;
+    assert!(!shows_in(&harness, "Sample data", status));
+    harness.snapshot("real_desk_1440x900");
+
+    // The Fighters row's roster follows the registry: every fighter it offers can be picked (the two in the corners
+    // are named for their corner); the ones not built yet are there, and cannot be.
+    let roster = content::roster();
+    let total = roster.fighters.len();
+    let ready = roster.fighters.iter().filter(|f| f.available).count();
+    assert!((2..=total).contains(&ready), "{ready} of {total} ready");
+    assert!(!roster.themes.is_empty(), "the registry offers themes");
+    harness.state_mut().act(Action::OpenRow(Some(RecipeRow::Fighters)));
+    harness.state_mut().act(Action::ChangeCorner(Some(0)));
+    wait_until(&mut harness, "the left corner's roster", 10, |h| {
+        shows(h, "The left corner")
+    });
+    harness.run_ok();
+    let right = harness.state().layout.right;
     for f in roster.fighters.iter().filter(|f| f.available) {
         let names = [
             f.display.clone(),
@@ -419,7 +408,7 @@ fn the_real_match_up_screen() {
             .find_map(|name| {
                 harness
                     .query_all_by_label(name)
-                    .find(|n| n.accesskit_node().role() == Role::Button)
+                    .find(|n| n.accesskit_node().role() == Role::Button && right.intersects(n.rect()))
             })
             .unwrap_or_else(|| panic!("a chip named {}", f.display));
         assert!(!chip.accesskit_node().is_disabled(), "{} can be picked", f.display);
@@ -433,11 +422,18 @@ fn the_real_match_up_screen() {
             .unwrap_or_else(|| panic!("a chip named {}", f.display));
         assert!(chip.accesskit_node().is_disabled(), "{} is disabled", f.display);
     }
-    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
-    // The status bar shows the roster's counts, not the sample note.
-    let status = harness.state().layout.status;
-    assert!(!shows_in(&harness, "Sample data", status));
-    harness.snapshot("real_matchup_1440x900");
+    let chips = harness
+        .query_all_by_role(Role::Button)
+        .filter(|n| right.intersects(n.rect()))
+        .filter(|n| {
+            let label = n.accesskit_node().label().unwrap_or_default();
+            roster
+                .fighters
+                .iter()
+                .any(|f| label == f.display || label.starts_with(&format!("{}, ", f.display)))
+        })
+        .count();
+    assert_eq!(chips, total, "one chip per fighter of the registry");
     close(harness, &watched);
 }
 
@@ -455,42 +451,42 @@ fn a_whole_video_with_the_real_engine() {
     let (mut harness, watched) = real_app(&temp, workers);
     wait_until(&mut harness, "the roster", 10, |h| h.state().state.vm.roster.is_some());
 
-    press(&mut harness, "Balance this match-up", 30);
+    // Both corners are filled: the balance starts by itself (US3), then the search.
     wait_until(&mut harness, "a balance in range", 300, |h| {
         let b = &h.state().state.vm.balance;
-        b.running.is_none() && b.stats.as_ref().is_some_and(|s| s.in_range()) && shows(h, "In range")
+        b.running.is_none() && b.stats.as_ref().is_some_and(|s| s.in_range())
     });
     eprintln!("balanced after {:.1} s", began.elapsed().as_secs_f64());
 
-    press(&mut harness, "Search seeds", 30);
-    wait_until(&mut harness, "a row in the shortlist", 120, |h| !rows(h).is_empty());
+    wait_until(&mut harness, "a fight card", 120, |h| !cards(h).is_empty());
 
-    // A fight that fits the story can still fail a quality check: try the rows in order (bounded) until the Music
-    // screen's checks all pass.
+    // A fight that fits the story can still fail a quality check: try the cards in order (bounded) until the Music
+    // row's checks all pass.
     const TRIES: usize = 8;
     let mut chosen = None;
     for i in 0..TRIES {
-        if harness.state().state.vm.view != View::Step(Step::Seeds) {
-            press(&mut harness, "3 Seeds", 30);
-        }
-        wait_until(&mut harness, &format!("row {}", i + 1), 300, |h| rows(h).len() > i);
-        let row = rows(&harness).swap_remove(i);
-        let seed = seed_of(&row);
-        press(&mut harness, &row, 30);
+        harness.state_mut().act(Action::OpenRow(None));
+        wait_until(&mut harness, &format!("card {}", i + 1), 300, |h| cards(h).len() > i);
+        let card = cards(&harness).swap_remove(i);
+        let seed = seed_of(&card);
+        press(&mut harness, &card, 30);
         let caption = format!("Seed {seed}, the real picture and sound");
         wait_until(&mut harness, &format!("the take of seed {seed}"), 60, |h| {
             shows(h, &caption)
         });
-        press(&mut harness, &format!("Use seed {seed}"), 60);
+        // Enter uses the fight on the stage: the Music row opens.
+        harness.key_press(egui::Key::Enter);
+        wait_until(&mut harness, "the Music row", 60, |h| {
+            h.state().state.vm.desk.open == Some(RecipeRow::Music)
+        });
         wait_until(&mut harness, &format!("the loudness lines of seed {seed}"), 120, |h| {
-            shows(h, "Loudness")
-                && h.state()
-                    .state
-                    .vm
-                    .take
-                    .music
-                    .as_ref()
-                    .is_some_and(|m| !m.checks.is_empty())
+            h.state()
+                .state
+                .vm
+                .take
+                .music
+                .as_ref()
+                .is_some_and(|m| !m.checks.is_empty())
         });
         let checks = harness
             .state()
@@ -514,11 +510,11 @@ fn a_whole_video_with_the_real_engine() {
             break;
         }
     }
-    let seed = chosen.unwrap_or_else(|| panic!("none of the first {TRIES} rows passed every check"));
+    let seed = chosen.unwrap_or_else(|| panic!("none of the first {TRIES} cards passed every check"));
     eprintln!("seed {seed} chosen after {:.1} s", began.elapsed().as_secs_f64());
 
-    press(&mut harness, "Go to render", 30);
     press(&mut harness, "Add to queue", 60);
+    harness.state_mut().act(Action::OpenDrawer(Drawer::Queue));
     let name = format!("Flute vs Trombone, seed {seed}");
     wait_until(&mut harness, "the video done", 600, |h| {
         h.query_all_by_label(&name)

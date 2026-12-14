@@ -1,5 +1,6 @@
-//! Whole flows through the real app, driven by clicks: on the sample engine (`fake::spawn(.., Pace::Instant)`),
-//! storage under a temp folder and no sound device, or on a seam the test answers by hand.
+//! Whole flows through the real app on the desk, driven by clicks: on the sample engine
+//! (`fake::spawn(.., Pace::Instant)`), storage under a temp folder and no sound device, or on a seam the test answers
+//! by hand.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -7,9 +8,11 @@ use std::time::{Duration, Instant};
 
 use bf_app::app::{BfApp, Boot};
 use bf_app::fixtures::render;
+use bf_app::model::desk::{Drawer, RecipeRow};
 use bf_app::model::queue::{JobState, Queue};
+use bf_app::model::requests::{RequestState, state_of};
 use bf_app::model::shortlist::{SearchState, Shortlist};
-use bf_app::model::{Notice, Settings, Step, View};
+use bf_app::model::{Notice, Settings, View};
 use bf_app::preview::audio::NoAudio;
 use bf_app::seam::fake::{self, Pace};
 use bf_app::seam::{Command, EngineHandle, EngineSide, Event, channel, sample};
@@ -28,6 +31,26 @@ use crate::common::{REF, app_harness, gpu};
 const PATIENCE: Duration = Duration::from_secs(30);
 /// The cores the tests say the PC has.
 const CORES: usize = 8;
+/// The flows' request list (format 1, `model::requests`): one request for the sample engine's own pair, asked by two
+/// invented sample handles.
+const REQUESTS: &str = r#"{
+  "format": 1,
+  "updated": "2026-12-11T03:00:00Z",
+  "requests": [
+    {
+      "fight": "Flute vs Trombone",
+      "kind": "New",
+      "people": 2,
+      "asks": [
+        { "platform": "YT", "handle": "@sample_flowtest", "said": "flute against trombone please", "pick": "Flute" },
+        { "platform": "TT", "handle": "@sample_slidework", "said": "trombone vs flute" }
+      ],
+      "last_asked": "2026-12-09",
+      "example": "flute against trombone please",
+      "notes": ""
+    }
+  ]
+}"#;
 const INTERRUPTED: &str =
     "1 video was interrupted when the app closed. It is back in the queue. Resume the queue to render it.";
 
@@ -86,6 +109,11 @@ fn boot(engine: EngineHandle, temp: &Temp) -> Boot {
 
 /// The real app on the sample engine, answering at once, made where the window's context exists.
 fn sample_app<'a>(temp: &Temp) -> Harness<'a, BfApp> {
+    sample_app_with(temp, None)
+}
+
+/// [`sample_app`] with a request list saved by an earlier start.
+fn sample_app_with<'a>(temp: &Temp, requests: Option<(String, u64)>) -> Harness<'a, BfApp> {
     let settings = temp.settings();
     let paths = temp.paths();
     app_harness(REF, move |cc| {
@@ -95,7 +123,7 @@ fn sample_app<'a>(temp: &Temp) -> Harness<'a, BfApp> {
             cc,
             Boot {
                 history: bf_app::model::history::History::default(),
-                requests: None,
+                requests,
                 health: Default::default(),
                 engine,
                 writer: Some(Writer::start(paths)),
@@ -171,22 +199,39 @@ fn press(harness: &mut Harness<'_, BfApp>, label: &str) {
     harness.step();
 }
 
-/// The shortlist's rows on screen, top to bottom: their names.
-fn rows(harness: &Harness<'_, BfApp>) -> Vec<String> {
-    let mut rows: Vec<(String, Rect)> = harness
+/// The fight cards on screen, top to bottom: their names ("Seed 18433").
+fn cards(harness: &Harness<'_, BfApp>) -> Vec<String> {
+    let mut cards: Vec<(String, Rect)> = harness
         .query_all_by_role(Role::Button)
         .filter_map(|n| {
             let label = n.accesskit_node().label()?;
-            (label.starts_with("Seed ") && label.contains(',')).then(|| (label, n.rect()))
+            let digits = label.strip_prefix("Seed ")?;
+            digits.chars().all(|c| c.is_ascii_digit()).then(|| (label, n.rect()))
         })
         .collect();
-    rows.sort_by(|a, b| a.1.min.y.total_cmp(&b.1.min.y));
-    rows.into_iter().map(|(label, _)| label).collect()
+    cards.sort_by(|a, b| (a.1.min.y, a.1.min.x).partial_cmp(&(b.1.min.y, b.1.min.x)).unwrap());
+    cards.into_iter().map(|(label, _)| label).collect()
+}
+
+/// Waits for the enabled button whose name starts with `start` (a drawer button and its count), and clicks it.
+fn press_starting(harness: &mut Harness<'_, BfApp>, start: &str) {
+    let find = |h: &Harness<'_, BfApp>| {
+        h.query_all_by_role(Role::Button)
+            .filter(|n| !n.accesskit_node().is_disabled())
+            .filter_map(|n| n.accesskit_node().label())
+            .find(|l| l.starts_with(start))
+    };
+    wait_for(harness, &format!("a button {start:?}"), |h| find(h).is_some());
+    let label = find(harness).expect("the button");
+    press(harness, &label);
 }
 
 /// The rect of the queue row of the video on `seed`.
 fn job_row(harness: &Harness<'_, BfApp>, seed: u64) -> Option<Rect> {
     let name = format!("Flute vs Trombone, seed {seed}");
+    if harness.state().state.vm.desk.drawer != Some(Drawer::Queue) {
+        return None;
+    }
     harness
         .query_all_by_label(&name)
         .find(|n| n.accesskit_node().role() == Role::Button)
@@ -224,65 +269,105 @@ fn received(side: &EngineSide) -> Vec<Command> {
     side.commands.try_iter().collect()
 }
 
-/// Waits for the picture of the take of `seed`: until it is in, "Use seed" has no fight to go on with.
+/// Waits for the picture of the take of `seed`: until it is in, the fight cannot be used or queued.
 fn wait_for_take(harness: &mut Harness<'_, BfApp>, seed: u64) {
     wait_for(harness, &format!("the take of seed {seed}"), |h| {
         h.state().state.vm.take.story.as_ref().is_some_and(|s| s.seed == seed)
     });
 }
 
-/// Picks the shortlist row of `seed` on Seeds, uses it, goes on to Render and adds it to the queue.
+/// Picks the fight card of `seed` on the desk and adds it to the queue with the recipe's "Add to queue".
 fn queue_seed(harness: &mut Harness<'_, BfApp>, seed: u64) {
-    press(harness, "3 Seeds");
-    let start = format!("Seed {seed},");
-    wait_for(harness, &format!("the row of seed {seed}"), |h| {
-        rows(h).iter().any(|r| r.starts_with(&start))
+    let name = format!("Seed {seed}");
+    wait_for(harness, &format!("the list with seed {seed}"), |h| {
+        h.state().state.vm.shortlist.rows.iter().any(|r| r.seed == seed) && !cards(h).is_empty()
     });
-    let row = rows(harness)
-        .into_iter()
-        .find(|r| r.starts_with(&start))
-        .expect("the row");
-    press(harness, &row);
+    // Only the cards in view are drawn: the wheel over the cards brings the card down the list into view.
+    let in_view = |h: &Harness<'_, BfApp>| {
+        cards(h).contains(&name) && h.state().layout.right.contains(h.get_by_label(&name).rect().center())
+    };
+    // Up to the top of the list first, then down until the card shows whole enough to click.
+    for i in 0..60 {
+        if in_view(harness) {
+            break;
+        }
+        let dy = if i < 15 { 400.0 } else { -120.0 };
+        harness.hover_at(harness.state().layout.right.center());
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, dy),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+    }
+    wait_for(harness, &format!("the card of seed {seed} in view"), in_view);
+    harness.get_by_label(&name).click();
+    harness.step();
     wait_for_take(harness, seed);
-    press(harness, &format!("Use seed {seed}"));
-    press(harness, "Go to render");
     press(harness, "Add to queue");
 }
 
 #[test]
-fn a_whole_video_in_clicks() {
+fn a_whole_video_from_a_request_to_its_tick() {
     let _gpu = gpu();
     let temp = Temp::new("whole");
-    let mut harness = sample_app(&temp);
-    press(&mut harness, "Balance this match-up");
-    wait_for(&mut harness, "the balance numbers", |h| {
-        h.state().state.vm.balance.stats.is_some() && h.query_all_by_value("×2.00").next().is_some()
+    let mut harness = sample_app_with(&temp, Some((REQUESTS.to_string(), 1_797_184_800)));
+    wait_for(&mut harness, "the roster", |h| h.state().state.vm.roster.is_some());
+    // A request: the drawer, its row, "Make this video".
+    press(&mut harness, "Requests 1");
+    press(&mut harness, "Flute vs Trombone, 2 asked");
+    press(&mut harness, "Make this video");
+    let vm = &harness.state().state.vm;
+    assert_eq!(vm.draft.fighters, ["FLUTE".to_string(), "TROMBONE".to_string()]);
+    // Esc closes the drawer over the fight cards.
+    harness.key_press(egui::Key::Escape);
+    harness.step();
+    assert_eq!(harness.state().state.vm.desk.drawer, None);
+    // Both corners filled: the balance and the search start by themselves (US3), and the fights come as cards.
+    wait_for(&mut harness, "fourteen fights, the first as cards", |h| {
+        h.state().state.vm.shortlist.rows.len() == 14 && !cards(h).is_empty()
     });
-    assert!(shows(&harness, "Flute wins"), "the numbers are on screen");
     assert_eq!(harness.state().state.vm.draft.handicap, [2.0, 0.4]);
-    press(&mut harness, "Search seeds");
-    wait_for(&mut harness, "fourteen rows", |h| rows(h).len() == 14);
-    let first = rows(&harness).swap_remove(0);
-    assert!(first.starts_with("Seed 18433,"), "{first}");
-    press(&mut harness, &first);
-    wait_for_take(&mut harness, 18433);
-    press(&mut harness, "Use seed 18433");
-    assert_eq!(harness.state().state.vm.view, View::Step(Step::Music));
-    press(&mut harness, "Go to render");
-    assert_eq!(harness.state().state.vm.view, View::Step(Step::Render));
-    press(&mut harness, "Add to queue");
-    wait_for(&mut harness, "the video done", |h| row_reads(h, 18433, "Done in"));
-    let queue_buttons: Vec<String> = harness
-        .query_all_by_role(Role::Button)
-        .filter_map(|n| n.accesskit_node().label())
-        .filter(|l| l.starts_with("Queue"))
-        .collect();
-    assert_eq!(queue_buttons, ["Queue"], "nothing renders or waits, so no count");
+    let first = cards(&harness).swap_remove(0);
+    assert_eq!(first, "Seed 18433");
+    queue_seed(&mut harness, 18433);
+    wait_for(&mut harness, "the video done", |h| {
+        h.state()
+            .state
+            .vm
+            .queue
+            .jobs
+            .iter()
+            .any(|j| matches!(j.state, JobState::Done { .. }))
+    });
+    press_starting(&mut harness, "Queue ");
+    wait_for(&mut harness, "the row done", |h| row_reads(h, 18433, "Done in"));
+    // To post: the finished video, ticked Uploaded once it is up.
+    press(&mut harness, "To post 1");
+    wait_for(&mut harness, "the Uploaded tick", |h| uploaded_tick(h).is_some());
+    uploaded_tick(&harness).expect("the tick").click();
+    harness.step();
+    harness.step();
+    let vm = &harness.state().state.vm;
+    let row = vm
+        .history
+        .fights
+        .iter()
+        .find(|r| r.seed == Some(18433))
+        .expect("the row");
+    assert!(row.uploaded, "ticked");
+    assert!(matches!(
+        state_of(&vm.requests.rows[0], &vm.history),
+        RequestState::Done { .. }
+    ));
+    assert!(shows(&harness, "To post 0"), "it left To post");
     let slowest = harness.state().slowest_update_ms;
     assert!(slowest < 20.0, "the slowest update took {slowest} ms");
     harness.state_mut().shutdown();
     drop(harness);
-    // The finished video is in the matchup history on disk, through the app's own writer.
+    // The finished video is in the matchup history on disk, through the app's own writer, with its tick.
     let (history, notice) = load_history(&temp.paths().history());
     assert_eq!(notice, None);
     let row = history
@@ -292,7 +377,7 @@ fn a_whole_video_in_clicks() {
         .expect("the video's row");
     assert_eq!(row.fighters, ["FLUTE".to_string(), "TROMBONE".to_string()]);
     assert_eq!(row.made, fake::SAMPLE_FINISHED_AT);
-    assert!(!row.uploaded);
+    assert!(row.uploaded);
 }
 
 #[test]
@@ -302,6 +387,7 @@ fn the_bad_job_stops_and_the_next_one_runs() {
     let mut harness = sample_app(&temp);
     queue_seed(&mut harness, 902);
     queue_seed(&mut harness, 18433);
+    press_starting(&mut harness, "Queue ");
     wait_for(&mut harness, "both videos finished", |h| {
         row_reads(h, 902, "Stopped at the loudness check") && row_reads(h, 18433, "Done in")
     });
@@ -326,7 +412,6 @@ fn a_late_shortlist_is_not_shown() {
     side.emit(Event::Roster(sample::roster()));
     harness.run_ok();
     described_and_balanced(&mut harness, &side);
-    press(&mut harness, "3 Seeds");
     let searches = |side: &EngineSide| -> Vec<u64> {
         received(side)
             .into_iter()
@@ -339,8 +424,9 @@ fn a_late_shortlist_is_not_shown() {
     let asked = searches(&side);
     assert_eq!(asked.len(), 1, "one search was asked for");
     let late = asked[0];
-    press(&mut harness, "1 Match-up");
-    press(&mut harness, "Swap sides");
+    harness.get_by_label("Fighters").click();
+    harness.step();
+    press(&mut harness, "Swap");
     assert_ne!(
         harness.state().state.generation(),
         late,
@@ -358,12 +444,10 @@ fn a_late_shortlist_is_not_shown() {
         list: list(SearchState::Searching),
     });
     harness.run_ok();
-    press(&mut harness, "3 Seeds");
-    harness.run_ok();
     assert!(
-        rows(&harness).is_empty(),
-        "no row of the late list: {:?}",
-        rows(&harness)
+        cards(&harness).is_empty(),
+        "no card of the late list: {:?}",
+        cards(&harness)
     );
     assert!(harness.state().state.vm.shortlist.rows.is_empty());
     // The same list for the search now asked for is shown, so the check above can fail.
@@ -374,7 +458,9 @@ fn a_late_shortlist_is_not_shown() {
         r#gen: now[0],
         list: list(SearchState::Stopped),
     });
-    wait_for(&mut harness, "the current list", |h| rows(h).len() == 14);
+    wait_for(&mut harness, "the current list", |h| {
+        h.state().state.vm.shortlist.rows.len() == 14 && !cards(h).is_empty()
+    });
     harness.state_mut().shutdown();
 }
 
@@ -383,7 +469,12 @@ fn a_seed_with_no_ko_says_so() {
     let _gpu = gpu();
     let temp = Temp::new("no ko");
     let mut harness = sample_app(&temp);
-    press(&mut harness, "3 Seeds");
+    // "Watch any seed" is in the Fighters row's More.
+    harness.get_by_label("Fighters").click();
+    harness.step();
+    harness
+        .state_mut()
+        .act(bf_app::state::Action::More(RecipeRow::Fighters));
     wait_for(&mut harness, "the watch box", |h| {
         h.query_all_by_label("Seed to watch").next().is_some()
     });
@@ -411,12 +502,13 @@ fn a_seed_with_no_ko_says_so() {
     assert!(problem.contains("no K.O."), "{problem}");
     let stage = harness.state().layout.stage;
     assert!(shows_in(&harness, &problem, stage), "the stage reads {problem:?}");
-    let use_seed = harness
-        .query_all_by_label("Use seed 13")
-        .find(|n| n.accesskit_node().role() == Role::Button)
-        .expect("the Use seed button");
-    assert!(
-        use_seed.accesskit_node().is_disabled(),
+    // Enter uses the fight on the stage: one with no K.O. cannot be used, so the Music row does not open.
+    harness.state_mut().act(bf_app::state::Action::Escape);
+    harness.key_press(egui::Key::Enter);
+    harness.run_ok();
+    assert_ne!(
+        harness.state().state.vm.desk.open,
+        Some(RecipeRow::Music),
         "a fight with no K.O. cannot be used"
     );
     harness.state_mut().shutdown();
@@ -474,7 +566,7 @@ fn the_queue_survives_a_restart() {
     );
     assert!(shows(&harness, INTERRUPTED), "the notice is on screen");
     received(&side);
-    press(&mut harness, "5 Render");
+    press(&mut harness, "Queue 2");
     press(&mut harness, "Resume queue");
     assert!(
         received(&side).iter().any(|c| matches!(c, Command::RunJob { .. })),
@@ -484,22 +576,22 @@ fn the_queue_survives_a_restart() {
 }
 
 #[test]
-fn reopening_from_the_library() {
+fn reopening_from_episodes() {
     let _gpu = gpu();
     let temp = Temp::new("reopen");
     let mut harness = sample_app(&temp);
-    press(&mut harness, "Library");
-    let tile = |h: &Harness<'_, BfApp>| {
+    press(&mut harness, "Episodes");
+    let row = |h: &Harness<'_, BfApp>| {
         h.query_all_by_role(Role::Button)
             .filter_map(|n| n.accesskit_node().label())
-            .find(|l| l.starts_with("Flute vs Trombone, "))
+            .find(|l| l.starts_with("Flute vs Trombone, seed 18433"))
     };
-    wait_for(&mut harness, "the library's videos", |h| tile(h).is_some());
-    let name = tile(&harness).expect("the tile");
+    wait_for(&mut harness, "the videos on disk", |h| row(h).is_some());
+    let name = row(&harness).expect("the row");
     press(&mut harness, &name);
     press(&mut harness, "Reopen");
     wait_for(&mut harness, "the fight opened", |h| {
-        h.state().state.vm.view == View::Step(Step::Matchup) && h.state().state.vm.draft.seed == Some(18433)
+        h.state().state.vm.view == View::Desk && h.state().state.vm.draft.seed == Some(18433)
     });
     harness.run_ok();
     let opened = "Opened Flute vs Trombone, seed 18433";
@@ -540,10 +632,6 @@ fn the_sample_app_says_so_in_the_status_bar() {
     harness.run_ok();
     let status = harness.state().layout.status;
     assert!(shows_in(&harness, "Sample data, not a real fight", status));
-    assert!(
-        !shows_in(&harness, "30 fighters", status),
-        "the note stands where the counts would"
-    );
     // The sample engine answers at once, so the balance may already be running (US3): whatever the line says.
     let line = harness.state().state.vm.status.clone();
     assert!(!line.is_empty());
@@ -584,4 +672,11 @@ fn dropping_the_app_stops_its_engine() {
         "and it waited only until the engine had gone"
     );
     engine.join().unwrap();
+}
+
+/// To post's "Uploaded" tick (a control, not the words beside it).
+fn uploaded_tick<'t>(harness: &'t Harness<'_, BfApp>) -> Option<egui_kittest::Node<'t>> {
+    harness
+        .query_all_by_label(bf_app::screens::post::UPLOADED)
+        .find(|n| n.accesskit_node().role() != Role::Label)
 }

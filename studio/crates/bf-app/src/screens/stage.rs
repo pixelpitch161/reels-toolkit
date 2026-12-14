@@ -14,7 +14,6 @@ use egui::{
     Align, Color32, Label, Layout, Rect, RichText, Sense, TextureHandle, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 
-use crate::model::{Step, View};
 use crate::preview::scale::{preview_size, shade};
 use crate::state::ViewModel;
 use crate::theme::{GROUND, MUTED, small};
@@ -97,8 +96,7 @@ fn draw(ui: &mut Ui, vm: &ViewModel, picture: Option<&TextureHandle>, size_of: f
 
 /// The line under the preview: the problem, when there is one (why the pair cannot fight, else why the take cannot
 /// be made, in the status line's order); "Drawing seed {n}" while a take loads; for a take, "Seed {n}, the real
-/// picture and sound" on Seeds and Music and "{Left} vs {Right}, seed {n}" anywhere else; without one, "Title card,
-/// also saved as the cover image".
+/// picture and sound"; without one, "Title card, also saved as the cover image".
 pub fn caption(vm: &ViewModel) -> String {
     let take = &vm.take;
     if let Some(problem) = vm.fight_problem.as_ref().or(take.problem.as_ref()) {
@@ -112,10 +110,5 @@ pub fn caption(vm: &ViewModel) -> String {
     let Some(story) = &take.story else {
         return "Title card, also saved as the cover image".to_string();
     };
-    if matches!(vm.view, View::Step(Step::Seeds | Step::Music)) {
-        format!("Seed {}, the real picture and sound", story.seed)
-    } else {
-        let [left, right] = vm.names();
-        format!("{left} vs {right}, seed {}", story.seed)
-    }
+    format!("Seed {}, the real picture and sound", story.seed)
 }

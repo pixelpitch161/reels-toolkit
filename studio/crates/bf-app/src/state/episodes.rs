@@ -75,12 +75,16 @@ impl AppState {
                     && self.vm.roster.is_some()
                 {
                     let draft = self.request_draft(&row.fighters);
+                    // The new fight shows on the desk, nothing over it.
+                    self.go(crate::model::View::Desk, fx);
+                    self.vm.desk.drawer = None;
                     self.open_draft(draft, fx);
                 }
             }
             Action::PostEpisode(id) => {
                 if self.vm.history.fight(id).is_some() {
                     self.vm.post.selected = Some(id);
+                    self.go(crate::model::View::Desk, fx);
                     self.vm.desk.drawer = Some(Drawer::ToPost);
                 }
             }
@@ -154,9 +158,6 @@ impl AppState {
         if let Some(id) = row.id
             && self.vm.history.delete(id)
         {
-            if self.vm.matchups.selected == Some(id) {
-                self.vm.matchups.selected = None;
-            }
             fx.push(Effect::SaveHistory(self.vm.history.clone()));
         }
         if let Some(folder) = row.folder

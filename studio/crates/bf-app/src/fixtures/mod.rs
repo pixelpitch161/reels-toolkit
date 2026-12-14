@@ -4,7 +4,6 @@ pub mod desk;
 pub mod drawers;
 pub mod library;
 pub mod matchup;
-pub mod matchups;
 pub mod music;
 pub mod recipe;
 pub mod render;

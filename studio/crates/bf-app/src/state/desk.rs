@@ -1,19 +1,31 @@
 //! The desk's own actions (UR1): which recipe row is open (one at a time), the drawers (a drawer's key toggles it),
 //! the right panel (the fight cards or a row's More), Theatre, the stars and the tag filter. None of them starts
-//! fight work; opening To post looks for the videos on disk. `Escape` closes the drawer, else leaves Theatre, else
+//! fight work; opening To post looks for the videos on disk. A drawer opened from Episodes or Settings opens on the
+//! desk. `Escape` closes the drawer, else leaves Theatre, else
 //! closes More. Stars and the tag filter are forgotten when the fighters change (`begin_generation`).
 
 use super::{Action, AppState, Effect};
+use crate::model::View;
 use crate::model::desk::{Drawer, RightPanel};
 
 impl AppState {
     /// One of the desk's own actions; any other action is left alone.
     pub(super) fn desk_action(&mut self, action: Action, fx: &mut Vec<Effect>) {
+        // A drawer belongs to the desk: opened from Episodes or Settings, the desk shows first, with the drawer open
+        // (not toggled shut, if it was left open there).
+        let elsewhere = self.vm.view != View::Desk;
+        if elsewhere && matches!(action, Action::OpenDrawer(_)) {
+            self.go(View::Desk, fx);
+        }
         let desk = &mut self.vm.desk;
         match action {
             Action::OpenRow(row) => desk.open = row,
             Action::OpenDrawer(drawer) => {
-                desk.drawer = toggled(desk.drawer, drawer);
+                desk.drawer = if elsewhere {
+                    Some(drawer)
+                } else {
+                    toggled(desk.drawer, drawer)
+                };
                 // To post lists the videos on disk: they are looked for each time it opens, as the Library did.
                 if desk.drawer == Some(Drawer::ToPost) {
                     self.scan_library(fx);

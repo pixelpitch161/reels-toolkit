@@ -39,23 +39,13 @@ pub const NA: u64 = 2_928_640;
 /// Sound samples per video frame.
 pub const SAMPLES_PER_FRAME: u64 = 1_600;
 
-/// The five steps of making a video, left to right.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Step {
-    Matchup,
-    Balance,
-    Seeds,
-    Music,
-    Render,
-}
-
-/// What the workspace shows: one of the steps, the Library, the Matchups list or Settings.
+/// What the window shows under the toolbar: the desk, Episodes or Settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum View {
-    Step(Step),
-    Library,
-    /// Every fight made, with its Uploaded tick (`screens::matchups`).
-    Matchups,
+    /// The desk (UR1): the recipe, the stage, the fight cards and the timeline, with its drawers.
+    Desk,
+    /// Every video made, with its Uploaded tick (`screens::episodes`).
+    Episodes,
     Settings,
 }
 

@@ -871,7 +871,7 @@ fn file_label(path: &Path) -> String {
 /// A fight file's text (without a leading byte-order mark), or why it cannot be read, in words.
 fn fight_text(path: &Path) -> Result<String, &'static str> {
     let unreadable = |e: io::Error| match e.kind() {
-        io::ErrorKind::NotFound => "the file is not there any more. Refresh the Library to see what is there now",
+        io::ErrorKind::NotFound => "the file is not there any more. Open Episodes again to see what is there now",
         io::ErrorKind::PermissionDenied => "your Windows account is not allowed to read it",
         _ => "it could not be read. Check that its drive is connected",
     };
@@ -1575,7 +1575,7 @@ mod tests {
         });
         assert_eq!(
             problem_text(&engine),
-            "gone.toml cannot be opened: The file is not there any more. Refresh the Library to see what is there \
+            "gone.toml cannot be opened: The file is not there any more. Open Episodes again to see what is there \
              now."
         );
         engine.send(Command::OpenFight { path: videos.clone() });

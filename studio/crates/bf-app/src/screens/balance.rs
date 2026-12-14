@@ -23,7 +23,6 @@ use egui::{
 };
 
 use crate::model::balance::BalanceStats;
-use crate::model::{Step, View};
 use crate::state::{Action, ViewModel};
 use crate::theme::{
     BAR_DIM, CONTROL_H, FAINT, LINE, LINE_SOFT, MUTED, RADIUS, TEXT, TEXT_STRONG, VALUE_W, body, large_fill, rgb,
@@ -48,8 +47,6 @@ pub const NOT_MEASURED: &str = "Not measured yet. Auto-balance finds the handica
 /// Under the two rows.
 pub const NOTE: &str =
     "Damage is the only thing you can change here. Reach, timing and abilities stay exactly as each fighter was built.";
-/// Beside "Search seeds".
-pub const FOOTER: &str = "Changing the handicap gives a new set of fights, so the search starts over.";
 /// What hovering the reset says while a balance runs.
 pub const WAIT: &str = "Wait for the balance run to finish, or stop it.";
 /// The reset button's label.
@@ -121,18 +118,13 @@ const KO_BLOCK_REST: f32 = LINE_H + SPLIT_GAP + 1.0 + AXIS_GAP + SMALL_H;
 /// Everything in the column but the histogram.
 const FIXED_H: f32 = 2.0 * PAD_Y + SPLIT_BLOCK + HANDICAP_BLOCK + BOX_H + KO_BLOCK_REST + CONTROL_H + 4.0 * BLOCK_GAP;
 
-/// Draws it into `ui` from `vm`, pushing what the owner does to `out`.
-pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
-    column(ui, vm, true, out);
-}
-
 /// The full controls without the way on to the search: the desk's Balance More panel (Task 10).
 pub(crate) fn controls(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
-    column(ui, vm, false, out);
+    column(ui, vm, out);
 }
 
-/// The column: the win split, the handicap, the numbers, the K.O. times and, with `footer`, "Search seeds".
-fn column(ui: &mut Ui, vm: &ViewModel, footer_row: bool, out: &mut Vec<Action>) {
+/// The column: the win split, the handicap, the numbers and the K.O. times.
+fn column(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let area = ui.max_rect();
     let w = COLUMN_W.min(area.width()).max(0.0).floor();
     let left = (area.center().x - w / 2.0).round();
@@ -153,10 +145,6 @@ fn column(ui: &mut Ui, vm: &ViewModel, footer_row: bool, out: &mut Vec<Action>) 
     numbers(&mut block(col, "numbers", w, BOX_H), stats, w);
     col.add_space(BLOCK_GAP);
     ko_times(&mut block(col, "ko times", w, KO_BLOCK_REST + hist_h), stats, w, hist_h);
-    if footer_row {
-        col.add_space(BLOCK_GAP);
-        footer(&mut block(col, "footer", w, CONTROL_H), w, out);
-    }
 }
 
 /// The next `h` of the column, `w` wide, as a top-down `Ui` whose ids come from `salt` alone, so what one block
@@ -704,19 +692,3 @@ fn ko_times(ui: &mut Ui, stats: Option<&BalanceStats>, w: f32, hist_h: f32) {
 // ---------------------------------------------------------------------------------------------------------------
 // 5. The way on
 // ---------------------------------------------------------------------------------------------------------------
-
-fn footer(ui: &mut Ui, w: f32, out: &mut Vec<Action>) {
-    let row = take(ui, w, CONTROL_H);
-    let search_w = button_w(ui, "Search seeds");
-    let note = span(row.min.x, row.max.x - search_w - GAP, row.min.y, row.max.y);
-    let mut cell = child(ui, note, Layout::right_to_left(Align::Center));
-    text(&mut cell, FOOTER, small(), MUTED);
-    let mut button = child(
-        ui,
-        span(row.max.x - search_w, row.max.x, row.min.y, row.max.y),
-        Layout::left_to_right(Align::Center),
-    );
-    if buttons::primary(&mut button, "Search seeds").clicked() {
-        out.push(Action::Go(View::Step(Step::Seeds)));
-    }
-}

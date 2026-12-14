@@ -1,8 +1,8 @@
 //! The search, its filters, the chosen seed and its take.
 
 use super::{AppState, Effect, TakeView};
+use crate::model::desk::RecipeRow;
 use crate::model::shortlist::{FilterSpec, SearchState};
-use crate::model::{Step, View};
 use crate::seam::Command;
 use crate::widgets::ribbon::RibbonScale;
 
@@ -95,11 +95,10 @@ impl AppState {
         }));
     }
 
-    /// Goes on to Music with the chosen seed, only when its fight has a winner.
+    /// Goes on to Music with the chosen seed (the recipe's Music row opens), only when its fight has a winner.
     pub(super) fn use_seed(&mut self) {
         if self.vm.take.story.as_ref().is_some_and(|s| s.winner.is_some()) {
-            self.vm.view = View::Step(Step::Music);
-            self.vm.step = Step::Music;
+            self.vm.desk.open = Some(RecipeRow::Music);
         }
     }
 }

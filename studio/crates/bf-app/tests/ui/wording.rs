@@ -2,7 +2,9 @@
 //! no vague button.
 
 use bf_app::app::BfApp;
-use bf_app::fixtures::{balance, base, library, matchup, music, render, seeds, settings};
+use bf_app::fixtures::{balance, base, desk, drawers, library, matchup, music, recipe, render, seeds, settings};
+use bf_app::model::View;
+use bf_app::model::desk::{Drawer, RecipeRow, RightPanel};
 use bf_app::model::shortlist::SearchState;
 use bf_app::state::ViewModel;
 use egui::accesskit::Role;
@@ -102,7 +104,34 @@ fn screens() -> Vec<(&'static str, ViewModel)> {
         ("library empty", library::empty()),
         ("library missing", library::missing()),
         ("settings", settings::vm()),
+        ("desk", desk::vm()),
+        ("desk with a take", desk::with_take()),
+        ("requests", drawers::requests()),
+        ("requests open", drawers::requests_open("Flute vs Tuba")),
+        ("to post", drawers::to_post().0),
+        ("queue", with_drawer(recipe::queue(), Drawer::Queue)),
+        ("episodes", in_view(drawers::episodes().0, View::Episodes)),
+        ("balance more", with_more(balance::vm(), RecipeRow::Balance)),
+        ("fighters more", with_more(matchup::vm(), RecipeRow::Fighters)),
+        ("music more", with_more(music::vm(), RecipeRow::Music)),
     ]
+}
+
+fn with_drawer(mut vm: ViewModel, drawer: Drawer) -> ViewModel {
+    vm.desk.drawer = Some(drawer);
+    vm
+}
+
+fn in_view(mut vm: ViewModel, view: View) -> ViewModel {
+    vm.view = view;
+    vm
+}
+
+/// The desk with `row`'s More panel open.
+fn with_more(mut vm: ViewModel, row: RecipeRow) -> ViewModel {
+    vm.desk.open = Some(row);
+    vm.desk.right = RightPanel::More(row);
+    vm
 }
 
 /// The shell showing `vm` as it is, settled.

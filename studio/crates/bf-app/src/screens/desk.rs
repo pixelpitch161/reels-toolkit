@@ -1,5 +1,7 @@
 //! The desk frame (UR1, Task 8): the regions, the toolbar, the status bar, the keys, and the drawer frame with
-//! its scrim.
+//! its scrim. The app draws every view in it (Task 16): the toolbar, the notice strip (34 tall under the toolbar,
+//! only while there is a notice) and the status bar are shared; the desk fills the middle with its regions, Episodes
+//! and Settings with their screen in one workspace.
 //!
 //! The regions at 1440 x 900: the toolbar 40 tall at the top and the status bar 24 at the foot; the recipe 330 wide
 //! on the left between them; the timeline 180 tall under the stage and the right panel (300 while the Music row is
@@ -24,18 +26,20 @@ use crate::model::View;
 use crate::model::desk::{Drawer, RecipeRow, RightPanel};
 use crate::model::requests::{Pair, RequestState, state_of};
 use crate::model::shortlist::SearchState;
-use crate::screens::{cards, more, post, queue_drawer, recipe, requests, shell, stage, timeline};
+use crate::screens::{cards, episodes, more, post, queue_drawer, recipe, requests, settings, shell, stage, timeline};
 use crate::state::{Action, ViewModel};
 use crate::theme::{
     CONTROL_H, DESK_TIMELINE_H, DESK_TIMELINE_MUSIC_H, DRAWER_W, FAINT, GROUND, HOVER, LINE, LINE_SOFT, MUTED,
-    ON_LIGHT, PANEL, RADIUS, RECIPE_W, STAGE, STAGE_COL_W, STATUS_H, TEXT, TOOLBAR_H, TRANSPORT_H, body, section,
-    small, value,
+    ON_LIGHT, PANEL, RADIUS, RAISED, RECIPE_W, STAGE, STAGE_COL_W, STATUS_H, TEXT, TOOLBAR_H, TRANSPORT_H, body,
+    section, small, value,
 };
 use crate::widgets::buttons::{self, focus_ring};
 use crate::wording;
 
-/// The side padding of the toolbar and the status bar.
+/// The side padding of the toolbar, the notice strip and the status bar.
 const PAD_X: i8 = 10;
+/// The notice strip's height.
+pub const NOTICE_H: f32 = 34.0;
 /// The room above and below the stage's picture and its line: the video is 600 tall at the reference window.
 const STAGE_PAD_Y: f32 = 16.0;
 /// The scrim over the desk while a drawer is open: `GROUND` at 60 %.
@@ -46,11 +50,15 @@ const KEY_GAP: f32 = 6.0;
 const CAP_H: f32 = 16.0;
 const CAP_PAD_X: f32 = 4.0;
 
-/// Where the desk's regions were drawn, in points. A region not drawn (the recipe and the right panel in Theatre) is
-/// `Rect::NOTHING`; `drawer` is `None` while no drawer is open.
+/// Where the regions were drawn, in points. A region not drawn (the recipe and the right panel in Theatre, the
+/// desk's regions while Episodes or Settings is shown, the workspace on the desk) is `Rect::NOTHING`; `notice` is
+/// `None` while there is no notice, `drawer` while no drawer is open.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DeskLayout {
     pub toolbar: Rect,
+    pub notice: Option<Rect>,
+    /// Episodes or Settings.
+    pub workspace: Rect,
     pub recipe: Rect,
     pub stage: Rect,
     pub right: Rect,
@@ -75,9 +83,31 @@ pub fn timeline_height(vm: &ViewModel) -> f32 {
     }
 }
 
-/// Draws the desk into `ui` (the whole window) from `vm`, with `picture` on the stage when the player has one,
-/// pushing what the owner does into `out`. Returns where each region went.
-pub fn show(ui: &mut Ui, vm: &ViewModel, picture: Option<&TextureHandle>, out: &mut Vec<Action>) -> DeskLayout {
+impl DeskLayout {
+    /// Before the first frame: nowhere.
+    pub const NONE: DeskLayout = DeskLayout {
+        toolbar: Rect::NOTHING,
+        notice: None,
+        workspace: Rect::NOTHING,
+        recipe: Rect::NOTHING,
+        stage: Rect::NOTHING,
+        right: Rect::NOTHING,
+        timeline: Rect::NOTHING,
+        status: Rect::NOTHING,
+        drawer: None,
+    };
+}
+
+/// Draws `vm.view` into `ui` (the whole window), with `picture` on the stage when the player has one and `note` on
+/// the status bar's right (`BfApp::status_note`), pushing what the owner does into `out`. Returns where each region
+/// went.
+pub fn show(
+    ui: &mut Ui,
+    vm: &ViewModel,
+    note: Option<&str>,
+    picture: Option<&TextureHandle>,
+    out: &mut Vec<Action>,
+) -> DeskLayout {
     let theatre = vm.desk.theatre;
     let top = |id: &'static str, size: f32| {
         Panel::top(id)
@@ -100,9 +130,39 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, picture: Option<&TextureHandle>, out: &
         .rect;
     let status = bottom("desk status", STATUS_H)
         .frame(fill(GROUND, PAD_X))
-        .show(ui, |ui| status_bar(ui, vm))
+        .show(ui, |ui| status_bar(ui, vm, note))
         .response
         .rect;
+    let notice = (!vm.notices.is_empty()).then(|| {
+        top("desk notice", NOTICE_H)
+            .frame(fill(RAISED, PAD_X))
+            .show(ui, |ui| shell::notice(ui, vm, out))
+            .response
+            .rect
+    });
+    let below_top = notice.unwrap_or(toolbar);
+    if vm.view != View::Desk {
+        let workspace = CentralPanel::default()
+            .frame(fill(PANEL, 0))
+            .show(ui, |ui| match vm.view {
+                View::Episodes => episodes::show(ui, vm, out),
+                _ => settings::show(ui, vm, out),
+            })
+            .response
+            .rect;
+        let painter = ui.painter();
+        let line = Stroke::new(1.0, LINE_SOFT);
+        for above in [Some(toolbar), notice].into_iter().flatten() {
+            painter.hline(above.x_range(), above.bottom() - 0.5, line);
+        }
+        return DeskLayout {
+            toolbar,
+            notice,
+            workspace,
+            status,
+            ..DeskLayout::NONE
+        };
+    }
     let recipe = if theatre {
         Rect::NOTHING
     } else {
@@ -114,7 +174,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, picture: Option<&TextureHandle>, out: &
     };
     let timeline = bottom("desk timeline", timeline_height(vm))
         .frame(fill(PANEL, 0))
-        .show(ui, |ui| timeline::show(ui, vm, true, out))
+        .show(ui, |ui| timeline::show(ui, vm, out))
         .response
         .rect;
     let (stage, right) = if theatre {
@@ -140,7 +200,9 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, picture: Option<&TextureHandle>, out: &
 
     let painter = ui.painter();
     let line = Stroke::new(1.0, LINE_SOFT);
-    painter.hline(toolbar.x_range(), toolbar.bottom() - 0.5, line);
+    for above in [Some(toolbar), notice].into_iter().flatten() {
+        painter.hline(above.x_range(), above.bottom() - 0.5, line);
+    }
     painter.hline(timeline.x_range(), timeline.top() + 0.5, line);
     if !theatre {
         painter.vline(recipe.right() - 0.5, recipe.y_range(), line);
@@ -151,8 +213,8 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, picture: Option<&TextureHandle>, out: &
         let right_edge = if theatre { stage.max.x } else { right.max.x };
         let left_edge = if theatre { stage.min.x } else { recipe.max.x };
         let x0 = (right_edge - DRAWER_W).max(left_edge);
-        let rect = Rect::from_min_max(pos2(x0, toolbar.max.y), pos2(right_edge, status.min.y));
-        let scrim = Rect::from_min_max(pos2(left_edge, toolbar.max.y), pos2(x0, status.min.y));
+        let rect = Rect::from_min_max(pos2(x0, below_top.max.y), pos2(right_edge, status.min.y));
+        let scrim = Rect::from_min_max(pos2(left_edge, below_top.max.y), pos2(x0, status.min.y));
         drawer_frame(ui.ctx(), vm, which, rect, scrim, out);
         rect
     });
@@ -163,6 +225,8 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, picture: Option<&TextureHandle>, out: &
 
     DeskLayout {
         toolbar,
+        notice,
+        workspace: Rect::NOTHING,
         recipe,
         stage,
         right,
@@ -278,26 +342,24 @@ pub fn health_line(vm: &ViewModel) -> Option<String> {
     (health.total > 0).then(|| format!("Request health: {} of {} checked", health.done, health.total))
 }
 
-/// The toolbar: the app's name and the tabs "Desk", "Episodes", "Settings" on the left; on the right the drawer
-/// buttons "Requests {n}" (R), "To post {n}" (P), "Queue {n}" (Q), each inverted while its drawer is open, and what
-/// runs in the background in one muted line before them. Until Task 16 switches the app, the tabs push today's `Go`
-/// actions: Desk the step last shown, Episodes Matchups, Settings Settings.
+/// The toolbar: the app's name and the tabs "Desk", "Episodes", "Settings" on the left, the open one inverted; on
+/// the right the drawer buttons "Requests {n}" (R), "To post {n}" (P), "Queue {n}" (Q), each inverted while its
+/// drawer is open, "Update" before them (`shell::update`; a click goes to Settings, where the Updates row is), and
+/// what runs in the background in one muted line before that.
 fn toolbar_row(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     shell::window_duties(ui, vm);
     ui.horizontal_centered(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         plain(ui, RichText::new("BALLFIGHT Studio").font(section()).color(TEXT));
         ui.add_space(16.0 - 2.0);
-        let episodes = matches!(vm.view, View::Matchups | View::Library);
-        let settings = vm.view == View::Settings;
-        if buttons::toggle(ui, "Desk", !episodes && !settings).clicked() {
-            out.push(Action::Go(View::Step(vm.step)));
-        }
-        if buttons::toggle(ui, "Episodes", episodes).clicked() {
-            out.push(Action::Go(View::Matchups));
-        }
-        if buttons::toggle(ui, "Settings", settings).clicked() {
-            out.push(Action::Go(View::Settings));
+        for (view, word) in [
+            (View::Desk, "Desk"),
+            (View::Episodes, "Episodes"),
+            (View::Settings, "Settings"),
+        ] {
+            if buttons::toggle(ui, word, vm.view == view).clicked() {
+                out.push(Action::Go(view));
+            }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let open = vm.desk.drawer;
@@ -312,6 +374,10 @@ fn toolbar_row(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
                     out.push(Action::OpenDrawer(drawer));
                 }
             }
+            ui.add_space(6.0);
+            if shell::update(ui, &vm.update).clicked() {
+                out.push(Action::Go(View::Settings));
+            }
             let line = background_line(vm);
             if !line.is_empty() {
                 ui.add_space(12.0);
@@ -325,10 +391,15 @@ fn toolbar_row(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
 }
 
 /// The status bar: the status words on the left in small `MUTED` (cut short when they do not fit); on the right
-/// what the background checks are doing.
-fn status_bar(ui: &mut Ui, vm: &ViewModel) {
+/// `note` when there is one (`--fixtures`: "Sample data, not a real fight"), then what the background checks are
+/// doing.
+fn status_bar(ui: &mut Ui, vm: &ViewModel, note: Option<&str>) {
     ui.horizontal_centered(|ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if let Some(note) = note {
+                plain(ui, RichText::new(note).font(small()).color(MUTED));
+                ui.add_space(12.0);
+            }
             if let Some(line) = health_line(vm) {
                 plain(ui, RichText::new(line).font(small()).color(MUTED));
             }
@@ -394,7 +465,7 @@ pub(crate) fn keyed(ui: &mut Ui, word: &str, count: Option<usize>, key: &str, on
     response
 }
 
-/// The desk's letters and what each pushes; F (Theatre) and Enter depend on what is open.
+/// The desk's letters and what each pushes, the drawers' first; F (Theatre) and Enter depend on what is open.
 const LETTERS: [(Key, Action); 6] = [
     (Key::R, Action::OpenDrawer(Drawer::Requests)),
     (Key::P, Action::OpenDrawer(Drawer::ToPost)),
@@ -410,10 +481,26 @@ const LETTERS: [(Key, Action); 6] = [
 /// to the queue, Esc closes the drawer (then leaves Theatre, then closes More).
 ///
 /// They are taken from the widgets (`consume_key`), so nothing else acts on them too. The letters and Enter are left
-/// alone while a text field has the keyboard (`text_edit_focused`, as the shell's keys), so typing "s" into a search
-/// types it; Enter is also left to any other focused control (a button Tab moved to clicks on Enter). Esc and
-/// Ctrl+Enter act from a text field as well. A letter with Ctrl held is not the letter's key.
+/// alone while a text field has the keyboard (`text_edit_focused`), so typing "s" into a search types it; Enter is
+/// also left to any other focused control (a button Tab moved to clicks on Enter). Esc and Ctrl+Enter act from a
+/// text field as well. A letter with Ctrl held is not the letter's key.
+///
+/// Outside the desk (Episodes, Settings) only R, P and Q act: they open their drawer on the desk. The rest are the
+/// desk's alone (Episodes handles its own Enter).
 pub fn keys(ctx: &Context, vm: &ViewModel, out: &mut Vec<Action>) {
+    if vm.view != View::Desk {
+        if ctx.text_edit_focused() {
+            return;
+        }
+        ctx.input_mut(|i| {
+            for (key, action) in &LETTERS[..3] {
+                if i.consume_key(Modifiers::NONE, *key) {
+                    out.push(action.clone());
+                }
+            }
+        });
+        return;
+    }
     ctx.input_mut(|i| {
         if i.consume_key(Modifiers::COMMAND, Key::Enter) {
             out.push(Action::AddToQueue);
@@ -456,6 +543,7 @@ mod tests {
 
     use super::keys;
     use crate::fixtures;
+    use crate::model::View;
     use crate::model::desk::Drawer;
     use crate::state::{Action, ViewModel};
 
@@ -542,6 +630,28 @@ mod tests {
             pressed(&vm, Modifiers::COMMAND, Key::R, false).is_empty(),
             "Ctrl with a letter is not the letter's key"
         );
+    }
+
+    #[test]
+    fn outside_the_desk_only_the_drawer_keys_act() {
+        for view in [View::Episodes, View::Settings] {
+            let mut vm = fixtures::desk::vm();
+            vm.view = view;
+            assert_eq!(press(&vm, Key::R), [Action::OpenDrawer(Drawer::Requests)], "{view:?}");
+            assert_eq!(press(&vm, Key::P), [Action::OpenDrawer(Drawer::ToPost)], "{view:?}");
+            assert_eq!(press(&vm, Key::Q), [Action::OpenDrawer(Drawer::Queue)], "{view:?}");
+            for key in [Key::N, Key::H, Key::F, Key::S, Key::Enter, Key::Escape] {
+                assert!(press(&vm, key).is_empty(), "{view:?}: {key:?} is the desk's");
+            }
+            assert!(
+                pressed(&vm, Modifiers::COMMAND, Key::Enter, false).is_empty(),
+                "{view:?}: Ctrl+Enter is the desk's"
+            );
+            assert!(
+                pressed(&vm, Modifiers::NONE, Key::R, true).is_empty(),
+                "{view:?}: R typed into a field"
+            );
+        }
     }
 
     #[test]

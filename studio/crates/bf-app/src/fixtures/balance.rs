@@ -1,7 +1,8 @@
 //! The Balance screen's view models: the mock-up's numbers, and a balance run half way.
 
 use crate::fixtures::base;
-use crate::model::{Step, View};
+use crate::model::View;
+use crate::model::desk::RecipeRow;
 use crate::seam::sample;
 use crate::state::{AppState, ViewModel};
 
@@ -23,11 +24,11 @@ pub fn running() -> ViewModel {
     vm
 }
 
-/// The base with Balance shown.
+/// The base on the desk with the Balance row open.
 fn on_balance() -> ViewModel {
     let mut vm = base::vm();
-    vm.view = View::Step(Step::Balance);
-    vm.step = Step::Balance;
+    vm.view = View::Desk;
+    vm.desk.open = Some(RecipeRow::Balance);
     vm
 }
 
@@ -38,8 +39,8 @@ mod tests {
     #[test]
     fn the_balance_fixture_is_the_mock_up() {
         let vm = vm();
-        assert_eq!(vm.view, View::Step(Step::Balance));
-        assert_eq!(vm.step, Step::Balance);
+        assert_eq!(vm.view, View::Desk);
+        assert_eq!(vm.desk.open, Some(RecipeRow::Balance));
         assert_eq!(vm.draft.handicap, [2.0, 0.4]);
         assert_eq!(vm.balance.stats, Some(sample::stats()));
         assert_eq!(vm.balance.running, None);
@@ -50,7 +51,7 @@ mod tests {
     #[test]
     fn the_running_fixture_has_no_numbers() {
         let vm = running();
-        assert_eq!(vm.view, View::Step(Step::Balance));
+        assert_eq!(vm.desk.open, Some(RecipeRow::Balance));
         assert_eq!(vm.balance.running, Some((9, 29)));
         assert_eq!(vm.balance.stats, None);
         assert_eq!(vm.status, "Flute vs Trombone, not balanced yet");
