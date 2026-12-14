@@ -118,6 +118,7 @@ fn job(title: &str) -> JobSpec {
         fight_toml: String::new(),
         out_root: PathBuf::from("Videos").join("BALLFIGHT"),
         facts: None,
+        show: None,
     }
 }
 

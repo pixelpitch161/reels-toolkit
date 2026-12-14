@@ -2693,6 +2693,7 @@ fn foreground_work_stops_the_health_check() {
             out_root: PathBuf::from("Videos"),
             fighters: None,
             facts: None,
+            show: None,
         },
     });
     assert!(s.vm.queue.rendering().is_some());

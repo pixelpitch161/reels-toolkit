@@ -403,6 +403,7 @@ pub fn draft_of(ff: &FightFile, toml: &str) -> Draft {
         venue: ff.picture.venue.clone(),
         venue_mood: ff.picture.venue_mood.clone(),
         base: Some(toml.to_string()),
+        show: None,
         fighters,
     }
 }
@@ -1040,6 +1041,7 @@ mod tests {
             fighters,
             seed: None,
             base: None,
+            show: None,
             ..starting_draft()
         }
     }

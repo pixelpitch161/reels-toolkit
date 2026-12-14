@@ -477,9 +477,10 @@ impl AppState {
                 id: job.id,
                 fight_toml: self.job_fight_toml(&job.spec),
                 out_root: job.spec.out_root.clone(),
-                // Settings' "Video encoding" and "Frame rate" as they stand now that the job starts.
+                // Settings' "Video encoding" as it stands now that the job starts; the video's own frame rate, else
+                // Settings' as it stands now.
                 speed: self.vm.settings.encode,
-                fps: self.vm.settings.frame_rate,
+                fps: job.spec.show.map_or(self.vm.settings.frame_rate, |c| c.frame_rate),
             }));
         }
     }
@@ -497,7 +498,9 @@ impl AppState {
     /// The damage numbers' size: Settings' "Damage numbers" as it stands now (`picture.number_size`).
     ///
     /// [`History::is_rematch`]: crate::model::history::History::is_rematch
-    fn job_fight_toml(&self, spec: &crate::model::queue::JobSpec) -> String {
+    ///
+    /// Each of these is the video's own show choice when it was queued with one (`JobSpec::show`), else Settings'.
+    pub(crate) fn job_fight_toml(&self, spec: &crate::model::queue::JobSpec) -> String {
         let own = || spec.fight_toml.clone();
         let Some(fighters) = &spec.fighters else {
             return own();
@@ -510,10 +513,13 @@ impl AppState {
             theme: ff.music.theme.clone(),
             handicap: ff.handicap.clone(),
         };
-        let plan = self.intro_plan(fighters, Some((spec.seed, &details)));
-        let rematch = self.vm.settings.rematch_text && self.vm.history.is_rematch(fighters, spec.seed, Some(&details));
-        // Settings' "Damage numbers"; 100% leaves the file as it is.
-        let size = crate::model::number_scale(self.vm.settings.number_size);
+        let show = spec
+            .show
+            .unwrap_or_else(|| crate::model::draft::ShowChoices::of(&self.vm.settings));
+        let plan = self.intro_plan(show.intro, fighters, Some((spec.seed, &details)));
+        let rematch = show.rematch_text && self.vm.history.is_rematch(fighters, spec.seed, Some(&details));
+        // The "Damage numbers"; 100% leaves the file as it is.
+        let size = crate::model::number_scale(show.number_size);
         let sized = (ff.picture.number_size - size).abs() > 1e-9;
         ff.picture.number_size = size;
         if crate::engine::convert::dress_card(&mut ff, Some(&plan), rematch) | sized {

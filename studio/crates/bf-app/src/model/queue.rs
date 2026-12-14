@@ -46,6 +46,10 @@ pub struct JobSpec {
     /// in a job queued before the desk.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub facts: Option<crate::model::history::VideoFacts>,
+    /// The video's own show choices, as its draft had them when it was queued; `None` takes Settings' as they
+    /// stand when it starts (and in a job queued before the desk).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show: Option<crate::model::draft::ShowChoices>,
 }
 
 /// One line of a job's check list.
@@ -471,6 +475,7 @@ mod tests {
             fight_toml: "seed = 18433\n".to_string(),
             out_root: std::path::PathBuf::from("Videos/BALLFIGHT"),
             facts: None,
+            show: None,
         };
         let job = |id, state| Job {
             id,
@@ -529,6 +534,7 @@ mod tests {
             fight_toml: "seed = 18433\n".to_string(),
             out_root: std::path::PathBuf::from("Videos/BALLFIGHT"),
             facts: None,
+            show: None,
         }
     }
 

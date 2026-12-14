@@ -153,7 +153,7 @@ fn column_scroll(ui: &mut Ui, salt: impl egui::AsIdSalt, add: impl FnOnce(&mut U
 }
 
 /// A section's name as the roster shows it.
-fn section_name(section: Section) -> &'static str {
+pub(crate) fn section_name(section: Section) -> &'static str {
     match section {
         Section::Woodwinds => "Woodwinds",
         Section::Brass => "Brass",
@@ -540,6 +540,17 @@ fn chip_grid(ui: &mut Ui, vm: &ViewModel, fighters: &[&RosterEntry], widest: f32
     }
 }
 
+/// The theme's bar range and the recommended bar count for the draft's pair in its theme, as the tempo controls
+/// take them.
+pub(crate) fn tempo_range(vm: &ViewModel, roster: &Roster) -> ((u32, u32), Option<u32>) {
+    let draft = &vm.draft;
+    let range = vm.theme().map_or((draft.bars, draft.bars), |t| t.bars);
+    let suggested = roster
+        .recommended_bpm(&draft.fighters, &draft.theme)
+        .map(|bpm| nearest_bars(draft, (range.0.min(range.1), range.0.max(range.1)), bpm));
+    (range, suggested)
+}
+
 /// The tempo of `bars` bars, by the draft's own rule.
 fn tempo_of(draft: &Draft, bars: u32) -> f64 {
     Draft { bars, ..draft.clone() }.tempo_bpm()
@@ -591,10 +602,7 @@ fn bottom_strip(ui: &mut Ui, vm: &ViewModel, roster: &Roster, out: &mut Vec<Acti
         // at the right end first.
         let button_w = |label: &str| (text_width(ui, label, body()) + 2.0 * BUTTON_PAD_X).ceil();
         let buttons_w = button_w(SWAP) + ITEM_GAP + button_w(BALANCE);
-        let range = theme.map_or((draft.bars, draft.bars), |t| t.bars);
-        let suggested = roster
-            .recommended_bpm(&draft.fighters, &draft.theme)
-            .map(|bpm| nearest_bars(draft, (range.0.min(range.1), range.0.max(range.1)), bpm));
+        let (range, suggested) = tempo_range(vm, roster);
         tempo_controls(ui, draft, range, suggested, buttons_w, out);
         ui.add_space((ui.available_width() - buttons_w).max(0.0));
         if buttons::boxed(ui, SWAP).clicked() {
@@ -617,25 +625,7 @@ fn bottom_strip(ui: &mut Ui, vm: &ViewModel, roster: &Roster, out: &mut Vec<Acti
     pair_rules(ui, &vm.pair_rules);
 }
 
-/// The arenas as the "Arena" dropdown shows them, in [`bf_core::fightfile::VENUES`]' order.
-const VENUE_NAMES: [&str; 13] = [
-    "Original",
-    "Main Event",
-    "Concert Hall",
-    "Rock Festival",
-    "Neon Grid",
-    "Jazz Club",
-    "Fiesta Plaza",
-    "Barn Dance",
-    "Friday Night Lights",
-    "Colosseum",
-    "Warehouse Cage",
-    "Cathedral",
-    "Ice Rink",
-];
-
-/// The Main Event's moods as the "Mood" dropdown shows them, in [`bf_core::fightfile::VENUE_MOODS`]' order.
-const MOOD_NAMES: [&str; 5] = ["Purple", "Red hot", "Ice blue", "Black and gold", "Classic boxing"];
+use crate::model::draft::{MOOD_NAMES, VENUE_NAMES};
 
 /// The "Arena" row (2026-12-09): where the fight is drawn, and the Main Event's mood while it is chosen. Only the
 /// picture changes; the fight and its seeds stay the same.
@@ -664,30 +654,44 @@ fn arena(ui: &mut Ui, draft: &Draft, out: &mut Vec<Action>) {
 /// many asked. All of it is optional; what is filled in shows on the video's opening, and nothing does when the
 /// handles are empty.
 fn request(ui: &mut Ui, draft: &Draft, out: &mut Vec<Action>) {
-    let r = &draft.request;
     cell(
         ui,
         LABEL_W,
         CONTROL_H,
         RichText::new("Request").font(body()).color(MUTED),
     );
-    let mut by = r.by.clone();
-    let by_w = REQUEST_BY_W.min(ui.available_width());
-    if text_line(ui, "Requested by", &mut by, "@handle, @handle", by_w)
+    request_by(ui, draft, REQUEST_BY_W.min(ui.available_width()), out);
+    let rest = REQUEST_PICK_W + REQUEST_COUNT_W + 2.0 * ITEM_GAP;
+    let comment_w = (ui.available_width() - rest).max(REQUEST_COMMENT_MIN_W);
+    request_comment(ui, draft, comment_w, out);
+    request_pick(ui, draft, REQUEST_PICK_W, out);
+    request_count(ui, draft, REQUEST_COUNT_W, out);
+}
+
+/// The request's "Requested by" field, `width` wide (the Match-up strip and the desk's Request section).
+pub(crate) fn request_by(ui: &mut Ui, draft: &Draft, width: f32, out: &mut Vec<Action>) {
+    let mut by = draft.request.by.clone();
+    if text_line(ui, "Requested by", &mut by, "@handle, @handle", width)
         .on_hover_text("Who asked for this fight. The video's opening credits them.")
         .changed()
     {
         out.push(Action::SetRequestBy(by));
     }
-    let rest = REQUEST_PICK_W + REQUEST_COUNT_W + 2.0 * ITEM_GAP;
-    let comment_w = (ui.available_width() - rest).max(REQUEST_COMMENT_MIN_W);
-    let mut comment = r.comment.clone();
-    if text_line(ui, "Their comment", &mut comment, "Their comment", comment_w)
+}
+
+/// The request's "Their comment" field, `width` wide.
+pub(crate) fn request_comment(ui: &mut Ui, draft: &Draft, width: f32, out: &mut Vec<Action>) {
+    let mut comment = draft.request.comment.clone();
+    if text_line(ui, "Their comment", &mut comment, "Their comment", width)
         .on_hover_text("Shown in a speech bubble on the intro card. Short comments read best.")
         .changed()
     {
         out.push(Action::SetRequestComment(comment));
     }
+}
+
+/// The request's "Their pick" dropdown, `width` wide.
+pub(crate) fn request_pick(ui: &mut Ui, draft: &Draft, width: f32, out: &mut Vec<Action>) {
     let picks: Vec<String> = std::iter::once("They picked nobody".to_string())
         .chain(
             draft
@@ -696,14 +700,18 @@ fn request(ui: &mut Ui, draft: &Draft, out: &mut Vec<Action>) {
                 .map(|name| format!("Picked {}", wording::display_name(name))),
         )
         .collect();
-    let chosen = r.pick.map_or(0, |side| side + 1);
-    if let Some(i) = buttons::dropdown(ui, "Their pick", &picks, chosen, REQUEST_PICK_W)
+    let chosen = draft.request.pick.map_or(0, |side| side + 1);
+    if let Some(i) = buttons::dropdown(ui, "Their pick", &picks, chosen, width)
         && i != chosen
     {
         out.push(Action::SetRequestPick(i.checked_sub(1)));
     }
-    let mut count = r.count.map(|n| n.to_string()).unwrap_or_default();
-    if text_line(ui, "How many asked", &mut count, "How many", REQUEST_COUNT_W)
+}
+
+/// The request's "How many asked" field, `width` wide.
+pub(crate) fn request_count(ui: &mut Ui, draft: &Draft, width: f32, out: &mut Vec<Action>) {
+    let mut count = draft.request.count.map(|n| n.to_string()).unwrap_or_default();
+    if text_line(ui, "How many asked", &mut count, "How many", width)
         .on_hover_text("How many people asked for this fight, if you know.")
         .changed()
     {
@@ -752,7 +760,7 @@ fn text_width(ui: &Ui, text: &str, font: egui::FontId) -> f32 {
 /// fit in 61 seconds" (or, when the recommended bar count `suggested` differs from the draft's, the flat button
 /// "Use {bpm} bpm" that sets it: [`use_tempo_label`]), leaving `keep` (and the gap before it) free at the row's right end. The slider is as wide as
 /// the row allows, at most 220; the note is cut short when even the narrowest slider leaves it too little room.
-fn tempo_controls(
+pub(crate) fn tempo_controls(
     ui: &mut Ui,
     draft: &Draft,
     range: (u32, u32),

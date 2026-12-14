@@ -1,13 +1,888 @@
-//! The recipe (Task 9): the six one-line sections, one open at a time.
+//! The recipe (Task 9): the six one-line sections, one open at a time, and "Add to queue" at the foot.
+//!
+//! A closed row is one line, 38 tall: a chevron, the row's name (76 wide) and its summary right-aligned, cut with
+//! "…". The open row shows its controls under its line; they reuse the step screens' pieces (the request fields,
+//! the tempo, the theme picker, the win split). The column scrolls when an open row does not fit; "Add to queue"
+//! stays at its foot. The roster the Fighters section's find field filters is drawn in the right panel by
+//! [`roster`].
 
-use egui::Ui;
+use egui::accesskit::Role;
+use egui::{
+    Align, Color32, Key, Label, Layout, Rect, Response, RichText, ScrollArea, Sense, Shape, Stroke, StrokeKind,
+    TextEdit, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+};
 
+use crate::model::Platform;
+use crate::model::desk::{RecipeRow, RightPanel};
+use crate::model::draft::{MOOD_NAMES, ShowChoices, VENUE_NAMES, mood_name, venue_name};
+use crate::model::health::{self, Health};
+use crate::model::roster::{Roster, RosterEntry};
+use crate::model::shortlist::FilterSpec;
+use crate::screens::{balance, matchup, seeds, settings};
+use crate::state::queue_run::why_not_add;
 use crate::state::{Action, ViewModel};
+use crate::theme::{
+    CONTROL_H, FAINT, GROUND, HOVER, LINE, LINE_SOFT, MUTED, RADIUS, RAISED, RECIPE_ROW_H, SELECTED, TEXT, TEXT_STRONG,
+    body, rgb, section, small, strong,
+};
+use crate::widgets::buttons;
+use crate::widgets::chips::{picture, roster_chip};
+use crate::widgets::fields::{Unit, text_line, value_field};
+use crate::widgets::slider::bar_slider;
+use crate::wording;
 
-/// The recipe column: the six rows of `RecipeRow`, one open at a time, and "Add to queue" at its foot. Task 9 draws
-/// it; until then the desk shows the column empty.
-pub fn show(_ui: &mut Ui, _vm: &ViewModel, _out: &mut Vec<Action>) {}
+/// The column's padding at the sides, and above and below an open row's controls.
+const PAD_X: f32 = 14.0;
+const PAD_Y: f32 = 8.0;
+/// A row's name column, and where it starts (after the chevron).
+const NAME_W: f32 = 76.0;
+const NAME_X: f32 = 30.0;
+const CHEVRON: f32 = 8.0;
+/// The gap between an open row's controls.
+const GAP: f32 = 6.0;
+/// A field's label column in the Request section.
+const FIELD_LABEL_W: f32 = 96.0;
+/// The asks list's tallest.
+const ASKS_MAX_H: f32 = 150.0;
+/// The arena pictures: seven to a row, 4 apart, 9:16.
+const ARENAS_PER_ROW: usize = 7;
+const PIC_GAP: f32 = 4.0;
+/// A caption box's lines.
+const CAPTION_ROWS: usize = 2;
+/// The foot: padded 14, one control tall.
+const FOOT_H: f32 = CONTROL_H + 2.0 * PAD_X;
+/// The roster panel's padding and the gap between chips.
+const ROSTER_PAD: f32 = 16.0;
+const CHIP_GAP: f32 = 6.0;
+const CHIP_MIN_W: f32 = 150.0;
 
-/// The right panel while Fighters' find field is in use (`RightPanel::Roster { side }`): the roster as the find field
-/// filters it, for corner `side`. Task 9 draws it.
-pub fn roster(_ui: &mut Ui, _vm: &ViewModel, _side: usize, _out: &mut Vec<Action>) {}
+/// "Add to queue"'s key cap.
+pub const ADD_KEYS: &str = "Ctrl+Enter";
+/// The two ways out of a pair that will not work (US23).
+pub const ANYWAY: &str = "Make it anyway";
+pub const ONE_LEAD_CHANGE: &str = "Also accept 1 lead change";
+/// The Fighters section's find field.
+pub const FIND: &str = "Find a fighter";
+
+/// The recipe column: the six rows of `RecipeRow`, one open at a time, and "Add to queue" at its foot.
+pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    let full = ui.max_rect();
+    let foot = Rect::from_min_max(pos2(full.min.x, (full.max.y - FOOT_H).max(full.min.y)), full.max);
+    let rows = Rect::from_min_max(full.min, pos2(full.max.x, foot.min.y));
+    let mut column = ui.new_child(
+        UiBuilder::new()
+            .id_salt("recipe rows")
+            .max_rect(rows)
+            .layout(Layout::top_down(Align::Min)),
+    );
+    column.set_clip_rect(rows.intersect(ui.clip_rect()));
+    let area = ScrollArea::vertical()
+        .id_salt("recipe scroll")
+        .auto_shrink([false, false]);
+    buttons::scrolled(&mut column, area, |ui| {
+        ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
+        for row in RecipeRow::ALL {
+            let open = vm.desk.open == Some(row);
+            header(ui, vm, row, open, out);
+            if open {
+                let inner = ui.available_width() - 2.0 * PAD_X;
+                ui.add_space(PAD_Y);
+                ui.horizontal(|ui| {
+                    ui.add_space(PAD_X);
+                    ui.vertical(|ui| {
+                        ui.set_width(inner.max(0.0));
+                        ui.spacing_mut().item_spacing = vec2(GAP, GAP);
+                        body_of(ui, vm, row, out);
+                    });
+                });
+                ui.add_space(PAD_Y);
+            }
+            line(ui);
+        }
+    });
+    ui.painter()
+        .hline(foot.x_range(), foot.min.y + 0.5, Stroke::new(1.0, LINE_SOFT));
+    let mut c = ui.new_child(
+        UiBuilder::new()
+            .id_salt("recipe foot")
+            .max_rect(foot.shrink(PAD_X))
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    add_to_queue(&mut c, vm, out);
+}
+
+/// A row's summary when closed.
+pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
+    match row {
+        RecipeRow::Request => {
+            let handles = vm.draft.request.handles();
+            let mut words = match handles.len() {
+                0 => "Nobody".to_string(),
+                1 | 2 => handles.join(", "),
+                n => format!("{}, {} +{}", handles[0], handles[1], n - 2),
+            };
+            if let Some(n) = vm.draft.request.count.filter(|_| !handles.is_empty()) {
+                words.push_str(&format!(" · {} asked", wording::thousands(u64::from(n))));
+            }
+            words
+        }
+        RecipeRow::Fighters => wording::versus(&vm.names()),
+        RecipeRow::Show => {
+            let d = &vm.draft;
+            let mut parts = vec![venue_name(&d.venue)];
+            if d.venue == bf_core::fightfile::VENUES[1] {
+                parts.push(mood_name(&d.venue_mood));
+            }
+            if vm.show_choices().rematch_text && vm.history.has_uploaded(&d.fighters) {
+                parts.push("REMATCH".to_string());
+            }
+            parts.join(" · ")
+        }
+        RecipeRow::Balance => match vm.balance.running {
+            Some((_, 0)) => "Balancing".to_string(),
+            Some((done, total)) => format!("Balancing {done} of {total}"),
+            None => health_line(vm),
+        },
+        RecipeRow::Music => {
+            let theme = vm.theme().map_or_else(|| vm.draft.theme.clone(), |t| t.display.clone());
+            format!("{theme} · {:.2} bpm", vm.draft.tempo_bpm())
+        }
+        RecipeRow::Caption => {
+            let c = &vm.draft.captions;
+            if vm.draft.captions_edited {
+                "Captions edited".to_string()
+            } else {
+                let ready = [&c.instagram, &c.tiktok, &c.shorts]
+                    .iter()
+                    .filter(|t| !t.trim().is_empty())
+                    .count() as u64;
+                match ready {
+                    0 => "No captions yet".to_string(),
+                    n => format!("{} ready", wording::plural(n, "caption", "captions")),
+                }
+            }
+        }
+    }
+}
+
+/// The pair's health in one line ("Fair · Flute 47% / Trombone 53%").
+fn health_line(vm: &ViewModel) -> String {
+    let names = vm.names();
+    health::line(&vm.pair_health(), [names[0].as_str(), names[1].as_str()])
+}
+
+/// A 1 px line across the column.
+fn line(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, LINE_SOFT);
+}
+
+/// Read-only text, cut with "…".
+fn plain(ui: &mut Ui, text: RichText) -> Response {
+    ui.add(Label::new(text).selectable(false).truncate())
+}
+
+/// Read-only text that wraps.
+fn wrapped(ui: &mut Ui, text: RichText) -> Response {
+    ui.add(Label::new(text).selectable(false).wrap())
+}
+
+/// A row's line: the chevron, the name and the summary; a click opens it, or closes it when open.
+fn header(ui: &mut Ui, vm: &ViewModel, row: RecipeRow, open: bool, out: &mut Vec<Action>) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), RECIPE_ROW_H), Sense::hover());
+    let id = ui.scope_id().with(("recipe row", row.name()));
+    let response = ui.interact(rect, id, Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, open, row.name()));
+    let painter = ui.painter();
+    if response.hovered() {
+        painter.rect_filled(rect, 0.0, HOVER);
+    }
+    // the chevron: right when closed, down when open
+    let c = pos2(rect.min.x + PAD_X + CHEVRON / 2.0, rect.center().y);
+    let h = CHEVRON / 2.0;
+    let points = if open {
+        vec![
+            pos2(c.x - h, c.y - h / 2.0),
+            pos2(c.x + h, c.y - h / 2.0),
+            pos2(c.x, c.y + h / 2.0),
+        ]
+    } else {
+        vec![
+            pos2(c.x - h / 2.0, c.y - h),
+            pos2(c.x + h / 2.0, c.y),
+            pos2(c.x - h / 2.0, c.y + h),
+        ]
+    };
+    painter.add(Shape::convex_polygon(points, MUTED, Stroke::NONE));
+    let name = Rect::from_x_y_ranges(rect.min.x + NAME_X..=rect.min.x + NAME_X + NAME_W, rect.y_range());
+    // painted, so the row's one node is its button
+    let galley = painter.layout_no_wrap(row.name().to_owned(), strong(), TEXT);
+    painter.galley(
+        pos2(name.min.x, name.center().y - galley.size().y / 2.0).round(),
+        galley,
+        TEXT,
+    );
+    let words = Rect::from_x_y_ranges(
+        name.max.x + GAP..=(rect.max.x - PAD_X).max(name.max.x + GAP),
+        rect.y_range(),
+    );
+    let mut c = ui.new_child(
+        UiBuilder::new()
+            .id_salt(("summary", row.name()))
+            .max_rect(words)
+            .layout(Layout::right_to_left(Align::Center)),
+    );
+    plain(&mut c, RichText::new(summary(vm, row)).font(body()).color(MUTED));
+    if response.clicked() {
+        out.push(Action::OpenRow(if open { None } else { Some(row) }));
+    }
+    if response.has_focus() {
+        buttons::widget_ring(ui, rect.shrink(2.0), 0.0);
+    }
+}
+
+/// The open row's controls.
+fn body_of(ui: &mut Ui, vm: &ViewModel, row: RecipeRow, out: &mut Vec<Action>) {
+    match row {
+        RecipeRow::Request => request(ui, vm, out),
+        RecipeRow::Fighters => fighters(ui, vm, out),
+        RecipeRow::Show => show_section(ui, vm, out),
+        RecipeRow::Balance => balance_section(ui, vm, out),
+        RecipeRow::Music => music(ui, vm, out),
+        RecipeRow::Caption => captions(ui, vm, out),
+    }
+    if row != RecipeRow::Request && row != RecipeRow::Show && buttons::flat(ui, "More").clicked() {
+        out.push(Action::More(row));
+    }
+}
+
+/// A row of a label (`FIELD_LABEL_W` wide) and what `add` lays out after it.
+fn field_row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui, f32)) {
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), CONTROL_H),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = GAP;
+            ui.allocate_ui_with_layout(
+                vec2(FIELD_LABEL_W, CONTROL_H),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.set_width(FIELD_LABEL_W);
+                    plain(ui, RichText::new(label).font(body()).color(MUTED));
+                },
+            );
+            let w = ui.available_width();
+            add(ui, w);
+        },
+    );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Request
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Who asked, each ask as "@handle (YT): words" (a click puts its words in the opening), then the request fields.
+fn request(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    let d = &vm.draft;
+    let row = d
+        .request
+        .fight
+        .as_ref()
+        .and_then(|fight| vm.requests.rows.iter().find(|r| &r.fight == fight));
+    if let Some(row) = row.filter(|r| !r.asks.is_empty()) {
+        plain(ui, RichText::new("Who asked").font(small()).color(MUTED));
+        let area = ScrollArea::vertical()
+            .id_salt("recipe asks")
+            .max_height(ASKS_MAX_H)
+            .auto_shrink([false, true]);
+        buttons::scrolled(ui, area, |ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            for ask in &row.asks {
+                let handle = if ask.handle.starts_with('@') {
+                    ask.handle.clone()
+                } else {
+                    format!("@{}", ask.handle)
+                };
+                let words = format!("{handle} ({}): {}", ask.platform, ask.said);
+                let chosen = ask.said.trim() == d.request.comment.trim();
+                let colour = if chosen { TEXT_STRONG } else { TEXT };
+                let r = ui
+                    .add(
+                        Label::new(RichText::new(words).font(body()).color(colour))
+                            .selectable(false)
+                            .sense(Sense::click())
+                            .wrap(),
+                    )
+                    .on_hover_text("Put these words in the opening");
+                if r.clicked() && !chosen {
+                    out.push(Action::SetRequestComment(ask.said.clone()));
+                    if ask.pick.is_some() {
+                        out.push(Action::SetRequestPick(ask.pick));
+                    }
+                }
+            }
+        });
+    }
+    field_row(ui, "Asked by", |ui, w| matchup::request_by(ui, d, w, out));
+    field_row(ui, "In the opening", |ui, w| matchup::request_comment(ui, d, w, out));
+    field_row(ui, "Pick", |ui, w| matchup::request_pick(ui, d, w, out));
+    field_row(ui, "People", |ui, w| matchup::request_count(ui, d, w, out));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fighters
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The corner being changed: the roster panel's, else the right.
+fn changing(vm: &ViewModel) -> Option<usize> {
+    match vm.desk.right {
+        RightPanel::Roster { side } => Some(side),
+        _ => None,
+    }
+}
+
+/// The two corners (a click changes one: the roster fills the right panel), Swap, the find field and, when the pair
+/// will not work, what to do about it.
+fn fighters(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    let names = vm.names();
+    for (side, name) in names.iter().enumerate() {
+        corner(ui, vm, side, name, out);
+    }
+    ui.horizontal(|ui| {
+        if buttons::boxed(ui, "Swap").clicked() {
+            out.push(Action::SwapSides);
+        }
+        let mut text = vm.desk.find.clone();
+        let w = ui.available_width();
+        let response = text_line(ui, FIND, &mut text, "Type a name", w);
+        let side = changing(vm).unwrap_or(1);
+        if response.changed() {
+            if changing(vm).is_none() {
+                out.push(Action::ChangeCorner(Some(side)));
+            }
+            out.push(Action::SetFind(text.clone()));
+        }
+        if response.lost_focus()
+            && ui.input(|i| i.key_pressed(Key::Enter))
+            && let Some(first) = vm
+                .roster
+                .as_ref()
+                .and_then(|r| find_fighters(r, &text).into_iter().find(|f| f.available))
+        {
+            out.push(Action::PickFighter {
+                side,
+                name: first.name.clone(),
+            });
+            out.push(Action::ChangeCorner(None));
+        }
+    });
+    if let Some(words) = will_not_work(vm) {
+        wrapped(ui, RichText::new(words).font(body()).color(TEXT_STRONG));
+        ui.horizontal_wrapped(|ui| {
+            if buttons::boxed(ui, ANYWAY).clicked() {
+                out.push(Action::SetFilters(FilterSpec {
+                    show_outside: true,
+                    ..vm.filters.clone()
+                }));
+            }
+            if buttons::boxed(ui, ONE_LEAD_CHANGE).clicked() {
+                out.push(Action::SetFilters(FilterSpec {
+                    min_lead_changes: 1,
+                    ..vm.filters.clone()
+                }));
+            }
+        });
+    }
+}
+
+/// When the pair will not work (US23), why, in one line: its health is Uneven or Can't make, or a finished search
+/// found no fit.
+pub fn will_not_work(vm: &ViewModel) -> Option<String> {
+    let h = vm.pair_health();
+    if matches!(h, Health::Uneven { .. } | Health::CantMake { .. }) {
+        return Some(format!("{}. The fights may not fit the story.", health_line(vm)));
+    }
+    seeds::finds_no_fit(vm).then(|| {
+        format!(
+            "No fight fits the story in {} checked.",
+            wording::thousands(vm.shortlist.checked)
+        )
+    })
+}
+
+/// One corner's line: its colour, "Left corner" or "Right corner", the name, and "Change"; inverted while it is
+/// the corner being changed.
+fn corner(ui: &mut Ui, vm: &ViewModel, side: usize, name: &str, out: &mut Vec<Action>) {
+    let which = if side == 0 { "left" } else { "right" };
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), CONTROL_H), Sense::click());
+    let label = format!("Change the {which} corner");
+    let on = changing(vm) == Some(side);
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &label));
+    let painter = ui.painter();
+    let fill = if on {
+        SELECTED
+    } else if response.hovered() {
+        HOVER
+    } else {
+        RAISED
+    };
+    painter.rect_filled(rect, RADIUS, fill);
+    painter.rect_stroke(
+        rect,
+        RADIUS,
+        Stroke::new(1.0, if on { TEXT } else { LINE }),
+        StrokeKind::Inside,
+    );
+    painter.rect_filled(
+        Rect::from_min_size(rect.min, vec2(4.0, rect.height())),
+        0.0,
+        rgb(vm.colors()[side]),
+    );
+    let text = |x: f32, words: &str, font, colour: Color32, right: bool| {
+        let galley = painter.layout_no_wrap(words.to_owned(), font, colour);
+        let x = if right { x - galley.size().x } else { x };
+        painter.galley(pos2(x, rect.center().y - galley.size().y / 2.0).round(), galley, colour);
+    };
+    text(
+        rect.min.x + 12.0,
+        if side == 0 { "Left" } else { "Right" },
+        small(),
+        MUTED,
+        false,
+    );
+    text(rect.min.x + 52.0, name, strong(), TEXT_STRONG, false);
+    text(rect.max.x - 10.0, "Change", small(), MUTED, true);
+    if response.clicked() {
+        out.push(Action::ChangeCorner(if on { None } else { Some(side) }));
+    }
+    if response.has_focus() {
+        buttons::widget_ring(ui, rect, f32::from(RADIUS));
+    }
+}
+
+/// The roster's fighters that `text` finds, best first: those whose shown name starts with it, then those whose
+/// shown name holds it, then those whose roster name does, then those of a section whose name does; in the
+/// roster's order within each. Empty text finds them all.
+pub fn find_fighters<'a>(roster: &'a Roster, text: &str) -> Vec<&'a RosterEntry> {
+    let t = text.trim().to_lowercase();
+    if t.is_empty() {
+        return roster.fighters.iter().collect();
+    }
+    let rank = |f: &RosterEntry| {
+        let shown = f.display.to_lowercase();
+        if shown.starts_with(&t) {
+            Some(0)
+        } else if shown.contains(&t) {
+            Some(1)
+        } else if f.name.to_lowercase().contains(&t) {
+            Some(2)
+        } else if matchup::section_name(f.section).to_lowercase().contains(&t) {
+            Some(3)
+        } else {
+            None
+        }
+    };
+    let mut found: Vec<(u8, &RosterEntry)> = roster.fighters.iter().filter_map(|f| rank(f).map(|r| (r, f))).collect();
+    found.sort_by_key(|(r, _)| *r);
+    found.into_iter().map(|(_, f)| f).collect()
+}
+
+/// The right panel while the Fighters section changes corner `side`: "Back to fights", what is being looked for,
+/// and the roster as the find field filters it, best match first. A chip's click puts that fighter in the corner.
+pub fn roster(ui: &mut Ui, vm: &ViewModel, side: usize, out: &mut Vec<Action>) {
+    let Some(roster) = vm.roster.as_ref() else {
+        return;
+    };
+    let inner = ui.max_rect().shrink(ROSTER_PAD);
+    let mut c = ui.new_child(
+        UiBuilder::new()
+            .id_salt("recipe roster")
+            .max_rect(inner)
+            .layout(Layout::top_down(Align::Min)),
+    );
+    let ui = &mut c;
+    ui.spacing_mut().item_spacing = vec2(CHIP_GAP, GAP);
+    let which = if side == 0 { "left" } else { "right" };
+    ui.horizontal(|ui| {
+        if buttons::boxed(ui, "Back to fights").clicked() {
+            out.push(Action::ChangeCorner(None));
+        }
+        plain(
+            ui,
+            RichText::new(format!("The {which} corner")).font(section()).color(TEXT),
+        );
+    });
+    let found = find_fighters(roster, &vm.desk.find);
+    let words = if vm.desk.find.trim().is_empty() {
+        "Type a name in Fighters to find one. Enter takes the first.".to_string()
+    } else {
+        match found.len() {
+            0 => format!("No fighter matches \u{201c}{}\u{201d}", vm.desk.find.trim()),
+            n => format!(
+                "{} for \u{201c}{}\u{201d}",
+                wording::plural(n as u64, "match", "matches"),
+                vm.desk.find.trim()
+            ),
+        }
+    };
+    plain(ui, RichText::new(words).font(small()).color(MUTED));
+    let width = ui.available_width();
+    let columns = (((width + CHIP_GAP) / (CHIP_MIN_W + CHIP_GAP)).floor() as usize).clamp(1, 4);
+    let chip_w = ((width - CHIP_GAP * (columns as f32 - 1.0)) / columns as f32).floor();
+    let counts = vm.history.uploaded_counts(&vm.draft.fighters[1 - side.min(1)]);
+    let area = ScrollArea::vertical()
+        .id_salt("recipe roster scroll")
+        .auto_shrink([false, false]);
+    buttons::scrolled(ui, area, |ui| {
+        ui.spacing_mut().item_spacing = vec2(CHIP_GAP, 3.0);
+        for chunk in found.chunks(columns) {
+            ui.horizontal(|ui| {
+                for f in chunk {
+                    let corner = vm.draft.fighters.iter().position(|n| n == &f.name);
+                    let got = roster_chip(
+                        ui,
+                        &f.display,
+                        f.color,
+                        corner,
+                        counts.get(&f.name).copied(),
+                        f.available,
+                        chip_w,
+                    );
+                    if got.left || got.right {
+                        out.push(Action::PickFighter {
+                            side,
+                            name: f.name.clone(),
+                        });
+                        out.push(Action::ChangeCorner(None));
+                    }
+                }
+            });
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Show
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The arena as pictures of this pair, the Main Event's moods as pictures, a rematch's last time, and this video's
+/// show choices: REMATCH, the intro switches, the damage numbers and the frame rate.
+fn show_section(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    use bf_core::fightfile::{VENUE_MOODS, VENUES};
+    if vm.pictures.arenas.len() < crate::engine::frames::PREVIEWS {
+        out.push(Action::PreviewsWanted);
+    }
+    let d = &vm.draft;
+    let width = ui.available_width();
+    let pic_w = ((width - PIC_GAP * (ARENAS_PER_ROW as f32 - 1.0)) / ARENAS_PER_ROW as f32).floor();
+    let pic = vec2(pic_w, (pic_w * 16.0 / 9.0).round());
+    let main = VENUES[1];
+    plain(ui, RichText::new("Arena").font(small()).color(MUTED));
+    let arenas: Vec<(usize, Option<String>)> = (0..VENUES.len())
+        .map(|i| (i, (VENUES[i] == main).then(|| d.venue_mood.clone())))
+        .collect();
+    for chunk in arenas.chunks(ARENAS_PER_ROW) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = PIC_GAP;
+            for (i, mood) in chunk {
+                let key = (VENUES[*i].to_string(), mood.clone());
+                let on = d.venue == VENUES[*i];
+                if arena_button(ui, vm, &key, VENUE_NAMES[*i], on, pic).clicked() && !on {
+                    out.push(Action::SetVenue(VENUES[*i].to_string()));
+                }
+            }
+        });
+    }
+    if d.venue == main {
+        plain(ui, RichText::new("Mood").font(small()).color(MUTED));
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = PIC_GAP;
+            for (i, mood) in VENUE_MOODS.iter().enumerate() {
+                let key = (main.to_string(), Some(mood.to_string()));
+                let on = d.venue_mood == *mood;
+                if arena_button(ui, vm, &key, MOOD_NAMES[i], on, pic).clicked() && !on {
+                    out.push(Action::SetVenueMood(mood.to_string()));
+                }
+            }
+        });
+    }
+    if let Some(words) = vm.last_time() {
+        wrapped(ui, RichText::new(words).font(body()).color(TEXT));
+    }
+    show_choices(ui, vm, out);
+}
+
+/// One arena's picture as a button named `name`: the preview, or a grey box while it is drawn; ringed when chosen.
+fn arena_button(
+    ui: &mut Ui,
+    vm: &ViewModel,
+    key: &(String, Option<String>),
+    name: &str,
+    on: bool,
+    size: egui::Vec2,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name));
+    let response = response.on_hover_text(name);
+    match vm.pictures.arenas.get(key) {
+        Some(frame) => {
+            let mut c = ui.new_child(UiBuilder::new().id_salt(("arena", name)).max_rect(rect));
+            let texture_key = format!("arena {} {:?}", key.0, key.1);
+            picture(&mut c, &texture_key, frame, size, "");
+        }
+        None => {
+            ui.painter().rect_filled(rect, RADIUS, RAISED);
+        }
+    }
+    let ring = if on {
+        Stroke::new(2.0, TEXT_STRONG)
+    } else if response.hovered() {
+        Stroke::new(1.0, TEXT)
+    } else {
+        Stroke::new(1.0, LINE)
+    };
+    ui.painter().rect_stroke(rect, RADIUS, ring, StrokeKind::Inside);
+    if response.has_focus() {
+        buttons::widget_ring(ui, rect, f32::from(RADIUS));
+    }
+    response
+}
+
+/// This video's show choices; each change pushes `SetShow` with it changed.
+fn show_choices(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    let now = vm.show_choices();
+    let mut push = |c: ShowChoices| {
+        if c != now {
+            out.push(Action::SetShow(c));
+        }
+    };
+    let width = ui.available_width();
+    if buttons::wrapped_switch(ui, settings::REMATCH_SWITCH, now.rematch_text, width).clicked() {
+        push(ShowChoices {
+            rematch_text: !now.rematch_text,
+            ..now
+        });
+    }
+    ui.horizontal_wrapped(|ui| {
+        let card = now.intro;
+        let on = [card.together, card.question, card.records];
+        for (k, label) in settings::INTRO_SWITCHES.iter().enumerate() {
+            if buttons::switch(ui, label, on[k]).clicked() {
+                let mut intro = card;
+                match k {
+                    0 => intro.together = !intro.together,
+                    1 => intro.question = !intro.question,
+                    _ => intro.records = !intro.records,
+                }
+                push(ShowChoices { intro, ..now });
+            }
+        }
+    });
+    field_row(ui, "Damage numbers", |ui, w| {
+        let (lo, hi, step) = crate::model::NUMBER_SIZE_PCT;
+        let range = (f64::from(lo), f64::from(hi));
+        let field_w = 62.0;
+        let mut on_slider = f64::from(now.number_size);
+        let moved = bar_slider(
+            ui,
+            "Damage numbers",
+            &mut on_slider,
+            range,
+            f64::from(step),
+            (w - field_w - GAP).max(40.0),
+        );
+        let mut in_field = f64::from(now.number_size);
+        let percent = Unit {
+            prefix: "",
+            suffix: "%",
+            decimals: 0,
+        };
+        value_field(ui, "Damage numbers value", &mut in_field, range, percent, field_w);
+        let wanted = if moved.changed {
+            Some(on_slider)
+        } else {
+            (in_field != f64::from(now.number_size)).then_some(in_field)
+        };
+        if let Some(n) = wanted {
+            push(ShowChoices {
+                number_size: crate::model::fit_number_size(n.round().clamp(range.0, range.1) as u32),
+                ..now
+            });
+        }
+    });
+    field_row(ui, "Frame rate", |ui, w| {
+        use crate::model::FrameRate;
+        let options: Vec<(&str, Option<&str>)> = FrameRate::ALL.iter().map(|c| (c.label(), None)).collect();
+        let chosen = FrameRate::ALL.iter().position(|c| *c == now.frame_rate);
+        if let Some(i) = buttons::segmented(ui, "Frame rate", &options, chosen, w.min(180.0))
+            && Some(i) != chosen
+        {
+            push(ShowChoices {
+                frame_rate: FrameRate::ALL[i],
+                ..now
+            });
+        }
+    });
+    plain(
+        ui,
+        RichText::new("For this video. Settings keep the defaults.")
+            .font(small())
+            .color(MUTED),
+    );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Balance, Music and Caption
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The health line and the win split.
+fn balance_section(ui: &mut Ui, vm: &ViewModel, _out: &mut Vec<Action>) {
+    let words = match vm.balance.running {
+        Some((done, total)) if total > 0 => format!("Balancing {done} of {total}"),
+        Some(_) => "Balancing".to_string(),
+        None => health_line(vm),
+    };
+    wrapped(ui, RichText::new(words).font(body()).color(TEXT));
+    let w = ui.available_width();
+    ui.allocate_ui_with_layout(vec2(w, balance::SPLIT_BLOCK), Layout::top_down(Align::Min), |ui| {
+        ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
+        balance::win_split(ui, vm, w);
+    });
+}
+
+/// The theme (the one place it is set), the tempo, "Re-roll music" and the levels line.
+fn music(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    let Some(roster) = vm.roster.as_ref() else {
+        return;
+    };
+    field_row(ui, "Theme", |ui, w| {
+        if let Some(picked) =
+            crate::screens::theme_picker::theme_picker(ui, roster, &vm.draft.fighters, &vm.draft.theme, w)
+        {
+            out.push(Action::SetTheme(picked));
+        }
+    });
+    let (range, suggested) = matchup::tempo_range(vm, roster);
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), CONTROL_H),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = GAP;
+            matchup::tempo_controls(ui, &vm.draft, range, suggested, 0.0, out);
+        },
+    );
+    ui.horizontal(|ui| {
+        if buttons::boxed(ui, "Re-roll music").clicked() {
+            out.push(Action::RerollMusic);
+        }
+        plain(
+            ui,
+            RichText::new(format!("Music take {:04}", vm.draft.music_seed))
+                .font(small())
+                .color(MUTED),
+        );
+    });
+    let words = vm
+        .levels_words()
+        .unwrap_or_else(|| "Levels: checked once a fight is picked".to_string());
+    wrapped(ui, RichText::new(words).font(body()).color(TEXT));
+}
+
+/// The platform's name as the captions show it.
+fn platform_name(p: Platform) -> &'static str {
+    match p {
+        Platform::Instagram => "Instagram",
+        Platform::TikTok => "TikTok",
+        Platform::Shorts => "Shorts",
+    }
+}
+
+/// The three captions, each editable, each with Copy (US2).
+fn captions(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    let c = &vm.draft.captions;
+    for (platform, text) in [
+        (Platform::Instagram, &c.instagram),
+        (Platform::TikTok, &c.tiktok),
+        (Platform::Shorts, &c.shorts),
+    ] {
+        let name = platform_name(platform);
+        ui.horizontal(|ui| {
+            plain(ui, RichText::new(name).font(small()).color(MUTED));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if buttons::boxed_named(ui, "Copy", &format!("Copy the {name} caption")).clicked() {
+                    ui.ctx().copy_text(text.clone());
+                }
+            });
+        });
+        let mut edited = text.clone();
+        let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, wrap_width: f32| {
+            let shown = crate::screens::render::drawable(ui, buffer.as_str());
+            let mut job = egui::text::LayoutJob::simple(shown, body(), TEXT, wrap_width);
+            job.wrap = egui::text::TextWrapping::wrap_at_width(wrap_width);
+            ui.fonts_mut(|f| f.layout_job(job))
+        };
+        let response = ui.add(
+            TextEdit::multiline(&mut edited)
+                .layouter(&mut layouter)
+                .id_salt(("recipe caption", name))
+                .desired_rows(CAPTION_ROWS)
+                .desired_width(f32::INFINITY)
+                .background_color(GROUND)
+                .text_color(TEXT),
+        );
+        let response = response.accessible_name(format!("Caption for {name}"));
+        if response.changed() {
+            out.push(Action::SetCaption { platform, text: edited });
+        }
+    }
+}
+
+/// "Add to queue" and its key cap; disabled, saying why on hover, while the fight cannot be queued.
+fn add_to_queue(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    ui.spacing_mut().item_spacing.x = GAP;
+    match why_not_add(vm) {
+        None => {
+            if buttons::primary(ui, "Add to queue").clicked() {
+                out.push(Action::AddToQueue);
+            }
+        }
+        Some(why) => {
+            buttons::disabled(ui, "Add to queue", &why);
+        }
+    }
+    let cap = ui.painter().layout_no_wrap(ADD_KEYS.to_owned(), small(), MUTED);
+    let (rect, _) = ui.allocate_exact_size(cap.size() + vec2(10.0, 6.0), Sense::hover());
+    ui.painter()
+        .rect_stroke(rect, RADIUS, Stroke::new(1.0, LINE), StrokeKind::Inside);
+    ui.painter().galley(rect.min + vec2(5.0, 3.0), cap, FAINT);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_find_field_ranks_shown_names_first() {
+        let r = crate::seam::sample::roster();
+        let names = |t: &str| -> Vec<String> { find_fighters(&r, t).iter().map(|f| f.display.clone()).collect() };
+        assert_eq!(names("tub").first().map(String::as_str), Some("Tuba"));
+        assert_eq!(names("").len(), r.fighters.len());
+        assert!(names("zzz").is_empty());
+        // a section's name finds its fighters, after any name match
+        let brass = names("brass");
+        assert!(!brass.is_empty());
+    }
+
+    #[test]
+    fn summaries_follow_the_draft() {
+        let mut vm = crate::fixtures::recipe::vm();
+        assert_eq!(summary(&vm, RecipeRow::Request), "Nobody");
+        vm.draft.request.by = "@a @b".to_string();
+        vm.draft.request.count = Some(2);
+        assert_eq!(summary(&vm, RecipeRow::Request), "@a, @b · 2 asked");
+        assert_eq!(summary(&vm, RecipeRow::Fighters), "Flute vs Trombone");
+        assert_eq!(summary(&vm, RecipeRow::Show), "Main Event · Purple");
+        vm.draft.venue = "colosseum".to_string();
+        assert_eq!(summary(&vm, RecipeRow::Show), "Colosseum");
+    }
+}

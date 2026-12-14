@@ -15,6 +15,7 @@ pub mod history;
 pub mod pictures;
 pub mod post;
 pub mod queue_run;
+pub mod recipe;
 pub mod requests;
 pub mod seeds;
 pub mod upkeep;
@@ -550,7 +551,13 @@ pub enum Action {
     // Lane A (Task 8's frame, Task 11) adds its actions below this line.
 
     // Lane B (Tasks 9, 10, 14) adds its actions below this line.
-
+    /// The Show section's choices for this video (Settings keeps the defaults). Starts no work.
+    SetShow(crate::model::draft::ShowChoices),
+    /// The Fighters section's find field, as typed.
+    SetFind(String),
+    /// The Fighters section's corner to change: the roster fills the right panel for it; `None` puts the fight
+    /// cards back. The find field is emptied either way.
+    ChangeCorner(Option<usize>),
     // Lane C (Tasks 12, 13, 15) adds its actions below this line.
 }
 
@@ -958,7 +965,7 @@ impl AppState {
             // Lane A (Task 8's frame, Task 11) adds its arms below this line.
 
             // Lane B (Tasks 9, 10, 14) adds its arms below this line.
-
+            a @ (Action::SetShow(_) | Action::SetFind(_) | Action::ChangeCorner(_)) => self.recipe_action(a, &mut fx),
             // Lane C (Tasks 12, 13, 15) adds its arms below this line.
         }
         self.settle(&mut fx);
@@ -1103,6 +1110,7 @@ fn empty_draft() -> Draft {
         venue: crate::model::draft::new_venue(),
         venue_mood: crate::model::draft::new_venue_mood(),
         base: None,
+        show: None,
     }
 }
 

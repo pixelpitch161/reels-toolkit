@@ -1,1 +1,332 @@
-//! The recipe sections (Task 9).
+//! The recipe sections (Task 9): six one-line rows, one open at a time, drawn in the recipe column's own region
+//! (330 wide; 836 tall at the reference window, 736 at the smallest). The desk's keys go through
+//! `screens::desk::keys` at the start of each frame, as the app does.
+
+use bf_app::fixtures::recipe;
+use bf_app::model::desk::{RecipeRow, RightPanel};
+use bf_app::model::draft::ShowChoices;
+use bf_app::screens::{cards, desk, more, recipe as recipe_screen};
+use bf_app::state::{Action, AppState, ViewModel};
+use egui::{Key, Rect, Ui, pos2, vec2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
+
+use crate::common::{gpu, wgpu_setup};
+
+/// The recipe column at the reference window and at the smallest.
+pub const COLUMN: (f32, f32) = (330.0, 836.0);
+pub const COLUMN_MIN: (f32, f32) = (330.0, 736.0);
+/// The right panel at the reference window and at the smallest.
+pub const PANEL: (f32, f32) = (670.0, 656.0);
+pub const PANEL_MIN: (f32, f32) = (510.0, 556.0);
+/// A drawer's body at the reference window and at the smallest.
+pub const DRAWER: (f32, f32) = (810.0, 836.0);
+pub const DRAWER_MIN: (f32, f32) = (810.0, 736.0);
+
+/// A slot as the desk frame calls it.
+pub type Slot = fn(&mut Ui, &ViewModel, &mut Vec<Action>);
+
+/// What a slot harness keeps: the state each frame's actions go to, every action pushed, and every text copied.
+pub struct Desk {
+    pub state: AppState,
+    pub log: Vec<Action>,
+    pub copied: Vec<String>,
+    slot: Slot,
+}
+
+/// `slot` drawn alone in a window `size` big (the size of its region), showing `vm`. Each frame runs the desk's
+/// keys first, then draws the slot; what they push is logged and dispatched to the state, so the next frame shows
+/// what it did.
+pub fn slot_harness<'a>(size: (f32, f32), vm: ViewModel, slot: Slot) -> Harness<'a, Desk> {
+    let desk = Desk {
+        state: AppState::showing(vm),
+        log: Vec::new(),
+        copied: Vec::new(),
+        slot,
+    };
+    Harness::builder()
+        .with_size(egui::Vec2::new(size.0, size.1))
+        .with_pixels_per_point(1.0)
+        .with_render_cursor(false)
+        .wgpu_setup(wgpu_setup())
+        .with_context_setup(bf_app::theme::install)
+        .build_ui_state(
+            |ui, d: &mut Desk| {
+                let mut out = Vec::new();
+                desk::keys(ui.ctx(), &d.state.vm, &mut out);
+                (d.slot)(ui, &d.state.vm, &mut out);
+                ui.ctx().output(|o| {
+                    for c in &o.commands {
+                        if let egui::OutputCommand::CopyText(t) = c {
+                            d.copied.push(t.clone());
+                        }
+                    }
+                });
+                for a in out {
+                    d.log.push(a.clone());
+                    d.state.dispatch(a);
+                }
+            },
+            desk,
+        )
+}
+
+/// The recipe column on the left (330 wide) and the right panel beside it, as the desk shows them.
+fn recipe_and_panel(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    let full = ui.max_rect();
+    let left = Rect::from_min_max(full.min, pos2(full.min.x + 330.0, full.max.y));
+    let right = Rect::from_min_max(pos2(left.max.x, full.min.y), full.max);
+    let mut l = ui.new_child(egui::UiBuilder::new().id_salt("recipe").max_rect(left));
+    recipe_screen::show(&mut l, vm, out);
+    let mut r = ui.new_child(egui::UiBuilder::new().id_salt("panel").max_rect(right));
+    match vm.desk.right {
+        RightPanel::Cards => cards::show(&mut r, vm, out),
+        RightPanel::Roster { side } => recipe_screen::roster(&mut r, vm, side, out),
+        RightPanel::More(row) => more::show(&mut r, vm, row, out),
+    }
+}
+
+pub fn has<S>(harness: &Harness<'_, S>, label: &str) -> bool {
+    harness.query_all_by_label(label).next().is_some()
+}
+
+fn open(harness: &mut Harness<'_, Desk>, row: RecipeRow) {
+    harness.state_mut().state.dispatch(Action::OpenRow(Some(row)));
+    harness.run();
+}
+
+#[test]
+fn each_row_opens_alone() {
+    let _gpu = gpu();
+    let mut harness = slot_harness(COLUMN, recipe::vm(), recipe_screen::show);
+    harness.run();
+    for row in RecipeRow::ALL {
+        assert!(has(&harness, row.name()), "{} is a row", row.name());
+    }
+    assert!(!has(&harness, "Swap"), "every row closed");
+    harness.get_by_label("Fighters").click();
+    harness.run();
+    assert_eq!(harness.state().state.vm.desk.open, Some(RecipeRow::Fighters));
+    assert!(has(&harness, "Swap"), "Fighters is open");
+    harness.get_by_label("Music").click();
+    harness.run();
+    assert_eq!(harness.state().state.vm.desk.open, Some(RecipeRow::Music));
+    assert!(!has(&harness, "Swap"), "opening Music closed Fighters");
+    assert!(has(&harness, "Re-roll music"));
+    harness.get_by_label("Music").click();
+    harness.run();
+    assert_eq!(
+        harness.state().state.vm.desk.open,
+        None,
+        "clicking the open row closes it"
+    );
+}
+
+#[test]
+fn closed_rows_say_what_is_chosen() {
+    let _gpu = gpu();
+    let mut vm = recipe::asked(5, 40);
+    vm.draft.request.by = "@a, @b, @c, @d, @e".to_string();
+    vm.draft.show = Some(ShowChoices {
+        rematch_text: true,
+        ..ShowChoices::of(&vm.settings)
+    });
+    let id = vm.history.record(vm.draft.fighters.clone(), 3, None, 1);
+    vm.history.set_uploaded(id, true);
+    vm.balance.running = Some((12, 29));
+    let bpm = vm.draft.tempo_bpm();
+    let mut harness = slot_harness(COLUMN, vm.clone(), recipe_screen::show);
+    harness.run();
+    let words = [
+        "@a, @b +3 · 5 asked".to_string(),
+        "Flute vs Tuba".to_string(),
+        "Main Event · Purple · REMATCH".to_string(),
+        "Balancing 12 of 29".to_string(),
+        format!("Big top · {bpm:.2} bpm"),
+        "3 captions ready".to_string(),
+    ];
+    for w in &words {
+        assert!(has(&harness, w), "a closed row says {w:?}");
+    }
+    // nobody asked, captions edited, the health line once balanced
+    let mut vm = recipe::vm();
+    vm.draft.captions_edited = true;
+    vm.balance.stats = Some(bf_app::seam::sample::stats());
+    let mut harness = slot_harness(COLUMN, vm, recipe_screen::show);
+    harness.run();
+    for w in ["Nobody", "Captions edited", "Fair · Flute 47% / Trombone 53%"] {
+        assert!(has(&harness, w), "a closed row says {w:?}");
+    }
+}
+
+#[test]
+fn typing_a_name_finds_a_fighter() {
+    let _gpu = gpu();
+    let mut harness = slot_harness((1000.0, 836.0), recipe::vm(), recipe_and_panel);
+    open(&mut harness, RecipeRow::Fighters);
+    harness.get_by_label("Change the right corner").click();
+    harness.run();
+    assert_eq!(
+        harness.state().state.vm.desk.right,
+        RightPanel::Roster { side: 1 },
+        "the roster fills the right panel"
+    );
+    let field = harness.get_by_label("Find a fighter");
+    field.focus();
+    harness.run();
+    harness.get_by_label("Find a fighter").type_text("tub");
+    harness.run();
+    assert_eq!(harness.state().state.vm.desk.find, "tub");
+    // the roster panel lists the matches, the best first
+    let mut chips: Vec<(Rect, String)> = harness
+        .query_all_by_role(egui::accesskit::Role::Button)
+        .filter(|n| n.rect().min.x >= 330.0)
+        .filter_map(|n| n.accesskit_node().label().map(|l| (n.rect(), l)))
+        .filter(|(_, l)| l != "Back to fights")
+        .collect();
+    chips.sort_by(|a, b| (a.0.min.y, a.0.min.x).partial_cmp(&(b.0.min.y, b.0.min.x)).unwrap());
+    assert_eq!(chips.first().map(|c| c.1.as_str()), Some("Tuba"), "{chips:?}");
+    harness.key_press(Key::Enter);
+    harness.run();
+    let d = &harness.state().state;
+    assert!(
+        harness.state().log.contains(&Action::PickFighter {
+            side: 1,
+            name: "TUBA".to_string()
+        }),
+        "{:?}",
+        harness.state().log
+    );
+    assert_eq!(d.vm.draft.fighters[1], "TUBA");
+    assert_eq!(d.vm.desk.right, RightPanel::Cards, "the cards come back");
+    assert!(
+        !harness
+            .state()
+            .log
+            .iter()
+            .any(|a| matches!(a, Action::UseSeed | Action::StarSelected)),
+        "the letters and Enter typed into the field did not act on the desk"
+    );
+}
+
+#[test]
+fn the_arena_pictures_pick_the_arena() {
+    let _gpu = gpu();
+    let mut harness = slot_harness(COLUMN, recipe::arenas(), recipe_screen::show);
+    open(&mut harness, RecipeRow::Show);
+    assert!(
+        harness.state().log.contains(&Action::PreviewsWanted),
+        "Show asks for the previews"
+    );
+    for name in ["Original", "Main Event", "Colosseum", "Ice Rink", "Classic boxing"] {
+        assert!(has(&harness, name), "the arena {name} is a picture to click");
+    }
+    harness.get_by_label("Colosseum").click();
+    harness.run();
+    assert!(harness.state().log.contains(&Action::SetVenue("colosseum".to_string())));
+    assert_eq!(harness.state().state.vm.draft.venue, "colosseum");
+    assert!(!has(&harness, "Classic boxing"), "the moods are the Main Event's");
+    harness.get_by_label("Main Event").click();
+    harness.run();
+    harness.get_by_label("Classic boxing").click();
+    harness.run();
+    assert_eq!(harness.state().state.vm.draft.venue_mood, "classic_boxing");
+    // the show choices are this video's
+    harness.get_by_label("Show REMATCH in place of VS").click();
+    harness.run();
+    let s = &harness.state().state.vm;
+    assert_eq!(s.draft.show.map(|c| c.rematch_text), Some(false));
+    assert!(s.settings.rematch_text, "Settings keep the default");
+}
+
+#[test]
+fn a_rematch_says_how_the_last_one_ended() {
+    let _gpu = gpu();
+    let mut harness = slot_harness(COLUMN, recipe::rematch(), recipe_screen::show);
+    open(&mut harness, RecipeRow::Show);
+    assert!(has(&harness, "Last time: Flute won, in Colosseum"));
+}
+
+#[test]
+fn an_uneven_pair_offers_two_ways_out() {
+    let _gpu = gpu();
+    let mut harness = slot_harness(COLUMN, recipe::uneven(), recipe_screen::show);
+    open(&mut harness, RecipeRow::Fighters);
+    assert!(
+        harness
+            .query_all_by_label_contains("Uneven · Trombone wins 70%")
+            .next()
+            .is_some()
+    );
+    harness.get_by_label("Make it anyway").click();
+    harness.run();
+    assert!(harness.state().state.vm.filters.show_outside);
+    harness.get_by_label("Also accept 1 lead change").click();
+    harness.run();
+    assert_eq!(harness.state().state.vm.filters.min_lead_changes, 1);
+    // a fair pair says nothing
+    let mut harness = slot_harness(COLUMN, recipe::vm(), recipe_screen::show);
+    open(&mut harness, RecipeRow::Fighters);
+    assert!(!has(&harness, "Make it anyway"));
+}
+
+#[test]
+fn copy_puts_the_caption_on_the_clipboard() {
+    let _gpu = gpu();
+    let vm = recipe::vm();
+    let tiktok = vm.draft.captions.tiktok.clone();
+    let mut harness = slot_harness(COLUMN, vm, recipe_screen::show);
+    open(&mut harness, RecipeRow::Caption);
+    harness.get_by_label("Copy the TikTok caption").click();
+    harness.run();
+    assert_eq!(harness.state().copied, [tiktok]);
+}
+
+#[test]
+fn the_recipe_fits_the_smallest_window() {
+    let _gpu = gpu();
+    let mut harness = slot_harness(COLUMN_MIN, recipe::asked(40, 600), recipe_screen::show);
+    open(&mut harness, RecipeRow::Request);
+    let inside = Rect::from_min_size(pos2(0.0, 0.0), vec2(COLUMN_MIN.0, COLUMN_MIN.1));
+    let controls = [
+        "Request",
+        "Fighters",
+        "Show",
+        "Balance",
+        "Music",
+        "Caption",
+        "Requested by",
+        "Their comment",
+        "Their pick",
+        "How many asked",
+        "Add to queue",
+    ];
+    for name in controls {
+        let rect = harness.get_by_label(name).rect();
+        assert!(
+            inside.contains_rect(rect),
+            "{name} is on screen at 1280 × 800: {rect:?}"
+        );
+    }
+    // the asks scroll in their own list; the first is there
+    assert!(
+        harness
+            .query_all_by_label_contains("@sample_fan_00 (YT)")
+            .next()
+            .is_some()
+    );
+    // every other row opened alone fits too
+    for row in [
+        RecipeRow::Fighters,
+        RecipeRow::Show,
+        RecipeRow::Balance,
+        RecipeRow::Music,
+        RecipeRow::Caption,
+    ] {
+        open(&mut harness, row);
+        for name in ["Caption", "Add to queue"] {
+            let rect = harness.get_by_label(name).rect();
+            assert!(inside.contains_rect(rect), "{name} with {row:?} open: {rect:?}");
+        }
+    }
+}

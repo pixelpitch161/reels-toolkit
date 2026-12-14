@@ -420,7 +420,7 @@ fn caption_box(ui: &mut Ui, vm: &ViewModel, well: Rect, name: &str, out: &mut Ve
 /// as many characters as the text (the box's cursor counts characters). The fonts include the PC's own (eframe's
 /// system fonts), so on a PC with an emoji font the emoji are drawn as they are. Characters that join the one before
 /// them into one picture are left alone: the character they join decides what is drawn.
-fn drawable(ui: &Ui, text: &str) -> String {
+pub(crate) fn drawable(ui: &Ui, text: &str) -> String {
     ui.fonts_mut(|f| {
         let font = body();
         text.chars()

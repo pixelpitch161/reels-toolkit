@@ -169,13 +169,25 @@ fn button(
     selected: Option<bool>,
     look: impl FnOnce(&Response) -> Look,
 ) -> Response {
+    named_button(ui, label, label, enabled, selected, look)
+}
+
+/// [`button`] whose accessible name is `name` rather than its label.
+fn named_button(
+    ui: &mut Ui,
+    label: &str,
+    name: &str,
+    enabled: bool,
+    selected: Option<bool>,
+    look: impl FnOnce(&Response) -> Look,
+) -> Response {
     let enabled = enabled && ui.is_enabled();
     let width = fit_width(ui, (label_width(ui, label) + 2.0 * PAD_X).ceil());
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(vec2(width, CONTROL_H), sense);
     response.widget_info(|| match selected {
-        Some(on) => WidgetInfo::selected(Role::Button, enabled, on, label),
-        None => WidgetInfo::labeled(Role::Button, enabled, label),
+        Some(on) => WidgetInfo::selected(Role::Button, enabled, on, name),
+        None => WidgetInfo::labeled(Role::Button, enabled, name),
     });
     if ui.is_rect_visible(rect) {
         let look = if enabled { look(&response) } else { faint_look() };
@@ -236,6 +248,15 @@ pub fn toggle(ui: &mut Ui, label: &str, on: bool) -> Response {
 /// A box button (small actions: "Swap sides", "Remove"): `RAISED` with a 1 px `LINE` border; `HOVER` when hovered.
 pub fn boxed(ui: &mut Ui, label: &str) -> Response {
     button(ui, label, true, None, |response| Look {
+        fill: if response.hovered() { HOVER } else { RAISED },
+        border: Some(LINE),
+        label: TEXT,
+    })
+}
+
+/// A box button showing `label` whose accessible name says more (`name`: "Copy the TikTok caption" for "Copy").
+pub fn boxed_named(ui: &mut Ui, label: &str, name: &str) -> Response {
+    named_button(ui, label, name, true, None, |response| Look {
         fill: if response.hovered() { HOVER } else { RAISED },
         border: Some(LINE),
         label: TEXT,

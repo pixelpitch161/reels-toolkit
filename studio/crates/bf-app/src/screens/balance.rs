@@ -115,7 +115,7 @@ const AXIS_GAP: f32 = 4.0;
 const BUTTON_PAD: f32 = 10.0;
 
 /// Each block's height, the histogram's excepted.
-const SPLIT_BLOCK: f32 = LINE_H + SPLIT_GAP + BAR_H + SPLIT_GAP + SMALL_H;
+pub(crate) const SPLIT_BLOCK: f32 = LINE_H + SPLIT_GAP + BAR_H + SPLIT_GAP + SMALL_H;
 const HANDICAP_BLOCK: f32 = 1.0 + HANDICAP_PAD + 3.0 * CONTROL_H + 2.0 * ROW_GAP + SMALL_H;
 const KO_BLOCK_REST: f32 = LINE_H + SPLIT_GAP + 1.0 + AXIS_GAP + SMALL_H;
 /// Everything in the column but the histogram.
@@ -123,6 +123,16 @@ const FIXED_H: f32 = 2.0 * PAD_Y + SPLIT_BLOCK + HANDICAP_BLOCK + BOX_H + KO_BLO
 
 /// Draws it into `ui` from `vm`, pushing what the owner does to `out`.
 pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    column(ui, vm, true, out);
+}
+
+/// The full controls without the way on to the search: the desk's Balance More panel (Task 10).
+pub(crate) fn controls(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    column(ui, vm, false, out);
+}
+
+/// The column: the win split, the handicap, the numbers, the K.O. times and, with `footer`, "Search seeds".
+fn column(ui: &mut Ui, vm: &ViewModel, footer_row: bool, out: &mut Vec<Action>) {
     let area = ui.max_rect();
     let w = COLUMN_W.min(area.width()).max(0.0).floor();
     let left = (area.center().x - w / 2.0).round();
@@ -143,8 +153,10 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     numbers(&mut block(col, "numbers", w, BOX_H), stats, w);
     col.add_space(BLOCK_GAP);
     ko_times(&mut block(col, "ko times", w, KO_BLOCK_REST + hist_h), stats, w, hist_h);
-    col.add_space(BLOCK_GAP);
-    footer(&mut block(col, "footer", w, CONTROL_H), w, out);
+    if footer_row {
+        col.add_space(BLOCK_GAP);
+        footer(&mut block(col, "footer", w, CONTROL_H), w, out);
+    }
 }
 
 /// The next `h` of the column, `w` wide, as a top-down `Ui` whose ids come from `salt` alone, so what one block
@@ -246,7 +258,7 @@ fn span(x0: f32, x1: f32, y0: f32, y1: f32) -> Rect {
 // 1. The win split
 // ---------------------------------------------------------------------------------------------------------------
 
-fn win_split(ui: &mut Ui, vm: &ViewModel, w: f32) {
+pub(crate) fn win_split(ui: &mut Ui, vm: &ViewModel, w: f32) {
     let [left_name, right_name] = vm.names();
     let stats = vm.balance.stats.as_ref();
     let shares = stats.and_then(left_share);

@@ -573,6 +573,7 @@ impl Engine {
                 out_root,
                 fighters: Some(draft.fighters.clone()),
                 facts,
+                show: draft.show,
             },
         });
     }
@@ -637,6 +638,7 @@ impl Engine {
             venue: crate::model::draft::new_venue(),
             venue_mood: crate::model::draft::new_venue_mood(),
             base: None,
+            show: None,
         }
     }
 }
@@ -915,6 +917,7 @@ mod tests {
             venue: crate::model::draft::new_venue(),
             venue_mood: crate::model::draft::new_venue_mood(),
             base: None,
+            show: None,
         }
     }
 
