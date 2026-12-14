@@ -1451,12 +1451,28 @@ fn summary(ui: &mut Ui, vm: &ViewModel, run: &Run, out: &mut Vec<Action>) {
                     ),
                 };
                 wrapped(ui, RichText::new(words).font(small()).color(MUTED));
+                if let Some(line) = waiting_line(run.waiting()) {
+                    wrapped(ui, RichText::new(line).font(small()).color(TEXT));
+                }
                 if buttons::boxed(ui, "Plan the next run").clicked() {
                     push(out, AutopilotAction::PlanNext);
                 }
             });
         });
     });
+}
+
+/// What Plan the next run leaves out, when pairs still wait on the wall (picked or skipped not yet): "2 pairs still
+/// wait on the wall. Planning the next run leaves them out."
+fn waiting_line(waiting: usize) -> Option<String> {
+    match waiting {
+        0 => None,
+        1 => Some("1 pair still waits on the wall. Planning the next run leaves it out.".to_string()),
+        n => Some(format!(
+            "{} still wait on the wall. Planning the next run leaves them out.",
+            wording::plural(n as u64, "pair", "pairs")
+        )),
+    }
 }
 
 /// One video of the summary: its title card, title, story, what the checks fixed, Play and Show file, its day.

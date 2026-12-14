@@ -236,7 +236,10 @@ waiting on the wall), Episodes, Settings.
   sound outputs, `PlayerCmd::Mute`); when the muted ones fall behind (`too_slow`) they show card frames. Keys
   (`screens::desk` `WALL_KEYS`, Review only): 1 2 3, Left, Right, M, H, X, Space.
 - **Timing** (`state/timing.rs`, `platform.rs`): held videos start through `Queue::next_to_run_at` (a time, or the
-  PC idle for `IDLE_AFTER` = 600 s); desk videos have no hold and go first; a PC that cannot say its idle time counts
+  PC idle for `IDLE_AFTER` = 600 s); a time lets go only at night, from it until the next 7:00 AM, else at the same
+  time the next night (`model::autopilot::night_lets_go`, `AppState::next_held_start`); a run that starts by itself
+  after Tonight's time in the same night holds for that time (`self_start_time`), and the usual run does not start
+  by itself while a pair of the last run is on the wall (`Run::makes_way`); desk videos have no hold and go first; a PC that cannot say its idle time counts
   as idle; after a restart only unheld or interrupted videos pause the queue. Windows: `GetLastInputInfo` against
   `GetTickCount`, and `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)` while the run finds or has
   videos picked, queued or rendering (system sleep only). The app repaints every 15 s while something waits for its

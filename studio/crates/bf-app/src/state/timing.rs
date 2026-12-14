@@ -1,7 +1,7 @@
 //! When held videos may start, the PC's idle time and keeping the PC awake while a run works (UR3).
 //!
-//! A held video (`model::queue::Hold`) waits in the queue until its time has come or the PC has been idle for
-//! [`IDLE_AFTER`] seconds; a video without a hold (the desk's) starts in turn, before any still held. Once started,
+//! A held video (`model::queue::Hold`) waits in the queue until its time has come (and only at night: one whose
+//! night ended at 7:00 AM waits for the same time the next night) or the PC has been idle for [`IDLE_AFTER`] seconds; a video without a hold (the desk's) starts in turn, before any still held. Once started,
 //! a video renders to its end even if the owner comes back. A PC that does not say when it is idle counts as idle,
 //! so idle-held videos then render as Now. The PC is kept awake while the run finds or has videos picked, queued or
 //! rendering (`Run::keeps_awake`); `KeepAwake` is sent only when that changes.
@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use super::{AppState, Effect};
 use crate::model::autopilot::{Run, SelfStart};
-use crate::model::queue::JobState;
+use crate::model::queue::{Hold, JobState};
 
 /// Seconds with no mouse or keys anywhere on the PC after which it counts as idle: 10 minutes.
 pub const IDLE_AFTER: u64 = 600;
@@ -85,17 +85,32 @@ impl AppState {
     }
 
     /// Something waits for a time to come, so the app should look again now and then even with no input (the app
-    /// repaints at most every 15 s while this holds): a held video waits in the queue, or the usual run may start
-    /// by itself (Start by itself is not Off and there is no run).
+    /// repaints at most every 15 s while this holds): a video held for the PC to be idle waits, one held for a time
+    /// has a next start (`next_held_start`), or the usual run may start by itself (Start by itself is not Off, and
+    /// there is no run or it ended with no pair on the wall: `Run::makes_way`).
     pub fn waiting_for_time(&self) -> bool {
-        let held = self
+        let idle_held = self
             .vm
             .queue
             .jobs
             .iter()
-            .any(|job| job.state == JobState::Waiting && job.spec.hold.is_some());
+            .any(|job| job.state == JobState::Waiting && job.spec.hold == Some(Hold::Idle));
         let book = &self.vm.autopilot.book;
-        held || (book.usual.self_start != SelfStart::Off && book.run.is_none())
+        idle_held
+            || self.next_held_start().is_some()
+            || (book.usual.self_start != SelfStart::Off && book.run.as_ref().is_none_or(Run::makes_way))
+    }
+
+    /// When the first video held for a time may start: now when one may, else the start of its next night.
+    pub fn next_held_start(&self) -> Option<u64> {
+        let now = self.clock.now();
+        self.vm
+            .queue
+            .jobs
+            .iter()
+            .filter(|job| job.state == JobState::Waiting)
+            .filter_map(|job| job.spec.hold.and_then(|hold| hold.next_start(now)))
+            .min()
     }
 
     /// The PC counts as idle now: idle for [`IDLE_AFTER`] seconds, or it does not say.
@@ -234,6 +249,38 @@ mod tests {
         assert_eq!(runs(&s.apply(Event::Job { id: 1, update: done() })), vec![2]);
     }
 
+    /// The local time of day `d` of December 2026 at `h`:`m`, in seconds since 1970 UTC.
+    fn local(d: u32, h: u32, m: u32) -> u64 {
+        use chrono::TimeZone as _;
+        let t = chrono::NaiveDate::from_ymd_opt(2026, 12, d)
+            .unwrap()
+            .and_hms_opt(h, m, 0)
+            .unwrap();
+        chrono::Local.from_local_datetime(&t).earliest().unwrap().timestamp() as u64
+    }
+
+    // Review Focus 1: held videos stay held, none starts at once.
+    #[test]
+    fn a_daytime_restart_keeps_tonights_videos_for_the_night() {
+        let (clock, idle) = (dial(local(15, 10, 0)), dial(0));
+        let mut s = app(&clock, &idle);
+        // The app was closed overnight, with two videos held for 2:00 AM on the 15th.
+        let night = local(15, 2, 0);
+        s.vm.queue.add(spec("Flute vs Tuba", Some(Hold::At(night))));
+        s.vm.queue.add(spec("Oboe vs Harp", Some(Hold::At(night))));
+        s.after_restart();
+        assert!(!s.vm.queue.paused);
+        assert!(runs(&frame(&mut s)).is_empty(), "none starts in the day");
+        assert_eq!(s.vm.queue.rendering(), None);
+        assert!(s.waiting_for_time());
+        assert_eq!(s.next_held_start(), Some(local(16, 2, 0)), "the app wakes that night");
+        clock.store(local(16, 1, 59), Ordering::SeqCst);
+        assert!(runs(&frame(&mut s)).is_empty());
+        clock.store(local(16, 2, 0), Ordering::SeqCst);
+        assert_eq!(s.next_held_start(), Some(local(16, 2, 0)));
+        assert_eq!(runs(&frame(&mut s)), vec![1]);
+    }
+
     // Review Focus 3
     #[test]
     fn coming_back_lets_the_rendering_video_finish() {
@@ -364,6 +411,15 @@ mod tests {
         usual.vm.autopilot.book.usual.self_start = crate::model::autopilot::SelfStart::Nightly;
         assert!(usual.waiting_for_time());
         usual.vm.autopilot.book.run = Some(run(&usual, vec![Stage::OnWall]));
+        assert!(!usual.waiting_for_time());
+        // An ended run left in the book: the usual run may still start by itself, unless a pair waits on the wall.
+        let done = Stage::Done {
+            job: 1,
+            folder: "Videos/flute_vs_trombone".into(),
+        };
+        usual.vm.autopilot.book.run = Some(run(&usual, vec![done.clone(), Stage::Skipped]));
+        assert!(usual.waiting_for_time());
+        usual.vm.autopilot.book.run = Some(run(&usual, vec![done, Stage::OnWall]));
         assert!(!usual.waiting_for_time());
     }
 }
