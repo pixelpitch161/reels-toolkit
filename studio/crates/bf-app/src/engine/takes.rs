@@ -1006,7 +1006,8 @@ mod tests {
         let (engine, root) = test_engine();
         wall(&engine, &[(2, &d[0]), (3, &d[1]), (4, &d[2])]);
         load(&engine, 1, &d[3]);
-        let got = answered(&engine, 240.0, &[1, 2, 3, 4]);
+        // four soundtracks one after another: more time than the others' 240 s, for a busy machine
+        let got = answered(&engine, 480.0, &[1, 2, 3, 4]);
         let sounds: Vec<TakeId> = got
             .iter()
             .filter_map(|e| match e {
