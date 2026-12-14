@@ -187,3 +187,32 @@ fn nothing_is_unnamed() {
         assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
     }
 }
+
+/// The real roster on the desk (the Match-up screen's whole-kit check, kept when the screen was retired): the roster
+/// panel offers every fighter the app has, as an enabled chip, and no chip says it is not built.
+#[test]
+fn the_whole_roster_is_offered_on_the_desk() {
+    let _gpu = gpu();
+    let vm = crate::music::kit_vm("bassclarinet_vs_bassoon", Some(RecipeRow::Fighters), false);
+    let fighters = vm.roster.clone().expect("the roster").fighters;
+    assert!(fighters.len() >= 49, "{} fighters", fighters.len());
+    let harness = roster(vm);
+    assert!(
+        harness
+            .query_all_by_label("Not built yet. It arrives in an update.")
+            .next()
+            .is_none()
+    );
+    for f in fighters.iter().filter(|f| f.available) {
+        let chip = harness
+            .query_all_by_role(Role::Button)
+            .find(|n| n.accesskit_node().label().is_some_and(|l| l.starts_with(&f.display)))
+            .unwrap_or_else(|| panic!("a chip for {}", f.display));
+        assert!(!chip.accesskit_node().is_disabled(), "{} is offered", f.display);
+    }
+    assert_eq!(
+        fighters.iter().filter(|f| !f.available).count(),
+        0,
+        "every fighter of the real roster is built"
+    );
+}

@@ -124,11 +124,7 @@ pub struct ViewModel {
     pub health: health::HealthView,
     /// What the desk shows open (UR1).
     pub desk: crate::model::desk::DeskView,
-    // Lane A (Task 8's frame, Task 11) adds its view fields below this line.
 
-    // Lane B (Tasks 9, 10, 14) adds its view fields below this line.
-
-    // Lane C (Tasks 12, 13, 15) adds its view fields below this line.
     /// The To post drawer: the video its panel shows and what was copied (Task 13).
     pub post: post::PostView,
     /// Episodes: the filter, the search, the selected row and its Delete question (Task 15).
@@ -547,9 +543,7 @@ pub enum Action {
     StarredOnly(bool),
     /// Esc: closes the drawer, else leaves Theatre, else closes More.
     Escape,
-    // Lane A (Task 8's frame, Task 11) adds its actions below this line.
 
-    // Lane B (Tasks 9, 10, 14) adds its actions below this line.
     /// The Show section's choices for this video (Settings keeps the defaults). Starts no work.
     SetShow(crate::model::draft::ShowChoices),
     /// The Fighters section's find field, as typed.
@@ -557,7 +551,6 @@ pub enum Action {
     /// The Fighters section's corner to change: the roster fills the right panel for it; `None` puts the fight
     /// cards back. The find field is emptied either way.
     ChangeCorner(Option<usize>),
-    // Lane C (Tasks 12, 13, 15) adds its actions below this line.
     /// The Requests drawer's search, by fighter or handle (Task 12).
     RequestSearch(String),
     /// The Requests drawer's filter chips (Task 12).
@@ -710,11 +703,6 @@ pub struct AppState {
     later: Vec<Effect>,
     /// The health lane (`health.rs`).
     health: health::Lane,
-    // Lane A (Task 8's frame, Task 11) adds its state fields below this line.
-
-    // Lane B (Tasks 9, 10, 14) adds its state fields below this line.
-
-    // Lane C (Tasks 12, 13, 15) adds its state fields below this line.
 }
 
 impl AppState {
@@ -772,11 +760,7 @@ impl AppState {
                 ..Default::default()
             },
             desk: Default::default(),
-            // Lane A (Task 8's frame, Task 11) adds its view fields below this line.
 
-            // Lane B (Tasks 9, 10, 14) adds its view fields below this line.
-
-            // Lane C (Tasks 12, 13, 15) adds its view fields below this line.
             post: Default::default(),
             episodes: Default::default(),
         };
@@ -831,11 +815,6 @@ impl AppState {
             clock: requests::Clock::system(),
             later: Vec::new(),
             health: health::Lane::default(),
-            // Lane A (Task 8's frame, Task 11) adds its state fields below this line.
-
-            // Lane B (Tasks 9, 10, 14) adds its state fields below this line.
-
-            // Lane C (Tasks 12, 13, 15) adds its state fields below this line.
         }
     }
 
@@ -992,11 +971,8 @@ impl AppState {
             | Action::TagFilter(_)
             | Action::StarredOnly(_)
             | Action::Escape) => self.desk_action(a, &mut fx),
-            // Lane A (Task 8's frame, Task 11) adds its arms below this line.
 
-            // Lane B (Tasks 9, 10, 14) adds its arms below this line.
             a @ (Action::SetShow(_) | Action::SetFind(_) | Action::ChangeCorner(_)) => self.recipe_action(a, &mut fx),
-            // Lane C (Tasks 12, 13, 15) adds its arms below this line.
             Action::RequestSearch(text) => self.request_search(text),
             Action::FilterRequests(filter) => self.filter_requests(filter),
             Action::SelectRequest(i) => self.select_request(i),
@@ -1176,12 +1152,13 @@ mod tests;
 #[cfg(test)]
 mod desk_tests;
 
-// Each lane's own state tests (they share `tests`'s helpers, which are `pub(super)`).
+// The desk's state tests by part: the frame and timeline, the recipe and cards, the drawers and Episodes, and the
+// three views (they share `tests`'s helpers, which are `pub(super)`).
 #[cfg(test)]
-mod lane_a_tests;
+mod drawer_tests;
 #[cfg(test)]
-mod lane_b_tests;
+mod frame_tests;
 #[cfg(test)]
-mod lane_c_tests;
+mod recipe_tests;
 #[cfg(test)]
-mod lane_d_tests;
+mod views_tests;
