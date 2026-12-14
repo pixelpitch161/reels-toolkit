@@ -202,11 +202,19 @@ impl Pictures {
         self.app.state.vm.shortlist.rows.get(i).map(|r| r.seed)
     }
 
-    /// A run of the guide's one pair, on the wall with the fights the desk's search found that fit the story (in
-    /// the wall's order, as the finding lane's `Found` gives them), its fight the desk's own.
+    /// A run of the guide's one pair, on the wall with the fights the desk's search found that fit the story (as
+    /// many as a run's finding keeps, in the wall's order, as the finding lane's `Found` gives them), its fight the
+    /// desk's own.
     fn wall_run(&self) -> Run {
         let vm = &self.app.state.vm;
-        let fits: Vec<StoryView> = vm.shortlist.rows.iter().filter(|r| r.fits).cloned().collect();
+        let fits: Vec<StoryView> = vm
+            .shortlist
+            .rows
+            .iter()
+            .filter(|r| r.fits)
+            .take(crate::engine::finder::WANT_FITS)
+            .cloned()
+            .collect();
         let draft = vm.draft.clone();
         let pair = RunPair {
             fighters: draft.fighters.clone(),
