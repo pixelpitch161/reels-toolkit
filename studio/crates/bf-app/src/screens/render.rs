@@ -148,7 +148,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         LINE_SOFT,
     );
     let mut column = ui.new_child(UiBuilder::new().id_salt("render checks").max_rect(right));
-    checks(&mut column, vm, right);
+    checks(&mut column, vm, right, false);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -493,7 +493,7 @@ fn queue_words(vm: &ViewModel) -> String {
 }
 
 /// The queue: its header, then its rows in a scroll area.
-fn queue(ui: &mut Ui, vm: &ViewModel, rect: Rect, out: &mut Vec<Action>) {
+pub(crate) fn queue(ui: &mut Ui, vm: &ViewModel, rect: Rect, out: &mut Vec<Action>) {
     let header = Rect::from_min_size(rect.min, vec2(rect.width(), HEADER_H.min(rect.height())));
     ui.painter().rect_filled(
         Rect::from_x_y_ranges(rect.x_range(), header.max.y - 1.0..=header.max.y),
@@ -897,8 +897,9 @@ fn thumbnail(painter: &Painter, rect: Rect, colors: [[u8; 3]; 2]) {
 // The check list
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The check list of the job shown, in `column`, padded 14 x 12.
-fn checks(ui: &mut Ui, vm: &ViewModel, column: Rect) {
+/// The check list of the job shown, in `column`, padded 14 x 12. With `wrap` a line's note wraps onto as many
+/// lines as it needs (the Queue drawer, US1); without, it ends in "…" (the Render screen).
+pub(crate) fn checks(ui: &mut Ui, vm: &ViewModel, column: Rect, wrap: bool) {
     let inner = column.shrink2(vec2(CHECKS_PAD.0, CHECKS_PAD.1));
     let mut c = ui.new_child(
         UiBuilder::new()
@@ -922,7 +923,7 @@ fn checks(ui: &mut Ui, vm: &ViewModel, column: Rect) {
             ui.add_space(CHECKS_GAP);
         }
         let line = job.steps.iter().find(|l| l.key == *key);
-        check_line(ui, job, *key, line);
+        check_line(ui, job, *key, line, wrap);
     }
 }
 
@@ -947,7 +948,7 @@ fn check_note(job: &Job, key: StepKey, line: Option<&StepLine>) -> String {
 
 /// One line of the check list, at least 26 tall: its icon and name, and its note under the name in small `MUTED`.
 /// To do: `MUTED` with a `FAINT` icon; in progress (and the line a job failed at): `TEXT_STRONG`; done: `TEXT`.
-fn check_line(ui: &mut Ui, job: &Job, key: StepKey, line: Option<&StepLine>) {
+fn check_line(ui: &mut Ui, job: &Job, key: StepKey, line: Option<&StepLine>, wrap: bool) {
     let state = line.map_or(StepState::Todo, |l| l.state);
     let (icon, icon_colour, colour) = match state {
         StepState::Done => (Icon::Done, TEXT, TEXT),
@@ -956,7 +957,12 @@ fn check_line(ui: &mut Ui, job: &Job, key: StepKey, line: Option<&StepLine>) {
     };
     let note = check_note(job, key, line);
     let name_h = line_h(ui, &body());
-    let note_h = if note.is_empty() { 0.0 } else { line_h(ui, &small()) };
+    let note_w = (ui.available_width() - ICON - ICON_GAP).max(1.0);
+    let note_h = match (note.is_empty(), wrap) {
+        (true, _) => 0.0,
+        (false, false) => line_h(ui, &small()),
+        (false, true) => wrapped_h(ui, &note, small(), note_w),
+    };
     // The name sits where it would in the middle of a 26 tall line; a note adds its height under it.
     let pad = ((CHECK_H - name_h) / 2.0).max(0.0).floor();
     let height = (pad + name_h + note_h + pad).max(CHECK_H);
@@ -973,6 +979,11 @@ fn check_line(ui: &mut Ui, job: &Job, key: StepKey, line: Option<&StepLine>) {
     let mut c = child(ui, words, step_title(key), Layout::top_down(Align::Min));
     plain(&mut c, RichText::new(step_title(key)).font(body()).color(colour));
     if !note.is_empty() {
-        plain(&mut c, RichText::new(note).font(small()).color(MUTED));
+        let text = RichText::new(note).font(small()).color(MUTED);
+        if wrap {
+            wrapped(&mut c, text);
+        } else {
+            plain(&mut c, text);
+        }
     }
 }
