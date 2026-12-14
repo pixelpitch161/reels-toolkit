@@ -33,6 +33,38 @@ pub enum Hold {
     Idle,
 }
 
+impl Hold {
+    /// The hold lets its video start: its time has come (`now`, seconds since 1970 UTC), or the PC is idle.
+    pub fn lets_go(&self, now: u64, idle: bool) -> bool {
+        match self {
+            Hold::At(at) => now >= *at,
+            Hold::Idle => idle,
+        }
+    }
+}
+
+/// What a held video waits for, in words, for its queue row: "Waits for 2:00 AM" (this PC's time of day),
+/// "Waits until the PC is idle".
+pub fn hold_words(hold: &Hold) -> String {
+    use chrono::Timelike as _;
+    match hold {
+        Hold::At(at) => {
+            let local = i64::try_from(*at)
+                .ok()
+                .and_then(|at| chrono::DateTime::from_timestamp(at, 0))
+                .map(|t| t.with_timezone(&chrono::Local));
+            match local {
+                Some(t) => format!(
+                    "Waits for {}",
+                    super::autopilot::clock_words(t.hour() as u8, t.minute() as u8)
+                ),
+                None => "Waits for its time".to_string(),
+            }
+        }
+        Hold::Idle => "Waits until the PC is idle".to_string(),
+    }
+}
+
 /// Everything a job needs to render one video, fixed when it is queued.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct JobSpec {
@@ -254,15 +286,37 @@ impl Queue {
         self.jobs.iter().find(|job| is_rendering(job)).map(|job| job.id)
     }
 
-    /// The job to start next: the first waiting one. None while the queue is paused or a job is rendering.
+    /// The job to start next among those that wait for nothing: the first waiting one with no hold. None while the
+    /// queue is paused or a job is rendering.
     pub fn next_to_run(&self) -> Option<JobId> {
+        self.next_where(|hold| hold.is_none())
+    }
+
+    /// The job to start next at `now` (seconds since 1970 UTC), with the PC `idle` or not: the first waiting one
+    /// with no hold, a time that has come, or `Hold::Idle` while idle. A video queued from the desk (no hold) thus
+    /// starts before run videos still held, wherever it is in line. None while the queue is paused or a job is
+    /// rendering.
+    pub fn next_to_run_at(&self, now: u64, idle: bool) -> Option<JobId> {
+        self.next_where(|hold| hold.is_none_or(|h| h.lets_go(now, idle)))
+    }
+
+    fn next_where(&self, free: impl Fn(Option<&Hold>) -> bool) -> Option<JobId> {
         if self.paused || self.rendering().is_some() {
             return None;
         }
         self.jobs
             .iter()
-            .find(|job| job.state == JobState::Waiting)
+            .find(|job| job.state == JobState::Waiting && free(job.spec.hold.as_ref()))
             .map(|job| job.id)
+    }
+
+    /// Waiting jobs that wait for nothing but their turn: no hold, or interrupted when the app closed (it was
+    /// rendering, so its hold had let it go).
+    pub fn waiting_free(&self) -> usize {
+        self.jobs
+            .iter()
+            .filter(|job| job.state == JobState::Waiting && (job.spec.hold.is_none() || job.interrupted))
+            .count()
     }
 
     /// Starts a job: it renders from frame 0 of 1,830, its ten check lines are to do, and it is no longer marked as
@@ -384,11 +438,13 @@ impl Queue {
     }
 
     /// After the app starts with a saved queue: a job still marked as rendering waits again, first in line and marked
-    /// as interrupted, and the queue is paused if anything waits, so nothing starts before the owner says so. Returns
-    /// how many waiting jobs are marked as interrupted, by this call or by the file.
+    /// as interrupted, and the queue is paused if anything waits for nothing but its turn, so nothing starts before
+    /// the owner says so. Held videos alone do not pause it: they still wait for their own time (an autopilot run's
+    /// Tonight goes on after the app was closed and opened again). Returns how many waiting jobs are marked as
+    /// interrupted, by this call or by the file.
     pub fn after_restart(&mut self) -> usize {
         self.rendering_waits_again();
-        if self.jobs.iter().any(|job| job.state == JobState::Waiting) {
+        if self.waiting_free() > 0 {
             self.paused = true;
         }
         self.jobs
@@ -954,5 +1010,73 @@ mod tests {
         let before = q.clone();
         q.trim();
         assert_eq!(q, before);
+    }
+
+    fn held(title: &str, hold: Hold) -> JobSpec {
+        JobSpec {
+            hold: Some(hold),
+            ..spec(title)
+        }
+    }
+
+    #[test]
+    fn held_jobs_wait_and_free_jobs_go_first() {
+        let mut q = Queue::new();
+        let tonight = q.add(held("Tonight", Hold::At(10_000)));
+        let idle = q.add(held("Idle", Hold::Idle));
+        let free = q.add(spec("Free"));
+        // Before the time and with the PC in use, only the free job may start, though it is last in line.
+        assert_eq!(q.next_to_run_at(9_999, false), Some(free));
+        assert_eq!(q.next_to_run(), Some(free));
+        q.start(free);
+        assert_eq!(q.next_to_run_at(9_999, false), None);
+        q.apply(free, done());
+        assert_eq!(q.next_to_run_at(9_999, false), None);
+        assert_eq!(q.next_to_run(), None);
+        // The PC idle frees the idle hold; the time come frees the timed one, first in line.
+        assert_eq!(q.next_to_run_at(9_999, true), Some(idle));
+        assert_eq!(q.next_to_run_at(10_000, false), Some(tonight));
+        assert_eq!(q.next_to_run_at(10_000, true), Some(tonight));
+        // A paused queue starts nothing, held or not.
+        q.paused = true;
+        assert_eq!(q.next_to_run_at(10_000, true), None);
+        q.paused = false;
+        // One at a time still.
+        q.start(tonight);
+        assert_eq!(q.next_to_run_at(10_000, true), None);
+    }
+
+    #[test]
+    fn held_jobs_do_not_pause_the_queue_after_a_restart() {
+        let mut q = Queue::new();
+        q.add(held("Tonight", Hold::At(10_000)));
+        q.add(held("Idle", Hold::Idle));
+        assert_eq!(q.after_restart(), 0);
+        assert!(!q.paused, "held videos wait for their own time, not for Resume");
+        // A free waiting job, or an interrupted held one, still pauses it.
+        let mut free = q.clone();
+        free.add(spec("Free"));
+        free.after_restart();
+        assert!(free.paused);
+        let mut cut = q.clone();
+        let id = cut.jobs[0].id;
+        cut.start(id);
+        assert_eq!(cut.after_restart(), 1);
+        assert!(cut.paused);
+    }
+
+    #[test]
+    fn hold_words_say_what_it_waits_for() {
+        use chrono::TimeZone as _;
+        let local = |h, m| {
+            let at = chrono::NaiveDate::from_ymd_opt(2026, 12, 15)
+                .unwrap()
+                .and_hms_opt(h, m, 0)
+                .unwrap();
+            chrono::Local.from_local_datetime(&at).earliest().unwrap().timestamp() as u64
+        };
+        assert_eq!(hold_words(&Hold::At(local(2, 0))), "Waits for 2:00 AM");
+        assert_eq!(hold_words(&Hold::At(local(23, 30))), "Waits for 11:30 PM");
+        assert_eq!(hold_words(&Hold::Idle), "Waits until the PC is idle");
     }
 }

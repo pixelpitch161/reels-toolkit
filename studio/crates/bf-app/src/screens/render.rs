@@ -393,10 +393,11 @@ fn row_state(job: &Job) -> RowState {
             offers: vec![("Cancel", Action::Queue(QueueAction::Cancel(id)))],
         },
         JobState::Waiting => RowState {
-            lines: vec![muted(if job.interrupted {
-                "Waiting. It was interrupted when the app closed."
-            } else {
-                "Waiting"
+            lines: vec![muted(&match (&job.spec.hold, job.interrupted) {
+                (_, true) => "Waiting. It was interrupted when the app closed.".to_string(),
+                // an autopilot run's video, held for its time or for the PC to be idle
+                (Some(hold), false) => crate::model::queue::hold_words(hold),
+                (None, false) => "Waiting".to_string(),
             })],
             offers: vec![remove],
         },
