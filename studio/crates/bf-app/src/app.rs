@@ -317,6 +317,8 @@ impl BfApp {
             state.show_saved_requests(text, saved);
         }
         state.set_health_book(boot.health);
+        // The PC's own idle reading (autopilot timing); tests keep the state's default, which never says.
+        state.set_idle(crate::state::timing::Idle::system());
         let started = Instant::now();
         let now: Now = Box::new(move || started.elapsed());
         let player = Player::new(workers, boot.audio, now, waker(&cc.egui_ctx));
@@ -546,6 +548,10 @@ impl eframe::App for BfApp {
             }
             if live.player.wants_repaint() {
                 ctx.request_repaint();
+            }
+            // A held video or the usual run waits for a time: look again within 15 s, even with no input.
+            if self.state.waiting_for_time() {
+                ctx.request_repaint_after(std::time::Duration::from_secs(15));
             }
             if let Some(frame) = picture {
                 self.show_frame(frame);

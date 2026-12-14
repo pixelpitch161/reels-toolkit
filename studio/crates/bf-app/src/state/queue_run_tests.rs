@@ -1744,3 +1744,32 @@ fn the_damage_number_size_is_saved_and_rides_on_the_next_video() {
     s.dispatch(Action::SetNumberSize(50));
     assert_eq!(s.job_fight_toml(&opened), opened.fight_toml);
 }
+
+// Review Focus 2: a video queued from the desk renders at once, before the run's videos held for tonight.
+#[test]
+fn a_desk_video_renders_before_held_run_videos() {
+    use crate::model::queue::Hold;
+    const NOW: u64 = 1_765_800_000;
+    let mut s = all_well();
+    s.set_clock(crate::state::requests::Clock::new(|| NOW));
+    s.set_idle(crate::state::timing::Idle::fixed(Some(0)));
+    let tonight = JobSpec {
+        hold: Some(Hold::At(NOW + 3_600)),
+        ..spec("Oboe vs Harp")
+    };
+    let fx = s.apply(Event::Enqueued { spec: tonight });
+    assert!(!sent(&fx).iter().any(|c| matches!(c, Command::RunJob { .. })), "{fx:?}");
+    assert_eq!(state_of(&s, 1), JobState::Waiting);
+    // The desk's Add to queue: no hold, so it starts at once, though it is behind the held one in line.
+    let fx = s.dispatch(Action::AddToQueue);
+    let Some(Command::Enqueue { hold: None, .. }) = sent(&fx).into_iter().next() else {
+        panic!("{fx:?}")
+    };
+    let fx = s.apply(enqueued("Flute vs Trombone"));
+    assert!(sent(&fx).iter().any(|c| is_run(c, 2)), "{fx:?}");
+    assert_eq!(state_of(&s, 1), JobState::Waiting);
+    // Done: the held video still waits for its time.
+    let fx = s.apply(job(2, done()));
+    assert!(!sent(&fx).iter().any(|c| matches!(c, Command::RunJob { .. })), "{fx:?}");
+    assert_eq!(state_of(&s, 1), JobState::Waiting);
+}
