@@ -2,7 +2,9 @@
 //! no vague button.
 
 use bf_app::app::BfApp;
-use bf_app::fixtures::{balance, base, desk, drawers, library, matchup, music, recipe, render, seeds, settings};
+use bf_app::fixtures::{
+    autopilot, balance, base, desk, drawers, library, matchup, music, recipe, render, seeds, settings,
+};
 use bf_app::model::View;
 use bf_app::model::desk::{Drawer, RecipeRow, RightPanel};
 use bf_app::model::shortlist::SearchState;
@@ -18,7 +20,7 @@ use crate::common::{REF, app_harness, gpu, wgpu_setup};
 /// the fight"), "HUD" ("Captions and HUD clear of the apps' buttons"), the toolbar button "Update" and the seed
 /// search's button "Stop" ("runs until you press Stop"). Then the programs and places the update and removal texts
 /// name (plan M6, Task 13): "Git" and "Rust" ("because Git (or Rust) is not installed") and the Start menu ("its Start menu and desktop shortcuts").
-const NAMES: [&str; 38] = [
+const NAMES: [&str; 44] = [
     "LU",
     "HUD",
     "Update",
@@ -60,6 +62,14 @@ const NAMES: [&str; 38] = [
     "TT",
     "YouTube",
     "French",
+    // The autopilot's two views (UR3) and the To post tick, named mid-sentence ("Open Autopilot", "tick Uploaded").
+    "Autopilot",
+    "Review",
+    "Uploaded",
+    // Times of day ("2:00 AM", "6 PM") and the trust dial's "Find fights, I pick".
+    "AM",
+    "PM",
+    "I",
 ];
 
 /// The arenas' names as the Match-up's "Arena" dropdown shows them (2026-12-09): names, like the fighters' and
@@ -127,6 +137,11 @@ fn screens() -> Vec<(&'static str, ViewModel)> {
         ("balance more", with_more(balance::vm(), RecipeRow::Balance)),
         ("fighters more", with_more(matchup::vm(), RecipeRow::Fighters)),
         ("music more", with_more(music::vm(), RecipeRow::Music)),
+        ("autopilot plan", autopilot::plan()),
+        ("autopilot plan with its rules", editing_rules(autopilot::plan())),
+        ("autopilot running", autopilot::running()),
+        ("autopilot summary", autopilot::summary().0),
+        ("review", autopilot::wall()),
     ]
 }
 
@@ -137,6 +152,12 @@ fn with_drawer(mut vm: ViewModel, drawer: Drawer) -> ViewModel {
 
 fn in_view(mut vm: ViewModel, view: View) -> ViewModel {
     vm.view = view;
+    vm
+}
+
+/// The plan with the house rules table open.
+fn editing_rules(mut vm: ViewModel) -> ViewModel {
+    vm.autopilot.plan.editing_rules = true;
     vm
 }
 

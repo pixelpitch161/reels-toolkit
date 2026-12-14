@@ -1,7 +1,8 @@
 //! The To post drawer and the post panel (UR2.7, UM8, US2, US11, Task 13).
 //!
 //! Layout, inside the drawer's body (810 wide): a header 52 tall ("To post", "{n} videos not marked uploaded yet"),
-//! then the list of videos to post on the left (220 wide: cover, pair, "Rendered {time ago}") and the post panel on
+//! then the list of videos to post on the left (220 wide: cover, pair, "Rendered {time ago}", or the posting day an
+//! autopilot run gave it, "Post today, 6 PM") and the post panel on
 //! the right, in a scroll area: the title and folder name; the cover beside one row per platform (YouTube with "Copy
 //! title" and "Copy description", Instagram and TikTok with "Copy caption"; each with "Show file"); the one
 //! "Uploaded" tick; "Tell the people who asked", a ready reply per handle with "Copy reply"; and the next request
@@ -12,7 +13,9 @@
 
 use egui::{Align, Label, Layout, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, vec2};
 
+use super::autopilot::day_at;
 use super::requests::{key_cap, now};
+use crate::model::autopilot::post_words;
 use crate::model::history::FightRecord;
 use crate::state::post::{PostCopy, entry_of, next_request, replies, shown, to_post};
 use crate::state::requests::ago;
@@ -180,7 +183,12 @@ fn item(ui: &mut Ui, vm: &ViewModel, row: &FightRecord, chosen: bool, out: &mut 
                 plain(ui, RichText::new(n).font(body()).color(colour));
             });
         }
-        let when = format!("Rendered {}", ago(row.made, now(ui.ctx())));
+        // a video an autopilot run gave a posting day says the day; the others when they rendered
+        let today = now(ui.ctx());
+        let when = match row.video.as_ref().and_then(|v| v.post_day) {
+            Some(day) => post_words(day, vm.autopilot.book.rules.post.hour, day_at(today)),
+            None => format!("Rendered {}", ago(row.made, today)),
+        };
         plain(ui, RichText::new(when).font(small()).color(MUTED));
     });
 }
