@@ -150,6 +150,8 @@ impl AppState {
             e @ Event::Folder { .. } => self.queue_event(e, fx),
             e @ Event::FolderPicked { .. } => self.queue_event(e, fx),
             e @ Event::Problem { .. } => self.queue_event(e, fx),
+            // Episodes' Delete answered (`episodes.rs`).
+            Event::VideoDeleted { folder, problem } => self.video_deleted(folder, problem, fx),
             // The fight cards' frames and the arena previews (`pictures.rs`).
             e @ (Event::CardFrames { .. } | Event::CardFramesFailed { .. } | Event::ArenaPreview { .. }) => {
                 self.take_pictures(e)

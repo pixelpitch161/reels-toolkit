@@ -276,7 +276,11 @@ pub(crate) fn breaks(text: &str, names: &[String]) -> Vec<String> {
         if before.ends_with('.') || before.ends_with(':') || before == "\u{b7}" {
             continue;
         }
-        if core.chars().any(|c| c.is_ascii_digit() || c == '\\' || c == '_') {
+        // a number, a path (either separator) or a file stem
+        if core
+            .chars()
+            .any(|c| c.is_ascii_digit() || c == '\\' || c == '/' || c == '_')
+        {
             continue;
         }
         let bare = core.trim_end_matches([

@@ -582,7 +582,7 @@ pub enum Action {
     ReopenEpisode(crate::model::episodes::EpisodeKey),
     /// "Rematch": a new draft of the row's pair (Task 15).
     RematchEpisode(crate::model::episodes::EpisodeKey),
-    /// "Post": To post open on the row's video (Task 15).
+    /// "Post": To post open on the row's video, only when it is in To post (Task 15).
     PostEpisode(u64),
     /// "Show file": the row's video file selected in its folder (Task 15).
     ShowEpisodeFile(crate::model::episodes::EpisodeKey),
@@ -590,7 +590,8 @@ pub enum Action {
     AskDeleteEpisode,
     /// "Keep it": the question goes away (Task 15).
     KeepEpisode,
-    /// The question's "Delete": the history row and its video folder go (Task 15).
+    /// The question's "Delete": its video folder deleted, then (once the engine says it is gone) the history row
+    /// (Task 15).
     DeleteEpisode(crate::model::episodes::EpisodeKey),
 }
 

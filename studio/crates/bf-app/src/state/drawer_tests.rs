@@ -259,15 +259,71 @@ fn episodes_delete_asks_then_removes_the_row_and_folder() {
     s.dispatch(Action::AskDeleteEpisode);
     let fx = s.dispatch(Action::DeleteEpisode(key));
     let folder = drawers::videos().join("tuba_vs_euphonium_2207");
+    assert_eq!(sent(&fx), [Command::DeleteVideo { folder: folder.clone() }]);
+    // nothing goes until the engine says the folder is gone
+    assert!(s.vm.history.fight(ids.tuba_euphonium).is_some());
+    assert!(s.vm.library.entries.iter().any(|e| e.folder == folder));
+    assert!(!fx.iter().any(|e| matches!(e, Effect::SaveHistory(_))));
+    assert!(!s.vm.episodes.asking_delete);
+    let fx = s.apply(Event::VideoDeleted {
+        folder: folder.clone(),
+        problem: None,
+    });
     assert!(s.vm.history.fight(ids.tuba_euphonium).is_none());
     assert!(!s.vm.library.entries.iter().any(|e| e.folder == folder));
-    assert_eq!(sent(&fx), [Command::DeleteVideo { folder }]);
+    assert!(!s.vm.library.covers.contains_key(&folder));
     assert!(fx.iter().any(|e| matches!(e, Effect::SaveHistory(_))));
     assert_eq!(s.vm.episodes.selected, None);
-    assert!(!s.vm.episodes.asking_delete);
+    assert!(s.vm.notices.is_empty());
     // an old episode with no folder: only its row goes
     let fx = s.dispatch(Action::DeleteEpisode(EpisodeKey::Fight(0)));
     assert!(sent(&fx).is_empty() && s.vm.history.fight(0).is_none());
+}
+
+#[test]
+fn episodes_a_refused_delete_keeps_the_row_and_says_why() {
+    use crate::model::episodes::EpisodeKey;
+    let (vm, ids) = drawers::episodes();
+    let mut s = AppState::showing(vm);
+    let key = EpisodeKey::Fight(ids.flute_tuba);
+    let before = s.vm.history.fight(ids.flute_tuba).cloned();
+    s.dispatch(Action::SelectEpisode(key.clone()));
+    s.dispatch(Action::AskDeleteEpisode);
+    let folder = drawers::videos().join("flute_vs_tuba_890");
+    let fx = s.dispatch(Action::DeleteEpisode(key.clone()));
+    assert_eq!(sent(&fx), [Command::DeleteVideo { folder: folder.clone() }]);
+    let words = format!(
+        "{} holds Thumbs.db, which the app did not make, so the folder was not deleted.",
+        folder.display()
+    );
+    let fx = s.apply(Event::VideoDeleted {
+        folder: folder.clone(),
+        problem: Some(words.clone()),
+    });
+    // the row keeps its tick and its request link; the folder stays listed; nothing is saved
+    assert_eq!(s.vm.history.fight(ids.flute_tuba).cloned(), before);
+    assert!(s.vm.library.entries.iter().any(|e| e.folder == folder));
+    assert!(s.vm.library.covers.contains_key(&folder));
+    assert!(!fx.iter().any(|e| matches!(e, Effect::SaveHistory(_))));
+    assert_eq!(s.vm.notices, [Notice { text: words }]);
+    assert_eq!(s.vm.episodes.selected, Some(key), "still selected");
+}
+
+#[test]
+fn episodes_post_opens_only_a_video_in_to_post() {
+    use crate::model::desk::Drawer;
+    let (vm, ids) = drawers::episodes();
+    let mut s = AppState::showing(vm);
+    // ticked Uploaded: not in To post, so the drawer would show another video
+    s.dispatch(Action::PostEpisode(ids.uploaded));
+    assert_eq!(s.vm.desk.drawer, None);
+    assert_eq!(s.vm.post.selected, None);
+    // an old episode with no folder on disk
+    s.dispatch(Action::PostEpisode(0));
+    assert_eq!(s.vm.desk.drawer, None);
+    s.dispatch(Action::PostEpisode(ids.flute_tuba));
+    assert_eq!(s.vm.desk.drawer, Some(Drawer::ToPost));
+    assert_eq!(crate::state::post::shown(&s.vm), Some(ids.flute_tuba));
 }
 
 #[test]

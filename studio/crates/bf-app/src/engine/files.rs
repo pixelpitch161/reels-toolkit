@@ -23,7 +23,8 @@
 //!   is ignored (the open one answers). Once [`set_parent_window`] has been given the app's window, the dialog
 //!   belongs to it: it opens in front of the app, and the app's window takes no clicks while it is open.
 //! - `DeleteVideo`: deletes a video folder holding only what a render leaves (each file by name, then the empty
-//!   folder), else a `Problem` in words and nothing deleted ([`delete_video`]).
+//!   folder), else nothing deleted ([`delete_video`]); then `VideoDeleted`, with why in words when the folder is
+//!   still there ([`delete_answer`]).
 //! - `RevealFile`: shows the file selected in its folder in the PC's file browser (`explorer.exe /select,`) without
 //!   waiting for it; only a file that is there is shown, else a `Problem` in words.
 //! - `RevealFolder`: shows the folder in the PC's file browser without waiting for it; only a folder that is there
@@ -101,15 +102,15 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
         Command::CreateFolder { root } => folder(state, ctx, root, String::new(), true),
         Command::PickFolder { start } => pick(state, ctx, start),
         Command::DeleteVideo { folder } => {
+            let asked = folder.clone();
             ctx.spawn(
                 "engine: delete video",
                 "deleting the video",
-                move |ctx| {
-                    if let Err(text) = delete_video(&folder) {
-                        ctx.emit(problem(text));
-                    }
+                move |ctx| ctx.emit(delete_answer(folder)),
+                move |text| Event::VideoDeleted {
+                    folder: asked,
+                    problem: Some(text),
                 },
-                problem,
             );
         }
         Command::RevealFile { path } => {
@@ -1030,6 +1031,17 @@ fn reveal(path: &Path) -> Result<(), String> {
     })
 }
 
+/// Deletes the video folder `folder` ([`delete_video`]) and answers: gone (deleted, or not there to begin with),
+/// else why it is still there, in words. Episodes drops the video's history row only on a gone answer.
+fn delete_answer(folder: PathBuf) -> Event {
+    let problem = match delete_video(&folder) {
+        Ok(()) => None,
+        Err(_) if fs::symlink_metadata(&folder).is_err() => None,
+        Err(text) => Some(text),
+    };
+    Event::VideoDeleted { folder, problem }
+}
+
 /// Deletes the video folder `folder` (Episodes' Delete, after its question): only when it is a real folder (not a
 /// link, not hidden) holding nothing but plain files a render leaves there (`cover.png`, `caption.txt`, the
 /// encoding note, and files ending in `.mp4` or `.toml`); then each of those files by name, and the folder with
@@ -1853,6 +1865,35 @@ mod tests {
                 .unwrap_err()
                 .contains("not there any more")
         );
+    }
+
+    #[test]
+    fn a_delete_is_answered_gone_only_when_the_folder_is_gone() {
+        let (_temp, videos) = output_folder("a_delete_is_answered_gone_only_when_the_folder_is_gone");
+        let answer = |folder: &Path| match delete_answer(folder.to_path_buf()) {
+            Event::VideoDeleted { folder: f, problem } if f == folder => problem,
+            other => panic!("{other:?}"),
+        };
+        // a folder holding what a render leaves: gone
+        let made = video(&videos, "flute_vs_trombone", &fight_toml(7, [1.0, 1.0]));
+        fs::write(made.join("flute_vs_trombone.mp4"), b"video").unwrap();
+        assert_eq!(answer(&made), None);
+        assert!(!made.exists());
+        // a folder that also holds a file Windows made: refused, with why, and every file left
+        let thumbs = video(&videos, "tuba_vs_flute", &fight_toml(8, [1.0, 1.0]));
+        fs::write(thumbs.join("tuba_vs_flute.mp4"), b"video").unwrap();
+        fs::write(thumbs.join("Thumbs.db"), b"x").unwrap();
+        let why = answer(&thumbs).expect("refused");
+        assert!(why.contains("Thumbs.db") && why.contains("was not deleted"), "{why}");
+        for file in ["tuba_vs_flute.mp4", "cover.png", "Thumbs.db"] {
+            assert!(thumbs.join(file).exists(), "{file}");
+        }
+        // a folder already gone is gone
+        assert_eq!(answer(&videos.join("gone")), None);
+        // a file in a folder's place is not a video folder: refused
+        let file = videos.join("a_file");
+        fs::write(&file, b"x").unwrap();
+        assert!(answer(&file).is_some() && file.exists());
     }
 
     #[test]
