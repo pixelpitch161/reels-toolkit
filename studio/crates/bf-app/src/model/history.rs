@@ -173,10 +173,15 @@ impl History {
         }
     }
 
-    /// Keeps `facts` as row `id`'s video, in place of any older one. False when there is no row `id`.
-    pub fn set_video(&mut self, id: u64, facts: VideoFacts) -> bool {
+    /// Keeps `facts` as row `id`'s video, in place of any older one. Facts that name no request keep the request
+    /// the older ones named: a fight opened from its file names none, and rendering it again is still the video
+    /// made for that request. False when there is no row `id`.
+    pub fn set_video(&mut self, id: u64, mut facts: VideoFacts) -> bool {
         match self.fights.iter_mut().find(|row| row.id == id) {
             Some(row) => {
+                if facts.request.is_none() {
+                    facts.request = row.video.take().and_then(|old| old.request);
+                }
                 row.video = Some(facts);
                 true
             }

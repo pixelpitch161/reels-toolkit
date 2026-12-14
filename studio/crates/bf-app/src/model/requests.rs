@@ -105,25 +105,43 @@ struct FileIn {
     requests: Vec<serde_json::Value>,
 }
 
+// Every field may be missing or null (a spreadsheet's empty cell): both read as the field's default.
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct RowIn {
     fight: Option<String>,
+    #[serde(deserialize_with = "or_default")]
     kind: String,
     people: Option<u32>,
+    #[serde(deserialize_with = "or_default")]
     asks: Vec<AskIn>,
+    #[serde(deserialize_with = "or_default")]
     last_asked: String,
+    #[serde(deserialize_with = "or_default")]
     example: String,
+    #[serde(deserialize_with = "or_default")]
     notes: String,
 }
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct AskIn {
+    #[serde(deserialize_with = "or_default")]
     platform: String,
+    #[serde(deserialize_with = "or_default")]
     handle: String,
+    #[serde(deserialize_with = "or_default")]
     said: String,
     pick: Option<String>,
+}
+
+/// A field's value, or its default when it is null.
+fn or_default<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
 }
 
 /// Whether `json` is the request list at all, with no roster: `parse_requests`' one refusal.
@@ -238,14 +256,18 @@ fn squeeze(text: &str) -> String {
 }
 
 /// Whether `row` has been made, or made and posted: Done when a history row made for it (its video's request names
-/// the same fight, in any case) is ticked as uploaded, Made when one is not; the newest such row is named.
+/// the same fight, in any case) is ticked as uploaded, Made when one is not; the newest such row is named. A video
+/// answers the row only when it was made on or after the day of the row's newest ask (this PC's day), so people
+/// asking for the same pair again later reopen it; a row with no date it can read is answered by any such video.
 pub fn state_of(row: &RequestRow, history: &History) -> RequestState {
     let want = squeeze(&row.fight);
+    let asked = chrono::NaiveDate::parse_from_str(row.last_asked.trim(), "%Y-%m-%d").ok();
     let made = history.fights.iter().filter(|f| {
         f.video
             .as_ref()
             .and_then(|v| v.request.as_ref())
             .is_some_and(|r| squeeze(&r.fight) == want)
+            && asked.is_none_or(|asked| day_of(f.made).is_none_or(|made| made >= asked))
     });
     let newest = |uploaded: bool| {
         made.clone()
@@ -260,6 +282,13 @@ pub fn state_of(row: &RequestRow, history: &History) -> RequestState {
     } else {
         RequestState::Open
     }
+}
+
+/// The day `secs` (seconds since 1970 UTC) falls on, on this PC's clock.
+fn day_of(secs: u64) -> Option<chrono::NaiveDate> {
+    use chrono::TimeZone as _;
+    let secs = i64::try_from(secs).ok()?;
+    chrono::Local.timestamp_opt(secs, 0).earliest().map(|t| t.date_naive())
 }
 
 #[cfg(test)]
@@ -384,6 +413,51 @@ mod tests {
     }
 
     #[test]
+    fn nulls_read_as_missing() {
+        // A spreadsheet's empty cells come as null: the row stays, the field reads as if it were not there.
+        let json = r#"{"requests":[
+            {"fight":"Flute vs Tuba","kind":null,"people":null,"last_asked":null,"example":null,"notes":null,
+             "asks":[{"platform":null,"handle":"@sample_one","said":null,"pick":null},
+                     {"platform":"TT","handle":null,"said":"tuba","pick":"Tuba"}]},
+            {"fight":"Flute vs Clarinet","asks":null},
+            {"fight":null,"kind":"New"}
+        ]}"#;
+        let (rows, skipped) = parse_requests(json, &sample::roster()).unwrap();
+        assert_eq!(skipped, 1, "only the row with no fight");
+        let fights: Vec<&str> = rows.iter().map(|r| r.fight.as_str()).collect();
+        assert_eq!(fights, ["Flute vs Tuba", "Flute vs Clarinet"]);
+        let flute_tuba = &rows[0];
+        assert_eq!(flute_tuba.kind, RequestKind::New);
+        assert_eq!(flute_tuba.people, 2, "no count: the asks");
+        assert_eq!(
+            (
+                flute_tuba.last_asked.as_str(),
+                flute_tuba.example.as_str(),
+                flute_tuba.notes.as_str()
+            ),
+            ("", "", "")
+        );
+        assert_eq!(
+            flute_tuba.asks,
+            vec![
+                Ask {
+                    platform: String::new(),
+                    handle: "@sample_one".to_string(),
+                    said: String::new(),
+                    pick: None,
+                },
+                Ask {
+                    platform: "TT".to_string(),
+                    handle: String::new(),
+                    said: "tuba".to_string(),
+                    pick: Some(1),
+                },
+            ]
+        );
+        assert!(rows[1].asks.is_empty());
+    }
+
+    #[test]
     fn text_that_is_not_the_list_is_a_sentence() {
         let r = sample::roster();
         for text in [
@@ -437,5 +511,61 @@ mod tests {
         assert_eq!(state_of(row, &h), RequestState::Made { fight_id: id });
         h.set_uploaded(id, true);
         assert_eq!(state_of(row, &h), RequestState::Done { fight_id: id });
+    }
+
+    /// Noon of `day` in December 2026 on this PC's clock, in seconds since 1970.
+    fn december(day: u32) -> u64 {
+        use chrono::TimeZone as _;
+        let noon = chrono::Local
+            .with_ymd_and_hms(2026, 12, day, 12, 0, 0)
+            .single()
+            .unwrap();
+        u64::try_from(noon.timestamp()).unwrap()
+    }
+
+    #[test]
+    fn a_video_made_before_the_newest_ask_does_not_answer_it() {
+        let json = r#"{"requests":[{"fight":"Flute vs Tuba","people":3,"last_asked":"2026-12-08"},
+                                   {"fight":"Flute vs Tuba","people":1}]}"#;
+        let (rows, _) = parse_requests(json, &sample::roster()).unwrap();
+        let (dated, undated) = (&rows[0], &rows[1]);
+        let mut h = History::default();
+        let link = |h: &mut History, seed: u64, made: u64| {
+            let id = h.record(["FLUTE".to_string(), "TUBA".to_string()], seed, None, made);
+            h.set_video(
+                id,
+                VideoFacts {
+                    venue: "original".to_string(),
+                    mood: None,
+                    folder: None,
+                    winner_hp: None,
+                    t_ko: None,
+                    lead_changes: None,
+                    tags: Vec::new(),
+                    request: Some(RequestLink {
+                        fight: "Flute vs Tuba".to_string(),
+                        handles: Vec::new(),
+                        people: 3,
+                        comment: String::new(),
+                    }),
+                },
+            );
+            h.set_uploaded(id, true);
+            id
+        };
+        // Made and posted the day before people asked again: the new ask is open.
+        let old = link(&mut h, 1, december(7));
+        assert_eq!(state_of(dated, &h), RequestState::Open);
+        assert_eq!(
+            state_of(undated, &h),
+            RequestState::Done { fight_id: old },
+            "no date: as before"
+        );
+        // Made on the day of the newest ask: it answers it.
+        let new = link(&mut h, 2, december(8));
+        h.set_uploaded(new, false);
+        assert_eq!(state_of(dated, &h), RequestState::Made { fight_id: new });
+        h.set_uploaded(new, true);
+        assert_eq!(state_of(dated, &h), RequestState::Done { fight_id: new });
     }
 }

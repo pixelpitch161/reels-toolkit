@@ -4,8 +4,8 @@
 //!   [`REFRESH_EVERY`] seconds and on "Refresh", one fetch at a time; `poll_requests` runs from `poll_upkeep`, after
 //!   every action and event and once a frame.
 //! - A good answer replaces the rows and, when it differs from the list shown, is saved (`Effect::SaveRequests`). A
-//!   failure, or text that is not the list, keeps the rows and sets `problem`, with a notice only when its words
-//!   differ from the last failure's.
+//!   failure, or text that is not the list, keeps the rows and sets `problem`, with a notice only when it is of
+//!   another kind than the last failure's (`failure_kind`), whatever git's own words in it.
 //! - The rows are read against the roster, so a list that comes before the roster is shown once it arrives.
 //! - `StartRequest` opens a new draft for a request: the one picking its pair makes (`request_draft`), with the
 //!   request's handles, comment, pick and count, at the handicap its pair's health check found (`health.rs`).
@@ -154,6 +154,40 @@ impl fmt::Debug for Clock {
     }
 }
 
+/// What kind of failure a failed fetch was, so a notice is given once for each kind: git's own words in it (a
+/// changing figure such as "after 21045 ms") never make a new one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum FailureKind {
+    /// Git could not fetch the branch (no network, GitHub not answering, git too slow).
+    NotFetched,
+    /// GitHub has no request branch yet.
+    NoBranch,
+    /// The branch holds no requests.json.
+    NoFile,
+    /// What came is not the list.
+    NotTheList,
+    /// The copy of the source is not the app's own.
+    NotOwnCopy,
+    /// Another copy of the app is using the copy of the source.
+    AnotherCopy,
+    /// Any other failure: its words.
+    Other(String),
+}
+
+/// The kind of the failure `why` (the words the upkeep gave).
+pub(super) fn failure_kind(why: &str) -> FailureKind {
+    use crate::update::git::{NO_REQUEST_BRANCH, NO_REQUEST_FILE, NOT_OWN_COPY, REQUESTS_NOT_FETCHED};
+    match why {
+        _ if why.starts_with(REQUESTS_NOT_FETCHED) => FailureKind::NotFetched,
+        NO_REQUEST_BRANCH => FailureKind::NoBranch,
+        NO_REQUEST_FILE => FailureKind::NoFile,
+        crate::model::requests::NOT_THE_LIST => FailureKind::NotTheList,
+        crate::update::ANOTHER_COPY => FailureKind::AnotherCopy,
+        _ if why.contains(NOT_OWN_COPY) => FailureKind::NotOwnCopy,
+        _ => FailureKind::Other(why.to_string()),
+    }
+}
+
 /// What the state remembers about fetching the list.
 #[derive(Debug, Default)]
 pub(super) struct Fetching {
@@ -167,8 +201,8 @@ pub(super) struct Fetching {
     refresh: bool,
     /// The newest of the upkeep's answers taken.
     seen: u64,
-    /// The words of the last failure a notice was given for.
-    said: Option<String>,
+    /// The kind of the last failure a notice was given for (`failure_kind`).
+    said: Option<FailureKind>,
 }
 
 impl Fetching {
@@ -232,9 +266,10 @@ impl AppState {
                 self.requests.said = None;
             }
             Err(why) => {
-                if self.requests.said.as_deref() != Some(why.as_str()) {
+                let kind = failure_kind(&why);
+                if self.requests.said.as_ref() != Some(&kind) {
                     self.vm.notices.push(Notice { text: why.clone() });
-                    self.requests.said = Some(why.clone());
+                    self.requests.said = Some(kind);
                 }
                 self.vm.requests.problem = Some(why);
             }
@@ -319,7 +354,7 @@ impl AppState {
 
     /// `StartRequest(i)`: a new draft for row `i` when its two fighters are in the app (two different ones): the
     /// request names the row's fight, every handle, the example comment (else the first ask's words) and its pick,
-    /// and how many asked. The row is the one open in the drawer.
+    /// and how many asked. The row is the one open in the drawer, and the Requests drawer closes over the fights.
     pub(super) fn start_request(&mut self, i: usize, fx: &mut Vec<Effect>) {
         let Some(row) = self.vm.requests.rows.get(i).cloned() else {
             return;
@@ -360,6 +395,11 @@ impl AppState {
             fight: Some(row.fight.clone()),
         };
         self.vm.requests.selected = Some(i);
+        // Started from the Requests drawer (Enter, "Make this video", a drag, N): it closes, so the fight cards show
+        // and the next Enter is a fight's, never this request again.
+        if self.vm.desk.drawer == Some(crate::model::desk::Drawer::Requests) {
+            self.vm.desk.drawer = None;
+        }
         if let Some(text) = notice {
             self.vm.notices.push(Notice { text });
         }

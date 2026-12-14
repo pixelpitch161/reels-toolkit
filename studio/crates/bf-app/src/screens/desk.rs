@@ -669,4 +669,19 @@ mod tests {
         vm.desk.drawer = Some(Drawer::ToPost);
         assert!(press(&vm, Key::Enter).is_empty(), "the fights are under another drawer");
     }
+
+    #[test]
+    fn enter_after_starting_a_request_never_starts_it_again() {
+        let mut s = crate::state::AppState::showing(fixtures::drawers::requests());
+        assert_eq!(s.vm.desk.drawer, Some(Drawer::Requests));
+        let i = fixtures::drawers::row_of(&s.vm, "Flute vs Tuba");
+        s.dispatch(Action::SelectRequest(i));
+        assert_eq!(press(&s.vm, Key::Enter), [Action::StartRequest(i)]);
+        s.dispatch(Action::StartRequest(i));
+        assert_eq!(
+            press(&s.vm, Key::Enter),
+            [Action::UseSeed],
+            "the selected fight, not the request"
+        );
+    }
 }

@@ -66,6 +66,10 @@ const REQUEST_REF: &str = "refs/ballfight/requests";
 /// When GitHub has no request branch yet.
 pub const NO_REQUEST_BRANCH: &str =
     "The request list is not on GitHub yet. It appears after the next spreadsheet update.";
+/// How a fetch of the request list that git could not make begins (git's own last words follow).
+pub const REQUESTS_NOT_FETCHED: &str = "Git could not fetch the request list.";
+/// What every refusal of a copy that is not the app's own says (its reason and folder around it).
+pub const NOT_OWN_COPY: &str = "is not the app's own copy of the source";
 /// When the request branch holds no list.
 pub const NO_REQUEST_FILE: &str =
     "The request branch on GitHub has no requests.json in it, so the request list could not be read.";
@@ -203,7 +207,7 @@ impl GitSource {
         let src = self.source();
         let not_ours = |why: &str| {
             format!(
-                "{} is not the app's own copy of the source ({why}), so it is not used for updates.",
+                "{} {NOT_OWN_COPY} ({why}), so it is not used for updates.",
                 src.display()
             )
         };
@@ -377,7 +381,7 @@ impl Source for GitSource {
             );
             return Err(match heads {
                 Ok(listed) if listed.is_empty() => NO_REQUEST_BRANCH.to_string(),
-                _ => format!("Git could not fetch the request list. {}", sentence(&e)),
+                _ => format!("{REQUESTS_NOT_FETCHED} {}", sentence(&e)),
             });
         }
         let blob = format!("{REQUEST_REF}:requests.json");
