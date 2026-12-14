@@ -275,6 +275,17 @@ impl AppState {
         }
         let d = &mut self.vm.draft;
         d.fighters[side] = name.to_string();
+        // The request row the draft was started from (hidden) goes once the two are not its pair any more, so this
+        // video never answers it; what the request fields show stays, to keep or clear by hand.
+        if d.request.fight.as_deref().is_some_and(|fight| {
+            !self
+                .vm
+                .roster
+                .as_ref()
+                .is_some_and(|r| names_pair(fight, &d.fighters, r))
+        }) {
+            d.request.fight = None;
+        }
         d.handicap = [1.0, 1.0];
         d.base = None;
         d.captions_edited = false;
@@ -661,4 +672,17 @@ pub(crate) fn pair_start(roster: &Roster, d: &mut Draft) -> Option<String> {
         }
     }
     notice
+}
+
+/// Whether the request row's fight `fight` names the two `fighters`, in either order (`requests::roster_name`).
+fn names_pair(fight: &str, fighters: &[String; 2], roster: &Roster) -> bool {
+    use crate::model::requests::{roster_name, split_fight};
+    let Some((a, b)) = split_fight(fight) else {
+        return false;
+    };
+    let (Some(a), Some(b)) = (roster_name(&a, roster), roster_name(&b, roster)) else {
+        return false;
+    };
+    let [left, right] = fighters;
+    (&a == left && &b == right) || (&a == right && &b == left)
 }

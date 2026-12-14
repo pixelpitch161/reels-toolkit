@@ -32,7 +32,8 @@ const PATIENCE: Duration = Duration::from_secs(30);
 /// The cores the tests say the PC has.
 const CORES: usize = 8;
 /// The flows' request list (format 1, `model::requests`): one request for the sample engine's own pair, asked by two
-/// invented sample handles.
+/// invented sample handles. Last asked before the sample engine's videos are made (`fake::SAMPLE_FINISHED_AT`, 15
+/// November 2025), so the video made in the flow answers it.
 const REQUESTS: &str = r#"{
   "format": 1,
   "updated": "2026-12-11T03:00:00Z",
@@ -45,7 +46,7 @@ const REQUESTS: &str = r#"{
         { "platform": "YT", "handle": "@sample_flowtest", "said": "flute against trombone please", "pick": "Flute" },
         { "platform": "TT", "handle": "@sample_slidework", "said": "trombone vs flute" }
       ],
-      "last_asked": "2026-12-09",
+      "last_asked": "2025-11-14",
       "example": "flute against trombone please",
       "notes": ""
     }
@@ -321,10 +322,8 @@ fn a_whole_video_from_a_request_to_its_tick() {
     press(&mut harness, "Make this video");
     let vm = &harness.state().state.vm;
     assert_eq!(vm.draft.fighters, ["FLUTE".to_string(), "TROMBONE".to_string()]);
-    // Esc closes the drawer over the fight cards.
-    harness.key_press(egui::Key::Escape);
-    harness.step();
-    assert_eq!(harness.state().state.vm.desk.drawer, None);
+    // The drawer closes by itself over the fight cards.
+    assert_eq!(vm.desk.drawer, None);
     // Both corners filled: the balance and the search start by themselves (US3), and the fights come as cards.
     wait_for(&mut harness, "fourteen fights, the first as cards", |h| {
         h.state().state.vm.shortlist.rows.len() == 14 && !cards(h).is_empty()

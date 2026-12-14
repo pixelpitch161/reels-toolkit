@@ -2430,6 +2430,48 @@ fn a_failed_fetch_keeps_the_last_copy_and_says_so_once() {
 }
 
 #[test]
+fn a_failure_is_said_once_by_its_kind_not_gits_words() {
+    let mut s = ready();
+    let t = test_clock(&mut s, 1_000);
+    let up = requests_upkeep(&mut s, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    let notices = s.vm.notices.len();
+    let offline = |ms: u32| {
+        format!(
+            "Git could not fetch the request list. Git said \"fatal: unable to access 'https://github.com/sample/repo/': \
+             Failed to connect to github.com port 443 after {ms} ms: Could not connect to server\"."
+        )
+    };
+    let mut at = 1_000;
+    let mut fail = |s: &mut AppState, why: String| {
+        up.lock().unwrap().answer = Some(Err(why));
+        at += requests::REFRESH_EVERY;
+        moved(&t, at);
+        s.poll_upkeep();
+    };
+    fail(&mut s, offline(21_045));
+    assert_eq!(s.vm.notices.len(), notices + 1);
+    fail(&mut s, offline(21_311));
+    assert_eq!(
+        s.vm.notices.len(),
+        notices + 1,
+        "the same failure with other figures is not said again"
+    );
+    assert_eq!(
+        s.vm.requests.problem,
+        Some(offline(21_311)),
+        "the drawer shows git's newest words"
+    );
+    // Another kind of failure is said.
+    fail(&mut s, crate::update::git::NO_REQUEST_FILE.to_string());
+    assert_eq!(s.vm.notices.len(), notices + 2);
+    fail(&mut s, crate::update::ANOTHER_COPY.to_string());
+    assert_eq!(s.vm.notices.len(), notices + 3);
+    // And the first kind again, after another, is said again.
+    fail(&mut s, offline(20_998));
+    assert_eq!(s.vm.notices.len(), notices + 4);
+}
+
+#[test]
 fn starting_a_request_fills_the_draft() {
     let mut s = ready();
     test_clock(&mut s, 1_000);
@@ -2470,6 +2512,10 @@ fn starting_a_request_fills_the_draft() {
     assert_eq!(s.vm.draft, before);
 }
 
+/// Noon UTC on 12 December 2026: a video made then answers every ask of the sample list (the newest is of 11
+/// December), on any PC's clock.
+pub(super) const AFTER_THE_ASKS: u64 = 1_797_076_800;
+
 #[test]
 fn made_and_done_follow_the_history() {
     use crate::model::requests::{RequestState, state_of};
@@ -2484,11 +2530,89 @@ fn made_and_done_follow_the_history() {
     assert_eq!(state_of(&row, &s.vm.history), RequestState::Open);
     let id =
         s.vm.history
-            .record(["FLUTE".to_string(), "TUBA".to_string()], 7, None, 900);
+            .record(["FLUTE".to_string(), "TUBA".to_string()], 7, None, AFTER_THE_ASKS);
     s.vm.history.set_video(id, link);
     assert_eq!(state_of(&row, &s.vm.history), RequestState::Made { fight_id: id });
     s.dispatch(Action::SetUploaded { id, uploaded: true });
     assert_eq!(state_of(&row, &s.vm.history), RequestState::Done { fight_id: id });
+}
+
+#[test]
+fn a_new_corner_lets_the_request_go_and_a_swap_keeps_it() {
+    let mut s = ready();
+    test_clock(&mut s, 1_000);
+    requests_upkeep(&mut s, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    s.dispatch(Action::StartRequest(row_index(&s, "Flute vs Tuba")));
+    let shown = s.vm.draft.request.clone();
+    assert_eq!(shown.fight.as_deref(), Some("Flute vs Tuba"));
+    // Swapping sides is still Flute vs Tuba.
+    s.dispatch(Action::SwapSides);
+    assert_eq!(s.vm.draft.fighters, pair_of("TUBA", "FLUTE"));
+    assert_eq!(s.vm.draft.request.fight.as_deref(), Some("Flute vs Tuba"));
+    // Another fighter in a corner is another video: the link to the request row goes, the typed fields stay.
+    s.dispatch(Action::PickFighter {
+        side: 0,
+        name: "HORN".to_string(),
+    });
+    assert_eq!(s.vm.draft.fighters, pair_of("HORN", "FLUTE"));
+    assert_eq!(s.vm.draft.request.fight, None);
+    assert_eq!(s.vm.draft.request.by, shown.by);
+    assert_eq!(s.vm.draft.request.comment, shown.comment);
+    assert_eq!(s.vm.draft.request.count, shown.count);
+    assert_eq!(crate::state::queue_run::video_facts(&s.vm).request, None);
+    // Back to the request's pair does not bring the link back: only starting the request does.
+    s.dispatch(Action::PickFighter {
+        side: 0,
+        name: "TUBA".to_string(),
+    });
+    assert_eq!(s.vm.draft.request.fight, None);
+}
+
+#[test]
+fn a_rematch_asked_after_its_video_is_open_again() {
+    use crate::model::requests::{RequestState, state_of};
+    use chrono::TimeZone as _;
+    let noon = |month: u32, day: u32| {
+        let t = chrono::Local
+            .with_ymd_and_hms(2026, month, day, 12, 0, 0)
+            .single()
+            .unwrap();
+        u64::try_from(t.timestamp()).unwrap()
+    };
+    let mut s = ready();
+    test_clock(&mut s, noon(12, 12));
+    requests_upkeep(&mut s, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
+    // Flute vs Tuba (last asked 8 November) was made and posted on 7 November.
+    let flute_tuba = row_index(&s, "Flute vs Tuba");
+    s.dispatch(Action::StartRequest(flute_tuba));
+    let facts = crate::state::queue_run::video_facts(&s.vm);
+    let id = s.vm.history.record(pair_of("FLUTE", "TUBA"), 1, None, noon(11, 7));
+    s.vm.history.set_video(id, facts);
+    s.dispatch(Action::SetUploaded { id, uploaded: true });
+    let row = s.vm.requests.rows[flute_tuba].clone();
+    assert_eq!(state_of(&row, &s.vm.history), RequestState::Open);
+    assert_eq!(
+        requests::filter_of(&row, &s.vm.history),
+        requests::RequestFilter::CanMake
+    );
+    // Every other request that can be made is made today: N offers Flute vs Tuba.
+    for i in 0..s.vm.requests.rows.len() {
+        if i == flute_tuba || !matches!(s.vm.requests.rows[i].pair, Pair::Fighters(_)) {
+            continue;
+        }
+        s.dispatch(Action::StartRequest(i));
+        let facts = crate::state::queue_run::video_facts(&s.vm);
+        let fighters = s.vm.draft.fighters.clone();
+        let id = s.vm.history.record(fighters, 1, None, noon(12, 12));
+        s.vm.history.set_video(id, facts);
+    }
+    s.dispatch(Action::NextRequest);
+    assert_eq!(s.vm.draft.request.fight.as_deref(), Some("Flute vs Tuba"));
+    // Made on the day of the newest ask, it answers it.
+    let facts = crate::state::queue_run::video_facts(&s.vm);
+    let again = s.vm.history.record(pair_of("FLUTE", "TUBA"), 2, None, noon(11, 8));
+    s.vm.history.set_video(again, facts);
+    assert_eq!(state_of(&row, &s.vm.history), RequestState::Made { fight_id: again });
 }
 
 #[test]
@@ -2504,7 +2628,7 @@ fn next_request_skips_made_and_missing_pairs() {
         s.dispatch(Action::StartRequest(row_index(&s, fight)));
         let facts = crate::state::queue_run::video_facts(&s.vm);
         let fighters = s.vm.draft.fighters.clone();
-        let id = s.vm.history.record(fighters, 1, None, 100 + n as u64);
+        let id = s.vm.history.record(fighters, 1, None, AFTER_THE_ASKS + n as u64);
         s.vm.history.set_video(id, facts);
         if n == 1 {
             s.vm.history.set_uploaded(id, true);
@@ -2521,7 +2645,7 @@ fn next_request_skips_made_and_missing_pairs() {
         s.dispatch(Action::StartRequest(i));
         let facts = crate::state::queue_run::video_facts(&s.vm);
         let fighters = s.vm.draft.fighters.clone();
-        let id = s.vm.history.record(fighters, 1, None, 200 + i as u64);
+        let id = s.vm.history.record(fighters, 1, None, AFTER_THE_ASKS + 200 + i as u64);
         s.vm.history.set_video(id, facts);
     }
     let before = s.vm.draft.clone();

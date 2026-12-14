@@ -46,6 +46,25 @@ fn the_filters_count_and_list_their_rows_most_asked_first() {
 }
 
 #[test]
+fn starting_a_request_closes_the_drawer_over_the_fights() {
+    let mut s = AppState::showing(drawers::requests());
+    assert_eq!(s.vm.desk.drawer, Some(crate::model::desk::Drawer::Requests));
+    let i = drawers::row_of(&s.vm, "Flute vs Tuba");
+    s.dispatch(Action::SelectRequest(i));
+    s.dispatch(Action::StartRequest(i));
+    assert_eq!(s.vm.draft.request.fight.as_deref(), Some("Flute vs Tuba"));
+    assert_eq!(s.vm.desk.drawer, None, "the fight cards show");
+    // N with the drawer open starts a request too, and closes it the same way.
+    s.dispatch(Action::OpenDrawer(crate::model::desk::Drawer::Requests));
+    s.dispatch(Action::NextRequest);
+    assert_eq!(s.vm.desk.drawer, None);
+    // Another drawer open stays open.
+    s.dispatch(Action::OpenDrawer(crate::model::desk::Drawer::Queue));
+    s.dispatch(Action::StartRequest(i));
+    assert_eq!(s.vm.desk.drawer, Some(crate::model::desk::Drawer::Queue));
+}
+
+#[test]
 fn search_finds_a_fighter_or_a_handle() {
     let s = AppState::showing(drawers::requests());
     let row = |f: &str| s.vm.requests.rows[drawers::row_of(&s.vm, f)].clone();

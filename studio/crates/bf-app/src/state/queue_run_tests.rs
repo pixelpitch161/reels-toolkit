@@ -1563,6 +1563,60 @@ fn a_finished_job_records_its_video() {
 }
 
 #[test]
+fn rendering_a_request_again_from_a_file_keeps_its_link() {
+    use crate::model::history::{RequestLink, VideoFacts};
+    use crate::model::requests::{RequestState, parse_requests, state_of};
+    let (rows, _) = parse_requests(
+        r#"{"requests":[{"fight":"Flute vs Trombone","people":2}]}"#,
+        &sample::roster(),
+    )
+    .unwrap();
+    let request = &rows[0];
+    let facts = VideoFacts {
+        venue: "original".to_string(),
+        mood: None,
+        folder: None,
+        winner_hp: None,
+        t_ko: None,
+        lead_changes: None,
+        tags: Vec::new(),
+        request: Some(RequestLink {
+            fight: "Flute vs Trombone".to_string(),
+            handles: vec!["@sample_viewer".to_string()],
+            people: 2,
+            comment: "sample: who wins?".to_string(),
+        }),
+    };
+    let render = |s: &mut AppState, id: JobId, facts: VideoFacts, at: u64| {
+        let mut spec = spec("Flute vs Trombone");
+        spec.fighters = Some(["FLUTE".to_string(), "TROMBONE".to_string()]);
+        spec.facts = Some(facts);
+        s.apply(Event::Enqueued { spec });
+        s.apply(job(id, done_at(Some(0), at)));
+    };
+    // Made for the request and ticked Uploaded: Done.
+    let mut s = ready();
+    render(&mut s, 1, facts.clone(), 100);
+    s.vm.history.set_uploaded(0, true);
+    assert_eq!(state_of(request, &s.vm.history), RequestState::Done { fight_id: 0 });
+    // Opened from its file (which names no request row) and rendered again: the same row, still the request's.
+    render(
+        &mut s,
+        2,
+        VideoFacts {
+            request: None,
+            ..facts.clone()
+        },
+        200,
+    );
+    let rows = &s.vm.history.fights;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(rows[0].uploaded);
+    assert_eq!(rows[0].video.as_ref().and_then(|v| v.request.clone()), facts.request);
+    assert_eq!(state_of(request, &s.vm.history), RequestState::Done { fight_id: 0 });
+}
+
+#[test]
 fn a_failed_or_cancelled_render_records_nothing() {
     for end in [failed(), JobUpdate::Cancelled] {
         let mut s = rendering_with_fighters();
