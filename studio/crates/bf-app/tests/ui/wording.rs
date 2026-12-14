@@ -478,12 +478,43 @@ fn guide_page() -> String {
     std::fs::read_to_string(path).expect("the guide's page")
 }
 
-/// US1: the checks fix what they find and say so; nothing on screen or in the guide says a failed check stops a
-/// video. The Queue drawer's checks header says the new words.
+/// Words that say a check stops a video, or that a check keeps it from being saved: on screen, in the guide and in
+/// the app's own comments. The checks fix what they find and let every video through
+/// (`bf_export::checks::never_stop`), so none of these can be true.
+const CHECK_STOPS: [&str; 6] = [
+    "stops that video",
+    "would stop there",
+    "would stop at",
+    "nothing would be saved",
+    "only saved when every check passes",
+    "a check stops",
+];
+
+/// The forbidden words `text` holds, and "stopped at the ... check" (a job's headline naming a check that stopped
+/// it).
+fn says_a_check_stops(text: &str) -> Vec<String> {
+    let text = text.to_lowercase();
+    let mut said: Vec<String> = CHECK_STOPS
+        .iter()
+        .filter(|w| text.contains(*w))
+        .map(|w| w.to_string())
+        .collect();
+    for (at, _) in text.match_indices("stopped at the ") {
+        let rest = &text[at..];
+        let clause = &rest[..rest.find(['.', ',', '<', '"']).unwrap_or(rest.len())];
+        if clause.contains("check") {
+            said.push(clause.to_string());
+        }
+    }
+    said
+}
+
+/// US1: the checks fix what they find and say so; nothing on screen, in the guide or in the app's comments says a
+/// failed check stops a video or that nothing would be saved because of one. The Queue drawer's checks header says
+/// the new words.
 #[test]
 fn no_words_say_a_check_stops_a_video() {
     let _gpu = gpu();
-    const STOPS: &str = "stops that video";
     let mut queue = bf_app::fixtures::recipe::queue();
     queue.desk.drawer = Some(bf_app::model::desk::Drawer::Queue);
     let shown = texts(&desk_showing(queue));
@@ -501,12 +532,68 @@ fn no_words_say_a_check_stops_a_video() {
     for (_, vm) in fixtures() {
         all.extend(texts(&showing(vm)));
     }
-    let said: Vec<&String> = all.iter().filter(|t| t.to_lowercase().contains(STOPS)).collect();
+    // a take whose soundtrack fails a check (the sample engine's can): its words on the desk and as the reason
+    // "Add to queue" waits
+    let mut failing = bf_app::fixtures::base::with_take();
+    let music = failing.take.music.as_mut().expect("the take has its music");
+    music.checks[0].pass = false;
+    let words = failing.failed_take_words().expect("the take fails a check");
+    all.push(words);
+    all.extend(bf_app::state::queue_run::why_not_add(&failing));
+    all.extend(texts(&desk_showing(failing)));
+    let said: Vec<(&String, Vec<String>)> = all
+        .iter()
+        .map(|t| (t, says_a_check_stops(t)))
+        .filter(|(_, s)| !s.is_empty())
+        .collect();
     assert!(said.is_empty(), "on screen: {said:?}");
-    let page = guide_page().to_lowercase();
-    assert!(!page.contains(STOPS), "the guide says a check {STOPS}");
-    assert!(
-        !page.contains("only saved when every check passes"),
-        "the guide says a video is saved only when every check passes"
-    );
+    let page = says_a_check_stops(&guide_page());
+    assert!(page.is_empty(), "the guide says: {page:?}");
+    // the app's own comments, which the next change is made from
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut in_code = Vec::new();
+    let mut dirs = vec![src];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).expect("the source folder").flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let text = std::fs::read_to_string(&path).expect("a source file");
+                // a comment's line break must not hide the words: lines are joined, the comment marks dropped
+                let joined = text
+                    .lines()
+                    .map(|l| {
+                        l.trim()
+                            .trim_start_matches("//!")
+                            .trim_start_matches("///")
+                            .trim_start_matches("//")
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let joined = joined.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+                for w in CHECK_STOPS {
+                    if joined.contains(w) {
+                        in_code.push(format!("{}: {w}", path.display()));
+                    }
+                }
+            }
+        }
+    }
+    assert!(in_code.is_empty(), "the app's code says: {in_code:?}");
+    // the rule bites
+    assert!(!says_a_check_stops("Stopped at the loudness check").is_empty());
+    assert!(says_a_check_stops("The output folder cannot be used").is_empty());
+}
+
+/// Matchups became Episodes: no words on screen send the owner to a screen that is gone.
+#[test]
+fn no_words_name_a_gone_screen() {
+    let _gpu = gpu();
+    let note = bf_app::screens::settings::REMATCH_NOTE;
+    assert!(!note.contains("Matchups") && note.contains("Episodes"), "{note}");
+    assert!(!note.contains("either sides"), "{note}");
+    let shown = texts(&showing(settings::vm()));
+    let gone: Vec<&String> = shown.iter().filter(|t| t.contains("Matchups")).collect();
+    assert!(gone.is_empty(), "Settings says: {gone:?}");
 }

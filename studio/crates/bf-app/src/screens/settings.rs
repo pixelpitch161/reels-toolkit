@@ -57,7 +57,7 @@ pub const FRAME_RATE_NOTE: &str = "30 fps is the series' own rate. 60 fps moves 
                                    sound, but the video takes about twice as long to make and the file is larger. A \
                                    change applies to the next video that starts.";
 /// What "Rematch intro" does.
-pub const REMATCH_NOTE: &str = "A fight of a pairing that already has an uploaded fight (either sides, in Matchups) \
+pub const REMATCH_NOTE: &str = "A fight of a pairing that already has an uploaded fight (either side, in Episodes) \
                                 shows REMATCH along the intro card's divider instead of VS. A change applies to the \
                                 next video that starts.";
 /// The "Intro card" switches' words, and what the row says under them.

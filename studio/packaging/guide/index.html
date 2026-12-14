@@ -62,7 +62,7 @@ Each has a health line, checked in the background:</p>
   <li><b>Not in the app</b>: one of the two is not a fighter yet.</li>
 </ul>
 <p>The chips <b class="ui">Can make</b>, <b class="ui">Not in the app yet</b>, <b class="ui">Other ideas</b> and
-<b class="ui">Done</b> sort the list; <b class="ui">Search requests</b> finds a fighter or a handle.</p>
+<b class="ui">Done</b> filter the list; <b class="ui">Search requests</b> finds a fighter or a handle.</p>
 <p>Press <b class="ui">Make this video</b> (or Enter, or drag the request onto the recipe). Both corners and the
 <b class="ui">Request</b> row fill in: <b class="ui">Asked by</b>, <b class="ui">In the opening</b> (the words the
 opening shows), <b class="ui">Pick</b> and <b class="ui">People</b>. Balancing starts at
@@ -165,8 +165,8 @@ desk. <b class="ui">Rematch</b> starts the same pair again.
 
 <h2 id="updating">Updating</h2>
 <img src="pictures/update-ready.png" alt="The Updates row with a new version to build">
-<p>The app looks for a newer version by itself. When one is there, the <b class="ui">Updates</b> row in Settings
-says so.</p>
+<p>The app looks for a newer version by itself. The <b class="ui">Update</b> button, always on the toolbar,
+opens Settings and is filled in when one is ready; the <b class="ui">Updates</b> row there says which.</p>
 <ul>
   <li>Press <b class="ui">Build version</b> (it names the new version). The app builds it while you keep working.
   <b class="ui">Stop building</b> cancels.</li>
@@ -192,13 +192,14 @@ says so.</p>
 <h2 id="wrong">When something goes wrong</h2>
 <img src="pictures/failed-job.png" alt="A video in the queue that could not be finished">
 <ul>
-  <li><b>A video that could not be finished.</b> The checks fix what they find. When one meets something it cannot
-  fix, the video's row says where and why and what to try, as in <b class="ui">Stopped at the loudness check</b>
-  above. Nothing was saved. Change what it says, or pick another fight, then <b class="ui">Queue again</b>.</li>
+  <li><b>A video that could not be finished.</b> The checks never stop a video, but a full drive can: its row
+  says what happened and what to try, as in <b class="ui">The output folder cannot be used</b> above. Nothing was
+  saved. Do what it says, then <b class="ui">Queue again</b>.</li>
   <li><b>ffmpeg missing.</b> ffmpeg is the part that writes the mp4, and it comes with the app. If the Video encoder
   line in Settings says ffmpeg was not found, videos cannot be saved. Ask for the app to be installed again.</li>
-  <li><b>The output folder cannot be used.</b> The Caption row's More says so. Press
-  <b class="ui">Change folder</b> to pick another.</li>
+  <li><b>The output folder cannot be used.</b> The words over <b class="ui">Add to queue</b> and the Caption
+  row's More say why. Press <b class="ui">Create folder</b> if it is missing, or <b class="ui">Change folder</b>
+  to pick another.</li>
   <li><b>The app closes on its own.</b> It writes a fault report first. <b class="ui">Open the reports folder</b>
   in Settings shows them; send the newest one when you ask for help.</li>
   <li><b>Who to ask.</b> For new fighters, new themes, new features or a problem these steps do not fix, start a

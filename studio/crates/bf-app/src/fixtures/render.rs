@@ -10,10 +10,13 @@ use crate::model::{JobId, NF, View};
 use crate::seam::{Event, sample};
 use crate::state::{AppState, ViewModel};
 
-/// The failed job's headline and detail, as the mock-up has them with the advice of section 9.
-pub const FAILED_HEADLINE: &str = "Stopped at the loudness check";
-pub const FAILED_DETAIL: &str = "The opening is 2.1 dB quieter than the ending, and the limit is 1.5 dB. Nothing was \
-                                 saved. Open it in Music to see the levels, or try another seed, then queue it again.";
+/// The failed job's headline and detail: the drive was full when the job began, so its folder could not be made
+/// (`bf_export`'s own sentence, as `engine::jobs::failure` passes it on). A check never stops a video
+/// (`bf_export::checks::never_stop`), so the failure the guide shows is one the app can really have.
+pub const FAILED_HEADLINE: &str = "The output folder cannot be used";
+pub const FAILED_DETAIL: &str = "The output folder Videos\\BALLFIGHT cannot be written to (the drive is full), so \
+                                 nothing was saved; check that it is not read-only and that the drive has free \
+                                 space, or choose another folder.";
 
 /// The four jobs' ids. The queue shows them Tuba, Alto, Oboe, Cello.
 pub const TUBA: JobId = 1;
@@ -63,7 +66,7 @@ fn place(key: StepKey) -> usize {
 }
 
 /// The mock-up's queue: Tuba vs Bass drum rendering with its first seven lines done, Alto sax vs Tenor sax waiting,
-/// Oboe vs Bassoon stopped at the loudness check, Cello vs Contrabass done in 48 s. Finished jobs sit at the end of
+/// Oboe vs Bassoon stopped because the drive was full, Cello vs Contrabass done in 48 s. Finished jobs sit at the end of
 /// the list in the order they finished, so Oboe vs Bassoon (shown first of the two) finished last.
 pub fn queue() -> Queue {
     let mut q = Queue::new();
@@ -124,16 +127,10 @@ pub fn queue() -> Queue {
                 job.state = JobState::Failed {
                     headline: FAILED_HEADLINE.to_string(),
                     detail: FAILED_DETAIL.to_string(),
-                    hint: FailHint::OpenInMusic,
+                    hint: FailHint::CheckFolder,
                 };
-                job.steps = lines(
-                    |key| match place(key) {
-                        0..3 => StepState::Done,
-                        3 => StepState::Failed,
-                        _ => StepState::Todo,
-                    },
-                    |key| (key == StepKey::Loudness).then_some("The opening is 2.1 dB quieter than the ending"),
-                );
+                // it stopped before any line began
+                job.steps = lines(|_| StepState::Todo, |_| None);
             }
             _ => {}
         }

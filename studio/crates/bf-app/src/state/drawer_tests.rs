@@ -163,6 +163,61 @@ fn a_post_copy_marks_it_and_shows_the_video_file() {
     );
 }
 
+/// Each copy of a title or caption showed the video file again, so one video could open File Explorer four times.
+/// The file is shown on a video's first copy while To post stays open; another video's first copy shows its own,
+/// and once To post has been closed and opened again the next copy shows it once more.
+#[test]
+fn copies_show_each_video_file_once_while_to_post_is_open() {
+    use crate::model::desk::Drawer;
+    use crate::state::post::PostCopy;
+    let (vm, ids) = drawers::to_post();
+    let mut s = AppState::showing(vm);
+    let copy = |s: &mut AppState, id: u64, what: PostCopy| sent(&s.dispatch(Action::PostCopied { id, what }));
+    let flute = drawers::videos()
+        .join("flute_vs_tuba_890")
+        .join("flute_vs_tuba_890.mp4");
+    let tuba = drawers::videos()
+        .join("tuba_vs_euphonium_2207")
+        .join("tuba_vs_euphonium_2207.mp4");
+    let mut shown = Vec::new();
+    for what in [
+        PostCopy::YoutubeTitle,
+        PostCopy::YoutubeDescription,
+        PostCopy::Instagram,
+        PostCopy::Tiktok,
+    ] {
+        shown.extend(copy(&mut s, ids.flute_tuba, what));
+    }
+    assert_eq!(
+        shown,
+        [Command::RevealFile { path: flute.clone() }],
+        "four copies, one window"
+    );
+    assert_eq!(
+        s.vm.post.copied,
+        Some((ids.flute_tuba, PostCopy::Tiktok)),
+        "each still says Copied"
+    );
+    // another video's first copy shows its own file
+    assert_eq!(
+        copy(&mut s, ids.tuba_euphonium, PostCopy::Instagram),
+        [Command::RevealFile { path: tuba }]
+    );
+    assert!(copy(&mut s, ids.tuba_euphonium, PostCopy::Tiktok).is_empty());
+    // Show file always shows it
+    assert_eq!(
+        sent(&s.dispatch(Action::ShowPostFile(ids.flute_tuba))),
+        [Command::RevealFile { path: flute.clone() }]
+    );
+    // To post closed and opened again: the first copy shows the file again
+    s.dispatch(Action::CloseDrawer);
+    s.dispatch(Action::OpenDrawer(Drawer::ToPost));
+    assert_eq!(
+        copy(&mut s, ids.flute_tuba, PostCopy::YoutubeTitle),
+        [Command::RevealFile { path: flute }]
+    );
+}
+
 #[test]
 fn post_replies_name_each_handle() {
     use crate::state::post::replies;

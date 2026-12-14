@@ -9,7 +9,8 @@
 //! fighter, whether it keeps its written line (the pin). On Classic the music seed and "Re-roll music" are drawn
 //! disabled and say why when hovered, as the key does (it follows the theme). The lanes are plain blocks showing
 //! where each part of the built soundtrack sounds. Under them, the take's levels in one line ("Levels: pass" or the
-//! reason it fails); a take that fails says that its video would stop there, and offers the next fight that fits.
+//! reason it fails); a take that fails a check its fix could not put right says which, and offers the next fight
+//! that fits.
 //!
 //! The screen is drawn from the view model alone and pushes what the owner does; the only things it remembers are
 //! egui's own (where the two scroll areas are scrolled, which control has the keyboard, whether the theme's list is

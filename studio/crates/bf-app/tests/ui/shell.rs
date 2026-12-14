@@ -755,3 +755,22 @@ fn episodes_matches() {
     harness.run();
     harness.snapshot("episodes_1440x900");
 }
+
+/// The Show row asks for its arena pictures every frame until they come (`Action::PreviewsWanted`); those asks alone
+/// must not ask for another frame, or the app redraws without end while idle. The whole app on the desk, Show open,
+/// with no pictures ever coming (the showing mode carries out no effects), comes to rest: the harness's `run` fails
+/// when the app keeps asking for frames.
+#[test]
+fn the_desk_rests_while_the_arena_pictures_are_awaited() {
+    let _gpu = gpu();
+    let mut vm = base::vm();
+    vm.desk.open = Some(bf_app::model::desk::RecipeRow::Show);
+    assert!(vm.pictures.arenas.is_empty(), "no pictures have come");
+    let mut harness = showing(REF, vm);
+    harness.run();
+    assert!(
+        harness.state().state.vm.pictures.arenas.is_empty(),
+        "the pictures never come in the showing mode"
+    );
+    assert!(harness.query_by_label("Arena").is_some(), "the Show row is open");
+}

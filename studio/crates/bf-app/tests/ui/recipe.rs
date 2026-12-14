@@ -407,3 +407,103 @@ fn the_recipe_fits_the_smallest_window() {
         }
     }
 }
+
+/// The Render fixture (a take, ffmpeg found, the queue running) with the output folder missing: "Add to queue" waits
+/// for the folder alone.
+fn folder_missing() -> ViewModel {
+    let mut vm = bf_app::fixtures::render::vm();
+    vm.folder = bf_app::model::library::FolderState::Missing;
+    vm
+}
+
+/// The words for a missing output folder, as `why_not_add` says them.
+fn missing_words(vm: &ViewModel) -> String {
+    format!(
+        "The output folder {} is missing. Create it, or choose another folder.",
+        vm.settings.output_folder.display()
+    )
+}
+
+/// The right panel alone, as the desk draws it.
+fn panel_only(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    if let RightPanel::More(row) = vm.desk.right {
+        more::show(ui, vm, row, out);
+    }
+}
+
+/// A missing output folder is said in words in the Caption row's More, with "Create folder" (as the Render screen
+/// had it); a folder that cannot be written to is said there too, with no "Create folder".
+#[test]
+fn the_caption_more_says_the_folder_is_missing_and_creates_it() {
+    let _gpu = gpu();
+    let mut vm = folder_missing();
+    vm.desk.right = RightPanel::More(RecipeRow::Caption);
+    let words = missing_words(&vm);
+    for size in [PANEL, PANEL_MIN] {
+        let mut harness = slot_harness(size, vm.clone(), panel_only);
+        harness.run();
+        assert!(has(&harness, &words), "the folder's problem in words at {size:?}");
+        let inside = Rect::from_min_size(pos2(0.0, 0.0), vec2(size.0, size.1));
+        let create = harness.get_by_label("Create folder").rect();
+        assert!(
+            inside.contains_rect(create),
+            "Create folder on screen at {size:?}: {create:?}"
+        );
+        harness.get_by_label("Create folder").click();
+        harness.run();
+        assert!(
+            harness.state().log.contains(&Action::CreateFolder),
+            "{:?}",
+            harness.state().log
+        );
+    }
+    let mut vm = bf_app::fixtures::render::vm();
+    vm.desk.right = RightPanel::More(RecipeRow::Caption);
+    vm.folder = bf_app::model::library::FolderState::NotWritable("Access is denied.".to_string());
+    let mut harness = slot_harness(PANEL, vm.clone(), panel_only);
+    harness.run();
+    let words = format!(
+        "The output folder {} cannot be written to. Choose another folder.",
+        vm.settings.output_folder.display()
+    );
+    assert!(has(&harness, &words));
+    assert!(!has(&harness, "Create folder"));
+    // a folder that can be used says nothing of the kind
+    let mut vm = bf_app::fixtures::render::vm();
+    vm.desk.right = RightPanel::More(RecipeRow::Caption);
+    let mut harness = slot_harness(PANEL, vm, panel_only);
+    harness.run();
+    assert!(!has(&harness, "Create folder"));
+}
+
+/// Why "Add to queue" waits is shown as text at the recipe's foot, not only when its button is hovered; with the
+/// folder missing, "Create folder" stands beside it. Both fit at the smallest window, with any row open.
+#[test]
+fn the_recipe_foot_says_why_add_to_queue_waits() {
+    let _gpu = gpu();
+    let vm = folder_missing();
+    let words = missing_words(&vm);
+    let mut harness = slot_harness(COLUMN_MIN, vm, recipe_screen::show);
+    let inside = Rect::from_min_size(pos2(0.0, 0.0), vec2(COLUMN_MIN.0, COLUMN_MIN.1));
+    for row in RecipeRow::ALL {
+        open(&mut harness, row);
+        for name in [words.as_str(), "Create folder", "Add to queue", row.name()] {
+            let rect = harness.get_by_label(name).rect();
+            assert!(inside.contains_rect(rect), "{name} with {row:?} open: {rect:?}");
+        }
+    }
+    harness.get_by_label("Create folder").click();
+    harness.run();
+    assert!(harness.state().log.contains(&Action::CreateFolder));
+    // the base has no fight picked: it says so
+    let mut harness = slot_harness(COLUMN, recipe::vm(), recipe_screen::show);
+    harness.run();
+    let why = bf_app::state::queue_run::why_not_add(&harness.state().state.vm).expect("it waits");
+    assert!(has(&harness, &why), "{why:?} is shown");
+    assert!(!has(&harness, "Create folder"));
+    // nothing waits: no words
+    let mut harness = slot_harness(COLUMN, bf_app::fixtures::render::vm(), recipe_screen::show);
+    harness.run();
+    assert_eq!(bf_app::state::queue_run::why_not_add(&harness.state().state.vm), None);
+    assert!(!has(&harness, "Create folder"));
+}

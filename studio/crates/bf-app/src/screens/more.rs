@@ -3,17 +3,22 @@
 //! Balance: today's Balance controls (the win split, the handicap fields, Auto-balance, the series handicap, the
 //! numbers and the K.O. times). Fighters: today's Seeds filters (winner, K.O. window, lead changes, finish, ability,
 //! fights outside the beat sheet). Music: today's fine tuning (theme, key, chord loop, arrangement, parts, each
-//! fighter's tuning and pins). Caption: the output folder, the file names and the encoding. Each is today's piece,
-//! drawn in a page that scrolls when the panel is shorter than it.
+//! fighter's tuning and pins). Caption: the output folder (its problem in words, with "Create folder" when it is
+//! missing), the file names and the encoding. Each is today's piece, drawn in a page that scrolls when the panel is
+//! shorter than it.
 
 use egui::{Align, Label, Layout, Rect, RichText, ScrollArea, Stroke, Ui, UiBuilder, pos2, vec2};
 
 use crate::model::desk::RecipeRow;
+use crate::model::library::FolderState;
 use crate::screens::{balance, music, render, seeds, settings};
+use crate::state::queue_run::folder_words;
 use crate::state::{Action, ViewModel};
-use crate::theme::{CONTROL_H, LINE_SOFT, MUTED, PANEL, TEXT, body, section, small};
+use crate::theme::{CONTROL_H, LINE_SOFT, MUTED, PANEL, TEXT, TEXT_STRONG, body, section, small};
 use crate::widgets::buttons;
 
+/// The button that makes a missing output folder (here and at the recipe's foot).
+pub const CREATE_FOLDER: &str = "Create folder";
 /// The top bar's height and the panel's padding.
 const TOP_H: f32 = 40.0;
 const PAD: f32 = 12.0;
@@ -103,7 +108,8 @@ fn page(ui: &mut Ui, salt: &str, max_w: f32, min_h: f32, add: impl FnOnce(&mut U
     });
 }
 
-/// The output folder (with "Change folder"), the files a video saves, and the encoding.
+/// The output folder (with "Change folder"; when it cannot be used, why, and "Create folder" when it is missing), the
+/// files a video saves, and the encoding.
 fn caption(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let inner = ui.max_rect().shrink(PAD);
     let mut c = ui.new_child(
@@ -118,6 +124,17 @@ fn caption(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         Layout::left_to_right(Align::Center),
         |ui| render::saves_to(ui, vm, out),
     );
+    // the folder's problem, as the Render screen said it beside "Add to queue": "Create folder" when it is missing
+    if let Some(words) = folder_words(vm) {
+        c.add(
+            Label::new(RichText::new(words).font(body()).color(TEXT_STRONG))
+                .selectable(false)
+                .wrap(),
+        );
+        if vm.folder == FolderState::Missing && buttons::boxed(&mut c, CREATE_FOLDER).clicked() {
+            out.push(Action::CreateFolder);
+        }
+    }
     for line in render::saved_files(vm) {
         c.add(
             Label::new(RichText::new(line).font(small()).color(MUTED))
