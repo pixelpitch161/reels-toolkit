@@ -320,6 +320,12 @@ impl Run {
             .count()
     }
 
+    /// A new run may start by itself in this one's place: it ended and no pair waits on the wall to be picked or
+    /// skipped (skipped pairs do not hold it back).
+    pub fn makes_way(&self) -> bool {
+        self.phase() == Phase::Ended && !self.pairs.iter().any(|p| matches!(p.stage, Stage::OnWall))
+    }
+
     /// The PC is kept awake while the run finds or renders; not while it only waits for picks.
     pub fn keeps_awake(&self) -> bool {
         matches!(self.phase(), Phase::Finding | Phase::Rendering)
@@ -586,6 +592,81 @@ pub fn next_time(now: NaiveDateTime, hour: u8, minute: u8) -> NaiveDateTime {
     }
 }
 
+/// A Tonight hold's night ends at this hour: 7:00 AM.
+const NIGHT_ENDS: u32 = 7;
+
+/// The first 7:00 AM after `t`.
+pub fn night_end(t: NaiveDateTime) -> NaiveDateTime {
+    let seven = t
+        .date()
+        .and_time(NaiveTime::from_hms_opt(NIGHT_ENDS, 0, 0).unwrap_or(NaiveTime::MIN));
+    if seven > t {
+        seven
+    } else {
+        seven.checked_add_days(Days::new(1)).unwrap_or(seven)
+    }
+}
+
+/// The latest time at `at`'s time of day that is at or before `now`.
+fn latest_such(at: NaiveDateTime, now: NaiveDateTime) -> NaiveDateTime {
+    let today = now.date().and_time(at.time());
+    if today <= now {
+        today
+    } else {
+        today.checked_sub_days(Days::new(1)).unwrap_or(today)
+    }
+}
+
+/// A video held for Tonight at `at` may start at `now` (both local): `at` has come, and `now` is in a night that
+/// starts at `at`'s time of day (that night or a later one) and runs until the 7:00 AM after it. A video still
+/// waiting when the night ends waits for the same time the next night.
+pub fn night_lets_go(at: NaiveDateTime, now: NaiveDateTime) -> bool {
+    now >= at && now < night_end(latest_such(at, now))
+}
+
+/// When a video held for Tonight at `at` may start, seen at `now` (both local): `now` when it may, else the next
+/// time of day of `at` that is no earlier than `at`.
+pub fn night_start(at: NaiveDateTime, now: NaiveDateTime) -> NaiveDateTime {
+    if now < at {
+        at
+    } else if night_lets_go(at, now) {
+        now
+    } else {
+        latest_such(at, now).checked_add_days(Days::new(1)).unwrap_or(now)
+    }
+}
+
+/// Tonight's time for a run that started by itself at `now`: `hour`:`minute` of this night when it has already
+/// come (`now` is before the 7:00 AM after it), so its videos render once picked; else the next such time.
+pub fn self_start_time(now: NaiveDateTime, hour: u8, minute: u8) -> NaiveDateTime {
+    let next = next_time(now, hour, minute);
+    let latest = next.checked_sub_days(Days::new(1)).unwrap_or(next);
+    if latest <= now && now < night_end(latest) {
+        latest
+    } else {
+        next
+    }
+}
+
+/// The PC's local time at `secs` (seconds since 1970 UTC).
+pub fn local_of(secs: u64) -> NaiveDateTime {
+    use chrono::TimeZone as _;
+    let secs = i64::try_from(secs).unwrap_or(i64::MAX);
+    chrono::Local
+        .timestamp_opt(secs, 0)
+        .earliest()
+        .map_or_else(NaiveDateTime::default, |t| t.naive_local())
+}
+
+/// The local time `at` in seconds since 1970 UTC (a time skipped by a clock change: an hour later).
+pub fn utc_of(at: NaiveDateTime) -> u64 {
+    use chrono::TimeZone as _;
+    let of = |t: NaiveDateTime| chrono::Local.from_local_datetime(&t).earliest();
+    of(at)
+        .or_else(|| of(at + chrono::Duration::hours(1)))
+        .map_or(0, |t| u64::try_from(t.timestamp()).unwrap_or(0))
+}
+
 /// A day kept as text ("2026-12-14") in the autopilot's file, the queue and the history.
 pub(crate) mod opt_day {
     use chrono::NaiveDate;
@@ -744,6 +825,58 @@ mod tests {
         assert_eq!(next_time(at(15, 1, 30), 2, 0), at(15, 2, 0));
         assert_eq!(next_time(at(15, 2, 0), 2, 0), at(16, 2, 0));
         assert_eq!(next_time(at(15, 23, 0), 23, 30), at(15, 23, 30));
+    }
+
+    // Review Focus 1: a video held for Tonight starts only at night.
+    #[test]
+    fn a_tonight_hold_lets_go_only_at_night() {
+        // Held for 2:00 AM on the 15th.
+        let held = at(15, 2, 0);
+        assert!(!night_lets_go(held, at(15, 1, 59)));
+        assert!(night_lets_go(held, at(15, 2, 0)));
+        assert!(night_lets_go(held, at(15, 6, 59)));
+        assert!(!night_lets_go(held, at(15, 7, 0)), "7:00 AM: day has come");
+        assert!(!night_lets_go(held, at(15, 12, 0)));
+        assert!(!night_lets_go(held, at(16, 1, 59)));
+        assert!(night_lets_go(held, at(16, 2, 0)), "the next night");
+        // Held for 9:00 PM on the 15th: its night runs on past midnight.
+        let held = at(15, 21, 0);
+        assert!(!night_lets_go(held, at(15, 20, 59)));
+        assert!(night_lets_go(held, at(15, 23, 0)));
+        assert!(night_lets_go(held, at(16, 6, 59)));
+        assert!(!night_lets_go(held, at(16, 7, 0)));
+        assert!(night_lets_go(held, at(16, 21, 0)));
+        // Not before its own night, even at that time of day.
+        assert!(!night_lets_go(at(16, 21, 0), at(15, 23, 0)));
+        assert_eq!(night_end(at(15, 2, 0)), at(15, 7, 0));
+        assert_eq!(night_end(at(15, 21, 0)), at(16, 7, 0));
+    }
+
+    #[test]
+    fn a_tonight_hold_starts_at_its_next_night() {
+        let held = at(15, 2, 0);
+        assert_eq!(night_start(held, at(14, 21, 0)), at(15, 2, 0));
+        assert_eq!(night_start(held, at(15, 3, 0)), at(15, 3, 0), "now, in its night");
+        assert_eq!(night_start(held, at(15, 10, 0)), at(16, 2, 0));
+        assert_eq!(night_start(held, at(16, 1, 59)), at(16, 2, 0));
+        let held = at(15, 21, 0);
+        assert_eq!(night_start(held, at(16, 7, 0)), at(16, 21, 0));
+        assert_eq!(night_start(held, at(16, 6, 0)), at(16, 6, 0));
+    }
+
+    // A self-start after Tonight's time in the same night holds for that time, which has come.
+    #[test]
+    fn a_self_start_in_the_night_holds_for_this_night() {
+        assert_eq!(self_start_time(at(15, 3, 0), 2, 0), at(15, 2, 0));
+        assert_eq!(self_start_time(at(15, 1, 0), 1, 0), at(15, 1, 0));
+        assert_eq!(self_start_time(at(15, 1, 0), 23, 0), at(14, 23, 0));
+        assert_eq!(self_start_time(at(15, 0, 30), 2, 0), at(15, 2, 0), "still to come");
+        assert_eq!(
+            self_start_time(at(15, 15, 0), 2, 0),
+            at(16, 2, 0),
+            "day: the next night"
+        );
+        assert_eq!(self_start_time(at(15, 7, 0), 2, 0), at(16, 2, 0));
     }
 
     fn row(fight: &str, kind: RequestKind, pair: Pair) -> RequestRow {

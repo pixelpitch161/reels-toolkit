@@ -34,11 +34,25 @@ pub enum Hold {
 }
 
 impl Hold {
-    /// The hold lets its video start: its time has come (`now`, seconds since 1970 UTC), or the PC is idle.
+    /// The hold lets its video start at `now` (seconds since 1970 UTC): for a time, it has come and it is still
+    /// night on this PC's clock (until 7:00 AM; a video still waiting then waits for the same time the next night,
+    /// `autopilot::night_lets_go`); for `Idle`, the PC is idle.
     pub fn lets_go(&self, now: u64, idle: bool) -> bool {
+        use super::autopilot::{local_of, night_lets_go};
         match self {
-            Hold::At(at) => now >= *at,
+            Hold::At(at) => night_lets_go(local_of(*at), local_of(now)),
             Hold::Idle => idle,
+        }
+    }
+
+    /// When a hold for a time lets its video start, seen at `now`: `now` when it does, else the start of its next
+    /// night (`autopilot::night_start`). `None` for `Idle`.
+    pub fn next_start(&self, now: u64) -> Option<u64> {
+        use super::autopilot::{local_of, night_start, utc_of};
+        match self {
+            Hold::At(_) if self.lets_go(now, false) => Some(now),
+            Hold::At(at) => Some(utc_of(night_start(local_of(*at), local_of(now)))),
+            Hold::Idle => None,
         }
     }
 }
@@ -293,7 +307,7 @@ impl Queue {
     }
 
     /// The job to start next at `now` (seconds since 1970 UTC), with the PC `idle` or not: the first waiting one
-    /// with no hold, a time that has come, or `Hold::Idle` while idle. A video queued from the desk (no hold) thus
+    /// with no hold, a time that has come in its night (`Hold::lets_go`), or `Hold::Idle` while idle. A video queued from the desk (no hold) thus
     /// starts before run videos still held, wherever it is in line. None while the queue is paused or a job is
     /// rendering.
     pub fn next_to_run_at(&self, now: u64, idle: bool) -> Option<JobId> {

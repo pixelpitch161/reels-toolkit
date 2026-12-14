@@ -469,8 +469,27 @@ fn the_summary_lists_videos_things_and_requests() {
     let mut harness = view(WORK, vm);
     assert!(has(&harness, "Still on the wall"));
     assert!(has_text(&harness, "When the PC is idle"));
+    // Planning the next run leaves the waiting pairs out: the summary says so first.
+    assert!(has(
+        &harness,
+        "1 pair still waits on the wall. Planning the next run leaves it out."
+    ));
     click(&mut harness, "Review");
     assert_eq!(harness.state().log.last(), Some(&Action::Go(View::Review)));
+    let (mut vm, _) = autopilot::summary();
+    let run = vm.autopilot.book.run.as_mut().unwrap();
+    run.pairs[3].stage = Stage::Skipped;
+    let mut waiting = run.pairs[3].clone();
+    waiting.stage = Stage::OnWall;
+    run.pairs.push(waiting);
+    let harness = view(WORK, vm);
+    assert!(has(
+        &harness,
+        "2 pairs still wait on the wall. Planning the next run leaves them out."
+    ));
+    // With none waiting, nothing is said.
+    let harness = view(WORK, autopilot::summary().0);
+    assert!(!has_text(&harness, "still wait"));
 }
 
 #[test]

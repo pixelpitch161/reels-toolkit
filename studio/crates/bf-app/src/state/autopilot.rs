@@ -424,7 +424,7 @@ impl AppState {
                     self.save_book(fx);
                 }
             }
-            AutopilotAction::Start => self.start_run(fx),
+            AutopilotAction::Start => self.start_run(false, fx),
             AutopilotAction::Stop => self.stop_run(fx),
             AutopilotAction::Anyway(i) => {
                 let Some(pair) = self.run_pair_mut(i) else {
@@ -767,7 +767,10 @@ impl AppState {
 
     /// Start: the run plan becomes the run (each pair's whole fight fixed now), it is saved, and its first pair is
     /// found. Nothing starts while another run has not ended, or with no pair.
-    fn start_run(&mut self, fx: &mut Vec<Effect>) {
+    ///
+    /// Tonight is the next such time; for a run that started by itself (`by_itself`) in a night whose Tonight time
+    /// has already come, it is that time (`ap::self_start_time`), so its videos render once picked.
+    fn start_run(&mut self, by_itself: bool, fx: &mut Vec<Effect>) {
         if self
             .vm
             .autopilot
@@ -815,6 +818,7 @@ impl AppState {
         }
         let now = self.clock.now();
         let hold_at = match plan.when {
+            When::Tonight { hour, minute } if by_itself => Some(utc_of(ap::self_start_time(local(now), hour, minute))),
             When::Tonight { hour, minute } => Some(utc_of(ap::next_time(local(now), hour, minute))),
             When::Now | When::Idle => None,
         };
@@ -1028,7 +1032,7 @@ impl AppState {
         let book = &self.vm.autopilot.book;
         let usual = book.usual.clone();
         if usual.self_start == SelfStart::Off
-            || book.run.as_ref().is_some_and(|r| r.phase() != Phase::Ended)
+            || book.run.as_ref().is_some_and(|r| !r.makes_way())
             || self.vm.roster.is_none()
             || self.vm.requests.fetched.is_none()
         {
@@ -1068,7 +1072,7 @@ impl AppState {
         };
         self.refresh_plan();
         let started = self.vm.autopilot.book.next_run;
-        self.start_run(fx);
+        self.start_run(true, fx);
         if self.vm.autopilot.book.next_run == started {
             self.save_book(fx);
         }

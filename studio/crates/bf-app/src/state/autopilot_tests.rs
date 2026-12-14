@@ -765,6 +765,41 @@ fn a_pick_joins_the_queue_with_the_plan_and_the_request() {
     assert!(enqueues(&fx).is_empty());
 }
 
+// Review Focus 1: a video held for Tonight starts only at night, even when it is picked the next morning.
+#[test]
+fn a_pick_made_the_next_morning_waits_for_the_next_night() {
+    let mut s = on_the_wall();
+    let t = test_clock(&mut s, at(15, 9, 0));
+    let mut fx = Vec::new();
+    s.autopilot_pick(0, fits()[0].clone(), &mut fx);
+    let (draft, facts, hold) = enqueues(&fx)[0].clone();
+    assert_eq!(hold, Some(Hold::At(at(15, 2, 0))));
+    s.apply(Event::Enqueued {
+        spec: JobSpec {
+            title: w("Alto sax vs Horn"),
+            colors: [[1, 2, 3], [4, 5, 6]],
+            theme: w("Dark waltz"),
+            seed: fits()[0].seed,
+            fight_toml: format!("seed = {}\n", fits()[0].seed),
+            out_root: s.vm.settings.output_folder.clone(),
+            fighters: Some(draft.fighters.clone()),
+            facts: Some(facts),
+            show: draft.show,
+            hold,
+        },
+    });
+    let job = s.vm.queue.jobs.last().unwrap().id;
+    assert!(!s.vm.queue.paused);
+    s.dispatch(Action::SetCaptionTab(crate::model::Platform::TikTok));
+    assert_eq!(s.vm.queue.rendering(), None, "the morning after its time, it waits");
+    moved(&t, at(15, 23, 59));
+    s.dispatch(Action::SetCaptionTab(crate::model::Platform::Instagram));
+    assert_eq!(s.vm.queue.rendering(), None);
+    moved(&t, at(16, 2, 0));
+    s.dispatch(Action::SetCaptionTab(crate::model::Platform::TikTok));
+    assert_eq!(s.vm.queue.rendering(), Some(job), "the next night at 2:00 AM");
+}
+
 #[test]
 fn the_pair_follows_its_job() {
     let mut s = on_the_wall();
@@ -1367,6 +1402,71 @@ fn the_usual_run_starts_itself_once_a_day() {
     assert!(s.vm.autopilot.book.run.is_none());
     assert_eq!(s.vm.autopilot.book.self_started, Some(day(16)));
     assert!(!saves(&fx).is_empty());
+}
+
+/// An app planning at `start` whose usual run is Render the best at `when`, with Start by itself `self_start` set:
+/// the run it started by itself, if any, and the hold of its first picked video.
+fn self_started(start: u64, when: When, self_start: SelfStart, idle: Option<u64>) -> (AppState, Option<Hold>) {
+    let mut s = planning();
+    s.vm.autopilot.book.usual.trust = Trust::RenderBest;
+    s.vm.autopilot.book.usual.when = when;
+    s.set_idle(Idle::fixed(idle));
+    test_clock(&mut s, start);
+    act(&mut s, A::SetSelfStart(self_start));
+    assert_eq!(run(&s).trust, Trust::RenderBest, "started by itself");
+    let hold = enqueues(&s.apply(found(1, 0, fits())))[0].2;
+    (s, hold)
+}
+
+// A run that starts by itself after Tonight's time, in that same night, renders that night.
+#[test]
+fn a_run_started_by_itself_in_the_night_renders_that_night() {
+    for (start, hour, minute, held) in [
+        (at(15, 3, 0), 2, 0, at(15, 2, 0)),
+        (at(15, 1, 0), 1, 0, at(15, 1, 0)),
+        (at(15, 1, 0), 23, 0, at(14, 23, 0)),
+    ] {
+        let (s, hold) = self_started(start, When::Tonight { hour, minute }, SelfStart::Nightly, Some(0));
+        assert_eq!(run(&s).hold_at, Some(held), "{hour}:{minute:02}");
+        assert_eq!(hold, Some(Hold::At(held)));
+        assert!(
+            hold.unwrap().lets_go(start, false),
+            "{hour}:{minute:02} lets go at once"
+        );
+    }
+    // In the day it holds until tonight.
+    let (s, hold) = self_started(at(15, 15, 0), When::TONIGHT, SelfStart::WhenIdle, Some(600));
+    assert_eq!(run(&s).hold_at, Some(at(16, 2, 0)));
+    assert!(!hold.unwrap().lets_go(at(15, 15, 0), true));
+    assert!(hold.unwrap().lets_go(at(16, 2, 0), false));
+    // A manual Start after Tonight's time keeps the next night.
+    let mut s = planning();
+    test_clock(&mut s, at(15, 3, 0));
+    act(&mut s, A::Start);
+    assert_eq!(run(&s).hold_at, Some(at(16, 2, 0)));
+}
+
+// A pair still on the wall keeps the usual run from starting by itself; a skipped one does not.
+#[test]
+fn the_usual_run_waits_while_a_pair_is_on_the_wall() {
+    let mut s = planning();
+    act(&mut s, A::Start);
+    let r = s.vm.autopilot.book.run.as_mut().unwrap();
+    r.pairs[0].stage = Stage::Done {
+        job: 1,
+        folder: "Videos/alto_sax_vs_horn".into(),
+    };
+    r.pairs[1].stage = Stage::OnWall;
+    r.pairs[2].stage = Stage::Skipped;
+    assert_eq!(run(&s).phase(), Phase::Ended);
+    s.set_idle(Idle::fixed(Some(600)));
+    act(&mut s, A::SetSelfStart(SelfStart::WhenIdle));
+    s.dispatch(Action::SetCaptionTab(crate::model::Platform::TikTok));
+    assert_eq!(run(&s).id, 1, "a pair waits on the wall");
+    assert_eq!(s.vm.autopilot.book.self_started, None);
+    s.vm.autopilot.book.run.as_mut().unwrap().pairs[1].stage = Stage::Skipped;
+    s.dispatch(Action::SetCaptionTab(crate::model::Platform::Instagram));
+    assert_eq!(run(&s).id, 2, "skipped pairs do not hold it back");
 }
 
 #[test]
