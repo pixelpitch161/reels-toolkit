@@ -15,6 +15,7 @@
 
 pub mod alto;
 pub mod blocks;
+pub mod btrumpet;
 pub mod euphonium;
 pub mod flute;
 pub mod horn;
@@ -161,6 +162,8 @@ pub struct State {
     pub violin_sp: [violin::specials::Sp; 2],
     /// What a PICCOLO in its second form remembers, per fighter, with its specials.
     pub piccolo: [piccolo::State; 2],
+    /// What a BASS TRUMPET on the try-out workbench remembers, per fighter.
+    pub btrumpet: [btrumpet::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
     pub alto: [alto::State; 2],
 }
@@ -185,6 +188,7 @@ impl State {
             violin: [violin::State::default(), violin::State::default()],
             violin_sp: [violin::specials::Sp::default(), violin::specials::Sp::default()],
             piccolo: [piccolo::State::default(), piccolo::State::default()],
+            btrumpet: [btrumpet::State::default(), btrumpet::State::default()],
             alto: [alto::State::default(), alto::State::default()],
         }
     }

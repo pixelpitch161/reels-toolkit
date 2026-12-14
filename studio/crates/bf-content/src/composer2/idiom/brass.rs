@@ -1,5 +1,5 @@
-//! The brass sheets: TRUMPET, CORNET, FLUGELHORN, HORN, MELLOPHONE, TROMBONE, BARITONE HORN, EUPHONIUM, TUBA,
-//! SOUSAPHONE and OPHICLEIDE, against "The brass and flutes' techniques" of the playing guide.
+//! The brass sheets: TRUMPET, CORNET, FLUGELHORN, HORN, MELLOPHONE, TROMBONE, BASS TRUMPET, BARITONE HORN,
+//! EUPHONIUM, TUBA, SOUSAPHONE and OPHICLEIDE, against "The brass and flutes' techniques" of the playing guide.
 
 use bf_sound::voice::engine2::play::{Mute, Technique};
 
@@ -33,6 +33,7 @@ pub(super) static SHEETS: &[&Idiom] = &[
     &HORN,
     &MELLOPHONE,
     &TROMBONE,
+    &BASS_TRUMPET,
     &BARITONE_HORN,
     &EUPHONIUM,
     &TUBA,
@@ -488,6 +489,72 @@ static TROMBONE: Idiom = Idiom {
         PRACTICE,
         STOP_MUTE,
         STOPPED,
+        MUTED,
+    ],
+};
+
+/// The bass trumpet: a trumpet an octave down, the trombone's length of tube on valves. Its lines are calls, played
+/// straight and bright: a hard tongue, a narrow vibrato only on its longest notes, and the shake and the growl kept
+/// for the peaks.
+static BASS_TRUMPET: Idiom = Idiom {
+    name: "BASS TRUMPET",
+    tune: (46, 63),
+    top: 70,
+    centre: 55,
+    backing: Backing::Held,
+    back: (41, 52),
+    fastest: 0.11,
+    breath: Some(2.0),
+    light: &[
+        on(Way::Slur, Joined),
+        on(Way::Stop, Short),
+        on(Way::Swell, LongBacking),
+        on(Way::Tongue(SoftTongue), Fits::Backing),
+        only(Way::Tongue(Breath), LongBacking),
+        only(Way::Mute(Mute::Straight), Fits::Tune),
+        only(Way::Mute(Mute::Cup), Fits::Backing),
+    ],
+    middle: &[
+        on(Way::Tongue(BackTongue), Run),
+        on(Way::Scoop(-100.0), PhraseStart),
+        on(Way::Fall(-400.0), PhraseEnd),
+        on(Way::Doit(200.0), PhraseEnd),
+        on(Way::Vibrato(8.0), LongTune),
+    ],
+    heavy: &[
+        on(Way::Tech(Growl), LongTune),
+        on(Way::Tech(Shake), Peak),
+        on(Way::Tech(Flutter), LongTune),
+        on(Way::Glide, Joined),
+        on(Way::Bend(-60.0), LongTune),
+        on(Way::Tech(HalfValve), Short),
+        on(Way::Sforzando, LongBacking),
+    ],
+    heavy_hit: &[Way::Tech(Growl), Way::Scoop(-300.0)],
+    restrike: 0.7,
+    reads: Reads {
+        plain_hits: &["chain", "throw"],
+        lights: &["bt_throw"],
+        moves: &[
+            ("VALKYRIE RIDE", 0.3),
+            ("SHIELD CHARGE", 0.3),
+            ("SPLITTING THE ANVIL", 0.5),
+        ],
+        sounds: &[("bk_lane", 0.75), ("bs_lock", 0.4), ("bs_go", 0.6), ("ba_split", 0.8)],
+        beats: &[],
+    },
+    aside: &[
+        NATURAL,
+        FINGERING,
+        (
+            "Mute Harmon",
+            "special moves only: a bass trumpet player carries a trombone's straight and cup mutes",
+        ),
+        ("Mute HarmonStem", "special moves only: as the harmon"),
+        ("Plunger", "special moves only: as the harmon"),
+        PRACTICE,
+        ("Mute StopMute", "this horn plays it as the open horn"),
+        ("Mute Stopped", "this horn plays it as the open horn"),
         MUTED,
     ],
 };

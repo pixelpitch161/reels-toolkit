@@ -12,6 +12,7 @@ pub mod drill;
 pub mod echo;
 pub mod foghorn;
 pub mod grapple;
+pub mod hammer_throw;
 pub mod hertz;
 pub mod inflate;
 pub mod jump;

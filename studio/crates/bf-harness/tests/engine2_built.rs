@@ -25,8 +25,8 @@
 //! - MARIMBA on the struck-body engine (Mc, the marimba round 2, 2026-12-02): the riff of the bars and drums round
 //!   (`tests/reference/struck_riffs.txt`, the sketch's own, code Ma1: the riff Aedan picked Ma1 on) keeps the octave
 //!   bands the round's Mc build gave it within 2 dB.
-//! - OPHICLEIDE and BARITONE HORN on the brass engine, BASS SAX, ENGLISH HORN, SUB-CONTRABASS SAX and SOPRILLO SAX on
-//!   the reed engine (Op1, Bh1, Bx1, stage 6f, and Eh1, Sx1 and So1, built
+//! - OPHICLEIDE, BARITONE HORN and BASS TRUMPET on the brass engine, BASS SAX, ENGLISH HORN, SUB-CONTRABASS SAX and
+//!   SOPRILLO SAX on the reed engine (Op1, Bh1, Bx1, stage 6f, and Eh1, Sx1, So1 and Bt1, built
 //!   without a listening round, for Aedan to pick by ear): each plays its pick, in tune across its fighter's
 //!   register, and every technique its instrument has sounds and changes the note.
 //! - Every voice's repeats differ, as a player's do.
@@ -926,13 +926,14 @@ fn repeats_differ_and_the_same_note_is_the_same() {
 }
 
 /// The stage 6f fighters: the pick's code, the fighter, its register (the roster's).
-const NEW: [(&str, &str, (i32, i32)); 6] = [
+const NEW: [(&str, &str, (i32, i32)); 7] = [
     ("Op1", "OPHICLEIDE", (36, 67)),
     ("Bh1", "BARITONE HORN", (43, 70)),
     ("Bx1", "BASS SAX", (32, 58)),
     ("Eh1", "ENGLISH HORN", (52, 77)),
     ("Sx1", "SUB-CONTRABASS SAX", (20, 46)),
     ("So1", "SOPRILLO SAX", (68, 94)),
+    ("Bt1", "BASS TRUMPET", (40, 70)),
 ];
 
 #[test]
@@ -1136,7 +1137,7 @@ fn asks(code: &str, base: &Play) -> Vec<(&'static str, Play)> {
         ("clipped", mute(Mute::Clipped)),
     ];
     match code {
-        "Op1" | "Bh1" => {
+        "Op1" | "Bh1" | "Bt1" => {
             v.push(("half valve (a half-opened key)", tech(Technique::HalfValve)));
             v.push((
                 "glide",
@@ -1162,7 +1163,7 @@ fn asks(code: &str, base: &Play) -> Vec<(&'static str, Play)> {
     if code == "Op1" {
         v.push(("key click", tech(Technique::KeyClick)));
     }
-    if code == "Bh1" {
+    if matches!(code, "Bh1" | "Bt1") {
         for (what, m) in [
             ("straight mute", Mute::Straight),
             ("cup mute", Mute::Cup),

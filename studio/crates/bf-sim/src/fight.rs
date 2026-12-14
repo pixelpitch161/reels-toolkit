@@ -933,6 +933,10 @@ impl<'a> Fight<'a> {
             if low_due && crate::brain::pacing::holds_special(self, k, Slot::Low) {
                 continue;
             }
+            // a BASS TRUMPET's low waits while its other specials are under way
+            if low_due && crate::brain::btrumpet::anvil::holds(self, k) {
+                continue;
+            }
             let b = &mut self.balls[k];
             if !b.low_done && b.hp < self.rules.low_hp {
                 b.low_done = true;

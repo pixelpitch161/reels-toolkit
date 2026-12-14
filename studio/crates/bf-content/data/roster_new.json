@@ -826,6 +826,22 @@
    "pp": "SOPRILLO SAX",
    "register": [68, 94],
    "idiom": "whistle"
+  },
+  {
+   "name": "BASS TRUMPET",
+   "color": [255, 72, 0],
+   "dark": [150, 36, 0],
+   "corner": "red",
+   "view": [0, 16, 0],
+   "weapon": {"kind": "hammer_throw", "style": "hammer_throw", "name": "HAMMER THROW"},
+   "abilities": {
+    "unlock1": {"name": "VALKYRIE RIDE", "kind": "valkyrie_ride", "every_bars": 5},
+    "unlock2": {"name": "SHIELD CHARGE", "kind": "shield_charge", "every_bars": 6},
+    "low": {"name": "SPLITTING THE ANVIL", "kind": "split_anvil"}
+   },
+   "pp": "BASS TRUMPET",
+   "register": [40, 70],
+   "idiom": "fanfare"
   }
  ]
 }
