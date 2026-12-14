@@ -7,6 +7,7 @@ use bf_app::model::View;
 use bf_app::model::autopilot::{PostRule, Rule, SelfStart, Stage, Trust, When, post_words};
 use bf_app::screens::{autopilot as screen, desk};
 use bf_app::state::autopilot::{AutopilotAction, Cell, CellKind};
+use bf_app::state::review::PairTakes;
 use bf_app::state::{Action, ViewModel};
 use egui::accesskit::{Role, Toggled};
 use egui_kittest::Harness;
@@ -359,6 +360,26 @@ fn idle_is_disabled_when_the_pc_cannot_say() {
         .query_all_by_role_and_label(Role::RadioButton, "When the PC is idle")
         .all(|n| !n.accesskit_node().is_disabled());
     assert!(enabled, "a PC that says can choose it");
+}
+
+/// W4: Ready to watch is done only once the pair's fights are ready to play (their takes have come).
+#[test]
+fn ready_to_watch_waits_for_the_takes() {
+    let _gpu = gpu();
+    let steps = "Flute vs Tuba: Balance done · Search 14 fit · Stories 3 picked";
+    let row = |words: &str| format!("{steps} · Ready to watch {words} · On the wall");
+    let mut vm = autopilot::running();
+    vm.review.takes.insert(0, PairTakes { asked: 3, come: 1 });
+    let harness = view(WORK, vm);
+    assert!(has(&harness, &row("being made ready")));
+    let mut vm = autopilot::running();
+    vm.review.takes.clear();
+    let harness = view(WORK, vm);
+    assert!(has(&harness, &row("waits its turn")));
+    let mut vm = autopilot::running();
+    vm.review.takes.insert(0, PairTakes { asked: 3, come: 3 });
+    let harness = view(WORK, vm);
+    assert!(has(&harness, &row("done")));
 }
 
 #[test]
