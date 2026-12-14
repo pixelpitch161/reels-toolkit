@@ -173,6 +173,17 @@ pub struct PairShow {
     pub rematch: bool,
 }
 
+/// The key of a pair's card picture on the plan. The card shows the two fighters in the arena
+/// (with the mood in the Main Event) and REMATCH when it is one; theme and tempo don't show, so
+/// changing them keeps the picture.
+pub fn card_key(fighters: &[String; 2], show: &PairShow) -> u64 {
+    use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+    let mood = (show.venue == VENUES[1]).then_some(show.mood.as_str());
+    let mut hasher = DefaultHasher::new();
+    (fighters, show.venue.as_str(), mood, show.rematch).hash(&mut hasher);
+    hasher.finish()
+}
+
 /// Where one pair of a run is.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Stage {
@@ -956,6 +967,55 @@ mod tests {
             started: 0,
             pairs: stages.into_iter().map(pair).collect(),
         }
+    }
+
+    #[test]
+    fn a_card_key_follows_what_the_card_shows() {
+        let show = pair(Stage::Waiting).show;
+        let flute_tuba = [s("FLUTE"), s("TUBA")];
+        let key = card_key(&flute_tuba, &show);
+        assert_eq!(key, card_key(&flute_tuba, &show.clone()));
+        let other_theme = PairShow {
+            theme: s("march"),
+            bars: 40,
+            ..show.clone()
+        };
+        assert_eq!(
+            card_key(&flute_tuba, &other_theme),
+            key,
+            "the card shows no theme or tempo"
+        );
+        let changes = [
+            PairShow {
+                venue: s(VENUES[4]),
+                ..show.clone()
+            },
+            PairShow {
+                mood: s(VENUE_MOODS[2]),
+                ..show.clone()
+            },
+            PairShow {
+                rematch: true,
+                ..show.clone()
+            },
+        ];
+        for changed in changes {
+            assert_ne!(card_key(&flute_tuba, &changed), key, "{changed:?}");
+        }
+        assert_ne!(card_key(&[s("TUBA"), s("FLUTE")], &show), key);
+        let elsewhere = PairShow {
+            venue: s(VENUES[4]),
+            ..show.clone()
+        };
+        let elsewhere_red = PairShow {
+            mood: s(VENUE_MOODS[1]),
+            ..elsewhere.clone()
+        };
+        assert_eq!(
+            card_key(&flute_tuba, &elsewhere),
+            card_key(&flute_tuba, &elsewhere_red),
+            "a mood shows in the Main Event only"
+        );
     }
 
     #[test]
