@@ -18,131 +18,146 @@
         border-radius: 6px; background: #282828; }
   nav { background: #282828; border: 1px solid #444444; border-radius: 6px; padding: 10px 16px; margin: 16px 0; }
   nav a { color: #e2e2e2; margin-right: 14px; white-space: nowrap; }
+  table.keys { border-collapse: collapse; margin: 12px 0; }
+  table.keys td { border-top: 1px solid #444444; padding: 5px 14px 5px 0; vertical-align: top; }
+  td.key { color: #ffffff; font-weight: 600; white-space: nowrap; }
 </style>
 </head>
 <body>
 <main>
 <h1>BALLFIGHT Studio guide</h1>
-<p class="lead">How to make a fight video, step by step. The five steps run left to right along the top of the window.</p>
+<p class="lead">How to make a fight video on the desk, from a request to the post. The handles in the pictures are
+made-up samples.</p>
 <nav>
-  <a href="#start">Starting</a> <a href="#matchup">Match-up</a> <a href="#balance">Balance</a>
-  <a href="#seeds">Seeds</a> <a href="#music">Music</a> <a href="#render">Render</a> <a href="#queue">Queue</a>
-  <a href="#library">Library</a> <a href="#settings">Settings</a> <a href="#updating">Updating</a>
+  <a href="#start">Starting</a> <a href="#desk">The desk</a> <a href="#request">Request</a>
+  <a href="#matchup">Match-up</a> <a href="#balance">Balance</a> <a href="#seed">Seed</a> <a href="#music">Music</a>
+  <a href="#render">Render</a> <a href="#post">Post</a> <a href="#drawers">Drawers</a> <a href="#episodes">Episodes</a>
+  <a href="#settings">Settings</a> <a href="#updating">Updating</a> <a href="#keys">Keys</a>
   <a href="#wrong">Problems</a> <a href="#removing">Removing</a> <a href="#sounds">Sounds</a>
 </nav>
 
 <h2 id="start">Starting the app</h2>
-<p>Double-click <b>BALLFIGHT Studio</b> on the desktop or in the Start menu. The window opens on Match-up.
-Only one copy opens at a time: starting it again brings the open window to the front.</p>
-<p>The top bar holds the five steps, then <b class="ui">Library</b>, <b class="ui">Queue</b> and <b class="ui">Settings</b>. The stage in the
-middle plays the fight; the timeline under it shows where the K.O. lands. The status bar at the bottom says what
-the app is doing.</p>
+<p>Double-click <b>BALLFIGHT Studio</b> on the desktop or in the Start menu. Only one copy opens at
+a time.</p>
 
-<h2 id="matchup">1 Match-up</h2>
-<img src="pictures/1-matchup.png" alt="The Match-up screen with Flute and Trombone picked">
-<p>Pick the two fighters. Click a fighter in the <b class="ui">Roster</b> to put it in the left corner, and
-right-click to put it in the right corner. The picture shows the guide's own match-up: Flute against Trombone.</p>
+<h2 id="desk">The desk</h2>
 <ul>
-  <li><b class="ui">Swap sides</b> trades the corners.</li>
-  <li><b class="ui">Theme</b> picks the music style and <b class="ui">Tempo</b> how fast it goes. Tempo changes the
-  fight itself, so it lives here.</li>
-  <li><b class="ui">Pair rules</b> lists anything special these two do to each other.</li>
+  <li>The top bar: <b class="ui">Desk</b>, <b class="ui">Episodes</b> and <b class="ui">Settings</b> on the left;
+  the drawers <b class="ui">Requests</b>, <b class="ui">To post</b> and <b class="ui">Queue</b> on the right.</li>
+  <li>The recipe on the left: six rows, <b class="ui">Request</b>, <b class="ui">Fighters</b>,
+  <b class="ui">Show</b>, <b class="ui">Balance</b>, <b class="ui">Music</b> and <b class="ui">Caption</b>. Click a
+  row to open it; <b class="ui">More</b> in an open row shows all its controls on the right.</li>
+  <li>The stage plays the fight, the right panel shows the fights to choose from as cards, and the timeline under
+  them shows who leads, the specials and the K.O.</li>
 </ul>
-<p>When you are happy, press <b class="ui">Balance this match-up</b>.</p>
 
-<h2 id="balance">2 Balance</h2>
-<img src="pictures/2-balance.png" alt="The Balance screen with the win split in range">
-<p>The app fights the pair thousands of times to see who wins. The bar at the top shows each fighter's share of
-the wins. The aim is a fair fight: the marker should sit between 40% and 60%, under <b class="ui">In range</b>.
-Flute against Trombone already has the series' own handicap, so it starts in range.</p>
+<h2 id="request">1. Request</h2>
+<img src="pictures/1-request.png" alt="The Requests drawer open, one request selected with its asks">
+<p>Press R to open <b class="ui">Requests</b>, most asked first. Click one to see who asked and what they said.
+Each has a health line, checked in the background:</p>
 <ul>
-  <li><b class="ui">Auto-balance</b> tries handicaps until the split is fair. <b class="ui">Stop balancing</b>
-  ends it early.</li>
-  <li>The <b class="ui">Damage handicap</b> sliders let you set it by hand. <b class="ui">Reset both to ×1.00</b>
-  starts again.</li>
-  <li><b class="ui">When the K.O. lands</b> shows the spread of finishing times.</li>
+  <li><b>Fair</b>: at the best handicap each side wins 40 to 60% of the test fights.</li>
+  <li><b>Uneven</b>: one side still wins more than 60%.</li>
+  <li><b>Can't make</b>: no test fight fits, and the line says why.</li>
+  <li><b>Not in the app</b>: one of the two is not a fighter yet.</li>
 </ul>
-<p>Then press <b class="ui">Search seeds</b>.</p>
+<p>The chips <b class="ui">Can make</b>, <b class="ui">Not in the app yet</b>, <b class="ui">Other ideas</b> and
+<b class="ui">Done</b> filter the list; <b class="ui">Search requests</b> finds a fighter or a handle.</p>
+<p>Press <b class="ui">Make this video</b> (or Enter, or drag the request onto the recipe). Both corners and the
+<b class="ui">Request</b> row fill in: <b class="ui">Asked by</b>, <b class="ui">In the opening</b> (the words the
+opening shows), <b class="ui">Pick</b> and <b class="ui">People</b>. Balancing starts at
+once.</p>
 
-<h2 id="seeds">3 Seeds</h2>
-<img src="pictures/3-seeds.png" alt="The Seeds screen with a shortlist and a seed playing">
-<p>Every seed is a different fight between the same two fighters. The app searches thousands of them and keeps a
-shortlist of the ones that tell a good story: a comeback, lead changes and a late K.O. Click a row to watch it on
-the stage, and press play at the bottom left to watch it move.</p>
+<h2 id="matchup">2. Match-up</h2>
+<img src="pictures/2-matchup.png" alt="The Fighters row open and the fight cards on the right">
+<p>Open <b class="ui">Fighters</b> to check the corners. To change one, type a name in
+<b class="ui">Find a fighter</b> and press Enter. <b class="ui">Swap</b> trades the corners.</p>
+<p>Open <b class="ui">Show</b> to pick the <b class="ui">Arena</b> from pictures of this pair, the
+<b class="ui">Mood</b> and the opening's switches. None of these restart the balance.</p>
+
+<h2 id="balance">3. Balance</h2>
+<img src="pictures/3-balance.png" alt="The Balance row open with the health line and the win split">
+<p>Usually nothing to do: the app balances the pair as soon as both corners are filled, then finds fights. The
+<b class="ui">Balance</b> row shows the health line and the win split.</p>
+<p>If it says Uneven, press <b class="ui">More</b>: <b class="ui">Auto-balance</b> tries handicaps until the split
+is fair, the <b class="ui">Damage handicap</b> sliders set it by hand, and <b class="ui">Reset both to ×1.00</b>
+starts again.</p>
+
+<h2 id="seed">4. Seed</h2>
+<img src="pictures/4-seed.png" alt="A fight card selected and its fight on the stage">
+<p>Every seed is a different fight between the same two. Each card shows a fight that tells a good story: three
+frames, who wins, the K.O. time and its story tags.</p>
 <ul>
-  <li><b class="ui">Filters</b> narrow the shortlist: who wins, how many <b class="ui">Lead changes</b>, and when
-  the K.O. lands.</li>
-  <li><b class="ui">Stop search</b> and <b class="ui">Keep searching</b> pause and carry on.</li>
-  <li><b class="ui">Watch any seed</b> plays a seed by its number.</li>
+  <li>The chips at the top filter the cards: <b class="ui">Comeback</b>, <b class="ui">Photo finish</b>,
+  <b class="ui">Back and forth</b>, <b class="ui">Last-second</b>, and <b class="ui">Starred</b>.</li>
+  <li>Click a card to pick it; it plays on the stage. S stars it.</li>
+  <li><b class="ui">Highlights</b> (H) plays only the moments that matter. <b class="ui">Theatre</b> (F) makes the
+  stage bigger.</li>
+  <li><b class="ui">More</b> in the <b class="ui">Fighters</b> row has every filter: winner, K.O. time, lead changes
+  and more.</li>
 </ul>
-<p>When one looks right, press <b class="ui">Use seed</b>.</p>
+<p>Press Enter to use the picked fight.</p>
 
-<h2 id="music">4 Music</h2>
-<img src="pictures/4-music.png" alt="The Music screen with the arrangement and the levels line">
-<p>This is the soundtrack of the chosen fight. You can listen to it on the stage while you change it.</p>
+<h2 id="music">5. Music</h2>
+<img src="pictures/5-music.png" alt="The Music row open and the music lanes in the timeline">
+<p>Usually nothing to do. The <b class="ui">Music</b> row holds the <b class="ui">Theme</b> and the
+<b class="ui">Tempo</b>. <b class="ui">Re-roll music</b> writes new parts for the same fight. The levels are
+checked by themselves.</p>
+<p><b class="ui">More</b> opens fine tuning: the arrangement (<b class="ui">Classic</b> or
+<b class="ui">Composed</b>), the <b class="ui">Chord loop</b> and each fighter's part.</p>
+
+<h2 id="render">6. Render</h2>
+<img src="pictures/6-render.png" alt="The Queue drawer open with the video rendering">
+<p>Open <b class="ui">Caption</b> to read the three captions, one each for <b class="ui">Instagram</b>,
+<b class="ui">TikTok</b> and <b class="ui">Shorts</b>, drafted for you. <b class="ui">More</b> shows where the video
+saves, with <b class="ui">Change folder</b>.</p>
+<p>Press <b class="ui">Add to queue</b> (Ctrl+Enter). The video renders in the background while you go on with the
+next request (N). In the <b class="ui">Queue</b> (Q), its checks run one by one: loudness, flashes, the loop point
+and more. The checks fix what they find and say so there.</p>
+
+<h2 id="post">7. Post</h2>
+<img src="pictures/7-post.png" alt="The To post drawer open on a finished video">
+<p>Press P to open <b class="ui">To post</b>: every finished video not marked uploaded yet, newest first. Pick one.</p>
 <ul>
-  <li><b class="ui">Arrangement</b> has two choices. <b class="ui">Classic</b> plays each fighter's written line
-  as it is. <b class="ui">Composed</b> writes both fighters a part that follows the fight: they trade the tune,
-  the hits land on its notes, the playing goes from plain to showy as the fight goes on, and the rhythms follow
-  the theme's style. New match-ups start on Composed.</li>
-  <li><b class="ui">Music seed</b> is the number the composed music grows from. <b class="ui">Re-roll music</b>
-  gives a new one: new parts and solos for the same fight, nothing else changes. On Classic these two are greyed
-  out, because nothing is composed.</li>
-  <li><b class="ui">Melody style</b> leans the tunes one way. Auto picks a style that suits the theme.</li>
-  <li>Each fighter has a <b class="ui">Volume</b> slider for the mix. <b class="ui">How showy</b> and
-  <b class="ui">How busy</b> change how its part is written, one step either way.</li>
-  <li>While one fighter has the tune, the other fighter's hits and moves play quiet notes. The
-  <b class="ui">Backing hits</b> switch, under Band, turns them off for a fight. Each fighter's
-  <b class="ui">Backing hits</b> slider makes its notes louder or quieter, and <b class="ui">Backing hit limit</b>
-  sets how often they can come: from one per half note up to every hit. One per eighth note is the usual.</li>
-  <li><b class="ui">Keep Flute's line as written</b> (one tick for each fighter) keeps that fighter's written line and solo
-  while the other part is composed around it. Use it when one part already sounds right.</li>
-  <li><b class="ui">Chord loop</b> changes the harmony. When both fighters can play bass, you can also pick who does.</li>
+  <li><b class="ui">Copy title</b>, <b class="ui">Copy description</b> and <b class="ui">Copy caption</b> copy the
+  text for YouTube, Instagram and TikTok, and show the video file, ready to drag into the upload page.</li>
+  <li>Once it is up, tick <b class="ui">Uploaded</b>. There is one tick per video: it leaves To post, shows as
+  uploaded in Episodes and marks the request done.</li>
+  <li><b class="ui">Tell the people who asked</b> has a reply for each of them, with <b class="ui">Copy reply</b>.
+  You post the replies yourself; the app never posts anything.</li>
+  <li>Under it, the next request waits. <b class="ui">Start it</b> (or N) starts it.</li>
 </ul>
-<p>Under the lanes, the levels line should read <b class="ui">Levels: pass</b>. If it fails, it says why and offers
-the next fight that fits. Then press <b class="ui">Go to render</b>.</p>
 
-<h2 id="render">5 Render</h2>
-<img src="pictures/5-render.png" alt="The Render screen with a caption and one video rendering">
-<p>Here the fight becomes an mp4 with sound.</p>
+<h2 id="drawers">The drawers</h2>
+<p>The drawers open over the right panel. Esc closes the open one.</p>
 <ul>
-  <li><b class="ui">Caption</b> is drafted for you, one tab each for <b class="ui">Instagram</b>,
-  <b class="ui">TikTok</b> and <b class="ui">Shorts</b>. Edit it freely; it is saved next to the video.</li>
-  <li><b class="ui">Saves to</b> shows the folder. <b class="ui">Change folder</b> picks another.</li>
-  <li><b class="ui">Add to queue</b> sends the video to the queue. You can carry on with the next fight while it
-  renders.</li>
+  <li><b class="ui">Requests</b> (R): the list is fetched when the app opens, every 30 minutes and on
+  <b class="ui">Refresh</b>. Without a connection it keeps the last copy and says when that was fetched.</li>
+  <li><b class="ui">To post</b> (P): a video made yesterday is still here until it is ticked.</li>
+  <li><b class="ui">Queue</b> (Q): videos render one at a time, top first. <b class="ui">Pause queue</b> holds the
+  line after the current video. <b class="ui">Cancel</b> stops a video that is rendering, and nothing of it is
+  saved. Drag a waiting video to change the order. <b class="ui">Open folder</b> shows a finished video.</li>
 </ul>
-<p>On the right, the checks run one by one while the video is made: loudness, flashes, the loop point and more. A
-video is only saved when every check passes.</p>
 
-<h2 id="queue">The queue</h2>
-<p>The queue is the list on the Render screen; <b class="ui">Queue</b> in the top bar takes you there. Videos render one at a time, top first.</p>
-<ul>
-  <li><b class="ui">Pause queue</b> holds the line after the current video; the same button then carries on.</li>
-  <li><b class="ui">Cancel</b> stops a video that is rendering. Nothing of it is saved.</li>
-  <li>Drag a waiting video up or down to change the order. Right-click a waiting video to move it up, down
-  or to the front.</li>
-  <li><b class="ui">Open folder</b> shows a finished video in its folder.</li>
-</ul>
-<p>The queue survives closing the app. A video that was rendering when the app closed waits to start again.</p>
-
-<h2 id="library">The Library</h2>
-<img src="pictures/library.png" alt="The Library with finished videos">
-<p>Every video in your output folder, newest first. Pick one, then <b class="ui">Reopen</b> to bring its fight
-back into the five steps (to make a new version), or <b class="ui">Open folder</b> to see its files. Each video's
-folder holds the mp4, its cover picture, its caption and its fight file.</p>
+<h2 id="episodes">Episodes</h2>
+<img src="pictures/episodes.png" alt="Episodes: every fight made, with its Uploaded tick">
+<p>Every fight made, in one list, with the same Uploaded tick as To post. The 27 episodes from before the app are
+here too. The chips <b class="ui">Not uploaded</b>, <b class="ui">Asked for</b> and <b class="ui">This week</b>
+narrow it; <b class="ui">Search episodes</b> finds a fighter, a seed or a handle.</p>
+<p>Click a fight to see its story and who asked. <b class="ui">Reopen</b> (or a double-click) puts it back on the
+desk. <b class="ui">Rematch</b> starts the same pair again.
+<b class="ui">Post</b> opens it in To post. <b class="ui">Delete</b> asks first.</p>
 
 <h2 id="settings">Settings</h2>
 <img src="pictures/settings.png" alt="The Settings screen">
 <ul>
   <li><b class="ui">Output folder</b>: where videos are saved.</li>
-  <li><b class="ui">Worker threads</b>: how much of the PC the app uses. Fewer leaves more room for other programs
-  while a video renders.</li>
+  <li><b class="ui">Worker threads</b>: how much of the PC the app uses.</li>
   <li><b class="ui">Video encoding</b>: <b class="ui">Best quality</b> or <b class="ui">Faster</b>. It applies to
   the next video that starts.</li>
-  <li><b class="ui">Stop the search at</b>: how many fights that fit the series a seed search finds before it stops
-  on its own: 200, 1,000, 5,000, or <b class="ui">No limit</b> (it runs until you press
-  <b class="ui">Stop search</b>). It applies to the next search.</li>
+  <li><b class="ui">Frame rate</b>, <b class="ui">Rematch intro</b>, <b class="ui">Intro card</b> and
+  <b class="ui">Damage numbers</b>: the defaults. The <b class="ui">Show</b> row changes them for one video.</li>
+  <li><b class="ui">Stop the search at</b>: how many fitting fights a search finds before it stops.</li>
   <li><b class="ui">Problems</b>: where fault reports are kept. <b class="ui">Open the reports folder</b> shows
   them.</li>
   <li><b class="ui">Guide</b>: <b class="ui">Open the guide</b> opens this page.</li>
@@ -150,38 +165,50 @@ folder holds the mp4, its cover picture, its caption and its fight file.</p>
 
 <h2 id="updating">Updating</h2>
 <img src="pictures/update-ready.png" alt="The Updates row with a new version to build">
-<p>The app looks for a newer version by itself. When one is there, the <b class="ui">Update</b> button appears in
-the top bar and the <b class="ui">Updates</b> row in Settings says so.</p>
+<p>The app looks for a newer version by itself. The <b class="ui">Update</b> button, always on the toolbar,
+opens Settings and is filled in when one is ready; the <b class="ui">Updates</b> row there says which.</p>
 <ul>
   <li>Press <b class="ui">Build version</b> (it names the new version). The app builds it while you keep working.
   <b class="ui">Stop building</b> cancels.</li>
-  <li>When it is ready, press <b class="ui">Restart now</b>. The app closes and opens again on the new version.
-  Your settings, queue and videos stay as they were.</li>
+  <li>When it is ready, press <b class="ui">Restart now</b>. Your settings, queue and videos stay as they were.</li>
   <li>If the new version is worse, press <b class="ui">Go back</b> (it names the earlier version) to return to it.</li>
 </ul>
 
+<h2 id="keys">Keys</h2>
+<p>Letter keys do nothing while you type in a box, so typing a name never opens a drawer.</p>
+<table class="keys">
+  <tr><td class="key">R</td><td>Open or close Requests</td></tr>
+  <tr><td class="key">P</td><td>Open or close To post</td></tr>
+  <tr><td class="key">Q</td><td>Open or close the queue</td></tr>
+  <tr><td class="key">N</td><td>Start the next request</td></tr>
+  <tr><td class="key">H</td><td>Highlights: play only the moments that matter</td></tr>
+  <tr><td class="key">F</td><td>Theatre: a bigger stage</td></tr>
+  <tr><td class="key">S</td><td>Star the picked fight</td></tr>
+  <tr><td class="key">Enter</td><td>Use the picked fight, or make the request picked in Requests</td></tr>
+  <tr><td class="key">Ctrl+Enter</td><td>Add to queue</td></tr>
+  <tr><td class="key">Esc</td><td>Close the drawer, then leave Theatre</td></tr>
+</table>
+
 <h2 id="wrong">When something goes wrong</h2>
-<img src="pictures/failed-job.png" alt="A video in the queue stopped at the loudness check">
+<img src="pictures/failed-job.png" alt="A video in the queue that could not be finished">
 <ul>
-  <li><b>A stopped video.</b> The row names the check that stopped it, gives the numbers, and says what to try, as
-  in <b class="ui">Stopped at the loudness check</b> above. Nothing was saved. Press
-  <b class="ui">Open in Music</b> to fix it, or try another seed, then <b class="ui">Queue again</b>.</li>
-  <li><b>ffmpeg missing.</b> ffmpeg is the part that writes the mp4, and it comes with the app. If the Video encoder line in Settings says
-  ffmpeg was not found, videos cannot be saved. Ask for the app to be
-  installed again.</li>
-  <li><b>The output folder cannot be used.</b> Render and the Library say so. Press
-  <b class="ui">Change folder</b> to pick another, or create the missing one with the button beside it.</li>
-  <li><b>The app closes on its own.</b> It writes a fault report first and tells you where it is. Settings,
-  <b class="ui">Open the reports folder</b>, shows them. Send the newest report along when you ask for help.</li>
+  <li><b>A video that could not be finished.</b> The checks never stop a video, but a full drive can: its row
+  says what happened and what to try, as in <b class="ui">The output folder cannot be used</b> above. Nothing was
+  saved. Do what it says, then <b class="ui">Queue again</b>.</li>
+  <li><b>ffmpeg missing.</b> ffmpeg is the part that writes the mp4, and it comes with the app. If the Video encoder
+  line in Settings says ffmpeg was not found, videos cannot be saved. Ask for the app to be installed again.</li>
+  <li><b>The output folder cannot be used.</b> The words over <b class="ui">Add to queue</b> and the Caption
+  row's More say why. Press <b class="ui">Create folder</b> if it is missing, or <b class="ui">Change folder</b>
+  to pick another.</li>
+  <li><b>The app closes on its own.</b> It writes a fault report first. <b class="ui">Open the reports folder</b>
+  in Settings shows them; send the newest one when you ask for help.</li>
   <li><b>Who to ask.</b> For new fighters, new themes, new features or a problem these steps do not fix, start a
   new build session and describe what you want or what happened.</li>
 </ul>
 
 <h2 id="removing">Removing the app</h2>
-<p>In Settings, press <b class="ui">Remove BALLFIGHT Studio from this PC</b>. The app first lists exactly what it
-would remove and asks; <b class="ui">Keep it</b> changes nothing, <b class="ui">Remove the app</b> goes ahead.</p>
-<p>What goes: the program and its Start menu and desktop shortcuts. What stays: your settings, the queue, fault
-reports and logs, and your videos. They are kept in folders of their own.</p>
+<p>In Settings, press <b class="ui">Remove BALLFIGHT Studio from this PC</b>. The app lists what it would
+remove and asks first. The program and its shortcuts go; your settings, queue, reports and videos stay.</p>
 
 <h2 id="sounds">About the sounds</h2>
 <p>In the Composed arrangement the piano and the organ are rebuilt from free recordings of real instruments: the

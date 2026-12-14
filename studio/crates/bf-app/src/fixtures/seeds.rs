@@ -1,8 +1,8 @@
 //! The Seeds screen's view models: the mock-up's shortlist, and a shortlist with nothing in it yet.
 
 use super::base;
+use crate::model::View;
 use crate::model::shortlist::{SearchState, Shortlist};
-use crate::model::{Step, View};
 use crate::seam::sample;
 use crate::state::{AppState, TakeView, ViewModel};
 
@@ -25,8 +25,7 @@ pub fn vm() -> ViewModel {
 /// from 2,048 checked (fewer than `screens::seeds::NO_FIT_AFTER`, so the search may still find one), 7 workers.
 pub fn empty(state: SearchState) -> ViewModel {
     let mut vm = base::vm();
-    vm.view = View::Step(Step::Seeds);
-    vm.step = Step::Seeds;
+    vm.view = View::Desk;
     vm.draft.handicap = [2.0, 0.4];
     vm.draft.seed = None;
     vm.take = TakeView::default();
@@ -57,7 +56,8 @@ mod tests {
     #[test]
     fn the_seeds_fixture_is_the_mock_up() {
         let vm = vm();
-        assert_eq!(vm.view, View::Step(Step::Seeds));
+        assert_eq!(vm.view, View::Desk);
+        assert_eq!(vm.desk.open, None);
         assert_eq!(vm.shortlist.rows.len(), 14);
         assert_eq!(vm.shortlist.rows[0].seed, 18433);
         assert_eq!(vm.draft.seed, Some(18433));

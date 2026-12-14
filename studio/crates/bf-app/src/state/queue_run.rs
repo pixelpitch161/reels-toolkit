@@ -27,10 +27,13 @@
 use std::path::{Path, PathBuf};
 
 use super::{Action, AppState, Effect, LibraryView, QueueAction, ViewModel};
+use crate::model::desk::RecipeRow;
 use crate::model::draft::Draft;
+use crate::model::history::{RequestLink, VideoFacts};
 use crate::model::library::FolderState;
 use crate::model::queue::{JobState, JobUpdate};
-use crate::model::{Gen, JobId, Notice, Step, View};
+use crate::model::story;
+use crate::model::{Gen, JobId, Notice, View};
 use crate::seam::{Command, Event};
 use crate::wording;
 
@@ -49,12 +52,12 @@ pub(crate) struct QueueRun {
     folder_named: bool,
 }
 
-/// A fight asked to be opened: what was asked for, and the step it lands on.
+/// A fight asked to be opened: what was asked for, and the recipe row it lands on (`None`: the fight cards).
 #[derive(Debug)]
 struct PendingOpen {
     /// For the record; the answer (`FightOpened`) does not echo it, so the last asked-for open is the one answered.
     _what: OpenWhat,
-    step: Step,
+    row: Option<RecipeRow>,
 }
 
 #[derive(Debug)]
@@ -69,10 +72,53 @@ enum OpenWhat {
     Text(String),
 }
 
+/// The video's facts for the history as it is queued: the draft's arena (the Main Event with its mood), the take's
+/// story (none before it is drawn) and the request row it was started from, with who asked and what they said.
+pub fn video_facts(vm: &ViewModel) -> VideoFacts {
+    let d = &vm.draft;
+    let story = vm.take.story.as_ref();
+    let request = d.request.fight.clone().map(|fight| {
+        let handles = d.request.handles();
+        RequestLink {
+            fight,
+            people: d.request.count.unwrap_or(handles.len() as u32),
+            handles,
+            comment: d.request.comment.clone(),
+        }
+    });
+    VideoFacts {
+        venue: d.venue.clone(),
+        mood: (d.venue == bf_core::fightfile::VENUES[1]).then(|| d.venue_mood.clone()),
+        folder: None,
+        winner_hp: story.map(|s| s.winner_hp),
+        t_ko: story.and_then(|s| s.t_ko),
+        lead_changes: story.map(|s| s.lead_changes),
+        tags: story.map_or_else(Vec::new, |s| {
+            story::tags(s).iter().map(|t| t.words().to_string()).collect()
+        }),
+        request,
+    }
+}
+
+/// The output folder's problem in words, when it is missing or cannot be written to; `None` when it can be used or
+/// has not been checked yet. The Caption row's More shows it, with "Create folder" when the folder is missing.
+pub fn folder_words(vm: &ViewModel) -> Option<String> {
+    let path = vm.settings.output_folder.display();
+    match &vm.folder {
+        FolderState::Missing => Some(format!(
+            "The output folder {path} is missing. Create it, or choose another folder."
+        )),
+        FolderState::NotWritable(_) => Some(format!(
+            "The output folder {path} cannot be written to. Choose another folder."
+        )),
+        FolderState::Unknown | FolderState::Ok { .. } => None,
+    }
+}
+
 /// Why "Add to queue" cannot do anything now, in words; `None` when it can. The first of these that holds: a fight
 /// problem; no seed; a take problem; the take still being drawn; its sound still being built (its checks not made
-/// yet); the take's soundtrack failing a check, so its video
-/// would stop there (`ViewModel::failed_take_words`); the output folder not checked yet, missing or not writable;
+/// yet); the take's soundtrack failing a check its fix could not put right, with the next fight to try
+/// (`ViewModel::failed_take_words`); the output folder not checked yet, missing or not writable ([`folder_words`]);
 /// ffmpeg not answered yet, not found, or the app's own copy broken (its own sentence).
 pub fn why_not_add(vm: &ViewModel) -> Option<String> {
     if let Some(problem) = &vm.fight_problem {
@@ -93,20 +139,11 @@ pub fn why_not_add(vm: &ViewModel) -> Option<String> {
     if let Some(words) = vm.failed_take_words() {
         return Some(words);
     }
-    let path = vm.settings.output_folder.display();
-    match &vm.folder {
-        FolderState::Unknown => return Some("Checking the output folder.".to_string()),
-        FolderState::Missing => {
-            return Some(format!(
-                "The output folder {path} is missing. Create it, or choose another folder."
-            ));
-        }
-        FolderState::NotWritable(_) => {
-            return Some(format!(
-                "The output folder {path} cannot be written to. Choose another folder."
-            ));
-        }
-        FolderState::Ok { .. } => {}
+    if vm.folder == FolderState::Unknown {
+        return Some("Checking the output folder.".to_string());
+    }
+    if let Some(words) = folder_words(vm) {
+        return Some(words);
     }
     match &vm.ffmpeg {
         None => Some("Looking for ffmpeg.".to_string()),
@@ -165,6 +202,7 @@ impl AppState {
                     fx.push(Effect::Send(Command::Enqueue {
                         draft: self.vm.draft.clone(),
                         out_root: self.vm.settings.output_folder.clone(),
+                        facts: Some(video_facts(&self.vm)),
                     }));
                 }
             }
@@ -185,7 +223,7 @@ impl AppState {
                     .find(|e| e.folder == folder && e.problem.is_none())
                     .and_then(|e| e.fight_path.clone());
                 if let Some(path) = path {
-                    self.ask_open(OpenWhat::File(path.clone()), Step::Matchup);
+                    self.ask_open(OpenWhat::File(path.clone()), None);
                     fx.push(Effect::Send(Command::OpenFight { path }));
                 }
             }
@@ -291,10 +329,10 @@ impl AppState {
                     fx.push(Effect::Send(Command::RevealFolder { path }));
                 }
             }
-            QueueAction::OpenIn { id, step } => {
+            QueueAction::OpenIn { id, row } => {
                 if let Some(job) = q.job(id) {
                     let toml = job.spec.fight_toml.clone();
-                    self.ask_open(OpenWhat::Text(toml.clone()), step);
+                    self.ask_open(OpenWhat::Text(toml.clone()), row);
                     fx.push(Effect::Send(Command::OpenFightText { toml }));
                 }
             }
@@ -381,6 +419,10 @@ impl AppState {
             JobUpdate::Done { .. } | JobUpdate::Failed { .. } | JobUpdate::Cancelled
         );
         let is_done = matches!(update, JobUpdate::Done { .. });
+        let folder = match &update {
+            JobUpdate::Done { folder, .. } => Some(folder.clone()),
+            _ => None,
+        };
         let finished = match &update {
             JobUpdate::Done {
                 winner, finished_at, ..
@@ -394,10 +436,11 @@ impl AppState {
                         theme: ff.music.theme.clone(),
                         handicap: ff.handicap.clone(),
                     });
+                let facts = job.spec.facts.clone();
                 job.spec
                     .fighters
                     .clone()
-                    .map(|f| (f, job.spec.seed, details, *winner, *finished_at))
+                    .map(|f| (f, job.spec.seed, details, *winner, *finished_at, facts))
             }),
             _ => None,
         };
@@ -413,9 +456,12 @@ impl AppState {
             }
             // Review Focus 4: whatever the end, the queue goes on.
             self.save_and_run_next(fx);
-            if let Some((fighters, seed, details, winner, made)) = finished {
+            if let Some((fighters, seed, details, winner, made, facts)) = finished {
                 let winner = winner.and_then(|side| fighters.get(side).cloned());
-                self.vm.history.record_with(fighters, seed, details, winner, made);
+                let row = self.vm.history.record_with(fighters, seed, details, winner, made);
+                if let Some(facts) = facts {
+                    self.vm.history.set_video(row, VideoFacts { folder, ..facts });
+                }
                 fx.push(Effect::SaveHistory(self.vm.history.clone()));
             }
             if is_done {
@@ -438,9 +484,10 @@ impl AppState {
                 id: job.id,
                 fight_toml: self.job_fight_toml(&job.spec),
                 out_root: job.spec.out_root.clone(),
-                // Settings' "Video encoding" and "Frame rate" as they stand now that the job starts.
+                // Settings' "Video encoding" as it stands now that the job starts; the video's own frame rate, else
+                // Settings' as it stands now.
                 speed: self.vm.settings.encode,
-                fps: self.vm.settings.frame_rate,
+                fps: job.spec.show.map_or(self.vm.settings.frame_rate, |c| c.frame_rate),
             }));
         }
     }
@@ -458,7 +505,9 @@ impl AppState {
     /// The damage numbers' size: Settings' "Damage numbers" as it stands now (`picture.number_size`).
     ///
     /// [`History::is_rematch`]: crate::model::history::History::is_rematch
-    fn job_fight_toml(&self, spec: &crate::model::queue::JobSpec) -> String {
+    ///
+    /// Each of these is the video's own show choice when it was queued with one (`JobSpec::show`), else Settings'.
+    pub(crate) fn job_fight_toml(&self, spec: &crate::model::queue::JobSpec) -> String {
         let own = || spec.fight_toml.clone();
         let Some(fighters) = &spec.fighters else {
             return own();
@@ -471,10 +520,13 @@ impl AppState {
             theme: ff.music.theme.clone(),
             handicap: ff.handicap.clone(),
         };
-        let plan = self.intro_plan(fighters, Some((spec.seed, &details)));
-        let rematch = self.vm.settings.rematch_text && self.vm.history.is_rematch(fighters, spec.seed, Some(&details));
-        // Settings' "Damage numbers"; 100% leaves the file as it is.
-        let size = crate::model::number_scale(self.vm.settings.number_size);
+        let show = spec
+            .show
+            .unwrap_or_else(|| crate::model::draft::ShowChoices::of(&self.vm.settings));
+        let plan = self.intro_plan(show.intro, fighters, Some((spec.seed, &details)));
+        let rematch = show.rematch_text && self.vm.history.is_rematch(fighters, spec.seed, Some(&details));
+        // The "Damage numbers"; 100% leaves the file as it is.
+        let size = crate::model::number_scale(show.number_size);
         let sized = (ff.picture.number_size - size).abs() > 1e-9;
         ff.picture.number_size = size;
         if crate::engine::convert::dress_card(&mut ff, Some(&plan), rematch) | sized {
@@ -484,9 +536,10 @@ impl AppState {
         }
     }
 
-    /// A fight is asked to be opened, landing on `step`; it replaces any open still waiting (the last one wins).
-    fn ask_open(&mut self, what: OpenWhat, step: Step) {
-        self.run.pending_open = Some(PendingOpen { _what: what, step });
+    /// A fight is asked to be opened, landing on the desk with `row` open; it replaces any open still waiting (the
+    /// last one wins).
+    fn ask_open(&mut self, what: OpenWhat, row: Option<RecipeRow>) {
+        self.run.pending_open = Some(PendingOpen { _what: what, row });
     }
 
     fn on_fight_opened(&mut self, draft: Draft, title: String, fx: &mut Vec<Effect>) {
@@ -494,14 +547,14 @@ impl AppState {
             // Nobody asked, or the person moved on since (ruling M2-R20).
             return;
         };
-        // The view first, so opening the draft does not start a search for the step the person is leaving (from
-        // Seeds into Music, say); the opened fight replaces whatever the engine left meanwhile; then its step opens
-        // as the person would open it (Balance balances, Seeds searches once).
-        let view = View::Step(open.step);
-        self.vm.view = view;
-        self.vm.step = open.step;
+        // The desk first, with the drawer closed so the fight shows; the opened fight replaces whatever the engine
+        // left meanwhile (its balance and search start by themselves once both corners are filled); then its row
+        // opens.
+        self.vm.view = View::Desk;
+        self.vm.desk.drawer = None;
+        self.vm.desk.open = open.row;
         self.open_draft(draft, fx);
-        self.go(view, fx);
+        self.go(View::Desk, fx);
         if self.vm.draft.seed.is_some() {
             self.ask_take(fx);
         }

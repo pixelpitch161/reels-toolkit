@@ -3,16 +3,20 @@
 use std::path::PathBuf;
 
 use super::base;
+use crate::model::desk::RecipeRow;
 use crate::model::library::FolderState;
 use crate::model::queue::{FailHint, JobSpec, JobState, JobUpdate, Queue, STEP_ORDER, StepKey, StepLine, StepState};
-use crate::model::{JobId, NF, Step, View};
+use crate::model::{JobId, NF, View};
 use crate::seam::{Event, sample};
 use crate::state::{AppState, ViewModel};
 
-/// The failed job's headline and detail, as the mock-up has them with the advice of section 9.
-pub const FAILED_HEADLINE: &str = "Stopped at the loudness check";
-pub const FAILED_DETAIL: &str = "The opening is 2.1 dB quieter than the ending, and the limit is 1.5 dB. Nothing was \
-                                 saved. Open it in Music to see the levels, or try another seed, then queue it again.";
+/// The failed job's headline and detail: the drive was full when the job began, so its folder could not be made
+/// (`bf_export`'s own sentence, as `engine::jobs::failure` passes it on). A check never stops a video
+/// (`bf_export::checks::never_stop`), so the failure the guide shows is one the app can really have.
+pub const FAILED_HEADLINE: &str = "The output folder cannot be used";
+pub const FAILED_DETAIL: &str = "The output folder Videos\\BALLFIGHT cannot be written to (the drive is full), so \
+                                 nothing was saved; check that it is not read-only and that the drive has free \
+                                 space, or choose another folder.";
 
 /// The four jobs' ids. The queue shows them Tuba, Alto, Oboe, Cello.
 pub const TUBA: JobId = 1;
@@ -39,6 +43,8 @@ pub fn spec(title: &str, colors: [[u8; 3]; 2], theme: &str, seed: u64) -> JobSpe
         seed,
         fight_toml: format!("seed = {seed}\n"),
         out_root: videos(),
+        facts: None,
+        show: None,
     }
 }
 
@@ -60,7 +66,7 @@ fn place(key: StepKey) -> usize {
 }
 
 /// The mock-up's queue: Tuba vs Bass drum rendering with its first seven lines done, Alto sax vs Tenor sax waiting,
-/// Oboe vs Bassoon stopped at the loudness check, Cello vs Contrabass done in 48 s. Finished jobs sit at the end of
+/// Oboe vs Bassoon stopped because the drive was full, Cello vs Contrabass done in 48 s. Finished jobs sit at the end of
 /// the list in the order they finished, so Oboe vs Bassoon (shown first of the two) finished last.
 pub fn queue() -> Queue {
     let mut q = Queue::new();
@@ -121,16 +127,10 @@ pub fn queue() -> Queue {
                 job.state = JobState::Failed {
                     headline: FAILED_HEADLINE.to_string(),
                     detail: FAILED_DETAIL.to_string(),
-                    hint: FailHint::OpenInMusic,
+                    hint: FailHint::CheckFolder,
                 };
-                job.steps = lines(
-                    |key| match place(key) {
-                        0..3 => StepState::Done,
-                        3 => StepState::Failed,
-                        _ => StepState::Todo,
-                    },
-                    |key| (key == StepKey::Loudness).then_some("The opening is 2.1 dB quieter than the ending"),
-                );
+                // it stopped before any line began
+                job.steps = lines(|_| StepState::Todo, |_| None);
             }
             _ => {}
         }
@@ -144,8 +144,8 @@ pub fn queue() -> Queue {
 /// sends it, so the status line is the state's own: "Rendering Tuba vs Bass drum, about 20 s left".
 pub fn vm() -> ViewModel {
     let mut vm = base::with_take();
-    vm.view = View::Step(Step::Render);
-    vm.step = Step::Render;
+    vm.view = View::Desk;
+    vm.desk.open = Some(RecipeRow::Caption);
     vm.draft.music_seed = 417;
     vm.draft.captions = sample::captions();
     vm.folder = FolderState::Ok { taken: false };
@@ -172,7 +172,8 @@ mod tests {
     #[test]
     fn the_render_fixture_is_the_mock_up() {
         let vm = vm();
-        assert_eq!(vm.view, View::Step(Step::Render));
+        assert_eq!(vm.view, View::Desk);
+        assert_eq!(vm.desk.open, Some(RecipeRow::Caption));
         assert_eq!(vm.draft.seed, Some(18433));
         assert_eq!(vm.draft.music_seed, 417);
         assert_eq!(vm.caption_tab, Platform::Instagram);

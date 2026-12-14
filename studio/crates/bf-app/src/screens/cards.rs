@@ -1,0 +1,411 @@
+//! The fight cards (UM4, US12, US6, Task 10): frames, story tags, the pair's ribbon and a star.
+//!
+//! The header says "Fights", how many fit of how many were checked, "Stop search" while the search runs or "Keep
+//! searching" once it was stopped, and holds the tag chips ("All 60", "Comeback 9", ..., "Starred 2"); its line
+//! wraps when they do not fit, and the cards start under it. The cards are two to a row when the panel is 640 wide
+//! or more, else one. A card shows its three frames (grey boxes while they are drawn, none when they failed),
+//! "{Winner} wins by {hp} HP · K.O. {m:ss.s}", its story tags, its ribbon on the pair's scale and a star. A click
+//! selects it (its take loads, `SelectSeed`); Enter and S are the desk's keys (`screens::desk::keys`). Each frame the
+//! panel pushes `CardsShown` with the seeds on screen when one of them has no pictures asked for yet, so only the
+//! cards in view are drawn.
+
+use egui::accesskit::Role;
+use egui::{
+    Align, Label, Layout, Rect, Response, RichText, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder,
+    WidgetInfo, pos2, vec2,
+};
+
+use crate::model::shortlist::SearchState;
+use crate::model::story::{self, StoryTag, StoryView};
+use crate::model::take::CardPics;
+use crate::state::{Action, ViewModel};
+use crate::theme::{
+    FAINT, GROUND, HOVER, LINE, LINE_SOFT, MUTED, PANEL, RADIUS, RAISED, SELECTED, TEXT, TEXT_STRONG, body, section,
+    small, strong, value as mono,
+};
+use crate::widgets::buttons;
+use crate::widgets::chips::picture;
+use crate::widgets::ribbon;
+use crate::wording;
+
+/// The panel's padding, the header's height and the gap between cards.
+const PAD: f32 = 12.0;
+const HEADER_H: f32 = 40.0;
+/// The space above and below the header's lines (one line of buttons is 40 tall with it).
+const HEADER_PAD_Y: f32 = 7.0;
+const CARD_GAP: f32 = 10.0;
+/// Two columns from this panel width.
+pub const TWO_COLUMNS_FROM: f32 = 640.0;
+/// A card's padding, the gap between its frames and between its lines.
+const CARD_PAD: f32 = 8.0;
+const FRAME_GAP: f32 = 4.0;
+const LINE_GAP: f32 = 6.0;
+/// A tag's height and padding; the star's size.
+const TAG_H: f32 = 20.0;
+const TAG_PAD: f32 = 6.0;
+const STAR: f32 = 18.0;
+/// A card's lines under its frames: the result, the tags, the ribbon (28) and the gaps.
+const LINES_H: f32 = 18.0 + LINE_GAP + TAG_H + LINE_GAP + 28.0;
+
+/// While the pair is balanced, before the search starts.
+pub const BALANCING: &str = "Balancing, then the search starts";
+/// The header's search button: while the search runs, and once it was stopped and could go on.
+pub const STOP_SEARCH: &str = "Stop search";
+pub const KEEP_SEARCHING: &str = "Keep searching";
+/// The heading of the fights outside the beat sheet.
+pub const OUTSIDE: &str = "Outside the beat sheet";
+
+/// How many columns of cards a panel `width` wide holds.
+pub fn columns_for(width: f32) -> usize {
+    if width >= TWO_COLUMNS_FROM { 2 } else { 1 }
+}
+
+/// A card's result line: "Flute wins by 4 HP · K.O. 0:50.8", or "No K.O." for a fight with none.
+pub fn result_words(s: &StoryView, names: &[String; 2]) -> String {
+    match (
+        s.winner.filter(|&w| w < 2),
+        s.t_ko.filter(|t| t.is_finite() && *t >= 0.0),
+    ) {
+        (Some(w), Some(t)) => {
+            let tenths = (t * 10.0).round() as u64;
+            let (m, s10) = (tenths / 600, tenths % 600);
+            let hp = s.winner_hp.max(0.0).round() as u64;
+            format!("{} wins by {hp} HP · K.O. {m}:{:02}.{}", names[w], s10 / 10, s10 % 10)
+        }
+        _ => "No K.O.".to_string(),
+    }
+}
+
+/// The tag chips' short words ("Last-second" for the last-second swing).
+fn chip_words(tag: StoryTag) -> &'static str {
+    match tag {
+        StoryTag::LastSecondSwing => "Last-second",
+        other => other.words(),
+    }
+}
+
+/// The fights the cards show: those that fit the beat sheet that the tag filter and Starred let through, then,
+/// with `show_outside`, those that do not.
+fn shown(vm: &ViewModel) -> (Vec<&StoryView>, Vec<&StoryView>) {
+    let pass = |s: &&StoryView| {
+        vm.desk.tag.is_none_or(|t| story::tags(s).contains(&t))
+            && (!vm.desk.starred_only || vm.desk.stars.contains(&s.seed))
+    };
+    let fits = vm.shortlist.rows.iter().filter(|s| s.fits).filter(pass).collect();
+    let outside = if vm.filters.show_outside {
+        vm.shortlist.rows.iter().filter(|s| !s.fits).filter(pass).collect()
+    } else {
+        Vec::new()
+    };
+    (fits, outside)
+}
+
+/// The right panel's fights (`RightPanel::Cards`).
+pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    let full = ui.max_rect();
+    ui.painter().rect_filled(full, 0.0, PANEL);
+    // the header's line wraps when its chips do not fit, and the cards start under however many lines it takes
+    // (as `horizontal_wrapped` does: the first line's height is the room given, the lines after it grow below)
+    let header = Rect::from_min_size(
+        pos2(full.min.x + PAD, full.min.y + HEADER_PAD_Y),
+        vec2(full.width() - 2.0 * PAD, HEADER_H - 2.0 * HEADER_PAD_Y),
+    );
+    let mut c = ui.new_child(
+        UiBuilder::new()
+            .id_salt("cards header")
+            .max_rect(header)
+            .layout(Layout::left_to_right(Align::Center).with_main_wrap(true)),
+    );
+    header_row(&mut c, vm, out);
+    let header_bottom = (c.min_rect().max.y + HEADER_PAD_Y).max(full.min.y + HEADER_H);
+    ui.painter()
+        .hline(full.x_range(), header_bottom - 0.5, Stroke::new(1.0, LINE_SOFT));
+    let list = Rect::from_min_max(pos2(full.min.x, header_bottom), full.max);
+    let mut c = ui.new_child(
+        UiBuilder::new()
+            .id_salt("cards list")
+            .max_rect(list)
+            .layout(Layout::top_down(Align::Min)),
+    );
+    c.set_clip_rect(list.intersect(ui.clip_rect()));
+    let (fits, outside) = shown(vm);
+    if vm.balance.running.is_some() || (vm.balance.stats.is_none() && vm.shortlist.rows.is_empty()) {
+        let mut inner = c.new_child(UiBuilder::new().max_rect(list.shrink(PAD)));
+        inner.add(Label::new(RichText::new(BALANCING).font(body()).color(MUTED)).selectable(false));
+        return;
+    }
+    let columns = columns_for(list.width());
+    let mut on_screen = Vec::new();
+    let area = ScrollArea::vertical()
+        .id_salt("cards scroll")
+        .auto_shrink([false, false]);
+    buttons::scrolled(&mut c, area, |ui| {
+        let width = ui.available_width() - 2.0 * PAD;
+        ui.add_space(PAD);
+        if fits.is_empty() {
+            ui.horizontal(|ui| {
+                ui.add_space(PAD);
+                let words = if vm.shortlist.rows.iter().any(|s| s.fits) {
+                    "No fight here has this tag."
+                } else {
+                    "No fights fit the beat sheet yet."
+                };
+                ui.add(Label::new(RichText::new(words).font(body()).color(MUTED)).selectable(false));
+            });
+        }
+        grid(ui, vm, &fits, columns, width, &mut on_screen, out);
+        if !outside.is_empty() {
+            ui.add_space(CARD_GAP);
+            ui.horizontal(|ui| {
+                ui.add_space(PAD);
+                ui.add(Label::new(RichText::new(OUTSIDE).font(section()).color(TEXT)).selectable(false));
+            });
+            ui.add_space(CARD_GAP);
+            grid(ui, vm, &outside, columns, width, &mut on_screen, out);
+        }
+        ui.add_space(PAD);
+    });
+    if on_screen.iter().any(|seed| !vm.pictures.cards.contains_key(seed)) {
+        out.push(Action::CardsShown(on_screen));
+    }
+}
+
+/// "Fights", the count, Stop search or Keep searching, and the tag chips; the line wraps in a narrow panel.
+fn header_row(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
+    ui.add(Label::new(RichText::new("Fights").font(section()).color(TEXT)).selectable(false));
+    let count = format!(
+        "{} fit of {} checked",
+        wording::thousands(u64::from(vm.shortlist.fits_total)),
+        wording::thousands(vm.shortlist.checked)
+    );
+    ui.add(Label::new(RichText::new(count).font(small()).color(MUTED)).selectable(false));
+    // stop a search that runs (on every core it may use), or let one that was stopped go on
+    match vm.shortlist.state {
+        SearchState::Searching => {
+            if buttons::boxed(ui, STOP_SEARCH).clicked() {
+                out.push(Action::StopSearch);
+            }
+        }
+        SearchState::Stopped => {
+            if buttons::boxed(ui, KEEP_SEARCHING).clicked() {
+                out.push(Action::SearchOn);
+            }
+        }
+        SearchState::Idle | SearchState::Full => {}
+    }
+    ui.add_space(6.0);
+    let fits: Vec<&StoryView> = vm.shortlist.rows.iter().filter(|s| s.fits).collect();
+    let all_on = vm.desk.tag.is_none() && !vm.desk.starred_only;
+    if buttons::toggle(ui, &format!("All {}", fits.len()), all_on).clicked() {
+        out.push(Action::TagFilter(None));
+        if vm.desk.starred_only {
+            out.push(Action::StarredOnly(false));
+        }
+    }
+    for tag in StoryTag::ALL {
+        let n = fits.iter().filter(|s| story::tags(s).contains(&tag)).count();
+        let on = vm.desk.tag == Some(tag);
+        if buttons::toggle(ui, &format!("{} {n}", chip_words(tag)), on).clicked() {
+            out.push(Action::TagFilter(if on { None } else { Some(tag) }));
+        }
+    }
+    let starred = vm
+        .shortlist
+        .rows
+        .iter()
+        .filter(|s| vm.desk.stars.contains(&s.seed))
+        .count();
+    let on = vm.desk.starred_only;
+    if buttons::toggle(ui, &format!("Starred {starred}"), on).clicked() {
+        out.push(Action::StarredOnly(!on));
+    }
+}
+
+/// The cards of `rows`, `columns` to a row across `width`, noting the seeds of those on screen.
+fn grid(
+    ui: &mut Ui,
+    vm: &ViewModel,
+    rows: &[&StoryView],
+    columns: usize,
+    width: f32,
+    on_screen: &mut Vec<u64>,
+    out: &mut Vec<Action>,
+) {
+    let card_w = ((width - CARD_GAP * (columns as f32 - 1.0)) / columns as f32)
+        .floor()
+        .max(60.0);
+    let frame_w = ((card_w - 2.0 * CARD_PAD - 2.0 * FRAME_GAP) / 3.0).floor();
+    let frame_h = (frame_w * 16.0 / 9.0).round();
+    let card_h = 2.0 * CARD_PAD + frame_h + LINE_GAP + LINES_H;
+    for chunk in rows.chunks(columns) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = CARD_GAP;
+            ui.add_space(PAD - CARD_GAP);
+            for s in chunk {
+                let (rect, _) = ui.allocate_exact_size(vec2(card_w, card_h), Sense::hover());
+                if ui.is_rect_visible(rect) {
+                    on_screen.push(s.seed);
+                    card(ui, vm, s, rect, vec2(frame_w, frame_h), out);
+                }
+            }
+        });
+        ui.add_space(CARD_GAP);
+    }
+}
+
+/// One card in `rect`.
+fn card(ui: &mut Ui, vm: &ViewModel, s: &StoryView, rect: Rect, frame: egui::Vec2, out: &mut Vec<Action>) {
+    let names = vm.names();
+    let chosen = vm.draft.seed == Some(s.seed);
+    let response = ui.interact(rect, ui.scope_id().with(("card", s.seed)), Sense::click());
+    let name = format!("Seed {}", s.seed);
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, &name));
+    let painter = ui.painter().clone();
+    let fill = if chosen {
+        SELECTED
+    } else if response.hovered() {
+        HOVER
+    } else {
+        GROUND
+    };
+    painter.rect_filled(rect, RADIUS, fill);
+    let ring = if chosen {
+        Stroke::new(1.5, TEXT)
+    } else {
+        Stroke::new(1.0, LINE)
+    };
+    painter.rect_stroke(rect, RADIUS, ring, StrokeKind::Inside);
+    let inner = rect.shrink(CARD_PAD);
+    let mut c = ui.new_child(
+        UiBuilder::new()
+            .id_salt(("card body", s.seed))
+            .max_rect(inner)
+            .layout(Layout::top_down(Align::Min)),
+    );
+    c.set_clip_rect(rect.intersect(ui.clip_rect()));
+    c.spacing_mut().item_spacing = vec2(FRAME_GAP, LINE_GAP);
+    // the three frames
+    c.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = FRAME_GAP;
+        match vm.pictures.cards.get(&s.seed) {
+            Some(CardPics::Ready(frames)) => {
+                for (k, f) in frames.iter().take(3).enumerate() {
+                    let key = format!("card {} {k} {}", s.seed, vm.pictures.r#gen);
+                    picture(ui, &key, f, frame, &format!("Seed {} frame {}", s.seed, k + 1));
+                }
+            }
+            Some(CardPics::Failed) => {
+                ui.allocate_exact_size(frame, Sense::hover());
+            }
+            _ => {
+                for _ in 0..3 {
+                    let (r, _) = ui.allocate_exact_size(frame, Sense::hover());
+                    ui.painter().rect_filled(r, RADIUS, RAISED);
+                }
+            }
+        }
+    });
+    // the result, with the seed and the star
+    c.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        ui.add(Label::new(RichText::new(s.seed.to_string()).font(mono()).color(MUTED)).selectable(false));
+        let words = result_words(s, &names);
+        ui.add(
+            Label::new(RichText::new(words).font(strong()).color(TEXT))
+                .selectable(false)
+                .truncate(),
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let starred = vm.desk.stars.contains(&s.seed);
+            if star(ui, s.seed, starred).clicked() {
+                out.push(Action::Star(s.seed));
+            }
+        });
+    });
+    // the tags
+    c.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for tag in story::tags(s) {
+            tag_chip(ui, tag.words());
+        }
+        let changes = wording::plural(u64::from(s.lead_changes), "lead change", "lead changes");
+        ui.add(Label::new(RichText::new(changes).font(small()).color(MUTED)).selectable(false));
+    });
+    let w = c.available_width();
+    ribbon::small(&mut c, s, vm.colors(), w, vm.ribbon);
+    if response.clicked() && !chosen {
+        out.push(Action::SelectSeed(s.seed));
+    }
+    if response.has_focus() {
+        buttons::widget_ring(ui, rect, f32::from(RADIUS));
+    }
+}
+
+/// A story tag, outlined.
+fn tag_chip(ui: &mut Ui, words: &str) {
+    let galley = ui.painter().layout_no_wrap(words.to_owned(), small(), TEXT);
+    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 2.0 * TAG_PAD, TAG_H), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, words));
+    ui.painter()
+        .rect_stroke(rect, RADIUS, Stroke::new(1.0, LINE), StrokeKind::Inside);
+    let at = pos2(rect.min.x + TAG_PAD, rect.center().y - galley.size().y / 2.0).round();
+    ui.painter().galley(at, galley, TEXT);
+}
+
+/// A card's star, named "Star seed {n}": filled while starred, an outline otherwise.
+fn star(ui: &mut Ui, seed: u64, on: bool) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(STAR, STAR), Sense::click());
+    let name = format!("Star seed {seed}");
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &name));
+    let c = rect.center();
+    let points: Vec<_> = (0..10)
+        .map(|i| {
+            let r = if i % 2 == 0 { STAR / 2.0 - 1.0 } else { STAR / 5.0 };
+            let a = std::f32::consts::PI * (i as f32 / 5.0 - 0.5);
+            pos2(c.x + r * a.cos(), c.y + r * a.sin())
+        })
+        .collect();
+    let colour = if on {
+        TEXT_STRONG
+    } else if response.hovered() {
+        TEXT
+    } else {
+        FAINT
+    };
+    if on {
+        for i in 0..10 {
+            ui.painter().add(Shape::convex_polygon(
+                vec![c, points[i], points[(i + 1) % 10]],
+                colour,
+                Stroke::NONE,
+            ));
+        }
+    } else {
+        ui.painter().add(Shape::closed_line(points, Stroke::new(1.0, colour)));
+    }
+    if response.has_focus() {
+        buttons::widget_ring(ui, rect, 2.0);
+    }
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_result_reads_as_the_card_says() {
+        let mut s = crate::seam::sample::stories().swap_remove(0);
+        s.winner = Some(0);
+        s.winner_hp = 4.2;
+        s.t_ko = Some(50.84);
+        let names = ["Flute".to_string(), "Tuba".to_string()];
+        assert_eq!(result_words(&s, &names), "Flute wins by 4 HP · K.O. 0:50.8");
+        s.t_ko = Some(61.0);
+        assert_eq!(result_words(&s, &names), "Flute wins by 4 HP · K.O. 1:01.0");
+        s.winner = None;
+        assert_eq!(result_words(&s, &names), "No K.O.");
+        assert_eq!((columns_for(670.0), columns_for(639.0)), (2, 1));
+    }
+}

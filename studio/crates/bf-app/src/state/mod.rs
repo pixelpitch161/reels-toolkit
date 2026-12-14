@@ -6,10 +6,17 @@
 //! which compares what feeds the fight with what fed the current generation: when they differ a new generation
 //! begins, and every answer still on its way for the old one is dropped when it lands (Review Focus 3).
 
+pub mod desk;
+pub mod episodes;
 pub mod events;
 pub mod fight;
+pub mod health;
 pub mod history;
+pub mod pictures;
+pub mod post;
 pub mod queue_run;
+pub mod recipe;
+pub mod requests;
 pub mod seeds;
 pub mod upkeep;
 
@@ -24,12 +31,13 @@ use crate::model::queue::Queue;
 use crate::model::roster::{BASS_ROLE, PairMusic, Roster, RosterEntry, ThemeEntry, bass_can_move, parts_with_bass};
 use crate::model::shortlist::{FilterSpec, SearchState, Shortlist};
 use crate::model::story::StoryView;
-use crate::model::take::{Frame, MusicView, PlayerCmd, SoundState, TransportAction, TransportView};
-use crate::model::{EncodeChoice, Gen, JobId, Notice, Platform, SearchStop, Settings, Step, TakeId, View};
+use crate::model::take::{Frame, MusicView, PictureCache, PlayerCmd, SoundState, TransportAction, TransportView};
+use crate::model::{EncodeChoice, Gen, JobId, Notice, Platform, SearchStop, Settings, TakeId, View};
 use crate::seam::upkeep::{SampleUpkeep, Upkeep};
 use crate::seam::{Command, Event};
 use crate::update::UpdateView;
 use crate::update::worker::Request;
+use crate::widgets::ribbon::RibbonScale;
 use crate::wording;
 use crate::wording::NO_DEVICE;
 
@@ -66,8 +74,6 @@ pub struct LibraryView {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ViewModel {
     pub view: View,
-    /// The step last shown: the one the toolbar marks while the Library or Settings is open.
-    pub step: Step,
     pub roster: Option<Roster>,
     pub draft: Draft,
     /// The pair rules switched on for the two fighters, in words.
@@ -80,6 +86,11 @@ pub struct ViewModel {
     pub balance: BalanceView,
     pub filters: FilterSpec,
     pub shortlist: Shortlist,
+    /// The pair's ribbon scale (US6): fixed from the first shortlist that holds 20 fits, kept for the pair, back to
+    /// the default when the fighters change.
+    pub ribbon: RibbonScale,
+    /// The fight cards' frames and the arena previews (UM4, US15).
+    pub pictures: PictureCache,
     pub take: TakeView,
     /// The fights whose takes failed a check with this fight and this music, each with the first check it failed,
     /// in the order found. Forgotten when the fight or its music changes.
@@ -91,10 +102,8 @@ pub struct ViewModel {
     pub ffmpeg: Option<Result<String, String>>,
     pub queue: Queue,
     pub selected_job: Option<JobId>,
-    /// Every fight made (`model::history`); the Matchups tab lists it, the roster chips count from it.
+    /// Every fight made (`model::history`); Episodes lists it, the roster chips count from it.
     pub history: History,
-    /// The Matchups tab's selection and question.
-    pub matchups: MatchupsView,
     pub library: LibraryView,
     pub settings: Settings,
     /// The PC's cores.
@@ -109,6 +118,17 @@ pub struct ViewModel {
     pub app_line: String,
     /// Settings' "Remove" row: the button, the question, or the removal on its way.
     pub removal: upkeep::RemovalView,
+    /// The fight request list (UF1).
+    pub requests: requests::RequestsView,
+    /// Each requested pair's health and the check running now (UF24).
+    pub health: health::HealthView,
+    /// What the desk shows open (UR1).
+    pub desk: crate::model::desk::DeskView,
+
+    /// The To post drawer: the video its panel shows and what was copied (Task 13).
+    pub post: post::PostView,
+    /// Episodes: the filter, the search, the selected row and its Delete question (Task 15).
+    pub episodes: episodes::EpisodesView,
 }
 
 /// What to do when every fight tried fails the same check ([`ViewModel::theme_way_out`]).
@@ -262,8 +282,9 @@ impl ViewModel {
     }
 
     /// When the take's soundtrack fails one of its checks (a fit can: the search does not listen to the music,
-    /// milestone 3 Task 43), what that means in words: its video would stop at that check, and what to try
-    /// instead ("Try seed 7731, the next fight that fits."). `None` while the take passes, or has no sound yet.
+    /// milestone 3 Task 43), which check, and what to try instead ("Try seed 7731, the next fight that fits.").
+    /// `None` while the take passes, or has no sound yet. The real engine lets every take through once the checks'
+    /// fixes have run (`engine::takes`), so only the sample engine's takes fail here.
     pub fn failed_take_words(&self) -> Option<String> {
         let seed = self.draft.seed?;
         let failed = self.take.music.as_ref()?.checks.iter().find(|c| !c.pass)?;
@@ -273,7 +294,7 @@ impl ViewModel {
             (None, None) => "Try another seed.".to_string(),
         };
         Some(format!(
-            "Seed {seed} fails the check \"{}\", so its video would stop there and nothing would be saved. {next}",
+            "Seed {seed} fails the check \"{}\", and its fix could not put it right. {next}",
             failed.title
         ))
     }
@@ -364,11 +385,18 @@ pub enum QueueAction {
     Resume,
     Cancel(JobId),
     Remove(JobId),
-    Move { id: JobId, to: usize },
+    Move {
+        id: JobId,
+        to: usize,
+    },
     Requeue(JobId),
     Select(JobId),
     OpenFolder(JobId),
-    OpenIn { id: JobId, step: Step },
+    /// A stopped job's fight opened on the desk, with the recipe row `row` open (`None`: the fight cards).
+    OpenIn {
+        id: JobId,
+        row: Option<crate::model::desk::RecipeRow>,
+    },
 }
 
 /// What the owner does.
@@ -450,6 +478,18 @@ pub enum Action {
     AddToQueue,
     Queue(QueueAction),
     Transport(TransportAction),
+    /// Highlights (UM5): plays only the take's highlight moments, or the whole video again.
+    ToggleHighlights,
+    /// The seeds whose fight cards are on screen, pushed by the cards panel each frame (UM4).
+    CardsShown(Vec<u64>),
+    /// The Show section is open: the arena previews are wanted (US15).
+    PreviewsWanted,
+    /// The Requests drawer's "Refresh": fetch the request list now (UF1).
+    RefreshRequests,
+    /// Start the request list's row (an index into `RequestsView::rows`) as a new draft (UF1).
+    StartRequest(usize),
+    /// Start the first open request whose pair is in the app (UF1).
+    NextRequest,
     RefreshLibrary,
     SelectVideo(PathBuf),
     Reopen(PathBuf),
@@ -477,26 +517,83 @@ pub enum Action {
     KeepApp,
     /// "Open the reports folder": the fault reports folder in the PC's file browser (`RevealFolder`).
     OpenReports,
-    /// A row of the Matchups tab is picked.
-    SelectFight(u64),
-    /// A row's Uploaded tick is clicked.
+    /// A video's Uploaded tick is clicked (To post, Episodes).
     SetUploaded {
         id: u64,
         uploaded: bool,
     },
-    /// The Matchups footer's "Delete": asks before deleting the selected row.
-    AskDeleteFight,
-    /// "Keep it": the question goes away.
-    KeepFight,
-    /// The question's "Delete": the row goes from the history.
-    DeleteFight(u64),
-}
+    // The desk (`desk.rs`, Task 8). None of these starts work.
+    /// Opens a recipe row, closing the one that was open; `None` closes it.
+    OpenRow(Option<crate::model::desk::RecipeRow>),
+    /// A drawer's button or key: opens it, or closes it when it is the one open.
+    OpenDrawer(crate::model::desk::Drawer),
+    CloseDrawer,
+    /// A row's "More": its full controls in the right panel.
+    More(crate::model::desk::RecipeRow),
+    /// "Back to fights": the fight cards in the right panel.
+    BackToFights,
+    /// Theatre on or off.
+    Theatre(bool),
+    /// A fight card's star: on, or off when it was on.
+    Star(u64),
+    /// S: the selected fight's star.
+    StarSelected,
+    /// The fight cards' tag chips; `None` is "All".
+    TagFilter(Option<crate::model::story::StoryTag>),
+    /// The "Starred" chip.
+    StarredOnly(bool),
+    /// Esc: closes the drawer, else leaves Theatre, else closes More.
+    Escape,
 
-/// The Matchups tab's own state: the selected row, and whether its deletion is being asked about.
-#[derive(Clone, Debug, PartialEq, Default)]
-pub struct MatchupsView {
-    pub selected: Option<u64>,
-    pub asking_delete: bool,
+    /// The Show section's choices for this video (Settings keeps the defaults). Starts no work.
+    SetShow(crate::model::draft::ShowChoices),
+    /// The Fighters section's find field, as typed.
+    SetFind(String),
+    /// The Fighters section's corner to change: the roster fills the right panel for it; `None` puts the fight
+    /// cards back. The find field is emptied either way.
+    ChangeCorner(Option<usize>),
+    /// The Requests drawer's search, by fighter or handle (Task 12).
+    RequestSearch(String),
+    /// The Requests drawer's filter chips (Task 12).
+    FilterRequests(requests::RequestFilter),
+    /// A request row clicked: it opens in the drawer (an index into `RequestsView::rows`; Task 12).
+    SelectRequest(usize),
+    /// A video in To post clicked: the post panel shows it (a history row's id; Task 13).
+    SelectPost(u64),
+    /// The post panel copied a text of row `id`'s video (the screen copies it): marked Copied, and a caption also
+    /// shows the video file (Task 13).
+    PostCopied {
+        id: u64,
+        what: post::PostCopy,
+    },
+    /// The post panel's "Show file": the video file selected in its folder (Task 13).
+    ShowPostFile(u64),
+    /// Episodes' search, by fighter, seed or handle (Task 15).
+    EpisodeSearch(String),
+    /// Episodes' filter chips (Task 15).
+    FilterEpisodes(crate::model::episodes::EpisodeFilter),
+    /// A row of Episodes clicked (Task 15).
+    SelectEpisode(crate::model::episodes::EpisodeKey),
+    /// A row's Uploaded tick in Episodes: the history's own; a folder with no row is recorded first (Task 15).
+    TickEpisode {
+        key: crate::model::episodes::EpisodeKey,
+        uploaded: bool,
+    },
+    /// Double-click or Enter: the row's fight file opened on the desk (Task 15).
+    ReopenEpisode(crate::model::episodes::EpisodeKey),
+    /// "Rematch": a new draft of the row's pair (Task 15).
+    RematchEpisode(crate::model::episodes::EpisodeKey),
+    /// "Post": To post open on the row's video, only when it is in To post (Task 15).
+    PostEpisode(u64),
+    /// "Show file": the row's video file selected in its folder (Task 15).
+    ShowEpisodeFile(crate::model::episodes::EpisodeKey),
+    /// "Delete": asks before deleting the selected row (Task 15).
+    AskDeleteEpisode,
+    /// "Keep it": the question goes away (Task 15).
+    KeepEpisode,
+    /// The question's "Delete": its video folder deleted, then (once the engine says it is gone) the history row
+    /// (Task 15).
+    DeleteEpisode(crate::model::episodes::EpisodeKey),
 }
 
 /// What the state asks for in return.
@@ -513,6 +610,10 @@ pub enum Effect {
     SaveSettings(Settings),
     SaveQueue(Queue),
     SaveHistory(History),
+    /// The request list's text, as fetched (`store::requests`).
+    SaveRequests(String),
+    /// Each requested pair's last health check (`store::health`).
+    SaveHealth(crate::model::health::HealthBook),
 }
 
 /// What feeds the fight (§4): an answer belongs to the current fight only while this stays the same.
@@ -573,8 +674,19 @@ pub struct AppState {
     /// A measurement was asked for in this generation and has not come back.
     measuring: bool,
     /// The owner stopped a balance run in this generation, or a balance run or measurement failed
-    /// (`Event::BalanceFailed`), so opening Balance does not start another by itself.
+    /// (`Event::BalanceFailed`), so no other starts by itself (`kick`).
     balance_stopped: bool,
+    /// A balance run or measurement failed in this generation: neither another nor the search starts by itself.
+    balance_failed: bool,
+    /// The current fighters were described with no problem (`Event::FightInfo`): until then nothing starts by
+    /// itself. A change of fighters clears it.
+    fighters_known: bool,
+    /// A handicap slider or field is held: nothing starts by itself until it is let go.
+    held: bool,
+    /// The pair's ribbon scale is fixed (`ViewModel.ribbon`); a change of fighters frees it.
+    ribbon_fixed: bool,
+    /// The arena previews were asked for in the pictures' generation (`pictures.rs`).
+    previews_asked: bool,
     /// The generation the current fighters were described for (`DescribeFight`): a description for it or any
     /// later generation is of these fighters.
     described: Gen,
@@ -585,6 +697,14 @@ pub struct AppState {
     /// What updates and removal go through: a sample that is always what `vm.update` was when the state was made,
     /// until `set_upkeep` gives the real one (`seam::upkeep`).
     upkeep: Box<dyn Upkeep>,
+    /// Fetching the request list (`requests.rs`).
+    requests: requests::Fetching,
+    /// Where the request list's times come from.
+    clock: requests::Clock,
+    /// Effects a poll gave outside `dispatch` and `apply` (`take_later`).
+    later: Vec<Effect>,
+    /// The health lane (`health.rs`).
+    health: health::Lane,
 }
 
 impl AppState {
@@ -599,8 +719,7 @@ impl AppState {
             }),
         ];
         let vm = ViewModel {
-            view: View::Step(Step::Matchup),
-            step: Step::Matchup,
+            view: View::Desk,
             roster: None,
             draft: empty_draft(),
             pair_rules: Vec::new(),
@@ -609,6 +728,8 @@ impl AppState {
             balance: BalanceView::default(),
             filters: FilterSpec::default(),
             shortlist: idle_shortlist(settings.workers),
+            ribbon: RibbonScale::DEFAULT,
+            pictures: PictureCache::default(),
             take: TakeView::default(),
             transport: TransportView {
                 enabled: false,
@@ -617,6 +738,8 @@ impl AppState {
                 looping: true,
                 safe_zone: false,
                 sound: SoundState::None,
+                highlights: false,
+                solo: None,
             },
             caption_tab: Platform::Instagram,
             folder: FolderState::Unknown,
@@ -624,7 +747,6 @@ impl AppState {
             queue,
             selected_job: None,
             history: History::default(),
-            matchups: MatchupsView::default(),
             library: LibraryView::default(),
             settings,
             cores,
@@ -634,6 +756,15 @@ impl AppState {
             app_line: crate::version::line(),
             removal: upkeep::RemovalView::Closed,
             failed_fits: Vec::new(),
+            requests: requests::RequestsView::default(),
+            health: health::HealthView {
+                version: env!("CARGO_PKG_VERSION").to_string(),
+                ..Default::default()
+            },
+            desk: Default::default(),
+
+            post: Default::default(),
+            episodes: Default::default(),
         };
         let mut state = AppState::bare(vm);
         state.after_restart();
@@ -674,9 +805,18 @@ impl AppState {
             title_card: None,
             measuring: false,
             balance_stopped: false,
+            balance_failed: false,
+            fighters_known: false,
+            held: false,
+            ribbon_fixed: false,
+            previews_asked: false,
             described: 0,
             run: queue_run::QueueRun::default(),
             failed_frame: None,
+            requests: requests::Fetching::default(),
+            clock: requests::Clock::system(),
+            later: Vec::new(),
+            health: health::Lane::default(),
         }
     }
 
@@ -700,12 +840,14 @@ impl AppState {
                 if bf_core::fightfile::VENUES.contains(&word.as_str()) && word != self.vm.draft.venue {
                     self.vm.draft.venue = word;
                     self.retake |= self.wanted.is_some();
+                    self.new_look(&mut fx);
                 }
             }
             Action::SetVenueMood(word) => {
                 if bf_core::fightfile::VENUE_MOODS.contains(&word.as_str()) && word != self.vm.draft.venue_mood {
                     self.vm.draft.venue_mood = word;
                     self.retake |= self.wanted.is_some();
+                    self.new_look(&mut fx);
                 }
             }
             Action::SetBars(bars) => self.set_bars(bars),
@@ -769,6 +911,29 @@ impl AppState {
                 self.retake_if_stale(&mut fx);
                 fx.push(Effect::Player(PlayerCmd::Transport(a)));
             }
+            Action::CardsShown(seeds) => self.cards_shown(&seeds, &mut fx),
+            Action::PreviewsWanted => self.previews_wanted(&mut fx),
+            // The request list (`requests.rs`).
+            Action::RefreshRequests => self.refresh_requests(),
+            Action::StartRequest(i) => self.start_request(i, &mut fx),
+            Action::NextRequest => self.next_request(&mut fx),
+            Action::ToggleHighlights => {
+                self.retake_if_stale(&mut fx);
+                let moments = if self.vm.transport.highlights {
+                    Some(None)
+                } else {
+                    let story = self.vm.take.story.as_ref();
+                    story
+                        .map(crate::model::story::highlights)
+                        .filter(|m| !m.is_empty())
+                        .map(Some)
+                };
+                if let Some(moments) = moments {
+                    fx.push(Effect::Player(PlayerCmd::Transport(TransportAction::Highlights(
+                        moments,
+                    ))));
+                }
+            }
             // The output folder, the queue, the library and the settings (`queue_run.rs`).
             a @ Action::ChangeFolder => self.queue_action(a, &mut fx),
             a @ Action::CreateFolder => self.queue_action(a, &mut fx),
@@ -790,20 +955,52 @@ impl AppState {
             Action::AskRemove => self.ask_remove(),
             Action::KeepApp => self.keep_app(),
             // The matchup history (`history.rs`).
-            a @ (Action::SelectFight(_)
-            | Action::SetUploaded { .. }
-            | Action::AskDeleteFight
-            | Action::KeepFight
-            | Action::DeleteFight(_)) => self.history_action(a, &mut fx),
+            a @ Action::SetUploaded { .. } => self.history_action(a, &mut fx),
             Action::OpenReports => {
                 if let Some(path) = self.vm.update.reports.clone() {
                     fx.push(Effect::Send(Command::RevealFolder { path }));
                 }
             }
+            // The desk (`desk.rs`).
+            a @ (Action::OpenRow(_)
+            | Action::OpenDrawer(_)
+            | Action::CloseDrawer
+            | Action::More(_)
+            | Action::BackToFights
+            | Action::Theatre(_)
+            | Action::Star(_)
+            | Action::StarSelected
+            | Action::TagFilter(_)
+            | Action::StarredOnly(_)
+            | Action::Escape) => self.desk_action(a, &mut fx),
+
+            a @ (Action::SetShow(_) | Action::SetFind(_) | Action::ChangeCorner(_)) => self.recipe_action(a, &mut fx),
+            Action::RequestSearch(text) => self.request_search(text),
+            Action::FilterRequests(filter) => self.filter_requests(filter),
+            Action::SelectRequest(i) => self.select_request(i),
+            Action::SelectPost(id) => self.select_post(id),
+            Action::PostCopied { id, what } => self.post_copied(id, what, &mut fx),
+            Action::ShowPostFile(id) => self.show_post_file(id, &mut fx),
+            a @ (Action::EpisodeSearch(_)
+            | Action::FilterEpisodes(_)
+            | Action::SelectEpisode(_)
+            | Action::TickEpisode { .. }
+            | Action::ReopenEpisode(_)
+            | Action::RematchEpisode(_)
+            | Action::PostEpisode(_)
+            | Action::ShowEpisodeFile(_)
+            | Action::AskDeleteEpisode
+            | Action::KeepEpisode
+            | Action::DeleteEpisode(_)) => self.episodes_action(a, &mut fx),
+        }
+        // the files shown from To post are counted while it stays open (`post.rs`)
+        if self.vm.view != View::Desk || self.vm.desk.drawer != Some(crate::model::desk::Drawer::ToPost) {
+            self.vm.post.file_shown.clear();
         }
         self.settle(&mut fx);
         self.after_queue_run(Some(generation), &mut fx);
         self.poll_upkeep();
+        fx.append(&mut self.later);
         self.vm.status = self.status();
         fx
     }
@@ -815,6 +1012,7 @@ impl AppState {
         self.settle(&mut fx);
         self.after_queue_run(None, &mut fx);
         self.poll_upkeep();
+        fx.append(&mut self.later);
         self.vm.status = self.status();
         fx
     }
@@ -826,29 +1024,29 @@ impl AppState {
         if self.vm.transport == transport && self.failed_frame == failed_frame {
             return;
         }
+        let playing_changed = self.vm.transport.playing != transport.playing;
         self.vm.transport = transport;
         self.failed_frame = failed_frame;
         self.vm.status = self.status();
+        // Playback is foreground work: the health lane stops for it and goes on after it (`health.rs`).
+        if playing_changed {
+            let mut later = std::mem::take(&mut self.later);
+            self.health_tick(&mut later);
+            self.later = later;
+        }
     }
 
-    /// Shows a step, the Library or Settings. Opening Balance with nothing measured balances or measures; opening
-    /// Seeds with no search asked for starts one.
+    /// Shows the desk, Episodes or Settings. Opening the desk starts no work (the balance and the search start as
+    /// soon as both corners are filled, `kick`, US3) but asks again for a take that went stale; Episodes looks for
+    /// the videos on disk each time it opens and drops a delete question left from an earlier visit.
     fn go(&mut self, view: View, fx: &mut Vec<Effect>) {
         self.vm.view = view;
         match view {
-            View::Step(step) => {
-                self.vm.step = step;
-                self.retake_if_stale(fx);
-                match step {
-                    Step::Balance => self.open_balance(fx),
-                    Step::Seeds if self.vm.shortlist.state == SearchState::Idle => self.start_search(fx),
-                    _ => {}
-                }
+            View::Desk => self.retake_if_stale(fx),
+            View::Episodes => {
+                self.scan_library(fx);
+                self.vm.episodes.asking_delete = false;
             }
-            // The library is scanned each time it opens.
-            View::Library => self.scan_library(fx),
-            // A delete question does not outlive the visit it was asked in.
-            View::Matchups => self.vm.matchups.asking_delete = false,
             View::Settings => {}
         }
     }
@@ -939,6 +1137,7 @@ fn empty_draft() -> Draft {
         venue: crate::model::draft::new_venue(),
         venue_mood: crate::model::draft::new_venue_mood(),
         base: None,
+        show: None,
     }
 }
 
@@ -955,3 +1154,17 @@ pub(crate) fn idle_shortlist(workers: usize) -> Shortlist {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod desk_tests;
+
+// The desk's state tests by part: the frame and timeline, the recipe and cards, the drawers and Episodes, and the
+// three views (they share `tests`'s helpers, which are `pub(super)`).
+#[cfg(test)]
+mod drawer_tests;
+#[cfg(test)]
+mod frame_tests;
+#[cfg(test)]
+mod recipe_tests;
+#[cfg(test)]
+mod views_tests;

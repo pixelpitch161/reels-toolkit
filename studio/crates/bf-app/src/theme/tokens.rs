@@ -7,7 +7,7 @@ use super::fonts;
 
 /// Window background, status bar, text and value field wells.
 pub const GROUND: Color32 = Color32::from_rgb(0x1e, 0x1e, 0x1e);
-/// Toolbar, bout bar, workspaces, side panels, timeline. The base fighter fills are mixed over.
+/// Toolbar, workspaces, side panels, timeline. The base fighter fills are mixed over.
 pub const PANEL: Color32 = Color32::from_rgb(0x28, 0x28, 0x28);
 /// The column behind the 9:16 preview.
 pub const STAGE: Color32 = Color32::from_rgb(0x2b, 0x2b, 0x2b);
@@ -48,12 +48,6 @@ pub const VALUE_H: f32 = 22.0;
 pub const ROW_H: f32 = 30.0;
 /// The toolbar.
 pub const TOOLBAR_H: f32 = 40.0;
-/// The bout bar.
-pub const BOUT_H: f32 = 48.0;
-/// The stage column beside the workspace.
-pub const STAGE_W: f32 = 410.0;
-/// The story timeline, transport row included.
-pub const TIMELINE_H: f32 = 112.0;
 /// The transport row at the top of the story timeline.
 pub const TRANSPORT_H: f32 = 30.0;
 /// The status bar.
@@ -127,6 +121,20 @@ pub fn value() -> FontId {
 pub fn timecode() -> FontId {
     FontId::new(14.0, FontFamily::Monospace)
 }
+
+// The desk (UR1, Task 8).
+/// The recipe's width, from the toolbar to the status bar.
+pub const RECIPE_W: f32 = 330.0;
+/// The stage column's width (the video at 338 x 600).
+pub const STAGE_COL_W: f32 = 440.0;
+/// The timeline's height under the stage and the right panel.
+pub const DESK_TIMELINE_H: f32 = 180.0;
+/// The timeline's height while the Music row is open (Task 11).
+pub const DESK_TIMELINE_MUSIC_H: f32 = 300.0;
+/// A drawer's width, over the right panel.
+pub const DRAWER_W: f32 = 810.0;
+/// A closed recipe row's height.
+pub const RECIPE_ROW_H: f32 = 38.0;
 
 #[cfg(test)]
 mod tests {

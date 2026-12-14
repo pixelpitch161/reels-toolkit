@@ -10,9 +10,9 @@ nothing else:
 > This kit is a frozen archive: BALLFIGHT is now made with BALLFIGHT Studio (`studio/`), and no new work goes here.
 
 **What the owner has.** BALLFIGHT Studio, a Windows program installed in a plain folder with a desktop and a Start
-menu shortcut (no installer, no admin prompt). It opens on its five steps (Match-up, Balance, Seeds, Music, Render),
-with a live preview with sound, the shortlist of seeds, the render queue, the Library of finished videos and
-Settings. Everything it shows and saves is made by the real engine. It comes with its own ffmpeg and a one-page
+menu shortcut (no installer, no admin prompt). It opens on the desk (since the Dec 14 redesign, below "The desk"; before
+it, five step screens: Match-up, Balance, Seeds, Music, Render), with a live preview with sound, the fight cards of
+the search, the request list, the render queue, To post, Episodes (every fight and video) and Settings. Everything it shows and saves is made by the real engine. It comes with its own ffmpeg and a one-page
 guide (`guide\index.html` in the program folder, written with the app's own pictures). It updates itself: the
 Update button in the toolbar, then "Build version X", then "Restart now", and "Go back" to the version before.
 Removal is a button in Settings; it keeps settings, the queue, logs and every video.
@@ -30,11 +30,12 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
 - **The 10 older fighters were ported "close enough for the eye test"**, as the owner decided on Nov 14: ACCORDION,
   BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN. They fight, look and sound like
   themselves, but are not checked bit for bit against their old episodes. Each starts on its own home theme.
-- **The 18 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 9), each with its own move set and VS
+- **The 19 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 13), each with its own move set and VS
   card: CORNET, CONTRABASS CLARINET, MARIMBA, PICCOLO, SOPRANO SAX, MELLOPHONE, TIMPANI, CONTRABASSOON, FLUGELHORN,
   SNARE DRUM, OCTOBASS, BASS GUITAR, OPHICLEIDE, BARITONE HORN, BASS SAX (these three arrived in version 1.10.0,
   Dec 2), ENGLISH HORN (Dec 3, `docs/superpowers/specs/2026-12-03-english-horn-fighter-design.md`), SUB-CONTRABASS SAX (Dec 9,
-  see "The Sub-contrabass Sax" under the fight rework), SOPRILLO SAX (Dec 9, see "The Soprillo Sax" there). HORN is
+  see "The Sub-contrabass Sax" under the fight rework), SOPRILLO SAX (Dec 9, see "The Soprillo Sax" there), BASS
+  TRUMPET (Dec 13, see "The Bass Trumpet" there). HORN is
   shown as
   FRENCH HORN (its roster key stays HORN).
 - **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
@@ -168,6 +169,42 @@ pairs plus milestone 1's FLUTE vs TROMBONE). Rendered from the kit's own fights,
 **How fast it is** (this PC, `docs/studio/m6-measurements.md`): the seed search runs about 6,000 to 7,000 fights a
 second; a whole 61 s video takes about 82 seconds with "Best quality" (most of it is the video encoder) and less
 with "Faster" (Settings).
+
+## The desk (Dec 14): the app's one screen
+
+The owner's UI round 2 picks (UR1 desk, UR2.1 request inbox, UR2.7 post kit, US1 US2 US3 US4 US6 US11 US12 US15 US21
+US23 UM4 UM5 UM8 UF1 UF24, one Uploaded tick per video): design `docs/studio/2026-12-13-desk-design.md`, plan
+`docs/superpowers/plans/2026-12-13-desk-redesign.md` (PR #85). The five step screens, Matchups and the Library are
+gone; older sections that say "the Match-up/Balance/Seeds/Music/Render screen" now mean that row of the recipe and
+its More panel.
+
+- **Layout** (`screens/desk.rs`): the toolbar (Desk, Episodes, Settings; Update, which opens Settings and is filled in when a version is ready; the drawer
+  buttons Requests R, To post P, Queue Q with their counts), the recipe on the left (`screens/recipe.rs`: Request,
+  Fighters, Show, Balance, Music, Caption, one row open at a time, "Add to queue" Ctrl+Enter at its foot), the stage
+  (`screens/stage.rs`, Theatre on F), the right panel (`screens/cards.rs` fight cards with three frames each, the
+  roster while a corner is chosen, or `screens/more.rs` for the open row), the timeline (`screens/timeline.rs`:
+  Highlights, each fighter's lanes heard alone, Who leads) and the status bar (the app's note, the request health
+  line). Drawers slide over from the right: `requests.rs`, `post.rs`, `queue_drawer.rs`. Episodes is
+  `screens/episodes.rs`. Keys: `screens::desk::keys` (R P Q, N next request, H highlights, S star, F, Esc,
+  Ctrl+Enter); letters never act while a text field has the keyboard.
+- **Work that starts by itself**: the balance starts once both corners are filled, then the search (US3, settles in
+  `state/fight.rs`); card frames for cards on screen (`engine/frames.rs`); the arena previews when Show opens; the
+  request health lane (`engine/health.rs`, `state/health.rs`: auto-balance on half the cores, only while the app is
+  idle, once per pair and app version, kept in `config\health.toml`; Fair is 40 to 60%).
+- **Requests**: `config\requests.json` (format 1, `model/requests.rs`), fetched from the branch `ballfight-requests`
+  through the update copy (`update/git.rs`, same git rules as updates). The `fight-request-sheet-update` skill
+  writes and pushes it after a spreadsheet update; until it has, the drawer says the list is not on GitHub yet. The
+  sample engine shows `fixtures::requests::SAMPLE` (invented handles; never put real commenters' handles in
+  fixtures, tests or pictures).
+- **To post**: one Uploaded tick per video (it leaves the list, shows as uploaded in Episodes, marks its request
+  done); Copy title / Copy description (YouTube), Copy caption (Instagram, TikTok), Show file, and replies to the
+  people who asked. The app never posts anywhere.
+- **Tests**: `tests/ui/desk.rs`, `recipe.rs`, `cards.rs`, `timeline.rs`, `requests.rs`, `post.rs`,
+  `queue_drawer.rs`, `episodes.rs`, `shell.rs` (the views), `flows.rs` (a request to the Uploaded tick on the sample
+  engine), `real.rs` (`the_real_desk`; `a_whole_video_with_the_real_engine` by name, ignored). Snapshots `desk_*`,
+  `requests_*`, `post_*`, `queue_*`, `episodes_*`, `real_desk_1440x900`. `wording::sentence_case_everywhere` knows the
+  desk's proper words (moods, request fights, weekdays, YT/IG/TT). The guide's pictures follow the seven steps on
+  the desk (`1-request` to `7-post`, then `episodes`, `settings`, `update-ready`, `failed-job`).
 
 ## Where the program and its data live
 
@@ -504,6 +541,36 @@ everything it does is its brain file, in any fight it is in (only its footwork w
   TROMBONE end it in 8 to 16 seconds at that test scale.
 - **The Classic sound lock** pairs each fighter without a theme fight with the next name of the list, so the
   Sub-contrabass Sax's line became SUB-CONTRABASS SAX v SOPRILLO SAX when the Soprillo arrived.
+
+### The Bass Trumpet, the third fighter born reworked (Dec 10 to 13)
+
+The owner's picks, one move at a time from rough sketches to real clips in four themes: CH13 the hammer throw (the
+blade bounces off them and spins back, faster at his ask), VK1 the riders, SL2 one big charge, AV1 splitting the
+anvil, all four in ember (CH13E, VK1E, SL2E, AV1E). A new fighter (the 49th), built on the workbench as a developer
+fighter and then given its roster place; it has one form, everything it does is its brain file.
+
+- **The engine** is `bf-sim/src/brain/btrumpet.rs` with `btrumpet/ride.rs`, `charge.rs` and `anvil.rs` (tests in
+  `btrumpet/tests.rs`): HAMMER THROW (the blade spins round it on a chain, faster on each of the motif's notes; at
+  full spin it is thrown straight at the enemy, bounces off them or a rope, and is reeled back in; a spinning blade
+  that meets them cuts and spins back the other way), VALKYRIE RIDE (four burning riders cross the ring rope to rope,
+  each lane aimed through the enemy and announced as a tell), SHIELD CHARGE (four shields whirl up as it backs away,
+  lock in front, and it charges once, its biggest hit) and SPLITTING THE ANVIL (under 250 HP: an anvil drops in
+  front of it, one blow of the blade splits it, three cracks of fire run at them and burst; only one burst lands).
+  Its roster kinds (`hammer_throw`, `valkyrie_ride`, `shield_charge`, `split_anvil`) carry only names; every number
+  is a constant in the brain files. The picture and the sound work everything out from the moves' own events
+  (`bt_*`, `bk_*`, `bs_*`, `ba_*`, listed at the top of each file).
+- **The picture** is `bf-content/src/fighters/bass_trumpet/`: `lab.rs` draws the chain and the red-hot blade, `ride.rs`
+  the riders, `charge.rs` the shields, `anvil.rs` the anvil and the cracks; the lab's other themes were removed when
+  ember was picked (the frames stayed byte-identical). **The sound** is `sound.rs` on its own voice, `voice.rs`: Bt1 on
+  the brass engine, the trombone's length of tube on four rotary valves with a trumpet's narrower bore and small
+  bell, brighter than the trombone (`brass.rs` tests both), in tune across its register 40 to 70.
+- **Balance.** Untuned it won 98%: its footwork keeps most enemies outside the spinning blade and the blade cuts any
+  that come in, so scaling its hits alone only made fights that never end (x0.5: 72%, half without a K.O.). Its hits
+  keep four fifths of the try-out's numbers (`TUNE`) and it is frail, every hit on it counting 1.75 times (`FRAIL`,
+  through the ball's `guard`). `ballfight pairs --only "BASS TRUMPET" --dmg 0.45 --seeds 12`: 62% with every fight
+  ending in a K.O., at 34 s on average. CONTRABASSOON, HORN, SOPRILLO SAX and TROMBONE beat it every time, HARP and
+  VIOLA nearly always.
+- **The Classic sound lock** gained BASS TRUMPET v PIANO (the list wraps round to its first name).
 
 ### The French Horn, the fourth reworked fighter (Dec 9)
 

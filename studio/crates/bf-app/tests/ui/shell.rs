@@ -1,5 +1,5 @@
-//! The shell: the frame every screen sits in (toolbar, bout bar, notice, stage, timeline, status bar), the keys, and
-//! how a frame runs: events in `logic`, actions out of `ui`, effects carried out once.
+//! The app's frame (Task 16): the desk, Episodes and Settings under one toolbar, notice strip and status bar, the
+//! keys through the real app, and how a frame runs: events in `logic`, actions out of `ui`, effects carried out once.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -7,9 +7,10 @@ use std::time::{Duration, Instant};
 
 use bf_app::app::{self, BfApp, Boot, EngineKind};
 use bf_app::fixtures::base;
-use bf_app::model::queue::{JobSpec, Queue};
+use bf_app::model::desk::Drawer;
+use bf_app::model::queue::Queue;
 use bf_app::model::take::{SoundState, TransportAction};
-use bf_app::model::{Notice, Settings, Step, View};
+use bf_app::model::{Notice, Settings, View};
 use bf_app::preview::audio::NoAudio;
 use bf_app::screens::shell;
 use bf_app::seam::{Command, EngineHandle, EngineSide, Event, channel, sample};
@@ -17,7 +18,7 @@ use bf_app::state::{Action, ViewModel};
 use bf_app::store::settings::{load_settings, save_settings};
 use bf_app::store::{Paths, Writer};
 use bf_app::theme;
-use bf_app::widgets::{buttons, fields};
+use bf_app::widgets::buttons;
 use egui::accesskit::{Role, Toggled};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
@@ -51,6 +52,8 @@ impl Drop for Temp {
 fn boot(engine: EngineHandle) -> Boot {
     Boot {
         history: bf_app::model::history::History::default(),
+        requests: None,
+        health: Default::default(),
         engine,
         writer: None,
         audio: Box::new(NoAudio::new("No sound device in tests.")),
@@ -77,7 +80,7 @@ fn live<'a>(writer: Option<Writer>) -> (Harness<'a, BfApp>, EngineSide) {
     (harness, side)
 }
 
-/// The shell showing `vm` as it is.
+/// The app showing `vm` as it is.
 fn showing<'a>(size: (f32, f32), vm: ViewModel) -> Harness<'a, BfApp> {
     app_harness(size, move |cc| BfApp::showing(cc, vm))
 }
@@ -91,32 +94,17 @@ fn corners(r: egui::Rect) -> [[f32; 2]; 2] {
     [[r.min.x, r.min.y], [r.max.x, r.max.y]]
 }
 
-/// The labels of the toolbar, left to right.
-const TOOLBAR: [&str; 11] = [
+/// The labels of the toolbar of the base fixture (nothing queued, nothing to post), left to right.
+const TOOLBAR: [&str; 8] = [
     "BALLFIGHT Studio",
-    "1 Match-up",
-    "2 Balance",
-    "3 Seeds",
-    "4 Music",
-    "5 Render",
-    "Matchups",
-    "Library",
-    "Queue",
-    "Update",
+    "Desk",
+    "Episodes",
     "Settings",
+    "Update",
+    "Requests 0",
+    "To post 0",
+    "Queue 0",
 ];
-
-fn job(title: &str) -> JobSpec {
-    JobSpec {
-        fighters: None,
-        title: title.to_string(),
-        colors: [[0x68, 0x5c, 0xec], [0x80, 0x80, 0x8c]],
-        theme: "Big top".to_string(),
-        seed: 9120,
-        fight_toml: String::new(),
-        out_root: PathBuf::from("Videos").join("BALLFIGHT"),
-    }
-}
 
 #[test]
 fn the_harness_runs_logic() {
@@ -162,11 +150,22 @@ fn the_frame_has_the_reference_measurements() {
     harness.run();
     let l = harness.state().layout;
     assert_eq!(corners(l.toolbar), [[0.0, 0.0], [1440.0, 40.0]]);
-    assert_eq!(corners(l.bout), [[0.0, 40.0], [1440.0, 88.0]]);
-    assert_eq!(corners(l.workspace), [[0.0, 88.0], [1030.0, 764.0]]);
-    assert_eq!(corners(l.stage), [[1030.0, 88.0], [1440.0, 764.0]]);
-    assert_eq!(corners(l.timeline), [[0.0, 764.0], [1440.0, 876.0]]);
+    assert_eq!(corners(l.recipe), [[0.0, 40.0], [330.0, 876.0]]);
+    assert_eq!(corners(l.stage), [[330.0, 40.0], [770.0, 696.0]]);
+    assert_eq!(corners(l.right), [[770.0, 40.0], [1440.0, 696.0]]);
+    assert_eq!(corners(l.timeline), [[330.0, 696.0], [1440.0, 876.0]]);
     assert_eq!(corners(l.status), [[0.0, 876.0], [1440.0, 900.0]]);
+    assert_eq!((l.workspace, l.notice, l.drawer), (egui::Rect::NOTHING, None, None));
+    // Episodes and Settings fill the middle under the same toolbar and status bar.
+    for view in [View::Episodes, View::Settings] {
+        harness.state_mut().act(Action::Go(view));
+        harness.run();
+        let l = harness.state().layout;
+        assert_eq!(corners(l.toolbar), [[0.0, 0.0], [1440.0, 40.0]], "{view:?}");
+        assert_eq!(corners(l.workspace), [[0.0, 40.0], [1440.0, 876.0]], "{view:?}");
+        assert_eq!(corners(l.status), [[0.0, 876.0], [1440.0, 900.0]], "{view:?}");
+        assert_eq!(l.recipe, egui::Rect::NOTHING, "{view:?}");
+    }
 }
 
 #[test]
@@ -175,8 +174,8 @@ fn the_frame_at_the_minimum_size() {
     let mut harness = showing(MIN, base::vm());
     harness.run();
     let l = harness.state().layout;
-    assert_eq!(corners(l.workspace), [[0.0, 88.0], [870.0, 664.0]]);
-    assert_eq!(l.stage.width(), 410.0);
+    assert_eq!(corners(l.recipe), [[0.0, 40.0], [330.0, 776.0]]);
+    assert_eq!(l.stage.width(), 440.0);
     let window = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(MIN.0, MIN.1));
     for label in TOOLBAR {
         let r = harness.get_by_label(label).rect();
@@ -194,94 +193,92 @@ fn the_toolbar_names() {
         assert!(harness.query_by_label(label).is_some(), "{label}");
     }
     let marked = |harness: &Harness<'_, BfApp>, label: &str| {
-        harness.get_by_label(label).accesskit_node().toggled() == Some(Toggled::True)
+        harness
+            .get_by_role_and_label(Role::Button, label)
+            .accesskit_node()
+            .toggled()
+            == Some(Toggled::True)
     };
-    assert!(marked(&harness, "1 Match-up"), "the current step is the one marked");
-    assert!(!marked(&harness, "2 Balance"));
+    assert!(marked(&harness, "Desk"), "the app opens on the desk");
+    assert!(!marked(&harness, "Episodes") && !marked(&harness, "Settings"));
+    // "Update" stands left of the drawer buttons.
+    let update = harness.get_by_label("Update").rect();
+    assert!(
+        update.max.x <= harness.get_by_label("Requests 0").rect().min.x,
+        "{update:?}"
+    );
 }
 
 #[test]
-fn clicking_a_step_goes_there() {
+fn clicking_a_tab_goes_there() {
     let _gpu = gpu();
     let mut harness = showing(REF, base::vm());
     harness.run();
-    harness.get_by_label("3 Seeds").click();
-    harness.run();
-    assert_eq!(harness.state().state.vm.view, View::Step(Step::Seeds));
-    assert_eq!(harness.state().log, vec![Action::Go(View::Step(Step::Seeds))]);
-    // In showing mode the commands are kept, not sent, and each is given once.
-    let sent = harness.state_mut().sent();
-    assert!(
-        sent.iter().any(|c| matches!(c, Command::StartSearch { .. })),
-        "{sent:?}"
-    );
-    assert!(harness.state_mut().sent().is_empty());
     for (label, view) in [
-        ("Library", View::Library),
-        ("Queue", View::Step(Step::Render)),
+        ("Episodes", View::Episodes),
         ("Settings", View::Settings),
+        ("Desk", View::Desk),
     ] {
-        harness.get_by_label(label).click();
+        harness.get_by_role_and_label(Role::Button, label).click();
         harness.run();
         assert_eq!(harness.state().state.vm.view, view, "{label}");
     }
+    assert_eq!(
+        harness.state().log,
+        [
+            Action::Go(View::Episodes),
+            Action::Go(View::Settings),
+            Action::Go(View::Desk)
+        ]
+    );
+    // In showing mode the commands are kept, not sent, and each is given once. Episodes looks for the videos on
+    // disk; no view starts fight work: the balance and the search start as soon as both corners are filled (US3).
+    let sent = harness.state_mut().sent();
+    assert!(
+        sent.iter().any(|c| matches!(c, Command::ScanLibrary { .. })),
+        "{sent:?}"
+    );
+    assert!(
+        !sent.iter().any(|c| matches!(c, Command::StartSearch { .. })),
+        "{sent:?}"
+    );
+    assert!(harness.state_mut().sent().is_empty());
 }
 
 #[test]
-fn keys_1_to_5_switch_steps() {
+fn the_app_takes_the_desks_keys() {
     let _gpu = gpu();
     let mut harness = showing(REF, base::vm());
     harness.run();
-    for (key, step) in [
-        (egui::Key::Num2, Step::Balance),
-        (egui::Key::Num3, Step::Seeds),
-        (egui::Key::Num4, Step::Music),
-        (egui::Key::Num5, Step::Render),
-        (egui::Key::Num1, Step::Matchup),
-    ] {
-        harness.key_press(key);
-        harness.run();
-        assert_eq!(harness.state().state.vm.view, View::Step(step), "{key:?}");
-    }
-    // Ctrl and 3 is not a step key.
-    harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::Num3);
+    harness.key_press(egui::Key::Q);
     harness.run();
-    assert_eq!(harness.state().state.vm.view, View::Step(Step::Matchup));
-}
-
-#[test]
-fn step_keys_are_left_to_a_text_field_that_has_the_keyboard() {
-    let _gpu = gpu();
-    let mut text = String::new();
-    let mut out = Vec::new();
-    let mut harness = widget_harness((300.0, 80.0), |ui| {
-        shell::keys(ui.ctx(), &mut out);
-        fields::text_line(ui, "Caption", &mut text, "Write a caption", 200.0);
-    });
+    assert_eq!(harness.state().state.vm.desk.drawer, Some(Drawer::Queue));
+    harness.key_press(egui::Key::Escape);
     harness.run();
+    assert_eq!(harness.state().state.vm.desk.drawer, None);
+    // Outside the desk only R, P and Q act: they open their drawer on the desk.
+    harness.state_mut().act(Action::Go(View::Settings));
+    harness.run();
+    harness.key_press(egui::Key::F);
+    harness.run();
+    assert!(!harness.state().state.vm.desk.theatre, "F is the desk's");
+    harness.key_press(egui::Key::P);
+    harness.run();
+    let vm = &harness.state().state.vm;
+    assert_eq!((vm.view, vm.desk.drawer), (View::Desk, Some(Drawer::ToPost)));
+    // The step keys are gone.
     harness.key_press(egui::Key::Num3);
     harness.run();
-    harness.get_by_label("Caption").click();
-    harness.run();
-    // A real key press brings the key and its text.
-    harness.key_press(egui::Key::Num2);
-    harness.event(egui::Event::Text("2".to_string()));
-    harness.run();
-    drop(harness);
-    assert_eq!(
-        out,
-        vec![Action::Go(View::Step(Step::Seeds))],
-        "3 went to the shell, 2 to the field"
-    );
-    assert_eq!(text, "2");
+    assert_eq!(harness.state().state.vm.view, View::Desk);
 }
 
 #[test]
-fn step_keys_still_work_when_tab_has_moved_to_a_button() {
+fn drawer_keys_still_work_when_tab_has_moved_to_a_button() {
     let _gpu = gpu();
+    let vm = base::vm();
     let mut out = Vec::new();
     let mut harness = widget_harness((300.0, 80.0), |ui| {
-        shell::keys(ui.ctx(), &mut out);
+        bf_app::screens::desk::keys(ui.ctx(), &vm, &mut out);
         buttons::flat(ui, "Swap sides");
     });
     harness.run();
@@ -291,10 +288,10 @@ fn step_keys_still_work_when_tab_has_moved_to_a_button() {
         harness.ctx.memory(|m| m.focused()).is_some(),
         "the button has the keyboard"
     );
-    harness.key_press(egui::Key::Num4);
+    harness.key_press(egui::Key::R);
     harness.run();
     drop(harness);
-    assert_eq!(out, vec![Action::Go(View::Step(Step::Music))]);
+    assert_eq!(out, vec![Action::OpenDrawer(Drawer::Requests)]);
 }
 
 #[test]
@@ -396,90 +393,19 @@ fn update_follows_the_state() {
 }
 
 #[test]
-fn the_queue_count_shows_only_above_zero() {
+fn the_status_bar_says_what_the_app_does_and_its_note() {
     let _gpu = gpu();
     let mut harness = showing(REF, base::vm());
     harness.run();
-    assert!(harness.query_by_label("Queue").is_some());
-    assert!(harness.query_by_label("Queue 0").is_none());
-    drop(harness);
-
-    let mut vm = base::vm();
-    let rendering = vm.queue.add(job("Tuba vs Bass drum"));
-    vm.queue.add(job("Alto sax vs Tenor sax"));
-    vm.queue.start(rendering);
-    assert_eq!(vm.queue.counts(), (1, 1));
-    let mut harness = showing(REF, vm);
+    let status = harness.state().layout.status;
+    let words = harness.get_by_label("Flute vs Trombone, not balanced yet").rect();
+    assert!(status.contains_rect(words), "{words:?}");
+    let note = "Sample data, not a real fight";
+    assert!(harness.query_by_label(note).is_none());
+    harness.state_mut().status_note = Some(note.to_string());
     harness.run();
-    assert!(
-        harness.query_by_label("Queue 2").is_some(),
-        "one rendering and one waiting"
-    );
-    assert!(harness.query_by_label("Queue").is_none());
-    harness.get_by_label("Queue 2").click();
-    harness.run();
-    assert_eq!(harness.state().state.vm.view, View::Step(Step::Render));
-}
-
-#[test]
-fn the_bout_bar_reads_the_draft() {
-    let _gpu = gpu();
-    let mut harness = showing(REF, base::vm());
-    harness.run();
-    // "Theme" and "Tempo" also stand in the Match-up workspace: look for them in the bout bar only.
-    let bout = harness.state().layout.bout;
-    for text in ["Theme", "Tempo"] {
-        assert!(
-            harness.query_all_by_label(text).any(|n| bout.contains_rect(n.rect())),
-            "{text}"
-        );
-    }
-    for text in ["Big top", "133.77 bpm", "Seed", "not picked yet", "VS"] {
-        assert!(harness.query_by_label(text).is_some(), "{text}");
-    }
-    assert!(harness.query_by_label("Handicap").is_none(), "not on Match-up");
-    let images: Vec<String> = harness
-        .query_all_by_role(Role::Image)
-        .filter_map(|n| n.accesskit_node().label())
-        .collect();
-    assert!(
-        images.contains(&"Flute".to_string()) && images.contains(&"Trombone".to_string()),
-        "{images:?}"
-    );
-    drop(harness);
-
-    for step in [Step::Seeds, Step::Music, Step::Render] {
-        let mut vm = base::vm();
-        vm.view = View::Step(step);
-        vm.step = step;
-        vm.draft.handicap = [2.0, 0.4];
-        vm.draft.seed = Some(18433);
-        let mut harness = showing(REF, vm);
-        harness.run();
-        assert!(harness.query_by_label("Handicap").is_some(), "{step:?}");
-        assert!(harness.query_by_label("×2.00 / ×0.40").is_some(), "{step:?}");
-        assert!(harness.query_by_label("18433").is_some(), "{step:?}");
-        assert!(harness.query_by_label("not picked yet").is_none(), "{step:?}");
-    }
-}
-
-#[test]
-fn the_status_bar_counts() {
-    let _gpu = gpu();
-    let mut harness = showing(REF, base::vm());
-    harness.run();
-    assert!(harness.query_by_label("30 fighters, 1 theme").is_some());
-    assert!(harness.query_by_label("Flute vs Trombone, not balanced yet").is_some());
-    drop(harness);
-
-    // Only fighters that can be picked are counted.
-    let mut vm = base::vm();
-    let roster = vm.roster.as_mut().expect("the base has the roster");
-    roster.fighters[0].available = false;
-    roster.themes.push(roster.themes[0].clone());
-    let mut harness = showing(REF, vm);
-    harness.run();
-    assert!(harness.query_by_label("29 fighters, 2 themes").is_some());
+    let at = harness.get_by_label(note).rect();
+    assert!(status.contains_rect(at) && at.max.x > 1300.0, "on the right: {at:?}");
 }
 
 #[test]
@@ -494,13 +420,18 @@ fn a_notice_can_be_dismissed() {
     }
     let mut harness = showing(REF, vm);
     harness.run();
-    // The newest is shown, above the workspace, which gives up its 34 points.
+    // The newest is shown, under the toolbar: the desk's regions give up its 34 points, a drawer starts under it.
     assert!(harness.query_by_label("1 video is waiting in the queue.").is_some());
     assert!(harness.query_by_label("The settings file could not be read.").is_none());
-    assert_eq!(
-        corners(harness.state().layout.workspace),
-        [[0.0, 122.0], [1030.0, 764.0]]
-    );
+    let l = harness.state().layout;
+    assert_eq!(l.notice.map(corners), Some([[0.0, 40.0], [1440.0, 74.0]]));
+    assert_eq!(corners(l.recipe), [[0.0, 74.0], [330.0, 876.0]]);
+    harness.state_mut().act(Action::OpenDrawer(Drawer::Queue));
+    harness.run();
+    assert_eq!(harness.state().layout.drawer.map(|d| d.min.y), Some(74.0));
+    harness.state_mut().act(Action::CloseDrawer);
+    harness.state_mut().log.clear();
+    harness.run();
     harness.get_by_label("Dismiss").click();
     harness.run();
     assert_eq!(harness.state().log, vec![Action::Dismiss(1)]);
@@ -509,10 +440,8 @@ fn a_notice_can_be_dismissed() {
     harness.run();
     assert!(harness.state().state.vm.notices.is_empty());
     assert!(harness.query_by_label("Dismiss").is_none());
-    assert_eq!(
-        corners(harness.state().layout.workspace),
-        [[0.0, 88.0], [1030.0, 764.0]]
-    );
+    let l = harness.state().layout;
+    assert_eq!((l.notice, corners(l.recipe)), (None, [[0.0, 40.0], [330.0, 876.0]]));
 }
 
 #[test]
@@ -530,7 +459,7 @@ fn events_are_taken_in_logic() {
             .any(|c| matches!(c, Command::DescribeFight { .. })),
         "its effects were carried out"
     );
-    assert!(harness.query_by_label("30 fighters, 1 theme").is_some());
+    assert!(harness.query_by_label("Flute vs Trombone, not balanced yet").is_some());
 }
 
 #[test]
@@ -563,7 +492,7 @@ fn the_log_is_capped() {
     harness.run();
     for i in 0..app::LOG_CAP + 1 {
         let action = if i % 2 == 0 {
-            Action::Go(View::Library)
+            Action::Go(View::Episodes)
         } else {
             Action::Go(View::Settings)
         };
@@ -571,7 +500,7 @@ fn the_log_is_capped() {
     }
     let log = &harness.state().log;
     assert_eq!(log.len(), app::LOG_KEEP + 1, "the oldest were dropped");
-    assert_eq!(log.last(), Some(&Action::Go(View::Library)), "the newest is kept");
+    assert_eq!(log.last(), Some(&Action::Go(View::Episodes)), "the newest is kept");
 }
 
 #[test]
@@ -607,14 +536,15 @@ fn long_lines_are_cut_short_at_the_minimum_size() {
     vm.notices.push(Notice { text: long.clone() });
     vm.status = long.clone();
     let mut harness = showing(MIN, vm);
+    harness.state_mut().status_note = Some("Sample data, not a real fight".to_string());
     harness.run();
     let l = harness.state().layout;
     let lines: Vec<egui::Rect> = harness.query_all_by_label(&long).map(|n| n.rect()).collect();
     assert_eq!(lines.len(), 2, "the notice and the status line");
     let dismiss = harness.get_by_label("Dismiss").rect();
-    let counts = harness.get_by_label("30 fighters, 1 theme").rect();
+    let counts = harness.get_by_label("Sample data, not a real fight").rect();
     for line in lines {
-        if line.center().y < l.workspace.min.y {
+        if line.center().y < l.recipe.min.y {
             assert!(
                 line.max.x <= dismiss.min.x,
                 "the notice {line:?} stops before Dismiss {dismiss:?}"
@@ -626,7 +556,7 @@ fn long_lines_are_cut_short_at_the_minimum_size() {
             );
             assert!(
                 line.max.x <= counts.min.x,
-                "the status {line:?} stops before the counts {counts:?}"
+                "the status {line:?} stops before the note {counts:?}"
             );
         }
     }
@@ -663,7 +593,10 @@ fn a_silent_pc_says_so_in_the_status_bar() {
     );
     // With no device its sound cannot start when it plays, and the preview goes on silently. Waits for the
     // condition, bounded: the player's frames are drawn on its own threads.
-    harness.state_mut().act(Action::Transport(TransportAction::PlayPause));
+    // On the desk a new take plays by itself; play it if it has not started.
+    if !harness.state().state.vm.transport.playing {
+        harness.state_mut().act(Action::Transport(TransportAction::PlayPause));
+    }
     let silent = "No sound device was found, so the preview is silent.";
     let deadline = Instant::now() + Duration::from_secs(20);
     while harness.state().state.vm.status != silent && Instant::now() < deadline {
@@ -758,9 +691,86 @@ fn starting_installs_the_theme_and_loads_what_was_saved() {
 }
 
 #[test]
-fn the_shell_matches() {
+fn the_desk_matches() {
     let _gpu = gpu();
-    let mut harness = showing(REF, base::vm());
+    let mut harness = showing(REF, bf_app::fixtures::desk::with_take());
     harness.run();
-    harness.snapshot("shell_1440x900");
+    harness.snapshot("desk_1440x900");
+}
+
+#[test]
+fn the_desk_matches_at_1280x800() {
+    let _gpu = gpu();
+    let mut harness = showing(MIN, bf_app::fixtures::desk::with_take());
+    harness.run();
+    harness.snapshot("desk_1280x800");
+}
+
+#[test]
+fn the_desk_with_music_open_matches() {
+    let _gpu = gpu();
+    let mut vm = bf_app::fixtures::desk::with_take();
+    vm.desk.open = Some(bf_app::model::desk::RecipeRow::Music);
+    let mut harness = showing(REF, vm);
+    harness.run();
+    harness.snapshot("desk_music_1440x900");
+}
+
+#[test]
+fn the_requests_drawer_matches() {
+    let _gpu = gpu();
+    let mut harness = showing(REF, bf_app::fixtures::drawers::requests_open("Flute vs Tuba"));
+    bf_app::screens::requests::set_now(&harness.ctx, bf_app::fixtures::drawers::NOW);
+    harness.run();
+    harness.snapshot("requests_1440x900");
+}
+
+#[test]
+fn the_to_post_drawer_matches() {
+    let _gpu = gpu();
+    let mut harness = showing(REF, bf_app::fixtures::drawers::to_post().0);
+    bf_app::screens::requests::set_now(&harness.ctx, bf_app::fixtures::drawers::NOW);
+    harness.run();
+    harness.snapshot("post_1440x900");
+}
+
+#[test]
+fn the_queue_drawer_matches() {
+    let _gpu = gpu();
+    let mut vm = bf_app::fixtures::recipe::queue();
+    vm.desk.drawer = Some(Drawer::Queue);
+    let mut harness = showing(REF, vm);
+    bf_app::screens::requests::set_now(&harness.ctx, bf_app::fixtures::drawers::NOW);
+    harness.run();
+    harness.snapshot("queue_1440x900");
+}
+
+#[test]
+fn episodes_matches() {
+    let _gpu = gpu();
+    let mut vm = bf_app::fixtures::drawers::episodes().0;
+    vm.view = View::Episodes;
+    let mut harness = showing(REF, vm);
+    bf_app::screens::requests::set_now(&harness.ctx, bf_app::fixtures::drawers::NOW);
+    harness.run();
+    harness.snapshot("episodes_1440x900");
+}
+
+/// The Show row asks for its arena pictures every frame until they come (`Action::PreviewsWanted`); those asks alone
+/// must not ask for another frame, or the app redraws without end while idle. The whole app on the desk, Show open,
+/// with no pictures ever coming (the showing mode carries out no effects), comes to rest: the harness's `run` fails
+/// when the app keeps asking for frames.
+#[test]
+fn the_desk_rests_while_the_arena_pictures_are_awaited() {
+    let _gpu = gpu();
+    let mut vm = base::vm();
+    vm.desk.open = Some(bf_app::model::desk::RecipeRow::Show);
+    assert!(vm.pictures.arenas.is_empty(), "no pictures have come");
+    let mut harness = showing(REF, vm);
+    harness.run();
+    assert!(
+        harness.state().state.vm.pictures.arenas.is_empty(),
+        "the pictures never come in the showing mode"
+    );
+    assert!(harness.query_by_label("Arena").is_some(), "the Show row is open");
 }

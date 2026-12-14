@@ -5,10 +5,14 @@
 //! from the window's own pixels (`ViewportCommand::Screenshot`, so Windows' own fonts are in it). The window is 1440 x
 //! 900 pixels: the zoom is set so one point is one pixel whatever the PC's display scale.
 //!
-//! The fight is the guide's own match-up, [`LEFT`] against [`RIGHT`]; the seed is the first row the search finds
-//! whose take passes every check (never a fixed seed). The Library, Settings, the update row and the stopped job are
-//! the screen fixtures (`fixtures::library`, `fixtures::settings`, `fixtures::render`), shown in the same window:
-//! the real run leaves no finished video, and the fixtures name no folder of this PC.
+//! The pictures follow the seven steps of making a video on the desk (the Requests drawer with a request selected,
+//! the Fighters row, the Balance row, a fight card on the stage, the Music row, the Queue drawer, the To post
+//! drawer), then Episodes, Settings, the update row and a stopped job. The request is the first the Requests drawer
+//! lists (the sample list's invented handles); the fight is the guide's own match-up, [`LEFT`] against [`RIGHT`]; the
+//! seed is the first row the search finds whose take passes every check (never a fixed seed). To post, Episodes,
+//! Settings, the update row and the stopped job are the screen fixtures (`fixtures::drawers`, `fixtures::settings`,
+//! `fixtures::render`), shown in the same window: the real run leaves no finished video, and the fixtures name no
+//! folder of this PC.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -18,9 +22,10 @@ use egui::{ColorImage, Id, Rect};
 
 use crate::app::BfApp;
 use crate::fixtures;
+use crate::model::View;
+use crate::model::desk::{Drawer, RecipeRow};
 use crate::model::queue::JobState;
 use crate::model::take::TransportAction;
-use crate::model::{Step, View};
 use crate::state::{Action, AppState, COMPOSED, QueueAction};
 use crate::update::UpdateState;
 
@@ -32,7 +37,7 @@ pub const RIGHT: &str = "TROMBONE";
 pub const SIZE: (f32, f32) = (1440.0, 900.0);
 /// The mark the Settings screen leaves on its "Updates" row.
 pub const UPDATES_ROW: &str = "updates row";
-/// The mark the Render screen leaves on a stopped job's row.
+/// The mark the Queue drawer leaves on a stopped job's row.
 pub const FAILED_ROW: &str = "failed row";
 /// How many rows of the shortlist are tried for a take that passes every check.
 const TRIES: usize = 8;
@@ -53,24 +58,28 @@ fn marked(ctx: &egui::Context, name: &'static str) -> Option<Rect> {
 /// The pictures in the order they are taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shot {
+    Request,
     Matchup,
     Balance,
-    Seeds,
+    Seed,
     Music,
     Render,
-    Library,
+    Post,
+    Episodes,
     Settings,
     UpdateReady,
     FailedJob,
 }
 
-const SHOTS: [Shot; 9] = [
+const SHOTS: [Shot; 11] = [
+    Shot::Request,
     Shot::Matchup,
     Shot::Balance,
-    Shot::Seeds,
+    Shot::Seed,
     Shot::Music,
     Shot::Render,
-    Shot::Library,
+    Shot::Post,
+    Shot::Episodes,
     Shot::Settings,
     Shot::UpdateReady,
     Shot::FailedJob,
@@ -79,12 +88,14 @@ const SHOTS: [Shot; 9] = [
 impl Shot {
     fn file(self) -> &'static str {
         match self {
-            Shot::Matchup => "1-matchup.png",
-            Shot::Balance => "2-balance.png",
-            Shot::Seeds => "3-seeds.png",
-            Shot::Music => "4-music.png",
-            Shot::Render => "5-render.png",
-            Shot::Library => "library.png",
+            Shot::Request => "1-request.png",
+            Shot::Matchup => "2-matchup.png",
+            Shot::Balance => "3-balance.png",
+            Shot::Seed => "4-seed.png",
+            Shot::Music => "5-music.png",
+            Shot::Render => "6-render.png",
+            Shot::Post => "7-post.png",
+            Shot::Episodes => "episodes.png",
             Shot::Settings => "settings.png",
             Shot::UpdateReady => "update-ready.png",
             Shot::FailedJob => "failed-job.png",
@@ -94,9 +105,11 @@ impl Shot {
     /// How long its state may take to come.
     fn limit(self) -> Duration {
         Duration::from_secs(match self {
+            Shot::Request => 60,
+            // The fight cards come once the balance and the search have found fights.
             Shot::Matchup => 60,
             Shot::Balance => 900,
-            Shot::Seeds => 300,
+            Shot::Seed => 300,
             Shot::Music => 900,
             Shot::Render => 300,
             _ => 30,
@@ -177,9 +190,13 @@ impl Pictures {
     /// The first actions of `shot`.
     fn begin(&mut self, shot: Shot) {
         match shot {
-            Shot::Matchup => {}
-            Shot::Balance => self.act(Action::Go(View::Step(Step::Balance))),
-            Shot::Seeds => self.act(Action::Go(View::Step(Step::Seeds))),
+            Shot::Request => self.act(Action::OpenDrawer(Drawer::Requests)),
+            Shot::Matchup => {
+                self.act(Action::CloseDrawer);
+                self.act(Action::OpenRow(Some(RecipeRow::Fighters)));
+            }
+            Shot::Balance => self.act(Action::OpenRow(Some(RecipeRow::Balance))),
+            Shot::Seed => self.act(Action::OpenRow(None)),
             Shot::Music => {
                 if self.app.state.vm.transport.playing {
                     self.act(Action::Transport(TransportAction::PlayPause));
@@ -187,13 +204,19 @@ impl Pictures {
                 self.act(Action::UseSeed);
             }
             Shot::Render => {
-                self.act(Action::Go(View::Step(Step::Render)));
+                self.act(Action::OpenRow(Some(RecipeRow::Caption)));
+                self.act(Action::OpenDrawer(Drawer::Queue));
             }
-            Shot::Library => {
+            Shot::Post => {
                 if let Some(id) = self.app.state.vm.queue.rendering() {
                     self.act(Action::Queue(QueueAction::Cancel(id)));
                 }
-                self.app.state = AppState::showing(fixtures::library::vm());
+                self.app.state = AppState::showing(fixtures::drawers::to_post().0);
+            }
+            Shot::Episodes => {
+                let mut vm = fixtures::drawers::episodes().0;
+                vm.view = View::Episodes;
+                self.app.state = AppState::showing(vm);
             }
             Shot::Settings => {
                 self.app.state = AppState::showing(fixtures::settings::with_update(UpdateState::UpToDate));
@@ -203,7 +226,11 @@ impl Pictures {
                     version: "0.2.0".to_string(),
                 }));
             }
-            Shot::FailedJob => self.app.state = AppState::showing(fixtures::render::vm()),
+            Shot::FailedJob => {
+                let mut vm = fixtures::render::vm();
+                vm.desk.drawer = Some(Drawer::Queue);
+                self.app.state = AppState::showing(vm);
+            }
         }
     }
 
@@ -211,10 +238,20 @@ impl Pictures {
     fn ready(&mut self, shot: Shot) -> bool {
         let vm = &self.app.state.vm;
         match shot {
-            Shot::Matchup => {
+            Shot::Request => {
                 if vm.roster.is_none() {
                     return false;
                 }
+                if vm.requests.selected.is_some() {
+                    return true;
+                }
+                // The first request the drawer lists (the most asked that can be made).
+                if let Some(&first) = vm.requests.listed(&vm.history).first() {
+                    self.act(Action::SelectRequest(first));
+                }
+                false
+            }
+            Shot::Matchup => {
                 let wanted = [LEFT.to_string(), RIGHT.to_string()];
                 if vm.draft.fighters != wanted {
                     let picks: Vec<usize> = (0..2).filter(|&s| vm.draft.fighters[s] != wanted[s]).collect();
@@ -242,7 +279,7 @@ impl Pictures {
                     None => false,
                 }
             }
-            Shot::Seeds => {
+            Shot::Seed => {
                 let Some(seed) = self.row_seed(0) else {
                     return false;
                 };
@@ -261,15 +298,16 @@ impl Pictures {
                 vm.transport.frame > 120
             }
             Shot::Music => {
+                let music_open = vm.desk.open == Some(RecipeRow::Music);
                 // The guide shows Composed, the arrangement new match-ups start on.
-                if vm.view == View::Step(Step::Music) && vm.draft.arrangement.as_deref() != Some(COMPOSED) {
+                if music_open && vm.draft.arrangement.as_deref() != Some(COMPOSED) {
                     self.act(Action::SetArrangement(COMPOSED.to_string()));
                     return false;
                 }
                 let Some(music) = &vm.take.music else {
                     return false;
                 };
-                if vm.take.loading || music.checks.is_empty() || vm.view != View::Step(Step::Music) {
+                if vm.take.loading || music.checks.is_empty() || !music_open {
                     return false;
                 }
                 if music.checks.iter().all(|c| c.pass) {
@@ -287,8 +325,8 @@ impl Pictures {
                 false
             }
             Shot::Render if vm.queue.jobs.is_empty() => {
-                // Added once the screen's checks (the folder, ffmpeg) have answered. The data folder's `Videos` is
-                // made as the owner would: "Create folder".
+                // Added once the checks (the folder, ffmpeg) have answered. The data folder's `Videos` is made as the
+                // owner would: "Create folder".
                 if vm.folder == crate::model::library::FolderState::Missing && !self.asked_folder {
                     self.asked_folder = true;
                     self.act(Action::CreateFolder);
@@ -301,7 +339,7 @@ impl Pictures {
                 JobState::Rendering { done, .. } => done > 60,
                 _ => false,
             }),
-            Shot::Library | Shot::Settings | Shot::UpdateReady | Shot::FailedJob => true,
+            Shot::Post | Shot::Episodes | Shot::Settings | Shot::UpdateReady | Shot::FailedJob => true,
         }
     }
 

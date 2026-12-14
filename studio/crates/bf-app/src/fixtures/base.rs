@@ -3,14 +3,14 @@
 
 use std::path::PathBuf;
 
+use crate::model::Settings;
 use crate::model::queue::Queue;
 use crate::model::take::{SoundState, TransportView};
-use crate::model::{Settings, Step, View};
 use crate::seam::Event;
 use crate::seam::sample;
 use crate::state::{AppState, TakeView, ViewModel};
 
-/// The sample roster, FLUTE vs TROMBONE, big_top, 34 bars, handicap `[1.0, 1.0]`, no seed, on Match-up, with the
+/// The sample roster, FLUTE vs TROMBONE, big_top, 34 bars, handicap `[1.0, 1.0]`, no seed, on the desk, with the
 /// drafted sample captions; output folder `Videos\BALLFIGHT`, 7 workers on 8 cores, an empty queue.
 pub fn vm() -> ViewModel {
     let settings = Settings {
@@ -41,17 +41,19 @@ pub fn vm() -> ViewModel {
         problem: None,
         music: Some(sample::pair_music(&state.vm.draft)),
     });
-    state.vm
+    // The description starts the balance at once (US3); the screens are drawn at the moment before it does.
+    state.vm.balance = Default::default();
+    let mut vm = state.vm;
+    vm.status = AppState::showing(vm.clone()).status();
+    vm
 }
 
-/// The base with a take: on Seeds, handicap `[2.0, 0.4]`, the first sample story chosen (seed 18433, won by
+/// The base with a take: on the desk with no row open (the fight cards), handicap `[2.0, 0.4]`, the first sample story chosen (seed 18433, won by
 /// Trombone at 49.1 s) with its music; the transport enabled and paused at frame 942 (0:31.40), loop on, safe zone
 /// off, the sound ready. The status line is the state's own for it.
 pub fn with_take() -> ViewModel {
     let mut vm = vm();
     let story = sample::stories().swap_remove(0);
-    vm.view = View::Step(Step::Seeds);
-    vm.step = Step::Seeds;
     vm.draft.handicap = [2.0, 0.4];
     vm.draft.seed = Some(story.seed);
     vm.take = TakeView {
@@ -67,6 +69,8 @@ pub fn with_take() -> ViewModel {
         looping: true,
         safe_zone: false,
         sound: SoundState::Ready,
+        highlights: false,
+        solo: None,
     };
     vm.status = AppState::showing(vm.clone()).status();
     vm
@@ -75,11 +79,13 @@ pub fn with_take() -> ViewModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::View;
 
     #[test]
     fn the_base_is_the_starting_pair() {
         let vm = vm();
-        assert_eq!(vm.view, View::Step(Step::Matchup));
+        assert_eq!(vm.view, View::Desk);
+        assert_eq!(vm.desk, Default::default(), "nothing open");
         assert_eq!(vm.draft.fighters, ["FLUTE".to_string(), "TROMBONE".to_string()]);
         assert_eq!(vm.draft.theme, "big_top");
         assert_eq!(vm.draft.bars, 34);
@@ -93,7 +99,8 @@ mod tests {
     #[test]
     fn the_take_base_is_seed_18433_at_frame_942() {
         let vm = with_take();
-        assert_eq!(vm.view, View::Step(Step::Seeds));
+        assert_eq!(vm.view, View::Desk);
+        assert_eq!(vm.desk.open, None, "the fight cards");
         assert_eq!(vm.draft.handicap, [2.0, 0.4]);
         assert_eq!(vm.draft.seed, Some(18433));
         let story = vm.take.story.as_ref().expect("a story");

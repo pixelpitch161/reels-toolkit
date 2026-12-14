@@ -106,7 +106,16 @@ pub trait Source: Send {
     fn newest(&self, current: &Version) -> Result<Option<Release>, String>;
     /// Makes the new exe for `r`. `progress` gets a plain sentence for each stage; `cancel` stops it.
     fn build(&self, r: &Release, progress: &dyn Fn(String), cancel: &AtomicBool) -> Result<Built, String>;
+    /// The fight request list's JSON from the request branch (UF1), or why not in a whole sentence; `cancel` stops
+    /// it. A source that has no request list says so.
+    fn fetch_requests(&self, cancel: &AtomicBool) -> Result<String, String> {
+        let _ = cancel;
+        Err(NO_REQUESTS.to_string())
+    }
 }
+
+/// What a source with no request list says.
+pub const NO_REQUESTS: &str = "This copy cannot fetch the request list.";
 
 /// Where the update stands, as Settings and the toolbar show it.
 #[derive(Clone, Debug, PartialEq)]

@@ -2,21 +2,23 @@
 //! no vague button.
 
 use bf_app::app::BfApp;
-use bf_app::fixtures::{balance, base, library, matchup, music, render, seeds, settings};
+use bf_app::fixtures::{balance, base, desk, drawers, library, matchup, music, recipe, render, seeds, settings};
+use bf_app::model::View;
+use bf_app::model::desk::{Drawer, RecipeRow, RightPanel};
 use bf_app::model::shortlist::SearchState;
 use bf_app::state::ViewModel;
 use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
-use crate::common::{REF, app_harness, gpu};
+use crate::common::{REF, app_harness, gpu, wgpu_setup};
 
 /// Words that keep their capital letter anywhere in a line: first three that the interface reference and the plan
 /// use and the brief's list left out (named in the task report), then the brief's list. "LU" (loudness units, "0.4 LU under
 /// the fight"), "HUD" ("Captions and HUD clear of the apps' buttons"), the toolbar button "Update" and the seed
 /// search's button "Stop" ("runs until you press Stop"). Then the programs and places the update and removal texts
 /// name (plan M6, Task 13): "Git" and "Rust" ("because Git (or Rust) is not installed") and the Start menu ("its Start menu and desktop shortcuts").
-const NAMES: [&str; 31] = [
+const NAMES: [&str; 38] = [
     "LU",
     "HUD",
     "Update",
@@ -48,6 +50,16 @@ const NAMES: [&str; 31] = [
     "WHO",
     "WINS?",
     "VS",
+    // The desk's places (Task 16), the platforms' short names in "@handle (YT): words", the YouTube platform's own
+    // name, and "French", the first word of French Horn, which is drawn alone as "French horn" for a fighter the
+    // sample roster lacks.
+    "Episodes",
+    "Requests",
+    "YT",
+    "IG",
+    "TT",
+    "YouTube",
+    "French",
 ];
 
 /// The arenas' names as the Match-up's "Arena" dropdown shows them (2026-12-09): names, like the fighters' and
@@ -71,6 +83,9 @@ const ARENAS: [&str; 13] = [
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
+
+/// The days as the Requests drawer dates a request ("last Tue 8 Dec").
+const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /// Every fixture view model of the screens (Tasks 17 to 24, and Settings' update and removal states of milestone 6
 /// Task 13), with a name for the failure message.
@@ -102,7 +117,34 @@ fn screens() -> Vec<(&'static str, ViewModel)> {
         ("library empty", library::empty()),
         ("library missing", library::missing()),
         ("settings", settings::vm()),
+        ("desk", desk::vm()),
+        ("desk with a take", desk::with_take()),
+        ("requests", drawers::requests()),
+        ("requests open", drawers::requests_open("Flute vs Tuba")),
+        ("to post", drawers::to_post().0),
+        ("queue", with_drawer(recipe::queue(), Drawer::Queue)),
+        ("episodes", in_view(drawers::episodes().0, View::Episodes)),
+        ("balance more", with_more(balance::vm(), RecipeRow::Balance)),
+        ("fighters more", with_more(matchup::vm(), RecipeRow::Fighters)),
+        ("music more", with_more(music::vm(), RecipeRow::Music)),
     ]
+}
+
+fn with_drawer(mut vm: ViewModel, drawer: Drawer) -> ViewModel {
+    vm.desk.drawer = Some(drawer);
+    vm
+}
+
+fn in_view(mut vm: ViewModel, view: View) -> ViewModel {
+    vm.view = view;
+    vm
+}
+
+/// The desk with `row`'s More panel open.
+fn with_more(mut vm: ViewModel, row: RecipeRow) -> ViewModel {
+    vm.desk.open = Some(row);
+    vm.desk.right = RightPanel::More(row);
+    vm
 }
 
 /// The shell showing `vm` as it is, settled.
@@ -112,13 +154,49 @@ pub(crate) fn showing<'a>(vm: ViewModel) -> Harness<'a, BfApp> {
     harness
 }
 
+/// A screen drawn the way the desk frame calls its slots.
+pub(crate) type Slot = fn(&mut egui::Ui, &ViewModel, &mut Vec<bf_app::state::Action>);
+
+/// `slot` showing `vm` as it is in a region of `size`, settled; what it pushes is dropped.
+pub(crate) fn slot_showing<'a>(size: (f32, f32), vm: ViewModel, slot: Slot) -> Harness<'a, ViewModel> {
+    let mut harness = Harness::builder()
+        .with_size(egui::Vec2::new(size.0, size.1))
+        .with_pixels_per_point(1.0)
+        .with_render_cursor(false)
+        .wgpu_setup(wgpu_setup())
+        .with_context_setup(bf_app::theme::install)
+        .build_ui_state(
+            move |ui, vm: &mut ViewModel| {
+                let ctx = ui.ctx().clone();
+                let mut root = egui::Ui::new(
+                    ctx.clone(),
+                    egui::Id::unique("slot root"),
+                    egui::UiBuilder::new().max_rect(ctx.content_rect()),
+                );
+                slot(&mut root, vm, &mut Vec::new());
+            },
+            vm,
+        );
+    harness.run();
+    harness
+}
+
+/// The whole desk (toolbar, recipe, stage, right panel, timeline, status bar and any drawer) showing `vm` at the
+/// reference window, settled.
+pub(crate) fn desk_showing<'a>(vm: ViewModel) -> Harness<'a, ViewModel> {
+    slot_showing(REF, vm, |ui, vm, out| {
+        bf_app::screens::desk::show(ui, vm, None, None, out);
+    })
+}
+
 /// Whether a node is the caption text box, or a line of text inside it: what is typed there is the series' own.
 fn is_caption_box(node: &egui_kittest::Node<'_>) -> bool {
     let mut at = Some(*node);
     while let Some(n) = at {
         let a = n.accesskit_node();
         if matches!(a.role(), Role::MultilineTextInput | Role::TextInput)
-            && a.label().is_some_and(|l| l.starts_with("Text and tags for "))
+            && a.label()
+                .is_some_and(|l| l.starts_with("Text and tags for ") || l.starts_with("Caption for "))
         {
             return true;
         }
@@ -129,7 +207,7 @@ fn is_caption_box(node: &egui_kittest::Node<'_>) -> bool {
 
 /// Every accessible name and every text on screen (a label keeps its text in its value), except what is typed in
 /// the caption box.
-pub(crate) fn texts(harness: &Harness<'_, BfApp>) -> Vec<String> {
+pub(crate) fn texts<S>(harness: &Harness<'_, S>) -> Vec<String> {
     harness
         .query_all_by(|_| true)
         .flat_map(|n| {
@@ -154,6 +232,9 @@ pub(crate) fn name_words(vm: &ViewModel) -> Vec<String> {
         .map(|f| f.display.as_str())
         .chain(roster.themes.iter().map(|t| t.display.as_str()))
         .chain(ARENAS)
+        .chain(bf_app::model::draft::MOOD_NAMES)
+        // A request's fight is named as the request list names it ("Bari Sax vs Trumpet").
+        .chain(vm.requests.rows.iter().map(|r| r.fight.as_str()))
         .flat_map(str::split_whitespace)
         .map(str::to_string)
         .collect()
@@ -178,8 +259,9 @@ fn is_note(word: &str) -> bool {
 }
 
 /// The capitalised words of `text` that break the sentence-case rule. After its first word, a word may start with
-/// a capital only if it follows ". " or ": ", holds a digit, a backslash or an underscore, is a note or chord name,
-/// one of `NAMES`, a three-letter month, or a word of `names` (the fighters' and themes' names as shown).
+/// a capital only if it follows ". ", ": " or the desk's " · ", holds a digit, a backslash or an underscore, is a
+/// note or chord name, one of `NAMES`, a three-letter month or day, or a word of `names` (the fighters', themes',
+/// arenas', moods' and requested fights' names as shown).
 pub(crate) fn breaks(text: &str, names: &[String]) -> Vec<String> {
     let words: Vec<&str> = text.split_whitespace().collect();
     let mut bad = Vec::new();
@@ -190,17 +272,24 @@ pub(crate) fn breaks(text: &str, names: &[String]) -> Vec<String> {
         if !core.chars().next().is_some_and(char::is_uppercase) {
             continue;
         }
-        if before.ends_with('.') || before.ends_with(':') {
+        // A sentence, a label's value, or a part after the desk's " · " starts afresh.
+        if before.ends_with('.') || before.ends_with(':') || before == "\u{b7}" {
             continue;
         }
-        if core.chars().any(|c| c.is_ascii_digit() || c == '\\' || c == '_') {
+        // a number, a path (either separator) or a file stem
+        if core
+            .chars()
+            .any(|c| c.is_ascii_digit() || c == '\\' || c == '/' || c == '_')
+        {
             continue;
         }
         let bare = core.trim_end_matches([
             ',', '.', ':', ';', ')', ']', '"', '\'', '?', '!', '\u{201d}', '\u{2019}',
         ]);
         let bare = bare.strip_suffix("'s").unwrap_or(bare);
-        let allowed = |w: &str| is_note(w) || NAMES.contains(&w) || MONTHS.contains(&w) || names.iter().any(|n| n == w);
+        let allowed = |w: &str| {
+            is_note(w) || NAMES.contains(&w) || MONTHS.contains(&w) || DAYS.contains(&w) || names.iter().any(|n| n == w)
+        };
         // "K.O." keeps its points; "Flute," and "Flute's" are the name.
         if allowed(core) || allowed(bare) || allowed(core.trim_end_matches([',', ';', ')'])) {
             continue;
@@ -381,4 +470,130 @@ fn removal_refused() -> String {
     let layout = bf_pack::install::Layout::under(std::path::Path::new(r"C:\Users\owner\AppData\Local\Not here"));
     let refused = bf_pack::remove::removal_plan(&layout).expect_err("nothing is there");
     bf_app::seam::upkeep::without_os_errors(&refused.to_string())
+}
+
+/// The guide's page.
+fn guide_page() -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/guide/index.html");
+    std::fs::read_to_string(path).expect("the guide's page")
+}
+
+/// Words that say a check stops a video, or that a check keeps it from being saved: on screen, in the guide and in
+/// the app's own comments. The checks fix what they find and let every video through
+/// (`bf_export::checks::never_stop`), so none of these can be true.
+const CHECK_STOPS: [&str; 6] = [
+    "stops that video",
+    "would stop there",
+    "would stop at",
+    "nothing would be saved",
+    "only saved when every check passes",
+    "a check stops",
+];
+
+/// The forbidden words `text` holds, and "stopped at the ... check" (a job's headline naming a check that stopped
+/// it).
+fn says_a_check_stops(text: &str) -> Vec<String> {
+    let text = text.to_lowercase();
+    let mut said: Vec<String> = CHECK_STOPS
+        .iter()
+        .filter(|w| text.contains(*w))
+        .map(|w| w.to_string())
+        .collect();
+    for (at, _) in text.match_indices("stopped at the ") {
+        let rest = &text[at..];
+        let clause = &rest[..rest.find(['.', ',', '<', '"']).unwrap_or(rest.len())];
+        if clause.contains("check") {
+            said.push(clause.to_string());
+        }
+    }
+    said
+}
+
+/// US1: the checks fix what they find and say so; nothing on screen, in the guide or in the app's comments says a
+/// failed check stops a video or that nothing would be saved because of one. The Queue drawer's checks header says
+/// the new words.
+#[test]
+fn no_words_say_a_check_stops_a_video() {
+    let _gpu = gpu();
+    let mut queue = bf_app::fixtures::recipe::queue();
+    queue.desk.drawer = Some(bf_app::model::desk::Drawer::Queue);
+    let shown = texts(&desk_showing(queue));
+    assert!(
+        shown
+            .iter()
+            .any(|t| t == "The checks fix what they find and say so here."),
+        "the Queue drawer's checks header"
+    );
+    assert_eq!(
+        bf_app::screens::render::CHECKS_NOTE,
+        "The checks fix what they find and say so here."
+    );
+    let mut all = shown;
+    for (_, vm) in fixtures() {
+        all.extend(texts(&showing(vm)));
+    }
+    // a take whose soundtrack fails a check (the sample engine's can): its words on the desk and as the reason
+    // "Add to queue" waits
+    let mut failing = bf_app::fixtures::base::with_take();
+    let music = failing.take.music.as_mut().expect("the take has its music");
+    music.checks[0].pass = false;
+    let words = failing.failed_take_words().expect("the take fails a check");
+    all.push(words);
+    all.extend(bf_app::state::queue_run::why_not_add(&failing));
+    all.extend(texts(&desk_showing(failing)));
+    let said: Vec<(&String, Vec<String>)> = all
+        .iter()
+        .map(|t| (t, says_a_check_stops(t)))
+        .filter(|(_, s)| !s.is_empty())
+        .collect();
+    assert!(said.is_empty(), "on screen: {said:?}");
+    let page = says_a_check_stops(&guide_page());
+    assert!(page.is_empty(), "the guide says: {page:?}");
+    // the app's own comments, which the next change is made from
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut in_code = Vec::new();
+    let mut dirs = vec![src];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).expect("the source folder").flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let text = std::fs::read_to_string(&path).expect("a source file");
+                // a comment's line break must not hide the words: lines are joined, the comment marks dropped
+                let joined = text
+                    .lines()
+                    .map(|l| {
+                        l.trim()
+                            .trim_start_matches("//!")
+                            .trim_start_matches("///")
+                            .trim_start_matches("//")
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let joined = joined.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+                for w in CHECK_STOPS {
+                    if joined.contains(w) {
+                        in_code.push(format!("{}: {w}", path.display()));
+                    }
+                }
+            }
+        }
+    }
+    assert!(in_code.is_empty(), "the app's code says: {in_code:?}");
+    // the rule bites
+    assert!(!says_a_check_stops("Stopped at the loudness check").is_empty());
+    assert!(says_a_check_stops("The output folder cannot be used").is_empty());
+}
+
+/// Matchups became Episodes: no words on screen send the owner to a screen that is gone.
+#[test]
+fn no_words_name_a_gone_screen() {
+    let _gpu = gpu();
+    let note = bf_app::screens::settings::REMATCH_NOTE;
+    assert!(!note.contains("Matchups") && note.contains("Episodes"), "{note}");
+    assert!(!note.contains("either sides"), "{note}");
+    let shown = texts(&showing(settings::vm()));
+    let gone: Vec<&String> = shown.iter().filter(|t| t.contains("Matchups")).collect();
+    assert!(gone.is_empty(), "Settings says: {gone:?}");
 }

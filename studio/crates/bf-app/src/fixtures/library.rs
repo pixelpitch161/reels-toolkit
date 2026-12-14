@@ -51,7 +51,7 @@ pub fn missing() -> ViewModel {
 /// The base with the Library showing `library`.
 fn on_library(library: LibraryView) -> ViewModel {
     let mut vm = base::vm();
-    vm.view = View::Library;
+    vm.view = View::Episodes;
     vm.library = library;
     vm.status = AppState::showing(vm.clone()).status();
     vm
@@ -64,7 +64,7 @@ mod tests {
     #[test]
     fn the_library_fixture_is_the_sample() {
         let vm = vm();
-        assert_eq!(vm.view, View::Library);
+        assert_eq!(vm.view, View::Episodes);
         let lib = &vm.library;
         assert_eq!(lib.entries.len(), 6);
         assert_eq!(lib.covers.len(), 6);
@@ -84,7 +84,7 @@ mod tests {
     #[test]
     fn the_empty_and_missing_fixtures_have_no_videos() {
         let vm = empty();
-        assert_eq!(vm.view, View::Library);
+        assert_eq!(vm.view, View::Episodes);
         assert!(vm.library.entries.is_empty() && vm.library.problem.is_none());
         assert_eq!(AppState::showing(vm.clone()).vm, vm);
         let vm = missing();

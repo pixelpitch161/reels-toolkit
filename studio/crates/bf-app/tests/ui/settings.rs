@@ -101,6 +101,8 @@ fn rendering(mut vm: ViewModel) -> ViewModel {
         seed: 9120,
         fight_toml: String::new(),
         out_root: PathBuf::from("Videos"),
+        facts: None,
+        show: None,
     });
     vm.queue.start(id);
     vm

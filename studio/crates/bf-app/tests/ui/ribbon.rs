@@ -5,7 +5,7 @@ use std::cell::Cell;
 
 use bf_app::model::story::{AbilityMark, StoryView};
 use bf_app::theme::{FAINT, LINE, PANEL, RAISED, TEXT_STRONG};
-use bf_app::widgets::ribbon;
+use bf_app::widgets::ribbon::{self, RibbonScale};
 use egui::{Rect, Sense, Ui, pos2, vec2};
 use egui_kittest::Harness;
 
@@ -25,7 +25,8 @@ fn on_panel(ui: &mut Ui) {
     ui.painter().rect_filled(ui.ctx().content_rect(), 0.0, PANEL);
 }
 
-/// The brief's story: FIGHT! at 3.6 s, Flute 21 HP ahead at 10 s, Trombone 21 ahead at 20 s, K.O. at 51 s.
+/// The brief's story: FIGHT! at 3.6 s, Flute 10.5 HP ahead at 10 s, Trombone 10.5 ahead at 20 s, K.O. at 51 s. A
+/// quarter of 42 HP reaches half a side on the default square-root scale, as 21 HP did on the old straight one.
 fn story() -> StoryView {
     StoryView {
         seed: 18433,
@@ -37,12 +38,14 @@ fn story() -> StoryView {
         fits: true,
         misses: Vec::new(),
         t_fight: 3.6,
-        lead: vec![(10.0, 21.0), (20.0, -21.0)],
+        lead: vec![(10.0, 10.5), (20.0, -10.5)],
         firsts: vec![AbilityMark {
             t: 12.0,
             who: 0,
             name: "Flutter tongue".to_string(),
         }],
+        hp_x: 1.0,
+        lc_t: vec![15.0],
     }
 }
 
@@ -61,7 +64,7 @@ fn small_harness<'a>(width: f32, disabled: bool, rect: &'a Cell<Rect>, input: &'
         if disabled {
             ui.disable();
         }
-        let response = ribbon::small(ui, &story(), COLORS, width);
+        let response = ribbon::small(ui, &story(), COLORS, width, RibbonScale::DEFAULT);
         rect.set(response.rect);
         if response.clicked() || response.has_focus() || response.dragged() {
             input.set(true);
@@ -99,7 +102,7 @@ fn the_small_ribbon_is_28_tall() {
         PANEL_RGB,
         "nothing above while Trombone leads"
     );
-    // 21 HP fills half of the 13 a side may fill: nothing reaches 3 px from the top at the peak.
+    // 10.5 HP fills half of the 13 a side may fill: nothing reaches 3 px from the top at the peak.
     assert_eq!(at_time(&mut harness, r, 10.0, 3.0), PANEL_RGB);
     // Before FIGHT! only the 1 px centre line shows.
     assert_eq!(at_time(&mut harness, r, 1.0, 14.0), rgb(LINE), "the centre line");
@@ -140,7 +143,7 @@ fn the_small_ribbon_senses_hover_only() {
     let _gpu = common::gpu();
     let sense = Cell::new(Sense::click_and_drag());
     let mut harness = common::widget_harness((440.0, 60.0), |ui| {
-        sense.set(ribbon::small(ui, &story(), COLORS, 400.0).sense);
+        sense.set(ribbon::small(ui, &story(), COLORS, 400.0, RibbonScale::DEFAULT).sense);
     });
     harness.run();
     drop(harness);
@@ -178,7 +181,7 @@ fn timeline_harness<'a>(story: StoryView, rect: &'a Cell<Rect>) -> Harness<'a> {
     common::widget_harness((1340.0, 60.0), move |ui| {
         on_panel(ui);
         let (r, _) = ui.allocate_exact_size(vec2(1320.0, 41.0), Sense::hover());
-        ribbon::paint(ui.painter(), r, &story, COLORS, true);
+        ribbon::paint(ui.painter(), r, &story, COLORS, true, RibbonScale::DEFAULT);
         rect.set(r);
     })
 }
@@ -207,7 +210,7 @@ fn the_timeline_ribbon_shades_the_ko_window() {
         "the K.O. bar is on top"
     );
     assert_eq!(at_time(&mut harness, r, 51.0, 1.0), rgb(RAISED));
-    // A 42 HP lead would fill a side; 21 HP fills half of the 19.5 points.
+    // A 42 HP lead would fill a side; 10.5 HP fills half of the 19.5 points (the square root of a quarter).
     assert_eq!(at_time(&mut harness, r, 10.0, 12.0), FLUTE);
     assert_eq!(at_time(&mut harness, r, 10.0, 9.0), PANEL_RGB);
 }
@@ -305,7 +308,7 @@ fn a_ribbon_with_no_room_paints_nothing() {
     for bad in rects {
         let mut harness = common::widget_harness((400.0, 80.0), move |ui| {
             on_panel(ui);
-            ribbon::paint(ui.painter(), bad, &wild(), COLORS, true);
+            ribbon::paint(ui.painter(), bad, &wild(), COLORS, true, RibbonScale::DEFAULT);
         });
         harness.run();
         let image = harness.render().expect("the harness renders");
@@ -331,10 +334,10 @@ fn a_small_ribbon_with_no_width_takes_no_room() {
 /// The small ribbon at 400 x 28 above the timeline's at 1320 x 41 with the K.O. window, on `PANEL`.
 fn gallery(ui: &mut Ui) {
     on_panel(ui);
-    ribbon::small(ui, &story(), COLORS, 400.0);
+    ribbon::small(ui, &story(), COLORS, 400.0, RibbonScale::DEFAULT);
     ui.add_space(10.0);
     let (rect, _) = ui.allocate_exact_size(vec2(1320.0, 41.0), Sense::hover());
-    ribbon::paint(ui.painter(), rect, &story(), COLORS, true);
+    ribbon::paint(ui.painter(), rect, &story(), COLORS, true, RibbonScale::DEFAULT);
 }
 
 #[test]
