@@ -178,7 +178,7 @@ US23 UM4 UM5 UM8 UF1 UF24, one Uploaded tick per video): design `docs/studio/202
 gone; older sections that say "the Match-up/Balance/Seeds/Music/Render screen" now mean that row of the recipe and
 its More panel.
 
-- **Layout** (`screens/desk.rs`): the toolbar (Desk, Episodes, Settings; Update when one is ready; the drawer
+- **Layout** (`screens/desk.rs`): the toolbar (Desk, Episodes, Settings; Update, greyed until an update is ready; the drawer
   buttons Requests R, To post P, Queue Q with their counts), the recipe on the left (`screens/recipe.rs`: Request,
   Fighters, Show, Balance, Music, Caption, one row open at a time, "Add to queue" Ctrl+Enter at its foot), the stage
   (`screens/stage.rs`, Theatre on F), the right panel (`screens/cards.rs` fight cards with three frames each, the
