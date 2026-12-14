@@ -5,7 +5,8 @@
 //! the share an uneven pair was made at, and the next pair's state on the right); three tiles side by side, each with
 //! its key, winner and HP left, its video at 9:16, its story tags, lead changes and K.O., its lead curve and "Pick
 //! n"; under them the key strip. The heard tile is marked by a 1.5 px `TEXT` outline, never by a colour; the
-//! pointer over a tile pushes `Listen(i)`.
+//! pointer moving onto a tile pushes `Listen(i)` (only then, so Left and Right move the sound off a pointer that
+//! rests on a tile).
 //!
 //! It draws from `vm.review` and the run's pair (`vm.autopilot.book.run`), with the app's three wall pictures
 //! (`wall`); a tile without one is a raised box. It pushes `Action::Wall(..)`; the keys are the desk frame's.
@@ -33,6 +34,8 @@ use crate::wording;
 pub const NOTHING: &str = "Nothing waits for your pick.";
 /// The key strip's right side.
 pub const SOUND_NOTE: &str = "Sound follows the pointer";
+/// Why Three more is off: every fight that fits the pair is on the wall.
+pub const NO_MORE: &str = "Every fight that fits this pair is already on the wall.";
 
 const PAD_X: f32 = 32.0;
 const PAD_TOP: f32 = 20.0;
@@ -131,11 +134,27 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, wall: [Option<&TextureHandle>; 3], out:
     });
     let stories: Vec<_> = vm.review.slots.iter().filter_map(|s| s.story.clone()).collect();
     let scale = RibbonScale::from_fits(&stories).unwrap_or(vm.ribbon);
-    for (i, slot) in vm.review.slots.iter().take(3).enumerate() {
-        let rect = Rect::from_min_size(
-            pos2(tiles.min.x + i as f32 * (tile_w + TILE_GAP), tiles.min.y),
-            vec2(tile_w, tiles.height() - 12.0),
-        );
+    let rects: Vec<Rect> = (0..vm.review.slots.len().min(3))
+        .map(|i| {
+            Rect::from_min_size(
+                pos2(tiles.min.x + i as f32 * (tile_w + TILE_GAP), tiles.min.y),
+                vec2(tile_w, tiles.height() - 12.0),
+            )
+        })
+        .collect();
+    // The sound moves to a tile when the pointer moves onto it, not every frame it rests there: the wall repaints
+    // all the time, and Left and Right must be able to move the sound away from a resting pointer.
+    let over = rects.iter().position(|r| ui.rect_contains_pointer(*r));
+    let id = egui::Id::unique("bf-app review wall tile under the pointer");
+    let before = ui.data(|d| d.get_temp::<Option<usize>>(id)).flatten();
+    ui.data_mut(|d| d.insert_temp(id, over));
+    if let Some(i) = over
+        && over != before
+        && i != vm.review.heard
+    {
+        push(out, WallAction::Listen(i));
+    }
+    for (i, (slot, rect)) in vm.review.slots.iter().zip(rects).enumerate() {
         tile(ui, vm, pair, &names, colours, scale, i, slot, rect, wall[i], out);
     }
     // the key strip
@@ -157,8 +176,16 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, wall: [Option<&TextureHandle>; 3], out:
     plain(&mut c, RichText::new("move the sound").font(small()).color(MUTED));
     c.add_space(12.0);
     let review = &vm.review;
+    // With three fits or fewer, there is nothing more to show.
+    let more = if pair.order.len() > 3 {
+        super::desk::keyed(&mut c, "Three more", None, Some("M"), false)
+    } else {
+        super::desk::keyed_off(&mut c, "Three more", Some("M"), NO_MORE)
+    };
+    if more.clicked() {
+        push(out, WallAction::More);
+    }
     for (word, key, on, action) in [
-        ("Three more", "M", false, WallAction::More),
         ("Highlights", "H", review.highlights, WallAction::Highlights),
         ("Skip this pair", "X", false, WallAction::Skip),
         ("Pause all", "Space", review.paused, WallAction::PauseAll),
@@ -215,9 +242,6 @@ fn tile(
     let response = ui.interact(rect, ui.scope_id().with(("wall tile", i)), Sense::hover());
     let name = format!("Fight {n}");
     response.widget_info(|| WidgetInfo::selected(Role::Group, true, heard, &name));
-    if ui.rect_contains_pointer(rect) && !heard {
-        push(out, WallAction::Listen(i));
-    }
     let painter = ui.painter();
     painter.rect_filled(rect, RADIUS_ROW, GROUND);
     let ring = if heard {

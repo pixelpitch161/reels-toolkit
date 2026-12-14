@@ -2,20 +2,23 @@
 //! is heard, and its keys.
 //!
 //! Review shows the first pair of the run waiting on the wall (OnWall, in run order), else the first Skipped one.
-//! Its three slots are the pair's fits `order[shown..shown + 3]`. Showing a pair (or M) asks the engine for the
-//! takes of its three and of the next pair's first three (`Command::WallTakes`), so the next pair is ready when
-//! this one is picked. Take ids come from the desk's own counter (`AppState::last_take`), so the wall's and the
-//! desk's never meet; `wall_owns` says which are the wall's and `wall_event` keeps their answers.
+//! Its three slots are the pair's fits `order[shown..shown + 3]`. The engine is asked for the takes of those three
+//! and of the next pair's first three (`Command::WallTakes`): when a pair is shown or M is pressed, and from
+//! `wall_tick` whenever the next pair changes, so the next pair is ready when this one is picked. During a run this
+//! goes on with Review closed (the design: the run makes each pair ready to watch); then nothing goes to the
+//! players, and Review loads what came when it opens. A new run forgets the takes of the one before. Take ids come
+//! from the desk's own counter (`AppState::last_take`), so the wall's and the desk's never meet; `wall_owns` says
+//! which are the wall's and `wall_event` keeps their answers.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use super::{AppState, Effect};
-use crate::model::TakeId;
 use crate::model::autopilot::{RunPair, Stage};
 use crate::model::draft::ShowChoices;
 use crate::model::story::{self, StoryView};
 use crate::model::take::{AudioTake, FrameSource, PlayerCmd, TransportAction};
+use crate::model::{TakeId, View};
 use crate::seam::{Command, Event, WallTake};
 
 /// What the Review view draws from.
@@ -27,6 +30,9 @@ pub struct ReviewView {
     pub slots: Vec<WallSlot>,
     /// The slot whose sound is heard.
     pub heard: usize,
+    /// For each pair of the run whose takes are asked, by its place in the run: how many are asked and how many
+    /// have come (a picture, or a failure in words). The running page's "Ready to watch".
+    pub takes: BTreeMap<usize, PairTakes>,
     /// The players loop the highlights only (as the wall starts: the design's "loops its highlights"); H shows
     /// the whole fights.
     pub highlights: bool,
@@ -42,11 +48,19 @@ impl Default for ReviewView {
             pair: None,
             slots: Vec::new(),
             heard: 0,
+            takes: BTreeMap::new(),
             highlights: true,
             paused: false,
             stills: false,
         }
     }
+}
+
+/// How far a pair's wall takes are: how many are asked, how many have come.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PairTakes {
+    pub asked: usize,
+    pub come: usize,
 }
 
 /// One of the wall's three fights.
@@ -157,6 +171,10 @@ pub(crate) struct Wall {
     ids: BTreeSet<TakeId>,
     /// The takes of the newest `WallTakes`, with what has come of each.
     asked: Vec<Asked>,
+    /// The run these takes are of (`Run::id`).
+    run: Option<u64>,
+    /// Something reached the wall while Review was closed: the players get it all when Review opens.
+    behind: bool,
 }
 
 /// One take the wall asked for, and its answers as they come.
@@ -206,10 +224,14 @@ impl AppState {
                 let Some(p) = self.run_pair_mut(pair) else {
                     return;
                 };
-                if p.shown + SLOTS >= p.order.len() {
+                if p.order.len() <= SLOTS {
                     return;
                 }
-                p.shown += SLOTS;
+                p.shown = if p.shown + SLOTS >= p.order.len() {
+                    0
+                } else {
+                    p.shown + SLOTS
+                };
                 self.vm.review.stills = false;
                 self.fill_slots(fx);
                 self.save_book(fx);
@@ -263,21 +285,30 @@ impl AppState {
         // A take the newest set no longer holds is late: its answer is dropped.
         let asked = self.wall.asked.iter_mut().find(|a| a.take == take)?;
         let slot = self.vm.review.slots.iter().position(|w| w.take == take);
+        // With Review closed nothing goes to the players: they get it when it opens.
+        let open = self.vm.view == View::Review;
+        if slot.is_some() && !open && matches!(event, Event::TakePicture { .. } | Event::TakeSound { .. }) {
+            self.wall.behind = true;
+        }
         match event {
             Event::TakePicture { story, frames, .. } => {
                 asked.story = Some(story.clone());
                 asked.frames = Some(frames);
                 if let Some(slot) = slot {
                     self.vm.review.slots[slot].story = Some(story);
-                    self.load_slot(slot, fx);
-                    if self.vm.review.stills && slot != self.vm.review.heard {
-                        self.still(slot, fx);
+                    if open {
+                        self.load_slot(slot, fx);
+                        if self.vm.review.stills && slot != self.vm.review.heard {
+                            self.still(slot, fx);
+                        }
                     }
                 }
             }
             Event::TakeSound { audio, .. } => {
                 asked.audio = Some(audio.clone());
-                if let Some(slot) = slot {
+                if let Some(slot) = slot
+                    && open
+                {
                     fx.push(Effect::Wall(WallCmd::Sound { slot, take, audio }));
                 }
             }
@@ -289,6 +320,7 @@ impl AppState {
             }
             _ => {}
         }
+        self.tally();
         None
     }
 
@@ -303,23 +335,72 @@ impl AppState {
         if self.vm.transport.playing {
             fx.push(Effect::Player(PlayerCmd::Transport(TransportAction::PlayPause)));
         }
-        let current = self.vm.review.pair.filter(|&p| self.waits(p));
-        let first = self.next_on_wall(None);
-        let keep = match (current, first) {
-            (Some(c), Some(f)) => c == f || !self.on_wall(f),
-            (Some(_), None) => true,
-            (None, _) => false,
-        };
-        if keep && !self.vm.review.slots.is_empty() {
-            fx.push(Effect::Wall(WallCmd::Listen(Some(self.vm.review.heard))));
-            fx.push(Effect::Wall(WallCmd::Pause(self.vm.review.paused)));
+        self.forget_old_run(fx);
+        let target = self.first_waiting();
+        if target.is_some() && target == self.vm.review.pair && !self.vm.review.slots.is_empty() {
+            if self.wall.behind {
+                // What came while Review was closed goes to the players now.
+                self.load_players(fx);
+            } else {
+                fx.push(Effect::Wall(WallCmd::Listen(Some(self.vm.review.heard))));
+                fx.push(Effect::Wall(WallCmd::Pause(self.vm.review.paused)));
+            }
+            if self.wanted() != self.asked_keys() {
+                self.ask(fx);
+            }
             return;
         }
-        let target = if keep { current } else { first };
         if target.is_none() && self.vm.review.pair.is_none() && self.wall.asked.is_empty() {
             return;
         }
         self.show_pair(target, fx);
+    }
+
+    /// The pair Review shows when it opens: the pair shown before while it still waits, unless a pair newly on the
+    /// wall comes before it; else the first pair waiting.
+    fn first_waiting(&self) -> Option<usize> {
+        let current = self.vm.review.pair.filter(|&p| self.waits(p));
+        let first = self.next_on_wall(None);
+        match (current, first) {
+            (Some(c), Some(f)) if c == f || !self.on_wall(f) => Some(c),
+            (Some(c), None) => Some(c),
+            _ => first,
+        }
+    }
+
+    /// A run other than the wall's (a new one, or none) once the wall has one: its takes, slots and ids are
+    /// forgotten, and the engine stops making them.
+    fn forget_old_run(&mut self, fx: &mut Vec<Effect>) {
+        let run = self.vm.autopilot.book.run.as_ref().map(|r| r.id);
+        if self.wall.run == run {
+            return;
+        }
+        // The first run the wall sees is its own (nothing of an earlier one was asked).
+        let first = self.wall.run.is_none();
+        self.wall.run = run;
+        if first {
+            return;
+        }
+        if !self.wall.asked.is_empty() {
+            fx.push(Effect::Send(Command::WallTakes { takes: Vec::new() }));
+        }
+        let had = self.vm.review.pair.is_some() || !self.vm.review.slots.is_empty();
+        self.wall.asked.clear();
+        self.wall.ids.clear();
+        let review = &mut self.vm.review;
+        review.pair = None;
+        review.slots.clear();
+        review.heard = 0;
+        review.paused = false;
+        review.stills = false;
+        self.tally();
+        if had {
+            if self.vm.view == View::Review {
+                fx.push(Effect::Wall(WallCmd::Clear));
+            } else {
+                self.wall.behind = true;
+            }
+        }
     }
 
     /// The Review view was left for another: the wall pauses and goes silent.
@@ -330,19 +411,25 @@ impl AppState {
         }
     }
 
-    /// While Review is open, a wall whose pair no longer waits (or that has none while one waits) moves to the
-    /// first pair waiting. From the end of `poll_upkeep`, after `autopilot_tick`.
+    /// Keeps the wall's takes up with the run, Review open or not. While Review is open, a wall whose pair no
+    /// longer waits (or that has none while one waits) moves to the first pair waiting; while it is closed, the wall
+    /// holds the pair Review will show when it opens (nothing goes to the players). When the next pair changes (a
+    /// pair reached the wall), its takes are asked, the shown pair's kept. From the end of `poll_upkeep`, after
+    /// `autopilot_tick`.
     pub(crate) fn wall_tick(&mut self, fx: &mut Vec<Effect>) {
-        if self.vm.view != crate::model::View::Review {
-            return;
-        }
+        self.forget_old_run(fx);
         let shown = self.vm.review.pair;
-        if shown.is_some_and(|p| self.waits(p)) {
-            return;
-        }
-        let next = self.next_on_wall(shown);
-        if next != shown {
-            self.show_pair(next, fx);
+        let target = if self.vm.view != View::Review {
+            self.first_waiting()
+        } else if shown.is_some_and(|p| self.waits(p)) {
+            shown
+        } else {
+            self.next_on_wall(shown)
+        };
+        if target != shown {
+            self.show_pair(target, fx);
+        } else if self.wanted() != self.asked_keys() {
+            self.ask(fx);
         }
     }
 
@@ -384,21 +471,43 @@ impl AppState {
         self.fill_slots(fx);
     }
 
-    /// The pair's three slots from its `shown`, their takes asked (with the next pair's first three), and what of
-    /// them has already come loaded into the players.
-    fn fill_slots(&mut self, fx: &mut Vec<Effect>) {
-        let pair = self.vm.review.pair;
-        let three = |p: &RunPair| p.order.iter().skip(p.shown).take(SLOTS).copied().collect::<Vec<_>>();
-        let mine = pair.and_then(|i| self.run_pair(i)).map(three).unwrap_or_default();
-        let next = pair.and_then(|i| self.next_on_wall(Some(i)));
-        let theirs = next.and_then(|i| self.run_pair(i)).map(three).unwrap_or_default();
-        let wanted: Vec<(usize, u64)> = mine
-            .iter()
-            .map(|&seed| (pair.unwrap_or_default(), seed))
-            .chain(theirs.iter().map(|&seed| (next.unwrap_or_default(), seed)))
-            .collect();
-        // A take already asked for the same pair and fight is kept, with what of it came (the next pair's three,
-        // asked while this one showed, are ready when it comes); the rest are new.
+    /// The takes the wall wants, in order: the shown pair's three from its `shown`, then the next pair's first three.
+    fn wanted(&self) -> Vec<(usize, u64)> {
+        let three = |i: usize| -> Vec<(usize, u64)> {
+            self.run_pair(i)
+                .map(|p| {
+                    p.order
+                        .iter()
+                        .skip(p.shown)
+                        .take(SLOTS)
+                        .map(|&seed| (i, seed))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let Some(pair) = self.vm.review.pair else {
+            return Vec::new();
+        };
+        let mut wanted = three(pair);
+        if let Some(next) = self.next_on_wall(Some(pair)) {
+            wanted.extend(three(next));
+        }
+        wanted
+    }
+
+    /// The takes asked, in order.
+    fn asked_keys(&self) -> Vec<(usize, u64)> {
+        self.wall.asked.iter().map(|a| (a.pair, a.seed)).collect()
+    }
+
+    /// Asks the engine for the takes `wanted` says, when they differ from those asked. A take already asked for the
+    /// same pair and fight is kept, with what of it came (the next pair's three, asked while this one showed, are
+    /// ready when it comes); the rest are new. Leaves the slots and the players alone.
+    fn ask(&mut self, fx: &mut Vec<Effect>) {
+        let wanted = self.wanted();
+        if wanted == self.asked_keys() {
+            return;
+        }
         let mut old = std::mem::take(&mut self.wall.asked);
         let mut asked = Vec::with_capacity(wanted.len());
         for &(p, seed) in &wanted {
@@ -424,9 +533,18 @@ impl AppState {
             .iter()
             .filter_map(|a| self.wall_take(self.run_pair(a.pair)?, a.seed, a.take))
             .collect();
-        let had = !old.is_empty() || !self.vm.review.slots.is_empty();
         self.wall.asked = asked;
-        self.vm.review.slots = self.wall.asked[..mine.len()]
+        self.tally();
+        fx.push(Effect::Send(Command::WallTakes { takes }));
+    }
+
+    /// The pair's three slots from its `shown`, their takes asked (with the next pair's first three), and what of
+    /// them has already come loaded into the players.
+    fn fill_slots(&mut self, fx: &mut Vec<Effect>) {
+        self.ask(fx);
+        let pair = self.vm.review.pair;
+        let mine = self.wall.asked.iter().take_while(|a| Some(a.pair) == pair).count();
+        self.vm.review.slots = self.wall.asked[..mine]
             .iter()
             .map(|a| WallSlot {
                 seed: a.seed,
@@ -435,14 +553,22 @@ impl AppState {
                 problem: a.problem.clone(),
             })
             .collect();
-        if !takes.is_empty() || had {
-            fx.push(Effect::Send(Command::WallTakes { takes }));
-        }
-        fx.push(Effect::Wall(WallCmd::Clear));
-        let n = self.vm.review.slots.len();
-        if self.vm.review.heard >= n {
+        if self.vm.review.heard >= mine {
             self.vm.review.heard = 0;
         }
+        self.load_players(fx);
+    }
+
+    /// The players start over with the slots: cleared, then each slot's picture and sound as far as they came, the
+    /// heard one heard, paused or playing as the wall is. With Review closed, nothing: they get it when it opens.
+    fn load_players(&mut self, fx: &mut Vec<Effect>) {
+        if self.vm.view != View::Review {
+            self.wall.behind = true;
+            return;
+        }
+        self.wall.behind = false;
+        fx.push(Effect::Wall(WallCmd::Clear));
+        let n = self.vm.review.slots.len();
         for slot in 0..n {
             self.load_slot(slot, fx);
             let a = &self.wall.asked[slot];
@@ -458,6 +584,19 @@ impl AppState {
             fx.push(Effect::Wall(WallCmd::Listen(Some(self.vm.review.heard))));
             fx.push(Effect::Wall(WallCmd::Pause(self.vm.review.paused)));
         }
+    }
+
+    /// The running page's count of each pair's takes asked and come.
+    fn tally(&mut self) {
+        let mut takes: BTreeMap<usize, PairTakes> = BTreeMap::new();
+        for a in &self.wall.asked {
+            let t = takes.entry(a.pair).or_default();
+            t.asked += 1;
+            if a.story.is_some() || a.problem.is_some() {
+                t.come += 1;
+            }
+        }
+        self.vm.review.takes = takes;
     }
 
     /// A slot's picture into its player, with the highlights when they are on; nothing before it has come.

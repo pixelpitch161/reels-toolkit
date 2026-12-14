@@ -278,13 +278,173 @@ fn more_shows_the_next_three() {
     assert!(s.vm.review.slots.iter().all(|w| !first.contains(&w.take)), "new takes");
     act(&mut s, WallAction::More);
     assert_eq!(slot_seeds(&s), [17]);
-    // None left: nothing happens.
+    // After the last three, back to the first three (their takes made again).
+    let fx = act(&mut s, WallAction::More);
+    assert_eq!(slot_seeds(&s), [11, 12, 13]);
+    assert_eq!(s.vm.autopilot.book.run.as_ref().unwrap().pairs[1].shown, 0);
+    assert_eq!(seeds(&wall_takes(&fx))[..3], [Some(11), Some(12), Some(13)]);
+}
+
+/// W3: M goes round, so a fight liked among the first three comes back; with three fits or fewer it does nothing.
+#[test]
+fn more_goes_back_to_the_first_three() {
+    let mut s = with_run(|s| vec![pair(s, Stage::OnWall, &[11, 12, 13, 14, 15, 16])]);
+    go(&mut s, View::Review);
+    act(&mut s, WallAction::More);
+    assert_eq!(slot_seeds(&s), [14, 15, 16]);
+    act(&mut s, WallAction::More);
+    assert_eq!(slot_seeds(&s), [11, 12, 13], "the first three again");
+    // Three fits: nothing to show more of.
+    let mut s = with_run(|s| vec![pair(s, Stage::OnWall, &[11, 12, 13])]);
+    go(&mut s, View::Review);
     let fx = act(&mut s, WallAction::More);
     assert!(
         fx.iter().all(|e| !matches!(e, Effect::Wall(_) | Effect::Send(_))),
         "{fx:?}"
     );
-    assert_eq!(slot_seeds(&s), [17]);
+    assert_eq!(slot_seeds(&s), [11, 12, 13]);
+}
+
+/// W2: the next pair is made ready while the current one shows: a pair reaching the wall gets its takes asked,
+/// and the shown pair's takes and the players are left as they are.
+#[test]
+fn a_pair_reaching_the_wall_is_made_ready_ahead() {
+    let mut s = with_run(|s| {
+        vec![
+            pair(s, Stage::OnWall, &[11, 12, 13]),
+            pair(s, Stage::Searching { fits: 3, checked: 100 }, &[]),
+        ]
+    });
+    let fx = go(&mut s, View::Review);
+    assert_eq!(seeds(&wall_takes(&fx)), [Some(11), Some(12), Some(13)]);
+    let mine: Vec<_> = s.vm.review.slots.iter().map(|w| w.take).collect();
+    let run = s.vm.autopilot.book.run.as_mut().unwrap();
+    run.pairs[1].stage = Stage::OnWall;
+    run.pairs[1].order = vec![21, 22, 23];
+    let mut fx = Vec::new();
+    s.wall_tick(&mut fx);
+    let takes = wall_takes(&fx);
+    assert_eq!(
+        seeds(&takes),
+        [Some(11), Some(12), Some(13), Some(21), Some(22), Some(23)]
+    );
+    assert_eq!(
+        takes[..3].iter().map(|t| t.take).collect::<Vec<_>>(),
+        mine,
+        "pair 0's takes kept"
+    );
+    assert!(wall(&fx).is_empty(), "the players are left alone: {fx:?}");
+    assert_eq!(s.vm.review.slots.iter().map(|w| w.take).collect::<Vec<_>>(), mine);
+    // Nothing changed: nothing asked again.
+    let mut fx = Vec::new();
+    s.wall_tick(&mut fx);
+    assert!(sent(&fx).is_empty(), "{fx:?}");
+}
+
+/// W2: a run makes its pairs ready to watch with Review closed; nothing plays until Review opens, and then what
+/// came shows at once.
+#[test]
+fn a_run_makes_its_pairs_ready_with_review_closed() {
+    let searching = Stage::Searching { fits: 3, checked: 100 };
+    let mut s = with_run(|s| {
+        vec![
+            pair(s, searching.clone(), &[]),
+            pair(s, searching.clone(), &[]),
+            pair(s, searching.clone(), &[]),
+        ]
+    });
+    go(&mut s, View::Autopilot);
+    let found = |s: &mut AppState, i: usize, order: &[u64]| {
+        let p = &mut s.vm.autopilot.book.run.as_mut().unwrap().pairs[i];
+        p.stage = Stage::OnWall;
+        p.order = order.to_vec();
+    };
+    found(&mut s, 0, &[11, 12, 13]);
+    let mut fx = Vec::new();
+    s.wall_tick(&mut fx);
+    let first = wall_takes(&fx);
+    assert_eq!(seeds(&first), [Some(11), Some(12), Some(13)]);
+    assert!(wall(&fx).is_empty(), "nothing into the players: {fx:?}");
+    found(&mut s, 1, &[21, 22, 23]);
+    let mut fx = Vec::new();
+    s.wall_tick(&mut fx);
+    let takes = wall_takes(&fx);
+    assert_eq!(
+        seeds(&takes),
+        [Some(11), Some(12), Some(13), Some(21), Some(22), Some(23)]
+    );
+    assert_eq!(takes[0].take, first[0].take, "kept");
+    assert!(wall(&fx).is_empty(), "{fx:?}");
+    // The third pair is beyond the next: not yet.
+    found(&mut s, 2, &[31, 32, 33]);
+    let mut fx = Vec::new();
+    s.wall_tick(&mut fx);
+    assert!(sent(&fx).is_empty(), "{fx:?}");
+    // A picture and a sound come: kept, nothing loaded or heard.
+    let take = takes[0].take;
+    let mut fx = s.apply(picture(take, story_with(11, 3.0, Some(0))));
+    fx.extend(s.apply(Event::TakeSound {
+        take,
+        audio: quiet(),
+        music: MusicView {
+            checks: Vec::new(),
+            lanes: Vec::new(),
+            markers: Vec::new(),
+        },
+    }));
+    assert!(
+        fx.iter().all(|e| !matches!(e, Effect::Wall(_) | Effect::Player(_))),
+        "{fx:?}"
+    );
+    // Review opens: the pair shows with what came, at once, and nothing is asked again.
+    let fx = go(&mut s, View::Review);
+    assert_eq!(s.vm.review.pair, Some(0));
+    assert_eq!(s.vm.review.slots[0].story.as_ref().map(|t| t.seed), Some(11));
+    let cmds = wall(&fx);
+    assert!(
+        cmds.iter()
+            .any(|c| matches!(c, WallCmd::Load { slot: 0, take: t, .. } if *t == take)),
+        "{cmds:?}"
+    );
+    assert!(
+        cmds.iter().any(|c| matches!(c, WallCmd::Sound { slot: 0, .. })),
+        "{cmds:?}"
+    );
+    assert!(cmds.contains(&WallCmd::Listen(Some(0))), "{cmds:?}");
+    assert!(cmds.contains(&WallCmd::Pause(false)), "{cmds:?}");
+    assert!(sent(&fx).is_empty(), "{fx:?}");
+}
+
+/// W5: a new run's pair is never shown an earlier run's take, even of the same seed.
+#[test]
+fn a_new_run_forgets_the_old_runs_takes() {
+    let mut s = with_run(|s| vec![pair(s, Stage::OnWall, &[11, 12, 13])]);
+    go(&mut s, View::Review);
+    let old: Vec<_> = s.vm.review.slots.iter().map(|w| w.take).collect();
+    s.apply(picture(old[1], story_with(12, 3.0, Some(0))));
+    let others = ["TUBA".to_string(), "FLUTE".to_string()];
+    let mut p = pair(&s, Stage::OnWall, &[12, 40, 41]);
+    p.fighters = others.clone();
+    p.draft.as_mut().unwrap().fighters = others.clone();
+    s.vm.autopilot.book.run = Some(Run {
+        id: 2,
+        trust: Trust::FindIPick,
+        when: When::Now,
+        hold_at: None,
+        started: 0,
+        pairs: vec![p],
+    });
+    let mut fx = Vec::new();
+    s.wall_tick(&mut fx);
+    let takes = wall_takes(&fx);
+    assert_eq!(seeds(&takes), [Some(12), Some(40), Some(41)]);
+    assert!(takes.iter().all(|t| !old.contains(&t.take)), "none reused");
+    assert!(takes.iter().all(|t| t.draft.fighters == others));
+    assert!(
+        s.vm.review.slots.iter().all(|w| w.story.is_none()),
+        "nothing of run 1 shows"
+    );
+    assert!(old.iter().all(|&t| !s.wall_owns(t)), "run 1's takes are not the wall's");
 }
 
 #[test]

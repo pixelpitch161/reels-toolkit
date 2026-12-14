@@ -436,8 +436,25 @@ fn plain(ui: &mut Ui, text: RichText) {
 /// selected while `on`. The drawer buttons, the toolbar's Review with its count and the timeline's Highlights and
 /// Theatre are drawn with it.
 pub(crate) fn keyed(ui: &mut Ui, word: &str, count: Option<usize>, key: Option<&str>, on: bool) -> Response {
+    keyed_as(ui, word, count, key, on, ui.is_enabled())
+}
+
+/// [`keyed`] that cannot be pressed: `FAINT`, named disabled, and hovering it says `why`.
+pub(crate) fn keyed_off(ui: &mut Ui, word: &str, key: Option<&str>, why: &str) -> Response {
+    keyed_as(ui, word, None, key, false, false)
+        .on_hover_text(why)
+        .on_disabled_hover_text(why)
+}
+
+fn keyed_as(ui: &mut Ui, word: &str, count: Option<usize>, key: Option<&str>, on: bool, enabled: bool) -> Response {
     let painter = ui.painter();
-    let (text, muted) = if on { (ON_LIGHT, ON_LIGHT) } else { (TEXT, MUTED) };
+    let (text, muted) = if on {
+        (ON_LIGHT, ON_LIGHT)
+    } else if enabled {
+        (TEXT, MUTED)
+    } else {
+        (FAINT, FAINT)
+    };
     let word_g = painter.layout_no_wrap(word.to_owned(), body(), text);
     let count_g = count.map(|n| painter.layout_no_wrap(n.to_string(), value(), muted));
     let key_g = key.map(|key| painter.layout_no_wrap(key.to_owned(), small(), muted));
@@ -447,17 +464,18 @@ pub(crate) fn keyed(ui: &mut Ui, word: &str, count: Option<usize>, key: Option<&
     let count_w = count_g.as_ref().map_or(0.0, |g| KEY_GAP + g.size().x);
     let key_w = key_g.as_ref().map_or(0.0, |_| KEY_GAP + cap_w);
     let width = (2.0 * KEY_PAD_X + word_g.size().x + count_w + key_w).ceil();
-    let (rect, response) = ui.allocate_exact_size(vec2(width, CONTROL_H), Sense::click());
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, CONTROL_H), sense);
     let name = match count {
         Some(n) => format!("{word} {n}"),
         None => word.to_string(),
     };
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &name));
+    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, &name));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         if on {
             painter.rect_filled(rect, RADIUS, TEXT);
-        } else if response.hovered() {
+        } else if enabled && response.hovered() {
             painter.rect_filled(rect, RADIUS, HOVER);
         }
         let mid = |h: f32| (rect.center().y - h / 2.0).round();

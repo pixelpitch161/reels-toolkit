@@ -168,6 +168,10 @@ pub fn running() -> ViewModel {
     pairs[0].order = found();
     pairs[1].stage = Stage::Balancing { done: 18, total: 29 };
     vm.autopilot.book.run = Some(run(pairs, Trust::FindIPick));
+    // its three fights made ready to watch
+    vm.review
+        .takes
+        .insert(0, crate::state::review::PairTakes { asked: 3, come: 3 });
     vm.autopilot.book.next_run = RUN + 1;
     cards_of(&mut vm);
     vm.status = "Running, pair 2 of 3 · it runs on the free cores while you use the desk".to_string();

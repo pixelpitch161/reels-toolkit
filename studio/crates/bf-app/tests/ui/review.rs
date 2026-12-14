@@ -12,7 +12,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
 use crate::common::{REF, gpu, wgpu_setup};
-use crate::requests::{Slot, view_harness};
+use crate::requests::{Slot, slot_harness, view_harness};
 
 const WORK: (f32, f32) = (1440.0, 836.0);
 
@@ -140,6 +140,57 @@ fn the_wall_draws_three_fights() {
     harness.get_by_label("Open Autopilot").click();
     harness.run();
     assert_eq!(harness.state().log.last(), Some(&Action::Go(View::Autopilot)));
+}
+
+/// W1: Left and Right move the sound off the fight under a resting pointer, and it stays there while the wall
+/// repaints; moving onto another fight moves it again.
+#[test]
+fn the_keys_move_the_sound_off_a_resting_pointer() {
+    let _gpu = gpu();
+    let mut harness = slot_harness(WORK, autopilot::wall(), |ui, vm, out| {
+        review::show(ui, vm, [None, None, None], out);
+    });
+    harness.get_by_label("Fight 1").hover();
+    harness.run();
+    assert_eq!(harness.state().state.vm.review.heard, 0);
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run();
+    for _ in 0..5 {
+        harness.step();
+    }
+    assert_eq!(
+        harness.state().state.vm.review.heard,
+        1,
+        "the sound stays on the second fight"
+    );
+    harness.get_by_label("Fight 3").hover();
+    harness.run();
+    assert_eq!(
+        harness.state().state.vm.review.heard,
+        2,
+        "the pointer onto another fight moves it"
+    );
+}
+
+/// W3: with three fits or fewer there are no more fights to show: Three more is off and says why.
+#[test]
+fn three_more_is_off_with_three_fits() {
+    let _gpu = gpu();
+    let harness = wall(WORK, autopilot::wall(), false);
+    assert!(!harness.get_by_label("Three more").accesskit_node().is_disabled());
+    let mut vm = autopilot::wall();
+    vm.autopilot.book.run.as_mut().unwrap().pairs[0].order.truncate(3);
+    let mut harness = wall(WORK, vm, false);
+    assert!(harness.get_by_label("Three more").accesskit_node().is_disabled());
+    harness.get_by_label("Three more").hover();
+    // the harness's frames are short: step past the tooltip's delay
+    for _ in 0..20 {
+        harness.step();
+    }
+    assert!(has(&harness, review::NO_MORE), "the tooltip says why");
+    harness.get_by_label("Three more").click();
+    harness.run();
+    assert!(!walled(&harness).contains(&WallAction::More));
 }
 
 /// The whole window, as the app draws it: the desk frame showing the Review view, with the three pictures.

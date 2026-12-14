@@ -28,6 +28,7 @@ use crate::model::history::FightRecord;
 use crate::model::requests::{RequestKind, split_fight};
 use crate::model::take::Frame;
 use crate::state::autopilot::{AutopilotAction, Cell, CellKind, PlanView};
+use crate::state::review::PairTakes;
 use crate::state::{Action, ViewModel};
 use crate::theme::{
     FAINT, GROUND, HOVER, LINE, LINE_SOFT, MUTED, RADIUS, RADIUS_ROW, RAISED, TEXT, TEXT_STRONG, body, section, small,
@@ -1095,8 +1096,9 @@ enum Step {
     Todo,
 }
 
-/// A run pair's four steps (Balance, Search, Stories, Ready to watch), each with its words.
-fn steps(pair: &RunPair) -> Option<[(&'static str, Step, String); 4]> {
+/// A run pair's four steps (Balance, Search, Stories, Ready to watch), each with its words. Ready to watch is done
+/// once the wall's takes of the pair have come (`takes`, from `vm.review.takes`) or the pair is past the wall.
+fn steps(pair: &RunPair, takes: Option<&PairTakes>) -> Option<[(&'static str, Step, String); 4]> {
     let names = ["Balance", "Search", "Stories", "Ready to watch"];
     let todo = |k: usize| (names[k], Step::Todo, String::new());
     let found = pair.order.len();
@@ -1115,6 +1117,16 @@ fn steps(pair: &RunPair) -> Option<[(&'static str, Step, String); 4]> {
             todo(3),
         ],
         Stage::NoFit { .. } | Stage::Failed { .. } => return None,
+        Stage::OnWall | Stage::Skipped => [
+            (names[0], Step::Done, String::new()),
+            (names[1], Step::Done, format!("{found} fit")),
+            (names[2], Step::Done, format!("{} picked", found.min(3))),
+            match takes {
+                Some(t) if t.come >= t.asked => (names[3], Step::Done, "done".to_string()),
+                Some(_) => (names[3], Step::Now, "being made ready".to_string()),
+                None => (names[3], Step::Todo, "waits its turn".to_string()),
+            },
+        ],
         _ => [
             (names[0], Step::Done, String::new()),
             (names[1], Step::Done, format!("{found} fit")),
@@ -1187,7 +1199,7 @@ fn running(ui: &mut Ui, vm: &ViewModel, run: &Run, out: &mut Vec<Action>) {
             if i + 1 < run.pairs.len() {
                 divider(ui, rect);
             }
-            let steps = steps(pair);
+            let steps = steps(pair, vm.review.takes.get(&i));
             let stage = stage_words(&pair.stage);
             let mut said: Vec<String> = steps
                 .iter()
