@@ -6,15 +6,65 @@
 //! - Reopen opens the row's fight file as the Library's Reopen does (`Action::Reopen` of its folder); a row with no
 //!   video on disk has nothing to reopen.
 //! - Rematch starts a new draft of the same pair (`AppState::request_draft`, as picking them would).
-//! - Post opens To post on the row's video.
-//! - Delete asks first; then the history row goes (as the Matchups tab's Delete did) and its video folder is deleted
-//!   (`Command::DeleteVideo`, which deletes only what a render leaves there) and leaves the Library's list.
+//!   Reopen is offered only for a video on disk whose fight file can be reopened ([`why_not_reopen`]).
+//! - Post opens To post on the row's video, only when it is in To post ([`why_not_post`]): else the drawer would
+//!   show another video.
+//! - Delete asks first. A row with its video on disk asks the engine to delete the folder (`Command::DeleteVideo`,
+//!   which deletes only what a render leaves there) and waits: only once the engine says the folder is gone
+//!   (`Event::VideoDeleted` with no problem) do the history row (as the Matchups tab's Delete did) and the
+//!   Library's entry go; a refusal keeps both as they were and says why in a notice. A row with no video on disk
+//!   loses its history row at once.
 
-use super::{Action, AppState, Effect};
+use std::path::PathBuf;
+
+use super::{Action, AppState, Effect, ViewModel};
+use crate::model::Notice;
 use crate::model::desk::Drawer;
 use crate::model::episodes::{EpisodeFilter, EpisodeKey, EpisodeRow, episodes, listed};
 use crate::model::history::VideoFacts;
 use crate::seam::Command;
+
+/// Why Reopen is held back: the video is not on disk.
+pub const REOPEN_NOT_ON_DISK: &str = "This fight's video is not on disk, so there is no file to reopen.";
+/// Why Reopen is held back: the video's folder has no fight file (and no problem of its own).
+pub const NO_FIGHT_FILE: &str = "This video has no fight file, so it cannot be reopened.";
+/// Why Post is held back: the video is ticked Uploaded.
+pub const POST_UPLOADED: &str = "This video is ticked Uploaded, so it is not in To post.";
+/// Why Post is held back: the video is not on disk.
+pub const POST_NOT_ON_DISK: &str = "This fight's video is not on disk, so it is not in To post.";
+/// Why Post is held back: a folder the history has no row for.
+pub const POST_NO_ROW: &str = "This video is not in the app's history, so it is not in To post.";
+
+/// Why the row's fight cannot be reopened, in words; `None` when it can (its video is on disk, with a fight file
+/// and no problem: what `Action::Reopen` opens).
+pub fn why_not_reopen(vm: &ViewModel, row: &EpisodeRow) -> Option<String> {
+    let entry = row
+        .folder
+        .as_ref()
+        .and_then(|f| vm.library.entries.iter().find(|e| &e.folder == f));
+    match entry {
+        None => Some(REOPEN_NOT_ON_DISK.to_string()),
+        Some(e) => match (&e.problem, &e.fight_path) {
+            (Some(problem), _) => Some(problem.clone()),
+            (None, None) => Some(NO_FIGHT_FILE.to_string()),
+            (None, Some(_)) => None,
+        },
+    }
+}
+
+/// Why the row's video cannot be posted, in words; `None` when it is in To post (`post::to_post`).
+pub fn why_not_post(vm: &ViewModel, row: &EpisodeRow) -> Option<&'static str> {
+    let Some(id) = row.id else {
+        return Some(POST_NO_ROW);
+    };
+    if super::post::to_post(&vm.history, &vm.library.entries).contains(&id) {
+        None
+    } else if row.uploaded {
+        Some(POST_UPLOADED)
+    } else {
+        Some(POST_NOT_ON_DISK)
+    }
+}
 
 /// Episodes' own state.
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -24,6 +74,8 @@ pub struct EpisodesView {
     pub selected: Option<EpisodeKey>,
     /// The selected row's Delete is being asked about.
     pub asking_delete: bool,
+    /// The video folders the engine was asked to delete, each with its history row, waiting for its answer.
+    pub deleting: Vec<(PathBuf, Option<u64>)>,
 }
 
 impl AppState {
@@ -82,7 +134,8 @@ impl AppState {
                 }
             }
             Action::PostEpisode(id) => {
-                if self.vm.history.fight(id).is_some() {
+                // only a video in To post: the drawer would show another one
+                if super::post::to_post(&self.vm.history, &self.vm.library.entries).contains(&id) {
                     self.vm.post.selected = Some(id);
                     self.go(crate::model::View::Desk, fx);
                     self.vm.desk.drawer = Some(Drawer::ToPost);
@@ -150,26 +203,60 @@ impl AppState {
         }
     }
 
-    /// Delete, once asked: the history row (saved) and the video folder (`DeleteVideo`), which leaves the Library.
+    /// Delete, once asked: a row with its video on disk asks the engine to delete the folder and waits for its
+    /// answer ([`Self::video_deleted`]); a row with none loses its history row (saved) at once.
     fn delete_episode(&mut self, key: EpisodeKey, fx: &mut Vec<Effect>) {
         let Some(row) = self.episode(&key) else {
             return;
         };
+        self.vm.episodes.asking_delete = false;
+        let on_disk = row
+            .folder
+            .filter(|folder| self.vm.library.entries.iter().any(|e| &e.folder == folder));
+        if let Some(folder) = on_disk {
+            self.vm.episodes.deleting.retain(|(f, _)| f != &folder);
+            self.vm.episodes.deleting.push((folder.clone(), row.id));
+            fx.push(Effect::Send(Command::DeleteVideo { folder }));
+            return;
+        }
         if let Some(id) = row.id
             && self.vm.history.delete(id)
         {
             fx.push(Effect::SaveHistory(self.vm.history.clone()));
         }
-        if let Some(folder) = row.folder
-            && self.vm.library.entries.iter().any(|e| e.folder == folder)
-        {
-            self.vm.library.entries.retain(|e| e.folder != folder);
-            self.vm.library.covers.remove(&folder);
-            fx.push(Effect::Send(Command::DeleteVideo { folder }));
-        }
         if self.vm.episodes.selected.as_ref() == Some(&key) {
             self.vm.episodes.selected = None;
         }
-        self.vm.episodes.asking_delete = false;
+    }
+
+    /// The engine's answer to Delete: gone, then the history row (saved) and the Library's entry go; else the row
+    /// stays as it was and the notice says why.
+    pub(super) fn video_deleted(&mut self, folder: PathBuf, problem: Option<String>, fx: &mut Vec<Effect>) {
+        let waiting = self.vm.episodes.deleting.iter().position(|(f, _)| f == &folder);
+        let id = waiting.and_then(|i| self.vm.episodes.deleting.remove(i).1);
+        if let Some(text) = problem {
+            self.vm.notices.push(Notice { text });
+            return;
+        }
+        if let Some(id) = id
+            && self.vm.history.delete(id)
+        {
+            fx.push(Effect::SaveHistory(self.vm.history.clone()));
+        }
+        let lib = &mut self.vm.library;
+        lib.entries.retain(|e| e.folder != folder);
+        lib.covers.remove(&folder);
+        if lib.selected.as_ref() == Some(&folder) {
+            lib.selected = None;
+        }
+        let gone = match &self.vm.episodes.selected {
+            Some(EpisodeKey::Fight(selected)) => id == Some(*selected),
+            Some(EpisodeKey::Folder(selected)) => selected == &folder,
+            None => false,
+        };
+        if gone {
+            self.vm.episodes.selected = None;
+            self.vm.episodes.asking_delete = false;
+        }
     }
 }

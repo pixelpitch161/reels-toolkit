@@ -32,7 +32,8 @@
 //!   ends.
 //!
 //! It never reads or writes a file and never touches a folder: `OpenFight` does not open the path, `CreateFolder`
-//! creates nothing, `RevealFolder` and `RevealFile` show nothing, `DeleteVideo` deletes nothing, `PickFolder` shows no dialog, a job saves nothing.
+//! creates nothing, `RevealFolder` and `RevealFile` show nothing, `DeleteVideo` deletes nothing
+//! (yet answers `VideoDeleted` gone), `PickFolder` shows no dialog, a job saves nothing.
 //!
 //! Every answer about the fight carries the generation of the command it answers, and every answer about a take or a
 //! job its take number or job id. A newer command of the same kind replaces the run in progress: a new balance run,
@@ -415,8 +416,9 @@ impl Engine {
             | Command::PreviewBusy(_)
             | Command::RevealFolder { .. }
             | Command::RevealFile { .. }
-            | Command::DeleteVideo { .. }
             | Command::Shutdown => {}
+            // The sample deletes nothing, and says the folder is gone, as the engine does for a folder it deleted.
+            Command::DeleteVideo { folder } => self.side.emit(Event::VideoDeleted { folder, problem: None }),
         }
     }
 
@@ -1624,6 +1626,18 @@ mod tests {
             matches!(&events[..], [Event::FolderPicked { path: None }]),
             "{events:?}"
         );
+
+        // a delete is answered gone, and nothing is touched
+        let folder = temp_root("delete");
+        std::fs::create_dir_all(&folder).unwrap();
+        handle.send(Command::DeleteVideo { folder: folder.clone() });
+        let events = drain(&handle);
+        assert!(
+            matches!(&events[..], [Event::VideoDeleted { folder: f, problem: None }] if *f == folder),
+            "{events:?}"
+        );
+        assert!(folder.exists());
+        std::fs::remove_dir(&folder).unwrap();
 
         let starting = Draft {
             seed: Some(18433),

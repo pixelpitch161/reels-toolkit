@@ -159,7 +159,7 @@ pub enum Command {
         path: PathBuf,
     },
     /// Delete a video's folder (Episodes' Delete, Task 15): only a folder holding nothing but what a render leaves,
-    /// each file by name, then the empty folder; else `Event::Problem` in words and nothing is deleted.
+    /// each file by name, then the empty folder. Answered by `Event::VideoDeleted`.
     DeleteVideo {
         folder: PathBuf,
     },
@@ -320,6 +320,12 @@ pub enum Event {
     /// A requested pair's health check was stopped before it finished.
     HealthStopped {
         pair: [String; 2],
+    },
+    /// The answer to `DeleteVideo`: `problem` is `None` when the folder is gone (deleted, or not there to begin
+    /// with), else why it is still there, in words (refused, or only partly deleted).
+    VideoDeleted {
+        folder: PathBuf,
+        problem: Option<String>,
     },
     /// Something went wrong that no other event covers, in words.
     Problem {

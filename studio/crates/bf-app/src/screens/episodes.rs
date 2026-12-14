@@ -9,7 +9,10 @@
 //! Rematch, Post, Show file, Delete (asked once).
 //!
 //! Double-click or Enter reopens the selected fight (never while a text field has the keyboard, nor while another
-//! control has the focus); right-click gives Rematch, Post, Show file and Delete.
+//! control has the focus, nor when it cannot be reopened); right-click gives Rematch, Post, Show file and Delete.
+//! Reopen and Post are held back, saying why when hovered, when the fight cannot be reopened or is not in To post.
+//! While the output folder is missing or cannot be read, a line under the bar says so, with "Change folder" and
+//! "Look again" (as the Library's header offered them).
 
 use egui::scroll_area::ScrollBarVisibility;
 use egui::{
@@ -19,6 +22,7 @@ use egui::{
 use super::requests::{key_cap, now};
 use crate::model::episodes::{EpisodeFilter, EpisodeRow, episodes, listed};
 use crate::model::history::FightRecord;
+use crate::state::episodes::{why_not_post, why_not_reopen};
 use crate::state::{Action, ViewModel};
 use crate::store::library::local_date;
 use crate::theme::{HOVER, LINE_SOFT, MUTED, RADIUS_ROW, SELECTED, TEXT, TEXT_STRONG, body, section, small};
@@ -38,9 +42,14 @@ pub const HOW: &str =
 pub const PICK_ONE: &str = "Pick a fight to see its story, its show and who asked.";
 /// A filter or search with no rows.
 pub const NONE_HERE: &str = "No fights here.";
+/// What to do while the output folder is missing or cannot be read.
+pub const FOLDER_ADVICE: &str = "Choose another folder.";
+pub use crate::state::episodes::{NO_FIGHT_FILE, POST_NO_ROW, POST_NOT_ON_DISK, POST_UPLOADED, REOPEN_NOT_ON_DISK};
 
 const PAD: f32 = 16.0;
 const BAR_H: f32 = 48.0;
+/// The line under the bar while the output folder has a problem.
+const PROBLEM_H: f32 = 36.0;
 const COLUMNS_H: f32 = 28.0;
 const HOW_H: f32 = 30.0;
 /// A row's height.
@@ -160,6 +169,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
 
     // Enter reopens the selected fight; never from a text field or another focused control
     if let Some(row) = selected
+        && why_not_reopen(vm, row).is_none()
         && !ui.ctx().text_edit_focused()
         && ui.ctx().memory(|m| m.focused()).is_none()
         && ui.ctx().input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter))
@@ -197,8 +207,35 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     });
     painter.hline(main.x_range(), main.min.y + BAR_H, Stroke::new(1.0, LINE_SOFT));
 
+    // the output folder's problem, with the way out
+    let mut head_h = BAR_H;
+    if let Some(problem) = &vm.library.problem {
+        let line = Rect::from_min_size(pos2(main.min.x, main.min.y + BAR_H), vec2(main.width(), PROBLEM_H))
+            .shrink2(vec2(PAD, 0.0));
+        let mut strip = ui.new_child(
+            UiBuilder::new()
+                .id_salt("episodes folder problem")
+                .max_rect(line)
+                .layout(Layout::right_to_left(Align::Center)),
+        );
+        strip.spacing_mut().item_spacing.x = 8.0;
+        if buttons::boxed(&mut strip, "Look again").clicked() {
+            out.push(Action::RefreshLibrary);
+        }
+        if buttons::boxed(&mut strip, "Change folder").clicked() {
+            out.push(Action::ChangeFolder);
+        }
+        strip.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            plain(ui, RichText::new(problem).font(body()).color(TEXT));
+            plain(ui, RichText::new(FOLDER_ADVICE).font(small()).color(MUTED));
+        });
+        head_h += PROBLEM_H;
+        painter.hline(main.x_range(), main.min.y + head_h, Stroke::new(1.0, LINE_SOFT));
+    }
+
     // the column names
-    let names = Rect::from_min_size(pos2(main.min.x, main.min.y + BAR_H), vec2(main.width(), COLUMNS_H))
+    let names = Rect::from_min_size(pos2(main.min.x, main.min.y + head_h), vec2(main.width(), COLUMNS_H))
         .shrink2(vec2(PAD + 10.0, 0.0));
     let mut heads = ui.new_child(
         UiBuilder::new()
@@ -366,7 +403,7 @@ fn episode_row(ui: &mut Ui, vm: &ViewModel, row: &EpisodeRow, chosen: bool, out:
                 key: key.clone(),
                 uploaded,
             });
-        } else if response.double_clicked() {
+        } else if response.double_clicked() && why_not_reopen(vm, row).is_none() {
             out.push(Action::ReopenEpisode(key.clone()));
         } else if response.clicked() && !chosen {
             out.push(Action::SelectEpisode(key.clone()));
@@ -375,23 +412,29 @@ fn episode_row(ui: &mut Ui, vm: &ViewModel, row: &EpisodeRow, chosen: bool, out:
             if !chosen {
                 out.push(Action::SelectEpisode(key.clone()));
             }
-            menu(ui, row, out);
+            menu(ui, vm, row, out);
         });
     });
 }
 
 /// The right-click menu: Rematch, Post, Show file and Delete.
-fn menu(ui: &mut Ui, row: &EpisodeRow, out: &mut Vec<Action>) {
+fn menu(ui: &mut Ui, vm: &ViewModel, row: &EpisodeRow, out: &mut Vec<Action>) {
     let key = row.key();
     if ui.button("Rematch").clicked() {
         out.push(Action::RematchEpisode(key.clone()));
         ui.close();
     }
-    if let Some(id) = row.id
-        && ui.button("Post").clicked()
-    {
-        out.push(Action::PostEpisode(id));
-        ui.close();
+    match (row.id, why_not_post(vm, row)) {
+        (Some(id), None) => {
+            if ui.button("Post").clicked() {
+                out.push(Action::PostEpisode(id));
+                ui.close();
+            }
+        }
+        (_, why) => {
+            ui.add_enabled(false, egui::Button::new("Post"))
+                .on_disabled_hover_text(why.unwrap_or_default());
+        }
     }
     if row.folder.is_some() && ui.button("Show file").clicked() {
         out.push(Action::ShowEpisodeFile(key.clone()));
@@ -529,25 +572,29 @@ fn side_panel(ui: &mut Ui, vm: &ViewModel, row: &EpisodeRow, out: &mut Vec<Actio
             .folder
             .as_ref()
             .is_some_and(|f| vm.library.entries.iter().any(|e| &e.folder == f));
-        if on_disk {
-            if buttons::boxed(ui, "Reopen").clicked() {
-                out.push(Action::ReopenEpisode(key.clone()));
+        match why_not_reopen(vm, row) {
+            None => {
+                if buttons::boxed(ui, "Reopen").clicked() {
+                    out.push(Action::ReopenEpisode(key.clone()));
+                }
+                key_cap(ui, "Enter");
             }
-            key_cap(ui, "Enter");
-        } else {
-            buttons::disabled(
-                ui,
-                "Reopen",
-                "This fight's video is not on disk, so there is no file to reopen.",
-            );
+            Some(why) => {
+                buttons::disabled(ui, "Reopen", &why);
+            }
         }
         if buttons::boxed(ui, "Rematch").clicked() {
             out.push(Action::RematchEpisode(key.clone()));
         }
-        if let Some(id) = row.id
-            && buttons::boxed(ui, "Post").clicked()
-        {
-            out.push(Action::PostEpisode(id));
+        match (row.id, why_not_post(vm, row)) {
+            (Some(id), None) => {
+                if buttons::boxed(ui, "Post").clicked() {
+                    out.push(Action::PostEpisode(id));
+                }
+            }
+            (_, why) => {
+                buttons::disabled(ui, "Post", why.unwrap_or_default());
+            }
         }
         if on_disk && buttons::boxed(ui, "Show file").clicked() {
             out.push(Action::ShowEpisodeFile(key.clone()));

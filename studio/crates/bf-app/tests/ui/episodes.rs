@@ -4,6 +4,7 @@ use bf_app::fixtures::drawers::{self, EpisodeIds};
 use bf_app::model::episodes::{EpisodeFilter, EpisodeKey};
 use bf_app::model::requests::{RequestState, state_of};
 use bf_app::screens::{episodes, post};
+use bf_app::seam::Event;
 use bf_app::state::post::to_post;
 use bf_app::state::{Action, ViewModel};
 use egui::accesskit::{Role, Toggled};
@@ -312,6 +313,14 @@ fn delete_asks_then_removes_the_row_and_folder() {
         harness.state().log.last(),
         Some(&Action::DeleteEpisode(EpisodeKey::Fight(ids.tuba_euphonium)))
     );
+    // the row stays until the engine says the folder is gone
+    let folder = drawers::videos().join("tuba_vs_euphonium_2207");
+    assert!(harness.state().state.vm.history.fight(ids.tuba_euphonium).is_some());
+    harness
+        .state_mut()
+        .state
+        .apply(Event::VideoDeleted { folder, problem: None });
+    harness.run();
     let vm = &harness.state().state.vm;
     assert!(vm.history.fight(ids.tuba_euphonium).is_none());
     assert!(
@@ -351,4 +360,157 @@ fn episodes_matches() {
         .dispatch(Action::SelectEpisode(EpisodeKey::Fight(ids.flute_tuba)));
     harness.run();
     harness.snapshot("episodes_1440x836");
+}
+
+/// The side panel's button `label`.
+fn side_button<'t>(harness: &'t Harness<'_, Slot>, label: &'t str) -> egui_kittest::Node<'t> {
+    harness.get_by_role_and_label(Role::Button, label)
+}
+
+/// Hovering `label` shows `why`.
+fn says_why(harness: &mut Harness<'_, Slot>, label: &str, why: &str) -> bool {
+    side_button(harness, label).hover();
+    // the harness's frames are short: step past the tooltip's delay
+    for _ in 0..20 {
+        harness.step();
+    }
+    has(harness, why)
+}
+
+#[test]
+fn post_is_offered_only_for_a_video_in_to_post() {
+    let _gpu = gpu();
+    let (mut harness, ids) = fixture(VIEW);
+    // in To post: Post opens it
+    harness
+        .state_mut()
+        .state
+        .dispatch(Action::SelectEpisode(EpisodeKey::Fight(ids.flute_tuba)));
+    harness.run();
+    assert!(!side_button(&harness, "Post").accesskit_node().is_disabled());
+    side_button(&harness, "Post").click();
+    harness.run();
+    assert_eq!(harness.state().log.last(), Some(&Action::PostEpisode(ids.flute_tuba)));
+    // ticked Uploaded: Post is held back, says why, and does nothing
+    let (mut harness, ids) = fixture(VIEW);
+    harness
+        .state_mut()
+        .state
+        .dispatch(Action::SelectEpisode(EpisodeKey::Fight(ids.uploaded)));
+    harness.run();
+    assert!(side_button(&harness, "Post").accesskit_node().is_disabled());
+    assert!(says_why(&mut harness, "Post", episodes::POST_UPLOADED));
+    side_button(&harness, "Post").click();
+    harness.run();
+    assert!(harness.state().log.is_empty(), "{:?}", harness.state().log);
+    assert_eq!(harness.state().state.vm.desk.drawer, None);
+    // not uploaded but not on disk (an old episode unticked): the same (a fresh window: egui shows no tooltip again
+    // until the pointer moves after a click)
+    let (mut vm, _) = drawers::episodes();
+    vm.history.set_uploaded(0, false);
+    let mut harness = view(VIEW, vm);
+    harness
+        .state_mut()
+        .state
+        .dispatch(Action::SelectEpisode(EpisodeKey::Fight(0)));
+    harness.run();
+    assert!(side_button(&harness, "Post").accesskit_node().is_disabled());
+    assert!(says_why(&mut harness, "Post", episodes::POST_NOT_ON_DISK));
+}
+
+/// Double-clicks the row `words`.
+fn double_click(harness: &mut Harness<'_, Slot>, words: &str) {
+    let at = row_button(harness, words).rect().center();
+    for _ in 0..2 {
+        harness.drag_at(at);
+        harness.step();
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+    }
+    harness.run();
+}
+
+fn reopened(harness: &Harness<'_, Slot>) -> bool {
+    harness
+        .state()
+        .log
+        .iter()
+        .any(|a| matches!(a, Action::ReopenEpisode(_)))
+}
+
+#[test]
+fn reopen_is_offered_only_for_a_fight_that_can_be_reopened() {
+    let _gpu = gpu();
+    let newer = "Made by a newer version of the app.";
+    let (mut vm, ids) = drawers::episodes();
+    let folder = drawers::videos().join("flute_vs_tuba_890");
+    vm.library
+        .entries
+        .iter_mut()
+        .find(|e| e.folder == folder)
+        .unwrap()
+        .problem = Some(newer.to_string());
+    let mut harness = view(VIEW, vm);
+    // a video with a problem: Reopen held back with the problem as why; Enter and double-click do nothing
+    row_button(&harness, "Flute vs Tuba, seed 890").click();
+    harness.run();
+    assert!(side_button(&harness, "Reopen").accesskit_node().is_disabled());
+    assert!(says_why(&mut harness, "Reopen", newer));
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    double_click(&mut harness, "Flute vs Tuba, seed 890");
+    assert!(!reopened(&harness), "{:?}", harness.state().log);
+    // a fight not on disk: the same
+    harness
+        .state_mut()
+        .state
+        .dispatch(Action::SelectEpisode(EpisodeKey::Fight(0)));
+    harness.run();
+    assert!(side_button(&harness, "Reopen").accesskit_node().is_disabled());
+    assert!(says_why(&mut harness, "Reopen", episodes::REOPEN_NOT_ON_DISK));
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert!(!reopened(&harness), "{:?}", harness.state().log);
+    // a good one reopens
+    row_button(&harness, "Tuba vs Euphonium, seed 2207").click();
+    harness.run();
+    assert!(!side_button(&harness, "Reopen").accesskit_node().is_disabled());
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert_eq!(
+        harness.state().log.last(),
+        Some(&Action::ReopenEpisode(EpisodeKey::Fight(ids.tuba_euphonium)))
+    );
+}
+
+#[test]
+fn a_missing_output_folder_is_said_with_a_way_out() {
+    let _gpu = gpu();
+    let (mut vm, _) = drawers::episodes();
+    let problem = "The output folder D:\\Videos\\BALLFIGHT is missing.";
+    vm.library.problem = Some(problem.to_string());
+    let mut harness = view(VIEW_MIN, vm.clone());
+    assert!(has(&harness, problem));
+    assert!(has(&harness, episodes::FOLDER_ADVICE));
+    for label in ["Change folder", "Look again"] {
+        let r = harness.get_by_role_and_label(Role::Button, label).rect();
+        assert!(r.max.x <= VIEW_MIN.0 - 360.0 && r.max.y <= VIEW_MIN.1, "{label} {r:?}");
+    }
+    harness.snapshot("episodes_folder_missing_1280x736");
+    harness.get_by_role_and_label(Role::Button, "Change folder").click();
+    harness.run();
+    assert_eq!(harness.state().log, [Action::ChangeFolder]);
+    harness.get_by_role_and_label(Role::Button, "Look again").click();
+    harness.run();
+    assert_eq!(harness.state().log.last(), Some(&Action::RefreshLibrary));
+    // with the folder there, neither is offered
+    vm.library.problem = None;
+    let harness = view(VIEW_MIN, vm);
+    assert!(harness.query_by_label("Change folder").is_none());
+    assert!(!has(&harness, episodes::FOLDER_ADVICE));
 }
