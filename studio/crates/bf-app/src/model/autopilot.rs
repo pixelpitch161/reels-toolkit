@@ -1,0 +1,990 @@
+//! The autopilot (UR3): a run that finds fights for several pairs in the background, lets the owner pick one per
+//! pair on the review wall (or picks for them), renders at the run's time and gives each video a posting day.
+//!
+//! Everything here is plain data and plain rules: the trust dial, when the renders run, the house rules that fill
+//! each pair's arena, mood, theme and tempo, the run and its pairs' stages, the plan's rows, posting days and
+//! times in words. `state::autopilot` drives a run; `store::autopilot` keeps it in `config/autopilot.toml`.
+
+use std::cmp::Reverse;
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+use bf_core::fightfile::{VENUE_MOODS, VENUES};
+use chrono::{Datelike as _, Days, NaiveDate, NaiveDateTime, NaiveTime};
+use serde::{Deserialize, Serialize};
+
+use crate::model::JobId;
+use crate::model::draft::Draft;
+use crate::model::health::{self, Health};
+use crate::model::history::{History, RequestLink};
+use crate::model::requests::{Pair, RequestKind, RequestRow, RequestState, split_fight, state_of};
+
+/// How far a run may go on its own (the trust dial).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Trust {
+    /// It finds three fights per pair and waits for the owner to pick one on the review wall.
+    #[default]
+    FindIPick,
+    /// It renders the first fight of each pair's ranked list.
+    RenderBest,
+    /// As Render the best, and gives each video a posting day.
+    ReadyToPost,
+}
+
+impl Trust {
+    /// All three, in the dial's order.
+    pub const ALL: [Trust; 3] = [Trust::FindIPick, Trust::RenderBest, Trust::ReadyToPost];
+
+    pub fn words(self) -> &'static str {
+        match self {
+            Trust::FindIPick => "Find fights, I pick",
+            Trust::RenderBest => "Render the best",
+            Trust::ReadyToPost => "Ready to post",
+        }
+    }
+
+    /// The run picks for the owner, so nothing waits on the wall.
+    pub fn picks(self) -> bool {
+        self != Trust::FindIPick
+    }
+}
+
+/// When a run's videos render. Finding always starts at Start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum When {
+    Now,
+    /// After 10 minutes with no mouse or keys anywhere on the PC.
+    Idle,
+    /// At the next such time on this PC's clock.
+    Tonight {
+        hour: u8,
+        minute: u8,
+    },
+}
+
+impl When {
+    /// Tonight at 2:00 AM, the usual run's time.
+    pub const TONIGHT: When = When::Tonight { hour: 2, minute: 0 };
+
+    pub fn words(&self) -> String {
+        match *self {
+            When::Now => "Now".to_string(),
+            When::Idle => "When the PC is idle".to_string(),
+            When::Tonight { hour, minute } => format!("Tonight at {}", clock_words(hour, minute)),
+        }
+    }
+}
+
+/// Whether the usual run starts by itself, at most once a day.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SelfStart {
+    #[default]
+    Off,
+    /// When the PC has been idle for 10 minutes.
+    WhenIdle,
+    /// Every night at 1:00 AM.
+    Nightly,
+}
+
+impl SelfStart {
+    /// All three, in the order Autopilot lists them.
+    pub const ALL: [SelfStart; 3] = [SelfStart::Off, SelfStart::WhenIdle, SelfStart::Nightly];
+    /// The nightly start's time: 1:00 AM.
+    pub const NIGHTLY: (u8, u8) = (1, 0);
+
+    pub fn words(self) -> &'static str {
+        match self {
+            SelfStart::Off => "Off",
+            SelfStart::WhenIdle => "When the PC is idle",
+            SelfStart::Nightly => "Every night at 1:00 AM",
+        }
+    }
+}
+
+/// One house rule: the app chooses by its rule, or the owner fixed one value (a `picture.venue` word, a mood word
+/// or a theme's id).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Rule {
+    #[default]
+    Auto,
+    Fixed(String),
+}
+
+/// When videos are given posting days: at `hour` (0 to 23) every `every` days.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PostRule {
+    pub hour: u8,
+    pub every: u8,
+}
+
+impl Default for PostRule {
+    /// One a day at 6 PM.
+    fn default() -> PostRule {
+        PostRule { hour: 18, every: 1 }
+    }
+}
+
+/// The house rules that fill each pair of a run: arena, Main Event mood, theme and posting days.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HouseRules {
+    pub arena: Rule,
+    pub mood: Rule,
+    pub theme: Rule,
+    pub post: PostRule,
+}
+
+/// What "Save as my usual run" keeps, and whether it starts by itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UsualRun {
+    pub trust: Trust,
+    pub when: When,
+    /// How many requests the plan ticks.
+    pub count: usize,
+    pub self_start: SelfStart,
+}
+
+impl Default for UsualRun {
+    fn default() -> UsualRun {
+        UsualRun {
+            trust: Trust::FindIPick,
+            when: When::TONIGHT,
+            count: 3,
+            self_start: SelfStart::Off,
+        }
+    }
+}
+
+/// What one pair's video shows, as the house rules (or the owner's menus) filled it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PairShow {
+    /// The arena (a `picture.venue` word).
+    pub venue: String,
+    /// The Main Event's mood (a mood word); kept for every arena, used in the Main Event only.
+    pub mood: String,
+    /// The theme's id.
+    pub theme: String,
+    /// The tempo, as bars in 61 s.
+    pub bars: u32,
+    /// A rematch: arena, mood and theme come from the fight it rematches (US21).
+    #[serde(default)]
+    pub rematch: bool,
+}
+
+/// Where one pair of a run is.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Stage {
+    /// Its finding has not started.
+    Waiting,
+    /// Its handicap is being found.
+    Balancing {
+        done: u32,
+        total: u32,
+    },
+    /// Its fights are being found.
+    Searching {
+        fits: u32,
+        checked: u64,
+    },
+    /// Its fights wait for the owner's pick.
+    OnWall,
+    /// The owner skipped it for now; it comes back after the others.
+    Skipped,
+    /// A fight was picked and is on its way to the queue.
+    Picked {
+        seed: u64,
+    },
+    Queued {
+        job: JobId,
+    },
+    Rendering {
+        job: JobId,
+    },
+    Done {
+        job: JobId,
+        folder: PathBuf,
+    },
+    /// No fight fitted the story: why, in words.
+    NoFit {
+        reason: String,
+    },
+    /// Its finding or its video failed: why, in words.
+    Failed {
+        reason: String,
+    },
+}
+
+/// One pair of a run.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RunPair {
+    /// Roster names, left then right.
+    pub fighters: [String; 2],
+    /// The request it answers, if it came from the request list.
+    #[serde(default)]
+    pub request: Option<RequestLink>,
+    pub show: PairShow,
+    /// Uneven at the last health check: the side that wins more and its share.
+    #[serde(default)]
+    pub uneven: Option<(usize, f64)>,
+    pub stage: Stage,
+    /// The handicap its finding settled on.
+    #[serde(default)]
+    pub handicap: Option<[f64; 2]>,
+    /// "Make it anyway": the story may have one lead change.
+    #[serde(default)]
+    pub one_lead_change: bool,
+    /// Its whole fight, fixed at Start, with the handicap and captions the finding gives.
+    #[serde(default)]
+    pub draft: Option<Draft>,
+    /// Its fit seeds, in the wall's order (`story::different_order`).
+    #[serde(default)]
+    pub order: Vec<u64>,
+    /// Where in `order` the wall's three start.
+    #[serde(default)]
+    pub shown: usize,
+    /// Its posting day (Ready to post).
+    #[serde(default, with = "opt_day", skip_serializing_if = "Option::is_none")]
+    pub post_day: Option<NaiveDate>,
+    /// What the render's checks fixed, in their words.
+    #[serde(default)]
+    pub fixed: Vec<String>,
+}
+
+/// One run of the autopilot.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Run {
+    /// Its own number, never reused.
+    pub id: u64,
+    pub trust: Trust,
+    pub when: When,
+    /// Tonight's time, in seconds since 1970 UTC, fixed at Start.
+    #[serde(default)]
+    pub hold_at: Option<u64>,
+    /// When Start was pressed, in seconds since 1970 UTC.
+    pub started: u64,
+    pub pairs: Vec<RunPair>,
+}
+
+/// What a run is doing as a whole.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Phase {
+    /// A pair waits to be found or is being found.
+    Finding,
+    /// Every pair found waits for the owner's pick.
+    OnYou,
+    /// Videos are picked, queued or rendering.
+    Rendering,
+    /// It made its videos, or could make none: the summary shows.
+    Ended,
+}
+
+impl Run {
+    /// Finding while any pair waits to be found or is being found; else Rendering while any video is picked, queued
+    /// or rendering; else Ended once any video is done or every pair is done, has no fit or failed; else OnYou.
+    pub fn phase(&self) -> Phase {
+        let any = |f: fn(&Stage) -> bool| self.pairs.iter().any(|p| f(&p.stage));
+        if any(|s| matches!(s, Stage::Waiting | Stage::Balancing { .. } | Stage::Searching { .. })) {
+            Phase::Finding
+        } else if any(|s| matches!(s, Stage::Picked { .. } | Stage::Queued { .. } | Stage::Rendering { .. })) {
+            Phase::Rendering
+        } else if any(|s| matches!(s, Stage::Done { .. }))
+            || self
+                .pairs
+                .iter()
+                .all(|p| matches!(p.stage, Stage::Done { .. } | Stage::NoFit { .. } | Stage::Failed { .. }))
+        {
+            Phase::Ended
+        } else {
+            Phase::OnYou
+        }
+    }
+
+    /// Pairs waiting on the wall, skipped ones included.
+    pub fn waiting(&self) -> usize {
+        self.pairs
+            .iter()
+            .filter(|p| matches!(p.stage, Stage::OnWall | Stage::Skipped))
+            .count()
+    }
+
+    /// The PC is kept awake while the run finds or renders; not while it only waits for picks.
+    pub fn keeps_awake(&self) -> bool {
+        matches!(self.phase(), Phase::Finding | Phase::Rendering)
+    }
+}
+
+/// Everything the autopilot keeps: the house rules, the usual run, the current (or last) run.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AutopilotBook {
+    pub rules: HouseRules,
+    pub usual: UsualRun,
+    pub run: Option<Run>,
+    /// The id the next run gets.
+    pub next_run: u64,
+    /// The day the usual run last started by itself (at most once a day).
+    #[serde(with = "opt_day", skip_serializing_if = "Option::is_none")]
+    pub self_started: Option<NaiveDate>,
+}
+
+impl Default for AutopilotBook {
+    fn default() -> AutopilotBook {
+        AutopilotBook {
+            rules: HouseRules::default(),
+            usual: UsualRun::default(),
+            run: None,
+            next_run: 1,
+            self_started: None,
+        }
+    }
+}
+
+/// One row of the plan: an open request.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlanRow {
+    /// Its place in the request list.
+    pub index: usize,
+    /// As the request list writes it ("French Horn vs Trombone").
+    pub fight: String,
+    /// Roster names, left then right; none when the app lacks a fighter.
+    pub fighters: Option<[String; 2]>,
+    pub health: Health,
+    /// It can be ticked: Fair, Uneven, Unchecked or Checking.
+    pub tickable: bool,
+    /// Why it is unticked or skipped, in words: an Uneven pair's health line, the reason a pair can't be made, the
+    /// fighter the app lacks.
+    pub why: Option<String>,
+}
+
+/// The plan's rows: the open requests (no video made for them yet) in the request list's order, Other ideas left
+/// out. Fair, Uneven, Unchecked and Checking pairs can be ticked; Can't make and Not in the app cannot.
+pub fn plan_rows(rows: &[RequestRow], history: &History, health: impl Fn(&RequestRow) -> Health) -> Vec<PlanRow> {
+    rows.iter()
+        .enumerate()
+        .filter(|(_, row)| row.kind != RequestKind::OtherIdea && state_of(row, history) == RequestState::Open)
+        .map(|(index, row)| {
+            let fighters = match &row.pair {
+                Pair::Fighters(f) => Some(f.clone()),
+                Pair::Missing(_) => None,
+            };
+            let h = health(row);
+            let (tickable, why) = match &h {
+                Health::Fair { .. } | Health::Unchecked | Health::Checking => (fighters.is_some(), None),
+                Health::Uneven { .. } => {
+                    let names = names_of(row, fighters.as_ref());
+                    (fighters.is_some(), Some(health::line(&h, [&names[0], &names[1]])))
+                }
+                Health::CantMake { reason } => (false, Some(reason.clone())),
+                Health::NotInApp { name } => (false, Some(format!("{name} isn't a fighter yet."))),
+            };
+            PlanRow {
+                index,
+                fight: row.fight.clone(),
+                fighters,
+                health: h,
+                tickable,
+                why,
+            }
+        })
+        .collect()
+}
+
+/// A request's two names as its fight writes them ("French Horn"), else as the app shows its fighters.
+fn names_of(row: &RequestRow, fighters: Option<&[String; 2]>) -> [String; 2] {
+    match (split_fight(&row.fight), fighters) {
+        (Some((a, b)), _) => [a, b],
+        (None, Some(f)) => f.clone().map(|n| crate::wording::display_name(&n)),
+        (None, None) => [row.fight.clone(), String::new()],
+    }
+}
+
+/// The fights of the first `count` Fair rows: what the plan ticks to start with.
+pub fn first_ticked(rows: &[PlanRow], count: usize) -> Vec<String> {
+    rows.iter()
+        .filter(|r| r.tickable && matches!(r.health, Health::Fair { .. }))
+        .take(count)
+        .map(|r| r.fight.clone())
+        .collect()
+}
+
+/// Videos the arena rule looks back over.
+const ARENA_LOOKBACK: usize = 5;
+/// Main Event videos the mood rule looks back over.
+const MOOD_LOOKBACK: usize = 3;
+
+/// The arena by `rule`: a fixed arena this version knows, else one not used in the last 5 videos (`recent`, newest
+/// first), never the original arena; among those the one used longest ago, one never used first, list order on
+/// ties; the Main Event when every arena was used in the last 5.
+pub fn pick_venue(rule: &Rule, recent: &[String]) -> String {
+    if let Rule::Fixed(word) = rule
+        && VENUES.contains(&word.as_str())
+    {
+        return word.clone();
+    }
+    least_recent(&VENUES[1..], recent, ARENA_LOOKBACK)
+        .unwrap_or(VENUES[1])
+        .to_string()
+}
+
+/// The Main Event's mood by `rule`: a fixed mood this version knows, else one not used in the last 3 Main Event
+/// videos (`recent`, newest first), the one used longest ago as for arenas.
+pub fn pick_mood(rule: &Rule, recent: &[String]) -> String {
+    if let Rule::Fixed(word) = rule
+        && VENUE_MOODS.contains(&word.as_str())
+    {
+        return word.clone();
+    }
+    least_recent(&VENUE_MOODS, recent, MOOD_LOOKBACK)
+        .unwrap_or(VENUE_MOODS[0])
+        .to_string()
+}
+
+/// Of `choices`, those not among the first `skip` of `recent` (newest first), the one used longest ago: one never
+/// used first, the earlier in `choices` on a tie.
+fn least_recent<'a>(choices: &[&'a str], recent: &[String], skip: usize) -> Option<&'a str> {
+    let last_use = |c: &str| recent.iter().position(|r| r == c).unwrap_or(usize::MAX);
+    choices
+        .iter()
+        .copied()
+        .filter(|c| !recent.iter().take(skip).any(|r| r == c))
+        .min_by_key(|c| Reverse(last_use(c)))
+}
+
+/// The theme by `rule`: a fixed theme the pair is offered, else the pair's best recommended theme not in `used`
+/// (the themes of the last 7 days' videos and of the run's earlier pairs), else its best recommended, else the
+/// first it is offered; none when it is offered none.
+pub fn pick_theme(rule: &Rule, recommended: &[String], offered: &[String], used: &[String]) -> Option<String> {
+    if let Rule::Fixed(theme) = rule
+        && offered.contains(theme)
+    {
+        return Some(theme.clone());
+    }
+    recommended
+        .iter()
+        .find(|t| !used.contains(t))
+        .or_else(|| recommended.first())
+        .or_else(|| offered.first())
+        .cloned()
+}
+
+/// The arenas of the videos made, newest first.
+pub fn recent_venues(history: &History) -> Vec<String> {
+    history
+        .newest_first()
+        .into_iter()
+        .filter_map(|f| f.video.as_ref().map(|v| v.venue.clone()))
+        .collect()
+}
+
+/// The moods of the Main Event videos made, newest first.
+pub fn recent_moods(history: &History) -> Vec<String> {
+    history
+        .newest_first()
+        .into_iter()
+        .filter_map(|f| f.video.as_ref())
+        .filter(|v| v.venue == VENUES[1])
+        .filter_map(|v| v.mood.clone())
+        .collect()
+}
+
+/// The themes of the fights made at or after `since` (seconds since 1970 UTC), newest first.
+pub fn themes_since(history: &History, since: u64) -> Vec<String> {
+    history
+        .newest_first()
+        .into_iter()
+        .filter(|f| f.made >= since)
+        .filter_map(|f| f.details.as_ref().map(|d| d.theme.clone()))
+        .collect()
+}
+
+/// `count` posting days by `rule`: from `now`'s day (the next day once `now` is at or past the hour), every
+/// `rule.every` days (at least 1), skipping the days in `taken`.
+pub fn post_days(taken: &BTreeSet<NaiveDate>, now: NaiveDateTime, rule: PostRule, count: usize) -> Vec<NaiveDate> {
+    let every = Days::new(u64::from(rule.every.max(1)));
+    let mut day = if now.time() < at_hour(rule.hour) {
+        now.date()
+    } else {
+        now.date() + Days::new(1)
+    };
+    let mut out = Vec::with_capacity(count);
+    while out.len() < count {
+        if !taken.contains(&day) {
+            out.push(day);
+        }
+        match day.checked_add_days(every) {
+            Some(next) => day = next,
+            None => break,
+        }
+    }
+    out
+}
+
+/// `hour` o'clock (kept within the day).
+fn at_hour(hour: u8) -> NaiveTime {
+    NaiveTime::from_hms_opt(u32::from(hour.min(23)), 0, 0).unwrap_or(NaiveTime::MIN)
+}
+
+/// A posting day in words, against `today`: "Post today, 6 PM", "Post tomorrow, 6 PM", "Post Thu 17, 6 PM", or
+/// "Was due Sun 13" once it has passed.
+pub fn post_words(day: NaiveDate, hour: u8, today: NaiveDate) -> String {
+    let named = || format!("{} {}", day.format("%a"), day.day());
+    let when = if day < today {
+        return format!("Was due {}", named());
+    } else if day == today {
+        "today".to_string()
+    } else if today.checked_add_days(Days::new(1)) == Some(day) {
+        "tomorrow".to_string()
+    } else {
+        named()
+    };
+    format!("Post {when}, {}", hour_words(hour))
+}
+
+/// An hour in words: "6 PM", "12 AM".
+fn hour_words(hour: u8) -> String {
+    let (h, half) = twelve(hour);
+    format!("{h} {half}")
+}
+
+/// A time of day in words: "2:00 AM", "12:05 AM", "11:30 PM".
+pub fn clock_words(hour: u8, minute: u8) -> String {
+    let (h, half) = twelve(hour);
+    format!("{h}:{:02} {half}", minute.min(59))
+}
+
+/// An hour (0 to 23) on a twelve-hour clock, with AM or PM.
+fn twelve(hour: u8) -> (u8, &'static str) {
+    let hour = hour.min(23);
+    let h = match hour % 12 {
+        0 => 12,
+        h => h,
+    };
+    (h, if hour < 12 { "AM" } else { "PM" })
+}
+
+/// The next `hour`:`minute` after `now` (today's when it is still to come, else tomorrow's).
+pub fn next_time(now: NaiveDateTime, hour: u8, minute: u8) -> NaiveDateTime {
+    let time = NaiveTime::from_hms_opt(u32::from(hour.min(23)), u32::from(minute.min(59)), 0).unwrap_or(NaiveTime::MIN);
+    let today = now.date().and_time(time);
+    if today > now {
+        today
+    } else {
+        today.checked_add_days(Days::new(1)).unwrap_or(today)
+    }
+}
+
+/// A day kept as text ("2026-12-14") in the autopilot's file.
+mod opt_day {
+    use chrono::NaiveDate;
+    use serde::{Deserialize as _, Deserializer, Serializer};
+
+    const FORMAT: &str = "%Y-%m-%d";
+
+    pub fn serialize<S: Serializer>(day: &Option<NaiveDate>, to: S) -> Result<S::Ok, S::Error> {
+        match day {
+            Some(day) => to.serialize_some(&day.format(FORMAT).to_string()),
+            None => to.serialize_none(),
+        }
+    }
+
+    /// A day it cannot read is no day.
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Option<NaiveDate>, D::Error> {
+        let text: Option<String> = Option::deserialize(from)?;
+        Ok(text.and_then(|t| NaiveDate::parse_from_str(t.trim(), FORMAT).ok()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use bf_core::fightfile::{VENUE_MOODS, VENUES};
+    use chrono::{NaiveDate, NaiveDateTime};
+
+    use super::*;
+    use crate::model::health::{self, Health};
+    use crate::model::history::{FightDetails, FightRecord, History, RequestLink, VideoFacts};
+    use crate::model::requests::{Pair, RequestKind, RequestRow};
+
+    fn s(text: &str) -> String {
+        text.to_string()
+    }
+
+    fn day(d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 12, d).unwrap()
+    }
+
+    fn at(d: u32, h: u32, m: u32) -> NaiveDateTime {
+        day(d).and_hms_opt(h, m, 0).unwrap()
+    }
+
+    fn venues(range: std::ops::Range<usize>) -> Vec<String> {
+        VENUES[range].iter().map(|v| s(v)).collect()
+    }
+
+    fn moods(at: &[usize]) -> Vec<String> {
+        at.iter().map(|&i| s(VENUE_MOODS[i])).collect()
+    }
+
+    #[test]
+    fn the_usual_run_starts_as_the_design_says() {
+        let usual = UsualRun::default();
+        assert_eq!(usual.trust, Trust::FindIPick);
+        assert_eq!(usual.when, When::TONIGHT);
+        assert_eq!(When::TONIGHT, When::Tonight { hour: 2, minute: 0 });
+        assert_eq!(usual.count, 3);
+        assert_eq!(usual.self_start, SelfStart::Off);
+        let rules = HouseRules::default();
+        assert_eq!(rules.arena, Rule::Auto);
+        assert_eq!(rules.mood, Rule::Auto);
+        assert_eq!(rules.theme, Rule::Auto);
+        assert_eq!(rules.post, PostRule { hour: 18, every: 1 });
+        let book = AutopilotBook::default();
+        assert_eq!(book.usual, usual);
+        assert_eq!(book.rules, rules);
+        assert_eq!(book.run, None);
+        assert_eq!(book.next_run, 1);
+        assert_eq!(book.self_started, None);
+    }
+
+    #[test]
+    fn words_are_the_designs() {
+        let trust: Vec<&str> = Trust::ALL.into_iter().map(Trust::words).collect();
+        assert_eq!(trust, ["Find fights, I pick", "Render the best", "Ready to post"]);
+        assert_eq!(When::Now.words(), "Now");
+        assert_eq!(When::Idle.words(), "When the PC is idle");
+        assert_eq!(When::TONIGHT.words(), "Tonight at 2:00 AM");
+        assert_eq!(When::Tonight { hour: 23, minute: 30 }.words(), "Tonight at 11:30 PM");
+        let starts: Vec<&str> = SelfStart::ALL.into_iter().map(SelfStart::words).collect();
+        assert_eq!(starts, ["Off", "When the PC is idle", "Every night at 1:00 AM"]);
+        assert_eq!(clock_words(0, 5), "12:05 AM");
+        assert_eq!(clock_words(12, 0), "12:00 PM");
+    }
+
+    #[test]
+    fn the_arena_is_one_not_used_in_the_last_five() {
+        assert_eq!(pick_venue(&Rule::Auto, &[]), VENUES[1]);
+        assert_eq!(pick_venue(&Rule::Auto, &venues(1..6)), VENUES[6]);
+        assert_eq!(pick_venue(&Rule::Auto, &venues(1..13)), VENUES[12]);
+        for recent in [venues(0..0), venues(1..6), venues(1..13), venues(0..13), venues(2..13)] {
+            assert_ne!(pick_venue(&Rule::Auto, &recent), VENUES[0], "{recent:?}");
+        }
+        assert_eq!(pick_venue(&Rule::Fixed(s(VENUES[3])), &venues(1..6)), VENUES[3]);
+        assert_eq!(pick_venue(&Rule::Fixed(s(VENUES[0])), &[]), VENUES[0]);
+        assert_eq!(pick_venue(&Rule::Fixed(s("moon_base")), &venues(1..6)), VENUES[6]);
+    }
+
+    #[test]
+    fn the_mood_skips_the_last_three_main_event_moods() {
+        assert_eq!(pick_mood(&Rule::Auto, &moods(&[0, 1, 2])), VENUE_MOODS[3]);
+        assert_eq!(pick_mood(&Rule::Auto, &moods(&[3, 0, 1, 2])), VENUE_MOODS[4]);
+        assert_eq!(pick_mood(&Rule::Auto, &[]), VENUE_MOODS[0]);
+        assert_eq!(pick_mood(&Rule::Fixed(s(VENUE_MOODS[1])), &moods(&[1])), VENUE_MOODS[1]);
+        assert_eq!(pick_mood(&Rule::Fixed(s("disco")), &moods(&[0, 1, 2])), VENUE_MOODS[3]);
+    }
+
+    #[test]
+    fn the_theme_is_the_best_recommended_not_used_this_week() {
+        let rec = [s("a"), s("b"), s("c")];
+        let offered = [s("a"), s("b"), s("c"), s("x")];
+        assert_eq!(pick_theme(&Rule::Auto, &rec, &offered, &[s("a")]), Some(s("b")));
+        assert_eq!(pick_theme(&Rule::Auto, &rec, &offered, &rec), Some(s("a")));
+        assert_eq!(pick_theme(&Rule::Fixed(s("x")), &rec, &offered, &[]), Some(s("x")));
+        assert_eq!(pick_theme(&Rule::Fixed(s("x")), &rec, &rec, &[s("a")]), Some(s("b")));
+        assert_eq!(pick_theme(&Rule::Auto, &[], &offered, &[s("a")]), Some(s("a")));
+        assert_eq!(pick_theme(&Rule::Auto, &[], &[], &[]), None);
+    }
+
+    #[test]
+    fn posting_days_skip_taken_days() {
+        let daily = PostRule { hour: 18, every: 1 };
+        let taken: BTreeSet<NaiveDate> = [day(15)].into();
+        assert_eq!(post_days(&taken, at(14, 9, 0), daily, 3), [day(14), day(16), day(17)]);
+        assert_eq!(
+            post_days(&BTreeSet::new(), at(14, 19, 0), daily, 3),
+            [day(15), day(16), day(17)]
+        );
+        assert_eq!(post_days(&BTreeSet::new(), at(14, 18, 0), daily, 1), [day(15)]);
+        let other = PostRule { hour: 18, every: 2 };
+        assert_eq!(
+            post_days(&BTreeSet::new(), at(14, 9, 0), other, 3),
+            [day(14), day(16), day(18)]
+        );
+        assert_eq!(post_days(&taken, at(14, 9, 0), daily, 0), Vec::<NaiveDate>::new());
+    }
+
+    #[test]
+    fn post_words_name_the_day() {
+        let today = day(14);
+        assert_eq!(post_words(day(14), 18, today), "Post today, 6 PM");
+        assert_eq!(post_words(day(15), 18, today), "Post tomorrow, 6 PM");
+        assert_eq!(post_words(day(17), 18, today), "Post Thu 17, 6 PM");
+        assert_eq!(post_words(day(13), 18, today), "Was due Sun 13");
+        assert_eq!(post_words(day(15), 9, today), "Post tomorrow, 9 AM");
+        assert_eq!(post_words(day(14), 12, today), "Post today, 12 PM");
+        assert_eq!(post_words(day(14), 0, today), "Post today, 12 AM");
+    }
+
+    #[test]
+    fn tonight_is_the_next_such_time() {
+        assert_eq!(next_time(at(14, 21, 12), 2, 0), at(15, 2, 0));
+        assert_eq!(next_time(at(15, 1, 30), 2, 0), at(15, 2, 0));
+        assert_eq!(next_time(at(15, 2, 0), 2, 0), at(16, 2, 0));
+        assert_eq!(next_time(at(15, 23, 0), 23, 30), at(15, 23, 30));
+    }
+
+    fn row(fight: &str, kind: RequestKind, pair: Pair) -> RequestRow {
+        RequestRow {
+            fight: s(fight),
+            kind,
+            pair,
+            people: 2,
+            asks: Vec::new(),
+            last_asked: String::new(),
+            example: s("@sample_horn_fan: do this one"),
+            notes: String::new(),
+        }
+    }
+
+    fn fighters(a: &str, b: &str) -> Pair {
+        Pair::Fighters([s(a), s(b)])
+    }
+
+    /// A history with one video, made for the request `fight`.
+    fn made_for(fight: &str) -> History {
+        History {
+            fights: vec![FightRecord {
+                id: 1,
+                fighters: [s("CORNET"), s("TRUMPET")],
+                seed: Some(7),
+                winner: None,
+                made: 1_765_700_000,
+                uploaded: false,
+                details: None,
+                video: Some(VideoFacts {
+                    venue: s(VENUES[1]),
+                    mood: None,
+                    folder: None,
+                    winner_hp: None,
+                    t_ko: None,
+                    lead_changes: None,
+                    tags: Vec::new(),
+                    request: Some(RequestLink {
+                        fight: s(fight),
+                        handles: vec![s("@sample_cornet")],
+                        people: 1,
+                        comment: s("cornet vs trumpet please"),
+                    }),
+                }),
+            }],
+            next_id: 2,
+        }
+    }
+
+    #[test]
+    fn plan_rows_tick_the_top_fair_requests() {
+        let rows = [
+            row("Flute vs Tuba", RequestKind::New, fighters("FLUTE", "TUBA")),
+            row("Flute vs French Horn", RequestKind::New, fighters("FLUTE", "HORN")),
+            row(
+                "Alto Sax vs French Horn",
+                RequestKind::New,
+                fighters("ALTO SAX", "HORN"),
+            ),
+            row(
+                "French Horn vs Trombone",
+                RequestKind::Rematch,
+                fighters("HORN", "TROMBONE"),
+            ),
+            row(
+                "Marimba vs Vibraphone",
+                RequestKind::NotInApp,
+                Pair::Missing(s("Vibraphone")),
+            ),
+            row(
+                "Bari Sax vs Bass Sax",
+                RequestKind::New,
+                fighters("BARI SAX", "BASS SAX"),
+            ),
+            row("Cornet vs Trumpet", RequestKind::New, fighters("CORNET", "TRUMPET")),
+            row("Boss fight", RequestKind::OtherIdea, Pair::Missing(s("Boss fight"))),
+        ];
+        let uneven = Health::Uneven { side: 0, share: 0.63 };
+        let health_of = |r: &RequestRow| match r.fight.as_str() {
+            "Flute vs French Horn" => uneven.clone(),
+            "French Horn vs Trombone" => Health::CantMake {
+                reason: s("No test fight ends between 49 and 53 s."),
+            },
+            "Marimba vs Vibraphone" => Health::NotInApp { name: s("Vibraphone") },
+            _ => Health::Fair { left_share: 0.47 },
+        };
+        let plan = plan_rows(&rows, &made_for("Cornet vs Trumpet"), health_of);
+        let fights: Vec<&str> = plan.iter().map(|p| p.fight.as_str()).collect();
+        assert_eq!(
+            fights,
+            [
+                "Flute vs Tuba",
+                "Flute vs French Horn",
+                "Alto Sax vs French Horn",
+                "French Horn vs Trombone",
+                "Marimba vs Vibraphone",
+                "Bari Sax vs Bass Sax"
+            ]
+        );
+        let indexes: Vec<usize> = plan.iter().map(|p| p.index).collect();
+        assert_eq!(indexes, [0, 1, 2, 3, 4, 5]);
+        assert_eq!(
+            first_ticked(&plan, 3),
+            [
+                s("Flute vs Tuba"),
+                s("Alto Sax vs French Horn"),
+                s("Bari Sax vs Bass Sax")
+            ]
+        );
+        assert_eq!(first_ticked(&plan, 1), [s("Flute vs Tuba")]);
+        assert!(plan[1].tickable);
+        assert_eq!(plan[1].why, Some(health::line(&uneven, ["Flute", "French Horn"])));
+        assert_eq!(plan[1].why.as_deref(), Some("Uneven · Flute wins 63%"));
+        assert_eq!(plan[1].fighters, Some([s("FLUTE"), s("HORN")]));
+        assert!(!plan[3].tickable);
+        assert_eq!(plan[3].why.as_deref(), Some("No test fight ends between 49 and 53 s."));
+        assert!(!plan[4].tickable);
+        assert_eq!(plan[4].fighters, None);
+        assert_eq!(plan[4].why.as_deref(), Some("Vibraphone isn't a fighter yet."));
+        assert!(plan[0].tickable && plan[0].why.is_none());
+    }
+
+    #[test]
+    fn unchecked_and_checking_pairs_can_be_ticked() {
+        let rows = [
+            row("Flute vs Tuba", RequestKind::New, fighters("FLUTE", "TUBA")),
+            row("Cornet vs Trumpet", RequestKind::New, fighters("CORNET", "TRUMPET")),
+        ];
+        let health_of = |r: &RequestRow| {
+            if r.fight.starts_with("Flute") {
+                Health::Unchecked
+            } else {
+                Health::Checking
+            }
+        };
+        let plan = plan_rows(&rows, &History::default(), health_of);
+        assert!(plan.iter().all(|p| p.tickable));
+        assert!(first_ticked(&plan, 3).is_empty());
+    }
+
+    fn video(id: u64, made: u64, venue: &str, mood: Option<&str>, theme: &str) -> FightRecord {
+        FightRecord {
+            id,
+            fighters: [s("FLUTE"), s("TUBA")],
+            seed: Some(id),
+            winner: None,
+            made,
+            uploaded: false,
+            details: Some(FightDetails {
+                tempo_bpm: 120.0,
+                theme: s(theme),
+                handicap: vec![1.0, 1.0],
+            }),
+            video: Some(VideoFacts {
+                venue: s(venue),
+                mood: mood.map(s),
+                folder: None,
+                winner_hp: None,
+                t_ko: None,
+                lead_changes: None,
+                tags: Vec::new(),
+                request: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn recent_uses_come_newest_first() {
+        let main = VENUES[1];
+        let mut history = History {
+            fights: vec![
+                video(1, 100, main, Some(VENUE_MOODS[2]), "old"),
+                video(2, 300, VENUES[4], None, "jazz"),
+                video(3, 200, main, Some(VENUE_MOODS[1]), "rock"),
+            ],
+            next_id: 4,
+        };
+        history.fights.push(FightRecord {
+            video: None,
+            ..video(4, 400, VENUES[9], None, "march")
+        });
+        assert_eq!(recent_venues(&history), [s(VENUES[4]), s(main), s(main)]);
+        assert_eq!(recent_moods(&history), [s(VENUE_MOODS[1]), s(VENUE_MOODS[2])]);
+        assert_eq!(themes_since(&history, 200), [s("march"), s("jazz"), s("rock")]);
+    }
+
+    fn pair(stage: Stage) -> RunPair {
+        RunPair {
+            fighters: [s("FLUTE"), s("TUBA")],
+            request: None,
+            show: PairShow {
+                venue: s(VENUES[1]),
+                mood: s(VENUE_MOODS[0]),
+                theme: s("big_top"),
+                bars: 32,
+                rematch: false,
+            },
+            uneven: None,
+            stage,
+            handicap: None,
+            one_lead_change: false,
+            draft: None,
+            order: Vec::new(),
+            shown: 0,
+            post_day: None,
+            fixed: Vec::new(),
+        }
+    }
+
+    fn run(stages: Vec<Stage>) -> Run {
+        Run {
+            id: 1,
+            trust: Trust::FindIPick,
+            when: When::Now,
+            hold_at: None,
+            started: 0,
+            pairs: stages.into_iter().map(pair).collect(),
+        }
+    }
+
+    #[test]
+    fn the_phase_follows_the_pairs() {
+        let done = Stage::Done {
+            job: 3,
+            folder: std::path::PathBuf::from("out"),
+        };
+        let cases = [
+            (vec![Stage::Waiting, Stage::OnWall], Phase::Finding),
+            (
+                vec![Stage::Searching { fits: 3, checked: 512 }, Stage::Queued { job: 1 }],
+                Phase::Finding,
+            ),
+            (vec![Stage::OnWall, Stage::Queued { job: 1 }], Phase::Rendering),
+            (vec![Stage::Picked { seed: 4 }, Stage::Skipped], Phase::Rendering),
+            (vec![Stage::OnWall, done.clone()], Phase::Ended),
+            (vec![Stage::OnWall], Phase::OnYou),
+            (vec![Stage::Skipped, Stage::OnWall], Phase::OnYou),
+            (
+                vec![Stage::NoFit { reason: s("none") }, Stage::Failed { reason: s("gone") }],
+                Phase::Ended,
+            ),
+        ];
+        for (stages, want) in cases {
+            let r = run(stages.clone());
+            assert_eq!(r.phase(), want, "{stages:?}");
+            assert_eq!(
+                r.keeps_awake(),
+                matches!(want, Phase::Finding | Phase::Rendering),
+                "{stages:?}"
+            );
+        }
+        assert_eq!(run(vec![Stage::OnWall, Stage::Skipped, Stage::Waiting]).waiting(), 2);
+    }
+}

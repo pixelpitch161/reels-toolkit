@@ -4,6 +4,7 @@
 //! Nothing here holds an egui type or does any work; the screens draw from these values and the seam
 //! (`crate::seam`) carries them between the interface and the engine.
 
+pub mod autopilot;
 pub mod balance;
 pub mod desk;
 pub mod draft;
