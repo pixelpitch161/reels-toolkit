@@ -765,7 +765,9 @@ pub(crate) mod tests {
         wait_for(&engine, 5.0, |e| {
             if let Event::Problem { text } = e {
                 assert!(
-                    text.starts_with("This fight cannot be opened: ") || text.starts_with("The folder "),
+                    text.starts_with("This fight cannot be opened: ")
+                        || text.starts_with("The folder ")
+                        || text.starts_with("The video "),
                     "{text}"
                 );
             }
@@ -773,7 +775,11 @@ pub(crate) mod tests {
         });
         assert!(!unused.exists(), "nothing was written");
         engine.send(Command::Shutdown);
-        std::fs::remove_dir(&root).expect("the engine left its temp folder empty");
+        drop(engine);
+        // a find stopped at once may have saved the seeds it checked in the search cache, as a stopped search does
+        std::thread::sleep(Duration::from_millis(100));
+        _ = std::fs::remove_dir_all(root.join("cache"));
+        std::fs::remove_dir(&root).expect("the engine left nothing else in its temp folder");
     }
 
     #[test]

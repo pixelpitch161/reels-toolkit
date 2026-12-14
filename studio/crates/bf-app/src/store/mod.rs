@@ -5,6 +5,7 @@
 //! power cut in the middle of a write leaves the previous file as it was. A file the app cannot use is moved aside
 //! (`settings.toml` -> `settings.corrupt-1.toml`), never deleted.
 
+pub mod autopilot;
 pub mod health;
 pub mod history;
 pub mod library;
@@ -23,6 +24,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crate::model::Settings;
+use crate::model::autopilot::AutopilotBook;
 use crate::model::health::HealthBook;
 use crate::model::history::History;
 use crate::model::queue::Queue;
@@ -83,6 +85,11 @@ impl Paths {
     /// `config/health.toml`: each requested pair's last health check.
     pub fn health(&self) -> PathBuf {
         self.config.join("health.toml")
+    }
+
+    /// `config/autopilot.toml`: the autopilot's house rules, usual run and run.
+    pub fn autopilot(&self) -> PathBuf {
+        self.config.join("autopilot.toml")
     }
 
     /// `cache/shortlists`.
@@ -405,6 +412,8 @@ struct State {
     requests: Option<String>,
     /// The newest request health book not yet taken by the thread.
     health: Option<HealthBook>,
+    /// The newest autopilot book not yet taken by the thread.
+    autopilot: Option<AutopilotBook>,
     /// How many writes have been asked for.
     asked: u64,
     /// `asked` as it was when the newest finished round of writes began.
@@ -512,6 +521,14 @@ impl Writer {
         self.shared.work.notify_one();
     }
 
+    /// Asks for the autopilot's book to be saved. Returns at once.
+    pub fn autopilot(&self, book: &AutopilotBook) {
+        let mut state = self.shared.lock();
+        state.autopilot = Some(book.clone());
+        state.asked += 1;
+        self.shared.work.notify_one();
+    }
+
     /// Waits until everything asked for so far is on disk, or has failed and is in `problems`.
     pub fn flush(&self) {
         let mut state = self.shared.lock();
@@ -593,7 +610,8 @@ fn run(shared: &Shared, paths: &Paths) {
                     || state.queue.is_some()
                     || state.history.is_some()
                     || state.requests.is_some()
-                    || state.health.is_some();
+                    || state.health.is_some()
+                    || state.autopilot.is_some();
                 #[cfg(test)]
                 let pending = pending && !state.held;
                 if pending || state.closing {
@@ -607,6 +625,7 @@ fn run(shared: &Shared, paths: &Paths) {
                 && state.history.is_none()
                 && state.requests.is_none()
                 && state.health.is_none()
+                && state.autopilot.is_none()
             {
                 return;
             }
@@ -624,6 +643,7 @@ struct InFlight<'a> {
     history: Option<History>,
     requests: Option<String>,
     health: Option<HealthBook>,
+    autopilot: Option<AutopilotBook>,
 }
 
 impl Drop for InFlight<'_> {
@@ -647,6 +667,9 @@ impl Drop for InFlight<'_> {
         if state.health.is_none() {
             state.health = self.health.take();
         }
+        if state.autopilot.is_none() {
+            state.autopilot = self.autopilot.take();
+        }
     }
 }
 
@@ -659,6 +682,7 @@ fn write_pending(shared: &Shared, paths: &Paths) {
         history: None,
         requests: None,
         health: None,
+        autopilot: None,
     };
     let mark = {
         let mut state = shared.lock();
@@ -667,6 +691,7 @@ fn write_pending(shared: &Shared, paths: &Paths) {
         in_flight.history = state.history.take();
         in_flight.requests = state.requests.take();
         in_flight.health = state.health.take();
+        in_flight.autopilot = state.autopilot.take();
         state.asked
     };
     let mut problems = Vec::new();
@@ -722,6 +747,18 @@ fn write_pending(shared: &Shared, paths: &Paths) {
             )),
         }
         in_flight.health = None;
+    }
+    if let Some(book) = &in_flight.autopilot {
+        let path = paths.autopilot();
+        match autopilot::save_autopilot(&path, book) {
+            Ok(()) => files += 1,
+            Err(e) => problems.push(format!(
+                "The autopilot's run could not be saved in {}: {}.",
+                path.display(),
+                crate::seam::upkeep::without_os_errors(&e.to_string())
+            )),
+        }
+        in_flight.autopilot = None;
     }
     let mut state = shared.lock();
     for problem in problems {
