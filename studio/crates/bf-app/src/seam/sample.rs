@@ -773,6 +773,7 @@ pub fn library() -> Vec<(LibraryEntry, Frame)> {
             modified: noon_in_november_2026(day),
             problem: problem.map(str::to_string),
             post: None,
+            fight: None,
         };
         (entry, cover(colors))
     })

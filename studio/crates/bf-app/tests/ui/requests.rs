@@ -30,6 +30,24 @@ pub(crate) struct Slot {
 pub(crate) fn slot_harness<'a>(
     size: (f32, f32),
     vm: ViewModel,
+    draw: impl FnMut(&mut Ui, &ViewModel, &mut Vec<Action>) + 'a,
+) -> Harness<'a, Slot> {
+    harness_with(size, vm, true, draw)
+}
+
+/// As [`slot_harness`], for a view outside the desk (Episodes): the desk's keys are not taken.
+pub(crate) fn view_harness<'a>(
+    size: (f32, f32),
+    vm: ViewModel,
+    draw: impl FnMut(&mut Ui, &ViewModel, &mut Vec<Action>) + 'a,
+) -> Harness<'a, Slot> {
+    harness_with(size, vm, false, draw)
+}
+
+fn harness_with<'a>(
+    size: (f32, f32),
+    vm: ViewModel,
+    desk_keys: bool,
     mut draw: impl FnMut(&mut Ui, &ViewModel, &mut Vec<Action>) + 'a,
 ) -> Harness<'a, Slot> {
     let slot = Slot {
@@ -40,6 +58,8 @@ pub(crate) fn slot_harness<'a>(
         .with_size(vec2(size.0, size.1))
         .with_pixels_per_point(1.0)
         .with_render_cursor(false)
+        // short frames, so two clicks in a row are a double-click
+        .with_step_dt(0.05)
         .wgpu_setup(wgpu_setup())
         .with_context_setup(|ctx| {
             bf_app::theme::install(ctx);
@@ -53,7 +73,9 @@ pub(crate) fn slot_harness<'a>(
                     .layer_painter(egui::LayerId::background())
                     .rect_filled(all, 0.0, bf_app::theme::PANEL);
                 let mut out = Vec::new();
-                desk::keys(ui.ctx(), &slot.state.vm, &mut out);
+                if desk_keys {
+                    desk::keys(ui.ctx(), &slot.state.vm, &mut out);
+                }
                 draw(ui, &slot.state.vm, &mut out);
                 for action in out {
                     slot.log.push(action.clone());

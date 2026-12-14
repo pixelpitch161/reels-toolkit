@@ -32,7 +32,7 @@
 //!   ends.
 //!
 //! It never reads or writes a file and never touches a folder: `OpenFight` does not open the path, `CreateFolder`
-//! creates nothing, `RevealFolder` and `RevealFile` show nothing, `PickFolder` shows no dialog, a job saves nothing.
+//! creates nothing, `RevealFolder` and `RevealFile` show nothing, `DeleteVideo` deletes nothing, `PickFolder` shows no dialog, a job saves nothing.
 //!
 //! Every answer about the fight carries the generation of the command it answers, and every answer about a take or a
 //! job its take number or job id. A newer command of the same kind replaces the run in progress: a new balance run,
@@ -415,6 +415,7 @@ impl Engine {
             | Command::PreviewBusy(_)
             | Command::RevealFolder { .. }
             | Command::RevealFile { .. }
+            | Command::DeleteVideo { .. }
             | Command::Shutdown => {}
         }
     }

@@ -9,7 +9,7 @@ use std::time::UNIX_EPOCH;
 use chrono::TimeZone as _;
 
 use super::{pause_before_retry, retry_busy};
-use crate::model::library::{FolderState, LibraryEntry, PostTexts};
+use crate::model::library::{FolderFight, FolderState, LibraryEntry, PostTexts};
 use crate::model::take::Frame;
 
 /// The file that makes a folder a video folder.
@@ -39,7 +39,7 @@ const NOT_A_PNG: &str = "The cover could not be read as a PNG picture.";
 const NO_DATE: &str = "Date unknown";
 
 /// What a video's fight file says about it, as the engine reads it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FightSummary {
     /// "Flute vs Trombone".
     pub title: String,
@@ -48,6 +48,8 @@ pub struct FightSummary {
     pub seed: Option<u64>,
     /// The texts to post the video with (`None` when the reader gives none).
     pub post: Option<PostTexts>,
+    /// The fight it holds (`None` when the reader gives none).
+    pub fight: Option<FolderFight>,
 }
 
 /// One entry for each video under `root`, newest first (by the cover's modified time, then by folder).
@@ -127,6 +129,7 @@ fn video(folder: PathBuf, name: &str, read: &dyn Fn(&str) -> Result<FightSummary
         fight_path: None,
         problem: None,
         post: None,
+        fight: None,
     };
     let problem = match fight_files(&entry.folder).as_deref() {
         None => FOLDER_UNREADABLE.to_string(),
@@ -144,6 +147,7 @@ fn video(folder: PathBuf, name: &str, read: &dyn Fn(&str) -> Result<FightSummary
                     entry.colors = summary.colors;
                     entry.seed = summary.seed;
                     entry.post = summary.post;
+                    entry.fight = summary.fight;
                     return Some(entry);
                 }
                 Err(problem) => problem,
@@ -381,6 +385,7 @@ mod tests {
             colors: COLORS,
             seed: Some(text.len() as u64),
             post: None,
+            fight: None,
         })
     }
 
@@ -615,6 +620,7 @@ mod tests {
                     fight_path: Some(newer.join("flute_vs_trombone.toml")),
                     problem: None,
                     post: None,
+                    fight: None,
                 },
                 LibraryEntry {
                     folder: older.clone(),
@@ -625,6 +631,7 @@ mod tests {
                     fight_path: Some(older.join("tuba_vs_bass_drum.toml")),
                     problem: None,
                     post: None,
+                    fight: None,
                 },
             ]
         );
@@ -664,6 +671,7 @@ mod tests {
                     fight_path: Some(kept.join("flute_vs_trombone.toml")),
                     problem: None,
                     post: None,
+                    fight: None,
                 },
                 LibraryEntry {
                     folder: first.clone(),
@@ -674,6 +682,7 @@ mod tests {
                     fight_path: Some(first.join("flute_vs_trombone.toml")),
                     problem: None,
                     post: None,
+                    fight: None,
                 },
             ]
         );

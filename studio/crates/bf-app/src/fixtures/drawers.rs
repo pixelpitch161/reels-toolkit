@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use super::desk;
 use crate::model::desk::Drawer;
 use crate::model::history::{History, RequestLink, VideoFacts};
-use crate::model::library::{LibraryEntry, PostTexts};
+use crate::model::library::{FolderFight, LibraryEntry, PostTexts};
 use crate::seam::sample;
 use crate::state::ViewModel;
 
@@ -163,6 +163,7 @@ pub fn rendered(vm: &mut ViewModel, pair: [&str; 2], seed: u64, made: u64, uploa
             fight_path: Some(folder.join(format!("{stem}.toml"))),
             problem: None,
             post: Some(post_texts(&title)),
+            fight: None,
         });
         vm.library.covers.insert(folder, sample::cover(colors));
     }
@@ -204,6 +205,88 @@ pub fn to_post() -> (ViewModel, PostIds) {
         tuba_euphonium,
         uploaded,
         gone,
+    };
+    (vm, ids)
+}
+
+/// The ids of [`episodes`]' rows.
+pub struct EpisodeIds {
+    pub flute_tuba: u64,
+    pub tuba_euphonium: u64,
+    pub uploaded: u64,
+    /// The starter's Tuba vs Flute (seed 514), whose folder the Library holds.
+    pub old_with_folder: u64,
+}
+
+/// Episodes: the 27 episodes from before the app (all uploaded), Flute vs Tuba an hour ago for the request Flute vs
+/// Tuba (3 asked, not uploaded), Tuba vs Euphonium yesterday (not uploaded), Alto sax vs Clarinet three days ago
+/// (uploaded); the Library holds their folders, a folder for the old Tuba vs Flute (seed 514) and Oboe vs Bassoon
+/// (seed 662, two days ago), a folder the history has no row for.
+pub fn episodes() -> (ViewModel, EpisodeIds) {
+    let mut vm = desk::vm();
+    vm.history = crate::store::history::starter();
+    let uploaded = rendered(&mut vm, ["Alto sax", "Clarinet"], 4410, NOW - 3 * 86_400, true, true);
+    let tuba_euphonium = rendered(&mut vm, ["Tuba", "Euphonium"], 2207, NOW - 86_400, false, true);
+    let flute_tuba = rendered(&mut vm, ["Flute", "Tuba"], 890, NOW - 3_600, false, true);
+    let handles = vm.requests.rows[row_of(&vm, "Flute vs Tuba")]
+        .asks
+        .iter()
+        .map(|a| a.handle.clone())
+        .collect();
+    let mut facts = vm.history.fight(flute_tuba).unwrap().video.clone().unwrap();
+    facts.request = Some(RequestLink {
+        fight: "Flute vs Tuba".to_string(),
+        handles,
+        people: 3,
+        comment: "Tuba flattens the flute this time".to_string(),
+    });
+    vm.history.set_video(flute_tuba, facts);
+    let old_with_folder = 3;
+    assert_eq!(
+        vm.history.fight(3).map(|f| f.seed),
+        Some(Some(514)),
+        "the starter's Tuba vs Flute"
+    );
+    for (title, names, seed, made, fight) in [
+        (
+            "Tuba vs Flute",
+            ["TUBA", "FLUTE"],
+            514,
+            vm.history.fight(3).unwrap().made,
+            false,
+        ),
+        ("Oboe vs Bassoon", ["OBOE", "BASSOON"], 662, NOW - 2 * 86_400, true),
+    ] {
+        let names = names.map(str::to_string);
+        let stem = format!("{}_{seed}", crate::wording::folder_stem(&names));
+        let folder = videos().join(&stem);
+        vm.library.entries.push(LibraryEntry {
+            folder: folder.clone(),
+            title: title.to_string(),
+            colors: [[0x80; 3]; 2],
+            seed: Some(seed),
+            modified: made,
+            fight_path: Some(folder.join(format!("{stem}.toml"))),
+            problem: None,
+            post: Some(post_texts(title)),
+            fight: fight.then(|| FolderFight {
+                fighters: names.clone(),
+                details: crate::model::history::FightDetails {
+                    tempo_bpm: 120.0,
+                    theme: "big_top".to_string(),
+                    handicap: vec![1.0, 1.0],
+                },
+                venue: "jazz_club".to_string(),
+                mood: None,
+            }),
+        });
+        vm.library.covers.insert(folder, sample::cover([[0x80; 3], [0x60; 3]]));
+    }
+    let ids = EpisodeIds {
+        flute_tuba,
+        tuba_euphonium,
+        uploaded,
+        old_with_folder,
     };
     (vm, ids)
 }

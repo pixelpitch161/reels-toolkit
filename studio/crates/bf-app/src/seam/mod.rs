@@ -158,6 +158,11 @@ pub enum Command {
     RevealFolder {
         path: PathBuf,
     },
+    /// Delete a video's folder (Episodes' Delete, Task 15): only a folder holding nothing but what a render leaves,
+    /// each file by name, then the empty folder; else `Event::Problem` in words and nothing is deleted.
+    DeleteVideo {
+        folder: PathBuf,
+    },
     /// Show a file selected in its folder in the PC's file browser (Task 13): only a file that is there, else
     /// `Event::Problem`.
     RevealFile {

@@ -13,8 +13,8 @@
 //! - `CardFrames`, `ArenaPreviews` and `StopPictures` go to [`frames::handle`];
 //! - `CheckHealth` and `StopHealth` go to [`health::handle`];
 //! - `Enqueue`, `RunJob`, `CancelJob` and `CheckTools` go to [`jobs::handle`];
-//! - `ScanLibrary`, `OpenFight`, `OpenFightText`, `CheckFolder`, `CreateFolder`, `PickFolder`, `RevealFolder` and
-//!   `RevealFile` go to [`files::handle`].
+//! - `ScanLibrary`, `OpenFight`, `OpenFightText`, `CheckFolder`, `CreateFolder`, `PickFolder`, `RevealFolder`,
+//!   `RevealFile` and `DeleteVideo` go to [`files::handle`].
 //!
 //! **Ending.** `Shutdown`, or the interface dropping its [`EngineHandle`], ends the coordinator. As it ends it sets
 //! every cancel flag made with [`Ctx::cancel_flag`] and the engine's own stop flag ([`Ctx::stopping`]), refuses
@@ -346,7 +346,8 @@ fn route(h: &mut Handlers, describer: &Describer, ctx: &Ctx, command: Command) {
         | Command::CreateFolder { .. }
         | Command::PickFolder { .. }
         | Command::RevealFolder { .. }
-        | Command::RevealFile { .. }) => files::handle(&mut h.files, ctx, c),
+        | Command::RevealFile { .. }
+        | Command::DeleteVideo { .. }) => files::handle(&mut h.files, ctx, c),
     }
 }
 

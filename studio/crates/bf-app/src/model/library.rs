@@ -17,6 +17,20 @@ pub struct LibraryEntry {
     pub problem: Option<String>,
     /// The texts to post it with, from its fight file; `None` when that could not be read.
     pub post: Option<PostTexts>,
+    /// The fight its fight file holds, for a folder the history has no row for (Episodes ticks it in with this);
+    /// `None` when the file could not be read.
+    pub fight: Option<FolderFight>,
+}
+
+/// The fight a video's fight file holds, as the history keeps one (Task 15).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FolderFight {
+    /// The roster names, left then right.
+    pub fighters: [String; 2],
+    pub details: crate::model::history::FightDetails,
+    /// The arena (a `picture.venue` word) and, in the Main Event, its mood.
+    pub venue: String,
+    pub mood: Option<String>,
 }
 
 /// What the post panel copies for one video, from its fight file (Task 13).

@@ -201,3 +201,99 @@ fn ticking_a_post_uploaded_makes_its_request_done() {
     assert!(matches!(state_of(&row, &s.vm.history), RequestState::Done { .. }));
     assert_eq!(crate::state::post::shown(&s.vm), Some(ids.tuba_euphonium));
 }
+
+// Task 15
+
+#[test]
+fn episodes_tick_a_folder_with_no_row_into_the_history() {
+    use crate::model::episodes::{EpisodeKey, episodes};
+    let (vm, _) = drawers::episodes();
+    let mut s = AppState::showing(vm);
+    let folder = drawers::videos().join("oboe_vs_bassoon_662");
+    let before = s.vm.history.fights.len();
+    let fx = s.dispatch(Action::TickEpisode {
+        key: EpisodeKey::Folder(folder.clone()),
+        uploaded: true,
+    });
+    assert!(fx.iter().any(|e| matches!(e, Effect::SaveHistory(_))));
+    assert_eq!(s.vm.history.fights.len(), before + 1);
+    let rows = episodes(&s.vm.history, &s.vm.library.entries);
+    let oboe = rows.iter().find(|r| r.folder.as_ref() == Some(&folder)).unwrap();
+    assert!(oboe.id.is_some() && oboe.uploaded, "now a history row, ticked");
+    assert_eq!(oboe.fighters, ["OBOE".to_string(), "BASSOON".to_string()]);
+    assert_eq!(rows.len(), before + 1, "the folder is not listed twice");
+}
+
+#[test]
+fn episodes_delete_asks_then_removes_the_row_and_folder() {
+    use crate::model::episodes::EpisodeKey;
+    let (vm, ids) = drawers::episodes();
+    let mut s = AppState::showing(vm);
+    let key = EpisodeKey::Fight(ids.tuba_euphonium);
+    s.dispatch(Action::AskDeleteEpisode);
+    assert!(!s.vm.episodes.asking_delete, "nothing selected");
+    s.dispatch(Action::SelectEpisode(key.clone()));
+    s.dispatch(Action::AskDeleteEpisode);
+    assert!(s.vm.episodes.asking_delete);
+    s.dispatch(Action::KeepEpisode);
+    assert!(!s.vm.episodes.asking_delete && s.vm.history.fight(ids.tuba_euphonium).is_some());
+    s.dispatch(Action::AskDeleteEpisode);
+    let fx = s.dispatch(Action::DeleteEpisode(key));
+    let folder = drawers::videos().join("tuba_vs_euphonium_2207");
+    assert!(s.vm.history.fight(ids.tuba_euphonium).is_none());
+    assert!(!s.vm.library.entries.iter().any(|e| e.folder == folder));
+    assert_eq!(sent(&fx), [Command::DeleteVideo { folder }]);
+    assert!(fx.iter().any(|e| matches!(e, Effect::SaveHistory(_))));
+    assert_eq!(s.vm.episodes.selected, None);
+    assert!(!s.vm.episodes.asking_delete);
+    // an old episode with no folder: only its row goes
+    let fx = s.dispatch(Action::DeleteEpisode(EpisodeKey::Fight(0)));
+    assert!(sent(&fx).is_empty() && s.vm.history.fight(0).is_none());
+}
+
+#[test]
+fn episodes_reopen_rematch_post_and_show_file() {
+    use crate::model::desk::Drawer;
+    use crate::model::episodes::EpisodeKey;
+    let (vm, ids) = drawers::episodes();
+    let mut s = AppState::showing(vm);
+    let fx = s.dispatch(Action::ReopenEpisode(EpisodeKey::Fight(ids.flute_tuba)));
+    let fight_file = drawers::videos()
+        .join("flute_vs_tuba_890")
+        .join("flute_vs_tuba_890.toml");
+    assert_eq!(sent(&fx), [Command::OpenFight { path: fight_file }]);
+    assert!(
+        sent(&s.dispatch(Action::ReopenEpisode(EpisodeKey::Fight(0)))).is_empty(),
+        "no file on disk"
+    );
+    let fx = s.dispatch(Action::ShowEpisodeFile(EpisodeKey::Fight(ids.flute_tuba)));
+    assert_eq!(
+        sent(&fx),
+        [Command::RevealFile {
+            path: drawers::videos()
+                .join("flute_vs_tuba_890")
+                .join("flute_vs_tuba_890.mp4")
+        }]
+    );
+    s.dispatch(Action::PostEpisode(ids.tuba_euphonium));
+    assert_eq!(s.vm.desk.drawer, Some(Drawer::ToPost));
+    assert_eq!(crate::state::post::shown(&s.vm), Some(ids.tuba_euphonium));
+    s.dispatch(Action::RematchEpisode(EpisodeKey::Fight(ids.tuba_euphonium)));
+    assert_eq!(s.vm.draft.fighters, ["TUBA".to_string(), "EUPHONIUM".to_string()]);
+    assert_eq!(s.vm.draft.seed, None);
+}
+
+#[test]
+fn episodes_filters_close_a_hidden_selection() {
+    use crate::model::episodes::{EpisodeFilter, EpisodeKey};
+    let (vm, ids) = drawers::episodes();
+    let mut s = AppState::showing(vm);
+    s.set_clock(crate::state::requests::Clock::new(|| drawers::NOW));
+    s.dispatch(Action::SelectEpisode(EpisodeKey::Fight(ids.uploaded)));
+    s.dispatch(Action::FilterEpisodes(EpisodeFilter::ThisWeek));
+    assert_eq!(s.vm.episodes.selected, Some(EpisodeKey::Fight(ids.uploaded)));
+    s.dispatch(Action::FilterEpisodes(EpisodeFilter::NotUploaded));
+    assert_eq!(s.vm.episodes.selected, None);
+    s.dispatch(Action::EpisodeSearch("2207".to_string()));
+    assert_eq!(s.vm.episodes.search, "2207");
+}

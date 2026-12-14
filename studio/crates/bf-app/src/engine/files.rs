@@ -1,5 +1,5 @@
-//! Files and folders: `ScanLibrary`, `OpenFight`, `OpenFightText`, `CheckFolder`, `CreateFolder`, `PickFolder`
-//! and `RevealFolder`.
+//! Files and folders: `ScanLibrary`, `OpenFight`, `OpenFightText`, `CheckFolder`, `CreateFolder`, `PickFolder`,
+//! `RevealFolder`, `RevealFile` and `DeleteVideo`.
 //!
 //! Every command is answered on a thread of its own, so a slow or unplugged drive never holds up the coordinator:
 //!
@@ -22,15 +22,18 @@
 //! - `PickFolder`: the folder dialog, then `FolderPicked`. One dialog at a time: a `PickFolder` while one is open
 //!   is ignored (the open one answers). Once [`set_parent_window`] has been given the app's window, the dialog
 //!   belongs to it: it opens in front of the app, and the app's window takes no clicks while it is open.
+//! - `DeleteVideo`: deletes a video folder holding only what a render leaves (each file by name, then the empty
+//!   folder), else a `Problem` in words and nothing deleted ([`delete_video`]).
 //! - `RevealFile`: shows the file selected in its folder in the PC's file browser (`explorer.exe /select,`) without
 //!   waiting for it; only a file that is there is shown, else a `Problem` in words.
 //! - `RevealFolder`: shows the folder in the PC's file browser without waiting for it; only a folder that is there
 //!   is shown (never a file, which the browser would open with its program), else a `Problem` in words.
 //!
-//! Nothing here overwrites anything, and the one thing that deletes is [`clear_abandoned`]: only the files an
-//! unfinished render of this app wrote into its own hidden folder, by name, then that empty folder (its rules are
-//! on the function). The two calls that touch the desktop (the dialog and starting the file browser) are the
-//! functions in `desktop`; tests replace them, so no test opens a window.
+//! Nothing here overwrites anything, and two things delete, each only files by name and then the empty folder:
+//! [`delete_video`], a video folder the owner deleted in Episodes, holding only what a render leaves; and
+//! [`clear_abandoned`], the files an unfinished render of this app wrote into its own hidden folder (each one's
+//! rules are on the function). The calls that touch the desktop (the dialog, starting the file browser on a folder
+//! or a file) are the functions in `desktop`; tests replace them, so no test opens a window.
 //!
 //! One gap is accepted: an older open that passed its last check a moment before a newer open finishes could still
 //! send its answer after the newer one. The newer open sets the older one's flag before it starts, so the older
@@ -50,7 +53,7 @@ use bf_export::output;
 
 use super::convert::{draft_of, plain, title_of};
 use super::{Ctx, lock, problem};
-use crate::model::library::{FolderState, PostTexts};
+use crate::model::library::{FolderFight, FolderState, PostTexts};
 use crate::model::take::Frame;
 use crate::seam::{Command, Event};
 use crate::store::library::{self, FightSummary};
@@ -97,6 +100,18 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
         Command::CheckFolder { root, name } => folder(state, ctx, root, name, false),
         Command::CreateFolder { root } => folder(state, ctx, root, String::new(), true),
         Command::PickFolder { start } => pick(state, ctx, start),
+        Command::DeleteVideo { folder } => {
+            ctx.spawn(
+                "engine: delete video",
+                "deleting the video",
+                move |ctx| {
+                    if let Err(text) = delete_video(&folder) {
+                        ctx.emit(problem(text));
+                    }
+                },
+                problem,
+            );
+        }
         Command::RevealFile { path } => {
             ctx.spawn(
                 "engine: show file",
@@ -758,6 +773,16 @@ fn summary(text: &str) -> Result<FightSummary, String> {
         colors: [color_of(&names[0]), color_of(&names[1])],
         seed: ff.seed,
         post: Some(post_texts(&ff)),
+        fight: Some(FolderFight {
+            fighters: names.clone(),
+            details: crate::model::history::FightDetails {
+                tempo_bpm: ff.tempo_bpm,
+                theme: ff.music.theme.clone(),
+                handicap: ff.handicap.clone(),
+            },
+            venue: ff.picture.venue.clone(),
+            mood: (ff.picture.venue == bf_core::fightfile::VENUES[1]).then(|| ff.picture.venue_mood.clone()),
+        }),
     })
 }
 
@@ -1003,6 +1028,53 @@ fn reveal(path: &Path) -> Result<(), String> {
             folder.display()
         )
     })
+}
+
+/// Deletes the video folder `folder` (Episodes' Delete, after its question): only when it is a real folder (not a
+/// link, not hidden) holding nothing but plain files a render leaves there (`cover.png`, `caption.txt`, the
+/// encoding note, and files ending in `.mp4` or `.toml`); then each of those files by name, and the folder with
+/// `remove_dir` (only an empty folder). No recursive delete; anything else leaves the folder as it is, with why.
+pub(crate) fn delete_video(folder: &Path) -> Result<(), String> {
+    let shown = folder.display();
+    let name = folder
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let meta = fs::symlink_metadata(folder)
+        .map_err(|_| format!("The folder {shown} is not there any more, so there was nothing to delete."))?;
+    if !meta.is_dir() || name.is_empty() || name.starts_with('.') {
+        return Err(format!("{shown} is not a video folder, so it was not deleted."));
+    }
+    let listing =
+        fs::read_dir(folder).map_err(|_| format!("The folder {shown} could not be read, so it was not deleted."))?;
+    let mut files = Vec::new();
+    for entry in listing {
+        let entry = entry.map_err(|_| format!("The folder {shown} could not be read, so it was not deleted."))?;
+        let file = entry.file_name().to_string_lossy().into_owned();
+        let lower = file.to_lowercase();
+        let plain_file = entry.file_type().is_ok_and(|t| t.is_file());
+        let a_render_s = ["cover.png", "caption.txt", bf_export::encode::ENCODING_NOTE].contains(&lower.as_str())
+            || lower.ends_with(".mp4")
+            || lower.ends_with(".toml");
+        if !plain_file || !a_render_s {
+            return Err(format!(
+                "{shown} holds {file}, which the app did not make, so the folder was not deleted. Delete it from \
+                 File Explorer if you want it gone."
+            ));
+        }
+        files.push(entry.path());
+    }
+    for file in files {
+        fs::remove_file(&file).map_err(|_| {
+            format!(
+                "{} could not be deleted, so {shown} was only partly deleted. Close any program using it and delete the \
+                 folder from File Explorer.",
+                file.display()
+            )
+        })?;
+    }
+    fs::remove_dir(folder)
+        .map_err(|_| format!("The folder {shown} could not be deleted. Delete it from File Explorer."))
 }
 
 /// Shows the file `path` selected in its folder in the PC's file browser (Task 13): only a file that is there,
@@ -1744,11 +1816,43 @@ mod tests {
         assert_eq!(post.instagram, output::caption_text(&ff), "exactly caption.txt");
         assert_eq!(post.instagram, "Flute vs Trombone, who wins?\n\n#ballfight #flute\n");
         assert_eq!(post.tiktok, "Flute vs Trombone, who wins?\n\n#fyp #brass\n");
+        let fight = entries[0].fight.clone().expect("the fight it holds");
+        assert_eq!(fight.fighters, ["FLUTE".to_string(), "TROMBONE".to_string()]);
+        assert_eq!(fight.details.handicap, ff.handicap);
         // no Shorts texts: empty
         ff.captions.shorts.clear();
         assert_eq!(post_texts(&ff).youtube_title, "");
         assert_eq!(post_texts(&ff).youtube_description, "");
         finish(engine, &root);
+    }
+
+    #[test]
+    fn deleting_a_video_removes_only_what_a_render_left() {
+        let (_temp, videos) = output_folder("deleting_a_video_removes_only_what_a_render_left");
+        let folder = video(&videos, "flute_vs_trombone", &fight_toml(7, [1.0, 1.0]));
+        fs::write(folder.join("flute_vs_trombone.mp4"), b"video").unwrap();
+        fs::write(folder.join("caption.txt"), b"words").unwrap();
+        assert_eq!(delete_video(&folder), Ok(()));
+        assert!(!folder.exists());
+        // a folder holding something else is left whole
+        let mine = video(&videos, "tuba_vs_flute", &fight_toml(8, [1.0, 1.0]));
+        fs::write(mine.join("notes.docx"), b"mine").unwrap();
+        let why = delete_video(&mine).unwrap_err();
+        assert!(why.contains("notes.docx") && why.contains("was not deleted"), "{why}");
+        assert!(mine.join("cover.png").exists() && mine.join("notes.docx").exists());
+        let inner = video(&videos, "oboe_vs_flute", &fight_toml(9, [1.0, 1.0]));
+        fs::create_dir(inner.join("extra")).unwrap();
+        assert!(delete_video(&inner).is_err());
+        assert!(inner.join("cover.png").exists());
+        // hidden folders, files and missing folders are refused
+        let hidden = video(&videos, ".tmp-x", &fight_toml(1, [1.0, 1.0]));
+        assert!(delete_video(&hidden).is_err() && hidden.exists());
+        assert!(delete_video(&mine.join("cover.png")).is_err());
+        assert!(
+            delete_video(&videos.join("gone"))
+                .unwrap_err()
+                .contains("not there any more")
+        );
     }
 
     #[test]

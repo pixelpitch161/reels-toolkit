@@ -134,6 +134,8 @@ pub struct ViewModel {
     // Lane C (Tasks 12, 13, 15) adds its view fields below this line.
     /// The To post drawer: the video its panel shows and what was copied (Task 13).
     pub post: post::PostView,
+    /// Episodes: the filter, the search, the selected row and its Delete question (Task 15).
+    pub episodes: episodes::EpisodesView,
 }
 
 /// What to do when every fight tried fails the same check ([`ViewModel::theme_way_out`]).
@@ -570,6 +572,31 @@ pub enum Action {
     },
     /// The post panel's "Show file": the video file selected in its folder (Task 13).
     ShowPostFile(u64),
+    /// Episodes' search, by fighter, seed or handle (Task 15).
+    EpisodeSearch(String),
+    /// Episodes' filter chips (Task 15).
+    FilterEpisodes(crate::model::episodes::EpisodeFilter),
+    /// A row of Episodes clicked (Task 15).
+    SelectEpisode(crate::model::episodes::EpisodeKey),
+    /// A row's Uploaded tick in Episodes: the history's own; a folder with no row is recorded first (Task 15).
+    TickEpisode {
+        key: crate::model::episodes::EpisodeKey,
+        uploaded: bool,
+    },
+    /// Double-click or Enter: the row's fight file opened on the desk (Task 15).
+    ReopenEpisode(crate::model::episodes::EpisodeKey),
+    /// "Rematch": a new draft of the row's pair (Task 15).
+    RematchEpisode(crate::model::episodes::EpisodeKey),
+    /// "Post": To post open on the row's video (Task 15).
+    PostEpisode(u64),
+    /// "Show file": the row's video file selected in its folder (Task 15).
+    ShowEpisodeFile(crate::model::episodes::EpisodeKey),
+    /// "Delete": asks before deleting the selected row (Task 15).
+    AskDeleteEpisode,
+    /// "Keep it": the question goes away (Task 15).
+    KeepEpisode,
+    /// The question's "Delete": the history row and its video folder go (Task 15).
+    DeleteEpisode(crate::model::episodes::EpisodeKey),
 }
 
 /// The Matchups tab's own state: the selected row, and whether its deletion is being asked about.
@@ -757,6 +784,7 @@ impl AppState {
 
             // Lane C (Tasks 12, 13, 15) adds its view fields below this line.
             post: Default::default(),
+            episodes: Default::default(),
         };
         let mut state = AppState::bare(vm);
         state.after_restart();
@@ -985,6 +1013,17 @@ impl AppState {
             Action::SelectPost(id) => self.select_post(id),
             Action::PostCopied { id, what } => self.post_copied(id, what, &mut fx),
             Action::ShowPostFile(id) => self.show_post_file(id, &mut fx),
+            a @ (Action::EpisodeSearch(_)
+            | Action::FilterEpisodes(_)
+            | Action::SelectEpisode(_)
+            | Action::TickEpisode { .. }
+            | Action::ReopenEpisode(_)
+            | Action::RematchEpisode(_)
+            | Action::PostEpisode(_)
+            | Action::ShowEpisodeFile(_)
+            | Action::AskDeleteEpisode
+            | Action::KeepEpisode
+            | Action::DeleteEpisode(_)) => self.episodes_action(a, &mut fx),
         }
         self.settle(&mut fx);
         self.after_queue_run(Some(generation), &mut fx);

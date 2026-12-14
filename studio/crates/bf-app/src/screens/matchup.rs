@@ -618,7 +618,7 @@ fn bottom_strip(ui: &mut Ui, vm: &ViewModel, roster: &Roster, out: &mut Vec<Acti
 }
 
 /// The arenas as the "Arena" dropdown shows them, in [`bf_core::fightfile::VENUES`]' order.
-const VENUE_NAMES: [&str; 13] = [
+pub(crate) const VENUE_NAMES: [&str; 13] = [
     "Original",
     "Main Event",
     "Concert Hall",
@@ -635,7 +635,7 @@ const VENUE_NAMES: [&str; 13] = [
 ];
 
 /// The Main Event's moods as the "Mood" dropdown shows them, in [`bf_core::fightfile::VENUE_MOODS`]' order.
-const MOOD_NAMES: [&str; 5] = ["Purple", "Red hot", "Ice blue", "Black and gold", "Classic boxing"];
+pub(crate) const MOOD_NAMES: [&str; 5] = ["Purple", "Red hot", "Ice blue", "Black and gold", "Classic boxing"];
 
 /// The "Arena" row (2026-12-09): where the fight is drawn, and the Main Event's mood while it is chosen. Only the
 /// picture changes; the fight and its seeds stay the same.
