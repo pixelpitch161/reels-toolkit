@@ -116,6 +116,34 @@ impl RequestsView {
     }
 }
 
+/// The request fields a draft started from `row` carries: the row's fight, every handle, the example comment (else
+/// the first ask's words) and its pick, and how many asked (`StartRequest`, the autopilot's run).
+pub fn request_of(row: &RequestRow) -> Request {
+    let shown = if row.example.trim().is_empty() {
+        row.asks.first().map(|a| a.said.clone()).unwrap_or_default()
+    } else {
+        row.example.clone()
+    };
+    let pick = row
+        .asks
+        .iter()
+        .find(|a| a.said.trim() == shown.trim())
+        .and_then(|a| a.pick);
+    Request {
+        by: row
+            .asks
+            .iter()
+            .map(|a| a.handle.as_str())
+            .filter(|h| !h.is_empty())
+            .collect::<Vec<_>>()
+            .join(", "),
+        comment: shown,
+        pick,
+        count: (row.people > 0).then_some(row.people),
+        fight: Some(row.fight.clone()),
+    }
+}
+
 /// How long ago `then` was at `now` (seconds since 1970 UTC), in words: "just now", "5 minutes ago", "3 hours
 /// ago", "2 days ago"; a time after `now` is "just now".
 pub fn ago(then: u64, now: u64) -> String {
@@ -371,29 +399,7 @@ impl AppState {
         if let Some((handicap, _)) = &checked {
             draft.handicap = *handicap;
         }
-        let shown = if row.example.trim().is_empty() {
-            row.asks.first().map(|a| a.said.clone()).unwrap_or_default()
-        } else {
-            row.example.clone()
-        };
-        let pick = row
-            .asks
-            .iter()
-            .find(|a| a.said.trim() == shown.trim())
-            .and_then(|a| a.pick);
-        draft.request = Request {
-            by: row
-                .asks
-                .iter()
-                .map(|a| a.handle.as_str())
-                .filter(|h| !h.is_empty())
-                .collect::<Vec<_>>()
-                .join(", "),
-            comment: shown,
-            pick,
-            count: (row.people > 0).then_some(row.people),
-            fight: Some(row.fight.clone()),
-        };
+        draft.request = request_of(&row);
         self.vm.requests.selected = Some(i);
         // Started from the Requests drawer (Enter, "Make this video", a drag, N): it closes, so the fight cards show
         // and the next Enter is a fight's, never this request again.

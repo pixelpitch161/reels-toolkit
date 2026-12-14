@@ -723,7 +723,6 @@ pub struct AppState {
     /// The health lane (`health.rs`).
     health: health::Lane,
     /// The autopilot's run (`autopilot.rs`).
-    #[expect(dead_code, reason = "the run is built in the autopilot plan's Task 5")]
     autopilot: autopilot::Lane,
     /// The review wall (`review.rs`).
     #[expect(dead_code, reason = "the wall is built in the autopilot plan's Task 7")]
@@ -1191,6 +1190,9 @@ pub(crate) fn idle_shortlist(workers: usize) -> Shortlist {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod autopilot_tests;
 
 #[cfg(test)]
 mod desk_tests;
