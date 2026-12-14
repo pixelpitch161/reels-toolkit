@@ -313,7 +313,7 @@ fn number_size(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
 
 /// "Best quality" and "Faster", the chosen one inverted, then what they mean. A click on the other pushes
 /// `SetEncode`.
-fn encoding(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+pub(crate) fn encoding(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     ui.add_space((CONTROL_H - SEGMENT_H) / 2.0);
     let options: Vec<(&str, Option<&str>)> = EncodeChoice::ALL.iter().map(|c| (c.label(), None)).collect();
     let chosen = EncodeChoice::ALL.iter().position(|c| *c == vm.settings.encode);

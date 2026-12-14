@@ -1,1 +1,244 @@
-//! The fight cards and More (Task 10).
+//! The fight cards and More (Task 10), drawn in the right panel's own region (670 × 656 at the reference window,
+//! 510 × 556 at the smallest). The desk's keys go through `screens::desk::keys` first, as the app does.
+
+use bf_app::fixtures::recipe;
+use bf_app::model::desk::{RecipeRow, RightPanel};
+use bf_app::model::story::{self, StoryTag};
+use bf_app::screens::{cards, more};
+use bf_app::state::{Action, ViewModel};
+use egui::{Key, Rect, Ui};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
+
+use crate::common::gpu;
+use crate::recipe::{Desk, PANEL, PANEL_MIN, has, slot_harness};
+
+/// The right panel as the desk frame draws it: the cards, or a row's More.
+fn panel(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    match vm.desk.right {
+        RightPanel::More(row) => more::show(ui, vm, row, out),
+        _ => cards::show(ui, vm, out),
+    }
+}
+
+/// The cards on screen, top to bottom then left to right: (rect, seed).
+fn cards_on_screen(harness: &Harness<'_, Desk>, size: (f32, f32)) -> Vec<(Rect, u64)> {
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(size.0, size.1));
+    let mut found: Vec<(Rect, u64)> = harness
+        .query_all_by_role(egui::accesskit::Role::Button)
+        .filter_map(|n| {
+            let label = n.accesskit_node().label()?;
+            let seed = label.strip_prefix("Seed ")?.parse().ok()?;
+            Some((n.rect(), seed))
+        })
+        .filter(|(r, _)| screen.intersects(*r))
+        .collect();
+    found.sort_by(|a, b| (a.0.min.y, a.0.min.x).partial_cmp(&(b.0.min.y, b.0.min.x)).unwrap());
+    found
+}
+
+#[test]
+fn cards_show_frames_tags_and_ribbon() {
+    let _gpu = gpu();
+    let vm = recipe::cards();
+    let rows = vm.shortlist.rows.clone();
+    let fits = rows.iter().filter(|s| s.fits).count();
+    let names = vm.names();
+    let mut harness = slot_harness(PANEL, vm, panel);
+    harness.run();
+    assert!(has(&harness, "Fights"));
+    assert!(has(&harness, &format!("{fits} fit of 893 checked")));
+    assert!(has(&harness, &format!("All {fits}")));
+    for tag in StoryTag::ALL {
+        let n = rows.iter().filter(|s| s.fits && story::tags(s).contains(&tag)).count();
+        let short = if tag == StoryTag::LastSecondSwing {
+            "Last-second"
+        } else {
+            tag.words()
+        };
+        assert!(has(&harness, &format!("{short} {n}")), "the chip {short} {n}");
+    }
+    assert!(has(&harness, "Starred 0"));
+    let first = &rows[0];
+    for k in 1..=3 {
+        assert!(has(&harness, &format!("Seed {} frame {k}", first.seed)), "frame {k}");
+    }
+    assert!(has(&harness, &cards::result_words(first, &names)));
+    // a card that failed has no frames, one still drawn has grey boxes: neither has picture nodes
+    assert!(!has(&harness, &format!("Seed {} frame 1", rows[2].seed)));
+    // the tags of the cards on screen
+    let shown = cards_on_screen(&harness, PANEL);
+    let tagged = shown
+        .iter()
+        .filter_map(|(_, seed)| rows.iter().find(|s| s.seed == *seed))
+        .flat_map(story::tags)
+        .next();
+    if let Some(tag) = tagged {
+        assert!(has(&harness, tag.words()), "the tag {} on a card", tag.words());
+    }
+}
+
+#[test]
+fn tag_chips_filter_the_cards() {
+    let _gpu = gpu();
+    let vm = recipe::cards();
+    let rows = vm.shortlist.rows.clone();
+    let tag = StoryTag::ALL
+        .into_iter()
+        .max_by_key(|t| rows.iter().filter(|s| s.fits && story::tags(s).contains(t)).count())
+        .unwrap();
+    let with: Vec<u64> = rows
+        .iter()
+        .filter(|s| s.fits && story::tags(s).contains(&tag))
+        .map(|s| s.seed)
+        .collect();
+    assert!(!with.is_empty(), "the sample has a tagged fight");
+    let mut harness = slot_harness(PANEL, vm, panel);
+    harness.run();
+    let short = if tag == StoryTag::LastSecondSwing {
+        "Last-second"
+    } else {
+        tag.words()
+    };
+    harness.get_by_label(&format!("{short} {}", with.len())).click();
+    harness.run();
+    assert_eq!(harness.state().state.vm.desk.tag, Some(tag));
+    let shown: Vec<u64> = cards_on_screen(&harness, PANEL).into_iter().map(|(_, s)| s).collect();
+    assert!(
+        !shown.is_empty() && shown.iter().all(|s| with.contains(s)),
+        "{shown:?} of {with:?}"
+    );
+    harness
+        .get_by_label(&format!("All {}", rows.iter().filter(|s| s.fits).count()))
+        .click();
+    harness.run();
+    assert_eq!(harness.state().state.vm.desk.tag, None);
+}
+
+#[test]
+fn s_stars_the_selected_card_and_starred_filters() {
+    let _gpu = gpu();
+    let vm = recipe::cards();
+    let selected = vm.draft.seed.expect("a fight is selected");
+    let mut harness = slot_harness(PANEL, vm, panel);
+    harness.run();
+    harness.key_press(Key::S);
+    harness.run();
+    assert!(harness.state().state.vm.desk.stars.contains(&selected));
+    assert!(has(&harness, "Starred 1"));
+    harness.get_by_label("Starred 1").click();
+    harness.run();
+    let shown: Vec<u64> = cards_on_screen(&harness, PANEL).into_iter().map(|(_, s)| s).collect();
+    assert_eq!(shown, [selected], "only the starred card");
+    // a card's own star takes it off
+    harness.get_by_label(&format!("Star seed {selected}")).click();
+    harness.run();
+    assert!(harness.state().state.vm.desk.stars.is_empty());
+}
+
+#[test]
+fn enter_uses_the_selected_fight() {
+    let _gpu = gpu();
+    let vm = recipe::cards();
+    let other = vm
+        .shortlist
+        .rows
+        .iter()
+        .find(|s| Some(s.seed) != vm.draft.seed && s.fits)
+        .map(|s| s.seed)
+        .unwrap();
+    let mut harness = slot_harness(PANEL, vm, panel);
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert!(
+        harness.state().log.contains(&Action::UseSeed),
+        "{:?}",
+        harness.state().log
+    );
+    // a click selects another card: its take loads
+    if let Some((rect, _)) = cards_on_screen(&harness, PANEL).into_iter().find(|(_, s)| *s == other) {
+        harness.get_by_label(&format!("Seed {other}")).click();
+        harness.run();
+        assert!(harness.state().log.contains(&Action::SelectSeed(other)), "{rect:?}");
+    }
+}
+
+#[test]
+fn only_cards_on_screen_ask_for_frames() {
+    let _gpu = gpu();
+    let mut vm = recipe::cards();
+    vm.pictures.cards.clear();
+    let total = vm.shortlist.rows.iter().filter(|s| s.fits).count();
+    let mut harness = slot_harness(PANEL_MIN, vm, panel);
+    harness.run();
+    let asked: Vec<u64> = harness
+        .state()
+        .log
+        .iter()
+        .filter_map(|a| match a {
+            Action::CardsShown(seeds) => Some(seeds.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let on_screen: Vec<u64> = cards_on_screen(&harness, PANEL_MIN)
+        .into_iter()
+        .map(|(_, s)| s)
+        .collect();
+    assert!(!asked.is_empty(), "the cards on screen ask");
+    assert!(asked.len() < total, "not every card asks: {asked:?}");
+    assert!(
+        asked.iter().all(|s| on_screen.contains(s)),
+        "{asked:?} on {on_screen:?}"
+    );
+}
+
+#[test]
+fn more_opens_the_full_balance_controls() {
+    let _gpu = gpu();
+    let mut harness = slot_harness(PANEL, recipe::uneven(), panel);
+    harness.state_mut().state.dispatch(Action::More(RecipeRow::Balance));
+    harness.run();
+    for name in [
+        "Back to fights",
+        "Damage handicap",
+        "Auto-balance",
+        "Reset both to ×1.00",
+    ] {
+        assert!(has(&harness, name), "{name}");
+    }
+    assert!(!has(&harness, "Search seeds"), "the desk searches by itself");
+    harness.get_by_label("Back to fights").click();
+    harness.run();
+    assert_eq!(harness.state().state.vm.desk.right, RightPanel::Cards);
+    // Fighters' More holds the filters, Caption's the folder and encoding, Music's the fine tuning
+    for (row, name) in [
+        (RecipeRow::Fighters, "Show fights outside the beat sheet"),
+        (RecipeRow::Caption, "Change folder"),
+        (RecipeRow::Music, "Chord loop"),
+    ] {
+        harness.state_mut().state.dispatch(Action::More(row));
+        harness.run();
+        assert!(has(&harness, name), "{row:?}'s More has {name}");
+    }
+    // at the smallest window the balance controls scroll, and Back stays
+    let mut harness = slot_harness(PANEL_MIN, recipe::uneven(), panel);
+    harness.state_mut().state.dispatch(Action::More(RecipeRow::Balance));
+    harness.run();
+    assert!(has(&harness, "Back to fights") && has(&harness, "Auto-balance"));
+}
+
+#[test]
+fn one_column_in_a_narrow_panel() {
+    let _gpu = gpu();
+    let mut harness = slot_harness(PANEL, recipe::cards(), panel);
+    harness.run();
+    let wide = cards_on_screen(&harness, PANEL);
+    assert!(wide[0].0.min.y == wide[1].0.min.y, "two side by side: {wide:?}");
+    let mut harness = slot_harness(PANEL_MIN, recipe::cards(), panel);
+    harness.run();
+    let narrow = cards_on_screen(&harness, PANEL_MIN);
+    assert!(narrow[0].0.min.x == narrow[1].0.min.x, "one column: {narrow:?}");
+    assert!(narrow[0].0.max.x <= PANEL_MIN.0);
+}

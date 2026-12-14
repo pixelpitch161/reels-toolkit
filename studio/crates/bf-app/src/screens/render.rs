@@ -259,21 +259,8 @@ fn this_fight(ui: &mut Ui, vm: &ViewModel, column: Rect, out: &mut Vec<Action>) 
 
     // Where it saves.
     let mut c = child(ui, row(y, CONTROL_H), "saves to", centred);
-    c.spacing_mut().item_spacing.x = 0.0;
-    label_cell(&mut c, "Saves to");
-    c.add_space(LABEL_GAP);
+    saves_to(&mut c, vm, out);
     let stem = wording::folder_stem(&vm.draft.fighters);
-    let folder = format!(
-        "{}{MAIN_SEPARATOR}{stem}{MAIN_SEPARATOR}",
-        vm.settings.output_folder.display()
-    );
-    let change = button_w(&c, "Change folder");
-    let field_w = (c.available_width() - change - LABEL_GAP).max(0.0);
-    fields::read_field(&mut c, "Saves to", &folder, field_w);
-    c.add_space(LABEL_GAP);
-    if buttons::boxed(&mut c, "Change folder").clicked() {
-        out.push(Action::ChangeFolder);
-    }
     y += CONTROL_H + ROW_GAP;
     if let (FolderState::Ok { taken: true }, Some(seed)) = (&vm.folder, vm.draft.seed) {
         let mut c = child(ui, indented(y, small_h), "taken", centred);
@@ -304,6 +291,39 @@ fn this_fight(ui: &mut Ui, vm: &ViewModel, column: Rect, out: &mut Vec<Action>) 
         }
     }
     y + FIGHT_PAD
+}
+
+/// The "Saves to" row, laid left to right in `c`: the label, the video's folder and "Change folder" (the Render
+/// screen and the desk's Caption More panel).
+pub(crate) fn saves_to(c: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    c.spacing_mut().item_spacing.x = 0.0;
+    label_cell(c, "Saves to");
+    c.add_space(LABEL_GAP);
+    let stem = wording::folder_stem(&vm.draft.fighters);
+    let folder = format!(
+        "{}{MAIN_SEPARATOR}{stem}{MAIN_SEPARATOR}",
+        vm.settings.output_folder.display()
+    );
+    let change = button_w(c, "Change folder");
+    let field_w = (c.available_width() - change - LABEL_GAP).max(0.0);
+    fields::read_field(c, "Saves to", &folder, field_w);
+    c.add_space(LABEL_GAP);
+    if buttons::boxed(c, "Change folder").clicked() {
+        out.push(Action::ChangeFolder);
+    }
+}
+
+/// What a video of the draft saves, in its folder: "{stem}.mp4, cover.png, caption.txt and the fight file", and
+/// the folder's name when one of that name exists already.
+pub(crate) fn saved_files(vm: &ViewModel) -> Vec<String> {
+    let stem = wording::folder_stem(&vm.draft.fighters);
+    let mut lines = vec![format!("{stem}.mp4, cover.png, caption.txt and the fight file")];
+    if let (FolderState::Ok { taken: true }, Some(seed)) = (&vm.folder, vm.draft.seed) {
+        lines.push(format!(
+            "That folder exists, so this one will be named {stem}_seed{seed}."
+        ));
+    }
+    lines
 }
 
 /// A label of the "This fight" rows: body `MUTED`, 70 wide.
