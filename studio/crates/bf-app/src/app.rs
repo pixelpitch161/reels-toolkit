@@ -19,8 +19,9 @@ use crate::model::history::History;
 use crate::model::queue::Queue;
 use crate::model::take::Frame;
 use crate::model::{Notice, Settings};
-use crate::preview::audio::AudioOut;
+use crate::preview::audio::{AudioOut, NO_DEVICE, NoAudio};
 use crate::preview::player::{Now, Player};
+use crate::preview::wall::WallPlayers;
 use crate::screens::desk::{self, DeskLayout};
 use crate::seam::fake::{self, Pace};
 use crate::seam::{Command, EngineHandle, Waker};
@@ -80,6 +81,14 @@ struct Live {
     player: Player,
     /// Whether the preview was playing when last looked at, so `PreviewBusy` is sent when it changes.
     playing: bool,
+    /// The review wall's three players, made on the first wall effect (`make_wall`).
+    wall: Option<WallPlayers>,
+    /// What the wall's players are made with: the desk player's threads (each gets a third), their sound outputs,
+    /// the app's clock and its waker.
+    workers: usize,
+    wall_audio: Box<dyn Fn() -> Box<dyn AudioOut>>,
+    started: Instant,
+    waker: Waker,
 }
 
 /// The running app.
@@ -102,6 +111,8 @@ pub struct BfApp {
     pending: Vec<Effect>,
     /// The preview's one texture, 360 x 640, uploaded again for every picture the player gives.
     texture: Option<TextureHandle>,
+    /// The review wall's three textures, one per player.
+    wall_textures: [Option<TextureHandle>; 3],
     ctx: egui::Context,
     /// `shutdown` has run.
     closed: bool,
@@ -148,7 +159,7 @@ pub fn real_config(settings: &Settings, paths: Option<Paths>) -> EngineConfig {
 pub fn start(
     cc: &eframe::CreationContext<'_>,
     paths: Option<Paths>,
-    open_audio: impl FnOnce() -> Box<dyn AudioOut>,
+    open_audio: impl Fn() -> Box<dyn AudioOut> + 'static,
     kind: EngineKind,
 ) -> BfApp {
     start_with(cc, paths, open_audio, kind, Started::default())
@@ -169,7 +180,7 @@ pub struct Started {
 pub fn start_with(
     cc: &eframe::CreationContext<'_>,
     paths: Option<Paths>,
-    open_audio: impl FnOnce() -> Box<dyn AudioOut>,
+    open_audio: impl Fn() -> Box<dyn AudioOut> + 'static,
     kind: EngineKind,
     started: Started,
 ) -> BfApp {
@@ -235,6 +246,10 @@ pub fn start_with(
     };
     let mut app = BfApp::new(cc, boot);
     app.adapter = started.adapter;
+    // The review wall's players open their own sound outputs the same way, when the wall is first used.
+    if let Link::Live(live) = &mut app.link {
+        live.wall_audio = Box::new(open_audio);
+    }
     app
 }
 
@@ -343,6 +358,11 @@ impl BfApp {
             writer: boot.writer,
             player,
             playing: false,
+            wall: None,
+            workers,
+            wall_audio: Box::new(|| Box::new(NoAudio::new(NO_DEVICE))),
+            started,
+            waker: waker(&cc.egui_ctx),
         };
         BfApp::with(cc, state, Link::Live(Box::new(live)), pending)
     }
@@ -384,6 +404,7 @@ impl BfApp {
             link,
             pending,
             texture: None,
+            wall_textures: [None, None, None],
             ctx: cc.egui_ctx.clone(),
             closed: false,
             engine_stopped: None,
@@ -478,10 +499,75 @@ impl BfApp {
         self.texture.clone().filter(|_| shown)
     }
 
+    /// The review wall's players, once a frame: their new pictures into their textures, and the stills rule (when
+    /// the muted ones are too slow while Review shows, they show their card frames until the next pair).
+    fn wall_logic(&mut self, ctx: &egui::Context) {
+        let Link::Live(live) = &mut self.link else {
+            return;
+        };
+        let Some(wall) = &mut live.wall else {
+            return;
+        };
+        let pictures = wall.tick();
+        if wall.wants_repaint() {
+            ctx.request_repaint();
+        }
+        let slow = wall.too_slow();
+        for (slot, frame) in pictures.into_iter().enumerate() {
+            if let Some(frame) = frame {
+                self.wall_frame(slot, frame);
+            }
+        }
+        let review = &self.state.vm.review;
+        if slow && self.state.vm.view == crate::model::View::Review && review.pair.is_some() && !review.stills {
+            self.act(Action::Wall(crate::state::review::WallAction::Stills));
+        }
+    }
+
+    /// Loads `frame` into the wall texture of `slot`. A frame whose pixels do not fill it is ignored.
+    fn wall_frame(&mut self, slot: usize, frame: Frame) {
+        let (w, h) = (frame.w as usize, frame.h as usize);
+        if w == 0 || h == 0 || frame.rgb.len() != w * h * 3 {
+            return;
+        }
+        let image = egui::ColorImage::from_rgb([w, h], &frame.rgb);
+        match &mut self.wall_textures[slot] {
+            Some(texture) => texture.set(image, TextureOptions::NEAREST),
+            None => {
+                let name = format!("wall {slot}");
+                self.wall_textures[slot] = Some(self.ctx.load_texture(name, image, TextureOptions::NEAREST));
+            }
+        }
+    }
+
+    /// The wall's three pictures: each texture once its player has a picture to show.
+    fn wall_pictures(&self) -> [Option<TextureHandle>; 3] {
+        let shown = |slot: usize| match &self.link {
+            Link::Live(live) => live.wall.as_ref().is_some_and(|w| w.has_picture(slot)),
+            _ => true,
+        };
+        [0, 1, 2].map(|slot| self.wall_textures[slot].clone().filter(|_| shown(slot)))
+    }
+
     fn note(&mut self, began: Instant) {
         let ms = began.elapsed().as_secs_f32() * 1000.0;
         self.slowest_update_ms = self.slowest_update_ms.max(ms);
     }
+}
+
+/// The review wall's three players, made the first time the wall is used: each with a third of the desk player's
+/// threads (at least one) and its own sound output.
+fn make_wall(live: &mut Live) -> &mut WallPlayers {
+    live.wall.get_or_insert_with(|| {
+        let started = live.started;
+        let audio = [(); 3].map(|()| (live.wall_audio)());
+        WallPlayers::new(
+            (live.workers / 3).max(1),
+            audio,
+            Arc::new(move || started.elapsed()),
+            live.waker.clone(),
+        )
+    })
 }
 
 /// Carries out `effects`, each once.
@@ -520,8 +606,7 @@ fn carry_out(link: &mut Link, effects: Vec<Effect>) {
                     writer.autopilot(&book);
                 }
             }
-            // The wall's players come in the autopilot plan's Task 7.
-            (Link::Live(_), Effect::Wall(_)) => {}
+            (Link::Live(live), Effect::Wall(cmd)) => make_wall(live).run(cmd),
             (Link::Live(_), Effect::KeepAwake(on)) => crate::platform::keep_awake(on),
             (Link::Showing { sent }, Effect::Send(command)) => sent.push(command),
             (Link::Showing { .. } | Link::Blank, _) => {}
@@ -579,6 +664,7 @@ impl eframe::App for BfApp {
             }
         }
         carry_out(&mut self.link, later);
+        self.wall_logic(ctx);
         self.note(began);
     }
 
@@ -591,7 +677,9 @@ impl eframe::App for BfApp {
         desk::keys(ui.ctx(), &self.state.vm, &mut out);
         let picture = self.picture();
         let note = self.status_note.as_deref();
-        self.layout = desk::show(ui, &self.state.vm, note, picture.as_ref(), [None, None, None], &mut out);
+        let wall = self.wall_pictures();
+        let wall = [wall[0].as_ref(), wall[1].as_ref(), wall[2].as_ref()];
+        self.layout = desk::show(ui, &self.state.vm, note, picture.as_ref(), wall, &mut out);
         // The frame was drawn from the state before these actions: draw the next one from after. Asks for pictures
         // change nothing on screen until their answers come (which wake the app themselves), and are pushed every
         // frame until then, so they alone ask for no frame.

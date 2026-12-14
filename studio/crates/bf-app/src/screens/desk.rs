@@ -496,6 +496,23 @@ const LETTERS: [(Key, Action); 6] = [
     (Key::S, Action::StarSelected),
 ];
 
+/// The review wall's keys: 1, 2, 3 pick; Left, Right move the sound; M three more; H highlights or the whole fight;
+/// X skip the pair for now; Space pause all three.
+const WALL_KEYS: [(Key, crate::state::review::WallAction); 9] = {
+    use crate::state::review::WallAction;
+    [
+        (Key::Num1, WallAction::Pick(0)),
+        (Key::Num2, WallAction::Pick(1)),
+        (Key::Num3, WallAction::Pick(2)),
+        (Key::ArrowLeft, WallAction::ListenStep(-1)),
+        (Key::ArrowRight, WallAction::ListenStep(1)),
+        (Key::M, WallAction::More),
+        (Key::H, WallAction::Highlights),
+        (Key::X, WallAction::Skip),
+        (Key::Space, WallAction::PauseAll),
+    ]
+};
+
 /// The desk's keys (the plan's Global Constraints): R, P and Q open or close their drawers, N starts the next
 /// request, H turns Highlights on or off, F goes in or out of Theatre, S stars the selected fight, Enter starts the
 /// selected request while the Requests drawer is open and uses the selected fight while no drawer is, Ctrl+Enter adds
@@ -506,8 +523,9 @@ const LETTERS: [(Key, Action); 6] = [
 /// also left to any other focused control (a button Tab moved to clicks on Enter). Esc and Ctrl+Enter act from a
 /// text field as well. A letter with Ctrl held is not the letter's key.
 ///
-/// Outside the desk (Episodes, Settings) only R, P and Q act: they open their drawer on the desk. The rest are the
-/// desk's alone (Episodes handles its own Enter).
+/// Outside the desk only R, P and Q act: they open their drawer on the desk. On Review the wall's keys act too
+/// ([`WALL_KEYS`]), never while a text field has the keyboard. The rest are the desk's alone (Episodes handles its
+/// own Enter).
 pub fn keys(ctx: &Context, vm: &ViewModel, out: &mut Vec<Action>) {
     if vm.view != View::Desk {
         if ctx.text_edit_focused() {
@@ -517,6 +535,13 @@ pub fn keys(ctx: &Context, vm: &ViewModel, out: &mut Vec<Action>) {
             for (key, action) in &LETTERS[..3] {
                 if i.consume_key(Modifiers::NONE, *key) {
                     out.push(action.clone());
+                }
+            }
+            if vm.view == View::Review {
+                for (key, action) in WALL_KEYS {
+                    if i.consume_key(Modifiers::NONE, key) {
+                        out.push(Action::Wall(action));
+                    }
                 }
             }
         });
@@ -672,6 +697,46 @@ mod tests {
                 pressed(&vm, Modifiers::NONE, Key::R, true).is_empty(),
                 "{view:?}: R typed into a field"
             );
+        }
+    }
+
+    #[test]
+    fn wall_keys_act_only_on_review() {
+        use crate::state::review::WallAction;
+        let mut vm = fixtures::desk::vm();
+        vm.view = View::Review;
+        let wall = [
+            (Key::Num1, WallAction::Pick(0)),
+            (Key::Num2, WallAction::Pick(1)),
+            (Key::Num3, WallAction::Pick(2)),
+            (Key::ArrowLeft, WallAction::ListenStep(-1)),
+            (Key::ArrowRight, WallAction::ListenStep(1)),
+            (Key::M, WallAction::More),
+            (Key::H, WallAction::Highlights),
+            (Key::X, WallAction::Skip),
+            (Key::Space, WallAction::PauseAll),
+        ];
+        for (key, action) in &wall {
+            assert_eq!(press(&vm, *key), [Action::Wall(action.clone())], "{key:?}");
+            assert!(
+                pressed(&vm, Modifiers::NONE, *key, true).is_empty(),
+                "{key:?} typed into a field"
+            );
+        }
+        assert_eq!(
+            press(&vm, Key::R),
+            [Action::OpenDrawer(Drawer::Requests)],
+            "R still opens Requests"
+        );
+        assert_eq!(press(&vm, Key::Q), [Action::OpenDrawer(Drawer::Queue)]);
+        for view in [View::Desk, View::Autopilot, View::Episodes, View::Settings] {
+            vm.view = view;
+            for (key, action) in &wall {
+                assert!(
+                    !press(&vm, *key).contains(&Action::Wall(action.clone())),
+                    "{view:?}: {key:?} is the wall's"
+                );
+            }
         }
     }
 

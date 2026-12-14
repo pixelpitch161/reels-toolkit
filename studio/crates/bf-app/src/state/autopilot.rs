@@ -592,8 +592,8 @@ impl AppState {
             .filter(|p| matches!(p.stage, Stage::Balancing { .. } | Stage::Searching { .. }))
     }
 
-    /// The current run's pair at `i`.
-    fn run_pair_mut(&mut self, i: usize) -> Option<&mut RunPair> {
+    /// The current run's pair at `i` (the wall uses it too).
+    pub(super) fn run_pair_mut(&mut self, i: usize) -> Option<&mut RunPair> {
         self.vm.autopilot.book.run.as_mut()?.pairs.get_mut(i)
     }
 
@@ -616,8 +616,8 @@ impl AppState {
         self.pause_for_desk(fx);
     }
 
-    /// Keeps the autopilot's book (`config/autopilot.toml`).
-    fn save_book(&self, fx: &mut Vec<Effect>) {
+    /// Keeps the autopilot's book (`config/autopilot.toml`); the wall's picks, skips and M keep it too.
+    pub(super) fn save_book(&self, fx: &mut Vec<Effect>) {
         fx.push(Effect::SaveAutopilot(self.vm.autopilot.book.clone()));
     }
 

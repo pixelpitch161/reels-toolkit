@@ -160,7 +160,8 @@ fn planning_with(skip: Option<[&str; 2]>, fed: &str) -> AppState {
     s.vm.history = history();
     s.set_health_book(health_book(skip, fed));
     requests_upkeep(&mut s, Some(Ok(crate::fixtures::requests::SAMPLE.to_string())));
-    s.vm.autopilot.idle_known = true;
+    // A PC that says how long it has been idle (just used).
+    s.set_idle(Idle::fixed(Some(0)));
     s.take_later();
     s
 }
@@ -628,7 +629,7 @@ fn render_the_best_queues_the_first_fight() {
     }
     // A PC that cannot say when it is idle cannot choose it.
     let mut s = planning();
-    s.vm.autopilot.idle_known = false;
+    s.set_idle(Idle::fixed(None));
     act(&mut s, A::SetWhen(When::Idle));
     assert_eq!(s.vm.autopilot.plan.when, When::TONIGHT);
 }

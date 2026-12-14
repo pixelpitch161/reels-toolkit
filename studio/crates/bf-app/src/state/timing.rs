@@ -103,8 +103,9 @@ impl AppState {
         counts_idle(self.idle_seconds())
     }
 
-    /// How the PC's idle time is read from now on.
+    /// How the PC's idle time is read from now on; the Autopilot view knows at once whether the PC says.
     pub fn set_idle(&mut self, idle: Idle) {
+        self.vm.autopilot.idle_known = (idle.0)().is_some();
         self.timing.idle = idle;
     }
 
@@ -274,9 +275,10 @@ mod tests {
         assert!(!plain.vm.autopilot.idle_known);
     }
 
-    fn pair(stage: Stage) -> RunPair {
+    /// A pair of the desk's fight at `stage` (the run fails a pair with no fight kept, so it has the desk's).
+    fn pair(draft: &crate::model::draft::Draft, stage: Stage) -> RunPair {
         RunPair {
-            fighters: ["FLUTE".to_string(), "TROMBONE".to_string()],
+            fighters: draft.fighters.clone(),
             request: None,
             show: PairShow {
                 venue: bf_core::fightfile::VENUES[0].to_string(),
@@ -289,7 +291,7 @@ mod tests {
             stage,
             handicap: None,
             one_lead_change: false,
-            draft: None,
+            draft: Some(draft.clone()),
             order: Vec::new(),
             shown: 0,
             post_day: None,
@@ -297,14 +299,14 @@ mod tests {
         }
     }
 
-    fn run(stages: Vec<Stage>) -> Run {
+    fn run(s: &AppState, stages: Vec<Stage>) -> Run {
         Run {
             id: 1,
             trust: Trust::FindIPick,
             when: When::Now,
             hold_at: None,
             started: NOW,
-            pairs: stages.into_iter().map(pair).collect(),
+            pairs: stages.into_iter().map(|stage| pair(&s.vm.draft, stage)).collect(),
         }
     }
 
@@ -318,16 +320,16 @@ mod tests {
         let mut s = app(&clock, &idle);
         assert!(awake(&frame(&mut s)).is_empty(), "no run: nothing to say");
         // Start: the run finds.
-        s.vm.autopilot.book.run = Some(run(vec![Stage::Waiting]));
+        s.vm.autopilot.book.run = Some(run(&s, vec![Stage::Waiting]));
         assert_eq!(awake(&frame(&mut s)), vec![true]);
         assert!(awake(&frame(&mut s)).is_empty(), "said once");
         // Only the owner's picks are awaited: the PC may sleep.
         set_stage(&mut s, Stage::OnWall);
         assert_eq!(awake(&frame(&mut s)), vec![false]);
-        // A pick: queued and rendering keep it awake.
-        set_stage(&mut s, Stage::Queued { job: 1 });
+        // A pick keeps it awake (queued and rendering do too: `Run::keeps_awake`; the run follows those stages
+        // from real queue jobs).
+        set_stage(&mut s, Stage::Picked { seed: 7 });
         assert_eq!(awake(&frame(&mut s)), vec![true]);
-        set_stage(&mut s, Stage::Rendering { job: 1 });
         assert!(awake(&frame(&mut s)).is_empty());
         // Ended.
         set_stage(
@@ -340,8 +342,9 @@ mod tests {
         assert_eq!(awake(&frame(&mut s)), vec![false]);
         // A run that comes back finding keeps the PC awake again.
         let mut again = app(&clock, &idle);
+        let restored = run(&again, vec![Stage::Searching { fits: 3, checked: 900 }]);
         again.set_autopilot_book(AutopilotBook {
-            run: Some(run(vec![Stage::Searching { fits: 3, checked: 900 }])),
+            run: Some(restored),
             ..AutopilotBook::default()
         });
         assert_eq!(awake(&frame(&mut again)), vec![true]);
@@ -360,7 +363,7 @@ mod tests {
         let mut usual = app(&clock, &idle);
         usual.vm.autopilot.book.usual.self_start = crate::model::autopilot::SelfStart::Nightly;
         assert!(usual.waiting_for_time());
-        usual.vm.autopilot.book.run = Some(run(vec![Stage::OnWall]));
+        usual.vm.autopilot.book.run = Some(run(&usual, vec![Stage::OnWall]));
         assert!(!usual.waiting_for_time());
     }
 }

@@ -104,6 +104,8 @@ pub struct Player {
     /// Playing after a `Load`, waiting for the take's first picture: the clock has not started. Since when.
     waiting: Option<Duration>,
     stats: PlayerStats,
+    /// No sound is started (the review wall's players that are not heard); the wall clock keeps the time.
+    muted: bool,
 }
 
 impl Player {
@@ -147,6 +149,7 @@ impl Player {
             heard_at: Duration::ZERO,
             waiting: None,
             stats: PlayerStats::default(),
+            muted: false,
         }
     }
 
@@ -207,8 +210,25 @@ impl Player {
                 self.transport(action);
                 self.ask();
             }
-            // The review wall's muting (Task 7).
-            PlayerCmd::Mute(_) => {}
+            PlayerCmd::Mute(on) => {
+                if self.muted == on {
+                    return;
+                }
+                self.settle();
+                self.muted = on;
+                if on {
+                    // The picture goes on from where the sound was, on the wall clock.
+                    if self.sounding {
+                        self.audio.stop();
+                        self.sounding = false;
+                        self.restart_wall();
+                    }
+                } else if self.playing && self.waiting.is_none() {
+                    // The sound joins at the playhead.
+                    self.halt();
+                    self.play();
+                }
+            }
         }
     }
 
@@ -428,7 +448,7 @@ impl Player {
             // Neither the sound nor the wall clock starts before the first picture.
             return;
         }
-        if let Some(audio) = self.heard() {
+        if let Some(audio) = self.heard().filter(|_| !self.muted) {
             match self.audio.start(audio, self.pos, self.looping) {
                 Ok(()) => {
                     self.sounding = true;
@@ -1584,5 +1604,63 @@ mod tests {
         // Play from there plays at once, as before.
         act(&mut p, TransportAction::PlayPause);
         assert_eq!(log.lock().unwrap().starts, [(pos_of(10), true)]);
+    }
+
+    #[test]
+    fn a_muted_player_keeps_time_without_sound() {
+        let (mut p, hand, log) = faked();
+        load(&mut p, 1, TestSource::new(), 0, true);
+        started(&mut p);
+        sound(&mut p, 1);
+        assert_eq!(log.lock().unwrap().starts.len(), 1);
+        log.lock().unwrap().position = Some(pos_of(30));
+        p.run(PlayerCmd::Mute(true));
+        {
+            let log = log.lock().unwrap();
+            assert_eq!(log.stops, 1, "muting stops the sound");
+            assert_eq!(log.starts.len(), 1);
+        }
+        // The picture goes on from where the sound was, on the wall clock.
+        hand.forward(Duration::from_secs(1));
+        p.tick();
+        let v = p.view();
+        assert!(v.playing);
+        assert_eq!(v.frame, 60);
+        // A new take's sound, and a play after a pause, stay silent while muted.
+        load(&mut p, 2, TestSource::new(), 0, true);
+        started(&mut p);
+        sound(&mut p, 2);
+        act(&mut p, TransportAction::PlayPause);
+        act(&mut p, TransportAction::PlayPause);
+        assert!(p.view().playing);
+        assert_eq!(log.lock().unwrap().starts.len(), 1, "no sound while muted");
+    }
+
+    #[test]
+    fn unmuting_starts_the_sound_at_the_playhead() {
+        let (mut p, hand, log) = faked();
+        p.run(PlayerCmd::Mute(true));
+        load(&mut p, 1, TestSource::new(), 0, true);
+        started(&mut p);
+        sound(&mut p, 1);
+        hand.forward(Duration::from_secs(1));
+        p.tick();
+        assert_eq!(p.view().frame, 30);
+        assert!(log.lock().unwrap().starts.is_empty());
+        p.run(PlayerCmd::Mute(false));
+        {
+            let log = log.lock().unwrap();
+            assert_eq!(log.starts.len(), 1);
+            let (at, looping) = log.starts[0];
+            assert!((pos_of(30)..pos_of(31)).contains(&at), "the sound started at {at}");
+            assert!(looping);
+        }
+        // Unmuting a paused player starts nothing; its next play has sound.
+        p.run(PlayerCmd::Mute(true));
+        act(&mut p, TransportAction::PlayPause);
+        p.run(PlayerCmd::Mute(false));
+        assert_eq!(log.lock().unwrap().starts.len(), 1);
+        act(&mut p, TransportAction::PlayPause);
+        assert_eq!(log.lock().unwrap().starts.len(), 2);
     }
 }
