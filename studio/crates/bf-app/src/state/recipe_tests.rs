@@ -34,6 +34,8 @@ fn uploaded_flute_tuba(s: &mut AppState, theme: &str, venue: &str, made: u64) {
             lead_changes: Some(4),
             tags: Vec::new(),
             request: None,
+            run: None,
+            post_day: None,
         },
     );
     s.vm.history.set_uploaded(id, true);
@@ -149,6 +151,7 @@ fn show_choices_are_per_video_with_settings_as_defaults() {
         fighters: Some(draft.fighters.clone()),
         facts: None,
         show: Some(kept),
+        hold: None,
     };
     let made = FightFile::parse(&s.job_fight_toml(&spec)).expect("the job's fight file");
     assert_eq!(made.picture.number_size, 1.2);

@@ -497,6 +497,9 @@ fn carry_out(link: &mut Link, effects: Vec<Effect>) {
                     writer.health(&book);
                 }
             }
+            // The autopilot's file is written from its plan's Task 3, the wall's players come in its Task 7.
+            (Link::Live(_), Effect::SaveAutopilot(_) | Effect::Wall(_)) => {}
+            (Link::Live(_), Effect::KeepAwake(on)) => crate::platform::keep_awake(on),
             (Link::Showing { sent }, Effect::Send(command)) => sent.push(command),
             (Link::Showing { .. } | Link::Blank, _) => {}
         }
@@ -561,7 +564,7 @@ impl eframe::App for BfApp {
         desk::keys(ui.ctx(), &self.state.vm, &mut out);
         let picture = self.picture();
         let note = self.status_note.as_deref();
-        self.layout = desk::show(ui, &self.state.vm, note, picture.as_ref(), &mut out);
+        self.layout = desk::show(ui, &self.state.vm, note, picture.as_ref(), [None, None, None], &mut out);
         // The frame was drawn from the state before these actions: draw the next one from after. Asks for pictures
         // change nothing on screen until their answers come (which wake the app themselves), and are pushed every
         // frame until then, so they alone ask for no frame.

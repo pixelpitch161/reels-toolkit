@@ -44,7 +44,7 @@ pub struct FightRecord {
 }
 
 /// What one video holds beyond its fight (theme, tempo and handicap stay in [`FightDetails`]).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct VideoFacts {
     /// The arena (a `picture.venue` word).
     pub venue: String,
@@ -68,6 +68,16 @@ pub struct VideoFacts {
     /// The request it answers, if it was started from one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<RequestLink>,
+    /// The autopilot run that made it, if one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<u64>,
+    /// The day it is to be posted (an autopilot run that was Ready to post), kept as "2026-12-16".
+    #[serde(
+        default,
+        with = "crate::model::autopilot::opt_day",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub post_day: Option<chrono::NaiveDate>,
 }
 
 /// The request a video answers: the request list's row, who asked and what they said.
@@ -318,7 +328,40 @@ mod tests {
                 people: 3,
                 comment: "sample: tuba all the way".to_string(),
             }),
+            run: None,
+            post_day: None,
         }
+    }
+
+    #[test]
+    fn a_videos_run_and_posting_day_round_trip() {
+        let mut h = History::default();
+        let id = h.record(pair("FLUTE", "TUBA"), 3, None, 1_765_700_000);
+        let other = h.record(pair("CORNET", "TRUMPET"), 9, None, 1_765_700_100);
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 17);
+        h.set_video(
+            id,
+            VideoFacts {
+                run: Some(2),
+                post_day: day,
+                ..facts("jazz_club", None)
+            },
+        );
+        h.set_video(other, facts("ice_rink", None));
+        let text = toml::to_string(&h).unwrap();
+        assert_eq!(text.matches("post_day = \"2026-12-17\"").count(), 1, "{text}");
+        assert_eq!(text.matches("run = 2").count(), 1, "{text}");
+        let back: History = toml::from_str(&text).unwrap();
+        assert_eq!(back, h);
+        assert_eq!(
+            back.fight(id).and_then(|f| f.video.as_ref()).and_then(|v| v.post_day),
+            day
+        );
+        assert_eq!(
+            back.fight(other).and_then(|f| f.video.as_ref()).and_then(|v| v.run),
+            None
+        );
+        assert_eq!(VideoFacts::default().venue, "");
     }
 
     #[test]

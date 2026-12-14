@@ -24,6 +24,15 @@ pub const STEP_ORDER: [StepKey; 10] = [
 /// How many finished jobs the queue keeps.
 const KEEP_FINISHED: usize = 20;
 
+/// What a queued video waits for before it may start (an autopilot run's When): a time, or the PC being idle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Hold {
+    /// Until this time, in seconds since 1970 UTC.
+    At(u64),
+    /// Until the PC has been idle for 10 minutes.
+    Idle,
+}
+
 /// Everything a job needs to render one video, fixed when it is queued.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct JobSpec {
@@ -50,6 +59,9 @@ pub struct JobSpec {
     /// stand when it starts (and in a job queued before the desk).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show: Option<crate::model::draft::ShowChoices>,
+    /// What it waits for before it may start (an autopilot run's videos); `None` starts in turn, as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold: Option<Hold>,
 }
 
 /// One line of a job's check list.
@@ -476,6 +488,7 @@ mod tests {
             out_root: std::path::PathBuf::from("Videos/BALLFIGHT"),
             facts: None,
             show: None,
+            hold: None,
         };
         let job = |id, state| Job {
             id,
@@ -524,6 +537,30 @@ mod tests {
         assert_eq!(serde_json::from_str::<Queue>(&text).unwrap(), queue);
     }
 
+    #[test]
+    fn a_held_job_round_trips() {
+        let facts = crate::model::history::VideoFacts {
+            venue: "concert_hall".to_string(),
+            run: Some(4),
+            post_day: chrono::NaiveDate::from_ymd_opt(2026, 12, 16),
+            ..Default::default()
+        };
+        for hold in [Hold::At(1_765_800_000), Hold::Idle] {
+            let held = JobSpec {
+                hold: Some(hold),
+                facts: Some(facts.clone()),
+                ..spec("Flute vs Tuba")
+            };
+            let text = serde_json::to_string(&held).unwrap();
+            assert!(text.contains("\"post_day\":\"2026-12-16\""), "{text}");
+            assert_eq!(serde_json::from_str::<JobSpec>(&text).unwrap(), held, "{text}");
+        }
+        let free = spec("Flute vs Tuba");
+        let text = serde_json::to_string(&free).unwrap();
+        assert!(!text.contains("hold"), "{text}");
+        assert_eq!(serde_json::from_str::<JobSpec>(&text).unwrap(), free);
+    }
+
     fn spec(title: &str) -> JobSpec {
         JobSpec {
             fighters: None,
@@ -535,6 +572,7 @@ mod tests {
             out_root: std::path::PathBuf::from("Videos/BALLFIGHT"),
             facts: None,
             show: None,
+            hold: None,
         }
     }
 

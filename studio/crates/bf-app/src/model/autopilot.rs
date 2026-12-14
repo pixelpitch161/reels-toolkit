@@ -575,8 +575,8 @@ pub fn next_time(now: NaiveDateTime, hour: u8, minute: u8) -> NaiveDateTime {
     }
 }
 
-/// A day kept as text ("2026-12-14") in the autopilot's file.
-mod opt_day {
+/// A day kept as text ("2026-12-14") in the autopilot's file, the queue and the history.
+pub(crate) mod opt_day {
     use chrono::NaiveDate;
     use serde::{Deserialize as _, Deserializer, Serializer};
 
@@ -777,6 +777,8 @@ mod tests {
                         people: 1,
                         comment: s("cornet vs trumpet please"),
                     }),
+                    run: None,
+                    post_day: None,
                 }),
             }],
             next_id: 2,
@@ -896,6 +898,8 @@ mod tests {
                 lead_changes: None,
                 tags: Vec::new(),
                 request: None,
+                run: None,
+                post_day: None,
             }),
         }
     }

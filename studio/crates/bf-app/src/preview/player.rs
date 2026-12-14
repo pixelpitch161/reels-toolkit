@@ -207,6 +207,8 @@ impl Player {
                 self.transport(action);
                 self.ask();
             }
+            // The review wall's muting (Task 7).
+            PlayerCmd::Mute(_) => {}
         }
     }
 

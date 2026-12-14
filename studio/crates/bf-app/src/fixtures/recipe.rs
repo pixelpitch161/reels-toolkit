@@ -100,6 +100,8 @@ pub fn rematch() -> ViewModel {
             lead_changes: Some(4),
             tags: Vec::new(),
             request: None,
+            run: None,
+            post_day: None,
         },
     );
     vm.history.set_uploaded(id, true);

@@ -79,6 +79,8 @@ pub fn made_for(history: &mut History, pair: [&str; 2], fight: &str, seed: u64, 
                 people: 3,
                 comment: String::new(),
             }),
+            run: None,
+            post_day: None,
         },
     );
     history.set_uploaded(id, uploaded);
@@ -144,6 +146,8 @@ pub fn rendered(vm: &mut ViewModel, pair: [&str; 2], seed: u64, made: u64, uploa
             lead_changes: Some(4),
             tags: vec!["Photo finish".to_string(), "Back and forth".to_string()],
             request: None,
+            run: None,
+            post_day: None,
         },
     );
     vm.history.set_uploaded(id, uploaded);

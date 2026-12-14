@@ -242,6 +242,7 @@ fn spec(title: &str) -> JobSpec {
         out_root: root(),
         facts: None,
         show: None,
+        hold: None,
     }
 }
 
@@ -1533,6 +1534,8 @@ fn a_finished_job_records_its_video() {
             people: 5,
             comment: "sample: who wins?".to_string(),
         }),
+        run: None,
+        post_day: None,
     };
     assert_eq!(facts, want);
     // Done: the row keeps them, with the video's folder.
@@ -1586,6 +1589,8 @@ fn rendering_a_request_again_from_a_file_keeps_its_link() {
             people: 2,
             comment: "sample: who wins?".to_string(),
         }),
+        run: None,
+        post_day: None,
     };
     let render = |s: &mut AppState, id: JobId, facts: VideoFacts, at: u64| {
         let mut spec = spec("Flute vs Trombone");

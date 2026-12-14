@@ -229,9 +229,12 @@ impl AppState {
         {
             self.vm.removal = RemovalView::Closed;
         }
-        // The health lane decides last, with the queue's run and the upkeep as they now stand (`health.rs`).
+        // The health lane decides last, with the queue's run and the upkeep as they now stand (`health.rs`), then
+        // the autopilot's run (`autopilot.rs`) and the held videos (`timing.rs`).
         let mut later = std::mem::take(&mut self.later);
         self.health_tick(&mut later);
+        self.autopilot_tick(&mut later);
+        self.timing_tick(&mut later);
         self.later = later;
     }
 }

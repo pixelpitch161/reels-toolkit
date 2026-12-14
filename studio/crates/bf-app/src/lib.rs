@@ -6,6 +6,7 @@ pub mod fixtures;
 pub mod guide;
 pub mod icon;
 pub mod model;
+pub mod platform;
 pub mod preview;
 pub mod report;
 pub mod screens;

@@ -185,7 +185,7 @@ pub(crate) fn slot_showing<'a>(size: (f32, f32), vm: ViewModel, slot: Slot) -> H
 /// reference window, settled.
 pub(crate) fn desk_showing<'a>(vm: ViewModel) -> Harness<'a, ViewModel> {
     slot_showing(REF, vm, |ui, vm, out| {
-        bf_app::screens::desk::show(ui, vm, None, None, out);
+        bf_app::screens::desk::show(ui, vm, None, None, [None, None, None], out);
     })
 }
 

@@ -329,7 +329,12 @@ impl Engine {
                 let items = self.take_items(take, &draft);
                 self.take = Some(self.script(items));
             }
-            Command::Enqueue { draft, out_root, facts } => self.enqueue(&draft, out_root, facts),
+            Command::Enqueue {
+                draft,
+                out_root,
+                facts,
+                hold,
+            } => self.enqueue(&draft, out_root, facts, hold),
             Command::RunJob {
                 id,
                 fight_toml,
@@ -417,6 +422,13 @@ impl Engine {
             | Command::RevealFolder { .. }
             | Command::RevealFile { .. }
             | Command::Shutdown => {}
+            // The autopilot's commands (its plan's Tasks 3 and 4): not answered yet.
+            Command::FindFights { .. }
+            | Command::PauseFinding(_)
+            | Command::StopFinding
+            | Command::PlanCard { .. }
+            | Command::WallTakes { .. }
+            | Command::OpenFile { .. } => {}
             // The sample deletes nothing, and says the folder is gone, as the engine does for a folder it deleted.
             Command::DeleteVideo { folder } => self.side.emit(Event::VideoDeleted { folder, problem: None }),
         }
@@ -553,7 +565,13 @@ impl Engine {
         ]
     }
 
-    fn enqueue(&self, draft: &Draft, out_root: PathBuf, facts: Option<crate::model::history::VideoFacts>) {
+    fn enqueue(
+        &self,
+        draft: &Draft,
+        out_root: PathBuf,
+        facts: Option<crate::model::history::VideoFacts>,
+        hold: Option<crate::model::queue::Hold>,
+    ) {
         let (Some(seed), Some(fight_toml)) = (draft.seed, fight_toml(draft)) else {
             let problem = match draft.seed {
                 None => "Pick a seed first.".to_string(),
@@ -579,6 +597,7 @@ impl Engine {
                 fighters: Some(draft.fighters.clone()),
                 facts,
                 show: draft.show,
+                hold,
             },
         });
     }
@@ -968,6 +987,7 @@ mod tests {
             draft: flute_trombone(Some(seed)),
             out_root: out_root.to_path_buf(),
             facts: None,
+            hold: None,
         });
         let events = drain_until(handle, |e| matches!(e, Event::Enqueued { .. }));
         assert_eq!(events.len(), 1, "{events:?}");
@@ -1709,6 +1729,7 @@ mod tests {
             draft: flute_trombone(None),
             out_root: temp_root("odd"),
             facts: None,
+            hold: None,
         });
         let events = drain(&handle);
         assert!(matches!(&events[..], [Event::EnqueueFailed { .. }]), "{events:?}");

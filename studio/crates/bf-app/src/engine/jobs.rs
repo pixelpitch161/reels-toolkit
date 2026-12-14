@@ -96,7 +96,12 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
     // A job whose thread has ended leaves the only clone of its flag here.
     state.running.retain(|r| Arc::strong_count(&r.cancel) > 1);
     match command {
-        Command::Enqueue { draft, out_root, facts } => ctx.emit(enqueue(&draft, out_root, facts)),
+        Command::Enqueue {
+            draft,
+            out_root,
+            facts,
+            hold,
+        } => ctx.emit(enqueue(&draft, out_root, facts, hold)),
         Command::RunJob {
             id,
             fight_toml,
@@ -158,7 +163,12 @@ fn tools_answer(found: Result<bf_export::Ffmpeg, ExportError>) -> Result<String,
 }
 
 /// The answer to `Enqueue`: the job's spec, fixed now, or why the draft cannot be queued.
-fn enqueue(draft: &Draft, out_root: PathBuf, facts: Option<crate::model::history::VideoFacts>) -> Event {
+fn enqueue(
+    draft: &Draft,
+    out_root: PathBuf,
+    facts: Option<crate::model::history::VideoFacts>,
+    hold: Option<crate::model::queue::Hold>,
+) -> Event {
     let Some(seed) = draft.seed else {
         return Event::EnqueueFailed {
             problem: "Pick a seed first.".to_string(),
@@ -186,6 +196,7 @@ fn enqueue(draft: &Draft, out_root: PathBuf, facts: Option<crate::model::history
             fighters: Some(draft.fighters.clone()),
             facts,
             show: draft.show,
+            hold,
         },
     }
 }
@@ -719,6 +730,7 @@ mod tests {
             draft,
             out_root,
             facts: None,
+            hold: None,
         });
         match wait_for(engine, 10.0, |e| {
             matches!(e, Event::Enqueued { .. } | Event::EnqueueFailed { .. })
@@ -779,6 +791,7 @@ mod tests {
             out_root: PathBuf::from("unused"),
             facts: None,
             show: None,
+            hold: None,
         }
     }
 
@@ -1037,6 +1050,7 @@ mod tests {
             draft: d.clone(),
             out_root: root.join("out"),
             facts: None,
+            hold: None,
         });
         let Event::EnqueueFailed { problem } = wait_for(&engine, 5.0, |e| matches!(e, Event::EnqueueFailed { .. }))
         else {
@@ -1060,6 +1074,7 @@ mod tests {
             draft: d,
             out_root: root.join("out"),
             facts: None,
+            hold: None,
         });
         let Event::EnqueueFailed { problem } = wait_for(&engine, 5.0, |e| matches!(e, Event::EnqueueFailed { .. }))
         else {

@@ -1,20 +1,21 @@
 //! The real engine behind the seam: one coordinator thread that takes the interface's commands and hands each to
 //! the code that answers it.
 //!
-//! The coordinator never does long work itself. Describing a fight, loading the roster, and everything the seven
-//! handlers start (balance, search, takes, pictures, health, jobs, files) runs on a thread of its own, started with
+//! The coordinator never does long work itself. Describing a fight, loading the roster, and everything the eight
+//! handlers start (balance, search, takes, pictures, health, finding, jobs, files) runs on a thread of its own, started with
 //! [`Ctx::spawn`], and answers through the [`EventSender`] in [`Ctx`]. The coordinator's routing is written once,
 //! here:
 //!
 //! - `LoadRoster`, `DescribeFight`, `SetWorkers`, `PreviewBusy` and `Shutdown` are answered here;
 //! - `AutoBalance`, `Measure` and `StopBalance` go to [`balance::handle`];
 //! - `StartSearch`, `StopSearch` and `SetFilters` go to [`search::handle`];
-//! - `LoadTake` goes to [`takes::handle`];
+//! - `LoadTake` and `WallTakes` go to [`takes::handle`];
 //! - `CardFrames`, `ArenaPreviews` and `StopPictures` go to [`frames::handle`];
 //! - `CheckHealth` and `StopHealth` go to [`health::handle`];
+//! - `FindFights`, `PauseFinding`, `StopFinding` and `PlanCard` go to [`finder::handle`];
 //! - `Enqueue`, `RunJob`, `CancelJob` and `CheckTools` go to [`jobs::handle`];
 //! - `ScanLibrary`, `OpenFight`, `OpenFightText`, `CheckFolder`, `CreateFolder`, `PickFolder`, `RevealFolder`,
-//!   `RevealFile` and `DeleteVideo` go to [`files::handle`].
+//!   `RevealFile`, `DeleteVideo` and `OpenFile` go to [`files::handle`].
 //!
 //! **Ending.** `Shutdown`, or the interface dropping its [`EngineHandle`], ends the coordinator. As it ends it sets
 //! every cancel flag made with [`Ctx::cancel_flag`] and the engine's own stop flag ([`Ctx::stopping`]), refuses
@@ -43,6 +44,7 @@ pub mod balance;
 pub mod content;
 pub mod convert;
 pub mod files;
+pub mod finder;
 pub mod frames;
 pub mod health;
 pub mod jobs;
@@ -271,7 +273,7 @@ pub fn spawn(waker: Waker, config: EngineConfig) -> EngineHandle {
     handle
 }
 
-/// What the seven handlers keep between commands.
+/// What the eight handlers keep between commands.
 #[derive(Default)]
 struct Handlers {
     balance: balance::State,
@@ -279,6 +281,7 @@ struct Handlers {
     takes: takes::State,
     frames: frames::State,
     health: health::State,
+    finder: finder::State,
     jobs: jobs::State,
     files: files::State,
 }
@@ -331,11 +334,15 @@ fn route(h: &mut Handlers, describer: &Describer, ctx: &Ctx, command: Command) {
         c @ (Command::StartSearch { .. } | Command::StopSearch | Command::SetFilters { .. }) => {
             search::handle(&mut h.search, ctx, c)
         }
-        c @ Command::LoadTake { .. } => takes::handle(&mut h.takes, ctx, c),
+        c @ (Command::LoadTake { .. } | Command::WallTakes { .. }) => takes::handle(&mut h.takes, ctx, c),
         c @ (Command::CardFrames { .. } | Command::ArenaPreviews { .. } | Command::StopPictures) => {
             frames::handle(&mut h.frames, ctx, c)
         }
         c @ (Command::CheckHealth { .. } | Command::StopHealth) => health::handle(&mut h.health, ctx, c),
+        c @ (Command::FindFights { .. }
+        | Command::PauseFinding(_)
+        | Command::StopFinding
+        | Command::PlanCard { .. }) => finder::handle(&mut h.finder, ctx, c),
         c @ (Command::Enqueue { .. } | Command::RunJob { .. } | Command::CancelJob { .. } | Command::CheckTools) => {
             jobs::handle(&mut h.jobs, ctx, c)
         }
@@ -347,7 +354,8 @@ fn route(h: &mut Handlers, describer: &Describer, ctx: &Ctx, command: Command) {
         | Command::PickFolder { .. }
         | Command::RevealFolder { .. }
         | Command::RevealFile { .. }
-        | Command::DeleteVideo { .. }) => files::handle(&mut h.files, ctx, c),
+        | Command::DeleteVideo { .. }
+        | Command::OpenFile { .. }) => files::handle(&mut h.files, ctx, c),
     }
 }
 
@@ -681,6 +689,7 @@ pub(crate) mod tests {
                 draft: d.clone(),
                 out_root: unused.clone(),
                 facts: None,
+                hold: None,
             },
             Command::RunJob {
                 id: 1,
@@ -720,6 +729,34 @@ pub(crate) mod tests {
                 draft: d.clone(),
             },
             Command::StopHealth,
+            Command::FindFights {
+                run: 1,
+                pair: 0,
+                draft: d.clone(),
+                balance: false,
+                filters: Default::default(),
+            },
+            Command::PauseFinding(true),
+            Command::PauseFinding(false),
+            Command::StopFinding,
+            Command::PlanCard {
+                key: 1,
+                draft: d.clone(),
+                rematch: false,
+                intro: crate::seam::IntroPlan::default(),
+            },
+            Command::WallTakes {
+                takes: vec![crate::seam::WallTake {
+                    take: 2,
+                    draft: d.clone(),
+                    rematch: false,
+                    intro: crate::seam::IntroPlan::default(),
+                    number_size: 1.0,
+                }],
+            },
+            Command::OpenFile {
+                path: unused.join("video.mp4"),
+            },
             Command::LoadRoster,
         ];
         for c in commands {

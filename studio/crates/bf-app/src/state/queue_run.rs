@@ -97,6 +97,8 @@ pub fn video_facts(vm: &ViewModel) -> VideoFacts {
             story::tags(s).iter().map(|t| t.words().to_string()).collect()
         }),
         request,
+        run: None,
+        post_day: None,
     }
 }
 
@@ -203,6 +205,7 @@ impl AppState {
                         draft: self.vm.draft.clone(),
                         out_root: self.vm.settings.output_folder.clone(),
                         facts: Some(video_facts(&self.vm)),
+                        hold: None,
                     }));
                 }
             }

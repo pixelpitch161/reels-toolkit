@@ -26,7 +26,9 @@ use crate::model::View;
 use crate::model::desk::{Drawer, RecipeRow, RightPanel};
 use crate::model::requests::{Pair, RequestState, state_of};
 use crate::model::shortlist::SearchState;
-use crate::screens::{cards, episodes, more, post, queue_drawer, recipe, requests, settings, shell, stage, timeline};
+use crate::screens::{
+    autopilot, cards, episodes, more, post, queue_drawer, recipe, requests, review, settings, shell, stage, timeline,
+};
 use crate::state::{Action, ViewModel};
 use crate::theme::{
     CONTROL_H, DESK_TIMELINE_H, DESK_TIMELINE_MUSIC_H, DRAWER_W, FAINT, GROUND, HOVER, LINE, LINE_SOFT, MUTED,
@@ -98,14 +100,15 @@ impl DeskLayout {
     };
 }
 
-/// Draws `vm.view` into `ui` (the whole window), with `picture` on the stage when the player has one and `note` on
-/// the status bar's right (`BfApp::status_note`), pushing what the owner does into `out`. Returns where each region
-/// went.
+/// Draws `vm.view` into `ui` (the whole window), with `picture` on the stage when the player has one, `wall` on the
+/// review wall (its three players' pictures) and `note` on the status bar's right (`BfApp::status_note`), pushing
+/// what the owner does into `out`. Returns where each region went.
 pub fn show(
     ui: &mut Ui,
     vm: &ViewModel,
     note: Option<&str>,
     picture: Option<&TextureHandle>,
+    wall: [Option<&TextureHandle>; 3],
     out: &mut Vec<Action>,
 ) -> DeskLayout {
     let theatre = vm.desk.theatre;
@@ -145,8 +148,10 @@ pub fn show(
         let workspace = CentralPanel::default()
             .frame(fill(PANEL, 0))
             .show(ui, |ui| match vm.view {
+                View::Autopilot => autopilot::show(ui, vm, out),
+                View::Review => review::show(ui, vm, wall, out),
                 View::Episodes => episodes::show(ui, vm, out),
-                _ => settings::show(ui, vm, out),
+                View::Settings | View::Desk => settings::show(ui, vm, out),
             })
             .response
             .rect;
@@ -352,12 +357,22 @@ fn toolbar_row(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         ui.spacing_mut().item_spacing.x = 2.0;
         plain(ui, RichText::new("BALLFIGHT Studio").font(section()).color(TEXT));
         ui.add_space(16.0 - 2.0);
+        // Review counts the run's pairs waiting on the wall, when there are any.
+        let waiting = vm.autopilot.book.run.as_ref().map_or(0, |run| run.waiting());
         for (view, word) in [
             (View::Desk, "Desk"),
+            (View::Autopilot, "Autopilot"),
+            (View::Review, "Review"),
             (View::Episodes, "Episodes"),
             (View::Settings, "Settings"),
         ] {
-            if buttons::toggle(ui, word, vm.view == view).clicked() {
+            let on = vm.view == view;
+            let button = if view == View::Review && waiting > 0 {
+                keyed(ui, word, Some(waiting), None, on)
+            } else {
+                buttons::toggle(ui, word, on)
+            };
+            if button.clicked() {
                 out.push(Action::Go(view));
             }
         }
@@ -370,7 +385,7 @@ fn toolbar_row(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
                 (Drawer::ToPost, "To post", to_post, "P"),
                 (Drawer::Requests, "Requests", open_requests(vm), "R"),
             ] {
-                if keyed(ui, word, Some(count), key, open == Some(drawer)).clicked() {
+                if keyed(ui, word, Some(count), Some(key), open == Some(drawer)).clicked() {
                     out.push(Action::OpenDrawer(drawer));
                 }
             }
@@ -417,17 +432,21 @@ fn plain(ui: &mut Ui, text: RichText) {
 }
 
 /// A flat toggle button with a key cap: `word`, then `count` in mono `MUTED` when given, then `key` in a small
-/// outlined cap; inverted while `on`. Named "{word} {count}" (or "{word}") for the accessibility tree, selected while
-/// `on`. The drawer buttons and the timeline's Highlights and Theatre are drawn with it.
-pub(crate) fn keyed(ui: &mut Ui, word: &str, count: Option<usize>, key: &str, on: bool) -> Response {
+/// outlined cap when given; inverted while `on`. Named "{word} {count}" (or "{word}") for the accessibility tree,
+/// selected while `on`. The drawer buttons, the toolbar's Review with its count and the timeline's Highlights and
+/// Theatre are drawn with it.
+pub(crate) fn keyed(ui: &mut Ui, word: &str, count: Option<usize>, key: Option<&str>, on: bool) -> Response {
     let painter = ui.painter();
     let (text, muted) = if on { (ON_LIGHT, ON_LIGHT) } else { (TEXT, MUTED) };
     let word_g = painter.layout_no_wrap(word.to_owned(), body(), text);
     let count_g = count.map(|n| painter.layout_no_wrap(n.to_string(), value(), muted));
-    let key_g = painter.layout_no_wrap(key.to_owned(), small(), muted);
-    let cap_w = (key_g.size().x + 2.0 * CAP_PAD_X).max(CAP_H).ceil();
+    let key_g = key.map(|key| painter.layout_no_wrap(key.to_owned(), small(), muted));
+    let cap_w = key_g
+        .as_ref()
+        .map_or(0.0, |g| (g.size().x + 2.0 * CAP_PAD_X).max(CAP_H).ceil());
     let count_w = count_g.as_ref().map_or(0.0, |g| KEY_GAP + g.size().x);
-    let width = (2.0 * KEY_PAD_X + word_g.size().x + count_w + KEY_GAP + cap_w).ceil();
+    let key_w = key_g.as_ref().map_or(0.0, |_| KEY_GAP + cap_w);
+    let width = (2.0 * KEY_PAD_X + word_g.size().x + count_w + key_w).ceil();
     let (rect, response) = ui.allocate_exact_size(vec2(width, CONTROL_H), Sense::click());
     let name = match count {
         Some(n) => format!("{word} {n}"),
@@ -452,12 +471,14 @@ pub(crate) fn keyed(ui: &mut Ui, word: &str, count: Option<usize>, key: &str, on
             painter.galley(pos2(x.round(), mid(g.size().y)), g, muted);
             x += w;
         }
-        x += KEY_GAP;
-        let cap = Rect::from_min_size(pos2(x.round(), mid(CAP_H)), vec2(cap_w, CAP_H));
-        let edge = if on { ON_LIGHT } else { FAINT };
-        painter.rect_stroke(cap, RADIUS, Stroke::new(1.0, edge), StrokeKind::Inside);
-        let kx = cap.center().x - key_g.size().x / 2.0;
-        painter.galley(pos2(kx.round(), mid(key_g.size().y)), key_g, muted);
+        if let Some(key_g) = key_g {
+            x += KEY_GAP;
+            let cap = Rect::from_min_size(pos2(x.round(), mid(CAP_H)), vec2(cap_w, CAP_H));
+            let edge = if on { ON_LIGHT } else { FAINT };
+            painter.rect_stroke(cap, RADIUS, Stroke::new(1.0, edge), StrokeKind::Inside);
+            let kx = cap.center().x - key_g.size().x / 2.0;
+            painter.galley(pos2(kx.round(), mid(key_g.size().y)), key_g, muted);
+        }
         if response.has_focus() {
             focus_ring(painter, rect);
         }

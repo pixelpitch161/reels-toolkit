@@ -499,6 +499,25 @@ fn releasing_the_handicap_measures() {
 }
 
 #[test]
+fn the_new_views_open_from_the_toolbar_actions() {
+    let mut s = ready();
+    for view in [View::Autopilot, View::Review, View::Desk, View::Review, View::Autopilot] {
+        let fx = go(&mut s, view);
+        assert_eq!(s.vm.view, view);
+        assert_eq!(count(&fx, is_fight_work), 0, "{view:?}: {fx:?}");
+        let run_work = |c: &Command| {
+            matches!(
+                c,
+                Command::FindFights { .. } | Command::WallTakes { .. } | Command::Enqueue { .. }
+            )
+        };
+        assert_eq!(count(&fx, run_work), 0, "{view:?}: {fx:?}");
+    }
+    assert_eq!(s.vm.review.pair, None, "no run, so no pair on the wall");
+    assert_eq!(s.vm.autopilot.book.run, None);
+}
+
+#[test]
 fn opening_a_view_starts_no_work() {
     let mut s = ready();
     for view in [View::Episodes, View::Settings, View::Desk] {
@@ -2829,6 +2848,7 @@ fn foreground_work_stops_the_health_check() {
             fighters: None,
             facts: None,
             show: None,
+            hold: None,
         },
     });
     assert!(s.vm.queue.rendering().is_some());
