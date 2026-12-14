@@ -61,6 +61,34 @@ impl Default for PlanView {
     }
 }
 
+/// One pair of the run plan.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlanPair {
+    /// Roster names, left then right.
+    pub fighters: [String; 2],
+    /// The request's place in the request list, when the pair comes from one.
+    pub request: Option<usize>,
+}
+
+impl PlanView {
+    /// The run plan's pairs in its order: the ticked rows as the list orders them, then the pairs added by hand.
+    /// `shows` follows this order.
+    pub fn pairs(&self) -> Vec<PlanPair> {
+        let ticked = self.rows.iter().filter(|r| self.ticked.contains(&r.fight));
+        let from_rows = ticked.filter_map(|r| {
+            r.fighters.clone().map(|fighters| PlanPair {
+                fighters,
+                request: Some(r.index),
+            })
+        });
+        let added = self.added.iter().map(|f| PlanPair {
+            fighters: f.clone(),
+            request: None,
+        });
+        from_rows.chain(added).collect()
+    }
+}
+
 /// One of a run plan pair's menus, with its new value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cell {
@@ -170,5 +198,49 @@ impl AppState {
     /// The book kept in `config/autopilot.toml`, as the app starts.
     pub fn set_autopilot_book(&mut self, book: AutopilotBook) {
         self.vm.autopilot.book = book;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::health::Health;
+
+    fn row(index: usize, fight: &str, fighters: Option<[&str; 2]>) -> PlanRow {
+        PlanRow {
+            index,
+            fight: fight.to_string(),
+            fighters: fighters.map(|f| f.map(str::to_string)),
+            health: Health::Unchecked,
+            tickable: fighters.is_some(),
+            why: None,
+        }
+    }
+
+    #[test]
+    fn the_run_plan_lists_ticked_rows_in_list_order_then_added_pairs() {
+        let plan = PlanView {
+            rows: vec![
+                row(0, "Flute vs Tuba", Some(["FLUTE", "TUBA"])),
+                row(2, "Marimba vs Vibraphone", None),
+                row(3, "Cornet vs Trumpet", Some(["CORNET", "TRUMPET"])),
+                row(5, "Alto Sax vs Clarinet", Some(["ALTO_SAX", "CLARINET"])),
+            ],
+            ticked: ["Alto Sax vs Clarinet", "Flute vs Tuba", "Marimba vs Vibraphone"]
+                .map(str::to_string)
+                .into(),
+            added: vec![["PIANO".to_string(), "ORGAN".to_string()]],
+            ..PlanView::default()
+        };
+        let pairs: Vec<_> = plan.pairs().into_iter().map(|p| (p.fighters, p.request)).collect();
+        let f = |a: &str, b: &str| [a.to_string(), b.to_string()];
+        assert_eq!(
+            pairs,
+            vec![
+                (f("FLUTE", "TUBA"), Some(0)),
+                (f("ALTO_SAX", "CLARINET"), Some(5)),
+                (f("PIANO", "ORGAN"), None),
+            ]
+        );
     }
 }
