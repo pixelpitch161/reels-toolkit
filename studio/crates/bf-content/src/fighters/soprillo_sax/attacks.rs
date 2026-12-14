@@ -1,7 +1,7 @@
-//! SOPRILLO SAX's attacks as drawn: the shared kit (glows, bolts, sparks, flames), RUN RINGS as a live wire, the
-//! teleport with its row of afterimages, and COMES RIGHT BACK as a comet off the rope. `wire.rs` holds RUN RINGS'
-//! live wire and YOUR OWN SIZE, `world.rs` SMALL WORLD and `specials.rs` 33 CENTIMETRES. Everything is drawn from
-//! the fight's events (`bf_sim::brain::soprillo` lists them): the picture never changes the fight or its sound.
+//! SOPRILLO SAX's attacks as drawn: the shared kit (glows, bolts, sparks), the blink as a short circuit (QC5) and
+//! COMES RIGHT BACK as a slingshot off the rope (QC9). `wire.rs` holds RUN RINGS' live wire and YOUR OWN SIZE,
+//! `world.rs` SMALL WORLD and `specials.rs` 33 CENTIMETRES. Everything is drawn from the fight's events
+//! (`bf_sim::brain::soprillo` lists them): the picture never changes the fight or its sound.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::Event;
@@ -11,6 +11,7 @@ use bf_picture::camera::{Cam, V3};
 use bf_picture::img::Img;
 use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Pic};
 use bf_picture::ring::PictureCtx;
+use bf_picture::ring::ropes::RopeEv;
 
 use super::look::CANARY;
 
@@ -18,9 +19,6 @@ use super::look::CANARY;
 
 pub(super) const WHITE: V3 = bold::WHITE;
 pub(super) const INK: V3 = bold::INK;
-pub(super) const FIRE_OUT: V3 = [255.0, 84.0, 28.0];
-pub(super) const FIRE_MID: V3 = [255.0, 168.0, 36.0];
-pub(super) const FIRE_IN: V3 = [255.0, 244.0, 170.0];
 
 pub(super) type P2 = (f64, f64);
 
@@ -67,10 +65,6 @@ pub(super) fn glow<S: Surface + ?Sized>(s: &mut S, p: P2, q: P2, w: f64, col: V3
     }
 }
 
-pub(super) fn glow_dot<S: Surface + ?Sized>(s: &mut S, c: P2, r: f64, col: V3, a: f64) {
-    glow(s, c, c, r, col, a);
-}
-
 /// `n` sparks thrown from `c` `age` seconds ago: bright streaks that fly out round the direction `a0` (within
 /// `spread` radians), slow, and fall with `grav` (pixels a second squared; negative rises).
 #[allow(clippy::too_many_arguments)]
@@ -110,60 +104,6 @@ pub(super) fn sparks<S: Surface + ?Sized>(
         px::line(s, p0, p1, 3.0, INK, 0.5 * fade);
         px::line(s, p0, p1, 2.0, col, fade);
         px::disc(s, p1, 1.5, WHITE, fade);
-    }
-}
-
-/// A flame standing on `base`: `h` pixels tall, `w` wide, licking with `ph`.
-pub(super) fn flame<S: Surface + ?Sized>(s: &mut S, base: P2, h: f64, w: f64, ph: f64, a: f64) {
-    if !(h > 1.0 && w > 1.0) {
-        return;
-    }
-    let tongue = |k: f64, lean: f64| -> Vec<P2> {
-        let (hh, ww) = (h * k, w * k);
-        let sway = ww * 0.5 * dmath::sin(ph + lean);
-        let y = base.1 + (1.0 - k) * 1.5;
-        // a teardrop: narrow at the foot, a belly a third of the way up, a point that leans
-        let n = 8;
-        let side = |i: usize, sg: f64| {
-            let v = i as f64 / n as f64;
-            let hw = ww * 0.5 * (1.0 - v).sqrt() * (0.5 + 0.5 * dmath::sin(PI * (v * 1.7).min(1.0)));
-            (base.0 + sway * v * v + sg * hw, y - hh * v)
-        };
-        (0..=n)
-            .map(|i| side(i, -1.0))
-            .chain((0..n).rev().map(|i| side(i, 1.0)))
-            .collect()
-    };
-    let outer = tongue(1.0, 0.0);
-    let mut edge = outer.clone();
-    edge.push(outer[0]);
-    px::polyline(s, &edge, 3.0, INK, 0.8 * a);
-    px::poly(s, &outer, FIRE_OUT, a);
-    px::poly(s, &tongue(0.68, 0.9), FIRE_MID, a);
-    px::poly(s, &tongue(0.36, 1.7), FIRE_IN, a);
-}
-
-/// Rays that shoot out of `c`: thin wedges from `r0` to `r1`.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn rays<S: Surface + ?Sized>(
-    s: &mut S,
-    c: P2,
-    r0: f64,
-    r1: f64,
-    n: usize,
-    rot: f64,
-    w: f64,
-    col: V3,
-    a: f64,
-) {
-    for i in 0..n {
-        let ang = rot + TAU * i as f64 / n as f64;
-        let (cs, sn) = (dmath::cos(ang), dmath::sin(ang));
-        let (p0, p1) = ((c.0 + cs * r0, c.1 + sn * r0), (c.0 + cs * r1, c.1 + sn * r1));
-        let w = w.max(3.5);
-        let wedge = [(p0.0 - sn * w, p0.1 + cs * w), p1, (p0.0 + sn * w, p0.1 - cs * w)];
-        px::polyline(s, &[wedge[0], wedge[1], wedge[2], wedge[0]], 2.5, INK, 0.8 * a);
-        px::poly(s, &wedge, col, a);
     }
 }
 
@@ -234,6 +174,7 @@ pub(super) fn ink(k: usize, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, dra
     // SMALL WORLD goes first: it changes the light the others are drawn in
     super::world::ink(k, p, img, &c, f);
     super::wire::ink(k, p, img, &c, f);
+    toe_dust(k, p, img, &c);
     bounce(k, p, img, &c);
     blink(k, p, img, &c);
     super::specials::ink(k, p, img, &c, f);
@@ -245,313 +186,422 @@ pub(super) fn post(k: usize, p: &PictureCtx, img: &mut Img<u8>, f: &FrameCtx<'_>
     super::wire::post(k, p, img, &c, f);
     super::world::post(k, p, img, &c, f);
     super::specials::post(k, p, img, &c, f);
+    blink_post(k, p, img, &c);
 }
 
-// ---- the blink (Afterimages): it is gone from one place and stands in another, and the copies of itself it left
-// on the way fade one after the other
+// ---- the blink (QC5 short circuit): it goes out in a spark, a live-wire bolt jumps from where it was to where it
+// lands, straight through the enemy, and the enemy keeps a 33 CENTIMETRES cut that heals
+
+/// How long the bolt's after-glow, the cut and its healing last.
+const BOLT: f64 = 0.3;
+const BOLT_HOT: f64 = 0.07;
+const CUT_LIFE: f64 = 0.55;
+
+/// One blink: where it went from and to on the screen, and where the enemy was.
+struct Blink {
+    age: f64,
+    seed: u64,
+    from: P2,
+    to: P2,
+    cut: bool,
+}
+
+fn blinks<'a>(p: &'a PictureCtx, k: usize, c: &'a Cx, life: f64) -> impl Iterator<Item = Blink> + 'a {
+    recent(p, k, c.t, life + 0.05).filter_map(move |e| {
+        let age = c.t - e.t;
+        (e.kind == "fx_blink" && age < life).then(|| Blink {
+            age,
+            seed: seed_of(e),
+            from: bold::at(c.cam, e.f(3), e.f(4), 0.5),
+            to: bold::at(c.cam, e.f(5), e.f(6), 0.5),
+            cut: e.f(9) > 0.5,
+        })
+    })
+}
+
 fn blink(k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
-    const LAST: f64 = 0.62;
-    let (cam, t) = (c.cam, c.t);
-    for e in recent(p, k, t, LAST + 0.1) {
-        let age = t - e.t;
-        if e.kind != "fx_blink" || age >= LAST {
-            continue;
-        }
-        let (w0, w1, wf) = ([e.f(3), e.f(4)], [e.f(5), e.f(6)], [e.f(7), e.f(8)]);
-        let cut = e.f(9) > 0.5;
-        let from = bold::at(cam, w0[0], w0[1], 0.5);
-        let to = bold::at(cam, w1[0], w1[1], 0.5);
-        let rp = c.me.map_or(40.0, |b| b.1);
-        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
-        let len = dmath::hypot(dx, dy).max(1.0);
-        let d = (dx / len, dy / len);
-        let (nx, ny) = (-d.1, d.0);
-        let seed = seed_of(e);
-        // over the enemy it went through, behind itself
-        let mut m = super::specials::Masked {
-            img: &mut *img,
-            holes: c.me.iter().map(|b| (b.0, b.1)).collect(),
-        };
-        // the line it went down
-        if age < 0.2 {
-            let a = 1.0 - age / 0.2;
-            glow(&mut m, from, to, rp * 1.5, CANARY, 0.55 * a);
-            let wd = rp * 0.5 * a;
-            let streak = [
-                (from.0, from.1),
-                (from.0 + dx * 0.25 + nx * wd, from.1 + dy * 0.25 + ny * wd),
-                to,
-                (from.0 + dx * 0.25 - nx * wd, from.1 + dy * 0.25 - ny * wd),
-            ];
-            px::poly(&mut m, &streak, WHITE, 0.55 * a);
-        }
-        // the copies, each a little later and a little fainter than the one after it
-        let n = (len / (rp * 1.45)).round().clamp(3.0, 6.0) as i32;
-        for j in 0..n {
-            let u = f64::from(j) / f64::from(n);
-            let born = 0.36 * u;
-            let a = (1.0 - (age - born).max(0.0) / 0.24).clamp(0.0, 1.0) * (0.62 + 0.38 * u);
-            if a <= 0.0 {
-                continue;
-            }
-            let q = (from.0 + dx * u, from.1 + dy * u);
-            let r = rp * (0.82 + 0.16 * u);
-            px::disc(&mut m, q, r, CANARY, 0.55 * a);
-            px::disc(&mut m, (q.0 - r * 0.28, q.1 - r * 0.3), r * 0.3, WHITE, 0.5 * a);
-            px::ring(&mut m, q, r, 4.0, WHITE, a);
-            px::ring(&mut m, q, r + 3.5, 2.2, INK, 0.85 * a);
-        }
-        // where it was: the place folds shut
-        if age < 0.22 {
-            let w = age / 0.22;
-            let e1 = bold::ease_out(w);
-            let h = rp * (1.3 + 0.9 * e1);
-            let wd = rp * 0.9 * (1.0 - e1);
-            let fold = [
-                (from.0, from.1 - h),
-                (from.0 + wd, from.1),
-                (from.0, from.1 + h),
-                (from.0 - wd, from.1),
-            ];
-            px::ink_poly(img, &fold, WHITE, 1.0 - w);
-            sparks(img, from, age, 0.22, 6, 260.0, seed ^ 5, CANARY, 0.0, PI, 140.0);
-        }
-        // where it is now: it pops into place
-        if age < 0.26 {
-            let w = age / 0.26;
-            let e1 = bold::ease_out(w);
-            let at = c.me.map_or(to, |b| b.0);
-            px::ink_ring(img, at, rp * (1.0 + 1.1 * e1), 6.0 * (1.0 - w) + 1.0, WHITE, 1.0 - w);
-            px::ring(img, at, rp * (1.0 + 0.6 * e1), 3.0 * (1.0 - w), CANARY, 1.0 - w);
-            for j in 0..4 {
-                let a = TAU * f64::from(j) / 4.0 + 0.6;
-                let r = rp * (1.25 + 0.8 * e1);
-                px::glint(
-                    img,
-                    (at.0 + r * dmath::cos(a), at.1 + r * dmath::sin(a)),
-                    9.0 * (1.0 - w) + 2.0,
-                    WHITE,
-                    1.0 - w,
-                );
-            }
-        }
-        // the cut it made on the way through
-        if cut && age < 0.3 {
-            let w = age / 0.3;
-            let e1 = bold::ease_out(w);
-            let o = if age < 0.08 { c.foe.map(|b| b.0) } else { None }.unwrap_or(bold::at(cam, wf[0], wf[1], 0.5));
-            let fr = c.foe.map_or(60.0, |b| b.1);
-            let reach = fr * (1.25 + 0.9 * e1);
-            let wd = 11.0 * (1.0 - w) + 1.5;
-            let (p0, p1) = (
-                (o.0 - d.0 * reach, o.1 - d.1 * reach),
-                (o.0 + d.0 * reach, o.1 + d.1 * reach),
-            );
-            let slash = [p0, (o.0 + nx * wd, o.1 + ny * wd), p1, (o.0 - nx * wd, o.1 - ny * wd)];
-            px::polyline(
-                img,
-                &[slash[0], slash[1], slash[2], slash[3], slash[0]],
-                3.5,
-                INK,
-                0.85 * (1.0 - w),
-            );
-            px::poly(img, &slash, WHITE, 1.0 - w);
-            px::ink_star(img, o, 16.0 + 44.0 * e1, 7.0, 6, seed as f64, CANARY, 1.0 - w);
-            sparks(
-                img,
-                p1,
-                age,
-                0.3,
-                9,
-                440.0,
-                seed,
-                CANARY,
-                dmath::atan2(d.1, d.0),
-                0.9,
-                300.0,
-            );
-        }
-    }
-}
-
-// ---- JB: COMES RIGHT BACK
-
-fn bounce(k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
-    let (cam, t) = (c.cam, c.t);
-    let mut flying: Option<&Event> = None;
-    let mut last: Option<&Event> = None;
-    let mut landed: Option<&Event> = None;
-    for e in recent(p, k, t, 2.0) {
-        match e.kind.as_str() {
-            "spring" => {
-                flying = Some(e);
-                last = Some(e);
-                landed = None;
-            }
-            "spring_end" => {
-                flying = None;
-                landed = Some(e);
-            }
-            // 33 CENTIMETRES can start straight off the rope: the speck has its own picture
-            "tiny" => flying = None,
-            _ => {}
-        }
-    }
-
-    // ---- at the rope
-    if let Some(e) = last {
-        let age = t - e.t;
-        let (x, z, dx, dz) = (e.f(3), e.f(4), e.f(5), e.f(6));
-        let seed = seed_of(e);
-        let hit_at = c.me.map_or(bold::at(cam, x, z, 0.6), |b| b.0);
-        let hit_at = if age < 0.16 { hit_at } else { bold::at(cam, x, z, 0.6) };
-        let launch = match (c.me, c.foe) {
-            (Some(m), Some(fo)) if age < 0.16 => {
-                let l = dmath::hypot(fo.0.0 - m.0.0, fo.0.1 - m.0.1).max(1e-6);
-                ((fo.0.0 - m.0.0) / l, (fo.0.1 - m.0.1) / l)
-            }
-            _ => sdir(cam, [x, z], [dx, dz], 0.5),
-        };
-        if age < 0.28 {
-            // it lights on the rope
-            let u = age / 0.28;
-            glow_dot(img, hit_at, 120.0, FIRE_MID, 0.9 * (1.0 - u));
-            px::ink_star(
-                img,
-                hit_at,
-                22.0 + 70.0 * bold::ease_out(u),
-                9.0,
-                8,
-                seed as f64,
-                FIRE_IN,
-                1.0 - u,
-            );
-            sparks(
-                img,
-                hit_at,
-                age,
-                0.28,
-                12,
-                420.0,
-                seed,
-                FIRE_MID,
-                dmath::atan2(launch.1, launch.0),
-                2.2,
-                500.0,
-            );
-        }
-    }
-
-    // ---- on its way back, and the line it leaves across the ring for a moment after
-    let path = match (flying, landed, last) {
-        (Some(e), _, _) => c.me.map(|(me, rp)| (e, me, rp, 1.0, true)),
-        (None, Some(l), Some(e)) if t - l.t < 0.45 => Some((
-            e,
-            bold::at(cam, l.f(3), l.f(4), 0.6),
-            c.me.map_or(60.0, |b| b.1),
-            1.0 - (t - l.t) / 0.45,
-            false,
-        )),
-        _ => None,
-    };
-    if let Some((e, me, rp, fade, live)) = path {
-        let from = bold::at(cam, e.f(3), e.f(4), 0.6);
-        let (vx, vy) = (me.0 - from.0, me.1 - from.1);
-        let gone = dmath::hypot(vx, vy);
-        if gone > 4.0 && t - e.t > 0.16 {
-            let d = (vx / gone, vy / gone);
-            let (nx, ny) = (-d.1, d.0);
-            let ang = dmath::atan2(d.1, d.0);
-            let seed = seed_of(e);
-            let fr = c.fr;
-            // behind the balls: it is the thing in front
+    let f15 = (c.t * 15.0) as u64;
+    for b in blinks(p, k, c, BOLT) {
+        let age = b.age;
+        // the bolt, behind both balls: two frames white-hot, then a canary wire that thins away
+        {
             let mut m = super::specials::Masked {
                 img: &mut *img,
                 holes: super::specials::holes(c),
             };
-            // a comet: the tail burns behind it, and the line it flew stays alight
-            glow(&mut m, from, me, rp * 1.6, FIRE_MID, 0.6 * fade);
-            let n = (gone / 20.0) as usize;
-            for j in 0..=n {
-                let u = j as f64 * 20.0 / gone;
-                let q = (
-                    from.0 + d.0 * j as f64 * 20.0,
-                    from.1 + d.1 * j as f64 * 20.0 + rp * 0.5,
-                );
-                let h = rp * (0.5 + 0.9 * u) * (0.6 + 0.4 * px::rnd(seed, j as u64)) * fade;
-                flame(&mut m, q, h, h * 0.42, t * 21.0 + j as f64 * 1.7, fade.min(1.0));
+            let hot = age < BOLT_HOT;
+            let k = if hot {
+                1.0
+            } else {
+                1.0 - (age - BOLT_HOT) / (BOLT - BOLT_HOT)
+            };
+            // a cut goes through the enemy: the bolt jumps through it on the way, as if the enemy carried it
+            let via: Vec<P2> = match (b.cut, c.foe) {
+                (true, Some((o, _))) => vec![b.from, o, b.to],
+                _ => vec![b.from, b.to],
+            };
+            let pts = super::wire::step_bolt(&via, if hot { 6.0 } else { 3.5 }, b.seed + f15 * 7, 6.0);
+            let (wi, wc, col) = if hot {
+                (8.0, 4.0, WHITE)
+            } else {
+                (3.0 + 4.0 * k, 1.2 + 2.8 * k, CANARY)
+            };
+            px::polyline(&mut m, &pts, wi, INK, 1.0);
+            px::polyline(&mut m, &pts, wc, col, 1.0);
+        }
+        // it goes out in a spark
+        if age < 0.25 {
+            sparks(
+                img,
+                b.from,
+                age,
+                0.25,
+                10,
+                220.0,
+                b.seed ^ 5,
+                CANARY,
+                -PI / 2.0,
+                TAU,
+                160.0,
+            );
+        }
+        if age < 0.1 {
+            let ro = 11.0 * (1.0 - age / 0.1) + 3.5;
+            super::wire::star(img, b.from, ro, ro * 0.42, 8, b.seed as f64 * 0.7, CANARY, 1.0, 2.0);
+        }
+        // and pops in where it lands: a white ring that opens and thins
+        if age < 0.2 {
+            let u = age / 0.2;
+            let (at, rp) = c.me.unwrap_or((b.to, 20.0));
+            px::ink_ring(
+                img,
+                at,
+                rp * (1.05 + 0.7 * bold::ease_out(u)),
+                2.0 * (1.0 - u) + 0.6,
+                WHITE,
+                1.0,
+            );
+        }
+    }
+}
+
+/// The cut the blink leaves on the enemy and the star where it came out, over the hit flash (`after_post`).
+fn blink_post(k: usize, p: &PictureCtx, img: &mut Img<u8>, c: &Cx) {
+    let Some((o, rp)) = c.foe else {
+        return;
+    };
+    for b in blinks(p, k, c, CUT_LIFE).filter(|b| b.cut) {
+        let age = b.age;
+        let (dx, dy) = (b.to.0 - b.from.0, b.to.1 - b.from.1);
+        let len = dmath::hypot(dx, dy);
+        if len < 1.0 {
+            continue;
+        }
+        let d = (dx / len, dy / len);
+        // the bolt jumped through the enemy's middle; the cut goes across it the way the blink went, a little off
+        // the middle so two in a row do not sit on one line
+        let n = (-d.1, d.0);
+        let r = rp * 0.88;
+        let off = (px::rnd(b.seed, 3) - 0.5) * 0.7;
+        let mid = (o.0 + n.0 * off * rp, o.1 + n.1 * off * rp);
+        let heal = ((age - CUT_LIFE * 0.45) / (CUT_LIFE * 0.55)).clamp(0.0, 1.0);
+        let half = (r * r - off * off * rp * rp).max(0.0).sqrt() * (1.0 - heal);
+        if half >= 1.0 {
+            let (a, e) = (
+                (mid.0 - d.0 * half, mid.1 - d.1 * half),
+                (mid.0 + d.0 * half, mid.1 + d.1 * half),
+            );
+            let w = if age < 0.08 {
+                2.4
+            } else {
+                1.2 + dmath::sin(PI * (age / BOLT).min(1.0))
+            };
+            let col = if age < 0.06 { WHITE } else { CANARY };
+            px::line(img, a, e, w + 2.0, INK, 1.0);
+            px::line(img, a, e, w, col, 1.0);
+        }
+        if age < 0.12 {
+            let full = (r * r - off * off * rp * rp).max(0.0).sqrt();
+            let q = (mid.0 + d.0 * (full + 2.0), mid.1 + d.1 * (full + 2.0));
+            let ro = 8.5 * (1.0 - age / 0.12) + 3.0;
+            super::wire::star(img, q, ro, ro * 0.42, 6, b.seed as f64 * 0.3, WHITE, 1.0, 1.5);
+        }
+    }
+}
+
+// ---- QC9 the slingshot: COMES RIGHT BACK's rope is pulled back under it into a V while it is held, then snaps
+// through and fires it back with speed lines (the fight itself is unchanged: the rope only looks stretched)
+
+/// How long the rope holds it (bf-sim's `SPRING_STRETCH`), how far it is pulled back (ring units) and how long the
+/// rope twangs after.
+pub(super) const SLING_HOLD: f64 = 0.16;
+const SLING_PULL: f64 = 0.7;
+const SLING_LIFE: f64 = SLING_HOLD + 0.7;
+
+/// One shot: when it met the rope, the rope's side, where along it (0..1), the side's outward direction, and the
+/// rope's own give it replaces.
+pub(super) struct Sling {
+    pub t: f64,
+    side: usize,
+    uc: f64,
+    /// The point it met on the straight rope.
+    base: [f64; 2],
+    pub outn: [f64; 2],
+    rope: Option<RopeEv>,
+}
+
+/// Its shots of the last `SLING_LIFE` seconds: each `spring` and the rope it met.
+pub(super) fn slings(p: &PictureCtx, k: usize, t: f64) -> Vec<Sling> {
+    recent(p, k, t, SLING_LIFE)
+        .filter(|e| e.kind == "spring")
+        .filter_map(|e| {
+            // 33 CENTIMETRES can go straight off the rope: then the speck is off before the rope can hold it
+            let (i0, i1) = (
+                p.ev_t.partition_point(|&te| te < e.t),
+                p.ev_t.partition_point(|&te| te <= e.t + SLING_HOLD + 0.05),
+            );
+            if p.rec.events[i0..i1]
+                .iter()
+                .any(|o| o.kind == "tiny" && o.who() == Some(k))
+            {
+                return None;
             }
-            if live {
-                for (kw, kl, col) in [(1.0, 1.0, FIRE_OUT), (0.72, 0.82, FIRE_MID), (0.42, 0.6, FIRE_IN)] {
-                    let w = rp * 1.32 * kw;
-                    let len = gone.max(rp * 2.8);
-                    let from = (me.0 - d.0 * len, me.1 - d.1 * len);
-                    let tip = (me.0 + (from.0 - me.0) * kl, me.1 + (from.1 - me.1) * kl);
-                    let wob = 6.0 * dmath::sin(t * 30.0 + kw * 4.0);
-                    let mid = ((me.0 + tip.0) * 0.5 + nx * wob, (me.1 + tip.1) * 0.5 + ny * wob);
-                    let shape = [
-                        (me.0 + nx * w, me.1 + ny * w),
-                        (mid.0 + nx * w * 0.55, mid.1 + ny * w * 0.55),
-                        tip,
-                        (mid.0 - nx * w * 0.55, mid.1 - ny * w * 0.55),
-                        (me.0 - nx * w, me.1 - ny * w),
-                    ];
-                    if kw == 1.0 {
-                        let mut edge = shape.to_vec();
-                        edge.push(shape[0]);
-                        px::polyline(&mut m, &edge, 3.5, INK, 0.9);
-                    }
-                    px::poly(&mut m, &shape, col, 0.95);
-                }
-                // the air piles up in front of it
-                px::ink_arc(&mut m, me, rp * 1.38, 4.0, ang - 1.0, ang + 1.0, WHITE, 1.0);
-                px::arc(&mut m, me, rp * 1.75, 2.5, ang - 0.7, ang + 0.7, FIRE_IN, 0.8);
-            }
-            for j in 0..10u64 {
-                let back = px::rnd(fr / 2 + seed, j) * gone;
-                let side = (px::rnd(fr + 11, j) - 0.5) * rp * 2.2;
-                let q = (
-                    me.0 - d.0 * back + nx * side,
-                    me.1 - d.1 * back + ny * side - 14.0 * (1.0 - fade),
-                );
-                px::glint(&mut m, q, (4.0 + 6.0 * px::rnd(fr, j + 30)) * fade, FIRE_IN, fade);
-            }
+            let (x, z) = (e.f(3), e.f(4));
+            let lo = p.rope_ev.partition_point(|r| r.t < e.t - 0.5);
+            let hi = p.rope_ev.partition_point(|r| r.t <= e.t);
+            let r = p.rope_ev[lo..hi].iter().rev().find(|r| r.x == x && r.z == z)?;
+            let (a, b) = p.side_ends(r.side);
+            let ab = [b[0] - a[0], b[1] - a[1]];
+            let uc = (((x - a[0]) * ab[0] + (z - a[1]) * ab[1]) / (ab[0] * ab[0] + ab[1] * ab[1])).clamp(0.05, 0.95);
+            let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+            let mn = dmath::hypot(mid[0], mid[1]).max(1e-9);
+            Some(Sling {
+                t: e.t,
+                side: r.side,
+                uc,
+                base: [a[0] + ab[0] * uc, a[1] + ab[1] * uc],
+                outn: [mid[0] / mn, mid[1] / mn],
+                rope: Some(*r),
+            })
+        })
+        .collect()
+}
+
+impl Sling {
+    /// How far the rope is pulled back at its middle (out of the ring; negative when it snaps through), and how
+    /// far its shape has gone from the V to a plain bow.
+    fn pull(&self, t: f64) -> (f64, f64) {
+        let dt = t - self.t;
+        if dt < 0.0 || dt >= SLING_LIFE {
+            (0.0, 0.0)
+        } else if dt < SLING_HOLD {
+            (SLING_PULL * bold::ease_out((dt / 0.12).min(1.0)), 0.0)
+        } else {
+            let g = dt - SLING_HOLD;
+            (
+                SLING_PULL * dmath::cos(39.0 * g) * dmath::exp(-6.0 * g),
+                (g / 0.08).min(1.0),
+            )
         }
     }
 
-    // ---- and where it lands
-    if let Some(e) = landed {
-        let age = t - e.t;
-        if age < 0.4 {
-            let at = bold::at(cam, e.f(3), e.f(4), 0.5);
-            let seed = seed_of(e);
-            let u = age / 0.4;
-            let e1 = bold::ease_out(u);
-            glow_dot(img, at, 150.0, FIRE_MID, 0.9 * (1.0 - u));
-            rays(
-                img,
-                at,
-                18.0 + 40.0 * e1,
-                50.0 + 130.0 * e1,
-                11,
-                seed as f64,
-                6.0 * (1.0 - u),
-                FIRE_MID,
-                1.0 - u,
-            );
-            rays(
-                img,
-                at,
-                10.0 + 20.0 * e1,
-                30.0 + 80.0 * e1,
-                11,
-                seed as f64 + 0.28,
-                4.0 * (1.0 - u),
-                FIRE_IN,
-                1.0 - u,
-            );
-            px::ink_ring(img, at, 16.0 + 100.0 * e1, 5.0 * (1.0 - u), FIRE_IN, 1.0 - u);
-            sparks(img, at, age, 0.4, 14, 480.0, seed, FIRE_MID, 0.0, TAU, 700.0);
+    /// Where on the rope it sits (ring units), with the pull.
+    pub(super) fn at(&self, t: f64) -> [f64; 2] {
+        let o = self.pull(t).0.max(0.0);
+        [self.base[0] + self.outn[0] * o, self.base[1] + self.outn[1] * o]
+    }
+
+    /// How far its ball is pushed out with the rope, while it is held.
+    pub(super) fn push(&self, t: f64) -> f64 {
+        if t - self.t < SLING_HOLD {
+            self.pull(t).0.max(0.0)
+        } else {
+            0.0
         }
+    }
+}
+
+/// The rope under it: the V while it is held, then the snap through and the twang (`rope_give`). The rope's own
+/// give where it met it is taken back out: the V stands in for it.
+pub(super) fn sling_give(p: &PictureCtx, k: usize, s: usize, y: f64, t: f64, u: &[f64], disp: &mut [f64]) {
+    for sl in slings(p, k, t).iter().filter(|sl| sl.side == s) {
+        if let Some(r) = &sl.rope {
+            // ring/ropes.rs's give for this rope event, exactly, taken back out
+            let dt = t - r.t;
+            if dt < 0.9 {
+                let (deep, ring_s) = if p.bold { (0.30, 0.3) } else { (0.16, 0.22) };
+                let amp = deep * (r.spd / 2.6).min(1.6) * dmath::exp(-dt / ring_s) * dmath::cos(2.0 * PI * 5.0 * dt);
+                let lift = 1.0 - (y - 0.4) * 0.5;
+                for (dv, &uv) in disp.iter_mut().zip(u) {
+                    let q = (uv - sl.uc) / 0.16;
+                    *dv -= amp * dmath::exp(-(q * q)) * lift;
+                }
+            }
+        }
+        let (pull, bow) = sl.pull(t);
+        if pull == 0.0 {
+            continue;
+        }
+        for (dv, &uv) in disp.iter_mut().zip(u) {
+            let v = if uv < sl.uc {
+                uv / sl.uc
+            } else {
+                (1.0 - uv) / (1.0 - sl.uc)
+            };
+            *dv += pull * (v + (dmath::sin(PI * uv) - v) * bow);
+        }
+    }
+}
+
+// ---- COMES RIGHT BACK as drawn
+
+fn bounce(k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
+    let (cam, t) = (c.cam, c.t);
+    // the shot under way, from the rope to where it lands (33 CENTIMETRES can start straight off the rope: the
+    // speck has its own picture)
+    let mut flying: Option<&Event> = None;
+    for e in recent(p, k, t, 2.0) {
+        match e.kind.as_str() {
+            "spring" => flying = Some(e),
+            "spring_end" | "tiny" => flying = None,
+            _ => {}
+        }
+    }
+    for sl in slings(p, k, t) {
+        let age = t - sl.t;
+        let seed = (sl.t * 1000.0) as u64;
+        let at = sl.at(t);
+        let rope = bold::at(cam, at[0], at[1], 0.8);
+        let inward = sdir(cam, at, [-sl.outn[0], -sl.outn[1]], 0.8);
+        let ang = dmath::atan2(inward.1, inward.0);
+        // it hits the rope: a small star where it bites
+        if age < 0.12 {
+            let ro = 9.0 * (1.0 - age / 0.12) + 3.0;
+            super::wire::star(img, rope, ro, ro * 0.42, 8, seed as f64 * 0.7, WHITE, 1.0, 1.5);
+        }
+        // it lets go: two white twangs off the rope, and canary bits thrown the way it fires
+        let g = age - SLING_HOLD;
+        if (0.0..0.22).contains(&g) {
+            let u = g / 0.22;
+            for j in [1.0, 2.0] {
+                let r = 8.0 * j + 14.0 * bold::ease_out(u);
+                px::ink_arc(img, rope, r, 1.8 * (1.0 - u) + 0.5, ang - 0.9, ang + 0.9, WHITE, 1.0);
+            }
+            super::wire::bits(
+                img,
+                rope,
+                g,
+                0.3,
+                8,
+                170.0,
+                seed,
+                &[CANARY, WHITE],
+                INK,
+                0.9,
+                220.0,
+                ang,
+                1.4,
+            );
+        }
+    }
+    // on its way back: three canary speed lines behind it, behind the balls
+    if let (Some(e), Some((me, rp))) = (flying, c.me)
+        && t - e.t > SLING_HOLD
+    {
+        let from = bold::at(cam, e.f(3), e.f(4), 0.6);
+        let (vx, vy) = (me.0 - from.0, me.1 - from.1);
+        let gone = dmath::hypot(vx, vy);
+        if gone > rp * 1.4 {
+            let d = (vx / gone, vy / gone);
+            let n = (-d.1, d.0);
+            let mut m = super::specials::Masked {
+                img: &mut *img,
+                holes: super::specials::holes(c),
+            };
+            for o in [-0.6, 0.0, 0.6] {
+                let back = (if o == 0.0 { 3.4 } else { 2.6 } * rp).min(gone);
+                if back < rp * 1.4 {
+                    continue;
+                }
+                let side = (n.0 * o * rp, n.1 * o * rp);
+                let p0 = (me.0 - d.0 * rp * 1.2 + side.0, me.1 - d.1 * rp * 1.2 + side.1);
+                let p1 = (me.0 - d.0 * back + side.0, me.1 - d.1 * back + side.1);
+                let w = if o == 0.0 { 3.0 } else { 2.0 };
+                px::line(&mut m, p0, p1, w + 2.0, INK, 1.0);
+                px::line(&mut m, p0, p1, w, CANARY, 1.0);
+            }
+        }
+    }
+}
+
+// ---- QC4 on its toes: a little hop on every beat like a boxer, a squash where it lands and a puff of dust
+
+/// How high it hops (ring units) and how hard it squashes as it lands.
+const TOE_HOP: f64 = 0.32;
+const TOE_LAND: f64 = 0.16;
+
+/// Where it is in its hop (0 as it lands, the share of the beat since), and how much of the hop to show: none
+/// while COMES RIGHT BACK has it or while it is the speck, easing back in after.
+pub(super) fn toes(p: &PictureCtx, k: usize, t: f64) -> Option<(f64, f64)> {
+    let mut free = f64::INFINITY;
+    let mut busy = false;
+    for e in recent(p, k, t, 6.0) {
+        match e.kind.as_str() {
+            "spring" | "tiny" => busy = true,
+            "spring_end" | "tiny_end" => {
+                busy = false;
+                free = t - e.t;
+            }
+            _ => {}
+        }
+    }
+    // a shot that never landed (it can run into the K.O.) lets go after two seconds
+    if busy
+        && let Some(s) = recent(p, k, t, 6.0).filter(|e| e.kind == "spring").last()
+        && t - s.t > 2.0
+    {
+        busy = false;
+        free = t - s.t - 2.0;
+    }
+    if busy {
+        return None;
+    }
+    let beat = p.show.grid.beat;
+    let f = (t / beat).rem_euclid(1.0);
+    Some((f, (free / 0.2).min(1.0)))
+}
+
+/// The hop as the ball is drawn: its lift and its squash (wider and lower as it lands, a little taller as it
+/// springs up).
+pub(super) fn toe_hop(f: f64, k: f64) -> (f64, f64) {
+    let lift = TOE_HOP * dmath::sin(PI * f) * k;
+    let land = if f < 0.12 { (1.0 - f / 0.12) * TOE_LAND } else { 0.0 };
+    let rise = if f > 0.12 && f < 0.4 {
+        -0.08 * dmath::sin(PI * (f - 0.12) / 0.28)
+    } else {
+        0.0
+    };
+    (lift, (land + rise) * k)
+}
+
+/// The dust it kicks up as it lands: two short white strokes either side of its feet.
+fn toe_dust(k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
+    let Some((f, on)) = toes(p, k, c.t) else {
+        return;
+    };
+    let beat = p.show.grid.beat;
+    let age = f * beat;
+    if on < 1.0 || age >= 0.12 {
+        return;
+    }
+    let Some((_, rp)) = c.me else {
+        return;
+    };
+    let u = age / 0.12;
+    let foot = bold::at(c.cam, c.pos[0], c.pos[1], 0.0);
+    for d in [-1.0, 1.0] {
+        let p0 = (foot.0 + d * rp * (0.8 + 0.4 * u), foot.1 - 1.0);
+        let p1 = (foot.0 + d * rp * (1.1 + 0.5 * u), foot.1 - 3.0 - 2.0 * u);
+        px::line(img, p0, p1, 1.6 * (1.0 - u) + 0.4, WHITE, 1.0);
     }
 }

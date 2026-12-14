@@ -611,7 +611,7 @@ impl Picture {
         if p.bold {
             p.bold_fx = crate::bold::Shared::new(&p, &looks);
             if ff.hit_fx() {
-                p.hit_fx = crate::bold::hits::HitFx::new(&p);
+                p.hit_fx = crate::bold::hits::HitFx::new(&p, &looks);
                 p.arena_fx = crate::bold::arena_fx::ArenaFx::new(&p);
                 // HA2: a heavy blow anywhere shakes all four ropes, a little less than a fighter thrown at one
                 let more: Vec<ropes::RopeEv> = p

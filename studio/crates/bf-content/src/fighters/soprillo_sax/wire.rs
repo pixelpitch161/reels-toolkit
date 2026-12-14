@@ -1103,3 +1103,46 @@ fn lasso_post(x: &Rx, img: &mut Img<u8>, ls: &Lasso) {
         );
     }
 }
+
+// ------------------------------------------------------------------------------------------ the banner (QC19)
+
+/// Its move banners drawn by a live wire: the wire whips in round the ribbon's edge from the bottom, a bolt keeps
+/// running along the bottom, and the dot is a little wire loop with a speck going round it (`bold_banner_over`).
+pub(super) fn banner(img: &mut Img<u8>, at: &bf_picture::bold::BannerAt<'_>, t: f64) {
+    let [top_in, top_out, bot_out, bot_in] = at.body;
+    let f15 = (t * 15.0) as u64;
+    let seed = at.name.len() as u64 * 31;
+    // the edge, drawn on round the ribbon as it comes in: bottom, the slanted end, the top
+    let edge = [bot_in, bot_out, top_out, top_in];
+    let drawn = ((at.u - 0.05) / 0.22).clamp(0.0, 1.0);
+    if drawn > 0.0 {
+        let pts = part(&edge, 0.0, bold::ease_out(drawn));
+        if pts.len() > 1 {
+            px::polyline(img, &pts, 5.0, INK, 1.0);
+            px::polyline(img, &pts, 3.0, CANARY, 1.0);
+        }
+        // the tip of the wire as it runs round: a spark
+        if drawn < 1.0
+            && let Some(&tip) = pts.last()
+        {
+            star(img, tip, 4.5, 1.9, 6, t * 9.0, WHITE, 1.0, 1.0);
+        }
+    }
+    // a bolt along the bottom once the wire is round
+    if drawn >= 1.0 {
+        let a = (bot_in.0 + (bot_out.0 - bot_in.0) * 0.12, bot_in.1);
+        let b = (bot_in.0 + (bot_out.0 - bot_in.0) * 0.96, bot_out.1);
+        let bolt = step_bolt(&[a, b], 1.5, seed + f15 * 7, 5.0);
+        px::polyline(img, &bolt, 2.2, INK, 1.0);
+        px::polyline(img, &bolt, 1.0, WHITE, 1.0);
+    }
+    // the dot becomes a loop of wire with a speck going round
+    let r = at.dot_r * 0.72;
+    px::disc(img, at.dot, at.dot_r + 1.5, at.deep, 1.0);
+    px::ring(img, at.dot, r, 3.4, INK, 1.0);
+    px::ring(img, at.dot, r, 1.6, CANARY, 1.0);
+    let a = t * 9.0 * if at.left { 1.0 } else { -1.0 };
+    let q = (at.dot.0 + r * dmath::cos(a), at.dot.1 + r * dmath::sin(a));
+    px::disc(img, q, 2.4, INK, 1.0);
+    px::disc(img, q, 1.4, WHITE, 1.0);
+}

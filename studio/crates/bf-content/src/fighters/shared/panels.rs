@@ -4,6 +4,7 @@
 //! fighter's, the top left). Each look's `title_pattern` calls its own function here. Judged by eye, not ported.
 
 use bf_core::dmath;
+use bf_picture::bold::px;
 use bf_picture::img::RgbF;
 use bf_picture::title::layout;
 
@@ -459,6 +460,73 @@ pub fn soprillo_sax(base: &mut RgbF) {
         if off < 1.6 {
             (1.0, 0.1)
         } else if r < R && r > R - 7.0 {
+            (0.86, 0.0)
+        } else if r < R {
+            (0.95, 0.0)
+        } else {
+            (1.0, 0.0)
+        }
+    });
+}
+
+/// SOPRILLO SAX on the bold card (QC17): picture `i` of `n` of its rings as live wires. Each loop is a canary wire
+/// with a dark edge; a white bolt runs round it one way, jumping a little every picture, and a white speck zips
+/// round it the other way, both once round in the `n` pictures, so the pictures loop.
+pub fn soprillo_sax_live(base: &mut RgbF, i: usize, n: usize) {
+    const CELL: f64 = 92.0;
+    const R: f64 = 30.0;
+    const ARC: f64 = 1.6;
+    const STEP: f64 = 0.2;
+    let turn = dmath::TAU * i as f64 / n.max(1) as f64;
+    shade(base, |x, y, _| {
+        let row = (y / CELL).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { CELL / 2.0 };
+        let col = ((x + ox) / CELL).floor();
+        let (gx, gy) = (
+            (((x + ox) / CELL).fract() - 0.5) * CELL,
+            ((y / CELL).fract() - 0.5) * CELL,
+        );
+        let r = dmath::hypot(gx, gy);
+        let at = col * 2.4 + row * 1.7;
+        let seed = ((col + 50.0) * 131.0 + (row + 50.0) * 7.0) as u64;
+        // the speck, round the other way from the bolt
+        let sa = at - turn;
+        let speck = dmath::hypot(gx - R * dmath::cos(sa), gy - R * dmath::sin(sa));
+        if speck < 4.0 {
+            return (1.0, 0.6);
+        }
+        if speck < 6.5 {
+            return (0.3, 0.0);
+        }
+        // the bolt: an arc that jumps off the wire in steps, pinned at its ends
+        let laps = 1.0 + (seed % 2) as f64;
+        let a0 = at + dmath::PI + turn * laps;
+        let rel = (dmath::atan2(gy, gx) - a0).rem_euclid(dmath::TAU);
+        if rel < ARC && (r - R).abs() < 7.0 {
+            let j = (rel / STEP).floor();
+            let fr = rel / STEP - j;
+            let jag = |j: f64| {
+                if j <= 0.0 || j >= (ARC / STEP).floor() {
+                    0.0
+                } else {
+                    (px::rnd(seed + i as u64 * 977, j as u64) - 0.5) * 8.0
+                }
+            };
+            let rb = R + jag(j) + (jag(j + 1.0) - jag(j)) * fr;
+            let d = (r - rb).abs();
+            if d < 1.3 {
+                return (1.0, 0.55);
+            }
+            if d < 2.8 {
+                return (0.3, 0.0);
+            }
+        }
+        let off = (r - R).abs();
+        if off < 1.8 {
+            (1.0, 0.16)
+        } else if off < 3.8 {
+            (0.35, 0.0)
+        } else if r < R && r > R - 8.0 {
             (0.86, 0.0)
         } else if r < R {
             (0.95, 0.0)

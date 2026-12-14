@@ -36,6 +36,22 @@ impl Look for SoprilloSaxLook {
         crate::fighters::shared::panels::soprillo_sax(base);
     }
 
+    /// QC17: on the bold card its rings are live wires, a bolt and a speck running round each (12 pictures, 0.8 s
+    /// round).
+    fn title_pattern_frames(&self) -> usize {
+        12
+    }
+
+    fn title_pattern_frame(
+        &self,
+        base: &mut bf_picture::img::RgbF,
+        _card: &bf_picture::title::layout::Layout,
+        i: usize,
+        n: usize,
+    ) {
+        crate::fighters::shared::panels::soprillo_sax_live(base, i, n);
+    }
+
     /// Its shatter parts: short lengths of gold tube, keys and pearls.
     fn shards(&self) -> Vec<String> {
         [("tube", 4), ("key", 7), ("pearl", 4)]
@@ -104,6 +120,34 @@ impl Look for SoprilloSaxLook {
             }
         }
         st.scale *= small;
+        // QC4: a hop on every beat, squashing as it lands (the drawn ball only)
+        if let Some((f, on)) = super::attacks::toes(p, k, t) {
+            let (lift, sq) = super::attacks::toe_hop(f, on);
+            st.lift += lift;
+            st.sx = Some(st.sx.unwrap_or(1.0) * (1.0 + sq));
+            st.sy = Some(st.sy.unwrap_or(1.0) * (1.0 - sq));
+        }
+        // QC9: pulled out with the rope while it is held, before it is fired back
+        for sl in super::attacks::slings(p, k, t) {
+            let push = sl.push(t);
+            st.p[0] += sl.outn[0] * push;
+            st.p[1] += sl.outn[1] * push;
+        }
+    }
+
+    /// 33 CENTIMETRES' tally is named on its number (the rope slam it throws the enemy into lands with it).
+    fn hit_name(&self, _p: &PictureCtx, e: &Event) -> Option<&'static str> {
+        (e.s(7) == "tally").then_some("33 CENTIMETRES")
+    }
+
+    /// QC19: its move banners drawn by a live wire.
+    fn bold_banner_over(&self, _p: &PictureCtx, img: &mut Img<u8>, at: &bf_picture::bold::BannerAt<'_>) {
+        super::wire::banner(img, at, at.u);
+    }
+
+    /// QC9: COMES RIGHT BACK's rope pulled back into a slingshot.
+    fn rope_give(&self, p: &PictureCtx, s: usize, y: f64, t: f64, u: &[f64], disp: &mut [f64]) {
+        super::attacks::sling_give(p, self.k, s, y, t, u, disp);
     }
 
     fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
