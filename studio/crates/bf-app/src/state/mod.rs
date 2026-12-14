@@ -710,6 +710,7 @@ impl AppState {
                 safe_zone: false,
                 sound: SoundState::None,
                 highlights: false,
+                solo: None,
             },
             caption_tab: Platform::Instagram,
             folder: FolderState::Unknown,

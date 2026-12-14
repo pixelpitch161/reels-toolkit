@@ -5,20 +5,25 @@ use std::sync::Arc;
 
 use bf_app::app::BfApp;
 use bf_app::fixtures::base;
+use bf_app::fixtures::desk as fixture;
+use bf_app::model::desk::RecipeRow;
 use bf_app::model::story::AbilityMark;
+use bf_app::model::story::highlights;
 use bf_app::model::take::{Frame, SoundState, TransportAction};
 use bf_app::model::{Step, View};
 use bf_app::screens::{stage, timeline};
 use bf_app::seam::sample;
 use bf_app::state::{Action, ViewModel};
-use bf_app::theme::{ON_LIGHT, TEXT_STRONG};
+use bf_app::theme::{FAINT, ON_LIGHT, TEXT, TEXT_STRONG};
 use bf_app::widgets::{fields, ribbon};
 use egui::accesskit::Role;
+use egui::accesskit::Toggled;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, pos2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use egui_kittest::{Harness, SnapshotResults};
 
 use crate::common::{MIN, REF, app_harness, gpu, pixels, widget_harness};
+use crate::desk::{Desk, harness as desk_harness, layout as desk_layout};
 
 const EMPTY: &str = "The fight's story appears here once you pick a seed.";
 const TITLE_CARD: &str = "Title card, also saved as the cover image";
@@ -406,7 +411,7 @@ fn the_keys_leave_a_text_field_alone() {
     let mut out = Vec::new();
     let mut harness = widget_harness((1440.0, 200.0), |ui| {
         fields::text_line(ui, "Caption", &mut text, "Write a caption", 200.0);
-        timeline::show(ui, &vm, &mut out);
+        timeline::show(ui, &vm, false, &mut out);
     });
     harness.run();
     harness.get_by_label("Caption").click();
@@ -593,16 +598,210 @@ fn the_timeline_matches() {
     results.extend_harness(&mut harness);
     drop(harness);
 
-    let mut harness = showing(REF, base::with_take());
+    // The story on the desk (Task 11): the stage and the desk's timeline; the regions other lanes draw are masked.
+    let mut harness = desk_harness(REF, fixture::with_take());
     let frame = sample::frames(harness.state().state.vm.colors()).draw(942);
-    harness.state_mut().show_frame(frame);
+    harness.state_mut().picture = Some(frame);
     harness.run();
-    let workspace: Rect = harness.state().layout.workspace;
-    harness.mask(workspace);
+    harness.run();
+    let l = desk_layout(&harness);
+    for region in [l.toolbar, l.recipe, l.right, l.status] {
+        harness.mask(region);
+    }
     harness.snapshot("timeline_story");
     results.extend_harness(&mut harness);
     drop(harness);
     results.unwrap();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The desk's timeline (Task 11): Highlights, the music lanes, Theatre
+// ---------------------------------------------------------------------------------------------------------------
+
+/// On the desk at the reference size: the timeline is 330 to 1440, 696 to 876; its lanes start 120 into it, and
+/// the story under the 1 px line and the 30 tall transport row starts at 727, the Highlights lane first (28 tall).
+const DESK_LANES_LEFT: f32 = 450.0;
+const DESK_LANES_W: f32 = 990.0;
+const DESK_STORY_TOP: f32 = 727.0;
+const HIGHLIGHTS_MID: u32 = 741;
+
+#[test]
+fn the_highlights_lane_matches_the_moments() {
+    let _gpu = gpu();
+    let vm = fixture::with_take();
+    let story = vm.take.story.clone().expect("a story");
+    let moments = highlights(&story);
+    assert!(moments.len() >= 2, "{moments:?}");
+    let playhead = ribbon::x_of(31.4, DESK_LANES_LEFT, DESK_LANES_W);
+    let x = |t: f32| ribbon::x_of(t, DESK_LANES_LEFT, DESK_LANES_W);
+    // Where a bar must be (the middle of each moment) and where none may be (the middle of each gap of 1 s or more),
+    // away from the playhead.
+    let bars: Vec<u32> = moments
+        .iter()
+        .map(|&(a, b)| x((a + b) / 2.0))
+        .filter(|m| (m - playhead).abs() > 3.0)
+        .map(|m| m as u32)
+        .collect();
+    let gaps: Vec<u32> = moments
+        .windows(2)
+        .filter(|w| w[1].0 - w[0].1 >= 1.0)
+        .map(|w| x((w[0].1 + w[1].0) / 2.0))
+        .filter(|m| (m - playhead).abs() > 3.0)
+        .map(|m| m as u32)
+        .collect();
+    assert!(!bars.is_empty() && !gaps.is_empty());
+
+    for on in [false, true] {
+        let mut vm = vm.clone();
+        vm.transport.highlights = on;
+        let mut harness = desk_harness(REF, vm);
+        harness.run();
+        assert_eq!(desk_layout(&harness).timeline.min.y + 31.0, DESK_STORY_TOP);
+        let name = harness
+            .query_all_by_label("Highlights")
+            .find(|n| n.rect().max.x <= DESK_LANES_LEFT && n.rect().min.y >= DESK_STORY_TOP)
+            .expect("the lane is named");
+        assert!(name.rect().max.y <= DESK_STORY_TOP + 28.0);
+        let bar = if on { TEXT } else { FAINT };
+        let at: Vec<(u32, u32)> = bars.iter().chain(&gaps).map(|&x| (x, HIGHLIGHTS_MID)).collect();
+        let seen = pixels(&mut harness, &at);
+        let want = [bar.r(), bar.g(), bar.b()];
+        for (i, (px, at)) in seen.iter().zip(&at).enumerate() {
+            if i < bars.len() {
+                assert_eq!(*px, want, "a bar at {at:?}");
+            } else {
+                assert_ne!(*px, want, "no bar at {at:?}");
+            }
+        }
+        // The transport says what Highlights play while they are on.
+        let length: f32 = moments.iter().map(|(a, b)| b - a).sum();
+        let line = format!(
+            "Highlights: {} moments, {:.1} s of {:.1} s",
+            moments.len(),
+            length,
+            story.t_ko.expect("a K.O.")
+        );
+        assert_eq!(harness.query_by_label(&line).is_some(), on, "{line}");
+        assert_eq!(
+            harness
+                .query_all_by_label("Highlights")
+                .find(|n| n.accesskit_node().role() == Role::Button)
+                .expect("the Highlights button")
+                .accesskit_node()
+                .toggled()
+                .map(|t| t == Toggled::True),
+            Some(on)
+        );
+        if !on {
+            harness
+                .query_all_by_label("Highlights")
+                .find(|n| n.accesskit_node().role() == Role::Button)
+                .expect("the Highlights button")
+                .click();
+            harness.run();
+            assert_eq!(harness.state().log, [Action::ToggleHighlights]);
+        }
+    }
+}
+
+#[test]
+fn music_open_shows_the_lanes() {
+    let _gpu = gpu();
+    let mut vm = fixture::with_take();
+    vm.desk.open = Some(RecipeRow::Music);
+    let lanes: Vec<String> = vm
+        .take
+        .music
+        .as_ref()
+        .expect("music")
+        .lanes
+        .iter()
+        .map(|l| l.name.clone())
+        .collect();
+    let mut harness = desk_harness(REF, vm.clone());
+    harness.run();
+    let l = desk_layout(&harness);
+    assert_eq!(l.timeline, Rect::from_min_max(pos2(330.0, 576.0), pos2(1440.0, 876.0)));
+    assert_eq!(l.stage.max.y, 576.0);
+    let music_top = 576.0 + 31.0 + 149.0;
+    let lane_button = |h: &Harness<'_, Desk>, name: &str| {
+        h.query_all_by_label(name)
+            .find(|n| n.accesskit_node().role() == Role::Button)
+            .map(|n| (n.rect(), n.accesskit_node().toggled().map(|t| t == Toggled::True)))
+    };
+    let (first, selected) = lane_button(&harness, &lanes[0]).expect("the first lane");
+    assert!(first.min.y >= music_top && first.max.x <= DESK_LANES_LEFT, "{first:?}");
+    assert_eq!(selected, Some(false));
+    for name in &lanes {
+        assert!(lane_button(&harness, name).is_some(), "{name} has its lane");
+    }
+    // The story lanes keep their place above.
+    assert!(harness.query_by_label("Who leads").is_some());
+
+    // Clicking a lane's name plays it alone; clicking it again plays the mix.
+    harness
+        .query_all_by_label(&lanes[0])
+        .find(|n| n.accesskit_node().role() == Role::Button)
+        .expect("the first lane")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().log,
+        [Action::Transport(TransportAction::Solo(Some(lanes[0].clone())))]
+    );
+    drop(harness);
+    vm.transport.solo = Some(lanes[0].clone());
+    let mut harness = desk_harness(REF, vm);
+    harness.run();
+    assert_eq!(lane_button(&harness, &lanes[0]).expect("the lane").1, Some(true));
+    harness
+        .query_all_by_label(&lanes[0])
+        .find(|n| n.accesskit_node().role() == Role::Button)
+        .expect("the first lane")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().log, [Action::Transport(TransportAction::Solo(None))]);
+
+    // Closed again, the timeline is 180 tall with no music lanes.
+    harness.state_mut().state.dispatch(Action::OpenRow(None));
+    harness.run();
+    harness.run();
+    assert_eq!(desk_layout(&harness).timeline.height(), 180.0);
+    assert!(lane_button(&harness, &lanes[lanes.len() - 1]).is_none());
+}
+
+#[test]
+fn theatre_fills_the_window() {
+    let _gpu = gpu();
+    let mut vm = fixture::with_take();
+    vm.desk.theatre = true;
+    let mut harness = desk_harness(REF, vm);
+    harness.state_mut().picture = Some(plain(200));
+    harness.run();
+    harness.run();
+    let l = desk_layout(&harness);
+    assert_eq!(l.stage, Rect::from_min_max(pos2(0.0, 40.0), pos2(1440.0, 845.0)));
+    assert_eq!(l.timeline, Rect::from_min_max(pos2(0.0, 845.0), pos2(1440.0, 876.0)));
+    assert_eq!((l.recipe, l.right), (Rect::NOTHING, Rect::NOTHING));
+    let video = harness.get_by_label("Preview").rect();
+    assert!(video.height() > 700.0 && l.stage.contains_rect(video), "{video:?}");
+    assert!(
+        harness.query_by_label("Story timeline").is_none(),
+        "the transport row alone"
+    );
+    let theatre = harness
+        .query_all_by_label("Theatre")
+        .find(|n| n.accesskit_node().role() == Role::Button)
+        .expect("the Theatre button");
+    assert_eq!(
+        theatre.accesskit_node().toggled().map(|t| t == Toggled::True),
+        Some(true)
+    );
+    theatre.click();
+    harness.run();
+    assert_eq!(harness.state().log, [Action::Theatre(false)]);
+    harness.run();
+    assert_eq!(desk_layout(&harness).stage.width(), 440.0);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -740,7 +939,7 @@ fn inside_a_disabled_parent_nothing_takes_input() {
                 stage::show(ui, &vm, Some(texture))
             });
             ui.scope_builder(egui::UiBuilder::new().max_rect(bottom), |ui| {
-                timeline::show(ui, &vm, &mut out)
+                timeline::show(ui, &vm, false, &mut out)
             });
         });
     });

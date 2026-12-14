@@ -133,6 +133,7 @@ pub(super) fn picture(take: TakeId, story: StoryView) -> Event {
 pub(super) fn quiet() -> AudioTake {
     AudioTake {
         samples: Arc::from(vec![[0.0f32; 2]; 4]),
+        stems: Vec::new(),
     }
 }
 
@@ -1358,6 +1359,7 @@ pub(super) fn transport(frame: u32, sound: SoundState) -> TransportView {
         safe_zone: false,
         sound,
         highlights: false,
+        solo: None,
     }
 }
 

@@ -84,6 +84,24 @@ impl std::fmt::Debug for dyn FrameSource {
 #[derive(Clone, PartialEq)]
 pub struct AudioTake {
     pub samples: Arc<[[f32; 2]]>,
+    /// Each music lane's own sound, keyed by the lane's name as the timeline shows it, for hearing a lane alone.
+    /// Kept for the newest take only: a kept older take has none.
+    pub stems: Vec<(String, Arc<[[f32; 2]]>)>,
+}
+
+impl AudioTake {
+    /// A soundtrack with no stems.
+    pub fn mix(samples: Arc<[[f32; 2]]>) -> AudioTake {
+        AudioTake {
+            samples,
+            stems: Vec::new(),
+        }
+    }
+
+    /// The sound of the lane `name` alone, when the take has its stem.
+    pub fn stem(&self, name: &str) -> Option<&Arc<[[f32; 2]]>> {
+        self.stems.iter().find(|(lane, _)| lane == name).map(|(_, s)| s)
+    }
 }
 
 impl std::fmt::Debug for AudioTake {
@@ -91,6 +109,7 @@ impl std::fmt::Debug for AudioTake {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AudioTake")
             .field("samples", &self.samples.len())
+            .field("stems", &self.stems.iter().map(|(name, _)| name).collect::<Vec<_>>())
             .finish()
     }
 }
@@ -144,6 +163,9 @@ pub enum TransportAction {
     /// Highlights (UM5): `Some` plays only these moments (seconds from, to), in order, from the first, starting over
     /// after the last while on; `None` plays the whole video on from the playhead.
     Highlights(Option<Vec<(f32, f32)>>),
+    /// A music lane heard alone (`Some(lane name)`), or the mix again (`None`): the sound switches at the playhead.
+    /// A new take ends it.
+    Solo(Option<String>),
 }
 
 /// Whether the preview can be heard.
@@ -166,6 +188,8 @@ pub struct TransportView {
     pub sound: SoundState,
     /// Only the highlight moments play (UM5).
     pub highlights: bool,
+    /// The music lane heard alone, by its name; `None` plays the mix.
+    pub solo: Option<String>,
 }
 
 /// What the interface tells the preview player.

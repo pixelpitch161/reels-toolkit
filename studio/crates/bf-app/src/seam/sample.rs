@@ -606,6 +606,7 @@ pub fn audio() -> AudioTake {
     }
     AudioTake {
         samples: samples.into(),
+        stems: Vec::new(),
     }
 }
 

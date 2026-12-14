@@ -736,7 +736,7 @@ fn lane_row(ui: &mut Ui, height: f32, fill: Option<egui::Color32>) -> Rect {
 
 /// The x range of a clip from `start` to `end` seconds on lanes starting at `left`, `width` wide: whole pixels, at
 /// least `CLIP_MIN_W` wide, kept inside 0 to 61 s. A clip whose times are not numbers is not drawn.
-fn clip_x(start: f32, end: f32, left: f32, width: f32) -> Option<(f32, f32)> {
+pub(crate) fn clip_x(start: f32, end: f32, left: f32, width: f32) -> Option<(f32, f32)> {
     if !(start.is_finite() && end.is_finite()) {
         return None;
     }

@@ -173,9 +173,18 @@ fn the_desk_at_the_smallest_window() {
         format!("To post {}", to_post(&vm.history, &vm.library.entries).len()),
         format!("Queue {}", 0),
     ];
-    for name in ["Desk", "Episodes", "Settings", "Play", "Loop", "Safe zone"]
-        .into_iter()
-        .chain(counts.iter().map(String::as_str))
+    for name in [
+        "Desk",
+        "Episodes",
+        "Settings",
+        "Play",
+        "Highlights",
+        "Theatre",
+        "Loop",
+        "Safe zone",
+    ]
+    .into_iter()
+    .chain(counts.iter().map(String::as_str))
     {
         let at = harness
             .query_all_by_label(name)

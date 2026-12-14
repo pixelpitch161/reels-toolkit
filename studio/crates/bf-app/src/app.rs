@@ -592,7 +592,7 @@ fn panels(
         .rect;
     let timeline = bottom("timeline", TIMELINE_H)
         .frame(fill(PANEL, 0))
-        .show(ui, |ui| timeline::show(ui, vm, out))
+        .show(ui, |ui| timeline::show(ui, vm, false, out))
         .response
         .rect;
     let stage = Panel::right("stage")

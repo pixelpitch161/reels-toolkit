@@ -32,11 +32,29 @@ const SHADE_ALPHA: f32 = 0.6;
 
 /// Draws the column into `ui` from `vm`, with `picture` when the player has one to show.
 pub fn show(ui: &mut Ui, vm: &ViewModel, picture: Option<&TextureHandle>) {
+    draw(ui, vm, picture, preview_size);
+}
+
+/// The desk's Theatre (Task 11): the column as [`show`] draws it, with the picture as large as fits (the largest
+/// 9:16 picture in whole pixels, at a fractional scale), so it plays larger than a whole-number scale allows.
+pub fn show_large(ui: &mut Ui, vm: &ViewModel, picture: Option<&TextureHandle>) {
+    draw(ui, vm, picture, largest_fit);
+}
+
+/// The largest 9:16 picture that fits `avail` (physical pixels), rounded down to whole pixels.
+pub fn largest_fit(avail: (f32, f32)) -> (f32, f32) {
+    let (aw, ah) = (avail.0.max(0.0).floor(), avail.1.max(0.0).floor());
+    let w = aw.min((ah * PICTURE.0 / PICTURE.1).floor());
+    let h = ah.min((w * PICTURE.1 / PICTURE.0).floor());
+    (w, h)
+}
+
+fn draw(ui: &mut Ui, vm: &ViewModel, picture: Option<&TextureHandle>, size_of: fn((f32, f32)) -> (f32, f32)) {
     let column = ui.max_rect();
     let ppp = ui.ctx().pixels_per_point();
     let snap = |v: f32| (v * ppp).round() / ppp;
     let area_h = (column.height() - CAPTION_ROOM).max(0.0);
-    let (pw, ph) = preview_size((column.width() * ppp, area_h * ppp));
+    let (pw, ph) = size_of((column.width() * ppp, area_h * ppp));
     let size = vec2(pw / ppp, ph / ppp);
     let min = pos2(
         snap(column.center().x - size.x / 2.0),

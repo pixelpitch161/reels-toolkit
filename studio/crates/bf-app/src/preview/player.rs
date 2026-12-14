@@ -86,6 +86,8 @@ pub struct Player {
     safe_zone: bool,
     /// Highlights (UM5): only these moments play. A new take or a cleared one turns them off.
     moments: Option<Moments>,
+    /// The music lane heard alone, by name (its stem plays in place of the mix). A new take or a cleared one ends it.
+    solo: Option<String>,
     /// Inside a scrub, and whether it was playing when the scrub began.
     scrub: Option<bool>,
     /// The number of the frame on screen (the playhead's own, or one held before it).
@@ -135,6 +137,7 @@ impl Player {
             looping: true,
             safe_zone: false,
             moments: None,
+            solo: None,
             scrub: None,
             shown: None,
             late_at: None,
@@ -164,6 +167,7 @@ impl Player {
                 self.sound_take = None;
                 self.sound = SoundState::Building;
                 self.moments = None;
+                self.solo = None;
                 self.still = None;
                 self.pos = pos_of(step(start, 0));
                 self.scrub = None;
@@ -221,6 +225,15 @@ impl Player {
             }
             return;
         }
+        if let TransportAction::Solo(lane) = action {
+            self.solo = lane;
+            if self.sounding {
+                // The other sound joins at the playhead.
+                self.halt();
+                self.play();
+            }
+            return;
+        }
         match action {
             TransportAction::PlayPause => {
                 self.leave_scrub_paused();
@@ -260,7 +273,7 @@ impl Player {
                 }
             }
             TransportAction::SetSafeZone(on) => self.safe_zone = on,
-            TransportAction::Highlights(_) => {}
+            TransportAction::Highlights(_) | TransportAction::Solo(_) => {}
         }
     }
 
@@ -354,6 +367,7 @@ impl Player {
             safe_zone: self.safe_zone,
             sound: if r.lost { SoundState::NoDevice } else { self.sound },
             highlights: self.moments.is_some(),
+            solo: self.solo.clone(),
         }
     }
 
@@ -393,6 +407,7 @@ impl Player {
         self.sound_take = None;
         self.sound = SoundState::None;
         self.moments = None;
+        self.solo = None;
         self.still = still;
         self.pos = 0;
         self.scrub = None;
@@ -411,8 +426,8 @@ impl Player {
             // Neither the sound nor the wall clock starts before the first picture.
             return;
         }
-        if let Some(audio) = &self.sound_take {
-            match self.audio.start(audio.clone(), self.pos, self.looping) {
+        if let Some(audio) = self.heard() {
+            match self.audio.start(audio, self.pos, self.looping) {
                 Ok(()) => {
                     self.sounding = true;
                     self.sound = SoundState::Ready;
@@ -426,6 +441,16 @@ impl Player {
         if !self.sounding {
             self.restart_wall();
         }
+    }
+
+    /// What sounds: the lane heard alone when the soundtrack has its stem, else the mix; `None` before the sound.
+    fn heard(&self) -> Option<AudioTake> {
+        let audio = self.sound_take.as_ref()?;
+        let stem = self.solo.as_deref().and_then(|lane| audio.stem(lane));
+        Some(match stem {
+            Some(stem) => AudioTake::mix(stem.clone()),
+            None => audio.clone(),
+        })
     }
 
     /// Stops playback (and the sound) where it is.
@@ -607,6 +632,8 @@ mod tests {
     struct Log {
         /// `(at, looping)` of every start.
         starts: Vec<(u64, bool)>,
+        /// The samples of every start.
+        played: Vec<Arc<[[f32; 2]]>>,
         stops: usize,
         looping: Vec<bool>,
         position: Option<u64>,
@@ -617,9 +644,10 @@ mod tests {
     struct FakeOut(Arc<Mutex<Log>>);
 
     impl AudioOut for FakeOut {
-        fn start(&mut self, _audio: AudioTake, at: u64, looping: bool) -> Result<(), String> {
+        fn start(&mut self, audio: AudioTake, at: u64, looping: bool) -> Result<(), String> {
             let mut log = self.0.lock().unwrap();
             log.starts.push((at, looping));
+            log.played.push(audio.samples);
             log.position = Some(at);
             Ok(())
         }
@@ -692,6 +720,7 @@ mod tests {
             take,
             audio: AudioTake {
                 samples: vec![[0.0; 2]; 16].into(),
+                stems: Vec::new(),
             },
         });
     }
@@ -723,6 +752,53 @@ mod tests {
                 p.view().frame
             })
             .collect()
+    }
+
+    #[test]
+    fn a_soloed_lane_plays_its_stem() {
+        let (mut p, _hand, log) = faked();
+        let mix: Arc<[[f32; 2]]> = vec![[0.0; 2]; 16].into();
+        let flute: Arc<[[f32; 2]]> = vec![[0.5; 2]; 16].into();
+        let band: Arc<[[f32; 2]]> = vec![[0.25; 2]; 16].into();
+        load(&mut p, 1, TestSource::new(), 0, false);
+        p.run(PlayerCmd::Sound {
+            take: 1,
+            audio: AudioTake {
+                samples: mix.clone(),
+                stems: vec![("Flute".to_string(), flute.clone()), ("Band hits".to_string(), band)],
+            },
+        });
+        act(&mut p, TransportAction::PlayPause);
+        let last = |log: &Arc<Mutex<Log>>| {
+            let log = log.lock().unwrap();
+            (
+                log.played.last().cloned().expect("a start"),
+                log.starts.last().copied().unwrap(),
+            )
+        };
+        assert!(Arc::ptr_eq(&last(&log).0, &mix), "the mix plays");
+        // The device has played on to frame 10.
+        log.lock().unwrap().position = Some(pos_of(10));
+        act(&mut p, TransportAction::Solo(Some("Flute".to_string())));
+        let (played, (at, _)) = last(&log);
+        assert!(Arc::ptr_eq(&played, &flute), "the lane's stem plays alone");
+        assert_eq!(frame_of(at), 10, "from the playhead");
+        assert_eq!(p.view().solo.as_deref(), Some("Flute"));
+        assert!(p.view().playing);
+        act(&mut p, TransportAction::Solo(None));
+        assert!(Arc::ptr_eq(&last(&log).0, &mix), "the mix again");
+        assert_eq!(p.view().solo, None);
+        // Chosen while paused, the lane plays once playback starts; a lane with no stem plays the mix.
+        act(&mut p, TransportAction::PlayPause);
+        act(&mut p, TransportAction::Solo(Some("Flute".to_string())));
+        act(&mut p, TransportAction::PlayPause);
+        assert!(Arc::ptr_eq(&last(&log).0, &flute));
+        act(&mut p, TransportAction::Solo(Some("Calliope".to_string())));
+        assert!(Arc::ptr_eq(&last(&log).0, &mix));
+        // A new take ends the solo.
+        act(&mut p, TransportAction::Solo(Some("Flute".to_string())));
+        load(&mut p, 2, TestSource::new(), 0, false);
+        assert_eq!(p.view().solo, None);
     }
 
     #[test]

@@ -108,8 +108,9 @@ impl AppState {
                     start,
                     autoplay: self.vm.view == View::Step(Step::Seeds),
                 }));
-                // The player turns Highlights off for a new take.
+                // The player turns Highlights and a lane heard alone off for a new take.
                 self.vm.transport.highlights = false;
+                self.vm.transport.solo = None;
                 self.vm.take.story = Some(story);
                 self.vm.take.loading = false;
             }

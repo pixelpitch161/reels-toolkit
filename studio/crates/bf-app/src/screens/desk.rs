@@ -7,8 +7,8 @@
 //! (`recipe::show`, `cards::show`, `recipe::roster`, `more::show`, `stage::show`, `timeline::show`), so the screens
 //! of Tasks 9 to 15 show up without this file changing. Panels touch with 1 px `LINE_SOFT` dividers.
 //!
-//! Theatre (`DeskView::theatre`): the stage takes the window between the toolbar and the timeline; the recipe and
-//! the right panel are not drawn.
+//! Theatre (`DeskView::theatre`): the stage takes the window between the toolbar and the timeline, which keeps only
+//! its transport row, so the video plays large; the recipe and the right panel are not drawn.
 //!
 //! A drawer (`DeskView::drawer`) is an `Area` 810 wide over the right panel, from the toolbar to the status bar, its
 //! body drawn by the drawer's slot (`requests::show`, `post::show`, `queue_drawer::show`). A scrim covers the rest
@@ -28,7 +28,8 @@ use crate::screens::{cards, more, post, queue_drawer, recipe, requests, shell, s
 use crate::state::{Action, ViewModel};
 use crate::theme::{
     CONTROL_H, DESK_TIMELINE_H, DESK_TIMELINE_MUSIC_H, DRAWER_W, FAINT, GROUND, HOVER, LINE, LINE_SOFT, MUTED,
-    ON_LIGHT, PANEL, RADIUS, RECIPE_W, STAGE, STAGE_COL_W, STATUS_H, TEXT, TOOLBAR_H, body, section, small, value,
+    ON_LIGHT, PANEL, RADIUS, RECIPE_W, STAGE, STAGE_COL_W, STATUS_H, TEXT, TOOLBAR_H, TRANSPORT_H, body, section,
+    small, value,
 };
 use crate::widgets::buttons::{self, focus_ring};
 use crate::wording;
@@ -63,9 +64,11 @@ fn fill(colour: Color32, pad_x: i8) -> Fill {
     Fill::new().fill(colour).inner_margin(Margin::symmetric(pad_x, 0))
 }
 
-/// The timeline's height: taller while the Music row is open.
+/// The timeline's height: its transport row alone in Theatre, taller while the Music row is open.
 pub fn timeline_height(vm: &ViewModel) -> f32 {
-    if vm.desk.open == Some(RecipeRow::Music) {
+    if vm.desk.theatre {
+        TRANSPORT_H + 1.0
+    } else if vm.desk.open == Some(RecipeRow::Music) {
         DESK_TIMELINE_MUSIC_H
     } else {
         DESK_TIMELINE_H
@@ -111,7 +114,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, picture: Option<&TextureHandle>, out: &
     };
     let timeline = bottom("desk timeline", timeline_height(vm))
         .frame(fill(PANEL, 0))
-        .show(ui, |ui| timeline::show(ui, vm, out))
+        .show(ui, |ui| timeline::show(ui, vm, true, out))
         .response
         .rect;
     let (stage, right) = if theatre {
@@ -165,11 +168,16 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, picture: Option<&TextureHandle>, out: &
     }
 }
 
-/// The stage column: `stage::show` with room above and below, so the video is 600 tall at the reference window.
+/// The stage column: `stage::show` with room above and below, so the video is 600 tall at the reference window; in
+/// Theatre `stage::show_large`, the video as large as fits.
 fn stage_column(ui: &mut Ui, vm: &ViewModel, picture: Option<&TextureHandle>) {
     let column = ui.max_rect().shrink2(vec2(0.0, STAGE_PAD_Y));
     ui.scope_builder(UiBuilder::new().max_rect(column), |ui| {
-        stage::show(ui, vm, picture);
+        if vm.desk.theatre {
+            stage::show_large(ui, vm, picture);
+        } else {
+            stage::show(ui, vm, picture);
+        }
     });
 }
 

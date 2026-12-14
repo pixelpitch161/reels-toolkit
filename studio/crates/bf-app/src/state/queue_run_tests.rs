@@ -122,6 +122,7 @@ fn sound(take: TakeId) -> Event {
         take,
         audio: crate::model::take::AudioTake {
             samples: std::sync::Arc::from(vec![[0.0f32; 2]; 4]),
+            stems: Vec::new(),
         },
         music: sample::music(),
     }
