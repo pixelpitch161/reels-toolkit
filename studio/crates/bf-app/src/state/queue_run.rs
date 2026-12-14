@@ -350,7 +350,15 @@ impl AppState {
                 self.vm.queue.add(spec);
                 self.save_and_run_next(fx);
             }
-            Event::EnqueueFailed { problem } => self.vm.notices.push(Notice { text: problem }),
+            Event::EnqueueFailed {
+                problem,
+                run,
+                fighters,
+                seed,
+            } => {
+                self.autopilot_refused(run, &fighters, seed, &problem, fx);
+                self.vm.notices.push(Notice { text: problem });
+            }
             Event::Job { id, update } => self.on_job(id, update, fx),
             Event::Library { root, entries, problem } => {
                 if root != self.vm.settings.output_folder {

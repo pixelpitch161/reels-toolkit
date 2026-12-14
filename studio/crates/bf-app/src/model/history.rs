@@ -183,14 +183,16 @@ impl History {
         }
     }
 
-    /// Keeps `facts` as row `id`'s video, in place of any older one. Facts that name no request keep the request
-    /// the older ones named: a fight opened from its file names none, and rendering it again is still the video
-    /// made for that request. False when there is no row `id`.
+    /// Keeps `facts` as row `id`'s video, in place of any older one. Facts that name no request, no run or no
+    /// posting day keep the ones the older facts named: a fight opened from its file names none, and rendering it
+    /// again is still the video made for that request, by that run, for that day. False when there is no row `id`.
     pub fn set_video(&mut self, id: u64, mut facts: VideoFacts) -> bool {
         match self.fights.iter_mut().find(|row| row.id == id) {
             Some(row) => {
-                if facts.request.is_none() {
-                    facts.request = row.video.take().and_then(|old| old.request);
+                if let Some(old) = row.video.take() {
+                    facts.request = facts.request.or(old.request);
+                    facts.run = facts.run.or(old.run);
+                    facts.post_day = facts.post_day.or(old.post_day);
                 }
                 row.video = Some(facts);
                 true
@@ -390,6 +392,33 @@ mod tests {
             "the facts follow the newest video"
         );
         assert!(!h.set_video(99, facts("original", None)), "no such row");
+    }
+
+    #[test]
+    fn the_same_fight_again_keeps_its_run_and_posting_day() {
+        let mut h = History::default();
+        let id = h.record(pair("FLUTE", "TUBA"), 3, None, 100);
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 17);
+        let made = VideoFacts {
+            run: Some(2),
+            post_day: day,
+            ..facts("jazz_club", None)
+        };
+        assert!(h.set_video(id, made));
+        // made again from the desk: no run, no day
+        assert!(h.set_video(id, facts("ice_rink", None)));
+        let v = h.fight(id).and_then(|f| f.video.clone()).unwrap();
+        assert_eq!((v.run, v.post_day, v.venue.as_str()), (Some(2), day, "ice_rink"));
+        // made again by another run, for another day: the new ones
+        let later = chrono::NaiveDate::from_ymd_opt(2026, 12, 20);
+        let again = VideoFacts {
+            run: Some(5),
+            post_day: later,
+            ..facts("ice_rink", None)
+        };
+        assert!(h.set_video(id, again));
+        let v = h.fight(id).and_then(|f| f.video.clone()).unwrap();
+        assert_eq!((v.run, v.post_day), (Some(5), later));
     }
 
     #[test]

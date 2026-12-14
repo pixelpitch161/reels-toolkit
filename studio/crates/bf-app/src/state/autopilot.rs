@@ -30,7 +30,7 @@ use crate::model::autopilot::{
 use crate::model::draft::{Draft, ShowChoices};
 use crate::model::health::{self, Health, HealthBook};
 use crate::model::history::{History, RequestLink, VideoFacts};
-use crate::model::queue::{Hold, Job, JobState};
+use crate::model::queue::{Hold, Job, JobState, Queue};
 use crate::model::requests::RequestRow;
 use crate::model::shortlist::{FilterSpec, SearchState};
 use crate::model::story::{self, StoryView};
@@ -251,6 +251,15 @@ fn link_of(d: &Draft) -> Option<RequestLink> {
             handles,
             comment: d.request.comment.clone(),
         }
+    })
+}
+
+/// The queue's job of a run's pick: the job whose facts carry run `run`, with `fighters` and the picked `seed`.
+fn job_of_pick<'a>(queue: &'a Queue, run: u64, fighters: &[String; 2], seed: u64) -> Option<&'a Job> {
+    queue.jobs.iter().find(|j| {
+        j.spec.seed == seed
+            && j.spec.fighters.as_ref() == Some(fighters)
+            && j.spec.facts.as_ref().and_then(|f| f.run) == Some(run)
     })
 }
 
@@ -953,11 +962,7 @@ impl AppState {
         let mut moves = Vec::new();
         for (i, p) in run.pairs.iter().enumerate() {
             let job = match p.stage {
-                Stage::Picked { seed } => queue.jobs.iter().find(|j| {
-                    j.spec.seed == seed
-                        && j.spec.fighters.as_ref() == Some(&p.fighters)
-                        && j.spec.facts.as_ref().and_then(|f| f.run) == Some(id)
-                }),
+                Stage::Picked { seed } => job_of_pick(queue, id, &p.fighters, seed),
                 Stage::Queued { job } | Stage::Rendering { job } => match queue.job(job) {
                     Some(j) => Some(j),
                     None => {
@@ -1149,6 +1154,35 @@ impl AppState {
         self.save_book(fx);
     }
 
+    /// The engine could not queue a video (`EnqueueFailed`; the desk's notice shows its words too). When it was
+    /// this run's pick (the run its facts named, the pair's fighters and the picked seed), the pair fails with the
+    /// engine's words, so the summary shows why and the run can end; its posting day is free again. A desk video's
+    /// refusal changes nothing here.
+    pub(super) fn autopilot_refused(
+        &mut self,
+        run: Option<u64>,
+        fighters: &[String; 2],
+        seed: Option<u64>,
+        problem: &str,
+        fx: &mut Vec<Effect>,
+    ) {
+        let Some(r) = self.vm.autopilot.book.run.as_mut().filter(|r| Some(r.id) == run) else {
+            return;
+        };
+        let Some(p) = r
+            .pairs
+            .iter_mut()
+            .find(|p| &p.fighters == fighters && matches!(p.stage, Stage::Picked { seed: s } if Some(s) == seed))
+        else {
+            return;
+        };
+        p.stage = Stage::Failed {
+            reason: problem.to_string(),
+        };
+        p.post_day = None;
+        self.save_book(fx);
+    }
+
     /// The next posting day for the run's pair `pair` (Ready to post): by the posting rule from now, skipping the
     /// days of videos not uploaded yet and of this run's other pairs.
     fn next_post_day(&self, pair: usize) -> Option<NaiveDate> {
@@ -1200,17 +1234,30 @@ impl AppState {
         d
     }
 
-    /// The book kept in `config/autopilot.toml`, as the app starts: a pair that was being found waits to be found
-    /// again (finding starts from the next tick); nothing else is sent again.
+    /// The book kept in `config/autopilot.toml`, as the app starts (the queue is read first): a pair that was
+    /// being found waits to be found again (finding starts from the next tick). A pick whose job the queue does not
+    /// hold never reached it (the app closed before the engine's answer) and is undone: with Find fights, I pick
+    /// the pair goes back on the wall, its fights and place kept; with the other two it is found and picked again,
+    /// its posting day given anew. Nothing else is sent again.
     pub fn set_autopilot_book(&mut self, mut book: AutopilotBook) {
         if let Some(run) = book.run.as_mut() {
+            let (id, picks) = (run.id, run.trust.picks());
             for p in &mut run.pairs {
-                if matches!(p.stage, Stage::Balancing { .. } | Stage::Searching { .. }) {
-                    p.stage = Stage::Waiting;
+                match p.stage {
+                    Stage::Balancing { .. } | Stage::Searching { .. } => p.stage = Stage::Waiting,
+                    Stage::Picked { seed } if job_of_pick(&self.vm.queue, id, &p.fighters, seed).is_none() => {
+                        p.stage = if picks || p.order.is_empty() {
+                            Stage::Waiting
+                        } else {
+                            Stage::OnWall
+                        };
+                        p.post_day = None;
+                    }
+                    _ => {}
                 }
             }
-            // a pair picked, queued or done was sent to the queue before the app closed: never again
-            let id = run.id;
+            // a pair picked (its job in the queue), queued or done was sent to the queue before the app closed:
+            // never again
             self.autopilot.enqueued = run
                 .pairs
                 .iter()

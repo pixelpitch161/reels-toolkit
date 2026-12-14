@@ -537,12 +537,6 @@ fn desk_work_pauses_finding() {
         stats: sample::stats(),
     });
     assert_eq!(pauses(&fx), [false]);
-    // A desk search.
-    let fx = s.dispatch(Action::SearchOn);
-    if s.vm.shortlist.state == SearchState::Searching {
-        assert_eq!(pauses(&fx), [true]);
-        assert_eq!(pauses(&s.dispatch(Action::StopSearch)), [false]);
-    }
     // A measurement.
     let fx = s.dispatch(handicap(0, 1.3, true));
     assert_eq!(pauses(&fx), [true]);
@@ -551,6 +545,24 @@ fn desk_work_pauses_finding() {
         stats: sample::stats(),
     });
     assert_eq!(pauses(&fx), [false]);
+    // A desk search: the fighters described and their numbers in, the desk searches.
+    let mut fx = described(&mut s);
+    fx.extend(s.apply(if s.vm.balance.running.is_some() {
+        Event::Balanced {
+            r#gen: s.generation(),
+            handicap: s.vm.draft.handicap,
+            stats: sample::stats(),
+        }
+    } else {
+        Event::Measured {
+            r#gen: s.generation(),
+            stats: sample::stats(),
+        }
+    }));
+    assert_eq!(s.vm.shortlist.state, SearchState::Searching);
+    assert!(s.finding());
+    assert_eq!(pauses(&fx), [true]);
+    assert_eq!(pauses(&s.dispatch(Action::StopSearch)), [false]);
     // Desk work while nothing is found sends nothing.
     let mut s = planning();
     assert!(pauses(&s.dispatch(Action::AutoBalance)).is_empty());
@@ -656,6 +668,53 @@ fn ready_to_post_gives_each_video_a_posting_day() {
         run(&s).pairs.iter().all(|p| p.stage != Stage::OnWall),
         "nothing waits on the wall"
     );
+}
+
+#[test]
+fn rendering_the_same_fight_again_keeps_its_posting_day() {
+    let mut s = planning();
+    // The newest video was made by run 9 for posting on the 16th.
+    let row = s.vm.history.newest_first()[0].clone();
+    let mut facts = row.video.clone().unwrap();
+    facts.post_day = Some(day(16));
+    facts.run = Some(9);
+    s.vm.history.set_video(row.id, facts);
+    // The desk renders the same fight again: its facts name no posting day and no run.
+    let seed = row.seed.unwrap();
+    s.apply(Event::Enqueued {
+        spec: JobSpec {
+            title: w("Piano vs Organ"),
+            colors: [[1, 2, 3], [4, 5, 6]],
+            theme: w("Big top"),
+            seed,
+            fight_toml: format!("seed = {seed}\n"),
+            out_root: s.vm.settings.output_folder.clone(),
+            fighters: Some(row.fighters.clone()),
+            facts: Some(VideoFacts {
+                venue: w(VENUES[2]),
+                ..VideoFacts::default()
+            }),
+            show: None,
+            hold: None,
+        },
+    });
+    let job = s.vm.queue.jobs.last().unwrap().id;
+    render_done(&mut s, job);
+    let video = s.vm.history.fight(row.id).unwrap().video.clone().unwrap();
+    assert_eq!(
+        (video.post_day, video.run, video.venue.as_str()),
+        (Some(day(16)), Some(9), VENUES[2]),
+        "the day and the run stay; the rest follows the new video"
+    );
+    // The next Ready to post run still skips the 16th.
+    act(&mut s, A::SetTrust(Trust::ReadyToPost));
+    act(&mut s, A::Start);
+    let mut days = Vec::new();
+    for pair in 0..3 {
+        let fx = s.apply(found(1, pair, fits()));
+        days.push(enqueues(&fx)[0].1.post_day);
+    }
+    assert_eq!(days, [Some(today()), Some(day(15)), Some(day(17))]);
 }
 
 /// A run of three pairs started with Find fights, I pick and its first pair found.
@@ -849,6 +908,48 @@ fn the_pair_follows_its_job() {
 }
 
 #[test]
+fn a_refused_pick_fails_its_pair_and_the_run_ends() {
+    let mut s = planning();
+    act(&mut s, A::SetTrust(Trust::RenderBest));
+    act(&mut s, A::SetWhen(When::Now));
+    act(&mut s, A::Start);
+    let fx = s.apply(found(1, 0, fits()));
+    let (draft, _, _) = enqueues(&fx)[0].clone();
+    let seed = fits()[0].seed;
+    fail_the_rest(&mut s);
+    assert_eq!(run(&s).phase(), Phase::Rendering);
+    assert!(run(&s).keeps_awake());
+    let refused = |problem: &str, run: Option<u64>| Event::EnqueueFailed {
+        problem: w(problem),
+        run,
+        fighters: draft.fighters.clone(),
+        seed: Some(seed),
+    };
+    // A desk video refused, or another run's, changes nothing in the run.
+    for run_id in [None, Some(7)] {
+        let fx = s.apply(refused("Pick a seed first.", run_id));
+        assert_eq!(stage(&s, 0), Stage::Picked { seed });
+        assert!(saves(&fx).is_empty());
+    }
+    // The run's own: its pair fails with the engine's words, the notice stays, and the run ends.
+    let problem = "No music is written for Swing yet.";
+    let fx = s.apply(refused(problem, Some(1)));
+    assert_eq!(stage(&s, 0), Stage::Failed { reason: w(problem) });
+    assert!(s.vm.notices.iter().any(|n| n.text == problem));
+    assert_eq!(saves(&fx).last(), Some(&s.vm.autopilot.book));
+    assert_eq!(run(&s).phase(), Phase::Ended);
+    assert!(!run(&s).keeps_awake());
+    let awake: Vec<bool> = fx
+        .iter()
+        .filter_map(|e| match e {
+            Effect::KeepAwake(on) => Some(*on),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(awake, [false], "the PC may sleep again");
+}
+
+#[test]
 fn a_pair_with_no_fit_goes_to_the_summary_and_the_run_goes_on() {
     let mut s = planning();
     act(&mut s, A::SetTrust(Trust::RenderBest));
@@ -920,6 +1021,28 @@ fn a_pair_with_no_fit_goes_to_the_summary_and_the_run_goes_on() {
 }
 
 #[test]
+fn a_pair_whose_request_left_the_list_goes_to_the_summary() {
+    let mut s = planning();
+    act(&mut s, A::SetTrust(Trust::RenderBest));
+    act(&mut s, A::Start);
+    // Pair 1's request (Euphonium vs French Horn) leaves the list while pair 0 is found.
+    let gone = run(&s).pairs[1].request.clone().unwrap().fight;
+    s.vm.requests.rows.retain(|r| r.fight != gone);
+    let fx = s.apply(found(1, 0, fits()));
+    assert_eq!(
+        stage(&s, 1),
+        Stage::Failed {
+            reason: w("Its request left the request list.")
+        }
+    );
+    assert_eq!(found_pairs(&fx), [2], "the run goes on with the next pair");
+    assert_eq!(saves(&fx).last(), Some(&s.vm.autopilot.book));
+    s.apply(found(1, 2, fits()));
+    assert_eq!(run(&s).waiting(), 0, "nothing waits on the wall");
+    assert_eq!(run(&s).phase(), Phase::Rendering);
+}
+
+#[test]
 fn make_it_anyway_finds_again_with_one_lead_change() {
     let mut s = planning();
     act(&mut s, A::Start);
@@ -982,22 +1105,19 @@ fn a_saved_run_comes_back_as_it_was() {
     s.apply(found(1, 0, fits()));
     let mut fx = Vec::new();
     s.autopilot_pick(0, fits()[0].clone(), &mut fx);
-    let (draft, facts, hold) = enqueues(&fx)[0].clone();
-    s.dispatch(Action::Queue(QueueAction::Pause));
+    let (draft, facts, _) = enqueues(&fx)[0].clone();
+    // The queue is not paused: the run's video and a desk video are held until 11:00 tonight.
+    let later = Some(Hold::At(at(14, 23, 0)));
+    s.apply(Event::Enqueued {
+        spec: spec_of((draft.clone(), facts, later)),
+    });
     s.apply(Event::Enqueued {
         spec: JobSpec {
-            title: w("Alto sax vs Horn"),
-            colors: [[1, 2, 3], [4, 5, 6]],
-            theme: w("Dark waltz"),
-            seed: fits()[0].seed,
-            fight_toml: format!("seed = {}\n", fits()[0].seed),
-            out_root: s.vm.settings.output_folder.clone(),
-            fighters: Some(draft.fighters.clone()),
-            facts: Some(facts),
-            show: draft.show,
-            hold,
+            facts: None,
+            ..spec_of((Draft { seed: Some(5), ..draft }, VideoFacts::default(), later))
         },
     });
+    assert_eq!(s.vm.queue.rendering(), None);
     s.apply(found(1, 1, fits()));
     s.apply(Event::FindProgress {
         run: 1,
@@ -1009,12 +1129,20 @@ fn a_saved_run_comes_back_as_it_was() {
     // The app closes with pair 0 queued, pair 1 on the wall and pair 2 searching.
     let book = s.vm.autopilot.book.clone();
     let queue = s.vm.queue.clone();
+    assert!(!queue.paused);
     assert!(matches!(stage(&s, 0), Stage::Queued { .. }));
-    let (mut s, _) = AppState::new(settings(), queue, Vec::new(), 8);
+    let (mut s, mut fx) = AppState::new(settings(), queue.clone(), Vec::new(), 8);
     test_clock(&mut s, now());
     s.set_autopilot_book(book.clone());
     assert_eq!(stage(&s, 2), Stage::Waiting);
-    let fx = s.apply(Event::Roster(roster()));
+    fx.extend(s.apply(Event::Roster(roster())));
+    // Held videos stay held: none starts at once, none is queued twice.
+    assert_eq!(s.vm.queue.rendering(), None);
+    assert!(
+        !sent(&fx).iter().any(|c| matches!(c, Command::RunJob { .. })),
+        "nothing starts"
+    );
+    assert_eq!(s.vm.queue.jobs, queue.jobs);
     // Pair 2 finds again; nothing else is sent again.
     let f = finds(&fx);
     assert_eq!(f.len(), 1);
@@ -1040,6 +1168,143 @@ fn a_saved_run_comes_back_as_it_was() {
     s.set_autopilot_book(ended.clone());
     s.dispatch(Action::SetCaptionTab(crate::model::Platform::TikTok));
     assert_eq!(s.vm.autopilot.book.run, ended.run);
+}
+
+/// The job the engine makes of an `Enqueue` the run sent.
+fn spec_of((draft, facts, hold): (Draft, VideoFacts, Option<Hold>)) -> JobSpec {
+    let seed = draft.seed.expect("a picked seed");
+    JobSpec {
+        title: w("Alto sax vs Horn"),
+        colors: [[1, 2, 3], [4, 5, 6]],
+        theme: w("Big top"),
+        seed,
+        fight_toml: format!("seed = {seed}\n"),
+        out_root: settings().output_folder,
+        fighters: Some(draft.fighters.clone()),
+        facts: Some(facts),
+        show: draft.show,
+        hold,
+    }
+}
+
+/// The job `job` renders and is done.
+fn render_done(s: &mut AppState, job: crate::model::JobId) {
+    if s.vm.queue.rendering() != Some(job) {
+        s.vm.queue.start(job);
+    }
+    s.apply(Event::Job {
+        id: job,
+        update: JobUpdate::Done {
+            folder: PathBuf::from("Videos").join(format!("video_{job}")),
+            seconds: 48.0,
+            winner: Some(0),
+            finished_at: now(),
+        },
+    });
+}
+
+/// A run of `trust` as the app closed between the pick of pair 0 (the best fit) and the engine's answer, with pairs
+/// 1 and 2 still to be found: the book, the queue (without the pick's job) and the `Enqueue` that was sent.
+fn closed_after_a_pick(
+    trust: Trust,
+) -> (
+    AutopilotBook,
+    crate::model::queue::Queue,
+    (Draft, VideoFacts, Option<Hold>),
+) {
+    let mut s = planning();
+    act(&mut s, A::SetTrust(trust));
+    act(&mut s, A::Start);
+    let mut fx = s.apply(found(1, 0, fits()));
+    if trust == Trust::FindIPick {
+        s.autopilot_pick(0, fits()[0].clone(), &mut fx);
+    }
+    let sent = enqueues(&fx).remove(0);
+    assert_eq!(stage(&s, 0), Stage::Picked { seed: fits()[0].seed });
+    (s.vm.autopilot.book.clone(), s.vm.queue.clone(), sent)
+}
+
+/// The app opened again on `book` and `queue`, its roster in: what the first tick sent.
+fn reopened(book: AutopilotBook, queue: crate::model::queue::Queue) -> (AppState, Vec<Effect>) {
+    let (mut s, _) = AppState::new(settings(), queue, Vec::new(), 8);
+    test_clock(&mut s, now());
+    s.set_autopilot_book(book);
+    let fx = s.apply(Event::Roster(roster()));
+    (s, fx)
+}
+
+/// Pairs 1 and 2 fail their finding, one after the other.
+fn fail_the_rest(s: &mut AppState) {
+    for pair in 1..3 {
+        s.apply(Event::FindFailed {
+            run: 1,
+            pair,
+            text: w("Each fighter's handicap must be a number above 0."),
+        });
+    }
+}
+
+#[test]
+fn a_pick_the_queue_never_got_is_picked_again() {
+    // Find fights, I pick: the pair goes back on the wall, its fights and place kept, for the owner to pick again.
+    let (mut book, queue, _) = closed_after_a_pick(Trust::FindIPick);
+    book.run.as_mut().unwrap().pairs[0].shown = 1;
+    let (mut s, fx) = reopened(book.clone(), queue);
+    assert_eq!(stage(&s, 0), Stage::OnWall);
+    let p = &run(&s).pairs[0];
+    assert_eq!((&p.order, p.shown), (&book.run.as_ref().unwrap().pairs[0].order, 1));
+    assert!(enqueues(&fx).is_empty());
+    assert_eq!(found_pairs(&fx), [1]);
+    let mut fx = Vec::new();
+    s.autopilot_pick(0, fits()[1].clone(), &mut fx);
+    let q = enqueues(&fx);
+    assert_eq!(q.len(), 1, "picked again, it is sent");
+    s.apply(Event::Enqueued {
+        spec: spec_of(q[0].clone()),
+    });
+    let job = s.vm.queue.jobs.last().unwrap().id;
+    assert_eq!(stage(&s, 0), Stage::Queued { job });
+    render_done(&mut s, job);
+    fail_the_rest(&mut s);
+    assert_eq!(run(&s).phase(), Phase::Ended);
+
+    // Render the best: the pair is found again (a new find), then picked and sent again.
+    let (book, queue, _) = closed_after_a_pick(Trust::RenderBest);
+    let (mut s, fx) = reopened(book, queue);
+    assert_eq!(found_pairs(&fx), [0]);
+    assert!(enqueues(&fx).is_empty());
+    let fx = s.apply(found(1, 0, fits()));
+    let q = enqueues(&fx);
+    assert_eq!(q.len(), 1);
+    assert_eq!(q[0].0.seed, Some(fits()[0].seed));
+    assert_eq!(found_pairs(&fx), [1], "the run goes on");
+    s.apply(Event::Enqueued {
+        spec: spec_of(q[0].clone()),
+    });
+    let job = s.vm.queue.jobs.last().unwrap().id;
+    render_done(&mut s, job);
+    fail_the_rest(&mut s);
+    assert_eq!(run(&s).phase(), Phase::Ended);
+
+    // Ready to post: the posting day it was given goes with the pick, and the pick again gives one.
+    let (book, queue, sent) = closed_after_a_pick(Trust::ReadyToPost);
+    assert_eq!(sent.1.post_day, Some(today()));
+    let (mut s, _) = reopened(book, queue);
+    assert_eq!(run(&s).pairs[0].post_day, None);
+    let fx = s.apply(found(1, 0, fits()));
+    assert_eq!(enqueues(&fx)[0].1.post_day, Some(today()));
+    assert_eq!(run(&s).pairs[0].post_day, Some(today()));
+
+    // A pick whose job the queue holds was sent: it follows its job and is never sent again.
+    let (book, mut queue, sent) = closed_after_a_pick(Trust::RenderBest);
+    let job = queue.add(spec_of(sent));
+    let (mut s, fx) = reopened(book, queue);
+    assert_eq!(stage(&s, 0), Stage::Queued { job });
+    assert!(enqueues(&fx).is_empty());
+    assert_eq!(found_pairs(&fx), [1]);
+    let mut fx = Vec::new();
+    s.autopilot_pick(0, fits()[0].clone(), &mut fx);
+    assert!(enqueues(&fx).is_empty());
 }
 
 #[test]
