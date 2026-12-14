@@ -15,7 +15,9 @@
 //! takes only the take id it asked for last. Only one soundtrack is built at a time (a turn the workers pass on, never a lock held by
 //! the handler): a replaced take that is still waiting for its turn gives up, so quick clicks through the seeds
 //! never build several half-gigabyte soundtracks together. A new take may therefore wait for the replaced build
-//! (about 4 s) before its own starts.
+//! (about 4 s) before its own starts. The takes waiting for the turn stand in a line ([`SoundLine`]): the desk's take
+//! goes first, then the wall's in the order of its newest set (the pair shown before the next pair), so the sound
+//! follows what the owner is looking at.
 //!
 //! **Kept takes.** The last [`KEEP`] finished takes are kept, keyed by the fight file's text, so going back to a
 //! seed answers at once. A kept take holds the picture, the story view, the `f32` master and the Music view: the
@@ -26,7 +28,8 @@
 //! the one before it in the set has sent its own (or ended), so the pictures come in the wall's order. A wall take in
 //! progress that the newest set no longer holds is silenced before its next stage, as a replaced desk take is; one
 //! the newest set still holds goes on and is not started again. Wall takes and desk takes never silence each other:
-//! a `LoadTake` silences only desk takes and a `WallTakes` only wall takes. They share the one-soundtrack turn.
+//! a `LoadTake` silences only desk takes and a `WallTakes` only wall takes. They share the one-soundtrack turn, the
+//! desk's take ahead of the wall's.
 //! Finished wall takes are kept apart from the desk's: the last [`KEEP_WALL`], keyed by the fight file's text, so a
 //! take wanted again answers at once.
 //!
@@ -36,8 +39,8 @@
 
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use bf_core::show::{Show, ShowError};
@@ -323,6 +326,9 @@ struct Voice {
     speaking: AtomicBool,
     /// Set once the take has sent its picture or ended (a wall take after it in its set waits for this).
     pictured: AtomicBool,
+    /// Its place in the line for the soundtrack turn ([`SoundLine`]): 0 for the desk's take, 1 + its index in the
+    /// wall's newest set for a wall take.
+    place: AtomicUsize,
 }
 
 impl Voice {
@@ -331,6 +337,7 @@ impl Voice {
             quiet: ctx.cancel_flag(),
             speaking: AtomicBool::new(false),
             pictured: AtomicBool::new(false),
+            place: AtomicUsize::new(0),
         }
     }
 }
@@ -365,42 +372,85 @@ impl Voice {
     }
 }
 
-/// The turn to build a soundtrack: one at a time.
-struct SoundTurn<'a>(&'a AtomicBool);
+/// How long a take waiting in the [`SoundLine`] sleeps at most before it looks again, so it sees the engine's ending
+/// (which wakes nobody) soon. A finished turn, a silenced take and a new wall order wake the line at once.
+const LINE_WAKE: Duration = Duration::from_millis(50);
+
+/// The line for the turn to build a soundtrack: one at a time, the waiting take with the lowest
+/// [`Voice::place`] next (the first to arrive among equals). A take that is silenced leaves the line.
+#[derive(Default)]
+struct SoundLine {
+    line: Mutex<Line>,
+    moved: Condvar,
+}
+
+#[derive(Default)]
+struct Line {
+    /// A soundtrack is being built.
+    busy: bool,
+    /// The takes waiting, in the order they came.
+    waiting: Vec<Arc<Voice>>,
+}
+
+impl SoundLine {
+    /// Wakes every take in the line to look again: after a take was silenced or the wall's order changed. The lock is
+    /// taken first, so a take that has looked but not yet gone to sleep cannot miss it.
+    fn stir(&self) {
+        drop(lock(&self.line));
+        self.moved.notify_all();
+    }
+}
+
+/// The turn to build a soundtrack, given back when dropped.
+struct SoundTurn<'a>(&'a SoundLine);
 
 impl SoundTurn<'_> {
-    /// Waits for the turn; `None` once the take is silenced while it waits.
-    fn take<'a>(turn: &'a AtomicBool, me: &Voice, ctx: &Ctx) -> Option<SoundTurn<'a>> {
+    /// Waits in the line for the turn; `None` once the take is silenced (or the engine ends) while it waits.
+    fn take<'a>(sound: &'a SoundLine, me: &Arc<Voice>, ctx: &Ctx) -> Option<SoundTurn<'a>> {
+        let mut line = lock(&sound.line);
+        line.waiting.push(me.clone());
         loop {
             if !me.heard(ctx) {
+                line.waiting.retain(|v| !Arc::ptr_eq(v, me));
+                drop(line);
+                sound.moved.notify_all();
                 return None;
             }
-            if turn
-                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-                .is_ok()
-            {
-                return Some(SoundTurn(turn));
+            let next = line
+                .waiting
+                .iter()
+                .filter(|v| v.heard(ctx))
+                .min_by_key(|v| v.place.load(Ordering::SeqCst));
+            if !line.busy && next.is_some_and(|v| Arc::ptr_eq(v, me)) {
+                line.waiting.retain(|v| !Arc::ptr_eq(v, me));
+                line.busy = true;
+                return Some(SoundTurn(sound));
             }
-            std::thread::sleep(Duration::from_millis(5));
+            line = sound
+                .moved
+                .wait_timeout(line, LINE_WAKE)
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .0;
         }
     }
 }
 
 impl Drop for SoundTurn<'_> {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
+        lock(&self.0.line).busy = false;
+        self.0.moved.notify_all();
     }
 }
 
 /// What this handler keeps between commands: the desk's takes still running (to silence them), the wall's takes
-/// started for its newest set, the kept takes of each, and the turn to build a soundtrack.
+/// started for its newest set, the kept takes of each, and the line for the turn to build a soundtrack.
 #[derive(Default)]
 pub struct State {
     voices: Vec<Arc<Voice>>,
     kept: Arc<Mutex<Vec<Kept>>>,
     wall: Vec<(TakeId, Arc<Voice>)>,
     wall_kept: Arc<Mutex<Vec<Kept>>>,
-    sound_turn: Arc<AtomicBool>,
+    sound: Arc<SoundLine>,
 }
 
 /// Takes one command and returns at once; each take is made on its own thread.
@@ -427,6 +477,7 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
     for v in &state.voices {
         v.quiet.store(true, Ordering::SeqCst);
     }
+    state.sound.stir();
     let voice = Arc::new(Voice::new(ctx));
     let worker = Worker {
         take,
@@ -438,7 +489,7 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
         after: None,
         kept: state.kept.clone(),
         keep: KEEP,
-        sound_turn: state.sound_turn.clone(),
+        sound: state.sound.clone(),
     };
     if ctx.spawn(
         "engine: take",
@@ -460,6 +511,13 @@ fn wall_takes(state: &mut State, ctx: &Ctx, takes: Vec<crate::seam::WallTake>) {
     for (_, v) in &dropped {
         v.quiet.store(true, Ordering::SeqCst);
     }
+    // the line for the soundtrack follows the newest set's order
+    for (id, v) in &still {
+        if let Some(i) = takes.iter().position(|t| t.take == *id) {
+            v.place.store(1 + i, Ordering::SeqCst);
+        }
+    }
+    state.sound.stir();
     let older: Vec<Arc<Voice>> = dropped
         .into_iter()
         .map(|(_, v)| v)
@@ -467,12 +525,13 @@ fn wall_takes(state: &mut State, ctx: &Ctx, takes: Vec<crate::seam::WallTake>) {
         .collect();
     let mut started = still;
     let mut before: Option<Arc<Voice>> = None;
-    for t in takes {
+    for (i, t) in takes.into_iter().enumerate() {
         if let Some((_, v)) = started.iter().find(|(id, _)| *id == t.take) {
             before = Some(v.clone());
             continue;
         }
         let voice = Arc::new(Voice::new(ctx));
+        voice.place.store(1 + i, Ordering::SeqCst);
         let worker = Worker {
             take: t.take,
             rematch: t.rematch,
@@ -483,7 +542,7 @@ fn wall_takes(state: &mut State, ctx: &Ctx, takes: Vec<crate::seam::WallTake>) {
             after: before.clone(),
             kept: state.wall_kept.clone(),
             keep: KEEP_WALL,
-            sound_turn: state.sound_turn.clone(),
+            sound: state.sound.clone(),
         };
         let (take, draft) = (t.take, t.draft);
         if ctx.spawn(
@@ -525,7 +584,7 @@ struct Worker {
     /// The kept takes it looks in and joins (the desk's or the wall's), and how many of them are kept.
     kept: Arc<Mutex<Vec<Kept>>>,
     keep: usize,
-    sound_turn: Arc<AtomicBool>,
+    sound: Arc<SoundLine>,
 }
 
 impl Worker {
@@ -651,7 +710,7 @@ impl Worker {
         }
 
         // the sound: one soundtrack at a time, its f64 buffers dropped as soon as the checks and lanes are made
-        let Some(turn) = SoundTurn::take(&self.sound_turn, me, ctx) else {
+        let Some(turn) = SoundTurn::take(&self.sound, &self.me, ctx) else {
             return Ok(());
         };
         let mut st = bf_content::build_soundtrack(&rec, &ff).map_err(|e| plain(&e))?;
@@ -937,6 +996,28 @@ mod tests {
         let again = answered(&engine, 1.0, &[5]);
         assert!(each_has_both(&again, &[5]), "{again:?}");
         assert!(asked.elapsed() < Duration::from_secs(1));
+        close(engine, root);
+    }
+
+    /// The soundtrack turn goes in order: the desk's take first, then the wall's in the order asked.
+    #[test]
+    fn the_desk_then_the_wall_in_order_get_the_soundtrack_turn() {
+        let d = ko_drafts(4);
+        let (engine, root) = test_engine();
+        wall(&engine, &[(2, &d[0]), (3, &d[1]), (4, &d[2])]);
+        load(&engine, 1, &d[3]);
+        let got = answered(&engine, 240.0, &[1, 2, 3, 4]);
+        let sounds: Vec<TakeId> = got
+            .iter()
+            .filter_map(|e| match e {
+                Event::TakeSound { take, .. } => Some(*take),
+                _ => None,
+            })
+            .collect();
+        // the wall's first soundtrack may already be under way when the desk's take reaches the turn
+        assert!(sounds.iter().position(|t| *t == 1) <= Some(1), "{sounds:?}");
+        let wall: Vec<TakeId> = sounds.into_iter().filter(|t| *t != 1).collect();
+        assert_eq!(wall, vec![2, 3, 4]);
         close(engine, root);
     }
 
