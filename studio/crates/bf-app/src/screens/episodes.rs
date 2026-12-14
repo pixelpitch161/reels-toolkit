@@ -33,7 +33,7 @@ pub const SEARCH_HINT: &str = "Find a fighter, seed or @handle";
 /// The bar's note, and the line under the list.
 pub const OLD_ONES: &str = "The 27 episodes from before the app are here too";
 pub const HOW: &str =
-    "Double-click a row to reopen it on the desk. Right-click for Rematch, Post, Show file and Delete.";
+    "Double-click a row to reopen it on the desk; right-click it to rematch, post, show its file or delete it.";
 /// The side panel with nothing selected.
 pub const PICK_ONE: &str = "Pick a fight to see its story, its show and who asked.";
 /// A filter or search with no rows.

@@ -20,8 +20,7 @@ const TUBA_ROW: &str = "Tuba vs Bass drum, seed 9120";
 const ALTO_ROW: &str = "Alto sax vs Tenor sax, seed 15007";
 const OBOE_ROW: &str = "Oboe vs Bassoon, seed 662";
 const CELLO_ROW: &str = "Cello vs Contrabass, seed 4471";
-const CHECKS_NOTE: &str =
-    "Every video goes through these in order. A failed check stops that video and the queue moves on.";
+const CHECKS_NOTE: &str = "The checks fix what they find and say so here.";
 const NO_CHECKS: &str = "Nothing is rendering. A video's checks show here while it renders.";
 
 /// The shell showing `vm` as it is, settled.

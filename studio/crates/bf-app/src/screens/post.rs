@@ -29,7 +29,7 @@ pub const EMPTY: &str = "Nothing to post. A video appears here once it renders."
 /// The tick's name and what it does.
 pub const UPLOADED: &str = "Uploaded";
 pub const UPLOADED_WORDS: &str =
-    "Tick once it is up. It leaves To post, shows as uploaded in Episodes and marks the request done.";
+    "Tick once it is up: the video leaves this list, shows as uploaded in Episodes and its request is marked done.";
 /// Under the platform rows.
 pub const COPY_NOTE: &str = "Copy also shows the video file in its folder, ready to drag into the upload page.";
 /// Under the replies.

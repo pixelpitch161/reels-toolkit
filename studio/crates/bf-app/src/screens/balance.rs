@@ -115,6 +115,8 @@ const BUTTON_PAD: f32 = 10.0;
 pub(crate) const SPLIT_BLOCK: f32 = LINE_H + SPLIT_GAP + BAR_H + SPLIT_GAP + SMALL_H;
 const HANDICAP_BLOCK: f32 = 1.0 + HANDICAP_PAD + 3.0 * CONTROL_H + 2.0 * ROW_GAP + SMALL_H;
 const KO_BLOCK_REST: f32 = LINE_H + SPLIT_GAP + 1.0 + AXIS_GAP + SMALL_H;
+/// The series' handicap row under the note, on the desk's More: it has a row of its own, clear of the numbers (US1).
+const SERIES_ROW: f32 = ROW_GAP + CONTROL_H;
 /// Everything in the column but the histogram.
 const FIXED_H: f32 = 2.0 * PAD_Y + SPLIT_BLOCK + HANDICAP_BLOCK + BOX_H + KO_BLOCK_REST + CONTROL_H + 4.0 * BLOCK_GAP;
 
@@ -128,7 +130,14 @@ fn column(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let area = ui.max_rect();
     let w = COLUMN_W.min(area.width()).max(0.0).floor();
     let left = (area.center().x - w / 2.0).round();
-    let hist_h = (area.height() - FIXED_H).clamp(HIST_MIN, HIST_MAX).floor();
+    // A kit pair's series line gets a row of its own in the handicap block, clear of the numbers (US1).
+    let series = vm
+        .roster
+        .as_ref()
+        .and_then(|r| r.series_handicap(&vm.draft.fighters))
+        .is_some();
+    let series_h = if series { SERIES_ROW } else { 0.0 };
+    let hist_h = (area.height() - FIXED_H - series_h).clamp(HIST_MIN, HIST_MAX).floor();
     let column = Rect::from_min_max(
         pos2(left, area.min.y + PAD_Y),
         pos2(left + w, (area.max.y - PAD_Y).max(area.min.y + PAD_Y)),
@@ -140,7 +149,7 @@ fn column(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
 
     win_split(&mut block(col, "win split", w, SPLIT_BLOCK), vm, w);
     col.add_space(BLOCK_GAP);
-    handicap(&mut block(col, "handicap", w, HANDICAP_BLOCK), vm, w, out);
+    handicap(&mut block(col, "handicap", w, HANDICAP_BLOCK + series_h), vm, w, out);
     col.add_space(BLOCK_GAP);
     numbers(&mut block(col, "numbers", w, BOX_H), stats, w);
     col.add_space(BLOCK_GAP);

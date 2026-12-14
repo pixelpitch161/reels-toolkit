@@ -145,6 +145,9 @@ fn paint_text(painter: &Painter, rect: Rect, text: &str, font: egui::FontId, col
     );
 }
 
+/// The hint at the foot of the controls on the desk (More): the tempo is set in the recipe's Music row.
+pub const TEMPO_HINT: &str = "Tempo is set in the recipe's Music row, because it changes the fight.";
+/// The controls column as the desk's Music More draws it, [`TEMPO_HINT`] at its foot.
 pub(crate) fn controls_column(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let rect = ui.max_rect();
     let area = ScrollArea::vertical()
@@ -156,7 +159,7 @@ pub(crate) fn controls_column(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(ROW_GAP, 0.0);
                 let inner_h = rect.height() - 2.0 * f32::from(CONTROLS_PAD.1);
-                controls(ui, vm, inner_h, out);
+                controls(ui, vm, inner_h, TEMPO_HINT, out);
             });
         // A control that just got the keyboard is scrolled into view with room for its focus ring.
         let column = ui.min_rect().x_range();
@@ -172,7 +175,7 @@ pub(crate) fn controls_column(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>
 
 /// The groups of the controls column, top to bottom; the tempo line sits at the bottom of `inner_h` when there is
 /// room, else after the rest.
-fn controls(ui: &mut Ui, vm: &ViewModel, inner_h: f32, out: &mut Vec<Action>) {
+fn controls(ui: &mut Ui, vm: &ViewModel, inner_h: f32, tempo: &str, out: &mut Vec<Action>) {
     let top = ui.cursor().min.y;
     let width = ui.available_width();
     let theme = vm.theme();
@@ -341,7 +344,6 @@ fn controls(ui: &mut Ui, vm: &ViewModel, inner_h: f32, out: &mut Vec<Action>) {
         }
     }
 
-    let tempo = "Tempo is set on Match-up, because it changes the fight.";
     let tempo_h = ui.painter().layout(tempo.to_owned(), small(), MUTED, width).size().y;
     let used = ui.cursor().min.y - top;
     let spare = inner_h - used - GROUP_GAP - tempo_h;

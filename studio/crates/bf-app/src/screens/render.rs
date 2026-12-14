@@ -71,9 +71,8 @@ const ICON_GAP: f32 = 8.0;
 const MENU_ITEM: (f32, f32) = (150.0, 24.0);
 const MENU_PAD_X: f32 = 8.0;
 
-/// The check list's note.
-pub const CHECKS_NOTE: &str =
-    "Every video goes through these in order. A failed check stops that video and the queue moves on.";
+/// The check list's note (US1): the checks fix what they find, and never stop a video for it.
+pub const CHECKS_NOTE: &str = "The checks fix what they find and say so here.";
 /// The check list with no video to show.
 pub const NO_CHECKS: &str = "Nothing is rendering. A video's checks show here while it renders.";
 /// The queue's header with nothing waiting or rendering.
