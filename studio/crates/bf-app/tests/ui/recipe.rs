@@ -271,6 +271,21 @@ fn an_uneven_pair_offers_two_ways_out() {
 }
 
 #[test]
+fn the_fighters_row_names_the_pair_rules() {
+    let _gpu = gpu();
+    let mut vm = recipe::vm();
+    vm.pair_rules = vec!["A live lance knocks a risen cobra flat.".to_string()];
+    let mut harness = slot_harness(COLUMN, vm, recipe_screen::show);
+    open(&mut harness, RecipeRow::Fighters);
+    assert!(has(&harness, recipe_screen::PAIR_RULES));
+    assert!(has(&harness, "A live lance knocks a risen cobra flat."));
+    // a pair with no rules of its own shows no such line
+    let mut harness = slot_harness(COLUMN, recipe::vm(), recipe_screen::show);
+    open(&mut harness, RecipeRow::Fighters);
+    assert!(!has(&harness, recipe_screen::PAIR_RULES));
+}
+
+#[test]
 fn copy_puts_the_caption_on_the_clipboard() {
     let _gpu = gpu();
     let vm = recipe::vm();

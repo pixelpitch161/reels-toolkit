@@ -63,6 +63,8 @@ pub const ANYWAY: &str = "Make it anyway";
 pub const ONE_LEAD_CHANGE: &str = "Also accept 1 lead change";
 /// The Fighters section's find field.
 pub const FIND: &str = "Find a fighter";
+/// The label over the pair's own rules in the Fighters section, shown only when the pair has some.
+pub const PAIR_RULES: &str = "Pair rules";
 
 /// The recipe column: the six rows of `RecipeRow`, one open at a time, and "Add to queue" at its foot.
 pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
@@ -376,6 +378,13 @@ fn fighters(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             out.push(Action::ChangeCorner(None));
         }
     });
+    // The pair's own rules (what the Match-up screen listed), only when it has some.
+    if !vm.pair_rules.is_empty() {
+        wrapped(ui, RichText::new(PAIR_RULES).font(body()).color(MUTED));
+        for rule in &vm.pair_rules {
+            wrapped(ui, RichText::new(rule).font(body()).color(TEXT));
+        }
+    }
     if let Some(words) = will_not_work(vm) {
         wrapped(ui, RichText::new(words).font(body()).color(TEXT_STRONG));
         ui.horizontal_wrapped(|ui| {
