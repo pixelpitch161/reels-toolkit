@@ -489,6 +489,12 @@ impl BfApp {
         self.picture().is_some()
     }
 
+    /// Whether each of the review wall's three players has a picture to show (the guide's wall picture waits for
+    /// it).
+    pub fn wall_has_pictures(&self) -> bool {
+        self.wall_pictures().iter().all(Option::is_some)
+    }
+
     /// The picture to show: the texture once something is to be shown (the player says so; in `showing` mode once
     /// `show_frame` has given one).
     fn picture(&self) -> Option<TextureHandle> {
