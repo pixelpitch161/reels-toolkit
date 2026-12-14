@@ -128,6 +128,20 @@ pub fn timecode() -> FontId {
     FontId::new(14.0, FontFamily::Monospace)
 }
 
+// The desk (UR1, Task 8).
+/// The recipe's width, from the toolbar to the status bar.
+pub const RECIPE_W: f32 = 330.0;
+/// The stage column's width (the video at 338 x 600).
+pub const STAGE_COL_W: f32 = 440.0;
+/// The timeline's height under the stage and the right panel.
+pub const DESK_TIMELINE_H: f32 = 180.0;
+/// The timeline's height while the Music row is open (Task 11).
+pub const DESK_TIMELINE_MUSIC_H: f32 = 300.0;
+/// A drawer's width, over the right panel.
+pub const DRAWER_W: f32 = 810.0;
+/// A closed recipe row's height.
+pub const RECIPE_ROW_H: f32 = 38.0;
+
 #[cfg(test)]
 mod tests {
     use super::*;

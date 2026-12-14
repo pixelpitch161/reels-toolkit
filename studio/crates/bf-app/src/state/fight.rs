@@ -129,6 +129,7 @@ impl AppState {
             self.held = false;
             self.vm.ribbon = RibbonScale::DEFAULT;
             self.ribbon_fixed = false;
+            self.forget_stars();
         }
         self.forget_pictures(fx);
         fx.push(self.card_or_clear());

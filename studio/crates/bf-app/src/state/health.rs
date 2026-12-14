@@ -27,6 +27,8 @@ use crate::seam::Command;
 /// The health lane as the desk shows it.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct HealthView {
+    /// The app version whose checks count: this build's (`CARGO_PKG_VERSION`; tests change it).
+    pub version: String,
     /// Every pair's last check.
     pub book: HealthBook,
     /// The pair being checked now.
@@ -48,23 +50,11 @@ struct Running {
 }
 
 /// The state's own side of the lane.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct Lane {
-    /// The app version whose rows count: this build's (tests change it).
-    version: String,
     running: Option<Running>,
     /// `StopHealth` was sent for the running check.
     stopping: bool,
-}
-
-impl Default for Lane {
-    fn default() -> Lane {
-        Lane {
-            version: env!("CARGO_PKG_VERSION").to_string(),
-            running: None,
-            stopping: false,
-        }
-    }
 }
 
 impl AppState {
@@ -76,7 +66,7 @@ impl AppState {
     /// Tests: the app version the lane checks for.
     #[cfg(test)]
     pub(crate) fn set_health_version(&mut self, version: &str) {
-        self.health.version = version.to_string();
+        self.vm.health.version = version.to_string();
     }
 
     /// The listed pairs that are in the app (two different fighters), in the list's order, each once.
@@ -106,7 +96,7 @@ impl AppState {
     /// runs, checks the first listed pair this version has not checked.
     pub(crate) fn health_tick(&mut self, fx: &mut Vec<Effect>) {
         let pairs = self.listed_pairs();
-        let version = self.health.version.as_str();
+        let version = self.vm.health.version.as_str();
         let book = &self.vm.health.book;
         let next = pairs.iter().find(|p| book.get(p, version).is_none()).cloned();
         let done = pairs.iter().filter(|p| book.get(p, version).is_some()).count();
@@ -128,7 +118,7 @@ impl AppState {
         let draft = self.request_draft(&pair);
         self.health.running = Some(Running {
             pair: pair.clone(),
-            version: self.health.version.clone(),
+            version: self.vm.health.version.clone(),
             fed: self.fed_words(&draft),
         });
         self.health.stopping = false;
@@ -149,7 +139,7 @@ impl AppState {
         };
         self.health.stopping = false;
         self.vm.health.running = None;
-        if running.version != self.health.version || !self.listed_pairs().contains(&pair) {
+        if running.version != self.vm.health.version || !self.listed_pairs().contains(&pair) {
             return;
         }
         let (handicap, stats, failed) = match answer {
@@ -195,7 +185,7 @@ impl AppState {
     /// figures when `d` is fed the way the checked fight was. `None` for an unchecked pair or a check that could not
     /// finish.
     pub(super) fn checked_start(&self, pair: &[String; 2], d: &Draft) -> Option<([f64; 2], Option<BalanceStats>)> {
-        let row = self.vm.health.book.get(pair, &self.health.version)?;
+        let row = self.vm.health.book.get(pair, &self.vm.health.version)?;
         if row.failed.is_some() {
             return None;
         }
@@ -205,9 +195,14 @@ impl AppState {
 
     /// Whether this version's check says the request's pair can't be made.
     pub(super) fn cant_make(&self, row: &RequestRow) -> bool {
-        matches!(
-            health_of(row, &self.vm.health.book, None, &self.health.version),
-            Health::CantMake { .. }
-        )
+        matches!(self.vm.health_of(row), Health::CantMake { .. })
+    }
+}
+
+impl super::ViewModel {
+    /// A request's health as the desk shows it: this version's check of its pair, Checking while it runs.
+    pub fn health_of(&self, row: &RequestRow) -> Health {
+        let h = &self.health;
+        health_of(row, &h.book, h.running.as_ref(), &h.version)
     }
 }

@@ -5,7 +5,9 @@
 //! (`crate::seam`) carries them between the interface and the engine.
 
 pub mod balance;
+pub mod desk;
 pub mod draft;
+pub mod episodes;
 pub mod health;
 pub mod history;
 pub mod library;

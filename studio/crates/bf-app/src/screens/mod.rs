@@ -1,9 +1,17 @@
 pub mod balance;
+pub mod cards;
+pub mod desk;
+pub mod episodes;
 pub mod library;
 pub mod matchup;
 pub mod matchups;
+pub mod more;
 pub mod music;
+pub mod post;
+pub mod queue_drawer;
+pub mod recipe;
 pub mod render;
+pub mod requests;
 pub mod seeds;
 pub mod settings;
 pub mod shell;

@@ -8,7 +8,7 @@ use crate::model::shortlist::Finish;
 use crate::model::take::{AudioTake, CardPics};
 use crate::seam::sample;
 
-fn settings() -> Settings {
+pub(super) fn settings() -> Settings {
     Settings {
         output_folder: PathBuf::from("Videos").join("BALLFIGHT"),
         workers: 7,
@@ -21,7 +21,7 @@ fn settings() -> Settings {
     }
 }
 
-fn queue() -> Queue {
+pub(super) fn queue() -> Queue {
     Queue {
         jobs: Vec::new(),
         paused: false,
@@ -30,7 +30,7 @@ fn queue() -> Queue {
 }
 
 /// The commands among `effects`, in order.
-fn sent(effects: &[Effect]) -> Vec<Command> {
+pub(super) fn sent(effects: &[Effect]) -> Vec<Command> {
     effects
         .iter()
         .filter_map(|e| match e {
@@ -41,7 +41,7 @@ fn sent(effects: &[Effect]) -> Vec<Command> {
 }
 
 /// The player commands among `effects`, in order.
-fn played(effects: &[Effect]) -> Vec<&PlayerCmd> {
+pub(super) fn played(effects: &[Effect]) -> Vec<&PlayerCmd> {
     effects
         .iter()
         .filter_map(|e| match e {
@@ -51,49 +51,49 @@ fn played(effects: &[Effect]) -> Vec<&PlayerCmd> {
         .collect()
 }
 
-fn count(effects: &[Effect], what: fn(&Command) -> bool) -> usize {
+pub(super) fn count(effects: &[Effect], what: fn(&Command) -> bool) -> usize {
     sent(effects).iter().filter(|c| what(c)).count()
 }
 
-fn is_measure(c: &Command) -> bool {
+pub(super) fn is_measure(c: &Command) -> bool {
     matches!(c, Command::Measure { .. })
 }
 
-fn is_auto_balance(c: &Command) -> bool {
+pub(super) fn is_auto_balance(c: &Command) -> bool {
     matches!(c, Command::AutoBalance { .. })
 }
 
-fn is_start_search(c: &Command) -> bool {
+pub(super) fn is_start_search(c: &Command) -> bool {
     matches!(c, Command::StartSearch { .. })
 }
 
-fn is_describe(c: &Command) -> bool {
+pub(super) fn is_describe(c: &Command) -> bool {
     matches!(c, Command::DescribeFight { .. })
 }
 
 /// A new app that has its roster: FLUTE vs TROMBONE, generation 1.
-fn ready() -> AppState {
+pub(super) fn ready() -> AppState {
     let (mut s, _) = AppState::new(settings(), queue(), Vec::new(), 8);
     s.apply(Event::Roster(sample::roster()));
     s
 }
 
-fn go(s: &mut AppState, step: Step) -> Vec<Effect> {
+pub(super) fn go(s: &mut AppState, step: Step) -> Vec<Effect> {
     s.dispatch(Action::Go(View::Step(step)))
 }
 
-fn handicap(side: usize, value: f64, released: bool) -> Action {
+pub(super) fn handicap(side: usize, value: f64, released: bool) -> Action {
     Action::SetHandicap { side, value, released }
 }
 
-fn pick(side: usize, name: &str) -> Action {
+pub(super) fn pick(side: usize, name: &str) -> Action {
     Action::PickFighter {
         side,
         name: name.to_string(),
     }
 }
 
-fn fight_info(generation: Gen, captions: CaptionTexts) -> Event {
+pub(super) fn fight_info(generation: Gen, captions: CaptionTexts) -> Event {
     Event::FightInfo {
         r#gen: generation,
         pair_rules: vec!["A live lance knocks a risen cobra flat.".to_string()],
@@ -104,7 +104,7 @@ fn fight_info(generation: Gen, captions: CaptionTexts) -> Event {
     }
 }
 
-fn sample_list() -> Shortlist {
+pub(super) fn sample_list() -> Shortlist {
     Shortlist {
         rows: sample::stories(),
         fits_total: 212,
@@ -114,7 +114,7 @@ fn sample_list() -> Shortlist {
     }
 }
 
-fn story_with(seed: u64, t_fight: f64, winner: Option<usize>) -> StoryView {
+pub(super) fn story_with(seed: u64, t_fight: f64, winner: Option<usize>) -> StoryView {
     StoryView {
         t_fight,
         winner,
@@ -122,7 +122,7 @@ fn story_with(seed: u64, t_fight: f64, winner: Option<usize>) -> StoryView {
     }
 }
 
-fn picture(take: TakeId, story: StoryView) -> Event {
+pub(super) fn picture(take: TakeId, story: StoryView) -> Event {
     Event::TakePicture {
         take,
         story,
@@ -130,14 +130,14 @@ fn picture(take: TakeId, story: StoryView) -> Event {
     }
 }
 
-fn quiet() -> AudioTake {
+pub(super) fn quiet() -> AudioTake {
     AudioTake {
         samples: Arc::from(vec![[0.0f32; 2]; 4]),
     }
 }
 
 /// The take number the last `LoadTake` among `effects` asked for.
-fn take_of(effects: &[Effect]) -> TakeId {
+pub(super) fn take_of(effects: &[Effect]) -> TakeId {
     sent(effects)
         .iter()
         .rev()
@@ -1014,14 +1014,14 @@ fn showing_keeps_the_view_model() {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// A new app with `roster`.
-fn ready_with(roster: Roster) -> AppState {
+pub(super) fn ready_with(roster: Roster) -> AppState {
     let (mut s, _) = AppState::new(settings(), queue(), Vec::new(), 8);
     s.apply(Event::Roster(roster));
     s
 }
 
 /// The sample roster with a second theme, "dark_waltz".
-fn two_themes() -> Roster {
+pub(super) fn two_themes() -> Roster {
     let mut roster = sample::roster();
     let second = ThemeEntry {
         name: "dark_waltz".to_string(),
@@ -1034,7 +1034,7 @@ fn two_themes() -> Roster {
 }
 
 /// Gives the generation everything it can hold: a search with rows, numbers, a chosen seed with its picture.
-fn with_everything(s: &mut AppState) {
+pub(super) fn with_everything(s: &mut AppState) {
     go(s, Step::Seeds);
     s.apply(Event::Shortlist {
         r#gen: s.generation(),
@@ -1049,7 +1049,7 @@ fn with_everything(s: &mut AppState) {
     go(s, Step::Matchup);
 }
 
-fn assert_cleared(s: &AppState, what: &str) {
+pub(super) fn assert_cleared(s: &AppState, what: &str) {
     assert_eq!(s.vm.draft.seed, None, "{what}");
     assert!(s.vm.shortlist.rows.is_empty(), "{what}");
     assert_eq!(s.vm.shortlist.state, SearchState::Idle, "{what}");
@@ -1349,7 +1349,7 @@ fn the_bars_stay_inside_the_theme() {
 }
 
 /// The transport as the player shows it with a take loaded at frame `frame`, with `sound`.
-fn transport(frame: u32, sound: SoundState) -> TransportView {
+pub(super) fn transport(frame: u32, sound: SoundState) -> TransportView {
     TransportView {
         enabled: true,
         frame,
@@ -1413,7 +1413,7 @@ fn the_same_view_again_changes_nothing() {
 }
 
 /// A new app with the engine's own roster (milestone 3: the 20 kit fighters and 14 themes).
-fn real() -> AppState {
+pub(super) fn real() -> AppState {
     ready_with(crate::engine::content::roster())
 }
 
@@ -1738,7 +1738,7 @@ fn the_takes_card_carries_the_opening_and_is_made_again_when_it_changes() {
 // US3: balance and search start as soon as both corners are filled and the fighters are described.
 
 /// The commands that start or stop the fight's background work.
-fn is_fight_work(c: &Command) -> bool {
+pub(super) fn is_fight_work(c: &Command) -> bool {
     matches!(
         c,
         Command::AutoBalance { .. }
@@ -1750,12 +1750,12 @@ fn is_fight_work(c: &Command) -> bool {
 }
 
 /// The fighters' description arrives for the current generation, with no problem.
-fn described(s: &mut AppState) -> Vec<Effect> {
+pub(super) fn described(s: &mut AppState) -> Vec<Effect> {
     s.apply(fight_info(s.generation(), sample::captions()))
 }
 
 /// The fighters described and the numbers in (the balance's, or the measurement's): the search runs.
-fn searching(s: &mut AppState) {
+pub(super) fn searching(s: &mut AppState) {
     described(s);
     let stats = sample::stats();
     let event = if s.vm.balance.running.is_some() {
@@ -1970,7 +1970,7 @@ fn a_held_handicap_waits_for_its_release() {
 // US6: the pair's ribbon scale.
 
 /// A shortlist of `n` fits whose biggest lead is `biggest` engine HP.
-fn fit_list(n: usize, biggest: f32) -> Shortlist {
+pub(super) fn fit_list(n: usize, biggest: f32) -> Shortlist {
     let rows = (0..n)
         .map(|i| {
             let mut story = sample::story(1000 + i as u64);
@@ -2081,7 +2081,7 @@ fn a_new_take_turns_highlights_off() {
 // UM4, US15: fight-card frames and arena previews.
 
 /// Searching, with the sample list on screen.
-fn listed() -> AppState {
+pub(super) fn listed() -> AppState {
     let mut s = ready();
     searching(&mut s);
     s.apply(Event::Shortlist {
@@ -2092,7 +2092,7 @@ fn listed() -> AppState {
 }
 
 /// The picture commands among `fx`.
-fn picture_asks(fx: &[Effect]) -> Vec<Command> {
+pub(super) fn picture_asks(fx: &[Effect]) -> Vec<Command> {
     fx.iter()
         .filter_map(|e| match e {
             Effect::Send(c @ (Command::CardFrames { .. } | Command::ArenaPreviews { .. } | Command::StopPictures)) => {
@@ -2103,7 +2103,7 @@ fn picture_asks(fx: &[Effect]) -> Vec<Command> {
         .collect()
 }
 
-fn small(w: u32, h: u32) -> Frame {
+pub(super) fn small(w: u32, h: u32) -> Frame {
     Frame {
         w,
         h,
@@ -2279,7 +2279,7 @@ fn a_new_arena_redraws_the_cards_and_keeps_the_previews() {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// A clock for `s` that the test moves, starting at `at` seconds.
-fn test_clock(s: &mut AppState, at: u64) -> Arc<std::sync::atomic::AtomicU64> {
+pub(super) fn test_clock(s: &mut AppState, at: u64) -> Arc<std::sync::atomic::AtomicU64> {
     let t = Arc::new(std::sync::atomic::AtomicU64::new(at));
     let read = Arc::clone(&t);
     s.set_clock(requests::Clock::new(move || {
@@ -2289,7 +2289,7 @@ fn test_clock(s: &mut AppState, at: u64) -> Arc<std::sync::atomic::AtomicU64> {
 }
 
 /// Gives `s` a sample upkeep whose request list answers `answer`, and the handle that changes the answer.
-fn requests_upkeep(
+pub(super) fn requests_upkeep(
     s: &mut AppState,
     answer: Option<Result<String, String>>,
 ) -> Arc<std::sync::Mutex<crate::seam::upkeep::SampleRequests>> {
@@ -2300,11 +2300,11 @@ fn requests_upkeep(
     sample
 }
 
-fn moved(t: &std::sync::atomic::AtomicU64, to: u64) {
+pub(super) fn moved(t: &std::sync::atomic::AtomicU64, to: u64) {
     t.store(to, std::sync::atomic::Ordering::Relaxed);
 }
 
-fn saved(fx: &[Effect]) -> Vec<String> {
+pub(super) fn saved(fx: &[Effect]) -> Vec<String> {
     fx.iter()
         .filter_map(|e| match e {
             Effect::SaveRequests(text) => Some(text.clone()),
@@ -2313,7 +2313,7 @@ fn saved(fx: &[Effect]) -> Vec<String> {
         .collect()
 }
 
-fn row_index(s: &AppState, fight: &str) -> usize {
+pub(super) fn row_index(s: &AppState, fight: &str) -> usize {
     s.vm.requests.rows.iter().position(|r| r.fight == fight).unwrap()
 }
 
@@ -2521,7 +2521,7 @@ fn next_request_skips_made_and_missing_pairs() {
 // The health lane (UF24).
 
 /// The pairs `CheckHealth` asked about among `effects`, in order.
-fn health_checks(effects: &[Effect]) -> Vec<[String; 2]> {
+pub(super) fn health_checks(effects: &[Effect]) -> Vec<[String; 2]> {
     sent(effects)
         .into_iter()
         .filter_map(|c| match c {
@@ -2531,21 +2531,21 @@ fn health_checks(effects: &[Effect]) -> Vec<[String; 2]> {
         .collect()
 }
 
-fn is_stop_health(c: &Command) -> bool {
+pub(super) fn is_stop_health(c: &Command) -> bool {
     matches!(c, Command::StopHealth)
 }
 
-fn pair_of(left: &str, right: &str) -> [String; 2] {
+pub(super) fn pair_of(left: &str, right: &str) -> [String; 2] {
     [left.to_string(), right.to_string()]
 }
 
 /// The first request of the sample list.
-fn horn_trombone() -> [String; 2] {
+pub(super) fn horn_trombone() -> [String; 2] {
     pair_of("HORN", "TROMBONE")
 }
 
 /// The health books saved among `effects`.
-fn health_saves(effects: &[Effect]) -> Vec<crate::model::health::HealthBook> {
+pub(super) fn health_saves(effects: &[Effect]) -> Vec<crate::model::health::HealthBook> {
     effects
         .iter()
         .filter_map(|e| match e {
@@ -2556,7 +2556,7 @@ fn health_saves(effects: &[Effect]) -> Vec<crate::model::health::HealthBook> {
 }
 
 /// The list's pairs that are in the app, in its order, each once.
-fn listed_pairs(s: &AppState) -> Vec<[String; 2]> {
+pub(super) fn listed_pairs(s: &AppState) -> Vec<[String; 2]> {
     let mut pairs: Vec<[String; 2]> = Vec::new();
     for row in &s.vm.requests.rows {
         if let Pair::Fighters(p) = &row.pair
@@ -2570,7 +2570,7 @@ fn listed_pairs(s: &AppState) -> Vec<[String; 2]> {
 }
 
 /// A health check's answer: the sample figures with this win share and fit rate, at x1.0 / x0.8.
-fn health_answer(pair: [String; 2], win_share: f64, fit_rate: f64) -> Event {
+pub(super) fn health_answer(pair: [String; 2], win_share: f64, fit_rate: f64) -> Event {
     Event::Health {
         pair,
         handicap: [1.0, 0.8],
@@ -2584,7 +2584,11 @@ fn health_answer(pair: [String; 2], win_share: f64, fit_rate: f64) -> Event {
 
 /// Answers the check of `first` with `answer`, then every check that follows, until none does; returns the pairs
 /// checked, in order.
-fn answer_all(s: &mut AppState, first: [String; 2], answer: impl Fn([String; 2]) -> Event) -> Vec<[String; 2]> {
+pub(super) fn answer_all(
+    s: &mut AppState,
+    first: [String; 2],
+    answer: impl Fn([String; 2]) -> Event,
+) -> Vec<[String; 2]> {
     let mut checked = vec![first];
     loop {
         let fx = s.apply(answer(checked.last().unwrap().clone()));
@@ -2598,7 +2602,7 @@ fn answer_all(s: &mut AppState, first: [String; 2], answer: impl Fn([String; 2])
 
 /// An app whose request list arrives while it searches (version "1.25.0"): no health check starts until the
 /// search is stopped, then the list's first pair is checked. With the handle that changes the list.
-fn checking() -> (AppState, Arc<std::sync::Mutex<crate::seam::upkeep::SampleRequests>>) {
+pub(super) fn checking() -> (AppState, Arc<std::sync::Mutex<crate::seam::upkeep::SampleRequests>>) {
     let mut s = ready();
     s.set_health_version("1.25.0");
     test_clock(&mut s, 1_000);

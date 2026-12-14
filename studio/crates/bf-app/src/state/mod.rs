@@ -6,11 +6,14 @@
 //! which compares what feeds the fight with what fed the current generation: when they differ a new generation
 //! begins, and every answer still on its way for the old one is dropped when it lands (Review Focus 3).
 
+pub mod desk;
+pub mod episodes;
 pub mod events;
 pub mod fight;
 pub mod health;
 pub mod history;
 pub mod pictures;
+pub mod post;
 pub mod queue_run;
 pub mod requests;
 pub mod seeds;
@@ -122,6 +125,13 @@ pub struct ViewModel {
     pub requests: requests::RequestsView,
     /// Each requested pair's health and the check running now (UF24).
     pub health: health::HealthView,
+    /// What the desk shows open (UR1).
+    pub desk: crate::model::desk::DeskView,
+    // Lane A (Task 8's frame, Task 11) adds its view fields below this line.
+
+    // Lane B (Tasks 9, 10, 14) adds its view fields below this line.
+
+    // Lane C (Tasks 12, 13, 15) adds its view fields below this line.
 }
 
 /// What to do when every fight tried fails the same check ([`ViewModel::theme_way_out`]).
@@ -515,6 +525,33 @@ pub enum Action {
     KeepFight,
     /// The question's "Delete": the row goes from the history.
     DeleteFight(u64),
+    // The desk (`desk.rs`, Task 8). None of these starts work.
+    /// Opens a recipe row, closing the one that was open; `None` closes it.
+    OpenRow(Option<crate::model::desk::RecipeRow>),
+    /// A drawer's button or key: opens it, or closes it when it is the one open.
+    OpenDrawer(crate::model::desk::Drawer),
+    CloseDrawer,
+    /// A row's "More": its full controls in the right panel.
+    More(crate::model::desk::RecipeRow),
+    /// "Back to fights": the fight cards in the right panel.
+    BackToFights,
+    /// Theatre on or off.
+    Theatre(bool),
+    /// A fight card's star: on, or off when it was on.
+    Star(u64),
+    /// S: the selected fight's star.
+    StarSelected,
+    /// The fight cards' tag chips; `None` is "All".
+    TagFilter(Option<crate::model::story::StoryTag>),
+    /// The "Starred" chip.
+    StarredOnly(bool),
+    /// Esc: closes the drawer, else leaves Theatre, else closes More.
+    Escape,
+    // Lane A (Task 8's frame, Task 11) adds its actions below this line.
+
+    // Lane B (Tasks 9, 10, 14) adds its actions below this line.
+
+    // Lane C (Tasks 12, 13, 15) adds its actions below this line.
 }
 
 /// The Matchups tab's own state: the selected row, and whether its deletion is being asked about.
@@ -633,6 +670,11 @@ pub struct AppState {
     later: Vec<Effect>,
     /// The health lane (`health.rs`).
     health: health::Lane,
+    // Lane A (Task 8's frame, Task 11) adds its state fields below this line.
+
+    // Lane B (Tasks 9, 10, 14) adds its state fields below this line.
+
+    // Lane C (Tasks 12, 13, 15) adds its state fields below this line.
 }
 
 impl AppState {
@@ -686,7 +728,16 @@ impl AppState {
             removal: upkeep::RemovalView::Closed,
             failed_fits: Vec::new(),
             requests: requests::RequestsView::default(),
-            health: health::HealthView::default(),
+            health: health::HealthView {
+                version: env!("CARGO_PKG_VERSION").to_string(),
+                ..Default::default()
+            },
+            desk: Default::default(),
+            // Lane A (Task 8's frame, Task 11) adds its view fields below this line.
+
+            // Lane B (Tasks 9, 10, 14) adds its view fields below this line.
+
+            // Lane C (Tasks 12, 13, 15) adds its view fields below this line.
         };
         let mut state = AppState::bare(vm);
         state.after_restart();
@@ -739,6 +790,11 @@ impl AppState {
             clock: requests::Clock::system(),
             later: Vec::new(),
             health: health::Lane::default(),
+            // Lane A (Task 8's frame, Task 11) adds its state fields below this line.
+
+            // Lane B (Tasks 9, 10, 14) adds its state fields below this line.
+
+            // Lane C (Tasks 12, 13, 15) adds its state fields below this line.
         }
     }
 
@@ -887,6 +943,23 @@ impl AppState {
                     fx.push(Effect::Send(Command::RevealFolder { path }));
                 }
             }
+            // The desk (`desk.rs`).
+            a @ (Action::OpenRow(_)
+            | Action::OpenDrawer(_)
+            | Action::CloseDrawer
+            | Action::More(_)
+            | Action::BackToFights
+            | Action::Theatre(_)
+            | Action::Star(_)
+            | Action::StarSelected
+            | Action::TagFilter(_)
+            | Action::StarredOnly(_)
+            | Action::Escape) => self.desk_action(a),
+            // Lane A (Task 8's frame, Task 11) adds its arms below this line.
+
+            // Lane B (Tasks 9, 10, 14) adds its arms below this line.
+
+            // Lane C (Tasks 12, 13, 15) adds its arms below this line.
         }
         self.settle(&mut fx);
         self.after_queue_run(Some(generation), &mut fx);
@@ -1046,3 +1119,14 @@ pub(crate) fn idle_shortlist(workers: usize) -> Shortlist {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod desk_tests;
+
+// Each lane's own state tests (they share `tests`'s helpers, which are `pub(super)`).
+#[cfg(test)]
+mod lane_a_tests;
+#[cfg(test)]
+mod lane_b_tests;
+#[cfg(test)]
+mod lane_c_tests;
