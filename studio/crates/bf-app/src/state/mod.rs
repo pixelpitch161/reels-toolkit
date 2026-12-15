@@ -6,6 +6,7 @@
 //! which compares what feeds the fight with what fed the current generation: when they differ a new generation
 //! begins, and every answer still on its way for the old one is dropped when it lands (Review Focus 3).
 
+pub mod autopilot;
 pub mod desk;
 pub mod episodes;
 pub mod events;
@@ -17,7 +18,9 @@ pub mod post;
 pub mod queue_run;
 pub mod recipe;
 pub mod requests;
+pub mod review;
 pub mod seeds;
+pub mod timing;
 pub mod upkeep;
 
 use std::collections::BTreeMap;
@@ -129,6 +132,10 @@ pub struct ViewModel {
     pub post: post::PostView,
     /// Episodes: the filter, the search, the selected row and its Delete question (Task 15).
     pub episodes: episodes::EpisodesView,
+    /// The autopilot (UR3): its book, the plan being made and the run plan's title cards.
+    pub autopilot: autopilot::AutopilotView,
+    /// The review wall: the run's pair on it and its three fights.
+    pub review: review::ReviewView,
 }
 
 /// What to do when every fight tried fails the same check ([`ViewModel::theme_way_out`]).
@@ -594,6 +601,10 @@ pub enum Action {
     /// The question's "Delete": its video folder deleted, then (once the engine says it is gone) the history row
     /// (Task 15).
     DeleteEpisode(crate::model::episodes::EpisodeKey),
+    /// The Autopilot view's actions (`autopilot.rs`).
+    Autopilot(autopilot::AutopilotAction),
+    /// The review wall's actions (`review.rs`).
+    Wall(review::WallAction),
 }
 
 /// What the state asks for in return.
@@ -614,6 +625,12 @@ pub enum Effect {
     SaveRequests(String),
     /// Each requested pair's last health check (`store::health`).
     SaveHealth(crate::model::health::HealthBook),
+    /// Keep the autopilot's book in `config/autopilot.toml`.
+    SaveAutopilot(crate::model::autopilot::AutopilotBook),
+    /// Keep the PC from sleeping (true) or let it sleep again (false) (`platform::keep_awake`).
+    KeepAwake(bool),
+    /// Something for the review wall's three players.
+    Wall(review::WallCmd),
 }
 
 /// What feeds the fight (§4): an answer belongs to the current fight only while this stays the same.
@@ -705,6 +722,12 @@ pub struct AppState {
     later: Vec<Effect>,
     /// The health lane (`health.rs`).
     health: health::Lane,
+    /// The autopilot's run (`autopilot.rs`).
+    autopilot: autopilot::Lane,
+    /// The review wall (`review.rs`).
+    wall: review::Wall,
+    /// Held videos, idle time and keeping the PC awake (`timing.rs`).
+    timing: timing::Timing,
 }
 
 impl AppState {
@@ -765,6 +788,8 @@ impl AppState {
 
             post: Default::default(),
             episodes: Default::default(),
+            autopilot: Default::default(),
+            review: Default::default(),
         };
         let mut state = AppState::bare(vm);
         state.after_restart();
@@ -817,6 +842,9 @@ impl AppState {
             clock: requests::Clock::system(),
             later: Vec::new(),
             health: health::Lane::default(),
+            autopilot: autopilot::Lane::default(),
+            wall: review::Wall::default(),
+            timing: timing::Timing::default(),
         }
     }
 
@@ -992,6 +1020,8 @@ impl AppState {
             | Action::AskDeleteEpisode
             | Action::KeepEpisode
             | Action::DeleteEpisode(_)) => self.episodes_action(a, &mut fx),
+            Action::Autopilot(a) => self.autopilot_action(a, &mut fx),
+            Action::Wall(a) => self.wall_action(a, &mut fx),
         }
         // the files shown from To post are counted while it stays open (`post.rs`)
         if self.vm.view != View::Desk || self.vm.desk.drawer != Some(crate::model::desk::Drawer::ToPost) {
@@ -1040,9 +1070,14 @@ impl AppState {
     /// soon as both corners are filled, `kick`, US3) but asks again for a take that went stale; Episodes looks for
     /// the videos on disk each time it opens and drops a delete question left from an earlier visit.
     fn go(&mut self, view: View, fx: &mut Vec<Effect>) {
+        if self.vm.view == View::Review && view != View::Review {
+            self.wall_left(fx);
+        }
         self.vm.view = view;
         match view {
             View::Desk => self.retake_if_stale(fx),
+            View::Autopilot => self.autopilot_opened(fx),
+            View::Review => self.wall_opened(fx),
             View::Episodes => {
                 self.scan_library(fx);
                 self.vm.episodes.asking_delete = false;
@@ -1156,6 +1191,9 @@ pub(crate) fn idle_shortlist(workers: usize) -> Shortlist {
 mod tests;
 
 #[cfg(test)]
+mod autopilot_tests;
+
+#[cfg(test)]
 mod desk_tests;
 
 // The desk's state tests by part: the frame and timeline, the recipe and cards, the drawers and Episodes, and the
@@ -1166,5 +1204,7 @@ mod drawer_tests;
 mod frame_tests;
 #[cfg(test)]
 mod recipe_tests;
+#[cfg(test)]
+mod review_tests;
 #[cfg(test)]
 mod views_tests;

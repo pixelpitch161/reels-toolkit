@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use crate::model::balance::BalanceStats;
 use crate::model::draft::{CaptionTexts, Draft};
 use crate::model::library::{FolderState, LibraryEntry};
-use crate::model::queue::{JobSpec, JobUpdate};
+use crate::model::queue::{Hold, JobSpec, JobUpdate};
 use crate::model::roster::Roster;
 use crate::model::shortlist::{FilterSpec, Shortlist};
 use crate::model::story::StoryView;
@@ -49,6 +49,25 @@ impl Default for IntroPlan {
             records: None,
         }
     }
+}
+
+/// One take the review wall wants (`Command::WallTakes`): as `Command::LoadTake` asks for the desk's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WallTake {
+    pub take: TakeId,
+    pub draft: Draft,
+    pub rematch: bool,
+    pub intro: IntroPlan,
+    pub number_size: f64,
+}
+
+/// Which part of an autopilot pair's finding a `FindProgress` is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FindStep {
+    /// Finding its handicap: `done` of `total` test fights.
+    Balance,
+    /// Finding its fights: `done` fits in `total` seeds checked.
+    Search,
 }
 
 /// What the interface asks of the engine.
@@ -109,8 +128,11 @@ pub enum Command {
     Enqueue {
         draft: Draft,
         out_root: PathBuf,
-        /// The video's facts for the history (`JobSpec::facts`), carried as they are.
-        facts: Option<crate::model::history::VideoFacts>,
+        /// The video's facts for the history (`JobSpec::facts`), carried as they are (boxed: inline they made this
+        /// variant over 200 bytes bigger than the next, clippy's `large_enum_variant`, on Windows).
+        facts: Option<Box<crate::model::history::VideoFacts>>,
+        /// What the video waits for before it may start (`JobSpec::hold`), carried as it is.
+        hold: Option<Hold>,
     },
     /// Render one queued video: a stream of `Event::Job`. `speed` is Settings' "Video encoding" as it stood when the
     /// job started.
@@ -195,6 +217,39 @@ pub enum Command {
     },
     /// Stop the health check that runs, if any: it answers `Event::HealthStopped` within a fight or two.
     StopHealth,
+    /// Find the fights of pair `pair` of autopilot run `run` (UR3), on half the engine's threads: with `balance`
+    /// its handicap first, from the draft's, else the draft's handicap stands; then a search from the cached
+    /// shortlist until enough fit `filters`. `Event::FindProgress`, then `Event::Found`, `Event::FindFailed` or,
+    /// once stopped, `Event::FindStopped`. A newer find stops the one running.
+    FindFights {
+        run: u64,
+        pair: usize,
+        draft: Draft,
+        balance: bool,
+        filters: FilterSpec,
+    },
+    /// Hold the find that runs (true: its balance stops, to run again from the start; its search waits before its
+    /// next chunk) or let it go on (false).
+    PauseFinding(bool),
+    /// End the find that runs, if any: `Event::FindStopped`.
+    StopFinding,
+    /// The title card of a pair of the run plan: `Event::PlanCard` with the same `key`.
+    PlanCard {
+        key: u64,
+        draft: Draft,
+        rematch: bool,
+        intro: IntroPlan,
+    },
+    /// The takes the review wall wants now, in its order: `Event::TakePicture`, then `Event::TakeSound`, or
+    /// `Event::TakeFailed`, for each. A wall take the newest set no longer holds is silenced; wall takes and the
+    /// desk's take never silence each other.
+    WallTakes {
+        takes: Vec<WallTake>,
+    },
+    /// Open a file (a video) with the PC's own program for it; a file that is not there is `Event::Problem`.
+    OpenFile {
+        path: PathBuf,
+    },
     /// The app is closing: stop everything.
     Shutdown,
 }
@@ -255,8 +310,13 @@ pub enum Event {
     Enqueued {
         spec: JobSpec,
     },
+    /// The draft could not be queued: why, in words, and which video it was (the run its facts name, if any, and
+    /// the draft's fighters and seed), so the run can fail its pair.
     EnqueueFailed {
         problem: String,
+        run: Option<u64>,
+        fighters: [String; 2],
+        seed: Option<u64>,
     },
     Job {
         id: JobId,
@@ -320,6 +380,41 @@ pub enum Event {
     /// A requested pair's health check was stopped before it finished.
     HealthStopped {
         pair: [String; 2],
+    },
+    /// How far the find of pair `pair` of run `run` has got (`FindStep`).
+    FindProgress {
+        run: u64,
+        pair: usize,
+        step: FindStep,
+        done: u64,
+        total: u64,
+    },
+    /// The find of pair `pair` of run `run` ended: the handicap it used, the balance figures when it balanced, the
+    /// fights that fit (as the desk's list would show them, best first), the seeds checked and the pair's captions.
+    Found {
+        run: u64,
+        pair: usize,
+        handicap: [f64; 2],
+        stats: Option<BalanceStats>,
+        fits: Vec<StoryView>,
+        checked: u64,
+        captions: CaptionTexts,
+    },
+    /// The find of pair `pair` of run `run` could not be made, with why in words.
+    FindFailed {
+        run: u64,
+        pair: usize,
+        text: String,
+    },
+    /// The find of pair `pair` of run `run` was stopped before it ended.
+    FindStopped {
+        run: u64,
+        pair: usize,
+    },
+    /// The title card asked for with `key`; `None` when that draft is no fight.
+    PlanCard {
+        key: u64,
+        frame: Option<Frame>,
     },
     /// The answer to `DeleteVideo`: `problem` is `None` when the folder is gone (deleted, or not there to begin
     /// with), else why it is still there, in words (refused, or only partly deleted).

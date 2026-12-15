@@ -97,6 +97,8 @@ pub fn video_facts(vm: &ViewModel) -> VideoFacts {
             story::tags(s).iter().map(|t| t.words().to_string()).collect()
         }),
         request,
+        run: None,
+        post_day: None,
     }
 }
 
@@ -165,7 +167,8 @@ impl AppState {
     /// already given are kept and the restart's own follows them.
     pub(super) fn after_restart(&mut self) {
         let interrupted = self.vm.queue.after_restart() as u64;
-        let waiting = self.vm.queue.counts().1 as u64;
+        // Held videos wait for their own time and leave the queue running (`Queue::after_restart`): not counted.
+        let waiting = self.vm.queue.waiting_free() as u64;
         let text = if interrupted == 1 {
             "1 video was interrupted when the app closed. It is back in the queue. Resume the queue to render it."
                 .to_string()
@@ -202,7 +205,8 @@ impl AppState {
                     fx.push(Effect::Send(Command::Enqueue {
                         draft: self.vm.draft.clone(),
                         out_root: self.vm.settings.output_folder.clone(),
-                        facts: Some(video_facts(&self.vm)),
+                        facts: Some(Box::new(video_facts(&self.vm))),
+                        hold: None,
                     }));
                 }
             }
@@ -346,7 +350,15 @@ impl AppState {
                 self.vm.queue.add(spec);
                 self.save_and_run_next(fx);
             }
-            Event::EnqueueFailed { problem } => self.vm.notices.push(Notice { text: problem }),
+            Event::EnqueueFailed {
+                problem,
+                run,
+                fighters,
+                seed,
+            } => {
+                self.autopilot_refused(run, &fighters, seed, &problem, fx);
+                self.vm.notices.push(Notice { text: problem });
+            }
             Event::Job { id, update } => self.on_job(id, update, fx),
             Event::Library { root, entries, problem } => {
                 if root != self.vm.settings.output_folder {
@@ -471,9 +483,10 @@ impl AppState {
     }
 
     /// Saves the queue after a change, starting the next waiting job first when nothing renders and the queue is
-    /// not paused, so the saved queue holds that job as rendering (a restart then knows it was interrupted).
-    fn save_and_run_next(&mut self, fx: &mut Vec<Effect>) {
-        let next = self.vm.queue.next_to_run();
+    /// not paused, so the saved queue holds that job as rendering (a restart then knows it was interrupted). A held
+    /// job starts only once its time has come or the PC is idle (`Queue::next_to_run_at`, `timing.rs`).
+    pub(super) fn save_and_run_next(&mut self, fx: &mut Vec<Effect>) {
+        let next = self.vm.queue.next_to_run_at(self.clock.now(), self.idle_now());
         if let Some(id) = next {
             self.vm.queue.start(id);
         }

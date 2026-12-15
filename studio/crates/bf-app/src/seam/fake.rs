@@ -50,7 +50,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
-use super::{Command, EngineHandle, EngineSide, Event, Waker, channel, sample};
+use super::{Command, EngineHandle, EngineSide, Event, FindStep, Waker, channel, sample};
 use crate::model::balance::BalanceStats;
 use crate::model::draft::Draft;
 use crate::model::library::FolderState;
@@ -155,6 +155,8 @@ enum Run {
     Search,
     Take,
     Job,
+    Find,
+    Wall,
 }
 
 struct Engine {
@@ -170,6 +172,10 @@ struct Engine {
     search: Option<Search>,
     take: Option<Script>,
     job: Option<(JobId, Script)>,
+    /// The autopilot's find: its run and pair, and what it still has to say.
+    find: Option<(u64, usize, Script)>,
+    /// The review wall's takes, one after another.
+    wall: Option<Script>,
 }
 
 impl Engine {
@@ -185,6 +191,8 @@ impl Engine {
             search: None,
             take: None,
             job: None,
+            find: None,
+            wall: None,
         }
     }
 
@@ -220,8 +228,10 @@ impl Engine {
         Script::new(items.into_iter().map(|(gap, e)| (self.gap(gap), e)).collect())
     }
 
-    fn dues(&self) -> [(Run, Option<Instant>); 4] {
+    fn dues(&self) -> [(Run, Option<Instant>); 6] {
         [
+            (Run::Find, self.find.as_ref().and_then(|(_, _, s)| s.due())),
+            (Run::Wall, self.wall.as_ref().and_then(Script::due)),
             (Run::Balance, self.balance.as_ref().and_then(Script::due)),
             (Run::Search, self.search.as_ref().filter(|s| s.running).map(|s| s.due)),
             (Run::Take, self.take.as_ref().and_then(Script::due)),
@@ -261,6 +271,22 @@ impl Engine {
                     }
                     if self.take.as_ref().is_some_and(|s| s.due().is_none()) {
                         self.take = None;
+                    }
+                }
+                Run::Find => {
+                    if let Some(e) = self.find.as_mut().and_then(|(_, _, s)| s.pop()) {
+                        self.side.emit(e);
+                    }
+                    if self.find.as_ref().is_some_and(|(_, _, s)| s.due().is_none()) {
+                        self.find = None;
+                    }
+                }
+                Run::Wall => {
+                    if let Some(e) = self.wall.as_mut().and_then(Script::pop) {
+                        self.side.emit(e);
+                    }
+                    if self.wall.as_ref().is_some_and(|s| s.due().is_none()) {
+                        self.wall = None;
                     }
                 }
                 Run::Job => {
@@ -329,7 +355,12 @@ impl Engine {
                 let items = self.take_items(take, &draft);
                 self.take = Some(self.script(items));
             }
-            Command::Enqueue { draft, out_root, facts } => self.enqueue(&draft, out_root, facts),
+            Command::Enqueue {
+                draft,
+                out_root,
+                facts,
+                hold,
+            } => self.enqueue(&draft, out_root, facts.map(|f| *f), hold),
             Command::RunJob {
                 id,
                 fight_toml,
@@ -417,6 +448,41 @@ impl Engine {
             | Command::RevealFolder { .. }
             | Command::RevealFile { .. }
             | Command::Shutdown => {}
+            // The autopilot's find: three steps of progress, then the sample's fights that fit. A newer find, or
+            // StopFinding, stops the one going on. A pause changes nothing here: a sample find is over in moments.
+            Command::FindFights {
+                run,
+                pair,
+                balance,
+                filters,
+                ..
+            } => {
+                self.stop_finding();
+                let items = self.find_items(run, pair, balance, &filters);
+                self.find = Some((run, pair, self.script(items)));
+            }
+            Command::StopFinding => self.stop_finding(),
+            Command::PauseFinding(_) => {}
+            // The plan's cards: the sample VS card of the pair, at once.
+            Command::PlanCard { key, draft, .. } => {
+                let f = &draft.fighters;
+                let masks = [0, 1].map(|side| {
+                    self.entry(&f[side])
+                        .map_or_else(|| sample::mask(&f[side]), |e| e.mask.clone())
+                });
+                self.side.emit(Event::PlanCard {
+                    key,
+                    frame: Some(sample::title_card(self.colors(f), [&masks[0], &masks[1]])),
+                });
+            }
+            // The wall's takes, each as `LoadTake` answers it, in the wall's order; a newer set replaces the one
+            // still being answered.
+            Command::WallTakes { takes } => {
+                let items = takes.iter().flat_map(|t| self.take_items(t.take, &t.draft)).collect();
+                self.wall = Some(self.script(items));
+            }
+            // The sample opens nothing.
+            Command::OpenFile { .. } => {}
             // The sample deletes nothing, and says the folder is gone, as the engine does for a folder it deleted.
             Command::DeleteVideo { folder } => self.side.emit(Event::VideoDeleted { folder, problem: None }),
         }
@@ -459,6 +525,58 @@ impl Engine {
             problem: None,
             music: Some(sample::pair_music(draft)),
         });
+    }
+
+    /// Stops the find going on, if any: `FindStopped`.
+    fn stop_finding(&mut self) {
+        if let Some((run, pair, _)) = self.find.take() {
+            self.side.emit(Event::FindStopped { run, pair });
+        }
+    }
+
+    /// A sample find's answers: three `FindProgress` (the first about the balance when it balances), then `Found`
+    /// with the sample fights that fit `filters`, the handicap x2.00, x0.40 and, when it balanced, the sample
+    /// figures.
+    fn find_items(&self, run: u64, pair: usize, balance: bool, filters: &FilterSpec) -> Vec<(Duration, Event)> {
+        let fits: Vec<StoryView> = self
+            .stories
+            .iter()
+            .filter(|story| story.fits && passes(story, filters))
+            .cloned()
+            .collect();
+        let checked = CHECKED_FIRST + CHECKED_STEP * 2;
+        let mut items: Vec<(Duration, Event)> = (1..=3u64)
+            .map(|i| {
+                let (step, done, total) = if balance && i == 1 {
+                    (FindStep::Balance, u64::from(BALANCE_STEPS), u64::from(BALANCE_STEPS))
+                } else {
+                    (FindStep::Search, fits.len() as u64 * i / 3, checked * i / 3)
+                };
+                (
+                    TICK,
+                    Event::FindProgress {
+                        run,
+                        pair,
+                        step,
+                        done,
+                        total,
+                    },
+                )
+            })
+            .collect();
+        items.push((
+            TICK,
+            Event::Found {
+                run,
+                pair,
+                handicap: BALANCED,
+                stats: balance.then(sample::stats),
+                fits,
+                checked,
+                captions: sample::captions(),
+            },
+        ));
+        items
     }
 
     /// One more sample fight found; the last one stops the search.
@@ -553,13 +671,24 @@ impl Engine {
         ]
     }
 
-    fn enqueue(&self, draft: &Draft, out_root: PathBuf, facts: Option<crate::model::history::VideoFacts>) {
+    fn enqueue(
+        &self,
+        draft: &Draft,
+        out_root: PathBuf,
+        facts: Option<crate::model::history::VideoFacts>,
+        hold: Option<crate::model::queue::Hold>,
+    ) {
         let (Some(seed), Some(fight_toml)) = (draft.seed, fight_toml(draft)) else {
             let problem = match draft.seed {
                 None => "Pick a seed first.".to_string(),
                 Some(_) => "This fight could not be written as a fight file.".to_string(),
             };
-            self.side.emit(Event::EnqueueFailed { problem });
+            self.side.emit(Event::EnqueueFailed {
+                problem,
+                run: facts.as_ref().and_then(|f| f.run),
+                fighters: draft.fighters.clone(),
+                seed: draft.seed,
+            });
             return;
         };
         let theme = self
@@ -579,6 +708,7 @@ impl Engine {
                 fighters: Some(draft.fighters.clone()),
                 facts,
                 show: draft.show,
+                hold,
             },
         });
     }
@@ -968,6 +1098,7 @@ mod tests {
             draft: flute_trombone(Some(seed)),
             out_root: out_root.to_path_buf(),
             facts: None,
+            hold: None,
         });
         let events = drain_until(handle, |e| matches!(e, Event::Enqueued { .. }));
         assert_eq!(events.len(), 1, "{events:?}");
@@ -1252,6 +1383,131 @@ mod tests {
                 .all(|(g, l)| *g == 3 && l.rows.iter().all(|r| r.winner == Some(1)))
         );
         assert_eq!(lists[13].1.rows.len(), 7);
+    }
+
+    #[test]
+    fn the_sample_engine_finds_and_cards() {
+        let handle = engine(Pace::Instant);
+        // a find: three steps of progress, the first the balance, then the fitting sample fights
+        handle.send(Command::FindFights {
+            run: 2,
+            pair: 1,
+            draft: flute_trombone(None),
+            balance: true,
+            filters: FilterSpec::default(),
+        });
+        let events = drain_until(&handle, |e| matches!(e, Event::Found { .. }));
+        let steps: Vec<FindStep> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::FindProgress {
+                    run: 2, pair: 1, step, ..
+                } => Some(*step),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(steps, [FindStep::Balance, FindStep::Search, FindStep::Search]);
+        let Some(Event::Found {
+            run: 2,
+            pair: 1,
+            handicap,
+            stats,
+            fits,
+            ..
+        }) = events.last()
+        else {
+            panic!("{events:?}")
+        };
+        assert_eq!(*handicap, [2.0, 0.4]);
+        assert_eq!(*stats, Some(sample::stats()));
+        let want: Vec<StoryView> = sample::stories()
+            .into_iter()
+            .filter(|s| s.fits && passes(s, &FilterSpec::default()))
+            .collect();
+        assert!(!want.is_empty());
+        assert_eq!(*fits, want);
+        // without a balance there is no balance step and no figures; StopFinding answers FindStopped
+        handle.send(Command::FindFights {
+            run: 2,
+            pair: 2,
+            draft: flute_trombone(None),
+            balance: false,
+            filters: FilterSpec::default(),
+        });
+        let events = drain_until(&handle, |e| matches!(e, Event::Found { .. }));
+        assert!(events.iter().all(|e| !matches!(
+            e,
+            Event::FindProgress {
+                step: FindStep::Balance,
+                ..
+            }
+        )));
+        assert!(matches!(
+            events.last(),
+            Some(Event::Found {
+                stats: None,
+                pair: 2,
+                ..
+            })
+        ));
+        let live = engine(Pace::Live);
+        live.send(Command::FindFights {
+            run: 4,
+            pair: 0,
+            draft: flute_trombone(None),
+            balance: false,
+            filters: FilterSpec::default(),
+        });
+        live.send(Command::StopFinding);
+        let events = drain_until(&live, |e| matches!(e, Event::FindStopped { .. }));
+        assert!(matches!(events.last(), Some(Event::FindStopped { run: 4, pair: 0 })));
+        // the plan's card: the sample VS card of the pair
+        handle.send(Command::PlanCard {
+            key: 5,
+            draft: flute_trombone(None),
+            rematch: false,
+            intro: crate::seam::IntroPlan::default(),
+        });
+        let events = drain_until(&handle, |e| matches!(e, Event::PlanCard { .. }));
+        let Some(Event::PlanCard {
+            key: 5,
+            frame: Some(card),
+        }) = events.last()
+        else {
+            panic!("{events:?}")
+        };
+        let roster = sample::roster();
+        let mask = |name: &str| roster.fighters.iter().find(|f| f.name == name).unwrap().mask.clone();
+        let want = sample::title_card([FLUTE, TROMBONE], [&mask("FLUTE"), &mask("TROMBONE")]);
+        assert_eq!((card.w, card.h, &card.rgb), (want.w, want.h, &want.rgb));
+        // the wall's takes, each answered as LoadTake answers it
+        handle.send(Command::WallTakes {
+            takes: [(21, 18433), (22, 77)]
+                .map(|(take, seed)| crate::seam::WallTake {
+                    take,
+                    draft: flute_trombone(Some(seed)),
+                    rematch: false,
+                    intro: crate::seam::IntroPlan::default(),
+                    number_size: 1.0,
+                })
+                .to_vec(),
+        });
+        let events = drain_until(&handle, |e| matches!(e, Event::TakeSound { take: 22, .. }));
+        let order: Vec<(TakeId, bool)> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::TakePicture { take, .. } => Some((*take, true)),
+                Event::TakeSound { take, .. } => Some((*take, false)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(order, [(21, true), (21, false), (22, true), (22, false)]);
+        // opening a file answers nothing
+        handle.send(Command::OpenFile {
+            path: PathBuf::from("video.mp4"),
+        });
+        handle.send(Command::LoadRoster);
+        assert!(matches!(drain(&handle).as_slice(), [Event::Roster(_)]));
     }
 
     #[test]
@@ -1709,6 +1965,7 @@ mod tests {
             draft: flute_trombone(None),
             out_root: temp_root("odd"),
             facts: None,
+            hold: None,
         });
         let events = drain(&handle);
         assert!(matches!(&events[..], [Event::EnqueueFailed { .. }]), "{events:?}");

@@ -149,6 +149,32 @@ pub fn card_times(s: &StoryView) -> Option<[f32; 3]> {
     Some([middle, change, ko])
 }
 
+/// The seeds of `rows` (ranked best first) in the review wall's order (UR3): in groups of three, the best left,
+/// then each time the best left whose winner or story tags differ from every one already in its group, else the
+/// best left. The wall shows one group at a time, so its three fights tell three different stories when they can.
+pub fn different_order(rows: &[StoryView]) -> Vec<u64> {
+    let kind = |s: &StoryView| (s.winner, tags(s));
+    let mut left: Vec<&StoryView> = rows.iter().collect();
+    let mut group: Vec<(Option<usize>, Vec<StoryTag>)> = Vec::with_capacity(3);
+    let mut out = Vec::with_capacity(rows.len());
+    while !left.is_empty() {
+        if group.len() == 3 {
+            group.clear();
+        }
+        let at = left
+            .iter()
+            .position(|s| {
+                let k = kind(s);
+                group.iter().all(|g| *g != k)
+            })
+            .unwrap_or(0);
+        let s = left.remove(at);
+        group.push(kind(s));
+        out.push(s.seed);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,6 +220,44 @@ mod tests {
 
     fn near(a: f32, b: f32) -> bool {
         (a - b).abs() <= 0.001
+    }
+
+    /// A ranked story won by `winner` with a deficit of `behind` shown HP at worst and `hp` shown HP left.
+    fn ranked(seed: u64, winner: usize, behind: f32, hp: f64) -> StoryView {
+        let lead = if winner == 0 { -behind / 10.0 } else { behind / 10.0 };
+        StoryView {
+            seed,
+            winner: Some(winner),
+            t_ko: Some(51.0),
+            winner_hp: hp,
+            lead_changes: 2,
+            score: 1.0,
+            fits: true,
+            misses: Vec::new(),
+            t_fight: 3.6,
+            lead: vec![(20.0, lead), (30.0, -lead)],
+            firsts: Vec::new(),
+            hp_x: 10.0,
+            lc_t: vec![25.0, 35.0],
+        }
+    }
+
+    #[test]
+    fn different_order_puts_three_different_stories_first() {
+        let a = ranked(1, 0, 130.0, 40.0);
+        let b = ranked(2, 0, 125.0, 60.0);
+        let c = ranked(3, 1, 130.0, 40.0);
+        let d = ranked(4, 0, 0.0, 5.0);
+        let e = ranked(5, 0, 0.0, 50.0);
+        assert_eq!(tags(&a), [StoryTag::Comeback]);
+        assert_eq!(tags(&b), [StoryTag::Comeback]);
+        assert_eq!(tags(&c), [StoryTag::Comeback]);
+        assert_eq!(tags(&d), [StoryTag::PhotoFinish]);
+        assert!(tags(&e).is_empty());
+        assert_eq!(different_order(&[a, b, c, d, e]), [1, 3, 4, 2, 5]);
+        assert!(different_order(&[]).is_empty());
+        let same: Vec<StoryView> = (1..=4).map(|seed| ranked(seed, 0, 0.0, 50.0)).collect();
+        assert_eq!(different_order(&same), [1, 2, 3, 4]);
     }
 
     #[test]

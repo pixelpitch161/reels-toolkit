@@ -212,6 +212,9 @@ pub enum PlayerCmd {
         audio: AudioTake,
     },
     Transport(TransportAction),
+    /// The sound off (true) or back on at the playhead (false), the picture going on either way: the review wall's
+    /// players that are not heard (Task 7; ignored until then).
+    Mute(bool),
 }
 
 #[cfg(test)]

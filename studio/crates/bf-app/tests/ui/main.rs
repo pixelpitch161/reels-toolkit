@@ -2,6 +2,7 @@
 
 pub mod common;
 
+mod autopilot;
 mod balance;
 mod buttons;
 mod cards;
@@ -19,6 +20,7 @@ mod real;
 mod recipe;
 mod render;
 mod requests;
+mod review;
 mod ribbon;
 mod seeds;
 mod settings;

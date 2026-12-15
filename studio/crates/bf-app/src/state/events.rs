@@ -11,6 +11,16 @@ use crate::seam::Event;
 
 impl AppState {
     pub(super) fn on_event(&mut self, event: Event, fx: &mut Vec<Effect>) {
+        // A take's answer is the review wall's when the take is one of its own (`review.rs`).
+        let event = match event {
+            e @ (Event::TakePicture { .. } | Event::TakeSound { .. } | Event::TakeFailed { .. }) => {
+                match self.wall_event(e, fx) {
+                    Some(e) => e,
+                    None => return,
+                }
+            }
+            e => e,
+        };
         match event {
             Event::Roster(roster) => self.on_roster(roster, fx),
             Event::FightInfo {
@@ -160,6 +170,12 @@ impl AppState {
             Event::Health { pair, handicap, stats } => self.health_answer(pair, Ok((handicap, stats)), fx),
             Event::HealthFailed { pair, text } => self.health_answer(pair, Err(text), fx),
             Event::HealthStopped { pair } => self.health_stopped(&pair),
+            // The autopilot's finding lane and its run plan's title cards (`autopilot.rs`).
+            e @ (Event::FindProgress { .. }
+            | Event::Found { .. }
+            | Event::FindFailed { .. }
+            | Event::FindStopped { .. }
+            | Event::PlanCard { .. }) => self.autopilot_event(e, fx),
         }
     }
 

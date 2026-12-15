@@ -189,6 +189,8 @@ impl AppState {
                     lead_changes: None,
                     tags: Vec::new(),
                     request: None,
+                    run: None,
+                    post_day: None,
                 };
                 // a row of the same fight already there keeps its own video facts
                 if self.vm.history.fight(id).is_some_and(|f| f.video.is_none()) {

@@ -103,6 +103,7 @@ fn rendering(mut vm: ViewModel) -> ViewModel {
         out_root: PathBuf::from("Videos"),
         facts: None,
         show: None,
+        hold: None,
     });
     vm.queue.start(id);
     vm

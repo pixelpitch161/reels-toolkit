@@ -58,7 +58,7 @@ pub const OTHERS: usize = bf_story::KEEP_MISFITS;
 /// The cache is saved after every this many chunks (and when the search ends).
 const SAVE_EVERY: u64 = 8;
 /// The cache is kept per app version.
-const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// What the interface shows of one candidate: the story's numbers, the ability names as shown ("Flutter tongue"),
 /// each miss with a capital first letter ("No K.O."). `hp_x` is the fight's `FightFile::hp_shown`: the winner's hit
@@ -147,7 +147,7 @@ fn unsearchable(field: &str, fighters: &[String]) -> String {
 
 /// Why the search stopped at a fight that could not be fought (`SearchEnd::Failed`, whose words begin "seed N:"),
 /// as a plain sentence.
-fn failed_sentence(words: &str) -> String {
+pub(crate) fn failed_sentence(words: &str) -> String {
     let seed = words
         .strip_prefix("seed ")
         .and_then(|rest| rest.split(':').next())
@@ -169,13 +169,13 @@ fn fresher(ours: &CachedShortlist, disk: Option<&CachedShortlist>) -> bool {
 
 /// Whether `ours` may be saved over the cache read from disk: [`fresher`] than it, where a cache that does not
 /// hold together ([`sound`]) counts as none.
-fn fresher_than_disk(ours: &CachedShortlist, disk: Option<CachedShortlist>) -> bool {
+pub(crate) fn fresher_than_disk(ours: &CachedShortlist, disk: Option<CachedShortlist>) -> bool {
     fresher(ours, disk.filter(sound).as_ref())
 }
 
 /// Whether a cached shortlist holds together: within the shortlist's bounds, no seed twice, every seed below its
 /// next seed, and `checked` one less than it.
-fn sound(cached: &CachedShortlist) -> bool {
+pub(crate) fn sound(cached: &CachedShortlist) -> bool {
     let mut seeds: Vec<u64> = cached.fit_seeds.iter().chain(&cached.other_seeds).copied().collect();
     seeds.sort_unstable();
     cached.next_seed > 0
@@ -188,6 +188,39 @@ fn sound(cached: &CachedShortlist) -> bool {
 /// A lock that a panic elsewhere cannot poison for good.
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The rows the desk's list shows of a shortlist (`candidates`, ranked as `bf_story::shortlist` keeps them) through
+/// `spec`, in that order: the fights the cards list, best first. The autopilot's finding lane takes its fights from
+/// here too, so its "best" is the desk's.
+pub(crate) fn rows(candidates: &[Candidate], spec: &FilterSpec, t_fight: f64, hp_x: f64) -> Vec<StoryView> {
+    let keep = filters(spec);
+    candidates
+        .iter()
+        .filter(|c| keep.keep(c))
+        .map(|c| story_view(c, t_fight, hp_x))
+        .collect()
+}
+
+/// What a fight needs before its seeds can be searched: its fight file, its set-up at seed 0 (`bf_sim::Setup {
+/// seed, ..base }` is the fight of `seed`), its beat sheet and its search key; or why it cannot be searched, in words.
+pub(crate) fn searchable(draft: &Draft) -> Result<(FightFile, Setup<'static>, BeatSheet, String), String> {
+    let ff = convert::fight_file(draft)?;
+    let base = bf_sim::setup_from(&ff, bf_content::roster(), 0).map_err(|e| unsearchable(&e.field, &ff.fighters))?;
+    let sheet = BeatSheet::for_fight(base.fighters, ff.bold()).shown_hp(ff.hp_shown());
+    let key = search_key(&ff);
+    Ok((ff, base, sheet, key))
+}
+
+/// What the cache keeps of a shortlist whose seeds 1 to `next_seed - 1` were checked.
+pub(crate) fn cached_of(candidates: &[Candidate], next_seed: u64) -> CachedShortlist {
+    let (fits, others): (Vec<&Candidate>, Vec<&Candidate>) = candidates.iter().partition(|c| c.verdict.fits);
+    CachedShortlist {
+        next_seed,
+        checked: next_seed.saturating_sub(1),
+        fit_seeds: fits.iter().map(|c| c.seed).collect(),
+        other_seeds: others.iter().map(|c| c.seed).collect(),
+    }
 }
 
 /// What a search has found, shared by its worker and the handler.
@@ -228,14 +261,8 @@ impl Memory {
 
     /// The list as it stands, through the filters.
     fn list(&self) -> Shortlist {
-        let keep = filters(&self.filters);
         Shortlist {
-            rows: self
-                .candidates
-                .iter()
-                .filter(|c| keep.keep(c))
-                .map(|c| story_view(c, self.t_fight, self.hp_x))
-                .collect(),
+            rows: rows(&self.candidates, &self.filters, self.t_fight, self.hp_x),
             fits_total: u32::try_from(self.fits).unwrap_or(u32::MAX),
             checked: self.next_seed.saturating_sub(1),
             state: self.state,
@@ -245,13 +272,7 @@ impl Memory {
 
     /// What the cache keeps of it.
     fn cached(&self) -> CachedShortlist {
-        let (fits, others): (Vec<&Candidate>, Vec<&Candidate>) = self.candidates.iter().partition(|c| c.verdict.fits);
-        CachedShortlist {
-            next_seed: self.next_seed,
-            checked: self.next_seed.saturating_sub(1),
-            fit_seeds: fits.iter().map(|c| c.seed).collect(),
-            other_seeds: others.iter().map(|c| c.seed).collect(),
-        }
+        cached_of(&self.candidates, self.next_seed)
     }
 }
 
@@ -462,16 +483,10 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
             std::thread::sleep(Duration::from_millis(2));
         }
     }
-    let ff = match convert::fight_file(draft) {
-        Ok(ff) => ff,
+    let (ff, base, sheet, key) = match searchable(draft) {
+        Ok(found) => found,
         Err(words) => return me.fail(ctx, words),
     };
-    let base = match bf_sim::setup_from(&ff, bf_content::roster(), 0) {
-        Ok(base) => base,
-        Err(e) => return me.fail(ctx, unsearchable(&e.field, &ff.fighters)),
-    };
-    let sheet = BeatSheet::for_fight(base.fighters, ff.bold()).shown_hp(ff.hp_shown());
-    let key = search_key(&ff);
     let setup_for = |seed: u64| Setup { seed, ..base.clone() };
     {
         let mut m = lock(&me.memory);
@@ -488,7 +503,8 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
     });
     let resumed = earlier.or_else(|| {
         let cached = load_shortlist(&ctx.config.paths.shortlists(), APP_VERSION, &key).filter(sound)?;
-        refight(ctx, me, &setup_for, &sheet, &cached).map(|c| (c, cached.next_seed))
+        let gone = || me.silent.load(Ordering::SeqCst) || ctx.stopping();
+        refight(ctx.workers(), &gone, &setup_for, &sheet, &cached).map(|c| (c, cached.next_seed))
     });
     // What was resumed is installed first, so a stop that came at once keeps it (and saves it again).
     let full = resumed.is_some_and(|(mut candidates, next_seed)| {
@@ -568,24 +584,24 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
     }
 }
 
-/// The candidates of a cached shortlist (one [`sound`] says holds together), fought again on the engine's workers;
-/// None when a fight cannot be fought, or when the search was silenced or the engine is ending meanwhile. A
+/// The candidates of a cached shortlist (one [`sound`] says holds together), fought again on `workers` threads;
+/// None when a fight cannot be fought, or when `gone` says the search was silenced or the engine is ending
+/// meanwhile. A
 /// `StopSearch` does not cut it short (one fight per fit kept plus `OTHERS`, a second or so at most): the
 /// stopped list then still holds what was cached.
-fn refight(
-    ctx: &Ctx,
-    me: &Worker,
+pub(crate) fn refight(
+    workers: usize,
+    gone: &(dyn Fn() -> bool + Sync),
     setup_for: &(dyn Fn(u64) -> Setup<'static> + Sync),
     sheet: &BeatSheet,
     cached: &CachedShortlist,
 ) -> Option<Vec<Candidate>> {
     let seeds: Vec<u64> = cached.fit_seeds.iter().chain(&cached.other_seeds).copied().collect();
-    let gone = || me.silent.load(Ordering::SeqCst) || ctx.stopping();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let out: Mutex<Vec<Option<Candidate>>> = Mutex::new(vec![None; seeds.len()]);
     let failed = AtomicBool::new(false);
     std::thread::scope(|s| {
-        for _ in 0..ctx.workers().min(seeds.len()).max(1) {
+        for _ in 0..workers.min(seeds.len()).max(1) {
             s.spawn(|| {
                 loop {
                     if gone() || failed.load(Ordering::SeqCst) {

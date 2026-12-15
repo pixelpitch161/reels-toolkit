@@ -223,6 +223,21 @@ impl Draft {
     }
 }
 
+/// The tempo of `bars` bars, by the draft's own rule.
+pub fn tempo_of(draft: &Draft, bars: u32) -> f64 {
+    Draft { bars, ..draft.clone() }.tempo_bpm()
+}
+
+/// The bar count in `range` whose tempo is nearest `bpm` (the lower one on a tie).
+pub fn nearest_bars(draft: &Draft, range: (u32, u32), bpm: f64) -> u32 {
+    (range.0..=range.1)
+        .min_by(|&a, &b| {
+            let (da, db) = ((tempo_of(draft, a) - bpm).abs(), (tempo_of(draft, b) - bpm).abs());
+            da.total_cmp(&db)
+        })
+        .unwrap_or(draft.bars)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -255,6 +270,16 @@ mod tests {
             base: None,
             show: None,
         }
+    }
+
+    #[test]
+    fn a_typed_tempo_picks_the_nearest_bar_count() {
+        let draft = draft(34);
+        assert_eq!(nearest_bars(&draft, (24, 42), 125.0), 32);
+        assert_eq!(nearest_bars(&draft, (24, 42), draft.tempo_bpm()), 34);
+        assert_eq!(nearest_bars(&draft, (24, 42), 300.0), 42);
+        assert_eq!(nearest_bars(&draft, (24, 42), 1.0), 24);
+        assert_eq!(nearest_bars(&draft, (34, 34), 1.0), 34);
     }
 
     #[test]

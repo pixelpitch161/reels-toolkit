@@ -1,3 +1,4 @@
+pub mod autopilot;
 pub mod balance;
 pub mod cards;
 pub mod desk;
@@ -10,6 +11,7 @@ pub mod queue_drawer;
 pub mod recipe;
 pub mod render;
 pub mod requests;
+pub mod review;
 pub mod seeds;
 pub mod settings;
 pub mod shell;
