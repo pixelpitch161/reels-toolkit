@@ -430,7 +430,7 @@ pub fn describe_as(r#gen: Gen, draft: &Draft, rematch: bool, intro: &crate::seam
 }
 
 /// The preview card of `ff`, with REMATCH in place of VS when `rematch` and the word fits; else the plain card.
-fn rematch_card(ff: &bf_core::fightfile::FightFile, rematch: bool) -> Option<bf_picture::Rgb8> {
+pub(crate) fn rematch_card(ff: &bf_core::fightfile::FightFile, rematch: bool) -> Option<bf_picture::Rgb8> {
     if rematch && ff.picture.middle.is_none() {
         let mut re = ff.clone();
         re.picture.middle = Some((

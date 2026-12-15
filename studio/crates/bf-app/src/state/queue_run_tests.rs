@@ -242,6 +242,7 @@ fn spec(title: &str) -> JobSpec {
         out_root: root(),
         facts: None,
         show: None,
+        hold: None,
     }
 }
 
@@ -940,6 +941,9 @@ fn a_problem_becomes_a_notice_and_can_be_dismissed() {
     });
     s.apply(Event::EnqueueFailed {
         problem: "The fight file could not be made.".to_string(),
+        run: None,
+        fighters: ["FLUTE".to_string(), "TROMBONE".to_string()],
+        seed: Some(1),
     });
     let texts = |s: &AppState| s.vm.notices.iter().map(|n| n.text.clone()).collect::<Vec<_>>();
     assert_eq!(
@@ -1533,8 +1537,10 @@ fn a_finished_job_records_its_video() {
             people: 5,
             comment: "sample: who wins?".to_string(),
         }),
+        run: None,
+        post_day: None,
     };
-    assert_eq!(facts, want);
+    assert_eq!(*facts, want);
     // Done: the row keeps them, with the video's folder.
     let mut s = ready();
     let mut spec = spec("Flute vs Trombone");
@@ -1586,6 +1592,8 @@ fn rendering_a_request_again_from_a_file_keeps_its_link() {
             people: 2,
             comment: "sample: who wins?".to_string(),
         }),
+        run: None,
+        post_day: None,
     };
     let render = |s: &mut AppState, id: JobId, facts: VideoFacts, at: u64| {
         let mut spec = spec("Flute vs Trombone");
@@ -1738,4 +1746,33 @@ fn the_damage_number_size_is_saved_and_rides_on_the_next_video() {
     let opened = JobSpec { fighters: None, ..job };
     s.dispatch(Action::SetNumberSize(50));
     assert_eq!(s.job_fight_toml(&opened), opened.fight_toml);
+}
+
+// Review Focus 2: a video queued from the desk renders at once, before the run's videos held for tonight.
+#[test]
+fn a_desk_video_renders_before_held_run_videos() {
+    use crate::model::queue::Hold;
+    const NOW: u64 = 1_765_800_000;
+    let mut s = all_well();
+    s.set_clock(crate::state::requests::Clock::new(|| NOW));
+    s.set_idle(crate::state::timing::Idle::fixed(Some(0)));
+    let tonight = JobSpec {
+        hold: Some(Hold::At(NOW + 3_600)),
+        ..spec("Oboe vs Harp")
+    };
+    let fx = s.apply(Event::Enqueued { spec: tonight });
+    assert!(!sent(&fx).iter().any(|c| matches!(c, Command::RunJob { .. })), "{fx:?}");
+    assert_eq!(state_of(&s, 1), JobState::Waiting);
+    // The desk's Add to queue: no hold, so it starts at once, though it is behind the held one in line.
+    let fx = s.dispatch(Action::AddToQueue);
+    let Some(Command::Enqueue { hold: None, .. }) = sent(&fx).into_iter().next() else {
+        panic!("{fx:?}")
+    };
+    let fx = s.apply(enqueued("Flute vs Trombone"));
+    assert!(sent(&fx).iter().any(|c| is_run(c, 2)), "{fx:?}");
+    assert_eq!(state_of(&s, 1), JobState::Waiting);
+    // Done: the held video still waits for its time.
+    let fx = s.apply(job(2, done()));
+    assert!(!sent(&fx).iter().any(|c| matches!(c, Command::RunJob { .. })), "{fx:?}");
+    assert_eq!(state_of(&s, 1), JobState::Waiting);
 }

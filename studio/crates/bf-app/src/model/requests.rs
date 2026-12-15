@@ -506,6 +506,8 @@ mod tests {
                 people: 3,
                 comment: String::new(),
             }),
+            run: None,
+            post_day: None,
         };
         h.set_video(id, facts);
         assert_eq!(state_of(row, &h), RequestState::Made { fight_id: id });
@@ -548,6 +550,8 @@ mod tests {
                         people: 3,
                         comment: String::new(),
                     }),
+                    run: None,
+                    post_day: None,
                 },
             );
             h.set_uploaded(id, true);

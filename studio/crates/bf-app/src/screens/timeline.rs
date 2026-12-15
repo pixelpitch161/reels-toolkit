@@ -246,12 +246,12 @@ fn transport_row(ui: &mut Ui, vm: &ViewModel, row: Rect, out: &mut Vec<Action>) 
                 buttons::disabled(ui, "Loop", NO_TAKE);
             }
             ui.add_space(6.0);
-            if keyed(ui, "Theatre", None, "F", vm.desk.theatre).clicked() {
+            if keyed(ui, "Theatre", None, Some("F"), vm.desk.theatre).clicked() {
                 out.push(Action::Theatre(!vm.desk.theatre));
             }
             let moments = vm.take.story.as_ref().is_some_and(|s| !highlights(s).is_empty());
             if t.enabled && moments {
-                if keyed(ui, "Highlights", None, "H", t.highlights).clicked() {
+                if keyed(ui, "Highlights", None, Some("H"), t.highlights).clicked() {
                     out.push(Action::ToggleHighlights);
                 }
             } else {

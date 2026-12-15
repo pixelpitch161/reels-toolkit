@@ -200,6 +200,7 @@ mod tests {
             out_root: PathBuf::from(r"C:\Users\Zoë Ångström\Videos\BALLFIGHT 動画"),
             facts: None,
             show: None,
+            hold: None,
         }
     }
 

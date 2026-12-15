@@ -163,6 +163,19 @@ fn every_quoted_label_is_in_the_app() {
     for vm in settings {
         shown.extend(wording::texts(&wording::showing(vm)));
     }
+    // Autopilot: the plan (and its house rules), a run running, its summary, and the review wall.
+    use bf_app::fixtures::autopilot;
+    let mut rules = autopilot::plan();
+    rules.autopilot.plan.editing_rules = true;
+    for vm in [
+        autopilot::plan(),
+        rules,
+        autopilot::running(),
+        autopilot::summary().0,
+        autopilot::wall(),
+    ] {
+        shown.extend(wording::texts(&wording::showing(vm)));
+    }
     let missing: Vec<&String> = quoted
         .iter()
         .filter(|q| !shown.iter().any(|t| t.contains(q.as_str())))
@@ -193,6 +206,7 @@ fn the_guide_is_about_the_desk() {
         "Settings",
         "Updating",
         "Keys",
+        "The autopilot",
     ] {
         assert!(headings.iter().any(|h| h == name), "a section {name:?} in {headings:?}");
     }
@@ -209,10 +223,17 @@ fn the_guide_is_about_the_desk() {
         "settings.png",
         "update-ready.png",
         "failed-job.png",
+        "autopilot.png",
+        "review.png",
+        "summary.png",
     ] {
         assert!(pictures.contains(&file), "the guide shows {file}");
     }
-    assert_eq!(pictures.len(), 11, "the desk's eleven pictures: {pictures:?}");
+    assert_eq!(
+        pictures.len(),
+        14,
+        "the desk's eleven pictures and the autopilot's three: {pictures:?}"
+    );
     let text = plain(body(&html));
     for old in ["five steps", "the Library", "Matchups", "Search seeds", "Go to render"] {
         assert!(!text.contains(old), "the old page's {old:?}");
@@ -256,7 +277,7 @@ fn no_command_lines() {
 fn the_guide_is_short() {
     let html = page();
     let words = plain(body(&html)).split_whitespace().count();
-    assert!(words <= 1500, "{words} words");
+    assert!(words <= 1850, "{words} words");
 }
 
 #[test]
@@ -284,6 +305,34 @@ fn section(html: &str, id: &str) -> String {
     let rest = &html[start + 4..];
     let words = plain(&rest[..rest.find("<h2").unwrap_or(rest.len())]);
     words.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The autopilot's section says what the run does: the three settings of how far it may go, the three times it
+/// renders, the wall's keys, and that desk videos go first.
+#[test]
+fn the_guide_says_what_the_autopilot_does() {
+    let html = page();
+    let autopilot = section(&html, "autopilot");
+    for words in [
+        "Find fights, I pick",
+        "Render the best",
+        "Ready to post",
+        "Now",
+        "When the PC is idle",
+        "Tonight",
+        "Start the run",
+        "Start by itself",
+        "Make it anyway",
+        "go first",
+    ] {
+        assert!(autopilot.contains(words), "{words:?} in: {autopilot}");
+    }
+    for key in ["1, 2, 3", "Left, Right", "M", "H", "X", "Space"] {
+        assert!(
+            html.contains(&format!("<td class=\"key\">{key}</td>")),
+            "the wall's keys have {key}"
+        );
+    }
 }
 
 /// The guide says what the desk does now: the Requests chips filter the list (they do not sort it), Updating names

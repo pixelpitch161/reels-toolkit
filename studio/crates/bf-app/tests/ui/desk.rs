@@ -68,7 +68,14 @@ fn frame(ui: &mut Ui, desk: &mut Desk) {
     );
     let mut out = Vec::new();
     desk::keys(&ctx, &desk.state.vm, &mut out);
-    let layout = desk::show(&mut root, &desk.state.vm, None, desk.texture.as_ref(), &mut out);
+    let layout = desk::show(
+        &mut root,
+        &desk.state.vm,
+        None,
+        desk.texture.as_ref(),
+        [None, None, None],
+        &mut out,
+    );
     for action in out {
         desk.state.dispatch(action.clone());
         desk.log.push(action);
