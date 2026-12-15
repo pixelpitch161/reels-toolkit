@@ -561,6 +561,9 @@ impl TitleCard {
     fn live_panel(&self, side: usize, t: f64, lit: bool) -> RgbF {
         let g = &self.grid;
         let panel = &self.panels[side];
+        // a moving panel plays its pictures at 15 a second, round and round
+        let frames = &self.panel_frames[side];
+        let moving = (!frames.is_empty()).then(|| &frames[((t.max(0.0) * 15.0) as usize) % frames.len()]);
         let dd = layout::dd();
         let sgn = if side == 0 { 1.0 } else { -1.0 };
         let drift = (t - g.bar / 2.0) * 36.0 * sgn;
@@ -584,7 +587,15 @@ impl TitleCard {
                     px.copy_from_slice(panel.px(x, y));
                     continue;
                 }
-                px.copy_from_slice(panel.px(mirror(x as i32 - ox, W as i32), mirror(y as i32 - oy, H as i32)));
+                let (sx, sy) = (mirror(x as i32 - ox, W as i32), mirror(y as i32 - oy, H as i32));
+                match moving {
+                    Some(fr) => {
+                        for (d, &v) in px.iter_mut().zip(fr.px(sx, sy)) {
+                            *d = f64::from(v);
+                        }
+                    }
+                    None => px.copy_from_slice(panel.px(sx, sy)),
+                }
                 let mut lift = 0.0;
                 if lit {
                     let band = x as f64 + 0.577 * y as f64 - sweep;

@@ -144,6 +144,9 @@ impl PictureCtx {
                 }
             }
         }
+        for look in &self.looks {
+            look.rope_give(self, s, y, t, &u, &mut disp);
+        }
         // the bass thud
         let thud = 0.012 * self.show.grid.beat_pulse(t, 0.1, 0.12);
         // P = a + (b - a) * u; yy = y - sag, then the looks' press (opt-in `rope_press`); P = P + outn * disp

@@ -139,6 +139,12 @@ impl Look for Spy {
     fn title_pattern_with(&self, base: &mut RgbF, card: &Layout) {
         self.inner.title_pattern_with(base, card);
     }
+    fn title_pattern_frames(&self) -> usize {
+        self.inner.title_pattern_frames()
+    }
+    fn title_pattern_frame(&self, base: &mut RgbF, card: &Layout, i: usize, n: usize) {
+        self.inner.title_pattern_frame(base, card, i, n);
+    }
     fn setup(&mut self, p: &PictureCtx, k: usize) {
         self.k = k;
         self.note("setup");
@@ -351,6 +357,15 @@ impl Look for Spy {
     }
     fn rope_press(&self, p: &PictureCtx, s: usize, y: f64, t: f64, pts: &[[f64; 2]], yy: &mut [f64]) {
         self.inner.rope_press(p, s, y, t, pts, yy);
+    }
+    fn hit_name(&self, p: &PictureCtx, e: &Event) -> Option<&'static str> {
+        self.inner.hit_name(p, e)
+    }
+    fn bold_banner_over(&self, p: &PictureCtx, img: &mut Img<u8>, at: &bf_picture::bold::BannerAt<'_>) {
+        self.inner.bold_banner_over(p, img, at);
+    }
+    fn rope_give(&self, p: &PictureCtx, s: usize, y: f64, t: f64, u: &[f64], disp: &mut [f64]) {
+        self.inner.rope_give(p, s, y, t, u, disp);
     }
     fn rope_events(&self, p: &PictureCtx) -> Vec<RopeEv> {
         self.inner.rope_events(p)
