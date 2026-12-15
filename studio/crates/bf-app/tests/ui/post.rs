@@ -72,7 +72,8 @@ fn to_post_lists_unticked_videos_newest_first() {
     items.sort_by(|a, b| a.1.total_cmp(&b.1));
     let items: Vec<String> = items.into_iter().map(|i| i.0).collect();
     assert_eq!(items, ["Flute vs Tuba, to post", "Tuba vs Euphonium, to post"]);
-    assert!(has(&harness, "Rendered 2 minutes ago") && has(&harness, "Rendered 1 day ago"));
+    // the run's video shows its posting day where the others say when they rendered
+    assert!(has(&harness, "Post today, 6 PM") && has(&harness, "Rendered 1 day ago"));
     // the newest is open in the panel
     assert!(has(&harness, "flute_vs_tuba_890"));
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
@@ -212,6 +213,29 @@ fn nothing_to_post_says_so() {
     let harness = slot_harness(BODY, vm, post::show);
     assert!(has(&harness, post::EMPTY));
     assert!(has(&harness, "0 videos not marked uploaded yet"));
+}
+
+#[test]
+fn to_post_shows_posting_days() {
+    let _gpu = gpu();
+    let (harness, _) = drawer(BODY);
+    assert!(
+        has(&harness, "Post today, 6 PM"),
+        "Flute vs Tuba's day, at the rules' hour"
+    );
+    assert!(!has(&harness, "Rendered 2 minutes ago"), "the day is under it instead");
+    // the rules' hour, and a day that has passed
+    let (mut vm, ids) = drawers::to_post();
+    vm.autopilot.book.rules.post.hour = 20;
+    let today = bf_app::fixtures::autopilot::today();
+    let mut facts = vm.history.fight(ids.tuba_euphonium).unwrap().video.clone().unwrap();
+    facts.post_day = today.checked_sub_days(chrono::Days::new(1));
+    vm.history.set_video(ids.tuba_euphonium, facts);
+    let harness = slot_harness(BODY, vm, post::show);
+    assert!(has(&harness, "Post today, 8 PM"));
+    let due = bf_app::model::autopilot::post_words(today - chrono::Days::new(1), 20, today);
+    assert!(due.starts_with("Was due "), "{due}");
+    assert!(has(&harness, &due));
 }
 
 #[test]

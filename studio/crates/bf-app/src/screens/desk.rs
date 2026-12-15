@@ -26,7 +26,9 @@ use crate::model::View;
 use crate::model::desk::{Drawer, RecipeRow, RightPanel};
 use crate::model::requests::{Pair, RequestState, state_of};
 use crate::model::shortlist::SearchState;
-use crate::screens::{cards, episodes, more, post, queue_drawer, recipe, requests, settings, shell, stage, timeline};
+use crate::screens::{
+    autopilot, cards, episodes, more, post, queue_drawer, recipe, requests, review, settings, shell, stage, timeline,
+};
 use crate::state::{Action, ViewModel};
 use crate::theme::{
     CONTROL_H, DESK_TIMELINE_H, DESK_TIMELINE_MUSIC_H, DRAWER_W, FAINT, GROUND, HOVER, LINE, LINE_SOFT, MUTED,
@@ -98,14 +100,15 @@ impl DeskLayout {
     };
 }
 
-/// Draws `vm.view` into `ui` (the whole window), with `picture` on the stage when the player has one and `note` on
-/// the status bar's right (`BfApp::status_note`), pushing what the owner does into `out`. Returns where each region
-/// went.
+/// Draws `vm.view` into `ui` (the whole window), with `picture` on the stage when the player has one, `wall` on the
+/// review wall (its three players' pictures) and `note` on the status bar's right (`BfApp::status_note`), pushing
+/// what the owner does into `out`. Returns where each region went.
 pub fn show(
     ui: &mut Ui,
     vm: &ViewModel,
     note: Option<&str>,
     picture: Option<&TextureHandle>,
+    wall: [Option<&TextureHandle>; 3],
     out: &mut Vec<Action>,
 ) -> DeskLayout {
     let theatre = vm.desk.theatre;
@@ -145,8 +148,10 @@ pub fn show(
         let workspace = CentralPanel::default()
             .frame(fill(PANEL, 0))
             .show(ui, |ui| match vm.view {
+                View::Autopilot => autopilot::show(ui, vm, out),
+                View::Review => review::show(ui, vm, wall, out),
                 View::Episodes => episodes::show(ui, vm, out),
-                _ => settings::show(ui, vm, out),
+                View::Settings | View::Desk => settings::show(ui, vm, out),
             })
             .response
             .rect;
@@ -352,12 +357,22 @@ fn toolbar_row(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         ui.spacing_mut().item_spacing.x = 2.0;
         plain(ui, RichText::new("BALLFIGHT Studio").font(section()).color(TEXT));
         ui.add_space(16.0 - 2.0);
+        // Review counts the run's pairs waiting on the wall, when there are any.
+        let waiting = vm.autopilot.book.run.as_ref().map_or(0, |run| run.waiting());
         for (view, word) in [
             (View::Desk, "Desk"),
+            (View::Autopilot, "Autopilot"),
+            (View::Review, "Review"),
             (View::Episodes, "Episodes"),
             (View::Settings, "Settings"),
         ] {
-            if buttons::toggle(ui, word, vm.view == view).clicked() {
+            let on = vm.view == view;
+            let button = if view == View::Review && waiting > 0 {
+                keyed(ui, word, Some(waiting), None, on)
+            } else {
+                buttons::toggle(ui, word, on)
+            };
+            if button.clicked() {
                 out.push(Action::Go(view));
             }
         }
@@ -370,7 +385,7 @@ fn toolbar_row(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
                 (Drawer::ToPost, "To post", to_post, "P"),
                 (Drawer::Requests, "Requests", open_requests(vm), "R"),
             ] {
-                if keyed(ui, word, Some(count), key, open == Some(drawer)).clicked() {
+                if keyed(ui, word, Some(count), Some(key), open == Some(drawer)).clicked() {
                     out.push(Action::OpenDrawer(drawer));
                 }
             }
@@ -417,28 +432,50 @@ fn plain(ui: &mut Ui, text: RichText) {
 }
 
 /// A flat toggle button with a key cap: `word`, then `count` in mono `MUTED` when given, then `key` in a small
-/// outlined cap; inverted while `on`. Named "{word} {count}" (or "{word}") for the accessibility tree, selected while
-/// `on`. The drawer buttons and the timeline's Highlights and Theatre are drawn with it.
-pub(crate) fn keyed(ui: &mut Ui, word: &str, count: Option<usize>, key: &str, on: bool) -> Response {
+/// outlined cap when given; inverted while `on`. Named "{word} {count}" (or "{word}") for the accessibility tree,
+/// selected while `on`. The drawer buttons, the toolbar's Review with its count and the timeline's Highlights and
+/// Theatre are drawn with it.
+pub(crate) fn keyed(ui: &mut Ui, word: &str, count: Option<usize>, key: Option<&str>, on: bool) -> Response {
+    keyed_as(ui, word, count, key, on, ui.is_enabled())
+}
+
+/// [`keyed`] that cannot be pressed: `FAINT`, named disabled, and hovering it says `why`.
+pub(crate) fn keyed_off(ui: &mut Ui, word: &str, key: Option<&str>, why: &str) -> Response {
+    keyed_as(ui, word, None, key, false, false)
+        .on_hover_text(why)
+        .on_disabled_hover_text(why)
+}
+
+fn keyed_as(ui: &mut Ui, word: &str, count: Option<usize>, key: Option<&str>, on: bool, enabled: bool) -> Response {
     let painter = ui.painter();
-    let (text, muted) = if on { (ON_LIGHT, ON_LIGHT) } else { (TEXT, MUTED) };
+    let (text, muted) = if on {
+        (ON_LIGHT, ON_LIGHT)
+    } else if enabled {
+        (TEXT, MUTED)
+    } else {
+        (FAINT, FAINT)
+    };
     let word_g = painter.layout_no_wrap(word.to_owned(), body(), text);
     let count_g = count.map(|n| painter.layout_no_wrap(n.to_string(), value(), muted));
-    let key_g = painter.layout_no_wrap(key.to_owned(), small(), muted);
-    let cap_w = (key_g.size().x + 2.0 * CAP_PAD_X).max(CAP_H).ceil();
+    let key_g = key.map(|key| painter.layout_no_wrap(key.to_owned(), small(), muted));
+    let cap_w = key_g
+        .as_ref()
+        .map_or(0.0, |g| (g.size().x + 2.0 * CAP_PAD_X).max(CAP_H).ceil());
     let count_w = count_g.as_ref().map_or(0.0, |g| KEY_GAP + g.size().x);
-    let width = (2.0 * KEY_PAD_X + word_g.size().x + count_w + KEY_GAP + cap_w).ceil();
-    let (rect, response) = ui.allocate_exact_size(vec2(width, CONTROL_H), Sense::click());
+    let key_w = key_g.as_ref().map_or(0.0, |_| KEY_GAP + cap_w);
+    let width = (2.0 * KEY_PAD_X + word_g.size().x + count_w + key_w).ceil();
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, CONTROL_H), sense);
     let name = match count {
         Some(n) => format!("{word} {n}"),
         None => word.to_string(),
     };
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &name));
+    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, &name));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         if on {
             painter.rect_filled(rect, RADIUS, TEXT);
-        } else if response.hovered() {
+        } else if enabled && response.hovered() {
             painter.rect_filled(rect, RADIUS, HOVER);
         }
         let mid = |h: f32| (rect.center().y - h / 2.0).round();
@@ -452,12 +489,14 @@ pub(crate) fn keyed(ui: &mut Ui, word: &str, count: Option<usize>, key: &str, on
             painter.galley(pos2(x.round(), mid(g.size().y)), g, muted);
             x += w;
         }
-        x += KEY_GAP;
-        let cap = Rect::from_min_size(pos2(x.round(), mid(CAP_H)), vec2(cap_w, CAP_H));
-        let edge = if on { ON_LIGHT } else { FAINT };
-        painter.rect_stroke(cap, RADIUS, Stroke::new(1.0, edge), StrokeKind::Inside);
-        let kx = cap.center().x - key_g.size().x / 2.0;
-        painter.galley(pos2(kx.round(), mid(key_g.size().y)), key_g, muted);
+        if let Some(key_g) = key_g {
+            x += KEY_GAP;
+            let cap = Rect::from_min_size(pos2(x.round(), mid(CAP_H)), vec2(cap_w, CAP_H));
+            let edge = if on { ON_LIGHT } else { FAINT };
+            painter.rect_stroke(cap, RADIUS, Stroke::new(1.0, edge), StrokeKind::Inside);
+            let kx = cap.center().x - key_g.size().x / 2.0;
+            painter.galley(pos2(kx.round(), mid(key_g.size().y)), key_g, muted);
+        }
         if response.has_focus() {
             focus_ring(painter, rect);
         }
@@ -475,6 +514,23 @@ const LETTERS: [(Key, Action); 6] = [
     (Key::S, Action::StarSelected),
 ];
 
+/// The review wall's keys: 1, 2, 3 pick; Left, Right move the sound; M three more; H highlights or the whole fight;
+/// X skip the pair for now; Space pause all three.
+const WALL_KEYS: [(Key, crate::state::review::WallAction); 9] = {
+    use crate::state::review::WallAction;
+    [
+        (Key::Num1, WallAction::Pick(0)),
+        (Key::Num2, WallAction::Pick(1)),
+        (Key::Num3, WallAction::Pick(2)),
+        (Key::ArrowLeft, WallAction::ListenStep(-1)),
+        (Key::ArrowRight, WallAction::ListenStep(1)),
+        (Key::M, WallAction::More),
+        (Key::H, WallAction::Highlights),
+        (Key::X, WallAction::Skip),
+        (Key::Space, WallAction::PauseAll),
+    ]
+};
+
 /// The desk's keys (the plan's Global Constraints): R, P and Q open or close their drawers, N starts the next
 /// request, H turns Highlights on or off, F goes in or out of Theatre, S stars the selected fight, Enter starts the
 /// selected request while the Requests drawer is open and uses the selected fight while no drawer is, Ctrl+Enter adds
@@ -485,8 +541,9 @@ const LETTERS: [(Key, Action); 6] = [
 /// also left to any other focused control (a button Tab moved to clicks on Enter). Esc and Ctrl+Enter act from a
 /// text field as well. A letter with Ctrl held is not the letter's key.
 ///
-/// Outside the desk (Episodes, Settings) only R, P and Q act: they open their drawer on the desk. The rest are the
-/// desk's alone (Episodes handles its own Enter).
+/// Outside the desk only R, P and Q act: they open their drawer on the desk. On Review the wall's keys act too
+/// ([`WALL_KEYS`]), never while a text field has the keyboard. The rest are the desk's alone (Episodes handles its
+/// own Enter).
 pub fn keys(ctx: &Context, vm: &ViewModel, out: &mut Vec<Action>) {
     if vm.view != View::Desk {
         if ctx.text_edit_focused() {
@@ -496,6 +553,13 @@ pub fn keys(ctx: &Context, vm: &ViewModel, out: &mut Vec<Action>) {
             for (key, action) in &LETTERS[..3] {
                 if i.consume_key(Modifiers::NONE, *key) {
                     out.push(action.clone());
+                }
+            }
+            if vm.view == View::Review {
+                for (key, action) in WALL_KEYS {
+                    if i.consume_key(Modifiers::NONE, key) {
+                        out.push(Action::Wall(action));
+                    }
                 }
             }
         });
@@ -651,6 +715,46 @@ mod tests {
                 pressed(&vm, Modifiers::NONE, Key::R, true).is_empty(),
                 "{view:?}: R typed into a field"
             );
+        }
+    }
+
+    #[test]
+    fn wall_keys_act_only_on_review() {
+        use crate::state::review::WallAction;
+        let mut vm = fixtures::desk::vm();
+        vm.view = View::Review;
+        let wall = [
+            (Key::Num1, WallAction::Pick(0)),
+            (Key::Num2, WallAction::Pick(1)),
+            (Key::Num3, WallAction::Pick(2)),
+            (Key::ArrowLeft, WallAction::ListenStep(-1)),
+            (Key::ArrowRight, WallAction::ListenStep(1)),
+            (Key::M, WallAction::More),
+            (Key::H, WallAction::Highlights),
+            (Key::X, WallAction::Skip),
+            (Key::Space, WallAction::PauseAll),
+        ];
+        for (key, action) in &wall {
+            assert_eq!(press(&vm, *key), [Action::Wall(action.clone())], "{key:?}");
+            assert!(
+                pressed(&vm, Modifiers::NONE, *key, true).is_empty(),
+                "{key:?} typed into a field"
+            );
+        }
+        assert_eq!(
+            press(&vm, Key::R),
+            [Action::OpenDrawer(Drawer::Requests)],
+            "R still opens Requests"
+        );
+        assert_eq!(press(&vm, Key::Q), [Action::OpenDrawer(Drawer::Queue)]);
+        for view in [View::Desk, View::Autopilot, View::Episodes, View::Settings] {
+            vm.view = view;
+            for (key, action) in &wall {
+                assert!(
+                    !press(&vm, *key).contains(&Action::Wall(action.clone())),
+                    "{view:?}: {key:?} is the wall's"
+                );
+            }
         }
     }
 

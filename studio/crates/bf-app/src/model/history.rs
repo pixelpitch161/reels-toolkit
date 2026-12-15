@@ -44,7 +44,7 @@ pub struct FightRecord {
 }
 
 /// What one video holds beyond its fight (theme, tempo and handicap stay in [`FightDetails`]).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct VideoFacts {
     /// The arena (a `picture.venue` word).
     pub venue: String,
@@ -68,6 +68,16 @@ pub struct VideoFacts {
     /// The request it answers, if it was started from one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<RequestLink>,
+    /// The autopilot run that made it, if one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<u64>,
+    /// The day it is to be posted (an autopilot run that was Ready to post), kept as "2026-12-16".
+    #[serde(
+        default,
+        with = "crate::model::autopilot::opt_day",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub post_day: Option<chrono::NaiveDate>,
 }
 
 /// The request a video answers: the request list's row, who asked and what they said.
@@ -173,14 +183,16 @@ impl History {
         }
     }
 
-    /// Keeps `facts` as row `id`'s video, in place of any older one. Facts that name no request keep the request
-    /// the older ones named: a fight opened from its file names none, and rendering it again is still the video
-    /// made for that request. False when there is no row `id`.
+    /// Keeps `facts` as row `id`'s video, in place of any older one. Facts that name no request, no run or no
+    /// posting day keep the ones the older facts named: a fight opened from its file names none, and rendering it
+    /// again is still the video made for that request, by that run, for that day. False when there is no row `id`.
     pub fn set_video(&mut self, id: u64, mut facts: VideoFacts) -> bool {
         match self.fights.iter_mut().find(|row| row.id == id) {
             Some(row) => {
-                if facts.request.is_none() {
-                    facts.request = row.video.take().and_then(|old| old.request);
+                if let Some(old) = row.video.take() {
+                    facts.request = facts.request.or(old.request);
+                    facts.run = facts.run.or(old.run);
+                    facts.post_day = facts.post_day.or(old.post_day);
                 }
                 row.video = Some(facts);
                 true
@@ -318,7 +330,40 @@ mod tests {
                 people: 3,
                 comment: "sample: tuba all the way".to_string(),
             }),
+            run: None,
+            post_day: None,
         }
+    }
+
+    #[test]
+    fn a_videos_run_and_posting_day_round_trip() {
+        let mut h = History::default();
+        let id = h.record(pair("FLUTE", "TUBA"), 3, None, 1_765_700_000);
+        let other = h.record(pair("CORNET", "TRUMPET"), 9, None, 1_765_700_100);
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 17);
+        h.set_video(
+            id,
+            VideoFacts {
+                run: Some(2),
+                post_day: day,
+                ..facts("jazz_club", None)
+            },
+        );
+        h.set_video(other, facts("ice_rink", None));
+        let text = toml::to_string(&h).unwrap();
+        assert_eq!(text.matches("post_day = \"2026-12-17\"").count(), 1, "{text}");
+        assert_eq!(text.matches("run = 2").count(), 1, "{text}");
+        let back: History = toml::from_str(&text).unwrap();
+        assert_eq!(back, h);
+        assert_eq!(
+            back.fight(id).and_then(|f| f.video.as_ref()).and_then(|v| v.post_day),
+            day
+        );
+        assert_eq!(
+            back.fight(other).and_then(|f| f.video.as_ref()).and_then(|v| v.run),
+            None
+        );
+        assert_eq!(VideoFacts::default().venue, "");
     }
 
     #[test]
@@ -347,6 +392,33 @@ mod tests {
             "the facts follow the newest video"
         );
         assert!(!h.set_video(99, facts("original", None)), "no such row");
+    }
+
+    #[test]
+    fn the_same_fight_again_keeps_its_run_and_posting_day() {
+        let mut h = History::default();
+        let id = h.record(pair("FLUTE", "TUBA"), 3, None, 100);
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 17);
+        let made = VideoFacts {
+            run: Some(2),
+            post_day: day,
+            ..facts("jazz_club", None)
+        };
+        assert!(h.set_video(id, made));
+        // made again from the desk: no run, no day
+        assert!(h.set_video(id, facts("ice_rink", None)));
+        let v = h.fight(id).and_then(|f| f.video.clone()).unwrap();
+        assert_eq!((v.run, v.post_day, v.venue.as_str()), (Some(2), day, "ice_rink"));
+        // made again by another run, for another day: the new ones
+        let later = chrono::NaiveDate::from_ymd_opt(2026, 12, 20);
+        let again = VideoFacts {
+            run: Some(5),
+            post_day: later,
+            ..facts("ice_rink", None)
+        };
+        assert!(h.set_video(id, again));
+        let v = h.fight(id).and_then(|f| f.video.clone()).unwrap();
+        assert_eq!((v.run, v.post_day), (Some(5), later));
     }
 
     #[test]

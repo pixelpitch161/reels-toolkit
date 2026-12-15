@@ -649,6 +649,7 @@ fn a_queue_from_0_1_0_reads_with_its_warning() {
         out_root: PathBuf::from(OUTPUT_FOLDER),
         facts: None,
         show: None,
+        hold: None,
     };
     let done = queue.job(1).expect("the finished video").clone();
     assert_eq!(
@@ -763,6 +764,13 @@ fn every_saved_version_still_reads() {
         assert_ne!(settings, default_settings(CORES), "{version}");
         let (queue, notice) = load_queue(&paths.queue());
         assert!(!queue.jobs.is_empty(), "{version}");
+        for job in &queue.jobs {
+            // Nothing saved before the autopilot waits for a time, belongs to a run or has a posting day.
+            assert_eq!(job.spec.hold, None, "{version}, job {}", job.id);
+            if let Some(facts) = &job.spec.facts {
+                assert_eq!((facts.run, facts.post_day), (None, None), "{version}, job {}", job.id);
+            }
+        }
         if let Some(notice) = notice {
             assert_eq!(notice.text, OTHER_VERSION, "{version}");
             assert_ne!(version, VERSION);
@@ -994,6 +1002,7 @@ fn make_this_versions_files() {
             draft: draft.clone(),
             out_root: out_root.clone(),
             facts: None,
+            hold: None,
         });
         match wait_for(&engine, "the queued job", |e| {
             matches!(e, Event::Enqueued { .. } | Event::EnqueueFailed { .. })

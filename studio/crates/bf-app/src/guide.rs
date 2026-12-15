@@ -7,12 +7,14 @@
 //!
 //! The pictures follow the seven steps of making a video on the desk (the Requests drawer with a request selected,
 //! the Fighters row, the Balance row, a fight card on the stage, the Music row, the Queue drawer, the To post
-//! drawer), then Episodes, Settings, the update row and a stopped job. The request is the first the Requests drawer
-//! lists (the sample list's invented handles); the fight is the guide's own match-up, [`LEFT`] against [`RIGHT`]; the
-//! seed is the first row the search finds whose take passes every check (never a fixed seed). To post, Episodes,
-//! Settings, the update row and the stopped job are the screen fixtures (`fixtures::drawers`, `fixtures::settings`,
-//! `fixtures::render`), shown in the same window: the real run leaves no finished video, and the fixtures name no
-//! folder of this PC.
+//! drawer), then the review wall, Episodes, the Autopilot plan and a run's summary, Settings, the update row and a
+//! stopped job. The request is the first the Requests drawer lists (the sample list's invented handles); the fight is
+//! the guide's own match-up, [`LEFT`] against [`RIGHT`]; the seed is the first row the search finds whose take
+//! passes every check (never a fixed seed). The review wall is a run of that one pair, on the wall with the fights the
+//! search found, so its three players play real takes. To post, Episodes, the plan, the summary, Settings, the
+//! update row and the stopped job are the screen fixtures (`fixtures::drawers`, `fixtures::autopilot`,
+//! `fixtures::settings`, `fixtures::render`), shown in the same window: the real run leaves no finished video, and
+//! the fixtures name no folder of this PC.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -23,8 +25,10 @@ use egui::{ColorImage, Id, Rect};
 use crate::app::BfApp;
 use crate::fixtures;
 use crate::model::View;
+use crate::model::autopilot::{AutopilotBook, PairShow, Run, RunPair, Stage, Trust, When};
 use crate::model::desk::{Drawer, RecipeRow};
 use crate::model::queue::JobState;
+use crate::model::story::{StoryView, different_order};
 use crate::model::take::TransportAction;
 use crate::state::{Action, AppState, COMPOSED, QueueAction};
 use crate::update::UpdateState;
@@ -64,22 +68,28 @@ enum Shot {
     Seed,
     Music,
     Render,
+    Review,
     Post,
     Episodes,
+    Autopilot,
+    Summary,
     Settings,
     UpdateReady,
     FailedJob,
 }
 
-const SHOTS: [Shot; 11] = [
+const SHOTS: [Shot; 14] = [
     Shot::Request,
     Shot::Matchup,
     Shot::Balance,
     Shot::Seed,
     Shot::Music,
     Shot::Render,
+    Shot::Review,
     Shot::Post,
     Shot::Episodes,
+    Shot::Autopilot,
+    Shot::Summary,
     Shot::Settings,
     Shot::UpdateReady,
     Shot::FailedJob,
@@ -94,8 +104,11 @@ impl Shot {
             Shot::Seed => "4-seed.png",
             Shot::Music => "5-music.png",
             Shot::Render => "6-render.png",
+            Shot::Review => "review.png",
             Shot::Post => "7-post.png",
             Shot::Episodes => "episodes.png",
+            Shot::Autopilot => "autopilot.png",
+            Shot::Summary => "summary.png",
             Shot::Settings => "settings.png",
             Shot::UpdateReady => "update-ready.png",
             Shot::FailedJob => "failed-job.png",
@@ -112,6 +125,8 @@ impl Shot {
             Shot::Seed => 300,
             Shot::Music => 900,
             Shot::Render => 300,
+            // Three takes of the guide's fight, made by the real engine.
+            Shot::Review => 300,
             _ => 30,
         })
     }
@@ -187,6 +202,52 @@ impl Pictures {
         self.app.state.vm.shortlist.rows.get(i).map(|r| r.seed)
     }
 
+    /// A run of the guide's one pair, on the wall with the fights the desk's search found that fit the story (as
+    /// many as a run's finding keeps, in the wall's order, as the finding lane's `Found` gives them), its fight the
+    /// desk's own.
+    fn wall_run(&self) -> Run {
+        let vm = &self.app.state.vm;
+        let fits: Vec<StoryView> = vm
+            .shortlist
+            .rows
+            .iter()
+            .filter(|r| r.fits)
+            .take(crate::engine::finder::WANT_FITS)
+            .cloned()
+            .collect();
+        let draft = vm.draft.clone();
+        let pair = RunPair {
+            fighters: draft.fighters.clone(),
+            request: None,
+            show: PairShow {
+                venue: draft.venue.clone(),
+                mood: draft.venue_mood.clone(),
+                theme: draft.theme.clone(),
+                bars: draft.bars,
+                rematch: false,
+            },
+            uneven: None,
+            stage: Stage::OnWall,
+            handicap: Some(draft.handicap),
+            one_lead_change: false,
+            order: different_order(&fits),
+            draft: Some(draft),
+            shown: 0,
+            post_day: None,
+            fixed: Vec::new(),
+        };
+        Run {
+            id: 1,
+            trust: Trust::FindIPick,
+            when: When::TONIGHT,
+            hold_at: None,
+            started: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs()),
+            pairs: vec![pair],
+        }
+    }
+
     /// The first actions of `shot`.
     fn begin(&mut self, shot: Shot) {
         match shot {
@@ -207,12 +268,25 @@ impl Pictures {
                 self.act(Action::OpenRow(Some(RecipeRow::Caption)));
                 self.act(Action::OpenDrawer(Drawer::Queue));
             }
+            Shot::Review => {
+                if let Some(id) = self.app.state.vm.queue.rendering() {
+                    self.act(Action::Queue(QueueAction::Cancel(id)));
+                }
+                let run = self.wall_run();
+                self.app.state.set_autopilot_book(AutopilotBook {
+                    run: Some(run),
+                    ..AutopilotBook::default()
+                });
+                self.act(Action::Go(View::Review));
+            }
             Shot::Post => {
                 if let Some(id) = self.app.state.vm.queue.rendering() {
                     self.act(Action::Queue(QueueAction::Cancel(id)));
                 }
                 self.app.state = AppState::showing(fixtures::drawers::to_post().0);
             }
+            Shot::Autopilot => self.app.state = AppState::showing(fixtures::autopilot::plan()),
+            Shot::Summary => self.app.state = AppState::showing(fixtures::autopilot::summary().0),
             Shot::Episodes => {
                 let mut vm = fixtures::drawers::episodes().0;
                 vm.view = View::Episodes;
@@ -339,7 +413,18 @@ impl Pictures {
                 JobState::Rendering { done, .. } => done > 60,
                 _ => false,
             }),
-            Shot::Post | Shot::Episodes | Shot::Settings | Shot::UpdateReady | Shot::FailedJob => true,
+            // The wall: its three fights' pictures have come and each player shows one.
+            Shot::Review => {
+                let slots = &vm.review.slots;
+                slots.len() == 3 && slots.iter().all(|s| s.story.is_some()) && self.app.wall_has_pictures()
+            }
+            Shot::Post
+            | Shot::Episodes
+            | Shot::Autopilot
+            | Shot::Summary
+            | Shot::Settings
+            | Shot::UpdateReady
+            | Shot::FailedJob => true,
         }
     }
 

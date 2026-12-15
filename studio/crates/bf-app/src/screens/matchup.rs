@@ -19,7 +19,7 @@
 
 use egui::{Align, Label, Layout, RichText, Ui, vec2};
 
-use crate::model::draft::Draft;
+use crate::model::draft::{Draft, nearest_bars, tempo_of};
 use crate::model::roster::{PixelMask, Roster, Section};
 use crate::state::{Action, ViewModel};
 use crate::theme::{CONTROL_H, MUTED, body, small};
@@ -83,21 +83,6 @@ pub(crate) fn tempo_range(vm: &ViewModel, roster: &Roster) -> ((u32, u32), Optio
         .recommended_bpm(&draft.fighters, &draft.theme)
         .map(|bpm| nearest_bars(draft, (range.0.min(range.1), range.0.max(range.1)), bpm));
     (range, suggested)
-}
-
-/// The tempo of `bars` bars, by the draft's own rule.
-fn tempo_of(draft: &Draft, bars: u32) -> f64 {
-    Draft { bars, ..draft.clone() }.tempo_bpm()
-}
-
-/// The bar count in `range` whose tempo is nearest `bpm` (the lower one on a tie).
-fn nearest_bars(draft: &Draft, range: (u32, u32), bpm: f64) -> u32 {
-    (range.0..=range.1)
-        .min_by(|&a, &b| {
-            let (da, db) = ((tempo_of(draft, a) - bpm).abs(), (tempo_of(draft, b) - bpm).abs());
-            da.total_cmp(&db)
-        })
-        .unwrap_or(draft.bars)
 }
 
 /// The request's "Requested by" field, `width` wide (the Match-up strip and the desk's Request section).
@@ -226,20 +211,4 @@ pub const USE_TEMPO_HINT: &str = "The tempo recommended for this pair in this th
 /// The recommended tempo's button: "Use 132 bpm".
 pub fn use_tempo_label(bpm: f64) -> String {
     format!("Use {bpm:.0} bpm")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::fixtures::base;
-
-    #[test]
-    fn a_typed_tempo_picks_the_nearest_bar_count() {
-        let draft = base::vm().draft;
-        assert_eq!(nearest_bars(&draft, (24, 42), 125.0), 32);
-        assert_eq!(nearest_bars(&draft, (24, 42), draft.tempo_bpm()), 34);
-        assert_eq!(nearest_bars(&draft, (24, 42), 300.0), 42);
-        assert_eq!(nearest_bars(&draft, (24, 42), 1.0), 24);
-        assert_eq!(nearest_bars(&draft, (34, 34), 1.0), 34);
-    }
 }

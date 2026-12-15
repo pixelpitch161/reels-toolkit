@@ -83,13 +83,15 @@ impl AppState {
         pairs
     }
 
-    /// Whether the owner's own work runs: a balance or measurement, a search, a render or playback.
+    /// Whether the owner's own work runs (a balance or measurement, a search, a render or playback), or the autopilot's
+    /// run finds fights (`autopilot.rs`).
     fn foreground_busy(&self) -> bool {
         self.vm.balance.running.is_some()
             || self.measuring
             || self.vm.shortlist.state == SearchState::Searching
             || self.vm.queue.rendering().is_some()
             || self.vm.transport.playing
+            || self.finding()
     }
 
     /// Counts the checked pairs; stops the running check when foreground work has started; otherwise, when no check

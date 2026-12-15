@@ -1,5 +1,5 @@
 //! Files and folders: `ScanLibrary`, `OpenFight`, `OpenFightText`, `CheckFolder`, `CreateFolder`, `PickFolder`,
-//! `RevealFolder`, `RevealFile` and `DeleteVideo`.
+//! `RevealFolder`, `RevealFile`, `DeleteVideo` and `OpenFile`.
 //!
 //! Every command is answered on a thread of its own, so a slow or unplugged drive never holds up the coordinator:
 //!
@@ -27,6 +27,9 @@
 //!   still there ([`delete_answer`]).
 //! - `RevealFile`: shows the file selected in its folder in the PC's file browser (`explorer.exe /select,`) without
 //!   waiting for it; only a file that is there is shown, else a `Problem` in words.
+//! - `OpenFile`: opens a file (a video) with the PC's own program for it, the way `RevealFile` starts the file
+//!   browser (Explorer opens a file it is given with that program), without waiting for it; only a file that is
+//!   there is opened, else a `Problem` in words.
 //! - `RevealFolder`: shows the folder in the PC's file browser without waiting for it; only a folder that is there
 //!   is shown (never a file, which the browser would open with its program), else a `Problem` in words.
 //!
@@ -119,6 +122,18 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
                 "showing the file",
                 move |ctx| {
                     if let Err(text) = reveal_file(&path) {
+                        ctx.emit(problem(text));
+                    }
+                },
+                problem,
+            );
+        }
+        Command::OpenFile { path } => {
+            ctx.spawn(
+                "engine: open file",
+                "opening the video",
+                move |ctx| {
+                    if let Err(text) = open_with_its_program(&path) {
                         ctx.emit(problem(text));
                     }
                 },
@@ -1101,6 +1116,35 @@ fn reveal_file(path: &Path) -> Result<(), String> {
     })
 }
 
+/// Opens the file `path` with the PC's own program for it (the autopilot's videos): only a file that is there,
+/// else a sentence.
+fn open_with_its_program(path: &Path) -> Result<(), String> {
+    if path.as_os_str().is_empty() {
+        return Err("There is no video to open.".to_string());
+    }
+    let file = match fs::metadata(path) {
+        Ok(meta) if meta.is_file() => std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()),
+        Ok(_) => {
+            return Err(format!(
+                "{} is a folder, not a video, so it was not opened.",
+                path.display()
+            ));
+        }
+        Err(_) => {
+            return Err(format!(
+                "The video {} is not there any more, so it cannot be opened. Check that its drive is connected.",
+                path.display()
+            ));
+        }
+    };
+    desktop::open_file(&file).map_err(|_| {
+        format!(
+            "The app could not open {}. Open it from File Explorer yourself.",
+            file.display()
+        )
+    })
+}
+
 /// The file to show for `path`, made absolute; an error in words for anything but a file that is there.
 fn reveal_file_target(path: &Path) -> Result<PathBuf, String> {
     if path.as_os_str().is_empty() {
@@ -1196,6 +1240,19 @@ mod desktop {
     pub fn show_file(file: &Path) -> io::Result<()> {
         show_folder(file.parent().unwrap_or(file))
     }
+
+    /// Opens `file` with the PC's own program for it, through File Explorer (`explorer.exe "<file>"`, as
+    /// `show_folder` starts it), and returns without waiting for it.
+    #[cfg(windows)]
+    pub fn open_file(file: &Path) -> io::Result<()> {
+        show_folder(file)
+    }
+
+    /// Opens `file` with the desktop's program for it and returns without waiting for it.
+    #[cfg(not(windows))]
+    pub fn open_file(file: &Path) -> io::Result<()> {
+        show_folder(file)
+    }
 }
 
 /// Tests: the desktop calls record what they were asked and open nothing. A dialog started at a folder a test has
@@ -1235,6 +1292,14 @@ mod desktop {
 
     pub fn show_file(file: &Path) -> io::Result<()> {
         lock(&SHOWN_FILES).push(file.to_path_buf());
+        Ok(())
+    }
+
+    /// Every file opened with its program.
+    pub static OPENED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+    pub fn open_file(file: &Path) -> io::Result<()> {
+        lock(&OPENED).push(file.to_path_buf());
         Ok(())
     }
 }
@@ -1926,6 +1991,35 @@ mod tests {
         assert_eq!(problem_text(&engine), "There is no file to show.");
         let shown = lock(&desktop::SHOWN_FILES).clone();
         assert!(!shown.contains(&folder) && !shown.contains(&gone));
+        finish(engine, &root);
+    }
+
+    #[test]
+    fn open_file_of_a_missing_video_says_so() {
+        let (_temp, videos) = output_folder("open_file_of_a_missing_video_says_so");
+        let folder = video(&videos, "flute_vs_trombone", &fight_toml(7, [1.0, 1.0]));
+        let file = folder.join("cover.png");
+        let (engine, root) = test_engine();
+        engine.send(Command::OpenFile { path: file.clone() });
+        wait_until("opening the file", || {
+            lock(&desktop::OPENED).iter().any(|p| p.as_os_str() == file.as_os_str())
+        });
+        let gone = folder.join("flute_vs_trombone.mp4");
+        engine.send(Command::OpenFile { path: gone.clone() });
+        assert_eq!(
+            problem_text(&engine),
+            format!(
+                "The video {} is not there any more, so it cannot be opened. Check that its drive is connected.",
+                gone.display()
+            )
+        );
+        engine.send(Command::OpenFile { path: folder.clone() });
+        assert_eq!(
+            problem_text(&engine),
+            format!("{} is a folder, not a video, so it was not opened.", folder.display())
+        );
+        let opened = lock(&desktop::OPENED).clone();
+        assert!(!opened.contains(&folder) && !opened.contains(&gone));
         finish(engine, &root);
     }
 

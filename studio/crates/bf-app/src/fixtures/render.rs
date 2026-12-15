@@ -45,6 +45,7 @@ pub fn spec(title: &str, colors: [[u8; 3]; 2], theme: &str, seed: u64) -> JobSpe
         out_root: videos(),
         facts: None,
         show: None,
+        hold: None,
     }
 }
 

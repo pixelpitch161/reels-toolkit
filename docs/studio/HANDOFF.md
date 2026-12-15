@@ -206,6 +206,60 @@ its More panel.
   desk's proper words (moods, request fights, weekdays, YT/IG/TT). The guide's pictures follow the seven steps on
   the desk (`1-request` to `7-post`, then `episodes`, `settings`, `update-ready`, `failed-job`).
 
+## The autopilot (Dec 14)
+
+UR3 beside the desk: design `docs/studio/2026-12-14-autopilot-design.md` (approved as written: no uploads), plan
+`docs/superpowers/plans/2026-12-14-autopilot.md`. The toolbar is now Desk, Autopilot, Review (the number of pairs
+waiting on the wall), Episodes, Settings.
+
+- **The run** (`model/autopilot.rs` data and house rules, `state/autopilot.rs`): the plan lists the open requests
+  (`plan_rows`), the first `usual.count` Fair ones ticked (`first_ticked`); each pair gets an arena not used in the
+  last 5 videos, a Main Event mood not used in the last 3 Main Event videos, the best recommended theme not used in
+  7 days and the tempo nearest the theme's (`pick_venue`, `pick_mood`, `pick_theme`, `nearest_bars`), unless set by
+  hand or fixed in the rules. Start fixes each pair's whole draft (`new_run_draft`) and finds one pair at a time; a
+  pair the health check measured with the same feed skips the balance (`checked_start`). Found puts the pair on the
+  wall (Find fights, I pick) or picks its best fight (`autopilot_pick`); a pick is queued with `VideoFacts.run`, its
+  posting day (Ready to post, `post_days`) and the run's `Hold`. Each pair follows its job from the queue
+  (`autopilot_tick`). A desk balance, measurement or search pauses the finding (`PauseFinding`); the health check
+  waits while the run finds (`foreground_busy`). The usual run can start itself once a day (idle 10 minutes, or
+  1:00 to 6:00 AM). Kept in `config\autopilot.toml` (`store/autopilot.rs`; an unreadable file starts empty with a
+  notice and is kept as `autopilot.unread-N.toml` before the first save); on reopening, a pair that was finding
+  finds again, and a pick the queue never got is undone (Find fights, I pick: back on the wall; else found again).
+  A pick the engine refuses fails its pair with the engine's words (`Event::EnqueueFailed` carries the run,
+  fighters and seed; `autopilot_refused`). Rendering the same fight again keeps its posting day (`History::set_video`).
+- **The finding lane** (`engine/finder.rs`): one find at a time on half the threads (`health_workers`): the balance,
+  then the search in chunks from the shared search cache until 60 fits or 8,192 seeds; `Found.fits` are ranked by
+  the desk's own `engine::search::rows`. A pause cuts the running chunk (nothing checked is lost) and lasts across
+  finds. `PlanCard` draws the run plan's title cards as the desk does (`content::rematch_card`); `OpenFile` (Play)
+  hands the file to explorer.exe.
+- **The review wall** (`state/review.rs`, `screens/review.rs`): the first pair on the wall, then the skipped ones;
+  three fights at a time in `story::different_order`, looping their highlights (H: whole fights). Wall takes
+  (`Command::WallTakes`, ids from the desk's own take counter) are kept apart from the desk's in `engine/takes.rs`
+  (`KEEP_WALL` 6) and never silence it. Three players (`preview/wall.rs`, a third of the threads each, their own
+  sound outputs, `PlayerCmd::Mute`); when the muted ones fall behind (`too_slow`) they show card frames. Keys
+  (`screens::desk` `WALL_KEYS`, Review only): 1 2 3, Left, Right, M (round to the first three after the last), H,
+  X, Space; the pointer takes the sound only when it moves onto another fight. `wall_tick` runs with Review open or
+  closed: the first pair waiting and the next have their takes asked ahead (nothing reaches the players until Review
+  opens, `Wall::behind`), and a new run forgets the wall's takes. `ReviewView::takes` tells the running page when a
+  pair is ready to watch. Soundtracks are built one at a time in an ordered line (`SoundLine`): the desk's take
+  first, then the wall's in the order asked.
+- **Timing** (`state/timing.rs`, `platform.rs`): held videos start through `Queue::next_to_run_at` (a time, or the
+  PC idle for `IDLE_AFTER` = 600 s); a time lets go only at night, from it until the next 7:00 AM, else at the same
+  time the next night (`model::autopilot::night_lets_go`, `AppState::next_held_start`); a run that starts by itself
+  after Tonight's time in the same night holds for that time (`self_start_time`), and the usual run does not start
+  by itself while a pair of the last run is on the wall (`Run::makes_way`); desk videos have no hold and go first;
+  a PC that cannot say its idle time counts as idle; after a restart only unheld or interrupted videos pause the
+  queue. Windows: `GetLastInputInfo` against
+  `GetTickCount`, and `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)` while the run finds or has
+  videos picked, queued or rendering (system sleep only). The app repaints every 15 s while something waits for its
+  time (`waiting_for_time`). The Windows bodies were type-checked in the cloud with `cargo check --target
+  x86_64-pc-windows-msvc`; their effect is checked on the PC.
+- **Tests**: `state/autopilot_tests.rs`, `state/review_tests.rs`, `state::timing`, `engine::finder`,
+  `engine::takes` (`wall_*`), `store::autopilot`, `preview::wall`; screens in `tests/ui/autopilot.rs` and
+  `tests/ui/review.rs` (snapshots `autopilot_*`, `review_1440x900`; `post_*` show a posting day). The guide's
+  `review.png` is a real wall of the guide's own pair; `autopilot.png` and `summary.png` are the fixtures
+  (`fixtures::autopilot`).
+
 ## Where the program and its data live
 
 The installed program (`bf-pack`, `studio/crates/bf-pack/README.md`):

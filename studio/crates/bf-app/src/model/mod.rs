@@ -4,6 +4,7 @@
 //! Nothing here holds an egui type or does any work; the screens draw from these values and the seam
 //! (`crate::seam`) carries them between the interface and the engine.
 
+pub mod autopilot;
 pub mod balance;
 pub mod desk;
 pub mod draft;
@@ -39,11 +40,15 @@ pub const NA: u64 = 2_928_640;
 /// Sound samples per video frame.
 pub const SAMPLES_PER_FRAME: u64 = 1_600;
 
-/// What the window shows under the toolbar: the desk, Episodes or Settings.
+/// What the window shows under the toolbar: the desk, the autopilot, the review wall, Episodes or Settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum View {
     /// The desk (UR1): the recipe, the stage, the fight cards and the timeline, with its drawers.
     Desk,
+    /// The autopilot (UR3): the plan, the run and its summary (`screens::autopilot`).
+    Autopilot,
+    /// The review wall: three fights of one pair of the run, to pick from (`screens::review`).
+    Review,
     /// Every video made, with its Uploaded tick (`screens::episodes`).
     Episodes,
     Settings,
