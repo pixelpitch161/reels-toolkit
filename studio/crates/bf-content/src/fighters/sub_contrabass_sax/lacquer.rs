@@ -304,7 +304,7 @@ impl SubContrabassSaxLook {
 
 /// Whether the arena's floor round ring-frame `q` is dark (Neon Grid, Rock Festival, Black and Gold): black
 /// lacquer needs a brighter sheen there. Never in the original arena.
-fn dark_floor(p: &PictureCtx, q: [f64; 2], t: f64) -> bool {
+pub(super) fn dark_floor(p: &PictureCtx, q: [f64; 2], t: f64) -> bool {
     p.venue_floor(q[0], q[1], 0.6, t)
         .is_some_and(|c| 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2] < 70.0)
 }
@@ -604,7 +604,11 @@ fn lacquer_splash(img: &mut Pic, cam: &Cam, e: &Event, age: f64) {
 
 /// A footfall: a ripple in the lacquer under it (drawn under the ball, not a ring round it).
 fn lacquer_step<S: Surface + ?Sized>(img: &mut S, cam: &Cam, e: &Event, age: f64) {
-    let (x, z) = (e.f(3), e.f(4));
+    step_ripple(img, cam, e.f(3), e.f(4), age);
+}
+
+/// A footfall at `(x, z)`, `age` seconds ago: the ripple in the lacquer under it.
+pub(super) fn step_ripple<S: Surface + ?Sized>(img: &mut S, cam: &Cam, x: f64, z: f64, age: f64) {
     if age >= 0.45 {
         return;
     }
@@ -623,12 +627,15 @@ fn lacquer_step<S: Surface + ?Sized>(img: &mut S, cam: &Cam, e: &Event, age: f64
 
 /// A footfall: drops of lacquer hop off the floor beside it.
 fn lacquer_hop(img: &mut Pic, cam: &Cam, e: &Event, age: f64) {
-    let (x, z) = (e.f(3), e.f(4));
+    step_drops(img, cam, e.f(3), e.f(4), age, (e.t * 1000.0) as u64);
+}
+
+/// A footfall at `(x, z)`, `age` seconds ago: drops of lacquer hop off the floor beside it.
+pub(super) fn step_drops(img: &mut Pic, cam: &Cam, x: f64, z: f64, age: f64, seed: u64) {
     if age >= 0.4 {
         return;
     }
     let w = age / 0.4;
-    let seed = (e.t * 1000.0) as u64;
     for j in 0..6u64 {
         let a = TAU * (j as f64 / 6.0) + px::rnd(seed, j);
         let rr = R * 1.25 + 0.25 * px::rnd(seed, j + 9);

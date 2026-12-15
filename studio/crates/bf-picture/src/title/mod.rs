@@ -105,6 +105,9 @@ pub struct TitleCard {
     grid: Grid,
     /// `RD.COL`: the fighters' colours.
     colors: [[f64; 3]; 2],
+    /// The colour each name is written in: its fighter's colour, unless its look has one for the card
+    /// ([`Look::title_name_colour`]).
+    name_cols: [[f64; 3]; 2],
     /// `GLASS.get(name, (236, 232, 226))` per fighter.
     glass: [[f64; 3]; 2],
     /// `T.SERIES`: the small tag at the top, or empty.
@@ -119,6 +122,8 @@ pub struct TitleCard {
     sprites: [Img<u8>; 2],
     /// `crack_pts()`.
     crack: Vec<Vec<(f64, f64)>>,
+    /// The looks' things across the divider on the bold card ([`Look::title_deco`]): pictures and opacities.
+    deco: Vec<(RgbF, Img<f64>)>,
     /// The bold card's parts, once the card has been made bold ([`TitleCard::into_bold`]); `None` is the classic
     /// card, the port of `title.py`.
     bold: Option<Box<bold::Bold>>,
@@ -381,9 +386,12 @@ impl TitleCard {
         // a fighter too dark to read (its look says so with `hud_colour`) has its name, flare and sparks in
         // that lighter tone; its panel keeps its own colour
         let colors = [0, 1].map(|k| looks[k].look.hud_colour().unwrap_or(colors[k]));
+        let name_cols = [0, 1].map(|k| looks[k].look.title_name_colour().unwrap_or(colors[k]));
+        let deco = (0..2).filter_map(|k| looks[k].look.title_deco(k, &layout)).collect();
         Ok(TitleCard {
             grid: show.grid.clone(),
             colors,
+            name_cols,
             glass: [looks[0].look.glass(), looks[1].look.glass()],
             series: series_tag.unwrap_or("").to_string(),
             layout,
@@ -391,6 +399,7 @@ impl TitleCard {
             alpha: [a0, a1],
             sprites: [s0, s1],
             crack: fx::crack_pts(),
+            deco,
             bold: None,
             opening: None,
         })
@@ -563,7 +572,7 @@ impl TitleCard {
             let col = if j == 1 {
                 GOLD
             } else {
-                self.colors[j / 2].map(|c| np::clip(c * 0.85 + 50.0, 0.0, 255.0))
+                self.name_cols[j / 2].map(|c| np::clip(c * 0.85 + 50.0, 0.0, 255.0))
             };
             let settled = (k - 1.0).abs() < 0.06 && a >= 1.0 && off == 0.0;
             let halved = word.panel == Panel::Both;

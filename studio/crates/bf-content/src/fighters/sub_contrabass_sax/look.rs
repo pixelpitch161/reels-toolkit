@@ -1,7 +1,9 @@
 //! SUB-CONTRABASS SAX's look. The ball is its model (the black-lacquer full-size horn with gold keys); its attacks
 //! are drawn from the events of its brain (`bf_sim::brain::subsax`) by `lacquer.rs` (26 HERTZ, TIMBER and the
 //! footfalls in liquid lacquer), `flood.rs` (13 METRES in lacquer), `record.rs` (WORLD RECORD: the sash and the
-//! stomps), `attacks.rs` (the humming ropes) and `specials.rs` (164 YEARS), in the order set here. It shatters into lacquered tube, gold keys and pads.
+//! stomps), `attacks.rs` (the humming ropes) and `specials.rs` (164 YEARS), in the order set here; `finale.rs` is
+//! the end of its fights (the victory stomp, its own confetti, and its K.O.: it melts into a pool of lacquer, it
+//! does not shatter). On the VS card its panel is black lacquer and its name a bright white.
 
 use bf_core::dmath;
 use bf_core::event::Event;
@@ -47,6 +49,30 @@ impl Look for SubContrabassSaxLook {
         Some(HUD)
     }
 
+    /// On the bold VS card: its key cups and drips at the divider ([`crate::fighters::shared::panels::sub_contrabass_sax_deco`]).
+    fn title_deco(
+        &self,
+        side: usize,
+        _card: &bf_picture::title::layout::Layout,
+    ) -> Option<(bf_picture::img::RgbF, Img<f64>)> {
+        Some(crate::fighters::shared::panels::sub_contrabass_sax_deco(side))
+    }
+
+    /// On the VS card's black lacquer its name is as bright as the enemy's (ZC15): a white with lacquer's lilac.
+    fn title_name_colour(&self) -> Option<[f64; 3]> {
+        Some([238.0, 232.0, 255.0])
+    }
+
+    /// It does not shatter: it melts into a pool of its lacquer ([`super::finale`], ZC24).
+    fn shatters(&self) -> bool {
+        false
+    }
+
+    /// When it wins it rains its own black and gold confetti ([`super::finale`], ZC21).
+    fn own_confetti(&self) -> bool {
+        true
+    }
+
     /// Its shatter parts: lengths of lacquered tube, gold keys and pads.
     fn shards(&self) -> Vec<String> {
         [("tube", 6), ("key", 6), ("pad", 3)]
@@ -63,11 +89,20 @@ impl Look for SubContrabassSaxLook {
         self.k = k;
     }
 
-    /// The record breaker: the ball is drawn as big as it is.
-    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+    /// The record breaker: the ball is drawn as big as it is. After the K.O. it stomps its laps or melts
+    /// ([`super::finale`]).
+    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, gl: f64) {
         if kk == self.k && phase == Phase::Fight {
             st.scale *= self.scale_at(p, t);
         }
+        if kk == self.k && phase == Phase::Tail {
+            self.finale_state(p, st, t, gl);
+        }
+    }
+
+    /// Its HP number is not drawn while it lies melted.
+    fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        kk == self.k && self.finale_hides_hp(p, t)
     }
 
     fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
@@ -105,6 +140,8 @@ impl Look for SubContrabassSaxLook {
     /// the hummed ropes' hits, 13 METRES's drops, the standard attack in lacquer (with the horn), the ropes, and the
     /// record breaker's sash.
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+        // the end of the fight: the victory stomp's drops, its confetti, its melt's splash
+        self.finale_air(p, img, f);
         if !f.in_fight {
             return;
         }
@@ -137,6 +174,8 @@ impl Look for SubContrabassSaxLook {
             self.stomp_floor(p, f, arr);
             self.lacquer_floor(p, f, arr);
         }
+        // the end of the fight: the victory stomp's prints, the pool it melts into
+        self.finale_floor(p, f, arr);
     }
 
     #[allow(clippy::too_many_arguments)]

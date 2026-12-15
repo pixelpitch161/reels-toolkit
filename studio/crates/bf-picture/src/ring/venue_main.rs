@@ -87,7 +87,8 @@ impl PictureCtx {
 
     fn main_confetti(&self, img: &mut Img<f64>, t: f64, cols: &[V3]) {
         let dt = t - self.t_ko;
-        if !(0.0..5.0).contains(&dt) {
+        // (a winner with its own confetti) the arena's paper is left out
+        if !(0.0..5.0).contains(&dt) || self.looks.get(self.win).is_some_and(|l| l.own_confetti()) {
             return;
         }
         for q in 0..220 {

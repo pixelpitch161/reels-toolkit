@@ -527,6 +527,20 @@ impl TitleCard {
         let closing = t >= g.dur - g.t_close;
         let mut layer = self.live_panel(side, if closing { 0.0 } else { t }, !closing);
         let mut alpha = self.alpha[side].clone();
+        // the looks' things across the divider, on this door's half, under the ball and the words
+        for (dl, da) in &self.deco {
+            for y in 0..H {
+                for x in 0..W {
+                    let a = da.px(x, y)[0];
+                    if a > 0.0 && alpha.px(x, y)[0] > 0.0 {
+                        let src = dl.px(x, y);
+                        for (d, &s) in layer.px_mut(x, y).iter_mut().zip(src) {
+                            *d = super::over(*d, s, a);
+                        }
+                    }
+                }
+            }
+        }
         if balls
             && !closing
             && let Some((cx, cy, r)) = self.bold_ball(side, t)

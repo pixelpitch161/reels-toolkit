@@ -23,6 +23,18 @@ pub fn drawn(roster_name: &str) -> &str {
     }
 }
 
+/// The two lines the VS card writes a long name on when the fight file gives none (`title_lines` wins): only
+/// SUB-CONTRABASS SAX, whose name on one line is the smallest on any card. Never with the kit's names.
+pub fn card_lines(roster_name: &str) -> Option<(&'static str, &'static str)> {
+    if KIT_NAMES.load(Ordering::Relaxed) {
+        return None;
+    }
+    match roster_name {
+        "SUB-CONTRABASS SAX" => Some(("SUB-CONTRABASS", "SAX")),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
