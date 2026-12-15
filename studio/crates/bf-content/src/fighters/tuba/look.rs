@@ -591,7 +591,7 @@ impl Look for TubaLook {
             // the tuba ball bulges while it holds the enemy
             let hb = self.holding(t);
             if hb > 0.0 {
-                st.scale = 1.0 + hb * (0.10 + 0.04 * dmath::sin(2.0 * dmath::PI * t * 7.0));
+                st.scale *= 1.0 + hb * (0.10 + 0.04 * dmath::sin(2.0 * dmath::PI * t * 7.0));
                 // st['glow'] = max(st['glow'], 0.55 * hb): Python's max keeps the glow it has unless the new one
                 // is larger, and the new one is a Python float
                 if 0.55 * hb > st.glow {

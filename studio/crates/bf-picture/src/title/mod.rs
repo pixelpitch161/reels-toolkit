@@ -116,6 +116,9 @@ pub struct TitleCard {
     layout: Layout,
     /// Per side, the panel as every frame starts from it: `panels()[side]` with the divider's bright edge.
     panels: [RgbF; 2],
+    /// Per side, the pictures of a moving panel ([`Look::title_pattern_frames`]), each as `panels` is made; the
+    /// bold card plays them at 15 a second. Empty: the still panel.
+    panel_frames: [Vec<Img<f32>>; 2],
     /// Per side, the panel's opacity as every frame starts from it: 0.94 on its half, 1 on the bright edge.
     alpha: [Img<f64>; 2],
     /// `big_sprite(k)` per fighter.
@@ -295,6 +298,31 @@ fn build_side(
     Ok((panel, alpha, spr))
 }
 
+/// The pictures of a moving panel ([`Look::title_pattern_frames`]), each made as [`build_side`] makes the still
+/// one (the base, the look's picture, the dither and the divider's bright edge), kept in `f32` (the dither's steps
+/// and the edge's tone are whole halves, so nothing is lost).
+fn moving_panel(colour: [f64; 3], dark: [f64; 3], look: &dyn Look, layout: &Layout) -> Vec<Img<f32>> {
+    let n = look.title_pattern_frames();
+    let edge = colour.map(|c| np::clip(c * 0.5 + 150.0, 0.0, 255.0));
+    let side = layout::side();
+    (0..n)
+        .map(|i| {
+            let mut panel = panels::panel_rgb(colour, dark, |base| look.title_pattern_frame(base, layout, i, n));
+            for (i, &s) in side.data.iter().enumerate() {
+                if s.abs() < 2.2 {
+                    panel.data[i * 3..i * 3 + 3].copy_from_slice(&edge);
+                }
+            }
+            Img {
+                w: panel.w,
+                h: panel.h,
+                c: panel.c,
+                data: panel.data.iter().map(|&v| v as f32).collect(),
+            }
+        })
+        .collect()
+}
+
 /// A door laid over the picture, moved by `(dx, dy)` whole pixels:
 /// `out[ys0 + dy:ys1 + dy, xs0 + dx:xs1 + dx] = dst * (1 - sa) + src * sa`. What the move pushes off the frame is
 /// dropped.
@@ -383,6 +411,10 @@ impl TitleCard {
     ) -> Result<TitleCard, TitleError> {
         let (p0, a0, s0) = build_side(0, &show.names[0], colors[0], darks[0], &looks[0], &layout, builtin[0])?;
         let (p1, a1, s1) = build_side(1, &show.names[1], colors[1], darks[1], &looks[1], &layout, builtin[1])?;
+        let panel_frames = [0, 1].map(|k| match builtin[k] {
+            Some(_) => Vec::new(),
+            None => moving_panel(colors[k], darks[k], looks[k].look, &layout),
+        });
         // a fighter too dark to read (its look says so with `hud_colour`) has its name, flare and sparks in
         // that lighter tone; its panel keeps its own colour
         let colors = [0, 1].map(|k| looks[k].look.hud_colour().unwrap_or(colors[k]));
@@ -396,6 +428,7 @@ impl TitleCard {
             series: series_tag.unwrap_or("").to_string(),
             layout,
             panels: [p0, p1],
+            panel_frames,
             alpha: [a0, a1],
             sprites: [s0, s1],
             crack: fx::crack_pts(),

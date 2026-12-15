@@ -286,6 +286,9 @@ pub struct Hit {
     pub dmg: f64,
     /// It is, or holds, a rope slam (HN2).
     pub slam: bool,
+    /// The name its hitter's look gives it ([`crate::look::Look::hit_name`]), shown over its number in place of
+    /// ROPE SLAM.
+    pub name: Option<&'static str>,
 }
 
 /// What a number is.
@@ -511,7 +514,7 @@ pub struct HitFx {
 
 impl HitFx {
     /// From the recording and the shared bold effects (call after [`super::Shared::new`]).
-    pub fn new(p: &PictureCtx) -> HitFx {
+    pub fn new(p: &PictureCtx, looks: &[Box<dyn crate::look::Look>]) -> HitFx {
         // the hits of one fighter landing together are one blow
         let scale = &p.bold_fx.scale;
         let mut hits: Vec<Hit> = Vec::new();
@@ -526,10 +529,12 @@ impl HitFx {
             if dmg <= 0.0 {
                 continue;
             }
+            let name = looks.get(att).and_then(|l| l.hit_name(p, e));
             match last[att] {
                 Some(i) if e.t - hits[i].t <= SAME && hits[i].vic == vic => {
                     hits[i].dmg += dmg;
                     hits[i].slam |= slam;
+                    hits[i].name = hits[i].name.or(name);
                 }
                 _ => {
                     last[att] = Some(hits.len());
@@ -539,6 +544,7 @@ impl HitFx {
                         vic,
                         dmg,
                         slam,
+                        name,
                     });
                 }
             }
@@ -1098,13 +1104,11 @@ impl PictureCtx {
                     };
                 }
             }
-            // HN2: a rope slam is named
-            if n.kind != NumKind::Ko
-                && hx.hits.iter().any(|h| {
-                    h.slam && h.att == n.att && h.t >= n.t0() - SAME && h.t <= now + 1e-9 && h.t <= n.t1() + SAME
-                })
-            {
-                lines.insert(0, ("ROPE SLAM".to_string(), 1, GOLD, INK, None));
+            // HN2: a rope slam is named, and a hit its look names takes that name instead
+            let ours = |h: &&Hit| h.att == n.att && h.t >= n.t0() - SAME && h.t <= now + 1e-9 && h.t <= n.t1() + SAME;
+            let named = hx.hits.iter().filter(ours).find_map(|h| h.name);
+            if n.kind != NumKind::Ko && (named.is_some() || hx.hits.iter().filter(ours).any(|h| h.slam)) {
+                lines.insert(0, (named.unwrap_or("ROPE SLAM").to_string(), 1, GOLD, INK, None));
                 if let Some(f) = &mut flare {
                     f.0 += 1;
                 }
@@ -1366,6 +1370,7 @@ mod tests {
             vic: 1 - att,
             dmg,
             slam: false,
+            name: None,
         }
     }
 

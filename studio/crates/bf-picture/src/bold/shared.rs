@@ -22,7 +22,7 @@ use bf_core::dmath;
 
 use super::px::{self, bad};
 use super::{GOLD, INK, WHITE, deep, ease_out, pale};
-use crate::camera::Cam;
+use crate::camera::{Cam, V3};
 use crate::config::W;
 use crate::font;
 use crate::img::{Img, Rgb8};
@@ -132,6 +132,26 @@ pub struct BannerPlay {
     /// (ENGLISH HORN's banner reads ENGLISH HORN until NEITHER and then NOR A are stamped in). Every other character
     /// stands where it stands in the whole name.
     pub more: Option<(usize, usize, Option<f64>)>,
+}
+
+/// Where a side banner (N4) stands this frame, for a look that draws over its own ([`crate::look::Look::bold_banner_over`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct BannerAt<'a> {
+    /// The move's name.
+    pub name: &'a str,
+    /// Seconds since the ribbon started in, and how long it stays.
+    pub u: f64,
+    pub hold: f64,
+    /// The fighter's side (the right fighter's ribbon comes in mirrored, from the right).
+    pub left: bool,
+    /// The ribbon on the screen: top inner, top outer, bottom outer (the slanted end), bottom inner.
+    pub body: [(f64, f64); 4],
+    /// The dot at its inner end, and its radius.
+    pub dot: (f64, f64),
+    pub dot_r: f64,
+    /// The fighter's colour and the ribbon's own (darker) colour.
+    pub col: V3,
+    pub deep: V3,
 }
 
 /// The shared bold effects of one picture, worked out once.
@@ -717,6 +737,20 @@ impl PictureCtx {
                 1.0,
             );
             px::ink_disc(img, (mx(21.0), y + hgt / 2.0), 7.5, col, 1.0);
+            if let Some(l) = self.looks.get(b.who) {
+                let at = BannerAt {
+                    name: &b.name,
+                    u,
+                    hold,
+                    left,
+                    body,
+                    dot: (mx(21.0), y + hgt / 2.0),
+                    dot_r: 7.5,
+                    col,
+                    deep: deep(col),
+                };
+                l.bold_banner_over(self, img, &at);
+            }
             // the name stands still once the ribbon is nearly in: it never slides through the edge of the frame
             if k > 0.85 {
                 let tx = (if left { 36 } else { W as i32 - 36 - mask.w as i32 }) + shake.round() as i32;

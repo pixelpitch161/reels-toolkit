@@ -1,6 +1,7 @@
 //! SOPRILLO SAX's look. The ball is its model (the gold-lacquer soprillo with its black mouthpiece and keys as big
-//! as its body). `attacks.rs` draws the teleport, RUN RINGS and the rope that throws it back, `specials.rs` YOUR OWN
-//! SIZE, SMALL WORLD and 33 CENTIMETRES, all from the events of its brain file (`bf_sim::brain::soprillo`). It
+//! as its body). `attacks.rs` draws the teleport and the rope that throws it back, `wire.rs` RUN RINGS and YOUR OWN
+//! SIZE, `world.rs` SMALL WORLD and `specials.rs` 33 CENTIMETRES, all from the events of its brain file
+//! (`bf_sim::brain::soprillo`). It
 //! shatters into bits of gold tube, keys and pearls.
 
 use bf_core::dmath::{self, PI};
@@ -35,6 +36,22 @@ impl Look for SoprilloSaxLook {
         crate::fighters::shared::panels::soprillo_sax(base);
     }
 
+    /// QC17: on the bold card its rings are live wires, a bolt and a speck running round each (12 pictures, 0.8 s
+    /// round).
+    fn title_pattern_frames(&self) -> usize {
+        12
+    }
+
+    fn title_pattern_frame(
+        &self,
+        base: &mut bf_picture::img::RgbF,
+        _card: &bf_picture::title::layout::Layout,
+        i: usize,
+        n: usize,
+    ) {
+        crate::fighters::shared::panels::soprillo_sax_live(base, i, n);
+    }
+
     /// Its shatter parts: short lengths of gold tube, keys and pearls.
     fn shards(&self) -> Vec<String> {
         [("tube", 4), ("key", 7), ("pearl", 4)]
@@ -66,17 +83,17 @@ impl Look for SoprilloSaxLook {
                         let (secs, x) = (e.f(4), e.f(5));
                         let over = super::attacks::recent(p, k, t, age).any(|o| o.kind == "shrink_end" && o.t > e.t);
                         if !over && age < secs + 0.05 {
-                            let u = bold::ease_out((age / 0.25).min(1.0));
-                            let pop = if age < 0.25 {
-                                0.12 * dmath::sin(age * 50.0) * (1.0 - u)
-                            } else {
-                                0.0
-                            };
-                            st.scale *= 1.0 + (x - 1.0) * u + pop;
+                            // squeezed down as the lasso cinches round it (wire.rs)
+                            st.scale *= 1.0 + (x - 1.0) * super::wire::cinch(age);
                         }
                     }
                     "shrink_end" if age < 0.25 => {
-                        st.scale *= 1.0 + 0.18 * dmath::sin(PI * age / 0.25);
+                        // it grows back as the collar bursts, overshooting
+                        let x = super::attacks::recent(p, k, t, 12.0)
+                            .filter(|o| o.kind == "shrink" && o.i(3) == 1 && o.t < e.t)
+                            .last()
+                            .map_or(1.0, |o| o.f(5));
+                        st.scale *= x + (1.0 - x) * super::wire::back(age / 0.18);
                     }
                     "marks_pop" if age < 0.25 => {
                         let q = dmath::sin(PI * age / 0.25);
@@ -103,6 +120,34 @@ impl Look for SoprilloSaxLook {
             }
         }
         st.scale *= small;
+        // QC4: a hop on every beat, squashing as it lands (the drawn ball only)
+        if let Some((f, on)) = super::attacks::toes(p, k, t) {
+            let (lift, sq) = super::attacks::toe_hop(f, on);
+            st.lift += lift;
+            st.sx = Some(st.sx.unwrap_or(1.0) * (1.0 + sq));
+            st.sy = Some(st.sy.unwrap_or(1.0) * (1.0 - sq));
+        }
+        // QC9: pulled out with the rope while it is held, before it is fired back
+        for sl in super::attacks::slings(p, k, t) {
+            let push = sl.push(t);
+            st.p[0] += sl.outn[0] * push;
+            st.p[1] += sl.outn[1] * push;
+        }
+    }
+
+    /// 33 CENTIMETRES' tally is named on its number (the rope slam it throws the enemy into lands with it).
+    fn hit_name(&self, _p: &PictureCtx, e: &Event) -> Option<&'static str> {
+        (e.s(7) == "tally").then_some("33 CENTIMETRES")
+    }
+
+    /// QC19: its move banners drawn by a live wire.
+    fn bold_banner_over(&self, _p: &PictureCtx, img: &mut Img<u8>, at: &bf_picture::bold::BannerAt<'_>) {
+        super::wire::banner(img, at, at.u);
+    }
+
+    /// QC9: COMES RIGHT BACK's rope pulled back into a slingshot.
+    fn rope_give(&self, p: &PictureCtx, s: usize, y: f64, t: f64, u: &[f64], disp: &mut [f64]) {
+        super::attacks::sling_give(p, self.k, s, y, t, u, disp);
     }
 
     fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
@@ -125,6 +170,20 @@ impl Look for SoprilloSaxLook {
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
         if f.in_fight {
             super::attacks::ink(self.k, p, img, f, drawn);
+        }
+    }
+
+    /// RUN RINGS' try-out looks draw their catch over the hit flash and the numbers.
+    fn after_post(
+        &self,
+        p: &PictureCtx,
+        img: &mut Img<u8>,
+        _log: &mut bf_picture::ui::DrawLog,
+        f: &FrameCtx<'_>,
+        drawn: &[DrawnBall],
+    ) {
+        if f.in_fight {
+            super::attacks::post(self.k, p, img, f, drawn);
         }
     }
 

@@ -287,6 +287,16 @@ pub trait Look: Send + Sync {
         None
     }
 
+    /// Opt-in: how many pictures its panel on the bold VS card loops through, at 15 a second; 0 (the default)
+    /// keeps the still panel ([`Look::title_pattern_with`]). SOPRILLO SAX: its rings as live wires.
+    fn title_pattern_frames(&self) -> usize {
+        0
+    }
+
+    /// Opt-in: picture `i` of the `n` of its moving panel ([`Look::title_pattern_frames`]), drawn on the panel's
+    /// base as [`Look::title_pattern_with`] draws the still one.
+    fn title_pattern_frame(&self, base: &mut RgbF, card: &Layout, i: usize, n: usize) {}
+
     // ------------------------------------------------------------ setup (once, from the run)
     /// `setup()`: precompute its state from the run's events. Called once, before every other hook, with the
     /// look's side `k` (Python's `Look(P, k)` and `setup()` in one). The other fighter's look is not in `p` yet
@@ -592,6 +602,16 @@ pub trait Look: Send + Sync {
         None
     }
 
+    /// Opt-in: the name its own hit `e` shows over its number, as HN2 names a rope slam (a name wins over ROPE
+    /// SLAM when the two land together). SOPRILLO SAX: 33 CENTIMETRES' tally, which throws the enemy into a rope.
+    fn hit_name(&self, p: &PictureCtx, e: &Event) -> Option<&'static str> {
+        None
+    }
+
+    /// Opt-in: drawn over its own side banner (N4) on the finished bytes, after the ribbon and its dot and before
+    /// the move's name. SOPRILLO SAX: a live wire drawn round the ribbon.
+    fn bold_banner_over(&self, p: &PictureCtx, img: &mut Img<u8>, at: &crate::bold::BannerAt<'_>) {}
+
     /// Opt-in `canvas_albedo(alb, C)`: the canvas albedo of every canvas pixel (`float64`), after `S.canvas_albedo`
     /// and before the fading marks. TURNTABLES: the record that turns under the ring.
     fn canvas_albedo(&self, p: &PictureCtx, alb: &mut [V3], c: &CanvasCtx<'_>) {}
@@ -648,6 +668,11 @@ pub trait Look: Send + Sync {
     /// `yy` holds `y - sag` on entry; `pts` are the points' ring-frame `[x, z]` before the rope's give. BARI SAX: the
     /// ropes pressed down under the swing.
     fn rope_press(&self, p: &PictureCtx, s: usize, y: f64, t: f64, pts: &[[f64; 2]], yy: &mut [f64]) {}
+
+    /// Opt-in `rope_give(s, y, t, u, disp)`: more give on one rope (side `s`, height `y`) at `t`: `disp` holds the
+    /// outward push (ring units) of each point at `u` (0..1 along the side) from the hits and the waves, before the
+    /// bass thud. SOPRILLO SAX: the rope pulled back into a slingshot.
+    fn rope_give(&self, p: &PictureCtx, s: usize, y: f64, t: f64, u: &[f64], disp: &mut [f64]) {}
 
     /// Opt-in `rope_events()`: more rope events, added to `ROPE_EV` once the picture is built (after the effects)
     /// and sorted with the recording's as Python sorts the tuples. BARI SAX: a pressed rope springing back.
