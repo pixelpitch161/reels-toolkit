@@ -3,14 +3,15 @@
 
 use std::collections::BTreeMap;
 
-use bf_core::fightfile::PictureSeeds;
+use bf_core::fightfile::{Middle, PictureSeeds};
 use bf_core::grid::Grid;
 
 use super::super::layout::{Layout, OPEN_PX};
 use super::super::tests::{card, grey};
+use super::super::words::{stamp_words, word_masks_at};
 use super::super::{CardLook, Look, TitleCard};
 use super::{DIM, Landing, SHATTER_S, bytes, cover_frame, dimmed, door_offset, shards, shatter};
-use crate::config::{H, W};
+use crate::config::{H, W, safe_overshoot};
 use crate::img::{Img, Rgb8, RgbF};
 use crate::sprite::Mesh;
 use crate::ui::DrawLog;
@@ -226,6 +227,89 @@ fn two_line_names_and_moved_balls_draw() {
         assert_ne!(frame(&c, t), grey(), "t = {t}");
     }
     assert_eq!(c.bold_ball(0, 1.0).expect("the left ball").0, 70.0);
+}
+
+/// The card's words are filed for the safe-zone check where they stand. REMATCH is as big as fits, so it would stick
+/// out while it lands and while it swells on beat 4: that is no place it stands in.
+#[test]
+fn a_word_is_filed_only_at_its_own_size() {
+    let seeds = PictureSeeds {
+        shard_seed: 9,
+        fx_seed: None,
+        title_lines: BTreeMap::new(),
+        title_balls: None,
+        middle: Some(("REMATCH".to_string(), Middle::Divider)),
+        effects: "bold".into(),
+        hit_fx: true,
+        designs: [0; 2],
+        venue: "original".into(),
+        venue_mood: "purple".into(),
+        number_size: 1.0,
+        opening: None,
+    };
+    let pairs = [
+        ("TRUMPET", "BARITONE HORN", 96.0),
+        ("OBOE", "TUBA", 132.0),
+        ("SUB-CONTRABASS SAX", "SOPRILLO SAX", 200.0),
+        ("CELLO", "BASS CLARINET", 144.0),
+    ];
+    for (left, right, bpm) in pairs {
+        let lay = Layout::new(left, right, &seeds).expect("a layout");
+        let mesh = Mesh { faces: Vec::new() };
+        let looks = [0, 1].map(|_| CardLook {
+            look: &Plain,
+            mesh: &mesh,
+            yaw: 0.0,
+            roll: 0.0,
+        });
+        let s = super::super::tests::show(left, right, bpm);
+        let c = TitleCard::with_layout(&s, [[200.0; 3]; 2], [[90.0; 3]; 2], looks, None, lay)
+            .expect("a card")
+            .into_bold(seeds.shard_seed, None);
+        let g = &s.grid;
+        let mut seen = std::collections::BTreeSet::new();
+        for f in 0..(g.t_doors.0 * f64::from(g.fps)) as usize {
+            let mut log = DrawLog::new();
+            c.draw_logged(&mut grey(), &mut log, f as f64 / f64::from(g.fps));
+            for b in &log.boxes {
+                let over = safe_overshoot(b.x0, b.y0, b.x1, b.y1);
+                assert_eq!(over, 0, "{left} vs {right}, frame {f}: {b:?}");
+                seen.insert(b.info.clone());
+            }
+        }
+        // (a name on two lines is two captions)
+        assert!(
+            seen.contains("REMATCH") && seen.len() >= 3,
+            "{left} vs {right}: {seen:?}"
+        );
+    }
+}
+
+/// A turned word has ink on every side of its letters. (The kit's outline, which the classic card keeps, sits 5 pixels
+/// too far right and down: none on the letters' top left, and their bottom right drowned in it.)
+#[test]
+fn a_turned_words_outline_is_even() {
+    let (cx, cy, scale, ang) = (186.0, 315.0, 8, 39.8);
+    let gold = [255.0, 226.0, 110.0];
+    let s = stamp_words(W, H, &[("REMATCH", cx, cy)], scale, 1.0, gold, 1.0, ang, true);
+    let masks = word_masks_at("REMATCH", scale, 1.0, ang);
+    let r = (masks.outline.w - masks.fill.w) as i32 / 2;
+    assert_eq!(r, 5);
+    let (x0, y0) = (cx as i32 - masks.fill.w as i32 / 2, cy as i32 - masks.fill.h as i32 / 2);
+    let drawn = |x: i32, y: i32| {
+        let (x, y) = (x - s.layer.x as i32, y - s.layer.y as i32);
+        (0..s.layer.w as i32).contains(&x)
+            && (0..s.layer.h as i32).contains(&y)
+            && s.layer.alpha[y as usize * s.layer.w + x as usize] > 0.0
+    };
+    for y in 0..masks.fill.h {
+        for x in (0..masks.fill.w).filter(|x| masks.fill.data[y * masks.fill.w + x] != 0) {
+            let (x, y) = (x0 + x as i32, y0 + y as i32);
+            for (dx, dy) in [(-r, 0), (r, 0), (0, -r), (0, r)] {
+                assert!(drawn(x + dx, y + dy), "no ink {dx}, {dy} from the letters at {x}, {y}");
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------- the shatter

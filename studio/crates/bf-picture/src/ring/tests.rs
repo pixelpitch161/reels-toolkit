@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use bf_core::event::Event;
-use bf_core::fightfile::FightFile;
+use bf_core::fightfile::{FightFile, Opening};
 use bf_core::recording::Recording;
 use bf_core::roster::{FighterCfg, parse_roster};
 use bf_core::show::Show;
@@ -21,6 +21,7 @@ use sha2::{Digest, Sha256};
 use super::state::{BallState, Wave};
 use super::{Picture, PictureCtx, PictureError};
 use crate::camera::{Cam, V3};
+use crate::config::safe_overshoot;
 use crate::img::Img;
 use crate::lighting::Lights;
 use crate::look::{BallSprite, CanvasCtx, DefaultLook, DrawnBall, FrameCtx, Fx, Look, Payload, Phase, Pic, Spark};
@@ -771,6 +772,35 @@ fn the_draw_log_is_pythons() {
             "the draw log of frame {f}: {got:?}"
         );
     }
+}
+
+/// The requester's comment lifts out of the breaking card, stands at the top through the count, then flies to their
+/// sign in the crowd. It is filed for the safe-zone check where it stands: a wide one would stick out on its way.
+#[test]
+fn a_requesters_comment_is_filed_where_it_stands() {
+    let mut q = parts();
+    let comment = "my money is on the big one, no question at all, it would win every single time";
+    q.ff.picture.effects = "bold".to_string();
+    q.ff.picture.opening = Some(Opening {
+        together: true,
+        requested_by: vec!["@sample_one".to_string()],
+        count: 12,
+        comment: comment.to_string(),
+        ..Opening::default()
+    });
+    let pic = build(q, default_looks()).expect("the picture builds");
+    let g = &pic.ctx().show.grid;
+    let at = |t: f64| (t * f64::from(g.fps)) as usize;
+    let mut stood = 0;
+    for f in at(g.t_doors.0)..at(g.t_fight + 2.0) {
+        let (_, log) = pic.frame_logged(f);
+        for b in log.boxes.iter().filter(|b| b.info == comment.to_uppercase()) {
+            let over = safe_overshoot(b.x0, b.y0, b.x1, b.y1);
+            assert_eq!(over, 0, "frame {f}: the comment sticks out by {over} pixels");
+            stood += 1;
+        }
+    }
+    assert!(stood > at(g.beat), "it stands through the count: {stood} frames");
 }
 
 /// The focus check's points and circles of confusion are Python's (`kit/checks.py` `focus`), and all zero.
