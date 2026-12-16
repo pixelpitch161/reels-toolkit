@@ -455,18 +455,23 @@ pub(super) fn sling_give(p: &PictureCtx, k: usize, s: usize, y: f64, t: f64, u: 
 
 // ---- COMES RIGHT BACK as drawn
 
-fn bounce(k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
-    let (cam, t) = (c.cam, c.t);
-    // the shot under way, from the rope to where it lands (33 CENTIMETRES can start straight off the rope: the
-    // speck has its own picture)
-    let mut flying: Option<&Event> = None;
-    for e in recent(p, k, t, 2.0) {
+/// The shot under way at the end of the fighter's own `events`: from the rope to where it lands, or to the special
+/// that takes its whole body and cuts the shot short (the fight says no `spring_end` then).
+fn shot<'a>(events: impl Iterator<Item = &'a Event>) -> Option<&'a Event> {
+    let mut flying = None;
+    for e in events {
         match e.kind.as_str() {
             "spring" => flying = Some(e),
-            "spring_end" | "tiny" => flying = None,
+            "spring_end" | "tiny" | "fx_shrink" | "world" => flying = None,
             _ => {}
         }
     }
+    flying
+}
+
+fn bounce(k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
+    let (cam, t) = (c.cam, c.t);
+    let flying = shot(recent(p, k, t, 2.0));
     for sl in slings(p, k, t) {
         let age = t - sl.t;
         let seed = (sl.t * 1000.0) as u64;
@@ -541,14 +546,19 @@ const TOE_HOP: f64 = 0.32;
 const TOE_LAND: f64 = 0.16;
 
 /// Where it is in its hop (0 as it lands, the share of the beat since), and how much of the hop to show: none
-/// while COMES RIGHT BACK has it or while it is the speck, easing back in after.
+/// while COMES RIGHT BACK has it ([`shot`]) or while it is the speck, easing back in after.
 pub(super) fn toes(p: &PictureCtx, k: usize, t: f64) -> Option<(f64, f64)> {
     let mut free = f64::INFINITY;
-    let mut busy = false;
+    let (mut busy, mut speck) = (false, false);
     for e in recent(p, k, t, 6.0) {
         match e.kind.as_str() {
-            "spring" | "tiny" => busy = true,
+            "spring" => busy = true,
+            "tiny" => (busy, speck) = (true, true),
             "spring_end" | "tiny_end" => {
+                (busy, speck) = (false, false);
+                free = t - e.t;
+            }
+            "fx_shrink" | "world" if busy && !speck => {
                 busy = false;
                 free = t - e.t;
             }
@@ -603,5 +613,26 @@ fn toe_dust(k: usize, p: &PictureCtx, img: &mut Pic, c: &Cx) {
         let p0 = (foot.0 + d * rp * (0.8 + 0.4 * u), foot.1 - 1.0);
         let p1 = (foot.0 + d * rp * (1.1 + 0.5 * u), foot.1 - 3.0 - 2.0 * u);
         px::line(img, p0, p1, 1.6 * (1.0 - u) + 0.4, WHITE, 1.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bf_core::event::Value;
+
+    use super::*;
+
+    #[test]
+    fn the_shot_off_the_rope_is_over_when_it_lands_and_when_a_special_cuts_it_short() {
+        let ev = |t: f64, kind: &str| Event {
+            t,
+            kind: kind.to_string(),
+            fields: vec![Value::Int(0)],
+        };
+        let flying = |last: &str| shot([ev(1.0, "spring"), ev(1.2, last)].iter()).map(|e| e.t);
+        assert_eq!(flying("fx_lap_pt"), Some(1.0), "still in the air");
+        for last in ["spring_end", "tiny", "fx_shrink", "world"] {
+            assert_eq!(flying(last), None, "{last}: its speed lines are still drawn");
+        }
     }
 }
