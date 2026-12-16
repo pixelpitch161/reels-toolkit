@@ -53,6 +53,9 @@ use crate::wording;
 pub const CHUNK: u64 = 512;
 /// While a search runs, its list is sent at most this often (and always when it ends).
 const SEND_EVERY: Duration = Duration::from_millis(250);
+/// How long a new search waits at most for the one it replaces. The tests give it far more than a slow machine needs
+/// to answer, so that a search that waited it out is told from a machine that is only slow.
+const REPLACE_WAIT: Duration = if cfg!(test) { Duration::from_secs(60) } else { STOP_WAIT };
 /// How many fights that do not fit the shortlist keeps (the best of them): the engine's own `KEEP_MISFITS`.
 pub const OTHERS: usize = bf_story::KEEP_MISFITS;
 /// The cache is saved after every this many chunks (and when the search ends).
@@ -474,7 +477,7 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
     let _done = Done(me, ctx);
     // The search it replaces ends within one fight per worker; it is waited for so its last answer comes first.
     if let Some((_, done)) = &before {
-        let deadline = Instant::now() + STOP_WAIT;
+        let deadline = Instant::now() + REPLACE_WAIT;
         while !done.load(Ordering::SeqCst)
             && Instant::now() < deadline
             && !ctx.stopping()
@@ -1015,8 +1018,8 @@ mod tests {
             },
         });
         start(&engine, 2, &swapped(&d), FilterSpec::default());
-        // the old worker ends at once, so the new one does not wait out STOP_WAIT for it
-        wait_for(&engine, STOP_WAIT.as_secs_f64() * 0.8, |e| {
+        // the old worker ends at once, so the new one does not wait out REPLACE_WAIT for it
+        wait_for(&engine, REPLACE_WAIT.as_secs_f64() * 0.8, |e| {
             matches!(e, Event::Shortlist { r#gen: 2, .. })
         });
         close(engine, waker);
