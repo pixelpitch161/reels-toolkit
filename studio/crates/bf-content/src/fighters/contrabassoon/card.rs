@@ -15,7 +15,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "Every pipe end sprays water from the water key",
         "Hot pipes: for 8 beats every pipe hits twice as hard",
-        "Its whole tube boxes the enemy in for a bar, below 25 HP.",
+        "Its whole tube boxes the enemy in for a bar, below 250 HP.",
     ],
     colour: "Oxblood",
     usually_plays: "Bass",

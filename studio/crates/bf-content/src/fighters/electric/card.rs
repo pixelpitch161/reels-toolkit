@@ -12,7 +12,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "Distortion: for 8 beats the bolts fork and reach further",
         "Tapping: for a bar the second hand taps a bolt on every 8th",
-        "It smashes itself on the floor: a shockwave and flying splinters, then it snaps back together, below 25 HP",
+        "It smashes itself on the floor: a shockwave and flying splinters, then it snaps back together, below 250 HP",
     ],
     colour: "Neon green",
     usually_plays: "Riffs",

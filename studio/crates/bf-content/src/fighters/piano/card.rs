@@ -14,7 +14,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "For 4 beats its keys stop, hang for a beat like mines, then fly at the enemy",
         "A fan of 15 keys from the ball, over 1 beat",
-        "40 keys at once across the whole ring, below 25 HP",
+        "40 keys at once across the whole ring, below 250 HP",
     ],
     colour: "Blue",
     usually_plays: "Melody",

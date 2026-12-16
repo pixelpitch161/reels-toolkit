@@ -11,7 +11,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "The horn spins once in 1 beat and the blast sweeps all round",
         "Twice as fast for 8 beats",
-        "A wall of sousaphones marches across the ring for 8 beats, below 25 HP",
+        "A wall of sousaphones marches across the ring for 8 beats, below 250 HP",
     ],
     colour: "Marching crimson",
     usually_plays: "Bass",

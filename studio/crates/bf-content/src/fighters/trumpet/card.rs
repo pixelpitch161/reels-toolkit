@@ -11,7 +11,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "A ring that hits",
         "Twice as fast for 8 beats",
-        "Charges for a beat, then a giant beam, below 25 HP",
+        "Charges for a beat, then a giant beam, below 250 HP",
     ],
     colour: "Yellow",
     usually_plays: "Melody",

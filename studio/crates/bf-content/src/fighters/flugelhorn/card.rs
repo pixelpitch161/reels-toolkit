@@ -12,7 +12,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "It swoops round to the enemy's side and claps from there",
         "A flurry of feathers drifts across the ring and stings on touch",
-        "Its wings spread across the whole ring for one giant clap, then it glides at double speed, below 25 HP",
+        "Its wings spread across the whole ring for one giant clap, then it glides at double speed, below 250 HP",
     ],
     colour: "Sage",
     usually_plays: "Melody",

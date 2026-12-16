@@ -22,7 +22,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
         "Satellite: it rises over the ropes, circles the ring and pours a column of light on them, then drops back \
          with a ring of force",
         "Last Dance: the floor turns into a disco floor, every beat its lit tiles shoot columns of light while it \
-         hops the dark ones, below 25 HP",
+         hops the dark ones, below 250 HP",
     ],
     colour: "Orchid",
     usually_plays: "Melody",

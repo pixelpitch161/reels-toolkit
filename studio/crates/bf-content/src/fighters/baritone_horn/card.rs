@@ -12,7 +12,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "Inversion: the caps land at once, fire through the middle one by one, and the flipped triangle rings",
         "Suspension: strings from the caps hold the enemy still for two beats, then the chord resolves",
-        "A rope of notes, one for every hit it has taken, when its name is got wrong below 25 HP",
+        "A rope of notes, one for every hit it has taken, when its name is got wrong below 250 HP",
     ],
     colour: "Band-jacket wine",
     usually_plays: "Harmony",
@@ -61,7 +61,7 @@ mod tests {
                 assert!(!text.to_uppercase().contains(retired), "{text:?}");
             }
         }
-        assert!(c.abilities[2].ends_with("below 25 HP"));
+        assert!(c.abilities[2].ends_with("below 250 HP"));
         assert!(!c.can_play_bass && !c.emoji.is_empty());
         assert!(c.tags.iter().all(|t| t.starts_with('#') && *t == t.to_lowercase()));
         // the dispatch finds it

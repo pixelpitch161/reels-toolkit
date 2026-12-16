@@ -19,7 +19,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "A tartan shockwave rolls out across the ring",
         "Two flights every bar for 8 beats",
-        "The bag pops in a big blast of air, below 25 HP.",
+        "The bag pops in a big blast of air, below 250 HP.",
     ],
     colour: "Tartan green",
     usually_plays: "Melody",

@@ -10,7 +10,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "A wobbling wah ring blocks hits for 6 beats",
         "A bowler hat that stops the enemy attacking for 4 beats",
-        "Stop-time: three frozen beats of dashes, then the band comes back in, below 25 HP",
+        "Stop-time: three frozen beats of dashes, then the band comes back in, below 250 HP",
     ],
     colour: "Rose brass",
     usually_plays: "Melody",

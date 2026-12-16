@@ -18,7 +18,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "A gravelly shockwave rings out from the bari.",
         "For 8 beats it swings every bar, on the off-beats.",
-        "Hoisted over the enemy's spot, the cable snaps and it crashes down, below 25 HP.",
+        "Hoisted over the enemy's spot, the cable snaps and it crashes down, below 250 HP.",
     ],
     colour: "Coral",
     usually_plays: "Bass",

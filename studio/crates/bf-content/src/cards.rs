@@ -143,7 +143,7 @@ pub(crate) static TROMBONE: FighterCard = FighterCard {
     abilities: [
         "A ring that hits and slows",
         "Twice as fast for 8 beats",
-        "A heavy slam, below 25 HP",
+        "A heavy slam, below 250 HP",
     ],
     colour: "Mint",
     usually_plays: "Bass",
@@ -249,6 +249,26 @@ mod tests {
         assert_eq!(section(""), None);
     }
 
+    /// A card tells of the fight the app makes today: 1000 HP (`FightFile::hp_shown`), so the last move comes below
+    /// 250 of them, the engine's 25.
+    #[test]
+    fn every_card_counts_hp_as_a_new_fight_shows_it() {
+        let mut ff = crate::starter("FLUTE", "TROMBONE").expect("a fight");
+        let edition = bf_core::event::Value::Int(bf_core::fightfile::REWORK);
+        ff.pair_rules.insert("rework".to_string(), edition);
+        let mark = format!("below {:.0} HP", 25.0 * ff.hp_shown());
+        assert_eq!(mark, "below 250 HP");
+        let wrong: Vec<&str> = PORTED
+            .into_iter()
+            .filter(|name| {
+                let c = card(name).expect("a card");
+                let told = [c.text, c.abilities[0], c.abilities[1]];
+                !c.abilities[2].contains(&mark) || told.iter().any(|t| t.contains(" HP"))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
     #[test]
     fn ported_fighters_have_cards() {
         for name in PORTED {
@@ -294,7 +314,7 @@ mod tests {
             [
                 "A ring that hits and slows",
                 "Twice as fast for 8 beats",
-                "A heavy slam, below 25 HP"
+                "A heavy slam, below 250 HP"
             ]
         );
         assert_eq!((trombone.colour, trombone.usually_plays), ("Mint", "Bass"));

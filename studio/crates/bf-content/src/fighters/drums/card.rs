@@ -16,7 +16,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "A drum roll: a pulse on every 16th for a bar",
         "A crash cymbal shields it for 6 beats",
-        "A giant kick pedal stomps the enemy's spot, below 25 HP.",
+        "A giant kick pedal stomps the enemy's spot, below 250 HP.",
     ],
     colour: "Orange",
     usually_plays: "The beat",

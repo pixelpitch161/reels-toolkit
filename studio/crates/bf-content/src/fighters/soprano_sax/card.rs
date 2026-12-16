@@ -11,7 +11,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "The whole swarm charges the enemy at once for 4 beats",
         "The swarm wraps the ball as armour for 4 beats, stinging anything that touches it",
-        "A big queen hornet hunts the enemy for 8 beats and stings hard, below 25 HP",
+        "A big queen hornet hunts the enemy for 8 beats and stings hard, below 250 HP",
     ],
     colour: "Signal green",
     usually_plays: "Melody",

@@ -11,7 +11,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "Foot pedal: a pedal plate under the enemy snaps up, throws it in the air and stuns it",
         "Seven levers: all seven levers punch one after another in a fan, the last one shoving the enemy away",
-        "Below hearing: the music drops out while one slow ring rolls out, then a huge boom, below 25 HP",
+        "Below hearing: the music drops out while one slow ring rolls out, then a huge boom, below 250 HP",
     ],
     colour: "Deep umber",
     usually_plays: "Bass",
@@ -52,7 +52,7 @@ mod tests {
                 assert!(!text.to_uppercase().contains(retired), "{text:?}");
             }
         }
-        assert!(c.abilities[2].ends_with("below 25 HP"));
+        assert!(c.abilities[2].ends_with("below 250 HP"));
         assert!(c.tags.iter().all(|t| t.starts_with('#') && *t == t.to_lowercase()));
         assert_eq!(crate::fighters::card("OCTOBASS"), Some(c));
     }

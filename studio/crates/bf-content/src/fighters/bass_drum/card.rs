@@ -12,7 +12,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "Two quick booms, lub-dub: two shockwaves back to back",
         "It rolls nonstop for a bar, zig-zagging at the enemy",
-        "Five cannon booms land on the enemy's spot, one a beat, below 25 HP",
+        "Five cannon booms land on the enemy's spot, one a beat, below 250 HP",
     ],
     colour: "Gunmetal",
     usually_plays: "The beat",

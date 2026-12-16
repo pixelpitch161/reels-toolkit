@@ -11,7 +11,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "Fret slide: fret marks light up the line, then the ball dashes along it and stops dead on the enemy",
         "Headstock swing: the neck grows long and swings round like a club, stopping dead on the enemy",
-        "Slingshot: two strings tie to the corner posts and fire the ball across the ring, below 25 HP",
+        "Slingshot: two strings tie to the corner posts and fire the ball across the ring, below 250 HP",
     ],
     colour: "Ultraviolet",
     usually_plays: "Bass",
@@ -48,7 +48,7 @@ mod tests {
             assert!(text.starts_with(|ch: char| ch.is_uppercase()), "{text:?}");
             assert_ne!(text, text.to_uppercase(), "{text:?} shouts");
         }
-        assert!(c.abilities[2].ends_with("below 25 HP"));
+        assert!(c.abilities[2].ends_with("below 250 HP"));
         assert!(c.tags.iter().all(|t| t.starts_with('#') && *t == t.to_lowercase()));
         assert_eq!(crate::fighters::card("BASS GUITAR"), Some(c));
     }

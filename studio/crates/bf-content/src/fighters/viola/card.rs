@@ -14,7 +14,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
         "A double stop: two whole notes roll out at once",
         "For two bars the rests shrink to one beat: a note every other beat, and the viola finally gets the tune",
         "A rimshot, the crowd laughs, the enemy freezes for a beat while the biggest whole note drops on it, below \
-         25 HP",
+         250 HP",
     ],
     colour: "Teal",
     usually_plays: "Inner voice",

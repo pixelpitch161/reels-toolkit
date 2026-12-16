@@ -17,7 +17,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "A fan of seven plucked darts",
         "Angel wings and a halo shield it for 6 beats",
-        "All 47 strings snap out in one huge wave, below 25 HP.",
+        "All 47 strings snap out in one huge wave, below 250 HP.",
     ],
     colour: "Pearl gold",
     usually_plays: "Melody",

@@ -13,7 +13,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "Two blades snap shut on an enemy close by, half a beat after they open",
         "The beam is held for 4 beats and follows the enemy",
-        "A sour gust that puts the enemy fully out of tune, below 25 HP",
+        "A sour gust that puts the enemy fully out of tune, below 250 HP",
     ],
     colour: "Olive",
     usually_plays: "Melody",
@@ -64,7 +64,7 @@ mod tests {
         {
             assert!(t.starts_with(|ch: char| ch.is_uppercase()), "{t}");
         }
-        assert!(c.abilities[2].ends_with("below 25 HP"));
+        assert!(c.abilities[2].ends_with("below 250 HP"));
         assert!(!c.can_play_bass);
         assert!(c.tags.iter().all(|t| t.starts_with('#')));
     }

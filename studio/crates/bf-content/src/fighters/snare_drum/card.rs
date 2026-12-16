@@ -11,7 +11,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "Flam: for 8 beats every stroke lands twice, a grace note and the main one",
         "Rimshot: the next stroke to land cracks off the rim and stuns the enemy",
-        "Buzz roll: the sticks blur into a buzzing disc that grinds anything near, below 25 HP",
+        "Buzz roll: the sticks blur into a buzzing disc that grinds anything near, below 250 HP",
     ],
     colour: "Cherry sparkle",
     usually_plays: "Rhythm",
@@ -51,7 +51,7 @@ mod tests {
                 assert!(!text.to_uppercase().contains(retired), "{text:?}");
             }
         }
-        assert!(c.abilities[2].ends_with("below 25 HP"));
+        assert!(c.abilities[2].ends_with("below 250 HP"));
         assert!(c.tags.iter().all(|t| t.starts_with('#') && *t == t.to_lowercase()));
         assert_eq!(crate::fighters::card("SNARE DRUM"), Some(c));
     }
