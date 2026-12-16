@@ -1,6 +1,6 @@
 {
  "format": 1,
- "updated": "2026-12-16T06:07:29Z",
+ "updated": "2026-12-16T06:11:59Z",
  "requests": [
   {
    "fight": "French Horn vs Trombone",
@@ -159,6 +159,46 @@
    "notes": "Vibraphone isn't in the app yet"
   },
   {
+   "fight": "Bass Clarinet vs Tenor Sax",
+   "kind": "New",
+   "people": 2,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@dan.m.d11",
+     "said": "Bass clarinet vs tenor sax"
+    },
+    {
+     "platform": "IG",
+     "handle": "@mariobot2000",
+     "said": "BASS CLARINET VS TENOR SAX, I GOTTA SEE WHICH OF MY MAINS WINS"
+    }
+   ],
+   "last_asked": "2026-12-14",
+   "example": "Bass clarinet vs tenor sax",
+   "notes": ""
+  },
+  {
+   "fight": "Alto Sax vs Clarinet",
+   "kind": "New",
+   "people": 2,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@rafaelh_miranda",
+     "said": "When alto sax vs clarinet / When is alto sax vs clarinet / Clarinet vs alto sax 🙏🏽🙏🏽 / Everything but alto sax vs clarinet 🥀"
+    },
+    {
+     "platform": "TT",
+     "handle": "@ghostkingbutdmon",
+     "said": "saxophone vs clarinet"
+    }
+   ],
+   "last_asked": "2026-12-12",
+   "example": "saxophone vs clarinet",
+   "notes": "Not done: the TikTok \"Clarinet or sax\" video was Soprano Sax. IG @epicdingoes moved to Alto Clarinet vs Alto Sax (said alto clarinet)"
+  },
+  {
    "fight": "Oboe vs Trombone",
    "kind": "New",
    "people": 2,
@@ -177,26 +217,6 @@
    "last_asked": "2026-12-12",
    "example": "Oboe vs trombone…??",
    "notes": ""
-  },
-  {
-   "fight": "Alto Sax vs Clarinet",
-   "kind": "New",
-   "people": 2,
-   "asks": [
-    {
-     "platform": "IG",
-     "handle": "@rafaelh_miranda",
-     "said": "When alto sax vs clarinet / When is alto sax vs clarinet / Clarinet vs alto sax 🙏🏽🙏🏽"
-    },
-    {
-     "platform": "TT",
-     "handle": "@ghostkingbutdmon",
-     "said": "saxophone vs clarinet"
-    }
-   ],
-   "last_asked": "2026-12-08",
-   "example": "saxophone vs clarinet",
-   "notes": "Not done: the TikTok \"Clarinet or sax\" video was Soprano Sax. IG @epicdingoes moved to Alto Clarinet vs Alto Sax (said alto clarinet)"
   },
   {
    "fight": "Bari Sax vs Trumpet",
@@ -488,7 +508,7 @@
     {
      "platform": "IG",
      "handle": "@rxcl79g",
-     "said": "Day 2 of asking for trumpet vs piccolo trumpet / Trumpet vs piccolo trumpet plz"
+     "said": "Day 3 of asking for trumpet vs piccolo trumpet / Day 2 of asking for trumpet vs piccolo trumpet / Trumpet vs piccolo trumpet plz"
     },
     {
      "platform": "TT",
@@ -666,6 +686,21 @@
    "notes": "Asked in Spanish (fliscorno = flugelhorn)"
   },
   {
+   "fight": "Oboe vs Piano",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@eco_gao",
+     "said": "Oboe and piano"
+    }
+   ],
+   "last_asked": "2026-12-15",
+   "example": "Oboe and piano",
+   "notes": "Said under Violin vs Oboe"
+  },
+  {
    "fight": "French Horn vs Harp",
    "kind": "New",
    "people": 1,
@@ -678,6 +713,36 @@
    ],
    "last_asked": "2026-12-14",
    "example": "yoo can you do french horn and harp",
+   "notes": ""
+  },
+  {
+   "fight": "Bassoon vs English Horn",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@santitimaurevivas",
+     "said": "Bassoon vs english horn"
+    }
+   ],
+   "last_asked": "2026-12-14",
+   "example": "Bassoon vs english horn",
+   "notes": "Asked twice on Dec 14"
+  },
+  {
+   "fight": "Soprano Sax vs Soprillo Sax",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@santitimaurevivas",
+     "said": "Soprano sax vs soprillo sax"
+    }
+   ],
+   "last_asked": "2026-12-13",
+   "example": "Soprano sax vs soprillo sax",
    "notes": ""
   },
   {
@@ -1278,21 +1343,6 @@
    ],
    "last_asked": "2026-10-30",
    "example": "Trumpet vs soprano saxophone",
-   "notes": ""
-  },
-  {
-   "fight": "Bass Clarinet vs Tenor Sax",
-   "kind": "New",
-   "people": 1,
-   "asks": [
-    {
-     "platform": "IG",
-     "handle": "@dan.m.d11",
-     "said": "Bass clarinet vs tenor sax"
-    }
-   ],
-   "last_asked": "2026-10-30",
-   "example": "Bass clarinet vs tenor sax",
    "notes": ""
   },
   {
@@ -1924,6 +1974,111 @@
    "last_asked": "2026-12-14",
    "example": "Bass trombone VS bass clarinet",
    "notes": "Bass Trombone isn't in the app yet"
+  },
+  {
+   "fight": "Curved Tenor Sax vs Straight Tenor Sax",
+   "kind": "Not in app yet",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@mribnd_katallarangashangus",
+     "said": "Straight Tenor vs Curved Tenor saxes / Curved vs Straight tenor saxophone 😍"
+    }
+   ],
+   "last_asked": "2026-12-14",
+   "example": "Straight Tenor vs Curved Tenor saxes",
+   "notes": "Two shapes of Tenor Sax; the app has one"
+  },
+  {
+   "fight": "Bass Oboe vs Bass Recorder",
+   "kind": "Not in app yet",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@mribnd_katallarangashangus",
+     "said": "Bass Oboe vs Bass Recorder😮"
+    }
+   ],
+   "last_asked": "2026-12-14",
+   "example": "Bass Oboe vs Bass Recorder",
+   "notes": "Neither is in the app"
+  },
+  {
+   "fight": "Alto Clarinet vs Tenoroon",
+   "kind": "Not in app yet",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@ilex_ilex_ilex",
+     "said": "Tenoroon vs alto clarinet 👀👀"
+    }
+   ],
+   "last_asked": "2026-12-14",
+   "example": "Tenoroon vs alto clarinet",
+   "notes": "Neither is in the app"
+  },
+  {
+   "fight": "Piccolo vs Piccolo Trombone",
+   "kind": "Not in app yet",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@matelrine",
+     "said": "Piccolo Trombone vs Piccolo would be a funny battle"
+    }
+   ],
+   "last_asked": "2026-12-14",
+   "example": "Piccolo Trombone vs Piccolo would be a funny battle",
+   "notes": "Piccolo Trombone isn't in the app"
+  },
+  {
+   "fight": "Bass Clarinet vs Bass Oboe",
+   "kind": "Not in app yet",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@nathan.chan1109",
+     "said": "bass oboe bass clarinet"
+    }
+   ],
+   "last_asked": "2026-12-14",
+   "example": "bass oboe bass clarinet",
+   "notes": "Bass Oboe isn't in the app"
+  },
+  {
+   "fight": "Contrabassoon vs Didgeridoo",
+   "kind": "Not in app yet",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@santitimaurevivas",
+     "said": "Didgeridoo vs contrabassoon"
+    }
+   ],
+   "last_asked": "2026-12-12",
+   "example": "Didgeridoo vs contrabassoon",
+   "notes": "Didgeridoo isn't in the app"
+  },
+  {
+   "fight": "Subcontrabass Tuba vs Tuba",
+   "kind": "Not in app yet",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@spiritow2",
+     "said": "Add the Subcontrabass Tuba and have it fight tuba"
+    }
+   ],
+   "last_asked": "2026-12-12",
+   "example": "Add the Subcontrabass Tuba and have it fight tuba",
+   "notes": "Subcontrabass Tuba isn't in the app"
   },
   {
    "fight": "Ophicleide vs Tubax",
@@ -2623,6 +2778,21 @@
    ],
    "last_asked": "2026-12-08",
    "example": "The whole band versus the director",
+   "notes": ""
+  },
+  {
+   "fight": "Tournament with one champion",
+   "kind": "Other idea",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@jeremymusics",
+     "said": "Crazy idea, tournament reels of the instruments and just have one be the champion"
+    }
+   ],
+   "last_asked": "2026-12-14",
+   "example": "tournament reels of the instruments and just have one be the champion",
    "notes": ""
   },
   {
