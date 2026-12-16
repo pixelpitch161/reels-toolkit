@@ -89,3 +89,15 @@ calmer arena, WC2 back-row camera flashes, WX1 and WX2 removals.
 ## Built (2026-12-10)
 
 Built as designed, with one call made while checking stills: once the K.O. number is up, the other numbers give way to it the same way as WH4 (0.1 s), because a number of the other fighter's could sit against the K.O. block and read as one line. The Settings value is kept as a whole percent (50 to 150, steps of 5) in settings.toml as `number_size`; the fight file gets it as `picture.number_size` when a video starts (only fights made in the app; 100% writes nothing).
+
+## Corrected (2026-12-16, code review)
+
+WH3 was worked out afresh for every frame, so a number changed sides whenever the two balls passed each other, and it
+jumped up or down when a banner or another number came into its way. Over 990 pairings 36 in 100 numbers jumped at
+least once between two frames, some of them back and forth. Now:
+
+- A number keeps the side it came up on (away from the hitter at its first hit) while it shows. Only when its box has
+  stood over the hitter's ball for 0.1 s, and the other side is free of it, does it go over to the other side.
+- Whenever a number has to move by more than the balls do, it glides there over 0.2 s.
+
+The place of a number is still a function of the time alone, so the preview and the render show the same.

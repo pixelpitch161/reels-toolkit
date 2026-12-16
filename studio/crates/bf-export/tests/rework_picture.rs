@@ -8,6 +8,7 @@ use bf_core::event::Value;
 use bf_core::fightfile::FightFile;
 use bf_core::recording::Recording;
 use bf_picture::ring::Picture;
+use bf_picture::scene::{R_BALL, to_world};
 use bf_sim::Setup;
 use bf_testdata::repo_root;
 
@@ -119,5 +120,61 @@ fn the_second_edition_of_the_ground_rules_is_drawn_as_the_first() {
             shows += usize::from(a.data != c.data);
         }
         assert!(shows > 0, "{name}: none of the frames shows its second form");
+    }
+}
+
+/// A number of the hits keeps its place beside its ball, and glides when it has to make room: it does not stand on one
+/// side of the ball in one frame and on the other in the next. (Review of 2026-12-16: one number in three did, some of
+/// them back and forth, whenever the two balls passed each other.)
+#[test]
+fn a_hits_number_does_not_jump_between_two_frames() {
+    for (left, right) in [("SOPRILLO SAX", "SOUSAPHONE"), ("BASS DRUM", "CELLO"), ("TUBA", "OBOE")] {
+        let (ff, rec) = newest(left, right);
+        let pic = build_picture(Arc::new(rec), &ff).expect("the picture builds");
+        let ctx = pic.ctx();
+        // the numbers of frame `f`, each with its box and its ball's place on the screen
+        let at = |f: usize| {
+            let t = f as f64 / 30.0;
+            let cam = ctx.camera(t);
+            let ball = |j: usize| {
+                let b = ctx.fighter(ctx.hit_fx.nums[j].vic, ctx.fx_clock(t));
+                cam.wp(&[to_world(b.p[0], b.p[1], R_BALL + b.lift)])[0]
+            };
+            ctx.numbers_at(t)
+                .into_iter()
+                .map(|(j, b)| (j, b, ball(j)))
+                .collect::<Vec<_>>()
+        };
+        // how far a number jumped: on the screen and away from its ball, which went `d` (a fast ball takes its number
+        // along, and one carried against a banner stays there). Its edges went `a` and `b`: one that only grows has
+        // not moved
+        let least = |a: f64, b: f64| if a.abs() < b.abs() { a } else { b };
+        let jump = |a: f64, b: f64, d: f64| {
+            let (there, aside) = (least(a, b), least(a - d, b - d));
+            if there * aside > 0.0 {
+                least(there, aside).abs()
+            } else {
+                0.0
+            }
+        };
+        let mut seen = 0;
+        let mut last = at(0);
+        for f in 1..pic.nf() {
+            let now = at(f);
+            for &(j, n, ball) in &now {
+                let Some(&(_, was, ball0)) = last.iter().find(|l| l.0 == j) else {
+                    continue;
+                };
+                seen += 1;
+                let x = jump(n.0 - was.0, n.2 - was.2, ball.0 - ball0.0);
+                let y = jump(n.1 - was.1, n.3 - was.3, ball.1 - ball0.1);
+                assert!(
+                    x <= 40.0 && y <= 40.0,
+                    "{left} v {right}: number {j} jumps {x:.0} x {y:.0} pixels into frame {f}"
+                );
+            }
+            last = now;
+        }
+        assert!(seen > 300, "{left} v {right}: only {seen} frames of numbers");
     }
 }
