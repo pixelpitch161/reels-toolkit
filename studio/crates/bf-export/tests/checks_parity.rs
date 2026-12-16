@@ -720,7 +720,8 @@ fn pre_render_stops_when_cancelled() {
         &AtomicBool::new(true),
     );
     assert!(got.is_none());
-    assert!(t0.elapsed().as_secs_f64() < 1.0, "{:?}", t0.elapsed());
+    // (the whole takes 19 s while the PC is busy with something else, and stopping it took 1.2 s then)
+    assert!(t0.elapsed().as_secs_f64() < 4.0, "{:?}", t0.elapsed());
 }
 
 #[test]
