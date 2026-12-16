@@ -22,6 +22,7 @@ use bf_core::show::Show;
 use bf_picture::{Gray32, Rgb8};
 use bf_sound::master::{MASTER_CEILING, Soundtrack};
 
+use crate::checks::band::sections;
 use crate::checks::evenout::limit;
 use crate::checks::flash::{AREA, FPS, LIMIT, per, rel_lum};
 use crate::checks::loopcheck::loop_picture_at;
@@ -98,17 +99,6 @@ const LIFT_EASE_S: f64 = 0.25;
 /// The rounds of measuring and lifting (and turning the music down) before the fix settles for what it has.
 const LIFT_ROUNDS: usize = 6;
 
-/// The sections of the band check: FIGHT! to 10 s, 10 to 20, 20 to 32, 32 to 44, 44 s to the K.O.
-fn band_spans(show: &Show) -> [(f64, f64); 5] {
-    [
-        (show.grid.t_fight, 10.0),
-        (10.0, 20.0),
-        (20.0, 32.0),
-        (32.0, 44.0),
-        (44.0, show.t_ko),
-    ]
-}
-
 /// Turns a fighter up in each section of the fight where the band check finds it under the music, by what it
 /// lacks and a little more (at most [`LIFT_MOST_DB`]), easing in and out around the section. Where that is not
 /// enough, the music (the bed's buses, [`BandPlan::bed`]) is turned down in that section by what is still lacking
@@ -127,7 +117,7 @@ pub fn lift_fighters(st: &mut Soundtrack, show: &Show, plan: &BandPlan) -> Optio
     if r.numbers.is_empty() {
         return None;
     }
-    let spans = band_spans(show);
+    let spans = sections(show);
     let original: Vec<Vec<[f64; 2]>> = sounds
         .iter()
         .map(|bus| st.stems.get(*bus).cloned())
@@ -798,6 +788,48 @@ mod tests {
             "{note}"
         );
         assert!(st.stems["drums"] != drums);
+    }
+
+    /// After an early K.O. (here at 30 s) the fighters are silent and the victory music plays on. It is not music that
+    /// covers a fighter: it was turned down by up to 24 dB until 44 s.
+    #[test]
+    fn the_music_after_an_early_ko_is_left_alone() {
+        let rec = bf_core::recording::Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec"))
+            .unwrap();
+        let path = bf_testdata::repo_root().join("studio/fights/flute_vs_trombone.toml");
+        let ff = bf_core::fightfile::FightFile::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let mut show = Show::new(&rec, &ff).unwrap();
+        show.t_ko = 30.0;
+        let n = 46 * 48_000;
+        let after = |x: Vec<[f64; 2]>| -> Vec<[f64; 2]> {
+            let quiet = |(i, f): (usize, [f64; 2])| if i < 30 * 48_000 { f } else { [f[0] * 1e-3, f[1] * 1e-3] };
+            x.into_iter().enumerate().map(quiet).collect()
+        };
+        let mut stems = std::collections::BTreeMap::new();
+        stems.insert("flute".to_string(), after(tone(n, 1000.0, 0.2)));
+        // under the music before the K.O., so there is something to fix
+        stems.insert("trombone".to_string(), after(tone(n, 200.0, 0.05)));
+        stems.insert("drums".to_string(), tone(n, 220.0, 0.1));
+        let drums = stems["drums"].clone();
+        let mut st = Soundtrack {
+            master: vec![[0.0, 0.0]; n],
+            stems,
+        };
+        let plan = BandPlan {
+            sounds: [
+                ("flute".to_string(), (600.0, 3200.0)),
+                ("trombone".to_string(), (70.0, 700.0)),
+            ],
+            bed_buses: vec!["drums".to_string()],
+            composed: false,
+            floor: 0.0,
+        };
+        let note = lift_fighters(&mut st, &show, &plan).expect("a lift before the K.O.");
+        assert!(
+            note.contains("the TROMBONE by up to") && note.contains("and 30 s"),
+            "{note}"
+        );
+        assert_eq!(st.stems["drums"], drums, "the music was turned down: {note}");
     }
 
     /// A theme whose band has a part named as a fighter (the hot jazz band's tuba, under a TUBA) plays it on the
