@@ -1503,3 +1503,40 @@ fn opening_is_none_without_bold() {
     assert!(ff.picture.opening.is_some());
     assert_eq!(ff.opening(), None, "the hooks ride the bold effects");
 }
+
+/// Every edition of the fight rework's ground rules is the rework: its hit points show times ten, and a fighter's
+/// form counts. A number no edition has is none.
+#[test]
+fn every_edition_of_the_ground_rules_is_the_rework() {
+    use crate::recording::{RECORDING_FORMAT, Recording, Source};
+    let of = |rule: Option<i64>| {
+        let mut ff = episode();
+        ff.pair_rules
+            .insert("forms".into(), Value::List(vec![Value::Int(2), Value::Int(1)]));
+        if let Some(n) = rule {
+            ff.pair_rules.insert("rework".into(), Value::Int(n));
+        }
+        let rec = Recording {
+            format: RECORDING_FORMAT,
+            source: Source::studio(),
+            names: ff.fighters.clone(),
+            seed: 1,
+            winner: None,
+            t_ko: None,
+            f0: 0,
+            fps: 30,
+            corner: Vec::new(),
+            rules: ff.pair_rules.clone(),
+            events: Vec::new(),
+            arrays: BTreeMap::new(),
+        };
+        assert_eq!(rec.reworked(), ff.reworked());
+        (ff.hp_shown(), rec.form(0), rec.form(1))
+    };
+    assert_eq!(of(None), (1.0, 0, 0));
+    assert_eq!(of(Some(1)), (10.0, 2, 1));
+    assert_eq!(of(Some(2)), (10.0, 2, 1));
+    assert_eq!(of(Some(REWORK)), (10.0, 2, 1));
+    assert_eq!(of(Some(REWORK + 1)), (1.0, 0, 0));
+    assert_eq!(of(Some(0)), (1.0, 0, 0));
+}

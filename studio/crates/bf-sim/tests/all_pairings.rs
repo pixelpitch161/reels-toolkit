@@ -1,8 +1,9 @@
 //! Every offered pairing, from both corners, fights a few seeds to the end: no panic, no number that is not finite in
 //! the positions, speeds or hit points, nobody further out than a throw can carry a fighter (the ropes are at 3.0;
 //! TENOR SAX's stage dive reaches 3.9 by design), and nobody left standing outside the ropes. Once as the fights made
-//! before the rework were, and once as a new fight in the app is (`rework = 1`, each fighter in its newest form).
-//! About 10 seconds in a release build.
+//! before the rework were, and once under every edition of the rework's ground rules, each fighter in its newest form:
+//! the newest edition is what a new fight in the app gets, and the fights made under the older ones are still opened.
+//! About 15 seconds in a release build.
 //!
 //! Written by the code review of 2026-11-23 (findings F1 and F2). On studio-v1.8.1 it failed for TUBA v VIOLIN (every
 //! seed: positions became NaN once the VIOLIN was swallowed) and for BASS GUITAR (a FRET SLIDE or SLINGSHOT dash that
@@ -19,6 +20,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bf_core::event::Value;
+use bf_core::fightfile::REWORK;
 use bf_core::recording::{Array, Recording};
 use bf_sim::brain::starter::latest_form;
 use bf_sim::roster::{FighterCfg, parse_roster};
@@ -46,21 +48,23 @@ fn roster() -> Vec<FighterCfg> {
 
 #[test]
 fn every_pairing_fights_to_the_end_inside_the_ring() {
-    sweep(false);
+    sweep(None);
 }
 
 #[test]
 fn every_pairing_in_its_newest_forms_fights_to_the_end_inside_the_ring() {
-    sweep(true);
+    for edition in 1..=REWORK {
+        sweep(Some(edition));
+    }
 }
 
-/// One fight; `newest`: under the rework's ground rules, each fighter in its newest form.
-fn fight(pair: [&FighterCfg; 2], bpm: f64, seed: u64, newest: bool) -> Result<Recording, SimError> {
+/// One fight; `edition`: under that edition of the rework's ground rules, each fighter in its newest form.
+fn fight(pair: [&FighterCfg; 2], bpm: f64, seed: u64, edition: Option<i64>) -> Result<Recording, SimError> {
     let mut rules = Rules::new(bpm, 3.5);
-    if newest {
+    if let Some(edition) = edition {
         let forms = pair.map(|f| Value::Int(latest_form(&f.name)));
         let rework = BTreeMap::from([
-            ("rework".to_string(), Value::Int(1)),
+            ("rework".to_string(), Value::Int(edition)),
             ("forms".to_string(), Value::List(forms.to_vec())),
         ]);
         rules.apply(&rework).expect("the rework's rules");
@@ -73,8 +77,8 @@ fn fight(pair: [&FighterCfg; 2], bpm: f64, seed: u64, newest: bool) -> Result<Re
     run(&setup, true)
 }
 
-/// Fights every pairing.
-fn sweep(newest: bool) {
+/// Fights every pairing, under that edition of the rework's ground rules or without them.
+fn sweep(edition: Option<i64>) {
     let all = roster();
     let seeds: u64 = std::env::var("ALL_PAIRINGS_SEEDS")
         .ok()
@@ -97,7 +101,7 @@ fn sweep(newest: bool) {
                         let bpm = bpms[(seed as usize + a + b) % bpms.len()];
                         let tag = format!("{} v {} seed {seed} at {bpm} bpm", all[a].name, all[b].name);
                         let pair = [&all[a], &all[b]];
-                        let fought = std::panic::catch_unwind(|| fight(pair, bpm, seed, newest));
+                        let fought = std::panic::catch_unwind(|| fight(pair, bpm, seed, edition));
                         let said = match fought {
                             Err(_) => Some(format!("{tag}: the fight panicked")),
                             Ok(Err(e)) => Some(format!("{tag}: {e}")),
@@ -118,7 +122,7 @@ fn sweep(newest: bool) {
     problems.sort();
     assert!(
         problems.is_empty(),
-        "{} fights went wrong, the first of them:\n{}",
+        "{} fights went wrong (edition {edition:?}), the first of them:\n{}",
         problems.len(),
         problems.iter().take(40).cloned().collect::<Vec<_>>().join("\n")
     );
@@ -162,7 +166,7 @@ fn first_problem(arrays: &BTreeMap<String, Array>, goes_out: [bool; 2]) -> Optio
 fn longest_stay(p: &[f64], k: usize) -> (usize, usize) {
     let mut longest = (0, 0);
     let mut now = 0;
-    for (i, at) in p.chunks_exact(4).enumerate() {
+    for (i, at) in p.as_chunks::<4>().0.iter().enumerate() {
         let out = at[2 * k].abs().max(at[2 * k + 1].abs()) > ROPES;
         now = if out { now + 1 } else { 0 };
         if now > longest.1 {
@@ -191,12 +195,14 @@ fn the_bound_and_the_planted_stay_inside_the_ropes() {
     ];
     for (left, right, held, bpm, seeds) in cases {
         for seed in seeds {
-            let rec = fight([named(left), named(right)], bpm, seed, true).expect("the fight runs");
+            let rec = fight([named(left), named(right)], bpm, seed, Some(1)).expect("the fight runs");
             let Array::F64 { data, .. } = &rec.arrays["P"] else {
                 panic!("positions are floats");
             };
             let furthest = data
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|at| at[2 * held].abs().max(at[2 * held + 1].abs()))
                 .fold(0.0, f64::max);
             assert!(

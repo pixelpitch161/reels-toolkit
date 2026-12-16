@@ -415,12 +415,16 @@ and look powerful). Before the first fighter, the ground rules every fight follo
 owner's picks: `2026-12-08-fight-rework-ground-rules-design.md`; plan: `2026-12-08-fight-rework-ground-rules-plan.md`;
 what was measured: `fight-rework-measurements.md`.
 
-- **The switch.** A fight follows the ground rules only when its fight file has `rework = 1` under `[pair_rules]`
-  (`Rules::reworked()`, `FightFile::reworked()`). A fight started in the app gets it (`bf-app/src/engine/convert.rs`,
-  `rework_rules`); a fight opened from its own file keeps what it has, so every older fight replays to the bit.
+- **The switch.** A fight follows the ground rules only when its fight file has `rework = 1` or `rework = 2` under
+  `[pair_rules]` (`Rules::reworked()`, `FightFile::reworked()`, `Recording::reworked()`). The number is the **edition**
+  of the rules: 1 is how they were built on Dec 8, 2 is the review's fixes of Dec 16 (below). A fight started in the
+  app gets the newest (`bf_core::fightfile::REWORK`; `bf-app/src/engine/convert.rs`, `rework_rules`); a fight opened
+  from its own file keeps what it has, so every older fight replays to the bit.
   `forms = [n, n]` beside it says which form of each fighter fights: 1 is the starter brain, 2 and up are a
   fighter's reworks. `bf_sim::brain::starter::latest_form(name)` is what a new fight gets. **A form is frozen
-  once it is merged**: a rework adds a form, it never edits an older one.
+  once it is merged**: a rework adds a form, it never edits an older one. **An edition is frozen once it is
+  installed**: a fix that changes how a fight goes is asked for with `f.rules.edition() >= n`, under the next number
+  when the newest one is out already. The picture and the sound are the same in every edition.
 - **The brain** is `bf-sim/src/brain/`: `mod.rs` (footwork: a fighter turns and changes pace, weight classes, the
   aim that leads a steering enemy, `lead`), `blocks.rs` (the kit: hunt, keep a distance, circle, cut off, herd to
   the ropes, wind up and charge with a barge), `pacing.rs` (the shape of a fight: exchanges, heavy hits send the
@@ -446,6 +450,25 @@ what was measured: `fight-rework-measurements.md`.
   brain file beside `starter.rs`, its attacks behind the form), raises `latest_form` for it, and the balance is
   checked again (`ballfight pairs --only NAME`). Weak attacks are not tuned through the starter rows.
 - Not built: GM10 (slip out of a corner); no pile-ups were measured.
+
+**What edition 2 changed** (the code review of Dec 16; tests in `bf-sim/tests/second_edition.rs` and
+`brain/tests.rs`). These were faults of edition 1, which keeps them so that its fights replay:
+
+- The charge a starter makes after dead air worked once a fight. From the second time on the fighter was left
+  circling at a walk until the K.O. (`brain/blocks.rs`, `charge`; one fight in ten).
+- A special whose time came while another special of the same fighter was still going was announced, used up, and did
+  nothing: three in ten of the FLUTE's, HORN's and VIOLIN's, and some of the PICCOLO's, BASS GUITAR's, TENOR SAX's and
+  OPHICLEIDE's. It now waits for a later beat (`abilities::in_the_way`). **A new fighter whose specials cannot run at
+  the same time adds its row there.**
+- A shockwave passed through an enemy that ran in on it, one in eight of them (`abilities/wave.rs`).
+- A walking CONTRABASS stamped on an enemy held at the ropes until the K.O., up to 20 s. After a bar it steps back
+  (`kinds/walk.rs`, `gives_room`).
+- A CONTRABASSOON wedged between its own pipe and the enemy never got its footing back (`brain::in_control`).
+- A TUBA went on with its OOMPAH charges in the air over its enemy during SUBSONIC (`brain/tuba.rs`).
+
+Wins at even handicaps (`ballfight pairs --dmg 0.45 --seeds 10`), edition 1 and 2: HORN 59 and 69%, VIOLIN 64 and 71%,
+CONTRABASS 55 and 63%, DRUMS 67 and 86%, BASSOON 43 and 35%, TIMPANI 38 and 32%; everybody else moved by 5 points or
+fewer. The app balances every new pairing by itself.
 
 ### The Tuba, the first reworked fighter (Dec 9)
 

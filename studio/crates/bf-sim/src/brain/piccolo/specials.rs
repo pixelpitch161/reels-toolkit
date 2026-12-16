@@ -339,6 +339,14 @@ impl Sp {
     pub(super) fn holds(&self) -> bool {
         self.echo.is_some() || self.shf.is_some()
     }
+
+    /// Whether [`fire`] would do nothing for a special of kind `kind` now.
+    pub(super) fn taken(&self, kind: &AbilityKind) -> bool {
+        match kind {
+            AbilityKind::Haste => self.birds.is_some(),
+            _ => self.holds(),
+        }
+    }
 }
 
 /// Starts the special of kind `kind` (one already going is not started again).

@@ -17,7 +17,8 @@
 //! - **BRASS WALL, the brass pen** (in place of the shield): a ring of brass round the enemy for the ability's
 //!   length. The plates on the Tuba's side drop only while it breathes in.
 //! - **SUBSONIC, the belly flop** (in place of the floor slam): it leaps, its shadow chases the enemy and locks
-//!   half a beat before it lands, and it is winded for two beats after.
+//!   half a beat before it lands, and it is winded for two beats after. A rampage still running leaves out the charges
+//!   that fall then (from the second edition of the ground rules on).
 //!
 //! Events beyond the swallow's own (`oom`, `gulp`, `pah`) and the brain's (`tell`, `dash`, `barge`): `gust` (the
 //! bell's aim), `fx_arc` (the gust on the floor: x, y, aim, half-angle, from, to, seconds, 0), `fx_pen` (x, y,
@@ -533,6 +534,13 @@ fn tick(f: &mut Fight, k: usize, dt: f64) {
         let cyc = (t - q.t0) / beat;
         let n = (cyc / 2.0).floor() as i64;
         let ph = cyc - 2.0 * n as f64;
+        // crouched for the flop, in the air over its enemy or winded after it, it does not charge as well: the charges
+        // that fall then are left out. (Under the first edition it went on charging from the air.)
+        if f.rules.edition() >= 2 && (s.flop.is_some() || t < s.winded) {
+            q.n = n + 1;
+            q.dashing = false;
+            q.spent = true;
+        }
         if n >= q.n && t < q.t_end - 0.9 * beat {
             q.n = n + 1;
             q.dashing = false;

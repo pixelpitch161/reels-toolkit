@@ -17,10 +17,15 @@ use crate::schedule::Schedule;
 use crate::testing;
 
 fn reworked<'a>(pair: &'a [FighterCfg; 2], seed: u64) -> Setup<'a> {
+    edition(1, pair, seed)
+}
+
+/// A fight under edition `n` of the ground rules.
+fn edition<'a>(n: i64, pair: &'a [FighterCfg; 2], seed: u64) -> Setup<'a> {
     let mut setup = testing::bare_setup(pair, seed);
     setup
         .rules
-        .apply(&BTreeMap::from([("rework".to_string(), Value::Int(1))]))
+        .apply(&BTreeMap::from([("rework".to_string(), Value::Int(n))]))
         .unwrap();
     setup
 }
@@ -687,6 +692,131 @@ fn dead_air_makes_both_fighters_charge_once() {
         fight.brain.minds.iter().all(|m| m.forced.is_none() && m.mode == 0),
         "the charge never ended"
     );
+}
+
+/// Every dead air sends both charging, not only the first: under the first edition a second forced charge never
+/// started, and its fighter circled at half pace until the K.O.
+#[test]
+fn every_dead_air_makes_both_fighters_charge() {
+    let charges = |n: i64| {
+        let bare = testing::bare_pair();
+        let mut fight = testing::fight(&edition(n, &bare, 1), false);
+        fight.brain.minds[0].row = row(Plan::Keep { d: 3.0, pace: 1.0 });
+        fight.brain.minds[1].row = row(Plan::Keep { d: 3.0, pace: 1.0 });
+        let mut sched = Schedule::new(&mut fight);
+        // nobody hits anybody: dead air at beat 8, 16, 24 and 32
+        for _ in 0..(39.0 * fight.rules.beat / fight.rules.dt) as usize {
+            sched.step(&mut fight);
+        }
+        let of = |kind: &str, k: usize| kinds(&fight.events, kind).iter().filter(|e| e.who() == Some(k)).count();
+        let free = fight.brain.minds.iter().all(|m| m.forced.is_none() && m.mode == 0);
+        ([of("tell", 0), of("dash", 0), of("tell", 1), of("dash", 1)], free)
+    };
+    assert_eq!(charges(2), ([4; 4], true));
+    // a fight made under the first edition replays as it was
+    assert_eq!(charges(1), ([1; 4], false));
+}
+
+/// A charger's own rhythm: each charge starts on its beat and winds up for as long as it says. Under the first edition
+/// a charge that dead air forced was followed by one more at once, in the middle of its cycle, without its wind-up.
+#[test]
+fn a_charger_keeps_its_beat_after_a_forced_charge() {
+    let wind_ups = |n: i64| {
+        let bare = testing::bare_pair();
+        let mut fight = testing::fight(&edition(n, &bare, 1), false);
+        fight.brain.minds[0].row = row(Plan::Charge(Charge {
+            every: 5.0,
+            wind: 1.0,
+            run: 1.1,
+            dash: 2.7,
+            out: 2.4,
+        }));
+        fight.brain.minds[1].row = row(Plan::Still);
+        // out of the charger's way: it never reaches it, so nobody is knocked
+        fight.balls[1].p = [2.4, 2.4];
+        fight.balls[0].p = [-2.4, -2.4];
+        let mut sched = Schedule::new(&mut fight);
+        let (beat, t_fight, dt) = (fight.rules.beat, fight.rules.t_fight, fight.rules.dt);
+        for _ in 0..(13.5 * beat / dt) as usize {
+            sched.step(&mut fight);
+            // held back from its enemy
+            let p = fight.balls[0].p;
+            fight.balls[0].p = [p[0].min(0.8), p[1].min(0.8)];
+        }
+        let mine: Vec<&Event> = fight.events.iter().filter(|e| e.who() == Some(0)).collect();
+        let at = |e: &Event| ((e.t - t_fight) / beat * 10.0).round() / 10.0;
+        let of = |kind: &str| -> Vec<f64> { mine.iter().filter(|e| e.kind == kind).map(|e| at(e)).collect() };
+        (of("tell"), of("dash"))
+    };
+    // its own at beat 0 and 5, and dead air's at 9 (the beat after it is noticed), which takes the place of its own
+    // at 10
+    assert_eq!(wind_ups(2), (vec![0.0, 5.0, 9.0], vec![1.0, 6.0, 10.0]));
+    assert_eq!(wind_ups(1), (vec![0.0, 5.0, 9.0, 11.1], vec![1.0, 6.0, 10.0, 11.1]));
+}
+
+/// What a charge announces comes true: the wind-up ends when it said, and a dash that starts runs. A fighter that was
+/// flying over its beat leaves that charge out, and one knocked out of its wind-up for too long calls it off.
+#[test]
+fn a_charge_announces_only_what_it_does() {
+    let bare = testing::bare_pair();
+    let p = Charge {
+        every: 4.0,
+        wind: 1.0,
+        run: 1.1,
+        dash: 2.7,
+        out: 2.4,
+    };
+    // the charger's enemy stands in the far corner, and the charger is sent flying at beat `at` for `secs`
+    let charge = |n: i64, at: f64, beats: f64| {
+        let mut fight = testing::fight(&edition(n, &bare, 1), false);
+        fight.brain.minds[0].row = row(Plan::Charge(p));
+        fight.brain.minds[1].row = row(Plan::Still);
+        fight.balls[0].p = [-2.0, -2.0];
+        fight.balls[1].p = [2.4, 2.4];
+        let mut sched = Schedule::new(&mut fight);
+        let (beat, t_fight) = (fight.rules.beat, fight.rules.t_fight);
+        run_for(&mut fight, &mut sched, at * beat, |_| {});
+        let steps = (beats * beat / fight.rules.dt).round() as usize;
+        for _ in 0..steps {
+            fight.balls[0].boost = STAGGER + 0.1;
+            fight.brain.pacing.t_last_hit = Some(f64::MAX);
+            fight.brain.pacing.t_last_own = [Some(f64::MAX); 2];
+            sched.step(&mut fight);
+        }
+        fight.balls[0].boost = 0.0;
+        let left = (7.9 - at - beats) * beat;
+        run_for(&mut fight, &mut sched, left, |_| {});
+        let round = |x: f64| (x * 10.0).round() / 10.0;
+        let of = |kind: &str| -> Vec<(f64, f64)> {
+            let mine = fight.events.iter().filter(|e| e.kind == kind && e.who() == Some(0));
+            mine.map(|e| {
+                // a `tell`'s seconds; a `dash`'s length, as the seconds it takes
+                let secs = match kind {
+                    "tell" => e.f(3),
+                    _ => e.f(5) / (fight.rules.v * p.dash),
+                };
+                (round((e.t - t_fight) / beat), round(secs / beat))
+            })
+            .collect()
+        };
+        (of("tell"), of("dash"))
+    };
+    // undisturbed: a beat of wind-up, then the dash, at beat 0 and 4
+    let whole = (vec![(0.0, 1.0), (4.0, 1.0)], vec![(1.0, 1.1), (5.0, 1.1)]);
+    assert_eq!(charge(1, 6.5, 0.5), whole);
+    assert_eq!(charge(2, 6.5, 0.5), whole);
+    // flying over beat 4 until 4.3: a shorter wind-up, announced as that
+    assert_eq!(charge(2, 3.8, 0.5).0, [(0.0, 1.0), (4.3, 0.7)]);
+    // until 4.8, and until 5.5: no time left to wind up
+    assert_eq!(charge(2, 3.8, 1.0), (vec![(0.0, 1.0)], vec![(1.0, 1.1)]));
+    assert_eq!(charge(2, 3.8, 1.7), (vec![(0.0, 1.0)], vec![(1.0, 1.1)]));
+    // knocked out of the wind-up until 5.5: the dash it still has time for
+    assert_eq!(charge(2, 4.5, 1.0).1, [(1.0, 1.1), (5.5, 0.6)]);
+    // until 6: called off
+    assert_eq!(charge(2, 4.5, 1.5).1, [(1.0, 1.1)]);
+    // the first edition announced a whole beat and a whole dash every time
+    assert_eq!(charge(1, 3.8, 1.7).0, [(0.0, 1.0), (5.5, 1.0)]);
+    assert_eq!(charge(1, 4.5, 1.5).1, [(1.0, 1.1), (6.0, 1.1)]);
 }
 
 #[test]

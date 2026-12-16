@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bf_content::SoundBuild;
 use bf_core::event::Value;
-use bf_core::fightfile::FightFile;
+use bf_core::fightfile::{FightFile, REWORK};
 use bf_core::recording::Recording;
 use bf_core::roster::FighterCfg;
 use bf_core::show::Show;
@@ -110,7 +110,7 @@ fn fight_file(left: &str, right: &str, dmg: f64) -> Result<FightFile, Fail> {
         ff.music.arrangement = classic;
     }
     ff.dmg_scale = dmg;
-    ff.pair_rules.insert("rework".into(), Value::Int(1));
+    ff.pair_rules.insert("rework".into(), Value::Int(REWORK));
     let form = |n: &str| Value::Int(bf_sim::brain::starter::latest_form(n));
     ff.pair_rules
         .insert("forms".into(), Value::List(vec![form(left), form(right)]));

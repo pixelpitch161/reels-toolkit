@@ -97,7 +97,7 @@ pub struct Sp {
 
 impl Sp {
     /// A special has the bell: another cannot start until it is done.
-    fn busy(&self) -> bool {
+    pub(super) fn busy(&self) -> bool {
         self.charge.is_some() || self.dash.is_some()
     }
 }
@@ -154,7 +154,8 @@ fn patch(f: &mut Fight, k: usize, sp: &mut Sp, p: V2, keep: f64) {
     f.ev("patch", k as i64, vec![fv(p[0]), fv(p[1]), fv(keep)]);
 }
 
-/// A special fires. `true`: it was taken (a special already under way lets the new one pass unseen).
+/// A special fires. `true`: it was taken. (One that comes while another has the bell does nothing. Under the first
+/// edition of the ground rules that happened, after it was announced; now it waits, [`super::taken`].)
 pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     let t = f.t;
     let beat = f.rules.beat;

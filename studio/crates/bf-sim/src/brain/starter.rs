@@ -239,9 +239,9 @@ const fn own(name: &'static str, class: Class) -> Starter {
     }
 }
 
-/// The charge both fighters commit to after dead air (GP6).
 /// How long before its own attack lands a fighter stops dodging, in beats.
 pub const COMMIT_BEATS: f64 = 0.5;
+/// The charge both fighters commit to after dead air (GP6).
 pub const DEAD_AIR_CHARGE: Charge = Charge {
     every: 4.0,
     wind: 1.0,

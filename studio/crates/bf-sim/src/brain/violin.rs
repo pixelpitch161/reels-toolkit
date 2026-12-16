@@ -116,6 +116,11 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     takes(f, k, &ab.kind) && specials::fire(f, k, ab)
 }
 
+/// Whether the form's own special `ab` cannot start now: another has the Violin's body.
+pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
+    takes(f, k, &ab.kind) && f.brain.violin_sp[k].going()
+}
+
 /// A wave leaves rope `ax`/`side` over `lo..hi` (event `vl_wave`: ax, side, lo, hi, speed, style).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn launch(

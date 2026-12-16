@@ -10,7 +10,7 @@
 //! Instagram tags when it is saved again (the Instagram text's first line is the caption).
 
 use bf_core::event::Value;
-use bf_core::fightfile::{Captions, FightFile, Music};
+use bf_core::fightfile::{Captions, FightFile, Music, REWORK};
 use bf_sound::music::Style;
 
 use crate::model::draft::{CaptionTexts, Draft, FighterTuning, Request};
@@ -62,13 +62,14 @@ fn base_and_origin(draft: &Draft) -> Result<(FightFile, bool), Unusable> {
     }
 }
 
-/// The fight rework's switch for a fight of `left` against `right` started in the app today: its ground rules on,
-/// and each fighter in its newest form (written down, so the fight replays the same after a later rework ships).
+/// The fight rework's switch for a fight of `left` against `right` started in the app today: the newest edition of its
+/// ground rules, and each fighter in its newest form (written down, so the fight replays the same after a later
+/// edition or a later rework ships).
 fn rework_rules(left: &str, right: &str) -> [(String, Value); 2] {
     use bf_sim::brain::starter::latest_form;
     let forms = vec![Value::Int(latest_form(left)), Value::Int(latest_form(right))];
     [
-        ("rework".to_string(), Value::Int(1)),
+        ("rework".to_string(), Value::Int(REWORK)),
         ("forms".to_string(), Value::List(forms)),
     ]
 }
@@ -684,10 +685,11 @@ mod tests {
 
     #[test]
     fn a_new_fight_is_a_rework_fight_and_an_opened_one_keeps_its_rules() {
-        // started in the app: the rework's ground rules, each fighter in its newest form (the Flute's second)
+        // started in the app: the newest edition of the rework's ground rules, each fighter in its newest form (the
+        // Flute's second)
         let d = starting_draft();
         let new = fight_file(&d).expect("a fight file");
-        assert_eq!(new.pair_rules.get("rework"), Some(&Value::Int(1)));
+        assert_eq!(new.pair_rules.get("rework"), Some(&Value::Int(2)));
         assert_eq!(
             new.pair_rules.get("forms"),
             Some(&Value::List(vec![Value::Int(2), Value::Int(1)]))
@@ -702,8 +704,9 @@ mod tests {
         let opened = fight_file(&draft_of(&old, &toml)).expect("the old fight");
         assert!(!opened.pair_rules.contains_key("rework") && !opened.pair_rules.contains_key("forms"));
         assert_eq!(opened.pair_rules.get("swat_cobras"), Some(&Value::Bool(true)));
-        // opened from a rework fight's file: its rules and its forms, whatever the newest forms are by then
+        // opened from a rework fight's file: its edition of the rules and its forms, whatever the newest are by then
         let mut made = new.clone();
+        made.pair_rules.insert("rework".to_string(), Value::Int(1));
         made.pair_rules
             .insert("forms".to_string(), Value::List(vec![Value::Int(1), Value::Int(2)]));
         let toml = made.to_toml();
@@ -718,7 +721,7 @@ mod tests {
         d.fighters = ["TRUMPET".to_string(), "CLARINET".to_string()];
         d.bass = None;
         let other = fight_file(&d).expect("a new pairing");
-        assert_eq!(other.pair_rules.get("rework"), Some(&Value::Int(1)));
+        assert_eq!(other.pair_rules.get("rework"), Some(&Value::Int(2)));
     }
 
     #[test]

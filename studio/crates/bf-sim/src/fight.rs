@@ -903,6 +903,9 @@ impl<'a> Fight<'a> {
     ///
     /// An unlock's `every_bars` is there: [`Fight::new`] (and the test entry `Fight::with_unported`) refuse an
     /// unlock without one, where Python raises `KeyError` when it fires.
+    ///
+    /// Under the second edition of the fight rework's ground rules an ability that could do nothing now, because
+    /// another of its fighter's is still under way, waits for a later beat ([`abilities::in_the_way`]).
     pub fn abilities_step(&mut self, on_beat: bool) {
         // fight.py 3013 to 3016: a charged ability beam (#29 v3, TRUMPET's HIGH C) fires when its beat comes, for both
         // fighters, before the loop below
@@ -936,6 +939,9 @@ impl<'a> Fight<'a> {
             }
             // the rework: a special that lands near its fighter waits for its set-up (never without it)
             let low_due = !self.balls[k].low_done && self.balls[k].hp < self.rules.low_hp;
+            if low_due && self.in_the_way(k, Slot::Low) {
+                continue;
+            }
             if low_due && crate::brain::pacing::holds_special(self, k, Slot::Low) {
                 continue;
             }
@@ -959,7 +965,7 @@ impl<'a> Fight<'a> {
                 let Some(r) = self.balls[k].ready[slot.index()] else {
                     continue;
                 };
-                if self.waits(k, slot) {
+                if self.waits(k, slot) || self.in_the_way(k, slot) {
                     continue;
                 }
                 if self.t >= r - 1e-6 {
@@ -975,6 +981,12 @@ impl<'a> Fight<'a> {
                 }
             }
         }
+    }
+
+    /// Whether fighter `k`'s ability in `slot` waits because it could do nothing now ([`abilities::in_the_way`]): from
+    /// the second edition of the fight rework's ground rules on. A fight made before it drops the ability, as it did.
+    fn in_the_way(&self, k: usize, slot: Slot) -> bool {
+        self.rules.edition() >= 2 && abilities::in_the_way(self, k, slot.of(self.balls[k].cfg))
     }
 
     /// `abilities_step`'s gates (`fight.py` 3035 to 3049), for an unlock that is not locked: a rewind (3035 to 3036), a

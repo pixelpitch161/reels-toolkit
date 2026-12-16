@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use bf_content::arena_check::{self, ArenaFrames, Share};
 use bf_core::event::{Event, Value};
-use bf_core::fightfile::{EFFECTS, FightFile};
+use bf_core::fightfile::{EFFECTS, FightFile, REWORK};
 use bf_core::recording::Recording;
 use bf_export::output::png_bytes;
 use bf_picture::font;
@@ -319,7 +319,7 @@ fn roster_fight(base: &FightFile, name: &str) -> FightFile {
     m.roles.insert(rival.to_string(), "line".to_string());
     ff.pair_rules = bf_content::pair_rules(name, rival);
     let forms = [latest_form(name), latest_form(rival)];
-    ff.pair_rules.insert("rework".to_string(), Value::Int(1));
+    ff.pair_rules.insert("rework".to_string(), Value::Int(REWORK));
     ff.pair_rules.insert(
         "forms".to_string(),
         Value::List(forms.iter().map(|f| Value::Int(*f)).collect()),

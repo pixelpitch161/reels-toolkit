@@ -1,5 +1,5 @@
 //! The fight rework's marks (`docs/studio/2026-12-08-fight-rework-ground-rules-design.md`, sections 6 and 7):
-//! what a fight fought under `rework = 1` shows on top of the bold effects.
+//! what a fight fought under them (`rework` in its pair rules) shows on top of the bold effects.
 //!
 //! - **Tells (GL3).** While a fighter winds up (the engine's `tell` event: a charge; `setup`: a special move
 //!   getting into place) rings close in on it and a gold ring fills round it; a dotted line runs to its target and

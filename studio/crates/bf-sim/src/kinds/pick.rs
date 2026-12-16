@@ -259,7 +259,7 @@ fn free(f: &Fight, k: usize) -> bool {
 }
 
 /// A dash may start: the ball is free, not already dashing, and not walking for another kind.
-fn can_dash(f: &Fight, k: usize) -> bool {
+pub fn can_dash(f: &Fight, k: usize) -> bool {
     free(f, k) && f.pick.dash[k].is_none() && !f.balls[k].walking
 }
 

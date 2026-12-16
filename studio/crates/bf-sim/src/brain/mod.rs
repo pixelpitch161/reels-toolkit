@@ -35,6 +35,7 @@ use bf_core::dmath;
 
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
+use crate::roster::WeaponCfg;
 use crate::rules::Rules;
 
 /// A knockback boost above this leaves a fighter no control: it flies along the knock until the boost has decayed
@@ -246,7 +247,17 @@ pub fn in_control(f: &Fight, k: usize) -> bool {
     let b = &f.balls[k];
     // a weapon that speeds its fighter up is flying it (THE EMBRACE's rush, BAGPIPES' flight): hands off
     let flown = b.vmul.is_some_and(|m| m > 1.0);
-    f.brain.on && f.brain.minds[k].row.plan.steers() && !b.hopper && !b.walker && !flown && b.boost <= STAGGER
+    f.brain.on && f.brain.minds[k].row.plan.steers() && !b.hopper && !b.walker && !flown && b.boost <= staggers(f, k)
+}
+
+/// The boost above which fighter `k` has lost its footing: [`STAGGER`]. A CONTRABASSOON gets a little more than that
+/// off its own pipes, which is a push and no knock: from the second edition of the ground rules on it keeps its
+/// footing then. (Between a pipe and its enemy the bounces never end, and it stood there for seconds.)
+fn staggers(f: &Fight, k: usize) -> f64 {
+    match &f.balls[k].cfg.weapon {
+        WeaponCfg::Plumbing(w) if f.rules.edition() >= 2 => STAGGER.max(w.own_boost),
+        _ => STAGGER,
+    }
 }
 
 /// Footwork for ball `k` this step. `s` is the speed the engine would move it at (the shared speed with its

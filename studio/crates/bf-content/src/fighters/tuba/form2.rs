@@ -15,7 +15,7 @@
 //! - the heavyweight: every footfall leaves a dent and a puff, and a shrugged hit clanks on its rim.
 
 use bf_core::dmath;
-use bf_core::event::{Event, Value};
+use bf_core::event::Event;
 use bf_picture::bold;
 use bf_picture::bold::floor::{self, Family};
 use bf_picture::camera::V3;
@@ -157,12 +157,7 @@ impl TubaLook {
     /// Whether this fight's TUBA is the reworked one: a rework fight whose `forms` gives it its second form (the
     /// engine's `brain::tuba::FORM`).
     pub(super) fn form2_setup(&mut self, p: &PictureCtx, k: usize) {
-        let rules = &p.rec.rules;
-        let form = match rules.get("forms") {
-            Some(Value::List(forms)) => forms.get(k).cloned(),
-            _ => None,
-        };
-        self.form2 = rules.get("rework") == Some(&Value::Int(1)) && form == Some(Value::Int(2));
+        self.form2 = p.rec.form(k) == 2;
     }
 
     /// The pen standing at `t`: its event, and how long ago it ended (`None`: it still stands).

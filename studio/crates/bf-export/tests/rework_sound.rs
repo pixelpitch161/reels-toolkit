@@ -33,9 +33,8 @@ fn fight(left: &str, right: &str, kind: &str) -> (FightFile, Recording) {
     (ff, rec)
 }
 
-/// Fighter `k`'s own sounds of the fight, without the band and the other fighter: how loud they are (the loudest
-/// sample), or what they refused.
-fn part(ff: &FightFile, rec: &Recording, k: usize) -> Result<f64, String> {
+/// Fighter `k`'s own sounds of the fight, without the band and the other fighter, or what they refused.
+fn part(ff: &FightFile, rec: &Recording, k: usize) -> Result<Vec<[f64; 2]>, String> {
     let show = Show::new(rec, ff).map_err(|e| e.to_string())?;
     let build = SoundBuild::new(&show, rec, ff).map_err(|e| e.to_string())?;
     let mut mix = Mix::new(show.grid.dur + 4.0);
@@ -44,8 +43,7 @@ fn part(ff: &FightFile, rec: &Recording, k: usize) -> Result<f64, String> {
         .play_with(&build.ctx, build.bed.as_ref(), &mut mix, sounds[1 - k])
         .map_err(|e| e.to_string())?;
     let bus = sounds[k].bus(&build.ctx);
-    let peak = |x: &[[f64; 2]]| x.iter().flatten().fold(0.0f64, |m, v| m.max(v.abs()));
-    Ok(mix.bus(&bus).map_or(0.0, peak))
+    Ok(mix.bus(&bus).map(<[_]>::to_vec).unwrap_or_default())
 }
 
 /// HORN RIP's dashes go to the ropes: one that starts next to them flies half a unit at ten units a second. Its
@@ -62,7 +60,25 @@ fn a_rip_from_next_to_the_ropes_still_sounds() {
     }
     assert!(dashes > 0);
     match part(&ff, &rec, 0) {
-        Ok(peak) => assert!(peak > 0.0, "the part is silent"),
+        Ok(x) => assert!(x.iter().flatten().any(|v| *v != 0.0), "the part is silent"),
         Err(e) => panic!("no part: {e}"),
+    }
+}
+
+/// Every edition of the ground rules sounds the same way: what differs is the fight, not how it is played. (TUBA, FLUTE
+/// and EUPHONIUM play their second form by the rules, the others by what the engine sends.)
+#[test]
+fn the_second_edition_of_the_ground_rules_sounds_as_the_first() {
+    for name in ["TUBA", "FLUTE", "EUPHONIUM"] {
+        let (ff, rec) = fight(name, "TRUMPET", "hit");
+        let with = |rule: &str, v: Value| {
+            let mut rec = rec.clone();
+            rec.rules.insert(rule.into(), v);
+            part(&ff, &rec, 0).unwrap_or_else(|e| panic!("{name}: no part: {e}"))
+        };
+        let first = with("rework", Value::Int(1));
+        assert!(first == with("rework", Value::Int(2)), "{name} sounds different");
+        let plain = with("forms", Value::List(vec![Value::Int(1), Value::Int(1)]));
+        assert!(first != plain, "{name}: nothing of its second form is heard");
     }
 }

@@ -14,18 +14,31 @@
 //! is the ball's `blade_len`.
 //!
 //! Draws from the fight's generator, in Python's order: one `uniform(-1, 1)` per step taken (the jitter, 4008).
+//!
+//! Studio's own, from the second edition of the fight rework's ground rules on: the bass gives way to nothing, so it
+//! could wedge an enemy between itself and the ropes (or a pipe of the enemy's own) and stamp there until the K.O.,
+//! with a quake on every beat. Now, after [`STAMPS`] steps in a row at an enemy that does not get away, it walks
+//! [`BACK`] steps back, and comes again.
 
 use bf_core::dmath;
 use bf_core::event::Value;
 use bf_core::py;
 
-use crate::fight::{Fight, Wave, stunned};
+use crate::fight::{Fight, Wave, radius, stunned};
 use crate::geom::{self, V2, py_max, py_min};
 use crate::record::Frames;
 use crate::roster::{WalkCfg, WeaponCfg};
 
 #[cfg(test)]
 mod kit_vectors;
+
+/// The steps in a row at an enemy that does not get away, after which the bass gives it room.
+pub const STAMPS: u32 = 4;
+/// The steps back it then takes.
+pub const BACK: u32 = 2;
+/// An enemy no further than this from where it was (ring units: a ball's radius), with the bass a stride from it, has
+/// not got away.
+const ON_THE_SPOT: f64 = 0.6;
 
 /// A step under way (`B.wstep`, `walk_tick` 4014): from `p0` to `p1`, from `t0` to `t1`.
 #[derive(Clone, Debug, PartialEq)]
@@ -48,6 +61,10 @@ pub struct Step {
 pub struct State {
     /// `B.wstep`.
     pub wstep: [Option<Step>; 2],
+    /// Where the enemy was when it last got away, and how many steps in a row the bass has taken at it since.
+    pub stamps: [(V2, u32); 2],
+    /// How many steps back it still takes.
+    pub back: [u32; 2],
 }
 
 /// `B.w['kind'] == 'walk'`: fighter `k`'s weapon is this kind. It is also Python's `getattr(B, 'wstep', ...)` having
@@ -124,6 +141,14 @@ pub fn tick(f: &mut Fight, k: usize, k16: i64) {
     let (cj, sj) = (dmath::cos(j), dmath::sin(j));
     let u = [u[0] * cj - u[1] * sj, u[0] * sj + u[1] * cj];
     let ln = py_min(w.stride, py_max(0.0, dist - 2.0 * r - w.gap));
+    let (u, ln) = if f.rules.edition() >= 2 && gives_room(f, k) {
+        // straight away from where the enemy is, the whole stride
+        let away = geom::sub(bp, op);
+        let n = geom::hypot(away);
+        (if n > 1e-6 { geom::div(away, n) } else { u }, w.stride)
+    } else {
+        (u, ln)
+    };
     let lim = f.rules.a - r;
     let p1 = [
         geom::np_clip(bp[0] + u[0] * ln, -lim, lim),
@@ -150,6 +175,30 @@ pub fn tick(f: &mut Fight, k: usize, k16: i64) {
         Value::Int(kind),
     ];
     f.ev("step", k as i64, data);
+}
+
+/// Whether the step that bass `k` takes now goes back instead of toward its enemy: the enemy has not got away from it
+/// for long enough, or the bass is on its way back already.
+fn gives_room(f: &mut Fight, k: usize) -> bool {
+    let them = f.balls[1 - k].p;
+    let gap = geom::hypot(geom::sub(them, f.balls[k].p)) - radius(f, k) - radius(f, 1 - k);
+    let near = gap < weapon(f, k).stride;
+    let s = &mut f.walk;
+    if s.back[k] == 0 {
+        let (spot, n) = s.stamps[k];
+        s.stamps[k] = if near && geom::hypot(geom::sub(them, spot)) < ON_THE_SPOT {
+            (spot, n + 1)
+        } else {
+            (them, u32::from(near))
+        };
+        if s.stamps[k].1 <= STAMPS {
+            return false;
+        }
+        s.stamps[k].1 = 0;
+        s.back[k] = BACK;
+    }
+    s.back[k] -= 1;
+    true
 }
 
 /// `walk_step(k, dt)` (4018 to 4028), from `run()` 6173 to 6174: a step under way lands when its time comes, else the

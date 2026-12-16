@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use bf_content::arena_check::{self, Share};
 use bf_core::event::Value;
-use bf_core::fightfile::{EFFECTS, FightFile};
+use bf_core::fightfile::{EFFECTS, FightFile, REWORK};
 use bf_core::recording::Recording;
 
 /// The fight file the fights are made from.
@@ -46,7 +46,7 @@ fn fight_file(a: &str, b: &str, lab: &[&str]) -> FightFile {
     m.roles.insert(b.to_string(), "line".to_string());
     ff.pair_rules = bf_content::pair_rules(a, b);
     let forms = [latest_form(a), latest_form(b)];
-    ff.pair_rules.insert("rework".to_string(), Value::Int(1));
+    ff.pair_rules.insert("rework".to_string(), Value::Int(REWORK));
     ff.pair_rules.insert(
         "forms".to_string(),
         Value::List(forms.iter().map(|f| Value::Int(*f)).collect()),

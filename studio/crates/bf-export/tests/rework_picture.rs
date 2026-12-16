@@ -1,4 +1,4 @@
-//! The picture of a rework fight (`rework = 1` in the pair rules): the hit points a person sees are times ten, and
+//! The picture of a rework fight (`rework` in the pair rules): the hit points a person sees are times ten, and
 //! the wind-up of a telegraphed attack is drawn. A fight without the rule draws as before.
 
 use std::sync::{Arc, LazyLock};
@@ -70,4 +70,54 @@ fn the_wind_up_of_a_tell_is_drawn() {
     assert_eq!((with.w, with.h), (without.w, without.h));
     let changed = with.data.iter().zip(&without.data).filter(|(a, b)| a != b).count();
     assert!(changed > 200, "only {changed} bytes of frame {f} differ");
+}
+
+/// `left` against `right` in the bold look as a new fight, each in its newest form: the first seed with a K.O.
+fn newest(left: &str, right: &str) -> (FightFile, Recording) {
+    let mut ff = bf_content::starter(left, right).expect("a starter");
+    ff.picture.effects = "bold".into();
+    let form = |n: &str| Value::Int(bf_sim::brain::starter::latest_form(n));
+    ff.pair_rules.insert("rework".into(), Value::Int(1));
+    ff.pair_rules
+        .insert("forms".into(), Value::List(vec![form(left), form(right)]));
+    let base = bf_sim::setup_from(&ff, bf_content::roster(), 0).expect("a set-up");
+    let rec = (1..60)
+        .map(|seed| bf_sim::run(&Setup { seed, ..base.clone() }, true).expect("the fight runs"))
+        .find(|rec| rec.t_ko.is_some())
+        .unwrap_or_else(|| panic!("{left} v {right}: a seed with a K.O."));
+    ff.seed = Some(rec.seed);
+    (ff, rec)
+}
+
+/// Every edition of the ground rules is drawn the same way: what differs is the fight, not how it looks. (TUBA, FLUTE
+/// and EUPHONIUM draw their second form by the rules, the others by what the engine sends.)
+#[test]
+fn the_second_edition_of_the_ground_rules_is_drawn_as_the_first() {
+    for name in ["TUBA", "FLUTE", "EUPHONIUM"] {
+        let (ff, rec) = newest(name, "TRUMPET");
+        let with = |rule: &str, v: Value| {
+            let mut rec = rec.clone();
+            rec.rules.insert(rule.into(), v);
+            build_picture(Arc::new(rec), &ff).expect("the picture builds")
+        };
+        let first = with("rework", Value::Int(1));
+        let second = with("rework", Value::Int(2));
+        let plain = with("forms", Value::List(vec![Value::Int(1), Value::Int(1)]));
+        // just after what only its second form does, through the fight
+        let own: Vec<f64> = rec
+            .events
+            .iter()
+            .filter(|e| e.kind.starts_with("fx_") && e.who() == Some(0))
+            .map(|e| e.t)
+            .collect();
+        assert!(own.len() >= 6, "{name}: only {} moves of its form", own.len());
+        let mut shows = 0;
+        for i in 0..6 {
+            let f = ((own[i * (own.len() - 1) / 5] + 0.12) * f64::from(rec.fps)) as usize;
+            let [a, b, c] = [&first, &second, &plain].map(|p| p.frame_reported(f).0);
+            assert!(a.data == b.data, "{name}: frame {f} differs between the editions");
+            shows += usize::from(a.data != c.data);
+        }
+        assert!(shows > 0, "{name}: none of the frames shows its second form");
+    }
 }

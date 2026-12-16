@@ -428,9 +428,14 @@ pub fn start_shed_skin(f: &mut Fight, k: usize, ab: &AbilityCfg) {
     f.ev("shed", k as i64, vec![Value::Float(until)]);
 }
 
+/// Whether the head of ball `k` can strike for a `constrict` now: the ball is free, and no coil is on.
+pub fn can_constrict(f: &Fight, k: usize) -> bool {
+    free(f, k) && !f.balls[k].walking && f.serpent.coil[k].is_none() && f.winner.is_none()
+}
+
 /// `constrict`: the head strikes; a caught enemy is held while the head runs round it.
 pub fn start_constrict(f: &mut Fight, k: usize, ab: &AbilityCfg) {
-    if !free(f, k) || f.balls[k].walking || f.serpent.coil[k].is_some() || f.winner.is_some() {
+    if !can_constrict(f, k) {
         return;
     }
     let o = 1 - k;
