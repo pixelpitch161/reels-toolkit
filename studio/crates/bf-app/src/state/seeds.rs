@@ -36,8 +36,12 @@ impl AppState {
         }
     }
 
-    /// "Keep searching": only when no search is running (one already asked for, or a full shortlist, stays).
+    /// "Keep searching": only when no search is running (one already asked for, or a full shortlist, stays). "Find
+    /// fights" for the pair the app opened with: its work starts as a picked pair's does, its numbers first (`kick`).
     pub(super) fn search_on(&mut self, fx: &mut Vec<Effect>) {
+        if std::mem::take(&mut self.vm.waiting) {
+            return;
+        }
         if matches!(self.vm.shortlist.state, SearchState::Stopped | SearchState::Idle) {
             self.start_search(fx);
         }

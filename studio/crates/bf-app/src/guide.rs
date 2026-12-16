@@ -340,6 +340,11 @@ impl Pictures {
                 self.app.has_picture()
             }
             Shot::Balance => {
+                // the pair the app opened with waits for its button
+                if vm.waiting {
+                    self.act(Action::SearchOn);
+                    return false;
+                }
                 let b = &vm.balance;
                 if b.running.is_some() {
                     return false;

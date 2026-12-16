@@ -6,6 +6,7 @@ use super::{AppState, BalanceView, Effect, FightKey, MusicKey, TakeView, TuningA
 use crate::model::Platform;
 use crate::model::balance::BalanceStats;
 use crate::model::draft::{Draft, FighterTuning};
+use crate::model::health::{self, Health};
 use crate::model::roster::Roster;
 use crate::model::shortlist::SearchState;
 use crate::model::take::PlayerCmd;
@@ -52,6 +53,7 @@ impl AppState {
     pub(super) fn open_draft(&mut self, draft: Draft, fx: &mut Vec<Effect>) {
         let seed = draft.seed;
         self.vm.draft = draft;
+        self.by_hand = false;
         self.fed = self.fight_key();
         if self.fed.is_none() {
             return;
@@ -108,6 +110,7 @@ impl AppState {
     /// seed becomes `seed` (`None` unless a whole draft was opened).
     fn begin_generation(&mut self, fighters_changed: bool, seed: Option<u64>, fx: &mut Vec<Effect>) {
         self.generation += 1;
+        self.vm.waiting = false;
         self.stop_running(fx);
         self.vm.draft.seed = seed;
         self.vm.shortlist = idle_shortlist(self.vm.settings.workers);
@@ -141,10 +144,11 @@ impl AppState {
     /// Starts the fight's background work as soon as it may (US3): once both fighters are described with no
     /// problem and no handicap is held, a fight with no numbers is balanced when its handicap is even and measured
     /// otherwise; once it has numbers, or the owner stopped its balance, the search starts. A balance or measurement
-    /// that failed starts nothing more in its generation. On any view; the arena, the mood, the intro switches, the
+    /// that failed starts nothing more in its generation, and the pair the app opened with waits
+    /// (`ViewModel::waiting`). On any view; the arena, the mood, the intro switches, the
     /// captions and the request never get here with anything new to start, as they feed no fight.
     pub(crate) fn kick(&mut self, fx: &mut Vec<Effect>) {
-        if !self.can_ask() || !self.fighters_known || self.held || self.balance_failed {
+        if !self.can_ask() || !self.fighters_known || self.held || self.balance_failed || self.vm.waiting {
             return;
         }
         let b = &self.vm.balance;
@@ -266,6 +270,10 @@ impl AppState {
             .roster
             .as_ref()
             .is_some_and(|r| r.fighters.iter().any(|f| f.name == name && f.available));
+        if known {
+            // also the fighter already there: picked now
+            self.vm.waiting = false;
+        }
         if !known || self.vm.draft.fighters[side] == name {
             return;
         }
@@ -289,6 +297,7 @@ impl AppState {
         d.handicap = [1.0, 1.0];
         d.base = None;
         d.captions_edited = false;
+        self.by_hand = false;
         self.vm.draft.bass = self.first_bass();
         self.start_pair();
         // a new video: Settings' show choices, and a rematch's look (US21)
@@ -328,6 +337,7 @@ impl AppState {
             .as_ref()
             .is_some_and(|r| r.has_own_config(&now) && r.has_own_config(&before));
         if own && self.vm.draft.base.is_none() {
+            self.by_hand = false;
             self.start_pair();
         }
     }
@@ -379,6 +389,7 @@ impl AppState {
         }
         self.vm.draft.handicap[side] = (value.clamp(HANDICAP.0, HANDICAP.1) * 100.0).round() / 100.0;
         self.held = !released;
+        self.by_hand = true;
         if released {
             self.refeed(fx);
             self.measure(fx);
@@ -397,6 +408,7 @@ impl AppState {
         };
         self.vm.draft.handicap = series;
         self.held = false;
+        self.by_hand = true;
         self.refeed(fx);
         self.measure(fx);
     }
@@ -405,6 +417,7 @@ impl AppState {
     pub(super) fn reset_handicap(&mut self, fx: &mut Vec<Effect>) {
         self.vm.draft.handicap = [1.0, 1.0];
         self.held = false;
+        self.by_hand = true;
         self.refeed(fx);
         self.measure(fx);
     }
@@ -413,6 +426,7 @@ impl AppState {
         if !self.can_ask() {
             return;
         }
+        self.vm.waiting = false;
         self.measuring = true;
         fx.push(Effect::Send(Command::Measure {
             r#gen: self.generation,
@@ -424,6 +438,8 @@ impl AppState {
         if !self.can_ask() || self.vm.balance.running.is_some() {
             return;
         }
+        self.vm.waiting = false;
+        self.by_hand = false;
         self.vm.balance.running = Some((0, 0));
         fx.push(Effect::Send(Command::AutoBalance {
             r#gen: self.generation,
@@ -438,6 +454,22 @@ impl AppState {
             self.balance_stopped = true;
             fx.push(Effect::Send(Command::StopBalance));
         }
+    }
+
+    /// A measurement came back. An old handicap (the series' own, or one found under other settings) that is no longer
+    /// fair, or that no fight fits, is balanced before the search starts; one set by hand or by an opened fight file
+    /// is kept, whatever its numbers. A balance's own numbers never come here, so a pair that cannot be made fair is
+    /// balanced once.
+    pub(super) fn measured(&mut self, stats: BalanceStats, fx: &mut Vec<Effect>) {
+        let fair = matches!(health::judge(&stats), Health::Fair { .. });
+        let kept = self.by_hand || self.vm.draft.base.is_some() || self.vm.draft.seed.is_some();
+        self.numbers(stats);
+        if !fair && !kept && !self.balance_stopped && self.vm.balance.running.is_none() {
+            // these numbers are of the handicap being replaced
+            self.vm.balance.stats = None;
+            self.auto_balance(fx);
+        }
+        self.kick(fx);
     }
 
     /// A balance run or a measurement came back with numbers for the current fight.

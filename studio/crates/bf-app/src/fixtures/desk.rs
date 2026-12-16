@@ -17,6 +17,11 @@ pub fn vm() -> ViewModel {
     on_desk(super::base::vm())
 }
 
+/// `vm` as the app opens: the pair waits for the owner.
+pub fn waiting() -> ViewModel {
+    ViewModel { waiting: true, ..vm() }
+}
+
 /// The base fixture with a take (`base::with_take`) on the desk, as `vm`.
 pub fn with_take() -> ViewModel {
     on_desk(super::base::with_take())

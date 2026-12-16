@@ -128,6 +128,7 @@ fn screens() -> Vec<(&'static str, ViewModel)> {
         ("library missing", library::missing()),
         ("settings", settings::vm()),
         ("desk", desk::vm()),
+        ("desk, waiting", desk::waiting()),
         ("desk with a take", desk::with_take()),
         ("requests", drawers::requests()),
         ("requests open", drawers::requests_open("Flute vs Tuba")),

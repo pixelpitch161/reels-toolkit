@@ -27,10 +27,11 @@ fn settings() -> Settings {
     }
 }
 
-/// A new app that has its roster: FLUTE vs TROMBONE.
+/// A new app that has its roster: FLUTE vs TROMBONE, taken as a pair the owner picked (it does not wait).
 fn ready() -> AppState {
     let (mut s, _) = AppState::new(settings(), Queue::new(), Vec::new(), 8);
     s.apply(Event::Roster(sample::roster()));
+    s.vm.waiting = false;
     s
 }
 

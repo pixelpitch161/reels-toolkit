@@ -1,7 +1,8 @@
 //! The fight cards (UM4, US12, US6, Task 10): frames, story tags, the pair's ribbon and a star.
 //!
 //! The header says "Fights", how many fit of how many were checked, "Stop search" while the search runs or "Keep
-//! searching" once it was stopped, and holds the tag chips ("All 60", "Comeback 9", ..., "Starred 2"); its line
+//! searching" once it was stopped ("Find fights" for the pair the app opened with, which waits), and
+//! holds the tag chips ("All 60", "Comeback 9", ..., "Starred 2"); its line
 //! wraps when they do not fit, and the cards start under it. The cards are two to a row when the panel is 640 wide
 //! or more, else one. A card shows its three frames (grey boxes while they are drawn, none when they failed),
 //! "{Winner} wins by {hp} HP · K.O. {m:ss.s}", its story tags, its ribbon on the pair's scale and a star. A click
@@ -49,6 +50,9 @@ const LINES_H: f32 = 18.0 + LINE_GAP + TAG_H + LINE_GAP + 28.0;
 
 /// While the pair is balanced, before the search starts.
 pub const BALANCING: &str = "Balancing, then the search starts";
+/// While the pair the app opened with waits for the owner, and the header's button that starts its work.
+pub const WAITING: &str = "Pick a fighter or a request, or find fights for this pair.";
+pub const FIND_FIGHTS: &str = "Find fights";
 /// The header's search button: while the search runs, and once it was stopped and could go on.
 pub const STOP_SEARCH: &str = "Stop search";
 pub const KEEP_SEARCHING: &str = "Keep searching";
@@ -130,8 +134,9 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     c.set_clip_rect(list.intersect(ui.clip_rect()));
     let (fits, outside) = shown(vm);
     if vm.balance.running.is_some() || (vm.balance.stats.is_none() && vm.shortlist.rows.is_empty()) {
+        let words = if vm.waiting { WAITING } else { BALANCING };
         let mut inner = c.new_child(UiBuilder::new().max_rect(list.shrink(PAD)));
-        inner.add(Label::new(RichText::new(BALANCING).font(body()).color(MUTED)).selectable(false));
+        inner.add(Label::new(RichText::new(words).font(body()).color(MUTED)).selectable(false));
         return;
     }
     let columns = columns_for(list.width());
@@ -182,6 +187,11 @@ fn header_row(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     ui.add(Label::new(RichText::new(count).font(small()).color(MUTED)).selectable(false));
     // stop a search that runs (on every core it may use), or let one that was stopped go on
     match vm.shortlist.state {
+        SearchState::Idle if vm.waiting && vm.fight_problem.is_none() => {
+            if buttons::boxed(ui, FIND_FIGHTS).clicked() {
+                out.push(Action::SearchOn);
+            }
+        }
         SearchState::Searching => {
             if buttons::boxed(ui, STOP_SEARCH).clicked() {
                 out.push(Action::StopSearch);

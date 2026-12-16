@@ -374,6 +374,25 @@ fn every_chip_and_the_search_button_lie_inside_the_panel() {
 }
 
 #[test]
+fn the_opening_pair_has_a_find_fights_button() {
+    let _gpu = gpu();
+    let mut harness = slot_harness(PANEL_MIN, bf_app::fixtures::desk::waiting(), panel);
+    harness.run();
+    assert!(has(&harness, cards::WAITING));
+    assert!(!has(&harness, cards::BALANCING));
+    harness.get_by_label(cards::FIND_FIGHTS).click();
+    harness.run();
+    assert!(
+        harness.state().log.contains(&Action::SearchOn),
+        "{:?}",
+        harness.state().log
+    );
+    harness.run();
+    assert!(!has(&harness, cards::FIND_FIGHTS), "its work started");
+    assert!(has(&harness, cards::BALANCING));
+}
+
+#[test]
 fn the_search_button_stops_and_resumes_the_search() {
     let _gpu = gpu();
     let mut vm = recipe::cards();
