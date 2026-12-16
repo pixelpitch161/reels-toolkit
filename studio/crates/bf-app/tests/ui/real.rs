@@ -452,7 +452,15 @@ fn a_whole_video_with_the_real_engine() {
     let (mut harness, watched) = real_app(&temp, workers);
     wait_until(&mut harness, "the roster", 10, |h| h.state().state.vm.roster.is_some());
 
-    // Both corners are filled: the balance starts by itself (US3), then the search.
+    // Both corners are filled. The starting pair opens with its series handicap, which is measured by itself (US3),
+    // not balanced, and may be out of range under today's rules: then the balance is asked for, as the owner would.
+    wait_until(&mut harness, "the starting pair's numbers", 120, |h| {
+        let b = &h.state().state.vm.balance;
+        b.running.is_none() && b.stats.is_some()
+    });
+    if !harness.state().state.vm.balance.stats.as_ref().is_some_and(|s| s.in_range()) {
+        harness.state_mut().act(Action::AutoBalance);
+    }
     wait_until(&mut harness, "a balance in range", 300, |h| {
         let b = &h.state().state.vm.balance;
         b.running.is_none() && b.stats.as_ref().is_some_and(|s| s.in_range())
