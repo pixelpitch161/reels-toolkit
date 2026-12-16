@@ -65,6 +65,9 @@ pub fn score(ctx: &MusicCtx, bed: &dyn Bed, sounds: [&dyn Sound; 2]) -> Result<M
 
     // mix = A.Mix(T.DUR + 4.0); a, b = SOUNDS
     let mut mix = Mix::new(grid.dur + MIX_ROOM);
+    if ctx.composed_on() {
+        mix = mix.soft_ends();
+    }
     let [a, b] = sounds;
 
     // ---- bar 0: the VS title card, one band hit per word (music.py 310-317)
@@ -344,6 +347,39 @@ mod tests {
             "count_in: no notes"
         );
         assert_eq!(*log.lock().unwrap(), ["0.title_blast(0.004)", "0.count_in"]);
+    }
+
+    /// (code review, Dec 16) Under Composed no sound of the score stops dead ([`Mix::soft_ends`]); a Classic score
+    /// is the kit's, cut ends and all.
+    #[test]
+    fn a_composed_score_has_soft_ends() {
+        use crate::music::Polish;
+        use crate::traits::BaseSound;
+        /// A part with one note that is cut while it sounds.
+        struct Cut;
+        impl Sound for Cut {
+            fn k(&self) -> usize {
+                0
+            }
+            fn play(&self, _: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+                mix.place("cut", &Sig::Mono(vec![0.5; 4800]), 10.0, 1.0, -1.0);
+                Ok(())
+            }
+        }
+        let ep = episode();
+        let bed = TestBed::new((2.0, 0.5, 0.2));
+        let last = |composed: bool| {
+            let (mut ctx, _) = context(&ep);
+            if composed {
+                ctx.polish = Some(Polish::default());
+            }
+            let mix = score(&ctx, &bed, [&Cut, &BaseSound { k: 1 }]).unwrap();
+            let end = 10 * 48_000 + 4800;
+            assert_eq!(mix.bus("cut").unwrap()[end - 2400][0], 0.5);
+            mix.bus("cut").unwrap()[end - 1][0]
+        };
+        assert_eq!(last(false), 0.5);
+        assert!(last(true).abs() < 1e-4, "{}", last(true));
     }
 
     /// The kit's base `Sound` on both sides: the bed alone (a theme's bed-alone gate). Nothing is placed on a
