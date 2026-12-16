@@ -43,7 +43,7 @@ macro_rules! design {
 }
 
 /// Every design, a fighter's in the order of their numbers (the first listed is its design 1).
-static DESIGNS: [Design; 16] = [
+static DESIGNS: [Design; 17] = [
     design!("TUBA", "1", "T3", "Indigo lacquer"),
     design!("VIOLIN", "1", "V30", "Baroque"),
     design!("CLARINET", "1", "C11", "Neon"),
@@ -60,6 +60,7 @@ static DESIGNS: [Design; 16] = [
     design!("TIMPANI", "1", "TI11", "Tempered steel"),
     design!("PICCOLO", "1", "PC9", "Gold trim"),
     design!("TROMBONE", "1", "TB15", "Rose brass"),
+    design!("HARP", "1", "HP17", "Dusk"),
 ];
 
 /// The designs of `fighter`, its design 1 first; empty for a fighter without one.
@@ -159,15 +160,15 @@ mod tests {
     #[test]
     fn a_fighters_designs_are_numbered_from_one() {
         assert_eq!(latest_design("TUBA"), 1);
-        assert_eq!(latest_design("HARP"), 0);
+        assert_eq!(latest_design("OBOE"), 0);
         assert_eq!(design("TUBA", 1).map(|d| d.code), Some("T3"));
         assert_eq!(design("HORN", 1).map(|d| d.title), Some("Ember"));
-        assert!(design("TUBA", 0).is_none() && design("TUBA", 2).is_none() && design("HARP", 1).is_none());
+        assert!(design("TUBA", 0).is_none() && design("TUBA", 2).is_none() && design("OBOE", 1).is_none());
     }
 
     #[test]
     fn a_fight_file_can_only_name_a_design_the_fighter_has() {
-        let mut ff = starter("TUBA", "HARP").expect("the starter");
+        let mut ff = starter("TUBA", "OBOE").expect("the starter");
         assert_eq!(ff.picture.designs, [0, 0]);
         check(&ff).expect("no designs");
         ff.picture.designs = [1, 0];
@@ -175,7 +176,7 @@ mod tests {
         ff.picture.designs = [1, 1];
         let e = check(&ff).expect_err("the Harp has none").to_string();
         assert!(
-            e.contains("picture.designs[1]") && e.contains("HARP has no colour design 1"),
+            e.contains("picture.designs[1]") && e.contains("OBOE has no colour design 1"),
             "{e}"
         );
         ff.picture.designs = [2, 0];
