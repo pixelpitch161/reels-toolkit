@@ -17,7 +17,7 @@ use crate::model::history::{FightDetails, RequestLink, VideoFacts};
 use crate::model::queue::{Hold, JobSpec, JobUpdate, StepKey, StepState};
 use crate::model::roster::ThemeEntry;
 use crate::seam::sample;
-use crate::state::autopilot::{AutopilotAction as A, Cell, CellKind};
+use crate::state::autopilot::{AutopilotAction as A, Cell, CellKind, OUTDATED};
 use crate::state::timing::Idle;
 
 const VERSION: &str = "1.25.0";
@@ -1355,6 +1355,55 @@ fn a_pick_the_queue_never_got_is_picked_again() {
     let mut fx = Vec::new();
     s.autopilot_pick(0, fits()[0].clone(), &mut fx);
     assert!(enqueues(&fx).is_empty());
+}
+
+/// Each version of the app fights a new fight its own way (the newest ground rules, each fighter in its newest form),
+/// so the seeds an older version found are other fights now. After an update a pair waiting on the wall is found
+/// again, with its balance; one skipped is let go (its request is still in the list); and a video in the queue, which
+/// has its own fight file, stays.
+#[test]
+fn after_an_update_the_fights_on_the_wall_are_found_again() {
+    let mut s = planning();
+    act(&mut s, A::SetTrust(Trust::FindIPick));
+    act(&mut s, A::Start);
+    for pair in 0..3 {
+        s.apply(found(1, pair, fits()));
+    }
+    let mut fx = Vec::new();
+    s.autopilot_pick(2, fits()[0].clone(), &mut fx);
+    s.apply(Event::Enqueued {
+        spec: spec_of(enqueues(&fx).remove(0)),
+    });
+    s.run_pair_mut(1).unwrap().stage = Stage::Skipped;
+    let (book, queue) = (s.vm.autopilot.book.clone(), s.vm.queue.clone());
+    let queued = Stage::Queued {
+        job: queue.jobs.last().unwrap().id,
+    };
+    let stages = |s: &AppState| [0, 1, 2].map(|i| stage(s, i));
+
+    // opened again by the version that found them: they wait for the owner as they did
+    let (same, fx) = reopened(book.clone(), queue.clone());
+    assert_eq!(stages(&same), [Stage::OnWall, Stage::Skipped, queued.clone()]);
+    assert!(finds(&fx).is_empty());
+
+    // opened by a newer one: by a version's number, or by its missing from a run of before the runs had it
+    for version in ["1.25.0", ""] {
+        let mut old = book.clone();
+        old.run.as_mut().unwrap().version = w(version);
+        let (mut s, fx) = reopened(old, queue.clone());
+        let asked = finds(&fx);
+        assert_eq!(asked.iter().map(|f| f.1).collect::<Vec<_>>(), [0], "found again");
+        assert!(asked[0].3, "with its balance");
+        assert!(run(&s).pairs[0].order.is_empty(), "the old seeds are gone");
+        assert_eq!(stage(&s, 1), Stage::Failed { reason: w(OUTDATED) });
+        assert_eq!(stage(&s, 2), queued);
+        // found, it is on the wall again, and the next start leaves it there
+        let fx = s.apply(found(1, 0, fits()));
+        assert_eq!(stage(&s, 0), Stage::OnWall);
+        let (again, fx) = reopened(saves(&fx).pop().unwrap(), queue.clone());
+        assert_eq!(stage(&again, 0), Stage::OnWall);
+        assert!(finds(&fx).is_empty());
+    }
 }
 
 #[test]

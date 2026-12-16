@@ -178,6 +178,8 @@ pub enum AutopilotAction {
 
 /// The words of a pair that Stop caught before its fights were found.
 pub const STOPPED: &str = "Stopped before its fights were found.";
+/// The words of a pair skipped on the wall when the app is updated.
+pub const OUTDATED: &str = "Skipped, and its fights were found by an older version of the app.";
 /// How long the PC must be quiet before the usual run starts by itself (When the PC is idle), in seconds.
 const SELF_START_IDLE: u64 = 600;
 /// The nightly start's window ends at this hour (1:00 to 6:00 AM).
@@ -825,6 +827,7 @@ impl AppState {
         let book = &mut self.vm.autopilot.book;
         book.run = Some(Run {
             id: book.next_run,
+            version: crate::version::VERSION.to_string(),
             trust: plan.trust,
             when: plan.when,
             hold_at,
@@ -1242,9 +1245,15 @@ impl AppState {
     /// hold never reached it (the app closed before the engine's answer) and is undone: with Find fights, I pick
     /// the pair goes back on the wall, its fights and place kept; with the other two it is found and picked again,
     /// its posting day given anew. Nothing else is sent again.
+    ///
+    /// A run whose fights another version of the app found (`Run::version`): a seed may be another fight now, so a
+    /// pair waiting on the wall waits to be found again, and a skipped one is let go (its request is still in the
+    /// list). A job in the queue has its own fight file and stays.
     pub fn set_autopilot_book(&mut self, mut book: AutopilotBook) {
         if let Some(run) = book.run.as_mut() {
             let (id, picks) = (run.id, run.trust.picks());
+            let outdated = run.version != crate::version::VERSION;
+            run.version = crate::version::VERSION.to_string();
             for p in &mut run.pairs {
                 match p.stage {
                     Stage::Balancing { .. } | Stage::Searching { .. } => p.stage = Stage::Waiting,
@@ -1257,6 +1266,16 @@ impl AppState {
                         p.post_day = None;
                     }
                     _ => {}
+                }
+                if outdated && matches!(p.stage, Stage::OnWall | Stage::Skipped) {
+                    p.stage = match p.stage {
+                        Stage::OnWall => Stage::Waiting,
+                        _ => Stage::Failed {
+                            reason: OUTDATED.to_string(),
+                        },
+                    };
+                    p.order.clear();
+                    p.shown = 0;
                 }
             }
             // a pair picked (its job in the queue), queued or done was sent to the queue before the app closed:

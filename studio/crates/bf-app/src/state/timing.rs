@@ -349,6 +349,7 @@ mod tests {
     fn run(s: &AppState, stages: Vec<Stage>) -> Run {
         Run {
             id: 1,
+            version: crate::version::VERSION.to_string(),
             trust: Trust::FindIPick,
             when: When::Now,
             hold_at: None,

@@ -148,6 +148,7 @@ fn cards_of(vm: &mut ViewModel) {
 fn run(pairs: Vec<RunPair>, trust: Trust) -> Run {
     Run {
         id: RUN,
+        version: crate::version::VERSION.to_string(),
         trust,
         when: When::TONIGHT,
         hold_at: Some(STARTED + 5 * 3_600 - 12 * 60),

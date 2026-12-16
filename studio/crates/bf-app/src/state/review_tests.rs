@@ -38,6 +38,7 @@ fn with_run(pairs: impl FnOnce(&AppState) -> Vec<RunPair>) -> AppState {
     let pairs = pairs(&s);
     s.vm.autopilot.book.run = Some(Run {
         id: 1,
+        version: crate::version::VERSION.to_string(),
         trust: Trust::FindIPick,
         when: When::Now,
         hold_at: None,
@@ -428,6 +429,7 @@ fn a_new_run_forgets_the_old_runs_takes() {
     p.draft.as_mut().unwrap().fighters = others.clone();
     s.vm.autopilot.book.run = Some(Run {
         id: 2,
+        version: crate::version::VERSION.to_string(),
         trust: Trust::FindIPick,
         when: When::Now,
         hold_at: None,
