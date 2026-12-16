@@ -83,6 +83,10 @@ pub fn fix_sound(st: &mut Soundtrack, show: &Show, plan: &BandPlan) -> Vec<Fixed
                 r.lufs, r.true_peak
             ),
         ));
+        // a louder soundtrack also steps further from its end to its start than the one that passed above
+        if let Some(note) = join_loop_audio(&mut st.master) {
+            fixes.push(Fixed::new("loop_audio", note));
+        }
     }
     fixes
 }
@@ -788,6 +792,50 @@ mod tests {
             "{note}"
         );
         assert!(st.stems["drums"] != drums);
+    }
+
+    /// The loudness comes last and scales the step from the end of the sound to its start with it: one that was just
+    /// small enough before is a click after, and is joined then.
+    #[test]
+    fn the_loop_point_is_still_joined_after_the_loudness() {
+        let rec = bf_core::recording::Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec"))
+            .unwrap();
+        let path = bf_testdata::repo_root().join("studio/fights/flute_vs_trombone.toml");
+        let ff = bf_core::fightfile::FightFile::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let show = Show::new(&rec, &ff).unwrap();
+        let n = 12 * 48_000;
+        let mut stems = std::collections::BTreeMap::new();
+        // the fighters wait a second, as in a video: the band alone is in the first one
+        let late = |x: Vec<[f64; 2]>| -> Vec<[f64; 2]> {
+            let wait = |(i, f): (usize, [f64; 2])| if i < 48_000 { [0.0, 0.0] } else { f };
+            x.into_iter().enumerate().map(wait).collect()
+        };
+        stems.insert("flute".to_string(), late(tone(n, 1000.0, 0.08)));
+        // a little under the band, so there is a fix and the loudness is set again
+        stems.insert("trombone".to_string(), late(tone(n, 400.0, 0.06)));
+        // a quarter of a cycle over: the end is 0.075 away from the start
+        stems.insert("drums".to_string(), tone(n, 300.02, 0.075));
+        let master: Vec<[f64; 2]> = (0..n)
+            .map(|i| {
+                let v = stems.values().map(|s| s[i][0]).sum::<f64>();
+                [v, v]
+            })
+            .collect();
+        assert!(loop_audio(&as_wav16(&master)).pass);
+        let mut st = Soundtrack { master, stems };
+        let plan = BandPlan {
+            sounds: [
+                ("flute".to_string(), (600.0, 3200.0)),
+                ("trombone".to_string(), (70.0, 700.0)),
+            ],
+            bed_buses: vec!["drums".to_string()],
+            composed: true,
+            floor: 0.0,
+        };
+        let fixes = fix_sound(&mut st, &show, &plan);
+        assert!(fixes.iter().any(|f| f.name == "loudness"), "{fixes:?}");
+        let r = loop_audio(&as_wav16(&st.master));
+        assert!(r.pass, "{} {fixes:?}", r.summary);
     }
 
     /// After an early K.O. (here at 30 s) the fighters are silent and the victory music plays on. It is not music that
