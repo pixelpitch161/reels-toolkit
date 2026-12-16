@@ -56,36 +56,57 @@ pub fn with_notes(mut results: Vec<CheckResult>, fixes: &[Fixed]) -> Vec<CheckRe
 }
 
 // ---------------------------------------------------------------- the sound
+/// The rounds of the last fixes of the sound tried before giving up.
+const SOUND_ROUNDS: usize = 3;
+
 /// Every fix of the sound, in order: the fighters lifted above the music ([`lift_fighters`]), the loudness evened
 /// out ([`crate::checks::even_out`]), then the loop point joined ([`join_loop_audio`]). A soundtrack that passes
 /// every sound check already is not touched.
 pub fn fix_sound(st: &mut Soundtrack, show: &Show, plan: &BandPlan) -> Vec<Fixed> {
-    let mut fixes = Vec::new();
+    let mut fixes: Vec<Fixed> = Vec::new();
+    // each fix is told once, as what it did the first time
+    let add = |fixes: &mut Vec<Fixed>, name: &'static str, note: String| {
+        if !fixes.iter().any(|f| f.name == name) {
+            fixes.push(Fixed::new(name, note));
+        }
+    };
     if let Some(note) = lift_fighters(st, show, plan) {
-        fixes.push(Fixed::new("band", note));
+        add(&mut fixes, "band", note);
     }
-    if let Some(e) = crate::checks::even_out(&st.master) {
-        fixes.push(Fixed::new("levels", e.note()));
-        st.master = e.master;
-    }
-    if let Some(note) = join_loop_audio(&mut st.master) {
-        fixes.push(Fixed::new("loop_audio", note));
-    }
-    // Under the Composed arrangement the loudness target comes last (sound upgrade, F1), so it holds whatever a
-    // fix did; a soundtrack no fix touched is already on it.
-    if plan.composed && !fixes.is_empty() {
-        let mut stems: Vec<&mut Vec<[f64; 2]>> = st.stems.values_mut().collect();
-        let r = loud::to_target(&mut st.master, &mut stems, loud::TARGET, loud::PEAK);
-        fixes.push(Fixed::new(
-            "loudness",
-            format!(
-                "After the fixes the soundtrack was brought back to {:.1} LUFS with its true peak at {:.1} dB.",
-                r.lufs, r.true_peak
-            ),
-        ));
-        // a louder soundtrack also steps further from its end to its start than the one that passed above
+    // Joining the loop point and setting the loudness move a window by a few tenths of a dB, and a mix that only just
+    // passed can be over the limit of the levels after them: then it is evened out, joined and set again.
+    for round in 0..SOUND_ROUNDS {
+        match crate::checks::even_out(&st.master) {
+            Some(e) => {
+                add(&mut fixes, "levels", e.note());
+                st.master = e.master;
+            }
+            None if round > 0 => break,
+            None => {}
+        }
         if let Some(note) = join_loop_audio(&mut st.master) {
-            fixes.push(Fixed::new("loop_audio", note));
+            add(&mut fixes, "loop_audio", note);
+        }
+        if fixes.is_empty() {
+            break;
+        }
+        // Under the Composed arrangement the loudness target comes last (sound upgrade, F1), so it holds whatever a
+        // fix did; a soundtrack no fix touched is already on it.
+        if plan.composed {
+            let mut stems: Vec<&mut Vec<[f64; 2]>> = st.stems.values_mut().collect();
+            let r = loud::to_target(&mut st.master, &mut stems, loud::TARGET, loud::PEAK);
+            fixes.retain(|f| f.name != "loudness");
+            fixes.push(Fixed::new(
+                "loudness",
+                format!(
+                    "After the fixes the soundtrack was brought back to {:.1} LUFS with its true peak at {:.1} dB.",
+                    r.lufs, r.true_peak
+                ),
+            ));
+            // a louder soundtrack also steps further from its end to its start than the one that passed above
+            if let Some(note) = join_loop_audio(&mut st.master) {
+                add(&mut fixes, "loop_audio", note);
+            }
         }
     }
     fixes
@@ -643,7 +664,7 @@ mod tests {
     use super::*;
     use crate::checks::band;
     use crate::checks::flash;
-    use crate::checks::loop_picture;
+    use crate::checks::{levels, loop_picture};
 
     fn plain(v: u8) -> Rgb8 {
         Rgb8::filled(8, 8, &[v, v, v])
@@ -836,6 +857,66 @@ mod tests {
         assert!(fixes.iter().any(|f| f.name == "loudness"), "{fixes:?}");
         let r = loop_audio(&as_wav16(&st.master));
         assert!(r.pass, "{} {fixes:?}", r.summary);
+    }
+
+    /// Joining the loop point lowers the last window by a few tenths of a dB, which can take a mix that only just
+    /// passed over the limit of the levels: it is evened out then.
+    #[test]
+    fn a_mix_the_loop_joint_tips_over_is_evened_out_again() {
+        let rec = bf_core::recording::Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec"))
+            .unwrap();
+        let path = bf_testdata::repo_root().join("studio/fights/flute_vs_trombone.toml");
+        let ff = bf_core::fightfile::FightFile::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let show = Show::new(&rec, &ff).unwrap();
+        // the level of each 2 s window, in dB: the one at 12 s is just more than 3 dB below the ending, the one dip
+        // allowed, until the ending is a little quieter
+        let db = [0.0, 0.0, 0.0, 2.1, 0.0, 0.0, -3.13, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let n = db.len() * 2 * 48_000;
+        let part = |hz: f64, amp: f64| -> Vec<[f64; 2]> {
+            let level = |(i, f): (usize, [f64; 2])| {
+                let g = dmath::pow(10.0, db[i / 96_000] / 20.0);
+                // the first 20 ms are far quieter than the last
+                let g = if i < 960 { g * 0.05 } else { g };
+                [f[0] * g, f[1] * g]
+            };
+            tone(n, hz, amp).into_iter().enumerate().map(level).collect()
+        };
+        for composed in [false, true] {
+            let mut stems = std::collections::BTreeMap::new();
+            stems.insert("flute".to_string(), part(1000.0, 0.1));
+            stems.insert("trombone".to_string(), part(400.0, 0.1));
+            stems.insert("drums".to_string(), part(100.0, 0.02));
+            let master: Vec<[f64; 2]> = (0..n)
+                .map(|i| {
+                    let v = stems.values().map(|s| s[i][0]).sum::<f64>();
+                    [v, v]
+                })
+                .collect();
+            let before = levels(&as_wav16(&master));
+            assert!(before.pass && before.numbers["dips"] == 1.0, "{}", before.summary);
+            let mut st = Soundtrack { master, stems };
+            let plan = BandPlan {
+                sounds: [
+                    ("flute".to_string(), (600.0, 3200.0)),
+                    ("trombone".to_string(), (70.0, 700.0)),
+                ],
+                bed_buses: vec!["drums".to_string()],
+                composed,
+                floor: 0.0,
+            };
+            let fixes = fix_sound(&mut st, &show, &plan);
+            let names: Vec<&str> = fixes.iter().map(|f| f.name).collect();
+            assert!(names.contains(&"loop_audio") && !names.contains(&"band"), "{fixes:?}");
+            let wav = as_wav16(&st.master);
+            for r in [levels(&wav), loop_audio(&wav)] {
+                assert!(r.pass, "composed {composed}: {} {fixes:?}", r.summary);
+            }
+            // each fix is told once
+            let mut once = names.clone();
+            once.sort_unstable();
+            once.dedup();
+            assert_eq!(once.len(), names.len(), "{names:?}");
+        }
     }
 
     /// After an early K.O. (here at 30 s) the fighters are silent and the victory music plays on. It is not music that
