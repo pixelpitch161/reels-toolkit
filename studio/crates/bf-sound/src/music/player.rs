@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use bf_core::dmath;
 
+use super::shape::slowed;
 use super::written::WrittenNote;
 use super::{ColourArgs, LineOverride, MusicCtx, MusicError};
 use crate::mix::{Mix, Sig};
@@ -206,8 +207,12 @@ fn play_part(
     let one = ctx.one_voice(name);
     let windows = if fight { ctx.line_overrides(name)? } else { Vec::new() };
     let beat = ctx.show.grid.beat;
+    // a Voice Engine 2 voice plays any pitch; the others (the synth, the decks, the drums) only whole keys, so a note
+    // a part of a semitone flat is the key's own, slowed down
+    let between_keys = ctx.engine2_of(&ctx.cfg[s.k()].pp).is_some();
     for n in notes {
         let mut play = n.play.clone();
+        let mut flat = 0.0;
         if fight {
             if let Some(m) = override_at(&windows, n.t, beat) {
                 // the override's note, as the part would play it there
@@ -216,13 +221,16 @@ fn play_part(
                 play.slur_from = play.slur_from.map(|f| f + moved);
             }
             // OUT OF TUNE: flat by up to a quarter-tone, in twentieths of its depth so equal notes stay equal
-            let dep = (s.detune(ctx, n.t)? * 20.0).round() / 20.0;
-            if dep > 0.0 {
-                play.midi -= 0.5 * dep;
-                play.slur_from = play.slur_from.map(|f| f - 0.5 * dep);
+            flat = 0.5 * (s.detune(ctx, n.t)? * 20.0).round() / 20.0;
+            if flat > 0.0 && between_keys {
+                play.midi -= flat;
+                play.slur_from = play.slur_from.map(|f| f - flat);
             }
         }
-        let (x, level) = part_note(ctx, s, &play, n.cap, n.t, own_levels)?;
+        let (mut x, level) = part_note(ctx, s, &play, n.cap, n.t, own_levels)?;
+        if flat > 0.0 && !between_keys && !x.is_empty() {
+            x = slowed(&x, flat)?.into();
+        }
         let sig = if fight {
             let args = ColourArgs {
                 low: play.midi < LOW,
@@ -389,6 +397,8 @@ const _: () = assert!(SR == 48000);
 mod tests {
     use std::collections::BTreeMap;
 
+    use bf_core::recording::Array;
+
     use super::*;
 
     #[test]
@@ -528,6 +538,40 @@ mod tests {
             played.contains(&55.0) && played.contains(&50.0) && !played.contains(&57.0),
             "{played:?}"
         );
+    }
+
+    /// OUT OF TUNE is up to a quarter-tone flat for every fighter: a voice that sounds whole notes only (the synth's,
+    /// the drums', the decks') plays the written note slowed down, where it went a whole semitone flat.
+    #[test]
+    fn out_of_tune_is_a_part_of_a_semitone_on_a_voice_of_whole_notes() {
+        let ep = episode();
+        let t = ep.show.grid.t_fight + 2.0;
+        // the TROMBONE is out of tune at a depth of 0.5 all fight
+        let mut rec = ep.rec.clone();
+        let frames = rec.frames();
+        rec.arrays.insert(
+            "DET".into(),
+            Array::F64 {
+                shape: vec![frames, 2, 2],
+                data: [0.0, 0.0, 1.0, 0.5].repeat(frames),
+            },
+        );
+        let (base, voices) = context(&ep);
+        let mut ctx = MusicCtx::new(&ep.show, &rec, &ep.ff, base.cfg, base.voices.clone(), Vec::new()).unwrap();
+        ctx.written = Some(written("TROMBONE", vec![note(t, 67.0, 1.0, 0.75, 0.0)], Vec::new()));
+        let mut mix = Mix::new(ep.show.grid.dur);
+        play_written(&ctx, [&BaseSound { k: 0 }, &BaseSound { k: 1 }], &mut mix).unwrap();
+        mix.settle();
+        assert!(voices[1].calls().iter().any(|c| c.0 == 67.0), "{:?}", voices[1].calls());
+        // its pitch, from the whole turns of the wave in 0.8 s of it
+        let bus = mix.bus("trombone").unwrap();
+        let span = &bus[((t + 0.1) * SRF) as usize..][..(0.8 * SRF) as usize];
+        let ups: Vec<usize> = (1..span.len())
+            .filter(|&i| span[i - 1][0] < 0.0 && span[i][0] >= 0.0)
+            .collect();
+        let hz = (ups.len() - 1) as f64 * SRF / (ups[ups.len() - 1] - ups[0]) as f64;
+        let midi = 69.0 + 12.0 * dmath::log10(hz / 440.0) / dmath::log10(2.0);
+        assert!((midi - 66.75).abs() < 0.03, "{midi}");
     }
 
     #[test]
