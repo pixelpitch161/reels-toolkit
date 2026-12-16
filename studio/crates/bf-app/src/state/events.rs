@@ -135,6 +135,7 @@ impl AppState {
                     self.vm.failed_fits.push((seed, failed.title.clone()));
                 }
                 self.vm.take.music = Some(music);
+                self.vm.take.lanes_alone = !audio.stems.is_empty();
                 fx.push(Effect::Player(PlayerCmd::Sound { take, audio }));
             }
             Event::TakeFailed { take, problem } => {

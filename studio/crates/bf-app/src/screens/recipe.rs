@@ -401,8 +401,10 @@ fn fighters(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             }
             out.push(Action::SetFind(text.clone()));
         }
+        // (Enter with nothing typed picks nobody: every fighter matches nothing)
         if response.lost_focus()
             && ui.input(|i| i.key_pressed(Key::Enter))
+            && !text.trim().is_empty()
             && let Some(first) = vm
                 .roster
                 .as_ref()

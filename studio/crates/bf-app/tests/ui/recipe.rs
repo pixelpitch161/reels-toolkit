@@ -223,6 +223,31 @@ fn typing_with_fighters_open_finds_and_leaves_the_desk_keys_alone() {
     assert!(!desk_keys_acted(&harness.state().log), "{:?}", harness.state().log);
 }
 
+/// Choosing a corner gives the find field the keyboard. Enter there with nothing typed picks nobody: it would put the
+/// roster's first fighter in the corner.
+#[test]
+fn enter_with_nothing_typed_picks_no_fighter() {
+    let _gpu = gpu();
+    let mut harness = slot_harness((1000.0, 836.0), recipe::vm(), recipe_and_panel);
+    open(&mut harness, RecipeRow::Fighters);
+    harness.get_by_label("Change the right corner").click();
+    harness.run();
+    let before = harness.state().state.vm.draft.fighters.clone();
+    harness.key_press(Key::Enter);
+    harness.run();
+    let d = &harness.state().state;
+    assert_eq!(d.vm.draft.fighters, before, "{:?}", harness.state().log);
+    assert!(
+        !harness
+            .state()
+            .log
+            .iter()
+            .any(|a| matches!(a, Action::PickFighter { .. })),
+        "{:?}",
+        harness.state().log
+    );
+}
+
 #[test]
 fn typing_a_name_finds_a_fighter() {
     let _gpu = gpu();

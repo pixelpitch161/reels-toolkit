@@ -24,9 +24,10 @@
 //! pressed by Space, and a slider or value field moves by the arrows, so taking them there would do two things at
 //! once.
 //!
-//! While the Music row is open the music lanes of the take follow, in a list that scrolls, each named by a button: clicking a lane's name
-//! plays that lane alone (`TransportAction::Solo`), clicking it again plays the mix. In Theatre only the transport
-//! row is drawn.
+//! While the Music row is open the music lanes of the take follow, in a list that scrolls, each named by a button:
+//! clicking a lane's name plays that lane alone (`TransportAction::Solo`), clicking it again plays the mix; the
+//! buttons are off while the take has only its mix (`TakeView::lanes_alone`). In Theatre only the transport row is
+//! drawn.
 //!
 //! Nothing here clones the view model or grows with the fight: the story is read where it is, and only its ability
 //! marks (a handful) and the ribbon's points are drawn.
@@ -62,6 +63,8 @@ pub const NO_TAKE: &str = "Pick a seed first.";
 /// What hovering a music lane's name says: it plays the lane alone, or the mix again.
 pub const PLAY_ALONE: &str = "Click to hear this lane alone";
 pub const PLAY_MIX: &str = "Click to hear the whole mix again";
+/// Over a lane's name when the take has only its mix (a fight picked again after another one).
+pub const MIX_ONLY: &str = "Only the newest fight's lanes can be heard alone. This one has its whole mix.";
 
 /// Side padding of the transport row and of the lane names.
 const PAD_X: f32 = 10.0;
@@ -405,7 +408,7 @@ fn music_lane(ui: &mut Ui, vm: &ViewModel, lane: &Lane, i: usize, out: &mut Vec<
         pos2(row.min.x + PAD_X / 2.0, row.min.y + 1.0),
         pos2(names_right - PAD_X / 2.0, row.max.y - 1.0),
     );
-    let enabled = vm.transport.enabled && ui.is_enabled();
+    let enabled = vm.transport.enabled && vm.take.lanes_alone && ui.is_enabled();
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let response = ui.interact(cell, ui.scope_id().with(("music lane", i)), sense);
     response.widget_info(|| WidgetInfo::selected(egui::accesskit::Role::Button, enabled, alone, &lane.name));
@@ -424,7 +427,13 @@ fn music_lane(ui: &mut Ui, vm: &ViewModel, lane: &Lane, i: usize, out: &mut Vec<
     if response.has_focus() {
         focus_ring(&painter, cell);
     }
-    let response = response.on_hover_text(if alone { PLAY_MIX } else { PLAY_ALONE });
+    let response = response.on_hover_text(if !vm.take.lanes_alone {
+        MIX_ONLY
+    } else if alone {
+        PLAY_MIX
+    } else {
+        PLAY_ALONE
+    });
     if response.clicked() {
         let solo = if alone { None } else { Some(lane.name.clone()) };
         out.push(Action::Transport(TransportAction::Solo(solo)));

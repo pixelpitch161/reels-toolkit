@@ -183,8 +183,10 @@ fn row_from(r: RowIn, roster: &Roster) -> Option<RequestRow> {
     };
     let side_of = |pick: &str| -> Option<usize> {
         let (a, b) = halves.as_ref()?;
+        // (a name that is no fighter's is none, and two of those are not the same one)
+        let fighter = roster_name(pick, roster);
         let named =
-            |half: &str| squeeze(half) == squeeze(pick) || roster_name(pick, roster) == roster_name(half, roster);
+            |half: &str| squeeze(half) == squeeze(pick) || (fighter.is_some() && fighter == roster_name(half, roster));
         if named(a) {
             Some(0)
         } else if named(b) {
@@ -410,6 +412,21 @@ mod tests {
         assert_eq!(split_fight("vs Tuba"), None);
         assert_eq!(split_fight("Tuba vs"), None);
         assert_eq!(split_fight("Flute versus Tuba"), None);
+    }
+
+    /// A pick is the corner it names. One that names no fighter of the fight is no pick, also when the fight's other
+    /// half is not in the app either.
+    #[test]
+    fn a_pick_that_names_neither_fighter_is_no_pick() {
+        let json = r#"{"requests":[{"fight":"Flute vs Vibraphone","asks":[
+            {"handle":"@sample_one","pick":"Kazoo"},
+            {"handle":"@sample_two","pick":"vibraphone"},
+            {"handle":"@sample_three","pick":"FLUTE"},
+            {"handle":"@sample_four","pick":""}
+        ]}]}"#;
+        let (rows, _) = parse_requests(json, &sample::roster()).unwrap();
+        let picks: Vec<Option<usize>> = rows[0].asks.iter().map(|a| a.pick).collect();
+        assert_eq!(picks, [None, Some(1), Some(0), None]);
     }
 
     #[test]

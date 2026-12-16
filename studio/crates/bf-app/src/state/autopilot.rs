@@ -1188,7 +1188,7 @@ impl AppState {
     }
 
     /// The next posting day for the run's pair `pair` (Ready to post): by the posting rule from now, skipping the
-    /// days of videos not uploaded yet and of this run's other pairs.
+    /// days that already have a video, uploaded or not, and those of this run's other pairs.
     fn next_post_day(&self, pair: usize) -> Option<NaiveDate> {
         let run = self.vm.autopilot.book.run.as_ref()?;
         let mut taken: BTreeSet<NaiveDate> = self
@@ -1196,7 +1196,6 @@ impl AppState {
             .history
             .fights
             .iter()
-            .filter(|row| !row.uploaded)
             .filter_map(|row| row.video.as_ref()?.post_day)
             .collect();
         taken.extend(

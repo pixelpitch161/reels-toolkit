@@ -60,6 +60,7 @@ pub fn with_take() -> ViewModel {
     vm.take = TakeView {
         story: Some(story),
         music: Some(sample::music()),
+        lanes_alone: true,
         loading: false,
         problem: None,
     };

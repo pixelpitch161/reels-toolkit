@@ -563,7 +563,7 @@ impl AppState {
         // The desk first, with the drawer closed so the fight shows; the opened fight replaces whatever the engine
         // left meanwhile (its balance and search start by themselves once both corners are filled); then its row
         // opens.
-        self.vm.view = View::Desk;
+        self.show_view(View::Desk, fx);
         self.vm.desk.drawer = None;
         self.vm.desk.open = open.row;
         self.open_draft(draft, fx);

@@ -1071,16 +1071,18 @@ fn an_opened_fight_lands_on_its_row_and_starts_nothing_itself() {
         s.dispatch(Action::Queue(QueueAction::OpenIn { id: 1, row }));
         let fx = s.apply(opened(&s, ["TUBA", "BASS DRUM"], 9120));
         assert_eq!((s.vm.view, s.vm.desk.open), (View::Desk, row));
-        let balances = |fx: &[Effect]| {
-            sent(fx)
-                .iter()
-                .filter(|c| matches!(c, Command::AutoBalance { .. }))
-                .count()
+        let work = |fx: &[Effect]| {
+            let of = |is: fn(&Command) -> bool| sent(fx).iter().filter(|c| is(c)).count();
+            (
+                of(|c| matches!(c, Command::AutoBalance { .. })),
+                of(|c| matches!(c, Command::Measure { .. })),
+            )
         };
-        // The row it lands on starts nothing; the fighters' description starts the balance (US3).
-        assert_eq!((starts(&fx, s.generation()), balances(&fx)), (0, 0), "{row:?}: {fx:?}");
+        // The row it lands on starts nothing; the fighters' description has it measured (US3), not balanced: its
+        // even handicap is the opened fight's own.
+        assert_eq!((starts(&fx, s.generation()), work(&fx)), (0, (0, 0)), "{row:?}: {fx:?}");
         let fx = described(&mut s);
-        assert_eq!((starts(&fx, s.generation()), balances(&fx)), (0, 1), "{row:?}: {fx:?}");
+        assert_eq!((starts(&fx, s.generation()), work(&fx)), (0, (0, 1)), "{row:?}: {fx:?}");
     }
 }
 

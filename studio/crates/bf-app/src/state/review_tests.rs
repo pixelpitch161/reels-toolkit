@@ -557,6 +557,39 @@ fn leaving_review_pauses_the_wall() {
     assert!(sent(&fx).is_empty(), "no takes asked again");
 }
 
+/// The desk can also take over by itself: a fight asked for from the queue that opens while Review is up. The wall
+/// pauses and goes silent as when the owner leaves it, so the two never play over one another.
+#[test]
+fn a_fight_that_opens_over_review_pauses_the_wall() {
+    let mut s = three();
+    let id = s.vm.queue.add(crate::model::queue::JobSpec {
+        title: "Tuba vs Bass drum".to_string(),
+        colors: [[1, 2, 3], [4, 5, 6]],
+        theme: "Big top".to_string(),
+        seed: 9120,
+        fight_toml: "seed = 9120\n".to_string(),
+        out_root: s.vm.settings.output_folder.clone(),
+        fighters: None,
+        facts: None,
+        show: None,
+        hold: None,
+    });
+    s.dispatch(Action::Queue(QueueAction::OpenIn { id, row: None }));
+    go(&mut s, View::Review);
+    let draft = Draft {
+        seed: Some(9120),
+        ..s.vm.draft.clone()
+    };
+    let fx = s.apply(Event::FightOpened {
+        draft,
+        title: "Flute vs Trombone, seed 9120".to_string(),
+    });
+    assert_eq!(s.vm.view, View::Desk);
+    let cmds = wall(&fx);
+    assert!(cmds.contains(&WallCmd::Pause(true)), "{cmds:?}");
+    assert!(cmds.contains(&WallCmd::Listen(None)), "{cmds:?}");
+}
+
 #[test]
 fn opening_review_pauses_the_desk_preview() {
     let mut s = three();

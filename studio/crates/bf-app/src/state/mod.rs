@@ -57,6 +57,9 @@ pub struct BalanceView {
 pub struct TakeView {
     pub story: Option<StoryView>,
     pub music: Option<MusicView>,
+    /// Each lane can be heard alone: its sound came with the lanes' own sounds (`AudioTake::stems`). A take opened
+    /// again after a newer one has only the mix.
+    pub lanes_alone: bool,
     /// Asked for, and its picture has not arrived yet.
     pub loading: bool,
     /// Why this take cannot be made, in words.
@@ -1073,14 +1076,21 @@ impl AppState {
         }
     }
 
-    /// Shows the desk, Episodes or Settings. Opening the desk starts no work (the balance and the search start as
-    /// soon as both corners are filled, `kick`, US3) but asks again for a take that went stale; Episodes looks for
-    /// the videos on disk each time it opens and drops a delete question left from an earlier visit.
-    fn go(&mut self, view: View, fx: &mut Vec<Effect>) {
+    /// Puts `view` on screen, and nothing more: the review wall, when it is the one left, pauses and goes silent.
+    /// The app's own changes of view come here (a fight that was opened, an update's closing words), the owner's go
+    /// through `go`.
+    fn show_view(&mut self, view: View, fx: &mut Vec<Effect>) {
         if self.vm.view == View::Review && view != View::Review {
             self.wall_left(fx);
         }
         self.vm.view = view;
+    }
+
+    /// Shows the desk, Episodes or Settings. Opening the desk starts no work (the balance and the search start as
+    /// soon as both corners are filled, `kick`, US3) but asks again for a take that went stale; Episodes looks for
+    /// the videos on disk each time it opens and drops a delete question left from an earlier visit.
+    fn go(&mut self, view: View, fx: &mut Vec<Effect>) {
+        self.show_view(view, fx);
         match view {
             View::Desk => self.retake_if_stale(fx),
             View::Autopilot => self.autopilot_opened(fx),

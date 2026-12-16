@@ -300,16 +300,16 @@ impl Queue {
         self.jobs.iter().find(|job| is_rendering(job)).map(|job| job.id)
     }
 
-    /// The job to start next among those that wait for nothing: the first waiting one with no hold. None while the
-    /// queue is paused or a job is rendering.
+    /// The job to start next among those that wait for nothing (`waiting_free`): the first waiting one with no hold,
+    /// or interrupted when the app closed. None while the queue is paused or a job is rendering.
     pub fn next_to_run(&self) -> Option<JobId> {
         self.next_where(|hold| hold.is_none())
     }
 
     /// The job to start next at `now` (seconds since 1970 UTC), with the PC `idle` or not: the first waiting one
-    /// with no hold, a time that has come in its night (`Hold::lets_go`), or `Hold::Idle` while idle. A video queued from the desk (no hold) thus
-    /// starts before run videos still held, wherever it is in line. None while the queue is paused or a job is
-    /// rendering.
+    /// that waits for nothing (as `next_to_run`), whose time has come in its night (`Hold::lets_go`), or held for
+    /// `Hold::Idle` while idle. A video queued from the desk (no hold) thus starts before run videos still held,
+    /// wherever it is in line. None while the queue is paused or a job is rendering.
     pub fn next_to_run_at(&self, now: u64, idle: bool) -> Option<JobId> {
         self.next_where(|hold| hold.is_none_or(|h| h.lets_go(now, idle)))
     }
@@ -320,7 +320,7 @@ impl Queue {
         }
         self.jobs
             .iter()
-            .find(|job| job.state == JobState::Waiting && free(job.spec.hold.as_ref()))
+            .find(|job| job.state == JobState::Waiting && (job.interrupted || free(job.spec.hold.as_ref())))
             .map(|job| job.id)
     }
 
@@ -1077,6 +1077,29 @@ mod tests {
         cut.start(id);
         assert_eq!(cut.after_restart(), 1);
         assert!(cut.paused);
+    }
+
+    /// The app closed while a night's video was rendering and opened again the next day: "Resume the queue to render
+    /// it" does that at once. Its hold had let it go already, so it does not wait for the night again.
+    #[test]
+    fn an_interrupted_held_job_renders_on_resume() {
+        for hold in [Hold::At(10_000), Hold::Idle] {
+            let mut q = Queue::new();
+            let cut = q.add(held("Cut", hold));
+            let other = q.add(held("Other", hold));
+            q.start(cut);
+            assert_eq!(q.after_restart(), 1);
+            assert!(q.paused);
+            assert_eq!(q.next_to_run_at(9_999, false), None, "paused");
+            q.paused = false;
+            assert_eq!(q.next_to_run_at(9_999, false), Some(cut), "{hold:?}");
+            assert_eq!(q.next_to_run(), Some(cut), "{hold:?}");
+            // the other one was not let go yet
+            q.start(cut);
+            q.apply(cut, done());
+            assert_eq!(q.next_to_run_at(9_999, false), None, "{hold:?}");
+            assert_eq!(q.job(other).map(|j| j.state.clone()), Some(JobState::Waiting));
+        }
     }
 
     #[test]

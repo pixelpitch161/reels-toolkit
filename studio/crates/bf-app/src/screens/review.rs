@@ -22,6 +22,7 @@ use super::requests::key_cap;
 use crate::model::View;
 use crate::model::autopilot::{Run, RunPair, Stage};
 use crate::model::health;
+use crate::model::story::StoryView;
 use crate::state::review::{WallAction, WallSlot};
 use crate::state::{Action, ViewModel};
 use crate::theme::{GROUND, LINE, MUTED, RADIUS, RADIUS_ROW, RAISED, TEXT, TEXT_STRONG, body, small, strong, title};
@@ -221,6 +222,12 @@ fn next_words(vm: &ViewModel, run: &Run, at: usize) -> String {
     "This is the last pair to pick".to_string()
 }
 
+/// "12 HP left": what the winner has left at the K.O., as the video's health bars show it (`winner_hp` is in shown
+/// HP already).
+fn hp_left(s: &StoryView) -> String {
+    format!("{} HP left", s.winner_hp.max(0.0).round())
+}
+
 /// One fight of the wall in `rect`.
 #[expect(clippy::too_many_arguments, reason = "one tile's parts, each read once")]
 fn tile(
@@ -277,8 +284,7 @@ fn tile(
                         .font(strong())
                         .color(TEXT_STRONG),
                 );
-                let hp = (s.winner_hp * s.hp_x.max(1.0)).max(0.0).round();
-                plain(ui, RichText::new(format!("{hp} HP left")).font(small()).color(MUTED));
+                plain(ui, RichText::new(hp_left(s)).font(small()).color(MUTED));
             }
             None => {
                 let words = if slot.problem.is_some() {
@@ -350,4 +356,22 @@ fn tile(
             plain(ui, RichText::new("Heard").font(small()).color(MUTED));
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A story's HP are the ones a person sees already (ten for one of the engine's under the fight rework).
+    #[test]
+    fn the_hp_left_are_the_videos() {
+        let story = |winner_hp, hp_x| StoryView {
+            winner_hp,
+            hp_x,
+            ..crate::seam::sample::story(890)
+        };
+        assert_eq!(hp_left(&story(4.0, 10.0)), "4 HP left");
+        assert_eq!(hp_left(&story(38.0, 1.0)), "38 HP left");
+        assert_eq!(hp_left(&story(-0.4, 10.0)), "0 HP left");
+    }
 }

@@ -670,6 +670,21 @@ fn ready_to_post_gives_each_video_a_posting_day() {
     );
 }
 
+/// One video a day: a day whose video is uploaded already has its video, so the next one is for the day after.
+#[test]
+fn an_uploaded_videos_day_is_not_given_again() {
+    let mut s = planning();
+    let id = s.vm.history.newest_first()[0].id;
+    let mut facts = s.vm.history.fight(id).unwrap().video.clone().unwrap();
+    facts.post_day = Some(today());
+    s.vm.history.set_video(id, facts);
+    s.vm.history.set_uploaded(id, true);
+    act(&mut s, A::SetTrust(Trust::ReadyToPost));
+    act(&mut s, A::Start);
+    let fx = s.apply(found(1, 0, fits()));
+    assert_eq!(enqueues(&fx)[0].1.post_day, Some(day(15)));
+}
+
 #[test]
 fn rendering_the_same_fight_again_keeps_its_posting_day() {
     let mut s = planning();

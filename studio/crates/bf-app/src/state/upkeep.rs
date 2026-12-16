@@ -219,7 +219,9 @@ impl AppState {
             _ => {}
         }
         if self.vm.update.close.as_ref().is_some_and(|words| !words.is_empty()) {
-            self.vm.view = View::Settings;
+            let mut later = std::mem::take(&mut self.later);
+            self.show_view(View::Settings, &mut later);
+            self.later = later;
         }
         if self.vm.view != View::Settings
             && matches!(
