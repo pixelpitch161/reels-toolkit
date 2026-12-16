@@ -119,8 +119,14 @@ arrangement, switched on the Music screen:
   sounds (a title chord, a stinger, a move's tune) follow the fight's key under Composed through
   `fighters/shared/keyed.rs`. A note too short to speak at its strength (a
   grace note on a slow reed) is blown harder by the player (`player::sounded`).
-  After changing `OVER_BAND`, write the level table again (`ballfight levels fights/dev/bold_<fighter>.toml ...`,
-  one per fighter, `--write crates/bf-content/src/levels_table.rs`).
+  After changing `OVER_BAND`, or how a fighter sounds (its voice, its sheet, its own sounds), write the level table
+  again (`ballfight levels fights/dev/bold_<fighter>.toml ...`, one per fighter, `--write
+  crates/bf-content/src/levels_table.rs`; about 5 minutes for all). `bf-export/tests/levels.rs` fails when a row of
+  its five fighters is more than 3 dB out of date: the rows of 1.26.0 were from before the fighters played written
+  parts, up to 15 dB out, and the trim could not make up for it (the MARIMBA was up to 9 dB too quiet).
+  Under Composed a fighter has a bus of its own (`MusicCtx::bus_of`: its name, or `<name> fighter` where the band
+  has a bus of that name, so the DRUMS play beside the band's kit, not on its track), and no sound stops dead
+  (`Mix::soft_ends`: what still sounds at its last sample goes out over 8 ms; the kit cuts its voices at a set length).
   Stage 3 (S1) gives fighters a voice toward the real instrument, under Composed only (Classic keeps the ported
   tone bit for bit): the saxes first (`bari_tone_real`, the alto's and soprano's `tone_real`, `tenor_tone_real`).
   A voice that plays through `ctx.note` opts in with `Voice::reworked` and `Voice::note_real`; parts with their own
@@ -434,8 +440,8 @@ what was measured: `fight-rework-measurements.md`.
   `rope_slam` (and hits of kind `rope_slam`; `slam` is the older slam ability's).
 - **1000 hit points.** The engine keeps its units (100). Everything a person sees in a rework fight is times ten:
   `FightFile::hp_shown()`, `PictureCtx::hp_x` (the HUD, the ball tags, the damage numbers), the Seeds screen and
-  the beat sheet's wording (`BeatSheet::hp_x`). The fighters' own ability texts still say "below 25 HP"; each
-  rework rewrites its fighter's.
+  the beat sheet's wording (`BeatSheet::hp_x`). The fighters' cards count the same way ("below 250 HP"): a new fight
+  is always one of the rework's. A rework rewrites its fighter's card too (a test holds every card to the 250).
 - **The picture** of the new events is `bf-picture/src/bold/rework.rs` (bold look only): wind-up rings and aim
   line, dash lane, dodge chips, barge burst, the rope-slam star. A banner of a move that was set up counts in.
 - **Tools.** `ballfight pairs` fights everyone against everyone and prints, per fighter, how its fights go
@@ -1030,8 +1036,9 @@ fighter_<slug>` (and with `-- --include-ignored`), `cargo test --release -p bf-s
   and the video is made anyway, under either arrangement (`checks::never_stop`, in `job.rs`); the app's Music view
   notes it the same way, so a take is never kept off the queue by a check. Only a fault that leaves no video (a
   frame that cannot be drawn, ffmpeg stopping) still stops it. The band check never measures a fighter against its
-  own bus (`BandPlan::bed`): the hot jazz, klezmer and oompah polka bands have a part on the bus `tuba`, which is
-  also the TUBA fighter's, so the TUBA was measured against itself and no lift could pass. Under Composed the band
+  own bus (`BandPlan::bed`): under Classic the hot jazz, klezmer and oompah polka bands have a part on the bus `tuba`,
+  which is also the TUBA fighter's, so the TUBA was measured against itself and no lift could pass (under Composed a
+  fighter's bus is its own). Under Composed the band
   check reads the fighters over the band by ear (`checks::band::band_heard`), and after any sound fix the
   loudness is brought back to -14 LUFS. `ballfight check` still reports the checks before any fix (for
   diagnosis); the Music view of the app shows them after the sound fixes, as the render does.

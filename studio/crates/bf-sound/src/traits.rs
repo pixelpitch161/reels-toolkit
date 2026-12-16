@@ -181,9 +181,10 @@ pub trait Sound: Send + Sync {
         &ctx.show.names[self.k()]
     }
 
-    /// `self.bus`: the bus it plays on, `self.name.lower()`.
+    /// `self.bus`: the bus it plays on, `self.name.lower()`, or under the Composed arrangement one of its own beside
+    /// the band's bus of that name ([`MusicCtx::bus_of`]).
     fn bus(&self, ctx: &MusicCtx) -> String {
-        self.name(ctx).to_lowercase()
+        ctx.bus_of(self.name(ctx))
     }
 
     /// `self.role`: its role in the arrangement, `M.T.ROLES.get(self.name, 'melody')`.

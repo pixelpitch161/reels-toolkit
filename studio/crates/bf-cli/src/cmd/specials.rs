@@ -207,13 +207,14 @@ fn listen(
             ff.seed = Some(seed);
             let fail = |e: String| Fail(format!("{} against {}, seed {seed}: {e}.", names[0], names[1]));
             let mix = mix_of(&rec, &ff, None).map_err(fail)?;
+            let buses = bf_content::fighter_buses(&ff).map_err(|e| fail(e.to_string()))?;
             let t_fight = ff.grid().t_fight;
             let at = |t: f64| (t * SR as f64) as usize;
             for (k, name) in names.iter().enumerate() {
                 if uses[k].is_empty() || (fights >= a.fights && !news[k]) {
                     continue;
                 }
-                let Some(bus) = mix.bus(&name.to_lowercase()) else {
+                let Some(bus) = mix.bus(&buses[k]) else {
                     continue;
                 };
                 let own = db(rms(&bus[at(t_fight).min(bus.len())..at(t_ko).min(bus.len())]));

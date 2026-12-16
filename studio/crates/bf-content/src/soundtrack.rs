@@ -20,7 +20,7 @@ use bf_sound::master::{Levels, MASTER_CEILING, Soundtrack, master};
 use bf_sound::mix::Mix;
 use bf_sound::music::layers::cues;
 use bf_sound::music::signal::StorySignal;
-use bf_sound::music::{MusicCtx, MusicError};
+use bf_sound::music::{MusicCtx, MusicError, fighter_bus};
 use bf_sound::score::score;
 use bf_sound::traits::{Bed, Sound};
 use bf_sound::voice::Voice;
@@ -131,7 +131,7 @@ pub(crate) fn validate_with(ff: &FightFile, theme: &Theme) -> Result<(), Content
     if !ff.music.mix.is_empty() {
         let mut buses: Vec<String> = bed.buses().iter().map(|(b, _)| b.to_string()).collect();
         buses.extend(BUS.iter().map(|(b, _)| b.to_string()));
-        buses.extend(ff.fighters.iter().map(|name| name.to_lowercase()));
+        buses.extend(ff.fighters.iter().map(|name| bus_beside(bed.as_ref(), ff, name)));
         buses.sort();
         buses.dedup();
         for bus in ff.music.mix.keys() {
@@ -152,6 +152,30 @@ pub(crate) fn validate_with(ff: &FightFile, theme: &Theme) -> Result<(), Content
         }
     }
     Ok(())
+}
+
+/// The buses the two fighters of the fight file `ff` play on, left corner first, as its soundtrack is built (the
+/// [`Sound::bus`] of each part): what finds a fighter among the buses of a mix or the stems of a soundtrack without
+/// the recording.
+///
+/// # Errors
+/// The fight file names a theme or an arrangement this app does not have, or options that do not fit it, or not two
+/// fighters.
+pub fn fighter_buses(ff: &FightFile) -> Result<[String; 2], ContentError> {
+    let bed = theme_bed(theme_of(ff)?, ff)?;
+    let [a, b] = ff.fighters.as_slice() else {
+        return Err(ContentError::field("fighters", "a fight has two fighters"));
+    };
+    Ok([a, b].map(|name| bus_beside(bed.as_ref(), ff, name)))
+}
+
+/// The bus the fighter `name` plays on beside the fight file's `bed` ([`MusicCtx::bus_of`]).
+fn bus_beside(bed: &dyn Bed, ff: &FightFile, name: &str) -> String {
+    if ff.music.arrangement == themes::COMPOSED {
+        fighter_bus(name, bed.buses().iter().map(|(bus, _)| *bus))
+    } else {
+        name.to_lowercase()
+    }
 }
 
 /// The bed of the fight file's arrangement of `theme` for its options, or the error that the theme has no such
@@ -375,10 +399,16 @@ impl<'a> SoundBuild<'a> {
 ///
 /// The fighter's bus at its part's own gain gives the rumble and piercing shares between FIGHT! and the K.O.;
 /// with the treatments those call for, the gain is the one that puts it [`polish::OVER_BAND`] dB over the band.
+/// A kind the fighter's row `kept` gives it stays, with the share that gave it, and so does its treatment: that is
+/// how every mix treats the fighter.
 ///
 /// # Errors
 /// As [`build_soundtrack`]; or the fight is not under the Composed arrangement, or the fighter never sounds.
-pub fn measure_level(rec: &Recording, ff: &FightFile) -> Result<(String, levels_table::Saved), ContentError> {
+pub fn measure_level(
+    rec: &Recording,
+    ff: &FightFile,
+    kept: Option<levels_table::Saved>,
+) -> Result<(String, levels_table::Saved), ContentError> {
     validate(ff)?;
     let show = Show::new(rec, ff)?;
     let measured = catch_unwind(AssertUnwindSafe(|| -> Result<levels_table::Saved, ContentError> {
@@ -395,11 +425,19 @@ pub fn measure_level(rec: &Recording, ff: &FightFile) -> Result<(String, levels_
         let raw = mix.bus(&bus).ok_or_else(|| refuse("its part played nothing"))?;
         let fight = heard::span(raw, from, to);
         let (rumble, piercing) = (heard::share(fight, heard::RUMBLE), heard::share(fight, heard::PIERCING));
-        let saved = levels_table::Saved {
+        let mut saved = levels_table::Saved {
             gain: hand,
             rumble,
             piercing,
         };
+        if let Some(kept) = kept {
+            if kept.low() && !saved.low() {
+                saved.rumble = kept.rumble;
+            }
+            if kept.piercing() && !saved.piercing() {
+                saved.piercing = kept.piercing;
+            }
+        }
         let plan = build
             .plan(Some([(saved.low(), saved.piercing()), (false, false)]))
             .expect("a plan, as before");
@@ -439,6 +477,10 @@ fn compose_into(theme: &Theme, ctx: &mut MusicCtx) -> Result<Box<dyn Bed>, Conte
         .cloned();
     ctx.polish = Some(composed_parts::polish(&ctx.show.names, style, bass.as_deref()));
     let bed = theme.bed_with(themes::COMPOSED, &theme.options_of(ff)?, cues(&signal), seed)?;
+    // a fighter never plays on a bus of the band
+    if let Some(polish) = &mut ctx.polish {
+        polish.band = bed.buses().iter().map(|(bus, _)| (*bus).to_string()).collect();
+    }
     // Composer 2: the fighters it has idiom sheets for get their parts written, in the band's swing
     composer2::write_score(theme.name, ctx, &|s| bed.swung(s))?;
     Ok(bed)
@@ -692,6 +734,78 @@ mod tests {
         assert_eq!(order(&mixed), order(&plain));
         for (bus, level) in plain.iter().filter(|(b, _)| *b != "trombone") {
             assert_eq!(mixed.get(bus), Some(level), "{bus}");
+        }
+    }
+
+    /// A band's flute and a FLUTE are two players: under Composed the fighter has a bus of its own beside the
+    /// band's, so the mix levels, treats and measures the two apart. On one bus it took the band's drum kit for the
+    /// DRUMS' own strokes and turned them down with it, by 3 to 14 dB (review of 2026-12-16). The Classic mix is the
+    /// kit's, which plays both on one.
+    #[test]
+    fn a_fighter_is_not_on_the_bands_bus() {
+        let rec = bf_core::recording::Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec"))
+            .expect("the recording");
+        let mut ff = episode();
+        ff.music.theme = "samurai_duel".into();
+        ff.music.arrangement = themes::COMPOSED.into();
+        let show = Show::new(&rec, &ff).expect("a show");
+        let build = SoundBuild::new(&show, &rec, &ff).unwrap();
+        let band: Vec<(&str, (f64, f64))> = build.bed.buses().to_vec();
+        let (_, bands_flute) = *band.iter().find(|(b, _)| *b == "flute").expect("the band has a flute");
+        let flute = build.sounds[0].bus(&build.ctx);
+        assert!(
+            band.iter().all(|(b, _)| *b != flute),
+            "the FLUTE is on the band's own bus {flute:?}"
+        );
+        // a fighter the band has no bus of plays where it always did
+        assert_eq!(build.sounds[1].bus(&build.ctx), "trombone");
+        // each at its own level, and the master measures the fighter's own notes
+        let levels = build.levels();
+        assert_eq!(levels.get("flute"), Some(bands_flute));
+        let own = (build.sounds[0].bus_gain(), build.sounds[0].send());
+        assert_eq!(levels.get(&flute), Some(own));
+        assert_eq!(build.plan(None).expect("a plan").parts[0].bus, flute);
+        let mix = build.score().unwrap();
+        for bus in ["flute", flute.as_str()] {
+            let x = mix.bus(bus).unwrap_or_else(|| panic!("no bus {bus:?}"));
+            assert!(x.iter().any(|f| f[0] != 0.0), "{bus:?} is silent");
+        }
+        ff.music.arrangement = themes::CLASSIC.into();
+        let show = Show::new(&rec, &ff).expect("a show");
+        let build = SoundBuild::new(&show, &rec, &ff).unwrap();
+        assert_eq!(build.sounds[0].bus(&build.ctx), "flute");
+    }
+
+    /// Every fighter under every theme: under Composed its bus is no bus of the band, nor one the master shares out
+    /// (the solo, the effects); under Classic it is the fighter's name. [`fighter_buses`] gives them from the fight
+    /// file alone, as the build does.
+    #[test]
+    fn every_fighter_has_its_own_bus_under_every_theme() {
+        let rec = bf_core::recording::Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec"))
+            .expect("the recording");
+        for theme in themes::all_themes() {
+            let mut ff = episode();
+            ff.music.theme = theme.name.into();
+            ff.music.theme_options.clear();
+            for arrangement in [themes::CLASSIC, themes::COMPOSED] {
+                ff.music.arrangement = arrangement.into();
+                let bed = theme_bed(theme, &ff).unwrap_or_else(|e| panic!("{}: {e}", theme.name));
+                for fighter in roster() {
+                    let mut ff = ff.clone();
+                    ff.fighters[0] = fighter.name.clone();
+                    let [bus, _] = fighter_buses(&ff).unwrap();
+                    if arrangement == themes::CLASSIC {
+                        assert_eq!(bus, fighter.name.to_lowercase(), "{}", theme.name);
+                        continue;
+                    }
+                    let taken = bed.buses().iter().chain(&BUS).any(|(b, _)| *b == bus);
+                    assert!(!taken, "{} under {} is on {bus:?}", fighter.name, theme.name);
+                }
+                let show = Show::new(&rec, &ff).expect("a show");
+                let build = SoundBuild::new(&show, &rec, &ff).unwrap_or_else(|e| panic!("{}: {e}", theme.name));
+                let built = [0, 1].map(|k| build.sounds[k].bus(&build.ctx));
+                assert_eq!(fighter_buses(&ff).unwrap(), built, "{} {arrangement}", theme.name);
+            }
         }
     }
 

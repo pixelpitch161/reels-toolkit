@@ -880,9 +880,9 @@ mod tests {
         assert_eq!(st.stems["drums"], drums, "the music was turned down: {note}");
     }
 
-    /// A theme whose band has a part named as a fighter (the hot jazz band's tuba, under a TUBA) plays it on the
-    /// fighter's own bus. Measured against itself the fighter could never pass, however far it was turned up, and
-    /// it once stopped a TUBA vs SOUSAPHONE render; the fighter's own bus is no longer part of the bed.
+    /// Under Classic a theme whose band has a part named as a fighter (the hot jazz band's tuba, under a TUBA) plays
+    /// it on the fighter's own bus. Measured against itself the fighter could never pass, however far it was turned
+    /// up, and it once stopped a TUBA vs SOUSAPHONE render; the fighter's own bus is no longer part of the bed.
     #[test]
     fn a_band_part_on_a_fighters_bus_is_not_measured_against_it() {
         let rec = bf_core::recording::Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec"))

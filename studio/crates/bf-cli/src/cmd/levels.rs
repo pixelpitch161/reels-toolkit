@@ -4,9 +4,11 @@
 //! ([`bf_content::measure_level`]) and printed as rows of the level table; `--write` puts them into the table's
 //! source (`crates/bf-content/src/levels_table.rs`), which is then committed.
 //!
-//! Run it again after a voice changes. A fighter's kind (low, piercing) decides how it is treated, and the
-//! treatment changes what it is made of (a piercing fighter's line is kept out of its top octave, so it then
-//! measures less piercing). So a kind the table already gives a fighter is kept, with the share that gave it,
+//! Run it again after a fighter's voice, written part or own sounds change: a fight's trim reaches 9 dB up and 18
+//! down from the saved level, and a level that is far out uses that up before the fight's own band asks for any. A
+//! fighter's kind (low, piercing) decides how it is treated, and the treatment changes what it is made of (a
+//! piercing fighter's line is kept out of its top octave, so it then measures less piercing). So a kind the table
+//! already gives a fighter is kept, with the share that gave it, and the level is measured with that treatment,
 //! unless `--fresh` is given (for a voice rebuilt to meet the target by itself); after the first write of a new
 //! kind a second run settles the gain.
 
@@ -38,16 +40,13 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         need_ko(&rec)?;
         stopped(ctx, "the levels")?;
         note(&format!("levels: measuring {}", path.display()));
-        let (name, mut saved) =
-            bf_content::measure_level(&rec, &ff).map_err(|e| Fail(format!("{}: {e}.", path.display())))?;
-        if let (Some(old), false) = (levels_table::of(&name), a.fresh) {
-            if old.low() && !saved.low() {
-                saved.rumble = old.rumble;
-            }
-            if old.piercing() && !saved.piercing() {
-                saved.piercing = old.piercing;
-            }
-        }
+        let kept = if a.fresh {
+            None
+        } else {
+            levels_table::of(&ff.fighters[0])
+        };
+        let (name, saved) =
+            bf_content::measure_level(&rec, &ff, kept).map_err(|e| Fail(format!("{}: {e}.", path.display())))?;
         if rows.iter().any(|(n, _)| *n == name) {
             return Err(Fail(format!("{}: {name} is measured twice.", path.display())));
         }

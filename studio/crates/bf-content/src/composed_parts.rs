@@ -76,6 +76,8 @@ pub fn polish(names: &[String; 2], style: Style, bass: Option<&str>) -> Polish {
         style: Some(style),
         parts: names.iter().map(|n| (n.clone(), part_note(n))).collect(),
         hand_bass: bass.and_then(levels_table::of).is_some_and(|s| s.low()),
+        // the band's buses are known once its bed is made
+        band: Vec::new(),
     }
 }
 

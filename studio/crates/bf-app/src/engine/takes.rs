@@ -134,40 +134,57 @@ fn stem_name(stem: &str) -> String {
     wording::display_name(&stem.replace('_', " "))
 }
 
-/// Which of the two fighters (`names`, compared without case) a stem is named after.
-fn fighter_of(stem: &str, names: [&str; 2]) -> Option<usize> {
-    names.iter().position(|n| n.to_lowercase() == stem.to_lowercase())
+/// Which of the two fighters plays on a stem: the one whose bus (`buses`, compared without case) it is.
+fn fighter_of(stem: &str, buses: [&str; 2]) -> Option<usize> {
+    buses.iter().position(|b| b.to_lowercase() == stem.to_lowercase())
 }
 
-/// The name of a stem's lane, as [`lanes`] names it: the fighter's name as shown, else the stem in sentence case.
-pub fn lane_name(stem: &str, names: [&str; 2]) -> String {
-    match fighter_of(stem, names) {
-        Some(k) => wording::display_name(names[k]),
-        None => stem_name(stem),
+/// The name of a stem's lane, as [`lanes`] names it: the name as shown of the fighter whose bus it is (`names` and
+/// `buses`, left corner first), else the stem in sentence case. The band's player of a fighter's instrument is told
+/// from the fighter: "Band drums" beside the DRUMS' "Drums".
+pub fn lane_name(stem: &str, names: [&str; 2], buses: [&str; 2]) -> String {
+    if let Some(k) = fighter_of(stem, buses) {
+        return wording::display_name(names[k]);
+    }
+    let name = stem_name(stem);
+    if names.iter().any(|n| wording::display_name(n) == name) {
+        stem_name(&format!("band {stem}"))
+    } else {
+        name
     }
 }
 
 /// Each stem as `f32`, keyed by its lane's name ([`lane_name`]), for hearing a lane alone.
-pub fn stems_by_lane(stems: &BTreeMap<String, Vec<[f64; 2]>>, names: [&str; 2]) -> Vec<(String, Arc<[[f32; 2]]>)> {
+pub fn stems_by_lane(
+    stems: &BTreeMap<String, Vec<[f64; 2]>>,
+    names: [&str; 2],
+    buses: [&str; 2],
+) -> Vec<(String, Arc<[[f32; 2]]>)> {
     stems
         .iter()
         .map(|(stem, samples)| {
             let sound: Arc<[[f32; 2]]> = samples.iter().map(|f| [f[0] as f32, f[1] as f32]).collect();
-            (lane_name(stem, names), sound)
+            (lane_name(stem, names, buses), sound)
         })
         .collect()
 }
 
-/// The Music screen's lanes: one per stem. A stem named after one of the two fighters (`names`, compared without
-/// case) is a `Fighters` lane with that fighter's colour and its name as shown, the fighters first in their order;
-/// every other stem is a `Band` lane, named in sentence case. `beat` is the beat in seconds: where a stem sounds is
-/// read beat by beat ([`sounding`]).
-pub fn lanes(stems: &BTreeMap<String, Vec<[f64; 2]>>, names: [&str; 2], colors: [[u8; 3]; 2], beat: f64) -> Vec<Lane> {
+/// The Music screen's lanes: one per stem. The stem of a fighter's bus (`buses`, [`bf_content::fighter_buses`]) is a
+/// `Fighters` lane with that fighter's colour and its name as shown (`names`), the fighters first in their order;
+/// every other stem is a `Band` lane ([`lane_name`]). `beat` is the beat in seconds: where a stem sounds is read beat
+/// by beat ([`sounding`]).
+pub fn lanes(
+    stems: &BTreeMap<String, Vec<[f64; 2]>>,
+    names: [&str; 2],
+    buses: [&str; 2],
+    colors: [[u8; 3]; 2],
+    beat: f64,
+) -> Vec<Lane> {
     let beat_samples = {
         let n = (beat * bf_sound::SR as f64).round();
         if n.is_finite() && n >= 1.0 { n as usize } else { 0 }
     };
-    let fighter = |stem: &str| fighter_of(stem, names);
+    let fighter = |stem: &str| fighter_of(stem, buses);
     let mut fighters: Vec<(usize, Lane)> = Vec::new();
     let mut band = Vec::new();
     for (stem, samples) in stems {
@@ -177,14 +194,14 @@ pub fn lanes(stems: &BTreeMap<String, Vec<[f64; 2]>>, names: [&str; 2], colors: 
                 k,
                 Lane {
                     group: LaneGroup::Fighters,
-                    name: lane_name(stem, names),
+                    name: lane_name(stem, names, buses),
                     color: Some(colors[k]),
                     clips,
                 },
             )),
             None => band.push(Lane {
                 group: LaneGroup::Band,
-                name: lane_name(stem, names),
+                name: lane_name(stem, names, buses),
                 color: None,
                 clips,
             }),
@@ -725,7 +742,9 @@ impl Worker {
             return Ok(());
         }
         let names = [show.names[0].as_str(), show.names[1].as_str()];
-        let (mut checks, lanes) = sound_views(&st, &show, &ff, names, colors);
+        let buses = bf_content::fighter_buses(&ff).map_err(|e| plain(&e))?;
+        let buses = [buses[0].as_str(), buses[1].as_str()];
+        let (mut checks, lanes) = sound_views(&st, &show, &ff, names, buses, colors);
         for fix in &fixes {
             if let Some(line) = checks.iter_mut().find(|l| l.title == check_title(fix.name)) {
                 line.note = format!("{} {}", line.note, fix.note);
@@ -736,7 +755,7 @@ impl Worker {
         let_through(&mut checks);
         let audio = AudioTake {
             samples: st.master.iter().map(|f| [f[0] as f32, f[1] as f32]).collect(),
-            stems: stems_by_lane(&st.stems, names),
+            stems: stems_by_lane(&st.stems, names, buses),
         };
         drop(st);
         drop(turn);
@@ -785,6 +804,7 @@ fn sound_views(
     show: &Show,
     ff: &bf_core::fightfile::FightFile,
     names: [&str; 2],
+    buses: [&str; 2],
     colors: [[u8; 3]; 2],
 ) -> (Vec<CheckLine>, Vec<Lane>) {
     let plan = BandPlan::of(ff);
@@ -802,7 +822,7 @@ fn sound_views(
             let master = as_wav16(&st.master);
             [levels(&master), loudness(&master, show)]
         });
-        let lanes = lanes(&st.stems, names, colors, show.grid.beat);
+        let lanes = lanes(&st.stems, names, buses, colors, show.grid.beat);
         let [levels_r, loudness_r] = loud_r.join().unwrap_or_else(|p| std::panic::resume_unwind(p));
         let band_r = band_r.join().unwrap_or_else(|p| std::panic::resume_unwind(p));
         (check_lines(&[levels_r, loudness_r, band_r]), lanes)
@@ -1073,7 +1093,8 @@ mod tests {
         .into_iter()
         .map(|(n, s)| (n.to_string(), s.clone()))
         .collect();
-        let got = lanes(&stems, ["TROMBONE", "FLUTE"], [[1, 2, 3], [4, 5, 6]], 0.05);
+        let (names, buses) = (["TROMBONE", "FLUTE"], ["trombone", "flute"]);
+        let got = lanes(&stems, names, buses, [[1, 2, 3], [4, 5, 6]], 0.05);
         let shown: Vec<(LaneGroup, &str, Option<[u8; 3]>)> =
             got.iter().map(|l| (l.group, l.name.as_str(), l.color)).collect();
         assert_eq!(
@@ -1089,7 +1110,7 @@ mod tests {
         assert!(got[3].clips.is_empty());
         // a beat that is no number of samples gives no clips, not a panic
         assert!(
-            lanes(&stems, ["TROMBONE", "FLUTE"], [[0; 3]; 2], f64::NAN)
+            lanes(&stems, names, buses, [[0; 3]; 2], f64::NAN)
                 .iter()
                 .all(|l| l.clips.is_empty())
         );
@@ -1272,9 +1293,9 @@ mod tests {
             .into_iter()
             .map(|(name, v)| (name.to_string(), vec![[v, -v]; 3]))
             .collect();
-        let names = ["FLUTE", "TROMBONE"];
-        let keyed = stems_by_lane(&stems, names);
-        let lane_names: Vec<String> = lanes(&stems, names, [[1, 2, 3], [4, 5, 6]], 0.5)
+        let (names, buses) = (["FLUTE", "TROMBONE"], ["flute", "trombone"]);
+        let keyed = stems_by_lane(&stems, names, buses);
+        let lane_names: Vec<String> = lanes(&stems, names, buses, [[1, 2, 3], [4, 5, 6]], 0.5)
             .into_iter()
             .map(|l| l.name)
             .collect();
@@ -1285,6 +1306,30 @@ mod tests {
         assert_eq!(keys, want);
         let flute = &keyed.iter().find(|(n, _)| n == "Flute").expect("Flute's stem").1;
         assert_eq!(&flute[..], &[[0.5f32, -0.5]; 3]);
+    }
+
+    /// The DRUMS beside a band with a drum kit: each has its lane, told apart by name, and a lane heard alone plays
+    /// its own stem.
+    #[test]
+    fn the_bands_player_of_a_fighters_instrument_has_its_own_lane() {
+        let stems: BTreeMap<String, Vec<[f64; 2]>> = [("drums", 0.25), ("drums fighter", 0.5), ("flute", 0.75)]
+            .into_iter()
+            .map(|(name, v)| (name.to_string(), vec![[v, v]; 3]))
+            .collect();
+        let (names, buses) = (["DRUMS", "FLUTE"], ["drums fighter", "flute"]);
+        let shown: Vec<(LaneGroup, String)> = lanes(&stems, names, buses, [[1, 2, 3], [4, 5, 6]], 0.5)
+            .into_iter()
+            .map(|l| (l.group, l.name))
+            .collect();
+        let want = [
+            (LaneGroup::Fighters, "Drums"),
+            (LaneGroup::Fighters, "Flute"),
+            (LaneGroup::Band, "Band drums"),
+        ];
+        assert_eq!(shown, want.map(|(g, n)| (g, n.to_string())));
+        let keyed = stems_by_lane(&stems, names, buses);
+        let alone = |lane: &str| keyed.iter().find(|(n, _)| n == lane).map(|(_, x)| x[0][0]);
+        assert_eq!([alone("Drums"), alone("Band drums")], [Some(0.5), Some(0.25)]);
     }
 
     #[test]
