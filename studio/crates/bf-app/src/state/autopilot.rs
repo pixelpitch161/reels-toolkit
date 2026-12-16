@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use bf_core::fightfile::{VENUE_MOODS, VENUES};
-use chrono::{NaiveDate, NaiveDateTime, TimeZone as _};
+use chrono::NaiveDate;
 
 use super::{AppState, Effect};
 use crate::model::autopilot::{
@@ -224,23 +224,6 @@ pub(crate) struct Lane {
     enqueued: BTreeSet<(u64, usize)>,
     /// `PauseFinding(true)` was sent and not yet `PauseFinding(false)`.
     paused: bool,
-}
-
-/// The PC's local time at `secs` (seconds since 1970 UTC).
-fn local(secs: u64) -> NaiveDateTime {
-    let secs = i64::try_from(secs).unwrap_or(i64::MAX);
-    chrono::Local
-        .timestamp_opt(secs, 0)
-        .earliest()
-        .map_or_else(NaiveDateTime::default, |t| t.naive_local())
-}
-
-/// The local time `at` in seconds since 1970 UTC (a time skipped by a clock change: an hour later).
-fn utc_of(at: NaiveDateTime) -> u64 {
-    let of = |t: NaiveDateTime| chrono::Local.from_local_datetime(&t).earliest();
-    of(at)
-        .or_else(|| of(at + chrono::Duration::hours(1)))
-        .map_or(0, |t| u64::try_from(t.timestamp()).unwrap_or(0))
 }
 
 /// The request a draft names, as the history links it (`queue_run::video_facts`' rule).
@@ -821,8 +804,10 @@ impl AppState {
         }
         let now = self.clock.now();
         let hold_at = match plan.when {
-            When::Tonight { hour, minute } if by_itself => Some(utc_of(ap::self_start_time(local(now), hour, minute))),
-            When::Tonight { hour, minute } => Some(utc_of(ap::next_time(local(now), hour, minute))),
+            When::Tonight { hour, minute } if by_itself => {
+                Some(ap::utc_of(ap::self_start_time(ap::local_of(now), hour, minute)))
+            }
+            When::Tonight { hour, minute } => Some(ap::utc_of(ap::next_time(ap::local_of(now), hour, minute))),
             When::Now | When::Idle => None,
         };
         let book = &mut self.vm.autopilot.book;
@@ -1055,7 +1040,7 @@ impl AppState {
         {
             return;
         }
-        let now = local(self.clock.now());
+        let now = ap::local_of(self.clock.now());
         let today: NaiveDate = now.date();
         if book.self_started == Some(today) {
             return;
@@ -1222,7 +1207,7 @@ impl AppState {
                 .filter(|(i, _)| *i != pair)
                 .filter_map(|(_, p)| p.post_day),
         );
-        let now = local(self.clock.now());
+        let now = ap::local_of(self.clock.now());
         ap::post_days(&taken, now, self.vm.autopilot.book.rules.post, 1)
             .first()
             .copied()
