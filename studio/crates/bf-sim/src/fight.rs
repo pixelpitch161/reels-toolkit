@@ -781,6 +781,7 @@ impl<'a> Fight<'a> {
                 || b.dive.is_some()
         };
         if dist < r_p + r_q && !apart(0) && !apart(1) {
+            let before = [self.balls[0].p, self.balls[1].p];
             let m = geom::py_max(dist, 1e-9);
             let n = [d[0] / m, d[1] / m];
             let over = r_p + r_q - dist;
@@ -850,6 +851,11 @@ impl<'a> Fight<'a> {
                     p.v = [p.v[0] + (vq - vp) * n[0], p.v[1] + (vq - vp) * n[1]];
                     q.v = [q.v[0] + (vp - vq) * n[0], q.v[1] + (vp - vq) * n[1]];
                 }
+            }
+            // Studio's own: a fighter that a CONSTRICT binds or a TILT plants is not pressed out through the ropes
+            for (k, was) in before.into_iter().enumerate() {
+                kinds::serpent::clash_bound(self, k, was);
+                kinds::bumpers::clash_planted(self, k, was);
             }
             let [p, q] = &mut self.balls;
             for b in [&mut *p, &mut *q] {

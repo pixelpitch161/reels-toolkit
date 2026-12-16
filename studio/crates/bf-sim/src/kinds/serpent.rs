@@ -771,6 +771,20 @@ fn coil_step(f: &mut Fight, k: usize) {
     f.serpent.coil[k] = Some(c);
 }
 
+/// After a clash that found fighter `k` at `was`: one that a CONSTRICT binds and does not move itself (it was caught
+/// mid-hop, at anchor, as a walker) is not pressed out through the ropes. The head runs round it wherever it is, so each
+/// step would follow it out and press again, until both were outside the ring.
+pub fn clash_bound(f: &mut Fight, k: usize, was: V2) {
+    if f.serpent.coil[1 - k].as_ref().is_none_or(|c| c.drag) {
+        return;
+    }
+    let lim = f.rules.a - radius(f, k);
+    for (p, was) in f.balls[k].p.iter_mut().zip(was) {
+        let lim = geom::py_max(lim, was.abs());
+        *p = geom::np_clip(*p, -lim, lim);
+    }
+}
+
 fn great_step(f: &mut Fight, k: usize, dt: f64) {
     let Some(mut g) = f.serpent.great[k].take() else {
         return;
