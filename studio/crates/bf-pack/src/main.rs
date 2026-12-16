@@ -13,7 +13,7 @@ use std::process::ExitCode;
 
 use bf_pack::PackError;
 use bf_pack::fetch::Download;
-use bf_pack::install::{Layout, find_git, install, shortcuts_said, source_copy};
+use bf_pack::install::{Layout, find_git, install, shortcuts_said, source_copy, source_kept_apart};
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
@@ -126,6 +126,11 @@ fn run_install(exe: &Path, from: &Path, root: Option<&Path>, cache: &Path) -> Re
             "Updates follow the copy of the source in {}.",
             config.source.display()
         ));
+        lines.extend(
+            std::fs::canonicalize(&config.source)
+                .ok()
+                .and_then(|p| source_kept_apart(&p)),
+        );
         Ok(lines)
     })();
     // The temporary package goes again, file by file, by its own manifest.

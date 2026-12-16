@@ -2733,6 +2733,17 @@ fn a_failure_is_said_once_by_its_kind_not_gits_words() {
     // And the first kind again, after another, is said again.
     fail(&mut s, offline(20_998));
     assert_eq!(s.vm.notices.len(), notices + 4);
+    // A copy of the source that git cannot make has git's words in it too.
+    let no_copy = |ms: u32| {
+        format!(
+            "The app's copy of the source is not there, and git could not make a new one. Git said \"fatal: unable to \
+             access 'https://github.com/sample/repo/': Failed to connect to github.com port 443 after {ms} ms\"."
+        )
+    };
+    fail(&mut s, no_copy(21_045));
+    assert_eq!(s.vm.notices.len(), notices + 5);
+    fail(&mut s, no_copy(21_311));
+    assert_eq!(s.vm.notices.len(), notices + 5, "nor is this one");
 }
 
 #[test]

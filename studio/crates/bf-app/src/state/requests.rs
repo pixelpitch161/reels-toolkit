@@ -194,6 +194,8 @@ pub(super) enum FailureKind {
     NoFile,
     /// What came is not the list.
     NotTheList,
+    /// There is no copy of the source, and git could not make one.
+    NoCopy,
     /// The copy of the source is not the app's own.
     NotOwnCopy,
     /// Another copy of the app is using the copy of the source.
@@ -204,9 +206,10 @@ pub(super) enum FailureKind {
 
 /// The kind of the failure `why` (the words the upkeep gave).
 pub(super) fn failure_kind(why: &str) -> FailureKind {
-    use crate::update::git::{NO_REQUEST_BRANCH, NO_REQUEST_FILE, NOT_OWN_COPY, REQUESTS_NOT_FETCHED};
+    use crate::update::git::{NO_COPY, NO_REQUEST_BRANCH, NO_REQUEST_FILE, NOT_OWN_COPY, REQUESTS_NOT_FETCHED};
     match why {
         _ if why.starts_with(REQUESTS_NOT_FETCHED) => FailureKind::NotFetched,
+        _ if why.starts_with(NO_COPY) => FailureKind::NoCopy,
         NO_REQUEST_BRANCH => FailureKind::NoBranch,
         NO_REQUEST_FILE => FailureKind::NoFile,
         crate::model::requests::NOT_THE_LIST => FailureKind::NotTheList,
