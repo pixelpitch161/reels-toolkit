@@ -386,6 +386,7 @@ fn the_bad_job_stops_and_the_next_one_runs() {
     let _gpu = gpu();
     let temp = Temp::new("bad job");
     let mut harness = sample_app(&temp);
+    press(&mut harness, "Find fights");
     queue_seed(&mut harness, 902);
     queue_seed(&mut harness, 18433);
     press_starting(&mut harness, "Queue ");
@@ -412,6 +413,7 @@ fn a_late_shortlist_is_not_shown() {
     let (mut harness, side) = hand_app(|engine| boot(engine, &temp));
     side.emit(Event::Roster(sample::roster()));
     harness.run_ok();
+    press(&mut harness, "Find fights");
     described_and_balanced(&mut harness, &side);
     let searches = |side: &EngineSide| -> Vec<u64> {
         received(side)

@@ -2165,6 +2165,10 @@ mod tests {
 
         let fx = s.dispatch(Action::OpenRow(Some(RecipeRow::Balance)));
         pump(&handle, &mut s, fx);
+        // the pair the app opens with waits for Find fights
+        assert_eq!((s.vm.draft.handicap, &s.vm.balance.stats), ([1.0, 1.0], &None));
+        let fx = s.dispatch(Action::SearchOn);
+        pump(&handle, &mut s, fx);
         assert_eq!(s.vm.draft.handicap, BALANCED);
         assert_eq!(s.vm.balance.stats, Some(sample::stats()));
 

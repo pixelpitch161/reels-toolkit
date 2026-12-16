@@ -73,8 +73,7 @@ impl AppState {
             }
             Event::Measured { r#gen, stats } => {
                 if r#gen == self.generation {
-                    self.numbers(stats);
-                    self.kick(fx);
+                    self.measured(stats, fx);
                 }
             }
             // A run that could not finish ends on screen (ruling M2-R29): nothing is running any more, nothing
@@ -213,5 +212,7 @@ impl AppState {
         // The starting pair starts as any new match-up of it does (the kit pair's handicap, its theme's loop).
         self.start_pair();
         self.open_draft(self.vm.draft.clone(), fx);
+        // Nobody picked this pair yet: it waits.
+        self.vm.waiting = true;
     }
 }

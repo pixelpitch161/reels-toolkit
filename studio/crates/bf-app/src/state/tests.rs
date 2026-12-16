@@ -71,10 +71,17 @@ pub(super) fn is_describe(c: &Command) -> bool {
     matches!(c, Command::DescribeFight { .. })
 }
 
-/// A new app that has its roster: FLUTE vs TROMBONE, generation 1.
-pub(super) fn ready() -> AppState {
+/// A new app that has its roster: FLUTE vs TROMBONE, generation 1, as the app opens (the pair waits).
+pub(super) fn opened() -> AppState {
     let (mut s, _) = AppState::new(settings(), queue(), Vec::new(), 8);
     s.apply(Event::Roster(sample::roster()));
+    s
+}
+
+/// `opened`, with the pair taken as one the owner picked: its work starts by itself.
+pub(super) fn ready() -> AppState {
+    let mut s = opened();
+    s.vm.waiting = false;
     s
 }
 
@@ -1046,6 +1053,7 @@ fn showing_keeps_the_view_model() {
 pub(super) fn ready_with(roster: Roster) -> AppState {
     let (mut s, _) = AppState::new(settings(), queue(), Vec::new(), 8);
     s.apply(Event::Roster(roster));
+    s.vm.waiting = false;
     s
 }
 
@@ -1842,6 +1850,137 @@ fn an_uneven_handicap_is_measured() {
         "{fx:?}"
     );
     assert_eq!(count(&fx, is_auto_balance), 0);
+}
+
+/// The work a fight gets: a balance, a measurement or a search.
+fn fight_work(fx: &[Effect]) -> usize {
+    count(fx, is_auto_balance) + count(fx, is_measure) + count(fx, is_start_search)
+}
+
+#[test]
+fn the_opening_pair_waits() {
+    let mut s = opened();
+    assert!(s.vm.waiting);
+    assert_eq!(fight_work(&described(&mut s)), 0);
+    // looking around starts nothing
+    for view in [View::Episodes, View::Settings, View::Desk] {
+        assert_eq!(fight_work(&go(&mut s, view)), 0, "{view:?}");
+    }
+    assert_eq!(fight_work(&s.dispatch(Action::OpenRow(None))), 0);
+    assert!(s.vm.waiting);
+    // Find fights starts the pair's work, its balance first
+    let fx = s.dispatch(Action::SearchOn);
+    assert!(!s.vm.waiting);
+    assert_eq!((count(&fx, is_auto_balance), count(&fx, is_start_search)), (1, 0), "{fx:?}");
+}
+
+#[test]
+fn picking_a_fighter_ends_the_wait() {
+    // another fighter: the new pair's work starts once it is described
+    let mut s = opened();
+    described(&mut s);
+    s.dispatch(pick(1, "TUBA"));
+    assert!(!s.vm.waiting);
+    assert_eq!(fight_work(&described(&mut s)), 1);
+    // the fighter already in the corner is a pick too
+    let mut s = opened();
+    described(&mut s);
+    let name = s.vm.draft.fighters[0].clone();
+    assert_eq!(fight_work(&s.dispatch(pick(0, &name))), 1);
+    // and so are the corners changed over
+    let mut s = opened();
+    described(&mut s);
+    s.dispatch(Action::SwapSides);
+    assert_eq!(fight_work(&described(&mut s)), 1);
+}
+
+#[test]
+fn balancing_or_a_handicap_ends_the_wait() {
+    for action in [Action::AutoBalance, Action::ResetHandicap, handicap(0, 1.5, true)] {
+        let mut s = opened();
+        described(&mut s);
+        assert_eq!(fight_work(&s.dispatch(action.clone())), 1, "{action:?}");
+        assert!(!s.vm.waiting, "{action:?}");
+    }
+}
+
+/// `ready` with the pair at a handicap it did not get by hand, described: it is measured.
+fn at_an_old_handicap() -> AppState {
+    let mut s = ready();
+    let old = Draft {
+        handicap: [2.0, 0.4],
+        ..s.vm.draft.clone()
+    };
+    s.open_draft(old, &mut Vec::new());
+    assert_eq!(count(&described(&mut s), is_measure), 1);
+    s
+}
+
+/// The measurement of the current fight: FLUTE wins `win_share`, and `fit_rate` of the fights fit.
+fn measured(s: &mut AppState, win_share: f64, fit_rate: f64) -> Vec<Effect> {
+    s.apply(Event::Measured {
+        r#gen: s.generation(),
+        stats: crate::model::balance::BalanceStats {
+            win_share,
+            fit_rate,
+            ..sample::stats()
+        },
+    })
+}
+
+#[test]
+fn an_unfair_old_handicap_is_balanced_before_the_search() {
+    // one side wins too often, or no fight fits (Can't make)
+    for (share, fit) in [(1.0, 0.0), (0.7, 0.05), (0.5, 0.0)] {
+        let mut s = at_an_old_handicap();
+        let fx = measured(&mut s, share, fit);
+        assert_eq!((count(&fx, is_auto_balance), count(&fx, is_start_search)), (1, 0), "{fx:?}");
+        assert!(s.vm.balance.running.is_some());
+        // the balance's numbers are taken as they are, also unfair ones: never a second balance
+        let stats = crate::model::balance::BalanceStats {
+            win_share: 0.7,
+            ..sample::stats()
+        };
+        let fx = s.apply(Event::Balanced {
+            r#gen: s.generation(),
+            handicap: [1.1, 0.9],
+            stats,
+        });
+        assert_eq!((count(&fx, is_auto_balance), count(&fx, is_start_search)), (0, 1), "{fx:?}");
+    }
+}
+
+#[test]
+fn a_fair_old_handicap_is_kept() {
+    let mut s = at_an_old_handicap();
+    let fx = measured(&mut s, 0.47, 0.05);
+    assert_eq!((count(&fx, is_auto_balance), count(&fx, is_start_search)), (0, 1), "{fx:?}");
+    assert_eq!(s.vm.draft.handicap, [2.0, 0.4]);
+}
+
+#[test]
+fn a_handicap_set_by_hand_or_by_a_fight_file_is_never_balanced_away() {
+    let mut s = ready();
+    described(&mut s);
+    s.dispatch(handicap(0, 3.0, true));
+    let fx = measured(&mut s, 0.95, 0.0);
+    assert_eq!((count(&fx, is_auto_balance), count(&fx, is_start_search)), (0, 1), "{fx:?}");
+    // still by hand at another tempo and with the corners changed over
+    s.dispatch(Action::SetBars(36));
+    assert_eq!(count(&measured(&mut s, 0.95, 0.0), is_auto_balance), 0);
+    s.dispatch(Action::SwapSides);
+    described(&mut s);
+    assert_eq!(count(&measured(&mut s, 0.05, 0.0), is_auto_balance), 0);
+
+    let mut s = ready();
+    let file = Draft {
+        handicap: [2.0, 0.4],
+        base: Some("format = 2".to_string()),
+        ..s.vm.draft.clone()
+    };
+    s.open_draft(file, &mut Vec::new());
+    described(&mut s);
+    assert_eq!(count(&measured(&mut s, 1.0, 0.0), is_auto_balance), 0);
 }
 
 #[test]

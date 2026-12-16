@@ -87,6 +87,9 @@ pub struct ViewModel {
     /// fighters (`None` until it has).
     pub pair_music: Option<PairMusic>,
     pub balance: BalanceView,
+    /// The pair is the one the app opened with: its balance and search wait until the owner picks a fighter, starts
+    /// a request or presses a button that works on the fight ("Find fights").
+    pub waiting: bool,
     pub filters: FilterSpec,
     pub shortlist: Shortlist,
     /// The pair's ribbon scale (US6): fixed from the first shortlist that holds 20 fits, kept for the pair, back to
@@ -433,7 +436,7 @@ pub enum Action {
     StopBalance,
     SetFilters(FilterSpec),
     StopSearch,
-    /// Keep searching after a stop.
+    /// Keep searching after a stop; for the pair the app opened with, start its work ("Find fights").
     SearchOn,
     SelectSeed(u64),
     UseSeed,
@@ -698,6 +701,8 @@ pub struct AppState {
     /// The current fighters were described with no problem (`Event::FightInfo`): until then nothing starts by
     /// itself. A change of fighters clears it.
     fighters_known: bool,
+    /// The draft's handicap was set by hand: measured, never balanced away.
+    by_hand: bool,
     /// A handicap slider or field is held: nothing starts by itself until it is let go.
     held: bool,
     /// The pair's ribbon scale is fixed (`ViewModel.ribbon`); a change of fighters frees it.
@@ -749,6 +754,7 @@ impl AppState {
             fight_problem: None,
             pair_music: None,
             balance: BalanceView::default(),
+            waiting: false,
             filters: FilterSpec::default(),
             shortlist: idle_shortlist(settings.workers),
             ribbon: RibbonScale::DEFAULT,
@@ -832,6 +838,7 @@ impl AppState {
             balance_stopped: false,
             balance_failed: false,
             fighters_known: false,
+            by_hand: false,
             held: false,
             ribbon_fixed: false,
             previews_asked: false,

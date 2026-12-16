@@ -41,8 +41,9 @@ pub fn vm() -> ViewModel {
         problem: None,
         music: Some(sample::pair_music(&state.vm.draft)),
     });
-    // The description starts the balance at once (US3); the screens are drawn at the moment before it does.
-    state.vm.balance = Default::default();
+    // The screens are drawn for a picked pair, at the moment before its balance starts (US3); `desk::waiting` is the
+    // pair the app opens with.
+    state.vm.waiting = false;
     let mut vm = state.vm;
     vm.status = AppState::showing(vm.clone()).status();
     vm

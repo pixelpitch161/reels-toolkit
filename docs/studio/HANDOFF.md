@@ -187,8 +187,12 @@ its More panel.
   line). Drawers slide over from the right: `requests.rs`, `post.rs`, `queue_drawer.rs`. Episodes is
   `screens/episodes.rs`. Keys: `screens::desk::keys` (R P Q, N next request, H highlights, S star, F, Esc,
   Ctrl+Enter); letters never act while a text field has the keyboard.
-- **Work that starts by itself**: the balance starts once both corners are filled, then the search (US3, settles in
-  `state/fight.rs`); card frames for cards on screen (`engine/frames.rs`); the arena previews when Show opens; the
+- **Work that starts by itself**: the balance starts once the owner picked the pair (a fighter or a request), then the
+  search (US3, settles in `state/fight.rs`). The pair the app opens with waits (`ViewModel::waiting`) until Find
+  fights, Auto-balance or any other change to the fight. An old handicap (a series one, or one found under other
+  settings) is measured, and balanced before the search when it is not Fair (`AppState::measured`); one set by hand or
+  by an opened fight file is kept. The rest starts by itself too: card frames for cards on screen
+  (`engine/frames.rs`); the arena previews when Show opens; the
   request health lane (`engine/health.rs`, `state/health.rs`: auto-balance on half the cores, only while the app is
   idle, once per pair and app version, kept in `config\health.toml`; Fair is 40 to 60%).
 - **Requests**: `config\requests.json` (format 1, `model/requests.rs`), fetched from the branch `ballfight-requests`
