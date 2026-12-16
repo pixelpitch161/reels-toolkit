@@ -94,7 +94,7 @@ pub static GROOVE: Groove = Groove {
             fill: &[],
         },
     ],
-    mix: &[("drums", 4.0), ("kit", -1.5), ("pad", 7.5), ("stabs", 4.5)],
+    mix: &[("kit", -1.5), ("pad", 7.5), ("stabs", 4.5)],
     ..STRAIGHT
 };
 

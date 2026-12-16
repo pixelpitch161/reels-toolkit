@@ -169,13 +169,7 @@ pub static GROOVE: Groove = Groove {
             fill: &[],
         },
     ],
-    mix: &[
-        ("bass", -2.0),
-        ("drums", 1.5),
-        ("horns", 1.5),
-        ("kit", 3.0),
-        ("piano", 3.5),
-    ],
+    mix: &[("bass", -2.0), ("horns", 1.5), ("kit", 3.0), ("piano", 3.5)],
     lows: &["bass"],
     room: Some(BandRoom {
         home: band::CLUB,
