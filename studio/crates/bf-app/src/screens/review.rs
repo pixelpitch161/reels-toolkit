@@ -134,7 +134,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, wall: [Option<&TextureHandle>; 3], out:
             .map_or([0x80; 3], |f| f.color)
     });
     let stories: Vec<_> = vm.review.slots.iter().filter_map(|s| s.story.clone()).collect();
-    let scale = RibbonScale::from_fits(&stories).unwrap_or(vm.ribbon);
+    let scale = RibbonScale::of(&stories);
     let rects: Vec<Rect> = (0..vm.review.slots.len().min(3))
         .map(|i| {
             Rect::from_min_size(
