@@ -1,12 +1,14 @@
 //! The picture of a rework fight (`rework` in the pair rules): the hit points a person sees are times ten, and
 //! the wind-up of a telegraphed attack is drawn. A fight without the rule draws as before.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
 use bf_content::build_picture;
 use bf_core::event::Value;
 use bf_core::fightfile::FightFile;
 use bf_core::recording::Recording;
+use bf_picture::bold::hits::NumKind;
 use bf_picture::ring::Picture;
 use bf_picture::scene::{R_BALL, to_world};
 use bf_sim::Setup;
@@ -177,4 +179,57 @@ fn a_hits_number_does_not_jump_between_two_frames() {
         }
         assert!(seen > 300, "{left} v {right}: only {seen} frames of numbers");
     }
+}
+
+/// Two numbers of the hits do not stay on top of each other, and the K.O. number leaves the word "K.O." at the top of
+/// the picture free. (Review of 2026-12-16: a number with no room above another one was pushed back on top of it, so
+/// the CRIT!s of a ball at the top edge could not be read; and where the loser fell near the top, in one fight of
+/// five, its number stood on the word.)
+#[test]
+fn the_numbers_of_the_hits_cover_neither_each_other_nor_the_word_ko() {
+    let area = |b: (f64, f64, f64, f64)| (b.2 - b.0).max(0.0) * (b.3 - b.1).max(0.0);
+    let both = |a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)| {
+        area((a.0.max(b.0), a.1.max(b.1), a.2.min(b.2), a.3.min(b.3)))
+    };
+    let mut seen_ko = 0;
+    for (left, right) in [
+        ("PICCOLO", "SNARE DRUM"),
+        ("HARP", "BASS SAX"),
+        ("SUB-CONTRABASS SAX", "SYNTH"),
+        ("PIANO", "VIOLIN"),
+    ] {
+        let (ff, rec) = newest(left, right);
+        let pic = build_picture(Arc::new(rec), &ff).expect("the picture builds");
+        let ctx = pic.ctx();
+        // for how many frames on end two numbers have covered a fifth of the smaller one
+        let mut runs: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+        for f in 0..pic.nf() {
+            let now = ctx.numbers_at(f as f64 / 30.0);
+            for (i, &(j, a)) in now.iter().enumerate() {
+                for &(k, b) in &now[..i] {
+                    let run = runs.entry((k, j)).or_default();
+                    *run = if both(a, b) > 0.2 * area(a).min(area(b)) {
+                        *run + 1
+                    } else {
+                        0
+                    };
+                    // one may pass over the other, within a glide
+                    assert!(
+                        *run <= 8,
+                        "{left} v {right}: number {j} stays on number {k} up to frame {f}"
+                    );
+                }
+                if ctx.hit_fx.nums[j].kind == NumKind::Ko {
+                    seen_ko += 1;
+                    // the word as the captions draw it
+                    assert_eq!(
+                        both(a, (146.0, 100.0, 215.0, 121.0)),
+                        0.0,
+                        "{left} v {right}: the K.O. number stands on the word K.O. in frame {f}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(seen_ko > 100, "only {seen_ko} frames of K.O. numbers");
 }

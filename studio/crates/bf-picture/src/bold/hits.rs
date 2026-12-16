@@ -33,8 +33,11 @@
 //! - WH3 each number on its own side of the ball that was hit, away from the hitter. It keeps that side while it
 //!   shows, and goes over to the other one only when it has come to stand over the hitter's ball ([`side_at`]); one
 //!   that has to make room glides ([`glide`]). (Until the review of 2026-12-16 it was placed afresh for every frame,
-//!   and one number in three jumped when the two balls passed each other.)
-//! - WH4 a newer number on the same fighter sends an older plain or combo number away ([`newer_on`]).
+//!   and one number in three jumped when the two balls passed each other.) It makes room above the numbers that were
+//!   there before it, or below them where there is none above ([`clear_of`]), and the K.O. number stands under the word
+//!   "K.O.".
+//! - WH4 a newer number on the same fighter sends an older plain or combo number away ([`newer_on`]), which holds no
+//!   place from then on.
 //!
 //! Every hit shows at most one number: the K.O. blow, else a crit, else a run of two or more, else the plain
 //! pop-up. All times are in seconds, so 60 fps shows the same effects. Picture only: nothing here touches the
@@ -252,6 +255,8 @@ const JUMP: f64 = 6.0;
 const OVER_S: f64 = 3.0 * F;
 /// ...which is when its box reaches this many pixels from that ball's centre.
 const OVER: f64 = 14.0;
+/// The rounds that settle which numbers go below the ones in their way ([`Way`]); most fights need two.
+const BELOW_ROUNDS: usize = 4;
 
 /// How far a number still is from the place it has to go to, along one side of the screen. `was` holds how far it had
 /// to step aside and the place that took it to: now, then [`GLIDE_S`] / [`GLIDE_N`] before, and so on back to
@@ -310,6 +315,37 @@ pub fn step_aside(mut cx: f64, side: f64, (bw, top, bh): (f64, f64, f64), theirs
         };
     }
     cx
+}
+
+/// Where the top of a number's box `bx` (left, top, right, bottom) goes, between `lo` and `hi`, so that it is clear of
+/// the `banners` and of the `placed` numbers: under a banner and above a number, or `below` it. One that finds no room
+/// above goes below too, and the answer says so (`true`). With no room there either it stays where it is.
+pub fn clear_of(
+    bx: (f64, f64, f64, f64),
+    banners: &[(f64, f64, f64, f64)],
+    placed: &[(f64, f64, f64, f64)],
+    (lo, hi): (f64, f64),
+    below: bool,
+) -> (f64, bool) {
+    let h = bx.3 - bx.1;
+    let past = |below: bool| -> Option<f64> {
+        let mut top = bx.1;
+        for _ in 0..8 {
+            let on = |b: &&(f64, f64, f64, f64)| overlaps((bx.0, top, bx.2, top + h), **b);
+            if let Some(b) = banners.iter().find(on) {
+                top = b.3 + 2.0;
+            } else if let Some(b) = placed.iter().find(on) {
+                top = if below { b.3 + 3.0 } else { b.1 - h - 3.0 };
+            } else {
+                return (lo..=hi).contains(&top).then_some(top);
+            }
+        }
+        None
+    };
+    match (!below).then(|| past(false)).flatten() {
+        Some(top) => (top, false),
+        None => (past(true).unwrap_or(bx.1.clamp(lo, hi)), true),
+    }
 }
 
 /// The number size slider: a line's font size `sc` (pixels to a font pixel) times `k`, in whole font pixels and
@@ -564,8 +600,18 @@ pub struct HitFx {
     pub num_cuts: (f64, f64),
     /// HX1 and HX2: the DODGE and BLOCK tags that show: `(time, fighter, whether it is a block)`.
     pub tags: Vec<(f64, usize, bool)>,
-    /// WH3: the sides of its ball each number takes ([`PictureCtx::number_sides`]).
-    sides: OnceLock<Vec<Vec<(f64, f64)>>>,
+    /// WH3: the way each number goes ([`PictureCtx::number_ways`]).
+    ways: OnceLock<Vec<Way>>,
+}
+
+/// WH3: where a number goes while it shows, worked out once for the whole fight so that it goes there steadily.
+#[derive(Clone, Debug)]
+struct Way {
+    /// The sides of its ball it takes: `(from when, side)`, +1 right and -1 left ([`side_at`]).
+    sides: Vec<(f64, f64)>,
+    /// Whether it goes below the numbers in its way and not above them: there is no room above at some moment while it
+    /// shows ([`clear_of`]).
+    below: bool,
 }
 
 /// One number of the hits at one moment: what it says and where it stands.
@@ -591,8 +637,19 @@ struct Stand {
     /// Its box's width and height.
     bw: f64,
     bh: f64,
+    /// WH4: it gives way to a newer number or to the K.O.'s, and holds no place any more.
+    leaving: bool,
     /// Its box's centre and top.
     at: (f64, f64),
+}
+
+/// A number where it has made room ([`PictureCtx::stands`]).
+struct Placed {
+    stand: Stand,
+    /// How far it had to step aside for that.
+    aside: (f64, f64),
+    /// Whether it went below the numbers in its way ([`clear_of`]).
+    below: bool,
 }
 
 impl Stand {
@@ -698,7 +755,7 @@ impl HitFx {
                     .filter(|e| e.kind == "dodge" || e.kind == "block")
                     .filter_map(|e| Some((e.t, owner(e)?, e.kind == "block"))),
             ),
-            sides: OnceLock::new(),
+            ways: OnceLock::new(),
         }
     }
 }
@@ -1026,14 +1083,15 @@ impl PictureCtx {
         }
     }
 
-    /// WH3: the sides of its ball each number takes, as `(from when, side)`, +1 right and -1 left: away from the
-    /// hitter as its first hit lands, and kept while it shows. Only a number that comes to stand over the hitter's
-    /// ball goes to the other side. (Worked out afresh for every frame, the side changed whenever the two balls
-    /// passed each other, and one number in three jumped across its ball, some of them back and forth.)
-    fn number_sides(&self) -> &[Vec<(f64, f64)>] {
-        self.hit_fx.sides.get_or_init(|| {
+    /// WH3: the way each number goes. It comes up on the side of its ball away from the hitter as its first hit lands,
+    /// and keeps that side while it shows: only a number that comes to stand over the hitter's ball goes to the other
+    /// one. (Worked out afresh for every frame, the side changed whenever the two balls passed each other, and one
+    /// number in three jumped across its ball, some of them back and forth.) In the same way one that would find no
+    /// room above the numbers in its way at some moment goes below them from the start.
+    fn number_ways(&self) -> &[Way] {
+        self.hit_fx.ways.get_or_init(|| {
             let nums = &self.hit_fx.nums;
-            let mut sides: Vec<Vec<(f64, f64)>> = nums
+            let mut ways: Vec<Way> = nums
                 .iter()
                 .map(|n| {
                     let cam = self.camera(n.t0());
@@ -1044,36 +1102,55 @@ impl PictureCtx {
                         _ if n.vic == 0 => -1.0,
                         _ => 1.0,
                     };
-                    vec![(n.t0(), side)]
+                    Way {
+                        sides: vec![(n.t0(), side)],
+                        below: false,
+                    }
                 })
                 .collect();
+            let t_fight = self.show.grid.t_fight;
+            let times = || (0..((self.t_ko - t_fight).max(0.0) / F) as usize).map(|i| t_fight + i as f64 * F);
             // since when each stands over the hitter's ball
             let mut over: Vec<Option<f64>> = vec![None; nums.len()];
-            let t_fight = self.show.grid.t_fight;
-            for i in 0..((self.t_ko - t_fight).max(0.0) / F) as usize {
-                let t = t_fight + i as f64 * F;
+            for t in times() {
                 let cam = self.camera(t);
-                for s in self.showing(&cam, t, &sides) {
-                    let (from, side) = sides[s.j][sides[s.j].len() - 1];
+                for s in self.showing(&cam, t, &ways) {
+                    let way = &mut ways[s.j];
+                    let (from, side) = way.sides[way.sides.len() - 1];
                     let h = self.ball_at(&cam, nums[s.j].att, t);
                     let ball = (h.0 - OVER, h.1 - OVER, h.0 + OVER, h.1 + OVER);
                     let covers = |side: f64| overlaps(s.box_at(s.beside(side)), ball);
-                    let gliding = sides[s.j].len() > 1 && t - from < GLIDE_S;
+                    let gliding = way.sides.len() > 1 && t - from < GLIDE_S;
                     if nums[s.j].kind == NumKind::Ko || gliding || !covers(side) || covers(-side) {
                         over[s.j] = None;
                     } else if t - *over[s.j].get_or_insert(t) >= OVER_S - 1e-9 {
-                        sides[s.j].push((t, -side));
+                        way.sides.push((t, -side));
                         over[s.j] = None;
                     }
                 }
             }
-            sides
+            // one that goes below may leave the next one without room, so a few rounds
+            for _ in 0..BELOW_ROUNDS {
+                let mut more = false;
+                for t in times() {
+                    for p in self.stands(&self.camera(t), t, &ways) {
+                        if p.below && !p.stand.leaving && !ways[p.stand.j].below {
+                            ways[p.stand.j].below = true;
+                            more = true;
+                        }
+                    }
+                }
+                if !more {
+                    break;
+                }
+            }
+            ways
         })
     }
 
     /// The numbers that show at `t` (with the camera of that moment), in the order they came up, each on its side of
-    /// its ball (`sides`: [`PictureCtx::number_sides`]) as if nothing were in its way.
-    fn showing(&self, cam: &Cam, t: f64, sides: &[Vec<(f64, f64)>]) -> Vec<Stand> {
+    /// its ball (`ways`: [`PictureCtx::number_ways`]) as if nothing were in its way.
+    fn showing(&self, cam: &Cam, t: f64, ways: &[Way]) -> Vec<Stand> {
         use HitSize::{Heavy, Solid, Tap};
         let hx = &self.hit_fx;
         let mut out: Vec<Stand> = Vec::new();
@@ -1258,17 +1335,21 @@ impl PictureCtx {
             let mut a = tail_fade(u, life, if n.kind == NumKind::Ko { 8.0 * F } else { 6.0 * F });
             // WH4: a newer number on the same fighter sends a plain number or a combo away at once (a CRIT! and the
             // K.O. keep their time)
+            let mut leaving = false;
             if matches!(n.kind, NumKind::Plain | NumKind::Run)
                 && let Some(t_new) = newer_on(&hx.nums, j, now)
             {
                 a *= (1.0 - (now - t_new) / GIVE_WAY_S).clamp(0.0, 1.0);
+                leaving = true;
             }
-            // WH4 at the end: once the K.O. number is up, every other number gives way to it the same way
+            // WH4 at the end: once the K.O. number is up, every other number gives way to it the same way, on the real
+            // clock as the K.O. number (the fight's clock stands still for the freeze, and they would stay with it)
             if n.kind != NumKind::Ko
                 && let Some(t_ko) = hx.nums.iter().find(|m| m.kind == NumKind::Ko).map(Num::t0)
-                && now > t_ko
+                && t >= t_ko
             {
-                a *= (1.0 - (now - t_ko) / GIVE_WAY_S).clamp(0.0, 1.0);
+                a *= (1.0 - (t - t_ko) / GIVE_WAY_S).clamp(0.0, 1.0);
+                leaving = true;
             }
             if a <= 0.0 {
                 continue;
@@ -1286,7 +1367,7 @@ impl PictureCtx {
             let (side, gap) = if n.kind == NumKind::Ko {
                 ((0.0, 0.0), 40.0)
             } else {
-                (side_at(&sides[j], now), 20.0)
+                (side_at(&ways[j].sides, now), 20.0)
             };
             let mut s = Stand {
                 j,
@@ -1302,6 +1383,7 @@ impl PictureCtx {
                 rise,
                 bw,
                 bh,
+                leaving,
                 at: (0.0, 0.0),
             };
             s.at = s.beside(side.0);
@@ -1310,45 +1392,41 @@ impl PictureCtx {
         out
     }
 
-    /// The numbers that show at `t`, each clear of the banners and of the numbers that came up before it, and how far
-    /// it had to step aside for that.
-    fn stands(&self, cam: &Cam, t: f64) -> Vec<(Stand, (f64, f64))> {
+    /// The numbers that show at `t`, each clear of the banners and of the numbers that came up before it (but for those
+    /// that give way). The K.O. number keeps clear of the word "K.O." at the top of the picture.
+    fn stands(&self, cam: &Cam, t: f64, ways: &[Way]) -> Vec<Placed> {
         let nums = &self.hit_fx.nums;
         let banners = self.banner_boxes(t);
-        let mut placed: Vec<(f64, f64, f64, f64)> = Vec::new();
-        let showing = self.showing(cam, t, self.number_sides());
-        let mut out: Vec<(Stand, (f64, f64))> = Vec::with_capacity(showing.len());
+        let word: Vec<(f64, f64, f64, f64)> = (self.show.cap_ko.iter().filter(|c| c.t1 > c.t0))
+            .filter_map(|c| crate::ui::settled_box(&c.lines))
+            .map(|(x0, y0, x1, y1)| (f64::from(x0), f64::from(y0), f64::from(x1), f64::from(y1) + 1.0))
+            .collect();
+        let showing = self.showing(cam, t, ways);
+        let mut out: Vec<Placed> = Vec::with_capacity(showing.len());
         for mut s in showing {
             let n = &nums[s.j];
             let free = s.at;
-            let (mut cx, mut top) = free;
+            let there = |theirs: bool| -> Vec<(f64, f64, f64, f64)> {
+                (out.iter().map(|p| &p.stand))
+                    .filter(|o| !o.leaving && !(theirs && nums[o.j].vic == n.vic))
+                    .map(|o| o.box_at(o.at))
+                    .collect()
+            };
+            let mut cx = free.0;
             // WH3: a number of the other fighter's in the way moves this one sideways, outward, never on top of it
             if n.kind != NumKind::Ko {
-                let theirs: Vec<(f64, f64, f64, f64)> = out
-                    .iter()
-                    .zip(&placed)
-                    .filter(|((o, _), _)| nums[o.j].vic != n.vic)
-                    .map(|(_, b)| *b)
-                    .collect();
-                cx = s.kept_in((step_aside(cx, s.side.1, (s.bw, top, s.bh), &theirs), top)).0;
+                let cleared = step_aside(cx, s.side.1, (s.bw, free.1, s.bh), &there(true));
+                cx = s.kept_in((cleared, free.1)).0;
             }
-            for _ in 0..4 {
-                let bx = s.box_at((cx, top));
-                if let Some(b) = banners.iter().chain(placed.iter()).find(|b| overlaps(bx, **b)) {
-                    // a banner pushes it below, a number already there pushes it above
-                    if banners.contains(b) {
-                        top = b.3 + 2.0
-                    } else {
-                        top = b.1 - s.bh - 3.0
-                    };
-                } else {
-                    break;
-                }
-            }
+            let above = if n.kind == NumKind::Ko { &word } else { &banners };
+            let room = (f64::from(SAFE.1) + 2.0, HUD_TOP - s.bh - 2.0);
+            let (top, below) = clear_of(s.box_at((cx, free.1)), above, &there(false), room, ways[s.j].below);
             s.at = s.kept_in((cx, top));
-            placed.push(s.box_at(s.at));
-            let aside = (s.at.0 - free.0, s.at.1 - free.1);
-            out.push((s, aside));
+            out.push(Placed {
+                aside: (s.at.0 - free.0, s.at.1 - free.1),
+                stand: s,
+                below,
+            });
         }
         out
     }
@@ -1356,21 +1434,23 @@ impl PictureCtx {
     /// The numbers that show at `t`, each where it is drawn: one that has to step aside, or may step back, glides
     /// there within [`GLIDE_S`].
     fn numbers(&self, cam: &Cam, t: f64) -> Vec<Stand> {
-        let now = self.stands(cam, t);
+        let ways = self.number_ways();
+        let now = self.stands(cam, t, ways);
         if now.is_empty() {
             return Vec::new();
         }
         // how far each had to step aside over the time a glide takes
-        let before: Vec<Vec<(Stand, (f64, f64))>> = (1..=GLIDE_N)
+        let before: Vec<Vec<Placed>> = (1..=GLIDE_N)
             .map(|i| t - GLIDE_S * i as f64 / GLIDE_N as f64)
-            .map(|ti| self.stands(&self.camera(ti), ti))
+            .map(|ti| self.stands(&self.camera(ti), ti, ways))
             .collect();
         now.into_iter()
-            .map(|(mut s, aside)| {
+            .map(|p| {
+                let (mut s, aside) = (p.stand, p.aside);
                 let (mut x, mut y) = (vec![(aside.0, s.at.0)], vec![(aside.1, s.at.1)]);
-                for (w, a) in before.iter().map_while(|was| was.iter().find(|w| w.0.j == s.j)) {
-                    x.push((a.0, w.at.0));
-                    y.push((a.1, w.at.1));
+                for w in (before.iter()).map_while(|was| was.iter().find(|w| w.stand.j == s.j)) {
+                    x.push((w.aside.0, w.stand.at.0));
+                    y.push((w.aside.1, w.stand.at.1));
                 }
                 s.at = s.kept_in((s.at.0 + glide(&x), s.at.1 + glide(&y)));
                 s
@@ -1700,6 +1780,34 @@ mod tests {
         // there and back within a glide: what is left of both
         let there_and_back = glide(&[(0.0, 100.0), (60.0, 160.0), (60.0, 160.0), (0.0, 100.0)]);
         assert!((0.0..=60.0).contains(&there_and_back), "{there_and_back}");
+    }
+
+    #[test]
+    fn a_number_keeps_clear_of_what_is_there_already() {
+        let room = (98.0, 400.0);
+        let up = |bx, banners: &[_], placed: &[_]| clear_of(bx, banners, placed, room, false);
+        let number = (100.0, 200.0, 160.0, 240.0);
+        // free: it stays where it is
+        assert_eq!(up(number, &[], &[]), (200.0, false));
+        assert_eq!(clear_of(number, &[], &[], room, true), (200.0, true));
+        // a number in its way: above it, or below it where it has to; a banner: under it
+        let other = (120.0, 180.0, 180.0, 210.0);
+        assert_eq!(up(number, &[], &[other]), (180.0 - 40.0 - 3.0, false));
+        assert_eq!(clear_of(number, &[], &[other], room, true), (210.0 + 3.0, true));
+        assert_eq!(up(number, &[other], &[]), (210.0 + 2.0, false));
+        // at the top edge there is no room above: below what is there, not on top of it
+        let high = (100.0, 98.0, 160.0, 150.0);
+        let number = (100.0, 105.0, 160.0, 145.0);
+        assert_eq!(up(number, &[], &[high]), (150.0 + 3.0, true));
+        let next = (100.0, 153.0, 160.0, 193.0);
+        assert_eq!(up(number, &[], &[high, next]), (193.0 + 3.0, true));
+        // a banner pushes it down onto a number, which would push it up onto the banner again: below both
+        let banner = (0.0, 98.0, 200.0, 125.0);
+        let under = (100.0, 140.0, 160.0, 180.0);
+        assert_eq!(up(number, &[banner], &[under]), (180.0 + 3.0, true));
+        // nowhere to go: it stays where it is
+        let all = (100.0, 90.0, 160.0, 440.0);
+        assert_eq!(up(number, &[], &[all]), (105.0, true));
     }
 
     #[test]
