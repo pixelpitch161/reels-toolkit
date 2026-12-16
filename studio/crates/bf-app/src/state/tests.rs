@@ -1871,7 +1871,11 @@ fn the_opening_pair_waits() {
     // Find fights starts the pair's work, its balance first
     let fx = s.dispatch(Action::SearchOn);
     assert!(!s.vm.waiting);
-    assert_eq!((count(&fx, is_auto_balance), count(&fx, is_start_search)), (1, 0), "{fx:?}");
+    assert_eq!(
+        (count(&fx, is_auto_balance), count(&fx, is_start_search)),
+        (1, 0),
+        "{fx:?}"
+    );
 }
 
 #[test]
@@ -1934,7 +1938,11 @@ fn an_unfair_old_handicap_is_balanced_before_the_search() {
     for (share, fit) in [(1.0, 0.0), (0.7, 0.05), (0.5, 0.0)] {
         let mut s = at_an_old_handicap();
         let fx = measured(&mut s, share, fit);
-        assert_eq!((count(&fx, is_auto_balance), count(&fx, is_start_search)), (1, 0), "{fx:?}");
+        assert_eq!(
+            (count(&fx, is_auto_balance), count(&fx, is_start_search)),
+            (1, 0),
+            "{fx:?}"
+        );
         assert!(s.vm.balance.running.is_some());
         // the balance's numbers are taken as they are, also unfair ones: never a second balance
         let stats = crate::model::balance::BalanceStats {
@@ -1946,7 +1954,11 @@ fn an_unfair_old_handicap_is_balanced_before_the_search() {
             handicap: [1.1, 0.9],
             stats,
         });
-        assert_eq!((count(&fx, is_auto_balance), count(&fx, is_start_search)), (0, 1), "{fx:?}");
+        assert_eq!(
+            (count(&fx, is_auto_balance), count(&fx, is_start_search)),
+            (0, 1),
+            "{fx:?}"
+        );
     }
 }
 
@@ -1954,7 +1966,11 @@ fn an_unfair_old_handicap_is_balanced_before_the_search() {
 fn a_fair_old_handicap_is_kept() {
     let mut s = at_an_old_handicap();
     let fx = measured(&mut s, 0.47, 0.05);
-    assert_eq!((count(&fx, is_auto_balance), count(&fx, is_start_search)), (0, 1), "{fx:?}");
+    assert_eq!(
+        (count(&fx, is_auto_balance), count(&fx, is_start_search)),
+        (0, 1),
+        "{fx:?}"
+    );
     assert_eq!(s.vm.draft.handicap, [2.0, 0.4]);
 }
 
@@ -1964,7 +1980,11 @@ fn a_handicap_set_by_hand_or_by_a_fight_file_is_never_balanced_away() {
     described(&mut s);
     s.dispatch(handicap(0, 3.0, true));
     let fx = measured(&mut s, 0.95, 0.0);
-    assert_eq!((count(&fx, is_auto_balance), count(&fx, is_start_search)), (0, 1), "{fx:?}");
+    assert_eq!(
+        (count(&fx, is_auto_balance), count(&fx, is_start_search)),
+        (0, 1),
+        "{fx:?}"
+    );
     // still by hand at another tempo and with the corners changed over
     s.dispatch(Action::SetBars(36));
     assert_eq!(count(&measured(&mut s, 0.95, 0.0), is_auto_balance), 0);
