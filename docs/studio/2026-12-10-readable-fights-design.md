@@ -105,7 +105,8 @@ least once between two frames, some of them back and forth. Now:
 - A number that gives way (WH4) holds no place any more: the newer one comes up at its own place at once and no longer
   above the old one, from where it dropped down 0.1 s later.
 - The K.O. number keeps clear of the word "K.O." at the top of the picture and stands under it. In 199 of the 990
-  fights, those that end near the top corner, it covered the word. The other numbers give way to it on the real clock:
-  the fight's clock stands still during the K.O. freeze, so they used to stay up with it.
+  fights, those that end near the top corner, it covered the word. The other numbers, and a DODGE or BLOCK from right
+  before the K.O., give way to it on the real clock: the fight's clock stands still during the K.O. freeze, so they
+  used to stay up with it.
 
 The place of a number is still a function of the time alone, so the preview and the render show the same.

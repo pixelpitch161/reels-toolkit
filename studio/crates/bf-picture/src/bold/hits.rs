@@ -1148,6 +1148,14 @@ impl PictureCtx {
         })
     }
 
+    /// WH4 at the end: what is left at `t` of a number or a tag that gives way to the K.O. number, once that is up. It
+    /// goes by the real clock, as the K.O. number does: the fight's stands still for the freeze, and what went by that
+    /// one stayed up with the K.O. number.
+    fn left_at_ko(&self, t: f64) -> Option<f64> {
+        let t_ko = self.hit_fx.nums.iter().find(|n| n.kind == NumKind::Ko)?.t0();
+        (t >= t_ko).then(|| (1.0 - (t - t_ko) / GIVE_WAY_S).clamp(0.0, 1.0))
+    }
+
     /// The numbers that show at `t` (with the camera of that moment), in the order they came up, each on its side of
     /// its ball (`ways`: [`PictureCtx::number_ways`]) as if nothing were in its way.
     fn showing(&self, cam: &Cam, t: f64, ways: &[Way]) -> Vec<Stand> {
@@ -1342,13 +1350,11 @@ impl PictureCtx {
                 a *= (1.0 - (now - t_new) / GIVE_WAY_S).clamp(0.0, 1.0);
                 leaving = true;
             }
-            // WH4 at the end: once the K.O. number is up, every other number gives way to it the same way, on the real
-            // clock as the K.O. number (the fight's clock stands still for the freeze, and they would stay with it)
+            // WH4 at the end: every other number gives way to the K.O. number the same way
             if n.kind != NumKind::Ko
-                && let Some(t_ko) = hx.nums.iter().find(|m| m.kind == NumKind::Ko).map(Num::t0)
-                && t >= t_ko
+                && let Some(left) = self.left_at_ko(t)
             {
-                a *= (1.0 - (t - t_ko) / GIVE_WAY_S).clamp(0.0, 1.0);
+                a *= left;
                 leaving = true;
             }
             if a <= 0.0 {
@@ -1522,28 +1528,28 @@ impl PictureCtx {
             }
         }
         // HX1 and HX2: a dodge and a block are named
-        for &(tt, k, block) in &hx.tags {
-            let (age, life) = (tc - tt, 0.55);
-            if !(0.0..life).contains(&age) {
-                continue;
-            }
+        for (k, block, age, a) in self.tags_at(t) {
             let (word, col) = if block { ("BLOCK", ICE) } else { ("DODGE", WHITE) };
             let c = self.ball_at(cam, k, tc);
             let (w, _) = text_size(word, 2);
             let cx =
                 c.0.clamp(f64::from(SAFE.0) + 2.0 + w / 2.0, f64::from(SAFE.2) - 2.0 - w / 2.0);
             let sc = 2 + u32::from(age < 2.0 * F);
-            text(
-                img,
-                word,
-                cx,
-                c.1 - 48.0 - 10.0 * ease_out(age / 0.2),
-                sc,
-                col,
-                INK,
-                tail_fade(age, life, 0.15),
-            );
+            text(img, word, cx, c.1 - 48.0 - 10.0 * ease_out(age / 0.2), sc, col, INK, a);
         }
+    }
+
+    /// HX1 and HX2: the tags that show at `t`: `(fighter, whether it is a block, since when in seconds, how strong)`.
+    pub fn tags_at(&self, t: f64) -> Vec<(usize, bool, f64, f64)> {
+        const LIFE: f64 = 0.55;
+        let tc = self.fx_clock(t);
+        let left = self.left_at_ko(t).unwrap_or(1.0);
+        (self.hit_fx.tags.iter())
+            .map(|&(tt, k, block)| (k, block, tc - tt))
+            .filter(|(_, _, age)| (0.0..LIFE).contains(age))
+            .map(|(k, block, age)| (k, block, age, tail_fade(age, LIFE, 0.15) * left))
+            .filter(|tag| tag.3 > 0.0)
+            .collect()
     }
 
     /// B2 and K2's bar, on the finished bytes after the HUD: a heavy hit's crack on the bar, the loser's bar

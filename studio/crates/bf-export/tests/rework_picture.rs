@@ -233,3 +233,19 @@ fn the_numbers_of_the_hits_cover_neither_each_other_nor_the_word_ko() {
     }
     assert!(seen_ko > 100, "only {seen_ko} frames of K.O. numbers");
 }
+
+/// A DODGE or a BLOCK from right before the K.O. gives way to the K.O. number as the other numbers do. (The fight's
+/// clock stands still for the freeze, and the word stayed up with it, over the K.O. number.)
+#[test]
+fn a_dodge_from_right_before_the_ko_gives_way_to_it() {
+    let (ff, rec) = newest("SOPRANO SAX", "HORN");
+    let t_ko = rec.t_ko.expect("a K.O.");
+    let pic = build_picture(Arc::new(rec), &ff).expect("the picture builds");
+    let showing = |t: f64| pic.ctx().tags_at(t).iter().filter(|tag| tag.3 > 0.0).count();
+    assert_eq!(
+        showing(t_ko - 0.01),
+        1,
+        "this fight has no DODGE right before its K.O. any more: the test needs another one"
+    );
+    assert_eq!(showing(t_ko + 0.11), 0);
+}
