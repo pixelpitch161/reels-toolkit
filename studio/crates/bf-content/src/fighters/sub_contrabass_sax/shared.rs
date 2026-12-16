@@ -220,7 +220,6 @@ pub(super) struct Fall {
     pub(super) len: f64,
     pub(super) half: f64,
     pub(super) locked: bool,
-    pub(super) to_land: f64,
     pub(super) landed: Option<f64>,
 }
 
@@ -291,7 +290,6 @@ impl SubContrabassSaxLook {
             len,
             half,
             locked: lock.is_some(),
-            to_land: to_land - age,
             landed,
         })
     }

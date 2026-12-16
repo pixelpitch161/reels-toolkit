@@ -1731,7 +1731,9 @@ impl PictureCtx {
 
     /// Confetti (or petals) raining after the K.O. and, with `abilities`, after every ability.
     fn confetti(&self, img: &mut Img<f64>, t: f64, cols: &[V3], abilities: bool) {
-        let mut bursts: Vec<(f64, f64)> = vec![(self.t_ko, 1.0)];
+        // (a winner with its own confetti) no K.O. burst of the arena's paper
+        let own = self.looks.get(self.win).is_some_and(|l| l.own_confetti());
+        let mut bursts: Vec<(f64, f64)> = vec![(self.t_ko, if own { 0.0 } else { 1.0 })];
         if abilities {
             for e in &self.rec.events {
                 if e.kind == "ability" {

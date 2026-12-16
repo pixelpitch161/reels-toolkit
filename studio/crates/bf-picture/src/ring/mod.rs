@@ -638,7 +638,11 @@ impl Picture {
         }
         p.shk = effects::shake(&p, &looks);
         p.wave_ev = ropes::wave_events(&p, &looks);
-        (p.parts, p.traj) = shards::shards(p.shard_seed, p.p_ko[p.lose], &looks[p.lose].shards());
+        (p.parts, p.traj) = if looks[p.lose].shatters() {
+            shards::shards(p.shard_seed, p.p_ko[p.lose], &looks[p.lose].shards())
+        } else {
+            (Vec::new(), Vec::new())
+        };
         p.flash_t = arena::flash_times(&p.rec.events, &looks, p.t_ko);
         p.looks = looks;
         // every effect, once, in time order

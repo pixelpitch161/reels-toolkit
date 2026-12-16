@@ -230,10 +230,17 @@ fn vs() -> Word {
 
 /// The two names of `_layout()`, each on one line or, where `lines` has it (the kit's `TITLE_LINES`), on two.
 fn name_words(name_a: &str, name_b: &str, lines: &std::collections::BTreeMap<String, (String, String)>) -> [Word; 2] {
-    let a = match lines.get(name_a) {
+    // the fight file's lines, else the card's own for a long name ([`crate::names::card_lines`])
+    let split = |name: &str| {
+        lines
+            .get(name)
+            .cloned()
+            .or_else(|| crate::names::card_lines(name).map(|(l1, l2)| (l1.to_string(), l2.to_string())))
+    };
+    let a = match split(name_a) {
         // #38: a long name on two lines, each at the scale that fits the longest
         Some((l1, l2)) => {
-            let sa = fit_scale(l1, 320).min(fit_scale(l2, 320));
+            let sa = fit_scale(&l1, 320).min(fit_scale(&l2, 320));
             let (ha, ra) = (7 * sa as i32, outline(sa));
             // gap = ha + 2 * ra - 2: the line pitch, the outlines just touching
             let gap = ha + 2 * ra - 2;
@@ -242,7 +249,7 @@ fn name_words(name_a: &str, name_b: &str, lines: &std::collections::BTreeMap<Str
             let half = f64::from(gap) / 2.0;
             Word {
                 lines: Some([(l1.clone(), -half), (l2.clone(), half)]),
-                w: Some(mask_w(l1, sa).max(mask_w(l2, sa))),
+                w: Some(mask_w(&l1, sa).max(mask_w(&l2, sa))),
                 h: Some(ha + gap),
                 ..Word::plain(name_a, sa, 180.0, f64::from(cy0) + half, Panel::Left)
             }
@@ -264,11 +271,11 @@ fn name_words(name_a: &str, name_b: &str, lines: &std::collections::BTreeMap<Str
             (py::floor_div(300.0 - wb / 2.0 - rb, 10.0) * 10.0) as i32
         }
     };
-    let b = match lines.get(name_b) {
+    let b = match split(name_b) {
         // #40: name B on two lines too; the lower line sits where a one-line name would
         Some((l1, l2)) => {
-            let sb = fit_scale(l1, 280).min(fit_scale(l2, 280));
-            let wb = mask_w(l1, sb).max(mask_w(l2, sb));
+            let sb = fit_scale(&l1, 280).min(fit_scale(&l2, 280));
+            let wb = mask_w(&l1, sb).max(mask_w(&l2, sb));
             let (hb, rb) = (7 * sb as i32, outline(sb));
             let gap = hb + 2 * rb - 2;
             let cxb = cx_of(f64::from(wb), f64::from(rb));

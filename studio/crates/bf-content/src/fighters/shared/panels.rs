@@ -394,33 +394,118 @@ pub fn bass_sax(base: &mut RgbF) {
     });
 }
 
-/// SUB-CONTRABASS SAX: its 13 metre wave on black lacquer. Wide wavefronts roll out from the panel's outer corner,
-/// each a thin gold-lit crest with a soft swell behind it, and a ruler runs across them: a tick every tenth of a
-/// wave and a long one at each crest, the way its record length is measured.
+/// SUB-CONTRABASS SAX: a sheet of its black lacquer (ZC15, Aedan's pick of 2026-12-14). Deep black, lifted toward
+/// its outer corner, with the hard-edged reflection of a window across it. The bold card's own sweep of light runs
+/// across it as a sheen; its key cups and drips at the divider are [`sub_contrabass_sax_deco`].
 pub fn sub_contrabass_sax(base: &mut RgbF) {
+    const DEEP: [f64; 3] = [14.0, 12.0, 20.0];
+    const LIFT: [f64; 3] = [58.0, 52.0, 74.0];
     let (w, h) = (base.w as f64, base.h as f64);
-    shade(base, |x, y, s| {
-        let r = from_corner(x, y, s, w, h);
-        let ph = (r / 150.0).fract();
-        // the crest, lit, and the swell that follows it
-        if ph < 0.035 {
-            return (1.0, 0.2);
+    let side = layout::side();
+    for y in 0..base.h {
+        for x in 0..base.w {
+            let s = side.px(x, y)[0];
+            let (xf, yf) = (x as f64 + 0.5, y as f64 + 0.5);
+            let (dx, dy) = if s > 0.0 { (xf, yf) } else { (w - xf, h - yf) };
+            // the lacquer, lifted toward the corner
+            let d = dmath::hypot(dx - 70.0, dy - 60.0);
+            let g = (1.0 - d / 330.0).max(0.0);
+            let g = g * g;
+            let mut c = [0, 1, 2].map(|i| DEEP[i] + (LIFT[i] - DEEP[i]) * g);
+            // the window's reflection: a wide pane with a hard bright edge and a thin one, fading down the panel
+            let q = dx + 0.6 * dy;
+            let fade = (1.0 - dy / 380.0).clamp(0.0, 1.0);
+            let lift = if (150.0..152.5).contains(&q) {
+                70.0
+            } else if (152.5..180.0).contains(&q) {
+                34.0
+            } else if (194.0..201.0).contains(&q) {
+                26.0
+            } else {
+                0.0
+            };
+            for v in &mut c {
+                *v += lift * fade;
+            }
+            base.px_mut(x, y).copy_from_slice(&c);
         }
-        if ph < 0.3 {
-            return (1.0, 0.075 * (1.0 - ph / 0.3));
-        }
-        // the ruler: ticks along the lines that run out of the corner at 30 and 60 degrees
-        let (dx, dy) = if s > 0.0 { (x, y) } else { (w - x, h - y) };
-        let a = dmath::atan2(dy, dx).to_degrees();
-        let long = if ph > 0.93 { 20.0 } else { 9.0 };
-        for at in [30.0, 60.0] {
-            let off = ((a - at).to_radians() * r).abs();
-            if off < long && (r / 15.0).fract() < 0.14 {
-                return (1.0, 0.11);
+    }
+}
+
+/// SUB-CONTRABASS SAX on the bold VS card, fixed to the divider (ZC15): a row of gold key cups just inside its
+/// panel, and drips of its black lacquer hanging off the divider, each with a pale rim and a bead at its end (on
+/// the enemy's gold when its panel is the top left one). `side`: its panel (0 the top left).
+pub fn sub_contrabass_sax_deco(side: usize) -> (RgbF, bf_picture::img::Img<f64>) {
+    use bf_picture::img::Img;
+    const LAC: [f64; 3] = [16.0, 13.0, 22.0];
+    const SHEEN: [f64; 3] = [180.0, 172.0, 214.0];
+    const WHITE: [f64; 3] = [255.0, 252.0, 244.0];
+    const GOLD: [f64; 3] = [236.0, 190.0, 84.0];
+    const GOLD_D: [f64; 3] = [126.0, 90.0, 32.0];
+    const INK: [f64; 3] = [22.0, 14.0, 30.0];
+    let (wn, hn) = (bf_picture::config::W, bf_picture::config::H);
+    let mut pic: RgbF = Img::new(wn, hn, 3);
+    let mut alpha: Img<f64> = Img::new(wn, hn, 1);
+    let sd = layout::side();
+    let dd = layout::dd();
+    let mine = if side == 0 { 1.0 } else { -1.0 };
+    let div_y = |x: f64| layout::DA[1] + (layout::DB[1] - layout::DA[1]) * x / wn as f64;
+    let drips: Vec<(f64, f64)> = (0..7)
+        .map(|i| {
+            let fi = f64::from(i);
+            (
+                40.0 + 48.0 * fi + 6.0 * dmath::sin(fi * 2.3),
+                12.0 + 26.0 * (0.5 + 0.5 * dmath::sin(fi * 1.7 + 0.6)),
+            )
+        })
+        .collect();
+    for y in 0..hn {
+        for x in 0..wn {
+            let s = sd.px(x, y)[0] * mine;
+            let (xf, yf) = (x as f64 + 0.5, y as f64 + 0.5);
+            let mut c: Option<[f64; 3]> = None;
+            // the key cups, on a line 12 px inside its panel, one every 40 px along the divider
+            let along = (xf - layout::DA[0]) * dd[0] + (yf - layout::DA[1]) * dd[1];
+            let ca = (along - 20.0).rem_euclid(40.0) - 20.0;
+            let r = dmath::hypot(ca, s - 12.0);
+            if r < 5.8 {
+                c = Some(if r >= 4.7 {
+                    INK
+                } else if r >= 2.9 {
+                    GOLD
+                } else if dmath::hypot(ca + 1.0, s - 13.0) < 1.0 {
+                    [255.0, 244.0, 200.0]
+                } else {
+                    GOLD_D
+                });
+            }
+            // the drips: down off the divider, thinning to a bead
+            let dy0 = div_y(xf);
+            for &(dxp, len) in &drips {
+                let off = xf - dxp;
+                let down = yf - dy0;
+                let bead = len;
+                let rb = dmath::hypot(off, down - bead);
+                let half = 2.4 - 0.9 * (down / len).clamp(0.0, 1.0);
+                if rb < 3.8 {
+                    c = Some(if dmath::hypot(off + 1.3, down - bead + 1.3) < 1.1 {
+                        WHITE
+                    } else {
+                        LAC
+                    });
+                } else if (-1.0..bead).contains(&down) && off.abs() < half {
+                    c = Some(if off < -half + 1.0 { SHEEN } else { LAC });
+                } else if rb < 5.0 || ((-1.0..bead).contains(&down) && off.abs() < half + 1.0) {
+                    c = Some(SHEEN);
+                }
+            }
+            if let Some(c) = c {
+                pic.px_mut(x, y).copy_from_slice(&c);
+                alpha.px_mut(x, y)[0] = 1.0;
             }
         }
-        (1.0, 0.0)
-    });
+    }
+    (pic, alpha)
 }
 
 /// SOPRILLO SAX: the rings it runs. Rows of small closed loops, each a thin bright line with a shadow inside it,

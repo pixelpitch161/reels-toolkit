@@ -267,11 +267,24 @@ pub trait Look: Send + Sync {
         None
     }
 
+    /// The colour its name takes on the VS card, where that is not the colour the HUD writes it in
+    /// ([`Look::hud_colour`], else its roster colour); the card lightens it as it lightens every name.
+    fn title_name_colour(&self) -> Option<[f64; 3]> {
+        None
+    }
+
     /// `title_pattern(base)` with the card's layout: the words and the balls of this card (Python's
     /// `title.WORDS` and `title.BALLS`, which the fight file's opt-ins change). This is what the card calls; the
     /// default is [`Look::title_pattern`], which does not need them.
     fn title_pattern_with(&self, base: &mut RgbF, card: &Layout) {
         self.title_pattern(base)
+    }
+
+    /// Its things on the bold VS card that cross the divider or must stay put while its panel drifts: a picture
+    /// over the whole card and its opacity (one channel). The bold card draws it on each door's half, under the
+    /// balls and the words. `side` is its panel (0 the top left), `card` the card's layout. `None`: nothing.
+    fn title_deco(&self, side: usize, card: &Layout) -> Option<(RgbF, Img<f64>)> {
+        None
     }
 
     /// Opt-in: how many pictures its panel on the bold VS card loops through, at 15 a second; 0 (the default)
@@ -427,6 +440,19 @@ pub trait Look: Send + Sync {
 
     /// `fx_after()`: effects after the event pass.
     fn fx_after(&self, p: &PictureCtx, fx: &mut Fx) {}
+
+    /// Whether it shatters at its K.O. (it lost): the 24 glass shards and its own parts ([`Look::shards`]). A look
+    /// that answers `false` has no parts at all and draws its own K.O. from its tail (its `state` in
+    /// [`Phase::Tail`], where the ring has it shattered and unseen until the glide home).
+    fn shatters(&self) -> bool {
+        true
+    }
+
+    /// Whether it rains its own confetti when it wins: then the arena leaves out its K.O. confetti (its paper only,
+    /// not its streamers or its other bursts) and the look draws the confetti itself.
+    fn own_confetti(&self) -> bool {
+        false
+    }
 
     /// `ko_fx(pos)`: its K.O. spray (it lost): particles from where it shattered.
     fn ko_fx(&self, p: &PictureCtx, fx: &mut Fx, pos: V3) {

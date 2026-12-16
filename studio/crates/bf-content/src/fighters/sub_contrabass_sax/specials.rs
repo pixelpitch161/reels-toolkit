@@ -1,27 +1,20 @@
-//! SUB-CONTRABASS SAX's three specials in the picture (the looks Aedan picked on Dec 9, 2026): 13 METRES turns the
-//! floor into a SUBWOOFER, WORLD RECORD is measured with a TAPE MEASURE, and 164 YEARS counts up on blueprint paper
-//! while the horn arrives in lengths that drop into its lane (SOME ASSEMBLY REQUIRED), then is built.
+//! SUB-CONTRABASS SAX's last special in the picture (the look Aedan picked on Dec 9, 2026; 13 METRES is in
+//! `flood.rs`, WORLD RECORD in `record.rs`): 164 YEARS counts up on blueprint paper while the horn arrives in lengths
+//! that drop into its lane (SOME ASSEMBLY REQUIRED), then is built.
 
-use bf_core::dmath::{self, PI, TAU};
+use bf_core::dmath::{self, PI};
 use bf_core::event::Event;
 use bf_picture::bold;
-use bf_picture::bold::floor::{self, Family};
+use bf_picture::bold::floor;
 use bf_picture::bold::px;
-use bf_picture::camera::{Cam, V3};
+use bf_picture::camera::V3;
 use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Pic};
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::{A, R_BALL as R};
 
-use super::attacks::{FIRE, arc_pts, inside, runs};
+use super::attacks::{FIRE, inside};
 use super::look::{KEYS, LACQUER, SubContrabassSaxLook};
 use super::shared::{BACK, BLUE, CHALK, DARKEN, PAPER, RED, WARM, digits, dir, plate_c, recent, tower, world_ring};
-
-/// Light that undoes `DARKEN`.
-const UNDARK: V3 = [0.55, 0.55, 0.45];
-/// A ribbon's red.
-const RIBBON: V3 = [214.0, 44.0, 52.0];
-/// A tape measure's yellow.
-const TAPE: V3 = [250.0, 214.0, 62.0];
 
 /// How far the lane from `from` along `d` runs before it meets the ropes.
 fn lane_reach(from: [f64; 2], d: [f64; 2]) -> f64 {
@@ -35,187 +28,6 @@ fn lane_reach(from: [f64; 2], d: [f64; 2]) -> f64 {
 }
 
 impl SubContrabassSaxLook {
-    // ---- 13 METRES, the subwoofer
-
-    /// The lights go down and the whole floor is a speaker, pumping on every eighth; round the sax it is calm.
-    pub(super) fn far_canvas(&self, ic: &mut [V3], c: &CanvasCtx<'_>, e: &Event, age: f64, me: [f64; 2], beat: f64) {
-        let (secs, r0) = (e.f(3), e.f(4));
-        if age >= secs {
-            return;
-        }
-        let k_in = (age / 0.3).min(1.0) * ((secs - age) / 0.3).min(1.0);
-        let ph = (age / (0.5 * beat)).fract();
-        let pulse = (1.0 - ph / 0.5).max(0.0);
-        floor::disc(ic, c, 0.0, 0.0, 9.0, DARKEN, 1.45 * k_in);
-        floor::disc(ic, c, me[0], me[1], r0, UNDARK, 1.45 * k_in);
-        floor::disc(
-            ic,
-            c,
-            me[0],
-            me[1],
-            r0,
-            [0.5, 0.4, 0.12],
-            0.7 * k_in * (0.55 + 0.45 * pulse),
-        );
-        for i in 1..=5 {
-            let r = r0 + f64::from(i) * 0.72 + 0.16 * pulse;
-            floor::ring(ic, c, me[0], me[1], r, 0.07, WARM, 1.5 * k_in * (0.45 + 0.55 * pulse));
-        }
-    }
-
-    /// The calm circle's edge, the speaker's rings, and the enemy shaking while it is out on the floor.
-    pub(super) fn far_ink(&self, img: &mut Pic, f: &FrameCtx<'_>, e: &Event, age: f64, beat: f64, drawn: &[DrawnBall]) {
-        let (secs, r0) = (e.f(3), e.f(4));
-        if age >= secs {
-            return;
-        }
-        let (cam, k) = (f.cam, self.k);
-        let pos = f.fs[k].p;
-        let k_in = (age / 0.3).min(1.0) * ((secs - age) / 0.3).min(1.0);
-        let ph = (age / (0.5 * beat)).fract();
-        let pulse = (1.0 - ph / 0.5).max(0.0);
-        // the calm circle's edge
-        for run in runs(cam, &arc_pts(pos[0], pos[1], r0, 0.0, TAU, 56), 0.03, drawn) {
-            px::ink_polyline(img, &run, 2.5 + 2.5 * pulse, bold::GOLD, k_in);
-        }
-        for i in 1..=5 {
-            let r = r0 + f64::from(i) * 0.72 + 0.16 * pulse;
-            for run in runs(cam, &arc_pts(pos[0], pos[1], r, 0.0, TAU, 72), 0.03, drawn) {
-                px::polyline(img, &run, 1.5 + 2.0 * pulse, bold::GOLD, k_in * (0.55 + 0.45 * pulse));
-            }
-        }
-        if let Some(d) = drawn.iter().find(|d| d.k == k) {
-            px::ink_ring(
-                img,
-                d.s,
-                d.rp * (1.12 + 0.1 * pulse),
-                2.0 + 3.0 * pulse,
-                bold::GOLD,
-                k_in,
-            );
-        }
-        // the enemy shakes while it is out on the floor
-        if let Some(o) = drawn.iter().find(|d| d.k == 1 - k) {
-            let q = f.fs[1 - k].p;
-            if dmath::hypot(q[0] - pos[0], q[1] - pos[1]) > r0 {
-                for i in 0..3 {
-                    let y = o.s.1 + o.rp * (0.9 + 0.3 * f64::from(i));
-                    let wob = 3.0 * dmath::sin(f.t * 40.0 + f64::from(i));
-                    let zig: Vec<(f64, f64)> = (0..=6)
-                        .map(|j| {
-                            let x = o.s.0 - o.rp + o.rp * 2.0 * f64::from(j) / 6.0 + wob;
-                            (x, y + if j % 2 == 0 { -3.0 } else { 3.0 })
-                        })
-                        .collect();
-                    px::ink_polyline(img, &zig, 2.0, bold::GOLD, 0.9 * k_in);
-                }
-            }
-        }
-    }
-
-    // ---- WORLD RECORD, the tape measure
-
-    /// A footfall of the record breaker on the floor.
-    pub(super) fn stomp_canvas(&self, ic: &mut [V3], c: &CanvasCtx<'_>, e: &Event, age: f64) {
-        let (x, z, reach) = (e.f(3), e.f(4), e.f(6));
-        if age < 0.4 {
-            let u = age / 0.4;
-            let rr = reach * (0.35 + 0.65 * bold::ease_out(u));
-            floor::band(ic, c, Family::Quake, x, z, rr, 1.0 - u, c.t, DARKEN, 1.3);
-        }
-        if age < 2.0 {
-            floor::shade(ic, c, x, z, 0.62, 0.65 * (1.0 - age / 2.0));
-        }
-    }
-
-    /// A footfall of the record breaker: a ring the yellow of the tape.
-    pub(super) fn stomp_ink(&self, img: &mut Pic, cam: &Cam, e: &Event, age: f64, drawn: &[DrawnBall]) {
-        let (x, z, reach) = (e.f(3), e.f(4), e.f(6));
-        let seed = (e.t * 1000.0) as u64;
-        let at = bold::at(cam, x, z, 0.05);
-        if age < 0.35 {
-            let w = age / 0.35;
-            for run in runs(
-                cam,
-                &arc_pts(x, z, reach * bold::ease_out(w), 0.0, TAU, 48),
-                0.03,
-                drawn,
-            ) {
-                px::ink_polyline(img, &run, 4.0 * (1.0 - w) + 0.6, TAPE, 1.0 - w);
-            }
-            px::chips(img, at, age, 0.35, 10, 60.0, seed, LACQUER);
-        }
-    }
-
-    /// A tape climbs beside it as it grows and stops at 2.74 metres; then the seal of the record.
-    pub(super) fn record_ink(&self, p: &PictureCtx, img: &mut Pic, e: &Event, t: f64, d: &DrawnBall) {
-        let (age, secs, top) = (t - e.t, e.f(3), e.f(4));
-        if age >= secs {
-            return;
-        }
-        let pop = bold::ease_out((age / 0.25).min(1.0)) * ((secs - age) / 0.2).min(1.0);
-        let grown = ((self.scale_at(p, t) - 1.0) / (top - 1.0).max(1e-6)).clamp(0.0, 1.0);
-        let x = d.s.0 + d.rp * 1.16 + 10.0;
-        let (bot, topy) = (d.s.1 + d.rp, d.s.1 - d.rp - 4.0);
-        let tape = [(x - 8.0, bot), (x + 8.0, bot), (x + 8.0, topy), (x - 8.0, topy)];
-        px::ink_poly(img, &tape, TAPE, pop);
-        let mut y = bot - 6.0;
-        let mut i = 0;
-        while y > topy + 2.0 {
-            let len = if i % 5 == 0 { 11.0 } else { 6.0 };
-            px::line(img, (x - 8.0, y), (x - 8.0 + len, y), 1.6, LACQUER, pop);
-            y -= 7.0;
-            i += 1;
-        }
-        px::ink_line(img, (x - 22.0, topy), (x + 12.0, topy), 3.0, RED, pop);
-        let c = (x + 4.0, topy - 24.0);
-        let plate = [
-            (c.0 - 52.0, c.1 - 17.0),
-            (c.0 + 52.0, c.1 - 17.0),
-            (c.0 + 52.0, c.1 + 17.0),
-            (c.0 - 52.0, c.1 + 17.0),
-        ];
-        px::ink_poly(img, &plate, bold::WHITE, pop);
-        if pop > 0.8 {
-            let col = if grown >= 1.0 { RED } else { LACQUER };
-            digits(
-                img,
-                (c.0 - 9.0, c.1),
-                &format!("{:.2}", 1.0 + 1.74 * grown),
-                22.0,
-                3.0,
-                col,
-                1.0,
-            );
-            let m = [
-                (c.0 + 30.0, c.1 + 11.0),
-                (c.0 + 30.0, c.1),
-                (c.0 + 36.0, c.1 + 6.0),
-                (c.0 + 42.0, c.1),
-                (c.0 + 42.0, c.1 + 11.0),
-            ];
-            px::polyline(img, &m, 2.5, col, 1.0);
-        }
-        if age > 0.5 {
-            let pop2 = bold::ease_out(((age - 0.5) / 0.2).min(1.0)) * ((secs - age) / 0.2).min(1.0);
-            let c = (d.s.0 - d.rp * 1.05 - 16.0, d.s.1 - d.rp * 0.8);
-            for sx in [-1.0, 1.0] {
-                let rib = [
-                    (c.0 + sx * 2.0, c.1 + 6.0),
-                    (c.0 + sx * 16.0, c.1 + 38.0 * pop2),
-                    (c.0 + sx * 7.0, c.1 + 32.0 * pop2),
-                    (c.0 + sx * 3.0, c.1 + 40.0 * pop2),
-                ];
-                px::ink_poly(img, &rib, RIBBON, pop2);
-            }
-            px::ink_star(img, c, 24.0 * pop2, 19.0 * pop2, 16, t * 0.6, bold::GOLD, pop2);
-            px::disc(img, c, 14.0 * pop2, RIBBON, pop2);
-            if pop2 > 0.8 {
-                digits(img, (c.0 + 1.0, c.1), "1", 15.0, 3.0, bold::WHITE, 1.0);
-            }
-        }
-    }
-
     // ---- 164 YEARS: some assembly required, on blueprint paper
 
     /// The count under way at `t` (when it began, how long it is, whether it has locked), and the last time it

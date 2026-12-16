@@ -145,6 +145,18 @@ impl Look for Spy {
     fn title_pattern_frame(&self, base: &mut RgbF, card: &Layout, i: usize, n: usize) {
         self.inner.title_pattern_frame(base, card, i, n);
     }
+    fn title_name_colour(&self) -> Option<[f64; 3]> {
+        self.inner.title_name_colour()
+    }
+    fn title_deco(&self, side: usize, card: &Layout) -> Option<(RgbF, Img<f64>)> {
+        self.inner.title_deco(side, card)
+    }
+    fn shatters(&self) -> bool {
+        self.inner.shatters()
+    }
+    fn own_confetti(&self) -> bool {
+        self.inner.own_confetti()
+    }
     fn setup(&mut self, p: &PictureCtx, k: usize) {
         self.k = k;
         self.note("setup");
