@@ -322,8 +322,9 @@ static SNARE_DRUM: Idiom = Idiom {
     reads: Reads {
         plain_hits: &["stick"],
         lights: &[],
-        // BUZZ ROLL's press roll lasts as long as its disc; FLAM lies under the part
-        moves: &[("BUZZ ROLL", 1.0), ("FLAM", 0.0)],
+        // BUZZ ROLL's press roll lasts as long as its disc; FLAM lies under the part; RIMSHOT's crack comes with the
+        // next stroke
+        moves: &[("BUZZ ROLL", 1.0), ("FLAM", 0.0), ("RIMSHOT", 0.6)],
         sounds: &[],
         beats: &[],
     },
