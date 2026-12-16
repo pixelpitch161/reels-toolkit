@@ -324,6 +324,12 @@ impl AppState {
         None
     }
 
+    /// Whether the wall plays: Review shows a pair whose first fight at least has come, and it is not paused.
+    pub(crate) fn wall_playing(&self) -> bool {
+        let review = &self.vm.review;
+        self.vm.view == View::Review && !review.paused && review.slots.iter().any(|w| w.story.is_some())
+    }
+
     /// Whether `take` is one of the wall's.
     pub(crate) fn wall_owns(&self, take: TakeId) -> bool {
         self.wall.ids.contains(&take)

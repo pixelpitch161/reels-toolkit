@@ -422,11 +422,13 @@ impl AppState {
         self.measure(fx);
     }
 
+    /// Asks for the numbers of the draft's handicap. The engine stops a balance that runs for it, without a word.
     fn measure(&mut self, fx: &mut Vec<Effect>) {
         if !self.can_ask() {
             return;
         }
         self.vm.waiting = false;
+        self.vm.balance.running = None;
         self.measuring = true;
         fx.push(Effect::Send(Command::Measure {
             r#gen: self.generation,

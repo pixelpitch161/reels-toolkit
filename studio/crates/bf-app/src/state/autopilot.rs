@@ -35,7 +35,7 @@ use crate::model::requests::RequestRow;
 use crate::model::shortlist::{FilterSpec, SearchState};
 use crate::model::story::{self, StoryView};
 use crate::model::take::Frame;
-use crate::model::{View, balance::BalanceStats};
+use crate::model::{JobId, View, balance::BalanceStats};
 use crate::seam::{Command, Event, FindStep};
 
 /// What the Autopilot view draws from.
@@ -258,11 +258,12 @@ fn link_of(d: &Draft) -> Option<RequestLink> {
 
 /// The queue's job of a run's pick: the job whose facts carry run `run`, with `fighters` and the picked `seed`.
 fn job_of_pick<'a>(queue: &'a Queue, run: u64, fighters: &[String; 2], seed: u64) -> Option<&'a Job> {
-    queue.jobs.iter().find(|j| {
-        j.spec.seed == seed
-            && j.spec.fighters.as_ref() == Some(fighters)
-            && j.spec.facts.as_ref().and_then(|f| f.run) == Some(run)
-    })
+    (queue.jobs.iter()).find(|j| j.spec.seed == seed && of_run(j, run, fighters))
+}
+
+/// Whether `job` is a video of run `run`'s pair `fighters`.
+fn of_run(job: &Job, run: u64, fighters: &[String; 2]) -> bool {
+    job.spec.fighters.as_ref() == Some(fighters) && job.spec.facts.as_ref().and_then(|f| f.run) == Some(run)
 }
 
 /// What the render's checks fixed, in their words: the sentences of the job's check notes that say a fix was made
@@ -959,13 +960,21 @@ impl AppState {
     }
 
     /// Each picked, queued or rendering pair follows its job in the queue: the job whose facts carry this run, with
-    /// the pair's fighters and the picked seed. A job taken out of the queue fails the pair.
+    /// the pair's fighters and the picked seed. A job taken out of the queue fails the pair. A failed pair whose video
+    /// is queued again ("Queue again") follows it again.
     fn follow_jobs(&mut self, fx: &mut Vec<Effect>) {
         let Some(run) = self.vm.autopilot.book.run.as_ref() else {
             return;
         };
         let id = run.id;
         let queue = &self.vm.queue;
+        // the jobs pairs follow already: a run may have the same two fighters twice
+        let mut followed: BTreeSet<JobId> = (run.pairs.iter())
+            .filter_map(|p| match p.stage {
+                Stage::Queued { job } | Stage::Rendering { job } | Stage::Done { job, .. } => Some(job),
+                _ => None,
+            })
+            .collect();
         let mut moves = Vec::new();
         for (i, p) in run.pairs.iter().enumerate() {
             let job = match p.stage {
@@ -983,6 +992,11 @@ impl AppState {
                         continue;
                     }
                 },
+                Stage::Failed { .. } => queue.jobs.iter().find(|j| {
+                    !matches!(j.state, JobState::Failed { .. } | JobState::Cancelled)
+                        && of_run(j, id, &p.fighters)
+                        && followed.insert(j.id)
+                }),
                 _ => continue,
             };
             let Some(job) = job else {

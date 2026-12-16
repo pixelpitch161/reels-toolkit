@@ -494,9 +494,9 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
         m.t_fight = ff.grid().t_fight;
         m.hp_x = ff.hp_shown();
     }
-    // where an earlier search of this key got to
     // the fits that end this search, as Settings had it when it started (no limit: it never fills)
     let stop = ctx.search_stop().unwrap_or(usize::MAX);
+    // where an earlier search of this key got to
     let earlier = before.and_then(|(memory, _)| {
         let old = lock(&memory);
         (old.key.as_deref() == Some(key.as_str()) && old.next_seed > 1).then(|| (old.candidates.clone(), old.next_seed))

@@ -1,26 +1,15 @@
-//! The Match-up step's workspace (interface reference, 5.1): the left corner card, the roster and the right corner
-//! card side by side, and under them the bottom strip with the theme, the tempo and the pair rules.
+//! Controls of the match-up that the recipe's rows are made of (`recipe.rs`): the request's fields (who asked, their
+//! comment, their pick, how many asked), the tempo's slider and field with the pair's recommended tempo, and the
+//! roster's section names.
 //!
-//! Layout. The three columns are 250, the rest, and 250 wide, with 1 px `LINE_SOFT` lines drawn on the roster's
-//! edges. The roster's grid has as many columns as fit with every name whole beside its "Left" or "Right" (ruling
-//! M2-R24: three at the reference window, two at the minimum). Each column scrolls by itself when its content does
-//! not fit, and then shows a solid scroll bar without being hovered (the roster does at the minimum window). The
-//! bottom strip (a 1 px `LINE_SOFT` line above it, padded 12 x 16, rows 26 tall and 8 apart) holds its rows:
-//! "Theme", "Arena" (with "Mood" while the Main Event is chosen), "Tempo" with "Swap sides" and "Balance this
-//! match-up" at the right, "Request", and "Pair rules", one line per rule
-//! (the strip grows 18 for each rule after the first). When the pair cannot fight, the reason stands between the
-//! columns and the strip in `TEXT_STRONG`, and "Balance this match-up" is disabled with it. A corner card's ability
-//! lines wrap inside the card.
-//!
-//! The screen reads the view model and pushes actions: a chip's click picks the left corner and its right-click the
-//! right (`PickFighter`; picking the fighter in the other corner swaps, which the state does), the dropdown picks a
-//! theme (`SetTheme`), the slider and the value field set the tempo in whole bars (`SetBars`), and the two buttons
-//! push `SwapSides` and `Go(Balance)`. It keeps nothing of its own beyond egui's widget memory.
+//! They read the view model and push actions: the slider and the value field set the tempo in whole bars (`SetBars`),
+//! the request's fields push `SetRequestBy`, `SetRequestComment`, `SetRequestPick` and `SetRequestCount`. Nothing is
+//! kept beyond egui's widget memory.
 
 use egui::{Align, Label, Layout, RichText, Ui, vec2};
 
 use crate::model::draft::{Draft, nearest_bars, tempo_of};
-use crate::model::roster::{PixelMask, Roster, Section};
+use crate::model::roster::{Roster, Section};
 use crate::state::{Action, ViewModel};
 use crate::theme::{CONTROL_H, MUTED, body, small};
 use crate::widgets::buttons;
@@ -65,15 +54,6 @@ fn cell(ui: &mut Ui, width: f32, height: f32, text: RichText) {
     });
 }
 
-/// How a corner card draws a fighter's name in `beside` points beside the portrait or `under` points on a line of
-/// its own: the mask, its scale, and whether it goes under the portrait.
-#[derive(Clone, Debug, PartialEq)]
-pub struct NameLayout {
-    pub mask: PixelMask,
-    pub scale: u32,
-    pub under: bool,
-}
-
 /// The theme's bar range and the recommended bar count for the draft's pair in its theme, as the tempo controls
 /// take them.
 pub(crate) fn tempo_range(vm: &ViewModel, roster: &Roster) -> ((u32, u32), Option<u32>) {
@@ -85,7 +65,7 @@ pub(crate) fn tempo_range(vm: &ViewModel, roster: &Roster) -> ((u32, u32), Optio
     (range, suggested)
 }
 
-/// The request's "Requested by" field, `width` wide (the Match-up strip and the desk's Request section).
+/// The request's "Requested by" field, `width` wide.
 pub(crate) fn request_by(ui: &mut Ui, draft: &Draft, width: f32, out: &mut Vec<Action>) {
     let mut by = draft.request.by.clone();
     if text_line(ui, "Requested by", &mut by, "@handle, @handle", width)

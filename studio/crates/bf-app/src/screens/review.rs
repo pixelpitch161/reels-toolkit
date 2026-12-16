@@ -109,7 +109,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, wall: [Option<&TextureHandle>; 3], out:
         );
         plain(ui, RichText::new(words).font(small()).color(MUTED));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            plain(ui, RichText::new(next_words(vm, run, at)).font(body()).color(TEXT));
+            plain(ui, RichText::new(next_words(run, at)).font(body()).color(TEXT));
         });
     });
     let health_words = match pair.uneven {
@@ -156,7 +156,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, wall: [Option<&TextureHandle>; 3], out:
         push(out, WallAction::Listen(i));
     }
     for (i, (slot, rect)) in vm.review.slots.iter().zip(rects).enumerate() {
-        tile(ui, vm, pair, &names, colours, scale, i, slot, rect, wall[i], out);
+        tile(ui, vm, &names, colours, scale, i, slot, rect, wall[i], out);
     }
     // the key strip
     let strip = Rect::from_min_max(pos2(inner.min.x, inner.max.y - STRIP_H), inner.max);
@@ -201,8 +201,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, wall: [Option<&TextureHandle>; 3], out:
 }
 
 /// The next pair to pick after the pair at `at`, in words.
-fn next_words(vm: &ViewModel, run: &Run, at: usize) -> String {
-    let _ = vm;
+fn next_words(run: &Run, at: usize) -> String {
     let later = run
         .pairs
         .iter()
@@ -233,7 +232,6 @@ fn hp_left(s: &StoryView) -> String {
 fn tile(
     ui: &mut Ui,
     vm: &ViewModel,
-    pair: &RunPair,
     names: &[String; 2],
     colours: [[u8; 3]; 2],
     scale: RibbonScale,
@@ -243,7 +241,6 @@ fn tile(
     picture: Option<&TextureHandle>,
     out: &mut Vec<Action>,
 ) {
-    let _ = pair;
     let heard = vm.review.heard == i;
     let n = i + 1;
     let response = ui.interact(rect, ui.scope_id().with(("wall tile", i)), Sense::hover());

@@ -392,6 +392,27 @@ fn the_opening_pair_has_a_find_fights_button() {
     assert!(has(&harness, cards::BALANCING));
 }
 
+/// Nothing is balanced or searched for a pair that cannot fight: the cards say why. And once the owner stopped the
+/// balance, what runs is the search.
+#[test]
+fn the_cards_only_say_balancing_while_the_pair_is_balanced() {
+    let _gpu = gpu();
+    let problem = "These two cannot fight yet.";
+    let mut vm = bf_app::fixtures::desk::waiting();
+    vm.waiting = false;
+    let shows = |vm: &ViewModel| {
+        let mut harness = slot_harness(PANEL_MIN, vm.clone(), panel);
+        harness.run();
+        (has(&harness, cards::BALANCING), has(&harness, problem))
+    };
+    assert_eq!(shows(&vm), (true, false), "its balance or measurement is on its way");
+    vm.fight_problem = Some(problem.to_string());
+    assert_eq!(shows(&vm), (false, true));
+    vm.fight_problem = None;
+    vm.shortlist.state = SearchState::Searching;
+    assert_eq!(shows(&vm), (false, false));
+}
+
 #[test]
 fn the_search_button_stops_and_resumes_the_search() {
     let _gpu = gpu();

@@ -957,6 +957,51 @@ fn the_pair_follows_its_job() {
     );
 }
 
+/// A run's video that failed or was cancelled can be queued again (the queue's "Queue again"): the run follows it
+/// again, so the summary shows the video once it is made, and no failure.
+#[test]
+fn a_video_queued_again_is_the_runs_again() {
+    for cancelled in [false, true] {
+        let mut s = planning();
+        act(&mut s, A::SetWhen(When::Now));
+        act(&mut s, A::Start);
+        s.apply(found(1, 0, fits()));
+        fail_the_rest(&mut s);
+        let mut fx = Vec::new();
+        s.autopilot_pick(0, fits()[0].clone(), &mut fx);
+        s.apply(Event::Enqueued {
+            spec: spec_of(enqueues(&fx).remove(0)),
+        });
+        let job = s.vm.queue.jobs.last().unwrap().id;
+        assert_eq!(stage(&s, 0), Stage::Rendering { job });
+        s.apply(Event::Job {
+            id: job,
+            update: if cancelled {
+                JobUpdate::Cancelled
+            } else {
+                JobUpdate::Failed {
+                    headline: w("The video could not be saved"),
+                    detail: w("The output folder is full."),
+                    hint: crate::model::queue::FailHint::CheckFolder,
+                }
+            },
+        });
+        assert!(matches!(stage(&s, 0), Stage::Failed { .. }));
+        assert_eq!(run(&s).phase(), Phase::Ended);
+        let fx = s.dispatch(Action::Queue(QueueAction::Requeue(job)));
+        assert_eq!(
+            stage(&s, 0),
+            Stage::Rendering { job },
+            "it renders at once, with nothing else queued"
+        );
+        assert_eq!(run(&s).phase(), Phase::Rendering);
+        assert_eq!(saves(&fx).last(), Some(&s.vm.autopilot.book));
+        render_done(&mut s, job);
+        assert!(matches!(stage(&s, 0), Stage::Done { job: j, .. } if j == job));
+        assert_eq!(run(&s).phase(), Phase::Ended);
+    }
+}
+
 #[test]
 fn a_refused_pick_fails_its_pair_and_the_run_ends() {
     let mut s = planning();

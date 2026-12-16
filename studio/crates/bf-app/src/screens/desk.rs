@@ -347,8 +347,8 @@ pub fn health_line(vm: &ViewModel) -> Option<String> {
     (health.total > 0).then(|| format!("Request health: {} of {} checked", health.done, health.total))
 }
 
-/// The toolbar: the app's name and the tabs "Desk", "Episodes", "Settings" on the left, the open one inverted; on
-/// the right the drawer buttons "Requests {n}" (R), "To post {n}" (P), "Queue {n}" (Q), each inverted while its
+/// The toolbar: the app's name and the tabs "Desk", "Autopilot", "Review" (with how many pairs wait on the wall),
+/// "Episodes" and "Settings" on the left, the open one inverted; on the right the drawer buttons "Requests {n}" (R), "To post {n}" (P), "Queue {n}" (Q), each inverted while its
 /// drawer is open, "Update" before them (`shell::update`; a click goes to Settings, where the Updates row is), and
 /// what runs in the background in one muted line before that.
 fn toolbar_row(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {

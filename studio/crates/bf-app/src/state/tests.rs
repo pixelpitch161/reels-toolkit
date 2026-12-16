@@ -299,8 +299,8 @@ fn music_settings_keep_the_generation() {
     ));
 }
 
-/// The Band slider, let go of: the level is kept in -6 to +6 dB at the nearest half dB (0 is the usual mix, held as
-/// none), and with a seed chosen it asks for a new take of the same seed, as any music setting does.
+/// A fighter's tuning: its level is kept in -6 to +6 dB at the nearest half dB and its two sliders at one step each
+/// way, the usual tuning is not held, and with a seed chosen a change asks for a new take of the same seed.
 #[test]
 fn a_fighters_tuning_is_kept_in_range_and_asks_for_a_take() {
     let mut s = ready();
@@ -367,6 +367,8 @@ fn set_tuning_keeps_hits_and_limit_in_range() {
     assert_eq!(s.vm.draft.backing_hits, None);
 }
 
+/// The Band slider, let go of: the level is kept in -6 to +6 dB at the nearest half dB (0 is the usual mix, held as
+/// none), and with a seed chosen it asks for a new take of the same seed, as any music setting does.
 #[test]
 fn the_band_level_is_kept_in_range_and_asks_for_a_take() {
     let mut s = ready();
@@ -503,6 +505,24 @@ fn releasing_the_handicap_measures() {
     assert_eq!(count(&fx, is_measure), 1);
     assert!(matches!(&sent(&fx)[..], [Command::Measure { r#gen, draft }]
         if *r#gen == s.generation() && draft.handicap == [1.0, 1.0]));
+}
+
+/// The engine runs a balance or a measurement, not both: a newer one stops the other, which then never answers. So a
+/// measurement asked for while a balance runs ends the balance on the desk too (else it would say "Balancing" for good).
+#[test]
+fn a_measurement_takes_the_place_of_a_running_balance() {
+    let mut s = ready();
+    s.dispatch(Action::AutoBalance);
+    assert!(s.vm.balance.running.is_some());
+    // the same handicap again: the same fight, so nothing else ends the balance
+    let fx = s.dispatch(handicap(0, s.vm.draft.handicap[0], true));
+    assert_eq!(count(&fx, is_measure), 1);
+    assert_eq!(s.vm.balance.running, None);
+    s.apply(Event::Measured {
+        r#gen: s.generation(),
+        stats: sample::stats(),
+    });
+    assert_eq!((s.vm.balance.running, s.vm.balance.stats.is_some()), (None, true));
 }
 
 #[test]

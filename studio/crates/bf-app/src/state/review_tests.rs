@@ -1,7 +1,9 @@
 //! The review wall's state tests (`review.rs`): a run built straight into the book, then `dispatch` and `apply`.
 
 use super::review::{WallAction, WallCmd};
-use super::tests::{go, picture, quiet, ready, sent, story_with};
+use super::tests::{
+    checking, count, go, health_checks, horn_trombone, is_stop_health, picture, quiet, ready, sent, story_with,
+};
 use super::*;
 use crate::model::autopilot::{PairShow, Run, RunPair, Stage, Trust, When};
 use crate::model::queue::Hold;
@@ -609,6 +611,34 @@ fn opening_review_pauses_the_desk_preview() {
     s.player_view(super::tests::transport(10, SoundState::Ready), None);
     let fx = go(&mut s, View::Review);
     assert!(fx.iter().all(|e| !matches!(e, Effect::Player(_))), "{fx:?}");
+}
+
+/// The wall's fights play as the desk's preview does: the engine is told to give way (`wall_playing`), and the health
+/// check waits until the wall is paused or left.
+#[test]
+fn a_playing_wall_stops_the_health_check() {
+    let (mut s, _) = checking();
+    let on_wall = with_run(|s| vec![pair(s, Stage::OnWall, &[11, 12, 13])]);
+    s.vm.autopilot.book.run = on_wall.vm.autopilot.book.run;
+    go(&mut s, View::Review);
+    assert!(!s.wall_playing(), "no fight has come yet");
+    assert_eq!(s.vm.health.running, Some(horn_trombone()));
+    let fx = answer_all(&mut s);
+    assert!(s.wall_playing());
+    assert_eq!(count(&fx, is_stop_health), 1);
+    let fx = s.apply(Event::HealthStopped { pair: horn_trombone() });
+    assert!(health_checks(&fx).is_empty(), "not while the wall plays");
+    // Paused, it goes on.
+    let fx = act(&mut s, WallAction::PauseAll);
+    assert!(!s.wall_playing());
+    assert_eq!(health_checks(&fx), [horn_trombone()]);
+    // Played again, it stops; left, it goes on.
+    let fx = act(&mut s, WallAction::PauseAll);
+    assert_eq!((s.wall_playing(), count(&fx, is_stop_health)), (true, 1));
+    s.apply(Event::HealthStopped { pair: horn_trombone() });
+    let fx = go(&mut s, View::Episodes);
+    assert!(!s.wall_playing());
+    assert_eq!(health_checks(&fx), [horn_trombone()]);
 }
 
 #[test]

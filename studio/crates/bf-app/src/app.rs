@@ -79,7 +79,8 @@ struct Live {
     engine: EngineHandle,
     writer: Option<Writer>,
     player: Player,
-    /// Whether the preview was playing when last looked at, so `PreviewBusy` is sent when it changes.
+    /// Whether the preview or the review wall was playing when last looked at, so `PreviewBusy` is sent when it
+    /// changes.
     playing: bool,
     /// The review wall's three players, made on the first wall effect (`make_wall`).
     wall: Option<WallPlayers>,
@@ -646,9 +647,10 @@ impl eframe::App for BfApp {
         if let Link::Live(live) = &mut self.link {
             let picture = live.player.tick();
             let view = live.player.view();
-            if view.playing != live.playing {
-                live.playing = view.playing;
-                live.engine.send(Command::PreviewBusy(view.playing));
+            let playing = view.playing || self.state.wall_playing();
+            if playing != live.playing {
+                live.playing = playing;
+                live.engine.send(Command::PreviewBusy(playing));
             }
             self.state.player_view(view, live.player.failed_frame());
             self.state.poll_upkeep();

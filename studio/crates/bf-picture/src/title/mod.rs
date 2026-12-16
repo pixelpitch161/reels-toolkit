@@ -438,7 +438,6 @@ impl TitleCard {
         })
     }
 
-    /// `WORDS`: where the three words rest, in the order they slam in.
     /// This card with the opening's hooks `fx` (the intro card hooks, 2026-12-09). With `together` the slams
     /// change order on the card's own timeline: the left name on beat 1, the right name a tenth of a second
     /// after it, VS on beat 3 (beat 2 is the blocks'); every slam's light, dust, crack, ball and jolt follows.
@@ -453,6 +452,7 @@ impl TitleCard {
         self
     }
 
+    /// `WORDS`: where the three words rest, in the order they slam in.
     pub fn words(&self) -> &[Word; 3] {
         &self.layout.words
     }

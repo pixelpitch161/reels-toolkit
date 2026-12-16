@@ -7,6 +7,7 @@
 //! - "Video encoding": the segments "Best quality" and "Faster" (`SetEncode`), and what they mean;
 //! - "Frame rate": the segments "30 fps" and "60 fps" (`SetFrameRate`), and what they mean;
 //! - "Rematch intro": a switch "Show REMATCH in place of VS" (`SetRematchText`), and what it means;
+//! - "Intro card": the switches "Both names first", "WHO WINS?" and "Records" (`SetIntroCard`), and what they do;
 //! - "Damage numbers": a slider from 50% to 150% in steps of 5 and a value field (`SetNumberSize`), and what it
 //!   means;
 //! - "Stop the search at": the segments "200 fits", "1,000 fits", "5,000 fits" and "No limit" (`SetSearchStop`),
@@ -46,10 +47,10 @@ pub const FFMPEG_MISSING: &str =
     "ffmpeg was not found in the app's folder, so videos cannot be saved. Ask for the app to be installed again.";
 /// What it says until the engine has looked.
 pub const LOOKING_FOR_FFMPEG: &str = "Looking for ffmpeg.";
-/// What the two encoder settings mean (no saving in seconds is promised: it was measured on a busy PC).
 /// What "Stop the search at" means.
 pub const SEARCH_STOP_NOTE: &str = "A seed search stops on its own once this many fights fit the series. With no \
                                     limit it runs until you press Stop. A change applies to the next search.";
+/// What the two encoder settings mean (no saving in seconds is promised: it was measured on a busy PC).
 pub const ENCODING_NOTE: &str = "Best quality is the series' own setting. Faster makes the video sooner and the file \
                                  about a quarter larger. A change applies to the next video that starts.";
 /// What the two frame rates mean.

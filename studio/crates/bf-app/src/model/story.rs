@@ -1,7 +1,7 @@
 /// The first use of an ability in a fight.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AbilityMark {
-    /// Seconds into the fight.
+    /// Seconds into the video, as the story's other times.
     pub t: f32,
     /// Which fighter (0 or 1).
     pub who: usize,

@@ -4,8 +4,8 @@
 //!   app and has no row for this version (`HealthBook::get`) is checked (`Command::CheckHealth`) with the draft that
 //!   starting its request makes (`request_draft`), so the handicap found is the one the desk starts from.
 //! - Only while the foreground is quiet: no balance running or measuring, no search running, no video rendering,
-//!   the preview not playing. When such work starts while a check runs, the check is stopped (`Command::StopHealth`,
-//!   sent once); its pair, still without a row, is the first checked again once it is quiet.
+//!   neither the preview nor the review wall playing. When such work starts while a check runs, the check is stopped
+//!   (`Command::StopHealth`, sent once); its pair, still without a row, is the first checked again once it is quiet.
 //! - `health_tick` decides after every action and event (from `poll_upkeep`, after `settle` and the queue's run, so
 //!   a job that has just started counts), once a frame, and when playback starts or stops (`player_view`). Outside
 //!   `dispatch` and `apply` its effects wait in `later`.
@@ -91,6 +91,7 @@ impl AppState {
             || self.vm.shortlist.state == SearchState::Searching
             || self.vm.queue.rendering().is_some()
             || self.vm.transport.playing
+            || self.wall_playing()
             || self.finding()
     }
 

@@ -102,7 +102,7 @@ pub fn fight_len(ev: &[Event], t_ko: f64) -> usize {
     }
 }
 
-/// One scale for this fight's blows's blows. A blow is the hits of one fighter landing together. Heavy blows are
+/// One scale for this fight's blows. A blow is the hits of one fighter landing together. Heavy blows are
 /// kept rare: the blows the fighter's own look calls heavy and the fight's biggest by damage stand for it, the
 /// biggest first, and one is heavy only when no other heavy blow is within [`HEAVY_GAP`] seconds; the others
 /// are solid.

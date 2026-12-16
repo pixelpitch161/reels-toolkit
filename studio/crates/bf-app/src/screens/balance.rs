@@ -1,5 +1,5 @@
-//! The Balance step's workspace (interface reference, section 5.2): one column 780 wide, centred, 28 above and below,
-//! 22 between its five blocks.
+//! The Balance row's More panel: one column 780 wide, centred, 28 above and below, 22 between its four blocks. The
+//! recipe's Balance row shows the first block too (`win_split`).
 //!
 //! 1. The win split: who wins how often, a bar split at the left fighter's share with marks at 40 and 60 %, and
 //!    under it whether that is in range. While a balance runs the bar is a progress bar; with no numbers and nothing
@@ -9,8 +9,7 @@
 //!    the knob at the end); the value fields take 0.05 to 12.00. While a balance runs both rows and the reset wait.
 //! 3. Four numbers: the typical K.O., lead changes, fights with no K.O. by 58 s, the share that fits the beat sheet.
 //! 4. When the K.O. lands: 28 bars for the seconds 30 to 57, the beat sheet's window (49 to 52) lighter. The
-//!    histogram is 120 tall and gives up height, down to 60, when the workspace is short.
-//! 5. The way on: "Search seeds".
+//!    histogram is 120 tall and gives up height, down to 60, when the panel is short.
 //!
 //! It is a pure function of the view model: it keeps nothing of its own beyond egui's widget memory (a value field
 //! remembers that it was changed while it had the keyboard, so letting go of it releases the change once).
@@ -118,15 +117,10 @@ const KO_BLOCK_REST: f32 = LINE_H + SPLIT_GAP + 1.0 + AXIS_GAP + SMALL_H;
 /// The series' handicap row under the note, on the desk's More: it has a row of its own, clear of the numbers (US1).
 const SERIES_ROW: f32 = ROW_GAP + CONTROL_H;
 /// Everything in the column but the histogram.
-const FIXED_H: f32 = 2.0 * PAD_Y + SPLIT_BLOCK + HANDICAP_BLOCK + BOX_H + KO_BLOCK_REST + CONTROL_H + 4.0 * BLOCK_GAP;
+const FIXED_H: f32 = 2.0 * PAD_Y + SPLIT_BLOCK + HANDICAP_BLOCK + BOX_H + KO_BLOCK_REST + 3.0 * BLOCK_GAP;
 
-/// The full controls without the way on to the search: the desk's Balance More panel (Task 10).
+/// The full controls, in one column: the win split, the handicap, the numbers and the K.O. times.
 pub(crate) fn controls(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
-    column(ui, vm, out);
-}
-
-/// The column: the win split, the handicap, the numbers and the K.O. times.
-fn column(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let area = ui.max_rect();
     let w = COLUMN_W.min(area.width()).max(0.0).floor();
     let left = (area.center().x - w / 2.0).round();
