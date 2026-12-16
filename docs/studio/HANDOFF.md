@@ -1,6 +1,6 @@
-# BALLFIGHT Studio: handoff brief (updated Dec 10)
+# BALLFIGHT Studio: handoff brief (updated Dec 16)
 
-## Status (Dec 2, version 1.10.0): the packaged Studio, 45 fighters, 62 themes, the music system, the bold effects, the sound upgrade (Voice Engine 2)
+## Status (Dec 16, version 1.27.0): the packaged Studio, 49 fighters, 62 themes, the music system, the bold effects, the sound upgrade (Voice Engine 2), the fight rework
 
 **Rust is now the source of truth for BALLFIGHT. The Python kit in `projects/ballfight/` is a frozen archive: it is
 kept so old episodes replay, and no new work goes there.** Its README is not edited by this build (nothing under
@@ -17,11 +17,11 @@ guide (`guide\index.html` in the program folder, written with the app's own pict
 Update button in the toolbar, then "Build version X", then "Restart now", and "Go back" to the version before.
 Removal is a button in Settings; it keeps settings, the queue, logs and every video.
 
-**What it can make.** Any of the 2,256 pairings (48 fighters, each against each of the other 47, either side), on any
+**What it can make.** Any of the 2,352 pairings (49 fighters, each against each of the other 48, either side), on any
 theme the pair is offered: pick the two fighters, balance, pick a seed from the shortlist with its picture and
 sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`.
 
-**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 48 names,
+**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 49 names,
 `bf_content::themes::PORTED_THEMES` 62).
 
 - **The 20 kit fighters are exact** against the Python kit: ACOUSTIC, ALTO SAX, BASS CLARINET, BASS DRUM, BASSOON,
@@ -202,7 +202,8 @@ its More panel.
   request health lane (`engine/health.rs`, `state/health.rs`: auto-balance on half the cores, only while the app is
   idle, once per pair and app version, kept in `config\health.toml`; Fair is 40 to 60%).
 - **Requests**: `config\requests.json` (format 1, `model/requests.rs`), fetched from the branch `ballfight-requests`
-  through the update copy (`update/git.rs`, same git rules as updates). The `fight-request-sheet-update` skill
+  through the update copy (`update/git.rs`, same git rules as updates; a copy that is missing altogether is made again
+  first, since 1.27.0). The `fight-request-sheet-update` skill
   writes and pushes it after a spreadsheet update; until it has, the drawer says the list is not on GitHub yet. The
   sample engine shows `fixtures::requests::SAMPLE` (invented handles; never put real commenters' handles in
   fixtures, tests or pictures).
@@ -340,7 +341,18 @@ run it. From `studio/`, in the main folder:
    --release -p <crate>`. Skip the other fighters' match checks, the theme parity checks and the composer sweeps.
 
 Then install with `studio\target\release\ballfight-pack.exe install --exe studio\target\release\ballfight-studio.exe
---from <repo root>`. On this PC, five `bf-app` update/search tests can time out when many tests run at once; rerun
+--from <repo root>`.
+
+**Run that command outside the Claude desktop app's own programs**: in the Terminal panel of the Code tab, or in a
+PowerShell window of the owner's. The desktop app is a packaged (MSIX) app, and Windows keeps every new folder that it
+or a program it starts (its Bash and PowerShell tools, and the installer they run) makes under `%LOCALAPPDATA%` or
+`%APPDATA%` to that app alone (`%LOCALAPPDATA%\Packages\Claude_...\LocalCache`). Every install up to 1.26.0 ran there,
+so the Studio the owner started never had `data\source`, and it could fetch neither the request list nor an update
+(Dec 16, 2026: "The requests do not appear in the app"). The installer now says so when it runs in such a place, and
+the app makes a missing copy by itself. Look at the result from outside too: a check from Bash sees the private copies
+and proves nothing about what the owner's app sees.
+
+On this PC, five `bf-app` update/search tests can time out when many tests run at once; rerun
 them alone before calling them failures. The fighter tests for bagpipes, bari_sax, synth, turntables and viola fail
 here only because their git-ignored cache files are missing.
 

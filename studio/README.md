@@ -124,11 +124,11 @@ ballfight bench   fights/flute_vs_trombone.toml [--out <folder>] [--only fights,
 `bf-app` is BALLFIGHT Studio itself. `cargo build --release -p bf-app` makes `target/release/ballfight-studio.exe`;
 double-click it (or start it with no option) for the real app on the real engine: pick the match-up, balance it,
 search seeds, choose one with its picture and sound, then queue the video. Videos go to `Videos\BALLFIGHT` unless
-Settings says otherwise. Today (1.8.2) it offers 42 fighters and 62 themes, and every one of the 1,722 pairings
+Settings says otherwise. Today (1.27.0) it offers 49 fighters and 62 themes, and every one of the 2,352 pairings
 starts: the 20 kit fighters and 14 kit themes are exact against the Python kit, the 10 older fighters (ACCORDION,
 BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN) and 12 older themes are ported close
 enough for the eye and the ear (the owner's decision of Nov 14), each older fighter starting on its own home theme,
-and 12 fighters and 36 themes were made in the Studio itself (Nov 16 to 21). A pair is
+and 19 fighters and 36 themes were made in the Studio itself (since Nov 16). A pair is
 offered only the themes whose music has every hit its fighters' parts play (no Dark disco or Heist for a pair with
 the TROMBONE, ORGAN, TUBA, EUPHONIUM or HORN, which play a big drum hit those two lack). The seed finder balances an
 uneven pairing (Auto-balance). New pairings start on the Composed music (the story-driven arrangement with the
@@ -159,7 +159,8 @@ The owner's copy is installed by `ballfight-pack` (crate `bf-pack`; details in `
 
 **The update route in use: A, build on this PC** (decision D1 of
 `docs/studio/2026-11-11-ballfight-studio-plan-m6-packaging.md`). The Update button fetches the newest release tag into
-the app's own copy of the repo (`%LOCALAPPDATA%\BALLFIGHT Studio\data\source`), builds it with `cargo build --release
+the app's own copy of the repo (`%LOCALAPPDATA%\BALLFIGHT Studio\data\source`, made by the install, and by the app
+itself when it is missing), builds it with `cargo build --release
 --locked -p bf-app` at below-normal priority, checks that the new exe names the tag's version and commit, and swaps
 it in on "Restart now". The app never handles a credential: git signs in by itself.
 
