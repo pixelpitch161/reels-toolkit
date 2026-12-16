@@ -411,6 +411,31 @@ fn moves_lists_and_draws() {
     assert!(again.contains("already exists"), "{again}");
 }
 
+/// `ballfight arenas --roster --only NAME`, the step before a merge, never passes without checking the fighter: a
+/// name the roster does not have is refused before any work (review of 2026-12-16: it said "0 frames checked" and
+/// passed).
+#[test]
+fn arenas_refuses_a_fighter_it_does_not_know() {
+    let root = TempRoot::new("arenas");
+    let fight = repo_root().join("studio/fights/trumpet_vs_clarinet.toml");
+    let out = root.join("sheets");
+    let no = ballfight(
+        &root.0,
+        &[
+            &"arenas",
+            &fight,
+            &"--roster",
+            &"--only",
+            &"TUBA,FRENCH HORNS",
+            &"--out",
+            &out,
+        ],
+    )
+    .refused("arenas");
+    assert!(no.contains("FRENCH HORNS") && !no.contains("TUBA"), "{no}");
+    assert!(!out.exists(), "nothing is made");
+}
+
 /// Every fighter draws its bold moves without stopping the program: for each dev fight of `studio/fights/dev`
 /// (each fighter against the target dummy and, pressed to low HP, against the TROMBONE), 40 frames spread over
 /// the whole fight are drawn with the bold effects. A look that panics in some situation fails here, not in a

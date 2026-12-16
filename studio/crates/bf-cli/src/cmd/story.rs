@@ -29,7 +29,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
     if ctx.json {
         say_json(&story_json(&st, &verdict, &ff.fighters));
     } else {
-        for line in story_lines(&st, &verdict, &ff.fighters) {
+        for line in story_lines(&st, &verdict, &ff) {
             say(&line);
         }
     }
@@ -40,7 +40,9 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
 pub fn judge(ff: &FightFile, rec: &Recording) -> Result<(Story, Verdict), Fail> {
     let cfg = fighters(ff)?;
     let sheet = BeatSheet::for_fight(cfg, ff.bold()).shown_hp(ff.hp_shown());
-    let st = story(rec, &ff.grid(), &sheet, [&cfg[0].low.name, &cfg[1].low.name]);
+    // the low moves by the names this fight shows them by (a rework may have renamed one)
+    let lows = [rec.move_shown(0, &cfg[0].low.name), rec.move_shown(1, &cfg[1].low.name)];
+    let st = story(rec, &ff.grid(), &sheet, lows);
     let verdict = score(&st, &sheet);
     Ok((st, verdict))
 }
@@ -75,8 +77,9 @@ pub fn story_json(st: &Story, v: &Verdict, names: &[String]) -> Value {
     })
 }
 
-/// A story and its verdict in lines of text.
-pub fn story_lines(st: &Story, v: &Verdict, names: &[String]) -> Vec<String> {
+/// A story and its verdict in lines of text; the HP as the fight `ff` shows them.
+pub fn story_lines(st: &Story, v: &Verdict, ff: &FightFile) -> Vec<String> {
+    let names = &ff.fighters;
     let mut out = vec![format!(
         "{} against {}, seed {}",
         name(names, 0),
@@ -88,7 +91,7 @@ pub fn story_lines(st: &Story, v: &Verdict, names: &[String]) -> Vec<String> {
             "{} wins by K.O. at {} with {:.1} HP left",
             name(names, w),
             secs(t),
-            st.winner_hp
+            st.winner_hp * ff.hp_shown()
         ),
         _ => "no K.O.: the fight runs out of time".to_string(),
     });
@@ -122,4 +125,41 @@ pub fn story_lines(st: &Story, v: &Verdict, names: &[String]) -> Vec<String> {
         )
     });
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use bf_core::event::Value;
+    use bf_core::fightfile::REWORK;
+
+    use super::*;
+
+    /// A rework fight's story knows a move its rework renamed (the HORN's FINAL FLICK is FLASHOVER from its second
+    /// form on), and says the winner's HP as the fight shows it, in 1000 (review of 2026-12-16).
+    #[test]
+    fn the_story_of_a_rework_fight_knows_its_moves_and_its_hp() {
+        let mut ff = bf_content::starter("HORN", "TRUMPET").expect("a starter fight");
+        ff.pair_rules.insert("rework".into(), Value::Int(REWORK));
+        ff.pair_rules
+            .insert("forms".into(), Value::List(vec![Value::Int(2), Value::Int(1)]));
+        let base = bf_sim::setup_from(&ff, bf_content::roster(), 0).expect("a set-up");
+        let low = |rec: &Recording| {
+            rec.events
+                .iter()
+                .any(|e| e.kind == "ability" && matches!(e.fields.get(1), Some(Value::Str(n)) if n == "FLASHOVER"))
+        };
+        let rec = (1..200)
+            .map(|seed| bf_sim::run(&bf_sim::Setup { seed, ..base.clone() }, false).expect("a fight"))
+            .find(|r| r.t_ko.is_some() && low(r))
+            .expect("a fight with the low move and a K.O.");
+        let Ok((st, verdict)) = judge(&ff, &rec) else {
+            panic!("no story");
+        };
+        assert!(st.lows.contains(&"FLASHOVER".to_string()), "{:?}", st.lows);
+        let said = story_lines(&st, &verdict, &ff).join("\n");
+        assert!(
+            said.contains(&format!("with {:.1} HP left", st.winner_hp * 10.0)),
+            "{said}"
+        );
+    }
 }
