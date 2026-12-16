@@ -418,6 +418,27 @@ fn post_is_offered_only_for_a_video_in_to_post() {
     assert!(says_why(&mut harness, "Post", episodes::POST_NOT_ON_DISK));
 }
 
+/// The right-click menu and the side panel offer "Show file" for the same rows: those with their video on disk.
+#[test]
+fn show_file_is_offered_only_for_a_video_on_disk() {
+    let _gpu = gpu();
+    let offers = |vm: ViewModel| {
+        let mut harness = view(VIEW, vm);
+        row_button(&harness, "Flute vs Tuba, seed 890").click_secondary();
+        harness.run();
+        // the menu is open: both have a Rematch
+        assert_eq!(harness.query_all_by_role_and_label(Role::Button, "Rematch").count(), 2);
+        harness.query_all_by_role_and_label(Role::Button, "Show file").count()
+    };
+    let (vm, _) = drawers::episodes();
+    assert_eq!(offers(vm), 2);
+    // its folder was deleted or moved outside the app
+    let (mut vm, _) = drawers::episodes();
+    let folder = drawers::videos().join("flute_vs_tuba_890");
+    vm.library.entries.retain(|e| e.folder != folder);
+    assert_eq!(offers(vm), 0);
+}
+
 /// Double-clicks the row `words`.
 fn double_click(harness: &mut Harness<'_, Slot>, words: &str) {
     let at = row_button(harness, words).rect().center();
