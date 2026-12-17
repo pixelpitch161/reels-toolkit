@@ -12,7 +12,7 @@ use super::fighters::{BallLook, ball, seg};
 use super::pen::{Pen, View};
 use super::sprites::BallSprites;
 use super::stage::{Geo, INK, LED_TOP};
-use crate::bold::{deep, pale, px};
+use crate::bold::shared::{ribbon, ribbon_flash, words_x};
 use crate::camera::V3;
 use crate::config::{SAFE, W};
 use crate::font;
@@ -145,37 +145,9 @@ impl Banners {
         let off = (1.0 - k) * -wd;
         let mx = |x: f64| if left { x + off } else { W as f64 - (x + off) };
         let col = rings.get(e.who).copied().unwrap_or([200.0; 3]);
-        let body = [
-            (mx(-2.0), y),
-            (mx(wd), y),
-            (mx(wd - 16.0), y + hgt),
-            (mx(-2.0), y + hgt),
-        ];
-        px::ink_poly(img, &body, deep(col), 1.0);
-        px::poly(
-            img,
-            &[
-                (mx(-2.0), y),
-                (mx(wd - 1.0), y),
-                (mx(wd - 3.0), y + 3.0),
-                (mx(-2.0), y + 3.0),
-            ],
-            col,
-            1.0,
-        );
-        px::line(
-            img,
-            (mx(0.0), y + hgt - 2.5),
-            (mx(wd - 17.0), y + hgt - 2.5),
-            1.0,
-            pale(col),
-            1.0,
-        );
-        px::ink_disc(img, (mx(21.0), y + hgt / 2.0), 7.5, col, 1.0);
+        let body = ribbon(img, &mx, wd, y, hgt, col);
         if k > 0.85 {
-            let tx = (if left { 36 } else { W as i32 - 36 - mask.w as i32 })
-                .min(SAFE.2 - mask.w as i32)
-                .max(SAFE.0);
+            let tx = words_x(left, mask.w as i32, 0.0);
             let ty = (y + (hgt - th) / 2.0).round() as i32;
             let (bx0, by0, bx1, by1) = (tx, ty, tx + mask.w as i32, ty + mask.h as i32);
             let over = f64::from(bx1) > fx0 && f64::from(bx0) < fx1 && f64::from(by1) > fy0 && f64::from(by0) < fy1;
@@ -184,10 +156,7 @@ impl Banners {
                 log.note(bx0, by0, bx1, by1, Kind::Caption, &e.name);
             }
         }
-        let fl = 1.0 - u / 0.1;
-        if fl > 0.0 {
-            px::poly(img, &body, WHITE, fl * 0.5);
-        }
+        ribbon_flash(img, &body, u);
     }
 }
 
