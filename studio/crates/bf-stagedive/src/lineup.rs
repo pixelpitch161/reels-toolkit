@@ -163,29 +163,50 @@ fn draw_in_half(n: u8, half: u8, taken: &[Sq], rng: &mut Generator) -> Sq {
     list[rng.choice_index(list.len())]
 }
 
+/// How many times the dice redraw a whole Free For All that ran out of squares apart before letting fighters touch.
+const FREE_FOR_ALL_TRIES: usize = 32;
+
+/// One draw of a Free For All: each fighter on a random free non-edge square not next to one already placed. When no
+/// such square is left, `None`, or with `touch_allowed` the first non-empty of any free non-edge square, then any
+/// free square.
+fn draw_free_for_all(n: u8, heads: usize, touch_allowed: bool, rng: &mut Generator) -> Option<Vec<Sq>> {
+    let stage = Stage { n };
+    let mut squares: Vec<Sq> = Vec::new();
+    for _ in 0..heads {
+        let inside: Vec<Sq> = all_squares(n)
+            .into_iter()
+            .filter(|&s| !squares.contains(&s) && !stage.is_edge(s))
+            .collect();
+        let apart: Vec<Sq> = inside
+            .iter()
+            .copied()
+            .filter(|&s| squares.iter().all(|&t| !next_to(s, t)))
+            .collect();
+        if apart.is_empty() && !touch_allowed {
+            return None;
+        }
+        let list = first_non_empty(vec![apart, inside], n, &squares);
+        squares.push(list[rng.choice_index(list.len())]);
+    }
+    Some(squares)
+}
+
 /// Start squares by the dice. Two sides: side 0's fighters each on a random free non-edge square of the left half,
 /// side 1's the mirror, and an uneven extra on side 1 drawn the same way in the right half. A Free For All: each
-/// fighter on a random free non-edge square not next to one already placed (next to one only when nothing else is
-/// left).
+/// fighter on a random free non-edge square not next to one already placed; a draw that runs out of such squares is
+/// thrown away and the whole Free For All redrawn from the same generator, up to 32 tries, and only then may
+/// fighters stand next to each other (when nothing else is left).
 pub fn dice(n: u8, counts: &[u8], rng: &mut Generator) -> Vec<Sq> {
     let stage = Stage { n };
     let mut squares: Vec<Sq> = Vec::new();
     if is_free_for_all(counts) {
         let heads: usize = counts.iter().map(|&c| c as usize).sum();
-        for _ in 0..heads {
-            let inside: Vec<Sq> = all_squares(n)
-                .into_iter()
-                .filter(|&s| !squares.contains(&s) && !stage.is_edge(s))
-                .collect();
-            let apart: Vec<Sq> = inside
-                .iter()
-                .copied()
-                .filter(|&s| squares.iter().all(|&t| !next_to(s, t)))
-                .collect();
-            let list = first_non_empty(vec![apart, inside], n, &squares);
-            squares.push(list[rng.choice_index(list.len())]);
+        for _ in 0..FREE_FOR_ALL_TRIES {
+            if let Some(apart) = draw_free_for_all(n, heads, false, rng) {
+                return apart;
+            }
         }
-        return squares;
+        return draw_free_for_all(n, heads, true, rng).unwrap_or_default();
     }
     for _ in 0..counts[0] {
         let s = draw_in_half(n, 0, &squares, rng);
@@ -377,16 +398,9 @@ mod tests {
                     assert!(stage.on(*s) && !stage.is_edge(*s), "n {n} {counts:?} seed {seed}");
                 }
                 if ffa {
-                    // Next to an earlier fighter only when no free non-edge square apart from them all was left.
                     for (j, s) in squares.iter().enumerate() {
-                        let earlier = &squares[..j];
-                        if earlier.iter().any(|t| next_to(*s, *t)) {
-                            // 3 or 4 on 6 by 6 found room apart in every one of these seeds.
-                            assert!(heads > 4, "n {n} {counts:?} seed {seed}: {squares:?}");
-                            let apart_left = all_squares(n)
-                                .into_iter()
-                                .any(|q| !stage.is_edge(q) && earlier.iter().all(|t| !next_to(q, *t)));
-                            assert!(!apart_left, "n {n} {counts:?} seed {seed}: {squares:?}");
+                        for t in &squares[..j] {
+                            assert!(!next_to(*s, *t), "n {n} {counts:?} seed {seed}: {squares:?}");
                         }
                     }
                 } else {
