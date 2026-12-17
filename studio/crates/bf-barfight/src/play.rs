@@ -39,9 +39,10 @@ use crate::special::SpecialCtx;
 use crate::time::{Clock, HP_SIDE, LOW_UNDER, LV2_AT, LV3_AT};
 use crate::world::{BallState, StatusKind, World, apply};
 
-/// Each team size's damage next to 3 a side's, the kits' reference (`TEAM[balls - 1]`). All 1 until test matches tune
-/// them (ruling R3; Task 10).
-pub const TEAM: [f64; 4] = [1.0, 1.0, 1.0, 1.0];
+/// Each team size's damage next to 3 a side's, the kits' reference (`TEAM[balls - 1]`), tuned in test matches
+/// (`examples/tune.rs`, Task 10): for each team size, the factor whose K.O.s fall most often on the clock's K.O. turn
+/// at the most bar counts and covers, the desk's cover first.
+pub const TEAM: [f64; 4] = [0.8, 1.05, 1.0, 1.05];
 /// The turn the kits' numbers are made to K.O. on: at 30 bars, the clock's K.O. turn.
 const KO_TURN: f64 = 13.0;
 /// A weakened shooter's shot: this share of its numbers.

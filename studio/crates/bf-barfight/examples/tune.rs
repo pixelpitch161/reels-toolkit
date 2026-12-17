@@ -1,0 +1,946 @@
+//! Tunes Bar Fight's numbers (design sections 5.5 and 9; the plan's Task 10): each fighter's power in
+//! `data/power.json`, so every fighter wins about half its fights (BL2), and the team sizes' factors ([`TEAM`], in
+//! [`bf_barfight::scale`]), so matches end by K.O. on a K.O. turn at every bar count, team size and cover.
+//!
+//! ```text
+//! cargo run --release -p bf-barfight --example tune -- [--bars 30] [--balls 3] [--cover 0.5] [--seeds 40] [--write]
+//!     [--threads N] [--no-sweep | --sweep-only] [--team 1,1,1,1]
+//! ```
+//!
+//! **The fighters.** It plays every ordered pair of the 49 kits at the setting given (the desk's by default: 30 bars,
+//! 3 a side, cover 0.5; the mix is always 0.5), `--seeds` matches a pair from seed `1 << 40` on, and prints each
+//! fighter's power and win share, a match with no winner (the clock's turns ran out) half a win to each side, then the
+//! K.O. turn histogram. With `--write` it first repeats `power *= (0.5 / share)^0.5` for 6 rounds, the share clamped
+//! to 0.05 to 0.95 first and each power rounded to 3 decimals, then writes the powers to `data/power.json` (keys
+//! sorted, 3 decimals), and the fighters it prints are the ones the written file plays.
+//!
+//! **The sweep.** Then, at bars 24, 30, 36 and 44, 1 to 4 a side and cover 0, 0.5 and 1, it plays a fixed sample of
+//! 343 ordered pairs, `--seeds` matches each: each kit against the kits 3, 10, 17, 24, 31, 38 and 45 places on in the
+//! table, so every kit is side A of 7 pairs and side B of 7, and no two pairs are the same two kits. At each setting it
+//! reports the most common K.O. turn, the share of matches whose K.O. falls on a K.O. turn ([`Clock::ko_turns`]) and
+//! the fit share of a simple filter: a K.O. on a K.O. turn, at least 2 lead changes on the sides' totals (a side
+//! takes the lead 50 HP ahead), every ball shot at least once, and each side fired its LV2 and its LV3 (the search's
+//! own filter comes with bf-story's Bar Fight verdict, Task 12). The targets: at every setting the most common K.O.
+//! turn is a K.O. turn, and the fit share is at least 3 percent. On 4 cores a whole run takes about 3 minutes, and
+//! `--write` about 3 more.
+//!
+//! The powers it plays are its own: each match is set up with copies of the kits that carry them, starting from the
+//! compiled-in ones (`Kit::power`); the engine is played as it is. `--team` tries other team factors before they go
+//! into `TEAM`, through the fight's damage scale (by default `TEAM`'s own, which leaves the damage scale at 1). Matches
+//! run on `--threads` threads (every core by default), a pair's matches at a time; each match is a function of its
+//! kits, setting and seed alone, and the results are reduced in the pairs' order, so no number depends on the threads.
+
+use std::process::ExitCode;
+use std::str::FromStr;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
+use std::{env, fs, thread};
+
+use bf_barfight::kit::{KITS, Kit, Level};
+use bf_barfight::time::Clock;
+use bf_barfight::{Match, Play, Setup, Side, TEAM, run};
+use bf_core::dmath;
+use bf_core::fightfile::{BALLS, BarSettings};
+use bf_core::grid::loop_bpm;
+
+/// The first seed of every pair's matches.
+const SEED0: u64 = 1 << 40;
+/// The power update's rounds.
+const ROUNDS: usize = 6;
+/// The win share the power update aims at.
+const AIM: f64 = 0.5;
+/// The share the power update reads, at least and at most: a fighter that never wins moves by at most `sqrt(10)`.
+const CLAMP: (f64, f64) = (0.05, 0.95);
+/// The cover's mix: the desk's default, at every setting.
+const MIX: f64 = 0.5;
+/// The sweep's bar counts.
+const SWEEP_BARS: [u32; 4] = [24, 30, 36, 44];
+/// The sweep's cover amounts.
+const SWEEP_COVER: [f64; 3] = [0.0, 0.5, 1.0];
+/// The sweep's pairs: each kit against the kits this many places on in the table.
+const SAMPLE: [usize; 7] = [3, 10, 17, 24, 31, 38, 45];
+/// The simple filter: the lead changes a match needs.
+const LEAD_CHANGES: u32 = 2;
+/// The simple filter: how far ahead on the totals a side must be to take the lead.
+const LEAD_HYST: f64 = 50.0;
+/// The fit share the sweep wants at every setting.
+const FIT_MIN: f64 = 0.03;
+/// How many of the strongest and weakest fighters a round names.
+const ENDS: usize = 5;
+/// The video, in seconds.
+const VIDEO: f64 = 61.0;
+/// Beats in a bar.
+const BEATS: u32 = 4;
+/// The file the powers are written to.
+const POWER_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/data/power.json");
+
+const USAGE: &str = "usage: tune [--bars 30] [--balls 3] [--cover 0.5] [--seeds 40] [--write] [--threads N] \
+                     [--no-sweep | --sweep-only] [--team a,b,c,d]";
+
+fn main() -> ExitCode {
+    let o = match Opts::parse(env::args().skip(1)) {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("{e}\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    let mut powers: Vec<f64> = KITS.iter().map(|k| k.power).collect();
+    if o.fighters {
+        let s = o.setting;
+        let clock = s.clock();
+        println!(
+            "Fighters: {} bars ({:.1} bpm, K.O. turn {:?}), {} a side, cover {}, mix {MIX}; every ordered pair of {} \
+             kits, {} seeds each from {SEED0}",
+            s.bars,
+            clock.bpm,
+            clock.ko_turns(),
+            s.balls,
+            s.cover,
+            KITS.len(),
+            o.seeds
+        );
+        if o.write {
+            for round in 1..=ROUNDS {
+                let f = fighters(&o, &powers);
+                println!("round {round}: {}", f.summary());
+                println!("  strongest: {}", f.ends(true));
+                println!("  weakest:   {}", f.ends(false));
+                powers = update(&powers, &f.shares());
+            }
+            if let Err(e) = fs::write(POWER_JSON, power_json(&powers)) {
+                eprintln!("{POWER_JSON}: {e}");
+                return ExitCode::FAILURE;
+            }
+            println!("wrote {POWER_JSON}");
+        }
+        let f = fighters(&o, &powers);
+        f.print(&powers);
+    }
+    if o.sweep {
+        sweep(&o, &powers);
+    }
+    ExitCode::SUCCESS
+}
+
+/// What the command line asks for.
+#[derive(Clone, Debug, PartialEq)]
+struct Opts {
+    /// The fighters' setting.
+    setting: Setting,
+    /// Matches a pair.
+    seeds: u64,
+    /// Whether to tune the powers and write them.
+    write: bool,
+    /// Threads to play on.
+    threads: usize,
+    /// Whether to play every pair at the setting.
+    fighters: bool,
+    /// Whether to sweep the settings.
+    sweep: bool,
+    /// The team factors to play: `TEAM`'s own unless `--team` gives others.
+    team: [f64; 4],
+}
+
+impl Opts {
+    /// The options `args` give (the command line after the program's name).
+    fn parse(mut args: impl Iterator<Item = String>) -> Result<Opts, String> {
+        let mut o = Opts {
+            setting: Setting {
+                bars: 30,
+                balls: 3,
+                cover: 0.5,
+            },
+            seeds: 40,
+            write: false,
+            threads: thread::available_parallelism().map_or(1, usize::from),
+            fighters: true,
+            sweep: true,
+            team: TEAM,
+        };
+        while let Some(arg) = args.next() {
+            let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
+            match arg.as_str() {
+                "--bars" => o.setting.bars = number(&value()?)?,
+                "--balls" => o.setting.balls = number(&value()?)?,
+                "--cover" => o.setting.cover = number(&value()?)?,
+                "--seeds" => o.seeds = number(&value()?)?,
+                "--threads" => o.threads = number(&value()?)?,
+                "--team" => {
+                    let factors: Vec<f64> = value()?.split(',').map(number).collect::<Result<_, _>>()?;
+                    o.team = factors
+                        .try_into()
+                        .map_err(|_| "--team needs four factors".to_string())?;
+                }
+                "--write" => o.write = true,
+                "--no-sweep" => o.sweep = false,
+                "--sweep-only" => o.fighters = false,
+                _ => return Err(format!("unknown argument {arg}")),
+            }
+        }
+        let s = o.setting;
+        if !(1..=200).contains(&s.bars) || s.clock().ko_turns().is_empty() {
+            return Err(format!("{} bars: no turn's first hit lands in the K.O. window", s.bars));
+        }
+        if !(BALLS.0..=BALLS.1).contains(&s.balls) {
+            return Err(format!("{} a side: 1 to 4", s.balls));
+        }
+        if !(0.0..=1.0).contains(&s.cover) {
+            return Err(format!("cover {}: 0 to 1", s.cover));
+        }
+        if o.seeds == 0 || o.threads == 0 {
+            return Err("--seeds and --threads need at least 1".to_string());
+        }
+        if !o.team.iter().all(|t| t.is_finite() && *t > 0.0) {
+            return Err(format!("--team {:?}: factors above 0", o.team));
+        }
+        if o.write && !o.fighters {
+            return Err("--write tunes the fighters: not with --sweep-only".to_string());
+        }
+        Ok(o)
+    }
+
+    /// The fight's damage scale that plays `balls` a side at the options' team factor: 1 at `TEAM`'s own.
+    fn dmg_scale(&self, balls: u8) -> f64 {
+        let n = usize::from(balls) - 1;
+        self.team[n] / TEAM[n]
+    }
+}
+
+/// `s` read as a number.
+fn number<T: FromStr>(s: &str) -> Result<T, String> {
+    s.trim().parse().map_err(|_| format!("{s:?} is not a number"))
+}
+
+/// Where matches are played: the bar count, balls a side and cover (the mix is always [`MIX`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Setting {
+    bars: u32,
+    balls: u8,
+    cover: f64,
+}
+
+impl Setting {
+    /// The clock of a video of exactly `bars` bars: at the tempo that fills 61 s with them, as the grid snaps it.
+    fn clock(&self) -> Clock {
+        let beats = f64::from(self.bars * BEATS);
+        Clock::of_tempo(loop_bpm(beats * 60.0 / VIDEO, VIDEO, BEATS))
+    }
+
+    /// The fight file's `[bar_fight]` settings.
+    fn bar(&self) -> BarSettings {
+        BarSettings {
+            balls: self.balls,
+            cover: self.cover,
+            mix: MIX,
+        }
+    }
+}
+
+/// A batch of matches to play: an ordered pair of kits (their places in the table, side A's first) at a setting, with
+/// its fight's damage scale.
+#[derive(Clone, Copy, Debug)]
+struct Job {
+    pair: (usize, usize),
+    setting: Setting,
+    dmg_scale: f64,
+}
+
+/// What one match did, as the tuning reads it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Outcome {
+    /// The side that won, `None` where the clock's turns ran out.
+    winner: Option<Side>,
+    /// The turn of the K.O.
+    ko_turn: Option<u32>,
+    /// Whether the K.O. fell on a K.O. turn.
+    on_ko_turn: bool,
+    /// The lead changes on the sides' totals.
+    lead_changes: u32,
+    /// Whether every ball shot at least once.
+    every_ball: bool,
+    /// Whether each side fired its LV2 and its LV3.
+    specials: bool,
+}
+
+impl Outcome {
+    /// What `m` did, `ko_turns` its clock's K.O. turns.
+    fn of(m: &Match, ko_turns: &[u32]) -> Outcome {
+        let fired = |side: Side, level: Level| {
+            (m.turns.iter()).any(|t| t.side == side && matches!(t.play, Play::Special { level: l, .. } if l == level))
+        };
+        Outcome {
+            winner: m.winner,
+            ko_turn: m.ko_turn,
+            on_ko_turn: m.ko_turn.is_some_and(|n| ko_turns.contains(&n)),
+            lead_changes: lead_changes(m),
+            every_ball: (0..m.balls.len()).all(|i| m.turns.iter().any(|t| t.ball == Some(i))),
+            specials: [Side::A, Side::B].map(|s| fired(s, Level::Lv2) && fired(s, Level::Lv3)) == [true; 2],
+        }
+    }
+
+    /// Whether the match passes the simple filter.
+    fn fits(&self) -> bool {
+        self.on_ko_turn && self.lead_changes >= LEAD_CHANGES && self.every_ball && self.specials
+    }
+}
+
+/// The lead changes of `m` on its sides' totals: after each hit, and as each turn leaves them (with what a rewind gave
+/// back).
+fn lead_changes(m: &Match) -> u32 {
+    let total = |hp: &mut dyn Iterator<Item = (usize, f64)>| {
+        let mut sides = [0.0; 2];
+        for (ball, hp) in hp {
+            sides[m.balls[ball].side.index()] += hp;
+        }
+        sides
+    };
+    let mut sides = total(&mut m.balls.iter().map(|b| b.hp0).enumerate());
+    let mut lead = Lead::default();
+    for t in &m.turns {
+        for h in &t.hits {
+            sides[m.balls[h.ball].side.index()] -= h.damage;
+            lead.look(sides);
+        }
+        sides = total(&mut t.hp.iter().copied().enumerate());
+        lead.look(sides);
+    }
+    lead.changes
+}
+
+/// Who leads on the totals, with [`LEAD_HYST`] of hysteresis, and how often the lead went from one side to the other
+/// (taking it first is no change).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Lead {
+    /// The side ahead, `None` before either was ever [`LEAD_HYST`] ahead.
+    side: Option<Side>,
+    changes: u32,
+}
+
+impl Lead {
+    /// The totals are `sides` (side A's, then side B's).
+    fn look(&mut self, sides: [f64; 2]) {
+        let d = sides[0] - sides[1];
+        let ahead = if d > LEAD_HYST {
+            Some(Side::A)
+        } else if d < -LEAD_HYST {
+            Some(Side::B)
+        } else {
+            return;
+        };
+        if ahead != self.side {
+            self.changes += u32::from(self.side.is_some());
+            self.side = ahead;
+        }
+    }
+}
+
+/// Copies of the kits with `powers`, in the table's order, for the matches' set-ups.
+fn powered(powers: &[f64]) -> &'static [Kit] {
+    assert_eq!(powers.len(), KITS.len(), "a power a kit");
+    let kits: Vec<Kit> = (KITS.iter().zip(powers))
+        .map(|(k, &power)| Kit { power, ..*k })
+        .collect();
+    // a few kilobytes a run of the example, kept for its set-ups' `&'static Kit`
+    Box::leak(kits.into_boxed_slice())
+}
+
+/// The matches of `job`, with `kits`: seeds `SEED0` to `SEED0 + seeds - 1`, in order.
+fn play_job(kits: &'static [Kit], job: &Job, seeds: u64) -> Vec<Outcome> {
+    let (a, b) = job.pair;
+    let clock = job.setting.clock();
+    let ko_turns = clock.ko_turns();
+    (0..seeds)
+        .map(|k| {
+            let setup = Setup {
+                names: [kits[a].fighter.to_string(), kits[b].fighter.to_string()],
+                kits: [&kits[a], &kits[b]],
+                bar: job.setting.bar(),
+                clock,
+                handicap: [1.0, 1.0],
+                dmg_scale: job.dmg_scale,
+                seed: SEED0 + k,
+            };
+            Outcome::of(&run(&setup, false), &ko_turns)
+        })
+        .collect()
+}
+
+/// Every job's matches, on `threads` threads: each thread takes the next job not yet taken, and each job's outcomes go
+/// back in its place, so the result is the jobs' order whatever the threads did.
+fn play(kits: &'static [Kit], jobs: &[Job], seeds: u64, threads: usize) -> Vec<Vec<Outcome>> {
+    let next = AtomicUsize::new(0);
+    let mut out: Vec<Vec<Outcome>> = vec![Vec::new(); jobs.len()];
+    thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads.clamp(1, jobs.len().max(1)))
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut done = Vec::new();
+                    loop {
+                        let k = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(job) = jobs.get(k) else {
+                            return done;
+                        };
+                        done.push((k, play_job(kits, job, seeds)));
+                    }
+                })
+            })
+            .collect();
+        for worker in workers {
+            for (k, outcomes) in worker.join().expect("a worker plays its matches") {
+                out[k] = outcomes;
+            }
+        }
+    });
+    out
+}
+
+/// Every ordered pair of the kits, side A's place first, side A by side A.
+fn all_pairs() -> Vec<(usize, usize)> {
+    let n = KITS.len();
+    (0..n)
+        .flat_map(|a| (0..n).filter(move |&b| b != a).map(move |b| (a, b)))
+        .collect()
+}
+
+/// The sweep's sample of ordered pairs: each kit against the kits [`SAMPLE`] places on, kit by kit.
+fn sample_pairs() -> Vec<(usize, usize)> {
+    let n = KITS.len();
+    (0..n)
+        .flat_map(|a| SAMPLE.iter().map(move |&k| (a, (a + k) % n)))
+        .collect()
+}
+
+/// What a set of matches at one setting did.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Tally {
+    matches: u64,
+    /// The K.O.s by turn: place `n` holds turn `n`'s.
+    kos: Vec<u64>,
+    /// The matches with no winner.
+    none: u64,
+    on_ko_turn: u64,
+    lead: u64,
+    every_ball: u64,
+    specials: u64,
+    fits: u64,
+}
+
+impl Tally {
+    /// Counts `o` in.
+    fn add(&mut self, o: &Outcome) {
+        self.matches += 1;
+        match o.ko_turn {
+            Some(n) => {
+                let n = n as usize;
+                if self.kos.len() <= n {
+                    self.kos.resize(n + 1, 0);
+                }
+                self.kos[n] += 1;
+            }
+            None => self.none += 1,
+        }
+        self.on_ko_turn += u64::from(o.on_ko_turn);
+        self.lead += u64::from(o.lead_changes >= LEAD_CHANGES);
+        self.every_ball += u64::from(o.every_ball);
+        self.specials += u64::from(o.specials);
+        self.fits += u64::from(o.fits());
+    }
+
+    /// `count`'s share of the matches.
+    fn share(&self, count: u64) -> f64 {
+        count as f64 / self.matches.max(1) as f64
+    }
+
+    /// The turn with the most K.O.s, the earliest where two have as many; `None` with no K.O.
+    fn mode(&self) -> Option<u32> {
+        let mut best: Option<usize> = None;
+        for (n, &c) in self.kos.iter().enumerate() {
+            if c > 0 && best.is_none_or(|b| c > self.kos[b]) {
+                best = Some(n);
+            }
+        }
+        best.map(|n| n as u32)
+    }
+
+    /// The K.O.s on the most common of `ko_turns` next to those on the most common other turn (infinite where no
+    /// other turn has any).
+    fn margin(&self, ko_turns: &[u32]) -> f64 {
+        let on = |n: usize| ko_turns.contains(&(n as u32));
+        let most = |keep: &dyn Fn(usize) -> bool| (0..self.kos.len()).filter(|&n| keep(n)).map(|n| self.kos[n]).max();
+        let ko = most(&on).unwrap_or(0) as f64;
+        match most(&|n| !on(n)).unwrap_or(0) {
+            0 => f64::INFINITY,
+            other => ko / other as f64,
+        }
+    }
+
+    /// Whether it meets the targets on a clock with `ko_turns`: the most common K.O. turn is a K.O. turn, and at
+    /// least [`FIT_MIN`] of the matches fit.
+    fn meets(&self, ko_turns: &[u32]) -> bool {
+        self.mode().is_some_and(|n| ko_turns.contains(&n)) && self.share(self.fits) >= FIT_MIN
+    }
+
+    /// The K.O. turn histogram from turn `from`: each turn's share of the matches, then the matches with no winner.
+    fn histogram(&self, from: u32, to: u32) -> String {
+        let mut out: Vec<String> = (from..=to)
+            .map(|n| {
+                format!(
+                    "t{n} {:4.1}",
+                    100.0 * self.share(self.kos.get(n as usize).copied().unwrap_or(0))
+                )
+            })
+            .collect();
+        out.push(format!("none {:4.1}", 100.0 * self.share(self.none)));
+        out.join("  ")
+    }
+}
+
+/// Each fighter's wins, matches with no winner and losses at a setting, with what all the matches did.
+#[derive(Clone, Debug, PartialEq)]
+struct Fighters {
+    /// In the table's order: `[wins, no winner, losses]`.
+    records: Vec<[u64; 3]>,
+    tally: Tally,
+    clock: Clock,
+    /// Matches a second.
+    rate: f64,
+}
+
+impl Fighters {
+    /// The fighters' records from `outcomes`, the matches of `pairs` in order.
+    fn of(pairs: &[(usize, usize)], outcomes: &[Vec<Outcome>], clock: Clock, rate: f64) -> Fighters {
+        let mut records = vec![[0; 3]; KITS.len()];
+        let mut tally = Tally::default();
+        for (&(a, b), outcomes) in pairs.iter().zip(outcomes) {
+            for o in outcomes {
+                tally.add(o);
+                let (ra, rb) = match o.winner {
+                    Some(Side::A) => (0, 2),
+                    Some(Side::B) => (2, 0),
+                    None => (1, 1),
+                };
+                records[a][ra] += 1;
+                records[b][rb] += 1;
+            }
+        }
+        Fighters {
+            records,
+            tally,
+            clock,
+            rate,
+        }
+    }
+
+    /// Each fighter's win share, a match with no winner half a win.
+    fn shares(&self) -> Vec<f64> {
+        (self.records.iter())
+            .map(|&[w, d, l]| (w as f64 + 0.5 * d as f64) / (w + d + l).max(1) as f64)
+            .collect()
+    }
+
+    /// The lowest and highest win share, the no-winner rate, the K.O. turn share, the fit share and the speed.
+    fn summary(&self) -> String {
+        let shares = self.shares();
+        let lo = shares.iter().copied().fold(f64::INFINITY, f64::min);
+        let hi = shares.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let outside = shares.iter().filter(|s| !(0.40..=0.60).contains(*s)).count();
+        let t = &self.tally;
+        format!(
+            "win shares {lo:.3} to {hi:.3} ({outside} outside 0.40 to 0.60), no winner {:.1}%, K.O. on a K.O. turn \
+             {:.1}%, fit {:.1}%; {} matches, {:.0} a second",
+            100.0 * t.share(t.none),
+            100.0 * t.share(t.on_ko_turn),
+            100.0 * t.share(t.fits),
+            t.matches,
+            self.rate
+        )
+    }
+
+    /// The [`ENDS`] fighters with the highest win shares (`top`) or the lowest, from the end, with their shares.
+    fn ends(&self, top: bool) -> String {
+        let shares = self.shares();
+        let mut order: Vec<usize> = (0..shares.len()).collect();
+        // a stable sort: level shares keep the table's order
+        order.sort_by(|&a, &b| shares[b].total_cmp(&shares[a]));
+        if !top {
+            order.reverse();
+        }
+        (order.iter().take(ENDS))
+            .map(|&k| format!("{} {:.3}", KITS[k].fighter, shares[k]))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// Prints each fighter's power, win share and record, the ends, the summary and the K.O. turn histogram.
+    fn print(&self, powers: &[f64]) {
+        let shares = self.shares();
+        println!(
+            "{:<22}{:>7}{:>7}{:>7}{:>9}{:>8}",
+            "fighter", "power", "share", "wins", "no win", "losses"
+        );
+        for (k, kit) in KITS.iter().enumerate() {
+            let [w, d, l] = self.records[k];
+            println!(
+                "{:<22}{:>7.3}{:>7.3}{w:>7}{d:>9}{l:>8}",
+                kit.fighter, powers[k], shares[k]
+            );
+        }
+        println!("strongest: {}", self.ends(true));
+        println!("weakest:   {}", self.ends(false));
+        println!("{}", self.summary());
+        println!(
+            "K.O. turn (% of matches): {}",
+            self.tally.histogram(1, self.clock.max_turns())
+        );
+    }
+}
+
+/// Plays every ordered pair at the options' setting with `powers`.
+fn fighters(o: &Opts, powers: &[f64]) -> Fighters {
+    let pairs = all_pairs();
+    let setting = o.setting;
+    let dmg_scale = o.dmg_scale(setting.balls);
+    let jobs: Vec<Job> = (pairs.iter())
+        .map(|&pair| Job {
+            pair,
+            setting,
+            dmg_scale,
+        })
+        .collect();
+    let start = Instant::now();
+    let outcomes = play(powered(powers), &jobs, o.seeds, o.threads);
+    let matches = (jobs.len() as u64 * o.seeds) as f64;
+    Fighters::of(
+        &pairs,
+        &outcomes,
+        setting.clock(),
+        matches / start.elapsed().as_secs_f64(),
+    )
+}
+
+/// One round of the power update: each power times `(0.5 / share)^0.5`, its share clamped to [`CLAMP`] first, rounded
+/// to 3 decimals.
+fn update(powers: &[f64], shares: &[f64]) -> Vec<f64> {
+    (powers.iter().zip(shares))
+        .map(|(&p, &s)| round3(p * dmath::pow(AIM / s.clamp(CLAMP.0, CLAMP.1), 0.5)))
+        .collect()
+}
+
+/// `x` rounded to 3 decimals: the number `data/power.json` writes, which reads back as itself.
+fn round3(x: f64) -> f64 {
+    (x * 1000.0).round() / 1000.0
+}
+
+/// `data/power.json` for `powers` (the kits' in the table's order): one object of roster key to power, keys sorted,
+/// 3 decimals.
+fn power_json(powers: &[f64]) -> String {
+    let mut rows: Vec<(&str, f64)> = KITS.iter().map(|k| k.fighter).zip(powers.iter().copied()).collect();
+    rows.sort_by(|a, b| a.0.cmp(b.0));
+    let rows: Vec<String> = (rows.iter())
+        .map(|(name, power)| {
+            let key = serde_json::to_string(name).expect("a roster key is a JSON string");
+            format!("  {key}: {power:.3}")
+        })
+        .collect();
+    format!("{{\n{}\n}}\n", rows.join(",\n"))
+}
+
+/// Plays the sweep's sample at every setting with `powers` and reports each setting against the targets.
+fn sweep(o: &Opts, powers: &[f64]) {
+    let pairs = sample_pairs();
+    let mut settings = Vec::new();
+    for balls in BALLS.0..=BALLS.1 {
+        for bars in SWEEP_BARS {
+            for cover in SWEEP_COVER {
+                settings.push(Setting { bars, balls, cover });
+            }
+        }
+    }
+    let jobs: Vec<Job> = (settings.iter())
+        .flat_map(|&setting| {
+            (pairs.iter()).map(move |&pair| Job {
+                pair,
+                setting,
+                dmg_scale: o.dmg_scale(setting.balls),
+            })
+        })
+        .collect();
+    println!(
+        "\nSweep: bars {SWEEP_BARS:?}, 1 to 4 a side, cover {SWEEP_COVER:?}, mix {MIX}; {} ordered pairs (each kit \
+         against the kits {SAMPLE:?} places on), {} seeds each from {SEED0}",
+        pairs.len(),
+        o.seeds
+    );
+    let start = Instant::now();
+    let outcomes = play(powered(powers), &jobs, o.seeds, o.threads);
+    let rate = (jobs.len() as u64 * o.seeds) as f64 / start.elapsed().as_secs_f64();
+    let (mut met, mut worst): (usize, Option<(f64, Setting)>) = (0, None);
+    let mut misses = Vec::new();
+    for (k, setting) in settings.iter().enumerate() {
+        let mut tally = Tally::default();
+        for o in outcomes[k * pairs.len()..(k + 1) * pairs.len()].iter().flatten() {
+            tally.add(o);
+        }
+        let clock = setting.clock();
+        let ko_turns = clock.ko_turns();
+        if setting.bars == SWEEP_BARS[0] && setting.cover == SWEEP_COVER[0] {
+            let n = usize::from(setting.balls) - 1;
+            println!(
+                "{} a side, TEAM {:.3}{}:",
+                setting.balls,
+                o.team[n],
+                if o.team[n] == TEAM[n] { "" } else { " (tried)" }
+            );
+            println!(
+                "  bars cover  mode  K.O. turns  margin  on K.O. turn   fit   none | lead 2+  every ball  LV2+LV3 | \
+                 K.O. turn (% of matches)"
+            );
+        }
+        let fit = tally.share(tally.fits);
+        let ok = tally.meets(&ko_turns);
+        met += usize::from(ok);
+        if worst.is_none_or(|(w, _)| fit < w) {
+            worst = Some((fit, *setting));
+        }
+        if !ok {
+            misses.push(*setting);
+        }
+        let first = ko_turns[0].saturating_sub(3).max(1);
+        println!(
+            "  {:>4} {:>5}  {:>4}  {:<10}  {:>5.2}x  {:>11.1}%  {:>4.1}%  {:>4.1}% |  {:>5.1}%  {:>9.1}%  {:>6.1}% | {}{}",
+            setting.bars,
+            setting.cover,
+            tally.mode().map_or("-".to_string(), |n| n.to_string()),
+            format!("{ko_turns:?}"),
+            tally.margin(&ko_turns),
+            100.0 * tally.share(tally.on_ko_turn),
+            100.0 * fit,
+            100.0 * tally.share(tally.none),
+            100.0 * tally.share(tally.lead),
+            100.0 * tally.share(tally.every_ball),
+            100.0 * tally.share(tally.specials),
+            tally.histogram(first, clock.max_turns()),
+            if ok { "" } else { "  MISS" }
+        );
+    }
+    println!(
+        "targets met at {met} of {} settings; {:.0} matches a second",
+        settings.len(),
+        rate
+    );
+    if let Some((fit, s)) = worst {
+        println!(
+            "lowest fit share {:.1}%: {} a side, {} bars, cover {}",
+            100.0 * fit,
+            s.balls,
+            s.bars,
+            s.cover
+        );
+    }
+    for s in misses {
+        println!("MISS: {} a side, {} bars, cover {}", s.balls, s.bars, s.cover);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    /// The compiled-in powers.
+    fn compiled() -> Vec<f64> {
+        KITS.iter().map(|k| k.power).collect()
+    }
+
+    /// A fixed small run gives the same numbers twice, and on 1, 2 or 4 threads: the matches of a few pairs at two
+    /// settings, and the fighters' records and tally they make.
+    #[test]
+    fn same_numbers_on_any_threads() {
+        let kits = powered(&compiled());
+        let pairs = [(0, 1), (1, 0), (5, 30), (48, 2), (17, 9)];
+        let settings = [
+            Setting {
+                bars: 30,
+                balls: 3,
+                cover: 0.5,
+            },
+            Setting {
+                bars: 24,
+                balls: 1,
+                cover: 1.0,
+            },
+        ];
+        let jobs: Vec<Job> = (settings.iter())
+            .flat_map(|&setting| {
+                (pairs.iter()).map(move |&pair| Job {
+                    pair,
+                    setting,
+                    dmg_scale: 1.0,
+                })
+            })
+            .collect();
+        let one = play(kits, &jobs, 3, 1);
+        assert_eq!(one.len(), jobs.len());
+        assert!(one.iter().all(|o| o.len() == 3));
+        for threads in [1, 2, 4] {
+            assert_eq!(play(kits, &jobs, 3, threads), one, "{threads} threads");
+        }
+        let records =
+            |outcomes: &[Vec<Outcome>]| Fighters::of(&pairs, &outcomes[..pairs.len()], settings[0].clock(), 0.0);
+        assert_eq!(records(&play(kits, &jobs, 3, 4)), records(&one));
+        // each match is the engine's, with the kits' own powers
+        let (a, b) = pairs[2];
+        let s = Setup {
+            names: [KITS[a].fighter.to_string(), KITS[b].fighter.to_string()],
+            kits: [&KITS[a], &KITS[b]],
+            bar: settings[0].bar(),
+            clock: settings[0].clock(),
+            handicap: [1.0, 1.0],
+            dmg_scale: 1.0,
+            seed: SEED0 + 1,
+        };
+        assert_eq!(one[2][1], Outcome::of(&run(&s, false), &s.clock.ko_turns()));
+    }
+
+    /// The clocks of the sweep's bar counts are those counts, at their K.O. turns (design section 9).
+    #[test]
+    fn sweep_clocks() {
+        for (bars, ko) in [(24, vec![10]), (30, vec![13]), (36, vec![15]), (44, vec![18, 19])] {
+            let clock = Setting {
+                bars,
+                balls: 3,
+                cover: 0.5,
+            }
+            .clock();
+            assert_eq!((clock.bars, clock.ko_turns()), (bars, ko));
+        }
+    }
+
+    /// The sweep's sample: 343 ordered pairs, every kit side A of 7 and side B of 7, no kit against itself and no two
+    /// pairs of the same two kits.
+    #[test]
+    fn sample_is_fair() {
+        let pairs = sample_pairs();
+        assert_eq!(pairs.len(), 343);
+        for k in 0..KITS.len() {
+            assert_eq!(pairs.iter().filter(|p| p.0 == k).count(), 7);
+            assert_eq!(pairs.iter().filter(|p| p.1 == k).count(), 7);
+        }
+        let mut unordered: Vec<_> = pairs.iter().map(|&(a, b)| (a.min(b), a.max(b))).collect();
+        unordered.sort_unstable();
+        unordered.dedup();
+        assert_eq!(unordered.len(), 343);
+        assert_eq!(all_pairs().len(), 49 * 48);
+    }
+
+    /// The power update: a fighter at half its wins keeps its power, one at a quarter gains `sqrt(2)`, and the share is
+    /// clamped to 0.05 to 0.95 first; powers come out at 3 decimals.
+    #[test]
+    fn power_update() {
+        let got = update(&[1.0, 1.0, 2.0, 1.0, 1.0], &[0.5, 0.25, 0.75, 0.0, 1.0]);
+        assert_eq!(got, [1.0, 1.414, 1.633, 3.162, 0.725]);
+        assert_eq!(update(&[0.7], &[0.01]), update(&[0.7], &[0.05]));
+        assert_eq!(round3(1.23449), 1.234);
+        assert_eq!(round3(0.0005), 0.001);
+    }
+
+    /// `data/power.json` as written: 49 keys sorted, each with 3 decimals, reading back as the powers given.
+    #[test]
+    fn power_json_reads_back() {
+        let powers: Vec<f64> = (0..KITS.len()).map(|k| round3(0.5 + k as f64 / 37.0)).collect();
+        let json = power_json(&powers);
+        let read: BTreeMap<String, f64> = serde_json::from_str(&json).expect("the JSON parses");
+        assert_eq!(read.len(), 49);
+        for (k, kit) in KITS.iter().enumerate() {
+            assert_eq!(read.get(kit.fighter), Some(&powers[k]), "{}", kit.fighter);
+        }
+        let keys: Vec<&str> = json.lines().filter_map(|l| l.split('"').nth(1)).collect();
+        assert!(keys.windows(2).all(|w| w[0] < w[1]), "{keys:?}");
+        for line in json.lines().filter(|l| l.contains(':')) {
+            let value = line.rsplit(": ").next().expect("a value").trim_end_matches(',');
+            assert_eq!(value.split('.').nth(1).map(str::len), Some(3), "{line}");
+        }
+        assert!(json.starts_with("{\n  \"ACCORDION\": ") && json.ends_with("\n}\n"));
+    }
+
+    /// The lead: a side takes it more than 50 HP ahead, and keeps it until the other is more than 50 ahead; taking it
+    /// first is no change.
+    #[test]
+    fn lead_changes_with_hysteresis() {
+        let mut lead = Lead::default();
+        let mut changes = Vec::new();
+        for (a, b) in [
+            (1000.0, 1000.0),
+            (1000.0, 960.0),
+            (1000.0, 949.0),
+            (930.0, 949.0),
+            (905.0, 949.0),
+            (880.0, 940.0),
+            (880.0, 829.0),
+            (880.0, 830.0),
+            (700.0, 800.0),
+        ] {
+            lead.look([a, b]);
+            changes.push((lead.side, lead.changes));
+        }
+        let (a, b) = (Some(Side::A), Some(Side::B));
+        assert_eq!(
+            changes,
+            [
+                (None, 0),
+                (None, 0),
+                (a, 0),
+                (a, 0),
+                (a, 0),
+                (b, 1),
+                (a, 2),
+                (a, 2),
+                (b, 3)
+            ]
+        );
+    }
+
+    /// The options: the desk's setting and 40 seeds by default; a bar count with no K.O. turn, a team size out of
+    /// range, an unknown word and `--write` with `--sweep-only` are refused.
+    #[test]
+    fn options() {
+        let parse = |args: &str| Opts::parse(args.split_whitespace().map(str::to_string));
+        let o = parse("").expect("the defaults");
+        assert_eq!(
+            (o.setting, o.seeds, o.write, o.fighters, o.sweep, o.team),
+            (
+                Setting {
+                    bars: 30,
+                    balls: 3,
+                    cover: 0.5
+                },
+                40,
+                false,
+                true,
+                true,
+                TEAM
+            )
+        );
+        let o = parse("--bars 24 --balls 1 --cover 1 --seeds 5 --write --no-sweep --threads 2 --team 1,2,3,4")
+            .expect("all of them");
+        assert_eq!((o.setting.bars, o.setting.balls, o.setting.cover), (24, 1, 1.0));
+        assert_eq!(
+            (o.seeds, o.write, o.sweep, o.threads, o.team),
+            (5, true, false, 2, [1.0, 2.0, 3.0, 4.0])
+        );
+        assert_eq!(o.dmg_scale(2), 2.0 / TEAM[1]);
+        for bad in [
+            "--bars 25",
+            "--balls 5",
+            "--cover 2",
+            "--seeds 0",
+            "--frob",
+            "--write --sweep-only",
+            "--team 1,2",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+}

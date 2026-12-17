@@ -14,7 +14,7 @@ use crate::record::{Hit, Play, Status, Turn};
 use crate::world::{Pending, StatusKind};
 
 /// The set-up of the kits `a` and `b`, `balls` a side, the default cover and mix, at 118 bpm (30 bars: the K.O. on
-/// turn 13, so `scale` is 1), with no handicap.
+/// turn 13, so `scale` is `TEAM[balls - 1]`, 1 at 3 a side), with no handicap.
 fn setup_of(a: &'static Kit, b: &'static Kit, balls: u8, seed: u64) -> Setup {
     Setup {
         names: [a.fighter.to_string(), b.fighter.to_string()],
@@ -752,7 +752,8 @@ fn pending_goes_off_at_the_aim() {
 
 /// What a shot does to a ball besides damage comes with its hit on that ball: a weakening wave (a special that picks
 /// its own balls, so nothing is aimed at) hits the enemy ball nearest the page's middle on the one and the other an
-/// eighth later, and each is weakened as its hit lands.
+/// eighth later, and each is weakened as its hit lands. The waver's power is 1, whatever Trumpet's tuned power: its
+/// wave takes 390 x `TEAM[1]` off each 500 HP ball, popping neither.
 #[test]
 fn statuses_come_with_their_hits() {
     let trumpet = kit("TRUMPET").expect("Trumpet's kit");
@@ -769,6 +770,7 @@ fn statuses_come_with_their_hits() {
     let waver: &'static Kit = Box::leak(Box::new(Kit {
         fighter: "WAVER",
         specials: [wave, trumpet.specials[1], trumpet.specials[2]],
+        power: 1.0,
         ..*trumpet
     }));
     let s = setup_of(waver, test_kit(Landing::Plain, 1.0), 2, 1);
@@ -818,17 +820,19 @@ fn pendings_go_off_in_the_next_turn() {
     assert!(left > 0);
 }
 
-/// A weakened shooter's shot does 0.6 of its damage, once: its weakness is spent by the shot, at its turn's one.
+/// A weakened shooter's shot does 0.6 of its damage, once: its weakness is spent by the shot, at its turn's one. One a
+/// side at 30 bars a plain hit is 130 x `TEAM[0]`.
 #[test]
 fn weakened_shooter_shoots_weaker_once() {
     let plain = test_kit(Landing::Plain, 1.0);
     let s = setup_of(plain, plain, 1, 1);
+    let full = 130.0 * TEAM[0];
     let mut f = bare(&s);
     f.world.balls[0].weakened = true;
     f.turn(1);
     let t = &f.m.turns[0];
     assert_eq!(t.hits.len(), 1);
-    assert!((t.hits[0].damage - 78.0).abs() < 1e-9, "{}", t.hits[0].damage);
+    assert!((t.hits[0].damage - 0.6 * full).abs() < 1e-9, "{}", t.hits[0].damage);
     let recovered = Status {
         t: t.t_one,
         ball: 0,
@@ -838,13 +842,15 @@ fn weakened_shooter_shoots_weaker_once() {
     assert!(!f.world.balls[0].weakened);
     f.turn(2);
     f.turn(3);
-    assert_eq!(f.m.turns[2].hits[0].damage, 130.0);
+    let again = f.m.turns[2].hits[0].damage;
+    assert!((again - full).abs() < 1e-9, "{again}");
     assert!(f.m.turns[2].status.is_empty());
 }
 
 /// Every shot's numbers are times its kit's power, its side's handicap, the fight's damage scale and `scale`: a
-/// plain hit at 24 bars (the K.O. on turn 10, `scale` 1.3) of a kit at power 1.25 with handicap 1.5 and damage scale
-/// 0.8 takes 130 x 1.25 x 1.5 x 0.8 x 1.3 = 253.5; side B's, with no handicap, 169.
+/// plain hit one a side at 24 bars (the K.O. on turn 10, `scale` 1.3 x `TEAM[0]`) of a kit at power 1.25 with
+/// handicap 1.5 and damage scale 0.8 takes 130 x 1.25 x 1.5 x 0.8 x 1.3 = 253.5 times `TEAM[0]`; side B's, with no
+/// handicap, 169 times `TEAM[0]`.
 #[test]
 fn damage_is_power_handicap_and_scale() {
     let plain = test_kit(Landing::Plain, 1.25);
@@ -857,8 +863,8 @@ fn damage_is_power_handicap_and_scale() {
     f.turn(1);
     f.turn(2);
     let damage: Vec<f64> = f.m.turns.iter().map(|t| t.hits[0].damage).collect();
-    assert!((damage[0] - 253.5).abs() < 1e-9, "{damage:?}");
-    assert!((damage[1] - 169.0).abs() < 1e-9, "{damage:?}");
+    assert!((damage[0] - 253.5 * TEAM[0]).abs() < 1e-9, "{damage:?}");
+    assert!((damage[1] - 169.0 * TEAM[0]).abs() < 1e-9, "{damage:?}");
 }
 
 /// `scale`: the kits' numbers are made for a K.O. on turn 13, so a clock whose K.O. turn comes sooner hits harder: 1
