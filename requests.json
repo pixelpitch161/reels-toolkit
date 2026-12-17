@@ -1,6 +1,6 @@
 {
  "format": 1,
- "updated": "2026-12-16T06:11:59Z",
+ "updated": "2026-12-17T03:05:31Z",
  "requests": [
   {
    "fight": "French Horn vs Trombone",
@@ -216,26 +216,6 @@
    ],
    "last_asked": "2026-12-12",
    "example": "Oboe vs trombone…??",
-   "notes": ""
-  },
-  {
-   "fight": "Bari Sax vs Trumpet",
-   "kind": "New",
-   "people": 2,
-   "asks": [
-    {
-     "platform": "IG",
-     "handle": "@average_baseball_guy",
-     "said": "I desperately need Bari sax vs trumpet"
-    },
-    {
-     "platform": "TT",
-     "handle": "@camdevqqoky",
-     "said": "Trumpet vs Bari pls"
-    }
-   ],
-   "last_asked": "2026-12-07",
-   "example": "Trumpet vs Bari pls",
    "notes": ""
   },
   {
@@ -501,6 +481,26 @@
    "notes": ""
   },
   {
+   "fight": "Drums vs Voice",
+   "kind": "Not in app yet",
+   "people": 2,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@scytheslicer2",
+     "said": "Drum set vs voice (from someone else)"
+    },
+    {
+     "platform": "IG",
+     "handle": "@santitimaurevivas",
+     "said": "Drumset vs voice / So we're just doing street band instruments now, what's next drumset vs voice, actually wait good idea do that / Drum set vs voice"
+    }
+   ],
+   "last_asked": "2026-12-17",
+   "example": "Drumset vs voice",
+   "notes": "Voice (singer) isn't in the app yet"
+  },
+  {
    "fight": "Piccolo Trumpet vs Trumpet",
    "kind": "Not in app yet",
    "people": 2,
@@ -561,26 +561,6 @@
    "notes": "Contra-alto Clarinet isn't in the app yet"
   },
   {
-   "fight": "Drums vs Voice",
-   "kind": "Not in app yet",
-   "people": 2,
-   "asks": [
-    {
-     "platform": "IG",
-     "handle": "@scytheslicer2",
-     "said": "Drum set vs voice (from someone else)"
-    },
-    {
-     "platform": "IG",
-     "handle": "@santitimaurevivas",
-     "said": "Drumset vs voice / So we're just doing street band instruments now, what's next drumset vs voice, actually wait good idea do that"
-    }
-   ],
-   "last_asked": "2026-12-06",
-   "example": "Drumset vs voice",
-   "notes": "Voice (singer) isn't in the app"
-  },
-  {
    "fight": "Alto Clarinet vs Basset Horn",
    "kind": "Not in app yet",
    "people": 2,
@@ -639,6 +619,36 @@
    "last_asked": "2026-10-31",
    "example": "Contrabass flute vs Contrabass clarinet…",
    "notes": "Contrabass Flute isn't in the app yet"
+  },
+  {
+   "fight": "Drums vs Trombone",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "TT",
+     "handle": "@preppy.niyah18",
+     "said": "Percussion 🥁 in my vs trombone 🪊"
+    }
+   ],
+   "last_asked": "2026-12-17",
+   "example": "Percussion vs trombone",
+   "notes": "Said \"percussion\""
+  },
+  {
+   "fight": "Bari Sax vs Contrabass",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "TT",
+     "handle": "@shadowwatcher86",
+     "said": "do contrabass vs bari"
+    }
+   ],
+   "last_asked": "2026-12-16",
+   "example": "do contrabass vs bari",
+   "notes": "Said under Alto Sax vs Bari Sax"
   },
   {
    "fight": "Organ vs Sousaphone",
@@ -1509,6 +1519,21 @@
    "last_asked": "2026-11-03",
    "example": "rematch of bassoon vs oboe",
    "notes": ""
+  },
+  {
+   "fight": "Contrabass vs Tenor Recorder",
+   "kind": "Not in app yet",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "TT",
+     "handle": "@laser.is.late",
+     "said": "Day 1 asking for double bass VS tenor recorder❤️❤️"
+    }
+   ],
+   "last_asked": "2026-12-17",
+   "example": "double bass VS tenor recorder",
+   "notes": "Tenor Recorder isn't in the app"
   },
   {
    "fight": "Contrabass Trombone vs Contrabassoon",
