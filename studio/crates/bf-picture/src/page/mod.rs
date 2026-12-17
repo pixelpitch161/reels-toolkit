@@ -6,6 +6,10 @@
 //! - [`paper`]: the page as printed (paper, staves, clefs, the cover in ink), drawn once at twice the page's size and
 //!   sampled through the camera.
 //! - [`camera`]: the follow cam's plan ([`cam_plan`], [`cam_at`]) and the hit stop ([`picture_time`]).
+//! - [`looks`]: how each fighter's shots look ([`shot_look`]) and the ink they and everything on the page are drawn in.
+//! - `shots`, `balls` and `specials`: what lives on the page, drawn over it at the picture's time: the holes shots bite
+//!   and the cover they write, the shots in flight, the balls with their rings, pops and states, and each special's
+//!   own sight, its marks and its banner.
 //!
 //! A frame maps the page to the screen as `sx = (x - cx) * z + 180`, `sy = (y - cy) * z + 320`
 //! ([`camera::to_screen`]), the camera looking at the page point (`cx`, `cy`) with the zoom `z`: 0.5 shows the whole
@@ -17,21 +21,27 @@
 
 use std::sync::Arc;
 
-use bf_barfight::Match;
-use bf_barfight::flight;
+use bf_barfight::kit::{self, Form, Landing};
 use bf_barfight::shot::Trace;
+use bf_barfight::{Match, Play, Side, Turn, flight};
 
+use crate::camera::V3;
 use crate::config::DUR;
 use crate::img::{Img, Rgb8};
 use crate::ui::DrawLog;
 
+mod balls;
 pub mod camera;
+pub mod looks;
 pub mod paper;
+mod shots;
+mod specials;
 
 #[cfg(test)]
 mod tests;
 
 pub use self::camera::{CamKey, cam_at, cam_plan, picture_time};
+pub use self::looks::{Glyph, ShotLook, Trail, shot_look};
 pub use self::paper::{DESK, INK, PAPER};
 
 /// A requested fight's hooks as the cards draw them: who asked for the fight, their comment and their pick, and what
@@ -127,7 +137,20 @@ pub struct BarPicture {
     art: BarArt,
     keys: Vec<CamKey>,
     paper: paper::Paper,
+    scene: Scene,
     nf: usize,
+}
+
+/// What the page's frames draw from, worked out from the record once.
+pub(crate) struct Scene {
+    /// Each turn's ways, when their heads leave ([`leaves`]), in the order of its traces.
+    ways: Vec<Vec<Leaves>>,
+    /// Each side's shot.
+    looks: [ShotLook; 2],
+    /// The holes the shots tore and the cover they wrote.
+    page: shots::Page,
+    /// The balls' pops and states.
+    lives: balls::Lives,
 }
 
 impl BarPicture {
@@ -136,12 +159,19 @@ impl BarPicture {
         let fps = art.fps.max(1);
         let keys = cam_plan(&m);
         let paper = paper::Paper::new(m.seed, &m.cover);
+        let scene = Scene {
+            ways: m.turns.iter().map(|turn| leaves(&m, turn)).collect(),
+            looks: m.names.each_ref().map(|name| shot_look(name)),
+            page: shots::Page::new(&m),
+            lives: balls::Lives::new(&m),
+        };
         BarPicture {
             nf: (f64::from(fps) * DUR) as usize,
             m,
             art,
             keys,
             paper,
+            scene,
         }
     }
 
@@ -170,9 +200,10 @@ impl BarPicture {
         self.art.fps.max(1)
     }
 
-    /// Where the camera looks at the video's time `t`, as (`cx`, `cy`, `z`): the keys at the picture's time.
+    /// Where the camera looks at the video's time `t`, as (`cx`, `cy`, `z`): its keys at that time. The camera runs on
+    /// the video's time, so its punch in on a hit eases in while the hit stop holds the picture ([`picture_time`]).
     pub fn camera(&self, t: f64) -> (f64, f64, f64) {
-        camera::camera_at(&self.m, &self.keys, t)
+        cam_at(&self.keys, t)
     }
 
     /// Frame `f`, 360 x 640: a pure function of `f`. A number at or past [`BarPicture::nf`] gives the last frame.
@@ -180,17 +211,110 @@ impl BarPicture {
         self.frame_logged(f).0
     }
 
-    /// Frame `f` with its draw log: every word and panel drawn on it, for the safe-zone check.
+    /// Frame `f` with its draw log: every word and panel drawn on it, for the safe-zone check. It is the page at the
+    /// picture's time ([`picture_time`]) through the camera at the video's time ([`BarPicture::draw`]).
     pub fn frame_logged(&self, f: usize) -> (Rgb8, DrawLog) {
         let f = f.min(self.nf - 1);
         let t = f as f64 / f64::from(self.fps());
-        (self.paper.view(self.camera(t)), DrawLog::new())
+        self.draw(picture_time(&self.m, t), self.camera(t))
+    }
+
+    /// The page as it is at the picture's time `p`, through the camera `view`, with its draw log: the paper, the marks
+    /// the specials left, the holes and the written cover; the balls with their rests, pops and states; then each turn
+    /// still on the page (the one now, and the one before while its shots end), its target ring, its shots and its
+    /// special's sights; over all, the dark of a lights-out and the special's banner.
+    pub(crate) fn draw(&self, p: f64, view: (f64, f64, f64)) -> (Rgb8, DrawLog) {
+        let mut img = self.paper.view(view);
+        let mut log = DrawLog::new();
+        let d = Draw { pic: self, p, view };
+        specials::marks(&mut img, &d);
+        self.scene.page.draw(&mut img, &d);
+        balls::draw(&mut img, &d);
+        for k in d.turns() {
+            balls::ring(&mut img, &d, k);
+            specials::sights(&mut img, &d, k);
+            shots::fly(&mut img, &d, k);
+        }
+        specials::dark(&mut img, &d);
+        specials::banner(&mut img, &mut log, &d);
+        (img, log)
     }
 
     /// The video's cover: frame 0, where the line-up card stands over the whole page.
     pub fn cover_frame(&self) -> Rgb8 {
         self.frame(0)
     }
+}
+
+/// A frame being drawn: the picture, the picture's time and the camera.
+pub(crate) struct Draw<'a> {
+    pic: &'a BarPicture,
+    /// The picture's time.
+    p: f64,
+    /// The camera: the page point it looks at and its zoom.
+    view: (f64, f64, f64),
+}
+
+impl Draw<'_> {
+    /// The match.
+    fn m(&self) -> &Match {
+        &self.pic.m
+    }
+
+    /// The bar's length, in seconds.
+    fn bar(&self) -> f64 {
+        self.pic.m.clock.bar
+    }
+
+    /// The zoom: screen pixels a page unit.
+    fn z(&self) -> f64 {
+        self.view.2
+    }
+
+    /// The page point (`x`, `y`) on the screen.
+    fn at(&self, x: f64, y: f64) -> (f64, f64) {
+        camera::to_screen(self.view, x, y)
+    }
+
+    /// The side's colour, to draw with.
+    fn color(&self, side: Side) -> V3 {
+        self.pic.art.colors[side.index()].map(f64::from)
+    }
+
+    /// The turns still on the page at the picture's time, in order: those that have aimed and ended less than a bar
+    /// ago (the shots of a turn may fly on a little past its end).
+    fn turns(&self) -> impl Iterator<Item = usize> + '_ {
+        let (p, bar) = (self.p, self.bar());
+        (self.m().turns.iter().enumerate())
+            .filter(move |(_, turn)| turn.t_aim <= p && p < turn.t_end + bar)
+            .map(|(k, _)| k)
+    }
+}
+
+/// The target ring round the turn's aim when it has closed in, as (`x`, `y`, `r`) (design 5.5, AB3): as big as the
+/// shot's reach. A blast's ring is its blast's size (an area shot's, the normal attack a shield or a cover special
+/// fires included), a big ring's and a crash's the ring they leave on the page; every other shot's the record's ring
+/// round the ball. `None` where the turn aimed at nothing.
+pub(crate) fn ring_of(m: &Match, turn: &Turn) -> Option<[f64; 3]> {
+    let aim = turn.aim.as_ref()?;
+    let attack = kit::kit(&m.names[turn.side.index()]).map(|k| k.attack.landing);
+    let reach = match &turn.play {
+        Play::Special {
+            form: Form::BigRing | Form::Crash,
+            ..
+        } => turn.marks.iter().map(|k| k.r).fold(0.0, f64::max),
+        Play::Shot
+        | Play::Open
+        | Play::Special {
+            form: Form::Shield | Form::Cover,
+            ..
+        } => match attack {
+            Some(Landing::Area { r }) => r,
+            _ => 0.0,
+        },
+        _ => 0.0,
+    };
+    Some([aim.x, aim.y, reach.max(aim.ring)])
 }
 
 /// Where the head of the shot flying `trace` is at `t`, in a turn whose first hit lands on the one at `one`, its bars
@@ -205,11 +329,91 @@ impl BarPicture {
 /// touched nothing it flies whole by the one.
 ///
 /// A way that starts at a hit rather than at a shooter (a chain's jump, a split's piece) leaves when the hit it starts
-/// from lands, which its trace does not say: the caller times those itself.
+/// from lands, which its trace does not say: [`leaves`] says when, and [`way_pos`] flies it.
 pub(crate) fn shot_pos(trace: &Trace, one: f64, bar: f64, t: f64) -> Option<[f64; 2]> {
     let along = lengths(&trace.path.pts);
     let s = flown(trace, &along, one, bar, t)?;
     Some(point_along(&trace.path.pts, &along, s))
+}
+
+/// When the head of a way a turn's shot flies leaves the way's first point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Leaves {
+    /// From the shooter, its flight's beats before its first contact ([`shot_pos`]).
+    Shooter,
+    /// From a hit: on the eighth `from` of the hit bar, flying at one speed to its way's end, where it lands, on the
+    /// eighth `to`.
+    Hit { from: u8, to: u8 },
+}
+
+/// When each of the turn's ways leaves ([`Leaves`]), in the order of its traces. A chain's jumps (its landing's, the
+/// normal attack's a shield or a cover special fires included, or a chain special's) leave from the ball the chain
+/// left on the eighth before the one they land on; a split's pieces leave from where the shot hit on the one, each
+/// landing on its own eighth (a piece that touched nothing reaches its way's end on the eighth 2, with the middle
+/// piece). Every other way, the shot's own first, leaves from the shooter.
+pub(crate) fn leaves(m: &Match, turn: &Turn) -> Vec<Leaves> {
+    let then = lands_as(m, turn);
+    (turn.traces.iter().enumerate())
+        .map(|(k, tr)| {
+            let slot = tr.contacts.first().map(|&(_, slot)| slot);
+            match (k, then) {
+                (0, _) => Leaves::Shooter,
+                (_, Some(Landing::Chain)) => {
+                    let to = slot.unwrap_or(1);
+                    Leaves::Hit {
+                        from: to.saturating_sub(1),
+                        to,
+                    }
+                }
+                (_, Some(Landing::Split)) => Leaves::Hit {
+                    from: 0,
+                    to: slot.unwrap_or(2),
+                },
+                _ => Leaves::Shooter,
+            }
+        })
+        .collect()
+}
+
+/// How the turn's shot lands where it sends ways on from a hit: its kit's landing for its normal attack (which a shield
+/// or a cover special fires too), a chain for a chain special; `None` for every other special and where nothing shot.
+pub(crate) fn lands_as(m: &Match, turn: &Turn) -> Option<Landing> {
+    match &turn.play {
+        Play::Shot
+        | Play::Open
+        | Play::Special {
+            form: Form::Shield | Form::Cover,
+            ..
+        } => kit::kit(&m.names[turn.side.index()]).map(|k| k.attack.landing),
+        Play::Special { form: Form::Chain, .. } => Some(Landing::Chain),
+        _ => None,
+    }
+}
+
+/// Where the head of the way `trace` is at `t`, its head leaving as `leaves` says, in a turn whose first hit lands on
+/// the one at `one`, its bars `bar` seconds long: [`shot_pos`] for a way from the shooter; for one from a hit, `None`
+/// before it leaves, then at one speed along it to its end, where it stays. (The shots draw from [`way_flown`].)
+#[cfg(test)]
+pub(crate) fn way_pos(trace: &Trace, leaves: Leaves, one: f64, bar: f64, t: f64) -> Option<[f64; 2]> {
+    let along = lengths(&trace.path.pts);
+    let s = way_flown(trace, &along, leaves, one, bar, t)?;
+    Some(point_along(&trace.path.pts, &along, s))
+}
+
+/// How far along its way the head of `trace` is at `t` ([`way_pos`]), `along` its way's points' distances
+/// ([`lengths`]): `None` before it leaves and for a way with no points.
+fn way_flown(trace: &Trace, along: &[f64], leaves: Leaves, one: f64, bar: f64, t: f64) -> Option<f64> {
+    let Leaves::Hit { from, to } = leaves else {
+        return flown(trace, along, one, bar, t);
+    };
+    let total = *along.last()?;
+    let eighth = bar / 8.0;
+    let (t0, t1) = (one + f64::from(from) * eighth, one + f64::from(to) * eighth);
+    if t < t0 || t.is_nan() {
+        return None;
+    }
+    let u = if t1 > t0 { ((t - t0) / (t1 - t0)).min(1.0) } else { 1.0 };
+    Some(total * u)
 }
 
 /// How far along its way the head of the shot flying `trace` is at `t` ([`shot_pos`]), `along` its way's points'

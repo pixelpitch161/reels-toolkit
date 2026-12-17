@@ -7,18 +7,22 @@
 //!
 //! Every move starts on a beat and glides, eased in and out; nothing moves with the beat. The camera is a list of keys
 //! ([`cam_plan`]): between two keys it eases from the first's view to the second's ([`cam_at`]), so two keys of one
-//! view hold it and every other pair is one glide, whose zoom goes one way. The keys are on the picture's time
-//! ([`picture_time`]): the first hit of each turn holds the picture still for a sixteenth note, the camera with it.
+//! view hold it and every other pair is one glide, whose zoom goes one way. The keys are on the video's time: the
+//! first hit of each turn holds the picture still for a sixteenth note ([`picture_time`]), and the camera's punch in
+//! on that hit eases in over that sixteenth while the picture holds.
 //!
 //! A view is (`cx`, `cy`, `z`): the page point in the middle of the screen and the zoom, the screen's pixels a page
 //! unit ([`to_screen`]). The zoom stays from 0.5 (the whole page across) to 1.4, but for the K.O.'s close-up at 1.8.
+//! The camera frames what it shows into the safe zone ([`SAFE`], the part of the screen the apps leave visible), not
+//! the whole screen ([`place`]).
 
 use bf_barfight::kit::Form;
 use bf_barfight::page::{BALL_R, PAGE_H, PAGE_W};
+use bf_barfight::shot::Trace;
 use bf_barfight::{Match, Play, Turn};
 
-use super::shot_pos;
-use crate::config::{H, W, ease, lerp};
+use super::{ring_of, shot_pos};
+use crate::config::{H, SAFE, W, ease, lerp};
 
 /// The zoom that shows the whole page across: the screen's width over the page's, 0.5.
 pub const Z_MIN: f64 = W as f64 / PAGE_W;
@@ -31,6 +35,13 @@ pub const WHOLE: (f64, f64, f64) = (PAGE_W / 2.0, PAGE_H / 2.0, Z_MIN);
 
 /// The page round what a view frames, in page units, on every side.
 const MARGIN: f64 = 60.0;
+/// The part of the screen the camera frames what it shows into, as (`x0`, `y0`, `x1`, `y1`): the safe zone.
+const FRAME: [f64; 4] = [SAFE.0 as f64, SAFE.1 as f64, SAFE.2 as f64, SAFE.3 as f64];
+/// How far round a point a view keeps in the safe zone, in page units: a ball's radius (the landing of a shot is on a
+/// ball's edge, or on cover).
+const AROUND: f64 = BALL_R;
+/// How far round each point of a shot's way an aim frames, in page units: the shot's head as it flies there.
+const HEAD: f64 = 10.0;
 /// How much closer the camera comes as it follows a shot, at most.
 const PUSH: f64 = 0.15;
 /// How much closer it punches in on the hit.
@@ -89,12 +100,6 @@ pub fn cam_at(keys: &[CamKey], t: f64) -> (f64, f64, f64) {
     }
 }
 
-/// Where the camera looks at the video's time `t`, on the match `m`'s keys `keys` ([`cam_plan`]): the keys at the
-/// picture's time ([`picture_time`]), so the hit stop holds the camera too.
-pub(crate) fn camera_at(m: &Match, keys: &[CamKey], t: f64) -> (f64, f64, f64) {
-    cam_at(keys, picture_time(m, t))
-}
-
 /// The picture's time at the video's time `t` (design 6.1, CI2): the first hit of each turn holds the picture still
 /// for a sixteenth note, so from the one of a turn whose shot lands something on it ([`lands`]) until a sixteenth
 /// later the picture stays on the one. Everywhere else it is `t`. The music never stops for it.
@@ -130,17 +135,20 @@ pub(crate) fn landing(m: &Match, turn: &Turn) -> Option<[f64; 2]> {
 /// The follow cam's keys for the match `m`, in time order on the picture's time (see the module's notes):
 ///
 /// 1. Bar 1: the whole page.
-/// 2. Each turn, at its aim: a glide to frame the shooter and its target ring with 60 round them (or, for a special
-///    that picks its own balls, the shooter and what it hits; for a wide special, all of it), at a zoom from 0.5 to
-///    1.4. A lost turn glides to the whole page.
-/// 3. From the beat at or before the shot leaves (`t_one - beats * beat`), but a beat after the aim at the soonest:
-///    a glide to the shot's landing, 0.15 closer (at most 1.4). A turn whose blows fly no way (a crash from above)
-///    glides there from the aim bar's third beat. A wide special keeps its frame.
+/// 2. Each turn, at its aim: a glide to frame the shooter, its target ring ([`ring_of`]) and the way its shot flies
+///    to its first contact with 60 round them (or, for a special that picks its own balls, the shooter and what it
+///    hits; for a wide special, all of it), into the safe zone at a zoom from 0.5 to 1.4 ([`fit`]). The glide is
+///    done when the shot leaves, where that comes first (a homing shot leaves half a beat after the aim). A lost turn
+///    glides to the whole page.
+/// 3. From the beat at or after the shot leaves (`t_one - beats * beat`), but a beat after the aim at the soonest, so
+///    the camera follows the shot and never leads it: a glide to the shot's landing, 0.15 closer (at most 1.4). A
+///    turn whose blows fly no way (a crash from above) glides there from the aim bar's third beat. A wide special
+///    keeps its frame.
 /// 4. On the one, where the shot lands something: a punch 0.12 closer (at most 1.4) on the landing, over a
-///    sixteenth (the hit stop holds the picture still over it). Then the camera stays on the hit until the next aim,
+///    sixteenth, while the hit stop holds the picture still. Then the camera stays on the hit until the next aim,
 ///    but a special's: on each later beat of the hit bar where its hits land somewhere else, a special hops there
-///    over an eighth, its zoom kept; a wide one (beam, wave, big ring, fan, every ball) pulls back over the second beat
-///    to fit what it hit.
+///    over an eighth, its zoom kept; a wide one (beam, wave, big ring, fan, every ball) punches in round the middle
+///    of the safe zone, keeping its landing in it, and pulls back over the second beat to fit what it hit.
 /// 5. After the K.O.: from the first beat at or after it (and after the punch, where the K.O. is the turn's first hit),
 ///    a push in to 1.8 on the ball whose hit popped the last ball (for a K.O. at the aim, the ball that left the
 ///    damage), over the rest of the K.O.'s bar (a beat at least), held through the victory.
@@ -239,24 +247,30 @@ impl<'m> Plan<'m> {
         let filmed = Filmed::of(&turn.play);
         let struck = struck(m, turn);
         let me = &m.balls[shooter];
-        // the aim: the shooter and its target ring, or what the special hits; all of it for a wide one
+        let trace = turn.traces.first();
+        // the aim: the shooter, its target ring and its shot's way there, or what the special hits; all of it for a
+        // wide one
         let mut on = vec![[me.x, me.y, BALL_R]];
-        match &turn.aim {
-            Some(aim) => on.push([aim.x, aim.y, aim.ring]),
+        match ring_of(m, turn) {
+            Some(ring) => on.push(ring),
             None => on.extend(&struck),
+        }
+        if let Some(tr) = trace {
+            on.extend(way_there(tr).iter().map(|&[x, y]| [x, y, HEAD]));
         }
         if filmed == Filmed::Wide && turn.aim.is_some() {
             on.extend(&struck);
         }
         let aim_view = fit(&on);
-        // the follow starts on the beat at or before the shot leaves, after a beat of the aim at least
-        let trace = turn.traces.first();
+        // the follow starts on the beat at or after the shot leaves, after a beat of the aim at least, so the camera
+        // never leads the shot; the aim's glide is done by then, and by the time the shot leaves
         let launch = trace.map(|tr| one - bf_barfight::flight::beats(tr.flight) * beat);
         let follow = match launch {
-            Some(l) => self.beat_floor(l).max(self.beat_floor(aim_t) + beat),
+            Some(l) => self.beat_ceil(l).max(self.beat_floor(aim_t) + beat),
             None => self.beat_floor(aim_t) + 2.0 * beat,
         };
-        self.glide(aim_t, follow, aim_view);
+        let settled = launch.map_or(follow, |l| follow.min(l));
+        self.glide(aim_t, settled, aim_view);
         let landing = landing(m, turn);
         if filmed != Filmed::Wide {
             // where the shot is on the one: its landing, or the end of a way that touched nothing
@@ -268,10 +282,18 @@ impl<'m> Plan<'m> {
         let Some(p) = landing else {
             return;
         };
-        // the punch, over a sixteenth: the hit stop holds the picture still over it
-        let (cx, cy, z) = cam_at(&self.keys, one);
-        let at = if filmed == Filmed::Wide { [cx, cy] } else { p };
-        self.glide(one, one + bar / 16.0, view(at, (z + PUNCH).min(Z_MAX)));
+        // the punch, over a sixteenth, while the hit stop holds the picture still: on the landing, or for a wide
+        // special round the middle of the safe zone, its landing kept in it
+        let now = cam_at(&self.keys, one);
+        let z = (now.2 + PUNCH).min(Z_MAX);
+        let punch = if filmed == Filmed::Wide {
+            let (sx, sy) = safe_middle();
+            let (cx, cy) = to_page(now, sx, sy);
+            place([cx, cy], around(p), z)
+        } else {
+            view(p, z)
+        };
+        self.glide(one, one + bar / 16.0, punch);
         match filmed {
             Filmed::Shot => {}
             Filmed::Wide => {
@@ -364,9 +386,20 @@ fn struck_when(turn: &Turn) -> Vec<(f64, [f64; 2])> {
     hits.chain(bites).filter(|&(t, _)| t >= turn.t_one).collect()
 }
 
-/// The view that shows the circles `on` (`x`, `y`, `r`) with [`MARGIN`] round them, at a zoom from 0.5 to 1.4; the
-/// whole page for none.
-fn fit(on: &[[f64; 3]]) -> (f64, f64, f64) {
+/// The points of the way `trace` flies to its first contact (all of it where it touched nothing): where its head is
+/// as it flies there.
+fn way_there(trace: &Trace) -> &[[f64; 2]] {
+    let pts = &trace.path.pts;
+    let along = super::lengths(pts);
+    let total = along.last().copied().unwrap_or(0.0);
+    let to = trace.contacts.first().map_or(total, |&(share, _)| share * total);
+    let n = along.partition_point(|&a| a <= to + 1e-6);
+    &pts[..n.max(1).min(pts.len())]
+}
+
+/// The view that frames the circles `on` (`x`, `y`, `r`) with [`MARGIN`] round them into the safe zone, at a zoom from
+/// 0.5 to 1.4, placed by [`place`]; the whole page for none.
+pub(crate) fn fit(on: &[[f64; 3]]) -> (f64, f64, f64) {
     if on.is_empty() {
         return WHOLE;
     }
@@ -375,20 +408,51 @@ fn fit(on: &[[f64; 3]]) -> (f64, f64, f64) {
         (x0, y0, x1, y1) = (x0.min(x - r), y0.min(y - r), x1.max(x + r), y1.max(y + r));
     }
     let (w, h) = (x1 - x0 + 2.0 * MARGIN, y1 - y0 + 2.0 * MARGIN);
-    let z = (W as f64 / w).min(H as f64 / h).clamp(Z_MIN, Z_MAX);
-    view([(x0 + x1) / 2.0, (y0 + y1) / 2.0], z)
+    let [s0, t0, s1, t1] = FRAME;
+    let z = ((s1 - s0) / w).min((t1 - t0) / h).clamp(Z_MIN, Z_MAX);
+    place([(x0 + x1) / 2.0, (y0 + y1) / 2.0], [x0, y0, x1, y1], z)
 }
 
-/// The view of the page point `c` at the zoom `z`, moved as little as keeps the page filling the screen where it can:
-/// across, the page is wider than the screen from zoom 0.5 on; down, from zoom 1 on. Where it cannot, the page sits
-/// in the middle.
+/// The view at the zoom `z` that shows the page point `c` in the middle of the safe zone, the box round it
+/// ([`AROUND`]) kept in the safe zone, placed by [`place`].
 fn view(c: [f64; 2], z: f64) -> (f64, f64, f64) {
-    let keep = |c: f64, half: f64, page: f64| {
-        if 2.0 * half >= page {
+    place(c, around(c), z)
+}
+
+/// The box [`AROUND`] round the page point `c`, as (`x0`, `y0`, `x1`, `y1`).
+fn around(c: [f64; 2]) -> [f64; 4] {
+    [c[0] - AROUND, c[1] - AROUND, c[0] + AROUND, c[1] + AROUND]
+}
+
+/// The middle of the safe zone, on the screen.
+fn safe_middle() -> (f64, f64) {
+    let [x0, y0, x1, y1] = FRAME;
+    ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
+}
+
+/// The view at the zoom `z` that shows the page point `c` in the middle of the safe zone, moved as little as keeps
+/// the page filling the screen where it can (across, the page is wider than the screen from zoom 0.5 on; down, from
+/// zoom 1 on; where it cannot, the page sits in the screen's middle), but never so far that the box `keep`
+/// (`x0`, `y0`, `x1`, `y1`, page units) leaves the safe zone, where it fits in it: there the desk shows past the
+/// page's edge rather than the box under the apps' buttons and bars.
+pub(crate) fn place(c: [f64; 2], keep: [f64; 4], z: f64) -> (f64, f64, f64) {
+    let [s0, t0, s1, t1] = FRAME;
+    let axis = |c: f64, lo: f64, hi: f64, frame: (f64, f64), mid: f64, page: f64| {
+        // the page point `c` in the frame's middle
+        let wanted = c - ((frame.0 + frame.1) / 2.0 - mid) / z;
+        let half = mid / z;
+        let filled = if 2.0 * half >= page {
             page / 2.0
         } else {
-            c.clamp(half, page - half)
-        }
+            wanted.clamp(half, page - half)
+        };
+        // the centres that keep `lo..hi` in the frame
+        let (from, to) = (hi - (frame.1 - mid) / z, lo - (frame.0 - mid) / z);
+        if from <= to { filled.clamp(from, to) } else { filled }
     };
-    (keep(c[0], MID.0 / z, PAGE_W), keep(c[1], MID.1 / z, PAGE_H), z)
+    (
+        axis(c[0], keep[0], keep[2], (s0, s1), MID.0, PAGE_W),
+        axis(c[1], keep[1], keep[3], (t0, t1), MID.1, PAGE_H),
+        z,
+    )
 }
