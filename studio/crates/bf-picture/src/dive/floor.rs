@@ -94,6 +94,12 @@ pub struct FloorMarks {
 /// How long before it lands a square that gives way starts to open, in beats.
 const OPEN_BEATS: f64 = 0.5;
 
+/// What a special's mark keeps of its strength as each newer mark lands.
+const KEPT: f64 = 0.6;
+
+/// The least a special's mark fades to: it stays to the end (XV2).
+const FADED: f64 = 0.25;
+
 impl FloorMarks {
     /// The floor's marks in the recorded match `m` on the stage `geo`.
     pub fn new(m: &Match, geo: &Geo) -> FloorMarks {
@@ -330,6 +336,14 @@ impl FloorMarks {
         }
     }
 
+    /// How strong special mark `i` is at `t`, 1 at most: it keeps [`KEPT`] of its strength as each newer mark
+    /// lands, never under [`FADED`].
+    fn mark_strength(&self, i: usize, t: f64) -> f64 {
+        let newer = self.marks.iter().skip(i + 1).filter(|m| t >= m.1);
+        let kept = newer.fold(1.0, |k, m| k * (1.0 - (1.0 - KEPT) * seg(t, m.1, m.1 + 0.4)));
+        kept.max(FADED)
+    }
+
     /// The marks under the fighters at `t`: wet squares, the specials' marks, skids, drop marks, cracks, holes,
     /// braces and ice at the feet of the fighters in `fighters`; `colors` and `rings` by fighter.
     pub fn draw(&self, pen: &mut Pen, t: f64, fighters: &Fighters, colors: &[V3], rings: &[V3]) {
@@ -337,8 +351,8 @@ impl FloorMarks {
         let k = geo.k();
         let col = |f: usize, of: &[V3]| of.get(f).copied().unwrap_or([200.0; 3]);
         // the specials' marks (marks11), under everything else
-        for &(sq, t0, f) in self.marks.iter().filter(|m| t >= m.1) {
-            let a = seg(t, t0, t0 + 0.4);
+        for (i, &(sq, t0, f)) in self.marks.iter().enumerate().filter(|(_, m)| t >= m.1) {
+            let a = seg(t, t0, t0 + 0.4) * self.mark_strength(i, t);
             let (x, y) = geo.tc(f64::from(sq.c), f64::from(sq.r));
             let sy = geo.ch / geo.cw;
             let c = col(f, colors);
@@ -724,6 +738,24 @@ mod tests {
                 assert_eq!(img.px(x as usize, y as usize), &[5, 3, 10], "hole {sq:?} at {t:.2}");
             }
         }
+    }
+
+    /// The specials' marks stay to the end (XV2), but each fades as newer ones land, so a match full of specials
+    /// does not cover the stage and the winners' close-up with them.
+    #[test]
+    fn older_special_marks_fade_but_stay() {
+        let m = super::super::tests::matches()
+            .iter()
+            .find(|m| FloorMarks::new(m, &Geo::new(m.stage)).marks.len() >= 4)
+            .expect("a match with four specials");
+        let marks = FloorMarks::new(m, &Geo::new(m.stage));
+        let (t1, end) = (marks.marks[1].1, 60.99);
+        assert_eq!(marks.mark_strength(0, t1 - 1e-3), 1.0, "alone, at full strength");
+        let last = marks.marks.len() - 1;
+        assert_eq!(marks.mark_strength(last, end), 1.0, "the newest at full strength");
+        let first = marks.mark_strength(0, end);
+        assert!((FADED..0.5).contains(&first), "the first at the end: {first}");
+        assert!(marks.mark_strength(last - 1, end) > first, "an older mark is fainter");
     }
 
     /// What `draw` lights at `t` on a black frame of the whole stage: the pixels lit.
