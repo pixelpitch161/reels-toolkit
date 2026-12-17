@@ -8,15 +8,18 @@
 //! A frame is laid in this order, the world through the camera first and the screen after: the static stage, the
 //! LED wall's bars, its flashes and a special's name, the floor marks, the fighters with the walls among them, the
 //! sticky charges and the strikes, the crowd, the crowd's hands, the fallen, the phones and the requester's sign, the
-//! lights; then on the screen the special's side banner (and, from Task 16, the top bar, the beat dots and the
-//! cards).
+//! lights; then on the screen the special's side banner, the top bar with its beat dots ([`hud`]), and the cards
+//! ([`cards`]: the round card, the team photo, the line-up card with the fighters flying off it and back). The K.O.'s
+//! gold LED wall is drawn in the world, after the specials' takeovers.
 
 pub mod banner;
 pub mod camera;
+pub mod cards;
 pub mod crowd;
 pub mod fighters;
 pub mod floor;
 pub mod fx;
+pub mod hud;
 pub mod pen;
 pub mod places;
 pub mod powers;
@@ -34,9 +37,11 @@ pub use self::camera::{CamKey, cam_at, cam_plan, picture_time};
 pub use self::sprites::{BallSprites, RequestArt};
 
 use self::banner::Banners;
+use self::cards::Cards;
 use self::crowd::Crowd;
 use self::fighters::Fighters;
 use self::floor::FloorMarks;
+use self::hud::{Paint, TopBar};
 use self::pen::{Pen, View};
 use self::places::Places;
 use self::powers::Powers;
@@ -77,6 +82,8 @@ pub struct DivePicture {
     powers: Powers,
     crowd: Crowd,
     banners: Banners,
+    top_bar: TopBar,
+    cards: Cards,
     /// Each fighter's colour and its side's ring colour, by fighter.
     colors: Vec<V3>,
     rings: Vec<V3>,
@@ -103,12 +110,18 @@ impl DivePicture {
     /// The video of the recorded match `m` with `art`.
     pub fn new(m: Arc<Match>, art: DiveArt) -> DivePicture {
         let geo = Geo::new(m.stage);
-        let (colors, rings) = (0..m.fighters.len()).map(|f| colours(&m, &art, f)).unzip();
+        let (colors, rings): (Vec<V3>, Vec<V3>) = (0..m.fighters.len()).map(|f| colours(&m, &art, f)).unzip();
         let cam = cam_plan(&m);
+        let cards = Cards::new(&m, &geo, &art.names, &colors, art.request.as_ref());
+        let mut fighters = Fighters::new(&m, &geo);
+        let (from, until) = cards.on_stage();
+        fighters.show_between(from, until);
         DivePicture {
             layers: Layers::new(&geo),
             places: Places::new(&m),
-            fighters: Fighters::new(&m, &geo),
+            top_bar: TopBar::new(&m, &art.names),
+            cards,
+            fighters,
             floor: FloorMarks::new(&m, &geo),
             powers: Powers::new(&m, &geo),
             crowd: Crowd::new(&m, &geo),
@@ -154,6 +167,7 @@ impl DivePicture {
             let mut pen = Pen::new(&mut img, view);
             self.floor.draw_bumps(&mut pen, t);
             self.banners.draw_led(&mut pen, t, colors, rings, sprites);
+            self.cards.draw_ko_wall(&mut pen, t);
             self.floor.draw(&mut pen, tp, &self.fighters, colors, rings);
             let walls = self.floor.walls_at(tp);
             let heights: Vec<f64> = walls.iter().map(|w| w.0).collect();
@@ -176,7 +190,10 @@ impl DivePicture {
         stage::lights(&mut Pen::light(&mut img, view), t, self.spot(t, tp));
         // the screen
         self.banners.draw_banner(&mut img, &mut log, t, rings);
-        // (Task 16 draws the rest of the screen here: the top bar, the beat dots and the cards, into the log.)
+        let paint = Paint { colors, rings, sprites };
+        self.top_bar.draw(&mut img, &mut log, t, &self.places, &paint);
+        self.cards
+            .draw(&mut img, &mut log, t, &view, &self.fighters, &self.places, &paint);
         (img, log)
     }
 
@@ -485,10 +502,12 @@ pub(super) mod tests {
     fn the_stage_shows_and_the_balls_stand_on_it() {
         let m = &matches()[1];
         let pic = DivePicture::new(Arc::new(m.clone()), art(m, 30));
-        // at the line-up the camera shows the whole stage: a fighter's colour on its start square's ball
-        let img = pic.frame(0);
+        // as turn 1 starts the fighters have landed from the line-up card: a fighter's colour on its start square's ball
+        let f = (m.clock.bar * 30.0).ceil() as usize + 1;
+        let img = pic.frame(f);
         let start = m.fighters[0].start;
-        let (x, y) = pic.geo.ball_at(f64::from(start.c), f64::from(start.r));
+        let (cx, cy, z) = cam_at(&pic.cam, f as f64 / 30.0);
+        let (x, y) = View::frame(cx, cy, z).at(pic.geo.ball_at(f64::from(start.c), f64::from(start.r)));
         let (got, want) = (img.px(x as usize, y as usize), art(m, 30).colors[0]);
         // only light falls on it
         assert!(
@@ -614,7 +633,8 @@ pub(super) mod tests {
                 let v = View::frame(cx, cy, z);
                 let (x0, y0) = v.at((pic.geo.x0, pic.geo.y0));
                 let (x1, y1) = v.at((pic.geo.x1(), pic.geo.front()));
-                for b in &log.boxes {
+                // the play's words (the specials' banners); the screen's bar and cards stand on their own plates
+                for b in log.boxes.iter().filter(|b| b.kind == crate::ui::Kind::Caption) {
                     words += 1;
                     let over =
                         f64::from(b.x1) > x0 && f64::from(b.x0) < x1 && f64::from(b.y1) > y0 && f64::from(b.y0) < y1;
@@ -635,5 +655,223 @@ pub(super) mod tests {
             );
         }
         assert!(words > 100, "{words} words drawn: the specials named their names");
+    }
+
+    /// The frame at `t` seconds of `pic` at 30 fps, with its log.
+    fn at(pic: &DivePicture, t: f64) -> (Rgb8, DrawLog) {
+        pic.frame_logged((t * 30.0).round() as usize)
+    }
+
+    fn infos(log: &DrawLog) -> Vec<&str> {
+        log.boxes.iter().map(|b| b.info.as_str()).collect()
+    }
+
+    #[test]
+    fn words_inside_safe_area() {
+        let all: Vec<&Match> = matches().iter().chain([cracking()]).collect();
+        let mut words = 0;
+        for (i, m) in all.into_iter().enumerate() {
+            let pic = DivePicture::new(Arc::new(m.clone()), full_art(m, 30));
+            let mut t = 0.0;
+            while t < VIDEO {
+                let (_, log) = at(&pic, t);
+                for b in &log.boxes {
+                    words += 1;
+                    assert_eq!(
+                        crate::config::safe_overshoot(b.x0, b.y0, b.x1, b.y1),
+                        0,
+                        "match {i} at {t:.2}: {b:?} outside the safe zone"
+                    );
+                }
+                t += 0.25;
+            }
+        }
+        assert!(words > 10_000, "{words} words checked");
+    }
+
+    #[test]
+    fn cover_frame_is_the_line_up() {
+        for (i, m) in matches().iter().enumerate() {
+            let pic = DivePicture::new(Arc::new(m.clone()), full_art(m, 30));
+            let f = (m.clock.bar / 2.0 * 30.0).round() as usize;
+            assert_eq!(pic.cover_frame(), pic.frame(f));
+            let (img, log) = pic.frame_logged(f);
+            let words = infos(&log);
+            assert!(words.contains(&"STAGE DIVE"), "match {i}: {words:?}");
+            assert!(
+                words.contains(&"push them all off"),
+                "match {i}: the pinned comment, {words:?}"
+            );
+            if m.kind == Kind::FreeForAll {
+                for name in &pic.art.names {
+                    assert!(
+                        words.iter().any(|w| w.ends_with(name.as_str())),
+                        "match {i}: {name} on the card"
+                    );
+                }
+            } else {
+                assert!(words.contains(&"VS"), "match {i}: {words:?}");
+                for s in 0..2 {
+                    let name = hud::side_name(m, &pic.art.names, s);
+                    assert!(words.contains(&name.as_str()), "match {i}: {name} on the card");
+                }
+            }
+            // everyone is on the card, nobody on the stage yet: the card's dark between the columns
+            let p = img.px(40, 216);
+            assert!(p.iter().all(|&v| v < 60), "match {i}: the card at (40, 216) is {p:?}");
+        }
+    }
+
+    #[test]
+    fn ffa_card_shows_the_order() {
+        let mut seen = 0;
+        for (i, m) in matches().iter().enumerate().filter(|(_, m)| m.kind == Kind::FreeForAll) {
+            let pic = DivePicture::new(Arc::new(m.clone()), full_art(m, 30));
+            let (_, log) = pic.frame_logged(pic.nf() / 1000);
+            let rows: Vec<&crate::ui::Noted> = log
+                .boxes
+                .iter()
+                .filter(|b| f64::from(b.y0) > banner::TOP_BAR)
+                .filter(|b| b.info.split_once(' ').is_some_and(|(n, _)| n.parse::<usize>().is_ok()))
+                .collect();
+            let want: Vec<String> = m
+                .order
+                .iter()
+                .enumerate()
+                .map(|(k, &s)| {
+                    let f = m.fighters.iter().position(|f| f.side == s).unwrap();
+                    format!("{} {}", k + 1, pic.art.names[f])
+                })
+                .collect();
+            let got: Vec<String> = rows.iter().map(|b| b.info.clone()).collect();
+            assert_eq!(got, want, "match {i}: the card lists the drawn turn order");
+            assert!(rows.windows(2).all(|w| w[0].y0 < w[1].y0), "match {i}: top to bottom");
+            let card_vs = log
+                .boxes
+                .iter()
+                .any(|b| b.info == "VS" && f64::from(b.y0) > banner::TOP_BAR);
+            assert!(!card_vs, "match {i}: no VS and coin on a Free For All's card");
+            seen += 1;
+        }
+        assert_eq!(seen, 6);
+    }
+
+    #[test]
+    fn ko_wall_is_gold() {
+        let mut seen = 0;
+        for (i, m) in matches().iter().enumerate() {
+            let Some(k) = m.t_ko else { continue };
+            let pic = DivePicture::new(Arc::new(m.clone()), art(m, 30));
+            // a moment after the landing's flash, and again once the winners are named
+            let last = (f64::from(m.clock.bars) - 1.0) * m.clock.bar;
+            // (until the last bar, when it fades under the line-up card)
+            for t in [k + 0.4, cards_close(m) + 0.5].into_iter().filter(|&t| t < last) {
+                let f = (t * 30.0).round() as usize;
+                let (_, log) = pic.frame_logged(f);
+                if t < k + 1.0 {
+                    assert!(
+                        infos(&log).contains(&"K.O."),
+                        "match {i}: K.O. in gold on the bar at {t:.2}"
+                    );
+                }
+                // the wall as the camera sees it, on a black frame: its left end (clear of its words) is gold
+                let (cx, cy, z) = cam_at(&pic.cam, f as f64 / 30.0);
+                let v = View::frame(cx, cy, z);
+                let mut img: Rgb8 = Img::new(W, H, 3);
+                pic.cards.draw_ko_wall(&mut Pen::new(&mut img, v), f as f64 / 30.0);
+                let (x0, y0) = v.at((50.0, stage::LED_TOP + 2.0));
+                let (x1, y1) = v.at((88.0, pic.geo.led_bottom() - 2.0));
+                let (x0, x1) = (x0.max(0.0) as usize, x1.min(359.0) as usize);
+                let (y0, y1) = (y0.max(0.0) as usize, y1.min(639.0) as usize);
+                let (mut gold, mut all) = (0, 0);
+                for y in (y0..y1).step_by(2) {
+                    for x in (x0..x1).step_by(2) {
+                        let p = img.px(x, y);
+                        all += 1;
+                        // the gold (255, 214, 96), with the wall's rays and its beat on it
+                        let near = |v: u8, c: u8| v.abs_diff(c) <= 40;
+                        gold += usize::from(near(p[0], 240) && near(p[1], 205) && near(p[2], 110));
+                    }
+                }
+                if all == 0 {
+                    // the close-up leaves that end off the frame
+                    continue;
+                }
+                assert!(gold * 10 >= all * 9, "match {i} at {t:.2}: {gold} of {all} gold");
+                seen += 1;
+            }
+        }
+        assert!(seen >= 10, "{seen} K.O. walls seen");
+    }
+
+    /// When the camera has closed in on the winners in `m`.
+    fn cards_close(m: &Match) -> f64 {
+        let bar = m.clock.bar;
+        ((m.t_ko.unwrap() / bar + 1e-9).floor() + 1.0) * bar
+    }
+
+    #[test]
+    fn team_photo_has_every_winner() {
+        let mut seen = 0;
+        for (i, m) in matches().iter().enumerate() {
+            let (Some(_), Some(w)) = (m.t_ko, m.winner) else {
+                continue;
+            };
+            // a K.O. so late (outside the window) that the card is back before the photo is up
+            if cards_close(m) + 0.6 >= (f64::from(m.clock.bars) - 1.0) * m.clock.bar {
+                continue;
+            }
+            let pic = DivePicture::new(Arc::new(m.clone()), full_art(m, 30));
+            let (_, log) = at(&pic, cards_close(m) + 0.6);
+            let words = infos(&log);
+            let side: Vec<usize> = (0..m.fighters.len()).filter(|&f| m.fighters[f].side == w).collect();
+            assert_eq!(pic.cards.winners().len(), side.len(), "match {i}");
+            for &f in &side {
+                // counted again from the record: the pushes it landed, the enemies it put out
+                let pushes = m
+                    .turns
+                    .iter()
+                    .filter(|t| t.mover == Some(f))
+                    .flat_map(|t| &t.events)
+                    .filter(|e| matches!(&e.what, What::Moved(mv) | What::Thrown(mv) if mv.who != f))
+                    .count();
+                let outs = m
+                    .turns
+                    .iter()
+                    .flat_map(|t| &t.outs)
+                    .filter(|o| o.by == Some(f) && m.fighters[o.who].side != w)
+                    .count();
+                let line = format!("{}: PUSHES {pushes}, PUT OUT {outs}", pic.art.names[f]);
+                assert!(words.contains(&line.as_str()), "match {i}: {line} in {words:?}");
+            }
+            let won = m.fighters[0].side == w;
+            let answer = if won {
+                "CALLED IT, @STAGEDIVER_99"
+            } else {
+                "NOT TODAY, @STAGEDIVER_99"
+            };
+            assert!(words.contains(&answer), "match {i}: {answer} in {words:?}");
+            assert!(words.contains(&cards::END_ASK), "match {i}: the end ask");
+            seen += 1;
+        }
+        assert!(seen >= 10, "{seen} team photos");
+    }
+
+    #[test]
+    fn last_frame_meets_first() {
+        for (i, m) in matches().iter().chain([cracking()]).enumerate() {
+            for fps in [30, 60] {
+                let pic = DivePicture::new(Arc::new(m.clone()), full_art(m, fps));
+                let (a, b) = (pic.frame(0), pic.frame(pic.nf() - 1));
+                let diff: f64 = a
+                    .data
+                    .iter()
+                    .zip(&b.data)
+                    .map(|(x, y)| f64::from(x.abs_diff(*y)))
+                    .sum::<f64>()
+                    / a.data.len() as f64;
+                assert!(diff < 6.0, "match {i} at {fps} fps: mean difference {diff:.2}");
+            }
+        }
     }
 }
