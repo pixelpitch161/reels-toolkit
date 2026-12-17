@@ -357,7 +357,8 @@ pub fn aims(world: &World, f: usize, p: &Power) -> Vec<Aim> {
 /// Fighter `f` acts its power `p` at `aim`, adding `extra` squares to every push it makes (LOW and Giant), and
 /// returns what happened in order, every event at slot 0. Whoever the aim reaches is found again as the world stands
 /// now; an aim that reaches nobody now, or [`Aim::nobody`], gives a push at nobody. The Bass Clarinet is braced after
-/// it shoves, until its side moves again. The outs and push counts are the match's to keep.
+/// it shoves, until its side moves again. A mover put out by a bounce-back acts no further. The outs and push counts
+/// are the match's to keep.
 pub fn act(world: &mut World, f: usize, p: &Power, aim: &Aim, extra: u8) -> Vec<Event> {
     let mut events = if aim.is_nobody() {
         vec![Event::new(0, What::Nobody)]
@@ -419,7 +420,7 @@ pub fn act(world: &mut World, f: usize, p: &Power, aim: &Aim, extra: u8) -> Vec<
             }
         }
     };
-    if p.rule == RowRule::Endpin {
+    if p.rule == RowRule::Endpin && !world.fighters[f].out {
         world.fighters[f].guard = Guard::Brace;
         events.push(Event::new(0, What::Guarded(vec![f])));
     }
@@ -434,6 +435,10 @@ fn act_shove(world: &mut World, f: usize, p: &Power, aim: &Aim, extra: u8) -> Ve
     let base = if rested { p.rested } else { p.sends } + extra;
     let mut events = Vec::new();
     for tap in 0..p.taps.max(1) {
+        // A bounce-back can put the mover out: then its act ends.
+        if world.fighters[f].out {
+            break;
+        }
         let me = world.fighters[f].sq;
         let Some((target, dir)) = shove_target(world, me, p, aim) else {
             events.push(Event::new(tap, What::Nobody));
@@ -467,7 +472,7 @@ fn act_shove(world: &mut World, f: usize, p: &Power, aim: &Aim, extra: u8) -> Ve
         }
         let pushes: Vec<Push> = row.iter().map(|&t| push(world, t, f, dir, base)).collect();
         events.extend(slide_events(world, &pushes, tap));
-        if p.rule == RowRule::WalkOn {
+        if p.rule == RowRule::WalkOn && !world.fighters[f].out {
             let me = world.fighters[f].sq;
             let freed = me + dir;
             if world.free(freed) {
@@ -959,5 +964,55 @@ mod tests {
         let events = act_own(&mut w, 0, &Aim::line(Dir::E, 1));
         assert_eq!(moved(&events[0]).end, MoveEnd::Held);
         assert_eq!(w.fighters[1].sq, sq(4, 3));
+    }
+
+    #[test]
+    fn trumpet_bounced_out_stops_tapping() {
+        // Teetering on the side, it shoves a Bounce-guarded fighter, is bounced off on tap 0, and taps no more.
+        let mut w = world(7, &[("TRUMPET", 0, (0, 2)), ("BASS TRUMPET", 1, (1, 2))]);
+        w.fighters[1].guard = Guard::Bounce;
+        let events = act_own(&mut w, 0, &Aim::line(Dir::E, 1));
+        assert_eq!(events.len(), 2);
+        assert!(events.iter().all(|e| e.tap == 0));
+        assert_eq!(moved(&events[0]).end, MoveEnd::Bounced);
+        assert_eq!(
+            moved(&events[1]).end,
+            MoveEnd::Out {
+                over: sq(0, 2),
+                hole: false
+            }
+        );
+        assert!(w.fighters[0].out);
+        assert_eq!(w.fighters[1].sq, sq(1, 2));
+    }
+
+    #[test]
+    fn contrabass_bounced_out_does_not_step_on() {
+        // With 1 extra the bounce-back is 2 squares: off the side, past its old square, which is then free.
+        let mut w = world(7, &[("CONTRABASS", 0, (1, 3)), ("BASS TRUMPET", 1, (2, 3))]);
+        w.fighters[1].guard = Guard::Bounce;
+        let p = w.fighters[0].power;
+        let events = act(&mut w, 0, &p, &Aim::line(Dir::E, 1), 1);
+        assert_eq!(events.len(), 2);
+        assert_eq!(
+            moved(&events[1]).end,
+            MoveEnd::Out {
+                over: sq(0, 3),
+                hole: false
+            }
+        );
+        assert!(w.fighters[0].out);
+        assert_eq!(at(&w), sqs(&[(0, 3), (2, 3)]));
+    }
+
+    #[test]
+    fn endpin_bounced_out_is_not_braced() {
+        let mut w = world(7, &[("BASS CLARINET", 0, (0, 2)), ("BASS TRUMPET", 1, (1, 2))]);
+        w.fighters[1].guard = Guard::Bounce;
+        let events = act_own(&mut w, 0, &Aim::line(Dir::E, 1));
+        assert!(w.fighters[0].out);
+        assert_eq!(w.fighters[0].guard, Guard::None);
+        assert!(events.iter().all(|e| matches!(e.what, What::Moved(_))));
+        assert_eq!(events.len(), 2);
     }
 }
