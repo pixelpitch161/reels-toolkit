@@ -11,7 +11,8 @@
 //! A Stage Dive has no handicap (design 8.4): `balance` plays 400 test matches of the file as set and prints each
 //! side's share of the wins, fair at 40 to 60 percent (a Free For All within 7 points of an even share). A squad side
 //! under 40 percent gets one more fighter, or the other side one fewer when it is at four (BL2), on the stage for the
-//! new head count, and a second test says Fair or Can't make. `--write` is boxing's alone.
+//! new head count (a start by the dice rolled again from the file's seed when the stage changes size, ruling 8), and a
+//! second test says Fair or Can't make. `--write` is boxing's alone.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -21,7 +22,7 @@ use bf_sim::Setup;
 use bf_stagedive::lineup::Kind;
 use bf_stagedive::play::Setup as DiveSetup;
 use bf_story::balance::BALANCE_SEED0;
-use bf_story::{BalanceProgress, BalanceRound, Halt, Shares, Stats, auto_balance, balance_squads, dive_shares};
+use bf_story::{BalanceProgress, BalanceRound, Halt, Shares, Stats, auto_balance, balance_squads_from, dive_shares};
 use serde_json::{Value, json};
 
 use crate::cmd::dive;
@@ -145,7 +146,8 @@ fn run_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     let step = if first.fair {
         None
     } else {
-        balance_squads(&setup, &first)
+        // a start by the dice rolls again, from the file's seed (0 before one is picked), when the stage changes size
+        balance_squads_from(&setup, &first, &ff.dive.start, ff.seed.unwrap_or(0))
     };
     let second = match &step {
         Some(s) => {
