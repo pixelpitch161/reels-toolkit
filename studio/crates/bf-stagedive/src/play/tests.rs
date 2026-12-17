@@ -680,7 +680,7 @@ fn setup_refuses_a_fighter_without_row() {
         3,
     );
     assert_eq!((s.stage, s.squares.len(), s.caution), (7, 7, CAUTION));
-    assert_eq!(s.warm_up, warm_up_for(&s.clock, 7));
+    assert_eq!(s.warm_up, 1);
     assert_eq!(s.with_seed(9).seed, 9);
     let bad = Setup::new(
         Kind::Duel,
@@ -816,46 +816,67 @@ fn fuzz_matches_keep_invariants() {
 }
 
 #[test]
-fn warm_up_follows_the_clock_and_head_count() {
-    // Ruling 27: longer videos and fewer fighters warm up longer, never under 1 turn each.
-    let table = [
-        (24, 2, 3),
-        (30, 2, 4),
-        (36, 2, 4),
-        (44, 2, 5),
-        (24, 4, 2),
-        (30, 4, 3),
-        (36, 4, 3),
-        (44, 4, 4),
-        (24, 6, 1),
-        (30, 6, 2),
-        (36, 6, 2),
-        (44, 6, 3),
-        (24, 8, 1),
-        (36, 8, 1),
-        (44, 8, 2),
-    ];
-    for (bars, heads, w) in table {
-        assert_eq!(warm_up_for(&clock(bars), heads), w, "{bars} bars, {heads} fighters");
+fn warm_up_is_one_turn_everywhere() {
+    // Ruling 28: a fighter is cold until it has been its side's mover once, whatever the clock or head count (IP1:
+    // no clock games).
+    for bars in [24, 25, 30, 36, 37, 44] {
+        let every = [
+            setup(Kind::Duel, &[&["FLUTE"], &["TUBA"]], 0),
+            setup(Kind::Squads, &[&["FLUTE", "FLUTE"], &["TUBA", "TUBA"]], 0),
+            setup(Kind::Squads, &[&["FLUTE"; 4], &["TUBA"; 4]], 0),
+            setup(Kind::Pairs, &[&["FLUTE", "CLARINET"], &["TUBA", "TRUMPET"]], 0),
+            ffa(3),
+            ffa(6),
+        ];
+        for s in every {
+            let s = Setup::new(
+                s.kind,
+                &s.sides
+                    .iter()
+                    .map(|k| k.iter().map(|k| k.fighter.to_string()).collect())
+                    .collect::<Vec<_>>(),
+                None,
+                None,
+                Formation::Line,
+                clock(bars),
+                0,
+            )
+            .unwrap();
+            assert_eq!(s.warm_up, 1, "{bars} bars, {:?} of {}", s.kind, s.squares.len());
+        }
     }
-    for bars in 24..=44 {
-        for heads in 2..=8 {
-            let w = warm_up_for(&clock(bars), heads);
-            assert!(w >= 1);
-            if heads > 2 {
-                assert!(
-                    w <= warm_up_for(&clock(bars), heads - 1),
-                    "{bars} bars, {heads} fighters"
-                );
-            }
-            if bars > 24 {
-                assert!(
-                    w >= warm_up_for(&clock(bars - 1), heads),
-                    "{bars} bars, {heads} fighters"
-                );
+}
+
+#[test]
+fn bass_clarinet_plants_only_when_it_stood_still() {
+    // Ruling 29: every Bass Clarinet move (a push at nobody too) braces it exactly when it took no step that turn.
+    let (mut stood, mut walked) = (0, 0);
+    for seed in 0..200 {
+        for s in [
+            setup(Kind::Duel, &[&["BASS CLARINET"], &["TRUMPET"]], seed),
+            setup(Kind::Squads, &[&["BASS CLARINET"; 3], &["FLUTE"; 3]], seed),
+        ] {
+            let m = run(&s, true);
+            for t in &m.turns {
+                let Some(f) = t.mover else { continue };
+                // Bounced off the stage, it is out and nothing braces it.
+                let out = t.outs.iter().any(|o| o.who == f);
+                let own_move = matches!(t.play, TurnPlay::Move | TurnPlay::Nobody);
+                if m.fighters[f].name != "BASS CLARINET" || !own_move || out {
+                    continue;
+                }
+                let braced = t.events.iter().any(|e| e.what == What::Guarded(vec![f]));
+                let still = t.steps.is_empty();
+                assert_eq!(braced, still, "seed {seed} turn {}", t.n);
+                if still {
+                    stood += 1;
+                } else {
+                    walked += 1;
+                }
             }
         }
     }
+    assert!(stood > 0 && walked > 0, "stood {stood}, walked {walked}");
 }
 
 #[test]
@@ -888,13 +909,23 @@ fn speed() {
     if cfg!(debug_assertions) {
         return;
     }
-    let s = squads("FLUTE", "EUPHONIUM");
-    assert_eq!((s.stage, s.clock.bars), (7, 30));
+    // Squads of 3 on 7x7 at 30 bars, the two instruments drawn round the whole roster so no one pairing sets the
+    // pace (each match is set up before the clock starts).
     let matches = 300;
+    let all: Vec<Setup> = (0..matches)
+        .map(|seed| {
+            let (a, b) = (
+                KITS[seed % KITS.len()].fighter,
+                KITS[(seed * 7 + 3) % KITS.len()].fighter,
+            );
+            setup(Kind::Squads, &[&[a; 3], &[b; 3]], seed as u64)
+        })
+        .collect();
+    assert!(all.iter().all(|s| (s.stage, s.clock.bars) == (7, 30)));
     let start = std::time::Instant::now();
     let mut turns = 0;
-    for seed in 0..matches {
-        turns += std::hint::black_box(run(&s.with_seed(seed), false)).turns.len();
+    for s in &all {
+        turns += std::hint::black_box(run(s, false)).turns.len();
     }
     let rate = matches as f64 / start.elapsed().as_secs_f64();
     let mean = turns as f64 / matches as f64;

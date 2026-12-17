@@ -2,15 +2,15 @@
 //!
 //! One brain plays a whole side. Each turn it weighs every move the side can make (which fighter, where it walks,
 //! which push or special) on a copy of the stage, values the stage it leaves, and takes the move worth most. It looks
-//! one move ahead; the seed breaks ties through a small draw per move. The set-up's warm-up (ruling 27) leaves each
-//! fighter on the stage until it has moved that many turns, and a side moves its cold fighters first.
+//! one move ahead; the seed breaks ties through a small draw per move. The set-up's warm-up (rulings 27 and 28) leaves
+//! each fighter on the stage until it has moved that many turns, and a side moves its cold fighters first.
 
 use crate::kit::{Level, Own, RowRule, Shape, Special};
 use crate::power::{Aim, act, aims};
 use crate::special::{SpecialCtx, act_special, special_aims};
 use crate::stage::{Dir, Past, Sq};
 use crate::walk::{steps, walks};
-use crate::world::World;
+use crate::world::{Guard, World};
 use bf_core::rng::Generator;
 
 /// What the mover does once it has walked.
@@ -56,8 +56,7 @@ pub struct BrainCtx<'a> {
     /// How much the side minds its own danger: 1 is the plain weight.
     pub caution: f64,
     /// The warm-up: how many turns a fighter must have moved before putting it out is worth anything. A fighter
-    /// still cold is moved first, and a cold enemy is left on the stage (a constant of the set-up, see
-    /// [`crate::play::warm_up_for`]).
+    /// still cold is moved first, and a cold enemy is left on the stage (see [`crate::play::WARM_UP`]).
     pub warm_up: u16,
     /// Whether the side has fired an LV2 and an LV3 yet this match: a side's first of each is worth more.
     pub fired: [bool; 2],
@@ -111,6 +110,7 @@ pub fn decide(world: &World, side: u8, ctx: &BrainCtx, rng: &mut Generator) -> C
         let mut walked = world.clone();
         for walk in walks(world, f) {
             walked.fighters[f].sq = walk.last().copied().unwrap_or(start);
+            walked.fighters[f].walked = !walk.is_empty();
             let mut consider = |play: Play, w: World| {
                 let pays = friendly_fire_pays(world, &w, side, f);
                 let mut w = w;
@@ -338,12 +338,13 @@ fn squares_off(world: &World, sq: Sq, dir: Dir) -> u8 {
 /// walks (king steps, up to its walk) to a free square on a line behind the fighter within its reach, and its push
 /// (`sends` or rested, by the fighter's size) is at least the squares from the fighter to the crowd that way. Only
 /// pushing shapes count (Shove, Pierce, Fan, Chain along the straight lines and their diagonals as the shape has
-/// them; Stomp and Lob outward in all eight); what stands in the way is not looked at.
+/// them; Stomp and Lob outward in all eight); what stands in the way is not looked at. A braced fighter cannot be
+/// moved, so it is safe (ruling 29: the Bass Clarinet that stood still).
 fn threatened(world: &World, side: u8) -> u32 {
     let n = world.stage.n;
     let mut count = 0;
     for (i, g) in world.fighters.iter().enumerate() {
-        if g.out || g.side != side {
+        if g.out || g.side != side || g.guard == Guard::Brace {
             continue;
         }
         let hit = world.fighters.iter().enumerate().any(|(j, e)| {
@@ -558,6 +559,11 @@ mod tests {
         let w = world(7, &[("BASS TRUMPET", 0, (1, 3)), ("BASS TRUMPET", 0, (4, 3))]);
         assert_eq!(threatened(&w, 0), 0);
         let w = world(7, &[("BASS TRUMPET", 0, (1, 3)), ("TURNTABLES", 1, (4, 3))]);
+        assert_eq!(threatened(&w, 0), 0);
+        // Ruling 29: a braced fighter (the Bass Clarinet planted where it stood) cannot be put off next turn.
+        let mut w = world(7, &[("BASS CLARINET", 0, (1, 3)), ("BASS TRUMPET", 1, (4, 3))]);
+        assert_eq!(threatened(&w, 0), 1);
+        w.fighters[0].guard = Guard::Brace;
         assert_eq!(threatened(&w, 0), 0);
     }
 
@@ -779,14 +785,14 @@ mod tests {
     #[test]
     fn rewind_only_without_walking() {
         // The Turntables' teammate was pushed off on the other side's turn: REWIND brings it back, from where the
-        // mover stands (ruling 20).
+        // mover stands (ruling 20). The enemy stands out of a walk and a spin's reach (ruling 31's shove would win).
         let now = {
             let mut w = world(
                 7,
                 &[
-                    ("TURNTABLES", 0, (3, 3)),
+                    ("TURNTABLES", 0, (1, 5)),
                     ("TURNTABLES", 0, (0, 2)),
-                    ("BASS TRUMPET", 1, (5, 1)),
+                    ("BASS TRUMPET", 1, (6, 0)),
                 ],
             );
             w.fighters[1].out = true;

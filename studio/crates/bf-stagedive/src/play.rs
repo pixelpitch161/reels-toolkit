@@ -48,7 +48,7 @@ pub struct Setup {
     /// How much each brain minds its own danger (1 the plain weight).
     pub caution: f64,
     /// The brains' warm-up: how many turns a fighter must have moved before putting it out is worth anything
-    /// ([`warm_up_for`] the clock and head count).
+    /// ([`WARM_UP`]).
     pub warm_up: u16,
 }
 
@@ -58,7 +58,7 @@ impl Setup {
     /// instrument a side; mixed pairs 2 a side of two different instruments; a Free For All 3 to 6, one each.
     /// `stage` None takes [`size_for`] the head count, else 5 to 8; `squares` None takes the formation's squares
     /// (Ring for a Free For All), else they must be one a fighter, on the stage and apart. Caution is [`CAUTION`]
-    /// and the warm-up [`warm_up_for`] the clock and head count.
+    /// and the warm-up [`WARM_UP`].
     pub fn new(
         kind: Kind,
         names: &[Vec<String>],
@@ -102,7 +102,7 @@ impl Setup {
             clock,
             seed,
             caution: CAUTION,
-            warm_up: warm_up_for(&clock, heads),
+            warm_up: WARM_UP,
         })
     }
 
@@ -112,24 +112,16 @@ impl Setup {
     }
 }
 
-/// How much the brains mind their own danger, the same at every bar count (ruling 27, measured with
-/// `examples/tune.rs`): with the warm-up setting the pace, more caution only adds fights that never reach a K.O.
-/// (from 0.2 up, one or two settings fell under 2 percent fits). A small caution still walks a fighter off a crack
-/// and in from the edge when nothing better is on.
-pub const CAUTION: f64 = 0.15;
+/// How much the brains mind their own danger (IB3: guard the team), the same at every bar count: the plain weight.
+/// Measured with `examples/tune.rs` once the warm-up was one turn (ruling 28): caution barely moves the pace, 0.15 and
+/// 1.0 keep a fit share of at least 1 percent at every setting (0.3 and 0.5 dipped to 0.8 percent on one, mixed pairs
+/// at 36 bars, near the line either way), so the highest is taken; a teetering teammate then costs 83 against the
+/// brain's tie-break draw of 6 either way.
+pub const CAUTION: f64 = 1.0;
 
-/// What the clock's mean K.O. turn is divided by to give the warm-up, by head count from 2 to 8: with more
-/// fighters each moves less often, so each warms up in fewer of its own turns (measured with `examples/tune.rs`).
-const TURNS_PER_WARM_UP: [f64; 7] = [3.6, 4.5, 4.5, 7.0, 7.0, 11.0, 11.0];
-
-/// The brains' warm-up for a video of this clock with `heads` fighters (ruling 27): how many times a fighter must
-/// have moved before putting it out is worth anything, `max(1, round(K.O. turn / TURNS_PER_WARM_UP))` with the
-/// clock's mean K.O. turn ([`Clock::ko_mean`]). Longer videos and fewer fighters warm up longer, so the last dive
-/// comes near the K.O. window; it is a constant of the set-up, never changed inside a match (IP1).
-pub fn warm_up_for(clock: &Clock, heads: usize) -> u16 {
-    let per = TURNS_PER_WARM_UP[heads.clamp(2, 8) - 2];
-    (clock.ko_mean() / per).round().max(1.0) as u16
-}
+/// The brains' warm-up, the same for every set-up (ruling 28): a fighter is cold until it has been its side's mover
+/// once, so nobody is put out before it has pushed (FT3). A warm-up from the clock would be a clock game (IP1).
+pub const WARM_UP: u16 = 1;
 
 /// Whether the sides fit the kind (ruling 9).
 fn check_counts(kind: Kind, sides: &[Vec<&'static Kit>]) -> Result<(), DiveError> {
@@ -591,6 +583,7 @@ impl<'s> Game<'s> {
                 steps.push((t, sq));
             }
         }
+        self.world.fighters[mover].walked = !choice.walk.is_empty();
         self.world.walls.retain(|w| w.until > t_one);
         let was_out: Vec<bool> = self.world.fighters.iter().map(|f| f.out).collect();
         let power = self.world.fighters[mover].power;

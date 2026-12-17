@@ -519,8 +519,8 @@ pub fn act_special(world: &mut World, f: usize, sp: &Special, aim: &Aim, ctx: &S
                 None => nobody(),
             };
             // Ruling 21: a Giant is its own push made bigger, so the Bass Clarinet's endpin braces it after, as
-            // after its own move, unless it is out.
-            if p.rule == RowRule::Endpin && !world.fighters[f].out {
+            // after its own move, unless it is out or walked this turn (ruling 29).
+            if p.rule == RowRule::Endpin && !world.fighters[f].out && !world.fighters[f].walked {
                 world.fighters[f].guard = Guard::Brace;
                 events.push(Event {
                     slot: 0,
@@ -1191,6 +1191,13 @@ mod tests {
         assert!(w.fighters[0].out);
         assert_eq!(w.fighters[0].guard, Guard::None);
         assert!(!events.iter().any(|e| matches!(e.what, What::Guarded(_))));
+        // Ruling 29: on a turn it walked, SLAP TONGUE shoves without planting.
+        let mut w = world(7, &[("BASS CLARINET", 0, (1, 3)), ("BASS TRUMPET", 1, (2, 3))]);
+        w.fighters[0].walked = true;
+        let aim = at_fighter(&w, 1);
+        let events = fire(&mut w, 0, sp, &aim);
+        assert_eq!(w.fighters[0].guard, Guard::None);
+        assert!(!events.iter().any(|e| matches!(e.what, What::Guarded(_))));
         // Another fighter's Giant braces nobody.
         let sp = named("SUB-CONTRABASS SAX", "WORLD RECORD");
         let mut w = world(7, &[("SUB-CONTRABASS SAX", 0, (1, 3)), ("BASS TRUMPET", 1, (2, 3))]);
@@ -1507,6 +1514,7 @@ mod tests {
                 squares: 2,
                 through_walls: false,
                 unstoppable: false,
+                past_puller: false,
             }],
         );
         assert_eq!(m[0].end, MoveEnd::Decoyed);
@@ -1597,6 +1605,7 @@ mod tests {
                 squares: 2,
                 through_walls: false,
                 unstoppable: false,
+                past_puller: false,
             }],
         );
         assert_eq!(m[0].end, MoveEnd::Bounced);
@@ -1613,7 +1622,8 @@ mod tests {
         };
         assert!(special_aims(&w, 0, sp, &ctx()).contains(&aim));
         let events = fire(&mut w, 0, sp, &aim);
-        assert_eq!(w.fighters[1].sq, sq(4, 2));
+        // Turned to NE, then shoved 1 on outward (ruling 31; heavy still sends 1) before it turns light.
+        assert_eq!(w.fighters[1].sq, sq(5, 1));
         assert_eq!(w.fighters[1].size, Size::Light);
         assert_eq!(w.fighters[0].size, Size::Light);
         assert_eq!(events.last().unwrap().what, What::MadeLight(vec![1]));
@@ -1625,9 +1635,10 @@ mod tests {
             squares: w.fighters[1].size.sent(1),
             through_walls: false,
             unstoppable: false,
+            past_puller: false,
         };
         slide(&mut w, &[p]);
-        assert_eq!(w.fighters[1].sq, sq(2, 2));
+        assert_eq!(w.fighters[1].sq, sq(3, 1));
     }
 
     #[test]

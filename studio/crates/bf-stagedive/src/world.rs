@@ -48,6 +48,9 @@ pub struct FighterState {
     pub pushes: u16,
     /// How many turns it has been its side's mover.
     pub moves: u16,
+    /// Whether it walked on its last turn as its side's mover (Ruling 29: the Bass Clarinet's endpin plants only on a
+    /// turn it stood still). Set by the match, and by the brain on its copies, before the mover acts.
+    pub walked: bool,
 }
 
 impl FighterState {
@@ -68,6 +71,7 @@ impl FighterState {
             outs: 0,
             pushes: 0,
             moves: 0,
+            walked: false,
         }
     }
 }
@@ -196,6 +200,9 @@ pub struct Push {
     pub through_walls: bool,
     /// Whether nothing stops it: it goes through walls and guards (the Soprillo's 33 CENTIMETRES).
     pub unstoppable: bool,
+    /// A hook's pull towards its puller `by` (ruling 30): it slides on through the puller's square and past its far
+    /// side, but never ends on it.
+    pub past_puller: bool,
 }
 
 /// How a slide ended.
@@ -309,6 +316,7 @@ fn bounce_back(world: &mut World, push: &Push) -> Option<Moved> {
         who: pusher,
         by: push.who,
         dir: push.dir.back(),
+        past_puller: false,
         ..*push
     };
     Some(match world.fighters[pusher].guard {
@@ -323,9 +331,11 @@ fn bounce_back(world: &mut World, push: &Push) -> Option<Moved> {
 /// With `through_walls` or `unstoppable` it passes wall squares, but never gains a square from them and never ends on
 /// one: when its squares run out on a wall square, or it is stopped (by a fighter, or by the LED wall) while standing
 /// on one, it ends on the last non-wall square it crossed (its start square when it crossed none), and its path ends
-/// there too.
+/// there too. With `past_puller` it passes its puller's square the same way: ending there, it stops just short of
+/// the puller.
 fn slide_one(world: &mut World, push: &Push) -> Moved {
     let passes_walls = push.through_walls || push.unstoppable;
+    let puller = push.past_puller.then(|| world.fighters[push.by].sq);
     let start = world.fighters[push.who].sq;
     let mut cur = start;
     let mut path = vec![start];
@@ -344,7 +354,8 @@ fn slide_one(world: &mut World, push: &Push) -> Moved {
         if world.holes.contains(&next) {
             break MoveEnd::Out { over: cur, hole: true };
         }
-        if world.at(next).is_some() || (world.wall_at(next) && !passes_walls) {
+        let blocked = world.at(next).is_some_and(|_| Some(next) != puller);
+        if blocked || (world.wall_at(next) && !passes_walls) {
             break MoveEnd::Stopped;
         }
         cur = next;
@@ -356,10 +367,11 @@ fn slide_one(world: &mut World, push: &Push) -> Moved {
             left += 1;
         }
     };
+    let cannot_end = |s: Sq| world.wall_at(s) || Some(s) == puller;
     if matches!(end, MoveEnd::Out { .. }) {
         world.fighters[push.who].out = true;
-    } else if world.wall_at(cur) {
-        let keep = path[1..].iter().rposition(|&s| !world.wall_at(s)).map_or(1, |i| i + 2);
+    } else if cannot_end(cur) {
+        let keep = path[1..].iter().rposition(|&s| !cannot_end(s)).map_or(1, |i| i + 2);
         path.truncate(keep);
         world.fighters[push.who].sq = path[keep - 1];
     }
@@ -393,6 +405,7 @@ mod tests {
             squares,
             through_walls: false,
             unstoppable: false,
+            past_puller: false,
         }
     }
 
@@ -662,6 +675,7 @@ mod tests {
         });
         let p = Push {
             unstoppable: true,
+            past_puller: false,
             ..push(0, 1, Dir::E, 2)
         };
         let moved = slide(&mut w, &[p]);
@@ -672,6 +686,7 @@ mod tests {
         let mut w = world(&[(1, 2), (0, 2), (3, 2)]);
         let p = Push {
             unstoppable: true,
+            past_puller: false,
             ..push(0, 1, Dir::E, 2)
         };
         assert_eq!(slide(&mut w, &[p])[0].path, sqs(&[(1, 2), (2, 2)]));
@@ -766,6 +781,7 @@ mod tests {
             &mut w,
             &[Push {
                 unstoppable: true,
+                past_puller: false,
                 ..push(0, 1, Dir::S, 2)
             }],
         );

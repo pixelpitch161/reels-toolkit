@@ -53,13 +53,13 @@ pub enum Shape {
     Fan,
     /// Jumps along a touching row; the last one flies.
     Chain,
-    /// Pulls the first fighter in a line toward it.
+    /// Pulls the first fighter in a line toward it, on past it when the pull is longer (ruling 30).
     Hook,
     /// Picks up a neighbour and throws it over its own head.
     Throw,
     /// Trades places with a fighter in reach, then bumps it 1 square on.
     Swap,
-    /// The eight squares round it turn a notch.
+    /// The eight squares round it turn a notch, then shove 1 outward (ruling 31).
     Spin,
     /// Cracks squares that fall in on the next turn's one.
     Crack,

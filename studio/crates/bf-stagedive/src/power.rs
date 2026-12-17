@@ -151,6 +151,7 @@ pub(crate) fn push(world: &World, who: usize, by: usize, dir: Dir, base: u8) -> 
         squares: world.fighters[who].size.sent(base),
         through_walls: false,
         unstoppable: false,
+        past_puller: false,
     }
 }
 
@@ -473,7 +474,7 @@ pub fn aims(world: &World, f: usize, p: &Power) -> Vec<Aim> {
 /// Fighter `f` acts its power `p` at `aim`, adding `extra` squares to every push it makes (LOW and Giant), and
 /// returns what happened in order, every event at slot 0. Whoever the aim reaches is found again as the world stands
 /// now; an aim that reaches nobody now, or [`Aim::nobody`], gives a push at nobody. The Bass Clarinet is braced after
-/// it shoves, until its side moves again. A mover put out by a bounce-back acts no further. The outs and push counts
+/// it shoves on a turn it did not walk (ruling 29: its endpin plants only standing still), until its side moves again. A mover put out by a bounce-back acts no further. The outs and push counts
 /// are the match's to keep.
 pub fn act(world: &mut World, f: usize, p: &Power, aim: &Aim, extra: u8) -> Vec<Event> {
     let mut events = if aim.is_nobody() {
@@ -525,21 +526,24 @@ pub fn act(world: &mut World, f: usize, p: &Power, aim: &Aim, extra: u8) -> Vec<
                 let dir = aim.dir.unwrap_or(Dir::N);
                 let me = world.fighters[f].sq;
                 let pushes: Vec<Push> = first_in(world, me, dir, p.reach)
-                    .map(|t| push(world, t, f, dir.back(), p.sends + extra))
+                    .map(|t| Push {
+                        past_puller: true,
+                        ..push(world, t, f, dir.back(), p.sends + extra)
+                    })
                     .into_iter()
                     .collect();
                 slide_events(world, &pushes, 0)
             }
             Shape::Throw => act_throw(world, f, p, aim, extra),
             Shape::Swap => act_swap(world, f, p, aim, extra),
-            Shape::Spin => act_spin(world, f, aim),
+            Shape::Spin => act_spin(world, f, aim, extra),
             Shape::Crack => act_crack(world, f, p, aim),
             Shape::Wall => act_wall(world, f, p, aim, extra),
             Shape::Slick => act_slick(world, f, p, aim, extra),
             Shape::Sticky => act_sticky(world, f, p, aim, extra),
         }
     };
-    if p.rule == RowRule::Endpin && !world.fighters[f].out {
+    if p.rule == RowRule::Endpin && !world.fighters[f].out && !world.fighters[f].walked {
         world.fighters[f].guard = Guard::Brace;
         events.push(Event::new(0, What::Guarded(vec![f])));
     }
@@ -685,8 +689,10 @@ fn act_swap(world: &mut World, f: usize, p: &Power, aim: &Aim, extra: u8) -> Vec
 /// A Spin: every fighter on the eight squares round the spinner moves one notch round it at once, clockwise as seen
 /// on the map when `aim.cw`, whatever its size. Past the front or a side edge, or onto a hole, it is out. Past the
 /// back edge (stopped by the LED wall), onto a wall square, braced, or turning onto the square of one that stays, it
-/// stays. One event per fighter on the ring, from the square towards the LED wall round clockwise.
-fn act_spin(world: &mut World, f: usize, aim: &Aim) -> Vec<Event> {
+/// stays. One event per fighter on the ring, from the square towards the LED wall round clockwise. Then (ruling 31,
+/// like Swap and Wall) every fighter on the ring still in and not braced slides `1 + extra` (by size) outward from
+/// the spinner, all in one [`slide`] (farthest first), so a decoy or bounce answers it.
+fn act_spin(world: &mut World, f: usize, aim: &Aim, extra: u8) -> Vec<Event> {
     if aim.sq.is_none() {
         return nobody();
     }
@@ -754,6 +760,14 @@ fn act_spin(world: &mut World, f: usize, aim: &Aim) -> Vec<Event> {
             }
         };
         events.push(Event::new(0, What::Moved(moved)));
+    }
+    let shoves: Vec<Push> = ring
+        .iter()
+        .filter(|r| !world.fighters[r.0].out && world.fighters[r.0].guard != Guard::Brace)
+        .filter_map(|r| Some(push(world, r.0, f, Dir::of(me, world.fighters[r.0].sq)?, 1 + extra)))
+        .collect();
+    if !shoves.is_empty() {
+        events.extend(slide_events(world, &shoves, 0));
     }
     events
 }
@@ -1024,6 +1038,25 @@ mod tests {
     }
 
     #[test]
+    fn endpin_plants_only_standing_still() {
+        // Ruling 29: on a turn the Bass Clarinet walked it shoves without bracing, so the next push moves it.
+        let mut w = world(5, &[("BASS CLARINET", 0, (2, 2)), ("BASS TRUMPET", 1, (3, 2))]);
+        w.fighters[0].walked = true;
+        let events = act_own(&mut w, 0, &Aim::line(Dir::E, 1));
+        assert_eq!(moved(&events[0]).path, sqs(&[(3, 2), (4, 2)]));
+        assert!(!events.iter().any(|e| matches!(e.what, What::Guarded(_))));
+        assert_eq!(w.fighters[0].guard, Guard::None);
+        let p = w.fighters[1].power;
+        w.fighters[1].sq = sq(3, 2);
+        act(&mut w, 1, &p, &Aim::line(Dir::W, 0), 0);
+        assert_eq!(w.fighters[0].sq, sq(0, 2));
+        // Standing still it plants again.
+        w.fighters[0].walked = false;
+        act_own(&mut w, 0, &Aim::nobody());
+        assert_eq!(w.fighters[0].guard, Guard::Brace);
+    }
+
+    #[test]
     fn contrabass_walks_on() {
         // The touching row in front goes 1 (the light Trumpet 2), farthest first; the Contrabass steps in after.
         let mut w = world(
@@ -1269,6 +1302,57 @@ mod tests {
     }
 
     #[test]
+    fn hook_carries_on_past_the_hooker() {
+        // Ruling 30: a light Violin pulled 3 (2, +1 light) from two squares away: one square to the hooker, its
+        // square, then on to the far side's edge square.
+        let mut w = world(7, &[("ACCORDION", 0, (1, 2)), ("VIOLIN", 1, (3, 2))]);
+        let events = act_own(&mut w, 0, &Aim::line(Dir::E, 1));
+        assert_eq!(moved(&events[0]).path, sqs(&[(3, 2), (2, 2), (1, 2), (0, 2)]));
+        assert_eq!(moved(&events[0]).end, MoveEnd::Stopped);
+        assert_eq!(at(&w), sqs(&[(1, 2), (0, 2)]));
+        // One square more and it goes over the side edge into the crowd, from the far edge square.
+        let mut w = world(7, &[("ACCORDION", 0, (1, 2)), ("VIOLIN", 1, (3, 2))]);
+        w.fighters[0].power.sends = 3;
+        let events = act_own(&mut w, 0, &Aim::line(Dir::E, 1));
+        assert_eq!(
+            moved(&events[0]).end,
+            MoveEnd::Out {
+                over: sq(0, 2),
+                hole: false
+            }
+        );
+        assert!(w.fighters[1].out);
+        // Its last square would be the hooker's own: it stops just short of the hooker.
+        let mut w = world(7, &[("ACCORDION", 0, (1, 2)), ("BASS TRUMPET", 1, (3, 2))]);
+        act_own(&mut w, 0, &Aim::line(Dir::E, 1));
+        assert_eq!(at(&w), sqs(&[(1, 2), (2, 2)]));
+        // Stopped by a fighter past the hooker while on the hooker's square: it ends just short of the hooker too.
+        let mut w = world(
+            7,
+            &[
+                ("ACCORDION", 0, (2, 2)),
+                ("BASS TRUMPET", 1, (4, 2)),
+                ("TUBA", 1, (1, 2)),
+            ],
+        );
+        w.fighters[0].power.sends = 4;
+        let events = act_own(&mut w, 0, &Aim::line(Dir::E, 1));
+        assert_eq!(moved(&events[0]).path, sqs(&[(4, 2), (3, 2)]));
+        assert_eq!(at(&w), sqs(&[(2, 2), (3, 2), (1, 2)]));
+        // Towards the LED wall: past a hooker on the back row's next square, the wall stops it on the back row.
+        let mut w = world(7, &[("ACCORDION", 0, (2, 1)), ("BASS TRUMPET", 1, (2, 3))]);
+        w.fighters[0].power.sends = 5;
+        let events = act_own(&mut w, 0, &Aim::line(Dir::S, 1));
+        assert_eq!(moved(&events[0]).end, MoveEnd::Wall);
+        assert_eq!(at(&w), sqs(&[(2, 1), (2, 0)]));
+        // With the hooker on the back row itself, the LED wall stops it there: it ends just short of the hooker.
+        let mut w = world(7, &[("ACCORDION", 0, (2, 0)), ("BASS TRUMPET", 1, (2, 2))]);
+        w.fighters[0].power.sends = 5;
+        act_own(&mut w, 0, &Aim::line(Dir::S, 1));
+        assert_eq!(at(&w), sqs(&[(2, 0), (2, 1)]));
+    }
+
+    #[test]
     fn throw_over_its_head() {
         // Over its head onto the square past it, then 1 square on (sent 2).
         let mut w = world(7, &[("CELLO", 0, (3, 3)), ("BASS TRUMPET", 1, (4, 3))]);
@@ -1494,26 +1578,37 @@ mod tests {
                         hole: false
                     }
                 ),
+                // Then the shove 1 outward (ruling 31): NE from the spinner, and SE off the front edge.
+                (1, sqs(&[(1, 2), (2, 1)]), MoveEnd::Stopped),
+                (
+                    2,
+                    sqs(&[(1, 4)]),
+                    MoveEnd::Out {
+                        over: sq(1, 4),
+                        hole: false
+                    }
+                ),
             ]
         );
-        assert!(w.fighters[3].out);
-        assert_eq!(at(&w)[..3], sqs(&[(0, 3), (1, 2), (1, 4)]));
-        // Anticlockwise, with a hole at SE: N goes off the side, E to NE, S into the hole.
+        assert!(w.fighters[2].out && w.fighters[3].out);
+        assert_eq!(at(&w)[..2], sqs(&[(0, 3), (2, 1)]));
+        // Anticlockwise, with a hole at SE: N goes off the side, E to NE (then 1 on NE), S into the hole.
         let mut w = base();
         w.holes.insert(sq(1, 4));
         act_own(&mut w, 0, &spin(0, 3, false));
         assert!(w.fighters[1].out && w.fighters[3].out);
-        assert_eq!(w.fighters[2].sq, sq(1, 2));
-        // A wall square stops a fighter turning onto it.
+        assert_eq!(w.fighters[2].sq, sq(2, 1));
+        // A wall square stops a fighter turning onto it; the shove still moves it 1 outward.
         let mut w = base();
         w.walls.push(WallRun {
             sqs: vec![sq(1, 2)],
             until: 9.0,
         });
-        act_own(&mut w, 0, &spin(0, 3, true));
-        assert_eq!(w.fighters[1].sq, sq(0, 2));
+        let events = act_own(&mut w, 0, &spin(0, 3, true));
+        assert_eq!(moved(&events[0]).path, sqs(&[(0, 2)]));
+        assert_eq!(w.fighters[1].sq, sq(0, 1));
         // By the LED wall: W cannot turn past the back edge and stays; SW turns into it and stays too, and so does S
-        // behind it; a braced fighter stays.
+        // behind it; a braced fighter stays (and is not shoved).
         let mut w = world(
             5,
             &[
@@ -1526,12 +1621,65 @@ mod tests {
         );
         w.fighters[4].guard = Guard::Brace;
         let events = act_own(&mut w, 0, &spin(2, 0, true));
-        assert_eq!(at(&w), sqs(&[(2, 0), (1, 0), (1, 1), (2, 1), (3, 1)]));
-        let ends: Vec<MoveEnd> = events.iter().map(|e| moved(e).end).collect();
+        let ends: Vec<MoveEnd> = events[..4].iter().map(|e| moved(e).end).collect();
         assert_eq!(
             ends,
             vec![MoveEnd::Held, MoveEnd::Stopped, MoveEnd::Stopped, MoveEnd::Wall]
         );
+        assert_eq!(events.len(), 7);
+        assert_eq!(at(&w), sqs(&[(2, 0), (0, 0), (0, 2), (2, 2), (3, 1)]));
+    }
+
+    #[test]
+    fn spin_also_shoves_one_outward() {
+        // Ruling 31: after the notch, everyone the spin turned that is still in and not braced slides 1 outward from
+        // the spinner (size applying, farthest first in one slide).
+        let mut w = world(
+            7,
+            &[
+                ("TURNTABLES", 0, (3, 3)),
+                ("BASS TRUMPET", 1, (3, 2)),
+                ("VIOLIN", 1, (4, 3)),
+                ("TUBA", 1, (2, 3)),
+                ("BASS TRUMPET", 1, (2, 4)),
+            ],
+        );
+        w.fighters[4].guard = Guard::Brace;
+        let events = act_own(&mut w, 0, &spin(3, 3, true));
+        // N turns to NE then goes 1 NE; E (light) to SE then 2 SE; W (heavy, 1) to NW then 1 NW; the braced SW stays.
+        assert_eq!(at(&w), sqs(&[(3, 3), (5, 1), (6, 6), (1, 1), (2, 4)]));
+        let shoves: Vec<(usize, Vec<Sq>)> = events[4..]
+            .iter()
+            .map(|e| (moved(e).who, moved(e).path.clone()))
+            .collect();
+        assert_eq!(
+            shoves,
+            vec![
+                (1, sqs(&[(4, 2), (5, 1)])),
+                (2, sqs(&[(4, 4), (5, 5), (6, 6)])),
+                (3, sqs(&[(2, 2), (1, 1)])),
+            ]
+        );
+        // Turned onto the front edge square, the shove puts it out; one already out is not shoved again.
+        let mut w = world(
+            5,
+            &[
+                ("TURNTABLES", 0, (2, 3)),
+                ("BASS TRUMPET", 1, (1, 3)),
+                ("BASS TRUMPET", 1, (3, 4)),
+            ],
+        );
+        act_own(&mut w, 0, &spin(2, 3, false));
+        // W turns anticlockwise to SW (1, 4) then out over the front; SE turns to E (3, 3) then 1 E to (4, 3).
+        assert!(w.fighters[1].out);
+        assert_eq!(w.fighters[1].sq, sq(1, 4));
+        assert_eq!(w.fighters[2].sq, sq(4, 3));
+        // A decoy answers the shove: it slips aside instead.
+        let mut w = world(7, &[("TURNTABLES", 0, (3, 3)), ("BASS TRUMPET", 1, (3, 2))]);
+        w.fighters[1].guard = Guard::Decoy;
+        let events = act_own(&mut w, 0, &spin(3, 3, true));
+        assert_eq!(moved(&events[1]).end, MoveEnd::Decoyed);
+        assert_eq!(w.fighters[1].guard, Guard::None);
     }
 
     #[test]
