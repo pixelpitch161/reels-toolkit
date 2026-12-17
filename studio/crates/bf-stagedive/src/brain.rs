@@ -130,21 +130,34 @@ pub fn decide(world: &World, side: u8, ctx: &BrainCtx, rng: &mut Generator) -> C
 /// The specials fighter `f` may fire this turn, by level: a set it holds itself, or else one held by a teammate of
 /// the same instrument (a squad's shared set). The special is the holder's kit's.
 fn held(world: &World, f: usize, ctx: &BrainCtx) -> Vec<(Level, &'static Special)> {
-    let me = &world.fighters[f];
     LEVELS
         .into_iter()
         .filter_map(|level| {
-            let at_level = || ctx.available.iter().filter(move |&&(_, l)| l == level).map(|&(h, _)| h);
-            let holder = at_level().find(|&h| h == f).or_else(|| {
-                at_level().find(|&h| {
-                    let other = &world.fighters[h];
-                    !ctx.ffa && other.side == me.side && other.kit.fighter == me.kit.fighter
-                })
-            })?;
+            let holder = holder_of(world, f, level, &ctx.available, ctx.ffa)?;
             let sp = world.fighters[holder].kit.specials.iter().find(|s| s.level == level)?;
             Some((level, sp))
         })
         .collect()
+}
+
+/// The holder whose set `mover` fires at `level`, from the sets `available` to its side: its own, else (not in a
+/// Free For All) a same-side, same-instrument holder's. `None`: no set the mover may fire at that level. The brain
+/// picks specials by this rule and the match charges the holder it names.
+pub(crate) fn holder_of(
+    world: &World,
+    mover: usize,
+    level: Level,
+    available: &[(usize, Level)],
+    ffa: bool,
+) -> Option<usize> {
+    let me = &world.fighters[mover];
+    let at_level = || available.iter().filter(move |&&(_, l)| l == level).map(|&(h, _)| h);
+    at_level().find(|&h| h == mover).or_else(|| {
+        at_level().find(|&h| {
+            let other = &world.fighters[h];
+            !ffa && other.side == me.side && other.kit.fighter == me.kit.fighter
+        })
+    })
 }
 
 /// Whether the special is a REWIND, or an IDENTITY CRISIS that would copy one: fired only without walking (ruling 20).

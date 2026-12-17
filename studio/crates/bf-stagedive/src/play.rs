@@ -5,7 +5,7 @@
 //! mover walks on beats 2 and 3, walls whose time is up come down, the play lands from the one of the second bar,
 //! and cracks due this turn give way after it.
 
-use crate::brain::{BrainCtx, Play, decide, give_way};
+use crate::brain::{BrainCtx, Play, decide, give_way, holder_of};
 use crate::kit::{Kit, Level, Power, Special, kit};
 use crate::lineup::{Formation, Kind, formation};
 use crate::power::{Aim, Event, What, act, push};
@@ -207,6 +207,9 @@ struct Game<'s> {
     /// The stage just before the last turn's walk, for the tests' walk check.
     #[cfg(test)]
     walked_from: Option<World>,
+    /// The specials offered to the side on the last turn its brain decided, for the tests' holder check.
+    #[cfg(test)]
+    offered: Vec<(usize, Level)>,
 }
 
 impl<'s> Game<'s> {
@@ -263,6 +266,8 @@ impl<'s> Game<'s> {
             t_ko: None,
             #[cfg(test)]
             walked_from: None,
+            #[cfg(test)]
+            offered: Vec::new(),
         }
     }
 
@@ -431,6 +436,7 @@ impl<'s> Game<'s> {
         #[cfg(test)]
         {
             self.walked_from = None;
+            self.offered.clear();
         }
         let clock = self.setup.clock;
         let t_start = clock.t_start(n);
@@ -544,6 +550,7 @@ impl<'s> Game<'s> {
         #[cfg(test)]
         {
             self.walked_from = Some(self.world.clone());
+            self.offered = ctx.available.clone();
         }
         let mut steps = Vec::new();
         let times = clock.step_times(n, choice.walk.len() as u8);
@@ -560,7 +567,8 @@ impl<'s> Game<'s> {
             Play::Move(aim) => (act(&mut self.world, mover, &power, &aim, 0), TurnPlay::Move),
             Play::Nobody => (act(&mut self.world, mover, &power, &Aim::nobody(), 0), TurnPlay::Nobody),
             Play::Special { level, aim } => {
-                let holder = self.holder_for(&ctx.available, mover, level);
+                let holder = holder_of(&self.world, mover, level, &ctx.available, self.ffa)
+                    .expect("the brain fires only a special the side holds");
                 let sp = self.world.fighters[holder]
                     .kit
                     .specials
@@ -607,22 +615,6 @@ impl<'s> Game<'s> {
             self.win(w, n, t);
         }
         self.push_turn(n, s, Some(mover), play, pops, steps, events, falls, outs);
-    }
-
-    /// The holder whose set the mover fires at `level`: its own, else (not in a Free For All) a same-side,
-    /// same-instrument holder's (the brain's rule).
-    fn holder_for(&self, available: &[(usize, Level)], mover: usize, level: Level) -> usize {
-        let me = &self.world.fighters[mover];
-        let at_level = || available.iter().filter(|a| a.1 == level).map(|a| a.0);
-        at_level()
-            .find(|&h| h == mover)
-            .or_else(|| {
-                at_level().find(|&h| {
-                    let o = &self.world.fighters[h];
-                    !self.ffa && o.side == me.side && o.kit.fighter == me.kit.fighter
-                })
-            })
-            .expect("the brain fires only a special the side holds")
     }
 
     /// Marks a special fired: LV2 and LV3 come back on the side's own turn two after this one, LOW never.

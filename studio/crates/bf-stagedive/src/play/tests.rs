@@ -559,6 +559,48 @@ fn recharge_two_own_turns() {
 }
 
 #[test]
+fn match_charges_the_brains_holder() {
+    // Squads (one shared set, fired by any of the squad), mixed pairs (each its own, two often lit at one level) and
+    // Free For Alls (each its own, never shared): the match charges the holder `holder_of` names.
+    for kind in [Kind::Squads, Kind::Pairs, Kind::FreeForAll] {
+        let (mut checked, mut shared, mut contested) = (0, 0, 0);
+        for seed in 0..100 {
+            let s = random_setup(kind, seed);
+            let mut g = Game::new(&s, false);
+            for n in 1..=s.clock.max_turns() {
+                if g.winner.is_some() {
+                    break;
+                }
+                let before = g.holders.clone();
+                g.turn(n);
+                let t = g.turns.last().unwrap();
+                let TurnPlay::Special { level, .. } = t.play else {
+                    continue;
+                };
+                let mover = t.mover.unwrap();
+                let charged: Vec<usize> = before
+                    .iter()
+                    .zip(&g.holders)
+                    .filter(|(a, b)| a.ready_at != b.ready_at || a.low_used != b.low_used)
+                    .map(|(a, _)| a.fighter)
+                    .collect();
+                let rule = holder_of(g.walked_from.as_ref().unwrap(), mover, level, &g.offered, g.ffa);
+                assert_eq!(charged, vec![rule.unwrap()], "{kind:?} seed {seed} turn {n}");
+                checked += 1;
+                shared += usize::from(charged[0] != mover);
+                contested += usize::from(g.offered.iter().filter(|o| o.1 == level).count() > 1);
+            }
+        }
+        assert!(checked > 50, "{kind:?}: only {checked} specials seen");
+        match kind {
+            Kind::Squads => assert!(shared > 0, "no squad special fired by a fighter other than its holder"),
+            Kind::Pairs => assert!(contested > 0, "no pair special fired with both sets lit at its level"),
+            _ => assert_eq!(shared, 0, "a Free For All fighter fired another's set"),
+        }
+    }
+}
+
+#[test]
 fn unlock_times() {
     for s in [squads("FLUTE", "EUPHONIUM"), duel()] {
         for seed in 0..40 {
