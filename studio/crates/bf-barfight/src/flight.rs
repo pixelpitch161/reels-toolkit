@@ -12,12 +12,13 @@
 //! random.
 
 use bf_core::dmath;
+use serde::{Deserialize, Serialize};
 
 use crate::kit::Flight;
 use crate::page::{BALL_R, PAGE_H, PAGE_W};
 
 /// A shot's way across the page (see the module's notes).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Path {
     /// Its points in order, 2 units apart along the way: the first on the shooter's rim, the last where the way ends.
     pub pts: Vec<[f64; 2]>,
