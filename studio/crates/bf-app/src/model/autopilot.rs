@@ -157,6 +157,43 @@ impl Default for UsualRun {
     }
 }
 
+/// How hard each find of a run works (the plan's "Finding" sliders): the threads it searches on and the seeds it
+/// checks before it picks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FindLimits {
+    /// Threads a find runs on; 0: half of Settings' worker threads (at least 1), as before 1.28.
+    pub threads: usize,
+    /// Seeds a find checks (from seed 1, a cached search's included) before it picks.
+    pub seeds: u64,
+}
+
+/// The seeds slider: least, most and step (a search chunk).
+pub const FIND_SEEDS_RANGE: (u64, u64, u64) = (512, 65_536, 512);
+
+impl Default for FindLimits {
+    fn default() -> FindLimits {
+        FindLimits {
+            threads: 0,
+            seeds: 8_192,
+        }
+    }
+}
+
+impl FindLimits {
+    /// The threads a find runs on, on a PC with `cores` whose Settings allow `workers`: 1 to `cores`.
+    pub fn threads_for(self, workers: usize, cores: usize) -> usize {
+        let threads = if self.threads == 0 { workers / 2 } else { self.threads };
+        threads.clamp(1, cores.max(1))
+    }
+
+    /// The seeds a find checks, kept within [`FIND_SEEDS_RANGE`] on a whole step.
+    pub fn seeds(self) -> u64 {
+        let (lo, hi, step) = FIND_SEEDS_RANGE;
+        (self.seeds.clamp(lo, hi) / step) * step
+    }
+}
+
 /// What one pair's video shows, as the house rules (or the owner's menus) filled it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PairShow {
@@ -342,6 +379,8 @@ impl Run {
 pub struct AutopilotBook {
     pub rules: HouseRules,
     pub usual: UsualRun,
+    /// How hard each find works.
+    pub find: FindLimits,
     pub run: Option<Run>,
     /// The id the next run gets.
     pub next_run: u64,
@@ -355,6 +394,7 @@ impl Default for AutopilotBook {
         AutopilotBook {
             rules: HouseRules::default(),
             usual: UsualRun::default(),
+            find: FindLimits::default(),
             run: None,
             next_run: 1,
             self_started: None,
@@ -700,6 +740,27 @@ mod tests {
     use chrono::{NaiveDate, NaiveDateTime};
 
     use super::*;
+
+    #[test]
+    fn find_limits_default_to_half_the_workers_and_8192_seeds() {
+        let d = FindLimits::default();
+        assert_eq!((d.threads_for(15, 16), d.seeds()), (7, 8_192));
+        assert_eq!(d.threads_for(1, 16), 1);
+        let set = FindLimits {
+            threads: 12,
+            seeds: 70_000,
+        };
+        // within the PC's cores and the slider's range, on a whole step
+        assert_eq!((set.threads_for(15, 8), set.seeds()), (8, 65_536));
+        assert_eq!(
+            FindLimits {
+                threads: 3,
+                seeds: 1_000
+            }
+            .seeds(),
+            512
+        );
+    }
     use crate::model::health::{self, Health};
     use crate::model::history::{FightDetails, FightRecord, History, RequestLink, VideoFacts};
     use crate::model::requests::{Pair, RequestKind, RequestRow};

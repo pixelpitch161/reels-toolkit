@@ -181,6 +181,7 @@ fn finds(effects: &[Effect]) -> Vec<(u64, usize, Draft, bool, crate::model::shor
                 draft,
                 balance,
                 filters,
+                ..
             } => Some((run, pair, draft, balance, filters)),
             _ => None,
         })
@@ -495,6 +496,37 @@ fn start_finds_one_pair_at_a_time() {
     // Start again while it runs does nothing.
     assert!(finds(&act(&mut s, A::Start)).is_empty());
     assert_eq!(run(&s).id, 1);
+}
+
+#[test]
+fn the_finding_sliders_set_each_finds_threads_and_seeds() {
+    let mut s = planning();
+    s.vm.settings.workers = 9;
+    s.vm.cores = 12;
+    let threads_seeds = |fx: &[Effect]| {
+        sent(fx).into_iter().find_map(|c| match c {
+            Command::FindFights { threads, seeds, .. } => Some((threads, seeds)),
+            _ => None,
+        })
+    };
+    // by default: half the worker threads and 8,192 seeds, as before the sliders
+    let mut probe = planning();
+    probe.vm.settings.workers = 9;
+    probe.vm.cores = 12;
+    assert_eq!(threads_seeds(&act(&mut probe, A::Start)), Some((4, 8_192)));
+    // set: kept in the book, saved, and sent with the find
+    let limits = crate::model::autopilot::FindLimits {
+        threads: 10,
+        seeds: 16_384,
+    };
+    let fx = act(&mut s, A::SetFindLimits(limits));
+    assert_eq!(s.vm.autopilot.book.find, limits);
+    assert_eq!(saves(&fx).last().map(|b| b.find), Some(limits));
+    assert!(
+        saves(&act(&mut s, A::SetFindLimits(limits))).is_empty(),
+        "no change, no save"
+    );
+    assert_eq!(threads_seeds(&act(&mut s, A::Start)), Some((10, 16_384)));
 }
 
 #[test]
