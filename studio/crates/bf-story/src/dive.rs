@@ -17,9 +17,12 @@ use bf_core::turns::KO_WINDOW;
 use bf_stagedive::kit::{Level, kit};
 use bf_stagedive::lineup::{Formation, Kind, dice, formation, place_extra};
 use bf_stagedive::play::{Setup, run};
-use bf_stagedive::record::{Match, Out, TurnPlay};
+use bf_stagedive::power::What;
+use bf_stagedive::record::{Match, Out, Turn, TurnPlay};
 use bf_stagedive::stage::size_for;
+use bf_stagedive::world::{MoveEnd, Moved};
 
+use crate::bar::TurnMark;
 use crate::score::{Verdict, past_from};
 use crate::search::{Candidate, End, Halt, run_seeds};
 use crate::stats::NO_KO_T;
@@ -136,7 +139,8 @@ fn round_lead(m: &Match) -> (Vec<(f64, f64)>, u32, Vec<f64>) {
 /// Stage Dive's own readings of boxing's fields: `winner` is the winning side; `winner_hp` the winners left on the
 /// stage (0 without a winner); `firsts` and `caps` are both every special's first use by its side, `(t_one of its
 /// turn, side, name)` (Stage Dive shows no captions); `lows` the LOW names fired, sorted; `max_gap` the longest time
-/// without a dive, from the first turn's start (99 when nobody went off).
+/// without a dive, from the first turn's start (99 when nobody went off); `turns` a mark for each turn played
+/// ([`turn_marks`]).
 pub fn dive_story(m: &Match) -> Story {
     let (lead, lead_changes, lc_t) = match m.kind {
         Kind::FreeForAll => (Vec::new(), 0, Vec::new()),
@@ -179,9 +183,151 @@ pub fn dive_story(m: &Match) -> Story {
         max_gap: max_gap.unwrap_or(NO_KO_T),
         lows: lows.into_iter().collect(),
         lead,
-        // Bar Fight's TurnMark arrived with the join; the follow-up to Ruling 45 fills one per turn.
-        turns: Vec::new(),
+        turns: turn_marks(m),
     }
+}
+
+/// Which of the match's dives was the K.O.: `(turn index, out index)`, the K.O. turn's dive at the K.O. time of a
+/// fighter not on the winning side.
+fn ko_out(m: &Match) -> Option<(usize, usize)> {
+    let (w, n, t_ko) = (m.winner?, m.ko_turn?, m.t_ko?);
+    let k = m.turns.iter().position(|t| t.n == n)?;
+    let o = m.turns[k]
+        .outs
+        .iter()
+        .position(|o| o.t == t_ko && m.fighters[o.who].side != w)?;
+    Some((k, o))
+}
+
+/// Whether the turn has a mark: a turn with a mover, or a round card.
+fn marked(t: &Turn) -> bool {
+    t.mover.is_some() || matches!(t.play, TurnPlay::RoundCard { .. })
+}
+
+/// The turn (an index) of the play that made the turn `k`'s pops at its start: the stickies of a side pop at the
+/// start of its next turn, so its last turn with a mover before stuck them.
+fn sticky_turn(m: &Match, k: usize) -> Option<usize> {
+    let side = m.turns[k].side;
+    (0..k)
+        .rev()
+        .find(|&j| m.turns[j].side == side && m.turns[j].mover.is_some())
+}
+
+/// The turn (an index) of the play that sent off the dive `o` of the turn `k`: a sticky's pop (at the turn's start)
+/// its sticky's turn, a square giving way the turn that cracked it, any other the turn `k`; one whose turn has no
+/// mover goes to the last turn with a mover before it.
+fn cause_of(m: &Match, k: usize, o: &Out) -> Option<usize> {
+    let t = &m.turns[k];
+    let cracked =
+        |j: usize| (m.turns[j].events.iter()).any(|e| matches!(&e.what, What::Cracked(sqs) if sqs.contains(&o.over)));
+    let cause = if o.by.is_some() && o.t == t.t_start {
+        sticky_turn(m, k)
+    } else if o.by.is_none() && t.falls.iter().any(|&(_, sq)| sq == o.over) {
+        (0..=k).rev().find(|&j| cracked(j))
+    } else {
+        None
+    };
+    cause.or_else(|| (0..=k).rev().find(|&j| m.turns[j].mover.is_some()))
+}
+
+/// How many squares a move took a fighter: the squares it crossed on the stage, and one more for going off.
+fn squares_moved(mv: &Moved) -> f64 {
+    let off = matches!(mv.end, MoveEnd::Out { .. });
+    (mv.path.len().saturating_sub(1) + usize::from(off)) as f64
+}
+
+/// A mark for each turn played, in order (design 8.4, ruling 45): Bar Fight's [`TurnMark`] read for Stage Dive.
+///
+/// - `t` is the turn's one, its push's landing; `side` the mover's side (a Free For All's fighter's own side, as
+///   the match numbers them); `ball` the mover's place in its side, from 0.
+/// - `damage` is the squares the play moved fighters other than the mover, in all, going off counting one;
+///   `friendly` the part of it that moved the mover's own side. A match played unrecorded keeps no paths, so its
+///   damage counts only the squares off.
+/// - `pops` are the fighters the play put out, its own side's (the mover's included) counted again in `own_pops`;
+///   `ko` whether one of them was the K.O.; `special` the special fired, its level (2 or 3, 0 for a LOW) and its
+///   name.
+/// - A round card is a mark with `lost` set and nothing else. A turn with no mover (`TurnPlay::Over`: the stickies
+///   at its start ended the round or the match, or its side had nobody left) has no mark.
+/// - As in Bar Fight, what a play did counts in its own turn: a sticky's pop, and its dive, in the turn that stuck it
+///   (its side's last turn with a mover before the pop), a square giving way in the turn that cracked it.
+/// - `cover_only` and `through_hole` are false: Stage Dive has neither.
+pub fn turn_marks(m: &Match) -> Vec<TurnMark> {
+    let mut at: Vec<Option<usize>> = vec![None; m.turns.len()];
+    let mut marks = Vec::new();
+    for (k, t) in m.turns.iter().enumerate() {
+        if !marked(t) {
+            continue;
+        }
+        let ball = t.mover.map_or(0, |f| {
+            let side = m.fighters[f].side;
+            (0..f).filter(|&g| m.fighters[g].side == side).count() as u8
+        });
+        let special = match &t.play {
+            TurnPlay::Special { level, name, .. } => {
+                let shown = match level {
+                    Level::Lv2 => 2,
+                    Level::Lv3 => 3,
+                    Level::Low => 0,
+                };
+                Some((shown, name.clone()))
+            }
+            _ => None,
+        };
+        at[k] = Some(marks.len());
+        marks.push(TurnMark {
+            t: t.t_one,
+            side: t.side,
+            ball,
+            damage: 0.0,
+            friendly: 0.0,
+            pops: 0,
+            own_pops: 0,
+            special,
+            ko: false,
+            cover_only: false,
+            through_hole: false,
+            lost: matches!(t.play, TurnPlay::RoundCard { .. }),
+        });
+    }
+    // the squares each play moved fighters: its own events, and its stickies' pops
+    for (k, t) in m.turns.iter().enumerate() {
+        let plays = [(t.mover.map(|_| k), &t.events), (sticky_turn(m, k), &t.pops)];
+        for (j, events) in plays {
+            let Some((j, mark)) = j.and_then(|j| Some((j, at[j]?))) else {
+                continue;
+            };
+            let Some(mover) = m.turns[j].mover else { continue };
+            for e in events {
+                let moved = match &e.what {
+                    What::Moved(mv) | What::Thrown(mv) => vec![mv],
+                    What::Rewound(all) => all.iter().collect(),
+                    _ => continue,
+                };
+                for mv in moved.into_iter().filter(|mv| mv.who != mover) {
+                    let squares = squares_moved(mv);
+                    marks[mark].damage += squares;
+                    if m.fighters[mv.who].side == m.fighters[mover].side {
+                        marks[mark].friendly += squares;
+                    }
+                }
+            }
+        }
+    }
+    let ko = ko_out(m);
+    for (k, t) in m.turns.iter().enumerate() {
+        for (i, o) in t.outs.iter().enumerate() {
+            let Some(mark) = cause_of(m, k, o).and_then(|j| at[j]) else {
+                continue;
+            };
+            let mark = &mut marks[mark];
+            mark.pops = mark.pops.saturating_add(1);
+            if m.fighters[o.who].side == mark.side {
+                mark.own_pops = mark.own_pops.saturating_add(1);
+            }
+            mark.ko |= ko == Some((k, i));
+        }
+    }
+    marks
 }
 
 /// A fighter's name as the misses say it: its table name in capitals ("FRENCH HORN").

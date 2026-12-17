@@ -16,7 +16,7 @@ use bf_stagedive::power::What;
 use bf_stagedive::record::{Match, Turn, TurnPlay};
 use bf_stagedive::stage::Sq;
 use bf_stagedive::world::MoveEnd;
-use bf_story::Candidate;
+use bf_story::{Candidate, TurnMark};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -207,33 +207,38 @@ fn push_outs(line: &mut String, m: &Match, t: &Turn, said: &[usize]) {
     }
 }
 
-/// The turn strip as text, one word a turn: the side's letter, then `.` for a push, `2`, `3` or `L` for a special
-/// (LV2, LV3, LOW) or `-` for a push at nobody or no play, then an `x` for each fighter that went off; `|` is a one
-/// on one's round card.
-pub fn strip(m: &Match) -> String {
-    let words: Vec<String> = m
-        .turns
+/// The turn strip as text, from the story's turn marks (the app's timeline reads the same marks), one word a mark:
+/// the side's letter, then `2`, `3` or `L` for a special (LV2, LV3, LOW), `.` for a push that moved or put out
+/// someone or `-` for one that did neither, then an `x` for each fighter the turn's play put out (a sticky's pop and
+/// a square giving way count in the turn that stuck or cracked it); `|` is a one on one's round card. A turn with no
+/// play has no mark.
+pub fn strip(marks: &[TurnMark]) -> String {
+    let words: Vec<String> = marks
         .iter()
         .map(|t| {
-            let mark = match &t.play {
-                TurnPlay::RoundCard { .. } => return "|".to_string(),
-                TurnPlay::Move => ".",
-                TurnPlay::Special { level, .. } => match level {
-                    Level::Lv2 => "2",
-                    Level::Lv3 => "3",
-                    Level::Low => "L",
-                },
-                TurnPlay::Nobody | TurnPlay::Over => "-",
+            if t.lost {
+                return "|".to_string();
+            }
+            let mark = match &t.special {
+                Some((2, _)) => "2",
+                Some((3, _)) => "3",
+                Some(_) => "L",
+                None if t.damage > 0.0 || t.pops > 0 => ".",
+                None => "-",
             };
-            format!("{}{mark}{}", letter(usize::from(t.side)), "x".repeat(t.outs.len()))
+            format!(
+                "{}{mark}{}",
+                letter(usize::from(t.side)),
+                "x".repeat(usize::from(t.pops))
+            )
         })
         .collect();
     words.join(" ")
 }
 
 /// What the strip's marks mean.
-pub const STRIP_KEY: &str = "(a turn is its side, then . a push, 2 3 or L a special, - nothing pushed; x a fighter \
-                             off; | a round card)";
+pub const STRIP_KEY: &str = "(a turn is its side, then . a push, 2 3 or L a special, - nobody moved; x a fighter it \
+                             put off; | a round card)";
 
 /// The outcome in words: "A (FLUTE x3) wins by K.O. at 50.67 s with 2 left on the stage", or no K.O.
 pub fn outcome(c: &Candidate, sides: &[Vec<String>]) -> String {
@@ -302,8 +307,9 @@ pub fn story_lines(c: &Candidate, m: Option<&Match>, ff: &FightFile, kind: Kind)
             v.score
         )
     });
-    if let Some(m) = m {
-        out.push(format!("turn strip: {}", strip(m)));
+    // the marks' squares need the recorded match's paths
+    if m.is_some() {
+        out.push(format!("turn strip: {}", strip(&st.turns)));
         out.push(STRIP_KEY.to_string());
     }
     out
@@ -338,7 +344,7 @@ pub fn story_json(c: &Candidate, m: Option<&Match>, ff: &FightFile, kind: Kind) 
     if let (Some(m), Some(obj)) = (m, v.as_object_mut()) {
         let turns: Vec<Value> = m.turns.iter().map(|t| turn_json(m, t)).collect();
         obj.insert("rounds".into(), json!(m.rounds));
-        obj.insert("strip".into(), json!(strip(m)));
+        obj.insert("strip".into(), json!(strip(&st.turns)));
         obj.insert("turns".into(), Value::Array(turns));
     }
     v

@@ -1,7 +1,7 @@
 use super::*;
 use bf_stagedive::kit::{Form, Size};
 use bf_stagedive::lineup::Formation;
-use bf_stagedive::record::{FighterInfo, Floor, Turn};
+use bf_stagedive::record::{FighterInfo, Floor, TimedEvent, Turn};
 use bf_stagedive::stage::Sq;
 use bf_stagedive::time::Clock;
 
@@ -19,13 +19,15 @@ enum At {
     Start,
 }
 
-/// One scripted turn: the side, the mover, the play and the dives `(who, by, when)`.
+/// One scripted turn: the side, the mover, the play, the dives `(who, by, when)` and the fighters moved `(who,
+/// squares crossed on the stage, whether it went off, when)` (on the one: the play's events; at the start: a pop).
 #[derive(Clone)]
 struct T {
     side: u8,
     mover: Option<usize>,
     play: TurnPlay,
     outs: Vec<(usize, Option<usize>, At)>,
+    moved: Vec<(usize, usize, bool, At)>,
 }
 
 fn mv(side: u8, mover: usize) -> T {
@@ -34,6 +36,7 @@ fn mv(side: u8, mover: usize) -> T {
         mover: Some(mover),
         play: TurnPlay::Move,
         outs: Vec::new(),
+        moved: Vec::new(),
     }
 }
 
@@ -53,6 +56,37 @@ impl T {
     fn off(mut self, who: usize, by: usize) -> T {
         self.outs.push((who, Some(by), At::One));
         self
+    }
+
+    /// This turn's play moves `who` across `squares` squares on the one, staying on.
+    fn push(mut self, who: usize, squares: usize) -> T {
+        self.moved.push((who, squares, false, At::One));
+        self
+    }
+
+    /// This turn's play moves `who` across `squares` squares and off on the one, `by` its mover.
+    fn push_off(self, who: usize, by: usize, squares: usize) -> T {
+        let mut t = self.off(who, by);
+        t.moved.push((who, squares, true, At::One));
+        t
+    }
+}
+
+/// A scripted move as the engine records it: `who`'s path of `squares + 1` squares, ending off the front or stopped.
+fn moved_event(t: f64, who: usize, squares: usize, off: bool) -> TimedEvent {
+    let path: Vec<Sq> = (0..=squares).map(|r| Sq::new(0, r as i8)).collect();
+    let end = if off {
+        MoveEnd::Out {
+            over: *path.last().unwrap(),
+            hole: false,
+        }
+    } else {
+        MoveEnd::Stopped
+    };
+    TimedEvent {
+        t,
+        t_strike: t,
+        what: What::Moved(Moved { who, path, end }),
     }
 }
 
@@ -103,6 +137,13 @@ fn script(kind: Kind, fighters: &[(u8, &str)], turns: Vec<T>) -> Match {
             count[usize::from(fighters[o.who].side)] -= 1;
         }
         let last = outs.iter().map(|o| o.t).max_by(f64::total_cmp);
+        let (mut events, mut pops) = (Vec::new(), Vec::new());
+        for &(who, squares, off, at) in &t.moved {
+            match at {
+                At::One => events.push(moved_event(clock.t_one(n), who, squares, off)),
+                At::Start => pops.push(moved_event(clock.t_aim(n), who, squares, off)),
+            }
+        }
         if kind == Kind::Duel {
             if let Some(lost) = count.iter().position(|&c| c == 0) {
                 let w = 1 - lost as u8;
@@ -124,9 +165,9 @@ fn script(kind: Kind, fighters: &[(u8, &str)], turns: Vec<T>) -> Match {
             t_one: clock.t_one(n),
             t_end: clock.t_end(n),
             play: t.play,
-            pops: Vec::new(),
+            pops,
             steps: Vec::new(),
-            events: Vec::new(),
+            events,
             falls: Vec::new(),
             outs,
             on_stage: count.clone(),
@@ -254,6 +295,104 @@ fn story_of_a_scripted_match() {
     assert_eq!(judge_dive(&double, &DiveSheet::new()).verdict.score, 9.27);
     // two dives of two pushes are none
     assert_eq!(double_dives(&close()), 0);
+}
+
+/// The squads with pushes: the FLUTE 1 moves two EUPHONIUMs a square each on turn 3; the EUPHONIUM 4 shoves the
+/// FLUTE 1 a square and off, and its teammate 3 straight off, on turn 4; the FLUTE 2's SHRIEK puts the EUPHONIUM 5
+/// off from a square in on turn 9; the FLUTE 2 shoves the last EUPHONIUM off on turn 13, the K.O.
+fn pushes() -> Vec<T> {
+    let mut turns = squad_turns();
+    turns[2] = turns[2].clone().push(3, 1).push(4, 1);
+    turns[3] = turns[3].clone().push_off(1, 4, 1).push_off(3, 4, 0);
+    turns[8] = turns[8].clone().push_off(5, 2, 1);
+    turns[12] = turns[12].clone().push_off(4, 2, 0);
+    turns
+}
+
+/// A mark's numbers: `(side, ball, damage, friendly, pops, own_pops, ko, lost)`.
+fn numbers(t: &TurnMark) -> (u8, u8, f64, f64, u8, u8, bool, bool) {
+    (t.side, t.ball, t.damage, t.friendly, t.pops, t.own_pops, t.ko, t.lost)
+}
+
+#[test]
+fn turn_marks_of_a_scripted_match() {
+    let c = clock();
+    let m = script(Kind::Squads, &SQUADS, pushes());
+    assert_eq!((m.winner, m.ko_turn), (Some(0), Some(13)));
+    let marks = dive_story(&m).turns;
+    // one mark a turn, in order, at its one
+    assert_eq!(marks.len(), 13);
+    for (i, t) in marks.iter().enumerate() {
+        assert_eq!(t.t, c.t_one(i as u32 + 1));
+        assert!(!t.cover_only && !t.through_hole);
+    }
+    // a push that moved two EUPHONIUMs a square each: 2 squares, nobody off
+    assert_eq!(numbers(&marks[2]), (0, 1, 2.0, 0.0, 0, 0, false, false));
+    // the EUPHONIUM 4 (its side's second): the FLUTE a square and off (2), its teammate off (1, friendly)
+    assert_eq!(numbers(&marks[3]), (1, 1, 3.0, 1.0, 2, 1, false, false));
+    // a special turn has its level and name: LV3 SHRIEK, a LOW as 0
+    assert_eq!(marks[8].special, Some((3, "SHRIEK".to_string())));
+    assert_eq!(numbers(&marks[8]), (0, 2, 2.0, 0.0, 1, 0, false, false));
+    assert_eq!(marks[6].special, Some((2, "TRILL".to_string())));
+    assert_eq!(marks[10].special, Some((0, "WHISTLE".to_string())));
+    assert_eq!(marks[12].special, None);
+    // the K.O. turn
+    assert_eq!(numbers(&marks[12]), (0, 2, 1.0, 0.0, 1, 0, true, false));
+    // a turn that moved nobody
+    assert_eq!(numbers(&marks[0]), (0, 0, 0.0, 0.0, 0, 0, false, false));
+    assert_eq!(marks.iter().filter(|t| t.ko).count(), 1);
+
+    // a sticky the FLUTE 2 stuck with its LOW on turn 11 pops at turn 13's start for the K.O.: turn 13 had no play,
+    // so no mark, and the pop counts in turn 11
+    let mut turns = pushes();
+    turns[12] = T {
+        side: 0,
+        mover: None,
+        play: TurnPlay::Over,
+        outs: vec![(4, Some(2), At::Start)],
+        moved: vec![(4, 1, true, At::Start)],
+    };
+    let m = script(Kind::Squads, &SQUADS, turns);
+    assert_eq!(m.ko_turn, Some(13));
+    let marks = dive_story(&m).turns;
+    assert_eq!(marks.len(), 12);
+    assert_eq!(marks[10].special, Some((0, "WHISTLE".to_string())));
+    assert_eq!(numbers(&marks[10]), (0, 2, 2.0, 0.0, 1, 0, true, false));
+
+    // a square giving way counts in the turn that cracked it: the EUPHONIUMs' BELLOW on turn 12 cracks the square
+    // under their last one, which falls in on turn 13's one
+    let mut m = script(Kind::Squads, &SQUADS, pushes());
+    let under = Sq::new(3, 3);
+    m.turns[11].events.push(TimedEvent {
+        t: c.t_one(12),
+        t_strike: c.t_one(12),
+        what: What::Cracked(vec![under]),
+    });
+    let last = &mut m.turns[12];
+    last.events.clear();
+    last.falls.push((c.t_one(13), under));
+    last.outs[0].by = None;
+    last.outs[0].over = under;
+    let marks = dive_story(&m).turns;
+    assert_eq!(numbers(&marks[11]), (1, 1, 0.0, 0.0, 1, 1, true, false));
+    assert_eq!(numbers(&marks[12]), (0, 2, 0.0, 0.0, 0, 0, false, false));
+}
+
+#[test]
+fn a_round_card_is_a_lost_mark() {
+    let c = clock();
+    let m = script(Kind::Duel, &DUEL, duel_turns());
+    let marks = dive_story(&m).turns;
+    assert_eq!(marks.len(), 13);
+    // turn 2 is round 2's card, side B opening it: lost, nothing else
+    assert_eq!(marks[1].t, c.t_one(2));
+    assert_eq!(numbers(&marks[1]), (1, 0, 0.0, 0.0, 0, 0, false, true));
+    assert_eq!(marks[1].special, None);
+    assert_eq!(marks.iter().filter(|t| t.lost).count(), 2);
+    // the dives: the TUBA on turn 1, the FLUTE on turn 9, the TUBA for the K.O. on turn 13
+    assert_eq!(numbers(&marks[0]), (0, 0, 0.0, 0.0, 1, 0, false, false));
+    assert_eq!(numbers(&marks[8]), (1, 0, 0.0, 0.0, 1, 0, false, false));
+    assert_eq!(numbers(&marks[12]), (0, 0, 0.0, 0.0, 1, 0, true, false));
 }
 
 #[test]
@@ -425,6 +564,7 @@ fn duel_turns() -> Vec<T> {
         mover: None,
         play: TurnPlay::RoundCard { round, score },
         outs: Vec::new(),
+        moved: Vec::new(),
     };
     vec![
         mv(0, 0).off(1, 0),
@@ -500,6 +640,7 @@ fn sticky_ko_counts_at_its_pop() {
         mover: None,
         play: TurnPlay::Over,
         outs: vec![(4, Some(2), At::Start)],
+        moved: Vec::new(),
     };
     let m = script(Kind::Squads, &SQUADS, turns);
     assert_eq!(m.t_ko, Some(c.t_aim(13)));
