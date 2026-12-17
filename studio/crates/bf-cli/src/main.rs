@@ -297,10 +297,16 @@ pub fn note(text: &str) {
 /// The fight file at `path`, read, parsed and checked against what this app has (the fighters, the theme, the
 /// chords, the parts in the score), with its text.
 pub fn load_fight_text(path: &Path) -> Result<(FightFile, String), Fail> {
+    let (ff, text) = read_fight(path)?;
+    bf_content::validate(&ff).map_err(|e| Fail(format!("{}: {e}.", path.display())))?;
+    Ok((ff, text))
+}
+
+/// The fight file at `path`, read and parsed but not yet checked against what this app has, with its text.
+pub fn read_fight(path: &Path) -> Result<(FightFile, String), Fail> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| Fail(format!("the fight file {} cannot be read ({e}).", path.display())))?;
     let ff = FightFile::parse(&text).map_err(|e| Fail(format!("{}: {e}.", path.display())))?;
-    bf_content::validate(&ff).map_err(|e| Fail(format!("{}: {e}.", path.display())))?;
     Ok((ff, text))
 }
 
