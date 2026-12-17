@@ -1,6 +1,8 @@
-//! The draft and what feeds the fight: the fighters, the tempo, the handicap and the music settings, the balance
-//! run, the captions, and the one place where a new generation begins (`AppState::settle`), which also starts the
-//! fight's background work as soon as both corners are filled (`AppState::kick`, US3).
+//! The draft and what feeds the fight: the game, the fighters, the tempo, the handicap and the music settings, the
+//! balance run, the captions, and the one place where a new generation begins (`AppState::settle`), which also starts
+//! the fight's background work as soon as both corners are filled (`AppState::kick`, US3).
+
+use bf_core::fightfile::Game;
 
 use super::{AppState, BalanceView, Effect, FightKey, MusicKey, TakeView, TuningAsk, idle_shortlist};
 use crate::model::Platform;
@@ -25,16 +27,22 @@ impl AppState {
         self.kick(fx);
     }
 
-    /// When what feeds the fight differs from what fed the current generation, a new generation begins. When only
-    /// the music settings changed and a seed is chosen, a new take of that seed is asked for.
+    /// When what feeds the fight differs from what fed the current generation, a new generation begins: another
+    /// game counts as other fighters do, so the match-up is described again, and as the drafted captions name the
+    /// game (BAR FIGHT, #barfight), the new game's take the place of edited ones. When only the music settings changed
+    /// and a seed is chosen, a new take of that seed is asked for.
     pub(crate) fn refeed(&mut self, fx: &mut Vec<Effect>) {
         let Some(key) = self.fight_key() else {
             return;
         };
         if self.fed.as_ref() != Some(&key) {
-            let fighters_changed = self.fed.as_ref().is_none_or(|fed| fed.fighters != key.fighters);
+            let new_game = self.fed.as_ref().is_some_and(|fed| fed.game != key.game);
+            let new_matchup = new_game || self.fed.as_ref().is_none_or(|fed| fed.fighters != key.fighters);
+            if new_game {
+                self.vm.draft.captions_edited = false;
+            }
             self.fed = Some(key);
-            self.begin_generation(fighters_changed, None, fx);
+            self.begin_generation(new_matchup, None, fx);
         }
         let music = self.music_key();
         if self.music.as_ref() != Some(&music) {
@@ -63,9 +71,9 @@ impl AppState {
         self.music = Some(self.music_key());
     }
 
-    /// What feeds the fight (§4): the two fighters in order, the bars and the handicap; and, when either fighter's
-    /// notes are its weapon, the theme (it gives the key and the chord loops), the chord loop and the music seed
-    /// (ruling M2-R14). `None` until the roster arrives.
+    /// What feeds the fight (§4): the two fighters in order, the game (and a Bar Fight's settings), the bars it is
+    /// played at and the handicap; and, when either fighter's notes are its weapon, the theme (it gives the key and the
+    /// chord loops), the chord loop and the music seed (ruling M2-R14). `None` until the roster arrives.
     pub(crate) fn fight_key(&self) -> Option<FightKey> {
         self.key_of(&self.vm.draft)
     }
@@ -83,7 +91,12 @@ impl AppState {
         });
         Some(FightKey {
             fighters: d.fighters.clone(),
-            bars: d.bars,
+            game: d.game,
+            bar: match d.game {
+                Game::Boxing => None,
+                Game::BarFight => Some(d.bar),
+            },
+            bars: d.game_bars(),
             handicap: d.handicap,
             music: notes_are_a_weapon.then(|| (d.theme.clone(), d.chord_loop, d.music_seed)),
         })
@@ -107,8 +120,9 @@ impl AppState {
     }
 
     /// The fight changed: forget everything found for the old one and stop what is still working on it. The draft's
-    /// seed becomes `seed` (`None` unless a whole draft was opened).
-    fn begin_generation(&mut self, fighters_changed: bool, seed: Option<u64>, fx: &mut Vec<Effect>) {
+    /// seed becomes `seed` (`None` unless a whole draft was opened). A new match-up (other fighters, another order or
+    /// another game) is described again, and what was known of the old one is forgotten.
+    fn begin_generation(&mut self, new_matchup: bool, seed: Option<u64>, fx: &mut Vec<Effect>) {
         self.generation += 1;
         self.vm.waiting = false;
         self.stop_running(fx);
@@ -121,8 +135,8 @@ impl AppState {
         self.vm.take = TakeView::default();
         self.vm.failed_fits.clear();
         self.wanted = None;
-        if fighters_changed {
-            // The pair rules, the problem and the title card were the other pair's (or the other order's).
+        if new_matchup {
+            // The pair rules, the problem and the title card were the other pair's (or the other order's or game's).
             self.title_card = None;
             self.vm.pair_rules.clear();
             self.vm.pair_music = None;
@@ -136,7 +150,7 @@ impl AppState {
         }
         self.forget_pictures(fx);
         fx.push(self.card_or_clear());
-        if fighters_changed {
+        if new_matchup {
             fx.push(self.describe_fight());
         }
     }
