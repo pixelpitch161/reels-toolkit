@@ -301,7 +301,8 @@ fn bounce_back(world: &mut World, push: &Push) -> Option<Moved> {
     })
 }
 
-/// Slides one fighter square by square with no guard in the way. Each wet square it enters adds a square, 3 at most.
+/// Slides one fighter square by square with no guard in the way. Each wet square it enters adds a square, 3 at most;
+/// a wall square is not floor while its wall stands, so a wet one adds nothing.
 /// With `through_walls` or `unstoppable` it passes wall squares, but never gains a square from them and never ends on
 /// one: when its squares run out on a wall square, or it is stopped (by a fighter, or by the LED wall) while standing
 /// on one, it ends on the last non-wall square it crossed (its start square when it crossed none), and its path ends
@@ -333,7 +334,7 @@ fn slide_one(world: &mut World, push: &Push) -> Moved {
         world.fighters[push.who].sq = cur;
         path.push(cur);
         left = left.saturating_sub(1);
-        if world.wet.contains(&cur) && wet_bonus < 3 {
+        if world.wet.contains(&cur) && !world.wall_at(cur) && wet_bonus < 3 {
             wet_bonus += 1;
             left += 1;
         }
@@ -721,19 +722,45 @@ mod tests {
         assert_eq!(moved[0].path, sqs(&[(2, 2), (2, 1)]));
         assert_eq!(moved[0].end, MoveEnd::Wall);
         assert_eq!(w.fighters[0].sq, Sq::new(2, 1));
-        // A wall square on the front edge with the squares running out on it: not out, and no wet bonus beyond it.
-        let mut w = world(&[(2, 2), (2, 0)]);
-        walled(&mut w, &[(2, 4)]);
-        w.wet.insert(Sq::new(2, 4));
-        let moved = slide(&mut w, &[through(0, 1, Dir::S, 1)]);
-        assert_eq!(moved[0].path, sqs(&[(2, 2), (2, 3)]));
-        assert_eq!(moved[0].end, MoveEnd::Stopped);
-        assert!(!w.fighters[0].out);
+        // A wall square on the front edge with the squares running out on it: not out, back to the square before it.
         let mut w = world(&[(2, 2), (2, 0)]);
         walled(&mut w, &[(2, 4)]);
         let moved = slide(&mut w, &[through(0, 1, Dir::S, 2)]);
         assert_eq!(moved[0].path, sqs(&[(2, 2), (2, 3)]));
         assert!(!w.fighters[0].out);
+    }
+
+    #[test]
+    fn wet_wall_square_adds_no_square() {
+        // A wet wall square on the front edge, its squares running out on it: the wet bonus does not carry it on and out.
+        let mut w = world(&[(2, 2), (2, 0)]);
+        walled(&mut w, &[(2, 4)]);
+        w.wet.insert(Sq::new(2, 4));
+        let moved = slide(&mut w, &[through(0, 1, Dir::S, 2)]);
+        assert_eq!(moved[0].path, sqs(&[(2, 2), (2, 3)]));
+        assert_eq!(moved[0].end, MoveEnd::Stopped);
+        assert!(!w.fighters[0].out);
+        assert_eq!(w.fighters[0].sq, Sq::new(2, 3));
+        // The same for an unstoppable slide.
+        let mut w = world(&[(2, 2), (2, 0)]);
+        walled(&mut w, &[(2, 4)]);
+        w.wet.insert(Sq::new(2, 4));
+        let moved = slide(
+            &mut w,
+            &[Push {
+                unstoppable: true,
+                ..push(0, 1, Dir::S, 2)
+            }],
+        );
+        assert_eq!(moved[0].path, sqs(&[(2, 2), (2, 3)]));
+        assert!(!w.fighters[0].out);
+        // A wet square off the wall still adds one: sent 2 through wall (2, 2) and wet (2, 3), it goes on to (2, 4).
+        let mut w = world(&[(2, 1), (2, 0)]);
+        walled(&mut w, &[(2, 2)]);
+        w.wet.insert(Sq::new(2, 3));
+        let moved = slide(&mut w, &[through(0, 1, Dir::S, 2)]);
+        assert_eq!(moved[0].path, sqs(&[(2, 1), (2, 2), (2, 3), (2, 4)]));
+        assert_eq!(w.fighters[0].sq, Sq::new(2, 4));
     }
 
     #[test]
