@@ -505,7 +505,7 @@ pub fn act_special(world: &mut World, f: usize, sp: &Special, aim: &Aim, ctx: &S
             } else {
                 reached(world, f, &p)
             };
-            match aim.target.filter(|t| reach.contains(t)) {
+            let mut events = match aim.target.filter(|t| reach.contains(t)) {
                 Some(t) => match Dir::of(me, world.fighters[t].sq) {
                     Some(away) => {
                         let shove = Push {
@@ -517,7 +517,18 @@ pub fn act_special(world: &mut World, f: usize, sp: &Special, aim: &Aim, ctx: &S
                     None => nobody(),
                 },
                 None => nobody(),
+            };
+            // Ruling 21: a Giant is its own push made bigger, so the Bass Clarinet's endpin braces it after, as
+            // after its own move, unless it is out.
+            if p.rule == RowRule::Endpin && !world.fighters[f].out {
+                world.fighters[f].guard = Guard::Brace;
+                events.push(Event {
+                    slot: 0,
+                    tap: 0,
+                    what: What::Guarded(vec![f]),
+                });
             }
+            events
         }
         Form::BigFan => match aim.dir {
             Some(d) => {
@@ -1161,6 +1172,31 @@ mod tests {
         fire(&mut w, 0, sp, &aims[0]);
         assert_eq!(w.fighters[1].sq, sq(5, 3));
         assert_eq!(w.fighters[2].sq, sq(3, 5));
+    }
+
+    #[test]
+    fn giant_on_bass_clarinet_braces_after() {
+        // Ruling 21: SLAP TONGUE is the Bass Clarinet's own push made bigger, so its endpin braces it afterwards.
+        let sp = named("BASS CLARINET", "SLAP TONGUE");
+        let mut w = world(7, &[("BASS CLARINET", 0, (1, 3)), ("BASS TRUMPET", 1, (2, 3))]);
+        let aim = at_fighter(&w, 1);
+        let events = fire(&mut w, 0, sp, &aim);
+        assert_eq!(w.fighters[0].guard, Guard::Brace);
+        assert_eq!(events.last().map(|e| &e.what), Some(&What::Guarded(vec![0])));
+        // Bounced back off the stage, it is out and nothing braces it.
+        let mut w = world(7, &[("BASS CLARINET", 0, (1, 3)), ("BASS TRUMPET", 1, (2, 3))]);
+        w.fighters[1].guard = Guard::Bounce;
+        let aim = at_fighter(&w, 1);
+        let events = fire(&mut w, 0, sp, &aim);
+        assert!(w.fighters[0].out);
+        assert_eq!(w.fighters[0].guard, Guard::None);
+        assert!(!events.iter().any(|e| matches!(e.what, What::Guarded(_))));
+        // Another fighter's Giant braces nobody.
+        let sp = named("SUB-CONTRABASS SAX", "WORLD RECORD");
+        let mut w = world(7, &[("SUB-CONTRABASS SAX", 0, (1, 3)), ("BASS TRUMPET", 1, (2, 3))]);
+        let aim = at_fighter(&w, 1);
+        fire(&mut w, 0, sp, &aim);
+        assert_eq!(w.fighters[0].guard, Guard::None);
     }
 
     #[test]
