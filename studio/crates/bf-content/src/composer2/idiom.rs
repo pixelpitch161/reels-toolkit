@@ -823,11 +823,12 @@ mod tests {
                 "{name}"
             );
         }
-        // every fighter of the roster but the practice dummy has a sheet
+        // every fighter of the roster but the developer fighters has a sheet (the practice dummy plays nothing, a
+        // try-out plays a stand-in's part)
         let mut want: Vec<&str> = crate::roster()
             .iter()
             .map(|f| f.name.as_str())
-            .filter(|n| *n != "TARGET DUMMY")
+            .filter(|n| !crate::fighters::DEV.contains(n))
             .collect();
         want.sort_unstable();
         names.sort_unstable();
