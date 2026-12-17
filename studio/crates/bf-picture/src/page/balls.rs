@@ -1,0 +1,343 @@
+//! The balls on the page (design 5.1, 5.5, 6.2): each ball from its side's sprites at its radius through the zoom,
+//! the target ring closing in on the aim, a pop (the ball's ring shatters in eight shards over half a beat and a
+//! quarter rest stays at its spot), and what happened to a ball besides damage, drawn on it while it lasts: an ice
+//! outline while it is frozen, until its skipped turn; a dome while it is shielded, until a hit breaks it (its shards
+//! fly); the charge left on it, until it goes off; the flat of a weakened shot, until it has shot; and a sharp rising
+//! where it got HP back.
+
+use bf_barfight::page::BALL_R;
+use bf_barfight::world::StatusKind;
+use bf_barfight::{Match, Play, Side};
+use bf_core::dmath;
+
+use super::looks::{self, Glyph, ICE, INK_COL, PAPER_COL, Pose};
+use super::{Draw, ring_of};
+use crate::bold::{pale, px};
+use crate::camera::V3;
+use crate::config::{W, ease};
+use crate::img::{Img, Rgb8};
+
+/// A dome's shine.
+const SHINE: V3 = [255.0, 252.0, 244.0];
+/// The light plate a weakened ball's flat sits on.
+const PLATE: V3 = [252.0, 249.0, 241.0];
+/// How far the target ring starts out, past its closed size, as a share of it.
+const RING_OPEN: f64 = 1.4;
+
+/// What a ball is while a state lasts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    /// Frozen: it skips its next turn.
+    Frozen,
+    /// Under a dome.
+    Shield,
+    /// Damage is left on it, sitting on it as this glyph in that side's colour.
+    Pending(Glyph, Side),
+    /// Its next shot is weaker.
+    Weakened,
+}
+
+/// A state of a ball from `t0` until `t1`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Span {
+    ball: usize,
+    what: State,
+    t0: f64,
+    t1: f64,
+}
+
+/// The balls' lives as the record tells them: when each popped, and its states.
+pub(crate) struct Lives {
+    /// When each ball popped, if it did.
+    pops: Vec<Option<f64>>,
+    spans: Vec<Span>,
+    /// When a dome broke, and on which ball.
+    breaks: Vec<(f64, usize)>,
+    /// When a ball got HP back, and which.
+    heals: Vec<(f64, usize)>,
+}
+
+impl Lives {
+    /// The balls' lives in the match `m`: each state from its status until the status that ends it (a thaw, a broken
+    /// dome, a recovery; damage left on a ball until it goes off), or the ball's pop, or the end.
+    pub(crate) fn new(m: &Match) -> Lives {
+        let mut pops = vec![None; m.balls.len()];
+        let (mut spans, mut breaks, mut heals) = (Vec::<Span>::new(), Vec::new(), Vec::new());
+        let close = |spans: &mut Vec<Span>, ball: usize, what: State, t: f64| {
+            if let Some(sp) = (spans.iter_mut().rev()).find(|sp| sp.ball == ball && sp.what == what && sp.t1 > t) {
+                sp.t1 = t;
+            }
+        };
+        for (k, turn) in m.turns.iter().enumerate() {
+            for h in turn.hits.iter().filter(|h| h.popped) {
+                pops[h.ball].get_or_insert(h.t);
+            }
+            let open = |what: State, ball: usize, t: f64| Span {
+                ball,
+                what,
+                t0: t,
+                t1: f64::INFINITY,
+            };
+            for st in &turn.status {
+                let (b, t) = (st.ball, st.t);
+                match st.what {
+                    StatusKind::Frozen => spans.push(open(State::Frozen, b, t)),
+                    StatusKind::Thawed => close(&mut spans, b, State::Frozen, t),
+                    StatusKind::Shield => spans.push(open(State::Shield, b, t)),
+                    StatusKind::ShieldBroken => {
+                        close(&mut spans, b, State::Shield, t);
+                        breaks.push((t, b));
+                    }
+                    StatusKind::Weakened => spans.push(open(State::Weakened, b, t)),
+                    StatusKind::Recovered => close(&mut spans, b, State::Weakened, t),
+                    StatusKind::Pending => {
+                        // it goes off at a later turn's aim, as a hit of this turn's shot on the ball
+                        let off = (m.turns[k + 1..].iter().flat_map(|later| &later.hits))
+                            .find(|h| h.ball == b && h.from_turn == turn.n)
+                            .map_or(f64::INFINITY, |h| h.t);
+                        let what = State::Pending(pending_glyph(m, &turn.play, turn.side), turn.side);
+                        spans.push(Span {
+                            t1: off,
+                            ..open(what, b, t)
+                        });
+                    }
+                    StatusKind::Healed(_) => heals.push((t, b)),
+                }
+            }
+        }
+        for sp in &mut spans {
+            if let Some(t) = pops[sp.ball] {
+                sp.t1 = sp.t1.min(t);
+            }
+        }
+        Lives {
+            pops,
+            spans,
+            breaks,
+            heals,
+        }
+    }
+
+    /// When the ball popped, if it did.
+    pub(crate) fn popped(&self, ball: usize) -> Option<f64> {
+        self.pops.get(ball).copied().flatten()
+    }
+}
+
+/// What sits on a ball damage was left on: a trap's own thing where its words name one, else the shot's glyph (a sticky
+/// shot's plunger, anchor, lacquer).
+fn pending_glyph(m: &Match, play: &Play, side: Side) -> Glyph {
+    let own = looks::shot_look(&m.names[side.index()]).glyph;
+    match play {
+        Play::Special { name, .. } => looks::trap_glyph(name).unwrap_or(own),
+        _ => own,
+    }
+}
+
+/// Stamps the RGBA sprite `s` with its middle pixel on the screen point `c`, mixing by its alpha.
+fn stamp(img: &mut Rgb8, s: &Img<u8>, c: (f64, f64)) {
+    if !(c.0.is_finite() && c.1.is_finite()) || c.0.abs() > 1e6 || c.1.abs() > 1e6 {
+        return;
+    }
+    let half = (s.w / 2) as i64;
+    let (x0, y0) = (c.0.floor() as i64 - half, c.1.floor() as i64 - half);
+    for sy in 0..s.h {
+        let y = y0 + sy as i64;
+        if y < 0 || y >= img.h as i64 {
+            continue;
+        }
+        for sx in 0..s.w {
+            let x = x0 + sx as i64;
+            let src = s.px(sx, sy);
+            if x < 0 || x >= W as i64 || src[3] == 0 {
+                continue;
+            }
+            let a = u32::from(src[3]);
+            let dst = img.px_mut(x as usize, y as usize);
+            for (d, &v) in dst.iter_mut().zip(&src[..3]) {
+                *d = ((u32::from(v) * a + u32::from(*d) * (255 - a) + 127) / 255) as u8;
+            }
+        }
+    }
+}
+
+/// The balls at the picture's time: a rest where one popped (its ring's shards flying for half a beat), the rest from
+/// their sprites, each with its states on it.
+pub(crate) fn draw(img: &mut Rgb8, d: &Draw) {
+    let (m, p, z) = (d.m(), d.p, d.z());
+    let lives = &d.pic.scene.lives;
+    let half = d.bar() / 8.0;
+    let r = BALL_R * z;
+    for (i, ball) in m.balls.iter().enumerate() {
+        let c = d.at(ball.x, ball.y);
+        let col = d.color(ball.side);
+        if let Some(t) = lives.popped(i).filter(|&t| p >= t) {
+            let u = (p - t) / half;
+            rest(img, c, r, u.min(1.0));
+            if u < 1.0 {
+                shards(img, c, r, col, u);
+            }
+            continue;
+        }
+        let sprite = d.pic.art.sprites[ball.side.index()].at(r.round().max(0.0) as u32);
+        stamp(img, sprite, c);
+        states(img, d, i, c, r);
+    }
+}
+
+/// A quarter rest standing at a popped ball's spot `c` (its radius `r` on the screen), in ink at strength `a`.
+fn rest(img: &mut Rgb8, c: (f64, f64), r: f64, a: f64) {
+    looks::draw_glyph(img, Glyph::Rest, Pose::at(c, 0.8 * r), INK_COL, a);
+}
+
+/// A ring of radius `r` round `c` shattered: its eight shards flying out and turning as `u` runs from 0 to 1, in
+/// `col` with an ink edge, fading.
+fn shards(img: &mut Rgb8, c: (f64, f64), r: f64, col: V3, u: f64) {
+    let w = (0.22 * r).max(2.0);
+    let piece = dmath::TAU / 8.0;
+    for k in 0..8 {
+        let (a0, a1) = (f64::from(k) * piece + 0.08, f64::from(k + 1) * piece - 0.08);
+        let mid = (a0 + a1) / 2.0;
+        let turn = if k % 2 == 0 { 0.5 } else { -0.5 } * u;
+        let out = 1.1 * r * u;
+        let at = (c.0 + out * dmath::cos(mid), c.1 + out * dmath::sin(mid));
+        looks::ink_arc(img, at, r - w / 2.0, w, a0 + turn, a1 + turn, col, 1.0 - u);
+    }
+}
+
+/// The ball `i`'s states at the picture's time, on it at the screen point `c` (its radius `r` on the screen).
+fn states(img: &mut Rgb8, d: &Draw, i: usize, c: (f64, f64), r: f64) {
+    let (p, bar) = (d.p, d.bar());
+    let eighth = bar / 8.0;
+    let lives = &d.pic.scene.lives;
+    let side = d.m().balls[i].side;
+    let col = d.color(side);
+    for sp in lives.spans.iter().filter(|sp| sp.ball == i && sp.t0 <= p && p < sp.t1) {
+        let g = ease((p - sp.t0) / eighth);
+        match sp.what {
+            State::Frozen => {
+                let w = (0.12 * r).max(2.0);
+                looks::ink_ring(img, c, r + 2.0, w, ICE, g);
+                for k in 0..6 {
+                    let a = f64::from(k) * dmath::TAU / 6.0 + 0.5;
+                    let (cos, sin) = (dmath::cos(a), dmath::sin(a));
+                    let (base, tip) = (r + 2.0, r + 2.0 + 0.4 * r * g);
+                    let wide = 0.12 * r;
+                    let spike = [
+                        (c.0 + cos * tip, c.1 + sin * tip),
+                        (c.0 + cos * base - sin * wide, c.1 + sin * base + cos * wide),
+                        (c.0 + cos * base + sin * wide, c.1 + sin * base - cos * wide),
+                    ];
+                    looks::ink_poly(img, &spike, ICE, g);
+                }
+            }
+            State::Shield => {
+                let dome = r * (1.0 + 0.32 * g);
+                px::disc(img, c, dome, pale(col), 0.28);
+                looks::ink_ring(img, c, dome, (0.08 * r).max(1.5), pale(col), 1.0);
+                px::arc(img, c, dome * 0.8, (0.07 * r).max(1.0), 3.5, 4.5, SHINE, 0.8);
+            }
+            State::Pending(glyph, by) => {
+                // the charge: a ring of ticks turning slowly round the ball, and the thing left sitting on it
+                let turn = (p - sp.t0) / (2.0 * bar) * dmath::TAU;
+                let ticks = d.color(by);
+                for k in 0..8 {
+                    let a = f64::from(k) * dmath::TAU / 8.0 + turn;
+                    px::arc(img, c, r + 4.0, (0.08 * r).max(1.5), a, a + 0.35, ticks, g);
+                }
+                let wobble = 0.2 * dmath::sin((p - sp.t0) / bar * dmath::TAU);
+                let pose = Pose {
+                    turn: wobble,
+                    ..Pose::at((c.0 + 0.6 * r, c.1 - 0.6 * r), 0.55 * r)
+                };
+                looks::draw_glyph(img, glyph, pose, ticks, g);
+            }
+            State::Weakened => {
+                let at = (c.0 - 0.6 * r, c.1 + 0.5 * r);
+                let k = 0.34 * r;
+                looks::ink_disc(img, at, k, PLATE, g);
+                flat(img, at, k * 0.8, g);
+            }
+        }
+    }
+    // a dome breaking: its shards
+    for &(t, _) in lives.breaks.iter().filter(|&&(_, b)| b == i) {
+        let u = (p - t) / eighth;
+        if (0.0..1.0).contains(&u) {
+            shards(img, c, r * 1.32, pale(col), u);
+        }
+    }
+    // a heal: a ring going out and a sharp rising, over a beat
+    for &(t, _) in lives.heals.iter().filter(|&&(_, b)| b == i) {
+        let u = (p - t) / (bar / 4.0);
+        if (0.0..1.0).contains(&u) {
+            looks::ink_ring(img, c, r * (1.0 + 0.8 * u), (0.12 * r).max(2.0), pale(col), 1.0 - u);
+            sharp(img, (c.0 + 0.75 * r, c.1 - 0.75 * r - 0.6 * r * u), 0.45 * r, 1.0 - u);
+        }
+    }
+}
+
+/// A flat sign (lowered: a weaker shot) about `c`, `k` pixels from its middle to its top, in ink.
+fn flat(img: &mut Rgb8, c: (f64, f64), k: f64, a: f64) {
+    let at = |x: f64, y: f64| (c.0 + x * k, c.1 + y * k);
+    let w = (0.2 * k).max(1.0);
+    px::line(img, at(-0.3, -1.0), at(-0.3, 0.85), w, INK_COL, a);
+    let bowl = [
+        at(-0.3, 0.85),
+        at(0.35, 0.35),
+        at(0.42, 0.05),
+        at(0.15, -0.08),
+        at(-0.3, 0.2),
+    ];
+    px::polyline(img, &bowl, w, INK_COL, a);
+}
+
+/// A sharp sign (raised: HP back) about `c`, `k` pixels from its middle to its top, in paper with an ink edge.
+fn sharp(img: &mut Rgb8, c: (f64, f64), k: f64, a: f64) {
+    let at = |x: f64, y: f64| (c.0 + x * k, c.1 + y * k);
+    let w = (0.22 * k).max(1.0);
+    for (p, q) in [
+        (at(-0.3, -1.0), at(-0.3, 1.0)),
+        (at(0.3, -1.1), at(0.3, 0.9)),
+        (at(-0.8, -0.25), at(0.8, -0.5)),
+        (at(-0.8, 0.45), at(0.8, 0.2)),
+    ] {
+        looks::ink_line(img, p, q, w, PAPER_COL, a);
+    }
+}
+
+/// The turn `k`'s target ring (as big as its shot's reach, [`ring_of`]), in the shooter's colour with an ink edge:
+/// it closes in on the aim from 2.4 times its size through the aim bar, fading in over the first eighth, and fades out
+/// over the eighth after the one. Four ticks round it turn an eighth of a turn as it closes.
+pub(crate) fn ring(img: &mut Rgb8, d: &Draw, k: usize) {
+    let (m, p, z) = (d.m(), d.p, d.z());
+    let turn = &m.turns[k];
+    let Some([x, y, r]) = ring_of(m, turn) else {
+        return;
+    };
+    let eighth = d.bar() / 8.0;
+    let (t0, t1) = (turn.t_aim, turn.t_one);
+    if p < t0 || p >= t1 + eighth {
+        return;
+    }
+    let u = ((p - t0) / (t1 - t0)).clamp(0.0, 1.0);
+    let a = ((p - t0) / eighth).min(1.0).min(1.0 - (p - t1).max(0.0) / eighth);
+    let rad = r * (1.0 + RING_OPEN * (1.0 - ease(u))) * z;
+    let c = d.at(x, y);
+    let col = d.color(turn.side);
+    let w = (2.2 * z).max(1.5);
+    looks::ink_ring(img, c, rad, w, col, a);
+    for q in 0..4 {
+        let ang = f64::from(q) * dmath::TAU / 4.0 + dmath::PI / 4.0 * u;
+        let (cos, sin) = (dmath::cos(ang), dmath::sin(ang));
+        let (r0, r1) = (rad + 3.0, rad + 3.0 + 7.0 * z);
+        looks::ink_line(
+            img,
+            (c.0 + cos * r0, c.1 + sin * r0),
+            (c.0 + cos * r1, c.1 + sin * r1),
+            w,
+            col,
+            a,
+        );
+    }
+}
