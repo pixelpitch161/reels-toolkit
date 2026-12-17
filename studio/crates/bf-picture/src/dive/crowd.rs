@@ -17,7 +17,7 @@ use bf_stagedive::lineup::Kind;
 use bf_stagedive::record::{Match, TurnPlay};
 
 use super::camera::catch_spot;
-use super::fighters::{BallLook, ball, ball_radius, ring_radius, ring_width, seg};
+use super::fighters::{BallLook, ball, ring_radius, ring_width, seg};
 use super::pen::Pen;
 use super::places::Places;
 use super::sprites::{BallSprites, RequestArt};
@@ -91,8 +91,10 @@ impl Crowd {
         for (i, turn) in m.turns.iter().enumerate() {
             for o in &turn.outs {
                 let spot = if o.hole {
-                    // under the stage and out at the front, below the hole's column
-                    (geo.tc(f64::from(o.over.c), 0.0).0, geo.front() + geo.face() + 18.0)
+                    // under the stage and out at the front, below the hole's column (clear of the seats)
+                    let x = geo.tc(f64::from(o.over.c), 0.0).0;
+                    let inner = catch_inner(geo);
+                    (x.clamp(inner, W as f64 - inner), geo.front() + geo.face() + 18.0)
                 } else {
                     dives.push(o.t);
                     catch_spot(m, geo, &places, turn, o)
@@ -178,7 +180,8 @@ impl Crowd {
         if age < 0.0 || t >= c.end || self.leaving(t) >= 1.0 {
             return None;
         }
-        let s = (c.spot.0, c.spot.1 - 4.0);
+        // held up where the fall lands in the hands
+        let s = c.spot;
         if age < CATCH {
             return Some(((s.0, s.1 - 6.0 * dmath::sin(age / CATCH * dmath::PI)), true));
         }
@@ -219,7 +222,7 @@ impl Crowd {
     /// The catches, the carried and the watching fallen at `t`, over the crowd; `colors`, `rings` and `sprites` by
     /// fighter.
     pub fn draw(&self, pen: &mut Pen, t: f64, colors: &[V3], rings: &[V3], sprites: &[BallSprites]) {
-        let (r0, k) = (ball_radius(&self.geo), self.geo.k());
+        let (r0, k) = (self.geo.ball_r(), self.geo.k());
         // over the last bar they sink into the crowd and fade
         let gone = self.leaving(t);
         for c in &self.catches {
@@ -362,7 +365,7 @@ impl Crowd {
 /// How big a seated fallen fighter is on the stage `geo`, its ring included.
 pub(super) fn seat_radius(geo: &Geo) -> f64 {
     let k = geo.k();
-    ring_radius(SEATED * ball_radius(geo), k) + ring_width(k) / 2.0
+    ring_radius(SEATED * geo.ball_r(), k) + ring_width(k) / 2.0
 }
 
 /// The `k`th seat (from 0) under the left stack (`right`: the right one) on the stage `geo`: at the stack's inner foot,
@@ -379,6 +382,13 @@ pub(super) fn seat(geo: &Geo, k: usize, right: bool) -> (f64, f64) {
 fn seats_inner(geo: &Geo) -> f64 {
     let r = seat_radius(geo);
     seat(geo, COLUMN, false).0 + r + 2.0 * SEAT_GAP
+}
+
+/// How far in from the frame's sides the hands catch a dive at least: past the seats' two columns by a caught ball
+/// and its ring, so a catch never lands on a seated fallen.
+pub(super) fn catch_inner(geo: &Geo) -> f64 {
+    let k = geo.k();
+    seats_inner(geo) + ring_radius(geo.ball_r(), k) + ring_width(k) / 2.0
 }
 
 /// Raised hands under a carried fighter at `(x, y)` (`hands7`), `age` after the catch.
@@ -444,6 +454,41 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A catch never lands on a seated fallen (the merge's item 2): while the hands hold a dive up where they caught
+    /// it, its ball and ring keep clear of every fighter already sitting.
+    #[test]
+    fn a_catch_never_lands_on_a_seated_fallen() {
+        let mut seen = 0;
+        for (i, m) in matches().iter().chain([cracking()]).enumerate() {
+            let geo = Geo::new(m.stage);
+            let crowd = Crowd::new(m, &geo);
+            let k = geo.k();
+            let caught = ring_radius(geo.ball_r(), k) + ring_width(k) / 2.0;
+            let r = seat_radius(&geo);
+            for c in &crowd.catches {
+                for t in (0..=10).map(|j| c.t + CATCH * f64::from(j) / 10.0) {
+                    let Some(((x, y), true)) = crowd.place(c, t) else {
+                        continue;
+                    };
+                    seen += 1;
+                    for o in &crowd.catches {
+                        if let Some(((sx, sy), false)) = crowd.place(o, t) {
+                            let d = dmath::hypot(x - sx, y - sy);
+                            assert!(
+                                d >= caught + r,
+                                "match {i} at {t:.2}: fighter {} caught {d:.1} from fighter {} seated at {:?}",
+                                c.who,
+                                o.who,
+                                (sx, sy)
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert!(seen > 100, "{seen} held");
     }
 
     /// Every fallen fighter is carried to its seat, sits there watching apart from the others, and the crowd lets

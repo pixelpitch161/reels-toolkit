@@ -16,7 +16,7 @@ use bf_stagedive::stage::{Dir, Sq};
 use bf_stagedive::time::TurnTimes;
 use bf_stagedive::world::{MoveEnd, Moved};
 
-use super::camera::{out_dir, went};
+use super::camera::{catch_spot, out_dir, went};
 use super::pen::Pen;
 use super::places::Places;
 use super::sprites::BallSprites;
@@ -26,6 +26,9 @@ use crate::camera::V3;
 /// The red of friendly fire (CO2).
 pub const FRIENDLY: V3 = [255.0, 58.0, 48.0];
 const WHITE: V3 = [255.0, 255.0, 255.0];
+
+/// How far a dive off a side swings out past the edge as it falls into the crowd, in the kit's pixels.
+const SWING: f64 = 10.0;
 
 /// How long a fall into the crowd or a hole takes at least, in beats, before it lands.
 const FALL_BEATS: f64 = 0.25;
@@ -50,12 +53,14 @@ enum How {
     /// Through the air from one square to another, `lift` squares high at the top, turning `turns` times.
     Arc { from: Sq, to: Sq, lift: f64, turns: f64 },
     /// Off the stage from square `from`: out along `dir` until `edge` (0.9 of a square over the edge, or into the
-    /// hole next to it), then the fall until `t1`, when it lands.
+    /// hole next to it), then the fall until `t1`, when it lands: over an edge, in the hands at `to` (the world
+    /// point [`catch_spot`] gives the crowd).
     Off {
         from: Sq,
         dir: (f64, f64),
         hole: bool,
         edge: f64,
+        to: (f64, f64),
     },
 }
 
@@ -74,10 +79,21 @@ pub struct Pose {
     pub alpha: f64,
     /// Its size against a whole ball.
     pub scale: f64,
-    /// How far through a fall into the crowd (0 to 1) and the way it went, if it is falling over an edge.
-    pub fall: Option<(f64, (f64, f64))>,
+    /// Its fall into the crowd, if it is falling over an edge.
+    pub fall: Option<Fall>,
     /// Whether it stands on the floor (it casts a shadow).
     pub grounded: bool,
+}
+
+/// A fall over an edge into the crowd's hands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fall {
+    /// How far through it is, 0 to 1.
+    pub v: f64,
+    /// The way it went off, in squares.
+    pub dir: (f64, f64),
+    /// The world point where the hands catch it ([`catch_spot`]).
+    pub to: (f64, f64),
 }
 
 /// A wind-up: the mover's ring fills from `t0` to the strike at `t1`.
@@ -434,6 +450,7 @@ impl Fighters {
     /// The dive of the out `o` from square `from`, setting off at `t0` and landing at `land`.
     #[allow(clippy::too_many_arguments)]
     fn off(&mut self, m: &Match, places: &Places, turn: &Turn, o: &Out, from: Sq, hole: bool, t0: f64, land: f64) {
+        let t0 = self.room_to_dive(o.who, t0, land);
         let fall = (FALL_BEATS * self.beat).min((land - t0) / 2.0);
         let edge = land - fall;
         let dir = if hole {
@@ -442,7 +459,42 @@ impl Fighters {
             let d = out_dir(m, &self.geo, places, turn, o);
             (f64::from(d.dc), f64::from(d.dr))
         };
-        self.push(o.who, t0, land, How::Off { from, dir, hole, edge });
+        let to = catch_spot(m, &self.geo, places, turn, o);
+        self.push(
+            o.who,
+            t0,
+            land,
+            How::Off {
+                from,
+                dir,
+                hole,
+                edge,
+                to,
+            },
+        );
+    }
+
+    /// When fighter `f`'s dive landing at `land` sets off, at `t0` or earlier: a dive takes [`FALL_BEATS`] at least,
+    /// so one pushed to the edge just as it lands still goes over the edge and falls into the hands rather than
+    /// jumping there. Its moves before play faster to make the room, each in half its time at the least.
+    fn room_to_dive(&mut self, f: usize, t0: f64, land: f64) -> f64 {
+        let want = FALL_BEATS * self.beat;
+        let Some(list) = self.segs.get_mut(f).filter(|_| land - t0 < want) else {
+            return t0;
+        };
+        let least = list
+            .iter()
+            .rev()
+            .find(|s| s.t1 > s.t0 && s.t0 < land)
+            .map_or(t0, |s| s.t0 + (s.t1.min(land) - s.t0) / 2.0);
+        let start = (land - want).max(least).min(t0);
+        for s in list.iter_mut().filter(|s| s.t1 > start) {
+            if s.t0 >= start {
+                s.t0 = start;
+            }
+            s.t1 = start;
+        }
+        start
     }
 
     /// Fighter `f`'s pose at `t`, or `None` when it is not on (or over) the stage.
@@ -483,7 +535,7 @@ impl Fighters {
                     if *roll {
                         let (first, last) = (sq_f(path[0]), sq_f(path[n]));
                         let sign = if last.0 < first.0 { -1.0 } else { 1.0 };
-                        p.angle = sign * f * self.geo.cw / ball_radius(&self.geo);
+                        p.angle = sign * f * self.geo.cw / self.geo.ball_r();
                     }
                     p
                 }
@@ -497,7 +549,13 @@ impl Fighters {
                     ..stand((lerp(a.0, b.0, e), lerp(a.1, b.1, e)))
                 }
             }
-            How::Off { from, dir, hole, edge } => {
+            How::Off {
+                from,
+                dir,
+                hole,
+                edge,
+                to,
+            } => {
                 if t >= s.t1 {
                     return None;
                 }
@@ -519,7 +577,7 @@ impl Fighters {
                         }
                     } else {
                         Pose {
-                            fall: Some((v, *dir)),
+                            fall: Some(Fall { v, dir: *dir, to: *to }),
                             grounded: false,
                             ..stand(at)
                         }
@@ -541,21 +599,24 @@ impl Fighters {
         self.shown = (from, until);
     }
 
-    /// The world point of a pose's ball middle.
+    /// The world point of a pose's ball middle. A fall arcs from over the edge into the hands that catch it: it
+    /// drops as a thrown ball does, swinging out the way it went before it comes in to the hands.
     pub fn at(&self, p: &Pose) -> (f64, f64) {
-        let (mut x, mut y) = self.geo.ball_at(p.c, p.r);
+        let (x, mut y) = self.geo.ball_at(p.c, p.r);
         y -= p.lift;
-        if let Some((v, d)) = p.fall {
-            x += d.0 * 6.0 * v;
-            y += (self.geo.face() + 18.0) * v * v;
+        match p.fall {
+            Some(Fall { v, dir, to }) => (
+                x + (to.0 - x) * v * v + dir.0 * SWING * self.geo.k() * dmath::sin(v * dmath::PI),
+                y + (to.1 - y) * v * v,
+            ),
+            None => (x, y),
         }
-        (x, y)
     }
 
     /// Fighter `f`'s ball at `t`: its world middle and radius, if it is on (or over) the stage.
     pub fn ball(&self, f: usize, t: f64) -> Option<((f64, f64), f64)> {
         let p = self.pose(f, t)?;
-        Some((self.at(&p), ball_radius(&self.geo) * p.scale))
+        Some((self.at(&p), self.geo.ball_r() * p.scale))
     }
 
     /// How a fighter's ball is pressed at `t`: white flash, squash (below 1 flat, above 1 tall), red ring
@@ -600,7 +661,7 @@ impl Fighters {
         draw_extra: &dyn Fn(&mut Pen, usize),
     ) {
         let geo = &self.geo;
-        let (r0, k) = (ball_radius(geo), geo.k());
+        let (r0, k) = (geo.ball_r(), geo.k());
         let mut list: Vec<(f64, Option<usize>, usize)> = Vec::new();
         let shown = t >= self.shown.0 && t < self.shown.1;
         for f in (0..self.segs.len()).filter(|_| shown) {
@@ -629,7 +690,7 @@ impl Fighters {
             }
             let (white, sq, red) = self.fx(f, t);
             // a dive tips the way it goes
-            let lean = p.fall.map_or(0.0, |(v, d)| d.0 * 0.4 * v);
+            let lean = p.fall.map_or(0.0, |f| f.dir.0 * 0.4 * f.v);
             let col = colors.get(f).copied().unwrap_or([200.0; 3]);
             let ring = mix(rings.get(f).copied().unwrap_or([200.0; 3]), FRIENDLY, red);
             let look = BallLook {
@@ -648,22 +709,14 @@ impl Fighters {
     }
 }
 
-/// The kit's ball radius (`BR`) on its 44 px square: the ball is 0.73 of a square across.
-const KIT_BALL: f64 = 16.0;
-
-/// A fighter's ball radius on the stage `geo`: the kit's size against its square (stills #11).
-pub(super) fn ball_radius(geo: &Geo) -> f64 {
-    KIT_BALL * geo.k()
-}
-
 /// The radius of the ring round a ball of radius `r`, `k` the stage's size against the kit's: close round the ball,
 /// so two fighters on neighbouring squares (one behind the other too) keep their rings apart.
-pub(super) fn ring_radius(r: f64, k: f64) -> f64 {
+pub(super) const fn ring_radius(r: f64, k: f64) -> f64 {
     r + 1.7 * k
 }
 
 /// How wide a fighter's ring is.
-pub(super) fn ring_width(k: f64) -> f64 {
+pub(super) const fn ring_width(k: f64) -> f64 {
     2.0 * k
 }
 
@@ -789,6 +842,43 @@ pub(super) mod tests {
         }
     }
 
+    /// A dive's fall ends where the crowd's hands catch it ([`catch_spot`]): no jump at the landing, off the front or
+    /// a side (the merge's item 1).
+    #[test]
+    fn a_dive_falls_into_the_hands_that_catch_it() {
+        let mut seen = 0;
+        for (i, m) in matches().iter().chain([cracking()]).enumerate() {
+            let geo = Geo::new(m.stage);
+            let fs = Fighters::new(m, &geo);
+            let crowd = super::super::crowd::Crowd::new(m, &geo);
+            for turn in &m.turns {
+                for o in turn.outs.iter().filter(|o| !o.hole) {
+                    // the moment before it lands (a fall can be short when the push comes late)
+                    let Some(p) = fs.pose(o.who, o.t - 1e-9) else {
+                        continue;
+                    };
+                    let fell = fs.at(&p);
+                    let c = crowd
+                        .catches
+                        .iter()
+                        .find(|c| c.who == o.who && c.t == o.t)
+                        .expect("caught");
+                    let ((x, y), _) = crowd.place(c, o.t).expect("held up as it lands");
+                    let d = ((fell.0 - x) * (fell.0 - x) + (fell.1 - y) * (fell.1 - y)).sqrt();
+                    assert!(
+                        d < 1.0,
+                        "match {i} turn {}: fighter {} falls to {fell:?}, caught at {:?}",
+                        turn.n,
+                        o.who,
+                        (x, y)
+                    );
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 20, "{seen} dives");
+    }
+
     #[test]
     fn the_mover_shows_only_its_ring_filling() {
         let m = &matches()[1];
@@ -825,7 +915,7 @@ pub(super) mod tests {
             .and_then(|p| p.fall)
             .expect("falling as it lands");
         (
-            fall.1,
+            fall.dir,
             super::super::camera::catch_spot(m, &geo, &Places::new(m), turn, o),
         )
     }
@@ -849,7 +939,7 @@ pub(super) mod tests {
         );
         let (dir, catch) = dive_of(&m);
         assert_eq!(dir, (-1.0, 0.0), "spun west off the side");
-        assert!(catch.0 < geo.x0, "caught on the left: {catch:?}");
+        assert!(catch.0 < geo.tc(2.0, 0.0).0, "caught on the left: {catch:?}");
         // TURNTABLES on (1, 4) spins anticlockwise: the corner's fighter turns a notch south, off the front
         let m = one_turn(
             &[("TURNTABLES", 0, (1, 4)), ("TUBA", 1, (0, 4))],
@@ -875,7 +965,7 @@ pub(super) mod tests {
         );
         let (dir, catch) = dive_of(&m);
         assert_eq!(dir, (-1.0, 0.0), "thrown west off the side");
-        assert!(catch.0 < geo.x0, "caught on the left: {catch:?}");
+        assert!(catch.0 < geo.tc(2.0, 0.0).0, "caught on the left: {catch:?}");
         // and through the air it goes west over the CELLO, never back onto its own square: no hop in place, no jump
         let fs = Fighters::new(&m, &geo);
         let (e, o) = (&m.turns[0].events[0], &m.turns[0].outs[0]);
@@ -934,7 +1024,7 @@ pub(super) mod tests {
     fn neighbours_rings_never_touch() {
         for n in 3..=8u8 {
             let geo = Geo::new(n);
-            let r = ball_radius(&geo);
+            let r = geo.ball_r();
             assert!(
                 (2.0 * r / geo.cw - 16.0 / 22.0).abs() < 0.01,
                 "{n}: ball {r} for a square {}",
@@ -1016,7 +1106,7 @@ pub(super) mod tests {
                     let (cx, cy, z) = cam_at(&pic.cam, t);
                     let v = View::frame(cx, cy, z);
                     let img = pic.frame(f);
-                    let r = ball_radius(&pic.geo) * z;
+                    let r = pic.geo.ball_r() * z;
                     // squashed, the ball keeps its bottom where it stands
                     let (x, y) = v.at(fs.at(&p));
                     let y = y + r * (1.0 - fs.fx(h.who, tp).1);
