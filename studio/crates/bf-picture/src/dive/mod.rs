@@ -104,15 +104,16 @@ impl DivePicture {
     pub fn new(m: Arc<Match>, art: DiveArt) -> DivePicture {
         let geo = Geo::new(m.stage);
         let (colors, rings) = (0..m.fighters.len()).map(|f| colours(&m, &art, f)).unzip();
+        let cam = cam_plan(&m);
         DivePicture {
             layers: Layers::new(&geo),
-            cam: cam_plan(&m),
             places: Places::new(&m),
             fighters: Fighters::new(&m, &geo),
             floor: FloorMarks::new(&m, &geo),
             powers: Powers::new(&m, &geo),
             crowd: Crowd::new(&m, &geo),
-            banners: Banners::new(&m, &geo),
+            banners: Banners::new(&m, &geo, &cam),
+            cam,
             colors,
             rings,
             geo,
@@ -174,7 +175,7 @@ impl DivePicture {
         }
         stage::lights(&mut Pen::light(&mut img, view), t, self.spot(t, tp));
         // the screen
-        self.banners.draw_banner(&mut img, &mut log, t, &view, rings);
+        self.banners.draw_banner(&mut img, &mut log, t, rings);
         // (Task 16 draws the rest of the screen here: the top bar, the beat dots and the cards, into the log.)
         (img, log)
     }
