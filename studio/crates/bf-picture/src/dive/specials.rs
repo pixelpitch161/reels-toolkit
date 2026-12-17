@@ -397,7 +397,7 @@ fn drops(fx: &mut Fx, scene: &Scene, p: &Play, col: V3, leap: bool, t: f64) {
             let y = lerp(LED_TOP - 16.0, sy - 6.0 * k, u * u);
             let rr = (24.0 + 6.0 * u) * k;
             // see-through as it comes down onto the fighters, so who it lands on still shows (stills #12)
-            let sa = 1.0 - 0.55 * seg(u, 0.6, 1.0);
+            let sa = 1.0 - 0.8 * seg(u, 0.6, 1.0);
             fx.pen
                 .ellipse((sx, sy + 8.0 * k), 30.0 * u * k, 9.0 * u * k, [0.0; 3], 0.4);
             fx.pen.disc((sx, y), rr + 2.5 * k, WHITE, 0.85 * sa);
@@ -903,6 +903,59 @@ mod tests {
         let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
         pw.draw(&mut pen, t, &fs, cols, rings);
         img
+    }
+
+    /// Stills #12 (PEDAL TONE, squads 21.2): as a drop lands and the moment after, the fighters it hits stay readable:
+    /// what it draws covers at most a third of each hit fighter's ball (its middle, inside the ring).
+    #[test]
+    fn a_drop_leaves_who_it_hits_readable() {
+        let mut seen = 0;
+        let mut worst = 0.0f64;
+        for (m, p) in plays_of(Form::Drop) {
+            let geo = Geo::new(m.stage);
+            let cols = vec![[200.0; 3]; m.fighters.len()];
+            let fs = Fighters::new(m, &geo);
+            for s in &p.strikes {
+                for age in [-0.06, 0.0, 0.04, 0.1, 0.2, 0.3] {
+                    let t = s.t + age;
+                    // on a mid grey, so the speaker's dark body shows as well as the white bursts
+                    let mut img: Rgb8 = Img::new(360, 640, 3);
+                    img.data.fill(128);
+                    let (pw, mut pen) = (Powers::new(m, &geo), Pen::new(&mut img, View::frame(180.0, 320.0, 1.0)));
+                    pw.draw(&mut pen, t, &fs, &cols, &cols);
+                    for h in &s.hits {
+                        let Some(((x, y), r)) = fs.ball(h.who, t).filter(|_| !fs.diving(h.who, t)) else {
+                            continue;
+                        };
+                        let inner = 0.85 * r;
+                        let (mut all, mut covered) = (0, 0);
+                        for py in (y - inner) as usize..=(y + inner) as usize {
+                            for px in (x - inner) as usize..=(x + inner) as usize {
+                                let (dx, dy) = (px as f64 + 0.5 - x, py as f64 + 0.5 - y);
+                                if dx * dx + dy * dy > inner * inner || px >= 360 || py >= 640 {
+                                    continue;
+                                }
+                                all += 1;
+                                covered += usize::from(img.px(px, py).iter().any(|&c| c.abs_diff(128) > 60));
+                            }
+                        }
+                        let share = covered as f64 / all.max(1) as f64;
+                        worst = worst.max(share);
+                        assert!(
+                            share <= 1.0 / 3.0,
+                            "{:?} at {:.2} {age:+}: fighter {} {:.0} % covered",
+                            p.special,
+                            s.t,
+                            h.who,
+                            share * 100.0
+                        );
+                        seen += 1;
+                    }
+                }
+            }
+        }
+        eprintln!("a drop's hit fighters: at worst {:.0} % covered", worst * 100.0);
+        assert!(seen >= 10, "{seen} hit fighters seen");
     }
 
     /// Stills #18: a guard's bubble bursts on each guarded fighter in that fighter's ring colour, never in the

@@ -714,7 +714,14 @@ impl Powers {
             colors,
             rings,
         };
-        let mut fx = Fx { pen, k: self.geo.k() };
+        let clear = (0..colors.len().max(rings.len()))
+            .filter_map(|f| fighters.ball(f, t))
+            .collect();
+        let mut fx = Fx {
+            pen,
+            k: self.geo.k(),
+            clear,
+        };
         for p in &self.plays {
             if t < p.t_start || t > p.t_one + 4.0 * p.beat {
                 continue;
