@@ -206,7 +206,7 @@ fn round_card_is_one_turn() {
             assert!(t.falls.is_empty());
             assert_eq!(t.floor, Floor::default());
             assert_eq!(t.on_stage, vec![1, 1]);
-            assert_eq!(t.t_end - t.t_start, 2.0 * s.clock.bar);
+            assert!((t.t_end - t.t_start - 2.0 * s.clock.bar).abs() < 1e-9);
             let w = &g.world;
             assert!(w.holes.is_empty() && w.walls.is_empty() && w.cracks.is_empty());
             assert!(w.wet.is_empty() && w.stickies.is_empty());
@@ -544,7 +544,11 @@ fn recharge_two_own_turns() {
                         && u.t > m.turns[i].t_start
                         && u.t <= m.turns[j].t_start));
                 }
-                if let Some(&j) = later.get(1) {
+                // A mixed pair's set comes back only while its holder is in (a squad's while the side is).
+                let fell = |j: usize| {
+                    s.kind == Kind::Pairs && m.turns[..j].iter().any(|t| t.outs.iter().any(|o| o.who == holder))
+                };
+                if let Some(&j) = later.get(1).filter(|&&j| !fell(j)) {
                     let back = m
                         .unlocks
                         .iter()
@@ -675,7 +679,8 @@ fn setup_refuses_a_fighter_without_row() {
         &[&["FLUTE", "FLUTE", "FLUTE", "FLUTE"], &["TUBA", "TUBA", "TUBA"]],
         3,
     );
-    assert_eq!((s.stage, s.squares.len(), s.caution), (7, 7, 1.0));
+    assert_eq!((s.stage, s.squares.len(), s.caution), (7, 7, CAUTION));
+    assert_eq!(s.warm_up, warm_up_for(&s.clock, 7));
     assert_eq!(s.with_seed(9).seed, 9);
     let bad = Setup::new(
         Kind::Duel,
@@ -811,6 +816,74 @@ fn fuzz_matches_keep_invariants() {
 }
 
 #[test]
+fn warm_up_follows_the_clock_and_head_count() {
+    // Ruling 27: longer videos and fewer fighters warm up longer, never under 1 turn each.
+    let table = [
+        (24, 2, 3),
+        (30, 2, 4),
+        (36, 2, 4),
+        (44, 2, 5),
+        (24, 4, 2),
+        (30, 4, 3),
+        (36, 4, 3),
+        (44, 4, 4),
+        (24, 6, 1),
+        (30, 6, 2),
+        (36, 6, 2),
+        (44, 6, 3),
+        (24, 8, 1),
+        (36, 8, 1),
+        (44, 8, 2),
+    ];
+    for (bars, heads, w) in table {
+        assert_eq!(warm_up_for(&clock(bars), heads), w, "{bars} bars, {heads} fighters");
+    }
+    for bars in 24..=44 {
+        for heads in 2..=8 {
+            let w = warm_up_for(&clock(bars), heads);
+            assert!(w >= 1);
+            if heads > 2 {
+                assert!(
+                    w <= warm_up_for(&clock(bars), heads - 1),
+                    "{bars} bars, {heads} fighters"
+                );
+            }
+            if bars > 24 {
+                assert!(
+                    w >= warm_up_for(&clock(bars - 1), heads),
+                    "{bars} bars, {heads} fighters"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn search_and_render_play_the_same_match() {
+    // The search plays with record false, the render with record true: the same match but for steps, paths and
+    // the floor.
+    for kind in [Kind::Duel, Kind::Squads, Kind::Pairs, Kind::FreeForAll] {
+        for seed in 0..40 {
+            let s = random_setup(kind, seed);
+            let searched = run(&s, false);
+            let mut drawn = run(&s, true);
+            assert!(
+                drawn.turns.iter().any(|t| !t.steps.is_empty()),
+                "{kind:?} seed {seed}: nothing recorded"
+            );
+            for t in &mut drawn.turns {
+                t.steps.clear();
+                t.floor = Floor::default();
+                for e in t.events.iter_mut().chain(t.pops.iter_mut()) {
+                    strip_paths(&mut e.what);
+                }
+            }
+            assert_eq!(searched, drawn, "{kind:?} seed {seed}");
+        }
+    }
+}
+
+#[test]
 fn speed() {
     if cfg!(debug_assertions) {
         return;
@@ -819,9 +892,18 @@ fn speed() {
     assert_eq!((s.stage, s.clock.bars), (7, 30));
     let matches = 300;
     let start = std::time::Instant::now();
+    let mut turns = 0;
     for seed in 0..matches {
-        std::hint::black_box(run(&s.with_seed(seed), false));
+        turns += std::hint::black_box(run(&s.with_seed(seed), false)).turns.len();
     }
     let rate = matches as f64 / start.elapsed().as_secs_f64();
+    let mean = turns as f64 / matches as f64;
+    eprintln!("speed: {rate:.0} matches a second, {mean:.1} turns a match");
+    // Real-length matches: a pass on short ones must not hide a slow brain.
+    assert!(mean >= MEAN_TURNS, "{mean:.1} turns a match");
     assert!(rate >= 100.0, "{rate:.0} matches a second");
 }
+
+/// The fewest turns a speed-test match must last on average: real length, near the K.O. window (turn 13 at 30
+/// bars), not a run of quick early K.O.s.
+const MEAN_TURNS: f64 = 10.0;

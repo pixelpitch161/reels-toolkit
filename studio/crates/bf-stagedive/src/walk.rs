@@ -6,7 +6,7 @@ use crate::world::World;
 use std::collections::{BTreeSet, VecDeque};
 
 /// How many king steps fighter `f` may take this turn: 2, the Bassoon's tiptoe 3, none when rooted or out.
-fn steps(world: &World, f: usize) -> usize {
+pub(crate) fn steps(world: &World, f: usize) -> usize {
     let fighter = &world.fighters[f];
     if fighter.rooted || fighter.out {
         0
@@ -56,7 +56,7 @@ mod tests {
         let fighters = list
             .iter()
             .enumerate()
-            .map(|(i, &(name, (c, r)))| FighterState::new((i % 2) as u8, kit(name).unwrap(), Sq::new(c, r)))
+            .map(|(i, &(name, (c, r)))| FighterState::at_table((i % 2) as u8, kit(name).unwrap(), Sq::new(c, r)))
             .collect();
         World::new(Stage { n }, fighters)
     }

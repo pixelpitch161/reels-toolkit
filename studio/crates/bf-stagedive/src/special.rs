@@ -826,7 +826,7 @@ mod tests {
     fn world(n: u8, list: &[(&str, u8, (i8, i8))]) -> World {
         let fighters = list
             .iter()
-            .map(|&(name, side, (c, r))| FighterState::new(side, kit(name).unwrap(), Sq::new(c, r)))
+            .map(|&(name, side, (c, r))| FighterState::at_table(side, kit(name).unwrap(), Sq::new(c, r)))
             .collect();
         World::new(Stage { n }, fighters)
     }

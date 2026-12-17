@@ -2,13 +2,14 @@
 //!
 //! One brain plays a whole side. Each turn it weighs every move the side can make (which fighter, where it walks,
 //! which push or special) on a copy of the stage, values the stage it leaves, and takes the move worth most. It looks
-//! one move ahead; the seed breaks ties through a small draw per move.
+//! one move ahead; the seed breaks ties through a small draw per move. The set-up's warm-up (ruling 27) leaves each
+//! fighter on the stage until it has moved that many turns, and a side moves its cold fighters first.
 
-use crate::kit::{Level, Own, Special};
+use crate::kit::{Level, Own, RowRule, Shape, Special};
 use crate::power::{Aim, act, aims};
 use crate::special::{SpecialCtx, act_special, special_aims};
-use crate::stage::Sq;
-use crate::walk::walks;
+use crate::stage::{Dir, Past, Sq};
+use crate::walk::{steps, walks};
 use crate::world::World;
 use bf_core::rng::Generator;
 
@@ -54,9 +55,31 @@ pub struct BrainCtx<'a> {
     pub special: SpecialCtx<'a>,
     /// How much the side minds its own danger: 1 is the plain weight.
     pub caution: f64,
+    /// The warm-up: how many turns a fighter must have moved before putting it out is worth anything. A fighter
+    /// still cold is moved first, and a cold enemy is left on the stage (a constant of the set-up, see
+    /// [`crate::play::warm_up_for`]).
+    pub warm_up: u16,
+    /// Whether the side has fired an LV2 and an LV3 yet this match: a side's first of each is worth more.
+    pub fired: [bool; 2],
     /// A Free For All: each fighter for itself, and it goes for the leader.
     pub ffa: bool,
 }
+
+/// What moving a fighter that is still cold (see [`BrainCtx::warm_up`]) is worth: everyone gets its turns.
+const COLD_MOVER: f64 = 100.0;
+/// What putting out a cold enemy costs on top of the out's own worth: a net -100, and it wins nothing.
+const COLD_OUT: f64 = 250.0;
+/// What firing a special is worth.
+const SPECIAL: f64 = 25.0;
+/// What a side's first LV2 or first LV3 adds: each side shows both (design 8.4, FT5).
+const FIRST_USE: f64 = 55.0;
+/// What a sticky that would put its fighter off where it stands is worth to its owner (and costs the fighter's side,
+/// times caution).
+const STICKY: f64 = 60.0;
+/// What each fighter an enemy could put off next turn costs its side, times caution.
+const THREAT: f64 = 40.0;
+/// The width of the seed's draw that breaks ties between options: `uniform(-NOISE, NOISE)`.
+const NOISE: f64 = 6.0;
 
 /// The levels in the order the brain weighs them.
 const LEVELS: [Level; 3] = [Level::Lv2, Level::Lv3, Level::Low];
@@ -67,9 +90,9 @@ const LEVELS: [Level; 3] = [Level::Lv2, Level::Lv3, Level::Low];
 /// every walk of it ([`walks`]); then, from where the walk ends, every aim of its power that reaches someone, every
 /// aim of each special it may fire (LV2, LV3, LOW; REWIND only without walking) and a push at nobody. Each is played
 /// on its own copy of the stage, any crack due this turn gives way, and the stage it leaves is valued (see `value`),
-/// plus one `rng.uniform(-6, 6)` draw per option in that order. An option that moves or puts out a teammate is
-/// dropped unless friendly fire pays (FR2, see `friendly_fire_pays`). The push at nobody never moves anyone, so the
-/// brain always has a move.
+/// plus [`COLD_MOVER`] when the mover is still cold, plus one `rng.uniform(-NOISE, NOISE)` draw per option in that
+/// order. An option that moves or puts out a teammate is dropped unless friendly fire pays (FR2, see
+/// `friendly_fire_pays`). The push at nobody never moves anyone, so the brain always has a move.
 ///
 /// # Panics
 /// When `side` has nobody still in: the match never asks such a side to move.
@@ -83,6 +106,7 @@ pub fn decide(world: &World, side: u8, ctx: &BrainCtx, rng: &mut Generator) -> C
         let power = fighter.power;
         let start = fighter.sq;
         let held = held(world, f, ctx);
+        let cold = if fighter.moves < ctx.warm_up { COLD_MOVER } else { 0.0 };
         // One stage with the mover walked, reused for every walk: walking moves nobody else.
         let mut walked = world.clone();
         for walk in walks(world, f) {
@@ -91,7 +115,11 @@ pub fn decide(world: &World, side: u8, ctx: &BrainCtx, rng: &mut Generator) -> C
                 let pays = friendly_fire_pays(world, &w, side, f);
                 let mut w = w;
                 give_way(&mut w);
-                let v = value(world, &w, side, ctx, matches!(play, Play::Special { .. })) + rng.uniform(-6.0, 6.0);
+                let level = match play {
+                    Play::Special { level, .. } => Some(level),
+                    _ => None,
+                };
+                let v = value(world, &w, side, ctx, level) + cold + rng.uniform(-NOISE, NOISE);
                 if pays && best.as_ref().is_none_or(|b| v > b.value) {
                     best = Some(Choice {
                         mover: f,
@@ -205,22 +233,34 @@ fn friendly_fire_pays(before: &World, after: &World, side: u8, f: usize) -> bool
 }
 
 /// What the stage `after` an option is worth to `side`, against the stage `before` it (design 5.7, the plan's
-/// scoring): a win, outs, teetering, nearness to the edge, cracks about to give way, enemies teetering near an own
-/// fighter, a special's bonus and in a Free For All the leader's worth.
-fn value(before: &World, after: &World, side: u8, ctx: &BrainCtx, special: bool) -> f64 {
+/// scoring): a win, outs (a cold enemy's out costs [`COLD_OUT`] and wins nothing), teetering, nearness to the edge,
+/// cracks about to give way, stickies about to pop, enemies teetering near an own fighter, the own fighters an
+/// enemy could put off next turn, a special's bonus (`special`: the level fired) and in a Free For All the leader's
+/// worth.
+fn value(before: &World, after: &World, side: u8, ctx: &BrainCtx, special: Option<Level>) -> f64 {
     let next = after.turn + 1;
     let on_falling = |i: usize| {
         let s = after.fighters[i].sq;
         after.cracks.iter().any(|c| c.falls_turn == next && c.sq == s)
     };
-    let mut v = if special { 25.0 } else { 0.0 };
+    let mut v = match special {
+        None => 0.0,
+        Some(Level::Lv2) if !ctx.fired[0] => SPECIAL + FIRST_USE,
+        Some(Level::Lv3) if !ctx.fired[1] => SPECIAL + FIRST_USE,
+        Some(_) => SPECIAL,
+    };
     let mut enemies_left = 0;
+    let mut cold_out = false;
     for (i, (was, now)) in before.fighters.iter().zip(&after.fighters).enumerate() {
         let enemy = now.side != side;
         // Net outs: a fighter brought back counts the other way.
         let went = f64::from(u8::from(now.out)) - f64::from(u8::from(was.out));
         if enemy {
             v += 150.0 * went;
+            if was.moves < ctx.warm_up {
+                v -= COLD_OUT * went;
+                cold_out |= went > 0.0;
+            }
         } else {
             v -= 220.0 * went;
         }
@@ -260,10 +300,79 @@ fn value(before: &World, after: &World, side: u8, ctx: &BrainCtx, special: bool)
             }
         }
     }
-    if enemies_left == 0 {
+    if enemies_left == 0 && !cold_out {
         v += 1000.0;
     }
-    v
+    // A sticky that would put its fighter off from where it stands when it pops: a set-up for the owner, a danger
+    // for the fighter's side.
+    for st in &after.stickies {
+        let on = &after.fighters[st.on];
+        if on.out || squares_off(after, on.sq, st.dir) > on.size.sent(st.sends) {
+            continue;
+        }
+        if on.side == side {
+            v -= ctx.caution * STICKY;
+        } else if after.fighters[st.by].side == side {
+            v += STICKY;
+        }
+    }
+    v - ctx.caution * THREAT * f64::from(threatened(after, side))
+}
+
+/// How many squares from `sq` along `dir` the first place off the stage into the crowd is (the LED wall stops a
+/// slide: `u8::MAX` then). Holes, walls and fighters on the way are not counted.
+fn squares_off(world: &World, sq: Sq, dir: Dir) -> u8 {
+    let mut at = sq;
+    for k in 1..=world.stage.n {
+        at = at + dir;
+        match world.stage.past(at) {
+            Past::On => {}
+            Past::Out => return k,
+            Past::Wall => return u8::MAX,
+        }
+    }
+    u8::MAX
+}
+
+/// How many of `side`'s fighters an enemy could put off with its own push on its next turn, roughly: the enemy
+/// walks (king steps, up to its walk) to a free square on a line behind the fighter within its reach, and its push
+/// (`sends` or rested, by the fighter's size) is at least the squares from the fighter to the crowd that way. Only
+/// pushing shapes count (Shove, Pierce, Fan, Chain along the straight lines and their diagonals as the shape has
+/// them; Stomp and Lob outward in all eight); what stands in the way is not looked at.
+fn threatened(world: &World, side: u8) -> u32 {
+    let n = world.stage.n;
+    let mut count = 0;
+    for (i, g) in world.fighters.iter().enumerate() {
+        if g.out || g.side != side {
+            continue;
+        }
+        let hit = world.fighters.iter().enumerate().any(|(j, e)| {
+            if e.out || e.side == side || j == i {
+                return false;
+            }
+            let dirs: &[Dir] = match e.power.shape {
+                Shape::Shove if e.power.rule == RowRule::Diagonals => &Dir::DIAGONAL,
+                Shape::Shove | Shape::Pierce | Shape::Chain => &Dir::STRAIGHT,
+                Shape::Fan | Shape::Stomp | Shape::Lob => &Dir::ALL8,
+                _ => return false,
+            };
+            let sent = g.size.sent(e.power.sends.max(e.power.rested));
+            let walk = steps(world, j) as i8;
+            let reach = e.power.reach.min(n) as i8;
+            dirs.iter().any(|&d| {
+                squares_off(world, g.sq, d) <= sent
+                    && (1..=reach).any(|k| {
+                        let from = Sq::new(g.sq.c - k * d.dc, g.sq.r - k * d.dr);
+                        let far = (from.c - e.sq.c).abs().max((from.r - e.sq.r).abs());
+                        far <= walk && (from == e.sq || world.free(from))
+                    })
+            })
+        });
+        if hit {
+            count += 1;
+        }
+    }
+    count
 }
 
 /// Every crack due to give way on the stage's turn gives way: its square becomes a hole and whoever stands there is
@@ -293,13 +402,13 @@ mod tests {
     use super::*;
     use crate::kit::kit;
     use crate::stage::Stage;
-    use crate::world::{Crack, FighterState, WallRun};
+    use crate::world::{Crack, FighterState, StickyOn, WallRun};
 
     /// An `n` by `n` stage with these fighters: roster key, side and square.
     fn world(n: u8, list: &[(&str, u8, (i8, i8))]) -> World {
         let fighters = list
             .iter()
-            .map(|&(name, side, (c, r))| FighterState::new(side, kit(name).unwrap(), Sq::new(c, r)))
+            .map(|&(name, side, (c, r))| FighterState::at_table(side, kit(name).unwrap(), Sq::new(c, r)))
             .collect();
         World::new(Stage { n }, fighters)
     }
@@ -314,6 +423,8 @@ mod tests {
             available,
             special: SpecialCtx::default(),
             caution: 1.0,
+            warm_up: 0,
+            fired: [false; 2],
             ffa: false,
         }
     }
@@ -358,6 +469,120 @@ mod tests {
             let c = decide_with(&w, 0, &ctx, seed);
             assert!(play_out(&w, &ctx, &c).fighters[1].out, "{c:?}");
             assert!(c.value > 900.0, "{c:?}");
+        }
+    }
+
+    #[test]
+    fn leaves_a_cold_enemy_on_the_stage() {
+        // The same push off, but the enemy has not had its turn yet: with a warm-up of 1 it is left on the stage
+        // (no out, no win); once it has moved, it goes.
+        let mut w = world(5, &[("BASS TRUMPET", 0, (1, 2)), ("BASS TRUMPET", 1, (3, 2))]);
+        let mut ctx = ctx(Vec::new());
+        ctx.warm_up = 1;
+        for seed in 0..8 {
+            let c = decide_with(&w, 0, &ctx, seed);
+            assert!(!play_out(&w, &ctx, &c).fighters[1].out, "{c:?}");
+            assert!(c.value < 900.0, "{c:?}");
+        }
+        w.fighters[1].moves = 1;
+        for seed in 0..8 {
+            let c = decide_with(&w, 0, &ctx, seed);
+            assert!(play_out(&w, &ctx, &c).fighters[1].out, "{c:?}");
+        }
+    }
+
+    /// Whether two worths are the same, to float rounding.
+    fn same(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-9
+    }
+
+    #[test]
+    fn a_sides_first_lv2_and_lv3_are_worth_more() {
+        // Each side shows both levels (design 8.4, FT5): its first LV2 and first LV3 add FIRST_USE, later ones and
+        // the LOW only SPECIAL.
+        let w = world(7, &[("BASS TRUMPET", 0, (1, 3)), ("BASS TRUMPET", 1, (5, 3))]);
+        let mut ctx = ctx(Vec::new());
+        let worth = |ctx: &BrainCtx, level| value(&w, &w, 0, ctx, Some(level)) - value(&w, &w, 0, ctx, None);
+        assert!(same(worth(&ctx, Level::Lv2), SPECIAL + FIRST_USE));
+        assert!(same(worth(&ctx, Level::Lv3), SPECIAL + FIRST_USE));
+        ctx.fired = [true, false];
+        assert!(same(worth(&ctx, Level::Lv2), SPECIAL));
+        assert!(same(worth(&ctx, Level::Lv3), SPECIAL + FIRST_USE));
+        ctx.fired = [true, true];
+        assert!(same(worth(&ctx, Level::Lv3), SPECIAL));
+        assert!(same(worth(&ctx, Level::Low), SPECIAL));
+    }
+
+    #[test]
+    fn a_sticky_that_would_put_its_fighter_off() {
+        // Ours on the enemy one in from the side edge, sending 2 that way: a set-up worth STICKY. The same sticky
+        // on our own fighter costs caution times STICKY; one sending too little to reach the crowd is worth nothing.
+        let w = world(7, &[("BASS TRUMPET", 0, (3, 3)), ("BASS TRUMPET", 1, (1, 3))]);
+        let ctx = ctx(Vec::new());
+        let stuck = |on: usize, by: usize, sends: u8| {
+            let mut after = w.clone();
+            after.stickies.push(StickyOn {
+                on,
+                by,
+                dir: Dir::W,
+                sends,
+            });
+            value(&w, &after, 0, &ctx, None) - value(&w, &w, 0, &ctx, None)
+        };
+        assert!(same(stuck(1, 0, 2), STICKY));
+        assert!(same(stuck(1, 0, 1), 0.0));
+        let w = world(7, &[("BASS TRUMPET", 0, (1, 3)), ("BASS TRUMPET", 1, (6, 6))]);
+        let mut after = w.clone();
+        after.stickies.push(StickyOn {
+            on: 0,
+            by: 1,
+            dir: Dir::W,
+            sends: 2,
+        });
+        let cost = value(&w, &w, 0, &ctx, None) - value(&w, &after, 0, &ctx, None);
+        assert!(same(cost, ctx.caution * STICKY));
+    }
+
+    #[test]
+    fn counts_who_an_enemy_could_put_off_next_turn() {
+        // A Bass Trumpet (shove, sends 2, reach 5) in line with ours one in from the side edge, two squares from the
+        // crowd: it could push it off, also after walking onto the line.
+        let w = world(7, &[("BASS TRUMPET", 0, (1, 3)), ("BASS TRUMPET", 1, (4, 3))]);
+        assert_eq!(threatened(&w, 0), 1);
+        let w = world(7, &[("BASS TRUMPET", 0, (1, 3)), ("BASS TRUMPET", 1, (4, 5))]);
+        assert_eq!(threatened(&w, 0), 1);
+        // In the middle, four squares from every side and the LED wall behind: safe.
+        let w = world(7, &[("BASS TRUMPET", 0, (3, 3)), ("BASS TRUMPET", 1, (5, 3))]);
+        assert_eq!(threatened(&w, 0), 0);
+        // Nobody of its own side counts, and a Spin pushes nobody off.
+        let w = world(7, &[("BASS TRUMPET", 0, (1, 3)), ("BASS TRUMPET", 0, (4, 3))]);
+        assert_eq!(threatened(&w, 0), 0);
+        let w = world(7, &[("BASS TRUMPET", 0, (1, 3)), ("TURNTABLES", 1, (4, 3))]);
+        assert_eq!(threatened(&w, 0), 0);
+    }
+
+    #[test]
+    fn a_cold_fighter_moves_first() {
+        // Two Bass Trumpets and a cold enemy (pushing it off is worth nothing): the one that has not moved yet takes
+        // the turn.
+        let mut w = world(
+            7,
+            &[
+                ("BASS TRUMPET", 0, (1, 0)),
+                ("BASS TRUMPET", 0, (1, 4)),
+                ("BASS TRUMPET", 1, (5, 0)),
+            ],
+        );
+        w.fighters[0].moves = 1;
+        let mut ctx = ctx(Vec::new());
+        ctx.warm_up = 1;
+        for seed in 0..8 {
+            assert_eq!(decide_with(&w, 0, &ctx, seed).mover, 1);
+        }
+        w.fighters[1].moves = 1;
+        w.fighters[0].moves = 0;
+        for seed in 0..8 {
+            assert_eq!(decide_with(&w, 0, &ctx, seed).mover, 0);
         }
     }
 

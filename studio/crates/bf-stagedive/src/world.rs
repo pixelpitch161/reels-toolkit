@@ -46,6 +46,8 @@ pub struct FighterState {
     pub outs: u8,
     /// How many pushes it has made.
     pub pushes: u16,
+    /// How many turns it has been its side's mover.
+    pub moves: u16,
 }
 
 impl FighterState {
@@ -65,6 +67,19 @@ impl FighterState {
             moved_last: false,
             outs: 0,
             pushes: 0,
+            moves: 0,
+        }
+    }
+}
+
+#[cfg(test)]
+impl FighterState {
+    /// The same fighter with the Powers table's numbers in place of the tuned ones: the rule tests are written
+    /// against the table, whatever `data/tuning.json` says.
+    pub(crate) fn at_table(side: u8, kit: &'static Kit, sq: Sq) -> FighterState {
+        FighterState {
+            power: kit.power,
+            ..FighterState::new(side, kit, sq)
         }
     }
 }
@@ -393,7 +408,7 @@ mod tests {
         assert_eq!(f.size, KITS[0].size);
         assert_eq!(f.guard, Guard::None);
         assert!(!f.out && !f.rooted && !f.weakened && !f.moved_last);
-        assert_eq!((f.outs, f.pushes), (0, 0));
+        assert_eq!((f.outs, f.pushes, f.moves), (0, 0, 0));
         assert!(w.holes.is_empty() && w.walls.is_empty() && w.cracks.is_empty());
         assert!(w.wet.is_empty() && w.stickies.is_empty());
         assert_eq!((w.turn, w.wall_until), (0, 0.0));
