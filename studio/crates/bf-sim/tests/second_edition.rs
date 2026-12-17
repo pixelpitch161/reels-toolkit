@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bf_core::event::{Event, Value};
-use bf_core::recording::Recording;
+use bf_core::recording::{Array, Recording};
 use bf_sim::brain::starter::latest_form;
 use bf_sim::roster::{FighterCfg, parse_roster};
 use bf_sim::schedule::Schedule;
@@ -287,4 +287,46 @@ fn a_tuba_does_not_charge_from_the_air() {
         &second[..second.len().min(5)]
     );
     assert!(of(1).iter().any(|w| w.contains("a hit")), "the first edition never did");
+}
+
+/// How long at most fighter `o`'s centre is outside the ropes (they are at 3.0), in frames, and how far out it gets.
+fn outside(s: &Setup, o: usize) -> (usize, f64) {
+    let rec = run(s, true).expect("the fight runs");
+    let Array::F64 { data, .. } = &rec.arrays["P"] else {
+        panic!("positions are floats");
+    };
+    let (mut now, mut most, mut furthest) = (0, 0, 0.0f64);
+    for at in data.as_chunks::<4>().0 {
+        let out = at[2 * o].abs().max(at[2 * o + 1].abs());
+        now = if out > 3.0 { now + 1 } else { 0 };
+        most = most.max(now);
+        furthest = furthest.max(out);
+    }
+    (most, furthest)
+}
+
+/// A fighter that cannot move away (a BASS SAX planted for its TILT; whoever an OPHICLEIDE's CONSTRICT caught mid-hop
+/// or at anchor) is not pressed out through the ropes by the one that another step drives into it: a walking, marching
+/// or rolling enemy, the serpent's head running round it. Under the first edition it went out step by step, up to 4.8
+/// from the middle, and stayed there.
+#[test]
+fn a_fighter_that_cannot_move_is_not_pressed_out_through_the_ropes() {
+    let said = |s: &Setup, o: usize| {
+        let (frames, furthest) = outside(s, o);
+        // a slide or a throw may carry it over the ropes for a moment
+        (frames > 30).then(|| format!("{}: {frames} frames, {furthest:.1} from the middle", named(s)))
+    };
+    let planted = |n: i64| against_all(n, &["BASS SAX"], 12, |s, k| said(s, k).into_iter().collect());
+    // the serpent does it once in some 3,000 fights
+    let all = roster();
+    let fighter = |name: &str| all.iter().find(|f| f.name == name).expect("a fighter");
+    let bound = |n: i64| {
+        [("BASSOON", 100.0, 39), ("TIMPANI", 132.0, 101)]
+            .into_iter()
+            .filter_map(|(held, bpm, seed)| said(&setup(n, [fighter(held), fighter("OPHICLEIDE")], bpm, seed), 0))
+            .collect::<Vec<String>>()
+    };
+    assert_eq!((planted(2), bound(2)), (vec![], vec![]));
+    let first = (planted(1).len(), bound(1).len());
+    assert!(first.0 > 2 && first.1 == 2, "the first edition never did: {first:?}");
 }

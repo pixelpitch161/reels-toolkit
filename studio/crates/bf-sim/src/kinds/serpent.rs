@@ -778,7 +778,8 @@ fn coil_step(f: &mut Fight, k: usize) {
 
 /// After a clash that found fighter `k` at `was`: one that a CONSTRICT binds and does not move itself (it was caught
 /// mid-hop, at anchor, as a walker) is not pressed out through the ropes. The head runs round it wherever it is, so each
-/// step would follow it out and press again, until both were outside the ring.
+/// step would follow it out and press again, until both were outside the ring. (From the second edition of the fight
+/// rework's ground rules on; a fight made before it goes as it went.)
 pub fn clash_bound(f: &mut Fight, k: usize, was: V2) {
     if f.serpent.coil[1 - k].as_ref().is_none_or(|c| c.drag) {
         return;

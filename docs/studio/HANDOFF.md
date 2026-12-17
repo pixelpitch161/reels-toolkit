@@ -443,6 +443,11 @@ what was measured: `fight-rework-measurements.md`.
   once it is merged**: a rework adds a form, it never edits an older one. **An edition is frozen once it is
   installed**: a fix that changes how a fight goes is asked for with `f.rules.edition() >= n`, under the next number
   when the newest one is out already. The picture and the sound are the same in every edition.
+- **Rendered fights may change (the owner's rule, Dec 16).** "Moving forward, after an update, it's okay for
+  previously rendered fights to not replay the same." So from now on a fix does not need an edition or a form of its
+  own only to keep finished videos replaying. It speaks of rendered fights: one that he picked and that still waits in
+  the queue has to be the fight he picked, and an edition is how it stays that (the Autopilot finds the fights on its
+  wall again after an update by itself).
 - **The brain** is `bf-sim/src/brain/`: `mod.rs` (footwork: a fighter turns and changes pace, weight classes, the
   aim that leads a steering enemy, `lead`), `blocks.rs` (the kit: hunt, keep a distance, circle, cut off, herd to
   the ropes, wind up and charge with a barge), `pacing.rs` (the shape of a fight: exchanges, heavy hits send the
@@ -483,6 +488,10 @@ what was measured: `fight-rework-measurements.md`.
   (`kinds/walk.rs`, `gives_room`).
 - A CONTRABASSOON wedged between its own pipe and the enemy never got its footing back (`brain::in_control`).
 - A TUBA went on with its OOMPAH charges in the air over its enemy during SUBSONIC (`brain/tuba.rs`).
+- A fighter that cannot move away was pressed out through the ropes by the one that another step drives into it, and
+  stayed there: a BASS SAX planted for its TILT by a walking, marching or rolling enemy, whoever an OPHICLEIDE's
+  CONSTRICT caught mid-hop or at anchor by the serpent's head (`kinds/bumpers.rs`, `clash_planted`;
+  `kinds/serpent.rs`, `clash_bound`; one fight in 700). The fights of before the rework have it too, and keep it.
 
 Wins at even handicaps (`ballfight pairs --dmg 0.45 --seeds 10`), edition 1 and 2: HORN 59 and 69%, VIOLIN 64 and 71%,
 CONTRABASS 55 and 63%, DRUMS 67 and 86%, BASSOON 43 and 35%, TIMPANI 38 and 32%; everybody else moved by 5 points or

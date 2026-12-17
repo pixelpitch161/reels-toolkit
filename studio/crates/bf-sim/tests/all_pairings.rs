@@ -12,8 +12,9 @@
 //! `ALL_PAIRINGS_SEEDS=40` runs more seeds per pairing (about 1.5 minutes).
 //!
 //! The newest forms and the check on who stays outside came with the code review of 2026-12-16: until then only the
-//! fights of before the rework were swept, and two ways a held fighter was pressed out through the ropes went unseen
-//! (`the_bound_and_the_planted_stay_inside_the_ropes`).
+//! fights of before the rework were swept, and two ways a held fighter was pressed out through the ropes went unseen.
+//! From the second edition on they are gone (`second_edition.rs`). The fights made before it keep them, as they keep
+//! everything, so only what still can be mended is held to that check.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -28,6 +29,9 @@ use bf_sim::{Rules, Setup, SimError, run};
 
 /// The furthest a fighter's centre may be from the middle of the ring on either axis.
 const FURTHEST: f64 = 4.0;
+/// The same in a fight made before the second edition, where a fighter that cannot move away may be pressed out (up to
+/// 4.8 from the middle in some 100,000 fights).
+const FURTHEST_BEFORE: f64 = 5.0;
 /// Where the ropes are.
 const ROPES: f64 = 3.0;
 /// A fighter's centre may be out over the ropes (a slide or a throw that carries it on) for this many frames in a row,
@@ -106,8 +110,10 @@ fn sweep(edition: Option<i64>) {
                             Err(_) => Some(format!("{tag}: the fight panicked")),
                             Ok(Err(e)) => Some(format!("{tag}: {e}")),
                             Ok(Ok(rec)) => {
-                                let goes_out = pair.map(|f| GOES_OUT.contains(&f.name.as_str()));
-                                first_problem(&rec.arrays, goes_out).map(|p| format!("{tag}: {p}"))
+                                let before = edition.is_none_or(|n| n < 2);
+                                let goes_out = pair.map(|f| before || GOES_OUT.contains(&f.name.as_str()));
+                                let furthest = if before { FURTHEST_BEFORE } else { FURTHEST };
+                                first_problem(&rec.arrays, furthest, goes_out).map(|p| format!("{tag}: {p}"))
                             }
                         };
                         if let Some(said) = said {
@@ -128,8 +134,9 @@ fn sweep(edition: Option<i64>) {
     );
 }
 
-/// The first thing wrong in a recording's per-frame arrays, in words; `goes_out`: which fighter may stay outside.
-fn first_problem(arrays: &BTreeMap<String, Array>, goes_out: [bool; 2]) -> Option<String> {
+/// The first thing wrong in a recording's per-frame arrays, in words; `furthest`: how far from the middle a fighter may
+/// be, `goes_out`: which one may stay outside.
+fn first_problem(arrays: &BTreeMap<String, Array>, furthest: f64, goes_out: [bool; 2]) -> Option<String> {
     for key in ["P", "V", "HP"] {
         let Some(Array::F64 { data, shape }) = arrays.get(key) else {
             return Some(format!("the recording has no {key} array of floats"));
@@ -139,7 +146,7 @@ fn first_problem(arrays: &BTreeMap<String, Array>, goes_out: [bool; 2]) -> Optio
             return Some(format!("{key} is not a finite number from frame {}", j / per_frame));
         }
         if key == "P"
-            && let Some(j) = data.iter().position(|x| x.abs() > FURTHEST)
+            && let Some(j) = data.iter().position(|x| x.abs() > furthest)
         {
             let side = if (j / 2) % 2 == 0 { "left" } else { "right" };
             return Some(format!(
@@ -174,41 +181,4 @@ fn longest_stay(p: &[f64], k: usize) -> (usize, usize) {
         }
     }
     longest
-}
-
-/// A fighter that cannot move away (bound by OPHICLEIDE's CONSTRICT mid-hop or at anchor; BASS SAX, planted for its
-/// TILT) was pressed out through the ropes, step after step, by the one that another step drives into it: the serpent's
-/// head round it, a walking, marching or rolling enemy. These fights ended with it up to 4.8 from the middle.
-#[test]
-fn the_bound_and_the_planted_stay_inside_the_ropes() {
-    let all = roster();
-    let named = |name: &str| all.iter().find(|f| f.name == name).expect("a fighter");
-    // the left fighter, the right one, the held one, the tempo, the seeds
-    let cases = [
-        ("OPHICLEIDE", "TIMPANI", 1, 120.0, 90..=90),
-        ("BASS CLARINET", "OPHICLEIDE", 0, 174.0, 113..=113),
-        ("CONTRABASS", "BASS SAX", 1, 84.0, 1..=6),
-        ("BASS SAX", "CONTRABASS", 0, 120.0, 1..=6),
-        ("BASS DRUM", "BASS SAX", 1, 120.0, 11..=16),
-        ("BASS SAX", "SOUSAPHONE", 0, 120.0, 6..=9),
-        ("TENOR SAX", "BASS SAX", 1, 120.0, 11..=14),
-    ];
-    for (left, right, held, bpm, seeds) in cases {
-        for seed in seeds {
-            let rec = fight([named(left), named(right)], bpm, seed, Some(1)).expect("the fight runs");
-            let Array::F64 { data, .. } = &rec.arrays["P"] else {
-                panic!("positions are floats");
-            };
-            let furthest = data
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|at| at[2 * held].abs().max(at[2 * held + 1].abs()))
-                .fold(0.0, f64::max);
-            assert!(
-                furthest < ROPES,
-                "{left} v {right} seed {seed}: the held fighter's centre was {furthest:.2} from the middle"
-            );
-        }
-    }
 }

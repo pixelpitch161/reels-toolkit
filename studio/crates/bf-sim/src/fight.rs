@@ -852,10 +852,13 @@ impl<'a> Fight<'a> {
                     q.v = [q.v[0] + (vp - vq) * n[0], q.v[1] + (vp - vq) * n[1]];
                 }
             }
-            // Studio's own: a fighter that a CONSTRICT binds or a TILT plants is not pressed out through the ropes
-            for (k, was) in before.into_iter().enumerate() {
-                kinds::serpent::clash_bound(self, k, was);
-                kinds::bumpers::clash_planted(self, k, was);
+            // Studio's own, from the second edition on: a fighter that a CONSTRICT binds or a TILT plants is not pressed
+            // out through the ropes
+            if self.rules.edition() >= 2 {
+                for (k, was) in before.into_iter().enumerate() {
+                    kinds::serpent::clash_bound(self, k, was);
+                    kinds::bumpers::clash_planted(self, k, was);
+                }
             }
             let [p, q] = &mut self.balls;
             for b in [&mut *p, &mut *q] {

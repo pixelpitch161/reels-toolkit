@@ -957,7 +957,8 @@ fn tilt_end(f: &mut Fight, k: usize, slam: bool) {
 
 /// After a clash that found fighter `k` at `was`: a ball its TILT planted is not pressed out through the ropes by
 /// another that gives no way either (a walking bass, a marching sousaphone, a rolling drum, a strutting tenor). The
-/// other stops short instead, as a walker does against a ball pinned to the ropes.
+/// other stops short instead, as a walker does against a ball pinned to the ropes. (From the second edition of the fight
+/// rework's ground rules on; a fight made before it goes as it went.)
 pub fn clash_planted(f: &mut Fight, k: usize, was: V2) {
     if f.bumpers.tilt[k].is_none() {
         return;
