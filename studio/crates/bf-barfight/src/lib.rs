@@ -8,7 +8,9 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod kit;
 pub mod page;
+mod table;
 pub mod time;
 
 /// A side of a Bar Fight: A is the left fighter (the fight file's first, `fighters[0]`), floating in the page's left
