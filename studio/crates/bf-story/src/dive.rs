@@ -12,9 +12,10 @@ use std::ops::Range;
 use std::sync::atomic::AtomicBool;
 
 use bf_core::py::round_nd;
+use bf_core::rng::Generator;
 use bf_core::turns::KO_WINDOW;
 use bf_stagedive::kit::{Level, kit};
-use bf_stagedive::lineup::{Formation, Kind, formation, place_extra};
+use bf_stagedive::lineup::{Formation, Kind, dice, formation, place_extra};
 use bf_stagedive::play::{Setup, run};
 use bf_stagedive::record::{Match, Out, TurnPlay};
 use bf_stagedive::stage::size_for;
@@ -474,7 +475,7 @@ const PRESETS: [Formation; 3] = [Formation::Line, Formation::Wall, Formation::Ar
 /// (Line, Wall or Arrow on the old stage) become that preset's for the new line-up; other squares (by hand or by the
 /// dice) are kept when the stage keeps its size, the extra fighter taking the first free square of its half
 /// ([`place_extra`]) or the removed one's square left empty; when the stage changes size they belong to the old
-/// stage, so the Line places everyone (a caller that rolled the dice may roll them again instead).
+/// stage, so the Line places everyone ([`balance_squads_from`] rolls the dice again for a start that was the dice).
 pub fn balance_squads(setup: &Setup, shares: &Shares) -> Option<Setup> {
     if setup.kind != Kind::Squads || setup.sides.len() != 2 || shares.per_side.len() != 2 {
         return None;
@@ -521,6 +522,24 @@ pub fn balance_squads(setup: &Setup, shares: &Shares) -> Option<Setup> {
         squares,
         ..setup.clone()
     })
+}
+
+/// What the dice's re-roll mixes into the fight file's seed: the re-roll's generator is
+/// `Generator::from_seq(&[seed, DICE_REROLL])`, apart from the match's own `Generator::new(seed)`.
+pub const DICE_REROLL: u64 = 8;
+
+/// Balance's one step ([`balance_squads`]) for a set-up made from a fight file whose start is `start` (one of its
+/// start words: "line", "dice", "hand", ...) and whose seed is `seed`. Ruling 8: when the start was the dice and the
+/// step changes the stage's size, the dice are rolled again for the new line-up on the new stage, from
+/// `Generator::from_seq(&[seed, DICE_REROLL])`, the same roll every time; every other start is [`balance_squads`]'s.
+/// The command line's balance and the desk both take this step.
+pub fn balance_squads_from(setup: &Setup, shares: &Shares, start: &str, seed: u64) -> Option<Setup> {
+    let mut step = balance_squads(setup, shares)?;
+    if start == "dice" && step.stage != setup.stage {
+        let counts: Vec<u8> = step.sides.iter().map(|s| s.len() as u8).collect();
+        step.squares = dice(step.stage, &counts, &mut Generator::from_seq(&[seed, DICE_REROLL]));
+    }
+    Some(step)
 }
 
 #[cfg(test)]

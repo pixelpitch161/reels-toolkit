@@ -30,7 +30,10 @@ pub use balance::{
     auto_balance, auto_balance_by, auto_balance_with, in_band, in_band_for,
 };
 pub use bar::{BarSheet, TurnMark, bar_balance_target, bar_story, fight_bar};
-pub use dive::{DiveSheet, Shares, balance_squads, dive_shares, dive_story, fight_dive, judge_dive};
+pub use dive::{
+    DICE_REROLL, DiveSheet, Shares, balance_squads, balance_squads_from, dive_shares, dive_story, fight_dive,
+    judge_dive,
+};
 pub use filters::Filters;
 pub use score::{BeatSheet, Verdict, score};
 pub use search::{

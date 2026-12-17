@@ -761,3 +761,54 @@ fn bl2_only_for_an_unfair_squad() {
     let even = balance_squads(&uneven, &shares(&[0.8, 0.2])).unwrap();
     assert_eq!(side_names(&even), [vec!["PICCOLO"; 4], vec!["TUBA"; 4]]);
 }
+
+#[test]
+fn bl2_rolls_the_dice_again_on_a_new_stage() {
+    use bf_core::rng::Generator;
+    use bf_stagedive::lineup::{dice, formation, place_extra};
+    // 2 v 2 by the dice on 6 by 6 grows to 3 v 2 on 7 by 7: the dice roll again from the file's seed
+    let rolled = dice(6, &[2, 2], &mut Generator::new(5));
+    let small = setup_of(
+        Kind::Squads,
+        &[&["PICCOLO"; 2], &["TUBA"; 2]],
+        Formation::Line,
+        Some(rolled.clone()),
+    );
+    assert_eq!(small.stage, 6);
+    let more = balance_squads_from(&small, &shares(&[0.1, 0.9]), "dice", 39).unwrap();
+    assert_eq!(more.stage, 7);
+    let want = dice(7, &[3, 2], &mut Generator::from_seq(&[39, DICE_REROLL]));
+    assert_eq!(more.squares, want);
+    assert_ne!(more.squares, formation(7, &[3, 2], Formation::Line));
+    // the same roll every time, another for another seed
+    assert_eq!(
+        balance_squads_from(&small, &shares(&[0.1, 0.9]), "dice", 39)
+            .unwrap()
+            .squares,
+        want
+    );
+    assert_ne!(
+        balance_squads_from(&small, &shares(&[0.1, 0.9]), "dice", 40)
+            .unwrap()
+            .squares,
+        want
+    );
+    // by hand on a new stage: the Line, as before
+    let hand = balance_squads_from(&small, &shares(&[0.1, 0.9]), "hand", 39).unwrap();
+    assert_eq!(hand.squares, formation(7, &[3, 2], Formation::Line));
+    // the dice on a stage that keeps its size keep their squares, the extra beside them
+    let rolled = dice(7, &[3, 3], &mut Generator::new(5));
+    let squads = setup_of(
+        Kind::Squads,
+        &[&["PICCOLO"; 3], &["TUBA"; 3]],
+        Formation::Line,
+        Some(rolled.clone()),
+    );
+    let more = balance_squads_from(&squads, &shares(&[0.2, 0.8]), "dice", 39).unwrap();
+    assert_eq!(more.stage, 7);
+    assert_eq!(more.squares, place_extra(7, &rolled, &[3, 3], 0, None));
+    assert_eq!(
+        more.squares,
+        balance_squads(&squads, &shares(&[0.2, 0.8])).unwrap().squares
+    );
+}
