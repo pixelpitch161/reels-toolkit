@@ -15,7 +15,8 @@
 //! Every view keeps what it is about whole on the screen, between the safe zone's sides and below the top bar,
 //! zooming out where it must ([`fit`]): no fighter on the stage is ever behind the top bar or in the sky above it,
 //! and while the LED wall has words on it (a special's name, the K.O. and the winners' names) at least 30 px of the
-//! wall shows under the bar (Ruling 40).
+//! wall shows under the bar (Ruling 40). A held view never cuts a fighter on the stage at the frame's sides: each is
+//! whole in it or wholly out of it, and a diver is whole in it until past the edge (Ruling 46).
 //!
 //! The hit stop ([`picture_time`]): on the first push of each turn that pushes someone, the picture holds for a
 //! sixteenth note, then catches up over the next sixteenth. The music and the camera run on.
@@ -29,6 +30,7 @@ use bf_stagedive::world::MoveEnd;
 
 use super::banner::TOP_BAR;
 use super::crowd::catch_inner;
+use super::fighters::{Fighters, ring_radius, ring_width};
 use super::places::Places;
 use super::powers::own_shape;
 use super::stage::Geo;
@@ -173,12 +175,26 @@ impl Bounds {
     }
 }
 
+/// What a view must keep whole besides the boxes it is about: boxes on the screen whole (`whole`: the divers), and
+/// spans of the world's x (`live`: where each fighter on the stage goes over the view's time, its ring and all) each
+/// either wholly in the frame or wholly out of it, never cut by the frame's sides (Ruling 46).
+#[derive(Default)]
+struct Keep {
+    whole: Vec<Bx>,
+    live: Vec<(f64, f64)>,
+}
+
+/// The steps a view's zoom comes down by while looking for one that keeps every fighter whole or out ([`fit`]).
+const Z_STEP: f64 = 0.005;
+
 /// The view nearest `want` (its zoom or less, never under the whole stage; then its middle moved as little as can
 /// be) in which: every box in `boxes` shows whole, between the safe zone's sides and below the top bar, its foot
 /// above the safe zone's foot where it can be; nothing at or below the world height `roof` (the highest fighter's
-/// top) is behind the top bar or above it; and, with `wall` (the LED wall's bottom), [`WALL_SHOWN`] of the wall shows
-/// under the bar. Nothing shows past the world's edges. The whole stage is always such a view.
-fn fit(want: Shot, boxes: &[Bx], roof: Option<f64>, wall: Option<f64>) -> Shot {
+/// top) is behind the top bar or above it; with `wall` (the LED wall's bottom), [`WALL_SHOWN`] of the wall shows
+/// under the bar; and what `keep` holds is kept (each box whole on the screen below the bar, each span wholly in or
+/// wholly out, all in where the zoom allows). Nothing shows past the world's edges. The whole stage is always such
+/// a view.
+fn fit(want: Shot, boxes: &[Bx], roof: Option<f64>, wall: Option<f64>, keep: &Keep) -> Shot {
     let (hw, hh) = (W as f64 / 2.0, H as f64 / 2.0);
     let (left, right, foot) = (f64::from(SAFE.0), f64::from(SAFE.2), f64::from(SAFE.3));
     let (mut xs, mut ys) = (Bounds::kept_in(W as f64), Bounds::kept_in(H as f64));
@@ -199,18 +215,65 @@ fn fit(want: Shot, boxes: &[Bx], roof: Option<f64>, wall: Option<f64>) -> Shot {
         ys.lo.push((y1, hh));
         feet.push((y1, foot - hh));
     }
-    let z = xs.most(ys.most(want.z)).max(1.0);
+    for &(x0, y0, x1, y1) in &keep.whole {
+        let (x0, x1) = (x0.clamp(0.0, W as f64), x1.clamp(0.0, W as f64));
+        let (y0, y1) = (y0.clamp(TOP_BAR, H as f64), y1.clamp(TOP_BAR, H as f64));
+        xs.hi.push((x0, hw));
+        xs.lo.push((x1, hw));
+        ys.hi.push((y0, hh - TOP_BAR));
+        ys.lo.push((y1, hh));
+    }
     let mut soft = Bounds {
         lo: ys.lo.clone(),
         hi: ys.hi.clone(),
     };
     soft.lo.extend(feet);
+    let top = xs.most(ys.most(want.z)).max(1.0);
+    // the largest zoom from there down where the fighters on the stage can be kept whole or out
+    let steps = ((top - 1.0) / Z_STEP).ceil() as usize;
+    let (z, x) = (0..=steps)
+        .map(|i| (top - i as f64 * Z_STEP).max(1.0))
+        .find_map(|z| {
+            let (lo, hi) = xs.room(z)?;
+            ys.room(z)?;
+            Some((z, in_or_out(&keep.live, W as f64 / (2.0 * z), lo, hi, want.x)?))
+        })
+        .unwrap_or((1.0, hw));
     let place = |b: &Bounds, at: f64| b.room(z).map(|(lo, hi)| at.clamp(lo, hi));
     Shot {
-        x: place(&xs, want.x).unwrap_or(hw),
+        x,
         y: place(&soft, want.y).or_else(|| place(&ys, want.y)).unwrap_or(hh),
         z,
     }
+}
+
+/// The frame's middle nearest `want` between `lo` and `hi`, for a frame `h` either side of it, in which each span of
+/// `live` is wholly in the frame (all of them, if that can be) or wholly out of it: `None` when there is none.
+fn in_or_out(live: &[(f64, f64)], h: f64, lo: f64, hi: f64, want: f64) -> Option<f64> {
+    // every span in: the middle no further than `h` from either end of any
+    let (a, b) = live
+        .iter()
+        .fold((lo, hi), |(a, b), &(x0, x1)| (a.max(x1 - h), b.min(x0 + h)));
+    if a <= b + 1e-9 {
+        return Some(want.clamp(a, b.max(a)));
+    }
+    // else each span in or out: the middle never where the frame's side would cut one
+    let cuts: Vec<(f64, f64)> = live
+        .iter()
+        .flat_map(|&(x0, x1)| {
+            if x1 - x0 <= 2.0 * h {
+                vec![(x0 - h, x1 - h), (x0 + h, x1 + h)]
+            } else {
+                vec![(x0 - h, x1 + h)]
+            }
+        })
+        .collect();
+    let free = |x: f64| x >= lo - 1e-9 && x <= hi + 1e-9 && cuts.iter().all(|&(a, b)| x <= a + 1e-9 || x >= b - 1e-9);
+    std::iter::once(want.clamp(lo, hi))
+        .chain([lo, hi])
+        .chain(cuts.iter().flat_map(|&(a, b)| [a, b]))
+        .filter(|&x| free(x))
+        .min_by(|p, q| (p - want).abs().total_cmp(&(q - want).abs()))
 }
 
 /// The keys as they are laid, each move starting on the eighth-note grid, with the boxes each must show.
@@ -295,7 +358,13 @@ impl Keys {
     /// LED wall under the bar when that time meets one of `speaks` (when the wall has words on it). As the camera
     /// glides, every world point moves on the screen in a line from where one key has it to where the next does
     /// ([`cam_at`]), so the glides between such views keep to the same.
-    fn settle(&mut self, geo: &Geo, places: &Places, speaks: &[(f64, f64)]) {
+    ///
+    /// Every fighter on the stage over that time (as [`Fighters`] draws it, at the picture's time) is kept whole in
+    /// the view or wholly out of it, and a diver whole in it until it is past the edge and its swing out is done
+    /// (Ruling 46). So a held view never cuts a fighter at the frame's sides; while the camera glides a fighter can
+    /// slide in or out over the side.
+    fn settle(&mut self, m: &Match, geo: &Geo, places: &Places, speaks: &[(f64, f64)]) {
+        let fighters = Fighters::new(m, geo);
         let n = self.keys.len();
         let view = |k: &CamKey| (k.cx, k.cy, k.z);
         let mut i = 0;
@@ -318,6 +387,7 @@ impl Keys {
                 &boxes,
                 roof(geo, places, from, until),
                 wall.then(|| geo.led_bottom()),
+                &keep(m, geo, &fighters, (from, until), (self.keys[i].t, self.keys[j].t)),
             );
             for key in &mut self.keys[i..=j] {
                 (key.cx, key.cy, key.z) = (shot.x, shot.y, shot.z);
@@ -336,6 +406,46 @@ fn roof(geo: &Geo, places: &Places, from: f64, until: f64) -> Option<f64> {
         .flat_map(|t| places.on_stage(t))
         .map(|(_, s)| ball(geo, s).1 - geo.ball_r())
         .reduce(f64::min)
+}
+
+/// How far round a fighter's ball middle the view keeps it whole: its ring, and a pixel of room.
+fn whole_r(geo: &Geo) -> f64 {
+    ring_radius(geo.ball_r(), geo.k()) + ring_width(geo.k()) / 2.0 + 1.0
+}
+
+/// What a view keeps ([`Keep`]), read from the fighters as they are drawn (at the picture's time, on a 1/120 s grid
+/// that holds every frame at 30 and 60 frames a second): each fighter on the stage's span of x while the view is
+/// held (`held`), and each diver's box while it dives from the key before the view to the key after it (`from` until
+/// `until`), so it stays whole through the glides too.
+fn keep(m: &Match, geo: &Geo, fighters: &Fighters, (from, until): (f64, f64), held: (f64, f64)) -> Keep {
+    let r = whole_r(geo);
+    let n = m.fighters.len();
+    let mut live: Vec<Option<(f64, f64)>> = vec![None; n];
+    let mut dive: Vec<Option<Bx>> = vec![None; n];
+    let first = (from * 120.0 - 1e-9).ceil() as i64;
+    let last = (until * 120.0 + 1e-9).floor() as i64;
+    for i in first..=last.max(first) {
+        let t = picture_time(m, (i as f64 / 120.0).clamp(from, until));
+        for f in 0..n {
+            let Some(p) = fighters.pose(f, t) else { continue };
+            let (x, y) = fighters.at(&p);
+            if fighters.diving(f, t) {
+                let b = dive[f].get_or_insert((x, y, x, y));
+                *b = (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y));
+            } else if p.fall.is_none() && t >= picture_time(m, held.0) && t <= picture_time(m, held.1) {
+                let s = live[f].get_or_insert((x, x));
+                *s = (s.0.min(x), s.1.max(x));
+            }
+        }
+    }
+    Keep {
+        whole: dive
+            .into_iter()
+            .flatten()
+            .map(|b| (b.0 - r, b.1 - r, b.2 + r, b.3 + r))
+            .collect(),
+        live: live.into_iter().flatten().map(|(a, b)| (a - r, b + r)).collect(),
+    }
 }
 
 /// Whether a turn's special is filmed wide: big rings, lines, waves, every-enemy and swarm specials, the big fan
@@ -743,7 +853,7 @@ pub fn cam_plan(m: &Match) -> Vec<CamKey> {
     // over the last bar, back to the line-up view
     keys.hold((f64::from(m.clock.bars) - 1.0) * bar);
     keys.exact(LOOP_END, WHOLE, Vec::new());
-    keys.settle(&geo, &places, &speaks(m));
+    keys.settle(m, &geo, &places, &speaks(m));
     keys.keys
 }
 
@@ -819,6 +929,105 @@ mod tests {
     use super::super::stage::LED_TOP;
     use super::super::tests::matches;
     use super::*;
+
+    /// The matches of the three still files (squads seed 65, Free For All seed 179, one on one seed 3), as their
+    /// fight files set them up.
+    pub(in super::super) fn still_matches() -> &'static [Match] {
+        use bf_stagedive::lineup::{Formation, Kind};
+        use bf_stagedive::play::{Setup, run};
+        use bf_stagedive::time::Clock;
+        use std::sync::OnceLock;
+        static MATCHES: OnceLock<Vec<Match>> = OnceLock::new();
+        MATCHES.get_or_init(|| {
+            let set = |kind: Kind, sides: &[&[&str]], start: Formation, bpm: f64, seed: u64| {
+                let names: Vec<Vec<String>> = sides
+                    .iter()
+                    .map(|s| s.iter().map(|n| n.to_string()).collect())
+                    .collect();
+                run(
+                    &Setup::new(kind, &names, None, None, start, Clock::of_tempo(bpm), seed).unwrap(),
+                    true,
+                )
+            };
+            vec![
+                set(
+                    Kind::Squads,
+                    &[&["FLUTE"; 3], &["TROMBONE"; 3]],
+                    Formation::Line,
+                    132.0,
+                    65,
+                ),
+                set(
+                    Kind::FreeForAll,
+                    &[&["FLUTE"], &["TROMBONE"], &["TRUMPET"], &["CLARINET"], &["TUBA"]],
+                    Formation::Ring,
+                    132.0,
+                    179,
+                ),
+                set(Kind::Duel, &[&["EUPHONIUM"], &["TROMBONE"]], Formation::Line, 122.0, 3),
+            ]
+        })
+    }
+
+    #[test]
+    fn fighters_are_whole_or_out_and_divers_whole() {
+        // Ruling 46: a fighter on the stage is never cut by the frame's sides while the camera holds a view (it can
+        // slide in or out while the camera glides), and a diver is whole on the screen until past the edge, its
+        // swing out done; over the fixtures and the still files, every frame at 30 and 60 frames a second
+        let (mut held, mut pushed, mut dives) = (0, 0, 0);
+        for m in matches().iter().chain(still_matches()) {
+            let keys = cam_plan(m);
+            let geo = Geo::new(m.stage);
+            let fs = Fighters::new(m, &geo);
+            let r = whole_r(&geo) - 1.0;
+            let (from, until) = (m.clock.bar, (f64::from(m.clock.bars) - 1.0) * m.clock.bar);
+            for t in (0..(VIDEO * 60.0) as usize).map(|f| f as f64 / 60.0) {
+                if t < from || t >= until {
+                    continue;
+                }
+                let cam = cam_at(&keys, t);
+                let i = keys.partition_point(|k| k.t <= t);
+                let gliding = i > 0
+                    && keys
+                        .get(i)
+                        .is_some_and(|b| (b.cx, b.cy, b.z) != (keys[i - 1].cx, keys[i - 1].cy, keys[i - 1].z));
+                let tp = picture_time(m, t);
+                for f in 0..m.fighters.len() {
+                    let Some(p) = fs.pose(f, tp) else { continue };
+                    let (x, y) = fs.at(&p);
+                    let (a, b) = (on_screen((x - r, y - r), cam), on_screen((x + r, y + r), cam));
+                    if fs.diving(f, tp) {
+                        assert!(
+                            a.0 >= -1e-6 && b.0 <= W as f64 + 1e-6 && b.1 <= H as f64 + 1e-6,
+                            "seed {} {:?} at {t:.3}: diver {f} cut, {:.1}..{:.1} {cam:?}",
+                            m.seed,
+                            m.kind,
+                            a.0,
+                            b.0
+                        );
+                        dives += 1;
+                    } else if p.fall.is_none() && !gliding {
+                        let whole = a.0 >= -1e-6 && b.0 <= W as f64 + 1e-6;
+                        let out = b.0 <= 1e-6 || a.0 >= W as f64 - 1e-6;
+                        assert!(
+                            whole || out,
+                            "seed {} {:?} at {t:.3}: fighter {f} cut, {:.1}..{:.1} {cam:?}",
+                            m.seed,
+                            m.kind,
+                            a.0,
+                            b.0
+                        );
+                        held += 1;
+                        pushed += usize::from(cam.2 > 1.0 + 1e-9);
+                    }
+                }
+            }
+        }
+        assert!(
+            held > 10_000 && pushed > 1000 && dives > 100,
+            "{held} held, {pushed} pushed in, {dives} diving"
+        );
+    }
 
     /// The K.O. close-up's least zoom (Ruling 40), where the winners and the LED wall's strip let it be.
     const Z_KO_LEAST: f64 = 1.4;
@@ -997,17 +1206,23 @@ mod tests {
 
     #[test]
     fn the_lean_holds_until_the_one() {
-        let (mut nobody, mut missed) = (0, 0);
+        let (mut nobody, mut missed, mut full, mut less) = (0, 0, 0, 0);
         for m in matches() {
             let keys = cam_plan(m);
             for (turn, _) in filmed(m).filter(|(t, _)| !wide(t)) {
                 let z = cam_at(&keys, turn.t_one).2;
+                // the lean, held from its arrival; less only to keep a fighter whole or out of the frame (Ruling 46)
                 assert!(
-                    (z - Z_LEAN).abs() < 1e-9,
+                    (1.0..=Z_LEAN + 1e-9).contains(&z) && (cam_at(&keys, turn.t_start).2 - z).abs() < 1e-9,
                     "seed {} turn {}: zoom {z} on the one",
                     m.seed,
                     turn.n
                 );
+                if (z - Z_LEAN).abs() < 1e-9 {
+                    full += 1;
+                } else {
+                    less += 1;
+                }
                 nobody += usize::from(turn.play == TurnPlay::Nobody);
                 missed += usize::from(turn.play != TurnPlay::Nobody && hits(turn).next().is_none());
             }
@@ -1016,6 +1231,8 @@ mod tests {
             nobody > 0 && missed > 0,
             "turns at nobody: {nobody}, pushes that hit nobody: {missed}"
         );
+        eprintln!("the whole lean on {full} turns, less on {less}");
+        assert!(full >= 9 * less, "the whole lean on {full} turns, less on {less}");
     }
 
     #[test]
@@ -1125,7 +1342,7 @@ mod tests {
             let top = closest(&keys, turn);
             let mover = ball(&Geo::new(m.stage), edge);
             assert!(
-                (top.2 - Z_TEETER).abs() < 1e-9 && in_view(mover, top),
+                (Z_TEETER - 0.1..=Z_TEETER + 1e-9).contains(&top.2) && in_view(mover, top),
                 "seed {} turn {n}: no close-up on the mover on the edge, {top:?}",
                 m.seed
             );
@@ -1206,9 +1423,10 @@ mod tests {
 
     #[test]
     fn the_led_wall_shows_under_the_bar_when_it_speaks() {
-        // Ruling 40: at least 30 px of the wall below the bar during a takeover and at the K.O.
+        // Ruling 40: at least 30 px of the wall below the bar during a takeover and at the K.O. (the still files too:
+        // N2 saw a strip of ~15 px at FFA 18.7 and 36.9, where the side banner covered half of it)
         let mut spoke = 0;
-        for m in matches() {
+        for m in matches().iter().chain(still_matches()) {
             let keys = cam_plan(m);
             let geo = Geo::new(m.stage);
             for t in (0..(VIDEO * 60.0) as usize).map(|f| f as f64 / 60.0) {
@@ -1342,9 +1560,11 @@ mod tests {
                         if together.len() == 1 {
                             assert!(
                                 cam.2 >= 1.25,
-                                "seed {} turn {}: pushed in only to {}",
+                                "seed {} {:?} turn {} at {:.3}: pushed in only to {}",
                                 m.seed,
+                                m.kind,
                                 turn.n,
+                                o.t,
                                 cam.2
                             );
                             pushed += 1;
@@ -1411,7 +1631,7 @@ mod tests {
             };
             let boxes: Vec<Bx> = balls.iter().map(|&p| ball_box(p, r)).collect();
             let roof = balls.iter().map(|p| p.1 - geo.ball_r()).reduce(f64::min);
-            let shot = fit(want, &boxes, roof, Some(wall));
+            let shot = fit(want, &boxes, roof, Some(wall), &Keep::default());
             let cam = (shot.x, shot.y, shot.z);
             for p in &balls {
                 let (a, b) = (on_screen((p.0 - r, p.1 - r), cam), on_screen((p.0 + r, p.1 + r), cam));
@@ -1445,7 +1665,7 @@ mod tests {
             y: 250.0,
             z: Z_LEAN,
         };
-        let shot = fit(want, &[ball_box(p, geo.ball_r())], None, None);
+        let shot = fit(want, &[ball_box(p, geo.ball_r())], None, None, &Keep::default());
         let foot = on_screen((p.0, p.1 + geo.ball_r()), (shot.x, shot.y, shot.z)).1;
         assert!(foot <= f64::from(SAFE.3) + 1e-6, "its foot at {foot}");
         assert_eq!(shot.z, Z_LEAN);
