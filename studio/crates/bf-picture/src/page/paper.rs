@@ -7,12 +7,18 @@
 //! to 180 by 160 (a mip pyramid). A frame samples it through the camera from the two halvings nearest its zoom,
 //! bilinear in each and mixed between them (trilinear), so the thin staff lines neither shimmer nor pop as the camera
 //! glides. At zoom 0.5 a frame is the 360 by 320 halving itself, pixel for pixel.
+//!
+//! The page is also drawn bitten, with the same pyramid: as it is once every piece of cover has had its ink taken away,
+//! the page under each piece left with a light grey smudge (the paper and its staves greyed a little toward the ink, in
+//! soft blotches from the match's seed). Where a bite takes a note's ink away, a frame's pixels there move from the
+//! printed page to the bitten one ([`Paper::unink`]): a bitten note shows the paper with a smudge, smooth at the note's
+//! own edge, what is drawn over it stays, and off the notes the page stays as printed.
 
 use bf_barfight::page::{CoverPiece, PAGE_H, PAGE_W, PieceKind};
 use bf_core::dmath;
 use bf_core::rng::Generator;
 
-use crate::config::{H, W};
+use crate::config::{H, W, ss};
 use crate::img::{Img, Rgb8};
 
 /// The paper.
@@ -47,6 +53,12 @@ const CLEF_X: f64 = 30.0;
 const FIBRES: (u32, u32) = (2600, 700);
 /// The fibre's darker and lighter strands, and the specks.
 const FIBRE_TONES: [[u8; 3]; 3] = [[205, 192, 162], [252, 249, 240], [190, 176, 146]];
+/// The smudge a bite leaves where it takes the cover's ink away: how far it greys the page toward the ink, from its
+/// lightest blotches to its darkest (on bare paper a light grey, 145 to 179 levels of luma lighter than the ink and 29
+/// to 62 darker than the paper).
+const SMUDGE: [f64; 2] = [0.14, 0.30];
+/// How far apart the smudge's blotches are, in page units.
+const BLOTCH: f64 = 6.0;
 
 /// A treble clef's stroke, in staff spaces from the G line (its second line from the bottom) at the clef's stem, x
 /// across and y down: points the stroke passes through smoothly, each with its half width. It runs from the tail's
@@ -84,10 +96,37 @@ const CLEF: [[f64; 3]; 28] = [
 /// The round blob at the end of a clef's tail, its radius in staff spaces.
 const CLEF_BLOB: f64 = 0.22;
 
-/// The printed page: its pyramid.
+/// The printed page: its pyramid, and the bitten page's.
 pub(crate) struct Paper {
     /// The page at two pixels a unit, then each halving: 1440 by 1280 down to 180 by 160.
     levels: Vec<Level>,
+    /// The page with all its cover's ink taken away, the same way: where the cover was, the page under it with a
+    /// smudge.
+    bitten: Vec<Level>,
+    /// The smudge's blotches.
+    blotches: Blotches,
+}
+
+/// How the camera sees the pyramid: the level nearest its zoom and, between two, the next one down, each with its
+/// weight and where each screen column and row samples it ([`Level::axis`]).
+pub(crate) struct Lens {
+    parts: Vec<Part>,
+}
+
+/// A level as a [`Lens`] samples it.
+struct Part {
+    level: usize,
+    weight: f32,
+    cols: Vec<(usize, f32)>,
+    rows: Vec<(usize, f32)>,
+}
+
+/// Soft blotches over the page, from the match's seed: a value from 0 to 1 at each page point, smooth between random
+/// values on a lattice [`BLOTCH`] units apart.
+struct Blotches {
+    cols: usize,
+    rows: usize,
+    values: Vec<f64>,
 }
 
 /// A level of the pyramid: RGB with a pixel of desk round it, so sampling past the page's edge fades to the desk.
@@ -102,28 +141,30 @@ struct Level {
 }
 
 impl Paper {
-    /// The page of a match with the seed `seed` and the cover `cover`, printed and halved.
+    /// The page of a match with the seed `seed` and the cover `cover`, printed and halved, and bitten and halved.
     pub(crate) fn new(seed: u64, cover: &[CoverPiece]) -> Paper {
         let mut c = Canvas::new((PAGE_W * PX) as usize, (PAGE_H * PX) as usize, PAPER);
         fibre(&mut c, seed);
         staves(&mut c);
+        let blotches = Blotches::new(seed);
+        let mut bitten = c.clone();
+        smudge(&mut bitten, cover, &blotches);
         for piece in cover {
             print(&mut c, piece);
         }
-        let mut levels = vec![Level::of(&c)];
-        for _ in 0..HALVINGS {
-            let half = levels[levels.len() - 1].halved();
-            levels.push(half);
+        Paper {
+            levels: Level::pyramid(&c),
+            bitten: Level::pyramid(&bitten),
+            blotches,
         }
-        Paper { levels }
     }
 
-    /// The page through the camera `view` (`cx`, `cy`, `z`), 360 by 640: each pixel samples the page point under its
-    /// middle ([`super::camera::to_page`]) from the two levels nearest the zoom; past the page it is the desk.
-    pub(crate) fn view(&self, view: (f64, f64, f64)) -> Rgb8 {
+    /// How the camera `view` (`cx`, `cy`, `z`) sees the pyramid: the level that spans as many base pixels as a screen
+    /// pixel does, between two levels each by how near it is. `None` for a view that sees no page.
+    pub(crate) fn lens(&self, view: (f64, f64, f64)) -> Option<Lens> {
         let (cx, cy, z) = view;
         if !(z > 0.0 && z.is_finite() && cx.is_finite() && cy.is_finite()) {
-            return Img::filled(W, H, &DESK);
+            return None;
         }
         // how many base pixels a screen pixel spans, as a level: 0 at zoom 2, 2 at zoom 0.5
         let last = (self.levels.len() - 1) as f64;
@@ -131,17 +172,112 @@ impl Paper {
         let lo = lod.floor();
         let f = (lod - lo) as f32;
         let lo = lo as usize;
-        let mut acc = vec![0.0_f32; W * H * 3];
-        self.levels[lo].sample(view, 1.0 - f, &mut acc);
+        let part = |level: usize, weight: f32| {
+            let l = &self.levels[level];
+            Part {
+                level,
+                weight,
+                cols: l.axis(W, cx, z, l.w),
+                rows: l.axis(H, cy, z, l.h),
+            }
+        };
+        let mut parts = vec![part(lo, 1.0 - f)];
         if f > 1e-6 {
-            self.levels[lo + 1].sample(view, f, &mut acc);
+            parts.push(part(lo + 1, f));
+        }
+        Some(Lens { parts })
+    }
+
+    /// The page through the camera `view` (`cx`, `cy`, `z`), 360 by 640: each pixel samples the page point under its
+    /// middle ([`super::camera::to_page`]) from the two levels nearest the zoom; past the page it is the desk.
+    pub(crate) fn view(&self, view: (f64, f64, f64)) -> Rgb8 {
+        Paper::view_of(&self.levels, self.lens(view))
+    }
+
+    /// The bitten page through the camera `view`, as [`Paper::view`] sees the printed one.
+    #[cfg(test)]
+    pub(crate) fn bitten_view(&self, view: (f64, f64, f64)) -> Rgb8 {
+        Paper::view_of(&self.bitten, self.lens(view))
+    }
+
+    /// The pyramid `levels` through `lens`: the desk where it sees no page.
+    fn view_of(levels: &[Level], lens: Option<Lens>) -> Rgb8 {
+        let Some(lens) = lens else {
+            return Img::filled(W, H, &DESK);
+        };
+        let mut acc = vec![0.0_f32; W * H * 3];
+        for part in &lens.parts {
+            levels[part.level].sample(part, &mut acc);
         }
         let px = acc.iter().map(|&v| (v + 0.5).clamp(0.0, 255.0) as u8).collect();
         Img::from_vec(W, H, 3, px)
     }
+
+    /// What taking the cover's ink away does to the screen pixel (`x`, `y`) seen through `lens`: the bitten page there
+    /// less the printed page, a channel at a time. Where none of the cover's ink reaches the pixel, nothing (0 in
+    /// each).
+    pub(crate) fn unink(&self, lens: &Lens, x: usize, y: usize) -> [f32; 3] {
+        let (mut printed, mut bitten) = ([0.0_f32; 3], [0.0_f32; 3]);
+        for part in &lens.parts {
+            let (col, row) = (part.cols[x], part.rows[y]);
+            self.levels[part.level].add_at(col, row, part.weight, &mut printed);
+            self.bitten[part.level].add_at(col, row, part.weight, &mut bitten);
+        }
+        std::array::from_fn(|k| bitten[k] - printed[k])
+    }
+
+    /// The smudge where a bite takes away cover written on the page (which the page does not print) at the page point
+    /// (`x`, `y`): the paper greyed toward the ink as the bitten page's smudge is there.
+    pub(crate) fn smudge(&self, x: f64, y: f64) -> [f64; 3] {
+        let k = self.blotches.smudge(x, y);
+        std::array::from_fn(|c| {
+            let (paper, ink) = (f64::from(PAPER[c]), f64::from(INK[c]));
+            paper + (ink - paper) * k
+        })
+    }
+}
+
+impl Blotches {
+    /// The blotches of the match with the seed `seed`.
+    fn new(seed: u64) -> Blotches {
+        let (cols, rows) = ((PAGE_W / BLOTCH) as usize + 2, (PAGE_H / BLOTCH) as usize + 2);
+        let mut rng = Generator::from_seq(&[seed, 0x5D6E]);
+        let values = (0..cols * rows).map(|_| rng.random()).collect();
+        Blotches { cols, rows, values }
+    }
+
+    /// Their value at the page point (`x`, `y`), 0 to 1: the lattice's four values round it, mixed smoothly. Off the
+    /// page, the nearest edge's.
+    fn at(&self, x: f64, y: f64) -> f64 {
+        let u = (x / BLOTCH).clamp(0.0, (self.cols - 2) as f64);
+        let v = (y / BLOTCH).clamp(0.0, (self.rows - 2) as f64);
+        let (i, j) = (u.floor(), v.floor());
+        let (fx, fy) = (ss(0.0, 1.0, u - i), ss(0.0, 1.0, v - j));
+        let (i, j) = (i as usize, j as usize);
+        let at = |i: usize, j: usize| self.values[j * self.cols + i];
+        let top = at(i, j) + (at(i + 1, j) - at(i, j)) * fx;
+        let bottom = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * fx;
+        top + (bottom - top) * fy
+    }
+
+    /// How far the smudge greys the page toward the ink at the page point (`x`, `y`).
+    fn smudge(&self, x: f64, y: f64) -> f64 {
+        let [light, dark] = SMUDGE;
+        light + (dark - light) * self.at(x, y)
+    }
 }
 
 impl Level {
+    /// The canvas's pyramid: the canvas as the base level, then each halving.
+    fn pyramid(c: &Canvas) -> Vec<Level> {
+        let mut levels = vec![Level::of(c)];
+        for _ in 0..HALVINGS {
+            let half = levels[levels.len() - 1].halved();
+            levels.push(half);
+        }
+        levels
+    }
+
     /// The base level: the canvas rounded to bytes, with the desk round it.
     fn of(c: &Canvas) -> Level {
         let mut level = Level::desk(c.w, c.h, PX);
@@ -189,26 +325,28 @@ impl Level {
         half
     }
 
-    /// Adds this level's picture through the camera `view`, times `weight`, to `acc` (360 by 640 RGB): each screen
-    /// pixel bilinear between the four pixels round the page point under its middle.
-    fn sample(&self, view: (f64, f64, f64), weight: f32, acc: &mut [f32]) {
-        let (cx, cy, z) = view;
-        let cols = self.axis(W, cx, z, self.w);
-        let rows = self.axis(H, cy, z, self.h);
+    /// Adds this level's picture as `part` of a lens samples it, times its weight, to `acc` (360 by 640 RGB): each
+    /// screen pixel bilinear between the four pixels round the page point under its middle.
+    fn sample(&self, part: &Part, acc: &mut [f32]) {
         let stride = (self.w + 2) * 3;
-        for (sy, &(j, wy)) in rows.iter().enumerate() {
+        for (sy, &(j, wy)) in part.rows.iter().enumerate() {
             let (r0, r1) = (&self.px[j * stride..], &self.px[(j + 1) * stride..]);
             let out = &mut acc[sy * W * 3..(sy + 1) * W * 3];
-            for (o, &(i, wx)) in out.as_chunks_mut::<3>().0.iter_mut().zip(&cols) {
-                let i = i * 3;
-                for k in 0..3 {
-                    let (a, b) = (f32::from(r0[i + k]), f32::from(r0[i + 3 + k]));
-                    let (c, d) = (f32::from(r1[i + k]), f32::from(r1[i + 3 + k]));
-                    let top = a + (b - a) * wx;
-                    let bottom = c + (d - c) * wx;
-                    o[k] += (top + (bottom - top) * wy) * weight;
+            for (o, &(i, wx)) in out.as_chunks_mut::<3>().0.iter_mut().zip(&part.cols) {
+                for (k, v) in o.iter_mut().enumerate() {
+                    *v += bilinear(r0, r1, i * 3 + k, wx, wy) * part.weight;
                 }
             }
+        }
+    }
+
+    /// Adds this level's colour at one screen pixel, which samples it at the column (`i`, `wx`) and the row (`j`, `wy`)
+    /// ([`Level::axis`]), times `weight`, to `acc`: as [`Level::sample`] adds it.
+    fn add_at(&self, (i, wx): (usize, f32), (j, wy): (usize, f32), weight: f32, acc: &mut [f32; 3]) {
+        let stride = (self.w + 2) * 3;
+        let (r0, r1) = (&self.px[j * stride..], &self.px[(j + 1) * stride..]);
+        for (k, v) in acc.iter_mut().enumerate() {
+            *v += bilinear(r0, r1, i * 3 + k, wx, wy) * weight;
         }
     }
 
@@ -235,7 +373,18 @@ impl Level {
     }
 }
 
+/// The channel at `i` of the rows `r0` and `r1` (RGB) mixed with the same channel of the pixel after it in each and
+/// between the rows: `wx` of the way across, `wy` down.
+fn bilinear(r0: &[u8], r1: &[u8], i: usize, wx: f32, wy: f32) -> f32 {
+    let (a, b) = (f32::from(r0[i]), f32::from(r0[i + 3]));
+    let (c, d) = (f32::from(r1[i]), f32::from(r1[i + 3]));
+    let top = a + (b - a) * wx;
+    let bottom = c + (d - c) * wx;
+    top + (bottom - top) * wy
+}
+
 /// A picture being drawn: RGB, one `f32` a channel, at two pixels a page unit.
+#[derive(Clone)]
 struct Canvas {
     w: usize,
     h: usize,
@@ -347,9 +496,23 @@ impl Canvas {
     }
 
     /// What `inside` holds (page units) within the box from (`x0`, `y0`) to (`x1`, `y1`), in `col` at `a`: each pixel
-    /// by how much of it is inside, looked at in 16 points where its corners do not all agree.
-    fn shape(&mut self, [x0, y0, x1, y1]: [f64; 4], inside: impl Fn(f64, f64) -> bool, col: [u8; 3], a: f32) {
-        let ((xa, xb), (ya, yb)) = (Canvas::span(x0, x1, self.w), Canvas::span(y0, y1, self.h));
+    /// by how much of it is inside ([`Canvas::coverage`]).
+    fn shape(&mut self, bbox: [f64; 4], inside: impl Fn(f64, f64) -> bool, col: [u8; 3], a: f32) {
+        let (w, h) = (self.w, self.h);
+        Canvas::coverage(w, h, bbox, inside, |i, j, cov| self.mix(i, j, col, a * cov));
+    }
+
+    /// How much of each pixel of a canvas `w` by `h` that `inside` holds (page units) within the box from (`x0`, `y0`)
+    /// to (`x1`, `y1`): `each(i, j, share)` for every pixel it holds any of, looked at in 16 points where the pixel's
+    /// corners do not all agree.
+    fn coverage(
+        w: usize,
+        h: usize,
+        [x0, y0, x1, y1]: [f64; 4],
+        inside: impl Fn(f64, f64) -> bool,
+        mut each: impl FnMut(usize, usize, f32),
+    ) {
+        let ((xa, xb), (ya, yb)) = (Canvas::span(x0, x1, w), Canvas::span(y0, y1, h));
         if xb <= xa || yb <= ya {
             return;
         }
@@ -375,7 +538,7 @@ impl Canvas {
                     n as f32 / 16.0
                 };
                 if cov > 0.0 {
-                    self.mix(i, j, col, a * cov);
+                    each(i, j, cov);
                 }
             }
         }
@@ -431,6 +594,24 @@ fn staves(c: &mut Canvas) {
     }
 }
 
+/// Whether the page point (`x`, `y`) lies within `r` of a line the staves print: a staff's five lines, its bar lines
+/// or its ends.
+#[cfg(test)]
+pub(crate) fn near_a_line(x: f64, y: f64, r: f64) -> bool {
+    let [left, right] = STAFF_X;
+    let bars: Vec<f64> = [left, right]
+        .into_iter()
+        .chain((1..).map(|k| f64::from(k) * BAR_EVERY).take_while(|&x| x < right))
+        .collect();
+    STAFF_TOPS.iter().any(|&top| {
+        let bottom = top + 4.0 * LINE_GAP;
+        let across = (left - r..=right + r).contains(&x);
+        let on_line = (0..5).any(|k| (y - (top + f64::from(k) * LINE_GAP)).abs() <= r);
+        let on_bar = (top - r..=bottom + r).contains(&y) && bars.iter().any(|b| (x - b).abs() <= r);
+        (across && on_line) || on_bar
+    })
+}
+
 /// A treble clef with its stem at `x` and its spiral on the G line at `y` (page units).
 fn clef(c: &mut Canvas, x: f64, y: f64) {
     let at = |p: [f64; 3]| [x + p[0] * LINE_GAP, y + p[1] * LINE_GAP, p[2] * LINE_GAP];
@@ -464,13 +645,48 @@ fn smooth(p: &[[f64; 3]], n: u32) -> Vec<[f64; 3]> {
     out
 }
 
-/// A piece of cover printed in ink: every point its shape holds.
-fn print(c: &mut Canvas, piece: &CoverPiece) {
-    // how far the piece reaches from its anchor at size 1, whatever its turn (`bf_barfight::page`'s outline)
-    let reach = match piece.kind {
+/// How far a piece of cover reaches from its anchor, whatever its turn: a unit past its outline's reach in
+/// `bf_barfight::page` (27 its size for a note head, 75 for a big note).
+pub(crate) fn reach(piece: &CoverPiece) -> f64 {
+    let at_one = match piece.kind {
         PieceKind::NoteHead => 28.0,
         PieceKind::BigNote => 76.0,
-    } * piece.s.abs();
-    let bbox = [piece.x - reach, piece.y - reach, piece.x + reach, piece.y + reach];
-    c.shape(bbox, |x, y| piece.contains(x, y), INK, 1.0);
+    };
+    at_one * piece.s.abs()
+}
+
+/// The box round a piece of cover (page units): its left, top, right and bottom.
+fn bbox(piece: &CoverPiece) -> [f64; 4] {
+    let r = reach(piece);
+    [piece.x - r, piece.y - r, piece.x + r, piece.y + r]
+}
+
+/// A piece of cover printed in ink: every point its shape holds.
+fn print(c: &mut Canvas, piece: &CoverPiece) {
+    c.shape(bbox(piece), |x, y| piece.contains(x, y), INK, 1.0);
+}
+
+/// The cover's ink taken away from the page `c` as printed under it: every pixel the cover holds greyed toward the ink
+/// as far as the smudge's blotches say there, by how much of the pixel the cover holds (the most any piece holds,
+/// where pieces overlap).
+fn smudge(c: &mut Canvas, cover: &[CoverPiece], blotches: &Blotches) {
+    let (w, h) = (c.w, c.h);
+    let mut held = vec![0.0_f32; w * h];
+    for piece in cover {
+        Canvas::coverage(
+            w,
+            h,
+            bbox(piece),
+            |x, y| piece.contains(x, y),
+            |i, j, cov| {
+                let k = j * w + i;
+                held[k] = held[k].max(cov);
+            },
+        );
+    }
+    for (k, &cov) in held.iter().enumerate().filter(|&(_, &cov)| cov > 0.0) {
+        let (i, j) = (k % w, k / w);
+        let grey = blotches.smudge((i as f64 + 0.5) / PX, (j as f64 + 0.5) / PX);
+        c.mix(i, j, INK, cov * grey as f32);
+    }
 }

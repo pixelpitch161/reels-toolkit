@@ -11,7 +11,7 @@ use bf_barfight::{Match, Play, Setup, Side, Turn, run};
 use bf_core::fightfile::BarSettings;
 use bf_core::turns::Clock;
 
-use super::camera::{WHOLE, Z_KO, Z_MAX, Z_MIN, landing, lands, to_screen};
+use super::camera::{WHOLE, Z_KO, Z_MAX, Z_MIN, landing, lands, to_page, to_screen};
 use super::*;
 use crate::config::{FPS, H, NF, SAFE, W};
 use crate::ui::Kind;
@@ -836,25 +836,65 @@ fn plain_sprites_are_discs() {
     assert!(sprites.at(90) == sprites.at(BallSprites::MAX_R));
 }
 
-/// The page as the shots left it at the picture's time `p` through `view`: the holes and the written cover alone, on
-/// plain paper.
-fn page_layer(pic: &BarPicture, p: f64, view: (f64, f64, f64)) -> Rgb8 {
-    let mut img = Img::filled(W, H, &PAPER);
-    let d = Draw { pic, p, view };
-    pic.scene.page.draw(&mut img, &d);
+/// The printed page as the shots left it at the picture's time `p` through `view`, `printed` the paper through `view`:
+/// its holes and its written cover, without the marks, the balls or the shots.
+fn page_layer(pic: &BarPicture, printed: &Rgb8, p: f64, view: (f64, f64, f64)) -> Rgb8 {
+    let mut img = printed.clone();
+    pic.scene.page.draw(&mut img, &Draw { pic, p, view });
     img
 }
 
-/// The screen pixel under the page point (`x`, `y`) through `view`.
-fn pixel(img: &Rgb8, view: (f64, f64, f64), x: f64, y: f64) -> [u8; 3] {
-    let (sx, sy) = to_screen(view, x, y);
-    let p = img.px(sx.floor() as usize, sy.floor() as usize);
-    [p[0], p[1], p[2]]
+/// A colour's lightness, its luma (Rec. 601): 0 to 255, the ink 28.6 and the paper 236.3.
+fn luma(c: &[u8]) -> f64 {
+    0.299 * f64::from(c[0]) + 0.587 * f64::from(c[1]) + 0.114 * f64::from(c[2])
+}
+
+/// How much lighter than the ink a bitten note shows at least, in levels of luma (the paper is 208 lighter than the
+/// ink), and how much darker than the paper at least, so its smudge keeps the opened way in sight.
+const SMUDGE_OVER_INK: f64 = 130.0;
+const SMUDGE_UNDER_PAPER: f64 = 15.0;
+
+/// Whether `c` is within one level of `want` in each channel.
+fn about(c: &[u8], want: &[u8]) -> bool {
+    c.iter().zip(want).all(|(&a, &b)| a.abs_diff(b) <= 1)
+}
+
+/// A screen pixel well inside the hole `h` through `view` (within 0.6 of its radius of its middle, where its torn edge
+/// cannot reach) that shows a note's ink with ink all round it in `before`, off the staves' lines: the nearest the
+/// middle.
+fn inside_on_ink(before: &Rgb8, view: (f64, f64, f64), h: &shots::Hole) -> Option<(usize, usize)> {
+    let (cx, cy) = to_screen(view, h.x, h.y);
+    let r = 0.6 * h.r * view.2;
+    let (x0, x1) = (
+        (cx - r).floor().max(1.0) as usize,
+        ((cx + r).ceil() as usize).min(W - 2),
+    );
+    let (y0, y1) = (
+        (cy - r).floor().max(1.0) as usize,
+        ((cy + r).ceil() as usize).min(H - 2),
+    );
+    let mut best: Option<(f64, usize, usize)> = None;
+    for sy in y0..=y1 {
+        for sx in x0..=x1 {
+            let (dx, dy) = (sx as f64 + 0.5 - cx, sy as f64 + 0.5 - cy);
+            let d2 = dx * dx + dy * dy;
+            if d2 > r * r || best.is_some_and(|(b, _, _)| b <= d2) {
+                continue;
+            }
+            let inked = (sy - 1..=sy + 1).all(|j| (sx - 1..=sx + 1).all(|i| before.px(i, j) == INK.as_slice()));
+            let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
+            if inked && !paper::near_a_line(x, y, 2.5) {
+                best = Some((d2, sx, sy));
+            }
+        }
+    }
+    best.map(|(_, sx, sy)| (sx, sy))
 }
 
 /// Each kit against TUBA, two balls a side: frames at its first shot's and each of its specials' aim, flight, hit
 /// and after draw without a panic, the same twice and from a second picture of the same match; a special names itself
-/// in its banner through its aim bar, and every word and panel drawn stays in the safe zone.
+/// in its banner through its aim bar (its words a label on the banner's panel), every word and panel drawn stays in
+/// the safe zone, and no caption lies over a panel or a label.
 #[test]
 fn every_fighter_draws() {
     let tuba = kit("TUBA").expect("TUBA");
@@ -890,8 +930,24 @@ fn every_fighter_draws() {
                     let inside = [b.x0, b.y0, b.x1, b.y1].map(f64::from);
                     assert!(in_safe(inside), "{}: turn {}: {b:?}", name(&m), turn.n);
                 }
+                // as bf-export's safe-zone check reads the log: no caption lies over a panel or a label
+                for c in log.boxes.iter().filter(|b| b.kind == Kind::Caption) {
+                    for o in log.boxes.iter().filter(|b| b.kind != Kind::Caption) {
+                        let over = c.x0 < o.x1 && o.x0 < c.x1 && c.y0 < o.y1 && o.y0 < c.y1;
+                        assert!(!over, "{}: turn {} at {p}: {c:?} over {o:?}", name(&m), turn.n);
+                    }
+                }
                 if let (Play::Special { name: called, .. }, true) = (&turn.play, p < turn.t_one) {
-                    let named = log.boxes.iter().any(|b| b.kind == Kind::Caption && b.info == *called);
+                    let label = |b: &&crate::ui::Noted| b.kind == Kind::Label && b.info == *called;
+                    let words = log.boxes.iter().find(label);
+                    let plate = log
+                        .boxes
+                        .iter()
+                        .find(|b| b.kind == Kind::Panel && b.info == "special banner");
+                    let named = match (words, plate) {
+                        (Some(w), Some(b)) => b.x0 <= w.x0 && b.y0 <= w.y0 && w.x1 <= b.x1 && w.y1 <= b.y1,
+                        _ => false,
+                    };
                     assert!(named, "{}: turn {} at {p}: no banner for {called}", name(&m), turn.n);
                 }
             }
@@ -903,36 +959,87 @@ fn every_fighter_draws() {
     );
 }
 
-/// A hole stays: the middle of a bite that opened cover is the desk's colour on the page from the bite on (at the bite,
-/// an eighth on, at its turn's end, at each later aim and at the video's end), and not before it; and at the video's
-/// end the whole frame shows the desk there, away from the balls and any cover written later.
+/// A hole stays, and shows the paper where it took a note's ink: a pixel well inside a bite that opened cover, where
+/// the note's ink was all round it just before the bite (off the staves' lines), turns from the ink to the bitten
+/// page's colour there at the bite, and is that colour an eighth on, at its turn's end, at each later aim and at the
+/// video's end: a smudge at least [`SMUDGE_OVER_INK`] levels of luma lighter than the ink and [`SMUDGE_UNDER_PAPER`]
+/// darker than the paper. Where the bite passes beyond the notes (off the cover written before it, and two pixels and
+/// more from any pixel where the printed cover's ink shows, which the page printed without its cover tells) nothing
+/// changes as it bites. At the video's end the whole frame shows the smudge there too, away from the balls and the
+/// marks.
 #[test]
 fn hole_stays() {
-    let (mut holes, mut seen) = (0, 0);
-    for (k, m) in MATCHES.iter().enumerate() {
-        let pic = picture(k);
+    let (ink_luma, paper_luma) = (luma(&INK), luma(&PAPER));
+    let (mut holes, mut rewritten, mut seen, mut bare) = (0, 0, 0, 0);
+    let (mut lightest, mut darkest) = (0.0_f64, 255.0_f64);
+    for (n, m) in MATCHES.iter().enumerate() {
+        let pic = picture(n);
+        // the same page printed without its cover, to see where the cover's ink shows
+        let uncovered = paper::Paper::new(m.seed, &[]);
         let end = picture_time(m, (pic.nf() - 1) as f64 / f64::from(FPS));
         let eighth = m.clock.bar / 8.0;
-        let torn = pic.scene.page.holes();
         let written: Vec<&bf_barfight::Write> = m.turns.iter().flat_map(|turn| &turn.writes).collect();
-        for (i, h) in torn.iter().enumerate() {
-            // where cover is written over it later, or an earlier hole tore it already, the desk does not just
-            // begin to show
+        let marks: Vec<&bf_barfight::Mark> = m.turns.iter().flat_map(|turn| &turn.marks).collect();
+        for (i, h) in pic.scene.page.holes().iter().enumerate() {
             let near = |x: f64, y: f64, r: f64| (h.x - x) * (h.x - x) + (h.y - y) * (h.y - y) <= r * r;
-            if written
-                .iter()
-                .any(|w| w.t >= h.t - m.clock.bar && near(w.piece.x, w.piece.y, 80.0))
-                || torn[..i].iter().any(|e| near(e.x, e.y, e.r + 1.0))
+            // where cover is written over it later (or still being written as it bites), the ink comes back
+            if (written.iter())
+                .any(|w| w.t >= h.t - m.clock.bar && near(w.piece.x, w.piece.y, paper::reach(&w.piece) + h.r + 4.0))
             {
                 continue;
             }
-            holes += 1;
             let view = (h.x, h.y, 1.0);
-            assert_ne!(pixel(&page_layer(&pic, h.t - 1e-6, view), view, h.x, h.y), DESK);
+            let (printed, plain) = (pic.paper.view(view), uncovered.view(view));
+            let layer = |p: f64| page_layer(&pic, &printed, p, view);
+            let (before, at) = (layer(h.t - 1e-6), layer(h.t));
+            // beyond the notes nothing changes: off the cover written before the bite, and two pixels and more from
+            // any pixel the printed cover's ink shows on
+            let inked = |sx: usize, sy: usize| printed.px(sx, sy) != plain.px(sx, sy);
+            let near_ink = |sx: usize, sy: usize| (sy - 2..=sy + 2).any(|j| (sx - 2..=sx + 2).any(|i| inked(i, j)));
+            let written_on = |x: f64, y: f64| written.iter().any(|w| w.t < h.t && w.piece.contains(x, y));
+            let reach = h.r + 2.0;
+            for sy in (320.0 - reach).floor() as usize..=(320.0 + reach).ceil() as usize {
+                for sx in (180.0 - reach).floor() as usize..=(180.0 + reach).ceil() as usize {
+                    let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
+                    if near(x, y, reach) && !near_ink(sx, sy) && !written_on(x, y) {
+                        bare += 1;
+                        assert_eq!(
+                            at.px(sx, sy),
+                            before.px(sx, sy),
+                            "{}: hole {i} at ({x}, {y}), beyond the notes",
+                            name(m)
+                        );
+                    }
+                }
+            }
+            // the ink taken away where a note was
+            let Some((sx, sy)) = inside_on_ink(&before, view, h) else {
+                continue;
+            };
+            holes += 1;
+            // the bitten page's colour: printed cover's smudge, or written cover's
+            let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
+            let want: [u8; 3] = if written_on(x, y) {
+                rewritten += 1;
+                pic.paper.smudge(x, y).map(|v| (v + 0.5) as u8)
+            } else {
+                let c = pic.paper.bitten_view(view);
+                let c = c.px(sx, sy);
+                [c[0], c[1], c[2]]
+            };
+            let smudged = |c: &[u8], p: f64| {
+                let l = luma(c);
+                assert!(
+                    about(c, &want) && l >= ink_luma + SMUDGE_OVER_INK && l <= paper_luma - SMUDGE_UNDER_PAPER,
+                    "{}: hole {i} at {p}: {c:?} (luma {l:.1}) for the bitten page's {want:?}, which must be at least \
+                     {SMUDGE_OVER_INK} lighter than the ink ({ink_luma:.1}) and {SMUDGE_UNDER_PAPER} darker than the \
+                     paper ({paper_luma:.1})",
+                    name(m)
+                );
+                l
+            };
             let later = (m.turns.iter()).map(|turn| turn.t_aim).filter(|&t| t > h.t);
-            let turn_end = m
-                .turns
-                .iter()
+            let turn_end = (m.turns.iter())
                 .find(|turn| turn.t_aim <= h.t && h.t < turn.t_end)
                 .map(|turn| turn.t_end);
             for p in [h.t, h.t + eighth]
@@ -941,26 +1048,24 @@ fn hole_stays() {
                 .chain(later)
                 .chain([end])
             {
-                assert_eq!(
-                    pixel(&page_layer(&pic, p, view), view, h.x, h.y),
-                    DESK,
-                    "{}: hole {i} at {p}",
-                    name(m)
-                );
+                let l = smudged(layer(p).px(sx, sy), p);
+                (lightest, darkest) = (lightest.max(l), darkest.min(l));
             }
-            // the whole frame at the end, away from the balls (their rests, domes and charges)
-            if m.balls.iter().all(|b| !near(b.x, b.y, 1.6 * BALL_R + h.r)) {
+            // the whole frame at the end, away from the balls (their rests, domes and charges) and the marks
+            let off = |ax: f64, ay: f64, r: f64| (ax - x) * (ax - x) + (ay - y) * (ay - y) > r * r;
+            if m.balls.iter().all(|b| off(b.x, b.y, 1.6 * BALL_R + 2.0))
+                && marks.iter().all(|mk| off(mk.x, mk.y, 1.25 * mk.r + 4.0))
+            {
                 seen += 1;
-                assert_eq!(
-                    pixel(&pic.draw(end, view).0, view, h.x, h.y),
-                    DESK,
-                    "{}: hole {i} at the end",
-                    name(m)
-                );
+                smudged(pic.draw(end, view).0.px(sx, sy), end);
             }
         }
     }
-    assert!(holes > 50 && seen > 20, "{holes} holes, {seen} seen whole");
+    assert!(
+        holes > 50 && seen > 20 && bare > 10_000,
+        "{holes} holes ({rewritten} on written cover), {seen} seen whole, {bare} pixels beyond the notes; luma \
+         {darkest:.1} to {lightest:.1}"
+    );
 }
 
 /// The balls as they are at the picture's time `p` through `view` (their rests, pops and states), alone on plain paper.

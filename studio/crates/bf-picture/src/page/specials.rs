@@ -404,7 +404,9 @@ fn fill(img: &mut Rgb8, [x0, y0, x1, y1]: [i32; 4], col: V3, a: f64) {
     }
 }
 
-/// The side banner naming the special whose aim bar it is, logged as a panel and its words as a caption.
+/// The side banner naming the special whose aim bar it is, logged as a panel and its words as a label on it, as the
+/// boxing HUD logs the words on its panels (a caption is a line of its own, which the safe-zone check names wherever
+/// it lies over a panel).
 pub(crate) fn banner(img: &mut Rgb8, log: &mut DrawLog, d: &Draw) {
     let (m, p) = (d.m(), d.p);
     let Some(turn) = m.turns.iter().find(|turn| turn.t_aim <= p && p < turn.t_one) else {
@@ -441,7 +443,7 @@ pub(crate) fn banner(img: &mut Rgb8, log: &mut DrawLog, d: &Draw) {
         font::stamp(img, mk, x, y, INK, None, false, a);
     }
     log.note(x0, y0, x0 + w, y0 + h, Kind::Panel, "special banner");
-    log.note(tx0, y0 + pad_y, tx0 + text_w, y0 + pad_y + text_h, Kind::Caption, name);
+    log.note(tx0, y0 + pad_y, tx0 + text_w, y0 + pad_y + text_h, Kind::Label, name);
 }
 
 #[cfg(test)]
