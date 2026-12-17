@@ -10,8 +10,12 @@
 //! takes a game's own fight as a closure, [`search_by`], [`stats_by`] and [`auto_balance_by`] (with the game's
 //! [`BalanceTarget`]), so every game the Studio plays is searched, counted and balanced the same way; the forms
 //! without are boxing's.
+//!
+//! [`dive`] is Stage Dive's: the story and verdict of a recorded match ([`judge_dive`], [`fight_dive`] for the
+//! search) and each side's win shares for Balance ([`dive_shares`]).
 
 pub mod balance;
+pub mod dive;
 pub mod filters;
 pub mod score;
 pub mod search;
@@ -22,6 +26,7 @@ pub use balance::{
     BALANCE_SEED0, BalancePlan, BalanceProgress, BalanceResult, BalanceRound, BalanceStep, BalanceTarget, KoBy,
     auto_balance, auto_balance_by, auto_balance_with, in_band, in_band_for,
 };
+pub use dive::{DiveSheet, Shares, dive_shares, dive_story, fight_dive, judge_dive};
 pub use filters::Filters;
 pub use score::{BeatSheet, Verdict, score};
 pub use search::{
