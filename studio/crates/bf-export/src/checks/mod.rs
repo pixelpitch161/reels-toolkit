@@ -345,8 +345,34 @@ pub fn pre_render(
     workers: usize,
     cancel: &AtomicBool,
 ) -> Option<Vec<CheckResult>> {
-    pre_render_with(&|f| pic.frame_logged(f), pic, st, show, story, plan, workers, cancel)
+    let sound = || sound_checks(st, show, plan, cancel);
+    pre_render_with(&|f| pic.frame_logged(f), pic, &sound, show, story, workers, cancel)
 }
+
+/// The sound checks of [`pre_render`] on the soundtrack `st`, in the kit's order: `levels`, `band`, `loudness`,
+/// `loop_audio`; `None` once `cancel` is set (looked at between them).
+pub fn sound_checks(st: &Soundtrack, show: &Show, plan: &BandPlan, cancel: &AtomicBool) -> Option<[CheckResult; 4]> {
+    let master = as_wav16(&st.master);
+    let checks: [&dyn Fn() -> CheckResult; 4] = [
+        &|| levels(&master),
+        &|| band_of(st, show, plan),
+        &|| loudness(&master, show),
+        &|| loop_audio(&master),
+    ];
+    let mut out = Vec::with_capacity(checks.len());
+    for check in checks {
+        if cancel.load(Ordering::SeqCst) {
+            return None;
+        }
+        out.push(check());
+    }
+    out.try_into().ok()
+}
+
+/// What gives [`pre_render_keeping`] the sound checks' results ([`sound_checks`]), run beside the frames: the job
+/// builds and fixes the soundtrack in it too, so the sound is made while the frames are drawn. `None` stops the
+/// checks (cancelled, or the soundtrack could not be made, which the job then says).
+pub type SoundChecks<'a> = dyn Fn() -> Option<[CheckResult; 4]> + Sync + 'a;
 
 /// The frames [`pre_render_keeping`] drew, by number, each with its report: frame `f` exactly as
 /// `pic.frame_reported(f)` gives it.
@@ -366,10 +392,9 @@ pub struct Checked {
 /// kept.
 pub fn pre_render_keeping(
     pic: &Picture,
-    st: &Soundtrack,
+    sound: &SoundChecks<'_>,
     show: &Show,
     story: &Story,
-    plan: &BandPlan,
     workers: usize,
     cancel: &AtomicBool,
 ) -> Option<Checked> {
@@ -395,7 +420,7 @@ pub fn pre_render_keeping(
             .insert(f, (img.clone(), report));
         (img, log)
     };
-    let results = pre_render_with(&draw, pic, st, show, story, plan, workers, cancel)?;
+    let results = pre_render_with(&draw, pic, sound, show, story, workers, cancel)?;
     Some(Checked {
         results,
         kept: kept.into_inner().unwrap_or_else(|e| e.into_inner()),
@@ -409,10 +434,9 @@ pub fn pre_render_keeping(
 fn pre_render_with(
     draw_frame: &(dyn Fn(usize) -> (Rgb8, DrawLog) + Sync),
     pic: &Picture,
-    st: &Soundtrack,
+    sound: &SoundChecks<'_>,
     show: &Show,
     story: &Story,
-    plan: &BandPlan,
     workers: usize,
     cancel: &AtomicBool,
 ) -> Option<Vec<CheckResult>> {
@@ -468,29 +492,19 @@ fn pre_render_with(
                 }
             });
         }
-        // the sound checks and the camera maths, beside the frames
-        let master = as_wav16(&st.master);
-        let checks: [&dyn Fn() -> CheckResult; 5] = [
-            &|| focus(pic),
-            &|| levels(&master),
-            &|| band_of(st, show, plan),
-            &|| loudness(&master, show),
-            &|| loop_audio(&master),
-        ];
-        let mut out = Vec::with_capacity(checks.len());
-        for check in checks {
-            if cancelled() {
-                return None;
-            }
-            out.push(check());
+        // the camera maths and the sound checks, beside the frames
+        if cancelled() {
+            return None;
         }
-        Some(out)
+        let focus_r = focus(pic);
+        let [levels_r, band_r, loudness_r, loop_audio_r] = sound()?;
+        Some([focus_r, levels_r, band_r, loudness_r, loop_audio_r])
     });
     if cancelled() {
         return None;
     }
     let mut drawn = drawn.into_inner().unwrap_or_else(|e| e.into_inner());
-    let [focus_r, levels_r, band_r, loudness_r, loop_audio_r]: [CheckResult; 5] = sound?.try_into().ok()?;
+    let [focus_r, levels_r, band_r, loudness_r, loop_audio_r] = sound?;
 
     // The first frame of `frames` that could not be drawn, as the failed result of the check `name`.
     let broken = |name: &'static str, title: &str, frames: &[usize]| -> Option<CheckResult> {
@@ -665,8 +679,16 @@ mod tests {
             log.note(100, 100, 200, 120, bf_picture::ui::Kind::Caption, "FLUTE");
             (Rgb8::filled(36, 64, &[90, 90, 90]), log)
         };
-        let rs = pre_render_with(&stand_in, &pic, &st, &show, &story, &plan, 4, &AtomicBool::new(false))
-            .expect("not cancelled");
+        let rs = pre_render_with(
+            &stand_in,
+            &pic,
+            &|| sound_checks(&st, &show, &plan, &AtomicBool::new(false)),
+            &show,
+            &story,
+            4,
+            &AtomicBool::new(false),
+        )
+        .expect("not cancelled");
         let by_name = |name: &str| rs.iter().find(|r| r.name == name).unwrap();
         for (name, frame) in [
             ("safezone", "frame 0 (at 0.00 s)"),
@@ -694,8 +716,16 @@ mod tests {
         assert_eq!(rs.len(), 8);
         // with every frame drawn the stand-in's pictures pass
         let calm = |_: usize| stand_in(1);
-        let rs =
-            pre_render_with(&calm, &pic, &st, &show, &story, &plan, 4, &AtomicBool::new(false)).expect("not cancelled");
+        let rs = pre_render_with(
+            &calm,
+            &pic,
+            &|| sound_checks(&st, &show, &plan, &AtomicBool::new(false)),
+            &show,
+            &story,
+            4,
+            &AtomicBool::new(false),
+        )
+        .expect("not cancelled");
         assert!(rs.iter().all(|r| r.pass), "{rs:?}");
     }
 

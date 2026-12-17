@@ -243,6 +243,12 @@ pub struct Picture {
 /// blurred, as a share of the focus depth.
 pub const SHARP: f64 = 0.17;
 
+/// Whether frames get the kit's depth-of-field blur ([`crate::lens`]). Off since 2026-12-17: the owner chose to
+/// drop it ("Drop the blur"), as it softened only the front row of the crowd (about 1.5 % of the picture) and was
+/// close to half of every frame's drawing time. Off, every frame is sharp edge to edge, the focus check always
+/// passes and [`Picture::widen_focus`] has nothing to do.
+pub const LENS_BLUR: bool = false;
+
 /// `owner(e)`: the side an event belongs to (its attacker, user or owner), or `None`.
 pub fn owner(e: &Event) -> Option<usize> {
     e.who().filter(|&k| k < 2)
