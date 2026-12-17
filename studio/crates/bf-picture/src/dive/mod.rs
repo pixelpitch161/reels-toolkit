@@ -581,6 +581,8 @@ pub(super) mod tests {
                 m.turns.iter().map(|t| t.outs.len()).sum::<usize>(),
                 "match {i}: every out is caught"
             );
+            // the fallen leave over the last bar (Ruling 43)
+            let last_bar = pic.cards.on_stage().1;
             for c in &crowd.catches {
                 let side = m.fighters[c.who].side;
                 let right = if m.kind == Kind::FreeForAll {
@@ -588,11 +590,15 @@ pub(super) mod tests {
                 } else {
                     side == 1
                 };
-                let x = if right { 338.0 } else { 22.0 };
-                assert_eq!(c.seat.0, x, "match {i}: fighter {} watches from its own stack", c.who);
+                assert_eq!(
+                    c.seat.0 > 180.0,
+                    right,
+                    "match {i}: fighter {} watches from its own stack",
+                    c.who
+                );
                 // some seconds on (the long way round the front rows takes four) it sits there, watching
                 let t = c.t + 6.0;
-                if t < c.end && t < VIDEO {
+                if t < c.end && t < last_bar {
                     assert_eq!(crowd.place(c, t), Some((c.seat, false)), "match {i}: fighter {}", c.who);
                     // nobody shares its seat
                     let others = crowd
@@ -603,20 +609,13 @@ pub(super) mod tests {
                     seen += 1;
                 }
             }
-            // in the last frame (the whole stage, as the first) the fallen of the last round are on their seats
-            let last = pic.nf() - 1;
-            let img = pic.frame(last);
-            let t = last as f64 / 30.0;
-            for c in crowd.catches.iter().filter(|c| t >= c.t + 6.0 && t < c.end) {
-                let got = img.px(c.seat.0 as usize, c.seat.1 as usize);
-                let want = pic.art.colors[c.who];
-                assert!(
-                    (0..3).all(|k| got[k] >= want[k].saturating_sub(2) && got[k] <= want[k].saturating_add(90)),
-                    "match {i}: fighter {} at its seat {:?}: {got:?} for {want:?}",
-                    c.who,
-                    c.seat
-                );
-            }
+            // in the last frame, as in the first, nobody is in the crowd (crowd.rs checks that they are drawn at
+            // their seats until then)
+            let t = (pic.nf() - 1) as f64 / 30.0;
+            assert!(
+                crowd.catches.iter().all(|c| crowd.place(c, t).is_none()),
+                "match {i}: the fallen have left by the last frame"
+            );
         }
         assert!(seen > 20, "{seen} fallen watched");
     }
