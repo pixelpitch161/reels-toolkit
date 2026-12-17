@@ -8,6 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod brain;
 pub mod flight;
 mod geom;
 pub mod kit;

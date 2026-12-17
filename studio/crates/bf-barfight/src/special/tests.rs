@@ -773,9 +773,9 @@ fn trick_copy_needs_an_enemy_special() {
     assert_hits(&p, &[(0, 1, 1.3 * 130.0 * 1.25)]);
 }
 
-/// A rewind gives each live ball of the shooter's side back all it lost in the enemy's last turn (landing it
-/// caps a ball at its starting HP) and leaves a mark on it; a popped ball stays popped and the enemy gets nothing
-/// back. With nothing to give back, it has nothing to work on.
+/// A rewind gives each live ball of the shooter's side back all it lost in the enemy's last turn, up to its
+/// starting HP, and leaves a mark on it; a popped ball stays popped and the enemy gets nothing back. With nothing to
+/// give back, it has nothing to work on.
 #[test]
 fn trick_rewind_heals_never_revives() {
     let mut balls = vec![
@@ -800,7 +800,7 @@ fn trick_rewind_heals_never_revives() {
     let p = back(vec![(0, 50.0), (1, 80.0), (2, 100.0), (1, 20.0), (3, 40.0)]).expect("HP to give back");
     assert_eq!(
         p.status,
-        [(0, StatusKind::Healed(50.0)), (1, StatusKind::Healed(100.0))]
+        [(0, StatusKind::Healed(33.0)), (1, StatusKind::Healed(100.0))]
     );
     assert!(p.hits.is_empty() && p.bites.is_empty() && p.traces.is_empty());
     assert_marks(&p, &[(0, SHOOTER, 16.0), (0, [150.0, 500.0], 16.0)]);
@@ -815,6 +815,32 @@ fn trick_rewind_heals_never_revives() {
     );
     let hp: Vec<_> = w.balls.iter().map(|b| b.hp).collect();
     assert_eq!(hp, [333.0, 300.0, 0.0, 250.0]);
+}
+
+/// A rewind plans no more for a ball than it is short of its starting HP, so its plan says what the ball gets back:
+/// ball 0 lost 50 in the enemy's last turn but is short only 33; ball 1 lost 80 and is whole again, so it gets
+/// nothing and no mark. With no ball that lost HP short of its starting HP, a rewind has nothing to work on.
+#[test]
+fn trick_rewind_gives_back_at_most_what_is_missing() {
+    let mut balls = vec![
+        ball(A, 0, SHOOTER),
+        ball(A, 1, [150.0, 500.0]),
+        ball(B, 0, [400.0, 321.0]),
+    ];
+    balls[0].hp = 300.0;
+    let w = world(balls, &[]);
+    let rewind = real("TURNTABLES", Level::Lv3);
+    let back = |lost: Vec<(usize, f64)>| {
+        let ctx = SpecialCtx {
+            enemy_last: None,
+            lost_last_enemy_turn: lost,
+        };
+        fire_special(&w, 0, &kit_of(Straight), rewind, 1.0, 0, [400.0, 321.0], &ctx)
+    };
+    let p = back(vec![(0, 50.0), (1, 80.0)]).expect("ball 0 is short of its starting HP");
+    assert_eq!(p.status, [(0, StatusKind::Healed(33.0))]);
+    assert_marks(&p, &[(0, SHOOTER, 16.0)]);
+    assert_eq!(back(vec![(1, 80.0)]), None);
 }
 
 /// Soprillo Sax's YOUR OWN SIZE (a shrink) hits the ball it meets for 1.0 D and weakens it; landed, the ball's
@@ -1045,11 +1071,11 @@ fn shield_stops_a_freeze_and_a_weaken() {
 }
 
 /// Every fighter's specials on pages as matches draw them (3 a side, half cover, one ball popped), from every ball
-/// at every enemy in every shape of its flight, with an enemy special to copy and HP lost to give back: each has
-/// something to work on and plans the same again for the same shot; its hits, bites and marks are on the eighths
-/// 0 to 7 in order; it never hits the shooter or a popped ball, and every hit is for damage above 0; it flies the
-/// fighter's own flight unless its form flies otherwise; its statuses and pendings are on balls still in; and it
-/// leaves a mark.
+/// at every enemy in every shape of its flight, with an enemy special to copy and HP lost to give back (every ball
+/// short of its starting HP): each has something to work on and plans the same again for the same shot; its hits,
+/// bites and marks are on the eighths 0 to 7 in order; it never hits the shooter or a popped ball, and every hit is
+/// for damage above 0; it flies the fighter's own flight unless its form flies otherwise; its statuses and pendings
+/// are on balls still in; and it leaves a mark.
 #[test]
 fn every_special_plans_on_a_real_page() {
     use crate::page::{cover_pieces, spots};
@@ -1061,6 +1087,9 @@ fn every_special_plans_on_a_real_page() {
         let cover = cover_pieces(0.5, 0.5, &mut rng);
         let balls = placed.iter().map(|s| ball(s.side, s.idx, [s.x, s.y])).collect();
         let mut w = world(balls, &cover);
+        for b in &mut w.balls {
+            b.hp = 300.0;
+        }
         w.balls[4].hp = 0.0;
         let ctx = SpecialCtx {
             enemy_last: Some(real("TRUMPET", Level::Lv3)),
@@ -1099,6 +1128,58 @@ fn every_special_plans_on_a_real_page() {
                             assert!(on.all(|i| w.balls[i].alive()), "{what}");
                             assert!(!p.marks.is_empty(), "{what}");
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `flight_of` names the flight each of the 147 specials flies as `fire_special` fires it, in every shape of that
+/// flight: the plan's first trace flies that flight, and none where it names none. A special shot at the aim flies
+/// that flight's own path in that shape, from the shooter's middle to the aim, cut where it stopped (a swarm's first
+/// shot too, at the nearest ball, the aimed one here); a beam's and a fan's run on to the page's edge. A copy flies
+/// the special it copies, as the shooter's own: asked for the copy itself, `flight_of` names none.
+#[test]
+fn flight_of_names_the_flight_fired() {
+    let mut balls = vec![
+        ball(A, 0, SHOOTER),
+        ball(A, 1, [150.0, 520.0]),
+        ball(B, 0, [400.0, 321.0]),
+        ball(B, 1, [560.0, 150.0]),
+    ];
+    // short of its starting HP, with HP lost to give back: a rewind has something to work on
+    balls[0].hp = 300.0;
+    let w = world(balls, &[]);
+    let aim = [400.0, 321.0];
+    let trumpet = kit("TRUMPET").expect("Trumpet's kit");
+    for kit in KITS.iter() {
+        for sp in &kit.specials {
+            let copy = sp.trick == Some(Trick::Copy);
+            if copy {
+                assert_eq!(flight_of(kit, sp), None, "{}", sp.name);
+            }
+            // a copy fires each of Trumpet's specials here: a big ring, two shots and a beam
+            let fired: Vec<&'static Special> = if copy {
+                trumpet.specials.iter().collect()
+            } else {
+                vec![sp]
+            };
+            for as_fired in fired {
+                let ctx = SpecialCtx {
+                    enemy_last: Some(as_fired),
+                    lost_last_enemy_turn: vec![(0, 10.0)],
+                };
+                let flies = flight_of(kit, as_fired);
+                for variant in 0..flies.map_or(1, flight::variants) {
+                    let what = format!("{} {} as {}, shape {variant}", kit.fighter, sp.name, as_fired.name);
+                    let p = fire_special(&w, 0, kit, sp, 1.0, variant, aim, &ctx).expect(&what);
+                    let first = p.traces.first();
+                    assert_eq!(first.map(|t| t.flight), flies, "{what}");
+                    let at_aim = !matches!(as_fired.form, Form::Beam | Form::Fan);
+                    if let (Some(trace), Some(f), true) = (first, flies, at_aim) {
+                        let way = flight::path(f, variant, SHOOTER, aim);
+                        assert!(way.pts.starts_with(&trace.path.pts), "{what}");
                     }
                 }
             }

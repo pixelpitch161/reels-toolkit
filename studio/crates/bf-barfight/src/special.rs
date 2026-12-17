@@ -37,9 +37,9 @@
 //!   the middle line, then the normal attack, on the page as it was before the notes: the new wall never blocks its
 //!   own shot, and as landing bites before it writes, the shot never bites it.
 //! - Trick, by its kind: a copy fires the enemy's last special as the fighter's own; a rewind gives each live ball of
-//!   the side back what it lost in the enemy's last turn; a shrink is a shot of 1.0 D; a slip-through flies straight
-//!   through every ball but the aimed one and through cover, for 1.4 D; lights-out flies the homing flight through
-//!   cover, for 1.6 D.
+//!   the side back what it lost in the enemy's last turn, but at most what it is short of its starting HP, so the plan
+//!   says what each ball gets; a shrink is a shot of 1.0 D; a slip-through flies straight through every ball but the
+//!   aimed one and through cover, for 1.4 D; lights-out flies the homing flight through cover, for 1.6 D.
 //!
 //! A crash, big ring or freeze of `count` n above 1 lands its damage on its ball in n hits of the damage / n * 1.15,
 //! on the eighths from the one, and its splash, ring or freeze once, with the first. Where cover stops a shot, each
@@ -150,7 +150,8 @@ pub struct SpecialCtx {
 /// Plans the special `sp` of the ball `shooter` (its index in [`World::balls`]), whose kit is `kit`, aimed at `aim` in
 /// the shape `variant` of its flight, its numbers multiplied by `dmg`, with `ctx` what the enemy did last (see the
 /// module's notes). `None` where a trick has nothing to work on: a copy with no enemy special yet, or with only a copy
-/// to copy; a rewind with nothing to give back.
+/// to copy; a rewind with nothing to give back (no ball of the side that lost HP in the enemy's last turn is short of
+/// its starting HP).
 #[allow(clippy::too_many_arguments)] // the plan's signature: the brain fires a special as it fires a shot
 pub fn fire_special(
     world: &World,
@@ -219,6 +220,37 @@ pub fn fire_special(
         (Form::Trick, None) => return None,
     }
     Some(s.finish(sp.weaken))
+}
+
+/// The flight the shots of the special `sp` fly for a fighter whose kit is `kit`, the flight whose shapes
+/// ([`flight::variants`]) a team brain tries: the fighter's own for the forms that fly it (two, three and many shots, a
+/// big ring, a giant, a swarm, a chain, a trap, a freeze, a shrink, and the normal attack a shield or a cover fires);
+/// straight for a beam, a fan and a slip-through; homing for lights-out. `None` for a form whose blows fly no path (a
+/// wave, every ball, a crash, a rewind) and for a copy, which flies the special it copies, fired as the fighter's own:
+/// ask for that one.
+pub fn flight_of(kit: &Kit, sp: &Special) -> Option<Flight> {
+    let own = Some(kit.attack.flight);
+    match sp.form {
+        Form::TwoShots
+        | Form::ThreeShots
+        | Form::ManyShots
+        | Form::BigRing
+        | Form::Giant
+        | Form::Swarm
+        | Form::Chain
+        | Form::Trap
+        | Form::Freeze
+        | Form::Shield
+        | Form::Cover => own,
+        Form::Beam | Form::Fan => Some(Flight::Straight),
+        Form::Wave | Form::EveryBall | Form::Crash => None,
+        Form::Trick => match sp.trick {
+            Some(Trick::Shrink) => own,
+            Some(Trick::SlipThrough) => Some(Flight::Straight),
+            Some(Trick::LightsOut) => Some(Flight::Homing),
+            Some(Trick::Copy | Trick::Rewind) | None => None,
+        },
+    }
 }
 
 /// A special being planned: the shot it builds its plan in, the fighter's own flight and the shape picked, whether
@@ -564,10 +596,13 @@ impl<'w> Strike<'w> {
     }
 
     /// A rewind: each live ball of the shooter's side gets back all it lost in `lost` (a ball and the HP it lost, as
-    /// often as it lost some), with a mark on it; `None` where none of them lost any.
+    /// often as it lost some), but at most what it is short of its starting HP, with a mark on it; `None` where none of
+    /// them has any to get back.
     fn rewind(&mut self, lost: &[(usize, f64)]) -> Option<()> {
+        let world = self.shot.world;
         for i in self.side() {
-            let back: f64 = lost.iter().filter(|&&(j, _)| j == i).map(|&(_, hp)| hp).sum();
+            let taken: f64 = lost.iter().filter(|&&(j, _)| j == i).map(|&(_, hp)| hp).sum();
+            let back = taken.min(world.balls[i].hp0 - world.balls[i].hp);
             if back > 0.0 {
                 self.shot.plan.status.push((i, StatusKind::Healed(back)));
                 self.mark(0, self.shot.spot(i), MARK_R);
