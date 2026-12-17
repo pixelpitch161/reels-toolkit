@@ -42,6 +42,7 @@ use bf_core::dmath;
 use serde::{Deserialize, Serialize};
 
 use crate::flight::{self, Path};
+use crate::geom::{SPACING, add, dist, dist2, left_of, scale, sub, unit};
 use crate::kit::{Attack, Flight, Landing, base_damage};
 use crate::page::{BALL_R, CoverPiece, PAGE_H, PAGE_W, PieceKind};
 use crate::world::{BallState, Pending, StatusKind, World};
@@ -70,8 +71,6 @@ const PIECES: [(f64, u8); 3] = [(-28.0, 1), (0.0, 2), (28.0, 3)];
 const PIECE_REACH: f64 = 130.0;
 /// What a split's piece does to the ball it hits.
 const PIECE_DAMAGE: f64 = 45.0;
-/// How far apart a piece's points are, as a path's.
-const SPACING: f64 = 2.0;
 /// The steps of [`SPACING`] in a piece's reach.
 const PIECE_STEPS: u32 = (PIECE_REACH / SPACING) as u32;
 /// What a sticky shot leaves on the ball, to go off later.
@@ -371,7 +370,7 @@ impl<'w> Shot<'w> {
             );
             let mut pts: Vec<[f64; 2]> = (0..=PIECE_STEPS)
                 .map(|k| add(at, scale(way, SPACING * f64::from(k))))
-                .take_while(|&p| on_page(p))
+                .take_while(|&p| inside_page(p))
                 .collect();
             let stops = Rule {
                 through_balls: false,
@@ -581,42 +580,8 @@ pub(crate) fn facing(c: [f64; 2], p: [f64; 2]) -> [f64; 2] {
 }
 
 /// Whether `p` is on the page, its edges included.
-fn on_page(p: [f64; 2]) -> bool {
+fn inside_page(p: [f64; 2]) -> bool {
     (0.0..=PAGE_W).contains(&p[0]) && (0.0..=PAGE_H).contains(&p[1])
-}
-
-pub(crate) fn add(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
-    [a[0] + b[0], a[1] + b[1]]
-}
-
-pub(crate) fn sub(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
-    [a[0] - b[0], a[1] - b[1]]
-}
-
-pub(crate) fn scale(a: [f64; 2], k: f64) -> [f64; 2] {
-    [a[0] * k, a[1] * k]
-}
-
-/// The square of the distance between two points.
-fn dist2(a: [f64; 2], b: [f64; 2]) -> f64 {
-    let [dx, dy] = sub(b, a);
-    dx * dx + dy * dy
-}
-
-/// The distance between two points.
-pub(crate) fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
-    dist2(a, b).sqrt()
-}
-
-/// `a` cut to length 1, or `None` where it has no length.
-pub(crate) fn unit(a: [f64; 2]) -> Option<[f64; 2]> {
-    let l = dist([0.0, 0.0], a);
-    (l > 0.0 && l.is_finite()).then(|| [a[0] / l, a[1] / l])
-}
-
-/// The direction square to the unit vector `u`, to its left as the page is seen (y grows down).
-pub(crate) fn left_of(u: [f64; 2]) -> [f64; 2] {
-    [u[1], -u[0]]
 }
 
 #[cfg(test)]

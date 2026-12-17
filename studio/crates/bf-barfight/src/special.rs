@@ -51,11 +51,12 @@ use bf_core::dmath;
 
 use crate::Side;
 use crate::flight::{self, Path};
+use crate::geom::{add, dist, left_of, room, scale, sub, unit};
 use crate::kit::{Attack, Flight, Form, Kit, Special, Trick};
-use crate::page::{BALL_R, CELL, CoverPiece, PAGE_H, PAGE_W, PieceKind};
+use crate::page::{BALL_R, CELL, CoverPiece, PAGE_W, PieceKind};
 use crate::shot::{
-    BITE_R, BLAST_EDGE, Contact, LAST_SLOT, NEAR, Planned, PlannedMark, Rule, SEVERAL, Shot, Touch, Trace, add, dist,
-    facing, fire, jump, left_of, lengths, scale, share, spot, sub, unit, walk,
+    BITE_R, BLAST_EDGE, Contact, LAST_SLOT, NEAR, Planned, PlannedMark, Rule, SEVERAL, Shot, Touch, Trace, facing,
+    fire, jump, lengths, share, spot, walk,
 };
 use crate::world::{BallState, Pending, StatusKind, World};
 
@@ -661,20 +662,7 @@ fn eighth(k: usize) -> u8 {
 
 /// Where the way from `from` along the unit vector `way` leaves the page: its point on the page's edge.
 fn to_edge(from: [f64; 2], way: [f64; 2]) -> [f64; 2] {
-    // how far the way can run along an axis at a rate `h` from `at` and stay within 0 to `end`
-    let room = |at: f64, h: f64, end: f64| {
-        if h > 0.0 {
-            (end - at) / h
-        } else if h < 0.0 {
-            -at / h
-        } else {
-            f64::INFINITY
-        }
-    };
-    let run = room(from[0], way[0], PAGE_W)
-        .min(room(from[1], way[1], PAGE_H))
-        .max(0.0);
-    add(from, scale(way, run))
+    add(from, scale(way, room(from, way)))
 }
 
 #[cfg(test)]

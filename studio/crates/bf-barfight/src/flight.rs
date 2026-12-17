@@ -14,6 +14,7 @@
 use bf_core::dmath;
 use serde::{Deserialize, Serialize};
 
+use crate::geom::{SPACING, add, dist, dot, left_of, length, room, scale, sub, unit};
 use crate::kit::Flight;
 use crate::page::{BALL_R, PAGE_H, PAGE_W};
 
@@ -26,8 +27,6 @@ pub struct Path {
     pub back_from: Option<usize>,
 }
 
-/// How far apart a path's points are, along it.
-const SPACING: f64 = 2.0;
 /// How far a path runs on past its aim point, unless the page's edge comes first: three radii.
 const RUN_ON: f64 = 3.0 * BALL_R;
 /// How many straight pieces a bend or a swing is drawn in before its points are put down.
@@ -164,7 +163,7 @@ fn homing(line: &Line, degrees: f64) -> Path {
         scale(line.left, dmath::sin(angle)),
     );
     let rim = line.rim(out);
-    let handle = length(sub(line.to, rim)) / 3.0;
+    let handle = dist(rim, line.to) / 3.0;
     let way = [
         rim,
         add(rim, scale(out, handle)),
@@ -249,7 +248,7 @@ impl Line {
         Line {
             from,
             to,
-            len: length(sub(to, from)),
+            len: dist(from, to),
             along,
             left: left_of(along),
         }
@@ -322,17 +321,7 @@ impl Pen {
     /// Runs on in the way's direction, [`RUN_ON`] or to the page's edge, whichever comes first.
     fn run_on(&mut self) {
         let ([x, y], [hx, hy]) = (self.at, self.heading);
-        // how far the way can run at a rate `h` along an axis from `at` and stay within 0 to `end`
-        let room = |at: f64, h: f64, end: f64| {
-            if h > 0.0 {
-                (end - at) / h
-            } else if h < 0.0 {
-                -at / h
-            } else {
-                f64::INFINITY
-            }
-        };
-        let run = RUN_ON.min(room(x, hx, PAGE_W)).min(room(y, hy, PAGE_H)).max(0.0);
+        let run = RUN_ON.min(room(self.at, self.heading));
         self.line_to([x + hx * run, y + hy * run]);
     }
 
@@ -387,38 +376,6 @@ fn weigh<const N: usize>(p: [[f64; 2]; N], w: [f64; N]) -> [f64; 2] {
 /// `p` kept on the page: moved to the nearest point of the page where it is off it.
 fn on_page(p: [f64; 2]) -> [f64; 2] {
     [p[0].clamp(0.0, PAGE_W), p[1].clamp(0.0, PAGE_H)]
-}
-
-fn add(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
-    [a[0] + b[0], a[1] + b[1]]
-}
-
-fn sub(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
-    [a[0] - b[0], a[1] - b[1]]
-}
-
-fn scale(a: [f64; 2], k: f64) -> [f64; 2] {
-    [a[0] * k, a[1] * k]
-}
-
-fn dot(a: [f64; 2], b: [f64; 2]) -> f64 {
-    a[0] * b[0] + a[1] * b[1]
-}
-
-/// The length of `a`.
-fn length(a: [f64; 2]) -> f64 {
-    dot(a, a).sqrt()
-}
-
-/// `a` cut to length 1, or `None` where it has no length.
-fn unit(a: [f64; 2]) -> Option<[f64; 2]> {
-    let l = length(a);
-    (l > 0.0 && l.is_finite()).then(|| [a[0] / l, a[1] / l])
-}
-
-/// The direction square to the unit vector `u`, to its left as the page is seen (y grows down).
-fn left_of(u: [f64; 2]) -> [f64; 2] {
-    [u[1], -u[0]]
 }
 
 #[cfg(test)]
