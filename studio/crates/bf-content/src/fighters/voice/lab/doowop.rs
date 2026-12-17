@@ -47,6 +47,9 @@ const SLIDE: f64 = 3.2;
 /// How high a word flies from its singer, and where it meets the enemy.
 const H_FROM: f64 = 2.0 * R * SR + 0.12;
 const H_TO: f64 = 0.85;
+/// How much higher SH-BOOM! leaves from, and how high its arc goes.
+const BOOM_RISE: f64 = 0.4;
+const BOOM_ARC: f64 = 0.9;
 /// Seconds a hit's burst lasts, and SH-BOOM!'s.
 const HIT_LIFE: f64 = 0.28;
 const BOOM_LIFE: f64 = 0.55;
@@ -140,7 +143,7 @@ fn pal(theme: usize) -> Pal {
                 ink: [[chalk, [214.0, 214.0, 204.0]]; 3],
                 out: [[70.0, 70.0, 82.0]; 3],
                 boom_ink: [WHITE, chalk, [255.0, 236.0, 190.0]],
-                boom_out: [190.0, 120.0, 30.0],
+                boom_out: [74.0, 44.0, 22.0],
                 pool: None,
                 pool_k: 0.0,
                 spark: [chalk; 3],
@@ -718,7 +721,13 @@ pub(super) fn over(
             let pos = |q: f64| {
                 let e = 1.0 - (1.0 - q) * (1.0 - q) * 0.35;
                 let g = lerp2(from, to, q * e);
-                let h = H_FROM + (H_TO - H_FROM) * q + if big { 0.5 } else { 0.25 } * dmath::sin(dmath::PI * q);
+                // SH-BOOM! leaves from above the middle singer and arcs high before it dives at the enemy
+                let (h0, arc) = if big {
+                    (H_FROM + BOOM_RISE, BOOM_ARC)
+                } else {
+                    (H_FROM, 0.25)
+                };
+                let h = h0 + (H_TO - h0) * q + arc * dmath::sin(dmath::PI * q);
                 (g, h)
             };
             let (g, h) = pos(q);
@@ -835,7 +844,7 @@ pub(super) fn over(
                     1.0
                 };
                 let half = (6.0 * 8.0 - 1.0) * sw as f64 / 2.0;
-                let cx = c.s.0 + toward * (half - 16.0) * ss(0.0, 0.3, u);
+                let cx = c.s.0 + toward * (half + 0.9 * R * c.ppu) * ss(0.0, 0.3, u);
                 let at = fit((cx, c.s.1 - 14.0 - 12.0 * u), WORDS[2], sw);
                 word(
                     arr,
