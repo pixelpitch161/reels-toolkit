@@ -509,6 +509,7 @@ dependencies = [
 name = "bf-cli"
 version = "1.28.0"
 dependencies = [
+ "bf-barfight",
  "bf-content",
  "bf-core",
  "bf-export",

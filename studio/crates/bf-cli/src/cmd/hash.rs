@@ -2,12 +2,18 @@
 //! `studio/replay/hashes.txt` writes them (the winner as the fighter's index, `-` for none; the hash is the
 //! recording's content hash over every event and every per-frame value). Two PCs or two builds that give the same
 //! lines fight the same fights.
+//!
+//! A Bar Fight's line is `left right seed winner t_ko n_turns hash`: the winner as its side's index (A 0, B 1), the
+//! time of the hit that popped the last ball, and the hash of the match's JSON, the whole record `sim --out` writes
+//! (the first 16 hex digits of its SHA-256).
 
 use std::path::PathBuf;
 
+use bf_barfight::Side;
+use bf_core::fightfile::{FightFile, Game};
 use serde_json::{Value, json};
 
-use crate::{Ctx, Done, load_fight, num, say, say_json, stopped};
+use crate::{Ctx, Done, load_fight, match_hash, match_json, num, say, say_json, stopped};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -32,11 +38,23 @@ fn seed_list(text: &str) -> Result<Seeds, String> {
 
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
     let ff = load_fight(&a.fight)?;
+    match ff.game {
+        Game::Boxing => boxing(a, ctx, &ff),
+        Game::BarFight => bar_fight(a, ctx, &ff),
+    }
+}
+
+/// The text of a value, or `-` for none.
+fn or_dash(x: Option<String>) -> String {
+    x.unwrap_or_else(|| "-".to_string())
+}
+
+/// The replay lines of boxing's fights.
+fn boxing(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     let mut fights: Vec<Value> = Vec::new();
     for &seed in &a.seeds.0 {
         stopped(ctx, "the hashing")?;
-        let rec = crate::fight(&ff, &a.fight, seed, true)?;
-        let or_dash = |x: Option<String>| x.unwrap_or_else(|| "-".to_string());
+        let rec = crate::fight(ff, &a.fight, seed, true)?;
         if ctx.json {
             fights.push(json!({
                 "seed": seed,
@@ -59,6 +77,40 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
     }
     if ctx.json {
         say_json(&json!({"fighters": ff.fighters, "fights": fights}));
+    }
+    Ok(())
+}
+
+/// The replay lines of a Bar Fight's matches.
+fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
+    let mut fights: Vec<Value> = Vec::new();
+    for &seed in &a.seeds.0 {
+        stopped(ctx, "the hashing")?;
+        let m = crate::bar_match(ff, &a.fight, seed, true)?;
+        let hash = match_hash(&match_json(&m)?);
+        let winner = m.winner.map(Side::index);
+        if ctx.json {
+            fights.push(json!({
+                "seed": seed,
+                "winner": winner,
+                "ko_turn": m.ko_turn,
+                "t_ko": m.t_ko.map(num),
+                "turns": m.turns.len(),
+                "hash": hash,
+            }));
+        } else {
+            say(&format!(
+                "{} {} {seed} {} {} {} {hash}",
+                ff.fighters[0],
+                ff.fighters[1],
+                or_dash(winner.map(|w| w.to_string())),
+                or_dash(m.t_ko.map(|t| t.to_string())),
+                m.turns.len()
+            ));
+        }
+    }
+    if ctx.json {
+        say_json(&json!({"game": Game::BarFight.word(), "fighters": ff.fighters, "fights": fights}));
     }
     Ok(())
 }

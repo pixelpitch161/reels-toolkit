@@ -1550,6 +1550,96 @@ fn ctrl_c_stops_a_render_and_leaves_nothing() {
     );
 }
 
+// ---------------------------------------------------------------- Bar Fight
+
+/// The sample Bar Fight: three TRUMPETs against three TUBAs at 118 bpm (30 bars), cover and mix halfway.
+fn bar_sample() -> PathBuf {
+    repo_root().join("studio/fights/bar/trumpet_vs_tuba.toml")
+}
+
+/// A Bar Fight from the command line (the Bar Fight plan's Task 13): `sim` prints a line a turn and writes the match
+/// as JSON, 1 to 19 turns, whose hash `hash` gives; `search --max 3000` finds a fit, and `story` of its seed says it
+/// fits, with its turn strip.
+#[test]
+fn bar_fight_sim_story_search() {
+    let root = TempRoot::new("bar fight");
+    let ff = bar_sample();
+    let out = root.join("match 7.json");
+    let sim = ballfight(&root.0, &[&"sim", &ff, &"--seed", &"7", &"--out", &out]).ok("sim");
+    let m: Value = serde_json::from_slice(&std::fs::read(&out).unwrap()).expect("sim writes the match as JSON");
+    assert_eq!(m["seed"].as_u64(), Some(7));
+    assert_eq!(m["names"], serde_json::json!(["TRUMPET", "TUBA"]));
+    let turns = m["turns"].as_array().expect("the match's turns").len();
+    assert!((1..=19).contains(&turns), "{turns} turns");
+    // a line a turn ("t13 A2 TRUMPET FANFARE -> B1 -212 pop"), then how the match ended
+    let lines: Vec<&str> = sim.stdout.lines().collect();
+    assert_eq!(lines.len(), turns + 1, "{}", sim.stdout);
+    for (n, line) in (1..).zip(&lines[..turns]) {
+        assert!(line.starts_with(&format!("t{n} ")), "turn {n}: {line}");
+    }
+    assert!(lines[turns].starts_with("seed 7: "), "{}", sim.stdout);
+    // `hash` hashes that JSON: `left right seed winner t_ko turns hash`, the hash the first 16 hex digits of its SHA-256
+    let hashed = ballfight(&root.0, &[&"hash", &ff, &"--seeds", &"7"]).ok("hash");
+    let line: Vec<&str> = hashed.stdout.split_whitespace().collect();
+    assert_eq!(line.len(), 7, "{}", hashed.stdout);
+    let winner = match m["winner"].as_str() {
+        Some("A") => "0",
+        Some("B") => "1",
+        _ => "-",
+    };
+    let turns_text = turns.to_string();
+    assert_eq!(
+        [line[0], line[1], line[2], line[3], line[5], line[6]],
+        ["TRUMPET", "TUBA", "7", winner, turns_text.as_str(), &sha256(&out)[..16]],
+        "{}",
+        hashed.stdout
+    );
+    // the search finds a fit, and the story of its seed says it fits
+    let found = ballfight(
+        &root.0,
+        &[&"search", &ff, &"--stop", &"1", &"--max", &"3000", &"--json"],
+    )
+    .ok("search");
+    let seed = best_seed(&found).to_string();
+    let story = ballfight(&root.0, &[&"story", &ff, &"--seed", &seed]).ok("story");
+    assert!(story.stdout.contains("fits the series: yes"), "{}", story.stdout);
+    assert!(story.stdout.contains("turn strip: "), "{}", story.stdout);
+    let told = ballfight(&root.0, &[&"story", &ff, &"--seed", &seed, &"--json"]).ok("story --json");
+    assert_eq!(told.json()["fits"], Value::Bool(true), "{}", told.stdout);
+    assert_eq!(entries(&root.0), ["match 7.json"], "only sim's match was written");
+}
+
+/// Every command that fights a Bar Fight fights it as one, never as boxing: a Bar Fight the engine cannot fight (here
+/// one under its 95 bpm) is refused in one line that names the field, and nothing is written; `story --rec`, which
+/// reads a boxing recording, is refused for a Bar Fight.
+#[test]
+fn bar_fight_refuses_in_one_line() {
+    let root = TempRoot::new("bar fight refused");
+    let text = std::fs::read_to_string(bar_sample()).unwrap();
+    assert!(text.contains("\ntempo_bpm = 118.0\n"), "the sample's tempo");
+    let slow = root.join("slow.toml");
+    std::fs::write(&slow, text.replace("\ntempo_bpm = 118.0\n", "\ntempo_bpm = 90.0\n")).unwrap();
+    let out = root.join("match.json");
+    let runs: [&[&dyn AsRef<std::ffi::OsStr>]; 5] = [
+        &[&"sim", &slow, &"--out", &out],
+        &[&"story", &slow],
+        &[&"search", &slow, &"--max", &"10"],
+        &[&"balance", &slow],
+        &[&"hash", &slow, &"--seeds", &"1"],
+    ];
+    for args in runs {
+        let what = args[0].as_ref().to_string_lossy().into_owned();
+        let said = ballfight(&root.0, args).refused(&what);
+        assert!(
+            said.contains("slow.toml: tempo_bpm: Bar Fight needs a faster tempo (at least 95 bpm)."),
+            "{what}: {said}"
+        );
+    }
+    let said = ballfight(&root.0, &[&"story", &bar_sample(), &"--rec", &ep392()]).refused("story --rec");
+    assert!(said.contains("--rec reads a boxing recording"), "{said}");
+    assert_eq!(entries(&root.0), ["slow.toml"], "nothing was written");
+}
+
 // ---------------------------------------------------------------- bench
 
 /// `bench` on a few seeds and frames: every number it names is there, as JSON on stdout, progress on stderr, and it
