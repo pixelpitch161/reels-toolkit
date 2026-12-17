@@ -4,6 +4,7 @@
 //! karaoke machine's echo (neon), a hand clap and a falsetto "woo" (disco), a chorus and a gated drum (80s), bubble
 //! pops and a boing (bubblegum). Burns sizzle; the slam booms.
 
+use bf_core::dmath::{self, TAU};
 use bf_core::harmony::HarmonyError;
 use bf_core::py::py_max;
 use bf_sound::SRF;
@@ -46,7 +47,7 @@ fn pop(f0: f64, f1: f64, secs: f64) -> Vec<f64> {
         .map(|j| {
             let u = j as f64 / n as f64;
             ph += (f0 + (f1 - f0) * u) / SRF;
-            (ph * std::f64::consts::TAU).sin() * (1.0 - u) * (1.0 - u)
+            dmath::sin(ph * TAU) * (1.0 - u) * (1.0 - u)
         })
         .collect()
 }
@@ -59,9 +60,9 @@ fn boing(secs: f64) -> Vec<f64> {
         .map(|j| {
             let t = j as f64 / SRF;
             let u = t / secs;
-            let f = 420.0 * (1.0 - 0.45 * u) * (1.0 + 0.12 * (std::f64::consts::TAU * 14.0 * t).sin());
+            let f = 420.0 * (1.0 - 0.45 * u) * (1.0 + 0.12 * dmath::sin(TAU * 14.0 * t));
             ph += f / SRF;
-            (ph * std::f64::consts::TAU).sin() * (1.0 - u)
+            dmath::sin(ph * TAU) * (1.0 - u)
         })
         .collect()
 }

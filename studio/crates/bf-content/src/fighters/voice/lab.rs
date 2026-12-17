@@ -943,7 +943,7 @@ impl VoiceLook {
                         // disco: a mirror-ball glint, a four-point star that twinkles
                         1 => {
                             let q = vfx::at(f.cam, base[0], base[1], 0.08 + 0.3 * rnd(s0, 4));
-                            let tw = (dmath::PI * u).sin();
+                            let tw = dmath::sin(dmath::PI * u);
                             let len = (1.0 + 3.0 * tw).round();
                             for d in 0..=(len as i64) {
                                 let v = k * tw * (1.0 - d as f64 / (len + 1.0));
@@ -956,7 +956,7 @@ impl VoiceLook {
                         // bubblegum: a bubble floats up, wobbling, and pops
                         3 => {
                             let y = 0.05 + 0.9 * u;
-                            let wob = 0.06 * (TAU * (u * 2.0 + rnd(s0, 5))).sin();
+                            let wob = 0.06 * dmath::sin(TAU * (u * 2.0 + rnd(s0, 5)));
                             let q = vfx::at(f.cam, base[0] + wob * U[0], base[1] + wob * U[1], y);
                             let rad = (1.5 + 2.5 * rnd(s0, 6)) * (q.ppu / 36.0);
                             if u < 0.88 {
