@@ -448,11 +448,11 @@ what was measured: `fight-rework-measurements.md`.
   once it is merged**: a rework adds a form, it never edits an older one. **An edition is frozen once it is
   installed**: a fix that changes how a fight goes is asked for with `f.rules.edition() >= n`, under the next number
   when the newest one is out already. The picture and the sound are the same in every edition.
-- **Rendered fights may change (the owner's rule, Dec 16).** "Moving forward, after an update, it's okay for
-  previously rendered fights to not replay the same." So from now on a fix does not need an edition or a form of its
-  own only to keep finished videos replaying. It speaks of rendered fights: one that he picked and that still waits in
-  the queue has to be the fight he picked, and an edition is how it stays that (the Autopilot finds the fights on its
-  wall again after an update by itself).
+- **Saved and rendered fights may change (the owner's rule, Dec 16).** "Saved fights do not have to play the same as
+  before", and: "Moving forward, after an update, it's okay for previously rendered fights to not replay the same." So
+  from now on a fix does not need an edition or a form of its own only to keep older fights replaying. Our own caution,
+  not a rule of his: a fight that he picked and that still waits in the queue had better stay the fight he picked, and
+  an edition is how it stays that (the Autopilot finds the fights on its wall again after an update by itself).
 - **The brain** is `bf-sim/src/brain/`: `mod.rs` (footwork: a fighter turns and changes pace, weight classes, the
   aim that leads a steering enemy, `lead`), `blocks.rs` (the kit: hunt, keep a distance, circle, cut off, herd to
   the ropes, wind up and charge with a barge), `pacing.rs` (the shape of a fight: exchanges, heavy hits send the
