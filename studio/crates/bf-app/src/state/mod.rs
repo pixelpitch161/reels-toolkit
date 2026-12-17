@@ -26,7 +26,7 @@ pub mod upkeep;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use bf_core::fightfile::{BarSettings, Game};
+use bf_core::fightfile::{BarSettings, DiveSettings, Game};
 
 use crate::model::balance::BalanceStats;
 use crate::model::draft::{CaptionTexts, Draft, FighterTuning};
@@ -647,8 +647,11 @@ pub(crate) struct FightKey {
     pub fighters: [String; 2],
     /// The game: another one is another match-up of the same pair (described again, like other fighters).
     pub game: Game,
-    /// A Bar Fight's balls a side, cover and mix; `None` in boxing, which they do not feed.
+    /// A Bar Fight's balls a side, cover and mix; `None` in the other games, which they do not feed.
     pub bar: Option<BarSettings>,
+    /// A Stage Dive's match as its fight file sets it (`DiveDraft::settings`: the kind, the sides, the stage and the
+    /// start); `None` in the other games. Its kind and its places' fighters are another match-up (described again).
+    pub dive: Option<DiveSettings>,
     /// The bars the game is played at (`Draft::game_bars`: a Bar Fight's 25 is its 26).
     pub bars: u32,
     pub handicap: [f64; 2],
@@ -1175,6 +1178,7 @@ fn empty_draft() -> Draft {
         fighters: [String::new(), String::new()],
         game: Game::Boxing,
         bar: BarSettings::DEFAULT,
+        dive: Default::default(),
         theme: String::new(),
         bars: 34,
         handicap: [1.0, 1.0],

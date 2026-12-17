@@ -1004,6 +1004,7 @@ fn make_this_versions_files() {
         fighters: roster.start.clone(),
         game: Game::Boxing,
         bar: BarSettings::DEFAULT,
+        dive: Default::default(),
         theme: theme.name.clone(),
         bars: 34u32.max(theme.bars.0).min(theme.bars.1),
         handicap: [1.0, 1.0],

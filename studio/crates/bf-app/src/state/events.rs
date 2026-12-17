@@ -189,6 +189,7 @@ impl AppState {
             fighters: roster.start.clone(),
             game: Game::Boxing,
             bar: BarSettings::DEFAULT,
+            dive: Default::default(),
             theme: theme.map(|t| t.name.clone()).unwrap_or_default(),
             bars,
             handicap: [1.0, 1.0],

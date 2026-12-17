@@ -2,7 +2,7 @@
 //! balance run, the captions, and the one place where a new generation begins (`AppState::settle`), which also starts
 //! the fight's background work as soon as both corners are filled (`AppState::kick`, US3).
 
-use bf_core::fightfile::Game;
+use bf_core::fightfile::{DiveSettings, Game};
 
 use super::{AppState, BalanceView, Effect, FightKey, MusicKey, TakeView, TuningAsk, idle_shortlist};
 use crate::model::Platform;
@@ -18,6 +18,19 @@ use crate::widgets::ribbon::RibbonScale;
 /// The lowest and highest damage multiplier.
 const HANDICAP: (f64, f64) = (0.05, 12.0);
 
+/// Who a Stage Dive is between beyond its pair: the kind of match and the fighters in its places (a squad's sides
+/// are the pair again, however many). Another of either is another match-up, described again like other fighters.
+fn line_up(dive: &DiveSettings) -> (&str, Vec<&str>) {
+    let places = match dive.kind.as_str() {
+        "squads" => Vec::new(),
+        _ => (dive.sides.iter().enumerate())
+            .flat_map(|(i, side)| side.iter().skip(usize::from(i < 2)))
+            .map(String::as_str)
+            .collect(),
+    };
+    (dive.kind.as_str(), places)
+}
+
 impl AppState {
     /// The one place every action and event goes through, at its end (and wherever an action must ask the engine
     /// something about the fight it has just made): `refeed`, then `kick`. Calling it again with nothing changed
@@ -29,15 +42,19 @@ impl AppState {
 
     /// When what feeds the fight differs from what fed the current generation, a new generation begins: another
     /// game counts as other fighters do, so the match-up is described again, and as the drafted captions name the
-    /// game (BAR FIGHT, #barfight), the new game's take the place of edited ones. When only the music settings changed
-    /// and a seed is chosen, a new take of that seed is asked for.
+    /// game (BAR FIGHT, #barfight), the new game's take the place of edited ones. A Stage Dive's other kind of match
+    /// or other fighters in its places count as other fighters too. When only the music settings changed and a seed
+    /// is chosen, a new take of that seed is asked for.
     pub(crate) fn refeed(&mut self, fx: &mut Vec<Effect>) {
         let Some(key) = self.fight_key() else {
             return;
         };
         if self.fed.as_ref() != Some(&key) {
             let new_game = self.fed.as_ref().is_some_and(|fed| fed.game != key.game);
-            let new_matchup = new_game || self.fed.as_ref().is_none_or(|fed| fed.fighters != key.fighters);
+            let new_matchup = new_game
+                || self.fed.as_ref().is_none_or(|fed| {
+                    fed.fighters != key.fighters || fed.dive.as_ref().map(line_up) != key.dive.as_ref().map(line_up)
+                });
             if new_game {
                 self.vm.draft.captions_edited = false;
             }
@@ -71,9 +88,10 @@ impl AppState {
         self.music = Some(self.music_key());
     }
 
-    /// What feeds the fight (§4): the two fighters in order, the game (and a Bar Fight's settings), the bars it is
-    /// played at and the handicap; and, when either fighter's notes are its weapon, the theme (it gives the key and the
-    /// chord loops), the chord loop and the music seed (ruling M2-R14). `None` until the roster arrives.
+    /// What feeds the fight (§4): the two fighters in order, the game (and a Bar Fight's or a Stage Dive's
+    /// settings), the bars it is played at and the handicap; and, when either fighter's notes are its weapon, the theme
+    /// (it gives the key and the chord loops), the chord loop and the music seed (ruling M2-R14). `None` until the
+    /// roster arrives.
     pub(crate) fn fight_key(&self) -> Option<FightKey> {
         self.key_of(&self.vm.draft)
     }
@@ -93,9 +111,12 @@ impl AppState {
             fighters: d.fighters.clone(),
             game: d.game,
             bar: match d.game {
-                // Stage Dive's own settings join the key with Task 20
                 Game::Boxing | Game::StageDive => None,
                 Game::BarFight => Some(d.bar),
+            },
+            dive: match d.game {
+                Game::Boxing | Game::BarFight => None,
+                Game::StageDive => Some(d.dive.settings(&d.fighters)),
             },
             bars: d.game_bars(),
             handicap: d.handicap,
