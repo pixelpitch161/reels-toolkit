@@ -1,13 +1,12 @@
 {
   "ACCORDION": {
-    "sends": 1
+    "reach": 1
   },
   "ACOUSTIC": {
     "reach": 3
   },
   "ALTO SAX": {
-    "reach": 1,
-    "sends": 1
+    "reach": 1
   },
   "BAGPIPES": {
     "sends": 2
@@ -24,6 +23,7 @@
   },
   "BASS GUITAR": {
     "reach": 6,
+    "sends": 1,
     "taps": 2
   },
   "BASS SAX": {
@@ -43,14 +43,14 @@
     "reach": 2
   },
   "CONTRABASS CLARINET": {
-    "reach": 3
+    "reach": 2,
+    "sends": 2
   },
   "CONTRABASSOON": {
-    "reach": 6,
-    "sends": 1
+    "reach": 1
   },
   "CORNET": {
-    "reach": 2,
+    "reach": 6,
     "sends": 3
   },
   "DRUMS": {
@@ -78,25 +78,23 @@
     "reach": 1
   },
   "MARIMBA": {
-    "reach": 2
+    "reach": 6
   },
   "MELLOPHONE": {
     "reach": 3,
     "sends": 1
   },
   "OBOE": {
-    "reach": 6,
-    "sends": 3
+    "reach": 6
   },
   "OCTOBASS": {
-    "sends": 2
-  },
-  "OPHICLEIDE": {
-    "reach": 6,
     "sends": 1
   },
+  "OPHICLEIDE": {
+    "reach": 6
+  },
   "ORGAN": {
-    "reach": 2
+    "reach": 1
   },
   "PIANO": {
     "reach": 1
@@ -118,17 +116,22 @@
     "reach": 1
   },
   "TENOR SAX": {
-    "reach": 1,
+    "reach": 5,
     "sends": 2
+  },
+  "TIMPANI": {
+    "reach": 6
   },
   "TROMBONE": {
     "reach": 3
   },
   "TRUMPET": {
-    "reach": 3
+    "reach": 6,
+    "sends": 2,
+    "taps": 2
   },
   "UKULELE": {
-    "reach": 2
+    "reach": 1
   },
   "VIOLA": {
     "reach": 6

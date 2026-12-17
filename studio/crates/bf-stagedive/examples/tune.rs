@@ -7,12 +7,13 @@
 //! prints, per fighter, its win share in each (over the matches with a K.O.), its share of matches with no K.O. and
 //! with a K.O. far too early, and its own fit share (target 2); then the K.O. turn histograms. With `--write` it
 //! repeats for up to `--rounds` rounds, moving one step (see `step`) each fighter whose win share (the two kinds
-//! averaged) is under 0.42 or over 0.58, or whose own fit share is under 1.5 percent (up when its matches stall,
-//! down when its K.O.s come far too early), and writes `data/tuning.json` (sorted keys, only what differs from the
+//! averaged) is under 0.42 or over 0.58, or whose own fit share is under 2.5 percent (up when its matches stall,
+//! down when its K.O.s come far too early), never back to numbers it already played that were out on the other
+//! side (it keeps the nearer of the two instead), and writes `data/tuning.json` (sorted keys, only what differs from the
 //! Powers table). Then it reports, at 24, 30, 36 and 44 bars (or `--only-bars`), for one on one, squads of 2, 3 and
 //! 4, mixed pairs (same-family partners) and Free For Alls of 4 and 6 with fighters drawn from all 49 (`--samples`
-//! matches each): the share of matches whose K.O. lands in the window and the share that fits (target 1: the
-//! window, FT3, FT5 and LC4 as Task 12 defines them, written again here). `--caution` and `--warm-up` play every
+//! matches each): the share of matches whose K.O. lands in the window and the share that fits (target 1, at least
+//! 1 percent since ruling 28: the window, FT3, FT5 and LC4 as Task 12 defines them, written again here). `--caution` and `--warm-up` play every
 //! match with that set-up constant in place of the engine's own, to measure them. Every core is used.
 //!
 //! Without `--write` it measures the numbers in `data/tuning.json` as they are, which is how the hand steps after
@@ -29,7 +30,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A fighter's tunable numbers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Numbers {
     sends: u8,
     reach: u8,
@@ -402,9 +403,9 @@ fn fit_share(t: &[Tally; 2]) -> f64 {
 
 /// One step stronger (`up`) or weaker for a fighter. A move for win share goes by reach first, when the table's
 /// reach is a number from 2 to 5 (it moves from 1 to 6); a move for pace (stalls, K.O.s far too early) by sends
-/// first, from 1 to 3; each falls back on the other. A Hook (its pull stops short of the hooker, so sends barely
-/// count) and a power that sends nothing (Crack) move by reach only; a Spin uses none of the numbers and never
-/// moves. Taps, and a reach of the whole line, are left to a hand step. `None`: no step left.
+/// first, from 1 to 3; each falls back on the other. A power that sends nothing (Crack) moves by reach only; a Spin
+/// uses none of the numbers (its shove is 1, ruling 31) and never moves. Taps, and a reach of the whole line, are
+/// left to a hand step. `None`: no step left.
 fn step(k: &Kit, n: Numbers, up: bool, pace: bool) -> Option<Numbers> {
     let base = k.power.reach;
     let by_reach = |n: Numbers| {
@@ -417,7 +418,7 @@ fn step(k: &Kit, n: Numbers, up: bool, pace: bool) -> Option<Numbers> {
     };
     match k.power.shape {
         Shape::Spin => None,
-        Shape::Hook | Shape::Crack => by_reach(n),
+        Shape::Crack => by_reach(n),
         _ if pace => by_sends(n).or_else(|| by_reach(n)),
         _ => by_reach(n).or_else(|| by_sends(n)),
     }
@@ -489,6 +490,10 @@ fn print_pairs(p: &Pairs, numbers: &[Numbers], bars: u32) {
 
 /// One line of the final report: bars, setting, window share, fit share, no-K.O. share, why window matches miss.
 type Row = (u32, String, f64, f64, f64, String);
+
+/// The own fit share under which a fighter in the win-share band moves for pace (ruling 28's re-tune: 2.5 percent,
+/// so the fastest killers slow down and the slowest 4-fighter settings keep their fits).
+const PACE_FIT: f64 = 0.025;
 
 /// The settings of the final report.
 const REPORT_BARS: [u32; 4] = [24, 30, 36, 44];
@@ -612,7 +617,7 @@ fn report(numbers: &[Numbers], samples: u64, only: Option<u32>, over: Over) -> V
 fn print_report(rows: &[Row]) {
     println!("bars  setting           window   fit   no KO");
     for (bars, name, window, fit, stall, why) in rows {
-        let flag = if *fit < 0.02 { " <" } else { "  " };
+        let flag = if *fit < 0.01 { " <" } else { "  " };
         println!(
             "{bars:>4}  {name:<16} {:>5.1}%  {:>4.1}%  {:>4.0}%{flag}  {why}",
             100.0 * window,
@@ -639,9 +644,9 @@ fn print_report(rows: &[Row]) {
             .collect();
         println!("{:<16} {cells}", setting.name());
     }
-    let low = rows.iter().filter(|r| r.3 < 0.02).count();
+    let low = rows.iter().filter(|r| r.3 < 0.01).count();
     let min = rows.iter().map(|r| r.3).fold(f64::INFINITY, f64::min);
-    println!("fit share at least {:.1}% ({low} settings under 2%)", 100.0 * min);
+    println!("fit share at least {:.1}% ({low} settings under 1%)", 100.0 * min);
 }
 
 fn main() {
@@ -650,6 +655,8 @@ fn main() {
     let mut numbers = read_numbers();
     if !o.report_only {
         let rounds = if o.write { o.rounds } else { 1 };
+        // Every fighter's numbers played so far, with the win share they gave.
+        let mut tried: Vec<BTreeMap<Numbers, f64>> = vec![BTreeMap::new(); KITS.len()];
         for round in 0..rounds {
             let p = every_pair(&numbers, o.bars, o.seeds, o.over);
             println!("== round {} at {} bars, {} seeds a pair", round + 1, o.bars, o.seeds);
@@ -661,6 +668,7 @@ fn main() {
             for (i, k) in KITS.iter().enumerate() {
                 let t = &p.tally[i];
                 let ws = win_share(t);
+                tried[i].insert(numbers[i], ws);
                 // Win share first; then pace, for a fighter with too few fits of its own: one whose matches stall
                 // goes up, one whose K.O.s come far too early goes down.
                 let (stall, early) = (stall_share(t), early_share(t));
@@ -668,19 +676,32 @@ fn main() {
                     Some((true, false))
                 } else if ws > 0.58 {
                     Some((false, false))
-                } else if fit_share(t) < 0.015 && stall > early && ws < 0.55 {
+                } else if fit_share(t) < PACE_FIT && stall > early && ws < 0.55 {
                     Some((true, true))
-                } else if fit_share(t) < 0.015 && early > stall && ws > 0.45 {
+                } else if fit_share(t) < PACE_FIT && early > stall && ws > 0.45 {
                     Some((false, true))
                 } else {
                     None
                 };
-                if let Some((up, pace)) = want
-                    && let Some(next) = step(k, numbers[i], up, pace)
-                {
-                    numbers[i] = next;
-                    moved += 1;
-                }
+                let Some((up, pace)) = want else { continue };
+                let Some(next) = step(k, numbers[i], up, pace) else {
+                    continue;
+                };
+                // A step back to numbers already played whose share was out on the other side would only swing
+                // back and forth: keep whichever of the two was nearer an even share instead.
+                let next = match tried[i].get(&next) {
+                    Some(&was) if pace && !(0.40..=0.60).contains(&was) => continue,
+                    Some(&was) if (up && was > 0.58) || (!up && was < 0.42) => {
+                        if (was - 0.5).abs() < (ws - 0.5).abs() {
+                            next
+                        } else {
+                            continue;
+                        }
+                    }
+                    _ => next,
+                };
+                numbers[i] = next;
+                moved += 1;
             }
             println!("moved {moved} fighters");
             write_numbers(&numbers);
