@@ -615,13 +615,8 @@ impl EuphoniumSound {
     /// and noise. A fight whose EUPHONIUM is not in that form plays nothing here.
     fn form2(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
         let k = self.k;
-        let rules = &ctx.rec.rules;
-        let form = match rules.get("forms") {
-            Some(Value::List(forms)) => forms.get(k).cloned(),
-            _ => None,
-        };
         // form 3 (no point blank) sounds as form 2 does
-        if rules.get("rework") != Some(&Value::Int(1)) || !matches!(form, Some(Value::Int(2 | 3))) {
+        if !matches!(ctx.rec.form(k), 2 | 3) {
             return Ok(());
         }
         let bus = self.bus(ctx);

@@ -109,6 +109,17 @@ pub fn caption_scale<S: AsRef<str>>(lines: &[S]) -> u32 {
     if longest <= CAP_BIG_MAX { 3 } else { 2 }
 }
 
+/// Where a caption of these lines stands at its default place once it has settled (left, top, right, bottom), for what
+/// has to keep clear of it. `None` without lines.
+pub fn settled_box<S: AsRef<str>>(lines: &[S]) -> Option<(i32, i32, i32, i32)> {
+    let scale = caption_scale(lines) as i32;
+    let widest = lines.iter().map(|l| plain(l.as_ref()).chars().count()).max()? as i32;
+    let w = (widest * ADV - 1) * scale;
+    let x = round_i32(f64::from(SAFE_CX) - f64::from(w) / 2.0);
+    let n = lines.len() as i32;
+    Some((x, CAP_Y0, x + w, CAP_Y0 + n * 7 * scale + (n - 1) * 7))
+}
+
 /// `_line_ink(line, scale, ...)`: the line's mask at an integer scale and, for every column of it, which colour
 /// its ink takes: 0 base, 1 highlight, 2 second highlight. (Python builds a whole RGB array; it is constant down
 /// each column.)
@@ -470,6 +481,9 @@ mod tests {
                 (164, 128, 197, 149, Kind::Caption, "ok")
             ]
         );
+        assert_eq!(settled_box(&["*K.O.*"]), Some((146, 100, 215, 121)));
+        assert_eq!(settled_box(&["*K.O.*", "ok"]), Some((146, 100, 215, 149)));
+        assert_eq!(settled_box::<&str>(&[]), None);
         // The K's stem in the highlight colour, the O's left side (its second font row) in the base colour, the
         // outline around both.
         assert_eq!(img.px(146, 100), &super::super::AMBER);

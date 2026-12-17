@@ -12,7 +12,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "Shed skin: it leaves its whole body behind as a pale husk whose keys keep biting, and grows a new one",
         "Constrict: it catches the enemy, winds its body round it in a loop and squeezes on every beat",
-        "The serpent: a giant black wooden serpent winds in from the ropes and rams the enemy, below 25 HP",
+        "The serpent: a giant black wooden serpent winds in from the ropes and rams the enemy, below 250 HP",
     ],
     colour: "Tarnished brass",
     usually_plays: "Bass",
@@ -53,7 +53,7 @@ mod tests {
                 assert!(!text.to_uppercase().contains(retired), "{text:?}");
             }
         }
-        assert!(c.abilities[2].ends_with("below 25 HP"));
+        assert!(c.abilities[2].ends_with("below 250 HP"));
         assert!(c.tags.iter().all(|t| t.starts_with('#') && *t == t.to_lowercase()));
         assert_eq!(crate::fighters::card("OPHICLEIDE"), Some(c));
     }

@@ -13,7 +13,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "A sharp slap that knocks the enemy away and breaks a grab; it waits until the enemy is close",
         "Twice as fast for 8 beats: it walks on the eighths",
-        "A stampede for 6 beats: it charges the enemy, tramples it and shakes the floor, below 25 HP",
+        "A stampede for 6 beats: it charges the enemy, tramples it and shakes the floor, below 250 HP",
     ],
     colour: "Steel blue",
     usually_plays: "Bass",

@@ -169,10 +169,16 @@ impl PartialEq for Recording {
 impl Eq for Recording {}
 
 impl Recording {
+    /// Whether the fight was fought under the fight rework's ground rules, whichever edition
+    /// ([`crate::fightfile::is_rework`]).
+    pub fn reworked(&self) -> bool {
+        crate::fightfile::is_rework(self.rules.get("rework"))
+    }
+
     /// Fighter `k`'s form in this fight, as the engine's rules give it: 0 without the rework's ground rules
     /// (`rework`), else its entry in `forms` (1 when absent).
     pub fn form(&self, k: usize) -> i64 {
-        if self.rules.get("rework") != Some(&Value::Int(1)) {
+        if !self.reworked() {
             return 0;
         }
         match self.rules.get("forms") {

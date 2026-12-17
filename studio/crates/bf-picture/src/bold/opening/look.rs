@@ -261,7 +261,8 @@ impl PictureCtx {
     }
 
     /// The comment through the count: it lifts out of the breaking card and rises to the top onto the broadcast
-    /// bar, stays there until just after FIGHT!, then flies to the first requester's sign and fades.
+    /// bar, stays there until just after FIGHT!, then flies to the first requester's sign and fades. Only while it
+    /// stays there is it filed in `log`.
     pub(super) fn pinned_comment(&self, fx: &OpeningFx, img: &mut Rgb8, log: &mut DrawLog, t: f64) {
         let g = &self.show.grid;
         let (tb, end) = (g.t_doors.0, g.t_fight + PIN_HOLD);
@@ -285,7 +286,10 @@ impl PictureCtx {
         }
         broadcast_bar(img, &self.col, top - 10, top + ch.h + 10, bar);
         let c = (cx.round() as i32, cy.round() as i32 + bounce(g, t));
-        if let Some(r) = chat_card(img, fx, c, a) {
+        let stands = k >= 1.0 && t < end;
+        if let Some(r) = chat_card(img, fx, c, a)
+            && stands
+        {
             log.note(r[0] - 1, r[1] - 1, r[2] + 3, r[3] + 4, Kind::Label, &fx.comment);
         }
     }

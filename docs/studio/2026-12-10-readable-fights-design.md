@@ -89,3 +89,24 @@ calmer arena, WC2 back-row camera flashes, WX1 and WX2 removals.
 ## Built (2026-12-10)
 
 Built as designed, with one call made while checking stills: once the K.O. number is up, the other numbers give way to it the same way as WH4 (0.1 s), because a number of the other fighter's could sit against the K.O. block and read as one line. The Settings value is kept as a whole percent (50 to 150, steps of 5) in settings.toml as `number_size`; the fight file gets it as `picture.number_size` when a video starts (only fights made in the app; 100% writes nothing).
+
+## Corrected (2026-12-16, code review)
+
+WH3 was worked out afresh for every frame, so a number changed sides whenever the two balls passed each other, and it
+jumped up or down when a banner or another number came into its way. Over 990 pairings 36 in 100 numbers jumped at
+least once between two frames, some of them back and forth. Now:
+
+- A number keeps the side it came up on (away from the hitter at its first hit) while it shows. Only when its box has
+  stood over the hitter's ball for 0.1 s, and the other side is free of it, does it go over to the other side.
+- Whenever a number has to move by more than the balls do, it glides there over 0.2 s.
+- A number goes above the ones in its way, as before. Where there is no room for that at some moment while it shows
+  (a ball near the top edge, a banner), it goes below them from the start. It used to be pushed back on top of them:
+  over the same 990 pairings 393 pairs of numbers, mostly CRIT!s, covered each other for 0.4 s or longer. Now 28 do.
+- A number that gives way (WH4) holds no place any more: the newer one comes up at its own place at once and no longer
+  above the old one, from where it dropped down 0.1 s later.
+- The K.O. number keeps clear of the word "K.O." at the top of the picture and stands under it. In 199 of the 990
+  fights, those that end near the top corner, it covered the word. The other numbers, and a DODGE or BLOCK from right
+  before the K.O., give way to it on the real clock: the fight's clock stands still during the K.O. freeze, so they
+  used to stay up with it.
+
+The place of a number is still a function of the time alone, so the preview and the render show the same.

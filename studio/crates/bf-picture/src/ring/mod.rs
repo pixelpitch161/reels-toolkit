@@ -213,8 +213,8 @@ pub struct PictureCtx {
     pub opening: Option<crate::bold::opening::OpeningFx>,
     /// Who in the crowd holds a requester's sign, and the name on it ([`PictureCtx::opening_signs`]).
     pub signs: Vec<(usize, String)>,
-    /// Whether the fight was fought under the fight rework's ground rules (`rework = 1` in the recording's
-    /// rules): its tells, dashes, dodges and slams are drawn (with the bold effects), and its numbers show times
+    /// Whether the fight was fought under the fight rework's ground rules ([`Recording::reworked`]): its tells,
+    /// dashes, dodges and slams are drawn (with the bold effects), and its numbers show times
     /// ten ([`PictureCtx::hp_x`]).
     pub rework: bool,
     /// What every HP and damage number on the screen is multiplied by: 10 under the rework (1000 HP), else 1.
@@ -531,7 +531,7 @@ impl Picture {
         let fx_seed = ff.fx_seed();
         // `import title as TT` comes before the looks: WORDS (with MIDDLE fitted) and BALLS
         let title = Layout::new(&show.names[0], &show.names[1], &ff.picture).map_err(PictureError::Title)?;
-        let reworked = matches!(rec.rules.get("rework"), Some(Value::Int(1)));
+        let reworked = rec.reworked();
         let mut p = PictureCtx {
             run,
             names: show.names.clone(),

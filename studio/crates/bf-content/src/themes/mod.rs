@@ -763,6 +763,23 @@ mod tests {
         }
     }
 
+    /// Every theme's bed can be made in both arrangements: its tables and its groove name only layers and buses it
+    /// has (a name it has not got would be a fight that cannot be played).
+    #[test]
+    fn every_themes_bed_is_well_written() {
+        let ff = episode();
+        let mut wrong = Vec::new();
+        for name in PORTED_THEMES {
+            let t = theme(name).expect("a ported theme");
+            for arrangement in [CLASSIC, COMPOSED] {
+                if let Err(e) = t.options_of(&ff).and_then(|o| t.bed(arrangement, &o)) {
+                    wrong.push(format!("{name}, {arrangement}: {e}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     /// A schema with both kinds, as `brass_trailer` (`TRAILER.sequel`) and `stadium_rock` (`PLUGGED`) have them.
     static OPTIONS: [ThemeOption; 2] = [
         ThemeOption {

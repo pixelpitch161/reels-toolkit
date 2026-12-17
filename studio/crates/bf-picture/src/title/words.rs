@@ -7,11 +7,16 @@
 //! `VS` is laid over both panels, each keeping its half. [`WordLayer`] is that layer, held only over the rectangle
 //! the stamps can reach: everywhere else Python's two arrays stay zero and take no part. A name on two lines is
 //! two stamps on one layer ([`stamp_words`]).
+//!
+//! The kit stamps a turned word's outline as far right of its letters and below them as the outline is thick:
+//! `word_masks` gives `r = 0` for it, though the outline's canvas is `r` wider on every side. The classic card keeps
+//! that (it is the kit's, pixel for pixel); the bold card's outline is even all round.
 
 use bf_core::{dmath, py};
 
 use super::layout::radians;
 use super::{INK, over};
+use crate::config::SAFE_BUTTONS;
 use crate::font;
 use crate::img::Img;
 use crate::np;
@@ -27,8 +32,8 @@ pub struct WordMasks {
     pub outline: Img<u8>,
     /// `hi`: the top two font rows of the letters.
     pub hi: Img<u8>,
-    /// `r`: `max(2, int(round(scale * 0.6 * k)))`, the offset the outline is stamped at; 0 for a turned word,
-    /// whose masks share one frame (Python returns 0 there).
+    /// `r`: `max(2, int(round(scale * 0.6 * k)))`, the offset the outline is stamped at; 0 for a turned word
+    /// (Python returns 0 there, see the module's words).
     pub r: i32,
 }
 
@@ -144,7 +149,9 @@ pub struct WordLayer {
 
 /// What `stamp_word` knows of the words it stamped: the layer, and the boxes it files for the safe-zone check
 /// when the word is settled. An upright word files one box, `(x0 - r, y0 - r, x0 + wm + r, y0 + hm + r)` (the
-/// letters with their outline); a turned word files narrow strips, one per 12 columns of its outline.
+/// letters with their outline); a turned word files narrow strips, one per 12 columns of its outline. With an even
+/// outline they end where it ends, and none lies across the left edge of the apps' buttons: the word is fitted round
+/// those, so it may be lower on that edge's left than on its right.
 #[derive(Clone, Debug)]
 pub struct Stamped {
     pub layer: WordLayer,
@@ -152,7 +159,8 @@ pub struct Stamped {
 }
 
 /// One word placed on the frame: its masks and the top left of its letters, `x0, y0 = int(round(cx - wm / 2)),
-/// int(round(cy - hm / 2))`.
+/// int(round(cy - hm / 2))`. A turned word with an even outline is placed by the outline, as `layout::fit_middle`
+/// fits it, and its `r` is the outline's thickness.
 struct Placed {
     masks: WordMasks,
     x0: i32,
@@ -160,11 +168,23 @@ struct Placed {
 }
 
 impl Placed {
-    fn new(text: &str, scale: u32, k: f64, cx: f64, cy: f64, ang: f64) -> Placed {
-        let masks = word_masks_at(text, scale, k, ang);
-        let (hm, wm) = (masks.fill.h as i32, masks.fill.w as i32);
-        let x0 = py::round_half_even(cx - f64::from(wm) / 2.0) as i32;
-        let y0 = py::round_half_even(cy - f64::from(hm) / 2.0) as i32;
+    fn new(text: &str, scale: u32, k: f64, cx: f64, cy: f64, ang: f64, even: bool) -> Placed {
+        let mut masks = word_masks_at(text, scale, k, ang);
+        let top_left = |m: &Img<u8>| {
+            let at = |c: f64, size: usize| py::round_half_even(c - f64::from(size as i32) / 2.0) as i32;
+            (at(cx, m.w), at(cy, m.h))
+        };
+        if even && ang != 0.0 {
+            let r = (masks.outline.w - masks.fill.w) as i32 / 2;
+            let (ox, oy) = top_left(&masks.outline);
+            masks.r = r;
+            return Placed {
+                masks,
+                x0: ox + r,
+                y0: oy + r,
+            };
+        }
+        let (x0, y0) = top_left(&masks.fill);
         Placed { masks, x0, y0 }
     }
 
@@ -182,7 +202,7 @@ impl Placed {
     }
 
     /// The boxes `stamp_word` notes for the word (`note=True`).
-    fn noted(&self, turned: bool) -> Vec<(i32, i32, i32, i32)> {
+    fn noted(&self, turned: bool, even: bool) -> Vec<(i32, i32, i32, i32)> {
         let m = &self.masks;
         let (x0, y0, r) = (self.x0, self.y0, m.r);
         let (hm, wm) = (m.fill.h as i32, m.fill.w as i32);
@@ -196,19 +216,35 @@ impl Placed {
         let (Some(&first), Some(&last)) = (cols.first(), cols.last()) else {
             return Vec::new(); // (Python fails on an empty outline; a fitted middle word is never empty)
         };
-        let mut out = Vec::new();
-        for c0 in (first..=last).step_by(12) {
-            // ys = np.nonzero(o[:, c0:c0 + 12].any(1))[0]
-            let c1 = (c0 + 12).min(o.w);
-            let ys: Vec<usize> = (0..o.h)
-                .filter(|&y| o.data[y * o.w + c0..y * o.w + c1].iter().any(|&v| v != 0))
-                .collect();
-            if let (Some(&ya), Some(&yb)) = (ys.first(), ys.last()) {
-                let c0i = c0 as i32;
-                out.push((x0 + c0i, y0 + ya as i32, x0 + (c0i + 12).min(wm), y0 + yb as i32 + 1));
+        // ys = np.nonzero(o[:, c0:c0 + 12].any(1))[0]: the rows drawn in the columns c0..c1, the last one and all
+        let rows = |c0: usize, c1: usize| {
+            let on = |y: &usize| o.data[y * o.w + c0..y * o.w + c1].iter().any(|&v| v != 0);
+            Some(((0..o.h).find(on)? as i32, (0..o.h).rfind(on)? as i32 + 1))
+        };
+        let mut starts: Vec<usize> = (first..=last).step_by(12).collect();
+        if even {
+            let (left, top) = (x0 - r, y0 - r);
+            let buttons = SAFE_BUTTONS.0 - left;
+            if (first as i32 + 1..=last as i32).contains(&buttons) && !starts.contains(&(buttons as usize)) {
+                starts.push(buttons as usize);
+                starts.sort_unstable();
             }
+            starts.push(last + 1);
+            return starts
+                .windows(2)
+                .filter_map(|c| {
+                    let (ya, yb) = rows(c[0], c[1])?;
+                    Some((left + c[0] as i32, top + ya, left + c[1] as i32, top + yb))
+                })
+                .collect();
         }
-        out
+        starts
+            .into_iter()
+            .filter_map(|c0| {
+                let (ya, yb) = rows(c0, (c0 + 12).min(o.w))?;
+                Some((x0 + c0 as i32, y0 + ya, x0 + (c0 as i32 + 12).min(wm), y0 + yb))
+            })
+            .collect()
     }
 }
 
@@ -227,12 +263,13 @@ pub fn stamp_word(
     col: [f64; 3],
     a: f64,
 ) -> Stamped {
-    stamp_words(frame_w, frame_h, &[(text, cx, cy)], scale, k, col, a, 0.0)
+    stamp_words(frame_w, frame_h, &[(text, cx, cy)], scale, k, col, a, 0.0, false)
 }
 
 /// `stamp_word` once for each of `words` (`(text, cx, cy)`), in order, on one empty layer: a name on two lines
 /// (`TITLE_LINES`: one stamp a line, the second mixed over the first), or one word, turned `ang` degrees when
-/// `ang` is not 0 (the middle word). The noted boxes are each stamp's, in order.
+/// `ang` is not 0 (the middle word), with its outline `even` all round or where the kit stamps it (the module's
+/// words). The noted boxes are each stamp's, in order.
 #[allow(clippy::too_many_arguments)] // the Python signature
 pub fn stamp_words(
     frame_w: usize,
@@ -243,11 +280,12 @@ pub fn stamp_words(
     col: [f64; 3],
     a: f64,
     ang: f64,
+    even: bool,
 ) -> Stamped {
     let (fw, fh) = (frame_w as i32, frame_h as i32);
     let placed: Vec<Placed> = words
         .iter()
-        .map(|&(text, cx, cy)| Placed::new(text, scale, k, cx, cy, ang))
+        .map(|&(text, cx, cy)| Placed::new(text, scale, k, cx, cy, ang, even))
         .collect();
     // one rectangle that every stamp can reach
     let mut b = (fw, fh, 0, 0);
@@ -281,7 +319,7 @@ pub fn stamp_words(
         layer.stamp(frame, &m.outline, (x0 - r, y0 - r), INK, a);
         layer.stamp(frame, &m.fill, (x0, y0), col, a);
         layer.stamp(frame, &m.hi, (x0, y0), pale, a);
-        noted.extend(p.noted(ang != 0.0));
+        noted.extend(p.noted(ang != 0.0, even));
     }
     Stamped { layer, noted }
 }

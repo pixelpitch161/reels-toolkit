@@ -333,6 +333,11 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     takes(f, k, &ab.kind) && specials::fire(f, k, ab)
 }
 
+/// Whether the form's own special `ab` cannot start now: another has the bell.
+pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
+    takes(f, k, &ab.kind) && f.brain.horn[k].sp.busy()
+}
+
 /// Its footwork: a special's when one asks, else the flamethrower's. It walks its enemy down behind the fire, and
 /// backs round it while it breathes.
 pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {

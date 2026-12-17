@@ -112,6 +112,17 @@ pub fn bend(x: &[f64], semis: f64, t0: f64, t1: f64) -> Samples {
     warp("bend", x, |t| semis * clip((t - t0) / span, 0.0, 1.0))
 }
 
+/// The whole note `x` made `semis` semitones flat, as a tape that runs slower: it lasts that much longer, so its end
+/// is still heard (where [`bend`] keeps the length and cuts the end off).
+///
+/// # Errors
+/// `x` is empty.
+pub(super) fn slowed(x: &[f64], semis: f64) -> Samples {
+    let mut long = x.to_vec();
+    long.resize((x.len() as f64 * dmath::pow(2.0, semis / 12.0)).ceil() as usize, 0.0);
+    warp("slowed", &long, |_| -semis)
+}
+
 /// `vibrato(x, depth, rate, delay)`: a vibrato of `depth` semitones at `rate` Hz that comes in over 0.2 s from
 /// `delay` seconds into the note.
 ///
@@ -241,4 +252,26 @@ pub fn colour_hp(
         .collect();
     let g = dmath::pow(10.0, clip(6.0 * lead, -4.0, 3.5) / 20.0);
     Ok((y, g, lead))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A note slowed down is lower by that much and as much longer: it ends where the note ended, not before it.
+    #[test]
+    fn a_slowed_note_is_heard_to_its_end() {
+        // a note that rises to 1 at its very end, so what is cut off is missed
+        let x: Vec<f64> = (0..4800).map(|i| f64::from(i) / 4799.0).collect();
+        let y = slowed(&x, 12.0).unwrap();
+        assert_eq!(y.len(), 9600, "an octave down takes twice the time");
+        for i in [0, 1, 2401, 9000, 9598] {
+            assert!((y[i] - i as f64 / 2.0 / 4799.0).abs() < 1e-9, "{i}: {}", y[i]);
+        }
+        // a quarter-tone down: the same note, 3 % longer
+        let y = slowed(&x, 0.5).unwrap();
+        assert_eq!(y.len(), 4941);
+        assert!((y[4939] - 1.0).abs() < 1e-3, "{}", y[4939]);
+        assert!(slowed(&[], 0.5).is_err());
+    }
 }

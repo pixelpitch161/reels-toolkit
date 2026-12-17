@@ -76,7 +76,7 @@ pub use self::shape::{
     COLOUR_CUT_SPAN, COLOUR_CUT0, COLOUR_DRIVE, COLOUR_DRIVE_K, COLOUR_LOW, COLOUR_LOW_CUT, ColourArgs, FIT_FADE,
     VIBRATO_DELAY, VIBRATO_DEPTH, VIBRATO_RATE, bend, colour_hp, fit, gliss, vibrato, wah,
 };
-pub use self::style::{PartNote, Polish, Style};
+pub use self::style::{PartNote, Polish, Style, fighter_bus};
 pub use self::thin::{Thinner, h01, h01_37, q16, thin_37};
 pub use self::timeline::ComposedPart;
 use crate::SRF;
@@ -604,6 +604,15 @@ impl<'a> MusicCtx<'a> {
             return None;
         }
         self.voice_of("techniques_of", name).ok()?.techniques()
+    }
+
+    /// The bus fighter `name` plays on: its name in lower case (`self.name.lower()`), and under the Composed
+    /// arrangement never one that somebody else plays on ([`fighter_bus`]).
+    pub fn bus_of(&self, name: &str) -> String {
+        match &self.polish {
+            Some(polish) => fighter_bus(name, polish.band.iter().map(String::as_str)),
+            None => name.to_lowercase(),
+        }
     }
 
     /// The voice `name`'s Voice Engine 2 instrument, under the Composed arrangement; `None` under Classic, for a voice

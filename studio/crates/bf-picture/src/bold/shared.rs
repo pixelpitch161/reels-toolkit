@@ -23,7 +23,7 @@ use bf_core::dmath;
 use super::px::{self, bad};
 use super::{GOLD, INK, WHITE, deep, ease_out, pale};
 use crate::camera::{Cam, V3};
-use crate::config::W;
+use crate::config::{SAFE, W};
 use crate::font;
 use crate::img::{Img, Rgb8};
 use crate::look::{DrawnBall, Look, Pic};
@@ -753,7 +753,7 @@ impl PictureCtx {
             }
             // the name stands still once the ribbon is nearly in: it never slides through the edge of the frame
             if k > 0.85 {
-                let tx = (if left { 36 } else { W as i32 - 36 - mask.w as i32 }) + shake.round() as i32;
+                let tx = words_x(left, mask.w as i32, shake);
                 let ty = (y + (hgt - th) / 2.0).round() as i32;
                 match play {
                     Some(q) if q.more.is_some() => {
@@ -801,6 +801,13 @@ impl PictureCtx {
             }
         }
     }
+}
+
+/// The column a banner's words start at, `w` pixels wide: 36 pixels from their fighter's side, moved by the ribbon's
+/// `shake`. Words that would reach out of the safe zone from there (NEITHER ENGLISH NOR A HORN) are moved in.
+fn words_x(left: bool, w: i32, shake: f64) -> i32 {
+    let x = (if left { 36 } else { W as i32 - 36 - w }) + shake.round() as i32;
+    x.min(SAFE.2 - w).max(SAFE.0)
 }
 
 /// A banner whose name has two held-back runs ([`BannerPlay::more`]): every run of characters drawn where it stands
@@ -897,6 +904,29 @@ mod tests {
         assert!(s.squash(1, 10.5).is_none());
         assert!(s.squash(1, 9.9).is_none());
         assert_eq!(s.jolts(), vec![(10.0, 1.3)]);
+    }
+
+    /// The words of a banner stand in the part of the frame the apps leave visible, also while the ribbon shakes.
+    /// NEITHER ENGLISH NOR A HORN is the longest: its 26 letters are 310 pixels wide.
+    #[test]
+    fn a_banners_words_stay_inside_the_safe_zone() {
+        let long = font::text_mask("NEITHER ENGLISH NOR A HORN", 2).w as i32;
+        assert_eq!(long, 310);
+        for w in [60, 200, 304, long] {
+            for left in [true, false] {
+                for shake in [0.0, 3.0, -3.0] {
+                    let x = words_x(left, w, shake);
+                    assert!(
+                        SAFE.0 <= x && x + w <= SAFE.2,
+                        "{w} pixels, left {left}, shaken by {shake}: {x} to {}",
+                        x + w
+                    );
+                }
+            }
+        }
+        // a name that fits stands where it always did
+        assert_eq!(words_x(true, 200, -3.0), 33);
+        assert_eq!(words_x(false, 200, 3.0), 360 - 36 - 200 + 3);
     }
 
     #[test]

@@ -122,7 +122,7 @@ pub enum Command {
         intro: IntroPlan,
         number_size: f64,
     },
-    /// The preview is drawing (true) or idle (false), so background work can give way.
+    /// The preview or the review wall is playing (true) or neither is (false), so background work can give way.
     PreviewBusy(bool),
     /// Make the fight file of a draft for the queue: `Event::Enqueued` or `Event::EnqueueFailed`.
     Enqueue {

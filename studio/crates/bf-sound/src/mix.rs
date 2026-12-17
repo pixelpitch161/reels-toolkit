@@ -30,6 +30,35 @@ impl Sig {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+
+    /// How loud sample `i` is: its size, or the larger of the two channels'.
+    fn size(&self, i: usize) -> f64 {
+        match self {
+            Sig::Mono(x) => x[i].abs(),
+            Sig::Stereo(x) => x[i][0].abs().max(x[i][1].abs()),
+        }
+    }
+
+    /// The sound with its end made soft ([`Mix::soft_ends`]), if it stops while it still sounds.
+    fn softened(&self) -> Option<Sig> {
+        let n = self.len();
+        // two samples: the last one alone may stand where the wave crosses zero
+        let end = (n.saturating_sub(2)..n).map(|i| self.size(i)).fold(0.0, f64::max);
+        if end == 0.0 || (0..n).any(|i| self.size(i) * END_OPEN >= end) {
+            return None;
+        }
+        let w = ((END_FADE * SRF) as usize).min(n / 4);
+        let mut out = self.clone();
+        for j in 0..w {
+            // a raised cosine, from all of it down to nothing at the last sample
+            let g = 0.5 - 0.5 * dmath::cos(dmath::PI * (j as f64 + 0.5) / w as f64);
+            match &mut out {
+                Sig::Mono(x) => x[n - 1 - j] *= g,
+                Sig::Stereo(x) => x[n - 1 - j] = x[n - 1 - j].map(|v| v * g),
+            }
+        }
+        Some(out)
+    }
 }
 
 /// A one-voice note waiting for [`Mix::settle`]: its start sample and its frames.
@@ -45,12 +74,20 @@ pub struct Mix {
     order: Vec<String>,
     /// The one-voice notes waiting for [`Mix::settle`], by bus: `(start sample, frames)`.
     queue: BTreeMap<String, Vec<Waiting>>,
+    /// Whether a sound that stops while it still sounds is given a soft end ([`Mix::soft_ends`]).
+    soft: bool,
 }
 
 /// How long a one-voice note takes to fade out when the next one begins ([`Mix::note`]), in seconds.
 pub const VOICE_FADE: f64 = 0.03;
 /// One-voice notes that begin within this many seconds of each other are one event (a chord, a doubled octave).
 pub const SAME_EVENT: f64 = 0.001;
+/// How long a sound that stops while it still sounds takes to go out in a mix with soft ends
+/// ([`Mix::soft_ends`]), in seconds. Long enough that nothing of the stop is left above some 200 Hz, short enough
+/// that a swell that is cut on purpose still runs into the hit it leads to.
+pub const END_FADE: f64 = 0.008;
+/// A sound still sounds at its end when its last samples are over this part of its loudest (40 dB under it).
+pub const END_OPEN: f64 = 0.01;
 
 impl Mix {
     /// `Mix(dur)`: an empty mix of `dur` seconds (Python's default is 60.0).
@@ -61,7 +98,19 @@ impl Mix {
             buses: BTreeMap::new(),
             order: Vec::new(),
             queue: BTreeMap::new(),
+            soft: false,
         }
+    }
+
+    /// The same mix, where no sound stops dead (code review, Dec 16; the Composed arrangement): a sound placed on
+    /// it that still sounds at its last sample goes out over its last [`END_FADE`] seconds. The kit's voices are
+    /// cut at a set length, some while they still ring (a boom after two seconds, a drum after 0.4), and each cut
+    /// leaves a click; under its brick-wall mix nobody heard it, under the open one it stands in the quiet bars. A
+    /// sound that has died away by itself is placed as it is.
+    #[must_use]
+    pub fn soft_ends(mut self) -> Mix {
+        self.soft = true;
+        self
     }
 
     /// The length the mix was made with, in seconds.
@@ -105,6 +154,8 @@ impl Mix {
     /// # Panics
     /// Where Python's `round` raises: `t` is NaN or infinite.
     pub fn place(&mut self, bus: &str, sig: &Sig, t: f64, gain: f64, pan: f64) {
+        let soft = if self.soft { sig.softened() } else { None };
+        let sig = soft.as_ref().unwrap_or(sig);
         let b = self.bus_mut(bus);
         let start = t * SRF;
         assert!(start.is_finite(), "place: the time {t} s is not a finite number");
@@ -148,6 +199,8 @@ impl Mix {
         if !one_voice {
             return self.place(bus, sig, t, gain, pan);
         }
+        let soft = if self.soft { sig.softened() } else { None };
+        let sig = soft.as_ref().unwrap_or(sig);
         self.bus_mut(bus);
         let start = t * SRF;
         assert!(start.is_finite(), "note: the time {t} s is not a finite number");
@@ -259,6 +312,52 @@ mod tests {
             [[1.0, 2.0], [1.0, 2.0], [1.0, 2.0], [1.0, 2.0], [1.0, 2.0], [0.0, 0.0]]
         );
         assert_eq!(mix.bus_names(), ["y"]);
+    }
+
+    /// (code review, Dec 16) In a mix with soft ends a sound that stops while it still sounds goes out over its
+    /// last [`END_FADE`] seconds, so it leaves no click; one that has died away by itself, and every sound of a
+    /// plain mix (the Classic arrangement is the kit's, to the sample), is placed as it is.
+    #[test]
+    fn a_sound_that_stops_dead_goes_out_softly() {
+        let n = SR / 2;
+        let tone = |i: usize| dmath::sin(2.0 * dmath::PI * 55.0 * i as f64 / SRF + 1.0);
+        let cut: Vec<f64> = (0..n).map(tone).collect();
+        let gone: Vec<f64> = (0..n)
+            .map(|i| tone(i) * dmath::exp(-(i as f64) / (0.05 * SRF)))
+            .collect();
+        let w = (END_FADE * SRF) as usize;
+        // the last few samples' jump to silence is the click
+        let jump = |b: &[[f64; 2]], c: usize| b[n - 1][c].abs();
+        for one_voice in [false, true] {
+            let put = |sig: &Sig, soft: bool| {
+                let mut mix = if soft { Mix::new(1.0).soft_ends() } else { Mix::new(1.0) };
+                mix.note("x", sig, 0.0, 0.8, 0.0, one_voice);
+                mix.settle();
+                mix.bus("x").unwrap().to_vec()
+            };
+            let wide = Sig::Stereo(cut.iter().map(|&v| [v, -0.5 * v]).collect());
+            for sig in [&Sig::Mono(cut.clone()), &wide] {
+                let (plain, soft) = (put(sig, false), put(sig, true));
+                assert!(jump(&plain, 0) > 0.1, "the sound is not cut: {}", jump(&plain, 0));
+                assert!(jump(&soft, 0) < 1e-4 && jump(&soft, 1) < 1e-4, "{:?}", soft[n - 1]);
+                // all of it but its end is the same, and it goes out evenly: half way it is half as loud
+                assert_eq!(plain[..n - w], soft[..n - w]);
+                let half = n - w / 2;
+                assert!((soft[half][0] / plain[half][0] - 0.5).abs() < 0.01);
+                assert_eq!(soft[n..], plain[n..]);
+            }
+            assert_eq!(
+                put(&Sig::Mono(gone.clone()), false),
+                put(&Sig::Mono(gone.clone()), true)
+            );
+        }
+        // a sound shorter than the fade keeps most of itself; nothing at all stays nothing
+        let mut mix = Mix::new(0.01).soft_ends();
+        mix.place("x", &Sig::Mono(vec![1.0; 40]), 0.0, 1.0, -1.0);
+        mix.place("x", &Sig::Mono(Vec::new()), 0.0, 1.0, -1.0);
+        mix.place("x", &Sig::Mono(vec![0.0; 40]), 0.0, 1.0, -1.0);
+        let b = mix.bus("x").unwrap();
+        assert!(b[29][0] == 1.0 && b[39][0] < 0.05 && b[40][0] == 0.0);
     }
 
     #[test]

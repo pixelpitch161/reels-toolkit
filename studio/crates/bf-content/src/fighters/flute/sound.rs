@@ -520,12 +520,7 @@ impl FluteSound {
     /// noise. A fight whose FLUTE is not in that form plays nothing here.
     fn form2(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
         let k = self.k;
-        let rules = &ctx.rec.rules;
-        let form = match rules.get("forms") {
-            Some(Value::List(forms)) => forms.get(k).cloned(),
-            _ => None,
-        };
-        if rules.get("rework") != Some(&Value::Int(1)) || form != Some(Value::Int(2)) {
+        if ctx.rec.form(k) != 2 {
             return Ok(());
         }
         let bus = self.bus(ctx);

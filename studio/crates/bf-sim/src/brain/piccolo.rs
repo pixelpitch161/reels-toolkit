@@ -147,6 +147,11 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     true
 }
 
+/// Whether the form's own special `ab` cannot start now: it is still going, or another has the Piccolo's body.
+pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
+    takes(f, k, &ab.kind) && f.brain.piccolo[k].sp.taken(&ab.kind)
+}
+
 /// The enemy is thrown along `away`, and the rope it meets next (within 1.2 s) hits it again for `dmg`.
 fn throw_to_rope(f: &mut Fight, k: usize, st: &mut State, away: V2, boost: f64, dmg: f64) {
     let o = 1 - k;

@@ -15,7 +15,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "A chunky muted strum splashes out as a shockwave.",
         "For 8 beats it strums twice as fast: twice the waves.",
-        "A spinning waterspout chases the enemy round the ring, below 25 HP.",
+        "A spinning waterspout chases the enemy round the ring, below 250 HP.",
     ],
     colour: "Pink",
     usually_plays: "Chords",

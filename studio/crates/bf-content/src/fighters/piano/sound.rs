@@ -165,11 +165,6 @@ impl Sound for PianoSound {
         (260.0, 4200.0)
     }
 
-    /// `self.bus = 'piano'`.
-    fn bus(&self, _ctx: &MusicCtx) -> String {
-        "piano".to_string()
-    }
-
     /// A hammered low chord: the key's root in octaves and the fifth, struck hard.
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
         let bus = self.bus(ctx);

@@ -9,6 +9,7 @@ use bf_app::model::queue::{FailHint, JobState, STEP_ORDER, StepKey};
 use bf_app::screens::render::{step_note, step_title};
 use bf_app::seam::Command;
 use bf_app::state::{Action, QueueAction, TakeView, ViewModel};
+use bf_app::theme::TEXT;
 use egui::accesskit::Role;
 use egui::{Event, Modifiers, PointerButton, Pos2, pos2};
 use egui_kittest::Harness;
@@ -124,6 +125,9 @@ fn the_step_table() {
     assert_eq!(step_note(StepKey::Encode), "");
     assert_eq!(step_note(StepKey::Frames), "", "the frame count is the job's own");
     assert_eq!(step_note(StepKey::Verify), "Length, loop and flashes again, on the mp4");
+    // It shows before the check has run, so it says what the check looks for and never a result.
+    assert_eq!(step_note(StepKey::Loudness), "The opening about as loud as the ending");
+    assert_eq!(step_note(StepKey::Flashes), "At most 3 flashes in any second");
 }
 
 #[test]
@@ -291,6 +295,45 @@ fn dragging_reorders() {
     control(&harness, ALTO_ROW).click();
     harness.run();
     assert_eq!(queue_actions(&harness).last(), Some(&QueueAction::Select(ALTO)));
+}
+
+/// The line that shows where a dragged video would go is on the side it lands on: above the row it is over when it
+/// moves up the line, under it when it moves down.
+#[test]
+fn the_drop_line_is_where_the_video_lands() {
+    let _gpu = gpu();
+    let harp_row = "Harp vs Violin, seed 88";
+    for (from_row, to_row, place, down) in [(harp_row, ALTO_ROW, 0, false), (ALTO_ROW, harp_row, 2, true)] {
+        let (vm, _, harp) = three_waiting();
+        let mut harness = showing(REF, vm);
+        let from = control(&harness, from_row).rect().center();
+        let to = control(&harness, to_row).rect();
+        press(&harness, from, true);
+        harness.run();
+        for i in 1..=8 {
+            let t = i as f32 / 8.0;
+            let y = from.y + (to.center().y - from.y) * t;
+            harness.event(Event::PointerMoved(pos2(from.x, y)));
+            harness.run();
+        }
+        let lines: Vec<f32> = (harness.output().shapes.iter())
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.fill == TEXT && r.rect.height() == 2.0 => Some(r.rect.center().y),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            lines,
+            [if down { to.max.y - 1.0 } else { to.min.y + 1.0 }],
+            "{from_row}"
+        );
+        press(&harness, to.center(), false);
+        harness.run();
+        let id = if down { ALTO } else { harp };
+        assert_eq!(queue_actions(&harness), vec![QueueAction::Move { id, to: place }]);
+        let shown = harness.state().state.vm.queue.shown();
+        assert_eq!(shown.iter().skip(1).position(|j| *j == id), Some(place), "{shown:?}");
+    }
 }
 
 #[test]

@@ -438,7 +438,6 @@ impl TitleCard {
         })
     }
 
-    /// `WORDS`: where the three words rest, in the order they slam in.
     /// This card with the opening's hooks `fx` (the intro card hooks, 2026-12-09). With `together` the slams
     /// change order on the card's own timeline: the left name on beat 1, the right name a tenth of a second
     /// after it, VS on beat 3 (beat 2 is the blocks'); every slam's light, dust, crack, ball and jolt follows.
@@ -453,6 +452,7 @@ impl TitleCard {
         self
     }
 
+    /// `WORDS`: where the three words rest, in the order they slam in.
     pub fn words(&self) -> &[Word; 3] {
         &self.layout.words
     }
@@ -592,7 +592,9 @@ impl TitleCard {
 
     /// The words of one door: each word of this panel that is up at `t`, stamped on a layer of its own and laid
     /// over the door. `VS` is on both doors, each keeping its half, so the word splits with them. A word that
-    /// has settled on the shut card is filed in `log`, once.
+    /// has settled on the shut card is filed in `log`, once: on the classic card from 6 % off its size (the kit's
+    /// rule), on the bold card only at its own size, as a word that is as big as fits (REMATCH) reaches out of the
+    /// safe zone while it lands and while it swells on beat 4.
     fn words_on(&self, side: usize, t: f64, off: f64, layer: &mut RgbF, alpha: &mut Img<f64>, log: &mut DrawLog) {
         let side_of = layout::side();
         for (j, word) in self.layout.words.iter().enumerate() {
@@ -607,7 +609,8 @@ impl TitleCard {
             } else {
                 self.name_cols[j / 2].map(|c| np::clip(c * 0.85 + 50.0, 0.0, 255.0))
             };
-            let settled = (k - 1.0).abs() < 0.06 && a >= 1.0 && off == 0.0;
+            let near = if self.is_bold() { 1e-6 } else { 0.06 };
+            let settled = (k - 1.0).abs() < near && a >= 1.0 && off == 0.0;
             let halved = word.panel == Panel::Both;
             // (the opening's look) the names and VS hop on the beat and shine
             let styled = self.opening.as_ref().is_some_and(|fx| fx.styled());
@@ -620,11 +623,12 @@ impl TitleCard {
             // the stamps: one a line (#38, scaled about the block), the turned middle word (#54), or the word
             let (mut stamped, texts, note): (_, Vec<&str>, bool) = if let Some(lines) = &word.lines {
                 let l: Vec<(&str, f64, f64)> = lines.iter().map(|(ln, dy)| (ln.as_str(), cx, cy + dy * k)).collect();
-                let stamped = words::stamp_words(W, H, &l, word.scale, k, col, a, 0.0);
+                let stamped = words::stamp_words(W, H, &l, word.scale, k, col, a, 0.0, false);
                 // note=settled and (spec['side'] == side or side == 0), each line
                 (stamped, l.iter().map(|l| l.0).collect(), !halved || side == 0)
             } else if let Some((text, ang)) = &word.middle {
-                let stamped = words::stamp_words(W, H, &[(text.as_str(), cx, cy)], word.scale, k, col, a, *ang);
+                let one = [(text.as_str(), cx, cy)];
+                let stamped = words::stamp_words(W, H, &one, word.scale, k, col, a, *ang, self.is_bold());
                 // note=settled and side == 0
                 (stamped, vec![text.as_str()], side == 0)
             } else {

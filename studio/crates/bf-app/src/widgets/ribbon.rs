@@ -59,8 +59,9 @@ pub fn t_of(x: f32, left: f32, width: f32) -> f32 {
     if t.is_nan() { 0.0 } else { t.clamp(0.0, DUR) }
 }
 
-/// How a lead in engine HP becomes the share of a side the ribbon fills (US6). One scale is kept for a pair: the
-/// biggest lead among its first 20 fits fills a side; before that, 42 HP does.
+/// How a lead in engine HP becomes the share of a side the ribbon fills (US6). One scale is kept for the desk's pair:
+/// the biggest lead among its first 20 fits fills a side; before that, 42 HP does. The review wall's fights, seen
+/// side by side, have the scale [`RibbonScale::of`] them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RibbonScale {
     /// The lead, in engine HP, that fills a side.
@@ -76,7 +77,17 @@ impl RibbonScale {
         if fits.len() < SCALE_FITS {
             return None;
         }
-        let full = fits
+        RibbonScale::biggest(fits)
+    }
+
+    /// The scale of fights shown side by side: the biggest lead of them all. The default when none has a lead that
+    /// can be used.
+    pub fn of(shown: &[StoryView]) -> RibbonScale {
+        RibbonScale::biggest(shown).unwrap_or_default()
+    }
+
+    fn biggest(fights: &[StoryView]) -> Option<RibbonScale> {
+        let full = fights
             .iter()
             .flat_map(|f| f.lead.iter().map(|&(_, l)| l.abs()))
             .filter(|l| l.is_finite())
@@ -319,6 +330,19 @@ mod tests {
         assert_eq!(RibbonScale::from_fits(&fits(23)), Some(RibbonScale { full: 23.0 }));
         assert_eq!(RibbonScale::DEFAULT, RibbonScale { full: 42.0 });
         assert_eq!(RibbonScale::default(), RibbonScale::DEFAULT);
+    }
+
+    /// The review wall's curves are told apart by a scale of their own, whatever pair is open on the desk (review of
+    /// 2026-12-16: they took the desk's pair's scale).
+    #[test]
+    fn fights_side_by_side_have_the_scale_of_their_biggest_lead() {
+        assert_eq!(RibbonScale::of(&fits(3)), RibbonScale { full: 3.0 });
+        assert_eq!(RibbonScale::of(&[]), RibbonScale::DEFAULT);
+        let flat = StoryView {
+            lead: vec![(10.0, 0.0), (20.0, f32::NAN)],
+            ..story()
+        };
+        assert_eq!(RibbonScale::of(&[flat]), RibbonScale::DEFAULT);
     }
 
     #[test]

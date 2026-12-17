@@ -16,7 +16,7 @@ use crate::lighting::{Lights, shade};
 use crate::np;
 use crate::pil;
 use crate::raster::Frame;
-use crate::scene::{self, BARRIER_H, BARRIER_R, CORNERS, FLOOR_Y, POST_H, R_BALL, ROPE_Y, to_world};
+use crate::scene::{self, FLOOR_Y, ROPE_Y, to_world};
 use crate::v3;
 
 fn ink(col: V3) -> [u8; 3] {
@@ -1061,8 +1061,6 @@ impl PictureCtx {
     fn venue_board(&self, fr: &mut Frame, cam: &Cam, j: usize, t: f64, led: &[char], scroll: i64) {
         let v = self.ven();
         let b = &self.scene.barrier[j];
-        let wk = self.win_k(t);
-        let led_col = self.led_colour(b.am, t, wk);
         let k = (b.am / (2.0 * dmath::PI) * 64.0).floor() as i64;
         let g = &self.show.grid;
         match v.kind {
@@ -1130,8 +1128,6 @@ impl PictureCtx {
                 fr.poly(cam, &b.q, wood, true);
                 let top = cam.wp(&b.q[2..4]);
                 pil::line(&mut fr.pil, &[top[0], top[1]], &[226, 184, 96], 1);
-                let mid = cam.wp(&[v3::mean(&b.q[0..2]), v3::mean(&b.q[2..4])]);
-                let _ = mid;
             }
             Kind::Rock => {
                 fr.poly(cam, &b.q, [70.0, 72.0, 78.0], true);
@@ -1296,7 +1292,6 @@ impl PictureCtx {
                     let bot = cam.wp(&[[b.q[2][0], h, b.q[2][2]]]);
                     pil::line(&mut fr.pil, &[bot[0], gl[0]], &[150, 180, 210], 1);
                 }
-                let _ = led_col;
             }
         }
         // ring reacts (F25): on a shock the barrier darkens and its top edge bends in, lit in the hitter's colour,
@@ -1551,7 +1546,7 @@ impl PictureCtx {
             Kind::Lights => {
                 self.confetti(img, t, &[self.col[0], self.col[1], [240.0, 240.0, 240.0]], false);
                 // floodlight towers at the top corners
-                for (k, x) in [(0, 26.0), (1, 334.0)] {
+                for x in [26.0, 334.0] {
                     let y = 30.0;
                     add_soft(img, x, y, 90.0, [220.0, 230.0, 255.0], 0.30);
                     for r in 0..3 {
@@ -1561,7 +1556,6 @@ impl PictureCtx {
                             add_soft(img, lx, ly, 9.0, [230.0, 240.0, 255.0], 0.5);
                         }
                     }
-                    let _ = k;
                     // the beams down to the field
                     let tip = (180.0, 520.0);
                     add_poly(
@@ -1821,11 +1815,4 @@ impl PictureCtx {
             }
         }
     }
-}
-
-/// Unused now; kept for the build of a picked arena.
-#[allow(dead_code)]
-fn _corners() -> [[f64; 2]; 4] {
-    let _ = (BARRIER_H, BARRIER_R, POST_H, R_BALL);
-    CORNERS
 }

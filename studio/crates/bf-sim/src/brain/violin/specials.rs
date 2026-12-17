@@ -86,6 +86,13 @@ pub struct Sp {
     dur: f64,
 }
 
+impl Sp {
+    /// A special has the body, or waits for it: another cannot start until it is done.
+    pub(super) fn going(&self) -> bool {
+        self.mv.is_some()
+    }
+}
+
 fn lim(f: &Fight) -> f64 {
     f.rules.a - f.rules.r
 }

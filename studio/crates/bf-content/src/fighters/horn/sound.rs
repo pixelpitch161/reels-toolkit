@@ -349,7 +349,8 @@ impl HornSound {
                     for (j, up) in [0, 4, 7, 10].iter().enumerate() {
                         note(mix, on_scale(ctx, r + up), 0.07, 0.9, t + j as f64 * 0.05, 0.14, 0.0)?;
                     }
-                    note(mix, r + 12, dur - 0.2, 1.0, t + 0.2, 0.22, 0.0)?;
+                    // a dash that starts next to the ropes is over before the run is: its top note is a short one
+                    note(mix, r + 12, (dur - 0.2).max(0.05), 1.0, t + 0.2, 0.22, 0.0)?;
                     fx(mix, synth::whoosh(dur, 400.0, 6500.0, false, seed), t, 0.2, 0.0);
                     fx(mix, synth::thud(0.4, 180.0, 40.0, seed), t, 0.34, 0.0);
                 }

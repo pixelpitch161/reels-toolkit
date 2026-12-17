@@ -10,7 +10,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "Tremolo: for 4 beats every mallet buzzes in a pair and lands twice",
         "Dead stroke: the next mallet to land pins the enemy in place",
-        "Five octaves: 61 mallets fan out in one rising sweep, below 25 HP",
+        "Five octaves: 61 mallets fan out in one rising sweep, below 250 HP",
     ],
     colour: "Jacaranda",
     usually_plays: "Melody",
@@ -51,7 +51,7 @@ mod tests {
                 assert!(!text.to_uppercase().contains(retired), "{text:?}");
             }
         }
-        assert!(c.abilities[2].ends_with("below 25 HP"));
+        assert!(c.abilities[2].ends_with("below 250 HP"));
         assert!(c.tags.iter().all(|t| t.starts_with('#') && *t == t.to_lowercase()));
         assert_eq!(crate::fighters::card("MARIMBA"), Some(c));
     }

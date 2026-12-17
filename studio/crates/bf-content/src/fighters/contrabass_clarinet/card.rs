@@ -12,7 +12,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "It sinks into a fog bank and attacks pass straight through it",
         "The low notes rattle like an outboard motor: double speed, a blast every two beats",
-        "One enormous ship's horn blast across the whole ring, below 25 HP",
+        "One enormous ship's horn blast across the whole ring, below 250 HP",
     ],
     colour: "Abyss teal",
     usually_plays: "Bass",

@@ -222,7 +222,7 @@ pub(crate) fn panic_text(payload: Box<dyn std::any::Any + Send>) -> String {
 /// What the band check needs to know of a fight: the kit's `M.SOUNDS` and `M.bed.buses`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BandPlan {
-    /// Per fighter (left corner first): its bus (`Sound.bus`, its name in lower case) and its band in Hz
+    /// Per fighter (left corner first): its bus (`Sound.bus`, see [`bf_content::fighter_buses`]) and its band in Hz
     /// (`Sound.band`).
     pub sounds: [(String, (f64, f64)); 2],
     /// The buses the fighters must sit above: the bed's own, in the order the theme lists them, then `fx`
@@ -250,17 +250,16 @@ impl BandPlan {
         let missing = |what: &str| ContentError::Sound(format!("the fight file's {what} has no sound in this app"));
         let theme = bf_content::themes::theme(&ff.music.theme).ok_or_else(|| missing("theme"))?;
         let bed = theme.bed(&ff.music.arrangement, &theme.options_of(ff)?)?;
-        let part = |k: usize| -> Result<(String, (f64, f64)), ContentError> {
+        let [a, b] = bf_content::fighter_buses(ff)?;
+        let part = |k: usize, bus: String| -> Result<(String, (f64, f64)), ContentError> {
             let name = ff.fighters.get(k).ok_or_else(|| missing("fighter list"))?;
             let sound = bf_content::fighters::sound(name, k, ff).ok_or_else(|| missing("fighter"))?;
-            // `Sound::bus` needs the music context of a recording, which a fight file alone does not give;
-            // it is the fighter's name in lower case (`self.name.lower()`), and no part overrides it
-            Ok((name.to_lowercase(), sound.band()))
+            Ok((bus, sound.band()))
         };
         let mut bed_buses: Vec<String> = bed.buses().iter().map(|(bus, _)| (*bus).to_string()).collect();
         bed_buses.push("fx".to_string());
         Ok(BandPlan {
-            sounds: [part(0)?, part(1)?],
+            sounds: [part(0, a)?, part(1, b)?],
             bed_buses,
             composed: ff.music.arrangement == bf_content::themes::COMPOSED,
             floor: -ff.music.band_level.unwrap_or(0.0).max(0.0)
@@ -271,9 +270,10 @@ impl BandPlan {
 
 impl BandPlan {
     /// The buses a fighter is measured against: [`BandPlan::bed_buses`] each once (the Composed bed lists `fx`
-    /// itself, and it is added again after it), and never a fighter's own bus (a theme whose band has a part of
-    /// the same name as a fighter, such as the hot jazz band's tuba under a TUBA, plays it on the fighter's bus,
-    /// and a fighter measured against itself could never be heard over it, however far it was turned up).
+    /// itself, and it is added again after it), and never a fighter's own bus (under the Classic arrangement a band
+    /// with a part of the same name as a fighter, such as the hot jazz band's tuba under a TUBA, plays it on the
+    /// fighter's bus, and a fighter measured against itself could never be heard over it, however far it was turned
+    /// up; under Composed the fighter has a bus of its own, and the band's tuba is part of the band).
     pub fn bed(&self) -> Vec<&str> {
         let mut bed: Vec<&str> = Vec::new();
         for b in &self.bed_buses {
@@ -613,6 +613,30 @@ mod tests {
     fn counts_are_grouped_in_thousands() {
         let shown: Vec<String> = [0, 244, 1000, 5503, 1_234_567].into_iter().map(thousands).collect();
         assert_eq!(shown, ["0", "244", "1,000", "5,503", "1,234,567"]);
+    }
+
+    /// Under Composed a fighter has a bus of its own, so the band's player of its instrument is part of what it must
+    /// stand above, as the rest of the band is (review of 2026-12-16: the DRUMS were never measured against the
+    /// band's drum kit). The plan's buses are the ones the soundtrack is built on.
+    #[test]
+    fn a_fighter_is_measured_against_the_bands_player_of_its_instrument() {
+        let rec = bf_core::recording::Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec"))
+            .unwrap();
+        let path = bf_testdata::repo_root().join("studio/fights/flute_vs_trombone.toml");
+        let mut ff = FightFile::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        // its band has a flute
+        ff.music.theme = "samurai_duel".into();
+        ff.music.arrangement = bf_content::themes::COMPOSED.into();
+        let plan = BandPlan::of(&ff).unwrap();
+        assert!(
+            plan.bed().contains(&"flute"),
+            "the band's flute is left out: {:?}",
+            plan.bed()
+        );
+        let show = Show::new(&rec, &ff).unwrap();
+        let build = bf_content::SoundBuild::new(&show, &rec, &ff).unwrap();
+        let built = build.plan(None).unwrap().parts.map(|p| p.bus);
+        assert_eq!(plan.sounds.clone().map(|(bus, _)| bus), built);
     }
 
     #[test]

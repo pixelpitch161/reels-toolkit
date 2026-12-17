@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use bf_core::fightfile::{VENUE_MOODS, VENUES};
-use chrono::{NaiveDate, NaiveDateTime, TimeZone as _};
+use chrono::NaiveDate;
 
 use super::{AppState, Effect};
 use crate::model::autopilot::{
@@ -35,7 +35,7 @@ use crate::model::requests::RequestRow;
 use crate::model::shortlist::{FilterSpec, SearchState};
 use crate::model::story::{self, StoryView};
 use crate::model::take::Frame;
-use crate::model::{View, balance::BalanceStats};
+use crate::model::{JobId, View, balance::BalanceStats};
 use crate::seam::{Command, Event, FindStep};
 
 /// What the Autopilot view draws from.
@@ -178,6 +178,8 @@ pub enum AutopilotAction {
 
 /// The words of a pair that Stop caught before its fights were found.
 pub const STOPPED: &str = "Stopped before its fights were found.";
+/// The words of a pair skipped on the wall when the app is updated.
+pub const OUTDATED: &str = "Skipped, and its fights were found by an older version of the app.";
 /// How long the PC must be quiet before the usual run starts by itself (When the PC is idle), in seconds.
 const SELF_START_IDLE: u64 = 600;
 /// The nightly start's window ends at this hour (1:00 to 6:00 AM).
@@ -224,23 +226,6 @@ pub(crate) struct Lane {
     paused: bool,
 }
 
-/// The PC's local time at `secs` (seconds since 1970 UTC).
-fn local(secs: u64) -> NaiveDateTime {
-    let secs = i64::try_from(secs).unwrap_or(i64::MAX);
-    chrono::Local
-        .timestamp_opt(secs, 0)
-        .earliest()
-        .map_or_else(NaiveDateTime::default, |t| t.naive_local())
-}
-
-/// The local time `at` in seconds since 1970 UTC (a time skipped by a clock change: an hour later).
-fn utc_of(at: NaiveDateTime) -> u64 {
-    let of = |t: NaiveDateTime| chrono::Local.from_local_datetime(&t).earliest();
-    of(at)
-        .or_else(|| of(at + chrono::Duration::hours(1)))
-        .map_or(0, |t| u64::try_from(t.timestamp()).unwrap_or(0))
-}
-
 /// The request a draft names, as the history links it (`queue_run::video_facts`' rule).
 fn link_of(d: &Draft) -> Option<RequestLink> {
     d.request.fight.clone().map(|fight| {
@@ -256,11 +241,12 @@ fn link_of(d: &Draft) -> Option<RequestLink> {
 
 /// The queue's job of a run's pick: the job whose facts carry run `run`, with `fighters` and the picked `seed`.
 fn job_of_pick<'a>(queue: &'a Queue, run: u64, fighters: &[String; 2], seed: u64) -> Option<&'a Job> {
-    queue.jobs.iter().find(|j| {
-        j.spec.seed == seed
-            && j.spec.fighters.as_ref() == Some(fighters)
-            && j.spec.facts.as_ref().and_then(|f| f.run) == Some(run)
-    })
+    (queue.jobs.iter()).find(|j| j.spec.seed == seed && of_run(j, run, fighters))
+}
+
+/// Whether `job` is a video of run `run`'s pair `fighters`.
+fn of_run(job: &Job, run: u64, fighters: &[String; 2]) -> bool {
+    job.spec.fighters.as_ref() == Some(fighters) && job.spec.facts.as_ref().and_then(|f| f.run) == Some(run)
 }
 
 /// What the render's checks fixed, in their words: the sentences of the job's check notes that say a fix was made
@@ -818,13 +804,16 @@ impl AppState {
         }
         let now = self.clock.now();
         let hold_at = match plan.when {
-            When::Tonight { hour, minute } if by_itself => Some(utc_of(ap::self_start_time(local(now), hour, minute))),
-            When::Tonight { hour, minute } => Some(utc_of(ap::next_time(local(now), hour, minute))),
+            When::Tonight { hour, minute } if by_itself => {
+                Some(ap::utc_of(ap::self_start_time(ap::local_of(now), hour, minute)))
+            }
+            When::Tonight { hour, minute } => Some(ap::utc_of(ap::next_time(ap::local_of(now), hour, minute))),
             When::Now | When::Idle => None,
         };
         let book = &mut self.vm.autopilot.book;
         book.run = Some(Run {
             id: book.next_run,
+            version: crate::version::VERSION.to_string(),
             trust: plan.trust,
             when: plan.when,
             hold_at,
@@ -956,13 +945,21 @@ impl AppState {
     }
 
     /// Each picked, queued or rendering pair follows its job in the queue: the job whose facts carry this run, with
-    /// the pair's fighters and the picked seed. A job taken out of the queue fails the pair.
+    /// the pair's fighters and the picked seed. A job taken out of the queue fails the pair. A failed pair whose video
+    /// is queued again ("Queue again") follows it again.
     fn follow_jobs(&mut self, fx: &mut Vec<Effect>) {
         let Some(run) = self.vm.autopilot.book.run.as_ref() else {
             return;
         };
         let id = run.id;
         let queue = &self.vm.queue;
+        // the jobs pairs follow already: a run may have the same two fighters twice
+        let mut followed: BTreeSet<JobId> = (run.pairs.iter())
+            .filter_map(|p| match p.stage {
+                Stage::Queued { job } | Stage::Rendering { job } | Stage::Done { job, .. } => Some(job),
+                _ => None,
+            })
+            .collect();
         let mut moves = Vec::new();
         for (i, p) in run.pairs.iter().enumerate() {
             let job = match p.stage {
@@ -980,6 +977,11 @@ impl AppState {
                         continue;
                     }
                 },
+                Stage::Failed { .. } => queue.jobs.iter().find(|j| {
+                    !matches!(j.state, JobState::Failed { .. } | JobState::Cancelled)
+                        && of_run(j, id, &p.fighters)
+                        && followed.insert(j.id)
+                }),
                 _ => continue,
             };
             let Some(job) = job else {
@@ -1038,7 +1040,7 @@ impl AppState {
         {
             return;
         }
-        let now = local(self.clock.now());
+        let now = ap::local_of(self.clock.now());
         let today: NaiveDate = now.date();
         if book.self_started == Some(today) {
             return;
@@ -1188,7 +1190,7 @@ impl AppState {
     }
 
     /// The next posting day for the run's pair `pair` (Ready to post): by the posting rule from now, skipping the
-    /// days of videos not uploaded yet and of this run's other pairs.
+    /// days that already have a video, uploaded or not, and those of this run's other pairs.
     fn next_post_day(&self, pair: usize) -> Option<NaiveDate> {
         let run = self.vm.autopilot.book.run.as_ref()?;
         let mut taken: BTreeSet<NaiveDate> = self
@@ -1196,7 +1198,6 @@ impl AppState {
             .history
             .fights
             .iter()
-            .filter(|row| !row.uploaded)
             .filter_map(|row| row.video.as_ref()?.post_day)
             .collect();
         taken.extend(
@@ -1206,7 +1207,7 @@ impl AppState {
                 .filter(|(i, _)| *i != pair)
                 .filter_map(|(_, p)| p.post_day),
         );
-        let now = local(self.clock.now());
+        let now = ap::local_of(self.clock.now());
         ap::post_days(&taken, now, self.vm.autopilot.book.rules.post, 1)
             .first()
             .copied()
@@ -1243,9 +1244,15 @@ impl AppState {
     /// hold never reached it (the app closed before the engine's answer) and is undone: with Find fights, I pick
     /// the pair goes back on the wall, its fights and place kept; with the other two it is found and picked again,
     /// its posting day given anew. Nothing else is sent again.
+    ///
+    /// A run whose fights another version of the app found (`Run::version`): a seed may be another fight now, so a
+    /// pair waiting on the wall waits to be found again, and a skipped one is let go (its request is still in the
+    /// list). A job in the queue has its own fight file and stays.
     pub fn set_autopilot_book(&mut self, mut book: AutopilotBook) {
         if let Some(run) = book.run.as_mut() {
             let (id, picks) = (run.id, run.trust.picks());
+            let outdated = run.version != crate::version::VERSION;
+            run.version = crate::version::VERSION.to_string();
             for p in &mut run.pairs {
                 match p.stage {
                     Stage::Balancing { .. } | Stage::Searching { .. } => p.stage = Stage::Waiting,
@@ -1258,6 +1265,16 @@ impl AppState {
                         p.post_day = None;
                     }
                     _ => {}
+                }
+                if outdated && matches!(p.stage, Stage::OnWall | Stage::Skipped) {
+                    p.stage = match p.stage {
+                        Stage::OnWall => Stage::Waiting,
+                        _ => Stage::Failed {
+                            reason: OUTDATED.to_string(),
+                        },
+                    };
+                    p.order.clear();
+                    p.shown = 0;
                 }
             }
             // a pair picked (its job in the queue), queued or done was sent to the queue before the app closed:

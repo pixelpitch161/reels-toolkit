@@ -974,9 +974,9 @@ mod tests {
         }
     }
 
-    /// Everything that arrives up to and including the first event `done` accepts (waiting up to `WAIT` for it),
-    /// then whatever follows until 50 ms of quiet.
-    fn drain_until(handle: &EngineHandle, done: impl Fn(&Event) -> bool) -> Vec<Event> {
+    /// Everything that arrives up to and including the first event `done` accepts (waiting up to `WAIT` for it). What
+    /// is at work goes on.
+    fn up_to(handle: &EngineHandle, done: impl Fn(&Event) -> bool) -> Vec<Event> {
         let mut events = Vec::new();
         let start = Instant::now();
         loop {
@@ -985,13 +985,20 @@ mod tests {
                     let last = done(&e);
                     events.push(e);
                     if last {
-                        break;
+                        return events;
                     }
                 }
                 None if start.elapsed() >= WAIT => panic!("the awaited event never came; got {events:?}"),
                 None => std::thread::sleep(Duration::from_millis(1)),
             }
         }
+    }
+
+    /// Everything that arrives up to and including the first event `done` accepts (waiting up to `WAIT` for it),
+    /// then whatever follows until 50 ms of quiet. (A run in `Pace::Live` sends something every 40 ms: this takes all
+    /// of it, to its end.)
+    fn drain_until(handle: &EngineHandle, done: impl Fn(&Event) -> bool) -> Vec<Event> {
+        let mut events = up_to(handle, done);
         let mut quiet = Instant::now();
         while quiet.elapsed() < QUIET {
             match handle.poll() {
@@ -2002,6 +2009,8 @@ mod tests {
         assert_eq!(drain_until(&handle, is_roster).len(), 1);
     }
 
+    /// What a run in `Pace::Live` sends comes 40 ms apart, less than the quiet `drain_until` ends with: the second
+    /// command goes out as soon as the first run has begun (`up_to`), while it goes on.
     #[test]
     fn a_newer_command_replaces_the_work_in_progress() {
         let handle = engine(Pace::Live);
@@ -2012,13 +2021,16 @@ mod tests {
             draft: flute_trombone(None),
             filters: FilterSpec::default(),
         });
-        drain_until(&handle, |e| matches!(e, Event::Shortlist { r#gen: 1, .. }));
+        up_to(&handle, |e| matches!(e, Event::Shortlist { r#gen: 1, .. }));
         handle.send(Command::StartSearch {
             r#gen: 2,
             draft: flute_trombone(None),
             filters: FilterSpec::default(),
         });
-        let events = drain_until(&handle, is_stopped_list);
+        let events = drain_until(
+            &handle,
+            |e| matches!(e, Event::Shortlist { r#gen: 2, .. } if is_stopped_list(e)),
+        );
         let lists = lists(&events);
         let first_new = lists.iter().position(|(g, _)| *g == 2).unwrap();
         assert!(lists[first_new..].iter().all(|(g, _)| *g == 2), "{lists:?}");
@@ -2030,12 +2042,13 @@ mod tests {
             r#gen: 1,
             draft: flute_trombone(None),
         });
-        drain_until(&handle, |e| matches!(e, Event::BalanceProgress { r#gen: 1, .. }));
+        up_to(&handle, |e| matches!(e, Event::BalanceProgress { r#gen: 1, .. }));
         handle.send(Command::AutoBalance {
             r#gen: 2,
             draft: flute_trombone(None),
         });
-        let events = drain_until(&handle, |e| matches!(e, Event::Balanced { .. }));
+        let events = drain_until(&handle, |e| matches!(e, Event::Balanced { r#gen: 2, .. }));
+        assert!(!events.iter().any(|e| matches!(e, Event::Balanced { r#gen: 1, .. })));
         let gens: Vec<u64> = events
             .iter()
             .filter_map(|e| match e {
@@ -2080,13 +2093,13 @@ mod tests {
         let marker = |handle: &EngineHandle| {
             // Commands are taken in order, so once the roster is back the stop before it has been taken.
             handle.send(Command::LoadRoster);
-            drain_until(handle, is_roster);
+            up_to(handle, is_roster);
         };
         handle.send(Command::AutoBalance {
             r#gen: 1,
             draft: flute_trombone(None),
         });
-        drain_until(&handle, |e| matches!(e, Event::BalanceProgress { .. }));
+        up_to(&handle, |e| matches!(e, Event::BalanceProgress { .. }));
         handle.send(Command::StopBalance);
         marker(&handle);
         handle.send(Command::StartSearch {
@@ -2094,7 +2107,7 @@ mod tests {
             draft: flute_trombone(None),
             filters: FilterSpec::default(),
         });
-        drain_until(&handle, |e| matches!(e, Event::Shortlist { .. }));
+        up_to(&handle, |e| matches!(e, Event::Shortlist { .. }));
         handle.send(Command::StopSearch);
         marker(&handle);
         // Once stopped, neither sends anything more.

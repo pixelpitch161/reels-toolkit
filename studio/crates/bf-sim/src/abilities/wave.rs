@@ -5,6 +5,10 @@
 //! front passes the enemy (half a ball radius short of the enemy's centre) it hits once: `dmg`, a knock straight away
 //! from the ring's centre, and its slow if it has one ([`crate::abilities::shockwave::slow`]). On its way it clears
 //! the enemy's projectiles.
+//!
+//! The kit asks whether the front reached the enemy by its own way in this step: an enemy that runs toward the ring
+//! can be beyond the front before a step and behind it after, and is then never hit (one ring in eight). From the
+//! second edition of the fight rework's ground rules on, a ring hits an enemy as soon as it is behind its front.
 
 use crate::abilities::{self, param, shockwave};
 use crate::fight::{Fight, Wave};
@@ -50,6 +54,7 @@ pub fn ring(fight: &mut Fight, k: usize, ab: &AbilityCfg, kind: &str) {
 /// in this step, and clears the enemy projectiles in the band its front swept; a ring at its final radius is gone.
 pub fn step(fight: &mut Fight, dt: f64) {
     let r = fight.rules.r;
+    let second = fight.rules.edition() >= 2;
     // Python walks `self.waves` and nothing in the loop adds or removes a ring, so an index walk is the same.
     for i in 0..fight.waves.len() {
         let w = &mut fight.waves[i];
@@ -60,9 +65,9 @@ pub fn step(fight: &mut Fight, dt: f64) {
         let rel = geom::sub(fight.balls[o].p, c);
         let dist = geom::hypot(rel);
         // `r0 < dist - R * 0.5 <= W['r'] + 1e-9`: the front reaches the enemy, half a ball radius short of its centre,
-        // in this step
+        // in this step (under the second edition it need not have been ahead of the front before it)
         let reach = dist - r * 0.5;
-        if !w.hit && r0 < reach && reach <= front + 1e-9 {
+        if !w.hit && (second || r0 < reach) && reach <= front + 1e-9 {
             w.hit = true;
             let (dmg, knock, slow, stun, grow) = (w.dmg, w.knock, w.slow, w.stun, w.grow);
             let detune = w.detune.clone();

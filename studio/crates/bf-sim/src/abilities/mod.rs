@@ -97,6 +97,23 @@ pub fn has(fight: &Fight, k: usize, kind: &AbilityKind) -> bool {
         .any(|own| std::mem::discriminant(own) == tag && (!whole || own == kind))
 }
 
+/// Whether fighter `k`'s ability `ab` would do nothing if it fired now, because another of its fighter's is under way
+/// and has what it needs (or the fighter is held, for one that takes its whole body). Its module lets it pass, after
+/// [`trigger`] has announced it and used it up. From the second edition of the fight rework's ground rules on it waits
+/// for a later beat instead ([`Fight::abilities_step`]).
+pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
+    crate::brain::flute::taken(fight, k, ab)
+        || crate::brain::horn::taken(fight, k, ab)
+        || crate::brain::violin::taken(fight, k, ab)
+        || crate::brain::piccolo::taken(fight, k, ab)
+        || match ab.kind {
+            AbilityKind::FretSlide | AbilityKind::Slingshot => !pick::can_dash(fight, k),
+            AbilityKind::Runway => fight.balls[k].dive.is_some(),
+            AbilityKind::Constrict => !serpent::can_constrict(fight, k),
+            _ => false,
+        }
+}
+
 /// `trigger(k, slot)`: fighter `k` fires the ability in `slot`. Event `ability`: its name, its kind, and 1 if this is
 /// the first time that slot fires, else 0; the ability becomes the fighter's last (`B.last_ab`, what IDENTITY CRISIS
 /// copies). Then the kind does its work ([`fire`]).

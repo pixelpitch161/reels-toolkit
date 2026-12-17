@@ -142,10 +142,10 @@ impl AppState {
     }
 
     /// Starts the fight's background work as soon as it may (US3): once both fighters are described with no
-    /// problem and no handicap is held, a fight with no numbers is balanced when its handicap is even and measured
-    /// otherwise; once it has numbers, or the owner stopped its balance, the search starts. A balance or measurement
-    /// that failed starts nothing more in its generation, and the pair the app opened with waits
-    /// (`ViewModel::waiting`). On any view; the arena, the mood, the intro switches, the
+    /// problem and no handicap is held, a fight with no numbers is balanced when its handicap is even (and is not one
+    /// to keep, `keeps_handicap`) and measured otherwise; once it has numbers, or the owner stopped its balance, the
+    /// search starts. A balance or measurement that failed starts nothing more in its generation, and the pair the app
+    /// opened with waits (`ViewModel::waiting`). On any view; the arena, the mood, the intro switches, the
     /// captions and the request never get here with anything new to start, as they feed no fight.
     pub(crate) fn kick(&mut self, fx: &mut Vec<Effect>) {
         if !self.can_ask() || !self.fighters_known || self.held || self.balance_failed || self.vm.waiting {
@@ -153,7 +153,7 @@ impl AppState {
         }
         let b = &self.vm.balance;
         if b.stats.is_none() && b.running.is_none() && !self.measuring && !self.balance_stopped {
-            if self.vm.draft.handicap == [1.0, 1.0] {
+            if self.vm.draft.handicap == [1.0, 1.0] && !self.keeps_handicap() {
                 self.auto_balance(fx);
             } else {
                 self.measure(fx);
@@ -422,11 +422,13 @@ impl AppState {
         self.measure(fx);
     }
 
+    /// Asks for the numbers of the draft's handicap. The engine stops a balance that runs for it, without a word.
     fn measure(&mut self, fx: &mut Vec<Effect>) {
         if !self.can_ask() {
             return;
         }
         self.vm.waiting = false;
+        self.vm.balance.running = None;
         self.measuring = true;
         fx.push(Effect::Send(Command::Measure {
             r#gen: self.generation,
@@ -456,13 +458,19 @@ impl AppState {
         }
     }
 
+    /// The handicap is one to keep, even or not: set by hand, or that of a fight file that was opened (its video
+    /// made again must be the same fight). It is measured and never balanced away by itself.
+    fn keeps_handicap(&self) -> bool {
+        self.by_hand || self.vm.draft.base.is_some() || self.vm.draft.seed.is_some()
+    }
+
     /// A measurement came back. An old handicap (the series' own, or one found under other settings) that is no longer
     /// fair, or that no fight fits, is balanced before the search starts; one set by hand or by an opened fight file
     /// is kept, whatever its numbers. A balance's own numbers never come here, so a pair that cannot be made fair is
     /// balanced once.
     pub(super) fn measured(&mut self, stats: BalanceStats, fx: &mut Vec<Effect>) {
         let fair = matches!(health::judge(&stats), Health::Fair { .. });
-        let kept = self.by_hand || self.vm.draft.base.is_some() || self.vm.draft.seed.is_some();
+        let kept = self.keeps_handicap();
         self.numbers(stats);
         if !fair && !kept && !self.balance_stopped && self.vm.balance.running.is_none() {
             // these numbers are of the handicap being replaced
@@ -485,8 +493,11 @@ impl AppState {
         self.kick(fx);
     }
 
+    /// One of the theme's chord loops, or the fight file's own, which is offered one past the theme's last
+    /// (`ViewModel::own_loop`).
     pub(super) fn set_chord_loop(&mut self, i: usize) {
-        if self.vm.theme().is_some_and(|t| i < t.chord_loops.len()) {
+        let own = usize::from(self.vm.own_loop().is_some());
+        if self.vm.theme().is_some_and(|t| i < t.chord_loops.len() + own) {
             self.vm.draft.chord_loop = i;
         }
     }

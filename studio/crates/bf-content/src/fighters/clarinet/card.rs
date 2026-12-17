@@ -13,7 +13,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "A shrill ring that hits and stuns for half a second",
         "Twice as fast for 8 beats",
-        "Five zig-zag jumps through the enemy, below 25 HP",
+        "Five zig-zag jumps through the enemy, below 250 HP",
     ],
     colour: "Lavender",
     usually_plays: "Counter-line",
@@ -61,7 +61,7 @@ mod tests {
                 assert!(!text.to_uppercase().contains(retired), "{text:?}");
             }
         }
-        assert!(c.abilities[2].ends_with("below 25 HP"));
+        assert!(c.abilities[2].ends_with("below 250 HP"));
         assert!(!c.can_play_bass && !c.emoji.is_empty());
         assert!(c.tags.iter().all(|t| t.starts_with('#') && *t == t.to_lowercase()));
         // the dispatch finds it

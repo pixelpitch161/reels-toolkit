@@ -1278,6 +1278,26 @@ pub fn opens_the_app(link: &Path, layout: &Layout) -> bool {
         .is_some_and(|t| names(&t).is_some() && names(&t) == names(&layout.exe()))
 }
 
+/// What an install says when Windows kept the copy of the source it made to the packaged program the install ran in
+/// (`really`: the copy's path as Windows resolves it); `None` when the copy is where the installed app looks for it.
+///
+/// A packaged program (the Claude app) has a view of its own of `AppData`: folders it makes there, and what it
+/// starts makes there, go to `Packages\<its name>\LocalCache` and nobody else sees them. Every install until 1.26.0
+/// ran like that, so the app the owner started had no copy of the source: no updates and no request list.
+pub fn source_kept_apart(really: &Path) -> Option<String> {
+    let path = really.to_string_lossy();
+    let parts: Vec<&str> = path.split(['\\', '/']).collect();
+    let program = parts
+        .windows(3)
+        .find(|w| w[0].eq_ignore_ascii_case("Packages") && w[2].eq_ignore_ascii_case("LocalCache"))?[1];
+    Some(format!(
+        "Note: this install ran inside another program ({program}), and Windows keeps the new folders it makes in \
+         AppData to that program. BALLFIGHT Studio, started from the desktop, does not see this copy of the source: it \
+         makes its own at its next start (a few minutes). Run the install from a PowerShell window of the owner's own \
+         to have it there at once, and look at the app's files from there too."
+    ))
+}
+
 /// The line printed before the source is copied.
 pub const COPYING_SOURCE: &str =
     "Copying the source from GitHub; this can take a few minutes. A GitHub sign-in window may open.";
@@ -2970,6 +2990,27 @@ pub(crate) mod tests {
         let plain = dir.path().join("plain folder");
         fs::create_dir_all(&plain).unwrap();
         assert!(source_copy_with(&g, &plain, &dir.path().join("data6"), &say, true).is_err());
+    }
+
+    #[test]
+    fn a_copy_only_a_packaged_program_sees_is_said() {
+        let of = |path: &str| source_kept_apart(Path::new(path));
+        let said = of(
+            r"\\?\C:\Users\owner\AppData\Local\Packages\Claude_abc123\LocalCache\Local\BALLFIGHT Studio\data\source",
+        )
+        .expect("the copy is in the program's own view");
+        assert!(
+            said.contains("Claude_abc123") && said.contains("makes its own"),
+            "{said}"
+        );
+        // Where the installed app looks, and folders that only look alike.
+        assert_eq!(
+            of(r"\\?\C:\Users\owner\AppData\Local\BALLFIGHT Studio\data\source"),
+            None
+        );
+        assert_eq!(of(r"D:\Packages\BALLFIGHT Studio\data\source"), None);
+        assert_eq!(of(r"D:\LocalCache\Packages\source"), None);
+        assert_eq!(of("/home/owner/data/source"), None);
     }
 
     /// A copy of the folder `from` (files and folders) at `to`.

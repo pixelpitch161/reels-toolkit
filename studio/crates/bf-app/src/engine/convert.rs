@@ -10,7 +10,7 @@
 //! Instagram tags when it is saved again (the Instagram text's first line is the caption).
 
 use bf_core::event::Value;
-use bf_core::fightfile::{Captions, FightFile, Music};
+use bf_core::fightfile::{Captions, FightFile, Music, REWORK};
 use bf_sound::music::Style;
 
 use crate::model::draft::{CaptionTexts, Draft, FighterTuning, Request};
@@ -62,15 +62,35 @@ fn base_and_origin(draft: &Draft) -> Result<(FightFile, bool), Unusable> {
     }
 }
 
-/// The fight rework's switch for a fight of `left` against `right` started in the app today: its ground rules on,
-/// and each fighter in its newest form (written down, so the fight replays the same after a later rework ships).
+/// The fight rework's switch for a fight of `left` against `right` started in the app today: the newest edition of its
+/// ground rules, and each fighter in its newest form (written down, so the fight replays the same after a later
+/// edition or a later rework ships).
 fn rework_rules(left: &str, right: &str) -> [(String, Value); 2] {
     use bf_sim::brain::starter::latest_form;
     let forms = vec![Value::Int(latest_form(left)), Value::Int(latest_form(right))];
     [
-        ("rework".to_string(), Value::Int(1)),
+        ("rework".to_string(), Value::Int(REWORK)),
         ("forms".to_string(), Value::List(forms)),
     ]
+}
+
+/// What an opened file writes for its left and its right fighter changes corners with them: each one's form under the
+/// rework, its colour design, and its team and record on the intro card. (The handicap is the draft's own.)
+fn swap_corners(ff: &mut FightFile) {
+    if let Some(Value::List(forms)) = ff.pair_rules.get_mut("forms")
+        && forms.len() == 2
+    {
+        forms.swap(0, 1);
+    }
+    ff.picture.designs.swap(0, 1);
+    if let Some(o) = &mut ff.picture.opening {
+        if let Some(teams) = &mut o.teams {
+            teams.swap(0, 1);
+        }
+        if let Some(records) = &mut o.records {
+            records.swap(0, 1);
+        }
+    }
 }
 
 /// The part each of `fighters` plays in `ff`, left then right, as the fight file writes it (the melody when it
@@ -81,14 +101,6 @@ pub(crate) fn written_parts(ff: &FightFile, fighters: &[String; 2]) -> [String; 
         .map(|name| ff.music.roles.get(&name).cloned().unwrap_or_else(|| MELODY.to_string()))
 }
 
-/// The music of `m` set in `theme` with the theme's chord loop `chord_loop`. The loop's key, scale, opening chords
-/// and tail come with it, from the kit config the theme ships that loop in (or the theme's own key and scale, with no
-/// opening chords and no tail, when none does), and any hand-written lines, solos and title hits are dropped, since
-/// they were written over other chords in another key (the kit then plays its sketch line, solo and title hits, as a
-/// starter of a pair with no kit config does). The file's own
-/// music is kept as it is while the theme is its own and the loop is its own: the same loop of the theme, or one
-/// past the theme's last loop when its loop is none of them. In another theme the file's theme options and mix
-/// (the old theme's) are dropped, so the new theme plays at its defaults.
 /// The melody style a draft plays under Composed: the owner's pick, else Auto's for its theme and music seed.
 pub fn melody_style(draft: &Draft) -> Style {
     draft
@@ -98,6 +110,14 @@ pub fn melody_style(draft: &Draft) -> Style {
         .unwrap_or_else(|| bf_content::composer::pick_style(&draft.theme, draft.music_seed))
 }
 
+/// The music of `m` set in `theme` with the theme's chord loop `chord_loop`. The loop's key, scale, opening chords
+/// and tail come with it, from the kit config the theme ships that loop in (or the theme's own key and scale, with no
+/// opening chords and no tail, when none does), and any hand-written lines, solos and title hits are dropped, since
+/// they were written over other chords in another key (the kit then plays its sketch line, solo and title hits, as a
+/// starter of a pair with no kit config does). The file's own music is kept as it is while the theme is its own and
+/// the loop is its own: the same loop of the theme, or one past the theme's last loop when its loop is none of them.
+/// In another theme the file's theme options and mix (the old theme's) are dropped, so the new theme plays at its
+/// defaults.
 pub(crate) fn set_music(m: &mut Music, theme: &str, chord_loop: usize) {
     let same_theme = m.theme == theme;
     let card = bf_content::theme_card(theme);
@@ -143,6 +163,10 @@ pub(crate) fn set_music(m: &mut Music, theme: &str, chord_loop: usize) {
 pub(crate) fn build(draft: &Draft) -> Result<FightFile, Unusable> {
     let [left, right] = [draft.fighters[0].as_str(), draft.fighters[1].as_str()];
     let (mut ff, from_file) = base_and_origin(draft)?;
+    // Opened from its file and then the corners changed over: what the file has for each side goes along.
+    if from_file && ff.fighters.iter().map(String::as_str).eq([right, left]) {
+        swap_corners(&mut ff);
+    }
     // Every fight made in the Studio is drawn with the bold effects (the upgraded attack visuals, 2026-11-24). A
     // series episode opened from its own file (it carries its "BALLFIGHT #N" tag) keeps the look it was posted with.
     if ff.series_tag.is_none() {
@@ -661,10 +685,11 @@ mod tests {
 
     #[test]
     fn a_new_fight_is_a_rework_fight_and_an_opened_one_keeps_its_rules() {
-        // started in the app: the rework's ground rules, each fighter in its newest form (the Flute's second)
+        // started in the app: the newest edition of the rework's ground rules, each fighter in its newest form (the
+        // Flute's second)
         let d = starting_draft();
         let new = fight_file(&d).expect("a fight file");
-        assert_eq!(new.pair_rules.get("rework"), Some(&Value::Int(1)));
+        assert_eq!(new.pair_rules.get("rework"), Some(&Value::Int(2)));
         assert_eq!(
             new.pair_rules.get("forms"),
             Some(&Value::List(vec![Value::Int(2), Value::Int(1)]))
@@ -679,8 +704,9 @@ mod tests {
         let opened = fight_file(&draft_of(&old, &toml)).expect("the old fight");
         assert!(!opened.pair_rules.contains_key("rework") && !opened.pair_rules.contains_key("forms"));
         assert_eq!(opened.pair_rules.get("swat_cobras"), Some(&Value::Bool(true)));
-        // opened from a rework fight's file: its rules and its forms, whatever the newest forms are by then
+        // opened from a rework fight's file: its edition of the rules and its forms, whatever the newest are by then
         let mut made = new.clone();
+        made.pair_rules.insert("rework".to_string(), Value::Int(1));
         made.pair_rules
             .insert("forms".to_string(), Value::List(vec![Value::Int(1), Value::Int(2)]));
         let toml = made.to_toml();
@@ -695,7 +721,7 @@ mod tests {
         d.fighters = ["TRUMPET".to_string(), "CLARINET".to_string()];
         d.bass = None;
         let other = fight_file(&d).expect("a new pairing");
-        assert_eq!(other.pair_rules.get("rework"), Some(&Value::Int(1)));
+        assert_eq!(other.pair_rules.get("rework"), Some(&Value::Int(2)));
     }
 
     #[test]
@@ -748,6 +774,35 @@ mod tests {
         // the trombone keeps the bass from either corner
         assert_eq!(a.music.roles, b.music.roles);
         assert_ne!(a.search_key(&[false, false]), b.search_key(&[false, false]));
+    }
+
+    /// What an opened file writes for its left and right fighter goes with the fighter, not the corner, when the two
+    /// change corners: the FLUTE keeps fighting in the form it was made in.
+    #[test]
+    fn an_opened_fights_sides_swap_with_their_fighters() {
+        let forms = |a, b| Some(Value::List(vec![Value::Int(a), Value::Int(b)]));
+        let mut made = fight_file(&starting_draft()).expect("a fight file");
+        assert_eq!(made.fighters, ["FLUTE", "TROMBONE"]);
+        made.pair_rules.insert("forms".to_string(), forms(2, 1).expect("forms"));
+        // (a series episode: its designs are the file's, not the newest ones)
+        made.series_tag = Some("BALLFIGHT #9".to_string());
+        made.picture.designs = [0, 1];
+        let mut d = draft_of(&made, &made.to_toml());
+        let same = fight_file(&d).expect("as it was made");
+        assert_eq!(same.pair_rules.get("forms"), forms(2, 1).as_ref());
+        assert_eq!(same.picture.designs, [0, 1]);
+        d.fighters.swap(0, 1);
+        d.handicap.swap(0, 1);
+        d.bass = d.bass.map(|i| 1 - i);
+        let swapped = fight_file(&d).expect("swapped");
+        assert_eq!(swapped.fighters, ["TROMBONE", "FLUTE"]);
+        assert_eq!(swapped.pair_rules.get("forms"), forms(1, 2).as_ref());
+        assert_eq!(swapped.picture.designs, [1, 0]);
+        // and back again: the file as it was
+        d.fighters.swap(0, 1);
+        d.handicap.swap(0, 1);
+        d.bass = d.bass.map(|i| 1 - i);
+        assert_eq!(fight_file(&d).expect("swapped back"), same);
     }
 
     #[test]

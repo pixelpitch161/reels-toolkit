@@ -23,6 +23,7 @@ use std::collections::BTreeMap;
 
 use crate::master::{Levels, Soundtrack};
 use crate::mix::Mix;
+use crate::music::style::FIGHTER;
 use crate::voice::engine2::amp;
 use crate::voice::engine2::space::{self, Space};
 use crate::{NA, SRF, heard};
@@ -196,7 +197,8 @@ pub fn treated(mix: &Mix, levels: &Levels, plan: &Plan) -> BTreeMap<String, Vec<
             None
         };
         if let Some(sp) = like.and_then(|k| plan.parts[k].space).or(rig) {
-            let seed = name.bytes().map(u64::from).sum();
+            // the noise of its room and its width: a fighter's is its own, whichever bus it plays on
+            let seed = name.strip_suffix(FIGHTER).unwrap_or(name).bytes().map(u64::from).sum();
             // the amp first, as the player's rig: it sets its own drive from the bus's loudness, so the gain
             // above makes no difference to how it distorts
             if let Some(a) = &sp.amp {
@@ -807,6 +809,53 @@ mod tests {
         }
         assert_eq!(amped["tuba"], plain["tuba"]);
         assert_eq!(amped["drums"], plain["drums"]);
+    }
+
+    /// A fighter sounds the same on whichever bus it plays: beside a band with a flute the FLUTE's bus has another
+    /// name ([`crate::music::fighter_bus`]), and its room and its width are still its own.
+    #[test]
+    fn a_fighters_room_is_the_same_on_any_bus() {
+        use crate::mix::Sig;
+        let heard_on = |bus: &str| {
+            let mut mix = Mix::new(2.0);
+            let mut z = vec![0.0; 48_000];
+            bf_core::rng::Generator::new(5).fill_normal(0.0, 0.2, &mut z);
+            mix.place(bus, &Sig::Mono(z), 0.1, 1.0, 0.0);
+            let part = |bus: &str, space| Part {
+                bus: bus.to_string(),
+                saved: None,
+                low: false,
+                piercing: false,
+                space,
+            };
+            let home = Some(space::Home {
+                length: 0.4,
+                under: 12.0,
+                hp: 200.0,
+            });
+            let space = Space {
+                width: 0.35,
+                tilt: 0.12,
+                home,
+                amp: None,
+            };
+            let plan = Plan {
+                parts: [part(bus, Some(space)), part("tuba", None)],
+                window: (0.2, 1.8),
+                winner: 0,
+                bass_room: false,
+                band_lows: Vec::new(),
+                band_level: 0.0,
+                fighter_levels: [0.0; 2],
+                band_room: None,
+                band_rigs: Vec::new(),
+            };
+            treated(&mix, &Levels::new(), &plan).remove(bus).expect("the bus")
+        };
+        assert!(
+            heard_on("flute") == heard_on("flute fighter"),
+            "the bus's name changed the sound"
+        );
     }
 
     /// Stage 7: a band bus's rig plays it through its amp (the others untouched), and the band's room is one bus of

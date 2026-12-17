@@ -22,6 +22,7 @@ use super::requests::key_cap;
 use crate::model::View;
 use crate::model::autopilot::{Run, RunPair, Stage};
 use crate::model::health;
+use crate::model::story::StoryView;
 use crate::state::review::{WallAction, WallSlot};
 use crate::state::{Action, ViewModel};
 use crate::theme::{GROUND, LINE, MUTED, RADIUS, RADIUS_ROW, RAISED, TEXT, TEXT_STRONG, body, small, strong, title};
@@ -108,7 +109,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, wall: [Option<&TextureHandle>; 3], out:
         );
         plain(ui, RichText::new(words).font(small()).color(MUTED));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            plain(ui, RichText::new(next_words(vm, run, at)).font(body()).color(TEXT));
+            plain(ui, RichText::new(next_words(run, at)).font(body()).color(TEXT));
         });
     });
     let health_words = match pair.uneven {
@@ -133,7 +134,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, wall: [Option<&TextureHandle>; 3], out:
             .map_or([0x80; 3], |f| f.color)
     });
     let stories: Vec<_> = vm.review.slots.iter().filter_map(|s| s.story.clone()).collect();
-    let scale = RibbonScale::from_fits(&stories).unwrap_or(vm.ribbon);
+    let scale = RibbonScale::of(&stories);
     let rects: Vec<Rect> = (0..vm.review.slots.len().min(3))
         .map(|i| {
             Rect::from_min_size(
@@ -155,7 +156,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, wall: [Option<&TextureHandle>; 3], out:
         push(out, WallAction::Listen(i));
     }
     for (i, (slot, rect)) in vm.review.slots.iter().zip(rects).enumerate() {
-        tile(ui, vm, pair, &names, colours, scale, i, slot, rect, wall[i], out);
+        tile(ui, vm, &names, colours, scale, i, slot, rect, wall[i], out);
     }
     // the key strip
     let strip = Rect::from_min_max(pos2(inner.min.x, inner.max.y - STRIP_H), inner.max);
@@ -200,8 +201,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, wall: [Option<&TextureHandle>; 3], out:
 }
 
 /// The next pair to pick after the pair at `at`, in words.
-fn next_words(vm: &ViewModel, run: &Run, at: usize) -> String {
-    let _ = vm;
+fn next_words(run: &Run, at: usize) -> String {
     let later = run
         .pairs
         .iter()
@@ -221,12 +221,17 @@ fn next_words(vm: &ViewModel, run: &Run, at: usize) -> String {
     "This is the last pair to pick".to_string()
 }
 
+/// "12 HP left": what the winner has left at the K.O., as the video's health bars show it (`winner_hp` is in shown
+/// HP already).
+fn hp_left(s: &StoryView) -> String {
+    format!("{} HP left", s.winner_hp.max(0.0).round())
+}
+
 /// One fight of the wall in `rect`.
 #[expect(clippy::too_many_arguments, reason = "one tile's parts, each read once")]
 fn tile(
     ui: &mut Ui,
     vm: &ViewModel,
-    pair: &RunPair,
     names: &[String; 2],
     colours: [[u8; 3]; 2],
     scale: RibbonScale,
@@ -236,7 +241,6 @@ fn tile(
     picture: Option<&TextureHandle>,
     out: &mut Vec<Action>,
 ) {
-    let _ = pair;
     let heard = vm.review.heard == i;
     let n = i + 1;
     let response = ui.interact(rect, ui.scope_id().with(("wall tile", i)), Sense::hover());
@@ -277,8 +281,7 @@ fn tile(
                         .font(strong())
                         .color(TEXT_STRONG),
                 );
-                let hp = (s.winner_hp * s.hp_x.max(1.0)).max(0.0).round();
-                plain(ui, RichText::new(format!("{hp} HP left")).font(small()).color(MUTED));
+                plain(ui, RichText::new(hp_left(s)).font(small()).color(MUTED));
             }
             None => {
                 let words = if slot.problem.is_some() {
@@ -350,4 +353,22 @@ fn tile(
             plain(ui, RichText::new("Heard").font(small()).color(MUTED));
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A story's HP are the ones a person sees already (ten for one of the engine's under the fight rework).
+    #[test]
+    fn the_hp_left_are_the_videos() {
+        let story = |winner_hp, hp_x| StoryView {
+            winner_hp,
+            hp_x,
+            ..crate::seam::sample::story(890)
+        };
+        assert_eq!(hp_left(&story(4.0, 10.0)), "4 HP left");
+        assert_eq!(hp_left(&story(38.0, 1.0)), "38 HP left");
+        assert_eq!(hp_left(&story(-0.4, 10.0)), "0 HP left");
+    }
 }

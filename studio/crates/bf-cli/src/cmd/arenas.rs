@@ -13,14 +13,16 @@
 //!
 //! `--roster` checks every fighter of the roster in turn, each in its newest form against the TRUMPET (the
 //! CLARINET for the TRUMPET), its specials fired early by stage directions when it has a rework form, on the
-//! first seed of the template with a K.O.
+//! first seed of the template with a K.O. A fighter that could not be checked (no K.O. in [`SEEDS`] seeds, a fight
+//! that could not be drawn, nothing to check) fails the check too, and a name in `--only` that is no fighter's is
+//! refused before anything is drawn.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bf_content::arena_check::{self, ArenaFrames, Share};
 use bf_core::event::{Event, Value};
-use bf_core::fightfile::{EFFECTS, FightFile};
+use bf_core::fightfile::{EFFECTS, FightFile, REWORK};
 use bf_core::recording::Recording;
 use bf_export::output::png_bytes;
 use bf_picture::font;
@@ -35,8 +37,11 @@ const ROWS: (usize, usize) = (110, 470);
 const COLS: usize = 6;
 /// Hit kinds checked per fighter (the first ones to land).
 const MAX_HITS: usize = 4;
-/// Seeds tried for a fight with a K.O. in `--roster`.
+/// Seeds tried for a fight with a K.O. in `--roster`, at each of [`SCALES`].
 const SEEDS: u64 = 12;
+/// How hard the hits of a `--roster` fight are: the first ends nearly every pair in time, two light hitters
+/// (ACCORDION against the TRUMPET) need the next.
+const SCALES: [f64; 3] = [0.45, 0.7, 1.0];
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -66,8 +71,8 @@ pub struct Args {
     /// Check every fighter of the roster, each in a fight made from the fight file.
     #[arg(long)]
     roster: bool,
-    /// With `--roster`: only these fighters.
-    #[arg(long, value_name = "LIST", value_delimiter = ',')]
+    /// With `--roster`: only these fighters, by their roster names.
+    #[arg(long, value_name = "LIST", value_delimiter = ',', requires = "roster")]
     only: Vec<String>,
     /// A sheet for every frame, not only for the frames where an arena fails.
     #[arg(long)]
@@ -205,7 +210,8 @@ fn sheet(drawn: &[ArenaFrames], j: usize, c: &Checked) -> Img<u8> {
     out
 }
 
-/// Checks fighter `k` of the fight `rec` of `ff`; writes the sheets into `out`, named after `stem`.
+/// Checks fighter `k` of the fight `rec` of `ff`; writes the sheets into `out`, named after `stem`. An error when
+/// there is nothing to check.
 #[allow(clippy::too_many_arguments)]
 fn check_fight(
     a: &Args,
@@ -235,15 +241,14 @@ fn check_fight(
         tiles.push((format!("at {t:.2}"), frame_of(*t)));
     }
     if tiles.is_empty() {
-        say(&format!(
-            "{name}: nothing to check (no special or hit of its in this fight)."
+        return Err(Fail(
+            "there is nothing to check (no special or hit of its in this fight).".into(),
         ));
-        return Ok(());
     }
     let frames: Vec<usize> = tiles.iter().map(|t| t.1).collect();
     let rec = Arc::new(rec);
     stopped(ctx, "the check")?;
-    let drawn = arena_check::draw_all(&rec, ff, k, &frames, ctx.workers).map_err(|e| Fail(format!("{name}: {e}.")))?;
+    let drawn = arena_check::draw_all(&rec, ff, k, &frames, ctx.workers).map_err(|e| Fail(format!("{e}.")))?;
     for (j, (row, (label, f))) in arena_check::shares(&drawn).into_iter().zip(tiles).enumerate() {
         let c = Checked {
             fighter: name.clone(),
@@ -308,7 +313,7 @@ fn roster_fight(base: &FightFile, name: &str) -> FightFile {
     ff.picture.venue = "original".to_string();
     ff.picture.venue_mood = "purple".to_string();
     ff.handicap = vec![1.0, 1.0];
-    ff.dmg_scale = 0.45;
+    ff.dmg_scale = SCALES[0];
     let m = &mut ff.music;
     m.lines.clear();
     m.solos.clear();
@@ -319,7 +324,7 @@ fn roster_fight(base: &FightFile, name: &str) -> FightFile {
     m.roles.insert(rival.to_string(), "line".to_string());
     ff.pair_rules = bf_content::pair_rules(name, rival);
     let forms = [latest_form(name), latest_form(rival)];
-    ff.pair_rules.insert("rework".to_string(), Value::Int(1));
+    ff.pair_rules.insert("rework".to_string(), Value::Int(REWORK));
     ff.pair_rules.insert(
         "forms".to_string(),
         Value::List(forms.iter().map(|f| Value::Int(*f)).collect()),
@@ -331,8 +336,51 @@ fn roster_fight(base: &FightFile, name: &str) -> FightFile {
     ff
 }
 
+/// The fight `--roster` checks `name` in, and its file (made from `base`, the file at `path`): the first of [`SEEDS`]
+/// seeds from `first` that ends in a K.O., with harder hits ([`SCALES`]) when none does.
+fn roster_ko(base: &FightFile, path: &Path, name: &str, first: u64) -> Option<(FightFile, Recording)> {
+    let mut ff = roster_fight(base, name);
+    for scale in SCALES {
+        ff.dmg_scale = scale;
+        for seed in first..first + SEEDS {
+            match fight(&ff, path, seed, true) {
+                Ok(rec) if rec.t_ko.is_some() && rec.winner.is_some() => return Some((ff, rec)),
+                Ok(_) => {}
+                Err(e) => say(&format!("{name}: seed {seed}: {}", e.0)),
+            }
+        }
+    }
+    None
+}
+
+/// The fighters `--roster` checks, in roster order: every one the app offers, or those named in `only`.
+///
+/// # Errors
+/// Names in `only` that are no such fighter's.
+fn checked_names(only: &[String]) -> Result<Vec<String>, Fail> {
+    let all = bf_content::available();
+    let asked = |n: &str| only.iter().any(|o| o.trim().eq_ignore_ascii_case(n));
+    let unknown: Vec<&str> = only
+        .iter()
+        .map(|o| o.trim())
+        .filter(|o| !all.iter().any(|n| n.eq_ignore_ascii_case(o)))
+        .collect();
+    if !unknown.is_empty() {
+        return Err(Fail(format!(
+            "no fighter is called {} (the names are the roster's, as in a fight file).",
+            unknown.join(", ")
+        )));
+    }
+    Ok(all
+        .into_iter()
+        .filter(|n| only.is_empty() || asked(n))
+        .map(str::to_string)
+        .collect())
+}
+
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
     let base = load_fight(&a.fight)?;
+    let names = if a.roster { checked_names(&a.only)? } else { Vec::new() };
     if std::fs::symlink_metadata(&a.out).is_ok() {
         return Err(Fail(format!(
             "{} already exists, and ballfight never replaces a file; choose another name or delete it first.",
@@ -342,46 +390,35 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
     std::fs::create_dir_all(&a.out)
         .map_err(|e| Fail(format!("the folder {} cannot be made ({e}).", a.out.display())))?;
     let mut checked: Vec<Checked> = Vec::new();
+    let mut unchecked: Vec<String> = Vec::new();
     if a.roster {
-        let names: Vec<String> = bf_content::roster()
-            .iter()
-            .map(|f| f.name.clone())
-            .filter(|n| bf_content::fighters::mesh_json(n).is_some())
-            .filter(|n| a.only.is_empty() || a.only.iter().any(|o| o.eq_ignore_ascii_case(n)))
-            .collect();
         for name in names {
             stopped(ctx, "the check")?;
-            let ff = roster_fight(&base, &name);
             let first = a.seed.or(base.seed).unwrap_or(1);
-            let mut found = None;
-            for seed in first..first + SEEDS {
-                match fight(&ff, &a.fight, seed, true) {
-                    Ok(rec) if rec.t_ko.is_some() && rec.winner.is_some() => {
-                        found = Some(rec);
-                        break;
-                    }
-                    Ok(_) => {}
-                    Err(e) => say(&format!("{name}: seed {seed}: {}", e.0)),
-                }
-            }
-            let Some(rec) = found else {
+            let Some((ff, rec)) = roster_ko(&base, &a.fight, &name, first) else {
                 say(&format!(
                     "{name}: no seed of {SEEDS} from {first} ends in a K.O.; not checked."
                 ));
+                unchecked.push(name);
                 continue;
             };
             let stem = name.to_lowercase().replace(' ', "_");
             if let Err(e) = check_fight(a, ctx, &ff, rec, 0, &a.out, &stem, &mut checked) {
                 stopped(ctx, "the check")?;
                 say(&format!("{name}: not checked: {}", e.0));
+                unchecked.push(name);
             }
         }
     } else {
         let rec = crate::the_fight(&base, &a.fight, None, a.seed, true)?;
         crate::need_ko(&rec)?;
         let k = a.fighter as usize;
-        let stem = rec.names[k].to_lowercase().replace(' ', "_");
-        check_fight(a, ctx, &base, rec, k, &a.out, &stem, &mut checked)?;
+        let name = rec.names[k].clone();
+        let stem = name.to_lowercase().replace(' ', "_");
+        if let Err(e) = check_fight(a, ctx, &base, rec, k, &a.out, &stem, &mut checked) {
+            stopped(ctx, "the check")?;
+            return Err(Fail(format!("{name}: {}", e.0)));
+        }
     }
     let failing: Vec<&Checked> = checked.iter().filter(|c| !c.fails().is_empty()).collect();
     let report = json!({
@@ -391,6 +428,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         "min_strength": arena_check::MIN_STRENGTH,
         "frames": checked.len(),
         "failing": failing.len(),
+        "unchecked": unchecked,
         "checked": checked.iter().map(Checked::json).collect::<Vec<_>>(),
     });
     write_new(&a.out.join("report.json"), crate::json_text(&report).as_bytes())?;
@@ -405,13 +443,58 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
             a.out.display()
         ));
     }
-    if failing.is_empty() {
+    verdict(checked.len(), failing.len(), &unchecked)
+}
+
+/// How the check ends: `failing` of the `frames` checked have an arena where the effects do not read, and the
+/// fighters `unchecked` were not checked at all. Passes only when something was checked and all of it reads.
+fn verdict(frames: usize, failing: usize, unchecked: &[String]) -> Done {
+    let mut why: Vec<String> = Vec::new();
+    if failing > 0 {
+        why.push(format!(
+            "the effects do not read in every arena on {failing} of {frames} frames (see the sheets)"
+        ));
+    }
+    if !unchecked.is_empty() {
+        why.push(format!("not checked: {}", unchecked.join(", ")));
+    }
+    if why.is_empty() && frames == 0 {
+        why.push("nothing was checked".into());
+    }
+    if why.is_empty() {
         Ok(())
     } else {
-        Err(Fail(format!(
-            "the effects do not read in every arena on {} of {} frames (see the sheets).",
-            failing.len(),
-            checked.len()
-        )))
+        Err(Fail(format!("{}.", why.join("; "))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The check passes only when every fighter asked for was checked and reads everywhere.
+    #[test]
+    fn a_fighter_that_was_not_checked_does_not_pass() {
+        let no = |n: usize, failing: usize, left: &[&str]| {
+            let left: Vec<String> = left.iter().map(|s| (*s).to_string()).collect();
+            verdict(n, failing, &left).err().map(|e| e.0)
+        };
+        assert_eq!(no(12, 0, &[]), None);
+        assert!(no(12, 2, &[]).is_some_and(|w| w.contains("2 of 12 frames")));
+        assert!(no(12, 0, &["TUBA"]).is_some_and(|w| w.contains("TUBA")));
+        assert!(no(12, 1, &["TUBA"]).is_some_and(|w| w.contains("1 of 12 frames") && w.contains("TUBA")));
+        assert!(no(0, 0, &[]).is_some());
+    }
+
+    /// Every fighter of the roster gets a fight that ends in a K.O., so every one of them can be checked: also the
+    /// one whose hits are too light for the others' scale (ACCORDION against the TRUMPET).
+    #[test]
+    fn every_fighter_of_the_roster_gets_a_fight_with_a_ko() {
+        let base = bf_content::starter("HORN", "TRUMPET").expect("a starter fight");
+        let none: Vec<&str> = bf_content::available()
+            .into_iter()
+            .filter(|name| roster_ko(&base, Path::new("the starter fight"), name, 630).is_none())
+            .collect();
+        assert!(none.is_empty(), "no K.O. for {none:?}");
     }
 }

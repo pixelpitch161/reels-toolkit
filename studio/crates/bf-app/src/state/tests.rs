@@ -299,8 +299,8 @@ fn music_settings_keep_the_generation() {
     ));
 }
 
-/// The Band slider, let go of: the level is kept in -6 to +6 dB at the nearest half dB (0 is the usual mix, held as
-/// none), and with a seed chosen it asks for a new take of the same seed, as any music setting does.
+/// A fighter's tuning: its level is kept in -6 to +6 dB at the nearest half dB and its two sliders at one step each
+/// way, the usual tuning is not held, and with a seed chosen a change asks for a new take of the same seed.
 #[test]
 fn a_fighters_tuning_is_kept_in_range_and_asks_for_a_take() {
     let mut s = ready();
@@ -367,6 +367,8 @@ fn set_tuning_keeps_hits_and_limit_in_range() {
     assert_eq!(s.vm.draft.backing_hits, None);
 }
 
+/// The Band slider, let go of: the level is kept in -6 to +6 dB at the nearest half dB (0 is the usual mix, held as
+/// none), and with a seed chosen it asks for a new take of the same seed, as any music setting does.
 #[test]
 fn the_band_level_is_kept_in_range_and_asks_for_a_take() {
     let mut s = ready();
@@ -503,6 +505,24 @@ fn releasing_the_handicap_measures() {
     assert_eq!(count(&fx, is_measure), 1);
     assert!(matches!(&sent(&fx)[..], [Command::Measure { r#gen, draft }]
         if *r#gen == s.generation() && draft.handicap == [1.0, 1.0]));
+}
+
+/// The engine runs a balance or a measurement, not both: a newer one stops the other, which then never answers. So a
+/// measurement asked for while a balance runs ends the balance on the desk too (else it would say "Balancing" for good).
+#[test]
+fn a_measurement_takes_the_place_of_a_running_balance() {
+    let mut s = ready();
+    s.dispatch(Action::AutoBalance);
+    assert!(s.vm.balance.running.is_some());
+    // the same handicap again: the same fight, so nothing else ends the balance
+    let fx = s.dispatch(handicap(0, s.vm.draft.handicap[0], true));
+    assert_eq!(count(&fx, is_measure), 1);
+    assert_eq!(s.vm.balance.running, None);
+    s.apply(Event::Measured {
+        r#gen: s.generation(),
+        stats: sample::stats(),
+    });
+    assert_eq!((s.vm.balance.running, s.vm.balance.stats.is_some()), (None, true));
 }
 
 #[test]
@@ -1528,6 +1548,28 @@ fn a_new_theme_starts_on_its_first_loop() {
     assert_eq!(s.vm.draft.chord_loop, 0);
 }
 
+/// A fight file's own chord loop, one the theme does not have, is offered after the theme's loops: it can be
+/// chosen again after one of those was tried. One past the theme's last is no loop when the file has none.
+#[test]
+fn the_files_own_chord_loop_can_be_chosen_again() {
+    let mut s = ready();
+    let loops = s.vm.theme().expect("a theme").chord_loops.len();
+    let own = vec!["Dm".to_string(), "A7".to_string()];
+    let mut music = sample::pair_music(&s.vm.draft);
+    s.dispatch(Action::SetChordLoop(loops));
+    assert_eq!(s.vm.draft.chord_loop, 0, "the file plays one of the theme's loops");
+    music.chord_loop = own.clone();
+    s.vm.pair_music = Some(music);
+    s.vm.draft.chord_loop = loops;
+    assert_eq!(s.vm.own_loop(), Some(&own[..]));
+    s.dispatch(Action::SetChordLoop(0));
+    assert_eq!(s.vm.draft.chord_loop, 0);
+    s.dispatch(Action::SetChordLoop(loops));
+    assert_eq!(s.vm.draft.chord_loop, loops, "back to the file's own");
+    s.dispatch(Action::SetChordLoop(loops + 1));
+    assert_eq!(s.vm.draft.chord_loop, loops, "there is nothing after it");
+}
+
 /// HORN against TROMBONE has a kit config for each order: swapping sides starts from the other one (its handicap,
 /// its parts and, in its theme, its loop); a pair with one config just swaps.
 #[test]
@@ -2001,6 +2043,50 @@ fn a_handicap_set_by_hand_or_by_a_fight_file_is_never_balanced_away() {
     s.open_draft(file, &mut Vec::new());
     described(&mut s);
     assert_eq!(count(&measured(&mut s, 1.0, 0.0), is_auto_balance), 0);
+}
+
+/// A finished video opened again whose handicap is even: its fight is the file's, so it is measured. Balancing it
+/// would change the handicap and drop the chosen seed, and the video made again would be another fight.
+#[test]
+fn an_opened_files_even_handicap_is_measured_and_its_seed_kept() {
+    for (base, seed) in [(true, Some(7)), (true, None), (false, Some(7))] {
+        let mut s = ready();
+        let file = Draft {
+            handicap: [1.0, 1.0],
+            base: base.then(|| "format = 2".to_string()),
+            seed,
+            ..s.vm.draft.clone()
+        };
+        s.open_draft(file, &mut Vec::new());
+        let fx = described(&mut s);
+        assert_eq!(
+            (count(&fx, is_auto_balance), count(&fx, is_measure)),
+            (0, 1),
+            "{base} {seed:?}: {fx:?}"
+        );
+        let fx = measured(&mut s, 0.9, 0.01);
+        assert_eq!(
+            (count(&fx, is_auto_balance), count(&fx, is_start_search)),
+            (0, 1),
+            "{base} {seed:?}: {fx:?}"
+        );
+        assert_eq!((s.vm.draft.handicap, s.vm.draft.seed), ([1.0, 1.0], seed));
+    }
+}
+
+/// "Reset to even" is a handicap set by hand: it stays even at another tempo and with the corners changed over.
+#[test]
+fn a_handicap_reset_to_even_by_hand_stays_even() {
+    let mut s = at_an_old_handicap();
+    s.dispatch(Action::ResetHandicap);
+    measured(&mut s, 0.9, 0.01);
+    let fx = s.dispatch(Action::SetBars(36));
+    assert_eq!((count(&fx, is_auto_balance), count(&fx, is_measure)), (0, 1), "{fx:?}");
+    measured(&mut s, 0.9, 0.01);
+    s.dispatch(Action::SwapSides);
+    let fx = described(&mut s);
+    assert_eq!((count(&fx, is_auto_balance), count(&fx, is_measure)), (0, 1), "{fx:?}");
+    assert_eq!(s.vm.draft.handicap, [1.0, 1.0]);
 }
 
 #[test]
@@ -2647,6 +2733,17 @@ fn a_failure_is_said_once_by_its_kind_not_gits_words() {
     // And the first kind again, after another, is said again.
     fail(&mut s, offline(20_998));
     assert_eq!(s.vm.notices.len(), notices + 4);
+    // A copy of the source that git cannot make has git's words in it too.
+    let no_copy = |ms: u32| {
+        format!(
+            "The app's copy of the source is not there, and git could not make a new one. Git said \"fatal: unable to \
+             access 'https://github.com/sample/repo/': Failed to connect to github.com port 443 after {ms} ms\"."
+        )
+    };
+    fail(&mut s, no_copy(21_045));
+    assert_eq!(s.vm.notices.len(), notices + 5);
+    fail(&mut s, no_copy(21_311));
+    assert_eq!(s.vm.notices.len(), notices + 5, "nor is this one");
 }
 
 #[test]

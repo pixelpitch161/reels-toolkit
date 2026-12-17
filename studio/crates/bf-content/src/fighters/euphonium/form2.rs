@@ -11,7 +11,7 @@
 //! `switch_call` / `switch` / `switch_off`, `big_one` / `big_boom`.
 
 use bf_core::dmath::{self, TAU};
-use bf_core::event::{Event, Value};
+use bf_core::event::Event;
 use bf_picture::bold;
 use bf_picture::bold::px;
 use bf_picture::camera::{Cam, V3};
@@ -123,13 +123,8 @@ impl EuphoniumLook {
     /// Whether this fight's EUPHONIUM is the reworked one: a rework fight that gives it form 2 (the engine's
     /// `brain::euphonium::FORM`).
     pub(super) fn form2_setup(&mut self, p: &PictureCtx, k: usize) {
-        let rules = &p.rec.rules;
-        let form = match rules.get("forms") {
-            Some(Value::List(forms)) => forms.get(k).cloned(),
-            _ => None,
-        };
         // form 3 (no point blank) is drawn as form 2 is
-        self.form2 = rules.get("rework") == Some(&Value::Int(1)) && matches!(form, Some(Value::Int(2 | 3)));
+        self.form2 = matches!(p.rec.form(k), 2 | 3);
     }
 
     /// The size of a salvo's shell (its splash and its style), when the engine sent one.

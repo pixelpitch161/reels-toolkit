@@ -9,7 +9,7 @@
 //! `form2_ink.rs` holds the crisp marks on the finished picture.
 
 use bf_core::dmath::{self, PI, TAU};
-use bf_core::event::{Event, Value};
+use bf_core::event::Event;
 use bf_picture::bold;
 use bf_picture::bold::px;
 use bf_picture::camera::{Cam, V3};
@@ -165,12 +165,7 @@ impl FluteLook {
     /// `brain::flute::FORM`). Then also what the engine sent that changes how the baskets and cobras themselves
     /// are drawn.
     pub(super) fn form2_setup(&mut self, p: &PictureCtx, k: usize) {
-        let rules = &p.rec.rules;
-        let form = match rules.get("forms") {
-            Some(Value::List(forms)) => forms.get(k).cloned(),
-            _ => None,
-        };
-        self.form2 = rules.get("rework") == Some(&Value::Int(1)) && form == Some(Value::Int(2));
+        self.form2 = p.rec.form(k) == 2;
         self.sizes.clear();
         self.rears.clear();
         self.flinch.clear();

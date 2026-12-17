@@ -10,7 +10,8 @@
 //! Where the kit would stop with a Python error the port decides, in the kit's spirit: a section that does not
 //! exist (a K.O. before 44 s) or is shorter than the 20 ms window is left out; a section in which the fighter
 //! never sounds is left out as in the kit (its number is NaN there), but a fighter that sounds in no section at
-//! all fails the check.
+//! all fails the check. No section reaches past the K.O. (the kit's fights all end after 44 s, where its own do not
+//! either): the fighters are done there and the music plays on ([`sections`]).
 
 use bf_core::show::Show;
 use bf_sound::dsp::{self, FilterKind};
@@ -55,6 +56,20 @@ fn gated(f: &[f64], bed: &[f64], w: usize) -> Option<f64> {
     }
     // db(f[on]) - db(bed[on]) if on.any() else nan
     (!mine.is_empty()).then(|| db(&mine) - db(&theirs))
+}
+
+/// The sections of the fight: FIGHT! to 10 s, 10 to 20, 20 to 32, 32 to 44, 44 s to the K.O., each cut off at the
+/// K.O. One after it ends before it starts: it is no section.
+pub(crate) fn sections(show: &Show) -> [(f64, f64); 5] {
+    // spans = [(T.T_FIGHT, 10), (10, 20), (20, 32), (32, 44), (44, M.T_KO)]
+    [
+        (show.grid.t_fight, 10.0),
+        (10.0, 20.0),
+        (20.0, 32.0),
+        (32.0, 44.0),
+        (44.0, show.t_ko),
+    ]
+    .map(|(a, b)| (a, b.min(show.t_ko)))
 }
 
 /// The band check. `sounds` gives, per fighter (left corner first, as `show.names`), its bus and its band in
@@ -108,15 +123,7 @@ pub fn band(st: &Soundtrack, show: &Show, sounds: [(&str, (f64, f64)); 2], bed_b
     }
 
     let w = (0.02 * SRF) as usize;
-    let t = &show.grid;
-    // spans = [(T.T_FIGHT, 10), (10, 20), (20, 32), (32, 44), (44, M.T_KO)]
-    let spans = [
-        (t.t_fight, 10.0),
-        (10.0, 20.0),
-        (20.0, 32.0),
-        (32.0, 44.0),
-        (44.0, show.t_ko),
-    ];
+    let spans = sections(show);
     let bed_stems: Vec<Vec<f64>> = bed.iter().map(|b| stem(&st.stems[*b])).collect();
     let mut result = CheckResult::new(NAME, true, String::new(), &[]);
     let mut faults = Vec::new();
@@ -227,14 +234,7 @@ pub fn band_heard(st: &Soundtrack, show: &Show, buses: [&str; 2], bed_buses: &[&
             sum[1] += f[1];
         }
     }
-    let t = &show.grid;
-    let spans = [
-        (t.t_fight, 10.0),
-        (10.0, 20.0),
-        (20.0, 32.0),
-        (32.0, 44.0),
-        (44.0, show.t_ko),
-    ];
+    let spans = sections(show);
     let mut result = CheckResult::new(NAME, true, String::new(), &[]);
     let mut faults = Vec::new();
     let mut ranges = Vec::new();
@@ -426,6 +426,30 @@ mod tests {
         // a fighter that never plays
         let r = band(&soundtrack(n, 0.0, 0.2, 0.1), &show, SOUNDS, &["drums"]);
         assert!(!r.pass && r.summary.contains("the FLUTE is silent"), "{}", r.summary);
+    }
+
+    /// The fight ends at the K.O.: after an early one (here at 30 s) the fighters are done while the music plays on,
+    /// and that stretch is no section of the fight. Measured as one, the music sat 100 dB over what little is left
+    /// on a fighter's bus.
+    #[test]
+    fn nothing_after_the_ko_is_measured() {
+        let mut show = show();
+        show.t_ko = 30.0;
+        let n = 46 * 48_000;
+        let mut st = soundtrack(n, 0.3, 0.3, 0.05);
+        for bus in ["flute", "trombone"] {
+            for f in &mut st.stems.get_mut(bus).unwrap()[30 * 48_000..] {
+                *f = [f[0] * 1e-3, f[1] * 1e-3];
+            }
+        }
+        for r in [
+            band(&st, &show, SOUNDS, &["drums"]),
+            band_heard(&st, &show, ["flute", "trombone"], &["drums"], 0.0),
+        ] {
+            assert!(r.pass, "{}", r.summary);
+            let measured = |i: usize| r.numbers.contains_key(&format!("flute while it sounds {i}"));
+            assert!(measured(3) && !measured(4) && !measured(5), "{:?}", r.numbers);
+        }
     }
 
     #[test]

@@ -19,7 +19,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "Hops twice as often for 8 beats",
         "Its crook hooks a close enemy, spins it round and sets up a hop behind it.",
-        "20 faster and faster hops round the enemy, below 25 HP.",
+        "20 faster and faster hops round the enemy, below 250 HP.",
     ],
     colour: "Forest green",
     usually_plays: "Counter-line",

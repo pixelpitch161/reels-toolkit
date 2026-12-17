@@ -22,6 +22,7 @@ use bf_core::show::Show;
 use bf_picture::{Gray32, Rgb8};
 use bf_sound::master::{MASTER_CEILING, Soundtrack};
 
+use crate::checks::band::sections;
 use crate::checks::evenout::limit;
 use crate::checks::flash::{AREA, FPS, LIMIT, per, rel_lum};
 use crate::checks::loopcheck::loop_picture_at;
@@ -55,33 +56,58 @@ pub fn with_notes(mut results: Vec<CheckResult>, fixes: &[Fixed]) -> Vec<CheckRe
 }
 
 // ---------------------------------------------------------------- the sound
+/// The rounds of the last fixes of the sound tried before giving up.
+const SOUND_ROUNDS: usize = 3;
+
 /// Every fix of the sound, in order: the fighters lifted above the music ([`lift_fighters`]), the loudness evened
 /// out ([`crate::checks::even_out`]), then the loop point joined ([`join_loop_audio`]). A soundtrack that passes
 /// every sound check already is not touched.
 pub fn fix_sound(st: &mut Soundtrack, show: &Show, plan: &BandPlan) -> Vec<Fixed> {
-    let mut fixes = Vec::new();
+    let mut fixes: Vec<Fixed> = Vec::new();
+    // each fix is told once, as what it did the first time
+    let add = |fixes: &mut Vec<Fixed>, name: &'static str, note: String| {
+        if !fixes.iter().any(|f| f.name == name) {
+            fixes.push(Fixed::new(name, note));
+        }
+    };
     if let Some(note) = lift_fighters(st, show, plan) {
-        fixes.push(Fixed::new("band", note));
+        add(&mut fixes, "band", note);
     }
-    if let Some(e) = crate::checks::even_out(&st.master) {
-        fixes.push(Fixed::new("levels", e.note()));
-        st.master = e.master;
-    }
-    if let Some(note) = join_loop_audio(&mut st.master) {
-        fixes.push(Fixed::new("loop_audio", note));
-    }
-    // Under the Composed arrangement the loudness target comes last (sound upgrade, F1), so it holds whatever a
-    // fix did; a soundtrack no fix touched is already on it.
-    if plan.composed && !fixes.is_empty() {
-        let mut stems: Vec<&mut Vec<[f64; 2]>> = st.stems.values_mut().collect();
-        let r = loud::to_target(&mut st.master, &mut stems, loud::TARGET, loud::PEAK);
-        fixes.push(Fixed::new(
-            "loudness",
-            format!(
-                "After the fixes the soundtrack was brought back to {:.1} LUFS with its true peak at {:.1} dB.",
-                r.lufs, r.true_peak
-            ),
-        ));
+    // Joining the loop point and setting the loudness move a window by a few tenths of a dB, and a mix that only just
+    // passed can be over the limit of the levels after them: then it is evened out, joined and set again.
+    for round in 0..SOUND_ROUNDS {
+        match crate::checks::even_out(&st.master) {
+            Some(e) => {
+                add(&mut fixes, "levels", e.note());
+                st.master = e.master;
+            }
+            None if round > 0 => break,
+            None => {}
+        }
+        if let Some(note) = join_loop_audio(&mut st.master) {
+            add(&mut fixes, "loop_audio", note);
+        }
+        if fixes.is_empty() {
+            break;
+        }
+        // Under the Composed arrangement the loudness target comes last (sound upgrade, F1), so it holds whatever a
+        // fix did; a soundtrack no fix touched is already on it.
+        if plan.composed {
+            let mut stems: Vec<&mut Vec<[f64; 2]>> = st.stems.values_mut().collect();
+            let r = loud::to_target(&mut st.master, &mut stems, loud::TARGET, loud::PEAK);
+            fixes.retain(|f| f.name != "loudness");
+            fixes.push(Fixed::new(
+                "loudness",
+                format!(
+                    "After the fixes the soundtrack was brought back to {:.1} LUFS with its true peak at {:.1} dB.",
+                    r.lufs, r.true_peak
+                ),
+            ));
+            // a louder soundtrack also steps further from its end to its start than the one that passed above
+            if let Some(note) = join_loop_audio(&mut st.master) {
+                add(&mut fixes, "loop_audio", note);
+            }
+        }
     }
     fixes
 }
@@ -97,17 +123,6 @@ const LIFT_SPARE_DB: f64 = 1.5;
 const LIFT_EASE_S: f64 = 0.25;
 /// The rounds of measuring and lifting (and turning the music down) before the fix settles for what it has.
 const LIFT_ROUNDS: usize = 6;
-
-/// The sections of the band check: FIGHT! to 10 s, 10 to 20, 20 to 32, 32 to 44, 44 s to the K.O.
-fn band_spans(show: &Show) -> [(f64, f64); 5] {
-    [
-        (show.grid.t_fight, 10.0),
-        (10.0, 20.0),
-        (20.0, 32.0),
-        (32.0, 44.0),
-        (44.0, show.t_ko),
-    ]
-}
 
 /// Turns a fighter up in each section of the fight where the band check finds it under the music, by what it
 /// lacks and a little more (at most [`LIFT_MOST_DB`]), easing in and out around the section. Where that is not
@@ -127,7 +142,7 @@ pub fn lift_fighters(st: &mut Soundtrack, show: &Show, plan: &BandPlan) -> Optio
     if r.numbers.is_empty() {
         return None;
     }
-    let spans = band_spans(show);
+    let spans = sections(show);
     let original: Vec<Vec<[f64; 2]>> = sounds
         .iter()
         .map(|bus| st.stems.get(*bus).cloned())
@@ -649,7 +664,7 @@ mod tests {
     use super::*;
     use crate::checks::band;
     use crate::checks::flash;
-    use crate::checks::loop_picture;
+    use crate::checks::{levels, loop_picture};
 
     fn plain(v: u8) -> Rgb8 {
         Rgb8::filled(8, 8, &[v, v, v])
@@ -800,9 +815,155 @@ mod tests {
         assert!(st.stems["drums"] != drums);
     }
 
-    /// A theme whose band has a part named as a fighter (the hot jazz band's tuba, under a TUBA) plays it on the
-    /// fighter's own bus. Measured against itself the fighter could never pass, however far it was turned up, and
-    /// it once stopped a TUBA vs SOUSAPHONE render; the fighter's own bus is no longer part of the bed.
+    /// The loudness comes last and scales the step from the end of the sound to its start with it: one that was just
+    /// small enough before is a click after, and is joined then.
+    #[test]
+    fn the_loop_point_is_still_joined_after_the_loudness() {
+        let rec = bf_core::recording::Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec"))
+            .unwrap();
+        let path = bf_testdata::repo_root().join("studio/fights/flute_vs_trombone.toml");
+        let ff = bf_core::fightfile::FightFile::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let show = Show::new(&rec, &ff).unwrap();
+        let n = 12 * 48_000;
+        let mut stems = std::collections::BTreeMap::new();
+        // the fighters wait a second, as in a video: the band alone is in the first one
+        let late = |x: Vec<[f64; 2]>| -> Vec<[f64; 2]> {
+            let wait = |(i, f): (usize, [f64; 2])| if i < 48_000 { [0.0, 0.0] } else { f };
+            x.into_iter().enumerate().map(wait).collect()
+        };
+        stems.insert("flute".to_string(), late(tone(n, 1000.0, 0.08)));
+        // a little under the band, so there is a fix and the loudness is set again
+        stems.insert("trombone".to_string(), late(tone(n, 400.0, 0.06)));
+        // a quarter of a cycle over: the end is 0.075 away from the start
+        stems.insert("drums".to_string(), tone(n, 300.02, 0.075));
+        let master: Vec<[f64; 2]> = (0..n)
+            .map(|i| {
+                let v = stems.values().map(|s| s[i][0]).sum::<f64>();
+                [v, v]
+            })
+            .collect();
+        assert!(loop_audio(&as_wav16(&master)).pass);
+        let mut st = Soundtrack { master, stems };
+        let plan = BandPlan {
+            sounds: [
+                ("flute".to_string(), (600.0, 3200.0)),
+                ("trombone".to_string(), (70.0, 700.0)),
+            ],
+            bed_buses: vec!["drums".to_string()],
+            composed: true,
+            floor: 0.0,
+        };
+        let fixes = fix_sound(&mut st, &show, &plan);
+        assert!(fixes.iter().any(|f| f.name == "loudness"), "{fixes:?}");
+        let r = loop_audio(&as_wav16(&st.master));
+        assert!(r.pass, "{} {fixes:?}", r.summary);
+    }
+
+    /// Joining the loop point lowers the last window by a few tenths of a dB, which can take a mix that only just
+    /// passed over the limit of the levels: it is evened out then.
+    #[test]
+    fn a_mix_the_loop_joint_tips_over_is_evened_out_again() {
+        let rec = bf_core::recording::Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec"))
+            .unwrap();
+        let path = bf_testdata::repo_root().join("studio/fights/flute_vs_trombone.toml");
+        let ff = bf_core::fightfile::FightFile::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let show = Show::new(&rec, &ff).unwrap();
+        // the level of each 2 s window, in dB: the one at 12 s is just more than 3 dB below the ending, the one dip
+        // allowed, until the ending is a little quieter
+        let db = [0.0, 0.0, 0.0, 2.1, 0.0, 0.0, -3.13, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let n = db.len() * 2 * 48_000;
+        let part = |hz: f64, amp: f64| -> Vec<[f64; 2]> {
+            let level = |(i, f): (usize, [f64; 2])| {
+                let g = dmath::pow(10.0, db[i / 96_000] / 20.0);
+                // the first 20 ms are far quieter than the last
+                let g = if i < 960 { g * 0.05 } else { g };
+                [f[0] * g, f[1] * g]
+            };
+            tone(n, hz, amp).into_iter().enumerate().map(level).collect()
+        };
+        for composed in [false, true] {
+            let mut stems = std::collections::BTreeMap::new();
+            stems.insert("flute".to_string(), part(1000.0, 0.1));
+            stems.insert("trombone".to_string(), part(400.0, 0.1));
+            stems.insert("drums".to_string(), part(100.0, 0.02));
+            let master: Vec<[f64; 2]> = (0..n)
+                .map(|i| {
+                    let v = stems.values().map(|s| s[i][0]).sum::<f64>();
+                    [v, v]
+                })
+                .collect();
+            let before = levels(&as_wav16(&master));
+            assert!(before.pass && before.numbers["dips"] == 1.0, "{}", before.summary);
+            let mut st = Soundtrack { master, stems };
+            let plan = BandPlan {
+                sounds: [
+                    ("flute".to_string(), (600.0, 3200.0)),
+                    ("trombone".to_string(), (70.0, 700.0)),
+                ],
+                bed_buses: vec!["drums".to_string()],
+                composed,
+                floor: 0.0,
+            };
+            let fixes = fix_sound(&mut st, &show, &plan);
+            let names: Vec<&str> = fixes.iter().map(|f| f.name).collect();
+            assert!(names.contains(&"loop_audio") && !names.contains(&"band"), "{fixes:?}");
+            let wav = as_wav16(&st.master);
+            for r in [levels(&wav), loop_audio(&wav)] {
+                assert!(r.pass, "composed {composed}: {} {fixes:?}", r.summary);
+            }
+            // each fix is told once
+            let mut once = names.clone();
+            once.sort_unstable();
+            once.dedup();
+            assert_eq!(once.len(), names.len(), "{names:?}");
+        }
+    }
+
+    /// After an early K.O. (here at 30 s) the fighters are silent and the victory music plays on. It is not music that
+    /// covers a fighter: it was turned down by up to 24 dB until 44 s.
+    #[test]
+    fn the_music_after_an_early_ko_is_left_alone() {
+        let rec = bf_core::recording::Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec"))
+            .unwrap();
+        let path = bf_testdata::repo_root().join("studio/fights/flute_vs_trombone.toml");
+        let ff = bf_core::fightfile::FightFile::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let mut show = Show::new(&rec, &ff).unwrap();
+        show.t_ko = 30.0;
+        let n = 46 * 48_000;
+        let after = |x: Vec<[f64; 2]>| -> Vec<[f64; 2]> {
+            let quiet = |(i, f): (usize, [f64; 2])| if i < 30 * 48_000 { f } else { [f[0] * 1e-3, f[1] * 1e-3] };
+            x.into_iter().enumerate().map(quiet).collect()
+        };
+        let mut stems = std::collections::BTreeMap::new();
+        stems.insert("flute".to_string(), after(tone(n, 1000.0, 0.2)));
+        // under the music before the K.O., so there is something to fix
+        stems.insert("trombone".to_string(), after(tone(n, 200.0, 0.05)));
+        stems.insert("drums".to_string(), tone(n, 220.0, 0.1));
+        let drums = stems["drums"].clone();
+        let mut st = Soundtrack {
+            master: vec![[0.0, 0.0]; n],
+            stems,
+        };
+        let plan = BandPlan {
+            sounds: [
+                ("flute".to_string(), (600.0, 3200.0)),
+                ("trombone".to_string(), (70.0, 700.0)),
+            ],
+            bed_buses: vec!["drums".to_string()],
+            composed: false,
+            floor: 0.0,
+        };
+        let note = lift_fighters(&mut st, &show, &plan).expect("a lift before the K.O.");
+        assert!(
+            note.contains("the TROMBONE by up to") && note.contains("and 30 s"),
+            "{note}"
+        );
+        assert_eq!(st.stems["drums"], drums, "the music was turned down: {note}");
+    }
+
+    /// Under Classic a theme whose band has a part named as a fighter (the hot jazz band's tuba, under a TUBA) plays
+    /// it on the fighter's own bus. Measured against itself the fighter could never pass, however far it was turned
+    /// up, and it once stopped a TUBA vs SOUSAPHONE render; the fighter's own bus is no longer part of the bed.
     #[test]
     fn a_band_part_on_a_fighters_bus_is_not_measured_against_it() {
         let rec = bf_core::recording::Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec"))

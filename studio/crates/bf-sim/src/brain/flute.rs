@@ -669,22 +669,28 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     f.brain.flute[k] = st;
 }
 
+/// Whether `ab` is one of the three special moves this form replaces.
+fn takes(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
+    on(f, k) && matches!(ab.kind, AbilityKind::Haste | AbilityKind::Dance | AbilityKind::Wave)
+}
+
+/// Whether the form's own special `ab` cannot start now: one at a time, and the cobras or the Flute are taken.
+pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
+    takes(f, k, ab) && (f.brain.flute[k].busy() || f.brain.flute[k].pipe.is_some())
+}
+
 /// One of the three special moves this form replaces; `false`: not one of its own, the roster's goes ahead.
 pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
-    if !on(f, k) {
+    if !takes(f, k, ab) {
         return false;
     }
-    if !matches!(ab.kind, AbilityKind::Haste | AbilityKind::Dance | AbilityKind::Wave) {
-        return false;
+    if taken(f, k, ab) {
+        return true;
     }
     let o = 1 - k;
     let (t, r, beat) = (f.t, f.rules.r, f.rules.beat);
     let me = f.balls[k].p;
     let foe = f.balls[o].p;
-    if f.brain.flute[k].busy() || f.brain.flute[k].pipe.is_some() {
-        // one special at a time: the cobras or the Flute are taken
-        return true;
-    }
     match ab.kind {
         AbilityKind::Haste => {
             let d = geom::sub(foe, me);

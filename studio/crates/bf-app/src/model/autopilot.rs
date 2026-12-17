@@ -268,6 +268,10 @@ pub struct RunPair {
 pub struct Run {
     /// Its own number, never reused.
     pub id: u64,
+    /// The version of the app its fights are found by: a seed is that version's fight. Empty in a run started before
+    /// 1.27.0.
+    #[serde(default)]
+    pub version: String,
     pub trust: Trust,
     pub when: When,
     /// Tonight's time, in seconds since 1970 UTC, fixed at Start.
@@ -1094,6 +1098,7 @@ mod tests {
     fn run(stages: Vec<Stage>) -> Run {
         Run {
             id: 1,
+            version: String::new(),
             trust: Trust::FindIPick,
             when: When::Now,
             hold_at: None,

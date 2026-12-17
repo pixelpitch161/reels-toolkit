@@ -5,7 +5,7 @@
 //! | Check (`name`) | Passes when |
 //! | --- | --- |
 //! | `mp4_size` | the file holds at least 64 KiB |
-//! | `mp4_streams` | exactly one h264 video stream, 1080 x 1920 at 30 fps, and one aac stream, 48 kHz stereo |
+//! | `mp4_streams` | exactly one h264 video stream, 1080 x 1920 at the render's frame rate, and one aac stream, 48 kHz stereo |
 //! | `mp4_keyframes` | the first and the last frame shown are keyframes (the loop seam decodes cleanly) |
 //! | `mp4_length` | the frames decoded are the frames rendered, and the sound is the whole soundtrack (2,928,640 samples) |
 //! | `mp4_flash` | [`crate::checks::flash`]'s rule on every decoded frame (streamed: five frames back at most) |
@@ -105,7 +105,7 @@ fn renamed(name: &'static str, mut r: CheckResult) -> CheckResult {
 fn unreadable(name: &'static str, title: &str, why: &str) -> CheckResult {
     CheckResult::failed(
         name,
-        format!("{title}: the finished file could not be read ({why}), so it was not saved; render it again."),
+        format!("{title}: the finished file could not be read ({why}), so this was not checked."),
     )
 }
 
@@ -123,7 +123,7 @@ fn size(mp4: &Path) -> CheckResult {
             "mp4_size",
             false,
             format!(
-                "{TITLE}: the file holds only {} bytes, too little for a video, so it was not saved; render it again.",
+                "{TITLE}: the file holds only {} bytes, too little for a video.",
                 m.len()
             ),
             &[("bytes", m.len() as f64)],
@@ -149,8 +149,9 @@ fn fields(line: &str) -> Vec<(&str, &str)> {
     line.trim().split('|').filter_map(|kv| kv.split_once('=')).collect()
 }
 
+const STREAMS: &str = "Streams of the finished video";
+
 fn streams(ff: &Ffmpeg, mp4: &Path, fps: u32) -> CheckResult {
-    const TITLE: &str = "Streams of the finished video";
     let text = match ffprobe(
         ff,
         &[
@@ -162,8 +163,14 @@ fn streams(ff: &Ffmpeg, mp4: &Path, fps: u32) -> CheckResult {
         mp4,
     ) {
         Ok(t) => t,
-        Err(why) => return unreadable("mp4_streams", TITLE, &why),
+        Err(why) => return unreadable("mp4_streams", STREAMS, &why),
     };
+    judge_streams(&text, fps)
+}
+
+/// The streams check over what ffprobe said of each stream, a line each.
+fn judge_streams(text: &str, fps: u32) -> CheckResult {
+    const TITLE: &str = STREAMS;
     let lines: Vec<Vec<(&str, &str)>> = text.lines().filter(|l| !l.trim().is_empty()).map(fields).collect();
     let get = |s: &[(&str, &str)], k: &str| s.iter().find(|(key, _)| *key == k).map(|(_, v)| v.to_string());
     let of = |kind: &str| {
@@ -211,17 +218,14 @@ fn streams(ff: &Ffmpeg, mp4: &Path, fps: u32) -> CheckResult {
         CheckResult::new(
             "mp4_streams",
             true,
-            format!("{TITLE}: h264 video at {size} x {height}, 30 fps, and aac sound at 48 kHz in stereo."),
+            format!("{TITLE}: h264 video at {size} x {height}, {fps} fps, and aac sound at 48 kHz in stereo."),
             &[("streams", lines.len() as f64)],
         )
     } else {
         CheckResult::new(
             "mp4_streams",
             false,
-            format!(
-                "{TITLE}: {}, so it was not saved; check that ffmpeg is a full build, then render it again.",
-                wrong.join("; ")
-            ),
+            format!("{TITLE}: {}; check that ffmpeg is a full build.", wrong.join("; ")),
             &[("streams", lines.len() as f64)],
         )
     }
@@ -267,7 +271,7 @@ fn keyframes(ff: &Ffmpeg, mp4: &Path, nf: usize) -> CheckResult {
             false,
             format!(
                 "{TITLE}: of {} frames ({nf} were rendered) the first or the last is not a keyframe, so the loop \
-                 seam would not be clean and the file was not saved; render it again.",
+                 seam may not be clean.",
                 frames.len()
             ),
             &numbers,
@@ -455,8 +459,7 @@ fn length(
             "mp4_length",
             false,
             format!(
-                "{TITLE}: it holds {frames} frames and {:.3} s of sound where {nf} frames and {:.3} s were made, \
-                 so it was not saved; render it again.",
+                "{TITLE}: it holds {frames} frames and {:.3} s of sound where {nf} frames and {:.3} s were made.",
                 secs(samples),
                 secs(NA)
             ),
@@ -564,9 +567,7 @@ impl FlashScan {
         if self.area.is_empty() {
             return CheckResult::failed(
                 "mp4_flash",
-                format!(
-                    "{TITLE}: no frame could be decoded, so nothing was checked and it was not saved; render it again."
-                ),
+                format!("{TITLE}: no frame could be decoded, so nothing was checked."),
             );
         }
         let fps = self.fps;
@@ -594,7 +595,7 @@ impl FlashScan {
                 .unwrap_or(0);
             format!(
                 "{TITLE}: the second from {:.2} s holds {worst} flashes over a quarter of the picture or more where \
-                 at most {LIMIT} are allowed, so it was not saved; soften or spread out the bright effects there.",
+                 at most {LIMIT} are allowed.",
                 start as f64 / fps as f64
             )
         };
@@ -657,6 +658,72 @@ mod tests {
         let (got, kit) = (scan.finish(), flash(&calm));
         assert_eq!((got.pass, &got.numbers), (kit.pass, &kit.numbers));
         assert!(got.pass);
+    }
+
+    /// What ffprobe says of a finished video of `rate` frames a second.
+    fn said(rate: u32) -> String {
+        format!(
+            "codec_name=h264|codec_type=video|width=1080|height=1920|r_frame_rate={rate}/1\n\
+             codec_name=aac|codec_type=audio|r_frame_rate=0/0|sample_rate=48000|channels=2\n"
+        )
+    }
+
+    #[test]
+    fn the_streams_line_names_the_videos_own_frame_rate() {
+        for fps in [30, 60] {
+            let r = judge_streams(&said(fps), fps);
+            assert!(r.pass, "{}", r.summary);
+            assert_eq!(
+                r.summary,
+                format!(
+                    "Streams of the finished video: h264 video at 1080 x 1920, {fps} fps, and aac sound at 48 kHz in \
+                     stereo."
+                )
+            );
+        }
+        let r = judge_streams(&said(30), 60);
+        assert!(!r.pass);
+        assert!(
+            r.summary.contains("r_frame_rate is \"30/1\" where 60/1 is wanted"),
+            "{}",
+            r.summary
+        );
+    }
+
+    /// No check stops a render: a failed one is noted and the video is saved all the same (`checks::never_stop`
+    /// says so after these words), so none of them may say that it was not saved.
+    #[test]
+    fn a_failed_check_never_says_the_video_was_not_saved() {
+        let dir = std::env::temp_dir().join(format!("bf-probe-words-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let small = dir.join("small.mp4");
+        std::fs::write(&small, b"too small").expect("a file");
+        let picture = Ok(Picture {
+            frames: 1,
+            head: Vec::new(),
+            tail: VecDeque::new(),
+            flash: CheckResult::new("mp4_flash", true, String::new(), &[]),
+        });
+        let mut strobe = FlashScan::default();
+        for f in 0..40 {
+            strobe.push(plane(64, if f % 2 == 0 { 0.9 } else { 0.1 }, 0.0));
+        }
+        let failed = [
+            size(&small),
+            size(&dir.join("missing.mp4")),
+            judge_streams("", 30),
+            length(&picture, &Ok(vec![[0.0; 2]; 10]), 1830, 30),
+            length(&picture, &Err("it stopped".to_string()), 1830, 30),
+            FlashScan::default().finish(),
+            strobe.finish(),
+        ];
+        std::fs::remove_dir_all(&dir).expect("gone again");
+        for r in failed {
+            assert!(!r.pass, "{}", r.summary);
+            for words in ["not saved", "render it again"] {
+                assert!(!r.summary.contains(words), "{}: {}", r.name, r.summary);
+            }
+        }
     }
 
     #[test]

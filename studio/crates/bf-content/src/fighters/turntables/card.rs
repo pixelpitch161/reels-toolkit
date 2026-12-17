@@ -17,7 +17,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "Scratches twice as often for 8 beats",
         "Rewinds: undoes the last 2 seconds of damage and zips back along its own path",
-        "A giant record drops on the enemy, below 25 HP.",
+        "A giant record drops on the enemy, below 250 HP.",
     ],
     colour: "Lime",
     usually_plays: "Melody",

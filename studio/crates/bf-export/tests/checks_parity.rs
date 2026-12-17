@@ -655,19 +655,21 @@ fn an_early_or_a_missing_ko_does_not_panic() {
     ];
     let bed: Vec<&str> = ep.plan.bed_buses.iter().map(String::as_str).collect();
     let lows = [ep.low_names[0].as_str(), ep.low_names[1].as_str()];
-    // a K.O. at 30 s: the last section (44 s to the K.O.) does not exist and is left out, where the kit would stop
-    // with a Python error; the four fixed sections are measured as ever
+    // a K.O. at 30 s: no section of the fight reaches past it. The fourth and the fifth (32 s on, 44 s to the K.O.)
+    // do not exist and are left out, where the kit would measure the victory's music and then stop with a Python
+    // error; the third ends at the K.O.; the first two are measured as ever
     let mut show = ep.show.clone();
     show.t_ko = 30.0;
     let r = band(&BUILT, &show, sounds, &bed);
     say(&r);
     assert!(r.pass);
-    assert_eq!(r.numbers.len(), 16, "{:?}", r.numbers.keys());
-    assert!(!r.numbers.contains_key("flute section 5"));
-    assert_eq!(
-        got(&r, "flute section 2"),
-        got(&band(&BUILT, &ep.show, sounds, &bed), "flute section 2")
-    );
+    assert_eq!(r.numbers.len(), 12, "{:?}", r.numbers.keys());
+    assert!(r.numbers.contains_key("flute section 3") && !r.numbers.contains_key("flute section 4"));
+    let whole = band(&BUILT, &ep.show, sounds, &bed);
+    for section in ["flute section 1", "flute section 2"] {
+        assert_eq!(got(&r, section), got(&whole, section));
+    }
+    assert_ne!(got(&r, "flute section 3"), got(&whole, "flute section 3"));
     assert!(loudness(&WAV, &show).pass);
     // the stretch is 8 s before the K.O. less 1 s, to 1.5 s after it
     assert_eq!(flash_span(&show, &ep.story, lows), (630, 945));
@@ -718,7 +720,8 @@ fn pre_render_stops_when_cancelled() {
         &AtomicBool::new(true),
     );
     assert!(got.is_none());
-    assert!(t0.elapsed().as_secs_f64() < 1.0, "{:?}", t0.elapsed());
+    // (the whole takes 19 s while the PC is busy with something else, and stopping it took 1.2 s then)
+    assert!(t0.elapsed().as_secs_f64() < 4.0, "{:?}", t0.elapsed());
 }
 
 #[test]

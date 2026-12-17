@@ -8,7 +8,8 @@
 //! "{Winner} wins by {hp} HP · K.O. {m:ss.s}", its story tags, its ribbon on the pair's scale and a star. A click
 //! selects it (its take loads, `SelectSeed`); Enter and S are the desk's keys (`screens::desk::keys`). Each frame the
 //! panel pushes `CardsShown` with the seeds on screen when one of them has no pictures asked for yet, so only the
-//! cards in view are drawn.
+//! cards in view are drawn. Before the search starts the panel says what it waits for: the balance, the owner
+//! (the pair the app opened with), or that the pair cannot fight, and why.
 
 use egui::accesskit::Role;
 use egui::{
@@ -133,8 +134,13 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     );
     c.set_clip_rect(list.intersect(ui.clip_rect()));
     let (fits, outside) = shown(vm);
-    if vm.balance.running.is_some() || (vm.balance.stats.is_none() && vm.shortlist.rows.is_empty()) {
-        let words = if vm.waiting { WAITING } else { BALANCING };
+    let before_the_search = vm.shortlist.state == SearchState::Idle && vm.shortlist.rows.is_empty();
+    if vm.balance.running.is_some() || before_the_search {
+        let words = match &vm.fight_problem {
+            Some(problem) => problem,
+            None if vm.waiting => WAITING,
+            None => BALANCING,
+        };
         let mut inner = c.new_child(UiBuilder::new().max_rect(list.shrink(PAD)));
         inner.add(Label::new(RichText::new(words).font(body()).color(MUTED)).selectable(false));
         return;

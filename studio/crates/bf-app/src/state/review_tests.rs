@@ -1,7 +1,9 @@
 //! The review wall's state tests (`review.rs`): a run built straight into the book, then `dispatch` and `apply`.
 
 use super::review::{WallAction, WallCmd};
-use super::tests::{go, picture, quiet, ready, sent, story_with};
+use super::tests::{
+    checking, count, go, health_checks, horn_trombone, is_stop_health, picture, quiet, ready, sent, story_with,
+};
 use super::*;
 use crate::model::autopilot::{PairShow, Run, RunPair, Stage, Trust, When};
 use crate::model::queue::Hold;
@@ -38,6 +40,7 @@ fn with_run(pairs: impl FnOnce(&AppState) -> Vec<RunPair>) -> AppState {
     let pairs = pairs(&s);
     s.vm.autopilot.book.run = Some(Run {
         id: 1,
+        version: crate::version::VERSION.to_string(),
         trust: Trust::FindIPick,
         when: When::Now,
         hold_at: None,
@@ -428,6 +431,7 @@ fn a_new_run_forgets_the_old_runs_takes() {
     p.draft.as_mut().unwrap().fighters = others.clone();
     s.vm.autopilot.book.run = Some(Run {
         id: 2,
+        version: crate::version::VERSION.to_string(),
         trust: Trust::FindIPick,
         when: When::Now,
         hold_at: None,
@@ -557,6 +561,39 @@ fn leaving_review_pauses_the_wall() {
     assert!(sent(&fx).is_empty(), "no takes asked again");
 }
 
+/// The desk can also take over by itself: a fight asked for from the queue that opens while Review is up. The wall
+/// pauses and goes silent as when the owner leaves it, so the two never play over one another.
+#[test]
+fn a_fight_that_opens_over_review_pauses_the_wall() {
+    let mut s = three();
+    let id = s.vm.queue.add(crate::model::queue::JobSpec {
+        title: "Tuba vs Bass drum".to_string(),
+        colors: [[1, 2, 3], [4, 5, 6]],
+        theme: "Big top".to_string(),
+        seed: 9120,
+        fight_toml: "seed = 9120\n".to_string(),
+        out_root: s.vm.settings.output_folder.clone(),
+        fighters: None,
+        facts: None,
+        show: None,
+        hold: None,
+    });
+    s.dispatch(Action::Queue(QueueAction::OpenIn { id, row: None }));
+    go(&mut s, View::Review);
+    let draft = Draft {
+        seed: Some(9120),
+        ..s.vm.draft.clone()
+    };
+    let fx = s.apply(Event::FightOpened {
+        draft,
+        title: "Flute vs Trombone, seed 9120".to_string(),
+    });
+    assert_eq!(s.vm.view, View::Desk);
+    let cmds = wall(&fx);
+    assert!(cmds.contains(&WallCmd::Pause(true)), "{cmds:?}");
+    assert!(cmds.contains(&WallCmd::Listen(None)), "{cmds:?}");
+}
+
 #[test]
 fn opening_review_pauses_the_desk_preview() {
     let mut s = three();
@@ -574,6 +611,34 @@ fn opening_review_pauses_the_desk_preview() {
     s.player_view(super::tests::transport(10, SoundState::Ready), None);
     let fx = go(&mut s, View::Review);
     assert!(fx.iter().all(|e| !matches!(e, Effect::Player(_))), "{fx:?}");
+}
+
+/// The wall's fights play as the desk's preview does: the engine is told to give way (`wall_playing`), and the health
+/// check waits until the wall is paused or left.
+#[test]
+fn a_playing_wall_stops_the_health_check() {
+    let (mut s, _) = checking();
+    let on_wall = with_run(|s| vec![pair(s, Stage::OnWall, &[11, 12, 13])]);
+    s.vm.autopilot.book.run = on_wall.vm.autopilot.book.run;
+    go(&mut s, View::Review);
+    assert!(!s.wall_playing(), "no fight has come yet");
+    assert_eq!(s.vm.health.running, Some(horn_trombone()));
+    let fx = answer_all(&mut s);
+    assert!(s.wall_playing());
+    assert_eq!(count(&fx, is_stop_health), 1);
+    let fx = s.apply(Event::HealthStopped { pair: horn_trombone() });
+    assert!(health_checks(&fx).is_empty(), "not while the wall plays");
+    // Paused, it goes on.
+    let fx = act(&mut s, WallAction::PauseAll);
+    assert!(!s.wall_playing());
+    assert_eq!(health_checks(&fx), [horn_trombone()]);
+    // Played again, it stops; left, it goes on.
+    let fx = act(&mut s, WallAction::PauseAll);
+    assert_eq!((s.wall_playing(), count(&fx, is_stop_health)), (true, 1));
+    s.apply(Event::HealthStopped { pair: horn_trombone() });
+    let fx = go(&mut s, View::Episodes);
+    assert!(!s.wall_playing());
+    assert_eq!(health_checks(&fx), [horn_trombone()]);
 }
 
 #[test]

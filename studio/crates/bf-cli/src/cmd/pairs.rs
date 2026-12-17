@@ -18,6 +18,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bf_core::event::Value;
+use bf_core::fightfile::REWORK;
 use bf_core::recording::{Array, Recording};
 use bf_core::roster::FighterCfg;
 use bf_sim::brain::starter::DUMMY_BEHAVIOURS;
@@ -321,7 +322,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
                             .apply(&bf_content::pair_rules(&left.name, &right.name))
                             .and_then(|()| {
                                 if !a.classic {
-                                    rules.rework = Some(1);
+                                    rules.rework = Some(REWORK);
                                     // every fighter as it ships (its newest form); the dummy's form is its
                                     // behaviour
                                     let own = |f: &FighterCfg| bf_sim::brain::starter::latest_form(&f.name);

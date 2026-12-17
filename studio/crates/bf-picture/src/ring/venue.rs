@@ -123,6 +123,8 @@ pub struct Venue {
     pub props: Vec<Prop>,
     /// The Main Event's mood (Purple in every other arena).
     pub mood: Mood,
+    /// How dark its floor is ([`Venue::darkness`]).
+    pub dark: f64,
 }
 
 pub fn mix(a: V3, b: V3, k: f64) -> V3 {
@@ -496,9 +498,27 @@ impl Venue {
             col,
             props,
             mood: if kind == Kind::Main { mood } else { Mood::Purple },
+            dark: 0.0,
         };
         v.main_moods();
+        v.dark = v.darkness();
         v
+    }
+
+    /// How dark the floor is: 0 a mid-toned or bright one, 1 a near-black one (the Neon Grid's, the Rock
+    /// Festival's, the Main Event's in black and gold), by the mean of the canvas.
+    fn darkness(&self) -> f64 {
+        const SIDE: i32 = 10;
+        let mut sum = 0.0;
+        for i in -SIDE..=SIDE {
+            for j in -SIDE..=SIDE {
+                let at = |v: i32| A * f64::from(v) / f64::from(SIDE);
+                sum += self.canvas(at(i), at(j), 0.0).iter().sum::<f64>() / 3.0;
+            }
+        }
+        let mean = sum / f64::from((2 * SIDE + 1) * (2 * SIDE + 1));
+        // 27, 37 and 51 are the three; the next is the Jazz Club's 70, then 95 and over
+        ((75.0 - mean) / 20.0).clamp(0.0, 1.0)
     }
 
     /// Whether this is the Main Event (its picks MR1 MB1 MK1 MK2 MM1 MM2 are always on there).
@@ -1480,5 +1500,25 @@ mod tests {
         let col = [[200.0, 80.0, 40.0], [40.0, 80.0, 200.0]];
         assert_eq!(Venue::new(Kind::Neon, Mood::RedHot, col).mood, Mood::Purple);
         assert_eq!(Venue::new(Kind::Main, Mood::RedHot, col).mood, Mood::RedHot);
+    }
+
+    /// The floors a dark effect is lost on are the three near-black ones; on every mid-toned or bright one it
+    /// reads as it is.
+    #[test]
+    fn the_dark_floors_are_the_near_black_ones() {
+        let col = [[200.0, 80.0, 40.0], [40.0, 80.0, 200.0]];
+        let dark = |kind: Kind, mood: Mood| Venue::new(kind, mood, col).dark;
+        for w in &VENUES[1..] {
+            let d = dark(Kind::from_word(w).expect("an arena"), Mood::Purple);
+            match *w {
+                "neon_grid" | "rock_festival" => assert_eq!(d, 1.0, "{w}"),
+                "jazz_club" => assert!((0.0..0.5).contains(&d), "{w}: {d}"),
+                _ => assert_eq!(d, 0.0, "{w}"),
+            }
+        }
+        for w in &VENUE_MOODS {
+            let d = dark(Kind::Main, Mood::from_word(w));
+            assert_eq!(d, if *w == "black_gold" { 1.0 } else { 0.0 }, "{w}");
+        }
     }
 }

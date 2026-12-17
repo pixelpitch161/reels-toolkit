@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use bf_core::event::Value;
+use bf_core::fightfile::REWORK;
 use bf_sim::{Rules, Setup};
 
 use crate::{Ctx, Done, Fail, say};
@@ -61,7 +62,7 @@ pub fn run(a: &Args, _ctx: &Ctx) -> Done {
         rules
             .apply(&bf_content::pair_rules(&left.name, &right.name))
             .map_err(|e| Fail(e.to_string()))?;
-        rules.rework = Some(1);
+        rules.rework = Some(REWORK);
         rules.forms = Some(forms);
         rules.lab.clone_from(&codes);
         let t_max = rules.t_max;

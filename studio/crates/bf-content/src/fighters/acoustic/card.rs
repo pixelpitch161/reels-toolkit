@@ -12,7 +12,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "A capo clamps on: it strums twice as fast for 8 beats",
         "Six single strings flick out at the enemy like whips, one after another",
-        "All six strings sweep the whole ring in one giant strum, below 25 HP",
+        "All six strings sweep the whole ring in one giant strum, below 250 HP",
     ],
     colour: "Wood tan",
     usually_plays: "Chords",

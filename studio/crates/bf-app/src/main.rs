@@ -773,10 +773,10 @@ fn start(
             let mut started = Started { notices, adapter: None };
             if let Some(render) = &cc.wgpu_render_state {
                 let info = render.adapter.get_info();
-                eprintln!(
+                err_line(&format!(
                     "BALLFIGHT Studio draws with {} ({:?}, {:?})",
                     info.name, info.backend, info.device_type
-                );
+                ));
                 let found = startup::window_graphics(&info);
                 window_log.add(found.words.clone());
                 started.notices.extend(graphics_notice(&found));

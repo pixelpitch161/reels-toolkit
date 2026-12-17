@@ -955,6 +955,31 @@ fn tilt_end(f: &mut Fight, k: usize, slam: bool) {
     );
 }
 
+/// After a clash that found fighter `k` at `was`: a ball its TILT planted is not pressed out through the ropes by
+/// another that gives no way either (a walking bass, a marching sousaphone, a rolling drum, a strutting tenor). The
+/// other stops short instead, as a walker does against a ball pinned to the ropes.
+pub fn clash_planted(f: &mut Fight, k: usize, was: V2) {
+    if f.bumpers.tilt[k].is_none() {
+        return;
+    }
+    let lim = f.rules.a - radius(f, k);
+    let mut back = [0.0, 0.0];
+    for ax in 0..2 {
+        let lim = geom::py_max(lim, was[ax].abs());
+        let p = &mut f.balls[k].p[ax];
+        let held = geom::np_clip(*p, -lim, lim);
+        back[ax] = *p - held;
+        *p = held;
+    }
+    if back != [0.0, 0.0] {
+        let o = 1 - k;
+        f.balls[o].p = geom::sub(f.balls[o].p, back);
+        if crate::kinds::walk::is(f, o) {
+            crate::kinds::walk::clash_pinned(f, o);
+        }
+    }
+}
+
 fn tilt_step(f: &mut Fight, k: usize, dt: f64) {
     let Some(t) = f.bumpers.tilt[k].clone() else {
         return;

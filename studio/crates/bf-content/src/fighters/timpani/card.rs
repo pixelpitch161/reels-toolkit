@@ -12,7 +12,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "Pedal slide: both kettles glide at the enemy and squeeze it",
         "Cross-sticking: for 4 beats it hops every 8th note",
-        "Full set: two more kettles drop into the corners, below 25 HP",
+        "Full set: two more kettles drop into the corners, below 250 HP",
     ],
     colour: "Silver",
     usually_plays: "Roots and fifths",
@@ -58,7 +58,7 @@ mod tests {
                 );
             }
         }
-        assert!(c.abilities[2].ends_with("below 25 HP"));
+        assert!(c.abilities[2].ends_with("below 250 HP"));
         assert!(c.tags.iter().all(|t| t.starts_with('#') && *t == t.to_lowercase()));
         assert_eq!(crate::fighters::card("TIMPANI"), Some(c));
     }

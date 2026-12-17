@@ -417,6 +417,13 @@ fn episode_row(ui: &mut Ui, vm: &ViewModel, row: &EpisodeRow, chosen: bool, out:
     });
 }
 
+/// Whether the row's video is on disk, as the Library found it: only then is there a file to show.
+fn on_disk(vm: &ViewModel, row: &EpisodeRow) -> bool {
+    row.folder
+        .as_ref()
+        .is_some_and(|f| vm.library.entries.iter().any(|e| &e.folder == f))
+}
+
 /// The right-click menu: Rematch, Post, Show file and Delete.
 fn menu(ui: &mut Ui, vm: &ViewModel, row: &EpisodeRow, out: &mut Vec<Action>) {
     let key = row.key();
@@ -436,7 +443,7 @@ fn menu(ui: &mut Ui, vm: &ViewModel, row: &EpisodeRow, out: &mut Vec<Action>) {
                 .on_disabled_hover_text(why.unwrap_or_default());
         }
     }
-    if row.folder.is_some() && ui.button("Show file").clicked() {
+    if on_disk(vm, row) && ui.button("Show file").clicked() {
         out.push(Action::ShowEpisodeFile(key.clone()));
         ui.close();
     }
@@ -568,10 +575,6 @@ fn side_panel(ui: &mut Ui, vm: &ViewModel, row: &EpisodeRow, out: &mut Vec<Actio
     }
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-        let on_disk = row
-            .folder
-            .as_ref()
-            .is_some_and(|f| vm.library.entries.iter().any(|e| &e.folder == f));
         match why_not_reopen(vm, row) {
             None => {
                 if buttons::boxed(ui, "Reopen").clicked() {
@@ -596,7 +599,7 @@ fn side_panel(ui: &mut Ui, vm: &ViewModel, row: &EpisodeRow, out: &mut Vec<Actio
                 buttons::disabled(ui, "Post", why.unwrap_or_default());
             }
         }
-        if on_disk && buttons::boxed(ui, "Show file").clicked() {
+        if on_disk(vm, row) && buttons::boxed(ui, "Show file").clicked() {
             out.push(Action::ShowEpisodeFile(key.clone()));
         }
         if buttons::boxed(ui, "Delete").clicked() {

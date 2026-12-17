@@ -1,6 +1,6 @@
-# BALLFIGHT Studio: handoff brief (updated Dec 10)
+# BALLFIGHT Studio: handoff brief (updated Dec 16)
 
-## Status (Dec 2, version 1.10.0): the packaged Studio, 45 fighters, 62 themes, the music system, the bold effects, the sound upgrade (Voice Engine 2)
+## Status (Dec 16, version 1.27.0): the packaged Studio, 49 fighters, 62 themes, the music system, the bold effects, the sound upgrade (Voice Engine 2), the fight rework
 
 **Rust is now the source of truth for BALLFIGHT. The Python kit in `projects/ballfight/` is a frozen archive: it is
 kept so old episodes replay, and no new work goes there.** Its README is not edited by this build (nothing under
@@ -17,11 +17,11 @@ guide (`guide\index.html` in the program folder, written with the app's own pict
 Update button in the toolbar, then "Build version X", then "Restart now", and "Go back" to the version before.
 Removal is a button in Settings; it keeps settings, the queue, logs and every video.
 
-**What it can make.** Any of the 2,256 pairings (48 fighters, each against each of the other 47, either side), on any
+**What it can make.** Any of the 2,352 pairings (49 fighters, each against each of the other 48, either side), on any
 theme the pair is offered: pick the two fighters, balance, pick a seed from the shortlist with its picture and
 sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`.
 
-**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 48 names,
+**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 49 names,
 `bf_content::themes::PORTED_THEMES` 62).
 
 - **The 20 kit fighters are exact** against the Python kit: ACOUSTIC, ALTO SAX, BASS CLARINET, BASS DRUM, BASSOON,
@@ -119,8 +119,14 @@ arrangement, switched on the Music screen:
   sounds (a title chord, a stinger, a move's tune) follow the fight's key under Composed through
   `fighters/shared/keyed.rs`. A note too short to speak at its strength (a
   grace note on a slow reed) is blown harder by the player (`player::sounded`).
-  After changing `OVER_BAND`, write the level table again (`ballfight levels fights/dev/bold_<fighter>.toml ...`,
-  one per fighter, `--write crates/bf-content/src/levels_table.rs`).
+  After changing `OVER_BAND`, or how a fighter sounds (its voice, its sheet, its own sounds), write the level table
+  again (`ballfight levels fights/dev/bold_<fighter>.toml ...`, one per fighter, `--write
+  crates/bf-content/src/levels_table.rs`; about 5 minutes for all). `bf-export/tests/levels.rs` fails when a row of
+  its five fighters is more than 3 dB out of date: the rows of 1.26.0 were from before the fighters played written
+  parts, up to 15 dB out, and the trim could not make up for it (the MARIMBA was up to 9 dB too quiet).
+  Under Composed a fighter has a bus of its own (`MusicCtx::bus_of`: its name, or `<name> fighter` where the band
+  has a bus of that name, so the DRUMS play beside the band's kit, not on its track), and no sound stops dead
+  (`Mix::soft_ends`: what still sounds at its last sample goes out over 8 ms; the kit cuts its voices at a set length).
   Stage 3 (S1) gives fighters a voice toward the real instrument, under Composed only (Classic keeps the ported
   tone bit for bit): the saxes first (`bari_tone_real`, the alto's and soprano's `tone_real`, `tenor_tone_real`).
   A voice that plays through `ctx.note` opts in with `Voice::reworked` and `Voice::note_real`; parts with their own
@@ -196,7 +202,8 @@ its More panel.
   request health lane (`engine/health.rs`, `state/health.rs`: auto-balance on half the cores, only while the app is
   idle, once per pair and app version, kept in `config\health.toml`; Fair is 40 to 60%).
 - **Requests**: `config\requests.json` (format 1, `model/requests.rs`), fetched from the branch `ballfight-requests`
-  through the update copy (`update/git.rs`, same git rules as updates). The `fight-request-sheet-update` skill
+  through the update copy (`update/git.rs`, same git rules as updates; a copy that is missing altogether is made again
+  first, since 1.27.0). The `fight-request-sheet-update` skill
   writes and pushes it after a spreadsheet update; until it has, the drawer says the list is not on GitHub yet. The
   sample engine shows `fixtures::requests::SAMPLE` (invented handles; never put real commenters' handles in
   fixtures, tests or pictures).
@@ -334,7 +341,18 @@ run it. From `studio/`, in the main folder:
    --release -p <crate>`. Skip the other fighters' match checks, the theme parity checks and the composer sweeps.
 
 Then install with `studio\target\release\ballfight-pack.exe install --exe studio\target\release\ballfight-studio.exe
---from <repo root>`. On this PC, five `bf-app` update/search tests can time out when many tests run at once; rerun
+--from <repo root>`.
+
+**Run that command outside the Claude desktop app's own programs**: in the Terminal panel of the Code tab, or in a
+PowerShell window of the owner's. The desktop app is a packaged (MSIX) app, and Windows keeps every new folder that it
+or a program it starts (its Bash and PowerShell tools, and the installer they run) makes under `%LOCALAPPDATA%` or
+`%APPDATA%` to that app alone (`%LOCALAPPDATA%\Packages\Claude_...\LocalCache`). Every install up to 1.26.0 ran there,
+so the Studio the owner started never had `data\source`, and it could fetch neither the request list nor an update
+(Dec 16, 2026: "The requests do not appear in the app"). The installer now says so when it runs in such a place, and
+the app makes a missing copy by itself. Look at the result from outside too: a check from Bash sees the private copies
+and proves nothing about what the owner's app sees.
+
+On this PC, five `bf-app` update/search tests can time out when many tests run at once; rerun
 them alone before calling them failures. The fighter tests for bagpipes, bari_sax, synth, turntables and viola fail
 here only because their git-ignored cache files are missing.
 
@@ -415,12 +433,16 @@ and look powerful). Before the first fighter, the ground rules every fight follo
 owner's picks: `2026-12-08-fight-rework-ground-rules-design.md`; plan: `2026-12-08-fight-rework-ground-rules-plan.md`;
 what was measured: `fight-rework-measurements.md`.
 
-- **The switch.** A fight follows the ground rules only when its fight file has `rework = 1` under `[pair_rules]`
-  (`Rules::reworked()`, `FightFile::reworked()`). A fight started in the app gets it (`bf-app/src/engine/convert.rs`,
-  `rework_rules`); a fight opened from its own file keeps what it has, so every older fight replays to the bit.
+- **The switch.** A fight follows the ground rules only when its fight file has `rework = 1` or `rework = 2` under
+  `[pair_rules]` (`Rules::reworked()`, `FightFile::reworked()`, `Recording::reworked()`). The number is the **edition**
+  of the rules: 1 is how they were built on Dec 8, 2 is the review's fixes of Dec 16 (below). A fight started in the
+  app gets the newest (`bf_core::fightfile::REWORK`; `bf-app/src/engine/convert.rs`, `rework_rules`); a fight opened
+  from its own file keeps what it has, so every older fight replays to the bit.
   `forms = [n, n]` beside it says which form of each fighter fights: 1 is the starter brain, 2 and up are a
   fighter's reworks. `bf_sim::brain::starter::latest_form(name)` is what a new fight gets. **A form is frozen
-  once it is merged**: a rework adds a form, it never edits an older one.
+  once it is merged**: a rework adds a form, it never edits an older one. **An edition is frozen once it is
+  installed**: a fix that changes how a fight goes is asked for with `f.rules.edition() >= n`, under the next number
+  when the newest one is out already. The picture and the sound are the same in every edition.
 - **The brain** is `bf-sim/src/brain/`: `mod.rs` (footwork: a fighter turns and changes pace, weight classes, the
   aim that leads a steering enemy, `lead`), `blocks.rs` (the kit: hunt, keep a distance, circle, cut off, herd to
   the ropes, wind up and charge with a barge), `pacing.rs` (the shape of a fight: exchanges, heavy hits send the
@@ -430,8 +452,8 @@ what was measured: `fight-rework-measurements.md`.
   `rope_slam` (and hits of kind `rope_slam`; `slam` is the older slam ability's).
 - **1000 hit points.** The engine keeps its units (100). Everything a person sees in a rework fight is times ten:
   `FightFile::hp_shown()`, `PictureCtx::hp_x` (the HUD, the ball tags, the damage numbers), the Seeds screen and
-  the beat sheet's wording (`BeatSheet::hp_x`). The fighters' own ability texts still say "below 25 HP"; each
-  rework rewrites its fighter's.
+  the beat sheet's wording (`BeatSheet::hp_x`). The fighters' cards count the same way ("below 250 HP"): a new fight
+  is always one of the rework's. A rework rewrites its fighter's card too (a test holds every card to the 250).
 - **The picture** of the new events is `bf-picture/src/bold/rework.rs` (bold look only): wind-up rings and aim
   line, dash lane, dodge chips, barge burst, the rope-slam star. A banner of a move that was set up counts in.
 - **Tools.** `ballfight pairs` fights everyone against everyone and prints, per fighter, how its fights go
@@ -446,6 +468,25 @@ what was measured: `fight-rework-measurements.md`.
   brain file beside `starter.rs`, its attacks behind the form), raises `latest_form` for it, and the balance is
   checked again (`ballfight pairs --only NAME`). Weak attacks are not tuned through the starter rows.
 - Not built: GM10 (slip out of a corner); no pile-ups were measured.
+
+**What edition 2 changed** (the code review of Dec 16; tests in `bf-sim/tests/second_edition.rs` and
+`brain/tests.rs`). These were faults of edition 1, which keeps them so that its fights replay:
+
+- The charge a starter makes after dead air worked once a fight. From the second time on the fighter was left
+  circling at a walk until the K.O. (`brain/blocks.rs`, `charge`; one fight in ten).
+- A special whose time came while another special of the same fighter was still going was announced, used up, and did
+  nothing: three in ten of the FLUTE's, HORN's and VIOLIN's, and some of the PICCOLO's, BASS GUITAR's, TENOR SAX's and
+  OPHICLEIDE's. It now waits for a later beat (`abilities::in_the_way`). **A new fighter whose specials cannot run at
+  the same time adds its row there.**
+- A shockwave passed through an enemy that ran in on it, one in eight of them (`abilities/wave.rs`).
+- A walking CONTRABASS stamped on an enemy held at the ropes until the K.O., up to 20 s. After a bar it steps back
+  (`kinds/walk.rs`, `gives_room`).
+- A CONTRABASSOON wedged between its own pipe and the enemy never got its footing back (`brain::in_control`).
+- A TUBA went on with its OOMPAH charges in the air over its enemy during SUBSONIC (`brain/tuba.rs`).
+
+Wins at even handicaps (`ballfight pairs --dmg 0.45 --seeds 10`), edition 1 and 2: HORN 59 and 69%, VIOLIN 64 and 71%,
+CONTRABASS 55 and 63%, DRUMS 67 and 86%, BASSOON 43 and 35%, TIMPANI 38 and 32%; everybody else moved by 5 points or
+fewer. The app balances every new pairing by itself.
 
 ### The Tuba, the first reworked fighter (Dec 9)
 
@@ -806,6 +847,10 @@ How to write effects that pass (code: `bf-picture/src/ring/{canvas,floor_fx,fram
   slab, a hole's wall) takes `PictureCtx::venue_floor`; a colour painted onto the canvas by scaling its light
   (`light *= colour / CANVAS_RIM`) takes `PictureCtx::floor_paint` in a venue (PIANO's roll does both). An effect
   that changes the floor itself changes the albedo (`Look::canvas_albedo`, venue only: PICCOLO's glass floor).
+- **A dark thing needs a light edge on a dark floor.** Black water, a matte black mallet: the Neon Grid's, the Rock
+  Festival's and the Main Event's black-and-gold floor swallow them. `PictureCtx::dark_floor` says how dark the
+  arena's floor is (0 in the original arena and on every mid-toned or bright floor, 1 on those three); give the
+  effect a light edge, or some light of its own, by that much (ENGLISH HORN's water, MARIMBA's DEAD STROKE).
 - **Canvas light reads on any floor.** In a venue the canvas pass reflects the looks' added canvas light (decals,
   rings, glows) at least as brightly as the original canvas did, in their own colour (`canvas::fx_gain`), so
   a decal made on the violet canvas still shows on a dark floor, and what the looks darken (a dimmed ring, a
@@ -1007,8 +1052,9 @@ fighter_<slug>` (and with `-- --include-ignored`), `cargo test --release -p bf-s
   and the video is made anyway, under either arrangement (`checks::never_stop`, in `job.rs`); the app's Music view
   notes it the same way, so a take is never kept off the queue by a check. Only a fault that leaves no video (a
   frame that cannot be drawn, ffmpeg stopping) still stops it. The band check never measures a fighter against its
-  own bus (`BandPlan::bed`): the hot jazz, klezmer and oompah polka bands have a part on the bus `tuba`, which is
-  also the TUBA fighter's, so the TUBA was measured against itself and no lift could pass. Under Composed the band
+  own bus (`BandPlan::bed`): under Classic the hot jazz, klezmer and oompah polka bands have a part on the bus `tuba`,
+  which is also the TUBA fighter's, so the TUBA was measured against itself and no lift could pass (under Composed a
+  fighter's bus is its own). Under Composed the band
   check reads the fighters over the band by ear (`checks::band::band_heard`), and after any sound fix the
   loudness is brought back to -14 LUFS. `ballfight check` still reports the checks before any fix (for
   diagnosis); the Music view of the app shows them after the sound fixes, as the render does.

@@ -1,5 +1,7 @@
 //! Route A (plan M6, D1): new versions come from the app's own copy of the source, `<data>\source`, made by the
-//! install with `git clone --no-checkout` of the owner's repository. A check fetches the release tags into that copy;
+//! install with `git clone --no-checkout` of the owner's repository. When there is none at all, the app makes it
+//! itself, the same way (an install run inside a packaged program, as Claude's is, makes it in that program's own
+//! view of the folders, where the app never sees it). A check fetches the release tags into that copy;
 //! a build checks out exactly the tagged commit there (detached) and runs `cargo build --release --locked -p bf-app`
 //! in its `studio` folder, with the build folder `<data>\build` as cargo's target folder, at below-normal priority.
 //!
@@ -68,6 +70,8 @@ pub const NO_REQUEST_BRANCH: &str =
     "The request list is not on GitHub yet. It appears after the next spreadsheet update.";
 /// How a fetch of the request list that git could not make begins (git's own last words follow).
 pub const REQUESTS_NOT_FETCHED: &str = "Git could not fetch the request list.";
+/// How a copy of the source that is not there and could not be made begins (git's own last words follow).
+pub const NO_COPY: &str = "The app's copy of the source is not there, and git could not make a new one.";
 /// What every refusal of a copy that is not the app's own says (its reason and folder around it).
 pub const NOT_OWN_COPY: &str = "is not the app's own copy of the source";
 /// When the request branch holds no list.
@@ -201,7 +205,50 @@ impl GitSource {
         only_git && self.git(&[OsStr::new("ls-files")], GIT_LIMIT, &never).as_deref() == Ok("")
     }
 
-    /// Checks that the copy is the app's own (see the module notes), marking a fresh copy the first time.
+    /// `git clone --no-checkout` of `update.toml`'s repository into `to`, as the install makes the copy.
+    fn clone_into(&self, to: &Path, cancel: &AtomicBool) -> Result<(), String> {
+        let o = OsStr::new;
+        let args = [
+            o("clone"),
+            o("--no-checkout"),
+            o("--quiet"),
+            o("--"),
+            o(&self.config.remote),
+            to.as_os_str(),
+        ];
+        self.run_git(to.parent().unwrap_or(to), &args, CLONE_LIMIT, cancel)
+            .map(|_| ())
+    }
+
+    /// Makes the app's copy where there is nothing at all. It is made as `source.new` and moved into place whole, so
+    /// what a clone that was stopped with the app leaves never passes for the copy: under that name, which only this
+    /// uses (under the update lock), it goes before the next try.
+    fn make_copy(&self) -> Result<(), String> {
+        let src = self.source();
+        let failed = |why: &str| format!("{NO_COPY} {}", sentence(why));
+        let parent = src.parent().unwrap_or(src);
+        std::fs::create_dir_all(parent)
+            .map_err(|e| failed(&format!("The folder {} could not be made: {e}.", parent.display())))?;
+        let name = src.file_name().unwrap_or_default().to_string_lossy();
+        let new = src.with_file_name(format!("{name}.new"));
+        let clear = || {
+            if std::fs::symlink_metadata(&new).is_ok() {
+                let _ = std::fs::remove_dir_all(&new);
+            }
+        };
+        clear();
+        let never = AtomicBool::new(false);
+        let made = self.clone_into(&new, &never).and_then(|()| {
+            std::fs::rename(&new, src).map_err(|e| format!("It could not be moved to {}: {e}.", src.display()))
+        });
+        made.map_err(|e| {
+            clear();
+            failed(&e)
+        })
+    }
+
+    /// Checks that the copy is the app's own (see the module notes), marking a fresh copy the first time and making
+    /// one when there is none. The update lock is held.
     fn own_copy(&self) -> Result<(), String> {
         let never = AtomicBool::new(false);
         let src = self.source();
@@ -219,6 +266,10 @@ impl GitSource {
         }
         if !self.local {
             check_remote(&self.config.remote).map_err(|e| e.to_string())?;
+        }
+        let missing = std::fs::symlink_metadata(src).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        if missing && src.is_absolute() {
+            self.make_copy()?;
         }
         let dot_git = src.join(".git");
         if !src.is_absolute() || is_link(src) || is_link(&dot_git) || !dot_git.is_dir() {
@@ -288,17 +339,7 @@ impl GitSource {
                 aside.display()
             )
         })?;
-        let parent = src.parent().unwrap_or(src);
-        let o = OsStr::new;
-        let args = [
-            o("clone"),
-            o("--no-checkout"),
-            o("--quiet"),
-            o("--"),
-            o(&self.config.remote),
-            src.as_os_str(),
-        ];
-        if let Err(e) = self.run_git(parent, &args, CLONE_LIMIT, cancel) {
+        if let Err(e) = self.clone_into(src, cancel) {
             // The copy goes back where it was, so the next look or build finds it (without it every update would
             // fail until a reinstall). A folder the stopped clone left there was made by that clone alone: the name
             // was free a moment ago, as the copy had just been moved away from it.
@@ -1132,6 +1173,77 @@ mod tests {
         commit_all(&g, &repo, "no list");
         git_in(&g, &repo, &["switch", "--quiet", "main"]);
         assert_eq!(s.fetch_requests(&never), Err(NO_REQUEST_FILE.to_string()));
+    }
+
+    /// The names in `dir`, sorted.
+    fn names_in(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// The owner's report of 2026-12-16, "The requests do not appear in the app": the install had run inside another
+    /// program, and Windows had kept the copy of the source it made to that program alone. The app itself had none,
+    /// so it refused the request list, and every look for an update, for good. A copy that is not there at all is
+    /// made again, as the install makes it.
+    #[test]
+    fn a_copy_that_is_not_there_is_made_again() {
+        let Some((g, cargo)) = tools() else { return };
+        let dir = TempDir::new("git-no-copy");
+        let repo = dir.path().join("upstream");
+        let commits = upstream(&g, &cargo, &repo, &[("0.6.1", Kind::default(), false)]);
+        let list = "{\"format\":1,\"requests\":[]}";
+        request_branch(&g, &repo, list);
+        let config = config_for(dir.path(), &repo);
+        let data = dir.path().join("data");
+        assert!(!data.exists(), "there is no copy, nor the folder for it");
+        let s = GitSource::for_tests(config.clone(), g.clone(), cargo);
+        let never = AtomicBool::new(false);
+        assert_eq!(s.fetch_requests(&never).as_deref(), Ok(list));
+        assert_eq!(names_in(&data), ["build", "source"], "nothing else was left");
+        assert_eq!(names_in(&config.source), [".git"], "nothing was checked out");
+        assert_eq!(git_in(&g, &config.source, &["config", "--local", MARK]), "true");
+        // A later install takes it for a finished copy (it asks for the remote's branches), and updates come from it.
+        assert_ne!(git_in(&g, &config.source, &["for-each-ref", "refs/remotes/origin"]), "");
+        let r = s.newest(&parse_version("0.6.0").unwrap()).unwrap().unwrap();
+        assert_eq!((r.tag.as_str(), &r.commit), ("studio-v0.6.1", &commits[0]));
+        drop(s.build(&r, &|_| {}, &never).unwrap());
+    }
+
+    /// A copy that cannot be made (no network) is said in words and leaves nothing behind, and the next try makes
+    /// it, also over what a stopped one left.
+    #[test]
+    fn a_copy_that_cannot_be_made_is_tried_again() {
+        let Some((g, cargo)) = tools() else { return };
+        let dir = TempDir::new("git-no-copy-yet");
+        let repo = dir.path().join("upstream");
+        upstream(&g, &cargo, &repo, &[("0.6.1", Kind::default(), false)]);
+        let list = "{\"format\":1,\"requests\":[]}";
+        request_branch(&g, &repo, list);
+        let config = config_for(dir.path(), &repo);
+        let data = dir.path().join("data");
+        let s = GitSource::for_tests(config.clone(), g.clone(), cargo);
+        let never = AtomicBool::new(false);
+        let gone = dir.path().join("upstream.gone");
+        std::fs::rename(&repo, &gone).unwrap();
+        for _ in 0..2 {
+            let err = s.fetch_requests(&never).unwrap_err();
+            assert!(
+                err.starts_with("The app's copy of the source is not there, and "),
+                "{err}"
+            );
+            assert_eq!(names_in(&data), ["build"], "nothing was left");
+        }
+        // What a clone that was stopped with the app leaves: half a repository under the name it is made under.
+        let half = data.join("source.new").join(".git").join("objects");
+        std::fs::create_dir_all(&half).unwrap();
+        std::fs::write(half.join("tmp_pack_1"), b"half a pack").unwrap();
+        std::fs::rename(&gone, &repo).unwrap();
+        assert_eq!(s.fetch_requests(&never).as_deref(), Ok(list));
+        assert_eq!(names_in(&data), ["build", "source"]);
     }
 
     #[test]

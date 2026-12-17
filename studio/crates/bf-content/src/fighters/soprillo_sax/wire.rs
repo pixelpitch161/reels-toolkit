@@ -14,6 +14,7 @@
 //! three times as large), so a line 3 pixels wide is 9 on the video.
 
 use bf_core::dmath::{self, PI, TAU};
+use bf_core::event::Event;
 use bf_picture::bold::px::{self, Surface};
 use bf_picture::bold::{self, floor};
 use bf_picture::camera::{Cam, V3};
@@ -57,12 +58,17 @@ struct Runs {
 }
 
 fn runs(p: &PictureCtx, k: usize, t: f64) -> Runs {
+    told(recent(p, k, t, 9.0))
+}
+
+/// The same, told by the fighter's own `events` up to then.
+fn told<'a>(events: impl Iterator<Item = &'a Event>) -> Runs {
     let mut out = Runs {
         lap: None,
         gone: None,
         snap: None,
     };
-    for e in recent(p, k, t, 9.0) {
+    for e in events {
         match e.kind.as_str() {
             "fx_lap" => {
                 out.lap = Some(Lap {
@@ -90,7 +96,8 @@ fn runs(p: &PictureCtx, k: usize, t: f64) -> Runs {
                     lap,
                 });
             }
-            "ring_break" => {
+            // (COMES RIGHT BACK ends the lap too, without a `ring_break`: the fight just says `spring`)
+            "ring_break" | "spring" => {
                 if let Some(l) = out.lap.take() {
                     out.gone = Some((e.t, l));
                 }
@@ -1145,4 +1152,42 @@ pub(super) fn banner(img: &mut Img<u8>, at: &bf_picture::bold::BannerAt<'_>, t: 
     let q = (at.dot.0 + r * dmath::cos(a), at.dot.1 + r * dmath::sin(a));
     px::disc(img, q, 2.4, INK, 1.0);
     px::disc(img, q, 1.4, WHITE, 1.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use bf_core::event::Value;
+
+    use super::*;
+
+    /// A lap begun at 1.0 that has run through one point, and then `last` at 2.0.
+    fn after(last: &str, fields: &[f64]) -> Runs {
+        let ev = |t: f64, kind: &str, fields: &[f64]| Event {
+            t,
+            kind: kind.to_string(),
+            fields: std::iter::once(Value::Int(0))
+                .chain(fields.iter().map(|&x| Value::Float(x)))
+                .collect(),
+        };
+        let events = [
+            ev(1.0, "fx_lap", &[1.0, 1.5, 2.5, 0.2, 0.3]),
+            ev(1.1, "fx_lap_pt", &[1.7, 0.3]),
+            ev(2.0, last, fields),
+        ];
+        told(events.iter())
+    }
+
+    #[test]
+    fn a_lap_is_over_when_it_breaks_and_when_the_soprillo_is_thrown_back_off_a_rope() {
+        let running = after("fx_lap_pt", &[1.6, 0.5]);
+        assert_eq!(running.lap.map(|l| l.pts.len()), Some(2));
+        for (last, fields) in [("ring_break", &[][..]), ("spring", &[2.4, 0.1, -1.0, 0.0, 1.5][..])] {
+            let over = after(last, fields);
+            assert!(over.lap.is_none(), "{last}: the wire is still being drawn");
+            let (t, l) = over
+                .gone
+                .unwrap_or_else(|| panic!("{last}: the wire does not fall apart"));
+            assert_eq!((t, l.pts.len()), (2.0, 1), "{last}");
+        }
+    }
 }

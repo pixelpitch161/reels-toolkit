@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bf_content::SoundBuild;
 use bf_core::event::Value;
-use bf_core::fightfile::FightFile;
+use bf_core::fightfile::{FightFile, REWORK};
 use bf_core::recording::Recording;
 use bf_core::roster::FighterCfg;
 use bf_core::show::Show;
@@ -110,7 +110,7 @@ fn fight_file(left: &str, right: &str, dmg: f64) -> Result<FightFile, Fail> {
         ff.music.arrangement = classic;
     }
     ff.dmg_scale = dmg;
-    ff.pair_rules.insert("rework".into(), Value::Int(1));
+    ff.pair_rules.insert("rework".into(), Value::Int(REWORK));
     let form = |n: &str| Value::Int(bf_sim::brain::starter::latest_form(n));
     ff.pair_rules
         .insert("forms".into(), Value::List(vec![form(left), form(right)]));
@@ -207,13 +207,14 @@ fn listen(
             ff.seed = Some(seed);
             let fail = |e: String| Fail(format!("{} against {}, seed {seed}: {e}.", names[0], names[1]));
             let mix = mix_of(&rec, &ff, None).map_err(fail)?;
+            let buses = bf_content::fighter_buses(&ff).map_err(|e| fail(e.to_string()))?;
             let t_fight = ff.grid().t_fight;
             let at = |t: f64| (t * SR as f64) as usize;
             for (k, name) in names.iter().enumerate() {
                 if uses[k].is_empty() || (fights >= a.fights && !news[k]) {
                     continue;
                 }
-                let Some(bus) = mix.bus(&name.to_lowercase()) else {
+                let Some(bus) = mix.bus(&buses[k]) else {
                     continue;
                 };
                 let own = db(rms(&bus[at(t_fight).min(bus.len())..at(t_ko).min(bus.len())]));

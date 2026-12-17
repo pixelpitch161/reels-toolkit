@@ -57,8 +57,8 @@ const KEYS: f64 = 30.0;
 enum Style {
     /// MALLET RUN's: big and tumbling (the angle of its shaft).
     Run(f64),
-    /// The same with DEAD STROKE's matte head.
-    Dead(f64),
+    /// The same with DEAD STROKE's matte head, and how much of a light edge it gets.
+    Dead(f64, f64),
     /// TREMOLO's: two heads circling each other (the angle of the pair).
     Pair(f64),
     /// One of FIVE OCTAVES' 61.
@@ -91,26 +91,32 @@ fn sweep(u: f64) -> V3 {
     std::array::from_fn(|c| STEPS[i][c] + (STEPS[i + 1][c] - STEPS[i][c]) * f)
 }
 
-/// A round head with the dark outline and no highlight: matte.
-fn matte_head(fr: &mut Frame, cam: &Cam, w: V3, r: f64, col: V3) {
+/// A round head with the dark outline and no highlight: matte. On a dark floor, where it would be lost, a light edge
+/// goes round it by the strength `edge` (0 none: [`PictureCtx::dark_floor`]).
+fn matte_head(fr: &mut Frame, cam: &Cam, w: V3, r: f64, col: V3, edge: f64) {
     let pc = cam.to_cam(&[w])[0];
     if pc[2] <= cam.near {
         return;
     }
     let s = cam.proj(&[pc])[0];
     let rp = (r * cam.f / pc[2]).max(2.5);
+    if edge > 0.0 {
+        let col = std::array::from_fn(|c| bold::INK[c] + (GREY[c] - bold::INK[c]) * edge);
+        fr.disc(s, rp + 2.4, col, 14, 0.0, Some(pc[2] + 0.01));
+    }
     fr.disc(s, rp + 1.2, bold::INK, 14, 0.0, Some(pc[2]));
     fr.disc(s, rp, col, 14, 0.0, Some(pc[2] - 0.01));
 }
 
-/// One mallet: the shaft from the head at `(x, z)` out to `len` along `(dx, dz)`, then the head.
+/// One mallet: the shaft from the head at `(x, z)` out to `len` along `(dx, dz)`, then the head, a matte one with
+/// the light edge `matte` if given.
 #[allow(clippy::too_many_arguments)]
-fn mallet(fr: &mut Frame, cam: &Cam, x: f64, z: f64, dir: (f64, f64), len: f64, r: f64, head: V3, matte: bool) {
+fn mallet(fr: &mut Frame, cam: &Cam, x: f64, z: f64, dir: (f64, f64), len: f64, r: f64, head: V3, matte: Option<f64>) {
     let at = to_world(x, z, FLY_Y);
     let tail = to_world(x + dir.0 * len, z + dir.1 * len, FLY_Y + 0.05);
     bold::thick_line(fr, cam, &[tail, at], BIRCH, 3);
-    if matte {
-        matte_head(fr, cam, at, r, head);
+    if let Some(edge) = matte {
+        matte_head(fr, cam, at, r, head, edge);
     } else {
         bold::blob(fr, cam, at, r, head);
     }
@@ -291,7 +297,7 @@ impl MarimbaLook {
                 let j = fan.map_or(0.0, |(_, _, id0)| (id - id0) as f64);
                 (sweep(j / n), Style::Small)
             } else if armed {
-                (MATTE, Style::Dead(turn))
+                (MATTE, Style::Dead(turn, p.dark_floor()))
             } else if trem {
                 (step(m.b), Style::Pair(f.t * 24.0 + id as f64))
             } else {
@@ -320,19 +326,23 @@ impl MarimbaLook {
     pub(super) fn bold_draw_item(&self, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
         match payload.downcast_ref::<BItem>() {
             Some(&BItem::Mallet(x, z, dir, col, style)) => match style {
-                Style::Run(turn) | Style::Dead(turn) => {
+                Style::Run(turn) | Style::Dead(turn, _) => {
                     let spin = (dmath::cos(turn), dmath::sin(turn));
-                    mallet(fr, f.cam, x, z, spin, 0.55, 0.17, col, matches!(style, Style::Dead(_)));
+                    let matte = match style {
+                        Style::Dead(_, edge) => Some(edge),
+                        _ => None,
+                    };
+                    mallet(fr, f.cam, x, z, spin, 0.55, 0.17, col, matte);
                 }
                 Style::Pair(turn) => {
                     // two heads circling each other, their shafts trailing
                     let (c, s) = (dmath::cos(turn), dmath::sin(turn));
                     let (ox, oz) = ((-dir.1 * c + dir.0 * s) * 0.2, (dir.0 * c + dir.1 * s) * 0.2);
                     let back = (-dir.0, -dir.1);
-                    mallet(fr, f.cam, x - ox, z - oz, back, 0.42, 0.14, col, false);
-                    mallet(fr, f.cam, x + ox, z + oz, back, 0.42, 0.14, bold::pale(col), false);
+                    mallet(fr, f.cam, x - ox, z - oz, back, 0.42, 0.14, col, None);
+                    mallet(fr, f.cam, x + ox, z + oz, back, 0.42, 0.14, bold::pale(col), None);
                 }
-                Style::Small => mallet(fr, f.cam, x, z, (-dir.0, -dir.1), 0.24, 0.1, col, false),
+                Style::Small => mallet(fr, f.cam, x, z, (-dir.0, -dir.1), 0.24, 0.1, col, None),
             },
             Some(&BItem::Bar(x, z, along_z, half, age, col)) => {
                 // a rosewood bar hanging at the rope: it pops out, shivers as it rings and shrinks away
@@ -496,5 +506,26 @@ impl MarimbaLook {
             }),
             _ => Some(by_damage),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// DEAD STROKE's dark head gets a light edge on a dark floor (it was lost on the Neon Grid's and the Rock
+    /// Festival's), and stays as it is on the others.
+    #[test]
+    fn a_dead_mallet_has_a_light_edge_on_a_dark_floor() {
+        let cam = Cam::new([0.12, 0.25, 0.0], 27.5, 0.0, 58.0, 36.0, Some(288.0), 0.0, 0.1);
+        let light = |edge: f64| {
+            let mut fr = Frame::new([20.0, 16.0, 40.0]);
+            // the head alone: no shaft
+            mallet(&mut fr, &cam, 0.0, 0.0, (1.0, 0.0), 0.0, 0.17, MATTE, Some(edge));
+            let px = fr.pil.data.as_chunks::<3>().0;
+            px.iter().filter(|c| c.iter().all(|&v| v > 120)).count()
+        };
+        let plain = light(0.0);
+        assert!(light(1.0) >= plain + 12, "{} over {plain}", light(1.0));
     }
 }

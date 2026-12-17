@@ -408,9 +408,10 @@ static MELLOPHONE: Idiom = Idiom {
     reads: Reads {
         plain_hits: &["slapback"],
         lights: &["slap"],
-        moves: &[("HORNS UP", 0.0), ("PRESS BOX", 1.0)],
+        // STADIUM ECHO holds a top note on every lap for as long as it echoes
+        moves: &[("HORNS UP", 0.0), ("PRESS BOX", 1.0), ("STADIUM ECHO", 0.0)],
         sounds: &[],
-        beats: &[],
+        beats: &[("stadium_echo", 8.0)],
     },
     aside: &[
         NATURAL,
@@ -660,8 +661,10 @@ static EUPHONIUM: Idiom = Idiom {
         plain_hits: &["shell"],
         lights: &["mortar"],
         moves: &[("IDENTITY CRISIS", 0.8), ("MARCHING ORDERS", 0.9), ("NOT A TUBA", 0.0)],
-        sounds: &[("barrage", 1.5), ("slam", 0.5)],
-        beats: &[],
+        sounds: &[("barrage", 1.5), ("slam", 0.5), ("switch", 0.4)],
+        // the reworked Euphonium's: the marching band's oom-pah, the call until it changes places, the big one's
+        // pedal and its landing
+        beats: &[("band", 4.0), ("switch_call", 2.5), ("big_one", 4.0), ("big_boom", 1.2)],
     },
     aside: &[
         NATURAL,

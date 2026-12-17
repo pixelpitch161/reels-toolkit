@@ -17,7 +17,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "Bites every beat for 8 beats",
         "The bellows fold shut round it as a shield",
-        "The bellows stretch across the whole ring and clamp shut, below 25 HP.",
+        "The bellows stretch across the whole ring and clamp shut, below 250 HP.",
     ],
     colour: "Magenta",
     usually_plays: "Chords",

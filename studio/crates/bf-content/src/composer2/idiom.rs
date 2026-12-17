@@ -828,6 +828,56 @@ mod tests {
         assert!(sheet("TARGET DUMMY").is_none());
     }
 
+    /// Every special move of the roster is on its fighter's sheet, by every name a form shows it by: a move that is
+    /// not gets the same short rest whatever its own sound lasts.
+    #[test]
+    fn every_special_move_is_on_its_fighters_sheet() {
+        let mut missing = Vec::new();
+        for f in crate::roster() {
+            let Some(i) = sheet(&f.name) else { continue };
+            for ab in [&f.unlock1, &f.unlock2, &f.low] {
+                for form in 1..=4 {
+                    let name = bf_core::roster::shown_move(&f.name, form, &ab.name);
+                    if !i.reads.moves.iter().any(|(n, _)| *n == name) {
+                        missing.push(format!("{}: {name}", f.name));
+                    }
+                }
+            }
+        }
+        missing.dedup();
+        assert!(missing.is_empty(), "{missing:?}");
+    }
+
+    /// The design's rule: a fighter's written part rests while its own special-move sound plays. These moves play
+    /// their own notes for some beats of the song.
+    #[test]
+    fn the_tune_rests_while_a_move_plays_its_own_notes() {
+        use super::super::fight_map::FightMap;
+        use bf_core::event::{Event, Value};
+        let s16 = 0.125;
+        for (name, event, beats) in [
+            // the Euphonium's second and third form: the marching band's oom-pah, the call before it changes
+            // places, the big one's pedal and its landing
+            ("EUPHONIUM", "band", 4.0),
+            ("EUPHONIUM", "switch_call", 2.5),
+            ("EUPHONIUM", "big_one", 4.0),
+            ("EUPHONIUM", "big_boom", 1.2),
+            // STADIUM ECHO: a held top note on every lap
+            ("MELLOPHONE", "stadium_echo", 8.0),
+        ] {
+            let i = sheet(name).unwrap();
+            let e = Event {
+                t: 10.0,
+                kind: event.into(),
+                fields: vec![Value::Int(0)],
+            };
+            let map = FightMap::of_events(&[e], s16, 4.0, 40.0, 1, [&i.reads, &Reads::ANY]);
+            let end = 10.0 + beats * 4.0 * s16;
+            assert!(map.in_move(0, end - 0.01), "{name}: the tune plays through {event}");
+            assert!(!map.in_move(0, end + 0.2), "{name}: the tune rests on after {event}");
+        }
+    }
+
     /// The owner's rule for the organ and the piano, kept for the strikers: nothing on a sheet turns the instrument
     /// into something else.
     #[test]

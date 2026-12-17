@@ -86,7 +86,8 @@ def fight_file(job, path):
     text = re.sub(r"^(rework|forms|lab) = .*\n", "", text, flags=re.M)
     if job.get("rework", True):
         forms = job.get("forms", [1, 1])
-        rules = "rework = 1\nforms = [%d, %d]\n" % tuple(forms)
+        # the ground rules' newest edition, as the app writes them (`bf_core::fightfile::REWORK`)
+        rules = "rework = 2\nforms = [%d, %d]\n" % tuple(forms)
         if job.get("lab"):
             rules += "lab = [%s]\n" % ", ".join('"%s"' % c for c in job["lab"])
         if "[pair_rules]\n" in text:

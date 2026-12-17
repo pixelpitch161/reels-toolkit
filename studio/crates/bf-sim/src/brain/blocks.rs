@@ -234,6 +234,13 @@ pub const BARGE_MIN: f64 = 0.3;
 /// The most (a heavy fighter into a light one).
 pub const BARGE_MAX: f64 = 1.2;
 
+/// The least of its wind-up a charge starts with, in beats (from the second edition of the ground rules on). A fighter
+/// that was flying over its beat for longer leaves that charge out.
+pub const WIND_LEAST: f64 = 0.4;
+/// The least of its dash a charge starts with, in beats (from the second edition on). A fighter knocked out of its
+/// wind-up for longer calls the charge off.
+pub const RUN_LEAST: f64 = 0.4;
+
 /// The numbers of [`charge`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Charge {
@@ -255,8 +262,14 @@ pub struct Charge {
 ///
 /// `since` is the beat the charge cycle counts from: `None` for the fighter's own rhythm (every `every` beats), or
 /// the time a forced charge started (dead air).
+///
+/// The first edition of the ground rules had three faults, which the second is without: only a fighter's first forced
+/// charge of a fight ever started (every one has the same number, and the number was kept), a forced charge was
+/// followed at once by one of the fighter's own, and a wind-up and a dash were announced whole however little of them
+/// was left when the fighter came down from a knock.
 pub fn charge(f: &mut Fight, k: usize, v: &View, p: &Charge, since: Option<f64>) -> Want {
     let beat = f.rules.beat;
+    let second = f.rules.edition() >= 2;
     let (c, ph) = match since {
         // a forced charge starts on the next beat and happens once
         Some(t0) => {
@@ -267,16 +280,31 @@ pub fn charge(f: &mut Fight, k: usize, v: &View, p: &Charge, since: Option<f64>)
         None => ((v.cyc / p.every).floor() as i64, modulo(v.cyc, p.every)),
     };
     let waiting = since.is_some() && ph < 0.0;
+    let t = f.t;
     let mind = &mut f.brain.minds[k];
     if !waiting && c != mind.cycle {
-        mind.cycle = c;
-        mind.mode = 1;
-        f.ev("tell", k as i64, vec![Value::Float(p.wind * beat)]);
+        if !second {
+            mind.cycle = c;
+            mind.mode = 1;
+            f.ev("tell", k as i64, vec![Value::Float(p.wind * beat)]);
+        } else if ph <= p.wind - WIND_LEAST {
+            mind.cycle = c;
+            mind.mode = 1;
+            f.ev("tell", k as i64, vec![Value::Float((p.wind - ph) * beat)]);
+        } else if since.is_some() {
+            // dead air's charge is put off to the next beat
+            mind.forced = Some(t);
+        } else {
+            mind.cycle = c;
+        }
     }
     let mind = &mut f.brain.minds[k];
-    if mind.mode == 1 && ph >= p.wind {
+    let left = if second { p.wind + p.run - ph } else { p.run };
+    if mind.mode == 1 && second && left < RUN_LEAST {
+        charge_over(f, k, v, since);
+    } else if mind.mode == 1 && ph >= p.wind {
         mind.mode = 2;
-        let secs = p.run * beat;
+        let secs = left.min(p.run) * beat;
         let tgt = fly(v.foe, v.foe_v, (v.dist / (v.v * p.dash)).min(0.6), v.foe_lim);
         let dir = unit(geom::sub(tgt, v.me));
         mind.dir = dir;
@@ -310,11 +338,10 @@ pub fn charge(f: &mut Fight, k: usize, v: &View, p: &Charge, since: Option<f64>)
         f.ev("barge", k as i64, vec![Value::Float(mid[0]), Value::Float(mid[1])]);
         f.knock(o, v.u, push);
     }
-    let mind = &mut f.brain.minds[k];
-    if mind.mode == 2 && (ph >= p.wind + p.run || touching) {
-        mind.mode = 0;
-        mind.forced = None;
+    if f.brain.minds[k].mode == 2 && (ph >= p.wind + p.run || touching) {
+        charge_over(f, k, v, since);
     }
+    let mind = &f.brain.minds[k];
     match mind.mode {
         1 => Want {
             dir: v.u,
@@ -335,6 +362,21 @@ pub fn charge(f: &mut Fight, k: usize, v: &View, p: &Charge, since: Option<f64>)
             turn: 240.0,
             ..back_off(v, p.out)
         },
+    }
+}
+
+/// Fighter `k`'s charge is over (`since` as [`charge`]'s). After a forced one the fighter's own rhythm takes up where it
+/// is, and the next dead air's charge is a new one (from the second edition on).
+fn charge_over(f: &mut Fight, k: usize, v: &View, since: Option<f64>) {
+    let second = f.rules.edition() >= 2;
+    let mind = &mut f.brain.minds[k];
+    mind.mode = 0;
+    mind.forced = None;
+    if second && since.is_some() {
+        mind.cycle = match mind.row.plan {
+            super::starter::Plan::Charge(own) => (v.cyc / own.every).floor() as i64,
+            _ => i64::MIN,
+        };
     }
 }
 

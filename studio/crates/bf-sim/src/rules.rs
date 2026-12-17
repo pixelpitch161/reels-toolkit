@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use bf_core::event::Value;
+use bf_core::fightfile::REWORK;
 use bf_core::py;
 
 /// Something the engine cannot run: the field, and what is wrong with it, in one line.
@@ -118,9 +119,14 @@ pub struct Rules {
     /// first row belongs to, `8 * LOOP_START` (`kit/story.py` 35).
     pub roll_start8: Option<i64>,
     /// `rework` (absent: today's fight): the fight rework's ground rules (Studio only, 2026-12-08; no `fight.py`
-    /// counterpart). `Some(1)` turns on footwork, the fighters' brains, the pacing rules and tells
+    /// counterpart), by edition. Any of them turns on footwork, the fighters' brains, the pacing rules and tells
     /// ([`crate::brain`]). Listed in a recording's `rules` exactly when set, so a fight made before the rework
-    /// replays as it was.
+    /// replays as it was. The second edition (2026-12-16) is the first without its faults: a fighter charges after
+    /// every dead air and not only the first ([`crate::brain::blocks::charge`]), a special waits while another of its
+    /// fighter's is in its way instead of being announced and dropped ([`crate::abilities::in_the_way`]), a ring hits
+    /// an enemy that runs into it ([`crate::abilities::wave`]), a walking bass gives an enemy that cannot get away
+    /// from it some room ([`crate::kinds::walk`]), a CONTRABASSOON keeps its footing when it bounces off its own
+    /// pipes ([`crate::brain::in_control`]), and a TUBA does not charge from the air ([`crate::brain::tuba`]).
     pub rework: Option<i64>,
     /// `forms` (absent: 1 each under `rework`): which form of each fighter fights, left corner first. 1 is the
     /// fighter's starter brain with today's attacks; 2 and up are its reworked selves, as they ship. Only with
@@ -168,9 +174,14 @@ impl Rules {
         }
     }
 
-    /// Whether the fight rework's ground rules are on (`rework = 1`).
+    /// Whether the fight rework's ground rules are on, whichever edition.
     pub fn reworked(&self) -> bool {
-        self.rework == Some(1)
+        self.rework.is_some()
+    }
+
+    /// The edition of the fight rework's ground rules ([`bf_core::fightfile::REWORK`] is the newest): 0 without them.
+    pub fn edition(&self) -> i64 {
+        self.rework.unwrap_or(0)
     }
 
     /// Fighter `k`'s form: 0 without `rework` (today's fighter), else its entry in `forms` (1 when absent).
@@ -257,8 +268,11 @@ impl Rules {
                 "rework" => {
                     next.rework = match value {
                         Value::Null => None,
-                        Value::Int(1) => Some(1),
-                        _ => return Err(SimError::new(&field, "must be 1 (the only ground rules there are)")),
+                        Value::Int(n @ 1..=REWORK) => Some(*n),
+                        _ => {
+                            let editions = format!("must be 1 to {REWORK} (an edition of the rework's ground rules)");
+                            return Err(SimError::new(&field, editions));
+                        }
                     }
                 }
                 "forms" => {
@@ -291,7 +305,7 @@ impl Rules {
             }
         }
         if next.forms.is_some() && !next.reworked() {
-            return Err(SimError::new("rules.forms", "only with rework = 1"));
+            return Err(SimError::new("rules.forms", "only with rework"));
         }
         next.check()?;
         *self = next;
@@ -615,6 +629,14 @@ mod tests {
         assert_eq!(on.to_values().get("rework"), Some(&Value::Int(1)));
         assert!(!on.to_values().contains_key("forms"));
 
+        assert_eq!((plain.edition(), on.edition()), (0, 1));
+
+        // the second edition turns them on too, and is listed as what it is
+        let second = set(&[("rework", Value::Int(2)), ("forms", two(2, 1))]).unwrap();
+        assert!(second.reworked());
+        assert_eq!((second.edition(), second.form(0), second.form(1)), (2, 2, 1));
+        assert_eq!(second.to_values().get("rework"), Some(&Value::Int(2)));
+
         let forms = set(&[("rework", Value::Int(1)), ("forms", two(2, 1))]).unwrap();
         assert_eq!((forms.form(0), forms.form(1)), (2, 1));
         assert_eq!(forms.to_values().get("forms"), Some(&two(2, 1)));
@@ -624,7 +646,8 @@ mod tests {
         assert_eq!(again.to_values(), forms.to_values());
 
         for (pairs, field) in [
-            (vec![("rework", Value::Int(2))], "rules.rework"),
+            (vec![("rework", Value::Int(0))], "rules.rework"),
+            (vec![("rework", Value::Int(3))], "rules.rework"),
             (vec![("rework", Value::Float(1.0))], "rules.rework"),
             (vec![("forms", two(1, 1))], "rules.forms"),
             (vec![("rework", Value::Int(1)), ("forms", two(0, 1))], "rules.forms"),

@@ -86,6 +86,16 @@ pub const VENUES: [&str; 13] = [
 /// The Main Event's moods (`purple` the default); the other arenas have none.
 pub const VENUE_MOODS: [&str; 5] = ["purple", "red_hot", "ice_blue", "black_gold", "classic_boxing"];
 
+/// The newest edition of the fight rework's ground rules (`rework` in the pair rules): what a fight made today is
+/// fought under. An edition is frozen once it has shipped, so that every fight made under it replays as it was; what
+/// each one changed is in `docs/studio/HANDOFF.md`, "The fight rework: ground rules".
+pub const REWORK: i64 = 2;
+
+/// Whether the value of a fight's `rework` rule turns the fight rework's ground rules on: any edition there is.
+pub fn is_rework(rule: Option<&Value>) -> bool {
+    matches!(rule, Some(Value::Int(1..=REWORK)))
+}
+
 /// How many fighters a fight has.
 pub const FIGHTERS: usize = 2;
 
@@ -510,9 +520,9 @@ impl FightFile {
         harmony::chords_for(&m.chords_intro, &m.chord_loop, &m.chords_tail, n_bars)
     }
 
-    /// Whether the fight runs under the fight rework's ground rules: `rework = 1` in its pair rules.
+    /// Whether the fight runs under the fight rework's ground rules, whichever edition ([`is_rework`]).
     pub fn reworked(&self) -> bool {
-        matches!(self.pair_rules.get("rework"), Some(Value::Int(1)))
+        is_rework(self.pair_rules.get("rework"))
     }
 
     /// What every hit-point figure a person sees is multiplied by: 10 for a rework fight (1000 HP, the engine

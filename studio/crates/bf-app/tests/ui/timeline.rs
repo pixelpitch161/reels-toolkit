@@ -751,6 +751,27 @@ fn music_open_shows_the_lanes() {
     assert!(lane_button(&harness, &lanes[lanes.len() - 1]).is_none());
 }
 
+/// A take that has only its mix (one opened again after a newer one): its lanes are shown, and their buttons do not
+/// light up as if one were heard alone.
+#[test]
+fn lanes_with_only_the_mix_are_no_buttons_to_press() {
+    let _gpu = gpu();
+    let mut vm = fixture::with_take();
+    vm.desk.open = Some(RecipeRow::Music);
+    vm.take.lanes_alone = false;
+    let name = vm.take.music.as_ref().expect("music").lanes[0].name.clone();
+    let mut harness = desk_harness(REF, vm);
+    harness.run();
+    let lane = harness
+        .query_all_by_label(&name)
+        .find(|n| n.accesskit_node().role() == Role::Button)
+        .expect("the first lane");
+    assert!(lane.accesskit_node().is_disabled());
+    lane.click();
+    harness.run();
+    assert_eq!(harness.state().log, []);
+}
+
 #[test]
 fn theatre_fills_the_window() {
     let _gpu = gpu();

@@ -40,7 +40,7 @@ pub mod captions;
 pub mod hud;
 pub mod label;
 
-pub use self::captions::{Caption, CaptionStyle, Landing, caption_scale, draw_captions, impact_landings};
+pub use self::captions::{Caption, CaptionStyle, Landing, caption_scale, draw_captions, impact_landings, settled_box};
 pub use self::hud::{AbilityRow, Fighter, Hud, HudOptions, fight_hud};
 pub use self::label::{label, panel};
 

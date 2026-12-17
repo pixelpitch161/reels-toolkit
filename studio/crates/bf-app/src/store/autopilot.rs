@@ -138,6 +138,7 @@ mod tests {
             },
             run: Some(Run {
                 id: 7,
+                version: "1.27.0".to_string(),
                 trust: Trust::ReadyToPost,
                 when: When::TONIGHT,
                 hold_at: Some(1_765_850_400),

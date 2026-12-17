@@ -394,16 +394,22 @@ impl LayeredBed {
     /// Composed arrangement is given one.
     ///
     /// # Errors
-    /// The groove is badly written for these layers ([`Groove::check`]).
+    /// The groove is badly written for these layers ([`Groove::check`]), or it names a bus the bed lacks.
     pub fn with_groove(mut self, groove: &'static Groove) -> Result<LayeredBed, MusicError> {
         let layers: Vec<(&str, LayerKind)> = self.layers.iter().map(|l| (l.name, l.kind)).collect();
         groove.check(&layers).map_err(|e| MusicError::new("groove", e))?;
-        if let Some(b) = groove.lows.iter().find(|b| !self.buses.iter().any(|(n, _)| n == *b)) {
+        let levels = groove.mix.iter().map(|(b, _)| ("a level", *b));
+        let lows = groove.lows.iter().map(|b| ("overtones", *b));
+        let room = groove.room.iter().flat_map(|r| r.buses.iter().map(|b| ("a room", *b)));
+        let rigs = groove.rigs.iter().map(|(b, _)| ("a rig", *b));
+        let mut named = levels.chain(lows).chain(room).chain(rigs);
+        if let Some((what, b)) = named.find(|(_, b)| !self.buses.iter().any(|(n, _)| n == b)) {
             return Err(MusicError::new(
                 "groove",
-                format!("overtones for the bus `{b}`, which the bed lacks"),
+                format!("{what} for the bus `{b}`, which the bed lacks"),
             ));
         }
+        drop(named);
         self.groove = Some(groove);
         Ok(self)
     }
@@ -769,6 +775,78 @@ mod tests {
 
     fn cue(bar: usize, s16: u32, kind: CueKind) -> Cue {
         Cue { bar, s16, kind }
+    }
+
+    /// A level, overtones, a room or a rig for a bus the bed has not got does nothing: a groove that names one is
+    /// badly written.
+    #[test]
+    fn a_groove_names_only_buses_the_bed_has() {
+        use crate::music::groove::STRAIGHT;
+        use crate::polish::BandRoom;
+        use crate::voice::engine2::space::{Home, Space};
+        const HOME: Home = Home {
+            length: 0.8,
+            under: 17.0,
+            hp: 250.0,
+        };
+        const RIG: Space = Space {
+            width: 0.0,
+            tilt: 0.0,
+            home: None,
+            amp: None,
+        };
+        static GOOD: Groove = Groove {
+            mix: &[("bass", -2.0), ("drums", 1.0)],
+            lows: &["bass"],
+            room: Some(BandRoom {
+                home: HOME,
+                buses: &["bass"],
+            }),
+            rigs: &[("bass", RIG)],
+            ..STRAIGHT
+        };
+        static BAD: [(&str, Groove); 4] = [
+            (
+                "a level",
+                Groove {
+                    mix: &[("bass", -2.0), ("kit", 1.0)],
+                    ..STRAIGHT
+                },
+            ),
+            (
+                "overtones",
+                Groove {
+                    lows: &["kit"],
+                    ..STRAIGHT
+                },
+            ),
+            (
+                "a room",
+                Groove {
+                    room: Some(BandRoom {
+                        home: HOME,
+                        buses: &["bass", "kit"],
+                    }),
+                    ..STRAIGHT
+                },
+            ),
+            (
+                "a rig",
+                Groove {
+                    rigs: &[("kit", RIG)],
+                    ..STRAIGHT
+                },
+            ),
+        ];
+        assert!(bed(vec![], 0).with_groove(&GOOD).is_ok());
+        for (what, groove) in &BAD {
+            let said = bed(vec![], 0)
+                .with_groove(groove)
+                .err()
+                .unwrap_or_else(|| panic!("{what} for a bus the bed lacks is taken"))
+                .to_string();
+            assert!(said.contains(what) && said.contains("`kit`"), "{what}: {said}");
+        }
     }
 
     /// Whether bus `bus` has sound in bar `b`.

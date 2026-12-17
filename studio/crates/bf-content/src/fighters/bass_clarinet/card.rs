@@ -14,7 +14,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "The reed slaps out like a paddle: a heavy knockback smack",
         "A ghost twin whirls on the far side of the peg for 8 beats",
-        "The arena dims, it sinks into the shadows for a bar, then erupts, below 25 HP",
+        "The arena dims, it sinks into the shadows for a bar, then erupts, below 250 HP",
     ],
     colour: "Slate blue",
     usually_plays: "Counter-line",
@@ -62,7 +62,7 @@ mod tests {
                 assert!(!text.to_uppercase().contains(retired), "{text:?}");
             }
         }
-        assert!(c.abilities[2].ends_with("below 25 HP"));
+        assert!(c.abilities[2].ends_with("below 250 HP"));
         assert!(c.can_play_bass && !c.emoji.is_empty());
         assert!(c.tags.iter().all(|t| t.starts_with('#') && *t == t.to_lowercase()));
         // the dispatch finds it

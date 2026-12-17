@@ -90,6 +90,28 @@ pub struct Polish {
     /// The fighter with the bass role is a true bass instrument: the band's own bass layers stay silent from
     /// FIGHT! to the K.O. and leave the low end to it.
     pub hand_bass: bool,
+    /// The buses of the band ([`crate::traits::Bed::buses`]), which no fighter plays on ([`fighter_bus`]).
+    pub band: Vec<String>,
+}
+
+/// The bus the fighters' parts put their own crashes on (a slam's cymbal): the band's drum kit, in most themes.
+const KIT: &str = "drums";
+
+/// What the bus of a fighter is called where its name is another player's bus: `drums fighter`.
+pub(crate) const FIGHTER: &str = " fighter";
+
+/// The bus the fighter `name` plays on under the Composed arrangement, beside a band with the buses `band`: its name
+/// in lower case, as the kit's is, unless somebody else plays there. The band's flute is on `flute` and its drum kit
+/// on `drums`, with the crashes of every fighter's part; a FLUTE or the DRUMS beside them play on a bus of their own,
+/// `flute fighter`, so that the mix levels, treats and measures the fighter and the band apart. On one bus the DRUMS'
+/// own strokes were turned down with the band's kit, 3 to 14 dB under their place (review of 2026-12-16).
+pub fn fighter_bus<'a>(name: &str, band: impl IntoIterator<Item = &'a str>) -> String {
+    let bus = name.to_lowercase();
+    if bus == KIT || band.into_iter().any(|b| b == bus) {
+        bus + FIGHTER
+    } else {
+        bus
+    }
 }
 
 impl Polish {
@@ -120,6 +142,16 @@ mod tests {
         let moving: Vec<Style> = Style::ALL.into_iter().filter(|s| s.moving()).collect();
         assert_eq!(moving, [Style::Climbing, Style::Runs, Style::BrokenChords]);
         assert_eq!(Polish::default().style(), Style::Signature);
+    }
+
+    #[test]
+    fn a_fighter_has_a_bus_nobody_else_plays_on() {
+        let band = ["taiko", "flute", "drums", "bass"];
+        assert_eq!(fighter_bus("TROMBONE", band), "trombone");
+        assert_eq!(fighter_bus("FLUTE", band), "flute fighter");
+        assert_eq!(fighter_bus("BASS CLARINET", band), "bass clarinet");
+        // a band without a bus `drums` leaves it to the other fighter's crashes
+        assert_eq!(fighter_bus("DRUMS", ["kit"]), "drums fighter");
     }
 
     #[test]

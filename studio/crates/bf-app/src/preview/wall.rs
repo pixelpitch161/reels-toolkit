@@ -43,8 +43,8 @@ pub struct WallPlayers {
     now: Arc<dyn Fn() -> Duration + Send + Sync>,
     /// `(shown, late)` of the muted players per second, newest last.
     window: Vec<(u64, u64)>,
-    /// When the current second began, and the muted players' counts then.
-    second: Option<(Duration, PlayerStats)>,
+    /// When the current second began, and each player's counts then.
+    second: Option<(Duration, [PlayerStats; 3])>,
 }
 
 impl WallPlayers {
@@ -162,17 +162,17 @@ impl WallPlayers {
             }
         }
         let frames = [0, 1, 2].map(|i| self.players[i].tick());
-        let muted = self.muted_stats();
+        let counts = [0, 1, 2].map(|i| self.players[i].stats());
         match self.second {
             Some((from, before)) if now.saturating_sub(from) >= Duration::from_secs(1) => {
-                self.window.push((muted.shown - before.shown, muted.late - before.late));
+                self.window.push(self.muted_since(&before, &counts));
                 if self.window.len() > WINDOW {
                     self.window.remove(0);
                 }
-                self.second = Some((now, muted));
+                self.second = Some((now, counts));
             }
             Some(_) => {}
-            None => self.second = Some((now, muted)),
+            None => self.second = Some((now, counts)),
         }
         frames
     }
@@ -197,17 +197,17 @@ impl WallPlayers {
         self.players.iter().any(Player::wants_repaint) || self.stills.iter().any(Option::is_some)
     }
 
-    /// The counts of the players muted and playing video (not those showing card frames).
-    fn muted_stats(&self) -> PlayerStats {
-        let mut sum = PlayerStats::default();
-        for (i, player) in self.players.iter().enumerate() {
-            if Some(i) != self.heard && self.stills[i].is_none() {
-                let s = player.stats();
-                sum.shown += s.shown;
-                sum.late += s.late;
-            }
-        }
-        sum
+    /// `(shown, late)` between the counts `before` and `now` of the players muted and playing video (not those
+    /// showing card frames). Each one's own difference: which players are muted changes when another fight is heard.
+    fn muted_since(&self, before: &[PlayerStats; 3], now: &[PlayerStats; 3]) -> (u64, u64) {
+        (0..3)
+            .filter(|&i| Some(i) != self.heard && self.stills[i].is_none())
+            .fold((0, 0), |(shown, late), i| {
+                (
+                    shown + now[i].shown - before[i].shown,
+                    late + now[i].late - before[i].late,
+                )
+            })
     }
 
     fn moments(&mut self, slot: usize, moments: Option<Vec<(f32, f32)>>) {
@@ -256,8 +256,8 @@ mod tests {
         assert!(!too_slow(&[(0, 0), (0, 0)]), "nothing played");
     }
 
-    #[test]
-    fn stills_show_each_card_frame_in_turn() {
+    /// A wall with no sound device, and the clock it goes by (in nanoseconds).
+    fn wall() -> (WallPlayers, Arc<AtomicU64>) {
         let t = Arc::new(AtomicU64::new(1_000_000_000));
         let t2 = t.clone();
         let now: Arc<dyn Fn() -> Duration + Send + Sync> =
@@ -272,7 +272,48 @@ mod tests {
                 1.0,
             )
         });
-        let mut wall = WallPlayers::with(players, now);
+        (WallPlayers::with(players, now), t)
+    }
+
+    /// Lets a gated source's draws finish when the test ends, however it ends (its player waits for them).
+    struct Opens(Arc<TestSource>);
+
+    impl Drop for Opens {
+        fn drop(&mut self) {
+            self.0.open();
+        }
+    }
+
+    /// Hearing another fight changes which players are muted. Only what each muted one counted in that second counts:
+    /// not what it counted before (while heard), and never one player's count less another's, which goes below zero.
+    #[test]
+    fn hearing_another_fight_is_no_second_of_late_frames() {
+        let (mut wall, t) = wall();
+        let source = TestSource::gated();
+        let _open = Opens(source.clone());
+        wall.run(WallCmd::Pause(true));
+        wall.run(WallCmd::Listen(Some(0)));
+        wall.run(WallCmd::Load {
+            slot: 1,
+            take: 7,
+            frames: source,
+            moments: None,
+        });
+        wall.tick();
+        let late = |wall: &WallPlayers, i: usize| wall.players[i].stats().late;
+        assert_eq!([0, 1, 2].map(|i| late(&wall, i)), [0, 1, 0], "its first frame is late");
+        for heard in [1, 0, 2, 1] {
+            wall.run(WallCmd::Listen(Some(heard)));
+            t.fetch_add(1_000_000_000, Ordering::SeqCst);
+            wall.tick();
+        }
+        assert_eq!(wall.window, [(0, 0); 4], "no frame was due in these seconds");
+        assert!(!wall.too_slow());
+    }
+
+    #[test]
+    fn stills_show_each_card_frame_in_turn() {
+        let (mut wall, t) = wall();
         wall.run(WallCmd::Listen(Some(0)));
         wall.run(WallCmd::Load {
             slot: 1,

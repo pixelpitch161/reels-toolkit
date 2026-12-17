@@ -5,6 +5,8 @@
 //! - PICCOLO's GLASS SHATTER: the floor turns to glass and its cracks light up gold. The glass never showed on the
 //!   new arenas' floors and the cracks' light washed out on the bright ones.
 //! - PIANO's key hits: canvas decals made on the violet canvas, lost on the dark floors (Neon Grid, Rock Festival).
+//! - ENGLISH HORN's black water: a dark thing, lost on the dark floors (those two, and the Main Event's in black
+//!   and gold).
 //!
 //! Run with `cargo test --release -p bf-cli --test every_arena` (a debug build draws slowly). The whole roster is
 //! checked by `ballfight arenas <fight file> --roster` (docs/studio/HANDOFF.md, "Every arena"). A new arena joins
@@ -15,7 +17,7 @@ use std::sync::Arc;
 
 use bf_content::arena_check::{self, Share};
 use bf_core::event::Value;
-use bf_core::fightfile::{EFFECTS, FightFile};
+use bf_core::fightfile::{EFFECTS, FightFile, REWORK};
 use bf_core::recording::Recording;
 
 /// The fight file the fights are made from.
@@ -46,7 +48,7 @@ fn fight_file(a: &str, b: &str, lab: &[&str]) -> FightFile {
     m.roles.insert(b.to_string(), "line".to_string());
     ff.pair_rules = bf_content::pair_rules(a, b);
     let forms = [latest_form(a), latest_form(b)];
-    ff.pair_rules.insert("rework".to_string(), Value::Int(1));
+    ff.pair_rules.insert("rework".to_string(), Value::Int(REWORK));
     ff.pair_rules.insert(
         "forms".to_string(),
         Value::List(forms.iter().map(|f| Value::Int(*f)).collect()),
@@ -129,4 +131,13 @@ fn piano_keys_read_in_every_arena() {
     let rec = fought(&ff);
     let t = first(&rec, 0, "hit", None);
     check(&ff, rec, 0, &[t + 0.15, t + 0.6]);
+}
+
+#[test]
+fn black_water_reads_in_every_arena() {
+    let ff = fight_file("ENGLISH HORN", "TRUMPET", &[]);
+    let rec = fought(&ff);
+    let t = first(&rec, 0, "hit", None);
+    // the swan's water after its strike, and as it dries
+    check(&ff, rec, 0, &[t + 0.6, t + 1.2]);
 }

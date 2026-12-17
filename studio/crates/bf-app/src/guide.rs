@@ -238,6 +238,7 @@ impl Pictures {
         };
         Run {
             id: 1,
+            version: crate::version::VERSION.to_string(),
             trust: Trust::FindIPick,
             when: When::TONIGHT,
             hold_at: None,

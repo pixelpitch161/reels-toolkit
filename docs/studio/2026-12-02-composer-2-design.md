@@ -745,7 +745,11 @@ loud. Synths soft notes are too quiet."
   (`player::brightness`) toward its saw in the middle of its tune, by 4 dB at most. Measured on Synth v Electric:
   the backing under the tune, as the ear weighs it, 7.7 dB in the first third before and 5.0 dB after.
 
-A drum fighter still shares the bus `drums` with most bands; nothing was heard wrong there, so it is left.
+A drum fighter still shared the bus `drums` with 21 of the bands. Nothing was heard wrong there at the time, but the
+review of Dec 16, 2026 measured it: the master levelled the kit and the fighter as one, so the DRUMS' own strokes stood
+3 to 15 dB lower than in the other themes. Since then a fighter never shares a bus under Composed
+(`MusicCtx::bus_of`): where the band has a bus of its name, the fighter's is `<name> fighter`. The band's player
+still rests where the paragraph above says so.
 
 ## Left to the builder
 

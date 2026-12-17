@@ -12,7 +12,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "An enemy it holds shakes and takes a hit every 16th, for 8 beats",
         "Bach's rocking prelude: a ring of note-waves every 16th for a bar, reaching far and short in turn",
-        "It rises, glides across the ring like a swan and dives onto the enemy, below 25 HP",
+        "It rises, glides across the ring like a swan and dives onto the enemy, below 250 HP",
     ],
     colour: "Rust",
     usually_plays: "Melody",

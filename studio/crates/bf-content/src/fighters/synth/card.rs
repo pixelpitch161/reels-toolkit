@@ -18,7 +18,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "Pulses run twice as fast for 3 seconds",
         "The cables go saw-wave and lash side to side, cutting",
-        "A ring of static bursts out, below 25 HP.",
+        "A ring of static bursts out, below 250 HP.",
     ],
     colour: "Cyan",
     usually_plays: "Arpeggios",

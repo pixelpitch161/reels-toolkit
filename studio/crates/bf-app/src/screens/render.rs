@@ -1,15 +1,9 @@
-//! The Render step's workspace (interface reference, section 5.5): "This fight" (the captions, the output folder and
-//! "Add to queue") over the queue on the left, and the check list of the video shown on the right.
+//! The render queue and the check list of the video shown (the Queue drawer, `queue_drawer.rs`), and what the
+//! Caption row's More says about the output folder and the files saved there.
 //!
-//! The screen is drawn from the view model alone and pushes what the owner does; the only things it remembers are
-//! egui's own: where the caption box and the queue are scrolled, which control has the keyboard, and a row being
-//! dragged.
+//! Drawn from the view model alone, pushing what the owner does; the only things remembered are egui's own: where
+//! the queue is scrolled, which control has the keyboard, and a row being dragged.
 //!
-//! - "Add to queue" asks `why_not_add` (Task 12): enabled exactly when it gives no reason; otherwise it is drawn
-//!   disabled and the reason stands beside it, in words.
-//! - The caption box scrolls inside its three lines. A character no font on this PC can draw (an emoji, on a PC
-//!   without an emoji font) is shown as a stand-in of one character, so the text the owner edits keeps every
-//!   character it had; only the picture of it differs.
 //! - The queue's rows follow `Queue::shown()`: the one rendering, the waiting ones in line, the finished ones newest
 //!   first. A waiting row can be dragged onto another waiting row, or moved from its right-click menu.
 //! - The check list shows the selected job, else the one rendering.
@@ -100,14 +94,14 @@ pub fn step_title(key: StepKey) -> &'static str {
     }
 }
 
-/// A check line's note when the job has none of its own (interface reference, 5.5); `""` for none. "Drawing
-/// frames" has none here: its line reads the job's own frame count.
+/// A check line's note when the job has none of its own, as before the check has run: what it looks for, never a
+/// result. `""` for none. "Drawing frames" has none here: its line reads the job's own frame count.
 pub fn step_note(key: StepKey) -> &'static str {
     match key {
         StepKey::SafeZone => "Captions and HUD clear of the apps\u{2019} buttons",
         StepKey::Focus => "Both fighters sharp on every frame",
-        StepKey::Loudness => "Opening within 0.6 dB of the ending",
-        StepKey::Flashes => "Busiest stretch peaks at 17% of the frame",
+        StepKey::Loudness => "The opening about as loud as the ending",
+        StepKey::Flashes => "At most 3 flashes in any second",
         StepKey::LoopPoint => "The last frame flows into the first",
         StepKey::Verify => "Length, loop and flashes again, on the mp4",
         StepKey::Soundtrack | StepKey::Band | StepKey::Frames | StepKey::Encode => "",
@@ -294,7 +288,11 @@ fn shown_job(vm: &ViewModel) -> Option<&Job> {
 
 /// A row being dragged: the waiting job's id.
 #[derive(Clone, Copy, Debug)]
-struct Dragged(JobId);
+struct Dragged {
+    id: JobId,
+    /// Its place among the waiting jobs.
+    at: usize,
+}
 
 /// The rows, one per job in `Queue::shown()` order, in a scroll area over `list`, inset 4 for the focus rings.
 fn rows(ui: &mut Ui, vm: &ViewModel, list: Rect, out: &mut Vec<Action>) {
@@ -573,19 +571,21 @@ fn job_row(
 
 /// A waiting row's drag and right-click menu. `at` is its place among the `count` waiting jobs.
 fn waiting_moves(ui: &Ui, response: &Response, id: JobId, at: usize, count: usize, out: &mut Vec<Action>) {
-    response.dnd_set_drag_payload(Dragged(id));
+    response.dnd_set_drag_payload(Dragged { id, at });
     if let Some(dragged) = response.dnd_hover_payload::<Dragged>()
-        && dragged.0 != id
+        && dragged.id != id
     {
-        // Where it would go: a 2 px line along the top of this row.
+        // Where it would go (it takes this row's place): a 2 px line along the top of this row when it moves up the
+        // line, along the bottom when it moves down.
         let r = response.rect;
-        let line = Rect::from_x_y_ranges(r.x_range(), r.min.y..=r.min.y + 2.0);
+        let y = if dragged.at < at { r.max.y - 2.0 } else { r.min.y };
+        let line = Rect::from_x_y_ranges(r.x_range(), y..=y + 2.0);
         ui.painter().rect_filled(line, 0.0, TEXT);
     }
     if let Some(dragged) = response.dnd_release_payload::<Dragged>()
-        && dragged.0 != id
+        && dragged.id != id
     {
-        out.push(Action::Queue(QueueAction::Move { id: dragged.0, to: at }));
+        out.push(Action::Queue(QueueAction::Move { id: dragged.id, to: at }));
     }
     let first = "It is already first in line.";
     let last = "It is already last in line.";
@@ -660,7 +660,7 @@ fn thumbnail(painter: &Painter, rect: Rect, colors: [[u8; 3]; 2]) {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// The check list of the job shown, in `column`, padded 14 x 12. With `wrap` a line's note wraps onto as many
-/// lines as it needs (the Queue drawer, US1); without, it ends in "…" (the Render screen).
+/// lines as it needs (the Queue drawer, US1); without, it ends in "…".
 pub(crate) fn checks(ui: &mut Ui, vm: &ViewModel, column: Rect, wrap: bool) {
     let inner = column.shrink2(vec2(CHECKS_PAD.0, CHECKS_PAD.1));
     let mut c = ui.new_child(

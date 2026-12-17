@@ -33,6 +33,11 @@ mod bold;
 const WATER: V3 = [16.0, 20.0, 34.0];
 /// The cold sheen on it.
 const SHEEN: V3 = [150.0, 182.0, 226.0];
+/// The water on a dark floor ([`PictureCtx::dark_floor`]), where black would not show: a deep moonlit blue, with
+/// the sheen along its shore as well.
+const MOONLIT: V3 = [27.0, 43.0, 84.0];
+/// How much of the sheen runs along the shore there.
+const SHORE: f64 = 0.5;
 /// The swan's white.
 const SWAN: V3 = [246.0, 246.0, 252.0];
 /// Its beak.
@@ -433,6 +438,10 @@ impl Look for EnglishHornLook {
         }
         let bayer = config::bayer_full();
         let t = c.t;
+        let dark = p.dark_floor();
+        let body: V3 = [0, 1, 2].map(|ch| WATER[ch] + (MOONLIT[ch] - WATER[ch]) * dark);
+        // the sheen along the shore, `v` in from the water's edge (0) to where it is deep (1)
+        let shore = |v: f64| if v < 0.8 { SHORE * dark } else { 0.0 };
         let wide = self.nums.wide * R;
         let curves: Vec<(Vec<[f64; 2]>, f64)> = rows
             .iter()
@@ -456,7 +465,7 @@ impl Look for EnglishHornLook {
                 if v > 0.0 {
                     wet = wet.max(v.min(1.0) * k);
                     let ph = dmath::sin(dmath::TAU * (along * 2.2 - t * 1.2) + d * 9.0);
-                    sheen = sheen.max(if ph > 0.82 { 0.45 * k } else { 0.0 });
+                    sheen = sheen.max(if ph > 0.82 { 0.45 * k } else { 0.0 }).max(shore(v) * k);
                 }
             }
             for r in rows.iter().filter(|r| r.kind == 2) {
@@ -471,7 +480,7 @@ impl Look for EnglishHornLook {
                     wet = wet.max(v.min(1.0) * k);
                     // the current: chevrons running downstream
                     let ph = dmath::sin(dmath::TAU * (along * 1.6 - across.abs() * 1.2 - t * 1.8));
-                    sheen = sheen.max(if ph > 0.75 { 0.55 * k } else { 0.0 });
+                    sheen = sheen.max(if ph > 0.75 { 0.55 * k } else { 0.0 }).max(shore(v) * k);
                 }
             }
             for r in rows.iter().filter(|r| r.kind == 3) {
@@ -482,7 +491,7 @@ impl Look for EnglishHornLook {
                     wet = wet.max(v.min(1.0));
                     // still rings, drawn in toward the middle as the burst comes
                     let ph = dmath::sin(dmath::TAU * (d * 3.0 + t * 0.6 + r.v[4] * 2.0));
-                    sheen = sheen.max(if ph > 0.9 { 0.3 + 0.4 * r.v[4] } else { 0.0 });
+                    sheen = sheen.max(if ph > 0.9 { 0.3 + 0.4 * r.v[4] } else { 0.0 }).max(shore(v));
                 }
             }
             if wet <= 0.0 {
@@ -492,7 +501,7 @@ impl Look for EnglishHornLook {
             let w = ((wet * 3.0 + b * 0.9).floor() / 3.0).min(1.0) * 0.9;
             let lit = np::clip(np::mean(&ic[j]), 0.45, 1.6);
             for ch in 0..3 {
-                let water = WATER[ch] * lit + SHEEN[ch] * sheen * lit * 0.8;
+                let water = body[ch] * lit + SHEEN[ch] * sheen * lit * 0.8;
                 out[ch] = out[ch] * (1.0 - w) + water * w;
             }
         }

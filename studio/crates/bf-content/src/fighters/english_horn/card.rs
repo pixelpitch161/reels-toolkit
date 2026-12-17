@@ -12,7 +12,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "River of Tuonela: a river opens across the ring through the enemy and its current carries it to the ropes",
         "Still water: a pool spreads under the enemy and its own reflection bursts up out of it",
-        "Two rubber stamps, NOT ENGLISH and NOT A HORN, and a giant pear bell, when it has had enough below 25 HP",
+        "Two rubber stamps, NOT ENGLISH and NOT A HORN, and a giant pear bell, when it has had enough below 250 HP",
     ],
     colour: "Dusk mauve",
     usually_plays: "Melody",
@@ -61,7 +61,7 @@ mod tests {
                 assert!(!text.to_uppercase().contains(retired), "{text:?}");
             }
         }
-        assert!(c.abilities[2].ends_with("below 25 HP"));
+        assert!(c.abilities[2].ends_with("below 250 HP"));
         assert!(!c.can_play_bass && !c.emoji.is_empty());
         assert!(c.tags.iter().all(|t| t.starts_with('#') && *t == t.to_lowercase()));
         // the dispatch finds it

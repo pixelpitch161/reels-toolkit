@@ -1,14 +1,10 @@
-//! The Seeds step's workspace (interface reference, section 5.3): the filters on the left, the shortlist with its
-//! header and footer in the rest.
+//! The filters of the seed search, in the Fighters row's More panel: the winner, when the K.O. lands, the lead
+//! changes, an ability, the fights outside the beat sheet, and the box that watches one seed. (The fights found are
+//! the fight cards, `cards.rs`.) And when a search has looked at so many fights without one that fits that the
+//! match-up is likely uneven ([`finds_no_fit`]).
 //!
-//! The screen is drawn from the view model alone and pushes what the owner does; the only things it remembers are
-//! egui's own: the text typed into the watch box, and where the list is scrolled, which row has the keyboard and
-//! which seed was chosen when last drawn (so a newly chosen row is scrolled into view).
-//!
-//! The shortlist can hold a few hundred rows, so only the rows in view are laid out (`ScrollArea::show_rows`). The
-//! arrows up and down move the choice while a row has the keyboard: the next row is chosen (`SelectSeed`), scrolled
-//! into view and given the keyboard. The transport's keys (Space, left and right) are left alone, and the transport
-//! itself yields while a row has the keyboard.
+//! Drawn from the view model alone, pushing what the owner does; the only thing remembered is egui's own: the text
+//! typed into the watch box.
 
 use egui::{Align, Key, Label, Layout, Rect, RichText, Sense, Ui, UiBuilder, vec2};
 

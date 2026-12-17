@@ -13,7 +13,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "Struts down a spotlit runway across the ring for 4 beats, honking on every beat",
         "The crowd hushes for 2 beats, then throws twice as hard",
-        "Leaps into the crowd, surfs along the stands and is fired back like a cannonball, below 25 HP",
+        "Leaps into the crowd, surfs along the stands and is fired back like a cannonball, below 250 HP",
     ],
     colour: "Burnt orange",
     usually_plays: "Melody",

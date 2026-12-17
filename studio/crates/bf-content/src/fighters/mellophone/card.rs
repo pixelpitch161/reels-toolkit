@@ -10,7 +10,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     abilities: [
         "Horns up: three quick stabs straight at the enemy, the last one stuns",
         "Press box: for 8 beats every echo comes back as two",
-        "Stadium echo: one giant wave that laps the ring for two bars, below 25 HP",
+        "Stadium echo: one giant wave that laps the ring for two bars, below 250 HP",
     ],
     colour: "Band royal",
     usually_plays: "Melody",
