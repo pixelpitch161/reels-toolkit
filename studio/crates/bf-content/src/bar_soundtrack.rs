@@ -1,0 +1,737 @@
+//! Bar Fight's soundtrack (design `docs/studio/2026-12-17-bar-fight-design.md` section 7): from a match and its fight
+//! file to the mastered soundtrack, as [`crate::build_soundtrack`] makes boxing's.
+//!
+//! The music reads a match as it reads a boxing fight ([`BarSound`]): a recording of boxing's shape (each side's HP,
+//! a tenth of its total so 1000 reads as boxing's 100, at every frame from the first aim to the K.O.; a `hit` event
+//! for every hit of one side on the other; the `ko` event), a show whose times are the match's (its clock's bars,
+//! the fight from the first aim in bar 1, the two victory bars after the K.O.) and the turns ([`BarScore`]). Every
+//! time and the tempo come from the match's clock, never from the fight file's tempo, which the clock was snapped
+//! from.
+//!
+//! The band is the theme's Composed arrangement whatever the file's arrangement says: only a layered bed plays a
+//! Bar Fight ([`bf_sound::traits::Bed::play_bar_fight`]). Composer 2 writes the turns
+//! ([`composer2::turns::write_turns`]); the score is music only ([`score_bar`]); the levels and the master are
+//! boxing's Composed ones ([`bf_sound::polish::master`]: each side [`bf_sound::polish::OVER_BAND`] dB over the band
+//! from the first aim to the K.O., -14 LUFS), and the render job's sound fixes come after, as in boxing.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use bf_barfight::kit::Level;
+use bf_barfight::{BarError, Match, Play, Setup, Side};
+use bf_core::event::{Event, Value};
+use bf_core::fightfile::{FightFile, Game};
+use bf_core::grid::Grid;
+use bf_core::recording::{Array, RECORDING_FORMAT, Recording, Source};
+use bf_core::show::Show;
+use bf_sound::heard;
+use bf_sound::master::Soundtrack;
+use bf_sound::music::bar::{BarScore, BarTurn, score_bar};
+use bf_sound::music::{MusicCtx, fighter_bus};
+
+use crate::error::ContentError;
+use crate::registry::name_status;
+use crate::soundtrack::{SoundBuild, make_parts, panic_text, player, theme_of};
+use crate::themes::{self, Theme};
+use crate::{composed_parts, composer2};
+
+/// The bar the match's music fights from: the first turn's aim. Bar 0 is the opening, under the line-up card.
+pub const FIGHT_BAR: usize = 1;
+
+/// The victory starts on the first bar line at least this many bars after the K.O.: the tape stop has its silence.
+pub const VICTORY_AFTER: f64 = 0.5;
+
+/// The victory's bars.
+pub const VICTORY_BARS: usize = 2;
+
+/// What the music reads of a match: a recording of boxing's shape, the show and the turns.
+#[derive(Clone, Debug)]
+pub struct BarSound {
+    pub rec: Recording,
+    pub show: Show,
+    pub score: BarScore,
+}
+
+impl BarSound {
+    /// The music's reading of the match `m`.
+    ///
+    /// # Errors
+    /// The match has no K.O. (no winner or no K.O. time), or its clock is not one of the video's.
+    pub fn of(m: &Match) -> Result<BarSound, ContentError> {
+        let (Some(t_ko), Some(winner)) = (m.t_ko, m.winner) else {
+            return Err(ContentError::Sound(
+                "the match has no K.O., so it has no soundtrack; fight another seed".to_string(),
+            ));
+        };
+        let mut grid = Grid::with_fight_bar(m.clock.bpm, FIGHT_BAR);
+        if grid.n_bars != m.clock.bars as usize || (grid.bar - m.clock.bar).abs() > 1e-9 {
+            return Err(ContentError::Sound(format!(
+                "the match's clock ({} bars of {:.4} s) is not a video's at its tempo ({} of {:.4} s)",
+                m.clock.bars, m.clock.bar, grid.n_bars, grid.bar
+            )));
+        }
+        let victory = victory_bar(t_ko, &grid);
+        // the winner's victory plays to its end (boxing's solo stops at the reassemble)
+        grid.t_reassemble = grid.bar_t((victory + VICTORY_BARS) as f64).min(grid.dur);
+        let win = winner.index();
+        let show = Show {
+            names: m.names.clone(),
+            win,
+            lose: 1 - win,
+            t_ko,
+            t_hs: t_ko,
+            t_solo: grid.bar_t(victory as f64),
+            caps_ability: [Vec::new(), Vec::new()],
+            cap_ko: Vec::new(),
+            cap_wins: Vec::new(),
+            cap_comment: Vec::new(),
+            captions: Vec::new(),
+            grid,
+        };
+        let rec = recording(m, &show.grid, t_ko, winner);
+        let mut score = bar_score(m);
+        score.victory = Some(victory);
+        Ok(BarSound { rec, show, score })
+    }
+}
+
+/// The first of the victory bars after a K.O. at `t_ko`: the first bar line [`VICTORY_AFTER`] bars or more after it,
+/// and early enough for both victory bars.
+pub fn victory_bar(t_ko: f64, grid: &Grid) -> usize {
+    let first = (t_ko / grid.bar + VICTORY_AFTER - 1e-9).ceil().max(0.0) as usize;
+    first.min(grid.n_bars.saturating_sub(VICTORY_BARS))
+}
+
+/// The turns of the match `m` as the score reads them (its `victory` is left to [`BarSound::of`]).
+///
+/// The line-up is each ball's side in the order the balls take their turns: the opening side's first, then turn
+/// and turn about. A turn's ramp is its place on the technique ramp: 0 at the first turn, rising to 1 at the
+/// third-to-last turn before the first turn of the K.O. window (`clock.ko_turns()[0]`), then 1 through the K.O.
+pub fn bar_score(m: &Match) -> BarScore {
+    let ramp = |n: u32| match m.clock.ko_turns().first() {
+        // turn `first - 3` is the third-to-last before the window: (n - 1) / (first - 4) reaches 1 there
+        Some(&first) if first > 4 => (f64::from(n.saturating_sub(1)) / f64::from(first - 4)).clamp(0.0, 1.0),
+        _ => 1.0,
+    };
+    let mut left = [Side::A, Side::B].map(|s| m.balls.iter().filter(|b| b.side == s).count());
+    let mut lineup = Vec::new();
+    let mut side = m.opener;
+    while left.iter().any(|&n| n > 0) {
+        if left[side.index()] > 0 {
+            left[side.index()] -= 1;
+            lineup.push(side.index() as u8);
+        }
+        side = side.other();
+    }
+    let turns = m
+        .turns
+        .iter()
+        .map(|t| BarTurn {
+            side: t.side.index() as u8,
+            aim_bar: (2 * t.n).saturating_sub(1) as usize,
+            special: matches!(t.play, Play::Special { .. }),
+            hits: t.hits.iter().map(|h| h.t).collect(),
+            pops: t.hits.iter().filter(|h| h.popped).map(|h| h.t).collect(),
+            low_sting: m
+                .unlocks
+                .iter()
+                .find(|u| u.level == Level::Low && t.t_aim <= u.t && u.t < t.t_end)
+                .map(|u| u.t),
+            ramp: ramp(t.n),
+        })
+        .collect();
+    BarScore {
+        bar: m.clock.bar,
+        n_bars: m.clock.bars as usize,
+        lineup,
+        turns,
+        ko: m.t_ko.zip(m.winner).map(|(t, w)| (t, w.index() as u8)),
+        victory: None,
+    }
+}
+
+/// The match `m` as a recording of boxing's shape on `grid` (the fight from the first aim): the two sides' HP, a
+/// tenth of their totals, at every frame up to the K.O. (a turn's hits taking it down as they land, the turn's end
+/// setting it to the turn's own count); a `hit` event for every hit of one side on the other (its damage a tenth of
+/// the ball's, of the kind the fighter's idiom sheet reads as its ordinary attack); the `ko` event.
+fn recording(m: &Match, grid: &Grid, t_ko: f64, winner: Side) -> Recording {
+    let side_of = |ball: usize| m.balls.get(ball).map_or(Side::A, |b| b.side);
+    let totals = |hp: &[f64]| {
+        let mut total = [0.0; 2];
+        for (b, ball) in m.balls.iter().enumerate() {
+            total[ball.side.index()] += hp.get(b).copied().unwrap_or(0.0);
+        }
+        total
+    };
+    let start: Vec<f64> = m.balls.iter().map(|b| b.hp0).collect();
+    // each side's total after every change, in time order
+    let mut steps: Vec<(f64, [f64; 2])> = Vec::new();
+    let mut now = totals(&start);
+    for turn in &m.turns {
+        for h in &turn.hits {
+            now[side_of(h.ball).index()] -= h.damage;
+            steps.push((h.t, now));
+        }
+        now = totals(&turn.hp);
+        steps.push((turn.t_end, now));
+    }
+    let fps = f64::from(grid.fps);
+    let frames = ((t_ko - grid.t_fight) * fps).floor().max(0.0) as usize + 1;
+    let first = totals(&start);
+    let mut hp = Vec::with_capacity(frames * 2);
+    let mut at = 0;
+    let mut cur = first;
+    for i in 0..frames {
+        let t = grid.t_fight + i as f64 / fps;
+        while at < steps.len() && steps[at].0 <= t + 1e-9 {
+            cur = steps[at].1;
+            at += 1;
+        }
+        hp.extend(cur.map(|v| v.max(0.0) / 10.0));
+    }
+    let plain = |k: usize| {
+        composer2::idiom::sheet(&m.names[k])
+            .and_then(|s| s.reads.plain_hits.first().copied())
+            .unwrap_or("shot")
+    };
+    let mut events = Vec::new();
+    for h in m.turns.iter().flat_map(|t| &t.hits).filter(|h| !h.friendly) {
+        let (by, to) = (side_of(h.by).index(), side_of(h.ball).index());
+        if by == to {
+            continue;
+        }
+        events.push(Event {
+            t: h.t,
+            kind: "hit".to_string(),
+            fields: vec![
+                Value::Int(by as i64),
+                Value::Int(to as i64),
+                Value::Float(h.damage / 10.0),
+                Value::Float(h.x),
+                Value::Float(h.y),
+                Value::Str(plain(by).to_string()),
+                Value::Int(0),
+            ],
+        });
+    }
+    events.push(Event {
+        t: t_ko,
+        kind: "ko".to_string(),
+        fields: vec![
+            Value::Int(winner.other().index() as i64),
+            Value::Int(winner.index() as i64),
+        ],
+    });
+    events.sort_by(|a, b| a.t.total_cmp(&b.t));
+    let corner = [Side::A, Side::B].map(|s| m.balls.iter().find(|b| b.side == s).map_or([0.0, 0.0], |b| [b.x, b.y]));
+    let rules = [("bpm", grid.bpm), ("beat", grid.beat), ("t_fight", grid.t_fight)]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), Value::Float(v)))
+        .collect();
+    Recording {
+        format: RECORDING_FORMAT,
+        source: Source::studio(),
+        names: m.names.to_vec(),
+        seed: m.seed,
+        winner: Some(winner.index()),
+        t_ko: Some(t_ko),
+        f0: (grid.t_fight * fps).round() as usize,
+        fps: grid.fps,
+        corner: corner.to_vec(),
+        rules,
+        events,
+        arrays: [(
+            "HP".to_string(),
+            Array::F64 {
+                shape: vec![frames, 2],
+                data: hp,
+            },
+        )]
+        .into_iter()
+        .collect(),
+    }
+}
+
+/// The theme of the Bar Fight `ff`, once the file is one this app can play.
+///
+/// # Errors
+/// What `FightFile::validate` refuses, a boxing file, an unknown theme, or one not ported.
+fn bar_theme(ff: &FightFile) -> Result<&'static Theme, ContentError> {
+    ff.validate(&name_status)?;
+    if ff.game != Game::BarFight {
+        return Err(ContentError::field("game", "this is a boxing fight, not a Bar Fight"));
+    }
+    let theme = theme_of(ff)?;
+    if !theme.ported {
+        return Err(themes::not_ported(theme.name));
+    }
+    Ok(theme)
+}
+
+/// The build of the match `sound` under `ff`: its music context, the theme's Composed band and the two sides'
+/// parts, before Composer 2 writes the turns (`ctx.written` is still `None`).
+///
+/// # Errors
+/// As [`build_bar_soundtrack`].
+pub(crate) fn bar_context<'a>(sound: &'a BarSound, ff: &'a FightFile) -> Result<SoundBuild<'a>, ContentError> {
+    let theme = bar_theme(ff)?;
+    let names = &sound.show.names;
+    let [a, b] = [player(&names[0], 0, ff)?, player(&names[1], 1, ff)?];
+    let mut voices = theme.bed_voices()?;
+    for name in names.iter().flat_map(|n| crate::fighters::part_voices(n)) {
+        let played = a.cfg.pp == *name || b.cfg.pp == *name || voices.iter().any(|v| v.name() == *name);
+        if !played && let Some(v) = crate::fighters::voice(name) {
+            voices.push(v);
+        }
+    }
+    let mut ctx = MusicCtx::new(&sound.show, &sound.rec, ff, [a.cfg, b.cfg], [a.voice, b.voice], voices)?;
+    let style = composed_parts::style_of(ff.music.melody_style.as_deref());
+    // no bass hand: every side plays its tune in its own turns, and the band's bass plays throughout
+    let mut polish = composed_parts::polish(names, style, None);
+    let bed = theme.bed_with(
+        themes::COMPOSED,
+        &theme.options_of(ff)?,
+        Vec::new(),
+        ff.music.music_seed,
+    )?;
+    // a side never plays on a bus of the band
+    polish.band = bed.buses().iter().map(|(bus, _)| (*bus).to_string()).collect();
+    ctx.polish = Some(polish);
+    Ok(SoundBuild {
+        ctx,
+        bed,
+        sounds: [a.part, b.part],
+    })
+}
+
+/// The buses the two sides of the Bar Fight `ff` play on, side A's first: each fighter's bus beside the theme's
+/// Composed band.
+///
+/// # Errors
+/// As [`build_bar_soundtrack`], for the fight file alone.
+pub fn bar_fighter_buses(ff: &FightFile) -> Result<[String; 2], ContentError> {
+    let theme = bar_theme(ff)?;
+    let bed = theme.bed(themes::COMPOSED, &theme.options_of(ff)?)?;
+    let [a, b] = ff.fighters.as_slice() else {
+        return Err(ContentError::field("fighters", "a fight has two fighters"));
+    };
+    Ok([a, b].map(|name| fighter_bus(name, bed.buses().iter().map(|(bus, _)| *bus))))
+}
+
+/// The match of `seed` under the Bar Fight `ff`, recorded: the match [`build_bar_soundtrack`] scores, for a caller
+/// that does not run the Bar Fight engine itself (the command line's `sound`).
+///
+/// # Errors
+/// [`ContentError::FightFile`]: the file is no Bar Fight the engine can set up (a boxing file, not two fighters, a
+/// fighter with no Bar Fight shots, a tempo too slow for the K.O. window).
+pub fn bar_match(ff: &FightFile, seed: u64) -> Result<Match, ContentError> {
+    let setup = Setup::from_fight_file(ff, seed).map_err(|e| {
+        let field = match e {
+            BarError::Boxing => "game",
+            BarError::Fighters | BarError::NoKit(_) => "fighters",
+            BarError::Tempo => "tempo_bpm",
+        };
+        ContentError::field(field, e.to_string())
+    })?;
+    Ok(bf_barfight::run(&setup, true))
+}
+
+/// The soundtrack of the Bar Fight match `m` under its fight file `ff`: the master and every bus after it, each
+/// `bf_sound::NA` frames long. The same match and fight file give the same samples, bit for bit.
+///
+/// # Errors
+/// - [`ContentError::FightFile`]: the file is not a Bar Fight this app can play (`FightFile::validate`, an unknown
+///   or unported theme, a fighter whose voice or part is not in this app).
+/// - [`ContentError::Sound`]: the match has no K.O., a side has no idiom sheet, the theme's band cannot play a Bar
+///   Fight, or the sound code stopped (a panic inside it is caught and reported here).
+pub fn build_bar_soundtrack(m: &Match, ff: &FightFile) -> Result<Soundtrack, ContentError> {
+    bar_theme(ff)?;
+    let sound = BarSound::of(m)?;
+    let built = catch_unwind(AssertUnwindSafe(|| -> Result<Soundtrack, ContentError> {
+        let mut build = bar_context(&sound, ff)?;
+        // Composer 2 writes the turns in the band's swing
+        let theme = theme_of(ff)?;
+        let bed = build.bed.as_ref();
+        composer2::turns::write_turns(theme.name, &mut build.ctx, &sound.score, &|s| bed.swung(s))?;
+        let parts = [build.sounds[0].as_ref(), build.sounds[1].as_ref()];
+        // the parts are made as the kit makes them, side A's first
+        make_parts(&build.ctx, parts)?;
+        let mix = score_bar(&build.ctx, build.bed.as_ref(), parts, &sound.score)?;
+        Ok(build.master(&mix))
+    }));
+    match built {
+        Ok(result) => result,
+        Err(payload) => Err(ContentError::Sound(panic_text(payload))),
+    }
+}
+
+/// How a Bar Fight soundtrack sits: its loudness, LUFS, and how far each side stands over the band from the first
+/// aim to the K.O., dB ([`heard::over_band`] on the stems; `None` for a side that never sounds there).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BarLevels {
+    pub lufs: f64,
+    pub over_band: [Option<f64>; 2],
+}
+
+/// The levels of the soundtrack `st` of the match `m` under `ff`.
+///
+/// # Errors
+/// As [`bar_fighter_buses`]; or the match has no K.O.
+pub fn bar_levels(m: &Match, ff: &FightFile, st: &Soundtrack) -> Result<BarLevels, ContentError> {
+    let buses = bar_fighter_buses(ff)?;
+    let sound = BarSound::of(m)?;
+    let (from, to) = (sound.show.grid.t_fight, sound.show.t_ko);
+    let len = st.master.len();
+    let mut band = vec![[0.0; 2]; len];
+    for (name, x) in &st.stems {
+        if name != "solo" && !buses.contains(name) {
+            for (b, f) in band.iter_mut().zip(x) {
+                b[0] += f[0];
+                b[1] += f[1];
+            }
+        }
+    }
+    let over = |k: usize| {
+        st.stems
+            .get(&buses[k])
+            .and_then(|x| heard::over_band(x, &band, from, to))
+    };
+    Ok(BarLevels {
+        lufs: heard::integrated(&st.master),
+        over_band: [over(0), over(1)],
+    })
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use bf_core::fightfile::BarSettings;
+    use bf_sound::music::Samples;
+    use bf_sound::music::layers::{CRASH, Instrument, KICK, LayeredBed, SNARE};
+    use bf_sound::{Bed, Mix};
+
+    /// The Studio's FLUTE vs TROMBONE as a Bar Fight, `balls` a side, at its tempo (34 bars, the K.O. window turn
+    /// 14), with no handicap.
+    pub(crate) fn bar_file(balls: u8) -> FightFile {
+        let mut ff = FightFile::parse(include_str!("../../../fights/flute_vs_trombone.toml")).expect("the fight");
+        ff.game = Game::BarFight;
+        ff.bar = BarSettings {
+            balls,
+            cover: 0.25,
+            mix: 1.0,
+        };
+        ff.handicap = vec![1.0, 1.0];
+        ff
+    }
+
+    /// The first seed from `from` whose match of `ff` ends by K.O. in a turn of the K.O. window.
+    pub(crate) fn ko_match(ff: &FightFile, from: u64) -> Match {
+        (from..from + 200)
+            .map(|seed| bar_match(ff, seed).expect("a Bar Fight"))
+            .find(|m| m.ko_turn.is_some_and(|n| m.clock.ko_turns().contains(&n)))
+            .expect("a K.O. in the window within 200 seeds")
+    }
+
+    /// The loop join as the render's check measures it: the level step between the last and the first 20 ms, dB,
+    /// and whether the sound jumps where the video loops (a click).
+    fn loop_join(master: &[[f64; 2]]) -> (f64, bool) {
+        let x: Vec<f64> = master.iter().map(|f| (f[0] + f[1]) / 2.0).collect();
+        let n = (0.02 * bf_sound::SRF) as usize;
+        let level = |s: &[f64]| {
+            let ms = s.iter().map(|v| v * v).sum::<f64>() / s.len() as f64;
+            20.0 * bf_core::dmath::log10(ms.sqrt() + 1e-9)
+        };
+        let step = (level(&x[x.len() - n..]) - level(&x[..n])).abs();
+        let mut diffs: Vec<f64> = x[..bf_sound::SR].windows(2).map(|w| (w[1] - w[0]).abs()).collect();
+        diffs.sort_by(f64::total_cmp);
+        let typical = diffs[diffs.len() / 2];
+        let jump = (x[x.len() - 1] - x[0]).abs();
+        (step, jump > 0.08f64.max(12.0 * typical))
+    }
+
+    /// A Bar Fight's soundtrack sits as boxing's does: -14 LUFS, each side 3 dB over the band between the first aim
+    /// and the K.O., and no step or click where the video loops. The same match gives the same samples.
+    #[test]
+    fn bar_soundtrack_levels() {
+        let ff = bar_file(3);
+        let m = ko_match(&ff, 1);
+        let st = build_bar_soundtrack(&m, &ff).expect("the soundtrack");
+        assert_eq!(st.master.len(), bf_sound::NA);
+        let levels = bar_levels(&m, &ff, &st).expect("the levels");
+        assert!((levels.lufs + 14.0).abs() <= 0.5, "{levels:?}");
+        for k in 0..2 {
+            let over = levels.over_band[k].unwrap_or_else(|| panic!("side {k} never sounds: {levels:?}"));
+            assert!(
+                (over - bf_sound::polish::OVER_BAND).abs() <= 1.5,
+                "side {k}: {levels:?}"
+            );
+        }
+        let (step, click) = loop_join(&st.master);
+        assert!(step <= 6.0 && !click, "the loop join: {step:.1} dB, click {click}");
+        assert_eq!(build_bar_soundtrack(&m, &ff).expect("again").master, st.master);
+    }
+
+    /// An instrument whose every note is four samples of its MIDI note, whatever its length and strength: where
+    /// notes start, a bus's sample is the sum of their notes.
+    struct Midi;
+
+    impl Instrument for Midi {
+        fn strike(&self, _: &MusicCtx, midi: i32, _: f64, _: f64) -> Samples {
+            Ok(vec![f64::from(midi); 4])
+        }
+    }
+
+    /// The big top's Composed band (its layers' kinds and ranges, its table, its groove's patterns and its 4 ms
+    /// push) on its own instruments, or with `midi` on [`Midi`] notes at gain 1, centred. Every layer plays on a bus
+    /// of its own name, so what each one plays is read off its bus.
+    fn big_top_by_layer(midi: bool) -> LayeredBed {
+        use crate::themes::big_top::{BigTopClassic, layers};
+        let mut band = layers::layers();
+        for l in &mut band {
+            l.bus = l.name;
+            if midi {
+                (l.inst, l.gain, l.pan) = (Arc::new(Midi), 1.0, 0.0);
+            }
+        }
+        LayeredBed::new(Box::new(BigTopClassic::new()), band, layers::TABLE, Vec::new(), 1)
+            .and_then(|bed| bed.with_groove(&layers::GROOVE))
+            .expect("the big top's band")
+    }
+
+    /// The big top's layers that its fight's groove leaves out: they come in only after the K.O., for the victory and
+    /// the build into frame 0.
+    const NOT_IN_THE_FIGHT: [&str; 4] = ["tambourine", "roll", "oom", "riser"];
+
+    /// A Bar Fight under the big top: the fight file, and the music's reading of a match of it.
+    fn big_top_match() -> (FightFile, BarSound) {
+        let ff = bar_file(3);
+        assert_eq!(ff.music.theme, "big_top");
+        let m = ko_match(&ff, 1);
+        let sound = BarSound::of(&m).expect("the match's sound");
+        (ff, sound)
+    }
+
+    /// The match's score with `turns` in place of its own, and no K.O.
+    fn with_turns(sound: &BarSound, turns: Vec<BarTurn>) -> BarScore {
+        BarScore {
+            turns,
+            ko: None,
+            victory: None,
+            ..sound.score.clone()
+        }
+    }
+
+    /// `bed`'s part of the match `score`.
+    fn band(bed: &LayeredBed, ctx: &MusicCtx, score: &BarScore) -> Mix {
+        let mut mix = Mix::new(ctx.show.grid.dur + bf_sound::score::MIX_ROOM);
+        bed.play_bar_fight(ctx, &mut mix, score).expect("the band");
+        mix
+    }
+
+    /// The [`Midi`] notes that start on bus `bus` from `t0` up to `t1`: each start, seconds, and the sum of the
+    /// notes that start there.
+    fn onsets(mix: &Mix, bus: &str, t0: f64, t1: f64) -> Vec<(f64, i32)> {
+        let Some(x) = mix.bus(bus) else {
+            return Vec::new();
+        };
+        // a centred note's share in the left channel
+        let unit = bf_core::dmath::cos(bf_core::dmath::PI / 4.0);
+        let i0 = ((t0 * bf_sound::SRF).round() as usize).max(1);
+        let i1 = ((t1 * bf_sound::SRF).round() as usize).min(x.len());
+        (i0..i1)
+            .filter(|&i| x[i][0] != 0.0 && x[i - 1][0] == 0.0)
+            .map(|i| (i as f64 / bf_sound::SRF, (x[i][0] / unit).round() as i32))
+            .collect()
+    }
+
+    /// The notes that start on bus `bus` of `with` and not of `without`, from `t0` up to `t1`, as [`onsets`] reads
+    /// them.
+    fn added(with: &Mix, without: &Mix, bus: &str, t0: f64, t1: f64) -> Vec<(f64, i32)> {
+        let (Some(a), Some(b)) = (with.bus(bus), without.bus(bus)) else {
+            return Vec::new();
+        };
+        let mut diff = Mix::new(with.dur());
+        *diff.bus_mut(bus) = a.iter().zip(b).map(|(a, b)| [a[0] - b[0], a[1] - b[1]]).collect();
+        onsets(&diff, bus, t0, t1)
+    }
+
+    /// The big top's band rests a beat after each pop, judged where its notes are written: nothing of its groove
+    /// sounds in the rest though its push moves notes up to 4 ms either way (only the hit's own kick and snare, on
+    /// the hit), and around the rest it plays every note as it would have, back on the beat after.
+    #[test]
+    fn big_top_rests_a_beat_after_a_pop() {
+        let (ff, sound) = big_top_match();
+        let build = bar_context(&sound, &ff).expect("the context");
+        let ctx = &build.ctx;
+        let grid = &ctx.show.grid;
+        let (one, beat) = (grid.bar_t(4.0), grid.beat);
+        // turn 2: popping hits on the hit bar's one and on its beat 3, where the band writes its kick, bass, organ
+        // and glockenspiel
+        let pops = vec![one, one + grid.bar / 2.0];
+        let turn = |pops: Vec<f64>| BarTurn {
+            side: 1,
+            aim_bar: 3,
+            hits: vec![one, one + grid.bar / 2.0],
+            pops,
+            ..BarTurn::default()
+        };
+        let bed = big_top_by_layer(true);
+        let popped = band(&bed, ctx, &with_turns(&sound, vec![turn(pops.clone())]));
+        let whole = band(&bed, ctx, &with_turns(&sound, vec![turn(Vec::new())]));
+        let push = layers_push();
+        let in_a_rest = |t: f64| pops.iter().any(|&p| p - push <= t && t < p + beat - push);
+        for (name, _) in bed.layer_kinds() {
+            let (from, to) = (grid.bar_t(2.0), grid.bar_t(6.0));
+            let (p_notes, w_notes) = (onsets(&popped, name, from, to), onsets(&whole, name, from, to));
+            let rested: Vec<(f64, i32)> = p_notes.iter().copied().filter(|&(t, _)| in_a_rest(t)).collect();
+            if name == "drums" {
+                // the kit: the hits alone
+                assert_eq!(rested.len(), pops.len(), "{name}: {rested:?}");
+                for ((t, m), p) in rested.iter().zip(&pops) {
+                    assert!((t - p).abs() < 1e-4 && *m == KICK + SNARE, "{name}: {rested:?}");
+                }
+            } else {
+                assert!(rested.is_empty(), "{name} sounds in a rest: {rested:?}");
+            }
+            let outside = |notes: &[(f64, i32)]| -> Vec<(f64, i32)> {
+                notes.iter().copied().filter(|&(t, _)| !in_a_rest(t)).collect()
+            };
+            assert_eq!(outside(&p_notes), outside(&w_notes), "{name} around the rests");
+        }
+        // the rests are not empty of the band without the pops, and the band is back on the beat after each
+        for p in &pops {
+            let (from, to) = (p - push, p + beat - push);
+            let written = ["drums", "bass", "glock"]
+                .iter()
+                .filter(|b| !onsets(&whole, b, from, to).is_empty());
+            assert_eq!(written.count(), 3, "the band writes nothing in the rest at {p}");
+            let back = ["drums", "pah", "glock"].map(|b| onsets(&popped, b, p + beat - push, p + beat + push));
+            assert!(
+                back.iter().all(|n| !n.is_empty()),
+                "not back after the rest at {p}: {back:?}"
+            );
+        }
+    }
+
+    /// The most the big top's groove moves a note, seconds, and a millisecond more.
+    fn layers_push() -> f64 {
+        crate::themes::big_top::layers::GROOVE.push_ms / 1000.0 + 1e-3
+    }
+
+    /// A special's band hits are the big top's band hits under an ability in boxing: on the one after stop time
+    /// and on each later hit, a crash and a kick on the kit and the calliope's chord ("pah"), the table's `ability`
+    /// layers; no other layer, so no bass drum is stacked on the "oom" or roll and no chord is put in the bass.
+    #[test]
+    fn big_top_band_hits_on_its_ability_layers() {
+        let (ff, sound) = big_top_match();
+        let build = bar_context(&sound, &ff).expect("the context");
+        let ctx = &build.ctx;
+        let grid = &ctx.show.grid;
+        let one = grid.bar_t(4.0);
+        let later = one + 3.0 * grid.bar / 8.0;
+        let turn = |special: bool, hits: Vec<f64>| BarTurn {
+            side: 1,
+            aim_bar: 3,
+            special,
+            hits,
+            ..BarTurn::default()
+        };
+        let score = |special, hits| with_turns(&sound, vec![turn(special, hits)]);
+        let (from, to) = (one - 1e-3, grid.bar_t(6.0));
+        let pah = |t: f64| -> i32 {
+            let chord = ctx.harmony.chord_at(t + 1e-6).to_string();
+            let tones = ctx.harmony.chord_tones(59, 73, &chord).expect("the pah's chord");
+            tones.into_iter().take(4).sum()
+        };
+        let bed = big_top_by_layer(true);
+        // on the one: the special against a plain shot (the aim bar's notes are short and end before the one)
+        let special = band(&bed, ctx, &score(true, vec![one]));
+        let plain = band(&bed, ctx, &score(false, vec![one]));
+        // a later hit: the special with it against the special without it
+        let two = band(&bed, ctx, &score(true, vec![one, later]));
+        for (name, _) in bed.layer_kinds() {
+            let on_one = added(&special, &plain, name, from, to);
+            let on_later = added(&two, &special, name, from, to);
+            let (want_one, want_later) = match name {
+                "drums" => (vec![(one, CRASH + KICK)], vec![(later, KICK + SNARE + CRASH + KICK)]),
+                "pah" => (vec![(one, pah(one))], vec![(later, pah(later))]),
+                _ => (Vec::new(), Vec::new()),
+            };
+            for (got, want, what) in [(on_one, want_one, "the one"), (on_later, want_later, "the later hit")] {
+                assert_eq!(got.len(), want.len(), "{name} on {what}: {got:?}");
+                for ((t, m), (wt, wm)) in got.iter().zip(&want) {
+                    assert!(
+                        (t - wt).abs() < 1e-4 && m == wm,
+                        "{name} on {what}: {got:?}, not {want:?}"
+                    );
+                }
+            }
+        }
+        // the same with the big top's own instruments: the later hit changes no layer but the kit and the pah
+        let bed = big_top_by_layer(false);
+        let (one_hit, two_hits) = (
+            band(&bed, ctx, &score(true, vec![one])),
+            band(&bed, ctx, &score(true, vec![one, later])),
+        );
+        for (name, _) in bed.layer_kinds() {
+            if name != "drums" && name != "pah" {
+                assert_eq!(one_hit.bus(name), two_hits.bus(name), "{name} plays the band's hit");
+            }
+        }
+    }
+
+    /// The low sting sounds where a side unlocks its low special, also when the unlocking hit pops a ball and the
+    /// band rests around it: a kick, the bass's root and the lowest chord tone of each other layer of the fight's
+    /// groove, and nothing of the layers the fight leaves out.
+    #[test]
+    fn big_top_stings_through_a_pop() {
+        let (ff, sound) = big_top_match();
+        let build = bar_context(&sound, &ff).expect("the context");
+        let ctx = &build.ctx;
+        let grid = &ctx.show.grid;
+        let one = grid.bar_t(4.0);
+        let unlock = one + 3.0 * grid.bar / 8.0;
+        let turn = |low_sting| BarTurn {
+            side: 0,
+            aim_bar: 3,
+            hits: vec![one, unlock],
+            pops: vec![unlock],
+            low_sting,
+            ..BarTurn::default()
+        };
+        let bed = big_top_by_layer(true);
+        let stung = band(&bed, ctx, &with_turns(&sound, vec![turn(Some(unlock))]));
+        let plain = band(&bed, ctx, &with_turns(&sound, vec![turn(None)]));
+        let chord = ctx.harmony.chord_at(unlock + 1e-6).to_string();
+        let lowest = |lo: i32, hi: i32| -> i32 {
+            let tones = ctx.harmony.chord_tones(lo, hi, &chord).expect("the chord's tones");
+            tones.into_iter().min().expect("a tone")
+        };
+        let root = |lo: i32, hi: i32| -> i32 {
+            let tones = ctx.harmony.chord_tones(lo, hi, &chord).expect("the chord's tones");
+            bf_sound::music::layers::root_first(tones, &chord)[0]
+        };
+        for (name, _) in bed.layer_kinds() {
+            let got = added(&stung, &plain, name, 0.0, grid.dur);
+            let want = match name {
+                "drums" => Some(KICK),
+                "bass" => Some(root(40, 51)),
+                "pah" => Some(lowest(59, 73)),
+                "organ" => Some(lowest(52, 66)),
+                "glock" => Some(lowest(76, 91)),
+                _ => None,
+            };
+            match want {
+                Some(m) => assert!(
+                    got.len() == 1 && (got[0].0 - unlock).abs() < 1e-4 && got[0].1 == m,
+                    "{name}: {got:?}, not {m} at {unlock}"
+                ),
+                None => {
+                    assert!(NOT_IN_THE_FIGHT.contains(&name), "{name} is in the fight");
+                    assert!(got.is_empty(), "{name} stings: {got:?}");
+                }
+            }
+        }
+    }
+}

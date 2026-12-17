@@ -528,6 +528,7 @@ dependencies = [
 name = "bf-content"
 version = "1.28.0"
 dependencies = [
+ "bf-barfight",
  "bf-core",
  "bf-picture",
  "bf-sound",
