@@ -14,6 +14,7 @@ use crate::special::{SpecialCtx, act_special};
 use crate::stage::{STAGE_RANGE, Sq, Stage, size_for};
 use crate::time::{Clock, LV2_AT, LV3_AT, TurnTimes};
 use crate::world::{FighterState, Guard, MoveEnd, Moved, World, slide};
+use bf_core::fightfile::{self, FightFile, NameStatus};
 use bf_core::rng::Generator;
 use std::collections::BTreeSet;
 use std::fmt;
@@ -104,6 +105,40 @@ impl Setup {
             caution: CAUTION,
             warm_up: WARM_UP,
         })
+    }
+
+    /// The set-up a Stage Dive fight file holds, played from `seed`: its `[stage_dive]` settings
+    /// ([`bf_core::fightfile::DiveSettings`]) on the clock of its tempo. The file is checked as `validate` checks it
+    /// (every name counts as in the roster here) and then as [`Setup::new`] checks a set-up, so a fighter without a
+    /// Stage Dive row is refused in plain words; a file of another game is "not a Stage Dive file". Squares in the
+    /// file are the start; without them the start's preset (Line, Wall, Arrow or Ring) places the fighters.
+    pub fn from_fight_file(ff: &FightFile, seed: u64) -> Result<Setup, DiveError> {
+        if ff.game != fightfile::Game::StageDive {
+            return Err(DiveError("not a Stage Dive file".to_string()));
+        }
+        ff.validate(&|_| NameStatus::Known)
+            .map_err(|e| DiveError(e.to_string()))?;
+        let d = &ff.dive;
+        let kind = Kind::from_word(&d.kind).ok_or_else(|| DiveError(format!("{} is no kind of match", d.kind)))?;
+        // `validate` lets only these words through; the dice and by hand come with their squares
+        let preset = match d.start.as_str() {
+            "wall" => Formation::Wall,
+            "arrow" => Formation::Arrow,
+            "ring" => Formation::Ring,
+            _ => Formation::Line,
+        };
+        let squares =
+            (!d.squares.is_empty()).then(|| d.squares.iter().map(|&[c, r]| Sq::new(c as i8, r as i8)).collect());
+        let stage = (d.stage != 0).then_some(d.stage);
+        Setup::new(
+            kind,
+            &d.sides,
+            stage,
+            squares,
+            preset,
+            Clock::of_tempo(ff.tempo_bpm),
+            seed,
+        )
     }
 
     /// The same set-up with another seed.

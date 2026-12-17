@@ -32,6 +32,11 @@ impl FightFile {
     /// settings change the match: the balls a side as a whole number, cover and mix as the hex of their bits). A
     /// boxing key holds no game, so it is the key it always was, and a boxing fight's unused Bar Fight settings
     /// never count.
+    ///
+    /// A Stage Dive's key is that string with
+    /// `|game=stage_dive|kind=<word>|sides=[[<texts>],...]|stage=<n>|start=<word>|squares=[(c,r),...]` after it: the
+    /// kind and start words as they are (checked words), the fighters' names as texts, the stage (0 for Auto) and the
+    /// squares as whole numbers. The shape is not in it (Square is the only one).
     pub fn search_key(&self, feeds_fight: &[bool]) -> String {
         let mut o = self.base_key(feeds_fight);
         if self.game == Game::BarFight {
@@ -40,6 +45,15 @@ impl FightFile {
             k_f64(&mut o, b.cover);
             o.push_str("|mix=");
             k_f64(&mut o, b.mix);
+        }
+        if self.game == Game::StageDive {
+            let d = &self.dive;
+            let _ = write!(o, "|game={}|kind={}|sides=", self.game.word(), d.kind);
+            k_list(&mut o, &d.sides, |o, side| k_list(o, side, |o, s| k_str(o, s)));
+            let _ = write!(o, "|stage={}|start={}|squares=", d.stage, d.start);
+            k_list(&mut o, &d.squares, |o, [c, r]| {
+                let _ = write!(o, "({c},{r})");
+            });
         }
         o
     }

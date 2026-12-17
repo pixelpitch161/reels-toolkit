@@ -32,7 +32,10 @@
 //! The game (Bar Fight, 2026-12-17; `docs/studio/2026-12-17-bar-fight-design.md`): `game` says which [`Game`] the
 //! file holds, boxing when it says none, and a Bar Fight's `[bar_fight]` table holds its [`BarSettings`] (balls a
 //! side, cover and mix). Both are format 2 settings, written only for a Bar Fight, so every boxing file reads and
-//! writes as it did; a `[bar_fight]` table in a boxing file is refused.
+//! writes as it did; a `[bar_fight]` table in a boxing file is refused. Stage Dive (2026-12-17;
+//! `docs/studio/2026-12-17-stage-dive-design.md`) is the third game: its `[stage_dive]` table holds its
+//! [`DiveSettings`] (the kind of match, the sides, the stage and the start squares), written only for a Stage Dive;
+//! its `fighters` are the pair, the first two sides' first fighters. `dive.rs` holds its settings and checks.
 //!
 //! This file holds the types and the checks; `read.rs` is the TOML reader, `write.rs` the canonical writer, `key.rs`
 //! the search key, `tests.rs` the tests.
@@ -46,12 +49,15 @@ use crate::event::Value;
 use crate::grid::Grid;
 use crate::harmony;
 
+mod dive;
 mod key;
 mod read;
 mod write;
 
 #[cfg(test)]
 mod tests;
+
+pub use dive::{DIVE_KINDS, DIVE_SHAPES, DIVE_STAGE, DIVE_STARTS, DiveSettings, FREE_FOR_ALL, SQUAD};
 
 /// The newest fight-file format this app reads and writes (it reads 1 and 2, and writes 2).
 pub const FIGHT_FORMAT: u32 = 2;
@@ -192,12 +198,16 @@ pub struct FightFile {
     /// The version of the app that wrote the file.
     pub app_version: String,
     /// The game (format 2, `game`; Bar Fight, 2026-12-17): Boxing when a file gives none, so every fight made
-    /// before Bar Fight is the boxing it was. Written only for a Bar Fight.
+    /// before Bar Fight is the boxing it was. Written only for a Bar Fight or a Stage Dive.
     pub game: Game,
     /// A Bar Fight's settings (format 2, the `[bar_fight]` table): the defaults ([`BarSettings::DEFAULT`]) where a
     /// file gives none. Only a Bar Fight has them: a boxing file's `[bar_fight]` table is refused, and a boxing
     /// fight's are never written, checked or part of its search key (they read back as the defaults).
     pub bar: BarSettings,
+    /// A Stage Dive's settings (format 2, the `[stage_dive]` table; Stage Dive, 2026-12-17): the defaults
+    /// ([`DiveSettings::default`]) where a file gives none. Only a Stage Dive has them: another game's
+    /// `[stage_dive]` table is refused, and its settings are never written, checked or part of its search key.
+    pub dive: DiveSettings,
     /// The fighters, left corner (screen left) first.
     pub fighters: Vec<String>,
     /// The arena (`ring`).
@@ -223,9 +233,10 @@ pub struct FightFile {
     pub series_tag: Option<String>,
 }
 
-/// The games this app makes (`docs/studio/2026-12-17-bar-fight-design.md`): boxing, two balls in the ring, and Bar
-/// Fight, teams of balls of one instrument a side trading two-bar turns of shots on a page of music. In JSON (a saved
-/// draft, a match record) a game is its fight-file word, [`Game::word`].
+/// The games this app makes (`docs/studio/2026-12-17-bar-fight-design.md`): boxing, two balls in the ring; Bar
+/// Fight, teams of balls of one instrument a side trading two-bar turns of shots on a page of music; and Stage Dive,
+/// fighters pushing each other off a festival stage in two-bar turns. In JSON (a saved draft, a match record) a game
+/// is its fight-file word, [`Game::word`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Game {
@@ -234,6 +245,9 @@ pub enum Game {
     Boxing,
     /// Teams of balls trading two-bar turns of shots on a page of music.
     BarFight,
+    /// Fighters on a square festival stage taking two-bar turns to push each other off into the crowd
+    /// (`docs/studio/2026-12-17-stage-dive-design.md`).
+    StageDive,
 }
 
 impl Game {
@@ -242,6 +256,7 @@ impl Game {
         match self {
             Game::Boxing => "boxing",
             Game::BarFight => "bar_fight",
+            Game::StageDive => "stage_dive",
         }
     }
 
@@ -250,6 +265,7 @@ impl Game {
         match word {
             "boxing" => Some(Game::Boxing),
             "bar_fight" => Some(Game::BarFight),
+            "stage_dive" => Some(Game::StageDive),
             _ => None,
         }
     }
@@ -696,6 +712,9 @@ impl FightFile {
         }
         if self.game == Game::BarFight {
             self.bar.check()?;
+        }
+        if self.game == Game::StageDive {
+            self.dive.check(&self.fighters, names)?;
         }
         let (lo, hi) = TEMPO_RANGE;
         if !(lo..=hi).contains(&self.tempo_bpm) {

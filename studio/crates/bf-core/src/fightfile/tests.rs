@@ -1680,7 +1680,7 @@ fn bad_bar_settings_refused() {
     );
     assert_eq!(
         parse_err(&darts),
-        r#"game: must be one of boxing, bar_fight, found "darts""#
+        r#"game: must be one of boxing, bar_fight, stage_dive, found "darts""#
     );
     // a Bar Fight built in code is checked the same way
     let mut ff = FightFile::parse(&bar_fight_example()).expect("a Bar Fight");
@@ -1805,5 +1805,369 @@ fn game_and_bar_settings_round_trip_through_json() {
             cover: 0.5,
             mix: 0.5
         }
+    );
+}
+
+// ---------------------------------------------------------------- Stage Dive (2026-12-17)
+
+/// The example with `game = "stage_dive"` after the app version.
+fn stage_dive_example() -> String {
+    with(
+        "app_version = \"0.1.0\"\n",
+        "app_version = \"0.1.0\"\ngame = \"stage_dive\"\n",
+    )
+}
+
+/// The example as a Stage Dive with a `[stage_dive]` table of these lines before the pair rules.
+fn stage_dive_text(settings: &str) -> String {
+    stage_dive_example().replace(
+        "\n[pair_rules]\n",
+        &format!("\n[stage_dive]\n{settings}\n[pair_rules]\n"),
+    )
+}
+
+/// Squads of the example's pair, two Flutes against three Trombones, as the canonical text writes them.
+const SQUADS: &str = "kind = \"squads\"\nsides = [[\"FLUTE\", \"FLUTE\"], [\"TROMBONE\", \"TROMBONE\", \"TROMBONE\"]]\n\
+                      stage = 7\nshape = \"square\"\nstart = \"hand\"\nsquares = [[1, 1], [1, 3], [5, 1], [5, 3], [4, 2]]\n";
+
+/// A Stage Dive of `sides` (one text line, TOML) from `start` with no squares, on Auto.
+fn dive_of(kind: &str, sides: &str, start: &str) -> String {
+    stage_dive_text(&format!(
+        "kind = \"{kind}\"\nsides = {sides}\nstage = 0\nshape = \"square\"\nstart = \"{start}\"\nsquares = []\n"
+    ))
+}
+
+#[test]
+fn stage_dive_round_trips() {
+    let text = stage_dive_text(SQUADS);
+    let ff = FightFile::parse(&text).expect("a Stage Dive parses");
+    assert_eq!(ff.game, Game::StageDive);
+    assert_eq!(
+        ff.dive,
+        DiveSettings {
+            kind: "squads".into(),
+            sides: vec![strings(&["FLUTE"; 2]), strings(&["TROMBONE"; 3])],
+            stage: 7,
+            shape: "square".into(),
+            start: "hand".into(),
+            squares: vec![[1, 1], [1, 3], [5, 1], [5, 3], [4, 2]],
+        }
+    );
+    ff.validate(&names).expect("the roster knows them");
+    // everything else is the example's, and the canonical text is the text read
+    let boxing = FightFile {
+        game: Game::Boxing,
+        dive: DiveSettings::default(),
+        ..ff.clone()
+    };
+    assert_eq!(boxing, episode());
+    assert_eq!(ff.to_toml(), text);
+    assert_eq!(FightFile::parse(&ff.to_toml()), Ok(ff.clone()));
+    // every kind writes and reads back, a Free For All's pair its first two
+    for (kind, sides, start) in [
+        ("duel", r#"[["FLUTE"], ["TROMBONE"]]"#, "line"),
+        ("pairs", r#"[["FLUTE", "TUBA"], ["TROMBONE", "FLUTE"]]"#, "arrow"),
+        ("free_for_all", r#"[["FLUTE"], ["TROMBONE"], ["TUBA"]]"#, "ring"),
+    ] {
+        let text = dive_of(kind, sides, start);
+        let ff = FightFile::parse(&text).unwrap_or_else(|e| panic!("{kind}: {e}"));
+        ff.validate(&names).unwrap_or_else(|e| panic!("{kind}: {e}"));
+        assert_eq!(ff.to_toml(), text, "{kind}");
+    }
+    // the defaults: squads on Auto from Line, no squares; settings left out are the default's
+    let d = DiveSettings::default();
+    assert_eq!(
+        (
+            d.kind.as_str(),
+            d.sides.len(),
+            d.stage,
+            d.shape.as_str(),
+            d.start.as_str(),
+            d.squares.len()
+        ),
+        ("squads", 0, 0, "square", "line", 0)
+    );
+    let some = FightFile::parse(&stage_dive_text(
+        "sides = [[\"FLUTE\", \"FLUTE\", \"FLUTE\"], [\"TROMBONE\", \"TROMBONE\", \"TROMBONE\"]]\n",
+    ))
+    .expect("sides alone");
+    assert_eq!(
+        some.dive,
+        DiveSettings {
+            sides: vec![strings(&["FLUTE"; 3]), strings(&["TROMBONE"; 3])],
+            ..DiveSettings::default()
+        }
+    );
+    assert_eq!(some.dive.stage_side(), 7, "Auto: six fighters on 7 by 7");
+    // the settings go through JSON and back (a saved draft keeps them), the game as its word
+    assert_eq!(
+        serde_json::to_string(&Game::StageDive).expect("JSON"),
+        r#""stage_dive""#
+    );
+    let json = serde_json::to_string(&ff.dive).expect("settings are JSON");
+    assert_eq!(
+        serde_json::from_str::<DiveSettings>(&json).expect("they read back"),
+        ff.dive
+    );
+}
+
+/// Every fight under `studio/fights/` (boxing; a Bar Fight there too) is written back as it was before Stage Dive: no
+/// `stage_dive` key, the canonical text a fixed point, and the Bar Fight example's text itself. The bytes before and
+/// after were also compared once with the commit before this one (all files, every search key: the same).
+#[test]
+fn boxing_and_bar_text_unchanged() {
+    let fights = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fights");
+    let mut files = Vec::new();
+    toml_files(&fights, &mut files);
+    assert!(!files.is_empty(), "no fights under {}", fights.display());
+    for file in &files {
+        let name = file.display();
+        let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let ff = FightFile::parse(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_ne!(ff.game, Game::StageDive, "{name}");
+        assert_eq!(ff.dive, DiveSettings::default(), "{name}");
+        let written = ff.to_toml();
+        let top: toml::Table = written.parse().expect("the canonical text is TOML");
+        assert!(!top.contains_key("stage_dive"), "{name}:\n{written}");
+        let again = FightFile::parse(&written).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(again, ff, "{name}");
+        assert_eq!(again.to_toml(), written, "{name}");
+    }
+    for text in [
+        bar_fight_text("balls = 2\ncover = 0.25\nmix = 1.0\n"),
+        EPISODE.to_string(),
+    ] {
+        assert_eq!(FightFile::parse(&text).expect("parses").to_toml(), text);
+    }
+}
+
+#[test]
+fn bad_dive_settings_refused() {
+    let squads = |a: &str, b: &str| format!("[[{a}], [{b}]]");
+    let (f2, f3, t2, t3) = (
+        r#""FLUTE", "FLUTE""#,
+        r#""FLUTE", "FLUTE", "FLUTE""#,
+        r#""TROMBONE", "TROMBONE""#,
+        r#""TROMBONE", "TROMBONE", "TROMBONE""#,
+    );
+    // (the [stage_dive] lines, the one-line error)
+    let cases: Vec<(String, &str)> = vec![
+        (
+            dive_of("darts", &squads(f2, t2), "line"),
+            r#"stage_dive.kind: must be one of duel, squads, pairs, free_for_all, found "darts""#,
+        ),
+        (
+            dive_of("duel", &squads(f2, t2), "line"),
+            "stage_dive.sides: a one on one has one fighter a side",
+        ),
+        (
+            dive_of("squads", r#"[["FLUTE"], ["TROMBONE"]]"#, "line"),
+            "stage_dive.sides: squads are two sides of 2 to 4 fighters",
+        ),
+        (
+            dive_of(
+                "squads",
+                &squads(f2, r#""TROMBONE", "TROMBONE", "TROMBONE", "TROMBONE""#),
+                "line",
+            ),
+            "stage_dive.sides: squad sides differ by one fighter at most",
+        ),
+        (
+            dive_of("squads", &squads(r#""FLUTE", "TUBA""#, t2), "line"),
+            "stage_dive.sides: a squad side is one instrument",
+        ),
+        (
+            dive_of("pairs", &squads(f2, r#""TROMBONE", "TUBA""#), "line"),
+            "stage_dive.sides: a mixed pair is two different instruments",
+        ),
+        (
+            dive_of("pairs", &squads(r#""FLUTE", "TUBA""#, t3), "line"),
+            "stage_dive.sides: mixed pairs have 2 fighters a side",
+        ),
+        (
+            dive_of("free_for_all", r#"[["FLUTE"], ["TROMBONE"]]"#, "ring"),
+            "stage_dive.sides: a Free For All has 3 to 6 fighters, one a side",
+        ),
+        (
+            dive_of("squads", &squads(t2, f2), "line"),
+            r#"fighters: must be the first two sides' first fighters in stage_dive.sides, "TROMBONE" and "FLUTE""#,
+        ),
+        (
+            dive_of("squads", &squads(f2, t2), "line").replace("stage = 0", "stage = 9"),
+            "stage_dive.stage: must be 0 (Auto) or 5 to 8 squares a side, found 9",
+        ),
+        (
+            dive_of("squads", &squads(f2, t2), "line").replace("stage = 0", "stage = 4"),
+            "stage_dive.stage: must be 0 (Auto) or 5 to 8 squares a side, found 4",
+        ),
+        (
+            dive_of("squads", &squads(f2, t2), "line").replace("stage = 0", "stage = -1"),
+            "stage_dive.stage: must be a whole number from 0 to 255, found -1",
+        ),
+        (
+            dive_of("squads", &squads(f2, t2), "line").replace(r#""square""#, r#""hexagon""#),
+            r#"stage_dive.shape: must be one of square, found "hexagon""#,
+        ),
+        (
+            dive_of("squads", &squads(f2, t2), "spiral"),
+            r#"stage_dive.start: must be one of line, wall, arrow, ring, dice, hand, found "spiral""#,
+        ),
+        (
+            dive_of("squads", &squads(f2, t2), "ring"),
+            "stage_dive.start: ring is a Free For All's start (two sides start from line, wall, arrow, dice or hand)",
+        ),
+        (
+            dive_of("free_for_all", r#"[["FLUTE"], ["TROMBONE"], ["TUBA"]]"#, "wall"),
+            "stage_dive.start: wall is a start for two sides (a Free For All starts from ring, dice or hand)",
+        ),
+        (
+            dive_of("squads", &squads(f2, t2), "dice"),
+            "stage_dive.squares: a start from dice needs its squares, one a fighter (4)",
+        ),
+        (
+            dive_of("squads", &squads(f2, t2), "line").replace("squares = []", "squares = [[1, 1]]"),
+            "stage_dive.squares: must be none or one a fighter (4), found 1",
+        ),
+        (
+            dive_of("squads", &squads(f2, t2), "line")
+                .replace("squares = []", "squares = [[1, 1], [1, 3], [4, 1], [6, 3]]"),
+            "stage_dive.squares[3]: [6, 3] is off the 6 by 6 stage",
+        ),
+        (
+            dive_of("squads", &squads(f2, t2), "line")
+                .replace("squares = []", "squares = [[1, 1], [1, 3], [4, 1], [1, 3]]"),
+            "stage_dive.squares[3]: [1, 3] is already stage_dive.squares[1]",
+        ),
+        (
+            dive_of("squads", &squads(f2, t2), "line").replace("squares = []", "squares = [[1, 1, 1]]"),
+            "stage_dive.squares[0]: must be a square, [column, row]",
+        ),
+        (
+            dive_of("squads", &squads(f2, t2), "line").replace("squares = []", "squares = [[1, 300]]"),
+            "stage_dive.squares[0]: must be a whole number from 0 to 255, found 300",
+        ),
+        (
+            stage_dive_text(&format!("sides = {}\nlives = 3\n", squads(f3, t3))),
+            "stage_dive.lives: unknown setting (check the spelling)",
+        ),
+        (
+            stage_dive_example(),
+            "stage_dive.sides: squads are two sides of 2 to 4 fighters",
+        ),
+    ];
+    for (text, want) in &cases {
+        assert_eq!(&parse_err(text), want);
+    }
+    // the ends of every range are settings; a by-hand stage of 8 holds squares up to column and row 7
+    for text in [
+        dive_of("squads", &squads(r#""FLUTE", "FLUTE", "FLUTE", "FLUTE""#, t3), "wall"),
+        dive_of(
+            "free_for_all",
+            r#"[["FLUTE"], ["TROMBONE"], ["A"], ["B"], ["C"], ["D"]]"#,
+            "ring",
+        ),
+        dive_of("squads", &squads(f2, t2), "line")
+            .replace("stage = 0", "stage = 8")
+            .replace("squares = []", "squares = [[0, 0], [7, 7], [7, 0], [0, 7]]"),
+    ] {
+        FightFile::parse(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    }
+    // validate names each side's fighters against the roster
+    let mut ff = FightFile::parse(&dive_of(
+        "free_for_all",
+        r#"[["FLUTE"], ["TROMBONE"], ["TUBA"]]"#,
+        "ring",
+    ))
+    .expect("a Free For All");
+    ff.validate(&names).expect("known");
+    ff.dive.sides[2] = strings(&["BANJO"]);
+    assert_eq!(
+        validate_err(&ff),
+        r#"stage_dive.sides[2][0]: "BANJO" is not in the roster"#
+    );
+    ff.dive.sides[2] = strings(&["GUITAR"]);
+    assert_eq!(validate_err(&ff), r#"stage_dive.sides[2][0]: "GUITAR" is retired"#);
+    // and a Stage Dive built in code is checked as one read
+    ff.dive.sides[2] = strings(&["TUBA"]);
+    ff.dive.start = "line".into();
+    assert_eq!(ff.validate(&names).expect_err("line").field, "stage_dive.start");
+    // the game came in format 2
+    let old = with1(
+        "app_version = \"0.1.0\"\n",
+        "app_version = \"0.1.0\"\ngame = \"stage_dive\"\n",
+    );
+    assert!(
+        parse_err(&old).starts_with("game: not a setting of format 1"),
+        "{}",
+        parse_err(&old)
+    );
+}
+
+#[test]
+fn search_key_differs_by_game_and_match() {
+    let boxing = episode();
+    let bar = FightFile::parse(&bar_fight_example()).expect("a Bar Fight");
+    let dive = FightFile::parse(&stage_dive_text(SQUADS)).expect("a Stage Dive");
+    let today = boxing.search_key(&[false, false]);
+    let sides = "[[5:FLUTE,5:FLUTE],[8:TROMBONE,8:TROMBONE,8:TROMBONE]]";
+    assert_eq!(
+        dive.search_key(&[false, false]),
+        format!(
+            "{today}|game=stage_dive|kind=squads|sides={sides}|stage=7|start=hand|squares=[(1,1),(1,3),(5,1),(5,3),(4,2)]"
+        )
+    );
+    for feeds in [[false, false], [true, false], [false, true], [true, true]] {
+        let key = dive.search_key(&feeds);
+        assert!(key.starts_with(&boxing.search_key(&feeds)), "{feeds:?}");
+        assert_ne!(key, boxing.search_key(&feeds), "{feeds:?}");
+        assert_ne!(key, bar.search_key(&feeds), "{feeds:?}");
+    }
+    // each setting that changes the match changes the key; the shape (only Square) does not
+    let changed = |f: &dyn Fn(&mut DiveSettings)| {
+        let mut other = dive.clone();
+        f(&mut other.dive);
+        other.search_key(&[false, false])
+    };
+    let key = dive.search_key(&[false, false]);
+    let changes: [&dyn Fn(&mut DiveSettings); 5] = [
+        &|d| d.kind = "pairs".into(),
+        &|d| d.sides[1].pop().map(|_| ()).unwrap_or(()),
+        &|d| d.stage = 8,
+        &|d| d.start = "dice".into(),
+        &|d| d.squares[4] = [4, 3],
+    ];
+    for change in changes {
+        assert_ne!(changed(change), key);
+    }
+    assert_eq!(changed(&|d| d.shape = "round".into()), key);
+    // a boxing fight's unused Stage Dive settings never count
+    let unused = FightFile {
+        dive: dive.dive.clone(),
+        ..boxing.clone()
+    };
+    assert_eq!(unused.search_key(&[false, false]), today);
+}
+
+#[test]
+fn dive_table_needs_dive_game() {
+    let table = "\n[stage_dive]\nkind = \"duel\"\n\n[pair_rules]\n";
+    let text = with("\n[pair_rules]\n", table);
+    assert_eq!(
+        parse_err(&text),
+        r#"stage_dive: needs game = "stage_dive" beside it (only a Stage Dive has these settings)"#
+    );
+    // nor may a Bar Fight have one
+    let bar = bar_fight_example().replace("\n[pair_rules]\n", table);
+    assert!(
+        parse_err(&bar).starts_with("stage_dive: needs game"),
+        "{}",
+        parse_err(&bar)
+    );
+    // and a Stage Dive has no Bar Fight settings
+    let dive = stage_dive_text(SQUADS).replace("\n[pair_rules]\n", "\n[bar_fight]\nballs = 2\n\n[pair_rules]\n");
+    assert!(
+        parse_err(&dive).starts_with("bar_fight: needs game"),
+        "{}",
+        parse_err(&dive)
     );
 }
