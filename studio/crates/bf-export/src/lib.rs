@@ -20,7 +20,7 @@ pub mod job;
 pub mod output;
 pub mod probe;
 
-pub use self::checks::{BandPlan, CheckResult, Kept, pre_render, pre_render_keeping};
+pub use self::checks::{BandPlan, CheckResult, Kept, SoundChecks, pre_render, pre_render_keeping, sound_checks};
 #[cfg(feature = "test-support")]
 pub use self::encode::ffmpeg_at;
 pub use self::encode::{

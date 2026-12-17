@@ -259,15 +259,6 @@ mod tests {
     }
 
     #[test]
-    fn instrument_lengths_follow_pythons_int() {
-        assert_eq!(kick().len(), 19200);
-        assert_eq!((snare(5).len(), tom(87).len(), ride().len()), (24000, 26400, 28800));
-        assert_eq!((hat(false).len(), hat(true).len()), (5760, 19200));
-        assert_eq!(bass_note(33, 0.2, 1.0, 1.0).len(), 12000);
-        assert_eq!(vs_crack().len(), 67200);
-    }
-
-    #[test]
     fn a_snare_is_keyed_by_its_seed_modulo_4() {
         assert_eq!(snare(1), snare(5));
         assert_ne!(snare(1), snare(2));

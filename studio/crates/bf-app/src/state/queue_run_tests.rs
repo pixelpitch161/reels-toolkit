@@ -266,9 +266,9 @@ fn done() -> JobUpdate {
 
 fn failed() -> JobUpdate {
     JobUpdate::Failed {
-        headline: "Stopped at the loudness check".to_string(),
+        headline: "The video could not be made".to_string(),
         detail: "Nothing was saved.".to_string(),
-        hint: FailHint::OpenInMusic,
+        hint: FailHint::None,
     }
 }
 
@@ -430,39 +430,30 @@ fn a_second_job_waits() {
     assert_eq!(s.vm.queue.rendering(), Some(1));
 }
 
-#[test]
-fn the_queue_goes_on_after_done_failed_and_cancelled_done() {
-    let mut s = two_jobs();
-    let fx = s.apply(job(1, done()));
-    assert_eq!(queue_saves(&fx).len(), 1);
-    let commands = sent(&fx);
-    assert_eq!(commands.len(), 2, "{commands:?}");
-    assert!(is_run(&commands[0], 2));
-    assert_eq!(commands[1], Command::ScanLibrary { root: root() });
-    assert!(matches!(state_of(&s, 1), JobState::Done { .. }));
-    assert_eq!(s.vm.queue.rendering(), Some(2));
-}
+/// (the end, whether the library is scanned again, the job's state as it ended)
+type End = (JobUpdate, bool, fn(&JobState) -> bool);
 
 #[test]
-fn the_queue_goes_on_after_done_failed_and_cancelled_failed() {
-    let mut s = two_jobs();
-    let fx = s.apply(job(1, failed()));
-    assert_eq!(queue_saves(&fx).len(), 1);
-    let commands = sent(&fx);
-    assert_eq!(commands.len(), 1, "{commands:?}");
-    assert!(is_run(&commands[0], 2));
-    assert!(matches!(state_of(&s, 1), JobState::Failed { .. }));
-}
-
-#[test]
-fn the_queue_goes_on_after_done_failed_and_cancelled_cancelled() {
-    let mut s = two_jobs();
-    let fx = s.apply(job(1, JobUpdate::Cancelled));
-    assert_eq!(queue_saves(&fx).len(), 1);
-    let commands = sent(&fx);
-    assert_eq!(commands.len(), 1, "{commands:?}");
-    assert!(is_run(&commands[0], 2));
-    assert_eq!(state_of(&s, 1), JobState::Cancelled);
+fn the_queue_goes_on_after_done_failed_and_cancelled() {
+    let ends: [End; 3] = [
+        (done(), true, |j| matches!(j, JobState::Done { .. })),
+        (failed(), false, |j| matches!(j, JobState::Failed { .. })),
+        (JobUpdate::Cancelled, false, |j| *j == JobState::Cancelled),
+    ];
+    for (end, scans, ended) in ends {
+        let mut s = two_jobs();
+        let fx = s.apply(job(1, end.clone()));
+        assert_eq!(queue_saves(&fx).len(), 1, "{end:?}");
+        let commands = sent(&fx);
+        assert!(is_run(&commands[0], 2), "{end:?}: {commands:?}");
+        let rest: Vec<Command> = scans
+            .then(|| Command::ScanLibrary { root: root() })
+            .into_iter()
+            .collect();
+        assert_eq!(commands[1..], rest, "{end:?}");
+        assert!(ended(&state_of(&s, 1)), "{end:?}");
+        assert_eq!(s.vm.queue.rendering(), Some(2), "{end:?}");
+    }
 }
 
 #[test]

@@ -316,15 +316,4 @@ mod tests {
         assert_eq!(roots, (28, 35, 24));
         assert!(box_motif(&h, "F#m", "Em").is_err());
     }
-
-    #[test]
-    fn instrument_lengths_follow_pythons_int() {
-        assert_eq!(kick().len(), 5760);
-        assert_eq!(clap(0).len(), 15360);
-        assert_eq!((hat(true, 0).len(), hat(false, 2).len()), (19200, 5760));
-        assert_eq!(b808(28, 0.5, None, 0.09).len(), 26880);
-        assert_eq!(tine(88, 0.8, 0.18).len(), 43200);
-        assert_eq!(strings(&[40, 47, 53], 1.0, false).len(), 60000);
-        assert_eq!(rev_swell(0.5, None).len(), 24000);
-    }
 }

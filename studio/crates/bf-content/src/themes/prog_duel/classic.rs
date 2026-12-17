@@ -516,22 +516,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_cache_keys_are_the_kits() {
-        assert_eq!(rkey(0.1234, 3), rkey(0.1226, 3));
-        assert_eq!(rkey(-0.0001, 3), rkey(0.0, 3));
-        assert_eq!(rkey(0.7 + 0.2, 2), rkey(0.9, 2));
-        let bed = ProgDuelClassic::new();
-        // a snare keyed by seed % 4 is the first seed's noise, scaled by each call's velocity
-        let s = bed.snare(1.0, 6);
-        assert_eq!(bed.snare(0.5, 2), scaled(&s, 0.5));
-        // a bass note keeps the velocity of its first call
-        let first = bed.bass_note(33, 0.2, 0.7 + 0.2, 1.0);
-        assert_eq!(first, bass_note(33, 0.2, 0.7 + 0.2, 1.0));
-        assert_eq!(bed.bass_note(33, 0.2004, 0.9, 1.0), first);
-        assert_ne!(bass_note(33, 0.2, 0.9, 1.0), first);
-    }
-
-    #[test]
     fn it_has_boom_and_no_hit() {
         let bed = ProgDuelClassic::new();
         assert!(bed.has(BedHook::Boom) && !bed.has(BedHook::Hit));

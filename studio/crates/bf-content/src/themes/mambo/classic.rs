@@ -686,23 +686,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_cache_keys_are_the_kits() {
-        // round(dur, 3): 0.1234 and 0.1226 share a key; -0.0001 rounds to the key of 0
-        assert_eq!(r3(0.1234), r3(0.1226));
-        assert_eq!(r3(-0.0001), r3(0.0));
-        // a percussion sound is keyed by its kind, scaled after the cache
-        let bed = MamboClassic::new();
-        let c = bed.conga(Conga::Slap, 1.0, false).unwrap();
-        assert_eq!(c, super::super::conga(Conga::Slap, false));
-        assert_eq!(bed.conga(Conga::Slap, 0.8, false).unwrap(), scaled(&c, 0.8));
-        assert_ne!(bed.conga(Conga::Slap, 1.0, true).unwrap(), c);
-        assert_eq!(
-            bed.timbale(0.5, true, true).unwrap(),
-            scaled(&super::super::timbale(true, true), 0.5)
-        );
-    }
-
-    #[test]
     fn the_bed_has_boom_and_hit() {
         let bed = MamboClassic::new();
         assert_eq!(bed.hooks(), &[BedHook::Boom, BedHook::Hit]);

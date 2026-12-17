@@ -33,11 +33,15 @@ use bf_picture::Rgb8;
 #[cfg(test)]
 use bf_picture::config::FPS;
 use bf_picture::ring::{FrameReport, Picture, upscale3};
+use bf_sound::master::Soundtrack;
 use bf_sound::wav::wav16_bytes;
 use bf_story::{BeatSheet, story};
 
 use crate::checks::flash::LIMIT;
-use crate::checks::{BandPlan, CheckResult, Checked, Kept, flash_span, never_stop, panic_text, pre_render_keeping};
+use crate::checks::{
+    BandPlan, CheckResult, Checked, Kept, SoundChecks, flash_span, never_stop, panic_text, pre_render_keeping,
+    sound_checks,
+};
 use crate::encode::{ENCODING_NOTE, EncodeSpeed, Encoder, Ffmpeg, find_ffmpeg};
 use crate::fix::{Fixed, FlashGuard, fix_frames, fix_sound, with_notes};
 use crate::output::{TempFolder, caption_text, clip_folder_name, folder_stem, png_bytes, prepare_root, taken};
@@ -246,6 +250,9 @@ fn job_with(
     }
 }
 
+/// The soundtrack a whole video's checks made beside the frames, with the fixes it took, or why it could not be made.
+type SoundMade = Result<(Soundtrack, Vec<Fixed>), ExportError>;
+
 /// One job's inputs.
 struct Job<'a> {
     ff: &'a FightFile,
@@ -274,8 +281,6 @@ impl Job<'_> {
     fn make(&self, tmp: &mut TempFolder, stop: &dyn Fn() -> Result<(), ExportError>) -> Result<(), ExportError> {
         let (ff, rec, on, name) = (self.ff, self.rec, self.on, self.name);
         on(JobEvent::Stage(stage::SOUNDTRACK));
-        let mut st = build_soundtrack(rec, ff)?;
-        stop()?;
         let mut pic = build_picture(Arc::clone(self.pic_rec), ff)?;
         // a subject the lens would blur is kept sharp (the clip too, so it looks like the video)
         let focus_fix = pic.widen_focus().map(|(frames, widest)| Fixed {
@@ -287,12 +292,14 @@ impl Job<'_> {
             ),
         });
         stop()?;
-        // the sound that would fail a check is fixed before the render
         let mut fixes: Vec<Fixed> = focus_fix.into_iter().collect();
-        if self.whole {
-            let plan = BandPlan::of(ff)?;
-            fixes.extend(fix_sound(&mut st, &pic.ctx().show, &plan));
-        }
+        // a clip has no checks: its soundtrack is made here; a whole video's is made (and fixed) beside the
+        // frames the checks draw
+        let mut st = if self.whole {
+            None
+        } else {
+            Some(build_soundtrack(rec, ff)?)
+        };
         stop()?;
 
         // the frames the checks drew: the video takes them instead of drawing them again; `fixed` holds the ones
@@ -301,7 +308,31 @@ impl Job<'_> {
         let mut fixed = BTreeMap::new();
         if self.whole {
             on(JobEvent::Stage(stage::CHECKS));
-            let (checked, span) = self.check(&pic, &st)?;
+            // the sound that would fail a check is fixed before its checks, all of it while the check frames are
+            // drawn
+            let plan = BandPlan::of(ff)?;
+            let made: Mutex<Option<SoundMade>> = Mutex::new(None);
+            let sound = || -> Option<[CheckResult; 4]> {
+                let built = build_soundtrack(rec, ff).map(|mut st| {
+                    let fixed = fix_sound(&mut st, &pic.ctx().show, &plan);
+                    (st, fixed)
+                });
+                let results = match &built {
+                    Ok((st, _)) => sound_checks(st, &pic.ctx().show, &plan, self.cancel),
+                    Err(_) => None,
+                };
+                *made.lock().unwrap_or_else(|e| e.into_inner()) = Some(built.map_err(ExportError::from));
+                results
+            };
+            let checked = self.check(&pic, &sound);
+            let built = made.into_inner().unwrap_or_else(|e| e.into_inner());
+            if let Some(Err(e)) = built {
+                return Err(e);
+            }
+            let (checked, span) = checked?;
+            let (sound_made, sound_fixes) = built.and_then(Result::ok).ok_or_else(ExportError::cancelled)?;
+            fixes.extend(sound_fixes);
+            let st = st.insert(sound_made);
             let mut results = checked.results;
             kept = checked.kept;
             if checked.count_in_outside && results.iter().any(|r| r.name == "safezone" && !r.pass) {
@@ -314,7 +345,7 @@ impl Job<'_> {
                     note: "The count-in was kept inside the safe zone automatically before the render.".into(),
                 });
                 drop(kept);
-                let (again, _) = self.check(&pic, &st)?;
+                let (again, _) = self.check(&pic, &|| sound_checks(st, &pic.ctx().show, &plan, self.cancel))?;
                 (results, kept) = (again.results, again.kept);
             }
             let fps = pic.ctx().show.grid.fps as usize;
@@ -328,6 +359,7 @@ impl Job<'_> {
             stop()?;
         }
 
+        let st = st.ok_or_else(ExportError::cancelled)?;
         let wav = tmp.write("audio.wav", &wav16_bytes(&st.master))?;
         drop(st);
         let (part, mp4) = (format!("{name}.mp4.part"), format!("{name}.mp4"));
@@ -405,19 +437,14 @@ impl Job<'_> {
 
     /// Every check before the render on the picture `pic` and the soundtrack `st`, the frames they drew, and the
     /// flash check's stretch.
-    fn check(
-        &self,
-        pic: &Picture,
-        st: &bf_sound::master::Soundtrack,
-    ) -> Result<(Checked, (usize, usize)), ExportError> {
+    fn check(&self, pic: &Picture, sound: &SoundChecks<'_>) -> Result<(Checked, (usize, usize)), ExportError> {
         let cfg = &pic.ctx().cfg;
         let show = &pic.ctx().show;
         let sheet = BeatSheet::for_fight([&cfg[0], &cfg[1]], self.ff.bold()).shown_hp(self.ff.hp_shown());
         let rec = &pic.ctx().rec;
         let lows = [rec.move_shown(0, &cfg[0].low.name), rec.move_shown(1, &cfg[1].low.name)];
         let story = story(self.pic_rec, &show.grid, &sheet, lows);
-        let plan = BandPlan::of(self.ff)?;
-        let checked = pre_render_keeping(pic, st, show, &story, &plan, self.workers, self.cancel)
+        let checked = pre_render_keeping(pic, sound, show, &story, self.workers, self.cancel)
             .ok_or_else(ExportError::cancelled)?;
         Ok((checked, flash_span(show, &story, lows)))
     }

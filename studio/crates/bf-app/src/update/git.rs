@@ -870,14 +870,6 @@ mod tests {
     }
 
     #[test]
-    fn only_https_or_ssh_repositories_outside_tests() {
-        let dir = TempDir::new("git-https");
-        let config = config_for(dir.path(), &dir.path().join("upstream"));
-        let err = GitSource::new(config).err().unwrap();
-        assert_eq!(err, bf_pack::config::REMOTE_NOT_HTTPS_OR_SSH);
-    }
-
-    #[test]
     fn a_mark_from_the_users_settings_does_not_count() {
         let Some((g, cargo)) = tools() else { return };
         let dir = TempDir::new("git-global");

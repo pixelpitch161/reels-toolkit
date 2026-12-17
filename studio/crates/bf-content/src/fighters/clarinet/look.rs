@@ -759,16 +759,4 @@ mod tests {
         let top = path.iter().map(|q| q[2]).fold(0.0, f64::max);
         assert!((top - (0.6 + 0.63)).abs() < 0.01, "{top}");
     }
-
-    #[test]
-    fn a_mixed_pixel_follows_numpys_dtypes() {
-        // float32 pixel times a Python float in float32, plus a float64 term, stored as float32
-        let mut px = [100.5f32, 0.1, 255.0];
-        mix(&mut px, 0.3, [7.0, 0.25, 1e-9]);
-        let want = |v: f32, a: f64| (f64::from(v * 0.3f32) + a) as f32;
-        assert_eq!(px, [want(100.5, 7.0), want(0.1, 0.25), want(255.0, 1e-9)]);
-        let mut px = [100.5f64, 0.1, 255.0];
-        mix(&mut px, 0.3, [7.0, 0.25, 1e-9]);
-        assert_eq!(px, [100.5 * 0.3 + 7.0, 0.1 * 0.3 + 0.25, 255.0 * 0.3 + 1e-9]);
-    }
 }

@@ -378,9 +378,15 @@ mod tests {
             assert!(has_detail(&frame), "a drawn frame");
             assert!(seen.insert((venue, mood)), "each arena once");
         }
-        assert_eq!(PREVIEWS, 17);
+        assert!(
+            VENUES.iter().all(|v| seen.iter().any(|(s, _)| s.as_str() == *v)),
+            "every venue"
+        );
         assert!(seen.contains(&("original".to_string(), None)));
-        assert_eq!(seen.iter().filter(|(v, _)| v == "main_event").count(), 5);
+        assert_eq!(
+            seen.iter().filter(|(v, _)| v == "main_event").count(),
+            VENUE_MOODS.len()
+        );
         assert!(seen.iter().all(|(v, m)| (v == "main_event") == m.is_some()));
         drop(engine);
         std::fs::remove_dir(&root).expect("the engine left its temp folder empty");

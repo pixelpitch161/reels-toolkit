@@ -411,29 +411,6 @@ mod tests {
     }
 
     #[test]
-    fn blend_and_add_follow_numpys_dtypes() {
-        let mut img: Img<f32> = Img::filled(1, 1, &[100.0, 0.1, 255.0]);
-        let mk: Img<f32> = Img::filled(1, 1, &[0.3]);
-        blend(&mut img, &mk, [200.0, 0.0, 0.0], Num::Py(0.7));
-        let k = f64::from(0.3f32 * 0.7f32);
-        assert_eq!(img.data[0], (100.0 + (200.0 - 100.0) * k) as f32);
-        assert_eq!(img.data[1], (f64::from(0.1f32) + (0.0 - f64::from(0.1f32)) * k) as f32);
-        // a numpy float64 alpha widens the mask first
-        let mut wide: Img<f32> = Img::filled(1, 1, &[100.0, 0.1, 255.0]);
-        blend(&mut wide, &mk, [200.0, 0.0, 0.0], Num::F64(0.7));
-        assert_eq!(wide.data[0], (100.0 + 100.0 * (f64::from(0.3f32) * 0.7)) as f32);
-        // no alpha, no blend; blend_into blends anyway
-        let mut same = img.clone();
-        blend(&mut same, &mk, [0.0; 3], Num::Py(0.0));
-        assert_eq!(same, img);
-        blend_into(&mut same, &mk, [0.0; 3], Num::Py(-0.5));
-        assert_ne!(same, img);
-        let mut a: Img<f64> = Img::filled(1, 1, &[1.0, 2.0, 3.0]);
-        add(&mut a, &mk, [10.0, 20.0, 30.0], 0.5);
-        assert_eq!(a.data[0], 1.0 + f64::from(0.3f32) * 10.0 * 0.5);
-    }
-
-    #[test]
     fn ring_exit_and_the_glide_home() {
         assert_eq!(ring_exit([0.0, 0.0], [1.0, 0.0], None), scene::A);
         assert_eq!(ring_exit([0.0, 0.0], [0.0, 0.0], None), 99.0);

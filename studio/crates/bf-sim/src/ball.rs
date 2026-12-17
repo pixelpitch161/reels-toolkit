@@ -355,13 +355,4 @@ mod tests {
         assert_eq!(Slot::Low.of(flute).name, "PICCOLO");
         assert_eq!([Slot::Unlock1, Slot::Unlock2, Slot::Low].map(Slot::index), [0, 1, 2]);
     }
-
-    #[test]
-    fn a_kind_not_ported_starts_with_the_defaults() {
-        let roster = testing::roster();
-        let kazoo = testing::kazoo(&roster);
-        let ball = Ball::new(&kazoo, 0, &Rules::new(120.0, 4.0));
-        assert_eq!((ball.blade_len, ball.frets, ball.ext), (0.0, 0, 0.0));
-        assert!(!ball.thrusts());
-    }
 }

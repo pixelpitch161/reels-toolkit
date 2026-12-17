@@ -565,9 +565,9 @@ mod tests {
             spec: spec.clone(),
             state,
             steps: vec![StepLine {
-                key: StepKey::Loudness,
+                key: StepKey::Encode,
                 state: StepState::Failed,
-                note: Some("2.1 dB".to_string()),
+                note: Some("ffmpeg stopped".to_string()),
             }],
             interrupted: id == 2,
         };
@@ -593,9 +593,9 @@ mod tests {
                 job(
                     4,
                     JobState::Failed {
-                        headline: "Stopped at the loudness check".to_string(),
+                        headline: "The video could not be made".to_string(),
                         detail: "Nothing was saved.".to_string(),
-                        hint: FailHint::OpenInMusic,
+                        hint: FailHint::None,
                     },
                 ),
                 job(5, JobState::Cancelled),
@@ -657,18 +657,17 @@ mod tests {
 
     fn failed() -> JobUpdate {
         JobUpdate::Failed {
-            headline: "Stopped at the loudness check".to_string(),
-            detail: "The opening is 2.1 dB quieter than the ending, and the limit is 1.5 dB. Nothing was saved."
-                .to_string(),
-            hint: FailHint::OpenInMusic,
+            headline: "The video could not be made".to_string(),
+            detail: "ffmpeg stopped while it encoded the video, so nothing was saved.".to_string(),
+            hint: FailHint::None,
         }
     }
 
-    fn loudness_failed() -> JobUpdate {
+    fn encode_failed() -> JobUpdate {
         JobUpdate::Step {
-            key: StepKey::Loudness,
+            key: StepKey::Encode,
             state: StepState::Failed,
-            note: Some("2.1 dB".to_string()),
+            note: Some("ffmpeg stopped".to_string()),
         }
     }
 
@@ -793,7 +792,7 @@ mod tests {
         let b = q.add(spec("B"));
         let c = q.add(spec("C"));
         q.start(a);
-        q.apply(a, loudness_failed());
+        q.apply(a, encode_failed());
         q.apply(a, failed());
         assert!(q.requeue(a));
         let job = q.job(a).unwrap();
@@ -869,18 +868,18 @@ mod tests {
 
         let b = q.add(spec("B"));
         q.start(b);
-        q.apply(b, loudness_failed());
+        q.apply(b, encode_failed());
         q.apply(b, failed());
         let JobState::Failed { headline, hint, .. } = state(&q, b) else {
             panic!("{:?}", state(&q, b));
         };
-        assert_eq!(headline, "Stopped at the loudness check");
-        assert_eq!(hint, FailHint::OpenInMusic);
+        assert_eq!(headline, "The video could not be made");
+        assert_eq!(hint, FailHint::None);
         // The failed step keeps its line.
-        let loudness = &q.job(b).unwrap().steps[3];
-        assert_eq!(loudness.key, StepKey::Loudness);
-        assert_eq!(loudness.state, StepState::Failed);
-        assert_eq!(loudness.note.as_deref(), Some("2.1 dB"));
+        let encode = &q.job(b).unwrap().steps[8];
+        assert_eq!(encode.key, StepKey::Encode);
+        assert_eq!(encode.state, StepState::Failed);
+        assert_eq!(encode.note.as_deref(), Some("ffmpeg stopped"));
 
         let c = q.add(spec("C"));
         q.start(c);
@@ -904,7 +903,7 @@ mod tests {
                 seconds: 0.4,
             },
         );
-        q.apply(a, loudness_failed());
+        q.apply(a, encode_failed());
         q.apply(a, done());
         assert_eq!(state(&q, a), JobState::Cancelled);
         assert!(q.job(a).unwrap().steps.iter().all(|l| l.state == StepState::Todo));
@@ -922,7 +921,7 @@ mod tests {
         let b = q.add(spec("B"));
         let c = q.add(spec("C"));
         q.start(a);
-        q.apply(a, loudness_failed());
+        q.apply(a, encode_failed());
         q.apply(a, failed());
         assert_eq!(q.rendering(), None);
         assert_eq!(q.next_to_run(), Some(b));

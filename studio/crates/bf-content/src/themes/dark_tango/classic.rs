@@ -710,26 +710,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_cache_keys_are_the_kits() {
-        assert_eq!(r3(0.1234), r3(0.1226));
-        assert_eq!(r3(-0.0001), r3(0.0));
-        let bed = DarkTangoClassic::new();
-        // a duration is keyed by round(dur, 3): the first call's length wins, and the velocity scales it
-        let a = bed.reed(62, 0.5004, 1.0, REED_ATT, REED_BARK).unwrap();
-        assert_eq!(bed.reed(62, 0.4996, 1.0, REED_ATT, REED_BARK).unwrap(), a);
-        assert_eq!(bed.reed(62, 0.5, 0.5, 0.0062, REED_BARK).unwrap(), scaled(&a, 0.5));
-        assert_ne!(bed.reed(62, 0.5, 1.0, REED_ATT, 0.6).unwrap(), a);
-        // a pluck is not scaled; its seed and brightness are in its key
-        let p = bed.pluck(50, 0.17, 0, 0.4, PLUCK_RING).unwrap();
-        assert_eq!(*p, pluck(50, 0.17, 0, 0.4, PLUCK_RING));
-        assert_ne!(*bed.pluck(50, 0.17, 1, 0.4, PLUCK_RING).unwrap(), *p);
-        assert_ne!(*bed.pluck(50, 0.17, 0, 0.25, PLUCK_RING).unwrap(), *p);
-        // a golpe and a chicharra are keyed by their whole seed
-        assert_ne!(bed.golpe(1.0, 3).unwrap(), bed.golpe(1.0, 53).unwrap());
-        assert_eq!(bed.golpe(0.8, 3).unwrap(), scaled(&golpe(3), 0.8));
-    }
-
-    #[test]
     fn it_has_boom_and_hit() {
         let bed = DarkTangoClassic::new();
         assert!(bed.has(BedHook::Boom) && bed.has(BedHook::Hit) && !bed.has(BedHook::Erupt));

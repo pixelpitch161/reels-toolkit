@@ -231,17 +231,17 @@ mod tests {
         q.apply(
             b,
             JobUpdate::Step {
-                key: StepKey::Loudness,
+                key: StepKey::Encode,
                 state: StepState::Failed,
-                note: Some("2.1 dB".to_string()),
+                note: Some("ffmpeg stopped".to_string()),
             },
         );
         q.apply(
             b,
             JobUpdate::Failed {
-                headline: "Stopped at the loudness check".to_string(),
+                headline: "The video could not be made".to_string(),
                 detail: "Nothing was saved.".to_string(),
-                hint: FailHint::OpenInMusic,
+                hint: FailHint::None,
             },
         );
         q.start(c);

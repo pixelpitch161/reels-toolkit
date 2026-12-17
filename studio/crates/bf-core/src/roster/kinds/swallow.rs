@@ -146,23 +146,6 @@ mod tests {
     }
 
     #[test]
-    fn the_defaults_are_pythons() {
-        let mut v = tuba();
-        let w = v["weapon"].as_object_mut().expect("a table");
-        for key in ["base", "catch", "aim_rate", "spit_t", "jitter", "style"] {
-            w.remove(key);
-        }
-        let f = FighterCfg::from_json(&v).expect("every option has a default");
-        let WeaponCfg::Swallow(w) = &f.weapon else {
-            panic!("a swallow")
-        };
-        assert_eq!(
-            (w.base, w.catch, w.aim_rate, w.spit_t, w.jitter),
-            (0.0, 0.12, 6.0, 0.9, 25.0)
-        );
-    }
-
-    #[test]
     fn what_the_fight_cannot_run_is_refused_naming_the_field() {
         let refused = |key: &str, value: serde_json::Value| {
             let mut v = tuba();

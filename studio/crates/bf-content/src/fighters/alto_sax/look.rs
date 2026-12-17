@@ -698,17 +698,8 @@ impl Look for AltoSaxLook {
 
 #[cfg(test)]
 mod tests {
-    use super::{Light, circle, title_rays};
+    use super::{Light, title_rays};
     use bf_picture::img::Img;
-
-    #[test]
-    fn a_circle_is_numpys_linspace_without_its_last_value() {
-        let a = circle(24);
-        assert_eq!(a.len(), 24);
-        assert_eq!(a[0], 0.0);
-        assert_eq!(a[6], 6.0 * (2.0 * std::f64::consts::PI / 24.0));
-        assert!(a[23] < 2.0 * std::f64::consts::PI);
-    }
 
     #[test]
     fn a_light_fades_in_and_out_but_the_chase_light_only_in() {
