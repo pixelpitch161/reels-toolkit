@@ -11,10 +11,13 @@
 //! [`BalanceTarget`]), so every game the Studio plays is searched, counted and balanced the same way; the forms
 //! without are boxing's.
 //!
+//! [`bar`] is Bar Fight's: a match's story and verdict ([`bar_story`], [`bar::judge`]), its fight of a seed for those
+//! forms ([`fight_bar`]) and its balance target ([`bar_balance_target`]).
 //! [`dive`] is Stage Dive's: the story and verdict of a recorded match ([`judge_dive`], [`fight_dive`] for the
 //! search) and each side's win shares for Balance ([`dive_shares`]).
 
 pub mod balance;
+pub mod bar;
 pub mod dive;
 pub mod filters;
 pub mod score;
@@ -26,6 +29,7 @@ pub use balance::{
     BALANCE_SEED0, BalancePlan, BalanceProgress, BalanceResult, BalanceRound, BalanceStep, BalanceTarget, KoBy,
     auto_balance, auto_balance_by, auto_balance_with, in_band, in_band_for,
 };
+pub use bar::{BarSheet, TurnMark, bar_balance_target, bar_story, fight_bar};
 pub use dive::{DiveSheet, Shares, balance_squads, dive_shares, dive_story, fight_dive, judge_dive};
 pub use filters::Filters;
 pub use score::{BeatSheet, Verdict, score};

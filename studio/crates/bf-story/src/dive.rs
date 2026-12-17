@@ -178,6 +178,8 @@ pub fn dive_story(m: &Match) -> Story {
         max_gap: max_gap.unwrap_or(NO_KO_T),
         lows: lows.into_iter().collect(),
         lead,
+        // Bar Fight's TurnMark arrived with the join; the follow-up to Ruling 45 fills one per turn.
+        turns: Vec::new(),
     }
 }
 

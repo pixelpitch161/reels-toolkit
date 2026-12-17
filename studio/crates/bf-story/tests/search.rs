@@ -474,6 +474,34 @@ fn search_by_matches_search() {
     }
 }
 
+/// A game's fight must be of the seed it was asked for (the shortlist's order reads its seed): one that comes back as
+/// another seed's ends the search at that seed, in words, as a fight that could not be fought, whatever the workers.
+#[test]
+fn a_fight_of_another_seed_ends_the_search() {
+    for workers in [1, 3] {
+        let opts = SearchOpts {
+            from: 1,
+            stop_fits: 100,
+            max_seeds: Some(20),
+            workers,
+        };
+        let heard = std::sync::Mutex::new(Vec::new());
+        let r = search_by(
+            &|seed| Ok(candidate(if seed == 5 { 6 } else { seed })),
+            &opts,
+            &|p| heard.lock().unwrap().push(p.checked),
+            &AtomicBool::new(false),
+        );
+        assert_eq!(
+            r.end,
+            SearchEnd::Failed("seed 5: the game gave the fight of seed 6 instead".to_string()),
+            "{workers} workers"
+        );
+        assert_eq!((r.checked, seeds(&r)), (4, vec![1, 2, 3, 4]), "{workers} workers");
+        assert_eq!(heard.into_inner().unwrap(), [1, 2, 3, 4], "{workers} workers");
+    }
+}
+
 // ---- the filters, on candidates built by hand ----
 
 /// A fit: the right fighter wins at 50 s on 20 HP after two lead changes.
@@ -499,6 +527,7 @@ fn candidate(seed: u64) -> Candidate {
             lows: vec![],
             // the right fighter is hit first and trails by 10, then leads; the K.O. leaves it 20 ahead
             lead: vec![(5.0, 10.0), (20.0, -10.0), (41.0, -15.0), (50.0, -20.0)],
+            turns: vec![],
         },
         verdict: Verdict {
             fits: true,

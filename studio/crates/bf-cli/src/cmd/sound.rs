@@ -3,13 +3,25 @@
 //! the master as a 16-bit stereo .wav (48 kHz, 2,928,640 frames, as the video holds it); `--stems` also saves each
 //! bus as `<bus>.wav` in that folder (made if missing; it must be empty); `--played` saves the ordinary notes each
 //! fighter sounded under the Composed arrangement, as JSON (`{"FLUTE": [[seconds, note], ...], ...}`).
+//!
+//! A Bar Fight file (`game = "bar_fight"`) fights the match of the seed (`--seed`, else the file's), scores it as
+//! `bf_content::build_bar_soundtrack` does (always the theme's Composed band, so `--arrangement` changes nothing
+//! there) and reports its levels: the loudness, how far each side stands over the band, and the loop join as the
+//! render's loop check hears it. `--rec` and `--played` are boxing's and are refused for a Bar Fight.
 
 use std::path::{Path, PathBuf};
 
+use bf_core::fightfile::{FightFile, Game};
+use bf_export::checks::as_wav16;
+use bf_export::checks::loopcheck::loop_audio;
+use bf_sound::master::Soundtrack;
+use bf_sound::polish::{OVER_BAND, loud};
 use bf_sound::wav::wav16_bytes;
 use serde_json::json;
 
-use crate::{Ctx, Done, Fail, load_fight, need_ko, new_file, note, say, say_json, stopped, the_fight, write_new};
+use crate::{
+    Ctx, Done, Fail, load_fight, need_ko, new_file, note, say, say_json, seed_of, stopped, the_fight, write_new,
+};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -24,7 +36,7 @@ pub struct Args {
     /// The seed to fight (default: the fight file's).
     #[arg(long, value_name = "N", conflicts_with = "rec")]
     seed: Option<u64>,
-    /// Read this recording instead of fighting the seed.
+    /// Read this recording instead of fighting the seed (boxing only).
     #[arg(long, value_name = "FILE")]
     rec: Option<PathBuf>,
     /// The arrangement to play: classic or composed (default: the fight file's).
@@ -41,7 +53,7 @@ pub struct Args {
     /// fighters, in dB, from -6 to 6 (default: the fight file's).
     #[arg(long, value_name = "DB", allow_negative_numbers = true, value_parser = band_level)]
     band_level: Option<f64>,
-    /// Also save the notes each fighter sounded, as JSON (a new file).
+    /// Also save the notes each fighter sounded, as JSON (a new file; boxing only).
     #[arg(long, value_name = "FILE")]
     played: Option<PathBuf>,
 }
@@ -90,6 +102,9 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
     if let Some(level) = a.band_level {
         ff.music.band_level = Some(level);
     }
+    if ff.game == Game::BarFight {
+        return bar_fight(a, ctx, &ff);
+    }
     new_file(&a.out)?;
     if let Some(path) = &a.played {
         new_file(path)?;
@@ -108,16 +123,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
     if let Some(path) = &a.played {
         write_new(path, json!(played).to_string().as_bytes())?;
     }
-    let mut stems = Vec::new();
-    if let Some(dir) = &a.stems {
-        std::fs::create_dir_all(dir)
-            .map_err(|e| Fail(format!("the stems folder {} cannot be made ({e}).", dir.display())))?;
-        for (bus, x) in &st.stems {
-            let path = dir.join(format!("{bus}.wav"));
-            write_new(&path, &wav16_bytes(x))?;
-            stems.push(path.display().to_string());
-        }
-    }
+    let stems = save_stems(a.stems.as_deref(), &st)?;
     if ctx.json {
         say_json(&json!({
             "seed": rec.seed,
@@ -132,6 +138,107 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         }
     }
     Ok(())
+}
+
+/// `ballfight sound` of a Bar Fight file: the match of the seed, its soundtrack (and stems) and its levels report.
+fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
+    let file = a.fight.display();
+    if a.rec.is_some() {
+        return Err(Fail(format!(
+            "{file} is a Bar Fight, which is fought from its seed, and --rec reads a boxing recording; give --seed N \
+             or leave both out for the fight file's seed."
+        )));
+    }
+    if a.played.is_some() {
+        return Err(Fail(format!(
+            "{file} is a Bar Fight, and --played saves the notes of a boxing fight's Composed parts; leave it out."
+        )));
+    }
+    new_file(&a.out)?;
+    if let Some(dir) = &a.stems {
+        empty_folder(dir)?;
+    }
+    let seed = seed_of(ff, &a.fight, a.seed)?;
+    let m = bf_content::bar_match(ff, seed).map_err(|e| Fail(format!("{file}: {e}.")))?;
+    let (Some(ko_turn), Some(t_ko)) = (m.ko_turn, m.t_ko) else {
+        return Err(Fail(format!(
+            "seed {seed} has no K.O., so it has no video; choose another seed."
+        )));
+    };
+    stopped(ctx, "the soundtrack")?;
+    note("sound: building the Bar Fight soundtrack");
+    let st = bf_content::build_bar_soundtrack(&m, ff).map_err(|e| Fail(format!("{file}: {e}.")))?;
+    stopped(ctx, "the soundtrack")?;
+    write_new(&a.out, &wav16_bytes(&st.master))?;
+    let stems = save_stems(a.stems.as_deref(), &st)?;
+    let levels = bf_content::bar_levels(&m, ff, &st).map_err(|e| Fail(format!("{file}: {e}.")))?;
+    // the loop join as the render's loop check hears it: the master as its 16-bit file holds it
+    let join = loop_audio(&as_wav16(&st.master));
+    let number = |key: &str| join.numbers.get(key).copied().unwrap_or(f64::NAN);
+    let window = m.clock.ko_turns();
+    if ctx.json {
+        say_json(&json!({
+            "game": Game::BarFight.word(),
+            "seed": seed,
+            "frames": st.master.len(),
+            "out": a.out.display().to_string(),
+            "stems": stems,
+            "ko_turn": ko_turn,
+            "t_ko": t_ko,
+            "ko_window": window,
+            "lufs": levels.lufs,
+            "over_band": levels.over_band,
+            "loop_join": {
+                "smooth": join.pass,
+                "step_db": number("step_db"),
+                "jump": number("jump"),
+            },
+        }));
+        return Ok(());
+    }
+    say(&format!(
+        "Bar Fight soundtrack of seed {seed}: saved {}",
+        a.out.display()
+    ));
+    for s in &stems {
+        say(&format!("saved {s}"));
+    }
+    let in_window = if window.contains(&ko_turn) { "in" } else { "outside" };
+    say(&format!(
+        "the K.O.: turn {ko_turn} at {t_ko:.2} s, {in_window} the K.O. window (turns {window:?})"
+    ));
+    let over: Vec<String> = (0..2)
+        .map(|k| match levels.over_band[k] {
+            Some(db) => format!("{} {db:.1} dB", m.names[k]),
+            None => format!("{} never heard", m.names[k]),
+        })
+        .collect();
+    say(&format!(
+        "levels: {:.1} LUFS (the aim {:.0}); over the band {} (the aim {OVER_BAND:.0} dB); the loop join {:.1} dB \
+         apart, jump {:.3}: {}",
+        levels.lufs,
+        loud::TARGET,
+        over.join(", "),
+        number("step_db"),
+        number("jump"),
+        if join.pass { "smooth" } else { "not smooth" }
+    ));
+    Ok(())
+}
+
+/// Saves each bus of `st` as `<bus>.wav` in `dir` (made if missing), when a stems folder is given; the paths saved.
+fn save_stems(dir: Option<&Path>, st: &Soundtrack) -> Result<Vec<String>, Fail> {
+    let mut stems = Vec::new();
+    if let Some(dir) = dir {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| Fail(format!("the stems folder {} cannot be made ({e}).", dir.display())))?;
+        for (bus, x) in &st.stems {
+            let path = dir.join(format!("{bus}.wav"));
+            write_new(&path, &wav16_bytes(x))?;
+            stems.push(path.display().to_string());
+        }
+    }
+    Ok(stems)
 }
 
 /// Refuses a stems folder that is a file or holds anything.

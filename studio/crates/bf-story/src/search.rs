@@ -19,9 +19,10 @@
 //! - it has what it was looking for;
 //! - the caller's stop flag: tested before every fight, so a search stops within one fight per worker;
 //! - a fight that could not be fought: a set-up the engine refuses (`bf_sim::run` returns the reason in words; a
-//!   game's closure says why in its own words) or a fight that broke off (a panic, caught in its worker). That ends
-//!   the run **at that seed** with the reason; it is never counted as a fight that did not fit, and the seeds after
-//!   it are not tried (rules that are wrong for one seed are wrong for every seed).
+//!   game's closure says why in its own words), a fight that broke off (a panic, caught in its worker) or, in the
+//!   search, a game that gave the fight of another seed than the one asked for. That ends the run **at that seed**
+//!   with the reason; it is never counted as a fight that did not fit, and the seeds after it are not tried (rules
+//!   that are wrong for one seed are wrong for every seed).
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -200,13 +201,13 @@ pub fn search<'a>(
 /// Fights the seeds from `opts.from` upward and returns the shortlist of the seeds checked (every fit, and the best
 /// [`KEEP_MISFITS`] of the rest: at most `stop_fits + KEEP_MISFITS` candidates however long it runs), ranked, with
 /// how far it got and why it ended. Any game's search: `fight` gives the candidate of a seed, its fight read and
-/// judged by the game's own rules (with that seed as its `seed`: the shortlist's order reads it), or why that seed
-/// cannot be fought, in words (one line). It is called on the worker threads, for one seed at a time and in no set
-/// order; a panic in it is a fight that broke off. `progress` hears of every seed, in seed order. `cancel` is
-/// tested before every fight: set it from any thread and the search returns what it has, which is whole (the
-/// shortlist of every seed from `from` to the last one checked). A fight starts after the flag only if its worker
-/// had been cleared to start it just before (at most one such fight per worker); a flag set from `progress` is
-/// exact: no fight starts after it.
+/// judged by the game's own rules (with that seed as its `seed`: the shortlist's order reads it, so a candidate of
+/// another seed ends the search at the seed asked for, in words), or why that seed cannot be fought, in words (one
+/// line). It is called on the worker threads, for one seed at a time and in no set order; a panic in it is a fight
+/// that broke off. `progress` hears of every seed, in seed order. `cancel` is tested before every fight: set it from
+/// any thread and the search returns what it has, which is whole (the shortlist of every seed from `from` to the
+/// last one checked). A fight starts after the flag only if its worker had been cleared to start it just before (at
+/// most one such fight per worker); a flag set from `progress` is exact: no fight starts after it.
 ///
 /// The result is the same for any number of workers: it is decided by the seeds alone, read in order (see the
 /// module's words). Only a stop by `cancel` depends on when it was set.
@@ -222,6 +223,15 @@ pub fn search_by(
     let mut misfits: Vec<Candidate> = Vec::new();
     let mut checked = 0u64;
     let mut fits = 0usize;
+    // the shortlist is read by the candidates' seeds: a game that gives another seed's fight is a game gone wrong
+    let fight_of_seed = |seed: u64| {
+        let c = fight(seed)?;
+        if c.seed == seed {
+            Ok(c)
+        } else {
+            Err(format!("the game gave the fight of seed {} instead", c.seed))
+        }
+    };
     let end = if opts.stop_fits == 0 {
         End::Enough
     } else {
@@ -229,7 +239,7 @@ pub fn search_by(
             opts.from,
             opts.max_seeds,
             opts.workers,
-            fight,
+            &fight_of_seed,
             &mut |_, c: Candidate| {
                 checked += 1;
                 if c.verdict.fits {
@@ -665,6 +675,7 @@ mod tests {
                 max_gap: 99.0,
                 lows: vec![],
                 lead: vec![],
+                turns: vec![],
             },
             verdict: Verdict {
                 fits,

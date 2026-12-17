@@ -12,6 +12,7 @@ use bf_core::py::py_max;
 use bf_core::recording::Recording;
 use bf_core::show::captions_for;
 
+use crate::bar::TurnMark;
 use crate::score::BeatSheet;
 
 /// `fight.py` `lead_changes()` defaults: every fighter starts on 100 HP, a lead needs more than 5 HP, and a flip
@@ -24,6 +25,9 @@ const LEAD_FROM: f64 = 4.0;
 const NO_HIT_GAP: f64 = 99.0;
 
 /// What happened in one fight: the kit's story dict, plus the lead ribbon's data.
+///
+/// A Bar Fight's match tells the same story in boxing's units ([`crate::bar::bar_story`]: HP over 10, so a side's
+/// 1000 is boxing's 100), and its turns besides.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Story {
     /// `run['seed']`.
@@ -51,6 +55,9 @@ pub struct Story {
     /// recording's `HP` array holds it. HP here follows `lead_changes()`: hits take away, `heal` events give back.
     /// Not in the kit's story dict.
     pub lead: Vec<(f64, f64)>,
+    /// A Bar Fight's turns in order, what each did ([`crate::bar::TurnMark`]); empty for boxing. Not in the kit's
+    /// story dict.
+    pub turns: Vec<TurnMark>,
 }
 
 /// A fighter index element (`hp[e[3]]`); Python's negative indices never occur for a fighter.
@@ -157,5 +164,6 @@ pub fn story_at(rec: &Recording, t_fight: f64, sheet: &BeatSheet, low_names: [&s
         max_gap: max_gap.unwrap_or(NO_HIT_GAP),
         lows: lows.into_iter().collect(),
         lead,
+        turns: Vec::new(),
     }
 }

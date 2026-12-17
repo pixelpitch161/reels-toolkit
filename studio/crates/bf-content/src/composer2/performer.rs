@@ -1141,12 +1141,25 @@ pub fn perform(
 
 /// A victory solo as played: `notes` (from [`super::writer::write_solo`]) at the heavy end of the ramp.
 pub fn perform_solo(notes: &[Note], sheet: &Idiom, guide: &Guide, clock: &Clock) -> Vec<WrittenNote> {
-    let mut work: Vec<Work> = notes.iter().map(|n| Work::of(n, clock, Some(NoteKind::Solo))).collect();
+    perform_alone(notes, sheet, guide, clock, 1.0, Some(NoteKind::Solo))
+}
+
+/// `notes` as played on their own, with no fight around them (a solo, Bar Fight's opening), at point `ramp` of the
+/// technique ramp; every note of kind `kind`, else of its written kind.
+pub fn perform_alone(
+    notes: &[Note],
+    sheet: &Idiom,
+    guide: &Guide,
+    clock: &Clock,
+    ramp: f64,
+    kind: Option<NoteKind>,
+) -> Vec<WrittenNote> {
+    let mut work: Vec<Work> = notes.iter().map(|n| Work::of(n, clock, kind)).collect();
     let stage = Stage {
         sheet,
         guide,
         clock,
-        ramp: &|_| 1.0,
+        ramp: &|_| ramp,
         phrase: &|_| None,
         usual: 1.0,
         turn: 0,

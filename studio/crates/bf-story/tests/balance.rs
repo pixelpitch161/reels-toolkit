@@ -392,6 +392,7 @@ fn made_up(h: [f64; 2], seed: u64) -> Result<Candidate, String> {
             max_gap: 0.0,
             lows: vec![],
             lead: vec![],
+            turns: vec![],
         },
         verdict: Verdict {
             fits: t_ko.is_some_and(|t| (49.0..=53.0).contains(&t)),
@@ -477,5 +478,73 @@ fn a_target_by_the_mean_counts_a_fight_with_no_ko_as_late() {
     for r in [&median, &mean] {
         let ratio = r.handicap[0] / r.handicap[1];
         assert!((0.85..=1.15).contains(&ratio), "{:?}", r.handicap);
+    }
+}
+
+/// A target with its own time for a fight with no K.O. (Bar Fight's: the video's end, 61 s) aims the mean of the K.O.
+/// times with each such fight at that time. On the made-up game a fight out of time then weighs less than at the stats'
+/// 99 s, so the same aim takes a lower scale and leaves more fights out of time (about 13 % against 5 %); the figure the
+/// band reads is the mean of the confirmation's own times, out of time at 61 s.
+#[test]
+fn a_target_with_its_own_no_ko_time_aims_the_mean_of_it() {
+    let plan = BalancePlan {
+        eval_seeds: 2_000,
+        steps: 10,
+        confirm_seeds: 4_000,
+    };
+    let at_99 = BalanceTarget {
+        ko: 50.5,
+        ko_by: KoBy::Mean,
+        ..BalanceTarget::BOXING
+    };
+    let at_61 = BalanceTarget {
+        no_ko: Some(61.0),
+        ..at_99
+    };
+    let run = |target: &BalanceTarget| {
+        auto_balance_by(&plan, target, &made_up, [1.0, 1.0], 4, &quiet, &AtomicBool::new(false)).unwrap()
+    };
+    let (late, end) = (run(&at_99), run(&at_61));
+    let scale = |h: [f64; 2]| (h[0] * h[1]).sqrt();
+    println!(
+        "made up, by the mean: out of time at 99 s {:?} (scale {:.3}), no K.O. {:.1} %; at 61 s {:?} (scale {:.3}): \
+         mean {:.2} s, no K.O. {:.1} %",
+        late.handicap,
+        scale(late.handicap),
+        100.0 * late.confirm.no_ko_share,
+        end.handicap,
+        scale(end.handicap),
+        at_61.ko_of(&end.confirm),
+        100.0 * end.confirm.no_ko_share,
+    );
+    // the figure the band reads is the mean of the confirmation's times, a fight with no K.O. at 61 s
+    let confirm: Vec<Candidate> = (0..4_000)
+        .map(|i| made_up(end.handicap, BALANCE_SEED0 + 1_000_000 + i).unwrap())
+        .collect();
+    let direct = confirm.iter().map(|c| c.story.t_ko.unwrap_or(61.0)).sum::<f64>() / 4_000.0;
+    let read = at_61.ko_of(&end.confirm);
+    assert!((read - direct).abs() < 1e-9, "{read} against {direct}");
+    assert!((read - 50.5).abs() < 1.5, "{:?}", end.confirm);
+    assert!(end.in_band);
+    assert_eq!(end.in_band, in_band_for(&end.confirm, &at_61));
+    // a fight out of time weighs less at 61 s: the aim takes a lower scale and leaves more fights out of time
+    assert!(scale(end.handicap) < scale(late.handicap), "{late:?}\n{end:?}");
+    assert!(
+        end.confirm.no_ko_share > 0.08 && late.confirm.no_ko_share < 0.07,
+        "{:?}\n{:?}",
+        late.confirm,
+        end.confirm
+    );
+    // round B's steps went the way the target's own figure said
+    let b: Vec<_> = end.steps.iter().filter(|s| s.what == BalanceRound::Scale).collect();
+    for w in b.windows(2).filter(|w| w[0].round == w[1].round) {
+        let up = scale(w[1].handicap) > scale(w[0].handicap);
+        assert_eq!(
+            up,
+            at_61.ko_of(&w[0].stats) >= 50.5,
+            "{:?} then {:?}",
+            w[0].handicap,
+            w[1].handicap
+        );
     }
 }

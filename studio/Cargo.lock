@@ -529,6 +529,7 @@ dependencies = [
 name = "bf-content"
 version = "1.28.0"
 dependencies = [
+ "bf-barfight",
  "bf-core",
  "bf-picture",
  "bf-sound",
@@ -602,6 +603,7 @@ dependencies = [
 name = "bf-picture"
 version = "1.28.0"
 dependencies = [
+ "bf-barfight",
  "bf-core",
  "bf-stagedive",
  "bf-testdata",
@@ -643,6 +645,7 @@ dependencies = [
 name = "bf-story"
 version = "1.28.0"
 dependencies = [
+ "bf-barfight",
  "bf-core",
  "bf-sim",
  "bf-stagedive",

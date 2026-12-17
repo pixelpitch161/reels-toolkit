@@ -1,5 +1,6 @@
 //! The draft: everything the owner has chosen for the fight being made.
 
+use bf_core::fightfile::{BarSettings, Game};
 use serde::{Deserialize, Serialize};
 
 /// The caption text for each platform.
@@ -88,6 +89,15 @@ impl Request {
 pub struct Draft {
     /// Roster names, left then right ("FLUTE", "TROMBONE").
     pub fighters: [String; 2],
+    /// The game (Bar Fight, 2026-12-17): Boxing in every draft saved before Bar Fight. Saved only when it is not
+    /// Boxing, so a boxing draft is saved as it was before.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub game: Game,
+    /// Bar Fight's balls a side, cover and mix. The draft keeps them whatever its game, so flipping back to Bar Fight
+    /// brings them back; a boxing fight file carries the defaults (`convert::build`, ruling R10). Saved only when they
+    /// are not the defaults.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub bar: BarSettings,
     /// The theme's own name ("big_top").
     pub theme: String,
     /// The tempo, as the number of bars that fill 61 s.
@@ -215,11 +225,32 @@ pub fn new_venue_mood() -> String {
     bf_core::fightfile::VENUE_MOODS[0].to_string()
 }
 
+/// Whether `value` is its type's default (a draft's field left out when it is saved).
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+/// The tempo of `bars` whole bars of four beats in 61 s, snapped by the engine's own rule (`bf_core::grid::loop_bpm`).
+fn bars_bpm(bars: u32) -> f64 {
+    bf_core::grid::loop_bpm(bars as f64 * 4.0 * 60.0 / 61.0, 61.0, 4)
+}
+
 impl Draft {
-    /// The tempo in beats per minute: `bars` whole bars of four beats in 61 s, snapped by the engine's own rule
-    /// (`bf_core::grid::loop_bpm`), so the app and the engine always agree on it.
+    /// The tempo in beats per minute: [`Draft::game_bars`] whole bars of four beats in 61 s, snapped by the engine's
+    /// own rule (`bf_core::grid::loop_bpm`), so the app and the engine always agree on it.
     pub fn tempo_bpm(&self) -> f64 {
-        bf_core::grid::loop_bpm(self.bars as f64 * 4.0 * 60.0 / 61.0, 61.0, 4)
+        bars_bpm(self.game_bars())
+    }
+
+    /// The bar count the draft's game is played at: `bars`, but never 25 in a Bar Fight, where no turn's first hit
+    /// lands in the K.O. window; there 25 is played at 26 bars (`bf_core::turns::fit_bars` at the 25-bar tempo), as
+    /// the game plays a fight file of that tempo.
+    pub fn game_bars(&self) -> u32 {
+        match self.game {
+            Game::Boxing => self.bars,
+            // Stage Dive keeps the same turn grid and the same 25-bar rule
+            Game::BarFight | Game::StageDive => bf_core::turns::fit_bars(self.bars, bars_bpm(self.bars)),
+        }
     }
 }
 
@@ -228,9 +259,11 @@ pub fn tempo_of(draft: &Draft, bars: u32) -> f64 {
     Draft { bars, ..draft.clone() }.tempo_bpm()
 }
 
-/// The bar count in `range` whose tempo is nearest `bpm` (the lower one on a tie).
+/// The bar count in `range` whose tempo is nearest `bpm` (the lower one on a tie), among those the draft's game is
+/// played at (a Bar Fight is never 25 bars: [`Draft::game_bars`]).
 pub fn nearest_bars(draft: &Draft, range: (u32, u32), bpm: f64) -> u32 {
     (range.0..=range.1)
+        .filter(|&bars| Draft { bars, ..draft.clone() }.game_bars() == bars)
         .min_by(|&a, &b| {
             let (da, db) = ((tempo_of(draft, a) - bpm).abs(), (tempo_of(draft, b) - bpm).abs());
             da.total_cmp(&db)
@@ -245,6 +278,8 @@ mod tests {
     fn draft(bars: u32) -> Draft {
         Draft {
             fighters: ["FLUTE".to_string(), "TROMBONE".to_string()],
+            game: Game::Boxing,
+            bar: BarSettings::DEFAULT,
             theme: "big_top".to_string(),
             bars,
             handicap: [1.0, 1.0],
