@@ -8,6 +8,7 @@
 //! the screen the top bar, the beat dots and the cards.
 
 pub mod camera;
+pub mod pen;
 pub mod places;
 pub mod sprites;
 pub mod stage;
@@ -21,8 +22,9 @@ use bf_stagedive::time::VIDEO;
 pub use self::camera::{CamKey, cam_at, cam_plan, picture_time};
 pub use self::sprites::{BallSprites, RequestArt};
 
+use self::pen::{Pen, View};
 use self::places::Places;
-use self::stage::{Geo, Layers, Pen, View};
+use self::stage::{Geo, Layers};
 use crate::camera::V3;
 use crate::config::{H, W};
 use crate::img::{Img, Rgb8};
