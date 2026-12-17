@@ -29,6 +29,7 @@ mod cmd {
     pub mod balance;
     pub mod bench;
     pub mod check;
+    pub mod dive;
     pub mod frame;
     pub mod hash;
     pub mod lab;
@@ -298,8 +299,13 @@ pub fn note(text: &str) {
 /// chords, the parts in the score), with its text.
 pub fn load_fight_text(path: &Path) -> Result<(FightFile, String), Fail> {
     let (ff, text) = read_fight(path)?;
-    bf_content::validate(&ff).map_err(|e| Fail(format!("{}: {e}.", path.display())))?;
+    content_checked(&ff, path)?;
     Ok((ff, text))
+}
+
+/// Checks a fight file read with [`read_fight`] as [`load_fight_text`] does.
+pub fn content_checked(ff: &FightFile, path: &Path) -> Done {
+    bf_content::validate(ff).map_err(|e| Fail(format!("{}: {e}.", path.display())))
 }
 
 /// The fight file at `path`, read and parsed but not yet checked against what this app has, with its text.

@@ -3,18 +3,26 @@
 //!
 //! The list is the Studio's shortlist: every fit, then the best 200 of the others, each group by story score
 //! downward, then by seed. `--out` saves it as JSON (the same value `--json` prints).
+//!
+//! A Stage Dive file searches its matches, judged by Stage Dive's beat sheet; the winner is a side, by letter.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use bf_core::fightfile::{FightFile, Game};
 use bf_sim::Setup;
-use bf_story::{BeatSheet, Candidate, SearchEnd, SearchOpts, SearchProgress, search};
+use bf_story::{
+    BeatSheet, Candidate, DiveSheet, SearchEnd, SearchOpts, SearchProgress, SearchResult, fight_dive, search, search_by,
+};
 use serde_json::{Value, json};
 
+use crate::cmd::dive;
 use crate::cmd::story::story_json;
-use crate::{Ctx, Done, Fail, fighters, json_text, load_fight, new_file, note, say, say_json, secs, write_new};
+use crate::{
+    Ctx, Done, Fail, content_checked, fighters, json_text, new_file, note, read_fight, say, say_json, secs, write_new,
+};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -38,15 +46,16 @@ pub struct Args {
 const SHOWN: usize = 10;
 
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
-    let ff = load_fight(&a.fight)?;
+    let (ff, _) = read_fight(&a.fight)?;
+    let dive = ff.game == Game::StageDive;
+    if dive {
+        dive::checked(&ff, &a.fight)?;
+    } else {
+        content_checked(&ff, &a.fight)?;
+    }
     if let Some(out) = &a.out {
         new_file(out)?;
     }
-    let cfg = fighters(&ff)?;
-    let sheet = BeatSheet::for_fight(cfg, ff.bold()).shown_hp(ff.hp_shown());
-    let base =
-        bf_sim::setup_from(&ff, bf_content::roster(), 0).map_err(|e| Fail(format!("{}: {e}.", a.fight.display())))?;
-    let setup_for = |seed: u64| Setup { seed, ..base.clone() };
     let opts = SearchOpts {
         from: a.from,
         stop_fits: a.stop,
@@ -62,7 +71,11 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         }
     };
     let t0 = Instant::now();
-    let found = search(&setup_for, &sheet, &opts, &progress, ctx.cancel);
+    let found = if dive {
+        search_dive(&ff, a, &opts, &progress, ctx)?
+    } else {
+        search_boxing(&ff, a, &opts, &progress, ctx)?
+    };
     let fits = found.candidates.iter().filter(|c| c.verdict.fits).count();
     let end = match &found.end {
         SearchEnd::Failed(why) => return Err(Fail(format!("{}: {why}.", a.fight.display()))),
@@ -77,7 +90,17 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         t0.elapsed().as_secs_f64()
     ));
     let names = &ff.fighters;
-    let list: Vec<Value> = found.candidates.iter().map(|c| candidate_json(c, names)).collect();
+    let list: Vec<Value> = found
+        .candidates
+        .iter()
+        .map(|c| {
+            if dive {
+                dive_json(c, &ff)
+            } else {
+                candidate_json(c, names)
+            }
+        })
+        .collect();
     let value = json!({
         "fight": a.fight.display().to_string(),
         "from": a.from,
@@ -96,7 +119,10 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         say("seed       fits  score  winner     K.O.      lead changes");
         for c in found.candidates.iter().take(SHOWN) {
             let st = &c.story;
-            let winner = st.winner.and_then(|w| names.get(w)).map_or("-", String::as_str);
+            let winner = match st.winner {
+                Some(w) if dive => dive::letter(w).to_string(),
+                w => w.and_then(|w| names.get(w)).map_or("-", String::as_str).to_string(),
+            };
             say(&format!(
                 "{:<10} {:<5} {:<6.2} {:<10} {:<9} {}",
                 c.seed,
@@ -125,6 +151,46 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         )));
     }
     Ok(())
+}
+
+/// Boxing's search: the fights of the seeds under the fight file, judged by the series' beat sheet.
+fn search_boxing(
+    ff: &FightFile,
+    a: &Args,
+    opts: &SearchOpts,
+    progress: &(dyn Fn(SearchProgress) + Sync),
+    ctx: &Ctx,
+) -> Result<SearchResult, Fail> {
+    let cfg = fighters(ff)?;
+    let sheet = BeatSheet::for_fight(cfg, ff.bold()).shown_hp(ff.hp_shown());
+    let base =
+        bf_sim::setup_from(ff, bf_content::roster(), 0).map_err(|e| Fail(format!("{}: {e}.", a.fight.display())))?;
+    let setup_for = |seed: u64| Setup { seed, ..base.clone() };
+    Ok(search(&setup_for, &sheet, opts, progress, ctx.cancel))
+}
+
+/// Stage Dive's search: the matches of the seeds under the fight file, judged by Stage Dive's beat sheet.
+fn search_dive(
+    ff: &FightFile,
+    a: &Args,
+    opts: &SearchOpts,
+    progress: &(dyn Fn(SearchProgress) + Sync),
+    ctx: &Ctx,
+) -> Result<SearchResult, Fail> {
+    let base = dive::setup(ff, &a.fight, 0)?;
+    let sheet = DiveSheet::new();
+    Ok(search_by(
+        &|seed| fight_dive(&base.with_seed(seed), &sheet),
+        opts,
+        progress,
+        ctx.cancel,
+    ))
+}
+
+/// A Stage Dive candidate as a JSON object: its story and verdict.
+fn dive_json(c: &Candidate, ff: &FightFile) -> Value {
+    let kind = bf_stagedive::lineup::Kind::from_word(&ff.dive.kind).unwrap_or(bf_stagedive::lineup::Kind::Squads);
+    dive::story_json(c, None, ff, kind)
 }
 
 /// A candidate as a JSON object: its story and verdict.

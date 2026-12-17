@@ -7,16 +7,27 @@
 //! file with the new handicap before it is written (through a temporary file beside it, then a rename). A file
 //! whose handicap is not written on one line of its own (or not at all) is refused before the balance runs: the
 //! rest of the file is never rewritten.
+//!
+//! A Stage Dive has no handicap (design 8.4): `balance` plays 400 test matches of the file as set and prints each
+//! side's share of the wins, fair at 40 to 60 percent (a Free For All within 7 points of an even share). A squad side
+//! under 40 percent gets one more fighter, or the other side one fewer when it is at four (BL2), on the stage for the
+//! new head count, and a second test says Fair or Can't make. `--write` is boxing's alone.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use bf_core::fightfile::FightFile;
+use bf_core::fightfile::{FightFile, Game};
 use bf_sim::Setup;
-use bf_story::{BalanceProgress, BalanceRound, Halt, Stats, auto_balance};
+use bf_stagedive::lineup::Kind;
+use bf_stagedive::play::Setup as DiveSetup;
+use bf_story::balance::BALANCE_SEED0;
+use bf_story::{BalanceProgress, BalanceRound, Halt, Shares, Stats, auto_balance, balance_squads, dive_shares};
 use serde_json::{Value, json};
 
-use crate::{Ctx, Done, Fail, fighters, load_fight_text, note, num, say, say_json, temp_beside, write_whole};
+use crate::cmd::dive;
+use crate::{
+    Ctx, Done, Fail, content_checked, fighters, note, num, read_fight, say, say_json, temp_beside, write_whole,
+};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -28,7 +39,11 @@ pub struct Args {
 }
 
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
-    let (ff, text) = load_fight_text(&a.fight)?;
+    let (ff, text) = read_fight(&a.fight)?;
+    if ff.game == Game::StageDive {
+        return run_dive(a, ctx, &ff);
+    }
+    content_checked(&ff, &a.fight)?;
     if a.write && set_handicap(&text, [1.0, 1.0]).is_none() {
         return Err(one_line_handicap(&a.fight));
     }
@@ -100,6 +115,148 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         }
     }
     Ok(())
+}
+
+/// How many test matches a Stage Dive balance plays, each test (design 8.4).
+const DIVE_TESTS: u64 = 400;
+
+/// A Stage Dive file's balance: the win shares of the match as set and, for an unfair squad, BL2's one step and its
+/// second test.
+fn run_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
+    let path = a.fight.display();
+    if a.write {
+        return Err(Fail(format!(
+            "{path} is a Stage Dive, which has no handicap to write; balance prints its shares and what Balance would \
+             change, and the desk makes the change."
+        )));
+    }
+    dive::checked(ff, &a.fight)?;
+    let setup = dive::setup(ff, &a.fight, 0)?;
+    let seeds = BALANCE_SEED0..BALANCE_SEED0 + DIVE_TESTS;
+    let test = |s: &DiveSetup| {
+        dive_shares(s, seeds.clone(), ctx.workers, ctx.cancel).map_err(|h| match h {
+            Halt::Cancelled => Fail::new("the balance was stopped (Ctrl+C)."),
+            Halt::Failed(why) => Fail(format!("{path}: {why}.")),
+        })
+    };
+    let t0 = Instant::now();
+    note(&format!("balance: {DIVE_TESTS} test matches"));
+    let first = test(&setup)?;
+    let step = if first.fair {
+        None
+    } else {
+        balance_squads(&setup, &first)
+    };
+    let second = match &step {
+        Some(s) => {
+            note(&format!("balance: {DIVE_TESTS} test matches after the change"));
+            Some(test(s)?)
+        }
+        None => None,
+    };
+    note(&format!("balance: done in {:.1} s", t0.elapsed().as_secs_f64()));
+    let fair = second.as_ref().map_or(first.fair, |s| s.fair);
+    let names = side_names(&setup);
+    // which side changed, and how
+    let change = step.as_ref().and_then(|s| {
+        (0..2).find_map(|side| {
+            let (was, now) = (setup.sides[side].len(), s.sides[side].len());
+            (was != now).then_some((side, now > was))
+        })
+    });
+    if ctx.json {
+        let step_json = match (&step, change) {
+            (Some(s), Some((side, more))) => json!({
+                "side": side,
+                "change": if more { "one_more" } else { "one_fewer" },
+                "sides": side_names(s),
+                "stage": s.stage,
+                "squares": s.squares.iter().map(|q| [q.c, q.r]).collect::<Vec<_>>(),
+            }),
+            _ => Value::Null,
+        };
+        say_json(&json!({
+            "fight": a.fight.display().to_string(),
+            "game": "stage_dive",
+            "kind": setup.kind.word(),
+            "sides": names,
+            "tests": DIVE_TESTS,
+            "shares": shares_json(&first),
+            "step": step_json,
+            "second": second.as_ref().map_or(Value::Null, shares_json),
+            "verdict": if fair { "fair" } else { "cant_make" },
+        }));
+        return Ok(());
+    }
+    say(&format!("{} test matches: {}", DIVE_TESTS, shares_line(&first, &names)));
+    say(&format!(
+        "fair ({}): {}",
+        band_words(setup.kind),
+        if first.fair { "yes" } else { "no" }
+    ));
+    if let (Some(s), Some((side, more)), Some(second)) = (&step, change, &second) {
+        let counts: Vec<String> = s.sides.iter().map(|side| side.len().to_string()).collect();
+        say(&format!(
+            "Balance (BL2): {} {}: {} on a {n} by {n} stage",
+            dive::side_named(&names, side),
+            if more { "gets one more" } else { "has one fewer" },
+            counts.join(" v "),
+            n = s.stage
+        ));
+        say(&format!("second test: {}", shares_line(second, &side_names(s))));
+    }
+    say(&if fair {
+        "Fair".to_string()
+    } else {
+        format!("Can't make as Stage Dive: {}", cant_make_words(setup.kind))
+    });
+    Ok(())
+}
+
+/// Each side's fighters by roster key.
+fn side_names(s: &DiveSetup) -> Vec<Vec<String>> {
+    s.sides
+        .iter()
+        .map(|side| side.iter().map(|k| k.fighter.to_string()).collect())
+        .collect()
+}
+
+/// What fair is for a kind of match.
+fn band_words(kind: Kind) -> &'static str {
+    if kind == Kind::FreeForAll {
+        "each fighter within 7 points of an even share"
+    } else {
+        "each side 40 to 60 % of the decided matches"
+    }
+}
+
+/// Why a match that is not fair can't be made, by kind.
+fn cant_make_words(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Squads => "still unfair after one step (or the step can't be made)",
+        Kind::FreeForAll => "change its places",
+        Kind::Duel | Kind::Pairs => "the request waits for boxing or Bar Fight",
+    }
+}
+
+/// Each side's share of the wins and the matches without a K.O., in words.
+fn shares_line(s: &Shares, names: &[Vec<String>]) -> String {
+    let each: Vec<String> = s
+        .per_side
+        .iter()
+        .enumerate()
+        .map(|(side, share)| format!("{} {:.1} %", dive::side_named(names, side), 100.0 * share))
+        .collect();
+    format!("{}, no K.O. {:.1} %", each.join(", "), 100.0 * s.no_ko)
+}
+
+/// A test's shares as JSON.
+fn shares_json(s: &Shares) -> Value {
+    json!({
+        "per_side": s.per_side.iter().map(|x| num(*x)).collect::<Vec<_>>(),
+        "no_ko": num(s.no_ko),
+        "fair": s.fair,
+    })
 }
 
 /// The confirmation figures as JSON.

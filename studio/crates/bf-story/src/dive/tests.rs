@@ -615,3 +615,149 @@ fn misses_name_instruments_plainly() {
     assert_eq!(plural("BAGPIPES"), "BAGPIPES");
     assert_eq!(plural("TIMPANI"), "TIMPANI");
 }
+
+/// A set-up of `kind` with these sides on Auto, from `start` (or these squares), on the 30-bar clock.
+fn setup_of(kind: Kind, sides: &[&[&str]], start: Formation, squares: Option<Vec<Sq>>) -> Setup {
+    let names: Vec<Vec<String>> = sides
+        .iter()
+        .map(|s| s.iter().map(|n| n.to_string()).collect())
+        .collect();
+    Setup::new(kind, &names, None, squares, start, clock(), 7).unwrap()
+}
+
+/// Shares that say `per_side` won, the rest of the matches decided.
+fn shares(per_side: &[f64]) -> Shares {
+    Shares {
+        per_side: per_side.to_vec(),
+        no_ko: 0.0,
+        fair: fair_shares(per_side, false),
+    }
+}
+
+/// The roster keys of each side of a set-up.
+fn side_names(s: &Setup) -> Vec<Vec<&'static str>> {
+    s.sides
+        .iter()
+        .map(|side| side.iter().map(|k| k.fighter).collect())
+        .collect()
+}
+
+#[test]
+fn bl2_adds_one_to_the_weaker_squad() {
+    use bf_stagedive::lineup::formation;
+    let base = setup_of(Kind::Squads, &[&["PICCOLO"; 3], &["TUBA"; 3]], Formation::Line, None);
+    assert_eq!(base.stage, 7);
+    let more = balance_squads(&base, &shares(&[0.26, 0.74])).expect("one more piccolo");
+    assert_eq!(side_names(&more), [vec!["PICCOLO"; 4], vec!["TUBA"; 3]]);
+    // the stage follows the head count (7 on 7 by 7), the preset places the new line-up
+    assert_eq!(more.stage, 7);
+    assert_eq!(more.squares, formation(7, &[4, 3], Formation::Line));
+    assert_eq!((more.seed, more.clock, more.kind), (base.seed, base.clock, base.kind));
+    // the other way round: the tubas get one more
+    let more = balance_squads(&base, &shares(&[0.65, 0.35])).expect("one more tuba");
+    assert_eq!(side_names(&more), [vec!["PICCOLO"; 3], vec!["TUBA"; 4]]);
+    assert_eq!(more.squares, formation(7, &[3, 4], Formation::Line));
+    // a Wall start stays a Wall
+    let wall = setup_of(Kind::Squads, &[&["PICCOLO"; 3], &["TUBA"; 3]], Formation::Wall, None);
+    let more = balance_squads(&wall, &shares(&[0.2, 0.8])).unwrap();
+    assert_eq!(more.squares, formation(7, &[4, 3], Formation::Wall));
+    // 2 v 2 on 6 by 6 grows to 3 v 2 on 7 by 7
+    let two = setup_of(Kind::Squads, &[&["PICCOLO"; 2], &["TUBA"; 2]], Formation::Arrow, None);
+    assert_eq!(two.stage, 6);
+    let more = balance_squads(&two, &shares(&[0.1, 0.9])).unwrap();
+    assert_eq!(more.stage, 7);
+    assert_eq!(more.squares, formation(7, &[3, 2], Formation::Arrow));
+}
+
+#[test]
+fn bl2_removes_one_when_at_four() {
+    use bf_stagedive::lineup::formation;
+    let base = setup_of(Kind::Squads, &[&["PICCOLO"; 4], &["TUBA"; 4]], Formation::Line, None);
+    let fewer = balance_squads(&base, &shares(&[0.3, 0.7])).expect("one tuba fewer");
+    assert_eq!(side_names(&fewer), [vec!["PICCOLO"; 4], vec!["TUBA"; 3]]);
+    assert_eq!(fewer.stage, 7);
+    assert_eq!(fewer.squares, formation(7, &[4, 3], Formation::Line));
+    let fewer = balance_squads(&base, &shares(&[0.61, 0.39])).expect("one piccolo fewer");
+    assert_eq!(side_names(&fewer), [vec!["PICCOLO"; 3], vec!["TUBA"; 4]]);
+}
+
+#[test]
+fn bl2_keeps_hand_squares_only_on_the_same_stage() {
+    use bf_stagedive::lineup::{formation, place_extra};
+    // 3 v 4 by hand on 7 by 7: the extra keeps the stage, so every square is kept and the extra is placed beside
+    let hand = vec![
+        Sq::new(2, 0),
+        Sq::new(2, 2),
+        Sq::new(2, 3),
+        Sq::new(4, 0),
+        Sq::new(4, 1),
+        Sq::new(4, 2),
+        Sq::new(5, 3),
+    ];
+    let base = setup_of(
+        Kind::Squads,
+        &[&["PICCOLO"; 3], &["TUBA"; 4]],
+        Formation::Line,
+        Some(hand.clone()),
+    );
+    let more = balance_squads(&base, &shares(&[0.2, 0.8])).unwrap();
+    assert_eq!(more.stage, 7);
+    assert_eq!(more.squares, place_extra(7, &hand, &[3, 4], 0, None));
+    // one fewer on the same stage: the others keep their squares
+    let fewer = balance_squads(
+        &setup_of(
+            Kind::Squads,
+            &[&["PICCOLO"; 4], &["TUBA"; 4]],
+            Formation::Line,
+            Some({
+                let mut eight = hand.clone();
+                eight.insert(3, Sq::new(1, 1));
+                eight
+            }),
+        ),
+        &shares(&[0.2, 0.8]),
+    )
+    .unwrap();
+    let mut kept = hand.clone();
+    kept.insert(3, Sq::new(1, 1));
+    kept.pop();
+    assert_eq!(fewer.squares, kept);
+    // 2 v 2 by hand on 6 by 6 grows to 5 on 7 by 7: the hand squares belong to the old stage, so the Line places all
+    let small = setup_of(
+        Kind::Squads,
+        &[&["PICCOLO"; 2], &["TUBA"; 2]],
+        Formation::Line,
+        Some(vec![Sq::new(0, 0), Sq::new(1, 2), Sq::new(5, 0), Sq::new(4, 2)]),
+    );
+    let more = balance_squads(&small, &shares(&[0.1, 0.9])).unwrap();
+    assert_eq!(more.stage, 7);
+    assert_eq!(more.squares, formation(7, &[3, 2], Formation::Line));
+}
+
+#[test]
+fn bl2_only_for_an_unfair_squad() {
+    let squads = setup_of(Kind::Squads, &[&["PICCOLO"; 3], &["TUBA"; 3]], Formation::Line, None);
+    // fair: nothing to do
+    assert!(balance_squads(&squads, &shares(&[0.45, 0.55])).is_none());
+    assert!(balance_squads(&squads, &shares(&[0.4, 0.6])).is_none());
+    // no match ended by K.O.: no weaker side to help
+    assert!(balance_squads(&squads, &shares(&[0.0, 0.0])).is_none());
+    // the other kinds can't grow
+    let duel = setup_of(Kind::Duel, &[&["PICCOLO"], &["TUBA"]], Formation::Line, None);
+    assert!(balance_squads(&duel, &shares(&[0.2, 0.8])).is_none());
+    let pairs = setup_of(
+        Kind::Pairs,
+        &[&["PICCOLO", "FLUTE"], &["TUBA", "HORN"]],
+        Formation::Line,
+        None,
+    );
+    assert!(balance_squads(&pairs, &shares(&[0.2, 0.8])).is_none());
+    // squads stay at most one apart: a weaker side already one up can't grow, nor take the other below two
+    let uneven = setup_of(Kind::Squads, &[&["PICCOLO"; 3], &["TUBA"; 2]], Formation::Line, None);
+    assert!(balance_squads(&uneven, &shares(&[0.2, 0.8])).is_none());
+    let uneven = setup_of(Kind::Squads, &[&["PICCOLO"; 4], &["TUBA"; 3]], Formation::Line, None);
+    assert!(balance_squads(&uneven, &shares(&[0.2, 0.8])).is_none());
+    // the stronger side one up: the weaker gets one more and they are even
+    let even = balance_squads(&uneven, &shares(&[0.8, 0.2])).unwrap();
+    assert_eq!(side_names(&even), [vec!["PICCOLO"; 4], vec!["TUBA"; 4]]);
+}

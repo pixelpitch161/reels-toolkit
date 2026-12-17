@@ -21,6 +21,8 @@ bf-stagedive.workspace = true
 clap.workspace = true
 png.workspace = true
 serde_json.workspace = true
+# the hash of a Stage Dive match (`hash`)
+sha2.workspace = true
 
 # Ctrl+C stops a long command cleanly (a render removes its temporary folder); `bench` reads the CPU's name and
 # how busy the PC is.

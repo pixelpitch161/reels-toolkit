@@ -26,7 +26,7 @@ pub use balance::{
     BALANCE_SEED0, BalancePlan, BalanceProgress, BalanceResult, BalanceRound, BalanceStep, BalanceTarget, KoBy,
     auto_balance, auto_balance_by, auto_balance_with, in_band, in_band_for,
 };
-pub use dive::{DiveSheet, Shares, dive_shares, dive_story, fight_dive, judge_dive};
+pub use dive::{DiveSheet, Shares, balance_squads, dive_shares, dive_story, fight_dive, judge_dive};
 pub use filters::Filters;
 pub use score::{BeatSheet, Verdict, score};
 pub use search::{
