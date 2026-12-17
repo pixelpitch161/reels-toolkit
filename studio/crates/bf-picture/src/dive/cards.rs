@@ -55,6 +55,8 @@ const BUTTONS_X: f64 = crate::config::SAFE_BUTTONS.0 as f64 - 2.0;
 const PHOTO_X0: f64 = 24.0;
 const PHOTO_X1: f64 = 296.0;
 const PHOTO_FOOT: f64 = SAFE.3 as f64 - 4.0;
+/// Where a team photo's table of counts starts its winners' columns, from the plate's left: right of PUT OUT.
+const TABLE_X: f64 = 102.0;
 const GREY: V3 = [184.0, 182.0, 200.0];
 const PALE: V3 = [200.0, 194.0, 224.0];
 
@@ -386,11 +388,34 @@ impl Cards {
                 _ => Some((i, w.put_out)),
             })
             .map(|(i, _)| i);
-        let k = self.winners.len() as f64;
-        let colw = w / k;
+        // the counts under each winner at scale 2 where they fit its column, else a table: PUSHES and PUT OUT once
+        // on the left, each winner's numbers under its ball (stills #13)
+        let columns = self.counts_fit_columns();
+        let (left, right) = if columns {
+            (PHOTO_X0, PHOTO_X1)
+        } else {
+            (PHOTO_X0 + TABLE_X, PHOTO_X1 - 8.0)
+        };
+        let y = y0 + 44.0;
+        let rows = (y + 22.0, y + 40.0);
+        if !columns {
+            for (label, row, ink) in [("PUSHES", rows.0, WHITE), ("PUT OUT", rows.1, VS_GOLD)] {
+                let b = write(
+                    &mut pen,
+                    label,
+                    2,
+                    (PHOTO_X0 + 10.0, row),
+                    Align::Left,
+                    ink,
+                    Some(INK),
+                    1.0,
+                );
+                note(log.as_deref_mut(), b, label);
+            }
+        }
+        let colw = (right - left) / self.winners.len() as f64;
         for (i, win) in self.winners.iter().enumerate() {
-            let x = PHOTO_X0 + colw * (i as f64 + 0.5);
-            let y = y0 + 44.0;
+            let x = left + colw * (i as f64 + 0.5);
             paint.ball(&mut pen, win.who, (x, y), 13.0, 1.0);
             if Some(i) == best {
                 let pts = crate::bold::px::star_points((x + 17.0, y - 13.0), 10.0, 4.4, 5, -0.3);
@@ -399,27 +424,13 @@ impl Cards {
                 pen.poly(&pts, VS_GOLD, 1.0);
             }
             let (pushes, outs) = stat_lines(win);
-            let s = self.stat_scale();
-            let b1 = write(
-                &mut pen,
-                &pushes,
-                s,
-                (x, y + 22.0),
-                Align::Centre,
-                WHITE,
-                Some(INK),
-                1.0,
-            );
-            let b2 = write(
-                &mut pen,
-                &outs,
-                s,
-                (x, y + 24.0 + 8.0 * f64::from(s)),
-                Align::Centre,
-                VS_GOLD,
-                Some(INK),
-                1.0,
-            );
+            let (a, b) = if columns {
+                (pushes.clone(), outs.clone())
+            } else {
+                (win.pushes.to_string(), win.put_out.to_string())
+            };
+            let b1 = write(&mut pen, &a, 2, (x, rows.0), Align::Centre, WHITE, Some(INK), 1.0);
+            let b2 = write(&mut pen, &b, 2, (x, rows.1), Align::Centre, VS_GOLD, Some(INK), 1.0);
             let both = [b1[0].min(b2[0]), b1[1], b1[2].max(b2[2]), b2[3]];
             note(
                 log.as_deref_mut(),
@@ -428,7 +439,7 @@ impl Cards {
             );
         }
         if let Some((line, won)) = &self.answer {
-            let y = y0 + 90.0 + self.stat_extra();
+            let y = y0 + 106.0;
             let (line, s) = fit(line, (w - 24.0) as i32, &[1]);
             let lw = f64::from(width(&line, s));
             pen.rrect(
@@ -456,24 +467,19 @@ impl Cards {
         }
     }
 
-    /// The team photo's height: with a request, two lines more; with its counts at scale 2, room for them.
+    /// The team photo's height: with a request, two lines more.
     fn photo_h(&self) -> f64 {
-        (if self.answer.is_some() { 122.0 } else { 86.0 }) + self.stat_extra()
+        if self.answer.is_some() { 138.0 } else { 102.0 }
     }
 
-    /// The scale of the winners' counts on the team photo: 2 when every winner's fit its column at it, else 1.
-    fn stat_scale(&self) -> u32 {
+    /// Whether every winner's counts fit under its ball at scale 2 (PUSHES n, PUT OUT n); else they stand in a
+    /// table.
+    fn counts_fit_columns(&self) -> bool {
         let colw = (PHOTO_X1 - PHOTO_X0) / self.winners.len().max(1) as f64;
-        let fits = self.winners.iter().all(|w| {
+        self.winners.iter().all(|w| {
             let (p, o) = stat_lines(w);
             f64::from(width(&p, 2).max(width(&o, 2))) <= colw - 8.0
-        });
-        if fits { 2 } else { 1 }
-    }
-
-    /// How much taller the team photo stands for counts at scale 2.
-    fn stat_extra(&self) -> f64 {
-        if self.stat_scale() == 2 { 16.0 } else { 0.0 }
+        })
     }
 
     /// The coin at `t` on the card (`opening`: bar 1, else the card come back, the coin at rest): its middle, its
@@ -650,7 +656,7 @@ impl Cards {
             pen.ellipse(c, (r - 7.5) * sx, r - 7.5, side_col(showing), a);
             if opening && t >= COIN_LANDS * self.beat {
                 let whole = starts(&self.side_names, &self.sides, self.opener);
-                let (line, s) = fit(&whole, 260, &[2, 1]);
+                let (line, s) = start_fit(&whole, l.start_y);
                 let k = ((t - COIN_LANDS * self.beat) / 0.15).clamp(0.0, 1.0);
                 let b = write(
                     &mut pen,
@@ -691,6 +697,17 @@ fn starts(side_names: &[String], sides: &[u8], opener: u8) -> String {
     let one = sides.iter().filter(|&&s| s == opener).count() == 1;
     let name = side_names.get(opener as usize).map_or("", String::as_str);
     format!("{name} {}", if one { "STARTS" } else { "START" })
+}
+
+/// The starter's line `line` with its top at `y`, centred on the card: at scale 2 where it fits, else at scale 1
+/// (cut at the last), in 260 pixels, or in the room left of the apps' buttons where it reaches below their top.
+fn start_fit(line: &str, y: f64) -> (String, u32) {
+    let avail = if y + 15.0 > BUTTONS_Y {
+        260.0f64.min(2.0 * (BUTTONS_X - W as f64 / 2.0))
+    } else {
+        260.0
+    };
+    fit(line, avail as i32, &[2, 1])
 }
 
 /// Where everything stands on the line-up card of `m`, with the pinned comment `fx` if there is a requester and
@@ -916,7 +933,7 @@ mod tests {
             for request in [false, true] {
                 let c = cards(m, request);
                 let l = &c.layout;
-                let (line, s) = fit(&starts(&c.side_names, &c.sides, c.opener), 260, &[2, 1]);
+                let (line, s) = start_fit(&starts(&c.side_names, &c.sides, c.opener), c.layout.start_y);
                 let hw = f64::from(width(&line, s)) / 2.0 + 1.0;
                 let (x0, x1, y0, y1) = (
                     180.0 - hw,
@@ -933,6 +950,37 @@ mod tests {
                 assert!(y1 + 4.0 <= l.bottom, "match {i}: {line} on the card");
             }
         }
+    }
+
+    /// The starter's line keeps out of the apps' buttons at any height on the card, with the longest names: every
+    /// kit's squad, every two kits as a pair, every kit alone (the re-review's "TUBA + TROMBONE START").
+    #[test]
+    fn start_line_keeps_out_of_the_buttons() {
+        let kits: Vec<&str> = bf_stagedive::kit::KITS.iter().map(|k| k.fighter).collect();
+        let mut lines: Vec<String> = Vec::new();
+        for a in &kits {
+            lines.push(format!("{a}S START"));
+            lines.push(format!("{a} STARTS"));
+            for b in &kits {
+                lines.push(format!("{a} + {b} START"));
+            }
+        }
+        let mut cut = 0;
+        for line in &lines {
+            for y in (160..=480).step_by(5) {
+                let y = f64::from(y);
+                let (shown, s) = start_fit(line, y);
+                let hw = width(&shown, s) / 2 + 1;
+                let b = (180 - hw, y as i32 - 1, 180 + hw, y as i32 + 7 * s as i32 + 1);
+                assert_eq!(
+                    crate::config::safe_overshoot(b.0, b.1, b.2, b.3),
+                    0,
+                    "{line} at {y}: {shown} at scale {s}, {b:?}"
+                );
+                cut += usize::from(&shown != line);
+            }
+        }
+        eprintln!("start lines cut: {cut} of {}", lines.len() * 65);
     }
 
     /// [`RING_OUT`] is where a token's ring ends as the card draws it: the furthest ring-coloured pixel from the

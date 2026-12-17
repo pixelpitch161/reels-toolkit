@@ -118,6 +118,7 @@ impl DivePicture {
         let mut fighters = Fighters::new(&m, &geo);
         let (from, until) = cards.on_stage();
         fighters.show_between(from, until);
+        let banners = Banners::new(&m, &geo, &cam, &fighters);
         DivePicture {
             layers: Layers::new(&geo),
             places: Places::new(&m),
@@ -127,7 +128,7 @@ impl DivePicture {
             floor: FloorMarks::new(&m, &geo),
             powers: Powers::new(&m, &geo),
             crowd: Crowd::new(&m, &geo),
-            banners: Banners::new(&m, &geo, &cam),
+            banners,
             cam,
             colors,
             rings,
@@ -771,12 +772,13 @@ pub(super) mod tests {
             for t in [k + 0.4, cards_close(m) + 0.5].into_iter().filter(|&t| t < last) {
                 let f = (t * 30.0).round() as usize;
                 let (_, log) = pic.frame_logged(f);
-                if t < k + 1.0 {
-                    assert!(
-                        infos(&log).contains(&"K.O."),
-                        "match {i}: K.O. in gold on the bar at {t:.2}"
-                    );
-                }
+                // the wall carries the K.O.; the bar has none of its own (N4, N5)
+                assert!(
+                    log.boxes
+                        .iter()
+                        .all(|b| b.info != "K.O." || f64::from(b.y0) >= banner::TOP_BAR),
+                    "match {i}: a K.O. on the bar at {t:.2}"
+                );
                 // the wall as the camera sees it, on a black frame: its left end (clear of its words) is gold
                 let (cx, cy, z) = cam_at(&pic.cam, f as f64 / 30.0);
                 let v = View::frame(cx, cy, z);
@@ -807,14 +809,58 @@ pub(super) mod tests {
         assert!(seen >= 10, "{seen} K.O. walls seen");
     }
 
-    /// Whether boxes `a` and `b` of the log overlap.
-    fn overlap(a: &crate::ui::Noted, b: &crate::ui::Noted) -> bool {
-        a.x1 > b.x0 && b.x1 > a.x0 && a.y1 > b.y0 && b.y1 > a.y0
+    /// Ruling 47: no frame of a side banner covers the floor, a catch or a live fighter (the ribbon's whole box
+    /// against the floor's box and every ball with its ring, through the frame's camera), on the fixtures and the
+    /// three still files' matches.
+    #[test]
+    fn banners_keep_off_the_floor_catches_and_fighters() {
+        let mut frames = 0;
+        for (i, m) in matches().iter().chain([cracking()]).chain(&still_matches()).enumerate() {
+            let pic = DivePicture::new(Arc::new(m.clone()), art(m, 30));
+            for f in 0..pic.nf() {
+                let t = f as f64 / 30.0;
+                let Some((x0, y0, x1, y1)) = pic.banners.ribbon_at(t) else {
+                    continue;
+                };
+                frames += 1;
+                let tp = picture_time(m, t);
+                let (cx, cy, z) = cam_at(&pic.cam, t);
+                let v = View::frame(cx, cy, z);
+                let floor_top = v.at((pic.geo.x0, pic.geo.y0)).1;
+                assert!(y1 <= floor_top, "match {i} at {t:.2}: the ribbon over the floor");
+                let clear = |c: (f64, f64), r: f64| {
+                    let (sx, sy) = v.at(c);
+                    let ring = r * banner::BALL_OUT * z;
+                    sx + ring <= x0 || sx - ring >= x1 || sy + ring <= y0 || sy - ring >= y1
+                };
+                for who in 0..m.fighters.len() {
+                    if let Some((c, r)) = pic.fighters.ball(who, tp) {
+                        assert!(
+                            clear(c, r),
+                            "match {i} at {t:.2}: the ribbon {:?} over fighter {who} at {:?} r {r:.1} (z {z:.2})",
+                            (x0, y0, x1, y1),
+                            v.at(c)
+                        );
+                    }
+                }
+                for c in &pic.crowd.catches {
+                    if let Some((at, _)) = pic.crowd.place(c, tp) {
+                        assert!(
+                            clear(at, pic.geo.ball_r()),
+                            "match {i} at {t:.2}: the ribbon over fighter {}'s catch",
+                            c.who
+                        );
+                    }
+                }
+            }
+        }
+        eprintln!("banner frames checked: {frames}");
+        assert!(frames > 1000, "{frames} banner frames");
     }
 
     /// Ruling 40 and 41 at the K.O.: the wall's K.O. and then the winners' whole name stand in the part of the wall
     /// the frame shows below the top bar, inside the safe zone, filed whenever at least 30 pixels of the wall show;
-    /// the bar's small K.O. never meets the wall's; no side banner from the K.O. on.
+    /// the bar has no K.O. of its own; no side banner from the K.O. on.
     #[test]
     fn ko_words_stand_in_the_wall_below_the_bar() {
         let mut seen = 0;
@@ -834,6 +880,12 @@ pub(super) mod tests {
                 assert!(
                     log.boxes.iter().all(|b| b.kind != crate::ui::Kind::Caption),
                     "match {i} at {t:.2}: a side banner after the K.O."
+                );
+                assert!(
+                    log.boxes
+                        .iter()
+                        .all(|b| b.info != "K.O." || f64::from(b.y0) >= banner::TOP_BAR),
+                    "match {i} at {t:.2}: a K.O. on the bar"
                 );
                 let text = pic.cards.wall_text(t).to_string();
                 // the wall's words, drawn alone through the frame's camera
@@ -876,13 +928,6 @@ pub(super) mod tests {
                         (x0, y0, x1, y1)
                     );
                     assert_eq!(crate::config::safe_overshoot(b.x0, b.y0, b.x1, b.y1), 0);
-                    for o in log
-                        .boxes
-                        .iter()
-                        .filter(|o| o.info == "K.O." && f64::from(o.y0) < banner::TOP_BAR)
-                    {
-                        assert!(!overlap(b, o), "match {i} at {t:.2}: the bar's K.O. on the wall's");
-                    }
                 }
             }
         }
@@ -899,8 +944,8 @@ pub(super) mod tests {
         assert!(seen > 200, "{seen} K.O. walls named");
     }
 
-    /// Ruling 40 for the specials: each one's name stands in the part of the wall the frame shows below the top bar,
-    /// filed, whenever at least 30 pixels of the wall show; never under a side banner's words.
+    /// Ruling 40 and 47 for the specials: each one's name shows once, filed: as its side banner just under the top
+    /// bar where that shows, else in the part of the wall the frame shows below the top bar whenever it fits there.
     #[test]
     fn takeover_names_stand_in_the_wall_below_the_bar() {
         let mut seen = 0;
@@ -920,14 +965,22 @@ pub(super) mod tests {
                     let v = View::frame(cx, cy, z);
                     let (x0, y0, x1, y1) = banner::wall_window(&pic.geo, &v, banner::TOP_BAR);
                     let place = pic.banners.name_words_at(turn.t_one, &v);
-                    let wall: Vec<&crate::ui::Noted> = log
-                        .boxes
+                    let named: Vec<&crate::ui::Noted> = log.boxes.iter().filter(|b| &b.info == name).collect();
+                    let wall: Vec<&crate::ui::Noted> = named
                         .iter()
-                        .filter(|b| &b.info == name && b.kind == crate::ui::Kind::Label)
+                        .copied()
+                        .filter(|b| b.kind == crate::ui::Kind::Label)
                         .collect();
+                    if pic.banners.banner_at(turn.t_one) {
+                        assert!(
+                            wall.is_empty(),
+                            "match {i} at {t:.2}: {name} on the wall and the banner"
+                        );
+                    }
+                    assert!(named.len() <= 1, "match {i} at {t:.2}: {name} shown twice");
                     if place.is_some() {
                         assert_eq!(
-                            wall.len(),
+                            named.len(),
                             1,
                             "match {i} at {t:.2} (one {:.2}): {name} on the wall {:?}, {:?}",
                             turn.t_one,
@@ -935,8 +988,8 @@ pub(super) mod tests {
                             infos(&log)
                         );
                     }
+                    seen += named.len();
                     for b in &wall {
-                        seen += 1;
                         assert!(
                             f64::from(b.x0) >= x0
                                 && f64::from(b.x1) <= x1
@@ -945,9 +998,6 @@ pub(super) mod tests {
                             "match {i} at {t:.2}: {b:?} in the wall {:?}",
                             (x0, y0, x1, y1)
                         );
-                        for c in log.boxes.iter().filter(|c| c.kind == crate::ui::Kind::Caption) {
-                            assert!(!overlap(b, c), "match {i} at {t:.2}: a banner over the wall's {name}");
-                        }
                     }
                 }
             }
@@ -955,7 +1005,8 @@ pub(super) mod tests {
         assert!(seen > 50, "{seen} takeover names seen");
     }
 
-    /// A takeover by side A (the yellow ring of the fixtures' art) never turns the wall the K.O.'s gold.
+    /// A takeover by side A (the yellow ring of the fixtures' art) never turns the wall the K.O.'s gold, judged by
+    /// hue and brightness ([`banner::reads_as_gold`]), not by distance in RGB (stills #17).
     #[test]
     fn side_a_takeover_is_not_ko_gold() {
         let mut seen = 0;
@@ -982,9 +1033,12 @@ pub(super) mod tests {
                 for y in y0..y1 {
                     for x in x0..x1 {
                         let p = img.px(x, y);
-                        let near = |v: u8, c: u8| v.abs_diff(c) <= 40;
                         all += 1;
-                        gold += usize::from(near(p[0], 240) && near(p[1], 205) && near(p[2], 110));
+                        gold += usize::from(banner::reads_as_gold([
+                            f64::from(p[0]),
+                            f64::from(p[1]),
+                            f64::from(p[2]),
+                        ]));
                     }
                 }
                 if all > 0 {
@@ -1060,8 +1114,8 @@ pub(super) mod tests {
     }
 
     /// Stills #13: the bar's and the cards' words are at least as big as boxing's smallest HUD words (scale 1 with
-    /// an ink edge, 9 pixels high) but on a plate of their own (the pills, the answer's chip), and the pills keep
-    /// apart.
+    /// an ink edge, 9 pixels high), the pills' as big as the bar's names (scale 2, 14), the answer's chip on its
+    /// plate at least 7; and the pills keep apart.
     #[test]
     fn screen_words_are_readable() {
         let plated = ["LV2", "LV3", "LOW", "2", "3", "L"];
@@ -1093,7 +1147,12 @@ pub(super) mod tests {
                 for b in &log.boxes {
                     seen += 1;
                     let chip = b.info.starts_with("CALLED IT") || b.info.starts_with("NOT TODAY");
-                    if plated.contains(&b.info.as_str()) || chip {
+                    if plated.contains(&b.info.as_str()) {
+                        assert!(
+                            b.y1 - b.y0 >= 14,
+                            "match {i} at {t:.2}: {b:?} as big as the bar's names"
+                        );
+                    } else if chip {
                         assert!(b.y1 - b.y0 >= 7, "match {i} at {t:.2}: {b:?}");
                     } else {
                         assert!(b.y1 - b.y0 >= 9, "match {i} at {t:.2}: {b:?} too small to read");
