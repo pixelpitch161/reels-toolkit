@@ -64,6 +64,11 @@ NOT_COUNTED = {"beats", "metres", "years"}
 # A special's count where its description names none: its form's own number (two shots 2, three shots 3, a run of
 # many shots through the bar 8, a fan 5, a swarm 4: one piece at each enemy ball, at most 4 a side), else 1.
 FORM_COUNT = {"TwoShots": 2, "ThreeShots": 3, "ManyShots": 8, "Fan": 5, "Swarm": 4}
+# The forms whose numbers use a count the words can set: many shots (that many shots), a swarm (up to that many enemy
+# balls), and a crash, big ring or freeze whose words name several hits ("two kicks", "ticks four times", "four stabs":
+# the form's damage split into that many hits). Every other form keeps its own number whatever its words say: two
+# shots 2, three shots 3, a fan 5 (FIVE OCTAVES and 88 KEYS are names, not pieces), else 1.
+WORD_COUNT_FORMS = {"ManyShots", "Swarm", "Crash", "BigRing", "Freeze"}
 # The low special hits harder than its form's numbers ("LOW specials x1.25"); LV2 and LV3 as they are.
 LOW_POWER = 1.25
 # Cover neither stops nor softens: forms and tricks that always go over or through it (a beam goes through balls and
@@ -132,7 +137,7 @@ def special_of(row):
         "level": LEVELS[row["special"]],
         "name": row["name"],
         "form": form,
-        "count": named_count(what) or FORM_COUNT.get(form, 1),
+        "count": (named_count(what) if form in WORD_COUNT_FORMS else None) or FORM_COUNT.get(form, 1),
         "power": LOW_POWER if row["special"] == "LOW" else 1.0,
         "ignore_cover": form in COVER_FORMS or trick in COVER_TRICKS or bool(OVER_COVER.search(what)),
         "weaken": WEAKER in what or trick == "Shrink",

@@ -145,9 +145,11 @@ pub struct Special {
     pub name: &'static str,
     /// Its form.
     pub form: Form,
-    /// How many shots, pieces or balls: the number its description names ("five cannon shots", "chase two balls"),
-    /// else its form's own (two shots 2, three shots 3, many shots 8 for a run through the bar, a fan 5, a swarm 4,
-    /// one piece at each enemy ball), else 1.
+    /// How many shots, pieces, balls or hits. Many shots, a swarm, a crash, a big ring and a freeze take the number
+    /// their description names ("five cannon shots", "chase two balls", "two kicks"; for a crash, big ring or freeze
+    /// the form's damage is split into that many hits); every form keeps its own number otherwise (two shots 2, three
+    /// shots 3, many shots 8 for a run through the bar, a fan 5 whatever its words say, a swarm 4, one piece at each
+    /// enemy ball), else 1.
     pub count: u8,
     /// How hard it hits next to its form's numbers: 1.25 for the low special, 1.0 for LV2 and LV3.
     pub power: f64,
@@ -476,6 +478,12 @@ mod tests {
         assert_eq!(special("BASSOON", Level::Low).count, 8);
         assert_eq!(special("BASS GUITAR", Level::Low).count, 1);
         assert_eq!(special("TUBA", Level::Lv2).count, 2);
+        assert_eq!(special("SNARE DRUM", Level::Low).count, 4);
+        // Only the forms that use a count take one from the words: a fan stays 5, the rest 1.
+        assert_eq!(special("MARIMBA", Level::Low).count, 5);
+        assert_eq!(special("PIANO", Level::Low).count, 1);
+        assert_eq!(special("ELECTRIC", Level::Lv2).count, 1);
+        assert_eq!(special("BASS TRUMPET", Level::Low).count, 1);
         assert!(special("FLUGELHORN", Level::Low).ignore_cover);
         let weaker: Vec<_> = specials().filter(|s| s.weaken).map(|s| s.name).collect();
         assert_eq!(weaker, ["SAD TROMBONE", "ILL WIND", "YOUR OWN SIZE"]);
