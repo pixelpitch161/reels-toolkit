@@ -6,4 +6,45 @@
 //! seed bit for bit, as `bf-sim` does for boxing. Of the Studio's crates it depends only on `bf-core`, as `bf-sim`
 //! does: every random draw comes from `bf_core::rng::Generator` and every transcendental from `bf_core::dmath`.
 
+use serde::{Deserialize, Serialize};
+
+pub mod page;
 pub mod time;
+
+/// A side of a Bar Fight: A is the left fighter (the fight file's first, `fighters[0]`), floating in the page's left
+/// half; B the right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Side {
+    A,
+    B,
+}
+
+impl Side {
+    /// The other side.
+    pub fn other(self) -> Side {
+        match self {
+            Side::A => Side::B,
+            Side::B => Side::A,
+        }
+    }
+
+    /// The side's place in a pair of per-side values, as its fighter's in `fighters`: A 0, B 1.
+    pub fn index(self) -> usize {
+        match self {
+            Side::A => 0,
+            Side::B => 1,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A is the left fighter (`fighters[0]`), B the right; each is the other's other.
+    #[test]
+    fn side_other_and_index() {
+        assert_eq!((Side::A.other(), Side::B.other()), (Side::B, Side::A));
+        assert_eq!((Side::A.index(), Side::B.index()), (0, 1));
+    }
+}
