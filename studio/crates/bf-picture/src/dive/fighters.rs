@@ -22,6 +22,7 @@ use super::places::Places;
 use super::sprites::BallSprites;
 use super::stage::{Geo, INK, mix};
 use crate::camera::V3;
+use crate::config::W;
 
 /// The red of friendly fire (CO2).
 pub const FRIENDLY: V3 = [255.0, 58.0, 48.0];
@@ -32,6 +33,19 @@ const SWING: f64 = 10.0;
 
 /// How long a fall into the crowd or a hole takes at least, in beats, before it lands.
 const FALL_BEATS: f64 = 0.25;
+
+/// How far a dive goes out over the edge before it falls, in squares (Ruling 46: one off a side goes less far when
+/// the frame's side is near, [`Fighters::reach`]).
+const REACH: f64 = 0.9;
+
+/// How far a dive off a side goes out over the edge at least, in squares: its middle well past the edge.
+const REACH_LEAST: f64 = 0.6;
+
+/// The room a diving ball's ring keeps from the frame's sides at the whole stage, in world pixels (Ruling 46).
+const SIDE_ROOM: f64 = 2.0;
+
+/// How far through its fall a dive still counts as diving ([`Fighters::diving`]): the swing out is over by then.
+const DIVING_FALL: f64 = 0.4;
 
 /// One stretch of a fighter's moving, from `t0` to `t1`.
 #[derive(Clone, Debug, PartialEq)]
@@ -52,8 +66,8 @@ enum How {
     Slide { path: Vec<Sq>, roll: bool },
     /// Through the air from one square to another, `lift` squares high at the top, turning `turns` times.
     Arc { from: Sq, to: Sq, lift: f64, turns: f64 },
-    /// Off the stage from square `from`: out along `dir` until `edge` (0.9 of a square over the edge, or into the
-    /// hole next to it), then the fall until `t1`, when it lands: over an edge, in the hands at `to` (the world
+    /// Off the stage from square `from`: out along `dir` until `edge` ([`Fighters::reach`] over the edge, or into
+    /// the hole next to it), then the fall until `t1`, when it lands: over an edge, in the hands at `to` (the world
     /// point [`catch_spot`] gives the crowd).
     Off {
         from: Sq,
@@ -560,7 +574,7 @@ impl Fighters {
                     return None;
                 }
                 let a = sq_f(*from);
-                let reach = if *hole { 1.0 } else { 0.9 };
+                let reach = if *hole { 1.0 } else { self.reach(a, *dir) };
                 if t < *edge {
                     let off = reach * ease_out(seg(t, s.t0, *edge));
                     stand((a.0 + dir.0 * off, a.1 + dir.1 * off))
@@ -593,6 +607,42 @@ impl Fighters {
         Some(pose)
     }
 
+    /// How far (in squares) a dive from the square at `a` along `dir` goes out over the edge before it falls: 0.9,
+    /// or for a dive off a side as far as keeps its ring [`SIDE_ROOM`] inside the frame's side at the whole stage
+    /// with room for a little of its swing (Ruling 46), but never under 0.6, its middle well past the edge.
+    fn reach(&self, a: (f64, f64), dir: (f64, f64)) -> f64 {
+        if dir.0 == 0.0 {
+            return REACH;
+        }
+        let x = self.geo.ball_at(a.0, a.1).0;
+        let room = self.side_room(x, dir.0) - SWING * self.geo.k() / 2.0;
+        (room / (dir.0.abs() * self.geo.cw)).clamp(REACH_LEAST, REACH)
+    }
+
+    /// How far a ball at world `x` can go the way `dx` before its ring comes within [`SIDE_ROOM`] of the frame's side
+    /// at the whole stage.
+    fn side_room(&self, x: f64, dx: f64) -> f64 {
+        let out = ring_radius(self.geo.ball_r(), self.geo.k()) + ring_width(self.geo.k()) / 2.0 + SIDE_ROOM;
+        let room = if dx < 0.0 { x - out } else { W as f64 - out - x };
+        room.max(0.0)
+    }
+
+    /// Whether fighter `f` is diving over an edge at `t`: from setting off for the edge until early in its fall, its
+    /// swing out done (Ruling 46: the camera keeps it whole on the screen until then).
+    pub(super) fn diving(&self, f: usize, t: f64) -> bool {
+        let Some(list) = self.segs.get(f) else {
+            return false;
+        };
+        let i = list.partition_point(|s| s.t0 <= t).max(1) - 1;
+        match &list[i].how {
+            How::Off { hole: false, edge, .. } => {
+                let s = &list[i];
+                t >= s.t0 && t < s.t1 && seg(t, *edge, s.t1) < DIVING_FALL
+            }
+            _ => false,
+        }
+    }
+
     /// Draws the fighters on the stage only from `from` until `until`: the line-up card holds them before, and
     /// takes them back after.
     pub fn show_between(&mut self, from: f64, until: f64) {
@@ -605,10 +655,14 @@ impl Fighters {
         let (x, mut y) = self.geo.ball_at(p.c, p.r);
         y -= p.lift;
         match p.fall {
-            Some(Fall { v, dir, to }) => (
-                x + (to.0 - x) * v * v + dir.0 * SWING * self.geo.k() * dmath::sin(v * dmath::PI),
-                y + (to.1 - y) * v * v,
-            ),
+            Some(Fall { v, dir, to }) => {
+                // the swing out never takes its ring nearer the frame's side than SIDE_ROOM at the whole stage
+                let swing = (SWING * self.geo.k()).min(self.side_room(x, dir.0));
+                (
+                    x + (to.0 - x) * v * v + dir.0 * swing * dmath::sin(v * dmath::PI),
+                    y + (to.1 - y) * v * v,
+                )
+            }
             None => (x, y),
         }
     }

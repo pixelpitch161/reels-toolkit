@@ -508,6 +508,12 @@ impl Scene<'_> {
         self.colors.get(f).copied().unwrap_or([200.0; 3])
     }
 
+    /// Fighter `f`'s ring colour: what a ring drawn round it (a stomp's, a guard's, a sticky's) is drawn in (stills
+    /// #18), so a ring never says a fighter is on another side.
+    pub fn ring(&self, f: usize) -> V3 {
+        self.rings.get(f).copied().unwrap_or([200.0; 3])
+    }
+
     /// Where fighter `f`'s ball is at `t`, else `fallback`.
     pub fn ball(&self, f: usize, t: f64, fallback: (f64, f64)) -> (f64, f64) {
         self.fighters.ball(f, t).map_or(fallback, |b| b.0)
@@ -714,7 +720,14 @@ impl Powers {
             colors,
             rings,
         };
-        let mut fx = Fx { pen, k: self.geo.k() };
+        let clear = (0..colors.len().max(rings.len()))
+            .filter_map(|f| fighters.ball(f, t))
+            .collect();
+        let mut fx = Fx {
+            pen,
+            k: self.geo.k(),
+            clear,
+        };
         for p in &self.plays {
             if t < p.t_start || t > p.t_one + 4.0 * p.beat {
                 continue;

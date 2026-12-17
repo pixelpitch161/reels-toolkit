@@ -62,12 +62,39 @@ pub fn dist(p: (f64, f64), q: (f64, f64)) -> f64 {
     dmath::hypot(q.0 - p.0, q.1 - p.1)
 }
 
+/// The distance from `p` to the segment from `a` to `b`.
+fn to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len = dx * dx + dy * dy;
+    let u = if len > 0.0 {
+        (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    dist(p, (a.0 + u * dx, a.1 + u * dy))
+}
+
+/// The distance from `p` to the triangle `tri` (0 inside it).
+fn to_triangle(p: (f64, f64), tri: &[(f64, f64); 3]) -> f64 {
+    let side = |a: (f64, f64), b: (f64, f64)| (b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0);
+    let s = [side(tri[0], tri[1]), side(tri[1], tri[2]), side(tri[2], tri[0])];
+    if s.iter().all(|&x| x >= 0.0) || s.iter().all(|&x| x <= 0.0) {
+        return 0.0;
+    }
+    (0..3)
+        .map(|i| to_segment(p, tri[i], tri[(i + 1) % 3]))
+        .fold(f64::INFINITY, f64::min)
+}
+
 /// A pen with the stage's size: draws the effects' shapes in world points.
 pub struct Fx<'p, 'a> {
     /// The pen it draws with.
     pub pen: &'p mut Pen<'a>,
     /// The stage's size against the kit's.
     pub k: f64,
+    /// The fighters' balls on the stage (middle, radius in world pixels) that a [`Fx::burst`]'s spikes and a
+    /// [`Fx::shock`]'s ring keep off.
+    pub clear: Vec<((f64, f64), f64)>,
 }
 
 impl Fx<'_, '_> {
@@ -157,10 +184,22 @@ impl Fx<'_, '_> {
             })
             .collect();
         let w = 7.0 * (1.0 - u);
-        for pair in pts.windows(2) {
+        // it goes under the fighters it meets (stills #12): no stretch of it over the ball of a fighter it passes
+        // (one at its middle, that it goes out round, aside)
+        let reach = (w + 3.0) * k / 2.0 + 2.0 * k;
+        let pairs: Vec<[(f64, f64); 2]> = pts
+            .windows(2)
+            .map(|p| [p[0], p[1]])
+            .filter(|p| {
+                self.clear
+                    .iter()
+                    .all(|&(b, br)| dist(b, c) < br / 2.0 || to_segment(b, p[0], p[1]) > br + reach)
+            })
+            .collect();
+        for pair in &pairs {
             self.pen.line(pair[0], pair[1], (w + 3.0) * k, INK, a);
         }
-        for pair in pts.windows(2) {
+        for pair in &pairs {
             self.pen.line(pair[0], pair[1], (w + 0.5) * k, col, a);
         }
     }
@@ -217,17 +256,26 @@ impl Fx<'_, '_> {
             return;
         }
         let (v, k) = (self.pen.view(), self.k);
+        // a spike that would cross a fighter's ball and ring is left out (stills #12); one standing in the middle
+        // keeps them all
+        let (w0, w1) = (CLEAR * k, (CLEAR + 0.8 * r) * k);
+        let half = dmath::PI / n as f64 * 0.55;
+        let ways: Vec<f64> = (0..n)
+            .map(|i| i as f64 * dmath::TAU / n as f64 + 0.3)
+            .filter(|&an| {
+                let tri = [polar(c, an - half, w0), polar(c, an, w1), polar(c, an + half, w0)];
+                self.clear.iter().all(|&(b, br)| to_triangle(b, &tri) > br + 2.7 * k)
+            })
+            .collect();
         let (c, z) = (v.at(c), k * v.z);
         let (r0, r1) = (CLEAR * z, (CLEAR + 0.8 * r) * z);
-        let half = dmath::PI / n as f64 * 0.55;
-        let spike = |i: usize| {
-            let an = i as f64 * dmath::TAU / n as f64 + 0.3;
+        let spike = |an: f64| {
             let at = |an: f64, r: f64| (c.0 + dmath::cos(an) * r, c.1 + dmath::sin(an) * r);
             [at(an - half, r0), at(an, r1), at(an + half, r0)]
         };
         self.pen.raw(|s| {
-            for i in 0..n {
-                px::ink_poly(s, &spike(i), col, a);
+            for &an in &ways {
+                px::ink_poly(s, &spike(an), col, a);
             }
         });
     }

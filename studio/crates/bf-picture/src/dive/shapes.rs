@@ -8,7 +8,7 @@ use bf_stagedive::stage::{Dir, Sq};
 
 use super::fx::{Fx, WHITE, along, angle, bump, dist, ei, eo, lerp, polar, seg};
 use super::powers::{Hit, Look, Motif, Play, Pop, Scene, Strike, centre_of, fan_main, hex, links, main_dir};
-use super::stage::INK;
+use super::stage::{INK, mix};
 use crate::camera::V3;
 
 /// A sticky popping: a star, and the plunger (or the afterglow) flying off.
@@ -407,7 +407,9 @@ fn shove(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look, age: f64,
                     fx.chips((at.0, at.1 + 10.0 * fx.k), age + 0.2, 0.6, 3, u64::from(i), 40.0, hi);
                 }
             }
-            fx.shock((target.0, target.1 + 6.0), 50.0, seg(age, 0.0, 0.5), col, 0.6);
+            // the boom goes out round who it meets, in its ring colour
+            let boom = s.hits.first().map_or(col, |h| scene.ring(h.who));
+            fx.shock((target.0, target.1 + 6.0), 50.0, seg(age, 0.0, 0.5), boom, 0.6);
             fx.shock((target.0, target.1 + 6.0), 30.0, seg(age, 0.05, 0.45), WHITE, 0.6);
         }
         _ => {}
@@ -455,9 +457,11 @@ fn cobra_path(scene: &Scene, from: Sq, h: &Hit) -> Vec<(f64, f64)> {
     }
 }
 
-/// Stomp: everyone round it goes outward, friends too.
+/// Stomp: everyone round it goes outward, friends too. Its rings go out round the mover in the mover's ring
+/// colour, a lighter one between (stills #18); the bell and the bag are its look's own.
 fn stomp(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look, age: f64, t: f64) {
     let me = scene.at(s.from);
+    let (ring, light) = (scene.ring(p.who), mix(scene.ring(p.who), WHITE, 0.45));
     let foot = (me.0, me.1 + scene.geo.ball_r() * 0.45 + 6.0 * fx.k);
     let reach = p.reach_hint.clamp(1.0, 2.0);
     let big = (reach + 0.6) * scene.geo.cw / fx.k;
@@ -481,8 +485,8 @@ fn stomp(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look, age: f64,
                     a,
                 );
             }
-            fx.shock(foot, big, seg(age, 0.0, 0.5), look.col, sy);
-            fx.shock(foot, big * 0.6, seg(age, 0.05, 0.45), look.hi, sy);
+            fx.shock(foot, big, seg(age, 0.0, 0.5), ring, sy);
+            fx.shock(foot, big * 0.6, seg(age, 0.05, 0.45), light, sy);
         }
         Motif::Bag => {
             // the bag swells round it, then bursts
@@ -502,7 +506,7 @@ fn stomp(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look, age: f64,
                 }
             }
             if age >= 0.0 {
-                fx.shock(foot, big, seg(age, 0.0, 0.45), look.col, sy);
+                fx.shock(foot, big, seg(age, 0.0, 0.45), ring, sy);
                 fx.chips(me, age, 0.5, 12, 21, 90.0, look.hi);
             }
         }
@@ -511,7 +515,7 @@ fn stomp(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look, age: f64,
             for k in 0..3 {
                 let u = seg(age, -0.1 + f64::from(k) * 0.12, 0.5 + f64::from(k) * 0.12);
                 let wob = 1.0 + 0.06 * dmath::sin(t * 50.0 + f64::from(k));
-                fx.shock(foot, big * wob, u, if k == 1 { look.hi } else { look.col }, sy);
+                fx.shock(foot, big * wob, u, if k == 1 { light } else { ring }, sy);
             }
         }
     }
@@ -791,8 +795,9 @@ fn fan(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look, age: f64, t
 
 /// Chain: jumps along a touching row; the last one flies.
 fn chain(fx: &mut Fx, scene: &Scene, s: &Strike, look: Look, age: f64, t: f64) {
-    let mut pts = vec![scene.at(s.from)];
-    pts.extend(links(s).into_iter().map(|q| scene.at(q)));
+    let mut squares = vec![s.from];
+    squares.extend(links(s));
+    let pts: Vec<(f64, f64)> = squares.iter().map(|&q| scene.at(q)).collect();
     let (col, hi) = (look.col, look.hi);
     match look.motif {
         Motif::Lightning => {
@@ -852,10 +857,12 @@ fn chain(fx: &mut Fx, scene: &Scene, s: &Strike, look: Look, age: f64, t: f64) {
                 let fade = 1.0 - seg(age, 0.1, 0.3);
                 fx.ring(at, 10.0 + 3.0 * dmath::sin(t * 40.0), 2.5, col, fade);
                 fx.note((at.0, at.1 - 16.0 * fx.k), 10.0, hi, fade);
-                for (i, &q) in pts.iter().enumerate().skip(1) {
+                for (i, (&q, sq)) in pts.iter().zip(&squares).enumerate().skip(1) {
                     let passed = u * (pts.len() - 1) as f64 - (i - 1) as f64;
+                    // round the fighter on that square, in its ring colour
+                    let ring = s.hits.iter().find(|h| h.at == *sq).map_or(col, |h| scene.ring(h.who));
                     if passed > 1.0 {
-                        fx.ring(q, scene.geo.ball_r() / fx.k + 4.0, 2.0, col, 0.6 * fade);
+                        fx.ring(q, scene.geo.ball_r() / fx.k + 4.0, 2.0, ring, 0.6 * fade);
                     }
                 }
             }
@@ -1281,7 +1288,63 @@ fn sticky(fx: &mut Fx, scene: &Scene, s: &Strike, look: Look, age: f64, t: f64) 
         );
         if age >= 0.0 {
             fx.glow(b, 30.0, look.col, 1.0 - seg(age, 0.0, 0.4));
-            fx.ring(b, r / fx.k + 6.0, 2.5, look.hi, 1.0 - seg(age, 0.0, 0.4));
+            fx.ring(b, r / fx.k + 6.0, 2.5, scene.ring(on), 1.0 - seg(age, 0.0, 0.4));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::fighters::Fighters;
+    use super::super::pen::{Pen, View};
+    use super::super::powers::Powers;
+    use super::super::stage::Geo;
+    use super::super::tests::{every_kit, matches};
+    use super::*;
+    use crate::img::{Img, Rgb8};
+
+    /// Stills #18 (BRASS WALL, FFA 39.6): a stomp's rings go out round the mover in its ring colour, not in its
+    /// look's own colours, which could say it is on another side.
+    #[test]
+    fn a_stomps_rings_take_the_movers_ring_colour() {
+        let (own, ring) = ([250.0, 20.0, 200.0], [30.0, 90.0, 250.0]);
+        // of colour `c`, at any cover over the black (the rings fade as they go out)
+        let near = |p: &[u8], c: V3| {
+            let top = p.iter().copied().max().map_or(0.0, f64::from);
+            let ctop = c.iter().copied().fold(1.0, f64::max);
+            top >= 40.0 && (0..3).all(|k| (f64::from(p[k]) / top - c[k] / ctop).abs() < 0.12)
+        };
+        let mut seen = 0;
+        for m in every_kit().iter().chain(matches()) {
+            let geo = Geo::new(m.stage);
+            let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
+            let cols = vec![own; m.fighters.len()];
+            let rings = vec![ring; m.fighters.len()];
+            for p in pw.plays().iter().filter(|p| p.special.is_none()) {
+                let Some(look) = p.look.filter(|l| l.motif.shape() == Shape::Stomp) else {
+                    continue;
+                };
+                for s in p.strikes.iter().take(1) {
+                    let t = s.t + 0.25;
+                    let mut img: Rgb8 = Img::new(360, 640, 3);
+                    let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
+                    pw.draw(&mut pen, t, &fs, &cols, &rings);
+                    let (mut ringed, mut looks) = (0, 0);
+                    for q in img.data.chunks(3) {
+                        ringed += usize::from(near(q, ring));
+                        looks += usize::from(near(q, look.col) || near(q, look.hi));
+                    }
+                    // (the look's own chips may fly off it)
+                    assert!(
+                        ringed > 40 && looks * 10 < ringed,
+                        "{:?} at {:.2}: {ringed} px of the ring colour, {looks} of the look's own",
+                        look.motif,
+                        s.t
+                    );
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen >= 3, "{seen} stomps seen");
     }
 }

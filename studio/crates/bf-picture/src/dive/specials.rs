@@ -39,7 +39,7 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
     if sp.copy
         && let Some(s) = p.strikes.first()
     {
-        mirror(fx, scene, s, col, s.age(t, 0.6));
+        mirror(fx, scene, s, scene.ring(p.who), s.age(t, 0.6));
     }
     match sp.form {
         Form::TwoPushes | Form::ThreePushes | Form::ManyPushes => {
@@ -159,23 +159,25 @@ fn big_ring(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64)
         fx.glow(q, 20.0, col, 0.9);
         fx.disc(q, 5.5, col, 1.0);
         fx.dot((q.0 - 1.5 * k, q.1 - 1.5 * k), 2.0, WHITE, 1.0);
-        // a ring wave goes out round the mover as it throws
-        let v = seg(age, -0.7, -0.3);
-        if v < 1.0 {
-            let flat = scene.geo.ch / scene.geo.cw;
-            let r = scene.geo.cw * (0.5 + 0.7 * eo(v));
-            ellipse_ring(
-                fx,
-                me,
-                r,
-                r * flat,
-                4.0 * (1.0 - v) + 0.5,
-                col,
-                1.0 - v,
-                0.0,
-                dmath::TAU,
-            );
-        }
+    }
+    // a ring wave goes out round the mover as it strikes, never while it winds up (IA4: the wind-up shows only its
+    // ring filling)
+    let v = seg(age, 0.0, 0.4);
+    if age >= 0.0 && v < 1.0 {
+        let flat = scene.geo.ch / scene.geo.cw;
+        let r = scene.geo.cw * (0.5 + 0.7 * eo(v));
+        let ring = scene.ring(p.who);
+        ellipse_ring(
+            fx,
+            me,
+            r,
+            r * flat,
+            4.0 * (1.0 - v) + 0.5,
+            ring,
+            1.0 - v,
+            0.0,
+            dmath::TAU,
+        );
     }
     if (0.0..1.0).contains(&age) {
         let u = seg(age, 0.0, 0.9);
@@ -397,7 +399,7 @@ fn drops(fx: &mut Fx, scene: &Scene, p: &Play, col: V3, leap: bool, t: f64) {
             let y = lerp(LED_TOP - 16.0, sy - 6.0 * k, u * u);
             let rr = (24.0 + 6.0 * u) * k;
             // see-through as it comes down onto the fighters, so who it lands on still shows (stills #12)
-            let sa = 1.0 - 0.55 * seg(u, 0.6, 1.0);
+            let sa = 1.0 - 0.8 * seg(u, 0.6, 1.0);
             fx.pen
                 .ellipse((sx, sy + 8.0 * k), 30.0 * u * k, 9.0 * u * k, [0.0; 3], 0.4);
             fx.pen.disc((sx, y), rr + 2.5 * k, WHITE, 0.85 * sa);
@@ -544,7 +546,7 @@ fn orb(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64, t: f64) {
             b,
             scene.geo.ball_r() / fx.k + 8.0 + 10.0 * seg(age, 0.0, 0.6),
             3.0,
-            col,
+            scene.ring(on),
             a,
         );
     }
@@ -632,7 +634,7 @@ fn trick(fx: &mut Fx, scene: &Scene, p: &Play, own: Own, col: V3, hi: V3, t: f64
     for s in &p.strikes {
         let age = t - s.t;
         match own {
-            Own::Rewind => rewind(fx, scene, p, s, col, s.age(t, 0.3), t),
+            Own::Rewind => rewind(fx, scene, p, s, s.age(t, 0.3), t),
             Own::LightsOut => lights_out(fx, scene, s, col, s.age(t, 0.6)),
             Own::MakeLight => {
                 draw_strike(fx, scene, p, s, t);
@@ -674,7 +676,7 @@ fn leap(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, hi: V3, age: 
 }
 
 /// The Turntables' REWIND: a clock face turning backwards on each fighter put back.
-fn rewind(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64, t: f64) {
+fn rewind(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) {
     if !(-0.3..p.beat / 2.0 + 0.3).contains(&age) {
         return;
     }
@@ -682,7 +684,7 @@ fn rewind(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64, t
     for &(f, from, _) in &s.rewound {
         let c = scene.ball(f, t, scene.at(from));
         let r = scene.geo.ball_r() / fx.k + 9.0;
-        fx.ring(c, r, 2.5, col, a);
+        fx.ring(c, r, 2.5, scene.ring(f), a);
         let back = -age * 18.0;
         fx.line(c, polar(c, back - dmath::PI / 2.0, (r - 4.0) * fx.k), 2.0, WHITE, a);
         fx.line(
@@ -692,7 +694,7 @@ fn rewind(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64, t
             WHITE,
             a,
         );
-        fx.arc(c, r + 6.0, 2.0, back, back + 1.6, mix(col, WHITE, 0.5), a);
+        fx.arc(c, r + 6.0, 2.0, back, back + 1.6, mix(scene.ring(f), WHITE, 0.5), a);
     }
 }
 
@@ -718,7 +720,8 @@ fn lights_out(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64) {
             }
         }
     });
-    fx.ring(target, scene.geo.cw * 0.9 / fx.k, 2.0, col, dark);
+    let spot = s.hits.first().map_or(col, |h| scene.ring(h.who));
+    fx.ring(target, scene.geo.cw * 0.9 / fx.k, 2.0, spot, dark);
     impact_col(fx, scene, s, age, col);
 }
 
@@ -905,6 +908,59 @@ mod tests {
         img
     }
 
+    /// Stills #12 (PEDAL TONE, squads 21.2): as a drop lands and the moment after, the fighters it hits stay readable:
+    /// what it draws covers at most a third of each hit fighter's ball (its middle, inside the ring).
+    #[test]
+    fn a_drop_leaves_who_it_hits_readable() {
+        let mut seen = 0;
+        let mut worst = 0.0f64;
+        for (m, p) in plays_of(Form::Drop) {
+            let geo = Geo::new(m.stage);
+            let cols = vec![[200.0; 3]; m.fighters.len()];
+            let fs = Fighters::new(m, &geo);
+            for s in &p.strikes {
+                for age in [-0.06, 0.0, 0.04, 0.1, 0.2, 0.3] {
+                    let t = s.t + age;
+                    // on a mid grey, so the speaker's dark body shows as well as the white bursts
+                    let mut img: Rgb8 = Img::new(360, 640, 3);
+                    img.data.fill(128);
+                    let (pw, mut pen) = (Powers::new(m, &geo), Pen::new(&mut img, View::frame(180.0, 320.0, 1.0)));
+                    pw.draw(&mut pen, t, &fs, &cols, &cols);
+                    for h in &s.hits {
+                        let Some(((x, y), r)) = fs.ball(h.who, t).filter(|_| !fs.diving(h.who, t)) else {
+                            continue;
+                        };
+                        let inner = 0.85 * r;
+                        let (mut all, mut covered) = (0, 0);
+                        for py in (y - inner) as usize..=(y + inner) as usize {
+                            for px in (x - inner) as usize..=(x + inner) as usize {
+                                let (dx, dy) = (px as f64 + 0.5 - x, py as f64 + 0.5 - y);
+                                if dx * dx + dy * dy > inner * inner || px >= 360 || py >= 640 {
+                                    continue;
+                                }
+                                all += 1;
+                                covered += usize::from(img.px(px, py).iter().any(|&c| c.abs_diff(128) > 60));
+                            }
+                        }
+                        let share = covered as f64 / all.max(1) as f64;
+                        worst = worst.max(share);
+                        assert!(
+                            share <= 1.0 / 3.0,
+                            "{:?} at {:.2} {age:+}: fighter {} {:.0} % covered",
+                            p.special,
+                            s.t,
+                            h.who,
+                            share * 100.0
+                        );
+                        seen += 1;
+                    }
+                }
+            }
+        }
+        eprintln!("a drop's hit fighters: at worst {:.0} % covered", worst * 100.0);
+        assert!(seen >= 10, "{seen} hit fighters seen");
+    }
+
     /// Stills #18: a guard's bubble bursts on each guarded fighter in that fighter's ring colour, never in the
     /// mover's own colour.
     #[test]
@@ -956,13 +1012,15 @@ mod tests {
         for (m, p) in plays_of(Form::BigRing) {
             let geo = Geo::new(m.stage);
             let cols = vec![[200.0; 3]; m.fighters.len()];
+            // the mover's own wave goes out round it in its ring colour, not the ring's grey
+            let rings = vec![[30.0, 90.0, 250.0]; m.fighters.len()];
             for s in &p.strikes {
                 let at = ring_spot(&geo, &p, s);
                 let (sx, sy) = geo.tc(f64::from(at.c), f64::from(at.r));
                 // the wave's reach, and a little for its spikes and outline
                 let (rx, ry) = (2.6 * geo.cw + 22.0 * geo.k(), 2.6 * geo.ch + 22.0 * geo.k());
                 for age in [0.05, 0.15, 0.3, 0.5] {
-                    let img = drawn(m, s.t + age, &cols, &cols);
+                    let img = drawn(m, s.t + age, &cols, &rings);
                     // what the ring draws in its grey and white (not a friendly push's red streak and its outline)
                     let ring = |p: &[u8]| {
                         let (lo, hi) = (
@@ -985,6 +1043,64 @@ mod tests {
                         p.special, s.t
                     );
                 }
+                seen += 1;
+            }
+        }
+        assert!(seen > 0, "a big ring fires in the fixtures");
+    }
+
+    /// IA4 (re-review): the big ring's wave round the mover goes out as it strikes, not while it winds up: nothing
+    /// round the mover while the ring flies to where it lands but the ring itself, then the wave.
+    #[test]
+    fn the_big_rings_mover_wave_waits_for_the_strike() {
+        let mut seen = 0;
+        for (m, p) in plays_of(Form::BigRing) {
+            let geo = Geo::new(m.stage);
+            let cols = vec![[200.0; 3]; m.fighters.len()];
+            let rings = vec![[30.0, 90.0, 250.0]; m.fighters.len()];
+            let (k, flat) = (geo.k(), geo.ch / geo.cw);
+            for s in p.strikes.iter().take(1) {
+                let me = geo.ball_at(f64::from(s.from.c), f64::from(s.from.r));
+                let at = ring_spot(&geo, &p, s);
+                let (sx, sy) = geo.tc(f64::from(at.c), f64::from(at.r));
+                // what is drawn round the mover, where its wave would go, away from the flying ring
+                let round = |age: f64| {
+                    let u = seg(age, -0.7, 0.0);
+                    let mut q = along(me, (sx, sy - 4.0 * k), u);
+                    q.1 -= 70.0 * dmath::sin(dmath::PI * u) * k;
+                    // the ring alone (not the special's gathering on the mover, nor the other plays)
+                    let fs = Fighters::new(m, &geo);
+                    let scene = Scene {
+                        geo: &geo,
+                        fighters: &fs,
+                        colors: &cols,
+                        rings: &rings,
+                    };
+                    let mut img: Rgb8 = Img::new(360, 640, 3);
+                    let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
+                    let mut fx = Fx {
+                        pen: &mut pen,
+                        k,
+                        clear: Vec::new(),
+                    };
+                    big_ring(&mut fx, &scene, &p, s, cols[0], age);
+                    (0..640usize)
+                        .flat_map(|y| (0..360usize).map(move |x| (x, y)))
+                        .filter(|&(x, y)| {
+                            let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+                            let (dx, dy) = ((px - me.0) / geo.cw, (py - me.1) / (geo.cw * flat));
+                            let d = dmath::hypot(dx, dy);
+                            (0.6..1.3).contains(&d) && dmath::hypot(px - q.0, py - q.1) > 30.0 * k
+                        })
+                        .filter(|&(x, y)| img.px(x, y).iter().any(|&c| c > 40))
+                        .count()
+                };
+                for age in [-0.6, -0.45, -0.3] {
+                    let n = round(age);
+                    assert_eq!(n, 0, "{:?} at {:.2} {age:+}: {n} px round the mover", p.special, s.t);
+                }
+                let n = round(0.15);
+                assert!(n > 40, "{:?} at {:.2}: its wave at the strike, {n} px", p.special, s.t);
                 seen += 1;
             }
         }

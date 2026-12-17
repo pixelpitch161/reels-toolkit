@@ -163,19 +163,26 @@ fn balls_of(cfg: &FighterCfg, design: u32, i: usize) -> Result<BallSprites, Cont
 
 /// One ball picture, `2 r` pixels a side and RGBA: the VS card's close-up ball with its ink edge reaching `r`.
 fn ball(look: &dyn Look, model: &Mesh, yaw: f64, roll: f64, col: [f64; 3], r: u32) -> Img<u8> {
-    let side = 2 * r as usize;
     // the card's ink edge reaches 2.5 px past the glass
     let rp = f64::from(r) - 2.5;
     let rs = ((rp * look.sprite_k()).round() as u32).clamp(1, MAX_RADIUS);
-    let inside = inked(
+    let art = inked(
         &look
             .title_closeup(rs)
             .unwrap_or_else(|| render_sprite(model, rs, yaw, roll)),
     );
+    glass_ball(look, &apart(look, art, col, r), col, r)
+}
+
+/// The ball of radius `r` in colour `col` with the instrument picture `inside` (RGBA) in it, as [`ball`] draws it.
+fn glass_ball(look: &dyn Look, inside: &Img<u8>, col: [f64; 3], r: u32) -> Img<u8> {
+    let side = 2 * r as usize;
+    // the card's ink edge reaches 2.5 px past the glass
+    let rp = f64::from(r) - 2.5;
     let mut layer: RgbF = Img::new(side, side, 3);
     let mut alpha: Img<f64> = Img::new(side, side, 1);
     let c = f64::from(r);
-    draw_big_ball(&mut layer, &mut alpha, &inside, look.glass(), c, c, rp, 0.0, col);
+    draw_big_ball(&mut layer, &mut alpha, inside, look.glass(), c, c, rp, 0.0, col);
     let mut out: Img<u8> = Img::new(side, side, 4);
     for ((px, rgb), &a) in out.data.chunks_mut(4).zip(layer.data.chunks(3)).zip(&alpha.data) {
         if a > 0.0 {
@@ -219,6 +226,99 @@ fn inked(spr: &Img<u8>) -> Img<u8> {
 
 /// How much stronger the instrument's own colours are drawn, about mid grey.
 const CONTRAST: f64 = 1.2;
+
+/// How much darker than the glass under it (on a light ball; lighter, on a dark one) a pixel of the instrument must
+/// be, in brightness from 0 to 255, not to be lost in it.
+const CLOSE: f64 = 60.0;
+
+/// The share of the instrument's own pixels that may be lost in its glass, at most (stills #19: the Flute, pale grey
+/// on its white ball, was lost nearly whole).
+const LOST: f64 = 0.25;
+
+/// How bright a pixel's colour is (0 to 255).
+fn luma(c: [f64; 3]) -> f64 {
+    0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+}
+
+/// The instrument `art`'s own pixels (not its ink outline) that show inside the rim, with the brightness of the glass
+/// under each: the ball of radius `r` in colour `col` drawn empty, read where `draw_big_ball` puts the picture.
+fn under(look: &dyn Look, art: &Img<u8>, col: [f64; 3], r: u32) -> Vec<(usize, f64)> {
+    let empty: Img<u8> = Img::new(art.w, art.h, 4);
+    let ball = glass_ball(look, &empty, col, r);
+    let side = ball.w as i64;
+    // the picture's corner: the middle less half its size; the rim covers it from (1 - 3 / rp) of the radius out
+    let corner = i64::from(r) - art.h as i64 / 2;
+    let (c, rp) = (f64::from(r), f64::from(r) - 2.5);
+    let glass = |x: i64, y: i64| {
+        let (dx, dy) = ((x as f64 + 0.5 - c) / rp, (y as f64 + 0.5 - c) / rp);
+        dx * dx + dy * dy <= (1.0 - 3.0 / rp) * (1.0 - 3.0 / rp)
+    };
+    (0..art.h)
+        .flat_map(|y| (0..art.w).map(move |x| (x, y)))
+        .filter_map(|(x, y)| {
+            let p = art.px(x, y);
+            let (bx, by) = (corner + x as i64, corner + y as i64);
+            let seen = (0..side).contains(&bx) && (0..side).contains(&by) && glass(bx, by);
+            (p[3] > 0 && p[..3] != INK && seen).then(|| {
+                let q = ball.px(bx as usize, by as usize);
+                (y * art.w + x, luma([0, 1, 2].map(|c| f64::from(q[c]))))
+            })
+        })
+        .collect()
+}
+
+/// The inked instrument `art` with its own colours (not its ink outline) moved away from the glass of the ball of
+/// radius `r` in colour `col`, as little as leaves at most [`LOST`] of them lost in it ([`CLOSE`]): darker on a light
+/// ball, lighter on a dark one, keeping their hues and shading (stills #19). Art that reads already is left as it is;
+/// art no move can bring to that is moved as far as loses the least.
+fn apart(look: &dyn Look, mut art: Img<u8>, col: [f64; 3], r: u32) -> Img<u8> {
+    let under = under(look, &art, col, r);
+    if under.is_empty() {
+        return art;
+    }
+    let dark = under.iter().map(|u| u.1).sum::<f64>() / under.len() as f64 >= 128.0;
+    let moved = |v: u8, k: f64| {
+        let x = f64::from(v);
+        (if dark { x * k } else { 255.0 - (255.0 - x) * k })
+            .round()
+            .clamp(0.0, 255.0)
+    };
+    // the share of the art moved by `k` that is lost in the glass ([`CLOSE`]), as draw_big_ball lights it
+    let lost = |k: f64| {
+        let near = under
+            .iter()
+            .filter(|&&(i, g)| {
+                let p = &art.data[i * 4..i * 4 + 3];
+                let lit = [0, 1, 2].map(|c| (moved(p[c], k) * 1.06).min(255.0));
+                // on a light ball, art not well below its glass; on a dark one, not well above
+                if dark {
+                    luma(lit) > g - CLOSE
+                } else {
+                    luma(lit) < g + CLOSE
+                }
+            })
+            .count();
+        near as f64 / under.len() as f64
+    };
+    // the least move (in steps of a hundredth) that is enough, else the one that loses least
+    let steps = || (0..=100).map(|i| 1.0 - f64::from(i) / 100.0);
+    let k = steps().find(|&k| lost(k) <= LOST).unwrap_or_else(|| {
+        steps()
+            .fold((1.0, lost(1.0)), |best, k| {
+                if lost(k) < best.1 - 1e-12 { (k, lost(k)) } else { best }
+            })
+            .0
+    });
+    if k == 1.0 {
+        return art;
+    }
+    for &(i, _) in &under {
+        for v in &mut art.data[i * 4..i * 4 + 3] {
+            *v = moved(*v, k) as u8;
+        }
+    }
+    art
+}
 
 /// The request's texts: boxing's opening hooks of the file's `picture.opening` (the effects setting is boxing's
 /// alone, so it is not asked), the pick being the first fighter of the side whose lead the requester backs.
@@ -404,6 +504,61 @@ mod tests {
                 assert_eq!(out.px(x, y), want, "({x}, {y})");
             }
         }
+    }
+
+    #[test]
+    fn every_balls_instrument_stands_apart_from_its_glass() {
+        // stills #19 (the Flute, pale grey on its white ball): for every fighter at the stage's sizes, in the ball as
+        // drawn, at most about a quarter of the instrument's own pixels (not its ink) are lost in the glass: on a
+        // light ball, not CLOSE darker than the glass under them; on a dark one, not CLOSE lighter
+        let mut worst = (0.0, "");
+        for name in crate::PORTED {
+            let cfg = roster().iter().find(|f| f.name == name).expect("in the roster");
+            let model = mesh(name).expect("a model");
+            let look = look_for(name);
+            let (yaw, roll) = view(cfg).expect("its view");
+            let col = cfg.color.map(f64::from);
+            for r in [14u32, 20] {
+                let rs = (((f64::from(r) - 2.5) * look.sprite_k()).round() as u32).clamp(1, MAX_RADIUS);
+                let art = inked(
+                    &look
+                        .title_closeup(rs)
+                        .unwrap_or_else(|| render_sprite(&model, rs, yaw, roll)),
+                );
+                let inside = apart(&*look, art, col, r);
+                let blank: Img<u8> = Img::new(inside.w, inside.h, 4);
+                let (with, without) = (glass_ball(&*look, &inside, col, r), glass_ball(&*look, &blank, col, r));
+                // the instrument's own pixels, against the glass the empty ball shows there
+                let corner = r as usize - inside.h / 2;
+                let l = |p: &[u8]| luma([0, 1, 2].map(|c| f64::from(p[c])));
+                // (where the rim covers it, the two balls are the same)
+                let pairs: Vec<(f64, f64)> = (0..inside.h)
+                    .flat_map(|y| (0..inside.w).map(move |x| (x, y)))
+                    .filter(|&(x, y)| inside.px(x, y)[3] > 0 && inside.px(x, y)[..3] != INK)
+                    .map(|(x, y)| (corner + x, corner + y))
+                    .filter(|&(bx, by)| bx < with.w && by < with.h && with.px(bx, by) != without.px(bx, by))
+                    .map(|(bx, by)| (l(with.px(bx, by)), l(without.px(bx, by))))
+                    .collect();
+                let n = pairs.len();
+                let light = pairs.iter().map(|p| p.1).sum::<f64>() / n.max(1) as f64 >= 128.0;
+                // on a light ball, art not well below its glass; on a dark one, not well above
+                let lost = pairs
+                    .iter()
+                    .filter(|&&(a, g)| if light { a > g - CLOSE } else { a < g + CLOSE })
+                    .count();
+                let share = lost as f64 / n.max(1) as f64;
+                if share > worst.0 {
+                    worst = (share, name);
+                }
+                // (a little more than LOST for the rounding to whole colours)
+                assert!(
+                    share <= LOST + 0.03,
+                    "{name} r {r}: {:.0} % of it lost in its glass",
+                    share * 100.0
+                );
+            }
+        }
+        eprintln!("the most lost: {} at {:.0} %", worst.1, worst.0 * 100.0);
     }
 
     #[test]
