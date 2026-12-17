@@ -1,9 +1,9 @@
 //! Stage Dive's picture: a recorded [`Match`] drawn as the 61 s video, 360 x 640, a pure function of the frame
 //! number (design section 6). The look ports the sketch kit `kit14.js`: the sunset festival stage ([`stage`]) drawn
 //! with its [`pen`], the camera and the hit stop ([`camera`]), where every fighter stands ([`places`]), the fighters
-//! moving ([`fighters`]), the floor's marks ([`floor`]), the powers striking ([`powers`]), the crowd's part
-//! ([`crowd`]), the specials' LED wall and side banners ([`banner`]) and the art made outside the picture
-//! ([`sprites`]).
+//! moving ([`fighters`]), the floor's marks ([`floor`]), the powers striking in each fighter's own look ([`powers`],
+//! drawn by [`shapes`] with [`fx`]) and each special form's picture ([`specials`]), the crowd's part ([`crowd`]),
+//! the specials' LED wall and side banners ([`banner`]) and the art made outside the picture ([`sprites`]).
 //!
 //! A frame is laid in this order, the world through the camera first and the screen after: the static stage, the
 //! LED wall's bars, its flashes and a special's name, the floor marks, the fighters with the walls among them, the
@@ -16,9 +16,12 @@ pub mod camera;
 pub mod crowd;
 pub mod fighters;
 pub mod floor;
+pub mod fx;
 pub mod pen;
 pub mod places;
 pub mod powers;
+pub mod shapes;
+pub mod specials;
 pub mod sprites;
 pub mod stage;
 
@@ -211,6 +214,7 @@ pub(super) mod tests {
     use super::*;
     use bf_stagedive::lineup::{Formation, Kind};
     use bf_stagedive::play::{Setup, run};
+    use bf_stagedive::record::TurnPlay;
     use bf_stagedive::time::Clock;
     use std::sync::OnceLock;
 
@@ -265,6 +269,34 @@ pub(super) mod tests {
                 })
                 .find(|m| m.turns.iter().any(|t| t.outs.iter().any(|o| o.hole)))
                 .expect("a seed where someone falls into a hole")
+        })
+    }
+
+    /// Each of the 49 kits as a squad of 2 against two TUBAs (30 bars, the first seed where the kit's side plays its
+    /// own power), in the kits' order.
+    pub(crate) fn every_kit() -> &'static [Match] {
+        static MATCHES: OnceLock<Vec<Match>> = OnceLock::new();
+        MATCHES.get_or_init(|| {
+            let clock = Clock::of_tempo(30.0 * 240.0 / VIDEO);
+            bf_stagedive::kit::KITS
+                .iter()
+                .map(|k| {
+                    let names = vec![vec![k.fighter.to_string(); 2], vec!["TUBA".to_string(); 2]];
+                    // the first seed where the kit's side plays its own power at least once
+                    (0..50)
+                        .map(|seed| {
+                            let setup =
+                                Setup::new(Kind::Squads, &names, None, None, Formation::Line, clock, seed).unwrap();
+                            run(&setup, true)
+                        })
+                        .find(|m| {
+                            m.turns
+                                .iter()
+                                .any(|t| t.mover.is_some_and(|f| m.fighters[f].side == 0) && t.play == TurnPlay::Move)
+                        })
+                        .unwrap_or_else(|| panic!("{}: a seed where it plays its own power", k.fighter))
+                })
+                .collect()
         })
     }
 
@@ -392,6 +424,40 @@ pub(super) mod tests {
                 let (y, ly) = b.frame_logged(f);
                 assert!(x == y && lx == ly, "match {i} frame {f}: the same frame twice");
                 let _ = plain.frame(f);
+            }
+        }
+    }
+
+    #[test]
+    fn every_fighter_draws() {
+        let beat = |m: &Match| m.clock.bar / 4.0;
+        for (k, m) in bf_stagedive::kit::KITS.iter().zip(every_kit()) {
+            let name = k.fighter;
+            // the kit's own side's first turns: its first move with its own power, its first special
+            let own = |play: fn(&TurnPlay) -> bool| {
+                m.turns
+                    .iter()
+                    .find(|t| t.mover.is_some_and(|f| m.fighters[f].side == 0) && play(&t.play))
+            };
+            let first = own(|p| matches!(p, TurnPlay::Move)).unwrap_or_else(|| panic!("{name}: no own move"));
+            let mut ts = vec![first.t_start + 1.5 * beat(m)];
+            ts.extend(first.steps.first().map(|s| s.0 - 0.05));
+            for e in &first.events {
+                ts.extend([e.t_strike - 0.2, e.t_strike + 0.05, e.t + 0.2]);
+            }
+            if let Some(sp) = own(|p| matches!(p, TurnPlay::Special { .. })) {
+                ts.extend([sp.t_one - 0.4, sp.t_one + 0.05, sp.t_one + 0.3]);
+            }
+            let out = m.turns.iter().flat_map(|t| &t.outs).next();
+            if let Some(o) = out {
+                ts.extend([o.t - 0.2, o.t + 0.1, o.t + 1.5]);
+            }
+            let pic = DivePicture::new(Arc::new(m.clone()), full_art(m, 30));
+            for t in ts.into_iter().filter(|t| (0.0..VIDEO).contains(t)) {
+                let f = (t * 30.0) as usize;
+                let (a, la) = pic.frame_logged(f);
+                let (b, lb) = pic.frame_logged(f);
+                assert!(a == b && la == lb, "{name} frame {f}: the same frame twice");
             }
         }
     }
