@@ -5,7 +5,7 @@
 
 use crate::kit::{Power, RowRule, Shape};
 use crate::stage::{Dir, Past, Sq};
-use crate::world::{Guard, MoveEnd, Moved, Push, World, slide};
+use crate::world::{Crack, Guard, MoveEnd, Moved, Push, StickyOn, WallRun, World, slide};
 
 /// Where a power is pointed. Which fields mean something depends on the shape; [`Aim::nobody`] has none set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -273,9 +273,8 @@ fn round(world: &World, f: usize, centre: Sq, reach: u8) -> Vec<usize> {
     let reach = reach as i8;
     (0..world.fighters.len())
         .filter(|&i| {
-            let s = world.fighters[i].sq;
-            let dist = (s.c - centre.c).abs().max((s.r - centre.r).abs());
-            i != f && !world.fighters[i].out && dist >= 1 && dist <= reach
+            let d = dist(world.fighters[i].sq, centre);
+            i != f && !world.fighters[i].out && d >= 1 && d <= reach
         })
         .collect()
 }
@@ -301,9 +300,87 @@ fn can_throw_to(world: &World, me: Sq, dir: Dir) -> bool {
     world.free(land) || world.stage.past(land) == Past::Out || world.holes.contains(&land)
 }
 
+/// Chebyshev distance between two squares.
+fn dist(a: Sq, b: Sq) -> i8 {
+    (a.c - b.c).abs().max((a.r - b.r).abs())
+}
+
+/// Whether the square is floor: on the stage, not a hole, not a wall square.
+fn floor(world: &World, s: Sq) -> bool {
+    world.stage.on(s) && !world.holes.contains(&s) && !world.wall_at(s)
+}
+
+/// A Swap's or the Marimba's aim: at fighter `t` on its square.
+fn at_fighter(world: &World, t: usize) -> Aim {
+    Aim {
+        target: Some(t),
+        ..Aim::at(world.fighters[t].sq)
+    }
+}
+
+/// The squares a Crack cracks along `dir`: under the first fighter in the line within reach, and for the Timpani
+/// the next square along too, when it is floor (on the stage, not a hole or a wall square).
+fn crack_squares(world: &World, me: Sq, p: &Power, dir: Dir) -> Vec<Sq> {
+    let Some(t) = first_in(world, me, dir, p.reach) else {
+        return Vec::new();
+    };
+    let under = world.fighters[t].sq;
+    let mut out = vec![under];
+    let next = under + dir;
+    if p.rule == RowRule::TwoCracks && floor(world, next) {
+        out.push(next);
+    }
+    out
+}
+
+/// A Wall's run of `len` squares from `first` along `dir`, if every one is free and within `reach` of `me`.
+fn wall_run(world: &World, me: Sq, first: Sq, dir: Dir, len: u8, reach: u8) -> Option<Vec<Sq>> {
+    let mut sqs = Vec::new();
+    let mut s = first;
+    for _ in 0..len {
+        if !world.free(s) || dist(me, s) > reach as i8 {
+            return None;
+        }
+        sqs.push(s);
+        s = s + dir;
+    }
+    (!sqs.is_empty()).then_some(sqs)
+}
+
+/// The ways a Wall's run goes: across, then down.
+const WALL_DIRS: [Dir; 2] = [Dir::E, Dir::S];
+
+/// Every run a Wall can put up, row by row from the back, then column by column, across before down.
+fn wall_aims(world: &World, me: Sq, p: &Power) -> Vec<Aim> {
+    let reach = p.reach.min(world.stage.n) as i8;
+    let mut out = Vec::new();
+    for r in me.r - reach..=me.r + reach {
+        for c in me.c - reach..=me.c + reach {
+            for dir in WALL_DIRS {
+                let first = Sq::new(c, r);
+                if wall_run(world, me, first, dir, p.wall_len, p.reach).is_some() {
+                    out.push(Aim {
+                        dir: Some(dir),
+                        ..Aim::at(first)
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The squares a Slick wets along `dir`: the first `wet` squares of the line that are not holes.
+fn wet_squares(world: &World, me: Sq, p: &Power, dir: Dir) -> Vec<Sq> {
+    line(world, me, dir, p.wet)
+        .into_iter()
+        .filter(|s| !world.holes.contains(s))
+        .collect()
+}
+
 /// Every aim fighter `f`'s power `p` offers from where it stands: only aims that reach someone, or the push at
-/// nobody alone when none does. Swap, Spin, Crack, Wall, Slick and Sticky offer only the push at nobody until their
-/// own rules land.
+/// nobody alone when none does. A Wall offers every run it can put up and a Slick every line it can wet, someone
+/// near or not.
 pub fn aims(world: &World, f: usize, p: &Power) -> Vec<Aim> {
     let me = world.fighters[f].sq;
     let mut out = match p.shape {
@@ -346,7 +423,35 @@ pub fn aims(world: &World, f: usize, p: &Power) -> Vec<Aim> {
                 can_throw_to(world, me, d).then(|| Aim::line(d, t))
             })
             .collect(),
-        Shape::Swap | Shape::Spin | Shape::Crack | Shape::Wall | Shape::Slick | Shape::Sticky => Vec::new(),
+        Shape::Swap => round(world, f, me, p.reach)
+            .into_iter()
+            .map(|t| at_fighter(world, t))
+            .collect(),
+        Shape::Spin => {
+            if round(world, f, me, 1).is_empty() {
+                Vec::new()
+            } else {
+                [true, false].into_iter().map(|cw| Aim { cw, ..Aim::at(me) }).collect()
+            }
+        }
+        Shape::Crack if p.rule == RowRule::FarCrack => round(world, f, me, p.reach)
+            .into_iter()
+            .map(|t| at_fighter(world, t))
+            .collect(),
+        Shape::Crack | Shape::Sticky => Dir::STRAIGHT
+            .into_iter()
+            .filter_map(|d| first_in(world, me, d, p.reach).map(|t| Aim::line(d, t)))
+            .collect(),
+        Shape::Wall => wall_aims(world, me, p),
+        Shape::Slick => Dir::STRAIGHT
+            .into_iter()
+            .filter(|&d| !wet_squares(world, me, p, d).is_empty())
+            .map(|d| Aim {
+                dir: Some(d),
+                target: first_in(world, me, d, p.reach),
+                ..Aim::nobody()
+            })
+            .collect(),
     };
     if out.is_empty() {
         out.push(Aim::nobody());
@@ -415,9 +520,12 @@ pub fn act(world: &mut World, f: usize, p: &Power, aim: &Aim, extra: u8) -> Vec<
                 slide_events(world, &pushes, 0)
             }
             Shape::Throw => act_throw(world, f, p, aim, extra),
-            Shape::Swap | Shape::Spin | Shape::Crack | Shape::Wall | Shape::Slick | Shape::Sticky => {
-                vec![Event::new(0, What::Nobody)]
-            }
+            Shape::Swap => act_swap(world, f, p, aim, extra),
+            Shape::Spin => act_spin(world, f, aim),
+            Shape::Crack => act_crack(world, f, p, aim),
+            Shape::Wall => act_wall(world, f, p, aim, extra),
+            Shape::Slick => act_slick(world, f, p, aim, extra),
+            Shape::Sticky => act_sticky(world, f, p, aim, extra),
         }
     };
     if p.rule == RowRule::Endpin && !world.fighters[f].out {
@@ -537,12 +645,215 @@ fn act_throw(world: &mut World, f: usize, p: &Power, aim: &Aim, extra: u8) -> Ve
     vec![Event::new(0, What::Thrown(moved))]
 }
 
+/// A push at nobody, as a whole act.
+fn nobody() -> Vec<Event> {
+    vec![Event::new(0, What::Nobody)]
+}
+
+/// A Swap: the swapper trades places with the aimed fighter, still in and within its reach (size does not count),
+/// then bumps it `sends` on (by size), away from the swapper, through [`slide`]. A braced fighter is not swapped.
+fn act_swap(world: &mut World, f: usize, p: &Power, aim: &Aim, extra: u8) -> Vec<Event> {
+    let me = world.fighters[f].sq;
+    let Some(t) = aim.target.filter(|t| round(world, f, me, p.reach).contains(t)) else {
+        return nobody();
+    };
+    if world.fighters[t].guard == Guard::Brace {
+        return nobody();
+    }
+    let there = world.fighters[t].sq;
+    world.fighters[f].sq = there;
+    world.fighters[t].sq = me;
+    let mut events = vec![Event::new(0, What::Swapped { a: f, b: t })];
+    if let Some(away) = Dir::of(there, me) {
+        let bump = push(world, t, f, away, p.sends + extra);
+        events.extend(slide_events(world, &[bump], 0));
+    }
+    events
+}
+
+/// A Spin: every fighter on the eight squares round the spinner moves one notch round it at once, clockwise as seen
+/// on the map when `aim.cw`, whatever its size. Past the front or a side edge, or onto a hole, it is out. Past the
+/// back edge (stopped by the LED wall), onto a wall square, braced, or turning onto the square of one that stays, it
+/// stays. One event per fighter on the ring, from the square towards the LED wall round clockwise.
+fn act_spin(world: &mut World, f: usize, aim: &Aim) -> Vec<Event> {
+    if aim.sq.is_none() {
+        return nobody();
+    }
+    let me = world.fighters[f].sq;
+    let notch = |d: Dir| if aim.cw { d.cw() } else { d.ccw() };
+    // Each fighter on the ring: who, from, to, and how it ends if it does not move.
+    let mut ring: Vec<(usize, Sq, Sq, Option<MoveEnd>)> = Dir::ALL8
+        .into_iter()
+        .filter_map(|d| {
+            let who = world.at(me + d)?;
+            let (from, to) = (me + d, me + notch(d));
+            let end = if world.fighters[who].guard == Guard::Brace {
+                Some(MoveEnd::Held)
+            } else {
+                match world.stage.past(to) {
+                    Past::Wall => Some(MoveEnd::Wall),
+                    Past::Out => Some(MoveEnd::Out {
+                        over: from,
+                        hole: false,
+                    }),
+                    Past::On if world.holes.contains(&to) => Some(MoveEnd::Out { over: from, hole: true }),
+                    Past::On if world.wall_at(to) => Some(MoveEnd::Stopped),
+                    Past::On => None,
+                }
+            };
+            Some((who, from, to, end))
+        })
+        .collect();
+    if ring.is_empty() {
+        return nobody();
+    }
+    // Turning onto the square of one that stays, it stays too, until nothing changes.
+    let stays = |e: &Option<MoveEnd>| matches!(e, Some(MoveEnd::Held | MoveEnd::Wall | MoveEnd::Stopped));
+    loop {
+        let staying: Vec<Sq> = ring.iter().filter(|r| stays(&r.3)).map(|r| r.1).collect();
+        let mut changed = false;
+        for r in ring.iter_mut().filter(|r| r.3.is_none() && staying.contains(&r.2)) {
+            r.3 = Some(MoveEnd::Stopped);
+            changed = true;
+        }
+        if !changed {
+            break;
+        }
+    }
+    let mut events = Vec::new();
+    for &(who, from, to, end) in &ring {
+        let moved = match end {
+            None => {
+                world.fighters[who].sq = to;
+                Moved {
+                    who,
+                    path: vec![from, to],
+                    end: MoveEnd::Stopped,
+                }
+            }
+            Some(end) => {
+                if matches!(end, MoveEnd::Out { .. }) {
+                    world.fighters[who].out = true;
+                }
+                Moved {
+                    who,
+                    path: vec![from],
+                    end,
+                }
+            }
+        };
+        events.push(Event::new(0, What::Moved(moved)));
+    }
+    events
+}
+
+/// A Crack: the Sousaphone cracks the square under the first fighter in the aimed line, the Timpani that square and
+/// the next along, the Marimba the aimed fighter's square within its reach. Each gives way on the next turn's one; a
+/// square already cracked stays as it was.
+fn act_crack(world: &mut World, f: usize, p: &Power, aim: &Aim) -> Vec<Event> {
+    let me = world.fighters[f].sq;
+    let squares = if p.rule == RowRule::FarCrack {
+        match aim.sq {
+            Some(s) if (1..=p.reach as i8).contains(&dist(me, s)) && floor(world, s) => vec![s],
+            _ => Vec::new(),
+        }
+    } else {
+        aim.dir.map_or_else(Vec::new, |d| crack_squares(world, me, p, d))
+    };
+    let new: Vec<Sq> = squares
+        .into_iter()
+        .filter(|&s| !world.cracks.iter().any(|c| c.sq == s))
+        .collect();
+    if new.is_empty() {
+        return nobody();
+    }
+    let falls_turn = world.turn + 1;
+    world.cracks.extend(new.iter().map(|&sq| Crack { sq, falls_turn }));
+    vec![Event::new(0, What::Cracked(new))]
+}
+
+/// A Wall: the aimed run goes up, if still free and in reach, and stands until `world.wall_until`; then every fighter
+/// on the eight squares round it but the builder is shoved `sends` (by size) away from its nearest wall square (ties
+/// by the run's order), all in one [`slide`].
+fn act_wall(world: &mut World, f: usize, p: &Power, aim: &Aim, extra: u8) -> Vec<Event> {
+    let me = world.fighters[f].sq;
+    let (Some(first), Some(dir)) = (aim.sq, aim.dir) else {
+        return nobody();
+    };
+    let Some(sqs) = wall_run(world, me, first, dir, p.wall_len, p.reach) else {
+        return nobody();
+    };
+    world.walls.push(WallRun {
+        sqs: sqs.clone(),
+        until: world.wall_until,
+    });
+    let mut events = vec![Event::new(0, What::WallUp(sqs.clone()))];
+    let pushes: Vec<Push> = (0..world.fighters.len())
+        .filter(|&t| t != f && !world.fighters[t].out)
+        .filter_map(|t| {
+            let at = world.fighters[t].sq;
+            let nearest = sqs
+                .iter()
+                .filter(|&&s| dist(s, at) == 1)
+                .min_by_key(|&&s| (s.c - at.c).pow(2) + (s.r - at.r).pow(2))?;
+            Some(push(world, t, f, Dir::of(*nearest, at)?, p.sends + extra))
+        })
+        .collect();
+    if !pushes.is_empty() {
+        events.extend(slide_events(world, &pushes, 0));
+    }
+    events
+}
+
+/// A Slick: the first `wet` squares of the aimed line turn wet, then the first fighter in the line within reach goes
+/// `sends` (by size) along it, over the new wet squares.
+fn act_slick(world: &mut World, f: usize, p: &Power, aim: &Aim, extra: u8) -> Vec<Event> {
+    let Some(dir) = aim.dir else {
+        return nobody();
+    };
+    let me = world.fighters[f].sq;
+    let wet = wet_squares(world, me, p, dir);
+    let target = first_in(world, me, dir, p.reach);
+    if wet.is_empty() && target.is_none() {
+        return nobody();
+    }
+    world.wet.extend(wet.iter().copied());
+    let mut events = Vec::new();
+    if !wet.is_empty() {
+        events.push(Event::new(0, What::Wet(wet)));
+    }
+    if let Some(t) = target {
+        let shove = push(world, t, f, dir, p.sends + extra);
+        events.extend(slide_events(world, &[shove], 0));
+    }
+    events
+}
+
+/// A Sticky: the first fighter in the aimed line within reach gets a sticky that will send it `sends` along the line
+/// (size counts when it pops).
+fn act_sticky(world: &mut World, f: usize, p: &Power, aim: &Aim, extra: u8) -> Vec<Event> {
+    let Some(dir) = aim.dir else {
+        return nobody();
+    };
+    let me = world.fighters[f].sq;
+    let Some(on) = first_in(world, me, dir, p.reach) else {
+        return nobody();
+    };
+    world.stickies.push(StickyOn {
+        on,
+        by: f,
+        dir,
+        sends: p.sends + extra,
+    });
+    vec![Event::new(0, What::Stuck { on, dir })]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::kit::kit;
     use crate::stage::Stage;
-    use crate::world::{FighterState, WallRun};
+    use crate::world::{Crack, FighterState, StickyOn, WallRun};
 
     /// An `n` by `n` stage with these fighters: roster key, side and square.
     fn world(n: u8, list: &[(&str, u8, (i8, i8))]) -> World {
@@ -1014,5 +1325,372 @@ mod tests {
         assert_eq!(w.fighters[0].guard, Guard::None);
         assert!(events.iter().all(|e| matches!(e.what, What::Moved(_))));
         assert_eq!(events.len(), 2);
+    }
+
+    /// An aim at a fighter on its square (Swap, the Marimba's far crack).
+    fn on(c: i8, r: i8, t: usize) -> Aim {
+        Aim {
+            sq: Some(sq(c, r)),
+            target: Some(t),
+            ..Aim::nobody()
+        }
+    }
+
+    /// A Spin's aim round `(c, r)`.
+    fn spin(c: i8, r: i8, cw: bool) -> Aim {
+        Aim {
+            sq: Some(sq(c, r)),
+            cw,
+            ..Aim::nobody()
+        }
+    }
+
+    /// A Wall's aim: a run from `(c, r)` along `dir`.
+    fn run(c: i8, r: i8, dir: Dir) -> Aim {
+        Aim {
+            sq: Some(sq(c, r)),
+            dir: Some(dir),
+            ..Aim::nobody()
+        }
+    }
+
+    #[test]
+    fn swap_trades_and_bumps_one_on() {
+        // The Clarinet reaches 3 (Chebyshev, either side): the Tuba 4 away is not offered.
+        let mut w = world(
+            7,
+            &[
+                ("CLARINET", 0, (1, 3)),
+                ("BASS TRUMPET", 1, (3, 3)),
+                ("TUBA", 1, (5, 3)),
+            ],
+        );
+        assert_eq!(aims_own(&w, 0), vec![on(3, 3, 1)]);
+        let events = act_own(&mut w, 0, &on(3, 3, 1));
+        assert_eq!(events[0].what, What::Swapped { a: 0, b: 1 });
+        // Bumped 1 on, away from the swapper.
+        assert_eq!(
+            events[1].what,
+            What::Moved(Moved {
+                who: 1,
+                path: sqs(&[(1, 3), (0, 3)]),
+                end: MoveEnd::Stopped
+            })
+        );
+        assert_eq!(events.len(), 2);
+        assert_eq!(at(&w), sqs(&[(3, 3), (0, 3), (5, 3)]));
+        // A teammate counts too, diagonally; a light one is bumped 2 (the swap itself ignored size): off the side.
+        let mut w = world(5, &[("CLARINET", 0, (1, 2)), ("TRUMPET", 0, (2, 1))]);
+        assert_eq!(aims_own(&w, 0), vec![on(2, 1, 1)]);
+        let events = act_own(&mut w, 0, &on(2, 1, 1));
+        assert_eq!(w.fighters[0].sq, sq(2, 1));
+        assert_eq!(moved(&events[1]).path, sqs(&[(1, 2), (0, 3)]));
+        assert_eq!(
+            moved(&events[1]).end,
+            MoveEnd::Out {
+                over: sq(0, 3),
+                hole: false
+            }
+        );
+        // A braced fighter is not swapped.
+        let mut w = world(5, &[("CLARINET", 0, (1, 2)), ("BASS TRUMPET", 1, (3, 2))]);
+        w.fighters[1].guard = Guard::Brace;
+        assert_eq!(act_own(&mut w, 0, &on(3, 2, 1)), vec![Event::new(0, What::Nobody)]);
+        assert_eq!(at(&w), sqs(&[(1, 2), (3, 2)]));
+        // A Bounce guard answers the bump, not the swap: the bump comes back at the Clarinet.
+        let mut w = world(5, &[("CLARINET", 0, (1, 2)), ("BASS TRUMPET", 1, (3, 2))]);
+        w.fighters[1].guard = Guard::Bounce;
+        let events = act_own(&mut w, 0, &on(3, 2, 1));
+        assert_eq!(events[0].what, What::Swapped { a: 0, b: 1 });
+        assert_eq!(moved(&events[1]).end, MoveEnd::Bounced);
+        assert_eq!(moved(&events[2]).path, sqs(&[(3, 2), (4, 2)]));
+        assert_eq!(at(&w), sqs(&[(4, 2), (1, 2)]));
+    }
+
+    #[test]
+    fn spin_turns_a_notch_and_off_the_edge_is_out() {
+        // Round (0, 3) on the left edge: N goes to NE, E to SE, S past the side into the crowd.
+        let base = || {
+            world(
+                5,
+                &[
+                    ("SOPRILLO SAX", 0, (0, 3)),
+                    ("BASS TRUMPET", 1, (0, 2)),
+                    ("TUBA", 1, (1, 3)),
+                    ("VIOLIN", 1, (0, 4)),
+                ],
+            )
+        };
+        let mut w = base();
+        assert_eq!(aims_own(&w, 0), vec![spin(0, 3, true), spin(0, 3, false)]);
+        let events = act_own(&mut w, 0, &spin(0, 3, true));
+        let ends: Vec<(usize, Vec<Sq>, MoveEnd)> = events
+            .iter()
+            .map(|e| {
+                let m = moved(e);
+                (m.who, m.path.clone(), m.end)
+            })
+            .collect();
+        assert_eq!(
+            ends,
+            vec![
+                (1, sqs(&[(0, 2), (1, 2)]), MoveEnd::Stopped),
+                (2, sqs(&[(1, 3), (1, 4)]), MoveEnd::Stopped),
+                (
+                    3,
+                    sqs(&[(0, 4)]),
+                    MoveEnd::Out {
+                        over: sq(0, 4),
+                        hole: false
+                    }
+                ),
+            ]
+        );
+        assert!(w.fighters[3].out);
+        assert_eq!(at(&w)[..3], sqs(&[(0, 3), (1, 2), (1, 4)]));
+        // Anticlockwise, with a hole at SE: N goes off the side, E to NE, S into the hole.
+        let mut w = base();
+        w.holes.insert(sq(1, 4));
+        act_own(&mut w, 0, &spin(0, 3, false));
+        assert!(w.fighters[1].out && w.fighters[3].out);
+        assert_eq!(w.fighters[2].sq, sq(1, 2));
+        // A wall square stops a fighter turning onto it.
+        let mut w = base();
+        w.walls.push(WallRun {
+            sqs: vec![sq(1, 2)],
+            until: 9.0,
+        });
+        act_own(&mut w, 0, &spin(0, 3, true));
+        assert_eq!(w.fighters[1].sq, sq(0, 2));
+        // By the LED wall: W cannot turn past the back edge and stays; SW turns into it and stays too, and so does S
+        // behind it; a braced fighter stays.
+        let mut w = world(
+            5,
+            &[
+                ("TURNTABLES", 0, (2, 0)),
+                ("BASS TRUMPET", 1, (1, 0)),
+                ("BASS TRUMPET", 1, (1, 1)),
+                ("BASS TRUMPET", 1, (2, 1)),
+                ("TUBA", 1, (3, 1)),
+            ],
+        );
+        w.fighters[4].guard = Guard::Brace;
+        let events = act_own(&mut w, 0, &spin(2, 0, true));
+        assert_eq!(at(&w), sqs(&[(2, 0), (1, 0), (1, 1), (2, 1), (3, 1)]));
+        let ends: Vec<MoveEnd> = events.iter().map(|e| moved(e).end).collect();
+        assert_eq!(
+            ends,
+            vec![MoveEnd::Held, MoveEnd::Stopped, MoveEnd::Stopped, MoveEnd::Wall]
+        );
+    }
+
+    #[test]
+    fn crack_marks_for_next_turn() {
+        let mut w = world(5, &[("SOUSAPHONE", 0, (0, 2)), ("BASS TRUMPET", 1, (2, 2))]);
+        w.turn = 4;
+        assert_eq!(aims_own(&w, 0), vec![Aim::line(Dir::E, 1)]);
+        let events = act_own(&mut w, 0, &Aim::line(Dir::E, 1));
+        assert_eq!(events, vec![Event::new(0, What::Cracked(sqs(&[(2, 2)])))]);
+        assert_eq!(
+            w.cracks,
+            vec![Crack {
+                sq: sq(2, 2),
+                falls_turn: 5
+            }]
+        );
+        assert_eq!(at(&w), sqs(&[(0, 2), (2, 2)]));
+        // Out of its reach of 3: nothing to drill.
+        let w = world(5, &[("SOUSAPHONE", 0, (0, 2)), ("BASS TRUMPET", 1, (4, 2))]);
+        assert_eq!(aims_own(&w, 0), vec![Aim::nobody()]);
+    }
+
+    #[test]
+    fn timpani_two_squares() {
+        let mut w = world(5, &[("TIMPANI", 0, (0, 2)), ("BASS TRUMPET", 1, (2, 2))]);
+        w.turn = 7;
+        let events = act_own(&mut w, 0, &Aim::line(Dir::E, 1));
+        assert_eq!(events, vec![Event::new(0, What::Cracked(sqs(&[(2, 2), (3, 2)])))]);
+        assert!(w.cracks.iter().all(|c| c.falls_turn == 8));
+        // At the stage's end, or with a wall square next, only the one.
+        let mut w = world(5, &[("TIMPANI", 0, (1, 2)), ("BASS TRUMPET", 1, (4, 2))]);
+        act_own(&mut w, 0, &Aim::line(Dir::E, 1));
+        assert_eq!(w.cracks.len(), 1);
+        let mut w = world(5, &[("TIMPANI", 0, (0, 2)), ("BASS TRUMPET", 1, (2, 2))]);
+        w.walls.push(WallRun {
+            sqs: vec![sq(3, 2)],
+            until: 9.0,
+        });
+        act_own(&mut w, 0, &Aim::line(Dir::E, 1));
+        assert_eq!(w.cracks.len(), 1);
+    }
+
+    #[test]
+    fn marimba_far_square() {
+        // Any fighter's square within 4 (Chebyshev), in no line; one 5 away is not offered.
+        let mut w = world(
+            7,
+            &[("MARIMBA", 0, (0, 0)), ("BASS TRUMPET", 1, (3, 4)), ("TUBA", 1, (5, 5))],
+        );
+        w.turn = 2;
+        assert_eq!(aims_own(&w, 0), vec![on(3, 4, 1)]);
+        let events = act_own(&mut w, 0, &on(3, 4, 1));
+        assert_eq!(events, vec![Event::new(0, What::Cracked(sqs(&[(3, 4)])))]);
+        assert_eq!(
+            w.cracks,
+            vec![Crack {
+                sq: sq(3, 4),
+                falls_turn: 3
+            }]
+        );
+    }
+
+    #[test]
+    fn wall_goes_up_and_shoves_neighbours() {
+        let mut w = world(
+            7,
+            &[
+                ("BASS SAX", 0, (3, 3)),
+                ("BASS TRUMPET", 1, (5, 3)),
+                ("TUBA", 1, (4, 4)),
+                ("VIOLIN", 1, (5, 1)),
+                ("BASS TRUMPET", 1, (6, 6)),
+            ],
+        );
+        w.wall_until = 12.5;
+        // Runs of 2 free squares, across or down, all within its reach of 2.
+        let aims = aims_own(&w, 0);
+        assert!(aims.contains(&run(4, 2, Dir::S)));
+        assert!(!aims.contains(&run(5, 2, Dir::S)));
+        assert!(!aims.contains(&run(5, 5, Dir::E)));
+        for a in &aims {
+            let first = a.sq.unwrap();
+            let dir = a.dir.unwrap();
+            assert!(dir == Dir::E || dir == Dir::S);
+            for s in [first, first + dir] {
+                assert!(w.free(s), "{s:?}");
+                assert!((s.c - 3).abs().max((s.r - 3).abs()) <= 2, "{s:?}");
+            }
+        }
+        let events = act_own(&mut w, 0, &run(4, 2, Dir::S));
+        assert_eq!(events[0].what, What::WallUp(sqs(&[(4, 2), (4, 3)])));
+        assert_eq!(
+            w.walls,
+            vec![WallRun {
+                sqs: sqs(&[(4, 2), (4, 3)]),
+                until: 12.5
+            }]
+        );
+        // Each neighbour goes 1 (by size) away from its nearest wall square; the builder and the far one stay.
+        assert_eq!(events.len(), 4);
+        assert_eq!(w.fighters[0].sq, sq(3, 3));
+        assert_eq!(w.fighters[1].sq, sq(6, 3));
+        assert_eq!(w.fighters[2].sq, sq(4, 5));
+        let violin = events[1..].iter().map(moved).find(|m| m.who == 3).unwrap();
+        assert_eq!(
+            violin.end,
+            MoveEnd::Out {
+                over: sq(6, 0),
+                hole: false
+            }
+        );
+        assert!(w.fighters[3].out);
+        assert_eq!(w.fighters[4].sq, sq(6, 6));
+        // The wall ends a line.
+        assert_eq!(line(&w, sq(2, 3), Dir::E, 4), sqs(&[(3, 3)]));
+    }
+
+    #[test]
+    fn slick_wets_then_pushes_further() {
+        let mut w = world(7, &[("UKULELE", 0, (0, 3)), ("BASS TRUMPET", 1, (2, 3))]);
+        let aims = aims_own(&w, 0);
+        assert_eq!(aims.len(), 3);
+        assert!(aims.contains(&Aim::line(Dir::E, 1)));
+        let events = act_own(&mut w, 0, &Aim::line(Dir::E, 1));
+        assert_eq!(events[0].what, What::Wet(sqs(&[(1, 3), (2, 3), (3, 3), (4, 3)])));
+        // Sent 1, plus 1 for each new wet square it slides onto.
+        assert_eq!(moved(&events[1]).path, sqs(&[(2, 3), (3, 3), (4, 3), (5, 3)]));
+        assert_eq!(events.len(), 2);
+        assert_eq!(w.wet.len(), 4);
+        // With nobody in the line it still wets it.
+        let mut w = world(7, &[("UKULELE", 0, (0, 3))]);
+        let down = Aim {
+            dir: Some(Dir::S),
+            ..Aim::nobody()
+        };
+        let events = act_own(&mut w, 0, &down);
+        assert_eq!(events, vec![Event::new(0, What::Wet(sqs(&[(0, 4), (0, 5), (0, 6)])))]);
+    }
+
+    #[test]
+    fn sticky_is_recorded() {
+        let mut w = world(5, &[("CORNET", 0, (0, 2)), ("BASS TRUMPET", 1, (3, 2))]);
+        assert_eq!(aims_own(&w, 0), vec![Aim::line(Dir::E, 1)]);
+        let events = act_own(&mut w, 0, &Aim::line(Dir::E, 1));
+        assert_eq!(events, vec![Event::new(0, What::Stuck { on: 1, dir: Dir::E })]);
+        assert_eq!(
+            w.stickies,
+            vec![StickyOn {
+                on: 1,
+                by: 0,
+                dir: Dir::E,
+                sends: 2
+            }]
+        );
+        assert_eq!(at(&w), sqs(&[(0, 2), (3, 2)]));
+        // LOW's extra square goes on the sticky.
+        let p = w.fighters[0].power;
+        act(&mut w, 0, &p, &Aim::line(Dir::E, 1), 1);
+        assert_eq!(w.stickies[1].sends, 3);
+    }
+
+    #[test]
+    fn push_at_nobody() {
+        // Nobody in reach: the push at nobody alone, and acting it changes nothing.
+        for name in ["CLARINET", "SOPRILLO SAX", "SOUSAPHONE", "TIMPANI", "MARIMBA", "CORNET"] {
+            let mut w = world(7, &[(name, 0, (0, 0)), ("BASS TRUMPET", 1, (6, 6))]);
+            assert_eq!(aims_own(&w, 0), vec![Aim::nobody()], "{name}");
+            assert_eq!(act_own(&mut w, 0, &Aim::nobody()), vec![Event::new(0, What::Nobody)]);
+            assert!(w.cracks.is_empty() && w.stickies.is_empty());
+            assert_eq!(at(&w), sqs(&[(0, 0), (6, 6)]));
+        }
+        // A wall with no free run of its length in reach, and a slick with no line to wet.
+        let mut w = world(5, &[("BASS SAX", 0, (2, 2))]);
+        for r in 0..5 {
+            for c in 0..5 {
+                if (c, r) != (2, 2) {
+                    w.holes.insert(sq(c, r));
+                }
+            }
+        }
+        assert_eq!(aims_own(&w, 0), vec![Aim::nobody()]);
+        let mut w = world(5, &[("UKULELE", 0, (0, 0))]);
+        w.walls.push(WallRun {
+            sqs: sqs(&[(1, 0), (0, 1)]),
+            until: 9.0,
+        });
+        assert_eq!(aims_own(&w, 0), vec![Aim::nobody()]);
+        // An aim missing the field its shape needs is a push at nobody too.
+        let only_dir = Aim {
+            dir: Some(Dir::E),
+            ..Aim::nobody()
+        };
+        let only_sq = Aim {
+            sq: Some(sq(1, 2)),
+            ..Aim::nobody()
+        };
+        for (name, aim) in [
+            ("CLARINET", only_dir),
+            ("SOPRILLO SAX", only_dir),
+            ("MARIMBA", only_dir),
+            ("BASS SAX", only_sq),
+            ("UKULELE", only_sq),
+            ("CORNET", only_sq),
+            ("SOUSAPHONE", only_sq),
+        ] {
+            let mut w = world(5, &[(name, 0, (0, 2)), ("BASS TRUMPET", 1, (1, 2))]);
+            assert_eq!(act_own(&mut w, 0, &aim), vec![Event::new(0, What::Nobody)], "{name}");
+            assert!(w.walls.is_empty() && w.wet.is_empty() && w.cracks.is_empty() && w.stickies.is_empty());
+            assert_eq!(at(&w), sqs(&[(0, 2), (1, 2)]));
+        }
     }
 }
