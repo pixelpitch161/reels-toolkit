@@ -5,8 +5,9 @@
 //! A ball picture is the boxing VS card's close-up ball ([`draw_big_ball`]: the glass in the fighter's colour and
 //! its look's glass, its instrument inside, the rim, the ink edge and the highlight) at every whole radius from
 //! [`BallSprites::MIN_R`] to [`BallSprites::MAX_R`], the instrument being the look's own close-up or its model
-//! ([`render_sprite`]) at its roster view, as the card draws it. The request's texts are boxing's opening hooks
-//! ([`OpeningFx`]) of the file's `picture.opening`.
+//! ([`render_sprite`]) at its roster view, as the card draws it, then inked for the stage: an ink outline round it
+//! and its colours a step stronger, so it reads at the stage's small sizes (the card's own balls are unchanged).
+//! The request's texts are boxing's opening hooks ([`OpeningFx`]) of the file's `picture.opening`.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -39,19 +40,26 @@ const RINGS: [[u8; 3]; 6] = [
     [240, 240, 240],
 ];
 
-/// The frame rate the picture is drawn at.
-const FPS: u32 = 30;
-
-/// The picture of the recorded Stage Dive match `m` under the fight file `ff`: every frame of its video, drawn on
-/// demand ([`DivePicture::frame`]), `Send + Sync`, each frame a pure function of its number.
+/// The picture of the recorded Stage Dive match `m` under the fight file `ff` at `fps` frames a second (30 or 60):
+/// every frame of its video, drawn on demand ([`DivePicture::frame`]), `Send + Sync`, each frame a pure function of
+/// its number.
 ///
 /// # Errors
 /// - [`ContentError::FightFile`]: the file is not a Stage Dive, `FightFile::validate` refuses it (with this app's
 ///   fighter names), it names a colour design a fighter does not have, or a fighter has no look in this app.
 /// - [`ContentError::Picture`]: the match was not played from this file (other fighters or another tempo), a
-///   fighter's roster view cannot be read, or the picture code panicked while it was built (caught here).
-pub fn build_dive_picture(m: Arc<Match>, ff: &FightFile) -> Result<DivePicture, ContentError> {
-    let art = dive_art(&m, ff)?;
+///   fighter's roster view cannot be read, `fps` is neither 30 nor 60, or the picture code panicked while it was
+///   built (caught here).
+pub fn build_dive_picture(m: Arc<Match>, ff: &FightFile, fps: u32) -> Result<DivePicture, ContentError> {
+    if fps != 30 && fps != 60 {
+        return Err(ContentError::Picture(PictureError::Recording(format!(
+            "a Stage Dive is drawn at 30 or 60 frames a second, not {fps}"
+        ))));
+    }
+    let art = DiveArt {
+        fps,
+        ..dive_art(&m, ff)?
+    };
     let built = catch_unwind(AssertUnwindSafe(|| DivePicture::new(m, art)));
     built.map_err(|payload| {
         ContentError::Picture(PictureError::Recording(format!(
@@ -61,7 +69,7 @@ pub fn build_dive_picture(m: Arc<Match>, ff: &FightFile) -> Result<DivePicture, 
     })
 }
 
-/// What the picture of `m` under `ff` is drawn with.
+/// What the picture of `m` under `ff` is drawn with, at 30 frames a second.
 fn dive_art(m: &Match, ff: &FightFile) -> Result<DiveArt, ContentError> {
     if ff.game != Game::StageDive {
         return Err(ContentError::field("game", "this is not a Stage Dive file"));
@@ -93,7 +101,7 @@ fn dive_art(m: &Match, ff: &FightFile) -> Result<DiveArt, ContentError> {
         colors,
         sprites,
         request: request(m, ff),
-        fps: FPS,
+        fps: 30,
     })
 }
 
@@ -159,9 +167,11 @@ fn ball(look: &dyn Look, model: &Mesh, yaw: f64, roll: f64, col: [f64; 3], r: u3
     // the card's ink edge reaches 2.5 px past the glass
     let rp = f64::from(r) - 2.5;
     let rs = ((rp * look.sprite_k()).round() as u32).clamp(1, MAX_RADIUS);
-    let inside = look
-        .title_closeup(rs)
-        .unwrap_or_else(|| render_sprite(model, rs, yaw, roll));
+    let inside = inked(
+        &look
+            .title_closeup(rs)
+            .unwrap_or_else(|| render_sprite(model, rs, yaw, roll)),
+    );
     let mut layer: RgbF = Img::new(side, side, 3);
     let mut alpha: Img<f64> = Img::new(side, side, 1);
     let c = f64::from(r);
@@ -177,6 +187,38 @@ fn ball(look: &dyn Look, model: &Mesh, yaw: f64, roll: f64, col: [f64; 3], r: u3
     }
     out
 }
+
+/// The ink drawn round the instrument inside a ball.
+const INK: [u8; 3] = [22, 18, 32];
+
+/// The instrument `spr` (RGBA) as a Stage Dive ball shows it, so it reads at the stage's small sizes: one pixel
+/// wider each way, with a one-pixel ink outline round its shape and its own colours a step stronger. The picture
+/// stays centred where `spr` was.
+fn inked(spr: &Img<u8>) -> Img<u8> {
+    let (w, h) = (spr.w + 2, spr.h + 2);
+    let solid =
+        |x: usize, y: usize| (1..=spr.w).contains(&x) && (1..=spr.h).contains(&y) && spr.px(x - 1, y - 1)[3] > 0;
+    let mut out: Img<u8> = Img::new(w, h, 4);
+    for y in 0..h {
+        for x in 0..w {
+            let px = out.px_mut(x, y);
+            if solid(x, y) {
+                let s = spr.px(x - 1, y - 1);
+                for (o, &v) in px.iter_mut().zip(&s[..3]) {
+                    *o = ((f64::from(v) - 128.0) * CONTRAST + 128.0).round().clamp(0.0, 255.0) as u8;
+                }
+                px[3] = 255;
+            } else if (x.saturating_sub(1)..=x + 1).any(|i| (y.saturating_sub(1)..=y + 1).any(|j| solid(i, j))) {
+                px[..3].copy_from_slice(&INK);
+                px[3] = 255;
+            }
+        }
+    }
+    out
+}
+
+/// How much stronger the instrument's own colours are drawn, about mid grey.
+const CONTRAST: f64 = 1.2;
 
 /// The request's texts: boxing's opening hooks of the file's `picture.opening` (the effects setting is boxing's
 /// alone, so it is not asked), the pick being the first fighter of the side whose lead the requester backs.
@@ -253,7 +295,7 @@ mod tests {
                 assert_eq!(img.px(r as usize, r as usize)[3], 255, "{name} r {r}");
                 assert_eq!(img.px(0, 0)[3], 0, "{name} r {r}");
             }
-            let pic = build_dive_picture(m, &ff).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let pic = build_dive_picture(m, &ff, 30).unwrap_or_else(|e| panic!("{name}: {e}"));
             let f = pic.frame(900);
             assert_eq!((f.w, f.h, f.c), (360, 640, 3), "{name}");
             assert!(f.data.iter().any(|&v| v != f.data[0]), "{name}: one colour");
@@ -264,8 +306,8 @@ mod tests {
     fn frames_repeat() {
         let ff = dive_file("squads", &[&["CELLO"; 3], &["TUBA"; 3]]);
         let m = played(&ff, 3);
-        let a = build_dive_picture(m.clone(), &ff).expect("the picture");
-        let b = build_dive_picture(m, &ff).expect("the picture again");
+        let a = build_dive_picture(m.clone(), &ff, 30).expect("the picture");
+        let b = build_dive_picture(m, &ff, 30).expect("the picture again");
         for f in [0, 450, 900, 1500, 1829] {
             let fa = a.frame(f);
             assert!(fa.data == a.frame(f).data, "frame {f} twice");
@@ -314,5 +356,74 @@ mod tests {
         let mut dummy = dive_file("duel", &[&["OBOE"], &["TARGET DUMMY"]]);
         dummy.fighters[1] = "TARGET DUMMY".to_string();
         assert!(dive_art(&m, &dummy).is_err());
+    }
+
+    #[test]
+    fn draws_at_30_or_60_frames_a_second() {
+        let ff = dive_file("duel", &[&["OBOE"], &["HORN"]]);
+        let m = played(&ff, 0);
+        let at30 = build_dive_picture(m.clone(), &ff, 30).expect("30 fps");
+        let at60 = build_dive_picture(m.clone(), &ff, 60).expect("60 fps");
+        assert_eq!(at30.nf(), 1830);
+        assert_eq!(at60.nf(), 3660);
+        // the same moment at either rate
+        for f in [0, 450, 900] {
+            assert!(
+                at30.frame(f).data == at60.frame(2 * f).data,
+                "frame {f} at 30 is frame {} at 60",
+                2 * f
+            );
+        }
+        for fps in [0, 24, 25, 50, 120] {
+            let e = build_dive_picture(m.clone(), &ff, fps)
+                .expect_err("refused")
+                .to_string();
+            assert!(e.contains("30 or 60 frames a second"), "{fps}: {e}");
+        }
+    }
+
+    #[test]
+    fn the_instrument_is_inked() {
+        // one bright pixel in the middle of a 3 x 3 sprite
+        let mut spr: Img<u8> = Img::new(3, 3, 4);
+        spr.px_mut(1, 1).copy_from_slice(&[228, 128, 28, 255]);
+        let out = inked(&spr);
+        assert_eq!((out.w, out.h, out.c), (5, 5, 4));
+        // its colours a step stronger, about mid grey
+        assert_eq!(out.px(2, 2), &[248, 128, 8, 255]);
+        for y in 0..5 {
+            for x in 0..5 {
+                let ring = (1..=3).contains(&x) && (1..=3).contains(&y) && (x, y) != (2, 2);
+                let want: &[u8] = if ring {
+                    &[22, 18, 32, 255]
+                } else if (x, y) == (2, 2) {
+                    out.px(2, 2)
+                } else {
+                    &[0; 4]
+                };
+                assert_eq!(out.px(x, y), want, "({x}, {y})");
+            }
+        }
+    }
+
+    #[test]
+    fn the_balls_instrument_stands_out() {
+        // the trombone, a thin line on a pale green ball (stills #19): at the stage's sizes, its ball has dark ink
+        let cfg = roster().iter().find(|f| f.name == "TROMBONE").expect("in the roster");
+        let balls = balls_of(cfg, 0, 0).expect("the balls");
+        for r in [14u32, 20] {
+            let img = &balls.by_radius[(r - BallSprites::MIN_R) as usize];
+            let c = f64::from(r);
+            // pixels well inside the glass (clear of the rim and the ink edge) that are near-black
+            let dark = (0..img.h)
+                .flat_map(|y| (0..img.w).map(move |x| (x, y)))
+                .filter(|&(x, y)| {
+                    let (dx, dy) = (x as f64 + 0.5 - c, y as f64 + 0.5 - c);
+                    dx * dx + dy * dy < (c - 5.0) * (c - 5.0)
+                })
+                .filter(|&(x, y)| img.px(x, y)[..3].iter().all(|&v| v < 60))
+                .count();
+            assert!(dark >= r as usize, "r {r}: {dark} dark pixels inside the glass");
+        }
     }
 }
