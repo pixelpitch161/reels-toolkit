@@ -61,6 +61,18 @@ impl Places {
         list[i.max(1) - 1].1
     }
 
+    /// When fighter `f` came onto the square it stands on at `t` (minus infinity when it has stood there from the
+    /// start), or `None` when it is off the stage.
+    pub fn arrived(&self, f: usize, t: f64) -> Option<f64> {
+        let list = self.changes.get(f)?;
+        let mut i = list.partition_point(|&(from, _)| from <= t).max(1) - 1;
+        let sq = list[i].1?;
+        while i > 0 && list[i - 1].1 == Some(sq) {
+            i -= 1;
+        }
+        Some(list[i].0)
+    }
+
     /// The fighters on the stage at `t` and their squares, in fighter order.
     pub fn on_stage(&self, t: f64) -> Vec<(usize, Sq)> {
         (0..self.changes.len())

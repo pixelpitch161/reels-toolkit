@@ -272,6 +272,8 @@ pub struct Strike {
     pub t: f64,
     /// Where the mover stood.
     pub from: Sq,
+    /// When the mover came onto `from` (its last step's landing): nothing of the strike shows before it.
+    pub ready: f64,
     /// The fighters it moved (the mover's own moves left out).
     pub hits: Vec<Hit>,
     /// The mover's own move in it (a roll, walking on, a bounce back), its squares.
@@ -305,6 +307,7 @@ impl Default for Strike {
         Strike {
             t: 0.0,
             from: Sq::new(0, 0),
+            ready: f64::NEG_INFINITY,
             hits: Vec::new(),
             mover_path: Vec::new(),
             cracked: Vec::new(),
@@ -323,6 +326,21 @@ impl Default for Strike {
 }
 
 impl Strike {
+    /// How long after the strike `t` is (before it: below 0), as a drawing whose lead-in starts `lead` seconds before
+    /// the strike sees it: when the mover came onto its square later than that, the lead-in is pressed into the
+    /// time it had, so nothing leaves the square before the mover is on it.
+    pub fn age(&self, t: f64, lead: f64) -> f64 {
+        let age = t - self.t;
+        let room = self.t - self.ready;
+        if age >= 0.0 || room >= lead {
+            age
+        } else if room <= 0.0 {
+            f64::NEG_INFINITY
+        } else {
+            age * lead / room
+        }
+    }
+
     /// Whether it did anything to draw beyond bracing or marking.
     fn acts(&self) -> bool {
         !(self.hits.is_empty()
@@ -597,10 +615,12 @@ impl Powers {
             let i = match strikes.iter().position(|s| s.t == e.t_strike) {
                 Some(i) => i,
                 None => {
-                    let from = places.at(who, e.t_strike - 1e-6).unwrap_or(m.fighters[who].start);
+                    let before = e.t_strike - 1e-6;
+                    let from = places.at(who, before).unwrap_or(m.fighters[who].start);
                     strikes.push(Strike {
                         t: e.t_strike,
                         from,
+                        ready: places.arrived(who, before).unwrap_or(f64::NEG_INFINITY),
                         ..Strike::default()
                     });
                     strikes.len() - 1
@@ -659,6 +679,7 @@ impl Powers {
             strikes.push(Strike {
                 t: turn.t_one,
                 from,
+                ready: places.arrived(who, turn.t_one - 1e-6).unwrap_or(f64::NEG_INFINITY),
                 nobody: true,
                 ..Strike::default()
             });
@@ -812,7 +833,7 @@ pub(super) fn links(s: &Strike) -> Vec<Sq> {
 mod tests {
     use super::*;
     use crate::dive::pen::View;
-    use crate::dive::tests::{every_kit, matches};
+    use crate::dive::tests::{cracking, every_kit, matches};
     use crate::img::{Img, Rgb8};
     use bf_stagedive::kit::KITS;
 
@@ -871,6 +892,55 @@ mod tests {
                 assert!(shown > 30, "{}: its strike at {:.2} shows ({shown} px)", k.fighter, s.t);
             }
         }
+    }
+
+    /// Strike `k` of the play `p` alone, its special's gather included, drawn at `t`: the pixels it lights.
+    fn alone(m: &Match, fs: &Fighters, p: &Play, k: usize, t: f64) -> usize {
+        let mut q = p.clone();
+        q.strikes = vec![p.strikes[k].clone()];
+        let pw = Powers {
+            geo: Geo::new(m.stage),
+            plays: vec![q],
+            pops: Vec::new(),
+            streaks: Vec::new(),
+        };
+        let mut img: Rgb8 = Img::new(360, 640, 3);
+        let cols: Vec<V3> = (0..m.fighters.len()).map(|_| [200.0; 3]).collect();
+        let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
+        pw.draw(&mut pen, t, fs, &cols, &cols);
+        lit(&img)
+    }
+
+    /// Over every strike of the fixtures, nothing of it shows before the mover came onto the square it strikes from:
+    /// a lead-in longer than the time the mover had is pressed into that time.
+    #[test]
+    fn nothing_leaves_a_square_before_the_mover_is_on_it() {
+        let (mut checked, mut pressed) = (0, 0);
+        for (i, m) in matches().iter().chain([cracking()]).chain(every_kit()).enumerate() {
+            let geo = Geo::new(m.stage);
+            let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
+            for p in pw.plays() {
+                for (k, s) in p.strikes.iter().enumerate() {
+                    if s.t - s.ready < 0.9 {
+                        pressed += 1;
+                    }
+                    for before in [0.001, 0.05, 0.1, 0.2, 0.4, 0.7] {
+                        let t = s.ready - before;
+                        if t < p.t_start || t >= s.t {
+                            continue;
+                        }
+                        checked += 1;
+                        let shown = alone(m, &fs, p, k, t);
+                        assert_eq!(
+                            shown, 0,
+                            "match {i}: fighter {}'s strike at {:.3} shows at {t:.3}, before it came onto {:?} at {:.3}",
+                            p.who, s.t, s.from, s.ready
+                        );
+                    }
+                }
+            }
+        }
+        assert!(checked > 300 && pressed > 100, "{checked} checked, {pressed} pressed");
     }
 
     #[test]

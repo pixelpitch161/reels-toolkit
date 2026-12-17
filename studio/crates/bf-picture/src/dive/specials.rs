@@ -19,14 +19,18 @@ use super::stage::{INK, LED_TOP, mix};
 use crate::bold::px;
 use crate::camera::V3;
 
-/// Draws the special `sp` fired in the play `p` at `t`.
+/// How long before its first strike a special gathers on its mover.
+const GATHER: f64 = 0.9;
+
+/// Draws the special `sp` fired in the play `p` at `t`. Every lead-in before a strike starts no earlier than the
+/// mover came onto the square it strikes from ([`Strike::age`]).
 pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
     let col = scene.color(p.who);
     let hi = mix(col, WHITE, 0.6);
     let me = scene.at(p.strikes.first().map_or(Sq::new(0, 0), |s| s.from));
-    // the special gathers on the mover until its first strike, and bursts out as it strikes
-    let first = p.strikes.first().map_or(p.t_one, |s| s.t);
-    let u = seg(t, first - 0.9, first);
+    // the special gathers on the mover until its first strike (from when the mover is on its square), and bursts
+    // out as it strikes
+    let u = p.strikes.first().map_or(0.0, |s| seg(s.age(t, GATHER), -GATHER, 0.0));
     if u > 0.0 && u < 1.0 {
         fx.glow(me, 16.0 + 26.0 * u, col, 0.8);
         fx.ring(me, 34.0 * (1.0 - u) + 10.0, 2.0, WHITE, u);
@@ -35,7 +39,7 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
     if sp.copy
         && let Some(s) = p.strikes.first()
     {
-        mirror(fx, scene, s, col, t - s.t);
+        mirror(fx, scene, s, col, s.age(t, 0.6));
     }
     match sp.form {
         Form::TwoPushes | Form::ThreePushes | Form::ManyPushes => {
@@ -46,7 +50,7 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
         }
         Form::BigRing => {
             for s in &p.strikes {
-                big_ring(fx, scene, p, s, col, t - s.t);
+                big_ring(fx, scene, p, s, col, s.age(t, 0.7));
             }
         }
         Form::Line => {
@@ -56,17 +60,17 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
         }
         Form::Wave => {
             for s in &p.strikes {
-                wave(fx, scene, p, s, col, t - s.t, t);
+                wave(fx, scene, p, s, col, s.age(t, 0.55), t);
             }
         }
         Form::EveryEnemy => {
             for s in &p.strikes {
-                every(fx, scene, s, col, t - s.t);
+                every(fx, scene, s, col, s.age(t, 0.6));
             }
         }
         Form::Swarm => {
             for s in &p.strikes {
-                swarm(fx, scene, s, col, hi, t - s.t, t);
+                swarm(fx, scene, s, col, hi, s.age(t, 0.45), t);
             }
         }
         Form::Drop => {
@@ -79,22 +83,22 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
         }
         Form::Giant => {
             for s in &p.strikes {
-                giant(fx, scene, p, s, col, t - s.t, t);
+                giant(fx, scene, p, s, col, s.age(t, 0.6), t);
             }
         }
         Form::BigFan => {
             for s in &p.strikes {
-                big_fan(fx, scene, p, s, col, t - s.t);
+                big_fan(fx, scene, p, s, col, s.age(t, 0.04));
             }
         }
         Form::Chain => {
             for s in &p.strikes {
-                bolt(fx, scene, s, col, t - s.t, t);
+                bolt(fx, scene, s, col, s.age(t, 0.08), t);
             }
         }
         Form::Sticky => {
             for s in &p.strikes {
-                orb(fx, scene, s, col, t - s.t, t);
+                orb(fx, scene, s, col, s.age(t, 0.4), t);
             }
         }
         Form::Guard => {
@@ -106,15 +110,15 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
         Form::Freeze => {
             for s in &p.strikes {
                 draw_strike(fx, scene, p, s, t);
-                freeze(fx, scene, s, t - s.t, t);
+                freeze(fx, scene, s, s.age(t, 0.5), t);
             }
         }
         Form::Wall => {
             for s in &p.strikes {
                 if sp.own == Own::FogBank {
-                    fog(fx, scene, s, t - s.t, t);
+                    fog(fx, scene, s, s.age(t, 0.4), t);
                 } else {
-                    pillars(fx, scene, s, col, t - s.t);
+                    pillars(fx, scene, s, col, s.age(t, 0.2));
                 }
                 draw_strike(fx, scene, p, s, t);
             }
@@ -343,18 +347,26 @@ fn swarm(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, hi: V3, age: f64, t: f
 /// (`leap`) the fighter itself comes down on it instead.
 fn drops(fx: &mut Fx, scene: &Scene, p: &Play, col: V3, leap: bool, t: f64) {
     let k = fx.k;
+    // it aims once the mover is on the square it fires from
+    let aim = p.strikes.first().map_or(p.t_start, |s| s.ready.max(p.t_start));
     for (i, &m) in p.marked.iter().enumerate() {
         let near = |q: Sq| (q.c - m.c).abs().max((q.r - m.r).abs()) <= 1;
-        let land = p
-            .strikes
-            .iter()
-            .find(|s| s.hits.iter().any(|h| near(h.at)))
-            .map_or(p.t_one + i as f64 * p.beat, |s| s.t);
-        let age = t - land;
+        let strike = p.strikes.iter().find(|s| s.hits.iter().any(|h| near(h.at)));
+        let land = strike.map_or(p.t_one + i as f64 * p.beat, |s| s.t);
+        // the speaker's fall, pressed into the time since the mover came onto its square
+        let age = match strike {
+            Some(s) => s.age(t, 0.6),
+            None => Strike {
+                t: land,
+                ready: aim,
+                ..Strike::default()
+            }
+            .age(t, 0.6),
+        };
         let (sx, sy) = scene.geo.tc(f64::from(m.c), f64::from(m.r));
         // the target on the square while it aims
-        if t >= p.t_start && age < 0.0 {
-            let a = seg(t, p.t_start, p.t_start + 0.3);
+        if t >= aim && t < land {
+            let a = seg(t, aim, aim + 0.3);
             let r = (21.0 + 2.0 * dmath::sin(t * 9.0)) * k;
             fx.ring((sx, sy), r / k, 2.5, col, a);
             fx.thin((sx - r, sy), (sx + r, sy), 1.5, col, 0.8 * a);
@@ -596,13 +608,13 @@ fn trick(fx: &mut Fx, scene: &Scene, p: &Play, own: Own, col: V3, hi: V3, t: f64
     for s in &p.strikes {
         let age = t - s.t;
         match own {
-            Own::Rewind => rewind(fx, scene, p, s, col, age, t),
-            Own::LightsOut => lights_out(fx, scene, s, col, age),
+            Own::Rewind => rewind(fx, scene, p, s, col, s.age(t, 0.3), t),
+            Own::LightsOut => lights_out(fx, scene, s, col, s.age(t, 0.6)),
             Own::MakeLight => {
                 draw_strike(fx, scene, p, s, t);
                 feathers(fx, scene, s, hi, age, t);
             }
-            Own::Unstoppable => dart(fx, scene, s, col, age),
+            Own::Unstoppable => dart(fx, scene, s, col, s.age(t, 0.2)),
             _ => {
                 // a trick without a picture of its own: its own push
                 draw_strike(fx, scene, p, s, t);

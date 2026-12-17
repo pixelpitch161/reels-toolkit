@@ -72,15 +72,41 @@ fn to_edge(s: Sq, d: Dir, n: u8) -> f64 {
     f64::from(k.max(1)) + 0.4
 }
 
-/// One strike of a fighter's own power in its own look.
-pub(super) fn draw_strike(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f64) {
-    let age = t - s.t;
-    if !(-0.9..1.3).contains(&age) {
-        return;
+/// How long before its strike a motif's drawing starts (what flies to the target, winds up or swells).
+pub(super) fn lead(motif: Motif) -> f64 {
+    use Motif::*;
+    match motif {
+        Blasts | Pads => 0.05,
+        Lightning => 0.06,
+        Hum | Rests | Strings | Swan | Twelfth => 0.1,
+        Lever | Piercing => 0.12,
+        BowBlade | Flame | Lance => 0.14,
+        Paradiddle | Rake => 0.15,
+        Endpin | Foghorn | Pipes | Steamroller | Walking => 0.2,
+        Kettles => 0.22,
+        Bell => 0.25,
+        Embrace => 0.28,
+        Cables | Hammer | Keys | Pick | Plunger | Wings => 0.3,
+        Bellows | Serpent | UBend => 0.32,
+        Drill | Hornets | WreckingBall => 0.35,
+        Tiptoe | Triad => 0.36,
+        Afterglow | Bag | TuningA => 0.4,
+        Echo | LiveWire | Mallets | Record => 0.45,
+        Cobra | Surf => 0.5,
+        BeachBall | Drumheads | Shell => 0.62,
     }
+}
+
+/// One strike of a fighter's own power in its own look, its lead-in ([`lead`]) starting no earlier than the mover
+/// came onto the square it strikes from ([`Strike::age`]).
+pub(super) fn draw_strike(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f64) {
     let Some(look) = p.look else {
         return;
     };
+    let age = s.age(t, lead(look.motif));
+    if !(-0.9..1.3).contains(&age) {
+        return;
+    }
     match look.motif.shape() {
         Shape::Shove => shove(fx, scene, p, s, look, age, t),
         Shape::Stomp => stomp(fx, scene, p, s, look, age, t),
