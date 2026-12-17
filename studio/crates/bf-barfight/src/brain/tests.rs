@@ -251,13 +251,13 @@ fn opens_for_the_next_shooter() {
     }
 }
 
-/// An opening is worth what its hole adds to the next shooter's best, not that best. The teammate pops B0 (30 HP)
+/// R30: an opening is an option only where its hole adds to the next shooter's best. The teammate pops B0 (30 HP)
 /// down its own clear line next turn, hole or no hole: 30 and 150 for the pop. Cover hides B0 and B1 from the shooter
-/// (`dmg` 0.4), whose one clear shot is a weak 52 on B2. Its openings add nothing for the teammate, so they are worth
-/// nothing (0.6 of the teammate's 180 would be 108), and the weak shot is taken. With B2 popped as well, the shooter's
-/// shots only bite cover and every option, an opening as much as a shot, is worth its draw alone.
+/// (`dmg` 0.4), whose one clear shot is a weak 52 on B2. Its openings add nothing for the teammate, so they are no
+/// option and draw no jitter, and the weak shot is taken. With B2 popped as well, the shooter's shots only bite cover:
+/// still no opening is offered, so the shot whose draw is higher is taken, and never an opening on a coin flip.
 #[test]
-fn opening_that_adds_nothing_is_worth_nothing() {
+fn opening_that_adds_nothing_is_no_option() {
     let mut balls = vec![
         ball(A, 0, SHOOTER),
         ball(A, 1, [121.0, 521.0]),
@@ -295,37 +295,37 @@ fn opening_that_adds_nothing_is_worth_nothing() {
         let d = decide(&w, A, 0, &plain, &[], 0.4, &ctx, Some(1), &mut rng);
         assert_eq!(d.choice, Choice::Shot { target: 4, variant: 0 }, "seed {seed}");
         assert!(near(d.value, 52.0), "seed {seed}: {}", d.value);
-        // a draw for each shot, then one for each opening: the openings were weighed
-        assert!(drew(&mut rng, seed, 3 + 2), "seed {seed}");
+        // a draw for each shot and none for the openings
+        assert!(drew(&mut rng, seed, 3), "seed {seed}");
     }
 
     w.balls[4].hp = 0.0;
-    let options = [
+    let shots = [
         Choice::Shot { target: 2, variant: 0 },
         Choice::Shot { target: 3, variant: 0 },
-        Choice::Open { blocked: 2, variant: 0 },
-        Choice::Open { blocked: 3, variant: 0 },
     ];
-    let mut openings = 0;
+    let mut taken = [0; 2];
     for seed in 0..40 {
-        let d = decide(&w, A, 0, &plain, &[], 0.4, &ctx, Some(1), &mut Generator::new(seed));
         let mut rng = Generator::new(seed);
-        let draws: Vec<f64> = options.iter().map(|_| rng.uniform(-6.0, 6.0)).collect();
-        // the first of the highest draws
-        let best = (0..draws.len()).fold(0, |b, k| if draws[k] > draws[b] { k } else { b });
-        assert_eq!((&d.choice, d.value), (&options[best], draws[best]), "seed {seed}");
-        openings += usize::from(best >= 2);
+        let d = decide(&w, A, 0, &plain, &[], 0.4, &ctx, Some(1), &mut rng);
+        let mut draws = Generator::new(seed);
+        let draws = [draws.uniform(-6.0, 6.0), draws.uniform(-6.0, 6.0)];
+        // the first of the higher draws
+        let best = usize::from(draws[1] > draws[0]);
+        assert_eq!((&d.choice, d.value), (&shots[best], draws[best]), "seed {seed}");
+        assert!(drew(&mut rng, seed, 2), "seed {seed}");
+        taken[best] += 1;
     }
-    assert!(openings > 0);
+    assert!(taken[0] > 0 && taken[1] > 0, "{taken:?}");
 }
 
-/// An opening is worth nothing, not less, where its hole takes away from the next shooter's best. The teammate's
-/// pierce down at B0 (115) runs on into a small note, which keeps it off the friend just behind B0. The shooter's
-/// opening at B1, which that note hides, would open it, and the pierce would go on into the friend (86.25, so worth
-/// 28.75; B1's dome takes the teammate's shot at it). A thick note in front of B0 hides it from the shooter, so the
-/// shooter's shots only bite cover, and every option, that opening too, is worth its draw alone.
+/// R30: an opening whose hole takes away from the next shooter's best is no option either. The teammate's pierce
+/// down at B0 (115) runs on into a small note, which keeps it off the friend just behind B0. The shooter's opening at
+/// B1, which that note hides, would open it, and the pierce would go on into the friend (86.25, so worth 28.75; B1's
+/// dome takes the teammate's shot at it). A thick note in front of B0 hides it from the shooter, so the shooter's shots
+/// only bite cover; neither opening adds anything, so only the two shots are weighed, each worth its draw.
 #[test]
-fn opening_that_takes_away_is_worth_nothing() {
+fn opening_that_takes_away_is_no_option() {
     let mut balls = vec![
         ball(A, 0, [100.0, 334.0]),
         ball(A, 1, [300.0, 100.0]),
@@ -357,23 +357,91 @@ fn opening_that_takes_away_is_worth_nothing() {
     let mut scratch = w.clone();
     assert_eq!(brain.look_ahead(&w, 1, &mut scratch), 115.0);
     assert_eq!(brain.look_ahead(&opened, 1, &mut scratch), 115.0 - 86.25);
-    let options = [
+    let shots = [
         Choice::Shot { target: 3, variant: 0 },
         Choice::Shot { target: 4, variant: 0 },
-        Choice::Open { blocked: 3, variant: 0 },
-        Choice::Open { blocked: 4, variant: 0 },
     ];
-    let mut taken = 0;
+    let mut taken = [0; 2];
     for seed in 0..40 {
-        let d = decide(&w, A, 0, &pierce, &[], 1.0, &ctx, Some(1), &mut Generator::new(seed));
         let mut rng = Generator::new(seed);
-        let draws: Vec<f64> = options.iter().map(|_| rng.uniform(-6.0, 6.0)).collect();
-        // the first of the highest draws
-        let best = (0..draws.len()).fold(0, |b, k| if draws[k] > draws[b] { k } else { b });
-        assert_eq!((&d.choice, d.value), (&options[best], draws[best]), "seed {seed}");
-        taken += usize::from(best == 3);
+        let d = decide(&w, A, 0, &pierce, &[], 1.0, &ctx, Some(1), &mut rng);
+        let mut draws = Generator::new(seed);
+        let draws = [draws.uniform(-6.0, 6.0), draws.uniform(-6.0, 6.0)];
+        // the first of the higher draws
+        let best = usize::from(draws[1] > draws[0]);
+        assert_eq!((&d.choice, d.value), (&shots[best], draws[best]), "seed {seed}");
+        assert!(drew(&mut rng, seed, 2), "seed {seed}");
+        taken[best] += 1;
     }
-    assert!(taken > 0);
+    assert!(taken[0] > 0 && taken[1] > 0, "{taken:?}");
+}
+
+/// R30: an opening must bite cover. A note hides the lone enemy ball (60 HP) from the shooter, but its bank shot flies
+/// round the note, off the top or the bottom edge, and hits the ball for a weak 52 at `dmg` 0.4, biting nothing.
+/// Landed, that hit would leave the ball 8 HP for the shooter to finish next turn, worth 1158 to it against 52 now;
+/// but it opens no way, so it is no opening and draws no jitter: the shot is weighed as the shot it is.
+#[test]
+fn no_opening_without_a_bite() {
+    let mut balls = vec![ball(A, 0, SHOOTER), ball(B, 0, [500.0, 321.0])];
+    balls[1].hp = 60.0;
+    // on the straight line between the two
+    let w = world(balls, &[head(300.0, 321.0, 0.3)]);
+    let bank = kit_of(Flight::Bank, Landing::Plain);
+    // the premise: the note hides the ball, and both shapes of the bank shot hit it for 52 and bite nothing
+    assert!(hidden(&w, 0, 1));
+    for variant in 0..2 {
+        let p = fire(&w, 0, &bank.attack, 0.4, variant, [500.0, 321.0]);
+        assert_eq!(p.hits.len(), 1, "variant {variant}");
+        assert!(p.hits[0].ball == 1 && near(p.hits[0].damage, 52.0), "variant {variant}");
+        assert!(p.bites.is_empty(), "variant {variant}");
+    }
+    let ctx = SpecialCtx::default();
+    for seed in 0..8 {
+        let mut rng = Generator::new(seed);
+        let d = decide(&w, A, 0, &bank, &[], 0.4, &ctx, None, &mut rng);
+        assert!(
+            matches!(d.choice, Choice::Shot { target: 1, .. }),
+            "seed {seed}: {:?}",
+            d.choice
+        );
+        assert!(near(d.value, 52.0), "seed {seed}: {}", d.value);
+        // a draw for each shape of the shot, none for an opening
+        assert!(drew(&mut rng, seed, 2), "seed {seed}");
+    }
+}
+
+/// R30 keeps FR2 out of the draws: an opening FR2 drops is still an option that draws its jitter, though it is never
+/// taken. The shooter's blast at the hidden B0 lands on the small note in front of it and catches the friend beside
+/// the note, so FR2 drops both the shot and the opening; but the blast's bite opens the note, through which the
+/// shooter (planning for itself) would blast B0 clean next turn, 110. With nothing kept, the shooter falls back on the
+/// shot, and two jitters are drawn: the shot's and the opening's.
+#[test]
+fn dropped_opening_still_draws() {
+    let balls = vec![
+        ball(A, 0, SHOOTER),
+        ball(A, 1, [421.0, 380.0]),
+        ball(B, 0, [521.0, 321.0]),
+    ];
+    let w = world(balls, &[head(421.0, 321.0, 0.15)]);
+    let blast = kit_of(Straight, Landing::Area { r: 64.0 });
+    // the premise: the note hides B0; the blast at it hits the friend alone and bites the note away, after which the
+    // blast reaches B0 and misses the friend
+    assert!(hidden(&w, 0, 2));
+    let at_b0 = fire(&w, 0, &blast.attack, 1.0, 0, [521.0, 321.0]);
+    assert!(at_b0.hits.iter().all(|h| h.ball == 1) && !at_b0.hits.is_empty());
+    assert!(!at_b0.bites.is_empty());
+    let mut opened = w.clone();
+    apply(&mut opened, &at_b0, OPENING);
+    let through = fire(&opened, 0, &blast.attack, 1.0, 0, [521.0, 321.0]);
+    let hits: Vec<_> = through.hits.iter().map(|h| (h.ball, h.damage)).collect();
+    assert_eq!(hits, [(2, 110.0)]);
+    let ctx = SpecialCtx::default();
+    for seed in 0..8 {
+        let mut rng = Generator::new(seed);
+        let d = decide(&w, A, 0, &blast, &[], 1.0, &ctx, None, &mut rng);
+        assert_eq!(d.choice, Choice::Shot { target: 2, variant: 0 }, "seed {seed}");
+        assert!(drew(&mut rng, seed, 1 + 1), "seed {seed}");
+    }
 }
 
 /// A special that does more than the normal attack is fired: Trumpet's DOUBLE TONGUE, two shots of 117 and 40 for a

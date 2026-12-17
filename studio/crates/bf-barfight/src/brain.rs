@@ -21,18 +21,20 @@
 //! Friendly fire (FR2): an option that hurts a friend is dropped unless the enemy loses more than the side does.
 //!
 //! Opening a way (AM1): where no option left takes HP off the enemy, or the best is worth under 60, the shooter also
-//! weighs its normal attack, in every shape, at each live enemy ball that cover hides from it (the straight line
-//! between their middles crosses cover), fired to open a way on purpose. Such an opening is worth 0.6 of what it adds
-//! to the side's next shooter's best: that shooter's best value on the world after the opening less its best on the
-//! world as it stands, and nothing where the opening adds nothing or takes away. A best is the most that shooter's
-//! normal attack and the same specials are worth, weighed as above but with no jitter and no opening of its own, or 0
-//! where FR2 keeps none of them. FR2 drops an opening that hurts a friend as it drops any shot.
+//! looks at its normal attack, in every shape, at each live enemy ball that cover hides from it (the straight line
+//! between their middles crosses cover), fired to open a way on purpose. Such a shot is an opening only where it bites
+//! cover and what it adds to the side's next shooter's best is above 0: that shooter's best value on the world after
+//! the shot less its best on the world as it stands. An opening is worth 0.6 of what it adds. A shot that bites
+//! nothing, or whose hole adds nothing or takes away, is no opening (it is weighed as the plain shot it is), so a way
+//! is never opened on purpose on the jitter alone. A best is the most that shooter's normal attack and the same
+//! specials are worth, weighed as above but with no jitter and no opening of its own, or 0 where FR2 keeps none of
+//! them. FR2 drops an opening that hurts a friend as it drops any shot.
 //!
 //! The highest value wins, the earlier option where two are level. Where FR2 leaves no option at all, the shooter
 //! fires its normal attack at the nearest live enemy ball in its first shape, weighed as usual. The match's generator
-//! draws each option's jitter as the option is weighed, in the options' order, an opening's after all the others;
-//! whether an option is dropped never changes what is drawn, so the same world, choices and generator always make the
-//! same decision.
+//! draws each option's jitter as the option is weighed, in the options' order, the openings' after all the others
+//! (none for a shot that is no opening); whether an option is dropped never changes what is drawn, so the same world,
+//! choices and generator always make the same decision.
 
 use std::mem;
 
@@ -153,8 +155,8 @@ pub fn decide(
     let shapes = flight::variants(kit.attack.flight);
     let best = best_of(&weighed).map(|k| weighed[k].value);
     if best.is_none_or(|v| v < WEAK) || !weighed.iter().any(|o| o.kept && o.enemy > 0.0) {
-        // whom the openings are for, and that ball's best with no opening: looked ahead to once, for the first opening
-        // FR2 keeps
+        // whom the openings are for, and that ball's best with no opening: looked ahead to once, for the first shot
+        // that bites
         let planner = next.unwrap_or(shooter);
         let mut before = None;
         for (k, &blocked) in enemies.iter().enumerate() {
@@ -165,16 +167,21 @@ pub fn decide(
                 // the normal attack's plan at this ball in this shape: the normal attacks come first among the
                 // options, the enemy balls' in their order, a shape each
                 let plan = k * usize::from(shapes) + usize::from(variant);
-                let jitter = rng.uniform(-JITTER, JITTER);
+                if plans[plan].bites.is_empty() {
+                    // it opens no way
+                    continue;
+                }
                 let (opened, outcome) = brain.land(world, &plans[plan], true);
-                // what the hole adds to the planner's best: nothing where it takes away, or where FR2 drops the opening
-                let gain = if outcome.kept() {
-                    let after = brain.look_ahead(&opened, planner, &mut scratch);
-                    let before = *before.get_or_insert_with(|| brain.look_ahead(world, planner, &mut scratch));
-                    (after - before).max(0.0)
-                } else {
-                    0.0
-                };
+                // what the hole adds to the planner's best, whether or not FR2 keeps the opening: nothing more is drawn
+                // for an opening FR2 drops than for one it keeps
+                let after = brain.look_ahead(&opened, planner, &mut scratch);
+                let before = *before.get_or_insert_with(|| brain.look_ahead(world, planner, &mut scratch));
+                let gain = after - before;
+                if gain <= 0.0 {
+                    // the hole adds nothing, or takes away
+                    continue;
+                }
+                let jitter = rng.uniform(-JITTER, JITTER);
                 weighed.push(Weighed {
                     choice: Choice::Open { blocked, variant },
                     plan,
