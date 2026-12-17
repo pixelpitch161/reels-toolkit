@@ -403,8 +403,13 @@ pub fn bar_levels(m: &Match, ff: &FightFile, st: &Soundtrack) -> Result<BarLevel
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::sync::Arc;
+
     use super::*;
     use bf_core::fightfile::BarSettings;
+    use bf_sound::music::Samples;
+    use bf_sound::music::layers::{CRASH, Instrument, KICK, LayeredBed, SNARE};
+    use bf_sound::{Bed, Mix};
 
     /// The Studio's FLUTE vs TROMBONE as a Bar Fight, `balls` a side, at its tempo (34 bars, the K.O. window turn
     /// 14), with no handicap.
@@ -465,5 +470,268 @@ pub(crate) mod tests {
         let (step, click) = loop_join(&st.master);
         assert!(step <= 6.0 && !click, "the loop join: {step:.1} dB, click {click}");
         assert_eq!(build_bar_soundtrack(&m, &ff).expect("again").master, st.master);
+    }
+
+    /// An instrument whose every note is four samples of its MIDI note, whatever its length and strength: where
+    /// notes start, a bus's sample is the sum of their notes.
+    struct Midi;
+
+    impl Instrument for Midi {
+        fn strike(&self, _: &MusicCtx, midi: i32, _: f64, _: f64) -> Samples {
+            Ok(vec![f64::from(midi); 4])
+        }
+    }
+
+    /// The big top's Composed band (its layers' kinds and ranges, its table, its groove's patterns and its 4 ms
+    /// push) on its own instruments, or with `midi` on [`Midi`] notes at gain 1, centred. Every layer plays on a bus
+    /// of its own name, so what each one plays is read off its bus.
+    fn big_top_by_layer(midi: bool) -> LayeredBed {
+        use crate::themes::big_top::{BigTopClassic, layers};
+        let mut band = layers::layers();
+        for l in &mut band {
+            l.bus = l.name;
+            if midi {
+                (l.inst, l.gain, l.pan) = (Arc::new(Midi), 1.0, 0.0);
+            }
+        }
+        LayeredBed::new(Box::new(BigTopClassic::new()), band, layers::TABLE, Vec::new(), 1)
+            .and_then(|bed| bed.with_groove(&layers::GROOVE))
+            .expect("the big top's band")
+    }
+
+    /// The big top's layers that its fight's groove leaves out: they come in only after the K.O., for the victory and
+    /// the build into frame 0.
+    const NOT_IN_THE_FIGHT: [&str; 4] = ["tambourine", "roll", "oom", "riser"];
+
+    /// A Bar Fight under the big top: the fight file, and the music's reading of a match of it.
+    fn big_top_match() -> (FightFile, BarSound) {
+        let ff = bar_file(3);
+        assert_eq!(ff.music.theme, "big_top");
+        let m = ko_match(&ff, 1);
+        let sound = BarSound::of(&m).expect("the match's sound");
+        (ff, sound)
+    }
+
+    /// The match's score with `turns` in place of its own, and no K.O.
+    fn with_turns(sound: &BarSound, turns: Vec<BarTurn>) -> BarScore {
+        BarScore {
+            turns,
+            ko: None,
+            victory: None,
+            ..sound.score.clone()
+        }
+    }
+
+    /// `bed`'s part of the match `score`.
+    fn band(bed: &LayeredBed, ctx: &MusicCtx, score: &BarScore) -> Mix {
+        let mut mix = Mix::new(ctx.show.grid.dur + bf_sound::score::MIX_ROOM);
+        bed.play_bar_fight(ctx, &mut mix, score).expect("the band");
+        mix
+    }
+
+    /// The [`Midi`] notes that start on bus `bus` from `t0` up to `t1`: each start, seconds, and the sum of the
+    /// notes that start there.
+    fn onsets(mix: &Mix, bus: &str, t0: f64, t1: f64) -> Vec<(f64, i32)> {
+        let Some(x) = mix.bus(bus) else {
+            return Vec::new();
+        };
+        // a centred note's share in the left channel
+        let unit = bf_core::dmath::cos(bf_core::dmath::PI / 4.0);
+        let i0 = ((t0 * bf_sound::SRF).round() as usize).max(1);
+        let i1 = ((t1 * bf_sound::SRF).round() as usize).min(x.len());
+        (i0..i1)
+            .filter(|&i| x[i][0] != 0.0 && x[i - 1][0] == 0.0)
+            .map(|i| (i as f64 / bf_sound::SRF, (x[i][0] / unit).round() as i32))
+            .collect()
+    }
+
+    /// The notes that start on bus `bus` of `with` and not of `without`, from `t0` up to `t1`, as [`onsets`] reads
+    /// them.
+    fn added(with: &Mix, without: &Mix, bus: &str, t0: f64, t1: f64) -> Vec<(f64, i32)> {
+        let (Some(a), Some(b)) = (with.bus(bus), without.bus(bus)) else {
+            return Vec::new();
+        };
+        let mut diff = Mix::new(with.dur());
+        *diff.bus_mut(bus) = a.iter().zip(b).map(|(a, b)| [a[0] - b[0], a[1] - b[1]]).collect();
+        onsets(&diff, bus, t0, t1)
+    }
+
+    /// The big top's band rests a beat after each pop, judged where its notes are written: nothing of its groove
+    /// sounds in the rest though its push moves notes up to 4 ms either way (only the hit's own kick and snare, on
+    /// the hit), and around the rest it plays every note as it would have, back on the beat after.
+    #[test]
+    fn big_top_rests_a_beat_after_a_pop() {
+        let (ff, sound) = big_top_match();
+        let build = bar_context(&sound, &ff).expect("the context");
+        let ctx = &build.ctx;
+        let grid = &ctx.show.grid;
+        let (one, beat) = (grid.bar_t(4.0), grid.beat);
+        // turn 2: popping hits on the hit bar's one and on its beat 3, where the band writes its kick, bass, organ
+        // and glockenspiel
+        let pops = vec![one, one + grid.bar / 2.0];
+        let turn = |pops: Vec<f64>| BarTurn {
+            side: 1,
+            aim_bar: 3,
+            hits: vec![one, one + grid.bar / 2.0],
+            pops,
+            ..BarTurn::default()
+        };
+        let bed = big_top_by_layer(true);
+        let popped = band(&bed, ctx, &with_turns(&sound, vec![turn(pops.clone())]));
+        let whole = band(&bed, ctx, &with_turns(&sound, vec![turn(Vec::new())]));
+        let push = layers_push();
+        let in_a_rest = |t: f64| pops.iter().any(|&p| p - push <= t && t < p + beat - push);
+        for (name, _) in bed.layer_kinds() {
+            let (from, to) = (grid.bar_t(2.0), grid.bar_t(6.0));
+            let (p_notes, w_notes) = (onsets(&popped, name, from, to), onsets(&whole, name, from, to));
+            let rested: Vec<(f64, i32)> = p_notes.iter().copied().filter(|&(t, _)| in_a_rest(t)).collect();
+            if name == "drums" {
+                // the kit: the hits alone
+                assert_eq!(rested.len(), pops.len(), "{name}: {rested:?}");
+                for ((t, m), p) in rested.iter().zip(&pops) {
+                    assert!((t - p).abs() < 1e-4 && *m == KICK + SNARE, "{name}: {rested:?}");
+                }
+            } else {
+                assert!(rested.is_empty(), "{name} sounds in a rest: {rested:?}");
+            }
+            let outside = |notes: &[(f64, i32)]| -> Vec<(f64, i32)> {
+                notes.iter().copied().filter(|&(t, _)| !in_a_rest(t)).collect()
+            };
+            assert_eq!(outside(&p_notes), outside(&w_notes), "{name} around the rests");
+        }
+        // the rests are not empty of the band without the pops, and the band is back on the beat after each
+        for p in &pops {
+            let (from, to) = (p - push, p + beat - push);
+            let written = ["drums", "bass", "glock"]
+                .iter()
+                .filter(|b| !onsets(&whole, b, from, to).is_empty());
+            assert_eq!(written.count(), 3, "the band writes nothing in the rest at {p}");
+            let back = ["drums", "pah", "glock"].map(|b| onsets(&popped, b, p + beat - push, p + beat + push));
+            assert!(
+                back.iter().all(|n| !n.is_empty()),
+                "not back after the rest at {p}: {back:?}"
+            );
+        }
+    }
+
+    /// The most the big top's groove moves a note, seconds, and a millisecond more.
+    fn layers_push() -> f64 {
+        crate::themes::big_top::layers::GROOVE.push_ms / 1000.0 + 1e-3
+    }
+
+    /// A special's band hits are the big top's band hits under an ability in boxing: on the one after stop time
+    /// and on each later hit, a crash and a kick on the kit and the calliope's chord ("pah"), the table's `ability`
+    /// layers; no other layer, so no bass drum is stacked on the "oom" or roll and no chord is put in the bass.
+    #[test]
+    fn big_top_band_hits_on_its_ability_layers() {
+        let (ff, sound) = big_top_match();
+        let build = bar_context(&sound, &ff).expect("the context");
+        let ctx = &build.ctx;
+        let grid = &ctx.show.grid;
+        let one = grid.bar_t(4.0);
+        let later = one + 3.0 * grid.bar / 8.0;
+        let turn = |special: bool, hits: Vec<f64>| BarTurn {
+            side: 1,
+            aim_bar: 3,
+            special,
+            hits,
+            ..BarTurn::default()
+        };
+        let score = |special, hits| with_turns(&sound, vec![turn(special, hits)]);
+        let (from, to) = (one - 1e-3, grid.bar_t(6.0));
+        let pah = |t: f64| -> i32 {
+            let chord = ctx.harmony.chord_at(t + 1e-6).to_string();
+            let tones = ctx.harmony.chord_tones(59, 73, &chord).expect("the pah's chord");
+            tones.into_iter().take(4).sum()
+        };
+        let bed = big_top_by_layer(true);
+        // on the one: the special against a plain shot (the aim bar's notes are short and end before the one)
+        let special = band(&bed, ctx, &score(true, vec![one]));
+        let plain = band(&bed, ctx, &score(false, vec![one]));
+        // a later hit: the special with it against the special without it
+        let two = band(&bed, ctx, &score(true, vec![one, later]));
+        for (name, _) in bed.layer_kinds() {
+            let on_one = added(&special, &plain, name, from, to);
+            let on_later = added(&two, &special, name, from, to);
+            let (want_one, want_later) = match name {
+                "drums" => (vec![(one, CRASH + KICK)], vec![(later, KICK + SNARE + CRASH + KICK)]),
+                "pah" => (vec![(one, pah(one))], vec![(later, pah(later))]),
+                _ => (Vec::new(), Vec::new()),
+            };
+            for (got, want, what) in [(on_one, want_one, "the one"), (on_later, want_later, "the later hit")] {
+                assert_eq!(got.len(), want.len(), "{name} on {what}: {got:?}");
+                for ((t, m), (wt, wm)) in got.iter().zip(&want) {
+                    assert!(
+                        (t - wt).abs() < 1e-4 && m == wm,
+                        "{name} on {what}: {got:?}, not {want:?}"
+                    );
+                }
+            }
+        }
+        // the same with the big top's own instruments: the later hit changes no layer but the kit and the pah
+        let bed = big_top_by_layer(false);
+        let (one_hit, two_hits) = (
+            band(&bed, ctx, &score(true, vec![one])),
+            band(&bed, ctx, &score(true, vec![one, later])),
+        );
+        for (name, _) in bed.layer_kinds() {
+            if name != "drums" && name != "pah" {
+                assert_eq!(one_hit.bus(name), two_hits.bus(name), "{name} plays the band's hit");
+            }
+        }
+    }
+
+    /// The low sting sounds where a side unlocks its low special, also when the unlocking hit pops a ball and the
+    /// band rests around it: a kick, the bass's root and the lowest chord tone of each other layer of the fight's
+    /// groove, and nothing of the layers the fight leaves out.
+    #[test]
+    fn big_top_stings_through_a_pop() {
+        let (ff, sound) = big_top_match();
+        let build = bar_context(&sound, &ff).expect("the context");
+        let ctx = &build.ctx;
+        let grid = &ctx.show.grid;
+        let one = grid.bar_t(4.0);
+        let unlock = one + 3.0 * grid.bar / 8.0;
+        let turn = |low_sting| BarTurn {
+            side: 0,
+            aim_bar: 3,
+            hits: vec![one, unlock],
+            pops: vec![unlock],
+            low_sting,
+            ..BarTurn::default()
+        };
+        let bed = big_top_by_layer(true);
+        let stung = band(&bed, ctx, &with_turns(&sound, vec![turn(Some(unlock))]));
+        let plain = band(&bed, ctx, &with_turns(&sound, vec![turn(None)]));
+        let chord = ctx.harmony.chord_at(unlock + 1e-6).to_string();
+        let lowest = |lo: i32, hi: i32| -> i32 {
+            let tones = ctx.harmony.chord_tones(lo, hi, &chord).expect("the chord's tones");
+            tones.into_iter().min().expect("a tone")
+        };
+        let root = |lo: i32, hi: i32| -> i32 {
+            let tones = ctx.harmony.chord_tones(lo, hi, &chord).expect("the chord's tones");
+            bf_sound::music::layers::root_first(tones, &chord)[0]
+        };
+        for (name, _) in bed.layer_kinds() {
+            let got = added(&stung, &plain, name, 0.0, grid.dur);
+            let want = match name {
+                "drums" => Some(KICK),
+                "bass" => Some(root(40, 51)),
+                "pah" => Some(lowest(59, 73)),
+                "organ" => Some(lowest(52, 66)),
+                "glock" => Some(lowest(76, 91)),
+                _ => None,
+            };
+            match want {
+                Some(m) => assert!(
+                    got.len() == 1 && (got[0].0 - unlock).abs() < 1e-4 && got[0].1 == m,
+                    "{name}: {got:?}, not {m} at {unlock}"
+                ),
+                None => {
+                    assert!(NOT_IN_THE_FIGHT.contains(&name), "{name} is in the fight");
+                    assert!(got.is_empty(), "{name} stings: {got:?}");
+                }
+            }
+        }
     }
 }

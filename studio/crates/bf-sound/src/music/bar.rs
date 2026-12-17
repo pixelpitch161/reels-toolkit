@@ -5,13 +5,15 @@
 //! knows nothing of the Bar Fight engine). What plays:
 //!
 //! - **the opening** (the first bar, under the line-up card): the band's groove, and the turn order, one note per ball
-//!   in its side's instrument, then VS by both sides (the composer writes those);
+//!   in its side's instrument, then VS by both sides (the composer writes those); its first sounds start
+//!   [`SEAM_IN`] in, so nothing starts where the video loops;
 //! - **each turn**, two bars: the band keeps its groove through the aim bar and the hit bar, and plays one plain kick
 //!   and snare on every hit, friendly fire too. A special's aim bar is stop time instead (hi-hat only), the band
 //!   crashes back in on the one and hits with each of the special's hits; the shooter's whole side plays its tune
 //!   together, the fanfare. Only the shooter's side plays in a turn;
-//! - **a pop** rests the band for a beat and rings like glass (the bed's [`Bed::pop`] chimes), and **a low sting**
-//!   marks the moment a side unlocks its low special;
+//! - **a pop** rests the band's groove for a beat and rings like glass (the bed's [`Bed::pop`] chimes), and **a low
+//!   sting** marks the moment a side unlocks its low special; the hits, the band's hits and the sting sound through a
+//!   rest;
 //! - **the K.O.** tape-stops the music; two bars of victory by the whole winning side follow, then the opening groove
 //!   up to the last bar, which builds into the opening as boxing's last bar does, so the video loops.
 //!
@@ -27,6 +29,11 @@ use crate::traits::{Bed, Sound};
 
 /// How long the music takes to sink into silence at the K.O., seconds: the tape stop of the classic beds.
 pub const TAPE_STOP: f64 = 0.42;
+
+/// Where the video loops nothing starts: a sound struck on sample 0 begins with a step that the end of the loop
+/// does not lead into, a click at the seam. The opening bar's first sounds, the band's and the sides', start this
+/// far in, seconds, as boxing's title card starts its first name 4 ms in.
+pub const SEAM_IN: f64 = 0.004;
 
 /// A Bar Fight match as its score reads it. Bars count from 0: the opening is bar 0, turn `n` aims in bar `2n - 1`.
 #[derive(Clone, Debug, Default, PartialEq)]

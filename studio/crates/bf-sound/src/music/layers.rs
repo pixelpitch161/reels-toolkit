@@ -20,7 +20,7 @@
 use std::sync::Arc;
 
 use crate::mix::{Mix, Sig};
-use crate::music::bar::{BarScore, BarTurn, TAPE_STOP, fits_tape_stop};
+use crate::music::bar::{BarScore, BarTurn, SEAM_IN, TAPE_STOP, fits_tape_stop};
 use crate::music::groove::Groove;
 use crate::music::signal::{MomentKind, Phase, StorySignal};
 use crate::music::{MusicCtx, MusicError, Samples};
@@ -296,19 +296,18 @@ enum BarKind {
     StopTime,
 }
 
-/// A moment of a Bar Fight turn that the whole band plays: its time, and the notes a layer plays there from its
-/// kind and its chord tones.
-type Moment = (f64, fn(LayerKind, &[i32]) -> Vec<Hit>);
-
-/// A band note at `t` held `dur` seconds against the pops' rests (`[from, to)` each): none where it starts in one,
-/// else held at most up to the next one (none where that leaves it under a sample).
-fn rested(t: f64, dur: f64, rests: &[(f64, f64)]) -> Option<f64> {
+/// A note of the band's groove written at `at` (its place on the groove's swung grid) and sounding at `t` (where
+/// the groove's push moves it, a few ms either way), held `dur` seconds, against the pops' rests (`[from, to)`
+/// each): none where it is written in a rest, else held from `t` at most up to the next rest (none where that
+/// leaves it under a sample). The rest is judged where the note is written, so a push takes no note into a rest or
+/// out of one: none written on a pop sounds a hair early, and every note written on the beat after a rest sounds.
+fn rested(at: f64, t: f64, dur: f64, rests: &[(f64, f64)]) -> Option<f64> {
     let mut dur = dur;
     for &(from, to) in rests {
-        if t >= from - 1e-6 && t < to {
+        if from - 1e-6 <= at && at < to - 1e-6 {
             return None;
         }
-        if t < from {
+        if at < from {
             dur = dur.min(from - t);
         }
     }
@@ -707,9 +706,9 @@ impl LayeredBed {
             .or_else(|| of(LayerKind::Pad))
     }
 
-    /// Bar `bar` of a Bar Fight as `kind` says, in the groove's feel: no note starting in a pop's rest and none
-    /// ringing into one (`rests`), tape-stopped at `stop`. Stop time keeps the kit's own hats of the fight's groove,
-    /// or plain eighths where it has none.
+    /// Bar `bar` of a Bar Fight as `kind` says, in the groove's feel: no note written in a pop's rest and none
+    /// ringing into one (`rests`, see [`rested`]), tape-stopped at `stop`, and none sooner than [`SEAM_IN`], where
+    /// the video loops. Stop time keeps the kit's own hats of the fight's groove, or plain eighths where it has none.
     fn play_fight_bar(
         &self,
         ctx: &MusicCtx,
@@ -753,7 +752,11 @@ impl LayeredBed {
             };
             for (n, h) in notes.into_iter().enumerate() {
                 let (t, vel) = self.felt(ctx, t0, bar, i, n, &h);
-                if let Some(dur) = rested(t, h.len * grid.s16, rests) {
+                // nothing starts on sample 0, where the video loops (the opening's notes on the one)
+                let t = t.max(SEAM_IN);
+                // where the note is written, before the groove's push
+                let at = t0 + self.swung(h.s16) * grid.s16;
+                if let Some(dur) = rested(at, t, h.len * grid.s16, rests) {
                     self.play_note(ctx, mix, i, (t, h.midi, dur, vel), stop)?;
                 }
             }
@@ -762,61 +765,73 @@ impl LayeredBed {
     }
 
     /// What turn `turn` adds to the band, exactly on its times: one plain kick and snare on each hit (a clap, or the
-    /// chord, in a band without a kit); for a special, the band's hit on the one and on each of the special's own
-    /// hits; the low sting. The band's hits and the sting rest in a pop's rest (`rests`); a hit's kick and snare
-    /// never do. Nothing from just before the K.O. at `stop` on (the K.O. is the tape stop's).
-    fn play_turn(
-        &self,
-        ctx: &MusicCtx,
-        mix: &mut Mix,
-        turn: &BarTurn,
-        rests: &[(f64, f64)],
-        stop: Option<f64>,
-    ) -> Played {
+    /// chord, in a band without a kit); for a special, a band hit on the one and on each of the special's own hits
+    /// by the layers that play boxing's band hits (the table's `ability`); the low sting, on the layers of the
+    /// fight's groove. These are the match's own sounds: they sound through a pop's rest, which rests only the
+    /// band's groove. Nothing from just before the K.O. at `stop` on (the K.O. is the tape stop's).
+    fn play_turn(&self, ctx: &MusicCtx, mix: &mut Mix, turn: &BarTurn, stop: Option<f64>) -> Played {
         let grid = &ctx.show.grid;
         let live = |t: f64| stop.is_none_or(|ko| t < ko - KICK_CLEAR);
-        let chord = |t: f64| ctx.harmony.chord_at(t + 1e-6).to_string();
         if let Some(i) = self.hit_layer() {
             let layer = &self.layers[i];
             for &t in turn.hits.iter().filter(|&&t| live(t)) {
                 let notes: Vec<(i32, f64, f64)> = match layer.kind {
                     LayerKind::Drums => vec![(KICK, 2.0, 1.0), (SNARE, 2.0, 0.9)],
                     LayerKind::Perc => vec![(CLAP, 1.0, 1.0)],
-                    _ => self
-                        .tones(ctx, layer, &chord(t))?
-                        .into_iter()
-                        .take(4)
-                        .map(|m| (m, 2.0, 0.9))
-                        .collect(),
+                    _ => {
+                        let chord = ctx.harmony.chord_at(t + 1e-6).to_string();
+                        self.tones(ctx, layer, &chord)?
+                            .into_iter()
+                            .take(4)
+                            .map(|m| (m, 2.0, 0.9))
+                            .collect()
+                    }
                 };
                 for (midi, len, vel) in notes {
                     self.play_note(ctx, mix, i, (t, midi, len * grid.s16, vel), stop)?;
                 }
             }
         }
-        // the band on the one after stop time and on each of the special's hits; the low sting where a side
-        // unlocks its low special
-        let mut moments: Vec<Moment> = Vec::new();
+        // the band crashes back in on the one after stop time, and hits with each of the special's hits, as it
+        // hits under a captioned ability in boxing
         if turn.special {
             let one = grid.bar_t(turn.hit_bar() as f64);
-            moments.push((one, |kind, tones| band_hit(kind, tones, 0)));
+            let mut at = vec![one];
             for &t in turn.hits.iter().filter(|&&t| t > one + 1e-6) {
-                if !moments.iter().any(|(m, _)| (m - t).abs() < 1e-6) {
-                    moments.push((t, |kind, tones| band_hit(kind, tones, 0)));
+                if !at.iter().any(|m| (m - t).abs() < 1e-6) {
+                    at.push(t);
                 }
             }
+            let ability: Vec<usize> = self.table.ability.iter().map(|n| self.index(n)).collect();
+            for t in at.into_iter().filter(|&t| live(t)) {
+                self.play_moment(ctx, mix, t, &ability, |kind, tones| band_hit(kind, tones, 0), stop)?;
+            }
         }
-        if let Some(t) = turn.low_sting {
-            moments.push((t, low_sting));
+        // the low sting where a side unlocks its low special
+        if let Some(t) = turn.low_sting.filter(|&t| live(t)) {
+            let bar = ((t + 1e-6) / grid.bar).floor().max(0.0) as usize;
+            let groove: Vec<usize> = self.plan(Section::Fight, bar).layers.iter().map(|&(i, _)| i).collect();
+            self.play_moment(ctx, mix, t, &groove, low_sting, stop)?;
         }
-        for (t, notes) in moments.into_iter().filter(|(t, _)| live(*t)) {
-            let chord = chord(t);
-            for (i, layer) in self.layers.iter().enumerate() {
-                for h in notes(layer.kind, &self.tones(ctx, layer, &chord)?) {
-                    if let Some(dur) = rested(t, h.len * grid.s16, rests) {
-                        self.play_note(ctx, mix, i, (t, h.midi, dur, h.vel), stop)?;
-                    }
-                }
+        Ok(())
+    }
+
+    /// The layers `layers` play `notes` (from each one's kind and its chord tones at `t`) exactly at `t`.
+    fn play_moment(
+        &self,
+        ctx: &MusicCtx,
+        mix: &mut Mix,
+        t: f64,
+        layers: &[usize],
+        notes: fn(LayerKind, &[i32]) -> Vec<Hit>,
+        stop: Option<f64>,
+    ) -> Played {
+        let s16 = ctx.show.grid.s16;
+        let chord = ctx.harmony.chord_at(t + 1e-6).to_string();
+        for &i in layers {
+            let layer = &self.layers[i];
+            for h in notes(layer.kind, &self.tones(ctx, layer, &chord)?) {
+                self.play_note(ctx, mix, i, (t, h.midi, h.len * s16, h.vel), stop)?;
             }
         }
         Ok(())
@@ -946,12 +961,12 @@ impl Bed for LayeredBed {
         self.play_bar(ctx, mix, Section::Build, grid.n_bars.saturating_sub(1), Some(grid.dur))
     }
     /// Bar Fight (design section 7): from the opening to the K.O. the fight's groove (stop time in a special's aim
-    /// bar) with each turn's hits, band hits and low sting; a pop rests the band a beat and rings the bed's glass
-    /// chimes ([`Bed::pop`]) on the effects bus; at the K.O. the band tape-stops (nothing from it on, the last beat
-    /// before it sinking, every bus pitched down into silence); then the victory layers for the two victory bars and
-    /// the fight's groove again up to the last bar, which is boxing's last bar ([`Bed::last_bars`]: the bed's build
-    /// into frame 0, up to the seam), so the end runs straight back into the opening groove and the video loops
-    /// without a step in level.
+    /// bar) with each turn's hits, band hits and low sting; a pop rests the band's groove a beat (the hits, band
+    /// hits and sting sound through it) and rings the bed's glass chimes ([`Bed::pop`]) on the effects bus; at the
+    /// K.O. the band tape-stops (nothing from it on, the last beat before it sinking, every bus pitched down into
+    /// silence); then the victory layers for the two victory bars and the fight's groove again up to the last bar,
+    /// which is boxing's last bar ([`Bed::last_bars`]: the bed's build into frame 0, up to the seam), so the end runs
+    /// straight back into the opening groove and the video loops without a step in level.
     fn play_bar_fight(&self, ctx: &MusicCtx, mix: &mut Mix, score: &BarScore) -> Played {
         let grid = &ctx.show.grid;
         if (grid.bar - score.bar).abs() > 1e-9 || grid.n_bars != score.n_bars {
@@ -989,7 +1004,7 @@ impl Bed for LayeredBed {
             self.play_fight_bar(ctx, mix, bar, kind, &rests, stop)?;
         }
         for turn in &score.turns {
-            self.play_turn(ctx, mix, turn, &rests, t_ko)?;
+            self.play_turn(ctx, mix, turn, t_ko)?;
         }
         // the glass: `A.chime(p_lo, 0.5) + A.chime(p_hi, 0.5) * 0.5`, as the loser's pop in boxing
         let (lo, hi, gain) = self.pop();
@@ -1255,13 +1270,32 @@ mod tests {
         }
     }
 
+    /// The test table for a Bar Fight: its band hits on the kit alone, as a theme's `ability` names some of its
+    /// layers and not the others.
+    const BAR_TABLE: ArrangementTable = ArrangementTable {
+        ability: &["drums"],
+        ..TABLE
+    };
+
     /// The test bed's drums and bass on [`Midi`] notes, with no cues (a Bar Fight has none).
     fn bar_bed() -> LayeredBed {
         let mut layers = vec![layer("drums", LayerKind::Drums), layer("bass", LayerKind::Bass)];
         for l in &mut layers {
             l.inst = Arc::new(Midi);
         }
-        LayeredBed::new(Box::new(TestBed::new((2.0, 0.5, 0.2))), layers, TABLE, Vec::new(), 7).unwrap()
+        LayeredBed::new(
+            Box::new(TestBed::new((2.0, 0.5, 0.2))),
+            layers,
+            BAR_TABLE,
+            Vec::new(),
+            7,
+        )
+        .unwrap()
+    }
+
+    /// [`bar_bed`] with a groove that pushes each note up to [`STRAIGHT`]'s 4 ms either way, as every theme's does.
+    fn grooved_bar_bed() -> LayeredBed {
+        bar_bed().with_groove(&crate::music::groove::STRAIGHT).unwrap()
     }
 
     /// A match of `turns` on the grid of `ctx`, the opening side 0, one ball a side.
@@ -1276,11 +1310,27 @@ mod tests {
         }
     }
 
-    /// The band's part of the match `score`.
+    /// The band's part of the match `score` on [`bar_bed`].
     fn bar_fight(ctx: &MusicCtx, score: &BarScore) -> Mix {
+        bar_fight_on(&bar_bed(), ctx, score)
+    }
+
+    /// The band's part of the match `score` on `bed`.
+    fn bar_fight_on(bed: &LayeredBed, ctx: &MusicCtx, score: &BarScore) -> Mix {
         let mut mix = Mix::new(ctx.show.grid.dur + crate::score::MIX_ROOM);
-        bar_bed().play_bar_fight(ctx, &mut mix, score).unwrap();
+        bed.play_bar_fight(ctx, &mut mix, score).unwrap();
         mix
+    }
+
+    /// The notes that start on bus `bus` of `with` and not of `without` (the same match but for one thing), as
+    /// [`onsets`] reads them.
+    fn added(with: &Mix, without: &Mix, bus: &str, t0: f64, t1: f64) -> Vec<(f64, i32)> {
+        let (Some(a), Some(b)) = (with.bus(bus), without.bus(bus)) else {
+            return Vec::new();
+        };
+        let mut diff = Mix::new(with.dur());
+        *diff.bus_mut(bus) = a.iter().zip(b).map(|(a, b)| [a[0] - b[0], a[1] - b[1]]).collect();
+        onsets(&diff, bus, t0, t1)
     }
 
     /// The notes of [`Midi`] instruments that start on bus `bus` from `t0` up to `t1`: each start, in seconds, and
@@ -1306,8 +1356,28 @@ mod tests {
         x[i0..i1].iter().all(|f| f[0] == 0.0 && f[1] == 0.0)
     }
 
+    /// Nothing of the band starts on sample 0, where the video loops: a note struck there would begin with a step
+    /// that the end of the loop does not lead into, a click at the seam. The opening bar's notes on the one start
+    /// [`SEAM_IN`] in, groove or none (a groove's push moves a note at most 4 ms, so they all sound just there).
+    #[test]
+    fn nothing_starts_where_the_video_loops() {
+        let ep = episode();
+        let (ctx, _) = context(&ep);
+        let score = bar_score(&ctx, Vec::new(), None, None);
+        let seam_in = (SEAM_IN * crate::SRF).round() as usize;
+        for (name, bed) in [("plain", bar_bed()), ("grooved", grooved_bar_bed())] {
+            let mix = bar_fight_on(&bed, &ctx, &score);
+            for bus in ["drums", "bass"] {
+                let x = mix.bus(bus).unwrap_or_else(|| panic!("{name}: no {bus}"));
+                let first = x.iter().position(|f| f[0] != 0.0 || f[1] != 0.0);
+                assert_eq!(first, Some(seam_in), "{name}: the {bus} starts at sample {first:?}");
+            }
+        }
+    }
+
     /// A special's aim bar is stop time: the kit's hi-hat and nothing else of the band; the band crashes back in on
-    /// the one of the hit bar. A plain shot's aim bar keeps the groove.
+    /// the one of the hit bar with the layers that play boxing's band hits (the table's `ability`: the kit here)
+    /// and only those. A plain shot's aim bar keeps the groove.
     #[test]
     fn stop_time_is_hat_only() {
         let ep = episode();
@@ -1333,13 +1403,20 @@ mod tests {
         assert!(silent(&stop, "bass", aim, one));
         assert!(onsets(&groove, "drums", aim, one).iter().any(|&(_, m)| m != HAT));
         assert!(!silent(&groove, "bass", aim, one));
-        // back in on the one: the band's hit (a crash and a kick on the kit, the chord on the bass), and with each
-        // hit of the special
+        // back in on the one: the band's hit (a crash and a kick on the kit; the bass is no band-hit layer), and
+        // with each hit of the special
         let at = |mix: &Mix, bus: &str, t: f64| onsets(mix, bus, t - 1e-4, t + 1e-3).first().map_or(0, |o| o.1);
         for t in [one, one + 3.0 * grid.bar / 8.0] {
             assert_eq!(at(&stop, "drums", t) - at(&groove, "drums", t), CRASH + KICK, "at {t}");
-            assert!(at(&stop, "bass", t) > at(&groove, "bass", t), "at {t}");
+            assert_eq!(at(&stop, "bass", t), at(&groove, "bass", t), "at {t}");
         }
+        let (bar_end, dur) = (grid.bar_t(5.0), grid.dur);
+        assert_eq!(
+            onsets(&stop, "bass", one, dur),
+            onsets(&groove, "bass", one, dur),
+            "the bass from the one on"
+        );
+        assert_eq!(added(&stop, &groove, "drums", one - 1e-3, bar_end).len(), 2);
         // the bars before and after are the groove's
         for b in [2.0, 4.5] {
             let (t0, t1) = (grid.bar_t(b), grid.bar_t(b + 0.5));
@@ -1352,13 +1429,17 @@ mod tests {
     }
 
     /// A pop rests the whole band for one beat, but for the popping hit's own kick and snare, and rings like glass;
-    /// the band comes back a beat later.
+    /// the band comes back a beat later, as it would have played. The rest is judged where a note is written, so
+    /// a groove's push (a few ms either way) takes no note into a rest or out of one: none written on the pop
+    /// sounds a hair early, none written on the beat after it is lost for sounding a hair early.
     #[test]
     fn band_rests_a_beat_after_a_pop() {
         let ep = episode();
         let (ctx, _) = context(&ep);
         let grid = &ctx.show.grid;
-        let one = grid.bar_t(2.0);
+        let (one, beat) = (grid.bar_t(2.0), grid.beat);
+        // two popping hits: on the one (a kick, a hat and the bass written there) and on beat 3 (a kick and a hat)
+        let pops = [one, one + grid.bar / 2.0];
         let turn = |pops: Vec<f64>| BarTurn {
             side: 0,
             aim_bar: 1,
@@ -1366,21 +1447,111 @@ mod tests {
             pops,
             ..BarTurn::default()
         };
-        let popped = bar_fight(&ctx, &bar_score(&ctx, vec![turn(vec![one])], None, None));
-        let whole = bar_fight(&ctx, &bar_score(&ctx, vec![turn(Vec::new())], None, None));
-        let beat = grid.beat;
-        let rest = onsets(&popped, "drums", one - 1e-4, one + beat - 1e-4);
+        // the most a groove moves a note, and a millisecond more
+        let push = crate::music::groove::STRAIGHT.push_ms / 1000.0 + 1e-3;
+        for (bed, what) in [(bar_bed(), "straight"), (grooved_bar_bed(), "grooved")] {
+            let popped = bar_fight_on(&bed, &ctx, &bar_score(&ctx, vec![turn(pops.to_vec())], None, None));
+            let whole = bar_fight_on(&bed, &ctx, &bar_score(&ctx, vec![turn(Vec::new())], None, None));
+            for p in pops {
+                // in the rest: the hit's kick and snare alone, on the hit
+                let rest = onsets(&popped, "drums", p - push, p + beat - push);
+                assert_eq!(rest.len(), 1, "{what}, the rest at {p}: {rest:?}");
+                assert!(
+                    (rest[0].0 - p).abs() < 1e-4 && rest[0].1 == KICK + SNARE,
+                    "{what}: {rest:?}"
+                );
+                assert!(onsets(&whole, "drums", p - push, p + beat - push).len() > 1, "{what}");
+                assert!(onsets(&popped, "bass", p - push, p + beat - push).is_empty(), "{what}");
+            }
+            assert!(
+                !onsets(&whole, "bass", one - push, one + beat - push).is_empty(),
+                "{what}"
+            );
+            // the glass rings over the rest, on its own
+            assert!(!silent(&popped, "fx", one, one + beat) && silent(&whole, "fx", 0.0, grid.dur));
+            // around the rests the band plays as it would have, every note where it would have sounded: back on
+            // the beat after each
+            let outside = |mix: &Mix, bus: &str| -> Vec<(f64, i32)> {
+                let rested = |t: f64| pops.iter().any(|&p| p - push <= t && t < p + beat - push);
+                let notes = onsets(mix, bus, grid.bar_t(1.0), grid.bar_t(4.0));
+                notes.into_iter().filter(|&(t, _)| !rested(t)).collect()
+            };
+            for bus in ["drums", "bass"] {
+                assert_eq!(outside(&popped, bus), outside(&whole, bus), "{what}: {bus}");
+            }
+            let back = onsets(&popped, "drums", one + beat - push, one + beat + push);
+            assert!(
+                !back.is_empty(),
+                "{what}: the band is not back on the beat after the rest"
+            );
+        }
+    }
+
+    /// A special's first hit that pops a ball still has the band crash back in on the one with it, as the hit's
+    /// kick and snare sound in the rest: the match's own sounds are never rested, only the band's groove.
+    #[test]
+    fn a_special_crashes_back_through_a_pop() {
+        let ep = episode();
+        let (ctx, _) = context(&ep);
+        let grid = &ctx.show.grid;
+        let one = grid.bar_t(4.0);
+        let turn = |special: bool| BarTurn {
+            side: 1,
+            aim_bar: 3,
+            special,
+            hits: vec![one],
+            pops: vec![one],
+            ..BarTurn::default()
+        };
+        let special = bar_fight(&ctx, &bar_score(&ctx, vec![turn(true)], None, None));
+        let plain = bar_fight(&ctx, &bar_score(&ctx, vec![turn(false)], None, None));
+        let crash = added(&special, &plain, "drums", one - 1e-3, one + grid.beat);
+        assert_eq!(crash.len(), 1, "{crash:?}");
+        assert!(
+            (crash[0].0 - one).abs() < 1e-4 && crash[0].1 == CRASH + KICK,
+            "{crash:?}"
+        );
+        // the rest holds for the rest of the band: on the kit the hit and the band's hit, together on the one
+        let rest = onsets(&special, "drums", one - 1e-3, one + grid.beat - 1e-3);
         assert_eq!(rest.len(), 1, "{rest:?}");
-        assert!((rest[0].0 - one).abs() < 1e-3 && rest[0].1 == KICK + SNARE, "{rest:?}");
-        assert!(!onsets(&whole, "drums", one + 1e-3, one + beat - 1e-4).is_empty());
-        assert!(onsets(&popped, "bass", one - 1e-4, one + beat - 1e-4).is_empty());
-        assert!(!onsets(&whole, "bass", one - 1e-4, one + beat - 1e-4).is_empty());
-        // the glass rings over the rest, on its own
-        assert!(!silent(&popped, "fx", one, one + beat) && silent(&whole, "fx", 0.0, grid.dur));
-        // and the band is back on the next beat, as it would have been
-        let (t0, t1) = (one + beat - 1e-4, grid.bar_t(3.0));
-        assert_eq!(onsets(&popped, "drums", t0, t1), onsets(&whole, "drums", t0, t1));
-        assert!(!onsets(&popped, "drums", t0, t1).is_empty());
+        assert_eq!(rest[0].1, KICK + SNARE + CRASH + KICK, "{rest:?}");
+        assert!(onsets(&special, "bass", one - 1e-3, one + grid.beat - 1e-3).is_empty());
+    }
+
+    /// A low sting marks the moment a side unlocks its low special, on the layers of the fight's groove: a kick on
+    /// the kit and the bass's root (held a beat), exactly then; also where the unlocking hit pops a ball, when the
+    /// band rests around it.
+    #[test]
+    fn the_low_sting_sounds_where_low_unlocks() {
+        let ep = episode();
+        let (ctx, _) = context(&ep);
+        let grid = &ctx.show.grid;
+        let one = grid.bar_t(2.0);
+        let unlock = one + 3.0 * grid.bar / 8.0;
+        let chord = ctx.harmony.chord_at(unlock + 1e-6).to_string();
+        let root = root_first(ctx.harmony.chord_tones(36, 60, &chord).unwrap(), &chord)[0];
+        let turn = |low_sting: Option<f64>, pops: Vec<f64>| BarTurn {
+            side: 1,
+            aim_bar: 1,
+            hits: vec![one, unlock],
+            pops,
+            low_sting,
+            ..BarTurn::default()
+        };
+        for pops in [Vec::new(), vec![unlock]] {
+            let score = |sting| bar_score(&ctx, vec![turn(sting, pops.clone())], None, None);
+            let (stung, plain) = (bar_fight(&ctx, &score(Some(unlock))), bar_fight(&ctx, &score(None)));
+            let (t0, t1) = (0.0, grid.dur);
+            let kick = added(&stung, &plain, "drums", t0, t1);
+            let bass = added(&stung, &plain, "bass", t0, t1);
+            for (bus, notes, want) in [("drums", kick, KICK), ("bass", bass, root)] {
+                assert_eq!(notes.len(), 1, "pops {pops:?}, {bus}: {notes:?}");
+                assert!(
+                    (notes[0].0 - unlock).abs() < 1e-4 && notes[0].1 == want,
+                    "pops {pops:?}, {bus}: {notes:?}"
+                );
+            }
+        }
     }
 
     /// Each hit is one plain kick and snare at its exact time, wherever it lands (the one, an eighth, the aim of the

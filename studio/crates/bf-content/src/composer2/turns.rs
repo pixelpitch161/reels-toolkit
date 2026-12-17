@@ -8,7 +8,8 @@
 //!   the last turns before the K.O. window, never more notes and never higher ones;
 //! - a special's two bars are a fanfare of the whole side together on its one bus: a ball alone plays as written,
 //!   two in unison, three or four in a chord under the tune's note, inside the instrument's tune range;
-//! - the opening bar plays the turn order, one note per ball on eighths in its side's instrument, then VS by both;
+//! - the opening bar plays the turn order, one note per ball in its side's instrument, then VS by both, timed by
+//!   [`bf_barfight::time::opening`] as the line-up card is (on eighths, on sixteenths with four a side);
 //! - the winning side plays two bars of victory together: a victory solo ([`writer::write_solo`]) voiced as a
 //!   fanfare.
 //!
@@ -16,7 +17,7 @@
 
 use bf_core::harmony::Harmony;
 use bf_sound::music::MusicCtx;
-use bf_sound::music::bar::BarScore;
+use bf_sound::music::bar::{BarScore, SEAM_IN};
 use bf_sound::music::written::{Written, WrittenNote, WrittenPart};
 use bf_sound::voice::engine2::play::Technique;
 
@@ -91,10 +92,9 @@ pub fn write_turns(
         backing: [None, None],
     };
     let mut parts = writer::write_parts(&brief);
-    // only the shooter's side, in its own turn's bars; a turn's notes wait for the opening's VS
-    let (vs16, vs_len) = vs(score);
+    // only the shooter's side, in its own turn's bars (the opening, VS too, ends in the opening bar)
     for (k, part) in parts.iter_mut().enumerate() {
-        part.retain(|n| plan.tune(bar_of(n.s)) == Some(k) && n.s >= vs16 + vs_len);
+        part.retain(|n| plan.tune(bar_of(n.s)) == Some(k));
     }
     let clock = Clock { s16: grid.s16, swung };
     let team = |k: usize| score.lineup.iter().filter(|&&side| usize::from(side) == k).count();
@@ -113,6 +113,10 @@ pub fn write_turns(
         }
         let opening = opening(k, score, sheet, &ctx.harmony, grid.s16)?;
         let mut all = performer::perform_alone(&opening, sheet, guide, &clock, 0.0, None);
+        // nothing starts on sample 0, where the video loops: the first ball's note starts a hair in
+        for n in &mut all {
+            n.t = n.t.max(SEAM_IN);
+        }
         all.append(&mut notes);
         all.sort_by(|a, b| a.t.total_cmp(&b.t));
         let solo = match (score.ko, score.victory) {
@@ -147,16 +151,13 @@ fn bar_of(s16: i64) -> usize {
     usize::try_from(s16.div_euclid(16)).unwrap_or(0)
 }
 
-/// The opening's VS: its sixteenth, the eighth after the last ball's note, and its length, a beat or up to the
-/// end of the opening bar.
-fn vs(score: &BarScore) -> (i64, i64) {
-    let at = 2 * score.lineup.len() as i64;
-    (at, if at < 16 { 4.min(16 - at) } else { 4 })
-}
+/// How long the opening's VS is held, sixteenths: a beat.
+const VS_LEN: i64 = 4;
 
-/// Side `k`'s notes of the opening bar: one note per ball of the side where its turn comes in the line-up, on that
-/// eighth, rising through the chord from the tone nearest the middle of the instrument's tune range; then VS on
-/// that tone. A kit strikes its middle piece.
+/// Side `k`'s notes of the opening bar, timed as [`bf_barfight::time::opening`] times them for the music and the
+/// line-up card alike: one note per ball of the side where its turn comes in the line-up, held up to the next
+/// ball's, rising through the chord from the tone nearest the middle of the instrument's tune range; then VS on
+/// that tone, a beat. A kit strikes its middle piece.
 fn opening(k: usize, score: &BarScore, sheet: &Idiom, harmony: &Harmony, s16: f64) -> Result<Vec<Note>, ContentError> {
     let tones_at = |s: i64| -> Result<Vec<i32>, ContentError> {
         if sheet.kit().is_some() {
@@ -189,6 +190,12 @@ fn opening(k: usize, score: &BarScore, sheet: &Idiom, harmony: &Harmony, s16: f6
         strength: None,
         tap: None,
     };
+    // both sides have as many balls
+    let balls = u8::try_from(score.lineup.len().div_ceil(2)).unwrap_or(u8::MAX);
+    let when = bf_barfight::time::opening(balls);
+    let vs = i64::from(when.vs);
+    // the sixteenth of the line-up's `i`th ball, VS's after the last
+    let at = |i: usize| when.notes.get(i).map_or(vs, |&s| i64::from(s));
     let tones = tones_at(0)?;
     let mut out = Vec::new();
     for (i, _) in score
@@ -199,11 +206,10 @@ fn opening(k: usize, score: &BarScore, sheet: &Idiom, harmony: &Harmony, s16: f6
     {
         let ball = out.len();
         let midi = tones[(home(&tones) + ball) % tones.len()];
-        out.push(note(2 * i as i64, 2, midi, ball == 0, false));
+        out.push(note(at(i), at(i + 1) - at(i), midi, ball == 0, false));
     }
-    let (at, len) = vs(score);
-    let tones = tones_at(at)?;
-    out.push(note(at, len, tones[home(&tones)], out.is_empty(), true));
+    let tones = tones_at(vs)?;
+    out.push(note(vs, VS_LEN, tones[home(&tones)], out.is_empty(), true));
     Ok(out)
 }
 
@@ -421,27 +427,29 @@ mod tests {
         }
     }
 
-    /// The opening bar plays the turn order: one note per ball on eighths, the line-up's side for each, the
-    /// opening side first; then VS, both sides together, on the eighth after the last ball (on the next bar's one
-    /// with four a side).
+    /// The opening bar plays the turn order as `bf_barfight::time::opening` times it for the music and the line-up
+    /// card alike (ruling R37): one note per ball, the line-up's side for each, the opening side first, on eighths
+    /// (on sixteenths with four a side), the first [`SEAM_IN`] in, where the video loops; then VS, both sides
+    /// together, a beat inside the opening bar. So turn 1's aim bar is its shooter's alone, whatever the team size.
     #[test]
     fn opening_plays_the_order() {
-        for balls in [1, 3, 4] {
+        for balls in 1..=4 {
             let (ff, sound) = scripted(balls);
             let parts = written(&ff, &sound);
             let lineup = &sound.score.lineup;
             assert_eq!(lineup.len(), 2 * usize::from(balls));
-            let eighth = sound.score.bar / 8.0;
-            let vs = lineup.len() as f64 * eighth;
+            let when = bf_barfight::time::opening(balls);
+            let s16 = sound.score.bar / 16.0;
+            let vs = f64::from(when.vs) * s16;
             let mut starts: Vec<(f64, usize)> = Vec::new();
             for (k, (notes, _)) in parts.iter().enumerate() {
-                starts.extend(notes.iter().filter(|n| n.t < vs + 1e-6).map(|n| (n.t, k)));
+                starts.extend(notes.iter().filter(|n| bar_of(&sound, n) == 0).map(|n| (n.t, k)));
             }
             starts.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             let mut want: Vec<(f64, usize)> = lineup
                 .iter()
-                .enumerate()
-                .map(|(i, &side)| (i as f64 * eighth, usize::from(side)))
+                .zip(&when.notes)
+                .map(|(&side, &s)| ((f64::from(s) * s16).max(SEAM_IN), usize::from(side)))
                 .collect();
             want.extend([(vs, 0), (vs, 1)]);
             assert_eq!(starts.len(), want.len(), "{balls} a side: {starts:?}");
@@ -451,6 +459,20 @@ mod tests {
                     "{balls} a side: {starts:?}, not {want:?}"
                 );
             }
+            // VS and its beat end inside the opening bar, and only turn 1's shooter plays in its aim bar
+            for (notes, _) in &parts {
+                let mut vs_notes = notes.iter().filter(|n| (n.t - vs).abs() < 1e-6);
+                assert!(
+                    vs_notes.all(|n| n.t + n.play.dur <= sound.score.bar + 1e-6),
+                    "{balls} a side: VS rings into turn 1"
+                );
+            }
+            let first = &sound.score.turns[0];
+            let other = &parts[1 - usize::from(first.side)].0;
+            assert!(
+                other.iter().all(|n| bar_of(&sound, n) != first.aim_bar),
+                "{balls} a side: the other side plays in turn 1's aim bar"
+            );
         }
     }
 }
