@@ -200,9 +200,10 @@ enum Change {
 /// The base match, 2 a side on a clock of `bars` bars, with `change`. At 30 bars it fits: TRUMPET (balls 0 and 1)
 /// leads from turn 1; TUBA (balls 2 and 3) takes the lead on turn 4; TRUMPET takes it back on turn 5, popping ball 2
 /// and hitting its own ball 1 on the way; TUBA's shot on turn 6 leaves 60 on ball 0 to go off at turn 7's aim; TUBA
-/// loses turn 8 (its last ball is frozen); TRUMPET's turn 9 only hits cover; TUBA takes the lead on turn 10, popping
-/// ball 0; TRUMPET takes it for good on turn 11, through a hole it opened; TUBA's turn 12 is a rewind; and TRUMPET pops
-/// ball 3 on the third eighth of turn 13, its K.O. turn. Each side fires its LV2, its LV3 and its low special.
+/// loses turn 8 (its last ball is frozen); TRUMPET's turn 9, its second FANFARE, only hits cover; TUBA takes the lead
+/// on turn 10, popping ball 0; TRUMPET takes it for good on turn 11, through a hole it opened; TUBA's turn 12 is a
+/// rewind; and TRUMPET pops ball 3 on the third eighth of turn 13, its K.O. turn. Each side fires its LV2, its LV3 and
+/// its low special: seven special turns in all.
 fn base(bars: u32, change: Change) -> Match {
     let (a1, a2, b1, b2) = (0, 1, 2, 3);
     let hard = |hard: f64, soft: f64| if change == Change::Quiet { soft } else { hard };
@@ -351,13 +352,13 @@ fn fits_needs_all_four() {
         hp_x: 10.0,
     };
     assert_eq!((&sheet, BarSheet::default()), (&want, want.clone()));
-    // 2 x min(4, 4 - 2) + 3 (a lead change after 40 s) + 1.5 x (6 specials - 4) + 2 (both low specials)
+    // 2 x min(4, 4 - 2) + 3 (a lead change after 40 s) + 1.5 x (7 special turns - 4) + 2 (both low specials)
     // - 2 x |52.87 - 51|
     let c = judge(&base(30, Change::None), &sheet);
     assert_eq!(c.seed, 7);
     let fit = Verdict {
         fits: true,
-        score: 8.27,
+        score: 9.77,
         misses: vec![],
     };
     assert_eq!(c.verdict, fit);
@@ -373,6 +374,26 @@ fn fits_needs_all_four() {
     }
 }
 
+/// The score counts every special a side fires, each time it fires it, past the four a fit fires (ruling R38): the
+/// base match, whose TRUMPET fires its FANFARE twice, scores 1.5 more than the same match with its second FANFARE a
+/// plain shot. Both have the same specials' first uses, so the same captions, and both fit.
+#[test]
+fn every_special_turn_counts_in_the_score() {
+    let sheet = BarSheet::new();
+    let twice = base(30, Change::None);
+    let mut once = twice.clone();
+    assert_eq!(once.turns[8].play, special(Level::Lv2, "FANFARE"));
+    once.turns[8].play = Play::Shot;
+    let (twice, once) = (judge(&twice, &sheet), judge(&once, &sheet));
+    assert_eq!(
+        (&twice.story.firsts, &twice.story.caps),
+        (&once.story.firsts, &once.story.caps)
+    );
+    assert!(twice.verdict.fits && once.verdict.fits);
+    // 1.5 x (7 special turns - 4) against 1.5 x (6 - 4), the rest alike
+    assert_eq!((twice.verdict.score, once.verdict.score), (9.77, 8.27));
+}
+
 /// Every rule a match breaks says so, in the order K.O., lead changes, balls, specials (side A's first, LV2 before
 /// LV3), and a K.O. time never shows a value inside the window; a match with no K.O. says only that.
 #[test]
@@ -385,7 +406,7 @@ fn misses_come_in_order_in_plain_words() {
     let p = Played {
         names: &m.names,
         silent: [0, 2],
-        fired: [[true, false, false], [false, false, true]],
+        fired: [[2, 0, 0], [0, 0, 1]],
     };
     let v = verdict(&st, &p, &sheet);
     assert!(!v.fits);
@@ -457,7 +478,7 @@ fn stomp_scores_like_a_close_one() {
         (close.story.lead_changes, &close.story.lc_t, close.story.t_ko)
     );
     assert_eq!(stomp.verdict, close.verdict);
-    // 2 x min(4, 1 - 2) + 1.5 x (4 specials - 4) - 2 x |50.83 - 51|
+    // 2 x min(4, 1 - 2) + 1.5 x (4 special turns - 4) - 2 x |50.83 - 51|
     assert_eq!(stomp.verdict.score, -2.33);
     let m = comeback(true);
     let (mut st, p) = (bar_story(&m), played(&m));
@@ -580,7 +601,7 @@ fn a_match_with_no_ko() {
     let c = judge(&s.m, &BarSheet::new());
     assert_eq!((c.story.winner, c.story.t_ko, c.story.winner_hp), (None, None, 100.0));
     assert_eq!(c.story.turns.len(), 11);
-    // 2 x min(4, 0 - 2) + 1.5 x (0 specials - 4) - 2 x |99 - 51|
+    // 2 x min(4, 0 - 2) + 1.5 x (0 special turns - 4) - 2 x |99 - 51|
     let none = Verdict {
         fits: false,
         score: -106.0,

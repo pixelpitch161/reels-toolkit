@@ -18,9 +18,9 @@
 //! **The verdict** (design 8.3): a match fits when its K.O. counts in the sheet's window, the lead changed hands at
 //! least [`BarSheet::min_lead_changes`] times, every ball shot (a ball shoots only while it is in, so before it
 //! popped) and each side fired its LV2 and its LV3. The score ranks matches as boxing's does, term by term: the lead
-//! changes, a late one, the specials fired (each side's three at most, counted as boxing counts its captions, past
-//! the four a fit fires), both low specials and the K.O.'s distance from 51 s. Boxing's other terms have nothing to
-//! read here: no close finish (a stomp ranks as a close finish does), no caption times, no gap.
+//! changes, a late one, the specials fired (each special every time it fires, past the four a fit fires), both low
+//! specials and the K.O.'s distance from 51 s. Boxing's other terms have nothing to read here: no close finish (a
+//! stomp ranks as a close finish does), no caption times, no gap.
 
 use std::collections::BTreeSet;
 use std::mem;
@@ -31,9 +31,8 @@ use bf_barfight::{Match, Play, Setup, Side};
 use bf_core::py::round_nd;
 
 use crate::balance::{BalanceTarget, KoBy};
-use crate::score::{Verdict, past_from};
+use crate::score::{Verdict, ko_time, misses_with};
 use crate::search::Candidate;
-use crate::stats::NO_KO_T;
 use crate::story::Story;
 
 /// A side takes the lead when its balls' HP adds up to more than this many shown HP over the other side's, and keeps
@@ -46,7 +45,8 @@ const SHOWN: f64 = 10.0;
 const LATE: f64 = 40.0;
 /// The score's aim for the K.O., in seconds (boxing's).
 const KO_AIM: f64 = 51.0;
-/// The specials a fit fires at least: each side's LV2 and LV3. The score counts those fired past them.
+/// The specials a fit fires at least: each side's LV2 and LV3. The score counts the special turns past these four,
+/// every special each time it fires (ruling R38).
 const SPECIALS_TO_FIT: i64 = 4;
 /// The video's end, in seconds: where a match with no K.O. counts in Bar Fight's balance.
 const VIDEO_END: f64 = 61.0;
@@ -136,8 +136,8 @@ struct Played<'m> {
     names: &'m [String; 2],
     /// How many of each side's balls never shot.
     silent: [usize; 2],
-    /// Whether each side fired its LV2, its LV3 and its low special.
-    fired: [[bool; 3]; 2],
+    /// How many times each side fired its LV2, its LV3 and its low special.
+    fired: [[usize; 3]; 2],
 }
 
 /// What the hits of one turn's shot did, wherever and whenever they landed: what its [`TurnMark`] shows.
@@ -350,13 +350,13 @@ fn totals(m: &Match, hp: &[f64]) -> [f64; 2] {
 /// What the verdict reads off the match `m` besides its story.
 fn played(m: &Match) -> Played<'_> {
     let mut shot = vec![false; m.balls.len()];
-    let mut fired = [[false; 3]; 2];
+    let mut fired = [[0; 3]; 2];
     for turn in &m.turns {
         if let Some(b) = turn.ball {
             shot[b] = true;
         }
         if let Play::Special { level, .. } = &turn.play {
-            fired[turn.side.index()][place(*level)] = true;
+            fired[turn.side.index()][place(*level)] += 1;
         }
     }
     let mut silent = [0; 2];
@@ -372,46 +372,27 @@ fn played(m: &Match) -> Played<'_> {
 
 /// The verdict on a match of story `st`, `p` what it played, against `sheet` (see the module's notes): boxing's
 /// [`crate::score::score`] term by term, with no close-finish term and the specials fired in place of the captions.
+/// Its misses open with boxing's own words for the K.O. (or "no K.O." alone) and the lead changes
+/// ([`crate::score::misses_with`]), the K.O. time from one decimal, then come the balls that never shot and the LV2s
+/// and LV3s never fired.
 fn verdict(st: &Story, p: &Played, sheet: &BarSheet) -> Verdict {
-    // tko = st['t_ko'] or 99, as boxing's
-    let tko = st.t_ko.filter(|&t| t != 0.0).unwrap_or(NO_KO_T);
+    let tko = ko_time(st);
     let ko_ok = sheet.t_ko.0 <= tko && tko <= sheet.t_ko.1;
     let lc_ok = st.lead_changes >= sheet.min_lead_changes;
     let balls_ok = p.silent == [0, 0];
-    let specials_ok = p.fired.iter().all(|f| f[LV2] && f[LV3]);
+    let specials_ok = p.fired.iter().all(|f| f[LV2] > 0 && f[LV3] > 0);
     let fits = ko_ok && lc_ok && balls_ok && specials_ok;
 
     let lc = i64::from(st.lead_changes);
-    let fired = p.fired.iter().flatten().filter(|&&f| f).count() as i64;
+    let specials: usize = p.fired.iter().flatten().sum();
     let mut s = 0.0;
     s += 2.0 * 4.min(lc - 2) as f64;
     s += 3.0 * f64::from(u8::from(st.lc_t.iter().any(|&t| t > LATE))); // a late lead change
-    s += 1.5 * (fired - SPECIALS_TO_FIT) as f64;
-    s += 2.0 * f64::from(u8::from(p.fired.iter().all(|f| f[LOW]))); // both low specials
+    s += 1.5 * (specials as i64 - SPECIALS_TO_FIT) as f64;
+    s += 2.0 * f64::from(u8::from(p.fired.iter().all(|f| f[LOW] > 0))); // both low specials
     s -= 2.0 * (tko - KO_AIM).abs();
 
-    let mut misses = Vec::new();
-    if !ko_ok && st.t_ko.is_none() {
-        misses.push("no K.O.".to_string());
-    } else {
-        if !ko_ok {
-            let shown = if tko < sheet.t_ko.0 {
-                past_from(tko, sheet.t_ko.0, false, 1)
-            } else {
-                past_from(tko, sheet.t_ko.1, true, 1)
-            };
-            misses.push(format!(
-                "K.O. at {shown} s (needs {} to {} s)",
-                sheet.t_ko.0, sheet.t_ko.1
-            ));
-        }
-        if !lc_ok {
-            let plural = if st.lead_changes == 1 { "" } else { "s" };
-            misses.push(format!(
-                "{} lead change{plural} (needs {})",
-                st.lead_changes, sheet.min_lead_changes
-            ));
-        }
+    let misses = misses_with(st, sheet.t_ko, sheet.min_lead_changes, 1, |misses| {
         for (name, &silent) in p.names.iter().zip(&p.silent) {
             match silent {
                 0 => {}
@@ -421,12 +402,12 @@ fn verdict(st: &Story, p: &Played, sheet: &BarSheet) -> Verdict {
         }
         for (name, fired) in p.names.iter().zip(&p.fired) {
             for (level, shown) in [(LV2, "LV2"), (LV3, "LV3")] {
-                if !fired[level] {
+                if fired[level] == 0 {
                     misses.push(format!("{name} never fired its {shown}"));
                 }
             }
         }
-    }
+    });
     Verdict {
         fits,
         score: round_nd(s, 2),
