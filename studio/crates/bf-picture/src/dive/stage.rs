@@ -7,7 +7,9 @@
 //! frame, so a close-up stays sharp.
 
 use bf_core::dmath;
+use bf_stagedive::time::VIDEO;
 
+use super::banner::TOP_BAR;
 use super::pen::{Pen, Rgba, View};
 use crate::bold::px;
 use crate::camera::V3;
@@ -48,8 +50,14 @@ const WHITE: V3 = [255.0, 255.0, 255.0];
 const KIT_CW: f64 = 44.0;
 /// The kit's 6 x 6 floor's middle (`Y0 + 3 * CH`), where every floor's middle sits.
 const FLOOR_MID: f64 = 336.0;
-/// The top of the LED wall.
-pub const LED_TOP: f64 = 112.0;
+/// The top of the LED wall: just under the top bar (Ruling 39); the band above the bar shows the truss and its lamps.
+pub const LED_TOP: f64 = TOP_BAR + 4.0;
+/// The top of the lighting truss, in the band above the top bar (outside the safe zone), so the whole stage shows it.
+const TRUSS_Y: f64 = 58.0;
+/// Where the lamps hang from the truss: their light's middle.
+const LAMP_Y: f64 = TRUSS_Y + 17.0;
+/// How many times the beams sweep to and fro over the video, so they end where they started and the video loops.
+const SWEEPS: f64 = 7.0;
 
 /// `a` mixed toward `b` by `k` (the kit's `mix`).
 pub fn mix(a: V3, b: V3, k: f64) -> V3 {
@@ -193,17 +201,18 @@ fn sky(img: &mut Rgb8) {
     }
 }
 
-/// The lighting truss across the top.
+/// The lighting truss across the top, above the top bar.
 fn truss(pen: &mut Pen) {
-    pen.rect(0.0, 96.0, W as f64, 9.0, hex(0x5a5a66), 1.0);
+    let (top, foot) = (TRUSS_Y, TRUSS_Y + 9.0);
+    pen.rect(0.0, top, W as f64, 9.0, hex(0x5a5a66), 1.0);
     let mut x = 0.0;
     while x < W as f64 {
         let zig = hex(0x9a9aa8);
-        pen.line((x, 96.0), (x + 7.0, 105.0), 1.5, zig, 1.0);
-        pen.line((x + 7.0, 105.0), (x + 14.0, 96.0), 1.5, zig, 1.0);
+        pen.line((x, top), (x + 7.0, foot), 1.5, zig, 1.0);
+        pen.line((x + 7.0, foot), (x + 14.0, top), 1.5, zig, 1.0);
         x += 14.0;
     }
-    pen.rect(0.0, 96.0, W as f64, 2.0, hex(0xb8b8c4), 1.0);
+    pen.rect(0.0, top, W as f64, 2.0, hex(0xb8b8c4), 1.0);
 }
 
 /// The LED wall's dark screen and frame, from [`LED_TOP`] to just above the floor.
@@ -404,7 +413,7 @@ pub fn led_bars(pen: &mut Pen, geo: &Geo, t: f64, beat: f64) {
     let pulse = 1.0 - t.rem_euclid(beat) / beat;
     let step = (t / (beat / 2.0)).floor();
     let bottom = geo.led_bottom() - 10.0;
-    let tall = (bottom - LED_TOP - 14.0).max(10.0);
+    let tall = (bottom - LED_TOP - 2.0).max(10.0);
     for i in 0..16 {
         let swing = dmath::sin(f64::from(i) * 1.7 + step * 0.9).abs();
         let h = (18.0 + 62.0 * swing * (0.55 + 0.45 * pulse)) / 80.0 * tall;
@@ -417,30 +426,34 @@ pub fn led_bars(pen: &mut Pen, geo: &Geo, t: f64, beat: f64) {
     }
 }
 
-/// The lights (`lights7`): six beams sweeping slowly from the truss, a follow spot on `spot` (a ball's place, its
-/// light's colour and strength) and the lamps on the truss; `t` the music's time.
+/// The lights (`lights7`): six beams sweeping slowly from the lamps on the truss (a whole number of times over the
+/// video, so the last frame's beams meet frame 0's), a follow spot on `spot` (a ball's place, its light's colour and
+/// strength) and the lamps themselves; `t` the music's time.
 pub fn lights(pen: &mut Pen, t: f64, spot: Option<((f64, f64), V3, f64)>) {
+    let pace = SWEEPS * dmath::TAU / VIDEO;
+    let from = LAMP_Y - 9.0;
     for i in 0..6 {
         let x = 30.0 + f64::from(i) * 60.0;
-        let tx = x + dmath::sin(t * 0.7 + f64::from(i) * 1.3) * 70.0;
+        let tx = x + dmath::sin(t.rem_euclid(VIDEO) * pace + f64::from(i) * 1.3) * 70.0;
         let col = if i % 2 == 1 { LIGHT } else { LINE2 };
-        pen.beam((x, 104.0, 4.0), (tx, 600.0, 46.0), col, 0.16, 0.0);
+        pen.beam((x, from, 4.0), (tx, 600.0, 46.0), col, 0.16, 0.0);
     }
     if let Some(((x, y), col, a)) = spot {
         let col = mix(col, WHITE, 0.45);
-        pen.beam((x, 104.0, 6.0), (x, y + 22.0, 34.0), col, 0.04, 0.3 * a);
+        pen.beam((x, from, 6.0), (x, y + 22.0, 34.0), col, 0.04, 0.3 * a);
     }
     for i in 0..6 {
         let x = 30.0 + f64::from(i) * 60.0;
         let col = if i % 2 == 1 { LIGHT } else { LINE2 };
-        pen.rrect_edged(x - 7.0, 103.0, 14.0, 11.0, 3.0, hex(0x26262e), INK, 1.5);
-        pen.disc((x, 113.0), 3.6, col, 1.0);
+        pen.rrect_edged(x - 7.0, LAMP_Y - 10.0, 14.0, 11.0, 3.0, hex(0x26262e), INK, 1.5);
+        pen.disc((x, LAMP_Y), 3.6, col, 1.0);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::SAFE;
 
     #[test]
     fn floors_sit_where_the_brief_puts_them() {
@@ -450,9 +463,12 @@ mod tests {
             assert!((g.ch - g.cw * 38.0 / 44.0).abs() < 1e-12);
             assert!(((g.x0 + g.x1()) / 2.0 - 180.0).abs() < 1e-9, "{n}: centred at x 180");
             assert!(((g.y0 + g.front()) / 2.0 - 336.0).abs() < 1e-9, "{n}: middle at y 336");
+            // the LED wall from just under the top bar to just above the floor (Ruling 39)
+            assert_eq!(LED_TOP, TOP_BAR + 4.0);
+            assert_eq!(g.led_bottom(), g.y0 - 16.0);
             assert!(
-                g.led_bottom() > LED_TOP + 60.0 && g.led_bottom() < g.y0,
-                "{n}: the LED wall above the floor"
+                g.led_bottom() >= TOP_BAR + 30.0 && g.led_bottom() < g.y0,
+                "{n}: the LED wall above the floor, 30 px of it under the bar at the whole stage"
             );
             let (x, y) = g.ball_at(2.0, 3.0);
             assert_eq!(x, g.tc(2.0, 3.0).0);
@@ -461,6 +477,41 @@ mod tests {
         // the kit's own 6 x 6 stage
         let g = Geo::new(6);
         assert_eq!((g.x0, g.y0), (48.0, 222.0));
+    }
+
+    /// Whether `img` has a pixel of colour `col` in rows `y0..y1`.
+    fn shows(img: &Rgb8, col: V3, y0: usize, y1: usize) -> bool {
+        let col = col.map(|c| c as u8);
+        (y0..y1).any(|y| img.row(y).as_chunks::<3>().0.contains(&col))
+    }
+
+    #[test]
+    fn the_truss_and_its_lamps_hang_above_the_top_bar() {
+        // at the whole stage the band above the top bar (outside the safe zone) shows the truss and its lamps
+        let band = SAFE.1 as usize;
+        let layers = Layers::new(&Geo::new(7));
+        let s = LAYER_SCALE as usize;
+        assert!(
+            shows(&layers.back, hex(0xb8b8c4), 0, band * s),
+            "the truss above the bar"
+        );
+        let mut img: Rgb8 = Img::new(W, H, 3);
+        lights(&mut Pen::new(&mut img, View::frame(180.0, 320.0, 1.0)), 0.0, None);
+        for col in [LIGHT, LINE2] {
+            assert!(shows(&img, col, 0, band), "a lamp lit above the bar");
+        }
+    }
+
+    #[test]
+    fn the_lights_sweep_round_to_where_they_started() {
+        // the last frame meets frame 0 (Ruling 43): the beams are where they were at 0 when the video starts again
+        let at = |t: f64| {
+            let mut img: Rgb8 = Img::new(W, H, 3);
+            lights(&mut Pen::light(&mut img, View::frame(180.0, 320.0, 1.0)), t, None);
+            img
+        };
+        assert!(at(0.0) == at(VIDEO), "the beams at the end are where they started");
+        assert!(at(0.0) != at(VIDEO / 2.0), "and they sweep between");
     }
 
     #[test]
