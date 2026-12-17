@@ -213,7 +213,7 @@ fn big_ring(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64)
                 a,
             );
         }
-        fx.burst((sx, sy - 6.0 * k), 40.0 * bump(seg(age, 0.0, 0.4)), 12, WHITE, 1.0);
+        fx.burst((sx, sy - 6.0 * k), 30.0 * bump(seg(age, 0.0, 0.4)), 12, WHITE, 1.0);
     }
 }
 
@@ -396,20 +396,22 @@ fn drops(fx: &mut Fx, scene: &Scene, p: &Play, col: V3, leap: bool, t: f64) {
             let u = seg(age, -0.6, 0.0);
             let y = lerp(LED_TOP - 16.0, sy - 6.0 * k, u * u);
             let rr = (24.0 + 6.0 * u) * k;
+            // see-through as it comes down onto the fighters, so who it lands on still shows (stills #12)
+            let sa = 1.0 - 0.55 * seg(u, 0.6, 1.0);
             fx.pen
                 .ellipse((sx, sy + 8.0 * k), 30.0 * u * k, 9.0 * u * k, [0.0; 3], 0.4);
-            fx.pen.disc((sx, y), rr + 2.5 * k, WHITE, 0.85);
-            fx.pen.disc((sx, y), rr, INK, 1.0);
-            fx.pen.disc((sx, y), rr - 2.0 * k, [42.0, 42.0, 51.0], 1.0);
-            fx.pen.ring((sx, y), rr * 0.72, 1.5 * k, [96.0, 96.0, 110.0], 1.0);
-            fx.pen.ring((sx, y), rr * 0.52, 1.5 * k, [96.0, 96.0, 110.0], 1.0);
-            fx.pen.disc((sx, y), rr * 0.34, col, 1.0);
+            fx.pen.disc((sx, y), rr + 2.5 * k, WHITE, 0.85 * sa);
+            fx.pen.disc((sx, y), rr, INK, sa);
+            fx.pen.disc((sx, y), rr - 2.0 * k, [42.0, 42.0, 51.0], sa);
+            fx.pen.ring((sx, y), rr * 0.72, 1.5 * k, [96.0, 96.0, 110.0], sa);
+            fx.pen.ring((sx, y), rr * 0.52, 1.5 * k, [96.0, 96.0, 110.0], sa);
+            fx.pen.disc((sx, y), rr * 0.34, col, sa);
         }
         if (0.0..0.7).contains(&age) {
             let flat = scene.geo.ch / scene.geo.cw;
             fx.shock((sx, sy + 6.0 * k), 120.0, seg(age, 0.0, 0.6), col, flat);
             fx.shock((sx, sy + 6.0 * k), 70.0, seg(age, 0.05, 0.5), WHITE, flat);
-            fx.burst((sx, sy - 4.0 * k), 46.0 * bump(seg(age, 0.0, 0.4)), 12, WHITE, 1.0);
+            fx.burst((sx, sy - 4.0 * k), 30.0 * bump(seg(age, 0.0, 0.4)), 12, WHITE, 1.0);
             fx.chips(
                 (sx, sy + 4.0 * k),
                 age,
