@@ -5,10 +5,11 @@
 //!
 //! The options, in order: the normal attack at every live enemy ball (in their order in [`World::balls`]), aimed at the
 //! ball's middle, in every shape of the fighter's flight ([`flight::variants`]); then each special of a level the
-//! caller makes available, in the kit's order (LV2, LV3, the low special). A wave, every ball and a rewind are fired
-//! once, aimed at the first live enemy ball's middle; every other form at every live enemy ball, in every shape of the
-//! special's flight ([`flight_of`]; one where it flies none). A copy aims and flies as the special it copies. A special
-//! with nothing to work on ([`fire_special`] gives `None`) is no option.
+//! caller makes available, in the kit's order (LV2, LV3, the low special). A special whose plan is the same wherever it
+//! is aimed (a wave, every ball and a swarm, which pick their own balls, and a rewind) is fired once in every shape of
+//! the special's flight ([`flight_of`]; one where it flies none), aimed at the first live enemy ball's middle; every
+//! other form at every live enemy ball, in every shape. A copy aims and flies as the special it copies. A special with
+//! nothing to work on ([`fire_special`] gives `None`) is no option.
 //!
 //! An option is weighed by landing its plan on a copy of the world ([`apply`]). It is worth the HP the enemy loses: the
 //! damage dealt (at most each ball's HP) and the damage the plan leaves on enemy balls to go off later (at most the HP
@@ -21,10 +22,11 @@
 //!
 //! Opening a way (AM1): where no option left takes HP off the enemy, or the best is worth under 60, the shooter also
 //! weighs its normal attack, in every shape, at each live enemy ball that cover hides from it (the straight line
-//! between their middles crosses cover), fired to open a way on purpose. Such an opening is worth 0.6 of the best value
-//! the side's next shooter would have on the world after it: that shooter's normal attack and the same specials,
-//! weighed as above but with no jitter and no opening of its own, or 0 where FR2 keeps none of them. FR2 drops an
-//! opening that hurts a friend as it drops any shot.
+//! between their middles crosses cover), fired to open a way on purpose. Such an opening is worth 0.6 of what it adds
+//! to the side's next shooter's best: that shooter's best value on the world after the opening less its best on the
+//! world as it stands, and nothing where the opening adds nothing or takes away. A best is the most that shooter's
+//! normal attack and the same specials are worth, weighed as above but with no jitter and no opening of its own, or 0
+//! where FR2 keeps none of them. FR2 drops an opening that hurts a friend as it drops any shot.
 //!
 //! The highest value wins, the earlier option where two are level. Where FR2 leaves no option at all, the shooter
 //! fires its normal attack at the nearest live enemy ball in its first shape, weighed as usual. The match's generator
@@ -60,7 +62,7 @@ const SPECIAL: f64 = 40.0;
 const JITTER: f64 = 6.0;
 /// The value under which the best option is weak enough for the shooter to weigh opening a way.
 const WEAK: f64 = 60.0;
-/// An opening's worth: this share of the best value the side's next shooter would have after it.
+/// An opening's worth: this share of what it adds to the best value the side's next shooter has.
 const OPEN_SHARE: f64 = 0.6;
 /// How far apart cover is looked for along the straight line between two balls' middles: a cell.
 const LOOK_STEP: f64 = 2.0;
@@ -79,7 +81,8 @@ pub enum Choice {
     Special {
         /// Which of its specials.
         level: Level,
-        /// The ball aimed at: for a wave, every ball and a rewind, which aim at no ball, the first live enemy ball.
+        /// The ball aimed at: for a special whose plan is the same wherever it is aimed (a wave, every ball, a swarm,
+        /// a rewind), the first live enemy ball.
         target: usize,
         /// The shape of the special's flight ([`flight_of`]): 0 where it flies none.
         variant: u8,
@@ -150,6 +153,10 @@ pub fn decide(
     let shapes = flight::variants(kit.attack.flight);
     let best = best_of(&weighed).map(|k| weighed[k].value);
     if best.is_none_or(|v| v < WEAK) || !weighed.iter().any(|o| o.kept && o.enemy > 0.0) {
+        // whom the openings are for, and that ball's best with no opening: looked ahead to once, for the first opening
+        // FR2 keeps
+        let planner = next.unwrap_or(shooter);
+        let mut before = None;
         for (k, &blocked) in enemies.iter().enumerate() {
             if !hidden(world, shooter, blocked) {
                 continue;
@@ -160,15 +167,18 @@ pub fn decide(
                 let plan = k * usize::from(shapes) + usize::from(variant);
                 let jitter = rng.uniform(-JITTER, JITTER);
                 let (opened, outcome) = brain.land(world, &plans[plan], true);
-                let after = if outcome.kept() {
-                    brain.look_ahead(&opened, next.unwrap_or(shooter), &mut scratch)
+                // what the hole adds to the planner's best: nothing where it takes away, or where FR2 drops the opening
+                let gain = if outcome.kept() {
+                    let after = brain.look_ahead(&opened, planner, &mut scratch);
+                    let before = *before.get_or_insert_with(|| brain.look_ahead(world, planner, &mut scratch));
+                    (after - before).max(0.0)
                 } else {
                     0.0
                 };
                 weighed.push(Weighed {
                     choice: Choice::Open { blocked, variant },
                     plan,
-                    value: OPEN_SHARE * after + jitter,
+                    value: OPEN_SHARE * gain + jitter,
                     enemy: outcome.enemy,
                     kept: outcome.kept(),
                 });
@@ -211,7 +221,7 @@ impl Brain<'_> {
             let Some(fired) = fired_as(sp, self.ctx) else {
                 continue;
             };
-            let targets = if aims_at_no_ball(fired) {
+            let targets = if ignores_aim(fired) {
                 &enemies[..enemies.len().min(1)]
             } else {
                 &enemies[..]
@@ -393,9 +403,10 @@ fn fired_as<'s>(sp: &'s Special, ctx: &SpecialCtx) -> Option<&'s Special> {
     }
 }
 
-/// Whether the special aims at no ball, so it is fired once: a wave, every ball, a rewind.
-fn aims_at_no_ball(sp: &Special) -> bool {
-    matches!(sp.form, Form::Wave | Form::EveryBall) || sp.trick == Some(Trick::Rewind)
+/// Whether the special's plan is the same wherever it is aimed ([`fire_special`]), so it is fired once in each shape:
+/// a wave, every ball and a swarm, which pick their own balls, and a rewind.
+fn ignores_aim(sp: &Special) -> bool {
+    matches!(sp.form, Form::Wave | Form::EveryBall | Form::Swarm) || sp.trick == Some(Trick::Rewind)
 }
 
 /// What an option is worth for being a special: [`SPECIAL`] for a special, else nothing.

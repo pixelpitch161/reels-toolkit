@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::Side::{self, A, B};
-use crate::kit::{Attack, Flight, Landing, kit};
+use crate::kit::{Attack, Flight, KITS, Landing, kit};
 use crate::page::{CoverGrid, CoverPiece, PieceKind};
 use crate::shot::fire;
 use crate::world::BallState;
@@ -212,9 +212,10 @@ fn opens_a_hole_when_all_hidden() {
 
 /// Teammates plan together. The shooter's one clear shot is weak (52 on B2 at `dmg` 0.4, under 60), so it weighs
 /// opening a way. Its shot at B1 bites a small note where its line to B1 crosses its teammate's line to B0, which has
-/// 30 HP: through the hole the teammate pops B0 next turn, 30 and 150 for the pop, and the opening is worth 0.6 of
-/// that, beating the weak shot. Planning for itself (alone), the hole is no use to it, as a bigger note still hides B1
-/// from it and a thick one B0: it takes the weak shot.
+/// 30 HP: through the hole the teammate pops B0 next turn, 30 and 150 for the pop, where its best without the hole is
+/// a weak 52 of its own. The opening is worth 0.6 of what the hole adds, which beats the weak shot. Planning for itself
+/// (alone), the hole is no use to it, as a bigger note still hides B1 from it and a thick one B0: the opening adds
+/// nothing, and it takes the weak shot.
 #[test]
 fn opens_for_the_next_shooter() {
     let mut balls = vec![
@@ -240,7 +241,7 @@ fn opens_for_the_next_shooter() {
         let paired = decide(&w, A, 0, &plain, &[], 0.4, &ctx, Some(1), &mut Generator::new(seed));
         assert_eq!(paired.choice, Choice::Open { blocked: 3, variant: 0 }, "seed {seed}");
         assert!(
-            near(paired.value, 0.6 * (30.0 + 150.0)),
+            near(paired.value, 0.6 * (30.0 + 150.0 - 52.0)),
             "seed {seed}: {}",
             paired.value
         );
@@ -248,6 +249,131 @@ fn opens_for_the_next_shooter() {
         assert_eq!(alone.choice, Choice::Shot { target: 4, variant: 0 }, "seed {seed}");
         assert!(near(alone.value, 52.0), "seed {seed}: {}", alone.value);
     }
+}
+
+/// An opening is worth what its hole adds to the next shooter's best, not that best. The teammate pops B0 (30 HP)
+/// down its own clear line next turn, hole or no hole: 30 and 150 for the pop. Cover hides B0 and B1 from the shooter
+/// (`dmg` 0.4), whose one clear shot is a weak 52 on B2. Its openings add nothing for the teammate, so they are worth
+/// nothing (0.6 of the teammate's 180 would be 108), and the weak shot is taken. With B2 popped as well, the shooter's
+/// shots only bite cover and every option, an opening as much as a shot, is worth its draw alone.
+#[test]
+fn opening_that_adds_nothing_is_worth_nothing() {
+    let mut balls = vec![
+        ball(A, 0, SHOOTER),
+        ball(A, 1, [121.0, 521.0]),
+        ball(B, 0, [521.0, 521.0]),
+        ball(B, 1, [521.0, 321.0]),
+        ball(B, 2, [521.0, 121.0]),
+    ];
+    balls[2].hp = 30.0;
+    let cover = [
+        // on the shooter's line to B0, too thick for one bite
+        head(321.0, 421.0, 0.8),
+        // on the shooter's line to B1
+        head(421.0, 321.0, 0.15),
+    ];
+    let mut w = world(balls, &cover);
+    let plain = kit_of(Straight, Landing::Plain);
+    let ctx = SpecialCtx::default();
+    // the teammate's best is the same with the hole at B1 as without it
+    let brain = Brain {
+        side: A,
+        kit: &plain,
+        avail: &[],
+        dmg: 0.4,
+        ctx: &ctx,
+    };
+    let at_b1 = fire(&w, 0, &plain.attack, 0.4, 0, [521.0, 321.0]);
+    assert!(at_b1.hits.is_empty() && !at_b1.bites.is_empty());
+    let mut opened = w.clone();
+    apply(&mut opened, &at_b1, OPENING);
+    let mut scratch = w.clone();
+    assert_eq!(brain.look_ahead(&w, 1, &mut scratch), 30.0 + 150.0);
+    assert_eq!(brain.look_ahead(&opened, 1, &mut scratch), 30.0 + 150.0);
+    for seed in 0..8 {
+        let mut rng = Generator::new(seed);
+        let d = decide(&w, A, 0, &plain, &[], 0.4, &ctx, Some(1), &mut rng);
+        assert_eq!(d.choice, Choice::Shot { target: 4, variant: 0 }, "seed {seed}");
+        assert!(near(d.value, 52.0), "seed {seed}: {}", d.value);
+        // a draw for each shot, then one for each opening: the openings were weighed
+        assert!(drew(&mut rng, seed, 3 + 2), "seed {seed}");
+    }
+
+    w.balls[4].hp = 0.0;
+    let options = [
+        Choice::Shot { target: 2, variant: 0 },
+        Choice::Shot { target: 3, variant: 0 },
+        Choice::Open { blocked: 2, variant: 0 },
+        Choice::Open { blocked: 3, variant: 0 },
+    ];
+    let mut openings = 0;
+    for seed in 0..40 {
+        let d = decide(&w, A, 0, &plain, &[], 0.4, &ctx, Some(1), &mut Generator::new(seed));
+        let mut rng = Generator::new(seed);
+        let draws: Vec<f64> = options.iter().map(|_| rng.uniform(-6.0, 6.0)).collect();
+        // the first of the highest draws
+        let best = (0..draws.len()).fold(0, |b, k| if draws[k] > draws[b] { k } else { b });
+        assert_eq!((&d.choice, d.value), (&options[best], draws[best]), "seed {seed}");
+        openings += usize::from(best >= 2);
+    }
+    assert!(openings > 0);
+}
+
+/// An opening is worth nothing, not less, where its hole takes away from the next shooter's best. The teammate's
+/// pierce down at B0 (115) runs on into a small note, which keeps it off the friend just behind B0. The shooter's
+/// opening at B1, which that note hides, would open it, and the pierce would go on into the friend (86.25, so worth
+/// 28.75; B1's dome takes the teammate's shot at it). A thick note in front of B0 hides it from the shooter, so the
+/// shooter's shots only bite cover, and every option, that opening too, is worth its draw alone.
+#[test]
+fn opening_that_takes_away_is_worth_nothing() {
+    let mut balls = vec![
+        ball(A, 0, [100.0, 334.0]),
+        ball(A, 1, [300.0, 100.0]),
+        ball(A, 2, [300.0, 366.0]),
+        ball(B, 0, [300.0, 300.0]),
+        ball(B, 1, [500.0, 334.0]),
+    ];
+    balls[4].shield = true;
+    let cover = [
+        // in front of B0 on the shooter's line to it, too thick for one bite
+        head(261.0, 307.0, 0.8),
+        // between B0 and the friend, on the shooter's line to B1
+        head(300.0, 334.0, 0.15),
+    ];
+    let w = world(balls, &cover);
+    let pierce = kit_of(Straight, Landing::Pierce);
+    let ctx = SpecialCtx::default();
+    let brain = Brain {
+        side: A,
+        kit: &pierce,
+        avail: &[],
+        dmg: 1.0,
+        ctx: &ctx,
+    };
+    let at_b1 = fire(&w, 0, &pierce.attack, 1.0, 0, [500.0, 334.0]);
+    assert!(at_b1.hits.is_empty() && !at_b1.bites.is_empty());
+    let mut opened = w.clone();
+    apply(&mut opened, &at_b1, OPENING);
+    let mut scratch = w.clone();
+    assert_eq!(brain.look_ahead(&w, 1, &mut scratch), 115.0);
+    assert_eq!(brain.look_ahead(&opened, 1, &mut scratch), 115.0 - 86.25);
+    let options = [
+        Choice::Shot { target: 3, variant: 0 },
+        Choice::Shot { target: 4, variant: 0 },
+        Choice::Open { blocked: 3, variant: 0 },
+        Choice::Open { blocked: 4, variant: 0 },
+    ];
+    let mut taken = 0;
+    for seed in 0..40 {
+        let d = decide(&w, A, 0, &pierce, &[], 1.0, &ctx, Some(1), &mut Generator::new(seed));
+        let mut rng = Generator::new(seed);
+        let draws: Vec<f64> = options.iter().map(|_| rng.uniform(-6.0, 6.0)).collect();
+        // the first of the highest draws
+        let best = (0..draws.len()).fold(0, |b, k| if draws[k] > draws[b] { k } else { b });
+        assert_eq!((&d.choice, d.value), (&options[best], draws[best]), "seed {seed}");
+        taken += usize::from(best == 3);
+    }
+    assert!(taken > 0);
 }
 
 /// A special that does more than the normal attack is fired: Trumpet's DOUBLE TONGUE, two shots of 117 and 40 for a
@@ -354,6 +480,116 @@ fn no_trick_with_nothing_to_work_on() {
     assert_eq!(d.choice, want);
     assert!(near(d.value, 300.0 + 40.0), "{}", d.value);
     assert!(drew(&mut rng, 3, 2 * 2 + 1));
+}
+
+/// A swarm picks its own balls, the nearest the shooter first, wherever it is aimed, so it is one option a shape of its
+/// flight, aimed at the first live enemy ball, however many enemy balls are left, and it draws one jitter a shape.
+/// Soprano Sax's KICK THE HIVE (LV2) flies the fighter's own flight: one shape with a straight normal attack, four
+/// with its own homing.
+#[test]
+fn swarm_fires_once_a_shape() {
+    let balls = vec![
+        ball(A, 0, SHOOTER),
+        ball(B, 0, [500.0, 321.0]),
+        ball(B, 1, [520.0, 150.0]),
+        ball(B, 2, [540.0, 500.0]),
+    ];
+    let mut w = world(balls, &[]);
+    let sax = kit("SOPRANO SAX").expect("Soprano Sax's kit");
+    assert_eq!(sax.specials[0].form, Form::Swarm);
+    let straight = Kit {
+        attack: kit_of(Straight, Landing::Plain).attack,
+        ..*sax
+    };
+    let ctx = SpecialCtx::default();
+    for live in [3, 2, 1] {
+        // the first live enemy ball: those before it have popped
+        let first = 4 - live;
+        for (k, shapes) in [(&straight, 1), (sax, 4)] {
+            let brain = Brain {
+                side: A,
+                kit: k,
+                avail: &[Level::Lv2],
+                dmg: 1.0,
+                ctx: &ctx,
+            };
+            let mut swarms = Vec::new();
+            brain.options(&w, 0, |choice, _| {
+                if matches!(choice, Choice::Special { .. }) {
+                    swarms.push(choice);
+                }
+            });
+            let level = Level::Lv2;
+            let want: Vec<Choice> = (0..shapes)
+                .map(|variant| Choice::Special {
+                    level,
+                    target: first,
+                    variant,
+                })
+                .collect();
+            assert_eq!(swarms, want, "{live} left, {shapes} shapes");
+            // a draw for each shot, then one for each swarm
+            let mut rng = Generator::new(5);
+            decide(&w, A, 0, k, &[level], 1.0, &ctx, None, &mut rng);
+            let shapes = usize::from(shapes);
+            assert!(
+                drew(&mut rng, 5, live * shapes + shapes),
+                "{live} left, {shapes} shapes"
+            );
+        }
+        w.balls[first].hp = 0.0;
+    }
+}
+
+/// Every special of every kit is fired once a shape, aimed at the first live enemy ball, exactly where its plan is the
+/// same wherever it is aimed: a wave, every ball, a swarm and a rewind (a copy as the special it copies); any other
+/// once a shape at each live enemy ball. Here a copy has a swarm to copy, and a rewind 50 to give back.
+#[test]
+fn aim_free_specials_fire_once_a_shape() {
+    let mut balls = vec![
+        ball(A, 0, SHOOTER),
+        ball(A, 1, [150.0, 520.0]),
+        ball(B, 0, [500.0, 321.0]),
+        ball(B, 1, [520.0, 150.0]),
+        ball(B, 2, [540.0, 500.0]),
+    ];
+    balls[0].hp = 283.0;
+    let w = world(balls, &[]);
+    let ctx = SpecialCtx {
+        enemy_last: Some(&kit("SOPRANO SAX").expect("Soprano Sax's kit").specials[0]),
+        lost_last_enemy_turn: vec![(0, 50.0)],
+    };
+    let enemies = [2, 3, 4];
+    for k in KITS.iter() {
+        for sp in &k.specials {
+            let fired = fired_as(sp, &ctx).expect("a copy has a swarm to copy");
+            let shapes = flight_of(k, fired).map_or(1, flight::variants);
+            let plan = |b: usize, variant| fire_special(&w, 0, k, sp, 1.0, variant, middle(&w, b), &ctx);
+            let same = (0..shapes).all(|v| enemies.iter().all(|&b| plan(b, v) == plan(enemies[0], v)));
+            let aim_free =
+                matches!(fired.form, Form::Wave | Form::EveryBall | Form::Swarm) || fired.trick == Some(Trick::Rewind);
+            assert_eq!(same, aim_free, "{}: {}", k.fighter, sp.name);
+            let targets = if same { &enemies[..1] } else { &enemies[..] };
+            let level = sp.level;
+            let want: Vec<Choice> = (targets.iter())
+                .flat_map(|&target| (0..shapes).map(move |variant| Choice::Special { level, target, variant }))
+                .collect();
+            let brain = Brain {
+                side: A,
+                kit: k,
+                avail: &[level],
+                dmg: 1.0,
+                ctx: &ctx,
+            };
+            let mut got = Vec::new();
+            brain.options(&w, 0, |choice, _| {
+                if matches!(choice, Choice::Special { .. }) {
+                    got.push(choice);
+                }
+            });
+            assert_eq!(got, want, "{}: {}", k.fighter, sp.name);
+        }
+    }
 }
 
 /// When FR2 leaves no option, the brain falls back on its normal attack at the nearest live enemy ball in its first
