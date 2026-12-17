@@ -205,23 +205,24 @@ impl Cards {
         (self.bar, self.last)
     }
 
-    /// The LED wall at the K.O. at `t`, in the world through `pen`: gold, flashing on the landing and pulsing on the
-    /// beat, with K.O. on it until the camera has closed in on the winners, then their name, the words on the screen
-    /// in the part of the wall that shows below the top bar ([`wall_words`]), filed in `log` while they stand still.
-    /// It fades under the line-up card over the last bar.
-    pub fn draw_ko_wall(&self, pen: &mut Pen, log: &mut DrawLog, t: f64) {
-        let Some(k) = self.t_ko.filter(|_| self.winner.is_some()) else {
-            return;
-        };
+    /// The K.O. wall's light at `t`: whether it stands, its strength (it fades under the line-up card over the last
+    /// bar) and its flash as the last dive lands.
+    fn ko_light(&self, t: f64) -> Option<(f64, f64)> {
+        let k = self.t_ko.filter(|_| self.winner.is_some())?;
         if t < k {
-            return;
+            return None;
         }
         let a = 1.0 - seg(t, self.last, self.last + self.beat);
-        if a <= 0.0 {
+        (a > 0.0).then(|| (a, bump(seg(t, k, k + 0.3))))
+    }
+
+    /// The LED wall at the K.O. at `t`, in the world through `pen`: gold, flashing on the landing and pulsing on the
+    /// beat, with turning rays. Its words are drawn on the screen ([`Cards::draw_ko_words`]).
+    pub fn draw_ko_wall(&self, pen: &mut Pen, t: f64) {
+        let Some((a, fl)) = self.ko_light(t) else {
             return;
-        }
+        };
         let ((x0, x1), y0, y1) = (WALL_X, LED_TOP, self.geo.led_bottom());
-        let fl = bump(seg(t, k, k + 0.3));
         let pulse = 1.0 - (t / self.beat).rem_euclid(1.0);
         pen.rect(x0, y0, x1 - x0, y1 - y0, GOLD, 0.92 * a);
         pen.rect(x0, y0, x1 - x0, y1 - y0, WHITE, (0.6 * fl + 0.12 * pulse) * a);
@@ -238,11 +239,19 @@ impl Cards {
                 pen.poly(&cut, WHITE, 0.22 * a);
             }
         }
+    }
+
+    /// The K.O. wall's words at `t` on the frame `img`, over the world: K.O. until the camera has closed in on the
+    /// winners, then their name, in the part of the wall the camera `view` shows below the top bar
+    /// ([`wall_words`]), filed in `log` while they stand still.
+    pub fn draw_ko_words(&self, img: &mut Rgb8, log: &mut DrawLog, view: &View, t: f64) {
+        let Some((a, fl)) = self.ko_light(t) else {
+            return;
+        };
         let text = self.wall_text(t);
-        let view = pen.view();
         let Some(w) = wall_words(
             &self.geo,
-            &view,
+            view,
             TOP_BAR,
             text.chars().count(),
             5.0 * (1.0 + 0.2 * fl),
@@ -250,8 +259,7 @@ impl Cards {
         ) else {
             return;
         };
-        let m = mask(text, 1);
-        pen.raw(|s| Pen::new(s, screen()).mask(&m, w.at, w.cell, INK, a));
+        Pen::new(img, screen()).mask(&mask(text, 1), w.at, w.cell, INK, a);
         if a >= 0.999 {
             log.note(w.bx[0], w.bx[1], w.bx[2], w.bx[3], Kind::Label, text);
         }
@@ -294,29 +302,17 @@ impl Cards {
         let a = ease_out(seg(t, t0, t0 + 0.35)).min(1.0 - seg(t, t1 - 0.3, t1));
         let mut pen = Pen::new(img, screen());
         pen.rect(0.0, TOP_BAR, W as f64, H as f64 - TOP_BAR, [0.0; 3], 0.55 * a);
-        // above the apps' buttons
-        let (cx, y0) = (W as f64 / 2.0, 196.0);
-        pen.rrect(cx - 142.0, y0 - 2.0, 284.0, 86.0, 9.0, WHITE, a);
-        pen.rrect(cx - 140.0, y0, 280.0, 82.0, 8.0, BAR_BG, a);
+        // above the apps' buttons: ROUND n, each side's name at its end of the card (in its colour), the score
+        let (cx, y0) = (W as f64 / 2.0, 186.0);
+        pen.rrect(cx - 142.0, y0 - 2.0, 284.0, 100.0, 9.0, WHITE, a);
+        pen.rrect(cx - 140.0, y0, 280.0, 96.0, 8.0, BAR_BG, a);
         let still = a >= 0.999;
         let mut log = still.then_some(log);
         let title = format!("ROUND {round}");
         let b = write(&mut pen, &title, 3, (cx, y0 + 10.0), Align::Centre, WHITE, Some(INK), a);
         note(log.as_deref_mut(), b, &title);
-        let line = format!("{} - {}", score[0], score[1]);
-        let b = write(
-            &mut pen,
-            &line,
-            3,
-            (cx, y0 + 46.0),
-            Align::Centre,
-            VS_GOLD,
-            Some(INK),
-            a,
-        );
-        note(log.as_deref_mut(), b, &line);
-        // each side's name beside the score, both at the scale that fits them
-        let room = (cx - 52.0 - (cx - 132.0)) as i32;
+        // both names at the scale that fits them both
+        let room = ROUND_NAME_W as i32;
         let s = if self.side_names.iter().all(|n| width(n, 2) <= room) {
             2
         } else {
@@ -330,14 +326,26 @@ impl Cards {
                 .position(|&x| x == side)
                 .map_or(GREY, |f| paint.ring(f));
             let (x, align) = if side == 0 {
-                (cx - 52.0, Align::Right)
+                (cx - 128.0, Align::Left)
             } else {
-                (cx + 52.0, Align::Left)
+                (cx + 128.0, Align::Right)
             };
-            let y = y0 + 46.0 + 3.5 * f64::from(3 - s);
+            let y = y0 + 42.0 + 3.5 * f64::from(2 - s);
             let b = write(&mut pen, &name, s, (x, y), align, col, Some(INK), a);
             note(log.as_deref_mut(), b, &name);
         }
+        let line = format!("{} - {}", score[0], score[1]);
+        let b = write(
+            &mut pen,
+            &line,
+            3,
+            (cx, y0 + 64.0),
+            Align::Centre,
+            VS_GOLD,
+            Some(INK),
+            a,
+        );
+        note(log, b, &line);
     }
 
     /// The team photo under the winners' close-up, from when the camera has closed in until the last bar: it rises
@@ -389,12 +397,12 @@ impl Cards {
                 let pts = crate::bold::px::star_points((x + 17.0, y - 13.0), 8.0, 3.4, 5, -0.3);
                 pen.poly(&pts, VS_GOLD, 1.0);
             }
-            let pushes = format!("PUSHES {}", win.pushes);
-            let outs = format!("PUT OUT {}", win.put_out);
+            let (pushes, outs) = stat_lines(win);
+            let s = self.stat_scale();
             let b1 = write(
                 &mut pen,
                 &pushes,
-                1,
+                s,
                 (x, y + 22.0),
                 Align::Centre,
                 WHITE,
@@ -404,8 +412,8 @@ impl Cards {
             let b2 = write(
                 &mut pen,
                 &outs,
-                1,
-                (x, y + 32.0),
+                s,
+                (x, y + 24.0 + 8.0 * f64::from(s)),
                 Align::Centre,
                 VS_GOLD,
                 Some(INK),
@@ -419,7 +427,7 @@ impl Cards {
             );
         }
         if let Some((line, won)) = &self.answer {
-            let y = y0 + 90.0;
+            let y = y0 + 90.0 + self.stat_extra();
             let (line, s) = fit(line, (w - 24.0) as i32, &[1]);
             let lw = f64::from(width(&line, s));
             pen.rrect(
@@ -447,9 +455,24 @@ impl Cards {
         }
     }
 
-    /// The team photo's height: with a request, two lines more.
+    /// The team photo's height: with a request, two lines more; with its counts at scale 2, room for them.
     fn photo_h(&self) -> f64 {
-        if self.answer.is_some() { 122.0 } else { 86.0 }
+        (if self.answer.is_some() { 122.0 } else { 86.0 }) + self.stat_extra()
+    }
+
+    /// The scale of the winners' counts on the team photo: 2 when every winner's fit its column at it, else 1.
+    fn stat_scale(&self) -> u32 {
+        let colw = (PHOTO_X1 - PHOTO_X0) / self.winners.len().max(1) as f64;
+        let fits = self.winners.iter().all(|w| {
+            let (p, o) = stat_lines(w);
+            f64::from(width(&p, 2).max(width(&o, 2))) <= colw - 8.0
+        });
+        if fits { 2 } else { 1 }
+    }
+
+    /// How much taller the team photo stands for counts at scale 2.
+    fn stat_extra(&self) -> f64 {
+        if self.stat_scale() == 2 { 16.0 } else { 0.0 }
     }
 
     /// The coin at `t` on the card (`opening`: bar 1, else the card come back, the coin at rest): its middle, its
@@ -748,6 +771,8 @@ fn layout(m: &Match, fx: Option<(OpeningFx, String)>, start: &str) -> Layout {
     }
 }
 
+/// The widest a side's name is on the round card: half the card, less a gap in the middle.
+const ROUND_NAME_W: f64 = 124.0;
 /// The coin's radius, how far below VS's top its middle rests, how much it swells and rises at the top of its toss.
 const COIN_R: f64 = 17.0;
 const COIN_BELOW_VS: f64 = 60.0;
@@ -803,6 +828,11 @@ fn stamp(pen: &mut Pen, c: (f64, f64), a: f64) -> [i32; 4] {
         max(xs).ceil() as i32 + 1,
         max(ys).ceil() as i32 + 1,
     ]
+}
+
+/// A winner's two lines on the team photo: PUSHES n and PUT OUT n.
+fn stat_lines(w: &Winner) -> (String, String) {
+    (format!("PUSHES {}", w.pushes), format!("PUT OUT {}", w.put_out))
 }
 
 /// Fighter `f`'s pushes landed on other fighters and the enemies it put out over `m`.

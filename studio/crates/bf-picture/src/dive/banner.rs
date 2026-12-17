@@ -3,8 +3,8 @@
 //! do, from its side of the screen. These are the only words of the play, and never over the floor.
 //!
 //! The LED wall's words (a special's name here, the K.O. and the winners in [`super::cards`]) stand on the screen in
-//! the part of the wall the frame shows below the top bar, sized to fit it ([`wall_words`]), and are filed in the draw
-//! log. A takeover never fills the wall with the K.O.'s gold ([`take_colour`]).
+//! the part of the wall the frame shows below the top bar, sized to fit it ([`wall_words`]), drawn over the world (so
+//! nothing on the stage covers them) and filed in the draw log. A takeover never fills the wall with the K.O.'s gold ([`take_colour`]).
 //!
 //! The side banner holds one place for its whole showing (as boxing's N4): one of two bands of the safe zone, just
 //! under the top bar or at the safe zone's foot, picked once per special, where through the camera's plan (frame by
@@ -315,25 +315,20 @@ impl Banners {
         Banners { geo: *geo, takes }
     }
 
+    /// The takeover standing at `t`, if one does, and how far it has come in (0 to 1). It ends at the K.O.
+    fn take_at(&self, t: f64) -> Option<(&Take, f64)> {
+        let e = self.takes.iter().find(|e| t >= e.one - BEFORE && t < e.end)?;
+        let u = seg(t, e.one - 1.2, e.one - 0.9) * (1.0 - seg(t, e.one + 1.3, e.one + 1.6));
+        (u > 0.0).then_some((e, u))
+    }
+
     /// The LED wall's takeover at `t` (`wallTake11`), in the world through `pen`: the side's colour (never the
-    /// K.O.'s gold) with turning rays and the fighter at both ends; the special's name across the part of the wall
-    /// the screen shows, filed in `log` while it stands still. It ends at the K.O.
-    pub fn draw_led(
-        &self,
-        pen: &mut Pen,
-        log: &mut DrawLog,
-        t: f64,
-        colors: &[V3],
-        rings: &[V3],
-        sprites: &[BallSprites],
-    ) {
-        let Some(e) = self.takes.iter().find(|e| t >= e.one - BEFORE && t < e.end) else {
+    /// K.O.'s gold) with turning rays and the fighter at both ends. Its name is drawn on the screen
+    /// ([`Banners::draw_led_words`]).
+    pub fn draw_led(&self, pen: &mut Pen, t: f64, colors: &[V3], rings: &[V3], sprites: &[BallSprites]) {
+        let Some((e, u)) = self.take_at(t) else {
             return;
         };
-        let u = seg(t, e.one - 1.2, e.one - 0.9) * (1.0 - seg(t, e.one + 1.3, e.one + 1.6));
-        if u <= 0.0 {
-            return;
-        }
         let boom = dmath::sin(seg(t, e.one, e.one + 0.5) * dmath::PI);
         let ((x0, x1), y0, y1) = (WALL_X, LED_TOP, self.geo.led_bottom());
         let mid = (x0 + x1) / 2.0;
@@ -366,9 +361,16 @@ impl Banners {
             };
             ball(pen, sprites.get(e.who), (x, my), r, k, &look);
         }
-        let view = pen.view();
-        if let Some(w) = self.name_words(e, &view) {
-            pen.raw(|s| Pen::new(s, screen()).words(&e.name, w.at, w.cell, WHITE, INK, u));
+    }
+
+    /// The takeover's name at `t` on the frame `img`, over the world (so nothing on the stage covers it): across the
+    /// part of the wall the camera `view` shows below the top bar, filed in `log` while it stands still.
+    pub fn draw_led_words(&self, img: &mut Rgb8, log: &mut DrawLog, view: &View, t: f64) {
+        let Some((e, u)) = self.take_at(t) else {
+            return;
+        };
+        if let Some(w) = self.name_words(e, view) {
+            Pen::new(img, screen()).words(&e.name, w.at, w.cell, WHITE, INK, u);
             if u >= 0.999 {
                 log.note(w.bx[0], w.bx[1], w.bx[2], w.bx[3], Kind::Label, &e.name);
             }

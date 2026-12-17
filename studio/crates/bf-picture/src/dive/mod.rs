@@ -6,12 +6,13 @@
 //! the specials' LED wall and side banners ([`banner`]) and the art made outside the picture ([`sprites`]).
 //!
 //! A frame is laid in this order, the world through the camera first and the screen after: the static stage, the
-//! LED wall's bars, its flashes and a special's name, the floor marks, the fighters with the walls among them, the
+//! LED wall's bars, its flashes and a special's takeover, the floor marks, the fighters with the walls among them, the
 //! sticky charges and the strikes, the crowd, the crowd's hands, the fallen, the phones and the requester's sign, the
-//! lights; then on the screen the special's side banner, the top bar with its beat dots ([`hud`]), and the cards
-//! ([`cards`]: the round card, the team photo, the line-up card with the fighters flying off it and back). The K.O.'s
-//! gold LED wall is drawn in the world, after the specials' takeovers; the wall's words (a special's name, the K.O.,
-//! the winners) stand on the screen in the part of the wall the frame shows below the top bar, and are logged.
+//! lights; then on the screen the LED wall's words, the special's side banner, the top bar with its beat dots
+//! ([`hud`]), and the cards ([`cards`]: the round card, the team photo, the line-up card with the fighters flying off
+//! it and back). The K.O.'s gold LED wall is drawn in the world, after the specials' takeovers; the wall's words (a
+//! special's name, the K.O., the winners) stand on the screen over the world, in the part of the wall the frame shows
+//! below the top bar, and are logged.
 
 pub mod banner;
 pub mod camera;
@@ -167,8 +168,8 @@ impl DivePicture {
         {
             let mut pen = Pen::new(&mut img, view);
             self.floor.draw_bumps(&mut pen, t);
-            self.banners.draw_led(&mut pen, &mut log, t, colors, rings, sprites);
-            self.cards.draw_ko_wall(&mut pen, &mut log, t);
+            self.banners.draw_led(&mut pen, t, colors, rings, sprites);
+            self.cards.draw_ko_wall(&mut pen, t);
             self.floor.draw(&mut pen, tp, &self.fighters, colors, rings);
             let walls = self.floor.walls_at(tp);
             let heights: Vec<f64> = walls.iter().map(|w| w.0).collect();
@@ -189,7 +190,9 @@ impl DivePicture {
             }
         }
         stage::lights(&mut Pen::light(&mut img, view), t, self.spot(t, tp));
-        // the screen
+        // the screen: the LED wall's words over the world, the side banner, the bar, the cards
+        self.banners.draw_led_words(&mut img, &mut log, &view, t);
+        self.cards.draw_ko_words(&mut img, &mut log, &view, t);
         self.banners.draw_banner(&mut img, &mut log, t, rings);
         let paint = Paint { colors, rings, sprites };
         self.top_bar.draw(&mut img, &mut log, t, &self.places, &paint);
@@ -779,8 +782,7 @@ pub(super) mod tests {
                 let (cx, cy, z) = cam_at(&pic.cam, f as f64 / 30.0);
                 let v = View::frame(cx, cy, z);
                 let mut img: Rgb8 = Img::new(W, H, 3);
-                pic.cards
-                    .draw_ko_wall(&mut Pen::new(&mut img, v), &mut DrawLog::new(), f as f64 / 30.0);
+                pic.cards.draw_ko_wall(&mut Pen::new(&mut img, v), f as f64 / 30.0);
                 let (x0, y0) = v.at((50.0, stage::LED_TOP + 2.0));
                 let (x1, y1) = v.at((88.0, pic.geo.led_bottom() - 2.0));
                 let (x0, x1) = (x0.max(0.0) as usize, x1.min(359.0) as usize);
@@ -838,7 +840,7 @@ pub(super) mod tests {
                 let v = View::frame(cx, cy, z);
                 let mut wall_log = DrawLog::new();
                 let mut img: Rgb8 = Img::new(W, H, 3);
-                pic.cards.draw_ko_wall(&mut Pen::new(&mut img, v), &mut wall_log, t);
+                pic.cards.draw_ko_words(&mut img, &mut wall_log, &v, t);
                 let wall: Vec<&crate::ui::Noted> = wall_log.boxes.iter().collect();
                 assert!(
                     wall.iter().all(|b| b.info == text),
@@ -954,14 +956,8 @@ pub(super) mod tests {
                 let (cx, cy, z) = cam_at(&pic.cam, t);
                 let v = View::frame(cx, cy, z);
                 let mut img: Rgb8 = Img::new(W, H, 3);
-                pic.banners.draw_led(
-                    &mut Pen::new(&mut img, v),
-                    &mut DrawLog::new(),
-                    t,
-                    &pic.colors,
-                    &pic.rings,
-                    &pic.art.sprites,
-                );
+                pic.banners
+                    .draw_led(&mut Pen::new(&mut img, v), t, &pic.colors, &pic.rings, &pic.art.sprites);
                 let (x0, y0) = v.at((50.0, stage::LED_TOP + 2.0));
                 let (x1, y1) = v.at((60.0, pic.geo.led_bottom() - 2.0));
                 let (x0, x1) = (x0.max(0.0) as usize, x1.min(359.0) as usize);
