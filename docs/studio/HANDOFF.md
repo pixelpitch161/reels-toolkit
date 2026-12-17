@@ -877,10 +877,10 @@ How to write effects that pass (code: `bf-picture/src/ring/{canvas,floor_fx,fram
 
 ## The colour designs (Dec 9)
 
-Thirty fighters have a colour design the owner picked one instrument at a time: Tuba T3 Indigo lacquer, Violin
+Thirty-one fighters have a colour design the owner picked one instrument at a time: Tuba T3 Indigo lacquer, Violin
 V30 Baroque, Clarinet C11 Neon, Piano P21 Racing belt, Drums D31 Record, Accordion A14 Keyboard fade, Trumpet TR15
 Ember, Organ O33 Equaliser, Euphonium E18 Mortar, Marimba M34 Stage curtain, Flute F6 Three joints, Sousaphone S37
-Swirl, French Horn H18 Ember, Timpani TI11 Tempered steel, Piccolo PC9 Gold trim, Trombone TB15 Rose brass, Harp HP17 Dusk, Cello CE13 Classic burst, Electric Guitar EG12 Racing stripes, Bagpipes BP2 Brighter tartan, Ukulele UK18 Palm sunset, Synth SY7 Reverse keys, Turntables TT18 Hypno spiral, Contrabass CB11 Royal gold, Viola VA9 Peacock and gold, Bari Sax BR16 Black to coral, Alto Sax AS10 Silver and violet, Tenor Sax TS13 Lantern, Bassoon BN1 Green rings, Bass Clarinet BC17 Night sky. A design is the fighter's model with the paint on it (faces cut into cells), packed
+Swirl, French Horn H18 Ember, Timpani TI11 Tempered steel, Piccolo PC9 Gold trim, Trombone TB15 Rose brass, Harp HP17 Dusk, Cello CE13 Classic burst, Electric Guitar EG12 Racing stripes, Bagpipes BP2 Brighter tartan, Ukulele UK18 Palm sunset, Synth SY7 Reverse keys, Turntables TT18 Hypno spiral, Contrabass CB11 Royal gold, Viola VA9 Peacock and gold, Bari Sax BR16 Black to coral, Alto Sax AS10 Silver and violet, Tenor Sax TS13 Lantern, Bassoon BN1 Green rings, Bass Clarinet BC17 Night sky, Oboe OB7 Rosewood and olive. A design is the fighter's model with the paint on it (faces cut into cells), packed
 in `crates/bf-content/data/designs/<NAME>.<n>.bfpm` and listed in `bf_content::designs`. The fight file's
 `picture.designs = [left, right]` names the design each corner wears (0 or absent: the plain model), so every
 older fight draws as it did; the app writes each fighter's newest design into the fights it makes, and the
