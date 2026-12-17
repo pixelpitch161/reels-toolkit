@@ -187,7 +187,8 @@ pub struct Push {
 pub enum MoveEnd {
     /// It ran out of squares, or stopped short of a fighter or a wall square.
     Stopped,
-    /// It hit the LED wall and stopped on the back row.
+    /// It hit the LED wall and stopped on the back row (or, sliding through walls, on the last non-wall square it
+    /// crossed).
     Wall,
     /// It went off: over the front or a side from `over`, or into a hole (`hole`) next to `over`.
     Out {
@@ -301,7 +302,10 @@ fn bounce_back(world: &mut World, push: &Push) -> Option<Moved> {
 }
 
 /// Slides one fighter square by square with no guard in the way. Each wet square it enters adds a square, 3 at most.
-/// With `through_walls` or `unstoppable` it passes wall squares, and never ends on one: it carries on past them.
+/// With `through_walls` or `unstoppable` it passes wall squares, but never gains a square from them and never ends on
+/// one: when its squares run out on a wall square, or it is stopped (by a fighter, or by the LED wall) while standing
+/// on one, it ends on the last non-wall square it crossed (its start square when it crossed none), and its path ends
+/// there too.
 fn slide_one(world: &mut World, push: &Push) -> Moved {
     let passes_walls = push.through_walls || push.unstoppable;
     let start = world.fighters[push.who].sq;
@@ -310,7 +314,7 @@ fn slide_one(world: &mut World, push: &Push) -> Moved {
     let mut left = push.squares;
     let mut wet_bonus = 0;
     let end = loop {
-        if left == 0 && !world.wall_at(cur) {
+        if left == 0 {
             break MoveEnd::Stopped;
         }
         let next = cur + push.dir;
@@ -336,6 +340,10 @@ fn slide_one(world: &mut World, push: &Push) -> Moved {
     };
     if matches!(end, MoveEnd::Out { .. }) {
         world.fighters[push.who].out = true;
+    } else if world.wall_at(cur) {
+        let keep = path[1..].iter().rposition(|&s| !world.wall_at(s)).map_or(1, |i| i + 2);
+        path.truncate(keep);
+        world.fighters[push.who].sq = path[keep - 1];
     }
     Moved {
         who: push.who,
@@ -430,10 +438,11 @@ mod tests {
 
     #[test]
     fn stops_short_never_stacks() {
-        // A row of three down column 2, the pusher above them: the back one stops short, nobody else moves.
+        // A row of three down column 2, the pusher above them: the first one, pushed south into the others, stops
+        // short and nobody moves.
         let mut w = world(&[(2, 1), (2, 2), (2, 3), (2, 0)]);
-        let moved = slide(&mut w, &[push(2, 3, Dir::N, 3)]);
-        assert_eq!(moved[0].path, sqs(&[(2, 3)]));
+        let moved = slide(&mut w, &[push(0, 3, Dir::S, 3)]);
+        assert_eq!(moved[0].path, sqs(&[(2, 1)]));
         assert_eq!(moved[0].end, MoveEnd::Stopped);
         let squares: Vec<Sq> = w.fighters.iter().map(|f| f.sq).collect();
         assert_eq!(squares, sqs(&[(2, 1), (2, 2), (2, 3), (2, 0)]));
@@ -661,14 +670,98 @@ mod tests {
         let moved = slide(&mut w, &[push(0, 1, Dir::E, 3)]);
         assert_eq!(moved[0].path, sqs(&[(1, 2), (2, 2)]));
         assert_eq!(moved[0].end, MoveEnd::Stopped);
-        // Through walls it never ends on a wall square: sent 2, it carries on past it.
+        // Through walls it passes the wall square: sent 3, it ends beyond it.
         let mut w = world(&[(1, 2), (0, 2)]);
         w.walls.push(wall);
-        let p = Push {
-            through_walls: true,
-            ..push(0, 1, Dir::E, 2)
-        };
-        let moved = slide(&mut w, &[p]);
+        let moved = slide(&mut w, &[through(0, 1, Dir::E, 3)]);
         assert_eq!(moved[0].path, sqs(&[(1, 2), (2, 2), (3, 2), (4, 2)]));
+        assert_eq!(moved[0].end, MoveEnd::Stopped);
+    }
+
+    fn through(who: usize, by: usize, dir: Dir, squares: u8) -> Push {
+        Push {
+            through_walls: true,
+            ..push(who, by, dir, squares)
+        }
+    }
+
+    fn walled(w: &mut World, list: &[(i8, i8)]) {
+        w.walls.push(WallRun {
+            sqs: sqs(list),
+            until: 9.0,
+        });
+    }
+
+    #[test]
+    fn through_walls_never_ends_on_a_wall() {
+        // Its squares run out on a wall square: it ends on the last square before it.
+        let mut w = world(&[(1, 2), (0, 2)]);
+        walled(&mut w, &[(3, 2)]);
+        let moved = slide(&mut w, &[through(0, 1, Dir::E, 2)]);
+        assert_eq!(moved[0].path, sqs(&[(1, 2), (2, 2)]));
+        assert_eq!(moved[0].end, MoveEnd::Stopped);
+        assert_eq!(w.fighters[0].sq, Sq::new(2, 2));
+        // Every square it crossed is a wall square: it ends where it started.
+        let mut w = world(&[(1, 2), (0, 2)]);
+        walled(&mut w, &[(2, 2), (3, 2)]);
+        let moved = slide(&mut w, &[through(0, 1, Dir::E, 2)]);
+        assert_eq!(moved[0].path, sqs(&[(1, 2)]));
+        assert_eq!(w.fighters[0].sq, Sq::new(1, 2));
+        // Stopped by a fighter while on a wall square: back to the last square before the wall.
+        let mut w = world(&[(1, 2), (0, 2), (3, 2)]);
+        walled(&mut w, &[(2, 2)]);
+        let moved = slide(&mut w, &[through(0, 1, Dir::E, 3)]);
+        assert_eq!(moved[0].path, sqs(&[(1, 2)]));
+        assert_eq!(moved[0].end, MoveEnd::Stopped);
+        assert_eq!(w.fighters[0].sq, Sq::new(1, 2));
+        // Stopped by the LED wall while on a wall square on the back row: back to the row before it.
+        let mut w = world(&[(2, 2), (2, 4)]);
+        walled(&mut w, &[(2, 0)]);
+        let moved = slide(&mut w, &[through(0, 1, Dir::N, 5)]);
+        assert_eq!(moved[0].path, sqs(&[(2, 2), (2, 1)]));
+        assert_eq!(moved[0].end, MoveEnd::Wall);
+        assert_eq!(w.fighters[0].sq, Sq::new(2, 1));
+        // A wall square on the front edge with the squares running out on it: not out, and no wet bonus beyond it.
+        let mut w = world(&[(2, 2), (2, 0)]);
+        walled(&mut w, &[(2, 4)]);
+        w.wet.insert(Sq::new(2, 4));
+        let moved = slide(&mut w, &[through(0, 1, Dir::S, 1)]);
+        assert_eq!(moved[0].path, sqs(&[(2, 2), (2, 3)]));
+        assert_eq!(moved[0].end, MoveEnd::Stopped);
+        assert!(!w.fighters[0].out);
+        let mut w = world(&[(2, 2), (2, 0)]);
+        walled(&mut w, &[(2, 4)]);
+        let moved = slide(&mut w, &[through(0, 1, Dir::S, 2)]);
+        assert_eq!(moved[0].path, sqs(&[(2, 2), (2, 3)]));
+        assert!(!w.fighters[0].out);
+    }
+
+    #[test]
+    fn ties_go_by_fighter_index() {
+        // Both 1 square from the pusher, given in reverse: fighter 0 slides first.
+        let mut w = world(&[(2, 1), (2, 3), (2, 2)]);
+        let moved = slide(&mut w, &[push(1, 2, Dir::S, 1), push(0, 2, Dir::N, 1)]);
+        assert_eq!(moved.iter().map(|m| m.who).collect::<Vec<_>>(), vec![0, 1]);
+        assert_eq!((w.fighters[0].sq, w.fighters[1].sq), (Sq::new(2, 0), Sq::new(2, 4)));
+    }
+
+    #[test]
+    fn bounced_pusher_keeps_its_own_guard() {
+        // A braced pusher bounced back is held, and keeps its brace.
+        let mut w = world(&[(3, 2), (2, 2)]);
+        w.fighters[0].guard = Guard::Bounce;
+        w.fighters[1].guard = Guard::Brace;
+        let moved = slide(&mut w, &[push(0, 1, Dir::E, 2)]);
+        assert_eq!(moved[1].path, sqs(&[(2, 2)]));
+        assert_eq!(moved[1].end, MoveEnd::Held);
+        assert_eq!(w.fighters[1].guard, Guard::Brace);
+        // A decoying pusher slips aside, and its decoy is used up.
+        let mut w = world(&[(3, 2), (2, 2)]);
+        w.fighters[0].guard = Guard::Bounce;
+        w.fighters[1].guard = Guard::Decoy;
+        let moved = slide(&mut w, &[push(0, 1, Dir::E, 2)]);
+        assert_eq!(moved[1].path, sqs(&[(2, 2), (2, 1)]));
+        assert_eq!(moved[1].end, MoveEnd::Decoyed);
+        assert_eq!(w.fighters[1].guard, Guard::None);
     }
 }
