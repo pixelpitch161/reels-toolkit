@@ -1,5 +1,6 @@
 //! Auto-balance: from no handicap it finds one that makes FLUTE against TROMBONE even, near the kit's hand-tuned
-//! 2.0 / 0.40, and gives the same answer for any number of workers.
+//! 2.0 / 0.40, and gives the same answer for any number of workers. `auto_balance_by` with boxing's fight and target
+//! is boxing's balance, and on a made-up game it aims the K.O. figure its target names.
 
 mod support;
 
@@ -7,7 +8,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use bf_story::{
-    BALANCE_SEED0, BalancePlan, BalanceProgress, BalanceRound, Halt, auto_balance, auto_balance_with, in_band, stats,
+    BALANCE_SEED0, BalancePlan, BalanceProgress, BalanceRound, BalanceTarget, Candidate, Halt, KoBy, Story, Verdict,
+    auto_balance, auto_balance_by, auto_balance_with, in_band, in_band_for, stats,
 };
 
 use support::{base, roster, sheet, with_handicap};
@@ -298,4 +300,182 @@ fn a_handicap_the_engine_refuses_is_said_once_in_words() {
         "{words}"
     );
     assert!(fought.load(Ordering::SeqCst) <= 4 * 7);
+}
+
+/// `auto_balance_by` with boxing's target and boxing's fight as the closure is `auto_balance_with`: the same handicap,
+/// confirmation, band and steps, the same progress, the same refusals in words.
+#[test]
+fn auto_balance_by_matches_auto_balance() {
+    let roster = roster();
+    let base = base(&roster);
+    let sheet = sheet(&base);
+    // the second run's rules are broken: both end at the first fight, in the same words
+    let setup = |h, seed, broken: bool| {
+        let mut setup = with_handicap(&base, h, seed);
+        if broken {
+            setup.rules.dt = -1.0;
+        }
+        setup
+    };
+    for (start, broken, stopped) in [
+        ([2.0, 0.4], false, false),
+        ([1.0, 1.0], true, false),
+        ([0.0, 1.0], false, false),
+        ([1.0, 1.0], false, true),
+    ] {
+        let heard = Mutex::new(Vec::new());
+        let old = auto_balance_with(
+            &SMALL,
+            &|h, seed| setup(h, seed, broken),
+            &sheet,
+            start,
+            3,
+            &|p| heard.lock().unwrap().push(p),
+            &AtomicBool::new(stopped),
+        );
+        let old_heard = std::mem::take(&mut *heard.lock().unwrap());
+        // boxing's fight of a seed under a handicap, as a game other than boxing hands its own to `auto_balance_by`
+        let by = auto_balance_by(
+            &SMALL,
+            &BalanceTarget::BOXING,
+            &|h, seed| bf_story::fight(&setup(h, seed, broken), &sheet).map_err(|e| e.to_string()),
+            start,
+            3,
+            &|p| heard.lock().unwrap().push(p),
+            &AtomicBool::new(stopped),
+        );
+        assert_eq!(by, old, "{start:?}");
+        assert_eq!(heard.into_inner().unwrap(), old_heard, "{start:?}");
+        match &old {
+            Ok(r) => assert_eq!((r.steps.len(), r.confirm.n, old_heard.len()), (8, 40, 9)),
+            Err(Halt::Failed(words)) if broken => assert!(
+                words.starts_with(&format!("seed {BALANCE_SEED0}: rules.DT: ")),
+                "{words}"
+            ),
+            Err(Halt::Failed(words)) => assert!(words.contains("handicap"), "{words}"),
+            Err(Halt::Cancelled) => assert!(stopped),
+        }
+    }
+}
+
+/// A made-up game with no engine, for the closure: under handicap `h` (scale `s`, ratio `r`), the fight of `seed`
+/// ends by K.O. at `(40 + 30 u) / s` seconds, unless that is past 61 s: then time runs out, with no K.O. and no
+/// winner. A decided fight goes to the left side when `v < r / (1 + r)`, so the fair ratio is 1. (`u` and `v` are
+/// two numbers in [0, 1) drawn from the seed.) At a scale of 1, 30 % of its fights run out of time.
+fn made_up(h: [f64; 2], seed: u64) -> Result<Candidate, String> {
+    // splitmix64's output, as a number in [0, 1)
+    let draw = |k: u64| {
+        let mut z = seed.wrapping_mul(2).wrapping_add(k).wrapping_add(0x9E37_79B9_7F4A_7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^= z >> 31;
+        (z >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let (s, r) = ((h[0] * h[1]).sqrt(), h[0] / h[1]);
+    let t = (40.0 + 30.0 * draw(0)) / s;
+    let (winner, t_ko) = if t > 61.0 {
+        (None, None)
+    } else {
+        (Some(usize::from(draw(1) >= r / (1.0 + r))), Some(t))
+    };
+    Ok(Candidate {
+        seed,
+        story: Story {
+            seed,
+            winner,
+            t_ko,
+            lead_changes: 0,
+            lc_t: vec![],
+            winner_hp: 0.0,
+            firsts: vec![],
+            caps: vec![],
+            max_gap: 0.0,
+            lows: vec![],
+            lead: vec![],
+        },
+        verdict: Verdict {
+            fits: t_ko.is_some_and(|t| (49.0..=53.0).contains(&t)),
+            score: 0.0,
+            misses: vec![],
+        },
+    })
+}
+
+/// Round B aims the figure the target names. By the median, the made-up game balances at a scale of about 1.09
+/// (55 / 50.5), where 12 % of its fights still run out of time; by the mean, each of those counts as a K.O. at
+/// `NO_KO_T` (99 s, late), so the same aim needs a higher scale (about 1.13) and far fewer fights run out of time. The
+/// win share is of the decided fights alone in both: a fight with no winner is neither a win nor a loss.
+#[test]
+fn a_target_by_the_mean_counts_a_fight_with_no_ko_as_late() {
+    let plan = BalancePlan {
+        eval_seeds: 2_000,
+        steps: 10,
+        confirm_seeds: 4_000,
+    };
+    let by_median = BalanceTarget {
+        ko: 50.5,
+        ..BalanceTarget::BOXING
+    };
+    let by_mean = BalanceTarget {
+        ko_by: KoBy::Mean,
+        ..by_median
+    };
+    let run = |target: &BalanceTarget| {
+        auto_balance_by(&plan, target, &made_up, [1.0, 1.0], 4, &quiet, &AtomicBool::new(false)).unwrap()
+    };
+    let (median, mean) = (run(&by_median), run(&by_mean));
+    let scale = |h: [f64; 2]| (h[0] * h[1]).sqrt();
+    println!(
+        "made up: by the median {:?} (scale {:.3}): median {:.2} s, mean {:.2} s, no K.O. {:.1} %; by the mean {:?} \
+         (scale {:.3}): median {:.2} s, mean {:.2} s, no K.O. {:.1} %",
+        median.handicap,
+        scale(median.handicap),
+        median.confirm.ko_median,
+        median.confirm.ko_mean,
+        100.0 * median.confirm.no_ko_share,
+        mean.handicap,
+        scale(mean.handicap),
+        mean.confirm.ko_median,
+        mean.confirm.ko_mean,
+        100.0 * mean.confirm.no_ko_share,
+    );
+    // each run lands its own figure on 50.5 s (the mean is steep here: the handicap's rounding to 2 decimals alone
+    // can move it by 0.6 s), and its band reads that figure
+    assert!((median.confirm.ko_median - 50.5).abs() < 1.0, "{:?}", median.confirm);
+    assert!((mean.confirm.ko_mean - 50.5).abs() < 1.5, "{:?}", mean.confirm);
+    assert!(median.in_band && mean.in_band);
+    assert_eq!(median.in_band, in_band_for(&median.confirm, &by_median));
+    assert_eq!(mean.in_band, in_band_for(&mean.confirm, &by_mean));
+    // the fights that ran out of time make the median's answer late by the mean: the mean's answer hits harder
+    assert!(median.confirm.ko_mean > 53.0, "{:?}", median.confirm);
+    assert!(!in_band_for(&median.confirm, &by_mean));
+    assert!(
+        scale(mean.handicap) > 1.02 * scale(median.handicap),
+        "{median:?}\n{mean:?}"
+    );
+    assert!(median.confirm.no_ko_share > 0.08 && mean.confirm.no_ko_share < 0.07);
+    // round B's steps went the way the mean said: up when the fights came late by it
+    let b: Vec<_> = mean.steps.iter().filter(|s| s.what == BalanceRound::Scale).collect();
+    for w in b.windows(2).filter(|w| w[0].round == w[1].round) {
+        let up = scale(w[1].handicap) > scale(w[0].handicap);
+        assert_eq!(
+            up,
+            w[0].stats.ko_mean >= 50.5,
+            "{:?} then {:?}",
+            w[0].handicap,
+            w[1].handicap
+        );
+    }
+    // the win share counts the decided fights alone, and the fair ratio of 1 is found either way
+    let confirm: Vec<Candidate> = (0..4_000)
+        .map(|i| made_up(mean.handicap, BALANCE_SEED0 + 1_000_000 + i).unwrap())
+        .collect();
+    let decided = confirm.iter().filter(|c| c.story.winner.is_some()).count();
+    let left = confirm.iter().filter(|c| c.story.winner == Some(0)).count();
+    assert_eq!(mean.confirm.decided, decided);
+    assert_eq!(mean.confirm.win_share, left as f64 / decided as f64);
+    for r in [&median, &mean] {
+        let ratio = r.handicap[0] / r.handicap[1];
+        assert!((0.85..=1.15).contains(&ratio), "{:?}", r.handicap);
+    }
 }

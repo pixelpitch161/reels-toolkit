@@ -16,6 +16,10 @@
 //! apart by the fights and not by the luck of their seeds. The result is rounded to 2 decimals and measured once
 //! more on 3,000 seeds that no step saw.
 //!
+//! Those are boxing's aims ([`BalanceTarget::BOXING`]). [`auto_balance_by`] balances any game the same way: it
+//! takes the game's fight of a seed under a handicap as a closure and the game's own [`BalanceTarget`], whose K.O.
+//! figure may be the mean instead of the median ([`KoBy`]); [`auto_balance`] and [`auto_balance_with`] are boxing's.
+//!
 //! Balance seeds start at `1 << 40`: the seed search counts up from 1 and never comes near them, so a handicap is
 //! never tuned on the fight that is then shown.
 
@@ -26,16 +30,16 @@ use bf_core::py::round_nd;
 use bf_sim::Setup;
 
 use crate::score::BeatSheet;
-use crate::search::Halt;
-use crate::stats::{Stats, stats_until};
+use crate::search::{Candidate, Halt, fight_of};
+use crate::stats::{Stats, stats_by};
 
 /// The first balance seed.
 pub const BALANCE_SEED0: u64 = 1 << 40;
 /// The confirmation's first seed is this far above [`BALANCE_SEED0`].
 pub const CONFIRM_OFFSET: u64 = 1_000_000;
-/// Round A aims at this share of wins for the left fighter.
+/// Round A aims at this share of wins for the left fighter (boxing's, [`BalanceTarget::BOXING`]).
 pub const TARGET_WIN_SHARE: f64 = 0.5;
-/// Round B aims at this median K.O. time, in seconds on the video clock.
+/// Round B aims at this median K.O. time, in seconds on the video clock (boxing's).
 pub const TARGET_KO: f64 = 50.5;
 /// The ratio between the two handicaps is looked for between 1 / this and this.
 pub const RATIO_SPAN: f64 = 8.0;
@@ -43,7 +47,7 @@ pub const RATIO_SPAN: f64 = 8.0;
 pub const SCALE_SPAN: f64 = 4.0;
 /// A, B, A, B.
 pub const ROUNDS: usize = 4;
-/// In the band: the left fighter wins this share of the decided fights ...
+/// In boxing's band: the left fighter wins this share of the decided fights ...
 pub const BAND_WIN_SHARE: (f64, f64) = (0.40, 0.60);
 /// ... and the median K.O. comes in this window, in seconds.
 pub const BAND_KO: (f64, f64) = (49.0, 52.0);
@@ -69,12 +73,70 @@ impl Default for BalancePlan {
     }
 }
 
+/// Which K.O. figure of a set of fights round B aims and the band reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KoBy {
+    /// The median K.O. time, [`Stats::ko_median`]: boxing's, as the kit reads its fights.
+    Median,
+    /// The mean K.O. time, [`Stats::ko_mean`]: for a game whose K.O.s land only at a few set times, where the
+    /// median jumps from one of them to the next as the scale moves and the mean moves with every fight.
+    Mean,
+}
+
+/// What a balance run aims at, and the band its answer is judged by: a game's own numbers.
+///
+/// Every figure is the [`Stats`]'s, whatever the game, and two of their rules decide how a fight that runs out of
+/// time counts:
+///
+/// - the win share is of the decided fights alone: a fight with no winner is neither a win nor a loss for either
+///   side ([`Stats::win_share`]);
+/// - in the K.O. figure, by the median or by the mean, a fight with no K.O. counts as a K.O. at
+///   [`NO_KO_T`](crate::stats::NO_KO_T) (99 s): late, so round B raises the scale for a pairing whose fights often
+///   run out of time.
+///
+/// Both rules are boxing's (the kit's) as they always were, so a target has no setting for them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BalanceTarget {
+    /// Round A aims at this share of the decided fights for the left side (boxing: half).
+    pub win_share: f64,
+    /// Round B aims the K.O. figure ([`BalanceTarget::ko_by`]) at this time, in seconds on the video clock (boxing:
+    /// 50.5 s).
+    pub ko: f64,
+    /// Which K.O. figure round B aims and the band reads (boxing: the median).
+    pub ko_by: KoBy,
+    /// In the band: the left side wins this share of the decided fights, both ends included (boxing: 40 to 60 %)
+    /// ...
+    pub band_win: (f64, f64),
+    /// ... and the K.O. figure comes in this window, in seconds, both ends included (boxing: 49 to 52 s).
+    pub band_ko: (f64, f64),
+}
+
+impl BalanceTarget {
+    /// Boxing's target, the kit's aim: half the wins and a median K.O. at 50.5 s, in the band at 40 to 60 % and 49
+    /// to 52 s ([`TARGET_WIN_SHARE`], [`TARGET_KO`], [`BAND_WIN_SHARE`], [`BAND_KO`]).
+    pub const BOXING: BalanceTarget = BalanceTarget {
+        win_share: TARGET_WIN_SHARE,
+        ko: TARGET_KO,
+        ko_by: KoBy::Median,
+        band_win: BAND_WIN_SHARE,
+        band_ko: BAND_KO,
+    };
+
+    /// The K.O. figure of `stats` that this target reads.
+    fn ko_of(&self, stats: &Stats) -> f64 {
+        match self.ko_by {
+            KoBy::Median => stats.ko_median,
+            KoBy::Mean => stats.ko_mean,
+        }
+    }
+}
+
 /// What a round looks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BalanceRound {
     /// Round A: the ratio between the handicaps, for the win share.
     Ratio,
-    /// Round B: their common scale, for the median K.O. time.
+    /// Round B: their common scale, for the K.O. time (the target's figure: boxing's is the median).
     Scale,
 }
 
@@ -106,17 +168,25 @@ pub struct BalanceResult {
     pub handicap: [f64; 2],
     /// The figures of that handicap on the confirmation seeds.
     pub confirm: Stats,
-    /// Whether the confirmation is in the band ([`in_band`]).
+    /// Whether the confirmation is in the target's band ([`in_band_for`]; boxing's: [`in_band`]).
     pub in_band: bool,
     /// Every step, in the order it was made.
     pub steps: Vec<BalanceStep>,
 }
 
-/// Whether a pairing is balanced: the left fighter wins 40 to 60 % of the decided fights and the median K.O. comes
-/// between 49 and 52 s (both ends included).
+/// Whether a pairing is balanced for boxing: the left fighter wins 40 to 60 % of the decided fights and the median
+/// K.O. comes between 49 and 52 s (both ends included). [`in_band_for`] with [`BalanceTarget::BOXING`].
 pub fn in_band(stats: &Stats) -> bool {
-    (BAND_WIN_SHARE.0 <= stats.win_share && stats.win_share <= BAND_WIN_SHARE.1)
-        && (BAND_KO.0 <= stats.ko_median && stats.ko_median <= BAND_KO.1)
+    in_band_for(stats, &BalanceTarget::BOXING)
+}
+
+/// Whether a pairing is balanced for a target: the left side wins a share of the decided fights in its `band_win`
+/// and the K.O. figure it reads ([`BalanceTarget::ko_by`]) comes in its `band_ko` (both ends included; a figure that
+/// is not a number is out).
+pub fn in_band_for(stats: &Stats, target: &BalanceTarget) -> bool {
+    let ko = target.ko_of(stats);
+    (target.band_win.0 <= stats.win_share && stats.win_share <= target.band_win.1)
+        && (target.band_ko.0 <= ko && ko <= target.band_ko.1)
 }
 
 /// The handicap of a ratio and a scale, both as logarithms: `(s * sqrt(r), s / sqrt(r))`.
@@ -138,6 +208,8 @@ fn handicap(ln_r: f64, ln_s: f64) -> [f64; 2] {
 /// and the reason, said once (the first fight of the first step already says it).
 ///
 /// The result does not depend on `workers` (0 counts as 1).
+///
+/// Boxing's balance: [`auto_balance_by`] with [`BalanceTarget::BOXING`], the engine's fights judged against `sheet`.
 pub fn auto_balance<'a>(
     setup_for: &(dyn Fn([f64; 2], u64) -> Setup<'a> + Sync),
     sheet: &BeatSheet,
@@ -170,6 +242,44 @@ pub fn auto_balance_with<'a>(
     progress: &(dyn Fn(BalanceProgress) + Sync),
     cancel: &AtomicBool,
 ) -> Result<BalanceResult, Halt> {
+    auto_balance_by(
+        plan,
+        &BalanceTarget::BOXING,
+        &|h, seed| fight_of(&|s| setup_for(h, s), sheet, seed),
+        start,
+        workers,
+        progress,
+        cancel,
+    )
+}
+
+/// Finds the handicap that balances a pairing of any game for `target`, starting from `start`, with `plan`.
+///
+/// `fight` gives the fight of a seed under a handicap (left side first), read and judged, or why it cannot be
+/// fought, as for [`crate::search_by`]. The handicap is the ONLY thing it may change from one call to the next: it
+/// is the game's damage handicap, the one lever a pairing has; everything else about the fight stays as it is, and
+/// a fight is never edited to make it even. Round A aims the win share at `target.win_share`, round B the K.O. figure
+/// `target.ko_by` names at `target.ko`, and the answer is in the band when its confirmation is in the target's
+/// ([`in_band_for`]).
+///
+/// Of `start` only the scale is used (the square root of the two handicaps' product): round A looks for the ratio
+/// over its whole interval at that scale, wherever the ratio started.
+///
+/// `progress` hears of every measurement. `cancel` is tested before every fight; a run that was stopped is
+/// `Halt::Cancelled` and gives nothing. A start that is no handicap, a fight that cannot be fought or one that broke
+/// off, is `Halt::Failed` with the reason (and the seed), said once (the first fight of the first step already says
+/// it).
+///
+/// The result does not depend on `workers` (0 counts as 1).
+pub fn auto_balance_by(
+    plan: &BalancePlan,
+    target: &BalanceTarget,
+    fight: &(dyn Fn([f64; 2], u64) -> Result<Candidate, String> + Sync),
+    start: [f64; 2],
+    workers: usize,
+    progress: &(dyn Fn(BalanceProgress) + Sync),
+    cancel: &AtomicBool,
+) -> Result<BalanceResult, Halt> {
     if !start.iter().all(|h| h.is_finite() && *h > 0.0) {
         return Err(Halt::Failed(format!(
             "handicap: {start:?} cannot be balanced from (each fighter's handicap is a number above 0)"
@@ -178,7 +288,7 @@ pub fn auto_balance_with<'a>(
     let total = ROUNDS * plan.steps + 1;
     let mut done = 0;
     let mut measure = |h: [f64; 2], from: u64, n: u64| -> Result<Stats, Halt> {
-        let got = stats_until(&|seed| setup_for(h, seed), sheet, from..from + n, workers, cancel)?;
+        let got = stats_by(&|seed| fight(h, seed), from..from + n, workers, cancel)?;
         done += 1;
         progress(BalanceProgress { done, total });
         Ok(got)
@@ -208,8 +318,8 @@ pub fn auto_balance_with<'a>(
             // which half the answer is in: a larger ratio gives the left fighter more wins, a larger scale gives
             // earlier K.O.s
             let too_far = match what {
-                BalanceRound::Ratio => got.win_share > TARGET_WIN_SHARE,
-                BalanceRound::Scale => got.ko_median < TARGET_KO,
+                BalanceRound::Ratio => got.win_share > target.win_share,
+                BalanceRound::Scale => target.ko_of(&got) < target.ko,
             };
             if too_far {
                 hi = mid;
@@ -234,7 +344,7 @@ pub fn auto_balance_with<'a>(
     let confirm = measure(rounded, BALANCE_SEED0 + CONFIRM_OFFSET, plan.confirm_seeds)?;
     Ok(BalanceResult {
         handicap: rounded,
-        in_band: in_band(&confirm),
+        in_band: in_band_for(&confirm, target),
         confirm,
         steps,
     })
@@ -250,6 +360,8 @@ mod tests {
             decided: 2_900,
             win_share,
             ko_median,
+            // far from every band: a band that read the mean instead of the median would say so
+            ko_mean: 75.0,
             ko_p10: 40.0,
             ko_p90: 58.0,
             no_ko_share: 0.03,
@@ -269,6 +381,49 @@ mod tests {
         assert!(!in_band(&figures(0.399, 50.5)) && !in_band(&figures(0.601, 50.5)));
         assert!(!in_band(&figures(0.5, 48.99)) && !in_band(&figures(0.5, 52.01)));
         assert!(!in_band(&figures(f64::NAN, 50.5)));
+    }
+
+    #[test]
+    fn boxing_target_is_today() {
+        let t = BalanceTarget::BOXING;
+        assert_eq!(t.win_share, TARGET_WIN_SHARE);
+        assert_eq!(t.ko, TARGET_KO);
+        assert_eq!(t.ko_by, KoBy::Median);
+        assert_eq!(t.band_win, BAND_WIN_SHARE);
+        assert_eq!(t.band_ko, BAND_KO);
+    }
+
+    #[test]
+    fn the_band_reads_the_ko_figure_the_target_aims() {
+        let mean = BalanceTarget {
+            ko: 51.0,
+            ko_by: KoBy::Mean,
+            band_ko: (49.0, 53.0),
+            ..BalanceTarget::BOXING
+        };
+        let with_mean = |win_share, ko_median, ko_mean| Stats {
+            ko_mean,
+            ..figures(win_share, ko_median)
+        };
+        // boxing reads the median, a target by the mean reads the mean
+        assert!(in_band_for(&with_mean(0.5, 50.5, 75.0), &BalanceTarget::BOXING));
+        assert!(!in_band_for(&with_mean(0.5, 50.5, 75.0), &mean));
+        assert!(in_band_for(&with_mean(0.5, 99.0, 51.0), &mean));
+        assert!(!in_band_for(&with_mean(0.5, 99.0, 51.0), &BalanceTarget::BOXING));
+        // the target's own ends, both in; the win share is read as for boxing
+        assert!(in_band_for(&with_mean(0.40, 99.0, 49.0), &mean) && in_band_for(&with_mean(0.60, 99.0, 53.0), &mean));
+        assert!(!in_band_for(&with_mean(0.5, 99.0, 48.99), &mean) && !in_band_for(&with_mean(0.5, 99.0, 53.01), &mean));
+        assert!(
+            !in_band_for(&with_mean(0.399, 99.0, 51.0), &mean) && !in_band_for(&with_mean(0.601, 99.0, 51.0), &mean)
+        );
+        assert!(!in_band_for(&with_mean(0.5, 99.0, f64::NAN), &mean));
+        // `in_band` is boxing's band
+        for w in [0.3, 0.4, 0.5, 0.6, 0.61, f64::NAN] {
+            for k in [48.0, 49.0, 50.5, 52.0, 52.5, 99.0, f64::NAN] {
+                let s = with_mean(w, k, 101.0 - k);
+                assert_eq!(in_band(&s), in_band_for(&s, &BalanceTarget::BOXING), "{w} {k}");
+            }
+        }
     }
 
     #[test]

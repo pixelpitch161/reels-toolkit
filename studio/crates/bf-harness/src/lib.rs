@@ -399,6 +399,7 @@ mod mutations {
             decided: 1850,
             win_share: 0.48,
             ko_median: 49.9,
+            ko_mean: 52.9,
             ko_p10: 42.6,
             ko_p90: 57.0,
             no_ko_share: 0.074,

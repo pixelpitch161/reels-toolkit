@@ -264,6 +264,8 @@ mod tests {
             decided: 2_950,
             win_share: 0.47,
             ko_median: 50.6,
+            // not on the Balance screen, which shows boxing's median
+            ko_mean: 51.9,
             ko_p10: 44.2,
             ko_p90: 56.9,
             no_ko_share: 0.0167,
