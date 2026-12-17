@@ -1,13 +1,15 @@
 //! The top bar (design 6.2 TB2, TU1, PO1, KO1; the kit's `hud13`, `token13`, `shatter13`, `beats13`, `pills11`,
 //! `pips11`): a token for every fighter, the mover's edged white, one standing on an edge square red and shaking; the
 //! LV2, LV3 and LOW pills under each side (squads and one on one) or under each fighter (mixed pairs and Free For
-//! All); one row of tokens in a Free For All; round dots by each name in a one on one; a fallen fighter's token
+//! All); one row with every fighter's token in a Free For All (its turn and beat dots in the names' row, no VS);
+//! round dots by the token in a one on one; a fallen fighter's token
 //! shattering into an empty socket; the eight beat dots of the turn (the fifth, the one, red); at the K.O. the losing
 //! half cracking off and falling (in a Free For All the whole row but the winner's token) while K.O. stays in gold.
 //! Over the last bar the bar of the line-up slides back down over it, so the last frame meets frame 0.
 //!
-//! Every word is filed in the draw log while it stands still, inside the safe zone. The bar runs from the safe
-//! zone's top to [`TOP_BAR`].
+//! Every word is filed in the draw log while it stands still, inside the safe zone, at least as big as boxing's
+//! smallest HUD words (the font at scale 1 with an ink edge; the names and the turn at scale 2 where they fit). The
+//! bar runs from the safe zone's top to [`TOP_BAR`].
 
 use bf_core::dmath;
 use bf_stagedive::kit::Level;
@@ -34,15 +36,27 @@ pub(super) const BAR_TOP: f64 = SAFE.1 as f64;
 const BAR_H: f64 = TOP_BAR - BAR_TOP;
 /// The bar's middle, up and down.
 const BAR_MID: f64 = BAR_TOP + BAR_H / 2.0;
-/// The top of the names' row.
-const NAME_Y: f64 = 99.0;
+/// The top of the names' row (scale 2 words, with their ink edge from the bar's top).
+const NAME_Y: f64 = 97.0;
+/// The names' row's middle, where a Free For All's beat dots are.
+const NAME_MID: f64 = NAME_Y + 7.0;
+/// The widest a side's name is on the bar: room beside the turn in the middle.
+const NAME_W: i32 = 110;
 /// The middle of the tokens' row, where the beat dots are too.
-const TOKEN_Y: f64 = 123.0;
+const TOKEN_Y: f64 = 126.0;
 /// A token's radius.
 const TOKEN_R: f64 = 8.0;
 /// The top of the pills' row, and a pill's height.
 const PILL_Y: f64 = 140.0;
-const PILL_H: f64 = 9.0;
+const PILL_H: f64 = 11.0;
+/// A worded pill's (LV2, LV3, LOW) width and the step between pills; a one-letter pill's.
+const PILL_W: f64 = 25.0;
+const PILL_STEP: f64 = 27.0;
+const SMALL_W: f64 = 9.0;
+const SMALL_STEP: f64 = 11.0;
+/// Where a Free For All's tokens run: from the first's middle to the last's, at most this far apart.
+const FFA_X: (f64, f64) = (38.0, 322.0);
+const FFA_STEP: f64 = 70.0;
 
 /// The bar's dark (the kit's `#0c0a12`).
 pub(super) const BAR_BG: V3 = [12.0, 10.0, 18.0];
@@ -289,7 +303,7 @@ impl TopBar {
         let ffa = m.kind == MatchKind::FreeForAll;
         let nf = m.fighters.len();
         let sides: Vec<u8> = m.fighters.iter().map(|f| f.side).collect();
-        // the tokens: each side's from its own end; a Free For All's in its turn order, the first half on the left
+        // the tokens: each side's from its own end; a Free For All's in one row, in its turn order, evenly across
         let mut xs = vec![0.0; nf];
         if ffa {
             let row: Vec<usize> = m
@@ -297,17 +311,13 @@ impl TopBar {
                 .iter()
                 .filter_map(|&s| sides.iter().position(|&x| x == s))
                 .collect();
-            let half = row.len().div_ceil(2);
-            let right = row.len() - half;
+            let k = row.len().max(1) as f64;
+            let step = ((FFA_X.1 - FFA_X.0) / (k - 1.0).max(1.0)).min(FFA_STEP);
             for (i, &f) in row.iter().enumerate() {
-                xs[f] = if i < half {
-                    38.0 + 34.0 * i as f64
-                } else {
-                    W as f64 - 38.0 - 34.0 * (right - 1 - (i - half)) as f64
-                };
+                xs[f] = W as f64 / 2.0 + (i as f64 - (k - 1.0) / 2.0) * step;
             }
         } else {
-            let step = if m.kind == MatchKind::Pairs { 36.0 } else { 26.0 };
+            let step = if m.kind == MatchKind::Pairs { 44.0 } else { 26.0 };
             let first = if m.kind == MatchKind::Pairs { 40.0 } else { 32.0 };
             for side in 0..2u8 {
                 for (i, f) in (0..nf).filter(|&f| sides[f] == side).enumerate() {
@@ -329,24 +339,24 @@ impl TopBar {
                     PillSet {
                         holder: h,
                         side: sides[h],
-                        xs: [x - 11.0, x, x + 11.0],
-                        w: 10.0,
+                        xs: [x - SMALL_STEP, x, x + SMALL_STEP],
+                        w: SMALL_W,
                         small: true,
                     }
                 } else {
                     // LV2, LV3, LOW from left to right on both sides
                     let at = |i: f64| {
                         if sides[h] == 0 {
-                            24.0 + 11.5 + 25.0 * i
+                            24.0 + PILL_W / 2.0 + PILL_STEP * i
                         } else {
-                            W as f64 - 24.0 - 11.5 - 25.0 * (2.0 - i)
+                            W as f64 - 24.0 - PILL_W / 2.0 - PILL_STEP * (2.0 - i)
                         }
                     };
                     PillSet {
                         holder: h,
                         side: sides[h],
                         xs: [at(0.0), at(1.0), at(2.0)],
-                        w: 23.0,
+                        w: PILL_W,
                         small: false,
                     }
                 }
@@ -409,6 +419,12 @@ impl TopBar {
         }
     }
 
+    /// Fighter `f`'s token's middle across.
+    #[cfg(test)]
+    pub(super) fn token_x(&self, f: usize) -> f64 {
+        self.xs[f]
+    }
+
     /// The bar at `t` on the frame `img`, its words filed in `log`; `places` says where each fighter stands.
     pub fn draw(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, places: &Places, paint: &Paint) {
         if t >= self.last {
@@ -459,7 +475,8 @@ impl TopBar {
             .map(|k| t - k)
             .filter(|&a| a >= 0.0);
         let ffa = self.kind == MatchKind::FreeForAll;
-        let winner_token = if ffa {
+        // a Free For All's winner's token stays as the rest of the row breaks off at the K.O.
+        let winner_token = if ffa && ko_age.is_some() {
             self.winner.and_then(|w| self.sides.iter().position(|&s| s == w))
         } else {
             None
@@ -502,10 +519,12 @@ impl TopBar {
             }
         }
         let mut pen = Pen::new(img, screen());
-        if let Some(f) = winner_token.filter(|_| ko_age.is_some()) {
-            self.paint_token(&mut pen, f, t, places, paint);
+        if let (Some(f), Some(age)) = (winner_token, ko_age) {
+            // the winner's token glides to the row's left end, clear of the K.O. in the middle
+            let dx = (FFA_X.0 - self.xs[f]) * ease(seg(age, 0.2, 0.6));
+            self.paint_token(&mut pen, f, t, places, paint, dx);
             if let Some(i) = self.pills.iter().position(|p| p.holder == f) {
-                self.paint_pills(&mut pen, log.as_deref_mut(), t, i, paint);
+                self.paint_pills(&mut pen, log.as_deref_mut(), t, i, paint, dx);
             }
         }
         if let Some(age) = ko_age.filter(|&a| a < 0.35) {
@@ -563,8 +582,11 @@ impl TopBar {
             (W as f64 - 24.0, Align::Right)
         };
         if self.kind == MatchKind::FreeForAll {
+            // the turn on the left while one is played (its beat dots in the middle), else the kind
             let text = if left {
-                "FREE FOR ALL".to_string()
+                self.turn_at(t)
+                    .filter(|m| m.card.is_none())
+                    .map_or("FREE FOR ALL".to_string(), |m| format!("TURN {}", m.n))
             } else {
                 let left_in = if t < self.bar {
                     self.sides.len()
@@ -573,7 +595,7 @@ impl TopBar {
                 };
                 format!("{left_in} LEFT")
             };
-            let b = write(pen, &text, 1, (nx, NAME_Y), align, WHITE, None, 1.0);
+            let b = write(pen, &text, 2, (nx, NAME_Y), align, WHITE, Some(INK), 1.0);
             note(log.as_deref_mut(), b, &text);
         } else {
             let side = half;
@@ -582,43 +604,55 @@ impl TopBar {
                 .iter()
                 .position(|&s| s == side)
                 .map_or(WHITE, |f| paint.ring(f));
-            let name = cut_to(&self.names[side as usize], 130, 1);
-            let b = write(pen, &name, 1, (nx, NAME_Y), align, col, None, 1.0);
+            let s = self.name_scale();
+            let name = cut_to(&self.names[side as usize], NAME_W, s);
+            let y = NAME_Y + if s == 1 { 3.5 } else { 0.0 };
+            let b = write(pen, &name, s, (nx, y), align, col, Some(INK), 1.0);
             note(log.as_deref_mut(), b, &name);
             if self.kind == MatchKind::Duel {
-                self.paint_round_dots(pen, t, side, b, col);
+                self.paint_round_dots(pen, t, side, col);
             }
         }
         for f in 0..self.sides.len() {
             if Some(f) == skip || (self.xs[f] < W as f64 / 2.0) != left {
                 continue;
             }
-            self.paint_token(pen, f, t, places, paint);
+            self.paint_token(pen, f, t, places, paint, 0.0);
         }
         for i in 0..self.pills.len() {
             let p = &self.pills[i];
             if Some(p.holder) == skip || (p.xs[1] < W as f64 / 2.0) != left {
                 continue;
             }
-            self.paint_pills(pen, log.as_deref_mut(), t, i, paint);
+            self.paint_pills(pen, log.as_deref_mut(), t, i, paint, 0.0);
         }
     }
 
-    /// A one on one's two round dots beside the name whose box is `b`, lit for each round its side has won by `t`.
-    fn paint_round_dots(&self, pen: &mut Pen, t: f64, side: u8, b: [i32; 4], col: V3) {
+    /// The scale of both sides' names: 2 when both fit [`NAME_W`] at it, else 1.
+    fn name_scale(&self) -> u32 {
+        if self.names.iter().all(|n| width(n, 2) <= NAME_W) {
+            2
+        } else {
+            1
+        }
+    }
+
+    /// A one on one's two round dots beside its side's token (the kit's `pips11`), lit for each round its side has
+    /// won by `t`.
+    fn paint_round_dots(&self, pen: &mut Pen, t: f64, side: u8, col: V3) {
         let won: Vec<f64> = self
             .rounds
             .iter()
             .filter(|&&(at, s)| s == side && at <= t)
             .map(|&(at, _)| at)
             .collect();
-        let y = f64::from(b[1] + b[3]) / 2.0;
+        let Some(token) = self.sides.iter().position(|&s| s == side).map(|f| self.xs[f]) else {
+            return;
+        };
+        let y = TOKEN_Y;
         for i in 0..2 {
-            let x = if side == 0 {
-                f64::from(b[2]) + 7.0 + 9.0 * i as f64
-            } else {
-                f64::from(b[0]) - 7.0 - 9.0 * i as f64
-            };
+            let dx = 21.0 + 12.0 * i as f64;
+            let x = if side == 0 { token + dx } else { token - dx };
             let on = i < won.len();
             let pop = if on && i == won.len() - 1 {
                 bump(seg(t, won[i], won[i] + 0.5))
@@ -641,8 +675,8 @@ impl TopBar {
 
     /// Fighter `f`'s token at `t`: its ball in its ring, edged white while it moves, red and shaking on an edge
     /// square; a fallen one's shattering into an empty socket.
-    fn paint_token(&self, pen: &mut Pen, f: usize, t: f64, places: &Places, paint: &Paint) {
-        let c = (self.xs[f], TOKEN_Y);
+    fn paint_token(&self, pen: &mut Pen, f: usize, t: f64, places: &Places, paint: &Paint, shift: f64) {
+        let c = (self.xs[f] + shift, TOKEN_Y);
         let sq = if t < self.bar {
             places.at(f, 0.0)
         } else {
@@ -661,7 +695,7 @@ impl TopBar {
         let edge = t >= self.bar && self.t_ko.is_none_or(|k| t < k) && self.stage.is_edge(sq);
         let dx = if edge { dmath::sin(t * 46.0) * 1.3 } else { 0.0 };
         if self.turn_at(t).and_then(|m| m.mover) == Some(f) {
-            pen.ring(c, TOKEN_R + 6.0, 2.2, WHITE, 0.95);
+            pen.ring(c, TOKEN_R + 5.0, 2.2, WHITE, 0.95);
         }
         let at = (c.0 + dx, c.1);
         paint.ball(pen, f, at, TOKEN_R, 1.0);
@@ -675,7 +709,13 @@ impl TopBar {
     /// red), ROUND during a round card, K.O. in gold from the K.O.
     fn paint_centre(&self, pen: &mut Pen, log: Option<&mut DrawLog>, t: f64, paint: &Paint) {
         let cx = W as f64 / 2.0;
+        // a Free For All's K.O. comes once its row has broken away from the middle
+        let ko_word = if self.kind == MatchKind::FreeForAll { 0.35 } else { 0.0 };
         if let Some(k) = self.t_ko.filter(|&k| t >= k) {
+            let k = k + ko_word;
+            if t < k {
+                return;
+            }
             let pop = bump(seg(t, k, k + 0.35));
             let scale = if pop > 0.5 { 4 } else { 3 };
             let b = write(
@@ -691,7 +731,12 @@ impl TopBar {
             note(log, b, "K.O.");
             return;
         }
+        let ffa = self.kind == MatchKind::FreeForAll;
         if t < self.bar {
+            if ffa {
+                // a Free For All's one row has no sides to set against each other
+                return;
+            }
             let b = write(
                 pen,
                 "VS",
@@ -710,13 +755,19 @@ impl TopBar {
         };
         if let Some(round) = turn.card {
             let text = format!("ROUND {round}");
-            let b = write(pen, &text, 1, (cx, TOKEN_Y - 3.5), Align::Centre, WHITE, None, 1.0);
+            let b = write(pen, &text, 2, (cx, TOKEN_Y - 7.0), Align::Centre, WHITE, Some(INK), 1.0);
             note(log, b, &text);
             return;
         }
-        let text = format!("TURN {}", turn.n);
-        let b = write(pen, &text, 1, (cx, NAME_Y), Align::Centre, WHITE, None, 1.0);
-        note(log, b, &text);
+        // a Free For All's turn stands on the left of the names' row, its beat dots in the middle of it
+        let dots_y = if ffa {
+            NAME_MID
+        } else {
+            let text = format!("TURN {}", turn.n);
+            let b = write(pen, &text, 2, (cx, NAME_Y), Align::Centre, WHITE, Some(INK), 1.0);
+            note(log, b, &text);
+            TOKEN_Y
+        };
         let col = turn.mover.map_or(USED_EDGE, |f| paint.ring(f));
         let now = ((t - turn.t_start) / self.beat).floor() as i64;
         for i in 0..8 {
@@ -728,11 +779,11 @@ impl TopBar {
                 (true, false) => col,
                 _ => DOT_OFF,
             };
-            pen.disc((x, TOKEN_Y), r, fill, 1.0);
+            pen.disc((x, dots_y), r, fill, 1.0);
             if one {
-                pen.ring((x, TOKEN_Y), 4.6, 1.5, RED, if on { 0.95 } else { 0.8 });
+                pen.ring((x, dots_y), 4.6, 1.5, RED, if on { 0.95 } else { 0.8 });
             } else if on {
-                pen.ring((x, TOKEN_Y), r, 1.2, [0.0; 3], 0.9);
+                pen.ring((x, dots_y), r, 1.2, [0.0; 3], 0.9);
             }
         }
     }
@@ -747,7 +798,7 @@ impl TopBar {
 
     /// Set `set`'s three pills at `t`: dark while locked, lit in the side's colour (popping as they light), grey and
     /// struck through once fired (with a white flash as they fire).
-    fn paint_pills(&self, pen: &mut Pen, mut log: Option<&mut DrawLog>, t: f64, set: usize, paint: &Paint) {
+    fn paint_pills(&self, pen: &mut Pen, mut log: Option<&mut DrawLog>, t: f64, set: usize, paint: &Paint, shift: f64) {
         let p = &self.pills[set];
         let words: [&str; 3] = if p.small {
             ["2", "3", "L"]
@@ -756,7 +807,8 @@ impl TopBar {
         };
         for (slot, word) in words.iter().enumerate() {
             let (st, at) = self.pill_at(set, slot, t);
-            let (x, w) = (p.xs[slot] - p.w / 2.0, p.w);
+            let mid = p.xs[slot] + shift;
+            let (x, w) = (mid - p.w / 2.0, p.w);
             let ring = paint.ring(p.holder);
             let ink_text;
             let a_text;
@@ -767,7 +819,7 @@ impl TopBar {
                     (ink_text, a_text) = (INK, 1.0);
                     let pop = seg(t, at, at + 0.5);
                     if at > 0.05 && pop < 1.0 {
-                        let c = (p.xs[slot], PILL_Y + PILL_H / 2.0);
+                        let c = (mid, PILL_Y + PILL_H / 2.0);
                         pen.ring(c, 8.0 + 10.0 * pop, 2.0, WHITE, 1.0 - pop);
                     }
                 }
@@ -779,14 +831,14 @@ impl TopBar {
                 _ => {
                     pen.rrect(x - 1.0, PILL_Y - 1.0, w + 2.0, PILL_H + 2.0, 4.0, ring, 0.6);
                     pen.rrect(x, PILL_Y, w, PILL_H, 3.0, BAR_BG, 1.0);
-                    (ink_text, a_text) = (ring, 0.5);
+                    (ink_text, a_text) = (ring, 0.75);
                 }
             }
             let b = write(
                 pen,
                 word,
                 1,
-                (p.xs[slot] + 0.5, PILL_Y + 1.0),
+                (mid + 0.5, PILL_Y + 2.0),
                 Align::Centre,
                 ink_text,
                 None,

@@ -12,7 +12,8 @@
 //!   put out, a star on the one that put out the most; with a request, CALLED IT or NOT TODAY and the end ask.
 //!
 //! The words are filed in the draw log while they stand still; none is ever outside the safe zone. The LED wall's
-//! words are part of the stage, as the specials' takeovers are, and are not filed.
+//! words stand on the screen in the part of the wall the frame shows below the top bar (Ruling 40), as the specials'
+//! names do, and are filed too.
 
 use bf_core::dmath;
 use bf_core::fightfile::Opening;
@@ -20,7 +21,7 @@ use bf_stagedive::lineup::Kind as MatchKind;
 use bf_stagedive::power::What;
 use bf_stagedive::record::{Match, TurnPlay};
 
-use super::banner::{TOP_BAR, clip};
+use super::banner::{TOP_BAR, WALL_X, clip, wall_words};
 use super::fighters::{Fighters, seg};
 use super::hud::{
     Align, BAR_BG, GOLD, INK, Paint, RED, VS_GOLD, WHITE, bump, cut_to, ease, ease_out, note, screen, side_name, write,
@@ -34,7 +35,7 @@ use crate::bold::opening::{OpeningFx, clean, fit, mask, width};
 use crate::camera::V3;
 use crate::config::{H, SAFE, W};
 use crate::img::Rgb8;
-use crate::ui::DrawLog;
+use crate::ui::{DrawLog, Kind};
 
 /// The line-up card's left and right edges.
 const CARD_X0: f64 = 24.0;
@@ -135,7 +136,8 @@ impl Cards {
         let sides: Vec<u8> = m.fighters.iter().map(|f| f.side).collect();
         let side_names: Vec<String> = (0..2).map(|s| side_name(m, &names, s)).collect();
         let fx = request.map(|r| (opening_fx(r, &names, colors), r.comment.clone()));
-        let layout = layout(m, fx);
+        let opener = m.order.first().copied().unwrap_or(0);
+        let layout = layout(m, fx, &starts(&side_names, &sides, opener));
         // they lift off the card one after another over beat 4, and all land as turn 1 starts
         let lift = (0..n).map(|j| 3.0 * beat + 0.45 * beat * j as f64 / n as f64).collect();
         let rounds = m
@@ -180,7 +182,7 @@ impl Cards {
             names,
             sides,
             side_names,
-            opener: m.order.first().copied().unwrap_or(0),
+            opener,
             layout,
             lift,
             rounds,
@@ -204,9 +206,10 @@ impl Cards {
     }
 
     /// The LED wall at the K.O. at `t`, in the world through `pen`: gold, flashing on the landing and pulsing on the
-    /// beat, with K.O. on it until the camera has closed in on the winners, then their name. It fades under the
-    /// line-up card over the last bar.
-    pub fn draw_ko_wall(&self, pen: &mut Pen, t: f64) {
+    /// beat, with K.O. on it until the camera has closed in on the winners, then their name, the words on the screen
+    /// in the part of the wall that shows below the top bar ([`wall_words`]), filed in `log` while they stand still.
+    /// It fades under the line-up card over the last bar.
+    pub fn draw_ko_wall(&self, pen: &mut Pen, log: &mut DrawLog, t: f64) {
         let Some(k) = self.t_ko.filter(|_| self.winner.is_some()) else {
             return;
         };
@@ -217,7 +220,7 @@ impl Cards {
         if a <= 0.0 {
             return;
         }
-        let (x0, x1, y0, y1) = (46.0, 314.0, LED_TOP, self.geo.led_bottom());
+        let ((x0, x1), y0, y1) = (WALL_X, LED_TOP, self.geo.led_bottom());
         let fl = bump(seg(t, k, k + 0.3));
         let pulse = 1.0 - (t / self.beat).rem_euclid(1.0);
         pen.rect(x0, y0, x1 - x0, y1 - y0, GOLD, 0.92 * a);
@@ -235,20 +238,32 @@ impl Cards {
                 pen.poly(&cut, WHITE, 0.22 * a);
             }
         }
-        // the words stand in the part of the wall the top bar leaves showing (at the whole stage's view)
-        let text = if t < self.t_close {
+        let text = self.wall_text(t);
+        let view = pen.view();
+        let Some(w) = wall_words(
+            &self.geo,
+            &view,
+            TOP_BAR,
+            text.chars().count(),
+            5.0 * (1.0 + 0.2 * fl),
+            false,
+        ) else {
+            return;
+        };
+        let m = mask(text, 1);
+        pen.raw(|s| Pen::new(s, screen()).mask(&m, w.at, w.cell, INK, a));
+        if a >= 0.999 {
+            log.note(w.bx[0], w.bx[1], w.bx[2], w.bx[3], Kind::Label, text);
+        }
+    }
+
+    /// The K.O. wall's words at `t`: K.O. until the camera has closed in on the winners, then their name.
+    pub(super) fn wall_text(&self, t: f64) -> &str {
+        if t < self.t_close {
             "K.O."
         } else {
             self.win_name.as_str()
-        };
-        let m = mask(text, 1);
-        let top = y0.max(TOP_BAR + 2.0);
-        let cell = ((y1 - top) * 0.7 / m.h as f64)
-            .min((x1 - x0 - 90.0) / m.w as f64)
-            .min(5.0);
-        let cell = cell * (1.0 + 0.2 * fl);
-        let at = (mx - m.w as f64 * cell / 2.0, (top + y1) / 2.0 - m.h as f64 * cell / 2.0);
-        pen.mask(&m, at, cell, INK, a);
+        }
     }
 
     /// The cards' screen at `t` on `img`, their words in `log`: the round card, the team photo and the line-up card
@@ -265,35 +280,64 @@ impl Cards {
         places: &Places,
         paint: &Paint,
     ) {
-        self.draw_round_card(img, log, t);
+        self.draw_round_card(img, log, t, paint);
         self.draw_photo(img, log, t, paint);
         self.draw_line_up(img, log, t, cam, fighters, places, paint);
     }
 
-    /// The round card, if one stands at `t`: the stage dims under ROUND 2 or 3 and the score.
-    fn draw_round_card(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64) {
+    /// The round card, if one stands at `t`: the stage dims under ROUND 2 or 3 and the score, each side's name in
+    /// its colour beside its rounds won.
+    fn draw_round_card(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, paint: &Paint) {
         let Some(&(t0, t1, round, score)) = self.rounds.iter().find(|r| t >= r.0 && t < r.1) else {
             return;
         };
         let a = ease_out(seg(t, t0, t0 + 0.35)).min(1.0 - seg(t, t1 - 0.3, t1));
         let mut pen = Pen::new(img, screen());
         pen.rect(0.0, TOP_BAR, W as f64, H as f64 - TOP_BAR, [0.0; 3], 0.55 * a);
-        let (cx, y0) = (W as f64 / 2.0, 266.0);
-        pen.rrect(cx - 110.0, y0 - 2.0, 220.0, 70.0, 9.0, WHITE, a);
-        pen.rrect(cx - 108.0, y0, 216.0, 66.0, 8.0, BAR_BG, a);
+        // above the apps' buttons
+        let (cx, y0) = (W as f64 / 2.0, 196.0);
+        pen.rrect(cx - 142.0, y0 - 2.0, 284.0, 86.0, 9.0, WHITE, a);
+        pen.rrect(cx - 140.0, y0, 280.0, 82.0, 8.0, BAR_BG, a);
         let still = a >= 0.999;
+        let mut log = still.then_some(log);
         let title = format!("ROUND {round}");
-        let b = write(&mut pen, &title, 3, (cx, y0 + 10.0), Align::Centre, WHITE, None, a);
-        note(still.then_some(&mut *log), b, &title);
-        let [l, r] = [0, 1].map(|s| self.side_names[s].as_str());
-        let whole = format!("{l} {} - {} {r}", score[0], score[1]);
-        let line = if width(&whole, 1) <= 200 {
-            whole
+        let b = write(&mut pen, &title, 3, (cx, y0 + 10.0), Align::Centre, WHITE, Some(INK), a);
+        note(log.as_deref_mut(), b, &title);
+        let line = format!("{} - {}", score[0], score[1]);
+        let b = write(
+            &mut pen,
+            &line,
+            3,
+            (cx, y0 + 46.0),
+            Align::Centre,
+            VS_GOLD,
+            Some(INK),
+            a,
+        );
+        note(log.as_deref_mut(), b, &line);
+        // each side's name beside the score, both at the scale that fits them
+        let room = (cx - 52.0 - (cx - 132.0)) as i32;
+        let s = if self.side_names.iter().all(|n| width(n, 2) <= room) {
+            2
         } else {
-            format!("{} - {}", score[0], score[1])
+            1
         };
-        let b = write(&mut pen, &line, 1, (cx, y0 + 42.0), Align::Centre, GREY, None, a);
-        note(still.then_some(log), b, &line);
+        for side in 0..2u8 {
+            let name = cut_to(&self.side_names[side as usize], room, s);
+            let col = self
+                .sides
+                .iter()
+                .position(|&x| x == side)
+                .map_or(GREY, |f| paint.ring(f));
+            let (x, align) = if side == 0 {
+                (cx - 52.0, Align::Right)
+            } else {
+                (cx + 52.0, Align::Left)
+            };
+            let y = y0 + 46.0 + 3.5 * f64::from(3 - s);
+            let b = write(&mut pen, &name, s, (x, y), align, col, Some(INK), a);
+            note(log.as_deref_mut(), b, &name);
+        }
     }
 
     /// The team photo under the winners' close-up, from when the camera has closed in until the last bar: it rises
@@ -340,15 +384,33 @@ impl Cards {
             let y = y0 + 44.0;
             paint.ball(&mut pen, win.who, (x, y), 13.0, 1.0);
             if Some(i) == best {
-                let pts = crate::bold::px::star_points((x + 15.0, y - 13.0), 7.0, 3.2, 5, -0.3);
+                let pts = crate::bold::px::star_points((x + 17.0, y - 13.0), 10.0, 4.4, 5, -0.3);
                 pen.poly(&pts, INK, 1.0);
-                let pts = crate::bold::px::star_points((x + 15.0, y - 13.0), 5.5, 2.4, 5, -0.3);
+                let pts = crate::bold::px::star_points((x + 17.0, y - 13.0), 8.0, 3.4, 5, -0.3);
                 pen.poly(&pts, VS_GOLD, 1.0);
             }
             let pushes = format!("PUSHES {}", win.pushes);
             let outs = format!("PUT OUT {}", win.put_out);
-            let b1 = write(&mut pen, &pushes, 1, (x, y + 22.0), Align::Centre, WHITE, None, 1.0);
-            let b2 = write(&mut pen, &outs, 1, (x, y + 32.0), Align::Centre, GREY, None, 1.0);
+            let b1 = write(
+                &mut pen,
+                &pushes,
+                1,
+                (x, y + 22.0),
+                Align::Centre,
+                WHITE,
+                Some(INK),
+                1.0,
+            );
+            let b2 = write(
+                &mut pen,
+                &outs,
+                1,
+                (x, y + 32.0),
+                Align::Centre,
+                VS_GOLD,
+                Some(INK),
+                1.0,
+            );
             let both = [b1[0].min(b2[0]), b1[1], b1[2].max(b2[2]), b2[3]];
             note(
                 log.as_deref_mut(),
@@ -371,7 +433,16 @@ impl Cards {
             );
             let b = write(&mut pen, &line, s, (cx, y), Align::Centre, INK, None, 1.0);
             note(log.as_deref_mut(), b, &line);
-            let b = write(&mut pen, END_ASK, 1, (cx, y + 17.0), Align::Centre, WHITE, None, 1.0);
+            let b = write(
+                &mut pen,
+                END_ASK,
+                1,
+                (cx, y + 17.0),
+                Align::Centre,
+                WHITE,
+                Some(INK),
+                1.0,
+            );
             note(log, b, END_ASK);
         }
     }
@@ -379,6 +450,26 @@ impl Cards {
     /// The team photo's height: with a request, two lines more.
     fn photo_h(&self) -> f64 {
         if self.answer.is_some() { 122.0 } else { 86.0 }
+    }
+
+    /// The coin at `t` on the card (`opening`: bar 1, else the card come back, the coin at rest): its middle, its
+    /// radius, how wide it shows as it turns (1 face on) and the side whose face shows.
+    fn coin_at(&self, t: f64, opening: bool) -> ((f64, f64), f64, f64, u8) {
+        let toss = if opening {
+            seg(t, COIN_TOSSED * self.beat, COIN_LANDS * self.beat)
+        } else {
+            0.0
+        };
+        let ang = if self.opener == 1 { 5.0 } else { 6.0 } * dmath::PI * ease(toss);
+        let face = ((ang / dmath::PI + 1e-6).floor() as i64 % 2) as u8;
+        let showing = if toss <= 0.0 { 0 } else { face };
+        let up = bump(toss);
+        (
+            (W as f64 / 2.0, self.layout.coin_y - COIN_RISE * up),
+            COIN_R * (1.0 + COIN_SWELL * up),
+            dmath::cos(ang).abs().max(0.08),
+            showing,
+        )
     }
 
     /// The line-up card at `t` (bar 1, and back over the last bar) with the fighters flying off and onto it.
@@ -526,40 +617,21 @@ impl Cards {
                 a,
             );
             note(log.as_deref_mut(), b, "VS");
-            // the coin: tossed from beat 2, it lands on beat 4 on the side that starts
-            let u = if opening {
-                ease(seg(t, self.beat, 3.0 * self.beat))
-            } else {
-                0.0
-            };
-            let ang = if self.opener == 1 { 5.0 } else { 6.0 } * dmath::PI * u;
-            let face = ((ang / dmath::PI + 1e-6).floor() as i64 % 2) as u8;
-            let showing = if u <= 0.0 { 0 } else { face };
-            let sx = dmath::cos(ang).abs().max(0.08);
-            let c = (
-                W as f64 / 2.0,
-                l.coin_y - 30.0 * bump(seg(t, self.beat, 3.0 * self.beat)) * f64::from(opening),
-            );
-            pen.ellipse(c, 17.0 * sx, 17.0, INK, a);
-            pen.ellipse(c, 15.0 * sx, 15.0, side_col(showing), a);
-            pen.ellipse(c, 11.0 * sx, 11.0, WHITE, 0.8 * a);
-            pen.ellipse(c, 9.5 * sx, 9.5, side_col(showing), a);
-            if opening && t >= 3.0 * self.beat {
-                let one = self.sides.iter().filter(|&&s| s == self.opener).count() == 1;
-                let line = cut_to(
-                    &format!(
-                        "{} {}",
-                        self.side_names[self.opener as usize],
-                        if one { "STARTS" } else { "START" }
-                    ),
-                    260,
-                    1,
-                );
-                let k = ((t - 3.0 * self.beat) / 0.15).clamp(0.0, 1.0);
+            // the coin: tossed in place under VS (it swells as it flips, never reaching up to VS), it lands on the
+            // side that starts as beat 3 starts, so the starter's line stands a beat and a half before the card fades
+            let (c, r, sx, showing) = self.coin_at(t, opening);
+            pen.ellipse(c, r * sx, r, INK, a);
+            pen.ellipse(c, (r - 2.0) * sx, r - 2.0, side_col(showing), a);
+            pen.ellipse(c, (r - 6.0) * sx, r - 6.0, WHITE, 0.8 * a);
+            pen.ellipse(c, (r - 7.5) * sx, r - 7.5, side_col(showing), a);
+            if opening && t >= COIN_LANDS * self.beat {
+                let whole = starts(&self.side_names, &self.sides, self.opener);
+                let (line, s) = fit(&whole, 260, &[2, 1]);
+                let k = ((t - COIN_LANDS * self.beat) / 0.15).clamp(0.0, 1.0);
                 let b = write(
                     &mut pen,
                     &line,
-                    1,
+                    s,
                     (W as f64 / 2.0, l.start_y),
                     Align::Centre,
                     side_col(self.opener),
@@ -590,8 +662,17 @@ fn opening_fx(r: &RequestArt, names: &[String], colors: &[V3]) -> OpeningFx {
     OpeningFx::new(&o, &[name(first), name(other)], [col(first), col(other)])
 }
 
-/// Where everything stands on the line-up card of `m`, with the pinned comment `fx` if there is a requester.
-fn layout(m: &Match, fx: Option<(OpeningFx, String)>) -> Layout {
+/// The line that says who starts: "<SIDE> START(S)".
+fn starts(side_names: &[String], sides: &[u8], opener: u8) -> String {
+    let one = sides.iter().filter(|&&s| s == opener).count() == 1;
+    let name = side_names.get(opener as usize).map_or("", String::as_str);
+    format!("{name} {}", if one { "STARTS" } else { "START" })
+}
+
+/// Where everything stands on the line-up card of `m`, with the pinned comment `fx` if there is a requester and
+/// `start` the line that says who starts (between the columns under the coin where it fits at scale 2, else under
+/// the columns).
+fn layout(m: &Match, fx: Option<(OpeningFx, String)>, start: &str) -> Layout {
     let n = m.fighters.len();
     let mut y = CARD_TOP + 16.0;
     let stamp_y = y;
@@ -618,7 +699,7 @@ fn layout(m: &Match, fx: Option<(OpeningFx, String)>) -> Layout {
             .collect();
         let room = PHOTO_FOOT - 8.0 - y;
         let step = (room / order.len().max(1) as f64).min(32.0);
-        r = (step * 0.4).min(12.0);
+        r = apart_r(step).min(12.0);
         names_y = y + step / 2.0;
         for (i, &f) in order.iter().enumerate() {
             let ry = y + step * (i as f64 + 0.5);
@@ -635,17 +716,23 @@ fn layout(m: &Match, fx: Option<(OpeningFx, String)>) -> Layout {
             .max()
             .unwrap_or(1)
             .max(1);
-        let step = ((PHOTO_FOOT - 10.0 - y) / most as f64).min(36.0);
-        r = (step * 0.42).min(15.0);
+        let step = ((PHOTO_FOOT - 10.0 - y) / most as f64).min(44.0);
+        r = apart_r(step).min(13.0);
         for side in 0..2u8 {
             for (k, f) in (0..n).filter(|&f| m.fighters[f].side == side).enumerate() {
                 spots[f] = (COL_X[side as usize], y + step * (k as f64 + 0.5));
             }
         }
         vs_y = y;
-        coin_y = y + 28.0 + 26.0;
-        start_y = coin_y + 26.0;
-        bottom = (y + step * most as f64).max(start_y + 7.0) + 10.0;
+        coin_y = y + COIN_BELOW_VS;
+        let between = COL_X[1] - COL_X[0] - 2.0 * RING_OUT * r - 8.0;
+        let under_coin = coin_y + COIN_R + 11.0;
+        start_y = if f64::from(width(start, 2)) <= between {
+            under_coin
+        } else {
+            under_coin.max(y + step * (most as f64 - 0.5) + RING_OUT * r + 6.0)
+        };
+        bottom = (y + step * most as f64).max(start_y + 16.0) + 10.0;
     }
     Layout {
         stamp_y,
@@ -659,6 +746,25 @@ fn layout(m: &Match, fx: Option<(OpeningFx, String)>) -> Layout {
         r,
         bottom,
     }
+}
+
+/// The coin's radius, how far below VS's top its middle rests, how much it swells and rises at the top of its toss.
+const COIN_R: f64 = 17.0;
+const COIN_BELOW_VS: f64 = 60.0;
+const COIN_SWELL: f64 = 0.25;
+const COIN_RISE: f64 = 6.0;
+/// The coin's toss, in beats from the start: from half a beat, landing as beat 3 starts.
+const COIN_TOSSED: f64 = 0.5;
+const COIN_LANDS: f64 = 2.0;
+/// A ball's ring's outer edge on the screen, in its radius ([`super::fighters::ball`]: the ring 3.5 tenths of the
+/// radius out, 2.6 tenths wide).
+const RING_OUT: f64 = 1.48;
+/// The gap kept between neighbouring balls' rings on the card.
+const RING_GAP: f64 = 6.0;
+
+/// The largest ball radius whose rings keep [`RING_GAP`] apart at `step` from middle to middle.
+fn apart_r(step: f64) -> f64 {
+    (step - RING_GAP) / (2.0 * RING_OUT)
 }
 
 /// The pinned comment's height, if there is one to draw (drawn once off the frame to measure it).
@@ -721,5 +827,101 @@ fn winner(m: &Match, f: usize) -> Winner {
         who: f,
         pushes,
         put_out,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dive::tests::matches;
+
+    fn cards(m: &Match, request: bool) -> Cards {
+        let names: Vec<String> = m.fighters.iter().map(|f| f.name.clone()).collect();
+        let colors = vec![[120.0, 140.0, 200.0]; names.len()];
+        let r = RequestArt {
+            handles: vec!["@stagediver_99".to_string()],
+            comment: "push them all off".to_string(),
+            pick: Some(0),
+        };
+        Cards::new(m, &Geo::new(m.stage), &names, &colors, request.then_some(&r))
+    }
+
+    /// The coin flips clear of VS all through its toss, at 60 frames a second (stills #14).
+    #[test]
+    fn coin_flips_clear_of_vs() {
+        let mut seen = 0;
+        for m in matches().iter().filter(|m| m.kind != MatchKind::FreeForAll) {
+            for request in [false, true] {
+                let c = cards(m, request);
+                let vs = mask("VS", 4);
+                // VS's box with its ink edge
+                let vs_foot = c.layout.vs_y + vs.h as f64 + 1.0;
+                let vs_x = (
+                    W as f64 / 2.0 - vs.w as f64 / 2.0 - 1.0,
+                    W as f64 / 2.0 + vs.w as f64 / 2.0 + 1.0,
+                );
+                for f in 0..=(c.bar * 60.0) as usize {
+                    let ((x, y), r, sx, _) = c.coin_at(f as f64 / 60.0, true);
+                    let clear = y - r >= vs_foot + 2.0 || x + r * sx < vs_x.0 || x - r * sx > vs_x.1;
+                    assert!(
+                        clear,
+                        "frame {f}: the coin at {y:.1} r {r:.1} under VS's foot {vs_foot}"
+                    );
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 1000);
+    }
+
+    /// The starter's line keeps clear of the balls' rings and of the coin (stills #13's FLUTES START).
+    #[test]
+    fn start_line_keeps_clear_of_the_balls() {
+        for (i, m) in matches()
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.kind != MatchKind::FreeForAll)
+        {
+            for request in [false, true] {
+                let c = cards(m, request);
+                let l = &c.layout;
+                let (line, s) = fit(&starts(&c.side_names, &c.sides, c.opener), 260, &[2, 1]);
+                let hw = f64::from(width(&line, s)) / 2.0 + 1.0;
+                let (x0, x1, y0, y1) = (
+                    180.0 - hw,
+                    180.0 + hw,
+                    l.start_y - 1.0,
+                    l.start_y + 7.0 * f64::from(s) + 1.0,
+                );
+                for p in &l.spots {
+                    let rr = RING_OUT * l.r;
+                    let clear = p.0 + rr <= x0 || p.0 - rr >= x1 || p.1 + rr <= y0 || p.1 - rr >= y1;
+                    assert!(clear, "match {i}: {line} over a ball at {p:?}");
+                }
+                assert!(l.coin_y + COIN_R <= y0, "match {i}: {line} under the coin");
+                assert!(y1 + 4.0 <= l.bottom, "match {i}: {line} on the card");
+            }
+        }
+    }
+
+    /// The balls on the line-up card keep their rings apart (stills #11).
+    #[test]
+    fn card_balls_keep_their_rings_apart() {
+        for (i, m) in matches().iter().enumerate() {
+            for request in [false, true] {
+                let l = &cards(m, request).layout;
+                for (a, p) in l.spots.iter().enumerate() {
+                    for q in &l.spots[a + 1..] {
+                        let d = ((p.0 - q.0) * (p.0 - q.0) + (p.1 - q.1) * (p.1 - q.1)).sqrt();
+                        assert!(
+                            d >= 2.0 * RING_OUT * l.r + 4.0,
+                            "match {i}: balls {d:.1} apart at radius {:.1}",
+                            l.r
+                        );
+                    }
+                }
+                assert!(l.r >= 8.0, "match {i}: balls of radius {:.1}", l.r);
+            }
+        }
     }
 }
