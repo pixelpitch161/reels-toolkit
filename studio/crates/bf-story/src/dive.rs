@@ -1,0 +1,463 @@
+//! Stage Dive's story and verdict: a recorded match ([`bf_stagedive::record::Match`]) read the way [`crate::story`]
+//! reads a boxing fight, judged against Stage Dive's beat sheet (design section 8.4), and each side's win shares for
+//! Balance.
+//!
+//! The beat sheet keeps a match when its K.O. dive lands in the window (DF1), every fighter was the mover before it
+//! went out (FT3), each side fired its LV2 and its LV3 (FT5), and, with two sides but not a one on one, it is close
+//! or a stomp (LC4). The lead is the side with more fighters on the stage; a tie keeps the last leader. The score
+//! has no close-finish term, so stomps rank as fairly as close fights.
+
+use std::collections::BTreeSet;
+use std::ops::Range;
+use std::sync::atomic::AtomicBool;
+
+use bf_core::py::round_nd;
+use bf_core::turns::KO_WINDOW;
+use bf_stagedive::kit::{Level, kit};
+use bf_stagedive::lineup::Kind;
+use bf_stagedive::play::{Setup, run};
+use bf_stagedive::record::{Match, Out, TurnPlay};
+
+use crate::score::{Verdict, past_from};
+use crate::search::{Candidate, End, Halt, run_seeds};
+use crate::stats::NO_KO_T;
+use crate::story::Story;
+
+/// Stage Dive's beat sheet: the hard windows a match must meet to fit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DiveSheet {
+    /// The K.O. dive must land in this window, in seconds on the video clock (49 to 53).
+    pub t_ko: (f64, f64),
+    /// Whether a match of two sides (not a one on one) must be close or a stomp (LC4).
+    pub lead_rule: bool,
+}
+
+impl DiveSheet {
+    /// The series sheet: the K.O. between 0:49 and 0:53, with the lead rule.
+    pub fn new() -> DiveSheet {
+        DiveSheet {
+            t_ko: KO_WINDOW,
+            lead_rule: true,
+        }
+    }
+}
+
+impl Default for DiveSheet {
+    /// [`DiveSheet::new`].
+    fn default() -> DiveSheet {
+        DiveSheet::new()
+    }
+}
+
+/// The fighters that went off, in time order: turn by turn, each turn's by landing time (a sticky pop at the
+/// turn's start comes first).
+fn outs_in_order(m: &Match) -> Vec<&Out> {
+    let mut all = Vec::new();
+    for t in &m.turns {
+        let mut outs: Vec<&Out> = t.outs.iter().collect();
+        outs.sort_by(|a, b| a.t.total_cmp(&b.t));
+        all.extend(outs);
+    }
+    all
+}
+
+/// How many fighters each side started with.
+fn start_counts(m: &Match) -> Vec<i32> {
+    let sides = m.fighters.iter().map(|f| usize::from(f.side) + 1).max().unwrap_or(0);
+    let mut counts = vec![0; sides];
+    for f in &m.fighters {
+        counts[usize::from(f.side)] += 1;
+    }
+    counts
+}
+
+/// The leading side of two: the one with more, a tie keeping `last`.
+fn leader_of(a: i32, b: i32, last: Option<u8>) -> Option<u8> {
+    match a.cmp(&b) {
+        std::cmp::Ordering::Greater => Some(0),
+        std::cmp::Ordering::Less => Some(1),
+        std::cmp::Ordering::Equal => last,
+    }
+}
+
+/// The lead of two sides by heads on the stage: the ribbon `(t, side 0 - side 1)` after each out, how often the lead
+/// changed hands and when.
+fn head_lead(m: &Match) -> (Vec<(f64, f64)>, u32, Vec<f64>) {
+    let mut count = start_counts(m);
+    count.resize(2, 0);
+    let mut leader = leader_of(count[0], count[1], None);
+    let (mut ribbon, mut changes, mut times) = (Vec::new(), 0, Vec::new());
+    for o in outs_in_order(m) {
+        count[usize::from(m.fighters[o.who].side)] -= 1;
+        ribbon.push((o.t, f64::from(count[0] - count[1])));
+        let new = leader_of(count[0], count[1], leader);
+        if leader.is_some() && new != leader {
+            changes += 1;
+            times.push(o.t);
+        }
+        leader = new;
+    }
+    (ribbon, changes, times)
+}
+
+/// A one on one's lead by round score: the ribbon `(t, rounds of side 0 - rounds of side 1)` at each round's last
+/// dive, how often the lead changed hands and when.
+fn round_lead(m: &Match) -> (Vec<(f64, f64)>, u32, Vec<f64>) {
+    let mut wins = [0i32; 2];
+    let mut leader = None;
+    let (mut ribbon, mut changes, mut times) = (Vec::new(), 0, Vec::new());
+    for (i, &w) in m.rounds.iter().enumerate() {
+        let round = u8::try_from(i + 1).unwrap_or(u8::MAX);
+        let end = m
+            .turns
+            .iter()
+            .filter(|t| t.round == round && !matches!(t.play, TurnPlay::RoundCard { .. }))
+            .flat_map(|t| &t.outs)
+            .map(|o| o.t)
+            .max_by(f64::total_cmp);
+        let Some(t) = end else { continue };
+        wins[usize::from(w).min(1)] += 1;
+        ribbon.push((t, f64::from(wins[0] - wins[1])));
+        let new = leader_of(wins[0], wins[1], leader);
+        if leader.is_some() && new != leader {
+            changes += 1;
+            times.push(t);
+        }
+        leader = new;
+    }
+    (ribbon, changes, times)
+}
+
+/// The story of a match: who won and when, the lead (none in a Free For All; a one on one's by round score), each
+/// special's first use, the LOWs fired, the winners left on the stage and the longest stretch without a dive.
+///
+/// Stage Dive's own readings of boxing's fields: `winner` is the winning side; `winner_hp` the winners left on the
+/// stage (0 without a winner); `firsts` and `caps` are both every special's first use by its side, `(t_one of its
+/// turn, side, name)` (Stage Dive shows no captions); `lows` the LOW names fired, sorted; `max_gap` the longest time
+/// without a dive, from the first turn's start (99 when nobody went off).
+pub fn dive_story(m: &Match) -> Story {
+    let (lead, lead_changes, lc_t) = match m.kind {
+        Kind::FreeForAll => (Vec::new(), 0, Vec::new()),
+        Kind::Duel => round_lead(m),
+        Kind::Squads | Kind::Pairs => head_lead(m),
+    };
+    let mut seen = BTreeSet::new();
+    let mut firsts = Vec::new();
+    let mut lows = BTreeSet::new();
+    for t in &m.turns {
+        if let TurnPlay::Special { level, name, .. } = &t.play {
+            if seen.insert((t.side, name.clone())) {
+                firsts.push((t.t_one, usize::from(t.side), name.clone()));
+            }
+            if *level == Level::Low {
+                lows.insert(name.clone());
+            }
+        }
+    }
+    let winner_hp = m
+        .winner
+        .and_then(|w| m.turns.last().and_then(|t| t.on_stage.get(usize::from(w))))
+        .map_or(0.0, |&c| f64::from(c));
+    let mut max_gap: Option<f64> = None;
+    let mut a = m.clock.t_aim(1);
+    for o in outs_in_order(m) {
+        let g = o.t - a;
+        max_gap = Some(max_gap.map_or(g, |x| x.max(g)));
+        a = o.t;
+    }
+    Story {
+        seed: m.seed,
+        winner: m.winner.map(usize::from),
+        t_ko: m.t_ko,
+        lead_changes,
+        lc_t,
+        winner_hp,
+        caps: firsts.clone(),
+        firsts,
+        max_gap: max_gap.unwrap_or(NO_KO_T),
+        lows: lows.into_iter().collect(),
+        lead,
+    }
+}
+
+/// A fighter's name as the misses say it: its table name in capitals ("FRENCH HORN").
+fn shown(name: &str) -> String {
+    kit(name).map_or_else(|| name.to_string(), |k| k.shown.to_uppercase())
+}
+
+/// One of an instrument: "a FLUTE", "an OBOE", "a EUPHONIUM" and "a UKULELE" (said "you").
+fn a_or_an(word: &str) -> String {
+    let vowel = word.starts_with(['A', 'E', 'I', 'O']) && !word.starts_with("EU");
+    format!("{} {word}", if vowel { "an" } else { "a" })
+}
+
+/// More than one of an instrument: "FLUTES", "BASS SAXES", "OCTOBASSES"; "BAGPIPES", "DRUMS", "TIMPANI" stay.
+fn plural(word: &str) -> String {
+    if word.ends_with("SS") || word.ends_with('X') {
+        format!("{word}ES")
+    } else if word.ends_with('S') || word.ends_with('I') {
+        word.to_string()
+    } else {
+        format!("{word}S")
+    }
+}
+
+/// A side as the misses name it: its instrument ("FLUTE", or "FLUTES" for a squad), or a mixed pair's two
+/// ("FLUTE AND CLARINET").
+fn side_name(m: &Match, side: u8) -> String {
+    let mut names: Vec<String> = Vec::new();
+    let mut heads = 0;
+    for f in m.fighters.iter().filter(|f| f.side == side) {
+        heads += 1;
+        let name = shown(&f.name);
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    match names.as_slice() {
+        [one] if heads > 1 => plural(one),
+        _ => names.join(" AND "),
+    }
+}
+
+/// FT3: every fighter was the mover at least once, and before it went out (a one on one: over the whole match).
+/// One miss per failing fighter, the same words said once.
+fn ft3_misses(m: &Match) -> Vec<String> {
+    let duel = m.kind == Kind::Duel;
+    let mut misses = Vec::new();
+    for (f, info) in m.fighters.iter().enumerate() {
+        let moved = m.turns.iter().position(|t| t.mover == Some(f));
+        let out = m.turns.iter().position(|t| t.outs.iter().any(|o| o.who == f));
+        let words = match (moved, out) {
+            (None, _) => Some(format!("{} never pushed", a_or_an(&shown(&info.name)))),
+            (Some(mv), Some(o)) if !duel && mv > o => {
+                Some(format!("{} went out before it pushed", a_or_an(&shown(&info.name))))
+            }
+            _ => None,
+        };
+        if let Some(words) = words.filter(|w| !misses.contains(w)) {
+            misses.push(words);
+        }
+    }
+    misses
+}
+
+/// FT5: each side fired its LV2 and its LV3 (a one on one each fighter, mixed pairs by either fighter); in a Free
+/// For All each level fired at least once by anyone. One miss per level not fired.
+fn ft5_misses(m: &Match) -> Vec<String> {
+    let ffa = m.kind == Kind::FreeForAll;
+    let sides: u8 = if ffa { 1 } else { 2 };
+    let mut fired = vec![[false; 2]; usize::from(sides)];
+    for t in &m.turns {
+        if let TurnPlay::Special { level, .. } = &t.play {
+            let s = if ffa { 0 } else { usize::from(t.side).min(1) };
+            match level {
+                Level::Lv2 => fired[s][0] = true,
+                Level::Lv3 => fired[s][1] = true,
+                Level::Low => {}
+            }
+        }
+    }
+    let mut misses = Vec::new();
+    for s in 0..sides {
+        for (i, level) in ["LV2", "LV3"].into_iter().enumerate() {
+            if !fired[usize::from(s)][i] {
+                misses.push(if ffa {
+                    format!("nobody fired {level}")
+                } else {
+                    format!("{} never fired {level}", side_name(m, s))
+                });
+            }
+        }
+    }
+    misses
+}
+
+/// LC4 for two sides but a one on one: close (a lead change, or the winners end with one left) or a stomp (the
+/// winners keep everyone). The miss, if any.
+fn lc4_miss(m: &Match, st: &Story) -> Option<String> {
+    let Some(w) = m.winner else {
+        return Some("neither close nor a stomp (no winner)".to_string());
+    };
+    let start = start_counts(m).get(usize::from(w)).copied().unwrap_or(0);
+    let left = m
+        .turns
+        .last()
+        .and_then(|t| t.on_stage.get(usize::from(w)))
+        .map_or(0, |&c| i32::from(c));
+    if st.lead_changes > 0 || left == 1 || left == start {
+        return None;
+    }
+    Some(format!(
+        "neither close nor a stomp (winners kept {left} of {start}, no lead change)"
+    ))
+}
+
+/// How many times one push sent two or more fighters off together (the dives of one push land at the same time).
+fn double_dives(m: &Match) -> u32 {
+    let mut doubles = 0;
+    for t in &m.turns {
+        let mut times: Vec<f64> = t.outs.iter().filter(|o| o.by.is_some()).map(|o| o.t).collect();
+        times.sort_by(f64::total_cmp);
+        let mut i = 0;
+        while i < times.len() {
+            let same = times[i..].iter().take_while(|&&x| x == times[i]).count();
+            if same >= 2 {
+                doubles += 1;
+            }
+            i += same;
+        }
+    }
+    doubles
+}
+
+/// Judges a recorded match against `sheet`: its story, whether it fits, its score and why it does not fit.
+///
+/// The score, rounded to 2 places: `2 * min(4, lead changes)`, `+ 3` for a lead change after 40 s, `+ 1.5 *
+/// (specials fired - 4)` (every special played, LOWs included), `+ 2 * min(2, LOWs fired)`, `+ 1` per double dive,
+/// `- 2 * |t_ko - 51|` (99 s without a K.O.). No close-finish term. The misses come in the order K.O., FT3, FT5,
+/// LC4; a match with no K.O. gives only "no K.O.".
+pub fn judge_dive(m: &Match, sheet: &DiveSheet) -> Candidate {
+    let story = dive_story(m);
+    let tko = m.t_ko.unwrap_or(NO_KO_T);
+    let ko_ok = sheet.t_ko.0 <= tko && tko <= sheet.t_ko.1;
+    let ft3 = ft3_misses(m);
+    let ft5 = ft5_misses(m);
+    let lc4 = if sheet.lead_rule && matches!(m.kind, Kind::Squads | Kind::Pairs) {
+        lc4_miss(m, &story)
+    } else {
+        None
+    };
+    let fits = ko_ok && ft3.is_empty() && ft5.is_empty() && lc4.is_none();
+
+    let specials = m
+        .turns
+        .iter()
+        .filter(|t| matches!(t.play, TurnPlay::Special { .. }))
+        .count() as i64;
+    let lows = m
+        .turns
+        .iter()
+        .filter(|t| matches!(t.play, TurnPlay::Special { level: Level::Low, .. }))
+        .count() as i64;
+    let mut s = 0.0;
+    s += 2.0 * 4.min(i64::from(story.lead_changes)) as f64;
+    s += 3.0 * f64::from(u8::from(story.lc_t.iter().any(|&t| t > 40.0)));
+    s += 1.5 * (specials - 4) as f64;
+    s += 2.0 * 2.min(lows) as f64;
+    s += f64::from(double_dives(m));
+    s -= 2.0 * (tko - 51.0).abs();
+
+    let mut misses = Vec::new();
+    if !ko_ok && m.t_ko.is_none() {
+        misses.push("no K.O.".to_string());
+    } else {
+        if !ko_ok {
+            let shown = if tko < sheet.t_ko.0 {
+                past_from(tko, sheet.t_ko.0, false, 1)
+            } else {
+                past_from(tko, sheet.t_ko.1, true, 1)
+            };
+            misses.push(format!(
+                "K.O. at {shown} s (needs {} to {} s)",
+                sheet.t_ko.0, sheet.t_ko.1
+            ));
+        }
+        misses.extend(ft3);
+        misses.extend(ft5);
+        misses.extend(lc4);
+    }
+    Candidate {
+        seed: m.seed,
+        story,
+        verdict: Verdict {
+            fits,
+            score: round_nd(s, 2),
+            misses,
+        },
+    }
+}
+
+/// Plays the set-up (unrecorded: the story needs no steps or floor) and judges it against `sheet`: Stage Dive's
+/// fight of one seed for [`crate::search_by`]. A set-up is checked when it is made, so this always gives a
+/// candidate; a panic in the engine is caught by the search as a fight that broke off.
+pub fn fight_dive(setup: &Setup, sheet: &DiveSheet) -> Result<Candidate, String> {
+    Ok(judge_dive(&run(setup, false), sheet))
+}
+
+/// Each side's share of the matches won, for Balance.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shares {
+    /// Each side's share of the matches that ended by K.O., 0 to 1, by side (all 0 when none did).
+    pub per_side: Vec<f64>,
+    /// The share of the matches with no K.O., 0 to 1.
+    pub no_ko: f64,
+    /// Whether the shares are fair: two sides each 40 to 60 percent, a Free For All each within 7 points of an even
+    /// share (`1/k` of `k` fighters). Never fair when no match ended by K.O.
+    pub fair: bool,
+}
+
+/// How far a share may be past a band's edge and still count as in it: a share is a ratio of counts, and `0.25 -
+/// 0.18` is a hair over `0.07` in floating point.
+const BAND_SLACK: f64 = 1e-9;
+
+/// Whether these shares are fair (see [`Shares::fair`]).
+fn fair_shares(per_side: &[f64], ffa: bool) -> bool {
+    if ffa {
+        let even = 1.0 / per_side.len() as f64;
+        per_side.iter().all(|&s| (s - even).abs() <= 0.07 + BAND_SLACK)
+    } else {
+        per_side
+            .iter()
+            .all(|s| (0.40 - BAND_SLACK..=0.60 + BAND_SLACK).contains(s))
+    }
+}
+
+/// Plays the set-up from each seed of `seeds` (unrecorded) on `workers` threads (0 counts as 1; the shares do not
+/// depend on it) and counts each side's wins. `cancel` is tested before every match: `Halt::Cancelled` when it was
+/// set first. An empty range, or a match that broke off (a panic, caught), is `Halt::Failed` with the reason.
+pub fn dive_shares(setup: &Setup, seeds: Range<u64>, workers: usize, cancel: &AtomicBool) -> Result<Shares, Halt> {
+    let count = seeds.end.saturating_sub(seeds.start);
+    if count == 0 {
+        return Err(Halt::Failed(format!(
+            "no matches to count: the seeds {} to {} are none",
+            seeds.start, seeds.end
+        )));
+    }
+    let k = setup.sides.len();
+    let mut wins = vec![0u64; k];
+    let mut n = 0u64;
+    let end = run_seeds(
+        seeds.start,
+        Some(count),
+        workers,
+        &|seed| Ok(run(&setup.with_seed(seed), false).winner),
+        &mut |_, winner: Option<u8>| {
+            n += 1;
+            if let Some(w) = winner.and_then(|w| wins.get_mut(usize::from(w))) {
+                *w += 1;
+            }
+            false
+        },
+        cancel,
+    );
+    match end {
+        End::Ran | End::Enough => {}
+        End::Cancelled => return Err(Halt::Cancelled),
+        End::Failed(words) => return Err(Halt::Failed(words)),
+    }
+    let decided: u64 = wins.iter().sum();
+    let per_side: Vec<f64> = wins
+        .iter()
+        .map(|&w| if decided == 0 { 0.0 } else { w as f64 / decided as f64 })
+        .collect();
+    let fair = decided > 0 && fair_shares(&per_side, setup.kind == Kind::FreeForAll);
+    Ok(Shares {
+        per_side,
+        no_ko: (n - decided) as f64 / n as f64,
+        fair,
+    })
+}
+
+#[cfg(test)]
+mod tests;

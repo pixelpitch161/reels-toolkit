@@ -1,0 +1,617 @@
+use super::*;
+use bf_stagedive::kit::{Form, Size};
+use bf_stagedive::lineup::Formation;
+use bf_stagedive::record::{FighterInfo, Floor, Turn};
+use bf_stagedive::stage::Sq;
+use bf_stagedive::time::Clock;
+
+/// The clock of a 30-bar video: a bar is 61/30 s, turn `n` lands on `2n` bars (turn 13 at 52.87 s).
+fn clock() -> Clock {
+    let c = Clock::of_tempo(30.0 * 240.0 / 61.0);
+    assert_eq!(c.bars, 30);
+    c
+}
+
+/// When a scripted dive lands: on its turn's one, or at its start (a sticky's pop).
+#[derive(Clone, Copy)]
+enum At {
+    One,
+    Start,
+}
+
+/// One scripted turn: the side, the mover, the play and the dives `(who, by, when)`.
+#[derive(Clone)]
+struct T {
+    side: u8,
+    mover: Option<usize>,
+    play: TurnPlay,
+    outs: Vec<(usize, Option<usize>, At)>,
+}
+
+fn mv(side: u8, mover: usize) -> T {
+    T {
+        side,
+        mover: Some(mover),
+        play: TurnPlay::Move,
+        outs: Vec::new(),
+    }
+}
+
+fn sp(side: u8, mover: usize, level: Level, name: &str) -> T {
+    T {
+        play: TurnPlay::Special {
+            level,
+            name: name.to_string(),
+            form: Form::TwoPushes,
+        },
+        ..mv(side, mover)
+    }
+}
+
+impl T {
+    /// This turn's play sends `who` off on the one.
+    fn off(mut self, who: usize, by: usize) -> T {
+        self.outs.push((who, Some(by), At::One));
+        self
+    }
+}
+
+/// Plays a script into a match on the 30-bar clock: each side's heads, the rounds of a one on one (a side with
+/// nobody left loses the round; a round card puts everyone back) and the winner, K.O. turn and K.O. time.
+fn script(kind: Kind, fighters: &[(u8, &str)], turns: Vec<T>) -> Match {
+    let clock = clock();
+    let fighters: Vec<FighterInfo> = fighters
+        .iter()
+        .map(|&(side, name)| FighterInfo {
+            side,
+            name: name.to_string(),
+            size: Size::Medium,
+            start: Sq::new(0, 0),
+        })
+        .collect();
+    let sides = fighters.iter().map(|f| usize::from(f.side) + 1).max().unwrap();
+    let mut start = vec![0u8; sides];
+    for f in &fighters {
+        start[usize::from(f.side)] += 1;
+    }
+    let mut count = start.clone();
+    let (mut round, mut rounds, mut winner, mut ko_turn, mut t_ko) = (1u8, Vec::new(), None, None, None);
+    let mut played = Vec::new();
+    for (i, t) in turns.into_iter().enumerate() {
+        let n = i as u32 + 1;
+        if let TurnPlay::RoundCard { round: r, .. } = t.play {
+            round = r;
+            count = start.clone();
+        }
+        let mut outs: Vec<Out> = t
+            .outs
+            .iter()
+            .map(|&(who, by, at)| Out {
+                t: match at {
+                    At::One => clock.t_one(n),
+                    At::Start => clock.t_aim(n),
+                },
+                who,
+                by,
+                over: Sq::new(0, 0),
+                hole: false,
+                friendly: by.is_some_and(|b| fighters[b].side == fighters[who].side),
+            })
+            .collect();
+        outs.sort_by(|a, b| a.t.total_cmp(&b.t));
+        for o in &outs {
+            count[usize::from(fighters[o.who].side)] -= 1;
+        }
+        let last = outs.iter().map(|o| o.t).max_by(f64::total_cmp);
+        if kind == Kind::Duel {
+            if let Some(lost) = count.iter().position(|&c| c == 0) {
+                let w = 1 - lost as u8;
+                rounds.push(w);
+                if rounds.iter().filter(|&&r| r == w).count() == 2 {
+                    (winner, ko_turn, t_ko) = (Some(w), Some(n), last);
+                }
+            }
+        } else if count.iter().filter(|&&c| c > 0).count() == 1 && !outs.is_empty() {
+            let w = count.iter().position(|&c| c > 0).unwrap() as u8;
+            (winner, ko_turn, t_ko) = (Some(w), Some(n), last);
+        }
+        played.push(Turn {
+            n,
+            round,
+            side: t.side,
+            mover: t.mover,
+            t_start: clock.t_aim(n),
+            t_one: clock.t_one(n),
+            t_end: clock.t_end(n),
+            play: t.play,
+            pops: Vec::new(),
+            steps: Vec::new(),
+            events: Vec::new(),
+            falls: Vec::new(),
+            outs,
+            on_stage: count.clone(),
+            teetering: Vec::new(),
+            floor: Floor::default(),
+        });
+        if winner.is_some() {
+            break;
+        }
+    }
+    Match {
+        kind,
+        stage: 7,
+        seed: 7,
+        clock,
+        fighters,
+        order: (0..sides as u8).collect(),
+        turns: played,
+        unlocks: Vec::new(),
+        rounds,
+        winner,
+        ko_turn,
+        t_ko,
+    }
+}
+
+/// Three FLUTEs (0, 1, 2) against three EUPHONIUMs (3, 4, 5).
+const SQUADS: [(u8, &str); 6] = [
+    (0, "FLUTE"),
+    (0, "FLUTE"),
+    (0, "FLUTE"),
+    (1, "EUPHONIUM"),
+    (1, "EUPHONIUM"),
+    (1, "EUPHONIUM"),
+];
+
+/// The squads' turns without dives: everyone moves, each side fires LV2, LV3 and LOW, and turn 13 (52.87 s) is
+/// the FLUTEs'.
+fn squad_turns() -> Vec<T> {
+    vec![
+        mv(0, 0),
+        mv(1, 3),
+        mv(0, 1),
+        mv(1, 4),
+        mv(0, 2),
+        mv(1, 5),
+        sp(0, 0, Level::Lv2, "TRILL"),
+        sp(1, 4, Level::Lv2, "BIG HUG"),
+        sp(0, 2, Level::Lv3, "SHRIEK"),
+        sp(1, 4, Level::Lv3, "OOMPAH"),
+        sp(0, 2, Level::Low, "WHISTLE"),
+        sp(1, 4, Level::Low, "BELLOW"),
+        mv(0, 2),
+    ]
+}
+
+/// The squads with dives at these turns (from 1): `(turn, who, by)`.
+fn squads_with(dives: &[(usize, usize, usize)]) -> Match {
+    let mut turns = squad_turns();
+    for &(n, who, by) in dives {
+        turns[n - 1] = turns[n - 1].clone().off(who, by);
+    }
+    script(Kind::Squads, &SQUADS, turns)
+}
+
+/// A close match: the EUPHONIUMs lead after turn 4, the FLUTEs take it on turn 9 and win on turn 13 with one left.
+fn close() -> Match {
+    squads_with(&[(4, 1, 4), (7, 3, 0), (9, 5, 2), (10, 0, 4), (13, 4, 2)])
+}
+
+#[test]
+fn story_of_a_scripted_match() {
+    let c = clock();
+    let m = close();
+    let st = dive_story(&m);
+    assert_eq!(st.seed, 7);
+    assert_eq!(st.winner, Some(0));
+    assert_eq!(st.t_ko, Some(c.t_one(13)));
+    assert_eq!(
+        st.lead,
+        [
+            (c.t_one(4), -1.0),
+            (c.t_one(7), 0.0),
+            (c.t_one(9), 1.0),
+            (c.t_one(10), 0.0),
+            (c.t_one(13), 1.0)
+        ]
+    );
+    // 3-3 has no leader; 2-3 gives the lead without a change; 2-2 keeps it; 2-1 is the change
+    assert_eq!(st.lead_changes, 1);
+    assert_eq!(st.lc_t, [c.t_one(9)]);
+    assert_eq!(st.winner_hp, 1.0);
+    let firsts: Vec<(f64, usize, &str)> = st.firsts.iter().map(|(t, s, n)| (*t, *s, n.as_str())).collect();
+    assert_eq!(
+        firsts,
+        [
+            (c.t_one(7), 0, "TRILL"),
+            (c.t_one(8), 1, "BIG HUG"),
+            (c.t_one(9), 0, "SHRIEK"),
+            (c.t_one(10), 1, "OOMPAH"),
+            (c.t_one(11), 0, "WHISTLE"),
+            (c.t_one(12), 1, "BELLOW"),
+        ]
+    );
+    assert_eq!(st.caps, st.firsts);
+    assert_eq!(st.lows, ["BELLOW", "WHISTLE"]);
+    // the longest stretch without a dive: from turn 1's start to the first dive on turn 4's one
+    assert_eq!(st.max_gap, c.t_one(4) - c.t_aim(1));
+
+    let v = judge_dive(&m, &DiveSheet::new());
+    assert!(v.verdict.fits, "{:?}", v.verdict.misses);
+    assert_eq!(v.seed, 7);
+    // 2 * 1 lead change + 1.5 * (6 specials - 4) + 2 * 2 LOWs - 2 * |52.87 - 51|
+    assert_eq!(
+        v.verdict.score,
+        round_nd(2.0 + 3.0 + 4.0 - 2.0 * (c.t_one(13) - 51.0), 2)
+    );
+    assert_eq!(v.verdict.score, 5.27);
+
+    // one push sending the last two EUPHONIUMs off on turn 13 is a double dive, worth 1; it also turns the lead
+    // after 40 s, worth 3: 2 * 1 + 3 + 3 + 4 + 1 - 3.73
+    let double = squads_with(&[(4, 1, 4), (7, 3, 0), (10, 0, 4), (13, 4, 2), (13, 5, 2)]);
+    assert_eq!(double_dives(&double), 1);
+    assert_eq!(dive_story(&double).lc_t, [c.t_one(13)]);
+    assert_eq!(judge_dive(&double, &DiveSheet::new()).verdict.score, 9.27);
+    // two dives of two pushes are none
+    assert_eq!(double_dives(&close()), 0);
+}
+
+#[test]
+fn fits_needs_all_four() {
+    let sheet = DiveSheet::new();
+    assert_eq!(sheet, DiveSheet::default());
+    assert_eq!(sheet.t_ko, (49.0, 53.0));
+    let misses = |m: &Match| judge_dive(m, &sheet).verdict.misses;
+    assert!(misses(&close()).is_empty());
+
+    // the window
+    let mut early = close();
+    early.t_ko = Some(47.3);
+    assert_eq!(misses(&early), ["K.O. at 47.3 s (needs 49 to 53 s)"]);
+    early.t_ko = Some(48.96);
+    assert_eq!(misses(&early), ["K.O. at 48.96 s (needs 49 to 53 s)"]);
+    let mut none = close();
+    (none.winner, none.t_ko) = (None, None);
+    assert_eq!(misses(&none), ["no K.O."]);
+
+    // FT3: fighter 2 never moves (fighter 0 takes its turns and fighter 2 goes off in its place on turn 10)
+    let mut turns = squad_turns();
+    for n in [5, 9, 11, 13] {
+        turns[n - 1].mover = Some(0);
+    }
+    for (n, who, by) in [(4, 1, 4), (7, 3, 0), (9, 5, 0), (10, 2, 4), (13, 4, 0)] {
+        turns[n - 1] = turns[n - 1].clone().off(who, by);
+    }
+    let lazy = script(Kind::Squads, &SQUADS, turns);
+    assert_eq!(misses(&lazy), ["a FLUTE never pushed"]);
+
+    // FT5: the EUPHONIUMs' LV3 turns into a plain move
+    let mut quiet = close();
+    quiet.turns[9].play = TurnPlay::Move;
+    assert_eq!(misses(&quiet), ["EUPHONIUMS never fired LV3"]);
+
+    // LC4: the FLUTEs lead all along and win with two of three
+    let between = squads_with(&[(7, 3, 0), (8, 1, 4), (9, 5, 2), (13, 4, 2)]);
+    assert_eq!(
+        misses(&between),
+        ["neither close nor a stomp (winners kept 2 of 3, no lead change)"]
+    );
+
+    // all four at once, in that order
+    let mut all = between.clone();
+    all.t_ko = Some(53.04);
+    all.turns[9].play = TurnPlay::Move;
+    // fighter 1's only move comes after its dive on turn 8
+    all.turns[2].mover = Some(0);
+    all.turns[10].mover = Some(1);
+    assert_eq!(
+        misses(&all),
+        [
+            "K.O. at 53.04 s (needs 49 to 53 s)",
+            "a FLUTE went out before it pushed",
+            "EUPHONIUMS never fired LV3",
+            "neither close nor a stomp (winners kept 2 of 3, no lead change)",
+        ]
+    );
+    assert!(!judge_dive(&all, &sheet).verdict.fits);
+}
+
+#[test]
+fn stomp_kept_and_ranked_like_close() {
+    let sheet = DiveSheet::new();
+    // the same turns, the same dives of EUPHONIUMs: the stomp's FLUTEs keep all three, the close one's end with one
+    let stomp = squads_with(&[(7, 3, 0), (9, 5, 2), (13, 4, 2)]);
+    let one_left = squads_with(&[(7, 3, 0), (8, 1, 4), (9, 5, 2), (10, 0, 4), (13, 4, 2)]);
+    let (a, b) = (judge_dive(&stomp, &sheet), judge_dive(&one_left, &sheet));
+    assert_eq!((a.story.winner_hp, b.story.winner_hp), (3.0, 1.0));
+    assert_eq!((a.story.lead_changes, b.story.lead_changes), (0, 0));
+    assert!(a.verdict.fits, "{:?}", a.verdict.misses);
+    assert!(b.verdict.fits, "{:?}", b.verdict.misses);
+    // no close-finish term: the margin does not move the score
+    assert_eq!(a.verdict.score, b.verdict.score);
+}
+
+#[test]
+fn in_between_thrown_out() {
+    let between = squads_with(&[(7, 3, 0), (8, 1, 4), (9, 5, 2), (13, 4, 2)]);
+    let v = judge_dive(&between, &DiveSheet::new()).verdict;
+    assert!(!v.fits);
+    assert_eq!(
+        v.misses,
+        ["neither close nor a stomp (winners kept 2 of 3, no lead change)"]
+    );
+    // without the lead rule it fits
+    let off = DiveSheet {
+        lead_rule: false,
+        ..DiveSheet::new()
+    };
+    assert!(judge_dive(&between, &off).verdict.fits);
+    // two a side always passes: the winners end with one or two
+    let pairs = script(
+        Kind::Pairs,
+        &[(0, "FLUTE"), (0, "CLARINET"), (1, "TUBA"), (1, "TRUMPET")],
+        vec![
+            mv(0, 0),
+            mv(1, 2),
+            mv(0, 1),
+            mv(1, 3),
+            mv(0, 0),
+            mv(1, 2),
+            sp(0, 0, Level::Lv2, "A"),
+            sp(1, 2, Level::Lv2, "B"),
+            sp(0, 1, Level::Lv3, "C"),
+            sp(1, 3, Level::Lv3, "D").off(1, 3),
+            mv(0, 0).off(2, 0),
+            mv(1, 3),
+            mv(0, 0).off(3, 0),
+        ],
+    );
+    let v = judge_dive(&pairs, &DiveSheet::new()).verdict;
+    assert_eq!(pairs.winner, Some(0));
+    assert!(v.fits, "{:?}", v.misses);
+    // a mixed pair's side is named by both instruments
+    let mut quiet = pairs.clone();
+    quiet.turns[8].play = TurnPlay::Move;
+    assert_eq!(
+        judge_dive(&quiet, &DiveSheet::new()).verdict.misses,
+        ["FLUTE AND CLARINET never fired LV3"]
+    );
+}
+
+/// A Free For All of three: FLUTE (0), TUBA (1) and CELLO (2), each its own side; the FLUTE fires LV2, the TUBA LV3.
+fn ffa_turns() -> Vec<T> {
+    vec![
+        mv(0, 0),
+        mv(1, 1),
+        mv(2, 2),
+        mv(0, 0),
+        mv(1, 1),
+        mv(2, 2),
+        sp(0, 0, Level::Lv2, "TRILL"),
+        sp(1, 1, Level::Lv3, "OOMPAH"),
+        mv(2, 2),
+        mv(0, 0).off(2, 0),
+        mv(1, 1),
+        mv(0, 0),
+        mv(1, 1).off(0, 1),
+    ]
+}
+
+const FFA: [(u8, &str); 3] = [(0, "FLUTE"), (1, "TUBA"), (2, "CELLO")];
+
+#[test]
+fn ffa_has_no_lead_rule() {
+    let m = script(Kind::FreeForAll, &FFA, ffa_turns());
+    assert_eq!(m.winner, Some(1));
+    let c = judge_dive(&m, &DiveSheet::new());
+    assert!(c.story.lead.is_empty());
+    assert_eq!(c.story.lead_changes, 0);
+    assert!(c.story.lc_t.is_empty());
+    assert_eq!(c.story.winner, Some(1));
+    assert_eq!(c.story.winner_hp, 1.0);
+    // each level once by anyone is enough, and there is no lead rule to meet
+    assert!(c.verdict.fits, "{:?}", c.verdict.misses);
+    let mut turns = ffa_turns();
+    turns[7].play = TurnPlay::Move;
+    let m = script(Kind::FreeForAll, &FFA, turns);
+    assert_eq!(judge_dive(&m, &DiveSheet::new()).verdict.misses, ["nobody fired LV3"]);
+}
+
+/// A one on one, FLUTE (0) against TUBA (1). The TUBA goes off on turn 1 before it has moved; the round card is turn
+/// 2; the FLUTE goes off on turn 9; the TUBA again on turn 13 (52.87 s), the FLUTE winning 2-1.
+fn duel_turns() -> Vec<T> {
+    let card = |round: u8, score: [u8; 2], side: u8| T {
+        side,
+        mover: None,
+        play: TurnPlay::RoundCard { round, score },
+        outs: Vec::new(),
+    };
+    vec![
+        mv(0, 0).off(1, 0),
+        card(2, [1, 0], 1),
+        mv(1, 1),
+        sp(0, 0, Level::Lv2, "TRILL"),
+        sp(1, 1, Level::Lv2, "OOMPAH"),
+        mv(0, 0),
+        sp(1, 1, Level::Lv3, "TUBA TIME"),
+        sp(0, 0, Level::Lv3, "SHRIEK"),
+        mv(1, 1).off(0, 1),
+        card(3, [1, 1], 0),
+        mv(0, 0),
+        mv(1, 1),
+        mv(0, 0).off(1, 0),
+    ]
+}
+
+const DUEL: [(u8, &str); 2] = [(0, "FLUTE"), (1, "TUBA")];
+
+#[test]
+fn duel_counts_each_fighter_over_the_match() {
+    let c = clock();
+    let m = script(Kind::Duel, &DUEL, duel_turns());
+    assert_eq!((m.rounds.as_slice(), m.winner), ([0, 1, 0].as_slice(), Some(0)));
+    let v = judge_dive(&m, &DiveSheet::new());
+    // FT3 over the whole match: the TUBA pushed in round 2, after its round 1 dive
+    assert!(v.verdict.fits, "{:?}", v.verdict.misses);
+    // the lead by round score: 1-0, 1-1 (the FLUTE keeps it), 2-1
+    assert_eq!(v.story.lead, [(c.t_one(1), 1.0), (c.t_one(9), 0.0), (c.t_one(13), 1.0)]);
+    assert_eq!(v.story.lead_changes, 0);
+    assert_eq!(v.story.winner_hp, 1.0);
+
+    // each fighter must fire both levels
+    let mut turns = duel_turns();
+    turns[6].play = TurnPlay::Move;
+    let m = script(Kind::Duel, &DUEL, turns);
+    assert_eq!(
+        judge_dive(&m, &DiveSheet::new()).verdict.misses,
+        ["TUBA never fired LV3"]
+    );
+
+    // a fighter that never moves fails FT3, whatever the rounds
+    let mut turns = duel_turns();
+    for t in turns.iter_mut().filter(|t| t.mover == Some(1)) {
+        t.play = TurnPlay::Nobody;
+        t.mover = Some(0);
+    }
+    let m = script(Kind::Duel, &DUEL, turns);
+    let misses = judge_dive(&m, &DiveSheet::new()).verdict.misses;
+    assert_eq!(misses[0], "a TUBA never pushed");
+
+    // a comeback by rounds is a lead change: the TUBA wins rounds 2 and 3
+    let mut turns = duel_turns();
+    turns[12] = mv(0, 0).off(0, 1);
+    let m = script(Kind::Duel, &DUEL, turns);
+    assert_eq!(m.winner, Some(1));
+    let st = dive_story(&m);
+    assert_eq!(st.lead_changes, 1);
+    assert_eq!(st.lc_t, [c.t_one(13)]);
+}
+
+#[test]
+fn sticky_ko_counts_at_its_pop() {
+    let c = clock();
+    // the last EUPHONIUM's sticky pops at turn 13's start (50.83 s), before anybody plays: that is the K.O.
+    let mut turns = squad_turns();
+    for (n, who, by) in [(7, 3, 0), (9, 5, 2)] {
+        turns[n - 1] = turns[n - 1].clone().off(who, by);
+    }
+    turns[12] = T {
+        side: 0,
+        mover: None,
+        play: TurnPlay::Over,
+        outs: vec![(4, Some(2), At::Start)],
+    };
+    let m = script(Kind::Squads, &SQUADS, turns);
+    assert_eq!(m.t_ko, Some(c.t_aim(13)));
+    assert!(c.t_one(13) > c.t_aim(13));
+    let v = judge_dive(&m, &DiveSheet::new());
+    assert_eq!(v.story.t_ko, Some(c.t_aim(13)));
+    assert_eq!(v.story.lead.last(), Some(&(c.t_aim(13), 3.0)));
+    assert!(v.verdict.fits, "{:?}", v.verdict.misses);
+    // scored at the pop, not at the turn's one
+    assert_eq!(
+        v.verdict.score,
+        round_nd(3.0 + 4.0 - 2.0 * (c.t_aim(13) - 51.0).abs(), 2)
+    );
+
+    // a pop that lands too early is out of the window by its own time
+    let mut early = m.clone();
+    let t = c.t_aim(12);
+    early.turns.last_mut().unwrap().outs[0].t = t;
+    early.t_ko = Some(t);
+    let words = judge_dive(&early, &DiveSheet::new()).verdict.misses;
+    assert_eq!(
+        words,
+        [format!("K.O. at {} s (needs 49 to 53 s)", past_from(t, 49.0, false, 1))]
+    );
+}
+
+#[test]
+fn shares_fair_band() {
+    // two sides: 40 to 60 percent each, both ends in
+    assert!(fair_shares(&[0.4, 0.6], false));
+    assert!(fair_shares(&[2.0 / 5.0, 3.0 / 5.0], false));
+    assert!(!fair_shares(&[0.39, 0.61], false));
+    // a Free For All: within 7 points of an even share (18 to 32 percent with four; with three 26.3 to 40.3, which
+    // the design rounds to 26 to 40)
+    assert!(fair_shares(&[0.18, 0.32, 0.25, 0.25], true));
+    assert!(fair_shares(&[9.0 / 50.0, 16.0 / 50.0, 12.5 / 50.0, 12.5 / 50.0], true));
+    assert!(!fair_shares(&[0.17, 0.33, 0.25, 0.25], true));
+    assert!(fair_shares(&[0.27, 0.4, 0.33], true));
+    assert!(!fair_shares(&[0.26, 0.4, 0.34], true));
+    assert!(!fair_shares(&[0.27, 0.41, 0.32], true));
+
+    let names = |sides: &[&[&str]]| -> Vec<Vec<String>> {
+        sides
+            .iter()
+            .map(|s| s.iter().map(|n| n.to_string()).collect())
+            .collect()
+    };
+    let squads = Setup::new(
+        Kind::Squads,
+        &names(&[&["FLUTE", "FLUTE", "FLUTE"], &["EUPHONIUM", "EUPHONIUM", "EUPHONIUM"]]),
+        None,
+        None,
+        Formation::Line,
+        clock(),
+        0,
+    )
+    .unwrap();
+    let go = AtomicBool::new(false);
+    let one = dive_shares(&squads, 1..41, 1, &go).unwrap();
+    // the shares do not depend on the workers
+    assert_eq!(dive_shares(&squads, 1..41, 4, &go).unwrap(), one);
+    assert_eq!(one.per_side.len(), 2);
+    let decided: f64 = one.per_side.iter().sum();
+    assert!((decided - 1.0).abs() < 1e-12 || one.no_ko == 1.0, "{one:?}");
+    assert!((0.0..=1.0).contains(&one.no_ko));
+    assert_eq!(one.fair, fair_shares(&one.per_side, false));
+    // the shares count the matches as the search's fight sees them
+    let won = (1..41)
+        .filter(|&s| {
+            fight_dive(&squads.with_seed(s), &DiveSheet::new())
+                .unwrap()
+                .story
+                .winner
+                == Some(0)
+        })
+        .count();
+    let ko = (1..41)
+        .filter(|&s| run(&squads.with_seed(s), false).winner.is_some())
+        .count();
+    assert_eq!(one.per_side[0], won as f64 / ko as f64);
+
+    let ffa = Setup::new(
+        Kind::FreeForAll,
+        &names(&[&["FLUTE"], &["TUBA"], &["TRUMPET"], &["CELLO"]]),
+        None,
+        None,
+        Formation::Ring,
+        clock(),
+        0,
+    )
+    .unwrap();
+    let four = dive_shares(&ffa, 1..21, 2, &go).unwrap();
+    assert_eq!(four.per_side.len(), 4);
+    assert_eq!(four.fair, fair_shares(&four.per_side, true));
+
+    assert!(matches!(dive_shares(&squads, 5..5, 1, &go), Err(Halt::Failed(_))));
+    assert_eq!(
+        dive_shares(&squads, 1..41, 1, &AtomicBool::new(true)),
+        Err(Halt::Cancelled)
+    );
+}
+
+#[test]
+fn misses_name_instruments_plainly() {
+    assert_eq!(shown("HORN"), "FRENCH HORN");
+    assert_eq!(a_or_an("FLUTE"), "a FLUTE");
+    assert_eq!(a_or_an("OBOE"), "an OBOE");
+    assert_eq!(a_or_an("EUPHONIUM"), "a EUPHONIUM");
+    assert_eq!(a_or_an("UKULELE"), "a UKULELE");
+    assert_eq!(plural("EUPHONIUM"), "EUPHONIUMS");
+    assert_eq!(plural("BASS SAX"), "BASS SAXES");
+    assert_eq!(plural("OCTOBASS"), "OCTOBASSES");
+    assert_eq!(plural("BAGPIPES"), "BAGPIPES");
+    assert_eq!(plural("TIMPANI"), "TIMPANI");
+}

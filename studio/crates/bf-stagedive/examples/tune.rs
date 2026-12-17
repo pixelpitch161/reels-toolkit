@@ -233,7 +233,12 @@ fn checks(m: &Match) -> Checks {
             .map(|s| m.fighters.iter().filter(|f| f.side == s).count() as i32)
             .collect();
         let mut count = start.clone();
-        let mut leader: Option<u8> = None;
+        // the side with more on the stage leads from the start (uneven sides after Balance's extra fighter)
+        let mut leader: Option<u8> = match start[0].cmp(&start[1]) {
+            std::cmp::Ordering::Greater => Some(0),
+            std::cmp::Ordering::Less => Some(1),
+            std::cmp::Ordering::Equal => None,
+        };
         let mut changes = 0;
         for t in &m.turns {
             let mut outs: Vec<_> = t.outs.iter().collect();
