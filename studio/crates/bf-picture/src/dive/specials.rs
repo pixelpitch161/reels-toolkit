@@ -4,8 +4,9 @@
 //! shock going out over the whole stage, and a swarm three comets homing in; a drop falls from the sky onto its
 //! marked square; a giant gathers and blasts; a big fan is five blasts in a half circle; a chain a big bolt; a
 //! sticky a glowing orb; a guard a bubble bursting on; a freeze an ice beam; a wall its pillars of light; and each
-//! trick its own (the leap's trail, the rewind's clock, the lights going out, the copy's mirror, the tiny push that
-//! nothing stops, the feather that makes a fighter light). No words: the name is on the LED wall and the banner.
+//! trick its own (the leap's trail, the rewind's clock, the lights going out, the tiny push that nothing stops, the
+//! feather that makes a fighter light). IDENTITY CRISIS draws the special it copied, after a mirror's shimmer. No
+//! words: the name is on the LED wall and the banner.
 
 use bf_core::dmath;
 use bf_stagedive::kit::{Form, Own};
@@ -29,6 +30,12 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
     if u > 0.0 && u < 1.0 {
         fx.glow(me, 16.0 + 26.0 * u, col, 0.8);
         fx.ring(me, 34.0 * (1.0 - u) + 10.0, 2.0, WHITE, u);
+    }
+    // IDENTITY CRISIS: a mirror's shimmer on the mover before the special it copied
+    if sp.copy
+        && let Some(s) = p.strikes.first()
+    {
+        mirror(fx, scene, s, col, t - s.t);
     }
     match sp.form {
         Form::TwoPushes | Form::ThreePushes | Form::ManyPushes => {
@@ -597,8 +604,7 @@ fn trick(fx: &mut Fx, scene: &Scene, p: &Play, own: Own, col: V3, hi: V3, t: f64
             }
             Own::Unstoppable => dart(fx, scene, s, col, age),
             _ => {
-                // the copy: a mirror's shimmer on the mover, then its own push
-                mirror(fx, scene, s, col, age);
+                // a trick without a picture of its own: its own push
                 draw_strike(fx, scene, p, s, t);
                 burst(fx, scene, s, col, age);
             }
@@ -715,7 +721,7 @@ fn dart(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64) {
     impact_col(fx, scene, s, age, col);
 }
 
-/// The Euphonium's IDENTITY CRISIS: a mirror's shimmer on the mover before its push.
+/// The Euphonium's IDENTITY CRISIS: a mirror's shimmer on the mover before the special it copied.
 fn mirror(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64) {
     if !(-0.6..0.1).contains(&age) {
         return;
@@ -741,10 +747,15 @@ mod tests {
     use crate::dive::fighters::Fighters;
     use crate::dive::pen::{Pen, View};
     use crate::dive::powers::Powers;
+    use crate::dive::powers::look_of;
     use crate::dive::stage::Geo;
     use crate::dive::tests::{cracking, every_kit, matches};
     use crate::img::{Img, Rgb8};
-    use bf_stagedive::record::Match;
+    use bf_stagedive::lineup::{Formation, Kind};
+    use bf_stagedive::play::{Setup, run};
+    use bf_stagedive::record::{Match, TurnPlay};
+    use bf_stagedive::time::{Clock, VIDEO};
+    use std::sync::OnceLock;
 
     /// How many pixels the powers light at `t` on a black frame of the whole stage.
     fn lit(pw: &Powers, fs: &Fighters, m: &Match, t: f64) -> usize {
@@ -779,5 +790,57 @@ mod tests {
         }
         forms.sort();
         assert_eq!(forms.len(), 17, "every form fires in the fixtures: {forms:?}");
+    }
+
+    /// Squads of two EUPHONIUMs against two TURNTABLES (30 bars, seed 29), where IDENTITY CRISIS copies the
+    /// TURNTABLES' BASS DROP.
+    fn copies_a_drop() -> &'static Match {
+        static MATCH: OnceLock<Match> = OnceLock::new();
+        MATCH.get_or_init(|| {
+            let names = vec![vec!["EUPHONIUM".to_string(); 2], vec!["TURNTABLES".to_string(); 2]];
+            let clock = Clock::of_tempo(30.0 * 240.0 / VIDEO);
+            run(
+                &Setup::new(Kind::Squads, &names, None, None, Formation::Line, clock, 29).unwrap(),
+                true,
+            )
+        })
+    }
+
+    #[test]
+    fn identity_crisis_draws_the_special_it_copied() {
+        let m = copies_a_drop();
+        // the other side's last special before a turn
+        let last_other = |i: usize| {
+            m.turns[..i].iter().rev().find_map(|x| match &x.play {
+                TurnPlay::Special { name, .. } if x.side != m.turns[i].side => Some(name.as_str()),
+                _ => None,
+            })
+        };
+        let turn = (0..m.turns.len())
+            .find(|&i| {
+                matches!(&m.turns[i].play, TurnPlay::Special { name, .. } if name == "IDENTITY CRISIS")
+                    && last_other(i) == Some("BASS DROP")
+            })
+            .map(|i| &m.turns[i])
+            .expect("an IDENTITY CRISIS copying BASS DROP");
+        let geo = Geo::new(m.stage);
+        let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
+        let p = pw.plays().iter().find(|p| p.t_one == turn.t_one).expect("its play");
+        let sp = p.special.expect("a special");
+        assert_eq!(
+            (sp.form, sp.own),
+            (Form::Drop, Own::None),
+            "it fires as the drop it copied"
+        );
+        assert_eq!(p.look, look_of("TURNTABLES"), "with the TURNTABLES' power");
+        assert!(!p.marked.is_empty(), "its marked square");
+        // the speaker falls onto the marked square before its push lands
+        let land = p.strikes.first().map_or(p.t_one, |s| s.t);
+        let mut img: Rgb8 = Img::new(360, 640, 3);
+        let cols: Vec<V3> = (0..m.fighters.len()).map(|_| [200.0; 3]).collect();
+        let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
+        pw.draw(&mut pen, land - 0.25, &fs, &cols, &cols);
+        let speaker = img.data.chunks(3).filter(|px| px == &[42, 42, 51]).count();
+        assert!(speaker > 50, "the falling speaker shows ({speaker} px)");
     }
 }

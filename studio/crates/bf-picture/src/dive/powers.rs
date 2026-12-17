@@ -328,6 +328,64 @@ pub struct Fired {
     pub own: Own,
     /// Its slot.
     pub level: Level,
+    /// An IDENTITY CRISIS: the special it copied (or its own push twice), drawn with the mirror's shimmer first.
+    pub copy: bool,
+}
+
+/// The special the turn `m.turns[i]` fired as it played, and the fighter whose power its own move used. IDENTITY
+/// CRISIS ([`Own::CopyLast`]) plays as the engine resolves it: the other side's last special before this turn, its
+/// form and rule from that fighter's kit, with that fighter's power; its own push twice, with its own power, when
+/// there is none or that one was a copy too.
+pub(super) fn fired(m: &Match, i: usize) -> Option<(Fired, usize)> {
+    let turn = m.turns.get(i)?;
+    let who = turn.mover?;
+    let TurnPlay::Special { level, name, form } = &turn.play else {
+        return None;
+    };
+    let special = |f: usize, name: &str| {
+        let k = kit(&m.fighters.get(f)?.name)?;
+        k.specials.iter().find(|s| s.name == name)
+    };
+    let own = special(who, name).map_or(Own::None, |s| s.own);
+    let level = *level;
+    if own != Own::CopyLast {
+        return Some((
+            Fired {
+                form: *form,
+                own,
+                level,
+                copy: false,
+            },
+            who,
+        ));
+    }
+    let last = m.turns[..i].iter().rev().find_map(|x| match (&x.play, x.mover) {
+        (TurnPlay::Special { name, .. }, Some(f)) if x.side != turn.side => Some((f, name)),
+        _ => None,
+    });
+    let copied = last
+        .and_then(|(f, name)| Some((f, special(f, name)?)))
+        .filter(|(_, s)| s.own != Own::CopyLast);
+    Some(match copied {
+        Some((f, s)) => (
+            Fired {
+                form: s.form,
+                own: s.own,
+                level,
+                copy: true,
+            },
+            f,
+        ),
+        None => (
+            Fired {
+                form: Form::TwoPushes,
+                own: Own::None,
+                level,
+                copy: true,
+            },
+            who,
+        ),
+    })
 }
 
 /// One turn's play by its mover.
@@ -451,7 +509,7 @@ impl Powers {
         let mut streaks = Vec::new();
         // the stickies stuck so far: on whom, whose
         let mut stuck: Vec<(usize, usize)> = Vec::new();
-        for turn in &m.turns {
+        for (i, turn) in m.turns.iter().enumerate() {
             for e in &turn.pops {
                 if let What::Moved(mv) = &e.what
                     && let Some(&(_, owner)) = stuck.iter().rev().find(|s| s.0 == mv.who)
@@ -467,18 +525,15 @@ impl Powers {
                 }
             }
             let Some(who) = turn.mover else { continue };
-            let special = match &turn.play {
-                TurnPlay::Move | TurnPlay::Nobody => None,
-                TurnPlay::Special { level, name, form } => Some(Fired {
-                    form: *form,
-                    own: kit(&m.fighters[who].name)
-                        .and_then(|k| k.specials.iter().find(|s| s.name == name))
-                        .map_or(Own::None, |s| s.own),
-                    level: *level,
-                }),
+            let (special, power) = match &turn.play {
+                TurnPlay::Move | TurnPlay::Nobody => (None, who),
+                TurnPlay::Special { .. } => match fired(m, i) {
+                    Some((sp, f)) => (Some(sp), f),
+                    None => continue,
+                },
                 _ => continue,
             };
-            let play = Self::play(m, turn, who, special, &places, beat);
+            let play = Self::play(m, turn, (who, power), special, &places, beat);
             for s in &play.strikes {
                 if let Some((on, _)) = s.stuck {
                     stuck.push((on, who));
@@ -501,8 +556,16 @@ impl Powers {
         }
     }
 
-    /// One turn's play, its events grouped into strikes by when they were struck.
-    fn play(m: &Match, turn: &Turn, who: usize, special: Option<Fired>, places: &Places, beat: f64) -> Play {
+    /// One turn's play by `who` with the power of `power` (itself, or the fighter an IDENTITY CRISIS copied), its
+    /// events grouped into strikes by when they were struck.
+    fn play(
+        m: &Match,
+        turn: &Turn,
+        (who, power): (usize, usize),
+        special: Option<Fired>,
+        places: &Places,
+        beat: f64,
+    ) -> Play {
         let side = m.fighters[who].side;
         let mut marked = Vec::new();
         let mut strikes: Vec<Strike> = Vec::new();
@@ -582,7 +645,7 @@ impl Powers {
         }
         Play {
             who,
-            look: look_of(&m.fighters[who].name),
+            look: look_of(&m.fighters[power].name),
             special,
             t_start: turn.t_start,
             t_one: turn.t_one,
@@ -590,7 +653,7 @@ impl Powers {
             marked,
             strikes,
             facing: to_middle(from, m.stage),
-            reach_hint: kit(&m.fighters[who].name)
+            reach_hint: kit(&m.fighters[power].name)
                 .map(tuned)
                 .map_or(3.0, |pw| f64::from(pw.reach.min(m.stage))),
         }
