@@ -6,6 +6,7 @@
 use crate::kit::{Power, RowRule, Shape};
 use crate::stage::{Dir, Past, Sq};
 use crate::world::{Crack, Guard, MoveEnd, Moved, Push, StickyOn, WallRun, World, slide};
+use serde::Serialize;
 
 /// Where a power is pointed. Which fields mean something depends on the shape; [`Aim::nobody`] has none set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,7 +61,8 @@ impl Aim {
 }
 
 /// What happened when a power or special acted.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub enum What {
     /// A fighter moved: pushed, pulled, or the mover itself rolling or stepping on.
     Moved(Moved),
@@ -105,7 +107,7 @@ pub enum What {
 }
 
 /// One thing that happened, and when within the play.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct Event {
     /// The eighth of the turn's second bar it lands on (0 is the one).
     pub slot: u8,

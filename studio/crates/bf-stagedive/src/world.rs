@@ -2,6 +2,7 @@
 
 use crate::kit::{Kit, Power, Size, tuned};
 use crate::stage::{Dir, Past, Sq, Stage};
+use serde::Serialize;
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
@@ -183,7 +184,8 @@ pub struct Push {
 }
 
 /// How a slide ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub enum MoveEnd {
     /// It ran out of squares, or stopped short of a fighter or a wall square.
     Stopped,
@@ -206,7 +208,7 @@ pub enum MoveEnd {
 }
 
 /// How one fighter moved in a slide.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct Moved {
     /// The fighter.
     pub who: usize,
