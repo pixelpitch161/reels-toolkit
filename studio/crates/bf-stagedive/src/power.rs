@@ -37,7 +37,7 @@ impl Aim {
     }
 
     /// Along a line at a fighter.
-    fn line(dir: Dir, target: usize) -> Aim {
+    pub(crate) fn line(dir: Dir, target: usize) -> Aim {
         Aim {
             dir: Some(dir),
             target: Some(target),
@@ -46,7 +46,7 @@ impl Aim {
     }
 
     /// Centred on a square.
-    fn at(sq: Sq) -> Aim {
+    pub(crate) fn at(sq: Sq) -> Aim {
         Aim {
             sq: Some(sq),
             ..Aim::nobody()
@@ -54,7 +54,7 @@ impl Aim {
     }
 
     /// Whether it is the push at nobody.
-    fn is_nobody(&self) -> bool {
+    pub(crate) fn is_nobody(&self) -> bool {
         self.dir.is_none() && self.sq.is_none()
     }
 }
@@ -122,7 +122,7 @@ impl Event {
 }
 
 /// The squares `1..=reach` from `from` along `dir`, ended by a wall square or the stage's end; holes do not end it.
-fn line(world: &World, from: Sq, dir: Dir, reach: u8) -> Vec<Sq> {
+pub(crate) fn line(world: &World, from: Sq, dir: Dir, reach: u8) -> Vec<Sq> {
     let mut out = Vec::new();
     let mut s = from;
     for _ in 0..reach {
@@ -136,12 +136,12 @@ fn line(world: &World, from: Sq, dir: Dir, reach: u8) -> Vec<Sq> {
 }
 
 /// The first fighter still in along a line, if any.
-fn first_in(world: &World, from: Sq, dir: Dir, reach: u8) -> Option<usize> {
+pub(crate) fn first_in(world: &World, from: Sq, dir: Dir, reach: u8) -> Option<usize> {
     line(world, from, dir, reach).into_iter().find_map(|s| world.at(s))
 }
 
 /// A plain push of `base` squares (before size) of `who` by `by`.
-fn push(world: &World, who: usize, by: usize, dir: Dir, base: u8) -> Push {
+pub(crate) fn push(world: &World, who: usize, by: usize, dir: Dir, base: u8) -> Push {
     Push {
         who,
         by,
@@ -153,7 +153,7 @@ fn push(world: &World, who: usize, by: usize, dir: Dir, base: u8) -> Push {
 }
 
 /// Slides the pushes and makes an event of each move, or one push at nobody when there are none.
-fn slide_events(world: &mut World, pushes: &[Push], tap: u8) -> Vec<Event> {
+pub(crate) fn slide_events(world: &mut World, pushes: &[Push], tap: u8) -> Vec<Event> {
     if pushes.is_empty() {
         return vec![Event::new(tap, What::Nobody)];
     }
@@ -173,7 +173,7 @@ fn lines_of(p: &Power) -> [Dir; 4] {
 }
 
 /// The three lines of a Fan pointed `dir`: the diagonal on its left, straight ahead, the diagonal on its right.
-fn fan(dir: Dir) -> [Dir; 3] {
+pub(crate) fn fan(dir: Dir) -> [Dir; 3] {
     [dir.ccw(), dir, dir.cw()]
 }
 
@@ -269,7 +269,7 @@ fn shove_aims(world: &World, me: Sq, p: &Power) -> Vec<Aim> {
 }
 
 /// The fighters still in, other than the mover, within `reach` (Chebyshev) of `centre`.
-fn round(world: &World, f: usize, centre: Sq, reach: u8) -> Vec<usize> {
+pub(crate) fn round(world: &World, f: usize, centre: Sq, reach: u8) -> Vec<usize> {
     let reach = reach as i8;
     (0..world.fighters.len())
         .filter(|&i| {
@@ -280,7 +280,7 @@ fn round(world: &World, f: usize, centre: Sq, reach: u8) -> Vec<usize> {
 }
 
 /// A Chain's row: the first fighter in the line and the touching fighters behind it along the line, in order.
-fn chain_row(world: &World, me: Sq, dir: Dir, reach: u8) -> Vec<usize> {
+pub(crate) fn chain_row(world: &World, me: Sq, dir: Dir, reach: u8) -> Vec<usize> {
     let Some(first) = first_in(world, me, dir, reach) else {
         return Vec::new();
     };
@@ -301,7 +301,7 @@ fn can_throw_to(world: &World, me: Sq, dir: Dir) -> bool {
 }
 
 /// Chebyshev distance between two squares.
-fn dist(a: Sq, b: Sq) -> i8 {
+pub(crate) fn dist(a: Sq, b: Sq) -> i8 {
     (a.c - b.c).abs().max((a.r - b.r).abs())
 }
 
@@ -311,7 +311,7 @@ fn floor(world: &World, s: Sq) -> bool {
 }
 
 /// A Swap's or the Marimba's aim: at fighter `t` on its square.
-fn at_fighter(world: &World, t: usize) -> Aim {
+pub(crate) fn at_fighter(world: &World, t: usize) -> Aim {
     Aim {
         target: Some(t),
         ..Aim::at(world.fighters[t].sq)
@@ -333,12 +333,18 @@ fn crack_squares(world: &World, me: Sq, p: &Power, dir: Dir) -> Vec<Sq> {
     out
 }
 
-/// A Wall's run of `len` squares from `first` along `dir`, if every one is free and within `reach` of `me`.
+/// Whether a wall can go up on the square: free, and not cracked (a cracked square is about to give way).
+pub(crate) fn wall_can_stand(world: &World, s: Sq) -> bool {
+    world.free(s) && !world.cracks.iter().any(|c| c.sq == s)
+}
+
+/// A Wall's run of `len` squares from `first` along `dir`, if a wall can stand on every one and each is within
+/// `reach` of `me`.
 fn wall_run(world: &World, me: Sq, first: Sq, dir: Dir, len: u8, reach: u8) -> Option<Vec<Sq>> {
     let mut sqs = Vec::new();
     let mut s = first;
     for _ in 0..len {
-        if !world.free(s) || dist(me, s) > reach as i8 {
+        if !wall_can_stand(world, s) || dist(me, s) > reach as i8 {
             return None;
         }
         sqs.push(s);
@@ -370,17 +376,18 @@ fn wall_aims(world: &World, me: Sq, p: &Power) -> Vec<Aim> {
     out
 }
 
-/// The squares a Slick wets along `dir`: the first `wet` squares of the line that are not holes.
+/// The squares a Slick newly wets along `dir`: those of the first `wet` squares of the line that are neither holes
+/// nor wet already.
 fn wet_squares(world: &World, me: Sq, p: &Power, dir: Dir) -> Vec<Sq> {
     line(world, me, dir, p.wet)
         .into_iter()
-        .filter(|s| !world.holes.contains(s))
+        .filter(|s| !world.holes.contains(s) && !world.wet.contains(s))
         .collect()
 }
 
 /// Every aim fighter `f`'s power `p` offers from where it stands: only aims that reach someone, or the push at
-/// nobody alone when none does. A Wall offers every run it can put up and a Slick every line it can wet, someone
-/// near or not.
+/// nobody alone when none does. A Wall offers every run it can put up (never on a cracked square) and a Slick every
+/// line with someone in reach or a square not yet wet, someone near or not.
 pub fn aims(world: &World, f: usize, p: &Power) -> Vec<Aim> {
     let me = world.fighters[f].sq;
     let mut out = match p.shape {
@@ -445,11 +452,13 @@ pub fn aims(world: &World, f: usize, p: &Power) -> Vec<Aim> {
         Shape::Wall => wall_aims(world, me, p),
         Shape::Slick => Dir::STRAIGHT
             .into_iter()
-            .filter(|&d| !wet_squares(world, me, p, d).is_empty())
-            .map(|d| Aim {
-                dir: Some(d),
-                target: first_in(world, me, d, p.reach),
-                ..Aim::nobody()
+            .filter_map(|d| {
+                let target = first_in(world, me, d, p.reach);
+                (target.is_some() || !wet_squares(world, me, p, d).is_empty()).then_some(Aim {
+                    dir: Some(d),
+                    target,
+                    ..Aim::nobody()
+                })
             })
             .collect(),
     };
@@ -646,7 +655,7 @@ fn act_throw(world: &mut World, f: usize, p: &Power, aim: &Aim, extra: u8) -> Ve
 }
 
 /// A push at nobody, as a whole act.
-fn nobody() -> Vec<Event> {
+pub(crate) fn nobody() -> Vec<Event> {
     vec![Event::new(0, What::Nobody)]
 }
 
@@ -783,20 +792,27 @@ fn act_wall(world: &mut World, f: usize, p: &Power, aim: &Aim, extra: u8) -> Vec
     let Some(sqs) = wall_run(world, me, first, dir, p.wall_len, p.reach) else {
         return nobody();
     };
+    raise_wall(world, f, sqs, p.sends + extra, &[f])
+}
+
+/// Raises a wall on `sqs` that stands until `world.wall_until`, then shoves every fighter still in on the eight
+/// squares round it, but those in `spared`, `base` (by size) away from its nearest wall square (straight-line distance,
+/// ties by the run's order), all in one [`slide`]. `f` is the builder.
+pub(crate) fn raise_wall(world: &mut World, f: usize, sqs: Vec<Sq>, base: u8, spared: &[usize]) -> Vec<Event> {
     world.walls.push(WallRun {
         sqs: sqs.clone(),
         until: world.wall_until,
     });
     let mut events = vec![Event::new(0, What::WallUp(sqs.clone()))];
     let pushes: Vec<Push> = (0..world.fighters.len())
-        .filter(|&t| t != f && !world.fighters[t].out)
+        .filter(|&t| !spared.contains(&t) && !world.fighters[t].out)
         .filter_map(|t| {
             let at = world.fighters[t].sq;
             let nearest = sqs
                 .iter()
                 .filter(|&&s| dist(s, at) == 1)
                 .min_by_key(|&&s| (s.c - at.c).pow(2) + (s.r - at.r).pow(2))?;
-            Some(push(world, t, f, Dir::of(*nearest, at)?, p.sends + extra))
+            Some(push(world, t, f, Dir::of(*nearest, at)?, base))
         })
         .collect();
     if !pushes.is_empty() {
@@ -805,8 +821,8 @@ fn act_wall(world: &mut World, f: usize, p: &Power, aim: &Aim, extra: u8) -> Vec
     events
 }
 
-/// A Slick: the first `wet` squares of the aimed line turn wet, then the first fighter in the line within reach goes
-/// `sends` (by size) along it, over the new wet squares.
+/// A Slick: the first `wet` squares of the aimed line turn wet (the event lists only those newly wet), then the first
+/// fighter in the line within reach goes `sends` (by size) along it, over the wet squares.
 fn act_slick(world: &mut World, f: usize, p: &Power, aim: &Aim, extra: u8) -> Vec<Event> {
     let Some(dir) = aim.dir else {
         return nobody();
@@ -1619,6 +1635,56 @@ mod tests {
         };
         let events = act_own(&mut w, 0, &down);
         assert_eq!(events, vec![Event::new(0, What::Wet(sqs(&[(0, 4), (0, 5), (0, 6)])))]);
+    }
+
+    #[test]
+    fn wall_never_on_a_cracked_square() {
+        // A cracked square is about to give way: no wall run of the Bass Sax, Harp or Piano may use it.
+        for name in ["BASS SAX", "HARP", "PIANO"] {
+            let mut w = world(7, &[(name, 0, (3, 3))]);
+            let cracked = [sq(3, 2), sq(4, 3), sq(2, 4)];
+            w.cracks.extend(cracked.iter().map(|&s| Crack { sq: s, falls_turn: 1 }));
+            let len = w.fighters[0].power.wall_len;
+            let aims = aims_own(&w, 0);
+            assert!(!aims.is_empty() && aims[0] != Aim::nobody(), "{name}");
+            for a in &aims {
+                let (first, dir) = (a.sq.unwrap(), a.dir.unwrap());
+                let mut s = first;
+                for _ in 0..len {
+                    assert!(!cracked.contains(&s), "{name} {a:?}");
+                    s = s + dir;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn slick_not_offered_on_a_wet_empty_line() {
+        // Its line down is wet already and empty: nothing to do there. Its line right is wet too, but someone stands in it.
+        let mut w = world(7, &[("UKULELE", 0, (0, 0)), ("BASS TRUMPET", 1, (2, 0))]);
+        for r in 1..5 {
+            w.wet.insert(sq(0, r));
+        }
+        for c in 1..5 {
+            w.wet.insert(sq(c, 0));
+        }
+        let aims = aims_own(&w, 0);
+        assert!(aims.iter().all(|a| a.dir != Some(Dir::S)), "{aims:?}");
+        assert!(aims.contains(&Aim::line(Dir::E, 1)));
+        // Acting along the wet line with someone in it: no Wet event, only the push.
+        let events = act_own(&mut w, 0, &Aim::line(Dir::E, 1));
+        assert!(events.iter().all(|e| !matches!(e.what, What::Wet(_))), "{events:?}");
+        // Part wet: the event lists only the newly wet squares.
+        let mut w = world(7, &[("UKULELE", 0, (0, 0))]);
+        w.wet.insert(sq(0, 1));
+        let down = Aim {
+            dir: Some(Dir::S),
+            ..Aim::nobody()
+        };
+        let events = act_own(&mut w, 0, &down);
+        assert_eq!(events, vec![Event::new(0, What::Wet(sqs(&[(0, 2), (0, 3), (0, 4)])))]);
+        // All wet and nobody there: a push at nobody.
+        assert_eq!(act_own(&mut w, 0, &down), vec![Event::new(0, What::Nobody)]);
     }
 
     #[test]
