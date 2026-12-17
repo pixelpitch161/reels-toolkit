@@ -352,6 +352,11 @@ so the Studio the owner started never had `data\source`, and it could fetch neit
 the app makes a missing copy by itself. Look at the result from outside too: a check from Bash sees the private copies
 and proves nothing about what the owner's app sees.
 
+The install command never downloads ffmpeg: it wants the pinned archive in the owner's real `data\downloads`, and stops
+with "run fetch-ffmpeg first to fill the cache" when it is not there (1.27.0's first try: that archive, too, had only
+been in the private place; the real folder has it now). After a change of the ffmpeg pin, run `fetch-ffmpeg` from outside
+as well. The app's own updates download it by themselves.
+
 On this PC, five `bf-app` update/search tests can time out when many tests run at once; rerun
 them alone before calling them failures. The fighter tests for bagpipes, bari_sax, synth, turntables and viola fail
 here only because their git-ignored cache files are missing.
