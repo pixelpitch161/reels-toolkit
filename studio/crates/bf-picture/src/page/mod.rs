@@ -5,6 +5,7 @@
 //!
 //! - [`paper`]: the page as printed (paper, staves, clefs, the cover in ink), drawn once at twice the page's size and
 //!   sampled through the camera.
+//! - [`preview`]: the empty page, before the first turn, for the desk's Page row.
 //! - [`camera`]: the follow cam's plan ([`cam_plan`], [`cam_at`]) and the hit stop ([`picture_time`]).
 //! - [`looks`]: how each fighter's shots look ([`shot_look`]) and the ink they and everything on the page are drawn in.
 //! - `shots`, `balls` and `specials`: what lives on the page, drawn over it at the picture's time: the holes shots bite
@@ -34,6 +35,7 @@ mod balls;
 pub mod camera;
 pub mod looks;
 pub mod paper;
+pub mod preview;
 mod shots;
 mod specials;
 

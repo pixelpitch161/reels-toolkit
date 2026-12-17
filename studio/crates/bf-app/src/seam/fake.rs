@@ -16,6 +16,8 @@
 //!   list.
 //! - `LoadTake`: `TakePicture` (the seed's sample story and frames), then `TakeSound` (the sample soundtrack and
 //!   music); for a seed ending in 13, `TakeFailed` instead.
+//! - `PagePreview`: the page as the engine draws it (`bf_picture::page::preview::empty_page`), in the sample roster's
+//!   colours.
 //! - `Enqueue`: `Enqueued` with a job built from the draft, whose fight file is a short sample TOML holding the seed,
 //!   the theme, the tempo, the music settings and the two fighters with their handicaps.
 //! - `RunJob`: the ten check lines in order (each `Now`, then `Done`), with 30 `Frames` counts (every 61 frames,
@@ -60,7 +62,7 @@ use crate::model::queue::{FailHint, JobSpec, JobUpdate, STEP_ORDER, StepKey, Ste
 use crate::model::roster::{Roster, RosterEntry};
 use crate::model::shortlist::{FilterSpec, Finish, SearchState, Shortlist};
 use crate::model::story::StoryView;
-use crate::model::take::AudioTake;
+use crate::model::take::{AudioTake, Frame};
 use crate::model::{Gen, JobId, NF, TakeId};
 use crate::wording;
 
@@ -434,6 +436,16 @@ impl Engine {
                         frame: frame.clone(),
                     });
                 }
+            }
+            // The page is drawn as the engine draws it: it fights nothing.
+            Command::PagePreview { r#gen, draft, seed } => {
+                let page = bf_picture::page::preview::empty_page(seed, &draft.bar, self.colors(&draft.fighters));
+                let frame = Frame {
+                    w: u32::try_from(page.w).unwrap_or(u32::MAX),
+                    h: u32::try_from(page.h).unwrap_or(u32::MAX),
+                    rgb: page.data.into(),
+                };
+                self.side.emit(Event::PagePreview { r#gen, seed, frame });
             }
             // A health check answers at once, with the sample's figures for the pair.
             Command::CheckHealth { pair, .. } => {

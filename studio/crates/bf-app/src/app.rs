@@ -693,7 +693,7 @@ impl eframe::App for BfApp {
         // frame until then, so they alone ask for no frame.
         if out
             .iter()
-            .any(|a| !matches!(a, Action::PreviewsWanted | Action::CardsShown(_)))
+            .any(|a| !matches!(a, Action::PreviewsWanted | Action::PageWanted | Action::CardsShown(_)))
         {
             ui.ctx().request_repaint();
         }

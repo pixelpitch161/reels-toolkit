@@ -206,6 +206,14 @@ pub enum Command {
         draft: Draft,
         seed: u64,
     },
+    /// Draw the page a Bar Fight of `draft`'s settings and pair is fought on with `seed`, before its first turn (design
+    /// 8.2): the page as printed, its cover in ink, each side's balls on their spots in its colour. One
+    /// `Event::PagePreview`, 360 x 320.
+    PagePreview {
+        r#gen: Gen,
+        draft: Draft,
+        seed: u64,
+    },
     /// Stop drawing card frames and previews, and drop every one asked for.
     StopPictures,
     /// Check a requested pair's health (UF24): the same balance run as `AutoBalance`, from the draft's handicap, on
@@ -366,6 +374,12 @@ pub enum Event {
         r#gen: Gen,
         venue: String,
         mood: Option<String>,
+        frame: Frame,
+    },
+    /// The page of `seed` (`Command::PagePreview`).
+    PagePreview {
+        r#gen: Gen,
+        seed: u64,
         frame: Frame,
     },
     /// A requested pair's health check found this handicap and these figures at it.

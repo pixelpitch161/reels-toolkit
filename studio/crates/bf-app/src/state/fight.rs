@@ -2,7 +2,7 @@
 //! balance run, the captions, and the one place where a new generation begins (`AppState::settle`), which also starts
 //! the fight's background work as soon as both corners are filled (`AppState::kick`, US3).
 
-use bf_core::fightfile::Game;
+use bf_core::fightfile::{BALLS, BarSettings, Game};
 
 use super::{AppState, BalanceView, Effect, FightKey, MusicKey, TakeView, TuningAsk, idle_shortlist};
 use crate::model::Platform;
@@ -147,6 +147,7 @@ impl AppState {
             self.vm.ribbon = RibbonScale::DEFAULT;
             self.ribbon_fixed = false;
             self.forget_stars();
+            self.close_hidden_row();
         }
         self.forget_pictures(fx);
         fx.push(self.card_or_clear());
@@ -393,6 +394,41 @@ impl AppState {
             Some((lo, hi)) => bars.max(lo).min(hi),
             None => bars,
         };
+    }
+
+    /// The recipe's Mode row: the game the video is. Another game is another match-up of the pair (`refeed` describes
+    /// it again), and it starts Balance and Find fights over for that game (design 8.1): as when a fighter is picked,
+    /// the handicap goes back to where the pair starts in that game ([`start_handicap`]) and an opened file's base
+    /// goes, so the new game's fight is balanced, never measured at a handicap found, set or opened for the other game
+    /// and kept (`keeps_handicap`). Everything else the owner chose stays: the music, the arena, a Bar Fight's
+    /// settings.
+    pub(super) fn set_game(&mut self, game: Game) {
+        if game == self.vm.draft.game {
+            return;
+        }
+        let even = [1.0, 1.0];
+        let handicap = (self.vm.roster.as_ref()).map_or(even, |r| start_handicap(r, &self.vm.draft.fighters, game));
+        let d = &mut self.vm.draft;
+        d.game = game;
+        d.handicap = handicap;
+        d.base = None;
+        self.by_hand = false;
+        self.held = false;
+    }
+
+    /// A Bar Fight's settings (the Fighters row's Balls a side, the Page row's Cover and Mix), kept in range: 1 to 4
+    /// balls a side, cover and mix from 0 to 1 (a value that is not a number changes nothing). They feed a Bar Fight
+    /// (`key_of`), so each change is a new fight; while a slider is held (`released` false) nothing starts (`kick`),
+    /// and letting it go starts Balance, then Find fights, for the settings it was let go at (design 8.2).
+    pub(super) fn set_bar_settings(&mut self, bar: BarSettings, released: bool) {
+        let now = self.vm.draft.bar;
+        let share = |v: f64, now: f64| if v.is_nan() { now } else { v.clamp(0.0, 1.0) };
+        self.vm.draft.bar = BarSettings {
+            balls: bar.balls.clamp(BALLS.0, BALLS.1),
+            cover: share(bar.cover, now.cover),
+            mix: share(bar.mix, now.mix),
+        };
+        self.held = !released;
     }
 
     /// One fighter's damage multiplier, kept in 0.05 to 12.0 and rounded to two decimals; measured on release.
@@ -718,7 +754,7 @@ pub(crate) fn pair_start(roster: &Roster, d: &mut Draft) -> Option<String> {
         }
     }
     if let Some(start) = start {
-        d.handicap = start.handicap;
+        d.handicap = start_handicap(roster, &fighters, d.game);
         if let Some(side) = start.roles.iter().position(|r| r == crate::model::roster::BASS_ROLE) {
             d.bass = Some(side);
         } else {
@@ -729,6 +765,16 @@ pub(crate) fn pair_start(roster: &Roster, d: &mut Draft) -> Option<String> {
         }
     }
     notice
+}
+
+/// The handicap a match-up of `fighters` starts from in `game`: in boxing the kit pair's own (ruling M3-R6), else
+/// even; a Bar Fight always from even, as the kit pairs' handicaps were found for boxing.
+pub(crate) fn start_handicap(roster: &Roster, fighters: &[String; 2], game: Game) -> [f64; 2] {
+    let even = [1.0, 1.0];
+    match game {
+        Game::Boxing => roster.start_of(fighters).map_or(even, |start| start.handicap),
+        Game::BarFight => even,
+    }
 }
 
 /// Whether the request row's fight `fight` names the two `fighters`, in either order (`requests::roster_name`).

@@ -6,6 +6,7 @@ use super::*;
 use crate::model::desk::RightPanel;
 use crate::model::draft::ShowChoices;
 use crate::model::history::{FightDetails, VideoFacts};
+use crate::seam::sample;
 
 /// The desk's fixture as a state: the sample request list, FLUTE vs TROMBONE.
 fn desk() -> AppState {
@@ -176,4 +177,207 @@ fn the_find_field_and_the_corner_change_only_the_right_panel() {
     assert_eq!(s.vm.desk.find, "tub");
     s.dispatch(Action::ChangeCorner(None));
     assert_eq!((s.vm.desk.right, s.vm.desk.find.as_str()), (RightPanel::Cards, ""));
+}
+
+/// A Bar Fight's settings in `bar` changed by the Page row's sliders or the Fighters row's Balls a side: held while
+/// `released` is false.
+fn bar(balls: u8, cover: f64, mix: f64, released: bool) -> Action {
+    Action::SetBarSettings {
+        bar: BarSettings { balls, cover, mix },
+        released,
+    }
+}
+
+/// The balances, measurements and searches among `fx`.
+fn work(fx: &[Effect]) -> usize {
+    count(fx, is_auto_balance) + count(fx, is_measure) + count(fx, is_start_search)
+}
+
+/// The Page row's sliders and the Fighters row's Balls a side (design 8.2): a Bar Fight's settings feed its fight.
+/// While a slider is held each step is a new fight (the old one's work stops, and the page preview is drawn again for
+/// it) but nothing is balanced, measured or searched; letting go starts Balance, then Find fights, for the settings let
+/// go at. Balls a side starts them at once. Settings out of range are kept in range.
+#[test]
+fn slider_release_reruns() {
+    let mut s = ready();
+    s.dispatch(Action::SetGame(Game::BarFight));
+    searching(&mut s);
+    let start = s.generation();
+
+    // The Cover slider dragged: each step a new fight, nothing started.
+    let fx = s.dispatch(bar(3, 0.6, 0.5, false));
+    assert_eq!(
+        s.vm.draft.bar,
+        BarSettings {
+            balls: 3,
+            cover: 0.6,
+            mix: 0.5
+        }
+    );
+    assert_eq!(s.generation(), start + 1);
+    assert_eq!(count(&fx, |c| matches!(c, Command::StopSearch)), 1, "{fx:?}");
+    assert_eq!(work(&fx), 0, "{fx:?}");
+    let fx = s.dispatch(bar(3, 0.7, 0.5, false));
+    assert_eq!((s.generation(), work(&fx)), (start + 2, 0), "{fx:?}");
+    // The page preview follows the drag: asked for the step shown, and dropped at the next step.
+    let asks = picture_asks(&s.dispatch(Action::PageWanted));
+    assert!(
+        matches!(&asks[..], [Command::PagePreview { r#gen, draft, seed: 1 }]
+            if *r#gen == s.vm.pictures.r#gen && draft.bar.cover == 0.7),
+        "{asks:?}"
+    );
+    let fx = s.dispatch(bar(3, 0.75, 0.5, false));
+    assert_eq!(picture_asks(&fx), [Command::StopPictures]);
+    assert_eq!(work(&fx), 0, "{fx:?}");
+    // An answer for the step before comes too late.
+    s.apply(Event::PagePreview {
+        r#gen: s.vm.pictures.r#gen - 1,
+        seed: 1,
+        frame: small(360, 320),
+    });
+    assert_eq!(s.vm.pictures.page, None);
+
+    // Let go: Balance runs for the page let go at, then Find fights.
+    let fx = s.dispatch(bar(3, 0.75, 0.5, true));
+    assert_eq!(s.generation(), start + 3, "the fight of the last step");
+    let asked: Vec<Command> = sent(&fx).into_iter().filter(is_auto_balance).collect();
+    assert!(
+        matches!(&asked[..], [Command::AutoBalance { r#gen, draft }]
+            if *r#gen == s.generation() && draft.bar.cover == 0.75),
+        "{fx:?}"
+    );
+    let fx = s.apply(Event::Balanced {
+        r#gen: s.generation(),
+        handicap: [1.0, 1.0],
+        stats: sample::stats(),
+    });
+    let asked: Vec<Command> = sent(&fx).into_iter().filter(is_start_search).collect();
+    assert!(
+        matches!(&asked[..], [Command::StartSearch { draft, .. }] if draft.bar.cover == 0.75),
+        "{fx:?}"
+    );
+
+    // The Mix slider clicked once (changed and let go in one frame): a new fight, balanced at once.
+    let fx = s.dispatch(bar(3, 0.75, 0.2, true));
+    assert_eq!((s.generation(), count(&fx, is_auto_balance)), (start + 4, 1), "{fx:?}");
+    // Balls a side: one press, balanced at once.
+    let fx = s.dispatch(bar(1, 0.75, 0.2, true));
+    assert_eq!(s.vm.draft.bar.balls, 1);
+    assert_eq!((s.generation(), count(&fx, is_auto_balance)), (start + 5, 1), "{fx:?}");
+    // The same settings again: nothing.
+    let fx = s.dispatch(bar(1, 0.75, 0.2, true));
+    assert!(sent(&fx).is_empty(), "{fx:?}");
+    // Kept in range: 1 to 4 balls a side, cover and mix 0 to 1; a value that is not a number changes nothing.
+    s.dispatch(bar(9, 1.5, f64::NAN, true));
+    assert_eq!(
+        s.vm.draft.bar,
+        BarSettings {
+            balls: 4,
+            cover: 1.0,
+            mix: 0.2
+        }
+    );
+    s.dispatch(bar(0, -0.5, f64::INFINITY, true));
+    assert_eq!(
+        s.vm.draft.bar,
+        BarSettings {
+            balls: 1,
+            cover: 0.0,
+            mix: 1.0
+        }
+    );
+}
+
+/// The Page row's preview (design 8.2): asked for once per pictures' generation, once the fighters are described,
+/// of the selected seed, else the first fit, else seed 1; asked for again when another seed is selected. A boxing
+/// fight has no page.
+#[test]
+fn the_page_preview_is_asked_for_once_per_generation() {
+    let is_page = |c: &Command| matches!(c, Command::PagePreview { .. });
+    let mut s = ready();
+    described(&mut s);
+    assert_eq!(count(&s.dispatch(Action::PageWanted), is_page), 0, "boxing");
+    s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!(
+        count(&s.dispatch(Action::PageWanted), is_page),
+        0,
+        "not before the description"
+    );
+    described(&mut s);
+    let asks = picture_asks(&s.dispatch(Action::PageWanted));
+    assert!(
+        matches!(&asks[..], [Command::PagePreview { r#gen, draft, seed: 1 }]
+            if *r#gen == s.vm.pictures.r#gen && draft.game == Game::BarFight),
+        "no seed yet: seed 1, {asks:?}"
+    );
+    assert_eq!(count(&s.dispatch(Action::PageWanted), is_page), 0, "once");
+    let page = small(360, 320);
+    s.apply(Event::PagePreview {
+        r#gen: s.vm.pictures.r#gen,
+        seed: 1,
+        frame: page.clone(),
+    });
+    assert_eq!(s.vm.pictures.page, Some((1, page.clone())));
+    assert_eq!(count(&s.dispatch(Action::PageWanted), is_page), 0, "drawn");
+
+    // A list's first fit, at the next fight; a seed selected is drawn again, and only its page is kept.
+    let balanced = Event::Balanced {
+        r#gen: s.generation(),
+        handicap: s.vm.draft.handicap,
+        stats: sample::stats(),
+    };
+    s.apply(balanced);
+    s.apply(Event::Shortlist {
+        r#gen: s.generation(),
+        list: sample_list(),
+    });
+    let fit =
+        s.vm.shortlist
+            .rows
+            .iter()
+            .find(|r| r.fits)
+            .map(|r| r.seed)
+            .expect("a fit");
+    assert_eq!(
+        count(&s.dispatch(Action::PageWanted), is_page),
+        0,
+        "the page shown stays"
+    );
+    s.dispatch(Action::SelectSeed(fit));
+    let asks = picture_asks(&s.dispatch(Action::PageWanted));
+    assert!(
+        matches!(&asks[..], [Command::PagePreview { seed, .. }] if *seed == fit),
+        "{asks:?}"
+    );
+    let late = Frame {
+        rgb: vec![7; 360 * 320 * 3].into(),
+        ..small(360, 320)
+    };
+    s.apply(Event::PagePreview {
+        r#gen: s.vm.pictures.r#gen,
+        seed: 1,
+        frame: late,
+    });
+    assert_eq!(s.vm.pictures.page, Some((1, page)), "a late page of seed 1 is not kept");
+    let other = small(360, 320);
+    s.apply(Event::PagePreview {
+        r#gen: s.vm.pictures.r#gen,
+        seed: fit,
+        frame: other.clone(),
+    });
+    assert_eq!(s.vm.pictures.page, Some((fit, other)));
+
+    // A new fight forgets the page; the next one's first fit is drawn.
+    s.dispatch(bar(2, 0.5, 0.5, true));
+    assert_eq!(s.vm.pictures.page, None);
+    searching(&mut s);
+    s.apply(Event::Shortlist {
+        r#gen: s.generation(),
+        list: sample_list(),
+    });
+    let asks = picture_asks(&s.dispatch(Action::PageWanted));
+    assert!(
+        matches!(&asks[..], [Command::PagePreview { seed, draft, .. }] if *seed == fit && draft.bar.balls == 2),
+        "{asks:?}"
+    );
 }

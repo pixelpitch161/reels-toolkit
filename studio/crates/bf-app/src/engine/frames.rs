@@ -1,13 +1,16 @@
-//! Card frames and arena previews (UM4, US15): small stills drawn by the render's own picture.
+//! Card frames, arena previews and a Bar Fight's empty page (UM4, US15, design 8.2): small stills drawn by the render's
+//! own picture.
 //!
 //! `CardFrames` fights one seed with recording on, builds its picture as a take does ([`bf_content::build_picture`],
 //! focus widened as the render does) and draws the frames at the three times the state worked out
 //! (`story::card_times`), each scaled to 120 x 214. `ArenaPreviews` fights one seed (if it has no K.O., the first of
 //! seeds 1 to 20 that has one; a fight is the same in every arena) and draws its frame at 20 s in every arena of
 //! [`VENUES`], the Main Event in the draft's mood, and in the Main Event's other moods: 17 pictures of 180 x 320,
-//! each sent as soon as it is drawn.
+//! each sent as soon as it is drawn. `PagePreview` draws the page a Bar Fight of the draft's settings is fought on with
+//! one seed, before its first turn ([`bf_picture::page::preview::empty_page`], the fighters' colours from the roster),
+//! 360 x 320; nothing is fought for it.
 //!
-//! **One lane.** Both run on one thread at a time, the newest request first. A request for an older generation than
+//! **One lane.** All run on one thread at a time, the newest request first. A request for an older generation than
 //! the newest one asked is dropped before it starts, and a newer generation stops the running one before its next
 //! picture; `StopPictures` stops the running one and drops every request waiting. A frame the render would refuse
 //! (a shape that could not be drawn the way the reference does) is left out, never shown. A panic while drawing a
@@ -23,7 +26,7 @@ use bf_core::recording::Recording;
 use bf_core::show::Show;
 use bf_picture::ring::Picture;
 
-use super::{Ctx, convert, problem};
+use super::{Ctx, convert, files, problem};
 use crate::model::draft::Draft;
 use crate::model::take::Frame;
 use crate::model::{FPS, Gen};
@@ -46,6 +49,7 @@ const WHAT: &str = "drawing the fight cards";
 enum Job {
     Cards { seed: u64, times: [f32; 3] },
     Previews { seed: u64 },
+    Page { seed: u64 },
 }
 
 struct Request {
@@ -93,6 +97,11 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
             r#gen,
             draft,
             job: Job::Previews { seed },
+        },
+        Command::PagePreview { r#gen, draft, seed } => Request {
+            r#gen,
+            draft,
+            job: Job::Page { seed },
         },
         Command::StopPictures => {
             let mut lane = lock(&state.lane);
@@ -218,6 +227,19 @@ fn draw(ctx: &Ctx, r: &Request, stopped: &dyn Fn() -> bool) {
                     frame: frame.shrink(PREVIEW.0, PREVIEW.1),
                 });
             }
+        }
+        Job::Page { seed } => {
+            let colors = r.draft.fighters.each_ref().map(|name| files::color_of(name));
+            let page = bf_picture::page::preview::empty_page(seed, &r.draft.bar, colors);
+            if stopped() {
+                return;
+            }
+            let frame = Frame {
+                w: u32::try_from(page.w).unwrap_or(u32::MAX),
+                h: u32::try_from(page.h).unwrap_or(u32::MAX),
+                rgb: page.data.into(),
+            };
+            ctx.emit(Event::PagePreview { r#gen, seed, frame });
         }
     }
 }
@@ -429,6 +451,42 @@ mod tests {
             );
             matches!(e, Event::Roster(_))
         });
+        drop(engine);
+        std::fs::remove_dir(&root).expect("the engine left its temp folder empty");
+    }
+
+    /// The Page row's preview (design 8.2) is the empty page of the draft's settings and seed, in its fighters'
+    /// colours from the roster, 360 x 320, with the generation and the seed it was asked for.
+    #[test]
+    fn the_page_preview_is_the_empty_page() {
+        use bf_core::fightfile::{BarSettings, Game};
+
+        let (engine, root) = test_engine();
+        let mut draft = posted_draft();
+        draft.game = Game::BarFight;
+        draft.bar = BarSettings {
+            balls: 2,
+            cover: 0.8,
+            mix: 0.3,
+        };
+        engine.send(Command::PagePreview {
+            r#gen: 3,
+            draft: draft.clone(),
+            seed: 42,
+        });
+        let Event::PagePreview { r#gen, seed, frame } =
+            wait_for(&engine, 60.0, |e| matches!(e, Event::PagePreview { .. }))
+        else {
+            unreachable!()
+        };
+        assert_eq!((r#gen, seed), (3, 42));
+        assert_eq!((frame.w, frame.h, frame.rgb.len()), (360, 320, 360 * 320 * 3));
+        let colors = draft.fighters.each_ref().map(|name| files::color_of(name));
+        assert_ne!(colors[0], colors[1]);
+        let page = bf_picture::page::preview::empty_page(42, &draft.bar, colors);
+        assert!(*frame.rgb == *page.data, "the draft's page");
+        let other = bf_picture::page::preview::empty_page(42, &BarSettings::DEFAULT, colors);
+        assert!(*frame.rgb != *other.data, "another page for other settings");
         drop(engine);
         std::fs::remove_dir(&root).expect("the engine left its temp folder empty");
     }

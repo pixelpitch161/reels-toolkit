@@ -10,7 +10,7 @@
 //! - `AutoBalance`, `Measure` and `StopBalance` go to [`balance::handle`];
 //! - `StartSearch`, `StopSearch` and `SetFilters` go to [`search::handle`];
 //! - `LoadTake` and `WallTakes` go to [`takes::handle`];
-//! - `CardFrames`, `ArenaPreviews` and `StopPictures` go to [`frames::handle`];
+//! - `CardFrames`, `ArenaPreviews`, `PagePreview` and `StopPictures` go to [`frames::handle`];
 //! - `CheckHealth` and `StopHealth` go to [`health::handle`];
 //! - `FindFights`, `PauseFinding`, `StopFinding` and `PlanCard` go to [`finder::handle`];
 //! - `Enqueue`, `RunJob`, `CancelJob` and `CheckTools` go to [`jobs::handle`];
@@ -335,9 +335,10 @@ fn route(h: &mut Handlers, describer: &Describer, ctx: &Ctx, command: Command) {
             search::handle(&mut h.search, ctx, c)
         }
         c @ (Command::LoadTake { .. } | Command::WallTakes { .. }) => takes::handle(&mut h.takes, ctx, c),
-        c @ (Command::CardFrames { .. } | Command::ArenaPreviews { .. } | Command::StopPictures) => {
-            frames::handle(&mut h.frames, ctx, c)
-        }
+        c @ (Command::CardFrames { .. }
+        | Command::ArenaPreviews { .. }
+        | Command::PagePreview { .. }
+        | Command::StopPictures) => frames::handle(&mut h.frames, ctx, c),
         c @ (Command::CheckHealth { .. } | Command::StopHealth) => health::handle(&mut h.health, ctx, c),
         c @ (Command::FindFights { .. }
         | Command::PauseFinding(_)
@@ -719,6 +720,11 @@ pub(crate) mod tests {
                 times: [10.0, 20.0, 30.0],
             },
             Command::ArenaPreviews {
+                r#gen: 1,
+                draft: d.clone(),
+                seed: 1,
+            },
+            Command::PagePreview {
                 r#gen: 1,
                 draft: d.clone(),
                 seed: 1,

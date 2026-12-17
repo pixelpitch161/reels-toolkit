@@ -85,18 +85,19 @@ fn every_picture_exists() {
     }
 }
 
-/// The desk in the states the guide describes: each recipe row open, each More, the roster, the fight cards with
-/// a take, each drawer (a request open, a video to post, the queue with a stopped video).
+/// The desk in the states the guide describes: each recipe row of each game open, each More, the roster, the fight
+/// cards with a take, each drawer (a request open, a video to post, the queue with a stopped video).
 fn desk_states() -> Vec<ViewModel> {
     use bf_app::fixtures::{desk, drawers, recipe};
     let mut all = Vec::new();
-    for row in RecipeRow::ALL {
-        let mut vm = recipe::cards();
-        vm.desk.open = Some(row);
-        all.push(vm);
-        let mut vm = recipe::asked(3, 40);
-        vm.desk.open = Some(row);
-        all.push(vm);
+    for game in bf_app::model::draft::GAMES {
+        for &row in RecipeRow::rows(game) {
+            for mut vm in [recipe::cards(), recipe::asked(3, 40)] {
+                vm.draft.game = game;
+                vm.desk.open = Some(row);
+                all.push(vm);
+            }
+        }
     }
     for row in [
         RecipeRow::Balance,

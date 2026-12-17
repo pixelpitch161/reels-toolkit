@@ -62,6 +62,8 @@ pub struct PictureCache {
     pub cards: BTreeMap<u64, CardPics>,
     /// Each arena's preview by (arena, the Main Event's mood).
     pub arenas: BTreeMap<(String, Option<String>), Frame>,
+    /// The Page row's preview (a Bar Fight's page before its first turn), with the seed it is the page of.
+    pub page: Option<(u64, Frame)>,
 }
 
 /// Draws the frames of one take on demand, on whichever thread asks (the preview draws ahead on several).

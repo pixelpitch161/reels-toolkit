@@ -11,19 +11,6 @@ use crate::model::story::StoryTag;
 fn one_row_open_at_a_time() {
     let mut s = ready();
     assert_eq!(s.vm.desk.open, None);
-    assert_eq!(
-        RecipeRow::ALL,
-        [
-            RecipeRow::Request,
-            RecipeRow::Fighters,
-            RecipeRow::Show,
-            RecipeRow::Balance,
-            RecipeRow::Music,
-            RecipeRow::Caption
-        ]
-    );
-    let names: Vec<&str> = RecipeRow::ALL.iter().map(|r| r.name()).collect();
-    assert_eq!(names, ["Request", "Fighters", "Show", "Balance", "Music", "Caption"]);
     let fx = s.dispatch(Action::OpenRow(Some(RecipeRow::Fighters)));
     assert!(fx.is_empty(), "opening a row starts nothing: {fx:?}");
     assert_eq!(s.vm.desk.open, Some(RecipeRow::Fighters));
@@ -31,6 +18,52 @@ fn one_row_open_at_a_time() {
     assert_eq!(s.vm.desk.open, Some(RecipeRow::Music), "opening one closes the other");
     s.dispatch(Action::OpenRow(None));
     assert_eq!(s.vm.desk.open, None);
+}
+
+/// The recipe's rows follow the game (design 8.1): the Mode row first in each, and a Bar Fight's Page row where
+/// boxing has Show. The Mode row offers every game, by its shown name.
+#[test]
+fn rows_per_game() {
+    use bf_core::fightfile::Game;
+
+    use crate::model::draft::{GAMES, game_name};
+    use RecipeRow::{Balance, Caption, Fighters, Mode, Music, Page, Request, Show};
+
+    assert_eq!(
+        RecipeRow::rows(Game::Boxing),
+        [Mode, Request, Fighters, Show, Balance, Music, Caption]
+    );
+    assert_eq!(
+        RecipeRow::rows(Game::BarFight),
+        [Mode, Request, Fighters, Page, Balance, Music, Caption]
+    );
+    let names = |game| -> Vec<&str> { RecipeRow::rows(game).iter().map(|r| r.name()).collect() };
+    assert_eq!(
+        names(Game::Boxing),
+        ["Mode", "Request", "Fighters", "Show", "Balance", "Music", "Caption"]
+    );
+    assert_eq!(
+        names(Game::BarFight),
+        ["Mode", "Request", "Fighters", "Page", "Balance", "Music", "Caption"]
+    );
+    assert_eq!(GAMES.map(game_name), ["Boxing", "Bar Fight"]);
+    for game in GAMES {
+        assert_eq!(RecipeRow::rows(game).first(), Some(&Mode), "{game:?}");
+    }
+
+    // A row the other game does not show closes when the game changes; the rows both show stay open.
+    let mut s = ready();
+    s.dispatch(Action::OpenRow(Some(Show)));
+    s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!(s.vm.desk.open, None, "Show is boxing's");
+    s.dispatch(Action::OpenRow(Some(Page)));
+    s.dispatch(Action::SetGame(Game::Boxing));
+    assert_eq!(s.vm.desk.open, None, "Page is Bar Fight's");
+    s.dispatch(Action::OpenRow(Some(Mode)));
+    s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!(s.vm.desk.open, Some(Mode), "the Mode row stays open to flip back");
+    s.dispatch(Action::OpenRow(Some(Show)));
+    assert_eq!(s.vm.desk.open, None, "a row the game does not show does not open");
 }
 
 #[test]

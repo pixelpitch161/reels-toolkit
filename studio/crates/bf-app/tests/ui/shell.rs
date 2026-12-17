@@ -775,3 +775,23 @@ fn the_desk_rests_while_the_arena_pictures_are_awaited() {
     );
     assert!(harness.query_by_label("Arena").is_some(), "the Show row is open");
 }
+
+/// The same for a Bar Fight's Page row, which asks for its page every frame until it comes (`Action::PageWanted`).
+#[test]
+fn the_desk_rests_while_the_page_is_awaited() {
+    let _gpu = gpu();
+    let mut vm = base::vm();
+    vm.draft.game = bf_core::fightfile::Game::BarFight;
+    vm.desk.open = Some(bf_app::model::desk::RecipeRow::Page);
+    assert!(vm.pictures.page.is_none(), "no page has come");
+    let mut harness = showing(REF, vm);
+    harness.run();
+    assert!(
+        harness.state().state.vm.pictures.page.is_none(),
+        "the page never comes in the showing mode"
+    );
+    assert!(
+        harness.query_by_label(bf_app::screens::recipe::PAGE_PREVIEW).is_some(),
+        "the Page row is open"
+    );
+}

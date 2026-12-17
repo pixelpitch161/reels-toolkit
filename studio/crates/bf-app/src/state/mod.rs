@@ -429,6 +429,14 @@ pub enum Action {
     /// The Main Event's mood: a `picture.venue_mood` word (any other word changes nothing).
     SetVenueMood(String),
     SetBars(u32),
+    /// The recipe's Mode row: the game the video is (`model::draft::GAMES`).
+    SetGame(Game),
+    /// A Bar Fight's settings: the Fighters row's Balls a side, the Page row's Cover and Mix. `released` is false
+    /// while a slider is held, and nothing starts by itself until it is let go of.
+    SetBarSettings {
+        bar: BarSettings,
+        released: bool,
+    },
     SetHandicap {
         side: usize,
         value: f64,
@@ -499,6 +507,8 @@ pub enum Action {
     CardsShown(Vec<u64>),
     /// The Show section is open: the arena previews are wanted (US15).
     PreviewsWanted,
+    /// The Page section is open: the preview of the page a Bar Fight is fought on is wanted (design 8.2).
+    PageWanted,
     /// The Requests drawer's "Refresh": fetch the request list now (UF1).
     RefreshRequests,
     /// Start the request list's row (an index into `RequestsView::rows`) as a new draft (UF1).
@@ -713,12 +723,15 @@ pub struct AppState {
     fighters_known: bool,
     /// The draft's handicap was set by hand: measured, never balanced away.
     by_hand: bool,
-    /// A handicap slider or field is held: nothing starts by itself until it is let go.
+    /// A control that feeds the fight is held (a handicap slider or field, a Bar Fight's Cover or Mix slider): nothing
+    /// starts by itself until it is let go.
     held: bool,
     /// The pair's ribbon scale is fixed (`ViewModel.ribbon`); a change of fighters frees it.
     ribbon_fixed: bool,
     /// The arena previews were asked for in the pictures' generation (`pictures.rs`).
     previews_asked: bool,
+    /// The seed whose page the Page row's preview was asked for in the pictures' generation (`pictures.rs`).
+    page_asked: Option<u64>,
     /// The generation the current fighters were described for (`DescribeFight`): a description for it or any
     /// later generation is of these fighters.
     described: Gen,
@@ -852,6 +865,7 @@ impl AppState {
             held: false,
             ribbon_fixed: false,
             previews_asked: false,
+            page_asked: None,
             described: 0,
             run: queue_run::QueueRun::default(),
             failed_frame: None,
@@ -896,6 +910,8 @@ impl AppState {
                 }
             }
             Action::SetBars(bars) => self.set_bars(bars),
+            Action::SetGame(game) => self.set_game(game),
+            Action::SetBarSettings { bar, released } => self.set_bar_settings(bar, released),
             Action::SetHandicap { side, value, released } => self.set_handicap(side, value, released, &mut fx),
             Action::ResetHandicap => self.reset_handicap(&mut fx),
             Action::UseSeriesHandicap => self.use_series_handicap(&mut fx),
@@ -958,6 +974,7 @@ impl AppState {
             }
             Action::CardsShown(seeds) => self.cards_shown(&seeds, &mut fx),
             Action::PreviewsWanted => self.previews_wanted(&mut fx),
+            Action::PageWanted => self.page_wanted(&mut fx),
             // The request list (`requests.rs`).
             Action::RefreshRequests => self.refresh_requests(),
             Action::StartRequest(i) => self.start_request(i, &mut fx),
