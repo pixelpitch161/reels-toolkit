@@ -241,6 +241,16 @@ impl OpeningFx {
         self.handles.first().map(String::as_str)
     }
 
+    /// The first requester's comment, cleaned to one line; empty without a requester or a comment.
+    pub fn comment(&self) -> &str {
+        &self.comment
+    }
+
+    /// The fighter (0 or 1) the first requester backs, if there is a requester and a pick.
+    pub fn pick(&self) -> Option<usize> {
+        self.pick
+    }
+
     /// The two answers of the question: the teams, or the fighters' names when the teams are not given or are
     /// the same.
     pub fn answers(&self) -> [&str; 2] {
