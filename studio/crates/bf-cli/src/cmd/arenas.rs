@@ -37,8 +37,11 @@ const ROWS: (usize, usize) = (110, 470);
 const COLS: usize = 6;
 /// Hit kinds checked per fighter (the first ones to land).
 const MAX_HITS: usize = 4;
-/// Seeds tried for a fight with a K.O. in `--roster`.
+/// Seeds tried for a fight with a K.O. in `--roster`, at each of [`SCALES`].
 const SEEDS: u64 = 12;
+/// How hard the hits of a `--roster` fight are: the first ends nearly every pair in time, two light hitters
+/// (ACCORDION against the TRUMPET) need the next.
+const SCALES: [f64; 3] = [0.45, 0.7, 1.0];
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -310,7 +313,7 @@ fn roster_fight(base: &FightFile, name: &str) -> FightFile {
     ff.picture.venue = "original".to_string();
     ff.picture.venue_mood = "purple".to_string();
     ff.handicap = vec![1.0, 1.0];
-    ff.dmg_scale = 0.45;
+    ff.dmg_scale = SCALES[0];
     let m = &mut ff.music;
     m.lines.clear();
     m.solos.clear();
@@ -331,6 +334,23 @@ fn roster_fight(base: &FightFile, name: &str) -> FightFile {
         ff.pair_rules.insert("lab".to_string(), Value::List(lab.to_vec()));
     }
     ff
+}
+
+/// The fight `--roster` checks `name` in, and its file (made from `base`, the file at `path`): the first of [`SEEDS`]
+/// seeds from `first` that ends in a K.O., with harder hits ([`SCALES`]) when none does.
+fn roster_ko(base: &FightFile, path: &Path, name: &str, first: u64) -> Option<(FightFile, Recording)> {
+    let mut ff = roster_fight(base, name);
+    for scale in SCALES {
+        ff.dmg_scale = scale;
+        for seed in first..first + SEEDS {
+            match fight(&ff, path, seed, true) {
+                Ok(rec) if rec.t_ko.is_some() && rec.winner.is_some() => return Some((ff, rec)),
+                Ok(_) => {}
+                Err(e) => say(&format!("{name}: seed {seed}: {}", e.0)),
+            }
+        }
+    }
+    None
 }
 
 /// The fighters `--roster` checks, in roster order: every one the app offers, or those named in `only`.
@@ -374,20 +394,8 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
     if a.roster {
         for name in names {
             stopped(ctx, "the check")?;
-            let ff = roster_fight(&base, &name);
             let first = a.seed.or(base.seed).unwrap_or(1);
-            let mut found = None;
-            for seed in first..first + SEEDS {
-                match fight(&ff, &a.fight, seed, true) {
-                    Ok(rec) if rec.t_ko.is_some() && rec.winner.is_some() => {
-                        found = Some(rec);
-                        break;
-                    }
-                    Ok(_) => {}
-                    Err(e) => say(&format!("{name}: seed {seed}: {}", e.0)),
-                }
-            }
-            let Some(rec) = found else {
+            let Some((ff, rec)) = roster_ko(&base, &a.fight, &name, first) else {
                 say(&format!(
                     "{name}: no seed of {SEEDS} from {first} ends in a K.O.; not checked."
                 ));
@@ -476,5 +484,17 @@ mod tests {
         assert!(no(12, 0, &["TUBA"]).is_some_and(|w| w.contains("TUBA")));
         assert!(no(12, 1, &["TUBA"]).is_some_and(|w| w.contains("1 of 12 frames") && w.contains("TUBA")));
         assert!(no(0, 0, &[]).is_some());
+    }
+
+    /// Every fighter of the roster gets a fight that ends in a K.O., so every one of them can be checked: also the
+    /// one whose hits are too light for the others' scale (ACCORDION against the TRUMPET).
+    #[test]
+    fn every_fighter_of_the_roster_gets_a_fight_with_a_ko() {
+        let base = bf_content::starter("HORN", "TRUMPET").expect("a starter fight");
+        let none: Vec<&str> = bf_content::available()
+            .into_iter()
+            .filter(|name| roster_ko(&base, Path::new("the starter fight"), name, 630).is_none())
+            .collect();
+        assert!(none.is_empty(), "no K.O. for {none:?}");
     }
 }
