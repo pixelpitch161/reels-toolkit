@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/bf-core",
     "crates/bf-sim",
+    "crates/bf-barfight",
     "crates/bf-story",
     "crates/bf-picture",
     "crates/bf-sound",
@@ -26,6 +27,7 @@ publish = false
 # The Studio's own crates.
 bf-core = { path = "crates/bf-core" }
 bf-sim = { path = "crates/bf-sim" }
+bf-barfight = { path = "crates/bf-barfight" }
 bf-story = { path = "crates/bf-story" }
 bf-picture = { path = "crates/bf-picture" }
 bf-sound = { path = "crates/bf-sound" }

@@ -41,10 +41,25 @@ impl FightFile {
                 pair_rules.insert(k.clone(), to_value(v, &field, true)?);
             }
         }
+        let game = match opt_str(&top, "", "game")? {
+            None => Game::Boxing,
+            Some(word) => Game::from_word(&word).ok_or_else(|| {
+                err(
+                    "game",
+                    format!(
+                        "must be one of {}, {}, found {word:?}",
+                        Game::Boxing.word(),
+                        Game::BarFight.word()
+                    ),
+                )
+            })?,
+        };
         let ff = FightFile {
             // A format 1 file reads as the format 2 fight it is (and is written as format 2).
             format: FIGHT_FORMAT,
             app_version: as_str(required(&top, "", "app_version")?, "app_version")?.to_string(),
+            game,
+            bar: BarSettings::read(top.get("bar_fight"), game, v)?,
             fighters,
             arena: opt_str(&top, "", "arena")?.unwrap_or_else(|| ARENAS[0].to_string()),
             handicap,
@@ -67,9 +82,10 @@ impl FightFile {
 struct Version(u32);
 
 /// The top-level keys, in the canonical order, each with the format it came in.
-const TOP_KEYS: [(&str, u32); 13] = [
+const TOP_KEYS: [(&str, u32); 15] = [
     ("format", 1),
     ("app_version", 1),
+    ("game", 2),
     ("fighters", 1),
     ("arena", 1),
     ("handicap", 1),
@@ -77,6 +93,7 @@ const TOP_KEYS: [(&str, u32); 13] = [
     ("tempo_bpm", 1),
     ("seed", 1),
     ("series_tag", 1),
+    ("bar_fight", 2),
     ("pair_rules", 1),
     ("music", 1),
     ("picture", 1),
@@ -203,6 +220,44 @@ impl Opening {
 
 /// The `[captions]` keys, each with the format it came in.
 const CAPTION_KEYS: [(&str, u32); 4] = [("caption", 1), ("instagram", 1), ("tiktok", 1), ("shorts", 1)];
+
+/// The `[bar_fight]` keys, in the canonical order, each with the format it came in.
+const BAR_KEYS: [(&str, u32); 3] = [("balls", 2), ("cover", 2), ("mix", 2)];
+
+impl BarSettings {
+    /// The `[bar_fight]` table `v` of a fight of `game`: a setting left out is the default's. Only a Bar Fight may
+    /// have the table.
+    fn read(v: Option<&toml::Value>, game: Game, version: Version) -> Result<BarSettings, FightFileError> {
+        let p = "bar_fight";
+        let Some(v) = v else {
+            return Ok(BarSettings::DEFAULT);
+        };
+        if game != Game::BarFight {
+            return Err(err(
+                p,
+                "needs game = \"bar_fight\" beside it (only a Bar Fight has these settings)",
+            ));
+        }
+        let t = as_table(v, p)?;
+        check_keys(t, p, &BAR_KEYS, version)?;
+        let d = BarSettings::DEFAULT;
+        let balls = match t.get("balls") {
+            None => d.balls,
+            Some(toml::Value::Integer(i)) => u8::try_from(*i).map_err(|_| balls_outside(i))?,
+            Some(other) => {
+                return Err(err(
+                    path(p, "balls"),
+                    format!("must be a whole number, found {}", kind(other)),
+                ));
+            }
+        };
+        Ok(BarSettings {
+            balls,
+            cover: opt_f64(t, p, "cover")?.unwrap_or(d.cover),
+            mix: opt_f64(t, p, "mix")?.unwrap_or(d.mix),
+        })
+    }
+}
 
 impl Music {
     fn read(t: &toml::Table, v: Version) -> Result<Music, FightFileError> {

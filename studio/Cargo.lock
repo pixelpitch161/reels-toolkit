@@ -497,6 +497,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bf-barfight"
+version = "1.28.0"
+dependencies = [
+ "bf-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "bf-cli"
 version = "1.28.0"
 dependencies = [
@@ -533,6 +542,7 @@ name = "bf-core"
 version = "1.28.0"
 dependencies = [
  "libm",
+ "serde",
  "serde_json",
  "sha2",
  "toml",
