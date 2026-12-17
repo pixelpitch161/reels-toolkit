@@ -1,6 +1,6 @@
 //! The draft: everything the owner has chosen for the fight being made.
 
-use bf_core::fightfile::{BarSettings, Game};
+use bf_core::fightfile::{BarSettings, DiveSettings, Game};
 use serde::{Deserialize, Serialize};
 
 /// The caption text for each platform.
@@ -98,6 +98,11 @@ pub struct Draft {
     /// are not the defaults.
     #[serde(default, skip_serializing_if = "is_default")]
     pub bar: BarSettings,
+    /// Stage Dive's match: its kind, how many, who fills the places and how the fighters start. The draft keeps them
+    /// whatever its game, as it keeps `bar`; only a Stage Dive's fight file carries them (`convert::build`). Saved
+    /// only when they are not the defaults, so a draft saved before Stage Dive is saved as it was.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub dive: DiveDraft,
     /// The theme's own name ("big_top").
     pub theme: String,
     /// The tempo, as the number of bars that fill 61 s.
@@ -152,6 +157,237 @@ pub struct Draft {
     /// This video's show choices (the desk's Show section); `None` takes Settings' (the defaults).
     #[serde(default)]
     pub show: Option<ShowChoices>,
+}
+
+/// The kinds of a Stage Dive (design 5.1), as the setup sheet names them: one on one (best of three), squads, mixed
+/// pairs and a Free For All. Each is the [`bf_core::fightfile::DIVE_KINDS`] word of its name.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// One fighter a side, best of three rounds.
+    Duel,
+    /// One instrument a side, 2 to 4 of it (three by default).
+    #[default]
+    Squads,
+    /// Two different instruments a side: the pair lead and a place each holds their partner.
+    Pairs,
+    /// 3 to 6 fighters, each for itself: the pair and a place for each of the others.
+    FreeForAll,
+}
+
+impl Kind {
+    /// The kind's word in a fight file (`stage_dive.kind`).
+    pub fn word(self) -> &'static str {
+        match self {
+            Kind::Duel => "duel",
+            Kind::Squads => "squads",
+            Kind::Pairs => "pairs",
+            Kind::FreeForAll => "free_for_all",
+        }
+    }
+
+    /// The kind a fight-file word names, if any.
+    pub fn from_word(word: &str) -> Option<Kind> {
+        [Kind::Duel, Kind::Squads, Kind::Pairs, Kind::FreeForAll]
+            .into_iter()
+            .find(|k| k.word() == word)
+    }
+}
+
+/// One of the extra places of mixed pairs or a Free For All (design 8.3): the fighter in it, if one is set, and
+/// whether a lock keeps it when an auto option fills the places.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Place {
+    /// The fighter's roster name; `None` while the place says Add.
+    pub name: Option<String>,
+    /// Set by hand and kept when Auto fills the others (XF2).
+    pub locked: bool,
+}
+
+/// Who fills the extra places (design 8.3): the owner by hand (XF1), or an auto option (XF2, XF3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fill {
+    /// Each empty place says Add, and the owner picks.
+    #[default]
+    Hand,
+    /// Auto: fairest, each place the fighter that makes the fight fairest.
+    Fairest,
+    /// Auto: same family, each requested fighter bringing a partner from its own family.
+    SameFamily,
+}
+
+/// How the fighters start (design 5.3): a preset formation, the dice's roll, or squares set by hand. The dice and
+/// by hand hold their squares, `[column, row]` fighter by fighter, side by side, as a fight file writes them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Start {
+    /// Each side in a line down its own half (two sides).
+    #[default]
+    Line,
+    /// Both sides up at the middle, face to face (two sides).
+    Wall,
+    /// One out front, the rest behind on the wings (two sides).
+    Arrow,
+    /// Spaced evenly round the stage (a Free For All).
+    Ring,
+    /// The dice's roll.
+    Dice(Vec<[u8; 2]>),
+    /// Squares set by hand on the setup sheet's map.
+    Hand(Vec<[u8; 2]>),
+}
+
+impl Start {
+    /// The start's word in a fight file (`stage_dive.start`) and its squares (none for a preset's own).
+    pub fn word_and_squares(&self) -> (&'static str, &[[u8; 2]]) {
+        match self {
+            Start::Line => ("line", &[]),
+            Start::Wall => ("wall", &[]),
+            Start::Arrow => ("arrow", &[]),
+            Start::Ring => ("ring", &[]),
+            Start::Dice(squares) => ("dice", squares),
+            Start::Hand(squares) => ("hand", squares),
+        }
+    }
+
+    /// The start a fight file's word and squares name. A preset whose squares were moved (it holds squares of its
+    /// own) starts from those squares, as by hand; an unknown word is Line.
+    pub fn of(word: &str, squares: &[[u8; 2]]) -> Start {
+        match (word, squares.is_empty()) {
+            ("dice", _) => Start::Dice(squares.to_vec()),
+            ("hand", _) | (_, false) => Start::Hand(squares.to_vec()),
+            ("wall", true) => Start::Wall,
+            ("arrow", true) => Start::Arrow,
+            ("ring", true) => Start::Ring,
+            _ => Start::Line,
+        }
+    }
+}
+
+/// A Stage Dive's match as the desk sets it up (design 8.2): the draft's `fighters` are the pair, who lead the first
+/// two sides.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiveDraft {
+    /// The kind of match.
+    pub kind: Kind,
+    /// Each squad side's head count, left then right (2 to 4).
+    pub counts: [u8; 2],
+    /// A Free For All's head count, the pair included (3 to 6).
+    pub players: u8,
+    /// The extra places, in order: mixed pairs' partners (the left fighter's, then the right's), or a Free For
+    /// All's third fighter on. Only as many as the kind needs are used; the rest are kept for a change back.
+    pub places: Vec<Place>,
+    /// Who fills the places.
+    pub fill: Fill,
+    /// The stage's side in squares (5 to 8); `None` is Auto, the side for the head count.
+    pub stage: Option<u8>,
+    /// How the fighters start.
+    pub start: Start,
+}
+
+impl Default for DiveDraft {
+    /// Squads of three a side (a Free For All of four), the places filled by hand, the stage on Auto, from Line.
+    fn default() -> DiveDraft {
+        DiveDraft {
+            kind: Kind::Squads,
+            counts: [3, 3],
+            players: 4,
+            places: Vec::new(),
+            fill: Fill::Hand,
+            stage: None,
+            start: Start::Line,
+        }
+    }
+}
+
+impl DiveDraft {
+    /// How many extra places the kind uses: a partner a side in mixed pairs, everyone but the pair in a Free For
+    /// All, none otherwise.
+    pub fn place_count(&self) -> usize {
+        match self.kind {
+            Kind::Duel | Kind::Squads => 0,
+            Kind::Pairs => 2,
+            Kind::FreeForAll => usize::from(self.players).saturating_sub(2),
+        }
+    }
+
+    /// The fighters in the places the kind uses, in order (`None` for a place that says Add).
+    pub fn places_in_use(&self) -> Vec<Option<&str>> {
+        (0..self.place_count())
+            .map(|i| self.places.get(i).and_then(|p| p.name.as_deref()))
+            .collect()
+    }
+
+    /// The fight file's settings for this match of `pair`: the sides from the kind, the pair, the places and the
+    /// counts, the stage (0 for Auto), the Square shape, and the start's word and squares. A place that says Add is
+    /// an empty name, which `convert::build` refuses before the file is checked.
+    pub fn settings(&self, pair: &[String; 2]) -> DiveSettings {
+        let places: Vec<String> = (self.places_in_use().into_iter())
+            .map(|name| name.unwrap_or_default().to_string())
+            .collect();
+        let place = |i: usize| places[i].clone();
+        let [a, b] = pair.clone();
+        let sides = match self.kind {
+            Kind::Duel => vec![vec![a], vec![b]],
+            Kind::Squads => vec![
+                vec![a; usize::from(self.counts[0])],
+                vec![b; usize::from(self.counts[1])],
+            ],
+            Kind::Pairs => vec![vec![a, place(0)], vec![b, place(1)]],
+            Kind::FreeForAll => [a, b]
+                .into_iter()
+                .chain(places.iter().cloned())
+                .map(|name| vec![name])
+                .collect(),
+        };
+        let (start, squares) = self.start.word_and_squares();
+        DiveSettings {
+            kind: self.kind.word().to_string(),
+            sides,
+            stage: self.stage.unwrap_or(0),
+            start: start.to_string(),
+            squares: squares.to_vec(),
+            ..DiveSettings::default()
+        }
+    }
+
+    /// The draft of a fight file's settings: the kind, a squad's counts, a Free For All's head count, the places
+    /// from the sides beyond the pair (as set by hand), the stage and the start. What the kind does not use keeps
+    /// its default.
+    pub fn of(settings: &DiveSettings) -> DiveDraft {
+        let kind = Kind::from_word(&settings.kind).unwrap_or_default();
+        let sides = &settings.sides;
+        let count = |i: usize| sides.get(i).map_or(0, |s| u8::try_from(s.len()).unwrap_or(u8::MAX));
+        let names: Vec<&String> = match kind {
+            Kind::Duel | Kind::Squads => Vec::new(),
+            Kind::Pairs => sides.iter().take(2).filter_map(|s| s.get(1)).collect(),
+            Kind::FreeForAll => sides.iter().skip(2).filter_map(|s| s.first()).collect(),
+        };
+        let usual = DiveDraft::default();
+        DiveDraft {
+            kind,
+            counts: if kind == Kind::Squads {
+                [count(0), count(1)]
+            } else {
+                usual.counts
+            },
+            players: if kind == Kind::FreeForAll {
+                u8::try_from(sides.len()).unwrap_or(u8::MAX)
+            } else {
+                usual.players
+            },
+            places: names
+                .into_iter()
+                .map(|name| Place {
+                    name: Some(name.clone()),
+                    locked: false,
+                })
+                .collect(),
+            fill: Fill::Hand,
+            stage: (settings.stage != 0).then_some(settings.stage),
+            start: Start::of(&settings.start, &settings.squares),
+        }
+    }
 }
 
 /// What a video shows beyond its fight, chosen per video in the Show section; Settings keeps the defaults. None of
@@ -242,13 +478,13 @@ impl Draft {
         bars_bpm(self.game_bars())
     }
 
-    /// The bar count the draft's game is played at: `bars`, but never 25 in a Bar Fight, where no turn's first hit
-    /// lands in the K.O. window; there 25 is played at 26 bars (`bf_core::turns::fit_bars` at the 25-bar tempo), as
-    /// the game plays a fight file of that tempo.
+    /// The bar count the draft's game is played at: `bars`, but never 25 in a Bar Fight or a Stage Dive, whose
+    /// two-bar turns put no push or hit of 25 bars in the K.O. window; there 25 is played at 24 or 26 bars
+    /// (`bf_core::turns::fit_bars` at the 25-bar tempo), as the game plays a fight file of that tempo.
     pub fn game_bars(&self) -> u32 {
         match self.game {
             Game::Boxing => self.bars,
-            // Stage Dive keeps the same turn grid and the same 25-bar rule
+            // both turn games share the two-bar turn grid and its 25-bar rule
             Game::BarFight | Game::StageDive => bf_core::turns::fit_bars(self.bars, bars_bpm(self.bars)),
         }
     }
@@ -260,7 +496,7 @@ pub fn tempo_of(draft: &Draft, bars: u32) -> f64 {
 }
 
 /// The bar count in `range` whose tempo is nearest `bpm` (the lower one on a tie), among those the draft's game is
-/// played at (a Bar Fight is never 25 bars: [`Draft::game_bars`]).
+/// played at (a Bar Fight or a Stage Dive is never 25 bars: [`Draft::game_bars`]).
 pub fn nearest_bars(draft: &Draft, range: (u32, u32), bpm: f64) -> u32 {
     (range.0..=range.1)
         .filter(|&bars| Draft { bars, ..draft.clone() }.game_bars() == bars)
@@ -280,6 +516,7 @@ mod tests {
             fighters: ["FLUTE".to_string(), "TROMBONE".to_string()],
             game: Game::Boxing,
             bar: BarSettings::DEFAULT,
+            dive: DiveDraft::default(),
             theme: "big_top".to_string(),
             bars,
             handicap: [1.0, 1.0],

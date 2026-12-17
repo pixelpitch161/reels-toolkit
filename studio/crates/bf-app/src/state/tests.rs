@@ -2588,6 +2588,123 @@ fn bar_fight_avoids_25_bars() {
     assert_eq!(s.generation(), before + 1, "in boxing 25 and 26 bars are two fights");
 }
 
+/// A Stage Dive's match feeds the fight, and another kind of match or another fighter in a place is a new match-up of
+/// the same pair (Task 20): described again, with the stars dropped. The squads' counts, a Free For
+/// All's places left as they were, the stage and the start feed the fight without describing it again; the lock and
+/// the fill do not feed it. Changes made while the draft is boxing feed nothing.
+#[test]
+fn kind_change_redescribes() {
+    use crate::model::draft::{Fill, Kind, Place, Start};
+
+    let place = |name: &str| Place {
+        name: Some(name.to_string()),
+        locked: false,
+    };
+    let mut s = listed();
+    regame(&mut s, |d| d.game = Game::StageDive);
+    let fed = |s: &AppState| s.fight_key().and_then(|k| k.dive).expect("a Stage Dive's settings");
+    assert_eq!(fed(&s).kind, "squads");
+    let a = s.vm.shortlist.rows.first().map_or(1, |r| r.seed);
+    s.dispatch(Action::Star(a));
+    assert!(!s.vm.desk.stars.is_empty());
+
+    // another kind (and the places it brings): described again and the stars dropped
+    let before = s.generation();
+    let fx = regame(&mut s, |d| {
+        d.dive.kind = Kind::Pairs;
+        d.dive.places = vec![place("CLARINET"), place("TUBA")];
+    });
+    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 1, 1));
+    assert!(s.vm.desk.stars.is_empty());
+    let asked: Vec<Command> = sent(&fx).into_iter().filter(is_describe).collect();
+    assert!(
+        matches!(&asked[..], [Command::DescribeFight { r#gen, draft, .. }]
+            if *r#gen == s.generation() && draft.dive.kind == Kind::Pairs),
+        "{asked:?}"
+    );
+    assert_eq!(fed(&s).sides[1], ["TROMBONE", "TUBA"]);
+
+    // another fighter in a place: described again
+    let fx = regame(&mut s, |d| d.dive.places[1] = place("TRUMPET"));
+    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 2, 1));
+
+    // the stage and the start: a new fight of the same match-up
+    let fx = regame(&mut s, |d| d.dive.stage = Some(7));
+    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 3, 0));
+    let fx = regame(&mut s, |d| {
+        d.dive.start = Start::Hand(vec![[1, 1], [1, 3], [5, 1], [5, 3]])
+    });
+    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 4, 0));
+
+    // the lock and the fill feed nothing
+    let fx = regame(&mut s, |d| {
+        d.dive.places[0].locked = true;
+        d.dive.fill = Fill::Fairest;
+    });
+    assert_eq!(s.generation(), before + 4);
+    assert!(sent(&fx).is_empty(), "{fx:?}");
+
+    // squads: the counts are the same match-up, the places unused
+    let fx = regame(&mut s, |d| d.dive.kind = Kind::Squads);
+    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 5, 1));
+    let fx = regame(&mut s, |d| d.dive.counts = [4, 3]);
+    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 6, 0));
+
+    // a Free For All: another head count brings in another place
+    let fx = regame(&mut s, |d| {
+        d.dive.kind = Kind::FreeForAll;
+        d.dive.players = 4;
+    });
+    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 7, 1));
+    let fx = regame(&mut s, |d| d.dive.players = 3);
+    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 8, 1));
+    assert_eq!(fed(&s).sides.len(), 3);
+
+    // in boxing the match feeds nothing, and is kept for the flip back
+    let fx = regame(&mut s, |d| d.game = Game::Boxing);
+    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 9, 1));
+    assert_eq!(s.fight_key().and_then(|k| k.dive), None);
+    let fx = regame(&mut s, |d| d.dive.kind = Kind::Duel);
+    assert_eq!(s.generation(), before + 9);
+    assert!(sent(&fx).is_empty(), "{fx:?}");
+}
+
+/// A Stage Dive is never 25 bars, like a Bar Fight (`bf_core::turns::fit_bars`): the desk's 25 bars is the 26-bar
+/// fight, every bar count from 24 to 44 makes a file whose clock has a K.O. turn, a typed tempo goes to a bar count a
+/// Stage Dive is played at, and a file whose tempo snaps to 25 bars opens at 24 or 26.
+#[test]
+fn stage_dive_avoids_25_bars() {
+    use bf_core::turns::Clock;
+
+    use crate::engine::convert::{draft_of, fight_file};
+    use crate::model::draft::{nearest_bars, tempo_of};
+
+    let mut s = ready();
+    regame(&mut s, |d| d.game = Game::StageDive);
+    s.dispatch(Action::SetBars(26));
+    let before = s.generation();
+    let fx = s.dispatch(Action::SetBars(25));
+    assert_eq!(s.vm.draft.bars, 25);
+    assert_eq!(s.generation(), before, "the 26-bar fight still");
+    assert!(sent(&fx).is_empty(), "{fx:?}");
+    let d = s.vm.draft.clone();
+    assert_eq!((d.game_bars(), d.tempo_bpm()), (26, tempo_of(&d, 26)));
+    for bars in 24..=44 {
+        let ff = fight_file(&Draft { bars, ..d.clone() }).expect("a Stage Dive");
+        assert_eq!(ff.game, Game::StageDive);
+        let clock = Clock::of_tempo(ff.tempo_bpm);
+        assert_eq!(clock.bars, if bars == 25 { 26 } else { bars });
+        assert!(!clock.ko_turns().is_empty(), "{bars} bars");
+    }
+    assert_eq!(nearest_bars(&d, (24, 42), 97.0), 24);
+    assert_eq!(nearest_bars(&d, (24, 42), 99.0), 26);
+    let mut file = fight_file(&d).expect("a Stage Dive");
+    for (tempo, bars) in [(98.0, 24), (98.5, 26)] {
+        file.tempo_bpm = tempo;
+        assert_eq!(draft_of(&file, &file.to_toml()).bars, bars, "{tempo} bpm");
+    }
+}
+
 #[test]
 fn previews_are_asked_for_once_per_generation() {
     // Not before the fighters are described.
