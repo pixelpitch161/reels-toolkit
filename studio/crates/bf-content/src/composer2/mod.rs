@@ -8,13 +8,15 @@
 //! 4. the performer: how each note is played, from the instrument's idiom sheet;
 //! 5. the player (`bf_sound::music::player`): one player for every fighter.
 //!
-//! The Classic arrangement reads none of this.
+//! The Classic arrangement reads none of this. A Bar Fight's turns are written by [`turns`] with the same plan,
+//! writer and performer, one side's tune at a time.
 
 pub mod fight_map;
 pub mod guide;
 pub mod idiom;
 pub mod performer;
 pub mod plan;
+pub mod turns;
 pub mod writer;
 
 use bf_core::fightfile::FightFile;

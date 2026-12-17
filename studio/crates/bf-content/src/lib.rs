@@ -9,6 +9,7 @@
 //! before any fight exists ([`title_preview`]).
 
 pub mod arena_check;
+pub mod bar_soundtrack;
 mod cards;
 pub mod composed_parts;
 pub mod composer;
@@ -26,6 +27,7 @@ mod soundtrack;
 mod starter;
 pub mod themes;
 
+pub use bar_soundtrack::{BarLevels, BarSound, bar_fighter_buses, bar_levels, bar_match, build_bar_soundtrack};
 pub use cards::{FighterCard, Section, ThemeCard, card, note_name, pair_rule_text, section, shown_order, theme_card};
 pub use designs::latest_design;
 pub use error::ContentError;
