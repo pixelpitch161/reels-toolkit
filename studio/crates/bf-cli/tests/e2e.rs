@@ -1643,3 +1643,53 @@ fn bench_text_names_the_numbers() {
     assert!(lines[0].starts_with("machine: "), "{}", ran.stdout);
     assert!(lines[1].starts_with("fights: fights_per_second "), "{}", ran.stdout);
 }
+
+// ---------------------------------------------------------------- Stage Dive (2026-12-17)
+
+/// The example as a Stage Dive: three Flutes against three Trombones in a line, on Auto.
+fn as_stage_dive(text: String) -> String {
+    let text = text.replacen(
+        "app_version = \"0.1.0\"\n",
+        "app_version = \"0.1.0\"\ngame = \"stage_dive\"\n",
+        1,
+    );
+    let table = "\n[stage_dive]\nkind = \"squads\"\n\
+                 sides = [[\"FLUTE\", \"FLUTE\", \"FLUTE\"], [\"TROMBONE\", \"TROMBONE\", \"TROMBONE\"]]\n\
+                 stage = 0\nshape = \"square\"\nstart = \"line\"\nsquares = []\n\n[pair_rules]\n";
+    let out = text.replacen("\n[pair_rules]\n", table, 1);
+    assert!(
+        out.contains("game = \"stage_dive\"") && out.contains("[stage_dive]"),
+        "the example changed"
+    );
+    out
+}
+
+/// `frame` draws a Stage Dive file's frame at a time, the same bytes twice, scaled up with `--up`; a recording is
+/// refused in one line. Seed 65's K.O. lands at 50.7 s.
+#[test]
+fn frame_draws_a_stage_dive() {
+    let root = TempRoot::new("dive frame");
+    let file = fight_file(&root, "dive.toml", as_stage_dive);
+    let frame = |name: &str, more: &[&dyn AsRef<std::ffi::OsStr>]| {
+        let png = root.join(name);
+        let mut args: Vec<&dyn AsRef<std::ffi::OsStr>> = vec![&"frame", &file, &"--seed", &"65", &"--out", &png];
+        args.extend_from_slice(more);
+        (ballfight(&root.0, &args), png)
+    };
+    let (ran, a) = frame("a.png", &[&"--t", &"30"]);
+    assert!(ran.ok("frame").stdout.contains("frame 900 of seed 65"));
+    assert_eq!(png_size(&a), (360, 640));
+    let (ran, b) = frame("b.png", &[&"--frame", &"900"]);
+    ran.ok("frame again");
+    assert_eq!(sha256(&a), sha256(&b), "the same frame twice");
+    let (ran, up) = frame("up.png", &[&"--t", &"51", &"--up"]);
+    ran.ok("frame --up");
+    assert_eq!(png_size(&up), (1080, 1920));
+    let rec = root.join("rec.png");
+    let ran = ballfight(
+        &root.0,
+        &[&"frame", &file, &"--rec", &ep392(), &"--t", &"1", &"--out", &rec],
+    );
+    let line = ran.refused("a recording");
+    assert!(line.contains("Stage Dive") && line.contains("--seed"), "{line}");
+}

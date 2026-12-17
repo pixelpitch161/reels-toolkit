@@ -1,0 +1,1058 @@
+//! The powers as they strike (KA2, after the kit's `powers7`, `fxOf` and `powers9`): every fighter's own look, all
+//! 49, from its row's "On the stage" line (docs/studio/stage-dive/powers.csv). Each shape has one drawing (how the
+//! power travels and lands), and each fighter its own motif and colours on it: the Trumpet's three quick blasts, the
+//! Bass Trumpet's hammer that comes back, the Mellophone's echo off the LED wall, the Flute's cobra round its corner,
+//! the Ukulele's wave that wets, and so on ([`Motif`]). A special draws its form's own picture ([`super::specials`]).
+//! A push that hits its own teammate also flashes a red streak (CO2). No words.
+//!
+//! The record does not keep where a power was aimed, so each strike is read back from what it did ([`Strike`]):
+//! who it hit, from where, which way they went, and the squares it cracked, wet or walled.
+
+use bf_core::dmath;
+use bf_stagedive::kit::{Form, Level, Own, Shape, kit, tuned};
+use bf_stagedive::power::What;
+use bf_stagedive::record::{Match, Turn, TurnPlay};
+use bf_stagedive::stage::{Dir, Sq};
+use bf_stagedive::time::TurnTimes;
+use bf_stagedive::world::{MoveEnd, Moved};
+
+use super::fighters::{FRIENDLY, Fighters, flash};
+use super::fx::Fx;
+use super::pen::Pen;
+use super::places::Places;
+use super::shapes::{draw_pop, draw_strike};
+use super::specials;
+use super::stage::Geo;
+use crate::camera::V3;
+
+/// A colour from its hex code.
+pub(super) const fn hex(h: u32) -> V3 {
+    [((h >> 16) & 255) as f64, ((h >> 8) & 255) as f64, (h & 255) as f64]
+}
+
+/// What a fighter's own power carries: one per fighter, named for the thing drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Motif {
+    /// Trumpet: three quick blasts.
+    Blasts,
+    /// Cornet: the plunger that sticks and pops.
+    Plunger,
+    /// Flugelhorn: a soft gust of wings down three lines.
+    Wings,
+    /// Bass Trumpet: the hammer that comes back to its hand.
+    Hammer,
+    /// Mellophone: the echo off the LED wall.
+    Echo,
+    /// French Horn: the flame rolling through.
+    Flame,
+    /// Trombone: the slide lance.
+    Lance,
+    /// Tuba: the bell's shock all round.
+    Bell,
+    /// Euphonium: the mortar shell over heads.
+    Shell,
+    /// Baritone Horn: the chord's three notes.
+    Triad,
+    /// Sousaphone: the drill into the floor.
+    Drill,
+    /// Ophicleide: the keyed serpent coiling round.
+    Serpent,
+    /// Flute: the crystal cobra round its corner.
+    Cobra,
+    /// Piccolo: the tiny note down the whole line.
+    Piercing,
+    /// Clarinet: the twelfth jump.
+    Twelfth,
+    /// Bass Clarinet: the endpin planted.
+    Endpin,
+    /// Contrabass Clarinet: the foghorn rolling down the row.
+    Foghorn,
+    /// Oboe: the tuning A passed along.
+    TuningA,
+    /// English Horn: the swan gliding over.
+    Swan,
+    /// Bassoon: three tiptoes, then the shove.
+    Tiptoe,
+    /// Contrabassoon: the U-bend hooking back.
+    UBend,
+    /// Bagpipes: the bag swelling and bursting.
+    Bag,
+    /// Soprano Sax: three hornets.
+    Hornets,
+    /// Alto Sax: the spotlight's afterglow.
+    Afterglow,
+    /// Tenor Sax: the beach ball the crowd bats on.
+    BeachBall,
+    /// Bari Sax: the wrecking ball.
+    WreckingBall,
+    /// Bass Sax: the pad bumpers going up.
+    Pads,
+    /// Soprillo Sax: the live wire running rings.
+    LiveWire,
+    /// Sub-contrabass Sax: the 26 Hertz hum.
+    Hum,
+    /// Violin: the bow blade's sweep.
+    BowBlade,
+    /// Viola: the bow after counting rests.
+    Rests,
+    /// Cello: the embrace and the throw.
+    Embrace,
+    /// Contrabass: the walking bass.
+    Walking,
+    /// Octobass: the lever punch.
+    Lever,
+    /// Harp: the strings' glissando.
+    Strings,
+    /// Ukulele: the surf wave that wets.
+    Surf,
+    /// Acoustic: the six-string rake.
+    Rake,
+    /// Electric: the lightning riff.
+    Lightning,
+    /// Bass Guitar: the pick tossed on the diagonal.
+    Pick,
+    /// Drums: the drumhead rings rippling out.
+    Drumheads,
+    /// Snare Drum: the paradiddle's two sticks.
+    Paradiddle,
+    /// Bass Drum: the steamroller.
+    Steamroller,
+    /// Timpani: the two kettle mallets.
+    Kettles,
+    /// Marimba: the mallet run.
+    Mallets,
+    /// Piano: the keys going up.
+    Keys,
+    /// Organ: the pipe up through the floor.
+    Pipes,
+    /// Accordion: the bellows sucking in.
+    Bellows,
+    /// Synth: the patch cables.
+    Cables,
+    /// Turntables: the record turning.
+    Record,
+}
+
+impl Motif {
+    /// The shape this motif is drawn on.
+    pub fn shape(self) -> Shape {
+        use Motif::*;
+        match self {
+            Blasts | Hammer | Echo | Cobra | Piercing | Endpin | Tiptoe | WreckingBall | Rests | Walking | Lever
+            | Pick | Paradiddle | Steamroller => Shape::Shove,
+            Bell | Bag | Hum => Shape::Stomp,
+            Flame | Lance | Foghorn | Rake => Shape::Pierce,
+            Shell | BeachBall | Drumheads | Pipes => Shape::Lob,
+            Wings | Triad | Hornets | BowBlade => Shape::Fan,
+            TuningA | Lightning | Cables => Shape::Chain,
+            Serpent | UBend | Bellows => Shape::Hook,
+            Embrace => Shape::Throw,
+            Twelfth | Swan => Shape::Swap,
+            LiveWire | Record => Shape::Spin,
+            Drill | Kettles | Mallets => Shape::Crack,
+            Pads | Strings | Keys => Shape::Wall,
+            Surf => Shape::Slick,
+            Plunger | Afterglow => Shape::Sticky,
+        }
+    }
+}
+
+/// A fighter's own power look: its motif and its two colours.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    /// What it carries.
+    pub motif: Motif,
+    /// Its main colour.
+    pub col: V3,
+    /// Its second colour (a highlight, a stripe, a handle).
+    pub hi: V3,
+}
+
+/// The power look of the fighter with this roster key, or `None` for a fighter with no Stage Dive row.
+pub fn look_of(name: &str) -> Option<Look> {
+    use Motif::*;
+    let (motif, col, hi) = match name {
+        "TRUMPET" => (Blasts, 0xffd63c, 0xfff6c0),
+        "CORNET" => (Plunger, 0xe83a4a, 0xc8a070),
+        "FLUGELHORN" => (Wings, 0xd8f0c0, 0xf4fff0),
+        "BASS TRUMPET" => (Hammer, 0xdfe3ea, 0xf2c23c),
+        "MELLOPHONE" => (Echo, 0xffb04a, 0xfff0d0),
+        "HORN" => (Flame, 0xff5a14, 0xffc83a),
+        "TROMBONE" => (Lance, 0xf2c23c, 0xfff2b0),
+        "TUBA" => (Bell, 0xe8b030, 0xfff0b0),
+        "EUPHONIUM" => (Shell, 0xf0ac20, 0xfff2c0),
+        "BARITONE HORN" => (Triad, 0xff9ad0, 0xffe0f0),
+        "SOUSAPHONE" => (Drill, 0xc0c8d8, 0x6a7080),
+        "OPHICLEIDE" => (Serpent, 0x7ac04a, 0xdfe3ea),
+        "FLUTE" => (Cobra, 0xbfe8ff, 0xffffff),
+        "PICCOLO" => (Piercing, 0xe8f8ff, 0x8ae0ff),
+        "CLARINET" => (Twelfth, 0x3a3a4c, 0xc8d0e0),
+        "BASS CLARINET" => (Endpin, 0x9aa0b0, 0x2a2a36),
+        "CONTRABASS CLARINET" => (Foghorn, 0x8aa0c0, 0xd8e4f0),
+        "OBOE" => (TuningA, 0x6ae0d0, 0xe0fff8),
+        "ENGLISH HORN" => (Swan, 0xf4f4ff, 0xffa040),
+        "BASSOON" => (Tiptoe, 0xa86a3a, 0xf0d0a0),
+        "CONTRABASSOON" => (UBend, 0x8a5a2a, 0xd8a868),
+        "BAGPIPES" => (Bag, 0xc83a3a, 0x3a8a4a),
+        "SOPRANO SAX" => (Hornets, 0xffd020, 0x1a1a22),
+        "ALTO SAX" => (Afterglow, 0xe890ff, 0xfff0ff),
+        "TENOR SAX" => (BeachBall, 0xff4a5a, 0x3ad0ff),
+        "BARI SAX" => (WreckingBall, 0x6a6a7a, 0xb8b8c8),
+        "BASS SAX" => (Pads, 0x7a5aa8, 0xd8c8ff),
+        "SOPRILLO SAX" => (LiveWire, 0x64ffe0, 0xffffff),
+        "SUB-CONTRABASS SAX" => (Hum, 0x8a4aff, 0xd0b8ff),
+        "VIOLIN" => (BowBlade, 0xc08aff, 0xffffff),
+        "VIOLA" => (Rests, 0xd07a4a, 0xffe0c8),
+        "CELLO" => (Embrace, 0xe07848, 0xffd0b0),
+        "CONTRABASS" => (Walking, 0xc88a4a, 0xfff6d0),
+        "OCTOBASS" => (Lever, 0xb05a2a, 0xe8b890),
+        "HARP" => (Strings, 0xe2b04a, 0xfff6d0),
+        "UKULELE" => (Surf, 0x5ad8ff, 0xe8f8ff),
+        "ACOUSTIC" => (Rake, 0xe8c890, 0xfff6e0),
+        "ELECTRIC" => (Lightning, 0x64ff78, 0xffffff),
+        "BASS GUITAR" => (Pick, 0xff4a8a, 0xffd0e0),
+        "DRUMS" => (Drumheads, 0xff9a3a, 0xfff0e0),
+        "SNARE DRUM" => (Paradiddle, 0xe8d8b0, 0xffffff),
+        "BASS DRUM" => (Steamroller, 0xff6a3a, 0xffd8c0),
+        "TIMPANI" => (Kettles, 0xc87a3a, 0xf4eee0),
+        "MARIMBA" => (Mallets, 0xc8a878, 0xf4eee0),
+        "PIANO" => (Keys, 0xffffff, 0x1a1a22),
+        "ORGAN" => (Pipes, 0xc0c0d0, 0xf2c23c),
+        "ACCORDION" => (Bellows, 0xff5a7a, 0xfff0f0),
+        "SYNTH" => (Cables, 0xff3aa8, 0x3ad0ff),
+        "TURNTABLES" => (Record, 0xbef53c, 0xffffff),
+        _ => return None,
+    };
+    Some(Look {
+        motif,
+        col: hex(col),
+        hi: hex(hi),
+    })
+}
+
+/// The shape of the own move the mover of `m.turns[i]` played, if it played one: its power's, or, for a special
+/// that pushes as its own move (two, three or many pushes, a guard, a freeze, YOUR OWN SIZE), the shape of the power
+/// the special used ([`fired`]).
+pub(super) fn own_shape(m: &Match, i: usize) -> Option<Shape> {
+    let turn = m.turns.get(i)?;
+    let shape = |f: usize| kit(&m.fighters.get(f)?.name).map(|k| tuned(k).shape);
+    match &turn.play {
+        TurnPlay::Move | TurnPlay::Nobody => shape(turn.mover?),
+        TurnPlay::Special { .. } => {
+            let (sp, power) = fired(m, i)?;
+            let own_move = matches!(
+                sp.form,
+                Form::TwoPushes | Form::ThreePushes | Form::ManyPushes | Form::Guard | Form::Freeze
+            ) || (sp.form == Form::Trick && sp.own == Own::MakeLight);
+            own_move.then(|| shape(power)).flatten()
+        }
+        _ => None,
+    }
+}
+
+/// A fighter a strike moved.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hit {
+    /// The fighter.
+    pub who: usize,
+    /// The square it stood on as it was hit.
+    pub at: Sq,
+    /// The way it went, if it moved a square.
+    pub dir: Option<Dir>,
+    /// Whether its own side hit it.
+    pub friendly: bool,
+    /// Squares it went.
+    pub len: usize,
+}
+
+/// One strike of a power or a special, read back from what it did.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Strike {
+    /// When it was struck.
+    pub t: f64,
+    /// Where the mover stood.
+    pub from: Sq,
+    /// When the mover came onto `from` (its last step's landing): nothing of the strike shows before it.
+    pub ready: f64,
+    /// The fighters it moved (the mover's own moves left out).
+    pub hits: Vec<Hit>,
+    /// The mover's own move in it (a roll, walking on, a bounce back), its squares.
+    pub mover_path: Vec<Sq>,
+    /// Squares it cracked.
+    pub cracked: Vec<Sq>,
+    /// Squares it wet.
+    pub wet: Vec<Sq>,
+    /// Squares it walled.
+    pub walls: Vec<Sq>,
+    /// A sticky it stuck: on whom, which way.
+    pub stuck: Option<(usize, Dir)>,
+    /// The fighter it traded places with.
+    pub swap: Option<usize>,
+    /// The fighter it threw.
+    pub thrown: Option<usize>,
+    /// The squares the mover leapt along.
+    pub leapt: Vec<Sq>,
+    /// Fighters put back: who, from, to.
+    pub rewound: Vec<(usize, Sq, Sq)>,
+    /// Fighters braced or guarded.
+    pub guarded: Vec<usize>,
+    /// Fighters rooted, weakened or made light.
+    pub marked_fighters: Vec<usize>,
+    /// A push at nobody.
+    pub nobody: bool,
+}
+
+impl Default for Strike {
+    fn default() -> Strike {
+        Strike {
+            t: 0.0,
+            from: Sq::new(0, 0),
+            ready: f64::NEG_INFINITY,
+            hits: Vec::new(),
+            mover_path: Vec::new(),
+            cracked: Vec::new(),
+            wet: Vec::new(),
+            walls: Vec::new(),
+            stuck: None,
+            swap: None,
+            thrown: None,
+            leapt: Vec::new(),
+            rewound: Vec::new(),
+            guarded: Vec::new(),
+            marked_fighters: Vec::new(),
+            nobody: false,
+        }
+    }
+}
+
+impl Strike {
+    /// How long after the strike `t` is (before it: below 0), as a drawing whose lead-in starts `lead` seconds before
+    /// the strike sees it: when the mover came onto its square later than that, the lead-in is pressed into the
+    /// time it had, so nothing leaves the square before the mover is on it.
+    pub fn age(&self, t: f64, lead: f64) -> f64 {
+        let age = t - self.t;
+        let room = self.t - self.ready;
+        if age >= 0.0 || room >= lead {
+            age
+        } else if room <= 0.0 {
+            f64::NEG_INFINITY
+        } else {
+            age * lead / room
+        }
+    }
+
+    /// Whether it did anything to draw beyond bracing or marking.
+    fn acts(&self) -> bool {
+        !(self.hits.is_empty()
+            && self.mover_path.is_empty()
+            && self.cracked.is_empty()
+            && self.wet.is_empty()
+            && self.walls.is_empty()
+            && self.stuck.is_none()
+            && self.swap.is_none()
+            && self.thrown.is_none()
+            && self.leapt.is_empty()
+            && self.rewound.is_empty()
+            && !self.nobody)
+    }
+}
+
+/// A special as it fired.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fired {
+    /// Its form.
+    pub form: Form,
+    /// Its rule of its own.
+    pub own: Own,
+    /// Its slot.
+    pub level: Level,
+    /// An IDENTITY CRISIS: the special it copied (or its own push twice), drawn with the mirror's shimmer first.
+    pub copy: bool,
+}
+
+/// The special the turn `m.turns[i]` fired as it played, and the fighter whose power its own move used. IDENTITY
+/// CRISIS ([`Own::CopyLast`]) plays as the engine resolves it: the other side's last special before this turn, its
+/// form and rule from that fighter's kit, with that fighter's power; its own push twice, with its own power, when
+/// there is none or that one was a copy too.
+pub(super) fn fired(m: &Match, i: usize) -> Option<(Fired, usize)> {
+    let turn = m.turns.get(i)?;
+    let who = turn.mover?;
+    let TurnPlay::Special { level, name, form } = &turn.play else {
+        return None;
+    };
+    let special = |f: usize, name: &str| {
+        let k = kit(&m.fighters.get(f)?.name)?;
+        k.specials.iter().find(|s| s.name == name)
+    };
+    let own = special(who, name).map_or(Own::None, |s| s.own);
+    let level = *level;
+    if own != Own::CopyLast {
+        return Some((
+            Fired {
+                form: *form,
+                own,
+                level,
+                copy: false,
+            },
+            who,
+        ));
+    }
+    let last = m.turns[..i].iter().rev().find_map(|x| match (&x.play, x.mover) {
+        (TurnPlay::Special { name, .. }, Some(f)) if x.side != turn.side => Some((f, name)),
+        _ => None,
+    });
+    let copied = last
+        .and_then(|(f, name)| Some((f, special(f, name)?)))
+        .filter(|(_, s)| s.own != Own::CopyLast);
+    Some(match copied {
+        Some((f, s)) => (
+            Fired {
+                form: s.form,
+                own: s.own,
+                level,
+                copy: true,
+            },
+            f,
+        ),
+        None => (
+            Fired {
+                form: Form::TwoPushes,
+                own: Own::None,
+                level,
+                copy: true,
+            },
+            who,
+        ),
+    })
+}
+
+/// One turn's play by its mover.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Play {
+    /// The mover.
+    pub who: usize,
+    /// Its power's look (`None` for a fighter without a row).
+    pub look: Option<Look>,
+    /// The special it fired, if any.
+    pub special: Option<Fired>,
+    /// When the turn starts.
+    pub t_start: f64,
+    /// Its one.
+    pub t_one: f64,
+    /// A beat.
+    pub beat: f64,
+    /// The squares marked for a drop.
+    pub marked: Vec<Sq>,
+    /// Its strikes in time order.
+    pub strikes: Vec<Strike>,
+    /// The way the mover faces when it pushes at nobody: toward the stage's middle.
+    pub facing: Dir,
+    /// How far its own power reaches, in squares (to the stage's side for a line).
+    pub reach_hint: f64,
+}
+
+/// A sticky popping: when, on whom (where it stood, the way it goes), and whose sticky.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Pop {
+    /// When it pops.
+    pub t: f64,
+    /// Where its fighter stood.
+    pub at: Sq,
+    /// The way it sends it.
+    pub dir: Option<Dir>,
+    /// The sticky's owner's look.
+    pub look: Option<Look>,
+}
+
+/// A push of a teammate: a red streak (CO2).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Streak {
+    by: usize,
+    to: Sq,
+    t: f64,
+}
+
+/// What the drawing of a strike needs from the picture.
+pub struct Scene<'s> {
+    /// The stage.
+    pub geo: &'s Geo,
+    /// The fighters' moves.
+    pub fighters: &'s Fighters,
+    /// Each fighter's colour.
+    pub colors: &'s [V3],
+    /// Each fighter's ring colour.
+    pub rings: &'s [V3],
+}
+
+impl Scene<'_> {
+    /// Where a fighter's ball sits on square `s`.
+    pub fn at(&self, s: Sq) -> (f64, f64) {
+        self.geo.ball_at(f64::from(s.c), f64::from(s.r))
+    }
+
+    /// The screen angle of a direction on the floor.
+    pub fn ang(&self, d: Dir) -> f64 {
+        dmath::atan2(f64::from(d.dr) * self.geo.ch, f64::from(d.dc) * self.geo.cw)
+    }
+
+    /// The point `n` squares from `s` along `d` (fractions allowed).
+    pub fn ahead(&self, s: Sq, d: Dir, n: f64) -> (f64, f64) {
+        self.geo.ball_at(
+            f64::from(s.c) + f64::from(d.dc) * n,
+            f64::from(s.r) + f64::from(d.dr) * n,
+        )
+    }
+
+    /// Fighter `f`'s colour.
+    pub fn color(&self, f: usize) -> V3 {
+        self.colors.get(f).copied().unwrap_or([200.0; 3])
+    }
+
+    /// Where fighter `f`'s ball is at `t`, else `fallback`.
+    pub fn ball(&self, f: usize, t: f64, fallback: (f64, f64)) -> (f64, f64) {
+        self.fighters.ball(f, t).map_or(fallback, |b| b.0)
+    }
+}
+
+/// Every play's strikes over the whole match, worked out once.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Powers {
+    geo: Geo,
+    plays: Vec<Play>,
+    pops: Vec<Pop>,
+    streaks: Vec<Streak>,
+}
+
+/// The direction a fighter went along `path`, if it moved a square.
+fn path_dir(path: &[Sq]) -> Option<Dir> {
+    match path {
+        [a, b, ..] => Dir::of(*a, *b),
+        _ => None,
+    }
+}
+
+/// The way toward the middle of a stage of side `n` from `s` (east from the middle itself).
+fn to_middle(s: Sq, n: u8) -> Dir {
+    let mid = Sq::new((n / 2) as i8, (n / 2) as i8);
+    Dir::of(s, mid).unwrap_or(Dir::E)
+}
+
+impl Powers {
+    /// The strikes in the recorded match `m` on the stage `geo`.
+    pub fn new(m: &Match, geo: &Geo) -> Powers {
+        let places = Places::new(m);
+        let beat = m.clock.beat();
+        let mut plays = Vec::new();
+        let mut pops = Vec::new();
+        let mut streaks = Vec::new();
+        // the stickies stuck so far: on whom, whose
+        let mut stuck: Vec<(usize, usize)> = Vec::new();
+        for (i, turn) in m.turns.iter().enumerate() {
+            for e in &turn.pops {
+                if let What::Moved(mv) = &e.what
+                    && let Some(&(_, owner)) = stuck.iter().rev().find(|s| s.0 == mv.who)
+                    && let Some(f) = m.fighters.get(owner)
+                    && let Some(&at) = mv.path.first()
+                {
+                    pops.push(Pop {
+                        t: e.t_strike,
+                        at,
+                        dir: path_dir(&mv.path),
+                        look: look_of(&f.name),
+                    });
+                }
+            }
+            let Some(who) = turn.mover else { continue };
+            let (special, power) = match &turn.play {
+                TurnPlay::Move | TurnPlay::Nobody => (None, who),
+                TurnPlay::Special { .. } => match fired(m, i) {
+                    Some((sp, f)) => (Some(sp), f),
+                    None => continue,
+                },
+                _ => continue,
+            };
+            let play = Self::play(m, turn, (who, power), special, &places, beat);
+            for s in &play.strikes {
+                if let Some((on, _)) = s.stuck {
+                    stuck.push((on, who));
+                }
+                for h in s.hits.iter().filter(|h| h.friendly) {
+                    streaks.push(Streak {
+                        by: who,
+                        to: h.at,
+                        t: s.t,
+                    });
+                }
+            }
+            plays.push(play);
+        }
+        Powers {
+            geo: *geo,
+            plays,
+            pops,
+            streaks,
+        }
+    }
+
+    /// One turn's play by `who` with the power of `power` (itself, or the fighter an IDENTITY CRISIS copied), its
+    /// events grouped into strikes by when they were struck.
+    fn play(
+        m: &Match,
+        turn: &Turn,
+        (who, power): (usize, usize),
+        special: Option<Fired>,
+        places: &Places,
+        beat: f64,
+    ) -> Play {
+        let side = m.fighters[who].side;
+        let mut marked = Vec::new();
+        let mut strikes: Vec<Strike> = Vec::new();
+        for e in &turn.events {
+            if let What::Marked(sqs) = &e.what {
+                marked.extend(sqs.iter().copied());
+                continue;
+            }
+            let i = match strikes.iter().position(|s| s.t == e.t_strike) {
+                Some(i) => i,
+                None => {
+                    let before = e.t_strike - 1e-6;
+                    let from = places.at(who, before).unwrap_or(m.fighters[who].start);
+                    strikes.push(Strike {
+                        t: e.t_strike,
+                        from,
+                        ready: places.arrived(who, before).unwrap_or(f64::NEG_INFINITY),
+                        ..Strike::default()
+                    });
+                    strikes.len() - 1
+                }
+            };
+            let s = &mut strikes[i];
+            let hit = |mv: &Moved| Hit {
+                who: mv.who,
+                at: mv.path.first().copied().unwrap_or(s.from),
+                dir: path_dir(&mv.path),
+                friendly: m.fighters.get(mv.who).is_some_and(|f| f.side == side),
+                len: mv.path.len().saturating_sub(1) + usize::from(matches!(mv.end, MoveEnd::Out { .. })),
+            };
+            match &e.what {
+                What::Moved(mv) if mv.who == who => s.mover_path = mv.path.clone(),
+                What::Moved(mv) => {
+                    let h = hit(mv);
+                    s.hits.push(h);
+                }
+                What::Thrown(mv) => {
+                    let h = hit(mv);
+                    s.thrown = Some(mv.who);
+                    s.hits.push(h);
+                }
+                What::Swapped { b, .. } => s.swap = Some(*b),
+                What::WallUp(q) => s.walls.extend(q),
+                What::Cracked(q) => s.cracked.extend(q),
+                What::Wet(q) => s.wet.extend(q),
+                What::Stuck { on, dir } => s.stuck = Some((*on, *dir)),
+                What::Guarded(w) => s.guarded.extend(w),
+                What::Rooted(w) | What::Weakened(w) | What::MadeLight(w) => s.marked_fighters.extend(w),
+                What::Leapt(mv) => s.leapt = mv.path.clone(),
+                What::Rewound(back) => s.rewound.extend(
+                    back.iter()
+                        .filter_map(|mv| Some((mv.who, *mv.path.first()?, *mv.path.last()?))),
+                ),
+                What::Nobody => s.nobody = true,
+                What::Marked(_) => {}
+            }
+        }
+        strikes.sort_by(|a, b| a.t.total_cmp(&b.t));
+        // a strike that only braces or marks joins the first one that acts
+        if strikes.iter().any(Strike::acts) {
+            let (mut guarded, mut marks) = (Vec::new(), Vec::new());
+            for s in strikes.iter_mut().filter(|s| !s.acts()) {
+                guarded.append(&mut s.guarded);
+                marks.append(&mut s.marked_fighters);
+            }
+            let keep_t: Vec<f64> = strikes.iter().filter(|s| s.acts()).map(|s| s.t).collect();
+            strikes.retain(|s| keep_t.contains(&s.t));
+            strikes[0].guarded.extend(guarded);
+            strikes[0].marked_fighters.extend(marks);
+        }
+        let from = places.at(who, turn.t_one - 1e-6).unwrap_or(m.fighters[who].start);
+        if strikes.is_empty() {
+            strikes.push(Strike {
+                t: turn.t_one,
+                from,
+                ready: places.arrived(who, turn.t_one - 1e-6).unwrap_or(f64::NEG_INFINITY),
+                nobody: true,
+                ..Strike::default()
+            });
+        }
+        Play {
+            who,
+            look: look_of(&m.fighters[power].name),
+            special,
+            t_start: turn.t_start,
+            t_one: turn.t_one,
+            beat,
+            marked,
+            strikes,
+            facing: to_middle(from, m.stage),
+            reach_hint: kit(&m.fighters[power].name)
+                .map(tuned)
+                .map_or(3.0, |pw| f64::from(pw.reach.min(m.stage))),
+        }
+    }
+
+    /// The plays, in turn order.
+    pub fn plays(&self) -> &[Play] {
+        &self.plays
+    }
+
+    /// Draws the strikes, pops and friendly streaks at `t`, round the fighters in `fighters`; `colors` and `rings`
+    /// by fighter.
+    pub fn draw(&self, pen: &mut Pen, t: f64, fighters: &Fighters, colors: &[V3], rings: &[V3]) {
+        let scene = Scene {
+            geo: &self.geo,
+            fighters,
+            colors,
+            rings,
+        };
+        let mut fx = Fx { pen, k: self.geo.k() };
+        for p in &self.plays {
+            if t < p.t_start || t > p.t_one + 4.0 * p.beat {
+                continue;
+            }
+            match p.special {
+                Some(sp) => specials::draw(&mut fx, &scene, p, sp, t),
+                None => {
+                    for s in &p.strikes {
+                        draw_strike(&mut fx, &scene, p, s, t);
+                    }
+                }
+            }
+        }
+        for pop in &self.pops {
+            draw_pop(&mut fx, &scene, pop, t);
+        }
+        for s in &self.streaks {
+            let f = flash(t, s.t, 0.25);
+            if f <= 0.0 {
+                continue;
+            }
+            let Some((from, _)) = fighters.ball(s.by, t) else {
+                continue;
+            };
+            let to = scene.at(s.to);
+            fx.line(from, to, 5.0 * f, FRIENDLY, 0.85 * f);
+            fx.dot(to, 7.0 * (2.0 - f), FRIENDLY, 0.5 * f);
+        }
+    }
+}
+
+/// The way a strike went: its first hit's way, else from the mover toward that hit, else the play's facing.
+pub(super) fn main_dir(p: &Play, s: &Strike) -> Dir {
+    s.hits
+        .first()
+        .and_then(|h| h.dir.or(Dir::of(s.from, h.at)))
+        .unwrap_or(p.facing)
+}
+
+/// The square at the middle of a strike that pushes everyone outward from it: one within `within` of the mover's
+/// square (not that square itself), within `r` of every hit and from which every hit went straight away, nearest the
+/// hits' middle; `None` when there is none.
+pub(super) fn centre_of(s: &Strike, r: i8, within: i8, n: u8) -> Option<Sq> {
+    if s.hits.is_empty() {
+        return None;
+    }
+    let (mc, mr) = s
+        .hits
+        .iter()
+        .fold((0.0, 0.0), |a, h| (a.0 + f64::from(h.at.c), a.1 + f64::from(h.at.r)));
+    let (mc, mr) = (mc / s.hits.len() as f64, mr / s.hits.len() as f64);
+    let cheb = |a: Sq, b: Sq| (a.c - b.c).abs().max((a.r - b.r).abs());
+    let mut best: Option<(f64, Sq)> = None;
+    for c in 0..n as i8 {
+        for rr in 0..n as i8 {
+            let q = Sq::new(c, rr);
+            if q == s.from || cheb(q, s.from) > within {
+                continue;
+            }
+            let fits = s
+                .hits
+                .iter()
+                .all(|h| cheb(q, h.at) <= r && h.dir.is_none_or(|d| Dir::of(q, h.at) == Some(d)));
+            if !fits {
+                continue;
+            }
+            let (dc, dr) = (f64::from(c) - mc, f64::from(rr) - mr);
+            let far = dc * dc + dr * dr;
+            if best.is_none_or(|b| far < b.0) {
+                best = Some((far, q));
+            }
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// The middle of a fan's three lines: a hit going straight, else between two diagonal hits, else the one diagonal
+/// hit's straight part, else the facing.
+pub(super) fn fan_main(p: &Play, s: &Strike) -> Dir {
+    let dirs: Vec<Dir> = s.hits.iter().filter_map(|h| h.dir).collect();
+    if let Some(&d) = dirs.iter().find(|d| d.dc == 0 || d.dr == 0) {
+        return d;
+    }
+    match dirs.as_slice() {
+        [a, b, ..] if a.cw().cw() == *b || b.cw().cw() == *a => {
+            if a.cw() == b.ccw() {
+                a.cw()
+            } else {
+                a.ccw()
+            }
+        }
+        [a, ..] => Dir { dc: 0, dr: a.dr },
+        [] => p.facing,
+    }
+}
+
+/// The squares a chain jumps through, nearest the mover first: the touching row from the mover to each fighter it
+/// sent (the record keeps only the last one, which flies).
+pub(super) fn links(s: &Strike) -> Vec<Sq> {
+    let cheb = |a: Sq| (a.c - s.from.c).abs().max((a.r - s.from.r).abs());
+    let mut at: Vec<Sq> = Vec::new();
+    for h in &s.hits {
+        match Dir::of(s.from, h.at) {
+            Some(d) if h.at.c - s.from.c == d.dc * cheb(h.at) && h.at.r - s.from.r == d.dr * cheb(h.at) => {
+                at.extend((1..=cheb(h.at)).map(|k| Sq::new(s.from.c + d.dc * k, s.from.r + d.dr * k)));
+            }
+            _ => at.push(h.at),
+        }
+    }
+    at.sort_by_key(|&q| (cheb(q), q.c, q.r));
+    at.dedup();
+    at
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dive::pen::View;
+    use crate::dive::tests::{cracking, every_kit, matches};
+    use crate::img::{Img, Rgb8};
+    use bf_stagedive::kit::KITS;
+
+    #[test]
+    fn every_kit_has_its_own_look() {
+        let mut motifs = Vec::new();
+        for k in KITS.iter() {
+            let look = look_of(k.fighter).unwrap_or_else(|| panic!("{}: a look", k.fighter));
+            assert_eq!(
+                look.motif.shape(),
+                tuned(k).shape,
+                "{}: drawn on its own shape",
+                k.fighter
+            );
+            motifs.push(look.motif);
+        }
+        motifs.sort();
+        motifs.dedup();
+        assert_eq!(motifs.len(), KITS.len(), "one motif a fighter");
+        assert_eq!(look_of("TARGET DUMMY"), None);
+    }
+
+    /// The power layer alone at `t` on a black frame showing the whole stage.
+    fn layer(pw: &Powers, m: &Match, t: f64) -> Rgb8 {
+        let geo = Geo::new(m.stage);
+        let fs = Fighters::new(m, &geo);
+        let mut img: Rgb8 = Img::new(360, 640, 3);
+        let n = m.fighters.len();
+        let cols: Vec<V3> = (0..n).map(|_| [200.0; 3]).collect();
+        let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
+        pw.draw(&mut pen, t, &fs, &cols, &cols);
+        img
+    }
+
+    fn lit(img: &Rgb8) -> usize {
+        img.data.chunks(3).filter(|p| p.iter().any(|&v| v > 0)).count()
+    }
+
+    #[test]
+    fn each_power_shows_as_it_strikes() {
+        for (k, m) in KITS.iter().zip(every_kit()) {
+            let geo = Geo::new(m.stage);
+            let pw = Powers::new(m, &geo);
+            let play = pw
+                .plays()
+                .iter()
+                .find(|p| p.special.is_none() && m.fighters[p.who].side == 0 && !p.strikes[0].nobody)
+                .unwrap_or_else(|| panic!("{}: an own move", k.fighter));
+            assert_eq!(play.look.map(|l| l.motif.shape()), Some(tuned(k).shape));
+            for s in &play.strikes {
+                let shown: usize = [-0.2, -0.1, 0.0, 0.05, 0.15]
+                    .iter()
+                    .map(|dt| lit(&layer(&pw, m, s.t + dt)))
+                    .max()
+                    .unwrap_or(0);
+                assert!(shown > 30, "{}: its strike at {:.2} shows ({shown} px)", k.fighter, s.t);
+            }
+        }
+    }
+
+    /// Strike `k` of the play `p` alone, its special's gather included, drawn at `t`: the pixels it lights.
+    fn alone(m: &Match, fs: &Fighters, p: &Play, k: usize, t: f64) -> usize {
+        let mut q = p.clone();
+        q.strikes = vec![p.strikes[k].clone()];
+        let pw = Powers {
+            geo: Geo::new(m.stage),
+            plays: vec![q],
+            pops: Vec::new(),
+            streaks: Vec::new(),
+        };
+        let mut img: Rgb8 = Img::new(360, 640, 3);
+        let cols: Vec<V3> = (0..m.fighters.len()).map(|_| [200.0; 3]).collect();
+        let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
+        pw.draw(&mut pen, t, fs, &cols, &cols);
+        lit(&img)
+    }
+
+    /// Over every strike of the fixtures, nothing of it shows before the mover came onto the square it strikes from:
+    /// a lead-in longer than the time the mover had is pressed into that time.
+    #[test]
+    fn nothing_leaves_a_square_before_the_mover_is_on_it() {
+        let (mut checked, mut pressed) = (0, 0);
+        for (i, m) in matches().iter().chain([cracking()]).chain(every_kit()).enumerate() {
+            let geo = Geo::new(m.stage);
+            let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
+            for p in pw.plays() {
+                for (k, s) in p.strikes.iter().enumerate() {
+                    if s.t - s.ready < 0.9 {
+                        pressed += 1;
+                    }
+                    for before in [0.001, 0.05, 0.1, 0.2, 0.4, 0.7] {
+                        let t = s.ready - before;
+                        if t < p.t_start || t >= s.t {
+                            continue;
+                        }
+                        checked += 1;
+                        let shown = alone(m, &fs, p, k, t);
+                        assert_eq!(
+                            shown, 0,
+                            "match {i}: fighter {}'s strike at {:.3} shows at {t:.3}, before it came onto {:?} at {:.3}",
+                            p.who, s.t, s.from, s.ready
+                        );
+                    }
+                }
+            }
+        }
+        assert!(checked > 300 && pressed > 100, "{checked} checked, {pressed} pressed");
+    }
+
+    #[test]
+    fn strikes_read_back_the_record() {
+        for m in matches() {
+            let pw = Powers::new(m, &Geo::new(m.stage));
+            let movers = m
+                .turns
+                .iter()
+                .filter(|t| matches!(t.play, TurnPlay::Move | TurnPlay::Special { .. } | TurnPlay::Nobody))
+                .count();
+            assert_eq!(pw.plays().len(), movers, "a play for every turn with a mover");
+            for p in pw.plays() {
+                assert!(!p.strikes.is_empty());
+                assert!(p.strikes.windows(2).all(|w| w[0].t < w[1].t), "strikes in time order");
+                for s in &p.strikes {
+                    assert!(s.hits.iter().all(|h| h.who != p.who), "the mover never hits itself");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_lob_finds_where_it_landed() {
+        let hit = |c, r, d: Dir| Hit {
+            who: 1,
+            at: Sq::new(c, r),
+            dir: Some(d),
+            friendly: false,
+            len: 1,
+        };
+        let s = Strike {
+            from: Sq::new(0, 0),
+            hits: vec![hit(2, 3, Dir::NW), hit(4, 3, Dir::NE), hit(3, 5, Dir::S)],
+            ..Strike::default()
+        };
+        assert_eq!(centre_of(&s, 1, 5, 6), Some(Sq::new(3, 4)));
+        assert_eq!(centre_of(&Strike::default(), 1, 5, 6), None);
+    }
+
+    #[test]
+    fn a_chain_runs_through_the_touching_row() {
+        let s = Strike {
+            from: Sq::new(1, 1),
+            hits: vec![Hit {
+                who: 1,
+                at: Sq::new(4, 1),
+                dir: Some(Dir::E),
+                friendly: false,
+                len: 3,
+            }],
+            ..Strike::default()
+        };
+        assert_eq!(links(&s), vec![Sq::new(2, 1), Sq::new(3, 1), Sq::new(4, 1)]);
+    }
+
+    #[test]
+    fn a_fan_finds_its_middle_line() {
+        let p = Play {
+            who: 0,
+            look: None,
+            special: None,
+            t_start: 0.0,
+            t_one: 1.0,
+            beat: 0.5,
+            marked: Vec::new(),
+            strikes: Vec::new(),
+            facing: Dir::E,
+            reach_hint: 3.0,
+        };
+        let with = |dirs: &[Dir]| Strike {
+            hits: dirs
+                .iter()
+                .map(|&d| Hit {
+                    who: 1,
+                    at: Sq::new(2, 2),
+                    dir: Some(d),
+                    friendly: false,
+                    len: 1,
+                })
+                .collect(),
+            ..Strike::default()
+        };
+        assert_eq!(fan_main(&p, &with(&[Dir::S])), Dir::S);
+        assert_eq!(fan_main(&p, &with(&[Dir::NE, Dir::SE])), Dir::E);
+        assert_eq!(fan_main(&p, &with(&[Dir::SW, Dir::SE])), Dir::S);
+        assert_eq!(fan_main(&p, &with(&[])), Dir::E);
+    }
+
+    /// CO2: a push of a teammate flashes a red streak from its pusher; a push of an enemy does not.
+    #[test]
+    fn friendly_fire_streaks_red() {
+        let m = crate::dive::fighters::tests::friendly_fire();
+        let geo = Geo::new(m.stage);
+        let pw = Powers::new(&m, &geo);
+        let (t1, t2) = (m.turns[0].t_one, m.turns[1].t_one);
+        assert_eq!(
+            pw.streaks,
+            vec![Streak {
+                by: 0,
+                to: Sq::new(2, 2),
+                t: t1
+            }]
+        );
+        let red = |t: f64| {
+            let img = layer(&pw, &m, t);
+            img.data
+                .chunks(3)
+                .filter(|p| p[0] > 200 && p[1] < 120 && p[2] < 120)
+                .count()
+        };
+        assert!(red(t1 + 0.05) > 20, "the friendly push streaks red");
+        assert_eq!(red(t2 + 0.05), 0, "an enemy push does not");
+    }
+}

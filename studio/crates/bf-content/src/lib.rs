@@ -14,6 +14,7 @@ pub mod composed_parts;
 pub mod composer;
 pub mod composer2;
 pub mod designs;
+mod dive_picture;
 mod error;
 pub mod fighters;
 pub mod fit;
@@ -28,6 +29,7 @@ pub mod themes;
 
 pub use cards::{FighterCard, Section, ThemeCard, card, note_name, pair_rule_text, section, shown_order, theme_card};
 pub use designs::latest_design;
+pub use dive_picture::build_dive_picture;
 pub use error::ContentError;
 pub use fighters::look_for;
 pub use pair_rules::pair_rules;

@@ -10,14 +10,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The engine crates whose `src/` trees are scanned.
-const ENGINE_CRATES: [&str; 7] = [
+const ENGINE_CRATES: [&str; 9] = [
     "bf-core",
     "bf-sim",
+    "bf-barfight",
     "bf-story",
     "bf-picture",
     "bf-sound",
     "bf-content",
     "bf-export",
+    "bf-stagedive",
 ];
 
 /// The one file allowed to implement the maths (relative to the crates folder, `/`-separated).

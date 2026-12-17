@@ -1,0 +1,143 @@
+{
+  "ACCORDION": {
+    "reach": 1
+  },
+  "ACOUSTIC": {
+    "reach": 3
+  },
+  "ALTO SAX": {
+    "reach": 1
+  },
+  "BAGPIPES": {
+    "sends": 2
+  },
+  "BARI SAX": {
+    "sends": 1
+  },
+  "BARITONE HORN": {
+    "reach": 2
+  },
+  "BASS DRUM": {
+    "reach": 1,
+    "sends": 1
+  },
+  "BASS GUITAR": {
+    "reach": 6,
+    "sends": 1,
+    "taps": 2
+  },
+  "BASS SAX": {
+    "reach": 1
+  },
+  "BASS TRUMPET": {
+    "reach": 1,
+    "sends": 1
+  },
+  "BASSOON": {
+    "sends": 2
+  },
+  "CELLO": {
+    "sends": 1
+  },
+  "CLARINET": {
+    "reach": 2
+  },
+  "CONTRABASS CLARINET": {
+    "reach": 2,
+    "sends": 2
+  },
+  "CONTRABASSOON": {
+    "reach": 1
+  },
+  "CORNET": {
+    "reach": 6,
+    "sends": 3
+  },
+  "DRUMS": {
+    "reach": 1
+  },
+  "ELECTRIC": {
+    "reach": 1,
+    "sends": 1
+  },
+  "ENGLISH HORN": {
+    "reach": 2
+  },
+  "EUPHONIUM": {
+    "reach": 1,
+    "sends": 2
+  },
+  "FLUGELHORN": {
+    "reach": 6,
+    "sends": 2
+  },
+  "FLUTE": {
+    "reach": 6
+  },
+  "HARP": {
+    "reach": 1
+  },
+  "MARIMBA": {
+    "reach": 6
+  },
+  "MELLOPHONE": {
+    "reach": 3,
+    "sends": 1
+  },
+  "OBOE": {
+    "reach": 6
+  },
+  "OCTOBASS": {
+    "sends": 1
+  },
+  "OPHICLEIDE": {
+    "reach": 6
+  },
+  "ORGAN": {
+    "reach": 1
+  },
+  "PIANO": {
+    "reach": 1
+  },
+  "PICCOLO": {
+    "sends": 3
+  },
+  "SNARE DRUM": {
+    "reach": 2
+  },
+  "SOPRANO SAX": {
+    "reach": 6,
+    "sends": 3
+  },
+  "SOUSAPHONE": {
+    "reach": 6
+  },
+  "SUB-CONTRABASS SAX": {
+    "reach": 1
+  },
+  "TENOR SAX": {
+    "reach": 5,
+    "sends": 2
+  },
+  "TIMPANI": {
+    "reach": 6
+  },
+  "TROMBONE": {
+    "reach": 3
+  },
+  "TRUMPET": {
+    "reach": 6,
+    "sends": 2,
+    "taps": 2
+  },
+  "UKULELE": {
+    "reach": 1
+  },
+  "VIOLA": {
+    "reach": 6
+  },
+  "VIOLIN": {
+    "reach": 6,
+    "sends": 2
+  }
+}

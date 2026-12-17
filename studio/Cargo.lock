@@ -497,6 +497,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bf-barfight"
+version = "1.28.0"
+dependencies = [
+ "bf-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "bf-cli"
 version = "1.29.0"
 dependencies = [
@@ -506,6 +515,7 @@ dependencies = [
  "bf-picture",
  "bf-sim",
  "bf-sound",
+ "bf-stagedive",
  "bf-story",
  "bf-testdata",
  "clap",
@@ -522,6 +532,7 @@ dependencies = [
  "bf-core",
  "bf-picture",
  "bf-sound",
+ "bf-stagedive",
  "bf-testdata",
  "serde_json",
  "sha2",
@@ -533,6 +544,7 @@ name = "bf-core"
 version = "1.29.0"
 dependencies = [
  "libm",
+ "serde",
  "serde_json",
  "sha2",
  "toml",
@@ -591,6 +603,7 @@ name = "bf-picture"
 version = "1.29.0"
 dependencies = [
  "bf-core",
+ "bf-stagedive",
  "bf-testdata",
  "serde",
  "serde_json",
@@ -612,6 +625,15 @@ version = "1.29.0"
 dependencies = [
  "bf-core",
  "bf-testdata",
+]
+
+[[package]]
+name = "bf-stagedive"
+version = "1.28.0"
+dependencies = [
+ "bf-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
