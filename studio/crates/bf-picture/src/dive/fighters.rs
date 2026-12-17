@@ -962,7 +962,16 @@ pub(super) mod tests {
         use super::super::{DiveArt, DivePicture, cam_at, picture_time};
         use crate::camera::V3;
         use std::sync::Arc;
-        let near = |a: &[u8], b: V3, d: f64| (0..3).map(|k| (f64::from(a[k]) - b[k]).powi(2)).sum::<f64>() < d * d;
+        // the squared distance between a pixel and a colour
+        let dist2 = |a: &[u8], b: V3| {
+            (0..3)
+                .map(|k| {
+                    let d = f64::from(a[k]) - b[k];
+                    d * d
+                })
+                .sum::<f64>()
+        };
+        let near = |a: &[u8], b: V3, d: f64| dist2(a, b) < d * d;
         let mut seen = 0;
         for (i, m) in matches().iter().enumerate() {
             let n = m.fighters.len();
@@ -1045,9 +1054,8 @@ pub(super) mod tests {
                             return false;
                         }
                         let p = img.px(px as usize, py as usize);
-                        let d = |c: V3| (0..3).map(|k| (f64::from(p[k]) - c[k]).powi(2)).sum::<f64>();
                         // never washed (nearly) white
-                        d(white) > 70.0 * 70.0
+                        dist2(p, white) > 70.0 * 70.0
                     };
                     let middle = pts.iter().filter(|&&(a, b)| mid(a, b)).count() * 5 / pts.len();
                     assert!(
