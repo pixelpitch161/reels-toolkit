@@ -102,7 +102,8 @@ pub fn layers() -> Vec<Layer> {
             LayerKind::Drums,
             "break",
             |_, m, _, v| match m {
-                KICK => crunch(&kick(v)),
+                // a touch under the classic one: at its level the band lost up to 5.3 dB on a phone (the limit is 5)
+                KICK => crunch(&kick(0.9 * v)),
                 SNARE => scaled(crunch(&snare_hit()), 0.8 * v),
                 HAT => scaled(synth::hat(0.04, false), 0.45 * v),
                 CRASH => scaled(synth::crash(1.6), 0.25 * v),
