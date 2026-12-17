@@ -32,12 +32,14 @@ const EDGE: usize = 18;
 /// How far in a hole's edge may tear, as a share of its radius.
 const TEAR: f64 = 0.22;
 
-/// What a screen pixel of the page has become by the picture's time: whether cover was written over it, and how much
-/// of the ink there bites have taken away since, from 0 to 255 (in between where a torn edge runs through the pixel).
+/// What a screen pixel of the page has become by the picture's time: whether cover was written over it, and by which
+/// turn (the last that wrote there), and how much of the ink there bites have taken away since, from 0 to 255 (in
+/// between where a torn edge runs through the pixel).
 #[derive(Clone, Copy, Debug, Default)]
 struct Spot {
     written: bool,
     taken: u8,
+    turn: u16,
 }
 
 /// A hole bitten in the page: a bite that opened cover.
@@ -128,12 +130,19 @@ impl Page {
         &self.holes
     }
 
-    /// The holes and the written cover as they are at the picture's time, on `img`, each screen pixel as the steps that
-    /// touched it left it ([`bitten`]): a bite takes the ink within its torn edge away, written cover is ink again
-    /// whatever was bitten under it, and a later bite takes that away in turn. The cover being written now goes over
-    /// all.
+    /// The holes and the written cover as they are at the picture's time, on `img`: [`Page::settle`], then the cover
+    /// being written now over all ([`Settled::ink`]). (The picture draws the marks between the two.)
+    #[cfg(test)]
     pub(crate) fn draw(&self, img: &mut Rgb8, d: &Draw) {
-        let (m, p, eighth) = (d.m(), d.p, d.bar() / 8.0);
+        self.settle(img, d).ink(img, d);
+    }
+
+    /// The holes and the written cover the page's steps left by the picture's time, on `img`, each screen pixel as the
+    /// steps that touched it left it ([`bitten`]): a bite takes the ink within its torn edge away, written cover is ink
+    /// again whatever was bitten under it, and a later bite takes that away in turn. What it settled, with the cover
+    /// still being written.
+    pub(crate) fn settle<'m>(&self, img: &mut Rgb8, d: &Draw<'m>) -> Settled<'m> {
+        let (m, p, eighth) = (d.pic.m.as_ref(), d.p, d.bar() / 8.0);
         let mut state: Vec<Spot> = Vec::new();
         let mut writing = Vec::new();
         for &step in &self.steps {
@@ -143,7 +152,7 @@ impl Page {
                 Step::Write { turn, k } => {
                     let w = &m.turns[turn].writes[k];
                     if w.t + eighth <= p {
-                        write(&mut state, d, &w.piece);
+                        write(&mut state, d, &w.piece, turn);
                     } else if w.t <= p {
                         writing.push(w);
                     }
@@ -158,7 +167,37 @@ impl Page {
                 }
             }
         }
-        for w in writing {
+        Settled { state, writing }
+    }
+}
+
+/// What the page's steps left on the screen by the picture's time ([`Page::settle`]), and the cover still being
+/// written.
+pub(crate) struct Settled<'m> {
+    /// Each screen pixel's [`Spot`], row by row; empty where no step touched the page.
+    state: Vec<Spot>,
+    writing: Vec<&'m bf_barfight::Write>,
+}
+
+impl Settled<'_> {
+    /// How much of a mark the turn `turn` left shows at the screen pixel (`x`, `y`), from 0 to 1: a mark lies on the
+    /// page like its print, so cover a later turn wrote over it hides it, but for as much of that ink as bites took
+    /// away since. Everywhere else all of it.
+    pub(crate) fn shows(&self, x: i32, y: i32, turn: usize) -> f64 {
+        let i = usize::try_from(y)
+            .ok()
+            .zip(usize::try_from(x).ok())
+            .map(|(y, x)| y * W + x);
+        match i.and_then(|i| self.state.get(i)) {
+            Some(spot) if spot.written && usize::from(spot.turn) > turn => f64::from(spot.taken) / 255.0,
+            _ => 1.0,
+        }
+    }
+
+    /// The cover being written now, on `img` over all: growing to its size in ink over an eighth.
+    pub(crate) fn ink(self, img: &mut Rgb8, d: &Draw) {
+        let (p, eighth) = (d.p, d.bar() / 8.0);
+        for w in self.writing {
             let u = ease((p - w.t) / eighth);
             ink_piece(img, d, &w.piece, 0.6 + 0.4 * u, u);
         }
@@ -243,14 +282,15 @@ fn piece_pixels(d: &Draw, piece: &CoverPiece, k: f64, mut each: impl FnMut(usize
     }
 }
 
-/// Writes the piece into the screen's page `state`: ink, whatever was bitten there before.
-fn write(state: &mut Vec<Spot>, d: &Draw, piece: &CoverPiece) {
+/// Writes the piece the turn `turn` wrote into the screen's page `state`: ink, whatever was bitten there before.
+fn write(state: &mut Vec<Spot>, d: &Draw, piece: &CoverPiece, turn: usize) {
     if state.is_empty() {
         *state = vec![Spot::default(); W * H];
     }
     let ink = Spot {
         written: true,
         taken: 0,
+        turn: u16::try_from(turn).unwrap_or(u16::MAX),
     };
     piece_pixels(d, piece, 1.0, |x, y| state[y * W + x] = ink);
 }

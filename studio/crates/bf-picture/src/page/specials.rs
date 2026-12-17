@@ -3,7 +3,8 @@
 //!
 //! - Marks stay to the end of the match (SV2), each by its special's form: a burn where shots scorched the page (two,
 //!   three and many shots, a beam, a wave, every ball, a fan), a crack where something heavy landed (a crash, a giant),
-//!   a ring of ink for the rest. They lie under the holes and the written cover.
+//!   a ring of ink for the rest. They lie on the page as on paper, bitten notes and all; cover written over one later
+//!   hides it.
 //! - The sights: a beam is a thick line from the shooter to its head; a wave a band sweeping the enemy side, reaching
 //!   each ball on its hit; a big ring rings going out where it lands; a crash a marked spot through the aim bar, then a
 //!   drop and its splash; every ball a drop on each ball; a freeze ice bursting off the balls it froze; a cover a fog
@@ -21,7 +22,7 @@ use bf_core::dmath;
 use bf_core::rng::Generator;
 
 use super::looks::{self, ICE, INK_COL, Pose};
-use super::shots::{form_of, trick_of};
+use super::shots::{Settled, form_of, trick_of};
 use super::{Draw, INK, lengths, point_along, way_flown};
 use crate::bold::{pale, px};
 use crate::camera::V3;
@@ -31,7 +32,7 @@ use crate::img::{Img, Rgb8};
 use crate::ui::{DrawLog, Kind};
 
 /// A burn's scorch.
-const SCORCH: V3 = [125.0, 88.0, 56.0];
+pub(crate) const SCORCH: V3 = [125.0, 88.0, 56.0];
 /// A cover's fog.
 const FOG: V3 = [218.0, 222.0, 232.0];
 /// What a lights-out darkens the page toward.
@@ -73,21 +74,62 @@ impl MarkKind {
     }
 }
 
-/// The marks specials left on the page by the picture's time, each coming in over an eighth.
-pub(crate) fn marks(img: &mut Rgb8, d: &Draw) {
+/// The marks specials left on the page by the picture's time, each coming in over an eighth, on the page as its steps
+/// left it (`page`): a mark lies on the page as over paper, on bitten notes as on whole ones, and cover a later turn
+/// wrote over it hides it ([`Settled::shows`]).
+pub(crate) fn marks(img: &mut Rgb8, d: &Draw, page: &Settled) {
     let (m, p) = (d.m(), d.p);
     let eighth = d.bar() / 8.0;
-    for turn in m.turns.iter().take_while(|turn| turn.t_aim <= p) {
+    for (k, turn) in m.turns.iter().enumerate().take_while(|(_, turn)| turn.t_aim <= p) {
         let kind = MarkKind::of(form_of(turn));
+        let mut under = Under { img, page, turn: k };
         for (j, mk) in turn.marks.iter().enumerate().filter(|(_, mk)| mk.t <= p) {
             let mut rng = Generator::from_seq(&[m.seed, 0x3A2C, u64::from(turn.n), j as u64]);
-            mark(img, d, mk, kind, &mut rng, ease((p - mk.t) / eighth));
+            mark(&mut under, d, mk, kind, &mut rng, ease((p - mk.t) / eighth));
+        }
+    }
+}
+
+/// The screen frame as the marks of the turn `turn` draw on it: each pixel takes as much of a mark as shows there
+/// ([`Settled::shows`]).
+struct Under<'a, 'm> {
+    img: &'a mut Rgb8,
+    page: &'a Settled<'m>,
+    turn: usize,
+}
+
+impl px::Surface for Under<'_, '_> {
+    fn size(&self) -> (usize, usize) {
+        px::Surface::size(&*self.img)
+    }
+    fn mix(&mut self, x: i32, y: i32, col: V3, a: f64) {
+        let k = self.page.shows(x, y, self.turn);
+        if k > 0.0 {
+            self.img.mix(x, y, col, a * k);
+        }
+    }
+    fn add(&mut self, x: i32, y: i32, col: V3, a: f64) {
+        let k = self.page.shows(x, y, self.turn);
+        if k > 0.0 {
+            self.img.add(x, y, col, a * k);
+        }
+    }
+    fn dim(&mut self, x: i32, y: i32, k: f64) {
+        let s = self.page.shows(x, y, self.turn);
+        if s > 0.0 {
+            self.img.dim(x, y, 1.0 - (1.0 - k) * s);
+        }
+    }
+    fn grey(&mut self, x: i32, y: i32, k: f64) {
+        let s = self.page.shows(x, y, self.turn);
+        if s > 0.0 {
+            self.img.grey(x, y, k * s);
         }
     }
 }
 
 /// The mark `mk` at strength `a`, its shape from `rng`.
-fn mark(img: &mut Rgb8, d: &Draw, mk: &Mark, kind: MarkKind, rng: &mut Generator, a: f64) {
+fn mark<S: px::Surface + ?Sized>(img: &mut S, d: &Draw, mk: &Mark, kind: MarkKind, rng: &mut Generator, a: f64) {
     let (c, z) = (d.at(mk.x, mk.y), d.z());
     let r = mk.r * z;
     match kind {
