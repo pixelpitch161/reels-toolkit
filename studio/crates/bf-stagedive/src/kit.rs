@@ -298,15 +298,30 @@ impl Tune {
 /// The compiled-in tuning, by roster key.
 const TUNING_JSON: &str = include_str!("../data/tuning.json");
 
+/// The process's tuning, empty until first read or set.
+fn static_tuning() -> &'static OnceLock<BTreeMap<String, Tune>> {
+    static TUNING: OnceLock<BTreeMap<String, Tune>> = OnceLock::new();
+    &TUNING
+}
+
 /// The tuning file read once.
 ///
 /// # Panics
 /// When the compiled-in tuning cannot be read (the tests read it on every build).
 fn tuning() -> &'static BTreeMap<String, Tune> {
-    static TUNING: OnceLock<BTreeMap<String, Tune>> = OnceLock::new();
-    TUNING.get_or_init(|| {
+    static_tuning().get_or_init(|| {
         serde_json::from_str(TUNING_JSON).unwrap_or_else(|e| panic!("the compiled-in data/tuning.json: {e}"))
     })
+}
+
+/// Plays this process with `json` (the shape of `data/tuning.json`) in place of the compiled-in tuning: the tuner
+/// (`examples/tune.rs`) sets `{}` and plays candidate numbers on kits of its own. Must come before any fighter is
+/// made; refused once the tuning has been read, or when `json` does not read.
+pub fn set_tuning(json: &str) -> Result<(), String> {
+    let map: BTreeMap<String, Tune> = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    static_tuning()
+        .set(map)
+        .map_err(|_| "the tuning was already read".to_string())
 }
 
 /// The power a fighter fights with: the table's, with `data/tuning.json`'s `sends`, `reach` and `taps` for that
@@ -596,6 +611,13 @@ mod tests {
         assert_eq!(Size::Medium.sent(2), 2);
         assert_eq!(Size::Light.sent(0), 0);
         assert_eq!(Size::Heavy.sent(0), 0);
+    }
+
+    #[test]
+    fn set_tuning_refused_once_read() {
+        let _ = tuned(&KITS[0]);
+        assert_eq!(set_tuning("{}"), Err("the tuning was already read".to_string()));
+        assert!(set_tuning("not json").is_err());
     }
 
     #[test]
