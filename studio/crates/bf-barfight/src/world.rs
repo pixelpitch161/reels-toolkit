@@ -40,7 +40,8 @@ impl BallState {
     }
 }
 
-/// Damage left on a ball to go off later: a sticky shot's goes off at the start of the shooting side's next turn.
+/// Damage left on a ball to go off later: a sticky shot's or a trap's goes off at the next turn's aim (the enemy's
+/// turn), as [`crate::play`] plays it.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pending {
     /// The HP it takes off when it goes off.
@@ -64,6 +65,8 @@ pub enum StatusKind {
     ShieldBroken,
     /// Its next shot is weaker.
     Weakened,
+    /// It shot weaker, and its shots are back to full.
+    Recovered,
     /// Damage was left on it to go off later.
     Pending,
     /// It got this much HP back.
@@ -170,7 +173,11 @@ pub fn apply(world: &mut World, p: &Planned, owner: Owner) -> Applied {
                 }
             }
             // the domes went up before the hits
-            StatusKind::Shield | StatusKind::Thawed | StatusKind::ShieldBroken | StatusKind::Pending => None,
+            StatusKind::Shield
+            | StatusKind::Thawed
+            | StatusKind::ShieldBroken
+            | StatusKind::Recovered
+            | StatusKind::Pending => None,
         };
         if let Some(what) = changed {
             done.status.push((i, what));

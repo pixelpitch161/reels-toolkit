@@ -2,9 +2,10 @@
 //! instrument a side trade two-bar turns of shots on a page of music until one side's last ball pops.
 //!
 //! The engine turns a fight file (its `game = "bar_fight"` and `[bar_fight]` settings,
-//! [`bf_core::fightfile::BarSettings`]) and a seed into a match, its turn log, the same match for the same file and
-//! seed bit for bit, as `bf-sim` does for boxing. Of the Studio's crates it depends only on `bf-core`, as `bf-sim`
-//! does: every random draw comes from `bf_core::rng::Generator` and every transcendental from `bf_core::dmath`.
+//! [`bf_core::fightfile::BarSettings`]) and a seed into a match ([`Setup::from_fight_file`], then [`run`]), its
+//! record ([`Match`]), the same match for the same file and seed bit for bit, as `bf-sim` does for boxing. Of the
+//! Studio's crates it depends only on `bf-core`, as `bf-sim` does: every random draw comes from
+//! `bf_core::rng::Generator` and every transcendental from `bf_core::dmath`.
 
 use serde::{Deserialize, Serialize};
 
@@ -13,11 +14,18 @@ pub mod flight;
 mod geom;
 pub mod kit;
 pub mod page;
+pub mod play;
+pub mod record;
+pub mod setup;
 pub mod shot;
 pub mod special;
 mod table;
 pub mod time;
 pub mod world;
+
+pub use play::{TEAM, run, scale};
+pub use record::{Aim, BallInfo, Bite, Hit, Mark, Match, Play, Status, Turn, Unlock, Write};
+pub use setup::{BarError, Setup};
 
 /// A side of a Bar Fight: A is the left fighter (the fight file's first, `fighters[0]`), floating in the page's left
 /// half; B the right.

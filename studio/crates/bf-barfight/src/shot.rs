@@ -24,7 +24,7 @@
 //!   way there, straight on and 28 degrees to the left, up to 130 each, past that ball and the shooter: each hits the
 //!   first ball it touches for 45 or bites the first cover, on the eighths 1, 2 and 3. A ball takes one piece at
 //!   most: the pieces after it fly past it.
-//! - Sticky: 55 to the ball now and 95 left on it, to go off at the start of the shooting side's next turn.
+//! - Sticky: 55 to the ball now and 95 left on it, to go off at the next turn's aim.
 //! - Makes cover: 110 to the ball, and a note head (size 0.6, unturned) written 46 from its middle toward the
 //!   shooter's.
 //! - Dig: cover does not stop it: it bites a tunnel through cover, a hole of radius 9 every 6 along its path, all on

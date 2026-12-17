@@ -403,7 +403,7 @@ fn nearest(world: &World, shooter: usize, enemies: &[usize]) -> usize {
 
 /// The special `sp` fires as: for a copy, the enemy's last special (`None` before the enemy has fired one); else
 /// itself.
-fn fired_as<'s>(sp: &'s Special, ctx: &SpecialCtx) -> Option<&'s Special> {
+pub(crate) fn fired_as<'s>(sp: &'s Special, ctx: &SpecialCtx) -> Option<&'s Special> {
     match sp.trick {
         Some(Trick::Copy) => ctx.enemy_last,
         _ => Some(sp),
@@ -412,7 +412,7 @@ fn fired_as<'s>(sp: &'s Special, ctx: &SpecialCtx) -> Option<&'s Special> {
 
 /// Whether the special's plan is the same wherever it is aimed ([`fire_special`]), so it is fired once in each shape:
 /// a wave, every ball and a swarm, which pick their own balls, and a rewind.
-fn ignores_aim(sp: &Special) -> bool {
+pub(crate) fn ignores_aim(sp: &Special) -> bool {
     matches!(sp.form, Form::Wave | Form::EveryBall | Form::Swarm) || sp.trick == Some(Trick::Rewind)
 }
 

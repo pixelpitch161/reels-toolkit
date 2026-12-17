@@ -30,7 +30,7 @@
 //! - Chain: 1.0 D to the ball the shot hits, then jumps, straight and through cover, each to the nearest live enemy
 //!   ball within 220 of the last ball that the chain has not hit, 0.85 of the hit before, one an eighth, until none is
 //!   in reach.
-//! - Trap: 0.5 D now, and 1.3 D left on the ball to go off at the start of the shooting side's next turn.
+//! - Trap: 0.5 D now, and 1.3 D left on the ball to go off at the next turn's aim.
 //! - Freeze: 0.9 D, and the ball skips its next turn.
 //! - Shield: a dome over every live ball of the side, then the fighter's normal attack.
 //! - Cover: a note head (size 0.7) written 60 in front of every live ball of the side, toward the enemy but never past
