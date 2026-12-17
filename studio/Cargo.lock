@@ -601,6 +601,7 @@ name = "bf-picture"
 version = "1.28.0"
 dependencies = [
  "bf-core",
+ "bf-stagedive",
  "bf-testdata",
  "serde",
  "serde_json",

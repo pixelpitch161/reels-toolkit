@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 bf-core.workspace = true
+bf-stagedive.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
