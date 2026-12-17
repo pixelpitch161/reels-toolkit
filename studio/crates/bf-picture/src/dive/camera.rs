@@ -202,11 +202,20 @@ fn first_hit(turn: &Turn) -> Option<f64> {
 
 /// The world point of the hands that catch the dive `o`: just past the edge it went over, in the crowd (on the
 /// square itself when it fell into a hole).
-fn catch_spot(geo: &Geo, turn: &Turn, o: &Out) -> (f64, f64) {
+pub(super) fn catch_spot(geo: &Geo, turn: &Turn, o: &Out) -> (f64, f64) {
     let (c, r) = (f64::from(o.over.c), f64::from(o.over.r));
     if o.hole {
         return geo.ball_at(c, r);
     }
+    let d = out_dir(geo, turn, o);
+    let (dc, dr) = (f64::from(d.dc), f64::from(d.dr));
+    let (x, y) = geo.ball_at(c + dc * 0.9, r + dr * 0.9);
+    (x + dc * 6.0, y + geo.face() + 18.0)
+}
+
+/// The way the fighter of the out `o` (over an edge, not into a hole) went off: its path's last step when that
+/// leaves the stage, else the open edge it stood on (the front first).
+pub(super) fn out_dir(geo: &Geo, turn: &Turn, o: &Out) -> Dir {
     let last = geo.n as i8 - 1;
     // the way it went: its path's last step, else the open edge it stood on
     let path_dir = turn.events.iter().find_map(|e| match &e.what {
@@ -225,10 +234,7 @@ fn catch_spot(geo: &Geo, turn: &Turn, o: &Out) -> (f64, f64) {
     } else {
         Dir::S
     };
-    let d = path_dir.filter(|d| d.dr >= 0 && past(geo, o.over, *d)).unwrap_or(edge);
-    let (dc, dr) = (f64::from(d.dc), f64::from(d.dr));
-    let (x, y) = geo.ball_at(c + dc * 0.9, r + dr * 0.9);
-    (x + dc * 6.0, y + geo.face() + 18.0)
+    path_dir.filter(|d| d.dr >= 0 && past(geo, o.over, *d)).unwrap_or(edge)
 }
 
 /// Whether a step from `s` along `d` leaves the stage.

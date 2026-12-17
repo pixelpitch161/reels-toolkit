@@ -4,6 +4,8 @@
 
 use std::f64::consts::FRAC_1_SQRT_2;
 
+use bf_core::dmath;
+
 use crate::bold::px::{self, Surface};
 use crate::camera::V3;
 use crate::config::{H, W, lerp};
@@ -96,12 +98,22 @@ impl<'a> Pen<'a> {
         Pen { s, v, add: true }
     }
 
+    /// The view it draws through.
+    pub fn view(&self) -> View {
+        self.v
+    }
+
     fn surface(&mut self) -> Box<dyn Surface + '_> {
         if self.add {
             Box::new(Adding(&mut *self.s))
         } else {
             Box::new(Mixing(&mut *self.s))
         }
+    }
+
+    /// Draws straight on the picture (in picture pixels, not the world's) with the pen's way of mixing.
+    pub fn raw(&mut self, f: impl FnOnce(&mut dyn Surface)) {
+        f(&mut *self.surface());
     }
 
     /// A filled rectangle.
@@ -193,6 +205,71 @@ impl<'a> Pen<'a> {
                 let dx = (f64::from(x) + 0.5 - c.0) / rx;
                 if dx * dx + dy * dy <= 1.0 {
                     s.mix(x, y, col, a);
+                }
+            }
+        }
+    }
+
+    /// The part of a ring of radius `r`, `w` wide, from angle `a0` to `a1` (radians, 0 to the right, growing
+    /// clockwise on the screen).
+    #[allow(clippy::too_many_arguments)]
+    pub fn arc(&mut self, c: (f64, f64), r: f64, w: f64, a0: f64, a1: f64, col: V3, a: f64) {
+        let (c, r, w) = (self.v.at(c), r * self.v.z, w * self.v.z);
+        px::arc(&mut *self.surface(), c, r, w, a0, a1, col, a);
+    }
+
+    /// A one-channel mask (a [`crate::font::text_mask`]) with its top left at `at`, each of its pixels a square
+    /// `cell` world pixels wide.
+    pub fn mask(&mut self, m: &Img<u8>, at: (f64, f64), cell: f64, col: V3, a: f64) {
+        for y in 0..m.h {
+            for (x, &v) in m.row(y).iter().enumerate() {
+                if v != 0 {
+                    let (px, py) = (at.0 + x as f64 * cell, at.1 + y as f64 * cell);
+                    self.rect(px, py, cell, cell, col, a);
+                }
+            }
+        }
+    }
+
+    /// `text` in the pixel font, its top left at `at`, each font pixel `cell` world pixels wide, in `col` over a
+    /// one-pixel `ink` outline.
+    pub fn words(&mut self, text: &str, at: (f64, f64), cell: f64, col: V3, ink: V3, a: f64) {
+        let m = crate::font::text_mask(text, 1);
+        self.mask(&crate::font::dilate(&m, 1), (at.0 - cell, at.1 - cell), cell, ink, a);
+        self.mask(&m, at, cell, col, a);
+    }
+
+    /// A ball picture (RGBA, the ball centred and filling it) drawn round `c` at radius `r`, turned by `angle`
+    /// (radians, clockwise) and stretched `sx` across and `sy` down before it is turned, its cover times `a`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sprite(&mut self, c: (f64, f64), r: f64, img: &Img<u8>, angle: f64, sx: f64, sy: f64, a: f64) {
+        if img.c != 4 || img.w == 0 || img.h == 0 || r.is_nan() || r <= 0.0 || a <= 0.0 {
+            return;
+        }
+        let (c, rp) = (self.v.at(c), r * self.v.z);
+        // picture pixels to sprite pixels
+        let k = (img.w as f64 / 2.0) / rp;
+        let (cos, sin) = (dmath::cos(angle), dmath::sin(angle));
+        let reach = rp * sx.max(sy) * 1.5 + 1.0;
+        let mut s = self.surface();
+        let (w, h) = s.size();
+        let ya = (c.1 - reach).floor().max(0.0) as i32;
+        let yb = (c.1 + reach).ceil().min(h as f64 - 1.0) as i32;
+        let xa = (c.0 - reach).floor().max(0.0) as i32;
+        let xb = (c.0 + reach).ceil().min(w as f64 - 1.0) as i32;
+        for y in ya..=yb {
+            for x in xa..=xb {
+                let (dx, dy) = (f64::from(x) + 0.5 - c.0, f64::from(y) + 0.5 - c.1);
+                // turn back, then unstretch
+                let (u, v) = ((dx * cos + dy * sin) / sx, (-dx * sin + dy * cos) / sy);
+                let (ix, iy) = (u * k + img.w as f64 / 2.0, v * k + img.h as f64 / 2.0);
+                if ix < 0.0 || iy < 0.0 || ix >= img.w as f64 || iy >= img.h as f64 {
+                    continue;
+                }
+                let p = img.px(ix as usize, iy as usize);
+                let cover = f64::from(p[3]) / 255.0 * a;
+                if cover > 0.0 {
+                    s.mix(x, y, [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])], cover);
                 }
             }
         }
