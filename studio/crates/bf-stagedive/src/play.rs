@@ -12,7 +12,7 @@ use crate::power::{Aim, Event, What, act, push};
 use crate::record::{FighterInfo, Floor, Match, Out, TimedEvent, Turn, TurnPlay, Unlock};
 use crate::special::{SpecialCtx, act_special};
 use crate::stage::{STAGE_RANGE, Sq, Stage, size_for};
-use crate::time::{Clock, LV2_AT, LV3_AT};
+use crate::time::{Clock, LV2_AT, LV3_AT, TurnTimes};
 use crate::world::{FighterState, Guard, MoveEnd, Moved, World, slide};
 use bf_core::rng::Generator;
 use std::collections::BTreeSet;
@@ -458,7 +458,7 @@ impl<'s> Game<'s> {
             self.offered.clear();
         }
         let clock = self.setup.clock;
-        let t_start = clock.t_start(n);
+        let t_start = clock.t_aim(n);
         let t_one = clock.t_one(n);
         if let Some(loser) = self.card.take() {
             self.round_card(n, loser);
@@ -519,7 +519,7 @@ impl<'s> Game<'s> {
     /// match may end.
     fn play(&mut self, n: u32, s: u8, pops: Vec<TimedEvent>, mut outs: Vec<Out>, enemy_before: Option<World>) {
         let clock = self.setup.clock;
-        let (t_start, t_one) = (clock.t_start(n), clock.t_one(n));
+        let (t_start, t_one) = (clock.t_aim(n), clock.t_one(n));
         // Rooted and weakened apply to this turn and clear at its end; weakened pushes 1 less (ruling 13).
         let flagged: Vec<usize> = (0..self.world.fighters.len())
             .filter(|&f| {
@@ -702,7 +702,7 @@ impl<'s> Game<'s> {
         let mut timed = Vec::with_capacity(events.len());
         for e in events {
             let t = if matches!(e.what, What::Marked(_)) {
-                clock.t_start(n)
+                clock.t_aim(n)
             } else {
                 clock.t_tap(n, e.slot, e.tap)
             };
@@ -835,7 +835,7 @@ impl<'s> Game<'s> {
         }
         self.before = vec![None; self.before.len()];
         self.next = loser;
-        self.light_clocked(self.setup.clock.t_start(n), None);
+        self.light_clocked(self.setup.clock.t_aim(n), None);
         let round = self.round;
         self.push_turn(
             n,
@@ -886,7 +886,7 @@ impl<'s> Game<'s> {
             round: self.round,
             side,
             mover,
-            t_start: clock.t_start(n),
+            t_start: clock.t_aim(n),
             t_one: clock.t_one(n),
             t_end: clock.t_end(n),
             play,

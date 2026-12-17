@@ -240,7 +240,7 @@ fn times_on_the_grid() {
             let on_grid = |t: f64| ((t / six) - (t / six).round()).abs() < 1e-6;
             for t in &m.turns {
                 let n = t.n;
-                assert_eq!((t.t_start, t.t_one, t.t_end), (c.t_start(n), c.t_one(n), c.t_end(n)));
+                assert_eq!((t.t_start, t.t_one, t.t_end), (c.t_aim(n), c.t_one(n), c.t_end(n)));
                 let times: Vec<f64> = t.steps.iter().map(|s| s.0).collect();
                 assert_eq!(times, c.step_times(n, t.steps.len() as u8), "steps on beats 2 and 3");
                 for (time, _) in &t.steps {
