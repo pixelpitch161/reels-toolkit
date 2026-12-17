@@ -12,6 +12,7 @@ pub mod flight;
 pub mod kit;
 pub mod page;
 pub mod shot;
+pub mod special;
 mod table;
 pub mod time;
 pub mod world;

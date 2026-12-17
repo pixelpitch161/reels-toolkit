@@ -48,11 +48,11 @@ use crate::world::{BallState, Pending, StatusKind, World};
 
 /// The hole a shot bites where it lands on cover (or a pierce, a split's piece or a boomerang stops on it): its
 /// radius.
-const BITE_R: f64 = 12.0;
+pub(crate) const BITE_R: f64 = 12.0;
 /// Each hit of an attack of several is the landing's damage / hits, times this.
-const SEVERAL: f64 = 1.15;
+pub(crate) const SEVERAL: f64 = 1.15;
 /// An area blast's damage at the edge of its ring, as a share of its damage at the middle.
-const BLAST_EDGE: f64 = 0.5;
+pub(crate) const BLAST_EDGE: f64 = 0.5;
 /// An area blast's bite at its middle, as a share of its ring's radius.
 const BLAST_BITE: f64 = 0.6;
 /// A pierce's falloff: each ball after the first takes this share of the one before.
@@ -85,9 +85,9 @@ const TUNNEL_R: f64 = 9.0;
 /// How far apart along its path a dig bites its tunnel.
 const TUNNEL_EVERY: f64 = 6.0;
 /// How much short of [`TUNNEL_EVERY`] still counts as there: a path's points are 2 apart but for rounding.
-const NEAR: f64 = 1e-9;
+pub(crate) const NEAR: f64 = 1e-9;
 /// The last eighth of the hit bar.
-const LAST_SLOT: u8 = 7;
+pub(crate) const LAST_SLOT: u8 = 7;
 
 /// A shot's plan: what it would do to the world, on the eighths of its turn's hit bar (slots 0 to 7, 0 the one).
 /// Every damage in it is already multiplied by the shot's `dmg`.
@@ -105,6 +105,8 @@ pub struct Planned {
     pub pending: Vec<(usize, Pending)>,
     /// The ways it flies: the shot's own, then its split's pieces' or its chain's jumps'.
     pub traces: Vec<Trace>,
+    /// The marks it leaves on the page where it struck, in slot order: a special's (none for a normal shot).
+    pub marks: Vec<PlannedMark>,
 }
 
 /// A planned hit on a ball.
@@ -127,6 +129,20 @@ pub struct PlannedHit {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PlannedBite {
     /// The eighth of the hit bar it lands on: 0 is the one.
+    pub slot: u8,
+    /// Its middle, across the page.
+    pub x: f64,
+    /// Its middle, down the page.
+    pub y: f64,
+    /// Its radius.
+    pub r: f64,
+}
+
+/// A mark a special leaves on the page where it struck (design 5.6, SV2): a burn, a crack or a ring of ink that stays
+/// to the end of the match.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlannedMark {
+    /// The eighth of the hit bar it is made on: 0 is the one.
     pub slot: u8,
     /// Its middle, across the page.
     pub x: f64,
@@ -329,17 +345,10 @@ impl<'w> Shot<'w> {
             let Some((next, _)) = next else {
                 break;
             };
-            let to = self.spot(next);
-            let mut path = flight::path(Flight::Straight, 0, from, to);
-            let touch = path
-                .pts
-                .iter()
-                .position(|&p| dist2(p, to) <= BALL_R * BALL_R)
-                .unwrap_or(path.pts.len() - 1);
-            path.pts.truncate(touch + 1);
+            let path = jump(from, self.spot(next));
             damage *= CHAIN_ON;
             slot = (slot + 1).min(LAST_SLOT);
-            self.hit(slot, next, damage, path.pts[touch]);
+            self.hit(slot, next, damage, path.pts[path.pts.len() - 1]);
             self.plan.traces.push(Trace {
                 flight: Flight::Straight,
                 path,
@@ -502,13 +511,27 @@ fn ball_at(world: &World, p: [f64; 2], skip: &[usize], before: &[Contact]) -> Op
     nearest.map(|(i, _)| i)
 }
 
+/// A chain's jump from the ball whose middle is `from` to the ball whose middle is `to`: straight from the first's
+/// rim, through cover, cut where it first touches the second (within [`BALL_R`] of its middle), which is where it
+/// lands.
+pub(crate) fn jump(from: [f64; 2], to: [f64; 2]) -> Path {
+    let mut path = flight::path(Flight::Straight, 0, from, to);
+    let touch = path
+        .pts
+        .iter()
+        .position(|&p| dist2(p, to) <= BALL_R * BALL_R)
+        .unwrap_or(path.pts.len() - 1);
+    path.pts.truncate(touch + 1);
+    path
+}
+
 /// Where a ball floats: its middle.
-fn spot(b: &BallState) -> [f64; 2] {
+pub(crate) fn spot(b: &BallState) -> [f64; 2] {
     [b.x, b.y]
 }
 
 /// How far along `pts` each of `contacts` lies, in their order, and how long `pts` is.
-fn lengths(pts: &[[f64; 2]], contacts: &[Contact]) -> (Vec<f64>, f64) {
+pub(crate) fn lengths(pts: &[[f64; 2]], contacts: &[Contact]) -> (Vec<f64>, f64) {
     let mut along = Vec::with_capacity(contacts.len());
     let mut length = 0.0;
     let mut next = contacts.iter().peekable();
@@ -524,7 +547,7 @@ fn lengths(pts: &[[f64; 2]], contacts: &[Contact]) -> (Vec<f64>, f64) {
 }
 
 /// `l` as a share of `length`: 1 where `length` is 0.
-fn share(l: f64, length: f64) -> f64 {
+pub(crate) fn share(l: f64, length: f64) -> f64 {
     if length > 0.0 { l / length } else { 1.0 }
 }
 
@@ -548,7 +571,7 @@ fn heading(pts: &[[f64; 2]], i: usize, from: [f64; 2]) -> [f64; 2] {
 }
 
 /// The point of the ball whose middle is `c` nearest `p`: `p` itself inside the ball, else its edge facing `p`.
-fn facing(c: [f64; 2], p: [f64; 2]) -> [f64; 2] {
+pub(crate) fn facing(c: [f64; 2], p: [f64; 2]) -> [f64; 2] {
     let d = dist(c, p);
     if d <= BALL_R {
         p
@@ -562,15 +585,15 @@ fn on_page(p: [f64; 2]) -> bool {
     (0.0..=PAGE_W).contains(&p[0]) && (0.0..=PAGE_H).contains(&p[1])
 }
 
-fn add(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+pub(crate) fn add(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
     [a[0] + b[0], a[1] + b[1]]
 }
 
-fn sub(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+pub(crate) fn sub(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
     [a[0] - b[0], a[1] - b[1]]
 }
 
-fn scale(a: [f64; 2], k: f64) -> [f64; 2] {
+pub(crate) fn scale(a: [f64; 2], k: f64) -> [f64; 2] {
     [a[0] * k, a[1] * k]
 }
 
@@ -581,18 +604,18 @@ fn dist2(a: [f64; 2], b: [f64; 2]) -> f64 {
 }
 
 /// The distance between two points.
-fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
+pub(crate) fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
     dist2(a, b).sqrt()
 }
 
 /// `a` cut to length 1, or `None` where it has no length.
-fn unit(a: [f64; 2]) -> Option<[f64; 2]> {
+pub(crate) fn unit(a: [f64; 2]) -> Option<[f64; 2]> {
     let l = dist([0.0, 0.0], a);
     (l > 0.0 && l.is_finite()).then(|| [a[0] / l, a[1] / l])
 }
 
 /// The direction square to the unit vector `u`, to its left as the page is seen (y grows down).
-fn left_of(u: [f64; 2]) -> [f64; 2] {
+pub(crate) fn left_of(u: [f64; 2]) -> [f64; 2] {
     [u[1], -u[0]]
 }
 
