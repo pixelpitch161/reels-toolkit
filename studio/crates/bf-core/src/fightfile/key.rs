@@ -27,7 +27,25 @@ impl FightFile {
     /// `;chords_tail=[...]` after the chord loop; everything else is written as version 1 wrote it. So two fights
     /// have the same key exactly when they had before, and a shortlist cached under a version 1 key is looked for
     /// under another key once (it is searched again, never read under the wrong fight).
+    ///
+    /// A Bar Fight's key is that string with `|game=bar_fight|balls=<n>|cover=<bits>|mix=<bits>` after it (its
+    /// settings change the match: the balls a side as a whole number, cover and mix as the hex of their bits). A
+    /// boxing key holds no game, so it is the key it always was, and a boxing fight's unused Bar Fight settings
+    /// never count.
     pub fn search_key(&self, feeds_fight: &[bool]) -> String {
+        let mut o = self.base_key(feeds_fight);
+        if self.game == Game::BarFight {
+            let b = &self.bar;
+            let _ = write!(o, "|game={}|balls={}|cover=", self.game.word(), b.balls);
+            k_f64(&mut o, b.cover);
+            o.push_str("|mix=");
+            k_f64(&mut o, b.mix);
+        }
+        o
+    }
+
+    /// The key of either game without the game: the whole key of a boxing fight.
+    fn base_key(&self, feeds_fight: &[bool]) -> String {
         let mut o = String::from("fight-key 2;fighters=");
         k_list(&mut o, &self.fighters, |o, s| k_str(o, s));
         o.push_str(";arena=");

@@ -7,12 +7,17 @@ use super::*;
 impl FightFile {
     /// The canonical text: always the same bytes for the same fight file, and [`FightFile::parse`] reads it back to
     /// an equal value (floats bit for bit). A `Value::Null` in `pair_rules` cannot be written in TOML and is left out
-    /// (`validate` refuses it).
+    /// (`validate` refuses it), and a boxing fight's Bar Fight settings are not written (they read back as
+    /// [`BarSettings::DEFAULT`]).
     pub fn to_toml(&self) -> String {
         let mut o = String::new();
         // Always the newest format: the text holds format 2's settings whatever the value says.
         let _ = writeln!(o, "format = {FIGHT_FORMAT}");
         let _ = writeln!(o, "app_version = {}", w_str(&self.app_version));
+        // written only when it is not boxing (the default), so every boxing file keeps its bytes
+        if self.game != Game::Boxing {
+            let _ = writeln!(o, "game = {}", w_str(self.game.word()));
+        }
         let _ = writeln!(o, "fighters = {}", w_strs(&self.fighters));
         let _ = writeln!(o, "arena = {}", w_str(&self.arena));
         let hc: Vec<String> = self.handicap.iter().map(|&h| w_f64(h)).collect();
@@ -24,6 +29,14 @@ impl FightFile {
         }
         if let Some(tag) = &self.series_tag {
             let _ = writeln!(o, "series_tag = {}", w_str(tag));
+        }
+        // a Bar Fight's settings, all three: nothing at all for boxing, which has none
+        if self.game == Game::BarFight {
+            let b = &self.bar;
+            o.push_str("\n[bar_fight]\n");
+            let _ = writeln!(o, "balls = {}", b.balls);
+            let _ = writeln!(o, "cover = {}", w_f64(b.cover));
+            let _ = writeln!(o, "mix = {}", w_f64(b.mix));
         }
         o.push_str("\n[pair_rules]\n");
         for (k, v) in &self.pair_rules {
