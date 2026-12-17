@@ -12,6 +12,9 @@ use crate::camera::V3;
 /// White.
 pub const WHITE: V3 = [255.0, 255.0, 255.0];
 
+/// The clear middle of a [`Fx::burst`], in the kit's pixels: a fighter's ball and its ring, and a pixel more.
+const CLEAR: f64 = 20.5;
+
 /// `u` eased out (the kit's `eo`).
 pub fn eo(u: f64) -> f64 {
     let v = 1.0 - u.clamp(0.0, 1.0);
@@ -205,6 +208,28 @@ impl Fx<'_, '_> {
         let (v, k) = (self.pen.view(), self.k);
         let (c, r) = (v.at(c), r * k * v.z);
         self.pen.raw(|s| px::ink_star(s, c, r, r * 0.4, n, 0.3, col, a));
+    }
+
+    /// A star burst landing on a fighter at `c`: `n` points reaching `r` past the fighter's ring, round a clear middle,
+    /// so who was hit (its ball, its instrument and its ring's colour) shows through it (stills #12).
+    pub fn burst(&mut self, c: (f64, f64), r: f64, n: usize, col: V3, a: f64) {
+        if r <= 0.5 || n == 0 {
+            return;
+        }
+        let (v, k) = (self.pen.view(), self.k);
+        let (c, z) = (v.at(c), k * v.z);
+        let (r0, r1) = (CLEAR * z, (CLEAR + 0.8 * r) * z);
+        let half = dmath::PI / n as f64 * 0.55;
+        let spike = |i: usize| {
+            let an = i as f64 * dmath::TAU / n as f64 + 0.3;
+            let at = |an: f64, r: f64| (c.0 + dmath::cos(an) * r, c.1 + dmath::sin(an) * r);
+            [at(an - half, r0), at(an, r1), at(an + half, r0)]
+        };
+        self.pen.raw(|s| {
+            for i in 0..n {
+                px::ink_poly(s, &spike(i), col, a);
+            }
+        });
     }
 
     /// `n` chips flying out from `c` about `reach` far, `age` seconds after the strike, gone after `life`; `seed` picks

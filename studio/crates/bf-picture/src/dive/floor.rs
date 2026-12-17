@@ -1,11 +1,12 @@
 //! The floor's marks (design 5.5, 5.8, 6.2; the kit's `floor9`, `wall9`, `marks11`, `skid13`, `wallHit7`): cracks
 //! spreading and shaking before they give way, holes, walls (pad bumpers, strings, keys, fog) standing their two
-//! turns, wet squares, sticky charges, braces, rooted ice, drop marks, the mark each special leaves for the rest of
+//! turns, wet squares, sticky charges, braces, rooted ice, drop marks, the mark each special leaves until the end of
 //! the video (XV2, the picture only), a skid mark on the edge where someone went over (PO2), and the LED wall
 //! flashing where someone is pushed into it (JB1).
 //!
 //! What stands when comes from the record: the floor each turn ends with, and the events that made each mark.
-//! Every time here is the picture's time.
+//! Over the last bar every mark fades away (Ruling 43), so the stage behind the returning line-up card is frame 0's
+//! clean stage again and the video loops. Every time here is the picture's time.
 
 use std::collections::BTreeMap;
 
@@ -89,6 +90,8 @@ pub struct FloorMarks {
     skids: Vec<(Sq, Dir, f64, usize)>,
     /// Pushed into the LED wall: the column, when.
     bumps: Vec<(f64, f64)>,
+    /// When the last bar starts: the marks fade from then, and the fighters have left the stage.
+    last: f64,
 }
 
 /// How long before it lands a square that gives way starts to open, in beats.
@@ -97,8 +100,11 @@ const OPEN_BEATS: f64 = 0.5;
 /// What a special's mark keeps of its strength as each newer mark lands.
 const KEPT: f64 = 0.6;
 
-/// The least a special's mark fades to: it stays to the end (XV2).
+/// The least a special's mark fades to: it stays until the last bar (XV2).
 const FADED: f64 = 0.25;
+
+/// How long the marks take to fade over the last bar, in beats.
+const CLEAN_BEATS: f64 = 1.0;
 
 impl FloorMarks {
     /// The floor's marks in the recorded match `m` on the stage `geo`.
@@ -163,6 +169,7 @@ impl FloorMarks {
             marks: Vec::new(),
             skids: Vec::new(),
             bumps: Vec::new(),
+            last: (f64::from(m.clock.bars) - 1.0) * m.clock.bar,
         };
         let places = Places::new(m);
         for (i, turn) in m.turns.iter().enumerate() {
@@ -268,7 +275,7 @@ impl FloorMarks {
         self.walls
             .iter()
             .enumerate()
-            .filter(|(_, (s, _))| t >= s.t0 - 0.1 && t < s.t1 + 0.4)
+            .filter(|(_, (s, _))| t >= s.t0 - 0.1 && t < s.t1 + 0.4 && self.kept(t) > 0.0)
             .map(|(i, (s, _))| (self.geo.ball_at(f64::from(s.sq.c), f64::from(s.sq.r)).1 + 0.4, i))
             .collect()
     }
@@ -279,7 +286,7 @@ impl FloorMarks {
         let geo = &self.geo;
         let k = geo.k();
         let (x, y) = geo.tc(f64::from(s.sq.c), f64::from(s.sq.r));
-        let up = ease_out(seg(t, s.t0 - 0.1, s.t0 + 0.12)) * (1.0 - ease_in(seg(t, s.t1, s.t1 + 0.35)));
+        let up = ease_out(seg(t, s.t0 - 0.1, s.t0 + 0.12)) * (1.0 - ease_in(seg(t, s.t1, s.t1 + 0.35))) * self.kept(t);
         if up <= 0.0 {
             return;
         }
@@ -336,6 +343,11 @@ impl FloorMarks {
         }
     }
 
+    /// How much of the marks is left at `t`: all of it until the last bar, then fading to none over its first beat.
+    fn kept(&self, t: f64) -> f64 {
+        1.0 - seg(t, self.last, self.last + CLEAN_BEATS * self.beat)
+    }
+
     /// How strong special mark `i` is at `t`, 1 at most: it keeps [`KEPT`] of its strength as each newer mark
     /// lands, never under [`FADED`].
     fn mark_strength(&self, i: usize, t: f64) -> f64 {
@@ -349,10 +361,14 @@ impl FloorMarks {
     pub fn draw(&self, pen: &mut Pen, t: f64, fighters: &Fighters, colors: &[V3], rings: &[V3]) {
         let geo = &self.geo;
         let k = geo.k();
+        let kept = self.kept(t);
+        if kept <= 0.0 {
+            return;
+        }
         let col = |f: usize, of: &[V3]| of.get(f).copied().unwrap_or([200.0; 3]);
         // the specials' marks (marks11), under everything else
         for (i, &(sq, t0, f)) in self.marks.iter().enumerate().filter(|(_, m)| t >= m.1) {
-            let a = seg(t, t0, t0 + 0.4) * self.mark_strength(i, t);
+            let a = seg(t, t0, t0 + 0.4) * self.mark_strength(i, t) * kept;
             let (x, y) = geo.tc(f64::from(sq.c), f64::from(sq.r));
             let sy = geo.ch / geo.cw;
             let c = col(f, colors);
@@ -382,7 +398,7 @@ impl FloorMarks {
             }
         }
         for s in self.wet.iter().filter(|s| t >= s.t0 && t <= s.t1 + 0.4) {
-            let a = seg(t, s.t0, s.t0 + 0.25) * (1.0 - seg(t, s.t1, s.t1 + 0.4));
+            let a = seg(t, s.t0, s.t0 + 0.25) * (1.0 - seg(t, s.t1, s.t1 + 0.4)) * kept;
             let (x, y, w, h) = geo.sq_rect(f64::from(s.sq.c), f64::from(s.sq.r), 2.0);
             let sh = (t * 0.6 + f64::from(s.sq.c) * 0.37 + f64::from(s.sq.r) * 0.21).rem_euclid(1.0);
             pen.rrect(x, y, w, h, 4.0 * k, hex(0x3ab8ff), 0.45 * a);
@@ -402,7 +418,7 @@ impl FloorMarks {
             );
         }
         for &(sq, d, t0, f) in self.skids.iter().filter(|s| t >= s.2) {
-            let a = seg(t, t0, t0 + 0.3);
+            let a = seg(t, t0, t0 + 0.3) * kept;
             let (x, y) = geo.tc(f64::from(sq.c), f64::from(sq.r));
             let (dx, dy) = (f64::from(d.dc), f64::from(d.dr));
             let (px, py) = (-dy, dx);
@@ -427,7 +443,13 @@ impl FloorMarks {
             let pulse = 0.5 + 0.5 * dmath::sin(t * 12.0);
             let c = col(f, rings);
             let sy = geo.ch / geo.cw;
-            pen.ellipse((x, y), geo.cw * 0.42, geo.cw * 0.42 * sy, c, 0.18 + 0.12 * pulse);
+            pen.ellipse(
+                (x, y),
+                geo.cw * 0.42,
+                geo.cw * 0.42 * sy,
+                c,
+                (0.18 + 0.12 * pulse) * kept,
+            );
             for i in 0..4 {
                 let an = f64::from(i) * dmath::TAU / 4.0 + dmath::PI / 4.0;
                 let (r0, r1) = (geo.cw * 0.18, geo.cw * 0.4);
@@ -436,7 +458,7 @@ impl FloorMarks {
                     (x + dmath::cos(an) * r1, y + dmath::sin(an) * r1 * sy),
                     2.4 * k,
                     c,
-                    0.9,
+                    0.9 * kept,
                 );
             }
         }
@@ -459,11 +481,11 @@ impl FloorMarks {
                     cy + dmath::sin(an + 0.35) * len * 0.4,
                 );
                 let end = (cx + dmath::cos(an) * len, cy + dmath::sin(an) * len * 0.8);
-                pen.line((cx, cy), mid, 2.4 * k, INK, 0.92);
-                pen.line(mid, end, 2.4 * k, INK, 0.92);
+                pen.line((cx, cy), mid, 2.4 * k, INK, 0.92 * kept);
+                pen.line(mid, end, 2.4 * k, INK, 0.92 * kept);
             }
             let edge = 0.55 + 0.45 * late * (0.5 + 0.5 * dmath::sin(t * 20.0));
-            outline(pen, (x, y, w, h), 2.2 * k, hex(0xff4a3a), edge);
+            outline(pen, (x, y, w, h), 2.2 * k, hex(0xff4a3a), edge * kept);
         }
         for s in self.holes.iter().filter(|s| t >= s.t0 && t < s.t1) {
             let (x, y, w, h) = geo.sq_rect(f64::from(s.sq.c), f64::from(s.sq.r), 1.0);
@@ -474,10 +496,10 @@ impl FloorMarks {
                 w * u,
                 h * u,
                 hex(0x05030a),
-                1.0,
+                kept,
             );
-            pen.rect(x, y, w, 4.0 * k * u, [0.0; 3], 1.0);
-            pen.rect(x, y + h - 2.0 * k, w, 2.0 * k * u, hex(0x3a3040), 0.8);
+            pen.rect(x, y, w, 4.0 * k * u, [0.0; 3], kept);
+            pen.rect(x, y + h - 2.0 * k, w, 2.0 * k * u, hex(0x3a3040), 0.8 * kept);
             if t - s.t0 < 0.6 {
                 let c = pen.view().at((x + w / 2.0, y + h / 2.0));
                 let z = pen.view().z;
@@ -486,7 +508,7 @@ impl FloorMarks {
             }
         }
         // at the fighters' feet: braces (the kit's brace) and ice
-        for &(f, t0, _) in self.braces.iter().filter(|b| t >= b.1 && t < b.2) {
+        for &(f, t0, _) in self.braces.iter().filter(|b| t >= b.1 && t < b.2 && t < self.last) {
             let Some(((x, y), r)) = fighters.ball(f, t) else {
                 continue;
             };
@@ -507,7 +529,7 @@ impl FloorMarks {
                 );
             }
         }
-        for &(f, t0, t1) in self.roots.iter().filter(|b| t >= b.1 && t < b.2 + 0.3) {
+        for &(f, t0, t1) in self.roots.iter().filter(|b| t >= b.1 && t < b.2 + 0.3 && t < self.last) {
             let Some(((x, y), r)) = fighters.ball(f, t) else {
                 continue;
             };
@@ -534,7 +556,8 @@ impl FloorMarks {
     /// the side it was struck from, with an arrow the way it will send them.
     pub fn draw_stickies(&self, pen: &mut Pen, t: f64, fighters: &Fighters, rings: &[V3]) {
         let k = self.geo.k();
-        for s in self.stickies.iter().filter(|s| t >= s.t0 && t < s.t1) {
+        // on the fighters while they stand on the stage, until the line-up card takes them back
+        for s in self.stickies.iter().filter(|s| t >= s.t0 && t < s.t1 && t < self.last) {
             let Some(((x, y), r)) = fighters.ball(s.on, t) else {
                 continue;
             };
@@ -721,8 +744,14 @@ mod tests {
             assert_eq!(floor.cracks, turn.floor.cracks, "turn {} cracks", turn.n);
             assert_eq!(floor.wet, turn.floor.wet, "turn {} wet", turn.n);
         }
-        // a hole, once open, is drawn dark at every later turn's end and in the last frame
-        let ends: Vec<f64> = m.turns.iter().map(|t| t.t_end - 1e-6).chain([60.99]).collect();
+        // a hole, once open, is drawn dark at every later turn's end and until the last bar
+        let ends: Vec<f64> = m
+            .turns
+            .iter()
+            .map(|t| t.t_end - 1e-6)
+            .chain([marks.last - 1e-6])
+            .filter(|&t| t < marks.last)
+            .collect();
         let colours = vec![[200.0; 3]; m.fighters.len()];
         for &(t0, sq) in &falls {
             for &t in ends.iter().filter(|&&t| t > t0 + 0.2) {
@@ -818,5 +847,36 @@ mod tests {
         assert!(at(&ffa, out - 0.5) > 20, "drawn while its owner is in");
         assert_eq!(at(&ffa, out + 0.5), 0, "not drawn once its owner is out");
         assert!(at(&squads, out + 0.5) > 20);
+    }
+
+    /// Ruling 43: over the last bar every mark (the specials' marks, skids, holes, cracks, wet squares, walls,
+    /// stickies, braces, ice) fades away, so the stage behind the returning line-up card is frame 0's clean stage.
+    #[test]
+    fn the_stage_is_clean_again_by_the_last_bar() {
+        let lit = |marks: &FloorMarks, fighters: &Fighters, n: usize, t: f64| {
+            let mut img: Rgb8 = Img::new(360, 640, 3);
+            let colours = vec![[200.0; 3]; n];
+            let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
+            marks.draw(&mut pen, t, fighters, &colours, &colours);
+            marks.draw_stickies(&mut pen, t, fighters, &colours);
+            for (_, i) in marks.walls_at(t) {
+                marks.draw_wall(&mut pen, i, t);
+            }
+            img.data.chunks(3).filter(|p| p.iter().any(|&v| v > 0)).count()
+        };
+        let mut marked = 0;
+        for (i, m) in super::super::tests::matches().iter().chain([cracking()]).enumerate() {
+            let geo = Geo::new(m.stage);
+            let (marks, fighters) = (FloorMarks::new(m, &geo), Fighters::new(m, &geo));
+            let n = m.fighters.len();
+            if lit(&marks, &fighters, n, marks.last - 1e-3) > 0 {
+                marked += 1;
+            }
+            let clean = marks.last + CLEAN_BEATS * marks.beat;
+            for t in [clean, clean + 0.5, 60.99] {
+                assert_eq!(lit(&marks, &fighters, n, t), 0, "match {i}: marks at {t:.2}");
+            }
+        }
+        assert!(marked > 10, "{marked} matches with marks before the last bar");
     }
 }

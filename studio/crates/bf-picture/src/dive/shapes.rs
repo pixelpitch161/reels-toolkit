@@ -125,13 +125,13 @@ pub(super) fn draw_strike(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f
     }
 }
 
-/// A white star on every fighter a strike hit, as it lands.
+/// A star burst round every fighter a strike hit, as it lands (its middle clear, so who was hit shows).
 pub(super) fn impact(fx: &mut Fx, scene: &Scene, s: &Strike, age: f64, col: V3) {
     if !(0.0..0.35).contains(&age) {
         return;
     }
     for h in &s.hits {
-        fx.star(scene.at(h.at), 24.0 * bump(seg(age, 0.0, 0.33)), 8, col, 1.0);
+        fx.burst(scene.at(h.at), 24.0 * bump(seg(age, 0.0, 0.33)), 8, col, 1.0);
     }
 }
 
@@ -705,7 +705,7 @@ fn lob(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look, age: f64) {
         } else {
             fx.shock(ground, 84.0, seg(age, 0.0, 0.55), col, flat);
         }
-        fx.star(land, 36.0 * bump(seg(age, 0.0, 0.35)), 10, hi, 1.0);
+        fx.burst(land, 36.0 * bump(seg(age, 0.0, 0.35)), 10, hi, 1.0);
         fx.chips(land, age, 0.6, 14, 9, 140.0, hex(0x8a8a9a));
     }
     if look.motif == Motif::BeachBall && (0.0..0.6).contains(&age) {
@@ -1146,7 +1146,7 @@ fn crack(fx: &mut Fx, scene: &Scene, s: &Strike, look: Look, age: f64) {
             }
         }
         if (0.0..0.35).contains(&age) {
-            fx.star((cx, cy - 4.0 * k), 26.0 * bump(seg(age, 0.0, 0.35)), 8, WHITE, 1.0);
+            fx.burst((cx, cy - 4.0 * k), 26.0 * bump(seg(age, 0.0, 0.35)), 8, WHITE, 1.0);
             fx.chips((cx, cy), age, 0.35, 8, seed + i as u64, 80.0, hex(0x8a7a6a));
         }
     }

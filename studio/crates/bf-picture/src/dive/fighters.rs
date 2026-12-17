@@ -483,7 +483,7 @@ impl Fighters {
                     if *roll {
                         let (first, last) = (sq_f(path[0]), sq_f(path[n]));
                         let sign = if last.0 < first.0 { -1.0 } else { 1.0 };
-                        p.angle = sign * f * self.geo.cw / self.geo.ball_r();
+                        p.angle = sign * f * self.geo.cw / ball_radius(&self.geo);
                     }
                     p
                 }
@@ -555,7 +555,7 @@ impl Fighters {
     /// Fighter `f`'s ball at `t`: its world middle and radius, if it is on (or over) the stage.
     pub fn ball(&self, f: usize, t: f64) -> Option<((f64, f64), f64)> {
         let p = self.pose(f, t)?;
-        Some((self.at(&p), self.geo.ball_r() * p.scale))
+        Some((self.at(&p), ball_radius(&self.geo) * p.scale))
     }
 
     /// How a fighter's ball is pressed at `t`: white flash, squash (below 1 flat, above 1 tall), red ring
@@ -600,7 +600,7 @@ impl Fighters {
         draw_extra: &dyn Fn(&mut Pen, usize),
     ) {
         let geo = &self.geo;
-        let (r0, k) = (geo.ball_r(), geo.k());
+        let (r0, k) = (ball_radius(geo), geo.k());
         let mut list: Vec<(f64, Option<usize>, usize)> = Vec::new();
         let shown = t >= self.shown.0 && t < self.shown.1;
         for f in (0..self.segs.len()).filter(|_| shown) {
@@ -648,6 +648,25 @@ impl Fighters {
     }
 }
 
+/// The kit's ball radius (`BR`) on its 44 px square: the ball is 0.73 of a square across.
+const KIT_BALL: f64 = 16.0;
+
+/// A fighter's ball radius on the stage `geo`: the kit's size against its square (stills #11).
+pub(super) fn ball_radius(geo: &Geo) -> f64 {
+    KIT_BALL * geo.k()
+}
+
+/// The radius of the ring round a ball of radius `r`, `k` the stage's size against the kit's: close round the ball,
+/// so two fighters on neighbouring squares (one behind the other too) keep their rings apart.
+pub(super) fn ring_radius(r: f64, k: f64) -> f64 {
+    r + 1.7 * k
+}
+
+/// How wide a fighter's ring is.
+pub(super) fn ring_width(k: f64) -> f64 {
+    2.0 * k
+}
+
 /// How a ball is drawn.
 pub(super) struct BallLook {
     /// Its colour, when it has no sprite.
@@ -686,10 +705,20 @@ pub(super) fn ball(pen: &mut Pen, sprites: Option<&BallSprites>, c: (f64, f64), 
             );
         }
     }
+    // the hit flash (stills #12): a light wash and a white halo outside the ring, so the instrument and the ring's
+    // colour stay readable
     if look.white > 0.0 {
-        pen.ellipse(c, r * sx, r * sy, WHITE, 0.8 * look.white * a);
+        pen.ellipse(c, r * sx, r * sy, WHITE, 0.3 * look.white * a);
+        let halo = ring_radius(r, k) + ring_width(k) / 2.0 + 1.5 * k;
+        pen.ring(
+            c,
+            halo + 3.0 * k * (1.0 - look.white),
+            2.0 * k,
+            WHITE,
+            0.9 * look.white * a,
+        );
     }
-    pen.ring(c, r + 3.5 * k, 2.6 * k, look.ring, 0.92 * a);
+    pen.ring(c, ring_radius(r, k), ring_width(k), look.ring, a);
 }
 
 /// The wind-up (IA4): the mover's ring fills round from the top, then flashes as it strikes.
@@ -699,8 +728,8 @@ fn windup(pen: &mut Pen, c: (f64, f64), r: f64, k: f64, ring: V3, t: f64, w: &Wi
         let u = seg(t, w.t0, w.t1);
         pen.arc(
             c,
-            r + 3.5 * k,
-            4.6 * k,
+            ring_radius(r, k),
+            3.6 * k,
             top,
             top + dmath::TAU * u,
             mix(ring, WHITE, 0.35),
@@ -708,7 +737,13 @@ fn windup(pen: &mut Pen, c: (f64, f64), r: f64, k: f64, ring: V3, t: f64, w: &Wi
         );
     } else {
         let f = flash(t, w.t1, 0.25);
-        pen.ring(c, r + 3.5 * k + 6.0 * k * (1.0 - f), 3.0 * k, mix(ring, WHITE, 0.6), f);
+        pen.ring(
+            c,
+            ring_radius(r, k) + 6.0 * k * (1.0 - f),
+            3.0 * k,
+            mix(ring, WHITE, 0.6),
+            f,
+        );
     }
 }
 
@@ -891,5 +926,149 @@ pub(super) mod tests {
         assert!(fs.fx(1, t1 + 0.05).2 > 0.5, "the teammate's ring is red");
         assert_eq!(fs.fx(1, t1 + 0.7).2, 0.0, "for 0.6 s");
         assert_eq!(fs.fx(2, t2 + 0.05).2, 0.0, "an enemy's is not");
+    }
+
+    /// Stills #11: a fighter is the kit's size against its square (the ball about 0.73 of a square), and the rings
+    /// of two fighters on neighbouring squares (side by side, or one behind the other) never touch.
+    #[test]
+    fn neighbours_rings_never_touch() {
+        for n in 3..=8u8 {
+            let geo = Geo::new(n);
+            let r = ball_radius(&geo);
+            assert!(
+                (2.0 * r / geo.cw - 16.0 / 22.0).abs() < 0.01,
+                "{n}: ball {r} for a square {}",
+                geo.cw
+            );
+            let outer = ring_radius(r, geo.k()) + ring_width(geo.k()) / 2.0;
+            assert!(
+                2.0 * outer < geo.ch - 0.5,
+                "{n}: rings {outer} for a square {} deep",
+                geo.ch
+            );
+            assert!(
+                2.0 * outer < geo.cw - 0.5,
+                "{n}: rings {outer} for a square {} wide",
+                geo.cw
+            );
+        }
+    }
+
+    /// Stills #12: on every hit's landing (and the 0.15 s after it), the frame still shows who was hit: its ring's
+    /// colour all round it and its own colour in its middle, never a blank white disc, whatever the power draws.
+    #[test]
+    fn a_hit_fighter_stays_who_it_is() {
+        use super::super::pen::View;
+        use super::super::{DiveArt, DivePicture, cam_at, picture_time};
+        use crate::camera::V3;
+        use std::sync::Arc;
+        // the squared distance between a pixel and a colour
+        let dist2 = |a: &[u8], b: V3| {
+            (0..3)
+                .map(|k| {
+                    let d = f64::from(a[k]) - b[k];
+                    d * d
+                })
+                .sum::<f64>()
+        };
+        let near = |a: &[u8], b: V3, d: f64| dist2(a, b) < d * d;
+        let mut seen = 0;
+        for (i, m) in matches().iter().enumerate() {
+            let n = m.fighters.len();
+            let own = [
+                [200, 40, 40],
+                [40, 150, 60],
+                [40, 80, 200],
+                [210, 110, 20],
+                [120, 40, 190],
+                [20, 140, 140],
+            ];
+            let colors: Vec<[u8; 3]> = (0..n).map(|f| own[f % own.len()]).collect();
+            let rings = vec![
+                [250, 60, 170],
+                [60, 230, 90],
+                [240, 160, 40],
+                [150, 90, 250],
+                [40, 210, 240],
+                [230, 230, 60],
+            ];
+            let art = DiveArt {
+                names: m.fighters.iter().map(|f| f.name.clone()).collect(),
+                colors: colors.clone(),
+                rings: rings.clone(),
+                fps: 30,
+                ..DiveArt::default()
+            };
+            let pic = DivePicture::new(Arc::new(m.clone()), art);
+            let fs = &pic.fighters;
+            for h in &fs.hits {
+                // the frames whose picture time falls on the hit's landing
+                let f0 = (h.t * 30.0).floor() as usize;
+                for f in f0..f0 + 6 {
+                    let t = f as f64 / 30.0;
+                    let tp = picture_time(m, t);
+                    if tp < h.t || tp >= h.t + 0.15 || t >= fs.shown.1 {
+                        continue;
+                    }
+                    let Some(p) = fs.pose(h.who, tp).filter(|p| p.fall.is_none() && p.alpha > 0.99) else {
+                        continue;
+                    };
+                    let (cx, cy, z) = cam_at(&pic.cam, t);
+                    let v = View::frame(cx, cy, z);
+                    let img = pic.frame(f);
+                    let r = ball_radius(&pic.geo) * z;
+                    // squashed, the ball keeps its bottom where it stands
+                    let (x, y) = v.at(fs.at(&p));
+                    let y = y + r * (1.0 - fs.fx(h.who, tp).1);
+                    // on the screen, and not under the top bar (the camera's framing, stills #6)
+                    if x < r + 4.0 || x > 356.0 - r || y < r + 160.0 || y > 636.0 - r {
+                        continue;
+                    }
+                    let ring = rings[m.fighters[h.who].side as usize].map(f64::from);
+                    let ok = |dx: f64, dy: f64, want: V3, d: f64| {
+                        let (px, py) = ((x + dx).round(), (y + dy).round());
+                        (0.0..360.0).contains(&px)
+                            && (0.0..640.0).contains(&py)
+                            && near(img.px(px as usize, py as usize), want, d)
+                    };
+                    let rr = ring_radius(r / z, pic.geo.k()) * z;
+                    let around = (0..24)
+                        .filter(|&j| {
+                            let an = f64::from(j) * dmath::TAU / 24.0;
+                            [-1.0, 0.0, 1.0].iter().any(|&d| {
+                                let (dx, dy) = (dmath::cos(an) * (rr + d), dmath::sin(an) * (rr + d));
+                                // a teammate's ring blinks red (CO2)
+                                ok(dx, dy, ring, 110.0) || (h.friendly && ok(dx, dy, FRIENDLY, 110.0))
+                            })
+                        })
+                        .count();
+                    // the middle: its own colour (lit by the spot, washed a little by the flash), not a white disc
+                    let pts: Vec<(f64, f64)> = (-4..=4)
+                        .flat_map(|a| (-4..=4).map(move |b| (f64::from(a) / 6.0, f64::from(b) / 6.0)))
+                        .filter(|(a, b)| a * a + b * b <= 0.5)
+                        .collect();
+                    let white = [255.0; 3];
+                    let mid = |a: f64, b: f64| {
+                        let (px, py) = ((x + a * r).round(), (y + b * r).round());
+                        if !(0.0..360.0).contains(&px) || !(0.0..640.0).contains(&py) {
+                            return false;
+                        }
+                        let p = img.px(px as usize, py as usize);
+                        // never washed (nearly) white
+                        dist2(p, white) > 70.0 * 70.0
+                    };
+                    let middle = pts.iter().filter(|&&(a, b)| mid(a, b)).count() * 5 / pts.len();
+                    assert!(
+                        around >= 4 && middle >= 1,
+                        "match {i} frame {f}: fighter {} hit at {:.3}: ring shows at {around} of 24, the middle not \
+                         white in {middle} fifths",
+                        h.who,
+                        h.t
+                    );
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 100, "{seen} hit frames looked at");
     }
 }
