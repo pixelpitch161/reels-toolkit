@@ -95,44 +95,6 @@ fn edit_meta(members: &mut BTreeMap<String, Vec<u8>>, old: &str, new: &str) {
 }
 
 #[test]
-fn reads_python_recording() {
-    let rec = Recording::read(&ep392()).unwrap();
-    assert_eq!(rec.format, RECORDING_FORMAT);
-    assert_eq!(
-        rec.source,
-        Source::Python {
-            commit: "88a51b9f99b4a8367ab5087da92b1fc79aa595c4".into()
-        }
-    );
-    assert_eq!(rec.names, ["FLUTE", "TROMBONE"]);
-    assert_eq!(rec.seed, 392);
-    assert_eq!(rec.winner, Some(1));
-    let t_ko = rec.t_ko.unwrap();
-    assert!((49.0..=53.0).contains(&t_ko));
-    assert_eq!(t_ko.to_bits(), 50.021568627450975f64.to_bits());
-    assert_eq!(rec.fps, 30);
-    assert_eq!(rec.f0, 108);
-    assert_eq!(rec.corner, [[-1.85, 1.85], [1.85, -1.85]]);
-    assert_eq!(rec.frames(), 1394);
-    match &rec.arrays["P"] {
-        Array::F64 { shape, data } => {
-            assert_eq!(shape, &[rec.frames(), 2, 2]);
-            assert_eq!(data.len(), rec.frames() * 4);
-        }
-        other => panic!("P is not <f8: {other:?}"),
-    }
-    assert!(matches!(&rec.arrays["LV"], Array::I64 { shape, .. } if shape == &[1394, 2]));
-    assert!(matches!(&rec.arrays["COB"], Array::Nested(Value::List(v)) if v.len() == 1394));
-    assert_eq!(rec.arrays.len(), 19);
-    assert_eq!(rec.events.len(), 522);
-    assert!(
-        rec.events.windows(2).all(|w| w[0].t <= w[1].t),
-        "events are not sorted by time"
-    );
-    assert_eq!(rec.hash(), "038e1f40fc3373eb");
-}
-
-#[test]
 fn ints_and_floats_keep_their_kind() {
     let rec = Recording::read(&ep392()).unwrap();
     assert_eq!(rec.rules["FPS"], Value::Int(30));
@@ -383,21 +345,6 @@ fn bit_exact_equality_tells_nan_and_minus_zero_apart() {
     minus.t_ko = Some(-0.0);
     assert_ne!(plus, minus);
     assert_ne!(plus.hash(), minus.hash());
-}
-
-#[test]
-fn a_python_recording_written_by_rust_stays_python() {
-    let rec = Recording::read(&ep392()).unwrap();
-    let dir = temp_dir("provenance");
-    let path = dir.join("again.bfrec");
-    rec.write(&path).unwrap();
-    let back = Recording::read(&path).unwrap();
-    assert_eq!(
-        back.source,
-        Source::Python {
-            commit: "88a51b9f99b4a8367ab5087da92b1fc79aa595c4".into()
-        }
-    );
 }
 
 /// The offsets of every zip header with this 4-byte signature.

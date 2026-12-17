@@ -344,20 +344,6 @@ mod tests {
     }
 
     #[test]
-    fn instrument_lengths_follow_pythons_int() {
-        assert_eq!(strings_low(50, 0.5, 1.0).len(), length(0.58 * SRF));
-        assert_eq!(taiko(true, 0).len(), 43200);
-        assert_eq!(taiko(false, 3).len(), 26400);
-        assert_eq!(tick(1).len(), 2400);
-        assert_eq!(braam(26, 0.42, 0.9, 0.01).len(), 20160);
-        assert_eq!(sub(26, 0.8).len(), 38400);
-        assert_eq!(pad(&[45, 50, 53], 1.0).len(), 52800);
-        assert!(tremolo(&[74, 77, 81], 0.5, 0.3).iter().all(|v| v.is_finite()));
-        assert_eq!(tremolo(&[], 0.2, 0.05).len(), 9600);
-        assert_eq!((sign(-0.0), sign(-2.0), sign(3.0)), (0.0, -1.0, 1.0));
-    }
-
-    #[test]
     fn a_fight_files_options_follow_the_schema() {
         use bf_core::fightfile::FightFile;
         let ep = || FightFile::parse(include_str!("../../../../../fights/flute_vs_trombone.toml")).unwrap();

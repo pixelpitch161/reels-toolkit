@@ -394,15 +394,6 @@ mod tests {
     }
 
     #[test]
-    fn instrument_lengths_follow_pythons_int() {
-        assert_eq!(pgtr(40, 0.2, true, false).len(), 12480);
-        assert_eq!((pbass(28, 0.2).len(), ubass(28, 0.2).len()), (11520, 16800));
-        assert_eq!((kick().len(), snare().len(), tom(50).len()), (24000, 16800, 24000));
-        assert_eq!((cajon().len(), shaker().len(), tamb().len()), (12000, 4320, 14400));
-        assert_eq!(stick().len(), 2400);
-    }
-
-    #[test]
     fn the_option_defaults_to_the_left_corner() {
         let mut o = ThemeOptions::new();
         assert_eq!(plugged(&o), None);

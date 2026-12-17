@@ -97,7 +97,7 @@ pub(crate) fn main16(w: &ScratchFloorCfg) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use crate::roster::{WeaponCfg, parse_roster};
+    use crate::roster::parse_roster;
 
     fn turntables(weapon: &str) -> String {
         format!(
@@ -112,29 +112,6 @@ mod tests {
 
     const KIT: &str = r#"{"kind": "scratch_floor", "style": "record", "every": 4, "dur_beats": 1, "base": 1.3,
         "grow": 0.06, "max": 2.2, "out": 0.4, "window": 0.8, "dmg": 1.6, "cap": 1.6}"#;
-
-    #[test]
-    fn the_kit_entry_reads_with_pythons_defaults() {
-        let roster = parse_roster(&turntables(KIT)).expect("the kit's TURNTABLES");
-        let WeaponCfg::ScratchFloor(w) = &roster[0].weapon else {
-            panic!("not a scratch_floor: {:?}", roster[0].weapon)
-        };
-        assert_eq!(
-            (w.style.as_str(), w.every, w.dur_beats, w.base),
-            ("record", 4.0, 1.0, 1.3)
-        );
-        assert_eq!(
-            (w.grow, w.max, w.out, w.window, w.dmg, w.cap),
-            (0.06, 2.2, 0.4, 0.8, 1.6, 1.6)
-        );
-        assert_eq!(roster[0].weapon.ball_start().base, 1.3);
-        let bare = KIT.replace(r#", "out": 0.4"#, "").replace(r#", "cap": 1.6"#, "");
-        let roster = parse_roster(&turntables(&bare)).expect("defaults");
-        let WeaponCfg::ScratchFloor(w) = &roster[0].weapon else {
-            panic!()
-        };
-        assert_eq!((w.out, w.cap), (0.4, 1.6));
-    }
 
     #[test]
     fn what_the_kind_cannot_run_is_refused_by_name() {

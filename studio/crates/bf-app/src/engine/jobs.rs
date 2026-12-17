@@ -335,7 +335,7 @@ fn render(
             }
             Err(e) => {
                 let mut ends = steps.failed_at(&e);
-                ends.push(failure(&e, None));
+                ends.push(failure(&e));
                 (ends, None)
             }
         }
@@ -407,50 +407,9 @@ pub fn step_of_stage(name: &str) -> Option<StepKey> {
     })
 }
 
-/// A line of the check list as a failed job's headline names it ("Stopped at the loudness check").
-pub fn check_title(key: StepKey) -> &'static str {
-    match key {
-        StepKey::Soundtrack => "building the soundtrack",
-        StepKey::SafeZone => "the safe zone check",
-        StepKey::Focus => "the focus check",
-        StepKey::Loudness => "the loudness check",
-        StepKey::Band => "the fighters-above-the-music check",
-        StepKey::Flashes => "the flash check",
-        StepKey::LoopPoint => "the loop check",
-        StepKey::Frames => "drawing the frames",
-        StepKey::Encode => "encoding",
-        StepKey::Verify => "the check of the finished video",
-    }
-}
-
-/// What a job that stopped with `error` tells the owner: what stopped it, the numbers, and what to do next.
-/// `failed` is the check that failed when the caller knows it apart from the error; an `ExportError::Check`
-/// carries its own.
-pub fn failure(error: &ExportError, failed: Option<&CheckResult>) -> JobUpdate {
-    let failed = failed.or(match error {
-        ExportError::Check(r) => Some(r),
-        _ => None,
-    });
-    if let Some(r) = failed
-        && let Some(key) = step_of_check(r.name)
-    {
-        let (advice, hint) = match key {
-            StepKey::Loudness | StepKey::Band => (
-                "Open it in Music to see the levels, or try another seed, then queue it again.",
-                FailHint::OpenInMusic,
-            ),
-            StepKey::Verify => (
-                "Queue it again; if it stops here twice, try another seed.",
-                FailHint::None,
-            ),
-            _ => ("Try another seed, then queue it again.", FailHint::OpenInSeeds),
-        };
-        return JobUpdate::Failed {
-            headline: format!("Stopped at {}", check_title(key)),
-            detail: format!("{} Nothing was saved. {advice}", plain(&r.summary)),
-            hint,
-        };
-    }
+/// What a job that stopped with `error` tells the owner: what stopped it, and what to do next. No check stops a
+/// render (`bf_export::checks::never_stop`), so a failed check never ends here.
+pub fn failure(error: &ExportError) -> JobUpdate {
     let text = plain(error);
     match error {
         // The app's own copy that is damaged, the BALLFIGHT_FFMPEG setting that names something wrong, or an
@@ -817,47 +776,11 @@ mod tests {
             let want = matches!(s, "soundtrack" | "frames" | "encode" | "verify");
             assert_eq!(step_of_stage(s).is_some(), want, "{s}");
         }
-        assert_eq!(check_title(StepKey::Band), "the fighters-above-the-music check");
-        assert_eq!(check_title(StepKey::Verify), "the check of the finished video");
     }
 
-    // Review Focus 4
     #[test]
-    fn a_failed_check_is_named_with_its_numbers() {
-        let summary = "The opening is 2.1 dB quieter than the ending, and the limit is 1.5 dB.";
-        let r = result("levels", false, summary);
-        let JobUpdate::Failed { headline, detail, hint } = failure(&ExportError::Check(r.clone()), Some(&r)) else {
-            panic!("not a failure");
-        };
-        assert_eq!(headline, "Stopped at the loudness check");
-        assert!(
-            detail.starts_with(summary) && detail.contains("Nothing was saved."),
-            "{detail}"
-        );
-        assert_eq!(hint, FailHint::OpenInMusic);
-        assert_eq!(
-            detail,
-            format!(
-                "{summary} Nothing was saved. Open it in Music to see the levels, or try another seed, then queue it \
-                 again."
-            )
-        );
-        // the other kinds
-        let r = result("safezone", false, "A caption sticks out at 3.20 s.");
-        let JobUpdate::Failed { headline, hint, .. } = failure(&ExportError::Check(r), None) else {
-            panic!("not a failure")
-        };
-        assert_eq!(
-            (headline.as_str(), hint),
-            ("Stopped at the safe zone check", FailHint::OpenInSeeds)
-        );
-        let r = result("mp4_length", false, "The video is 2 s short.");
-        let JobUpdate::Failed { detail, hint, .. } = failure(&ExportError::Check(r), None) else {
-            panic!("not a failure")
-        };
-        assert!(detail.ends_with("Queue it again; if it stops here twice, try another seed."));
-        assert_eq!(hint, FailHint::None);
-        let JobUpdate::Failed { headline, detail, hint } = failure(&ExportError::Ffmpeg("gone.".into()), None) else {
+    fn a_failed_job_says_what_stopped_it() {
+        let JobUpdate::Failed { headline, detail, hint } = failure(&ExportError::Ffmpeg("gone.".into())) else {
             panic!("not a failure")
         };
         assert_eq!(
@@ -872,7 +795,7 @@ mod tests {
         // wrong program, is said as the export says it, not as "ffmpeg was not found".
         let own = "The app's own ffmpeg is missing from C:\\BALLFIGHT Studio\\ffmpeg, so no video can be made; install the \
                    app again.";
-        let JobUpdate::Failed { headline, detail, hint } = failure(&ExportError::Ffmpeg(own.into()), None) else {
+        let JobUpdate::Failed { headline, detail, hint } = failure(&ExportError::Ffmpeg(own.into())) else {
             panic!("not a failure")
         };
         assert_eq!(headline, "The app's own ffmpeg cannot be used");
@@ -886,14 +809,14 @@ mod tests {
              ffmpeg; name ffmpeg.exe itself.",
             bf_export::encode::ENV
         );
-        let JobUpdate::Failed { headline, detail, hint } = failure(&ExportError::Ffmpeg(setting), None) else {
+        let JobUpdate::Failed { headline, detail, hint } = failure(&ExportError::Ffmpeg(setting)) else {
             panic!("not a failure")
         };
         assert_eq!(headline, "ffmpeg cannot be used");
         assert!(detail.contains("name ffmpeg.exe itself"), "{detail}");
         assert_eq!(hint, FailHint::InstallFfmpeg);
         // The export's own sentence is the whole detail where it already says what was saved: once, and true.
-        let said = |e: ExportError| match failure(&e, None) {
+        let said = |e: ExportError| match failure(&e) {
             JobUpdate::Failed { headline, detail, hint } => (headline, detail, hint),
             other => panic!("{other:?}"),
         };

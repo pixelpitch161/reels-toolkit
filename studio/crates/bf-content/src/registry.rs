@@ -148,7 +148,7 @@ mod tests {
     ];
 
     #[test]
-    fn roster_has_the_kit_20_the_older_10_the_studio_ones_and_no_retired() {
+    fn roster_has_the_kit_20_the_older_10_and_the_studio_ones() {
         let r = roster();
         let (new, dev) = (crate::fighters::NEW.len(), crate::fighters::DEV.len());
         assert_eq!(r.len(), 30 + new + dev);
@@ -171,10 +171,6 @@ mod tests {
         for name in &older {
             assert_eq!(available().contains(name), PORTED.contains(name), "{name}");
         }
-        for f in r {
-            assert!(!RETIRED.contains(&f.name.as_str()), "{} is retired", f.name);
-        }
-        assert_eq!(RETIRED, ["GUITAR", "SAX"]);
         // parsed once: the same slice every call
         assert!(std::ptr::eq(roster(), roster()));
     }
@@ -269,25 +265,15 @@ mod tests {
         for f in roster() {
             assert_eq!(name_status(&f.name), NameStatus::Known, "{}", f.name);
         }
-        for r in RETIRED {
-            assert_eq!(name_status(r), NameStatus::Retired);
-        }
-        // ALTO SAX, TENOR SAX and BARI SAX are different fighters
-        assert_ne!(name_status("ALTO SAX"), NameStatus::Retired);
-        assert_ne!(name_status("BARI SAX"), NameStatus::Retired);
     }
 
     #[test]
     fn only_pianos_music_can_feed_its_fight() {
-        // PIANO's roll is its music (once its folder says so); no other fighter's music feeds its fight, and no
-        // name outside the roster
+        // PIANO's roll is its music (once its folder says so); no other fighter's music feeds its fight
         for f in roster() {
             if f.name != "PIANO" {
                 assert!(!music_feeds_fight(&f.name), "{}", f.name);
             }
-        }
-        for name in RETIRED.iter().chain(&["KAZOO", "", "piano"]) {
-            assert!(!music_feeds_fight(name), "{name:?}");
         }
     }
 

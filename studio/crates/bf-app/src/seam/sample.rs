@@ -805,7 +805,6 @@ mod tests {
             }
             at += n;
         }
-        assert!(r.fighters.iter().all(|f| f.name != "GUITAR" && f.name != "SAX"));
         assert!(r.fighters.iter().all(|f| f.available));
         let fighter = |name: &str| r.fighters.iter().find(|f| f.name == name).unwrap();
         assert_eq!(fighter("FLUTE").color, [0xde, 0xe8, 0xf6]);

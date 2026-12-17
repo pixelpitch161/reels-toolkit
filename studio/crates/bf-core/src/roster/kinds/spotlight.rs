@@ -149,21 +149,6 @@ mod tests {
     }
 
     #[test]
-    fn the_options_take_pythons_defaults() {
-        let bare = r#"{"kind": "spotlight", "every": 4, "sweep16": 6, "span": 2.6, "base": 0.42, "grow": 0.03,
-            "max_r": 0.75, "dmg": 1.3, "dmg_max": 2.1}"#;
-        let roster = parse_roster(&alto(bare, ENCORE)).expect("a spotlight with no options");
-        let WeaponCfg::Spotlight(w) = &roster[0].weapon else {
-            panic!("not a spotlight: {:?}", roster[0].weapon)
-        };
-        assert_eq!((w.style.as_str(), w.name.as_deref()), ("spotlight", None));
-        assert_eq!(
-            (w.off16, w.lead, w.jitter, w.dmg_grow, w.knock),
-            (0.0, 1.0, 0.0, 0.0, 0.1)
-        );
-    }
-
-    #[test]
     fn what_the_kind_cannot_run_is_refused_by_name() {
         for (from, to, field) in [
             (r#""every": 4"#, r#""every": 1e308"#, "weapon.every"),

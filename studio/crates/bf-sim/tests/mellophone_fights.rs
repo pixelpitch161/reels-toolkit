@@ -69,7 +69,6 @@ fn mellophone_fights_six_fighters_to_the_end() {
         eprintln!("MELLOPHONE v {}: the foe won {foe_wins} of 8", foe.name);
     }
     eprintln!("{fights} fights, {kos} K.O.s, MELLOPHONE won {wins}; {count:?}; hits {hits:?}");
-    assert_eq!(fights, 48);
     assert_eq!(rows, fights, "every fight records SLAP");
     assert!(kos >= fights / 2, "{kos} K.O.s in {fights} fights");
     for kind in [

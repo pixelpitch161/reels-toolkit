@@ -178,7 +178,6 @@ fn the_failed_job_says_what_stopped_it() {
     // Each hint has its own button, and some have none.
     for (hint, button) in [
         (FailHint::OpenInSeeds, Some("Open on the desk")),
-        (FailHint::OpenInMusic, Some("Open in Music")),
         (FailHint::CheckFolder, Some("Change folder")),
         (FailHint::InstallFfmpeg, None),
         (FailHint::None, None),
@@ -202,10 +201,6 @@ fn the_failed_job_says_what_stopped_it() {
             harness.run();
             let expected = match hint {
                 FailHint::OpenInSeeds => Action::Queue(QueueAction::OpenIn { id: OBOE, row: None }),
-                FailHint::OpenInMusic => Action::Queue(QueueAction::OpenIn {
-                    id: OBOE,
-                    row: Some(bf_app::model::desk::RecipeRow::Music),
-                }),
                 _ => Action::ChangeFolder,
             };
             assert_eq!(harness.state().log, vec![expected]);

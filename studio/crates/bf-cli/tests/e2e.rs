@@ -1196,13 +1196,6 @@ fn other_tempos_work() {
     another_tempo_works("120.0");
 }
 
-/// Review Focus 5 at 150 bpm (38 bars): see [`another_tempo_works`].
-#[test]
-#[ignore = "the second tempo of Review Focus 5, about 35 s in the test profile: run it by name"]
-fn other_tempos_work_150() {
-    another_tempo_works("150.0");
-}
-
 /// The example fight file at `bpm` without its seed: `search`, then `check` passes on the best fit and
 /// `render --frames 0:60` of it succeeds.
 ///

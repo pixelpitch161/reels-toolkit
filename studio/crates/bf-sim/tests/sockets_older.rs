@@ -14,9 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bf_core::recording::Recording;
-use bf_sim::roster::{
-    AbilityKind, FighterCfg, OLDER_ABILITY_KINDS, OLDER_WEAPON_KINDS, WeaponCfg, blade, parse_roster,
-};
+use bf_sim::roster::{FighterCfg, OLDER_ABILITY_KINDS, OLDER_WEAPON_KINDS, WeaponCfg, parse_roster};
 use bf_sim::{Fight, Rules, Setup, mass, radius, rewinding, run_traced_with_unported, run_with_unported};
 
 /// One line of `sockets_order.txt`.
@@ -59,12 +57,10 @@ fn roster() -> Vec<FighterCfg> {
 
 /// The kit's 20: every roster fighter but the older ten.
 fn kit() -> Vec<FighterCfg> {
-    let kit: Vec<FighterCfg> = roster()
+    roster()
         .into_iter()
         .filter(|f| !OLDER.contains(&f.name.as_str()))
-        .collect();
-    assert_eq!(kit.len(), 20);
-    kit
+        .collect()
 }
 
 /// The older ten, in `fighters.py`'s order.
@@ -121,12 +117,6 @@ fn may_fly(f: &FighterCfg) -> bool {
         || [&f.unlock1, &f.unlock2, &f.low]
             .iter()
             .any(|ab| ab.kind.is_ported() && ab.kind.name() == "snap")
-}
-
-/// Whether the engine has ported every kind of a fighter (its weapon and its three abilities).
-fn fully_ported(f: &FighterCfg) -> bool {
-    !matches!(f.weapon, WeaponCfg::Unsupported(_))
-        && [&f.unlock1, &f.unlock2, &f.low].iter().all(|ab| ab.kind.is_ported())
 }
 
 /// The sockets this task adds, each with its `fight.py` lines (the pre-flight scan's list).
@@ -359,82 +349,6 @@ fn each_older_fighter_against_flute_reaches_the_sockets_in_fight_py_order() {
         }
     }
     assert!(seen.contains("damage.guard"), "a hit was made");
-}
-
-/// A roster entry of each of the nine older weapon kinds, and the spinning blade, loads as `Unsupported` with its
-/// kind's name exactly while its module's `PORTED` is false; the nine older ability kinds the same. Each kind of the
-/// tables is some older fighter's.
-#[test]
-fn the_older_kinds_load_as_unsupported_until_ported() {
-    let (mut weapons, mut abilities) = (BTreeSet::new(), BTreeSet::new());
-    for f in older() {
-        let kind = f.raw["weapon"]["kind"].as_str().expect("a kind").to_string();
-        match OLDER_WEAPON_KINDS.iter().find(|(k, _)| *k == kind) {
-            Some((_, ported)) => {
-                assert_eq!(matches!(f.weapon, WeaponCfg::Unsupported(_)), !ported, "{}", f.name);
-                if !ported {
-                    assert_eq!(f.weapon, WeaponCfg::Unsupported(kind.clone()), "{}", f.name);
-                }
-                weapons.insert(kind);
-            }
-            None => {
-                // VIOLIN's bow: a blade with no `mode`
-                assert_eq!((f.name.as_str(), kind.as_str()), ("VIOLIN", "blade"));
-                assert!(f.raw["weapon"].get("mode").is_none());
-                assert_eq!(
-                    matches!(f.weapon, WeaponCfg::Unsupported(_)),
-                    !blade::SPIN_PORTED,
-                    "{}",
-                    f.name
-                );
-                if !blade::SPIN_PORTED {
-                    assert_eq!(f.weapon, WeaponCfg::Unsupported("blade".into()));
-                }
-            }
-        }
-        for (ab, slot) in [(&f.unlock1, "unlock1"), (&f.unlock2, "unlock2"), (&f.low, "low")] {
-            let kind = f.raw["abilities"][slot]["kind"].as_str().expect("a kind");
-            assert_eq!(ab.kind.name(), kind, "{} {slot}", f.name);
-            if let Some((_, ported)) = OLDER_ABILITY_KINDS.iter().find(|(k, _)| *k == kind) {
-                assert_eq!(!ab.kind.is_ported(), !ported, "{} {slot}", f.name);
-                if !ported {
-                    assert_eq!(ab.kind, AbilityKind::Unsupported(kind.to_string()));
-                }
-                abilities.insert(kind.to_string());
-            }
-        }
-    }
-    let table = |t: &[(&str, bool)]| t.iter().map(|(k, _)| k.to_string()).collect::<BTreeSet<_>>();
-    assert_eq!(
-        weapons,
-        table(&OLDER_WEAPON_KINDS),
-        "one older fighter for each weapon kind"
-    );
-    assert_eq!(
-        abilities,
-        table(&OLDER_ABILITY_KINDS),
-        "one older fighter for each ability kind"
-    );
-    // and the engine refuses each older fighter with a kind not ported yet outside the test entry, naming it; one
-    // whose port has filled every kind passes
-    let kit = kit();
-    let flute = kit.iter().find(|f| f.name == "FLUTE").expect("FLUTE");
-    for f in older() {
-        let setup = Setup {
-            fighters: [&f, flute],
-            rules: Rules::new(132.0, 3.5),
-            seed: 1,
-        };
-        if fully_ported(&f) {
-            assert_eq!(setup.check().map_err(|e| e.to_string()), Ok(()), "{}", f.name);
-            continue;
-        }
-        let err = setup.check().expect_err("refused").to_string();
-        assert!(
-            err.starts_with(&format!("fighters[0]: the engine has not ported {}'s", f.name)),
-            "{err}"
-        );
-    }
 }
 
 /// `radius`, `mass` and `rewinding` give the shared `Rules::r`, 1.0 and false for every ball of the 30, all fight

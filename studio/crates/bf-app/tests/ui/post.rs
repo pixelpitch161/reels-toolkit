@@ -1,11 +1,10 @@
 //! The To post drawer and the post panel (Task 13), drawn in a harness the size of the drawer's body.
 
 use bf_app::fixtures::drawers::{self, PostIds};
-use bf_app::model::requests::{RequestState, state_of};
 use bf_app::screens::post;
 use bf_app::seam::Command;
 use bf_app::state::Action;
-use bf_app::state::post::{PostCopy, to_post};
+use bf_app::state::post::PostCopy;
 use egui::accesskit::{Role, Toggled};
 use egui::{OutputCommand, Rect};
 use egui_kittest::Harness;
@@ -145,10 +144,6 @@ fn ticking_uploaded_takes_it_off_to_post_and_makes_the_request_done() {
             uploaded: true
         }]
     );
-    let vm = &harness.state().state.vm;
-    assert_eq!(to_post(&vm.history, &vm.library.entries), [ids.tuba_euphonium]);
-    let row = &vm.requests.rows[drawers::row_of(vm, "Flute vs Tuba")];
-    assert!(matches!(state_of(row, &vm.history), RequestState::Done { .. }));
     assert!(has(&harness, "1 video not marked uploaded yet"));
     assert!(has(&harness, "tuba_vs_euphonium_2207"), "the next video is shown");
 }

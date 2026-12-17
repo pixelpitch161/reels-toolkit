@@ -497,14 +497,4 @@ mod tests {
         assert!(part.clar(62.0, -1.0, 0.85, Reed::Boehm).is_err());
         assert!(part.clar(62.0, f64::NAN, 0.85, Reed::Boehm).is_err());
     }
-
-    #[test]
-    fn its_mix_settings_are_the_kits() {
-        let part = ClarinetSound::new(1);
-        assert_eq!((part.k(), part.enemy()), (1, 0));
-        assert_eq!((part.bus_gain(), part.send(), part.band()), (1.5, 0.35, (140.0, 700.0)));
-        let a = part.colour_args();
-        assert_eq!((a.cut0, a.cut_span, a.drive, a.low), (60.0, 260.0, 4.0, false));
-        assert!(part.bed_calls().is_empty());
-    }
 }

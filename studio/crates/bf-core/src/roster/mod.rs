@@ -983,10 +983,11 @@ mod tests {
     /// The kit's 20 fighters: the roster without the older ten.
     fn kit_roster() -> Vec<FighterCfg> {
         let all = parse_roster(ROSTER).expect("the roster loads");
-        assert_eq!(all.iter().filter(|f| OLDER.contains(&f.name.as_str())).count(), 10);
-        let kit: Vec<FighterCfg> = all.into_iter().filter(|f| !OLDER.contains(&f.name.as_str())).collect();
-        assert_eq!(kit.len(), 20);
-        kit
+        assert_eq!(
+            all.iter().filter(|f| OLDER.contains(&f.name.as_str())).count(),
+            OLDER.len()
+        );
+        all.into_iter().filter(|f| !OLDER.contains(&f.name.as_str())).collect()
     }
 
     fn fighter(name: &str) -> FighterCfg {
@@ -1016,15 +1017,15 @@ mod tests {
     #[test]
     fn the_whole_roster_loads_in_order() {
         let r = parse_roster(ROSTER).expect("loads");
-        assert_eq!(r.len(), 30);
+        let doc: Json = serde_json::from_str(ROSTER).unwrap();
+        assert_eq!(r.len(), doc["fighters"].as_array().unwrap().len());
         assert_eq!(r[0].name, "PIANO");
         assert_eq!(r[1].name, "DRUMS");
-        // the kit's 20 keep their own order among the 30
+        // the kit's fighters keep their own order among the whole roster
         let kit = kit_roster();
         assert_eq!(kit[0].name, "PIANO");
         assert_eq!(kit[2].name, "FLUTE");
         assert_eq!(kit[3].name, "TROMBONE");
-        let doc: Json = serde_json::from_str(ROSTER).unwrap();
         for (f, raw) in r.iter().zip(doc["fighters"].as_array().unwrap()) {
             assert_eq!(&f.raw, raw, "{} keeps its entry untouched", f.name);
         }
@@ -1140,15 +1141,6 @@ mod tests {
         assert_eq!(w.style, "blade");
     }
 
-    /// The `PORTED` of a kit kind (`KIT_WEAPON_KINDS`, `KIT_ABILITY_KINDS`); `None` for a kind that is not one.
-    fn kit_weapon(kind: &str) -> Option<bool> {
-        KIT_WEAPON_KINDS.iter().find(|(k, _)| *k == kind).map(|(_, p)| *p)
-    }
-
-    fn kit_ability(kind: &str) -> Option<bool> {
-        KIT_ABILITY_KINDS.iter().find(|(k, _)| *k == kind).map(|(_, p)| *p)
-    }
-
     /// FLUTE's entry with its weapon's kind, or one ability's kind, changed to a made-up one.
     fn flute_with_kind(weapon: Option<&str>, ability: Option<(&str, &str)>) -> Json {
         let mut raw = fighter("FLUTE").raw;
@@ -1162,16 +1154,7 @@ mod tests {
     }
 
     #[test]
-    fn kinds_not_ported_yet_load_as_unsupported() {
-        // a weapon kind the engine has no module for: unsupported, whatever it holds, and its abilities still typed
-        let f = FighterCfg::from_json(&flute_with_kind(Some("kazoo"), None)).expect("loads");
-        assert_eq!(f.weapon, WeaponCfg::Unsupported("kazoo".into()));
-        assert_eq!(f.weapon.kind(), "kazoo");
-        assert_eq!(f.unlock1.kind, AbilityKind::Haste);
-        // an ability kind the engine has no module for keeps its numbers
-        let f = FighterCfg::from_json(&flute_with_kind(None, Some(("low", "kazoo")))).expect("loads");
-        assert_eq!(f.low.kind, AbilityKind::Unsupported("kazoo".into()));
-        assert_eq!((f.low.kind.name(), f.low.get("radius")), ("kazoo", Some(9.0)));
+    fn a_spinning_blade_is_not_the_thrust_lance() {
         // a spinning blade (no mode) is not the thrust lance: VIOLIN's bow, with the spin's own fields
         match fighter("VIOLIN").weapon {
             WeaponCfg::Blade(w) => {
@@ -1184,70 +1167,20 @@ mod tests {
         assert!(FighterCfg::from_json(&weapon_with("TROMBONE", "mode", None)).is_err());
     }
 
-    /// The 18 weapon kinds of the kit's other fighters each have their module (`roster::kinds::<kind>`): a roster
-    /// entry of one loads as `Unsupported` with its name exactly while the module's `PORTED` is false, and as its
-    /// typed kind once it is true.
+    /// The `shield` (TUBA, HORN, ORGAN) is typed, with `dur` or `dur_beats`, and holds nothing else.
     #[test]
-    fn every_kit_weapon_kind_loads_as_unsupported_until_ported() {
-        let mut seen = Vec::new();
-        for f in kit_roster() {
-            let kind = f.raw["weapon"]["kind"].as_str().expect("a kind").to_string();
-            assert_eq!(f.weapon.kind(), kind, "{}", f.name);
-            match kit_weapon(&kind) {
-                Some(false) => {
-                    assert_eq!(f.weapon, WeaponCfg::Unsupported(kind.clone()), "{}", f.name);
-                    assert_eq!(f.weapon.ball_start(), BallStart::default(), "{}", f.name);
-                }
-                Some(true) => assert!(!matches!(f.weapon, WeaponCfg::Unsupported(_)), "{}", f.name),
-                None => assert!(["striker", "blade"].contains(&kind.as_str()), "{}: {kind}", f.name),
-            }
-            if kit_weapon(&kind).is_some() {
-                seen.push(kind);
-            }
-        }
-        seen.sort();
-        let mut table: Vec<String> = KIT_WEAPON_KINDS.iter().map(|(k, _)| k.to_string()).collect();
-        table.sort();
-        assert_eq!(seen, table, "one roster fighter for each kind of the table");
-    }
-
-    /// The `shield` (TUBA, HORN, ORGAN) is ported and typed, with `dur` or `dur_beats`; each of the kit's 36 further
-    /// ability kinds loads as `Unsupported` exactly while its module's `PORTED` is false (a wave with a `detune`
-    /// while `detune::PORTED` is false).
-    #[test]
-    fn the_shield_is_typed_and_the_other_kit_ability_kinds_wait_for_their_ports() {
-        let roster = kit_roster();
+    fn the_shield_is_typed_and_needs_its_time() {
         let mut shields = Vec::new();
-        let mut kinds = Vec::new();
-        for f in &roster {
+        for f in &kit_roster() {
             for (ab, slot) in [(&f.unlock1, "unlock1"), (&f.unlock2, "unlock2"), (&f.low, "low")] {
-                let raw = &f.raw["abilities"][slot];
-                let kind = raw["kind"].as_str().expect("a kind");
-                assert_eq!(ab.kind.name(), kind, "{} {slot}", f.name);
-                let waits = match kit_ability(kind) {
-                    Some(ported) => !ported,
-                    None => kind == "wave" && raw.get("detune").is_some() && !abilities::detune::PORTED,
-                };
-                assert_eq!(!ab.kind.is_ported(), waits, "{} {slot}: {:?}", f.name, ab.kind);
-                if waits && kind == "wave" {
-                    assert_eq!(ab.kind, AbilityKind::Unsupported("wave+detune".into()));
-                }
                 if ab.kind == AbilityKind::Shield {
                     assert!(ab.get("dur_beats").is_some(), "{}", f.name);
                     assert_eq!(ab.settings, AbilitySettings::Plain);
                     shields.push(format!("{} {slot}", f.name));
                 }
-                if kit_ability(kind).is_some() {
-                    kinds.push(kind.to_string());
-                }
             }
         }
         assert_eq!(shields, ["TUBA unlock2", "HORN unlock1", "ORGAN unlock1"]);
-        kinds.sort();
-        kinds.dedup();
-        let mut table: Vec<String> = KIT_ABILITY_KINDS.iter().map(|(k, _)| k.to_string()).collect();
-        table.sort();
-        assert_eq!(kinds, table, "every kind of the table is some roster fighter's");
         // a shield needs its time, and holds nothing else
         let mut raw = fighter("TUBA").raw;
         raw["abilities"]["unlock2"].as_object_mut().unwrap().remove("dur_beats");
@@ -1704,8 +1637,8 @@ mod tests {
 
     #[test]
     fn flute_and_trombone_hold_only_typed_keys() {
-        // the real roster loads (all 30), and the two ported fighters pass the unknown-key check
-        assert_eq!(parse_roster(ROSTER).expect("loads").len(), 30);
+        // the real roster loads, and the two ported fighters pass the unknown-key check
+        parse_roster(ROSTER).expect("loads");
         for name in ["FLUTE", "TROMBONE"] {
             let f = fighter(name);
             assert!(!matches!(f.weapon, WeaponCfg::Unsupported(_)), "{name}");

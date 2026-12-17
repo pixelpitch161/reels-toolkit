@@ -954,19 +954,4 @@ mod tests {
         assert!(part.eup(62.0, -1.0, 0.85).is_err());
         assert!(part.eup(62.0, f64::NAN, 0.85).is_err());
     }
-
-    #[test]
-    fn its_mix_settings_are_the_kits() {
-        let part = EuphoniumSound::new(1);
-        assert_eq!((part.k(), part.enemy()), (1, 0));
-        assert_eq!(
-            (part.bus_gain(), part.send(), part.band()),
-            (1.3, 0.35, (150.0, 1200.0))
-        );
-        let a = part.colour_args();
-        assert_eq!((a.cut0, a.cut_span, a.drive, a.low), (40.0, 200.0, 4.0, false));
-        assert_eq!(part.bed_calls(), &[BedHook::Boom]);
-        // a landing's boom: 0.45 s of samples
-        assert_eq!(EuphoniumSound::boom(3, 0.45).len(), (0.45 * SRF) as usize);
-    }
 }

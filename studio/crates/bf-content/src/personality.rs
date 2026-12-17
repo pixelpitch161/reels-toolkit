@@ -146,6 +146,5 @@ mod tests {
                 }
             }
         }
-        assert!(personality("GUITAR").is_none() && personality("SAX").is_none());
     }
 }

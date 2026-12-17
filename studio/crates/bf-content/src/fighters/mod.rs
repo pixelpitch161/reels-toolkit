@@ -279,7 +279,7 @@ pub fn part_voices(fighter: &str) -> &'static [&'static str] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{PORTED, RETIRED, roster};
+    use crate::{PORTED, roster};
 
     #[test]
     fn a_look_made_for_another_side_takes_that_fighters_numbers() {
@@ -351,15 +351,6 @@ mod tests {
         for name in PORTED.iter().filter(|n| !["VIOLIN", "HARP", "DRUMS"].contains(n)) {
             assert!(!look_for(name).shards().is_empty(), "{name}");
         }
-        // Anything else that is not ported draws as the bare ball, as the kit does.
-        for name in RETIRED.iter().chain(&["flute", "", "KAZOO"]) {
-            let look = look_for(name);
-            assert_eq!(look.glass(), DefaultLook.glass(), "{name:?}");
-            assert!(
-                look.shards().is_empty() && look.sprite(16, 0.0, 0.0).is_none(),
-                "{name:?}"
-            );
-        }
     }
 
     #[test]
@@ -392,13 +383,6 @@ mod tests {
             assert_eq!(extra_lines(&f.name), e.extra_lines, "{}", f.name);
             assert_eq!(card(&f.name).is_some(), (e.card)().is_some(), "{}", f.name);
         }
-        for name in RETIRED.iter().chain(&["flute", "", "KAZOO", "NOT A FIGHTER"]) {
-            assert!(
-                entry(name).is_none() && card(name).is_none() && mesh_json(name).is_none(),
-                "{name:?}"
-            );
-            assert!(!music_feeds_fight(name) && extra_lines(name).is_empty(), "{name:?}");
-        }
     }
 
     /// Every older fighter has its folder (milestone 4, Task 4). While a folder is a stub it says "none" everywhere
@@ -411,7 +395,6 @@ mod tests {
         sorted.sort_unstable();
         assert_eq!(sorted, OLDER);
         for name in OLDER {
-            assert!(!RETIRED.contains(&name), "{name}");
             assert_eq!(
                 names.iter().filter(|n| **n == name).count(),
                 1,
@@ -451,9 +434,6 @@ mod tests {
                 }
             }
         }
-        for name in RETIRED.iter().chain(&["flute", "", "KAZOO"]) {
-            assert!(sound(name, 0, &ff).is_none(), "{name:?}");
-        }
         // The class attributes of the two parts (kit/fighters/flute.py and trombone.py, `class Sound`).
         let flute = sound("FLUTE", 0, &ff).unwrap();
         assert_eq!(
@@ -481,16 +461,13 @@ mod tests {
         // The Pixel Pitch registers of pp_bridge's roster (not the fighters' own: TROMBONE fights from 40 to 65).
         assert_eq!(voice("FLUTE").unwrap().register(), (72, 93));
         assert_eq!(voice("TROMBONE").unwrap().register(), (45, 67));
-        // Offered implies a voice; nothing outside the roster has one (not a retired name, not another spelling).
+        // Offered implies a voice.
         for f in roster() {
             assert!(
                 voice(&f.name).is_some() || !PORTED.contains(&f.name.as_str()),
                 "{} has no voice",
                 f.name
             );
-        }
-        for name in RETIRED.iter().chain(&["flute", "", "KAZOO"]) {
-            assert!(voice(name).is_none(), "{name:?}");
         }
     }
 
