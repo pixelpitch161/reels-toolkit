@@ -52,6 +52,16 @@ impl Look for VoiceLook {
 
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
         if kk != self.k {
+            // the enemy, pushed up WORD STEPS' stair, stands on its blocks and is drawn over them
+            if phase == Phase::Fight
+                && t < p.t_ko
+                && let Some(h) = self.lab.foe_lift(t)
+            {
+                st.lift = st.lift.max(h);
+                if h > 0.02 {
+                    st.air_bias = st.air_bias.max(0.6);
+                }
+            }
             return;
         }
         match phase {

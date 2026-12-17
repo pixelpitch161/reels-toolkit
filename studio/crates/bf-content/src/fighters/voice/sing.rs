@@ -61,6 +61,14 @@ fn syl(word: &str) -> Syl {
         "WOP" => s(Onset::Voiced, W, AH, Some(LIPS)),
         "SHBOOM" => s(Onset::Breath, TEETH, U, Some(LIPS)),
         "BOM" => s(Onset::Burst, LIPS, O, Some(LIPS)),
+        // WORD STEPS' scale: DO RE MI FA SO LA TI DO (LA above; M hummed through closed lips, F and S a breath
+        // through the teeth, R a voiced glide)
+        "DO" => s(Onset::Burst, TEETH, O, Some(OU)),
+        "RE" => s(Onset::Voiced, L, EI, None),
+        "MI" => s(Onset::Voiced, LIPS, I, None),
+        "FA" => s(Onset::Breath, TEETH, A, None),
+        "SO" => s(Onset::Breath, TEETH, O, Some(OU)),
+        "TI" => s(Onset::Burst, TEETH, I, None),
         _ => s(Onset::Voiced, AH, AH, None),
     }
 }

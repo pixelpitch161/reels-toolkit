@@ -27,7 +27,7 @@
    "weapon": {"kind": "dummy", "name": "KARAOKE"},
    "abilities": {
     "unlock1": {"name": "DOO-WOP", "kind": "doo_wop", "every_bars": 5},
-    "unlock2": {"name": "NONE", "kind": "dummy", "every_bars": 999},
+    "unlock2": {"name": "WORD STEPS", "kind": "word_steps", "every_bars": 6},
     "low": {"name": "NONE", "kind": "dummy"}
    },
    "pp": "ALTO SAX",

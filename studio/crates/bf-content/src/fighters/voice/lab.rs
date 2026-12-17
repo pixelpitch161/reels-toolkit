@@ -31,6 +31,7 @@ use super::look::VoiceLook;
 mod vfx;
 
 mod doowop;
+mod steps;
 
 use vfx::P2;
 
@@ -287,6 +288,8 @@ pub(super) struct Lab {
     slams: Vec<Slam>,
     /// DOO-WOP, each time it was sung.
     doo: Vec<doowop::Run>,
+    /// WORD STEPS, each time it was sung.
+    steps: Vec<steps::Run>,
     beat: f64,
     t_ko: f64,
 }
@@ -359,6 +362,7 @@ impl Lab {
                     r: e.f(5),
                 }),
                 "vd_start" | "vd_shot" | "vd_hit" => doowop::read(&mut lab.doo, e),
+                kind if kind.starts_with("vw_") => steps::read(&mut lab.steps, e),
                 _ => {}
             }
         }
@@ -397,8 +401,13 @@ impl Lab {
                 return (0.0, 1.0 - s, 1.0 + s);
             }
         }
-        // a little bob on the beat while its singers sing
-        (doowop::lead_bob(&self.doo, t), 1.0, 1.0)
+        // a little bob on the beat while its singers sing, or while it sings the scale
+        (doowop::lead_bob(&self.doo, t).max(steps::bob(&self.steps, t)), 1.0, 1.0)
+    }
+
+    /// How high the enemy stands on WORD STEPS' stair at `t`, if it is on it.
+    pub(super) fn foe_lift(&self, t: f64) -> Option<f64> {
+        steps::lift(&self.steps, t)
     }
 
     /// The lines on the floor at `t`.
@@ -574,6 +583,7 @@ impl VoiceLook {
     pub(super) fn lab_canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         let lab = &self.lab;
         doowop::canvas(&lab.doo, p, self.k, ic, c);
+        steps::canvas(&lab.steps, p, ic, c);
         let t = c.t;
         let pl = pal(lab.theme);
         let theme = lab.theme;
@@ -889,6 +899,7 @@ impl VoiceLook {
     ) {
         let lab = &self.lab;
         doowop::over(&lab.doo, p, self.k, f, fr, arr, depth);
+        steps::over(&lab.steps, p, self.k, f, fr, arr, depth);
         let t = f.t;
         let pl = pal(lab.theme);
         let theme = lab.theme;

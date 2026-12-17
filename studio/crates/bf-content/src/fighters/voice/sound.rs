@@ -8,6 +8,11 @@
 //! of the chord (low, middle, high), so the stream rolls up the chord; SH-BOOM! is sung by all three, its BOOM
 //! landing with the word, and booms. Each theme adds its touch: the karaoke machine's echo (neon), a bass singer's
 //! BOM on every beat (doo-wop), finger snaps on two and four (street corner), a backbeat and the diner's bell (diner).
+//!
+//! WORD STEPS (`vw_*`): it sings up the scale, DO RE MI FA SO LA TI one a beat, from the root of the chord it starts
+//! on (each step taken from the song's own scale, bent to the chord it falls on), and holds the high DO an octave
+//! up, with the karaoke machine's echo; each landing on a block knocks a little higher, the blocks burst with a
+//! crash and a shimmer, and the fall lands with a boom.
 
 use bf_core::dmath::{self, TAU};
 use bf_core::harmony::HarmonyError;
@@ -164,6 +169,8 @@ impl Sound for VoiceSound {
         let mut which = 0usize;
         // DOO-WOP under way: its theme, when its singers are in place, its beat
         let mut doo = (0i64, 0.0f64, beat);
+        // WORD STEPS under way: the root its scale starts on
+        let mut steps_root = LOW;
         for e in mine {
             let t = e.t;
             let seed = seed_at(t);
@@ -266,6 +273,61 @@ impl Sound for VoiceSound {
                             mix.place(&bus, &Sig::Mono(gained(&x, 0.2)), tq + 0.19, 0.5, -pan - side[i]);
                         }
                     }
+                }
+                "vw_start" => {
+                    let tq = ctx.q16(e.f(4));
+                    let ch = ctx.harmony.chord_at(tq);
+                    steps_root = ctx.harmony.root_above(ch, LOW).map_err(bad)?;
+                }
+                // a note of the scale, sung as its block rises; the high DO held
+                "vw_note" => {
+                    let i = e.i(3).clamp(0, 7) as usize;
+                    let tq = ctx.q16(t);
+                    let m = if i == 7 {
+                        steps_root + 12
+                    } else {
+                        let ch = ctx.harmony.chord_at(tq);
+                        let up = ctx
+                            .harmony
+                            .scale_notes(steps_root, steps_root + 13, Some(ch))
+                            .map_err(bad)?;
+                        up.get(i).or(up.last()).copied().unwrap_or(steps_root + 2 * i as i32)
+                    };
+                    let (secs, vel) = if i == 7 {
+                        (1.9 * beat, 0.8)
+                    } else {
+                        (0.85 * beat, 0.5 + 0.025 * i as f64)
+                    };
+                    let word = ["DO", "RE", "MI", "FA", "SO", "LA", "TI", "DO"][i];
+                    let x = sing(f64::from(m), secs, word, vel, seed);
+                    mix.place(&bus, &Sig::Mono(x.clone()), tq, 0.5, pan);
+                    mix.place(&bus, &Sig::Mono(gained(&x, 0.28)), tq + 0.19, 0.5, -pan);
+                    mix.place(&bus, &Sig::Mono(gained(&x, 0.12)), tq + 0.38, 0.5, pan);
+                }
+                // the enemy lands on a block: a knock, a little higher each step
+                "vw_land" => {
+                    let i = e.i(3).clamp(0, 7) as f64;
+                    let x = synth::thud(0.08, 140.0 + 20.0 * i, 70.0 + 10.0 * i, seed);
+                    mix.place("fx", &Sig::Mono(x), t, 0.06, -pan);
+                }
+                // the blocks burst into letters
+                "vw_burst" => {
+                    mix.place("fx", &Sig::Mono(synth::crash(0.8)), t, 0.05, -pan);
+                    let x = synth::whoosh(0.35, 2000.0, 8000.0, false, seed);
+                    mix.place("fx", &Sig::Mono(x), t, 0.04, -pan);
+                    mix.place("fx", &Sig::Mono(synth::chime(96.0, 1.0)), t, 0.04, -pan);
+                }
+                // it falls through to the floor
+                "vw_drop" => {
+                    mix.place("fx", &Sig::Mono(synth::thud(0.5, 90.0, 32.0, seed)), t, 0.24, -pan);
+                    if e.i(5) != 0 {
+                        mix.place("fx", &Sig::Mono(synth::crash(1.0)), t, 0.07, -pan);
+                    }
+                }
+                // broken off: a squeak of a broken note
+                "vw_break" => {
+                    let x = synth::whoosh(0.2, 1800.0, 600.0, false, seed);
+                    mix.place("fx", &Sig::Mono(x), t, 0.04, pan);
                 }
                 "vd_hit" => {
                     if e.i(7) != 0 {

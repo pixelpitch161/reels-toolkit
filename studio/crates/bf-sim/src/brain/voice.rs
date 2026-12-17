@@ -14,7 +14,9 @@
 //! first beat it is back on its feet.
 //!
 //! Its level 2 special is DOO-WOP ([`doowop`]): three backing singers fire DOO and WOP at the enemy, then SH-BOOM!;
-//! the karaoke rests while they sing. Its level 3 special and its low-HP special are still the dummy's.
+//! the karaoke rests while they sing. Its level 3 special is WORD STEPS ([`steps`]): it sings up the scale and each
+//! note raises a word block under the enemy, a step higher each time, until the high DO! bursts them all and it
+//! falls; the karaoke rests while it sings. Its low-HP special is still the dummy's.
 //!
 //! The words lie flat on the floor and read left to right on the screen: a word's footprint is a rectangle along
 //! the screen's axes on the floor ([`U`] across, [`D`] toward the camera; the ring camera looks at a corner), as big
@@ -35,6 +37,7 @@ use crate::geom::{self, V2};
 use crate::roster::{AbilityCfg, AbilityKind};
 
 pub mod doowop;
+pub mod steps;
 
 /// The fighter.
 pub const NAME: &str = "VOICE";
@@ -128,6 +131,11 @@ pub struct State {
     /// DOO-WOP's theme (0 karaoke neon, 1 doo-wop, 2 street corner, 3 diner), and the one under way.
     doo_theme: i64,
     doo: Option<doowop::Doo>,
+    /// DOO-WOP fired while WORD STEPS ran: when, so it starts once the stair is done (within `steps::WAIT` beats).
+    doo_wait: Option<f64>,
+    /// WORD STEPS under way, and a start waiting since when.
+    steps: Option<steps::Steps>,
+    steps_wait: Option<f64>,
 }
 
 fn fv(x: f64) -> Value {
@@ -270,15 +278,18 @@ fn ready(f: &mut Fight, k: usize) {
     s.dmg_x = dmg_x;
 }
 
-/// `fire`'s branch for the VOICE: its level 2 special, DOO-WOP ([`doowop`]); says whether it took it.
+/// `fire`'s branch for the VOICE: its level 2 special, DOO-WOP ([`doowop`]), and its level 3, WORD STEPS ([`steps`]);
+/// says whether it took it. (The workbench's `BV0` and `DR0` hold them back, to measure the fighter without them.)
 pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     if !on(f, k) {
         return false;
     }
     match ab.kind {
-        // (the workbench's `BV0` holds it back, to measure the fighter without it)
         AbilityKind::DooWop if super::lab::has(f, "BV0") => {}
+        AbilityKind::DooWop if steps::on(f, k) => f.brain.voice[k].doo_wait = Some(f.t),
         AbilityKind::DooWop => doowop::start(f, k),
+        AbilityKind::WordSteps if super::lab::has(f, "DR0") => {}
+        AbilityKind::WordSteps => steps::fire(f, k),
         _ => return false,
     }
     true
@@ -296,7 +307,7 @@ fn held(f: &Fight, k: usize) -> bool {
 pub fn beat(f: &mut Fight, k: usize, kb: i64) {
     ready(f, k);
     let _ = kb;
-    if held(f, k) || f.balls[k].air || f.balls[k].boost > STEADY || doowop::on(f, k) {
+    if held(f, k) || f.balls[k].air || f.balls[k].boost > STEADY || doowop::on(f, k) || steps::on(f, k) {
         return;
     }
     let (t, beat) = (f.t, f.rules.beat);
@@ -398,7 +409,7 @@ fn land(f: &mut Fight, k: usize, i: usize) {
     }
     match next {
         // DOO-WOP is under way: it stays on this word
-        Some(_) if doowop::on(f, k) => rest(f, k),
+        Some(_) if doowop::on(f, k) || steps::on(f, k) => rest(f, k),
         Some(q) => {
             let t1 = t0 + AT[i + 1] * beat;
             let secs = (t1 - t).max(1e-3);
@@ -433,7 +444,7 @@ fn fall(f: &mut Fight, k: usize) {
     }
 }
 
-/// The karaoke rests for DOO-WOP: it stands where it is, and the words of its line not yet sung go out quietly (its
+/// The karaoke rests for DOO-WOP or WORD STEPS: it stands where it is, and the words of its line not yet sung go out quietly (its
 /// lit words burn on to the line's end).
 fn rest(f: &mut Fight, k: usize) {
     let (t, beat) = (f.t, f.rules.beat);
@@ -491,6 +502,16 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     }
     burn(f, k, beat);
     doowop::step(f, k);
+    steps::step(f, k);
+    // DOO-WOP that fired during WORD STEPS starts once the stair is done
+    if let Some(since) = f.brain.voice[k].doo_wait
+        && !steps::on(f, k)
+    {
+        f.brain.voice[k].doo_wait = None;
+        if t <= since + steps::WAIT * beat && f.winner.is_none() && !doowop::on(f, k) {
+            doowop::start(f, k);
+        }
+    }
 }
 
 /// The lit words of its line burn the enemy while it stands on one: a tick every [`BURN_EVERY`] beats.

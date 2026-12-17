@@ -382,7 +382,7 @@ fn ball(
 /// The text `s` centred at `c` in the font at `sc` pixels a font pixel, hidden behind what stands in front (depth
 /// `z`): an outline a pixel wide first, then the letters, coloured from `ink` top to bottom. `chalk` drops some of
 /// the letters' pixels, by its seed.
-fn word(
+pub(super) fn word(
     arr: &mut Img<f32>,
     depth: &Img<f32>,
     s: &str,
@@ -443,14 +443,24 @@ fn word(
 }
 
 /// Where to centre the text `s` at `sc` pixels a font pixel, near `c`, so that all of it is on the screen.
-fn fit(c: P2, s: &str, sc: i64) -> P2 {
+pub(super) fn fit(c: P2, s: &str, sc: i64) -> P2 {
     let n = s.chars().count() as f64;
     let (hw, hh) = ((6.0 * n - 1.0) * sc as f64 / 2.0 + 3.0, 3.5 * sc as f64 + 3.0);
     (c.0.clamp(hw, W as f64 - hw), c.1.clamp(hh, H as f64 - hh))
 }
 
 /// A burst of `n` rays at `c` (`u` 0 to 1 of its life), each `len` pixels at most, in `col` with a white heart.
-fn burst(arr: &mut Img<f32>, depth: &Img<f32>, c: P2, z: f64, u: f64, n: usize, len: f64, col: V3, turn: f64) {
+pub(super) fn burst(
+    arr: &mut Img<f32>,
+    depth: &Img<f32>,
+    c: P2,
+    z: f64,
+    u: f64,
+    n: usize,
+    len: f64,
+    col: V3,
+    turn: f64,
+) {
     let reach = len * (0.35 + 0.65 * (1.0 - (1.0 - u) * (1.0 - u)));
     let a = 1.0 - u;
     for r in 0..n {
