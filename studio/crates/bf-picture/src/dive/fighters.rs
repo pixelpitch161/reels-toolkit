@@ -721,10 +721,11 @@ fn hole_step(turn: &Turn, from: Sq, went: Option<Dir>) -> (f64, f64) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::places::Places;
-    use super::super::tests::{cracking, matches};
+    use super::super::tests::{cracking, hand_made, hand_turn, matches};
     use super::*;
+    use bf_stagedive::lineup::Kind;
 
     #[test]
     fn fighters_end_each_turn_on_their_squares() {
@@ -764,70 +765,8 @@ mod tests {
     /// A hand-made 5 x 5 match of one turn: fighter 0 (side 0) plays `events` with its own power, sending fighter 1
     /// (side 1) off over `over` on the one.
     fn one_turn(fighters: &[(&str, u8, (i8, i8))], events: Vec<What>, over: Sq) -> Match {
-        use bf_stagedive::kit::Size;
-        use bf_stagedive::lineup::Kind;
-        use bf_stagedive::record::{FighterInfo, Floor};
-        use bf_stagedive::time::{Clock, VIDEO};
-        let clock = Clock::of_tempo(30.0 * 240.0 / VIDEO);
-        let (t_start, t_one, t_end) = (clock.t_aim(1), clock.t_one(1), clock.t_end(1));
-        let beat = clock.bar / 4.0;
-        let events = events
-            .into_iter()
-            .map(|what| {
-                let out = matches!(&what, What::Moved(mv) | What::Thrown(mv) if matches!(mv.end, MoveEnd::Out { .. }));
-                TimedEvent {
-                    t: t_one,
-                    t_strike: if out { t_one - beat } else { t_one },
-                    what,
-                }
-            })
-            .collect();
-        Match {
-            kind: Kind::Squads,
-            stage: 5,
-            seed: 0,
-            clock,
-            fighters: fighters
-                .iter()
-                .map(|&(name, side, (c, r))| FighterInfo {
-                    side,
-                    name: name.to_string(),
-                    size: Size::Medium,
-                    start: Sq::new(c, r),
-                })
-                .collect(),
-            order: vec![0, 1],
-            turns: vec![Turn {
-                n: 1,
-                round: 1,
-                side: 0,
-                mover: Some(0),
-                t_start,
-                t_one,
-                t_end,
-                play: TurnPlay::Move,
-                pops: Vec::new(),
-                steps: Vec::new(),
-                events,
-                falls: Vec::new(),
-                outs: vec![Out {
-                    t: t_one,
-                    who: 1,
-                    by: Some(0),
-                    over,
-                    hole: false,
-                    friendly: false,
-                }],
-                on_stage: vec![1, 0],
-                teetering: Vec::new(),
-                floor: Floor::default(),
-            }],
-            unlocks: Vec::new(),
-            rounds: Vec::new(),
-            winner: Some(0),
-            ko_turn: Some(1),
-            t_ko: Some(t_one),
-        }
+        let turn = hand_turn(1, 0, 0, events, &[(1, 0, (over.c, over.r))]);
+        hand_made(Kind::Squads, fighters, vec![turn])
     }
 
     /// Fighter 1's dive in `m`: the way it falls, and where the camera's hands catch it.
@@ -907,5 +846,39 @@ mod tests {
             was = p.c;
         }
         assert!(was < 0.0, "it went over the west edge: {was:.2}");
+    }
+
+    /// A push of fighter `who` from `a` to `b`.
+    fn push(who: usize, a: (i8, i8), b: (i8, i8)) -> What {
+        What::Moved(Moved {
+            who,
+            path: vec![Sq::new(a.0, a.1), Sq::new(b.0, b.1)],
+            end: MoveEnd::Stopped,
+        })
+    }
+
+    /// Fighter 0 pushes its teammate 1 on turn 1 and its enemy 2 on turn 2 (no fixture has friendly fire).
+    pub(crate) fn friendly_fire() -> Match {
+        hand_made(
+            Kind::Squads,
+            &[("TRUMPET", 0, (1, 2)), ("TUBA", 0, (2, 2)), ("TUBA", 1, (1, 3))],
+            vec![
+                hand_turn(1, 0, 0, vec![push(1, (2, 2), (3, 2))], &[]),
+                hand_turn(2, 0, 0, vec![push(2, (1, 3), (1, 4))], &[]),
+            ],
+        )
+    }
+
+    /// CO2: a teammate pushed by its own side blinks its ring red; an enemy pushed does not.
+    #[test]
+    fn friendly_fire_blinks_the_teammates_ring_red() {
+        let m = friendly_fire();
+        let fs = Fighters::new(&m, &Geo::new(m.stage));
+        let hits: Vec<(usize, bool)> = fs.hits.iter().map(|h| (h.who, h.friendly)).collect();
+        assert_eq!(hits, vec![(1, true), (2, false)]);
+        let (t1, t2) = (m.turns[0].t_one, m.turns[1].t_one);
+        assert!(fs.fx(1, t1 + 0.05).2 > 0.5, "the teammate's ring is red");
+        assert_eq!(fs.fx(1, t1 + 0.7).2, 0.0, "for 0.6 s");
+        assert_eq!(fs.fx(2, t2 + 0.05).2, 0.0, "an enemy's is not");
     }
 }

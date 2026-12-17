@@ -686,9 +686,10 @@ fn ease_in(u: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::super::pen::View;
-    use super::super::tests::cracking;
+    use super::super::tests::{cracking, hand_made, hand_turn};
     use super::*;
     use crate::img::{Img, Rgb8};
+    use bf_stagedive::world::Moved;
 
     #[test]
     fn hole_stays() {
@@ -723,5 +724,67 @@ mod tests {
                 assert_eq!(img.px(x as usize, y as usize), &[5, 3, 10], "hole {sq:?} at {t:.2}");
             }
         }
+    }
+
+    /// What `draw` lights at `t` on a black frame of the whole stage: the pixels lit.
+    fn lit(m: &Match, draw: impl Fn(&FloorMarks, &mut Pen, &Fighters, &[V3])) -> usize {
+        let geo = Geo::new(m.stage);
+        let (marks, fs) = (FloorMarks::new(m, &geo), Fighters::new(m, &geo));
+        let mut img: Rgb8 = Img::new(360, 640, 3);
+        let cols: Vec<V3> = (0..m.fighters.len()).map(|_| [200.0; 3]).collect();
+        let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
+        draw(&marks, &mut pen, &fs, &cols);
+        img.data.chunks(3).filter(|p| p.iter().any(|&v| v > 0)).count()
+    }
+
+    /// Rooted ice (no fixture roots anyone): it holds its fighter from the freeze to the end of its side's next turn.
+    #[test]
+    fn rooted_ice_holds_until_its_side_has_moved() {
+        let m = hand_made(
+            Kind::Squads,
+            &[("CORNET", 0, (1, 2)), ("TUBA", 1, (3, 2)), ("TUBA", 1, (3, 4))],
+            vec![
+                hand_turn(1, 0, 0, vec![What::Rooted(vec![1])], &[]),
+                hand_turn(2, 1, 2, vec![What::Nobody], &[]),
+                hand_turn(3, 0, 0, vec![What::Nobody], &[]),
+            ],
+        );
+        let marks = FloorMarks::new(&m, &Geo::new(m.stage));
+        assert_eq!(marks.roots, vec![(1, m.turns[0].t_one, m.turns[1].t_end)]);
+        let at = |t: f64| lit(&m, |marks, pen, fs, cols| marks.draw(pen, t, fs, cols, cols));
+        assert!(at(m.turns[1].t_one) > 50, "the ice shows while it holds");
+        assert_eq!(at(m.turns[1].t_end + 0.5), 0, "and is gone after its side's turn");
+    }
+
+    /// In a Free For All a sticky whose owner is out never pops: it is not drawn from the owner's dive on (no fixture
+    /// puts a sticky's owner out). Elsewhere it stays.
+    #[test]
+    fn a_free_for_all_sticky_goes_with_its_owner() {
+        let thrown_out = Moved {
+            who: 0,
+            path: vec![Sq::new(0, 1)],
+            end: MoveEnd::Out {
+                over: Sq::new(0, 1),
+                hole: false,
+            },
+        };
+        let turns = vec![
+            hand_turn(1, 0, 0, vec![What::Stuck { on: 1, dir: Dir::E }], &[]),
+            hand_turn(2, 2, 2, vec![What::Moved(thrown_out)], &[(0, 2, (0, 1))]),
+        ];
+        let fighters = [("CORNET", 0, (0, 1)), ("TUBA", 1, (2, 1)), ("TRUMPET", 2, (1, 3))];
+        let ffa = hand_made(Kind::FreeForAll, &fighters, turns.clone());
+        let squads = hand_made(Kind::Squads, &fighters, turns);
+        let out = ffa.turns[1].outs[0].t;
+        let stuck = |m: &Match| FloorMarks::new(m, &Geo::new(m.stage)).stickies;
+        assert_eq!(
+            stuck(&ffa).iter().map(|s| (s.on, s.owner, s.t1)).collect::<Vec<_>>(),
+            vec![(1, 0, out)]
+        );
+        assert_eq!(stuck(&squads)[0].t1, f64::INFINITY, "outside a Free For All it stays");
+        let at = |m: &Match, t: f64| lit(m, |marks, pen, fs, cols| marks.draw_stickies(pen, t, fs, cols));
+        assert!(at(&ffa, out - 0.5) > 20, "drawn while its owner is in");
+        assert_eq!(at(&ffa, out + 0.5), 0, "not drawn once its owner is out");
+        assert!(at(&squads, out + 0.5) > 20);
     }
 }

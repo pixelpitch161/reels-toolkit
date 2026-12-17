@@ -213,10 +213,14 @@ impl DivePicture {
 pub(super) mod tests {
     use self::super::pen::View;
     use super::*;
+    use bf_stagedive::kit::Size;
     use bf_stagedive::lineup::{Formation, Kind};
     use bf_stagedive::play::{Setup, run};
-    use bf_stagedive::record::TurnPlay;
+    use bf_stagedive::power::What;
+    use bf_stagedive::record::{FighterInfo, Floor, Out, TimedEvent, Turn, TurnPlay};
+    use bf_stagedive::stage::Sq;
     use bf_stagedive::time::Clock;
+    use bf_stagedive::world::MoveEnd;
     use std::sync::OnceLock;
 
     /// Recorded matches of every kind, head count and several bar counts, for the picture's tests.
@@ -299,6 +303,89 @@ pub(super) mod tests {
                 })
                 .collect()
         })
+    }
+
+    /// The clock of the hand-made matches: 30 bars.
+    pub(crate) fn hand_clock() -> Clock {
+        Clock::of_tempo(30.0 * 240.0 / VIDEO)
+    }
+
+    /// A hand-made turn `n` of side `side`, played by `mover` with its own power: `events` land on the one (an event
+    /// that puts someone out is struck a beat before), and `outs` (who, by, over) dive in on it.
+    pub(crate) fn hand_turn(
+        n: u32,
+        side: u8,
+        mover: usize,
+        events: Vec<What>,
+        outs: &[(usize, usize, (i8, i8))],
+    ) -> Turn {
+        let clock = hand_clock();
+        let (t_one, beat) = (clock.t_one(n), clock.bar / 4.0);
+        let events = events
+            .into_iter()
+            .map(|what| {
+                let out = matches!(&what, What::Moved(mv) | What::Thrown(mv) if matches!(mv.end, MoveEnd::Out { .. }));
+                TimedEvent {
+                    t: t_one,
+                    t_strike: if out { t_one - beat } else { t_one },
+                    what,
+                }
+            })
+            .collect();
+        Turn {
+            n,
+            round: 1,
+            side,
+            mover: Some(mover),
+            t_start: clock.t_aim(n),
+            t_one,
+            t_end: clock.t_end(n),
+            play: TurnPlay::Move,
+            pops: Vec::new(),
+            steps: Vec::new(),
+            events,
+            falls: Vec::new(),
+            outs: outs
+                .iter()
+                .map(|&(who, by, (c, r))| Out {
+                    t: t_one,
+                    who,
+                    by: Some(by),
+                    over: Sq::new(c, r),
+                    hole: false,
+                    friendly: false,
+                })
+                .collect(),
+            on_stage: Vec::new(),
+            teetering: Vec::new(),
+            floor: Floor::default(),
+        }
+    }
+
+    /// A hand-made match of `kind` on a 5 x 5 stage: the `fighters` (name, side, start square) and the `turns`.
+    pub(crate) fn hand_made(kind: Kind, fighters: &[(&str, u8, (i8, i8))], turns: Vec<Turn>) -> Match {
+        Match {
+            kind,
+            stage: 5,
+            seed: 0,
+            clock: hand_clock(),
+            fighters: fighters
+                .iter()
+                .map(|&(name, side, (c, r))| FighterInfo {
+                    side,
+                    name: name.to_string(),
+                    size: Size::Medium,
+                    start: Sq::new(c, r),
+                })
+                .collect(),
+            order: (0..fighters.iter().map(|f| f.1 + 1).max().unwrap_or(0)).collect(),
+            turns,
+            unlocks: Vec::new(),
+            rounds: Vec::new(),
+            winner: None,
+            ko_turn: None,
+            t_ko: None,
+        }
     }
 
     /// Ball pictures in colour `col` at every radius.

@@ -1029,4 +1029,30 @@ mod tests {
         assert_eq!(fan_main(&p, &with(&[Dir::SW, Dir::SE])), Dir::S);
         assert_eq!(fan_main(&p, &with(&[])), Dir::E);
     }
+
+    /// CO2: a push of a teammate flashes a red streak from its pusher; a push of an enemy does not.
+    #[test]
+    fn friendly_fire_streaks_red() {
+        let m = crate::dive::fighters::tests::friendly_fire();
+        let geo = Geo::new(m.stage);
+        let pw = Powers::new(&m, &geo);
+        let (t1, t2) = (m.turns[0].t_one, m.turns[1].t_one);
+        assert_eq!(
+            pw.streaks,
+            vec![Streak {
+                by: 0,
+                to: Sq::new(2, 2),
+                t: t1
+            }]
+        );
+        let red = |t: f64| {
+            let img = layer(&pw, &m, t);
+            img.data
+                .chunks(3)
+                .filter(|p| p[0] > 200 && p[1] < 120 && p[2] < 120)
+                .count()
+        };
+        assert!(red(t1 + 0.05) > 20, "the friendly push streaks red");
+        assert_eq!(red(t2 + 0.05), 0, "an enemy push does not");
+    }
 }
