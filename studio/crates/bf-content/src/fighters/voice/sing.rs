@@ -56,6 +56,11 @@ fn syl(word: &str) -> Syl {
         "BE" => s(Onset::Burst, LIPS, I, None),
         "WAH" => s(Onset::Voiced, W, AH, None),
         "WOO" => s(Onset::Voiced, W, U, None),
+        // DOO-WOP's: the backing singers' WOP (shut by the lips), their SH-BOOM (a hiss, then a hummed close), the
+        // bass's BOM
+        "WOP" => s(Onset::Voiced, W, AH, Some(LIPS)),
+        "SHBOOM" => s(Onset::Breath, TEETH, U, Some(LIPS)),
+        "BOM" => s(Onset::Burst, LIPS, O, Some(LIPS)),
         _ => s(Onset::Voiced, AH, AH, None),
     }
 }
@@ -201,7 +206,8 @@ mod tests {
     #[test]
     fn every_word_sings() {
         for w in [
-            "LA", "OH", "OOH", "YEAH", "HEY", "DOO", "BE", "WAH", "WOO", "OH!", "HEY!", "WOO!",
+            "LA", "OH", "OOH", "YEAH", "HEY", "DOO", "BE", "WAH", "WOO", "OH!", "HEY!", "WOO!", "WOP", "SH-BOOM!",
+            "BOM",
         ] {
             let x = sing(67.0, 0.4, w, 0.8, 7);
             assert_eq!(x.len(), ((0.4 + 0.12) * SRF) as usize);

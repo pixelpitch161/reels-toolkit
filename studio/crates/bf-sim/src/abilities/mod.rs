@@ -179,6 +179,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::alto::cols::fire(fight, k, ab)
         || crate::brain::horn::fire(fight, k, ab)
         || crate::brain::btrumpet::fire(fight, k, ab)
+        || crate::brain::voice::fire(fight, k, ab)
     {
         return;
     }
@@ -341,6 +342,9 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         // BASS TRUMPET's three (Studio kinds): `brain::btrumpet::fire` above took them for the horn itself, and they
         // are its own, so a fighter that copies one gets nothing
         AbilityKind::ValkyrieRide | AbilityKind::ShieldCharge | AbilityKind::SplitAnvil => {}
+        // VOICE's (a Studio kind): `brain::voice::fire` above took it for the Voice itself, and its singers are
+        // its own, so a fighter that copies it gets nothing
+        AbilityKind::DooWop => {}
         // BASS GUITAR's (Studio kinds, in its weapon's module)
         AbilityKind::FretSlide => pick::start_fret_slide(fight, k, ab),
         AbilityKind::Headstock => pick::start_headstock(fight, k, ab),

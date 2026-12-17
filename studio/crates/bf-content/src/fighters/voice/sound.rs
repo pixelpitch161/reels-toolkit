@@ -3,6 +3,11 @@
 //! is held while it flies, and the big word rings out when it comes down. Each theme adds its own touch: the
 //! karaoke machine's echo (neon), a hand clap and a falsetto "woo" (disco), a chorus and a gated drum (80s), bubble
 //! pops and a boing (bubblegum). Burns sizzle; the slam booms.
+//!
+//! DOO-WOP (`vd_*`): each word its singer fires is sung as it leaves, DOO and WOP, the three singers on three notes
+//! of the chord (low, middle, high), so the stream rolls up the chord; SH-BOOM! is sung by all three, its BOOM
+//! landing with the word, and booms. Each theme adds its touch: the karaoke machine's echo (neon), a bass singer's
+//! BOM on every beat (doo-wop), finger snaps on two and four (street corner), a backbeat and the diner's bell (diner).
 
 use bf_core::dmath::{self, TAU};
 use bf_core::harmony::HarmonyError;
@@ -96,6 +101,38 @@ impl VoiceSound {
     }
 }
 
+impl VoiceSound {
+    /// DOO-WOP's theme under its singers, from when they are in place (`doo`: theme, that time, the beat): a bass
+    /// singer's BOM on every beat (doo-wop), finger snaps on two and four (street corner), a backbeat (diner).
+    fn doo_bed(&self, ctx: &MusicCtx, mix: &mut Mix, doo: (i64, f64, f64), seed: u64) -> Played {
+        let (theme, t0, b) = doo;
+        let (bus, pan) = (self.bus(ctx), self.pan());
+        match theme {
+            1 => {
+                for n in 0..7 {
+                    let tq = ctx.q16(t0 + f64::from(n) * b);
+                    let tones = self.tones(ctx, tq)?;
+                    let m = f64::from(tones[0] - 12);
+                    let x = sing(m, 0.55 * b, "BOM", 0.5, seed + n as u64);
+                    mix.place(&bus, &Sig::Mono(x), tq, 0.5, pan);
+                }
+            }
+            2 => {
+                for n in [1.0, 3.0, 5.0, 7.0] {
+                    mix.place("fx", &Sig::Mono(synth::hat(0.035, false)), t0 + n * b, 0.06, pan + 0.2);
+                }
+            }
+            3 => {
+                for n in [1.0, 3.0, 5.0] {
+                    mix.place("fx", &Sig::Mono(synth::snare(0.12)), t0 + n * b, 0.06, pan);
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
 impl Sound for VoiceSound {
     fn k(&self) -> usize {
         self.k
@@ -125,6 +162,8 @@ impl Sound for VoiceSound {
             .filter(|e| e.who() == Some(k))
             .collect();
         let mut which = 0usize;
+        // DOO-WOP under way: its theme, when its singers are in place, its beat
+        let mut doo = (0i64, 0.0f64, beat);
         for e in mine {
             let t = e.t;
             let seed = seed_at(t);
@@ -192,10 +231,52 @@ impl Sound for VoiceSound {
                         mix.place("fx", &Sig::Mono(synth::crash(0.9)), t, 0.06, pan);
                     }
                 }
-                // thrown off its line: a squeak of a broken note
+                // thrown off its line: a squeak of a broken note (not when it only rests for DOO-WOP)
                 "vk_break" => {
-                    let x = synth::whoosh(0.2, 1800.0, 600.0, false, seed);
-                    mix.place("fx", &Sig::Mono(x), t, 0.04, pan);
+                    if e.i(4) == 0 {
+                        let x = synth::whoosh(0.2, 1800.0, 600.0, false, seed);
+                        mix.place("fx", &Sig::Mono(x), t, 0.04, pan);
+                    }
+                }
+                "vd_start" => {
+                    doo = (e.i(3), e.f(5), e.f(6).max(0.1));
+                    self.doo_bed(ctx, mix, doo, seed)?;
+                }
+                "vd_shot" => {
+                    let (theme, _, b) = doo;
+                    let i = e.i(4).clamp(0, 2) as usize;
+                    let side = [-0.3, 0.0, 0.3];
+                    if e.i(5) == 2 {
+                        // SH-BOOM!: all three, the BOOM on the word's landing
+                        let tq = ctx.q16(e.f(8));
+                        let tones = self.tones(ctx, tq)?;
+                        for (j, sd) in side.iter().enumerate() {
+                            let m = f64::from(tones[(j + 1).min(tones.len() - 1)]);
+                            let x = sing(m, 1.3 * b, "SH-BOOM!", 0.5, seed + j as u64);
+                            mix.place(&bus, &Sig::Mono(x), tq - 0.06, 0.5, pan + sd);
+                        }
+                    } else {
+                        let tq = ctx.q16(t);
+                        let tones = self.tones(ctx, tq)?;
+                        let m = f64::from(tones[(i + 1).min(tones.len() - 1)]);
+                        let word = if e.i(5) == 0 { "DOO" } else { "WOP" };
+                        let x = sing(m, 0.42 * b, word, 0.45, seed);
+                        mix.place(&bus, &Sig::Mono(x.clone()), tq, 0.5, pan + side[i]);
+                        if theme == 0 {
+                            mix.place(&bus, &Sig::Mono(gained(&x, 0.2)), tq + 0.19, 0.5, -pan - side[i]);
+                        }
+                    }
+                }
+                "vd_hit" => {
+                    if e.i(7) != 0 {
+                        mix.place("fx", &Sig::Mono(synth::thud(0.5, 90.0, 32.0, seed)), t, 0.24, pan);
+                        mix.place("fx", &Sig::Mono(synth::crash(1.0)), t, 0.07, pan);
+                        if doo.0 == 3 {
+                            mix.place("fx", &Sig::Mono(synth::chime(96.0, 1.2)), t, 0.06, pan);
+                        }
+                    } else if e.i(8) != 0 {
+                        mix.place("fx", &Sig::Mono(synth::thud(0.05, 240.0, 120.0, seed)), t, 0.03, pan);
+                    }
                 }
                 _ => {}
             }

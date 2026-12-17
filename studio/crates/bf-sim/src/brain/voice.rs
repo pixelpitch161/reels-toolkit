@@ -11,7 +11,10 @@
 //! It is a hopper (`Ball::hopper`): it never walks, it stands still between lines and only slides when knocked; in
 //! the air (`Ball::air`) it cannot clash. A knock that lifts its boost over [`KNOCKED`] throws it off the line: the
 //! words not yet sung go out, the lit ones burn on until the line would have ended, and the next line starts on the
-//! first beat it is back on its feet. No specials yet: its unlocks never come and its low-HP special is the dummy's.
+//! first beat it is back on its feet.
+//!
+//! Its level 2 special is DOO-WOP ([`doowop`]): three backing singers fire DOO and WOP at the enemy, then SH-BOOM!;
+//! the karaoke rests while they sing. Its level 3 special and its low-HP special are still the dummy's.
 //!
 //! The words lie flat on the floor and read left to right on the screen: a word's footprint is a rectangle along
 //! the screen's axes on the floor ([`U`] across, [`D`] toward the camera; the ring camera looks at a corner), as big
@@ -20,7 +23,8 @@
 //! Events (its own): `vk_line` (theme, which lyric line, the seven words' x and y, the seven words), `vk_hop` (from
 //! word, to word, landing time, lift), `vk_land` (word, x, y, theme, 1 on the big word, the word), `vk_burn` (word,
 //! x, y), `vk_slam` (x, y, radius, theme, 1 when it hit), `vk_break` (the words not yet sung go out). Hits: `lyric`
-//! (a landing), `burn` (a tick of a lit word), `slam` (the big word).
+//! (a landing), `burn` (a tick of a lit word), `slam` (the big word). `vk_break`'s second value is 1 when the karaoke
+//! only rests for DOO-WOP (no broken note).
 
 use bf_core::dmath;
 use bf_core::event::Value;
@@ -28,6 +32,9 @@ use bf_core::event::Value;
 use super::clamp;
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
+use crate::roster::{AbilityCfg, AbilityKind};
+
+pub mod doowop;
 
 /// The fighter.
 pub const NAME: &str = "VOICE";
@@ -118,6 +125,9 @@ pub struct State {
     /// The theme (0 neon, 1 disco, 2 80s, 3 bubblegum) and the damage knob.
     theme: i64,
     dmg_x: f64,
+    /// DOO-WOP's theme (0 karaoke neon, 1 doo-wop, 2 street corner, 3 diner), and the one under way.
+    doo_theme: i64,
+    doo: Option<doowop::Doo>,
 }
 
 fn fv(x: f64) -> Value {
@@ -236,6 +246,15 @@ fn ready(f: &mut Fight, k: usize) {
     } else {
         0
     };
+    let doo_theme = if super::lab::has(f, "BV7D") {
+        1
+    } else if super::lab::has(f, "BV7S") {
+        2
+    } else if super::lab::has(f, "BV7R") {
+        3
+    } else {
+        0
+    };
     let dmg_x = f
         .rules
         .lab
@@ -247,7 +266,22 @@ fn ready(f: &mut Fight, k: usize) {
     s.ready = true;
     s.t_burn = f64::NEG_INFINITY;
     s.theme = theme;
+    s.doo_theme = doo_theme;
     s.dmg_x = dmg_x;
+}
+
+/// `fire`'s branch for the VOICE: its level 2 special, DOO-WOP ([`doowop`]); says whether it took it.
+pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
+    if !on(f, k) {
+        return false;
+    }
+    match ab.kind {
+        // (the workbench's `BV0` holds it back, to measure the fighter without it)
+        AbilityKind::DooWop if super::lab::has(f, "BV0") => {}
+        AbilityKind::DooWop => doowop::start(f, k),
+        _ => return false,
+    }
+    true
 }
 
 /// Whether something else holds fighter `k` (swallowed, grabbed, pinned, in pieces, rewinding): it cannot hop.
@@ -262,7 +296,7 @@ fn held(f: &Fight, k: usize) -> bool {
 pub fn beat(f: &mut Fight, k: usize, kb: i64) {
     ready(f, k);
     let _ = kb;
-    if held(f, k) || f.balls[k].air || f.balls[k].boost > STEADY {
+    if held(f, k) || f.balls[k].air || f.balls[k].boost > STEADY || doowop::on(f, k) {
         return;
     }
     let (t, beat) = (f.t, f.rules.beat);
@@ -363,6 +397,8 @@ fn land(f: &mut Fight, k: usize, i: usize) {
         }
     }
     match next {
+        // DOO-WOP is under way: it stays on this word
+        Some(_) if doowop::on(f, k) => rest(f, k),
         Some(q) => {
             let t1 = t0 + AT[i + 1] * beat;
             let secs = (t1 - t).max(1e-3);
@@ -393,7 +429,25 @@ fn fall(f: &mut Fight, k: usize) {
         && !line.broken
     {
         line.broken = true;
-        f.ev("vk_break", k as i64, vec![fv(t)]);
+        f.ev("vk_break", k as i64, vec![fv(t), iv(0)]);
+    }
+}
+
+/// The karaoke rests for DOO-WOP: it stands where it is, and the words of its line not yet sung go out quietly (its
+/// lit words burn on to the line's end).
+fn rest(f: &mut Fight, k: usize) {
+    let (t, beat) = (f.t, f.rules.beat);
+    if f.balls[k].air {
+        let b = &mut f.balls[k];
+        b.air = false;
+        b.v = geom::scale(U, 1e-3);
+    }
+    if let Some(line) = f.brain.voice[k].line.as_mut()
+        && !line.broken
+        && t < line.t0 + LINE_BEATS * beat
+    {
+        line.broken = true;
+        f.ev("vk_break", k as i64, vec![fv(t), iv(1)]);
     }
 }
 
@@ -436,6 +490,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         }
     }
     burn(f, k, beat);
+    doowop::step(f, k);
 }
 
 /// The lit words of its line burn the enemy while it stands on one: a tick every [`BURN_EVERY`] beats.

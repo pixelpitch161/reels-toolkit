@@ -30,6 +30,8 @@ use super::look::VoiceLook;
 #[allow(dead_code, clippy::duplicate_mod)]
 mod vfx;
 
+mod doowop;
+
 use vfx::P2;
 
 type W2 = [f64; 2];
@@ -283,6 +285,8 @@ pub(super) struct Lab {
     /// Burns: when, which line and word.
     burns: Vec<(f64, usize, usize)>,
     slams: Vec<Slam>,
+    /// DOO-WOP, each time it was sung.
+    doo: Vec<doowop::Run>,
     beat: f64,
     t_ko: f64,
 }
@@ -354,6 +358,7 @@ impl Lab {
                     at: [e.f(3), e.f(4)],
                     r: e.f(5),
                 }),
+                "vd_start" | "vd_shot" | "vd_hit" => doowop::read(&mut lab.doo, e),
                 _ => {}
             }
         }
@@ -392,7 +397,8 @@ impl Lab {
                 return (0.0, 1.0 - s, 1.0 + s);
             }
         }
-        (0.0, 1.0, 1.0)
+        // a little bob on the beat while its singers sing
+        (doowop::lead_bob(&self.doo, t), 1.0, 1.0)
     }
 
     /// The lines on the floor at `t`.
@@ -565,8 +571,9 @@ fn sprite(arr: &mut Img<f32>, depth: &Img<f32>, rows: &[&str; 7], x0: f64, y0: f
 impl VoiceLook {
     /// The floor's light: a pool of the word's colour under every lit word, a ring where it lands, the slam's
     /// shock across the floor; the 80s' neon grid under a lit word.
-    pub(super) fn lab_canvas(&self, _p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
+    pub(super) fn lab_canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         let lab = &self.lab;
+        doowop::canvas(&lab.doo, p, self.k, ic, c);
         let t = c.t;
         let pl = pal(lab.theme);
         let theme = lab.theme;
@@ -878,9 +885,10 @@ impl VoiceLook {
         f: &FrameCtx<'_>,
         fr: &mut Frame,
         arr: &mut Img<f32>,
-        depth: &Img<f32>,
+        depth: &mut Img<f32>,
     ) {
         let lab = &self.lab;
+        doowop::over(&lab.doo, p, self.k, f, fr, arr, depth);
         let t = f.t;
         let pl = pal(lab.theme);
         let theme = lab.theme;
