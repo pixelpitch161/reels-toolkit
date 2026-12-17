@@ -600,6 +600,7 @@ dependencies = [
 name = "bf-picture"
 version = "1.28.0"
 dependencies = [
+ "bf-barfight",
  "bf-core",
  "bf-testdata",
  "serde",

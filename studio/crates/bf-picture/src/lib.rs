@@ -19,6 +19,9 @@
 //! [`Picture`] is one fight's video, and [`Picture::frame`] a pure function of the frame's number. Each fighter
 //! draws its own layers through a [`Look`] ([`look`]: the hooks of `kit/fighters/base.py`); the looks themselves
 //! live in `bf-content`.
+//!
+//! [`page`] is Bar Fight's picture: one [`page::BarPicture`] is one match's video, the page of music in paper and ink
+//! seen through the follow cam, its frames pure functions of their numbers too.
 
 pub mod bold;
 pub mod camera;
@@ -35,6 +38,7 @@ pub mod look;
 pub mod names;
 pub mod ndimage;
 pub mod np;
+pub mod page;
 pub mod pil;
 pub mod post;
 pub mod raster;
