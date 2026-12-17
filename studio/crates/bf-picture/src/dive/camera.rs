@@ -486,11 +486,12 @@ fn first_hit(turn: &Turn) -> Option<f64> {
 }
 
 /// The world point of the hands that catch the dive `o` (on the square itself when it fell into a hole): in the
-/// front crowd, as deep as a dive off the front row lands, and on the screen with the hands' reach inside the safe
-/// zone's sides (Ruling 42), and in from the sides past the seated fallen ([`catch_inner`]), so a catch never lands
-/// on one. A dive off the front lands below the column it went over; a dive off a side arcs over that edge into the
-/// front crowd by its corner. A dive landing where an earlier one of the turn landed a moment before (both still
-/// held up) is caught a ball's width further toward the middle, so dives at once land apart.
+/// front crowd, as deep as a dive off the front row lands, on the screen with the hands' reach inside the safe zone's
+/// sides (Ruling 42), and in from the sides past the seated fallen ([`clear_of_seats`]), so a catch never lands on
+/// one. A dive off the front lands below the column it went over, except off the columns near the sides, whose catch
+/// is moved in past the seats; a dive off a side arcs over that edge into the front crowd as near its corner as the
+/// seats allow, in past them. A dive landing where an earlier one of the turn landed a moment before (both still held
+/// up) is caught a ball's width further toward the middle, so dives at once land apart.
 pub(super) fn catch_spot(m: &Match, geo: &Geo, places: &Places, turn: &Turn, o: &Out) -> (f64, f64) {
     if o.hole {
         return geo.ball_at(f64::from(o.over.c), f64::from(o.over.r));
