@@ -50,6 +50,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
+use bf_core::fightfile::{BarSettings, Game};
+
 use super::{Command, EngineHandle, EngineSide, Event, FindStep, Waker, channel, sample};
 use crate::model::balance::BalanceStats;
 use crate::model::draft::Draft;
@@ -756,6 +758,8 @@ impl Engine {
             theme: theme.map(|t| t.name.clone()).unwrap_or_default(),
             bars: theme.map_or(34, |t| 34u32.max(t.bars.0).min(t.bars.1)),
             fighters,
+            game: Game::Boxing,
+            bar: BarSettings::DEFAULT,
             handicap: [1.0, 1.0],
             seed: Some(OPENED_SEED),
             chord_loop: 0,
@@ -1040,6 +1044,8 @@ mod tests {
     fn draft(left: &str, right: &str, seed: Option<u64>) -> Draft {
         Draft {
             fighters: [left.to_string(), right.to_string()],
+            game: Game::Boxing,
+            bar: BarSettings::DEFAULT,
             theme: "big_top".to_string(),
             bars: 34,
             handicap: [1.0, 1.0],

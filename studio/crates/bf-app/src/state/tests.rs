@@ -2475,6 +2475,119 @@ fn a_new_generation_forgets_the_pictures() {
     assert_eq!(picture_asks(&s.dispatch(Action::PreviewsWanted)).len(), 1);
 }
 
+/// The draft's game or Bar Fight settings changed (as the desk's Mode and Page rows will change them, Task 22), and the
+/// state settled.
+fn regame(s: &mut AppState, change: impl FnOnce(&mut Draft)) -> Vec<Effect> {
+    change(&mut s.vm.draft);
+    let mut fx = Vec::new();
+    s.settle(&mut fx);
+    fx
+}
+
+/// The game feeds the fight, and another game is a new match-up of the same pair (Task 20): it is described again
+/// (the captions and the card name the game), the drafted captions take the place of edited ones, and the stars and
+/// the pictures are forgotten. A Bar Fight's settings feed a Bar Fight only, and flipping back to boxing keeps them.
+#[test]
+fn game_change_redescribes() {
+    let mut s = listed();
+    let a = s.vm.shortlist.rows[0].seed;
+    s.dispatch(Action::Star(a));
+    s.dispatch(Action::CardsShown(vec![a]));
+    s.dispatch(Action::SetCaption {
+        platform: Platform::Shorts,
+        text: "Mine".to_string(),
+    });
+    let (before, pictures) = (s.generation(), s.vm.pictures.r#gen);
+    let fx = regame(&mut s, |d| d.game = Game::BarFight);
+    assert_eq!(s.generation(), before + 1);
+    assert_cleared(&s, "Bar Fight");
+    assert_eq!(count(&fx, |c| matches!(c, Command::StopSearch)), 1);
+    let asked: Vec<Command> = sent(&fx).into_iter().filter(is_describe).collect();
+    assert!(
+        matches!(&asked[..], [Command::DescribeFight { r#gen, draft, .. }]
+            if *r#gen == s.generation() && draft.game == Game::BarFight),
+        "{asked:?}"
+    );
+    assert!(s.vm.desk.stars.is_empty());
+    assert!(picture_asks(&fx).contains(&Command::StopPictures), "{fx:?}");
+    assert!(s.vm.pictures.r#gen > pictures && s.vm.pictures.cards.is_empty());
+    assert!(!s.vm.draft.captions_edited);
+    // The boxing description comes too late and is dropped; the Bar Fight one brings its captions.
+    let drafted = CaptionTexts {
+        instagram: "Flute vs Trombone BAR FIGHT".to_string(),
+        tiktok: "Flute vs Trombone BAR FIGHT".to_string(),
+        shorts: "Flute vs Trombone BAR FIGHT".to_string(),
+    };
+    s.apply(fight_info(before, sample::captions()));
+    assert_eq!(s.vm.draft.captions.shorts, "Mine");
+    s.apply(fight_info(s.generation(), drafted.clone()));
+    assert_eq!(s.vm.draft.captions, drafted);
+
+    // The settings feed the Bar Fight: a new generation of the same match-up, not described again.
+    let before = s.generation();
+    let fx = regame(&mut s, |d| d.bar.cover = 0.8);
+    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 1, 0));
+
+    // Back to boxing: described again, and the settings are kept for the next flip, feeding no boxing fight.
+    let fx = regame(&mut s, |d| d.game = Game::Boxing);
+    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 2, 1));
+    assert_eq!(s.vm.draft.bar.cover, 0.8);
+    let fx = regame(&mut s, |d| d.bar.balls = 1);
+    assert_eq!(s.generation(), before + 2);
+    assert!(sent(&fx).is_empty(), "{fx:?}");
+}
+
+/// A Bar Fight is never 25 bars, where no turn's first hit lands in the K.O. window (`bf_core::turns::fit_bars`): the
+/// desk's 25 bars is the 26-bar fight (the tempo slider stays where the owner left it), a typed tempo goes to the
+/// nearest bar count a Bar Fight is played at, and a file whose tempo snaps to 25 bars opens at the bar count the game
+/// plays it at. Boxing keeps its 25 bars.
+#[test]
+fn bar_fight_avoids_25_bars() {
+    use bf_core::turns::Clock;
+
+    use crate::engine::convert::{draft_of, fight_file};
+    use crate::model::draft::{nearest_bars, tempo_of};
+
+    let mut s = ready();
+    regame(&mut s, |d| d.game = Game::BarFight);
+    s.dispatch(Action::SetBars(26));
+    let before = s.generation();
+    let fx = s.dispatch(Action::SetBars(25));
+    assert_eq!(s.vm.draft.bars, 25);
+    assert_eq!(s.generation(), before, "the 26-bar fight still");
+    assert!(sent(&fx).is_empty(), "{fx:?}");
+    let d = s.vm.draft.clone();
+    assert_eq!((d.game_bars(), d.tempo_bpm()), (26, tempo_of(&d, 26)));
+    for bars in 24..=44 {
+        let ff = fight_file(&Draft { bars, ..d.clone() }).expect("a Bar Fight");
+        let clock = Clock::of_tempo(ff.tempo_bpm);
+        assert_eq!(clock.bars, if bars == 25 { 26 } else { bars });
+        assert!(!clock.ko_turns().is_empty(), "{bars} bars");
+    }
+    // 24 bars is 94.4 bpm and 26 bars 102.3
+    assert_eq!(nearest_bars(&d, (24, 42), 97.0), 24);
+    assert_eq!(nearest_bars(&d, (24, 42), 99.0), 26);
+    // bf-barfight plays a 25-bar tempo at 24 bars below the 25-bar tempo (98.36 bpm), else at 26
+    let mut file = fight_file(&d).expect("a Bar Fight");
+    for (tempo, bars) in [(98.0, 24), (98.5, 26)] {
+        file.tempo_bpm = tempo;
+        assert_eq!(draft_of(&file, &file.to_toml()).bars, bars, "{tempo} bpm");
+    }
+
+    let boxing = Draft {
+        game: Game::Boxing,
+        ..d
+    };
+    assert_eq!((boxing.game_bars(), nearest_bars(&boxing, (24, 42), 99.0)), (25, 25));
+    assert_eq!(Clock::of_tempo(fight_file(&boxing).expect("boxing").tempo_bpm).bars, 25);
+    (file.tempo_bpm, file.game, file.bar) = (98.0, Game::Boxing, BarSettings::DEFAULT);
+    assert_eq!(draft_of(&file, &file.to_toml()).bars, 25);
+    regame(&mut s, |d| d.game = Game::Boxing);
+    let before = s.generation();
+    s.dispatch(Action::SetBars(26));
+    assert_eq!(s.generation(), before + 1, "in boxing 25 and 26 bars are two fights");
+}
+
 #[test]
 fn previews_are_asked_for_once_per_generation() {
     // Not before the fighters are described.

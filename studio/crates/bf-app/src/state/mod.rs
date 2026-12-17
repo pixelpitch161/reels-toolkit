@@ -26,6 +26,8 @@ pub mod upkeep;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use bf_core::fightfile::{BarSettings, Game};
+
 use crate::model::balance::BalanceStats;
 use crate::model::draft::{CaptionTexts, Draft, FighterTuning};
 use crate::model::history::History;
@@ -643,6 +645,11 @@ pub enum Effect {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct FightKey {
     pub fighters: [String; 2],
+    /// The game: another one is another match-up of the same pair (described again, like other fighters).
+    pub game: Game,
+    /// A Bar Fight's balls a side, cover and mix; `None` in boxing, which they do not feed.
+    pub bar: Option<BarSettings>,
+    /// The bars the game is played at (`Draft::game_bars`: a Bar Fight's 25 is its 26).
     pub bars: u32,
     pub handicap: [f64; 2],
     /// The theme (which gives the key and scale, and whose chord loops `chord_loop` indexes), the chord loop and
@@ -1166,6 +1173,8 @@ impl AppState {
 fn empty_draft() -> Draft {
     Draft {
         fighters: [String::new(), String::new()],
+        game: Game::Boxing,
+        bar: BarSettings::DEFAULT,
         theme: String::new(),
         bars: 34,
         handicap: [1.0, 1.0],

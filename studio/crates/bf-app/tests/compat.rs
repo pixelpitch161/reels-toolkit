@@ -24,7 +24,7 @@ use bf_app::seam::{Command, EngineHandle, Event};
 use bf_app::store::queue_file::{QUEUE_FORMAT, load_queue};
 use bf_app::store::settings::{SETTINGS_FORMAT, default_settings, load_settings};
 use bf_app::store::{Paths, Writer};
-use bf_core::fightfile::{FIGHT_FORMAT, FightFile};
+use bf_core::fightfile::{BarSettings, FIGHT_FORMAT, FightFile, Game};
 use sha2::{Digest, Sha256};
 
 /// This build's version.
@@ -1002,6 +1002,8 @@ fn make_this_versions_files() {
     };
     let mut draft = Draft {
         fighters: roster.start.clone(),
+        game: Game::Boxing,
+        bar: BarSettings::DEFAULT,
         theme: theme.name.clone(),
         bars: 34u32.max(theme.bars.0).min(theme.bars.1),
         handicap: [1.0, 1.0],

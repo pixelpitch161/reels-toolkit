@@ -1,6 +1,8 @@
 //! What the engine's answers change. An answer for another generation, or for a take that is no longer wanted,
 //! is late: it changes nothing and asks for nothing (Review Focus 3).
 
+use bf_core::fightfile::{BarSettings, Game};
+
 use super::{AppState, Effect};
 use crate::model::draft::Draft;
 use crate::model::roster::Roster;
@@ -31,8 +33,8 @@ impl AppState {
                 problem,
                 music,
             } => {
-                // The description is of the fighters and their order only (`Command::DescribeFight`, ruling
-                // M2-R15), so any generation since they were last described is theirs.
+                // The description is of the fighters, their order and the game only (`Command::DescribeFight`,
+                // ruling M2-R15), so any generation since they were last described is theirs.
                 if r#gen < self.described || r#gen > self.generation {
                     return;
                 }
@@ -185,6 +187,8 @@ impl AppState {
         let bars = theme.map_or(34, |t| 34u32.max(t.bars.0).min(t.bars.1));
         self.vm.draft = Draft {
             fighters: roster.start.clone(),
+            game: Game::Boxing,
+            bar: BarSettings::DEFAULT,
             theme: theme.map(|t| t.name.clone()).unwrap_or_default(),
             bars,
             handicap: [1.0, 1.0],
