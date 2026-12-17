@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use bf_sim::Setup;
 use bf_story::{
     BeatSheet, Candidate, Filters, KEEP_MISFITS, SearchEnd, SearchOpts, SearchProgress, SearchResult, Story, Verdict,
-    fight, rank, search, shortlist,
+    fight, rank, search, search_by, shortlist,
 };
 
 use support::{base, roster, sheet, with_seed};
@@ -414,6 +414,64 @@ fn no_fits_asked_for_is_no_search() {
     );
     // the seeds end at the largest whole number a seed can be
     assert_eq!((r.end, r.checked), (SearchEnd::OutOfSeeds, 2));
+}
+
+/// `search_by` with boxing's fight as the closure is `search`: the same shortlist, seeds checked, end and progress,
+/// however the search ends.
+#[test]
+fn search_by_matches_search() {
+    let roster = roster();
+    let base = base(&roster);
+    let sheet = sheet(&base);
+    // seed 9's rules are broken in the third set-up: both searches end there, in the same words
+    let setup = |seed, broken: Option<u64>| {
+        let mut setup = with_seed(&base, seed);
+        if broken == Some(seed) {
+            setup.rules.t_max = f64::NAN;
+        }
+        setup
+    };
+    let opts = |from, stop_fits, max_seeds, workers| SearchOpts {
+        from,
+        stop_fits,
+        max_seeds,
+        workers,
+    };
+    for (opts, broken, stopped, end) in [
+        (opts(1, 3, None, 4), None, false, SearchEnd::Full),
+        (opts(5, 200, Some(40), 3), None, false, SearchEnd::OutOfSeeds),
+        (
+            opts(1, usize::MAX, Some(30), 7),
+            Some(9),
+            false,
+            SearchEnd::Failed(String::new()),
+        ),
+        (opts(1, 0, None, 2), None, false, SearchEnd::Full),
+        (opts(1, 5, None, 2), None, true, SearchEnd::Stopped),
+    ] {
+        let heard = std::sync::Mutex::new(Vec::new());
+        let old = search(
+            &|seed| setup(seed, broken),
+            &sheet,
+            &opts,
+            &|p| heard.lock().unwrap().push(p),
+            &AtomicBool::new(stopped),
+        );
+        let old_heard = std::mem::take(&mut *heard.lock().unwrap());
+        // boxing's fight of a seed, as a game other than boxing hands its own to `search_by`
+        let by = search_by(
+            &|seed| fight(&setup(seed, broken), &sheet).map_err(|e| e.to_string()),
+            &opts,
+            &|p| heard.lock().unwrap().push(p),
+            &AtomicBool::new(stopped),
+        );
+        assert_eq!(by, old, "{opts:?}");
+        assert_eq!(heard.into_inner().unwrap(), old_heard, "{opts:?}");
+        match (&end, &old.end) {
+            (SearchEnd::Failed(_), SearchEnd::Failed(words)) => assert!(words.starts_with("seed 9: "), "{words}"),
+            _ => assert_eq!(old.end, end, "{opts:?}"),
+        }
+    }
 }
 
 // ---- the filters, on candidates built by hand ----

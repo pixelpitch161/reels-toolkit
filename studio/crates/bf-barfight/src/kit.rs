@@ -464,15 +464,20 @@ mod tests {
         }
     }
 
-    /// Where a description names a number or says so, the kit follows it: Trumpet's "three quick blasts" and
-    /// Acoustic's "six lines" are that many hits, 1812 OVERTURE's "five cannon shots" and SNAKE DANCE's "chase two
-    /// balls" set the count, TAKE WING "soars over all cover", and the three specials whose hits shoot weaker weaken.
-    /// Numbers that count no hits leave the form's own: MOUNTAIN KING's unnamed run is 8, SLINGSHOT "pulls back two
-    /// beats" for one pick, OOMPAH's "pah on three" is a beat of its two shots.
+    /// An attack's note sets its hits: Trumpet's "three quick blasts", Snare Drum's four, Acoustic's "six lines",
+    /// Timpani's "two at once" (the one hand-listed row). A special's words set its count only where its form uses one
+    /// (many shots, swarm, crash, big ring, freeze): 1812 OVERTURE's "five cannon shots", SNAKE DANCE's "chase two
+    /// balls", BUZZ ROLL's four ticks; MOUNTAIN KING's unnamed run is many shots' own 8. Every other form keeps its own
+    /// number whatever its words say. TAKE WING "soars over all cover", and the three specials whose hits shoot
+    /// weaker weaken.
     #[test]
     fn descriptions_set_counts_and_flags() {
         assert_eq!(kit("TRUMPET").map(|k| k.attack.hits), Some(3));
         assert_eq!(kit("ACOUSTIC").map(|k| k.attack.hits), Some(6));
+        assert_eq!(kit("SNARE DRUM").map(|k| k.attack.hits), Some(4));
+        assert_eq!(kit("TIMPANI").map(|k| k.attack.hits), Some(2));
+        let many: Vec<_> = KITS.iter().filter(|k| k.attack.hits > 1).map(|k| k.fighter).collect();
+        assert_eq!(many.len(), 4, "{many:?}");
         assert_eq!(special("BASS DRUM", Level::Low).count, 5);
         assert_eq!(special("FLUTE", Level::Lv3).count, 2);
         assert_eq!(special("BASSOON", Level::Low).count, 8);

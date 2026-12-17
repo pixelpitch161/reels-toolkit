@@ -11,14 +11,17 @@
 //! A seed's fight is the Studio's own (`bf_sim::run`): the Rust engine agrees with the kit's fight of the same seed
 //! for 25 s or more and may then drift, so a Studio seed is not expected to be the kit's seed.
 //!
+//! The search takes the fight of a seed as a closure ([`search_by`]), so every game the Studio plays is searched the
+//! same way, each with its own fight and its own beat sheet; [`search`] is boxing's.
+//!
 //! Three things can end a run over seeds before its seeds are used up, and each is said, never guessed:
 //!
 //! - it has what it was looking for;
 //! - the caller's stop flag: tested before every fight, so a search stops within one fight per worker;
-//! - a fight that could not be fought: a set-up the engine refuses (`bf_sim::run` returns the reason in words) or a
-//!   fight that broke off (a panic, caught in its worker). That ends the run **at that seed** with the reason; it is
-//!   never counted as a fight that did not fit, and the seeds after it are not tried (rules that are wrong for one
-//!   seed are wrong for every seed).
+//! - a fight that could not be fought: a set-up the engine refuses (`bf_sim::run` returns the reason in words; a
+//!   game's closure says why in its own words) or a fight that broke off (a panic, caught in its worker). That ends
+//!   the run **at that seed** with the reason; it is never counted as a fight that did not fit, and the seeds after
+//!   it are not tried (rules that are wrong for one seed are wrong for every seed).
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -181,21 +184,36 @@ pub fn shortlist(candidates: &mut Vec<Candidate>) {
     candidates.truncate(fits + KEEP_MISFITS);
 }
 
+/// [`search_by`] with boxing's fight: `setup_for` gives the set-up of a seed (the seed handed out is the seed
+/// fought, whatever seed the set-up comes back with), which the engine fights and [`fight`] judges against `sheet`.
+/// A set-up the engine refuses ends the search at its seed with the engine's words.
+pub fn search<'a>(
+    setup_for: &(dyn Fn(u64) -> Setup<'a> + Sync),
+    sheet: &BeatSheet,
+    opts: &SearchOpts,
+    progress: &(dyn Fn(SearchProgress) + Sync),
+    cancel: &AtomicBool,
+) -> SearchResult {
+    search_by(&|seed| fight_of(setup_for, sheet, seed), opts, progress, cancel)
+}
+
 /// Fights the seeds from `opts.from` upward and returns the shortlist of the seeds checked (every fit, and the best
 /// [`KEEP_MISFITS`] of the rest: at most `stop_fits + KEEP_MISFITS` candidates however long it runs), ranked, with
-/// how far it got and why it ended. `setup_for` gives the fight of a seed (the seed handed out is the seed fought, whatever seed the set-up
-/// comes back with). `progress` hears of every seed, in seed order. `cancel` is tested before every fight: set it
-/// from any thread and the search returns what it has, which is whole (the shortlist of every seed from `from` to
-/// the last one checked). A fight starts after the flag only if its worker had been cleared to start it just
-/// before (at most one such fight per worker); a flag set from `progress` is exact: no fight starts after it.
+/// how far it got and why it ended. Any game's search: `fight` gives the candidate of a seed, its fight read and
+/// judged by the game's own rules (with that seed as its `seed`: the shortlist's order reads it), or why that seed
+/// cannot be fought, in words (one line). It is called on the worker threads, for one seed at a time and in no set
+/// order; a panic in it is a fight that broke off. `progress` hears of every seed, in seed order. `cancel` is
+/// tested before every fight: set it from any thread and the search returns what it has, which is whole (the
+/// shortlist of every seed from `from` to the last one checked). A fight starts after the flag only if its worker
+/// had been cleared to start it just before (at most one such fight per worker); a flag set from `progress` is
+/// exact: no fight starts after it.
 ///
 /// The result is the same for any number of workers: it is decided by the seeds alone, read in order (see the
 /// module's words). Only a stop by `cancel` depends on when it was set.
 ///
 /// A panic of `progress` is not caught: it ends the search and goes on to the caller.
-pub fn search<'a>(
-    setup_for: &(dyn Fn(u64) -> Setup<'a> + Sync),
-    sheet: &BeatSheet,
+pub fn search_by(
+    fight: &(dyn Fn(u64) -> Result<Candidate, String> + Sync),
     opts: &SearchOpts,
     progress: &(dyn Fn(SearchProgress) + Sync),
     cancel: &AtomicBool,
@@ -211,7 +229,7 @@ pub fn search<'a>(
             opts.from,
             opts.max_seeds,
             opts.workers,
-            &|seed| fight_of(setup_for, sheet, seed),
+            fight,
             &mut |_, c: Candidate| {
                 checked += 1;
                 if c.verdict.fits {
@@ -248,7 +266,8 @@ pub fn search<'a>(
     }
 }
 
-/// The fight of one seed, or why there is none, in words.
+/// Boxing's fight of one seed, or why there is none, in words: the set-up `setup_for` gives, with that seed, fought
+/// by the engine and judged against `sheet`. The closure the boxing forms hand to the `_by` ones.
 pub(crate) fn fight_of<'a>(
     setup_for: &(dyn Fn(u64) -> Setup<'a> + Sync),
     sheet: &BeatSheet,

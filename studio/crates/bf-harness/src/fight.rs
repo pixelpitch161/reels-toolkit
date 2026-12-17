@@ -478,6 +478,8 @@ pub fn pooled(p: &Value) -> Stats {
         decided: index(&p["decided"]),
         win_share: f("win_share"),
         ko_median: f("ko_median"),
+        // the kit prints no mean K.O. time (nothing compares it)
+        ko_mean: f64::NAN,
         ko_p10: f("ko_p10"),
         ko_p90: f("ko_p90"),
         no_ko_share: f("no_ko_share"),
