@@ -15,7 +15,7 @@ use bf_stagedive::stage::Sq;
 use super::fx::{Fx, WHITE, along, angle, bump, ei, eo, lerp, polar, seg};
 use super::powers::{Fired, Play, Scene, Strike, centre_of, fan_main, links, main_dir};
 use super::shapes::{draw_strike, ellipse_ring};
-use super::stage::{INK, LED_TOP, mix};
+use super::stage::{Geo, INK, LED_TOP, mix};
 use crate::bold::px;
 use crate::camera::V3;
 
@@ -103,7 +103,7 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
         }
         Form::Guard => {
             for s in &p.strikes {
-                guard(fx, scene, s, col, t - s.t, t);
+                guard(fx, scene, s, t - s.t, t);
                 draw_strike(fx, scene, p, s, t);
             }
         }
@@ -140,21 +140,15 @@ fn burst(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64) {
     );
     if (0.0..0.4).contains(&age) {
         for h in &s.hits {
-            fx.star(scene.at(h.at), 30.0 * bump(seg(age, 0.0, 0.4)), 9, col, 1.0);
+            fx.burst(scene.at(h.at), 30.0 * bump(seg(age, 0.0, 0.4)), 9, col, 1.0);
         }
     }
 }
 
-/// Big ring: lands up to 4 squares away; everyone within 2 of it goes 1 outward (the kit's `ring`).
+/// Big ring: lands up to 4 squares away; everyone within 2 of it goes 1 outward (the kit's `ring`). A ring wave
+/// leaves the mover as it throws, and its reach shows as the wave going out from where it lands.
 fn big_ring(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64) {
-    let n = scene.geo.n;
-    let at = centre_of(s, 2, 4, n).unwrap_or_else(|| {
-        let d = p.facing;
-        Sq::new(
-            (s.from.c + 2 * d.dc).clamp(0, n as i8 - 1),
-            (s.from.r + 2 * d.dr).clamp(0, n as i8 - 1),
-        )
-    });
+    let at = ring_spot(scene.geo, p, s);
     let (sx, sy) = scene.geo.tc(f64::from(at.c), f64::from(at.r));
     let me = scene.at(s.from);
     let k = fx.k;
@@ -165,22 +159,35 @@ fn big_ring(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64)
         fx.glow(q, 20.0, col, 0.9);
         fx.disc(q, 5.5, col, 1.0);
         fx.dot((q.0 - 1.5 * k, q.1 - 1.5 * k), 2.0, WHITE, 1.0);
+        // a ring wave goes out round the mover as it throws
+        let v = seg(age, -0.7, -0.3);
+        if v < 1.0 {
+            let flat = scene.geo.ch / scene.geo.cw;
+            let r = scene.geo.cw * (0.5 + 0.7 * eo(v));
+            ellipse_ring(
+                fx,
+                me,
+                r,
+                r * flat,
+                4.0 * (1.0 - v) + 0.5,
+                col,
+                1.0 - v,
+                0.0,
+                dmath::TAU,
+            );
+        }
     }
     if (0.0..1.0).contains(&age) {
         let u = seg(age, 0.0, 0.9);
         let a = 1.0 - u;
-        // the squares it reaches, briefly
-        let sa = 0.55 * (1.0 - seg(age, 0.2, 0.7));
-        for dc in -2..=2i8 {
-            for dr in -2..=2i8 {
-                let (c, r) = (at.c + dc, at.r + dr);
-                if c >= 0 && r >= 0 && c < n as i8 && r < n as i8 && sa > 0.0 {
-                    let (x, y, w, h) = scene.geo.sq_rect(f64::from(c), f64::from(r), 3.0 * k);
-                    let pts = [(x, y), (x + w, y), (x + w, y + h), (x, y + h), (x, y)];
-                    for pair in pts.windows(2) {
-                        fx.pen.line(pair[0], pair[1], 2.0 * k, col, sa);
-                    }
-                }
+        // its reach as the wave going out (stills #16: no square outlines, which read as an aim): two echoes
+        // follow the ring out over the floor
+        for j in 1..=2 {
+            let v = seg(age, 0.1 * f64::from(j), 0.9);
+            if v > 0.0 && v < 1.0 {
+                let (ex, ey) = (2.6 * scene.geo.cw * eo(v), 2.6 * scene.geo.ch * eo(v));
+                let w = (5.0 - 1.5 * f64::from(j)) * (1.0 - v) + 0.5;
+                ellipse_ring(fx, (sx, sy), ex, ey, w, col, (1.0 - v) * 0.6, 0.0, dmath::TAU);
             }
         }
         let (rx, ry) = (2.6 * scene.geo.cw * eo(u), 2.6 * scene.geo.ch * eo(u));
@@ -206,8 +213,21 @@ fn big_ring(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64)
                 a,
             );
         }
-        fx.star((sx, sy - 6.0 * k), 40.0 * bump(seg(age, 0.0, 0.4)), 12, WHITE, 1.0);
+        fx.burst((sx, sy - 6.0 * k), 40.0 * bump(seg(age, 0.0, 0.4)), 12, WHITE, 1.0);
     }
+}
+
+/// Where strike `s` of the big ring `p` lands: the square every hit went straight away from, else two squares the
+/// way the mover faces.
+fn ring_spot(geo: &Geo, p: &Play, s: &Strike) -> Sq {
+    let n = geo.n;
+    centre_of(s, 2, 4, n).unwrap_or_else(|| {
+        let d = p.facing;
+        Sq::new(
+            (s.from.c + 2 * d.dc).clamp(0, n as i8 - 1),
+            (s.from.r + 2 * d.dr).clamp(0, n as i8 - 1),
+        )
+    })
 }
 
 /// Line: both ways along its row or column, edge to edge and through walls (the kit's `beam`).
@@ -235,7 +255,7 @@ fn line(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64) {
 fn impact_col(fx: &mut Fx, scene: &Scene, s: &Strike, age: f64, col: V3) {
     if (0.0..0.45).contains(&age) {
         for h in &s.hits {
-            fx.star(scene.at(h.at), 30.0 * bump(seg(age, 0.0, 0.4)), 9, col, 1.0);
+            fx.burst(scene.at(h.at), 30.0 * bump(seg(age, 0.0, 0.4)), 9, col, 1.0);
         }
     }
 }
@@ -389,7 +409,7 @@ fn drops(fx: &mut Fx, scene: &Scene, p: &Play, col: V3, leap: bool, t: f64) {
             let flat = scene.geo.ch / scene.geo.cw;
             fx.shock((sx, sy + 6.0 * k), 120.0, seg(age, 0.0, 0.6), col, flat);
             fx.shock((sx, sy + 6.0 * k), 70.0, seg(age, 0.05, 0.5), WHITE, flat);
-            fx.star((sx, sy - 4.0 * k), 46.0 * bump(seg(age, 0.0, 0.4)), 12, WHITE, 1.0);
+            fx.burst((sx, sy - 4.0 * k), 46.0 * bump(seg(age, 0.0, 0.4)), 12, WHITE, 1.0);
             fx.chips(
                 (sx, sy + 4.0 * k),
                 age,
@@ -517,7 +537,7 @@ fn orb(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64, t: f64) {
     }
     if (0.0..0.6).contains(&age) {
         let a = 1.0 - seg(age, 0.0, 0.6);
-        fx.star(b, 34.0 * bump(seg(age, 0.0, 0.4)), 10, col, 1.0);
+        fx.burst(b, 34.0 * bump(seg(age, 0.0, 0.4)), 10, col, 1.0);
         fx.ring(
             b,
             scene.geo.ball_r() / fx.k + 8.0 + 10.0 * seg(age, 0.0, 0.6),
@@ -528,14 +548,16 @@ fn orb(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64, t: f64) {
     }
 }
 
-/// Guard: a bubble bursts on round each fighter it guards (the kit's `guard`).
-fn guard(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64, t: f64) {
+/// Guard: a bubble bursts on round each fighter it guards (the kit's `guard`), in that fighter's ring colour
+/// (stills #18).
+fn guard(fx: &mut Fx, scene: &Scene, s: &Strike, age: f64, t: f64) {
     if !(0.0..0.6).contains(&age) {
         return;
     }
     for &f in &s.guarded {
         let at = scene.ball(f, t, scene.at(s.from));
-        fx.shock((at.0, at.1 + 2.0 * fx.k), 70.0, seg(age, 0.0, 0.5), col, 1.0);
+        let ring = scene.rings.get(f).copied().unwrap_or(WHITE);
+        fx.shock((at.0, at.1 + 2.0 * fx.k), 70.0, seg(age, 0.0, 0.5), ring, 1.0);
         fx.chips(at, age, 0.6, 10, 7 + f as u64, 110.0, WHITE);
     }
 }
@@ -758,8 +780,8 @@ mod tests {
     use super::*;
     use crate::dive::fighters::Fighters;
     use crate::dive::pen::{Pen, View};
-    use crate::dive::powers::Powers;
     use crate::dive::powers::look_of;
+    use crate::dive::powers::{Play, Powers};
     use crate::dive::stage::Geo;
     use crate::dive::tests::{cracking, every_kit, matches};
     use crate::img::{Img, Rgb8};
@@ -854,5 +876,116 @@ mod tests {
         pw.draw(&mut pen, land - 0.25, &fs, &cols, &cols);
         let speaker = img.data.chunks(3).filter(|px| px == &[42, 42, 51]).count();
         assert!(speaker > 50, "the falling speaker shows ({speaker} px)");
+    }
+
+    /// Every play of a special of `form` in the fixtures, with its match.
+    fn plays_of(form: Form) -> Vec<(&'static Match, Play)> {
+        let all = every_kit().iter().chain(matches()).chain([cracking()]);
+        all.flat_map(|m| {
+            let pw = Powers::new(m, &Geo::new(m.stage));
+            pw.plays()
+                .iter()
+                .filter(|p| p.special.is_some_and(|sp| sp.form == form))
+                .map(|p| (m, p.clone()))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+    }
+
+    /// The powers alone at `t` on a black frame of the whole stage, the fighters in `cols` and their rings in
+    /// `rings`.
+    fn drawn(m: &Match, t: f64, cols: &[V3], rings: &[V3]) -> Rgb8 {
+        let geo = Geo::new(m.stage);
+        let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
+        let mut img: Rgb8 = Img::new(360, 640, 3);
+        let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
+        pw.draw(&mut pen, t, &fs, cols, rings);
+        img
+    }
+
+    /// Stills #18: a guard's bubble bursts on each guarded fighter in that fighter's ring colour, never in the
+    /// mover's own colour.
+    #[test]
+    fn a_guard_takes_its_fighters_ring_colour() {
+        let (own, ring) = ([250.0, 200.0, 20.0], [30.0, 90.0, 250.0]);
+        let near = |p: &[u8], c: V3| (0..3).all(|k| (f64::from(p[k]) - c[k]).abs() < 24.0);
+        let mut seen = 0;
+        for (m, p) in plays_of(Form::Guard) {
+            let cols = vec![own; m.fighters.len()];
+            let rings = vec![ring; m.fighters.len()];
+            let fs = Fighters::new(m, &Geo::new(m.stage));
+            for s in &p.strikes {
+                let t = s.t + 0.03;
+                // a guarded fighter still on the stage
+                if !s.guarded.iter().any(|&f| fs.ball(f, t).is_some()) {
+                    continue;
+                }
+                let img = drawn(m, t, &cols, &rings);
+                let mut got = (0, 0);
+                for &f in &s.guarded {
+                    let Some(((x, y), _)) = fs.ball(f, t) else { continue };
+                    for py in (y - 40.0).max(0.0) as usize..(y + 40.0).min(639.0) as usize {
+                        for px in (x - 40.0).max(0.0) as usize..(x + 40.0).min(359.0) as usize {
+                            let q = img.px(px, py);
+                            got.0 += usize::from(near(q, ring));
+                            got.1 += usize::from(near(q, own));
+                        }
+                    }
+                }
+                assert!(
+                    got.0 > 40 && got.1 == 0,
+                    "{:?} at {:.2}: {} px of the ring colour, {} of the mover's own",
+                    p.special,
+                    s.t,
+                    got.0,
+                    got.1
+                );
+                seen += 1;
+            }
+        }
+        assert!(seen > 0, "a guard fires in the fixtures");
+    }
+
+    /// Stills #16: a big ring's reach shows as a ring wave going out from where it lands, never as square outlines
+    /// out to the corners of its reach: nothing it draws as it lands is farther from its middle than the wave.
+    #[test]
+    fn a_big_ring_lands_as_a_ring_wave() {
+        let mut seen = 0;
+        for (m, p) in plays_of(Form::BigRing) {
+            let geo = Geo::new(m.stage);
+            let cols = vec![[200.0; 3]; m.fighters.len()];
+            for s in &p.strikes {
+                let at = ring_spot(&geo, &p, s);
+                let (sx, sy) = geo.tc(f64::from(at.c), f64::from(at.r));
+                // the wave's reach, and a little for its spikes and outline
+                let (rx, ry) = (2.6 * geo.cw + 22.0 * geo.k(), 2.6 * geo.ch + 22.0 * geo.k());
+                for age in [0.05, 0.15, 0.3, 0.5] {
+                    let img = drawn(m, s.t + age, &cols, &cols);
+                    // what the ring draws in its grey and white (not a friendly push's red streak and its outline)
+                    let ring = |p: &[u8]| {
+                        let (lo, hi) = (
+                            p.iter().min().copied().unwrap_or(0),
+                            p.iter().max().copied().unwrap_or(0),
+                        );
+                        hi > 40 && hi - lo < 40
+                    };
+                    let far = (0..640usize)
+                        .flat_map(|y| (0..360usize).map(move |x| (x, y)))
+                        .filter(|&(x, y)| ring(img.px(x, y)))
+                        .filter(|&(x, y)| {
+                            let (dx, dy) = ((x as f64 + 0.5 - sx) / rx, (y as f64 + 0.5 - sy) / ry);
+                            dx * dx + dy * dy > 1.0
+                        })
+                        .count();
+                    assert_eq!(
+                        far, 0,
+                        "{:?} at {:.2} + {age}: {far} px beyond its wave",
+                        p.special, s.t
+                    );
+                }
+                seen += 1;
+            }
+        }
+        assert!(seen > 0, "a big ring fires in the fixtures");
     }
 }

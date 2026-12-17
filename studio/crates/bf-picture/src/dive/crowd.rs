@@ -12,7 +12,7 @@ use bf_stagedive::lineup::Kind;
 use bf_stagedive::record::{Match, TurnPlay};
 
 use super::camera::catch_spot;
-use super::fighters::{BallLook, ball, seg};
+use super::fighters::{BallLook, ball, ball_radius, seg};
 use super::pen::Pen;
 use super::places::Places;
 use super::sprites::{BallSprites, RequestArt};
@@ -196,7 +196,7 @@ impl Crowd {
     /// The catches, the carried and the watching fallen at `t`, over the crowd; `colors`, `rings` and `sprites` by
     /// fighter.
     pub fn draw(&self, pen: &mut Pen, t: f64, colors: &[V3], rings: &[V3], sprites: &[BallSprites]) {
-        let (r0, k) = (self.geo.ball_r(), self.geo.k());
+        let (r0, k) = (ball_radius(&self.geo), self.geo.k());
         for c in &self.catches {
             let Some(((x, y), moving)) = self.place(c, t) else {
                 continue;
