@@ -1777,3 +1777,33 @@ fn bar_table_needs_bar_game() {
     assert_eq!(boxing, episode());
     assert_eq!(boxing.to_toml(), EPISODE);
 }
+
+/// The game and a Bar Fight's settings go through JSON and back (a saved draft and a match record keep them), the
+/// game as its fight-file word; settings left to their default are the fight file's defaults.
+#[test]
+fn game_and_bar_settings_round_trip_through_json() {
+    for (game, json) in [(Game::Boxing, r#""boxing""#), (Game::BarFight, r#""bar_fight""#)] {
+        assert_eq!(serde_json::to_string(&game).expect("a game is JSON"), json);
+        assert_eq!(json, format!("\"{}\"", game.word()));
+        assert_eq!(serde_json::from_str::<Game>(json).expect("the game reads back"), game);
+    }
+    let bar = BarSettings {
+        balls: 2,
+        cover: 0.25,
+        mix: 1.0,
+    };
+    let json = serde_json::to_string(&bar).expect("settings are JSON");
+    assert_eq!(json, r#"{"balls":2,"cover":0.25,"mix":1.0}"#);
+    assert_eq!(
+        serde_json::from_str::<BarSettings>(&json).expect("the settings read back"),
+        bar
+    );
+    assert_eq!(
+        BarSettings::default(),
+        BarSettings {
+            balls: 3,
+            cover: 0.5,
+            mix: 0.5
+        }
+    );
+}

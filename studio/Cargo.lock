@@ -542,6 +542,7 @@ name = "bf-core"
 version = "1.28.0"
 dependencies = [
  "libm",
+ "serde",
  "serde_json",
  "sha2",
  "toml",

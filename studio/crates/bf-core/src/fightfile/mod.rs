@@ -40,6 +40,8 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 use crate::event::Value;
 use crate::grid::Grid;
 use crate::harmony;
@@ -222,8 +224,10 @@ pub struct FightFile {
 }
 
 /// The games this app makes (`docs/studio/2026-12-17-bar-fight-design.md`): boxing, two balls in the ring, and Bar
-/// Fight, teams of balls of one instrument a side trading two-bar turns of shots on a page of music.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Fight, teams of balls of one instrument a side trading two-bar turns of shots on a page of music. In JSON (a saved
+/// draft, a match record) a game is its fight-file word, [`Game::word`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Game {
     /// Two balls in the ring: every fight made before Bar Fight.
     #[default]
@@ -253,7 +257,7 @@ impl Game {
 
 /// A Bar Fight's settings (the `[bar_fight]` table): the desk's Balls a side, and its Page row's Cover and Mix
 /// sliders (design section 8.2).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BarSettings {
     /// Balls a side, both sides the same, from [`BALLS`]'s low to its high; each side's 1000 HP is split over them.
     pub balls: u8,
@@ -270,6 +274,13 @@ impl BarSettings {
         cover: 0.5,
         mix: 0.5,
     };
+}
+
+impl Default for BarSettings {
+    /// [`BarSettings::DEFAULT`], so a draft or record that holds no Bar Fight settings reads with the fight file's.
+    fn default() -> BarSettings {
+        BarSettings::DEFAULT
+    }
 }
 
 /// How many balls a side a Bar Fight may have (both ends included): one a side is a duel.
