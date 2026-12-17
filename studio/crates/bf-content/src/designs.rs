@@ -43,7 +43,7 @@ macro_rules! design {
 }
 
 /// Every design, a fighter's in the order of their numbers (the first listed is its design 1).
-static DESIGNS: [Design; 21] = [
+static DESIGNS: [Design; 44] = [
     design!("TUBA", "1", "T3", "Indigo lacquer"),
     design!("VIOLIN", "1", "V30", "Baroque"),
     design!("CLARINET", "1", "C11", "Neon"),
@@ -65,6 +65,29 @@ static DESIGNS: [Design; 21] = [
     design!("ELECTRIC", "1", "EG12", "Racing stripes"),
     design!("BAGPIPES", "1", "BP2", "Brighter tartan"),
     design!("UKULELE", "1", "UK18", "Palm sunset"),
+    design!("SYNTH", "1", "SY7", "Reverse keys"),
+    design!("TURNTABLES", "1", "TT18", "Hypno spiral"),
+    design!("CONTRABASS", "1", "CB11", "Royal gold"),
+    design!("VIOLA", "1", "VA9", "Peacock and gold"),
+    design!("BARI SAX", "1", "BR16", "Black to coral"),
+    design!("ALTO SAX", "1", "AS10", "Silver and violet"),
+    design!("TENOR SAX", "1", "TS13", "Lantern"),
+    design!("BASSOON", "1", "BN1", "Green rings"),
+    design!("BASS CLARINET", "1", "BC17", "Night sky"),
+    design!("OBOE", "1", "OB7", "Rosewood and olive"),
+    design!("BASS TRUMPET", "1", "BT16", "Valkyrie wing"),
+    design!("CONTRABASSOON", "1", "CF5", "Red lacquer"),
+    design!("ENGLISH HORN", "1", "EH5", "Black and mauve"),
+    design!("BARITONE HORN", "1", "BH19", "Racing stripe"),
+    design!("OPHICLEIDE", "1", "OP6", "Silver and olive"),
+    design!("BASS GUITAR", "1", "BG11", "Pale burst"),
+    design!("SNARE DRUM", "1", "SN6", "Blackout hardware"),
+    design!("MELLOPHONE", "1", "ML7", "Gold trim"),
+    design!("FLUGELHORN", "1", "FH17", "Camo"),
+    design!("CORNET", "1", "CO9", "Wine and rose"),
+    design!("SOPRANO SAX", "1", "SP8", "Black, green and gold"),
+    design!("CONTRABASS CLARINET", "1", "CK8", "Deep sea"),
+    design!("SOPRILLO SAX", "1", "SQ1", "Yellow body"),
 ];
 
 /// The designs of `fighter`, its design 1 first; empty for a fighter without one.
@@ -164,23 +187,23 @@ mod tests {
     #[test]
     fn a_fighters_designs_are_numbered_from_one() {
         assert_eq!(latest_design("TUBA"), 1);
-        assert_eq!(latest_design("OBOE"), 0);
+        assert_eq!(latest_design("BASS DRUM"), 0);
         assert_eq!(design("TUBA", 1).map(|d| d.code), Some("T3"));
         assert_eq!(design("HORN", 1).map(|d| d.title), Some("Ember"));
-        assert!(design("TUBA", 0).is_none() && design("TUBA", 2).is_none() && design("OBOE", 1).is_none());
+        assert!(design("TUBA", 0).is_none() && design("TUBA", 2).is_none() && design("BASS DRUM", 1).is_none());
     }
 
     #[test]
     fn a_fight_file_can_only_name_a_design_the_fighter_has() {
-        let mut ff = starter("TUBA", "OBOE").expect("the starter");
+        let mut ff = starter("TUBA", "BASS DRUM").expect("the starter");
         assert_eq!(ff.picture.designs, [0, 0]);
         check(&ff).expect("no designs");
         ff.picture.designs = [1, 0];
         check(&ff).expect("the Tuba's first");
         ff.picture.designs = [1, 1];
-        let e = check(&ff).expect_err("the Harp has none").to_string();
+        let e = check(&ff).expect_err("the Bass Drum has none").to_string();
         assert!(
-            e.contains("picture.designs[1]") && e.contains("OBOE has no colour design 1"),
+            e.contains("picture.designs[1]") && e.contains("BASS DRUM has no colour design 1"),
             "{e}"
         );
         ff.picture.designs = [2, 0];

@@ -20,7 +20,8 @@ use egui::{
 
 use crate::model::View;
 use crate::model::autopilot::{
-    PairShow, Phase, PostRule, Rule, Run, RunPair, SelfStart, Stage, Trust, When, card_key, clock_words, post_words,
+    FIND_SEEDS_RANGE, FindLimits, PairShow, Phase, PostRule, Rule, Run, RunPair, SelfStart, Stage, Trust, When,
+    card_key, clock_words, post_words,
 };
 use crate::model::draft::{MOOD_NAMES, VENUE_NAMES, mood_name, tempo_of, venue_name};
 use crate::model::health::{self, Health};
@@ -31,13 +32,14 @@ use crate::state::autopilot::{AutopilotAction, Cell, CellKind, PlanView};
 use crate::state::review::PairTakes;
 use crate::state::{Action, ViewModel};
 use crate::theme::{
-    FAINT, GROUND, HOVER, LINE, LINE_SOFT, MUTED, RADIUS, RADIUS_ROW, RAISED, TEXT, TEXT_STRONG, body, section, small,
-    strong, title, value,
+    FAINT, GROUND, HOVER, LINE, LINE_SOFT, MUTED, RADIUS, RADIUS_ROW, RAISED, TEXT, TEXT_STRONG, VALUE_W, body,
+    section, small, strong, title, value,
 };
 use crate::widgets::buttons;
 use crate::widgets::chips::{fighter_bar, picture};
-use crate::widgets::fields::text_line;
+use crate::widgets::fields::{Unit, text_line, value_field};
 use crate::widgets::icons::{self, Icon};
+use crate::widgets::slider::bar_slider;
 use crate::wording;
 use bf_core::fightfile::{VENUE_MOODS, VENUES};
 
@@ -570,6 +572,8 @@ fn dial(ui: &mut Ui, vm: &ViewModel, width: f32, out: &mut Vec<Action>) {
         .font(small())
         .color(MUTED),
     );
+    ui.add_space(12.0);
+    finding(ui, vm, width, out);
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         if plan.pairs().is_empty() {
@@ -609,6 +613,66 @@ fn dial(ui: &mut Ui, vm: &ViewModel, width: f32, out: &mut Vec<Action>) {
         .font(small())
         .color(MUTED),
     );
+}
+
+/// How the find's numbers are written: whole numbers.
+const WHOLE: Unit<'static> = Unit {
+    prefix: "",
+    suffix: "",
+    decimals: 0,
+};
+/// What the "Finding" sliders do.
+pub const FINDING_NOTE: &str = "Each pair's find checks this many seeds (a search the desk already made counts), \
+     then lines up the best fights. More cores is faster; more seeds finds better fights but takes longer.";
+
+/// A slider and its value field for a whole number in `range`, `width` wide; the number the person set, if they
+/// changed it.
+fn whole_slider(ui: &mut Ui, name: &str, current: u64, range: (u64, u64), step: u64, width: f32) -> Option<u64> {
+    let range_f = (range.0 as f64, range.1 as f64);
+    let slider_w = (width - VALUE_W - 8.0).max(60.0).floor();
+    let mut wanted = None;
+    ui.horizontal(|ui| {
+        let mut on_slider = current as f64;
+        let moved = bar_slider(ui, name, &mut on_slider, range_f, step as f64, slider_w);
+        let mut in_field = current as f64;
+        value_field(ui, &format!("{name} value"), &mut in_field, range_f, WHOLE, VALUE_W);
+        let n = if moved.changed {
+            Some(on_slider)
+        } else {
+            (in_field != current as f64).then_some(in_field)
+        };
+        wanted = n
+            .map(|n| ((n.round().clamp(range_f.0, range_f.1) as u64) / step) * step)
+            .map(|n| n.max(range.0))
+            .filter(|&n| n != current);
+    });
+    wanted
+}
+
+/// "Finding": how many cores each find uses and how many seeds it checks before it picks (`SetFindLimits`).
+fn finding(ui: &mut Ui, vm: &ViewModel, width: f32, out: &mut Vec<Action>) {
+    let limits = vm.autopilot.book.find;
+    let cores = vm.cores.max(1);
+    plain(ui, RichText::new("Finding").font(section()).color(TEXT));
+    let threads = limits.threads_for(vm.settings.workers, cores) as u64;
+    let seeds = limits.seeds();
+    let w = width.min(440.0);
+    muted(ui, format!("Cores it may use (this PC has {cores})"));
+    if let Some(n) = whole_slider(ui, "Cores", threads, (1, cores as u64), 1, w) {
+        push(
+            out,
+            AutopilotAction::SetFindLimits(FindLimits {
+                threads: n as usize,
+                ..limits
+            }),
+        );
+    }
+    muted(ui, "Seeds to check before it picks");
+    let (lo, hi, step) = FIND_SEEDS_RANGE;
+    if let Some(n) = whole_slider(ui, "Seeds to check", seeds, (lo, hi), step, w) {
+        push(out, AutopilotAction::SetFindLimits(FindLimits { seeds: n, ..limits }));
+    }
+    wrapped(ui, RichText::new(FINDING_NOTE).font(small()).color(MUTED));
 }
 
 /// The night's times Tonight offers: every half hour from 9:00 PM to 6:00 AM, and `hour`:`minute` when it is

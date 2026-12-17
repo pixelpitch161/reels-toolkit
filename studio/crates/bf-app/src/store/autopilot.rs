@@ -65,7 +65,7 @@ mod tests {
     use chrono::NaiveDate;
 
     use super::*;
-    use crate::model::autopilot::{HouseRules, PairShow, Rule, Run, RunPair, Stage, Trust, UsualRun, When};
+    use crate::model::autopilot::{FindLimits, HouseRules, PairShow, Rule, Run, RunPair, Stage, Trust, UsualRun, When};
     use crate::model::draft::{FighterTuning, ShowChoices};
     use crate::model::history::RequestLink;
     use crate::store::TempRoot;
@@ -135,6 +135,10 @@ mod tests {
                 when: When::Tonight { hour: 23, minute: 30 },
                 count: 5,
                 ..UsualRun::default()
+            },
+            find: FindLimits {
+                threads: 6,
+                seeds: 20_480,
             },
             run: Some(Run {
                 id: 7,

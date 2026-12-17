@@ -217,9 +217,9 @@ pub enum Command {
     },
     /// Stop the health check that runs, if any: it answers `Event::HealthStopped` within a fight or two.
     StopHealth,
-    /// Find the fights of pair `pair` of autopilot run `run` (UR3), on half the engine's threads: with `balance`
-    /// its handicap first, from the draft's, else the draft's handicap stands; then a search from the cached
-    /// shortlist until enough fit `filters`. `Event::FindProgress`, then `Event::Found`, `Event::FindFailed` or,
+    /// Find the fights of pair `pair` of autopilot run `run` (UR3), on `threads` threads: with `balance` its
+    /// handicap first, from the draft's, else the draft's handicap stands; then a search from the cached shortlist
+    /// until `seeds` seeds are checked, keeping the best that fit `filters`. `Event::FindProgress`, then `Event::Found`, `Event::FindFailed` or,
     /// once stopped, `Event::FindStopped`. A newer find stops the one running.
     FindFights {
         run: u64,
@@ -227,6 +227,8 @@ pub enum Command {
         draft: Draft,
         balance: bool,
         filters: FilterSpec,
+        threads: usize,
+        seeds: u64,
     },
     /// Hold the find that runs (true: its balance stops, to run again from the start; its search waits before its
     /// next chunk) or let it go on (false).
