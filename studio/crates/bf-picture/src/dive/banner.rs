@@ -36,9 +36,9 @@ const AFTER: f64 = 1.0;
 const FPS: f64 = 60.0;
 /// A showing shorter than this is left out: too short to read.
 const SHORTEST: f64 = 0.5;
-/// The foot of the top bar (Task 16: the kit's 60-pixel bar of tokens with the LV2, LV3 and LOW pills under them,
-/// from the safe zone's top): the banner keeps below it.
-const TOP_BAR: f64 = 156.0;
+/// The foot of the top bar ([`super::hud`]: its names, tokens and LV2, LV3 and LOW pills from the safe zone's top):
+/// the banner keeps below it.
+pub(super) const TOP_BAR: f64 = 152.0;
 
 /// Where on the screen a side banner stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -268,7 +268,7 @@ impl Banners {
 }
 
 /// The polygon `pts` cut to the rectangle `(x0, y0, x1, y1)` (Sutherland and Hodgman).
-fn clip(pts: &[(f64, f64)], (x0, y0, x1, y1): (f64, f64, f64, f64)) -> Vec<(f64, f64)> {
+pub(super) fn clip(pts: &[(f64, f64)], (x0, y0, x1, y1): (f64, f64, f64, f64)) -> Vec<(f64, f64)> {
     let mut out = pts.to_vec();
     // each edge: its axis (0 across, 1 down), where it stands, and whether the inside is above it
     for (axis, e, above) in [(0, x0, true), (0, x1, false), (1, y0, true), (1, y1, false)] {

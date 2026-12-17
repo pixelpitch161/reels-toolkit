@@ -110,6 +110,9 @@ pub struct Fighters {
     bonks: Vec<(usize, f64)>,
     /// A spinning mover: who, from, to.
     spins: Vec<(usize, f64, f64)>,
+    /// When the fighters stand on the stage to be drawn: from landing off the line-up card until they fly back to
+    /// it over the last bar (the screen draws them on the card and in flight).
+    shown: (f64, f64),
 }
 
 /// `u` eased in and out.
@@ -187,6 +190,7 @@ impl Fighters {
                 .collect(),
             windups: Vec::new(),
             hits: Vec::new(),
+            shown: (f64::NEG_INFINITY, f64::INFINITY),
             strikes: Vec::new(),
             bonks: Vec::new(),
             spins: Vec::new(),
@@ -531,6 +535,12 @@ impl Fighters {
         Some(pose)
     }
 
+    /// Draws the fighters on the stage only from `from` until `until`: the line-up card holds them before, and
+    /// takes them back after.
+    pub fn show_between(&mut self, from: f64, until: f64) {
+        self.shown = (from, until);
+    }
+
     /// The world point of a pose's ball middle.
     pub fn at(&self, p: &Pose) -> (f64, f64) {
         let (mut x, mut y) = self.geo.ball_at(p.c, p.r);
@@ -592,7 +602,8 @@ impl Fighters {
         let geo = &self.geo;
         let (r0, k) = (geo.ball_r(), geo.k());
         let mut list: Vec<(f64, Option<usize>, usize)> = Vec::new();
-        for f in 0..self.segs.len() {
+        let shown = t >= self.shown.0 && t < self.shown.1;
+        for f in (0..self.segs.len()).filter(|_| shown) {
             if let Some(p) = self.pose(f, t) {
                 let (_, y) = self.at(&p);
                 let y = if p.fall.is_some() { geo.front() + 1.0 } else { y };
