@@ -8,6 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod flight;
 pub mod kit;
 pub mod page;
 mod table;
