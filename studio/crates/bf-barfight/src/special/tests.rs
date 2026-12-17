@@ -662,9 +662,9 @@ fn shield_domes_the_side_then_shoots() {
 }
 
 /// Cover writes a note head (size 0.7, unturned) 60 in front of every live ball of the side, toward the enemy but
-/// never past the middle line, then fires the normal attack, which meets the new notes: here it flies over the
-/// shooter's note to the ball it aims at, there the shooter's own note stops it. Landed, the notes are cover and
-/// the bitten one has its hole.
+/// never past the middle line, then fires the normal attack on the page as it was before the notes: here it flies
+/// over the shooter's note to the ball it aims at, there through where the shooter's own note stands to the ball
+/// behind it. Landed, the notes are cover, whole.
 #[test]
 fn cover_writes_a_wall_then_shoots() {
     let balls = vec![
@@ -681,18 +681,15 @@ fn cover_writes_a_wall_then_shoots() {
     assert_hits(&over, &[(0, 3, 130.0)]);
     assert!(over.bites.is_empty());
 
-    let stopped = plan(&w, &kit_of(Straight), &fog, 1.0, [600.0, 321.0]);
-    assert_eq!(stopped.writes, wall);
-    assert!(stopped.hits.is_empty());
-    assert_eq!(bites(&stopped), [(0, 12.0)]);
-    assert!(same(bite_at(&stopped.bites[0]), [165.0, 321.0]), "{:?}", stopped.bites);
-    assert_marks(&stopped, &[(0, [165.0, 321.0], 16.0)]);
-    apply(&mut w, &stopped, OWNER);
+    let through = plan(&w, &kit_of(Straight), &fog, 1.0, [600.0, 321.0]);
+    assert_eq!(through.writes, wall);
+    assert_hits(&through, &[(0, 2, 130.0)]);
+    assert!(through.bites.is_empty());
+    assert!(same(hit_at(&through.hits[0]), [579.0, 321.0]), "{:?}", through.hits);
+    assert_marks(&through, &[(0, [579.0, 321.0], 16.0)]);
+    apply(&mut w, &through, OWNER);
     assert!(w.cover.solid(181.0, 321.0) && w.cover.solid(360.0, 150.0));
-    assert!(
-        !w.cover.solid(165.0, 321.0) && !w.cover.solid(175.0, 321.0),
-        "the bite is open"
-    );
+    assert!(wall.iter().all(|note| whole(&w, note)));
 
     // side B's notes go to the left
     let balls = vec![
@@ -704,6 +701,48 @@ fn cover_writes_a_wall_then_shoots() {
     let p = fire_special(&w, 1, &kit_of(Straight), &fog, 1.0, 0, SHOOTER, &SpecialCtx::default());
     let writes = p.map(|p| p.writes);
     assert_eq!(writes, Some(vec![head(540.0, 321.0, 0.7), head(360.0, 500.0, 0.7)]));
+}
+
+/// Whether every cell of `piece` (each cell whose middle it holds) is cover in `w`: the piece is whole.
+fn whole(w: &World, piece: &CoverPiece) -> bool {
+    // the middles of the cells within 40 of its anchor, which hold all of a note head up to size 1.4
+    let near = |c: f64| (-20..=20).map(move |k| (c / 2.0).floor() * 2.0 + 1.0 + 2.0 * f64::from(k));
+    near(piece.x).all(|x| near(piece.y).all(|y| !piece.contains(x, y) || w.cover.solid(x, y)))
+}
+
+/// A cover special's new wall never blocks its own shot and is never bitten by it: an enemy straight in front of the
+/// shooter, behind where the shooter's note will stand, still takes the normal attack, and landed, the note is
+/// whole. An area attack whose blast bites where the note will stand leaves it whole too.
+#[test]
+fn cover_wall_never_blocks_its_own_shot() {
+    let mut w = world(vec![ball(A, 0, SHOOTER), ball(B, 0, [400.0, 321.0])], &[]);
+    let fog = special(Form::Cover, 1);
+    let note = head(181.0, 321.0, 0.7);
+    let p = plan(&w, &kit_of(Straight), &fog, 1.0, [400.0, 321.0]);
+    assert_eq!(p.writes, [note]);
+    assert_hits(&p, &[(0, 1, 130.0)]);
+    assert!(p.bites.is_empty());
+    apply(&mut w, &p, OWNER);
+    assert!(whole(&w, &note) && w.cover.solid(181.0, 321.0));
+    assert_eq!(w.balls[1].hp, 203.0);
+
+    // its blast's bite, 38.4 around the enemy's middle, reaches 191.6 across: into the note's right side
+    let mut w = world(vec![ball(A, 0, SHOOTER), ball(B, 0, [230.0, 321.0])], &[]);
+    let attack = Attack {
+        landing: Landing::Area { r: 64.0 },
+        ..kit_of(Straight).attack
+    };
+    let blast = Kit {
+        attack,
+        ..kit_of(Straight)
+    };
+    let p = plan(&w, &blast, &fog, 1.0, [230.0, 321.0]);
+    assert_eq!(p.writes, [note]);
+    assert_hits(&p, &[(0, 1, 110.0)]);
+    assert_eq!(bites(&p), [(0, 0.6 * 64.0)]);
+    assert!(note.contains(193.0, 317.0) && gap([193.0, 317.0], [230.0, 321.0]) < 0.6 * 64.0);
+    apply(&mut w, &p, OWNER);
+    assert!(whole(&w, &note));
 }
 
 /// A copy fires the enemy's last special as if it were the shooter's: that special's form, numbers and power,
@@ -978,6 +1017,31 @@ fn shield_stops_a_trap_pending() {
     let done = apply(&mut w, &p, OWNER);
     assert_eq!(done.status, [(1, StatusKind::Pending)]);
     assert_eq!(w.balls[1].pending.len(), 1);
+}
+
+/// A dome that takes a special's hit keeps what else the special does to its ball off it: a freeze breaks the dome,
+/// deals nothing and leaves the ball free to shoot; Soprillo Sax's YOUR OWN SIZE, which weakens, leaves it as strong
+/// as it was.
+#[test]
+fn shield_stops_a_freeze_and_a_weaken() {
+    let mut w = world(vec![ball(A, 0, SHOOTER), ball(B, 0, [400.0, 321.0])], &[]);
+    w.balls[1].shield = true;
+    let p = plan(&w, &kit_of(Straight), &special(Form::Freeze, 1), 1.0, [400.0, 321.0]);
+    assert_eq!(p.status, [(1, StatusKind::Frozen)]);
+    let done = apply(&mut w, &p, OWNER);
+    assert_eq!(
+        (&done.dealt[..], &done.status[..]),
+        (&[(1, 0.0)][..], &[(1, StatusKind::ShieldBroken)][..])
+    );
+    assert!(!w.balls[1].frozen && !w.balls[1].shield && w.balls[1].hp == 333.0);
+
+    w.balls[1].shield = true;
+    let shrink = real("SOPRILLO SAX", Level::Lv2);
+    let p = plan(&w, &kit_of(Straight), shrink, 1.0, [400.0, 321.0]);
+    assert_eq!(p.status, [(1, StatusKind::Weakened)]);
+    let done = apply(&mut w, &p, OWNER);
+    assert_eq!(done.status, [(1, StatusKind::ShieldBroken)]);
+    assert!(!w.balls[1].weakened && !w.balls[1].shield && w.balls[1].hp == 333.0);
 }
 
 /// Every fighter's specials on pages as matches draw them (3 a side, half cover, one ball popped), from every ball

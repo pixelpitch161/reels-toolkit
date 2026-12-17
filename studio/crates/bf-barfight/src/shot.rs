@@ -22,7 +22,8 @@
 //!   on the next eighth.
 //! - Split: 70 to the ball, then three pieces from where it hit, flying straight 28 degrees to the right of the shot's
 //!   way there, straight on and 28 degrees to the left, up to 130 each, past that ball and the shooter: each hits the
-//!   first ball it touches for 45 or bites the first cover, on the eighths 1, 2 and 3.
+//!   first ball it touches for 45 or bites the first cover, on the eighths 1, 2 and 3. A ball takes one piece at
+//!   most: the pieces after it fly past it.
 //! - Sticky: 55 to the ball now and 95 left on it, to go off at the start of the shooting side's next turn.
 //! - Makes cover: 110 to the ball, and a note head (size 0.6, unturned) written 46 from its middle toward the
 //!   shooter's.
@@ -359,9 +360,11 @@ impl<'w> Shot<'w> {
 
     /// A split's three pieces from `at`, where the shot hit the ball `hit` flying `heading`: each flies straight from
     /// there, turned off `heading` by its angle ([`PIECES`]), up to [`PIECE_REACH`] or the page's edge, past the ball
-    /// `hit` and the shooter, and hits the first ball it touches for [`PIECE_DAMAGE`] or bites the first cover, on its
-    /// slot.
+    /// `hit`, the shooter and the balls the pieces before it hit, and hits the first ball it touches for
+    /// [`PIECE_DAMAGE`] or bites the first cover, on its slot.
     fn split(&mut self, hit: usize, at: [f64; 2], heading: [f64; 2]) {
+        // the balls the pieces fly past: a ball takes one piece at most
+        let mut past = vec![self.shooter, hit];
         for (degrees, slot) in PIECES {
             let turn = degrees * dmath::PI / 180.0;
             let way = add(
@@ -376,12 +379,15 @@ impl<'w> Shot<'w> {
                 through_balls: false,
                 digs: false,
             };
-            let walk = walk(self.world, &pts, &[self.shooter, hit], stops);
+            let walk = walk(self.world, &pts, &past, stops);
             let mut contacts = Vec::new();
             if let Some(c) = walk.contacts.first() {
                 let p = pts[c.at];
                 match c.what {
-                    Touch::Ball(b) => self.hit(slot, b, PIECE_DAMAGE * self.dmg, p),
+                    Touch::Ball(b) => {
+                        self.hit(slot, b, PIECE_DAMAGE * self.dmg, p);
+                        past.push(b);
+                    }
                     Touch::Cover => self.bite(slot, p, BITE_R),
                 }
                 contacts.push((1.0, slot));
@@ -427,7 +433,9 @@ pub(crate) struct Contact {
     pub(crate) what: Touch,
 }
 
-/// How a walk goes on past what it touches.
+/// How a walk goes on past what it touches. A walk touches each ball once, but it sees only its own contacts: a
+/// boomerang with a blast, chain or split landing would hit again on its way back the balls those effects hit (no kit
+/// has that combination today).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Rule {
     /// Through balls, touching each once (a pierce, a boomerang); else a ball stops it.
@@ -994,6 +1002,61 @@ mod tests {
                 (Straight, hit, None)
             );
         }
+    }
+
+    /// A split's pieces hit a ball once between them: a ball in the way of two pieces is hit by the first of them,
+    /// on its eighth, and the other flies on past it.
+    #[test]
+    fn split_pieces_hit_each_ball_once() {
+        let balls = vec![
+            ball(A, 0, SHOOTER),
+            ball(B, 0, [400.0, 321.0]),
+            ball(B, 1, [450.0, 336.0]), // 15 from the way straight on, 20.1 from the way 28 degrees to the right
+        ];
+        let w = world(balls, &[]);
+        let p = fire(&w, 0, &attack(Straight, Landing::Split, 1), 1.0, 0, [400.0, 321.0]);
+        assert_eq!(hits(&p), [(0, 1, 70.0), (1, 2, 45.0)]);
+        let [_, right, on, _] = &p.traces[..] else {
+            panic!("{:?}", p.traces)
+        };
+        assert_eq!(right.contacts, [(1.0, 1)]);
+        assert!(on.contacts.is_empty() && on.path.pts.len() == 66, "{on:?}");
+    }
+
+    /// A split that cover stops bites a hole of 12 where it touched the cover, on the one, and sends no pieces.
+    #[test]
+    fn split_on_cover_sends_no_pieces() {
+        let w = world(
+            vec![ball(A, 0, SHOOTER), ball(B, 0, [400.0, 321.0])],
+            &[head(261.0, 321.0, 0.8)],
+        );
+        let p = fire(&w, 0, &attack(Straight, Landing::Split, 1), 1.0, 0, [400.0, 321.0]);
+        assert!(p.hits.is_empty());
+        assert_eq!(bites(&p), [(0, 12.0)]);
+        assert!(same(bite_at(&p.bites[0]), first_cover(&w)));
+        let [trace] = &p.traces[..] else {
+            panic!("{:?}", p.traces)
+        };
+        assert_eq!(trace.contacts, [(1.0, 0)]);
+    }
+
+    /// A split's pieces never hit the shooter: a boomerang split that hits a friend on its way home sends its pieces
+    /// on toward the shooter, and they fly through the shooter's ball.
+    #[test]
+    fn split_pieces_never_hit_the_shooter() {
+        let aim = [500.0, 321.0];
+        let way = flight::path(Boomerang, 0, SHOOTER, aim);
+        let turn = way.back_from.expect("a boomerang turns");
+        // a friend 60 back along the way home, far from the way out
+        let home = way.pts[way.pts.len() - 31];
+        assert!(way.pts[..=turn].iter().all(|&q| gap(q, home) > 2.0 * BALL_R));
+        let w = world(vec![ball(A, 0, SHOOTER), ball(A, 1, home)], &[]);
+        let p = fire(&w, 0, &attack(Boomerang, Landing::Split, 1), 1.0, 0, aim);
+        assert_eq!(hits(&p), [(0, 1, 70.0)]);
+        let through = p.traces[1..]
+            .iter()
+            .any(|piece| piece.path.pts.iter().any(|&q| gap(q, SHOOTER) < BALL_R));
+        assert!(through, "a piece flies through the shooter's ball: {:?}", p.traces);
     }
 
     /// A sticky shot hits for 55 now and leaves 95 on the ball, by the shooter, to go off later (both times `dmg`);

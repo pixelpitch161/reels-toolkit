@@ -96,13 +96,15 @@ pub fn beats(f: Flight) -> f64 {
 ///   arrive at the aim along that line: a cubic Bezier whose two handles each reach a third of the way from the rim
 ///   to the aim.
 /// - Boomerang: out on Curve's bend, 0 +0.35, 1 -0.35, through the aim and on to its turning point
-///   ([`Path::back_from`]), then back to the shooter's rim, where it ends, on the way out mirrored in the line from the
-///   rim to the turning point.
+///   ([`Path::back_from`]), then back on the way out mirrored in the line from the rim to the turning point, to the
+///   first point where it meets the shooter's rim, where it ends: it never passes inside the shooter's ball.
 /// - Bank: 0 off the top edge (y 0), 1 off the bottom (y 640): a straight line from the rim towards the aim mirrored in
 ///   that edge, reflecting where it meets the edge (a point of the path) and on through the aim.
 /// - Steps: three steps from the rim to the aim, each a move up or down and then a move across. The moves across split
 ///   the way across evenly and the moves up or down the way down, with 30 more on the middle step (0 up, 1 down) taken
-///   back on the third, so even a level shot reads as steps. The corners stay sharp.
+///   back on the third, so even a level shot reads as steps. The corners stay sharp. Where its last move goes back
+///   along the line from the shooter's middle to the aim (an exactly vertical shot's, whose moves across have no
+///   length), it runs on along that line instead.
 ///
 /// It never panics, whatever two points of the page it is given.
 pub fn path(f: Flight, variant: u8, from: [f64; 2], to: [f64; 2]) -> Path {
@@ -176,8 +178,9 @@ fn homing(line: &Line, degrees: f64) -> Path {
     pen.finish(None)
 }
 
-/// Boomerang: out on the bend by `share` ([`Line::bend`]) through the aim and on to its turning point, then back to
-/// the rim on the way out mirrored in the line from the rim to the turning point.
+/// Boomerang: out on the bend by `share` ([`Line::bend`]) through the aim and on to its turning point, then back on
+/// the way out mirrored in the line from the rim to the turning point, to the first point where it meets the
+/// shooter's rim.
 fn boomerang(line: &Line, share: f64) -> Path {
     let bend = line.bend(share);
     let rim = bend[0];
@@ -191,6 +194,8 @@ fn boomerang(line: &Line, share: f64) -> Path {
         let off = sub(p, rim);
         add(rim, sub(scale(axis, 2.0 * dot(off, axis)), off))
     };
+    // the way out mirrored comes in through the shooter's ball to the rim it left from: the way back stops at the rim
+    pen.home = Some(line.from);
     pen.line_to(mirror(line.to));
     pen.follow(|t| mirror(quad(bend, 1.0 - t)), rim);
     pen.finish(Some(back_from))
@@ -215,7 +220,7 @@ fn bank(line: &Line, edge: f64) -> Path {
 }
 
 /// Steps: from the rim, three times a move up or down and then a move across, with `swing` more on the middle step
-/// and that much less on the third, to the aim; and on.
+/// and that much less on the third, to the aim; and on, along the line where the last move goes back along it.
 fn steps(line: &Line, swing: f64) -> Path {
     let rim = line.rim(line.along);
     let ([x0, y0], [x3, y3]) = (rim, line.to);
@@ -225,6 +230,10 @@ fn steps(line: &Line, swing: f64) -> Path {
     let mut pen = Pen::start(line, rim);
     for corner in [[x0, y1], [x1, y1], [x1, y2], [x2, y2], [x2, y3], [x3, y3]] {
         pen.line_to(corner);
+    }
+    // an exactly vertical shot's moves across have no length, and its third step can take it back up the shot
+    if dot(pen.heading, line.along) < 0.0 {
+        pen.heading = line.along;
     }
     pen.run_on();
     pen.finish(None)
@@ -283,6 +292,11 @@ struct Pen {
     since: f64,
     /// The direction of the last piece that went somewhere: the way's direction at `at`.
     heading: [f64; 2],
+    /// The middle of the ball whose rim ends the way, for a way going home: the way ends at the first point where it
+    /// meets that rim. `None` for a way that ends where it is drawn to.
+    home: Option<[f64; 2]>,
+    /// Whether the way has met that rim and ended: the pen draws nothing more.
+    home_reached: bool,
 }
 
 impl Pen {
@@ -297,12 +311,22 @@ impl Pen {
             at: start,
             since: 0.0,
             heading: line.along,
+            home: None,
+            home_reached: false,
         }
     }
 
-    /// Draws on to `p` (kept on the page) in a straight piece, putting down the points that fall on it.
+    /// Draws on to `p` (kept on the page) in a straight piece, putting down the points that fall on it; for a way
+    /// going home, only as far as the first point where it meets the home ball's rim, and nothing after that.
     fn line_to(&mut self, p: [f64; 2]) {
-        let p = on_page(p);
+        if self.home_reached {
+            return;
+        }
+        let mut p = on_page(p);
+        if let Some(rim) = self.home.and_then(|middle| meets_rim(self.at, p, middle)) {
+            p = on_page(rim);
+            self.home_reached = true;
+        }
         let piece = sub(p, self.at);
         let long = length(piece);
         if long > 0.0 {
@@ -371,6 +395,26 @@ fn cubic(p: [[f64; 2]; 4], t: f64) -> [f64; 2] {
 /// The points `p` weighted by `w` and added up.
 fn weigh<const N: usize>(p: [[f64; 2]; N], w: [f64; N]) -> [f64; 2] {
     p.iter().zip(w).fold([0.0, 0.0], |sum, (&q, w)| add(sum, scale(q, w)))
+}
+
+/// The first point of the straight piece from `a` to `b` on the rim of the ball whose middle is `c`, coming in from
+/// outside the ball: `a` itself where `a` is inside it already, `None` where the piece stays outside it.
+fn meets_rim(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> Option<[f64; 2]> {
+    // the piece is a + u (b - a) for u from 0 to 1, on the rim where |a - c + u (b - a)| is a radius: where
+    // long u^2 + 2 away u + outside is 0
+    let (off, piece) = (sub(a, c), sub(b, a));
+    let (long, away, outside) = (dot(piece, piece), dot(off, piece), dot(off, off) - BALL_R * BALL_R);
+    if outside < 0.0 {
+        return Some(a);
+    }
+    let under_root = away * away - long * outside;
+    if away >= 0.0 || under_root < 0.0 {
+        // going away from the middle, or passing the ball by
+        return None;
+    }
+    // the nearer of the two, written so that it keeps its digits where `a` is near the rim
+    let u = outside / (under_root.sqrt() - away);
+    (u <= 1.0).then(|| add(a, scale(piece, u)))
 }
 
 /// `p` kept on the page: moved to the nearest point of the page where it is off it.
@@ -570,7 +614,7 @@ mod tests {
 
     /// A boomerang flies out on its bend (0.35 of the distance, to the left where positive) through the aim, turns
     /// three radii past it ([`Path::back_from`]) and comes back on the way out mirrored in the line from the rim to
-    /// the turning point, ending on the shooter's rim; no other flight turns back.
+    /// the turning point, ending where it meets the shooter's rim; no other flight turns back.
     #[test]
     fn boomerang_comes_back() {
         let (from, to) = ([120.0, 320.0], [600.0, 320.0]);
@@ -596,11 +640,47 @@ mod tests {
             for &q in back {
                 assert!(passes(out, mirror(q)), "{v}: back mirrored: {q:?}");
             }
-            assert_eq!(p.pts.last(), p.pts.first(), "{v}: ends on the rim");
+            let end = gap(*p.pts.last().expect("points"), from);
+            assert!(
+                (end - BALL_R).abs() < 1e-6,
+                "{v}: ends on the rim, {end} from the middle"
+            );
         }
         for f in ALL.into_iter().filter(|&f| f != Flight::Boomerang) {
             for v in 0..variants(f) {
                 assert_eq!(path(f, v, from, to).back_from, None, "{f:?} {v}");
+            }
+        }
+    }
+
+    /// A boomerang's way back ends where it first meets the shooter's rim and never passes inside the shooter's
+    /// ball: every point after its turning point is at least a radius from the shooter's middle, and its last point
+    /// is on the rim.
+    #[test]
+    fn boomerang_ends_where_it_meets_its_rim() {
+        let shots = [
+            ([120.0, 320.0], [600.0, 320.0]),
+            ([600.0, 320.0], [120.0, 320.0]),
+            ([150.0, 420.0], [570.0, 260.0]),
+            ([360.0, 100.0], [360.0, 540.0]),
+            ([200.0, 500.0], [260.0, 470.0]),
+        ];
+        for (from, to) in shots.into_iter().chain(random_pairs()) {
+            for v in 0..variants(Flight::Boomerang) {
+                let p = path(Flight::Boomerang, v, from, to);
+                let k = p.back_from.expect("a boomerang turns");
+                let what = format!("{v} from {from:?} to {to:?}");
+                for &q in &p.pts[k + 1..] {
+                    assert!(
+                        gap(q, from) >= BALL_R - 1e-9,
+                        "{what}: {q:?} is inside the shooter's ball"
+                    );
+                }
+                let end = gap(*p.pts.last().expect("points"), from);
+                assert!(
+                    (end - BALL_R).abs() < 1e-6,
+                    "{what}: ends {end} from the shooter's middle"
+                );
             }
         }
     }
@@ -659,9 +739,22 @@ mod tests {
         }
     }
 
+    /// An exactly vertical steps shot has moves across of no length, and where its third step takes back the middle
+    /// one's swing its last move goes back up the shot: it still runs on past the aim away from the shooter, along
+    /// the shot.
+    #[test]
+    fn vertical_steps_run_on_away_from_the_shooter() {
+        let from = [300.0, 200.0];
+        for to in [[300.0, 266.0], [300.0, 300.0]] {
+            let p = path(Flight::Steps, 1, from, to);
+            let end = *p.pts.last().expect("points");
+            assert!(gap(end, from) > gap(to, from), "to {to:?}: runs on to {end:?}");
+        }
+    }
+
     /// For 100 random pairs, every flight and variant starts on the shooter's rim, passes within 1 of the aim, puts
     /// its points at most 2 apart and runs on three radii past the aim or to the page's edge; only a boomerang turns
-    /// back, and it ends where it started.
+    /// back, and it ends on the shooter's rim.
     #[test]
     fn paths_start_on_the_rim_and_pass_the_aim() {
         let on_edge = |q: [f64; 2]| q[0].min(q[1]) < 1e-9 || q[0] > PAGE_W - 1e-9 || q[1] > PAGE_H - 1e-9;
@@ -682,7 +775,8 @@ mod tests {
                     let ran = run <= RUN_ON + 1e-9 && (run >= RUN_ON - 1e-9 || on_edge(run_end));
                     assert!(ran, "{what}: runs on {run} to {run_end:?}");
                     if p.back_from.is_some() {
-                        assert_eq!(p.pts.last(), p.pts.first(), "{what}: comes back to the rim");
+                        let end = gap(*p.pts.last().expect("points"), from);
+                        assert!((end - BALL_R).abs() < 1e-6, "{what}: comes back to the rim");
                     }
                 }
             }
@@ -715,6 +809,37 @@ mod tests {
             "2 apart along the edge"
         );
         assert!(passes(&p.pts, [600.0, 60.0]), "still through the aim");
+    }
+
+    /// Every flight and variant draws a path of points that are numbers on the page, without panicking, from odd
+    /// points of the page too: its corners, points on its edges, a shot aimed at the shooter's own middle and one
+    /// aimed inside the shooter's ball.
+    #[test]
+    fn odd_points_never_leave_the_page() {
+        let corners = [[0.0, 0.0], [PAGE_W, 0.0], [0.0, PAGE_H], [PAGE_W, PAGE_H]];
+        let edges = [[360.0, 0.0], [PAGE_W, 320.0], [360.0, PAGE_H], [0.0, 320.0]];
+        let points: Vec<[f64; 2]> = corners.into_iter().chain(edges).chain([[360.0, 320.0]]).collect();
+        let mut shots = Vec::new();
+        for &from in &points {
+            // every other point and this one (from and to the same)
+            shots.extend(points.iter().map(|&to| (from, to)));
+            // 10 from the shooter's middle, toward the page's middle: inside its ball
+            let inward = unit(sub([360.0, 320.0], from)).unwrap_or([1.0, 0.0]);
+            shots.push((from, add(from, scale(inward, 10.0))));
+        }
+        let on_page = |q: &[f64; 2]| (0.0..=PAGE_W).contains(&q[0]) && (0.0..=PAGE_H).contains(&q[1]);
+        for (from, to) in shots {
+            for f in ALL {
+                for v in 0..variants(f) {
+                    let p = path(f, v, from, to);
+                    assert!(
+                        !p.pts.is_empty() && p.pts.iter().all(|q| q[0].is_finite() && q[1].is_finite() && on_page(q)),
+                        "{f:?} {v} from {from:?} to {to:?}: {:?}",
+                        p.pts
+                    );
+                }
+            }
+        }
     }
 
     /// A path depends on its flight, variant and two points alone (nothing random): the same input draws the same

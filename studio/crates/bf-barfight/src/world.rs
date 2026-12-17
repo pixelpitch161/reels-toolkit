@@ -101,14 +101,17 @@ pub struct Applied {
 /// 2. Its hits, in slot order (in the plan's order within a slot): a hit on a ball under a shield takes nothing off
 ///    and breaks the shield; any other takes its damage off its ball, capped at the ball's HP; a ball at 0 HP pops,
 ///    and later hits on it take nothing.
-/// 3. Its other statuses, in its order: [`StatusKind::Frozen`] freezes the ball, [`StatusKind::Weakened`] weakens
-///    it, and [`StatusKind::Healed`] gives it the HP back, up to its `hp0`. No plan sets the rest.
-/// 4. Its writes are written, filling holes; then its bites open the cover, each cell remembering `owner` as who
-///    opened it, so a shot that the plan's own new cover stopped bites into it.
+/// 3. Its other statuses, in its order: [`StatusKind::Frozen`] freezes the ball and [`StatusKind::Weakened`] weakens
+///    it, unless a shield took a hit on that ball in this plan; [`StatusKind::Healed`] gives it the HP back, up to
+///    its `hp0`. No plan sets the rest.
+/// 4. Its bites open the cover, each cell remembering `owner` as who opened it; then its writes are written, filling
+///    holes, so the cover a plan writes is whole: its own shots never bite it.
 /// 5. Each of its pendings goes onto its ball, from `owner`'s turn, unless a shield took a hit on that ball in this
 ///    plan.
 ///
-/// Nothing lands on a ball that has popped: no status (a heal never revives a ball), no pending.
+/// Nothing lands on a ball that has popped: no status (a heal never revives a ball), no pending. A shield that takes
+/// one of the plan's hits keeps the plan's freeze, weaken and pendings off its ball (the plan's later hits on it land
+/// as hits); what the plan does for the ball's side, a dome or a heal, lands still.
 pub fn apply(world: &mut World, p: &Planned, owner: Owner) -> Applied {
     let mut done = Applied {
         dealt: p.hits.iter().map(|h| (h.ball, 0.0)).collect(),
@@ -122,7 +125,7 @@ pub fn apply(world: &mut World, p: &Planned, owner: Owner) -> Applied {
             done.status.push((i, what));
         }
     }
-    // the balls whose shield took a hit, which no pending of this plan goes onto
+    // the balls whose shield took a hit, onto which nothing hostile of this plan goes: no freeze, weaken or pending
     let mut shielded = Vec::new();
     // the hits' places in the plan, in slot order (a stable sort keeps the plan's order within a slot)
     let mut order: Vec<usize> = (0..p.hits.len()).collect();
@@ -148,7 +151,8 @@ pub fn apply(world: &mut World, p: &Planned, owner: Owner) -> Applied {
     }
     for &(i, what) in &p.status {
         let ball = &mut world.balls[i];
-        if !ball.alive() {
+        let hostile = matches!(what, StatusKind::Frozen | StatusKind::Weakened);
+        if !ball.alive() || (hostile && shielded.contains(&i)) {
             continue;
         }
         // what changed the ball, if anything did
@@ -172,11 +176,11 @@ pub fn apply(world: &mut World, p: &Planned, owner: Owner) -> Applied {
             done.status.push((i, what));
         }
     }
-    for piece in &p.writes {
-        world.cover.write(piece);
-    }
     for b in &p.bites {
         world.cover.bite(b.x, b.y, b.r, owner);
+    }
+    for piece in &p.writes {
+        world.cover.write(piece);
     }
     for &(i, pending) in &p.pending {
         let ball = &mut world.balls[i];
@@ -302,7 +306,7 @@ mod tests {
     /// A plan's domes go up before its hits, so a dome it puts up takes its hit on that ball; a ball under a dome
     /// already keeps its one. After the hits it freezes, weakens and heals, in its order: a heal gives back at most
     /// what the ball is short of its starting HP, nothing lands on a ball that has popped (a heal never revives it),
-    /// and only what changed a ball is listed.
+    /// no freeze on a ball whose dome took a hit, and only what changed a ball is listed.
     #[test]
     fn statuses_land_around_the_hits() {
         let mut w = world(vec![
@@ -334,11 +338,10 @@ mod tests {
             (0, StatusKind::ShieldBroken),
             (3, StatusKind::Weakened),
             (3, StatusKind::Healed(50.0)),
-            (0, StatusKind::Frozen),
         ];
         assert_eq!(done.status, want);
         let b = &w.balls;
-        assert!(!b[0].shield && b[0].frozen && b[0].hp == 250.0);
+        assert!(!b[0].shield && !b[0].frozen && b[0].hp == 250.0);
         assert!(b[1].shield && !b[1].frozen);
         assert!(!b[2].alive() && !b[2].frozen);
         assert!(b[3].weakened && b[3].hp == 250.0);

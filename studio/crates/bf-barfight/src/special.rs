@@ -34,7 +34,8 @@
 //! - Freeze: 0.9 D, and the ball skips its next turn.
 //! - Shield: a dome over every live ball of the side, then the fighter's normal attack.
 //! - Cover: a note head (size 0.7) written 60 in front of every live ball of the side, toward the enemy but never past
-//!   the middle line, then the normal attack, which meets the new notes.
+//!   the middle line, then the normal attack, on the page as it was before the notes: the new wall never blocks its
+//!   own shot, and as landing bites before it writes, the shot never bites it.
 //! - Trick, by its kind: a copy fires the enemy's last special as the fighter's own; a rewind gives each live ball of
 //!   the side back what it lost in the enemy's last turn; a shrink is a shot of 1.0 D; a slip-through flies straight
 //!   through every ball but the aimed one and through cover, for 1.4 D; lights-out flies the homing flight through
@@ -42,10 +43,12 @@
 //!
 //! A crash, big ring or freeze of `count` n above 1 lands its damage on its ball in n hits of the damage / n * 1.15,
 //! on the eighths from the one, and its splash, ring or freeze once, with the first. Where cover stops a shot, each
-//! of its hits there is a bite. Each ball a special that weakens hits shoots weaker in its next turn. The shield and
-//! the cover fire the normal attack at `dmg` times the special's power. Every special leaves its mark where it struck
-//! (design 5.6, SV2): on each ball or point of cover it hit (radius 16), on a blast's middle (the blast's radius),
-//! every 40 along a beam (radius 10), on each ball a rewind heals.
+//! of its hits there is a bite. Each ball a special that weakens hits shoots weaker in its next turn. A dome that
+//! takes a special's hit keeps the rest of what the special does against its ball off it ([`crate::world::apply`]):
+//! a freeze, a weaken, a trap's damage left for later. The shield and the cover fire the normal attack at `dmg` times
+//! the special's power. Every special leaves its mark where it struck (design 5.6, SV2): on each ball or point of
+//! cover it hit (radius 16), on a blast's middle (the blast's radius), every 40 along a beam (radius 10), on each
+//! ball a rewind heals.
 
 use bf_core::dmath;
 
@@ -532,8 +535,9 @@ impl<'w> Strike<'w> {
     }
 
     /// Cover: a note head written [`WALL_GAP`] in front of every live ball of the shooter's side, toward the enemy but
-    /// never past the middle line; then the normal `attack` at `dmg`, planned on the page with the new notes, with a
-    /// mark where it struck.
+    /// never past the middle line; then the normal `attack` at `dmg`, planned on the page as it was before the notes,
+    /// with a mark where it struck. Landing bites before it writes, so the new wall is whole: it never blocks its own
+    /// shot and is never bitten by it.
     fn cover(&mut self, attack: &Attack, dmg: f64, aim: [f64; 2]) {
         let world = self.shot.world;
         let wall: Vec<CoverPiece> = self
@@ -554,12 +558,7 @@ impl<'w> Strike<'w> {
                 }
             })
             .collect();
-        // the one form planned on a copy of the page: the normal attack meets the new notes
-        let mut walled = world.clone();
-        for piece in &wall {
-            walled.cover.write(piece);
-        }
-        self.shot.plan = fire(&walled, self.shot.shooter, attack, dmg, self.variant, aim);
+        self.shot.plan = fire(world, self.shot.shooter, attack, dmg, self.variant, aim);
         self.shot.plan.writes.splice(0..0, wall);
         self.mark_struck();
     }
