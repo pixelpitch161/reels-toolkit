@@ -1402,6 +1402,8 @@ mod tests {
             draft: flute_trombone(None),
             balance: true,
             filters: FilterSpec::default(),
+            threads: 2,
+            seeds: 1_024,
         });
         let events = drain_until(&handle, |e| matches!(e, Event::Found { .. }));
         let steps: Vec<FindStep> = events
@@ -1440,6 +1442,8 @@ mod tests {
             draft: flute_trombone(None),
             balance: false,
             filters: FilterSpec::default(),
+            threads: 2,
+            seeds: 1_024,
         });
         let events = drain_until(&handle, |e| matches!(e, Event::Found { .. }));
         assert!(events.iter().all(|e| !matches!(
@@ -1464,6 +1468,8 @@ mod tests {
             draft: flute_trombone(None),
             balance: false,
             filters: FilterSpec::default(),
+            threads: 2,
+            seeds: 1_024,
         });
         live.send(Command::StopFinding);
         let events = drain_until(&live, |e| matches!(e, Event::FindStopped { .. }));

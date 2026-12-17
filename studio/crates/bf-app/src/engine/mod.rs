@@ -735,6 +735,8 @@ pub(crate) mod tests {
                 draft: d.clone(),
                 balance: false,
                 filters: Default::default(),
+                threads: 2,
+                seeds: 1_024,
             },
             Command::PauseFinding(true),
             Command::PauseFinding(false),

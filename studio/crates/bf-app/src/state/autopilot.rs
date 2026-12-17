@@ -25,7 +25,8 @@ use chrono::NaiveDate;
 
 use super::{AppState, Effect};
 use crate::model::autopilot::{
-    self as ap, AutopilotBook, PairShow, Phase, PlanRow, PostRule, Rule, Run, RunPair, SelfStart, Stage, Trust, When,
+    self as ap, AutopilotBook, FindLimits, PairShow, Phase, PlanRow, PostRule, Rule, Run, RunPair, SelfStart, Stage,
+    Trust, When,
 };
 use crate::model::draft::{Draft, ShowChoices};
 use crate::model::health::{self, Health, HealthBook};
@@ -163,6 +164,8 @@ pub enum AutopilotAction {
     /// "Save as my usual run": the dial, When and the number ticked.
     SaveUsual,
     SetSelfStart(SelfStart),
+    /// The "Finding" sliders: the threads and the seeds of each find.
+    SetFindLimits(FindLimits),
     Start,
     /// Stop the run: its finding ends.
     Stop,
@@ -407,6 +410,12 @@ impl AppState {
                     && self.vm.autopilot.book.usual.self_start != start
                 {
                     self.vm.autopilot.book.usual.self_start = start;
+                    self.save_book(fx);
+                }
+            }
+            AutopilotAction::SetFindLimits(limits) => {
+                if self.vm.autopilot.book.find != limits {
+                    self.vm.autopilot.book.find = limits;
                     self.save_book(fx);
                 }
             }
@@ -911,12 +920,15 @@ impl AppState {
                     Stage::Searching { fits: 0, checked: 0 }
                 };
             }
+            let limits = self.vm.autopilot.book.find;
             fx.push(Effect::Send(Command::FindFights {
                 run: id,
                 pair: i,
                 draft,
                 balance,
                 filters,
+                threads: limits.threads_for(self.vm.settings.workers, self.vm.cores),
+                seeds: limits.seeds(),
             }));
             // a find started while the desk works waits for it too
             if self.autopilot.paused {

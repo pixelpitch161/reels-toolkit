@@ -1,15 +1,15 @@
 //! The autopilot's finding lane (UR3): `FindFights`, `PauseFinding`, `StopFinding` and `PlanCard`.
 //!
-//! **One find at a time**, on a thread of its own with its own stop flag and on half the engine's threads
-//! ([`health_workers`]), beside any other work, as the health lane (`health.rs`) checks a pair. A newer
+//! **One find at a time**, on a thread of its own with its own stop flag and on the threads the command names (the
+//! plan's "Finding" slider; half the engine's threads by default), beside any other work, as the health lane (`health.rs`) checks a pair. A newer
 //! `FindFights` stops the older one, which answers `FindStopped`; the newer waits (up to `STOP_WAIT`) for that
 //! answer before it starts, so nothing of the older comes after the newer's first event.
 //!
 //! **A find.** With `balance`, the auto-balance runs first from the draft's handicap (`FindProgress { step:
 //! Balance }` after each measurement), else the draft's handicap stands and `Found.stats` is `None`. Then the
 //! search: it starts from the cached shortlist of the same search key (the desk's cache: its seeds are fought again,
-//! as the desk's search resumes) and runs `bf_story::search` a [`CHUNK`] at a time until [`WANT_FITS`] fights pass
-//! the filters or [`FIND_SEEDS`] seeds are checked, with `FindProgress { step: Search, done: fits, total: checked }`
+//! as the desk's search resumes) and runs `bf_story::search` a [`CHUNK`] at a time until the command's seeds are
+//! checked (the plan's other slider, [`FIND_SEEDS`] by default), with `FindProgress { step: Search, done: fits, total: checked }`
 //! after each chunk. It saves the cache when it ends (never over a cache that got further). `Found.fits` are the
 //! rows the desk's list shows with these filters ([`search::rows`], `show_outside` off), best first, at most
 //! [`WANT_FITS`]; its captions are the app's own for the pair, as `DescribeFight` drafts them.
@@ -30,7 +30,6 @@ use bf_sim::Setup;
 use bf_story::{BalanceProgress, Halt, SearchEnd, SearchOpts};
 
 use super::balance::{failed, fight_of, stats_view, under};
-use super::health::health_workers;
 use super::search::{
     APP_VERSION, CHUNK, cached_of, failed_sentence, fresher_than_disk, refight, rows, searchable, sound,
 };
@@ -41,10 +40,17 @@ use crate::model::take::Frame;
 use crate::seam::{Command, Event, FindStep, IntroPlan};
 use crate::store::shortlist_cache::{load_shortlist, save_shortlist};
 
-/// A find ends once this many fights pass its filters.
+/// A find answers with at most this many fights, the best that pass its filters.
 pub const WANT_FITS: usize = 60;
-/// ... or once this many seeds are checked (from seed 1, the cached ones included).
+/// The seeds a find checks by default (from seed 1, the cached ones included).
 pub const FIND_SEEDS: u64 = 8_192;
+
+/// How hard a find works: its threads and the seeds it checks.
+#[derive(Clone, Copy)]
+struct Limits {
+    threads: usize,
+    seeds: u64,
+}
 /// How often a paused find looks at its stop flag (the engine's ending sets it without waking the find).
 const PAUSE_LOOK: Duration = Duration::from_millis(50);
 
@@ -103,7 +109,18 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
             draft,
             balance,
             filters,
-        } => start(state, ctx, run, pair, draft, balance, filters),
+            threads,
+            seeds,
+        } => start(
+            state,
+            ctx,
+            run,
+            pair,
+            draft,
+            balance,
+            filters,
+            Limits { threads, seeds },
+        ),
         Command::PauseFinding(paused) => {
             state.paused = paused;
             if let Some(find) = &state.find {
@@ -148,7 +165,17 @@ fn plan_card(draft: &Draft, rematch: bool, intro: &IntroPlan) -> Option<Frame> {
 }
 
 /// Starts the find of pair `pair` of run `run`, stopping the one before it.
-fn start(state: &mut State, ctx: &Ctx, run: u64, pair: usize, draft: Draft, balance: bool, filters: FilterSpec) {
+#[allow(clippy::too_many_arguments)]
+fn start(
+    state: &mut State,
+    ctx: &Ctx,
+    run: u64,
+    pair: usize,
+    draft: Draft,
+    balance: bool,
+    filters: FilterSpec,
+    limits: Limits,
+) {
     let older = state.find.as_ref().map(|old| {
         old.stop();
         old.done.clone()
@@ -182,7 +209,7 @@ fn start(state: &mut State, ctx: &Ctx, run: u64, pair: usize, draft: Draft, bala
                     std::thread::sleep(Duration::from_millis(2));
                 }
             }
-            let answer = me.find(&ctx, draft, balance, &filters);
+            let answer = me.find(&ctx, draft, balance, &filters, limits);
             ctx.emit(answer);
         },
         move |text| Event::FindFailed { run, pair, text },
@@ -272,13 +299,14 @@ impl Worker {
     }
 
     /// The find, and its answer.
-    fn find(&self, ctx: &Ctx, mut draft: Draft, balance: bool, filters: &FilterSpec) -> Event {
+    fn find(&self, ctx: &Ctx, mut draft: Draft, balance: bool, filters: &FilterSpec, limits: Limits) -> Event {
         let what = if balance { "balanced" } else { "searched" };
         let (base, sheet) = match fight_of(&draft, what) {
             Ok(f) => f,
             Err(text) => return self.failed_event(text),
         };
-        let workers = || health_workers(ctx.workers());
+        let workers = || limits.threads.max(1);
+        let seeds = limits.seeds.max(1);
 
         // the handicap: found, or the draft's
         let mut stats = None;
@@ -343,7 +371,7 @@ impl Worker {
         };
         loop {
             let checked = next_seed - 1;
-            if fitting(&candidates) >= WANT_FITS || checked >= FIND_SEEDS {
+            if checked >= seeds {
                 break;
             }
             let Some(cut) = self.go_on(ctx) else {
@@ -353,7 +381,7 @@ impl Worker {
             let opts = SearchOpts {
                 from: next_seed,
                 stop_fits: usize::MAX,
-                max_seeds: Some(CHUNK.min(FIND_SEEDS - checked)),
+                max_seeds: Some(CHUNK.min(seeds - checked)),
                 workers: workers(),
             };
             let result = bf_story::search(&setup_for, &sheet, &opts, &|_| {}, &cut);
@@ -402,8 +430,8 @@ mod tests {
     use crate::seam::EngineHandle;
 
     /// The kit's handicap for the pair, 2.0 and 0.4, finds its fights
-    /// within a few chunks; at 0.45 and 1.0 (the plan's figure) no fight fits in 8,192 seeds, so a find there runs
-    /// all 16 chunks and ends with none.
+    /// within a few chunks; at 0.45 and 1.0 (the plan's figure) no fight fits, so a find there runs all its chunks
+    /// and ends with none.
     const KIT: [f64; 2] = [2.0, 0.4];
     const NONE_FIT: [f64; 2] = [0.45, 1.0];
 
@@ -422,8 +450,13 @@ mod tests {
             draft: d.clone(),
             balance,
             filters: FilterSpec::default(),
+            threads: 2,
+            seeds: TEST_SEEDS,
         });
     }
+
+    /// The seeds a test's find checks: four chunks.
+    const TEST_SEEDS: u64 = 4 * CHUNK;
 
     fn is_end(e: &Event) -> bool {
         matches!(
@@ -469,11 +502,8 @@ mod tests {
         };
         assert_eq!((run, pair, handicap, stats), (3, 1, KIT, None));
         assert!(!fits.is_empty() && fits.len() <= WANT_FITS, "{}", fits.len());
-        assert!(
-            fits.len() == WANT_FITS || checked >= FIND_SEEDS,
-            "{} in {checked}",
-            fits.len()
-        );
+        // the find checks the seeds it was given, however many fit before
+        assert_eq!(checked, TEST_SEEDS, "{} fit", fits.len());
         for f in &fits {
             let ko = f.t_ko.expect("a K.O.");
             assert!(f.fits && (49.0..=53.0).contains(&ko) && f.lead_changes >= 2, "{f:?}");
