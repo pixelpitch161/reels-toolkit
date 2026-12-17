@@ -137,6 +137,7 @@ pub fn bar_score(m: &Match) -> BarScore {
                 .find(|u| u.level == Level::Low && t.t_aim <= u.t && u.t < t.t_end)
                 .map(|u| u.t),
             ramp: ramp(t.n),
+            ..BarTurn::default()
         })
         .collect();
     BarScore {
@@ -146,6 +147,7 @@ pub fn bar_score(m: &Match) -> BarScore {
         turns,
         ko: m.t_ko.zip(m.winner).map(|(t, w)| (t, w.index() as u8)),
         victory: None,
+        ..BarScore::default()
     }
 }
 
@@ -435,7 +437,7 @@ pub(crate) mod tests {
 
     /// The loop join as the render's check measures it: the level step between the last and the first 20 ms, dB,
     /// and whether the sound jumps where the video loops (a click).
-    fn loop_join(master: &[[f64; 2]]) -> (f64, bool) {
+    pub(crate) fn loop_join(master: &[[f64; 2]]) -> (f64, bool) {
         let x: Vec<f64> = master.iter().map(|f| (f[0] + f[1]) / 2.0).collect();
         let n = (0.02 * bf_sound::SRF) as usize;
         let level = |s: &[f64]| {
@@ -485,7 +487,7 @@ pub(crate) mod tests {
     /// The big top's Composed band (its layers' kinds and ranges, its table, its groove's patterns and its 4 ms
     /// push) on its own instruments, or with `midi` on [`Midi`] notes at gain 1, centred. Every layer plays on a bus
     /// of its own name, so what each one plays is read off its bus.
-    fn big_top_by_layer(midi: bool) -> LayeredBed {
+    pub(crate) fn big_top_by_layer(midi: bool) -> LayeredBed {
         use crate::themes::big_top::{BigTopClassic, layers};
         let mut band = layers::layers();
         for l in &mut band {
@@ -523,7 +525,7 @@ pub(crate) mod tests {
     }
 
     /// `bed`'s part of the match `score`.
-    fn band(bed: &LayeredBed, ctx: &MusicCtx, score: &BarScore) -> Mix {
+    pub(crate) fn band(bed: &LayeredBed, ctx: &MusicCtx, score: &BarScore) -> Mix {
         let mut mix = Mix::new(ctx.show.grid.dur + bf_sound::score::MIX_ROOM);
         bed.play_bar_fight(ctx, &mut mix, score).expect("the band");
         mix
@@ -531,7 +533,7 @@ pub(crate) mod tests {
 
     /// The [`Midi`] notes that start on bus `bus` from `t0` up to `t1`: each start, seconds, and the sum of the
     /// notes that start there.
-    fn onsets(mix: &Mix, bus: &str, t0: f64, t1: f64) -> Vec<(f64, i32)> {
+    pub(crate) fn onsets(mix: &Mix, bus: &str, t0: f64, t1: f64) -> Vec<(f64, i32)> {
         let Some(x) = mix.bus(bus) else {
             return Vec::new();
         };
@@ -615,7 +617,7 @@ pub(crate) mod tests {
     }
 
     /// The most the big top's groove moves a note, seconds, and a millisecond more.
-    fn layers_push() -> f64 {
+    pub(crate) fn layers_push() -> f64 {
         crate::themes::big_top::layers::GROOVE.push_ms / 1000.0 + 1e-3
     }
 

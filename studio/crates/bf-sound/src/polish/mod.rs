@@ -119,12 +119,27 @@ pub struct Plan {
     pub band_room: Option<BandRoom>,
     /// The band buses' rigs: each bus's amp, own room and width, as a Voice Engine 2 fighter's (stage 7).
     pub band_rigs: Vec<(String, Space)>,
+    /// A Stage Dive's instruments beyond the two fighters (design `docs/studio/2026-12-17-stage-dive-design.md`
+    /// section 7: a mixed pair's second instruments, a Free For All's third to sixth), each on a bus of its own:
+    /// treated, trimmed over the band and held as the two fighters are, never part of the band, at no Volume slider
+    /// of their own. Empty in boxing and Bar Fight.
+    pub others: Vec<Part>,
 }
 
 impl Plan {
     /// How far over the band each fighter is trimmed to stand, in dB.
     pub fn over_band(&self) -> f64 {
         OVER_BAND - self.band_level
+    }
+
+    /// Every fighter in the mix: the two, then [`Plan::others`].
+    pub fn fighters(&self) -> impl Iterator<Item = &Part> {
+        self.parts.iter().chain(&self.others)
+    }
+
+    /// Whether `bus` is a fighter's ([`Plan::fighters`]).
+    fn is_fighter(&self, bus: &str) -> bool {
+        self.fighters().any(|p| p.bus == bus)
     }
 }
 
@@ -178,12 +193,11 @@ pub fn treated(mix: &Mix, levels: &Levels, plan: &Plan) -> BTreeMap<String, Vec<
     for name in mix.bus_names() {
         let x = mix.bus(name).expect("a bus the mix lists");
         let hand = levels.get(name).map_or(1.0, |(gain, _)| gain);
-        let part = plan.parts.iter().position(|p| p.bus == name);
+        let part = plan.fighters().find(|p| p.bus == name);
         // the solo is the winner's voice: it follows the winner's level and treatment
-        let like = part.or((name == SOLO).then_some(plan.winner));
+        let like = part.or((name == SOLO).then(|| &plan.parts[plan.winner]));
         let mut gain = hand;
-        if let Some(k) = like {
-            let p = &plan.parts[k];
+        if let Some(p) = like {
             let own = levels.get(&p.bus).map_or(1.0, |(g, _)| g);
             if let (Some(saved), true) = (p.saved, own > 0.0) {
                 gain = hand * saved / own;
@@ -196,7 +210,7 @@ pub fn treated(mix: &Mix, levels: &Levels, plan: &Plan) -> BTreeMap<String, Vec<
         } else {
             None
         };
-        if let Some(sp) = like.and_then(|k| plan.parts[k].space).or(rig) {
+        if let Some(sp) = like.and_then(|p| p.space).or(rig) {
             // the noise of its room and its width: a fighter's is its own, whichever bus it plays on
             let seed = name.strip_suffix(FIGHTER).unwrap_or(name).bytes().map(u64::from).sum();
             // the amp first, as the player's rig: it sets its own drive from the bus's loudness, so the gain
@@ -209,8 +223,7 @@ pub fn treated(mix: &Mix, levels: &Levels, plan: &Plan) -> BTreeMap<String, Vec<
             }
             y = space::widen(&y, sp.width, sp.tilt, seed);
         }
-        if let Some(k) = like {
-            let p = &plan.parts[k];
+        if let Some(p) = like {
             if p.low {
                 y = if part.is_some() {
                     lows::treat(&y, from, to)
@@ -238,7 +251,7 @@ pub fn treated(mix: &Mix, levels: &Levels, plan: &Plan) -> BTreeMap<String, Vec<
         let mut send = vec![[0.0; 2]; len];
         let mut any = false;
         for (name, x) in &buses {
-            let fighter = name == SOLO || plan.parts.iter().any(|p| &p.bus == name);
+            let fighter = name == SOLO || plan.is_fighter(name);
             if !fighter && r.buses.contains(&name.as_str()) {
                 add(&mut send, x, 1.0);
                 any = true;
@@ -256,7 +269,7 @@ pub fn band(buses: &BTreeMap<String, Vec<[f64; 2]>>, plan: &Plan) -> Vec<[f64; 2
     let len = buses.values().map(Vec::len).max().unwrap_or(0);
     let mut sum = vec![[0.0; 2]; len];
     for (name, x) in buses {
-        if name != SOLO && plan.parts.iter().all(|p| &p.bus != name) {
+        if name != SOLO && !plan.is_fighter(name) {
             add(&mut sum, x, 1.0);
         }
     }
@@ -306,14 +319,40 @@ pub fn master_detail(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool) -> (
             }
         }
     }
+    // a Stage Dive's other instruments: each to its place over the band as the two fighters are
+    let others: Vec<(Option<f64>, f64)> = plan
+        .others
+        .iter()
+        .map(|p| {
+            let x = buses.get(&p.bus);
+            let over = x.and_then(|x| heard::over_band(x, &band, from, to));
+            let meet = x
+                .and_then(|x| heard::low_lift(x, from, to))
+                .map_or(0.0, |lift| MEET * lift.max(0.0));
+            (over, over.map_or(0.0, |o| (target - meet - o).clamp(-TRIM_DOWN, TRIM)))
+        })
+        .collect();
+    for (p, &(_, trim)) in plan.others.iter().zip(&others) {
+        let g = heard::gain(trim);
+        if let Some(x) = buses.get_mut(&p.bus) {
+            for f in x.iter_mut() {
+                f[0] *= g;
+                f[1] *= g;
+            }
+        }
+    }
     drop(band);
-    let intro = intro(&mut buses, plan, [0, 1].map(|k| over_band[k].map(|o| o + trims[k])));
+    let stands: Vec<Option<f64>> = (0..2)
+        .map(|k| over_band[k].map(|o| o + trims[k]))
+        .chain(others.iter().map(|&(o, trim)| o.map(|o| o + trim)))
+        .collect();
+    let intro = intro(&mut buses, plan, &stands);
 
     // F3: what each bus sends to the room. A fighter sends by its kind; the band's buses keep their own sends.
     let mut send = vec![[0.0; 2]; len];
     let mut dry = vec![[0.0; 2]; len];
     for (name, x) in &buses {
-        let part = plan.parts.iter().find(|p| &p.bus == name);
+        let part = plan.fighters().find(|p| &p.bus == name);
         let amount = match part {
             Some(p) => room::send(p.low, p.piercing),
             None => levels.get(name).map_or(0.0, |(_, send)| send),
@@ -348,7 +387,10 @@ pub fn master_detail(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool) -> (
     let before: Option<[Vec<[f64; 2]>; 2]> =
         detail.then(|| [0, 1].map(|k| stems.get(&plan.parts[k].bus).cloned().unwrap_or_default()));
     bands::compress(&mut m, stems.values_mut());
-    let held = hold_balance(&mut m, &mut stems, plan, over_band, trims);
+    let befores: Vec<Option<f64>> = over_band.iter().copied().chain(others.iter().map(|o| o.0)).collect();
+    let all_trims: Vec<f64> = trims.iter().copied().chain(others.iter().map(|o| o.1)).collect();
+    let all_held = hold_balance(&mut m, &mut stems, plan, &befores, &all_trims);
+    let held = [all_held[0], all_held[1]];
     // how far F2 pulls each fighter down while the other is loud (F2's "done when"), from the stems either side
     let pulls = before.map(|before| {
         [0, 1].map(|k| {
@@ -385,14 +427,15 @@ pub fn master_detail(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool) -> (
 /// off the band's music, by at most [`INTRO`] dB each, easing back over the last [`INTRO_EASE`] seconds before
 /// FIGHT!. One move for both fighters, so they stay as they are to each other. Returns the move, in dB (0 where the
 /// fighters are heard as well as in the fight, or play nothing before it).
-fn intro(buses: &mut BTreeMap<String, Vec<[f64; 2]>>, plan: &Plan, stands: [Option<f64>; 2]) -> f64 {
+fn intro(buses: &mut BTreeMap<String, Vec<[f64; 2]>>, plan: &Plan, stands: &[Option<f64>]) -> f64 {
     let fight = plan.window.0;
     let band = band(buses, plan);
-    let short: Vec<f64> = [0, 1]
-        .into_iter()
-        .filter_map(|k| {
-            let now = heard::over_band(buses.get(&plan.parts[k].bus)?, &band, 0.0, fight)?;
-            Some(stands[k]? - now)
+    let short: Vec<f64> = plan
+        .fighters()
+        .zip(stands)
+        .filter_map(|(p, stand)| {
+            let now = heard::over_band(buses.get(&p.bus)?, &band, 0.0, fight)?;
+            Some((*stand)? - now)
         })
         .collect();
     drop(band);
@@ -405,7 +448,7 @@ fn intro(buses: &mut BTreeMap<String, Vec<[f64; 2]>>, plan: &Plan, stands: [Opti
     }
     let (end, ease) = ((fight * SRF) as usize, (INTRO_EASE.min(fight) * SRF) as usize);
     for (name, x) in buses.iter_mut() {
-        let db = if plan.parts.iter().any(|p| &p.bus == name) {
+        let db = if plan.is_fighter(name) {
             by
         } else if name == SOLO || name == FX {
             continue;
@@ -433,14 +476,14 @@ fn hold_balance(
     m: &mut [[f64; 2]],
     stems: &mut BTreeMap<String, Vec<[f64; 2]>>,
     plan: &Plan,
-    over_band: [Option<f64>; 2],
-    trims: [f64; 2],
-) -> [f64; 2] {
+    over_band: &[Option<f64>],
+    trims: &[f64],
+) -> Vec<f64> {
     let (from, to) = plan.window;
     let band = band(stems, plan);
-    let mut held = [0.0; 2];
-    for k in 0..2 {
-        let (Some(before), Some(x)) = (over_band[k], stems.get(&plan.parts[k].bus)) else {
+    let mut held = vec![0.0; over_band.len()];
+    for (k, p) in plan.fighters().enumerate().take(held.len()) {
+        let (Some(before), Some(x)) = (over_band[k], stems.get(&p.bus)) else {
             continue;
         };
         let Some(now) = heard::over_band(x, &band, from, to) else {
@@ -449,13 +492,13 @@ fn hold_balance(
         held[k] = (before + trims[k] - now).clamp(-HOLD, HOLD);
     }
     drop(band);
-    for (k, &d) in held.iter().enumerate() {
+    for ((k, p), &d) in plan.fighters().enumerate().zip(&held) {
         if d == 0.0 {
             continue;
         }
         let g = heard::gain(d);
         let solo = (k == plan.winner).then_some(SOLO);
-        for name in [Some(plan.parts[k].bus.as_str()), solo].into_iter().flatten() {
+        for name in [Some(p.bus.as_str()), solo].into_iter().flatten() {
             if let Some(x) = stems.get_mut(name) {
                 for (o, f) in m.iter_mut().zip(x.iter_mut()) {
                     let (l, r) = (f[0] * g, f[1] * g);
@@ -528,6 +571,7 @@ mod tests {
             fighter_levels: [0.0; 2],
             band_room: None,
             band_rigs: Vec::new(),
+            others: Vec::new(),
         };
         assert_eq!(plan.over_band(), OVER_BAND);
         plan.band_level = 4.0;
@@ -558,6 +602,7 @@ mod tests {
             fighter_levels: [0.0; 2],
             band_room: None,
             band_rigs: Vec::new(),
+            others: Vec::new(),
         };
         let mut r = bf_core::rng::Generator::new(5);
         let mut noise = |level: f64| -> Vec<[f64; 2]> {
@@ -572,7 +617,7 @@ mod tests {
         // the fighters stand 6 dB lower before FIGHT! than their place: 3 dB onto them, 3 dB off the band
         let now = heard::over_band(&made["cello"], &band(&made, &plan), 0.0, 3.0).unwrap();
         let mut buses = made.clone();
-        let by = intro(&mut buses, &plan, [Some(now + 6.0), Some(now + 6.0)]);
+        let by = intro(&mut buses, &plan, &[Some(now + 6.0), Some(now + 6.0)]);
         assert!((by - 3.0).abs() < 0.3, "{by}");
         let g = heard::gain(by);
         for (bus, g) in [("cello", g), ("bass", g), ("drums", 1.0 / g), (FX, 1.0)] {
@@ -587,17 +632,17 @@ mod tests {
         }
         // far under their place: the most it moves
         let mut buses = made.clone();
-        assert_eq!(intro(&mut buses, &plan, [Some(now + 30.0), None]), INTRO);
+        assert_eq!(intro(&mut buses, &plan, &[Some(now + 30.0), None]), INTRO);
         // heard as well as in the fight, or better: left alone
         let mut buses = made.clone();
-        assert_eq!(intro(&mut buses, &plan, [Some(now - 2.0), Some(now)]), 0.0);
+        assert_eq!(intro(&mut buses, &plan, &[Some(now - 2.0), Some(now)]), 0.0);
         assert_eq!(buses, made);
         // a fighter that plays nothing before FIGHT! has no place there to hold
         let mut buses = made.clone();
         for f in buses.get_mut("cello").unwrap().iter_mut().take(3 * 48_000) {
             *f = [0.0; 2];
         }
-        assert_eq!(intro(&mut buses, &plan, [Some(now + 6.0), None]), 0.0);
+        assert_eq!(intro(&mut buses, &plan, &[Some(now + 6.0), None]), 0.0);
     }
 
     /// A fighter's Volume slider moves its own trim, dB for dB, and leaves the other fighter's where it was.
@@ -629,6 +674,7 @@ mod tests {
             fighter_levels: [0.0; 2],
             band_room: None,
             band_rigs: Vec::new(),
+            others: Vec::new(),
         };
         let usual = master(&mix, &levels, &plan).1.trims;
         plan.fighter_levels = [1.5, -2.5];
@@ -683,6 +729,7 @@ mod tests {
             fighter_levels: [0.0; 2],
             band_room: None,
             band_rigs: Vec::new(),
+            others: Vec::new(),
         };
         let report = master(&mix, &Levels::new(), &plan).1;
         assert!(report.meets[0].abs() < 0.1, "the flute: {:?}", report.meets);
@@ -728,6 +775,7 @@ mod tests {
             fighter_levels: [0.0; 2],
             band_room: None,
             band_rigs: Vec::new(),
+            others: Vec::new(),
         };
         let report = master(&mix, &Levels::new(), &plan).1;
         assert!(report.trims[0] < -TRIM && report.trims[0] > -TRIM_DOWN, "{report:?}");
@@ -769,6 +817,7 @@ mod tests {
             fighter_levels: [0.0; 2],
             band_room: None,
             band_rigs: Vec::new(),
+            others: Vec::new(),
         };
         let plain = treated(&mix, &levels, &plan);
         for bus in ["flute", "tuba", SOLO, "drums"] {
@@ -849,6 +898,7 @@ mod tests {
                 fighter_levels: [0.0; 2],
                 band_room: None,
                 band_rigs: Vec::new(),
+                others: Vec::new(),
             };
             treated(&mix, &Levels::new(), &plan).remove(bus).expect("the bus")
         };
@@ -895,6 +945,7 @@ mod tests {
             fighter_levels: [0.0; 2],
             band_room: None,
             band_rigs: Vec::new(),
+            others: Vec::new(),
         };
         let plain = treated(&mix, &levels, &plan);
         assert!(!plain.contains_key(BAND_ROOM));

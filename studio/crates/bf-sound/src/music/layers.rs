@@ -1307,6 +1307,7 @@ mod tests {
             turns,
             ko,
             victory,
+            ..BarScore::default()
         }
     }
 
