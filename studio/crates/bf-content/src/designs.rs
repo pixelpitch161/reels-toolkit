@@ -43,7 +43,7 @@ macro_rules! design {
 }
 
 /// Every design, a fighter's in the order of their numbers (the first listed is its design 1).
-static DESIGNS: [Design; 28] = [
+static DESIGNS: [Design; 29] = [
     design!("TUBA", "1", "T3", "Indigo lacquer"),
     design!("VIOLIN", "1", "V30", "Baroque"),
     design!("CLARINET", "1", "C11", "Neon"),
@@ -72,6 +72,7 @@ static DESIGNS: [Design; 28] = [
     design!("BARI SAX", "1", "BR16", "Black to coral"),
     design!("ALTO SAX", "1", "AS10", "Silver and violet"),
     design!("TENOR SAX", "1", "TS13", "Lantern"),
+    design!("BASSOON", "1", "BN1", "Green rings"),
 ];
 
 /// The designs of `fighter`, its design 1 first; empty for a fighter without one.
