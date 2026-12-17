@@ -51,7 +51,7 @@ pub enum Formation {
     Wall,
     /// One out front in the middle of its half, the rest behind it on the wings.
     Arrow,
-    /// A Free For All spaced evenly round the stage, one square in from the edges.
+    /// A Free For All spaced evenly round the stage, one square in from the side edges and two from the front.
     Ring,
 }
 
@@ -60,10 +60,28 @@ fn is_free_for_all(counts: &[u8]) -> bool {
     counts.len() != 2
 }
 
-/// The rows of a line of `k` fighters down a stage of side `n`: `floor((i + 0.5) * (n-1) / k + 0.5)`.
+/// The last row a formation uses: two rows in from the front edge (row `n-1`), so no fighter starts where a push of
+/// 2 sends it into the crowd at the front (ruling 27). The back row by the LED wall is not an edge.
+fn last_row(n: u8) -> i8 {
+    n as i8 - 3
+}
+
+/// The rows of a line of `k` fighters down a stage of side `n`, kept off the two front rows: one fighter on the
+/// middle row (at most [`last_row`]); more spread evenly from the back row to [`last_row`], row
+/// `floor(i * last / (k-1) + 0.5)`. A line too long for those rows spreads over the whole column,
+/// `floor((i + 0.5) * (n-1) / k + 0.5)`.
 fn line_rows(n: u8, k: u8) -> Vec<i8> {
+    let last = last_row(n);
+    if k == 1 {
+        return vec![((n as i8 - 1) / 2).min(last)];
+    }
+    if i16::from(k) > i16::from(last) + 1 {
+        return (0..k)
+            .map(|i| ((f64::from(i) + 0.5) * f64::from(n - 1) / f64::from(k) + 0.5).floor() as i8)
+            .collect();
+    }
     (0..k)
-        .map(|i| ((f64::from(i) + 0.5) * f64::from(n - 1) / f64::from(k) + 0.5).floor() as i8)
+        .map(|i| (f64::from(i) * f64::from(last) / f64::from(k - 1) + 0.5).floor() as i8)
         .collect()
 }
 
@@ -96,17 +114,19 @@ fn left_shape(n: u8, k: u8, f: Formation) -> Vec<Sq> {
     }
 }
 
-/// The `L = 4(n-3)` squares of the ring one in from the edges, clockwise from `(1, (n-1)/2)`.
+/// The `L = 4(n-3)` squares of the ring one in from the side edges, from the back row to [`last_row`] (two in from
+/// the front edge), clockwise from `(1, (n-1)/2 - 1)`.
 fn ring(n: u8) -> Vec<Sq> {
     let (lo, hi) = (1i8, n as i8 - 2);
+    let (top, bottom) = (0i8, last_row(n));
     let mut squares: Vec<Sq> = Vec::new();
-    squares.extend((lo..=hi).map(|c| Sq::new(c, lo)));
-    squares.extend((lo + 1..=hi).map(|r| Sq::new(hi, r)));
-    squares.extend((lo..hi).rev().map(|c| Sq::new(c, hi)));
-    squares.extend((lo + 1..hi).rev().map(|r| Sq::new(lo, r)));
+    squares.extend((lo..=hi).map(|c| Sq::new(c, top)));
+    squares.extend((top + 1..=bottom).map(|r| Sq::new(hi, r)));
+    squares.extend((lo..hi).rev().map(|c| Sq::new(c, bottom)));
+    squares.extend((top + 1..bottom).rev().map(|r| Sq::new(lo, r)));
     let start = squares
         .iter()
-        .position(|&s| s == Sq::new(1, (n as i8 - 1) / 2))
+        .position(|&s| s == Sq::new(1, (n as i8 - 1) / 2 - 1))
         .unwrap_or(0);
     squares.rotate_left(start);
     squares
@@ -298,9 +318,14 @@ mod tests {
 
     #[test]
     fn line_rows_as_written() {
+        // Kept two rows from the front edge (ruling 27): rows 0, 2 and 4 of 7.
         assert_eq!(
             formation(7, &[3, 3], Formation::Line)[..3],
-            [Sq::new(1, 1), Sq::new(1, 3), Sq::new(1, 5)]
+            [Sq::new(1, 0), Sq::new(1, 2), Sq::new(1, 4)]
+        );
+        assert_eq!(
+            formation(6, &[2, 2], Formation::Line)[..2],
+            [Sq::new(1, 0), Sq::new(1, 3)]
         );
         assert_eq!(formation(5, &[1, 1], Formation::Line), [Sq::new(1, 2), Sq::new(3, 2)]);
         // Arrow on 7: tip in column 2 on row 3, then rows 2, 4, 1 in column 1.
@@ -339,19 +364,47 @@ mod tests {
                 let squares = formation(n, &counts, f);
                 assert_eq!(squares.len(), k as usize);
                 assert!(distinct(&squares), "k {k}: {squares:?}");
-                let last = n as i8 - 2;
+                let (last, front) = (n as i8 - 2, n as i8 - 3);
                 for s in &squares {
-                    let inside = (1..=last).contains(&s.c) && (1..=last).contains(&s.r);
-                    let on_ring = s.c == 1 || s.c == last || s.r == 1 || s.r == last;
+                    let inside = (1..=last).contains(&s.c) && (0..=front).contains(&s.r);
+                    let on_ring = s.c == 1 || s.c == last || s.r == 0 || s.r == front;
                     assert!(inside && on_ring && !stage.is_edge(*s), "k {k}: {s:?}");
                 }
+                for (j, s) in squares.iter().enumerate() {
+                    assert!(squares[..j].iter().all(|t| !next_to(*s, *t)), "k {k}: {squares:?}");
+                }
             }
-            assert_eq!(formation(n, &counts, Formation::Ring)[0], Sq::new(1, (n as i8 - 1) / 2));
+            assert_eq!(
+                formation(n, &counts, Formation::Ring)[0],
+                Sq::new(1, (n as i8 - 1) / 2 - 1)
+            );
         }
         assert_eq!(ring(6).len(), 12);
         assert_eq!(ring(7).len(), 16);
-        // Clockwise from the left middle: up the left side first.
-        assert_eq!(ring(7)[1], Sq::new(1, 2));
+        assert_eq!(ring(8).len(), 20);
+        // Clockwise from the left side: up the left side first.
+        assert_eq!(ring(7)[0], Sq::new(1, 2));
+        assert_eq!(ring(7)[1], Sq::new(1, 1));
+    }
+
+    #[test]
+    fn presets_two_rows_from_the_front() {
+        // Ruling 27: where the stage has the rows, nobody starts within one push of the front edge.
+        for n in 5u8..=8 {
+            for k in (1u8..=4).filter(|&k| k + 2 <= n) {
+                for f in [Formation::Line, Formation::Wall, Formation::Arrow] {
+                    for s in formation(n, &[k, k], f) {
+                        assert!(s.r <= n as i8 - 3, "{f:?} n {n} k {k}: {s:?}");
+                    }
+                }
+            }
+        }
+        for k in 3u8..=6 {
+            let n = crate::stage::size_for(k as usize);
+            for s in formation(n, &vec![1u8; k as usize], Formation::Ring) {
+                assert!(s.r <= n as i8 - 3, "ring k {k}: {s:?}");
+            }
+        }
     }
 
     fn cases() -> Vec<(u8, Vec<u8>)> {
@@ -442,9 +495,9 @@ mod tests {
                 assert!(!stage.is_edge(extra));
             }
         }
-        // By hand on the Line: the first free square of column 1, scanning rows from the back.
+        // By hand on the Line (rows 0, 2, 4): the first free square of column 1, scanning rows from the back.
         let before = formation(n, &counts, Formation::Line);
-        assert_eq!(place_extra(n, &before, &counts, 0, None)[3], Sq::new(1, 0));
-        assert_eq!(place_extra(n, &before, &counts, 1, None)[6], Sq::new(5, 0));
+        assert_eq!(place_extra(n, &before, &counts, 0, None)[3], Sq::new(1, 1));
+        assert_eq!(place_extra(n, &before, &counts, 1, None)[6], Sq::new(5, 1));
     }
 }
