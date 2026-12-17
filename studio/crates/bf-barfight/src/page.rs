@@ -1,0 +1,740 @@
+//! The page Bar Fight is fought on (design sections 5.2 and 8.2): one sheet of music two phone screens wide and one
+//! tall, 720 by 640 units (the phone frame is 360 by 640), side A's balls floating in its left half and side B's in
+//! its right, with cover printed in the middle: big notes and note heads, as many as the desk's Cover slider asks
+//! for, of the two kinds as its Mix slider mixes them. Units are the page's, from its top left corner, x across and
+//! y down.
+//!
+//! A match draws its page from its seed: first where the balls float ([`spots`]), then the cover
+//! ([`cover_pieces`]). For a number of balls a side the page always takes the same draws, whatever the cover settings,
+//! so the match's later draws (the coin toss, the brains) do not depend on them. Shots meet the cover as a
+//! [`CoverGrid`], cells of [`CELL`] units that bites open; the holes stay to the end of the match.
+
+use std::ops::Range;
+
+use bf_core::dmath;
+use bf_core::fightfile::BALLS;
+use bf_core::rng::Generator;
+use serde::{Deserialize, Serialize};
+
+use crate::Side;
+
+/// The page's width: two phone screens.
+pub const PAGE_W: f64 = 720.0;
+/// The page's height: one phone screen.
+pub const PAGE_H: f64 = 640.0;
+/// A ball's radius.
+pub const BALL_R: f64 = 22.0;
+/// A [`CoverGrid`] cell's side: the page is 360 cells across and 320 down.
+pub const CELL: f64 = 2.0;
+
+/// Where a ball floats. Balls never move: this is where it stays all match.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BallSpot {
+    /// Its side.
+    pub side: Side,
+    /// Its place among its side's balls, from 0.
+    pub idx: u8,
+    /// Its middle, across the page.
+    pub x: f64,
+    /// Its middle, down the page.
+    pub y: f64,
+}
+
+/// The sketch's spots for 1 to 4 balls a side (`BASE[side][balls - 1]`), before the seed moves them.
+const BASE: [[&[[f64; 2]]; 4]; 2] = [
+    [
+        &[[120.0, 330.0]],
+        &[[110.0, 220.0], [150.0, 440.0]],
+        &[[110.0, 170.0], [170.0, 330.0], [110.0, 500.0]],
+        &[[100.0, 130.0], [170.0, 255.0], [105.0, 385.0], [170.0, 515.0]],
+    ],
+    [
+        &[[600.0, 300.0]],
+        &[[610.0, 200.0], [570.0, 420.0]],
+        &[[610.0, 150.0], [550.0, 310.0], [620.0, 470.0]],
+        &[[620.0, 120.0], [550.0, 240.0], [615.0, 370.0], [555.0, 500.0]],
+    ],
+];
+/// How far the seed moves a ball from its base spot: up to 18 across and up to 24 up or down.
+const NUDGE: [f64; 2] = [18.0, 24.0];
+/// The box a side's balls are kept in (`KEEP[side]`): x from and to, then y from and to.
+const KEEP: [[f64; 4]; 2] = [[60.0, 230.0, 70.0, 570.0], [490.0, 660.0, 70.0, 570.0]];
+/// How near two balls' middles may come: three radii.
+const APART: f64 = 3.0 * BALL_R;
+/// How many times a ball's move is drawn again while it comes too near a ball already placed, before the ball takes
+/// its base spot.
+const REDRAWS: usize = 8;
+
+/// Where the balls float, `balls` a side (1 to 4, as [`BALLS`] allows; a number outside counts as the nearer end):
+/// side A's in order, then side B's. Each starts from the sketch's spot for that many a side and the seed moves it, two
+/// draws (across, then up or down), up to 18 across and 24 up or down, kept in its side's box (x 60 to 230 for A and
+/// 490 to 660 for B, y 70 to 570). A move that brings it within three radii of a ball already placed is drawn again,
+/// up to 8 times; then the ball takes its base spot.
+pub fn spots(balls: u8, rng: &mut Generator) -> Vec<BallSpot> {
+    let n = usize::from(balls.clamp(BALLS.0, BALLS.1));
+    let mut placed = Vec::with_capacity(2 * n);
+    for side in [Side::A, Side::B] {
+        for (idx, &base) in (0..).zip(BASE[side.index()][n - 1]) {
+            let [x, y] = place(base, KEEP[side.index()], &placed, rng);
+            placed.push(BallSpot { side, idx, x, y });
+        }
+    }
+    placed
+}
+
+/// One ball's spot: `base` moved by the seed and kept in `keep`, at least [`APART`] from every ball in `placed`; a
+/// first try and up to [`REDRAWS`] more, then `base` itself.
+fn place(base: [f64; 2], keep: [f64; 4], placed: &[BallSpot], rng: &mut Generator) -> [f64; 2] {
+    let ([bx, by], [x_from, x_to, y_from, y_to], [nx, ny]) = (base, keep, NUDGE);
+    for _ in 0..=REDRAWS {
+        let x = (bx + rng.uniform(-nx, nx)).clamp(x_from, x_to);
+        let y = (by + rng.uniform(-ny, ny)).clamp(y_from, y_to);
+        if placed
+            .iter()
+            .all(|p| (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y) >= APART * APART)
+        {
+            return [x, y];
+        }
+    }
+    base
+}
+
+/// The cover's two kinds, which the desk's Mix slider mixes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PieceKind {
+    /// A note head on its own.
+    NoteHead,
+    /// A big eighth note: a head, a stem and a flag.
+    BigNote,
+}
+
+/// A piece of cover printed or written on the page. Its fields alone set its shape ([`CoverPiece::contains`]), which
+/// the [`CoverGrid`] fills and the picture inks: its kind's outline around the anchor (`x`, `y`), scaled by `s` and
+/// turned by `rot`. Unturned, in units of `s`:
+///
+/// - a [`PieceKind::NoteHead`] is an ellipse on the anchor with half-axes 27 and 19, its long axis turned 20 degrees
+///   up to the right, as note heads are printed;
+/// - a [`PieceKind::BigNote`] is a head, an ellipse with half-axes 24 across and 17 up and down, its middle 34 below the
+///   anchor; a stem 6 wide and 96 tall rising from the head's right edge (its right side on that edge, from the head's
+///   middle to 62 above the anchor); and a flag 30 long leaning out from the stem's top, a band as wide across as the
+///   stem going 3 right for every 4 down (18 across and 24 down in all).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CoverPiece {
+    /// Its kind.
+    pub kind: PieceKind,
+    /// Its anchor across the page: a note head's middle; a big note's head's middle.
+    pub x: f64,
+    /// Its anchor down the page: a note head's middle; 34 `s` above a big note's head's middle.
+    pub y: f64,
+    /// Its size, the scale of its outline: the page prints cover at 0.5 to 0.8.
+    pub s: f64,
+    /// A turn of the whole piece about its anchor, in radians; y is down, so a negative turn raises its right side.
+    /// The page prints every piece unturned (0).
+    pub rot: f64,
+}
+
+/// A note head's half-axes, in units of its size: along its long axis and across it.
+const HEAD_AXES: [f64; 2] = [27.0, 19.0];
+/// How far a note head's long axis is turned from the page's across, in radians: 20 degrees up to the right.
+const HEAD_TURN: f64 = -20.0 * dmath::PI / 180.0;
+/// A big note's head's half-axes, across and up and down, in units of its size.
+const NOTE_AXES: [f64; 2] = [24.0, 17.0];
+/// How far below a big note's anchor its head's middle hangs, in units of its size.
+const NOTE_DROP: f64 = 34.0;
+/// A big note's stem, in units of its size: its width and its height.
+const STEM: [f64; 2] = [6.0, 96.0];
+/// A big note's flag, in units of its size: how far it runs across and down from the stem's top (30 long).
+const FLAG: [f64; 2] = [18.0, 24.0];
+
+impl PieceKind {
+    /// How far a piece of this kind at size 1 reaches from its anchor, whatever its turn: a note head's long
+    /// half-axis; for a big note the far corners of the box around it (24 left of the anchor to 42 right, 62 up to 51
+    /// down), 74.9 away.
+    fn reach(self) -> f64 {
+        match self {
+            PieceKind::NoteHead => HEAD_AXES[0],
+            PieceKind::BigNote => 75.0,
+        }
+    }
+}
+
+impl CoverPiece {
+    /// Whether the point (`x`, `y`) is on the piece: inside its outline (see [`CoverPiece`]).
+    pub fn contains(&self, x: f64, y: f64) -> bool {
+        Shape::of(self).contains(x, y)
+    }
+}
+
+/// A piece's outline on the page, its turn worked out once for testing many points.
+struct Shape {
+    piece: CoverPiece,
+    /// The cosine and sine of the piece's whole turn: its `rot`, and a note head's own.
+    cos: f64,
+    sin: f64,
+}
+
+impl Shape {
+    fn of(piece: &CoverPiece) -> Shape {
+        let turn = match piece.kind {
+            PieceKind::NoteHead => piece.rot + HEAD_TURN,
+            PieceKind::BigNote => piece.rot,
+        };
+        Shape {
+            piece: *piece,
+            cos: dmath::cos(turn),
+            sin: dmath::sin(turn),
+        }
+    }
+
+    /// Whether the point is inside: turned back into the piece's own frame (u across, v down), in units of its size.
+    fn contains(&self, x: f64, y: f64) -> bool {
+        let p = &self.piece;
+        let (dx, dy) = (x - p.x, y - p.y);
+        let u = (self.cos * dx + self.sin * dy) / p.s;
+        let v = (self.cos * dy - self.sin * dx) / p.s;
+        match p.kind {
+            PieceKind::NoteHead => in_ellipse(u, v, HEAD_AXES),
+            PieceKind::BigNote => {
+                let ([width, height], [across, down]) = (STEM, FLAG);
+                // the stem's right side is the head's right edge; it rises from the head's middle to its top
+                let (right, top) = (NOTE_AXES[0], NOTE_DROP - height);
+                let stem = (right - width..=right).contains(&u) && (top..=NOTE_DROP).contains(&v);
+                // the flag: the stem's top, moved right `across` for every `down` it goes down
+                let below = v - top;
+                let flag =
+                    (0.0..=down).contains(&below) && (right - width..=right).contains(&(u - below * across / down));
+                stem || flag || in_ellipse(u, v - NOTE_DROP, NOTE_AXES)
+            }
+        }
+    }
+}
+
+/// Whether (`u`, `v`) is inside the ellipse on (0, 0) with half-axes `a` across and `b` up and down.
+fn in_ellipse(u: f64, v: f64, [a, b]: [f64; 2]) -> bool {
+    (u / a) * (u / a) + (v / b) * (v / b) <= 1.0
+}
+
+/// The page's cover at the desk's Cover (from 0, a few notes, to 1, lots) and Mix (from 0, all big notes, to 1, all
+/// note heads). The seed draws 20 candidates, 4 columns by 5 rows across the page's middle, row by row, five draws
+/// each in this order: across, up to 18 from column c's 262 + 66c; down, up to 22 from row r's 96 + 108r; the size
+/// 0.5 + 0.3u; a kind key; an order key. In order of their order keys the first round(2 + 15 cover) are kept (a cover
+/// outside 0 to 1 counts as the nearer end), each a note head when its kind key is below `mix` and a big note
+/// otherwise, printed unturned.
+///
+/// So the Cover slider only adds or takes away pieces, the Mix slider only changes kinds, and the generator always
+/// takes the same 100 draws.
+pub fn cover_pieces(cover: f64, mix: f64, rng: &mut Generator) -> Vec<CoverPiece> {
+    let mut candidates = Vec::with_capacity(20);
+    for r in 0..5_u32 {
+        for c in 0..4_u32 {
+            let x = 262.0 + 66.0 * f64::from(c) + rng.uniform(-18.0, 18.0);
+            let y = 96.0 + 108.0 * f64::from(r) + rng.uniform(-22.0, 22.0);
+            let s = 0.5 + 0.3 * rng.random();
+            let kind_key = rng.random();
+            let order_key = rng.random();
+            let kind = if kind_key < mix {
+                PieceKind::NoteHead
+            } else {
+                PieceKind::BigNote
+            };
+            candidates.push((
+                order_key,
+                CoverPiece {
+                    kind,
+                    x,
+                    y,
+                    s,
+                    rot: 0.0,
+                },
+            ));
+        }
+    }
+    candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let keep = (2.0 + 15.0 * cover.clamp(0.0, 1.0)).round() as usize;
+    candidates.into_iter().take(keep).map(|(_, piece)| piece).collect()
+}
+
+/// The page's cells across and down.
+const COLS: usize = (PAGE_W / CELL) as usize;
+const ROWS: usize = (PAGE_H / CELL) as usize;
+
+/// Who opened cover: the side whose shot bit it, in which turn, and whether the side meant to open it (a shot fired
+/// to open a way, rather than one that met cover on its way to a ball).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Owner {
+    /// The shooter's side.
+    pub side: Side,
+    /// The turn of the shot.
+    pub turn: u32,
+    /// Whether the side meant to open it.
+    pub on_purpose: bool,
+}
+
+/// The cover as shots meet it: the page in 360 by 320 cells of [`CELL`] units, each cover or open. A cell is cover
+/// where a piece holds its middle. Bites open cover cells, and an opened cell remembers who opened it until cover is
+/// written over it again. Off the page is open.
+///
+/// Small, since a team brain tries its shots on copies: a bit a cell, and an owner only for the cells bites opened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CoverGrid {
+    /// A bit a cell, set where it is cover: cell (i, j), i across and j down from the top left, is bit `j * COLS + i`.
+    solid: Vec<u64>,
+    /// The cells bites opened that are open still, in increasing cell number, each with who opened it.
+    opened: Vec<(u32, Owner)>,
+}
+
+impl CoverGrid {
+    /// The cover `pieces` print: every cell whose middle one of them holds.
+    pub fn from_pieces(pieces: &[CoverPiece]) -> CoverGrid {
+        let mut grid = CoverGrid {
+            solid: vec![0; (COLS * ROWS).div_ceil(64)],
+            opened: Vec::new(),
+        };
+        for piece in pieces {
+            grid.write(piece);
+        }
+        grid
+    }
+
+    /// Whether the point is on cover (off the page it is not).
+    pub fn solid(&self, x: f64, y: f64) -> bool {
+        cell_at(x, y).is_some_and(|c| bit(&self.solid, c))
+    }
+
+    /// Opens the cover cells whose middles lie within `r` of (`x`, `y`), each remembering `owner` as who opened it,
+    /// and returns how many it opened. Open cells in reach keep who opened them.
+    pub fn bite(&mut self, x: f64, y: f64, r: f64, owner: Owner) -> u32 {
+        let mut n = 0;
+        for j in span(y - r, y + r, ROWS) {
+            for i in span(x - r, x + r, COLS) {
+                let (dx, dy, c) = (middle(i) - x, middle(j) - y, j * COLS + i);
+                if dx * dx + dy * dy <= r * r && bit(&self.solid, c) {
+                    self.solid[c / 64] &= !(1_u64 << (c % 64));
+                    // a cell number is below 360 * 320
+                    self.opened.push((c as u32, owner));
+                    n += 1;
+                }
+            }
+        }
+        if n > 0 {
+            // two runs in increasing order, the cells opened before and these, with no cell in both
+            self.opened.sort_by_key(|&(c, _)| c);
+        }
+        n
+    }
+
+    /// Writes `piece` as cover: every cell whose middle it holds is cover, holes included, which forget who opened
+    /// them. What runs off the page is left out.
+    pub fn write(&mut self, piece: &CoverPiece) {
+        let shape = Shape::of(piece);
+        let reach = piece.s.abs() * piece.kind.reach();
+        for j in span(piece.y - reach, piece.y + reach, ROWS) {
+            for i in span(piece.x - reach, piece.x + reach, COLS) {
+                if shape.contains(middle(i), middle(j)) {
+                    let c = j * COLS + i;
+                    self.solid[c / 64] |= 1_u64 << (c % 64);
+                }
+            }
+        }
+        let solid = &self.solid;
+        self.opened.retain(|&(c, _)| !bit(solid, c as usize));
+    }
+
+    /// Who opened the cell at (`x`, `y`) on purpose: `None` where it is cover, was never opened, was opened by a shot
+    /// that did not mean to, or is off the page.
+    pub fn opener_at(&self, x: f64, y: f64) -> Option<Owner> {
+        let c = cell_at(x, y)? as u32;
+        let k = self.opened.binary_search_by_key(&c, |&(cell, _)| cell).ok()?;
+        let owner = self.opened[k].1;
+        owner.on_purpose.then_some(owner)
+    }
+}
+
+/// The number of the cell holding the point (`j * COLS + i`), or `None` off the page.
+fn cell_at(x: f64, y: f64) -> Option<usize> {
+    let on_page = (0.0..PAGE_W).contains(&x) && (0.0..PAGE_H).contains(&y);
+    // CELL is a power of two, so the divisions are exact and the casts floor
+    on_page.then(|| (y / CELL) as usize * COLS + (x / CELL) as usize)
+}
+
+/// The middle of the cell `i` cells along (across or down).
+fn middle(i: usize) -> f64 {
+    (i as f64 + 0.5) * CELL
+}
+
+/// The cells, along an axis of `n` cells, that the stretch from `lo` to `hi` meets: none where it misses the page (or
+/// is not a number).
+fn span(lo: f64, hi: f64, n: usize) -> Range<usize> {
+    let (first, last) = ((lo / CELL).floor(), (hi / CELL).floor());
+    if first <= last && last >= 0.0 && first < n as f64 {
+        first.max(0.0) as usize..(last as usize).min(n - 1) + 1
+    } else {
+        0..0
+    }
+}
+
+/// Bit `c` of a bit set.
+fn bit(bits: &[u64], c: usize) -> bool {
+    (bits[c / 64] >> (c % 64)) & 1 == 1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use PieceKind::{BigNote, NoteHead};
+
+    /// A page as a match draws it from its seed: the balls' spots, then the cover; with the generator's next draw (the
+    /// coin toss's), which must not depend on the cover settings.
+    fn page(seed: u64, balls: u8, cover: f64, mix: f64) -> (Vec<BallSpot>, Vec<CoverPiece>, f64) {
+        let mut rng = Generator::new(seed);
+        let spots = spots(balls, &mut rng);
+        let cover = cover_pieces(cover, mix, &mut rng);
+        (spots, cover, rng.random())
+    }
+
+    /// The page the rules make from the seed's draws taken by hand in their fixed order: each ball two (across, then up
+    /// or down), side A's balls then side B's; then the cover's 20 candidates row by row, five each (across, down,
+    /// size, kind key, order key), the first `keep` in order of their order keys.
+    fn by_hand(seed: u64, balls: u8, keep: usize, mix: f64) -> (Vec<BallSpot>, Vec<CoverPiece>) {
+        let mut rng = Generator::new(seed);
+        let mut spots = Vec::new();
+        for side in [Side::A, Side::B] {
+            for (idx, &[x, y]) in (0..).zip(BASE[side.index()][usize::from(balls) - 1]) {
+                let x = x + rng.uniform(-18.0, 18.0);
+                let y = y + rng.uniform(-24.0, 24.0);
+                spots.push(BallSpot { side, idx, x, y });
+            }
+        }
+        let mut candidates = Vec::new();
+        for r in 0..5 {
+            for c in 0..4 {
+                let x = 262.0 + 66.0 * f64::from(c) + rng.uniform(-18.0, 18.0);
+                let y = 96.0 + 108.0 * f64::from(r) + rng.uniform(-22.0, 22.0);
+                let s = 0.5 + 0.3 * rng.random();
+                let kind = if rng.random() < mix { NoteHead } else { BigNote };
+                candidates.push((rng.random(), piece(kind, x, y, s, 0.0)));
+            }
+        }
+        candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+        (spots, candidates[..keep].iter().map(|&(_, p)| p).collect())
+    }
+
+    /// The middle of every cell of the page, row by row.
+    fn cell_middles() -> impl Iterator<Item = (f64, f64)> {
+        (0..320).flat_map(|j| (0..360).map(move |i| (2.0 * f64::from(i) + 1.0, 2.0 * f64::from(j) + 1.0)))
+    }
+
+    /// A piece of cover for a hand-made page.
+    fn piece(kind: PieceKind, x: f64, y: f64, s: f64, rot: f64) -> CoverPiece {
+        CoverPiece { kind, x, y, s, rot }
+    }
+
+    /// Who bit the cover.
+    fn owner(side: Side, turn: u32, on_purpose: bool) -> Owner {
+        Owner { side, turn, on_purpose }
+    }
+
+    /// A page is a function of its seed and settings, drawn in a fixed order (see `by_hand`; no move of the real spots
+    /// comes near another ball, so none is drawn again): the same seed draws the same spots and cover, to the bit (its
+    /// JSON reads back the same), and leaves the generator at the same place; another seed draws another page.
+    #[test]
+    fn same_seed_same_page() {
+        for seed in [0, 1, 7, 1 << 40] {
+            for balls in 1..=4 {
+                let first = page(seed, balls, 0.5, 0.5);
+                assert_eq!(page(seed, balls, 0.5, 0.5), first, "seed {seed}, {balls} a side");
+                let (spots, cover, _) = &first;
+                assert_eq!(
+                    by_hand(seed, balls, 10, 0.5),
+                    (spots.clone(), cover.clone()),
+                    "seed {seed}, {balls} a side"
+                );
+                let json = serde_json::to_string(&(spots, cover)).expect("a page is JSON");
+                let back: (Vec<BallSpot>, Vec<CoverPiece>) = serde_json::from_str(&json).expect("it reads back");
+                assert_eq!((&back.0, &back.1), (spots, cover), "seed {seed}, {balls} a side");
+            }
+        }
+        let (spots_1, cover_1, _) = page(1, 3, 0.5, 0.5);
+        let (spots_2, cover_2, _) = page(2, 3, 0.5, 0.5);
+        assert_ne!(spots_1, spots_2);
+        assert_ne!(cover_1, cover_2);
+    }
+
+    /// The Cover slider only adds or takes away pieces: the pieces at cover 0.3 are the first ones at cover 0.8, each
+    /// where it was, and the balls and the generator's next draw stay as they were.
+    #[test]
+    fn cover_slider_keeps_spots() {
+        for seed in 0..100 {
+            let (spots_few, few, next_few) = page(seed, 3, 0.3, 0.5);
+            let (spots_many, many, next_many) = page(seed, 3, 0.8, 0.5);
+            // round(2 + 15 * 0.3) = round(6.5) = 7 and round(2 + 15 * 0.8) = 14
+            assert_eq!((few.len(), many.len()), (7, 14), "seed {seed}");
+            assert_eq!(few[..], many[..7], "seed {seed}");
+            assert_eq!(spots_few, spots_many, "seed {seed}");
+            assert_eq!(next_few, next_many, "seed {seed}");
+        }
+    }
+
+    /// The Mix slider only changes kinds: at every mix the same pieces stand in the same places at the same sizes; mix
+    /// 0 is all big notes and 1 all note heads, and a note head stays one as the mix rises. The balls and the
+    /// generator's next draw stay as they were.
+    #[test]
+    fn mix_changes_kinds_only() {
+        let mixes = [0.0, 0.25, 0.5, 0.75, 1.0];
+        let mut heads_at_half = 0;
+        for seed in 0..100 {
+            let pages = mixes.map(|mix| page(seed, 2, 0.6, mix));
+            let (spots, plain, next) = &pages[0];
+            for (mix, (spots_at, cover, next_at)) in mixes.iter().zip(&pages) {
+                assert_eq!((spots_at, next_at), (spots, next), "seed {seed}, mix {mix}");
+                assert_eq!(cover.len(), plain.len(), "seed {seed}, mix {mix}");
+                for (piece, big) in cover.iter().zip(plain) {
+                    assert_eq!(
+                        CoverPiece {
+                            kind: big.kind,
+                            ..*piece
+                        },
+                        *big,
+                        "seed {seed}, mix {mix}"
+                    );
+                }
+            }
+            assert!(pages[0].1.iter().all(|p| p.kind == BigNote), "seed {seed}");
+            assert!(pages[4].1.iter().all(|p| p.kind == NoteHead), "seed {seed}");
+            for pair in pages.windows(2) {
+                for (lower, higher) in pair[0].1.iter().zip(&pair[1].1) {
+                    assert!(lower.kind == BigNote || higher.kind == NoteHead, "seed {seed}");
+                }
+            }
+            heads_at_half += pages[2].1.iter().filter(|p| p.kind == NoteHead).count();
+        }
+        // each piece's kind is drawn: at mix 0.5 about half of the 1100 pieces (100 seeds of 11) are note heads
+        assert!((450..=650).contains(&heads_at_half), "{heads_at_half}");
+    }
+
+    /// Cover 0 keeps 2 of the 20 candidates and cover 1 keeps 17 (values past the ends count as the ends), always
+    /// after the same draws. Each piece stands on its own candidate: column c at 262 + 66c and row r at 96 + 108r,
+    /// moved up to 18 across and 22 up or down, at a size from 0.5 to 0.8, printed unturned.
+    #[test]
+    fn cover_count_range() {
+        for seed in 0..100 {
+            let pages = [-0.5, 0.0, 0.5, 1.0, 1.5].map(|cover| page(seed, 3, cover, 0.5));
+            assert_eq!(pages.each_ref().map(|p| p.1.len()), [2, 2, 10, 17, 17], "seed {seed}");
+            assert!(pages.iter().all(|p| p.2 == pages[0].2), "seed {seed}");
+            let mut taken = Vec::new();
+            for p in &pages[3].1 {
+                let (c, r) = (((p.x - 262.0) / 66.0).round(), ((p.y - 96.0) / 108.0).round());
+                assert!(
+                    (0.0..=3.0).contains(&c) && (0.0..=4.0).contains(&r),
+                    "seed {seed}: {p:?}"
+                );
+                assert!((p.x - (262.0 + 66.0 * c)).abs() <= 18.0, "seed {seed}: {p:?}");
+                assert!((p.y - (96.0 + 108.0 * r)).abs() <= 22.0, "seed {seed}: {p:?}");
+                assert!((0.5..=0.8).contains(&p.s) && p.rot == 0.0, "seed {seed}: {p:?}");
+                assert!(
+                    !taken.contains(&(c, r)),
+                    "seed {seed}: two pieces on candidate {c}, {r}"
+                );
+                taken.push((c, r));
+            }
+        }
+    }
+
+    /// 1 to 4 a side over 200 seeds: side A's balls (in order) then side B's, each within 18 across and 24 up or down
+    /// of the sketch's spot, kept in its side's box in its own half, every two at least three radii apart; and the
+    /// seed moves them over the whole of that range.
+    #[test]
+    fn balls_in_own_half_and_apart() {
+        let (mut most_x, mut most_y) = (0.0_f64, 0.0_f64);
+        for seed in 0..200 {
+            for balls in 1..=4_u8 {
+                let spots = spots(balls, &mut Generator::new(seed));
+                let n = usize::from(balls);
+                assert_eq!(spots.len(), 2 * n, "seed {seed}, {balls} a side");
+                for (k, spot) in spots.iter().enumerate() {
+                    let side = if k < n { Side::A } else { Side::B };
+                    assert_eq!(
+                        (spot.side, usize::from(spot.idx)),
+                        (side, k % n),
+                        "seed {seed}: {spot:?}"
+                    );
+                    let (x_from, x_to) = [(60.0, 230.0), (490.0, 660.0)][side.index()];
+                    assert!((x_from..=x_to).contains(&spot.x), "seed {seed}: {spot:?}");
+                    assert!((70.0..=570.0).contains(&spot.y), "seed {seed}: {spot:?}");
+                    assert_eq!(spot.x < PAGE_W / 2.0, side == Side::A, "seed {seed}: {spot:?}");
+                    let [x, y] = BASE[side.index()][n - 1][k % n];
+                    let (dx, dy) = ((spot.x - x).abs(), (spot.y - y).abs());
+                    assert!(dx <= 18.0 && dy <= 24.0, "seed {seed}: {spot:?} from {x}, {y}");
+                    (most_x, most_y) = (most_x.max(dx), most_y.max(dy));
+                }
+                for (k, a) in spots.iter().enumerate() {
+                    for b in &spots[k + 1..] {
+                        let d = ((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)).sqrt();
+                        assert!(d >= 3.0 * BALL_R, "seed {seed}: {a:?} and {b:?} are {d} apart");
+                    }
+                }
+            }
+        }
+        assert!(
+            most_x > 17.5 && most_y > 23.5,
+            "moved at most {most_x} across, {most_y} up or down"
+        );
+        // the box holds: no real spot comes near its sides, but a ball on its corner is kept in, on an edge whenever
+        // its move points out (three times in four)
+        let on_edge = (0..200)
+            .map(|seed| place([60.0, 70.0], KEEP[0], &[], &mut Generator::new(seed)))
+            .inspect(|&[x, y]| assert!((60.0..=78.0).contains(&x) && (70.0..=94.0).contains(&y), "{x}, {y}"))
+            .filter(|&[x, y]| x == 60.0 || y == 70.0)
+            .count();
+        assert!(on_edge > 100, "{on_edge} of 200 on the edge");
+    }
+
+    /// A ball whose move lands within three radii (66) of a ball already placed is drawn again, two draws a try, up to
+    /// 8 times; then it takes its base spot. (No move of the real spots does: they are at least 138 apart, and two
+    /// moves of at most 30 each bring them no nearer than 78.)
+    #[test]
+    fn crowded_spot_falls_back_to_base() {
+        let base = [120.0, 330.0];
+        let ball_right_by = |dx: f64| {
+            [BallSpot {
+                side: Side::A,
+                idx: 0,
+                x: 120.0 + dx,
+                y: 330.0,
+            }]
+        };
+        let mut moved = 0;
+        for seed in 0..20 {
+            // a ball 36 to the right: every move (up to 18 across and 24 up or down) ends 18 to 59.1 from it, so all
+            // nine tries fail and the ball stays on its base spot
+            let mut rng = Generator::new(seed);
+            let mut twin = rng.clone();
+            assert_eq!(
+                place(base, KEEP[0], &ball_right_by(36.0), &mut rng),
+                base,
+                "seed {seed}"
+            );
+            for _ in 0..2 * 9 {
+                twin.random();
+            }
+            assert_eq!(rng.random(), twin.random(), "seed {seed}: nine tries of two draws");
+            // a ball 60 to the right: about a third of the moves end 66 or more from it, and the ball takes one
+            let [x, y] = place(base, KEEP[0], &ball_right_by(60.0), &mut Generator::new(seed));
+            let d = ((x - 180.0) * (x - 180.0) + (y - 330.0) * (y - 330.0)).sqrt();
+            assert!(
+                d >= 66.0 || [x, y] == base,
+                "seed {seed}: {x}, {y} is {d} from the ball"
+            );
+            moved += usize::from([x, y] != base);
+        }
+        assert!(moved >= 15, "{moved} of 20 found a spot");
+    }
+
+    /// The two kinds' shapes, at their anchors: a note head an ellipse with half-axes 27 s and 19 s, its long axis
+    /// turned 20 degrees up to the right; a big note a head with half-axes 24 s and 17 s hanging 34 s below, a stem 6 s
+    /// wide rising 96 s from the head's right edge and a flag leaning out from its top, 18 s across and 24 s down; a
+    /// piece's `rot` turns all of it. The grid's cover is every cell whose middle a piece holds, on the page only.
+    #[test]
+    fn shapes_as_drawn() {
+        let (cos_20, sin_20) = (0.9396926207859084, 0.3420201433256687);
+        let head = piece(NoteHead, 300.0, 200.0, 0.5, 0.0);
+        // along the long axis (up to the right) and across it, in and out; straight across, 26.5 s is out
+        for (along, across, inside) in [
+            (26.0, 0.0, true),
+            (28.0, 0.0, false),
+            (0.0, 18.0, true),
+            (0.0, 20.0, false),
+        ] {
+            let (x, y) = (along * cos_20 + across * sin_20, -along * sin_20 + across * cos_20);
+            assert_eq!(
+                head.contains(300.0 + 0.5 * x, 200.0 + 0.5 * y),
+                inside,
+                "{along}, {across}"
+            );
+        }
+        assert!(!head.contains(300.0 + 0.5 * 26.5, 200.0));
+
+        let note = piece(BigNote, 300.0, 400.0, 1.0, 0.0);
+        #[rustfmt::skip]
+        let points = [
+            // the head: its middle and just inside and outside its edges
+            (0.0, 34.0, true), (23.0, 34.0, true), (25.0, 34.0, false), (-23.0, 34.0, true), (-25.0, 34.0, false),
+            (0.0, 50.0, true), (0.0, 52.0, false), (0.0, 18.0, true), (0.0, 16.0, false),
+            // the stem, 18 to 24 across from 34 down to 62 up
+            (21.0, 0.0, true), (21.0, -61.0, true), (21.0, -63.0, false), (17.0, -30.0, false), (25.0, -30.0, false),
+            // the flag: 12 below the stem's top it is 27 to 33 across; its far end 23 below is 35.25 to 41.25
+            (30.0, -50.0, true), (26.0, -50.0, false), (39.0, -39.0, true), (39.0, -37.0, false), (43.0, -38.5, false),
+        ];
+        for (x, y, inside) in points {
+            assert_eq!(note.contains(300.0 + x, 400.0 + y), inside, "big note at {x}, {y}");
+        }
+        // a quarter turn (clockwise on the page, where y is down) moves the head from below the anchor to its left
+        let turned = piece(BigNote, 300.0, 400.0, 1.0, dmath::PI / 2.0);
+        assert!(turned.contains(300.0 - 34.0, 400.0) && turned.contains(300.0 + 30.0, 400.0 + 21.0));
+        assert!(!turned.contains(300.0, 400.0 + 34.0));
+
+        // the grid holds each piece's cells and no others, also where a piece runs off the page
+        let corner = piece(BigNote, 700.0, 40.0, 0.8, 0.0);
+        let edge = piece(NoteHead, 0.0, 0.0, 0.8, 1.0);
+        let pieces = [head, note, turned, corner, edge];
+        for one in pieces {
+            let grid = CoverGrid::from_pieces(&[one]);
+            let mut cells = 0;
+            for (x, y) in cell_middles() {
+                assert_eq!(grid.solid(x, y), one.contains(x, y), "{one:?} at {x}, {y}");
+                cells += usize::from(grid.solid(x, y));
+            }
+            assert!(cells > 50, "{one:?}: {cells} cells");
+        }
+        let grid = CoverGrid::from_pieces(&pieces);
+        for (x, y) in cell_middles() {
+            assert_eq!(grid.solid(x, y), pieces.iter().any(|p| p.contains(x, y)), "at {x}, {y}");
+        }
+        // a cell is cover all over: any point in it reads as its middle does
+        assert!(grid.solid(300.0, 434.0) && grid.solid(300.9, 435.9));
+    }
+
+    /// A bite opens the cover cells whose middles lie within its radius and counts them; an opened cell remembers who
+    /// opened it until cover is written over it again, and `opener_at` names it only when that bite was on purpose.
+    #[test]
+    fn bite_clears_cells() {
+        let head = piece(NoteHead, 360.0, 320.0, 1.0, 0.0);
+        let corner = piece(NoteHead, 0.0, 0.0, 1.0, 0.0);
+        let mut grid = CoverGrid::from_pieces(&[head, corner]);
+        let a3 = owner(Side::A, 3, true);
+        let b4 = owner(Side::B, 4, false);
+        let b5 = owner(Side::B, 5, true);
+
+        // a bite of 10 on a cell corner: the cell middles at odd offsets with dx² + dy² <= 100 are 80, all inside the
+        // head (which holds a circle of 19)
+        assert!(grid.solid(360.0, 320.0));
+        assert_eq!(grid.bite(360.0, 320.0, 10.0, a3), 80);
+        // (361, 321) and (367, 327) are 1.4 and 9.9 from it, (369, 327) 11.4
+        assert!(!grid.solid(360.0, 320.0) && !grid.solid(366.0, 326.0) && grid.solid(368.0, 326.0));
+        assert_eq!(grid.opener_at(360.0, 320.0), Some(a3));
+        assert_eq!(grid.opener_at(366.0, 326.0), Some(a3));
+        assert_eq!(grid.opener_at(368.0, 326.0), None, "still cover");
+        // biting the hole again opens nothing, and the hole stays A's
+        assert_eq!(grid.bite(360.0, 320.0, 10.0, b4), 0);
+        assert_eq!(grid.opener_at(360.0, 320.0), Some(a3));
+        // a bite of 4 on a cell middle: the 13 middles at even offsets with dx² + dy² <= 16; not on purpose, so it
+        // names no opener
+        assert_eq!(grid.bite(345.0, 325.0, 4.0, b4), 13);
+        assert!(!grid.solid(345.0, 325.0));
+        assert_eq!(grid.opener_at(345.0, 325.0), None);
+        // paper has nothing to bite, and the page ends at its edges
+        assert_eq!(grid.bite(100.0, 500.0, 10.0, a3), 0);
+        assert_eq!(grid.bite(0.0, 0.0, 10.0, b5), 20, "a quarter of 80 at the corner");
+        assert_eq!(grid.opener_at(1.0, 1.0), Some(b5));
+        for (x, y) in [(-1.0, 5.0), (5.0, -0.5), (720.0, 5.0), (5.0, 640.0), (f64::NAN, 5.0)] {
+            assert!(!grid.solid(x, y) && grid.opener_at(x, y).is_none(), "{x}, {y}");
+        }
+        // writing the head again fills its holes, forgetting who opened them; the next bite there is B's
+        grid.write(&head);
+        assert!(grid.solid(360.0, 320.0) && grid.solid(345.0, 325.0));
+        assert_eq!(grid.opener_at(360.0, 320.0), None);
+        assert_eq!(grid.bite(360.0, 320.0, 10.0, b5), 80);
+        assert_eq!(grid.opener_at(360.0, 320.0), Some(b5));
+        assert_eq!(grid.opener_at(1.0, 1.0), Some(b5), "the corner keeps its hole");
+    }
+}

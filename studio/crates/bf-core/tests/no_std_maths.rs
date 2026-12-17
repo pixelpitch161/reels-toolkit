@@ -10,9 +10,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The engine crates whose `src/` trees are scanned.
-const ENGINE_CRATES: [&str; 7] = [
+const ENGINE_CRATES: [&str; 8] = [
     "bf-core",
     "bf-sim",
+    "bf-barfight",
     "bf-story",
     "bf-picture",
     "bf-sound",
