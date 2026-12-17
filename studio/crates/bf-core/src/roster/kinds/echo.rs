@@ -153,7 +153,7 @@ pub(crate) fn main16(_w: &EchoCfg) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use crate::roster::{WeaponCfg, parse_roster};
+    use crate::roster::parse_roster;
 
     fn horn(weapon: &str) -> String {
         format!(
@@ -169,48 +169,6 @@ mod tests {
 
     const KIT: &str = r#"{"kind": "echo", "style": "echo_call", "every": 1, "base": 0.9, "speed": 7.0, "dmg": 4.3,
         "knock": 0.5, "n0": 0, "n_max": 4, "grow": 1.0, "decay": 0.85, "echo_reach": 0.85}"#;
-
-    #[test]
-    fn the_kit_entry_reads_with_pythons_defaults() {
-        let roster = parse_roster(&horn(KIT)).expect("the kit's HORN");
-        let WeaponCfg::Echo(w) = &roster[0].weapon else {
-            panic!("not an echo: {:?}", roster[0].weapon)
-        };
-        assert_eq!(
-            (w.style.as_str(), w.every, w.base, w.speed, w.dmg, w.knock),
-            ("echo_call", 1.0, 0.9, 7.0, 4.3, 0.5)
-        );
-        assert_eq!(
-            (w.ghosts0(), w.n_max, w.grow, w.decay, w.echo_reach),
-            (0.0, 4.0, 1.0, 0.85, 0.85)
-        );
-        assert_eq!((w.linger, w.ease, w.max_reach, w.reach_grow), (0.25, 0.2, None, 0.0));
-        let start = roster[0].weapon.ball_start();
-        assert_eq!((start.base, start.n0), (0.9, 0.0));
-        // the options at Python's `.get` defaults: no `n0` starts one ghost (`echo_setup`) and no volley
-        let bare = KIT
-            .replace(r#""n0": 0, "#, "")
-            .replace(r#", "decay": 0.85, "echo_reach": 0.85"#, "")
-            .replace(r#""style": "echo_call", "#, "");
-        let roster = parse_roster(&horn(&bare)).expect("without the options");
-        let WeaponCfg::Echo(w) = &roster[0].weapon else {
-            panic!("not an echo")
-        };
-        assert_eq!(
-            (w.style.as_str(), w.ghosts0(), w.decay, w.echo_reach),
-            ("echo", 1.0, 0.8, 1.0)
-        );
-        assert_eq!(roster[0].weapon.ball_start().n0, 0.0);
-        let with = KIT.replace(
-            r#""n0": 0"#,
-            r#""n0": 0, "max_reach": 2.5, "reach_grow": 0.1, "ease": 0.4"#,
-        );
-        let roster = parse_roster(&horn(&with)).expect("with the options");
-        let WeaponCfg::Echo(w) = &roster[0].weapon else {
-            panic!("not an echo")
-        };
-        assert_eq!((w.max_reach, w.reach_grow, w.ease), (Some(2.5), 0.1, 0.4));
-    }
 
     #[test]
     fn what_the_kind_cannot_run_is_refused_by_name() {

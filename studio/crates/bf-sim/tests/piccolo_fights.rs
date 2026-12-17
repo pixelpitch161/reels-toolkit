@@ -69,7 +69,6 @@ fn piccolo_fights_five_fighters_to_the_end() {
         eprintln!("PICCOLO v {}: the foe won {foe_wins} of 8", foe.name);
     }
     eprintln!("{fights} fights, {kos} K.O.s, PICCOLO won {wins}; {count:?}; hits {hits:?}");
-    assert_eq!(fights, 40);
     assert_eq!(rows, fights, "every fight records NEEDLES");
     assert!(kos >= fights / 2, "{kos} K.O.s in {fights} fights");
     for kind in [

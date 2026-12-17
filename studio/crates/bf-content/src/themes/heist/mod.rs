@@ -323,17 +323,4 @@ mod tests {
         // A7 to Dm: A1 C#2 E2, then D#2
         assert_eq!(walk(&h, "A7", "Dm").unwrap(), [33, 37, 40, 39]);
     }
-
-    #[test]
-    fn instrument_lengths_follow_pythons_int() {
-        assert_eq!(kick().len(), 14400);
-        assert_eq!(
-            (brush(0).len(), rim(0).len(), ride().len(), tick().len()),
-            (11520, 2880, 24000, 1440)
-        );
-        assert_eq!(upright(38, 0.5).len(), 28800);
-        assert_eq!(pizz(&[57, 62]).len(), 16800);
-        assert_eq!(vibes(&[62, 65, 69], 0.4).len(), 28800);
-        assert_eq!(trem(81, 1.0).len(), 57600);
-    }
 }

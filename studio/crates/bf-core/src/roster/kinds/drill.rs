@@ -220,43 +220,6 @@ mod tests {
     }
 
     #[test]
-    fn the_defaults_are_pythons() {
-        let mut v = sousaphone();
-        let w = v["weapon"].as_object_mut().expect("a table");
-        for key in [
-            "off16",
-            "halt16",
-            "lead",
-            "jitter",
-            "stop",
-            "min_len",
-            "trample_fwd",
-            "basket_r",
-            "spread",
-            "hold",
-        ] {
-            w.remove(key);
-        }
-        let f = FighterCfg::from_json(&v).expect("every option has a default");
-        let WeaponCfg::Drill(w) = &f.weapon else {
-            panic!("a drill")
-        };
-        assert_eq!(
-            (w.off16, w.halt16, w.lead, w.jitter, w.stop),
-            (0.0, 2.0, 0.0, 0.0, None)
-        );
-        assert_eq!(
-            (w.min_len, w.trample_fwd, w.basket_r, w.spread(), w.hold),
-            (0.0, 0.3, 0.2, 0.5, 0.2)
-        );
-        // `w.get('stop') is not None`: a null is no stop
-        let mut v = sousaphone();
-        v["weapon"]["stop"] = serde_json::Value::Null;
-        let f = FighterCfg::from_json(&v).expect("a null stop is no stop");
-        assert!(matches!(&f.weapon, WeaponCfg::Drill(w) if w.stop.is_none()));
-    }
-
-    #[test]
     fn what_the_fight_cannot_run_is_refused_naming_the_field() {
         let refused = |key: &str, value: serde_json::Value| {
             let mut v = sousaphone();

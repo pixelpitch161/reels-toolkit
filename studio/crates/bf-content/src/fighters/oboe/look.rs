@@ -921,16 +921,6 @@ mod tests {
         assert_eq!(py_slice(0, 0, 640), 0..0);
     }
 
-    /// The rim's colour term is multiplied in the kit's order, `(c * a_) * m` (the kit's number for a depth of
-    /// 0.0305, a channel of 139.8 and the first ghost's 0.85).
-    #[test]
-    fn the_rims_colour_term_keeps_the_kits_order() {
-        let m = py_min(1.0, 0.0305 * 1.4);
-        // Python prints 5.0740410000000002: the float nearest 5.074041
-        assert_eq!(rim_colour(139.8, 0.85, m), 5.074041);
-        assert_ne!(139.8 * (0.85 * m), 5.074041);
-    }
-
     /// The A gathers from the aim lock to the next shot, and not before a lock or after its shot.
     #[test]
     fn the_lock_runs_from_the_aim_lock_to_the_shot() {

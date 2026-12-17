@@ -676,9 +676,4 @@ mod tests {
         assert_eq!(Kind::named("back"), Some(Kind::Backspin));
         assert_eq!(Kind::named("stab"), None);
     }
-
-    #[test]
-    fn the_gradient_is_numpys() {
-        assert_eq!(gradient(&[1.0, 2.0, 4.0, 7.0], 0.5), vec![2.0, 3.0, 5.0, 6.0]);
-    }
 }

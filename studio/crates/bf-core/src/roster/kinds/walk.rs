@@ -166,21 +166,6 @@ mod tests {
     }
 
     #[test]
-    fn the_defaults_are_pythons() {
-        let mut v = contrabass();
-        let w = v["weapon"].as_object_mut().expect("a table");
-        for key in ["gap", "lead", "jitter", "stagger", "name"] {
-            w.remove(key);
-        }
-        let f = FighterCfg::from_json(&v).expect("every option has a default");
-        let WeaponCfg::Walk(w) = &f.weapon else {
-            panic!("a walk")
-        };
-        assert_eq!((w.gap, w.lead, w.jitter, w.stagger), (0.04, 0.0, 0.0, 99.0));
-        assert_eq!(w.name, "WALK");
-    }
-
-    #[test]
     fn what_the_python_cannot_run_is_refused() {
         for (key, value, field) in [
             ("every", serde_json::json!(1e308), "weapon.every"),

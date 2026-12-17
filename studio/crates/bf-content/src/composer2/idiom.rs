@@ -824,7 +824,14 @@ mod tests {
             );
         }
         // every fighter of the roster but the practice dummy has a sheet
-        assert_eq!(names.len(), 49);
+        let mut want: Vec<&str> = crate::roster()
+            .iter()
+            .map(|f| f.name.as_str())
+            .filter(|n| *n != "TARGET DUMMY")
+            .collect();
+        want.sort_unstable();
+        names.sort_unstable();
+        assert_eq!(names, want);
         assert!(sheet("TARGET DUMMY").is_none());
     }
 

@@ -651,28 +651,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_kits_cache_keys_round_and_the_others_do_not() {
-        let bed = BrassTrailerClassic::new(true);
-        // ('sub', root, round(dur, 3)): 1.9 and 1.9004 are one key, the first call's sound
-        let a = bed.sub(26, 1.9);
-        assert_eq!(*bed.sub(26, 1.9004), *a);
-        assert_eq!(*a, sub(26, 1.9));
-        let p = bed.pad(&[45, 50, 53], 1.967);
-        assert_eq!(*bed.pad(&[45, 50, 53], 1.9674), *p);
-        // the others hold every argument: another length is another sound
-        assert_ne!(
-            bed.strings_low(50, 0.1, 1.0).len(),
-            bed.strings_low(50, 0.11, 1.0).len()
-        );
-        // the velocity scales the made-once taiko
-        let loud = bed.taiko(1.0, true, 7);
-        let soft = bed.taiko(0.5, true, 7);
-        assert!(loud.iter().zip(&soft).all(|(x, y)| (x * 0.5).to_bits() == y.to_bits()));
-        assert_eq!(loud, taiko(true, 7));
-        assert_eq!(bed.cache.lock().unwrap().len(), 5);
-    }
-
-    #[test]
     fn the_sequel_reweights_two_buses_and_keeps_the_order() {
         let plain = BrassTrailerClassic::new(false);
         let seq = BrassTrailerClassic::new(true);

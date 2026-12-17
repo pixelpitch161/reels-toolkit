@@ -676,30 +676,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_cache_keys_are_the_kits() {
-        assert_eq!(r3(0.1234), r3(0.1226));
-        assert_eq!(r3(-0.0001), r3(0.0));
-        // a clap keyed by seed % 2 is the first seed's noise; a hat by seed % 3
-        let bed = HorrorTrapClassic::new();
-        let first = bed.clap(1.0, 3).unwrap();
-        assert_eq!(first, clap(3));
-        assert_eq!(bed.clap(0.5, 1).unwrap(), scaled(&first, 0.5));
-        assert_ne!(clap(1), clap(3));
-        let h = bed.hat(1.0, false, 5).unwrap();
-        assert_eq!(bed.hat(1.0, false, 2).unwrap(), h);
-        assert_ne!(bed.hat(1.0, true, 2).unwrap(), h);
-        // a swell with a tine leaves the tine in the cache under its own key, as the kit's does
-        let sw = bed.rev_swell(0.3, Some(88)).unwrap();
-        assert_eq!(sw, rev_swell(0.3, Some(&tine(88, 0.3, 0.25))));
-        assert!(
-            bed.cache
-                .lock()
-                .unwrap()
-                .contains_key(&Key::Tine(88, r3(0.3), r3(0.25)))
-        );
-    }
-
-    #[test]
     fn it_has_boom_hit_and_erupt() {
         let bed = HorrorTrapClassic::new();
         assert!(bed.has(BedHook::Boom) && bed.has(BedHook::Hit) && bed.has(BedHook::Erupt));

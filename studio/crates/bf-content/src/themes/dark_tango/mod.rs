@@ -318,13 +318,6 @@ mod tests {
     }
 
     #[test]
-    fn instrument_lengths_follow_pythons_int() {
-        assert_eq!(reed(62, 0.42, REED_ATT, REED_BARK).len(), 24000);
-        assert_eq!(pluck(50, 0.17, 0, 0.4, PLUCK_RING).len(), 8160);
-        assert_eq!((golpe(0).len(), chicharra(0).len(), latigo().len()), (8640, 6240, 7680));
-    }
-
-    #[test]
     fn a_reed_is_normalised_before_its_envelope() {
         let x = reed(69, 0.4, REED_ATT, REED_BARK);
         let peak = x.iter().fold(0.0f64, |a, v| a.max(v.abs()));

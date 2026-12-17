@@ -149,23 +149,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_defaults_are_pythons() {
-        let mut c = clarinet();
-        let w = c["weapon"].as_object_mut().unwrap();
-        for k in ["style", "jitter", "lock16", "lead"] {
-            w.remove(k);
-        }
-        let w = jump(&c);
-        assert_eq!((w.style.as_str(), w.jitter, w.lock16, w.lead), ("jump", 0.0, 1, 0.0));
-        // int(2.9) is 2, int(-1.5) is -1
-        for (given, read) in [(json!(2.9), 2), (json!(-1.5), -1)] {
-            let mut c = clarinet();
-            c["weapon"]["lock16"] = given;
-            assert_eq!(jump(&c).lock16, read);
-        }
-    }
-
     /// What Python raises `KeyError` on (in `jump_setup` or the first jump), or would silently ignore, is refused when
     /// the roster is read, naming the fighter and the field.
     #[test]

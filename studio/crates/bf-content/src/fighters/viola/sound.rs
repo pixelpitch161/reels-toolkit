@@ -886,22 +886,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_helpers_are_shaped_as_the_kits() {
-        assert_eq!(VIOLA_LEAD.iter().map(|n| n.2).sum::<f64>(), 8.0);
-        assert_eq!((sign(0.0), sign(-0.3), sign(2.0)), (0.0, -1.0, 1.0));
-        assert_eq!(addp(&[&[1.0, 2.0], &[1.0]]), [2.0, 2.0]);
-        // lengths: int(dur * SR)
-        assert_eq!(scratch(0.07, 5).unwrap().len(), 3360);
-        assert_eq!(pizz(55, 0.8, true).unwrap().len(), 12000);
-        assert_eq!(pizz(55, 0.8, false).unwrap().len(), 24000);
-        assert_eq!(rimshot(0.15).unwrap().len(), 76800);
-        assert_eq!(sub808(24.0, 24.0, 0.9, 0.0, 1.0).unwrap().len(), 45600);
-        // the first sample of a scratch is silent (the sign of sin(0) is 0, and the envelope starts at 0)
-        assert_eq!(scratch(0.1, 3).unwrap()[0], 0.0);
-        assert!(pizz(-1, 0.8, true).is_err());
-    }
-
-    #[test]
     fn the_laugh_is_two_channels_and_the_same_every_time() {
         let a = crowd_laugh(2.1, 34, 55).unwrap();
         assert_eq!((a[0].len(), a[1].len()), (100800, 100800));

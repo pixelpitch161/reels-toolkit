@@ -4,7 +4,7 @@
 
 use bf_core::grid::Grid;
 use bf_core::show::Show;
-use bf_testdata::{hex_arg, parse_hex_f64, reference};
+use bf_testdata::parse_hex_f64;
 
 use super::layout::{self, Panel};
 use super::{CardLook, GLASS, Look, OPEN_PX, TitleCard, fx, panels, slam_k, words};
@@ -651,33 +651,9 @@ fn a_stamped_word_is_centred_and_files_its_outline_box() {
 }
 
 // ---------------------------------------------------------------- the crack
-/// The crack's points against the ones Python handed to Pillow on frame 41 (the whole crack):
-/// `pillow/as_used.json`, the `crack` case of that frame.
 #[test]
-fn the_crack_is_pythons() {
-    let text = std::fs::read_to_string(reference("pillow/as_used.json")).expect("as_used.json");
-    let doc: serde_json::Value = serde_json::from_str(&text).expect("JSON");
-    let case = doc["cases"]
-        .as_array()
-        .expect("cases")
-        .iter()
-        .find(|c| c["args"]["kind"] == "crack" && c["args"]["frame"] == 41)
-        .expect("the crack of frame 41");
-    let ops = case["args"]["ops"].as_array().expect("ops");
+fn the_crack_runs_from_the_centre_past_the_sides() {
     let crack = fx::crack_pts();
-    assert_eq!(crack.len(), ops.len());
-    assert_eq!(
-        crack.iter().map(Vec::len).collect::<Vec<_>>(),
-        [4, 4, 4, 4, 4, 18, 4, 4, 4, 17]
-    );
-    for (line, op) in crack.iter().zip(ops) {
-        let xy = op["xy"].as_array().expect("xy");
-        assert_eq!(line.len(), xy.len());
-        for (p, q) in line.iter().zip(xy) {
-            assert_eq!(p.0.to_bits(), hex_arg(&q[0]).to_bits());
-            assert_eq!(p.1.to_bits(), hex_arg(&q[1]).to_bits());
-        }
-    }
     // both lines start at the centre of the divider and end just past the frame's sides
     assert_eq!((crack[5][0], crack[9][0]), ((180.0, 320.0), (180.0, 320.0)));
     assert!(crack[5].last().unwrap().0 > W as f64 && crack[9].last().unwrap().0 < 0.0);

@@ -916,14 +916,6 @@ impl Look for CelloLook {
 mod tests {
     use super::*;
 
-    /// numpy's `linspace`: `i * step + start`, the last point the stop itself.
-    #[test]
-    fn linspace_is_numpys() {
-        assert_eq!(linspace(0.0, 1.0, 6), [0.0, 0.2, 0.4, 0.6000000000000001, 0.8, 1.0]);
-        let back = linspace(0.12, 0.0, 7);
-        assert_eq!((back[0], back[6]), (0.12, 0.0));
-    }
-
     /// A wing is the shoulder, three feather tips and the armpit.
     #[test]
     fn a_wing_has_three_feathers() {

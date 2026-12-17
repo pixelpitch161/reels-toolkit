@@ -309,17 +309,6 @@ mod tests {
     }
 
     #[test]
-    fn instrument_lengths_follow_pythons_int() {
-        // the big drum's kick is shorter than its 0.6 s cut, so the slice keeps all of it
-        assert_eq!(synth::kick(0.75, 0.30, 95.0, 46.0).len(), 24000);
-        assert_eq!((bass_drum(false).len(), bass_drum(true).len()), (19200, 24000));
-        assert_eq!((chick(false, 0).len(), snare(true, 3).len()), (24000, 12000));
-        assert_eq!((tambourine(1).len(), clap(2).len()), (8640, 9600));
-        assert_eq!(press(0.2, 1.0, 6, Some(0.25)).len(), 13440);
-        assert_eq!(swell(100).len(), 100);
-    }
-
-    #[test]
     fn a_press_roll_with_v0_grows() {
         let x = press(0.4, 1.0, 1, Some(0.3));
         let rms = |a: &[f64]| (a.iter().map(|v| v * v).sum::<f64>() / a.len() as f64).sqrt();

@@ -818,6 +818,10 @@ mod tests {
         assert_eq!(args.last().map(String::as_str), Some(r"C:\a b!\x.mp4.part"));
         assert_eq!(args.join(" "), want);
         assert_eq!(args.len(), 46);
+        // Best, the default, is these arguments token for token
+        assert_eq!(strings(EncodeSpeed::Best), args);
+        assert_eq!(EncodeSpeed::default(), EncodeSpeed::Best);
+        assert_eq!(EncodeSpeed::Best.preset(), "slow");
     }
 
     /// The arguments of `encode_args_at` as strings.
@@ -831,17 +835,6 @@ mod tests {
         .iter()
         .map(|a| a.to_string_lossy().into_owned())
         .collect()
-    }
-
-    #[test]
-    fn best_is_the_kits_arguments() {
-        let kits: Vec<String> = encode_args(Path::new(r"C:\a b!\audio.wav"), Path::new(r"C:\a b!\x.mp4.part"), 1830)
-            .iter()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(strings(EncodeSpeed::Best), kits, "token for token");
-        assert_eq!(EncodeSpeed::default(), EncodeSpeed::Best);
-        assert_eq!(EncodeSpeed::Best.preset(), "slow");
     }
 
     #[test]

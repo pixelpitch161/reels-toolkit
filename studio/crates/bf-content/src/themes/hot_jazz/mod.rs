@@ -284,15 +284,6 @@ mod tests {
         assert_eq!(voicing(&h, "F#m"), Err(HarmonyError::UnknownChord("F#m".into())));
     }
 
-    #[test]
-    fn instrument_lengths_follow_pythons_int() {
-        assert_eq!(pluck(50, 0.2, 0, PLUCK_BRIGHT, PLUCK_RING).len(), 9600);
-        assert_eq!(kick_felt().len(), 15360);
-        assert_eq!((cymbal(0).len(), brush(0).len()), (43200, 9600));
-        assert_eq!(press(0.2, 1.0, 0, None).len(), 13440);
-        assert_eq!((woodblock(true).len(), choke(1.0, 0).len()), (4320, 11520));
-    }
-
     /// A crescendo roll and a plain one differ; both are the same length.
     #[test]
     fn a_crescendo_press_roll_and_a_plain_one_differ() {

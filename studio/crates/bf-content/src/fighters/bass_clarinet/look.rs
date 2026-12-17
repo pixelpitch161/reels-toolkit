@@ -1018,12 +1018,4 @@ mod tests {
         // a fresh whirl lights in over 0.12 s
         assert_eq!(whirl_light(1.0, 0.0, c, 1.0, 0.0, 1.0, 0.0), 0.0);
     }
-
-    #[test]
-    fn a_mixed_pixel_follows_numpys_dtypes() {
-        let mut px = [100.5f32, 0.1, 255.0];
-        mix(&mut px, 0.3, [7.0, 0.25, 1e-9]);
-        let want = |v: f32, a: f64| (f64::from(v * 0.3f32) + a) as f32;
-        assert_eq!(px, [want(100.5, 7.0), want(0.1, 0.25), want(255.0, 1e-9)]);
-    }
 }

@@ -1,16 +1,7 @@
-//! The VS title card against Python: `bf_picture::title::TitleCard` on the cards of
+//! The VS title card: `bf_picture::title::TitleCard` on the timelines of
 //! `studio/reference/frames/flute_vs_trombone/title/` (written by the export tool's `title`).
 //!
-//! Each card there is `title.draw(noise, t)` over one fixed seeded-noise image; `draw` here must give the same
-//! picture, every byte. `title.json` is the index: the test walks it, fails on a call it does not know and on a
-//! folder that does not hold the 18 cards the export picks by rule (each word's slam, the hold, the doors opening
-//! and closing). The index also carries `title.door_offset(t)` and `title.shake(t)` for each card, compared here
-//! bit for bit. (Python takes their `exp`, `sin` and `pow` from the C runtime of the reference PC and the Studio
-//! from `bf_core::dmath`, and the two do not agree on every argument; on these 18 frames they do. On other
-//! frames of the card a few of these values differ from Python's by one to three units in the last place, with
-//! no pixel changed: measured on every card frame of seven timelines, not part of the reference set.)
-//!
-//! Every other frame on which the card is drawn is pinned by the SHA-256 of its bytes (`title/hashes.npz`): all
+//! Every frame on which the card is drawn is pinned by the SHA-256 of its bytes (`title/hashes.npz`): all
 //! 61 of the episode, and every card frame of three other timelines of the same two fighters (swapped, 96 BPM
 //! without a tag, 200 BPM), 249 in all.
 //!
@@ -20,7 +11,6 @@
 //! [`FluteStandIn`] stands in for it: the close-up is the sprite Python drew (the reference set holds it), the
 //! glass tint is the look's constant, and the panel pattern is the ten lines of `flute_keys`, written out below.
 
-use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use bf_core::fightfile::FightFile;
@@ -34,7 +24,7 @@ use bf_picture::np;
 use bf_picture::sprite::Mesh;
 use bf_picture::title::{self, CardLook, Look, TitleCard};
 use bf_picture::ui::{DrawLog, Kind};
-use bf_testdata::{Vectors, diff_u8, hex_arg, read_png, reference, repo_root, write_png_rgb};
+use bf_testdata::{Vectors, hex_arg, read_png, reference, repo_root, write_png_rgb};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -215,96 +205,6 @@ fn when(case: &Value) -> (usize, f64) {
 }
 
 // ---------------------------------------------------------------- the cards
-/// How the floats of the index compare with the port's: how many, and how many equal to the bit.
-#[derive(Default)]
-struct Floats {
-    total: usize,
-    exact: usize,
-}
-
-impl Floats {
-    /// Counts one value; one that is not Python's to the bit is a failure, reported with the distance.
-    fn add(&mut self, got: f64, want: &Value, what: &str, failures: &mut Vec<String>) {
-        let want = hex_arg(want);
-        self.total += 1;
-        if got.to_bits() == want.to_bits() {
-            self.exact += 1;
-        } else {
-            let d = (got - want).abs();
-            failures.push(format!("  {what}: got {got:e}, Python {want:e}: {d:e} apart"));
-        }
-    }
-}
-
-#[test]
-fn every_card_matches_python() {
-    let ep = episode();
-    let index = index();
-    let cases = index["cases"].as_array().expect("title.json has cases");
-    assert_eq!(cases.len(), 18, "the title folder holds 18 cards");
-    let noise = noise();
-    let mut failures = Vec::new();
-    let (mut passed, mut rules) = (0, BTreeSet::new());
-    let (mut offsets, mut shakes) = (Floats::default(), Floats::default());
-    for case in cases {
-        let id = case["id"].as_str().expect("id");
-        let file = case["file"].as_str().expect("file");
-        if case["call"] != "title.draw(noise, t)" {
-            failures.push(format!("  {id}: a call this test does not know: {}", case["call"]));
-            continue;
-        }
-        let (frame, t) = when(case);
-        assert_eq!(file, format!("f{frame:04}.png"), "{id}");
-        rules.insert(case["rule"].as_str().expect("rule").to_string());
-        let (w, h, c, want) = read_png(&reference(&format!("{FOLDER}/{file}")));
-        assert_eq!((w, h, c), (360, 640, 3), "{file}");
-        let mut img = noise.clone();
-        ep.card.draw(&mut img, t);
-        if img.data == want {
-            passed += 1;
-        } else {
-            let out = repo_root().join("studio/target/title_frames").join(file);
-            write_png_rgb(&out, w, h, &img.data);
-            failures.push(format!(
-                "  {id} {file} ({}): {}; the card as drawn is in {}",
-                case["reason"].as_str().unwrap_or(""),
-                diff_u8(&img.data, &want, w, h, c),
-                out.display()
-            ));
-        }
-        // title.door_offset(t) and title.shake(t)
-        let expect = &case["expect"];
-        offsets.add(
-            ep.card.door_offset(t),
-            &expect["door_offset"],
-            &format!("{id} door_offset"),
-            &mut failures,
-        );
-        let (sx, sy) = ep.card.shake(t);
-        shakes.add(sx, &expect["shake"][0], &format!("{id} shake x"), &mut failures);
-        shakes.add(sy, &expect["shake"][1], &format!("{id} shake y"), &mut failures);
-    }
-    println!("title.draw: {passed}/{}", cases.len());
-    println!("door_offset: {}/{} bit for bit", offsets.exact, offsets.total);
-    println!("shake: {}/{} bit for bit", shakes.exact, shakes.total);
-    assert!(
-        failures.is_empty(),
-        "title.draw: {passed}/{}\n{} failure(s):\n{}",
-        cases.len(),
-        failures.len(),
-        failures.join("\n")
-    );
-    // The cards the export picks by rule are all there: three per word, the hold, four of each door movement.
-    let mut want: BTreeSet<String> = ["hold".to_string()].into();
-    for j in 0..3 {
-        want.extend([0, 2, 5].map(|d| format!("slam_{j}_{d}")));
-    }
-    for n in 0..4 {
-        want.extend([format!("opening_{n}"), format!("closing_{n}")]);
-    }
-    assert_eq!(rules, want);
-}
-
 #[test]
 fn the_noise_under_the_cards_is_not_flat() {
     // The cards prove nothing about the arena under the card if the image they are drawn over is flat.

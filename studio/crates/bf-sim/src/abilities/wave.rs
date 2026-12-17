@@ -149,7 +149,7 @@ mod tests {
 
     /// `effects_step` 3083 to 3086: a ring with `clears` false leaves the enemy's projectiles alone (the walk's step
     /// ring, the stampede's stomps, the crowd's honks). A landed ring with `grow` (3078 to 3082) grows its owner's
-    /// reach: the walk's code, proven in `kinds::walk::kit_vectors::the_reach_grows_to_its_cap`.
+    /// reach: the walk's code.
     #[test]
     fn a_rings_clears_and_grow_follow_python() {
         let bare = testing::bare_pair();

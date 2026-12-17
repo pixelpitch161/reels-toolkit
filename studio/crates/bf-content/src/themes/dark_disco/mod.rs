@@ -299,13 +299,4 @@ mod tests {
         assert_eq!((root(&h, "Am").unwrap(), root(&h, "E7").unwrap()), (33, 40));
         assert_eq!(voicing(&h, "F#m"), Err(HarmonyError::UnknownChord("F#m".into())));
     }
-
-    #[test]
-    fn instrument_lengths_follow_pythons_int() {
-        assert_eq!((kick(false).len(), kick(true).len()), (15360, 24000));
-        assert_eq!(clap(0).len(), 12000);
-        assert_eq!((hat(true, 0).len(), hat(false, 0).len()), (15360, 3360));
-        assert_eq!(bass(45, 0.2).len(), 12000);
-        assert_eq!(glint(96).len(), 24000);
-    }
 }

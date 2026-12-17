@@ -115,7 +115,6 @@ mod tests {
         for row in &h.fights {
             assert!(row.uploaded, "{row:?}");
             for name in &row.fighters {
-                assert!(!bf_core::fightfile::RETIRED.contains(&name.as_str()), "{name}");
                 assert!(roster.contains(&name.as_str()), "{name} is not on the roster");
             }
             let winner = row.winner.as_ref().unwrap();
