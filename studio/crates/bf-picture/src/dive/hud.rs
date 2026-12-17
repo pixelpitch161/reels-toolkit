@@ -86,6 +86,10 @@ pub(super) enum Align {
     Right,
 }
 
+/// A ball on the screen (a token) is drawn at this size against the kit's for each pixel of its radius: its ring is
+/// as far out and as wide as a stage ball's at `k` = this times the radius.
+pub(super) const TOKEN_K: f64 = 0.1;
+
 /// What a fighter is drawn with on the screen, by fighter.
 pub struct Paint<'a> {
     /// Each fighter's colour.
@@ -115,7 +119,7 @@ impl Paint<'_> {
             alpha: a,
             white: 0.0,
         };
-        ball(pen, self.sprites.get(f), c, r, r / 10.0, &look);
+        ball(pen, self.sprites.get(f), c, r, r * TOKEN_K, &look);
     }
 }
 

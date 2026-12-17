@@ -22,9 +22,10 @@ use bf_stagedive::power::What;
 use bf_stagedive::record::{Match, TurnPlay};
 
 use super::banner::{TOP_BAR, WALL_X, clip, wall_words};
-use super::fighters::{Fighters, seg};
+use super::fighters::{Fighters, ring_radius, ring_width, seg};
 use super::hud::{
-    Align, BAR_BG, GOLD, INK, Paint, RED, VS_GOLD, WHITE, bump, cut_to, ease, ease_out, note, screen, side_name, write,
+    Align, BAR_BG, GOLD, INK, Paint, RED, TOKEN_K, VS_GOLD, WHITE, bump, cut_to, ease, ease_out, note, screen,
+    side_name, write,
 };
 use super::pen::{Pen, View};
 use super::places::Places;
@@ -781,9 +782,9 @@ const COIN_RISE: f64 = 6.0;
 /// The coin's toss, in beats from the start: from half a beat, landing as beat 3 starts.
 const COIN_TOSSED: f64 = 0.5;
 const COIN_LANDS: f64 = 2.0;
-/// A ball's ring's outer edge on the screen, in its radius ([`super::fighters::ball`]: the ring 3.5 tenths of the
-/// radius out, 2.6 tenths wide).
-const RING_OUT: f64 = 1.48;
+/// A ball's ring's outer edge on the screen, in its radius: the ring as [`super::fighters::ball`] draws it round a
+/// token ([`TOKEN_K`]), so the card's spacing follows the ring's size.
+const RING_OUT: f64 = ring_radius(1.0, TOKEN_K) + ring_width(TOKEN_K) / 2.0;
 /// The gap kept between neighbouring balls' rings on the card.
 const RING_GAP: f64 = 6.0;
 
@@ -931,6 +932,38 @@ mod tests {
                 assert!(l.coin_y + COIN_R <= y0, "match {i}: {line} under the coin");
                 assert!(y1 + 4.0 <= l.bottom, "match {i}: {line} on the card");
             }
+        }
+    }
+
+    /// [`RING_OUT`] is where a token's ring ends as the card draws it: the furthest ring-coloured pixel from the
+    /// ball's middle, to a pixel.
+    #[test]
+    fn ring_out_is_the_drawn_rings_edge() {
+        let ring = [0.0, 255.0, 0.0];
+        let paint = Paint {
+            colors: &[[255.0, 0.0, 0.0]],
+            rings: &[ring],
+            sprites: &[],
+        };
+        for r in [8.0, 12.0, 13.0] {
+            let mut img: Rgb8 = crate::img::Img::new(W, H, 3);
+            let c = (180.0, 320.0);
+            paint.ball(&mut Pen::new(&mut img, screen()), 0, c, r, 1.0);
+            let mut far = 0.0f64;
+            for y in 0..H {
+                for x in 0..W {
+                    let p = img.px(x, y);
+                    if p[1] > 128 && p[0] < 64 {
+                        let (dx, dy) = (x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1);
+                        far = far.max((dx * dx + dy * dy).sqrt());
+                    }
+                }
+            }
+            assert!(
+                (far - RING_OUT * r).abs() <= 1.0,
+                "radius {r}: the ring ends at {far:.1}, RING_OUT puts it at {:.1}",
+                RING_OUT * r
+            );
         }
     }
 

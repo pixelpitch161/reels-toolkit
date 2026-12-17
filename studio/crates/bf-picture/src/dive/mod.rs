@@ -818,6 +818,8 @@ pub(super) mod tests {
     #[test]
     fn ko_words_stand_in_the_wall_below_the_bar() {
         let mut seen = 0;
+        // the words' heights on the wall, K.O. and the winners' name apart
+        let (mut ko_h, mut win_h): (Vec<i32>, Vec<i32>) = (Vec::new(), Vec::new());
         for (i, m) in matches().iter().chain([cracking()]).enumerate() {
             let (Some(k), Some(_)) = (m.t_ko, m.winner) else {
                 continue;
@@ -860,6 +862,11 @@ pub(super) mod tests {
                 }
                 for b in &wall {
                     seen += 1;
+                    if b.info == "K.O." {
+                        ko_h.push(b.y1 - b.y0);
+                    } else {
+                        win_h.push(b.y1 - b.y0);
+                    }
                     assert!(
                         f64::from(b.x0) >= x0
                             && f64::from(b.x1) <= x1
@@ -877,6 +884,16 @@ pub(super) mod tests {
                         assert!(!overlap(b, o), "match {i} at {t:.2}: the bar's K.O. on the wall's");
                     }
                 }
+            }
+        }
+        for (what, hs) in [("K.O.", &mut ko_h), ("winners", &mut win_h)] {
+            hs.sort_unstable();
+            if let (Some(lo), Some(hi)) = (hs.first(), hs.last()) {
+                eprintln!(
+                    "the wall's {what}: {} frames, {lo}..{hi} px high (median {})",
+                    hs.len(),
+                    hs[hs.len() / 2]
+                );
             }
         }
         assert!(seen > 200, "{seen} K.O. walls named");
@@ -1147,9 +1164,41 @@ pub(super) mod tests {
         assert!(seen >= 10, "{seen} team photos");
     }
 
+    /// The matches of the three still files (stills-check: squads seed 65, Free For All seed 179, one on one seed 3),
+    /// as their fight files set them up.
+    fn still_matches() -> Vec<Match> {
+        let set = |kind: Kind, sides: &[&[&str]], start: Formation, bpm: f64, seed: u64| {
+            let names: Vec<Vec<String>> = sides
+                .iter()
+                .map(|s| s.iter().map(|n| n.to_string()).collect())
+                .collect();
+            run(
+                &Setup::new(kind, &names, None, None, start, Clock::of_tempo(bpm), seed).unwrap(),
+                true,
+            )
+        };
+        vec![
+            set(
+                Kind::Squads,
+                &[&["FLUTE"; 3], &["TROMBONE"; 3]],
+                Formation::Line,
+                132.0,
+                65,
+            ),
+            set(
+                Kind::FreeForAll,
+                &[&["FLUTE"], &["TROMBONE"], &["TRUMPET"], &["CLARINET"], &["TUBA"]],
+                Formation::Ring,
+                132.0,
+                179,
+            ),
+            set(Kind::Duel, &[&["EUPHONIUM"], &["TROMBONE"]], Formation::Line, 122.0, 3),
+        ]
+    }
+
     #[test]
     fn last_frame_meets_first() {
-        for (i, m) in matches().iter().chain([cracking()]).enumerate() {
+        for (i, m) in matches().iter().chain([cracking()]).chain(&still_matches()).enumerate() {
             for fps in [30, 60] {
                 let pic = DivePicture::new(Arc::new(m.clone()), full_art(m, fps));
                 let (a, b) = (pic.frame(0), pic.frame(pic.nf() - 1));

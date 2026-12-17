@@ -28,6 +28,7 @@ use bf_stagedive::time::VIDEO;
 use bf_stagedive::world::MoveEnd;
 
 use super::banner::TOP_BAR;
+use super::crowd::catch_inner;
 use super::places::Places;
 use super::powers::own_shape;
 use super::stage::Geo;
@@ -66,8 +67,8 @@ pub(super) const WALL_SHOWN: f64 = 30.0;
 const HANDS: f64 = 32.0;
 /// Dives of one turn landing this close in time (seconds) are held up together...
 const TOGETHER: f64 = 1.0;
-/// ...so they are caught this many ball radii apart.
-const APART: f64 = 2.2;
+/// ...so they are caught this many ball radii apart: their rings never touch.
+const APART: f64 = 2.4;
 /// The last frame at 30 fps, where the glide back to the line-up view ends (at 60 fps the last frame is later).
 const LOOP_END: f64 = (VIDEO * 30.0 - 1.0) / 30.0;
 
@@ -376,9 +377,10 @@ fn first_hit(turn: &Turn) -> Option<f64> {
 
 /// The world point of the hands that catch the dive `o` (on the square itself when it fell into a hole): in the
 /// front crowd, as deep as a dive off the front row lands, and on the screen with the hands' reach inside the safe
-/// zone's sides (Ruling 42). A dive off the front lands below the column it went over; a dive off a side arcs over
-/// that edge into the front crowd by its corner. A dive landing where an earlier one of the turn landed a moment
-/// before (both still held up) is caught a ball's width further toward the middle, so dives at once land apart.
+/// zone's sides (Ruling 42), and in from the sides past the seated fallen ([`catch_inner`]), so a catch never lands
+/// on one. A dive off the front lands below the column it went over; a dive off a side arcs over that edge into the
+/// front crowd by its corner. A dive landing where an earlier one of the turn landed a moment before (both still
+/// held up) is caught a ball's width further toward the middle, so dives at once land apart.
 pub(super) fn catch_spot(m: &Match, geo: &Geo, places: &Places, turn: &Turn, o: &Out) -> (f64, f64) {
     if o.hole {
         return geo.ball_at(f64::from(o.over.c), f64::from(o.over.r));
@@ -394,7 +396,14 @@ pub(super) fn catch_spot(m: &Match, geo: &Geo, places: &Places, turn: &Turn, o: 
         .count();
     let inward = if x < W as f64 / 2.0 { 1.0 } else { -1.0 };
     let x = x + inward * before as f64 * room;
-    (x.clamp(f64::from(SAFE.0) + HANDS, f64::from(SAFE.2) - HANDS), y)
+    (clear_of_seats(geo, x), y)
+}
+
+/// `x` moved in, if need be, so the hands' reach is inside the safe zone's sides and the dive they hold up keeps
+/// clear of the fallen seated at both sides ([`catch_inner`]).
+fn clear_of_seats(geo: &Geo, x: f64) -> f64 {
+    let inner = catch_inner(geo).max(f64::from(SAFE.0) + HANDS);
+    x.clamp(inner, W as f64 - inner)
 }
 
 /// Where the dive `o` (over an edge) lands in the front crowd before it makes room for others ([`catch_spot`]).
@@ -407,7 +416,7 @@ fn landing(m: &Match, geo: &Geo, places: &Places, turn: &Turn, o: &Out) -> (f64,
         dc if dc < 0 => geo.x0 - 0.4 * geo.cw - 6.0,
         _ => geo.x1() + 0.4 * geo.cw + 6.0,
     };
-    (x.clamp(f64::from(SAFE.0) + HANDS, f64::from(SAFE.2) - HANDS), y)
+    (clear_of_seats(geo, x), y)
 }
 
 /// The way the fighter of the out `o` (over an edge, not into a hole) went off: the way the record shows it went
@@ -740,7 +749,7 @@ pub fn cam_plan(m: &Match) -> Vec<CamKey> {
 
 /// When the LED wall has words on it: each special's name ([`LED_BEFORE`] before its one to [`LED_AFTER`] after),
 /// and the K.O. and the winners' names from the K.O. on.
-fn speaks(m: &Match) -> Vec<(f64, f64)> {
+pub(super) fn speaks(m: &Match) -> Vec<(f64, f64)> {
     let mut out: Vec<(f64, f64)> = m
         .turns
         .iter()
@@ -1294,9 +1303,11 @@ mod tests {
                     let d = out_dir(m, &geo, &places, turn, o);
                     if d.dc != 0 {
                         sides += 1;
+                        // by its corner: the first spot in past the seats, or room further in for dives at once
                         let corner = if d.dc < 0 { geo.x0 } else { geo.x1() };
+                        let near = clear_of_seats(&geo, corner);
                         assert!(
-                            (x - corner).abs() <= 2.5 * geo.cw && (x < 180.0) == (d.dc < 0),
+                            (x - near).abs() <= 2.0 * APART * geo.ball_r() + 1e-9 && (x < 180.0) == (d.dc < 0),
                             "seed {} turn {}: a side dive caught at x {x:.1}, its corner at {corner:.1}",
                             m.seed,
                             turn.n
@@ -1479,12 +1490,14 @@ mod tests {
             .collect();
         for &(x, y) in &spots {
             assert!(
-                x - HANDS >= f64::from(SAFE.0) && x < geo.x0 + 2.5 * geo.cw,
+                x - HANDS >= f64::from(SAFE.0) && x <= clear_of_seats(&geo, geo.x0) + APART * geo.ball_r() + 1e-9,
                 "by the left corner: {x}"
             );
             assert!(y > geo.front() + geo.face(), "in the front crowd: {y}");
         }
         let apart = dmath::hypot(spots[0].0 - spots[1].0, spots[0].1 - spots[1].1);
-        assert!(apart >= 2.0 * geo.ball_r(), "caught {apart:.1} apart: {spots:?}");
+        let ring = super::super::fighters::ring_radius(geo.ball_r(), geo.k())
+            + super::super::fighters::ring_width(geo.k()) / 2.0;
+        assert!(apart >= 2.0 * ring, "caught {apart:.1} apart: {spots:?}");
     }
 }

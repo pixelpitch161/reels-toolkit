@@ -48,6 +48,8 @@ const WHITE: V3 = [255.0, 255.0, 255.0];
 
 /// The kit's square width (`CW`) the other sizes were drawn for.
 const KIT_CW: f64 = 44.0;
+/// The kit's ball radius (`BR`) on its square.
+const KIT_BR: f64 = 16.0;
 /// The kit's 6 x 6 floor's middle (`Y0 + 3 * CH`), where every floor's middle sits.
 const FLOOR_MID: f64 = 336.0;
 /// The top of the LED wall: just under the top bar (Ruling 39); the band above the bar shows the truss and its lamps.
@@ -119,9 +121,10 @@ impl Geo {
         )
     }
 
-    /// A fighter's ball radius: `0.42 * cw`.
+    /// A fighter's ball radius: the kit's `BR` (16 on its 44 px square) at this stage's size, so the ball is 0.73 of
+    /// a square across (stills #11). Every ball on the stage, in the crowd and in the powers' strokes is this size.
     pub fn ball_r(&self) -> f64 {
-        0.42 * self.cw
+        KIT_BR * self.k()
     }
 
     /// Where a fighter's ball sits on square `(c, r)`: `0.45` of its radius above the square's middle.
@@ -472,7 +475,13 @@ mod tests {
             );
             let (x, y) = g.ball_at(2.0, 3.0);
             assert_eq!(x, g.tc(2.0, 3.0).0);
-            assert!((g.tc(2.0, 3.0).1 - y - 0.45 * 0.42 * g.cw).abs() < 1e-12);
+            // one ball radius everywhere: the kit's BR (16 on its 44 px square), lifted 0.45 of it off the square
+            assert!(
+                (g.ball_r() - 16.0 * g.k()).abs() < 1e-12,
+                "{n}: ball radius {}",
+                g.ball_r()
+            );
+            assert!((g.tc(2.0, 3.0).1 - y - 0.45 * 16.0 * g.k()).abs() < 1e-12);
         }
         // the kit's own 6 x 6 stage
         let g = Geo::new(6);

@@ -17,7 +17,7 @@ use bf_stagedive::kit::Level;
 use bf_stagedive::lineup::Kind as MatchKind;
 use bf_stagedive::record::{Match, TurnPlay};
 
-use super::camera::{CamKey, cam_at};
+use super::camera::{CamKey, LED_AFTER, LED_BEFORE, cam_at};
 use super::fighters::{BallLook, ball, seg};
 use super::hud::{GOLD, screen};
 use super::pen::{Pen, View};
@@ -33,10 +33,13 @@ use crate::ui::{DrawLog, Kind};
 const WHITE: V3 = [255.0, 255.0, 255.0];
 /// The banner's words keep this far from the floor.
 const CLEAR: f64 = 2.0;
-/// A banner comes in this long before its one (the kit's `banners7`)...
-const BEFORE: f64 = 1.2;
+/// A banner comes in this long before its one (the kit's `banners7`), as the LED wall's takeover does...
+const BEFORE: f64 = LED_BEFORE;
 /// ...and is gone this long after it.
 const AFTER: f64 = 1.0;
+/// The takeover fades in over this long from [`LED_BEFORE`] before its one, and out over this long until
+/// [`LED_AFTER`] after.
+const TAKE_FADE: f64 = 0.3;
 /// How fine the camera is read for a banner's band: every frame at 60 frames a second, and so every frame at 30
 /// (frame `f` is at `f / fps` seconds, as the picture times it).
 const FPS: f64 = 60.0;
@@ -300,7 +303,7 @@ impl Banners {
                     };
                     Some(Take {
                         one: t.t_one,
-                        end: (t.t_one + 1.6).min(ko),
+                        end: (t.t_one + LED_AFTER).min(ko),
                         name: name.clone(),
                         who,
                         right,
@@ -317,8 +320,10 @@ impl Banners {
 
     /// The takeover standing at `t`, if one does, and how far it has come in (0 to 1). It ends at the K.O.
     fn take_at(&self, t: f64) -> Option<(&Take, f64)> {
-        let e = self.takes.iter().find(|e| t >= e.one - BEFORE && t < e.end)?;
-        let u = seg(t, e.one - 1.2, e.one - 0.9) * (1.0 - seg(t, e.one + 1.3, e.one + 1.6));
+        // the wall's timing is the camera's, which keeps the wall in view while it speaks
+        let e = self.takes.iter().find(|e| t >= e.one - LED_BEFORE && t < e.end)?;
+        let u = seg(t, e.one - LED_BEFORE, e.one - LED_BEFORE + TAKE_FADE)
+            * (1.0 - seg(t, e.one + LED_AFTER - TAKE_FADE, e.one + LED_AFTER));
         (u > 0.0).then_some((e, u))
     }
 
@@ -510,8 +515,8 @@ mod tests {
                 }
                 for fps in [30.0, 60.0] {
                     let mut ys = Vec::new();
-                    let mut f = ((e.one - 1.2) * fps).ceil() as i64;
-                    while (f as f64) / fps < e.one + 1.0 {
+                    let mut f = ((e.one - BEFORE) * fps).ceil() as i64;
+                    while (f as f64) / fps < e.one + AFTER {
                         let t = f as f64 / fps;
                         f += 1;
                         let (words, (x0, y0, x1, y1)) = words_at(&banners, &keys, &geo, t);
@@ -531,7 +536,7 @@ mod tests {
                             assert!(t < ko, "match {i} {} at {t:.3}: a banner from the K.O. on", e.name);
                             ys.push((f, by0));
                         }
-                        if fps == 30.0 && t >= e.one - 1.2 + 0.1 && t < e.one + 1.0 - 0.2 && t < ko {
+                        if fps == 30.0 && t >= e.one - BEFORE + 0.1 && t < e.one + AFTER - 0.2 && t < ko {
                             frames += 1;
                             shown += usize::from(!words.is_empty());
                         }
@@ -553,6 +558,41 @@ mod tests {
     }
 
     /// A takeover never fills the wall with the K.O.'s gold: side A's yellow turns deep, other colours stay.
+    /// One timing, one place: the wall's takeover stands only while the camera keeps the wall in view
+    /// ([`super::super::camera::speaks`]), and from its start to its end.
+    #[test]
+    fn takeover_stands_while_the_camera_keeps_the_wall() {
+        for (i, m) in matches().iter().enumerate() {
+            let geo = Geo::new(m.stage);
+            let banners = Banners::new(m, &geo, &cam_plan(m));
+            let windows = crate::dive::camera::speaks(m);
+            let ko = m.t_ko.unwrap_or(f64::INFINITY);
+            for e in &banners.takes {
+                for t in [e.one - LED_BEFORE + 0.05, e.one, e.one + LED_AFTER - 0.05]
+                    .into_iter()
+                    .filter(|&t| t < ko)
+                {
+                    assert!(
+                        banners.take_at(t).is_some(),
+                        "match {i} {} at {t:.2}: the wall speaks",
+                        e.name
+                    );
+                }
+            }
+            let mut f = 0;
+            while f64::from(f) / 60.0 < 61.0 {
+                let t = f64::from(f) / 60.0;
+                f += 1;
+                if banners.take_at(t).is_some() {
+                    assert!(
+                        windows.iter().any(|&(a, b)| t >= a && t < b),
+                        "match {i} at {t:.3}: a takeover the camera does not keep in view"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn takeover_is_never_ko_gold() {
         let dist = |c: V3| (0..3).map(|k| (c[k] - GOLD[k]) * (c[k] - GOLD[k])).sum::<f64>().sqrt();
