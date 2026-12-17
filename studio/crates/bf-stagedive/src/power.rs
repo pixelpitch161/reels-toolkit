@@ -769,16 +769,48 @@ fn act_crack(world: &mut World, f: usize, p: &Power, aim: &Aim) -> Vec<Event> {
     } else {
         aim.dir.map_or_else(Vec::new, |d| crack_squares(world, me, p, d))
     };
-    let new: Vec<Sq> = squares
-        .into_iter()
-        .filter(|&s| !world.cracks.iter().any(|c| c.sq == s))
-        .collect();
+    let new: Vec<Sq> = squares.into_iter().filter(|&s| !cracked(world, s)).collect();
+    crack(world, new)
+}
+
+/// Whether the square is already cracked.
+fn cracked(world: &World, s: Sq) -> bool {
+    world.cracks.iter().any(|c| c.sq == s)
+}
+
+/// Cracks these squares, to give way on the next turn's one, as one `Cracked` event; nobody when there are none.
+fn crack(world: &mut World, new: Vec<Sq>) -> Vec<Event> {
     if new.is_empty() {
         return nobody();
     }
     let falls_turn = world.turn + 1;
     world.cracks.extend(new.iter().map(|&sq| Crack { sq, falls_turn }));
     vec![Event::new(0, What::Cracked(new))]
+}
+
+/// A repeat of a Crack in a special (Ruling 19): it runs on along its line past `last`, the last square the special
+/// cracked, and cracks the next floor square not yet cracked (the Timpani the next two). The line is the aimed `dir`,
+/// or for the Marimba the way from the mover to the aimed square. Holes are passed over; a wall square or the
+/// stage's end stops the run. Nobody when no square is left.
+pub(crate) fn crack_on(world: &mut World, f: usize, p: &Power, aim: &Aim, last: Sq) -> Vec<Event> {
+    let dir = if p.rule == RowRule::FarCrack {
+        aim.sq.and_then(|s| Dir::of(world.fighters[f].sq, s))
+    } else {
+        aim.dir
+    };
+    let Some(dir) = dir else {
+        return nobody();
+    };
+    let count = if p.rule == RowRule::TwoCracks { 2 } else { 1 };
+    let mut new = Vec::new();
+    let mut s = last + dir;
+    while new.len() < count && world.stage.on(s) && !world.wall_at(s) {
+        if floor(world, s) && !cracked(world, s) {
+            new.push(s);
+        }
+        s = s + dir;
+    }
+    crack(world, new)
 }
 
 /// A Wall: the aimed run goes up, if still free and in reach, and stands until `world.wall_until`; then every fighter

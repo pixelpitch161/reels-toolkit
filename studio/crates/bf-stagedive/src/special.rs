@@ -8,7 +8,7 @@
 
 use crate::kit::{Form, Level, Own, Power, RowRule, Shape, Size, Special};
 use crate::power::{
-    Aim, Event, What, act, aims, at_fighter, chain_row, dist, fan, first_in, nobody, push, raise_wall, round,
+    Aim, Event, What, act, aims, at_fighter, chain_row, crack_on, dist, fan, first_in, nobody, push, raise_wall, round,
     slide_events, wall_can_stand,
 };
 use crate::stage::{Dir, Sq};
@@ -609,15 +609,26 @@ pub fn act_special(world: &mut World, f: usize, sp: &Special, aim: &Aim, ctx: &S
 }
 
 /// Its own move `times` times at the same aim, on slots `0, step, 2 * step, ...`, each found again as the world
-/// stands. For a Swap, Wall, Crack or Spin a repeat that does nothing (its aim no longer legal) is skipped.
+/// stands. A Crack's repeat runs on along its line past the last square the special cracked (Ruling 19). For a
+/// Swap, Wall, Crack or Spin a repeat that does nothing (its aim no longer legal, or no square left) is skipped.
 fn repeat(world: &mut World, f: usize, p: &Power, aim: &Aim, extra: u8, times: u8, step: u8) -> Vec<Event> {
     let board = matches!(p.shape, Shape::Swap | Shape::Wall | Shape::Crack | Shape::Spin);
     let mut events = Vec::new();
+    let mut last_cracked = None;
     for k in 0..times {
         if world.fighters[f].out {
             break;
         }
-        let done = act(world, f, p, aim, extra);
+        let done = match last_cracked {
+            Some(last) if p.shape == Shape::Crack => crack_on(world, f, p, aim, last),
+            _ => act(world, f, p, aim, extra),
+        };
+        if let Some(s) = done.iter().rev().find_map(|e| match &e.what {
+            What::Cracked(sqs) => sqs.last().copied(),
+            _ => None,
+        }) {
+            last_cracked = Some(s);
+        }
         if k > 0 && board && done.iter().all(|e| e.what == What::Nobody) {
             continue;
         }
@@ -798,7 +809,7 @@ mod tests {
     use super::*;
     use crate::kit::kit;
     use crate::stage::Stage;
-    use crate::world::{Crack, FighterState, StickyOn};
+    use crate::world::{Crack, FighterState, StickyOn, WallRun};
 
     /// An `n` by `n` stage with these fighters: roster key, side and square.
     fn world(n: u8, list: &[(&str, u8, (i8, i8))]) -> World {
@@ -871,21 +882,89 @@ mod tests {
         assert_eq!(slots(&events), vec![0, 2]);
         assert_eq!(moved(&events[0]).path, sqs(&[(1, 2), (2, 2), (3, 2)]));
         assert_eq!(moved(&events[1]).path, sqs(&[(3, 2), (4, 2), (5, 2)]));
-        // A crack's repeat with nothing new to crack is skipped: the Sousaphone's DOUBLE TIME cracks once.
-        let sp = named("SOUSAPHONE", "DOUBLE TIME");
-        let mut w = world(7, &[("SOUSAPHONE", 0, (0, 2)), ("BASS TRUMPET", 1, (2, 2))]);
-        let events = fire(&mut w, 0, sp, &Aim::line(Dir::E, 1));
-        assert_eq!(
-            events,
-            vec![Event {
-                slot: 0,
-                tap: 0,
-                what: What::Cracked(sqs(&[(2, 2)]))
-            }]
-        );
         // Nobody in reach: not offered.
         let w = world(7, &[("BASS TRUMPET", 0, (0, 0)), ("BASS TRUMPET", 1, (6, 6))]);
         assert!(special_aims(&w, 0, &lv2(Form::TwoPushes, Own::None), &ctx()).is_empty());
+    }
+
+    /// A `Cracked` event of these squares on this slot.
+    fn cracked(slot: u8, list: &[(i8, i8)]) -> Event {
+        Event {
+            slot,
+            tap: 0,
+            what: What::Cracked(sqs(list)),
+        }
+    }
+
+    #[test]
+    fn crack_repeats_run_on_along_the_line() {
+        // Ruling 19: the Sousaphone's DOUBLE TIME cracks the square under the fighter, then the next one along.
+        let sp = named("SOUSAPHONE", "DOUBLE TIME");
+        let mut w = world(7, &[("SOUSAPHONE", 0, (0, 2)), ("BASS TRUMPET", 1, (2, 2))]);
+        w.turn = 3;
+        let events = fire(&mut w, 0, sp, &Aim::line(Dir::E, 1));
+        assert_eq!(events, vec![cracked(0, &[(2, 2)]), cracked(2, &[(3, 2)])]);
+        assert_eq!(w.cracks.len(), 2);
+        assert!(w.cracks.iter().all(|c| c.falls_turn == 4));
+
+        // The Timpani's CROSS-STICKING: two squares per slot, four in all when the line is long enough.
+        let sp = named("TIMPANI", "CROSS-STICKING");
+        let mut w = world(7, &[("TIMPANI", 0, (0, 2)), ("BASS TRUMPET", 1, (2, 2))]);
+        let events = fire(&mut w, 0, sp, &Aim::line(Dir::E, 1));
+        assert_eq!(
+            events,
+            vec![cracked(0, &[(2, 2), (3, 2)]), cracked(2, &[(4, 2), (5, 2)])]
+        );
+        // A hole is passed over, and so is a square already cracked.
+        let mut w = world(7, &[("TIMPANI", 0, (0, 2)), ("BASS TRUMPET", 1, (2, 2))]);
+        w.holes.insert(sq(4, 2));
+        w.cracks.push(Crack {
+            sq: sq(5, 2),
+            falls_turn: 9,
+        });
+        let events = fire(&mut w, 0, sp, &Aim::line(Dir::E, 1));
+        assert_eq!(events, vec![cracked(0, &[(2, 2), (3, 2)]), cracked(2, &[(6, 2)])]);
+        // The stage's end cuts the run.
+        let mut w = world(7, &[("TIMPANI", 0, (1, 2)), ("BASS TRUMPET", 1, (4, 2))]);
+        let events = fire(&mut w, 0, sp, &Aim::line(Dir::E, 1));
+        assert_eq!(events, vec![cracked(0, &[(4, 2), (5, 2)]), cracked(2, &[(6, 2)])]);
+        // A wall square cuts it too: nothing past the wall.
+        let mut w = world(7, &[("TIMPANI", 0, (0, 2)), ("BASS TRUMPET", 1, (2, 2))]);
+        w.walls.push(WallRun {
+            sqs: vec![sq(5, 2)],
+            until: 9.0,
+        });
+        let events = fire(&mut w, 0, sp, &Aim::line(Dir::E, 1));
+        assert_eq!(events, vec![cracked(0, &[(2, 2), (3, 2)]), cracked(2, &[(4, 2)])]);
+
+        // The Marimba's TREMOLO runs on along `Dir::of(mover, aimed square)`: here south-east.
+        let sp = named("MARIMBA", "TREMOLO");
+        let mut w = world(7, &[("MARIMBA", 0, (0, 0)), ("BASS TRUMPET", 1, (3, 2))]);
+        let aim = at_fighter(&w, 1);
+        let events = fire(&mut w, 0, sp, &aim);
+        assert_eq!(
+            events,
+            vec![cracked(0, &[(3, 2)]), cracked(2, &[(4, 3)]), cracked(4, &[(5, 4)])]
+        );
+    }
+
+    #[test]
+    fn crack_repeat_with_no_square_left_gives_no_event() {
+        // DOUBLE TIME at the stage's end: the repeat has no square left.
+        let sp = named("SOUSAPHONE", "DOUBLE TIME");
+        let mut w = world(5, &[("SOUSAPHONE", 0, (1, 2)), ("BASS TRUMPET", 1, (4, 2))]);
+        let events = fire(&mut w, 0, sp, &Aim::line(Dir::E, 1));
+        assert_eq!(events, vec![cracked(0, &[(4, 2)])]);
+        // TREMOLO against a wall square: the third push has no square left.
+        let sp = named("MARIMBA", "TREMOLO");
+        let mut w = world(7, &[("MARIMBA", 0, (0, 3)), ("BASS TRUMPET", 1, (4, 3))]);
+        w.walls.push(WallRun {
+            sqs: vec![sq(6, 3)],
+            until: 9.0,
+        });
+        let aim = at_fighter(&w, 1);
+        let events = fire(&mut w, 0, sp, &aim);
+        assert_eq!(events, vec![cracked(0, &[(4, 3)]), cracked(2, &[(5, 3)])]);
     }
 
     #[test]
