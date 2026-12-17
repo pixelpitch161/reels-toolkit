@@ -56,8 +56,9 @@ FORMS = {
 LEVELS = {"LV2": "Lv2", "LV3": "Lv3", "LOW": "Low"}
 
 # The keyword rules. A count is a number the words name, in digits or words, then up to two more words, then a plural
-# noun: "three quick blasts", "six lines", "five cannon shots", "chase two balls", "61 mallets". Plural nouns after a
-# number that count no hits do not make one: "pulls back two beats", "thirteen metres of tube", "164 years".
+# noun: "three quick blasts", "six lines", "five cannon shots", "chase two balls". Plural nouns after a number that
+# count no hits do not make one ("pulls back two beats", "thirteen metres of tube", "164 years"): a guard for new rows,
+# since today's such rows are forms that take no count from their words.
 NUMBERS = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen".split()
 NAMED_COUNT = re.compile(r"\b(\d+|%s)(?:\s+[\w’'-]+){0,2}?\s+([\w’'-]+s)\b" % "|".join(NUMBERS))
 NOT_COUNTED = {"beats", "metres", "years"}
@@ -67,7 +68,7 @@ FORM_COUNT = {"TwoShots": 2, "ThreeShots": 3, "ManyShots": 8, "Fan": 5, "Swarm":
 # The forms whose numbers use a count the words can set: many shots (that many shots), a swarm (up to that many enemy
 # balls), and a crash, big ring or freeze whose words name several hits ("two kicks", "ticks four times", "four stabs":
 # the form's damage split into that many hits). Every other form keeps its own number whatever its words say: two
-# shots 2, three shots 3, a fan 5 (FIVE OCTAVES and 88 KEYS are names, not pieces), else 1.
+# shots 2, three shots 3, a fan 5 (FIVE OCTAVES' "61 mallets" is a look, not 61 pieces), else 1 (88 KEYS' wave).
 WORD_COUNT_FORMS = {"ManyShots", "Swarm", "Crash", "BigRing", "Freeze"}
 # The low special hits harder than its form's numbers ("LOW specials x1.25"); LV2 and LV3 as they are.
 LOW_POWER = 1.25
