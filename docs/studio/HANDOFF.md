@@ -847,6 +847,10 @@ How to write effects that pass (code: `bf-picture/src/ring/{canvas,floor_fx,fram
   slab, a hole's wall) takes `PictureCtx::venue_floor`; a colour painted onto the canvas by scaling its light
   (`light *= colour / CANVAS_RIM`) takes `PictureCtx::floor_paint` in a venue (PIANO's roll does both). An effect
   that changes the floor itself changes the albedo (`Look::canvas_albedo`, venue only: PICCOLO's glass floor).
+- **A dark thing needs a light edge on a dark floor.** Black water, a matte black mallet: the Neon Grid's, the Rock
+  Festival's and the Main Event's black-and-gold floor swallow them. `PictureCtx::dark_floor` says how dark the
+  arena's floor is (0 in the original arena and on every mid-toned or bright floor, 1 on those three); give the
+  effect a light edge, or some light of its own, by that much (ENGLISH HORN's water, MARIMBA's DEAD STROKE).
 - **Canvas light reads on any floor.** In a venue the canvas pass reflects the looks' added canvas light (decals,
   rings, glows) at least as brightly as the original canvas did, in their own colour (`canvas::fx_gain`), so
   a decal made on the violet canvas still shows on a dark floor, and what the looks darken (a dimmed ring, a

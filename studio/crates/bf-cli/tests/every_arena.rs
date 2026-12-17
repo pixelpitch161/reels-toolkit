@@ -5,6 +5,8 @@
 //! - PICCOLO's GLASS SHATTER: the floor turns to glass and its cracks light up gold. The glass never showed on the
 //!   new arenas' floors and the cracks' light washed out on the bright ones.
 //! - PIANO's key hits: canvas decals made on the violet canvas, lost on the dark floors (Neon Grid, Rock Festival).
+//! - ENGLISH HORN's black water: a dark thing, lost on the dark floors (those two, and the Main Event's in black
+//!   and gold).
 //!
 //! Run with `cargo test --release -p bf-cli --test every_arena` (a debug build draws slowly). The whole roster is
 //! checked by `ballfight arenas <fight file> --roster` (docs/studio/HANDOFF.md, "Every arena"). A new arena joins
@@ -129,4 +131,13 @@ fn piano_keys_read_in_every_arena() {
     let rec = fought(&ff);
     let t = first(&rec, 0, "hit", None);
     check(&ff, rec, 0, &[t + 0.15, t + 0.6]);
+}
+
+#[test]
+fn black_water_reads_in_every_arena() {
+    let ff = fight_file("ENGLISH HORN", "TRUMPET", &[]);
+    let rec = fought(&ff);
+    let t = first(&rec, 0, "hit", None);
+    // the swan's water after its strike, and as it dries
+    check(&ff, rec, 0, &[t + 0.6, t + 1.2]);
 }

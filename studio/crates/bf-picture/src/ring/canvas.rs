@@ -135,6 +135,14 @@ impl PictureCtx {
         })
     }
 
+    /// How dark the arena's own floor is, for an effect that is dark itself (black water, a dark mallet): where
+    /// this is over 0 the floor swallows it, so it needs a light edge, or light of its own, by that much. 1 on a
+    /// near-black floor (the Neon Grid's, the Rock Festival's, the Main Event's in black and gold), 0 on the
+    /// others and in the original arena, so its frames stay the same.
+    pub fn dark_floor(&self) -> f64 {
+        self.venue.as_ref().map_or(0.0, |v| v.dark)
+    }
+
     /// The arena floor, per pixel: the spill under the ring and the corner lights, dithered in steps of 6. Fills
     /// the `float32` picture and the depth buffer (`arr[:] = ...`, `depth[:] = dd`).
     pub(super) fn floor(&self, cam: &Cam, l: &Lights, arr: &mut Img<f32>, depth: &mut Img<f32>, t: f64) {
