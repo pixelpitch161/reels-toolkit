@@ -7,14 +7,15 @@
 //! prints, per fighter, its win share in each (over the matches with a K.O.), its share of matches with no K.O. and
 //! with a K.O. far too early, and its own fit share (target 2); then the K.O. turn histograms. With `--write` it
 //! repeats for up to `--rounds` rounds, moving one step (see `step`) each fighter whose win share (the two kinds
-//! averaged) is under 0.42 or over 0.58, or whose own fit share is under 2.5 percent (up when its matches stall,
-//! down when its K.O.s come far too early), never back to numbers it already played that were out on the other
-//! side (it keeps the nearer of the two instead), and writes `data/tuning.json` (sorted keys, only what differs from the
-//! Powers table). Then it reports, at 24, 30, 36 and 44 bars (or `--only-bars`), for one on one, squads of 2, 3 and
-//! 4, mixed pairs (same-family partners) and Free For Alls of 4 and 6 with fighters drawn from all 49 (`--samples`
-//! matches each): the share of matches whose K.O. lands in the window and the share that fits (target 1, at least
-//! 1 percent since ruling 28: the window, FT3, FT5 and LC4 as Task 12 defines them, written again here). `--caution` and `--warm-up` play every
-//! match with that set-up constant in place of the engine's own, to measure them. Every core is used.
+//! averaged) is under 0.42 or over 0.58, or whose own fit share is under 2.5 percent (up when its matches stall, down
+//! when its K.O.s come far too early), never back to numbers it already played that were out on the other side (it
+//! keeps the nearer of the two instead), and writes `data/tuning.json` (sorted keys, only what differs from the Powers
+//! table). Then it reports, at 24, 30, 36 and 44 bars (or `--only-bars`), for one on one, squads of 2, 3 and 4, mixed
+//! pairs (same-family partners) and Free For Alls of 4 and 6 with fighters drawn from all 49 (`--samples` matches
+//! each): the share of matches whose K.O. lands in the window and the share that fits (target 1, at least 1 percent
+//! since ruling 28: the window, FT3, FT5 and LC4 as Task 12 defines them, written again here). `--caution` and
+//! `--warm-up` play every match with that set-up constant in place of the engine's own, to measure them. Every core is
+//! used.
 //!
 //! Without `--write` it measures the numbers in `data/tuning.json` as they are, which is how the hand steps after
 //! the last tuner run were checked (`docs/studio/stage-dive/tuning-report.md` lists them).

@@ -471,11 +471,11 @@ pub fn aims(world: &World, f: usize, p: &Power) -> Vec<Aim> {
     out
 }
 
-/// Fighter `f` acts its power `p` at `aim`, adding `extra` squares to every push it makes (LOW and Giant), and
-/// returns what happened in order, every event at slot 0. Whoever the aim reaches is found again as the world stands
-/// now; an aim that reaches nobody now, or [`Aim::nobody`], gives a push at nobody. The Bass Clarinet is braced after
-/// it shoves on a turn it did not walk (ruling 29: its endpin plants only standing still), until its side moves again. A mover put out by a bounce-back acts no further. The outs and push counts
-/// are the match's to keep.
+/// Fighter `f` acts its power `p` at `aim`, adding `extra` squares to every push it makes (LOW and Giant), and returns
+/// what happened in order, every event at slot 0. Whoever the aim reaches is found again as the world stands now; an
+/// aim that reaches nobody now, or [`Aim::nobody`], gives a push at nobody. The Bass Clarinet is braced after it shoves
+/// on a turn it did not walk (ruling 29: its endpin plants only standing still), until its side moves again. A mover
+/// put out by a bounce-back acts no further. The outs and push counts are the match's to keep.
 pub fn act(world: &mut World, f: usize, p: &Power, aim: &Aim, extra: u8) -> Vec<Event> {
     let mut events = if aim.is_nobody() {
         vec![Event::new(0, What::Nobody)]

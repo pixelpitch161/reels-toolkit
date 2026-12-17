@@ -334,12 +334,13 @@ fn squares_off(world: &World, sq: Sq, dir: Dir) -> u8 {
     u8::MAX
 }
 
-/// How many of `side`'s fighters an enemy could put off with its own push on its next turn, roughly: the enemy
-/// walks (king steps, up to its walk) to a free square on a line behind the fighter within its reach, and its push
-/// (`sends` or rested, by the fighter's size) is at least the squares from the fighter to the crowd that way. Only
-/// pushing shapes count (Shove, Pierce, Fan, Chain along the straight lines and their diagonals as the shape has
-/// them; Stomp and Lob outward in all eight); what stands in the way is not looked at. A braced fighter cannot be
-/// moved, so it is safe (ruling 29: the Bass Clarinet that stood still).
+/// How many of `side`'s fighters an enemy could put off with its own push on its next turn, roughly: the enemy walks
+/// (king steps, up to its walk) to a free square on a line behind the fighter within its reach, and its push (by the
+/// fighter's size: `sends`, or `rested` only for the Viola's rule when it was not its side's last mover, as `act_shove`
+/// reads it, so the tuned push counts) is at least the squares from the fighter to the crowd that way. Only pushing
+/// shapes count (Shove, Pierce, Fan, Chain along the straight lines and their diagonals as the shape has them; Stomp
+/// and Lob outward in all eight); what stands in the way is not looked at. A braced fighter cannot be moved, so it is
+/// safe (ruling 29: the Bass Clarinet that stood still).
 fn threatened(world: &World, side: u8) -> u32 {
     let n = world.stage.n;
     let mut count = 0;
@@ -357,7 +358,8 @@ fn threatened(world: &World, side: u8) -> u32 {
                 Shape::Fan | Shape::Stomp | Shape::Lob => &Dir::ALL8,
                 _ => return false,
             };
-            let sent = g.size.sent(e.power.sends.max(e.power.rested));
+            let rested = e.power.rule == RowRule::Rest && !e.moved_last;
+            let sent = g.size.sent(if rested { e.power.rested } else { e.power.sends });
             let walk = steps(world, j) as i8;
             let reach = e.power.reach.min(n) as i8;
             dirs.iter().any(|&d| {
@@ -564,6 +566,22 @@ mod tests {
         let mut w = world(7, &[("BASS CLARINET", 0, (1, 3)), ("BASS TRUMPET", 1, (4, 3))]);
         assert_eq!(threatened(&w, 0), 1);
         w.fighters[0].guard = Guard::Brace;
+        assert_eq!(threatened(&w, 0), 0);
+    }
+
+    #[test]
+    fn the_threat_reads_the_tuned_push() {
+        // A Bari Sax tuned from sends 3 to 1 next to ours, two squares from the crowd: its table push (3, and `rested`
+        // 3 with it) would put ours off, its tuned push of 1 does not.
+        let mut w = world(7, &[("BASS TRUMPET", 0, (1, 3)), ("BARI SAX", 1, (2, 3))]);
+        assert_eq!(threatened(&w, 0), 1);
+        w.fighters[1].power.sends = 1;
+        assert_eq!(w.fighters[1].power.rested, 3);
+        assert_eq!(threatened(&w, 0), 0);
+        // The Viola (sends 1, rested 3) shoves `rested` only when it did not push on its side's last turn.
+        let mut w = world(7, &[("BASS TRUMPET", 0, (1, 3)), ("VIOLA", 1, (3, 3))]);
+        assert_eq!(threatened(&w, 0), 1);
+        w.fighters[1].moved_last = true;
         assert_eq!(threatened(&w, 0), 0);
     }
 

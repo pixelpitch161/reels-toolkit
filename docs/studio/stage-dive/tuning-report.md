@@ -2,8 +2,9 @@
 
 The engine's numbers and brain tuned so fights are fair and reach the K.O. window. This is the second pass (Task 10
 fix 1), after the controller's rulings 28 to 31: one warm-up turn for everyone, the Bass Clarinet's endpin plants only
-standing still, a hook's pull carries on past the hooker, and a spin also shoves 1 outward. Measured on 2026-12-17
-with `crates/bf-stagedive/examples/tune.rs` and the committed `data/tuning.json`.
+standing still, a hook's pull carries on past the hooker, and a spin also shoves 1 outward. Measured again on
+2026-12-17 after fix 2 (the brain's threat check reads the tuned push, see "What changed") with
+`crates/bf-stagedive/examples/tune.rs` and the committed `data/tuning.json`, which fix 2 left as it was.
 
 To measure again (from `studio/`): `cargo run --release -p bf-stagedive --example tune -- --seeds 20 --samples 2000`
 (about a minute on 4 cores). It plays every ordered pair of the 49 as a one on one and as squads of 3 at 30 bars
@@ -17,9 +18,9 @@ set-up constant.
 
 | Target | Result |
 | --- | --- |
-| 1. Fit share at least 1% in every setting (ruling 28) | **Met, near the line.** All 28 settings, 1.1% to 7.0%. Lowest: mixed pairs at 36 bars 1.1% (22 of 2,000), squads of 2 at 36 bars 1.2%, mixed pairs and Free For All 4 at 44 bars 1.2% |
-| 2. Every fighter's own fit share at least 1% | **Not met for one.** Ukulele 0.7%; the rest 1.2% (Accordion) to 9.8% |
-| 3. Every fighter wins 40 to 60% | **Not met.** 29 of 49 in the band; 20 outside, 0.16 to 0.75 (below) |
+| 1. Fit share at least 1% in every setting (ruling 28) | **Met, on the line.** All 28 settings, 1.0% to 7.0%. Lowest: mixed pairs at 36 bars 1.0% (20 of 2,000), mixed pairs at 44 bars 1.2%, Free For All 4 at 44 bars 1.3% |
+| 2. Every fighter's own fit share at least 1% | **Not met for one.** Ukulele 0.7%; the rest 1.0% (English Horn, Accordion) to 9.7% |
+| 3. Every fighter wins 40 to 60% | **Not met.** 29 of 49 in the band; 20 outside, 0.15 to 0.75 (below) |
 | 4. `speed` passes with real-length matches | **Met.** 320 to 482 matches a second over runs, 12.1 turns a match (asserted: at least 100 and 10) |
 
 The test's squads are now drawn round the whole roster (300 matches, squads of 3 on 7x7 at 30 bars), so no one
@@ -31,46 +32,48 @@ pairing sets its pace.
 
 | Setting | 24 bars | 30 bars | 36 bars | 44 bars |
 | --- | --- | --- | --- | --- |
-| One on one | 2.5% (3.8%) | 2.8% (3.4%) | 3.6% (3.8%) | 2.2% (2.4%) |
-| Squads of 2 | 3.4% (4.1%) | 1.3% (1.4%) | 1.2% (1.2%) | 1.8% (1.8%) |
-| Squads of 3 | 2.1% (6.0%) | 2.8% (4.5%) | 1.3% (2.4%) | 1.8% (2.8%) |
-| Squads of 4 | 2.0% (6.0%) | 2.6% (5.7%) | 1.8% (3.1%) | 2.4% (4.1%) |
-| Mixed pairs | 4.0% (4.3%) | 1.8% (1.8%) | 1.1% (1.1%) | 1.2% (1.2%) |
-| Free for all 4 | 5.2% (5.2%) | 2.6% (2.6%) | 1.7% (1.7%) | 1.2% (1.2%) |
-| Free for all 6 | 7.0% (7.8%) | 6.9% (7.1%) | 4.7% (4.9%) | 4.3% (4.5%) |
+| One on one | 2.5% (3.8%) | 2.8% (3.5%) | 3.7% (3.9%) | 2.4% (2.5%) |
+| Squads of 2 | 3.4% (4.0%) | 1.7% (1.8%) | 1.5% (1.6%) | 1.5% (1.5%) |
+| Squads of 3 | 2.5% (5.9%) | 2.8% (4.5%) | 1.3% (2.4%) | 1.9% (2.9%) |
+| Squads of 4 | 2.1% (6.0%) | 2.4% (5.1%) | 1.7% (2.9%) | 2.6% (4.4%) |
+| Mixed pairs | 4.3% (4.8%) | 1.8% (1.8%) | 1.0% (1.0%) | 1.2% (1.2%) |
+| Free for all 4 | 5.1% (5.1%) | 2.8% (2.8%) | 1.4% (1.4%) | 1.3% (1.3%) |
+| Free for all 6 | 6.8% (7.3%) | 7.0% (7.3%) | 4.2% (4.3%) | 4.5% (4.8%) |
 
 Matches with no K.O., and the K.O. turn's 10th, 50th and 90th percentiles:
 
 | Setting | 24 bars | 30 bars | 36 bars | 44 bars |
 | --- | --- | --- | --- | --- |
 | One on one | 37% · 6/7/10 | 30% · 6/8/12 | 24% · 6/9/14 | 23% · 6/9/16 |
-| Squads of 2 | 34% · 4/6/10 | 31% · 4/7/11 | 28% · 4/7/13 | 25% · 4/7/14 |
-| Squads of 3 | 60% · 6/8/11 | 50% · 6/9/13 | 43% · 6/10/15 | 40% · 7/11/17 |
-| Squads of 4 | 78% · 7/10/11 | 62% · 8/11/13 | 54% · 8/12/16 | 46% · 8/12/18 |
-| Mixed pairs | 28% · 4/6/10 | 23% · 4/7/11 | 21% · 4/7/12 | 20% · 4/7/14 |
-| Free for all 4 | 24% · 5/7/10 | 17% · 5/7/11 | 14% · 5/7/12 | 13% · 5/7/13 |
-| Free for all 6 | 70% · 7/10/11 | 49% · 8/11/13 | 40% · 8/12/16 | 29% · 9/13/18 |
+| Squads of 2 | 34% · 4/6/10 | 30% · 4/7/11 | 28% · 4/7/13 | 25% · 4/7/14 |
+| Squads of 3 | 60% · 6/8/11 | 50% · 6/9/13 | 43% · 6/10/15 | 40% · 6/11/18 |
+| Squads of 4 | 78% · 7/9/11 | 63% · 8/11/13 | 53% · 8/12/16 | 46% · 8/12/18 |
+| Mixed pairs | 29% · 4/6/10 | 23% · 4/7/11 | 21% · 4/7/12 | 20% · 4/7/14 |
+| Free for all 4 | 24% · 5/7/10 | 16% · 5/7/11 | 14% · 5/7/12 | 12% · 5/7/13 |
+| Free for all 6 | 69% · 7/10/11 | 48% · 8/11/13 | 39% · 8/12/16 | 29% · 9/13/18 |
 
 Of the matches whose K.O. lands in the window, how many pass FT3 / FT5 / LC4:
 
 | Setting | 24 bars | 30 bars | 36 bars | 44 bars |
 | --- | --- | --- | --- | --- |
-| One on one | 76: 76/51/76 | 68: 68/56/68 | 76: 76/73/76 | 48: 48/45/48 |
-| Squads of 2 | 82: 82/68/82 | 27: 27/26/27 | 25: 25/25/24 | 35: 35/35/35 |
-| Squads of 3 | 121: 116/89/72 | 91: 91/82/65 | 48: 48/46/28 | 55: 55/54/36 |
-| Squads of 4 | 120: 102/94/62 | 114: 98/98/73 | 63: 58/62/39 | 82: 75/77/58 |
-| Mixed pairs | 87: 87/80/87 | 37: 37/37/37 | 22: 22/22/22 | 24: 24/24/24 |
-| Free for all 4 | 105: 105/105/105 | 52: 52/52/52 | 33: 33/33/33 | 24: 24/24/24 |
-| Free for all 6 | 156: 143/154/156 | 143: 137/143/143 | 97: 93/97/97 | 89: 86/89/89 |
+| One on one | 76: 76/51/76 | 69: 69/56/69 | 77: 77/74/77 | 50: 50/48/50 |
+| Squads of 2 | 81: 81/68/81 | 35: 35/34/35 | 31: 31/31/30 | 30: 30/30/30 |
+| Squads of 3 | 119: 114/92/73 | 90: 90/81/64 | 47: 47/46/27 | 58: 58/57/38 |
+| Squads of 4 | 121: 103/96/66 | 102: 87/91/63 | 57: 53/55/36 | 88: 81/83/62 |
+| Mixed pairs | 95: 95/87/95 | 36: 36/36/36 | 20: 20/20/20 | 25: 25/25/25 |
+| Free for all 4 | 103: 103/103/103 | 55: 55/55/55 | 28: 28/28/28 | 26: 26/26/26 |
+| Free for all 6 | 147: 137/146/147 | 146: 139/146/146 | 87: 85/87/87 | 95: 91/95/95 |
 
 With one warm-up turn the K.O. comes early: at 30 bars over every pair the median K.O. turn is 7 to 8 (window 13).
 The four-fighter settings on 6x6 (squads of 2, mixed pairs, Free For All 4) are the fastest (median turn 7 at every
 bar count) and sit nearest the 1% line at 36 and 44 bars, where the window is turn 15 or 18 to 19. A fit there is
-roughly one seed in 80 to 90, which is what Find fights must search through.
+roughly one seed in 70 to 100, which is what Find fights must search through. Fix 2 left mixed pairs at 36 bars
+exactly on the line (20 of 2,000, 1.0%; it was 22), so no hand step was made.
 
 ### Caution (IB3), measured with one warm-up turn
 
-The same numbers, 2,000 matches a setting, lowest fit share and where:
+Measured in fix 1, before fix 2 (the threat check then read the table's push for the tuned-down shovers); not
+measured again. The same numbers, 2,000 matches a setting, lowest fit share and where:
 
 | Caution | Lowest setting | Settings under 1% |
 | --- | --- | --- |
@@ -93,88 +96,93 @@ K.O. and with a K.O. far too early (more than 4 turns before the window), and it
 
 ```
 fighter                    sends reach taps | duel  squad  avg  | no KO  early | fit
-fighter                    sends reach taps | duel  squad  avg  | no KO  early | fit
-TRUMPET                        2     6    2 | 0.51  0.45  0.48  |    8%    59% | 2.1%
-CORNET                         3     6    1 | 0.00  0.31  0.16  |   33%    25% | 3.5% <
-FLUGELHORN                     2     6    1 | 0.52  0.55  0.53  |   12%    56% | 1.8%
-BASS TRUMPET                   1     1    1 | 0.44  0.58  0.51  |   44%    20% | 3.9%
-MELLOPHONE                     1     3    1 | 0.70  0.63  0.67  |   34%    26% | 4.3% <
-HORN                           1     3    1 | 0.38  0.65  0.51  |   53%    16% | 6.1%
-TROMBONE                       1     3    1 | 0.41  0.66  0.53  |   46%    19% | 3.8%
+TRUMPET                        2     6    2 | 0.50  0.44  0.47  |    8%    60% | 2.2%
+CORNET                         3     6    1 | 0.00  0.29  0.15  |   33%    26% | 3.3% <
+FLUGELHORN                     2     6    1 | 0.52  0.54  0.53  |   12%    56% | 1.5%
+BASS TRUMPET                   1     1    1 | 0.44  0.64  0.54  |   43%    22% | 3.5%
+MELLOPHONE                     1     3    1 | 0.70  0.70  0.70  |   33%    27% | 4.1% <
+HORN                           1     3    1 | 0.37  0.64  0.51  |   53%    16% | 6.1%
+TROMBONE                       1     3    1 | 0.41  0.66  0.53  |   46%    19% | 3.7%
 TUBA                           1     1    1 | 0.40  0.66  0.53  |   79%    10% | 1.3%
-EUPHONIUM                      2     1    1 | 0.65  0.59  0.62  |   46%    29% | 2.7% <
-BARITONE HORN                  1     2    1 | 0.53  0.36  0.44  |   41%    17% | 7.2%
-SOUSAPHONE                     0     6    1 | 0.16  0.41  0.28  |   17%    36% | 4.6% <
+EUPHONIUM                      2     1    1 | 0.65  0.59  0.62  |   46%    29% | 2.6% <
+BARITONE HORN                  1     2    1 | 0.52  0.36  0.44  |   40%    17% | 7.4%
+SOUSAPHONE                     0     6    1 | 0.16  0.41  0.29  |   17%    36% | 4.3% <
 OPHICLEIDE                     2     6    1 | 0.45  0.52  0.48  |   46%    31% | 2.4%
-FLUTE                          2     6    1 | 0.51  0.40  0.46  |   12%    51% | 2.7%
-PICCOLO                        3  line    1 | 0.52  0.49  0.51  |    6%    57% | 3.2%
-CLARINET                       1     2    1 | 0.57  0.47  0.52  |    7%    74% | 1.9%
-BASS CLARINET                  1     1    1 | 0.66  0.58  0.62  |   39%    29% | 3.2% <
+FLUTE                          2     6    1 | 0.51  0.39  0.45  |   13%    51% | 2.6%
+PICCOLO                        3  line    1 | 0.51  0.49  0.50  |    6%    57% | 3.3%
+CLARINET                       1     2    1 | 0.57  0.46  0.52  |    7%    74% | 1.8%
+BASS CLARINET                  1     1    1 | 0.66  0.56  0.61  |   38%    29% | 3.0% <
 CONTRABASS CLARINET            2     2    1 | 0.68  0.32  0.50  |   67%    12% | 2.1%
-OBOE                           2     6    1 | 0.43  0.35  0.39  |   16%    46% | 2.1% <
-ENGLISH HORN                   1     2    1 | 0.57  0.36  0.47  |    7%    73% | 1.5%
-BASSOON                        2     1    1 | 0.66  0.21  0.44  |   48%    23% | 5.7%
+OBOE                           2     6    1 | 0.44  0.34  0.39  |   17%    47% | 2.2% <
+ENGLISH HORN                   1     2    1 | 0.57  0.36  0.47  |    7%    73% | 1.0%
+BASSOON                        2     1    1 | 0.66  0.21  0.43  |   47%    23% | 5.8%
 CONTRABASSOON                  2     1    1 | 0.51  0.44  0.47  |   60%    18% | 3.5%
-BAGPIPES                       2     1    1 | 0.43  0.46  0.45  |   52%    22% | 2.3%
-SOPRANO SAX                    3     6    1 | 0.50  0.47  0.49  |   10%    64% | 1.5%
-ALTO SAX                       2     1    1 | 0.47  0.62  0.54  |   38%    27% | 1.9%
-TENOR SAX                      2     5    1 | 0.67  0.65  0.66  |   44%    32% | 2.3% <
-BARI SAX                       1     1    1 | 0.49  0.69  0.59  |   70%    11% | 1.9%
+BAGPIPES                       2     1    1 | 0.42  0.46  0.44  |   51%    23% | 2.5%
+SOPRANO SAX                    3     6    1 | 0.51  0.47  0.49  |   10%    63% | 1.7%
+ALTO SAX                       2     1    1 | 0.47  0.60  0.54  |   37%    27% | 2.0%
+TENOR SAX                      2     5    1 | 0.67  0.66  0.66  |   44%    32% | 2.3% <
+BARI SAX                       1     1    1 | 0.41  0.51  0.46  |   72%     8% | 2.0%
 BASS SAX                       1     1    1 | 0.66  0.83  0.75  |   73%    13% | 2.2% <
-SOPRILLO SAX                   0     1    1 | 0.60  0.13  0.37  |    9%    54% | 1.4% <
+SOPRILLO SAX                   0     1    1 | 0.60  0.13  0.36  |    9%    55% | 1.5% <
 SUB-CONTRABASS SAX             1     1    1 | 0.68  0.61  0.64  |   57%     8% | 7.5% <
-VIOLIN                         2     6    1 | 0.42  0.50  0.46  |   10%    47% | 3.9%
-VIOLA                          1     6    1 | 0.39  0.59  0.49  |    5%    56% | 2.3%
+VIOLIN                         2     6    1 | 0.43  0.49  0.46  |   12%    47% | 3.7%
+VIOLA                          1     6    1 | 0.38  0.61  0.50  |    5%    59% | 2.4%
 CELLO                          1     1    1 | 0.72  0.63  0.68  |   45%    28% | 2.1% <
-CONTRABASS                     1     1    1 | 0.37  0.46  0.42  |   61%    13% | 3.2%
-OCTOBASS                       1     1    1 | 0.63  0.36  0.50  |   71%     7% | 2.3%
-HARP                           1     1    1 | 0.63  0.67  0.65  |   75%    15% | 1.6% <
-UKULELE                        1     1    1 | 0.46  0.49  0.48  |    0%    83% | 0.7% <
-ACOUSTIC                       1     3    1 | 0.43  0.59  0.51  |   47%    22% | 3.4%
-ELECTRIC                       1     1    1 | 0.56  0.55  0.55  |   41%    27% | 2.8%
-BASS GUITAR                    1     6    2 | 0.43  0.38  0.41  |   44%    27% | 3.2%
+CONTRABASS                     1     1    1 | 0.37  0.47  0.42  |   61%    13% | 3.2%
+OCTOBASS                       1     1    1 | 0.64  0.34  0.49  |   71%     7% | 2.2%
+HARP                           1     1    1 | 0.63  0.66  0.65  |   75%    15% | 1.5% <
+UKULELE                        1     1    1 | 0.45  0.48  0.47  |    0%    84% | 0.7% <
+ACOUSTIC                       1     3    1 | 0.43  0.59  0.51  |   46%    22% | 3.2%
+ELECTRIC                       1     1    1 | 0.56  0.59  0.58  |   39%    29% | 2.8%
+BASS GUITAR                    1     6    2 | 0.52  0.46  0.49  |   42%    30% | 2.8%
 DRUMS                          1     1    1 | 0.63  0.79  0.71  |   74%    12% | 1.3% <
-SNARE DRUM                     1     2    2 | 0.70  0.29  0.50  |   38%    20% | 9.8%
-BASS DRUM                      1     1    1 | 0.43  0.88  0.65  |   60%    15% | 2.9% <
-TIMPANI                        0     6    1 | 0.17  0.60  0.39  |   10%    43% | 4.8% <
+SNARE DRUM                     1     2    2 | 0.70  0.29  0.49  |   38%    20% | 9.7%
+BASS DRUM                      1     1    1 | 0.37  0.89  0.63  |   61%    15% | 2.4% <
+TIMPANI                        0     6    1 | 0.18  0.60  0.39  |   10%    43% | 4.6% <
 MARIMBA                        0     6    1 | 0.26  0.53  0.39  |   14%    25% | 6.4% <
 PIANO                          1     1    1 | 0.66  0.69  0.67  |   61%    16% | 2.5% <
 ORGAN                          1     1    1 | 0.63  0.66  0.65  |   79%     9% | 1.5% <
-ACCORDION                      2     1    1 | 0.32  0.47  0.40  |   48%    30% | 1.2% <
-SYNTH                          1     3    1 | 0.43  0.57  0.50  |   47%    22% | 3.4%
-TURNTABLES                     0     1    1 | 0.85  0.60  0.73  |   38%    38% | 1.7% <
-win share 0.16..0.75 (20 outside 40-60%); own fit share 0.7%..9.8% (1 under 1%)
+ACCORDION                      2     1    1 | 0.32  0.46  0.39  |   47%    30% | 1.0% <
+SYNTH                          1     3    1 | 0.43  0.57  0.50  |   47%    22% | 3.2%
+TURNTABLES                     0     1    1 | 0.85  0.59  0.72  |   37%    38% | 1.8% <
+win share 0.15..0.75 (20 outside 40-60%); own fit share 0.7%..9.7% (1 under 1%)
 ```
 
-At 30 bars over every pair the K.O. turn falls: one on one none 28.8%, turn 6 22.2%, 7 10.7%, 8 8.1%, 9 8.8%,
-10 3.9%, 11 5.8%, 12 4.3%, 13 4.5%, 14 2.8% (10.1 turns played on average); squads of 3 none 50.4%, turns 6 to 9
-27.1%, 10 to 12 15.4%, 13 3.7%, 14 2.8% (11.7 turns played).
+At 30 bars over every pair the K.O. turn falls: one on one none 28.6%, turn 6 22.3%, 7 10.6%, 8 8.1%, 9 8.8%,
+10 3.9%, 11 5.8%, 12 4.2%, 13 4.5%, 14 2.9% (10.1 turns played on average); squads of 3 none 50.3%, turns 6 to 9
+27.3%, 10 to 12 15.2%, 13 3.5%, 14 2.8% (11.7 turns played).
 
 ### What still misses, and why
 
-The rule calls worked: the **Bass Clarinet** went from 0.93 to 0.62 (one on one 0.98 to 0.66), and the hooks are in
-the band: **Ophicleide** 0.48 (was 0.23), **Contrabassoon** 0.47 (was 0.29), **Accordion** 0.40 (was 0.20). The spins
-moved apart: **Turntables** 0.73 (was 0.23), **Soprillo Sax** 0.37 (was 0.22).
+The rule calls worked: the **Bass Clarinet** went from 0.93 to 0.61 (one on one 0.98 to 0.66), and two hooks are in
+the band: **Ophicleide** 0.48 (was 0.23), **Contrabassoon** 0.47 (was 0.29); the **Accordion** rose from 0.20 to 0.39,
+just under it. The spins moved apart: **Turntables** 0.72 (was 0.23), **Soprillo Sax** 0.36 (was 0.22).
+
+Fix 2 (the threat check reads the tuned push) mostly moved the heavy shovers whose sends were tuned down: **Bari Sax**
+0.59 to 0.46 (squads 0.69 to 0.51), **Bass Guitar** 0.41 to 0.49, **Bass Drum** 0.65 to 0.63; **Mellophone** went up,
+0.67 to 0.70. The count outside stays 20: the Bari Sax was in the band before and after, and the **Accordion** sits
+just under it (0.40 shown before, marked outside then too; 0.39 now).
 
 Twenty fighters are outside 40 to 60%:
 
 - **Too strong at their floor** (sends 1, reach 1, taps 1; sizes fixed): Bass Sax 0.75, Drums 0.71, Cello 0.68,
-  Piano 0.67, Harp 0.65, Organ 0.65, Bass Drum 0.65, Sub-contrabass Sax 0.64, Bass Clarinet 0.62. Heavies (sent one
+  Piano 0.67, Harp 0.65, Organ 0.65, Sub-contrabass Sax 0.64, Bass Drum 0.63, Bass Clarinet 0.61. Heavies (sent one
   square less) that stall (57 to 79% of their matches have no K.O.) and win most of those that end, above all in squads
-  of 3 (up to 0.88). With caution at 1.0 each side guards its fighters more, which favours the hard-to-move ones. No
+  of 3 (up to 0.89). With caution at 1.0 each side guards its fighters more, which favours the hard-to-move ones. No
   number is left to lower them; the Walls (Bass Sax, Harp, Piano) also have a wall length, which is not a tuning lever.
-- **The Turntables 0.73** (one on one 0.85): its spin now shoves everyone it turns 1 outward (ruling 31), which from
+- **The Turntables 0.72** (one on one 0.85): its spin now shoves everyone it turns 1 outward (ruling 31), which from
   the middle of a 5x5 duel stage often puts an enemy on an edge or off; the spin uses none of the numbers (its shove is
-  1, its reach is the eight squares round it), so nothing can tune it. The **Soprillo Sax 0.37** has the same spin
+  1, its reach is the eight squares round it), so nothing can tune it. The **Soprillo Sax 0.36** has the same spin
   but is light (pushed one square further), and loses its squads (0.13).
-- **Too weak at their ceiling**: Cornet 0.16 (a light Sticky at sends 3, reach 6: one on one 0.00, it is put off
-  before its sticky pops), Sousaphone 0.28, Timpani 0.39, Marimba 0.39 (Cracks: they send nothing, reach 6 is
+- **Too weak at their ceiling**: Cornet 0.15 (a light Sticky at sends 3, reach 6: one on one 0.00, it is put off
+  before its sticky pops), Sousaphone 0.29, Timpani 0.39, Marimba 0.39 (Cracks: they send nothing, reach 6 is
   already more than the stages need). Oboe 0.39: the pace step took its sends from 3 to 2 (its K.O.s came far too
   early); at 3 it won 0.53 but sped up the fights.
-- **Between two steps**: Tenor Sax 0.66 at sends 2 (0.28 at sends 1, whatever the reach), Mellophone 0.67 at reach 3
+- **Between two steps**: Tenor Sax 0.66 at sends 2 (0.28 at sends 1, whatever the reach), Mellophone 0.70 at reach 3
   (0.23 at reach 2, sends already 1), Euphonium 0.62 at sends 2 (0.39 at sends 1). The tuner keeps the nearer of the two.
+- **Accordion 0.39** (a Hook at sends 2, reach 1): on the band's lower edge; at sends 3 it won 0.72.
 - **Target 2, the Ukulele 0.7%**: a light Slick at sends 1 and reach 1 (its floor) whose wet squares add squares to
-  every push; 83% of its matches end far too early and none stall, so it has no step left to slow it.
+  every push; 84% of its matches end far too early and none stall, so it has no step left to slow it.
 
 The brain cannot favour one fighter (one brain per side, IT1: no handicap). The strong heavies need a lever under 1
 or the sizes, the spins a number of their own, the Cracks and the Cornet a rule; all are outside the tuner's levers.
@@ -200,6 +208,15 @@ or the sizes, the spins a number of their own, the Cracks and the Cornet a rule;
 - **A spin also shoves 1 (ruling 31).** After the ring turns a notch, every fighter on the ring still in and not
   braced slides 1 (LOW 2; by size) outward from the spinner, all in one slide (farthest first, ties by index), so a
   decoy or bounce answers it. A spin repeated by a special does both each time.
+
+### Fix 2: the threat check reads the tuned push (`brain.rs`)
+
+The brain's next-turn danger (`threatened`) counted an enemy's push as the larger of `sends` and `rested`. The tuning
+changes `sends` only, and every fighter but the Viola has `rested` equal to the table's sends, so for the shovers
+tuned down (Bari Sax and Octobass 3 to 1; Bass Trumpet, Mellophone, Cello, Electric, Bass Guitar and Bass Drum 2 to 1)
+the danger term counted the table's larger push. It now reads `rested` only under the Viola's rule and only when the
+Viola was not its side's last mover, as the shove itself does; every other enemy pushes `sends`. A test of the tuning
+file was added too (every key a roster fighter, only `sends`, `reach` and `taps`, each at least 1). No number changed.
 
 ### Unchanged from the first pass
 
@@ -290,10 +307,11 @@ Unchanged: Horn, Tuba, Bass Clarinet, Soprillo Sax, Contrabass, Synth, Turntable
 
 ## Calls for the controller
 
-1. **Target 1 holds near its line**: the four-fighter settings at 36 and 44 bars are 1.1% to 1.2%; another seed set
-   can dip one to 0.9%. Caution does not move them; the pace threshold did.
+1. **Target 1 holds on its line**: mixed pairs at 36 bars is 1.0% (20 of 2,000) after fix 2, the other four-fighter
+   settings at 36 and 44 bars 1.2% to 1.5%; another seed set can dip one to 0.9%. Caution does not move them; the
+   pace threshold did.
 2. **Target 3** misses for 20 fighters, at the levers' limits: the strong heavies at their floor, the Turntables'
    spin (strong since ruling 31, no number to tune), the Cracks and the Cornet at their ceiling, three between two
-   steps. **Target 2** misses for the Ukulele (0.7%).
+   steps, the Accordion just under. **Target 2** misses for the Ukulele (0.7%).
 3. **The spin's shove** is 1 (LOW 2) as ruled; if the Turntables should come down, the spin needs a number of its own
    (for example its shove from `sends`, the table's 0 read as "no shove").

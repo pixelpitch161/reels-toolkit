@@ -643,4 +643,20 @@ mod tests {
             "tuning names a fighter with no row"
         );
     }
+
+    #[test]
+    fn tuning_file_is_sound() {
+        // Every key a roster fighter, only the three numbers a tune may change (never `size` or `rested`), each 1 or
+        // more.
+        let file: BTreeMap<String, BTreeMap<String, serde_json::Value>> = serde_json::from_str(TUNING_JSON).unwrap();
+        assert!(!file.is_empty());
+        for (name, entry) in &file {
+            assert!(kit(name).is_some(), "{name} is not a roster fighter");
+            assert!(!entry.is_empty(), "{name} changes nothing");
+            for (key, value) in entry {
+                assert!(["sends", "reach", "taps"].contains(&key.as_str()), "{name}: {key}");
+                assert!(value.as_u64().is_some_and(|v| v >= 1), "{name}: {key} {value}");
+            }
+        }
+    }
 }
