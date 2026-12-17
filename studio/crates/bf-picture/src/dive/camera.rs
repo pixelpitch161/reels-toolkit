@@ -3,10 +3,12 @@
 //! The camera is a list of keys, each a view (`z` 1 the whole stage) at a time; between two keys it glides, eased,
 //! from one to the other, and a key the same as the one before holds it still. Every move starts on the music's
 //! eighth-note grid and nothing moves with the beat. Per turn: from the wind-up (two beats before the turn starts)
-//! it leans part of the way toward the mover (1.13); on the one it punches in a touch (+0.06) toward the first
-//! fighter pushed, then settles back to the whole stage. A dive pushes in on the catching hands (1.35) and stays
-//! until the next side winds up; a fighter stopped on an edge square gets a close-up (1.4) for two beats. Wide
-//! specials pull back to the whole stage, and specials with several pushes hop from push to push. The K.O. closes
+//! it leans part of the way toward the mover (1.13) and holds the lean until the one; on the one it punches in a
+//! touch (+0.06) toward the first fighter pushed, then settles back to the whole stage. A dive pushes in on the
+//! catching hands (1.35) and stays until the next side winds up; a fighter that arrived on an edge square this turn
+//! (pushed there, else the mover's own walk) gets a close-up (1.4) for two beats after the play. Wide specials pull
+//! back to the whole stage; specials with several pushes follow them in glides at least a beat apart, pushes
+//! landing close together framed in one view. The K.O. closes
 //! in on the winners (2.0) over the rest of its bar and holds through the victory; over the last bar the camera
 //! glides back to the line-up view, the whole stage, so the video loops.
 //!
@@ -78,6 +80,16 @@ impl Shot {
         }
     }
 
+    /// The same middle, zoomed out as far as it takes (down to the whole stage) to show every ball at `pts` whole,
+    /// balls of radius `r`.
+    fn framing(self, pts: &[(f64, f64)], r: f64) -> Shot {
+        let z = pts.iter().fold(self.z, |z, &(x, y)| {
+            z.min(W as f64 / (2.0 * ((x - self.x).abs() + r)))
+                .min(H as f64 / (2.0 * ((y - self.y).abs() + r)))
+        });
+        Shot { z: z.max(1.0), ..self }
+    }
+
     /// Part of the way from the whole stage toward the ball at `p`, at zoom `z`.
     fn toward(p: (f64, f64), z: f64) -> Shot {
         Shot {
@@ -126,6 +138,11 @@ impl Keys {
             let i = self.keys.len() - 1;
             self.keys[i] = CamKey { t: last, ..key };
         }
+    }
+
+    /// The last key's time.
+    fn last_t(&self) -> f64 {
+        self.keys[self.keys.len() - 1].t
     }
 
     /// Hold the last shot until `t`.
@@ -226,6 +243,78 @@ fn ball(geo: &Geo, s: Sq) -> (f64, f64) {
     geo.ball_at(f64::from(s.c), f64::from(s.r))
 }
 
+/// One glide of the camera through a turn's pushes: when it sets off (on the eighth-note grid), and the balls its
+/// view must hold.
+struct Hop {
+    start: f64,
+    framed: Vec<(f64, f64)>,
+}
+
+/// The glides that follow a turn's `pushed` (time order, from [`pushes`]): the first, the punch, sets off on the one
+/// `t1`; a push that lands less than a beat after the last glide set off joins its view, and the next glide sets
+/// off an eighth before its first push lands, but never less than a beat after the last. Each glide takes an
+/// eighth, so every push is in view as it lands: one landing as a glide sets off is held in the glide before too.
+fn hops(pushed: &[(f64, (f64, f64))], t1: f64, beat: f64) -> Vec<Hop> {
+    let eighth = beat / 2.0;
+    let mut hops: Vec<Hop> = Vec::new();
+    for &(t, p) in pushed {
+        let start = match hops.last() {
+            None => t1,
+            Some(h) if t < h.start + beat - 1e-9 => {
+                let i = hops.len() - 1;
+                hops[i].framed.push(p);
+                continue;
+            }
+            Some(h) => (((t - eighth) / eighth - 1e-9).ceil() * eighth).max(h.start + beat),
+        };
+        if let Some(h) = hops.last_mut()
+            && t <= start + 1e-9
+        {
+            h.framed.push(p);
+        }
+        hops.push(Hop { start, framed: vec![p] });
+    }
+    hops
+}
+
+/// The fighter that gets the teeter close-up, and its edge square: one that arrived on an edge square this turn and
+/// teeters there at its end. First the last fighter pushed or thrown there on or after the one (with when it
+/// landed), else the mover if its own walk took it there (`None`: after the play). Never a fighter that sat on its
+/// square from before the turn.
+fn teeter(turn: &Turn, places: &Places) -> Option<(Option<f64>, Sq)> {
+    let end = |f: usize| places.at(f, turn.t_end - 1e-6);
+    let arrived = |f: usize| turn.teetering.contains(&f) && end(f) != places.at(f, turn.t_start - 1e-6);
+    let pushed = turn.events.iter().rev().find_map(|e| match &e.what {
+        What::Moved(m) | What::Thrown(m)
+            if e.t >= turn.t_one - 1e-9
+                && Some(m.who) != turn.mover
+                && m.path.len() >= 2
+                && !matches!(m.end, MoveEnd::Out { .. })
+                && arrived(m.who)
+                && m.path.last().copied() == end(m.who) =>
+        {
+            m.path.last().map(|&s| (Some(e.t), s))
+        }
+        _ => None,
+    });
+    pushed.or_else(|| turn.mover.filter(|&f| arrived(f)).and_then(end).map(|s| (None, s)))
+}
+
+/// The turn's pushes that land on someone, in time order: when each lands, and where its fighter's ball stood when
+/// it was hit (on the mover's square `at` when the record does not say).
+fn pushes(turn: &Turn, places: &Places, geo: &Geo, at: Sq) -> Vec<(f64, (f64, f64))> {
+    hits(turn)
+        .map(|(e, who)| {
+            let from = match &e.what {
+                What::Moved(m) | What::Thrown(m) => m.path.first().copied(),
+                _ => None,
+            };
+            let sq = from.or(places.at(who, e.t_strike - 1e-6)).unwrap_or(at);
+            (e.t, ball(geo, sq))
+        })
+        .collect()
+}
+
 /// The camera's keys for the match, in time order: the line-up view at 0, the turns, the K.O. and the glide back.
 pub fn cam_plan(m: &Match) -> Vec<CamKey> {
     let geo = Geo::new(m.stage);
@@ -262,62 +351,50 @@ pub fn cam_plan(m: &Match) -> Vec<CamKey> {
             Shot::toward(ball(&geo, at), Z_LEAN)
         };
         keys.to(ts, lean);
-        // the pushes, with where each one's fighter stood when it was hit
-        let pushed: Vec<(f64, (f64, f64))> = hits(turn)
-            .map(|(e, who)| {
-                let from = match &e.what {
-                    What::Moved(m) | What::Thrown(m) => m.path.first().copied(),
-                    _ => None,
-                };
-                let sq = from.or(places.at(who, e.t_strike - 1e-6)).unwrap_or(at);
-                (e.t, ball(&geo, sq))
-            })
-            .collect();
-        if !wide && let Some(&(_, p)) = pushed.first() {
+        if !wide {
+            // the lean holds while the mover walks and winds up, whether its push hits anyone or not
             keys.to(t1, lean);
-            keys.to(
-                t1 + beat / 2.0,
-                Shot {
-                    x: lean.x + (p.0 - lean.x) * 0.2,
-                    y: lean.y + (p.1 - lean.y) * 0.2,
-                    z: lean.z + Z_PUNCH,
-                },
-            );
-            // several pushes at their own times: hop from one to the next
-            let mut last_t = pushed[0].0;
-            for &(t, p) in &pushed[1..] {
-                if t > last_t + 1e-9 {
-                    keys.to(t, Shot::toward(p, Z_LEAN + Z_PUNCH));
-                    last_t = t;
-                }
+        }
+        let pushed = pushes(turn, &places, &geo, at);
+        // when the last push lands: the play is over
+        let done = pushed.last().map_or(t1, |p| p.0);
+        if !wide && let Some(&(_, p)) = pushed.first() {
+            let punch = Shot {
+                x: lean.x + (p.0 - lean.x) * 0.2,
+                y: lean.y + (p.1 - lean.y) * 0.2,
+                z: lean.z + Z_PUNCH,
+            };
+            // the punch on the one, then one glide to each later group of pushes
+            for (k, hop) in hops(&pushed, t1, beat).iter().enumerate() {
+                let aim = if k == 0 {
+                    punch
+                } else {
+                    let n = hop.framed.len() as f64;
+                    let mx = hop.framed.iter().map(|p| p.0).sum::<f64>() / n;
+                    let my = hop.framed.iter().map(|p| p.1).sum::<f64>() / n;
+                    Shot::toward((mx, my), Z_LEAN + Z_PUNCH)
+                };
+                keys.hold(hop.start);
+                keys.to(hop.start + beat / 2.0, aim.framing(&hop.framed, geo.ball_r()));
             }
         }
         // after the play: the catch, else a teeter close-up, else back to the whole stage
+        keys.hold(done);
         let dive = turn.outs.iter().find(|o| o.t >= t1 - 1e-9);
-        let teeter = turn.events.iter().rev().find_map(|e| match &e.what {
-            What::Moved(m) | What::Thrown(m)
-                if e.t >= t1 - 1e-9
-                    && m.path.len() >= 2
-                    && !matches!(m.end, MoveEnd::Out { .. })
-                    && turn.teetering.contains(&m.who) =>
-            {
-                m.path.last().map(|&s| (e.t, s))
-            }
-            _ => None,
-        });
         if let Some(o) = dive {
             // still until the dive is struck, then onto the hands as it lands
             keys.hold(o.t - beat);
             let (x, y) = catch_spot(&geo, turn, o);
             keys.to(
-                o.t + beat / 2.0,
+                o.t.max(done) + beat / 2.0,
                 Shot {
                     x,
                     y: y - 18.0,
                     z: Z_CATCH,
                 },
             );
-        } else if let Some((t, s)) = teeter {
+        } else if let Some((t, s)) = teeter(turn, &places).map(|(t, s)| (t.unwrap_or(keys.last_t()), s)) {
+            let t = t.max(done);
             let (x, y) = ball(&geo, s);
             let close = Shot {
                 x,
@@ -327,7 +404,7 @@ pub fn cam_plan(m: &Match) -> Vec<CamKey> {
             keys.to(t + beat / 2.0, close);
             keys.to(t + 2.0 * beat, close);
         } else if !wide {
-            keys.to(t1 + 2.0 * beat, WHOLE);
+            keys.to((t1 + 2.0 * beat).max(done + beat), WHOLE);
         }
         if m.ko_turn == Some(turn.n) {
             break;
@@ -567,5 +644,190 @@ mod tests {
             }
         }
         assert!(stops > 20);
+    }
+
+    /// The turns a mover plays that the camera films, with the mover's square after its steps: up to the K.O. and
+    /// before the last bar.
+    fn filmed(m: &Match) -> impl Iterator<Item = (&Turn, Sq)> {
+        let places = Places::new(m);
+        let last_bar = (f64::from(m.clock.bars) - 1.0) * m.clock.bar;
+        let ko = m.ko_turn.unwrap_or(u32::MAX);
+        m.turns
+            .iter()
+            .filter(move |t| t.n <= ko && t.t_one < last_bar)
+            .filter(|t| matches!(t.play, TurnPlay::Move | TurnPlay::Special { .. } | TurnPlay::Nobody))
+            .filter_map(move |t| {
+                let beat = m.clock.bar / 4.0;
+                let f = t.mover?;
+                let at = places.at(f, t.t_start + 2.5 * beat).or(places.at(f, t.t_start))?;
+                Some((t, at))
+            })
+    }
+
+    /// Whether the ball at `p` is in the camera's view `(cx, cy, z)`.
+    fn in_view(p: (f64, f64), (cx, cy, z): (f64, f64, f64)) -> bool {
+        (p.0 - cx).abs() <= W as f64 / (2.0 * z) + 1e-6 && (p.1 - cy).abs() <= H as f64 / (2.0 * z) + 1e-6
+    }
+
+    #[test]
+    fn the_lean_holds_until_the_one() {
+        let (mut nobody, mut missed) = (0, 0);
+        for m in matches() {
+            let keys = cam_plan(m);
+            for (turn, _) in filmed(m).filter(|(t, _)| !wide(t)) {
+                let z = cam_at(&keys, turn.t_one).2;
+                assert!(
+                    (z - Z_LEAN).abs() < 1e-9,
+                    "seed {} turn {}: zoom {z} on the one",
+                    m.seed,
+                    turn.n
+                );
+                nobody += usize::from(turn.play == TurnPlay::Nobody);
+                missed += usize::from(turn.play != TurnPlay::Nobody && hits(turn).next().is_none());
+            }
+        }
+        assert!(
+            nobody > 0 && missed > 0,
+            "turns at nobody: {nobody}, pushes that hit nobody: {missed}"
+        );
+    }
+
+    #[test]
+    fn pushes_are_followed_in_one_glide() {
+        let mut several = 0;
+        for m in matches() {
+            let keys = cam_plan(m);
+            let (geo, places) = (Geo::new(m.stage), Places::new(m));
+            let beat = m.clock.bar / 4.0;
+            for (turn, at) in filmed(m).filter(|(t, _)| !wide(t)) {
+                // a wide special's pull-back holds the whole stage, so every push is in it
+                let pushed: Vec<(f64, (f64, f64))> = pushes(turn, &places, &geo, at)
+                    .into_iter()
+                    .filter(|&(t, _)| m.t_ko.is_none_or(|k| t <= k + 1e-9))
+                    .collect();
+                let Some(&(done, _)) = pushed.last() else {
+                    continue;
+                };
+                for &(t, p) in &pushed {
+                    assert!(
+                        in_view(p, cam_at(&keys, t)),
+                        "seed {} turn {}: the push at {t} is out of view",
+                        m.seed,
+                        turn.n
+                    );
+                }
+                let starts: Vec<f64> = keys
+                    .windows(2)
+                    .filter(|w| (w[0].cx, w[0].cy, w[0].z) != (w[1].cx, w[1].cy, w[1].z))
+                    .map(|w| w[0].t)
+                    .filter(|&t| t >= turn.t_one - 1e-9 && t < done - 1e-9)
+                    .collect();
+                for w in starts.windows(2) {
+                    assert!(
+                        w[1] - w[0] >= beat - 1e-9,
+                        "seed {} turn {}: moves start at {} and {}",
+                        m.seed,
+                        turn.n,
+                        w[0],
+                        w[1]
+                    );
+                }
+                several += usize::from(done > pushed[0].0 + 1e-9);
+            }
+        }
+        assert!(several > 0, "the matches must have turns with several pushes");
+    }
+
+    /// The largest zoom over a turn's second bar, and the view it is at.
+    fn closest(keys: &[CamKey], turn: &Turn) -> (f64, f64, f64) {
+        (0..48)
+            .map(|i| cam_at(keys, turn.t_one + (turn.t_end - turn.t_one) * f64::from(i) / 48.0))
+            .fold((0.0, 0.0, 0.0), |a, b| if b.2 > a.2 { b } else { a })
+    }
+
+    /// The match `m` cut after a turn of its whose mover is rewritten to walk onto an empty edge square and push at
+    /// nobody, the only fighter that arrives on an edge square that turn: the turn, and the square.
+    fn walked_onto_the_edge(m: &Match) -> Option<(Match, u32, Sq)> {
+        let places = Places::new(m);
+        let n = m.stage as i8;
+        let beat = m.clock.bar / 4.0;
+        for turn in &m.turns {
+            let (TurnPlay::Move | TurnPlay::Nobody, Some(f)) = (&turn.play, turn.mover) else {
+                continue;
+            };
+            let on = places.on_stage(turn.t_start - 1e-6);
+            let Some(&(_, from)) = on.iter().find(|&&(g, _)| g == f) else {
+                continue;
+            };
+            let free = |s: Sq| on.iter().all(|&(_, t)| t != s);
+            let Some(edge) = (0..n)
+                .flat_map(|c| (0..n).map(move |r| Sq { c, r }))
+                .filter(|s| (s.r == n - 1 || s.c == 0 || s.c == n - 1) && free(*s) && *s != from)
+                .min_by_key(|s| (s.c - from.c).abs().max((s.r - from.r).abs()))
+            else {
+                continue;
+            };
+            let mut m = m.clone();
+            let k = m.turns.iter().position(|t| t.n == turn.n)?;
+            m.turns.truncate(k + 1);
+            let t = &mut m.turns[k];
+            t.play = TurnPlay::Nobody;
+            t.steps = vec![(t.t_start + beat, edge)];
+            t.events.clear();
+            t.falls.clear();
+            t.outs.clear();
+            // the fighters already sitting on edge squares stay teetering; the mover joins them
+            t.teetering.retain(|&g| g != f);
+            t.teetering.push(f);
+            (m.ko_turn, m.t_ko, m.winner) = (None, None, None);
+            return Some((m, turn.n, edge));
+        }
+        None
+    }
+
+    #[test]
+    fn a_teeter_close_up_goes_to_who_arrived_on_the_edge() {
+        // a mover whose own walk ends on an edge square, nobody pushed onto one: the close-up on it after the one
+        let mut walked = 0;
+        for m in matches() {
+            let Some((m, n, edge)) = walked_onto_the_edge(m) else {
+                continue;
+            };
+            let keys = cam_plan(&m);
+            let turn = &m.turns[m.turns.len() - 1];
+            assert_eq!(turn.n, n);
+            let top = closest(&keys, turn);
+            let mover = ball(&Geo::new(m.stage), edge);
+            assert!(
+                (top.2 - Z_TEETER).abs() < 1e-9 && in_view(mover, top),
+                "seed {} turn {n}: no close-up on the mover on the edge, {top:?}",
+                m.seed
+            );
+            assert!(cam_at(&keys, turn.t_one).2 < Z_TEETER - 1e-6, "after the one");
+            walked += 1;
+        }
+        assert!(walked > 0);
+        // fighters that sat on their edge squares all turn get none
+        let mut sat = 0;
+        for m in matches() {
+            let keys = cam_plan(m);
+            let places = Places::new(m);
+            for (turn, _) in filmed(m).filter(|(t, _)| m.ko_turn != Some(t.n)) {
+                let still = |f: &usize| places.at(*f, turn.t_end - 1e-6) == places.at(*f, turn.t_start - 1e-6);
+                let caught = turn.outs.iter().any(|o| o.t >= turn.t_one - 1e-9);
+                if caught || turn.teetering.is_empty() || !turn.teetering.iter().all(still) {
+                    continue;
+                }
+                let top = closest(&keys, turn);
+                assert!(
+                    top.2 < Z_TEETER - 1e-6,
+                    "seed {} turn {}: a close-up on a fighter that sat still",
+                    m.seed,
+                    turn.n
+                );
+                sat += 1;
+            }
+        }
+        assert!(sat > 0);
     }
 }
