@@ -1,0 +1,216 @@
+//! VOICE's part while it is on the try-out workbench: karaoke (`bf_sim::brain::voice`) as music. It sings a syllable
+//! on every word it lands on (`sing.rs`), the line's tune stepping through the chord; the word before the big jump
+//! is held while it flies, and the big word rings out when it comes down. Each theme adds its own touch: the
+//! karaoke machine's echo (neon), a hand clap and a falsetto "woo" (disco), a chorus and a gated drum (80s), bubble
+//! pops and a boing (bubblegum). Burns sizzle; the slam booms.
+
+use bf_core::harmony::HarmonyError;
+use bf_core::py::py_max;
+use bf_sound::SRF;
+use bf_sound::mix::{Mix, Sig};
+use bf_sound::music::{MusicCtx, MusicError};
+use bf_sound::synth;
+use bf_sound::traits::{Bed, Played, Sound};
+
+use super::sing::sing;
+
+/// The name the part's errors carry.
+const H: &str = "VOICE";
+
+/// The lowest root of its tune.
+const LOW: i32 = 57;
+/// Words in a line (the engine's).
+const WORDS: usize = 7;
+/// Each lyric line's tune: the chord tone each word is sung on (0 the root, then up through the chord).
+const TUNES: [[usize; WORDS]; 3] = [[0, 0, 1, 1, 2, 1, 3], [2, 1, 0, 1, 2, 3, 4], [0, 1, 2, 3, 2, 1, 3]];
+
+fn bad(e: HarmonyError) -> MusicError {
+    MusicError::new(H, e.to_string())
+}
+
+/// A seed from an event's time, so two sounds of one kind are not the same samples.
+fn seed_at(t: f64) -> u64 {
+    (py_max(0.0, t) * 1000.0) as u64 % 9973
+}
+
+/// `x` scaled.
+fn gained(x: &[f64], g: f64) -> Vec<f64> {
+    x.iter().map(|v| v * g).collect()
+}
+
+/// A bubble's pop: a short sine sweeping up.
+fn pop(f0: f64, f1: f64, secs: f64) -> Vec<f64> {
+    let n = (secs * SRF) as usize;
+    let mut ph = 0.0;
+    (0..n)
+        .map(|j| {
+            let u = j as f64 / n as f64;
+            ph += (f0 + (f1 - f0) * u) / SRF;
+            (ph * std::f64::consts::TAU).sin() * (1.0 - u) * (1.0 - u)
+        })
+        .collect()
+}
+
+/// A cartoon boing: a wobbling sine falling.
+fn boing(secs: f64) -> Vec<f64> {
+    let n = (secs * SRF) as usize;
+    let mut ph = 0.0;
+    (0..n)
+        .map(|j| {
+            let t = j as f64 / SRF;
+            let u = t / secs;
+            let f = 420.0 * (1.0 - 0.45 * u) * (1.0 + 0.12 * (std::f64::consts::TAU * 14.0 * t).sin());
+            ph += f / SRF;
+            (ph * std::f64::consts::TAU).sin() * (1.0 - u)
+        })
+        .collect()
+}
+
+/// VOICE's part.
+#[derive(Clone, Copy, Debug)]
+pub struct VoiceSound {
+    k: usize,
+}
+
+impl VoiceSound {
+    /// The part of the fighter on side `k` (0 is the left corner).
+    pub fn new(k: usize) -> VoiceSound {
+        VoiceSound { k }
+    }
+
+    fn pan(&self) -> f64 {
+        if self.k == 0 { -0.15 } else { 0.15 }
+    }
+
+    /// The tune's notes at `t`: the chord's root from [`LOW`] up and the chord tones above it.
+    fn tones(&self, ctx: &MusicCtx, t: f64) -> Result<Vec<i32>, MusicError> {
+        let ch = ctx.harmony.chord_at(t);
+        let r = ctx.harmony.root_above(ch, LOW).map_err(bad)?;
+        let tones = ctx.harmony.chord_tones(r, r + 17, ch).map_err(bad)?;
+        Ok(if tones.len() >= 5 {
+            tones
+        } else {
+            vec![r, r + 4, r + 7, r + 12, r + 16]
+        })
+    }
+}
+
+impl Sound for VoiceSound {
+    fn k(&self) -> usize {
+        self.k
+    }
+
+    fn bus_gain(&self) -> f64 {
+        1.3
+    }
+
+    fn send(&self) -> f64 {
+        0.3
+    }
+
+    fn band(&self) -> (f64, f64) {
+        (150.0, 6000.0)
+    }
+
+    fn play(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        let k = self.k;
+        let (bus, pan) = (self.bus(ctx), self.pan());
+        let (beat, t_ko) = (ctx.show.grid.beat, ctx.show.t_ko);
+        let mine: Vec<_> = ctx
+            .rec
+            .events
+            .iter()
+            .take_while(|e| e.t <= t_ko + 0.01)
+            .filter(|e| e.who() == Some(k))
+            .collect();
+        let mut which = 0usize;
+        for e in mine {
+            let t = e.t;
+            let seed = seed_at(t);
+            match e.kind.as_str() {
+                "vk_line" => which = e.i(4).clamp(0, 2) as usize,
+                // a word sung where it lands: the word before the big jump held while it flies, the big word long
+                "vk_land" => {
+                    let i = (e.i(3).clamp(0, 6)) as usize;
+                    let theme = e.i(6);
+                    let word = e.s(8);
+                    let tq = ctx.q16(t);
+                    let tones = self.tones(ctx, tq)?;
+                    let m = f64::from(tones[TUNES[which][i].min(tones.len() - 1)]);
+                    let (secs, vel) = match i {
+                        5 => (1.6 * beat, 0.62),
+                        6 => (1.9 * beat, 0.8),
+                        _ => (0.8 * beat, 0.55),
+                    };
+                    let x = sing(m, secs, word, vel, seed);
+                    mix.place(&bus, &Sig::Mono(x.clone()), tq, 0.5, pan);
+                    match theme {
+                        // the karaoke machine's echo
+                        0 => {
+                            mix.place(&bus, &Sig::Mono(gained(&x, 0.3)), tq + 0.19, 0.5, -pan);
+                            mix.place(&bus, &Sig::Mono(gained(&x, 0.13)), tq + 0.38, 0.5, pan);
+                            mix.place("fx", &Sig::Mono(synth::thud(0.08, 130.0, 60.0, seed)), t, 0.05, pan);
+                        }
+                        // a clap on every word, a falsetto "woo" over the big one
+                        1 => {
+                            mix.place("fx", &Sig::Mono(synth::clap()), t, 0.05, pan);
+                            if i == 6 {
+                                let w = sing(m + 12.0, 1.2 * beat, "WOO", 0.35, seed + 1);
+                                mix.place(&bus, &Sig::Mono(w), tq + 0.5 * beat, 0.5, -pan);
+                            }
+                        }
+                        // a chorus (two copies a little out of tune and late), a gated drum on every word
+                        2 => {
+                            let a = sing(m + 0.12, secs, word, vel * 0.5, seed + 2);
+                            let b = sing(m - 0.12, secs, word, vel * 0.5, seed + 3);
+                            mix.place(&bus, &Sig::Mono(a), tq + 0.018, 0.5, -0.4);
+                            mix.place(&bus, &Sig::Mono(b), tq + 0.027, 0.5, 0.4);
+                            let d = if i == 6 { synth::snare(0.3) } else { synth::snare(0.09) };
+                            mix.place("fx", &Sig::Mono(d), t, if i == 6 { 0.09 } else { 0.04 }, pan);
+                        }
+                        // a bubble pops on every word, a boing on the big one
+                        _ => {
+                            let f0 = 500.0 + 60.0 * i as f64;
+                            mix.place("fx", &Sig::Mono(pop(f0, f0 * 3.2, 0.05)), t, 0.06, pan);
+                            if i == 6 {
+                                mix.place("fx", &Sig::Mono(boing(0.5)), t + 0.03, 0.07, pan);
+                            }
+                        }
+                    }
+                }
+                // a lit word burns: a sizzle
+                "vk_burn" => {
+                    let x = synth::whoosh(0.16, 3000.0, 9000.0, false, seed);
+                    mix.place("fx", &Sig::Mono(x), t, 0.035, pan);
+                }
+                // the big jump comes down
+                "vk_slam" => {
+                    let hit = e.i(7) != 0;
+                    mix.place("fx", &Sig::Mono(synth::thud(0.45, 95.0, 34.0, seed)), t, 0.22, pan);
+                    if hit {
+                        mix.place("fx", &Sig::Mono(synth::crash(0.9)), t, 0.06, pan);
+                    }
+                }
+                // thrown off its line: a squeak of a broken note
+                "vk_break" => {
+                    let x = synth::whoosh(0.2, 1800.0, 600.0, false, seed);
+                    mix.place("fx", &Sig::Mono(x), t, 0.04, pan);
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        let bus = self.bus(ctx);
+        let t_hs = ctx.show.t_hs;
+        let tones = self.tones(ctx, t_hs)?;
+        // a last "oh", falling down the chord
+        for (j, &m) in tones.iter().rev().take(3).enumerate() {
+            let x = sing(f64::from(m), 0.22, "OH", 0.5, 31 + j as u64);
+            mix.place(&bus, &Sig::Mono(x), t_hs + 0.15 * j as f64, 0.5, self.pan());
+        }
+        Ok(())
+    }
+}

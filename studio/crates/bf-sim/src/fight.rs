@@ -968,6 +968,12 @@ impl<'a> Fight<'a> {
                 let Some(r) = self.balls[k].ready[slot.index()] else {
                     continue;
                 };
+                // an unlock of kind `dummy` (the TARGET DUMMY's, a try-out fighter's) is no ability either
+                if matches!(&slot.of(self.balls[k].cfg).kind, AbilityKind::Unsupported(kind) if kind == bf_core::roster::DUMMY)
+                {
+                    self.balls[k].ready[slot.index()] = None;
+                    continue;
+                }
                 if self.waits(k, slot) || self.in_the_way(k, slot) {
                     continue;
                 }
