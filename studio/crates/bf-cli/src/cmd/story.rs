@@ -1,13 +1,19 @@
 //! `ballfight story <fight.toml> [--seed N | --rec F]`: the story of one fight and whether it fits the series.
+//!
+//! A Stage Dive file plays the seed's match and judges it by Stage Dive's beat sheet; the text ends with its turn
+//! strip.
 
 use std::path::PathBuf;
 
-use bf_core::fightfile::FightFile;
+use bf_core::fightfile::{FightFile, Game};
 use bf_core::recording::Recording;
-use bf_story::{BeatSheet, Story, Verdict, score, story};
+use bf_story::{BeatSheet, DiveSheet, Story, Verdict, judge_dive, score, story};
 use serde_json::{Value, json};
 
-use crate::{Ctx, Done, Fail, fighters, load_fight, num, say, say_json, secs, stopped, the_fight};
+use crate::cmd::dive;
+use crate::{
+    Ctx, Done, Fail, content_checked, fighters, num, read_fight, say, say_json, secs, seed_of, stopped, the_fight,
+};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -22,7 +28,11 @@ pub struct Args {
 }
 
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
-    let ff = load_fight(&a.fight)?;
+    let (ff, _) = read_fight(&a.fight)?;
+    if ff.game == Game::StageDive {
+        return run_dive(a, ctx, &ff);
+    }
+    content_checked(&ff, &a.fight)?;
     let rec = the_fight(&ff, &a.fight, a.rec.as_deref(), a.seed, false)?;
     stopped(ctx, "the story")?;
     let (st, verdict) = judge(&ff, &rec)?;
@@ -30,6 +40,25 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         say_json(&story_json(&st, &verdict, &ff.fighters));
     } else {
         for line in story_lines(&st, &verdict, &ff) {
+            say(&line);
+        }
+    }
+    Ok(())
+}
+
+/// A Stage Dive file's story: the match of the seed, judged by Stage Dive's beat sheet, with its turn strip.
+fn run_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
+    dive::no_recording(&a.fight, a.rec.as_deref())?;
+    dive::checked(ff, &a.fight)?;
+    let seed = seed_of(ff, &a.fight, a.seed)?;
+    // recorded, so each turn's line in the JSON has its steps
+    let m = dive::play(ff, &a.fight, seed, true)?;
+    stopped(ctx, "the story")?;
+    let c = judge_dive(&m, &DiveSheet::new());
+    if ctx.json {
+        say_json(&dive::story_json(&c, Some(&m), ff, m.kind));
+    } else {
+        for line in dive::story_lines(&c, Some(&m), ff, m.kind) {
             say(&line);
         }
     }

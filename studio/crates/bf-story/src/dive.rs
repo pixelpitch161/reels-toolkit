@@ -14,9 +14,10 @@ use std::sync::atomic::AtomicBool;
 use bf_core::py::round_nd;
 use bf_core::turns::KO_WINDOW;
 use bf_stagedive::kit::{Level, kit};
-use bf_stagedive::lineup::Kind;
+use bf_stagedive::lineup::{Formation, Kind, formation, place_extra};
 use bf_stagedive::play::{Setup, run};
 use bf_stagedive::record::{Match, Out, TurnPlay};
+use bf_stagedive::stage::size_for;
 
 use crate::score::{Verdict, past_from};
 use crate::search::{Candidate, End, Halt, run_seeds};
@@ -456,6 +457,67 @@ pub fn dive_shares(setup: &Setup, seeds: Range<u64>, workers: usize, cancel: &At
         per_side,
         no_ko: (n - decided) as f64 / n as f64,
         fair,
+    })
+}
+
+/// The presets a two-sided start can be, in the order a set-up's squares are matched against them.
+const PRESETS: [Formation; 3] = [Formation::Line, Formation::Wall, Formation::Arrow];
+
+/// Balance's one step for an unfair squad (BL2, design 8.4): the side under 40 percent gets one more fighter, or,
+/// when it is already at four, the other side has one fewer (its last). `None` when there is nothing to do or it
+/// cannot be done: not squads, no side under 40 percent, no match ended by K.O., or the step would leave the sides
+/// more than one apart or a side outside 2 to 4.
+///
+/// The stage follows the new head count ([`size_for`]). The squares follow ruling 8: squares that are a preset's
+/// (Line, Wall or Arrow on the old stage) become that preset's for the new line-up; other squares (by hand or by the
+/// dice) are kept when the stage keeps its size, the extra fighter taking the first free square of its half
+/// ([`place_extra`]) or the removed one's square left empty; when the stage changes size they belong to the old
+/// stage, so the Line places everyone (a caller that rolled the dice may roll them again instead).
+pub fn balance_squads(setup: &Setup, shares: &Shares) -> Option<Setup> {
+    if setup.kind != Kind::Squads || setup.sides.len() != 2 || shares.per_side.len() != 2 {
+        return None;
+    }
+    if shares.per_side.iter().sum::<f64>() <= 0.0 {
+        return None;
+    }
+    let weak = (0..2).find(|&s| shares.per_side[s] < 0.40 - BAND_SLACK)?;
+    let counts: Vec<u8> = setup.sides.iter().map(|s| s.len() as u8).collect();
+    let mut sides = setup.sides.clone();
+    let (changed, grow) = if counts[weak] < 4 {
+        (weak, true)
+    } else {
+        (1 - weak, false)
+    };
+    if grow {
+        let first = *sides[changed].first()?;
+        sides[changed].push(first);
+    } else {
+        sides[changed].pop();
+    }
+    let new_counts: Vec<u8> = sides.iter().map(|s| s.len() as u8).collect();
+    if new_counts.iter().any(|c| !(2..=4).contains(c)) || new_counts[0].abs_diff(new_counts[1]) > 1 {
+        return None;
+    }
+    let n = size_for(new_counts.iter().map(|&c| usize::from(c)).sum());
+    let preset = PRESETS
+        .into_iter()
+        .find(|&f| formation(setup.stage, &counts, f) == setup.squares);
+    let squares = match preset {
+        Some(f) => formation(n, &new_counts, f),
+        None if n != setup.stage => formation(n, &new_counts, Formation::Line),
+        None if grow => place_extra(n, &setup.squares, &counts, changed as u8, None),
+        None => {
+            let last: usize = counts[..=changed].iter().map(|&c| usize::from(c)).sum::<usize>() - 1;
+            let mut kept = setup.squares.clone();
+            kept.remove(last);
+            kept
+        }
+    };
+    Some(Setup {
+        sides,
+        stage: n,
+        squares,
+        ..setup.clone()
     })
 }
 

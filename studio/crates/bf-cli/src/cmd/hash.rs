@@ -2,12 +2,17 @@
 //! `studio/replay/hashes.txt` writes them (the winner as the fighter's index, `-` for none; the hash is the
 //! recording's content hash over every event and every per-frame value). Two PCs or two builds that give the same
 //! lines fight the same fights.
+//!
+//! A Stage Dive file gives `left right seed winner t_ko n_turns hash` for each seed, the winner as the side's number
+//! and the hash over the match's JSON (as `sim --out` writes it).
 
 use std::path::PathBuf;
 
+use bf_core::fightfile::{FightFile, Game};
 use serde_json::{Value, json};
 
-use crate::{Ctx, Done, load_fight, num, say, say_json, stopped};
+use crate::cmd::dive;
+use crate::{Ctx, Done, content_checked, num, read_fight, say, say_json, stopped};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -31,7 +36,11 @@ fn seed_list(text: &str) -> Result<Seeds, String> {
 }
 
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
-    let ff = load_fight(&a.fight)?;
+    let (ff, _) = read_fight(&a.fight)?;
+    if ff.game == Game::StageDive {
+        return run_dive(a, ctx, &ff);
+    }
+    content_checked(&ff, &a.fight)?;
     let mut fights: Vec<Value> = Vec::new();
     for &seed in &a.seeds.0 {
         stopped(ctx, "the hashing")?;
@@ -59,6 +68,40 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
     }
     if ctx.json {
         say_json(&json!({"fighters": ff.fighters, "fights": fights}));
+    }
+    Ok(())
+}
+
+/// A Stage Dive file's replay lines: each seed's match, recorded, hashed over its JSON.
+fn run_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
+    dive::checked(ff, &a.fight)?;
+    let mut fights: Vec<Value> = Vec::new();
+    for &seed in &a.seeds.0 {
+        stopped(ctx, "the hashing")?;
+        let m = dive::play(ff, &a.fight, seed, true)?;
+        let hash = dive::match_hash(&m)?;
+        if ctx.json {
+            fights.push(json!({
+                "seed": seed,
+                "winner": m.winner,
+                "t_ko": m.t_ko.map(num),
+                "turns": m.turns.len(),
+                "hash": hash,
+            }));
+        } else {
+            let or_dash = |x: Option<String>| x.unwrap_or_else(|| "-".to_string());
+            say(&format!(
+                "{} {} {seed} {} {} {} {hash}",
+                ff.fighters[0],
+                ff.fighters[1],
+                or_dash(m.winner.map(|w| w.to_string())),
+                or_dash(m.t_ko.map(|t| t.to_string())),
+                m.turns.len(),
+            ));
+        }
+    }
+    if ctx.json {
+        say_json(&json!({"fighters": ff.fighters, "sides": ff.dive.sides, "fights": fights}));
     }
     Ok(())
 }

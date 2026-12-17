@@ -1700,3 +1700,103 @@ fn frame_draws_a_stage_dive() {
     let line = ran.refused("a recording");
     assert!(line.contains("Stage Dive") && line.contains("--seed"), "{line}");
 }
+
+/// The Stage Dive squads sample: three Flutes against three Euphoniums, in a line, at 118 bpm.
+fn dive_squads() -> PathBuf {
+    repo_root().join("studio/fights/dive/flutes_vs_euphoniums.toml")
+}
+
+/// `sim` plays a Stage Dive seed, a line a turn, and writes the match as JSON; `search` finds fits for the squads
+/// sample; `story` of the best says it fits, with its turn strip; `hash` gives the same line twice. Every sample
+/// file plays.
+#[test]
+fn stage_dive_sim_story_search() {
+    let root = TempRoot::new("dive sim story search");
+    let file = dive_squads();
+    let out = root.join("match.json");
+    let ran = ballfight(&root.0, &[&"sim", &file, &"--seed", &"3", &"--out", &out]).ok("sim");
+    let lines: Vec<&str> = ran.stdout.lines().collect();
+    assert!(lines[0].starts_with("t1 "), "{}", ran.stdout);
+    assert!(
+        lines.iter().any(|l| l.contains(" walks ") || l.contains(" stays,")),
+        "{}",
+        ran.stdout
+    );
+    assert!(lines.last().unwrap().contains("saved"), "{}", ran.stdout);
+    let m: Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+    let turns = m["turns"].as_array().expect("turns").len();
+    assert!((1..=19).contains(&turns), "{turns} turns");
+    assert_eq!(m["kind"], "squads");
+    assert_eq!(m["fighters"].as_array().unwrap().len(), 6);
+    assert_eq!(lines.len(), turns + 1, "a line a turn and the outcome: {}", ran.stdout);
+    // a recording is boxing's
+    let line = ballfight(&root.0, &[&"story", &file, &"--rec", &ep392()]).refused("a recording");
+    assert!(line.contains("Stage Dive") && line.contains("--seed"), "{line}");
+
+    let found = ballfight(&root.0, &[&"search", &file, &"--max", &"3000", &"--json"]).ok("search");
+    let v = found.json();
+    assert!(v["fits"].as_u64().unwrap() >= 1, "{v}");
+    let best = &v["best"];
+    assert_eq!(best["fits"], true, "{best}");
+    assert_eq!(best["game"], "stage_dive");
+    let seed = best["seed"].as_u64().unwrap().to_string();
+    let told = ballfight(&root.0, &[&"story", &file, &"--seed", &seed]).ok("story");
+    assert!(told.stdout.contains("fits the series: yes"), "{}", told.stdout);
+    assert!(told.stdout.contains("wins by K.O. at"), "{}", told.stdout);
+    assert!(told.stdout.contains("\nturn strip: "), "{}", told.stdout);
+    let told = ballfight(&root.0, &[&"story", &file, &"--seed", &seed, &"--json"]).ok("story --json");
+    let st = told.json();
+    assert_eq!(st["fits"], true);
+    assert_eq!(st["seed"], best["seed"]);
+    assert_eq!(st["score"], best["score"]);
+    assert!(!st["turns"].as_array().unwrap().is_empty());
+
+    let hash = |what: &str| {
+        ballfight(&root.0, &[&"hash", &file, &"--seeds", &"1,2"])
+            .ok(what)
+            .stdout
+    };
+    let once = hash("hash");
+    assert_eq!(once, hash("hash again"));
+    let lines: Vec<&str> = once.lines().collect();
+    assert_eq!(lines.len(), 2, "{once}");
+    assert!(lines[0].starts_with("FLUTE EUPHONIUM 1 "), "{once}");
+    assert_eq!(lines[0].split(' ').count(), 7, "{once}");
+
+    for sample in ["trumpet_vs_tuba_duel", "pairs", "free_for_all"] {
+        let path = repo_root().join(format!("studio/fights/dive/{sample}.toml"));
+        let told = ballfight(&root.0, &[&"story", &path]).ok(sample);
+        assert!(
+            told.stdout.contains("fits the series: yes"),
+            "{sample}: {}",
+            told.stdout
+        );
+    }
+}
+
+/// `balance` of a lopsided squad (three Flutes win under 40 percent against three Trombones) gives the Flutes one
+/// more and tests again; `--write` is refused, as a Stage Dive has no handicap.
+#[test]
+fn stage_dive_balance_adds_one() {
+    let root = TempRoot::new("dive balance");
+    let file = fight_file(&root, "dive.toml", as_stage_dive);
+    let v = ballfight(&root.0, &[&"balance", &file, &"--json"]).ok("balance").json();
+    assert!(v["shares"]["per_side"][0].as_f64().unwrap() < 0.40, "{v}");
+    assert_eq!(v["shares"]["fair"], false);
+    assert_eq!(v["step"]["side"], 0, "{v}");
+    assert_eq!(v["step"]["change"], "one_more");
+    assert_eq!(v["step"]["sides"][0].as_array().unwrap().len(), 4, "{v}");
+    assert_eq!(v["step"]["sides"][1].as_array().unwrap().len(), 3, "{v}");
+    assert_eq!(v["step"]["stage"], 7);
+    assert!(v["second"]["per_side"].is_array(), "{v}");
+    let made = v["verdict"].as_str().unwrap();
+    assert!(made == "fair" || made == "cant_make", "{v}");
+    let text = ballfight(&root.0, &[&"balance", &file]).ok("balance text").stdout;
+    assert!(text.contains("A (FLUTE x3) gets one more"), "{text}");
+    assert!(
+        text.contains("second test") && (text.contains("Fair") || text.contains("Can't make")),
+        "{text}"
+    );
+    let line = ballfight(&root.0, &[&"balance", &file, &"--write"]).refused("--write");
+    assert!(line.contains("Stage Dive") && line.contains("handicap"), "{line}");
+}
