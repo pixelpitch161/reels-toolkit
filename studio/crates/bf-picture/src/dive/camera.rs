@@ -15,7 +15,7 @@
 //! The hit stop ([`picture_time`]): on the first push of each turn that pushes someone, the picture holds for a
 //! sixteenth note, then catches up over the next sixteenth. The music and the camera run on.
 
-use bf_stagedive::kit::Form;
+use bf_stagedive::kit::{Form, Shape};
 use bf_stagedive::power::What;
 use bf_stagedive::record::{Match, Out, TimedEvent, Turn, TurnPlay};
 use bf_stagedive::stage::{Dir, Sq};
@@ -23,6 +23,7 @@ use bf_stagedive::time::VIDEO;
 use bf_stagedive::world::MoveEnd;
 
 use super::places::Places;
+use super::powers::own_shape;
 use super::stage::Geo;
 use crate::config::{H, W, lerp};
 
@@ -202,29 +203,21 @@ fn first_hit(turn: &Turn) -> Option<f64> {
 
 /// The world point of the hands that catch the dive `o`: just past the edge it went over, in the crowd (on the
 /// square itself when it fell into a hole).
-pub(super) fn catch_spot(geo: &Geo, turn: &Turn, o: &Out) -> (f64, f64) {
+pub(super) fn catch_spot(m: &Match, geo: &Geo, places: &Places, turn: &Turn, o: &Out) -> (f64, f64) {
     let (c, r) = (f64::from(o.over.c), f64::from(o.over.r));
     if o.hole {
         return geo.ball_at(c, r);
     }
-    let d = out_dir(geo, turn, o);
+    let d = out_dir(m, geo, places, turn, o);
     let (dc, dr) = (f64::from(d.dc), f64::from(d.dr));
     let (x, y) = geo.ball_at(c + dc * 0.9, r + dr * 0.9);
     (x + dc * 6.0, y + geo.face() + 18.0)
 }
 
-/// The way the fighter of the out `o` (over an edge, not into a hole) went off: its path's last step when that
-/// leaves the stage, else the open edge it stood on (the front first).
-pub(super) fn out_dir(geo: &Geo, turn: &Turn, o: &Out) -> Dir {
+/// The way the fighter of the out `o` (over an edge, not into a hole) went off: the way the record shows it went
+/// ([`went`]) when that leaves the stage, else the open edge it stood on (the front first).
+pub(super) fn out_dir(m: &Match, geo: &Geo, places: &Places, turn: &Turn, o: &Out) -> Dir {
     let last = geo.n as i8 - 1;
-    // the way it went: its path's last step, else the open edge it stood on
-    let path_dir = turn.events.iter().find_map(|e| match &e.what {
-        What::Moved(m) | What::Thrown(m) if m.who == o.who && matches!(m.end, MoveEnd::Out { .. }) => {
-            let n = m.path.len();
-            (n >= 2).then(|| Dir::of(m.path[n - 2], m.path[n - 1])).flatten()
-        }
-        _ => None,
-    });
     let edge = if o.over.r == last {
         Dir::S
     } else if o.over.c == 0 {
@@ -234,7 +227,69 @@ pub(super) fn out_dir(geo: &Geo, turn: &Turn, o: &Out) -> Dir {
     } else {
         Dir::S
     };
-    path_dir.filter(|d| d.dr >= 0 && past(geo, o.over, *d)).unwrap_or(edge)
+    went(m, places, turn, o)
+        .filter(|d| d.dr >= 0 && past(geo, o.over, *d))
+        .unwrap_or(edge)
+}
+
+/// The way the fighter of the out `o` went off its last square (over an edge or into a hole), as the record shows
+/// it: its path's last step; for a throw whose path is only the square it was picked up from, over the thrower's
+/// square (`over`), the throw's way; for a spin, from the square it fell from (`over`) to the one its notch round
+/// the spinner would take it to (clockwise or not: the one off the stage, or onto a hole), or, sent off by the
+/// spin's shove after its notch, straight away from the spinner. `None` when the record does not show it.
+pub(super) fn went(m: &Match, places: &Places, turn: &Turn, o: &Out) -> Option<Dir> {
+    let (e, mv, thrown) = turn.pops.iter().chain(&turn.events).find_map(|e| match &e.what {
+        What::Moved(mv) if mv.who == o.who && matches!(mv.end, MoveEnd::Out { .. }) => Some((e, mv, false)),
+        What::Thrown(mv) if mv.who == o.who && matches!(mv.end, MoveEnd::Out { .. }) => Some((e, mv, true)),
+        _ => None,
+    })?;
+    let n = mv.path.len();
+    if n >= 2 {
+        return Dir::of(mv.path[n - 2], mv.path[n - 1]);
+    }
+    let from = *mv.path.first()?;
+    if thrown {
+        return Dir::of(from, o.over);
+    }
+    // a spin's: only in the turn's play, by a mover whose own move spins
+    if !turn.events.iter().any(|x| std::ptr::eq(x, e)) {
+        return None;
+    }
+    let i = m.turns.iter().position(|x| x.n == turn.n)?;
+    let spinner = turn.mover.filter(|_| own_shape(m, i) == Some(Shape::Spin))?;
+    let me = places.at(spinner, e.t_strike - 1e-6)?;
+    let d = Dir::of(me, from).filter(|_| (from.c - me.c).abs().max((from.r - me.r).abs()) == 1)?;
+    // its first move in this push is the notch; a second, the shove outward
+    let first = turn.events.iter().find_map(|x| match &x.what {
+        What::Moved(other) if other.who == o.who && x.t == e.t => Some(std::ptr::eq(x, e)),
+        _ => None,
+    });
+    if first != Some(true) {
+        return Some(d);
+    }
+    let n = m.stage as i8;
+    let off = |s: Sq| s.c < 0 || s.c >= n || s.r >= n;
+    let holes = |s: Sq| turn.floor.holes.contains(&s);
+    let notches = [d.cw(), d.ccw()].map(|k| me + k);
+    // which way it turned: as the others on the ring turned, if any did
+    let cw = turn.events.iter().find_map(|x| match &x.what {
+        What::Moved(other) if x.t == e.t && other.who != o.who && other.path.len() == 2 => {
+            let (a, b) = (Dir::of(me, other.path[0])?, Dir::of(me, other.path[1])?);
+            (a.cw() == b || a.ccw() == b).then_some(a.cw() == b)
+        }
+        _ => None,
+    });
+    let to = if o.hole {
+        let open: Vec<Sq> = notches.into_iter().filter(|&s| holes(s)).collect();
+        match (open.as_slice(), cw) {
+            ([one], _) => *one,
+            ([_, _], Some(cw)) => notches[usize::from(!cw)],
+            _ => return None,
+        }
+    } else {
+        *notches.iter().find(|&&s| off(s))?
+    };
+    Dir::of(from, to)
 }
 
 /// Whether a step from `s` along `d` leaves the stage.
@@ -390,7 +445,7 @@ pub fn cam_plan(m: &Match) -> Vec<CamKey> {
         if let Some(o) = dive {
             // still until the dive is struck, then onto the hands as it lands
             keys.hold(o.t - beat);
-            let (x, y) = catch_spot(&geo, turn, o);
+            let (x, y) = catch_spot(m, &geo, &places, turn, o);
             keys.to(
                 o.t.max(done) + beat / 2.0,
                 Shot {

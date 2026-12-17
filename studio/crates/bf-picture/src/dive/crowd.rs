@@ -14,6 +14,7 @@ use bf_stagedive::record::{Match, TurnPlay};
 use super::camera::catch_spot;
 use super::fighters::{BallLook, ball, seg};
 use super::pen::Pen;
+use super::places::Places;
 use super::sprites::{BallSprites, RequestArt};
 use super::stage::{CROWD, Geo, INK, mix};
 use crate::camera::V3;
@@ -70,6 +71,7 @@ impl Crowd {
     pub fn new(m: &Match, geo: &Geo) -> Crowd {
         let mut catches: Vec<Catch> = Vec::new();
         let mut dives = Vec::new();
+        let places = Places::new(m);
         for (i, turn) in m.turns.iter().enumerate() {
             for o in &turn.outs {
                 let spot = if o.hole {
@@ -77,7 +79,7 @@ impl Crowd {
                     (geo.tc(f64::from(o.over.c), 0.0).0, geo.front() + geo.face() + 18.0)
                 } else {
                     dives.push(o.t);
-                    catch_spot(geo, turn, o)
+                    catch_spot(m, geo, &places, turn, o)
                 };
                 let end = m.turns[i + 1..]
                     .iter()

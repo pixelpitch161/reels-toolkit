@@ -20,6 +20,7 @@ use bf_stagedive::world::MoveEnd;
 use super::camera::out_dir;
 use super::fighters::{Fighters, flash, seg};
 use super::pen::Pen;
+use super::places::Places;
 use super::stage::{Geo, INK, LED_TOP, mix};
 use crate::bold::px;
 use crate::camera::V3;
@@ -157,13 +158,14 @@ impl FloorMarks {
             skids: Vec::new(),
             bumps: Vec::new(),
         };
+        let places = Places::new(m);
         for (i, turn) in m.turns.iter().enumerate() {
-            marks.turn(m, i, turn);
+            marks.turn(m, &places, i, turn);
         }
         marks
     }
 
-    fn turn(&mut self, m: &Match, i: usize, turn: &Turn) {
+    fn turn(&mut self, m: &Match, places: &Places, i: usize, turn: &Turn) {
         let later = &m.turns[i + 1..];
         let side_of = |f: usize| m.fighters.get(f).map_or(0, |x| x.side);
         // when a fighter leaves the stage after `t`, or the round ends
@@ -249,7 +251,7 @@ impl FloorMarks {
             self.marks.push((sq, turn.t_one, mover));
         }
         for o in turn.outs.iter().filter(|o| !o.hole) {
-            let d = out_dir(&self.geo, turn, o);
+            let d = out_dir(m, &self.geo, places, turn, o);
             self.skids.push((o.over, d, o.t - self.beat / 2.0, o.who));
         }
     }

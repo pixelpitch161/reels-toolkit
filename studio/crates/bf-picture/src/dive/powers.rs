@@ -230,6 +230,26 @@ pub fn look_of(name: &str) -> Option<Look> {
     })
 }
 
+/// The shape of the own move the mover of `m.turns[i]` played, if it played one: its power's, or, for a special
+/// that pushes as its own move (two, three or many pushes, a guard, a freeze, YOUR OWN SIZE), the shape of the power
+/// the special used ([`fired`]).
+pub(super) fn own_shape(m: &Match, i: usize) -> Option<Shape> {
+    let turn = m.turns.get(i)?;
+    let shape = |f: usize| kit(&m.fighters.get(f)?.name).map(|k| tuned(k).shape);
+    match &turn.play {
+        TurnPlay::Move | TurnPlay::Nobody => shape(turn.mover?),
+        TurnPlay::Special { .. } => {
+            let (sp, power) = fired(m, i)?;
+            let own_move = matches!(
+                sp.form,
+                Form::TwoPushes | Form::ThreePushes | Form::ManyPushes | Form::Guard | Form::Freeze
+            ) || (sp.form == Form::Trick && sp.own == Own::MakeLight);
+            own_move.then(|| shape(power)).flatten()
+        }
+        _ => None,
+    }
+}
+
 /// A fighter a strike moved.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit {

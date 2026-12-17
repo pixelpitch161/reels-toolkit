@@ -16,8 +16,9 @@ use bf_stagedive::stage::{Dir, Sq};
 use bf_stagedive::time::TurnTimes;
 use bf_stagedive::world::{MoveEnd, Moved};
 
-use super::camera::out_dir;
+use super::camera::{out_dir, went};
 use super::pen::Pen;
+use super::places::Places;
 use super::sprites::BallSprites;
 use super::stage::{Geo, INK, mix};
 use crate::camera::V3;
@@ -191,8 +192,9 @@ impl Fighters {
             spins: Vec::new(),
         };
         let mut now: Vec<Option<Sq>> = starts.iter().map(|&s| Some(s)).collect();
+        let places = Places::new(m);
         for turn in &m.turns {
-            fs.turn(m, turn, &starts, &mut now);
+            fs.turn(m, &places, turn, &starts, &mut now);
         }
         for list in &mut fs.segs {
             list.sort_by(|a, b| a.t0.total_cmp(&b.t0));
@@ -200,7 +202,7 @@ impl Fighters {
         fs
     }
 
-    fn turn(&mut self, m: &Match, turn: &Turn, starts: &[Sq], now: &mut [Option<Sq>]) {
+    fn turn(&mut self, m: &Match, places: &Places, turn: &Turn, starts: &[Sq], now: &mut [Option<Sq>]) {
         let beat = self.beat;
         let mut list: Vec<(f64, Change)> = Vec::new();
         let kind = |w: &What| match w {
@@ -253,13 +255,14 @@ impl Fighters {
                         let lead = (o.t - t0).max(0.0);
                         let travel = (lead * 0.5).max(0.0);
                         if k == Kind::Throw {
+                            // over the thrower's head to the square it goes off from, then over the edge
                             self.push(
                                 f,
                                 t0,
                                 t0 + travel,
                                 How::Arc {
                                     from,
-                                    to: last,
+                                    to: over,
                                     lift: 2.2,
                                     turns: 1.0,
                                 },
@@ -275,7 +278,7 @@ impl Fighters {
                                 },
                             );
                         }
-                        self.off(turn, o, over, hole, t0 + travel, o.t);
+                        self.off(m, places, turn, o, over, hole, t0 + travel, o.t);
                         offed.push(f);
                         now[f] = None;
                         continue;
@@ -346,7 +349,7 @@ impl Fighters {
                     if !offed.contains(&o.who) {
                         let from = now[o.who].unwrap_or(o.over);
                         let t0 = o.t - beat / 2.0;
-                        self.off(turn, o, from, o.hole, t0, o.t);
+                        self.off(m, places, turn, o, from, o.hole, t0, o.t);
                     }
                     now[o.who] = None;
                 }
@@ -425,13 +428,14 @@ impl Fighters {
     }
 
     /// The dive of the out `o` from square `from`, setting off at `t0` and landing at `land`.
-    fn off(&mut self, turn: &Turn, o: &Out, from: Sq, hole: bool, t0: f64, land: f64) {
+    #[allow(clippy::too_many_arguments)]
+    fn off(&mut self, m: &Match, places: &Places, turn: &Turn, o: &Out, from: Sq, hole: bool, t0: f64, land: f64) {
         let fall = (FALL_BEATS * self.beat).min((land - t0) / 2.0);
         let edge = land - fall;
         let dir = if hole {
-            hole_step(turn, o, from)
+            hole_step(turn, from, went(m, places, turn, o))
         } else {
-            let d = out_dir(&self.geo, turn, o);
+            let d = out_dir(m, &self.geo, places, turn, o);
             (f64::from(d.dc), f64::from(d.dr))
         };
         self.push(o.who, t0, land, How::Off { from, dir, hole, edge });
@@ -697,9 +701,9 @@ fn windup(pen: &mut Pen, c: (f64, f64), r: f64, k: f64, ring: V3, t: f64, w: &Wi
     }
 }
 
-/// The way into the hole of a hole out `o` from `from`, in squares: onto the next square when its path or the
-/// floor says the hole is there, else none (the square gave way under it).
-fn hole_step(turn: &Turn, o: &Out, from: Sq) -> (f64, f64) {
+/// The way into the hole of a hole out from `from`, in squares: onto the next square the way it `went` when the
+/// hole is there, else onto a hole next to it, else none (the square gave way under it).
+fn hole_step(turn: &Turn, from: Sq, went: Option<Dir>) -> (f64, f64) {
     let holes: Vec<Sq> = turn
         .floor
         .holes
@@ -710,14 +714,7 @@ fn hole_step(turn: &Turn, o: &Out, from: Sq) -> (f64, f64) {
     if holes.contains(&from) {
         return (0.0, 0.0);
     }
-    let path_dir = turn.events.iter().chain(&turn.pops).find_map(|e| match &e.what {
-        What::Moved(mv) | What::Thrown(mv) if mv.who == o.who => {
-            let n = mv.path.len();
-            (n >= 2).then(|| Dir::of(mv.path[n - 2], mv.path[n - 1])).flatten()
-        }
-        _ => None,
-    });
-    let d = path_dir
+    let d = went
         .filter(|&d| holes.contains(&(from + d)))
         .or_else(|| Dir::ALL8.into_iter().find(|&d| holes.contains(&(from + d))));
     d.map_or((0.0, 0.0), |d| (f64::from(d.dc), f64::from(d.dr)))
@@ -762,5 +759,153 @@ mod tests {
             );
         }
         assert!(!fs.windups.is_empty());
+    }
+
+    /// A hand-made 5 x 5 match of one turn: fighter 0 (side 0) plays `events` with its own power, sending fighter 1
+    /// (side 1) off over `over` on the one.
+    fn one_turn(fighters: &[(&str, u8, (i8, i8))], events: Vec<What>, over: Sq) -> Match {
+        use bf_stagedive::kit::Size;
+        use bf_stagedive::lineup::Kind;
+        use bf_stagedive::record::{FighterInfo, Floor};
+        use bf_stagedive::time::{Clock, VIDEO};
+        let clock = Clock::of_tempo(30.0 * 240.0 / VIDEO);
+        let (t_start, t_one, t_end) = (clock.t_aim(1), clock.t_one(1), clock.t_end(1));
+        let beat = clock.bar / 4.0;
+        let events = events
+            .into_iter()
+            .map(|what| {
+                let out = matches!(&what, What::Moved(mv) | What::Thrown(mv) if matches!(mv.end, MoveEnd::Out { .. }));
+                TimedEvent {
+                    t: t_one,
+                    t_strike: if out { t_one - beat } else { t_one },
+                    what,
+                }
+            })
+            .collect();
+        Match {
+            kind: Kind::Squads,
+            stage: 5,
+            seed: 0,
+            clock,
+            fighters: fighters
+                .iter()
+                .map(|&(name, side, (c, r))| FighterInfo {
+                    side,
+                    name: name.to_string(),
+                    size: Size::Medium,
+                    start: Sq::new(c, r),
+                })
+                .collect(),
+            order: vec![0, 1],
+            turns: vec![Turn {
+                n: 1,
+                round: 1,
+                side: 0,
+                mover: Some(0),
+                t_start,
+                t_one,
+                t_end,
+                play: TurnPlay::Move,
+                pops: Vec::new(),
+                steps: Vec::new(),
+                events,
+                falls: Vec::new(),
+                outs: vec![Out {
+                    t: t_one,
+                    who: 1,
+                    by: Some(0),
+                    over,
+                    hole: false,
+                    friendly: false,
+                }],
+                on_stage: vec![1, 0],
+                teetering: Vec::new(),
+                floor: Floor::default(),
+            }],
+            unlocks: Vec::new(),
+            rounds: Vec::new(),
+            winner: Some(0),
+            ko_turn: Some(1),
+            t_ko: Some(t_one),
+        }
+    }
+
+    /// Fighter 1's dive in `m`: the way it falls, and where the camera's hands catch it.
+    fn dive_of(m: &Match) -> ((f64, f64), (f64, f64)) {
+        let geo = Geo::new(m.stage);
+        let fs = Fighters::new(m, &geo);
+        let (turn, o) = (&m.turns[0], &m.turns[0].outs[0]);
+        let fall = fs
+            .pose(1, o.t - 1e-3)
+            .and_then(|p| p.fall)
+            .expect("falling as it lands");
+        (
+            fall.1,
+            super::super::camera::catch_spot(m, &geo, &Places::new(m), turn, o),
+        )
+    }
+
+    #[test]
+    fn spun_and_thrown_off_a_corner_dive_the_way_they_were_sent() {
+        let geo = Geo::new(5);
+        let out = |who: usize, from: (i8, i8)| Moved {
+            who,
+            path: vec![Sq::new(from.0, from.1)],
+            end: MoveEnd::Out {
+                over: Sq::new(from.0, from.1),
+                hole: false,
+            },
+        };
+        // TURNTABLES on (0, 3) spins clockwise: the fighter on the corner (0, 4) turns a notch west, off the side
+        let m = one_turn(
+            &[("TURNTABLES", 0, (0, 3)), ("TUBA", 1, (0, 4))],
+            vec![What::Moved(out(1, (0, 4)))],
+            Sq::new(0, 4),
+        );
+        let (dir, catch) = dive_of(&m);
+        assert_eq!(dir, (-1.0, 0.0), "spun west off the side");
+        assert!(catch.0 < geo.x0, "caught on the left: {catch:?}");
+        // TURNTABLES on (1, 4) spins anticlockwise: the corner's fighter turns a notch south, off the front
+        let m = one_turn(
+            &[("TURNTABLES", 0, (1, 4)), ("TUBA", 1, (0, 4))],
+            vec![What::Moved(out(1, (0, 4)))],
+            Sq::new(0, 4),
+        );
+        let (dir, catch) = dive_of(&m);
+        assert_eq!(dir, (0.0, 1.0), "spun south off the front");
+        assert!(catch.0 > geo.x0 && catch.1 > geo.front(), "caught in front: {catch:?}");
+        // the CELLO on the corner (0, 4) throws its east neighbour west over its head: out over the CELLO's square
+        let thrown = Moved {
+            who: 1,
+            path: vec![Sq::new(1, 4)],
+            end: MoveEnd::Out {
+                over: Sq::new(0, 4),
+                hole: false,
+            },
+        };
+        let m = one_turn(
+            &[("CELLO", 0, (0, 4)), ("TUBA", 1, (1, 4))],
+            vec![What::Thrown(thrown)],
+            Sq::new(0, 4),
+        );
+        let (dir, catch) = dive_of(&m);
+        assert_eq!(dir, (-1.0, 0.0), "thrown west off the side");
+        assert!(catch.0 < geo.x0, "caught on the left: {catch:?}");
+        // and through the air it goes west over the CELLO, never back onto its own square: no hop in place, no jump
+        let fs = Fighters::new(&m, &geo);
+        let (e, o) = (&m.turns[0].events[0], &m.turns[0].outs[0]);
+        let mut was = f64::INFINITY;
+        for i in 1..=40 {
+            let t = e.t_strike + (o.t - e.t_strike) * f64::from(i) / 41.0;
+            let Some(p) = fs.pose(1, t) else { continue };
+            assert!(p.c <= was + 1e-9, "at {t:.3} it went back east to {:.2}", p.c);
+            assert!(
+                was == f64::INFINITY || was - p.c < 0.4,
+                "at {t:.3} it jumped from {was:.2} to {:.2}",
+                p.c
+            );
+            was = p.c;
+        }
+        assert!(was < 0.0, "it went over the west edge: {was:.2}");
     }
 }
