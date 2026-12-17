@@ -218,7 +218,7 @@ fn opening(k: usize, score: &BarScore, sheet: &Idiom, harmony: &Harmony, s16: f6
 /// the note on top and under it the chord's nearest tones inside the instrument's tune range, one a ball, the chord
 /// [`TOGETHER_DB`] over the note alone. A kit, and a note with no chord tone under it in the range, play in unison;
 /// a grace note keeps its single voice.
-fn together(
+pub(super) fn together(
     notes: &mut Vec<WrittenNote>,
     team: usize,
     (from, to): (f64, f64),
@@ -301,6 +301,7 @@ mod tests {
                 pops: Vec::new(),
                 low_sting: None,
                 ramp: (f64::from(n - 1) / f64::from(first - 4)).min(1.0),
+                ..BarTurn::default()
             })
             .collect();
         (ff, sound)

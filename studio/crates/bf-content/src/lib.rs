@@ -16,6 +16,7 @@ pub mod composer;
 pub mod composer2;
 pub mod designs;
 mod dive_picture;
+pub mod dive_soundtrack;
 mod error;
 pub mod fighters;
 pub mod fit;
@@ -32,6 +33,7 @@ pub use bar_soundtrack::{BarLevels, BarSound, bar_fighter_buses, bar_levels, bar
 pub use cards::{FighterCard, Section, ThemeCard, card, note_name, pair_rule_text, section, shown_order, theme_card};
 pub use designs::latest_design;
 pub use dive_picture::build_dive_picture;
+pub use dive_soundtrack::{DiveLevels, DiveSound, build_dive_soundtrack, dive_levels, dive_match};
 pub use error::ContentError;
 pub use fighters::look_for;
 pub use pair_rules::pair_rules;
