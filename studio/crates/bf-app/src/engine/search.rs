@@ -746,6 +746,7 @@ mod tests {
                 max_gap: 3.0,
                 lows: vec![],
                 lead: vec![(9.5, -10.0), (12.0, 4.5)],
+                turns: vec![],
             },
             verdict: Verdict {
                 fits: false,

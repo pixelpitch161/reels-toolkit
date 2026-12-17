@@ -631,6 +631,7 @@ dependencies = [
 name = "bf-story"
 version = "1.28.0"
 dependencies = [
+ "bf-barfight",
  "bf-core",
  "bf-sim",
  "bf-testdata",

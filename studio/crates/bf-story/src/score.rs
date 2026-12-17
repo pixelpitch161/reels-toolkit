@@ -82,7 +82,13 @@ impl BeatSheet {
 /// `x` written with two decimals, or more when two would round it onto the right side of its limit: the shown
 /// value always still fails (`above`: it must show greater than `limit`; else less than it).
 fn past(x: f64, limit: f64, above: bool) -> String {
-    for digits in 2..=17 {
+    past_from(x, limit, above, 2)
+}
+
+/// [`past`] from `fewest` decimals: `x` written with `fewest` decimals, or more when that would round it onto the
+/// right side of its limit.
+pub(crate) fn past_from(x: f64, limit: f64, above: bool, fewest: usize) -> String {
+    for digits in fewest..=17 {
         let text = format!("{x:.digits$}");
         let shown: f64 = text.parse().unwrap_or(x);
         if (above && shown > limit) || (!above && shown < limit) {
@@ -208,6 +214,7 @@ mod tests {
             max_gap: 1.3499999999999996,
             lows: vec!["PEDAL TONE".into(), "PICCOLO".into()],
             lead: vec![],
+            turns: vec![],
         }
     }
 

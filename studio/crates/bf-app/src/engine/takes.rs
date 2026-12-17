@@ -1360,6 +1360,7 @@ mod tests {
             max_gap: 3.0,
             lows: Vec::new(),
             lead: Vec::new(),
+            turns: Vec::new(),
         };
         let m = markers(&story, &show);
         let want: Vec<(f32, String)> = [

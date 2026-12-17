@@ -10,8 +10,12 @@
 //! takes a game's own fight as a closure, [`search_by`], [`stats_by`] and [`auto_balance_by`] (with the game's
 //! [`BalanceTarget`]), so every game the Studio plays is searched, counted and balanced the same way; the forms
 //! without are boxing's.
+//!
+//! [`bar`] is Bar Fight's: a match's story and verdict ([`bar_story`], [`bar::judge`]), its fight of a seed for those
+//! forms ([`fight_bar`]) and its balance target ([`bar_balance_target`]).
 
 pub mod balance;
+pub mod bar;
 pub mod filters;
 pub mod score;
 pub mod search;
@@ -22,6 +26,7 @@ pub use balance::{
     BALANCE_SEED0, BalancePlan, BalanceProgress, BalanceResult, BalanceRound, BalanceStep, BalanceTarget, KoBy,
     auto_balance, auto_balance_by, auto_balance_with, in_band, in_band_for,
 };
+pub use bar::{BarSheet, TurnMark, bar_balance_target, bar_story, fight_bar};
 pub use filters::Filters;
 pub use score::{BeatSheet, Verdict, score};
 pub use search::{

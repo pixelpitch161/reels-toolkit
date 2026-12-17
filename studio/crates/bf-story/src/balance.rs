@@ -31,7 +31,7 @@ use bf_sim::Setup;
 
 use crate::score::BeatSheet;
 use crate::search::{Candidate, Halt, fight_of};
-use crate::stats::{Stats, stats_by};
+use crate::stats::{NO_KO_T, Stats, stats_by};
 
 /// The first balance seed.
 pub const BALANCE_SEED0: u64 = 1 << 40;
@@ -91,10 +91,11 @@ pub enum KoBy {
 /// - the win share is of the decided fights alone: a fight with no winner is neither a win nor a loss for either
 ///   side ([`Stats::win_share`]);
 /// - in the K.O. figure, by the median or by the mean, a fight with no K.O. counts as a K.O. at
-///   [`NO_KO_T`](crate::stats::NO_KO_T) (99 s): late, so round B raises the scale for a pairing whose fights often
-///   run out of time.
+///   [`NO_KO_T`] (99 s), or in the mean at the target's own time for it ([`BalanceTarget::no_ko`]): late either way,
+///   so round B raises the scale for a pairing whose fights often run out of time.
 ///
-/// Both rules are boxing's (the kit's) as they always were, so a target has no setting for them.
+/// Both rules are boxing's (the kit's) as they always were; a target can only move the time a fight with no K.O.
+/// counts at in the mean.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BalanceTarget {
     /// Round A aims at this share of the decided fights for the left side (boxing: half).
@@ -109,24 +110,37 @@ pub struct BalanceTarget {
     pub band_win: (f64, f64),
     /// ... and the K.O. figure comes in this window, in seconds, both ends included (boxing: 49 to 52 s).
     pub band_ko: (f64, f64),
+    /// When a fight with no K.O. counts as a K.O. in the mean ([`KoBy::Mean`]), in seconds: `None` for the stats'
+    /// own [`NO_KO_T`] (99 s; boxing's). The median is read as the stats give it, whatever this is.
+    ///
+    /// It is read off the stats as they are ([`BalanceTarget::ko_of`]): the share of fights with no winner
+    /// ([`Stats::no_ko_share`]) moves from [`NO_KO_T`] to this time. So a game whose target sets it gives a fight a
+    /// K.O. time exactly when it gives it a winner, as boxing and Bar Fight do.
+    pub no_ko: Option<f64>,
 }
 
 impl BalanceTarget {
     /// Boxing's target, the kit's aim: half the wins and a median K.O. at 50.5 s, in the band at 40 to 60 % and 49
-    /// to 52 s ([`TARGET_WIN_SHARE`], [`TARGET_KO`], [`BAND_WIN_SHARE`], [`BAND_KO`]).
+    /// to 52 s ([`TARGET_WIN_SHARE`], [`TARGET_KO`], [`BAND_WIN_SHARE`], [`BAND_KO`]); a fight with no K.O. counts at
+    /// the stats' own [`NO_KO_T`].
     pub const BOXING: BalanceTarget = BalanceTarget {
         win_share: TARGET_WIN_SHARE,
         ko: TARGET_KO,
         ko_by: KoBy::Median,
         band_win: BAND_WIN_SHARE,
         band_ko: BAND_KO,
+        no_ko: None,
     };
 
-    /// The K.O. figure of `stats` that this target reads.
-    fn ko_of(&self, stats: &Stats) -> f64 {
-        match self.ko_by {
-            KoBy::Median => stats.ko_median,
-            KoBy::Mean => stats.ko_mean,
+    /// The K.O. figure of `stats` that this target aims round B at and its band reads: the median, or the mean with
+    /// each fight with no K.O. counted at [`BalanceTarget::no_ko`] where it is set. What a balance's figures are shown
+    /// by, next to [`BalanceTarget::ko`].
+    pub fn ko_of(&self, stats: &Stats) -> f64 {
+        match (self.ko_by, self.no_ko) {
+            (KoBy::Median, _) => stats.ko_median,
+            (KoBy::Mean, None) => stats.ko_mean,
+            // each fight with no K.O. moves from NO_KO_T to `t`: its share of the sum, moved
+            (KoBy::Mean, Some(t)) => stats.ko_mean - stats.no_ko_share * (NO_KO_T - t),
         }
     }
 }
@@ -383,14 +397,71 @@ mod tests {
         assert!(!in_band(&figures(f64::NAN, 50.5)));
     }
 
+    /// Boxing's target is the kit's aim, written out: half the wins, a median K.O. at 50.5 s, in the band at 40 to 60 %
+    /// and 49 to 52 s, a fight with no K.O. at the stats' own time.
     #[test]
     fn boxing_target_is_today() {
         let t = BalanceTarget::BOXING;
-        assert_eq!(t.win_share, TARGET_WIN_SHARE);
-        assert_eq!(t.ko, TARGET_KO);
+        assert_eq!(t.win_share, 0.5);
+        assert_eq!(t.ko, 50.5);
         assert_eq!(t.ko_by, KoBy::Median);
-        assert_eq!(t.band_win, BAND_WIN_SHARE);
-        assert_eq!(t.band_ko, BAND_KO);
+        assert_eq!(t.band_win, (0.40, 0.60));
+        assert_eq!(t.band_ko, (49.0, 52.0));
+        assert_eq!(t.no_ko, None);
+    }
+
+    /// A target with its own time for a fight with no K.O. counts each such fight there in the mean, as if the stats
+    /// had summed it there; without one, and in the median, the stats' own figure is read.
+    #[test]
+    fn a_target_counts_a_fight_with_no_ko_at_its_own_time() {
+        use crate::stats::Outcome;
+        let row = |winner, t_ko| Outcome {
+            winner,
+            t_ko,
+            lead_changes: 0,
+            fits: false,
+        };
+        // the stats' times are [50, 52, 99, 99]: mean 75, median 75.5; at 61 s the mean is (50 + 52 + 61 + 61) / 4
+        let stats = Stats::of(&[
+            row(Some(0), Some(50.0)),
+            row(None, None),
+            row(Some(1), Some(52.0)),
+            row(None, None),
+        ])
+        .unwrap();
+        assert_eq!((stats.ko_mean, stats.ko_median, stats.no_ko_share), (75.0, 75.5, 0.5));
+        let by_mean = BalanceTarget {
+            ko: 56.0,
+            ko_by: KoBy::Mean,
+            band_ko: (55.0, 57.0),
+            ..BalanceTarget::BOXING
+        };
+        let at_61 = BalanceTarget {
+            no_ko: Some(61.0),
+            ..by_mean
+        };
+        assert_eq!(by_mean.ko_of(&stats), 75.0);
+        assert_eq!(at_61.ko_of(&stats), 56.0);
+        assert!(in_band_for(&stats, &at_61) && !in_band_for(&stats, &by_mean));
+        // the median is the stats' own, whatever the target's time
+        let median_61 = BalanceTarget {
+            no_ko: Some(61.0),
+            ..BalanceTarget::BOXING
+        };
+        assert_eq!(
+            (BalanceTarget::BOXING.ko_of(&stats), median_61.ko_of(&stats)),
+            (75.5, 75.5)
+        );
+        // with no fight out of time the time changes nothing; on uneven times the figure is the mean of the times with
+        // the fights out of time at 61 s, to the last bits but a few
+        let times = [41.94, 53.47, 54.35, 55.47, 40.66, 57.02];
+        let mut rows: Vec<Outcome> = times.iter().map(|&t| row(Some(0), Some(t))).collect();
+        let all_decided = Stats::of(&rows).unwrap();
+        assert_eq!(at_61.ko_of(&all_decided), all_decided.ko_mean);
+        rows.extend([row(None, None), row(None, None)]);
+        let direct = (times.iter().sum::<f64>() + 2.0 * 61.0) / 8.0;
+        let read = at_61.ko_of(&Stats::of(&rows).unwrap());
+        assert!((read - direct).abs() < 1e-12, "{read} against {direct}");
     }
 
     #[test]
