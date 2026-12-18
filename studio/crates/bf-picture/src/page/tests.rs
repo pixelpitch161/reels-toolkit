@@ -121,16 +121,30 @@ fn wide(turn: &Turn) -> bool {
     )
 }
 
-/// Whether the screen box (`x0`, `y0`, `x1`, `y1`) is inside the safe zone.
-fn in_safe([x0, y0, x1, y1]: [f64; 4]) -> bool {
-    let (sx0, sy0, sx1, sy1) = SAFE;
+/// The part of the screen the camera frames what it shows into (R35, R41): the safe zone from the row under the top
+/// bar and the beat dots down.
+const FRAMED: (i32, i32, i32, i32) = (SAFE.0, hud::UNDER_DOTS, SAFE.2, SAFE.3);
+
+/// Whether the screen box (`x0`, `y0`, `x1`, `y1`) is inside `zone`.
+fn within([x0, y0, x1, y1]: [f64; 4], zone: (i32, i32, i32, i32)) -> bool {
+    let (sx0, sy0, sx1, sy1) = zone;
     let e = 1e-6;
     x0 >= f64::from(sx0) - e && y0 >= f64::from(sy0) - e && x1 <= f64::from(sx1) + e && y1 <= f64::from(sy1) + e
 }
 
-/// The middle of the safe zone, on the screen.
-fn safe_middle() -> (f64, f64) {
-    let (x0, y0, x1, y1) = SAFE;
+/// Whether the screen box (`x0`, `y0`, `x1`, `y1`) is inside the safe zone.
+fn in_safe(b: [f64; 4]) -> bool {
+    within(b, SAFE)
+}
+
+/// Whether the screen box (`x0`, `y0`, `x1`, `y1`) is inside the camera's frame ([`FRAMED`]).
+fn in_frame(b: [f64; 4]) -> bool {
+    within(b, FRAMED)
+}
+
+/// The middle of the camera's frame ([`FRAMED`]), on the screen.
+fn frame_middle() -> (f64, f64) {
+    let (x0, y0, x1, y1) = FRAMED;
     (f64::from(x0 + x1) / 2.0, f64::from(y0 + y1) / 2.0)
 }
 
@@ -517,21 +531,21 @@ fn ko_closes_up_on_the_shooter() {
         for t in [t_ko + bar + bar / 4.0, (t_ko + last_bar) / 2.0, last_bar] {
             let view = cam_at(&keys, t);
             assert!((view.2 - Z_KO).abs() < 1e-9, "{}: zoom {} at {t} s", name(m), view.2);
-            // on the shooter: whole in the safe zone, in its middle as near as the page's edge lets it (the page's
-            // edge on the screen's edge), or as near as keeps it in the safe zone (on the safe zone's edge)
+            // on the shooter: whole in the camera's frame, in its middle as near as the page's edge lets it (the
+            // page's edge on the screen's edge), or as near as keeps it in the frame (on the frame's edge)
             let ball = &m.balls[by];
             let (sx, sy) = to_screen(view, ball.x, ball.y);
             let r = BALL_R * Z_KO;
             assert!(
-                in_safe([sx - r, sy - r, sx + r, sy + r]),
-                "{}: ball {by} at ({sx}, {sy}) is not all in the safe zone",
+                in_frame([sx - r, sy - r, sx + r, sy + r]),
+                "{}: ball {by} at ({sx}, {sy}) is not all in the camera's frame",
                 name(m)
             );
-            let (mx, my) = safe_middle();
+            let (mx, my) = frame_middle();
             let (half_w, half_h) = (W as f64 / 2.0 / Z_KO, H as f64 / 2.0 / Z_KO);
             let edge_x = (view.0 - half_w).abs() < 1e-9 || (view.0 - (PAGE_W - half_w)).abs() < 1e-9;
             let edge_y = (view.1 - half_h).abs() < 1e-9 || (view.1 - (PAGE_H - half_h)).abs() < 1e-9;
-            let (sx0, sy0, sx1, sy1) = SAFE;
+            let (sx0, sy0, sx1, sy1) = FRAMED;
             let rim_x = (sx - r - f64::from(sx0)).abs() < 1e-6 || (sx + r - f64::from(sx1)).abs() < 1e-6;
             let rim_y = (sy - r - f64::from(sy0)).abs() < 1e-6 || (sy + r - f64::from(sy1)).abs() < 1e-6;
             assert!(
@@ -552,9 +566,9 @@ fn ko_closes_up_on_the_shooter() {
     );
 }
 
-/// At each aim the camera frames the shooter and its target ring (as big as the shot's reach) into the safe zone
-/// (R35); only where the two lie too far apart to fit in it even at the whole page's zoom are they on the screen
-/// round it, as far as they lie on the page.
+/// At each aim the camera frames the shooter and its target ring (as big as the shot's reach) into the safe zone under
+/// the top bar and the beat dots (R35, R41); only where the two lie too far apart to fit in it even at the whole page's
+/// zoom are they on the screen round it, as far as they lie on the page.
 #[test]
 fn aim_shows_shooter_and_ring() {
     let (mut aims, mut too_wide) = (0, 0);
@@ -572,10 +586,10 @@ fn aim_shows_shooter_and_ring() {
                 .find(|k| k.t > turn.t_aim && k.t < turn.t_one)
                 .expect("the aim's key");
             let b = screen_box(aim.view(), &on);
-            let (x0, y0, x1, y1) = SAFE;
+            let (x0, y0, x1, y1) = FRAMED;
             if b[2] - b[0] <= f64::from(x1 - x0) && b[3] - b[1] <= f64::from(y1 - y0) {
                 assert!(
-                    in_safe(b),
+                    in_frame(b),
                     "{}: turn {} frames its shooter and ring at {b:?}",
                     name(m),
                     turn.n
@@ -597,12 +611,13 @@ fn aim_shows_shooter_and_ring() {
     }
     assert!(
         aims > 0 && too_wide * 20 < aims,
-        "{too_wide} of {aims} aims too wide for the safe zone"
+        "{too_wide} of {aims} aims too wide for the camera's frame"
     );
 }
 
-/// On the one the camera's punch lands on the landing, which is in the safe zone as the punch starts (for a wide
-/// special, framed whole at its aim, where its aim fits in it) and when it is done (R35).
+/// On the one the camera's punch lands on the landing, which is in the safe zone under the top bar and the beat dots as
+/// the punch starts (for a wide special, framed whole at its aim, where its aim fits in it) and when it is done (R35,
+/// R41).
 #[test]
 fn the_landing_is_in_the_safe_zone() {
     let mut landings = 0;
@@ -616,7 +631,7 @@ fn the_landing_is_in_the_safe_zone() {
             landings += 1;
             let at = |t: f64| {
                 let (sx, sy) = to_screen(cam_at(&keys, t), x, y);
-                in_safe([sx, sy, sx, sy])
+                in_frame([sx, sy, sx, sy])
             };
             assert!(at(turn.t_one + stop), "{}: turn {} after the punch", name(m), turn.n);
             assert!(
@@ -631,10 +646,12 @@ fn the_landing_is_in_the_safe_zone() {
 }
 
 /// As the camera follows a shot, the shot's head stays on the screen all the way from the shooter to its landing,
-/// and in the safe zone in all but a few follows (R35).
+/// and in the safe zone in all but a few follows (R35). The camera frames the shot's way at its aim and its landing at
+/// its end, not each moment between: a head flying up ahead of the camera leaves its frame (the safe zone under the top
+/// bar and the beat dots, R41) over the top for a moment, under the top bar, in about one follow in ten.
 #[test]
 fn the_head_stays_on_screen() {
-    let (mut follows, mut out_of_safe) = (0, 0);
+    let (mut follows, mut out_of_safe, mut out_of_frame) = (0, 0, 0);
     for m in MATCHES.iter() {
         let keys = cam_plan(m);
         let beat = m.clock.bar / 4.0;
@@ -647,7 +664,7 @@ fn the_head_stays_on_screen() {
                 turn.t_one + f64::from(slot) * m.clock.bar / 8.0
             });
             let launch = first - flight::beats(tr.flight) * beat;
-            let mut safe = true;
+            let (mut safe, mut framed) = (true, true);
             for k in 0..=96 {
                 let t = launch + (turn.t_one - launch) * f64::from(k) / 96.0;
                 let [x, y] = shot_pos(tr, turn.t_one, m.clock.bar, t).expect("flying");
@@ -659,15 +676,94 @@ fn the_head_stays_on_screen() {
                     turn.n
                 );
                 safe &= in_safe([sx, sy, sx, sy]);
+                framed &= in_frame([sx, sy, sx, sy]);
             }
-            if !safe {
-                out_of_safe += 1;
-            }
+            out_of_safe += usize::from(!safe);
+            out_of_frame += usize::from(!framed);
         }
     }
     assert!(
         follows > 0 && out_of_safe * 20 <= follows,
         "{out_of_safe} of {follows} follows leave the safe zone"
+    );
+    assert!(
+        out_of_frame * 8 <= follows,
+        "{out_of_frame} of {follows} follows leave the camera's frame"
+    );
+}
+
+/// The camera frames what it shows below the top bar and the beat dots (R41), so no framing it settles on puts a
+/// ball's middle under them: wherever a ball stands on the page, the view on it at every zoom (a follow's, a punch's,
+/// the K.O.'s close-up) and an aim's view of it, alone or with a ring round another ball, keep its middle below the
+/// dots; and on the sample's matches, so does each aim for its shooter and its target, each punch for its landing and
+/// the K.O.'s close-up for its shooter.
+#[test]
+fn framings_clear_the_top_bar() {
+    // below the dots' plate, the lowest of the screen's parts up there (the top bar is rows 100 to 145, the dots 149
+    // to 164)
+    let clear = |view: (f64, f64, f64), [x, y]: [f64; 2]| to_screen(view, x, y).1 >= f64::from(hud::DOTS[3]);
+    let zooms = [Z_MIN, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, Z_MAX, Z_KO];
+    // every spot a ball's middle can stand on, and the rings round a few of them
+    let spot = |i: u32, j: u32, n: u32| {
+        let u = |k: u32, page: f64| BALL_R + (page - 2.0 * BALL_R) * f64::from(k) / f64::from(n);
+        [u(i, PAGE_W), u(j, PAGE_H)]
+    };
+    let spots: Vec<[f64; 2]> = (0..=24).flat_map(|i| (0..=24).map(move |j| spot(i, j, 24))).collect();
+    let rings: Vec<[f64; 3]> = (0..=4)
+        .flat_map(|i| (0..=4).map(move |j| spot(i, j, 4)))
+        .flat_map(|[x, y]| [[x, y, BALL_R + 8.0], [x, y, 90.0]])
+        .collect();
+    for &c in &spots {
+        for z in zooms {
+            let view = camera::view(c, z);
+            assert!(clear(view, c), "the view on {c:?} at zoom {z}: {view:?}");
+        }
+        let alone = camera::fit(&[[c[0], c[1], BALL_R]]);
+        assert!(clear(alone, c), "an aim at {c:?}: {alone:?}");
+        for &[x, y, r] in &rings {
+            let view = camera::fit(&[[c[0], c[1], BALL_R], [x, y, r]]);
+            assert!(
+                clear(view, c) && clear(view, [x, y]),
+                "an aim from {c:?} at the ring {:?}: {view:?}",
+                [x, y, r]
+            );
+        }
+    }
+    let (mut aims, mut punches, mut kos) = (0, 0, 0);
+    for m in MATCHES.iter() {
+        let keys = cam_plan(m);
+        let stop = m.clock.bar / 16.0;
+        for turn in turn_shots(m) {
+            // the view the aim's glide ends on: its shooter and its target
+            let aim = (keys.iter())
+                .find(|k| k.t > turn.t_aim && k.t < turn.t_one)
+                .expect("the aim's key");
+            let me = &m.balls[turn.ball.expect("a shooter")];
+            let target = turn.aim.as_ref().map(|a| [a.x, a.y]);
+            for p in [Some([me.x, me.y]), target].into_iter().flatten() {
+                assert!(clear(aim.view(), p), "{}: turn {}'s aim at {p:?}", name(m), turn.n);
+            }
+            aims += 1;
+            // the punch, done: its landing
+            if let Some(p) = landing(m, turn) {
+                let view = cam_at(&keys, turn.t_one + stop);
+                assert!(clear(view, p), "{}: turn {}'s punch on {p:?}", name(m), turn.n);
+                punches += 1;
+            }
+        }
+        // the K.O.'s close-up, held to the last bar where the K.O. leaves it the time
+        if let Some((by, _, _)) = ko_shooter(m) {
+            let view = cam_at(&keys, f64::from(m.clock.bars - 1) * m.clock.bar);
+            if view.2 == Z_KO {
+                let b = &m.balls[by];
+                assert!(clear(view, [b.x, b.y]), "{}: the K.O.'s close-up", name(m));
+                kos += 1;
+            }
+        }
+    }
+    assert!(
+        aims > 100 && punches > 100 && kos >= 10,
+        "{aims} aims, {punches} punches, {kos} close-ups"
     );
 }
 
@@ -1798,6 +1894,66 @@ fn winner_card_has_every_ball() {
     assert!(seen >= 10 && fulls >= 10, "{seen} winners, {fulls} cards in full");
 }
 
+/// The winner card stays up from the victory until the line-up card comes back (R43): it comes with the victory as the
+/// music plays it (`time::victory_bar`, and half a bar after the K.O. at the soonest) and stands whole over the K.O.'s
+/// close-up, through the victory bars and the bars after them, until the line-up card's return starts, going over the
+/// eighth before it. So from the card's first eighth on every frame shows one of the two cards whole, but within an
+/// eighth of the return, where the one goes and then the other comes; no stretch after the victory shows the close-up
+/// alone.
+#[test]
+fn the_winner_card_stays_until_the_line_up() {
+    let (mut cards, mut after) = (0, 0);
+    for (k, m) in MATCHES.iter().enumerate() {
+        let Some(t_ko) = m.t_ko.filter(|_| m.winner.is_some()) else {
+            continue;
+        };
+        let pic = picture(k);
+        let times = &pic.screen.times;
+        // (a K.O. in the last bar leaves no time for it)
+        let Some((from, until)) = times.winner else {
+            continue;
+        };
+        cards += 1;
+        let bar = m.clock.bar;
+        let v = bf_barfight::time::victory_bar(t_ko, &m.clock) as f64 * bar;
+        assert_eq!((from, until), (v.max(t_ko + bar / 2.0), times.leaves), "{}", name(m));
+        let fps = f64::from(pic.fps());
+        let e = bar / 8.0;
+        for f in ((from + e) * fps).ceil() as usize..pic.nf() {
+            let t = f as f64 / fps;
+            let (winner, line_up) = (times.winner_card(t), times.sheet(t));
+            assert!(
+                winner == 1.0 || line_up == 1.0 || (t - until).abs() < e,
+                "{} at {t}: the winner card at {winner}, the line-up card at {line_up}",
+                name(m)
+            );
+            if (t - until).abs() < e {
+                assert!(
+                    (t < until && winner > 0.0) || (t > until && line_up > 0.0) || t == until,
+                    "{} at {t}: the winner card at {winner}, the line-up card at {line_up}",
+                    name(m)
+                );
+            }
+        }
+        // a beat after the victory's two bars, where the band plays on under the K.O.'s close-up
+        let t = ((v + 2.25 * bar) * fps).ceil() / fps;
+        if t < times.last {
+            let (_, log) = pic.at(t);
+            assert!(
+                (log.boxes.iter()).any(|b| b.kind == Kind::Panel && b.info == "winner card"),
+                "{}: no winner card at {t}",
+                name(m)
+            );
+            assert_eq!(pic.camera(t).2, Z_KO, "{}: no close-up under the card at {t}", name(m));
+            after += 1;
+        }
+    }
+    assert!(
+        cards >= 10 && after >= 5,
+        "{cards} winner cards, {after} with bars after the victory"
+    );
+}
+
 /// The top bar reads the record (design 6.2, TB2): after each turn each side's total is its balls' HP as the record has
 /// it (0 once its last ball has popped); the shooter's bar is edged red through its turn, the other side's not; and a
 /// side fires only a special whose pill is lit, which goes out as it fires.
@@ -1937,6 +2093,87 @@ fn numbers_show_every_hit() {
         }
     }
     assert!(shown > 100 && friendly > 0, "{shown} numbers, {friendly} friendly");
+}
+
+/// The mini-map shows the camera's view as a whole red box (R46): wherever the camera looks, at every zoom (from the
+/// whole page, which the box takes in whole, to the K.O.'s close-up), all four of its edges show inside the map's ink
+/// frame, which stays whole round it. The box's edges are where the view's are on the map (the page's corner at
+/// (22, 414), two fifteenths of a pixel a page unit), or a pixel inside the frame where the view runs past the map.
+#[test]
+fn the_map_boxes_the_view() {
+    let pic = picture(0);
+    let [x0, y0, x1, y1] = minimap::MAP;
+    let mut views = vec![WHOLE];
+    for z in [Z_MIN, 0.6, 0.8, 1.0, 1.2, Z_MAX, Z_KO] {
+        for cx in [0.0, 120.0, PAGE_W / 2.0, 600.0, PAGE_W] {
+            for cy in [0.0, 160.0, PAGE_H / 2.0, 480.0, PAGE_H] {
+                views.push((cx, cy, z));
+            }
+        }
+    }
+    let m = pic.record();
+    views.extend(cam_plan(m).iter().map(|k| k.view()));
+    let red = |p: &[u8]| p[0] > 200 && p[1] < 100 && p[2] < 100;
+    for view in views {
+        // the map alone, at the start, before any ball stands on the page
+        let mut img = Rgb8::new(W, H, 3);
+        pic.screen.map.draw(&mut img, &mut DrawLog::new(), &pic, 0.0, view, 1.0);
+        let on_map = |sx: f64, sy: f64| {
+            let (x, y) = to_page(view, sx, sy);
+            (22.0 + x * 2.0 / 15.0, 414.0 + y * 2.0 / 15.0)
+        };
+        let ((l, t), (r, b)) = (on_map(0.0, 0.0), on_map(W as f64, H as f64));
+        // its first and last columns and rows, inside the frame
+        let inside = |v: f64, lo: i32, hi: i32| v.clamp(f64::from(lo + 1), f64::from(hi - 2));
+        let want = [
+            inside(l, x0, x1),
+            inside(t, y0, y1),
+            inside(r - 1.0, x0, x1),
+            inside(b - 1.0, y0, y1),
+        ];
+        // the box: the red pixels inside the frame, round its edges; each edge red all along
+        let reds: Vec<(i32, i32)> = ((y0 + 1)..(y1 - 1))
+            .flat_map(|y| ((x0 + 1)..(x1 - 1)).map(move |x| (x, y)))
+            .filter(|&(x, y)| red(img.px(x as usize, y as usize)))
+            .collect();
+        assert!(!reds.is_empty(), "no box for the view {view:?}");
+        let got = [
+            reds.iter().map(|p| p.0).min().unwrap(),
+            reds.iter().map(|p| p.1).min().unwrap(),
+            reds.iter().map(|p| p.0).max().unwrap(),
+            reds.iter().map(|p| p.1).max().unwrap(),
+        ];
+        for (g, w) in got.iter().zip(want) {
+            assert!(
+                (f64::from(*g) - w).abs() <= 1.0,
+                "the view {view:?}: the box {got:?}, not {want:?}"
+            );
+        }
+        let [bx0, by0, bx1, by1] = got;
+        let edges = [
+            (bx0..=bx1).map(|x| (x, by0)).collect::<Vec<_>>(),
+            (bx0..=bx1).map(|x| (x, by1)).collect(),
+            (by0..=by1).map(|y| (bx0, y)).collect(),
+            (by0..=by1).map(|y| (bx1, y)).collect(),
+        ];
+        for (k, edge) in edges.iter().enumerate() {
+            assert!(
+                edge.iter().all(|&(x, y)| red(img.px(x as usize, y as usize))),
+                "the view {view:?}: the box {got:?} has a gap in its edge {k}"
+            );
+        }
+        // the frame round it, ink all round
+        let frame = (x0..x1)
+            .flat_map(|x| [(x, y0), (x, y1 - 1)])
+            .chain((y0..y1).flat_map(|y| [(x0, y), (x1 - 1, y)]));
+        for (x, y) in frame {
+            assert_eq!(
+                img.px(x as usize, y as usize),
+                &INK,
+                "the view {view:?}: the frame at ({x}, {y})"
+            );
+        }
+    }
 }
 
 /// The video loops (design 6.2, 7): over the last bar the line-up card comes back, the balls still on the page flying

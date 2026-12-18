@@ -22,7 +22,7 @@
 //! - `hud`: the top bar, the beat dots, the damage numbers and the K.O. number.
 //! - `minimap`: the whole page small in a bottom corner, with the camera's view.
 //! - `cards`: the line-up card the video opens on (its cover) and comes back to at the end, so the last frame meets
-//!   the first, and the winner card over the victory bars.
+//!   the first, and the winner card from the victory until then.
 //!
 //! [`shot_pos`] says where a shot's head is at a time, for the camera and the shots.
 

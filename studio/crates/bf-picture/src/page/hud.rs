@@ -50,11 +50,12 @@ const BAR_GAP: f64 = 3.0;
 const PILLS_Y: i32 = 133;
 const PILL: (i32, i32) = (23, 11);
 /// The beat dots' plate, the middle of their row and how far apart they are.
-const DOTS: [i32; 4] = [124, 149, 236, 165];
+pub(crate) const DOTS: [i32; 4] = [124, 149, 236, 165];
 const DOTS_Y: f64 = 157.0;
 const DOTS_STEP: f64 = 13.0;
-/// The highest a number's box may stand: under the beat dots.
-const NUMBER_TOP: f64 = 168.0;
+/// The first row of the screen clear of the top bar and the beat dots, a little under the dots: the highest a damage
+/// number's box stands, and the top of the part of the screen the camera frames what it shows into (ruling R41).
+pub(crate) const UNDER_DOTS: i32 = DOTS[3] + 3;
 /// The light plates.
 pub(crate) const PLATE: V3 = [252.0, 249.0, 241.0];
 /// The screen's red: the shooter's edge and the one's dot.
@@ -364,7 +365,7 @@ impl Hud {
             let ball = &pic.m.balls[n.ball];
             let (bx, by) = camera::to_screen(view, ball.x, ball.y);
             let rise = 14.0 * ease_out(u / (7.0 * F)) + 0.4 * u / F;
-            let top = (by - BALL_R * view.2 - 4.0 - h - rise).clamp(NUMBER_TOP, f64::from(SAFE.3) - 2.0 - h);
+            let top = (by - BALL_R * view.2 - 4.0 - h - rise).clamp(f64::from(UNDER_DOTS), f64::from(SAFE.3) - 2.0 - h);
             let right = if top + h > f64::from(SAFE_BUTTONS.1) {
                 SAFE_BUTTONS.0
             } else {

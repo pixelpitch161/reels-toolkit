@@ -9,16 +9,20 @@
 //!   the balls fly to their spots on the page and the sheet goes. Over the last bar's last beat it comes back: the
 //!   balls still on the page fly back to it and the popped ones stand on it again, so the last frame meets the first
 //!   (the camera shows the whole page at both, and the sheet hides what the match did to it).
-//! - The winner card over the victory bars (as the music plays them, [`victory`]; never sooner than half a bar after
-//!   the K.O.), until the line-up card comes back: the winning side's name and WINS!, a photo of every ball of the
-//!   side with the damage each did to the other side, a gold star on the top scorer; for a requested fight the answer
-//!   to the requester's pick (CALLED IT or NOT TODAY) and the end ask. The match's screen has gone just before it.
+//! - The winner card from the victory (as the music plays it, [`victory`]; never sooner than half a bar after the
+//!   K.O.) until the line-up card comes back: over the K.O.'s close-up through the victory bars and every bar after
+//!   them, and over the last bar's glide back, so no stretch after the victory shows the close-up alone. On it the
+//!   winning side's name and WINS!, a photo of every ball of the side with the damage each did to the other side, a
+//!   gold star on the top scorer; for a requested fight the answer to the requester's pick (CALLED IT or NOT TODAY)
+//!   and the end ask. The match's screen goes over the eighth before the card comes, and the card goes over the eighth
+//!   before the line-up card comes back.
 //!
 //! Words are ink on a light plate; every word is filed in the draw log inside the safe zone. Each card comes and goes
 //! as one layer. The sheet itself is the picture's, as boxing's title card is, and is not filed: it runs past the safe
 //! zone to cover the page.
 
 use bf_barfight::page::BALL_R;
+use bf_barfight::time::{VICTORY_AFTER, victory_bar};
 use bf_barfight::{Match, Side};
 use bf_core::dmath;
 use bf_core::rng::Generator;
@@ -58,9 +62,6 @@ const SWELL: f64 = 0.3;
 const WIN_X: (i32, i32) = (61, 299);
 const WIN_MID: f64 = 298.0;
 const WIN_R: f64 = 18.0;
-/// The victory starts on the first bar line this many bars or more after the K.O., and lasts this many bars.
-const VICTORY_AFTER: f64 = 0.5;
-const VICTORY_BARS: usize = 2;
 
 /// When the music plays the opening bar's notes (design 7, OP1), in seconds from the start of the video: each ball's
 /// note in turn order (the opening side's first ball first), then VS. The music plays the opening through the band's
@@ -87,16 +88,12 @@ impl OpeningTimes {
     }
 }
 
-/// The victory bars after the K.O. as the music plays them (`bf_content::bar_soundtrack::victory_bar`, which this
-/// crate does not reach): from the first bar line half a bar or more after the K.O., moved earlier where both bars
-/// would not fit in the video. `None` without a K.O.
-pub(crate) fn victory(m: &Match) -> Option<(f64, f64)> {
+/// When the victory starts after the K.O., as the music plays it ([`victory_bar`]: on the first bar line half a bar or
+/// more after the K.O., moved earlier where both its bars would not fit in the video). `None` without a K.O.
+pub(crate) fn victory(m: &Match) -> Option<f64> {
     let t_ko = m.t_ko?;
     m.winner?;
-    let bar = m.clock.bar;
-    let first = (t_ko / bar + VICTORY_AFTER - 1e-9).ceil().max(0.0) as usize;
-    let v = first.min((m.clock.bars as usize).saturating_sub(VICTORY_BARS));
-    Some((v as f64 * bar, (v + VICTORY_BARS) as f64 * bar))
+    Some(victory_bar(t_ko, &m.clock) as f64 * m.clock.bar)
 }
 
 /// When the screen's parts come and go, on the video's time.
@@ -108,8 +105,8 @@ pub(crate) struct Times {
     /// When the last bar starts, and when the balls still on the page leave it for the card: its last beat.
     pub(crate) last: f64,
     pub(crate) leaves: f64,
-    /// The winner card's time: the victory bars, gone where the line-up card comes back (and at the soonest half a bar
-    /// after the K.O.).
+    /// The winner card's time: from the victory (half a bar after the K.O. at the soonest) until the line-up card's
+    /// return starts.
     pub(crate) winner: Option<(f64, f64)>,
 }
 
@@ -124,11 +121,11 @@ impl Times {
             landed: bar,
             last,
             leaves,
-            // the card never comes before the K.O. has had half a bar, where the victory bars are moved earlier to
-            // fit (a K.O. too late for a fight the search keeps)
+            // from the victory, never before the K.O. has had half a bar (where the victory bars are moved earlier to
+            // fit: a K.O. too late for a fight the search keeps), until the line-up card comes back
             winner: (victory(m).zip(m.t_ko))
-                .map(|((v0, v1), t_ko)| (v0.max(t_ko + VICTORY_AFTER * bar), v1.min(leaves)))
-                .filter(|(v0, v1)| v0 < v1),
+                .map(|(v, t_ko)| (v.max(t_ko + VICTORY_AFTER * bar), leaves))
+                .filter(|(from, until)| from < until),
         }
     }
 
@@ -156,13 +153,14 @@ impl Times {
         ease((t - (self.landed - e)) / e).min(1.0 - ease((t - (until - e)) / e))
     }
 
-    /// How much of the winner card shows at `t`: in over the victory's first eighth, out over its last.
+    /// How much of the winner card shows at `t`: in over its first eighth, out over its last, so it has gone as the
+    /// line-up card's return starts and the two never change the screen at once.
     pub(crate) fn winner_card(&self, t: f64) -> f64 {
-        let Some((v0, v1)) = self.winner else {
+        let Some((from, until)) = self.winner else {
             return 0.0;
         };
         let e = self.eighth();
-        ease((t - v0) / e).min(1.0 - ease((t - (v1 - e)) / e))
+        ease((t - from) / e).min(1.0 - ease((t - (until - e)) / e))
     }
 
     /// When the balls fly from the card to the page: over bar 1's last beat.
@@ -550,7 +548,8 @@ impl Cards {
         }
     }
 
-    /// The winner card at `t`: in over the victory's first eighth, rising a little, out over its last.
+    /// The winner card at `t`: in over its first eighth, rising a little, and out over its last, as the line-up card
+    /// is about to come back.
     pub(crate) fn winner(&self, img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64) {
         let times = &pic.screen.times;
         let a = times.winner_card(t);

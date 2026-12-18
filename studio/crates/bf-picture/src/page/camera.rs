@@ -13,14 +13,16 @@
 //!
 //! A view is (`cx`, `cy`, `z`): the page point in the middle of the screen and the zoom, the screen's pixels a page
 //! unit ([`to_screen`]). The zoom stays from 0.5 (the whole page across) to 1.4, but for the K.O.'s close-up at 1.8.
-//! The camera frames what it shows into the safe zone ([`SAFE`], the part of the screen the apps leave visible), not
-//! the whole screen ([`place`]).
+//! The camera frames what it shows into the safe zone under the match's top bar and beat dots ([`FRAME`]: [`SAFE`],
+//! the part of the screen the apps leave visible, from the row under the dots down), not the whole screen
+//! ([`place`]).
 
 use bf_barfight::kit::Form;
 use bf_barfight::page::{BALL_R, PAGE_H, PAGE_W};
 use bf_barfight::shot::Trace;
 use bf_barfight::{Match, Play, Turn};
 
+use super::hud::UNDER_DOTS;
 use super::{ring_of, shot_pos};
 use crate::config::{H, SAFE, W, ease, lerp};
 
@@ -35,9 +37,10 @@ pub const WHOLE: (f64, f64, f64) = (PAGE_W / 2.0, PAGE_H / 2.0, Z_MIN);
 
 /// The page round what a view frames, in page units, on every side.
 const MARGIN: f64 = 60.0;
-/// The part of the screen the camera frames what it shows into, as (`x0`, `y0`, `x1`, `y1`): the safe zone.
-const FRAME: [f64; 4] = [SAFE.0 as f64, SAFE.1 as f64, SAFE.2 as f64, SAFE.3 as f64];
-/// How far round a point a view keeps in the safe zone, in page units: a ball's radius (the landing of a shot is on a
+/// The part of the screen the camera frames what it shows into, as (`x0`, `y0`, `x1`, `y1`): the safe zone under the
+/// top bar and the beat dots (ruling R41), so nothing it frames sits under them.
+const FRAME: [f64; 4] = [SAFE.0 as f64, UNDER_DOTS as f64, SAFE.2 as f64, SAFE.3 as f64];
+/// How far round a point a view keeps in the frame, in page units: a ball's radius (the landing of a shot is on a
 /// ball's edge, or on cover).
 const AROUND: f64 = BALL_R;
 /// How far round each point of a shot's way an aim frames, in page units: the shot's head as it flies there.
@@ -137,7 +140,7 @@ pub(crate) fn landing(m: &Match, turn: &Turn) -> Option<[f64; 2]> {
 /// 1. Bar 1: the whole page.
 /// 2. Each turn, at its aim: a glide to frame the shooter, its target ring ([`ring_of`]) and the way its shot flies
 ///    to its first contact with 60 round them (or, for a special that picks its own balls, the shooter and what it
-///    hits; for a wide special, all of it), into the safe zone at a zoom from 0.5 to 1.4 ([`fit`]). The glide is
+///    hits; for a wide special, all of it), into the frame at a zoom from 0.5 to 1.4 ([`fit`]). The glide is
 ///    done when the shot leaves, where that comes first (a homing shot leaves half a beat after the aim). A lost turn
 ///    glides to the whole page.
 /// 3. From the beat at or after the shot leaves (`t_one - beats * beat`), but a beat after the aim at the soonest, so
@@ -148,7 +151,7 @@ pub(crate) fn landing(m: &Match, turn: &Turn) -> Option<[f64; 2]> {
 ///    sixteenth, while the hit stop holds the picture still. Then the camera stays on the hit until the next aim,
 ///    but a special's: on each later beat of the hit bar where its hits land somewhere else, a special hops there
 ///    over an eighth, its zoom kept; a wide one (beam, wave, big ring, fan, every ball) punches in round the middle
-///    of the safe zone, keeping its landing in it, and pulls back over the second beat to fit what it hit.
+///    of the frame, keeping its landing in it, and pulls back over the second beat to fit what it hit.
 /// 5. After the K.O.: from the first beat at or after it (and after the punch, where the K.O. is the turn's first hit),
 ///    a push in to 1.8 on the ball whose hit popped the last ball (for a K.O. at the aim, the ball that left the
 ///    damage), over the rest of the K.O.'s bar (a beat at least), held through the victory.
@@ -283,11 +286,11 @@ impl<'m> Plan<'m> {
             return;
         };
         // the punch, over a sixteenth, while the hit stop holds the picture still: on the landing, or for a wide
-        // special round the middle of the safe zone, its landing kept in it
+        // special round the middle of the frame, its landing kept in it
         let now = cam_at(&self.keys, one);
         let z = (now.2 + PUNCH).min(Z_MAX);
         let punch = if filmed == Filmed::Wide {
-            let (sx, sy) = safe_middle();
+            let (sx, sy) = frame_middle();
             let (cx, cy) = to_page(now, sx, sy);
             place([cx, cy], around(p), z)
         } else {
@@ -397,7 +400,7 @@ fn way_there(trace: &Trace) -> &[[f64; 2]] {
     &pts[..n.max(1).min(pts.len())]
 }
 
-/// The view that frames the circles `on` (`x`, `y`, `r`) with [`MARGIN`] round them into the safe zone, at a zoom from
+/// The view that frames the circles `on` (`x`, `y`, `r`) with [`MARGIN`] round them into the frame, at a zoom from
 /// 0.5 to 1.4, placed by [`place`]; the whole page for none.
 pub(crate) fn fit(on: &[[f64; 3]]) -> (f64, f64, f64) {
     if on.is_empty() {
@@ -413,9 +416,9 @@ pub(crate) fn fit(on: &[[f64; 3]]) -> (f64, f64, f64) {
     place([(x0 + x1) / 2.0, (y0 + y1) / 2.0], [x0, y0, x1, y1], z)
 }
 
-/// The view at the zoom `z` that shows the page point `c` in the middle of the safe zone, the box round it
-/// ([`AROUND`]) kept in the safe zone, placed by [`place`].
-fn view(c: [f64; 2], z: f64) -> (f64, f64, f64) {
+/// The view at the zoom `z` that shows the page point `c` in the middle of the frame, the box round it ([`AROUND`])
+/// kept in the frame, placed by [`place`].
+pub(crate) fn view(c: [f64; 2], z: f64) -> (f64, f64, f64) {
     place(c, around(c), z)
 }
 
@@ -424,17 +427,17 @@ fn around(c: [f64; 2]) -> [f64; 4] {
     [c[0] - AROUND, c[1] - AROUND, c[0] + AROUND, c[1] + AROUND]
 }
 
-/// The middle of the safe zone, on the screen.
-fn safe_middle() -> (f64, f64) {
+/// The middle of the frame, on the screen.
+fn frame_middle() -> (f64, f64) {
     let [x0, y0, x1, y1] = FRAME;
     ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
 }
 
-/// The view at the zoom `z` that shows the page point `c` in the middle of the safe zone, moved as little as keeps
-/// the page filling the screen where it can (across, the page is wider than the screen from zoom 0.5 on; down, from
-/// zoom 1 on; where it cannot, the page sits in the screen's middle), but never so far that the box `keep`
-/// (`x0`, `y0`, `x1`, `y1`, page units) leaves the safe zone, where it fits in it: there the desk shows past the
-/// page's edge rather than the box under the apps' buttons and bars.
+/// The view at the zoom `z` that shows the page point `c` in the middle of the frame, moved as little as keeps the
+/// page filling the screen where it can (across, the page is wider than the screen from zoom 0.5 on; down, from zoom
+/// 1 on; where it cannot, the page sits in the screen's middle), but never so far that the box `keep` (`x0`, `y0`,
+/// `x1`, `y1`, page units) leaves the frame, where it fits in it: there the desk shows past the page's edge rather
+/// than the box under the apps' buttons and bars or under the top bar.
 pub(crate) fn place(c: [f64; 2], keep: [f64; 4], z: f64) -> (f64, f64, f64) {
     let [s0, t0, s1, t1] = FRAME;
     let axis = |c: f64, lo: f64, hi: f64, frame: (f64, f64), mid: f64, page: f64| {

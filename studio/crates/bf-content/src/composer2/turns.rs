@@ -15,6 +15,7 @@
 //!
 //! The band plays every hit itself (`Bed::play_bar_fight`), so the written score asks the drummer for no kicks.
 
+use bf_barfight::time::VICTORY_BARS;
 use bf_core::harmony::Harmony;
 use bf_sound::music::MusicCtx;
 use bf_sound::music::bar::{BarScore, SEAM_IN};
@@ -27,7 +28,6 @@ use super::idiom::{self, Idiom};
 use super::performer::{self, Clock};
 use super::plan::SongPlan;
 use super::writer::{self, Brief, Kind, Note};
-use crate::bar_soundtrack::VICTORY_BARS;
 use crate::composed_parts;
 use crate::error::ContentError;
 use crate::personality::personality;
