@@ -1,0 +1,489 @@
+//! The kit's own tests. `KIT_OUT=dir` writes PNGs (1080 x 1920) of the scenes drawn.
+
+use std::sync::Mutex;
+
+use bf_core::grid::Grid;
+
+use super::*;
+use crate::scene::R_BALL;
+
+/// A ring-sized floor (200 x 200 units, a ball 20 units: 6 world units square).
+const SMALL: FloorSpec = FloorSpec {
+    size: (200.0, 200.0),
+    ball_r: 20.0,
+};
+
+/// Bar Fight's page (720 x 640, a ball 22 units).
+const PAGE: FloorSpec = FloorSpec {
+    size: (720.0, 640.0),
+    ball_r: 22.0,
+};
+
+const SIDES: [[u8; 3]; 2] = [[230, 70, 80], [70, 120, 235]];
+
+fn kit(spec: FloorSpec) -> Kit {
+    Kit::new(spec, Grid::new(120.0), Vec::new(), KitOptions::default()).expect("a kit")
+}
+
+/// The floor's top over its whole rectangle.
+fn top(kit: &Kit) -> Surface {
+    let (w, d) = kit.floor().size();
+    Surface {
+        key: 0,
+        h: 0.0,
+        rect: Some((0.0, 0.0, w, d)),
+        step: 5.0,
+    }
+}
+
+fn shot<'a>(kit: &Kit, view: View, surfaces: &'a [Surface], solids: &'a [Solid], post: PostNow) -> Shot<'a> {
+    Shot {
+        t: 0.5,
+        rig: kit.rig(SIDES, 0.5),
+        view,
+        surfaces,
+        solids,
+        people: &[],
+        crowd: CrowdNow::default(),
+        balls: &[],
+        shatters: &[],
+        flares: None,
+        particles: None,
+        bursts: None,
+        fringes: &[],
+        post,
+    }
+}
+
+/// The middle view of a kit at zoom 1.
+fn middle(kit: &Kit) -> View {
+    let (w, d) = kit.floor().size();
+    kit.view((w / 2.0, d / 2.0), 1.0, 0.0, (0.0, 0.0))
+}
+
+/// Surfaces painted by key: a light checker on key 0, a flat colour on the others.
+struct Paint;
+
+impl Hooks for Paint {
+    fn surface(&self, key: u32, px: &SurfacePx<'_>, alb: &mut [V3], _emit: &mut [V3]) {
+        for (j, a) in alb.iter_mut().enumerate() {
+            *a = match key {
+                0 => {
+                    let c = ((px.x[j] / 20.0).floor() + (px.y[j] / 20.0).floor()).rem_euclid(2.0);
+                    [150.0 + 20.0 * c, 140.0 + 20.0 * c, 170.0 + 20.0 * c]
+                }
+                1 => [200.0, 40.0, 40.0],
+                _ => [40.0, 60.0, 200.0],
+            };
+        }
+    }
+}
+
+/// The mean of the 3 x 3 pixels round a screen point, per channel.
+fn at(img: &Rgb8, s: (f64, f64)) -> V3 {
+    let (x, y) = (s.0.round() as usize, s.1.round() as usize);
+    let mut c = [0.0; 3];
+    for yy in y - 1..=y + 1 {
+        for xx in x - 1..=x + 1 {
+            for (ch, v) in img.px(xx, yy).iter().enumerate() {
+                c[ch] += f64::from(*v) / 9.0;
+            }
+        }
+    }
+    c
+}
+
+fn luma(c: V3) -> f64 {
+    0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+}
+
+/// Writes `img` three times as large under `KIT_OUT`, if set.
+fn out(name: &str, img: &Rgb8) {
+    if let Some(dir) = std::env::var_os("KIT_OUT") {
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).expect("the KIT_OUT folder");
+        let big = crate::upscale3(img);
+        bf_testdata::write_png_rgb(&dir.join(format!("{name}.png")), big.w, big.h, &big.data);
+    }
+}
+
+#[test]
+fn a_floor_point_goes_to_the_world_and_back() {
+    let f = kit(PAGE);
+    let floor = f.floor();
+    for p in [
+        (0.0, 0.0, 0.0),
+        (720.0, 640.0, 0.0),
+        (123.4, 567.8, 36.0),
+        (-50.0, 900.0, -40.0),
+    ] {
+        let back = floor.from_world(floor.to_world(p.0, p.1, p.2));
+        assert!(
+            (back.0 - p.0).abs() < 1e-12 && (back.1 - p.1).abs() < 1e-12 && (back.2 - p.2).abs() < 1e-12,
+            "{p:?}: {back:?}"
+        );
+    }
+    // centred on the world's origin, x along x, y toward the camera (+z), h up
+    assert_eq!(floor.to_world(360.0, 320.0, 0.0), [0.0, 0.0, 0.0]);
+    let w = floor.to_world(720.0, 640.0, 10.0);
+    assert!(w[0] > 0.0 && w[1] > 0.0 && w[2] > 0.0);
+    assert!(floor.contains(0.0, 640.0) && !floor.contains(-0.1, 3.0) && !floor.contains(3.0, 640.1));
+    assert!((floor.scale() - R_BALL / 22.0).abs() < 1e-15 && floor.size() == (720.0, 640.0));
+}
+
+#[test]
+fn a_ball_radius_is_boxings_ball() {
+    for spec in [SMALL, PAGE] {
+        let f = kit(spec.clone());
+        let r = f.floor().to_world(10.0, 10.0, spec.ball_r)[1] - f.floor().to_world(10.0, 10.0, 0.0)[1];
+        assert!((r - R_BALL).abs() < 1e-12, "{r}");
+    }
+}
+
+#[test]
+fn a_kit_refuses_a_bad_floor_and_too_many_balls() {
+    let bad = |size: (f64, f64), ball_r: f64| {
+        Kit::new(
+            FloorSpec { size, ball_r },
+            Grid::new(120.0),
+            Vec::new(),
+            KitOptions::default(),
+        )
+        .err()
+    };
+    assert!(matches!(bad((0.0, 10.0), 1.0), Some(KitError::Floor(_))));
+    assert!(matches!(bad((10.0, f64::NAN), 1.0), Some(KitError::Floor(_))));
+    assert!(matches!(bad((10.0, 10.0), -1.0), Some(KitError::Floor(_))));
+    assert!(bad((10.0, 10.0), 1.0).is_none());
+}
+
+#[test]
+fn a_screen_point_goes_back_to_its_floor_point_on_its_plane() {
+    let f = kit(PAGE);
+    for (zoom, yaw) in [(1.0, 0.0), (0.5, 0.0), (1.8, 12.0)] {
+        let v = f.view((300.0, 350.0), zoom, yaw, (2.0, -1.5));
+        for h in [0.0, 36.0, -40.0] {
+            for p in [(300.0, 350.0), (250.0, 400.0), (380.0, 300.0)] {
+                let s = v.to_screen(p.0, p.1, h);
+                let back = v.to_plane(s.0, s.1, h).expect("a point on the plane");
+                assert!(
+                    (back.0 - p.0).abs() < 1e-9 && (back.1 - p.1).abs() < 1e-9,
+                    "{p:?} at {h}: {back:?}"
+                );
+            }
+        }
+    }
+    // the screen's top row looks 40 degrees below the horizon: no plane over the camera is hit
+    let v = f.view((360.0, 320.0), 1.0, 0.0, (0.0, 0.0));
+    assert!(v.to_plane(180.0, 0.0, 0.0).is_some());
+    assert!(v.to_plane(180.0, 300.0, 1e6).is_none());
+    // the same view's other answers
+    assert_eq!((v.center(), v.zoom()), ((360.0, 320.0), 1.0));
+    let all = v.to_screen_all(&[(1.0, 2.0, 3.0), (300.0, 200.0, 0.0)]);
+    assert!((all[1].0 - v.to_screen(300.0, 200.0, 0.0).0).abs() < 1e-9);
+    // a ball's radius is about 22 px at zoom 1 (Boxing's `R * f / depth`, 21.5 at the middle), and 1.8 times
+    // that (and a little more: the camera is nearer) at 1.8
+    let r = |zoom: f64| {
+        f.view((360.0, 320.0), zoom, 0.0, (0.0, 0.0))
+            .px_per_unit(360.0, 320.0, 22.0)
+            * 22.0
+    };
+    assert!((20.0..24.0).contains(&r(1.0)), "{}", r(1.0));
+    assert!((1.8..2.2).contains(&(r(1.8) / r(1.0))), "{} against {}", r(1.8), r(1.0));
+}
+
+#[test]
+fn a_larger_zoom_draws_a_point_further_from_the_centre() {
+    let f = kit(PAGE);
+    let off = |zoom: f64| {
+        let v = f.view((360.0, 320.0), zoom, 0.0, (0.0, 0.0));
+        let s = v.to_screen(420.0, 280.0, 0.0);
+        (s.0 - v.cam().cx).hypot(s.1 - v.cam().cy)
+    };
+    assert!(
+        off(0.5) < off(1.0) && off(1.0) < off(1.8),
+        "{} {} {}",
+        off(0.5),
+        off(1.0),
+        off(1.8)
+    );
+}
+
+#[test]
+fn zoom_to_fit_puts_the_points_inside_the_box() {
+    let f = kit(PAGE);
+    let pts = [
+        (0.0, 0.0, 0.0),
+        (720.0, 0.0, 0.0),
+        (0.0, 640.0, 0.0),
+        (720.0, 640.0, 0.0),
+    ];
+    let fit = (10, 120, 350, 560);
+    let center = (360.0, 320.0);
+    let z = f.zoom_to_fit(center, &pts, fit);
+    let inside = |zoom: f64| {
+        let v = f.view(center, zoom, 0.0, (0.0, 0.0));
+        pts.iter().all(|&(x, y, h)| {
+            let s = v.to_screen(x, y, h);
+            f64::from(fit.0) <= s.0 && s.0 <= f64::from(fit.2) && f64::from(fit.1) <= s.1 && s.1 <= f64::from(fit.3)
+        })
+    };
+    assert!(inside(z) && !inside(z * 1.05), "{z}");
+}
+
+#[test]
+fn the_rig_is_boxings_fitted_to_the_floor() {
+    let small = kit(SMALL).rig(SIDES, 0.0);
+    assert_eq!(small.spot.pos, crate::scene::SPOT);
+    assert_eq!(
+        (small.amb, small.sky, small.spill),
+        (super::rig::AMB, super::rig::SKY, 0.48)
+    );
+    assert_eq!(small.points.len(), 2);
+    // the side lights: left and right, at post height + 0.35, coloured side / max x 1.1 x the beat
+    let (l, r) = (small.points[0], small.points[1]);
+    assert!(l.0[0] < 0.0 && r.0[0] > 0.0 && (l.0[1] - 1.77).abs() < 1e-12 && l.2 == 2.6);
+    let rk = 1.0 + 0.25 * Grid::new(120.0).beat_pulse(0.0, 0.2, 0.12);
+    assert!((l.1[0] - 1.1 * rk).abs() < 1e-12 && (r.1[2] - 1.1 * rk).abs() < 1e-12);
+    // a big floor moves the spot and the side lights out
+    let big = kit(PAGE).rig(SIDES, 0.0);
+    assert!(big.spot.pos[1] > small.spot.pos[1] && big.points[0].0[0] < l.0[0] && big.points[0].2 > 2.6);
+    // a point light added in floor units
+    let mut rig = small.clone();
+    let k = kit(SMALL);
+    rig.point(k.floor(), (100.0, 100.0, 20.0), [1.0; 3], 10.0);
+    assert_eq!(rig.points[2].0, [0.0, 0.6, 0.0]);
+    assert!((rig.points[2].2 - 0.3).abs() < 1e-12);
+    let lights = rig.lights(&middle(&k));
+    assert_eq!((lights.keys.len(), lights.points.len()), (1, 3));
+}
+
+#[test]
+fn under_the_spot_the_middle_is_brighter_than_the_corners() {
+    let f = kit(SMALL);
+    let v = middle(&f);
+    let surfaces = [top(&f)];
+    let img = f
+        .draw(&shot(&f, v.clone(), &surfaces, &[], PostNow::default()), &Paint)
+        .img;
+    out("lit_surface", &img);
+    let mid = luma(at(&img, v.to_screen(100.0, 100.0, 0.0)));
+    for c in [(8.0, 8.0), (192.0, 8.0), (8.0, 192.0), (192.0, 192.0)] {
+        let s = v.to_screen(c.0, c.1, 0.0);
+        assert!(
+            s.0 > 2.0 && s.0 < 357.0 && s.1 > 2.0 && s.1 < 637.0,
+            "{c:?} is off screen at {s:?}"
+        );
+        let lc = luma(at(&img, s));
+        assert!(mid > lc + 20.0, "middle {mid} against corner {c:?} {lc}");
+    }
+    // nothing is drawn off the floor: the background
+    let bg = at(&img, (2.0, 2.0));
+    assert!(luma(bg) < 15.0, "{bg:?}");
+}
+
+#[test]
+fn a_block_casts_a_shadow_away_from_the_spot_and_its_top_is_lit() {
+    let f = kit(SMALL);
+    let v = middle(&f);
+    let surfaces = [top(&f)];
+    let block = [Solid::block(85.0, 85.0, 115.0, 115.0, 0.0, 60.0, [190.0, 170.0, 150.0])];
+    let with = f
+        .draw(&shot(&f, v.clone(), &surfaces, &block, PostNow::default()), &Paint)
+        .img;
+    let without = f
+        .draw(&shot(&f, v.clone(), &surfaces, &[], PostNow::default()), &Paint)
+        .img;
+    out("block_shadow", &with);
+    // the spot hangs behind the floor: the block's shadow falls toward the camera, just in front of it
+    let front = v.to_screen(100.0, 120.0, 0.0);
+    let (lw, lo) = (luma(at(&with, front)), luma(at(&without, front)));
+    assert!(lw + 20.0 < lo, "in front of the block: {lw} with it, {lo} without");
+    // beside it, out of its shadow, the floor is as it was
+    let side = v.to_screen(150.0, 120.0, 0.0);
+    assert!((luma(at(&with, side)) - luma(at(&without, side))).abs() < 4.0);
+    // the lit top is brighter than the front, which looks away from the spot
+    let top_c = luma(at(&with, v.to_screen(100.0, 100.0, 60.0)));
+    let front_c = luma(at(&with, v.to_screen(100.0, 115.0, 30.0)));
+    assert!(top_c > front_c + 20.0, "top {top_c}, front {front_c}");
+}
+
+#[test]
+fn a_glowing_panel_is_brighter_than_the_same_panel_unlit() {
+    let f = kit(SMALL);
+    let v = middle(&f);
+    let surfaces = [top(&f)];
+    let panel = Solid::panel(60.0, 90.0, 140.0, 90.0, 0.0, 40.0, [60.0, 50.0, 80.0]);
+    let lit = [panel.clone().glowing([120.0, 200.0, 255.0])];
+    let plain = [panel];
+    let a = f
+        .draw(&shot(&f, v.clone(), &surfaces, &lit, PostNow::default()), &Paint)
+        .img;
+    let b = f
+        .draw(&shot(&f, v.clone(), &surfaces, &plain, PostNow::default()), &Paint)
+        .img;
+    out("glowing_panel", &a);
+    let s = v.to_screen(100.0, 90.0, 20.0);
+    let (la, lb) = (luma(at(&a, s)), luma(at(&b, s)));
+    assert!(la > lb + 60.0, "glowing {la}, unlit {lb}");
+}
+
+#[test]
+fn of_two_surfaces_the_nearer_wins_a_pixel_both_cover() {
+    let f = kit(SMALL);
+    let v = middle(&f);
+    let upper = Surface {
+        key: 1,
+        h: 0.0,
+        rect: Some((0.0, 0.0, 200.0, 200.0)),
+        step: 5.0,
+    };
+    let lower = Surface {
+        key: 2,
+        h: -30.0,
+        rect: None,
+        step: 6.0,
+    };
+    for surfaces in [[upper.clone(), lower.clone()], [lower.clone(), upper.clone()]] {
+        let img = f
+            .draw(&shot(&f, v.clone(), &surfaces, &[], PostNow::default()), &Paint)
+            .img;
+        // on the floor: the upper (red); off it, where only the lower ground is: blue
+        let on = at(&img, v.to_screen(100.0, 100.0, 0.0));
+        let off = at(&img, v.to_screen(-30.0, 100.0, -30.0));
+        assert!(on[0] > on[2] + 40.0, "{on:?}");
+        assert!(off[2] > off[0] + 15.0, "{off:?}");
+    }
+}
+
+/// A backdrop of `sky_wall` with a gradient from red low down to blue high up.
+struct Sky {
+    stops: Vec<(f64, V3)>,
+}
+
+impl Hooks for Sky {
+    fn backdrop(&self, arr: &mut Img<f32>, depth: &mut Img<f32>, view: &View) {
+        fx::sky_wall(arr, depth, view, -400.0, &self.stops);
+    }
+}
+
+#[test]
+fn sky_wall_is_the_gradients_colours_top_over_bottom() {
+    let f = kit(SMALL);
+    let v = middle(&f);
+    let (mut arr, mut depth) = (Frame::new([0.0; 3]).array(), Frame::new([0.0; 3]).depth());
+    // every pixel of this view meets the wall far below the floor: heights from -6000 to -500 or so
+    let stops = vec![(-6000.0, [200.0, 40.0, 30.0]), (-500.0, [40.0, 60.0, 220.0])];
+    fx::sky_wall(&mut arr, &mut depth, &v, -400.0, &stops);
+    let px = |x: usize, y: usize| -> V3 { std::array::from_fn(|c| f64::from(arr.data[(y * 360 + x) * 3 + c])) };
+    let (topc, bottom) = (px(180, 2), px(180, 636));
+    assert!(
+        topc[2] > bottom[2] + 30.0 && bottom[0] > topc[0] + 30.0,
+        "top {topc:?}, bottom {bottom:?}"
+    );
+    // each colour is the gradient's, dithered in steps of 6
+    assert!(arr.data.iter().all(|&c| c % 6.0 == 0.0 && (0.0..=226.0).contains(&c)));
+    assert!(depth.data.iter().all(|&d| d == crate::raster::SKY_DEPTH as f32));
+    // one stop: every pixel its colour
+    fx::sky_wall(&mut arr, &mut depth, &v, -400.0, &[(0.0, [60.0, 60.0, 60.0])]);
+    assert!(arr.data.iter().all(|&c| c == 60.0));
+    // drawn as a backdrop under a floor: the floor in front, the wall round it
+    let sky = Sky {
+        stops: vec![
+            (-3000.0, [255.0, 150.0, 60.0]),
+            (-1500.0, [200.0, 70.0, 110.0]),
+            (-400.0, [40.0, 30.0, 90.0]),
+        ],
+    };
+    let surfaces = [top(&f)];
+    let img = f
+        .draw(&shot(&f, v.clone(), &surfaces, &[], PostNow::default()), &sky)
+        .img;
+    out("sky_wall", &img);
+    assert!(luma(at(&img, (180.0, 30.0))) > 15.0);
+}
+
+/// Records whether every float of the frame before the post chain is finite.
+struct Finite(Mutex<Option<bool>>);
+
+impl Hooks for Finite {
+    fn surface(&self, key: u32, px: &SurfacePx<'_>, alb: &mut [V3], emit: &mut [V3]) {
+        Paint.surface(key, px, alb, emit);
+    }
+    fn over_world(&self, arr: &mut Img<f32>, depth: &mut Img<f32>, _view: &View, _drawn: &[DrawnBall]) {
+        let ok = arr.data.iter().chain(&depth.data).all(|v| v.is_finite());
+        *self.0.lock().expect("the record") = Some(ok);
+    }
+}
+
+#[test]
+fn the_same_shot_draws_the_same_bytes_on_any_thread() {
+    let f = kit(PAGE);
+    let surfaces = [
+        top(&f),
+        Surface {
+            key: 2,
+            h: -40.0,
+            rect: None,
+            step: 6.0,
+        },
+    ];
+    let solids = [
+        Solid::block(300.0, 250.0, 380.0, 330.0, 0.0, 60.0, [180.0, 160.0, 140.0]),
+        Solid::panel(200.0, 120.0, 500.0, 120.0, 0.0, 90.0, [40.0, 40.0, 60.0]).glowing([90.0, 160.0, 255.0]),
+    ];
+    let views: Vec<View> = (0..6)
+        .map(|i| f.view((300.0 + 20.0 * i as f64, 320.0), 0.5 + 0.25 * i as f64, 0.0, (0.0, 0.0)))
+        .collect();
+    let post = |i: usize| PostNow {
+        lens: i.is_multiple_of(2).then_some(((360.0, 320.0, 0.0), 0.17)),
+        ..PostNow::default()
+    };
+    let hooks = Finite(Mutex::new(None));
+    let once: Vec<Vec<u8>> = views
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            let img = f.draw(&shot(&f, v.clone(), &surfaces, &solids, post(i)), &hooks).img;
+            assert_eq!(
+                *hooks.0.lock().expect("the record"),
+                Some(true),
+                "view {i}: a float that is not finite"
+            );
+            img.data
+        })
+        .collect();
+    let again = f
+        .draw(&shot(&f, views[3].clone(), &surfaces, &solids, post(3)), &Paint)
+        .img
+        .data;
+    assert!(again == once[3]);
+    // on 4 threads, in reverse order
+    let mut threaded: Vec<(usize, Vec<u8>)> = std::thread::scope(|s| {
+        let jobs: Vec<_> = (0..4)
+            .map(|w| {
+                let (f, views, surfaces, solids) = (&f, &views, &surfaces, &solids);
+                s.spawn(move || {
+                    (0..views.len())
+                        .rev()
+                        .filter(|i| i % 4 == w)
+                        .map(|i| {
+                            (
+                                i,
+                                f.draw(&shot(f, views[i].clone(), surfaces, solids, post(i)), &Paint)
+                                    .img
+                                    .data,
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        jobs.into_iter().flat_map(|j| j.join().expect("a thread")).collect()
+    });
+    threaded.sort_by_key(|(i, _)| *i);
+    assert_eq!(threaded.len(), once.len());
+    for (i, data) in threaded {
+        assert!(data == once[i], "view {i} differs on another thread");
+    }
+}
