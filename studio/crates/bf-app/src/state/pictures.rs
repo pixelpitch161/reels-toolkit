@@ -1,14 +1,25 @@
-//! The fight cards' frames and the arena previews (UM4, US15): which to ask the engine for, and what came back.
+//! The fight cards' frames, the arena previews and a Bar Fight's page (UM4, US15, design 8.2): which to ask the engine
+//! for, and what came back.
 //!
 //! The pictures have a generation of their own (`PictureCache::gen`): a new fight (a new generation of the fight)
 //! or a new arena or mood starts a new one, so nothing drawn for the old fight or the old arena is shown. A new
-//! fight forgets every picture; a new arena or mood forgets the card frames and keeps the previews, which show
-//! every arena anyway. Either way the engine stops drawing what it was asked for before.
+//! fight forgets the card frames and the previews; a new arena or mood forgets the card frames and keeps the
+//! previews, which show every arena anyway, and the page, which no arena changes. Either way the engine stops
+//! drawing what it was asked for before.
+//!
+//! The page stays on screen until a newer one comes (design 8.2: it changes as a Cover or Mix slider is dragged, and
+//! each step of a drag is a new fight). A new fight of the same match-up keeps it and asks for its own; a page drawn
+//! for an earlier fight of the match-up that comes meanwhile (the engine sends a page it finished after a newer one
+//! was asked) shows when it is newer than the one shown, so a drag shows a page as often as the engine draws one.
+//! Other fighters, another order or another game have another page: the page goes, and a late one of theirs never
+//! shows.
+
+use bf_core::fightfile::Game;
 
 use super::{AppState, Effect};
 use crate::engine::frames::PREVIEWS;
 use crate::model::story;
-use crate::model::take::{CardPics, PictureCache};
+use crate::model::take::{CardPics, PagePic, PictureCache};
 use crate::seam::{Command, Event};
 
 impl AppState {
@@ -55,14 +66,52 @@ impl AppState {
         self.previews_asked = true;
     }
 
-    /// A new fight: every picture is forgotten, and the engine stops drawing any it was asked for.
-    pub(crate) fn forget_pictures(&mut self, fx: &mut Vec<Effect>) {
+    /// The Page row is open: once the fighters are described with no problem, asks for the page a Bar Fight of the
+    /// draft is fought on (`Command::PagePreview`), of the selected seed, else the first fit, else seed 1: once per
+    /// pictures' generation, and again when another seed is selected, so the preview is the chosen fight's page. A
+    /// boxing fight has no page.
+    pub(crate) fn page_wanted(&mut self, fx: &mut Vec<Effect>) {
+        let has_page = match self.vm.draft.game {
+            Game::Boxing => false,
+            Game::BarFight => true,
+        };
+        if !has_page || !self.fighters_known || self.vm.fight_problem.is_some() {
+            return;
+        }
+        let fit = || self.vm.shortlist.rows.iter().find(|r| r.fits).map(|r| r.seed);
+        let seed = match (self.vm.draft.seed, self.page_asked) {
+            (Some(seed), _) => seed,
+            // the page shown stays while no seed is chosen
+            (None, Some(asked)) => asked,
+            (None, None) => fit().unwrap_or(1),
+        };
+        if self.page_asked == Some(seed) {
+            return;
+        }
+        fx.push(Effect::Send(Command::PagePreview {
+            r#gen: self.vm.pictures.r#gen,
+            draft: self.vm.draft.clone(),
+            seed,
+        }));
+        self.page_asked = Some(seed);
+    }
+
+    /// A new fight: the card frames and the previews are forgotten, and the engine stops drawing any picture it was
+    /// asked for. The page stays on screen until a newer one comes, unless the fight is a new match-up (other
+    /// fighters, another order or another game), whose page is another.
+    pub(crate) fn forget_pictures(&mut self, new_matchup: bool, fx: &mut Vec<Effect>) {
         let asked = self.pictures_asked();
+        let page = self.vm.pictures.page.take().filter(|_| !new_matchup);
         self.vm.pictures = PictureCache {
             r#gen: self.vm.pictures.r#gen + 1,
+            page,
             ..PictureCache::default()
         };
+        if new_matchup {
+            self.page_since = self.vm.pictures.r#gen;
+        }
         self.previews_asked = false;
+        self.page_asked = None;
         if asked {
             fx.push(Effect::Send(Command::StopPictures));
         }
@@ -70,11 +119,13 @@ impl AppState {
 
     /// Whether anything was asked for in the pictures' generation.
     fn pictures_asked(&self) -> bool {
-        self.previews_asked || self.vm.pictures.cards.values().any(|c| *c == CardPics::Asked)
+        self.previews_asked
+            || self.page_asked.is_some()
+            || self.vm.pictures.cards.values().any(|c| *c == CardPics::Asked)
     }
 
-    /// A new arena or mood: the card frames are drawn again in it; the previews stay, and those still to come are
-    /// asked for again.
+    /// A new arena or mood: the card frames are drawn again in it; the previews and the page stay, and those still to
+    /// come are asked for again.
     pub(crate) fn new_look(&mut self, fx: &mut Vec<Effect>) {
         if self.pictures_asked() {
             fx.push(Effect::Send(Command::StopPictures));
@@ -85,9 +136,17 @@ impl AppState {
         if pictures.arenas.len() < PREVIEWS {
             self.previews_asked = false;
         }
+        match &mut pictures.page {
+            // the page asked for in the generation before, drawn: no arena changes it
+            Some(page) if page.r#gen + 1 == pictures.r#gen && self.page_asked == Some(page.seed) => {
+                page.r#gen = pictures.r#gen;
+            }
+            _ => self.page_asked = None,
+        }
     }
 
-    /// The engine's pictures: kept when they belong to the pictures' generation.
+    /// The engine's pictures: kept when they belong to the pictures' generation; a page also when it is of the
+    /// match-up on screen and newer than the page shown.
     pub(crate) fn take_pictures(&mut self, event: Event) {
         let pictures = &mut self.vm.pictures;
         match event {
@@ -109,6 +168,14 @@ impl AppState {
                 frame,
             } if r#gen == pictures.r#gen => {
                 pictures.arenas.insert((venue, mood), frame);
+            }
+            Event::PagePreview { r#gen, seed, frame } => {
+                let asked = r#gen == pictures.r#gen && self.page_asked == Some(seed);
+                let newer =
+                    r#gen >= self.page_since && (pictures.page.as_ref()).is_none_or(|shown| shown.r#gen < r#gen);
+                if asked || newer {
+                    pictures.page = Some(PagePic { r#gen, seed, frame });
+                }
             }
             _ => {}
         }

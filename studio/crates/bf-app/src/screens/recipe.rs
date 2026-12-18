@@ -1,10 +1,14 @@
-//! The recipe (Task 9): the six one-line sections, one open at a time, and "Add to queue" at the foot.
+//! The recipe (Task 9): the game's seven one-line sections (`RecipeRow::rows`), one open at a time, and "Add to queue"
+//! at the foot.
 //!
 //! A closed row is one line, 38 tall: a chevron, the row's name (76 wide) and its summary right-aligned, cut with
 //! "…". The open row shows its controls under its line; they reuse the step screens' pieces (the request fields,
 //! the tempo, the theme picker, the win split). The column scrolls when an open row does not fit; "Add to queue"
 //! stays at its foot, with why it waits in words over it while it cannot add (the foot grows by those lines). The
 //! roster the Fighters section's find field filters is drawn in the right panel by [`roster`].
+//!
+//! The Mode row, first, switches the game (design 8.1); a Bar Fight's Fighters row adds Balls a side, and its Page
+//! row, where boxing has Show, holds the page preview and the Cover and Mix sliders (design 8.2).
 
 use egui::accesskit::Role;
 use egui::{
@@ -12,9 +16,11 @@ use egui::{
     TextEdit, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 
+use bf_core::fightfile::{BALLS, BarSettings, Game};
+
 use crate::model::Platform;
 use crate::model::desk::{RecipeRow, RightPanel};
-use crate::model::draft::{MOOD_NAMES, ShowChoices, VENUE_NAMES, mood_name, venue_name};
+use crate::model::draft::{GAMES, MOOD_NAMES, ShowChoices, VENUE_NAMES, game_name, mood_name, venue_name};
 use crate::model::health::{self, Health};
 use crate::model::library::FolderState;
 use crate::model::roster::{Roster, RosterEntry};
@@ -66,8 +72,24 @@ pub const ONE_LEAD_CHANGE: &str = "Also accept 1 lead change";
 pub const FIND: &str = "Find a fighter";
 /// The label over the pair's own rules in the Fighters section, shown only when the pair has some.
 pub const PAIR_RULES: &str = "Pair rules";
+/// The Mode row's switch between the games, and what it says under it.
+pub const GAME: &str = "Game";
+pub const MODE_LINE: &str = "Balance and Find fights run again for the game chosen.";
+/// A Bar Fight's team size, in the Fighters section.
+pub const BALLS_A_SIDE: &str = "Balls a side";
+/// The Page section's sliders, and the words at their ends (design 8.2).
+pub const COVER: &str = "Cover";
+pub const MIX: &str = "Mix";
+const COVER_ENDS: [&str; 2] = ["A few notes", "Lots"];
+const MIX_ENDS: [&str; 2] = ["All big notes", "All note heads"];
+/// The Cover and Mix sliders move in twentieths.
+const SHARE_STEP: f64 = 0.05;
+/// The page preview's name, for a screen reader.
+pub const PAGE_PREVIEW: &str = "The page before the first turn";
+/// The page preview's height for its width: the page is 720 by 640.
+const PAGE_ASPECT: f32 = 640.0 / 720.0;
 
-/// The recipe column: the six rows of `RecipeRow`, one open at a time, and "Add to queue" at its foot.
+/// The recipe column: the draft's game's rows (`RecipeRow::rows`), one open at a time, and "Add to queue" at its foot.
 pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     note_find_focus(ui, vm);
     let full = ui.max_rect();
@@ -89,12 +111,16 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             .layout(Layout::top_down(Align::Min)),
     );
     column.set_clip_rect(rows.intersect(ui.clip_rect()));
+    // The pictures (the arenas, the page) are as wide as an open row's controls with the scroll bar showing, whether
+    // it shows or not: a picture that grew when the bar went away could make the rows overflow again, and the bar
+    // would come and go every frame.
+    let pictures_w = (rows.width() - buttons::SCROLL_BAR_ROOM - 2.0 * PAD_X).max(0.0);
     let area = ScrollArea::vertical()
         .id_salt("recipe scroll")
         .auto_shrink([false, false]);
     buttons::scrolled(&mut column, area, |ui| {
         ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
-        for row in RecipeRow::ALL {
+        for &row in RecipeRow::rows(vm.draft.game) {
             let open = vm.desk.open == Some(row);
             header(ui, vm, row, open, out);
             if open {
@@ -105,7 +131,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
                     ui.vertical(|ui| {
                         ui.set_width(inner.max(0.0));
                         ui.spacing_mut().item_spacing = vec2(GAP, GAP);
-                        body_of(ui, vm, row, out);
+                        body_of(ui, vm, row, pictures_w, out);
                     });
                 });
                 ui.add_space(PAD_Y);
@@ -127,6 +153,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
 /// A row's summary when closed.
 pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
     match row {
+        RecipeRow::Mode => game_name(vm.draft.game).to_string(),
         RecipeRow::Request => {
             let handles = vm.draft.request.handles();
             let mut words = match handles.len() {
@@ -139,7 +166,13 @@ pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
             }
             words
         }
-        RecipeRow::Fighters => wording::versus(&vm.names()),
+        RecipeRow::Fighters => {
+            let pair = wording::versus(&vm.names());
+            match vm.draft.game {
+                Game::Boxing => pair,
+                Game::BarFight => format!("{pair} · {} a side", vm.draft.bar.balls),
+            }
+        }
         RecipeRow::Show => {
             let d = &vm.draft;
             let mut parts = vec![venue_name(&d.venue)];
@@ -150,6 +183,14 @@ pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
                 parts.push("REMATCH".to_string());
             }
             parts.join(" · ")
+        }
+        RecipeRow::Page => {
+            let bar = vm.draft.bar;
+            format!(
+                "Cover {} · Mix {}",
+                wording::percent(bar.cover),
+                wording::percent(bar.mix)
+            )
         }
         RecipeRow::Balance => match vm.balance.running {
             Some((_, 0)) => "Balancing".to_string(),
@@ -254,18 +295,28 @@ fn header(ui: &mut Ui, vm: &ViewModel, row: RecipeRow, open: bool, out: &mut Vec
     }
 }
 
-/// The open row's controls.
-fn body_of(ui: &mut Ui, vm: &ViewModel, row: RecipeRow, out: &mut Vec<Action>) {
+/// The open row's controls; its pictures at most `pictures_w` wide.
+fn body_of(ui: &mut Ui, vm: &ViewModel, row: RecipeRow, pictures_w: f32, out: &mut Vec<Action>) {
     match row {
+        RecipeRow::Mode => mode(ui, vm, out),
         RecipeRow::Request => request(ui, vm, out),
         RecipeRow::Fighters => fighters(ui, vm, out),
-        RecipeRow::Show => show_section(ui, vm, out),
+        RecipeRow::Show => show_section(ui, vm, pictures_w, out),
+        RecipeRow::Page => page_section(ui, vm, pictures_w, out),
         RecipeRow::Balance => balance_section(ui, vm, out),
         RecipeRow::Music => music(ui, vm, out),
         RecipeRow::Caption => captions(ui, vm, out),
     }
-    if row != RecipeRow::Request && row != RecipeRow::Show && buttons::flat(ui, "More").clicked() {
+    if has_more(row) && buttons::flat(ui, "More").clicked() {
         out.push(Action::More(row));
+    }
+}
+
+/// Whether the row has more controls than the recipe shows (the right panel's More).
+fn has_more(row: RecipeRow) -> bool {
+    match row {
+        RecipeRow::Fighters | RecipeRow::Balance | RecipeRow::Music | RecipeRow::Caption => true,
+        RecipeRow::Mode | RecipeRow::Request | RecipeRow::Show | RecipeRow::Page => false,
     }
 }
 
@@ -288,6 +339,24 @@ fn field_row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui, f32)) {
             add(ui, w);
         },
     );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Mode
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The game, a switch between the games the app makes (`GAMES`), and what a flip does: Balance and Find fights run
+/// again for the game chosen (design 8.1).
+fn mode(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    let options: Vec<(&str, Option<&str>)> = GAMES.iter().map(|&game| (game_name(game), None)).collect();
+    let chosen = GAMES.iter().position(|&game| game == vm.draft.game);
+    let w = ui.available_width();
+    if let Some(i) = buttons::segmented(ui, GAME, &options, chosen, w)
+        && Some(i) != chosen
+    {
+        out.push(Action::SetGame(GAMES[i]));
+    }
+    wrapped(ui, RichText::new(MODE_LINE).font(small()).color(MUTED));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -417,6 +486,10 @@ fn fighters(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             out.push(Action::ChangeCorner(None));
         }
     });
+    match vm.draft.game {
+        Game::Boxing => {}
+        Game::BarFight => balls_a_side(ui, vm, out),
+    }
     // The pair's own rules (what the Match-up screen listed), only when it has some.
     if !vm.pair_rules.is_empty() {
         wrapped(ui, RichText::new(PAIR_RULES).font(body()).color(MUTED));
@@ -441,6 +514,29 @@ fn fighters(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             }
         });
     }
+}
+
+/// A Bar Fight's Balls a side (design 8.2): 1 to 4, the same each side. A change is a new fight: Balance and Find
+/// fights run again for it.
+fn balls_a_side(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    let now = vm.draft.bar;
+    let counts: Vec<u8> = (BALLS.0..=BALLS.1).collect();
+    let labels: Vec<String> = counts.iter().map(u8::to_string).collect();
+    let options: Vec<(&str, Option<&str>)> = labels.iter().map(|label| (label.as_str(), None)).collect();
+    let chosen = counts.iter().position(|&n| n == now.balls);
+    field_row(ui, BALLS_A_SIDE, |ui, w| {
+        if let Some(i) = buttons::segmented(ui, BALLS_A_SIDE, &options, chosen, w.min(180.0))
+            && Some(i) != chosen
+        {
+            out.push(Action::SetBarSettings {
+                bar: BarSettings {
+                    balls: counts[i],
+                    ..now
+                },
+                released: true,
+            });
+        }
+    });
 }
 
 /// When the pair will not work (US23), why, in one line: its health is Uneven or Can't make, or a finished search
@@ -613,15 +709,16 @@ pub fn roster(ui: &mut Ui, vm: &ViewModel, side: usize, out: &mut Vec<Action>) {
 // Show
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The arena as pictures of this pair, the Main Event's moods as pictures, a rematch's last time, and this video's
-/// show choices: REMATCH, the intro switches, the damage numbers and the frame rate.
-fn show_section(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+/// The arena as pictures of this pair, the Main Event's moods as pictures (their rows at most `pictures_w` wide), a
+/// rematch's last time, and this video's show choices: REMATCH, the intro switches, the damage numbers and the frame
+/// rate.
+fn show_section(ui: &mut Ui, vm: &ViewModel, pictures_w: f32, out: &mut Vec<Action>) {
     use bf_core::fightfile::{VENUE_MOODS, VENUES};
     if vm.pictures.arenas.len() < crate::engine::frames::PREVIEWS {
         out.push(Action::PreviewsWanted);
     }
     let d = &vm.draft;
-    let width = ui.available_width();
+    let width = ui.available_width().min(pictures_w);
     let pic_w = ((width - PIC_GAP * (ARENAS_PER_ROW as f32 - 1.0)) / ARENAS_PER_ROW as f32).floor();
     let pic = vec2(pic_w, (pic_w * 16.0 / 9.0).round());
     let main = VENUES[1];
@@ -777,6 +874,72 @@ fn show_choices(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             .font(small())
             .color(MUTED),
     );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Page
+// ---------------------------------------------------------------------------------------------------------------
+
+/// A Bar Fight's page (design 8.2): the page the fight is fought on before its first turn, at most `pictures_w` wide (a
+/// grey box until the first comes), and under it the Cover and Mix sliders, each with its ends in words. The preview
+/// follows a drag: each step is a new fight whose page is drawn again, and the page on screen stays until a newer one
+/// comes. Balance and Find fights run again when a slider is let go. The page wanted is the chosen fight's, else the
+/// one asked for first (`AppState::page_wanted`).
+fn page_section(ui: &mut Ui, vm: &ViewModel, pictures_w: f32, out: &mut Vec<Action>) {
+    if !vm.pictures.page_is_current(vm.draft.seed) {
+        out.push(Action::PageWanted);
+    }
+    let width = ui.available_width().min(pictures_w);
+    let size = vec2(width, (width * PAGE_ASPECT).round());
+    match &vm.pictures.page {
+        Some(page) => {
+            picture(ui, "recipe page", &page.frame, size, PAGE_PREVIEW);
+        }
+        None => {
+            let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+            response.widget_info(|| WidgetInfo::labeled(Role::Image, true, PAGE_PREVIEW));
+            ui.painter().rect_filled(rect, RADIUS, RAISED);
+        }
+    }
+    let bar = vm.draft.bar;
+    share_slider(
+        ui,
+        COVER,
+        bar.cover,
+        COVER_ENDS,
+        |cover| BarSettings { cover, ..bar },
+        out,
+    );
+    share_slider(ui, MIX, bar.mix, MIX_ENDS, |mix| BarSettings { mix, ..bar }, out);
+}
+
+/// One of the Page section's sliders, named `name`: a share from 0 to 1 in twentieths, with the words for its two
+/// `ends` under them. Each move pushes the settings `with` makes of it, held until the slider is let go.
+fn share_slider(
+    ui: &mut Ui,
+    name: &str,
+    share: f64,
+    ends: [&str; 2],
+    with: impl Fn(f64) -> BarSettings,
+    out: &mut Vec<Action>,
+) {
+    field_row(ui, name, |ui, w| {
+        let mut moved = share;
+        let slider = bar_slider(ui, name, &mut moved, (0.0, 1.0), SHARE_STEP, w);
+        if slider.changed || slider.released {
+            out.push(Action::SetBarSettings {
+                bar: with(moved),
+                released: slider.released,
+            });
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(FIELD_LABEL_W);
+        plain(ui, RichText::new(ends[0]).font(small()).color(MUTED));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            plain(ui, RichText::new(ends[1]).font(small()).color(MUTED));
+        });
+    });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -941,5 +1104,34 @@ mod tests {
         assert_eq!(summary(&vm, RecipeRow::Show), "Main Event · Purple");
         vm.draft.venue = "colosseum".to_string();
         assert_eq!(summary(&vm, RecipeRow::Show), "Colosseum");
+        assert_eq!(summary(&vm, RecipeRow::Mode), "Boxing");
+        // a Bar Fight: its name, its team size and its page
+        vm.draft.game = Game::BarFight;
+        vm.draft.bar = BarSettings {
+            balls: 2,
+            cover: 0.25,
+            mix: 0.8,
+        };
+        assert_eq!(summary(&vm, RecipeRow::Mode), "Bar Fight");
+        assert_eq!(summary(&vm, RecipeRow::Fighters), "Flute vs Trombone · 2 a side");
+        assert_eq!(summary(&vm, RecipeRow::Page), "Cover 25% · Mix 80%");
+    }
+
+    /// Only the rows with more controls than the recipe shows offer More; the Mode and Page rows show all of theirs.
+    #[test]
+    fn more_is_offered_where_there_is_more() {
+        let with_more: Vec<RecipeRow> = [RecipeRow::rows(Game::Boxing), RecipeRow::rows(Game::BarFight)]
+            .concat()
+            .into_iter()
+            .filter(|&row| has_more(row))
+            .collect();
+        use RecipeRow::{Balance, Caption, Fighters, Music};
+        assert_eq!(
+            with_more,
+            [Fighters, Balance, Music, Caption, Fighters, Balance, Music, Caption]
+        );
+        for row in [RecipeRow::Mode, RecipeRow::Page] {
+            assert_eq!(more::title(row), "Nothing more here");
+        }
     }
 }
