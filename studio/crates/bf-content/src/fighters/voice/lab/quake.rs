@@ -1,7 +1,7 @@
 //! MIC DROP (`bf_sim::brain::voice::quake`) in the picture, in karaoke neon: the Voice's mic (its own model, drawn
 //! big) jumps out of the ball, leaving it empty, flies up over the enemy growing as it goes, and follows it round
 //! the ring while a target closes in on the floor under it and the mic's shadow grows; it turns head down and, on
-//! the drop, comes down on the enemy head first. QUAKE! in gold: the picture shakes (the look's camera jolts), gold
+//! the drop, comes down on the enemy head first. MIC DROP! in gold: the picture shakes (the look's camera jolts), gold
 //! rings of lifted floor tiles roll out across the whole ring, both balls bounce on the shaking floor (the enemy
 //! higher, a gold ring under it each time it lands), and a gold seismograph line scribbles across the bottom of the
 //! picture. The mic bounces off, lies on its side, shaking with the floor, then flies home into its ball.
@@ -512,7 +512,7 @@ pub(super) fn draw_item(runs: &[Run], p: &PictureCtx, k: usize, mics: &Mics, f: 
     fr.set_array(&arr, Some(&depth));
 }
 
-/// MIC DROP over the ring at `f.t`: the mic, the speed lines of its fall, the drop's burst, sparks and QUAKE!, and
+/// MIC DROP over the ring at `f.t`: the mic, the speed lines of its fall, the drop's burst, sparks and MIC DROP!, and
 /// the seismograph line across the bottom while the floor shakes.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn over(
@@ -586,7 +586,7 @@ pub(super) fn over(
                     vfx::streak(arr, depth, b.s, a.s, a.z, col, 0.9 * (1.0 - age / 0.9));
                 }
             }
-            // QUAKE! in gold under the drop (the hit's numbers stand over it), rising a little
+            // MIC DROP! in gold under the drop (the hit's numbers stand over it), rising a little
             let floor_at = vfx::at(cam, spot[0], spot[1], 0.0);
             if (0.0..WORD_LIFE).contains(&age) && floor_at.ppu > 0.0 {
                 let q = age / WORD_LIFE;
@@ -597,8 +597,8 @@ pub(super) fn over(
                 word(
                     arr,
                     depth,
-                    "QUAKE!",
-                    fit(pos, "QUAKE!", 3),
+                    "MIC DROP!",
+                    fit(pos, "MIC DROP!", 3),
                     0.0,
                     3,
                     ink,
