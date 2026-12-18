@@ -65,9 +65,14 @@ Paths are under `studio/crates/`.
   is logged under the same `info` as today, none as a caption, all inside the safe zone.
 - **Paper and ink only** (Bar Fight's arena rule, CL1; the every-arena rule binds Boxing only): no venue, ring,
   ropes, crowd, LED boards or Boxing HUD layout. No whole-screen flash. Render checks never stop a render.
-- **Mood as data:** every number that differs between the moods is a field of `page::Mood`. `MOOD_B` holds the
-  spike's B values and `MOOD_A` its A values beside them; `pub const MOOD: Mood = MOOD_B;` is the one line the
-  owner's pick changes. Nothing else branches on the mood.
+- **Mood as data:** every number that differs between the moods is a field of `page::Mood`. `MOOD_A` holds the
+  spike's A values and `MOOD_B` its B values beside them; `pub const MOOD: Mood = MOOD_A;` (the owner picked "A: Desk
+  lamp", 2026-12-18 17:29Z) is the one line a later change of mind changes. Nothing else branches on the mood.
+- **Shadows stay close** (the owner, 2026-12-18 17:36Z, verbatim): "For the desk lamp, the shadows should probably
+  stay pretty close to the fighters. In your example, the Tuba's shadows are very far from the fighter and it looks
+  weird". A ball's shadow (on the paper, the ink or the desk, and the line-up card's balls on the sheet) is centred
+  at most 0.3 drawn radii from the ball's middle on screen, offset away from the key, at every zoom and anywhere on
+  the page, in both moods.
 - **R66:** page balls are drawn at least 14 px in radius (`FLOOR_R`) and the engine's ball (`BALL_R`, 22) is
   unchanged; bites are scorched chipped holes (R39's grey smudge goes); each fighter's own shot shape (its
   `ShotLook`: glyph, trail, size, spin, count) is drawn in light.
@@ -143,7 +148,7 @@ Paths are under `studio/crates/`.
   - `pub struct Mood { pub tag: &'static str, pub amb: [f64; 3], pub key: [f64; 3], pub key_off: [f64; 3], pub
     pool: (f64, f64), pub spill: f64, pub follow: f64, pub side_k: f64, pub side_r: f64, pub side_h: f64, pub
     side_out: f64, pub desk: [f64; 3], pub vig: f64, pub glow_k: f64 }` (`Clone, Copy, Debug, PartialEq`), with
-    `pub const MOOD_A`, `MOOD_B` and `pub const MOOD: Mood = MOOD_B;`, re-exported from `page`.
+    `pub const MOOD_A`, `MOOD_B` and `pub const MOOD: Mood = MOOD_A;`, re-exported from `page`.
   - `BarArt.mood: Mood` (bf-content sets `MOOD`).
   - `pub(crate) struct Emitter { pub at: [f64; 3], pub rgb: [f64; 3], pub r: f64 }`: a point light at a page point
     and height, `rgb` a light multiplier, `r` its reach in page units.
@@ -457,8 +462,16 @@ fn the_floor_keeps_wide_balls_readable() {
 
 #[test]
 fn a_ball_casts_its_shadow_away_from_the_key() {
-    // a ball on bare paper at z 1.0, mood B: in the ring from rp + 1 to 1.3 rp px round its middle, the quarter away
+    // a ball on bare paper at z 1.0, mood A: in the ring from rp + 1 to 1.3 rp px round its middle, the quarter away
     // from the key (down and right) is >= 5 levels darker than the quarter toward it
+}
+
+#[test]
+fn the_shadow_stays_close_under_the_ball() {
+    // the owner's 17:36Z note: in both moods, for a ball on bare paper at each page corner (60 units in), the page's
+    // middle and the key's own spot, at z 0.5, 1.0 and 1.8: the darkness-weighted centre of the ball's shadow
+    // (paper with the ball minus paper without it, outside the drawn ball) lies within 0.3 drawn radii of the ball's
+    // middle, and on the side away from the key
 }
 
 #[test]
@@ -477,10 +490,13 @@ Expected: does not compile (no `drawn_r`).
 Today's sprites are drawn at `drawn_r(z)`, and so is everything sized by a ball on screen: the aim ring
 (`RING_OPEN x drawn_r`), the states, the number's foot, the sights, the flight's landing and the map's `hides`. The
 map's rules do not change, because the floor only acts under z 0.636 and the map shows from 0.65. The shadow is as
-the spike's `Env::ball_shadow`, with R the drawn radius in page units (`drawn_r(z) / z`), cast from the mood's key:
+the spike's `Env::ball_shadow`, with R the drawn radius in page units (`drawn_r(z) / z`), cast from the mood's key,
+but with its offset held to 0.3 R (the owner's "stay pretty close to the fighters"; the spike's A stills put the
+TUBA's shadow more than a radius away):
 
 ```text
-k = (HB - h) / (key_z - HB)      centre = ball + (ball - key_xy) k      rs = R (key_z - h) / (key_z - HB)
+k = (HB - h) / (key_z - HB)      off = min(|ball - key_xy| k, 0.3 R)      rs = R (key_z - h) / (key_z - HB)
+centre = ball + unit(ball - key_xy) off      (no offset when the ball is under the key)
 shadow = 1 - smoothstep(0.45 rs, 1.3 rs, |p - centre|)
 ao     = 0.42 (1 - smoothstep(0.1 R, 1.9 R, |p - ball|)) (1 - h / HB)      (x 0.7 on ink)
 ```
