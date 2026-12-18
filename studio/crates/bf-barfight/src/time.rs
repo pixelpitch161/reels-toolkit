@@ -1,6 +1,6 @@
 //! Bar Fight's clock (`docs/studio/2026-12-17-bar-fight-design.md` sections 5.3 and 9). The two-bar turns' clock, the
 //! K.O. window and the move away from 25 bars are `bf_core::turns`, which every two-bar-turn game shares; the numbers
-//! only Bar Fight has are here, with the timing of its opening bar ([`opening`]).
+//! only Bar Fight has are here, with the timing of its opening bar ([`opening`]) and of its victory ([`victory_bar`]).
 
 pub use bf_core::turns::{Clock, KO_WINDOW, fit_bars};
 
@@ -12,6 +12,12 @@ pub const LV3_AT: f64 = 24.0;
 pub const LOW_UNDER: f64 = 250.0;
 /// Each side's HP, split evenly over its balls (1000, 500 each, 333 + 333 + 334, 250 each).
 pub const HP_SIDE: f64 = 1000.0;
+
+/// The victory starts on the first bar line at least this many bars after the K.O. ([`victory_bar`]): the music's
+/// tape stop has its silence.
+pub const VICTORY_AFTER: f64 = 0.5;
+/// The victory's bars.
+pub const VICTORY_BARS: usize = 2;
 
 /// When the music of the opening bar sounds ([`opening`]), in sixteenths from the start of the video.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +43,15 @@ pub fn opening(balls: u8) -> Opening {
     // the beat after the last note
     let vs = notes.last().map_or(0, |&s| (s / 4 + 1) * 4);
     Opening { notes, vs }
+}
+
+/// The first of the victory bars after a K.O. at `t_ko` seconds, counted from 0 on the clock's bars: the first bar
+/// line [`VICTORY_AFTER`] bars or more after it, and early enough for all [`VICTORY_BARS`] in the video.
+///
+/// The music (the winner's victory solo) and the picture (the winner card) both take the victory from here.
+pub fn victory_bar(t_ko: f64, clock: &Clock) -> usize {
+    let first = (t_ko / clock.bar + VICTORY_AFTER - 1e-9).ceil().max(0.0) as usize;
+    first.min((clock.bars as usize).saturating_sub(VICTORY_BARS))
 }
 
 #[cfg(test)]
@@ -71,5 +86,25 @@ mod tests {
                 "{balls} a side: {o:?}"
             );
         }
+    }
+
+    /// The victory starts on the first bar line half a bar or more after the K.O.: a K.O. on the one of the clock's
+    /// bar 26 (turn 13's, at 30 bars) waits for bar 27, as one on its fifth eighth does (half a bar exactly), and one
+    /// an eighth later for bar 28. Where its two bars would run past the video's 30, it moves earlier, to bar 28.
+    #[test]
+    fn victory_follows_the_ko() {
+        let clock = Clock::of_tempo(118.0);
+        assert_eq!((clock.bars, VICTORY_AFTER, VICTORY_BARS), (30, 0.5, 2));
+        let at = |bars: f64| victory_bar(bars * clock.bar, &clock);
+        #[rustfmt::skip]
+        let want = [
+            (clock.t_one(13) / clock.bar, 27), (26.5, 27), (26.625, 28), (27.0, 28), (27.5, 28), (28.0, 28),
+            (29.875, 28), (0.0, 1),
+        ];
+        for (bars, v) in want {
+            assert_eq!(at(bars), v, "a K.O. {bars} bars in");
+        }
+        assert_eq!(victory_bar(clock.eighth(13, 4), &clock), 27);
+        assert_eq!(victory_bar(clock.eighth(13, 5), &clock), 28);
     }
 }

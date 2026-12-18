@@ -16,8 +16,15 @@
 //! page, the desk above and below it. Everything on the page is drawn on the picture's time, which the hit stop holds
 //! still for a sixteenth note on each turn's first hit; the music never stops for it.
 //!
-//! What lives on the page (balls, holes, shots, specials) and what sits on the screen (the top bar, the cards, the
-//! mini-map) are drawn over this. [`shot_pos`] says where a shot's head is at a time, for the camera and the shots.
+//! What lives on the page (balls, holes, shots, specials) is drawn over this on the picture's time; what sits on the
+//! screen over it all is drawn on the video's time ([`BarPicture::screen`]):
+//!
+//! - `hud`: the top bar, the beat dots, the damage numbers and the K.O. number.
+//! - `minimap`: the whole page small in a bottom corner, with the camera's view.
+//! - `cards`: the line-up card the video opens on (its cover) and comes back to at the end, so the last frame meets
+//!   the first, and the winner card from the victory until then.
+//!
+//! [`shot_pos`] says where a shot's head is at a time, for the camera and the shots.
 
 use std::sync::Arc;
 
@@ -32,7 +39,10 @@ use crate::ui::DrawLog;
 
 mod balls;
 pub mod camera;
+mod cards;
+mod hud;
 pub mod looks;
+mod minimap;
 pub mod paper;
 mod shots;
 mod specials;
@@ -41,6 +51,7 @@ mod specials;
 mod tests;
 
 pub use self::camera::{CamKey, cam_at, cam_plan, picture_time};
+pub use self::cards::OpeningTimes;
 pub use self::looks::{Glyph, ShotLook, Trail, shot_look};
 pub use self::paper::{DESK, INK, PAPER};
 
@@ -64,6 +75,9 @@ pub struct BarArt {
     pub number_size: f64,
     /// The request's hooks, for a fight someone asked for.
     pub request: Option<RequestArt>,
+    /// When the music plays the opening bar's notes, as it plays them through the band's swing; `None` for the straight
+    /// times ([`OpeningTimes::straight`]). The line-up card shows each ball's note and VS as they sound.
+    pub opening: Option<OpeningTimes>,
     /// Frames a second: 30, or 60 for a smoother video.
     pub fps: u32,
 }
@@ -131,13 +145,14 @@ impl BallSprites {
     }
 }
 
-/// A Bar Fight's video: the match, its art, the follow cam's keys and the page, each made once.
+/// A Bar Fight's video: the match, its art, the follow cam's keys, the page and the screen, each made once.
 pub struct BarPicture {
     m: Arc<Match>,
     art: BarArt,
     keys: Vec<CamKey>,
     paper: paper::Paper,
     scene: Scene,
+    screen: Screen,
     nf: usize,
 }
 
@@ -153,6 +168,15 @@ pub(crate) struct Scene {
     lives: balls::Lives,
 }
 
+/// What the screen over the page draws from, worked out from the record once.
+pub(crate) struct Screen {
+    /// When its parts come and go.
+    times: cards::Times,
+    hud: hud::Hud,
+    cards: cards::Cards,
+    map: minimap::MiniMap,
+}
+
 impl BarPicture {
     /// The video of the match `m` drawn with `art`: the follow cam planned and the page printed, once.
     pub fn new(m: Arc<Match>, art: BarArt) -> BarPicture {
@@ -165,6 +189,13 @@ impl BarPicture {
             page: shots::Page::new(&m),
             lives: balls::Lives::new(&m),
         };
+        let times = cards::Times::new(&m);
+        let screen = Screen {
+            hud: hud::Hud::new(&m, times.winner.map_or(f64::INFINITY, |w| w.0)),
+            cards: cards::Cards::new(&m, &art),
+            map: minimap::MiniMap::new(&paper),
+            times,
+        };
         BarPicture {
             nf: (f64::from(fps) * DUR) as usize,
             m,
@@ -172,6 +203,7 @@ impl BarPicture {
             keys,
             paper,
             scene,
+            screen,
         }
     }
 
@@ -212,23 +244,48 @@ impl BarPicture {
     }
 
     /// Frame `f` with its draw log: every word and panel drawn on it, for the safe-zone check. It is the page at the
-    /// picture's time ([`picture_time`]) through the camera at the video's time ([`BarPicture::draw`]).
+    /// picture's time ([`picture_time`]) through the camera at the video's time ([`BarPicture::draw`]), with the
+    /// screen over it at the video's time ([`BarPicture::screen`]).
     pub fn frame_logged(&self, f: usize) -> (Rgb8, DrawLog) {
         let f = f.min(self.nf - 1);
-        let t = f as f64 / f64::from(self.fps());
-        self.draw(picture_time(&self.m, t), self.camera(t))
+        self.at(f as f64 / f64::from(self.fps()))
     }
 
-    /// The page as it is at the picture's time `p`, through the camera `view`, with its draw log: the paper, the marks
-    /// the specials left, the holes and the written cover; the balls with their rests, pops and states; then each turn
-    /// still on the page (the one now, and the one before while its shots end), its target ring, its shots and its
-    /// special's sights; over all, the dark of a lights-out and the special's banner.
+    /// The picture at the video's time `t` with its draw log: the page and the screen over it.
+    pub(crate) fn at(&self, t: f64) -> (Rgb8, DrawLog) {
+        let view = self.camera(t);
+        let (mut img, mut log) = self.draw(picture_time(&self.m, t), view);
+        self.screen(&mut img, &mut log, t, view);
+        (img, log)
+    }
+
+    /// The screen over the page at the video's time `t`, the camera looking through `view`: the top bar and its beat
+    /// dots, the mini-map, over them the damage numbers and the K.O. number, then the winner card, and over all the
+    /// line-up card with its balls.
+    pub(crate) fn screen(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, view: (f64, f64, f64)) {
+        let s = &self.screen;
+        let shows = s.times.match_screen(t);
+        s.hud.top_bar(img, log, self, t, shows);
+        s.hud.dots(img, log, t, shows);
+        s.map.draw(img, log, self, picture_time(&self.m, t), view, shows);
+        s.hud.numbers(img, log, self, t, view);
+        s.hud.ko(img, log, t);
+        s.cards.winner(img, log, self, t);
+        s.cards.line_up(img, log, self, t, view);
+    }
+
+    /// The page as it is at the picture's time `p`, through the camera `view`, with its draw log: the paper, the holes
+    /// and the written cover, the marks the specials left over them, and the cover being written now; the balls with
+    /// their rests, pops and states; then each turn still on the page (the one now, and the one before while its shots
+    /// end), its target ring, its shots and its special's sights; over all, the dark of a lights-out and the special's
+    /// banner.
     pub(crate) fn draw(&self, p: f64, view: (f64, f64, f64)) -> (Rgb8, DrawLog) {
         let mut img = self.paper.view(view);
         let mut log = DrawLog::new();
         let d = Draw { pic: self, p, view };
-        specials::marks(&mut img, &d);
-        self.scene.page.draw(&mut img, &d);
+        let page = self.scene.page.settle(&mut img, &d);
+        specials::marks(&mut img, &d, &page);
+        page.ink(&mut img, &d);
         balls::draw(&mut img, &d);
         for k in d.turns() {
             balls::ring(&mut img, &d, k);

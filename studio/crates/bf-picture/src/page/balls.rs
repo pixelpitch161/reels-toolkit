@@ -134,8 +134,9 @@ fn pending_glyph(m: &Match, play: &Play, side: Side) -> Glyph {
     }
 }
 
-/// Stamps the RGBA sprite `s` with its middle pixel on the screen point `c`, mixing by its alpha.
-fn stamp(img: &mut Rgb8, s: &Img<u8>, c: (f64, f64)) {
+/// Stamps the RGBA sprite `s` with its middle pixel on the screen point `c`, mixing by its alpha times `k` (1: as it
+/// is).
+pub(crate) fn stamp(img: &mut Rgb8, s: &Img<u8>, c: (f64, f64), k: f64) {
     if !(c.0.is_finite() && c.1.is_finite()) || c.0.abs() > 1e6 || c.1.abs() > 1e6 {
         return;
     }
@@ -152,7 +153,11 @@ fn stamp(img: &mut Rgb8, s: &Img<u8>, c: (f64, f64)) {
             if x < 0 || x >= W as i64 || src[3] == 0 {
                 continue;
             }
-            let a = u32::from(src[3]);
+            let a = if k >= 1.0 {
+                u32::from(src[3])
+            } else {
+                (f64::from(src[3]) * k.max(0.0)).round() as u32
+            };
             let dst = img.px_mut(x as usize, y as usize);
             for (d, &v) in dst.iter_mut().zip(&src[..3]) {
                 *d = ((u32::from(v) * a + u32::from(*d) * (255 - a) + 127) / 255) as u8;
@@ -161,14 +166,18 @@ fn stamp(img: &mut Rgb8, s: &Img<u8>, c: (f64, f64)) {
     }
 }
 
-/// The balls at the picture's time: a rest where one popped (its ring's shards flying for half a beat), the rest from
-/// their sprites, each with its states on it.
+/// The balls standing on the page at the picture's time ([`super::cards::on_page`]: not while they are on the line-up
+/// card): a rest where one popped (its ring's shards flying for half a beat), the rest from their sprites, each with
+/// its states on it.
 pub(crate) fn draw(img: &mut Rgb8, d: &Draw) {
     let (m, p, z) = (d.m(), d.p, d.z());
     let lives = &d.pic.scene.lives;
     let half = d.bar() / 8.0;
     let r = BALL_R * z;
     for (i, ball) in m.balls.iter().enumerate() {
+        if !super::cards::on_page(d.pic, i, p) {
+            continue;
+        }
         let c = d.at(ball.x, ball.y);
         let col = d.color(ball.side);
         if let Some(t) = lives.popped(i).filter(|&t| p >= t) {
@@ -180,7 +189,7 @@ pub(crate) fn draw(img: &mut Rgb8, d: &Draw) {
             continue;
         }
         let sprite = d.pic.art.sprites[ball.side.index()].at(r.round().max(0.0) as u32);
-        stamp(img, sprite, c);
+        stamp(img, sprite, c, 1.0);
         states(img, d, i, c, r);
     }
 }
