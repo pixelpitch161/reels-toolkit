@@ -25,18 +25,37 @@ fn fitted(ff: &FightFile) -> Match {
     m
 }
 
-/// A Free For All of six, each its own instrument, and the first seed from 1 that ends by K.O.
-fn six(ff: &FightFile) -> (FightFile, Match) {
+/// `ff` with the sides `sides` (its pair, `fighters`, the first two sides' first fighters, and no roles, which name
+/// fighters), and the first seed from 1 whose match ends by K.O., in [`bf_core::turns::KO_WINDOW`] when `in_window`.
+fn with_sides(ff: &FightFile, sides: &[&[&str]], in_window: bool) -> (FightFile, Match) {
     let mut ff = ff.clone();
-    ff.dive.sides = ["FLUTE", "TRUMPET", "VIOLIN", "TUBA", "CLARINET", "TROMBONE"]
-        .map(|n| vec![n.to_string()])
-        .to_vec();
-    let m = (1..200)
-        .map(|seed| dive_match(&ff, seed).expect("a Free For All of six"))
-        .find(|m| m.t_ko.is_some())
-        .expect("a K.O. within 200 seeds");
+    ff.dive.sides = sides
+        .iter()
+        .map(|s| s.iter().map(|n| (*n).to_string()).collect())
+        .collect();
+    ff.fighters = vec![sides[0][0].to_string(), sides[1][0].to_string()];
+    ff.music.roles.clear();
+    let (lo, hi) = bf_core::turns::KO_WINDOW;
+    let m = (1..400)
+        .map(|seed| dive_match(&ff, seed).expect("a Stage Dive"))
+        .find(|m| m.t_ko.is_some_and(|t| !in_window || (lo..=hi).contains(&t)))
+        .expect("a K.O. within 400 seeds");
     ff.seed = Some(m.seed);
     (ff, m)
+}
+
+/// A Free For All of six, each its own instrument, and the first seed from 1 whose K.O. lands in the K.O. window, so
+/// the ramp and the victory are a video's.
+fn six(ff: &FightFile) -> (FightFile, Match) {
+    let sides: Vec<&[&str]> = vec![
+        &["FLUTE"],
+        &["TRUMPET"],
+        &["VIOLIN"],
+        &["TUBA"],
+        &["CLARINET"],
+        &["TROMBONE"],
+    ];
+    with_sides(ff, &sides, true)
 }
 
 /// An instrument's written part: its fight notes and its victory.
@@ -67,8 +86,10 @@ fn bar_of(sound: &DiveSound, n: &WrittenNote) -> usize {
     ((n.t + 0.07) / sound.score.bar).floor() as usize
 }
 
-/// Whether each instrument of `m` stands where the master puts it over the band, within 1.5 dB: [`polish::OVER_BAND`]
-/// less [`polish::MEET`] of what its lows add on full-range speakers (a tuba stands lower on a phone, as in boxing).
+/// Whether each instrument of `m` stands where boxing's master aims it over the band (Ruling 53: "as boxing" binds
+/// over the plan's "3 dB +-1.5"): within 1.5 dB of its own aim, [`polish::OVER_BAND`] less [`polish::MEET`] of what
+/// its lows add on full-range speakers ([`heard::low_lift`]), so a low instrument such as a tuba aims lower, as in
+/// boxing. Each instrument's plain [`heard::over_band`] figure and its aim are printed.
 fn stands_over_band(m: &Match, ff: &FightFile, st: &Soundtrack, levels: &DiveLevels) {
     let buses = dive_buses(m, ff).expect("the buses");
     let sound = DiveSound::of(m).expect("the sound");
@@ -81,6 +102,7 @@ fn stands_over_band(m: &Match, ff: &FightFile, st: &Soundtrack, levels: &DiveLev
             .and_then(|x| heard::low_lift(x, from, to))
             .unwrap_or(0.0);
         let target = polish::OVER_BAND - polish::MEET * lift.max(0.0);
+        println!("{name}: {over:.1} dB over the band (heard::over_band), its aim {target:.1}");
         assert!(
             (over - target).abs() <= 1.5,
             "{name}: {over:.1} dB over the band, its place {target:.1}: {levels:?}"
@@ -385,9 +407,10 @@ fn free_for_all_six_voices() {
     stands_over_band(&m, &ff, &st, &levels);
 }
 
-/// A Stage Dive's soundtrack sits as boxing's does: -14 LUFS, each instrument 3 dB over the band between the first
-/// turn and the K.O. (a low one half its lows less, [`stands_over_band`]), and no click where the video loops; the
-/// same match gives the same samples. The squads sample (the Task 17 fit) and the Free For All of four.
+/// A Stage Dive's soundtrack sits as boxing's does: -14 LUFS, each instrument within 1.5 dB of boxing's aim for it
+/// over the band between the first turn and the K.O. ([`stands_over_band`]), and no click where the video loops (the
+/// level step there is the shared band's: [`loop_join_is_smooth`]); the same match gives the same samples. The
+/// squads sample (the Task 17 fit) and the Free For All of four.
 #[test]
 fn dive_soundtrack_levels() {
     for name in ["squads", "free_for_all"] {
@@ -398,13 +421,187 @@ fn dive_soundtrack_levels() {
         let levels = dive_levels(&m, &ff, &st).expect("the levels");
         assert!((levels.lufs + 14.0).abs() <= 0.5, "{name}: {levels:?}");
         stands_over_band(&m, &ff, &st, &levels);
-        // the step in level where the video loops is the band's own (Bar Fight's opening groove against its build
-        // into frame 0): a Bar Fight steps as far under these themes at these tempos (8.2 dB under synthwave at
-        // 118 bpm, 6.7 under dark drumline at 126), so only the click is the score's to keep out
         let (_, click) = loop_join(&st.master);
         assert!(!click, "{name}: a click where the video loops");
         if name == "squads" {
             assert_eq!(build_dive_soundtrack(&m, &ff).expect("again").master, st.master);
         }
     }
+}
+
+/// The loop join is smooth as Bar Fight's own test has it: no level step over 6 dB and no click where the video
+/// loops, for the squads sample and the Free For All of four.
+///
+/// Ignored (Ruling 52): the step is the shared Bar Fight band's (`LayeredBed::play_bar_fight`), which this game must
+/// not change. Measured over the render check's 20 ms either side of the loop, stem by stem: the squads sample
+/// (synthwave, 118 bpm) steps 9.9 dB, its kit at -12.9 dB on bar 1's downbeat against -28.4 dB in the last bar's
+/// build, with the fx riser the loudest of the last bar (-22.8 dB); a Bar Fight under the same music (theme, key,
+/// chords, tempo) steps 8.5 dB, the same kit -12.8 against -28.0 dB. The Free For All of four (dark drumline, 126
+/// bpm) steps 6.7 dB, its drums -16.1 against -25.7 dB; the same Bar Fight 6.2 dB. The rest is the opening's first
+/// note, the opener's instrument from 4 ms (the squads' euphonium at -18.8 dB, the Free For All's tuba at -23.1
+/// dB, where Bar Fight's is near -40 dB and adds nothing), so Bar Fight's band alone fails the check under both.
+#[test]
+#[ignore = "the step is the shared Bar Fight band's (Ruling 52): 9.9 dB squads, 6.7 dB Free For All of four"]
+fn loop_join_is_smooth() {
+    for name in ["squads", "free_for_all"] {
+        let ff = sample(name);
+        let m = fitted(&ff);
+        let st = build_dive_soundtrack(&m, &ff).expect("the soundtrack");
+        let (step, click) = loop_join(&st.master);
+        assert!(
+            step <= 6.0 && !click,
+            "{name}: the loop join: {step:.1} dB, click {click}"
+        );
+    }
+}
+
+/// The notes every instrument of `parts` starts in the opening bar (bar 0, under the line-up card): each start in
+/// sixteenths and the instrument, in time order.
+fn opening_notes(sound: &DiveSound, parts: &[Part]) -> Vec<(f64, usize)> {
+    let s16 = sound.show.grid.s16;
+    let mut out: Vec<(f64, usize)> = parts
+        .iter()
+        .enumerate()
+        .flat_map(|(v, (notes, _))| {
+            notes
+                .iter()
+                .filter(|n| n.t < sound.score.bar - 0.07)
+                .map(move |n| (n.t / s16, v))
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    out
+}
+
+/// Whether `got` (as [`opening_notes`] reads them) are `want`, each start within a hair (the first note is moved
+/// [`bf_sound::music::bar::SEAM_IN`] off the loop).
+fn same_opening(got: &[(f64, usize)], want: &[(f64, usize)], what: &str) {
+    assert_eq!(got.len(), want.len(), "{what}: {got:?} against {want:?}");
+    for (g, w) in got.iter().zip(want) {
+        assert!(
+            (g.0 - w.0).abs() < 0.05 && g.1 == w.1,
+            "{what}: {got:?} against {want:?}"
+        );
+    }
+}
+
+/// Two sides' opening follows the line-up card: each fighter's note in the card's order, one each, then VS by
+/// every instrument on sixteenth 6 and the coin by the opener's instrument on sixteenth 8 as it lands. Up to six
+/// fighters the notes are on eighths or sixteenths; seven (squads of 4 v 3) and eight (4 v 4) are spread evenly
+/// over the six sixteenths before VS, none of them on VS.
+#[test]
+fn opening_follows_the_card() {
+    use composer2::dive::{COIN_AT, VS_AT};
+    let squads = sample("squads");
+    let cases: Vec<(&str, FightFile, Match)> = vec![
+        ("3 v 3", squads.clone(), fitted(&squads)),
+        {
+            let (ff, m) = with_sides(&squads, &[&["FLUTE"; 4], &["EUPHONIUM"; 3]], false);
+            ("4 v 3", ff, m)
+        },
+        {
+            let (ff, m) = with_sides(&squads, &[&["FLUTE"; 4], &["EUPHONIUM"; 4]], false);
+            ("4 v 4", ff, m)
+        },
+    ];
+    for (what, ff, m) in cases {
+        let (sound, parts) = written(&ff, &m);
+        let n = sound.lineup.len();
+        let gap = match n {
+            0..=3 => 2.0,
+            4..=6 => 1.0,
+            _ => VS_AT as f64 / n as f64,
+        };
+        let mut want: Vec<(f64, usize)> = sound
+            .lineup
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (i as f64 * gap, usize::from(f.1)))
+            .collect();
+        assert!(want.iter().all(|w| w.0 < VS_AT as f64), "{what}: {want:?}");
+        want.extend((0..parts.len()).map(|v| (VS_AT as f64, v)));
+        want.push((COIN_AT as f64, usize::from(sound.lineup[0].1)));
+        same_opening(&opening_notes(&sound, &parts), &want, what);
+    }
+}
+
+/// A Free For All's opening is its card's numbered list (Ruling 48): every fighter's note in drawn turn order, one
+/// each, from the card's first frame (eighths for three fighters, sixteenths for four or more), and no VS and no
+/// coin, which its card does not show. A repeated instrument plays a note for each of its fighters.
+#[test]
+fn free_for_all_opening_in_drawn_order() {
+    let ffa = sample("free_for_all");
+    let cases: Vec<(&str, FightFile, Match)> = vec![("the sample", ffa.clone(), fitted(&ffa)), {
+        let (ff, m) = with_sides(&ffa, &[&["FLUTE"], &["TUBA"], &["FLUTE"]], false);
+        ("a repeated flute", ff, m)
+    }];
+    for (what, ff, m) in cases {
+        let (sound, parts) = written(&ff, &m);
+        // the card's list: each side of the drawn order, its fighter's instrument
+        let card: Vec<usize> = m
+            .order
+            .iter()
+            .map(|&s| {
+                let f = m.fighters.iter().find(|f| f.side == s).expect("the side's fighter");
+                sound
+                    .score
+                    .voices
+                    .iter()
+                    .position(|v| *v == f.name)
+                    .expect("its instrument")
+            })
+            .collect();
+        let gap = if card.len() <= 3 { 2.0 } else { 1.0 };
+        let want: Vec<(f64, usize)> = card.iter().enumerate().map(|(i, &v)| (i as f64 * gap, v)).collect();
+        same_opening(&opening_notes(&sound, &parts), &want, what);
+    }
+}
+
+/// The first match from seed 1 that ends by K.O. with the sides `sides`, played straight from the engine under the
+/// kind and start of `ff` (for sides a fight file cannot hold: its `fighters` are the first two sides' first
+/// fighters, which must differ).
+fn engine_match(ff: &FightFile, sides: &[&[&str]]) -> Match {
+    use bf_core::turns::Clock;
+    use bf_stagedive::lineup::{Formation, Kind};
+    let kind = Kind::from_word(&ff.dive.kind).expect("the kind");
+    let start = if kind == Kind::FreeForAll {
+        Formation::Ring
+    } else {
+        Formation::Line
+    };
+    let names: Vec<Vec<String>> = sides
+        .iter()
+        .map(|s| s.iter().map(|n| (*n).to_string()).collect())
+        .collect();
+    (1..400)
+        .map(|seed| {
+            let setup = Setup::new(kind, &names, None, None, start, Clock::of_tempo(ff.tempo_bpm), seed);
+            run(&setup.expect("a Stage Dive"), true)
+        })
+        .find(|m| m.t_ko.is_some())
+        .expect("a K.O. within 400 seeds")
+}
+
+/// The music's pair is the first two different instruments in line-up order (Ruling 54): a Free For All with a
+/// repeated instrument builds whatever its order (the flutes first, which a fight file cannot hold yet, is played
+/// straight from the engine and scored under the file of the same instruments in another order), and a two-sided
+/// mirror (both sides the one instrument) is refused in words.
+#[test]
+fn the_pair_is_the_first_two_instruments() {
+    let (ff, flute_between) = with_sides(&sample("free_for_all"), &[&["FLUTE"], &["TUBA"], &["FLUTE"]], false);
+    let flutes_first = engine_match(&ff, &[&["FLUTE"], &["FLUTE"], &["TUBA"]]);
+    for (what, m) in [
+        ("flute, tuba, flute", &flute_between),
+        ("flute, flute, tuba", &flutes_first),
+    ] {
+        let sound = DiveSound::of(m).unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert_eq!(sound.show.names, ["FLUTE".to_string(), "TUBA".to_string()], "{what}");
+        assert_eq!(sound.score.voices, ["FLUTE", "TUBA"], "{what}");
+        let st = build_dive_soundtrack(m, &ff).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let levels = dive_levels(m, &ff, &st).expect("the levels");
+        assert!(levels.over_band.iter().all(|(_, o)| o.is_some()), "{what}: {levels:?}");
+    }
+    let mirror = engine_match(&sample("squads"), &[&["FLUTE"; 3], &["FLUTE"; 3]]);
+    let refused = DiveSound::of(&mirror).expect_err("a mirror").to_string();
+    assert!(refused.contains("mirror") && refused.contains("FLUTE"), "{refused}");
 }

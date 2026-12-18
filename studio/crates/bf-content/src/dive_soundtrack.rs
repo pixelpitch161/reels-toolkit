@@ -4,10 +4,11 @@
 //!
 //! The music reads a match as [`DiveSound`]: Bar Fight's turn score ([`BarScore`], with [`BarScore::stage_dive`]
 //! and its Stage Dive fields filled: every instrument, each turn's mover's instrument, steps and dives, the round
-//! stings), a show whose two fighters are the file's pair (the first two sides' first fighters) and whose times are
-//! the match's clock, and a recording of boxing's shape that holds only the K.O. (a Stage Dive has no health). The
-//! pair are the music context's two fighters; every other instrument's voice joins the theme's voices, so its notes
-//! share the build's one cache and gains, and plays on a bus of its own ([`OtherVoice`]).
+//! stings), a show whose two fighters are the music's pair (the first two different instruments in line-up order,
+//! [`dive_voices`]) and whose times are the match's clock, and a recording of boxing's shape that holds only the K.O.
+//! (a Stage Dive has no health). The pair are the music context's two fighters; every other instrument's voice joins
+//! the theme's voices, so its notes share the build's one cache and gains, and plays on a bus of its own
+//! ([`OtherVoice`]).
 //!
 //! The band is the theme's Composed arrangement whatever the file's arrangement says; Composer 2 writes every
 //! instrument ([`composer2::dive::write_dive_turns`]); the score is music only ([`score_dive`]: no crowd, no stage
@@ -27,6 +28,7 @@ use bf_sound::music::bar::{BarScore, BarTurn, DiveNote, OtherVoice, score_dive};
 use bf_sound::music::{MusicCtx, fighter_bus};
 use bf_sound::polish;
 use bf_stagedive::kit::Level;
+use bf_stagedive::lineup::Kind;
 use bf_stagedive::play::{Setup, run};
 use bf_stagedive::power::What;
 use bf_stagedive::record::{Match, Turn, TurnPlay};
@@ -56,8 +58,8 @@ impl DiveSound {
     /// The music's reading of the match `m`.
     ///
     /// # Errors
-    /// The match has no K.O., its clock is not one of the video's, it has no two sides, or the pair (the first two
-    /// sides' first fighters) play one instrument, which the music cannot tell apart.
+    /// The match has no K.O., its clock is not one of the video's, or every fighter plays one instrument (a mirror),
+    /// which the music cannot tell apart.
     pub fn of(m: &Match) -> Result<DiveSound, ContentError> {
         let (Some(t_ko), Some(winner)) = (m.t_ko, m.winner) else {
             return Err(ContentError::Sound(
@@ -71,20 +73,28 @@ impl DiveSound {
                 m.clock.bars, m.clock.bar, grid.n_bars, grid.bar
             )));
         }
-        let first_of = |side: u8| m.fighters.iter().find(|f| f.side == side).map(|f| f.name.clone());
-        let (Some(a), Some(b)) = (first_of(0), first_of(1)) else {
-            return Err(ContentError::Sound("a Stage Dive has two sides at least".to_string()));
+        let voices = dive_voices(m);
+        let [a, b] = match voices.as_slice() {
+            [a, b, ..] => [a.clone(), b.clone()],
+            [a] if m.kind == Kind::FreeForAll => {
+                return Err(ContentError::Sound(format!(
+                    "every fighter of the Free For All plays the {a}, and the music cannot tell one instrument's \
+                     fighters apart"
+                )));
+            }
+            [a] => {
+                return Err(ContentError::Sound(format!(
+                    "both sides play the {a} (a mirror), and the music cannot tell one instrument's two sides apart"
+                )));
+            }
+            [] => return Err(ContentError::Sound("the match has no fighters".to_string())),
         };
-        if a == b {
-            return Err(ContentError::Sound(format!(
-                "both sides open with the {a}, and the music cannot tell one instrument's two sides apart"
-            )));
-        }
         let victory = victory_bar(t_ko, &grid);
         grid.t_reassemble = grid.bar_t((victory + VICTORY_BARS) as f64).min(grid.dur);
-        // the show's winner: the pair's fighter of the winning side (a Free For All's other winner plays on its own
-        // bus, so the show's solo bus is never used)
-        let win = usize::from(winner == 1);
+        // the show's winner: the pair's instrument the winning side plays, the first's when it plays both or neither
+        // (every winning instrument plays its victory on its own bus, so the show's solo bus is never used)
+        let plays = |name: &str| m.fighters.iter().any(|f| f.side == winner && f.name == name);
+        let win = usize::from(!plays(&a) && plays(&b));
         let show = Show {
             names: [a, b],
             win,
@@ -111,12 +121,11 @@ impl DiveSound {
     }
 }
 
-/// The instruments of the match `m`, each once: the first two sides' first fighters, then the others in line-up
-/// order.
+/// The instruments of the match `m`, each once, in line-up order: the first two are the music's pair (Ruling 54), so a
+/// Free For All whose first two fighters play one instrument pairs it with the next one.
 pub fn dive_voices(m: &Match) -> Vec<String> {
     let mut voices: Vec<String> = Vec::new();
-    let pair = [0, 1].map(|s| m.fighters.iter().find(|f| f.side == s));
-    for f in pair.into_iter().flatten().chain(m.fighters.iter()) {
+    for f in &m.fighters {
         if !voices.contains(&f.name) {
             voices.push(f.name.clone());
         }
@@ -397,8 +406,9 @@ pub fn dive_match(ff: &FightFile, seed: u64) -> Result<Match, ContentError> {
 /// # Errors
 /// - [`ContentError::FightFile`]: the file is not a Stage Dive this app can play (`FightFile::validate`, an unknown
 ///   or unported theme, a fighter whose voice or part is not in this app).
-/// - [`ContentError::Sound`]: the match has no K.O., its pair play one instrument, an instrument has no idiom sheet,
-///   the theme's band cannot play the turns, or the sound code stopped (a panic inside it is caught and reported).
+/// - [`ContentError::Sound`]: the match has no K.O., every fighter plays one instrument, an instrument has no idiom
+///   sheet, the theme's band cannot play the turns, or the sound code stopped (a panic inside it is caught and
+///   reported).
 pub fn build_dive_soundtrack(m: &Match, ff: &FightFile) -> Result<Soundtrack, ContentError> {
     dive_theme(ff)?;
     let sound = DiveSound::of(m)?;
