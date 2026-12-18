@@ -13,7 +13,8 @@
 //!   when a design is added;
 //! - the damage numbers' size and the request's hooks from the file (Bar Fight has one look, so the hooks come
 //!   whatever `picture.effects` says);
-//! - when the music plays the opening bar ([`bar_opening`]), so the line-up card shows each note as it sounds.
+//! - when the music plays the opening bar ([`bar_opening`]), so the line-up card shows each note as it sounds;
+//! - the mood the page is lit in ([`MOOD`], the one every Bar Fight is drawn in).
 //!
 //! Everything a fight file or a match can do wrong comes back as a [`ContentError`]; so does a panic while the balls
 //! are drawn or the picture is built.
@@ -28,7 +29,7 @@ use bf_picture::config::FPS;
 use bf_picture::img::Img;
 use bf_picture::look::Look;
 use bf_picture::names;
-use bf_picture::page::{BallSprites, BarArt, BarPicture, RequestArt};
+use bf_picture::page::{BallSprites, BarArt, BarPicture, MOOD, RequestArt};
 use bf_picture::ring::PictureError;
 use bf_picture::sprite::{Mesh, render_sprite};
 use bf_picture::title::panels::draw_big_ball;
@@ -100,6 +101,7 @@ pub fn build_bar_picture(m: Arc<Match>, ff: &FightFile) -> Result<BarPicture, Co
                 .map(|o| RequestArt::new(o, &m.names, colors.map(|c| c.map(f64::from)))),
             opening: Some(opening),
             fps: FPS,
+            mood: MOOD,
         };
         BarPicture::new(m, art)
     }));

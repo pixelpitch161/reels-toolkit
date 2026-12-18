@@ -533,6 +533,7 @@ dependencies = [
  "bf-barfight",
  "bf-core",
  "bf-picture",
+ "bf-sim",
  "bf-sound",
  "bf-testdata",
  "serde_json",

@@ -41,7 +41,7 @@ const EXTRA: [(&str, &str, u8, f64, u64); 9] = [
 ];
 
 /// The sample: each kit against another, 1 to 4 a side round the tempos, then [`EXTRA`].
-static MATCHES: LazyLock<Vec<Match>> = LazyLock::new(|| {
+pub(super) static MATCHES: LazyLock<Vec<Match>> = LazyLock::new(|| {
     let n = KITS.len();
     let paired = (0..n).map(|i| {
         let (balls, bpm) = ((i % 4) as u8 + 1, TEMPOS[i % TEMPOS.len()]);
@@ -161,8 +161,8 @@ fn screen_box(view: (f64, f64, f64), on: &[[f64; 3]]) -> [f64; 4] {
     b
 }
 
-/// The art the tests draw with: plain discs.
-fn art(fps: u32) -> BarArt {
+/// The art the tests draw with: plain discs, in the mood a Bar Fight is drawn in.
+pub(super) fn art(fps: u32) -> BarArt {
     BarArt {
         names: ["FLUTE".to_string(), "CLARINET".to_string()],
         colors: [[230, 60, 60], [60, 110, 230]],
@@ -172,6 +172,7 @@ fn art(fps: u32) -> BarArt {
         request: None,
         opening: None,
         fps,
+        mood: MOOD,
     }
 }
 
@@ -869,34 +870,24 @@ fn first_frame_is_the_whole_page() {
     let cover = pic.cover_frame();
     assert_eq!((cover.w, cover.h, cover.c), (W, H, 3));
     assert!(cover == pic.frame(0));
-    // the desk round the line-up card, which covers the page
-    for y in (0..H).filter(|&y| !(92..504).contains(&y)) {
-        for x in 0..W {
-            assert_eq!(cover.px(x, y), &DESK, "({x}, {y})");
-        }
-    }
-    // under the card: at zoom 0.5 the page fills the screen across, from 160 to 480 down; the desk above and below
+    // under the line-up card: at zoom 0.5 the page fills the screen across, from 160 to 480 down, the desk above and
+    // below it; in either mood the light leaves the desk far darker than the page
     let view = pic.camera(0.0);
     assert_eq!(view, WHOLE);
-    let (frame, _) = pic.draw(picture_time(m, 0.0), view);
-    for y in (0..H).filter(|&y| !(158..=481).contains(&y)) {
-        for x in 0..W {
-            assert_eq!(frame.px(x, y), &DESK, "({x}, {y})");
-        }
-    }
-    let (mut sum, mut n) = ([0.0; 3], 0.0);
-    for y in 162..478 {
-        for x in 2..W - 2 {
-            for (s, &v) in sum.iter_mut().zip(frame.px(x, y)) {
-                *s += f64::from(v);
-            }
-            n += 1.0;
-        }
-    }
-    let mean = sum.map(|s| s / n);
-    for (k, (&v, &p)) in mean.iter().zip(&PAPER).enumerate() {
-        // paper, a little darker for the staves, the clefs and the cover
-        assert!(v <= f64::from(p) && v > f64::from(p) - 30.0, "channel {k}: {v}");
+    for mood in [MOOD_A, MOOD_B] {
+        let lit = picture_with(2, BarArt { mood, ..art(30) });
+        let (frame, _) = lit.draw(picture_time(m, 0.0), view);
+        let median = |rows: Vec<usize>| {
+            let mut lumas: Vec<f64> = (rows.into_iter())
+                .flat_map(|y| (0..W).map(move |x| (x, y)))
+                .map(|(x, y)| luma(frame.px(x, y)))
+                .collect();
+            lumas.sort_by(f64::total_cmp);
+            lumas[lumas.len() / 2]
+        };
+        let desk = median((0..H).filter(|&y| !(158..=481).contains(&y)).collect());
+        let page = median((162..478).collect());
+        assert!(desk <= page - 40.0, "{}: the desk {desk}, the page {page}", mood.tag);
     }
 }
 
@@ -976,7 +967,7 @@ fn page_layer(pic: &BarPicture, printed: &Rgb8, p: f64, view: (f64, f64, f64)) -
 }
 
 /// A colour's lightness, its luma (Rec. 601): 0 to 255, the ink 28.6 and the paper 236.3.
-fn luma(c: &[u8]) -> f64 {
+pub(super) fn luma(c: &[u8]) -> f64 {
     0.299 * f64::from(c[0]) + 0.587 * f64::from(c[1]) + 0.114 * f64::from(c[2])
 }
 
@@ -1096,8 +1087,8 @@ fn every_fighter_draws() {
 /// video's end: a smudge at least [`SMUDGE_OVER_INK`] levels of luma lighter than the ink and [`SMUDGE_UNDER_PAPER`]
 /// darker than the paper. Where the bite passes beyond the notes (off the cover written before it, and two pixels and
 /// more from any pixel where the printed cover's ink shows, which the page printed without its cover tells) nothing
-/// changes as it bites. At the video's end the whole frame shows the smudge there too, away from the balls and the
-/// marks.
+/// changes as it bites. At the video's end the whole frame before its light ([`unlit`]) shows the smudge there too,
+/// away from the balls and the marks.
 #[test]
 fn hole_stays() {
     let (ink_luma, paper_luma) = (luma(&INK), luma(&PAPER));
@@ -1182,13 +1173,14 @@ fn hole_stays() {
                 let l = smudged(layer(p).px(sx, sy), p);
                 (lightest, darkest) = (lightest.max(l), darkest.min(l));
             }
-            // the whole frame at the end, away from the balls (their rests, domes and charges) and the marks
+            // the whole frame at the end before its light, away from the balls (their rests, domes and charges) and
+            // the marks
             let off = |ax: f64, ay: f64, r: f64| (ax - x) * (ax - x) + (ay - y) * (ay - y) > r * r;
             if m.balls.iter().all(|b| off(b.x, b.y, 1.6 * BALL_R + 2.0))
                 && marks.iter().all(|mk| off(mk.x, mk.y, 1.25 * mk.r + 4.0))
             {
                 seen += 1;
-                smudged(pic.draw(end, view).0.px(sx, sy), end);
+                smudged(unlit(&pic, end, view).px(sx, sy), end);
             }
         }
     }
@@ -1200,11 +1192,12 @@ fn hole_stays() {
 }
 
 /// The marks sit over the bitten page as they sit over paper: where a burn's middle (well inside both its scorch
-/// blots) lies on a printed note a bite took away, the page at the video's end is the bitten page there under the
-/// burn's two layers of scorch; where a crack runs over one, its ink stays (each pixel there is the crack's ink or the
-/// bitten page, and some are ink). Only pixels well inside a hole, where the note's ink was all round them before the
-/// bite and off the staves' lines, away from the balls, from every other mark and from cover written there. Cover a
-/// later turn wrote over a mark hides it: where that cover is whole at the end, it is ink.
+/// blots) lies on a printed note a bite took away, the page at the video's end (the whole frame before its light,
+/// [`unlit`]) is the bitten page there under the burn's two layers of scorch; where a crack runs over one, its ink
+/// stays (each pixel there is the crack's ink or the bitten page, and some are ink). Only pixels well inside a hole,
+/// where the note's ink was all round them before the bite and off the staves' lines, away from the balls, from every
+/// other mark and from cover written there. Cover a later turn wrote over a mark hides it: where that cover is whole at
+/// the end, it is ink.
 #[test]
 fn marks_sit_over_bitten_notes() {
     // `px::Surface::mix` on a byte frame: the mix, cut to a byte
@@ -1243,7 +1236,7 @@ fn marks_sit_over_bitten_notes() {
             let reach = if burn { 0.35 * mk.r } else { 0.95 * mk.r };
             let printed = pic.paper.view(view);
             let layer = page_layer(&pic, &printed, end, view);
-            let frame = pic.draw(end, view).0;
+            let frame = unlit(&pic, end, view);
             let far = |x: f64, y: f64, ax: f64, ay: f64, r: f64| (ax - x) * (ax - x) + (ay - y) * (ay - y) > r * r;
             // cover a later turn wrote over the mark hides it: ink there, unless bitten since
             let k = m
@@ -1322,6 +1315,15 @@ fn marks_sit_over_bitten_notes() {
     );
 }
 
+/// The whole frame at the picture's time `p` through `view` before its light: the page's colours with today's layers
+/// over them, as the lit page draws them ([`lit::render`]), so a test reads the colours they are drawn in.
+fn unlit(pic: &BarPicture, p: f64, view: (f64, f64, f64)) -> Rgb8 {
+    let d = Draw { pic, p, view };
+    let mut img = lit::albedo_view(&lit::World::new(&d, None));
+    lit::today(&mut img, &d);
+    img
+}
+
 /// The balls as they are at the picture's time `p` through `view` (their rests, pops and states), alone on plain paper.
 fn balls_layer(pic: &BarPicture, p: f64, view: (f64, f64, f64)) -> Rgb8 {
     let mut img = Img::filled(W, H, &PAPER);
@@ -1331,8 +1333,8 @@ fn balls_layer(pic: &BarPicture, p: f64, view: (f64, f64, f64)) -> Rgb8 {
 
 /// A pop leaves a rest: once a ball's ring has shattered (half a beat after the hit that popped it) the ball's colour
 /// is gone from its spot and a quarter rest stands there in ink: down the spot's middle, nearly every row has ink on
-/// it. So it is among the balls from then on, and in the whole frame at the video's end; before the hit the ball is
-/// there.
+/// it. So it is among the balls from then on, and in the whole frame at the video's end (before its light,
+/// [`unlit`]); before the hit the ball is there.
 #[test]
 fn pop_leaves_a_rest() {
     let colors = art(30).colors;
@@ -1362,7 +1364,7 @@ fn pop_leaves_a_rest() {
             let (before, _) = spot(&balls_layer(&pic, h.t - 1e-6, view));
             assert!(before > 300, "{}: ball {} before its pop: {before}", name(m), h.ball);
             let after = [h.t + m.clock.bar / 8.0, (h.t + end) / 2.0, end].map(|p| spot(&balls_layer(&pic, p, view)));
-            for (colour, ink) in after.into_iter().chain([spot(&pic.draw(end, view).0)]) {
+            for (colour, ink) in after.into_iter().chain([spot(&unlit(&pic, end, view))]) {
                 assert!(
                     colour == 0 && ink >= 27,
                     "{}: ball {} after its pop: {colour} {ink}",
