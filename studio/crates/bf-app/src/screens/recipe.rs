@@ -8,7 +8,9 @@
 //! roster the Fighters section's find field filters is drawn in the right panel by [`roster`].
 //!
 //! The Mode row, first, switches the game (design 8.1); a Bar Fight's Fighters row adds Balls a side, and its Page
-//! row, where boxing has Show, holds the page preview and the Cover and Mix sliders (design 8.2).
+//! row, where boxing has Show, holds the page preview and the Cover and Mix sliders (design 8.2). A Stage Dive's Match
+//! row stands there instead and sums the match up; its click opens the setup sheet over the desk
+//! (`screens::match_sheet`).
 
 use egui::accesskit::Role;
 use egui::{
@@ -192,6 +194,7 @@ pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
                 wording::percent(bar.mix)
             )
         }
+        RecipeRow::Match => vm.draft.dive.summary(),
         RecipeRow::Balance => match vm.balance.running {
             Some((_, 0)) => "Balancing".to_string(),
             Some((done, total)) => format!("Balancing {done} of {total}"),
@@ -303,6 +306,8 @@ fn body_of(ui: &mut Ui, vm: &ViewModel, row: RecipeRow, pictures_w: f32, out: &m
         RecipeRow::Fighters => fighters(ui, vm, out),
         RecipeRow::Show => show_section(ui, vm, pictures_w, out),
         RecipeRow::Page => page_section(ui, vm, pictures_w, out),
+        // its click opens the setup sheet over the desk (`screens::match_sheet`), never controls under its line
+        RecipeRow::Match => {}
         RecipeRow::Balance => balance_section(ui, vm, out),
         RecipeRow::Music => music(ui, vm, out),
         RecipeRow::Caption => captions(ui, vm, out),
@@ -316,7 +321,7 @@ fn body_of(ui: &mut Ui, vm: &ViewModel, row: RecipeRow, pictures_w: f32, out: &m
 fn has_more(row: RecipeRow) -> bool {
     match row {
         RecipeRow::Fighters | RecipeRow::Balance | RecipeRow::Music | RecipeRow::Caption => true,
-        RecipeRow::Mode | RecipeRow::Request | RecipeRow::Show | RecipeRow::Page => false,
+        RecipeRow::Mode | RecipeRow::Request | RecipeRow::Show | RecipeRow::Page | RecipeRow::Match => false,
     }
 }
 
@@ -1116,6 +1121,37 @@ mod tests {
         assert_eq!(summary(&vm, RecipeRow::Mode), "Bar Fight");
         assert_eq!(summary(&vm, RecipeRow::Fighters), "Flute vs Trombone · 2 a side");
         assert_eq!(summary(&vm, RecipeRow::Page), "Cover 25% · Mix 80%");
+    }
+
+    /// The Match row sums a Stage Dive's match up: the kind and its head count, the stage's size and the start, with
+    /// "moved" once a fighter was dragged off it (ruling 60).
+    #[test]
+    fn match_summary_words() {
+        use crate::model::draft::{Kind, Start, StartChoice};
+
+        let mut vm = crate::fixtures::recipe::vm();
+        vm.draft.game = Game::StageDive;
+        assert_eq!(summary(&vm, RecipeRow::Match), "Squads 3 v 3 · 7 × 7 · Line");
+        let d = &mut vm.draft.dive;
+        d.start = Start::Hand(vec![[0, 0]; 6]);
+        d.moved_from = Some(StartChoice::Arrow);
+        assert_eq!(summary(&vm, RecipeRow::Match), "Squads 3 v 3 · 7 × 7 · Arrow, moved");
+        let d = &mut vm.draft.dive;
+        d.counts = [2, 2];
+        d.stage = Some(8);
+        d.start = Start::Dice(vec![[1, 1]; 4]);
+        d.moved_from = None;
+        assert_eq!(summary(&vm, RecipeRow::Match), "Squads 2 v 2 · 8 × 8 · Dice");
+        let d = &mut vm.draft.dive;
+        (d.kind, d.stage, d.start) = (Kind::Duel, None, Start::Wall);
+        assert_eq!(summary(&vm, RecipeRow::Match), "1 v 1 · 5 × 5 · Wall");
+        vm.draft.dive.kind = Kind::Pairs;
+        assert_eq!(summary(&vm, RecipeRow::Match), "Pairs 2 v 2 · 6 × 6 · Wall");
+        let d = &mut vm.draft.dive;
+        (d.kind, d.players, d.start) = (Kind::FreeForAll, 5, Start::Ring);
+        assert_eq!(summary(&vm, RecipeRow::Match), "Free for all of 5 · 7 × 7 · Ring");
+        vm.draft.dive.start = Start::Hand(vec![[0, 0]; 5]);
+        assert_eq!(summary(&vm, RecipeRow::Match), "Free for all of 5 · 7 × 7 · By hand");
     }
 
     /// Only the rows with more controls than the recipe shows offer More; the Mode and Page rows show all of theirs.

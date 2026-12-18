@@ -5,3 +5,4 @@ pub mod icons;
 pub mod pixel;
 pub mod ribbon;
 pub mod slider;
+pub mod stage_map;

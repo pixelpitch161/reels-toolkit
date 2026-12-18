@@ -3,6 +3,7 @@ pub mod balance;
 pub mod cards;
 pub mod desk;
 pub mod episodes;
+pub mod match_sheet;
 pub mod matchup;
 pub mod more;
 pub mod music;

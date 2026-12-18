@@ -15,6 +15,9 @@
 //! A drawer (`DeskView::drawer`) is an `Area` 810 wide over the right panel, from the toolbar to the status bar, its
 //! body drawn by the drawer's slot (`requests::show`, `post::show`, `queue_drawer::show`). A scrim covers the rest
 //! of the stage, the right panel and the timeline from the recipe's edge; a click on it closes the drawer.
+//!
+//! A Stage Dive's setup sheet (`DeskView::sheet`) is drawn by `match_sheet::show` over the whole desk between the
+//! toolbar and the status bar, with its own scrim.
 
 use egui::accesskit::Role;
 use egui::{
@@ -27,7 +30,8 @@ use crate::model::desk::{Drawer, RecipeRow, RightPanel};
 use crate::model::requests::{Pair, RequestState, state_of};
 use crate::model::shortlist::SearchState;
 use crate::screens::{
-    autopilot, cards, episodes, more, post, queue_drawer, recipe, requests, review, settings, shell, stage, timeline,
+    autopilot, cards, episodes, match_sheet, more, post, queue_drawer, recipe, requests, review, settings, shell,
+    stage, timeline,
 };
 use crate::state::{Action, ViewModel};
 use crate::theme::{
@@ -223,6 +227,11 @@ pub fn show(
         drawer_frame(ui.ctx(), vm, which, rect, scrim, out);
         rect
     });
+    // A Stage Dive's setup sheet, over the desk between the toolbar and the status bar.
+    if vm.desk.sheet.is_some() {
+        let full = Rect::from_min_max(pos2(toolbar.min.x, below_top.max.y), pos2(toolbar.max.x, status.min.y));
+        match_sheet::show(ui.ctx(), vm, full, out);
+    }
     // A request row dragged out of the drawer starts when it is dropped on the recipe.
     if vm.desk.drawer == Some(Drawer::Requests) && !theatre {
         requests::take_dropped_request(ui, recipe, out);

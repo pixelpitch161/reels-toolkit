@@ -36,7 +36,9 @@ pub fn title(row: RecipeRow) -> &'static str {
         RecipeRow::Fighters => "Which fights: the filters",
         RecipeRow::Music => "Music: fine tuning",
         RecipeRow::Caption => "Where it saves",
-        RecipeRow::Mode | RecipeRow::Request | RecipeRow::Show | RecipeRow::Page => "Nothing more here",
+        RecipeRow::Mode | RecipeRow::Request | RecipeRow::Show | RecipeRow::Page | RecipeRow::Match => {
+            "Nothing more here"
+        }
     }
 }
 
@@ -80,7 +82,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, row: RecipeRow, out: &mut Vec<Action>) 
             music::controls_column(&mut m, vm, out);
         }
         RecipeRow::Caption => caption(&mut c, vm, out),
-        RecipeRow::Mode | RecipeRow::Request | RecipeRow::Show | RecipeRow::Page => {
+        RecipeRow::Mode | RecipeRow::Request | RecipeRow::Show | RecipeRow::Page | RecipeRow::Match => {
             let mut inner = c.new_child(UiBuilder::new().max_rect(body_rect.shrink(PAD)));
             inner.add(
                 Label::new(

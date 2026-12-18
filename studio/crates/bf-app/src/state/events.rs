@@ -176,6 +176,9 @@ impl AppState {
             | Event::CardFramesFailed { .. }
             | Event::ArenaPreview { .. }
             | Event::PagePreview { .. }) => self.take_pictures(e),
+            // A Stage Dive's setup sheet (`match_sheet.rs`).
+            Event::PlacesFilled { r#gen, places } => self.on_places_filled(r#gen, places),
+            Event::MatchTested { r#gen, shares } => self.on_match_tested(r#gen, shares),
             // The health lane (`health.rs`).
             Event::Health { pair, handicap, stats } => self.health_answer(pair, Ok((handicap, stats)), fx),
             Event::HealthFailed { pair, text } => self.health_answer(pair, Err(text), fx),

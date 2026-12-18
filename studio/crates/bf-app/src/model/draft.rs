@@ -264,6 +264,61 @@ impl Start {
     }
 }
 
+/// A start as the setup sheet's Start buttons name it (design 8.2): a preset or the dice. Squares moved by hand on the
+/// sheet's map remember the one they came from (`DiveDraft::moved_from`, ruling 60).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartChoice {
+    Line,
+    Wall,
+    Arrow,
+    Ring,
+    Dice,
+}
+
+impl StartChoice {
+    /// The starts two sides choose from (ruling 9): Line, Wall, Arrow and the dice.
+    pub const TWO_SIDES: [StartChoice; 4] = [
+        StartChoice::Line,
+        StartChoice::Wall,
+        StartChoice::Arrow,
+        StartChoice::Dice,
+    ];
+    /// The starts a Free For All chooses from (ruling 9): Ring and the dice.
+    pub const FREE_FOR_ALL: [StartChoice; 2] = [StartChoice::Ring, StartChoice::Dice];
+
+    /// The start's shown name: "Line", ..., "Dice".
+    pub fn name(self) -> &'static str {
+        match self {
+            StartChoice::Line => "Line",
+            StartChoice::Wall => "Wall",
+            StartChoice::Arrow => "Arrow",
+            StartChoice::Ring => "Ring",
+            StartChoice::Dice => "Dice",
+        }
+    }
+
+    /// The starts `kind` chooses from, in the sheet's order.
+    pub fn of_kind(kind: Kind) -> &'static [StartChoice] {
+        match kind {
+            Kind::FreeForAll => &StartChoice::FREE_FOR_ALL,
+            Kind::Duel | Kind::Squads | Kind::Pairs => &StartChoice::TWO_SIDES,
+        }
+    }
+
+    /// The preset's formation (`None` for the dice).
+    fn formation(self) -> Option<bf_stagedive::lineup::Formation> {
+        use bf_stagedive::lineup::Formation;
+        match self {
+            StartChoice::Line => Some(Formation::Line),
+            StartChoice::Wall => Some(Formation::Wall),
+            StartChoice::Arrow => Some(Formation::Arrow),
+            StartChoice::Ring => Some(Formation::Ring),
+            StartChoice::Dice => None,
+        }
+    }
+}
+
 /// A Stage Dive's match as the desk sets it up (design 8.2): the draft's `fighters` are the pair, who lead the first
 /// two sides.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -283,6 +338,11 @@ pub struct DiveDraft {
     pub stage: Option<u8>,
     /// How the fighters start.
     pub start: Start,
+    /// The start squares set by hand on the sheet's map came from (ruling 60): the Match row says "Arrow, moved".
+    /// `None` for any other start; choosing a start again clears it. Saved only when set, so a draft saved before it
+    /// is saved as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved_from: Option<StartChoice>,
 }
 
 impl Default for DiveDraft {
@@ -296,6 +356,7 @@ impl Default for DiveDraft {
             fill: Fill::Hand,
             stage: None,
             start: Start::Line,
+            moved_from: None,
         }
     }
 }
@@ -421,7 +482,141 @@ impl DiveDraft {
             fill: Fill::Hand,
             stage: (settings.stage != 0).then_some(settings.stage),
             start: Start::of(&settings.start, &settings.squares),
+            moved_from: None,
         }
+    }
+
+    /// Each side's head count, in side order: a Free For All's sides are one each.
+    pub fn side_counts(&self) -> Vec<u8> {
+        match self.kind {
+            Kind::Duel => vec![1, 1],
+            Kind::Squads => self.counts.to_vec(),
+            Kind::Pairs => vec![2, 2],
+            Kind::FreeForAll => vec![1; usize::from(self.players)],
+        }
+    }
+
+    /// The stage's side in squares: the one set, else Auto's for the head count (design 5.2).
+    pub fn stage_side(&self) -> u8 {
+        self.settings(&Default::default()).stage_side()
+    }
+
+    /// The side fighter `fighter` (in line-up order) is on, for two sides: 0 or 1. `None` in a Free For All, where
+    /// each is for itself, and for a fighter the match does not have.
+    pub fn side_of(&self, fighter: usize) -> Option<u8> {
+        let counts = self.side_counts();
+        let heads: usize = counts.iter().map(|&c| usize::from(c)).sum();
+        if self.kind == Kind::FreeForAll || fighter >= heads {
+            return None;
+        }
+        Some(u8::from(fighter >= usize::from(counts[0])))
+    }
+
+    /// The start as the sheet's Start buttons show it: the preset or the dice, or for squares moved by hand the
+    /// start they came from (`None` for squares set by hand from nothing the sheet knows).
+    pub fn choice(&self) -> Option<StartChoice> {
+        match &self.start {
+            Start::Line => Some(StartChoice::Line),
+            Start::Wall => Some(StartChoice::Wall),
+            Start::Arrow => Some(StartChoice::Arrow),
+            Start::Ring => Some(StartChoice::Ring),
+            Start::Dice(_) => Some(StartChoice::Dice),
+            Start::Hand(_) => self.moved_from,
+        }
+    }
+
+    /// The square each fighter starts on, `[column, row]` in line-up order: the dice's or the hand's when there is
+    /// one a fighter, else the preset's for the head count and the stage (`bf_stagedive::lineup::formation`; Line for
+    /// squares that no longer fit).
+    pub fn squares(&self) -> Vec<[u8; 2]> {
+        let counts = self.side_counts();
+        let heads: usize = counts.iter().map(|&c| usize::from(c)).sum();
+        if let Start::Dice(squares) | Start::Hand(squares) = &self.start
+            && squares.len() == heads
+        {
+            return squares.clone();
+        }
+        let formation = match &self.start {
+            Start::Wall => StartChoice::Wall,
+            Start::Arrow => StartChoice::Arrow,
+            Start::Ring => StartChoice::Ring,
+            _ => StartChoice::Line,
+        };
+        let formation = formation.formation().unwrap_or(bf_stagedive::lineup::Formation::Line);
+        bf_stagedive::lineup::formation(self.stage_side(), &counts, formation)
+            .into_iter()
+            .map(|sq| [sq.c.max(0) as u8, sq.r.max(0) as u8])
+            .collect()
+    }
+
+    /// Starts from `choice`: the preset, or a roll of the dice drawn from `roll` (each fighter on a random square of
+    /// its own half off the edges, mirrored; a Free For All's never next to each other: `bf_stagedive::lineup::dice`).
+    /// A start the kind does not have (ruling 9) is the kind's own: Line, or Ring for a Free For All. The start moved
+    /// from is forgotten.
+    pub fn start_from(&mut self, choice: StartChoice, roll: u64) {
+        let choice = if StartChoice::of_kind(self.kind).contains(&choice) {
+            choice
+        } else {
+            StartChoice::of_kind(self.kind)[0]
+        };
+        self.moved_from = None;
+        self.start = match choice {
+            StartChoice::Line => Start::Line,
+            StartChoice::Wall => Start::Wall,
+            StartChoice::Arrow => Start::Arrow,
+            StartChoice::Ring => Start::Ring,
+            StartChoice::Dice => {
+                let mut rng = bf_core::rng::Generator::new(roll);
+                let squares = bf_stagedive::lineup::dice(self.stage_side(), &self.side_counts(), &mut rng);
+                Start::Dice(
+                    squares
+                        .into_iter()
+                        .map(|sq| [sq.c.max(0) as u8, sq.r.max(0) as u8])
+                        .collect(),
+                )
+            }
+        };
+    }
+
+    /// Moves fighter `fighter` (in line-up order) to square `to`, when it may go there: on the stage, not where
+    /// another fighter stands, and for two sides inside its own side's half (never the middle column of an odd
+    /// stage); a Free For All's anywhere. The start becomes by hand and remembers the start it came from (ruling
+    /// 60). Whether it moved.
+    pub fn move_fighter(&mut self, fighter: usize, to: [u8; 2]) -> bool {
+        let mut squares = self.squares();
+        let n = self.stage_side();
+        if fighter >= squares.len() || to.iter().any(|&x| x >= n) || squares.contains(&to) {
+            return false;
+        }
+        if let Some(side) = self.side_of(fighter) {
+            let stage = bf_stagedive::stage::Stage { n };
+            let sq = bf_stagedive::stage::Sq::new(to[0] as i8, to[1] as i8);
+            if stage.half_of(sq) != Some(side) {
+                return false;
+            }
+        }
+        let from = self.choice();
+        squares[fighter] = to;
+        self.start = Start::Hand(squares);
+        self.moved_from = from;
+        true
+    }
+
+    /// The match in one line, as the Match row sums it up: "Squads 3 v 3 · 7 × 7 · Arrow, moved".
+    pub fn summary(&self) -> String {
+        let kind = match self.kind {
+            Kind::Duel => "1 v 1".to_string(),
+            Kind::Squads => format!("Squads {} v {}", self.counts[0], self.counts[1]),
+            Kind::Pairs => "Pairs 2 v 2".to_string(),
+            Kind::FreeForAll => format!("Free for all of {}", self.players),
+        };
+        let n = self.stage_side();
+        let start = match (&self.start, self.moved_from) {
+            (Start::Hand(_), Some(from)) => format!("{}, moved", from.name()),
+            (Start::Hand(_), None) => "By hand".to_string(),
+            _ => self.choice().map_or("Line", StartChoice::name).to_string(),
+        };
+        format!("{kind} · {n} × {n} · {start}")
     }
 }
 
@@ -498,7 +693,7 @@ pub fn new_venue_mood() -> String {
 
 /// The games the recipe's Mode row offers, in its order. A new game is one more entry here, and one more arm in each
 /// `match` on [`Game`] (its name, its recipe rows, the bars it is played at, ...).
-pub const GAMES: [Game; 2] = [Game::Boxing, Game::BarFight];
+pub const GAMES: [Game; 3] = [Game::Boxing, Game::BarFight, Game::StageDive];
 
 /// A game's shown name: "Boxing", "Bar Fight", "Stage Dive".
 pub fn game_name(game: Game) -> &'static str {
@@ -605,6 +800,22 @@ mod tests {
         assert_eq!(nearest_bars(&draft, (24, 42), 300.0), 42);
         assert_eq!(nearest_bars(&draft, (24, 42), 1.0), 24);
         assert_eq!(nearest_bars(&draft, (34, 34), 1.0), 34);
+    }
+
+    /// Ruling 60: the start squares moved by hand came from is saved only when set, so a draft without it is saved as
+    /// it was, and it reads back.
+    #[test]
+    fn the_start_moved_from_is_saved_only_when_set() {
+        let mut d = draft(34);
+        d.game = Game::StageDive;
+        let toml = toml::to_string(&d).expect("a draft");
+        assert!(!toml.contains("moved_from"), "{toml}");
+        d.dive.start = Start::Hand(vec![[1, 1], [5, 1]]);
+        d.dive.kind = Kind::Duel;
+        d.dive.moved_from = Some(StartChoice::Arrow);
+        let toml = toml::to_string(&d).expect("a draft");
+        assert!(toml.contains("moved_from = \"arrow\""), "{toml}");
+        assert_eq!(toml::from_str::<Draft>(&toml).expect("read back"), d);
     }
 
     #[test]

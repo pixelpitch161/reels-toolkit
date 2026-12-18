@@ -18,6 +18,11 @@
 //!   music); for a seed ending in 13, `TakeFailed` instead.
 //! - `PagePreview`: the page as the engine draws it (`bf_picture::page::preview::empty_page`), in the sample roster's
 //!   colours.
+//! - `FillPlaces`: `PlacesFilled` with each place the kind uses filled from the sample roster's fighters that have a
+//!   Stage Dive row and are not in the match yet, in roster order (a locked place keeps its fighter): Same family
+//!   takes one of the side lead's section for mixed pairs and one of a section not yet in a Free For All, when there
+//!   is one; words when the roster runs out. `TestMatch`: `MatchTested` with 48% and 52% (left, right) for two sides and
+//!   an even share each in a Free For All.
 //! - `Enqueue`: `Enqueued` with a job built from the draft, whose fight file is a short sample TOML holding the seed,
 //!   the theme, the tempo, the music settings and the two fighters with their handicaps.
 //! - `RunJob`: the ten check lines in order (each `Now`, then `Done`), with 30 `Frames` counts (every 61 frames,
@@ -495,11 +500,60 @@ impl Engine {
                 let items = takes.iter().flat_map(|t| self.take_items(t.take, &t.draft)).collect();
                 self.wall = Some(self.script(items));
             }
+            Command::FillPlaces { r#gen, draft } => {
+                let places = self.fill_places(&draft);
+                self.side.emit(Event::PlacesFilled { r#gen, places });
+            }
+            Command::TestMatch { r#gen, draft } => {
+                let sides = draft.dive.settings(&draft.fighters).sides.len().max(1);
+                let shares = if sides == 2 {
+                    vec![0.48, 0.52]
+                } else {
+                    vec![1.0 / sides as f64; sides]
+                };
+                self.side.emit(Event::MatchTested {
+                    r#gen,
+                    shares: Ok(shares),
+                });
+            }
             // The sample opens nothing.
             Command::OpenFile { .. } => {}
             // The sample deletes nothing, and says the folder is gone, as the engine does for a folder it deleted.
             Command::DeleteVideo { folder } => self.side.emit(Event::VideoDeleted { folder, problem: None }),
         }
+    }
+
+    /// The places of a Stage Dive's auto fill (see the module's notes).
+    fn fill_places(&self, draft: &Draft) -> Result<Vec<String>, String> {
+        use crate::model::draft::{Fill, Kind};
+        let d = &draft.dive;
+        let mut used: Vec<String> = draft.fighters.to_vec();
+        used.extend(d.places_in_use().into_iter().flatten().map(str::to_string));
+        let mut out = Vec::new();
+        for i in 0..d.place_count() {
+            if let Some(place) = d.places.get(i).filter(|p| p.locked && p.name.is_some()) {
+                out.extend(place.name.clone());
+                continue;
+            }
+            let sections: Vec<_> = used.iter().filter_map(|n| self.entry(n)).map(|e| e.section).collect();
+            let candidates: Vec<&RosterEntry> = (self.roster.fighters.iter())
+                .filter(|f| f.available && bf_stagedive::kit::kit(&f.name).is_some() && !used.contains(&f.name))
+                .collect();
+            let family = match (d.fill, d.kind) {
+                (Fill::SameFamily, Kind::Pairs) => {
+                    let lead = self.entry(&draft.fighters[i.min(1)]).map(|e| e.section);
+                    candidates.iter().find(|f| Some(f.section) == lead)
+                }
+                (Fill::SameFamily, _) => candidates.iter().find(|f| !sections.contains(&f.section)),
+                _ => None,
+            };
+            let Some(f) = family.or(candidates.first()) else {
+                return Err("No fighter is left to fill a place.".to_string());
+            };
+            used.push(f.name.clone());
+            out.push(f.name.clone());
+        }
+        Ok(out)
     }
 
     fn entry(&self, name: &str) -> Option<&RosterEntry> {
@@ -1149,6 +1203,62 @@ mod tests {
         }
         // The waker is called after the event is sent.
         assert!(wait_for(|| wakes.load(Ordering::SeqCst) == 1));
+    }
+
+    /// A Stage Dive's auto fill and test fights are answered with the command's generation: the places from fighters
+    /// with a Stage Dive row not yet in the match (a lock kept, Same family's from the lead's section), the shares
+    /// even in a Free For All.
+    #[test]
+    fn a_stage_dive_sheet_is_answered() {
+        use crate::model::draft::{Fill, Kind, Place};
+
+        let handle = engine(Pace::Instant);
+        let mut d = flute_trombone(None);
+        d.game = Game::StageDive;
+        d.dive.kind = Kind::Pairs;
+        d.dive.fill = Fill::SameFamily;
+        d.dive.places = vec![
+            Place::default(),
+            Place {
+                name: Some("TUBA".to_string()),
+                locked: true,
+            },
+        ];
+        handle.send(Command::FillPlaces {
+            r#gen: 3,
+            draft: d.clone(),
+        });
+        let events = drain(&handle);
+        let [
+            Event::PlacesFilled {
+                r#gen: 3,
+                places: Ok(places),
+            },
+        ] = events.as_slice()
+        else {
+            panic!("{events:?}");
+        };
+        assert_eq!(places.len(), 2);
+        assert_eq!(places[1], "TUBA", "locked");
+        let section = |name: &str| {
+            sample::roster()
+                .fighters
+                .iter()
+                .find(|f| f.name == name)
+                .map(|f| f.section)
+        };
+        assert_eq!(section(&places[0]), section("FLUTE"), "{places:?}");
+        assert!(!["FLUTE", "TROMBONE", "TUBA"].contains(&places[0].as_str()));
+        assert!(bf_stagedive::kit::kit(&places[0]).is_some());
+
+        d.dive.kind = Kind::FreeForAll;
+        d.dive.players = 4;
+        handle.send(Command::TestMatch { r#gen: 5, draft: d });
+        let events = drain(&handle);
+        assert!(
+            matches!(events.as_slice(), [Event::MatchTested { r#gen: 5, shares: Ok(s) }] if *s == [0.25; 4]),
+            "{events:?}"
+        );
     }
 
     #[test]

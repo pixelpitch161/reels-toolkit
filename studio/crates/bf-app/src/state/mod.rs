@@ -13,6 +13,7 @@ pub mod events;
 pub mod fight;
 pub mod health;
 pub mod history;
+pub mod match_sheet;
 pub mod pictures;
 pub mod post;
 pub mod queue_run;
@@ -623,6 +624,8 @@ pub enum Action {
     Autopilot(autopilot::AutopilotAction),
     /// The review wall's actions (`review.rs`).
     Wall(review::WallAction),
+    /// A Stage Dive's setup sheet (`match_sheet.rs`, Task 22).
+    Match(match_sheet::MatchAction),
 }
 
 /// What the state asks for in return.
@@ -762,6 +765,10 @@ pub struct AppState {
     wall: review::Wall,
     /// Held videos, idle time and keeping the PC awake (`timing.rs`).
     timing: timing::Timing,
+    /// The generation whose match the setup sheet's fairness line was tested for (`match_sheet.rs`).
+    match_tested: Option<Gen>,
+    /// How many times the setup sheet's dice were rolled: each roll's seed (`match_sheet.rs`).
+    dice_rolls: u64,
 }
 
 impl AppState {
@@ -883,6 +890,8 @@ impl AppState {
             autopilot: autopilot::Lane::default(),
             wall: review::Wall::default(),
             timing: timing::Timing::default(),
+            match_tested: None,
+            dice_rolls: 0,
         }
     }
 
@@ -1063,6 +1072,7 @@ impl AppState {
             | Action::DeleteEpisode(_)) => self.episodes_action(a, &mut fx),
             Action::Autopilot(a) => self.autopilot_action(a, &mut fx),
             Action::Wall(a) => self.wall_action(a, &mut fx),
+            Action::Match(a) => self.match_action(a, &mut fx),
         }
         // the files shown from To post are counted while it stays open (`post.rs`)
         if self.vm.view != View::Desk || self.vm.desk.drawer != Some(crate::model::desk::Drawer::ToPost) {
@@ -1253,6 +1263,8 @@ mod desk_tests;
 mod drawer_tests;
 #[cfg(test)]
 mod frame_tests;
+#[cfg(test)]
+mod match_sheet_tests;
 #[cfg(test)]
 mod recipe_tests;
 #[cfg(test)]

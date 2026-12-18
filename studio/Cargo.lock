@@ -480,6 +480,7 @@ dependencies = [
  "bf-picture",
  "bf-sim",
  "bf-sound",
+ "bf-stagedive",
  "bf-story",
  "chrono",
  "cpal",

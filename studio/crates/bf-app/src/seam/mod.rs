@@ -216,6 +216,19 @@ pub enum Command {
     },
     /// Stop drawing card frames and previews, and drop every one asked for.
     StopPictures,
+    /// Fill a Stage Dive's extra places by the draft's auto fill (`DiveDraft::fill`: Fairest or Same family, design
+    /// 8.3): a fighter with a Stage Dive row for each place the kind uses, a locked place keeping its fighter.
+    /// `Event::PlacesFilled`.
+    FillPlaces {
+        r#gen: Gen,
+        draft: Draft,
+    },
+    /// The setup sheet's fairness line (design 8.2): test fights of the draft's Stage Dive as set (kind, sides, stage,
+    /// start squares), each side's share of the wins. `Event::MatchTested`.
+    TestMatch {
+        r#gen: Gen,
+        draft: Draft,
+    },
     /// Check a requested pair's health (UF24): the same balance run as `AutoBalance`, from the draft's handicap, on
     /// half the engine's threads, beside any other work: `Event::Health`, `Event::HealthFailed` or, once stopped,
     /// `Event::HealthStopped`. A newer check stops the one running.
@@ -375,6 +388,18 @@ pub enum Event {
         venue: String,
         mood: Option<String>,
         frame: Frame,
+    },
+    /// The places of `Command::FillPlaces`: a roster name for each place the kind uses, in order (a locked place's
+    /// own), or why they could not be filled, in words.
+    PlacesFilled {
+        r#gen: Gen,
+        places: Result<Vec<String>, String>,
+    },
+    /// The test fights of `Command::TestMatch`: each side's share of the wins in side order (a Free For All's fighter
+    /// by fighter; they add up to 1), or why they could not be fought, in words.
+    MatchTested {
+        r#gen: Gen,
+        shares: Result<Vec<f64>, String>,
     },
     /// The page of `seed` (`Command::PagePreview`).
     PagePreview {

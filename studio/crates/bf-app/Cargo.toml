@@ -22,6 +22,7 @@ bf-pack.workspace = true
 bf-picture.workspace = true
 bf-sim.workspace = true
 bf-sound.workspace = true
+bf-stagedive.workspace = true
 bf-story.workspace = true
 chrono.workspace = true
 cpal.workspace = true

@@ -164,6 +164,9 @@ impl AppState {
         self.vm.take = TakeView::default();
         self.vm.failed_fits.clear();
         self.wanted = None;
+        if let Some(sheet) = self.vm.desk.sheet.as_mut() {
+            sheet.tested = None;
+        }
         if new_matchup {
             // The pair rules, the problem and the title card were the other pair's (or the other order's or game's).
             self.title_card = None;
@@ -190,8 +193,14 @@ impl AppState {
     /// to keep, `keeps_handicap`) and measured otherwise; once it has numbers, or the owner stopped its balance, the
     /// search starts. A balance or measurement that failed starts nothing more in its generation, and the pair the app
     /// opened with waits (`ViewModel::waiting`). On any view; the arena, the mood, the intro switches, the
-    /// captions and the request never get here with anything new to start, as they feed no fight.
+    /// captions and the request never get here with anything new to start, as they feed no fight. While a Stage Dive's
+    /// setup sheet is open, its fairness line's test fights are the only work (`test_match`); Done lets the rest go.
     pub(crate) fn kick(&mut self, fx: &mut Vec<Effect>) {
+        // while a Stage Dive's setup sheet is open, only its fairness line's test fights (`match_sheet.rs`)
+        if self.vm.desk.sheet.is_some() {
+            self.test_match(fx);
+            return;
+        }
         if !self.can_ask() || !self.fighters_known || self.held || self.balance_failed || self.vm.waiting {
             return;
         }

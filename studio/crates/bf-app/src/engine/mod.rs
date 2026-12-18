@@ -6,7 +6,9 @@
 //! [`Ctx::spawn`], and answers through the [`EventSender`] in [`Ctx`]. The coordinator's routing is written once,
 //! here:
 //!
-//! - `LoadRoster`, `DescribeFight`, `SetWorkers`, `PreviewBusy` and `Shutdown` are answered here;
+//! - `LoadRoster`, `DescribeFight`, `SetWorkers`, `PreviewBusy` and `Shutdown` are answered here, and so are a Stage
+//!   Dive's `FillPlaces` and `TestMatch`, for now in words: the setup sheet's auto fills and test fights come with
+//!   Stage Dive's engine work (plan Task 21);
 //! - `AutoBalance`, `Measure` and `StopBalance` go to [`balance::handle`];
 //! - `StartSearch`, `StopSearch` and `SetFilters` go to [`search::handle`];
 //! - `LoadTake` and `WallTakes` go to [`takes::handle`];
@@ -66,6 +68,12 @@ use crate::store::Paths;
 /// How long the ending coordinator waits for the threads it started to see their cancel flags and finish. A
 /// thread still running after that is left to finish by itself.
 pub const STOP_WAIT: Duration = Duration::from_secs(3);
+
+/// The setup sheet's auto fill until Stage Dive's engine answers it (plan Task 21).
+pub const NO_AUTO_FILL_YET: &str = "Auto fill is not ready yet. Add each fighter by hand.";
+/// The setup sheet's fairness line until Stage Dive's engine answers it (plan Task 21).
+pub const NO_TEST_FIGHTS_YET: &str =
+    "Test fights for this match are not ready yet. Balance checks it once you press Done.";
 
 /// What the engine is started with.
 #[derive(Clone, Debug, PartialEq)]
@@ -328,6 +336,14 @@ fn route(h: &mut Handlers, describer: &Describer, ctx: &Ctx, command: Command) {
         Command::PreviewBusy(busy) => ctx.preview_busy.store(busy, Ordering::SeqCst),
         // The coordinator ends before routing it.
         Command::Shutdown => {}
+        Command::FillPlaces { r#gen, .. } => ctx.emit(Event::PlacesFilled {
+            r#gen,
+            places: Err(NO_AUTO_FILL_YET.to_string()),
+        }),
+        Command::TestMatch { r#gen, .. } => ctx.emit(Event::MatchTested {
+            r#gen,
+            shares: Err(NO_TEST_FIGHTS_YET.to_string()),
+        }),
         c @ (Command::AutoBalance { .. } | Command::Measure { .. } | Command::StopBalance) => {
             balance::handle(&mut h.balance, ctx, c)
         }
@@ -765,6 +781,14 @@ pub(crate) mod tests {
             Command::OpenFile {
                 path: unused.join("video.mp4"),
             },
+            Command::FillPlaces {
+                r#gen: 1,
+                draft: d.clone(),
+            },
+            Command::TestMatch {
+                r#gen: 1,
+                draft: d.clone(),
+            },
             Command::LoadRoster,
         ];
         for c in commands {
@@ -788,6 +812,32 @@ pub(crate) mod tests {
         std::thread::sleep(Duration::from_millis(100));
         _ = std::fs::remove_dir_all(root.join("cache"));
         std::fs::remove_dir(&root).expect("the engine left nothing else in its temp folder");
+    }
+
+    /// Until Stage Dive's engine work (plan Task 21), the setup sheet's auto fill and test fights are answered in
+    /// words, with their generation.
+    #[test]
+    fn the_sheets_asks_are_answered_in_words_for_now() {
+        let (engine, root) = test_engine();
+        let d = starting_draft();
+        engine.send(Command::FillPlaces {
+            r#gen: 4,
+            draft: d.clone(),
+        });
+        let e = wait_for(&engine, 5.0, |e| matches!(e, Event::PlacesFilled { .. }));
+        assert!(
+            matches!(&e, Event::PlacesFilled { r#gen: 4, places: Err(w) } if w == NO_AUTO_FILL_YET),
+            "{e:?}"
+        );
+        engine.send(Command::TestMatch { r#gen: 5, draft: d });
+        let e = wait_for(&engine, 5.0, |e| matches!(e, Event::MatchTested { .. }));
+        assert!(
+            matches!(&e, Event::MatchTested { r#gen: 5, shares: Err(w) } if w == NO_TEST_FIGHTS_YET),
+            "{e:?}"
+        );
+        engine.send(Command::Shutdown);
+        drop(engine);
+        _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
