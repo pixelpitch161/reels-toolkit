@@ -144,10 +144,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
 fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     let file = a.fight.display();
     if a.rec.is_some() {
-        return Err(Fail(format!(
-            "{file} is a Bar Fight, which is fought from its seed, and --rec reads a boxing recording; give --seed N \
-             or leave both out for the fight file's seed."
-        )));
+        return Err(crate::bar_rec_refused(&a.fight));
     }
     if a.played.is_some() {
         return Err(Fail(format!(

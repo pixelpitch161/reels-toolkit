@@ -41,6 +41,7 @@ TUBA = "bass"
 
 [picture]
 shard_seed = 271
+designs = [1, 1]
 
 [picture.title_lines]
 

@@ -17,6 +17,9 @@
 //! written to disk. The frames the checks drew (673 of the example episode's 1,830) are kept in memory (about
 //! 465 MB) and given to ffmpeg in their turn instead of being drawn twice: a frame is a pure function of its
 //! number, so the file is the same.
+//!
+//! A Bar Fight's job ([`crate::bar_job`]) makes its folder, its file and the files beside it with the same code
+//! ([`in_new_folder`], [`Making`]); only its soundtrack, its picture and its checks before the render are its own.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -33,6 +36,7 @@ use bf_picture::Rgb8;
 #[cfg(test)]
 use bf_picture::config::FPS;
 use bf_picture::ring::{FrameReport, Picture, upscale3};
+use bf_sound::master::Soundtrack;
 use bf_sound::wav::wav16_bytes;
 use bf_story::{BeatSheet, story};
 
@@ -154,38 +158,13 @@ fn job_with(
     on: &(dyn Fn(JobEvent) + Sync),
     cancel: &AtomicBool,
 ) -> Result<PathBuf, ExportError> {
-    let stop = || {
-        if cancel.load(Ordering::SeqCst) {
-            Err(ExportError::cancelled())
-        } else {
-            Ok(())
-        }
-    };
+    let stop = || stopped(cancel);
     stop()?;
     // validate() refuses any fight file without exactly two fighters
     bf_content::validate(ff)?;
     let names = [ff.fighters[0].as_str(), ff.fighters[1].as_str()];
     let seed = ff.seed.unwrap_or(rec.seed);
-    if !FRAME_RATES.contains(&opts.fps) {
-        return Err(ExportError::Content(format!(
-            "A video is made at 30 or 60 frames a second, not {}, so nothing was made.",
-            opts.fps
-        )));
-    }
-    let nf = ff.grid().at_fps(opts.fps).nf;
-    let frames = match &opts.frames {
-        None => 0..nf,
-        Some(r) if r.start < r.end && r.end <= nf => r.clone(),
-        Some(r) => {
-            return Err(ExportError::Clip(format!(
-                "The frames {} to {} are not a stretch of the video's {nf} frames (0 to {}), so nothing was made; \
-                 ask for frames inside it.",
-                r.start,
-                r.end,
-                nf - 1
-            )));
-        }
-    };
+    let frames = frames_to_make(opts, &|fps| ff.grid().at_fps(fps).nf)?;
     // the picture of a video at another frame rate than the recording's is drawn from the same fight recorded at
     // that rate; the sound is always made from the recording given
     let pic_rec = if rec.fps == opts.fps {
@@ -193,6 +172,68 @@ fn job_with(
     } else {
         Arc::new(refight(ff, &rec, seed, opts.fps)?)
     };
+    in_new_folder(names, seed, &frames, opts, on, &stop, |tmp, name| {
+        let job = Job {
+            ff,
+            rec: &rec,
+            pic_rec: &pic_rec,
+            out: Making::new(ffmpeg, opts, &frames, name, on, cancel),
+        };
+        job.make(tmp, &stop)
+    })
+}
+
+/// `Ok` until `cancel` is set, then the error of a cancelled job.
+pub(crate) fn stopped(cancel: &AtomicBool) -> Result<(), ExportError> {
+    if cancel.load(Ordering::SeqCst) {
+        Err(ExportError::cancelled())
+    } else {
+        Ok(())
+    }
+}
+
+/// The frames a job makes: all `nf_at(opts.fps)` of the video, or the clip `opts.frames`.
+///
+/// # Errors
+/// A frame rate that is not one of [`FRAME_RATES`], or a clip that is not a stretch of the video.
+pub(crate) fn frames_to_make(opts: &JobOpts, nf_at: &dyn Fn(u32) -> usize) -> Result<Range<usize>, ExportError> {
+    if !FRAME_RATES.contains(&opts.fps) {
+        return Err(ExportError::Content(format!(
+            "A video is made at 30 or 60 frames a second, not {}, so nothing was made.",
+            opts.fps
+        )));
+    }
+    let nf = nf_at(opts.fps);
+    match &opts.frames {
+        None => Ok(0..nf),
+        Some(r) if r.start < r.end && r.end <= nf => Ok(r.clone()),
+        Some(r) => Err(ExportError::Clip(format!(
+            "The frames {} to {} are not a stretch of the video's {nf} frames (0 to {}), so nothing was made; ask \
+             for frames inside it.",
+            r.start,
+            r.end,
+            nf - 1
+        ))),
+    }
+}
+
+/// Makes a video of `names` (fought with `seed`) in a new folder under `opts.out_root` and gives that folder: the
+/// output folder is made if missing, the video's folder name decided ([`output::folder_name`], or
+/// [`output::clip_folder_name`] for the clip `frames`; a name already taken twice is an error before any work), and
+/// `make(tmp, name)` writes everything into a hidden temporary folder beside it, which is then moved into place and
+/// [`JobEvent::Done`] sent. A failure or a cancel removes the temporary folder.
+///
+/// # Errors
+/// As [`run_job`].
+pub(crate) fn in_new_folder(
+    names: [&str; 2],
+    seed: u64,
+    frames: &Range<usize>,
+    opts: &JobOpts,
+    on: &(dyn Fn(JobEvent) + Sync),
+    stop: &dyn Fn() -> Result<(), ExportError>,
+    make: impl FnOnce(&mut TempFolder, &str) -> Result<(), ExportError>,
+) -> Result<PathBuf, ExportError> {
     let whole = opts.frames.is_none();
     let root = std::path::absolute(&opts.out_root).unwrap_or_else(|_| opts.out_root.clone());
     prepare_root(&root)?;
@@ -201,7 +242,7 @@ fn job_with(
     } else {
         let stem = folder_stem(names);
         (
-            clip_folder_name(names, seed, &frames, &root),
+            clip_folder_name(names, seed, frames, &root),
             root.join(format!("{stem}_frames{}-{}", frames.start, frames.end)),
         )
     };
@@ -219,21 +260,7 @@ fn job_with(
         .unwrap_or_else(|| folder_stem(names));
     stop()?;
     let mut tmp = TempFolder::create(&root, &name)?;
-
-    let job = Job {
-        ff,
-        rec: &rec,
-        pic_rec: &pic_rec,
-        workers: opts.workers.max(1),
-        frames,
-        whole,
-        ffmpeg,
-        speed: opts.speed,
-        name: &name,
-        on,
-        cancel,
-    };
-    let made = job.make(&mut tmp, &stop).and_then(|()| tmp.move_to(&target));
+    let made = make(&mut tmp, &name).and_then(|()| tmp.move_to(&target));
     match made {
         Ok(()) => {
             on(JobEvent::Done(target.clone()));
@@ -253,14 +280,7 @@ struct Job<'a> {
     rec: &'a Arc<Recording>,
     /// The recording the picture is drawn from: `rec` itself, or the same fight recorded at the video's frame rate.
     pic_rec: &'a Arc<Recording>,
-    workers: usize,
-    frames: Range<usize>,
-    whole: bool,
-    ffmpeg: &'a Ffmpeg,
-    speed: EncodeSpeed,
-    name: &'a str,
-    on: &'a (dyn Fn(JobEvent) + Sync),
-    cancel: &'a AtomicBool,
+    out: Making<'a>,
 }
 
 impl Job<'_> {
@@ -268,11 +288,9 @@ impl Job<'_> {
     ///
     /// Whatever a check would fail is fixed first where it can be ([`crate::fix`]): the picture's focus, the
     /// sound (the fighters above the music, the loudness, the loop point), and on the frames the checks drew the
-    /// loop point and the flashes. Every frame is given to ffmpeg through a [`FlashGuard`]. When the finished file
-    /// fails one of its own checks, or ffmpeg stops, the video is made once more (its flashes held one under the
-    /// rule, for room to spare) before the render gives up.
+    /// loop point and the flashes. Every frame is given to ffmpeg through a [`FlashGuard`] ([`Making::file`]).
     fn make(&self, tmp: &mut TempFolder, stop: &dyn Fn() -> Result<(), ExportError>) -> Result<(), ExportError> {
-        let (ff, rec, on, name) = (self.ff, self.rec, self.on, self.name);
+        let (ff, rec, on) = (self.ff, self.rec, self.out.on);
         on(JobEvent::Stage(stage::SOUNDTRACK));
         let mut st = build_soundtrack(rec, ff)?;
         stop()?;
@@ -289,7 +307,7 @@ impl Job<'_> {
         stop()?;
         // the sound that would fail a check is fixed before the render
         let mut fixes: Vec<Fixed> = focus_fix.into_iter().collect();
-        if self.whole {
+        if self.out.whole {
             let plan = BandPlan::of(ff)?;
             fixes.extend(fix_sound(&mut st, &pic.ctx().show, &plan));
         }
@@ -299,7 +317,7 @@ impl Job<'_> {
         // a fix changed, which the video always takes
         let mut kept = Kept::new();
         let mut fixed = BTreeMap::new();
-        if self.whole {
+        if self.out.whole {
             on(JobEvent::Stage(stage::CHECKS));
             let (checked, span) = self.check(&pic, &st)?;
             let mut results = checked.results;
@@ -328,9 +346,93 @@ impl Job<'_> {
             stop()?;
         }
 
+        self.out.file(tmp, st, &|f| draw(&pic, f), kept, &fixed, stop)?;
+        self.out.save(tmp, ff, stop, &|| {
+            let f = pic.card().cover_frame();
+            draw(&pic, f).map_err(|why| frame_error(f, pic.ctx().show.grid.fps, &why))
+        })
+    }
+
+    /// Every check before the render on the picture `pic` and the soundtrack `st`, the frames they drew, and the
+    /// flash check's stretch.
+    fn check(
+        &self,
+        pic: &Picture,
+        st: &bf_sound::master::Soundtrack,
+    ) -> Result<(Checked, (usize, usize)), ExportError> {
+        let cfg = &pic.ctx().cfg;
+        let show = &pic.ctx().show;
+        let sheet = BeatSheet::for_fight([&cfg[0], &cfg[1]], self.ff.bold()).shown_hp(self.ff.hp_shown());
+        let rec = &pic.ctx().rec;
+        let lows = [rec.move_shown(0, &cfg[0].low.name), rec.move_shown(1, &cfg[1].low.name)];
+        let story = story(self.pic_rec, &show.grid, &sheet, lows);
+        let plan = BandPlan::of(self.ff)?;
+        let checked = pre_render_keeping(pic, st, show, &story, &plan, self.out.workers, self.out.cancel)
+            .ok_or_else(ExportError::cancelled)?;
+        Ok((checked, flash_span(show, &story, lows)))
+    }
+}
+
+/// How a job of either game makes its file and the files beside it once its sound and its picture are ready: the
+/// same stages, encoder, tries and checks of the finished file, and the same files saved.
+pub(crate) struct Making<'a> {
+    pub(crate) ffmpeg: &'a Ffmpeg,
+    /// The threads that draw frames (at least one).
+    pub(crate) workers: usize,
+    /// The frames made: the whole video's, or a clip's.
+    pub(crate) frames: Range<usize>,
+    /// Whether it is the whole video (with the checks before the render and the files beside the video).
+    pub(crate) whole: bool,
+    pub(crate) speed: EncodeSpeed,
+    /// Frames a second.
+    pub(crate) fps: u32,
+    /// The video's name: its folder's, its mp4's and its fight file's.
+    pub(crate) name: &'a str,
+    pub(crate) on: &'a (dyn Fn(JobEvent) + Sync),
+    pub(crate) cancel: &'a AtomicBool,
+}
+
+impl<'a> Making<'a> {
+    /// What the job asked for by `opts` makes of `frames`, as the video `name`.
+    pub(crate) fn new(
+        ffmpeg: &'a Ffmpeg,
+        opts: &JobOpts,
+        frames: &Range<usize>,
+        name: &'a str,
+        on: &'a (dyn Fn(JobEvent) + Sync),
+        cancel: &'a AtomicBool,
+    ) -> Making<'a> {
+        Making {
+            ffmpeg,
+            workers: opts.workers.max(1),
+            frames: frames.clone(),
+            whole: opts.frames.is_none(),
+            speed: opts.speed,
+            fps: opts.fps,
+            name,
+            on,
+            cancel,
+        }
+    }
+
+    /// The video's file in `tmp` (as `<name>.mp4.part`): the soundtrack `st` written there as `audio.wav`, and every
+    /// frame (`fixed`'s where a fix changed it, else `kept`'s where the checks drew it, else `draw_frame(f)`) given
+    /// to ffmpeg through a [`FlashGuard`]; then the finished file is checked and the results sent. When the finished
+    /// file fails one of its own checks, or ffmpeg stops, the video is made once more (its flashes held one under
+    /// the rule, for room to spare) before the render gives up.
+    pub(crate) fn file(
+        &self,
+        tmp: &mut TempFolder,
+        st: Soundtrack,
+        draw_frame: &(dyn Fn(usize) -> Result<Rgb8, String> + Sync),
+        kept: Kept,
+        fixed: &BTreeMap<usize, Rgb8>,
+        stop: &dyn Fn() -> Result<(), ExportError>,
+    ) -> Result<(), ExportError> {
+        let on = self.on;
         let wav = tmp.write("audio.wav", &wav16_bytes(&st.master))?;
         drop(st);
-        let (part, mp4) = (format!("{name}.mp4.part"), format!("{name}.mp4"));
+        let (part, _) = self.part_and_mp4();
         let part_path = tmp.file(&part);
         let kept = Mutex::new(kept);
         let mut first_try: Option<CheckResult> = None;
@@ -353,7 +455,7 @@ impl Job<'_> {
                 ),
                 None => results,
             };
-            match self.encode_and_verify(&pic, &kept, &fixed, &wav, &part_path, limit, stop) {
+            match self.encode_and_verify(draw_frame, &kept, fixed, &wav, &part_path, limit, stop) {
                 Ok(results) => {
                     report(again(results), on)?;
                     break;
@@ -384,17 +486,29 @@ impl Job<'_> {
                 Err(Retry::Stop(e)) => return Err(e),
             }
         }
-        stop()?;
+        stop()
+    }
 
-        on(JobEvent::Stage(stage::SAVE));
+    /// The last stage: the finished file under its name, `audio.wav` removed, the encoding note for a video not
+    /// made with the series' own setting; for a whole video also `draw_cover()` at the video's size as `cover.png`,
+    /// the caption, and the fight file `ff` last (a folder with it is a finished video).
+    pub(crate) fn save(
+        &self,
+        tmp: &mut TempFolder,
+        ff: &FightFile,
+        stop: &dyn Fn() -> Result<(), ExportError>,
+        draw_cover: &dyn Fn() -> Result<Rgb8, ExportError>,
+    ) -> Result<(), ExportError> {
+        let name = self.name;
+        (self.on)(JobEvent::Stage(stage::SAVE));
+        let (part, mp4) = self.part_and_mp4();
         tmp.rename(&part, &mp4)?;
         tmp.remove("audio.wav")?;
         if let Some(note) = self.speed.note() {
             tmp.write(ENCODING_NOTE, note.as_bytes())?;
         }
         if self.whole {
-            let f = pic.card().cover_frame();
-            let cover = draw(&pic, f).map_err(|why| frame_error(f, pic.ctx().show.grid.fps, &why))?;
+            let cover = draw_cover()?;
             tmp.write("cover.png", &png_bytes(&upscale3(&cover)))?;
             tmp.write("caption.txt", caption_text(ff).as_bytes())?;
             // the fight file last: a folder with it is a finished video
@@ -403,23 +517,12 @@ impl Job<'_> {
         stop()
     }
 
-    /// Every check before the render on the picture `pic` and the soundtrack `st`, the frames they drew, and the
-    /// flash check's stretch.
-    fn check(
-        &self,
-        pic: &Picture,
-        st: &bf_sound::master::Soundtrack,
-    ) -> Result<(Checked, (usize, usize)), ExportError> {
-        let cfg = &pic.ctx().cfg;
-        let show = &pic.ctx().show;
-        let sheet = BeatSheet::for_fight([&cfg[0], &cfg[1]], self.ff.bold()).shown_hp(self.ff.hp_shown());
-        let rec = &pic.ctx().rec;
-        let lows = [rec.move_shown(0, &cfg[0].low.name), rec.move_shown(1, &cfg[1].low.name)];
-        let story = story(self.pic_rec, &show.grid, &sheet, lows);
-        let plan = BandPlan::of(self.ff)?;
-        let checked = pre_render_keeping(pic, st, show, &story, &plan, self.workers, self.cancel)
-            .ok_or_else(ExportError::cancelled)?;
-        Ok((checked, flash_span(show, &story, lows)))
+    /// The video's file in the temporary folder while it is made (`<name>.mp4.part`) and once it is saved
+    /// (`<name>.mp4`). `output.rs`'s `temp_folder_files` lists the first, and its test reads the line below.
+    fn part_and_mp4(&self) -> (String, String) {
+        let name = self.name;
+        let (part, mp4) = (format!("{name}.mp4.part"), format!("{name}.mp4"));
+        (part, mp4)
     }
 
     /// Draws (or takes) every frame, gives it through a [`FlashGuard`] of `limit` to ffmpeg, finishes the file and
@@ -428,7 +531,7 @@ impl Job<'_> {
     #[allow(clippy::too_many_arguments)]
     fn encode_and_verify(
         &self,
-        pic: &Picture,
+        draw_frame: &(dyn Fn(usize) -> Result<Rgb8, String> + Sync),
         kept: &Mutex<Kept>,
         fixed: &BTreeMap<usize, Rgb8>,
         wav: &std::path::Path,
@@ -438,7 +541,7 @@ impl Job<'_> {
     ) -> Result<Vec<CheckResult>, Retry> {
         let on = self.on;
         let total = self.frames.len();
-        let fps = pic.ctx().show.grid.fps;
+        let fps = self.fps;
         on(JobEvent::Stage(stage::FRAMES));
         let mut enc = Encoder::start(self.ffmpeg, wav, part_path, total, self.speed, fps).map_err(Retry::Stop)?;
         let t0 = Instant::now();
@@ -450,7 +553,7 @@ impl Job<'_> {
                 (Some(img), Some((_, report))) => accept(img.clone(), report),
                 (Some(img), None) => Ok(img.clone()),
                 (None, Some((img, report))) => accept(img, report),
-                (None, None) => draw(pic, f),
+                (None, None) => draw_frame(f),
             }
         };
         let mut guard = FlashGuard::new_at(limit, fps as usize);
@@ -507,7 +610,7 @@ enum Retry {
 }
 
 /// Sends every result, then fails with the first that did not pass.
-fn report(results: Vec<CheckResult>, on: &(dyn Fn(JobEvent) + Sync)) -> Result<(), ExportError> {
+pub(crate) fn report(results: Vec<CheckResult>, on: &(dyn Fn(JobEvent) + Sync)) -> Result<(), ExportError> {
     let failed = results.iter().find(|r| !r.pass).cloned();
     for r in results {
         on(JobEvent::Check(r));
@@ -555,7 +658,7 @@ fn refight(ff: &FightFile, rec: &Recording, seed: u64, fps: u32) -> Result<Recor
 }
 
 /// The sentence for frame `f` that could not be drawn.
-fn frame_error(f: usize, fps: u32, why: &str) -> ExportError {
+pub(crate) fn frame_error(f: usize, fps: u32, why: &str) -> ExportError {
     ExportError::Frame(format!(
         "Frame {f} (at {:.2} s) could not be drawn ({}), so nothing was saved; this is a fault in the app, not in \
          your fight.",

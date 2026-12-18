@@ -113,10 +113,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
 fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     let file = a.fight.display();
     if a.rec.is_some() {
-        return Err(Fail(format!(
-            "{file} is a Bar Fight, which is fought from its seed, and --rec reads a boxing recording; give --seed N \
-             or leave both out for the fight file's seed."
-        )));
+        return Err(crate::bar_rec_refused(&a.fight));
     }
     if a.mute.is_some() {
         return Err(Fail(format!(
@@ -126,11 +123,7 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     new_file(&a.out)?;
     let seed = seed_of(ff, &a.fight, a.seed)?;
     let m = crate::bar_match(ff, &a.fight, seed, true)?;
-    if m.winner.is_none() || m.t_ko.is_none() {
-        return Err(Fail(format!(
-            "seed {seed} has no K.O., so it has no video; choose another seed."
-        )));
-    }
+    crate::bar_need_ko(&m)?;
     stopped(ctx, "the frame")?;
     let pic = bf_content::build_bar_picture(Arc::new(m), ff).map_err(|e| Fail(format!("{file}: {e}.")))?;
     stopped(ctx, "the frame")?;
