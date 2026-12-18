@@ -28,7 +28,7 @@ mod soundtrack;
 mod starter;
 pub mod themes;
 
-pub use bar_picture::build_bar_picture;
+pub use bar_picture::{FighterBall, build_bar_picture};
 pub use bar_soundtrack::{
     BarLevels, BarSound, bar_fighter_buses, bar_levels, bar_match, bar_opening, build_bar_soundtrack,
 };
@@ -38,7 +38,7 @@ pub use error::ContentError;
 pub use fighters::look_for;
 pub use pair_rules::pair_rules;
 pub use personality::{Ornament, Personality, Role, Step, personality};
-pub use picture::{build_picture, mesh, title_preview, worn_look, worn_mesh};
+pub use picture::{build_picture, mesh, title_preview};
 pub use registry::{PORTED, RETIRED, available, music_feeds_fight, name_status, roster};
 pub use soundtrack::{
     PlayedNotes, SoundBuild, build_soundtrack, build_soundtrack_played, fighter_buses, measure_level, validate,

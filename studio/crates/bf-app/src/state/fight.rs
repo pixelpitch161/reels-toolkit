@@ -31,8 +31,9 @@ impl AppState {
 
     /// When what feeds the fight differs from what fed the current generation, a new generation begins: another
     /// game counts as other fighters do, so the match-up is described again, and as the drafted captions name the
-    /// game (BAR FIGHT, #barfight), the new game's take the place of edited ones. When only the music settings changed
-    /// and a seed is chosen, a new take of that seed is asked for.
+    /// game (BAR FIGHT, #barfight), the new game's take the place of edited ones. A Bar Fight's card, its line-up
+    /// card, shows each side's balls, so another Balls a side draws it again (Task 20's decision 4). When only the
+    /// music settings changed and a seed is chosen, a new take of that seed is asked for.
     pub(crate) fn refeed(&mut self, fx: &mut Vec<Effect>) {
         let Some(key) = self.fight_key() else {
             return;
@@ -40,11 +41,19 @@ impl AppState {
         if self.fed.as_ref() != Some(&key) {
             let new_game = self.fed.as_ref().is_some_and(|fed| fed.game != key.game);
             let new_matchup = new_game || self.fed.as_ref().is_none_or(|fed| fed.fighters != key.fighters);
+            let new_balls = !new_matchup
+                && self
+                    .fed
+                    .as_ref()
+                    .is_some_and(|fed| fed.bar.map(|b| b.balls) != key.bar.map(|b| b.balls));
             if new_game {
                 self.vm.draft.captions_edited = false;
             }
             self.fed = Some(key);
             self.begin_generation(new_matchup, None, fx);
+            if new_balls {
+                self.redraw_card(fx);
+            }
         }
         let music = self.music_key();
         if self.music.as_ref() != Some(&music) {
@@ -74,8 +83,8 @@ impl AppState {
     }
 
     /// What feeds the fight (§4): the two fighters in order, the game (and a Bar Fight's settings), the bars it is
-    /// played at and the handicap; and, when either fighter's notes are its weapon, the theme (it gives the key and the
-    /// chord loops), the chord loop and the music seed (ruling M2-R14). `None` until the roster arrives.
+    /// played at and the handicap; and in boxing, when either fighter's notes are its weapon, the theme (it gives the
+    /// key and the chord loops), the chord loop and the music seed (ruling M2-R14). `None` until the roster arrives.
     pub(crate) fn fight_key(&self) -> Option<FightKey> {
         self.key_of(&self.vm.draft)
     }
@@ -100,7 +109,9 @@ impl AppState {
             },
             bars: d.game_bars(),
             handicap: d.handicap,
-            music: notes_are_a_weapon.then(|| (d.theme.clone(), d.chord_loop, d.music_seed)),
+            // a Bar Fight's match is the same whoever's notes play it (Task 20's decision 5)
+            music: (d.game == Game::Boxing && notes_are_a_weapon)
+                .then(|| (d.theme.clone(), d.chord_loop, d.music_seed)),
         })
     }
 
@@ -458,14 +469,10 @@ impl AppState {
         }
     }
 
-    /// The kit pair's own handicap again (ruling M3-R6); nothing for a pair with no kit config.
+    /// The kit pair's own handicap again (ruling M3-R6); nothing for a pair with no kit config, nor in a Bar Fight
+    /// (ruling R47, `ViewModel::series_handicap`).
     pub(super) fn use_series_handicap(&mut self, fx: &mut Vec<Effect>) {
-        let Some(series) = self
-            .vm
-            .roster
-            .as_ref()
-            .and_then(|r| r.series_handicap(&self.vm.draft.fighters))
-        else {
+        let Some(series) = self.vm.series_handicap() else {
             return;
         };
         self.vm.draft.handicap = series;

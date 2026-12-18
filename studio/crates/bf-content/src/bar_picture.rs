@@ -4,9 +4,9 @@
 //! [`BarPicture`]:
 //!
 //! - each side's name as the video writes it ([`names::drawn`]) and its roster colours;
-//! - each side's ball at every radius the page shows it at, drawn as the app's portraits draw a fighter's ball
-//!   (`bf-app`'s `ball_portrait`): the instrument's close-up (the look's own, else the model at its roster view's yaw
-//!   and roll, at 0.8 of the ball's radius; the TROMBONE turned as the portraits turn it, [`TURNED`]) in a glass ball
+//! - each side's ball at every radius the page shows it at, the one drawing of a fighter's ball that the app's
+//!   corner-card portraits show too ([`FighterBall`]): the instrument's close-up (the look's own, else the model at its
+//!   roster view's yaw and roll, at 0.8 of the ball's radius; the TROMBONE turned, [`TURNED`]) in a glass ball
 //!   ([`draw_big_ball`]: the look's glass, the rim in the fighter's colour, an ink edge). The fighter wears the colour
 //!   design the file names for its corner (`picture.designs`, as in boxing): in every fight made in the Studio that
 //!   is its newest, the one the portraits show, and a file keeps the one it was made with, so its frames never change
@@ -38,13 +38,13 @@ use crate::error::ContentError;
 use crate::fighters::look_for;
 use crate::picture::{fighter, panic_text, view};
 
-/// How lit the instrument is in the ball: the glow the app's portraits draw it with (`PORTRAIT_GLOW`).
+/// How lit the instrument is in the ball: the VS title card's ball at rest (`0.25 + 0.5 * flare`, with no flare).
 const GLOW: f64 = 0.25;
 
-/// Fighters whose model reads better in a ball this small turned another way than its roster view, as the app's
-/// portraits turn it (`PORTRAIT_VIEWS` in `bf-app`'s `engine/content.rs`): (name, yaw, roll, the close-up's radius in
-/// a ball of radius [`TURNED_BALL`]). At the roster view the TROMBONE is an edge-on line; turned 60 degrees and rolled
-/// 45, its slide and bell both show.
+/// Fighters whose model reads better in a ball this small turned another way than its roster view: (name, yaw, roll,
+/// the close-up's radius in a ball of radius [`TURNED_BALL`]). At the roster view the TROMBONE is an edge-on line;
+/// turned 60 degrees and rolled 45, its slide and bell both show. A fighter with a close-up of its own (the FLUTE's)
+/// keeps it.
 const TURNED: [(&str, f64, f64, u32); 1] = [("TROMBONE", 60.0, 45.0, 22)];
 
 /// The radius of the portraits' ball, which [`TURNED`]'s close-up radii are for.
@@ -81,14 +81,17 @@ pub fn build_bar_picture(m: Arc<Match>, ff: &FightFile) -> Result<BarPicture, Co
     }
     crate::designs::check(ff)?;
     let d = ff.picture.designs;
-    let sides = [Side::of(&m.names[0], 0, d[0])?, Side::of(&m.names[1], 1, d[1])?];
+    let sides = [
+        FighterBall::of(&m.names[0], 0, d[0])?,
+        FighterBall::of(&m.names[1], 1, d[1])?,
+    ];
     let built = catch_unwind(AssertUnwindSafe(|| {
         let colors = sides.each_ref().map(|s| s.cfg.color);
         let art = BarArt {
             names: m.names.each_ref().map(|name| names::drawn(name).to_string()),
             colors,
             darks: sides.each_ref().map(|s| s.cfg.dark),
-            sprites: sides.each_ref().map(Side::sprites),
+            sprites: sides.each_ref().map(FighterBall::sprites),
             number_size: ff.picture.number_size,
             request: ff
                 .picture
@@ -108,9 +111,11 @@ pub fn build_bar_picture(m: Arc<Match>, ff: &FightFile) -> Result<BarPicture, Co
     })
 }
 
-/// What a side's balls are drawn from: its roster entry, the model its close-ups are drawn from (wearing its colour
-/// design), its look (told the design), and the yaw and roll of its roster view (or its [`TURNED`] entry's).
-struct Side {
+/// A roster fighter's ball with its instrument inside: the one drawing of it, which a Bar Fight's page shows at every
+/// radius and the app's corner-card portraits show at theirs. It holds what the ball is drawn from: the fighter's
+/// roster entry, the model its close-ups are drawn from (wearing its colour design), its look (told the design), and
+/// the yaw and roll of its roster view (or its [`TURNED`] entry's).
+pub struct FighterBall {
     cfg: &'static FighterCfg,
     mesh: Mesh,
     look: Box<dyn Look>,
@@ -120,12 +125,12 @@ struct Side {
     turned_r: Option<u32>,
 }
 
-impl Side {
-    /// The fighter `name` on side `k`, wearing its colour design `design` (0: none).
+impl FighterBall {
+    /// The fighter `name` on side `k` (which an error names), wearing its colour design `design` (0: none).
     ///
     /// # Errors
     /// The fighter's look is not in this app, or its model or its roster view cannot be read.
-    fn of(name: &str, k: usize, design: u32) -> Result<Side, ContentError> {
+    pub fn of(name: &str, k: usize, design: u32) -> Result<FighterBall, ContentError> {
         let (cfg, mesh) = fighter(name, k, design)?;
         let (yaw, roll) = view(cfg)?;
         let mut look = look_for(name);
@@ -134,7 +139,7 @@ impl Side {
             Some(&(_, yaw, roll, r)) => (yaw, roll, Some(r)),
             None => (yaw, roll, None),
         };
-        Ok(Side {
+        Ok(FighterBall {
             cfg,
             mesh,
             look,
@@ -144,36 +149,42 @@ impl Side {
         })
     }
 
-    /// Its ball at every radius the page draws, the close-up in it as the portraits draw theirs: the VS card's (the
-    /// look's own, else the model's at 0.8 of the ball's radius, `int(r * 0.8)`), or for a [`TURNED`] fighter the
-    /// model turned, its close-up as big in the ball as in the portrait's.
+    /// Its ball of radius `r`, at rest, on a clear RGBA square of side `side` with the ball's middle at (`mid`,
+    /// `mid`): opaque over the ball and its ink edge (as far as they fall on the square) and all 0 elsewhere. The
+    /// close-up in it is the VS card's (the look's own, else the model's at 0.8 of the ball's radius, `int(r * 0.8)`),
+    /// or for a [`TURNED`] fighter the model turned, its close-up as big in the ball as in a ball of [`TURNED_BALL`];
+    /// its middle pixel is pixel `floor(mid)` across and down ([`ball`]).
+    pub fn draw(&self, r: u32, side: usize, mid: f64) -> Img<u8> {
+        let rc = self
+            .turned_r
+            .map_or((f64::from(r) * 0.8) as u32, |turned| r * turned / TURNED_BALL);
+        let closeup = self
+            .look
+            .title_closeup(rc)
+            .unwrap_or_else(|| render_sprite(&self.mesh, rc, self.yaw, self.roll));
+        ball(&closeup, self.look.glass(), self.cfg.color, r, side, mid)
+    }
+
+    /// Its ball at every radius the page draws, each on a clear square of side `2 r + 7` with the ball's middle on
+    /// the middle pixel ([`BallSprites`]).
     fn sprites(&self) -> BallSprites {
-        BallSprites::new(|r| {
-            let rc = self
-                .turned_r
-                .map_or((f64::from(r) * 0.8) as u32, |turned| r * turned / TURNED_BALL);
-            let closeup = self
-                .look
-                .title_closeup(rc)
-                .unwrap_or_else(|| render_sprite(&self.mesh, rc, self.yaw, self.roll));
-            ball(&closeup, self.look.glass(), self.cfg.color, r)
-        })
+        BallSprites::new(|r| self.draw(r, 2 * r as usize + 7, f64::from(r) + 3.5))
     }
 }
 
 /// A ball of radius `r` with `closeup` inside, its glass `glass` and its rim `color`, on a clear square of side
-/// `2 r + 7` with the ball's middle on the middle pixel ([`BallSprites`]): [`draw_big_ball`] with the portraits' glow,
-/// opaque over the ball and its ink edge and all 0 elsewhere.
+/// `side` with the ball's middle at (`mid`, `mid`): [`draw_big_ball`] with the glow at rest ([`GLOW`]), opaque over
+/// the ball and its ink edge and all 0 elsewhere.
 ///
-/// `draw_big_ball` pastes the close-up's middle pixel on the ball's middle rounded half to even, which for an even
-/// radius is a pixel right of and below the middle pixel; there the close-up is given two clear columns on its right
-/// and two clear rows below, which moves its middle back up and left, so the instrument sits in the middle of the
-/// ball at every radius and does not jump a pixel as the camera zooms.
-fn ball(closeup: &Img<u8>, glass: [f64; 3], color: [u8; 3], r: u32) -> Img<u8> {
-    let side = 2 * r as usize + 7;
-    let mid = f64::from(r) + 3.5;
+/// `draw_big_ball` pastes the close-up's middle pixel on the ball's middle rounded half to even. Where that rounds
+/// up (on the page, a ball of even radius, its middle on the middle of the square's middle pixel) it lands a pixel
+/// right of and below the pixel the middle is in; there the close-up is given two clear columns on its right and two
+/// clear rows below, which moves its middle back up and left. So the close-up's middle pixel is always pixel
+/// `floor(mid)`: on the page the instrument sits in the middle of the ball at every radius and does not jump a pixel
+/// as the camera zooms.
+fn ball(closeup: &Img<u8>, glass: [f64; 3], color: [u8; 3], r: u32, side: usize, mid: f64) -> Img<u8> {
     let padded;
-    let closeup = if r.is_multiple_of(2) {
+    let closeup = if mid.round_ties_even() > mid {
         padded = pad(closeup);
         &padded
     } else {
@@ -217,6 +228,11 @@ fn pad(s: &Img<u8>) -> Img<u8> {
 mod tests {
     use super::*;
 
+    /// [`ball`] as the page draws it: on a square of side `2 r + 7`, the ball's middle on the middle pixel's middle.
+    fn on_page(closeup: &Img<u8>, glass: [f64; 3], color: [u8; 3], r: u32) -> Img<u8> {
+        ball(closeup, glass, color, r, 2 * r as usize + 7, f64::from(r) + 3.5)
+    }
+
     /// A close-up of radius `rc` (side `2 rc + 7`) that is clear but for its middle pixel, in `mark`.
     fn dot(rc: u32, mark: [u8; 3]) -> Img<u8> {
         let side = 2 * rc as usize + 7;
@@ -236,9 +252,9 @@ mod tests {
         let mut off = Vec::new();
         for r in 8..=48 {
             let rc = (f64::from(r) * 0.8) as u32;
-            let s = ball(&dot(rc, mark), [200.0, 200.0, 200.0], [30, 60, 220], r);
+            let s = on_page(&dot(rc, mark), [200.0, 200.0, 200.0], [30, 60, 220], r);
             let side = 2 * rc as usize + 7;
-            let empty = ball(&Img::new(side, side, 4), [200.0, 200.0, 200.0], [30, 60, 220], r);
+            let empty = on_page(&Img::new(side, side, 4), [200.0, 200.0, 200.0], [30, 60, 220], r);
             let mid = r as usize + 3;
             let marked: Vec<(usize, usize)> = (0..s.h)
                 .flat_map(|y| (0..s.w).map(move |x| (x, y)))
@@ -260,7 +276,7 @@ mod tests {
     fn the_ball_is_round_about_its_middle() {
         for r in 8..=48 {
             let rc = (f64::from(r) * 0.8) as u32;
-            let s = ball(&dot(rc, [255, 255, 255]), [200.0, 200.0, 200.0], [30, 60, 220], r);
+            let s = on_page(&dot(rc, [255, 255, 255]), [200.0, 200.0, 200.0], [30, 60, 220], r);
             let n = s.w - 1;
             for y in 0..s.h {
                 for x in 0..s.w {
@@ -282,10 +298,10 @@ mod tests {
     /// edge-on line in a ball this small (66 pixels of the portrait's ball differ from the empty glass; turned, 93).
     #[test]
     fn the_trombone_is_turned_to_show_its_slide_and_bell() {
-        let side = Side::of("TROMBONE", 1, 0).expect("the TROMBONE");
+        let side = FighterBall::of("TROMBONE", 1, 0).expect("the TROMBONE");
         let r = 24;
         let s = side.sprites();
-        let empty = ball(&Img::new(1, 1, 4), side.look.glass(), side.cfg.color, r);
+        let empty = on_page(&Img::new(1, 1, 4), side.look.glass(), side.cfg.color, r);
         let differ = s
             .at(r)
             .data
@@ -294,5 +310,24 @@ mod tests {
             .filter(|(a, b)| a != b)
             .count();
         assert!(differ > 80, "{differ} pixels show the TROMBONE");
+    }
+
+    /// The app's corner-card portrait (a ball of radius 24 on a square of 52, its middle on the corner of pixels 25
+    /// and 26, the fighter in its newest design) shows the instrument: against the same ball with nothing in it, many
+    /// pixels differ (the TROMBONE at its roster view showed 66; turned, 93; the FLUTE's own close-up more).
+    #[test]
+    fn a_portrait_shows_its_instrument() {
+        for name in ["FLUTE", "TROMBONE"] {
+            let fb = FighterBall::of(name, 0, crate::designs::latest_design(name)).expect(name);
+            let portrait = fb.draw(24, 52, 26.0);
+            let empty = ball(&Img::new(1, 1, 4), fb.look.glass(), fb.cfg.color, 24, 52, 26.0);
+            let differ = portrait
+                .data
+                .chunks(4)
+                .zip(empty.data.chunks(4))
+                .filter(|(a, b)| a != b)
+                .count();
+            assert!(differ > 80, "{name}: {differ} pixels show the instrument");
+        }
     }
 }

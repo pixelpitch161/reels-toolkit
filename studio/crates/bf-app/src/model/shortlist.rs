@@ -39,6 +39,17 @@ impl Default for FilterSpec {
     }
 }
 
+impl FilterSpec {
+    /// The lead changes a Bar Fight must have to fit while these filters are on: Bar Fight's beat sheet's own two,
+    /// or one when the filters ask for fewer (the desk's "Also accept 1 lead change"); a Bar Fight with none never
+    /// fits. So in a Bar Fight these filters choose the fights as well as show them: another number here is another
+    /// search. Boxing's beat sheet is its own, whatever the filters say.
+    pub fn bar_lead_changes(&self) -> u32 {
+        self.min_lead_changes
+            .clamp(1, bf_story::BarSheet::new().min_lead_changes)
+    }
+}
+
 /// Where the background search is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SearchState {
@@ -79,5 +90,15 @@ mod tests {
                 show_outside: false,
             }
         );
+    }
+
+    #[test]
+    fn a_bar_fight_fits_with_two_lead_changes_or_one() {
+        let with = |min_lead_changes| FilterSpec {
+            min_lead_changes,
+            ..FilterSpec::default()
+        };
+        let rules: Vec<u32> = (0..5).map(|n| with(n).bar_lead_changes()).collect();
+        assert_eq!(rules, [1, 1, 2, 2, 2]);
     }
 }

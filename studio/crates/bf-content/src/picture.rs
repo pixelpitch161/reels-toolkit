@@ -65,22 +65,8 @@ fn cast(
     Ok(([cfg0, cfg1], [mesh0, mesh1], looks))
 }
 
-/// The model the app shows the roster fighter `name` with: its newest colour design's
-/// ([`crate::designs::latest_design`]), else its own ([`mesh`]).
-pub fn worn_mesh(name: &str) -> Option<Mesh> {
-    crate::designs::painted(name, crate::designs::latest_design(name)).or_else(|| mesh(name))
-}
-
-/// The look of the roster fighter `name` wearing its newest colour design, for the app's portraits: [`look_for`],
-/// told the design.
-pub fn worn_look(name: &str) -> Box<dyn Look> {
-    let mut look = look_for(name);
-    crate::designs::dress(look.as_mut(), name, crate::designs::latest_design(name));
-    look
-}
-
 /// The model of the roster fighter `name` (the mesh its sprites are drawn from), or `None` for a fighter whose
-/// model is not in this app or a name that is not in the roster. The app draws its corner-card portraits from it.
+/// model is not in this app or a name that is not in the roster.
 pub fn mesh(name: &str) -> Option<Mesh> {
     let cfg = roster().iter().find(|f| f.name == name)?;
     Mesh::from_json(model_json(&cfg.name)?).ok()

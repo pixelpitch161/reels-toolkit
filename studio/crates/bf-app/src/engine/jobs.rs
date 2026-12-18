@@ -4,10 +4,11 @@
 //!   `EnqueueFailed` with the reason in words. It is quick, so it is answered on the coordinator, in order.
 //! - `RunJob` fights the job's fight file again (recording on) and renders it with `bf_export::run_job` on a thread
 //!   of its own, with `ctx.workers()` drawing threads (the render keeps them while the preview draws: the preview is
-//!   the one that may skip frames) and the engine's `clip` as the frames. Its [`JobEvent`]s become `Event::Job`
-//!   updates through [`Steps`]: a stage makes its line `Now` and the lines before it `Done`, a check makes its line
-//!   `Done` or `Failed` with the check's summary as the note, frame counts are sent ten a second at most (and the
-//!   last one always), success makes every line `Done` and answers `Done`. A failure answers [`failure`]'s words.
+//!   the one that may skip frames) and the engine's `clip` as the frames; a Bar Fight's file is played by
+//!   `bf_barfight` (its shots' paths kept) and rendered with `bf_export::run_bar_job`. Its [`JobEvent`]s become
+//!   `Event::Job` updates through [`Steps`]: a stage makes its line `Now` and the lines before it `Done`, a check makes
+//!   its line `Done` or `Failed` with the check's summary as the note, frame counts are sent ten a second at most (and
+//!   the last one always), success makes every line `Done` and answers `Done`. A failure answers [`failure`]'s words.
 //!   Starting the next job is the state's business: it sends one `RunJob` per job. A `RunJob` while another job
 //!   renders cancels the older one quietly (nothing more is sent for it).
 //! - `CancelJob` sets the running job's cancel flag; the job answers `Cancelled` once `run_job` has returned, so the
@@ -27,12 +28,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bf_core::fightfile::FightFile;
+use bf_core::fightfile::{FightFile, Game};
 use bf_core::recording::Recording;
-use bf_export::{CheckResult, EncodeSpeed, ExportError, JobEvent, JobOpts, run_job, stage};
+use bf_export::{CheckResult, EncodeSpeed, ExportError, JobEvent, JobOpts, run_bar_job, run_job, stage};
 
 use super::Ctx;
-use super::convert::{fight_file, plain};
+use super::convert::{self, fight_file, plain};
 use crate::model::draft::Draft;
 use crate::model::queue::{FailHint, JobSpec, JobUpdate, STEP_ORDER, StepKey, StepState};
 use crate::model::{EncodeChoice, FrameRate, JobId};
@@ -297,13 +298,13 @@ fn render(
     let t0 = Instant::now();
     // Nothing after its last word (one a newer job may have sent for it), nor once the engine is ending.
     let send = |update: JobUpdate| send_update(ctx, id, answered, update);
-    let (ff, rec) = match fight(fight_toml) {
+    let (ff, played) = match fight(fight_toml) {
         Ok(fought) if !cancel.load(Ordering::SeqCst) => fought,
         Ok(_) => return send(JobUpdate::Cancelled),
         Err(_) if cancel.load(Ordering::SeqCst) => return send(JobUpdate::Cancelled),
         Err(update) => return send(update),
     };
-    let winner = rec.winner;
+    let winner = played.winner();
     let opts = job_opts(out_root, ctx.workers(), ctx.config.clip.clone(), speed, fps);
     let steps = Mutex::new(Steps::default());
     let on = |e: JobEvent| {
@@ -313,7 +314,10 @@ fn render(
             updates.into_iter().for_each(send);
         }
     };
-    let result = run_job(&ff, Arc::new(rec), &opts, &on, cancel);
+    let result = match played {
+        Played::Boxing(rec) => run_job(&ff, Arc::new(rec), &opts, &on, cancel),
+        Played::BarFight(m) => run_bar_job(&ff, Arc::new(m), &opts, &on, cancel),
+    };
     let (ends, problem) = {
         let mut steps = super::lock(&steps);
         match result {
@@ -357,26 +361,52 @@ fn cancel_problem(e: &ExportError) -> Option<String> {
     (*e != ExportError::cancelled()).then(|| plain(e))
 }
 
-/// The fight of the job's fight file with its recording, or why there is none (as the job's failure).
-fn fight(fight_toml: &str) -> Result<(FightFile, Recording), JobUpdate> {
+/// What a job renders, by the fight file's game: a boxing fight's recording, or a Bar Fight's match.
+enum Played {
+    Boxing(Recording),
+    BarFight(bf_barfight::Match),
+}
+
+impl Played {
+    /// The winner's side, 0 or 1.
+    fn winner(&self) -> Option<usize> {
+        match self {
+            Played::Boxing(rec) => rec.winner,
+            Played::BarFight(m) => m.winner.map(|side| side.index()),
+        }
+    }
+}
+
+/// The fight of the job's fight file, recorded, in its game; or why there is none (as the job's failure).
+fn fight(fight_toml: &str) -> Result<(FightFile, Played), JobUpdate> {
     let ff = FightFile::parse(fight_toml).map_err(|e| not_made(&format!("This fight cannot be used: {e}")))?;
     let Some(seed) = ff.seed else {
         return Err(not_made("This fight file names no seed."));
     };
+    if ff.game == Game::BarFight {
+        let setup = bf_barfight::Setup::from_fight_file(&ff, seed).map_err(|e| not_made(&convert::bar_problem(&e)))?;
+        let m = bf_barfight::run(&setup, true);
+        if m.winner.is_none() || m.t_ko.is_none() {
+            return Err(no_ko(&format!("Seed {seed} has no K.O.")));
+        }
+        return Ok((ff, Played::BarFight(m)));
+    }
     let setup = bf_sim::setup_from(&ff, bf_content::roster(), seed)
         .map_err(|e| not_made(&format!("This fight cannot be fought: {e}")))?;
     let rec = bf_sim::run(&setup, true).map_err(|e| not_made(&format!("Seed {seed} cannot be fought: {e}")))?;
     if rec.winner.is_none() || rec.t_ko.is_none() {
-        return Err(JobUpdate::Failed {
-            headline: NOT_MADE.to_string(),
-            detail: format!(
-                "Seed {seed} has no K.O. before 58 s, so it has no video. Nothing was saved. Try another seed, then \
-                 queue it again."
-            ),
-            hint: FailHint::OpenInSeeds,
-        });
+        return Err(no_ko(&format!("Seed {seed} has no K.O. before 58 s")));
     }
-    Ok((ff, rec))
+    Ok((ff, Played::Boxing(rec)))
+}
+
+/// The failure of a fight with no K.O. (`which`, "Seed 12 has no K.O."), with the way to another seed.
+fn no_ko(which: &str) -> JobUpdate {
+    JobUpdate::Failed {
+        headline: NOT_MADE.to_string(),
+        detail: format!("{which}, so it has no video. Nothing was saved. Try another seed, then queue it again."),
+        hint: FailHint::OpenInSeeds,
+    }
 }
 
 /// The line of the check list a check fills, by the check's `name`: `levels` and `loudness` the loudness line,
@@ -1154,6 +1184,48 @@ mod tests {
             assert_eq!(folder, std::path::absolute(&out).unwrap().join(name));
             assert_eq!(entries(&folder), [format!("{name}.mp4")]);
             assert_eq!(entries(&out), [name]);
+        }
+        engine.send(Command::Shutdown);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    #[cfg_attr(
+        debug_assertions,
+        ignore = "slow in debug: cargo test -p bf-app --release --lib engine:: -- --include-ignored"
+    )]
+    fn a_queued_bar_fight_renders_its_match() {
+        let _one = one_encode();
+        let d = crate::engine::tests::bar_draft();
+        let ff = fight_file(&d).expect("a fight file");
+        // a seed whose match and whose boxing fight of the same file end differently, so the video's winner says
+        // which game was rendered
+        let boxed = |seed: u64| {
+            let setup = bf_sim::setup_from(&ff, bf_content::roster(), seed).ok()?;
+            bf_sim::run(&setup, false).ok()?.winner
+        };
+        let (seed, m) = (1..500)
+            .map(|seed| (seed, bf_content::bar_match(&ff, seed).expect("a match")))
+            .find(|(seed, m)| m.t_ko.is_some() && m.winner.map(|w| w.index()) != boxed(*seed))
+            .expect("a seed under 500");
+        let (engine, root) = clip_engine();
+        let out = root.join("Videos");
+        let spec = enqueued(&engine, Draft { seed: Some(seed), ..d }, out.clone());
+        if have_ffmpeg() {
+            engine.send(Command::RunJob {
+                id: 8,
+                fight_toml: spec.fight_toml.clone(),
+                out_root: out.clone(),
+                speed: crate::model::EncodeChoice::Best,
+                fps: crate::model::FrameRate::Fps30,
+            });
+            let updates = job_until_end(&engine, 8, 240.0);
+            let Some(JobUpdate::Done { folder, winner, .. }) = updates.last().cloned() else {
+                panic!("{updates:?}");
+            };
+            assert_eq!(winner, m.winner.map(|w| w.index()), "seed {seed}");
+            let name = "trumpet_vs_tuba_frames0-90";
+            assert_eq!(entries(&folder), [format!("{name}.mp4")]);
         }
         engine.send(Command::Shutdown);
         let _ = std::fs::remove_dir_all(&root);
