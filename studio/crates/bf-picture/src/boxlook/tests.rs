@@ -141,7 +141,7 @@ fn a_ball_radius_is_boxings_ball() {
 }
 
 #[test]
-fn a_kit_refuses_a_bad_floor_and_too_many_balls() {
+fn a_kit_refuses_a_bad_floor() {
     let bad = |size: (f64, f64), ball_r: f64| {
         Kit::new(
             FloorSpec { size, ball_r },
@@ -354,6 +354,130 @@ fn of_two_surfaces_the_nearer_wins_a_pixel_both_cover() {
         assert!(on[0] > on[2] + 40.0, "{on:?}");
         assert!(off[2] > off[0] + 15.0, "{off:?}");
     }
+}
+
+/// Paints as [`Paint`] and keeps the frame before the post chain (colour and depth).
+struct Grab(Mutex<Option<(Img<f32>, Img<f32>)>>);
+
+impl Hooks for Grab {
+    fn surface(&self, key: u32, px: &SurfacePx<'_>, alb: &mut [V3], emit: &mut [V3]) {
+        Paint.surface(key, px, alb, emit);
+    }
+    fn over_world(&self, arr: &mut Img<f32>, depth: &mut Img<f32>, _view: &View, _drawn: &[DrawnBall]) {
+        *self.0.lock().expect("the grab") = Some((arr.clone(), depth.clone()));
+    }
+}
+
+/// The frame before the post chain, and the finished picture.
+fn grab(kit: &Kit, shot: &Shot<'_>) -> (Img<f32>, Img<f32>, Rgb8) {
+    let g = Grab(Mutex::new(None));
+    let img = kit.draw(shot, &g).img;
+    let (arr, depth) = g.0.into_inner().expect("the grab").expect("over_world was called");
+    (arr, depth, img)
+}
+
+/// The pixels whose ray meets the plane of height `h` inside the floor rectangle `rect` (x0, y0, x1, y1).
+fn on_plane(v: &View, h: f64, rect: (f64, f64, f64, f64)) -> Vec<usize> {
+    let mut out = Vec::new();
+    for y in 0..crate::config::H {
+        for x in 0..crate::config::W {
+            if let Some((fx, fy)) = v.to_plane(x as f64, y as f64, h)
+                && rect.0 <= fx
+                && fx <= rect.2
+                && rect.1 <= fy
+                && fy <= rect.3
+            {
+                out.push(y * crate::config::W + x);
+            }
+        }
+    }
+    out
+}
+
+/// Whether pixel `i` holds the same colour and depth in both frames.
+fn same_px(a: &(Img<f32>, Img<f32>, Rgb8), b: &(Img<f32>, Img<f32>, Rgb8), i: usize) -> bool {
+    a.0.data[i * 3..i * 3 + 3] == b.0.data[i * 3..i * 3 + 3] && a.1.data[i] == b.1.data[i]
+}
+
+#[test]
+fn a_block_behind_a_higher_floors_edge_is_hidden_where_the_floor_covers_it() {
+    let f = kit(PAGE);
+    let v = f.view((360.0, 60.0), 1.0, 0.0, (0.0, 0.0));
+    let surfaces = [
+        top(&f),
+        Surface {
+            key: 2,
+            h: -40.0,
+            rect: None,
+            step: 6.0,
+        },
+    ];
+    // on the lower ground, 20 to 40 units behind the floor's back edge, its top a little under the floor's level
+    let block = [Solid::block(
+        300.0,
+        -40.0,
+        420.0,
+        -20.0,
+        -40.0,
+        -2.0,
+        [220.0, 200.0, 120.0],
+    )];
+    let with = grab(&f, &shot(&f, v.clone(), &surfaces, &block, PostNow::default()));
+    let without = grab(&f, &shot(&f, v.clone(), &surfaces, &[], PostNow::default()));
+    out("block_behind_edge", &with.2);
+    let floor = on_plane(&v, 0.0, (0.0, 0.0, 720.0, 640.0));
+    // the block's front face reaches under the floor on screen: its foot is seen through the floor's back edge
+    let foot = v.to_screen(360.0, -20.0, -40.0);
+    let fi = foot.1.round() as usize * crate::config::W + foot.0.round() as usize;
+    assert!(
+        floor.contains(&fi),
+        "the block's foot {foot:?} is behind the floor on screen"
+    );
+    // where the floor is, nothing of the block shows; above the edge, its top part does
+    let covered: Vec<usize> = floor
+        .iter()
+        .copied()
+        .filter(|&i| !same_px(&with, &without, i))
+        .collect();
+    assert!(covered.is_empty(), "{} floor pixels painted over", covered.len());
+    let shows = v.to_screen(360.0, -20.0, -4.0);
+    let si = shows.1.round() as usize * crate::config::W + shows.0.round() as usize;
+    assert!(
+        !floor.contains(&si) && !same_px(&with, &without, si),
+        "the block's top part shows at {shows:?}"
+    );
+}
+
+#[test]
+fn a_block_level_with_a_surface_leaves_the_surfaces_pixels() {
+    let f = kit(SMALL);
+    let v = middle(&f);
+    // a raised stage: its surface (key 1, the hook's red) over a block body whose top face is level with it
+    let rect = (60.0, 60.0, 140.0, 140.0);
+    let surfaces = [
+        top(&f),
+        Surface {
+            key: 1,
+            h: 40.0,
+            rect: Some(rect),
+            step: 5.0,
+        },
+    ];
+    let body = [Solid::block(60.0, 60.0, 140.0, 140.0, 0.0, 40.0, [120.0, 120.0, 120.0])];
+    let with = grab(&f, &shot(&f, v.clone(), &surfaces, &body, PostNow::default()));
+    let without = grab(&f, &shot(&f, v.clone(), &surfaces, &[], PostNow::default()));
+    let stage = on_plane(&v, 40.0, rect);
+    assert!(stage.len() > 1000, "the stage is on screen: {}", stage.len());
+    let painted = stage.iter().filter(|&&i| !same_px(&with, &without, i)).count();
+    assert_eq!(painted, 0, "stage pixels painted over by the body's top");
+    let c = v.to_screen(100.0, 100.0, 40.0);
+    let i = (c.1.round() as usize * crate::config::W + c.0.round() as usize) * 3;
+    let red = &with.0.data[i..i + 3];
+    assert!(red[0] > red[2] + 40.0, "the hook's colour shows: {red:?}");
+    // the body's front shows below the stage's front edge
+    let front = v.to_screen(100.0, 140.0, 20.0);
+    let fi = front.1.round() as usize * crate::config::W + front.0.round() as usize;
+    assert!(!same_px(&with, &without, fi), "the body's front face is drawn");
 }
 
 /// A backdrop of `sky_wall` with a gradient from red low down to blue high up.

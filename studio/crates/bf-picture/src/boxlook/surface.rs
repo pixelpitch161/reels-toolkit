@@ -25,7 +25,9 @@ pub struct Surface {
     pub key: u32,
     /// Its height, floor units (0: the floor's top).
     pub h: f64,
-    /// Its rectangle (x0, y0, x1, y1), floor units, or `None` for as far as the eye sees.
+    /// Its rectangle (x0, y0, x1, y1), floor units, or `None` for as far as the eye sees. An endless surface hides
+    /// the backdrop under Boxing's pitch (every pixel's ray meets it): a field in front of `fx::sky_wall` needs a
+    /// rectangle ending at the wall.
     pub rect: Option<(f64, f64, f64, f64)>,
     /// The dither step (Boxing: 5 on the canvas, 6 on the arena floor).
     pub step: f64,

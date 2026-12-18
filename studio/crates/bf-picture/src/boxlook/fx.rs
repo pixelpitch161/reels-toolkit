@@ -10,9 +10,12 @@ use crate::ring::bayer;
 
 /// A backdrop: every pixel's ray meets the upright plane `y = at_y` (floor units, behind the floor) at height `h`,
 /// coloured by the gradient `stops` (height in floor units, colour 0-255, sorted by height), dithered in steps of 6
-/// as Boxing's arena floor (`np.floor(c / 6 + BAYER_FULL) * 6`). Pixels that miss it (above the plane's top or
-/// looking away) take the last stop. Below the first stop a pixel takes the first, between two stops the straight
-/// mix. Depth: far ([`SKY_DEPTH`]), so everything else stands in front of it. No stops: nothing is drawn.
+/// as Boxing's arena floor (`np.floor(c / 6 + BAYER_FULL) * 6`). Below the first stop a pixel takes the first,
+/// between two stops the straight mix, above the last stop the last; so does a pixel whose ray does not reach the
+/// plane (looking away from it). Depth: far ([`SKY_DEPTH`]), so everything else stands in front of it. No stops:
+/// nothing is drawn. A surface covers it wherever the surface is hit, and under Boxing's pitch every pixel's ray
+/// meets an endless surface (`Surface::rect` `None`): a field in front of a sky wall needs a rectangle ending at
+/// the wall.
 pub fn sky_wall(arr: &mut Img<f32>, depth: &mut Img<f32>, view: &View, at_y: f64, stops: &[(f64, V3)]) {
     let (Some(first), Some(last)) = (stops.first(), stops.last()) else {
         return;

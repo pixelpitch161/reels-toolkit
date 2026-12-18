@@ -22,8 +22,9 @@
 //! 1. [`Hooks::backdrop`] on a frame of [`KitOptions::bg`] (depth far).
 //! 2. Each surface per pixel, the nearest winning a pixel ([`Surface`]: Boxing's canvas light with the spot's
 //!    shadow mask), then [`Hooks::surface_overlay`].
-//! 3. The painter, far to near (a stable sort on camera depth): the solids' faces facing the camera (each at its
-//!    centre) and the hooks' items ([`Hooks::items`]).
+//! 3. The painter, far to near (a stable sort on camera depth): the solids' faces facing the camera (each sorted at
+//!    its centre, each pixel depth-tested against what the frame holds, so a nearer surface or face hides it and a
+//!    surface wins a tie, and its depth written for what comes later) and the hooks' items ([`Hooks::items`]).
 //! 4. [`Hooks::over_world`].
 //! 5. The post chain ([`PostNow`]): lens (if on), glows, [`Hooks::air`], clip, bloom (225, 0.22), grade (0.18,
 //!    1.18), tint, vignette (0.45, 0.55, 0.5, 0.47) x top scrim (0.45, 100, 90).
@@ -33,8 +34,9 @@
 //! sparks, particles, attack lights, bursts, fringes and the spot's beam. Their inputs are in [`Shot`] already; a
 //! frame given any of them draws it without them.
 //!
-//! Determinism is Boxing's: `bf_core::dmath` for every sine and root, no `HashMap` iteration, every painter sort
-//! stable on `f64::total_cmp`, and a frame a pure function of what it is given.
+//! Determinism is Boxing's: `bf_core::dmath` for every sine, cosine, logarithm, exponential and `hypot`; `f64::sqrt`
+//! (correctly rounded, as Boxing's canvas pass and `v3::norm` use it) for square roots; no `HashMap` iteration;
+//! every painter sort stable on `f64::total_cmp`; and a frame a pure function of what it is given.
 
 mod crowd;
 mod floor;
@@ -73,7 +75,8 @@ pub const MAX_BALLS: usize = 8;
 /// Options. `Default` is Boxing's values.
 #[derive(Clone, Debug, PartialEq)]
 pub struct KitOptions {
-    /// The camera's distance at zoom 1, world units (Boxing: 27.5, where a ball is about 22 px across).
+    /// The camera's distance at zoom 1, world units (Boxing: 27.5, where a ball's radius is about 21.5 px, 43 px
+    /// across).
     pub dist1: f64,
     /// Pitch (degrees; Boxing: 58).
     pub pitch: f64,
