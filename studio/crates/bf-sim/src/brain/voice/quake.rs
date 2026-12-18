@@ -1,4 +1,4 @@
-//! VOICE's low-HP special, EARTHQUAKE (the owner's pick MIC30, a variation on the mic drop VL27): its mic jumps out
+//! VOICE's low-HP special, MIC DROP (the owner's pick MIC30, a variation on the mic drop VL27): its mic jumps out
 //! of the ball, flies up over the enemy and follows it round the ring with a target under it, turns head down and,
 //! on beat [`DROP`], comes down on it head first so hard that the whole ring shakes: the enemy is hurt and knocked a
 //! little way, then bounces on the shaking floor, [`BOUNCES`] times, hurt on every landing and too dazed to start an
@@ -19,7 +19,7 @@ use crate::fight::Fight;
 use crate::geom;
 
 /// The special's name, as the roster gives it to the low slot.
-pub const NAME: &str = "EARTHQUAKE";
+pub const NAME: &str = "MIC DROP";
 /// Beats from the start to the drop.
 pub const DROP: f64 = 4.0;
 /// Beats after the drop that the enemy lands from each bounce, and how high each bounce goes (the picture's).
@@ -37,7 +37,7 @@ const KNOCK_DROP: f64 = 0.9;
 /// Seconds of daze given each step while the floor shakes (so it ends just after the shaking).
 const DAZE: f64 = 0.05;
 
-/// An EARTHQUAKE under way.
+/// A MIC DROP under way.
 #[derive(Clone, Debug)]
 pub struct Quake {
     /// When it started.
@@ -47,7 +47,7 @@ pub struct Quake {
     bounced: usize,
 }
 
-/// Whether an EARTHQUAKE of fighter `k` is under way.
+/// Whether a MIC DROP of fighter `k` is under way.
 pub fn on(f: &Fight, k: usize) -> bool {
     f.brain.voice[k].quake.is_some()
 }

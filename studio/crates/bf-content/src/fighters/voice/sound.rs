@@ -14,7 +14,7 @@
 //! up, with the karaoke machine's echo; each landing on a block knocks a little higher, the blocks burst with a
 //! crash and a shimmer, and the fall lands with a boom.
 //!
-//! EARTHQUAKE (`vq_*`): the mic leaves the ball with a rising whoosh; as it falls a bomb's whistle drops in pitch;
+//! MIC DROP (`vq_*`): the mic leaves the ball with a rising whoosh; as it falls a bomb's whistle drops in pitch;
 //! the drop lands with a deep boom, a crash and a rumble that dies away with the shaking; each bounce is a thud; it
 //! flies home with a falling whoosh.
 
@@ -360,7 +360,7 @@ impl Sound for VoiceSound {
                     let x = synth::whoosh(0.2, 1800.0, 600.0, false, seed);
                     mix.place("fx", &Sig::Mono(x), t, 0.04, pan);
                 }
-                // EARTHQUAKE: the mic leaves with a whoosh up; the whistle of its fall ends on the drop; home again
+                // MIC DROP: the mic leaves with a whoosh up; the whistle of its fall ends on the drop; home again
                 "vq_start" => {
                     let b = e.f(4).max(0.1);
                     let x = synth::whoosh(0.35, 700.0, 3200.0, true, seed);

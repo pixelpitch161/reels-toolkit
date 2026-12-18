@@ -1,4 +1,4 @@
-//! EARTHQUAKE (`bf_sim::brain::voice::quake`) in the picture, in karaoke neon: the Voice's mic (its own model, drawn
+//! MIC DROP (`bf_sim::brain::voice::quake`) in the picture, in karaoke neon: the Voice's mic (its own model, drawn
 //! big) jumps out of the ball, leaving it empty, flies up over the enemy growing as it goes, and follows it round
 //! the ring while a target closes in on the floor under it and the mic's shadow grows; it turns head down and, on
 //! the drop, comes down on the enemy head first. QUAKE! in gold: the picture shakes (the look's camera jolts), gold
@@ -55,7 +55,7 @@ const LYING: f64 = 2.0;
 const HALF_LONG: f64 = 0.97;
 const HALF_WIDE: f64 = 0.34;
 /// The gap between its grille and the enemy's top while it hovers.
-const GAP: f64 = 0.9;
+const GAP: f64 = 1.7;
 /// How far from the drop it comes to lie, and which way (turned from the Voice's side).
 const LIE_OFF: f64 = 1.0;
 const LIE_TURN: f64 = 2.2;
@@ -94,7 +94,7 @@ fn ease(u: f64) -> f64 {
 
 // ------------------------------------------------------------------ the fight's events
 
-/// One EARTHQUAKE.
+/// One MIC DROP.
 #[derive(Clone, Debug)]
 pub(super) struct Run {
     /// When it started, the beat, where the Voice stood.
@@ -331,7 +331,7 @@ pub(super) fn jolts(runs: &[Run], e: &Event) -> Vec<(f64, f64)> {
 
 // ------------------------------------------------------------------ the floor
 
-/// The floor under EARTHQUAKE at `c.t`: the mic's shadow, the target closing in under the enemy, the flash of the
+/// The floor under MIC DROP at `c.t`: the mic's shadow, the target closing in under the enemy, the flash of the
 /// drop and the gold rings of lifted tiles rolling out from it, and a gold ring under the enemy each time it lands.
 pub(super) fn canvas(runs: &[Run], p: &PictureCtx, k: usize, ic: &mut [V3], c: &CanvasCtx<'_>) {
     let t = c.t.min(p.t_ko);
@@ -496,13 +496,13 @@ fn mic_now(runs: &[Run], p: &PictureCtx, k: usize, f: &FrameCtx<'_>) -> Option<(
     Some((m, bias))
 }
 
-/// EARTHQUAKE's mic as a painter item: its depth, if it is out.
+/// MIC DROP's mic as a painter item: its depth, if it is out.
 pub(super) fn item(runs: &[Run], p: &PictureCtx, k: usize, f: &FrameCtx<'_>) -> Option<f64> {
     let (m, bias) = mic_now(runs, p, k, f)?;
     Some(f.cam.depth(&[to_world(m.at[0], m.at[1], m.h)])[0] - bias)
 }
 
-/// Draws EARTHQUAKE's mic, the painter item of [`item`].
+/// Draws MIC DROP's mic, the painter item of [`item`].
 pub(super) fn draw_item(runs: &[Run], p: &PictureCtx, k: usize, mics: &Mics, f: &FrameCtx<'_>, fr: &mut Frame) {
     let Some((m, bias)) = mic_now(runs, p, k, f) else {
         return;
@@ -512,7 +512,7 @@ pub(super) fn draw_item(runs: &[Run], p: &PictureCtx, k: usize, mics: &Mics, f: 
     fr.set_array(&arr, Some(&depth));
 }
 
-/// EARTHQUAKE over the ring at `f.t`: the mic, the speed lines of its fall, the drop's burst, sparks and QUAKE!, and
+/// MIC DROP over the ring at `f.t`: the mic, the speed lines of its fall, the drop's burst, sparks and QUAKE!, and
 /// the seismograph line across the bottom while the floor shakes.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn over(

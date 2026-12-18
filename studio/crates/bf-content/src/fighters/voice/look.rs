@@ -25,7 +25,7 @@ const GRILLE: V3 = [196.0, 198.0, 206.0];
 const HANDLE: V3 = [36.0, 36.0, 42.0];
 const LETTER: V3 = [255.0, 110.0, 200.0];
 
-/// EARTHQUAKE's mic as a painter item.
+/// MIC DROP's mic as a painter item.
 struct MicItem;
 
 /// VOICE's look.
@@ -35,7 +35,7 @@ pub struct VoiceLook {
     pub(super) k: usize,
     /// The karaoke, read off the fight's events.
     pub(super) lab: Lab,
-    /// EARTHQUAKE's mic, drawn big, by size and roll.
+    /// MIC DROP's mic, drawn big, by size and roll.
     pub(super) mics: Mics,
 }
 
@@ -101,13 +101,13 @@ impl Look for VoiceLook {
         }
         match e.kind.as_str() {
             "vk_slam" => Some(if e.i(7) != 0 { 0.6 } else { 0.3 }),
-            // EARTHQUAKE's drop: the picture shakes hard (and on, in `shake_more`)
+            // MIC DROP's drop: the picture shakes hard (and on, in `shake_more`)
             "vq_drop" => Some(2.5),
             _ => None,
         }
     }
 
-    /// EARTHQUAKE: the picture keeps shaking while the floor does, less and less.
+    /// MIC DROP: the picture keeps shaking while the floor does, less and less.
     fn shake_more(&self, _p: &PictureCtx, e: &Event) -> Vec<(f64, f64)> {
         if e.who() != Some(self.k) {
             return Vec::new();
@@ -115,7 +115,7 @@ impl Look for VoiceLook {
         self.lab.jolts(e)
     }
 
-    /// EARTHQUAKE rattles the ropes: hard at the drop, a little at each bounce.
+    /// MIC DROP rattles the ropes: hard at the drop, a little at each bounce.
     fn rope(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
         match e.kind.as_str() {
             "vq_drop" => Some(1.2),
@@ -133,7 +133,7 @@ impl Look for VoiceLook {
         }
     }
 
-    /// While EARTHQUAKE's mic is out, the ball is empty: no instrument in it.
+    /// While MIC DROP's mic is out, the ball is empty: no instrument in it.
     fn ball_sprite<'a>(
         &'a self,
         p: &'a PictureCtx,
@@ -174,7 +174,7 @@ impl Look for VoiceLook {
         }
     }
 
-    /// EARTHQUAKE's mic, out of the ball: sorted among the balls by depth, so it hangs over the enemy and lies
+    /// MIC DROP's mic, out of the ball: sorted among the balls by depth, so it hangs over the enemy and lies
     /// beside it.
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
         match self.lab.mic_item(p, self.k, f) {

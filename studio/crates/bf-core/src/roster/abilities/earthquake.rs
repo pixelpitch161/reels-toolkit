@@ -1,4 +1,4 @@
-//! Ability kind `earthquake`, VOICE's EARTHQUAKE, its low-HP special: its mic jumps out of the ball, flies over
+//! Ability kind `earthquake`, VOICE's MIC DROP, its low-HP special: its mic jumps out of the ball, flies over
 //! the enemy and drops on it head first so hard that the whole ring shakes, and the enemy bounces and is hurt on
 //! every bounce (a Studio kind; the fighter's brain file, `bf_sim::brain::voice`, runs it and holds its numbers).
 

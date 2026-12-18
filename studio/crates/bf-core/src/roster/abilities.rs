@@ -355,7 +355,7 @@ pub enum AbilityKind {
     DooWop,
     /// `word_steps`: VOICE's WORD STEPS (a Studio kind).
     WordSteps,
-    /// `earthquake`: VOICE's EARTHQUAKE (a Studio kind).
+    /// `earthquake`: VOICE's MIC DROP (a Studio kind).
     Earthquake,
     /// A kind the engine has not ported yet, or a ported kind with an option it has not ported, written
     /// `kind+option` (OBOE's `"wave+detune"`).

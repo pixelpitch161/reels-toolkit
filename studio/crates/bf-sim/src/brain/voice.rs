@@ -16,7 +16,7 @@
 //! Its level 2 special is DOO-WOP ([`doowop`]): three backing singers fire DOO and WOP at the enemy, then SH-BOOM!;
 //! the karaoke rests while they sing. Its level 3 special is WORD STEPS ([`steps`]): it sings up the scale and each
 //! note raises a word block under the enemy, a step higher each time, until the high DO! bursts them all and it
-//! falls; the karaoke rests while it sings. Its low-HP special is EARTHQUAKE ([`quake`]): its mic jumps out of the
+//! falls; the karaoke rests while it sings. Its low-HP special is MIC DROP ([`quake`]): its mic jumps out of the
 //! ball, follows the enemy from above and drops on it so hard the ring shakes, and the enemy bounces, hurt on every
 //! landing; the karaoke rests until the mic is home.
 //!
@@ -139,7 +139,7 @@ pub struct State {
     /// WORD STEPS under way, and a start waiting since when.
     steps: Option<steps::Steps>,
     steps_wait: Option<f64>,
-    /// EARTHQUAKE under way, and whether a start waits for DOO-WOP or WORD STEPS to end.
+    /// MIC DROP under way, and whether a start waits for DOO-WOP or WORD STEPS to end.
     quake: Option<quake::Quake>,
     quake_wait: bool,
 }
@@ -285,7 +285,7 @@ fn ready(f: &mut Fight, k: usize) {
 }
 
 /// `fire`'s branch for the VOICE: its level 2 special, DOO-WOP ([`doowop`]), its level 3, WORD STEPS ([`steps`]), and
-/// its low, EARTHQUAKE ([`quake`]); says whether it took it. (The workbench's `BV0`, `DR0` and `MQ0` hold them back, to
+/// its low, MIC DROP ([`quake`]); says whether it took it. (The workbench's `BV0`, `DR0` and `MQ0` hold them back, to
 /// measure the fighter without them.)
 pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     if !on(f, k) {
@@ -304,7 +304,7 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     true
 }
 
-/// Whether its special `ab` cannot start now: DOO-WOP, WORD STEPS and EARTHQUAKE go one at a time, so one waits
+/// Whether its special `ab` cannot start now: DOO-WOP, WORD STEPS and MIC DROP go one at a time, so one waits
 /// (announced, its banner up, only when it starts) for a later beat while another is under way.
 pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
     on(f, k)
@@ -530,7 +530,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     doowop::step(f, k);
     steps::step(f, k);
     quake::step(f, k);
-    // DOO-WOP that fired during WORD STEPS or EARTHQUAKE starts once it is done
+    // DOO-WOP that fired during WORD STEPS or MIC DROP starts once it is done
     if let Some(since) = f.brain.voice[k].doo_wait
         && !steps::on(f, k)
         && !quake::on(f, k)
