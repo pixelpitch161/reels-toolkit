@@ -605,3 +605,61 @@ fn the_pair_is_the_first_two_instruments() {
     let refused = DiveSound::of(&mirror).expect_err("a mirror").to_string();
     assert!(refused.contains("mirror") && refused.contains("FLUTE"), "{refused}");
 }
+
+/// The energy of the stem `x` over `[from, to)` seconds.
+fn energy(x: &[[f64; 2]], from: f64, to: f64) -> f64 {
+    let at = |t: f64| ((t * bf_sound::SRF).round().max(0.0) as usize).min(x.len());
+    x[at(from)..at(to)].iter().map(|f| f[0] * f[0] + f[1] * f[1]).sum()
+}
+
+/// Every dive rings its glass on the effects bus where it lands (design section 7, Ruling 58), the K.O. dive's too:
+/// the K.O.'s tape stop is music only, so the K.O. dive's glass rings whole, as loud as the others', and nothing
+/// before a landing rings like it.
+#[test]
+fn every_dive_rings_its_glass() {
+    for name in ["squads", "free_for_all"] {
+        let ff = sample(name);
+        let m = fitted(&ff);
+        let sound = DiveSound::of(&m).expect("the match's sound");
+        let t_ko = sound.show.t_ko;
+        let st = build_dive_soundtrack(&m, &ff).expect("the soundtrack");
+        let fx = st.stems.get("fx").expect("an effects bus");
+        let lands: Vec<f64> = sound.score.turns.iter().flat_map(|t| t.pops.iter().copied()).collect();
+        assert!(
+            lands.iter().any(|&p| (p - t_ko).abs() < 1e-9),
+            "{name}: the K.O. dive lands at the K.O. ({t_ko:.3}): {lands:?}"
+        );
+        // each glass: (what rings in the 0.3 s before it lands, its first 0.3 s, the 0.2 s after)
+        let rings: Vec<(f64, f64, f64)> = lands
+            .iter()
+            .map(|&p| {
+                (
+                    energy(fx, p - 0.3, p),
+                    energy(fx, p, p + 0.3),
+                    energy(fx, p + 0.3, p + 0.5),
+                )
+            })
+            .collect();
+        let others: Vec<&(f64, f64, f64)> = lands
+            .iter()
+            .zip(&rings)
+            .filter(|(p, _)| **p < t_ko)
+            .map(|x| x.1)
+            .collect();
+        assert!(!others.is_empty(), "{name}: no dive before the K.O.");
+        let quietest = others.iter().map(|r| r.1).fold(f64::INFINITY, f64::min);
+        let shortest = others.iter().map(|r| r.2 / r.1).fold(f64::INFINITY, f64::min);
+        for (&p, &(before, ring, tail)) in lands.iter().zip(&rings) {
+            println!("{name}: a dive lands at {p:.3} s: before {before:.3e}, ring {ring:.3e}, tail {tail:.3e}");
+            assert!(ring > 1e3 * before, "{name}: no glass where the dive at {p:.3} s lands");
+            assert!(
+                ring >= 0.25 * quietest,
+                "{name}: the glass at {p:.3} s is faint: {ring:.3e}"
+            );
+            assert!(
+                tail >= 0.5 * shortest * ring,
+                "{name}: the glass at {p:.3} s is cut short"
+            );
+        }
+    }
+}

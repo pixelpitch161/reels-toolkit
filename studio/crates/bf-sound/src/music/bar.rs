@@ -27,6 +27,7 @@
 //! score leaves those fields empty and plays as it did.
 
 use crate::mix::{Mix, Sig};
+use crate::music::layers::KICK_CLEAR;
 use crate::music::{MusicCtx, MusicError, player, shape};
 use crate::score::MIX_ROOM;
 use crate::synth;
@@ -248,6 +249,17 @@ pub fn score_dive(
         mix = mix.soft_ends();
     }
     bed.play_bar_fight(ctx, &mut mix, score)?;
+    let t_ko = score.ko.map(|(t, _)| t);
+    if let Some(ko) = t_ko {
+        // the band drops the pops at the K.O. and tape-stops its effects bus there; the tape stop is music only, so
+        // the K.O. dive's glass rings whole where it lands (Ruling 58)
+        let (glass, gain) = glass_of(bed);
+        for turn in &score.turns {
+            for &p in turn.pops.iter().filter(|&&p| p >= ko - KICK_CLEAR) {
+                mix.place("fx", &Sig::Mono(glass.clone()), p, gain, 0.0);
+            }
+        }
+    }
     player::play_written(ctx, sounds, &mut mix)?;
     let written = ctx.written.as_ref();
     for o in others {
@@ -256,7 +268,6 @@ pub fn score_dive(
             player::play_voice(ctx, &o.name, &o.pp, &part.notes, at, part.own_levels, &mut mix)?;
         }
     }
-    let t_ko = score.ko.map(|(t, _)| t);
     for d in score.turns.iter().flat_map(|t| &t.dives) {
         if t_ko.is_some_and(|ko| d.t_strike >= ko) {
             continue;
@@ -344,6 +355,18 @@ pub fn dive_note(ctx: &MusicCtx, pp: &str, d: &DiveNote) -> Result<(Vec<f64>, f6
 /// `x` is empty.
 pub fn bend_down(x: &[f64], fall: f64) -> Result<Vec<f64>, MusicError> {
     shape::bend(x, DIVE_BEND, 0.0, fall)
+}
+
+/// The glass a pop (a Stage Dive's dive) rings on the effects bus, from the bed's [`Bed::pop`] chimes, and its gain:
+/// `A.chime(p_lo, 0.5) + A.chime(p_hi, 0.5) * 0.5`, as the loser's pop in boxing.
+pub fn glass_of(bed: &dyn Bed) -> (Vec<f64>, f64) {
+    let (lo, hi, gain) = bed.pop();
+    let glass = synth::chime(lo, 0.5)
+        .iter()
+        .zip(synth::chime(hi, 0.5))
+        .map(|(l, h)| l + h * 0.5)
+        .collect();
+    (glass, gain)
 }
 
 /// Whether a tape stop at `t` fits in the bus `x` ([`synth::tape_stop`] panics where it would run past the end).
