@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use bf_core::grid::Grid;
 
 use super::*;
-use crate::scene::R_BALL;
+use crate::scene::{self, R_BALL};
 
 /// A ring-sized floor (200 x 200 units, a ball 20 units: 6 world units square).
 const SMALL: FloorSpec = FloorSpec {
@@ -813,15 +813,112 @@ fn a_ball_looks_the_same_under_boxings_view_and_an_ortho_view() {
     for y in 0..a.h {
         for x in 0..a.w {
             if (x as f64 + 0.5 - s.0).hypot(y as f64 + 0.5 - s.1) <= rp + 1.0 {
-                for c in 0..3 {
-                    let (p, q) = (a.px(x, y)[c], b.px(x, y)[c]);
-                    assert!((p - q).abs() <= 1.0, "({x}, {y}): {p} against {q}");
-                }
+                assert_eq!(a.px(x, y), b.px(x, y), "({x}, {y})");
                 n += 1;
             }
         }
     }
     assert!(n > 1000, "{n}");
+}
+
+/// Boxing's example episode (FLUTE v TROMBONE) with the default look for both fighters, as `ring`'s own tests
+/// build it.
+fn boxing_picture() -> &'static crate::ring::Picture {
+    use bf_core::fightfile::FightFile;
+    use bf_core::recording::Recording;
+    use bf_core::roster::parse_roster;
+    use bf_core::show::Show;
+    use bf_testdata::{reference, repo_root};
+    static PICTURE: std::sync::OnceLock<crate::ring::Picture> = std::sync::OnceLock::new();
+    PICTURE.get_or_init(|| {
+        let read =
+            |p: std::path::PathBuf| std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+        let rec = Recording::read(&reference("fights/flute_vs_trombone/ep392.bfrec")).expect("the recording reads");
+        let ff = FightFile::parse(&read(repo_root().join("studio/fights/flute_vs_trombone.toml"))).expect("the fight");
+        let show = Show::new(&rec, &ff).expect("the episode has a K.O.");
+        let roster =
+            parse_roster(&read(repo_root().join("studio/crates/bf-content/data/roster.json"))).expect("roster");
+        let cfg: Vec<_> = show
+            .names
+            .iter()
+            .map(|n| roster.iter().find(|f| &f.name == n).expect("in the roster").clone())
+            .collect();
+        let mesh = |pp: &str| {
+            let text = read(repo_root().join(format!("studio/crates/bf-content/data/models/{pp}.json")));
+            crate::sprite::Mesh::from_json(&text).expect("the model")
+        };
+        let meshes = [mesh(&cfg[0].pp), mesh(&cfg[1].pp)];
+        let looks: [Box<dyn crate::look::Look>; 2] =
+            [Box::new(crate::look::DefaultLook), Box::new(crate::look::DefaultLook)];
+        crate::ring::Picture::new(std::sync::Arc::new(rec), &ff, show, [&cfg[0], &cfg[1]], meshes, looks)
+            .expect("the picture builds")
+    })
+}
+
+#[test]
+fn a_kit_ball_is_boxings_ball_at_the_same_centre_and_radius() {
+    use crate::ring::ball::{BoxingGlass, GlassBall, paint};
+    let pic = boxing_picture();
+    let p = pic.ctx();
+    let mut n = 0;
+    for k in 0..2 {
+        // the fighter's own art in a kit: its model, its colour, its roster view, the default look
+        let art = BallArt {
+            look: Box::new(crate::look::DefaultLook),
+            mesh: p.meshes[k].clone(),
+            color: p.col[k].map(|c| c as u8),
+            dark: [0, 0, 0],
+            view: p.view[k],
+        };
+        assert_eq!(art.color.map(f64::from), p.col[k]);
+        let f = Kit::new(PAGE, Grid::new(120.0), vec![art], KitOptions::default()).expect("a kit");
+        for t in [2.0, 6.5, 11.0, 17.5, 24.0] {
+            let mut st = p.fighter(k, t);
+            if !st.vis {
+                continue;
+            }
+            // a ball at rest in its pose: no sink, no squash, a Python-float glow
+            (st.sink, st.sx, st.sy, st.glow_np, st.air_bias) = (0.0, None, None, false, 0.0);
+            // `draw_ball`'s head
+            let cam = p.camera(t);
+            let pw = scene::to_world(st.p[0], st.p[1], R_BALL + st.lift);
+            let pc = cam.to_cam(&[pw])[0];
+            let s = cam.proj(&[pc])[0];
+            let rp = R_BALL * cam.f / pc[2] * st.scale;
+            if !(16.0..37.0).contains(&rp) {
+                continue;
+            }
+            let gb = GlassBall {
+                s,
+                rp,
+                ri: crate::ui::round_i32(rp),
+                squash: None,
+                pc_z: pc[2],
+                col: p.col[k],
+                glass: p.looks[k].glass(),
+                roll: p.view[k].2,
+                glow: st.glow,
+                glow_np: false,
+                sink: 0.0,
+                air_bias: 0.0,
+            };
+            // Boxing's paint with Boxing's hooks (its looks and its own sprite cache)
+            let mut boxing = Frame::new(f.options().bg);
+            let (mut arr, mut dep) = (boxing.array(), boxing.depth());
+            paint(&mut arr, &mut dep, &gb, &mut BoxingGlass { p, k, st: &st, t });
+            boxing.set_array(&arr, Some(&dep));
+            // the kit's, at the same centre, radius, depth and yaw
+            let (yc, sw, _) = p.view[k];
+            let yaw = yc + sw * bf_core::dmath::sin(1.25 * st.p[0] + 0.45 * st.p[1]);
+            let mut kit = Frame::new(f.options().bg);
+            f.paint_glass(&mut kit, 0, &gb, yaw, R_BALL * st.scale);
+            assert!(boxing.pil.data == kit.pil.data, "fighter {k} at {t}: the pixels differ");
+            assert!(boxing.dep.data == kit.dep.data, "fighter {k} at {t}: the depths differ");
+            assert!(boxing.pil.data != Frame::new(f.options().bg).pil.data);
+            n += 1;
+        }
+    }
+    assert!(n >= 4, "{n} balls compared");
 }
 
 #[test]
@@ -1163,4 +1260,105 @@ fn aim_share_moves_the_spots_aim_and_the_side_lights_glow() {
     let s = v.to_screen(at.0, at.1, at.2);
     let near = (s.0 + 30.0, s.1);
     assert!(luma(super::tests::at(&a, near)) > luma(super::tests::at(&b, near)) + 5.0);
+}
+
+// ---------------------------------------------------------------- fixes from the ball review
+
+#[test]
+fn a_ball_under_scale_0_05_is_skipped_as_boxings_painter_skips_it() {
+    let f = kit(PAGE);
+    let v = middle(&f);
+    let surfaces = [top(&f)];
+    let none = f.draw(&with_balls(&f, v.clone(), &surfaces, &[], &[]), &Paint);
+    for (scale, drawn) in [(0.04, false), (0.0, false), (0.05, true), (0.3, true)] {
+        let balls = [Ball {
+            scale,
+            shadow: false,
+            contact: false,
+            ..Ball::new(0, (360.0, 320.0, 22.0))
+        }];
+        let d = f.draw(&with_balls(&f, v.clone(), &surfaces, &[], &balls), &Paint);
+        assert_eq!(d.balls.len(), usize::from(drawn), "scale {scale}");
+        assert_eq!(d.img.data == none.img.data, !drawn, "scale {scale}");
+    }
+}
+
+#[test]
+fn a_ball_whose_art_is_not_the_kits_is_reported_and_not_drawn() {
+    let f = kit(PAGE);
+    let v = middle(&f);
+    let balls = [Ball::new(0, (300.0, 320.0, 22.0)), Ball::new(3, (420.0, 320.0, 22.0))];
+    let d = f.draw(&with_balls(&f, v.clone(), &[], &[], &balls), &Paint);
+    assert_eq!(d.report.missing_art, 1);
+    assert_eq!(d.balls.iter().map(|b| b.k).collect::<Vec<_>>(), vec![0]);
+    let ok = f.draw(&with_balls(&f, v, &[], &[], &balls[..1]), &Paint);
+    assert_eq!(ok.report, FrameReport::default());
+    assert!(ok.img.data == d.img.data);
+}
+
+#[test]
+fn a_small_balls_instrument_is_hidden_behind_a_block_with_the_ball() {
+    // a ball of 4.5 px with its instrument held to 20 px (the test cube reaches 0.4 to 0.7 of it): the instrument
+    // reaches past the ball's patch (2 ri + 5 px square), as a thin real instrument can at a whole-page
+    // `sprite_min`; drawn at twice its size and box-filtered, and drawn at 1x
+    for supersample_below in [0.0, 16.0] {
+        let opts = KitOptions {
+            sprite_min: 20,
+            supersample_below,
+            ..KitOptions::default()
+        };
+        let f = Kit::new(PAGE, Grid::new(120.0), vec![art([200, 60, 70])], opts).expect("a kit");
+        let z = 4.5 / 22.0;
+        let v = f.ortho_view((360.0, 320.0), z, (0.0, 0.0));
+        // a tall block over the ball's upper half, its top a surface (drawn before the painter, so the ball's
+        // depth test is what keeps it in front: a block's top face alone is painted after the ball)
+        let surfaces = [
+            top(&f),
+            Surface {
+                key: 1,
+                h: 120.0,
+                rect: Some((200.0, 200.0, 520.0, 320.0)),
+                step: 5.0,
+            },
+        ];
+        let wall = [Solid::block(
+            200.0,
+            200.0,
+            520.0,
+            320.0,
+            0.0,
+            120.0,
+            [90.0, 110.0, 150.0],
+        )];
+        let ball = [Ball {
+            yaw: Some(0.0),
+            shadow: false,
+            contact: false,
+            ..Ball::new(0, (360.0, 320.0, 22.0))
+        }];
+        let empty = grab(&f, &with_balls(&f, v.clone(), &surfaces[..1], &[], &[]));
+        let wall_only = grab(&f, &with_balls(&f, v.clone(), &surfaces, &wall, &[]));
+        let b = grab(&f, &with_balls(&f, v.clone(), &surfaces, &wall, &ball));
+        let n = crate::config::W * crate::config::H;
+        let over: Vec<usize> = (0..n).filter(|&i| wall_only.1.data[i] != empty.1.data[i]).collect();
+        assert!(over.len() > 500, "{}", over.len());
+        assert!((0..n).any(|i| !same_px(&b, &wall_only, i)), "the ball drew");
+        let shows = over.iter().filter(|&&i| !same_px(&b, &wall_only, i)).count();
+        assert_eq!(shows, 0, "{supersample_below}: ball pixels over the block");
+        // the instrument does reach past the patch here: with no block it changes pixels outside it
+        let free = grab(&f, &with_balls(&f, v.clone(), &surfaces[..1], &[], &ball));
+        let s = v.to_screen(360.0, 320.0, 22.0);
+        let (x0, y0) = (s.0.round() - 6.0, s.1.round() - 6.0);
+        let outside = (0..n)
+            .filter(|&i| !same_px(&free, &empty, i))
+            .filter(|&i| {
+                let (x, y) = ((i % crate::config::W) as f64, (i / crate::config::W) as f64);
+                x < x0 || x >= x0 + 13.0 || y < y0 || y >= y0 + 13.0
+            })
+            .count();
+        assert!(
+            outside > 0,
+            "{supersample_below}: the instrument stays inside the patch"
+        );
+    }
 }

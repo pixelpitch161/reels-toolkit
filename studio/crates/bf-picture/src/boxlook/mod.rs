@@ -259,11 +259,18 @@ impl Kit {
             let (x, y, h) = item.at;
             entries.push((view.depth(x, y, h), Entry::Item(item)));
         }
+        let mut report = FrameReport::default();
         for (k, b) in shot.balls.iter().enumerate() {
-            if b.visible {
-                let (x, y, h) = b.at;
-                entries.push((view.depth(x, y, h), Entry::Ball(k)));
+            if b.art >= self.balls.len() {
+                report.missing_art += 1;
+                continue;
             }
+            // `if not st['vis'] or st['scale'] < 0.05: continue`, as Boxing's painter
+            if !b.visible || b.scale < 0.05 {
+                continue;
+            }
+            let (x, y, h) = b.at;
+            entries.push((view.depth(x, y, h), Entry::Ball(k)));
         }
         // items.sort(key=lambda it: -it[0]): a stable sort, far to near, as Boxing's painter
         entries.sort_by(|a, b| (-a.0 + 0.0).total_cmp(&(-b.0 + 0.0)));
@@ -285,7 +292,7 @@ impl Kit {
         Drawn {
             img,
             balls: drawn,
-            report: FrameReport::default(),
+            report,
         }
     }
 }
@@ -334,7 +341,8 @@ pub struct Drawn {
     /// Where each visible ball was drawn (`k`: index into `shot.balls`), in the order they were drawn (far to
     /// near).
     pub balls: Vec<DrawnBall>,
-    /// What went wrong but drew anyway (Boxing's `FrameReport`).
+    /// What went wrong but drew anyway (Boxing's `FrameReport`; the kit counts in it the balls whose art index is
+    /// not one of the kit's, [`FrameReport::missing_art`], which are not drawn).
     pub report: FrameReport,
 }
 

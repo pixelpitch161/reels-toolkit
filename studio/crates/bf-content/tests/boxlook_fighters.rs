@@ -171,3 +171,109 @@ fn ball_art_refuses_what_this_app_does_not_have() {
     let a = bf_content::ball_art("TROMBONE", 0).expect("TROMBONE");
     assert!(!a.mesh.faces.is_empty());
 }
+
+/// Paints as [`Planks`] and keeps the frame before the post chain (colour and depth).
+struct Grab(std::sync::Mutex<Option<(Img<f32>, Img<f32>)>>);
+
+impl Hooks for Grab {
+    fn surface(&self, key: u32, px: &SurfacePx<'_>, alb: &mut [V3], emit: &mut [V3]) {
+        Planks.surface(key, px, alb, emit);
+    }
+    fn over_world(&self, arr: &mut Img<f32>, depth: &mut Img<f32>, _view: &View, _drawn: &[DrawnBall]) {
+        *self.0.lock().expect("the grab") = Some((arr.clone(), depth.clone()));
+    }
+}
+
+/// The frame before the post chain: colour and depth.
+fn grab(kit: &Kit, shot: &Shot<'_>) -> (Img<f32>, Img<f32>) {
+    let g = Grab(std::sync::Mutex::new(None));
+    let _ = kit.draw(shot, &g);
+    g.0.into_inner().expect("the grab").expect("over_world was called")
+}
+
+/// A block from (x0, y0) to (x1, y1), `h` high, its top a surface (drawn before the painter, so a ball behind it
+/// is kept behind by its depth test, not by the painter's order).
+fn raised(x0: f64, y0: f64, x1: f64, y1: f64, h: f64) -> (Vec<Surface>, Vec<Solid>) {
+    let mut s = surfaces().to_vec();
+    s.push(Surface {
+        key: 0,
+        h,
+        rect: Some((x0, y0, x1, y1)),
+        step: 5.0,
+    });
+    (s, vec![Solid::block(x0, y0, x1, y1, 0.0, h, [120.0, 92.0, 70.0])])
+}
+
+/// How many pixels of a block (where it changed the frame's depth) a ball changed, and how many it changed in all.
+fn over_block(kit: &Kit, view: &View, block: &(Vec<Surface>, Vec<Solid>), ball: &Ball) -> (usize, usize) {
+    let empty = grab(kit, &shot(kit, view.clone(), &surfaces(), &[], &[]));
+    let only = grab(kit, &shot(kit, view.clone(), &block.0, &block.1, &[]));
+    let with = grab(
+        kit,
+        &shot(kit, view.clone(), &block.0, &block.1, std::slice::from_ref(ball)),
+    );
+    let same =
+        |i: usize| with.0.data[i * 3..i * 3 + 3] == only.0.data[i * 3..i * 3 + 3] && with.1.data[i] == only.1.data[i];
+    let n = only.1.data.len();
+    let shows = (0..n)
+        .filter(|&i| only.1.data[i] != empty.1.data[i] && !same(i))
+        .count();
+    let changed = (0..n).filter(|&i| !same(i)).count();
+    (shows, changed)
+}
+
+#[test]
+fn padded_and_small_instruments_are_hidden_behind_a_block() {
+    let kit = |opts: KitOptions| {
+        let arts = ["CONTRABASS", "BASS DRUM"]
+            .iter()
+            .map(|n| bf_content::ball_art(n, 0).expect("a fighter's ball art"))
+            .collect();
+        Kit::new(PAGE, Grid::new(120.0), arts, opts).expect("a kit")
+    };
+    // the close-up (zoom 1.8): a block 40 high just in front of the ball hides its lower part, the padded
+    // instrument (CONTRABASS's and BASS DRUM's sprites are cropped wider than their balls) too
+    let close = kit(KitOptions::default());
+    let view = close.view((360.0, 300.0), 1.8, 0.0, (0.0, 0.0));
+    let block = raised(200.0, 318.0, 520.0, 400.0, 40.0);
+    // a ball drawn about 5 px in radius (a whole-page view, its instrument at sprite_min 8), at 2x and at 1x: a
+    // block 120 high covers its upper half
+    let small: Vec<(Kit, View)> = [16.0, 0.0]
+        .into_iter()
+        .map(|supersample_below| {
+            let k = kit(KitOptions {
+                sprite_min: 8,
+                supersample_below,
+                ..KitOptions::default()
+            });
+            let v = k.ortho_view((360.0, 320.0), 5.0 / 22.0, (0.0, 0.0));
+            (k, v)
+        })
+        .collect();
+    let tall = raised(200.0, 200.0, 520.0, 320.0, 120.0);
+    for art in 0..2 {
+        for yaw in [-30.0, 0.0, 30.0, 60.0, 90.0] {
+            let at = |y: f64| Ball {
+                yaw: Some(yaw),
+                shadow: false,
+                contact: false,
+                ..Ball::new(art, (360.0, y, 22.0))
+            };
+            let (shows, changed) = over_block(&close, &view, &block, &at(300.0));
+            assert!(
+                changed > 1000,
+                "art {art} yaw {yaw}: the close ball drew {changed} pixels"
+            );
+            assert_eq!(shows, 0, "art {art} yaw {yaw}: close-up pixels over the block");
+            for (k, v) in &small {
+                let ss = k.options().supersample_below;
+                let (shows, changed) = over_block(k, v, &tall, &at(320.0));
+                assert!(
+                    changed > 30,
+                    "art {art} yaw {yaw} ({ss}): the small ball drew {changed} pixels"
+                );
+                assert_eq!(shows, 0, "art {art} yaw {yaw} ({ss}): small-ball pixels over the block");
+            }
+        }
+    }
+}

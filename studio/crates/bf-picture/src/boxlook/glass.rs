@@ -43,7 +43,8 @@ pub struct BallArt {
 /// A ball this frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ball {
-    /// Which `BallArt` (index into `Kit::new`'s `balls`; a ball whose art is not there is not drawn).
+    /// Which `BallArt` (index into `Kit::new`'s `balls`; a ball whose art is not there is not drawn, and is counted
+    /// in `Drawn::report`'s `missing_art`).
     pub art: usize,
     /// Its centre, floor point (x, y, h of the centre). Anywhere: over the floor, off it, below it.
     pub at: (f64, f64, f64),
@@ -125,6 +126,15 @@ impl<'k> GlassHooks<'k> for KitGlass<'k> {
     fn after_sprite(&mut self, _arr: &mut Img<f32>, _s: (f64, f64), _rp: f64) {}
 }
 
+impl KitGlass<'_> {
+    /// The side, in pixels of the picture `paint` draws on, of the instrument sprite `paint` will ask for
+    /// (`GlassHooks::sprite` at `rp` and `roll`: the same key, so the same cached sprite).
+    fn sprite_side(&mut self, rp: f64, roll: f64) -> i32 {
+        let spr = self.sprite(rp, roll).sprite;
+        if spr.c == 4 && spr.w == spr.h { spr.h as i32 } else { 0 }
+    }
+}
+
 impl Kit {
     /// The sprite key of art `art`'s instrument in a ball drawn `rp` px in radius on the frame: Boxing's
     /// `PictureCtx::sprite` key (the radius `rp * sprite_k` rounded half to even, the yaw rounded half to even to a
@@ -142,20 +152,19 @@ impl Kit {
     }
 
     /// Ball `k` of the shot drawn into the frame with the depth test, and where it was drawn; `None` when it is not
-    /// drawn (not visible, no such art, behind the camera, off the screen).
+    /// drawn (not visible, its scale under 0.05 as Boxing's painter skips it, no such art, behind the camera, off
+    /// the screen).
     ///
     /// The head follows `PictureCtx::draw_ball`'s: the centre lowered by `0.75 sink` radii; its screen point and
     /// camera depth from the view ([`View::to_screen`], [`View::depth`]); the radius `R_BALL x screen px per world
     /// unit x scale` (Boxing's `R * cam.f / pc_z * scale`), shrunk by `0.35 sink`; the squash about the bottom; the
-    /// colour times the tint; the art's glass and roll. Then `ring::ball::paint` with the kit's hooks, at twice the
-    /// size and box-filtered down when the radius is under `KitOptions::supersample_below`.
-    ///
-    /// **The depth test:** before `paint`, the ball's patch of colour and depth is kept; after it, every patch pixel
-    /// whose kept depth is nearer than the ball's sphere there (`pc_z - R_BALL scale nz`, `nz` the sphere's depth
-    /// at the pixel in radii, 0 off the disc) by more than [`TIE`] of it is put back. A ball behind a stage's front,
-    /// under a floor or behind a wall is hidden where they cover it. Boxing's own balls never go through this.
+    /// colour times the tint; the art's glass and roll. Then [`Kit::paint_glass`].
     pub(super) fn draw_ball(&self, fr: &mut Frame, view: &View, k: usize, ball: &Ball) -> Option<DrawnBall> {
-        let art = self.balls.get(ball.art).filter(|_| ball.visible)?;
+        // `if not st['vis'] or st['scale'] < 0.05: continue`, as Boxing's painter (`ring::frame::render`)
+        if !ball.visible || ball.scale < 0.05 {
+            return None;
+        }
+        let art = self.balls.get(ball.art)?;
         let floor = view.floor();
         let (x, y, h) = ball.at;
         let sink = ball.sink;
@@ -173,8 +182,11 @@ impl Kit {
         }
         let mut s = view.to_screen(x, y, h);
         let mut rp = R_BALL * view.px_per_world(pc_z) * ball.scale;
+        // the sphere the depth test meets: the drawn ball's, shrunk with it by the sink
+        let mut sphere_r = R_BALL * ball.scale;
         if sunk {
             rp *= 1.0 - 0.35 * sink;
+            sphere_r *= 1.0 - 0.35 * sink;
         }
         if !(rp.is_finite() && rp > 0.0 && s.0.is_finite() && s.1.is_finite()) {
             return None;
@@ -209,34 +221,71 @@ impl Kit {
             sink,
             air_bias: 0.0,
         };
-        let sphere_r = R_BALL * ball.scale;
+        self.paint_glass(fr, ball.art, &gb, yaw, sphere_r);
+        Some(DrawnBall { k, s, rp })
+    }
+
+    /// Art `art`'s ball, its head worked out (`gb`, the instrument's `yaw`), painted into the frame by
+    /// `ring::ball::paint` with the kit's hooks, at twice the size and box-filtered down when its radius is under
+    /// `KitOptions::supersample_below`, with the depth test.
+    ///
+    /// **The depth test:** before `paint`, the pixels the ball can touch (its patch, and the instrument sprite's
+    /// square where it reaches past the patch) are kept with their depth; after it, every one of them whose kept
+    /// depth is nearer than the ball's sphere there (`pc_z - sphere_r nz`, `nz` the sphere's depth at the pixel in
+    /// radii of the drawn, squashed outline, 0 off the disc) by more than [`TIE`] of it is put back. `sphere_r` is
+    /// the drawn ball's radius in world units (shrunk by the sink; a squash shapes only its outline). A ball behind a
+    /// stage's front, under a floor or behind a wall is hidden where they cover it, its instrument too. Boxing's own
+    /// balls never go through this.
+    pub(super) fn paint_glass(&self, fr: &mut Frame, art: usize, gb: &GlassBall, yaw: f64, sphere_r: f64) {
         let (mut arr, mut dep) = (fr.array(), fr.depth());
-        let ss = if rp < self.opts.supersample_below { 2 } else { 1 };
+        let ss = if gb.rp < self.opts.supersample_below { 2 } else { 1 };
         let mut hooks = KitGlass {
             kit: self,
-            art: ball.art,
+            art,
             yaw,
             ss,
         };
         if ss == 2 {
-            twice(&mut arr, &mut dep, &gb, sphere_r, &mut hooks);
+            twice(&mut arr, &mut dep, gb, sphere_r, &mut hooks);
         } else {
-            depth_tested(&mut arr, &mut dep, &gb, sphere_r, &mut hooks);
+            depth_tested(&mut arr, &mut dep, gb, sphere_r, &mut hooks);
         }
         fr.set_array(&arr, Some(&dep));
-        Some(DrawnBall { k, s, rp })
     }
 }
 
-/// A small ball drawn at twice its size and box-filtered down: its patch on the frame is copied into a scratch
-/// picture twice as large (each pixel as 2 x 2), the ball painted there (centre, radius and patch doubled; the
-/// sprite at twice its key's radius) with the depth test, and each frame pixel of the patch set to the mean of
-/// its 2 x 2 (its depth the nearest of them). Pixels the ball does not touch come back as they were.
+/// The pixels a ball can touch on a `w x h` picture, as `(xa, ya, xb, yb)`: its patch (`ring::ball::patch`) and the
+/// square of its instrument sprite of side `sn` where `paint` puts it (`round(s) - sn / 2`), together, cut to the
+/// picture; `None` when none of it is on it.
+fn reach(s: (f64, f64), ri: i32, sn: i32, w: usize, h: usize) -> Option<(usize, usize, usize, usize)> {
+    let (_, _, xa, ya, xb, yb) = patch(s, ri, w, h)?;
+    let (sx0, sy0) = (round_i32(s.0).wrapping_sub(sn / 2), round_i32(s.1).wrapping_sub(sn / 2));
+    let (sx1, sy1) = (
+        sx0.saturating_add(sn).min(w as i32),
+        sy0.saturating_add(sn).min(h as i32),
+    );
+    let (sx0, sy0) = (sx0.max(0), sy0.max(0));
+    let (xa, ya, xb, yb) = if sn > 0 && sx1 > sx0 && sy1 > sy0 {
+        (xa.min(sx0), ya.min(sy0), xb.max(sx1), yb.max(sy1))
+    } else {
+        (xa, ya, xb, yb)
+    };
+    Some((xa as usize, ya as usize, xb as usize, yb as usize))
+}
+
+/// A small ball drawn at twice its size and box-filtered down: the frame's pixels it can touch (its patch and its
+/// instrument's square) are copied into a scratch picture twice as large (each pixel as 2 x 2), the ball painted
+/// there (centre, radius and patch doubled; the sprite at twice its key's radius) with the depth test, and each of
+/// those frame pixels set to the mean of its 2 x 2 (its depth the nearest of them). Pixels the ball does not touch
+/// come back as they were.
 fn twice(arr: &mut Img<f32>, dep: &mut Img<f32>, gb: &GlassBall, sphere_r: f64, hooks: &mut KitGlass<'_>) {
-    let Some((_, _, xa, ya, xb, yb)) = patch(gb.s, gb.ri, arr.w, arr.h) else {
+    let rp2 = gb.rp * 2.0;
+    // the sprite's side in scratch pixels, and so a frame square sure to hold it: half of it, and a pixel each way
+    let sn2 = hooks.sprite_side(rp2, gb.roll);
+    let sn = if sn2 > 0 { sn2 / 2 + 4 } else { 0 };
+    let Some((xa, ya, xb, yb)) = reach(gb.s, gb.ri, sn, arr.w, arr.h) else {
         return;
     };
-    let (xa, ya, xb, yb) = (xa as usize, ya as usize, xb as usize, yb as usize);
     let (w2, h2) = (2 * (xb - xa), 2 * (yb - ya));
     let mut a2: Img<f32> = Img::new(w2, h2, 3);
     let mut d2: Img<f32> = Img::new(w2, h2, 1);
@@ -247,7 +296,6 @@ fn twice(arr: &mut Img<f32>, dep: &mut Img<f32>, gb: &GlassBall, sphere_r: f64, 
             d2.px_mut(x, y)[0] = dep.px(fx, fy)[0];
         }
     }
-    let rp2 = gb.rp * 2.0;
     let ri2 = match gb.squash {
         Some((sx_, sy_)) => round_i32(rp2 * sx_.max(sy_)),
         None => round_i32(rp2),
@@ -276,12 +324,12 @@ fn twice(arr: &mut Img<f32>, dep: &mut Img<f32>, gb: &GlassBall, sphere_r: f64, 
     }
 }
 
-/// `paint` with the depth test (see [`Kit::draw_ball`]), on a picture and a depth buffer of the same size.
+/// `paint` with the depth test (see [`Kit::paint_glass`]), on a picture and a depth buffer of the same size.
 fn depth_tested(arr: &mut Img<f32>, dep: &mut Img<f32>, gb: &GlassBall, sphere_r: f64, hooks: &mut KitGlass<'_>) {
-    let Some((_, _, xa, ya, xb, yb)) = patch(gb.s, gb.ri, arr.w, arr.h) else {
+    let sn = hooks.sprite_side(gb.rp, gb.roll);
+    let Some((xa, ya, xb, yb)) = reach(gb.s, gb.ri, sn, arr.w, arr.h) else {
         return;
     };
-    let (xa, ya, xb, yb) = (xa as usize, ya as usize, xb as usize, yb as usize);
     let mut kept: Vec<([f32; 3], f32)> = Vec::with_capacity((xb - xa) * (yb - ya));
     for y in ya..yb {
         for x in xa..xb {
