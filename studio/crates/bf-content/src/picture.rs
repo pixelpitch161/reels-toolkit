@@ -37,7 +37,7 @@ fn model_json(name: &str) -> Option<&'static str> {
 
 /// The roster entry and the model of the fighter `name` on side `k` wearing its colour design `design` (0: none;
 /// the painted model then, [`crate::designs`]), or the error that this app has none.
-fn fighter(name: &str, k: usize, design: u32) -> Result<(&'static FighterCfg, Mesh), ContentError> {
+pub(crate) fn fighter(name: &str, k: usize, design: u32) -> Result<(&'static FighterCfg, Mesh), ContentError> {
     let missing = || ContentError::field(format!("fighters[{k}]"), format!("{name} has no look yet"));
     let cfg = roster().iter().find(|f| f.name == name).ok_or_else(missing)?;
     let json = model_json(&cfg.name).ok_or_else(missing)?;
@@ -87,7 +87,7 @@ pub fn mesh(name: &str) -> Option<Mesh> {
 }
 
 /// What a caught panic said.
-fn panic_text(payload: Box<dyn Any + Send>) -> String {
+pub(crate) fn panic_text(payload: Box<dyn Any + Send>) -> String {
     match payload.downcast::<String>() {
         Ok(text) => *text,
         Err(payload) => match payload.downcast::<&'static str>() {
@@ -124,7 +124,7 @@ pub fn build_picture(rec: Arc<Recording>, ff: &FightFile) -> Result<Picture, Con
 
 /// The yaw and the roll of the fighter's view (`view[0]` and `view[2]` of its roster entry), as the picture reads
 /// them.
-fn view(cfg: &FighterCfg) -> Result<(f64, f64), ContentError> {
+pub(crate) fn view(cfg: &FighterCfg) -> Result<(f64, f64), ContentError> {
     let v: Vec<f64> = cfg
         .raw
         .get("view")

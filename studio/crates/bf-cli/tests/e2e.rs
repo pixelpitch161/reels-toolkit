@@ -1610,8 +1610,8 @@ fn bar_fight_sim_story_search() {
 }
 
 /// Every command that fights a Bar Fight fights it as one, never as boxing: a Bar Fight the engine cannot fight (here
-/// one under its 95 bpm) is refused in one line that names the field, and nothing is written; `story --rec`, which
-/// reads a boxing recording, is refused for a Bar Fight.
+/// one under its 95 bpm) is refused in one line that names the field, and nothing is written; `story --rec` and
+/// `frame --rec`, which read a boxing recording, are refused for a Bar Fight.
 #[test]
 fn bar_fight_refuses_in_one_line() {
     let root = TempRoot::new("bar fight refused");
@@ -1620,12 +1620,14 @@ fn bar_fight_refuses_in_one_line() {
     let slow = root.join("slow.toml");
     std::fs::write(&slow, text.replace("\ntempo_bpm = 118.0\n", "\ntempo_bpm = 90.0\n")).unwrap();
     let out = root.join("match.json");
-    let runs: [&[&dyn AsRef<std::ffi::OsStr>]; 5] = [
+    let png = root.join("frame.png");
+    let runs: [&[&dyn AsRef<std::ffi::OsStr>]; 6] = [
         &[&"sim", &slow, &"--out", &out],
         &[&"story", &slow],
         &[&"search", &slow, &"--max", &"10"],
         &[&"balance", &slow],
         &[&"hash", &slow, &"--seeds", &"1"],
+        &[&"frame", &slow, &"--t", &"1", &"--out", &png],
     ];
     for args in runs {
         let what = args[0].as_ref().to_string_lossy().into_owned();
@@ -1637,7 +1639,86 @@ fn bar_fight_refuses_in_one_line() {
     }
     let said = ballfight(&root.0, &[&"story", &bar_sample(), &"--rec", &ep392()]).refused("story --rec");
     assert!(said.contains("--rec reads a boxing recording"), "{said}");
+    let said = ballfight(
+        &root.0,
+        &[
+            &"frame",
+            &bar_sample(),
+            &"--t",
+            &"1",
+            &"--out",
+            &png,
+            &"--rec",
+            &ep392(),
+        ],
+    )
+    .refused("frame --rec");
+    assert!(said.contains("--rec reads a boxing recording"), "{said}");
     assert_eq!(entries(&root.0), ["slow.toml"], "nothing was written");
+}
+
+/// `frame` draws a Bar Fight's frame from the match of its seed (the Bar Fight plan's Task 17): `--t` picks the frame
+/// showing then (the sample's K.O., 52.87 s, is in frame 1586), as `--frame` does by its number; the same frame drawn
+/// twice is the same bytes; `--up` writes it at the video's size; a seed with no K.O. has no video, so no frame.
+#[test]
+fn bar_fight_frame() {
+    let root = TempRoot::new("bar fight frame");
+    let (by_t, by_n, up) = (root.join("t.png"), root.join("n.png"), root.join("up.png"));
+    let ran = ballfight(
+        &root.0,
+        &[&"frame", &bar_sample(), &"--t", &"52.87", &"--out", &by_t, &"--json"],
+    )
+    .ok("frame --t");
+    let v = ran.json();
+    assert_eq!(v["game"], "bar_fight", "{v}");
+    assert_eq!(v["seed"], 1176, "the sample's seed: {v}");
+    assert_eq!(v["frame"], 1586, "{v}");
+    assert!((v["t"].as_f64().unwrap() - 1586.0 / 30.0).abs() < 1e-9, "{v}");
+    assert_eq!(
+        (v["width"].as_u64(), v["height"].as_u64()),
+        (Some(360), Some(640)),
+        "{v}"
+    );
+    assert_eq!(png_size(&by_t), (360, 640));
+    let said = ballfight(
+        &root.0,
+        &[&"frame", &bar_sample(), &"--frame", &"1586", &"--out", &by_n],
+    )
+    .ok("frame");
+    assert!(
+        said.stdout
+            .contains("Bar Fight frame 1586 (52.87 s) of seed 1176: saved"),
+        "{}",
+        said.stdout
+    );
+    assert_eq!(sha256(&by_t), sha256(&by_n), "the same frame drawn twice");
+    ballfight(
+        &root.0,
+        &[&"frame", &bar_sample(), &"--t", &"0", &"--up", &"--out", &up],
+    )
+    .ok("frame --up");
+    assert_eq!(png_size(&up), (1080, 1920));
+    // the sample's seed 2 ends with no K.O.
+    let story = ballfight(&root.0, &[&"story", &bar_sample(), &"--seed", &"2", &"--json"]).ok("story");
+    assert!(story.json()["t_ko"].is_null(), "seed 2 has a K.O.: {}", story.stdout);
+    let why = ballfight(
+        &root.0,
+        &[
+            &"frame",
+            &bar_sample(),
+            &"--seed",
+            &"2",
+            &"--t",
+            &"1",
+            &"--out",
+            &"x.png",
+        ],
+    )
+    .refused("frame of a seed with no K.O.");
+    assert!(why.contains("seed 2 has no K.O., so it has no video"), "{why}");
+    let why = ballfight(&root.0, &[&"frame", &bar_sample(), &"--t", &"61", &"--out", &"x.png"]).refused("--t 61");
+    assert!(why.contains("61"), "{why}");
+    assert_eq!(entries(&root.0), ["n.png", "t.png", "up.png"]);
 }
 
 /// `balance --write` writes a Bar Fight's handicap only when the balance makes the pairing even (ruling R44). Four
