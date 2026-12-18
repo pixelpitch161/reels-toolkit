@@ -11,14 +11,9 @@ use bf_barfight::{Match, Play, Setup, Side, Turn, run};
 use bf_core::fightfile::BarSettings;
 use bf_core::turns::Clock;
 
-use super::camera::{
-    BALL_Y, S, WHOLE, Z_FOLLOW, Z_KO, Z_MAX, Z_MIN, ball_middle, landing, lands, project, to_page, to_screen, to_world,
-    world,
-};
+use super::camera::{WHOLE, Z_KO, Z_MAX, Z_MIN, landing, lands, to_page, to_screen};
 use super::*;
-use crate::camera::{Cam, NEAR};
 use crate::config::{FPS, H, NF, SAFE, W};
-use crate::scene::R_BALL;
 use crate::ui::{Kind, Noted};
 
 /// The tempos the sample is played at: 24, 26, 30, 32, 36, 40 and 44 bars (never 25, which has no K.O. turn).
@@ -155,26 +150,15 @@ fn frame_middle() -> (f64, f64) {
     (f64::from(x0 + x1) / 2.0, f64::from(y0 + y1) / 2.0)
 }
 
-/// Where the ball standing at the page point (`x`, `y`) is on the screen through the camera `view`, in 3D: its middle,
-/// floating over the page, and its radius as Boxing draws a ball (its radius in the world times the focal length over
-/// its depth).
-fn ball_3d(view: (f64, f64, f64), x: f64, y: f64) -> (f64, f64, f64) {
-    let cam = world(view);
-    let (sx, sy, depth) = project(&cam, ball_middle(x, y)).expect("in front of the camera");
-    (sx, sy, R_BALL * cam.f / depth)
-}
-
-/// The screen box round the ball standing at the page point (`x`, `y`) through the camera `view`, in 3D.
-fn ball_box(view: (f64, f64, f64), x: f64, y: f64) -> [f64; 4] {
-    let (sx, sy, r) = ball_3d(view, x, y);
-    [sx - r, sy - r, sx + r, sy + r]
-}
-
-/// Where the page point (`x`, `y`), at the balls' height (where the shots fly and land), is on the screen through the
-/// camera `view`, in 3D.
-fn point_3d(view: (f64, f64, f64), x: f64, y: f64) -> (f64, f64) {
-    let (sx, sy, _) = project(&world(view), ball_middle(x, y)).expect("in front of the camera");
-    (sx, sy)
+/// The screen box round the page circles `on` (`x`, `y`, `r`) through the camera `view`.
+fn screen_box(view: (f64, f64, f64), on: &[[f64; 3]]) -> [f64; 4] {
+    let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    for &[x, y, r] in on {
+        let (sx, sy) = to_screen(view, x, y);
+        let r = r * view.2;
+        b = [b[0].min(sx - r), b[1].min(sy - r), b[2].max(sx + r), b[3].max(sy + r)];
+    }
+    b
 }
 
 /// The art the tests draw with: plain discs.
@@ -194,107 +178,6 @@ fn art(fps: u32) -> BarArt {
 /// The picture of the sample's `k`th match at 30 fps.
 fn picture(k: usize) -> BarPicture {
     BarPicture::new(Arc::new(MATCHES[k].clone()), art(30))
-}
-
-/// The follow cam in 3D is Boxing's camera on the spike's world (the Bar Fight look plan's global constraints): a page
-/// unit is 0.6 / 22 world units, so a ball's 22 are Boxing's ball's 0.6; the page lies on the floor (`y = 0`), its
-/// middle on the world's origin, its top far from the camera and side A on the left; the balls float with their
-/// middles 0.98 over it. A view (`cx`, `cy`, `z`) is Boxing's camera looking at the page point (`cx`, `cy`), 0.3 over
-/// the floor, from 27.5 / `z` away, at yaw 0, pitch 58, a field of view of 36 and its optical centre on row 288.
-/// [`project`] is Boxing's own projection of a point (`Cam::wp` and `Cam::depth` of one row), to the bit, and nothing
-/// in front of the near plane. At zoom 1 a ball is Boxing's size (22 pixels), at the K.O.'s 1.8 about 40.
-#[test]
-fn world_is_boxings_camera() {
-    assert_eq!(S, 0.6 / 22.0);
-    assert_eq!(BALL_Y, 0.98);
-    assert_eq!(to_world(PAGE_W / 2.0, PAGE_H / 2.0), [0.0, 0.0, 0.0]);
-    assert_eq!(to_world(0.0, 0.0), [-360.0 * S, 0.0, -320.0 * S]);
-    assert_eq!(to_world(PAGE_W, PAGE_H), [360.0 * S, 0.0, 320.0 * S]);
-    assert_eq!(ball_middle(100.0, 500.0), [-260.0 * S, 0.98, 180.0 * S]);
-    let points: Vec<[f64; 3]> = [0.0, 60.0, 333.3, 500.0, PAGE_W]
-        .into_iter()
-        .flat_map(|x| [0.0, 70.0, 320.0, 570.0, PAGE_H].map(|y| (x, y)))
-        .flat_map(|(x, y)| [to_world(x, y), ball_middle(x, y)])
-        .collect();
-    for view in [
-        WHOLE,
-        (100.0, 500.0, 1.0),
-        (615.2, 177.8, Z_KO),
-        (360.0, 320.0, 1.12),
-        (0.0, 0.0, 0.7),
-    ] {
-        let (cx, cy, z) = view;
-        let cam = world(view);
-        let target = [(cx - 360.0) * S, 0.3, (cy - 320.0) * S];
-        let want = Cam::new(target, 27.5 / z, 0.0, 58.0, 36.0, Some(288.0), 0.0, NEAR);
-        assert_eq!(cam, want, "{view:?}");
-        for &p in &points {
-            let (sx, sy) = cam.wp(&[p])[0];
-            assert_eq!(project(&cam, p), Some((sx, sy, cam.depth(&[p])[0])), "{view:?}: {p:?}");
-        }
-        // the point it looks at on the optical centre, 27.5 / z away
-        let (sx, sy, depth) = project(&cam, target).expect("the target");
-        assert_eq!(sx, 180.0, "{view:?}");
-        assert!(
-            (sy - 288.0).abs() < 1e-9 && (depth - 27.5 / z).abs() < 1e-9,
-            "{view:?}: {sy}, {depth}"
-        );
-        // nothing behind the camera, nor nearer than its near plane
-        let ahead = |d: f64| std::array::from_fn(|i| cam.pos[i] + cam.m[2][i] * d);
-        assert_eq!(project(&cam, cam.pos), None, "{view:?}");
-        assert_eq!(project(&cam, ahead(-1.0)), None, "{view:?}");
-        assert_eq!(project(&cam, ahead(NEAR / 2.0)), None, "{view:?}");
-        assert!(project(&cam, ahead(1.0)).is_some(), "{view:?}");
-    }
-    // straight: side A on the left, the page's top far (higher on the screen, and deeper)
-    let cam = world(WHOLE);
-    let at = |x: f64, y: f64| project(&cam, to_world(x, y)).expect("on the page");
-    assert!(at(100.0, 320.0).0 < 180.0 && at(620.0, 320.0).0 > 180.0);
-    let (top, bottom) = (at(360.0, 0.0), at(360.0, PAGE_H));
-    assert!(top.1 < bottom.1 && top.2 > bottom.2, "{top:?}, {bottom:?}");
-    // a ball at the point the camera looks at: Boxing's size at zoom 1, about 40 pixels at the K.O.'s close-up
-    let (_, _, r1) = ball_3d((360.0, 320.0, 1.0), 360.0, 320.0);
-    let (_, _, r_ko) = ball_3d((360.0, 320.0, Z_KO), 360.0, 320.0);
-    assert!((r1 - 22.0).abs() < 0.1 && (r_ko - 40.0).abs() < 0.5, "{r1}, {r_ko}");
-}
-
-/// The whole page (bar 1's view, a lost turn's, the last bar's) shows the whole page in 3D: through the camera at its
-/// zoom ([`Z_MIN`]) each of the page's four corners is in the frame, 4 pixels in from its edges at least, and under the
-/// top bar's beat dots and over the safe zone's foot; and every ball of the sample stands whole in the safe zone. It is
-/// the closest zoom to a hundredth that keeps the corners 4 pixels in: the page's near edge is nearer the camera than
-/// its middle, so at 0.5 (the flat page's whole width across the screen) its near corners fall outside the frame.
-#[test]
-fn whole_page_fits() {
-    const IN: f64 = 4.0;
-    let corners = |view: (f64, f64, f64)| {
-        let cam = world(view);
-        [[0.0, 0.0], [PAGE_W, 0.0], [0.0, PAGE_H], [PAGE_W, PAGE_H]]
-            .map(|[x, y]| project(&cam, to_world(x, y)).expect("in front of the camera"))
-    };
-    let in_frame_by = |view: (f64, f64, f64), by: f64| {
-        (corners(view).iter()).all(|&(sx, sy, _)| sx >= by && sx <= W as f64 - by && sy >= by && sy <= H as f64 - by)
-    };
-    assert_eq!(WHOLE, (PAGE_W / 2.0, PAGE_H / 2.0, Z_MIN));
-    assert!(in_frame_by(WHOLE, IN), "{:?}", corners(WHOLE));
-    for (sx, sy, _) in corners(WHOLE) {
-        assert!(
-            sy > f64::from(hud::DOTS[3]) && sy < f64::from(SAFE.3),
-            "a corner at ({sx}, {sy})"
-        );
-    }
-    let closer = (WHOLE.0, WHOLE.1, Z_MIN + 0.01);
-    assert!(!in_frame_by(closer, IN), "{:?}", corners(closer));
-    let flat = (WHOLE.0, WHOLE.1, 0.5);
-    assert!(!in_frame_by(flat, 0.0), "{:?}", corners(flat));
-    let mut balls = 0;
-    for m in MATCHES.iter() {
-        for (i, b) in m.balls.iter().enumerate() {
-            let bx = ball_box(WHOLE, b.x, b.y);
-            assert!(in_safe(bx), "{}: ball {i} at {bx:?}", name(m));
-            balls += 1;
-        }
-    }
-    assert!(balls > 200);
 }
 
 #[test]
@@ -535,8 +418,8 @@ fn hit_stop_is_a_sixteenth() {
 
 /// The hit stop holds the picture on the one while the camera's punch eases in over it on the video's time (R34):
 /// each frame in a stop is the page at the one through the camera then, its zoom climbing frame by frame, and the
-/// punch is done as the stop ends. Over the sample, each follow ends at Boxing's own framing, zoom 1 ([`Z_FOLLOW`]),
-/// and each punch at its zoom on the one + 0.12, at most 1.4.
+/// punch is done as the stop ends. Over the sample, each follow ends at its aim's zoom + 0.15 and each punch at its
+/// zoom on the one + 0.12, both at most 1.4.
 #[test]
 fn the_hit_stop_holds_the_frame() {
     let pic = picture(1);
@@ -578,16 +461,20 @@ fn the_hit_stop_holds_the_frame() {
     let (mut follows, mut punches) = (0, 0);
     for m in MATCHES.iter() {
         let keys = cam_plan(m);
-        let (bar, stop) = (m.clock.bar, m.clock.bar / 16.0);
+        let (beat, stop) = (m.clock.bar / 4.0, m.clock.bar / 16.0);
         let z = |t: f64| cam_at(&keys, t).2;
         for turn in turn_shots(m) {
             let one = turn.t_one;
-            // the follow, to where the shot lands, or to where its way ends
-            let end = landing(m, turn).or_else(|| (turn.traces.first()).and_then(|tr| shot_pos(tr, one, bar, one)));
-            if end.is_some() && !wide(turn) {
+            if let Some(tr) = turn.traces.first()
+                && !wide(turn)
+            {
+                // the follow, from the beat at or after the shot leaves (a beat after the aim at the soonest)
+                let launch = one - flight::beats(tr.flight) * beat;
+                let from = ((launch / beat - 1e-6).ceil() * beat).max(turn.t_aim + beat);
+                let want = (z(from) + 0.15).min(Z_MAX);
                 assert!(
-                    z(one) == Z_FOLLOW,
-                    "{}: turn {} follows to {}, not {Z_FOLLOW}",
+                    (z(one) - want).abs() < 1e-12,
+                    "{}: turn {} follows to {}, not {want}",
                     name(m),
                     turn.n,
                     z(one)
@@ -610,13 +497,8 @@ fn the_hit_stop_holds_the_frame() {
     assert!(follows > 0 && punches > 0);
 }
 
-/// After the K.O. the camera pushes in close on the winner (CK3): from the first beat at or after the K.O. (and its
-/// punch), to 1.8, the one time it comes past 1.4, on the ball whose hit popped the last ball (for a K.O. at the aim,
-/// the ball that left the damage), over the rest of the K.O.'s bar (a beat at least), and holds to the last bar. In
-/// 3D, that ball stands in the middle of the camera's frame, whole in it, about 40 pixels across its radius.
 #[test]
-fn ko_closes_up_at_1_8() {
-    assert_eq!(Z_KO, 1.8);
+fn ko_closes_up_on_the_shooter() {
     let (mut checked, mut at_aim, mut later) = (0, 0, 0);
     for m in MATCHES.iter() {
         let Some((by, t_ko, turn)) = ko_shooter(m) else {
@@ -647,26 +529,35 @@ fn ko_closes_up_at_1_8() {
         } else if t_ko > turn.t_one {
             later += 1;
         }
-        // done within the K.O.'s bar and a beat, and held to the last bar, its ball in the middle of the frame
-        let (mx, my) = frame_middle();
-        let ball = &m.balls[by];
+        // done within the K.O.'s bar and a beat, and held to the last bar
         for t in [t_ko + bar + bar / 4.0, (t_ko + last_bar) / 2.0, last_bar] {
             let view = cam_at(&keys, t);
             assert!((view.2 - Z_KO).abs() < 1e-9, "{}: zoom {} at {t} s", name(m), view.2);
-            let (sx, sy, r) = ball_3d(view, ball.x, ball.y);
+            // on the shooter: whole in the camera's frame, in its middle as near as the page's edge lets it (the
+            // page's edge on the screen's edge), or as near as keeps it in the frame (on the frame's edge)
+            let ball = &m.balls[by];
+            let (sx, sy) = to_screen(view, ball.x, ball.y);
+            let r = BALL_R * Z_KO;
             assert!(
                 in_frame([sx - r, sy - r, sx + r, sy + r]),
                 "{}: ball {by} at ({sx}, {sy}) is not all in the camera's frame",
                 name(m)
             );
+            let (mx, my) = frame_middle();
+            let (half_w, half_h) = (W as f64 / 2.0 / Z_KO, H as f64 / 2.0 / Z_KO);
+            let edge_x = (view.0 - half_w).abs() < 1e-9 || (view.0 - (PAGE_W - half_w)).abs() < 1e-9;
+            let edge_y = (view.1 - half_h).abs() < 1e-9 || (view.1 - (PAGE_H - half_h)).abs() < 1e-9;
+            let (sx0, sy0, sx1, sy1) = FRAMED;
+            let rim_x = (sx - r - f64::from(sx0)).abs() < 1e-6 || (sx + r - f64::from(sx1)).abs() < 1e-6;
+            let rim_y = (sy - r - f64::from(sy0)).abs() < 1e-6 || (sy + r - f64::from(sy1)).abs() < 1e-6;
             assert!(
-                (sx - mx).abs() < 1e-6 && (sy - my).abs() < 1e-6,
-                "{}: ball {by} at ({sx}, {sy}), not in the middle of the frame",
+                (sx - mx).abs() < 1e-6 || edge_x || rim_x,
+                "{}: ball {by} at {sx} across",
                 name(m)
             );
             assert!(
-                r > 38.0 && r < 44.0,
-                "{}: ball {by} is {r} pixels across its radius",
+                (sy - my).abs() < 1e-6 || edge_y || rim_y,
+                "{}: ball {by} at {sy} down",
                 name(m)
             );
         }
@@ -677,60 +568,61 @@ fn ko_closes_up_at_1_8() {
     );
 }
 
-/// At each aim the camera pulls back to show the shooter and its target together (CT3), in 3D: at the view the aim's
-/// glide ends on, each stands whole in the camera's frame (the safe zone under the top bar and the beat dots, R35,
-/// R41), the shooter and the ball it aims at, or for a special that picks its own balls, the balls it hits. The aim is
-/// no closer than the follow's end, so from the aim the camera only pushes in to the landing.
+/// At each aim the camera frames the shooter and its target ring (as big as the shot's reach) into the safe zone under
+/// the top bar and the beat dots (R35, R41); only where the two lie too far apart to fit in it even at the whole page's
+/// zoom are they on the screen round it, as far as they lie on the page.
 #[test]
-fn aims_show_shooter_and_target() {
-    let mut aims = 0;
+fn aim_shows_shooter_and_ring() {
+    let (mut aims, mut too_wide) = (0, 0);
     for m in MATCHES.iter() {
         let keys = cam_plan(m);
         for turn in turn_shots(m) {
-            let shooter = turn.ball.expect("a shooter");
+            let (Some(shooter), Some(ring)) = (turn.ball, ring_of(m, turn)) else {
+                continue;
+            };
+            aims += 1;
+            let me = &m.balls[shooter];
+            let on = [[me.x, me.y, BALL_R], ring];
             // the view the aim's glide ends on, before the shot lands
             let aim = (keys.iter())
                 .find(|k| k.t > turn.t_aim && k.t < turn.t_one)
                 .expect("the aim's key");
-            let mut shown = vec![shooter];
-            match &turn.aim {
-                Some(target) => shown.push(target.ball),
-                None => shown.extend(turn.hits.iter().filter(|h| h.t >= turn.t_one).map(|h| h.ball)),
-            }
-            for b in shown {
-                let ball = &m.balls[b];
-                let bx = ball_box(aim.view(), ball.x, ball.y);
+            let b = screen_box(aim.view(), &on);
+            let (x0, y0, x1, y1) = FRAMED;
+            if b[2] - b[0] <= f64::from(x1 - x0) && b[3] - b[1] <= f64::from(y1 - y0) {
                 assert!(
-                    in_frame(bx),
-                    "{}: turn {} aims with ball {b} at {bx:?} through {:?}",
+                    in_frame(b),
+                    "{}: turn {} frames its shooter and ring at {b:?}",
                     name(m),
-                    turn.n,
-                    aim.view()
+                    turn.n
+                );
+            } else {
+                too_wide += 1;
+                assert_eq!(aim.z, Z_MIN, "{}: turn {}", name(m), turn.n);
+                let (left, top) = to_screen(aim.view(), 0.0, 0.0);
+                let (right, bottom) = to_screen(aim.view(), PAGE_W, PAGE_H);
+                let on_page = [b[0].max(left), b[1].max(top), b[2].min(right), b[3].min(bottom)];
+                assert!(
+                    on_page[0] >= 0.0 && on_page[1] >= 0.0 && on_page[2] <= W as f64 && on_page[3] <= H as f64,
+                    "{}: turn {} shows its shooter and ring at {b:?}",
+                    name(m),
+                    turn.n
                 );
             }
-            assert!(
-                aim.z >= Z_MIN - 1e-12 && aim.z <= Z_FOLLOW + 1e-12,
-                "{}: turn {} aims at zoom {}",
-                name(m),
-                turn.n,
-                aim.z
-            );
-            aims += 1;
         }
     }
-    assert!(aims > 500, "{aims} aims");
+    assert!(
+        aims > 0 && too_wide * 20 < aims,
+        "{too_wide} of {aims} aims too wide for the camera's frame"
+    );
 }
 
-/// On the one the camera punches in on the landing (CI1) to Boxing's own framing or a little closer, a zoom from 1.0
-/// to 1.2, with the landing in the camera's frame as the punch starts and when it is done (in 3D, at the balls'
-/// height, where the shots fly and land): every turn's first landing. From then on the zoom stays on the hit (CR1;
-/// a special's hops along its later hits keep it) to the turn's end, where the next aim starts, but on the K.O.'s
-/// turn, which pushes in for its close-up. A wide special (a beam, a wave, a big ring, a fan, every ball) keeps its
-/// wide frame instead (CS4): its punch, a little closer round the frame's middle, keeps its landing in the frame, and
-/// so does its view on the one where its aim framed it (where the aim is not the whole page).
+/// On the one the camera's punch lands on the landing, which is in the safe zone under the top bar and the beat dots as
+/// the punch starts (for a wide special, framed whole at its aim, where its aim fits in it) and when it is done (R35,
+/// R41).
 #[test]
-fn landings_push_in() {
-    let (mut pushed, mut wide_ones) = (0, 0);
+fn the_landing_is_in_the_safe_zone() {
+    let mut landings = 0;
     for m in MATCHES.iter() {
         let keys = cam_plan(m);
         let stop = m.clock.bar / 16.0;
@@ -738,50 +630,27 @@ fn landings_push_in() {
             let Some([x, y]) = landing(m, turn) else {
                 continue;
             };
-            let framed = |t: f64| {
-                let (sx, sy) = point_3d(cam_at(&keys, t), x, y);
+            landings += 1;
+            let at = |t: f64| {
+                let (sx, sy) = to_screen(cam_at(&keys, t), x, y);
                 in_frame([sx, sy, sx, sy])
             };
-            let (one, done) = (turn.t_one, turn.t_one + stop);
-            assert!(framed(done), "{}: turn {} after the punch", name(m), turn.n);
-            if wide(turn) {
-                wide_ones += 1;
-                assert!(
-                    framed(one) || cam_at(&keys, one).2 == Z_MIN,
-                    "{}: turn {} on the one",
-                    name(m),
-                    turn.n
-                );
-                continue;
-            }
-            pushed += 1;
-            assert!(framed(one), "{}: turn {} on the one", name(m), turn.n);
-            let z = cam_at(&keys, done).2;
+            assert!(at(turn.t_one + stop), "{}: turn {} after the punch", name(m), turn.n);
             assert!(
-                (1.0..=1.2).contains(&z),
-                "{}: turn {} lands at zoom {z}",
+                at(turn.t_one) || (wide(turn) && cam_at(&keys, turn.t_one).2 == Z_MIN),
+                "{}: turn {} on the one",
                 name(m),
                 turn.n
             );
-            if m.ko_turn != Some(turn.n) {
-                for k in 0..=32 {
-                    let t = done + (turn.t_end - done) * f64::from(k) / 32.0;
-                    assert_eq!(cam_at(&keys, t).2, z, "{}: turn {} at {t} s", name(m), turn.n);
-                }
-            }
         }
     }
-    assert!(
-        pushed > 300 && wide_ones > 20,
-        "{pushed} landings pushed in on, {wide_ones} wide"
-    );
+    assert!(landings > 0);
 }
 
 /// As the camera follows a shot, the shot's head stays on the screen all the way from the shooter to its landing,
-/// and in the safe zone in all but a few follows (R35), in 3D, at the balls' height where it flies. The camera frames
-/// the shot's way at its aim and its landing at its end, not each moment between: a head flying up ahead of the
-/// camera leaves its frame (the safe zone under the top bar and the beat dots, R41) for a moment in about one follow
-/// in ten.
+/// and in the safe zone in all but a few follows (R35). The camera frames the shot's way at its aim and its landing at
+/// its end, not each moment between: a head flying up ahead of the camera leaves its frame (the safe zone under the top
+/// bar and the beat dots, R41) over the top for a moment, under the top bar, in about one follow in ten.
 #[test]
 fn the_head_stays_on_screen() {
     let (mut follows, mut out_of_safe, mut out_of_frame) = (0, 0, 0);
@@ -801,7 +670,7 @@ fn the_head_stays_on_screen() {
             for k in 0..=96 {
                 let t = launch + (turn.t_one - launch) * f64::from(k) / 96.0;
                 let [x, y] = shot_pos(tr, turn.t_one, m.clock.bar, t).expect("flying");
-                let (sx, sy) = point_3d(cam_at(&keys, t), x, y);
+                let (sx, sy) = to_screen(cam_at(&keys, t), x, y);
                 assert!(
                     (0.0..=W as f64).contains(&sx) && (0.0..=H as f64).contains(&sy),
                     "{}: turn {}'s head at ({sx}, {sy}) at {t} s",
@@ -826,15 +695,15 @@ fn the_head_stays_on_screen() {
 }
 
 /// The camera frames what it shows below the top bar and the beat dots (R41), so no framing it settles on puts a
-/// ball's middle under them, in 3D: wherever a ball stands on the page, the view on it at every zoom (a follow's, a
-/// punch's, the K.O.'s close-up) and an aim's view of it, alone or with a ring round another ball, keep its middle
-/// below the dots; and on the sample's matches, so does each aim for its shooter and its target, each punch for its
-/// landing and the K.O.'s close-up for its shooter.
+/// ball's middle under them: wherever a ball stands on the page, the view on it at every zoom (a follow's, a punch's,
+/// the K.O.'s close-up) and an aim's view of it, alone or with a ring round another ball, keep its middle below the
+/// dots; and on the sample's matches, so does each aim for its shooter and its target, each punch for its landing and
+/// the K.O.'s close-up for its shooter.
 #[test]
 fn framings_clear_the_top_bar() {
     // below the dots' plate, the lowest of the screen's parts up there (the top bar is rows 100 to 145, the dots 149
     // to 164)
-    let clear = |view: (f64, f64, f64), [x, y]: [f64; 2]| point_3d(view, x, y).1 >= f64::from(hud::DOTS[3]);
+    let clear = |view: (f64, f64, f64), [x, y]: [f64; 2]| to_screen(view, x, y).1 >= f64::from(hud::DOTS[3]);
     let zooms = [Z_MIN, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, Z_MAX, Z_KO];
     // every spot a ball's middle can stand on, and the rings round a few of them
     let spot = |i: u32, j: u32, n: u32| {
@@ -1006,31 +875,24 @@ fn first_frame_is_the_whole_page() {
             assert_eq!(cover.px(x, y), &DESK, "({x}, {y})");
         }
     }
-    // under the card: the whole page in the middle of the screen, the desk round it (the flat page's drawing at the
-    // whole page's zoom, 0.46: from about 14 to 346 across and 173 to 467 down)
+    // under the card: at zoom 0.5 the page fills the screen across, from 160 to 480 down; the desk above and below
     let view = pic.camera(0.0);
     assert_eq!(view, WHOLE);
     let (frame, _) = pic.draw(picture_time(m, 0.0), view);
-    let ((left, top), (right, bottom)) = (to_screen(WHOLE, 0.0, 0.0), to_screen(WHOLE, PAGE_W, PAGE_H));
-    // whether the pixel's middle is on the page, grown by `by` pixels on every side
-    let on_page = |x: usize, y: usize, by: f64| {
-        let (x, y) = (x as f64 + 0.5, y as f64 + 0.5);
-        x > left - by && x < right + by && y > top - by && y < bottom + by
-    };
-    let (mut sum, mut n) = ([0.0; 3], 0.0);
-    for y in 0..H {
+    for y in (0..H).filter(|&y| !(158..=481).contains(&y)) {
         for x in 0..W {
-            if !on_page(x, y, 2.0) {
-                assert_eq!(frame.px(x, y), &DESK, "({x}, {y})");
-            } else if on_page(x, y, -2.0) {
-                for (s, &v) in sum.iter_mut().zip(frame.px(x, y)) {
-                    *s += f64::from(v);
-                }
-                n += 1.0;
-            }
+            assert_eq!(frame.px(x, y), &DESK, "({x}, {y})");
         }
     }
-    assert!(n > 300.0 * 280.0, "{n} pixels of the page");
+    let (mut sum, mut n) = ([0.0; 3], 0.0);
+    for y in 162..478 {
+        for x in 2..W - 2 {
+            for (s, &v) in sum.iter_mut().zip(frame.px(x, y)) {
+                *s += f64::from(v);
+            }
+            n += 1.0;
+        }
+    }
     let mean = sum.map(|s| s / n);
     for (k, (&v, &p)) in mean.iter().zip(&PAPER).enumerate() {
         // paper, a little darker for the staves, the clefs and the cover
@@ -2317,15 +2179,14 @@ fn the_map_boxes_the_view() {
 }
 
 /// The mini-map fades with the zoom (R48): none of it shows where the view shows the whole page or nearly all of it
-/// (zoom 0.6 and less: five sixths of the page's width or more on the flat page), all of it from 0.65 (where the flat
-/// page's follow cam ended a shot followed from the whole page; it now follows to 1.0), eased between. Over the video
-/// it follows the camera's glides: where the camera holds after a glide, the map shows as much as that zoom lets it, or
-/// none where it gives way to a ball the camera frames under it (R53, `the_map_clears_what_the_camera_frames`); through
-/// a glide it eases there with the camera, so it changes only while the camera moves and never faster than an eased
-/// fade over an eighth note; and the punch on a hit (a sixteenth) does not move it, so it never comes or goes in that
-/// blink: through the punch and the hold after it, it shows what it showed as the punch started. Over the sample at 30
-/// fps, with holds on the whole page (no map), on K.O. close-ups (the whole map), after punches, and where the map
-/// gives way.
+/// (zoom 0.6 and less: five sixths of the page's width or more), all of it from the zoom a shot followed from the whole
+/// page ends its follow at (0.65), eased between. Over the video it follows the camera's glides: where the camera
+/// holds after a glide, the map shows as much as that zoom lets it, or none where it gives way to a ball the camera
+/// frames under it (R53, `the_map_clears_what_the_camera_frames`); through a glide it eases there with the camera, so
+/// it changes only while the camera moves and never faster than an eased fade over an eighth note; and the punch on a
+/// hit (a sixteenth) does not move it, so it never comes or goes in that blink: through the punch and the hold after
+/// it, it shows what it showed as the punch started. Over the sample at 30 fps, with holds on the whole page (no map),
+/// on K.O. close-ups (the whole map), after punches, and where the map gives way.
 #[test]
 fn the_map_fades_with_the_zoom() {
     for z in [Z_MIN, 0.55, 0.6] {
@@ -2396,7 +2257,7 @@ fn the_map_fades_with_the_zoom() {
         }
     }
     assert!(
-        whole_page > 1000 && close_ups > 100 && after_punches > 1000 && given_way > 300,
+        whole_page > 1000 && close_ups > 100 && after_punches > 1000 && given_way > 1000,
         "holds: {whole_page} on the whole page, {close_ups} on close-ups, {after_punches} after punches, {given_way} \
          where the map gives way"
     );
@@ -2408,12 +2269,10 @@ fn the_map_fades_with_the_zoom() {
 /// key as the hit lands and at the key the camera settles on after it (for the hit on the one, the follow's end and the
 /// punch's; for a later one, the hold on the hit, or the hop a special makes to it), nor where a wide special's pull
 /// back to fit what it hit ends, if the ball still stands as it starts; nor the ball the K.O.'s close-up holds. The
-/// sample puts the aims' balls in the map's corner often, mostly at the whole page's zoom; the hits less often, as the
-/// follow cam centres the hit it zooms in on (mostly a wide special's, near the whole page's zoom).
+/// sample puts them in the map's corner often: the aims mostly at the whole page's zoom, the hits zoomed in.
 /// On the screen, a shooter aiming from the map's corner of a whole-page view shows as the page draws it, with no map
 /// over it (as the T17 sample's third trumpet in its turns 6 and 10), and so does the ball hit deepest in the map's
-/// corner while the camera is zoomed in far enough for R48 to show some of the map (SOPRANO SAX v ENGLISH HORN's
-/// ball 2 in its turn 9, at zoom 0.63).
+/// corner while the camera is zoomed in on it (as that trumpet in turn 9).
 #[test]
 fn the_map_clears_what_the_camera_frames() {
     let [x0, y0, x1, y1] = minimap::MAP;
@@ -2446,7 +2305,7 @@ fn the_map_clears_what_the_camera_frames() {
     // the shooter)
     let mut deepest: Option<(f64, usize, f64, usize)> = None;
     // the hit whose ball lies deepest under the map where the camera settles on it zoomed in (to where R48 alone shows
-    // some of the map): (its share there, the match, the time the camera settles, the ball)
+    // the whole map): (its share there, the match, the time the camera settles, the ball)
     let mut deepest_hit: Option<(f64, usize, f64, usize)> = None;
     for (k, m) in MATCHES.iter().enumerate() {
         let (keys, framing) = camera::framed_plan(m);
@@ -2524,7 +2383,7 @@ fn the_map_clears_what_the_camera_frames() {
                 }
                 hits_cornered += usize::from(seen);
                 let (key, depth) = (keys[settled], under(keys[settled].view(), b));
-                if minimap::by_zoom(key.z) > 0.0 && deepest_hit.is_none_or(|(d, ..)| depth > d) {
+                if minimap::by_zoom(key.z) >= 1.0 && deepest_hit.is_none_or(|(d, ..)| depth > d) {
                     deepest_hit = Some((depth, k, key.t.max(h.t), h.ball));
                 }
             }
@@ -2603,10 +2462,10 @@ fn the_map_clears_what_the_camera_frames() {
             && cornered > 50
             && close_ups >= 10
             && hits > 1000
-            && hits_cornered > 20
+            && hits_cornered > 50
             && pull_backs > 50
-            && pulls_cornered >= 1
-            && given_way >= 3,
+            && pulls_cornered >= 5
+            && given_way > 50,
         "{framed} balls framed at aims, {cornered} of them under the map's corner; {hits} hits, {hits_cornered} of \
          them under it ({feet} with their number's foot on it); {pull_backs} pull backs, {pulls_cornered} balls under \
          it where they end; {close_ups} close-ups; the map gives way {given_way} times"

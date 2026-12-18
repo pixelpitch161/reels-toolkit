@@ -6,18 +6,15 @@
 //! - [`paper`]: the page as printed (paper, staves, clefs, the cover in ink), drawn once at twice the page's size and
 //!   sampled through the camera.
 //! - [`preview`]: the empty page, before the first turn, for the desk's Page row.
-//! - [`camera`]: the follow cam, Boxing's camera over the page lying flat ([`camera::world`], [`camera::project`]): its
-//!   plan ([`cam_plan`], [`cam_at`]) and the hit stop ([`picture_time`]).
+//! - [`camera`]: the follow cam's plan ([`cam_plan`], [`cam_at`]) and the hit stop ([`picture_time`]).
 //! - [`looks`]: how each fighter's shots look ([`shot_look`]) and the ink they and everything on the page are drawn in.
 //! - `shots`, `balls` and `specials`: what lives on the page, drawn over it at the picture's time: the holes shots bite
 //!   and the cover they write, the shots in flight, the balls with their rings, pops and states, and each special's
 //!   own sight, its marks and its banner.
 //!
-//! A view (`cx`, `cy`, `z`) is the camera looking at the page point (`cx`, `cy`) with the zoom `z`. The follow cam
-//! frames it in 3D ([`camera::world`]: Boxing's camera aimed there from 27.5 / `z` away), where the whole page shows at
-//! 0.46 ([`camera::Z_MIN`]). The page is still drawn flat through the same view, as
-//! `sx = (x - cx) * z + 180`, `sy = (y - cy) * z + 320` ([`camera::to_screen`]): 0.5 lays the page's width across the
-//! screen, the desk above and below it. Everything on the page is drawn on the picture's time, which the hit stop holds
+//! A frame maps the page to the screen as `sx = (x - cx) * z + 180`, `sy = (y - cy) * z + 320`
+//! ([`camera::to_screen`]), the camera looking at the page point (`cx`, `cy`) with the zoom `z`: 0.5 shows the whole
+//! page, the desk above and below it. Everything on the page is drawn on the picture's time, which the hit stop holds
 //! still for a sixteenth note on each turn's first hit; the music never stops for it.
 //!
 //! What lives on the page (balls, holes, shots, specials) is drawn over this on the picture's time; what sits on the

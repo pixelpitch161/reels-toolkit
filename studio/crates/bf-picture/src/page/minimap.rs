@@ -10,7 +10,7 @@
 use bf_barfight::Match;
 use bf_barfight::page::BALL_R;
 
-use super::camera::{CamKey, WHOLE, to_page, to_screen};
+use super::camera::{CamKey, PUSH, WHOLE, Z_MIN, to_page, to_screen};
 use super::hud::{RED, note, number_foot, rect};
 use super::looks::INK_COL;
 use super::{BarPicture, Draw, cards, paper};
@@ -28,10 +28,9 @@ const VIEW: (f64, f64, f64) = (1185.0, -705.0, 2.0 / 15.0);
 /// The zoom at and below which the map is gone (ruling R48): a view there shows five sixths of the page's width or
 /// more, and all of its height, nearly all of the page, which needs no map.
 const GONE: f64 = 0.6;
-/// The zoom from which the map is whole (ruling R48): where the flat page's follow cam ended a shot followed from the
-/// whole page (0.5 and its push of 0.15). The follow cam now ends every follow at 1.0 and punches in to 1.12, both
-/// past it, so the punch on a hit never changes the map.
-const WHOLE_AT: f64 = 0.65;
+/// The zoom from which the map is whole: where a shot followed from the whole page ends its follow (the whole page's
+/// zoom and the follow's push), so the punch on its hit never changes the map.
+const WHOLE_AT: f64 = Z_MIN + PUSH;
 
 /// How much of the map shows through a view at the zoom `z` (ruling R48): none at [`GONE`] and below, all of it from
 /// [`WHOLE_AT`], eased between.
