@@ -550,22 +550,26 @@ pub fn pick_theme(rule: &Rule, recommended: &[String], offered: &[String], used:
         .cloned()
 }
 
-/// The arenas of the videos made, newest first.
+/// The arenas of the boxing videos made, newest first. A Bar Fight has no arena (its video's facts keep the draft's
+/// leftover one), so its videos are not counted.
 pub fn recent_venues(history: &History) -> Vec<String> {
     history
         .newest_first()
         .into_iter()
-        .filter_map(|f| f.video.as_ref().map(|v| v.venue.clone()))
+        .filter_map(|f| f.video.as_ref())
+        .filter(|v| v.game == Game::Boxing)
+        .map(|v| v.venue.clone())
         .collect()
 }
 
-/// The moods of the Main Event videos made, newest first.
+/// The moods of the Main Event boxing videos made, newest first (a Bar Fight's video has no mood: see
+/// [`recent_venues`]).
 pub fn recent_moods(history: &History) -> Vec<String> {
     history
         .newest_first()
         .into_iter()
         .filter_map(|f| f.video.as_ref())
-        .filter(|v| v.venue == VENUES[1])
+        .filter(|v| v.game == Game::Boxing && v.venue == VENUES[1])
         .filter_map(|v| v.mood.clone())
         .collect()
 }
@@ -1159,6 +1163,32 @@ mod tests {
         assert_eq!(recent_venues(&history), [s(VENUES[4]), s(main), s(main)]);
         assert_eq!(recent_moods(&history), [s(VENUE_MOODS[1]), s(VENUE_MOODS[2])]);
         assert_eq!(themes_since(&history, 200), [s("march"), s("jazz"), s("rock")]);
+    }
+
+    /// The house rules' arenas and moods are boxing's: a Bar Fight has none (its video's facts keep the draft's
+    /// leftover arena and mood), so a Bar Fight video never counts as an arena or a mood used (final review C, Task 23
+    /// #1).
+    #[test]
+    fn a_bar_fight_video_uses_no_arena_or_mood() {
+        let main = VENUES[1];
+        let bar_fight = |id: u64, made: u64, venue: &str, mood: Option<&str>| {
+            let mut f = video(id, made, venue, mood, "jazz");
+            if let Some(v) = f.video.as_mut() {
+                v.game = Game::BarFight;
+            }
+            f
+        };
+        let history = History {
+            fights: vec![
+                video(1, 100, main, Some(VENUE_MOODS[2]), "old"),
+                bar_fight(2, 300, VENUES[4], None),
+                bar_fight(3, 400, main, Some(VENUE_MOODS[1])),
+                video(4, 200, VENUES[7], None, "rock"),
+            ],
+            next_id: 5,
+        };
+        assert_eq!(recent_venues(&history), [s(VENUES[7]), s(main)]);
+        assert_eq!(recent_moods(&history), [s(VENUE_MOODS[2])]);
     }
 
     fn pair(stage: Stage) -> RunPair {
