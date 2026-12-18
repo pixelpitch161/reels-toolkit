@@ -277,11 +277,11 @@ fn fixed_of(job: &Job) -> Vec<String> {
         .collect()
 }
 
-/// Why no fight fits, in words: "No fight fits: ..." with the balance's reason when it balanced
+/// Why no fight fits, in words: "No fight fits: ..." with the balance's reason in `game` when it balanced
 /// (`model::health::reason`), else the seeds checked.
-fn no_fit_words(stats: Option<&BalanceStats>, checked: u64, one_lead_change: bool) -> String {
+fn no_fit_words(stats: Option<&BalanceStats>, game: Game, checked: u64, one_lead_change: bool) -> String {
     let reason = match stats {
-        Some(stats) if stats.fit_rate <= 0.0 || !stats.fit_rate.is_finite() => health::reason(stats),
+        Some(stats) if stats.fit_rate <= 0.0 || !stats.fit_rate.is_finite() => health::reason(stats, game),
         _ => format!(
             "none of {} ends between 49 and 53 s with {}.",
             crate::wording::plural(checked, "fight checked", "fights checked"),
@@ -612,7 +612,7 @@ impl AppState {
                 }
                 if fits.is_empty() {
                     p.stage = Stage::NoFit {
-                        reason: no_fit_words(stats.as_ref(), checked, p.one_lead_change),
+                        reason: no_fit_words(stats.as_ref(), p.show.game, checked, p.one_lead_change),
                     };
                 } else {
                     p.order = story::different_order(&fits);

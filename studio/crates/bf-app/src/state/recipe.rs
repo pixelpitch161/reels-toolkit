@@ -25,23 +25,23 @@ impl ViewModel {
         if self.balance.running.is_some() {
             return Health::Checking;
         }
+        let (book, game) = (&self.health.book, self.draft.game);
         if let Some(stats) = &self.balance.stats {
-            return health::judge(stats);
+            return health::judge(stats, game);
         }
         let [a, b] = self.draft.fighters.clone();
         let flipped = [b.clone(), a.clone()];
-        let (book, game) = (&self.health.book, self.draft.game);
         if let Some(row) = book.get_in(&self.draft.fighters, game, &self.health.version) {
             return match &row.failed {
                 Some(reason) => Health::CantMake { reason: reason.clone() },
-                None => health::judge(&row.stats),
+                None => health::judge(&row.stats, game),
             };
         }
         if let Some(row) = book.get_in(&flipped, game, &self.health.version) {
             // the check's left is this draft's right
             return match &row.failed {
                 Some(reason) => Health::CantMake { reason: reason.clone() },
-                None => match health::judge(&row.stats) {
+                None => match health::judge(&row.stats, game) {
                     Health::Fair { left_share } => Health::Fair {
                         left_share: 1.0 - left_share,
                     },

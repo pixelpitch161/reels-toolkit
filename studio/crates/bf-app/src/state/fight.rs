@@ -613,7 +613,7 @@ impl AppState {
     /// is kept, whatever its numbers. A balance's own numbers never come here, so a pair that cannot be made fair is
     /// balanced once.
     pub(super) fn measured(&mut self, stats: BalanceStats, fx: &mut Vec<Effect>) {
-        let fair = matches!(health::judge(&stats), Health::Fair { .. });
+        let fair = matches!(health::judge(&stats, self.vm.draft.game), Health::Fair { .. });
         let kept = self.keeps_handicap();
         self.numbers(stats);
         if !fair && !kept && !self.balance_stopped && self.vm.balance.running.is_none() {

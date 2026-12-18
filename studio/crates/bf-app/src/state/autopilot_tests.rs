@@ -1078,6 +1078,41 @@ fn a_refused_pick_fails_its_pair_and_the_run_ends() {
     assert_eq!(awake, [false], "the PC may sleep again");
 }
 
+/// A pair the owner switched to Bar Fight that no fight fits says why in its game's words: with its K.O.s in the
+/// window and its lead changes there, its own rules (final review C, Minor 1).
+#[test]
+fn a_bar_fight_pair_with_no_fit_names_its_own_rules() {
+    let mut s = planning();
+    let fighters = s.vm.autopilot.plan.pairs()[0].fighters.clone();
+    act(
+        &mut s,
+        A::SetGame {
+            fighters,
+            game: Game::BarFight,
+        },
+    );
+    act(&mut s, A::SetTrust(Trust::RenderBest));
+    act(&mut s, A::Start);
+    s.apply(Event::Found {
+        run: 1,
+        pair: 0,
+        handicap: [1.2, 0.9],
+        stats: Some(BalanceStats {
+            fit_rate: 0.0,
+            ..sample::stats()
+        }),
+        fits: Vec::new(),
+        checked: 4_096,
+        captions: sample::captions(),
+    });
+    assert_eq!(
+        stage(&s, 0),
+        Stage::NoFit {
+            reason: w("No fight fits: No test fight has every ball shoot and both sides fire their LV2 and LV3.")
+        }
+    );
+}
+
 #[test]
 fn a_pair_with_no_fit_goes_to_the_summary_and_the_run_goes_on() {
     let mut s = planning();
