@@ -32,6 +32,10 @@ pub struct Rig {
     pub points: Vec<(V3, V3, f64)>,
     /// How much the spill lights the crowd (Boxing: 0.48, up to 0.76 for the winner).
     pub spill: f64,
+    /// Beat glows: (world point, colour 0-255), each a 16 px glow pulsing `0.35 + 0.15 beat_pulse(t, 0.2, 0.12)`
+    /// in the glow stage, as Boxing's side lights glow (`Kit::rig` puts its two side lights here, in their
+    /// sides' colours).
+    pub glows: Vec<(V3, V3)>,
 }
 
 /// The spot: where it hangs, where it aims, its cone (cosines of the outer and inner edge, Boxing's
@@ -59,11 +63,19 @@ impl Rig {
             .push((floor.to_world(at.0, at.1, at.2), rgb, r * floor.scale()));
     }
 
+    /// Moves the spot's aim toward floor point `at` (on the floor's top) by `share` (0: stays, 1: aims there), e.g.
+    /// following the camera's middle so the pool of light travels with the view. The spot itself stays.
+    pub fn aim_share(&mut self, floor: &Floor, at: (f64, f64), share: f64) {
+        let to = floor.to_world(at.0, at.1, 0.0);
+        let aim = self.spot.aim;
+        self.spot.aim = std::array::from_fn(|c| aim[c] + (to[c] - aim[c]) * share);
+    }
+
     /// The rig as `lighting::Lights` for `lighting::shade` (the spot as the "spot" key light, from the aim toward
     /// the spot, as `lights_base`), with the view set.
     pub fn lights(&self, view: &View) -> Lights {
         let mut l = Lights::new(self.amb, self.sky);
-        l.view = view.cam().view();
+        l.view = view.toward_eye();
         let d = v3::sub(self.spot.pos, self.spot.aim);
         l.key("spot", v3::div(d, v3::norm(d)), self.spot.rgb);
         for &(pos, rgb, r) in &self.points {
@@ -77,7 +89,8 @@ impl Kit {
     /// Boxing's light rig for this floor at time `t`: `lights_base`'s ambient and sky; the spot at `scene::SPOT`
     /// aimed at the floor's middle; the two side lights at Boxing's red and blue corner lights' places (left and
     /// right of the middle at post height and 0.35 more, radius 2.6), coloured `side / max(side)` x 1.1 and
-    /// pulsing `1 + 0.25 beat_pulse(t, 0.2, 0.12)` as Boxing's do (`sides[0]` on the left). On a floor whose
+    /// pulsing `1 + 0.25 beat_pulse(t, 0.2, 0.12)` as Boxing's do (`sides[0]` on the left), each with Boxing's
+    /// beat glow in its side's colour ([`Rig::glows`]). On a floor whose
     /// half-diagonal is larger than the ring's (`AP * sqrt 2`, 5.12), the spot and the side lights (their places
     /// and radii) are moved out by the ratio, so the cone still covers the floor and the lights fall off the same
     /// way.
@@ -88,7 +101,7 @@ impl Kit {
         let m = (half_diag / (scene::AP * scene::S2)).max(1.0);
         let rk = 1.0 + 0.25 * self.grid.beat_pulse(t, 0.2, 0.12);
         let corner = scene::to_world(CORNERS[RED][0], CORNERS[RED][1], POST_H + 0.35);
-        let points = sides
+        let points: Vec<(V3, V3, f64)> = sides
             .iter()
             .zip([-1.0, 1.0])
             .map(|(side, lr)| {
@@ -108,6 +121,11 @@ impl Kit {
                 cos: scene::spot_cos(),
                 rgb: SPOT_RGB,
             },
+            glows: points
+                .iter()
+                .zip(sides)
+                .map(|(p, side)| (p.0, side.map(f64::from)))
+                .collect(),
             points,
             spill: SPILL,
         }

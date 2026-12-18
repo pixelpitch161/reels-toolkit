@@ -1,8 +1,33 @@
-//! The glass balls: [`BallArt`] (once per video) and [`Ball`] (each frame). The kit's frame does not draw them yet:
-//! the ball's pixels, its depth test and its shadows join with the kit's glass-ball task.
+//! The glass balls: [`BallArt`] (once per video), [`Ball`] (each frame), and how the kit draws one: Boxing's own
+//! ball pixels (`ring::ball::paint`, lifted from `PictureCtx::draw_ball`) at the scene's centre, radius and depth,
+//! with a depth test against what the frame already holds.
+//!
+//! **Shaded as Boxing shades it, placed by the scene.** Boxing's ball is drawn in screen space for its portrait
+//! camera (pitch 58, yaw 0): the glass's light bands come from a fixed light direction on the screen (the spot
+//! above and behind, `-0.25 dx - 0.55 dy + 0.6 nz`), the highlight sits up and to the left, and the instrument is a
+//! sprite drawn by its own sprite camera (`sprite::render_sprite`). None of it reads the scene's camera: the scene
+//! gives only the ball's screen centre, its radius in pixels and its camera depth. So the kit calls the same
+//! `paint` with those three from any view (Boxing's, a straight-down [`Kit::ortho_view`], a front-on stage) and a
+//! ball looks as it does in Boxing's ring: the highlight never moves to the middle and the instrument is never
+//! seen from above.
 
-use crate::look::Look;
-use crate::sprite::Mesh;
+use bf_core::{dmath, py};
+
+use super::{Kit, View};
+use crate::camera::V3;
+use crate::config::{H, W};
+use crate::img::Img;
+use crate::look::{BallSprite, DrawnBall, GlassPx, Look, Tint};
+use crate::np;
+use crate::raster::Frame;
+use crate::ring::ball::{GlassBall, GlassHooks, paint, patch};
+use crate::scene::{self, R_BALL};
+use crate::sprite::{self, Mesh, SpriteKey};
+use crate::ui::round_i32;
+
+/// How much nearer than a ball's sphere a pixel the frame already holds must be to stay in front of it, as a part
+/// of the sphere's depth (so a ball resting on a surface keeps its bottom edge).
+const TIE: f64 = 1e-5;
 
 /// One fighter's glass ball, as Boxing draws it: its look (only the look's fixed answers are read: `glass`,
 /// `sprite_k`, `sprite`; never a per-frame hook), its model, its colours and its roster view.
@@ -18,7 +43,7 @@ pub struct BallArt {
 /// A ball this frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ball {
-    /// Which `BallArt` (index into `Kit::new`'s `balls`).
+    /// Which `BallArt` (index into `Kit::new`'s `balls`; a ball whose art is not there is not drawn).
     pub art: usize,
     /// Its centre, floor point (x, y, h of the centre). Anywhere: over the floor, off it, below it.
     pub at: (f64, f64, f64),
@@ -26,19 +51,22 @@ pub struct Ball {
     pub scale: f64,
     /// Boxing's `glow` (0 at rest; lights the instrument and the rim, and files a glow).
     pub glow: f64,
-    /// The instrument's yaw in degrees; `None`: Boxing's wobble from the position.
+    /// The instrument's yaw in degrees; `None`: Boxing's wobble from the position (the art's yaw centre plus its
+    /// swing times `sin(1.25 sx + 0.45 sz)` of the ball's world point in Boxing's ring axes, `scene::to_ring`).
     pub yaw: Option<f64>,
     /// Added to the art's roll (a tilt).
     pub roll: f64,
-    /// Boxing's `sink` (0..1: sinks, darkens).
+    /// Boxing's `sink` (0..1: sinks by 0.75 sink radii, shrinks by 0.35 sink, darkens).
     pub sink: f64,
     /// Squash and stretch about its bottom (Boxing's `sx`, `sy`), or `None`.
     pub squash: Option<(f64, f64)>,
-    /// A tint over its colour (multiplier), or `None`.
+    /// A tint over its colour (multiplier), or `None`: as a Boxing look's `ball_tint`, it colours the glass and
+    /// the rim.
     pub tint: Option<[f64; 3]>,
-    /// Casts the spot's shadow on the surfaces under it.
+    /// Casts the spot's shadow on the surfaces under it. (Not drawn yet: the kit's shadow task, 2b, draws it.)
     pub shadow: bool,
-    /// A soft contact shadow on the surface under it (for a ball that floats; within 1.9 radii, ambient x 0.5).
+    /// A soft contact shadow on the surface under it, fading as it rises. (Not drawn yet: the kit's shadow task,
+    /// 2b, draws it.)
     pub contact: bool,
     pub visible: bool,
 }
@@ -59,6 +87,223 @@ impl Ball {
             shadow: true,
             contact: true,
             visible: true,
+        }
+    }
+}
+
+/// The kit's [`GlassHooks`]: no look's per-frame hook is asked (the glass and the lit sprite stay as `paint` makes
+/// them); the instrument is the art's sprite from the kit's cache under [`Kit::sprite_key`].
+struct KitGlass<'k> {
+    kit: &'k Kit,
+    art: usize,
+    yaw: f64,
+    /// 2 when the ball is drawn at twice its size (supersampled), else 1.
+    ss: u32,
+}
+
+impl<'k> GlassHooks<'k> for KitGlass<'k> {
+    fn glass_px(&mut self, _px: &GlassPx, _inner: &mut [f64; 3]) {}
+
+    fn sprite(&mut self, rp: f64, roll: f64) -> BallSprite<'k> {
+        let key = self
+            .kit
+            .sprite_key(self.art, rp / f64::from(self.ss), self.yaw, roll, self.ss);
+        let art = &self.kit.balls[self.art];
+        // the look's own sprite, else its model's (Boxing's `PictureCtx::sprite`)
+        let sprite = self.kit.sprites.get_or_draw(key, || {
+            art.look
+                .sprite(key.radius, key.yaw_deg(), key.roll_deg())
+                .unwrap_or_else(|| sprite::render_sprite(&art.mesh, key.radius, key.yaw_deg(), key.roll_deg()))
+        });
+        BallSprite { sprite, tint: None }
+    }
+
+    fn lits(&mut self) -> Vec<Tint<'k>> {
+        Vec::new()
+    }
+
+    fn after_sprite(&mut self, _arr: &mut Img<f32>, _s: (f64, f64), _rp: f64) {}
+}
+
+impl Kit {
+    /// The sprite key of art `art`'s instrument in a ball drawn `rp` px in radius on the frame: Boxing's
+    /// `PictureCtx::sprite` key (the radius `rp * sprite_k` rounded half to even, the yaw rounded half to even to a
+    /// whole number of 6-degree steps, the roll as it is), with the radius held to `sprite_min..=sprite_max`
+    /// instead of Boxing's 12..30, then times `ss` (2 for a ball drawn at twice its size) and held to what
+    /// `sprite::render_sprite` can draw.
+    pub(super) fn sprite_key(&self, art: usize, rp: f64, yaw: f64, roll: f64, ss: u32) -> SpriteKey {
+        let (lo, hi) = (f64::from(self.opts.sprite_min), f64::from(self.opts.sprite_max));
+        let r = py::round_half_even(rp * self.balls[art].look.sprite_k())
+            .min(hi)
+            .max(lo);
+        let r = ((r as u32).max(1) * ss).min(sprite::MAX_RADIUS);
+        let yaw_step = py::round_half_even(yaw / f64::from(SpriteKey::YAW_STEP_DEG));
+        SpriteKey::new(art, r, yaw_step as i32, roll)
+    }
+
+    /// Ball `k` of the shot drawn into the frame with the depth test, and where it was drawn; `None` when it is not
+    /// drawn (not visible, no such art, behind the camera, off the screen).
+    ///
+    /// The head follows `PictureCtx::draw_ball`'s: the centre lowered by `0.75 sink` radii; its screen point and
+    /// camera depth from the view ([`View::to_screen`], [`View::depth`]); the radius `R_BALL x screen px per world
+    /// unit x scale` (Boxing's `R * cam.f / pc_z * scale`), shrunk by `0.35 sink`; the squash about the bottom; the
+    /// colour times the tint; the art's glass and roll. Then `ring::ball::paint` with the kit's hooks, at twice the
+    /// size and box-filtered down when the radius is under `KitOptions::supersample_below`.
+    ///
+    /// **The depth test:** before `paint`, the ball's patch of colour and depth is kept; after it, every patch pixel
+    /// whose kept depth is nearer than the ball's sphere there (`pc_z - R_BALL scale nz`, `nz` the sphere's depth
+    /// at the pixel in radii, 0 off the disc) by more than [`TIE`] of it is put back. A ball behind a stage's front,
+    /// under a floor or behind a wall is hidden where they cover it. Boxing's own balls never go through this.
+    pub(super) fn draw_ball(&self, fr: &mut Frame, view: &View, k: usize, ball: &Ball) -> Option<DrawnBall> {
+        let art = self.balls.get(ball.art).filter(|_| ball.visible)?;
+        let floor = view.floor();
+        let (x, y, h) = ball.at;
+        let sink = ball.sink;
+        let sunk = sink != 0.0;
+        // pw = S.to_world(p[0], p[1], R * (1 - 0.75 * sink) if sink else R): the centre lowered by 0.75 sink radii
+        let h = if sunk {
+            h - 0.75 * sink * (R_BALL / floor.scale())
+        } else {
+            h
+        };
+        let pc_z = view.depth(x, y, h);
+        // behind the camera, or not a number
+        if pc_z.partial_cmp(&view.near()) != Some(std::cmp::Ordering::Greater) {
+            return None;
+        }
+        let mut s = view.to_screen(x, y, h);
+        let mut rp = R_BALL * view.px_per_world(pc_z) * ball.scale;
+        if sunk {
+            rp *= 1.0 - 0.35 * sink;
+        }
+        if !(rp.is_finite() && rp > 0.0 && s.0.is_finite() && s.1.is_finite()) {
+            return None;
+        }
+        // a squash or a stretch about the bottom of the ball
+        let ri = match ball.squash {
+            Some((sx_, sy_)) => {
+                s = (s.0, s.1 + rp * (1.0 - sy_));
+                round_i32(rp * sx_.max(sy_))
+            }
+            None => round_i32(rp),
+        };
+        patch(s, ri, W, H)?;
+        let col: V3 = std::array::from_fn(|c| f64::from(art.color[c]) * ball.tint.map_or(1.0, |t| t[c]));
+        let yaw = ball.yaw.unwrap_or_else(|| {
+            let (yc, sw, _) = art.view;
+            let w = floor.to_world(x, y, h);
+            let p = scene::to_ring(w[0], w[2]);
+            yc + sw * dmath::sin(1.25 * p.0 + 0.45 * p.1)
+        });
+        let gb = GlassBall {
+            s,
+            rp,
+            ri,
+            squash: ball.squash,
+            pc_z,
+            col,
+            glass: art.look.glass(),
+            roll: art.view.2 + ball.roll,
+            glow: ball.glow,
+            glow_np: false,
+            sink,
+            air_bias: 0.0,
+        };
+        let sphere_r = R_BALL * ball.scale;
+        let (mut arr, mut dep) = (fr.array(), fr.depth());
+        let ss = if rp < self.opts.supersample_below { 2 } else { 1 };
+        let mut hooks = KitGlass {
+            kit: self,
+            art: ball.art,
+            yaw,
+            ss,
+        };
+        if ss == 2 {
+            twice(&mut arr, &mut dep, &gb, sphere_r, &mut hooks);
+        } else {
+            depth_tested(&mut arr, &mut dep, &gb, sphere_r, &mut hooks);
+        }
+        fr.set_array(&arr, Some(&dep));
+        Some(DrawnBall { k, s, rp })
+    }
+}
+
+/// A small ball drawn at twice its size and box-filtered down: its patch on the frame is copied into a scratch
+/// picture twice as large (each pixel as 2 x 2), the ball painted there (centre, radius and patch doubled; the
+/// sprite at twice its key's radius) with the depth test, and each frame pixel of the patch set to the mean of
+/// its 2 x 2 (its depth the nearest of them). Pixels the ball does not touch come back as they were.
+fn twice(arr: &mut Img<f32>, dep: &mut Img<f32>, gb: &GlassBall, sphere_r: f64, hooks: &mut KitGlass<'_>) {
+    let Some((_, _, xa, ya, xb, yb)) = patch(gb.s, gb.ri, arr.w, arr.h) else {
+        return;
+    };
+    let (xa, ya, xb, yb) = (xa as usize, ya as usize, xb as usize, yb as usize);
+    let (w2, h2) = (2 * (xb - xa), 2 * (yb - ya));
+    let mut a2: Img<f32> = Img::new(w2, h2, 3);
+    let mut d2: Img<f32> = Img::new(w2, h2, 1);
+    for y in 0..h2 {
+        for x in 0..w2 {
+            let (fx, fy) = (xa + x / 2, ya + y / 2);
+            a2.px_mut(x, y).copy_from_slice(arr.px(fx, fy));
+            d2.px_mut(x, y)[0] = dep.px(fx, fy)[0];
+        }
+    }
+    let rp2 = gb.rp * 2.0;
+    let ri2 = match gb.squash {
+        Some((sx_, sy_)) => round_i32(rp2 * sx_.max(sy_)),
+        None => round_i32(rp2),
+    };
+    let g2 = GlassBall {
+        s: ((gb.s.0 - xa as f64) * 2.0, (gb.s.1 - ya as f64) * 2.0),
+        rp: rp2,
+        ri: ri2,
+        ..gb.clone()
+    };
+    depth_tested(&mut a2, &mut d2, &g2, sphere_r, hooks);
+    for y in ya..yb {
+        for x in xa..xb {
+            let (x2, y2) = (2 * (x - xa), 2 * (y - ya));
+            let quad = [(x2, y2), (x2 + 1, y2), (x2, y2 + 1), (x2 + 1, y2 + 1)];
+            let px = arr.px_mut(x, y);
+            for (c, v) in px.iter_mut().enumerate() {
+                let sum: f64 = quad.iter().map(|&(qx, qy)| f64::from(a2.px(qx, qy)[c])).sum();
+                *v = (sum / 4.0) as f32;
+            }
+            dep.px_mut(x, y)[0] = quad
+                .iter()
+                .map(|&(qx, qy)| d2.px(qx, qy)[0])
+                .fold(f32::INFINITY, f32::min);
+        }
+    }
+}
+
+/// `paint` with the depth test (see [`Kit::draw_ball`]), on a picture and a depth buffer of the same size.
+fn depth_tested(arr: &mut Img<f32>, dep: &mut Img<f32>, gb: &GlassBall, sphere_r: f64, hooks: &mut KitGlass<'_>) {
+    let Some((_, _, xa, ya, xb, yb)) = patch(gb.s, gb.ri, arr.w, arr.h) else {
+        return;
+    };
+    let (xa, ya, xb, yb) = (xa as usize, ya as usize, xb as usize, yb as usize);
+    let mut kept: Vec<([f32; 3], f32)> = Vec::with_capacity((xb - xa) * (yb - ya));
+    for y in ya..yb {
+        for x in xa..xb {
+            let c = arr.px(x, y);
+            kept.push(([c[0], c[1], c[2]], dep.px(x, y)[0]));
+        }
+    }
+    paint(arr, dep, gb, hooks);
+    let (sx_, sy_) = gb.squash.unwrap_or((1.0, 1.0));
+    let (rx, ry) = (gb.rp * sx_, gb.rp * sy_);
+    let mut kept = kept.into_iter();
+    for y in ya..yb {
+        for x in xa..xb {
+            let Some((c, d)) = kept.next() else { return };
+            let dx = (x as f64 + 0.5 - gb.s.0) / rx;
+            let dy = (y as f64 + 0.5 - gb.s.1) / ry;
+            let nz = np::clip(1.0 - (dx * dx + dy * dy), 0.0, 1.0).sqrt();
+            let sphere = gb.pc_z - sphere_r * nz;
+            if f64::from(d) < sphere - TIE * sphere.abs() {
+                arr.px_mut(x, y).copy_from_slice(&c);
+                dep.px_mut(x, y)[0] = d;
+            }
         }
     }
 }

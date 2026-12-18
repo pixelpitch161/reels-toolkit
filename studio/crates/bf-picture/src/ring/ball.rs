@@ -219,8 +219,9 @@ pub(crate) fn patch(s: (f64, f64), ri: i32, w: usize, h: usize) -> Option<(i32, 
 }
 
 /// A glass ball's pixels, lifted from `draw_ball` (`kit/picture.py`): the glass cells and their light bands, the
-/// instrument sprite lit by `1.06 + 0.3 glow` (`hooks.sprite`, `hooks.lits`, `hooks.after_sprite`), the rim, the dark edge, the highlight and the depth, into the `float32` picture
-/// `arr` and the depth buffer `dep` (the same size). Returns `(s, rp)`.
+/// instrument sprite lit by `1.06 + 0.3 glow` (`hooks.sprite`, `hooks.lits`, `hooks.after_sprite`), the rim, the dark
+/// edge, the highlight and the depth, into the `float32` picture `arr` and the depth buffer `dep` (the same size).
+/// Returns `(s, rp)`.
 pub(crate) fn paint(
     arr: &mut Img<f32>,
     dep: &mut Img<f32>,

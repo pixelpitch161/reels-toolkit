@@ -1,7 +1,7 @@
 //! The post chain in Boxing's order (`ring::frame::render`, from the lens to the cut to bytes): lens, glows, `air`,
 //! clip, bloom, grade, tint, vignette x top scrim, clip, `after_grade`, bytes.
 
-use super::{Hooks, Shot};
+use super::{Hooks, Kit, Shot};
 use crate::camera::V3;
 use crate::img::{Img, Rgb8};
 use crate::lens;
@@ -34,11 +34,13 @@ impl Default for PostNow {
 }
 
 /// The chain on the painted frame `fr`: Boxing's `render` from the lens on. The lens is `lens::coc_map(depth,
-/// focus depth, 26.0, sharp)` and `lens::dof`; the glows are those filed on `fr` (by the painter's items and by
-/// `Hooks::glows`); then `Hooks::air`, clip, `post::bloom(225, 0.22)`, `post::grade(0.18, 1.18, 0.0, 1.0)`, the
+/// focus depth, 26.0, sharp)` and `lens::dof`; the glows are those filed on `fr` by the painter's items, then, in
+/// `render`'s order, the rig's beat glows (16 px, `0.35 + 0.15 beat_pulse(t, 0.2, 0.12)`, as Boxing's side lights),
+/// each drawn ball's whose glow is over 0.05 (`rp * 2.2`, its colour `* 0.8 + 50`, `0.45 glow`) and
+/// `Hooks::glows`; then `Hooks::air`, clip, `post::bloom(225, 0.22)`, `post::grade(0.18, 1.18, 0.0, 1.0)`, the
 /// tint, `post::vignette(0.45, 0.55, 0.5, 0.47)` x `post::top_scrim(0.45, 100, 90)`, clip, `Hooks::after_grade`,
 /// bytes.
-pub(super) fn chain(fr: &mut Frame, shot: &Shot<'_>, hooks: &dyn Hooks, drawn: &[DrawnBall]) -> Rgb8 {
+pub(super) fn chain(kit: &Kit, fr: &mut Frame, shot: &Shot<'_>, hooks: &dyn Hooks, drawn: &[DrawnBall]) -> Rgb8 {
     let view = &shot.view;
     let (img32, depth) = (fr.array(), fr.depth());
     let mut img = match shot.post.lens {
@@ -53,6 +55,18 @@ pub(super) fn chain(fr: &mut Frame, shot: &Shot<'_>, hooks: &dyn Hooks, drawn: &
         None => Pic::F32(img32),
     };
     drop(depth);
+    let pulse = 0.35 + 0.15 * kit.grid.beat_pulse(shot.t, 0.2, 0.12);
+    for &(pos, col) in &shot.rig.glows {
+        let s = view.wp(&[pos])[0];
+        fr.glow(s.0, s.1, 16.0, col, pulse);
+    }
+    for d in drawn {
+        let b = &shot.balls[d.k];
+        if b.glow > 0.05 {
+            let col = kit.balls[b.art].color.map(|c| f64::from(c) * 0.8 + 50.0);
+            fr.glow(d.s.0, d.s.1, d.rp * 2.2, col, 0.45 * b.glow);
+        }
+    }
     hooks.glows(fr, view, drawn);
     match &mut img {
         Pic::F32(a) => raster::apply_glows(a, &fr.glows),

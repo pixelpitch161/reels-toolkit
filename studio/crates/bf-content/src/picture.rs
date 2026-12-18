@@ -17,6 +17,7 @@ use bf_core::recording::Recording;
 use bf_core::roster::FighterCfg;
 use bf_core::show::Show;
 use bf_picture::Rgb8;
+use bf_picture::boxlook::BallArt;
 use bf_picture::config::{H, W};
 use bf_picture::look::Look;
 use bf_picture::ring::{Picture, PictureError};
@@ -70,6 +71,45 @@ fn cast(
 pub fn mesh(name: &str) -> Option<Mesh> {
     let cfg = roster().iter().find(|f| f.name == name)?;
     Mesh::from_json(model_json(&cfg.name)?).ok()
+}
+
+/// A roster fighter's ball art for the Boxing look kit ([`bf_picture::boxlook`]), wearing colour design `design`
+/// (0: none): its model, roster colours and view (yaw centre, yaw swing, roll), and its look dressed in the
+/// design, with the same steps as [`build_picture`] casts a fighter ([`fighter`], the roster's `view`,
+/// [`look_for`], `designs::dress`). The look's `setup` is not called: the kit reads only its fixed answers.
+///
+/// # Errors
+/// [`ContentError::FightFile`] for a fighter this app has no look for, or a design it does not have;
+/// [`ContentError::Picture`] for a model that cannot be read or a roster entry without a view.
+pub fn ball_art(name: &str, design: u32) -> Result<BallArt, ContentError> {
+    if design > 0 && crate::designs::painted(name, design).is_none() {
+        return Err(ContentError::field(
+            "picture.designs",
+            format!("{name} has no colour design {design}"),
+        ));
+    }
+    let (cfg, mesh) = fighter(name, 0, design)?;
+    let v: Vec<f64> = cfg
+        .raw
+        .get("view")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_f64()).collect())
+        .unwrap_or_default();
+    let [yaw, swing, roll] = v[..] else {
+        return Err(ContentError::Picture(PictureError::Roster(format!(
+            "{} has no view (yaw, swing, roll) in the roster",
+            cfg.name
+        ))));
+    };
+    let mut look = look_for(name);
+    crate::designs::dress(look.as_mut(), name, design);
+    Ok(BallArt {
+        look,
+        mesh,
+        color: cfg.color,
+        dark: cfg.dark,
+        view: (yaw, swing, roll),
+    })
 }
 
 /// What a caught panic said.

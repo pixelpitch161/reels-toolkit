@@ -24,13 +24,24 @@
 //!    shadow mask), then [`Hooks::surface_overlay`].
 //! 3. The painter, far to near (a stable sort on camera depth): the solids' faces facing the camera (each sorted at
 //!    its centre, each pixel depth-tested against what the frame holds, so a nearer surface or face hides it and a
-//!    surface wins a tie, and its depth written for what comes later) and the hooks' items ([`Hooks::items`]).
+//!    surface wins a tie, and its depth written for what comes later), the hooks' items ([`Hooks::items`]) and the
+//!    glass balls ([`Ball`], each at its centre: Boxing's ball pixels with a depth test against what is already
+//!    drawn, so a ball behind a stage's front, under a floor or behind a wall is hidden where they cover it).
 //! 4. [`Hooks::over_world`].
-//! 5. The post chain ([`PostNow`]): lens (if on), glows, [`Hooks::air`], clip, bloom (225, 0.22), grade (0.18,
-//!    1.18), tint, vignette (0.45, 0.55, 0.5, 0.47) x top scrim (0.45, 100, 90).
+//! 5. The post chain ([`PostNow`]): lens (if on), glows (the rig's beat glows, each glowing ball's glow as Boxing's,
+//!    [`Hooks::glows`]), [`Hooks::air`], clip, bloom (225, 0.22), grade (0.18, 1.18), tint, vignette (0.45, 0.55,
+//!    0.5, 0.47) x top scrim (0.45, 100, 90).
 //! 6. [`Hooks::after_grade`]; cut to bytes.
 //!
-//! Still to join (the kit's later tasks): the glass balls and their shadows and glows, the crowd, the shatters,
+//! # Views
+//!
+//! [`Kit::view`] is Boxing's perspective camera (at `KitOptions::pitch` 90 it looks straight down, its basis built
+//! by the kit); [`Kit::ortho_view`] is a straight-down orthographic one. Every per-pixel pass (the surfaces, the
+//! backdrop, the solids' per-pixel depth) follows the view's own rays ([`View::ray`]). A ball is shaded the same in
+//! either: Boxing's ball is drawn in screen space for its portrait camera, and the view gives only its centre,
+//! radius and depth (see [`Ball`]).
+//!
+//! Still to join (the kit's later tasks): the balls' shadows, the crowd, the shatters,
 //! sparks, particles, attack lights, bursts, fringes and the spot's beam. Their inputs are in [`Shot`] already; a
 //! frame given any of them draws it without them.
 //!
@@ -68,6 +79,7 @@ pub use crate::raster::Frame;
 pub use crate::ring::FrameReport;
 
 use crate::lighting::Lights;
+use crate::sprite::SpriteCache;
 
 /// The most ball arts a kit takes.
 pub const MAX_BALLS: usize = 8;
@@ -89,6 +101,11 @@ pub struct KitOptions {
     /// Largest sprite radius before the instrument stops growing (Boxing clamps at 30 px; the kit's default is 56,
     /// for the 1.8 close-ups).
     pub sprite_max: u32,
+    /// Smallest radius, px, the instrument sprite inside a ball is rendered at, however small the ball is drawn (the
+    /// kit's default 6; a whole-page view sets about 8 so a thin instrument still reads).
+    pub sprite_min: u32,
+    /// Balls drawn with a radius under this many px are drawn at twice the size and box-filtered down (default 16).
+    pub supersample_below: f64,
     /// The colour where nothing is drawn (Boxing: [10, 8, 18]).
     pub bg: [f64; 3],
 }
@@ -103,6 +120,8 @@ impl Default for KitOptions {
             sy: 288.0,
             aim_h: 0.25,
             sprite_max: 56,
+            sprite_min: 6,
+            supersample_below: 16.0,
             bg: [10.0, 8.0, 18.0],
         }
     }
@@ -115,7 +134,7 @@ pub enum KitError {
     Floor(String),
     /// A ball art whose model has no faces (its index).
     Mesh(usize),
-    /// More than 8 ball arts. (An empty list is taken while the kit draws no balls.)
+    /// More than 8 ball arts, or none.
     Balls(usize),
 }
 
@@ -124,25 +143,27 @@ impl std::fmt::Display for KitError {
         match self {
             KitError::Floor(what) => write!(f, "the floor: {what}"),
             KitError::Mesh(i) => write!(f, "ball art {i} has a model with no faces"),
-            KitError::Balls(n) => write!(f, "{n} ball arts: at most {MAX_BALLS}"),
+            KitError::Balls(n) => write!(f, "{n} ball arts: 1 to {MAX_BALLS}"),
         }
     }
 }
 
 impl std::error::Error for KitError {}
 
-/// Everything worked out once: the floor's mapping, the music's grid, the ball art and the options.
+/// Everything worked out once: the floor's mapping, the music's grid, the ball art, the options and the sprite cache.
 pub struct Kit {
     floor: Floor,
     grid: Grid,
-    #[allow(dead_code)] // drawn with the kit's glass-ball task
     balls: Vec<BallArt>,
     opts: KitOptions,
+    /// The balls' instrument sprites drawn so far (a `BTreeMap` behind a lock: a sprite is a pure function of its
+    /// key, so the frames are the same whichever thread draws it first).
+    sprites: SpriteCache,
 }
 
 impl Kit {
     /// The kit for one video. `grid` is the music's (`bf_core::grid::Grid::new(bpm).at_fps(fps)`): the side lights
-    /// pulse on its beat.
+    /// pulse on its beat. `balls`: one to [`MAX_BALLS`] arts, each with a model that has faces.
     pub fn new(floor: FloorSpec, grid: Grid, balls: Vec<BallArt>, opts: KitOptions) -> Result<Kit, KitError> {
         let ok = |v: f64| v.is_finite() && v > 0.0;
         if !ok(floor.size.0) || !ok(floor.size.1) {
@@ -157,7 +178,7 @@ impl Kit {
                 floor.ball_r
             )));
         }
-        if balls.len() > MAX_BALLS {
+        if balls.is_empty() || balls.len() > MAX_BALLS {
             return Err(KitError::Balls(balls.len()));
         }
         if let Some(i) = balls.iter().position(|b| b.mesh.faces.is_empty()) {
@@ -168,6 +189,7 @@ impl Kit {
             grid,
             balls,
             opts,
+            sprites: SpriteCache::new(),
         })
     }
 
@@ -184,7 +206,6 @@ impl Kit {
     /// The frame (see the module's "The frame's order"). Pure: the same shot gives the same bytes on any thread.
     pub fn draw(&self, shot: &Shot<'_>, hooks: &dyn Hooks) -> Drawn {
         let view = &shot.view;
-        let cam = view.cam();
         let l: Lights = shot.rig.lights(view);
         let mut fr = Frame::new(self.opts.bg);
         // ---------------- backdrop, surfaces (per pixel)
@@ -224,12 +245,13 @@ impl Kit {
         enum Entry {
             Face(usize, usize),
             Item(Item),
+            Ball(usize),
         }
         let mut entries: Vec<(f64, Entry)> = Vec::new();
         for (si, faces) in world_faces.iter().enumerate() {
             for (fi, f) in faces.iter().enumerate() {
-                if solid::faces_camera(cam, f) {
-                    entries.push((cam.depth(&[f.ctr])[0], Entry::Face(si, fi)));
+                if solid::faces_camera(view, f) {
+                    entries.push((view.world_depth(f.ctr), Entry::Face(si, fi)));
                 }
             }
         }
@@ -237,22 +259,29 @@ impl Kit {
             let (x, y, h) = item.at;
             entries.push((view.depth(x, y, h), Entry::Item(item)));
         }
+        for (k, b) in shot.balls.iter().enumerate() {
+            if b.visible {
+                let (x, y, h) = b.at;
+                entries.push((view.depth(x, y, h), Entry::Ball(k)));
+            }
+        }
         // items.sort(key=lambda it: -it[0]): a stable sort, far to near, as Boxing's painter
         entries.sort_by(|a, b| (-a.0 + 0.0).total_cmp(&(-b.0 + 0.0)));
+        let mut drawn: Vec<DrawnBall> = Vec::new();
         for (_, e) in &entries {
             match e {
-                Entry::Face(si, fi) => solid::draw_face(&mut fr, cam, &l, &shot.solids[*si], &world_faces[*si][*fi]),
+                Entry::Ball(k) => drawn.extend(self.draw_ball(&mut fr, view, *k, &shot.balls[*k])),
+                Entry::Face(si, fi) => solid::draw_face(&mut fr, view, &l, &shot.solids[*si], &world_faces[*si][*fi]),
                 Entry::Item(item) => hooks.draw_item(item, &mut fr, view, &shot.rig),
             }
         }
-        let drawn: Vec<DrawnBall> = Vec::new();
         // ---------------- over the world
         let (mut arr, mut depth) = (fr.array(), fr.depth());
         hooks.over_world(&mut arr, &mut depth, view, &drawn);
         fr.set_array(&arr, Some(&depth));
         drop((arr, depth));
         // ---------------- the post chain
-        let img = post::chain(&mut fr, shot, hooks, &drawn);
+        let img = post::chain(self, &mut fr, shot, hooks, &drawn);
         Drawn {
             img,
             balls: drawn,
@@ -272,7 +301,7 @@ pub struct Shot<'a> {
     /// The crowd. (Not drawn yet: the kit's crowd task draws them.)
     pub people: &'a [Person],
     pub crowd: CrowdNow,
-    /// The balls. (Not drawn yet: the kit's glass-ball task draws them.)
+    /// The balls (their shadows are not drawn yet: the kit's shadow task, 2b, draws them).
     pub balls: &'a [Ball],
     /// Shatters on screen: the shatter, its shard time, the ball's colour. (Not drawn yet: the effects task.)
     pub shatters: &'a [(&'a Shatter, f64, [f64; 3])],
@@ -302,7 +331,8 @@ pub struct Item {
 pub struct Drawn {
     /// The finished picture, 360 x 640 bytes: the game's HUD goes on it.
     pub img: Rgb8,
-    /// Where each visible ball was drawn (`k`: index into `shot.balls`). Empty until the kit draws balls.
+    /// Where each visible ball was drawn (`k`: index into `shot.balls`), in the order they were drawn (far to
+    /// near).
     pub balls: Vec<DrawnBall>,
     /// What went wrong but drew anyway (Boxing's `FrameReport`).
     pub report: FrameReport,

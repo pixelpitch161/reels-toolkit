@@ -130,9 +130,9 @@ struct Hits {
     depth: Vec<f64>,
 }
 
-/// The surface pass, modelled line for line on Boxing's canvas pass: each pixel's ray is tested against every
-/// surface (its plane, inside its rectangle, in front of the camera) and the nearest hit kept; then per surface the
-/// hooks' albedo and emission, the shadow mask, the light (ambient x 0.75, the spot's cone x lambert x
+/// The surface pass, modelled line for line on Boxing's canvas pass: each pixel's ray ([`View::rays`]) is tested
+/// against every surface (its plane, inside its rectangle, in front of the camera) and the nearest hit kept; then per
+/// surface the hooks' albedo and emission, the shadow mask, the light (ambient x 0.75, the spot's cone x lambert x
 /// `(1 - 0.85 shadow)` x 0.86, the points `h / d / (1 + (d / r)^2)` x 0.8), the hooks' `surface_light`,
 /// `alb * light + emit` dithered `floor(v / step + bayer) * step`, and the depth. A surface covers the backdrop
 /// wherever it is hit.
@@ -155,17 +155,19 @@ pub(super) fn draw(
     if surfaces.is_empty() {
         return;
     }
-    let cam = view.cam();
     let floor = view.floor();
     let s = floor.scale();
+    let near = view.near();
     let (xs, ys) = pixels();
-    let rays = cam.pixel_rays(xs, ys);
+    let rays = view.rays(xs, ys);
     // the nearest surface hit of every pixel
     let mut best: Vec<(usize, f64, V3)> = vec![(usize::MAX, f64::INFINITY, [0.0; 3]); W * H];
     for (si, surf) in surfaces.iter().enumerate() {
         let y0 = surf.h * s;
-        for (i, &dw) in rays.iter().enumerate() {
-            let Some((w, d)) = plane_hit(cam, dw, y0) else { continue };
+        for (i, &(o, dw)) in rays.iter().enumerate() {
+            let Some((w, d)) = plane_hit(o, dw, y0, near) else {
+                continue;
+            };
             if d >= best[i].1 {
                 continue;
             }

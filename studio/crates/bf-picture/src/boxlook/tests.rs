@@ -22,7 +22,55 @@ const PAGE: FloorSpec = FloorSpec {
 const SIDES: [[u8; 3]; 2] = [[230, 70, 80], [70, 120, 235]];
 
 fn kit(spec: FloorSpec) -> Kit {
-    Kit::new(spec, Grid::new(120.0), Vec::new(), KitOptions::default()).expect("a kit")
+    Kit::new(spec, Grid::new(120.0), vec![art([200, 60, 70])], KitOptions::default()).expect("a kit")
+}
+
+/// A cube of side 0.8 about the model's centre, in one colour: a test instrument.
+fn cube(rgb: [f64; 3]) -> crate::sprite::Mesh {
+    let quad = |n: [f64; 3]| {
+        // the face of the cube whose outward normal is n, corners counter-clockwise seen from outside
+        let k = n.iter().position(|v| *v != 0.0).expect("an axis");
+        let (a, b) = ((k + 1) % 3, (k + 2) % 3);
+        let mut p = Vec::new();
+        for (u, v) in [(-0.4, -0.4), (0.4, -0.4), (0.4, 0.4), (-0.4, 0.4)] {
+            let mut q = [0.0; 3];
+            q[k] = 0.4 * n[k];
+            q[a] = u;
+            q[b] = v * n[k];
+            p.push(q);
+        }
+        crate::sprite::Face {
+            p,
+            n,
+            rgb,
+            two: true,
+            emit: false,
+            gid: 2,
+            spec: 0.0,
+        }
+    };
+    let faces = [
+        [1.0, 0.0, 0.0],
+        [-1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, -1.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [0.0, 0.0, -1.0],
+    ]
+    .map(quad)
+    .to_vec();
+    crate::sprite::Mesh { faces }
+}
+
+/// A test fighter's ball art: the bare look, a cube instrument, colour `color`.
+fn art(color: [u8; 3]) -> BallArt {
+    BallArt {
+        look: Box::new(crate::look::DefaultLook),
+        mesh: cube([230.0, 190.0, 60.0]),
+        color,
+        dark: color.map(|c| c / 3),
+        view: (20.0, 10.0, 0.0),
+    }
 }
 
 /// The floor's top over its whole rectangle.
@@ -146,7 +194,7 @@ fn a_kit_refuses_a_bad_floor() {
         Kit::new(
             FloorSpec { size, ball_r },
             Grid::new(120.0),
-            Vec::new(),
+            vec![art([200, 60, 70])],
             KitOptions::default(),
         )
         .err()
@@ -198,7 +246,8 @@ fn a_larger_zoom_draws_a_point_further_from_the_centre() {
     let off = |zoom: f64| {
         let v = f.view((360.0, 320.0), zoom, 0.0, (0.0, 0.0));
         let s = v.to_screen(420.0, 280.0, 0.0);
-        (s.0 - v.cam().cx).hypot(s.1 - v.cam().cy)
+        let cam = v.cam().expect("a perspective view");
+        (s.0 - cam.cx).hypot(s.1 - cam.cy)
     };
     assert!(
         off(0.5) < off(1.0) && off(1.0) < off(1.8),
@@ -610,4 +659,508 @@ fn the_same_shot_draws_the_same_bytes_on_any_thread() {
     for (i, data) in threaded {
         assert!(data == once[i], "view {i} differs on another thread");
     }
+}
+
+// ---------------------------------------------------------------- views and glass balls (task 2a)
+
+/// A shot with balls and no post-chain lens.
+fn with_balls<'a>(kit: &Kit, view: View, surfaces: &'a [Surface], solids: &'a [Solid], balls: &'a [Ball]) -> Shot<'a> {
+    Shot {
+        balls,
+        ..shot(kit, view, surfaces, solids, PostNow::default())
+    }
+}
+
+/// A kit of eight test arts in eight colours.
+fn kit8(spec: FloorSpec, opts: KitOptions) -> Kit {
+    let arts = (0..8u8)
+        .map(|i| art([40 + 25 * i, 220 - 20 * i, 90 + 15 * (i % 3)]))
+        .collect();
+    Kit::new(spec, Grid::new(120.0), arts, opts).expect("a kit")
+}
+
+#[test]
+fn an_ortho_view_maps_exactly_and_to_plane_inverts_it() {
+    let f = kit(PAGE);
+    for (c, z, shake) in [
+        ((360.0, 320.0), 0.5, (0.0, 0.0)),
+        ((200.0, 450.0), 1.0, (2.5, -1.25)),
+        ((500.0, 100.0), 1.8, (-3.0, 4.0)),
+    ] {
+        let v = f.ortho_view(c, z, shake);
+        assert!(v.is_ortho() && v.cam().is_none() && v.zoom() == z && v.center() == c);
+        for (x, y, h) in [
+            (0.0, 0.0, 0.0),
+            (720.0, 640.0, 36.0),
+            (123.4, 567.8, -40.0),
+            (-50.0, 900.0, 300.0),
+        ] {
+            let s = v.to_screen(x, y, h);
+            let want = ((x - c.0) * z + 180.0 + shake.0, (y - c.1) * z + 288.0 + shake.1);
+            assert!(
+                (s.0 - want.0).abs() < 1e-12 && (s.1 - want.1).abs() < 1e-12,
+                "{s:?} {want:?}"
+            );
+            let back = v.to_plane(s.0, s.1, h).expect("an ortho ray always hits");
+            assert!((back.0 - x).abs() < 1e-9 && (back.1 - y).abs() < 1e-9, "{back:?}");
+            assert_eq!(v.px_per_unit(x, y, h), z);
+            // depth: the camera's height minus the point's
+            assert!((v.depth(x, y, 0.0) - v.depth(x, y, h) - h * f.floor().scale()).abs() < 1e-9);
+            // the ray goes straight down from over the point
+            let (o, d) = v.ray(s.0, s.1);
+            assert!(d == [0.0, -1.0, 0.0] || (d[1] + 1.0).abs() < 1e-15, "{d:?}");
+            let w = f.floor().to_world(x, y, h);
+            assert!((o[0] - w[0]).abs() < 1e-9 && (o[2] - w[2]).abs() < 1e-9, "{o:?} {w:?}");
+        }
+        assert_eq!(v.to_screen_all(&[(10.0, 20.0, 0.0)])[0], v.to_screen(10.0, 20.0, 0.0));
+    }
+}
+
+#[test]
+fn a_view_at_pitch_90_is_finite_and_keeps_x_right_and_y_down() {
+    let opts = KitOptions {
+        pitch: 90.0,
+        ..KitOptions::default()
+    };
+    let f = Kit::new(PAGE, Grid::new(120.0), vec![art([200, 60, 70])], opts).expect("a kit");
+    let v = f.view((360.0, 320.0), 1.0, 0.0, (0.0, 0.0));
+    let cam = v.cam().expect("a perspective view");
+    assert!(cam.m.iter().flatten().chain(&cam.pos).all(|c| c.is_finite()));
+    let c = v.to_screen(360.0, 320.0, 0.0);
+    let (r, d) = (v.to_screen(400.0, 320.0, 0.0), v.to_screen(360.0, 360.0, 0.0));
+    assert!(r.0 > c.0 + 10.0 && (r.1 - c.1).abs() < 1e-9, "{c:?} {r:?}");
+    assert!(d.1 > c.1 + 10.0 && (d.0 - c.0).abs() < 1e-9, "{c:?} {d:?}");
+    // the floor's middle is under the optical centre, and the pixels' rays come back to their points
+    assert!((c.0 - 180.0).abs() < 1e-9 && (c.1 - 288.0).abs() < 1e-6, "{c:?}");
+    let back = v.to_plane(r.0, r.1, 0.0).expect("a hit");
+    assert!((back.0 - 400.0).abs() < 1e-9 && (back.1 - 320.0).abs() < 1e-9);
+    // a whole frame draws, every byte from finite floats
+    let surfaces = [top(&f)];
+    let hooks = Finite(Mutex::new(None));
+    let _ = f.draw(&shot(&f, v, &surfaces, &[], PostNow::default()), &hooks);
+    assert_eq!(*hooks.0.lock().expect("the record"), Some(true));
+}
+
+/// The bounding box of the pixels that differ between two frames before the post chain: (x0, y0, x1, y1).
+fn changed_box(a: &Img<f32>, b: &Img<f32>) -> Option<(usize, usize, usize, usize)> {
+    let mut bx: Option<(usize, usize, usize, usize)> = None;
+    for y in 0..a.h {
+        for x in 0..a.w {
+            if a.px(x, y) != b.px(x, y) {
+                bx = Some(match bx {
+                    None => (x, y, x, y),
+                    Some((x0, y0, x1, y1)) => (x0.min(x), y0.min(y), x1.max(x), y1.max(y)),
+                });
+            }
+        }
+    }
+    bx
+}
+
+#[test]
+fn a_ball_is_drawn_at_its_point_and_size_in_both_kinds_of_view() {
+    let f = kit(PAGE);
+    let at = (330.0, 300.0, 22.0);
+    for v in [
+        f.view((360.0, 320.0), 1.0, 0.0, (0.0, 0.0)),
+        f.view((360.0, 320.0), 1.8, 0.0, (1.0, 2.0)),
+        f.ortho_view((360.0, 320.0), 1.0, (0.0, 0.0)),
+        f.ortho_view((360.0, 320.0), 0.5, (0.0, 0.0)),
+    ] {
+        let balls = [Ball::new(0, at)];
+        let g = Grab(Mutex::new(None));
+        let drawn = f.draw(&with_balls(&f, v.clone(), &[], &[], &balls), &g);
+        let with = g.0.into_inner().expect("the grab").expect("grabbed").0;
+        let without = grab(&f, &with_balls(&f, v.clone(), &[], &[], &[])).0;
+        let s = v.to_screen(at.0, at.1, at.2);
+        let rp = R_BALL / f.floor().scale() * v.px_per_unit(at.0, at.1, at.2);
+        assert_eq!(drawn.balls.len(), 1);
+        let d = &drawn.balls[0];
+        assert!(
+            d.k == 0 && (d.s.0 - s.0).abs() < 1e-9 && (d.s.1 - s.1).abs() < 1e-9,
+            "{:?} {s:?}",
+            d.s
+        );
+        assert!((d.rp - rp).abs() < 0.5, "{} {rp}", d.rp);
+        // on the frame: the disc and its dark edge (out to rp + 1.3) about the centre
+        let (x0, y0, x1, y1) = changed_box(&with, &without).expect("the ball drew");
+        let (mx, my) = ((x0 + x1 + 1) as f64 / 2.0, (y0 + y1 + 1) as f64 / 2.0);
+        let half = (x1 + 1 - x0) as f64 / 2.0;
+        assert!((mx - s.0).abs() <= 1.0 && (my - s.1).abs() <= 1.0, "{mx} {my} {s:?}");
+        assert!((half - (rp + 1.3)).abs() <= 1.0, "{half} {rp}");
+    }
+}
+
+#[test]
+fn a_ball_looks_the_same_under_boxings_view_and_an_ortho_view() {
+    let f = kit(PAGE);
+    let at = (330.0, 300.0, 22.0);
+    let ball = [Ball {
+        yaw: Some(12.0),
+        ..Ball::new(0, at)
+    }];
+    let vp = f.view((360.0, 320.0), 1.0, 0.0, (0.0, 0.0));
+    let s = vp.to_screen(at.0, at.1, at.2);
+    let z = vp.px_per_unit(at.0, at.1, at.2);
+    // the ortho view at the same scale, the ball at the same screen point
+    let vo = f.ortho_view((at.0 - (s.0 - 180.0) / z, at.1 - (s.1 - 288.0) / z), z, (0.0, 0.0));
+    let so = vo.to_screen(at.0, at.1, at.2);
+    assert!((so.0 - s.0).abs() < 1e-9 && (so.1 - s.1).abs() < 1e-9);
+    let a = grab(&f, &with_balls(&f, vp, &[], &[], &ball)).0;
+    let b = grab(&f, &with_balls(&f, vo, &[], &[], &ball)).0;
+    let rp = R_BALL / f.floor().scale() * z;
+    let mut n = 0;
+    for y in 0..a.h {
+        for x in 0..a.w {
+            if (x as f64 + 0.5 - s.0).hypot(y as f64 + 0.5 - s.1) <= rp + 1.0 {
+                for c in 0..3 {
+                    let (p, q) = (a.px(x, y)[c], b.px(x, y)[c]);
+                    assert!((p - q).abs() <= 1.0, "({x}, {y}): {p} against {q}");
+                }
+                n += 1;
+            }
+        }
+    }
+    assert!(n > 1000, "{n}");
+}
+
+#[test]
+fn a_balls_rim_is_its_colour() {
+    let f = kit(PAGE);
+    let v = middle(&f);
+    let at = (360.0, 320.0, 22.0);
+    let ball = [Ball::new(0, at)];
+    let a = grab(&f, &with_balls(&f, v.clone(), &[], &[], &ball)).0;
+    let s = v.to_screen(at.0, at.1, at.2);
+    let rp = R_BALL / f.floor().scale() * v.px_per_unit(at.0, at.1, at.2);
+    let col = [200.0f64, 60.0, 70.0];
+    let mut n = 0;
+    for y in 0..a.h {
+        for x in 0..a.w {
+            let (dx, dy) = ((x as f64 + 0.5 - s.0) / rp, (y as f64 + 0.5 - s.1) / rp);
+            let d2 = dx * dx + dy * dy;
+            // the rim: inside the disc and outside (1 - 2 / rp)^2, a little off both edges
+            let rim_in = (1.0 - 2.0 / rp) * (1.0 - 2.0 / rp);
+            if d2 <= 0.995 && d2 > rim_in + 0.005 {
+                let got = a.px(x, y);
+                for c in 0..3 {
+                    assert_eq!(got[c], (col[c] * 0.9) as u8 as f32, "({x}, {y})");
+                }
+                n += 1;
+            }
+        }
+    }
+    assert!(n > 50, "{n}");
+}
+
+#[test]
+fn eight_balls_draw_in_depth_order() {
+    let f = kit8(PAGE, KitOptions::default());
+    let v = middle(&f);
+    // a row going back from the camera, each overlapping the one behind it
+    let balls: Vec<Ball> = (0..8)
+        .map(|i| Ball::new(i, (250.0 + 20.0 * i as f64, 460.0 - 30.0 * i as f64, 22.0)))
+        .collect();
+    let mut shuffled = balls.clone();
+    shuffled.reverse();
+    shuffled.swap(1, 5);
+    let g = Grab(Mutex::new(None));
+    let drawn = f.draw(&with_balls(&f, v.clone(), &[], &[], &balls), &g);
+    let a = g.0.into_inner().expect("the grab").expect("grabbed").0;
+    let other = f.draw(&with_balls(&f, v.clone(), &[], &[], &shuffled), &Paint);
+    assert!(
+        drawn.img.data == other.img.data,
+        "the order the balls are given in changes nothing"
+    );
+    // far to near: the last listed is the furthest
+    let ks: Vec<usize> = drawn.balls.iter().map(|d| d.k).collect();
+    assert_eq!(ks, vec![7, 6, 5, 4, 3, 2, 1, 0]);
+    // where ball i overlaps ball i + 1 (behind it), the rim of ball i shows on its far side
+    for i in 0..7 {
+        let (x, y, h) = balls[i].at;
+        let s = v.to_screen(x, y, h);
+        let rp = drawn.balls[7 - i].rp;
+        // a rim pixel toward the ball behind (up and to the right)
+        let dir = {
+            let (x2, y2, h2) = balls[i + 1].at;
+            let s2 = v.to_screen(x2, y2, h2);
+            let (dx, dy) = (s2.0 - s.0, s2.1 - s.1);
+            let l = dx.hypot(dy);
+            (dx / l, dy / l)
+        };
+        let p = (s.0 + dir.0 * (rp - 1.0), s.1 + dir.1 * (rp - 1.0));
+        let got = a.px(p.0.floor() as usize, p.1.floor() as usize);
+        let col = f.balls[i].color.map(|c| (f64::from(c) * 0.9) as u8 as f32);
+        assert_eq!(got, &col[..], "ball {i} at {p:?}");
+    }
+    out("eight_balls", &drawn.img);
+}
+
+#[test]
+fn a_ball_behind_a_block_is_hidden_where_the_block_covers_it() {
+    let f = kit(PAGE);
+    let v = middle(&f);
+    let surfaces = [top(&f)];
+    // a wall across the floor, 60 units high; one ball just behind it, one in front
+    let wall = [Solid::block(
+        200.0,
+        290.0,
+        520.0,
+        300.0,
+        0.0,
+        60.0,
+        [90.0, 110.0, 150.0],
+    )];
+    let empty = grab(&f, &with_balls(&f, v.clone(), &surfaces, &[], &[]));
+    let wall_only = grab(&f, &with_balls(&f, v.clone(), &surfaces, &wall, &[]));
+    // the wall's pixels: where it changed the depth (its shadow changes only colours)
+    let is_wall = |i: usize| wall_only.1.data[i] != empty.1.data[i];
+    let disc = |i: usize, at: (f64, f64, f64)| {
+        let s = v.to_screen(at.0, at.1, at.2);
+        let rp = R_BALL / f.floor().scale() * v.px_per_unit(at.0, at.1, at.2);
+        let (x, y) = ((i % crate::config::W) as f64 + 0.5, (i / crate::config::W) as f64 + 0.5);
+        (x - s.0).hypot(y - s.1) < rp - 1.0
+    };
+    let n = crate::config::W * crate::config::H;
+    for (at, hidden) in [((360.0, 266.0, 22.0), true), ((360.0, 325.0, 40.0), false)] {
+        let balls = [Ball::new(0, at)];
+        let b = grab(&f, &with_balls(&f, v.clone(), &surfaces, &wall, &balls));
+        let over_wall: Vec<usize> = (0..n).filter(|&i| disc(i, at) && is_wall(i)).collect();
+        let clear: Vec<usize> = (0..n).filter(|&i| disc(i, at) && !is_wall(i)).collect();
+        assert!(
+            over_wall.len() > 100,
+            "{at:?}: {} pixels over the wall",
+            over_wall.len()
+        );
+        // where nothing stands in front, the ball shows
+        assert!(clear.len() > 100 && clear.iter().all(|&i| !same_px(&b, &wall_only, i)));
+        // where the wall stands in front, the wall stays; where the ball is in front, the ball covers it
+        let kept = over_wall.iter().filter(|&&i| same_px(&b, &wall_only, i)).count();
+        if hidden {
+            assert_eq!(kept, over_wall.len(), "the wall is painted over");
+            out("ball_behind_block", &b.2);
+        } else {
+            assert_eq!(kept, 0, "the ball in front is hidden");
+        }
+    }
+}
+
+#[test]
+fn a_ball_below_the_floor_behind_its_front_face_is_hidden() {
+    let f = kit(PAGE);
+    let v = f.view((360.0, 640.0), 1.0, 0.0, (0.0, 0.0));
+    // the page raised 40 over a lower ground: its top, and its body's front face
+    let surfaces = [
+        top(&f),
+        Surface {
+            key: 2,
+            h: -40.0,
+            rect: None,
+            step: 6.0,
+        },
+    ];
+    let body = [Solid::block(0.0, 0.0, 720.0, 640.0, -40.0, 0.0, [120.0, 90.0, 70.0])];
+    // a ball under the floor's level (its top 8 units under it) just behind the front edge
+    let ball = [Ball::new(0, (360.0, 610.0, -30.0))];
+    let with = grab(&f, &with_balls(&f, v.clone(), &surfaces, &body, &ball));
+    let without = grab(&f, &with_balls(&f, v.clone(), &surfaces, &body, &[]));
+    assert!(
+        with.0.data == without.0.data && with.1.data == without.1.data,
+        "a ball under the floor shows"
+    );
+    // the same ball in front of the edge shows
+    let ball = [Ball::new(0, (360.0, 700.0, -30.0))];
+    let front = grab(&f, &with_balls(&f, v.clone(), &surfaces, &body, &ball));
+    assert!(front.0.data != without.0.data);
+}
+
+#[test]
+fn a_small_balls_instrument_is_drawn_at_sprite_min_and_supersampled() {
+    let f = kit(PAGE);
+    // 6 px: an ortho view at 6 / 22 px per unit
+    let z = 6.0 / 22.0;
+    let v = f.ortho_view((360.0, 320.0), z, (0.0, 0.0));
+    let ball = [Ball {
+        yaw: Some(0.0),
+        ..Ball::new(0, (360.0, 320.0, 22.0))
+    }];
+    let drawn = f.draw(&with_balls(&f, v.clone(), &[], &[], &ball), &Paint);
+    assert!((drawn.balls[0].rp - 6.0).abs() < 1e-9);
+    // one sprite, at twice sprite_min (6 * 0.8 rounds to 5, held to 6, drawn at 2x)
+    assert_eq!(f.sprites.len(), 1);
+    let key = crate::sprite::SpriteKey::new(0, 12, 0, 0.0);
+    assert_eq!(f.sprite_key(0, 6.0, 0.0, 0.0, 2), key);
+    let _ = f
+        .sprites
+        .get_or_draw(key, || panic!("the sprite was drawn under another key"));
+    // supersampled: box-filtered values that the 1x ball never makes (its pixels are rim, glass or ink)
+    let a = grab(&f, &with_balls(&f, v.clone(), &[], &[], &ball)).0;
+    let plain = Kit::new(
+        PAGE,
+        Grid::new(120.0),
+        vec![art([200, 60, 70])],
+        KitOptions {
+            supersample_below: 0.0,
+            ..KitOptions::default()
+        },
+    )
+    .expect("a kit");
+    let b = grab(&plain, &with_balls(&plain, v.clone(), &[], &[], &ball)).0;
+    assert!(a.data != b.data);
+    assert_eq!(plain.sprites.len(), 1);
+    let _ = plain
+        .sprites
+        .get_or_draw(crate::sprite::SpriteKey::new(0, 6, 0, 0.0), || panic!("not at 6"));
+    // the rim's colour is in the 1x ball and blended in the 2x one
+    let s = v.to_screen(360.0, 320.0, 22.0);
+    let rim = (s.0 + 5.5) as usize;
+    assert_eq!(b.px(rim, s.1 as usize), &[180.0, 54.0, 63.0][..]);
+    out("small_ball", &f.draw(&with_balls(&f, v, &[], &[], &ball), &Paint).img);
+}
+
+#[test]
+fn a_kit_refuses_too_many_arts_none_and_an_empty_mesh() {
+    let make = |arts: Vec<BallArt>| Kit::new(PAGE, Grid::new(120.0), arts, KitOptions::default()).err();
+    assert_eq!(make(Vec::new()), Some(KitError::Balls(0)));
+    assert_eq!(make((0..9).map(|_| art([1, 2, 3])).collect()), Some(KitError::Balls(9)));
+    assert!(make((0..8).map(|_| art([1, 2, 3])).collect()).is_none());
+    let mut empty = art([1, 2, 3]);
+    empty.mesh.faces.clear();
+    assert_eq!(make(vec![art([1, 2, 3]), empty]), Some(KitError::Mesh(1)));
+}
+
+#[test]
+fn the_sprite_cache_holds_one_sprite_per_key_on_any_thread() {
+    let f = kit8(PAGE, KitOptions::default());
+    let views: Vec<View> = (0..8)
+        .map(|i| f.view((360.0, 320.0), 0.6 + 0.15 * i as f64, 0.0, (0.0, 0.0)))
+        .collect();
+    let balls: Vec<Ball> = (0..8)
+        .map(|i| Ball::new(i, (200.0 + 40.0 * i as f64, 320.0, 22.0)))
+        .collect();
+    let draw_all = |kit: &Kit, order: &[usize]| -> Vec<(usize, Vec<u8>)> {
+        order
+            .iter()
+            .map(|&i| {
+                (
+                    i,
+                    kit.draw(&with_balls(kit, views[i].clone(), &[], &[], &balls), &Paint)
+                        .img
+                        .data,
+                )
+            })
+            .collect()
+    };
+    let one = draw_all(&f, &(0..8).collect::<Vec<_>>());
+    let n = f.sprites.len();
+    // a second kit, its frames drawn on 4 threads in reverse order
+    let g = kit8(PAGE, KitOptions::default());
+    let mut many: Vec<(usize, Vec<u8>)> = std::thread::scope(|s| {
+        let jobs: Vec<_> = (0..4)
+            .map(|w| {
+                let (g, draw_all) = (&g, &draw_all);
+                s.spawn(move || draw_all(g, &(0..8).rev().filter(|i| i % 4 == w).collect::<Vec<_>>()))
+            })
+            .collect();
+        jobs.into_iter().flat_map(|j| j.join().expect("a thread")).collect()
+    });
+    many.sort_by_key(|(i, _)| *i);
+    assert_eq!(g.sprites.len(), n);
+    assert!(n >= 8, "{n}");
+    for ((i, a), (_, b)) in one.iter().zip(&many) {
+        assert!(a == b, "view {i} differs on another thread");
+    }
+}
+
+#[test]
+fn balls_draw_the_same_bytes_on_four_threads() {
+    let f = kit8(PAGE, KitOptions::default());
+    let surfaces = [top(&f)];
+    let solids = [Solid::block(
+        300.0,
+        250.0,
+        380.0,
+        330.0,
+        0.0,
+        60.0,
+        [180.0, 160.0, 140.0],
+    )];
+    let shots: Vec<(View, Vec<Ball>)> = (0..8)
+        .map(|i| {
+            let v = if i % 2 == 0 {
+                f.view((360.0, 320.0), 0.5 + 0.2 * i as f64, 0.0, (0.0, 0.0))
+            } else {
+                f.ortho_view((360.0, 320.0), 0.3 + 0.2 * i as f64, (1.0, -1.0))
+            };
+            let balls = (0..8)
+                .map(|k| Ball {
+                    glow: 0.3 * (k % 2) as f64,
+                    sink: 0.2 * (k % 3) as f64,
+                    squash: (k == 5).then_some((1.2, 0.8)),
+                    tint: (k == 6).then_some([0.6, 0.9, 1.2]),
+                    ..Ball::new(
+                        k,
+                        (150.0 + 60.0 * k as f64, 200.0 + 30.0 * i as f64, 22.0 + 10.0 * k as f64),
+                    )
+                })
+                .collect();
+            (v, balls)
+        })
+        .collect();
+    let draw = |i: usize| {
+        let (v, b) = &shots[i];
+        f.draw(&with_balls(&f, v.clone(), &surfaces, &solids, b), &Paint)
+            .img
+            .data
+    };
+    let once: Vec<Vec<u8>> = (0..shots.len()).map(draw).collect();
+    let mut threaded: Vec<(usize, Vec<u8>)> = std::thread::scope(|s| {
+        let jobs: Vec<_> = (0..4)
+            .map(|w| {
+                let draw = &draw;
+                let n = shots.len();
+                s.spawn(move || {
+                    (0..n)
+                        .rev()
+                        .filter(|i| i % 4 == w)
+                        .map(|i| (i, draw(i)))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        jobs.into_iter().flat_map(|j| j.join().expect("a thread")).collect()
+    });
+    threaded.sort_by_key(|(i, _)| *i);
+    for (i, data) in threaded {
+        assert!(data == once[i], "shot {i} differs on another thread");
+    }
+}
+
+#[test]
+fn aim_share_moves_the_spots_aim_and_the_side_lights_glow() {
+    let f = kit(PAGE);
+    let mut rig = f.rig(SIDES, 0.0);
+    let spot = rig.spot.pos;
+    rig.aim_share(f.floor(), (720.0, 320.0), 0.5);
+    let to = f.floor().to_world(720.0, 320.0, 0.0);
+    assert!((rig.spot.aim[0] - to[0] / 2.0).abs() < 1e-12 && rig.spot.pos == spot);
+    rig.aim_share(f.floor(), (720.0, 320.0), 1.0);
+    assert_eq!(rig.spot.aim, to);
+    // the two side lights' beat glows, in the sides' colours
+    let rig = f.rig(SIDES, 0.0);
+    assert_eq!(rig.glows.len(), 2);
+    assert_eq!(rig.glows[0], (rig.points[0].0, [230.0, 70.0, 80.0]));
+    // a glowing ball files a glow that the bloom spreads; at rest none
+    let v = middle(&f);
+    let at = (360.0, 320.0, 22.0);
+    let lit = [Ball {
+        glow: 1.0,
+        ..Ball::new(0, at)
+    }];
+    let rest = [Ball::new(0, at)];
+    let a = f.draw(&with_balls(&f, v.clone(), &[], &[], &lit), &Paint).img;
+    let b = f.draw(&with_balls(&f, v.clone(), &[], &[], &rest), &Paint).img;
+    let s = v.to_screen(at.0, at.1, at.2);
+    let near = (s.0 + 30.0, s.1);
+    assert!(luma(super::tests::at(&a, near)) > luma(super::tests::at(&b, near)) + 5.0);
 }

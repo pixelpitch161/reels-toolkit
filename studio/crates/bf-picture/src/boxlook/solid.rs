@@ -1,8 +1,8 @@
 //! Solids: flat-shaded faces lit by the rig, as Boxing's posts and skirt are (`PictureCtx::draw_post`,
 //! `PictureCtx::skirt`), casting the spot's shadow on the surfaces.
 
-use super::Floor;
-use crate::camera::{Cam, V3, clip_near};
+use super::{Floor, View};
+use crate::camera::{V3, clip_near};
 use crate::config::{H, W};
 use crate::lighting::{Lights, shade};
 use crate::raster::Frame;
@@ -113,41 +113,43 @@ pub(super) fn world_face(floor: &Floor, solid: &Solid, i: usize) -> WorldFace {
     WorldFace { q, n, ctr }
 }
 
-/// Whether a face looks at the camera (`dot(n, cam.pos - ctr) > 0`, as Boxing's skirt and posts test).
-pub(super) fn faces_camera(cam: &Cam, f: &WorldFace) -> bool {
-    !f.q.is_empty() && v3::dot(f.n, v3::sub(cam.pos, f.ctr)) > 0.0
+/// Whether a face looks at the camera (`dot(n, cam.pos - ctr) > 0`, as Boxing's skirt and posts test; for an ortho
+/// view, whether it faces up).
+pub(super) fn faces_camera(view: &View, f: &WorldFace) -> bool {
+    !f.q.is_empty() && v3::dot(f.n, view.toward(f.ctr)) > 0.0
 }
 
 /// Draws one face: `shade(l, n, ctr, albedo, None, rimk, 0.0, 5.0)` as Boxing's skirt and posts, plus `emit`,
 /// clipped to 0..255, filled with a per-pixel depth test ([`fill_tested`]).
-pub(super) fn draw_face(fr: &mut Frame, cam: &Cam, l: &Lights, solid: &Solid, f: &WorldFace) {
+pub(super) fn draw_face(fr: &mut Frame, view: &View, l: &Lights, solid: &Solid, f: &WorldFace) {
     let cc = shade(l, &[f.n], &[f.ctr], &[solid.albedo], None, solid.rimk, 0.0, 5.0)[0];
     let col = std::array::from_fn(|c| np::clip(cc[c] + solid.emit[c], 0.0, 255.0));
-    fill_tested(fr, cam, f, col);
+    fill_tested(fr, view, f, col);
 }
 
 /// Fills a face where it is nearer than what the frame already holds (the surfaces, the backdrop, faces and items
 /// drawn before it), writing its depth there for what comes later (the balls test against it).
 ///
 /// A pixel is the face's when its centre is inside the face clipped at the near plane and put on the screen
-/// (`Cam::proj`), by the even-odd crossing rule with half-open edges (two faces sharing an edge share no pixel and
-/// leave no gap) — the surface pass's own rule: a pixel is a surface's when its ray meets it. Its depth is exact:
-/// where the pixel's ray (`Cam::pixel_rays`' ray, the one the surface pass casts, camera-z 1) meets the face's
-/// plane, held to the face's corner depths. It is drawn (colour `int(c)` per channel, as `Frame::poly` inks) when
-/// that depth is nearer than the frame's by more than [`TIE`] of it, so a surface wins a tie. Kit-only:
-/// `raster::Frame` is not touched.
-fn fill_tested(fr: &mut Frame, cam: &Cam, f: &WorldFace, col: [f64; 3]) {
-    let mut pc = cam.to_cam(&f.q);
-    if pc.iter().any(|q| q[2] < cam.near) {
-        if pc.iter().all(|q| q[2] < cam.near) {
+/// (`View::proj`), by the even-odd crossing rule with half-open edges (two faces sharing an edge share no pixel and
+/// leave no gap) — the surface pass's own rule: a pixel is a surface's when its ray meets it. Its depth is exact: where
+/// the pixel's ray (`View::rays`' ray, the one the surface pass casts, camera-z 1) meets the face's plane
+/// ([`View::plane_depth`]), held to the face's corner depths. It is drawn (colour `int(c)` per channel, as
+/// `Frame::poly` inks) when that depth is nearer than the frame's by more than [`TIE`] of it, so a surface wins a tie.
+/// Kit-only: `raster::Frame` is not touched.
+fn fill_tested(fr: &mut Frame, view: &View, f: &WorldFace, col: [f64; 3]) {
+    let near = view.near();
+    let mut pc = view.to_cam(&f.q);
+    if pc.iter().any(|q| q[2] < near) {
+        if pc.iter().all(|q| q[2] < near) {
             return;
         }
-        let Some(clipped) = clip_near(&pc, cam.near) else {
+        let Some(clipped) = clip_near(&pc, near) else {
             return;
         };
         pc = clipped;
     }
-    let pts = cam.proj(&pc);
+    let pts = view.proj(&pc);
     let fold = |a: (f64, f64), v: f64| (a.0.min(v), a.1.max(v));
     let (x0, x1) = pts.iter().map(|p| p.0).fold((f64::INFINITY, f64::NEG_INFINITY), fold);
     let (y0, y1) = pts.iter().map(|p| p.1).fold((f64::INFINITY, f64::NEG_INFINITY), fold);
@@ -160,9 +162,10 @@ fn fill_tested(fr: &mut Frame, cam: &Cam, f: &WorldFace, col: [f64; 3]) {
     };
     // the face's plane: dot(n, p) = dot(n, ctr), met by the ray pos + z dw at camera depth z
     let (zmin, zmax) = pc.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, q| fold(a, q[2]));
-    let k = v3::dot(f.n, v3::sub(f.ctr, cam.pos));
+    let k = v3::dot(f.n, v3::sub(f.ctr, view.eye()));
     // the normal in camera axes: dot(n, dw) for the world ray dw = M^T [(x - cx) / f, -(y - cy) / f, 1]
-    let nc: V3 = std::array::from_fn(|r| v3::dot(f.n, cam.m[r]));
+    let m = view.axes();
+    let nc: V3 = std::array::from_fn(|r| v3::dot(f.n, m[r]));
     let ink = col.map(|c| c as u8);
     let n = pts.len();
     for y in cy0..=cy1 {
@@ -179,8 +182,7 @@ fn fill_tested(fr: &mut Frame, cam: &Cam, f: &WorldFace, col: [f64; 3]) {
             if !inside {
                 continue;
             }
-            let r = [(px - cam.cx) / cam.f, -(py - cam.cy) / cam.f, 1.0];
-            let z = k / v3::dot(nc, r);
+            let z = view.plane_depth(nc, k, px, py);
             let z = if z.is_nan() { zmax } else { z.clamp(zmin, zmax) } as f32;
             let i = y * W + x;
             let held = fr.dep.data[i];
