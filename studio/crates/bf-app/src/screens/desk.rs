@@ -346,8 +346,8 @@ pub fn background_line(vm: &ViewModel) -> String {
     let health = &vm.health;
     if health.running.is_some() {
         // counted when it is one of the desk's checks: its game's, or a Stage Dive request's match
-        let counted = health.running_game == crate::model::health::checked_game(vm.draft.game)
-            || health.running_dive.is_some();
+        let counted =
+            health.running_game == crate::model::health::checked_game(vm.draft.game) || health.running_dive.is_some();
         if counted && health.total > 0 {
             let at = (health.done + 1).min(health.total);
             parts.push(format!("Checking request health {at} of {}", health.total));
