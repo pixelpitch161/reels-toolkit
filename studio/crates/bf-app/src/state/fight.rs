@@ -220,7 +220,7 @@ impl AppState {
     }
 
     /// What the opening of a fight of `fighters` shows now: the video's "Intro card" switches `card`, and each fighter's
-    /// wins and losses over the uploaded fights when "Records" is on. `this` (seed, details) is the fight being
+    /// wins and losses over the uploaded fights and the videos made and still to post (`still_to_post`) when "Records" is on. `this` (seed, details) is the fight being
     /// made, which is not counted on its own card.
     pub(crate) fn intro_plan(
         &self,
@@ -232,9 +232,13 @@ impl AppState {
         crate::seam::IntroPlan {
             together: card.together,
             question: card.question,
-            records: card
-                .records
-                .then(|| [0, 1].map(|k| self.vm.history.tally(&fighters[k], this))),
+            records: card.records.then(|| {
+                [0, 1].map(|k| {
+                    self.vm
+                        .history
+                        .tally_with(&fighters[k], this, &|row| self.still_to_post(row))
+                })
+            }),
         }
     }
 

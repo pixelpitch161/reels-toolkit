@@ -49,7 +49,7 @@ pub fn spec(title: &str, colors: [[u8; 3]; 2], theme: &str, seed: u64) -> JobSpe
     }
 }
 
-/// The ten lines of a check list, each in the state `state(key)`, with `note(key)`.
+/// The seven lines of a check list, each in the state `state(key)`, with `note(key)`.
 fn lines(state: impl Fn(StepKey) -> StepState, note: impl Fn(StepKey) -> Option<&'static str>) -> Vec<StepLine> {
     STEP_ORDER
         .iter()
@@ -110,7 +110,6 @@ pub fn queue() -> Queue {
                     },
                     |key| match key {
                         StepKey::Loudness => Some("Opening within 0.6 dB of the ending"),
-                        StepKey::Flashes => Some("Busiest stretch peaks at 17% of the frame"),
                         _ => None,
                     },
                 );

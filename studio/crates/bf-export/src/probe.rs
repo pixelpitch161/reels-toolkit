@@ -1,6 +1,6 @@
-//! The checks of the finished file (`kit/checks.py verify()`): ffprobe's view of it, then the loop and the flash
-//! checks on the frames and the sound decoded from it, as `reelkit.loopcheck` and `reelkit.flashcheck` run them
-//! on an mp4.
+//! The checks of the finished file (`kit/checks.py verify()`): ffprobe's view of it, then the loop checks on the
+//! frames and the sound decoded from it, as `reelkit.loopcheck` runs them on an mp4. The kit's flash check of the
+//! file is no longer run (the owner, Dec 18, 2026: every frame passes the flash guard on its way to ffmpeg).
 //!
 //! | Check (`name`) | Passes when |
 //! | --- | --- |
@@ -8,7 +8,6 @@
 //! | `mp4_streams` | exactly one h264 video stream, 1080 x 1920 at the render's frame rate, and one aac stream, 48 kHz stereo |
 //! | `mp4_keyframes` | the first and the last frame shown are keyframes (the loop seam decodes cleanly) |
 //! | `mp4_length` | the frames decoded are the frames rendered, and the sound is the whole soundtrack (2,928,640 samples) |
-//! | `mp4_flash` | [`crate::checks::flash`]'s rule on every decoded frame (streamed: five frames back at most) |
 //! | `mp4_loop_picture` | [`crate::checks::loop_picture`] on the decoded last 5 s and first second |
 //! | `mp4_loop_audio` | [`crate::checks::loop_audio`] on the decoded sound (mono, 16 bit, as the kit decodes it) |
 //!
@@ -25,11 +24,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use bf_picture::Rgb8;
 use bf_picture::config::{FPS, H, NF, UP, W};
-use bf_picture::{Gray32, Rgb8};
 use bf_sound::NA;
 
-use crate::checks::flash::{AREA, LIMIT, per, rel_lum};
 use crate::checks::loopcheck::loop_picture_at;
 use crate::checks::loopcheck::{HEAD_S, TAIL_S};
 use crate::checks::{CheckResult, loop_audio};
@@ -76,10 +74,6 @@ pub(crate) fn verify_until(
         return None;
     }
     out.push(length(&picture, &sound, nf, fps));
-    out.push(match &picture {
-        Ok(p) => p.flash.clone(),
-        Err(why) => unreadable("mp4_flash", "Flashes in the finished video", why),
-    });
     if whole {
         out.push(match &picture {
             Ok(p) => {
@@ -283,13 +277,12 @@ fn keyframes(ff: &Ffmpeg, mp4: &Path, nf: usize) -> CheckResult {
 /// What the frames decoded from a file gave.
 struct Picture {
     frames: usize,
-    flash: CheckResult,
     head: Vec<Rgb8>,
     tail: VecDeque<Rgb8>,
 }
 
 /// Decodes every frame at 360 x 640 (`scale=360:640:flags=area`, as `reelkit.flashcheck` does), streaming:
-/// the flash rule sees each frame once, the first second and the last 5 s are kept for the loop check.
+/// the first second and the last 5 s are kept for the loop check.
 ///
 /// A watchdog thread ends ffmpeg once `cancel` is set or after `limit`, so a hung ffmpeg cannot hang the job.
 fn decode_picture(ff: &Ffmpeg, mp4: &Path, fps: u32, cancel: &AtomicBool, limit: Duration) -> Result<Picture, String> {
@@ -315,7 +308,6 @@ fn decode_picture(ff: &Ffmpeg, mp4: &Path, fps: u32, cancel: &AtomicBool, limit:
     let timed_out = AtomicBool::new(false);
     let nh = (HEAD_S * f64::from(fps)) as usize;
     let nt = (TAIL_S * f64::from(fps)) as usize;
-    let mut scan = FlashScan::at(fps as usize);
     let mut head = Vec::new();
     let mut tail = VecDeque::new();
     let mut frames = 0usize;
@@ -338,7 +330,6 @@ fn decode_picture(ff: &Ffmpeg, mp4: &Path, fps: u32, cancel: &AtomicBool, limit:
                 Ok(0) => break Ok(()),
                 Ok(n) if n == buf.len() => {
                     let img = Rgb8::from_vec(W, H, 3, buf.clone());
-                    scan.push(rel_lum(&img));
                     if frames < nh {
                         head.push(img.clone());
                     }
@@ -373,12 +364,7 @@ fn decode_picture(ff: &Ffmpeg, mp4: &Path, fps: u32, cancel: &AtomicBool, limit:
         Some(s) => return Err(format!("ffmpeg could not decode it: {}", ended(&s, &lines))),
         None => return Err("ffmpeg could not be waited for".to_string()),
     }
-    Ok(Picture {
-        frames,
-        flash: scan.finish(),
-        head,
-        tail,
-    })
+    Ok(Picture { frames, head, tail })
 }
 
 /// Reads until `buf` is full or the stream ends; the bytes read.
@@ -468,197 +454,9 @@ fn length(
     }
 }
 
-// ---------------------------------------------------------------- the flash rule, streamed
-/// `reelkit.flashcheck.analyse` over a whole video one frame at a time: the same rule as
-/// [`crate::checks::flash::analyse`] (each frame against the five before it), keeping five planes, not all.
-pub(crate) struct FlashScan {
-    /// The frames a second (30 or 60): each frame is compared with those up to 1/6 s before it.
-    fps: usize,
-    back: VecDeque<Gray32>,
-    area: Vec<f64>,
-    sign: Vec<i32>,
-}
-
-impl Default for FlashScan {
-    fn default() -> FlashScan {
-        FlashScan::at(FPS as usize)
-    }
-}
-
-impl FlashScan {
-    /// A scan of frames drawn at `fps` frames a second.
-    pub fn at(fps: usize) -> FlashScan {
-        FlashScan {
-            fps,
-            back: VecDeque::new(),
-            area: Vec::new(),
-            sign: Vec::new(),
-        }
-    }
-
-    /// The next frame's luminance.
-    pub fn push(&mut self, y: Gray32) {
-        let (mut best, mut sg) = (0.0f64, 0);
-        for k in 1..=self.back.len() {
-            let then = &self.back[self.back.len() - k];
-            let (now, then) = (&y.data, &then.data);
-            if now.len() != then.len() || now.is_empty() {
-                continue;
-            }
-            let (mut up, mut dn) = (0usize, 0usize);
-            for (&a, &b) in now.iter().zip(then) {
-                let d = a - b;
-                let dark = a < 0.8f32 || b < 0.8f32;
-                if d >= 0.1f32 && dark {
-                    up += 1;
-                }
-                if d <= -0.1f32 && dark {
-                    dn += 1;
-                }
-            }
-            let (up, dn) = (up as f64 / now.len() as f64, dn as f64 / now.len() as f64);
-            if up > best {
-                (best, sg) = (up, 1);
-            }
-            if dn > best {
-                (best, sg) = (dn, -1);
-            }
-        }
-        self.area.push(best);
-        self.sign.push(sg);
-        self.back.push_back(y);
-        if self.back.len() > 5 * per(self.fps) {
-            self.back.pop_front();
-        }
-    }
-
-    /// The flashes found and the most in any one second: `analyse`'s `(flashes, worst)`.
-    pub fn flashes(&self) -> (Vec<usize>, usize) {
-        let fps = self.fps;
-        let gap = 5 * per(fps);
-        let mut ev: Vec<(usize, i32)> = Vec::new();
-        for i in (0..self.area.len()).filter(|&i| self.area[i] >= AREA) {
-            match ev.last_mut() {
-                Some(last) if last.1 == self.sign[i] && i - last.0 <= gap => *last = (i, self.sign[i]),
-                _ => ev.push((i, self.sign[i])),
-            }
-        }
-        let mut flashes = Vec::new();
-        let mut k = 0;
-        while k + 1 < ev.len() {
-            if ev[k].1 != ev[k + 1].1 {
-                flashes.push(ev[k].0);
-                k += 2;
-            } else {
-                k += 1;
-            }
-        }
-        let worst = flashes
-            .iter()
-            .map(|&a| flashes.iter().filter(|&&b| a <= b && b < a + fps).count())
-            .max()
-            .unwrap_or(0);
-        (flashes, worst)
-    }
-
-    /// The result, with the numbers [`crate::checks::flash::flash`] gives.
-    pub fn finish(self) -> CheckResult {
-        const TITLE: &str = "Flashes in the finished video";
-        if self.area.is_empty() {
-            return CheckResult::failed(
-                "mp4_flash",
-                format!("{TITLE}: no frame could be decoded, so nothing was checked."),
-            );
-        }
-        let fps = self.fps;
-        let (flashes, worst) = self.flashes();
-        let mut i = 0;
-        for (j, v) in self.area.iter().enumerate() {
-            if *v > self.area[i] {
-                i = j;
-            }
-        }
-        let pass = worst <= LIMIT;
-        let summary = if pass {
-            format!(
-                "{TITLE}: no second of the {} frames holds more than {LIMIT} full-screen flashes (the worst holds \
-                 {worst}), and the largest share of the picture changing brightness at once is {:.1} % (at {:.2} s).",
-                self.area.len(),
-                100.0 * self.area[i],
-                i as f64 / fps as f64
-            )
-        } else {
-            let start = flashes
-                .iter()
-                .copied()
-                .find(|&s| flashes.iter().filter(|&&b| s <= b && b < s + fps).count() == worst)
-                .unwrap_or(0);
-            format!(
-                "{TITLE}: the second from {:.2} s holds {worst} flashes over a quarter of the picture or more where \
-                 at most {LIMIT} are allowed.",
-                start as f64 / fps as f64
-            )
-        };
-        CheckResult::new(
-            "mp4_flash",
-            pass,
-            summary,
-            &[
-                ("general_flashes", flashes.len() as f64),
-                ("worst_in_1s", worst as f64),
-                ("largest_area", self.area[i]),
-                ("largest_area_frame", i as f64),
-            ],
-        )
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::checks::flash::{analyse, flash};
-
-    /// An 8 x 8 plane: its first `lit` pixels at `hi`, the rest at `lo`.
-    fn plane(lit: usize, hi: f32, lo: f32) -> Gray32 {
-        Gray32::from_vec(8, 8, 1, (0..64).map(|p| if p < lit { hi } else { lo }).collect())
-    }
-
-    #[test]
-    fn the_streamed_rule_is_analyses() {
-        // steady, then a strobe over half the frame, then a slow drift, then a strobe on a quarter, then odd values
-        let mut planes = Vec::new();
-        for f in 0..120usize {
-            let p = match f {
-                0..20 => plane(0, 0.0, 0.2),
-                20..40 => plane(32, if f % 2 == 0 { 0.9 } else { 0.1 }, 0.2),
-                40..60 => plane(64, 0.2 + 0.01 * (f - 40) as f32, 0.0),
-                60..90 => plane(16, if f % 3 == 0 { 0.75 } else { 0.05 }, 0.3),
-                _ => plane(f % 64, 0.85, 0.79),
-            };
-            planes.push(p);
-        }
-        let want = analyse(&planes, FPS as usize);
-        let mut scan = FlashScan::default();
-        for p in &planes {
-            scan.push(p.clone());
-        }
-        assert_eq!(scan.area, want.area);
-        assert_eq!(scan.flashes(), (want.flashes.clone(), want.worst));
-        assert!(want.worst > LIMIT, "the strobe fails: {}", want.worst);
-        let got = scan.finish();
-        let kit = flash(&planes);
-        assert_eq!((got.pass, &got.numbers), (kit.pass, &kit.numbers));
-        assert!(!got.pass && got.summary.contains("0.67 s"), "{}", got.summary);
-        assert!(kit.summary.contains("0.67 s"), "{}", kit.summary);
-
-        // a calm run passes the same way
-        let calm: Vec<Gray32> = (0..40).map(|f| plane(f, 0.5, 0.45)).collect();
-        let mut scan = FlashScan::default();
-        calm.iter().for_each(|p| scan.push(p.clone()));
-        let (got, kit) = (scan.finish(), flash(&calm));
-        assert_eq!((got.pass, &got.numbers), (kit.pass, &kit.numbers));
-        assert!(got.pass);
-    }
 
     /// What ffprobe says of a finished video of `rate` frames a second.
     fn said(rate: u32) -> String {
@@ -702,20 +500,13 @@ mod tests {
             frames: 1,
             head: Vec::new(),
             tail: VecDeque::new(),
-            flash: CheckResult::new("mp4_flash", true, String::new(), &[]),
         });
-        let mut strobe = FlashScan::default();
-        for f in 0..40 {
-            strobe.push(plane(64, if f % 2 == 0 { 0.9 } else { 0.1 }, 0.0));
-        }
         let failed = [
             size(&small),
             size(&dir.join("missing.mp4")),
             judge_streams("", 30),
             length(&picture, &Ok(vec![[0.0; 2]; 10]), 1830, 30),
             length(&picture, &Err("it stopped".to_string()), 1830, 30),
-            FlashScan::default().finish(),
-            strobe.finish(),
         ];
         std::fs::remove_dir_all(&dir).expect("gone again");
         for r in failed {

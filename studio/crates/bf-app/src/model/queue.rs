@@ -7,15 +7,13 @@ use serde::{Deserialize, Serialize};
 
 use super::{JobId, NF};
 
-/// The ten lines of a job's check list, in the order a job goes through them.
-pub const STEP_ORDER: [StepKey; 10] = [
+/// The seven lines of a job's check list, in the order a job goes through them. Focus, Flashes and Loop point are
+/// no longer checked (the owner, Dec 18, 2026); their keys stay so a queue saved before still reads.
+pub const STEP_ORDER: [StepKey; 7] = [
     StepKey::Soundtrack,
     StepKey::SafeZone,
-    StepKey::Focus,
     StepKey::Loudness,
     StepKey::Band,
-    StepKey::Flashes,
-    StepKey::LoopPoint,
     StepKey::Frames,
     StepKey::Encode,
     StepKey::Verify,
@@ -115,10 +113,13 @@ pub struct JobSpec {
 pub enum StepKey {
     Soundtrack,
     SafeZone,
+    /// No longer checked (Dec 18, 2026); kept for queues saved before.
     Focus,
     Loudness,
     Band,
+    /// No longer checked (Dec 18, 2026); kept for queues saved before.
     Flashes,
+    /// No longer checked (Dec 18, 2026); kept for queues saved before.
     LoopPoint,
     Frames,
     Encode,

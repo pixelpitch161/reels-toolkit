@@ -1770,3 +1770,52 @@ fn a_desk_video_renders_before_held_run_videos() {
     assert!(!sent(&fx).iter().any(|c| matches!(c, Command::RunJob { .. })), "{fx:?}");
     assert_eq!(state_of(&s, 1), JobState::Waiting);
 }
+
+/// A batch (the owner, Dec 18, 2026): a video's result counts on the cards of the videos rendered after it,
+/// before it is ticked uploaded, while it is still to post; one deleted from the output folder no longer does.
+#[test]
+fn a_batchs_later_videos_count_the_earlier_ones_on_their_cards() {
+    use bf_core::fightfile::FightFile;
+    let mut s = ready();
+    let mut draft = s.vm.draft.clone();
+    let fighters = draft.fighters.clone();
+    let mut queued = |seed: u64| {
+        draft.seed = Some(seed);
+        let ff = crate::engine::convert::fight_file(&draft).expect("a fight file");
+        JobSpec {
+            fighters: Some(fighters.clone()),
+            fight_toml: ff.to_toml(),
+            seed,
+            facts: Some(crate::model::history::VideoFacts::default()),
+            ..spec("Flute vs Trombone")
+        }
+    };
+    let (first, second) = (queued(9120), queued(77));
+    s.apply(Event::Enqueued { spec: first });
+    s.apply(Event::Enqueued { spec: second.clone() });
+    // the first is won by the left fighter; the second starts at once, its card counting the first
+    let fx = s.apply(job(1, done_at(Some(0), 100)));
+    let Some(Command::RunJob { fight_toml, .. }) = sent(&fx).into_iter().find(|c| matches!(c, Command::RunJob { .. }))
+    else {
+        panic!("the second job starts: {fx:?}")
+    };
+    let made = FightFile::parse(&fight_toml).expect("the second job's fight file");
+    let o = made.picture.opening.expect("the opening");
+    assert_eq!(
+        o.records,
+        Some([[1, 0], [0, 1]]),
+        "the first video's result is on the card"
+    );
+    assert!(made.picture.middle.is_some(), "and the second is a rematch of it");
+    // the output folder scanned without the first video (deleted): it no longer counts
+    s.apply(Event::Library {
+        root: root(),
+        entries: Vec::new(),
+        problem: None,
+    });
+    let made = FightFile::parse(&s.job_fight_toml(&second)).expect("the second job's fight file");
+    assert_eq!(
+        made.picture.opening.expect("the opening").records,
+        Some([[0, 0], [0, 0]])
+    );
+}
