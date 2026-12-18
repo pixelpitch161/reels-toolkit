@@ -44,7 +44,8 @@ pub fn sound(k: usize, ff: &FightFile) -> Option<Box<dyn Sound>> {
     Some(Box::new(VoiceSound::new(k)))
 }
 
-/// Its model (`data/models/VOICE.json`, a stand-in stage mic), compiled in.
+/// Its model (`data/models/VOICE.json`, a handheld stage mic made from photos: `reference/models/voice/NOTES.md`),
+/// compiled in.
 pub const MESH: Option<&str> = Some(include_str!("../../../data/models/VOICE.json"));
 
 /// Its music does not feed its fight.
