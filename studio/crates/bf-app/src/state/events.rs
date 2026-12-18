@@ -38,6 +38,13 @@ impl AppState {
                 if r#gen < self.described || r#gen > self.generation {
                     return;
                 }
+                // A Stage Dive's settings may be what was refused (a start or counts that do not fit), and they
+                // have changed since: the draft as it is now is described instead.
+                if problem.is_some() && r#gen < self.generation && self.vm.draft.game == Game::StageDive {
+                    self.described = self.generation;
+                    fx.push(self.describe_fight());
+                    return;
+                }
                 self.vm.pair_rules = pair_rules;
                 self.vm.pair_music = music;
                 if !self.vm.draft.captions_edited {
