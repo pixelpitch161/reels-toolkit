@@ -767,6 +767,8 @@ pub struct AppState {
     timing: timing::Timing,
     /// The generation whose match the setup sheet's fairness line was tested for (`match_sheet.rs`).
     match_tested: Option<Gen>,
+    /// The generation the setup sheet's auto fill was last asked for, until it is answered (`match_sheet.rs`).
+    fill_asked: Option<Gen>,
     /// How many times the setup sheet's dice were rolled: each roll's seed (`match_sheet.rs`).
     dice_rolls: u64,
 }
@@ -891,6 +893,7 @@ impl AppState {
             wall: review::Wall::default(),
             timing: timing::Timing::default(),
             match_tested: None,
+            fill_asked: None,
             dice_rolls: 0,
         }
     }
@@ -1117,12 +1120,17 @@ impl AppState {
         }
     }
 
-    /// Puts `view` on screen, and nothing more: the review wall, when it is the one left, pauses and goes silent.
+    /// Puts `view` on screen, and nothing more: the review wall, when it is the one left, pauses and goes silent, and
+    /// Stage Dive's setup sheet, when the desk is left, closes as Done.
     /// The app's own changes of view come here (a fight that was opened, an update's closing words), the owner's go
     /// through `go`.
     fn show_view(&mut self, view: View, fx: &mut Vec<Effect>) {
         if self.vm.view == View::Review && view != View::Review {
             self.wall_left(fx);
+        }
+        if view != View::Desk && self.vm.desk.sheet.is_some() {
+            // Stage Dive's setup sheet belongs to the desk: leaving it is Done
+            self.match_action(match_sheet::MatchAction::Done, fx);
         }
         self.vm.view = view;
     }

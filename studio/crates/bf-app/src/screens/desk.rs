@@ -550,7 +550,8 @@ const WALL_KEYS: [(Key, crate::state::review::WallAction); 9] = {
 /// also left to any other focused control (a button Tab moved to clicks on Enter). Esc and Ctrl+Enter act from a
 /// text field as well. A letter with Ctrl held is not the letter's key.
 ///
-/// Outside the desk only R, P and Q act: they open their drawer on the desk. On Review the wall's keys act too
+/// While Stage Dive's setup sheet shows, only Esc acts (the sheet's Done). Outside the desk only R, P and Q act: they
+/// open their drawer on the desk. On Review the wall's keys act too
 /// ([`WALL_KEYS`]), never while a text field has the keyboard. The rest are the desk's alone (Episodes handles its
 /// own Enter).
 pub fn keys(ctx: &Context, vm: &ViewModel, out: &mut Vec<Action>) {
@@ -572,6 +573,13 @@ pub fn keys(ctx: &Context, vm: &ViewModel, out: &mut Vec<Action>) {
                 }
             }
         });
+        return;
+    }
+    if vm.desk.sheet.is_some() {
+        // Stage Dive's setup sheet covers the desk: its keys do not reach the desk behind it, Escape is its Done
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            out.push(Action::Escape);
+        }
         return;
     }
     ctx.input_mut(|i| {
@@ -631,7 +639,7 @@ mod tests {
                 events,
                 ..RawInput::default()
             };
-            let _ = ctx.run_ui(input, |ui| {
+            let mut full = ctx.run_ui(input, |ui| {
                 if let Some(out) = out.as_mut() {
                     keys(ui.ctx(), vm, out);
                 }
@@ -640,6 +648,7 @@ mod tests {
                     response.request_focus();
                 }
             });
+            full.textures_delta.clear();
         };
         draw(None, Vec::new());
         draw(None, Vec::new());
@@ -676,6 +685,19 @@ mod tests {
             press(&vm, Key::X).is_empty(),
             "a key the desk does not use does nothing"
         );
+    }
+
+    /// While Stage Dive's setup sheet shows, the desk's keys do not reach the desk behind it: Escape alone acts (the
+    /// sheet's Done).
+    #[test]
+    fn only_escape_acts_while_the_sheet_shows() {
+        let mut vm = fixtures::desk::vm();
+        vm.desk.sheet = Some(crate::model::desk::MatchSheet::default());
+        for key in [Key::R, Key::P, Key::Q, Key::N, Key::H, Key::F, Key::S, Key::Enter] {
+            assert!(press(&vm, key).is_empty(), "{key:?} acted behind the sheet");
+        }
+        assert!(pressed(&vm, Modifiers::COMMAND, Key::Enter, false).is_empty());
+        assert_eq!(press(&vm, Key::Escape), [Action::Escape]);
     }
 
     #[test]

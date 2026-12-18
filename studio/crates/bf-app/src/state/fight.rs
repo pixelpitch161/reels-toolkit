@@ -196,6 +196,8 @@ impl AppState {
     /// captions and the request never get here with anything new to start, as they feed no fight. While a Stage Dive's
     /// setup sheet is open, its fairness line's test fights are the only work (`test_match`); Done lets the rest go.
     pub(crate) fn kick(&mut self, fx: &mut Vec<Effect>) {
+        // an auto fill outstanding for an earlier generation is asked again for this one (`match_sheet.rs`)
+        self.ask_fill_again(fx);
         // while a Stage Dive's setup sheet is open, only its fairness line's test fights (`match_sheet.rs`)
         if self.vm.desk.sheet.is_some() {
             self.test_match(fx);

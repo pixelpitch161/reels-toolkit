@@ -2,7 +2,8 @@
 //! drawers (a drawer's key toggles it), the right panel (the fight cards or a row's More), Theatre, the stars and the
 //! tag filter. None of them starts fight work; opening To post looks for the videos on disk. A drawer opened from
 //! Episodes or Settings opens on the desk. `Escape` closes the drawer, else leaves Theatre, else closes More (with
-//! Stage Dive's setup sheet open, it is the sheet's Done). The Match row opens the setup sheet (`match_sheet.rs`).
+//! Stage Dive's setup sheet open, it is the sheet's Done). The Match row opens the setup sheet (`match_sheet.rs`); a
+//! drawer closes it as Done.
 //! Stars and the tag filter are forgotten when the fighters change (`begin_generation`), and a row the new game does
 //! not show is closed when the game changes.
 
@@ -24,6 +25,10 @@ impl AppState {
             // the Match row opens the setup sheet over the desk, not under its line
             self.match_action(MatchAction::Open, fx);
             return;
+        }
+        if matches!(action, Action::OpenDrawer(_)) && self.vm.desk.sheet.is_some() {
+            // a drawer is the desk's: the setup sheet over it closes as Done, and the drawer opens
+            self.match_action(MatchAction::Done, fx);
         }
         if action == Action::Escape && self.vm.desk.sheet.is_some() {
             self.match_action(MatchAction::Done, fx);

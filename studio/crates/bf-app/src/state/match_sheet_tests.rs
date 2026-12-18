@@ -4,7 +4,7 @@
 #[allow(unused_imports)]
 use super::tests::*;
 use super::*;
-use crate::model::desk::RecipeRow;
+use crate::model::desk::{Drawer, RecipeRow};
 use crate::model::draft::{Fill, Kind, Place, Start, StartChoice};
 use crate::seam::sample;
 use crate::state::match_sheet::MatchAction;
@@ -361,4 +361,104 @@ fn flipping_to_stage_dive_reruns() {
     assert_eq!(count(&fx, is_describe), 1);
     let fx = described(&mut s);
     assert_eq!(count(&fx, is_auto_balance), 1, "{fx:?}");
+}
+
+/// An auto fill asked before a change to the fight is not lost: a change that begins a new generation while the
+/// fill is outstanding asks for it again, for the new generation, and that answer fills the places. The old
+/// generation's answer is dropped. A change that asks for the fill itself asks once.
+#[test]
+fn a_fill_outstanding_across_a_change_is_asked_again() {
+    let mut s = open_sheet();
+    s.dispatch(sheet(MatchAction::SetKind(Kind::Pairs)));
+    let fx = s.dispatch(sheet(MatchAction::SetFill(Fill::Fairest)));
+    assert_eq!(count(&fx, is_fill), 1, "{fx:?}");
+    let asked = s.generation();
+
+    // a drag on the map while the fill runs: a new generation, and the fill asked again for it
+    let squares = s.vm.draft.dive.squares();
+    let to = [0, squares[0][1]];
+    assert!(!squares.contains(&to), "{squares:?}");
+    let fx = s.dispatch(sheet(MatchAction::Move { fighter: 0, to }));
+    assert_eq!(s.generation(), asked + 1, "the drag was taken");
+    let asks: Vec<Command> = sent(&fx).into_iter().filter(is_fill).collect();
+    assert!(
+        matches!(&asks[..], [Command::FillPlaces { r#gen, draft }]
+            if *r#gen == s.generation() && draft.dive.fill == Fill::Fairest),
+        "{fx:?}"
+    );
+    // the first ask's answer is stale; the new one fills the places
+    s.apply(Event::PlacesFilled {
+        r#gen: asked,
+        places: Ok(vec!["OBOE".to_string(), "OBOE".to_string()]),
+    });
+    assert_eq!(s.vm.draft.dive.places_in_use(), [None, None]);
+    s.apply(Event::PlacesFilled {
+        r#gen: s.generation(),
+        places: Ok(vec!["CLARINET".to_string(), "TUBA".to_string()]),
+    });
+    assert_eq!(s.vm.draft.dive.places_in_use(), [Some("CLARINET"), Some("TUBA")]);
+
+    // answered: a later change asks nothing more
+    let fx = s.dispatch(sheet(MatchAction::SetStart(StartChoice::Wall)));
+    assert_eq!(count(&fx, is_fill), 0, "{fx:?}");
+    // a change that asks for the fill itself while one is outstanding asks once
+    s.dispatch(sheet(MatchAction::SetFill(Fill::SameFamily)));
+    let fx = s.dispatch(sheet(MatchAction::SetKind(Kind::FreeForAll)));
+    assert_eq!(count(&fx, is_fill), 1, "{fx:?}");
+}
+
+/// By hand after an auto fill: the fill's answer that comes afterwards writes nothing into the by-hand line-up.
+#[test]
+fn a_fill_answered_after_by_hand_is_dropped() {
+    let mut s = open_sheet();
+    s.dispatch(sheet(MatchAction::SetKind(Kind::Pairs)));
+    s.dispatch(sheet(MatchAction::SetFill(Fill::Fairest)));
+    let fx = s.dispatch(sheet(MatchAction::SetFill(Fill::Hand)));
+    assert_eq!(count(&fx, is_fill), 0, "{fx:?}");
+    s.apply(Event::PlacesFilled {
+        r#gen: s.generation(),
+        places: Ok(vec!["CLARINET".to_string(), "TUBA".to_string()]),
+    });
+    assert_eq!(s.vm.draft.dive.places_in_use(), [None, None]);
+    // nor is it asked again on a change
+    let fx = s.dispatch(sheet(MatchAction::SetStart(StartChoice::Wall)));
+    assert_eq!(count(&fx, is_fill), 0, "{fx:?}");
+}
+
+/// The picker closes when the places are reshaped: a place picked may no longer be there.
+#[test]
+fn a_reshape_closes_the_picker() {
+    let mut s = open_sheet();
+    s.dispatch(sheet(MatchAction::SetKind(Kind::FreeForAll)));
+    s.dispatch(sheet(MatchAction::SetPlayers(6)));
+    s.dispatch(sheet(MatchAction::Pick(Some(3))));
+    assert_eq!(s.vm.desk.sheet.as_ref().and_then(|v| v.picking), Some(3));
+    s.dispatch(sheet(MatchAction::SetKind(Kind::Pairs)));
+    assert_eq!(s.vm.desk.sheet.as_ref().and_then(|v| v.picking), None);
+}
+
+/// The sheet belongs to the desk: leaving the desk or opening a drawer closes it as Done, so Balance and Find fights
+/// are not left waiting behind a sheet nobody sees, and the drawer's Escape is the drawer's.
+#[test]
+fn leaving_the_desk_closes_the_sheet() {
+    let mut s = open_sheet();
+    s.dispatch(sheet(MatchAction::SetStart(StartChoice::Arrow)));
+    let fx = go(&mut s, View::Episodes);
+    assert!(s.vm.desk.sheet.is_none());
+    assert_eq!(count(&fx, is_auto_balance), 1, "Done's work runs: {fx:?}");
+
+    go(&mut s, View::Desk);
+    s.dispatch(Action::OpenRow(Some(RecipeRow::Match)));
+    s.dispatch(Action::OpenDrawer(Drawer::Queue));
+    assert_eq!(
+        (s.vm.desk.sheet.is_some(), s.vm.desk.drawer),
+        (false, Some(Drawer::Queue))
+    );
+    s.dispatch(Action::Escape);
+    assert_eq!(s.vm.desk.drawer, None, "Escape closes the drawer");
+
+    // the desk again: the sheet stays open
+    s.dispatch(Action::OpenRow(Some(RecipeRow::Match)));
+    go(&mut s, View::Desk);
+    assert!(s.vm.desk.sheet.is_some());
 }

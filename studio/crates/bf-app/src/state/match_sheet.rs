@@ -5,8 +5,10 @@
 //! any other change. While the sheet is open nothing starts by itself but the fairness line's test fights
 //! (`Command::TestMatch`, once per generation once the fighters are described: `test_match`); Done closes the sheet
 //! and `kick` starts Balance, then Find fights, for the match as set. An auto fill asks the engine for the places
-//! (`Command::FillPlaces`) when it is chosen and when the kind or the head count changes under it; its answer fills
-//! the unlocked places of the generation it was asked in. A change of kind, head count or stage starts the fighters
+//! (`Command::FillPlaces`) when it is chosen and when the kind or the head count changes under it, and again for the
+//! new generation when any other change lands while it is outstanding (`ask_fill_again`); its answer fills the
+//! unlocked places of the generation it was asked in, unless the owner went back to By hand. The sheet belongs to the
+//! desk: leaving the desk or opening a drawer is Done. A change of kind, head count or stage starts the fighters
 //! from the start chosen again (the dice rolled again, squares moved by hand dropped back to their start), as the
 //! squares were for the old line-up.
 
@@ -76,6 +78,7 @@ impl AppState {
                 if kind != d.kind {
                     d.kind = kind;
                     reshaped(&mut d, roll);
+                    sheet.picking = None;
                     ask_fill = true;
                 }
             }
@@ -89,6 +92,7 @@ impl AppState {
                     if counts != d.counts {
                         d.counts = counts;
                         reshaped(&mut d, roll);
+                        sheet.picking = None;
                     }
                 }
             }
@@ -97,6 +101,7 @@ impl AppState {
                 if n != d.players {
                     d.players = n;
                     reshaped(&mut d, roll);
+                    sheet.picking = None;
                     ask_fill = true;
                 }
             }
@@ -150,6 +155,10 @@ impl AppState {
         }
         self.vm.desk.sheet = Some(sheet);
         self.vm.draft.dive = d;
+        if ask_fill {
+            // asked again below (or, by hand, not at all): an outstanding ask is not asked again by `kick`
+            self.fill_asked = None;
+        }
         self.settle(fx);
         let d = &self.vm.draft.dive;
         if ask_fill && d.fill != Fill::Hand && d.place_count() > 0 {
@@ -187,10 +196,29 @@ impl AppState {
         if let Some(sheet) = self.vm.desk.sheet.as_mut() {
             sheet.fill_problem = None;
         }
+        self.fill_asked = Some(self.generation);
         fx.push(Effect::Send(Command::FillPlaces {
             r#gen: self.generation,
             draft: self.vm.draft.clone(),
         }));
+    }
+
+    /// An auto fill asked for an earlier generation and not yet answered (its answer will be dropped as stale) is
+    /// asked again for this one, so a change made while it runs does not lose it; once the draft has no auto fill
+    /// (by hand, or not a Stage Dive) it is forgotten. Called from `kick`.
+    pub(super) fn ask_fill_again(&mut self, fx: &mut Vec<Effect>) {
+        let Some(asked) = self.fill_asked else {
+            return;
+        };
+        if asked == self.generation {
+            return;
+        }
+        let d = &self.vm.draft.dive;
+        if self.vm.draft.game == Game::StageDive && d.fill != Fill::Hand && d.place_count() > 0 {
+            self.ask_fill(fx);
+        } else {
+            self.fill_asked = None;
+        }
     }
 
     /// While the sheet is open, `kick`'s only work: the fairness line's test fights of the match as set, once per
@@ -210,12 +238,14 @@ impl AppState {
     }
 
     /// The engine's places for an auto fill of generation `generation`: the unlocked places the kind uses take them
-    /// (a name the app does not offer is left out); words when it could not fill them. A later generation's answer
-    /// only.
+    /// (a name the app does not offer is left out); words when it could not fill them. Only the answer to the
+    /// outstanding ask of the current generation, while the draft still has an auto fill (not after By hand).
     pub(super) fn on_places_filled(&mut self, generation: crate::model::Gen, places: Result<Vec<String>, String>) {
-        if generation != self.generation || self.vm.draft.game != Game::StageDive {
+        let current = generation == self.generation && self.fill_asked == Some(generation);
+        if !current || self.vm.draft.game != Game::StageDive || self.vm.draft.dive.fill == Fill::Hand {
             return;
         }
+        self.fill_asked = None;
         match places {
             Ok(names) => {
                 let mut d = self.vm.draft.dive.clone();

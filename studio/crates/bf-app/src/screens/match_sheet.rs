@@ -358,8 +358,8 @@ fn side_names(vm: &ViewModel) -> Vec<String> {
 /// The fairness line (design 8.2, 8.4): why the match cannot be fought while the description says so; "Testing"
 /// while its test fights are asked for; then for two sides the left side's share, "Fair · Flutes 48%" when each side
 /// wins 40 to 60 %, else "Uneven · Flutes 26%"; for a Free For All the least and the most a fighter wins, "Fair ·
-/// Tuba 22% to Flute 28%" when every fighter is within 7 points of an even share, else "Uneven · ..."; the engine's
-/// words when it could not test.
+/// Tuba 22% to Flute 28%" when every fighter is within 7 points of an even share, else "Uneven · ...", and "Fair · each
+/// 25%" when they all win the same; the engine's words when it could not test.
 pub fn fairness_line(vm: &ViewModel) -> String {
     if let Some(problem) = &vm.fight_problem {
         return problem.clone();
@@ -391,6 +391,9 @@ pub fn fairness_line(vm: &ViewModel) -> String {
             .unwrap_or(0)
     };
     let (least, most) = (order(|b, a| b < a), order(|b, a| b > a));
+    if pct(shares[least]) == pct(shares[most]) {
+        return format!("{verdict} · each {}%", pct(shares[least]));
+    }
     format!(
         "{verdict} · {} {}% to {} {}%",
         names[least],
@@ -476,6 +479,13 @@ mod tests {
             ..MatchSheet::default()
         });
         assert_eq!(fairness_line(&v), "Fair · Trombone 30% to Flute 36%");
+        // every share the same (the fake seam's answer for any Free For All): one share for all
+        v.draft.dive.players = 4;
+        v.desk.sheet = Some(MatchSheet {
+            tested: Some(Ok(vec![0.25; 4])),
+            ..MatchSheet::default()
+        });
+        assert_eq!(fairness_line(&v), "Fair · each 25%");
         v.fight_problem = Some("Pick a fighter where it says Add.".to_string());
         assert_eq!(fairness_line(&v), "Pick a fighter where it says Add.");
     }
