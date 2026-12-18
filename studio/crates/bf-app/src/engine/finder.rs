@@ -26,14 +26,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use bf_sim::Setup;
+use bf_core::fightfile::Game;
 use bf_story::{BalanceProgress, Halt, SearchEnd, SearchOpts};
 
 use super::balance::{failed, fight_of, stats_view, under};
 use super::search::{
-    APP_VERSION, CHUNK, cached_of, failed_sentence, fresher_than_disk, refight, rows, searchable, sound,
+    APP_VERSION, CHUNK, Seeded, cached_of, failed_sentence, fresher_than_disk, refight, rows, seeded, sound,
 };
-use super::{Ctx, STOP_WAIT, content, convert, lock};
+use super::{Ctx, STOP_WAIT, content, convert, dive, lock};
+use crate::model::balance::BalanceStats;
 use crate::model::draft::Draft;
 use crate::model::shortlist::FilterSpec;
 use crate::model::take::Frame;
@@ -298,23 +299,27 @@ impl Worker {
         }
     }
 
-    /// The find, and its answer.
-    fn find(&self, ctx: &Ctx, mut draft: Draft, balance: bool, filters: &FilterSpec, limits: Limits) -> Event {
+    /// Boxing's handicap: with `balance`, the auto-balance from the draft's handicap (the handicap found goes into
+    /// `draft`, its figures are returned), else the draft's handicap stands and there are no figures; or the find's
+    /// answer when it ends here (boxed: an event is big).
+    fn handicap(
+        &self,
+        ctx: &Ctx,
+        draft: &mut Draft,
+        balance: bool,
+        workers: usize,
+    ) -> Result<Option<BalanceStats>, Box<Event>> {
         let what = if balance { "balanced" } else { "searched" };
-        let (base, sheet) = match fight_of(&draft, what) {
+        let (base, sheet) = match fight_of(draft, what) {
             Ok(f) => f,
-            Err(text) => return self.failed_event(text),
+            Err(text) => return Err(Box::new(self.failed_event(text))),
         };
-        let workers = || limits.threads.max(1);
-        let seeds = limits.seeds.max(1);
-
-        // the handicap: found, or the draft's
         let mut stats = None;
         if balance {
             let setup_for = |h: [f64; 2], seed: u64| under(&base, h, seed);
             loop {
                 let Some(cut) = self.go_on(ctx) else {
-                    return self.stopped_event();
+                    return Err(Box::new(self.stopped_event()));
                 };
                 let t0 = Instant::now();
                 let progress = |p: BalanceProgress| {
@@ -322,7 +327,7 @@ impl Worker {
                         self.progress(ctx, FindStep::Balance, p.done as u64, p.total as u64);
                     }
                 };
-                match bf_story::auto_balance(&setup_for, &sheet, draft.handicap, workers(), &progress, &cut) {
+                match bf_story::auto_balance(&setup_for, &sheet, draft.handicap, workers, &progress, &cut) {
                     Ok(found) => {
                         draft.handicap = found.handicap;
                         stats = Some(stats_view(&found.confirm, t0.elapsed().as_secs_f64()));
@@ -331,24 +336,63 @@ impl Worker {
                     // paused or stopped: `go_on` says which
                     Err(_) if cut.load(Ordering::SeqCst) => {}
                     Err(Halt::Cancelled) => {}
-                    Err(Halt::Failed(why)) => return self.failed_event(failed("balance", &why)),
+                    Err(Halt::Failed(why)) => return Err(Box::new(self.failed_event(failed("balance", &why)))),
                 }
             }
         }
+        Ok(stats)
+    }
+
+    /// A Stage Dive's balance step: with `balance`, the fairness test of its match (`dive::finder::balance`), else
+    /// nothing; or the find's answer when it ends here (stopped, or Can't make as Stage Dive in words).
+    fn dive_balance(&self, ctx: &Ctx, draft: &Draft, balance: bool, workers: usize) -> Result<(), Box<Event>> {
+        if !balance {
+            return Ok(());
+        }
+        let go_on = || self.go_on(ctx);
+        match dive::finder::balance(draft, workers, &go_on) {
+            Ok(()) => {
+                let tests = dive::balance::TESTS;
+                self.progress(ctx, FindStep::Balance, tests, tests);
+                Ok(())
+            }
+            Err(dive::finder::NotFair::Stopped) => Err(Box::new(self.stopped_event())),
+            Err(dive::finder::NotFair::Failed(text)) => Err(Box::new(self.failed_event(text))),
+        }
+    }
+
+    /// The find, and its answer.
+    fn find(&self, ctx: &Ctx, mut draft: Draft, balance: bool, filters: &FilterSpec, limits: Limits) -> Event {
+        let workers = || limits.threads.max(1);
+        let seeds = limits.seeds.max(1);
+
+        // the handicap: found, or the draft's; a Stage Dive's balance is its fairness test (`dive::finder`)
+        let found = if draft.game == Game::StageDive {
+            self.dive_balance(ctx, &draft, balance, workers()).map(|()| None)
+        } else {
+            self.handicap(ctx, &mut draft, balance, workers())
+        };
+        let stats = match found {
+            Ok(stats) => stats,
+            Err(answer) => return *answer,
+        };
 
         // the search, from where the cache got to
-        let (ff, base, sheet, key) = match searchable(&draft) {
+        let Seeded {
+            key,
+            t_fight,
+            hp_x,
+            fight,
+        } = match seeded(&draft) {
             Ok(found) => found,
             Err(text) => return self.failed_event(text),
         };
-        let setup_for = |seed: u64| Setup { seed, ..base.clone() };
-        let (t_fight, hp_x) = (ff.grid().t_fight, ff.hp_shown());
         let dir = ctx.config.paths.shortlists();
         let mut candidates = Vec::new();
         let mut next_seed = 1;
         if let Some(cached) = load_shortlist(&dir, APP_VERSION, &key).filter(sound) {
             let gone = || self.stopped(ctx);
-            match refight(workers(), &gone, &setup_for, &sheet, &cached) {
+            match refight(workers(), &gone, &*fight, &cached) {
                 Some(found) => {
                     candidates = found;
                     bf_story::shortlist(&mut candidates);
@@ -384,7 +428,7 @@ impl Worker {
                 max_seeds: Some(CHUNK.min(seeds - checked)),
                 workers: workers(),
             };
-            let result = bf_story::search(&setup_for, &sheet, &opts, &|_| {}, &cut);
+            let result = bf_story::search_by(&*fight, &opts, &|_| {}, &cut);
             candidates.extend(result.candidates);
             bf_story::shortlist(&mut candidates);
             next_seed += result.checked;
@@ -424,7 +468,10 @@ impl Worker {
 mod tests {
     use std::time::{Duration, Instant};
 
+    use bf_sim::Setup;
+
     use super::*;
+    use crate::engine::search::searchable;
     use crate::engine::tests::posted_draft;
     use crate::engine::{test_engine, wait_for};
     use crate::seam::EngineHandle;

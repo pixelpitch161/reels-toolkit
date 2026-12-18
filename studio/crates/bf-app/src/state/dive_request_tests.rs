@@ -6,6 +6,7 @@
 use super::tests::*;
 use super::*;
 use crate::model::draft::{Fill, Kind, Place, Start};
+use crate::model::health::Health;
 use crate::model::requests::{Extra, Pair};
 
 /// A list with a team request, a many request, two that cannot start and a plain pair.
@@ -235,4 +236,108 @@ fn a_plain_pair_with_no_stage_dive_row_is_answered_in_words() {
     };
     let problem = problem.expect("a problem in words");
     assert!(problem.contains("Target"), "{problem}");
+}
+
+/// The checks the effects ask for: each pair with its draft.
+fn checks_sent(fx: &[Effect]) -> Vec<([String; 2], Draft)> {
+    sent(fx)
+        .into_iter()
+        .filter_map(|c| match c {
+            Command::CheckHealth { pair, draft } => Some((pair, draft)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Task 21b: a Stage Dive request's health is Stage Dive's fairness of its own match, not its leads' boxing check.
+/// The lane checks the team request as mixed pairs with its partners, the many request as a Free For All; the
+/// engine's answer is kept by the pair and the match, so the leads' own pair stays unchecked, and Can't make (not
+/// fair as Stage Dive) keeps Next request away from it. A pair's own request is checked as boxing, whatever the desk.
+#[test]
+fn a_stage_dive_requests_health_is_its_own_matchs() {
+    let mut s = ready();
+    s.set_health_version("1.25.0");
+    test_clock(&mut s, 1_000);
+    requests_upkeep(&mut s, Some(Ok(LIST.to_string())));
+    let mut fx = s.take_later();
+    fx.extend(s.apply(Event::Roster(with_kazoo())));
+    fx.extend(s.dispatch(Action::SetGame(Game::StageDive)));
+    s.poll_upkeep();
+    fx.extend(s.take_later());
+    let row = |s: &AppState, fight: &str| s.vm.requests.rows[row_index(s, fight)].clone();
+    let team = "Flute and Tuba vs French Horn and Clarinet";
+
+    // the team request first, as mixed pairs of its leads with its partners locked
+    let [(pair, draft)] = &checks_sent(&fx)[..] else {
+        panic!("one check: {:?}", checks_sent(&fx));
+    };
+    assert_eq!(pair, &pair_of("FLUTE", "HORN"));
+    assert_eq!((draft.game, draft.dive.kind), (Game::StageDive, Kind::Pairs));
+    assert_eq!(draft.dive.places, vec![locked("TUBA"), locked("CLARINET")]);
+    assert_eq!(s.vm.health_of(&row(&s, team)), Health::Checking);
+    assert_eq!(s.vm.health_of(&row(&s, "Flute vs Tuba")), Health::Unchecked);
+
+    // not fair as Stage Dive: Can't make, kept by the pair and the match
+    let why = "Not fair as Stage Dive: the mixed pairs aren't fair.".to_string();
+    let fx = s.apply(Event::HealthFailed {
+        pair: pair_of("FLUTE", "HORN"),
+        text: why.clone(),
+    });
+    assert_eq!(s.vm.health_of(&row(&s, team)), Health::CantMake { reason: why });
+    assert_eq!(
+        s.vm.health.book.get(&pair_of("FLUTE", "HORN"), "1.25.0"),
+        None,
+        "the leads' own pair"
+    );
+    assert!(s.cant_make(&row(&s, team)));
+
+    // the many request next, as a Free For All of five: fair, each from the least to the most
+    let [(pair, draft)] = &checks_sent(&fx)[..] else {
+        panic!("one check: {:?}", checks_sent(&fx));
+    };
+    assert_eq!(pair, &pair_of("FLUTE", "TUBA"));
+    assert_eq!((draft.dive.kind, draft.dive.players), (Kind::FreeForAll, 5));
+    let many = "Flute, Tuba, Horn, Oboe and Piano";
+    let fx = s.apply(Event::DiveHealth {
+        pair: pair_of("FLUTE", "TUBA"),
+        shares: vec![0.18, 0.2, 0.22, 0.2, 0.2],
+    });
+    assert_eq!(
+        s.vm.health_of(&row(&s, many)),
+        Health::FairAll {
+            least: 0.18,
+            most: 0.22
+        }
+    );
+    assert_eq!(
+        crate::model::health::line(&s.vm.health_of(&row(&s, many)), ["Flute", "Tuba"]),
+        "Fair · each 18% to 22%"
+    );
+    assert_eq!(
+        s.vm.health_of(&row(&s, "Flute vs Tuba")),
+        Health::Unchecked,
+        "another match of the pair"
+    );
+
+    // the rest in the list's order: the seven, the kazoo's team, then the pair's own, as boxing on this desk
+    let mut fx = fx;
+    let mut last = None;
+    for _ in 0..3 {
+        let [(pair, draft)] = &checks_sent(&fx)[..] else {
+            panic!("one check: {:?}", checks_sent(&fx));
+        };
+        last = Some((pair.clone(), draft.clone()));
+        fx = s.apply(Event::HealthFailed {
+            pair: pair.clone(),
+            text: "words".to_string(),
+        });
+    }
+    let (pair, draft) = last.unwrap();
+    assert_eq!((pair, draft.game), (pair_of("FLUTE", "TUBA"), Game::Boxing));
+    assert!(checks_sent(&fx).is_empty(), "every check made");
+    assert_eq!((s.vm.health.done, s.vm.health.total), (5, 5));
+
+    // Next request passes over the team that can't be made and takes the fair many request
+    s.dispatch(Action::NextRequest);
+    assert_eq!(s.vm.draft.request.fight.as_deref(), Some(many));
 }

@@ -8,6 +8,7 @@
 
 pub mod autopilot;
 pub mod desk;
+pub mod dive_balance;
 pub mod episodes;
 pub mod events;
 pub mod fight;
@@ -29,7 +30,7 @@ use std::path::PathBuf;
 
 use bf_core::fightfile::{BarSettings, DiveSettings, Game};
 
-use crate::model::balance::BalanceStats;
+use crate::model::balance::{BalanceStats, DiveBalance};
 use crate::model::draft::{CaptionTexts, Draft, FighterTuning};
 use crate::model::history::History;
 use crate::model::library::{FolderState, LibraryEntry};
@@ -51,6 +52,8 @@ use crate::wording::NO_DEVICE;
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct BalanceView {
     pub stats: Option<BalanceStats>,
+    /// A Stage Dive's Balance (Task 21b): its test matches and verdict, in place of `stats`.
+    pub dive: Option<DiveBalance>,
     /// A balance run in progress: steps done, of total (`(0, 0)` until the first progress arrives).
     pub running: Option<(u32, u32)>,
 }
@@ -1165,8 +1168,8 @@ impl AppState {
     /// 6. the sound device was not found or was lost: "No sound device was found, so the preview is silent."
     ///    (widget rule 14; it stands where the take's own line would);
     /// 7. a take is loaded: "Seed {n} is ready";
-    /// 8. there are balance numbers: "Balanced on {n} fights in {s} s" (without the time when it is not a real one,
-    ///    widget rule 9);
+    /// 8. there are balance numbers (a Stage Dive's test matches too): "Balanced on {n} fights in {s} s" (without the
+    ///    time when it is not a real one, widget rule 9);
     /// 9. "{Left} vs {Right}, not balanced yet".
     ///
     /// Before the roster arrives it is empty.
@@ -1199,10 +1202,12 @@ impl AppState {
         if let Some(story) = &vm.take.story {
             return format!("Seed {} is ready", story.seed);
         }
-        if let Some(stats) = &vm.balance.stats {
-            let n = wording::thousands(u64::from(stats.fights));
-            return if stats.seconds.is_finite() && stats.seconds.is_sign_positive() {
-                format!("Balanced on {n} fights in {}", wording::seconds(stats.seconds))
+        let numbers = (vm.balance.stats.as_ref().map(|s| (s.fights, s.seconds)))
+            .or_else(|| vm.balance.dive.as_ref().map(|d| (d.fights, d.seconds)));
+        if let Some((fights, seconds)) = numbers {
+            let n = wording::thousands(u64::from(fights));
+            return if seconds.is_finite() && seconds.is_sign_positive() {
+                format!("Balanced on {n} fights in {}", wording::seconds(seconds))
             } else {
                 format!("Balanced on {n} fights")
             };
@@ -1268,6 +1273,8 @@ mod desk_tests;
 
 // The desk's state tests by part: the frame and timeline, the recipe and cards, the drawers and Episodes, and the
 // three views (they share `tests`'s helpers, which are `pub(super)`).
+#[cfg(test)]
+mod dive_balance_tests;
 #[cfg(test)]
 mod dive_request_tests;
 #[cfg(test)]

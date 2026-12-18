@@ -4,6 +4,8 @@
 //! None of these starts work: the show choices only draw the card again, and the find field and the corner only
 //! change what the right panel shows.
 
+use bf_core::fightfile::Game;
+
 use super::{Action, AppState, Effect, ViewModel};
 use crate::model::desk::RightPanel;
 use crate::model::draft::{Draft, ShowChoices, venue_name};
@@ -17,10 +19,20 @@ impl ViewModel {
     }
 
     /// How the draft's pair stands: Checking while it balances, the judgement of its balance numbers once it has
-    /// them, else the health check's of the pair (in either order) for this version, else Not checked yet.
+    /// them, else the health check's of the pair (in either order) for this version, else Not checked yet. A Stage
+    /// Dive stands by its own Balance only (Task 21b): fair, or Can't make with why; Not checked yet before it.
     pub fn pair_health(&self) -> Health {
         if self.balance.running.is_some() {
             return Health::Checking;
+        }
+        if self.draft.game == Game::StageDive {
+            return match &self.balance.dive {
+                Some(d) if d.fair => health::fair_dive(&d.shares),
+                Some(d) => Health::CantMake {
+                    reason: d.why.clone().unwrap_or_default(),
+                },
+                None => Health::Unchecked,
+            };
         }
         if let Some(stats) = &self.balance.stats {
             return health::judge(stats);

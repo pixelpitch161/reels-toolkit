@@ -24,11 +24,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
+use bf_core::fightfile::Game;
 use bf_sim::Setup;
 use bf_story::balance::CONFIRM_OFFSET;
 use bf_story::{BALANCE_SEED0, BalancePlan, BalanceProgress, BeatSheet, Halt, Stats};
 
-use super::{Ctx, convert};
+use super::{Ctx, convert, dive};
 use crate::model::Gen;
 use crate::model::balance::BalanceStats;
 use crate::model::draft::Draft;
@@ -70,6 +71,8 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
         name,
         what,
         move |ctx| match work {
+            // a Stage Dive has no handicap: its Balance tests the match (`dive::balance`)
+            _ if draft.game == Game::StageDive => dive::balance::run(&ctx, r#gen, &draft, &flag, work == Work::Balance),
             Work::Balance => balance(&ctx, r#gen, &draft, &flag),
             Work::Measure => measure(&ctx, r#gen, &draft, &flag),
         },

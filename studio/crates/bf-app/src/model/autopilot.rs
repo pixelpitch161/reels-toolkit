@@ -437,7 +437,9 @@ pub fn plan_rows(rows: &[RequestRow], history: &History, health: impl Fn(&Reques
             };
             let h = health(row);
             let (tickable, why) = match &h {
-                Health::Fair { .. } | Health::Unchecked | Health::Checking => (fighters.is_some(), None),
+                Health::Fair { .. } | Health::FairAll { .. } | Health::Unchecked | Health::Checking => {
+                    (fighters.is_some(), None)
+                }
                 Health::Uneven { .. } => {
                     let names = names_of(row, fighters.as_ref());
                     (fighters.is_some(), Some(health::line(&h, [&names[0], &names[1]])))

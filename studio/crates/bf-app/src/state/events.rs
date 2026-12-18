@@ -3,6 +3,7 @@
 
 use bf_core::fightfile::{BarSettings, Game};
 
+use super::health::Checked;
 use super::{AppState, Effect};
 use crate::model::draft::Draft;
 use crate::model::roster::Roster;
@@ -179,8 +180,11 @@ impl AppState {
             // A Stage Dive's setup sheet (`match_sheet.rs`).
             Event::PlacesFilled { r#gen, fill, places } => self.on_places_filled(r#gen, fill, places),
             Event::MatchTested { r#gen, shares } => self.on_match_tested(r#gen, shares),
+            // A Stage Dive's Balance (`dive_balance.rs`).
+            Event::DiveBalanced { r#gen, balance } => self.dive_balanced(r#gen, balance, fx),
             // The health lane (`health.rs`).
-            Event::Health { pair, handicap, stats } => self.health_answer(pair, Ok((handicap, stats)), fx),
+            Event::Health { pair, handicap, stats } => self.health_answer(pair, Ok(Checked::Pair(handicap, stats)), fx),
+            Event::DiveHealth { pair, shares } => self.health_answer(pair, Ok(Checked::Match(shares)), fx),
             Event::HealthFailed { pair, text } => self.health_answer(pair, Err(text), fx),
             Event::HealthStopped { pair } => self.health_stopped(&pair),
             // The autopilot's finding lane and its run plan's title cards (`autopilot.rs`).

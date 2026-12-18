@@ -11,6 +11,7 @@ use egui::{
 
 use bf_core::fightfile::{DIVE_STAGE, FREE_FOR_ALL, SQUAD};
 
+use crate::model::balance::dive_fair;
 use crate::model::draft::{Fill, Kind, StartChoice};
 use crate::state::match_sheet::MatchAction;
 use crate::state::{Action, ViewModel};
@@ -359,7 +360,8 @@ fn side_names(vm: &ViewModel) -> Vec<String> {
 /// while its test fights are asked for; then for two sides the left side's share, "Fair · Flutes 48%" when each side
 /// wins 40 to 60 %, else "Uneven · Flutes 26%"; for a Free For All the least and the most a fighter wins, "Fair ·
 /// Tuba 22% to Flute 28%" when every fighter is within 7 points of an even share, else "Uneven · ...", and "Fair · each
-/// 25%" when they all win the same; the engine's words when it could not test.
+/// 25%" when they all win the same; the engine's words when it could not test. Fair is the engine's judgement
+/// (`dive_fair`, on the shares as they are, not as rounded), so the line agrees with the desk's Balance row.
 pub fn fairness_line(vm: &ViewModel) -> String {
     if let Some(problem) = &vm.fight_problem {
         return problem.clone();
@@ -367,24 +369,26 @@ pub fn fairness_line(vm: &ViewModel) -> String {
     let Some(Some(tested)) = vm.desk.sheet.as_ref().map(|s| s.tested.as_ref()) else {
         return "Testing the match".to_string();
     };
-    let shares = match tested {
-        Ok(shares) => shares,
-        Err(words) => return words.clone(),
-    };
+    match tested {
+        Ok(shares) => shares_line(vm, shares, "Uneven").unwrap_or_else(|| "Testing the match".to_string()),
+        Err(words) => words.clone(),
+    }
+}
+
+/// A Stage Dive's shares in words, as the fairness line says them: "Fair · Flutes 48%", "Fair · Tuba 22% to Flute
+/// 28%", "Fair · each 25%"; `unfair` in place of Fair when they are not fair (`dive_fair`, the engine's judgement:
+/// the setup sheet's "Uneven", the desk's Balance row's "Can't make as Stage Dive"). `None` when the shares are not
+/// the draft's sides.
+pub fn shares_line(vm: &ViewModel, shares: &[f64], unfair: &str) -> Option<String> {
     let names = side_names(vm);
     if shares.len() != names.len() || shares.is_empty() {
-        return "Testing the match".to_string();
+        return None;
     }
+    let verdict = if dive_fair(shares) { "Fair" } else { unfair };
     let pct = |share: f64| (share * 100.0).round() as i64;
     if shares.len() == 2 {
-        let left = pct(shares[0]);
-        let fair = (40..=60).contains(&left);
-        let verdict = if fair { "Fair" } else { "Uneven" };
-        return format!("{verdict} · {} {left}%", names[0]);
+        return Some(format!("{verdict} · {} {}%", names[0], pct(shares[0])));
     }
-    let even = 1.0 / shares.len() as f64;
-    let fair = shares.iter().all(|&s| (s - even).abs() <= 0.07 + 1e-9);
-    let verdict = if fair { "Fair" } else { "Uneven" };
     let order = |pick: fn(f64, f64) -> bool| {
         (0..shares.len())
             .reduce(|a, b| if pick(shares[b], shares[a]) { b } else { a })
@@ -392,15 +396,15 @@ pub fn fairness_line(vm: &ViewModel) -> String {
     };
     let (least, most) = (order(|b, a| b < a), order(|b, a| b > a));
     if pct(shares[least]) == pct(shares[most]) {
-        return format!("{verdict} · each {}%", pct(shares[least]));
+        return Some(format!("{verdict} · each {}%", pct(shares[least])));
     }
-    format!(
+    Some(format!(
         "{verdict} · {} {}% to {} {}%",
         names[least],
         pct(shares[least]),
         names[most],
         pct(shares[most])
-    )
+    ))
 }
 
 /// The stage map of the draft's match: each fighter on its start square in its colour, by side.
@@ -454,6 +458,8 @@ mod tests {
         assert_eq!(fairness_line(&vm(None)), "Testing the match");
         assert_eq!(fairness_line(&vm(Some(Ok(vec![0.48, 0.52])))), "Fair · Flutes 48%");
         assert_eq!(fairness_line(&vm(Some(Ok(vec![0.26, 0.74])))), "Uneven · Flutes 26%");
+        // fair as the engine judges it (Task 21b): 39.6% shows as 40% and is still uneven
+        assert_eq!(fairness_line(&vm(Some(Ok(vec![0.396, 0.604])))), "Uneven · Flutes 40%");
         assert_eq!(fairness_line(&vm(Some(Err("Not yet.".to_string())))), "Not yet.");
         let mut v = vm(Some(Ok(vec![0.6, 0.4])));
         v.draft.dive.kind = Kind::Duel;

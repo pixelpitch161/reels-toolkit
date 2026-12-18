@@ -222,8 +222,15 @@ pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
     }
 }
 
-/// The pair's health in one line ("Fair · Flute 47% / Trombone 53%").
+/// The pair's health in one line ("Fair · Flute 47% / Trombone 53%"). A Stage Dive's Balance in the setup sheet's
+/// words ("Fair · Flutes 48%", "Can't make as Stage Dive · Flutes 26%"), so the row and the fairness line agree.
 fn health_line(vm: &ViewModel) -> String {
+    if vm.draft.game == Game::StageDive
+        && let Some(d) = &vm.balance.dive
+        && let Some(line) = crate::screens::match_sheet::shares_line(vm, &d.shares, "Can't make as Stage Dive")
+    {
+        return line;
+    }
     let names = vm.names();
     health::line(&vm.pair_health(), [names[0].as_str(), names[1].as_str()])
 }
@@ -960,6 +967,10 @@ fn balance_section(ui: &mut Ui, vm: &ViewModel, _out: &mut Vec<Action>) {
         None => health_line(vm),
     };
     wrapped(ui, RichText::new(words).font(body()).color(TEXT));
+    // a Stage Dive has no handicap's win split: its line says the shares
+    if vm.draft.game == Game::StageDive {
+        return;
+    }
     let w = ui.available_width();
     ui.allocate_ui_with_layout(vec2(w, balance::SPLIT_BLOCK), Layout::top_down(Align::Min), |ui| {
         ui.spacing_mut().item_spacing = vec2(4.0, 0.0);

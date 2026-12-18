@@ -207,7 +207,9 @@ impl AppState {
             return;
         }
         let b = &self.vm.balance;
-        if b.stats.is_none() && b.running.is_none() && !self.measuring && !self.balance_stopped {
+        // a Stage Dive's Balance (`dive_balance.rs`) counts as numbers
+        let numbers = b.stats.is_some() || b.dive.is_some();
+        if !numbers && b.running.is_none() && !self.measuring && !self.balance_stopped {
             if self.vm.draft.handicap == [1.0, 1.0] && !self.keeps_handicap() {
                 self.auto_balance(fx);
             } else {
@@ -215,7 +217,7 @@ impl AppState {
             }
             return;
         }
-        let ready = b.stats.is_some() || (self.balance_stopped && b.running.is_none() && !self.measuring);
+        let ready = numbers || (self.balance_stopped && b.running.is_none() && !self.measuring);
         if ready && self.vm.shortlist.state == SearchState::Idle {
             self.start_search(fx);
         }

@@ -10,6 +10,7 @@
 //! - a Stage Dive's `FillPlaces` and `TestMatch` (the setup sheet's auto fills and fairness line) go to
 //!   [`fill::handle`];
 //! - `AutoBalance`, `Measure` and `StopBalance` go to [`balance::handle`];
+//! - a Stage Dive's Balance, search, finding and health go on from their handlers to [`dive`] (Task 21b);
 //! - `StartSearch`, `StopSearch` and `SetFilters` go to [`search::handle`];
 //! - `LoadTake` and `WallTakes` go to [`takes::handle`];
 //! - `CardFrames`, `ArenaPreviews`, `PagePreview` and `StopPictures` go to [`frames::handle`];
@@ -45,6 +46,7 @@
 pub mod balance;
 pub mod content;
 pub mod convert;
+pub mod dive;
 pub mod files;
 pub mod fill;
 pub mod finder;

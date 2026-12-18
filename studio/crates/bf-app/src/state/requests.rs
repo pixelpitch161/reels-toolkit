@@ -460,7 +460,7 @@ impl AppState {
 /// the places in order, each locked so an auto fill never replaces a requested fighter. The fighters start again
 /// from the start chosen, as when the sheet changes the kind (the kind's own when it does not have it; a roll of the
 /// dice from `roll`).
-fn dive_request(draft: &mut Draft, extra: &Extra, roll: u64) {
+pub(super) fn dive_request(draft: &mut Draft, extra: &Extra, roll: u64) {
     let names: &[String] = match extra {
         Extra::None => return,
         Extra::Partners(partners) => partners,

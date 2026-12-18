@@ -7,15 +7,19 @@
 //! sentence when the draft is no fight or the fight broke off (or the thread could not run), or
 //! `Event::HealthStopped` when `StopHealth`, a newer check or the engine's end stopped it (within a fight or two).
 //! The interface waits for that answer before it asks about the next pair.
+//!
+//! A Stage Dive draft (a request for two teams or many fighters, Task 21b) is checked by [`dive::health::check`]:
+//! Balance's test of its match, `Event::DiveHealth` when fair, else `Event::HealthFailed` with why.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
+use bf_core::fightfile::Game;
 use bf_story::Halt;
 
-use super::Ctx;
 use super::balance::{failed, fight_of, stats_view, under};
+use super::{Ctx, dive};
 use crate::model::draft::Draft;
 use crate::seam::{Command, Event};
 
@@ -65,6 +69,10 @@ fn stop(state: &mut State) {
 
 /// The check of `pair` and its answer.
 fn check(ctx: &Ctx, pair: [String; 2], draft: &Draft, cancel: &AtomicBool) -> Event {
+    // a Stage Dive request's match: Balance's test of it (`dive::health`)
+    if draft.game == Game::StageDive {
+        return dive::health::check(pair, draft, health_workers(ctx.workers()), cancel);
+    }
     let t0 = Instant::now();
     let (base, sheet) = match fight_of(draft, "checked") {
         Ok(f) => f,

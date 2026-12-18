@@ -3,12 +3,13 @@
 //! **How a search runs.** `StartSearch` starts one worker thread for its generation. The worker makes the draft's
 //! fight file and set-up, then picks up where an earlier search of the same search key got to: the search it
 //! replaces, when that was of the same key, or else the shortlist cache on disk (its seeds are fought again, since
-//! fights are reproducible, and the list is sent at once). Then it calls `bf_story::search` for [`CHUNK`] seeds at a
-//! time, merges each chunk into the shortlist it keeps (every fit and the best [`OTHERS`] of the rest) and sends a
+//! fights are reproducible, and the list is sent at once). Then it calls `bf_story::search_by` for [`CHUNK`] seeds at
+//! a time, merges each chunk into the shortlist it keeps (every fit and the best [`OTHERS`] of the rest) and sends a
 //! `Shortlist` after each chunk. The seeds checked are always 1 to `next_seed - 1`, whatever the number of workers,
 //! so the shortlist is the same for any number of them. While the preview is drawing, a chunk runs on half the
 //! workers (at least one) so the preview keeps its frames; `PreviewBusy` and `SetWorkers` are read before each
-//! chunk, so a change takes effect at the next chunk (a chunk is a fraction of a second).
+//! chunk, so a change takes effect at the next chunk (a chunk is a fraction of a second). The fight of a seed is the
+//! game's ([`seeded`]): boxing's, or a Stage Dive's (`dive::search`, Task 21b), whose key holds the game and the match.
 //!
 //! **How it ends.** `Full` at the settings' stop (Settings' "Stop the search at", `Ctx::search_stop`, read when the
 //! search starts; with no limit it never is); `Stopped` on `StopSearch` (within one fight per worker, or once the
@@ -24,7 +25,7 @@
 //! **Filters.** `SetFilters` for the running search's generation stores the filters; while the worker runs, it
 //! sends the list again at its next seed (so only one thread ever sends a running search's lists, in order); once
 //! it has ended, `handle` sends the list from memory itself. For any other generation the answer is an empty, idle
-//! list, as the sample engine's. A list resent at the next seed is built inside `bf_story::search`'s progress
+//! list, as the sample engine's. A list resent at the next seed is built inside `bf_story::search_by`'s progress
 //! callback, under the story search's own lock: building it takes a few milliseconds at most (one row per fit kept,
 //! plus `OTHERS`) and happens once per filter change, so the search's workers wait that long at most, once.
 //!
@@ -36,7 +37,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use bf_core::fightfile::FightFile;
+use bf_core::fightfile::{FightFile, Game};
 use bf_sim::Setup;
 use bf_story::{BeatSheet, Candidate, SearchEnd, SearchOpts};
 
@@ -213,6 +214,33 @@ pub(crate) fn searchable(draft: &Draft) -> Result<(FightFile, Setup<'static>, Be
     let sheet = BeatSheet::for_fight(base.fighters, ff.bold()).shown_hp(ff.hp_shown());
     let key = search_key(&ff);
     Ok((ff, base, sheet, key))
+}
+
+/// What a search fights, whatever the game: the search key the cache is kept by, when the fight starts on the
+/// video's clock and the figure the winner's hit points are shown at (`story_view`), and the fight of a seed, read
+/// and judged by the game's own rules (for `bf_story::search_by`).
+pub(crate) struct Seeded {
+    pub key: String,
+    pub t_fight: f64,
+    pub hp_x: f64,
+    pub fight: Box<dyn Fn(u64) -> Result<Candidate, String> + Send + Sync>,
+}
+
+/// The draft's [`Seeded`], or why it cannot be searched, in words. A Stage Dive's is its own
+/// (`dive::search::seeded`); boxing's is [`searchable`]'s fight, as `bf_story::search` fights it.
+pub(crate) fn seeded(draft: &Draft) -> Result<Seeded, String> {
+    if draft.game == Game::StageDive {
+        return super::dive::search::seeded(draft);
+    }
+    let (ff, base, sheet, key) = searchable(draft)?;
+    Ok(Seeded {
+        key,
+        t_fight: ff.grid().t_fight,
+        hp_x: ff.hp_shown(),
+        fight: Box::new(move |seed| {
+            bf_story::fight(&Setup { seed, ..base.clone() }, &sheet).map_err(|e| e.to_string())
+        }),
+    })
 }
 
 /// What the cache keeps of a shortlist whose seeds 1 to `next_seed - 1` were checked.
@@ -486,16 +514,21 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
             std::thread::sleep(Duration::from_millis(2));
         }
     }
-    let (ff, base, sheet, key) = match searchable(draft) {
+    // the game's fight of a seed: boxing's, or a Stage Dive's (`dive::search`)
+    let Seeded {
+        key,
+        t_fight,
+        hp_x,
+        fight,
+    } = match seeded(draft) {
         Ok(found) => found,
         Err(words) => return me.fail(ctx, words),
     };
-    let setup_for = |seed: u64| Setup { seed, ..base.clone() };
     {
         let mut m = lock(&me.memory);
         m.key = Some(key.clone());
-        m.t_fight = ff.grid().t_fight;
-        m.hp_x = ff.hp_shown();
+        m.t_fight = t_fight;
+        m.hp_x = hp_x;
     }
     // the fits that end this search, as Settings had it when it started (no limit: it never fills)
     let stop = ctx.search_stop().unwrap_or(usize::MAX);
@@ -507,7 +540,7 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
     let resumed = earlier.or_else(|| {
         let cached = load_shortlist(&ctx.config.paths.shortlists(), APP_VERSION, &key).filter(sound)?;
         let gone = || me.silent.load(Ordering::SeqCst) || ctx.stopping();
-        refight(ctx.workers(), &gone, &setup_for, &sheet, &cached).map(|c| (c, cached.next_seed))
+        refight(ctx.workers(), &gone, &*fight, &cached).map(|c| (c, cached.next_seed))
     });
     // What was resumed is installed first, so a stop that came at once keeps it (and saves it again).
     let full = resumed.is_some_and(|(mut candidates, next_seed)| {
@@ -554,7 +587,7 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
             max_seeds: Some(remaining.min(CHUNK)),
             workers,
         };
-        let result = bf_story::search(&setup_for, &sheet, &opts, &progress, &me.stop);
+        let result = bf_story::search_by(&*fight, &opts, &progress, &me.stop);
         let full = {
             let mut m = lock(&me.memory);
             m.candidates.extend(result.candidates);
@@ -587,7 +620,8 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
     }
 }
 
-/// The candidates of a cached shortlist (one [`sound`] says holds together), fought again on `workers` threads;
+/// The candidates of a cached shortlist (one [`sound`] says holds together), fought again (`fight`, the game's
+/// fight of a seed) on `workers` threads;
 /// None when a fight cannot be fought, or when `gone` says the search was silenced or the engine is ending
 /// meanwhile. A
 /// `StopSearch` does not cut it short (one fight per fit kept plus `OTHERS`, a second or so at most): the
@@ -595,8 +629,7 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
 pub(crate) fn refight(
     workers: usize,
     gone: &(dyn Fn() -> bool + Sync),
-    setup_for: &(dyn Fn(u64) -> Setup<'static> + Sync),
-    sheet: &BeatSheet,
+    fight: &(dyn Fn(u64) -> Result<Candidate, String> + Sync),
     cached: &CachedShortlist,
 ) -> Option<Vec<Candidate>> {
     let seeds: Vec<u64> = cached.fit_seeds.iter().chain(&cached.other_seeds).copied().collect();
@@ -614,7 +647,7 @@ pub(crate) fn refight(
                     let Some(&seed) = seeds.get(i) else {
                         return;
                     };
-                    match bf_story::fight(&setup_for(seed), sheet) {
+                    match fight(seed) {
                         Ok(c) => lock(&out)[i] = Some(c),
                         Err(_) => failed.store(true, Ordering::SeqCst),
                     }

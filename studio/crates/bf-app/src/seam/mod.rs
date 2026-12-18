@@ -20,7 +20,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use crate::model::balance::BalanceStats;
+use crate::model::balance::{BalanceStats, DiveBalance};
 use crate::model::draft::{CaptionTexts, Draft};
 use crate::model::library::{FolderState, LibraryEntry};
 use crate::model::queue::{Hold, JobSpec, JobUpdate};
@@ -87,12 +87,14 @@ pub enum Command {
         /// The parts of the opening the card shows, from Settings' "Intro card" and the matchup history.
         intro: IntroPlan,
     },
-    /// Find a fair handicap: `Event::BalanceProgress`, then `Event::Balanced` (or `Event::BalanceFailed`).
+    /// Find a fair handicap: `Event::BalanceProgress`, then `Event::Balanced` (or `Event::BalanceFailed`). A Stage
+    /// Dive has no handicap: its Balance tests the match and may take BL2's step, `Event::DiveBalanced`.
     AutoBalance {
         r#gen: Gen,
         draft: Draft,
     },
-    /// Measure the handicap as it stands: `Event::Measured` (or `Event::BalanceFailed`).
+    /// Measure the handicap as it stands: `Event::Measured` (or `Event::BalanceFailed`). A Stage Dive's match is
+    /// tested as it stands, with no step: `Event::DiveBalanced`.
     Measure {
         r#gen: Gen,
         draft: Draft,
@@ -231,7 +233,9 @@ pub enum Command {
     },
     /// Check a requested pair's health (UF24): the same balance run as `AutoBalance`, from the draft's handicap, on
     /// half the engine's threads, beside any other work: `Event::Health`, `Event::HealthFailed` or, once stopped,
-    /// `Event::HealthStopped`. A newer check stops the one running.
+    /// `Event::HealthStopped`. A newer check stops the one running. A Stage Dive draft (a request for two teams or
+    /// many fighters) gets Stage Dive's Balance test of its match: `Event::DiveHealth` when it is fair, else
+    /// `Event::HealthFailed`.
     CheckHealth {
         pair: [String; 2],
         draft: Draft,
@@ -305,6 +309,13 @@ pub enum Event {
     Measured {
         r#gen: Gen,
         stats: BalanceStats,
+    },
+    /// A Stage Dive's `AutoBalance` or `Measure` of generation `gen` (design 8.4, Task 21b): its test matches, and
+    /// for an unfair squad under `AutoBalance` Balance's one step (BL2), whether or not the match is fair. Nothing
+    /// more comes for it.
+    DiveBalanced {
+        r#gen: Gen,
+        balance: DiveBalance,
     },
     /// A balance run or a measurement of generation `gen` could not be made or broke off, in words. It ends that
     /// work on screen (ruling M2-R29): nothing more comes for it.
@@ -414,6 +425,13 @@ pub enum Event {
         pair: [String; 2],
         handicap: [f64; 2],
         stats: BalanceStats,
+    },
+    /// A Stage Dive request's health check (Task 21b) found its match fair as Stage Dive: each side's share of the
+    /// test matches, in side order (a Free For All's fighter by fighter). A match that is not fair is answered
+    /// `HealthFailed`, with why in words.
+    DiveHealth {
+        pair: [String; 2],
+        shares: Vec<f64>,
     },
     /// A requested pair's health check could not finish, with why in words.
     HealthFailed {

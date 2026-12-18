@@ -96,6 +96,8 @@ fn health_book(skip: Option<[&str; 2]>, fed: &str) -> HealthBook {
             failed: None,
             checked: now(),
             fed: w(fed),
+            dive: None,
+            shares: Vec::new(),
         });
     }
     book

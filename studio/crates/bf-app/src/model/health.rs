@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::balance::BalanceStats;
-use crate::model::requests::{Pair, RequestRow};
+use crate::model::requests::{Extra, Pair, RequestRow};
 
 /// How a request's pair would do as a video, in the words the desk shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -15,6 +15,9 @@ pub enum Health {
     Checking,
     /// At the best handicap each side wins 40 to 60% of the test fights; `left_share` is the left fighter's.
     Fair { left_share: f64 },
+    /// A Stage Dive Free For All's check (Task 21b): every fighter wins within 7 points of an even share, the least
+    /// `least` and the most `most` of the test matches.
+    FairAll { least: f64, most: f64 },
     /// At the best handicap fighter `side` still wins more than 60% of them, `share` of them.
     Uneven { side: usize, share: f64 },
     /// No test fight fits the story, or the check could not finish: why, in words.
@@ -65,7 +68,8 @@ fn percent(share: f64) -> i64 {
     (share * 100.0).round() as i64
 }
 
-/// The health as one line: "Fair · Flute 47% / Tuba 53%", "Uneven · Tuba wins 63%", "Can't make · {reason}",
+/// The health as one line: "Fair · Flute 47% / Tuba 53%", "Fair · each 21% to 29%" (a Stage Dive Free For All),
+/// "Uneven · Tuba wins 63%", "Can't make · {reason}",
 /// "Not in the app · Vibraphone", "Checking", "Not checked yet". `names` are the two fighters' shown names.
 pub fn line(h: &Health, names: [&str; 2]) -> String {
     match h {
@@ -75,6 +79,10 @@ pub fn line(h: &Health, names: [&str; 2]) -> String {
             let left = percent(*left_share);
             format!("Fair · {} {left}% / {} {}%", names[0], names[1], 100 - left)
         }
+        Health::FairAll { least, most } if percent(*least) == percent(*most) => {
+            format!("Fair · each {}%", percent(*least))
+        }
+        Health::FairAll { least, most } => format!("Fair · each {}% to {}%", percent(*least), percent(*most)),
         Health::Uneven { side, share } => format!("Uneven · {} wins {}%", names[(*side).min(1)], percent(*share)),
         Health::CantMake { reason } => format!("Can't make · {reason}"),
         Health::NotInApp { name } => format!("Not in the app · {name}"),
@@ -101,6 +109,14 @@ pub struct HealthRow {
     /// is fed the same way takes the check's figures as its balance.
     #[serde(default)]
     pub fed: String,
+    /// A Stage Dive request's check (Task 21b): its match beyond the pair ([`dive_key`]); `None` for a pair's own
+    /// check. Saved only when set, so a book saved before reads as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dive: Option<String>,
+    /// A Stage Dive request's fair check: each side's share of the test matches (a Free For All's fighter by
+    /// fighter). Saved only when there are some.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shares: Vec<f64>,
 }
 
 /// Every pair's last check: one row per pair, the newest.
@@ -111,35 +127,80 @@ pub struct HealthBook {
 }
 
 impl HealthBook {
-    /// The pair's row when `version` checked it (the pair in its order).
+    /// The pair's row when `version` checked it (the pair in its order): its own check, never a Stage Dive request's.
     pub fn get(&self, pair: &[String; 2], version: &str) -> Option<&HealthRow> {
-        self.rows.iter().find(|r| &r.pair == pair && r.version == version)
+        self.get_match(pair, None, version)
     }
 
-    /// Keeps `row` as its pair's row, in place of the one before.
+    /// The row of the pair's match `dive` ([`dive_key`]; `None`: the pair's own check) when `version` checked it.
+    pub fn get_match(&self, pair: &[String; 2], dive: Option<&str>, version: &str) -> Option<&HealthRow> {
+        (self.rows.iter()).find(|r| &r.pair == pair && r.dive.as_deref() == dive && r.version == version)
+    }
+
+    /// Keeps `row` as its pair's (and match's) row, in place of the one before.
     pub fn put(&mut self, row: HealthRow) {
-        match self.rows.iter_mut().find(|r| r.pair == row.pair) {
+        match self.rows.iter_mut().find(|r| r.pair == row.pair && r.dive == row.dive) {
             Some(old) => *old = row,
             None => self.rows.push(row),
         }
     }
 }
 
-/// A request's health: Not in the app for a name the roster lacks, Checking while its pair's check runs, the
-/// judgement of its pair's row for `version` (Can't make with the words of a check that could not finish), else
-/// Not checked yet.
-pub fn health_of(row: &RequestRow, book: &HealthBook, running: Option<&[String; 2]>, version: &str) -> Health {
+/// A Stage Dive request's match beyond its pair, as the health book keys it (Task 21b): "pairs: FLUTE, OBOE" for two
+/// teams (the leads' partners), "free_for_all: TUBA, HARP" for many fighters (the third on); `None` for a pair.
+pub fn dive_key(extra: &Extra) -> Option<String> {
+    match extra {
+        Extra::None => None,
+        Extra::Partners(partners) => Some(format!("pairs: {}", partners.join(", "))),
+        Extra::Others(others) => Some(format!("free_for_all: {}", others.join(", "))),
+    }
+}
+
+/// A fair Stage Dive match from its shares (Task 21b): two sides as Fair with the left side's share, a Free For All
+/// as Fair from the least to the most a fighter wins.
+pub fn fair_dive(shares: &[f64]) -> Health {
+    match shares {
+        [left, _] => Health::Fair { left_share: *left },
+        _ => Health::FairAll {
+            least: shares.iter().copied().fold(f64::INFINITY, f64::min),
+            most: shares.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+        },
+    }
+}
+
+/// A Stage Dive request's fair check ([`fair_dive`]); a row with no shares (a check answered the pair's way) is
+/// judged by its figures.
+fn judge_dive(row: &HealthRow) -> Health {
+    if row.shares.is_empty() {
+        judge(&row.stats)
+    } else {
+        fair_dive(&row.shares)
+    }
+}
+
+/// A request's health: Not in the app for a name the roster lacks, Checking while its check runs (`running`: the
+/// pair and the match, [`dive_key`], of the check that runs), the judgement of its row for `version` (Can't make with
+/// the words of a check that could not finish, or of a Stage Dive match that isn't fair), else Not checked yet. A
+/// Stage Dive request (two teams, many fighters) has its own row, its match's; a pair's request its pair's.
+pub fn health_of(
+    row: &RequestRow,
+    book: &HealthBook,
+    running: Option<(&[String; 2], Option<&str>)>,
+    version: &str,
+) -> Health {
     let pair = match &row.pair {
         Pair::Fighters(pair) => pair,
         Pair::Missing(name) => return Health::NotInApp { name: name.clone() },
     };
-    if running == Some(pair) {
+    let dive = dive_key(&row.extra);
+    if running == Some((pair, dive.as_deref())) {
         return Health::Checking;
     }
-    match book.get(pair, version) {
+    match book.get_match(pair, dive.as_deref(), version) {
         Some(HealthRow {
             failed: Some(words), ..
         }) => Health::CantMake { reason: words.clone() },
+        Some(r) if dive.is_some() => judge_dive(r),
         Some(r) => judge(&r.stats),
         None => Health::Unchecked,
     }
@@ -232,6 +293,8 @@ mod tests {
             failed: None,
             checked: 100,
             fed: "34".to_string(),
+            dive: None,
+            shares: Vec::new(),
         };
         let mut book = HealthBook::default();
         book.put(row("1.25.0", 0.47));
@@ -259,7 +322,10 @@ mod tests {
         let pair = ["FLUTE".to_string(), "TUBA".to_string()];
         let mut book = HealthBook::default();
         assert_eq!(health_of(&rows[0], &book, None, "1.25.0"), Health::Unchecked);
-        assert_eq!(health_of(&rows[0], &book, Some(&pair), "1.25.0"), Health::Checking);
+        assert_eq!(
+            health_of(&rows[0], &book, Some((&pair, None)), "1.25.0"),
+            Health::Checking
+        );
         assert_eq!(
             health_of(&rows[1], &book, None, "1.25.0"),
             Health::NotInApp {
@@ -275,6 +341,8 @@ mod tests {
             failed: Some("The balance could not finish: the fight broke off.".to_string()),
             checked: 5,
             fed: String::new(),
+            dive: None,
+            shares: Vec::new(),
         });
         assert_eq!(
             health_of(&rows[0], &book, None, "1.25.0"),
