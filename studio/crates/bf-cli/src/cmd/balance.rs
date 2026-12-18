@@ -12,15 +12,20 @@
 //! file with the new handicap before it is written (through a temporary file beside it, then a rename). A file
 //! whose handicap is not written on one line of its own (or not at all) is refused before the balance runs: the
 //! rest of the file is never rewritten.
+//!
+//! A Bar Fight's handicap is written only when the balance's answer is in the band (ruling R44). When it is not,
+//! nothing is written: the result is said as ever, then one line says why, with the figures of the handicap the file
+//! has (on the same 3,000 seeds as the answer's) beside the answer's, and the command fails.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use bf_core::fightfile::{FightFile, Game};
 use bf_sim::Setup;
+use bf_story::balance::CONFIRM_OFFSET;
 use bf_story::{
-    BalancePlan, BalanceProgress, BalanceResult, BalanceRound, BarSheet, Halt, KoBy, Stats, auto_balance,
-    auto_balance_by, bar_balance_target, fight_bar,
+    BALANCE_SEED0, BalancePlan, BalanceProgress, BalanceResult, BalanceRound, BarSheet, Halt, KoBy, Stats,
+    auto_balance, auto_balance_by, bar_balance_target, fight_bar, stats_by,
 };
 use serde_json::{Value, json};
 
@@ -72,7 +77,7 @@ fn boxing(a: &Args, ctx: &Ctx, ff: &FightFile) -> Result<[f64; 2], Fail> {
     let h = found.handicap;
     let names = &ff.fighters;
     if ctx.json {
-        say_json(&result_json(a, start, &found, &stats_json));
+        say_json(&result_json(a, start, &found, a.write, &stats_json));
     } else {
         let c = &found.confirm;
         say(&format!(
@@ -97,7 +102,8 @@ fn boxing(a: &Args, ctx: &Ctx, ff: &FightFile) -> Result<[f64; 2], Fail> {
 }
 
 /// The balance of a Bar Fight pairing at the fight file's team size, cover and tempo, said on stdout: the handicap it
-/// found.
+/// found. With `--write`, a handicap out of the band is refused, in words that set the figures of the file's own
+/// handicap beside its figures.
 fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Result<[f64; 2], Fail> {
     let base = crate::bar_setup(ff, &a.fight, 0)?;
     let target = bar_balance_target(&base.clock);
@@ -113,17 +119,10 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Result<[f64; 2], Fail> {
         )
     };
     let start = base.handicap;
+    let plan = BalancePlan::default();
     let t0 = Instant::now();
-    let found = auto_balance_by(
-        &BalancePlan::default(),
-        &target,
-        &fight,
-        start,
-        ctx.workers,
-        &progress,
-        ctx.cancel,
-    )
-    .map_err(|h| halted(h, &a.fight))?;
+    let found = auto_balance_by(&plan, &target, &fight, start, ctx.workers, &progress, ctx.cancel)
+        .map_err(|h| halted(h, &a.fight))?;
     note(&format!("balance: done in {:.1} s", t0.elapsed().as_secs_f64()));
     let h = found.handicap;
     let ko_by = match target.ko_by {
@@ -139,7 +138,7 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Result<[f64; 2], Fail> {
             v["ko"] = num(target.ko_of(s));
             v
         };
-        let mut v = result_json(a, start, &found, &stats);
+        let mut v = result_json(a, start, &found, a.write && found.in_band, &stats);
         v["game"] = json!(Game::BarFight.word());
         v["target"] = json!({
             "win_share": num(target.win_share),
@@ -176,6 +175,40 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Result<[f64; 2], Fail> {
             if found.in_band { "yes" } else { "no" }
         ));
     }
+    if a.write && !found.in_band {
+        // the file's own handicap on the seeds of the answer's confirmation, to set beside it
+        let from = BALANCE_SEED0 + CONFIRM_OFFSET;
+        let was = stats_by(
+            &|seed| fight(start, seed),
+            from..from + plan.confirm_seeds,
+            ctx.workers,
+            ctx.cancel,
+        )
+        .map_err(|h| halted(h, &a.fight))?;
+        let c = &found.confirm;
+        return Err(Fail(format!(
+            "{}: the handicap was not written, as the balance found none that makes the pairing even ({:.0} to {:.0} \
+             % wins, {ko_by} K.O. {:.2} to {:.2} s): its best, [{:?}, {:?}], gives {} {:.1} % of the decided \
+             matches, a {ko_by} K.O. at {:.2} s and no K.O. in {:.1} % of the matches, against {:.1} %, {:.2} s \
+             and {:.1} % at the file's [{:?}, {:?}].",
+            a.fight.display(),
+            100.0 * target.band_win.0,
+            100.0 * target.band_win.1,
+            target.band_ko.0,
+            target.band_ko.1,
+            h[0],
+            h[1],
+            ff.fighters[0],
+            100.0 * c.win_share,
+            target.ko_of(c),
+            100.0 * c.no_ko_share,
+            100.0 * was.win_share,
+            target.ko_of(&was),
+            100.0 * was.no_ko_share,
+            start[0],
+            start[1],
+        )));
+    }
     Ok(h)
 }
 
@@ -192,8 +225,15 @@ fn halted(h: Halt, path: &Path) -> Fail {
     }
 }
 
-/// The balance `found` from `start` as JSON, each figure of its fights as `stats` writes it.
-fn result_json(a: &Args, start: [f64; 2], found: &BalanceResult, stats: &dyn Fn(&Stats) -> Value) -> Value {
+/// The balance `found` from `start` as JSON, each figure of its fights as `stats` writes it; `written` says whether
+/// the handicap goes into the fight file.
+fn result_json(
+    a: &Args,
+    start: [f64; 2],
+    found: &BalanceResult,
+    written: bool,
+    stats: &dyn Fn(&Stats) -> Value,
+) -> Value {
     let h = found.handicap;
     let steps: Vec<Value> = found
         .steps
@@ -214,7 +254,7 @@ fn result_json(a: &Args, start: [f64; 2], found: &BalanceResult, stats: &dyn Fn(
         "in_band": found.in_band,
         "confirm": stats(&found.confirm),
         "steps": steps,
-        "written": a.write,
+        "written": written,
     })
 }
 

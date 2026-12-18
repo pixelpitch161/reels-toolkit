@@ -30,7 +30,7 @@ use bf_barfight::time::{Clock, HP_SIDE, KO_WINDOW};
 use bf_barfight::{Match, Play, Setup, Side};
 use bf_core::py::round_nd;
 
-use crate::balance::{BalanceTarget, KoBy};
+use crate::balance::{BalanceTarget, KoBy, Pick};
 use crate::score::{Verdict, ko_time, misses_with};
 use crate::search::Candidate;
 use crate::story::Story;
@@ -311,6 +311,10 @@ pub fn fight_bar(setup: &Setup, sheet: &BarSheet) -> Result<Candidate, String> {
 /// counting at the video's end (61 s); in the band at 40 to 60 % and within a bar of that time either way: the K.O.
 /// turn's two bars where there is one, from one turn's one to the other's where there are two. A clock with no K.O.
 /// turn, at which no Bar Fight is played, aims at the one of [`Clock::ko_mean`]'s turn 10.5.
+///
+/// Its search runs six rounds and reports the measured handicap nearest the middle of the band ([`Pick::BestMeasured`],
+/// ruling R44): a set-up's figures can still move in steps as the handicap does, though each hit's damage is spread
+/// ([`bf_barfight::play::SPREAD`]), and the middle of a bracket may lie across one.
 pub fn bar_balance_target(clock: &Clock) -> BalanceTarget {
     let turns = clock.ko_turns();
     let ko = if turns.is_empty() {
@@ -325,6 +329,8 @@ pub fn bar_balance_target(clock: &Clock) -> BalanceTarget {
         band_win: (0.40, 0.60),
         band_ko: (ko - clock.bar, ko + clock.bar),
         no_ko: Some(VIDEO_END),
+        rounds: 6,
+        pick: Pick::BestMeasured,
     }
 }
 

@@ -820,51 +820,139 @@ fn pendings_go_off_in_the_next_turn() {
     assert!(left > 0);
 }
 
+/// Whether `damage` is within the spread of `planned`: between `1 - SPREAD` and `1 + SPREAD` times it.
+fn spread_of(damage: f64, planned: f64) -> bool {
+    ((1.0 - SPREAD) * planned..=(1.0 + SPREAD) * planned).contains(&damage)
+}
+
 /// A weakened shooter's shot does 0.6 of its damage, once: its weakness is spent by the shot, at its turn's one. One a
-/// side at 30 bars a plain hit is 130 x `TEAM[0]`.
+/// side at 30 bars a plain hit is 130 x `TEAM[0]` times its spread. The same match with the shooter not weakened draws
+/// the same spreads (the same seed, and the brain draws for the one shot each turn has either way): the weakened hit
+/// is 0.6 of that match's, to the last bits but a few, and the shooter's next shot is that match's own.
 #[test]
 fn weakened_shooter_shoots_weaker_once() {
     let plain = test_kit(Landing::Plain, 1.0);
     let s = setup_of(plain, plain, 1, 1);
     let full = 130.0 * TEAM[0];
-    let mut f = bare(&s);
-    f.world.balls[0].weakened = true;
-    f.turn(1);
-    let t = &f.m.turns[0];
-    assert_eq!(t.hits.len(), 1);
-    assert!((t.hits[0].damage - 0.6 * full).abs() < 1e-9, "{}", t.hits[0].damage);
+    // the first three turns, the first shooter weakened or not
+    let play = |weakened: bool| {
+        let mut f = bare(&s);
+        f.world.balls[0].weakened = weakened;
+        for n in 1..=3 {
+            assert!(!f.turn(n));
+        }
+        f
+    };
+    let (weak, whole) = (play(true), play(false));
+    let hit = |f: &Fight, k: usize| {
+        let t = &f.m.turns[k];
+        assert_eq!(t.hits.len(), 1, "turn {}", t.n);
+        t.hits[0].damage
+    };
+    let (first, weakened) = (hit(&whole, 0), hit(&weak, 0));
+    assert!(spread_of(first, full), "{first}");
+    assert!((weakened - 0.6 * first).abs() < 1e-9, "{weakened} against {first}");
+    let t = &weak.m.turns[0];
     let recovered = Status {
         t: t.t_one,
         ball: 0,
         what: StatusKind::Recovered,
     };
     assert_eq!(t.status, [recovered]);
-    assert!(!f.world.balls[0].weakened);
-    f.turn(2);
-    f.turn(3);
-    let again = f.m.turns[2].hits[0].damage;
-    assert!((again - full).abs() < 1e-9, "{again}");
-    assert!(f.m.turns[2].status.is_empty());
+    assert!(!weak.world.balls[0].weakened);
+    let again = hit(&weak, 2);
+    assert!(spread_of(again, full) && again == hit(&whole, 2), "{again}");
+    assert!(weak.m.turns[2].status.is_empty());
 }
 
-/// Every shot's numbers are times its kit's power, its side's handicap, the fight's damage scale and `scale`: a
-/// plain hit one a side at 24 bars (the K.O. on turn 10, `scale` 1.3 x `TEAM[0]`) of a kit at power 1.25 with
-/// handicap 1.5 and damage scale 0.8 takes 130 x 1.25 x 1.5 x 0.8 x 1.3 = 253.5 times `TEAM[0]`; side B's, with no
-/// handicap, 169 times `TEAM[0]`.
+/// Every shot's numbers are times its kit's power, its side's handicap, the fight's damage scale and `scale`, then its
+/// spread: a plain hit one a side at 24 bars (the K.O. on turn 10, `scale` 1.3 x `TEAM[0]`) of a kit at power 1.25 with
+/// handicap 1.5 and damage scale 0.8 takes 130 x 1.25 x 1.5 x 0.8 x 1.3 = 253.5 times `TEAM[0]`, side B's, with no
+/// handicap, 169 times `TEAM[0]`, each times its spread. The same match at power, handicaps and damage scale 1 draws the
+/// same spreads: its hits times 1.25 x 1.5 x 0.8 = 1.5 and 1.25 x 0.8 = 1 are the first match's.
 #[test]
 fn damage_is_power_handicap_and_scale() {
-    let plain = test_kit(Landing::Plain, 1.25);
-    let mut s = setup_of(plain, plain, 1, 1);
-    s.handicap = [1.5, 1.0];
-    s.dmg_scale = 0.8;
-    s.clock = Clock::of_tempo(94.0);
-    assert_eq!((s.clock.bars, s.clock.ko_turns()), (24, vec![10]));
-    let mut f = bare(&s);
-    f.turn(1);
-    f.turn(2);
-    let damage: Vec<f64> = f.m.turns.iter().map(|t| t.hits[0].damage).collect();
-    assert!((damage[0] - 253.5 * TEAM[0]).abs() < 1e-9, "{damage:?}");
-    assert!((damage[1] - 169.0 * TEAM[0]).abs() < 1e-9, "{damage:?}");
+    let first_two = |power: f64, handicap: [f64; 2], dmg_scale: f64| -> Vec<f64> {
+        let plain = test_kit(Landing::Plain, power);
+        let mut s = setup_of(plain, plain, 1, 1);
+        s.handicap = handicap;
+        s.dmg_scale = dmg_scale;
+        s.clock = Clock::of_tempo(94.0);
+        assert_eq!((s.clock.bars, s.clock.ko_turns()), (24, vec![10]));
+        let mut f = bare(&s);
+        f.turn(1);
+        f.turn(2);
+        f.m.turns.iter().map(|t| t.hits[0].damage).collect()
+    };
+    let (damage, unit) = (first_two(1.25, [1.5, 1.0], 0.8), first_two(1.0, [1.0, 1.0], 1.0));
+    assert!(spread_of(damage[0], 253.5 * TEAM[0]), "{damage:?}");
+    assert!(spread_of(damage[1], 169.0 * TEAM[0]), "{damage:?}");
+    assert!((damage[0] - 1.5 * unit[0]).abs() < 1e-9, "{damage:?} {unit:?}");
+    assert!((damage[1] - unit[1]).abs() < 1e-9, "{damage:?} {unit:?}");
+}
+
+/// Each hit's damage, and each damage a shot leaves to go off later, is its shot's planned number times a draw of the
+/// match's generator between `1 - SPREAD` and `1 + SPREAD` (ruling R44). Over the turns before 0:12 (only the normal
+/// attack is ready then) of 40 seeds, a sticky shot's hit and the damage it leaves, which goes off at the next turn's
+/// aim, and a plain shot's hit each lie within 15 % of the shot as `fire` plans it on the world before the turn, and
+/// they spread over that range: the 40 first hits, planned alike, are 40 numbers. The same set-up and seed give the same
+/// match to the bit.
+#[test]
+fn spread_is_seeded_and_bounded() {
+    let (sticky, plain) = (test_kit(Landing::Sticky, 1.0), test_kit(Landing::Plain, 1.0));
+    // each landed number over its planned one, and each seed's first hit
+    let (mut shares, mut firsts) = (Vec::new(), Vec::new());
+    for seed in 1..=40 {
+        let s = setup_of(sticky, plain, 1, seed);
+        let mut f = bare(&s);
+        // the damage the turn before left on balls, as planned
+        let mut left: Vec<(usize, f64)> = Vec::new();
+        for n in 1..=3 {
+            let world = f.world.clone();
+            assert!(!f.turn(n), "seed {seed}, turn {n}");
+            let t = f.m.turns.last().expect("the turn");
+            assert_eq!(t.play, Play::Shot, "seed {seed}, turn {n}");
+            let (shooter, aim) = (t.ball.expect("a shooter"), t.aim.as_ref().expect("an aim"));
+            let k = t.side.index();
+            let dmg = s.kits[k].power * s.handicap[k] * s.dmg_scale * scale(&s.clock, s.bar.balls);
+            let plan = crate::shot::fire(&world, shooter, &s.kits[k].attack, dmg, 0, [aim.x, aim.y]);
+            let (gone_off, shot): (Vec<&Hit>, Vec<&Hit>) = t.hits.iter().partition(|h| h.t == t.t_aim);
+            let planned: Vec<(usize, f64)> = (left.iter().copied())
+                .chain(plan.hits.iter().map(|h| (h.ball, h.damage)))
+                .collect();
+            let landed: Vec<(usize, f64)> = gone_off.iter().chain(&shot).map(|h| (h.ball, h.damage)).collect();
+            assert_eq!(
+                landed.len(),
+                planned.len(),
+                "seed {seed}, turn {n}: {landed:?} {planned:?}"
+            );
+            for ((ball, got), (want_ball, want)) in landed.into_iter().zip(planned) {
+                assert_eq!(ball, want_ball, "seed {seed}, turn {n}");
+                assert!(spread_of(got, want), "seed {seed}, turn {n}: {got} planned {want}");
+                shares.push(got / want);
+            }
+            if n == 1 {
+                firsts.push(shot[0].damage);
+            }
+            left = plan.pending.iter().map(|(b, p)| (*b, p.damage)).collect();
+        }
+    }
+    // a seed's three shots, and what the first left
+    assert_eq!(shares.len(), 40 * 4);
+    assert!(
+        shares.iter().any(|&x| x < 0.9) && shares.iter().any(|&x| x > 1.1),
+        "{shares:?}"
+    );
+    firsts.sort_by(f64::total_cmp);
+    firsts.dedup();
+    assert_eq!(firsts.len(), 40, "{firsts:?}");
+
+    for seed in [1, 2] {
+        let s = setup_of(sticky, plain, 2, seed);
+        let json = serde_json::to_string(&run(&s, true)).expect("a match is JSON");
+        let again = serde_json::to_string(&run(&s, true)).expect("a match is JSON");
+        assert_eq!(again, json, "seed {seed}");
+    }
 }
 
 /// `scale`: the kits' numbers are made for a K.O. on turn 13, so a clock whose K.O. turn comes sooner hits harder: 1

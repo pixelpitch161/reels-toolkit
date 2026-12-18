@@ -22,18 +22,18 @@ const TEMPOS: [f64; 7] = [96.0, 104.0, 118.0, 126.0, 140.0, 156.0, 172.0];
 /// Matches the sample adds by hand (side A, side B, balls a side, tempo, seed), for what the rest may miss.
 const EXTRA: [(&str, &str, u8, f64, u64); 8] = [
     // a K.O. at the aim (a trap goes off), chains, a special on every ball
-    ("PIANO", "ALTO SAX", 3, 140.0, 1130),
+    ("PIANO", "ALTO SAX", 3, 140.0, 1026),
     // a K.O. at the aim, at 24 bars
     ("BASS DRUM", "BARITONE HORN", 1, 96.0, 1252),
     // beams, a swarm, every ball, a K.O. at the aim
-    ("SUB-CONTRABASS SAX", "BASS TRUMPET", 1, 126.0, 1528),
+    ("SUB-CONTRABASS SAX", "BASS TRUMPET", 1, 126.0, 1009),
     // chains, a fan, a wave, every ball, the K.O. on the one's eighth after
     ("ACOUSTIC", "ALTO SAX", 4, 104.0, 1099),
     // lost turns, then a K.O.
     ("CLARINET", "BAGPIPES", 1, 172.0, 1160),
     // the K.O. on the hit bar's fifth eighth
     ("CELLO", "ALTO SAX", 3, 156.0, 1110),
-    ("BASSOON", "SYNTH", 4, 140.0, 1011),
+    ("BASSOON", "SYNTH", 4, 140.0, 1005),
     // tricks and a crash
     ("SOPRILLO SAX", "DRUMS", 1, 104.0, 1036),
 ];

@@ -1640,6 +1640,59 @@ fn bar_fight_refuses_in_one_line() {
     assert_eq!(entries(&root.0), ["slow.toml"], "nothing was written");
 }
 
+/// `balance --write` writes a Bar Fight's handicap only when the balance makes the pairing even (ruling R44). Four
+/// TRUMPETs against four TUBAs at the sample's cover and tempo, from no handicap, stall too often for any handicap to
+/// make them even (one of the balance investigation's set-ups that stay out of the band): the result comes out as
+/// ever, here as JSON that says it is not in the band and was not written; then one line says why, with the figures of
+/// the balance's handicap beside the file's own; the exit code is 1, and the file is as it was.
+#[test]
+fn write_refuses_out_of_band() {
+    let root = TempRoot::new("bar fight out of band");
+    let text = std::fs::read_to_string(bar_sample()).unwrap();
+    let four: String = text
+        .lines()
+        .map(|line| match line {
+            l if l.starts_with("handicap = ") => "handicap = [1.0, 1.0]",
+            "balls = 3" => "balls = 4",
+            l => l,
+        })
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert!(
+        four.contains("\nhandicap = [1.0, 1.0]\n") && four.contains("\nballs = 4\n"),
+        "{four}"
+    );
+    let ff = root.join("four.toml");
+    std::fs::write(&ff, &four).unwrap();
+    let ran = ballfight(&root.0, &[&"balance", &ff, &"--write", &"--json"]);
+    let v = ran.json();
+    let said = ran.refused("balance --write out of the band");
+    assert_eq!(v["game"], "bar_fight", "{v}");
+    assert_eq!(
+        (&v["in_band"], &v["written"]),
+        (&Value::Bool(false), &Value::Bool(false)),
+        "{v}"
+    );
+    let found: Vec<f64> = (v["handicap"].as_array().expect("the handicap").iter())
+        .map(|x| x.as_f64().expect("a number"))
+        .collect();
+    let (win, ko) = (
+        v["confirm"]["win_share"].as_f64().expect("the win share"),
+        v["confirm"]["ko"].as_f64().expect("the K.O. figure"),
+    );
+    for words in [
+        "four.toml: the handicap was not written".to_string(),
+        format!("[{:?}, {:?}]", found[0], found[1]),
+        format!("TRUMPET {:.1} %", 100.0 * win),
+        format!("{ko:.2} s"),
+        "at the file's [1.0, 1.0]".to_string(),
+    ] {
+        assert!(said.contains(&words), "{words:?} in {said}");
+    }
+    assert_eq!(std::fs::read_to_string(&ff).unwrap(), four, "the file is as it was");
+    assert_eq!(entries(&root.0), ["four.toml"], "nothing else was written");
+}
+
 // ---------------------------------------------------------------- bench
 
 /// `bench` on a few seeds and frames: every number it names is there, as JSON on stdout, progress on stderr, and it

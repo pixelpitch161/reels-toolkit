@@ -18,11 +18,14 @@
 //!
 //! Those are boxing's aims ([`BalanceTarget::BOXING`]). [`auto_balance_by`] balances any game the same way: it
 //! takes the game's fight of a seed under a handicap as a closure and the game's own [`BalanceTarget`], whose K.O.
-//! figure may be the mean instead of the median ([`KoBy`]); [`auto_balance`] and [`auto_balance_with`] are boxing's.
+//! figure may be the mean instead of the median ([`KoBy`]), whose search may run more rounds
+//! ([`BalanceTarget::rounds`]) and may report the measured handicap nearest the middle of the band instead of the
+//! middle of the last bracket ([`Pick`]); [`auto_balance`] and [`auto_balance_with`] are boxing's.
 //!
 //! Balance seeds start at `1 << 40`: the seed search counts up from 1 and never comes near them, so a handicap is
 //! never tuned on the fight that is then shown.
 
+use std::cell::Cell;
 use std::sync::atomic::AtomicBool;
 
 use bf_core::dmath;
@@ -45,7 +48,7 @@ pub const TARGET_KO: f64 = 50.5;
 pub const RATIO_SPAN: f64 = 8.0;
 /// The scale of the two handicaps is looked for between 1 / this and this.
 pub const SCALE_SPAN: f64 = 4.0;
-/// A, B, A, B.
+/// Boxing's rounds: A, B, A, B ([`BalanceTarget::rounds`]).
 pub const ROUNDS: usize = 4;
 /// In boxing's band: the left fighter wins this share of the decided fights ...
 pub const BAND_WIN_SHARE: (f64, f64) = (0.40, 0.60);
@@ -83,6 +86,16 @@ pub enum KoBy {
     Mean,
 }
 
+/// Which handicap a balance reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pick {
+    /// The middle of the last round's last bracket, rounded to 2 decimals (boxing's).
+    Midpoint,
+    /// The measured handicap nearest the middle of the band, rounded to 2 decimals and measured again (Bar Fight's:
+    /// its response has steps, and a bracket's middle may lie across one).
+    BestMeasured,
+}
+
 /// What a balance run aims at, and the band its answer is judged by: a game's own numbers.
 ///
 /// Every figure is the [`Stats`]'s, whatever the game, and two of their rules decide how a fight that runs out of
@@ -117,12 +130,16 @@ pub struct BalanceTarget {
     /// ([`Stats::no_ko_share`]) moves from [`NO_KO_T`] to this time. So a game whose target sets it gives a fight a
     /// K.O. time exactly when it gives it a winner, as boxing and Bar Fight do.
     pub no_ko: Option<f64>,
+    /// How many rounds the search runs, A B A B ... (boxing: [`ROUNDS`]).
+    pub rounds: usize,
+    /// Which handicap the search reports (boxing: [`Pick::Midpoint`]).
+    pub pick: Pick,
 }
 
 impl BalanceTarget {
     /// Boxing's target, the kit's aim: half the wins and a median K.O. at 50.5 s, in the band at 40 to 60 % and 49
     /// to 52 s ([`TARGET_WIN_SHARE`], [`TARGET_KO`], [`BAND_WIN_SHARE`], [`BAND_KO`]); a fight with no K.O. counts at
-    /// the stats' own [`NO_KO_T`].
+    /// the stats' own [`NO_KO_T`]. Its search runs four rounds and reports the middle of the last bracket.
     pub const BOXING: BalanceTarget = BalanceTarget {
         win_share: TARGET_WIN_SHARE,
         ko: TARGET_KO,
@@ -130,6 +147,8 @@ impl BalanceTarget {
         band_win: BAND_WIN_SHARE,
         band_ko: BAND_KO,
         no_ko: None,
+        rounds: ROUNDS,
+        pick: Pick::Midpoint,
     };
 
     /// The K.O. figure of `stats` that this target aims round B at and its band reads: the median, or the mean with
@@ -167,8 +186,10 @@ pub struct BalanceStep {
     pub stats: Stats,
 }
 
-/// How far a balance run has got: `done` of `total` measurements (every step, then the confirmation: 29 for the
-/// Studio's plan). Given to the progress callback after each one, on the caller's thread.
+/// How far a balance run has got: `done` of `total` measurements (every step, then the pick's own
+/// ([`Pick::BestMeasured`]: six at most), then the confirmation: 29 for boxing with the Studio's plan, 49 for Bar
+/// Fight). A pick's measurement that is not needed counts as done, so the confirmation is always `total`. Given to
+/// the progress callback after each one, on the caller's thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BalanceProgress {
     pub done: usize,
@@ -276,6 +297,13 @@ pub fn auto_balance_with<'a>(
 /// `target.ko_by` names at `target.ko`, and the answer is in the band when its confirmation is in the target's
 /// ([`in_band_for`]).
 ///
+/// The search runs `target.rounds` rounds, A B A B ..., and reports the handicap `target.pick` names: the middle of
+/// the last bracket ([`Pick::Midpoint`]), or the handicap measured nearest the middle of the band, the middle of the
+/// last bracket included ([`Pick::BestMeasured`]). That one is rounded to 2 decimals and measured again; when the
+/// rounding leaves the band, the other ways to round it to cents are measured and the nearest is kept. These
+/// measurements fight the steps' seeds and are not steps; on a tie the middle of the last bracket wins, then the
+/// earliest step, then the first rounding measured.
+///
 /// Of `start` only the scale is used (the square root of the two handicaps' product): round A looks for the ratio
 /// over its whole interval at that scale, wherever the ratio started.
 ///
@@ -299,19 +327,28 @@ pub fn auto_balance_by(
             "handicap: {start:?} cannot be balanced from (each fighter's handicap is a number above 0)"
         )));
     }
-    let total = ROUNDS * plan.steps + 1;
-    let mut done = 0;
-    let mut measure = |h: [f64; 2], from: u64, n: u64| -> Result<Stats, Halt> {
+    let total = target.rounds * plan.steps
+        + 1
+        + match target.pick {
+            Pick::Midpoint => 0,
+            // the middle of the last bracket, its rounding and up to four other roundings
+            Pick::BestMeasured => 6,
+        };
+    let done = Cell::new(0);
+    let measure = |h: [f64; 2], from: u64, n: u64| -> Result<Stats, Halt> {
         let got = stats_by(&|seed| fight(h, seed), from..from + n, workers, cancel)?;
-        done += 1;
-        progress(BalanceProgress { done, total });
+        done.set(done.get() + 1);
+        progress(BalanceProgress {
+            done: done.get(),
+            total,
+        });
         Ok(got)
     };
 
     // where the search stands: the logarithms of the ratio and of the scale (round A finds its own ratio first)
     let (mut ln_r, mut ln_s) = (0.0, dmath::ln((start[0] * start[1]).sqrt()));
-    let mut steps = Vec::with_capacity(ROUNDS * plan.steps);
-    for round in 0..ROUNDS {
+    let mut steps = Vec::with_capacity(target.rounds * plan.steps);
+    for round in 0..target.rounds {
         let what = if round % 2 == 0 {
             BalanceRound::Ratio
         } else {
@@ -354,7 +391,56 @@ pub fn auto_balance_by(
         }
     }
     let exact = handicap(ln_r, ln_s);
-    let rounded = [round_nd(exact[0], 2), round_nd(exact[1], 2)];
+    let rounded = match target.pick {
+        Pick::Midpoint => [round_nd(exact[0], 2), round_nd(exact[1], 2)],
+        Pick::BestMeasured => {
+            // how far a measurement is from the band's middle, in half-bands: 1 or less is in the band (a figure
+            // that is not a number is as far as can be)
+            let off = |s: &Stats| {
+                let win = (s.win_share - target.win_share).abs() / ((target.band_win.1 - target.band_win.0) / 2.0);
+                let ko = (target.ko_of(s) - target.ko).abs() / ((target.band_ko.1 - target.band_ko.0) / 2.0);
+                if win.is_nan() || ko.is_nan() {
+                    f64::INFINITY
+                } else {
+                    win.max(ko)
+                }
+            };
+            let mid = measure(exact, BALANCE_SEED0, plan.eval_seeds)?;
+            let mut best = (off(&mid), exact);
+            for step in &steps {
+                let x = off(&step.stats);
+                if x < best.0 {
+                    best = (x, step.handicap);
+                }
+            }
+            let near = [round_nd(best.1[0], 2), round_nd(best.1[1], 2)];
+            let mut pick = (off(&measure(near, BALANCE_SEED0, plan.eval_seeds)?), near);
+            // the four other roundings that `total` counts: each one not measured is done all the same
+            let mut skipped = 4;
+            if pick.0 > 1.0 {
+                // the rounding left the band: try the other ways to round it
+                let cent = |x: f64, up: bool| {
+                    if up {
+                        (x * 100.0).ceil() / 100.0
+                    } else {
+                        (x * 100.0).floor() / 100.0
+                    }
+                };
+                for (up_a, up_b) in [(false, false), (false, true), (true, false), (true, true)] {
+                    let tried = [cent(best.1[0], up_a), cent(best.1[1], up_b)];
+                    if tried != near {
+                        skipped -= 1;
+                        let x = off(&measure(tried, BALANCE_SEED0, plan.eval_seeds)?);
+                        if x < pick.0 {
+                            pick = (x, tried);
+                        }
+                    }
+                }
+            }
+            done.set(done.get() + skipped);
+            pick.1
+        }
+    };
     let confirm = measure(rounded, BALANCE_SEED0 + CONFIRM_OFFSET, plan.confirm_seeds)?;
     Ok(BalanceResult {
         handicap: rounded,
@@ -398,16 +484,21 @@ mod tests {
     }
 
     /// Boxing's target is the kit's aim, written out: half the wins, a median K.O. at 50.5 s, in the band at 40 to 60 %
-    /// and 49 to 52 s, a fight with no K.O. at the stats' own time.
+    /// and 49 to 52 s, a fight with no K.O. at the stats' own time; four rounds, A B A B, and the middle of the last
+    /// bracket for the answer, as boxing's balance always ran.
     #[test]
-    fn boxing_target_is_today() {
-        let t = BalanceTarget::BOXING;
-        assert_eq!(t.win_share, 0.5);
-        assert_eq!(t.ko, 50.5);
-        assert_eq!(t.ko_by, KoBy::Median);
-        assert_eq!(t.band_win, (0.40, 0.60));
-        assert_eq!(t.band_ko, (49.0, 52.0));
-        assert_eq!(t.no_ko, None);
+    fn boxing_target_unchanged() {
+        let today = BalanceTarget {
+            win_share: 0.5,
+            ko: 50.5,
+            ko_by: KoBy::Median,
+            band_win: (0.40, 0.60),
+            band_ko: (49.0, 52.0),
+            no_ko: None,
+            rounds: 4,
+            pick: Pick::Midpoint,
+        };
+        assert_eq!(BalanceTarget::BOXING, today);
     }
 
     /// A target with its own time for a fight with no K.O. counts each such fight there in the mean, as if the stats
