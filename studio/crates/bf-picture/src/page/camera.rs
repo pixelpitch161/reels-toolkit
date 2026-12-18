@@ -20,7 +20,7 @@
 use bf_barfight::kit::Form;
 use bf_barfight::page::{BALL_R, PAGE_H, PAGE_W};
 use bf_barfight::shot::Trace;
-use bf_barfight::{Match, Play, Turn};
+use bf_barfight::{Hit, Match, Play, Turn};
 
 use super::hud::UNDER_DOTS;
 use super::{ring_of, shot_pos};
@@ -157,6 +157,21 @@ pub(crate) fn landing(m: &Match, turn: &Turn) -> Option<[f64; 2]> {
 ///    damage), over the rest of the K.O.'s bar (a beat at least), held through the victory.
 /// 6. The last bar: a glide back to the whole page over its first three beats, held through its last.
 pub fn cam_plan(m: &Match) -> Vec<CamKey> {
+    framed_plan(m).0
+}
+
+/// [`cam_plan`]'s keys, each with the balls it frames, by their index in the match (ruling R53, for the mini-map):
+///
+/// - an aim's key, its shooter and its target, or the balls a special that picks its own hits, and for a wide special
+///   all it hits;
+/// - each ball a turn's shot hits (from its one on), from the key the camera is at as the hit lands to the key it
+///   settles on after it: the follow's end and the punch's for a hit on the one; the hold on the hit, a special's hop
+///   or a wide one's pull back for a later one;
+/// - the K.O.'s close-up, its ball.
+///
+/// A glide's first key, where the camera is as it starts, frames what the camera framed there. Every other key (bar
+/// 1's, a lost turn's, the last bar's whole page) frames nothing.
+pub(crate) fn framed_plan(m: &Match) -> (Vec<CamKey>, Vec<Vec<usize>>) {
     let mut plan = Plan::new(m);
     for turn in &m.turns {
         // a K.O. at the aim is the K.O.'s, below
@@ -166,7 +181,8 @@ pub fn cam_plan(m: &Match) -> Vec<CamKey> {
     }
     plan.ko();
     plan.close();
-    plan.keys
+    plan.hits();
+    (plan.keys, plan.frames)
 }
 
 /// How a special is filmed.
@@ -199,6 +215,8 @@ struct Plan<'m> {
     bar: f64,
     beat: f64,
     keys: Vec<CamKey>,
+    /// The balls each key frames ([`framed_plan`]).
+    frames: Vec<Vec<usize>>,
 }
 
 impl<'m> Plan<'m> {
@@ -210,6 +228,7 @@ impl<'m> Plan<'m> {
             bar: m.clock.bar,
             beat: m.clock.bar / 4.0,
             keys: vec![CamKey { t: 0.0, cx, cy, z }],
+            frames: vec![Vec::new()],
         }
     }
 
@@ -223,12 +242,19 @@ impl<'m> Plan<'m> {
         (t / self.beat - ON_BEAT).ceil() * self.beat
     }
 
-    /// A glide from `t0` (on a beat) to the view `to` at `t1`. What the plan held from `t0` on gives way to it: the
-    /// glide starts from wherever the camera is at `t0`.
-    fn glide(&mut self, t0: f64, t1: f64, to: (f64, f64, f64)) {
+    /// A glide from `t0` (on a beat) to the view `to` at `t1`, which frames the balls `on`. What the plan held from
+    /// `t0` on gives way to it: the glide starts from wherever the camera is at `t0`, framing what it framed there.
+    fn glide(&mut self, t0: f64, t1: f64, to: (f64, f64, f64), on: Vec<usize>) {
         let (cx, cy, z) = cam_at(&self.keys, t0);
-        self.keys.retain(|k| k.t < t0);
+        let was = (self.keys.partition_point(|k| k.t <= t0).checked_sub(1))
+            .map(|i| self.frames[i].clone())
+            .unwrap_or_default();
+        // the keys are in time order
+        let kept = self.keys.partition_point(|k| k.t < t0);
+        self.keys.truncate(kept);
+        self.frames.truncate(kept);
         self.keys.push(CamKey { t: t0, cx, cy, z });
+        self.frames.push(was);
         let (cx, cy, z) = to;
         self.keys.push(CamKey {
             t: t1.max(t0),
@@ -236,6 +262,7 @@ impl<'m> Plan<'m> {
             cy,
             z,
         });
+        self.frames.push(on);
     }
 
     /// The turn's moves (steps 2 to 4 of [`cam_plan`]'s notes).
@@ -244,25 +271,32 @@ impl<'m> Plan<'m> {
         let (aim_t, one) = (turn.t_aim, turn.t_one);
         let Some(shooter) = turn.ball else {
             // a lost turn: nobody shoots
-            self.glide(aim_t, aim_t + 2.0 * beat, WHOLE);
+            self.glide(aim_t, aim_t + 2.0 * beat, WHOLE, Vec::new());
             return;
         };
         let filmed = Filmed::of(&turn.play);
         let struck = struck(m, turn);
+        let hit: Vec<usize> = shot_hits(turn).map(|h| h.ball).collect();
         let me = &m.balls[shooter];
         let trace = turn.traces.first();
         // the aim: the shooter, its target ring and its shot's way there, or what the special hits; all of it for a
-        // wide one
+        // wide one. It frames the shooter and the ball aimed at, or the balls hit.
         let mut on = vec![[me.x, me.y, BALL_R]];
+        let mut framed = vec![shooter];
         match ring_of(m, turn) {
             Some(ring) => on.push(ring),
             None => on.extend(&struck),
+        }
+        match &turn.aim {
+            Some(aim) => framed.push(aim.ball),
+            None => framed.extend(&hit),
         }
         if let Some(tr) = trace {
             on.extend(way_there(tr).iter().map(|&[x, y]| [x, y, HEAD]));
         }
         if filmed == Filmed::Wide && turn.aim.is_some() {
             on.extend(&struck);
+            framed.extend(&hit);
         }
         let aim_view = fit(&on);
         // the follow starts on the beat at or after the shot leaves, after a beat of the aim at least, so the camera
@@ -273,13 +307,14 @@ impl<'m> Plan<'m> {
             None => self.beat_floor(aim_t) + 2.0 * beat,
         };
         let settled = launch.map_or(follow, |l| follow.min(l));
-        self.glide(aim_t, settled, aim_view);
+        self.glide(aim_t, settled, aim_view, framed);
         let landing = landing(m, turn);
+        // the follow, the punch and the moves on the hits frame the balls hit ([`Plan::hits`])
         if filmed != Filmed::Wide {
             // where the shot is on the one: its landing, or the end of a way that touched nothing
             let end = landing.or_else(|| trace.and_then(|tr| shot_pos(tr, one, bar, one)));
             if let Some(p) = end {
-                self.glide(follow, one, view(p, (aim_view.2 + PUSH).min(Z_MAX)));
+                self.glide(follow, one, view(p, (aim_view.2 + PUSH).min(Z_MAX)), Vec::new());
             }
         }
         let Some(p) = landing else {
@@ -296,12 +331,12 @@ impl<'m> Plan<'m> {
         } else {
             view(p, z)
         };
-        self.glide(one, one + bar / 16.0, punch);
+        self.glide(one, one + bar / 16.0, punch, Vec::new());
         match filmed {
             Filmed::Shot => {}
             Filmed::Wide => {
                 if !struck.is_empty() {
-                    self.glide(one + beat, one + 2.0 * beat, fit(&struck));
+                    self.glide(one + beat, one + 2.0 * beat, fit(&struck), Vec::new());
                 }
             }
             Filmed::Hops => {
@@ -323,7 +358,7 @@ impl<'m> Plan<'m> {
                     let (cx, cy, z) = cam_at(&self.keys, from);
                     let to = view(mid, z);
                     if (to.0 - cx).abs().max((to.1 - cy).abs()) > HOP_MIN {
-                        self.glide(from, from + beat / 2.0, to);
+                        self.glide(from, from + beat / 2.0, to, Vec::new());
                     }
                 }
             }
@@ -344,7 +379,7 @@ impl<'m> Plan<'m> {
             .find(|h| h.popped && h.t == t_ko)
             .map(|h| h.by)
             .or(turn.ball);
-        let Some(ball) = by.and_then(|b| m.balls.get(b)) else {
+        let Some((by, ball)) = by.and_then(|b| m.balls.get(b).map(|ball| (b, ball))) else {
             return;
         };
         // after the punch, where the K.O. is the first hit
@@ -356,21 +391,45 @@ impl<'m> Plan<'m> {
         let start = self.beat_ceil(after);
         let bar_end = ((t_ko / self.bar + ON_BEAT).floor() + 1.0) * self.bar;
         let end = bar_end.max(start + self.beat);
-        self.glide(start, end, view([ball.x, ball.y], Z_KO));
+        self.glide(start, end, view([ball.x, ball.y], Z_KO), vec![by]);
     }
 
     /// The last bar's glide back to the whole page (step 6 of [`cam_plan`]'s notes).
     fn close(&mut self) {
         let last = f64::from(self.m.clock.bars.saturating_sub(1)) * self.bar;
-        self.glide(last, last + 3.0 * self.beat, WHOLE);
+        self.glide(last, last + 3.0 * self.beat, WHOLE, Vec::new());
     }
+
+    /// Frames each ball the turns' shots hit ([`framed_plan`]), once every glide is planned: from the key the camera is
+    /// at as the hit lands (the last at or before it) to the key it settles on after it, the end of the glides it is in
+    /// then (for the hit on the one, the follow's end, where the punch starts, and the punch's end).
+    fn hits(&mut self) {
+        let m = self.m;
+        for turn in m.turns.iter().filter(|turn| turn.play != Play::Over) {
+            for h in shot_hits(turn) {
+                let Some(mut k) = self.keys.partition_point(|key| key.t <= h.t).checked_sub(1) else {
+                    continue;
+                };
+                self.frames[k].push(h.ball);
+                while k + 1 < self.keys.len() && self.keys[k + 1].view() != self.keys[k].view() {
+                    k += 1;
+                    self.frames[k].push(h.ball);
+                }
+            }
+        }
+    }
+}
+
+/// The hits of the turn's shot: those from its one on (before it, the damage left by earlier shots going off at the
+/// aim).
+fn shot_hits(turn: &Turn) -> impl Iterator<Item = &Hit> {
+    turn.hits.iter().filter(|h| h.t >= turn.t_one)
 }
 
 /// What the turn's shot struck from the one on, as circles (`x`, `y`, `r`): each ball it hit, whole; each bite; each
 /// mark.
 fn struck(m: &Match, turn: &Turn) -> Vec<[f64; 3]> {
-    let balls = (turn.hits.iter())
-        .filter(|h| h.t >= turn.t_one)
+    let balls = shot_hits(turn)
         .filter_map(|h| m.balls.get(h.ball))
         .map(|b| [b.x, b.y, BALL_R]);
     let bites = (turn.bites.iter())

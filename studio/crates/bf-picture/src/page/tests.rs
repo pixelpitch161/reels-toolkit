@@ -2181,11 +2181,12 @@ fn the_map_boxes_the_view() {
 /// The mini-map fades with the zoom (R48): none of it shows where the view shows the whole page or nearly all of it
 /// (zoom 0.6 and less: five sixths of the page's width or more), all of it from the zoom a shot followed from the whole
 /// page ends its follow at (0.65), eased between. Over the video it follows the camera's glides: where the camera
-/// holds after a glide, the map shows as much as that zoom lets it; through a glide it eases there with the camera, so
+/// holds after a glide, the map shows as much as that zoom lets it, or none where it gives way to a ball the camera
+/// frames under it (R53, `the_map_clears_what_the_camera_frames`); through a glide it eases there with the camera, so
 /// it changes only while the camera moves and never faster than an eased fade over an eighth note; and the punch on a
 /// hit (a sixteenth) does not move it, so it never comes or goes in that blink: through the punch and the hold after
 /// it, it shows what it showed as the punch started. Over the sample at 30 fps, with holds on the whole page (no map),
-/// on K.O. close-ups (the whole map) and after punches.
+/// on K.O. close-ups (the whole map), after punches, and where the map gives way.
 #[test]
 fn the_map_fades_with_the_zoom() {
     for z in [Z_MIN, 0.55, 0.6] {
@@ -2201,10 +2202,10 @@ fn the_map_fades_with_the_zoom() {
         assert!(now >= before && now - before < 0.01, "zoom {z}: from {before} to {now}");
         before = now;
     }
-    let (mut whole_page, mut close_ups, mut after_punches) = (0, 0, 0);
+    let (mut whole_page, mut close_ups, mut after_punches, mut given_way) = (0, 0, 0, 0);
     for m in MATCHES.iter() {
-        let keys = cam_plan(m);
-        let fade = minimap::Fade::new(&keys, m.clock.bar);
+        let (keys, framing) = camera::framed_plan(m);
+        let fade = minimap::Fade::new(m, &keys, &framing);
         let eighth = m.clock.bar / 8.0;
         // the most an eased fade over an eighth note moves from one frame to the next (the quintic's slope is 1.875 at
         // its steepest)
@@ -2244,31 +2245,41 @@ fn the_map_fades_with_the_zoom() {
                     assert_eq!(s1, fade.at(a.t), "{}: the punch at {} s moves the map", name(m), a.t);
                     after_punches += 1;
                 }
-                _ => assert_eq!(
-                    s1,
-                    minimap::by_zoom(z),
-                    "{}: the camera holds at zoom {z}, {t1} s",
+                _ => assert!(
+                    s1 == minimap::by_zoom(z) || s1 == 0.0,
+                    "{}: the camera holds at zoom {z}, {t1} s, with {s1} of the map showing",
                     name(m)
                 ),
             }
             whole_page += usize::from(v1 == WHOLE);
             close_ups += usize::from(z == Z_KO);
+            given_way += usize::from(s1 == 0.0 && minimap::by_zoom(z) > 0.0);
         }
     }
     assert!(
-        whole_page > 1000 && close_ups > 100 && after_punches > 1000,
-        "holds: {whole_page} on the whole page, {close_ups} on close-ups, {after_punches} after punches"
+        whole_page > 1000 && close_ups > 100 && after_punches > 1000 && given_way > 1000,
+        "holds: {whole_page} on the whole page, {close_ups} on close-ups, {after_punches} after punches, {given_way} \
+         where the map gives way"
     );
 }
 
-/// No ball the camera frames sits under the mini-map while more than a quarter of it shows (R48): over the sample,
-/// neither the shooter nor its target as each aim frames them (the view the aim's glide ends on, held until the camera
-/// follows the shot), nor the ball the K.O.'s close-up holds; the sample puts them in the map's corner often, mostly
-/// at the whole page's zoom. On the screen, a shooter aiming from the map's corner of a whole-page view shows as the
-/// page draws it, with no map over it (as the T17 sample's third trumpet in its turns 6 and 10).
+/// No ball the camera frames sits under the mini-map while more than a quarter of it shows (R48, R53), over the sample:
+/// not the shooter nor its target as each aim frames them (the view the aim's glide ends on, held until the camera
+/// follows the shot); not a ball the shot hits, nor the foot of the damage number that jumps off it, at the camera's
+/// key as the hit lands and at the key the camera settles on after it (for the hit on the one, the follow's end and the
+/// punch's; for a later one, the hold on the hit, or the hop a special makes to it); nor the ball the K.O.'s close-up
+/// holds. The sample puts them in the map's corner often: the aims mostly at the whole page's zoom, the hits zoomed in.
+/// On the screen, a shooter aiming from the map's corner of a whole-page view shows as the page draws it, with no map
+/// over it (as the T17 sample's third trumpet in its turns 6 and 10), and so does the ball hit deepest in the map's
+/// corner while the camera is zoomed in on it (as that trumpet in turn 9).
 #[test]
 fn the_map_clears_what_the_camera_frames() {
     let [x0, y0, x1, y1] = minimap::MAP;
+    // whether the foot of the damage number off the ball at the page point `p` stands on the map through `view`
+    let foot_on = |view: (f64, f64, f64), [x, y]: [f64; 2]| {
+        let (fx, fy) = hud::number_foot(view, x, y);
+        (f64::from(x0)..f64::from(x1)).contains(&fx) && (f64::from(y0)..f64::from(y1)).contains(&fy)
+    };
     // how much of the ball whose middle is the page point `p` lies under the map through the camera `view`, as a
     // share of its pixels (their middles within its radius)
     let under = |view: (f64, f64, f64), [x, y]: [f64; 2]| {
@@ -2287,92 +2298,178 @@ fn the_map_clears_what_the_camera_frames() {
         f64::from(covered) / f64::from(all.max(1))
     };
     let (mut framed, mut cornered, mut close_ups) = (0, 0, 0);
+    let (mut hits, mut hits_cornered, mut feet, mut given_way) = (0, 0, 0, 0);
     // the whole-page aim whose shooter lies deepest under the map: (its share there, the match, the aim's key time,
     // the shooter)
     let mut deepest: Option<(f64, usize, f64, usize)> = None;
+    // the hit whose ball lies deepest under the map where the camera settles on it zoomed in (to where R48 alone shows
+    // the whole map): (its share there, the match, the time the camera settles, the ball)
+    let mut deepest_hit: Option<(f64, usize, f64, usize)> = None;
     for (k, m) in MATCHES.iter().enumerate() {
-        let keys = cam_plan(m);
-        let fade = minimap::Fade::new(&keys, m.clock.bar);
+        let (keys, framing) = camera::framed_plan(m);
+        let fade = minimap::Fade::new(m, &keys, &framing);
         let times = cards::Times::new(m);
         let shows = |t: f64| times.match_screen(t) * fade.at(t);
+        let at = |b: usize| [m.balls[b].x, m.balls[b].y];
+        // what the camera frames, read from the record: (its key, the ball)
+        let mut on: Vec<(usize, usize)> = Vec::new();
         for turn in turn_shots(m) {
-            let aim = (keys.iter())
-                .find(|k| k.t > turn.t_aim && k.t < turn.t_one)
+            let a = (keys.iter())
+                .position(|k| k.t > turn.t_aim && k.t < turn.t_one)
                 .expect("the aim's key");
+            let aim = keys[a];
             let shooter = turn.ball.expect("a shooter");
-            let me = &m.balls[shooter];
-            for p in [Some([me.x, me.y]), turn.aim.as_ref().map(|a| [a.x, a.y])]
-                .into_iter()
-                .flatten()
-            {
+            // the shooter and the ball aimed at, or the balls a special picks; for a wide special all it hits
+            let hit: Vec<usize> = turn.hits.iter().filter(|h| h.t >= turn.t_one).map(|h| h.ball).collect();
+            let mut aimed: Vec<usize> = vec![shooter];
+            match &turn.aim {
+                Some(target) => aimed.push(target.ball),
+                None => aimed.extend(&hit),
+            }
+            if turn.aim.is_some() && wide(turn) {
+                aimed.extend(&hit);
+            }
+            for &b in &aimed {
+                on.push((a, b));
                 framed += 1;
-                if under(aim.view(), p) > 0.0 {
+                if under(aim.view(), at(b)) > 0.0 {
                     cornered += 1;
                     assert!(
                         shows(aim.t) <= 0.25,
-                        "{}: turn {} aims with the ball at {p:?} under the map, {} of it showing",
+                        "{}: turn {} aims with ball {b} at {:?} under the map, {} of it showing",
                         name(m),
                         turn.n,
+                        at(b),
                         shows(aim.t)
                     );
                 }
             }
-            let depth = under(aim.view(), [me.x, me.y]);
+            let depth = under(aim.view(), at(shooter));
             if aim.z == Z_MIN && deepest.is_none_or(|(d, ..)| depth > d) {
                 deepest = Some((depth, k, aim.t, shooter));
+            }
+            // each ball the shot hits, and the foot of its number: from the camera's key as the hit lands (the key at
+            // or before it) through the glides it is in then, to the key it settles on
+            for h in turn.hits.iter().filter(|h| h.t >= turn.t_one) {
+                let b = at(h.ball);
+                let landed = keys.partition_point(|key| key.t <= h.t) - 1;
+                let mut settled = landed;
+                while settled + 1 < keys.len() && keys[settled + 1].view() != keys[settled].view() {
+                    settled += 1;
+                }
+                on.extend((landed..=settled).map(|key| (key, h.ball)));
+                hits += 1;
+                let mut seen = false;
+                for key in [keys[landed], keys[settled]] {
+                    let (ball, foot) = (under(key.view(), b), foot_on(key.view(), b));
+                    if ball > 0.0 || foot {
+                        seen = true;
+                        feet += usize::from(foot);
+                        assert!(
+                            shows(key.t) <= 0.25,
+                            "{}: turn {}'s hit on ball {} at {} s is under the map at the key of {} s (zoom {}), {} \
+                             of the map showing",
+                            name(m),
+                            turn.n,
+                            h.ball,
+                            h.t,
+                            key.t,
+                            key.z,
+                            shows(key.t)
+                        );
+                    }
+                }
+                hits_cornered += usize::from(seen);
+                let (key, depth) = (keys[settled], under(keys[settled].view(), b));
+                if minimap::by_zoom(key.z) >= 1.0 && deepest_hit.is_none_or(|(d, ..)| depth > d) {
+                    deepest_hit = Some((depth, k, key.t.max(h.t), h.ball));
+                }
             }
         }
         // the close-up, from where its push ends until the match's screen goes for the winner card
         if let Some((by, _, _)) = ko_shooter(m)
-            && let Some(close) = keys.iter().find(|k| k.z == Z_KO)
+            && let Some(c) = keys.iter().position(|k| k.z == Z_KO)
         {
+            on.push((c, by));
             close_ups += 1;
-            let b = &m.balls[by];
+            let close = keys[c];
             assert!(
-                under(close.view(), [b.x, b.y]) == 0.0 || shows(close.t) <= 0.25,
+                under(close.view(), at(by)) == 0.0 || shows(close.t) <= 0.25,
                 "{}: the K.O.'s close-up holds ball {by} under the map",
                 name(m)
             );
         }
-    }
-    assert!(
-        framed > 1000 && cornered > 50 && close_ups >= 10,
-        "{framed} balls framed at aims, {cornered} of them under the map's corner; {close_ups} close-ups"
-    );
-    // on the screen: the shooter deepest in the map's corner of a whole-page aim, drawn with nothing over it
-    let (depth, k, t, shooter) = deepest.expect("a whole-page aim");
-    assert!(
-        depth > 0.5,
-        "the deepest whole-page shooter has {depth} of it under the map"
-    );
-    let pic = picture(k);
-    let m = pic.record();
-    let view = pic.camera(t);
-    let (page, _) = pic.draw(picture_time(m, t), view);
-    let (frame, log) = pic.at(t);
-    assert!(
-        log.boxes.iter().all(|b| b.info != "mini-map"),
-        "{}: the map drawn over the whole page at {t} s",
-        name(m)
-    );
-    let b = &m.balls[shooter];
-    let (sx, sy) = to_screen(view, b.x, b.y);
-    let r = BALL_R * view.2;
-    let (mut inside, mut shown) = (0, 0);
-    for y in y0..y1 {
-        for x in x0..x1 {
-            let (dx, dy) = (f64::from(x) + 0.5 - sx, f64::from(y) + 0.5 - sy);
-            if dx * dx + dy * dy <= r * r {
-                inside += 1;
-                shown += usize::from(frame.px(x as usize, y as usize) == page.px(x as usize, y as usize));
+        // and the map gives way to nothing else (R53): where it shows none of itself from a glide's end through the
+        // holds and the punch after it, though the zoom would let it show, something the camera frames there is under
+        // it
+        let mut i = 0;
+        while i < keys.len() {
+            let mut j = i + 1;
+            while j < keys.len()
+                && (keys[j - 1].view() == keys[j].view() || keys[j].t - keys[j - 1].t <= m.clock.bar / 16.0 + 1e-9)
+            {
+                j += 1;
             }
+            if fade.at(keys[i].t) == 0.0 && minimap::by_zoom(keys[i].z) > 0.0 {
+                given_way += 1;
+                assert!(
+                    (on.iter())
+                        .any(|&(key, b)| (i..j).contains(&key) && minimap::hides(keys[key].view(), at(b)[0], at(b)[1])),
+                    "{}: the map gives way from {} s with nothing the camera frames under it",
+                    name(m),
+                    keys[i].t
+                );
+            }
+            i = j;
         }
     }
     assert!(
-        inside > 100 && shown == inside,
-        "{} at {t} s: {shown} of the {inside} pixels of ball {shooter} in the map's corner show it",
-        name(m)
+        framed > 1000 && cornered > 50 && close_ups >= 10 && hits > 1000 && hits_cornered > 50 && given_way > 50,
+        "{framed} balls framed at aims, {cornered} of them under the map's corner; {hits} hits, {hits_cornered} of \
+         them under it ({feet} with their number's foot on it); {close_ups} close-ups; the map gives way {given_way} \
+         times"
     );
+    // on the screen, drawn with nothing over it but the numbers: the shooter deepest in the map's corner of a
+    // whole-page aim, and the ball hit deepest in it with the camera zoomed in
+    let shows_whole = |(depth, k, t, ball): (f64, usize, f64, usize), what: &str| {
+        assert!(depth > 0.5, "the deepest {what} has {depth} of it under the map");
+        let pic = picture(k);
+        let m = pic.record();
+        let view = pic.camera(t);
+        let (page, _) = pic.draw(picture_time(m, t), view);
+        let (frame, log) = pic.at(t);
+        assert!(
+            log.boxes.iter().all(|b| b.info != "mini-map"),
+            "{}: the map drawn over the {what} at {t} s",
+            name(m)
+        );
+        // a number's box, with its dark line round it
+        let numbered = |x: i32, y: i32| {
+            (log.boxes.iter()).any(|b| {
+                b.kind == Kind::Label && (b.x0 - 2..=b.x1 + 2).contains(&x) && (b.y0 - 2..=b.y1 + 2).contains(&y)
+            })
+        };
+        let b = &m.balls[ball];
+        let (sx, sy) = to_screen(view, b.x, b.y);
+        let r = BALL_R * view.2;
+        let (mut inside, mut shown) = (0, 0);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let (dx, dy) = (f64::from(x) + 0.5 - sx, f64::from(y) + 0.5 - sy);
+                if dx * dx + dy * dy <= r * r && !numbered(x, y) {
+                    inside += 1;
+                    shown += usize::from(frame.px(x as usize, y as usize) == page.px(x as usize, y as usize));
+                }
+            }
+        }
+        assert!(
+            inside > 100 && shown == inside,
+            "{} at {t} s: {shown} of the {inside} pixels of the {what} (ball {ball}) in the map's corner show it",
+            name(m)
+        );
+    };
+    shows_whole(deepest.expect("a whole-page aim"), "whole-page shooter");
+    shows_whole(deepest_hit.expect("a hit zoomed in"), "ball hit zoomed in");
 }
 
 /// The video loops (design 6.2, 7): over the last bar the line-up card comes back, the balls still on the page flying

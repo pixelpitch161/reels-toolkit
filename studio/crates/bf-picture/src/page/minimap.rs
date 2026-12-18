@@ -1,14 +1,17 @@
 //! The mini-map (design 6.1, CM1): the whole page, small, in the bottom left corner of the safe zone (x 22 to 118,
 //! y 414 to 499), at two fifteenths of its size: the page as printed with the holes and the written cover as they are,
 //! a dot in its side's colour for each ball standing on the page, and the camera's view as a red box inside the map's
-//! ink frame. It shows while the match does, with the top bar, as far as the camera's zoom lets it (ruling R48,
-//! [`Fade`]): whole while the view is zoomed in, gone where the view shows the whole page or nearly all of it (a view
-//! that needs no map, and whose balls in the corner the map would hide), eased between with the camera's glides.
+//! ink frame. It shows while the match does, with the top bar, as far as the camera lets it ([`Fade`]): by its zoom
+//! (ruling R48), whole while the view is zoomed in, gone where the view shows the whole page or nearly all of it (a
+//! view that needs no map, and whose balls in the corner the map would hide), eased between with the camera's glides;
+//! and gone wherever a ball the camera frames is under it (ruling R53): a shooter, its target, a ball hit, the K.O.'s
+//! close-up.
 
+use bf_barfight::Match;
 use bf_barfight::page::BALL_R;
 
 use super::camera::{CamKey, PUSH, WHOLE, Z_MIN, to_page, to_screen};
-use super::hud::{RED, note, rect};
+use super::hud::{RED, note, number_foot, rect};
 use super::looks::INK_COL;
 use super::{BarPicture, Draw, cards, paper};
 use crate::bold::px;
@@ -35,28 +38,52 @@ pub(crate) fn by_zoom(z: f64) -> f64 {
     ease((z - GONE) / (WHOLE_AT - GONE))
 }
 
-/// How much of the map the follow cam lets show over the video (ruling R48): at each of the camera's keys as much as
-/// its zoom lets ([`by_zoom`]), and between two keys eased from the one to the other with the camera's glide, so the
-/// map comes and goes only as the camera moves, as smoothly as it moves. The punch on a hit, a sixteenth, is part of
-/// the hit: through it and the hold after it the map shows what it showed as the punch started, and it moves on with
-/// the camera's next glide, so it never comes or goes in the blink the punch takes.
+/// Whether the map hides the ball standing at the page point (`x`, `y`) through the camera `view` (ruling R53): any of
+/// the ball's disc under it, or the foot of the damage number that jumps off the ball.
+pub(crate) fn hides(view: (f64, f64, f64), x: f64, y: f64) -> bool {
+    let [x0, y0, x1, y1] = MAP.map(f64::from);
+    let (sx, sy) = to_screen(view, x, y);
+    let r = BALL_R * view.2;
+    // from the ball's middle to the map's nearest point
+    let (dx, dy) = (sx - sx.clamp(x0, x1), sy - sy.clamp(y0, y1));
+    let (fx, fy) = number_foot(view, x, y);
+    dx * dx + dy * dy <= r * r || ((x0..x1).contains(&fx) && (y0..y1).contains(&fy))
+}
+
+/// How much of the map the follow cam lets show over the video: at each of the camera's keys as much as its zoom lets
+/// ([`by_zoom`], ruling R48), but none where a ball the camera frames there is under it ([`hides`], ruling R53), and
+/// between two keys eased from the one to the other with the camera's glide, so the map comes and goes only as the
+/// camera moves, as smoothly as it moves. A hold keeps what shows. The punch on a hit, a sixteenth, is part of the hit:
+/// through it and the hold after it the map shows what it showed as the punch started, and it moves on with the
+/// camera's next glide, so it never comes or goes in the blink the punch takes; so where the punch's end frames a ball
+/// under the map, the map has gone by the punch's start.
 pub(crate) struct Fade {
     /// Each key's time, and how much of the map shows there.
     keys: Vec<(f64, f64)>,
 }
 
 impl Fade {
-    /// The fade over the follow cam's keys `keys` (in time order) of a match whose bars are `bar` seconds long.
-    pub(crate) fn new(keys: &[CamKey], bar: f64) -> Fade {
+    /// The fade over the follow cam's keys `keys` (in time order) of the match `m`, each framing the balls `frames`
+    /// gives it ([`framed_plan`](super::camera::framed_plan)).
+    pub(crate) fn new(m: &Match, keys: &[CamKey], frames: &[Vec<usize>]) -> Fade {
+        let bar = m.clock.bar;
         let mut shows: Vec<(f64, f64)> = Vec::with_capacity(keys.len());
-        for (i, key) in keys.iter().enumerate() {
-            let share = match i.checked_sub(1) {
-                // a hold keeps what shows, and so does the punch, the camera's one glide of a sixteenth (every other
-                // takes an eighth or more)
-                Some(j) if keys[j].view() == key.view() || key.t - keys[j].t <= bar / 16.0 + 1e-9 => shows[j].1,
-                _ => by_zoom(key.z),
-            };
-            shows.push((key.t, share));
+        let mut i = 0;
+        while i < keys.len() {
+            // the run of keys from a glide's end that show one share: on through each hold, and through the punch,
+            // the camera's one glide of a sixteenth (every other takes an eighth or more)
+            let mut j = i + 1;
+            while j < keys.len()
+                && (keys[j - 1].view() == keys[j].view() || keys[j].t - keys[j - 1].t <= bar / 16.0 + 1e-9)
+            {
+                j += 1;
+            }
+            let hidden = (i..j).any(|k| {
+                (frames[k].iter()).any(|&b| m.balls.get(b).is_some_and(|ball| hides(keys[k].view(), ball.x, ball.y)))
+            });
+            let share = if hidden { 0.0 } else { by_zoom(keys[i].z) };
+            shows.extend(keys[i..j].iter().map(|key| (key.t, share)));
+            i = j;
         }
         Fade { keys: shows }
     }

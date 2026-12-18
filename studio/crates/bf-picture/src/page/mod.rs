@@ -21,7 +21,8 @@
 //! screen over it all is drawn on the video's time ([`BarPicture::screen`]):
 //!
 //! - `hud`: the top bar, the beat dots, the damage numbers and the K.O. number.
-//! - `minimap`: the whole page small in a bottom corner, with the camera's view, while the camera is zoomed in.
+//! - `minimap`: the whole page small in a bottom corner, with the camera's view, while the camera is zoomed in and
+//!   nothing it frames is under the map.
 //! - `cards`: the line-up card the video opens on (its cover) and comes back to at the end, so the last frame meets
 //!   the first, and the winner card from the victory until then.
 //!
@@ -185,7 +186,7 @@ impl BarPicture {
     /// The video of the match `m` drawn with `art`: the follow cam planned and the page printed, once.
     pub fn new(m: Arc<Match>, art: BarArt) -> BarPicture {
         let fps = art.fps.max(1);
-        let keys = cam_plan(&m);
+        let (keys, frames) = camera::framed_plan(&m);
         let paper = paper::Paper::new(m.seed, &m.cover);
         let scene = Scene {
             ways: m.turns.iter().map(|turn| leaves(&m, turn)).collect(),
@@ -198,7 +199,7 @@ impl BarPicture {
             hud: hud::Hud::new(&m, times.winner.map_or(f64::INFINITY, |w| w.0)),
             cards: cards::Cards::new(&m, &art),
             map: minimap::MiniMap::new(&paper),
-            fade: minimap::Fade::new(&keys, m.clock.bar),
+            fade: minimap::Fade::new(&m, &keys, &frames),
             times,
         };
         BarPicture {
@@ -265,8 +266,9 @@ impl BarPicture {
     }
 
     /// The screen over the page at the video's time `t`, the camera looking through `view` (its keys' view at `t`): the
-    /// top bar and its beat dots, the mini-map as far as the camera's zoom lets it show, over them the damage numbers
-    /// and the K.O. number, then the winner card, and over all the line-up card with its balls.
+    /// top bar and its beat dots, the mini-map as far as the camera lets it show (by its zoom, and clear of what it
+    /// frames), over them the damage numbers and the K.O. number, then the winner card, and over all the line-up card
+    /// with its balls.
     pub(crate) fn screen(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, view: (f64, f64, f64)) {
         let s = &self.screen;
         let shows = s.times.match_screen(t);
