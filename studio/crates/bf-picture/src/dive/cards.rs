@@ -148,7 +148,7 @@ impl Cards {
         // planned ([`Cards::plan_flights`]) on a straight line
         let flights = (0..n)
             .map(|j| Flight {
-                leave: leave_at(beat, j, n),
+                leave: leave_at(fade_beats(m.kind), beat, j, n),
                 lift: 0.0,
                 side: 0.0,
             })
@@ -557,12 +557,7 @@ impl Cards {
     /// When bar 1's line-up card starts to fade ([`FADE_FROM`]), in seconds: from then on its fighters are drawn whole
     /// over it, waiting on their spots for their turn to leave.
     fn fade_from(&self) -> f64 {
-        let from = if self.kind == MatchKind::FreeForAll {
-            FADE_FROM_FFA
-        } else {
-            FADE_FROM
-        };
-        from * self.beat
+        fade_beats(self.kind) * self.beat
     }
 
     /// Fighter `f`'s token on its flight `fl` off the card in bar 1 at `t`, through the camera's view `cam`, to its
@@ -962,18 +957,33 @@ struct Flight {
 const FADE_FROM: f64 = 3.0;
 const FADE_FROM_FFA: f64 = 2.5;
 const FADE: f64 = 0.5;
-/// The latest a token leaves the card, in beats: a flight takes at least 0.4 of a beat.
-const LAST_LEAVE: f64 = 3.6;
-/// The arcs a planned flight tries, most liked first: how far it lifts, then how far it swerves, at its top.
+/// The latest a token leaves the card, in beats after its fade starts: a tenth of a beat after the card is gone (a
+/// flight takes at least 0.4 of a beat).
+const LAST_LEAVE: f64 = 0.6;
+/// The arcs a planned flight tries, most liked first: how far it lifts, then how far it swerves, at its top. Only
+/// when none of those is clear, the wider ones (a Free For All's column, leaving as its card fades).
 const ARC_LIFTS: [f64; 3] = [20.0, 0.0, 40.0];
 const ARC_SIDES: [f64; 7] = [0.0, -24.0, 24.0, -48.0, 48.0, -72.0, 72.0];
+const WIDE_LIFTS: [f64; 4] = [20.0, 0.0, 40.0, 60.0];
+const WIDE_SIDES: [f64; 9] = [0.0, -24.0, 24.0, -48.0, 48.0, -72.0, 72.0, -96.0, 96.0];
 /// The checks a flight's plan makes, a second; and the least gap, in pixels, it keeps.
 const PLAN_FPS: f64 = 240.0;
 const PLAN_GAP: f64 = 1.0;
 
-/// When the `j`th of `n` fighters leaves the card at its turn: one after another over 0.45 of beat 4.
-fn leave_at(beat: f64, j: usize, n: usize) -> f64 {
-    (FADE_FROM + 0.45 * j as f64 / n as f64) * beat
+/// When bar 1's line-up card of a match of `kind` starts to fade, in beats: a Free For All's [`FADE_FROM_FFA`],
+/// another's [`FADE_FROM`].
+fn fade_beats(kind: MatchKind) -> f64 {
+    if kind == MatchKind::FreeForAll {
+        FADE_FROM_FFA
+    } else {
+        FADE_FROM
+    }
+}
+
+/// When the `j`th of `n` fighters leaves the card at its turn, its card fading from `from` beats: one after another
+/// over the 0.45 of a beat from then, so none hangs on its spot once the card is gone.
+fn leave_at(from: f64, beat: f64, j: usize, n: usize) -> f64 {
+    (from + 0.45 * j as f64 / n as f64) * beat
 }
 
 /// A screen point.
@@ -1029,7 +1039,7 @@ impl Plan {
         let n = order.len();
         let mut flights = c.flights.clone();
         for (j, &f) in order.iter().enumerate() {
-            flights[f].leave = leave_at(c.beat, j, n);
+            flights[f].leave = leave_at(fade_beats(c.kind), c.beat, j, n);
         }
         let mut paths: Vec<Path> = Vec::new();
         let mut least = f64::INFINITY;
@@ -1046,11 +1056,15 @@ impl Plan {
             let leaves = move || {
                 (0..)
                     .map(move |k| first + f64::from(k) * 0.1 * c.beat)
-                    .take_while(|&l| l <= LAST_LEAVE * c.beat + 1e-9)
+                    .take_while(|&l| l <= c.fade_from() + LAST_LEAVE * c.beat + 1e-9)
             };
-            let tries = ARC_SIDES.iter().flat_map(|&side| {
-                leaves().flat_map(move |leave| ARC_LIFTS.iter().map(move |&lift| Flight { leave, lift, side }))
-            });
+            let arcs = |sides: &'static [f64], lifts: &'static [f64]| {
+                sides.iter().flat_map(move |&side| {
+                    leaves().flat_map(move |leave| lifts.iter().map(move |&lift| Flight { leave, lift, side }))
+                })
+            };
+            let narrow = |fl: &Flight| ARC_SIDES.contains(&fl.side) && ARC_LIFTS.contains(&fl.lift);
+            let tries = arcs(&ARC_SIDES, &ARC_LIFTS).chain(arcs(&WIDE_SIDES, &WIDE_LIFTS).filter(|fl| !narrow(fl)));
             let mut best: Option<(f64, Flight, Path)> = None;
             for fl in tries {
                 let path = self.path(c, f, fl);
@@ -1515,6 +1529,36 @@ mod tests {
         }
         eprintln!("flying tokens checked: {seen}, the least gap {least:.2} px");
         assert!(seen > 2000, "{seen} flying tokens");
+    }
+
+    /// The tokens leave bar 1's line-up card with it: at their turns the first as its own fade starts (a Free For
+    /// All's half a beat sooner than a pair's), and as planned none waits on its spot more than a tenth of a beat
+    /// once the card is gone, so no token hangs as a bare column over the stage.
+    #[test]
+    fn tokens_leave_with_their_card() {
+        let mut ffa = 0;
+        for (i, m) in matches().iter().enumerate() {
+            for request in [false, true] {
+                let (c, _, _) = planned(m, request);
+                let (from, gone) = (c.fade_from(), c.fade_from() + FADE * c.beat);
+                // at their turns (before the plan moves some later), the first as the fade starts
+                let turns = cards(m, request).flights;
+                let first = turns.iter().map(|fl| fl.leave).fold(f64::INFINITY, f64::min);
+                assert!(
+                    (first - from).abs() < 1e-9,
+                    "match {i}: the first leaves at {first:.3}, the fade at {from:.3}"
+                );
+                for (f, fl) in c.flights.iter().enumerate() {
+                    assert!(
+                        fl.leave <= gone + 0.1 * c.beat + 1e-9,
+                        "match {i}: fighter {f} leaves at {:.3}, its card gone at {gone:.3}",
+                        fl.leave
+                    );
+                }
+                ffa += usize::from(m.kind == MatchKind::FreeForAll);
+            }
+        }
+        assert!(ffa > 0, "no Free For All");
     }
 
     /// R4: the line-up card's flying tokens, with their rings, never reach the top bar (its LV2, LV3 and LOW pills),
