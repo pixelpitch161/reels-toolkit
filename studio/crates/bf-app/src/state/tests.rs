@@ -3072,6 +3072,67 @@ fn mode_flip_keeps_an_opened_file() {
     assert_eq!((&d.captions, d.captions_edited), (&captions, true));
 }
 
+/// Ruling R56 in Stage Dive's Mode too: an opened Stage Dive file is kept aside when the Mode row leaves Stage Dive,
+/// and flipping back with its fighters opens it again as it was (its base, seed, captions and match); an opened
+/// boxing file flipped to Stage Dive and back comes back the same way.
+#[test]
+fn mode_flip_keeps_an_opened_stage_dive_file() {
+    let mut s = ready();
+    let captions = CaptionTexts {
+        instagram: "The file's own words.".to_string(),
+        ..sample::captions()
+    };
+    let mut file = Draft {
+        game: Game::StageDive,
+        base: Some("format = 2".to_string()),
+        seed: Some(39),
+        captions: captions.clone(),
+        captions_edited: true,
+        ..s.vm.draft.clone()
+    };
+    file.dive.kind = crate::model::draft::Kind::Duel;
+    s.open_draft(file.clone(), &mut Vec::new());
+    s.dispatch(Action::SetGame(Game::Boxing));
+    let d = &s.vm.draft;
+    assert_eq!((d.game, d.base.as_deref(), d.seed), (Game::Boxing, None, None));
+    let fx = s.dispatch(Action::SetGame(Game::StageDive));
+    let d = &s.vm.draft;
+    assert_eq!(
+        (d.game, d.base.as_deref(), d.seed, d.dive.kind),
+        (
+            Game::StageDive,
+            Some("format = 2"),
+            Some(39),
+            crate::model::draft::Kind::Duel
+        )
+    );
+    assert_eq!((&d.captions, d.captions_edited), (&captions, true));
+    assert!(
+        sent(&fx)
+            .iter()
+            .any(|c| matches!(c, Command::LoadTake { draft, .. } if draft.seed == Some(39))),
+        "the file's take: {fx:?}"
+    );
+
+    // A boxing file flipped to Stage Dive and back.
+    let mut s = ready();
+    let boxing = Draft {
+        handicap: [1.3, 0.8],
+        base: Some("format = 2".to_string()),
+        seed: Some(20418),
+        ..s.vm.draft.clone()
+    };
+    s.open_draft(boxing, &mut Vec::new());
+    s.dispatch(Action::SetGame(Game::StageDive));
+    assert_eq!((s.vm.draft.base.as_deref(), s.vm.draft.seed), (None, None));
+    s.dispatch(Action::SetGame(Game::Boxing));
+    let d = &s.vm.draft;
+    assert_eq!(
+        (d.game, d.handicap, d.base.as_deref(), d.seed),
+        (Game::Boxing, [1.3, 0.8], Some("format = 2"), Some(20418))
+    );
+}
+
 /// Ruling R47: a kit pair's series handicap was found for boxing, so a Bar Fight never goes back to it (the
 /// balance screen shows no series line); in boxing the way back is there again.
 #[test]

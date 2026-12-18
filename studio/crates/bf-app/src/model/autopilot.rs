@@ -1232,6 +1232,31 @@ mod tests {
     /// The house rules' arenas and moods are boxing's: a Bar Fight has none (its video's facts keep the draft's
     /// leftover arena and mood), so a Bar Fight video never counts as an arena or a mood used (final review C, Task 23
     /// #1).
+    /// A Stage Dive video is no boxing video either: boxing's house rules count none of its arenas or moods (as
+    /// `a_bar_fight_video_uses_no_arena_or_mood`).
+    #[test]
+    fn a_stage_dive_video_uses_no_arena_or_mood() {
+        let main = VENUES[1];
+        let stage_dive = |id: u64, made: u64, venue: &str, mood: Option<&str>| {
+            let mut f = video(id, made, venue, mood, "jazz");
+            if let Some(v) = f.video.as_mut() {
+                v.game = Game::StageDive;
+            }
+            f
+        };
+        let history = History {
+            fights: vec![
+                video(1, 100, main, Some(VENUE_MOODS[2]), "old"),
+                stage_dive(2, 300, VENUES[4], None),
+                stage_dive(3, 400, main, Some(VENUE_MOODS[1])),
+                video(4, 200, VENUES[7], None, "rock"),
+            ],
+            next_id: 5,
+        };
+        assert_eq!(recent_venues(&history), [s(VENUES[7]), s(main)]);
+        assert_eq!(recent_moods(&history), [s(VENUE_MOODS[2])]);
+    }
+
     #[test]
     fn a_bar_fight_video_uses_no_arena_or_mood() {
         let main = VENUES[1];

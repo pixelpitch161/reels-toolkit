@@ -917,12 +917,12 @@ fn passes(story: &StoryView, filters: &FilterSpec) -> bool {
 }
 
 /// The sample fight file of a draft: its seed, theme, tempo and music settings, and each fighter with its handicap;
-/// and its game when it is a Bar Fight (as a real fight file says it), so its job's check list is a Bar Fight's.
-/// `None` when a number does not fit in a TOML integer.
+/// and its game when it is a Bar Fight or a Stage Dive (as a real fight file says it), so its job's check list is its
+/// game's. `None` when a number does not fit in a TOML integer.
 fn fight_toml(draft: &Draft) -> Option<String> {
     let int = |n: u64| i64::try_from(n).ok().map(toml::Value::Integer);
     let mut file = toml::Table::new();
-    if draft.game == Game::BarFight {
+    if draft.game != Game::Boxing {
         file.insert("game".into(), draft.game.word().into());
     }
     file.insert("seed".into(), int(draft.seed?)?);

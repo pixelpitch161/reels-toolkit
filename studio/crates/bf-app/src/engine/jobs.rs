@@ -56,8 +56,9 @@ const CHECK_LINES: [StepKey; 6] = [
     StepKey::LoopPoint,
 ];
 
-/// The seven lines a Bar Fight's checks before the render fill, in its check list's order: boxing's but the focus,
-/// which `bf_export`'s bar job never runs (the page has no lens), then the beat grid and the K.O. window.
+/// The seven lines a Bar Fight's or a Stage Dive's checks before the render fill, in its check list's order: boxing's
+/// but the focus, which `bf_export`'s bar and dive jobs never run (neither picture has a lens), then the beat grid
+/// and the K.O. window (Ruling 82).
 const BAR_CHECK_LINES: [StepKey; 7] = [
     StepKey::SafeZone,
     StepKey::Loudness,
@@ -435,8 +436,8 @@ fn no_ko(which: &str) -> JobUpdate {
 
 /// The line of the check list a check fills, by the check's `name`: `levels` and `loudness` the loudness line,
 /// `band` the fighters-above-the-music line, `flash` the flashes, `loop_picture` and `loop_audio` the loop point,
-/// `safezone` and `focus` their own, a Bar Fight's `hits_on_grid` and `ko_in_window` the beat grid and the K.O.
-/// window, every check of the finished file (`mp4_*`) the last line.
+/// `safezone` and `focus` their own, a Bar Fight's `hits_on_grid` and a Stage Dive's `pushes_on_grid` the beat grid,
+/// their `ko_in_window` the K.O. window, every check of the finished file (`mp4_*`) the last line.
 pub fn step_of_check(name: &str) -> Option<StepKey> {
     Some(match name {
         "safezone" => StepKey::SafeZone,
@@ -445,7 +446,7 @@ pub fn step_of_check(name: &str) -> Option<StepKey> {
         "band" => StepKey::Band,
         "flash" => StepKey::Flashes,
         "loop_picture" | "loop_audio" => StepKey::LoopPoint,
-        "hits_on_grid" => StepKey::BeatGrid,
+        "hits_on_grid" | "pushes_on_grid" => StepKey::BeatGrid,
         "ko_in_window" => StepKey::KoWindow,
         n if n.starts_with("mp4_") => StepKey::Verify,
         _ => return None,
@@ -612,8 +613,8 @@ impl Steps {
                 }
                 if name == stage::CHECKS {
                     let lines: &[StepKey] = match self.game {
-                        Game::Boxing | Game::StageDive => &CHECK_LINES,
-                        Game::BarFight => &BAR_CHECK_LINES,
+                        Game::Boxing => &CHECK_LINES,
+                        Game::BarFight | Game::StageDive => &BAR_CHECK_LINES,
                     };
                     for &key in lines {
                         self.set(key, StepState::Now, None, &mut out);
@@ -1248,6 +1249,105 @@ mod tests {
         );
     }
 
+    /// A Stage Dive job's check list is its own too (Ruling 82, as Bar Fight's final review C): `bf_export`'s dive job
+    /// runs no focus check, so it has no Focus line, and its `pushes_on_grid` and `ko_in_window` fill the beat grid and
+    /// the K.O. window lines with their summaries, after the loop point.
+    #[test]
+    fn a_stage_dive_jobs_events_fill_its_own_lines() {
+        let t = Instant::now();
+        let mut s = Steps::of(Game::StageDive);
+        let mut all = s.on(JobEvent::Stage(stage::SOUNDTRACK), t);
+        let checks = s.on(JobEvent::Stage(stage::CHECKS), t);
+        let now: Vec<StepKey> = checks
+            .iter()
+            .filter_map(|u| match u {
+                JobUpdate::Step {
+                    key,
+                    state: StepState::Now,
+                    ..
+                } => Some(*key),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(now, BAR_CHECK_LINES);
+        all.extend(checks);
+        // the dive job's own two, as `bf_export` makes them for the sample Stage Dive's match
+        let ff =
+            FightFile::parse(include_str!("../../../../fights/dive/flutes_vs_euphoniums.toml")).expect("the sample");
+        let m = bf_content::dive_match(&ff, ff.seed.expect("its seed")).expect("its match");
+        let (grid, window) = (
+            bf_export::checks::dive::pushes_on_grid(&m),
+            bf_export::checks::dive::ko_in_window(&m),
+        );
+        assert!(grid.pass && window.pass, "{grid:?} {window:?}");
+        let notes = (plain(&grid.summary), plain(&window.summary));
+        // in the order the dive job reports them
+        for r in [
+            result("safezone", true, "fine"),
+            result("levels", true, "fine"),
+            result("loudness", true, "fine"),
+            grid,
+            window,
+            result("loop_picture", true, "fine"),
+            result("loop_audio", true, "fine"),
+        ] {
+            all.extend(s.on(JobEvent::Check(r), t));
+        }
+        for name in [stage::FRAMES, stage::ENCODE, stage::VERIFY, stage::SAVE] {
+            all.extend(s.on(JobEvent::Stage(name), t));
+        }
+        all.extend(s.all_done());
+        assert!(
+            !all.iter().any(|u| matches!(
+                u,
+                JobUpdate::Step {
+                    key: StepKey::Focus,
+                    ..
+                }
+            )),
+            "{all:?}"
+        );
+        let mut q = Queue::new();
+        let id = q.add(JobSpec {
+            facts: Some(crate::model::history::VideoFacts {
+                game: Game::StageDive,
+                ..Default::default()
+            }),
+            ..spec_of("Flute vs Euphonium")
+        });
+        q.start(id);
+        for u in all {
+            q.apply(id, u);
+        }
+        let job = q.job(id).unwrap();
+        assert_eq!(
+            job.steps.iter().map(|l| l.key).collect::<Vec<_>>(),
+            BAR_STEP_ORDER.to_vec()
+        );
+        assert!(job.steps.iter().all(|l| l.state == StepState::Done), "{:?}", job.steps);
+        let note = |key: StepKey| job.steps.iter().find(|l| l.key == key).and_then(|l| l.note.clone());
+        assert_eq!(
+            (note(StepKey::BeatGrid), note(StepKey::KoWindow)),
+            (Some(notes.0), Some(notes.1))
+        );
+        assert_eq!(step_of_check("pushes_on_grid"), Some(StepKey::BeatGrid));
+        // a failed push off the grid marks its own line
+        let mut s = Steps::of(Game::StageDive);
+        s.on(JobEvent::Stage(stage::CHECKS), t);
+        let u = s.on(
+            JobEvent::Check(result("pushes_on_grid", false, "Grid: a push is off")),
+            t,
+        );
+        assert_eq!(
+            u,
+            [JobUpdate::Step {
+                key: StepKey::BeatGrid,
+                state: StepState::Failed,
+                note: Some("Grid: a push is off.".to_string())
+            }]
+        );
+    }
+
     #[test]
     fn a_stage_dive_job_notes_its_loudness_and_band_lines() {
         // Stage Dive's checks before the render, in the order its job reports them: the over-band check is
@@ -1458,8 +1558,27 @@ mod tests {
                 })
                 .collect();
             assert_eq!(frames.last(), Some(&(90, 90)));
+            // its check list is a Stage Dive's (Ruling 82): never a Focus line, the beat grid and the K.O. window
+            // done (a clip runs no checks before its frames, so they carry no results here)
+            assert!(
+                !updates.iter().any(|u| matches!(
+                    u,
+                    JobUpdate::Step {
+                        key: StepKey::Focus,
+                        ..
+                    }
+                )),
+                "{updates:?}"
+            );
             let mut q = Queue::new();
-            let id = q.add(spec.clone());
+            // queued as the desk queues it, its facts naming its game
+            let id = q.add(JobSpec {
+                facts: Some(crate::model::history::VideoFacts {
+                    game: Game::StageDive,
+                    ..Default::default()
+                }),
+                ..spec.clone()
+            });
             q.start(id);
             for u in updates {
                 q.apply(id, u);
@@ -1467,6 +1586,10 @@ mod tests {
             let job = q.job(id).unwrap();
             assert!(matches!(job.state, JobState::Done { .. }), "{:?}", job.state);
             assert!(job.steps.iter().all(|l| l.state == StepState::Done), "{:?}", job.steps);
+            assert_eq!(
+                job.steps.iter().map(|l| l.key).collect::<Vec<_>>(),
+                BAR_STEP_ORDER.to_vec()
+            );
             let name = "flute_vs_euphonium_frames0-90";
             assert_eq!(folder, std::path::absolute(&out).unwrap().join(name));
             assert_eq!(entries(&folder), [format!("{name}.mp4")]);
