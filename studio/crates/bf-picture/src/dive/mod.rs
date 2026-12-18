@@ -119,11 +119,12 @@ impl DivePicture {
         let (from, until) = cards.on_stage();
         fighters.show_between(from, until);
         let top_bar = TopBar::new(&m, &art.names);
-        cards.plan_flights(&cam, &fighters);
+        let places = Places::new(&m);
+        cards.plan_flights(&cam, &fighters, &places);
         let banners = Banners::new(&m, &geo, &cam, &fighters);
         DivePicture {
             layers: Layers::new(&geo),
-            places: Places::new(&m),
+            places,
             top_bar,
             cards,
             fighters,

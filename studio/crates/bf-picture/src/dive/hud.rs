@@ -68,8 +68,11 @@ const SMALL_STEP: f64 = 15.0;
 const POP_OUT: f64 = 8.0;
 /// A locked pill's plate: its side's colour, faint.
 const LOCKED_TINT: f64 = 0.22;
-/// A lit one-letter pill's plate: its side's colour this strong over the bar, under a white letter.
+/// A lit one-letter pill's plate: the bar's dark tinted this far towards its side's colour at most ([`lit_plate`]),
+/// under a white letter.
 const LIT_TINT: f64 = 0.55;
+/// How far a lit one-letter pill's white letter stands out from its plate at least: WCAG's 4.5 to 1 ([`contrast`]).
+const LIT_CONTRAST: f64 = 4.5;
 /// A worded set's first pill's middle from its side's end of the bar.
 const PILL_X: f64 = 42.0;
 /// Where a Free For All's tokens run: from the first's middle to the last's, at most this far apart (a set of
@@ -810,8 +813,8 @@ impl TopBar {
     }
 
     /// Set `set`'s three pills at `t`: faint in the side's colour while locked, lit in it (popping as they light; a
-    /// one-letter pill white on a half-strength plate), grey and struck through once fired (with a white flash as they
-    /// fire; a one-letter pill is not struck through).
+    /// one-letter pill white on a dark plate tinted in it, [`lit_plate`]), grey and struck through once fired (with a
+    /// white flash as they fire; a one-letter pill is not struck through).
     fn paint_pills(&self, pen: &mut Pen, mut log: Option<&mut DrawLog>, t: f64, set: usize, paint: &Paint) {
         let p = &self.pills[set];
         let words: [&str; 3] = if p.small {
@@ -831,8 +834,9 @@ impl TopBar {
                 LIT => {
                     // a one-letter pill is a light letter on a darker plate, as when locked or fired: dark ink on
                     // its bright 12 px plate left the plate's light round the letter reading as another ("3" as "B")
-                    let (tint, ink) = if p.small { (LIT_TINT, WHITE) } else { (1.0, INK) };
-                    pen.rrect(x, PILL_Y, w, PILL_H, 3.0, ring, tint);
+                    // its plate solid and dark enough for the white letter over anything under the bar (Ruling 59)
+                    let (plate, ink) = if p.small { (lit_plate(ring), WHITE) } else { (ring, INK) };
+                    pen.rrect(x, PILL_Y, w, PILL_H, 3.0, plate, 1.0);
                     (ink_text, a_text) = (ink, 1.0);
                     let pop = seg(t, at, at + 0.5);
                     if at > 0.05 && pop < 1.0 {
@@ -966,6 +970,39 @@ fn shatter(pen: &mut Pen, c: (f64, f64), age: f64, paint: &Paint, f: usize) {
     pen.ring(c, TOKEN_R + 2.0 + 16.0 * age, 2.0, WHITE, a * 0.8);
 }
 
+/// A lit one-letter pill's plate for the side colour `ring` (Ruling 59): the bar's dark tinted [`LIT_TINT`] of the
+/// way to the side's colour, less where the colour is light, so the white letter stands at least [`LIT_CONTRAST`]
+/// to 1 against it (to the 8-bit pixel). Painted solid, so whatever lies under the bar (the win screen's gold) never
+/// lightens it.
+fn lit_plate(ring: V3) -> V3 {
+    let mut tint = LIT_TINT;
+    loop {
+        let plate: V3 = std::array::from_fn(|i| BAR_BG[i] + (ring[i] - BAR_BG[i]) * tint);
+        if tint <= 0.0 || contrast(WHITE, plate.map(f64::round)) >= LIT_CONTRAST {
+            return plate.map(f64::round);
+        }
+        tint = (tint - 0.01).max(0.0);
+    }
+}
+
+/// The WCAG contrast ratio of two colours (0-255 sRGB): the lighter's relative luminance plus 0.05 over the
+/// darker's, 1 to 21.
+fn contrast(a: V3, b: V3) -> f64 {
+    let luminance = |c: V3| {
+        let lin = |v: f64| {
+            let v = v / 255.0;
+            if v <= 0.040_45 {
+                v / 12.92
+            } else {
+                dmath::pow((v + 0.055) / 1.055, 2.4)
+            }
+        };
+        0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+    };
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -982,6 +1019,11 @@ mod tests {
 
     /// The bar of `m` (with `names`) drawn alone at `t`: the frame and its log.
     fn bar_at(m: &Match, names: &[String], t: f64) -> (Rgb8, DrawLog) {
+        bar_over(m, names, t, [0.0; 3])
+    }
+
+    /// The bar of `m` (with `names`) drawn at `t` over a frame of the colour `under`: the frame and its log.
+    fn bar_over(m: &Match, names: &[String], t: f64, under: V3) -> (Rgb8, DrawLog) {
         let bar = TopBar::new(m, names);
         let rings: Vec<V3> = m.fighters.iter().map(|f| RINGS[usize::from(f.side) % 6]).collect();
         let paint = Paint {
@@ -990,6 +1032,10 @@ mod tests {
             sprites: &[],
         };
         let mut img: Rgb8 = Img::new(W, crate::config::H, 3);
+        let fill = under.map(|c| c as u8);
+        for px in img.data.chunks_mut(3) {
+            px.copy_from_slice(&fill);
+        }
         let mut log = DrawLog::new();
         bar.draw(&mut img, &mut log, t, &Places::new(m), &paint);
         (img, log)
@@ -1156,13 +1202,30 @@ mod tests {
     /// a light letter on a darker plate (the "2" of round 3 is the model). Inside the letter's box every pixel where
     /// the font is set is the letter's colour (the side's while locked, white when lit, grey when fired), and every
     /// other is at least [`LETTER_GAP`] darker (luma): so the plate's light never draws another letter round it
-    /// ("3" as "B"). Over the fixtures, at the start and 0.6 s after every change (past its pop and flash), before
-    /// the K.O. and away from a fallen token's shards.
+    /// ("3" as "B"). A lit one (Ruling 59) is a white letter on a plate it stands at least 4.5 to 1 against (WCAG
+    /// contrast), over any background (drawn over black and over the win screen's gold and over white too), and the
+    /// plate is still its side's colour, for every side colour the kits have. Over the fixtures, at the start and 0.6
+    /// s after every change (past its pop and flash), before the K.O. and away from a fallen token's shards.
     #[test]
     fn one_letter_pills_read_as_light_letters() {
         const LETTER_GAP: f64 = 60.0;
         let luma = |c: [f64; 3]| 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+        for ring in RINGS {
+            let plate = lit_plate(ring).map(f64::round);
+            let ratio = contrast(WHITE, plate);
+            assert!(ratio >= 4.5, "{ring:?}: a white letter on {plate:?} is {ratio:.2} to 1");
+            // still the side's colour: tinted towards it from the bar's own dark
+            let toward = (0..3)
+                .map(|i| (plate[i] - BAR_BG[i]) * (ring[i] - BAR_BG[i]))
+                .sum::<f64>();
+            let away = (0..3).map(|i| (plate[i] - BAR_BG[i]).powi(2)).sum::<f64>();
+            assert!(
+                toward > 0.0 && away >= 30.0f64.powi(2),
+                "{ring:?}: the plate {plate:?} has lost its colour"
+            );
+        }
         let mut seen = [0; 3];
+        let mut lit_over = 0;
         for m in matches() {
             let bar = TopBar::new(m, &names(m));
             let times = std::iter::once(0.5).chain(bar.pill_log.iter().map(|e| e.0 + 0.6));
@@ -1202,9 +1265,42 @@ mod tests {
                         seen[usize::from(st)] += 1;
                     }
                 }
+                // a lit letter over the win screen's gold and over white: the plate stays dark enough
+                for under in [GOLD, WHITE] {
+                    let (img, log) = bar_over(m, &names(m), t, under);
+                    for (set, p) in bar.pills.iter().enumerate().filter(|(_, p)| p.small) {
+                        for (slot, word) in ["2", "3", "L"].into_iter().enumerate() {
+                            if bar.pill_at(set, slot, t).0 != LIT {
+                                continue;
+                            }
+                            let b = log
+                                .boxes
+                                .iter()
+                                .find(|b| b.info == word && (f64::from(b.x0 + b.x1) / 2.0 - p.xs[slot]).abs() <= 1.0)
+                                .expect("the pill's letter");
+                            let glyph = mask(word, 2);
+                            for y in b.y0..b.y1 {
+                                for x in b.x0..b.x1 {
+                                    if glyph.row((y - b.y0) as usize)[(x - b.x0) as usize] != 0 {
+                                        continue;
+                                    }
+                                    let px = img.px(x as usize, y as usize);
+                                    let v = [f64::from(px[0]), f64::from(px[1]), f64::from(px[2])];
+                                    let ratio = contrast(WHITE, v);
+                                    assert!(
+                                        ratio >= 4.5,
+                                        "{word} lit at {t:.2} over {under:?} ({x}, {y}): {px:?}, {ratio:.2} to 1"
+                                    );
+                                }
+                            }
+                            lit_over += 1;
+                        }
+                    }
+                }
             }
         }
         assert!(seen.iter().all(|&n| n > 3), "{seen:?} letters locked, lit and fired");
+        assert!(lit_over > 6, "{lit_over} lit letters over gold and white");
     }
 
     /// R5: a fired one-letter pill (a Free For All's) shows its own letter alone on its grey plate, no stroke over

@@ -20,7 +20,7 @@
 use std::sync::Arc;
 
 use crate::mix::{Mix, Sig};
-use crate::music::bar::{BarScore, BarTurn, SEAM_IN, TAPE_STOP, fits_tape_stop};
+use crate::music::bar::{BarScore, BarTurn, SEAM_IN, TAPE_STOP, fits_tape_stop, glass_of};
 use crate::music::groove::Groove;
 use crate::music::signal::{MomentKind, Phase, StorySignal};
 use crate::music::{MusicCtx, MusicError, Samples};
@@ -1006,13 +1006,7 @@ impl Bed for LayeredBed {
         for turn in &score.turns {
             self.play_turn(ctx, mix, turn, t_ko)?;
         }
-        // the glass: `A.chime(p_lo, 0.5) + A.chime(p_hi, 0.5) * 0.5`, as the loser's pop in boxing
-        let (lo, hi, gain) = self.pop();
-        let glass: Vec<f64> = synth::chime(lo, 0.5)
-            .iter()
-            .zip(synth::chime(hi, 0.5))
-            .map(|(l, h)| l + h * 0.5)
-            .collect();
+        let (glass, gain) = glass_of(self);
         for &p in &pops {
             mix.place("fx", &Sig::Mono(glass.clone()), p, gain, 0.0);
         }
