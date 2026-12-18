@@ -7,7 +7,7 @@ use bf_core::fightfile::{BALLS, BarSettings, Game};
 use super::{AppState, BalanceView, Effect, FightKey, MusicKey, TakeView, TuningAsk, idle_shortlist};
 use crate::model::Platform;
 use crate::model::balance::BalanceStats;
-use crate::model::draft::{Draft, FighterTuning};
+use crate::model::draft::{CaptionTexts, Draft, FighterTuning};
 use crate::model::health::{self, Health};
 use crate::model::roster::Roster;
 use crate::model::shortlist::SearchState;
@@ -19,6 +19,20 @@ use crate::widgets::ribbon::RibbonScale;
 const HANDICAP: (f64, f64) = (0.05, 12.0);
 /// A Bar Fight's Cover and Mix are set in twentieths, the Page row's sliders' steps (ruling R45).
 const SHARE_STEPS: f64 = 20.0;
+
+/// What an opened fight file was when the Mode row left its game (ruling R56): flipping back with its fighters opens
+/// it again as it was (`AppState::set_game`).
+#[derive(Debug)]
+pub(crate) struct KeptFile {
+    /// What fed its fight: its fighters in their corners, its game, its handicap.
+    key: FightKey,
+    /// The fight file, as TOML (`Draft::base`).
+    base: String,
+    by_hand: bool,
+    seed: Option<u64>,
+    captions: CaptionTexts,
+    captions_edited: bool,
+}
 
 impl AppState {
     /// The one place every action and event goes through, at its end (and wherever an action must ask the engine
@@ -68,11 +82,13 @@ impl AppState {
     /// A whole new draft (the roster's starting draft, or a fight file that was opened): always a new generation,
     /// as if the fighters had changed, even when it feeds the same fight as the draft before, so the fighters are
     /// described again and everything found or asked for before is dropped. The draft's own seed is kept; the
-    /// caller asks for its take (`ask_take`) when it has one. Task 12 calls this for `Event::FightOpened`.
+    /// caller asks for its take (`ask_take`) when it has one. Task 12 calls this for `Event::FightOpened`. A fight file
+    /// kept aside for the other game (`set_game`) is forgotten: this is another match-up.
     pub(super) fn open_draft(&mut self, draft: Draft, fx: &mut Vec<Effect>) {
         let seed = draft.seed;
         self.vm.draft = draft;
         self.by_hand = false;
+        self.kept = None;
         self.fed = self.fight_key();
         if self.fed.is_none() {
             return;
@@ -327,6 +343,8 @@ impl AppState {
         d.base = None;
         d.captions_edited = false;
         self.by_hand = false;
+        // a new match-up: the file kept aside for the other game goes too (ruling R56)
+        self.kept = None;
         self.vm.draft.bass = self.first_bass();
         self.start_pair();
         // a new video: Settings' show choices, and a rematch's look (US21)
@@ -412,22 +430,77 @@ impl AppState {
 
     /// The recipe's Mode row: the game the video is. Another game is another match-up of the pair (`refeed` describes
     /// it again), and it starts Balance and Find fights over for that game (design 8.1): as when a fighter is picked,
-    /// the handicap goes back to where the pair starts in that game ([`start_handicap`]) and an opened file's base
-    /// goes, so the new game's fight is balanced, never measured at a handicap found, set or opened for the other game
-    /// and kept (`keeps_handicap`). Everything else the owner chose stays: the music, the arena, a Bar Fight's
-    /// settings.
-    pub(super) fn set_game(&mut self, game: Game) {
+    /// the handicap goes back to where the pair starts in that game ([`start_handicap`]), so the new game's fight is
+    /// balanced, never measured at a handicap found or set for the other game and kept (`keeps_handicap`). Everything
+    /// else the owner chose stays: the music, the arena, a Bar Fight's settings.
+    ///
+    /// A fight file that was opened is kept aside when its game is left (ruling R56): its base, handicap, whether that
+    /// was set by hand, seed and captions. The draft has no base while it plays the other game, so that game is
+    /// balanced afresh and its file is never written over the other game's. Flipping back with the same fighters opens
+    /// the file again as it was (`reopen`), so "flipping back to Boxing finds the boxing fights again" holds for an
+    /// episode reopened too; a fighter picked or another draft opened meanwhile forgets it.
+    pub(super) fn set_game(&mut self, game: Game, fx: &mut Vec<Effect>) {
         if game == self.vm.draft.game {
             return;
+        }
+        if let Some(kept) = self.kept.take()
+            && kept.key.game == game
+            && self.is_pair(&kept.key.fighters)
+        {
+            self.reopen(kept, fx);
+            return;
+        }
+        let key = self.fight_key();
+        let d = &mut self.vm.draft;
+        if let (Some(base), Some(key)) = (d.base.take(), key) {
+            self.kept = Some(KeptFile {
+                key,
+                base,
+                by_hand: self.by_hand,
+                seed: d.seed,
+                captions: d.captions.clone(),
+                captions_edited: d.captions_edited,
+            });
         }
         let even = [1.0, 1.0];
         let handicap = (self.vm.roster.as_ref()).map_or(even, |r| start_handicap(r, &self.vm.draft.fighters, game));
         let d = &mut self.vm.draft;
         d.game = game;
         d.handicap = handicap;
-        d.base = None;
         self.by_hand = false;
         self.held = false;
+    }
+
+    /// The draft's two fighters are `pair`, either way round.
+    fn is_pair(&self, pair: &[String; 2]) -> bool {
+        let now = &self.vm.draft.fighters;
+        *now == *pair || (now[0] == pair[1] && now[1] == pair[0])
+    }
+
+    /// The fight file kept aside for its game (`set_game`), opened again as it was in that game (`open_draft`: a new
+    /// generation, the fighters described again, its take asked for): its base, handicap, seed and captions, its
+    /// handicap kept as it was (by hand or by the file: measured, never balanced away). The fighters stay in the
+    /// corners they are in now: changed over meanwhile, each one's handicap goes along, as a swap in its game leaves
+    /// it. Its seed comes back only while what feeds the fight is still the file's (the same corners, tempo and
+    /// music), as a change of any of them drops it in its game too.
+    fn reopen(&mut self, kept: KeptFile, fx: &mut Vec<Effect>) {
+        let mut d = self.vm.draft.clone();
+        let [left, right] = kept.key.handicap;
+        d.game = kept.key.game;
+        d.handicap = if d.fighters == kept.key.fighters {
+            [left, right]
+        } else {
+            [right, left]
+        };
+        d.base = Some(kept.base);
+        d.captions = kept.captions;
+        d.captions_edited = kept.captions_edited;
+        let same = self.key_of(&d).as_ref() == Some(&kept.key);
+        d.seed = kept.seed.filter(|_| same);
+        self.open_draft(d, fx);
+        self.by_hand = kept.by_hand;
+        self.held = false;
+        self.ask_take(fx);
     }
 
     /// A Bar Fight's settings (the Fighters row's Balls a side, the Page row's Cover and Mix), kept in range: 1 to 4
@@ -528,7 +601,9 @@ impl AppState {
     }
 
     /// The handicap is one to keep, even or not: set by hand, or that of a fight file that was opened (its video
-    /// made again must be the same fight). It is measured and never balanced away by itself.
+    /// made again must be the same fight). It is measured and never balanced away by itself. The draft's base is
+    /// always a file of the draft's game: while the Mode row has the pair in the other game, the file is kept aside
+    /// (`set_game`), so that game is balanced afresh (ruling R56).
     fn keeps_handicap(&self) -> bool {
         self.by_hand || self.vm.draft.base.is_some() || self.vm.draft.seed.is_some()
     }

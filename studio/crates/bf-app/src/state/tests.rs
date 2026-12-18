@@ -2595,14 +2595,13 @@ fn bar_fight_avoids_25_bars() {
 
 /// The Mode row (design 8.1): flipping the game starts Balance and Find fights over for the game chosen. The handicap
 /// goes back to where the pair starts in that game, as when a fighter is picked: even, or in boxing a kit pair's own.
-/// One set by hand, balanced or opened from a file for the other game is not kept, so the new game is balanced, never
-/// only measured at the old game's handicap; then the search runs, as for a new pair. The same game again changes
-/// nothing.
+/// One set by hand or balanced for the other game is not kept, so the new game is balanced, never only measured at
+/// the old game's handicap; then the search runs, as for a new pair. The same game again changes nothing. (An opened
+/// fight file's own fight comes back with its game: `mode_flip_keeps_an_opened_file`.)
 #[test]
 fn mode_flip_reruns() {
     let mut s = ready();
-    // A boxing handicap set by hand, from an opened file: measured and kept in boxing; its search runs.
-    s.vm.draft.base = Some("format = 1".to_string());
+    // A boxing handicap set by hand: measured and kept in boxing; its search runs.
     s.dispatch(handicap(0, 1.5, true));
     searching(&mut s);
     let before = s.generation();
@@ -2664,6 +2663,132 @@ fn mode_flip_reruns() {
     assert_eq!(s.vm.draft.handicap, [2.0, 0.4], "the kit's, not the one set by hand");
     let fx = described(&mut s);
     assert_eq!((count(&fx, is_auto_balance), count(&fx, is_measure)), (0, 1), "{fx:?}");
+}
+
+/// Ruling R56 (design 8.1, "Flipping back to Boxing finds the boxing fights again"): flipping the game of a fight file
+/// that was opened (an episode reopened) keeps the file aside. The other game is a new match-up of the pair, balanced
+/// afresh, never measured at the file's handicap; flipping back with the same fighters brings the file's fight back
+/// as it was opened: its base, handicap, seed and captions, its take asked for, and measured at the file's handicap,
+/// never balanced away. A new pick, or another draft opened (a request started, a rematch), clears what was kept.
+#[test]
+fn mode_flip_keeps_an_opened_file() {
+    let mut s = ready();
+    let captions = CaptionTexts {
+        instagram: "The file's own words.".to_string(),
+        ..sample::captions()
+    };
+    let file = Draft {
+        handicap: [1.3, 0.8],
+        base: Some("format = 2".to_string()),
+        seed: Some(20418),
+        captions: captions.clone(),
+        captions_edited: true,
+        ..s.vm.draft.clone()
+    };
+    s.open_draft(file.clone(), &mut Vec::new());
+    searching(&mut s);
+
+    // A Bar Fight of the pair: new, balanced afresh at its even start, its captions drafted.
+    s.dispatch(Action::SetGame(Game::BarFight));
+    let d = &s.vm.draft;
+    assert_eq!((d.handicap, d.base.as_deref(), d.seed), ([1.0, 1.0], None, None));
+    assert!(!d.captions_edited);
+    let fx = described(&mut s);
+    assert_eq!((count(&fx, is_auto_balance), count(&fx, is_measure)), (1, 0), "{fx:?}");
+    assert_ne!(s.vm.draft.captions, captions);
+
+    // Back to boxing: the file's fight, as when it was opened.
+    let before = s.generation();
+    let fx = s.dispatch(Action::SetGame(Game::Boxing));
+    let d = &s.vm.draft;
+    assert_eq!(d.game, Game::Boxing);
+    assert_eq!(
+        (d.handicap, d.base.as_deref(), d.seed),
+        ([1.3, 0.8], Some("format = 2"), Some(20418))
+    );
+    assert_eq!((&d.captions, d.captions_edited), (&captions, true));
+    assert_eq!(s.generation(), before + 1, "a new fight");
+    assert_eq!(count(&fx, is_describe), 1, "{fx:?}");
+    let takes: Vec<Command> = sent(&fx)
+        .into_iter()
+        .filter(|c| matches!(c, Command::LoadTake { .. }))
+        .collect();
+    assert!(
+        matches!(&takes[..], [Command::LoadTake { draft, .. }] if draft.seed == Some(20418)),
+        "the file's take: {fx:?}"
+    );
+    let work = |fx: &[Effect]| count(fx, is_auto_balance) + count(fx, is_measure) + count(fx, is_start_search);
+    assert_eq!(work(&fx), 0, "nothing before the description: {fx:?}");
+    // Described: its first work is a measurement at the file's handicap, and its captions stay the file's.
+    let fx = described(&mut s);
+    let first = sent(&fx)
+        .into_iter()
+        .find(|c| is_auto_balance(c) || is_measure(c) || is_start_search(c));
+    assert!(
+        matches!(&first, Some(Command::Measure { r#gen, draft })
+            if *r#gen == s.generation() && draft.handicap == [1.3, 0.8] && draft.seed == Some(20418)
+                && draft.base.as_deref() == Some("format = 2")),
+        "{fx:?}"
+    );
+    assert_eq!(s.vm.draft.captions, captions);
+    // Unfair numbers keep the file's handicap: the search runs at it.
+    let fx = measured(&mut s, 0.95, 0.0);
+    assert_eq!(
+        (count(&fx, is_auto_balance), count(&fx, is_start_search)),
+        (0, 1),
+        "{fx:?}"
+    );
+    assert_eq!((s.vm.draft.handicap, s.vm.draft.seed), ([1.3, 0.8], Some(20418)));
+
+    // Flipped again and back: kept and brought back again.
+    s.dispatch(Action::SetGame(Game::BarFight));
+    s.dispatch(Action::SetGame(Game::Boxing));
+    let d = &s.vm.draft;
+    assert_eq!(
+        (d.handicap, d.base.as_deref(), d.seed),
+        ([1.3, 0.8], Some("format = 2"), Some(20418))
+    );
+
+    // A new pick while in Bar Fight clears what was kept, even when the pick comes back to the file's pair.
+    s.dispatch(Action::SetGame(Game::BarFight));
+    s.dispatch(pick(1, "OBOE"));
+    s.dispatch(pick(1, "TROMBONE"));
+    s.dispatch(Action::SetGame(Game::Boxing));
+    let d = &s.vm.draft;
+    assert_eq!(d.fighters, ["FLUTE".to_string(), "TROMBONE".to_string()]);
+    assert_eq!((d.handicap, d.base.as_deref(), d.seed), ([1.0, 1.0], None, None));
+    assert!(!d.captions_edited);
+    let fx = described(&mut s);
+    assert_eq!((count(&fx, is_auto_balance), count(&fx, is_measure)), (1, 0), "{fx:?}");
+
+    // Another draft opened while in Bar Fight (a request started, a rematch) clears it too.
+    let mut s = ready();
+    s.open_draft(file.clone(), &mut Vec::new());
+    s.dispatch(Action::SetGame(Game::BarFight));
+    let new_one = Draft {
+        base: None,
+        seed: None,
+        ..s.vm.draft.clone()
+    };
+    s.open_draft(new_one, &mut Vec::new());
+    s.dispatch(Action::SetGame(Game::Boxing));
+    let d = &s.vm.draft;
+    assert_eq!((d.handicap, d.base.as_deref(), d.seed), ([1.0, 1.0], None, None));
+
+    // The corners changed over in Bar Fight: the file comes back with them changed over, as a swap in boxing leaves
+    // it (each side's handicap goes along); its seed was a fight of the other order.
+    let mut s = ready();
+    s.open_draft(file, &mut Vec::new());
+    s.dispatch(Action::SetGame(Game::BarFight));
+    s.dispatch(Action::SwapSides);
+    s.dispatch(Action::SetGame(Game::Boxing));
+    let d = &s.vm.draft;
+    assert_eq!(d.fighters, ["TROMBONE".to_string(), "FLUTE".to_string()]);
+    assert_eq!(
+        (d.handicap, d.base.as_deref(), d.seed),
+        ([0.8, 1.3], Some("format = 2"), None)
+    );
+    assert_eq!((&d.captions, d.captions_edited), (&captions, true));
 }
 
 /// Ruling R47: a kit pair's series handicap was found for boxing, so a Bar Fight never goes back to it (the
