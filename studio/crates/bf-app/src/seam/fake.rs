@@ -58,7 +58,7 @@ use super::{Command, EngineHandle, EngineSide, Event, FindStep, Waker, channel, 
 use crate::model::balance::BalanceStats;
 use crate::model::draft::Draft;
 use crate::model::library::FolderState;
-use crate::model::queue::{FailHint, JobSpec, JobUpdate, STEP_ORDER, StepKey, StepState};
+use crate::model::queue::{FailHint, JobSpec, JobUpdate, StepKey, StepState, step_order};
 use crate::model::roster::{Roster, RosterEntry};
 use crate::model::shortlist::{FilterSpec, Finish, SearchState, Shortlist};
 use crate::model::story::StoryView;
@@ -818,11 +818,15 @@ fn passes(story: &StoryView, filters: &FilterSpec) -> bool {
     winner && ko && finish
 }
 
-/// The sample fight file of a draft: its seed, theme, tempo and music settings, and each fighter with its handicap.
+/// The sample fight file of a draft: its seed, theme, tempo and music settings, and each fighter with its handicap;
+/// and its game when it is a Bar Fight (as a real fight file says it), so its job's check list is a Bar Fight's.
 /// `None` when a number does not fit in a TOML integer.
 fn fight_toml(draft: &Draft) -> Option<String> {
     let int = |n: u64| i64::try_from(n).ok().map(toml::Value::Integer);
     let mut file = toml::Table::new();
+    if draft.game == Game::BarFight {
+        file.insert("game".into(), draft.game.word().into());
+    }
     file.insert("seed".into(), int(draft.seed?)?);
     file.insert("theme".into(), draft.theme.clone().into());
     file.insert("bars".into(), int(u64::from(draft.bars))?);
@@ -840,8 +844,9 @@ fn fight_toml(draft: &Draft) -> Option<String> {
     toml::to_string(&file).ok()
 }
 
-/// A job's answers: the ten check lines in order, the frame counts while the frames are drawn, then `Done`; or, for
-/// a fight file whose seed ends in 2, the failed loudness check. A file that cannot be read renders all the same.
+/// A job's answers: its game's check lines in order (a boxing job's ten), the frame counts while the frames are drawn,
+/// then `Done`; or, for a fight file whose seed ends in 2, the failed loudness check. A file that cannot be read
+/// renders all the same, as boxing.
 /// When every sample video finishes: 2025-11-15 12:00 UTC, so the history the sample engine makes is the same each run.
 pub const SAMPLE_FINISHED_AT: u64 = 1_763_208_000;
 
@@ -872,8 +877,12 @@ fn job_items(id: JobId, fight_toml: &str, out_root: &Path) -> Vec<(Duration, Eve
             note: note.map(str::to_string),
         })
     };
+    let game = (file.as_ref().and_then(|f| f.get("game")))
+        .and_then(toml::Value::as_str)
+        .and_then(Game::from_word)
+        .unwrap_or_default();
     let mut items = Vec::new();
-    for key in STEP_ORDER {
+    for &key in step_order(game) {
         items.push((Duration::ZERO, line(key, StepState::Now, None)));
         match key {
             StepKey::Frames => {

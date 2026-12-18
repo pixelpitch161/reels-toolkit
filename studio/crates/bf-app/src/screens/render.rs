@@ -20,7 +20,7 @@ use egui::{
 use crate::model::JobId;
 use crate::model::desk::RecipeRow;
 use crate::model::library::FolderState;
-use crate::model::queue::{FailHint, Job, JobState, STEP_ORDER, StepKey, StepLine, StepState};
+use crate::model::queue::{FailHint, Job, JobState, StepKey, StepLine, StepState, step_order};
 use crate::state::{Action, QueueAction, ViewModel};
 use crate::theme::{
     CONTROL_H, FAINT, HAIRLINE, LINE_SOFT, MUTED, ON_LIGHT, RADIUS, RADIUS_ROW, RAISED, TEXT, TEXT_STRONG, body, rgb,
@@ -91,6 +91,8 @@ pub fn step_title(key: StepKey) -> &'static str {
         StepKey::Frames => "Drawing frames",
         StepKey::Encode => "Encoding",
         StepKey::Verify => "Checking the finished video",
+        StepKey::BeatGrid => "Beat grid",
+        StepKey::KoWindow => "K.O. window",
     }
 }
 
@@ -104,6 +106,8 @@ pub fn step_note(key: StepKey) -> &'static str {
         StepKey::Flashes => "At most 3 flashes in any second",
         StepKey::LoopPoint => "The last frame flows into the first",
         StepKey::Verify => "Length, loop and flashes again, on the mp4",
+        StepKey::BeatGrid => "Every hit on its beat of the music",
+        StepKey::KoWindow => "The K.O. counts between 0:49 and 0:53",
         StepKey::Soundtrack | StepKey::Band | StepKey::Frames | StepKey::Encode => "",
     }
 }
@@ -680,7 +684,7 @@ pub(crate) fn checks(ui: &mut Ui, vm: &ViewModel, column: Rect, wrap: bool) {
     ui.add_space(CHECKS_GAP);
     wrapped(ui, RichText::new(CHECKS_NOTE).font(small()).color(MUTED));
     ui.add_space(CHECKS_NOTE_GAP);
-    for (i, key) in STEP_ORDER.iter().enumerate() {
+    for (i, key) in step_order(job.spec.game()).iter().enumerate() {
         if i > 0 {
             ui.add_space(CHECKS_GAP);
         }

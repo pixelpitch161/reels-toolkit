@@ -35,7 +35,7 @@ use bf_export::{CheckResult, EncodeSpeed, ExportError, JobEvent, JobOpts, run_ba
 use super::Ctx;
 use super::convert::{self, fight_file, plain};
 use crate::model::draft::Draft;
-use crate::model::queue::{FailHint, JobSpec, JobUpdate, STEP_ORDER, StepKey, StepState};
+use crate::model::queue::{FailHint, JobSpec, JobUpdate, StepKey, StepState, step_order};
 use crate::model::{EncodeChoice, FrameRate, JobId};
 use crate::seam::{Command, Event};
 use crate::wording;
@@ -51,6 +51,18 @@ const CHECK_LINES: [StepKey; 6] = [
     StepKey::Band,
     StepKey::Flashes,
     StepKey::LoopPoint,
+];
+
+/// The seven lines a Bar Fight's checks before the render fill, in its check list's order: boxing's but the focus,
+/// which `bf_export`'s bar job never runs (the page has no lens), then the beat grid and the K.O. window.
+const BAR_CHECK_LINES: [StepKey; 7] = [
+    StepKey::SafeZone,
+    StepKey::Loudness,
+    StepKey::Band,
+    StepKey::Flashes,
+    StepKey::LoopPoint,
+    StepKey::BeatGrid,
+    StepKey::KoWindow,
 ];
 
 /// What `CheckTools` answers when ffmpeg cannot be used.
@@ -306,7 +318,7 @@ fn render(
     };
     let winner = played.winner();
     let opts = job_opts(out_root, ctx.workers(), ctx.config.clip.clone(), speed, fps);
-    let steps = Mutex::new(Steps::default());
+    let steps = Mutex::new(Steps::of(ff.game));
     let on = |e: JobEvent| {
         let updates = super::lock(&steps).on(e, Instant::now());
         // A cancelled job's last word is its `Cancelled`, with nothing in between.
@@ -411,7 +423,8 @@ fn no_ko(which: &str) -> JobUpdate {
 
 /// The line of the check list a check fills, by the check's `name`: `levels` and `loudness` the loudness line,
 /// `band` the fighters-above-the-music line, `flash` the flashes, `loop_picture` and `loop_audio` the loop point,
-/// `safezone` and `focus` their own, every check of the finished file (`mp4_*`) the last line.
+/// `safezone` and `focus` their own, a Bar Fight's `hits_on_grid` and `ko_in_window` the beat grid and the K.O.
+/// window, every check of the finished file (`mp4_*`) the last line.
 pub fn step_of_check(name: &str) -> Option<StepKey> {
     Some(match name {
         "safezone" => StepKey::SafeZone,
@@ -420,6 +433,8 @@ pub fn step_of_check(name: &str) -> Option<StepKey> {
         "band" => StepKey::Band,
         "flash" => StepKey::Flashes,
         "loop_picture" | "loop_audio" => StepKey::LoopPoint,
+        "hits_on_grid" => StepKey::BeatGrid,
+        "ko_in_window" => StepKey::KoWindow,
         n if n.starts_with("mp4_") => StepKey::Verify,
         _ => return None,
     })
@@ -450,6 +465,8 @@ pub fn check_title(key: StepKey) -> &'static str {
         StepKey::Frames => "drawing the frames",
         StepKey::Encode => "encoding",
         StepKey::Verify => "the check of the finished video",
+        StepKey::BeatGrid => "the beat grid check",
+        StepKey::KoWindow => "the K.O. window check",
     }
 }
 
@@ -530,6 +547,8 @@ pub fn failure(error: &ExportError, failed: Option<&CheckResult>) -> JobUpdate {
 /// expects, and nothing it would throw away (a line is sent only when it changes; frame counts ten a second).
 #[derive(Default)]
 struct Steps {
+    /// The game the job's video is: its check list's lines are that game's ([`step_order`]).
+    game: Game,
     /// Where each line is, as last sent (missing: to do).
     at: HashMap<StepKey, StepState>,
     /// The summaries of the checks that passed, by name.
@@ -539,6 +558,14 @@ struct Steps {
 }
 
 impl Steps {
+    /// The check list of a job of `game`, every line to do.
+    fn of(game: Game) -> Steps {
+        Steps {
+            game,
+            ..Steps::default()
+        }
+    }
+
     fn state(&self, key: StepKey) -> StepState {
         self.at.get(&key).copied().unwrap_or(StepState::Todo)
     }
@@ -555,8 +582,9 @@ impl Steps {
 
     /// The lines in progress, in the check list's order.
     fn now(&self) -> Vec<StepKey> {
-        STEP_ORDER
-            .into_iter()
+        step_order(self.game)
+            .iter()
+            .copied()
             .filter(|&k| self.state(k) == StepState::Now)
             .collect()
     }
@@ -571,7 +599,11 @@ impl Steps {
                     self.set(key, StepState::Done, None, &mut out);
                 }
                 if name == stage::CHECKS {
-                    for key in CHECK_LINES {
+                    let lines: &[StepKey] = match self.game {
+                        Game::Boxing => &CHECK_LINES,
+                        Game::BarFight => &BAR_CHECK_LINES,
+                    };
+                    for &key in lines {
                         self.set(key, StepState::Now, None, &mut out);
                     }
                 } else if let Some(key) = step_of_stage(name) {
@@ -630,7 +662,7 @@ impl Steps {
     /// The video is saved: every line not done yet is done, in the check list's order.
     fn all_done(&mut self) -> Vec<JobUpdate> {
         let mut out = Vec::new();
-        for key in STEP_ORDER {
+        for &key in step_order(self.game) {
             self.set(key, StepState::Done, None, &mut out);
         }
         out
@@ -657,7 +689,7 @@ mod tests {
 
     use super::*;
     use crate::engine::{EngineConfig, wait_for};
-    use crate::model::queue::{JobState, Queue};
+    use crate::model::queue::{BAR_STEP_ORDER, JobState, Queue, STEP_ORDER};
     use crate::seam::EngineHandle;
     use crate::store::Paths;
 
@@ -1075,6 +1107,128 @@ mod tests {
         );
     }
 
+    /// A Bar Fight job's spec, as the desk and the autopilot queue one (its facts name its game).
+    fn bar_spec_of(title: &str) -> JobSpec {
+        JobSpec {
+            facts: Some(crate::model::history::VideoFacts {
+                game: Game::BarFight,
+                ..Default::default()
+            }),
+            ..spec_of(title)
+        }
+    }
+
+    /// A Bar Fight job's check list is its game's (final review C, Task 21 #1): `bf_export`'s bar job runs no focus
+    /// check, so it has no Focus line (none is ever started or ticked), and its beat grid and K.O. window checks fill
+    /// lines of their own with their summaries, after the loop point. Boxing's lines are as they were
+    /// (`events_become_the_check_list`).
+    #[test]
+    fn a_bar_fight_jobs_events_fill_its_own_lines() {
+        let t = Instant::now();
+        let mut s = Steps::of(Game::BarFight);
+        let mut all = Vec::new();
+        all.extend(s.on(JobEvent::Stage(stage::SOUNDTRACK), t));
+        let checks = s.on(JobEvent::Stage(stage::CHECKS), t);
+        let now: Vec<StepKey> = checks
+            .iter()
+            .filter_map(|u| match u {
+                JobUpdate::Step {
+                    key,
+                    state: StepState::Now,
+                    ..
+                } => Some(*key),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            now,
+            [
+                StepKey::SafeZone,
+                StepKey::Loudness,
+                StepKey::Band,
+                StepKey::Flashes,
+                StepKey::LoopPoint,
+                StepKey::BeatGrid,
+                StepKey::KoWindow
+            ]
+        );
+        all.extend(checks);
+        for name in [
+            "safezone",
+            "levels",
+            "band",
+            "loudness",
+            "flash",
+            "loop_picture",
+            "loop_audio",
+        ] {
+            all.extend(s.on(JobEvent::Check(result(name, true, "fine")), t));
+        }
+        // the bar job's own two, as `bf_export` makes them for the sample Bar Fight's match
+        let ff = FightFile::parse(include_str!("../../../../fights/bar/trumpet_vs_tuba.toml")).expect("the sample");
+        let m = bf_content::bar_match(&ff, ff.seed.expect("its seed")).expect("its match");
+        let (grid, window) = (
+            bf_export::checks::bar::hits_on_grid(&m),
+            bf_export::checks::bar::ko_in_window(&m),
+        );
+        assert!(grid.pass && window.pass, "{grid:?} {window:?}");
+        let (grid, window) = (plain(&grid.summary), plain(&window.summary));
+        for r in [
+            bf_export::checks::bar::hits_on_grid(&m),
+            bf_export::checks::bar::ko_in_window(&m),
+        ] {
+            all.extend(s.on(JobEvent::Check(r), t));
+        }
+        for name in [stage::FRAMES, stage::ENCODE, stage::VERIFY, stage::SAVE] {
+            all.extend(s.on(JobEvent::Stage(name), t));
+        }
+        all.extend(s.all_done());
+        assert!(
+            !all.iter().any(|u| matches!(
+                u,
+                JobUpdate::Step {
+                    key: StepKey::Focus,
+                    ..
+                }
+            )),
+            "{all:?}"
+        );
+        let mut q = Queue::new();
+        let id = q.add(bar_spec_of("Trumpet vs Tuba"));
+        q.start(id);
+        for u in all {
+            q.apply(id, u);
+        }
+        let job = q.job(id).unwrap();
+        assert_eq!(
+            job.steps.iter().map(|l| l.key).collect::<Vec<_>>(),
+            BAR_STEP_ORDER.to_vec()
+        );
+        assert!(job.steps.iter().all(|l| l.state == StepState::Done), "{:?}", job.steps);
+        let note = |key: StepKey| job.steps.iter().find(|l| l.key == key).and_then(|l| l.note.clone());
+        assert_eq!(note(StepKey::BeatGrid), Some(grid));
+        assert_eq!(note(StepKey::KoWindow), Some(window));
+        // Its checks' names and titles.
+        assert_eq!(step_of_check("hits_on_grid"), Some(StepKey::BeatGrid));
+        assert_eq!(step_of_check("ko_in_window"), Some(StepKey::KoWindow));
+        assert_eq!(check_title(StepKey::BeatGrid), "the beat grid check");
+        assert_eq!(check_title(StepKey::KoWindow), "the K.O. window check");
+        // A boxing job never has them.
+        let mut s = Steps::default();
+        s.on(JobEvent::Stage(stage::CHECKS), t);
+        let ends = s.all_done();
+        assert!(
+            !ends.iter().any(|u| matches!(
+                u,
+                JobUpdate::Step {
+                    key: StepKey::BeatGrid | StepKey::KoWindow,
+                    ..
+                }
+            )),
+            "{ends:?}"
+        );
+    }
+
     #[test]
     fn enqueue_needs_a_seed() {
         let (engine, root) = clip_engine();
@@ -1226,6 +1380,20 @@ mod tests {
             assert_eq!(winner, m.winner.map(|w| w.index()), "seed {seed}");
             let name = "trumpet_vs_tuba_frames0-90";
             assert_eq!(entries(&folder), [format!("{name}.mp4")]);
+            // Its check list is a Bar Fight's: never a Focus line, and the beat grid and the K.O. window done (a
+            // clip runs no checks before its frames, so they carry no results here:
+            // `a_bar_fight_jobs_events_fill_its_own_lines` has them).
+            let lines: Vec<(StepKey, StepState)> = updates
+                .iter()
+                .filter_map(|u| match u {
+                    JobUpdate::Step { key, state, .. } => Some((*key, *state)),
+                    _ => None,
+                })
+                .collect();
+            assert!(!lines.iter().any(|(key, _)| *key == StepKey::Focus), "{lines:?}");
+            for key in [StepKey::BeatGrid, StepKey::KoWindow] {
+                assert!(lines.contains(&(key, StepState::Done)), "{key:?}: {lines:?}");
+            }
         }
         engine.send(Command::Shutdown);
         let _ = std::fs::remove_dir_all(&root);
