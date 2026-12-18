@@ -68,6 +68,8 @@ const SMALL_STEP: f64 = 15.0;
 const POP_OUT: f64 = 8.0;
 /// A locked pill's plate: its side's colour, faint.
 const LOCKED_TINT: f64 = 0.22;
+/// A lit one-letter pill's plate: its side's colour this strong over the bar, under a white letter.
+const LIT_TINT: f64 = 0.55;
 /// A worded set's first pill's middle from its side's end of the bar.
 const PILL_X: f64 = 42.0;
 /// Where a Free For All's tokens run: from the first's middle to the last's, at most this far apart (a set of
@@ -807,8 +809,9 @@ impl TopBar {
             .map_or((LOCKED, f64::NEG_INFINITY), |&(at, _, _, st)| (st, at))
     }
 
-    /// Set `set`'s three pills at `t`: faint in the side's colour while locked, lit in it (popping as they light), grey and
-    /// struck through once fired (with a white flash as they fire).
+    /// Set `set`'s three pills at `t`: faint in the side's colour while locked, lit in it (popping as they light; a
+    /// one-letter pill white on a half-strength plate), grey and struck through once fired (with a white flash as they
+    /// fire; a one-letter pill is not struck through).
     fn paint_pills(&self, pen: &mut Pen, mut log: Option<&mut DrawLog>, t: f64, set: usize, paint: &Paint) {
         let p = &self.pills[set];
         let words: [&str; 3] = if p.small {
@@ -826,8 +829,11 @@ impl TopBar {
             // plates without an edge, a few pixels apart, so the pills of a set read one by one
             match st {
                 LIT => {
-                    pen.rrect(x, PILL_Y, w, PILL_H, 3.0, ring, 1.0);
-                    (ink_text, a_text) = (INK, 1.0);
+                    // a one-letter pill is a light letter on a darker plate, as when locked or fired: dark ink on
+                    // its bright 12 px plate left the plate's light round the letter reading as another ("3" as "B")
+                    let (tint, ink) = if p.small { (LIT_TINT, WHITE) } else { (1.0, INK) };
+                    pen.rrect(x, PILL_Y, w, PILL_H, 3.0, ring, tint);
+                    (ink_text, a_text) = (ink, 1.0);
                     let pop = seg(t, at, at + 0.5);
                     if at > 0.05 && pop < 1.0 {
                         pop_bracket(pen, x, w, POP_OUT * pop, 1.0 - pop);
@@ -1144,6 +1150,61 @@ mod tests {
             }
         }
         assert!(seen > 50, "{seen} pill changes");
+    }
+
+    /// Every one-letter pill (a Free For All's "2", "3" and "L") reads as its letter at phone size in every state:
+    /// a light letter on a darker plate (the "2" of round 3 is the model). Inside the letter's box every pixel where
+    /// the font is set is the letter's colour (the side's while locked, white when lit, grey when fired), and every
+    /// other is at least [`LETTER_GAP`] darker (luma): so the plate's light never draws another letter round it
+    /// ("3" as "B"). Over the fixtures, at the start and 0.6 s after every change (past its pop and flash), before
+    /// the K.O. and away from a fallen token's shards.
+    #[test]
+    fn one_letter_pills_read_as_light_letters() {
+        const LETTER_GAP: f64 = 60.0;
+        let luma = |c: [f64; 3]| 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+        let mut seen = [0; 3];
+        for m in matches() {
+            let bar = TopBar::new(m, &names(m));
+            let times = std::iter::once(0.5).chain(bar.pill_log.iter().map(|e| e.0 + 0.6));
+            // (a fallen token's shards cross the pills for a second after its landing: left out, as before)
+            let calm = |t: f64| bar.outs.iter().all(|&(_, at)| t < at || t > at + 1.2);
+            for t in times.filter(|&t| m.t_ko.is_none_or(|k| t < k) && calm(t)) {
+                let (img, log) = bar_at(m, &names(m), t);
+                for (set, p) in bar.pills.iter().enumerate().filter(|(_, p)| p.small) {
+                    for (slot, word) in ["2", "3", "L"].into_iter().enumerate() {
+                        let (st, _) = bar.pill_at(set, slot, t);
+                        let col = match st {
+                            LIT => WHITE,
+                            FIRED => USED_TEXT,
+                            _ => RINGS[usize::from(p.side) % 6],
+                        };
+                        let b = log
+                            .boxes
+                            .iter()
+                            .find(|b| b.info == word && (f64::from(b.x0 + b.x1) / 2.0 - p.xs[slot]).abs() <= 1.0)
+                            .expect("the pill's letter");
+                        let glyph = mask(word, 2);
+                        for y in b.y0..b.y1 {
+                            for x in b.x0..b.x1 {
+                                let px = img.px(x as usize, y as usize);
+                                let v = [f64::from(px[0]), f64::from(px[1]), f64::from(px[2])];
+                                if glyph.row((y - b.y0) as usize)[(x - b.x0) as usize] != 0 {
+                                    let near = v.iter().zip(col).all(|(a, b)| (a - b).abs() <= 2.0);
+                                    assert!(near, "{word} (state {st}) at {t:.2} ({x}, {y}): {px:?} in the letter");
+                                } else {
+                                    assert!(
+                                        luma(v) + LETTER_GAP <= luma(col),
+                                        "{word} (state {st}) at {t:.2} ({x}, {y}): {px:?} beside the letter, not darker"
+                                    );
+                                }
+                            }
+                        }
+                        seen[usize::from(st)] += 1;
+                    }
+                }
+            }
+        }
+        assert!(seen.iter().all(|&n| n > 3), "{seen:?} letters locked, lit and fired");
     }
 
     /// R5: a fired one-letter pill (a Free For All's) shows its own letter alone on its grey plate, no stroke over
