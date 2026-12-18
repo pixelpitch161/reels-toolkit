@@ -252,29 +252,10 @@ impl BandPlan {
     /// `bf_content::validate` uses.
     pub fn of(ff: &FightFile) -> Result<BandPlan, ContentError> {
         bf_content::validate(ff)?;
-        // validate() has checked all of these; the errors below cannot happen after it
-        let missing = |what: &str| ContentError::Sound(format!("the fight file's {what} has no sound in this app"));
-        let theme = bf_content::themes::theme(&ff.music.theme).ok_or_else(|| missing("theme"))?;
-        let bed = theme.bed(&ff.music.arrangement, &theme.options_of(ff)?)?;
-        let [a, b] = bf_content::fighter_buses(ff)?;
-        let part = |k: usize, bus: String| -> Result<(String, (f64, f64)), ContentError> {
-            let name = ff.fighters.get(k).ok_or_else(|| missing("fighter list"))?;
-            let sound = bf_content::fighters::sound(name, k, ff).ok_or_else(|| missing("fighter"))?;
-            Ok((bus, sound.band()))
-        };
-        let mut bed_buses: Vec<String> = bed.buses().iter().map(|(bus, _)| (*bus).to_string()).collect();
-        bed_buses.push("fx".to_string());
-        Ok(BandPlan {
-            sounds: [part(0, a)?, part(1, b)?],
-            bed_buses,
-            composed: ff.music.arrangement == bf_content::themes::COMPOSED,
-            floor: -ff.music.band_level.unwrap_or(0.0).max(0.0)
-                - ff.music.tuning.values().map(|t| -t.level).fold(0.0, f64::max),
-        })
+        // validate() has checked all that of_checked() reads; its errors cannot happen after it
+        BandPlan::of_checked(ff, &ff.music.arrangement, bf_content::fighter_buses(ff)?)
     }
-}
 
-impl BandPlan {
     /// The plan of the Bar Fight `ff`: each side's bus beside the theme's Composed band, which always plays a Bar
     /// Fight whatever the file's arrangement says ([`bf_content::bar_fighter_buses`]), and that band's buses. It is
     /// measured by ear ([`BandPlan::composed`]), with the Band and Volume sliders' floor as boxing's.
@@ -283,11 +264,24 @@ impl BandPlan {
     /// The file is no Bar Fight this app can play (as [`bf_content::bar_fighter_buses`] says), or names a fighter it
     /// has no sound for.
     pub fn of_bar(ff: &FightFile) -> Result<BandPlan, ContentError> {
-        let [a, b] = bf_content::bar_fighter_buses(ff)?;
-        // bar_fighter_buses has checked the file and its theme; the errors below cannot happen after it
+        // bar_fighter_buses has checked the file and its theme
+        let buses = bf_content::bar_fighter_buses(ff)?;
+        BandPlan::of_checked(ff, bf_content::themes::COMPOSED, buses)
+    }
+
+    /// The plan of the fight file `ff` once its game has checked the file: the fighters on `buses` (left corner
+    /// first) with their parts' bands, beside the bed of the theme's `arrangement` (its buses, then `fx`), measured by
+    /// ear when that is the Composed arrangement, with the floor the Band and Volume sliders set. Boxing and Bar Fight
+    /// both make their plan here, so the band and what counts as over it are worked out the same way for both games.
+    ///
+    /// # Errors
+    /// The theme or the arrangement is not in this app, the options do not fit the theme, or a fighter has no part in
+    /// the score: [`bf_content::validate`] rules all of these out, [`bf_content::bar_fighter_buses`] all but the last.
+    fn of_checked(ff: &FightFile, arrangement: &str, buses: [String; 2]) -> Result<BandPlan, ContentError> {
+        let [a, b] = buses;
         let missing = |what: &str| ContentError::Sound(format!("the fight file's {what} has no sound in this app"));
         let theme = bf_content::themes::theme(&ff.music.theme).ok_or_else(|| missing("theme"))?;
-        let bed = theme.bed(bf_content::themes::COMPOSED, &theme.options_of(ff)?)?;
+        let bed = theme.bed(arrangement, &theme.options_of(ff)?)?;
         let part = |k: usize, bus: String| -> Result<(String, (f64, f64)), ContentError> {
             let name = ff.fighters.get(k).ok_or_else(|| missing("fighter list"))?;
             let sound = bf_content::fighters::sound(name, k, ff).ok_or_else(|| missing("fighter"))?;
@@ -298,12 +292,14 @@ impl BandPlan {
         Ok(BandPlan {
             sounds: [part(0, a)?, part(1, b)?],
             bed_buses,
-            composed: true,
+            composed: arrangement == bf_content::themes::COMPOSED,
             floor: -ff.music.band_level.unwrap_or(0.0).max(0.0)
                 - ff.music.tuning.values().map(|t| -t.level).fold(0.0, f64::max),
         })
     }
+}
 
+impl BandPlan {
     /// The buses a fighter is measured against: [`BandPlan::bed_buses`] each once (the Composed bed lists `fx`
     /// itself, and it is added again after it), and never a fighter's own bus (under the Classic arrangement a band
     /// with a part of the same name as a fighter, such as the hot jazz band's tuba under a TUBA, plays it on the
