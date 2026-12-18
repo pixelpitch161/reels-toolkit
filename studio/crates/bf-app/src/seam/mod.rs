@@ -390,9 +390,11 @@ pub enum Event {
         frame: Frame,
     },
     /// The places of `Command::FillPlaces`: a roster name for each place the kind uses, in order (a locked place's
-    /// own), or why they could not be filled, in words.
+    /// own), or why they could not be filled, in words. `fill` is the auto fill asked (the draft's `dive.fill`), so
+    /// an answer to a fill switched away from in the same generation is told apart.
     PlacesFilled {
         r#gen: Gen,
+        fill: crate::model::draft::Fill,
         places: Result<Vec<String>, String>,
     },
     /// The test fights of `Command::TestMatch`: each side's share of the wins in side order (a Free For All's fighter

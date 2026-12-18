@@ -502,7 +502,11 @@ impl Engine {
             }
             Command::FillPlaces { r#gen, draft } => {
                 let places = self.fill_places(&draft);
-                self.side.emit(Event::PlacesFilled { r#gen, places });
+                self.side.emit(Event::PlacesFilled {
+                    r#gen,
+                    fill: draft.dive.fill,
+                    places,
+                });
             }
             Command::TestMatch { r#gen, draft } => {
                 let sides = draft.dive.settings(&draft.fighters).sides.len().max(1);
@@ -1232,6 +1236,7 @@ mod tests {
         let [
             Event::PlacesFilled {
                 r#gen: 3,
+                fill: Fill::SameFamily,
                 places: Ok(places),
             },
         ] = events.as_slice()

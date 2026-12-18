@@ -299,12 +299,14 @@ fn auto_fill_fills_the_unlocked_places() {
     s.dispatch(sheet(MatchAction::Lock { place: 1, locked: true }));
     s.apply(Event::PlacesFilled {
         r#gen: s.generation(),
+        fill: Fill::Fairest,
         places: Ok(vec!["CLARINET".to_string(), "EUPHONIUM".to_string()]),
     });
     assert_eq!(s.vm.draft.dive.places_in_use(), [Some("CLARINET"), Some("TUBA")]);
     // an answer of an earlier generation is dropped
     s.apply(Event::PlacesFilled {
         r#gen: s.generation() - 1,
+        fill: Fill::Fairest,
         places: Ok(vec!["OBOE".to_string(), "OBOE".to_string()]),
     });
     assert_eq!(s.vm.draft.dive.places_in_use(), [Some("CLARINET"), Some("TUBA")]);
@@ -313,6 +315,7 @@ fn auto_fill_fills_the_unlocked_places() {
     assert_eq!(count(&fx, is_fill), 1);
     s.apply(Event::PlacesFilled {
         r#gen: s.generation(),
+        fill: Fill::SameFamily,
         places: Err("Not yet.".to_string()),
     });
     assert_eq!(
@@ -389,11 +392,13 @@ fn a_fill_outstanding_across_a_change_is_asked_again() {
     // the first ask's answer is stale; the new one fills the places
     s.apply(Event::PlacesFilled {
         r#gen: asked,
+        fill: Fill::Fairest,
         places: Ok(vec!["OBOE".to_string(), "OBOE".to_string()]),
     });
     assert_eq!(s.vm.draft.dive.places_in_use(), [None, None]);
     s.apply(Event::PlacesFilled {
         r#gen: s.generation(),
+        fill: Fill::Fairest,
         places: Ok(vec!["CLARINET".to_string(), "TUBA".to_string()]),
     });
     assert_eq!(s.vm.draft.dive.places_in_use(), [Some("CLARINET"), Some("TUBA")]);
@@ -417,6 +422,7 @@ fn a_fill_answered_after_by_hand_is_dropped() {
     assert_eq!(count(&fx, is_fill), 0, "{fx:?}");
     s.apply(Event::PlacesFilled {
         r#gen: s.generation(),
+        fill: Fill::Fairest,
         places: Ok(vec!["CLARINET".to_string(), "TUBA".to_string()]),
     });
     assert_eq!(s.vm.draft.dive.places_in_use(), [None, None]);
@@ -461,4 +467,29 @@ fn leaving_the_desk_closes_the_sheet() {
     s.dispatch(Action::OpenRow(Some(RecipeRow::Match)));
     go(&mut s, View::Desk);
     assert!(s.vm.desk.sheet.is_some());
+}
+
+/// Switching from one auto fill to the other changes nothing in the fight, so both asks are of one generation: the
+/// answer is taken only for the fill asked last, and the first fill's answer, arriving first, is dropped.
+#[test]
+fn switching_auto_fills_takes_the_last_ones_answer() {
+    let mut s = open_sheet();
+    s.dispatch(sheet(MatchAction::SetKind(Kind::Pairs)));
+    s.dispatch(sheet(MatchAction::SetFill(Fill::Fairest)));
+    let asked = s.generation();
+    let fx = s.dispatch(sheet(MatchAction::SetFill(Fill::SameFamily)));
+    assert_eq!(count(&fx, is_fill), 1, "{fx:?}");
+    assert_eq!(s.generation(), asked, "a switch of fill keeps the generation");
+    s.apply(Event::PlacesFilled {
+        r#gen: asked,
+        fill: Fill::Fairest,
+        places: Ok(vec!["OBOE".to_string(), "TUBA".to_string()]),
+    });
+    assert_eq!(s.vm.draft.dive.places_in_use(), [None, None], "Fairest's answer");
+    s.apply(Event::PlacesFilled {
+        r#gen: asked,
+        fill: Fill::SameFamily,
+        places: Ok(vec!["CLARINET".to_string(), "EUPHONIUM".to_string()]),
+    });
+    assert_eq!(s.vm.draft.dive.places_in_use(), [Some("CLARINET"), Some("EUPHONIUM")]);
 }

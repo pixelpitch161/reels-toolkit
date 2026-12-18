@@ -767,8 +767,9 @@ pub struct AppState {
     timing: timing::Timing,
     /// The generation whose match the setup sheet's fairness line was tested for (`match_sheet.rs`).
     match_tested: Option<Gen>,
-    /// The generation the setup sheet's auto fill was last asked for, until it is answered (`match_sheet.rs`).
-    fill_asked: Option<Gen>,
+    /// The generation and the auto fill the setup sheet's fill was last asked for, until it is answered
+    /// (`match_sheet.rs`).
+    fill_asked: Option<(Gen, crate::model::draft::Fill)>,
     /// How many times the setup sheet's dice were rolled: each roll's seed (`match_sheet.rs`).
     dice_rolls: u64,
 }

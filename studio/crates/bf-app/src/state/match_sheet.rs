@@ -7,10 +7,10 @@
 //! and `kick` starts Balance, then Find fights, for the match as set. An auto fill asks the engine for the places
 //! (`Command::FillPlaces`) when it is chosen and when the kind or the head count changes under it, and again for the
 //! new generation when any other change lands while it is outstanding (`ask_fill_again`); its answer fills the
-//! unlocked places of the generation it was asked in, unless the owner went back to By hand. The sheet belongs to the
-//! desk: leaving the desk or opening a drawer is Done. A change of kind, head count or stage starts the fighters
-//! from the start chosen again (the dice rolled again, squares moved by hand dropped back to their start), as the
-//! squares were for the old line-up.
+//! unlocked places of the generation and the fill it was asked for, unless the owner went back to By hand. The sheet
+//! belongs to the desk: leaving the desk or opening a drawer is Done. A change of kind, head count or stage starts
+//! the fighters from the start chosen again (the dice rolled again, squares moved by hand dropped back to their
+//! start), as the squares were for the old line-up.
 
 use bf_core::fightfile::{FREE_FOR_ALL, Game, SQUAD};
 
@@ -196,7 +196,7 @@ impl AppState {
         if let Some(sheet) = self.vm.desk.sheet.as_mut() {
             sheet.fill_problem = None;
         }
-        self.fill_asked = Some(self.generation);
+        self.fill_asked = Some((self.generation, self.vm.draft.dive.fill));
         fx.push(Effect::Send(Command::FillPlaces {
             r#gen: self.generation,
             draft: self.vm.draft.clone(),
@@ -207,7 +207,7 @@ impl AppState {
     /// asked again for this one, so a change made while it runs does not lose it; once the draft has no auto fill
     /// (by hand, or not a Stage Dive) it is forgotten. Called from `kick`.
     pub(super) fn ask_fill_again(&mut self, fx: &mut Vec<Effect>) {
-        let Some(asked) = self.fill_asked else {
+        let Some((asked, _)) = self.fill_asked else {
             return;
         };
         if asked == self.generation {
@@ -237,11 +237,17 @@ impl AppState {
         }));
     }
 
-    /// The engine's places for an auto fill of generation `generation`: the unlocked places the kind uses take them
-    /// (a name the app does not offer is left out); words when it could not fill them. Only the answer to the
-    /// outstanding ask of the current generation, while the draft still has an auto fill (not after By hand).
-    pub(super) fn on_places_filled(&mut self, generation: crate::model::Gen, places: Result<Vec<String>, String>) {
-        let current = generation == self.generation && self.fill_asked == Some(generation);
+    /// The engine's places for auto fill `fill` of generation `generation`: the unlocked places the kind uses take
+    /// them (a name the app does not offer is left out); words when it could not fill them. Only the answer to the
+    /// outstanding ask, of the current generation and of the fill asked last (switching between the two auto fills
+    /// keeps the generation), while the draft still has an auto fill (not after By hand).
+    pub(super) fn on_places_filled(
+        &mut self,
+        generation: crate::model::Gen,
+        fill: Fill,
+        places: Result<Vec<String>, String>,
+    ) {
+        let current = generation == self.generation && self.fill_asked == Some((generation, fill));
         if !current || self.vm.draft.game != Game::StageDive || self.vm.draft.dive.fill == Fill::Hand {
             return;
         }
