@@ -893,12 +893,6 @@ fn job_items(id: JobId, fight_toml: &str, out_root: &Path) -> Vec<(Duration, Eve
                     line(key, StepState::Done, Some("Opening within 0.6 dB of the ending")),
                 ));
             }
-            StepKey::Flashes => {
-                items.push((
-                    TICK,
-                    line(key, StepState::Done, Some("Busiest stretch peaks at 17% of the frame")),
-                ));
-            }
             _ => items.push((TICK, line(key, StepState::Done, None))),
         }
     }

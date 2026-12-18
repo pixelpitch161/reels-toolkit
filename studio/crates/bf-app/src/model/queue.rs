@@ -7,14 +7,13 @@ use serde::{Deserialize, Serialize};
 
 use super::{JobId, NF};
 
-/// The ten lines of a job's check list, in the order a job goes through them.
-pub const STEP_ORDER: [StepKey; 10] = [
+/// The eight lines of a job's check list, in the order a job goes through them. Focus and Flashes are no longer
+/// checked (the owner, Dec 18, 2026); their keys stay so a queue saved before still reads.
+pub const STEP_ORDER: [StepKey; 8] = [
     StepKey::Soundtrack,
     StepKey::SafeZone,
-    StepKey::Focus,
     StepKey::Loudness,
     StepKey::Band,
-    StepKey::Flashes,
     StepKey::LoopPoint,
     StepKey::Frames,
     StepKey::Encode,
@@ -115,9 +114,11 @@ pub struct JobSpec {
 pub enum StepKey {
     Soundtrack,
     SafeZone,
+    /// No longer checked (Dec 18, 2026); kept for queues saved before.
     Focus,
     Loudness,
     Band,
+    /// No longer checked (Dec 18, 2026); kept for queues saved before.
     Flashes,
     LoopPoint,
     Frames,
@@ -831,7 +832,7 @@ mod tests {
                 note: Some("1,171 of 1,830".to_string()),
             },
         );
-        let frames = q.job(a).unwrap().steps[7].clone();
+        let frames = q.job(a).unwrap().steps[5].clone();
         assert_eq!(
             frames,
             StepLine {
@@ -876,7 +877,7 @@ mod tests {
         assert_eq!(headline, "The video could not be made");
         assert_eq!(hint, FailHint::None);
         // The failed step keeps its line.
-        let encode = &q.job(b).unwrap().steps[8];
+        let encode = &q.job(b).unwrap().steps[6];
         assert_eq!(encode.key, StepKey::Encode);
         assert_eq!(encode.state, StepState::Failed);
         assert_eq!(encode.note.as_deref(), Some("ffmpeg stopped"));

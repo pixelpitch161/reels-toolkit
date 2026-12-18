@@ -1213,7 +1213,7 @@ fn another_tempo_works(bpm: &str) {
     let seed = best_seed(&found).to_string();
     let checked = ballfight(&root.0, &[&"check", &ff, &"--seed", &seed, &"--json"]).ok("check");
     let results = checked.json()["checks"].as_array().expect("the checks").clone();
-    assert_eq!(results.len(), 8);
+    assert_eq!(results.len(), 6);
     assert!(results.iter().all(|c| c["pass"] == Value::Bool(true)), "{results:?}");
     println!("{bpm} bpm: seed {seed} passes every check");
     if encode {

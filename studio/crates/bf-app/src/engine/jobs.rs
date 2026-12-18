@@ -42,15 +42,8 @@ use crate::wording;
 /// Frame counts are sent at most this often (ten a second); the last one is always sent.
 const FRAMES_EVERY: Duration = Duration::from_millis(100);
 
-/// The six lines the checks before the render fill, in the check list's order.
-const CHECK_LINES: [StepKey; 6] = [
-    StepKey::SafeZone,
-    StepKey::Focus,
-    StepKey::Loudness,
-    StepKey::Band,
-    StepKey::Flashes,
-    StepKey::LoopPoint,
-];
+/// The four lines the checks before the render fill, in the check list's order.
+const CHECK_LINES: [StepKey; 4] = [StepKey::SafeZone, StepKey::Loudness, StepKey::Band, StepKey::LoopPoint];
 
 /// What `CheckTools` answers when ffmpeg cannot be used.
 const NO_FFMPEG: &str = "ffmpeg was not found on this PC.";
@@ -380,15 +373,13 @@ fn fight(fight_toml: &str) -> Result<(FightFile, Recording), JobUpdate> {
 }
 
 /// The line of the check list a check fills, by the check's `name`: `levels` and `loudness` the loudness line,
-/// `band` the fighters-above-the-music line, `flash` the flashes, `loop_picture` and `loop_audio` the loop point,
-/// `safezone` and `focus` their own, every check of the finished file (`mp4_*`) the last line.
+/// `band` the fighters-above-the-music line, `loop_picture` and `loop_audio` the loop point, `safezone` its own,
+/// every check of the finished file (`mp4_*`) the last line. The checks no longer run (focus, flash) have no line.
 pub fn step_of_check(name: &str) -> Option<StepKey> {
     Some(match name {
         "safezone" => StepKey::SafeZone,
-        "focus" => StepKey::Focus,
         "levels" | "loudness" => StepKey::Loudness,
         "band" => StepKey::Band,
-        "flash" => StepKey::Flashes,
         "loop_picture" | "loop_audio" => StepKey::LoopPoint,
         n if n.starts_with("mp4_") => StepKey::Verify,
         _ => return None,
@@ -616,20 +607,17 @@ mod tests {
     /// Every check `bf_export` runs, before the render (`checks::pre_render`) and on the finished file
     /// (`probe::verify_mp4`). `bf_export` keeps the names as private constants, so they are listed here from its
     /// source and its notes.
-    const CHECK_NAMES: [&str; 15] = [
-        "focus",
+    const CHECK_NAMES: [&str; 12] = [
         "safezone",
         "levels",
         "band",
         "loudness",
-        "flash",
         "loop_picture",
         "loop_audio",
         "mp4_size",
         "mp4_streams",
         "mp4_keyframes",
         "mp4_length",
-        "mp4_flash",
         "mp4_loop_picture",
         "mp4_loop_audio",
     ];
@@ -770,7 +758,9 @@ mod tests {
         assert_eq!(step_of_check("levels"), Some(StepKey::Loudness));
         assert_eq!(step_of_check("loudness"), Some(StepKey::Loudness));
         assert_eq!(step_of_check("band"), Some(StepKey::Band));
-        assert_eq!(step_of_check("flash"), Some(StepKey::Flashes));
+        for gone in ["focus", "flash"] {
+            assert_eq!(step_of_check(gone), None, "{gone}");
+        }
         assert_eq!(step_of_check("unheard of"), None);
         for s in stage::ALL {
             let want = matches!(s, "soundtrack" | "frames" | "encode" | "verify");
@@ -887,7 +877,7 @@ mod tests {
         let at = |ms: u64| t + Duration::from_millis(ms);
         all.extend(s.on(JobEvent::Stage(stage::SOUNDTRACK), at(0)));
         all.extend(s.on(JobEvent::Stage(stage::CHECKS), at(0)));
-        for name in &CHECK_NAMES[..8] {
+        for name in &CHECK_NAMES[..6] {
             all.extend(s.on(JobEvent::Check(result(name, true, &format!("{name} fine"))), at(0)));
         }
         all.extend(s.on(JobEvent::Stage(stage::FRAMES), at(0)));
@@ -918,7 +908,7 @@ mod tests {
         // the lines start in the check list's order, each once
         let order = started(&all);
         assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
-        assert_eq!(order.len(), 10);
+        assert_eq!(order.len(), 8);
         // applied to a queued job, every line ends done; the loudness line carries the levels summary
         let mut q = Queue::new();
         let id = q.add(spec_of("x"));
@@ -936,16 +926,15 @@ mod tests {
         s.on(JobEvent::Stage(stage::CHECKS), t);
         let u = s.on(JobEvent::Check(result("levels", true, "ok")), t);
         assert!(u.is_empty(), "{u:?}");
-        let u = s.on(JobEvent::Check(result("loop_picture", false, "A jump at the seam.")), t);
+        let u = s.on(JobEvent::Check(result("safezone", false, "A caption is outside.")), t);
         assert_eq!(
             u,
             [JobUpdate::Step {
-                key: StepKey::LoopPoint,
+                key: StepKey::SafeZone,
                 state: StepState::Failed,
-                note: Some("A jump at the seam.".to_string())
+                note: Some("A caption is outside.".to_string())
             }]
         );
-        assert!(s.on(JobEvent::Check(result("loop_audio", true, "ok")), t).is_empty());
         let u = s.on(JobEvent::Check(result("loudness", true, "measured")), t);
         assert_eq!(
             u,

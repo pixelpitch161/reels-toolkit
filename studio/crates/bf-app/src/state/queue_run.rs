@@ -50,6 +50,10 @@ pub(crate) struct QueueRun {
     opened: Option<(String, Draft, View)>,
     /// `vm.folder` came from an answer about the current pair's folder name (not only about the folder itself).
     folder_named: bool,
+    /// The output folder has been scanned since the app started (`vm.library.entries` says what is on disk).
+    scanned: bool,
+    /// The history rows of videos finished since the last scan, which it has not seen yet.
+    made_since_scan: std::collections::BTreeSet<u64>,
 }
 
 /// A fight asked to be opened: what was asked for, and the recipe row it lands on (`None`: the fight cards).
@@ -377,6 +381,8 @@ impl AppState {
                 lib.entries = entries;
                 lib.problem = problem;
                 lib.scanning = false;
+                self.run.scanned = true;
+                self.run.made_since_scan.clear();
             }
             Event::LibraryCover { folder, cover } => {
                 if self.in_library(&folder) {
@@ -466,16 +472,18 @@ impl AppState {
             if self.vm.selected_job.is_some_and(|sel| self.vm.queue.job(sel).is_none()) {
                 self.vm.selected_job = None;
             }
-            // Review Focus 4: whatever the end, the queue goes on.
-            self.save_and_run_next(fx);
+            // The finished fight goes in the history first, so the next job's intro card counts its result.
             if let Some((fighters, seed, details, winner, made, facts)) = finished {
                 let winner = winner.and_then(|side| fighters.get(side).cloned());
                 let row = self.vm.history.record_with(fighters, seed, details, winner, made);
                 if let Some(facts) = facts {
                     self.vm.history.set_video(row, VideoFacts { folder, ..facts });
+                    self.run.made_since_scan.insert(row);
                 }
                 fx.push(Effect::SaveHistory(self.vm.history.clone()));
             }
+            // Review Focus 4: whatever the end, the queue goes on.
+            self.save_and_run_next(fx);
             if is_done {
                 self.scan_library(fx);
             }
@@ -508,7 +516,7 @@ impl AppState {
     /// The fight file a job renders: its own, with two things worked out now that it starts.
     ///
     /// The opening's parts, when the file has an opening (`convert::apply_intro`): Settings' "Intro card" switches,
-    /// the fighters' teams, and their records over the uploaded fights, this fight not counted.
+    /// the fighters' teams, and their records over the uploaded fights and the videos still to post, this fight not counted.
     ///
     /// REMATCH in place of VS on the intro card when Settings' "Rematch intro" is on, the fight is a rematch
     /// ([`History::is_rematch`]) and the file has no middle word of its own. The word goes along the divider, as
@@ -537,7 +545,11 @@ impl AppState {
             .show
             .unwrap_or_else(|| crate::model::draft::ShowChoices::of(&self.vm.settings));
         let plan = self.intro_plan(show.intro, fighters, Some((spec.seed, &details)));
-        let rematch = show.rematch_text && self.vm.history.is_rematch(fighters, spec.seed, Some(&details));
+        let rematch = show.rematch_text
+            && self
+                .vm
+                .history
+                .is_rematch_with(fighters, spec.seed, Some(&details), &|row| self.still_to_post(row));
         // The "Damage numbers"; 100% leaves the file as it is.
         let size = crate::model::number_scale(show.number_size);
         let sized = (ff.picture.number_size - size).abs() > 1e-9;
@@ -547,6 +559,16 @@ impl AppState {
         } else {
             own()
         }
+    }
+
+    /// Whether a history row not ticked uploaded is a video made and still to post, so an intro card counts it (a
+    /// batch's earlier fights): its video folder is on disk at the last scan, or it was finished since. Before the
+    /// first scan every made video counts.
+    pub(crate) fn still_to_post(&self, row: &crate::model::history::FightRecord) -> bool {
+        let made = row.video.as_ref().is_some_and(|v| v.folder.is_some());
+        made && (!self.run.scanned
+            || self.run.made_since_scan.contains(&row.id)
+            || crate::state::post::entry_of(row, &self.vm.library.entries).is_some())
     }
 
     /// A fight is asked to be opened, landing on the desk with `row` open; it replaces any open still waiting (the
