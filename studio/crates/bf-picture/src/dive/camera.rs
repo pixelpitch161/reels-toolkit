@@ -16,7 +16,9 @@
 //! zooming out where it must ([`fit`]): no fighter on the stage is ever behind the top bar or in the sky above it,
 //! and while the LED wall has words on it (a special's name, the K.O. and the winners' names) at least 30 px of the
 //! wall shows under the bar (Ruling 40). A held view never cuts a fighter on the stage at the frame's sides: each is
-//! whole in it or wholly out of it, and a diver is whole in it until past the edge (Ruling 46).
+//! whole in it or wholly out of it, and a diver is whole in it until past the edge (Ruling 46). Through a special's
+//! takeover (the banner's window) the wall's top stays at or above [`LED_TOP`] on the screen, so the band under the
+//! bar is wall, never the sky or the speakers (Ruling 51).
 //!
 //! The hit stop ([`picture_time`]): on the first push of each turn that pushes someone, the picture holds for a
 //! sixteenth note, then catches up over the next sixteenth. The music and the camera run on.
@@ -33,7 +35,7 @@ use super::crowd::catch_inner;
 use super::fighters::{Fighters, ring_radius, ring_width};
 use super::places::Places;
 use super::powers::own_shape;
-use super::stage::Geo;
+use super::stage::{Geo, LED_TOP};
 use crate::config::{H, SAFE, W, lerp};
 
 /// One key of the camera: at time `t` (seconds), the world point `(cx, cy)` at the frame's middle at zoom `z`.
@@ -191,10 +193,10 @@ const Z_STEP: f64 = 0.005;
 /// be) in which: every box in `boxes` shows whole, between the safe zone's sides and below the top bar, its foot
 /// above the safe zone's foot where it can be; nothing at or below the world height `roof` (the highest fighter's
 /// top) is behind the top bar or above it; with `wall` (the LED wall's bottom), [`WALL_SHOWN`] of the wall shows
-/// under the bar; and what `keep` holds is kept (each box whole on the screen below the bar, each span wholly in or
-/// wholly out, all in where the zoom allows). Nothing shows past the world's edges. The whole stage is always such
-/// a view.
-fn fit(want: Shot, boxes: &[Bx], roof: Option<f64>, wall: Option<f64>, keep: &Keep) -> Shot {
+/// under the bar; with `takeover`, the wall's top is at or above [`LED_TOP`] on the screen (Ruling 51); and what
+/// `keep` holds is kept (each box whole on the screen below the bar, each span wholly in or wholly out, all in where
+/// the zoom allows). Nothing shows past the world's edges. The whole stage is always such a view.
+fn fit(want: Shot, boxes: &[Bx], roof: Option<f64>, wall: Option<f64>, takeover: bool, keep: &Keep) -> Shot {
     let (hw, hh) = (W as f64 / 2.0, H as f64 / 2.0);
     let (left, right, foot) = (f64::from(SAFE.0), f64::from(SAFE.2), f64::from(SAFE.3));
     let (mut xs, mut ys) = (Bounds::kept_in(W as f64), Bounds::kept_in(H as f64));
@@ -203,6 +205,10 @@ fn fit(want: Shot, boxes: &[Bx], roof: Option<f64>, wall: Option<f64>, keep: &Ke
     }
     if let Some(w) = wall {
         ys.hi.push((w.max(TOP_BAR + WALL_SHOWN), hh - TOP_BAR - WALL_SHOWN));
+    }
+    if takeover {
+        // the wall's top at or above LED_TOP on the screen: (LED_TOP - y) z + hh <= LED_TOP
+        ys.lo.push((LED_TOP, LED_TOP - hh));
     }
     let mut feet = Vec::new();
     for &(x0, y0, x1, y1) in boxes {
@@ -354,16 +360,18 @@ impl Keys {
     }
 
     /// Every view made one that [`fit`]s: each run of keys holding one view, with what they show, kept clear of
-    /// the top bar for the fighters on the stage from the key before the run to the key after it, and showing the
-    /// LED wall under the bar when that time meets one of `speaks` (when the wall has words on it). As the camera
-    /// glides, every world point moves on the screen in a line from where one key has it to where the next does
-    /// ([`cam_at`]), so the glides between such views keep to the same.
+    /// the top bar for the fighters on the stage from the key before the run to the key after it, showing the LED
+    /// wall under the bar when that time meets one of `speaks` (when the wall has words on it), and with the wall's
+    /// top up at [`LED_TOP`] when it meets one of `takeovers` (strictly: a view that only starts as a window ends,
+    /// as the K.O. close-up does, is free of it). As the camera glides, every world point moves on the screen in a
+    /// line from where one key has it to where the next does ([`cam_at`]), so the glides between such views keep to
+    /// the same.
     ///
     /// Every fighter on the stage over that time (as [`Fighters`] draws it, at the picture's time) is kept whole in
     /// the view or wholly out of it, and a diver whole in it until it is past the edge and its swing out is done
     /// (Ruling 46). So a held view never cuts a fighter at the frame's sides; while the camera glides a fighter can
     /// slide in or out over the side.
-    fn settle(&mut self, m: &Match, geo: &Geo, places: &Places, speaks: &[(f64, f64)]) {
+    fn settle(&mut self, m: &Match, geo: &Geo, places: &Places, speaks: &[(f64, f64)], takeovers: &[(f64, f64)]) {
         let fighters = Fighters::new(m, geo);
         let n = self.keys.len();
         let view = |k: &CamKey| (k.cx, k.cy, k.z);
@@ -377,6 +385,7 @@ impl Keys {
             let until = self.keys.get(j + 1).map_or(self.keys[j].t, |k| k.t);
             let boxes: Vec<Bx> = self.shows[i..=j].concat();
             let wall = speaks.iter().any(|&(a, b)| a <= until + 1e-9 && b >= from - 1e-9);
+            let takeover = takeovers.iter().any(|&(a, b)| a < until - 1e-9 && b > from + 1e-9);
             let k = self.keys[i];
             let shot = fit(
                 Shot {
@@ -387,6 +396,7 @@ impl Keys {
                 &boxes,
                 roof(geo, places, from, until),
                 wall.then(|| geo.led_bottom()),
+                takeover,
                 &keep(m, geo, &fighters, (from, until), (self.keys[i].t, self.keys[j].t)),
             );
             for key in &mut self.keys[i..=j] {
@@ -854,7 +864,7 @@ pub fn cam_plan(m: &Match) -> Vec<CamKey> {
     // over the last bar, back to the line-up view
     keys.hold((f64::from(m.clock.bars) - 1.0) * bar);
     keys.exact(LOOP_END, WHOLE, Vec::new());
-    keys.settle(m, &geo, &places, &speaks(m));
+    keys.settle(m, &geo, &places, &speaks(m), &takeovers(m));
     keys.keys
 }
 
@@ -871,6 +881,18 @@ pub(super) fn speaks(m: &Match) -> Vec<(f64, f64)> {
         out.push((k, f64::INFINITY));
     }
     out
+}
+
+/// Each special's takeover window, the banner's: from [`LED_BEFORE`] before its one until [`LED_AFTER`] after it or
+/// the K.O., whichever is first (Ruling 51).
+pub(super) fn takeovers(m: &Match) -> Vec<(f64, f64)> {
+    let ko = m.t_ko.unwrap_or(f64::INFINITY);
+    m.turns
+        .iter()
+        .filter(|t| matches!(t.play, TurnPlay::Special { .. }))
+        .map(|t| (t.t_one - LED_BEFORE, (t.t_one + LED_AFTER).min(ko)))
+        .filter(|&(a, b)| a < b)
+        .collect()
 }
 
 /// The camera at `t`: `(cx, cy, z)`, eased between the keys around it (held before the first and after the last).
@@ -927,7 +949,6 @@ pub fn picture_time(m: &Match, t: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::super::pen::View;
-    use super::super::stage::LED_TOP;
     use super::super::tests::matches;
     use super::*;
 
@@ -1451,6 +1472,60 @@ mod tests {
         assert!(spoke > 1000);
     }
 
+    /// Ruling 51 (R1: squads and FFA 25.5-26.0, the strike push-in dropped the wall to y 210-265 under a ribbon over
+    /// the sky): through every takeover window the wall's top is at or above LED_TOP on the screen, every frame at
+    /// 30 and 60 frames a second, over the fixtures and the still files.
+    #[test]
+    fn the_walls_top_stays_up_through_every_takeover() {
+        let (mut frames, mut pushed, mut zooms) = (0, 0, 0.0);
+        for m in matches().iter().chain(still_matches()) {
+            let keys = cam_plan(m);
+            for (a, b) in takeovers(m) {
+                for f in ((a * 60.0).ceil() as i64).max(0)..=((b * 60.0).ceil() as i64 - 1) {
+                    let t = f as f64 / 60.0;
+                    let cam = cam_at(&keys, t);
+                    let top = on_screen((180.0, LED_TOP), cam).1;
+                    assert!(
+                        top <= LED_TOP + 1e-6,
+                        "seed {} {:?} at {t:.3}: the wall's top at y {top:.1} (z {:.3})",
+                        m.seed,
+                        m.kind,
+                        cam.2
+                    );
+                    frames += 1;
+                    pushed += usize::from(cam.2 > 1.0 + 1e-9);
+                    zooms += cam.2;
+                }
+            }
+        }
+        eprintln!(
+            "takeover frames at 60 fps: {frames}, pushed in {pushed}, mean zoom {:.4}",
+            zooms / f64::from(frames)
+        );
+        assert!(frames > 5000 && pushed > 500, "{frames} frames, {pushed} pushed in");
+    }
+
+    /// The takeover windows are the banner's: from LED_BEFORE before the one to LED_AFTER after it, cut at the K.O.
+    #[test]
+    fn takeovers_end_at_the_ko() {
+        for m in matches().iter().chain(still_matches()) {
+            let specials: Vec<&Turn> = m
+                .turns
+                .iter()
+                .filter(|t| matches!(t.play, TurnPlay::Special { .. }))
+                .collect();
+            let windows = takeovers(m);
+            let ko = m.t_ko.unwrap_or(f64::INFINITY);
+            assert_eq!(
+                windows.len(),
+                specials.iter().filter(|t| t.t_one - LED_BEFORE < ko).count()
+            );
+            for (w, t) in windows.iter().zip(&specials) {
+                assert_eq!(*w, (t.t_one - LED_BEFORE, (t.t_one + LED_AFTER).min(ko)));
+            }
+        }
+    }
+
     #[test]
     fn the_ko_close_up_frames_every_winner() {
         let mut closed = 0;
@@ -1632,7 +1707,7 @@ mod tests {
             };
             let boxes: Vec<Bx> = balls.iter().map(|&p| ball_box(p, r)).collect();
             let roof = balls.iter().map(|p| p.1 - geo.ball_r()).reduce(f64::min);
-            let shot = fit(want, &boxes, roof, Some(wall), &Keep::default());
+            let shot = fit(want, &boxes, roof, Some(wall), false, &Keep::default());
             let cam = (shot.x, shot.y, shot.z);
             for p in &balls {
                 let (a, b) = (on_screen((p.0 - r, p.1 - r), cam), on_screen((p.0 + r, p.1 + r), cam));
@@ -1666,7 +1741,7 @@ mod tests {
             y: 250.0,
             z: Z_LEAN,
         };
-        let shot = fit(want, &[ball_box(p, geo.ball_r())], None, None, &Keep::default());
+        let shot = fit(want, &[ball_box(p, geo.ball_r())], None, None, false, &Keep::default());
         let foot = on_screen((p.0, p.1 + geo.ball_r()), (shot.x, shot.y, shot.z)).1;
         assert!(foot <= f64::from(SAFE.3) + 1e-6, "its foot at {foot}");
         assert_eq!(shot.z, Z_LEAN);
