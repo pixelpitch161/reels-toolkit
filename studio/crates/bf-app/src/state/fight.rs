@@ -17,6 +17,8 @@ use crate::widgets::ribbon::RibbonScale;
 
 /// The lowest and highest damage multiplier.
 const HANDICAP: (f64, f64) = (0.05, 12.0);
+/// A Bar Fight's Cover and Mix are set in twentieths, the Page row's sliders' steps (ruling R45).
+const SHARE_STEPS: f64 = 20.0;
 
 impl AppState {
     /// The one place every action and event goes through, at its end (and wherever an action must ask the engine
@@ -149,7 +151,7 @@ impl AppState {
             self.forget_stars();
             self.close_hidden_row();
         }
-        self.forget_pictures(fx);
+        self.forget_pictures(new_matchup, fx);
         fx.push(self.card_or_clear());
         if new_matchup {
             fx.push(self.describe_fight());
@@ -417,12 +419,21 @@ impl AppState {
     }
 
     /// A Bar Fight's settings (the Fighters row's Balls a side, the Page row's Cover and Mix), kept in range: 1 to 4
-    /// balls a side, cover and mix from 0 to 1 (a value that is not a number changes nothing). They feed a Bar Fight
-    /// (`key_of`), so each change is a new fight; while a slider is held (`released` false) nothing starts (`kick`),
-    /// and letting it go starts Balance, then Find fights, for the settings it was let go at (design 8.2).
+    /// balls a side, cover and mix from 0 to 1. A cover or mix that moved is set on the nearest twentieth, so the
+    /// fight file says 0.3, not the slider's 0.30000000000000004, and it is the same fight as a file's 0.3 (ruling
+    /// R45); one that did not move (a file's 0.33 while Balls a side is pressed), or that is not a number, stays as
+    /// it is. They feed a Bar Fight (`key_of`), so each change is a new fight; while a slider is held (`released`
+    /// false) nothing starts (`kick`), and letting it go starts Balance, then Find fights, for the settings it was
+    /// let go at (design 8.2).
     pub(super) fn set_bar_settings(&mut self, bar: BarSettings, released: bool) {
         let now = self.vm.draft.bar;
-        let share = |v: f64, now: f64| if v.is_nan() { now } else { v.clamp(0.0, 1.0) };
+        let share = |v: f64, now: f64| {
+            if v.is_nan() || v == now {
+                now
+            } else {
+                (v.clamp(0.0, 1.0) * SHARE_STEPS).round() / SHARE_STEPS
+            }
+        };
         self.vm.draft.bar = BarSettings {
             balls: bar.balls.clamp(BALLS.0, BALLS.1),
             cover: share(bar.cover, now.cover),

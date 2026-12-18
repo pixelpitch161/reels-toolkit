@@ -732,6 +732,9 @@ pub struct AppState {
     previews_asked: bool,
     /// The seed whose page the Page row's preview was asked for in the pictures' generation (`pictures.rs`).
     page_asked: Option<u64>,
+    /// The pictures' generation the match-up on screen began in: a page drawn for an earlier one is of other fighters,
+    /// another order or another game, and never shows (`pictures.rs`).
+    page_since: Gen,
     /// The generation the current fighters were described for (`DescribeFight`): a description for it or any
     /// later generation is of these fighters.
     described: Gen,
@@ -866,6 +869,7 @@ impl AppState {
             ribbon_fixed: false,
             previews_asked: false,
             page_asked: None,
+            page_since: 0,
             described: 0,
             run: queue_run::QueueRun::default(),
             failed_frame: None,

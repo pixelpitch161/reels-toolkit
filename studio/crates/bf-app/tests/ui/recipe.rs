@@ -5,7 +5,9 @@
 use bf_app::fixtures::recipe;
 use bf_app::model::desk::{RecipeRow, RightPanel};
 use bf_app::model::draft::ShowChoices;
+use bf_app::model::take::Frame;
 use bf_app::screens::{cards, desk, more, recipe as recipe_screen};
+use bf_app::seam::Event;
 use bf_app::state::{Action, AppState, ViewModel};
 use bf_core::fightfile::Game;
 use egui::accesskit::Role;
@@ -335,7 +337,8 @@ fn the_mode_row_switches_the_game() {
 }
 
 /// The Page row (design 8.2): the page before the first turn, and the Cover and Mix sliders with their ends in words.
-/// A drag is held until it is let go of; an arrow key steps and lets go.
+/// A drag is held until it is let go of, and the page stays on screen while each step's is drawn; an arrow key steps
+/// and lets go.
 #[test]
 fn the_page_row_holds_the_page_and_its_sliders() {
     let _gpu = gpu();
@@ -347,6 +350,18 @@ fn the_page_row_holds_the_page_and_its_sliders() {
         harness.state().log.contains(&Action::PageWanted),
         "Page asks for the page"
     );
+    // the page comes (nothing answers in a slot harness)
+    let r#gen = harness.state().state.vm.pictures.r#gen;
+    let frame = Frame {
+        w: 360,
+        h: 320,
+        rgb: vec![200; 360 * 320 * 3].into(),
+    };
+    harness
+        .state_mut()
+        .state
+        .apply(Event::PagePreview { r#gen, seed: 1, frame });
+    harness.run();
     for words in ["A few notes", "Lots", "All big notes", "All note heads"] {
         assert!(has(&harness, words), "{words}");
     }
@@ -385,7 +400,17 @@ fn the_page_row_holds_the_page_and_its_sliders() {
     assert_eq!(
         harness.state().state.vm.draft.bar.cover,
         1.0,
-        "the preview follows the drag"
+        "the drag moves the cover"
+    );
+    // each step is a new fight: its page is asked for, and the page shown stays until it comes
+    assert!(
+        harness.state().log.contains(&Action::PageWanted),
+        "the step's page: {:?}",
+        harness.state().log
+    );
+    assert!(
+        harness.state().state.vm.pictures.page.is_some(),
+        "the page stays on screen while the step's is drawn"
     );
     harness.drop_at(pos2(rect.max.x - 2.0, rect.center().y));
     harness.run();

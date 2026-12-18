@@ -193,6 +193,20 @@ fn work(fx: &[Effect]) -> usize {
     count(fx, is_auto_balance) + count(fx, is_measure) + count(fx, is_start_search)
 }
 
+/// The Page row's preview on screen: the seed it is the page of, and its shade (each page a test makes is one shade,
+/// so a failure prints no picture).
+fn page_shown(s: &AppState) -> Option<(u64, u8)> {
+    (s.vm.pictures.page.as_ref()).map(|page| (page.seed, page.frame.rgb[0]))
+}
+
+/// A page of one `shade`.
+fn page(shade: u8) -> Frame {
+    Frame {
+        rgb: vec![shade; 360 * 320 * 3].into(),
+        ..small(360, 320)
+    }
+}
+
 /// The Page row's sliders and the Fighters row's Balls a side (design 8.2): a Bar Fight's settings feed its fight.
 /// While a slider is held each step is a new fight (the old one's work stops, and the page preview is drawn again for
 /// it) but nothing is balanced, measured or searched; letting go starts Balance, then Find fights, for the settings let
@@ -219,7 +233,7 @@ fn slider_release_reruns() {
     assert_eq!(work(&fx), 0, "{fx:?}");
     let fx = s.dispatch(bar(3, 0.7, 0.5, false));
     assert_eq!((s.generation(), work(&fx)), (start + 2, 0), "{fx:?}");
-    // The page preview follows the drag: asked for the step shown, and dropped at the next step.
+    // The page preview follows the drag: asked for at each step, the step before's drawing stopped.
     let asks = picture_asks(&s.dispatch(Action::PageWanted));
     assert!(
         matches!(&asks[..], [Command::PagePreview { r#gen, draft, seed: 1 }]
@@ -229,13 +243,17 @@ fn slider_release_reruns() {
     let fx = s.dispatch(bar(3, 0.75, 0.5, false));
     assert_eq!(picture_asks(&fx), [Command::StopPictures]);
     assert_eq!(work(&fx), 0, "{fx:?}");
-    // An answer for the step before comes too late.
+    // A page the step before's drawing finished still comes, and shows until the step's own comes.
     s.apply(Event::PagePreview {
         r#gen: s.vm.pictures.r#gen - 1,
         seed: 1,
-        frame: small(360, 320),
+        frame: page(2),
     });
-    assert_eq!(s.vm.pictures.page, None);
+    assert_eq!(page_shown(&s), Some((1, 2)));
+    assert!(
+        !s.vm.pictures.page_is_current(s.vm.draft.seed),
+        "the step's own is still wanted"
+    );
 
     // Let go: Balance runs for the page let go at, then Find fights.
     let fx = s.dispatch(bar(3, 0.75, 0.5, true));
@@ -288,6 +306,60 @@ fn slider_release_reruns() {
     );
 }
 
+/// Ruling R45: Cover and Mix are set in twentieths, so the fight file says `cover = 0.3`, not the slider's
+/// 0.30000000000000004, and a share set on the desk is the same fight as a file's. Every position of the Page row's
+/// sliders writes a short decimal; a share that was not moved (Balls a side pressed with a file's 0.33) stays as it
+/// is.
+#[test]
+fn every_page_slider_position_writes_a_short_decimal() {
+    let short = |text: &str| text.split_once('.').is_some_and(|(_, decimals)| decimals.len() <= 2);
+    let mut s = ready();
+    s.dispatch(Action::SetGame(Game::BarFight));
+    // what the sliders give, pixel by pixel along a travel 200 wide, in twentieths as they move
+    let mut shares: Vec<f64> = (0..=200)
+        .map(|x| crate::widgets::slider::value_at(x as f32, (0.0, 1.0), 0.05, 0.0, 200.0))
+        .collect();
+    shares.dedup();
+    assert_eq!(shares.len(), 21, "{shares:?}");
+    assert!(
+        shares.iter().any(|v| !short(&format!("{v:?}"))),
+        "the slider's own values are not all short: {shares:?}"
+    );
+    let written = |s: &AppState, key: &str| {
+        let mut draft = s.vm.draft.clone();
+        draft.seed = Some(9120);
+        let toml = crate::engine::convert::fight_file(&draft)
+            .expect("a fight file")
+            .to_toml();
+        (toml.lines())
+            .find_map(|line| line.strip_prefix(key).map(str::to_string))
+            .expect(key)
+    };
+    for (k, &share) in shares.iter().enumerate() {
+        s.dispatch(bar(3, share, share, true));
+        for key in ["cover = ", "mix = "] {
+            let text = written(&s, key);
+            assert!(short(&text), "{key}{text}, set at {share:?}");
+            assert_eq!(
+                text.parse::<f64>(),
+                Ok(k as f64 / 20.0),
+                "{key}{text}, set at {share:?}"
+            );
+        }
+    }
+    // a file's share, not moved
+    s.vm.draft.bar.cover = 0.33;
+    s.dispatch(bar(2, 0.33, 0.5, true));
+    assert_eq!(
+        s.vm.draft.bar,
+        BarSettings {
+            balls: 2,
+            cover: 0.33,
+            mix: 0.5
+        }
+    );
+}
+
 /// The Page row's preview (design 8.2): asked for once per pictures' generation, once the fighters are described,
 /// of the selected seed, else the first fit, else seed 1; asked for again when another seed is selected. A boxing
 /// fight has no page.
@@ -311,13 +383,12 @@ fn the_page_preview_is_asked_for_once_per_generation() {
         "no seed yet: seed 1, {asks:?}"
     );
     assert_eq!(count(&s.dispatch(Action::PageWanted), is_page), 0, "once");
-    let page = small(360, 320);
     s.apply(Event::PagePreview {
         r#gen: s.vm.pictures.r#gen,
         seed: 1,
-        frame: page.clone(),
+        frame: page(1),
     });
-    assert_eq!(s.vm.pictures.page, Some((1, page.clone())));
+    assert_eq!(page_shown(&s), Some((1, 1)));
     assert_eq!(count(&s.dispatch(Action::PageWanted), is_page), 0, "drawn");
 
     // A list's first fit, at the next fight; a seed selected is drawn again, and only its page is kept.
@@ -349,27 +420,23 @@ fn the_page_preview_is_asked_for_once_per_generation() {
         matches!(&asks[..], [Command::PagePreview { seed, .. }] if *seed == fit),
         "{asks:?}"
     );
-    let late = Frame {
-        rgb: vec![7; 360 * 320 * 3].into(),
-        ..small(360, 320)
-    };
     s.apply(Event::PagePreview {
         r#gen: s.vm.pictures.r#gen,
         seed: 1,
-        frame: late,
+        frame: page(7),
     });
-    assert_eq!(s.vm.pictures.page, Some((1, page)), "a late page of seed 1 is not kept");
-    let other = small(360, 320);
+    assert_eq!(page_shown(&s), Some((1, 1)), "a late page of seed 1 is not kept");
     s.apply(Event::PagePreview {
         r#gen: s.vm.pictures.r#gen,
         seed: fit,
-        frame: other.clone(),
+        frame: page(2),
     });
-    assert_eq!(s.vm.pictures.page, Some((fit, other)));
+    assert_eq!(page_shown(&s), Some((fit, 2)));
 
-    // A new fight forgets the page; the next one's first fit is drawn.
+    // A new fight keeps the page on screen until its own comes; the next one's first fit is drawn.
     s.dispatch(bar(2, 0.5, 0.5, true));
-    assert_eq!(s.vm.pictures.page, None);
+    assert_eq!(page_shown(&s), Some((fit, 2)));
+    assert!(!s.vm.pictures.page_is_current(s.vm.draft.seed), "asked for again");
     searching(&mut s);
     s.apply(Event::Shortlist {
         r#gen: s.generation(),
@@ -380,4 +447,101 @@ fn the_page_preview_is_asked_for_once_per_generation() {
         matches!(&asks[..], [Command::PagePreview { seed, draft, .. }] if *seed == fit && draft.bar.balls == 2),
         "{asks:?}"
     );
+}
+
+/// A Cover or Mix slider dragged (design 8.2: the page preview changes as you drag). Each step is a new fight whose
+/// page is drawn again, and the page on screen stays until a newer one comes: a page the engine finished for an
+/// earlier step after a newer one was asked shows while nothing newer has come, and the newest replaces it; an older
+/// one never does. No arena changes the page. Another pair's page is another: the page goes, and a late one of the
+/// pair before never shows.
+#[test]
+fn a_held_step_keeps_the_page_shown() {
+    let mut s = ready();
+    s.dispatch(Action::SetGame(Game::BarFight));
+    described(&mut s);
+    s.dispatch(Action::PageWanted);
+    s.apply(Event::PagePreview {
+        r#gen: s.vm.pictures.r#gen,
+        seed: 1,
+        frame: page(1),
+    });
+    assert!(s.vm.pictures.page_is_current(s.vm.draft.seed));
+
+    // The slider held: each step a new fight, whose page is asked for; the page shown stays meanwhile.
+    s.dispatch(bar(3, 0.55, 0.5, false));
+    assert_eq!(page_shown(&s), Some((1, 1)), "the page stays on screen");
+    assert!(
+        !s.vm.pictures.page_is_current(s.vm.draft.seed),
+        "the step's own is wanted"
+    );
+    let asks = picture_asks(&s.dispatch(Action::PageWanted));
+    let first = s.vm.pictures.r#gen;
+    assert!(
+        matches!(&asks[..], [Command::PagePreview { r#gen, draft, seed: 1 }]
+            if *r#gen == first && draft.bar.cover == 0.55),
+        "{asks:?}"
+    );
+    s.dispatch(bar(3, 0.6, 0.5, false));
+    s.dispatch(Action::PageWanted);
+    s.dispatch(bar(3, 0.65, 0.5, false));
+    let asks = picture_asks(&s.dispatch(Action::PageWanted));
+    let last = s.vm.pictures.r#gen;
+    assert!(
+        matches!(&asks[..], [Command::PagePreview { r#gen, draft, seed: 1 }]
+            if *r#gen == last && draft.bar.cover == 0.65),
+        "{asks:?}"
+    );
+    assert_eq!(page_shown(&s), Some((1, 1)));
+
+    // The first step's page comes (the engine sends a page it finished after a newer one was asked): newer than the
+    // one shown, it shows while the newest is drawn.
+    s.apply(Event::PagePreview {
+        r#gen: first,
+        seed: 1,
+        frame: page(2),
+    });
+    assert_eq!(page_shown(&s), Some((1, 2)), "a page a step or two behind");
+    assert!(
+        !s.vm.pictures.page_is_current(s.vm.draft.seed),
+        "the newest is still wanted"
+    );
+    // The newest comes and replaces it; a page of an earlier step coming after it does not.
+    s.apply(Event::PagePreview {
+        r#gen: last,
+        seed: 1,
+        frame: page(3),
+    });
+    assert_eq!(page_shown(&s), Some((1, 3)), "the newest page");
+    assert!(s.vm.pictures.page_is_current(s.vm.draft.seed));
+    s.apply(Event::PagePreview {
+        r#gen: last - 1,
+        seed: 1,
+        frame: page(4),
+    });
+    assert_eq!(page_shown(&s), Some((1, 3)), "an older page after the newest");
+
+    // Let go where it was: the same fight, its page shown; Balance starts and nothing is drawn again.
+    let fx = s.dispatch(bar(3, 0.65, 0.5, true));
+    assert_eq!((count(&fx, is_auto_balance), s.vm.pictures.r#gen), (1, last), "{fx:?}");
+    assert!(picture_asks(&s.dispatch(Action::PageWanted)).is_empty());
+
+    // A new arena: the page is still the fight's.
+    s.dispatch(Action::SetVenue("ice_rink".to_string()));
+    assert_eq!(page_shown(&s), Some((1, 3)));
+    assert!(
+        s.vm.pictures.page_is_current(s.vm.draft.seed),
+        "no arena changes the page"
+    );
+    assert!(picture_asks(&s.dispatch(Action::PageWanted)).is_empty());
+
+    // Another pair: the page goes, and a late one of the pair before never shows.
+    let before = s.vm.pictures.r#gen;
+    s.dispatch(pick(1, "TUBA"));
+    assert_eq!(page_shown(&s), None, "the pair before's page");
+    s.apply(Event::PagePreview {
+        r#gen: before,
+        seed: 1,
+        frame: page(5),
+    });
+    assert_eq!(page_shown(&s), None, "a late page of the pair before");
 }

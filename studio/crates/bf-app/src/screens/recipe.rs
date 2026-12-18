@@ -881,23 +881,19 @@ fn show_choices(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// A Bar Fight's page (design 8.2): the page the fight is fought on before its first turn, at most `pictures_w` wide (a
-/// grey box while it is drawn), and under it the Cover and Mix sliders, each with its ends in words. The preview
-/// follows a drag, as each step is a new fight whose page is drawn again; Balance and Find fights run again when a
-/// slider is let go. The page shown is the chosen fight's, else the one asked for first (`AppState::page_wanted`).
+/// grey box until the first comes), and under it the Cover and Mix sliders, each with its ends in words. The preview
+/// follows a drag: each step is a new fight whose page is drawn again, and the page on screen stays until a newer one
+/// comes. Balance and Find fights run again when a slider is let go. The page wanted is the chosen fight's, else the
+/// one asked for first (`AppState::page_wanted`).
 fn page_section(ui: &mut Ui, vm: &ViewModel, pictures_w: f32, out: &mut Vec<Action>) {
-    let stale = match (&vm.pictures.page, vm.draft.seed) {
-        (None, _) => true,
-        (Some((shown, _)), Some(chosen)) => *shown != chosen,
-        (Some(_), None) => false,
-    };
-    if stale {
+    if !vm.pictures.page_is_current(vm.draft.seed) {
         out.push(Action::PageWanted);
     }
     let width = ui.available_width().min(pictures_w);
     let size = vec2(width, (width * PAGE_ASPECT).round());
     match &vm.pictures.page {
-        Some((_, frame)) => {
-            picture(ui, "recipe page", frame, size, PAGE_PREVIEW);
+        Some(page) => {
+            picture(ui, "recipe page", &page.frame, size, PAGE_PREVIEW);
         }
         None => {
             let (rect, response) = ui.allocate_exact_size(size, Sense::hover());

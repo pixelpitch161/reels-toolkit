@@ -12,7 +12,9 @@
 //!
 //! **One lane.** All run on one thread at a time, the newest request first. A request for an older generation than
 //! the newest one asked is dropped before it starts, and a newer generation stops the running one before its next
-//! picture; `StopPictures` stops the running one and drops every request waiting. A frame the render would refuse
+//! picture; `StopPictures` stops the running one and drops every request waiting. A page, once drawn, is sent even
+//! when it was stopped meanwhile: the desk shows it until a newer page comes (`state/pictures.rs`), so the Page row's
+//! preview follows a drag on Cover or Mix, a page as often as one is drawn. A frame the render would refuse
 //! (a shape that could not be drawn the way the reference does) is left out, never shown. A panic while drawing a
 //! card answers `CardFramesFailed`; the lane goes on with the next request.
 
@@ -231,7 +233,8 @@ fn draw(ctx: &Ctx, r: &Request, stopped: &dyn Fn() -> bool) {
         Job::Page { seed } => {
             let colors = r.draft.fighters.each_ref().map(|name| files::color_of(name));
             let page = bf_picture::page::preview::empty_page(seed, &r.draft.bar, colors);
-            if stopped() {
+            // sent even when a newer request stopped it: the desk shows it until a newer page comes
+            if ctx.stopping() {
                 return;
             }
             let frame = Frame {
@@ -489,5 +492,36 @@ mod tests {
         assert!(*frame.rgb != *other.data, "another page for other settings");
         drop(engine);
         std::fs::remove_dir(&root).expect("the engine left its temp folder empty");
+    }
+
+    /// A page is sent once drawn even when a newer request or `StopPictures` stopped it meanwhile (the desk shows it
+    /// until a newer page comes, so the Page row's preview follows a drag), but not once the engine is ending.
+    #[test]
+    fn a_stopped_page_is_still_sent() {
+        let (handle, side) = crate::seam::channel(Arc::new(|| {}));
+        let config = crate::engine::EngineConfig {
+            workers: 1,
+            paths: crate::store::Paths::under(std::path::Path::new("unused")),
+            clip: None,
+            search_limit: None,
+            search_stop: Some(200),
+        };
+        let ctx = Ctx::new(side.events.clone(), config);
+        let mut draft = posted_draft();
+        draft.game = bf_core::fightfile::Game::BarFight;
+        let page = Request {
+            r#gen: 2,
+            draft,
+            job: Job::Page { seed: 5 },
+        };
+        let stopped = || true;
+        draw(&ctx, &page, &stopped);
+        assert!(
+            matches!(handle.poll(), Some(Event::PagePreview { r#gen: 2, seed: 5, .. })),
+            "a stopped page is sent"
+        );
+        ctx.shutdown();
+        draw(&ctx, &page, &stopped);
+        assert!(handle.poll().is_none(), "nothing once the engine is ending");
     }
 }
