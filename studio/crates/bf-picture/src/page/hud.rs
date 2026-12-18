@@ -165,6 +165,14 @@ pub(crate) fn note(log: &mut DrawLog, [x0, y0, x1, y1]: [i32; 4], kind: Kind, in
     log.note(x0, y0, x1, y1, kind, info);
 }
 
+/// Where the damage number off the ball standing at the page point (`x`, `y`) hangs from on the screen through the
+/// camera `view`: the middle of its foot as it jumps off, 4 pixels over the ball, before the safe zone's edges move it.
+/// It rises from there.
+pub(crate) fn number_foot(view: (f64, f64, f64), x: f64, y: f64) -> (f64, f64) {
+    let (bx, by) = camera::to_screen(view, x, y);
+    (bx, by - BALL_R * view.2 - 4.0)
+}
+
 /// A side's HP as its total shows it: whole, and never 0 while it has any.
 fn shown_hp(hp: f64) -> i64 {
     if hp <= 0.0 { 0 } else { (hp.round() as i64).max(1) }
@@ -363,9 +371,9 @@ impl Hud {
             // the dark line outside the edge
             let (w, h) = (w + 2.0, h + 2.0);
             let ball = &pic.m.balls[n.ball];
-            let (bx, by) = camera::to_screen(view, ball.x, ball.y);
+            let (bx, foot) = number_foot(view, ball.x, ball.y);
             let rise = 14.0 * ease_out(u / (7.0 * F)) + 0.4 * u / F;
-            let top = (by - BALL_R * view.2 - 4.0 - h - rise).clamp(f64::from(UNDER_DOTS), f64::from(SAFE.3) - 2.0 - h);
+            let top = (foot - h - rise).clamp(f64::from(UNDER_DOTS), f64::from(SAFE.3) - 2.0 - h);
             let right = if top + h > f64::from(SAFE_BUTTONS.1) {
                 SAFE_BUTTONS.0
             } else {
