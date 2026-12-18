@@ -11,8 +11,10 @@ bf-core.workspace = true
 bf-picture.workspace = true
 bf-sound.workspace = true
 
-# The reader for studio/reference (dev support only), its sidecars' JSON values and the exceptions list.
+# The reader for studio/reference (dev support only), its sidecars' JSON values and the exceptions list; the fight
+# engine for the pinned Boxing frames (`tests/boxing_pins.rs`: the rework fight and the 60 fps recording).
 [dev-dependencies]
+bf-sim.workspace = true
 bf-testdata = { path = "../bf-testdata" }
 serde_json.workspace = true
 sha2.workspace = true
