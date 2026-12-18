@@ -351,6 +351,41 @@ impl DiveDraft {
         }
     }
 
+    /// The pair changes corners (`swap_sides`), and what belongs to a side goes with its fighter: a squad's counts,
+    /// mixed pairs' partners (with their locks), and the dice's or the hand's squares, the two sides' blocks swapped
+    /// and each square mirrored left to right, so each side keeps its formation on its new corner. A Free For All
+    /// is not cornered: its places stay, and the pair's two squares swap as they are, each fighter where it stood.
+    /// A preset start needs nothing; squares that are not one a fighter are left as they are.
+    pub fn swap_sides(&mut self) {
+        // the sides as they stand, before the swap
+        let settings = self.settings(&Default::default());
+        let side = settings.stage_side();
+        let heads = settings.heads();
+        let [left, right] = [0, 1].map(|i| settings.sides.get(i).map_or(0, Vec::len));
+        self.counts.swap(0, 1);
+        if self.kind == Kind::Pairs {
+            if self.places.len() < 2 {
+                self.places.resize(2, Place::default());
+            }
+            self.places.swap(0, 1);
+        }
+        let (Start::Dice(squares) | Start::Hand(squares)) = &mut self.start else {
+            return;
+        };
+        if squares.len() != heads {
+            return;
+        }
+        if self.kind == Kind::FreeForAll {
+            squares.swap(0, 1);
+            return;
+        }
+        let mirror = |[column, row]: [u8; 2]| [side.saturating_sub(1).saturating_sub(column), row];
+        *squares = (squares[left..left + right].iter())
+            .chain(&squares[..left])
+            .map(|&sq| mirror(sq))
+            .collect();
+    }
+
     /// The draft of a fight file's settings: the kind, a squad's counts, a Free For All's head count, the places
     /// from the sides beyond the pair (as set by hand), the stage and the start. What the kind does not use keeps
     /// its default.

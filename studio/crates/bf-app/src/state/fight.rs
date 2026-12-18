@@ -43,8 +43,9 @@ impl AppState {
     /// When what feeds the fight differs from what fed the current generation, a new generation begins: another
     /// game counts as other fighters do, so the match-up is described again, and as the drafted captions name the
     /// game (BAR FIGHT, #barfight), the new game's take the place of edited ones. A Stage Dive's other kind of match
-    /// or other fighters in its places count as other fighters too. When only the music settings changed and a seed
-    /// is chosen, a new take of that seed is asked for.
+    /// or other fighters in its places count as other fighters too, and so does any change to a Stage Dive whose
+    /// description found a problem (its start or counts may be what did not fit). When only the music settings
+    /// changed and a seed is chosen, a new take of that seed is asked for.
     pub(crate) fn refeed(&mut self, fx: &mut Vec<Effect>) {
         let Some(key) = self.fight_key() else {
             return;
@@ -53,7 +54,11 @@ impl AppState {
             let new_game = self.fed.as_ref().is_some_and(|fed| fed.game != key.game);
             let new_matchup = new_game
                 || self.fed.as_ref().is_none_or(|fed| {
-                    fed.fighters != key.fighters || fed.dive.as_ref().map(line_up) != key.dive.as_ref().map(line_up)
+                    fed.fighters != key.fighters
+                        || fed.dive.as_ref().map(line_up) != key.dive.as_ref().map(line_up)
+                        // a Stage Dive the description refused (a start or counts that do not fit) is asked again
+                        // once its settings change, as only the description lifts the problem
+                        || (self.vm.fight_problem.is_some() && fed.dive != key.dive)
                 });
             if new_game {
                 self.vm.draft.captions_edited = false;
@@ -354,9 +359,10 @@ impl AppState {
         }
     }
 
-    /// The fighters change corners; each keeps its handicap and, if it plays bass, the bass. When each order has a kit
-    /// config of its own (HORN against TROMBONE) and the draft is not a file that was opened, the match-up starts from
-    /// the new order's config instead (its handicap, parts and loop).
+    /// The fighters change corners; each keeps its handicap, if it plays bass the bass, and its Stage Dive side
+    /// (`DiveDraft::swap_sides`). When each order has a kit config of its own (HORN against TROMBONE) and the draft
+    /// is not a file that was opened, the match-up starts from the new order's config instead (its handicap, parts
+    /// and loop).
     pub(super) fn swap_sides(&mut self) {
         let d = &mut self.vm.draft;
         d.fighters.swap(0, 1);
@@ -364,6 +370,8 @@ impl AppState {
         d.bass = d.bass.map(|side| 1 - side);
         // the requester picked a fighter, not a corner
         d.request.pick = d.request.pick.map(|side| 1 - side);
+        // a Stage Dive's sides go with their fighters (kept whatever the game, as the draft keeps them)
+        d.dive.swap_sides();
         let now = self.vm.draft.fighters.clone();
         let before = [now[1].clone(), now[0].clone()];
         // both orders written apart: the other order is another kit config, not this one swapped
