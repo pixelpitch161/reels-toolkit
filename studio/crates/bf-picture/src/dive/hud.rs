@@ -64,6 +64,8 @@ const PILL_W: f64 = 38.0;
 const PILL_STEP: f64 = 42.0;
 const SMALL_W: f64 = 12.0;
 const SMALL_STEP: f64 = 15.0;
+/// How far a lit pill's pop stands out from its plate's sides at most.
+const POP_OUT: f64 = 8.0;
 /// A locked pill's plate: its side's colour, faint.
 const LOCKED_TINT: f64 = 0.22;
 /// A worded set's first pill's middle from its side's end of the bar.
@@ -828,8 +830,7 @@ impl TopBar {
                     (ink_text, a_text) = (INK, 1.0);
                     let pop = seg(t, at, at + 0.5);
                     if at > 0.05 && pop < 1.0 {
-                        let c = (mid, PILL_Y + PILL_H / 2.0);
-                        pen.ring(c, w / 2.0 + 10.0 * pop, 2.0, WHITE, 1.0 - pop);
+                        pop_bracket(pen, x, w, POP_OUT * pop, 1.0 - pop);
                     }
                 }
                 FIRED => {
@@ -843,7 +844,9 @@ impl TopBar {
             }
             let b = write(pen, word, 2, (mid, PILL_Y + 1.0), Align::Centre, ink_text, None, a_text);
             note(log.as_deref_mut(), b, word);
-            if st == FIRED {
+            // a one-letter pill is not struck through: the stroke over its letter would read as another one
+            // ("2" as "Z", "3" as "B"); its grey plate and letter say it is spent
+            if st == FIRED && !p.small {
                 pen.line(
                     (x + 2.0, PILL_Y + PILL_H - 2.0),
                     (x + w - 2.0, PILL_Y + 2.0),
@@ -851,12 +854,29 @@ impl TopBar {
                     [138.0, 136.0, 154.0],
                     0.9,
                 );
+            }
+            if st == FIRED {
                 let fire = 1.0 - seg(t, at, at + 0.45);
                 if fire > 0.0 {
-                    pen.rrect(x - 2.0, PILL_Y - 2.0, w + 4.0, PILL_H + 4.0, 4.0, WHITE, fire);
+                    // round the plate, down to a pixel above the bar's foot
+                    pen.rrect(x - 2.0, PILL_Y - 2.0, w + 4.0, TOP_BAR - PILL_Y + 1.0, 4.0, WHITE, fire);
                 }
             }
         }
+    }
+}
+
+/// A lit pill's pop: white brackets at the sides of its plate (`x` its left, `w` wide) standing `g` out from it,
+/// no higher or lower than the plate, so it keeps off the tokens' row and on the bar ([`TOP_BAR`]).
+fn pop_bracket(pen: &mut Pen, x: f64, w: f64, g: f64, a: f64) {
+    const LW: f64 = 2.0;
+    const TICK: f64 = 3.0;
+    // the lines' round ends reach half their width past their ends, and a pixel of their soft edge
+    let (top, foot) = (PILL_Y + LW / 2.0, PILL_Y + PILL_H - LW / 2.0 - 1.0);
+    for (side, inward) in [(x - g, TICK), (x + w + g, -TICK)] {
+        pen.line((side + inward, top), (side, top), LW, WHITE, a);
+        pen.line((side, top), (side, foot), LW, WHITE, a);
+        pen.line((side, foot), (side + inward, foot), LW, WHITE, a);
     }
 }
 
@@ -1087,5 +1107,84 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The stills' minor: a lit pill's pop and a fired one's flash keep on the bar, nothing of them under its foot
+    /// ([`TOP_BAR`]) over the ribbon's band, at every pill's change until the K.O. (Under the pill and as far out
+    /// as its pop, away from a fallen token's shards, which fall past the bar's foot for a moment.)
+    #[test]
+    fn pills_pop_and_flash_on_the_bar() {
+        let mut seen = 0;
+        for m in matches() {
+            let bar = TopBar::new(m, &names(m));
+            for &(at, set, slot, _) in &bar.pill_log {
+                let p = &bar.pills[set];
+                let reach = p.w / 2.0 + POP_OUT + 3.0;
+                let xs = (p.xs[slot] - reach).max(0.0) as usize..((p.xs[slot] + reach) as usize).min(W);
+                for dt in [0.0, 0.03, 0.08, 0.15, 0.25, 0.35, 0.45] {
+                    let t = at + dt;
+                    // a fallen token's shards fall past the bar's foot for a moment
+                    let shards = bar.outs.iter().any(|&(_, o)| t >= o && t < o + 1.0);
+                    if at < 0.05 || shards || m.t_ko.is_some_and(|k| t >= k) {
+                        continue;
+                    }
+                    let (img, _) = bar_at(m, &names(m), t);
+                    for y in TOP_BAR as usize..img.h {
+                        for x in xs.clone() {
+                            assert!(
+                                img.px(x, y).iter().all(|&c| c == 0),
+                                "{:?} at {t:.2} ({at:.2}+{dt}): the bar at ({x}, {y}) {:?}",
+                                m.kind,
+                                img.px(x, y)
+                            );
+                        }
+                    }
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 50, "{seen} pill changes");
+    }
+
+    /// R5: a fired one-letter pill (a Free For All's) shows its own letter alone on its grey plate, no stroke over
+    /// it, so a "2" never reads as "Z" nor a "3" as "B".
+    #[test]
+    fn fired_letters_read_as_themselves() {
+        let mut seen = 0;
+        for m in matches() {
+            let bar = TopBar::new(m, &names(m));
+            for &(at, set, slot, st) in &bar.pill_log {
+                let p = &bar.pills[set];
+                let t = at + 0.6;
+                if st != FIRED || !p.small || m.t_ko.is_some_and(|k| t >= k) || bar.pill_at(set, slot, t).0 != FIRED {
+                    continue;
+                }
+                let (img, log) = bar_at(m, &names(m), t);
+                let word = ["2", "3", "L"][slot];
+                let b = log
+                    .boxes
+                    .iter()
+                    .find(|b| b.info == word && (f64::from(b.x0 + b.x1) / 2.0 - p.xs[slot]).abs() <= 1.0)
+                    .expect("the fired pill's letter");
+                let glyph = mask(word, 2);
+                for y in b.y0..b.y1 {
+                    for x in b.x0..b.x1 {
+                        let px = img.px(x as usize, y as usize);
+                        let on = glyph.row((y - b.y0) as usize)[(x - b.x0) as usize] != 0;
+                        let near = |c: V3| px.iter().zip(c).all(|(&a, b)| (f64::from(a) - b).abs() <= 2.0);
+                        if on {
+                            assert!(near(USED_TEXT), "{word} at ({x}, {y}): {px:?}");
+                        } else {
+                            assert!(
+                                near(USED) || near(BAR_BG),
+                                "{word} at ({x}, {y}): {px:?} beside the letter"
+                            );
+                        }
+                    }
+                }
+                seen += 1;
+            }
+        }
+        assert!(seen > 3, "{seen} fired letters");
     }
 }

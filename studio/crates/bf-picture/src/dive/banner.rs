@@ -19,7 +19,7 @@ use bf_stagedive::lineup::Kind as MatchKind;
 use bf_stagedive::record::{Match, TurnPlay};
 
 use super::camera::{CamKey, LED_AFTER, LED_BEFORE, WALL_SHOWN, cam_at, picture_time};
-use super::fighters::{BallLook, Fighters, ball, seg};
+use super::fighters::{BallLook, Fighters, ball, ring_radius, ring_width, seg};
 use super::hud::{GOLD, screen};
 use super::pen::{Pen, View};
 use super::sprites::BallSprites;
@@ -54,6 +54,9 @@ const GOLD_BRIGHT: f64 = 0.5;
 const GOLD_SAT: f64 = 0.25;
 /// A takeover whose colour would read as gold fills the wall with its own hue at this brightness: a deep bronze.
 const DEEP: f64 = 0.38;
+/// Ruling 51: a side banner shows only where the LED wall's top on the screen is at most this far under the
+/// ribbon's top ([`TOP_BAR`]) in every frame of its window, so the ribbon lies over the wall.
+const OVER_WALL: f64 = 4.0;
 /// The side banner's ribbon is at most this high: it keeps inside the wall's strip the camera keeps.
 const RIBBON_MOST: f64 = WALL_SHOWN - 2.0;
 
@@ -174,10 +177,23 @@ pub(super) fn take_colour(ring: V3) -> V3 {
 
 /// The side banner's size for a name: its words' mask, the ribbon's width and height.
 fn sized(name: &str, low: bool) -> (Img<u8>, f64, f64) {
-    let scale: u32 = if low && name.chars().count() <= 14 { 3 } else { 2 };
-    let mask = font::text_mask(name, scale);
+    let big = low && name.chars().count() <= 14 && fits_ribbon(7.0 * 3.0, ribbon_h(7.0 * 3.0));
+    let mask = font::text_mask(name, if big { 3 } else { 2 });
     let (tw, th) = (mask.w as f64, mask.h as f64);
-    (mask, (tw + 68.0).max(150.0), (th + 14.0).min(RIBBON_MOST))
+    (mask, (tw + 68.0).max(150.0), ribbon_h(th))
+}
+
+/// A ribbon's height for words `th` high: a margin round them, at most [`RIBBON_MOST`].
+fn ribbon_h(th: f64) -> f64 {
+    (th + 14.0).min(RIBBON_MOST)
+}
+
+/// Whether words `th` high (with their one-pixel edge above and edge and shadow below) stand in a ribbon `hgt`
+/// high, as [`words_box`] places them, a clear pixel row from its stripe along the top (3 rows) and its foot line
+/// (the row 3 above its foot).
+fn fits_ribbon(th: f64, hgt: f64) -> bool {
+    let ty = ((hgt - th) / 2.0).round();
+    ty - 1.0 >= 4.0 && ty + th + 2.0 <= hgt - 4.0
 }
 
 /// The ribbon's box `(x0, y0, x1, y1)` on the screen, `wd` wide and `hgt` high at `y`, standing still.
@@ -200,7 +216,9 @@ fn words_box(mask: &Img<u8>, left: bool, y: f64, hgt: f64) -> (i32, i32, i32, i3
 
 /// The side banner's one showing for the special `name` whose one is `one`: the takeover's whole window
 /// ([`LED_BEFORE`] before to [`LED_AFTER`] after, cut at `ko`), if in every frame of it the camera `keys` keep its
-/// ribbon (still, under the top bar) over the LED wall (so off the floor and the catches in the crowd below it) and
+/// ribbon (still, under the top bar) over the LED wall (Ruling 51: the wall's top on screen at most [`OVER_WALL`]
+/// under the ribbon's top, so not over the sky or the speakers; its foot above the wall's, so off the floor and the
+/// catches in the crowd below it) and
 /// clear of every fighter's ball (one hopping high off the back row can reach up into the wall's strip), and its
 /// words inside the safe zone. None otherwise, or when the window is too short to read.
 fn showing(on: &Filmed, one: f64, ko: f64, name: &str, low: bool, left: bool) -> Option<Showing> {
@@ -225,7 +243,8 @@ fn showing(on: &Filmed, one: f64, ko: f64, name: &str, low: bool, left: bool) ->
             let (cx, cy, z) = cam_at(on.keys, t);
             let view = View::frame(cx, cy, z);
             let tp = picture_time(on.m, t);
-            rb.3 <= view.at((0.0, on.geo.led_bottom())).1
+            view.at((0.0, LED_TOP)).1 <= TOP_BAR + OVER_WALL
+                && rb.3 <= view.at((0.0, on.geo.led_bottom())).1
                 && (0..on.m.fighters.len()).all(|who| {
                     on.fighters.ball(who, tp).is_none_or(|(c, r)| {
                         let ((x, y), ring) = (view.at(c), r * BALL_OUT * z);
@@ -246,6 +265,13 @@ struct Filmed<'a> {
     keys: &'a [CamKey],
     fighters: &'a Fighters,
 }
+
+/// The takeover's portraits keep this far (screen pixels) inside the part of the wall they stand in.
+const PORTRAIT_PAD: f64 = 2.0;
+/// A takeover's portrait smaller than this radius on the screen is left out, and one up to [`PORTRAIT_FADE`] bigger
+/// fades as it shrinks towards it.
+const PORTRAIT_LEAST: f64 = 7.0;
+const PORTRAIT_FADE: f64 = 5.0;
 
 /// The largest font pixel of a special's name on the wall, in world pixels.
 const TAKE_CELL: f64 = 4.0;
@@ -329,17 +355,58 @@ impl Banners {
         }
         let r = (22.0 + 6.0 * boom).min((y1 - y0) * 0.38);
         let k = self.geo.k();
+        let view = pen.view();
         for x in [84.0, 276.0] {
+            let Some((y, r)) = self.portrait(e, &view, (x, my), r) else {
+                continue;
+            };
+            // a portrait made small by the room fades out before it is left out
+            let fade = seg(r * view.z, PORTRAIT_LEAST, PORTRAIT_LEAST + PORTRAIT_FADE);
             let look = BallLook {
                 col: own,
                 ring,
                 angle: 0.0,
                 squash: 1.0,
-                alpha: u,
+                alpha: u * fade,
                 white: 0.0,
             };
-            ball(pen, sprites.get(e.who), (x, my), r, k, &look);
+            ball(pen, sprites.get(e.who), (x, y), r, k, &look);
         }
+    }
+
+    /// Where a portrait of the takeover `e`'s fighter stands on the wall seen through `view` (R2): its middle's
+    /// height and its radius in the world, from its place `at` with radius `r`, moved down and made smaller as need
+    /// be so it stands whole with its ring in the part of the wall that shows below the top bar, and below the side
+    /// banner's ribbon or the wall's own words (whichever names the special) where they stand above it. None where
+    /// that leaves no room for it.
+    fn portrait(&self, e: &Take, view: &View, at: (f64, f64), r: f64) -> Option<(f64, f64)> {
+        let k = self.geo.k();
+        let edge = ring_radius(0.0, k) + ring_width(k) / 2.0;
+        let sx = view.at(at).0;
+        let wide = (r + edge) * view.z;
+        // the name's box on the screen, across and its foot
+        let name = match e.showing {
+            Some(_) => {
+                let (_, wd, hgt) = sized(&e.name, e.low);
+                let rb = ribbon_box(!e.right, wd, TOP_BAR, hgt);
+                Some((rb.0, rb.2, rb.3))
+            }
+            None => self
+                .name_words(e, view)
+                .map(|w| (f64::from(w.bx[0]), f64::from(w.bx[2]), f64::from(w.bx[3]))),
+        };
+        let under = name
+            .filter(|&(x0, x1, _)| sx + wide > x0 && sx - wide < x1)
+            .map_or(TOP_BAR, |(_, _, foot)| foot.max(TOP_BAR));
+        let top = view.at((0.0, LED_TOP)).1.max(under) + PORTRAIT_PAD;
+        let foot = view.at((0.0, self.geo.led_bottom())).1.min(view.h) - PORTRAIT_PAD;
+        let r = r.min((foot - top) / 2.0 / view.z - edge);
+        if r * view.z < PORTRAIT_LEAST {
+            return None;
+        }
+        let reach = (r + edge) * view.z;
+        let y = view.at(at).1.max(top + reach).min(foot - reach);
+        Some((view.cy + (y - view.h / 2.0) / view.z, r))
     }
 
     /// The takeover's name at `t` on the frame `img`, over the world (so nothing on the stage covers it): across the
@@ -386,30 +453,52 @@ impl Banners {
         })
     }
 
-    /// The side banner (N4) at `t` on the frame `img`, its words filed in `log`.
-    pub fn draw_banner(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, rings: &[V3]) {
-        let Some((e, show)) = self
+    /// The side banner showing at `t`: its special, its showing, how far it has flown in (0 out of the frame, 1
+    /// standing) and how far across it stands from its place, in screen pixels.
+    fn flown(&self, t: f64) -> Option<(&Take, Showing, f64, f64)> {
+        let (e, show) = self
             .takes
             .iter()
-            .find_map(|e| e.showing.filter(|s| t >= s.t_in && t < s.t_out).map(|s| (e, s)))
-        else {
+            .find_map(|e| e.showing.filter(|s| t >= s.t_in && t < s.t_out).map(|s| (e, s)))?;
+        let (u, hold) = (t - show.t_in, show.t_out - show.t_in);
+        let (_, wd, _) = sized(&e.name, e.low);
+        let k = ease_out(u / 0.14) * (1.0 - ease_in((u - (hold - 0.2)) / 0.2));
+        let off = (1.0 - k) * wd;
+        Some((e, show, k, if e.right { off } else { -off }))
+    }
+
+    /// The box `(x0, y0, x1, y1)` the side banner's words are drawn in at `t`, if they are: they ride on the
+    /// ribbon as it flies in and out (R3: the name stays on it until it has left the frame).
+    #[cfg(test)]
+    pub(super) fn banner_words_at(&self, t: f64) -> Option<(i32, i32, i32, i32)> {
+        let (e, _, k, dx) = self.flown(t)?;
+        let (mask, _, hgt) = sized(&e.name, e.low);
+        let (x0, y0, x1, y1) = words_box(&mask, !e.right, TOP_BAR, hgt);
+        let dx = dx.round() as i32;
+        (k > 0.0).then_some((x0 + dx, y0, x1 + dx, y1))
+    }
+
+    /// The side banner (N4) at `t` on the frame `img`, its words filed in `log` while it stands still. Its words
+    /// ride on it as it flies in and out.
+    pub fn draw_banner(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, rings: &[V3]) {
+        let Some((e, show, k, dx)) = self.flown(t) else {
             return;
         };
-        let (u, hold) = (t - show.t_in, show.t_out - show.t_in);
         let left = !e.right;
         let (mask, wd, hgt) = sized(&e.name, e.low);
         let y = TOP_BAR;
-        let k = ease_out(u / 0.14) * (1.0 - ease_in((u - (hold - 0.2)) / 0.2));
-        let off = (1.0 - k) * -wd;
-        let mx = |x: f64| if left { x + off } else { W as f64 - (x + off) };
+        let mx = |x: f64| if left { x + dx } else { W as f64 - x + dx };
         let col = rings.get(e.who).copied().unwrap_or([200.0; 3]);
         let body = ribbon(img, &mx, wd, y, hgt, col);
-        if k > 0.85 {
+        if k > 0.0 {
             let (x0, y0, x1, y1) = words_box(&mask, left, y, hgt);
-            font::stamp(img, &mask, x0, y0, [255, 255, 255], Some(font::OUTLINE), true, 1.0);
-            log.note(x0, y0, x1, y1, Kind::Caption, &e.name);
+            let dx = dx.round() as i32;
+            font::stamp(img, &mask, x0 + dx, y0, [255, 255, 255], Some(font::OUTLINE), true, 1.0);
+            if dx == 0 {
+                log.note(x0, y0, x1, y1, Kind::Caption, &e.name);
+            }
         }
-        ribbon_flash(img, &body, u);
+        ribbon_flash(img, &body, t - show.t_in);
     }
 }
 
@@ -473,8 +562,9 @@ mod tests {
 
     /// Ruling 47: every special's side banner, where it shows, stands just under the top bar for the takeover's
     /// whole window (flying in and out at its ends), its ribbon at most [`RIBBON_MOST`] high and over the LED wall
-    /// the camera keeps in every frame, its words inside the safe zone in one place; while it shows the wall has no
-    /// words of its own (the banner is its name); nothing from the K.O. on. At 30 and 60 frames a second.
+    /// the camera keeps in every frame (Ruling 51: the wall's top at most [`OVER_WALL`] under the ribbon's top),
+    /// its words inside the safe zone in one place; while it shows the wall has no words of its own (the banner is
+    /// its name); nothing from the K.O. on. At 30 and 60 frames a second.
     #[test]
     fn every_banner_is_the_walls_name_under_the_bar() {
         let (mut named, mut takes) = (0usize, 0usize);
@@ -515,6 +605,12 @@ mod tests {
                             ribbon.3
                         );
                         let (cx, cy, z) = cam_at(&keys, t);
+                        let wall_top = View::frame(cx, cy, z).at((0.0, LED_TOP)).1;
+                        assert!(
+                            wall_top <= TOP_BAR + OVER_WALL + 1e-9,
+                            "match {i} {} at {t:.3}: the wall's top at {wall_top:.1}, the ribbon over the sky",
+                            e.name
+                        );
                         let mut img: Rgb8 = Img::new(W, crate::config::H, 3);
                         let mut wall = DrawLog::new();
                         banners.draw_led_words(&mut img, &mut wall, &View::frame(cx, cy, z), t);
@@ -544,6 +640,139 @@ mod tests {
             100.0 * named as f64 / takes as f64
         );
         assert!(named * 10 >= takes * 9, "{named} of {takes} specials have a banner");
+    }
+
+    /// R3: a side banner's name rides on its ribbon as it flies in and out, at least half of it on the screen
+    /// from the moment it has flown in until the ribbon is half way out (so no frame of the takeover is nameless:
+    /// the wall's own words stay hidden while the banner shows).
+    #[test]
+    fn the_banner_keeps_its_name_until_it_has_flown_out() {
+        let mut seen = 0;
+        for (i, m) in matches().iter().chain([cracking()]).enumerate() {
+            let geo = Geo::new(m.stage);
+            let banners = Banners::new(m, &geo, &cam_plan(m), &Fighters::new(m, &geo));
+            for e in &banners.takes {
+                let Some(s) = e.showing else { continue };
+                let (mask, _, _) = sized(&e.name, e.low);
+                let mut f = (s.t_in * FPS).ceil() as i64;
+                while (f as f64) / FPS < s.t_out {
+                    let t = f as f64 / FPS;
+                    f += 1;
+                    let (_, _, k, _) = banners.flown(t).expect("the banner shows");
+                    let words = banners.banner_words_at(t);
+                    assert_eq!(
+                        words.is_some(),
+                        k > 0.0,
+                        "match {i} {} at {t:.3}: words on the ribbon",
+                        e.name
+                    );
+                    if t >= s.t_in + 0.14 && t < s.t_out - 0.1 {
+                        let (x0, _, x1, _) = words.unwrap();
+                        let shows = x1.min(W as i32) - x0.max(0);
+                        assert!(
+                            2 * shows >= mask.w as i32,
+                            "match {i} {} at {t:.3}: {shows} px of its name on the screen",
+                            e.name
+                        );
+                        seen += 1;
+                    }
+                }
+            }
+        }
+        assert!(seen > 1000, "{seen} frames");
+    }
+
+    /// Ruling 47 and the stills' "crowded LOW": a banner's words keep a clear pixel row from its ribbon's stripe
+    /// and its foot line (a LOW name is scale 2 where scale 3 would crowd them), for every kit's specials.
+    #[test]
+    fn banner_words_keep_clear_of_the_ribbons_lines() {
+        let mut names: Vec<(String, bool)> = Vec::new();
+        for k in bf_stagedive::kit::KITS {
+            for sp in k.specials {
+                names.push((sp.name.to_string(), sp.level == Level::Low));
+            }
+        }
+        assert!(names.iter().any(|n| n.1), "a LOW special");
+        for (name, low) in names {
+            let (mask, _, hgt) = sized(&name, low);
+            let (_, y0, _, y1) = words_box(&mask, true, TOP_BAR, hgt);
+            // the words' edge above (a row) and edge and shadow below (two rows)
+            let (top, foot) = (f64::from(y0 - 1), f64::from(y1 + 2));
+            assert!(top >= TOP_BAR + 4.0, "{name}: words from {top} on the stripe");
+            assert!(
+                foot <= TOP_BAR + hgt - 4.0,
+                "{name}: words to {foot} on the foot line ({hgt} high)"
+            );
+        }
+    }
+
+    /// R2: the takeover's portraits stand whole in the part of the wall that shows, below the top bar and never
+    /// under the special's name (the side banner's ribbon or the wall's own words), or are left out of a frame with
+    /// no room for them; at 30 and 60 frames a second.
+    #[test]
+    fn takeover_portraits_stand_clear_of_the_bar_and_the_ribbon() {
+        let (mut shown, mut left_out) = (0usize, 0usize);
+        for (i, m) in matches().iter().chain([cracking()]).chain(every_kit()).enumerate() {
+            let geo = Geo::new(m.stage);
+            let keys = cam_plan(m);
+            let banners = Banners::new(m, &geo, &keys, &Fighters::new(m, &geo));
+            let k = geo.k();
+            let (y0, y1) = (LED_TOP, geo.led_bottom());
+            for e in &banners.takes {
+                for fps in [30.0, 60.0] {
+                    let mut f = ((e.one - LED_BEFORE) * fps).ceil() as i64;
+                    while (f as f64) / fps < e.end {
+                        let t = f as f64 / fps;
+                        f += 1;
+                        let (cx, cy, z) = cam_at(&keys, t);
+                        let view = View::frame(cx, cy, z);
+                        // the name's box: the ribbon, or the wall's own words
+                        let name = match e.showing {
+                            Some(_) => {
+                                let (_, wd, hgt) = sized(&e.name, e.low);
+                                Some(ribbon_box(!e.right, wd, TOP_BAR, hgt))
+                            }
+                            None => banners.name_words(e, &view).map(|w| {
+                                let b = w.bx.map(f64::from);
+                                (b[0], b[1], b[2], b[3])
+                            }),
+                        };
+                        for x in [84.0, 276.0] {
+                            let r_most = 28.0f64.min((y1 - y0) * 0.38);
+                            let Some((my, r)) = banners.portrait(e, &view, (x, (y0 + y1) / 2.0), r_most) else {
+                                left_out += 1;
+                                continue;
+                            };
+                            shown += 1;
+                            let reach = (ring_radius(r, k) + ring_width(k) / 2.0) * z;
+                            let (sx, sy) = view.at((x, my));
+                            assert!(
+                                sy - reach >= TOP_BAR.max(view.at((0.0, LED_TOP)).1) - 1e-9,
+                                "match {i} {} at {t:.3}: a portrait from {:.1} under the bar or off the wall",
+                                e.name,
+                                sy - reach
+                            );
+                            assert!(
+                                sy + reach <= view.at((0.0, y1)).1 + 1e-9,
+                                "match {i} {} at {t:.3}: a portrait below the wall",
+                                e.name
+                            );
+                            if let Some((nx0, _, nx1, ny1)) = name {
+                                assert!(
+                                    sx + reach <= nx0 || sx - reach >= nx1 || sy - reach >= ny1 - 1e-9,
+                                    "match {i} {} at {t:.3}: a portrait at ({sx:.1}, {sy:.1}) r {:.1} under its name {name:?}",
+                                    e.name,
+                                    r * z
+                                );
+                            }
+                            assert!(r * z >= PORTRAIT_LEAST - 1e-9);
+                        }
+                    }
+                }
+            }
+        }
+        eprintln!("takeover frames with portraits: {shown}, without: {left_out}");
+        assert!(shown > 1000, "{shown} frames with portraits");
     }
 
     /// A takeover never fills the wall with the K.O.'s gold: side A's yellow turns deep, other colours stay.
