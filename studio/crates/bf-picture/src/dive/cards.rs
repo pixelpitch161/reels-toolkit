@@ -521,9 +521,30 @@ impl Cards {
         } else {
             return;
         };
+        let (flying, on_card) = self.flyers(t, opening, cam, fighters, places);
+        if a > 0.0 {
+            self.card(img, log, t, a, opening, &on_card, paint);
+        }
+        let mut pen = Pen::new(img, screen());
+        for (f, at, r) in flying {
+            paint.ball(&mut pen, f, at, r, 1.0);
+        }
+    }
+
+    /// The line-up card's fighters at `t` (`opening` in bar 1, else the last bar): each flying one's middle and
+    /// radius on the screen, and which stand on the card. `cam` is the camera's view, `fighters` and `places` say
+    /// where the fighters are on the stage.
+    fn flyers(
+        &self,
+        t: f64,
+        opening: bool,
+        cam: &View,
+        fighters: &Fighters,
+        places: &Places,
+    ) -> (Vec<Flyer>, Vec<bool>) {
         let n = self.sides.len();
         // which fighters are on the card, and which are flying
-        let mut flying: Vec<(usize, f64, (f64, f64), f64)> = Vec::new();
+        let mut flying: Vec<Flyer> = Vec::new();
         let mut on_card = vec![true; n];
         for (f, card) in on_card.iter_mut().enumerate() {
             let Some((world, r)) = fighters.ball(f, if opening { self.bar } else { self.last }) else {
@@ -547,18 +568,12 @@ impl Cards {
                 } else {
                     (stage_at, self.layout.spots[f], stage_r, self.layout.r)
                 };
-                let at = (p.0 + (q.0 - p.0) * u, p.1 + (q.1 - p.1) * u - 70.0 * bump(u));
-                flying.push((f, u, at, rp + (rq - rp) * u));
+                let r = rp + (rq - rp) * u;
+                flying.push((f, fly_at(p, q, u, r), r));
             }
             *card = if opening { t < from } else { t >= to };
         }
-        if a > 0.0 {
-            self.card(img, log, t, a, opening, &on_card, paint);
-        }
-        let mut pen = Pen::new(img, screen());
-        for (f, _, at, r) in flying {
-            paint.ball(&mut pen, f, at, r, 1.0);
-        }
+        (flying, on_card)
     }
 
     /// The card itself in `a`: `on_card` says which fighters stand on it; `opening` whether this is bar 1 (with the
@@ -805,6 +820,20 @@ const RING_OUT: f64 = ring_radius(1.0, TOKEN_K) + ring_width(TOKEN_K) / 2.0;
 /// The gap kept between neighbouring balls' rings on the card.
 const RING_GAP: f64 = 6.0;
 
+/// A fighter flying off or onto the line-up card: who, its middle and radius on the screen.
+type Flyer = (usize, (f64, f64), f64);
+
+/// A token flying between `p` and `q` (screen), `u` of the way, `r` its radius now: on a straight line lifted in an
+/// arc of [`FLY_LIFT`] at its top, but never so high that it or its ring reaches the top bar (its pills, R4).
+fn fly_at(p: (f64, f64), q: (f64, f64), u: f64, r: f64) -> (f64, f64) {
+    let y = p.1 + (q.1 - p.1) * u;
+    let room = (y - TOP_BAR - RING_OUT * r - 1.0).max(0.0);
+    (p.0 + (q.0 - p.0) * u, y - (FLY_LIFT * bump(u)).min(room))
+}
+
+/// How high a flying token's arc lifts it at its top, where the top bar leaves room.
+const FLY_LIFT: f64 = 70.0;
+
 /// The largest ball radius whose rings keep [`RING_GAP`] apart at `step` from middle to middle.
 fn apart_r(step: f64) -> f64 {
     (step - RING_GAP) / (2.0 * RING_OUT)
@@ -881,6 +910,7 @@ fn winner(m: &Match, f: usize) -> Winner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dive::camera::{cam_at, cam_plan};
     use crate::dive::tests::matches;
 
     fn cards(m: &Match, request: bool) -> Cards {
@@ -1034,5 +1064,39 @@ mod tests {
                 assert!(l.r >= 8.0, "match {i}: balls of radius {:.1}", l.r);
             }
         }
+    }
+
+    /// R4: the line-up card's flying tokens, with their rings, never reach the top bar (its LV2, LV3 and LOW pills),
+    /// flying off the card in bar 1 or back onto it over the last bar, at 60 frames a second.
+    #[test]
+    fn flying_tokens_keep_under_the_bar() {
+        let mut seen = 0;
+        for (i, m) in matches().iter().enumerate() {
+            let geo = Geo::new(m.stage);
+            let c = cards(m, i % 2 == 1);
+            let mut fighters = Fighters::new(m, &geo);
+            let (from, until) = c.on_stage();
+            fighters.show_between(from, until);
+            let places = Places::new(m);
+            let keys = cam_plan(m);
+            let mut f = 0;
+            while f64::from(f) / 60.0 < 61.0 {
+                let t = f64::from(f) / 60.0;
+                f += 1;
+                let opening = t < c.bar;
+                if !opening && t < c.last {
+                    continue;
+                }
+                let (cx, cy, z) = cam_at(&keys, t);
+                for (who, (x, y), r) in c.flyers(t, opening, &View::frame(cx, cy, z), &fighters, &places).0 {
+                    assert!(
+                        y - RING_OUT * r >= TOP_BAR,
+                        "match {i} at {t:.3}: fighter {who} flies at ({x:.1}, {y:.1}) r {r:.1} over the bar"
+                    );
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 500, "{seen} flying tokens");
     }
 }
