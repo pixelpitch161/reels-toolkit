@@ -12,15 +12,16 @@ gives the one line the owner may ask a session to add to it.
 | Crate | Job | Depends on |
 |---|---|---|
 | `bf-core` | Shared types, the bar and beat grid, deterministic maths (`dmath`), the numpy-compatible random generator | nothing |
-| `bf-sim` | The fight engine | core |
-| `bf-story` | Story analysis, scoring, seed search, balance, filters | core, sim |
-| `bf-picture` | The renderer | core |
+| `bf-sim` | The boxing fight engine | core |
+| `bf-barfight` | The Bar Fight engine: a fight file and a seed into a match, teams of balls trading two-bar turns of shots on a page of music | core |
+| `bf-story` | Story analysis, scoring, seed search, balance, filters | core, sim, barfight |
+| `bf-picture` | The renderer | core, barfight |
 | `bf-sound` | Synthesis and mixing | core |
-| `bf-content` | Fighters, themes, the registry and the pair rules | sim, picture, sound |
-| `bf-export` | Checks, encode, render job, output folders | story, picture, sound, content |
-| `bf-cli` | The `ballfight` command line | all |
+| `bf-content` | Fighters, themes, the registry and the pair rules | core, barfight, picture, sound |
+| `bf-export` | Checks, encode, render job, output folders | core, sim, barfight, story, picture, sound, content |
+| `bf-cli` | The `ballfight` command line | core, sim, barfight, story, picture, sound, content, export |
 | `bf-pack` | Packaging: the pinned ffmpeg and its checked download, the package folder, the install and its shortcuts, removal, `update.toml` and version numbers; the `ballfight-pack` command | nothing |
-| `bf-app` | BALLFIGHT Studio, the desktop app (egui): the five steps, the live preview with sound, the shortlist, the render queue, the Library and Settings, on the real engine (`--fixtures` runs it on sample data), its start-up checks, fault reports and updates | core, story, sim, picture, sound, content, export, pack |
+| `bf-app` | BALLFIGHT Studio, the desktop app (egui): the five steps, the live preview with sound, the shortlist, the render queue, the Library and Settings, on the real engine (`--fixtures` runs it on sample data), its start-up checks, fault reports and updates | core, sim, barfight, story, picture, sound, content, export, pack |
 
 ## Building and testing
 
@@ -37,8 +38,9 @@ cargo test --workspace
 - `cargo test --workspace` runs every crate's unit tests and the parity tests. The parity tests read `reference/`
   through the dev-only crate `bf-testdata` and need nothing else: no Python, no network. `cargo test -p <crate>` runs
   one crate, `cargo test -p bf-core --test rng_vectors` one test file. CI
-  (`.github/workflows/studio.yml`, one Windows job) builds `bf-cli`, tests `bf-core`, `bf-sim`, `bf-barfight` and
-  `bf-pack`, fetches
+  (`.github/workflows/studio.yml`) runs two Windows jobs, after a short one that picks the machine: GitHub's Windows
+  machines, or the owner's PC for a manual run that asks for it while the repository variable `BF_PC_RUNNER` is "on".
+  The first builds `bf-cli`, tests `bf-core`, `bf-sim`, `bf-barfight` and `bf-pack`, fetches
   the app's own pinned ffmpeg with `ballfight-pack fetch-ffmpeg` (the archive named in `packaging/ffmpeg.toml`, about
   258 MB, downloaded only when the runner's cache does not hold it; every checksum is checked on each run), checks
   that it has the `libx264` and `aac` encoders, runs the command line's `render_is_reproducible` and, with
@@ -64,6 +66,10 @@ cargo test --workspace
   cannot be read, `a_folder_that_cannot_be_read_is_named` and `an_output_folder_that_cannot_be_read_is_named`, when
   the account can still list a folder everyone was denied, as an administrator account may; on the owner's PC
   they run fully).
+  The second job checks the formatting (`cargo fmt --all --check`), runs clippy with warnings as errors
+  (`cargo clippy --release --locked --workspace --all-targets -- -D warnings`) and tests `bf-story`, `bf-sound`,
+  `bf-picture`, `bf-content` and `bf-export`, all but `the_crossovers_soundtracks_and_frames_are_the_kits`, which
+  reads the git-ignored reference cache and runs on the owner's PC; each step runs even when an earlier one failed.
 - Ignored tests, run by name on the owner's PC (each needs minutes, ffmpeg, a sound device or a quiet PC):
   `cargo test -p bf-app --release --test ui real::a_whole_video_with_the_real_engine -- --ignored` (a whole video,
   by clicks, on the real engine), `cargo test -p bf-app --release --lib preview:: -- --ignored` (the preview's
