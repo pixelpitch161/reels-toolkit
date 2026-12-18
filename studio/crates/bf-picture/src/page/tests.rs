@@ -2267,8 +2267,9 @@ fn the_map_fades_with_the_zoom() {
 /// not the shooter nor its target as each aim frames them (the view the aim's glide ends on, held until the camera
 /// follows the shot); not a ball the shot hits, nor the foot of the damage number that jumps off it, at the camera's
 /// key as the hit lands and at the key the camera settles on after it (for the hit on the one, the follow's end and the
-/// punch's; for a later one, the hold on the hit, or the hop a special makes to it); nor the ball the K.O.'s close-up
-/// holds. The sample puts them in the map's corner often: the aims mostly at the whole page's zoom, the hits zoomed in.
+/// punch's; for a later one, the hold on the hit, or the hop a special makes to it), nor where a wide special's pull
+/// back to fit what it hit ends, if the ball still stands as it starts; nor the ball the K.O.'s close-up holds. The
+/// sample puts them in the map's corner often: the aims mostly at the whole page's zoom, the hits zoomed in.
 /// On the screen, a shooter aiming from the map's corner of a whole-page view shows as the page draws it, with no map
 /// over it (as the T17 sample's third trumpet in its turns 6 and 10), and so does the ball hit deepest in the map's
 /// corner while the camera is zoomed in on it (as that trumpet in turn 9).
@@ -2299,6 +2300,7 @@ fn the_map_clears_what_the_camera_frames() {
     };
     let (mut framed, mut cornered, mut close_ups) = (0, 0, 0);
     let (mut hits, mut hits_cornered, mut feet, mut given_way) = (0, 0, 0, 0);
+    let (mut pull_backs, mut pulls_cornered) = (0, 0);
     // the whole-page aim whose shooter lies deepest under the map: (its share there, the match, the aim's key time,
     // the shooter)
     let mut deepest: Option<(f64, usize, f64, usize)> = None;
@@ -2385,6 +2387,38 @@ fn the_map_clears_what_the_camera_frames() {
                     deepest_hit = Some((depth, k, key.t.max(h.t), h.ball));
                 }
             }
+            // a wide special's pull back over the second beat after the one, which fits what it hit: each ball it hit
+            // that still stands as the pull back starts, and the foot of its number, where the pull back ends
+            let beat = m.clock.bar / 4.0;
+            let (from, to) = (turn.t_one + beat, turn.t_one + 2.0 * beat);
+            if wide(turn)
+                && let Some(p) = (keys.iter()).position(|key| (key.t - to).abs() < 1e-9 && key.z != Z_KO)
+                && (keys[p - 1].t - from).abs() < 1e-9
+            {
+                pull_backs += 1;
+                let popped = |b: usize| (turn.hits.iter()).any(|h| h.ball == b && h.popped && h.t <= from);
+                let standing: BTreeSet<usize> = (turn.hits.iter())
+                    .filter(|h| h.t >= turn.t_one && !popped(h.ball))
+                    .map(|h| h.ball)
+                    .collect();
+                let key = keys[p];
+                for &b in &standing {
+                    on.push((p, b));
+                    if under(key.view(), at(b)) > 0.0 || foot_on(key.view(), at(b)) {
+                        pulls_cornered += 1;
+                        assert!(
+                            shows(key.t) <= 0.25,
+                            "{}: turn {}'s pull back ends at {} s (zoom {}) with ball {b}, which it hit, under the map, \
+                             {} of the map showing",
+                            name(m),
+                            turn.n,
+                            key.t,
+                            key.z,
+                            shows(key.t)
+                        );
+                    }
+                }
+            }
         }
         // the close-up, from where its push ends until the match's screen goes for the winner card
         if let Some((by, _, _)) = ko_shooter(m)
@@ -2424,10 +2458,17 @@ fn the_map_clears_what_the_camera_frames() {
         }
     }
     assert!(
-        framed > 1000 && cornered > 50 && close_ups >= 10 && hits > 1000 && hits_cornered > 50 && given_way > 50,
+        framed > 1000
+            && cornered > 50
+            && close_ups >= 10
+            && hits > 1000
+            && hits_cornered > 50
+            && pull_backs > 50
+            && pulls_cornered >= 5
+            && given_way > 50,
         "{framed} balls framed at aims, {cornered} of them under the map's corner; {hits} hits, {hits_cornered} of \
-         them under it ({feet} with their number's foot on it); {close_ups} close-ups; the map gives way {given_way} \
-         times"
+         them under it ({feet} with their number's foot on it); {pull_backs} pull backs, {pulls_cornered} balls under \
+         it where they end; {close_ups} close-ups; the map gives way {given_way} times"
     );
     // on the screen, drawn with nothing over it but the numbers: the shooter deepest in the map's corner of a
     // whole-page aim, and the ball hit deepest in it with the camera zoomed in

@@ -167,6 +167,7 @@ pub fn cam_plan(m: &Match) -> Vec<CamKey> {
 /// - each ball a turn's shot hits (from its one on), from the key the camera is at as the hit lands to the key it
 ///   settles on after it: the follow's end and the punch's for a hit on the one; the hold on the hit, a special's hop
 ///   or a wide one's pull back for a later one;
+/// - the end of a wide special's pull back, which fits what it hit: the balls it hit that still stand as it starts;
 /// - the K.O.'s close-up, its ball.
 ///
 /// A glide's first key, where the camera is as it starts, frames what the camera framed there. Every other key (bar
@@ -309,7 +310,8 @@ impl<'m> Plan<'m> {
         let settled = launch.map_or(follow, |l| follow.min(l));
         self.glide(aim_t, settled, aim_view, framed);
         let landing = landing(m, turn);
-        // the follow, the punch and the moves on the hits frame the balls hit ([`Plan::hits`])
+        // each ball hit is framed from the key the camera is at as the hit lands until it settles ([`Plan::hits`]):
+        // the follow's end, the punch, a hop; a wide special's pull back frames too those it hit before it
         if filmed != Filmed::Wide {
             // where the shot is on the one: its landing, or the end of a way that touched nothing
             let end = landing.or_else(|| trace.and_then(|tr| shot_pos(tr, one, bar, one)));
@@ -336,7 +338,11 @@ impl<'m> Plan<'m> {
             Filmed::Shot => {}
             Filmed::Wide => {
                 if !struck.is_empty() {
-                    self.glide(one + beat, one + 2.0 * beat, fit(&struck), Vec::new());
+                    // it fits what the special hit: the balls hit that still stand as it starts
+                    let from = one + beat;
+                    let popped = |b: usize| shot_hits(turn).any(|h| h.ball == b && h.popped && h.t <= from);
+                    let standing = hit.iter().copied().filter(|&b| !popped(b)).collect();
+                    self.glide(from, one + 2.0 * beat, fit(&struck), standing);
                 }
             }
             Filmed::Hops => {
