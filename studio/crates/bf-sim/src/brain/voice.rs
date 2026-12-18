@@ -1,12 +1,8 @@
-//! VOICE, a new fighter on the try-out workbench (brainstorm of Dec 17, 2026): a developer fighter until its move
-//! set is picked, a pale ball with a stage mic standing in it. Its standard attack is the pick of round 1, VM26
-//! **karaoke**: a line of lyrics lies on the floor, laid from where it stands round the enemy; it hops along the
-//! words, one a beat, and each word it lands on lights up and burns anyone standing on it until the line is sung
-//! out; the hop onto the line's last word is a big jump onto the enemy that comes down as a slam. Then the next
-//! line, from there, round the other way.
-//!
-//! The pair rule `lab` picks the theme the picture and its sounds take (`VM26K` karaoke neon, `VM26D` disco,
-//! `VM26E` 80s, `VM26B` bubblegum; neon when none) and may scale its damage (`VMD<n>`: times n/10, for tuning).
+//! VOICE, the 50th fighter (brainstorm of Dec 17, 2026): a pale rose ball with a stage mic standing in it. Its
+//! standard attack is the owner's pick VM26K, **karaoke** in neon: a line of lyrics lies on the floor, laid from
+//! where it stands round the enemy; it hops along the words, one a beat, and each word it lands on lights up and
+//! burns anyone standing on it until the line is sung out; the hop onto the line's last word is a big jump onto the
+//! enemy that comes down as a slam. Then the next line, from there, round the other way.
 //!
 //! It is a hopper (`Ball::hopper`): it never walks, it stands still between lines and only slides when knocked; in
 //! the air (`Ball::air`) it cannot clash. A knock that lifts its boost over [`KNOCKED`] throws it off the line: the
@@ -24,9 +20,9 @@
 //! the screen's axes on the floor ([`U`] across, [`D`] toward the camera; the ring camera looks at a corner), as big
 //! as the picture draws its letters ([`foot`]).
 //!
-//! Events (its own): `vk_line` (theme, which lyric line, the seven words' x and y, the seven words), `vk_hop` (from
-//! word, to word, landing time, lift), `vk_land` (word, x, y, theme, 1 on the big word, the word), `vk_burn` (word,
-//! x, y), `vk_slam` (x, y, radius, theme, 1 when it hit), `vk_break` (the words not yet sung go out). Hits: `lyric`
+//! Events (its own): `vk_line` (which lyric line, the seven words' x and y, the seven words), `vk_hop` (from
+//! word, to word, landing time, lift), `vk_land` (word, x, y, 1 on the big word, the word), `vk_burn` (word,
+//! x, y), `vk_slam` (x, y, radius, 1 when it hit), `vk_break` (the words not yet sung go out). Hits: `lyric`
 //! (a landing), `burn` (a tick of a lit word), `slam` (the big word). `vk_break`'s second value is 1 when the karaoke
 //! only rests for DOO-WOP (no broken note).
 
@@ -128,11 +124,7 @@ pub struct State {
     sung: usize,
     /// When the burn last ticked.
     t_burn: f64,
-    /// The theme (0 neon, 1 disco, 2 80s, 3 bubblegum) and the damage knob.
-    theme: i64,
-    dmg_x: f64,
-    /// DOO-WOP's theme (0 karaoke neon, 1 doo-wop, 2 street corner, 3 diner), and the one under way.
-    doo_theme: i64,
+    /// DOO-WOP under way.
     doo: Option<doowop::Doo>,
     /// DOO-WOP fired while WORD STEPS ran: when, so it starts once the stair is done (within `steps::WAIT` beats).
     doo_wait: Option<f64>,
@@ -246,58 +238,27 @@ pub fn layout(me: V2, foe: V2, aim: V2, words: &[&str; WORDS], lim: f64, rot: f6
     at
 }
 
-/// The first step of a fight: its theme and damage knob from the workbench's codes; it is a hopper.
+/// The first step of a fight: it is a hopper.
 fn ready(f: &mut Fight, k: usize) {
     if f.brain.voice[k].ready {
         return;
     }
-    let theme = if super::lab::has(f, "VM26D") {
-        1
-    } else if super::lab::has(f, "VM26E") {
-        2
-    } else if super::lab::has(f, "VM26B") {
-        3
-    } else {
-        0
-    };
-    let doo_theme = if super::lab::has(f, "BV7D") {
-        1
-    } else if super::lab::has(f, "BV7S") {
-        2
-    } else if super::lab::has(f, "BV7R") {
-        3
-    } else {
-        0
-    };
-    let dmg_x = f
-        .rules
-        .lab
-        .iter()
-        .find_map(|c| c.strip_prefix("VMD").and_then(|n| n.parse::<f64>().ok()))
-        .map_or(1.0, |n| n / 10.0);
     f.balls[k].hopper = true;
     let s = &mut f.brain.voice[k];
     s.ready = true;
     s.t_burn = f64::NEG_INFINITY;
-    s.theme = theme;
-    s.doo_theme = doo_theme;
-    s.dmg_x = dmg_x;
 }
 
 /// `fire`'s branch for the VOICE: its level 2 special, DOO-WOP ([`doowop`]), its level 3, WORD STEPS ([`steps`]), and
-/// its low, MIC DROP ([`quake`]); says whether it took it. (The workbench's `BV0`, `DR0` and `MQ0` hold them back, to
-/// measure the fighter without them.)
+/// its low, MIC DROP ([`quake`]); says whether it took it.
 pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     if !on(f, k) {
         return false;
     }
     match ab.kind {
-        AbilityKind::DooWop if super::lab::has(f, "BV0") => {}
         AbilityKind::DooWop if steps::on(f, k) || quake::on(f, k) => f.brain.voice[k].doo_wait = Some(f.t),
         AbilityKind::DooWop => doowop::start(f, k),
-        AbilityKind::WordSteps if super::lab::has(f, "DR0") => {}
         AbilityKind::WordSteps => steps::fire(f, k),
-        AbilityKind::Earthquake if super::lab::has(f, "MQ0") => {}
         AbilityKind::Earthquake => quake::fire(f, k),
         _ => return false,
     }
@@ -353,7 +314,6 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
     let s = &mut f.brain.voice[k];
     let which = s.sung % LINES.len();
     s.sung += 1;
-    let theme = s.theme;
     // round the enemy one way, then the other, line by line
     let rot = if s.sung.is_multiple_of(2) { 1.0 } else { -1.0 };
     let words = LINES[which];
@@ -365,7 +325,7 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
         lit: [None; WORDS],
         broken: false,
     });
-    let mut data = vec![iv(theme), iv(which as i64)];
+    let mut data = vec![iv(which as i64)];
     for p in at {
         data.push(fv(p[0]));
         data.push(fv(p[1]));
@@ -386,7 +346,6 @@ fn land(f: &mut Fight, k: usize, i: usize) {
     line.lit[i] = Some(t);
     let (w, t0, which) = (line.at[i], line.t0, line.which);
     let next = (i + 1 < WORDS).then(|| line.at[i + 1]);
-    let (theme, dmg_x) = (f.brain.voice[k].theme, f.brain.voice[k].dmg_x);
     let big = i == WORDS - 1;
     let word = LINES[which][i];
     f.balls[k].p = w;
@@ -397,7 +356,6 @@ fn land(f: &mut Fight, k: usize, i: usize) {
             iv(i as i64),
             fv(w[0]),
             fv(w[1]),
-            iv(theme),
             iv(i64::from(big)),
             Value::Str(word.to_string()),
         ],
@@ -415,11 +373,11 @@ fn land(f: &mut Fight, k: usize, i: usize) {
         f.ev(
             "vk_slam",
             k as i64,
-            vec![fv(w[0]), fv(w[1]), fv(SLAM_R), iv(theme), iv(i64::from(hit))],
+            vec![fv(w[0]), fv(w[1]), fv(SLAM_R), iv(i64::from(hit))],
         );
         if hit {
             let at = geom::sub(foe, geom::scale(away, r_o));
-            let dmg = DMG_SLAM * (1.0 - 0.4 * clamp(d / SLAM_R, 0.0, 1.0)) * dmg_x;
+            let dmg = DMG_SLAM * (1.0 - 0.4 * clamp(d / SLAM_R, 0.0, 1.0));
             if f.damage(k, o, dmg, "slam", at, 0) {
                 f.knock(o, away, KNOCK_SLAM);
             }
@@ -428,7 +386,7 @@ fn land(f: &mut Fight, k: usize, i: usize) {
         let stood = over(foe, w, foot(word, false), ON * r_o) || d < radius(f, k) + r_o + 0.05;
         if stood && !f.balls[o].held {
             let at = geom::sub(foe, geom::scale(away, r_o));
-            if f.damage(k, o, DMG_LAND * dmg_x, "lyric", at, 0) {
+            if f.damage(k, o, DMG_LAND, "lyric", at, 0) {
                 f.knock(o, away, KNOCK_LAND);
             }
         }
@@ -563,7 +521,7 @@ fn burn(f: &mut Fight, k: usize, beat: f64) {
         return;
     };
     let w = line.at[i];
-    let dmg = if i == WORDS - 1 { BIG_BURN } else { DMG_BURN } * s.dmg_x;
+    let dmg = if i == WORDS - 1 { BIG_BURN } else { DMG_BURN };
     f.brain.voice[k].t_burn = t;
     f.ev("vk_burn", k as i64, vec![iv(i as i64), fv(w[0]), fv(w[1])]);
     f.damage(k, o, dmg, "burn", foe, 0);

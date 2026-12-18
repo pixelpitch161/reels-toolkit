@@ -1,7 +1,8 @@
-//! The VOICE's singer while it is on the try-out workbench, built the way a voice works: the vocal folds buzz (a
-//! glottal pulse train, a breath of air through them, a scoop up into the note and a vibrato that blooms on a held
-//! one), and the throat and mouth shape the buzz (four resonances, the formants, in a cascade as the vocal tract has
-//! them) into a consonant that glides into its vowel. [`sing`] sings one syllable.
+//! The VOICE's sung words for its moves (the karaoke's lyrics, the backing singers' DOO and WOP, WORD STEPS'
+//! scale), built the way a voice works: the vocal folds buzz (a glottal pulse train, a breath of air through them, a
+//! scoop up into the note and a vibrato that blooms on a held one), and the throat and mouth shape the buzz (four
+//! resonances, the formants, in a cascade as the vocal tract has them) into a consonant that glides into its vowel.
+//! [`sing`] sings one syllable.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_sound::SRF;

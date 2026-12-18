@@ -95,7 +95,7 @@ pub const OLDER: [&str; 10] = [
 
 /// The fighters made from scratch in the Studio (no Python kit reference; `data/roster_new.json`), each with its
 /// folder here.
-pub const NEW: [&str; 19] = [
+pub const NEW: [&str; 20] = [
     "CORNET",
     "CONTRABASS CLARINET",
     "MARIMBA",
@@ -115,11 +115,12 @@ pub const NEW: [&str; 19] = [
     "SUB-CONTRABASS SAX",
     "SOPRILLO SAX",
     "BASS TRUMPET",
+    "VOICE",
 ];
 
 /// The developer fighters (`data/roster_dev.json`), each with its folder here: in the roster so a fight file can name
 /// them, never offered in the app (not in `PORTED`, no place in the score order). The TARGET DUMMY never attacks.
-pub const DEV: [&str; 2] = ["TARGET DUMMY", "VOICE"];
+pub const DEV: [&str; 1] = ["TARGET DUMMY"];
 
 /// The two lines a fighter's name takes on the VS card when one line would be too small (the kit's `TITLE_LINES`,
 /// which its configs set per episode); `None` for a name that fits on one.

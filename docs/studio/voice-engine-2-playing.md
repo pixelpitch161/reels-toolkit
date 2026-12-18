@@ -266,6 +266,38 @@ its own (its spot, strength and hand a little different each time, on the same b
 
 A four-mallet chord is notes at once with `together`.
 
+## The voice's techniques
+
+The sung engine (VOICE Vo1, since the Voice's build of 2026-12-18) is a singer built from how a voice works: the
+folds' buzz built from its overtones (each weighed by how the folds close and by the throat and mouth's five
+formants at its frequency), the breath through the folds, the pitch wandering a few cents. It takes the winds'
+fields below and `position` for the vowel; this is how each sounds on it. Each repeat breathes its own way (its
+vibrato, its wander and its vowel's tint a little different).
+
+| Technique | Ask for it with | What the engine does |
+|---|---|---|
+| Plain note | `Play::plain` | "ah", a balanced start (the breath and the folds together over 30 ms), the singer's vibrato (30 cents at 5.6 Hz) blooming after 0.28 s on notes of half a second or more, a 0.1 s release |
+| Strength | `vel` | louder is brighter: the folds close harder, the overtones roll off later; up the voice a little louder, and over B flat 4 (the head voice) a little lighter and airier |
+| Accent | `accent` | a glottal attack: a 6 ms start with a click of breath, an overshoot, brighter for its first 60 ms |
+| Sforzando, crescendo, diminuendo | `swell` (from over 1: a sforzando), `expression` | the breath over the note |
+| Breath start | `technique = Breath` | an "h": 60 ms of breath through the vowel, then a breathy voice |
+| "La", "ga" | `technique = SoftTongue`, `BackTongue` | the tongue's tip at the ridge gliding open into the vowel; the back of the tongue shut, a burst, then the voice from its pinched shape (scat's fast notes) |
+| Slur, glide | `slur_from` (a `bend` of 0 cents for the glide's length), `tie` on the note before | the voice carried from the note before, no new start: 70 ms, or the glide asked |
+| Scoop, fall, doit, bend | `scoop`, `bend` | the pitch slides; a fall or a doit of more than 150 cents runs out of breath as it goes |
+| Vibrato | `vibrato` | as asked; 0 cents none |
+| Glottal stop, shortest note | `mute = Choked`, `Clipped` | the voice cut in 5 ms; a note of 60 ms at most |
+| Vowel | `position` 0 to 1 | along the chart's edge: "oo" (0), "oh", "ah" (0.5, the plain note's), "eh", "ee" (1); the mouth opens over a high note so the first formant stays over the pitch |
+| Sung wah | `mute = Plunger`, its opening `expression` | the mouth from "oo" to "ah" and back as the opening asks ("oo" with none) |
+| Falsetto | `technique = Falsetto` | only the folds' thin edges: light, pure, airy, a quicker, lighter vibrato |
+| Belt | `technique = Belt` | the chest voice carried high: pressed folds, the ring at full strength, the first formant tuned to the second overtone, bright and loud |
+| Hum | `technique = Hum` | the lips shut, the sound through the nose ("mm") |
+| Vocal fry | `technique = Fry` | the slack folds creak for 0.16 s, then the voice comes up from a semitone under the note |
+| Whisper | `technique = AirTone` | the breath alone through the vowel, no buzz |
+| Rasp | `technique = Growl` | the false folds join in at half the pitch, rough and uneven |
+| Rolled R | `technique = Flutter` | the tongue's tip taps the ridge 26 times a second |
+| Gospel shake | `technique = Shake` | up to a whole tone over the note and back, 6.5 times a second, after 0.15 s |
+| Overtone singing | `technique = Harmonic(n)` (2 to 16) | the tongue pinches the second and third formants into one narrow peak on the n-th overtone: it whistles over the note's drone |
+
 ## The winds' ways
 
 The reeds (saxophones, clarinets, oboe, bassoon, contrabassoon, bagpipe, accordion), the brass (trumpet, cornet,

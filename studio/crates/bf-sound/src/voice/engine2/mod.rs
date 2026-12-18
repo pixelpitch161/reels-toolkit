@@ -14,6 +14,7 @@
 //!   the mellophone, the trombone, the euphonium, the tuba and the sousaphone.
 //! - [`flute`]: flutes, the flute and the piccolo.
 //! - [`struck`]: struck bodies, the marimba.
+//! - [`sung`]: the voice, the VOICE.
 //! - [`synth_drums`]: today's drums (the snare drum, the bass drum, the kit, the timpani) as the app has them, with
 //!   every technique built on that sound, for a note asked any way other than plain.
 //!
@@ -59,6 +60,7 @@ pub mod reed;
 pub mod space;
 pub mod strings;
 pub mod struck;
+pub mod sung;
 pub mod synth_drums;
 
 use self::bowed::BowedParts;
@@ -74,6 +76,7 @@ use self::reed::ReedParts;
 use self::space::Space;
 use self::strings::StringsParts;
 use self::struck::StruckParts;
+use self::sung::SungParts;
 use self::synth_drums::SynthDrum;
 use crate::SRF;
 
@@ -100,6 +103,8 @@ pub enum Parts {
     Flute(FluteParts),
     /// The struck-body engine.
     Struck(StruckParts),
+    /// The singing-voice engine.
+    Sung(SungParts),
     /// Today's drums with their techniques (a note that is not plain, see [`synth_drums`]).
     SynthDrum(SynthDrum),
 }
@@ -175,6 +180,7 @@ impl Instrument {
             Parts::Brass(p) => return brass::rings_for(&p, play, LONGEST),
             Parts::Flute(p) => return flute::rings_for(&p, play, LONGEST),
             Parts::Struck(p) => return struck::rings_for(&p, play, LONGEST),
+            Parts::Sung(p) => return sung::rings_for(&p, play, LONGEST),
             Parts::SynthDrum(p) => return synth_drums::rings_for(&p, play, LONGEST),
             _ => {}
         }
@@ -208,6 +214,7 @@ pub fn play(i: &Instrument, play: &Play, cap: f64, variant: u64) -> Vec<f64> {
         Parts::Brass(p) => brass::note(p, play, len, variant, SRF),
         Parts::Flute(p) => flute::note(p, play, len, variant, SRF),
         Parts::Struck(p) => struck::note(p, play, len, variant, SRF),
+        Parts::Sung(p) => sung::note(p, play, len, variant, SRF),
         Parts::SynthDrum(p) => synth_drums::note(p, play, len, variant, SRF),
     }
 }

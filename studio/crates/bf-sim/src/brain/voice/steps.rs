@@ -282,13 +282,12 @@ pub fn step(f: &mut Fight, k: usize) {
         // dazed on the stair: it starts no attack of its own until it is let go
         b.stun = b.stun.max(DAZE);
     }
-    let dmg_x = f.brain.voice[k].dmg_x;
     while s.landed < BLOCKS && t + 1e-9 >= s.t0 + (s.landed as f64 + ON) * beat {
         let i = s.landed;
         s.landed += 1;
         let q = s.at[i];
         f.balls[o].p = q;
-        let hurt = f.damage(k, o, DMG_STEP * dmg_x, "wordstep", q, 0);
+        let hurt = f.damage(k, o, DMG_STEP, "wordstep", q, 0);
         f.ev(
             "vw_land",
             k as i64,
@@ -310,7 +309,7 @@ pub fn step(f: &mut Fight, k: usize) {
         let gap = geom::sub(q, f.balls[k].p);
         let away = if geom::norm(gap) > 1e-6 { gap } else { D };
         release(f, o, away);
-        let hurt = f.damage(k, o, DMG_DROP * dmg_x, "worddrop", q, 0);
+        let hurt = f.damage(k, o, DMG_DROP, "worddrop", q, 0);
         if hurt {
             f.knock(o, away, KNOCK_DROP);
         }

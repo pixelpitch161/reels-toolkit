@@ -834,6 +834,58 @@ than its length says and a note cut short the whole note cut, repeats.
 Nothing recorded ships. The bars are built from the literature's numbers (Rossing; Fletcher and Rossing; Bork;
 Chaigne and Doutaut).
 
+## The voice (fighter VOICE)
+
+A singer, built for the 50th fighter (2026-12-18) from how a voice works, without a listening round (for Aedan to
+judge by ear, as the stage 6f winds were). No recording set: the sources below are the textbook acoustics of the
+voice, not measurements.
+
+### Working parts
+
+- **The folds** (two small bands in the larynx, about 1.75 to 2.5 cm long in men and 1.25 to 1.75 cm in women)
+  part and snap shut once a period as the breath pushes through them. The puffs of air are the source: a buzz
+  whose overtones fall away steadily, faster the more gently the folds close (a soft or breathy voice is dark,
+  louder or pressed singing brighter), and whose first overtone is the stronger the longer the folds stay open in
+  each period (breathy and falsetto voices). The breath through the folds rides on the buzz, strongest as they open.
+  No two periods are quite alike (a few tenths of a percent in pitch, a few percent in strength).
+- **The tract** (throat and mouth, a tube about 17 cm long in men, shorter in women) resonates at its formants,
+  roughly a tube closed at the folds and open at the lips: the first two place the vowel, the higher ones colour the
+  voice. Trained singers gather the third to fifth into one peak near 3 kHz (the singer's formant), which carries
+  over an orchestra; on notes over the first formant, sopranos open the mouth to bring it up to the pitch (formant
+  tuning), and belters tune it to the second overtone.
+- **The registers**: chest voice (the whole folds vibrating), head voice and falsetto (only their thin edges, lighter
+  and airier), whistle; vocal fry (slack folds clapping slowly and unevenly).
+
+### How it is played
+
+The onsets (balanced, a glottal attack, an aspirated "h", a consonant), the vowel, the register, a breathy voice, a
+whisper, a hum, a rasp (the false folds joining in), a rolled R, a vibrato (about 5 to 7 Hz in trained singers), a
+gospel shake, scoops, falls, slides, a glottal stop, overtone singing (the tongue pinching a narrow resonance onto
+one overtone). Every one is in the sung engine; `voice-engine-2-playing.md` ("The voice's techniques") says how to
+ask for each.
+
+### The built engine (Vo1)
+
+`engine2/sung.rs`. The buzz is built from its overtones (none over 11 kHz), each weighed by the folds (falling as the
+overtone's number to the 0.75th power, rolled off over a corner that rises with strength, the first one louder as
+the folds stay open) and by the tract's response at its frequency: the vowel's five formants and four wide higher
+resonances, each a two-pole resonance with unit gain at 0 Hz, so the cascade's balance between the formants is the
+tube's own. The level is held steady across pitches and vowels (slowly, so a vibrato's swell stays), a little louder
+up the voice. The breath, a whisper, the consonants' bursts and the fry's claps run through the same five formants
+as filters. Vo1 is a pop singer between a tenor and a mezzo: a little air (0.1), a moderate ring (0.55), the
+vibrato 30 cents at 5.6 Hz after 0.28 s on notes of half a second or more, the head voice from B flat 4, a 0.1 s
+release.
+
+Left for a listening round: the voice's tract length (a lower or higher singer), its ring and its air, the
+vibrato, and whether the backing's "oo" pads want a choir of two or three.
+
+### Sources
+
+- Sundberg, *The Science of the Singing Voice* (1987): the source-filter model, the singer's formant, formant tuning.
+- Fant, *Acoustic Theory of Speech Production* (1960): the tract as a tube, its formants as a cascade.
+- Titze, *Principles of Voice Production* (1994): the folds, the registers, vibrato.
+- Klatt, "Software for a cascade/parallel formant synthesizer", JASA 67 (1980): the cascade's resonances.
+
 ## The band (stage 7)
 
 Each theme's real band instruments play the fighters' Voice Engine 2 voices under Composed: the same notes, at the

@@ -11,7 +11,7 @@
 //! and not on top of the enemy. Caught in a hop when it starts (the big jump of a line), it lands first. While they
 //! sing it stands, but hops out of the way of an enemy that comes too near; each word holds the enemy off a little.
 //!
-//! Events: `vd_start` (its theme, when the hop to the mark starts, when the singers are in place, the beat, how far
+//! Events: `vd_start` (when the hop to the mark starts, when the singers are in place, the beat, how far
 //! from the middle the singers may stand);
 //! `vd_shot` (which word, which singer, the word: 0 DOO, 1 WOP, 2 SH-BOOM!, from x, y, when it arrives); `vd_hit`
 //! (which word, x, y, which singer, 1 for SH-BOOM!, 1 if it hurt); `vd_end`. Its hop onto the mark is a `vk_hop`
@@ -160,7 +160,6 @@ pub fn start(f: &mut Fight, k: usize) {
         t
     });
     let t0 = t_go + IN * beat;
-    let theme = f.brain.voice[k].doo_theme;
     f.brain.voice[k].doo = Some(Doo {
         t_go,
         t0,
@@ -168,11 +167,7 @@ pub fn start(f: &mut Fight, k: usize) {
         ..Doo::default()
     });
     let lim = singer_lim(f);
-    f.ev(
-        "vd_start",
-        k as i64,
-        vec![iv(theme), fv(t_go), fv(t0), fv(beat), fv(lim)],
-    );
+    f.ev("vd_start", k as i64, vec![fv(t_go), fv(t0), fv(beat), fv(lim)]);
 }
 
 /// Whether a DOO-WOP of fighter `k` is under way: the karaoke waits.
@@ -273,11 +268,10 @@ fn arrive(f: &mut Fight, k: usize, w: Flight) {
     let way = geom::sub(foe, from);
     let away = if geom::norm(way) > 1e-6 { unit(way) } else { D };
     let at = geom::sub(foe, geom::scale(away, radius(f, o)));
-    let dmg_x = f.brain.voice[k].dmg_x;
     let mut hurt = false;
     if !f.balls[o].held {
         let (dmg, kind) = if big { (DMG_BOOM, "shboom") } else { (DMG_SHOT, "doo") };
-        hurt = f.damage(k, o, dmg * dmg_x, kind, at, 0);
+        hurt = f.damage(k, o, dmg, kind, at, 0);
         if hurt {
             f.knock(o, away, if big { KNOCK_BOOM } else { KNOCK_SHOT });
         }

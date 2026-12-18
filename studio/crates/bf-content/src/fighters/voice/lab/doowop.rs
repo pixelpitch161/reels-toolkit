@@ -1,12 +1,7 @@
 //! DOO-WOP (`bf_sim::brain::voice::doowop`) in the picture: three backing singers, small Voices, slide in behind the
 //! Voice from the left and fire their words at the enemy, DOO and WOP in turn, then the three beam SH-BOOM! onto it
-//! together; they slide back off. Four themes, from `vd_start`:
-//!
-//! - 0 karaoke neon: rims of cyan, gold and pink neon, words of neon tubes, a pool of their light under each.
-//! - 1 doo-wop: a 1950s group in matching gold with black bow ties, cream words outlined in cherry red, SH-BOOM! on a
-//!   red starburst, a spotlight on each and notes off every word.
-//! - 2 street corner: under a streetlamp at night, three plain colours, chalk-white words, finger snaps.
-//! - 3 diner: turquoise, cherry red and chrome, chrome words outlined in red, a black and white checkered floor.
+//! together; they slide back off. It is karaoke neon: rims of cyan, gold and pink neon, words of neon tubes, a
+//! pool of their light under each.
 //!
 //! The singers stand where the engine puts them ([`spots`], the same rule), following the Voice a moment late; the
 //! words fly from where their singer stood to the enemy as it is, arriving when the engine says they hit.
@@ -23,7 +18,7 @@ use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
-use super::{D, NOTE1, U, W2, WHITE, mix, rnd, sprite, ss, vfx};
+use super::{D, U, W2, WHITE, mix, ss, vfx};
 use vfx::P2;
 
 // ------------------------------------------------------------------ the engine's numbers
@@ -83,22 +78,19 @@ fn spots(p: W2, lim: f64) -> [W2; 3] {
     })
 }
 
-// ------------------------------------------------------------------ the themes
+// ------------------------------------------------------------------ the colours
 
-/// A theme's colours.
+/// The karaoke neon's colours.
 struct Pal {
-    /// The singers' rims, and their glass.
+    /// The singers' rims (their neon, and the light under each), and their glass.
     rims: [V3; 3],
     glass: V3,
-    /// Neon: a glow round the singers and the words.
-    neon: bool,
     /// A word's letters (top and bottom, by singer) and outline; SH-BOOM!'s letters top, middle, bottom, outline.
     ink: [[V3; 2]; 3],
     out: [V3; 3],
     boom_ink: [V3; 3],
     boom_out: V3,
-    /// The light on the floor under each singer (none for none), and its strength.
-    pool: Option<V3>,
+    /// The strength of the light on the floor under each singer.
     pool_k: f64,
     /// What a hit gives off.
     spark: [V3; 3],
@@ -108,82 +100,22 @@ struct Pal {
 const CYAN: V3 = [70.0, 190.0, 255.0];
 const GOLD: V3 = [255.0, 210.0, 60.0];
 const PINK: V3 = [255.0, 70.0, 200.0];
-const CHERRY: V3 = [226.0, 34.0, 56.0];
-const TURQ: V3 = [56.0, 214.0, 200.0];
-const CHROME: V3 = [222.0, 228.0, 238.0];
-const SODIUM: V3 = [255.0, 186.0, 92.0];
 
-fn pal(theme: usize) -> Pal {
-    match theme {
-        // doo-wop: matching gold jackets, cream letters outlined in cherry red
-        1 => {
-            let lame = [255.0, 196.0, 70.0];
-            let cream = [255.0, 246.0, 222.0];
-            Pal {
-                rims: [lame, [255.0, 214.0, 96.0], lame],
-                glass: [236.0, 226.0, 206.0],
-                neon: false,
-                ink: [[WHITE, cream]; 3],
-                out: [CHERRY; 3],
-                boom_ink: [WHITE, cream, [255.0, 226.0, 160.0]],
-                boom_out: [120.0, 10.0, 26.0],
-                pool: Some([255.0, 236.0, 196.0]),
-                pool_k: 0.5,
-                spark: [[255.0, 226.0, 140.0]; 3],
-                boom_spark: [255.0, 214.0, 90.0],
-            }
-        }
-        // street corner: plain colours under a sodium lamp, chalk words
-        2 => {
-            let chalk = [236.0, 236.0, 226.0];
-            Pal {
-                rims: [[96.0, 136.0, 196.0], [200.0, 96.0, 74.0], [150.0, 164.0, 84.0]],
-                glass: [206.0, 200.0, 190.0],
-                neon: false,
-                ink: [[chalk, [214.0, 214.0, 204.0]]; 3],
-                out: [[70.0, 70.0, 82.0]; 3],
-                boom_ink: [WHITE, chalk, [255.0, 236.0, 190.0]],
-                boom_out: [74.0, 44.0, 22.0],
-                pool: None,
-                pool_k: 0.0,
-                spark: [chalk; 3],
-                boom_spark: SODIUM,
-            }
-        }
-        // diner: turquoise, cherry and chrome; chrome letters outlined in red
-        3 => Pal {
-            rims: [TURQ, CHERRY, CHROME],
-            glass: [226.0, 240.0, 236.0],
-            neon: false,
-            ink: [[WHITE, [168.0, 178.0, 196.0]]; 3],
-            out: [CHERRY; 3],
-            boom_ink: [[255.0, 120.0, 130.0], CHERRY, [170.0, 16.0, 36.0]],
-            boom_out: WHITE,
-            pool: None,
-            pool_k: 0.0,
-            spark: [TURQ, CHERRY, CHROME],
-            boom_spark: TURQ,
-        },
-        // karaoke neon
-        _ => Pal {
-            rims: [CYAN, GOLD, PINK],
-            glass: [226.0, 222.0, 240.0],
-            neon: true,
-            ink: [
-                [WHITE, [170.0, 226.0, 255.0]],
-                [WHITE, [255.0, 236.0, 150.0]],
-                [WHITE, [255.0, 170.0, 230.0]],
-            ],
-            out: [[40.0, 150.0, 255.0], [255.0, 170.0, 20.0], [255.0, 40.0, 170.0]],
-            boom_ink: [WHITE, [255.0, 196.0, 238.0], [255.0, 96.0, 214.0]],
-            boom_out: [24.0, 150.0, 255.0],
-            pool: Some(CYAN),
-            pool_k: 0.35,
-            spark: [CYAN, GOLD, PINK],
-            boom_spark: PINK,
-        },
-    }
-}
+const PAL: Pal = Pal {
+    rims: [CYAN, GOLD, PINK],
+    glass: [226.0, 222.0, 240.0],
+    ink: [
+        [WHITE, [170.0, 226.0, 255.0]],
+        [WHITE, [255.0, 236.0, 150.0]],
+        [WHITE, [255.0, 170.0, 230.0]],
+    ],
+    out: [[40.0, 150.0, 255.0], [255.0, 170.0, 20.0], [255.0, 40.0, 170.0]],
+    boom_ink: [WHITE, [255.0, 196.0, 238.0], [255.0, 96.0, 214.0]],
+    boom_out: [24.0, 150.0, 255.0],
+    pool_k: 0.35,
+    spark: [CYAN, GOLD, PINK],
+    boom_spark: PINK,
+};
 
 // ------------------------------------------------------------------ the fight's events
 
@@ -204,7 +136,6 @@ pub(super) struct Shot {
 /// One DOO-WOP.
 #[derive(Clone, Debug)]
 pub(super) struct Run {
-    pub(super) theme: usize,
     /// When the singers start in, when they are in place, the beat, how far out they may stand, when it ended.
     t_go: f64,
     t0: f64,
@@ -218,11 +149,10 @@ pub(super) fn read(runs: &mut Vec<Run>, e: &Event) {
     let t = e.t;
     match e.kind.as_str() {
         "vd_start" => runs.push(Run {
-            theme: e.i(3).clamp(0, 3) as usize,
-            t_go: e.f(4),
-            t0: e.f(5),
-            beat: e.f(6).max(0.1),
-            lim: e.f(7),
+            t_go: e.f(3),
+            t0: e.f(4),
+            beat: e.f(5).max(0.1),
+            lim: e.f(6),
             shots: Vec::new(),
         }),
         "vd_shot" => {
@@ -380,8 +310,7 @@ fn ball(
 }
 
 /// The text `s` centred at `c` in the font at `sc` pixels a font pixel, hidden behind what stands in front (depth
-/// `z`): an outline a pixel wide first, then the letters, coloured from `ink` top to bottom. `chalk` drops some of
-/// the letters' pixels, by its seed.
+/// `z`): an outline a pixel wide first, then the letters, coloured from `ink` top to bottom.
 pub(super) fn word(
     arr: &mut Img<f32>,
     depth: &Img<f32>,
@@ -392,7 +321,6 @@ pub(super) fn word(
     ink: [V3; 3],
     out: V3,
     a: f64,
-    chalk: Option<u64>,
 ) {
     if a <= 0.01 {
         return;
@@ -430,11 +358,6 @@ pub(super) fn word(
         };
         for dy in 0..sc {
             for dx in 0..sc {
-                if let Some(seed) = chalk
-                    && rnd(seed + ((x + dx) * 7 + (y + dy) * 131) as u64, 3) < 0.22
-                {
-                    continue;
-                }
                 let q = (x0 + (x + dx) as f64, y0 + (y + dy) as f64);
                 vfx::pix(arr, depth, q, z, col, a);
             }
@@ -476,130 +399,16 @@ pub(super) fn burst(
     }
 }
 
-/// A starburst badge (SH-BOOM!'s in the doo-wop theme): `n` points round `c`, out to `r1`, in to `r0`.
-fn star(arr: &mut Img<f32>, depth: &Img<f32>, c: P2, z: f64, r0: f64, r1: f64, n: usize, col: V3, a: f64, turn: f64) {
-    let pts: Vec<P2> = (0..2 * n)
-        .map(|j| {
-            let ang = TAU * j as f64 / (2 * n) as f64 + turn;
-            let r = if j % 2 == 0 { r1 } else { r0 };
-            (c.0 + r * dmath::cos(ang), c.1 + r * 0.82 * dmath::sin(ang))
-        })
-        .collect();
-    vfx::poly(arr, depth, &pts, z, col, a);
-    vfx::outline(arr, depth, &pts, z, 1.0, [60.0, 6.0, 14.0], a);
-}
-
-/// A small black bow tie under a singer's mic.
-fn bow_tie(arr: &mut Img<f32>, depth: &Img<f32>, c: P2, z: f64, a: f64) {
-    const TIE: [&str; 5] = ["#...#", "##.##", "#####", "##.##", "#...#"];
-    for (gy, row) in TIE.iter().enumerate() {
-        for (gx, ch) in row.bytes().enumerate() {
-            if ch == b'#' {
-                let q = (c.0 - 2.0 + gx as f64, c.1 - 2.0 + gy as f64);
-                let col = if gx == 2 {
-                    [60.0, 60.0, 70.0]
-                } else {
-                    [16.0, 14.0, 20.0]
-                };
-                vfx::pix(arr, depth, q, z, col, a);
-            }
-        }
-    }
-}
-
-/// A finger snap: a little white star that flicks out and fades.
-fn snap(arr: &mut Img<f32>, depth: &Img<f32>, c: P2, z: f64, u: f64) {
-    let a = 1.0 - u;
-    let r = 2.0 + 4.0 * u;
-    for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
-        vfx::streak(
-            arr,
-            depth,
-            (c.0 + dx * 1.5, c.1 + dy * 1.5),
-            (c.0 + dx * r, c.1 + dy * r),
-            z,
-            WHITE,
-            a,
-        );
-    }
-    vfx::dot(arr, depth, c, z, WHITE, a);
-}
-
-/// The streetlamp: a dark post from the floor at `q` to the lamp, and the lamp's sodium glow.
-fn lamp(arr: &mut Img<f32>, depth: &Img<f32>, fr: &mut Frame, cam: &Cam, q: W2, a: f64) {
-    let top = 3.1;
-    let base = vfx::at(cam, q[0], q[1], 0.0);
-    let head = vfx::at(cam, q[0], q[1], top);
-    if base.ppu <= 0.0 || head.ppu <= 0.0 {
-        return;
-    }
-    let w = (0.09 * base.ppu).max(2.0);
-    vfx::seg(arr, depth, base.s, head.s, base.z, w, [34.0, 34.0, 44.0], a);
-    vfx::seg(
-        arr,
-        depth,
-        (base.s.0 - w * 0.25, base.s.1),
-        (head.s.0 - w * 0.25, head.s.1),
-        base.z - 0.01,
-        1.0,
-        [92.0, 92.0, 110.0],
-        0.8 * a,
-    );
-    // the arm and the hood over the lamp
-    let arm = vfx::at(
-        cam,
-        q[0] + U[0] * 0.45 + D[0] * 0.25,
-        q[1] + U[1] * 0.45 + D[1] * 0.25,
-        top - 0.05,
-    );
-    vfx::seg(arr, depth, head.s, arm.s, head.z, 2.0, [34.0, 34.0, 44.0], a);
-    let hw = (0.22 * arm.ppu).max(3.0);
-    let hood = [
-        (arm.s.0 - hw, arm.s.1 + 1.0),
-        (arm.s.0 + hw, arm.s.1 + 1.0),
-        (arm.s.0 + hw * 0.6, arm.s.1 - hw * 0.5),
-        (arm.s.0 - hw * 0.6, arm.s.1 - hw * 0.5),
-    ];
-    vfx::poly(arr, depth, &hood, arm.z, [40.0, 40.0, 50.0], a);
-    for dx in -2..=2 {
-        vfx::pix(
-            arr,
-            depth,
-            (arm.s.0 + f64::from(dx), arm.s.1 + 2.0),
-            arm.z,
-            [255.0, 226.0, 160.0],
-            a,
-        );
-    }
-    fr.glow(arm.s.0, arm.s.1 + 3.0, hw * 3.5, SODIUM, 0.8 * a);
-}
-
-/// The floor under DOO-WOP at `c.t`: the singers' shadows, their light, the hits' rings and SH-BOOM!'s shock; under
-/// the streetlamp a pool of sodium light, in the diner a checkered floor.
+/// The floor under DOO-WOP at `c.t`: the singers' shadows, their light, the hits' rings and SH-BOOM!'s shock.
 pub(super) fn canvas(runs: &[Run], p: &PictureCtx, k: usize, ic: &mut [V3], c: &CanvasCtx<'_>) {
     let t = c.t.min(p.t_ko);
     for r in runs.iter().filter(|r| r.shown(t)) {
-        let pl = pal(r.theme);
+        let pl = &PAL;
         let io = r.io(t);
         let at: [W2; 3] = std::array::from_fn(|i| r.spot(p, k, i, t));
         if io > 0.01 {
-            let mid = mul(add(add(at[0], at[1]), at[2]), 1.0 / 3.0);
-            match r.theme {
-                // the streetlamp's pool over the singers and the Voice
-                2 => {
-                    let v = p.run.p(p.sim_i(t), k);
-                    let cen = lerp2(mid, v, 0.35);
-                    floor::disc(ic, c, cen[0], cen[1], 2.3, light(SODIUM), 0.55 * io);
-                }
-                // the diner: black and white tiles under the singers
-                3 => checker(ic, c, mid, io),
-                _ => {}
-            }
             for (i, q) in at.iter().enumerate() {
-                if let Some(col) = pl.pool {
-                    let col = if r.theme == 0 { pl.rims[i] } else { col };
-                    floor::disc(ic, c, q[0], q[1], 0.6, light(col), pl.pool_k * io);
-                }
+                floor::disc(ic, c, q[0], q[1], 0.6, light(pl.rims[i]), pl.pool_k * io);
                 floor::shade(ic, c, q[0], q[1], R * SR * 1.1, 0.4 * io);
             }
         }
@@ -634,32 +443,6 @@ pub(super) fn canvas(runs: &[Run], p: &PictureCtx, k: usize, ic: &mut [V3], c: &
     }
 }
 
-/// Black and white tiles round `mid` (the diner's floor), fading out at the edge of a rounded patch.
-fn checker(ic: &mut [V3], c: &CanvasCtx<'_>, mid: W2, io: f64) {
-    const TILE: f64 = 0.42;
-    for (j, li) in ic.iter_mut().enumerate() {
-        let q = [c.sxp[j] - mid[0], c.szp[j] - mid[1]];
-        let (u, d) = (q[0] * U[0] + q[1] * U[1], q[0] * D[0] + q[1] * D[1]);
-        let e = (u / 2.2) * (u / 2.2) + (d / 1.55) * (d / 1.55);
-        if e >= 1.0 {
-            continue;
-        }
-        let k = io * (1.0 - e * e).min(1.0);
-        let white = ((u / TILE).floor() as i64 + (d / TILE).floor() as i64).rem_euclid(2) == 0;
-        let b = BAYER[c.ys[j] % 4][c.xs[j] % 4];
-        let v = ((k * 3.0 + b).floor() / 3.0).clamp(0.0, 1.0);
-        if white {
-            for ch in li.iter_mut() {
-                *ch += 0.75 * v;
-            }
-        } else {
-            for ch in li.iter_mut() {
-                *ch *= 1.0 - 0.7 * v;
-            }
-        }
-    }
-}
-
 /// DOO-WOP over the ring at `f.t`: the singers, the words on their way, SH-BOOM!'s beams, the bursts where they hit.
 pub(super) fn over(
     runs: &[Run],
@@ -674,14 +457,9 @@ pub(super) fn over(
     let cam = f.cam;
     let o = 1 - k;
     for r in runs.iter().filter(|r| r.shown(t)) {
-        let pl = pal(r.theme);
+        let pl = &PAL;
         let io = r.io(t);
         let at: [W2; 3] = std::array::from_fn(|i| r.spot(p, k, i, t));
-        // the streetlamp stands behind the middle singer
-        if r.theme == 2 && io > 0.01 {
-            let q = add(at[1], mul(D, -0.75));
-            lamp(arr, depth, fr, cam, q, io.min(1.0));
-        }
         // the singers, the far ones first
         let mut order: Vec<usize> = (0..3).collect();
         order.sort_by(|&a, &b| (at[a][0] + at[a][1]).total_cmp(&(at[b][0] + at[b][1])));
@@ -692,28 +470,7 @@ pub(super) fn over(
             let drawn = ball(arr, depth, p, cam, k, at[i], lift, pl.rims[i], pl.glass, io, fl);
             if let Some((s, rp, z)) = drawn {
                 tops[i] = Some(((s.0, s.1 - rp), rp, z));
-                if pl.neon {
-                    fr.glow(s.0, s.1, rp * 2.3, pl.rims[i], (0.32 + 0.4 * fl) * io);
-                }
-                if r.theme == 1 {
-                    bow_tie(arr, depth, (s.0, s.1 + rp * 0.62), z - 0.05, io);
-                }
-                if r.theme == 2 {
-                    // a finger snap on the second and fourth beats of each bar
-                    for b in [1.0, 3.0, 5.0, 7.0] {
-                        let age = t - r.tb(b);
-                        if (0.0..0.18).contains(&age) {
-                            let side = if i == 1 { 1.0 } else { -1.0 };
-                            snap(
-                                arr,
-                                depth,
-                                (s.0 + side * rp * 1.25, s.1 - rp * 0.2),
-                                z - 0.05,
-                                age / 0.18,
-                            );
-                        }
-                    }
-                }
+                fr.glow(s.0, s.1, rp * 2.3, pl.rims[i], (0.32 + 0.4 * fl) * io);
             }
         }
         // the words on their way
@@ -750,7 +507,7 @@ pub(super) fn over(
                 // the three beams meet on the word
                 for (i, top) in tops.iter().enumerate() {
                     if let Some((st, _, z)) = top {
-                        let (w, core) = if pl.neon { (4.0, 1.0) } else { (3.0, 1.0) };
+                        let (w, core) = (4.0, 1.0);
                         vfx::seg(arr, depth, *st, at, z.min(c.z), w, pl.rims[i], 0.35 * io);
                         vfx::seg(
                             arr,
@@ -764,36 +521,8 @@ pub(super) fn over(
                         );
                     }
                 }
-                if r.theme == 1 {
-                    star(arr, depth, at, TOP, 30.0, 46.0, 12, CHERRY, 0.95, t * 2.0);
-                }
-                if r.theme == 3 {
-                    // the diner's sign: a turquoise board edged in chrome
-                    let (hw, hh) = (6.0 * 8.0 * BOOM_SC as f64 / 2.0 + 7.0, 3.5 * BOOM_SC as f64 + 6.0);
-                    let board = [
-                        (at.0 - hw, at.1 - hh),
-                        (at.0 + hw, at.1 - hh),
-                        (at.0 + hw, at.1 + hh),
-                        (at.0 - hw, at.1 + hh),
-                    ];
-                    vfx::poly(arr, depth, &board, TOP, TURQ, 0.95);
-                    vfx::outline(arr, depth, &board, TOP, 2.0, CHROME, 1.0);
-                }
-                if pl.neon || r.theme == 2 {
-                    fr.glow(at.0, at.1, 48.0, pl.boom_spark, 0.7);
-                }
-                word(
-                    arr,
-                    depth,
-                    WORDS[2],
-                    at,
-                    TOP,
-                    BOOM_SC,
-                    pl.boom_ink,
-                    pl.boom_out,
-                    1.0,
-                    (r.theme == 2).then_some(s.n as u64 * 977),
-                );
+                fr.glow(at.0, at.1, 48.0, pl.boom_spark, 0.7);
+                word(arr, depth, WORDS[2], at, TOP, BOOM_SC, pl.boom_ink, pl.boom_out, 1.0);
             } else {
                 let ink = [pl.ink[s.i][0], pl.ink[s.i][0], pl.ink[s.i][1]];
                 // a trail behind it
@@ -803,26 +532,12 @@ pub(super) fn over(
                         let cb = vfx::at(cam, gb[0], gb[1], hb);
                         let a = if j == 0 { 0.18 } else { 0.35 };
                         let wb = fit(cb.s, WORDS[s.word], 2);
-                        word(
-                            arr,
-                            depth,
-                            WORDS[s.word],
-                            wb,
-                            TOP,
-                            2,
-                            [pl.out[s.i]; 3],
-                            pl.out[s.i],
-                            a,
-                            None,
-                        );
+                        word(arr, depth, WORDS[s.word], wb, TOP, 2, [pl.out[s.i]; 3], pl.out[s.i], a);
                     }
                 }
-                if pl.neon {
-                    fr.glow(c.s.0, c.s.1, 16.0, pl.rims[s.i], 0.45);
-                }
-                let chalk = (r.theme == 2).then_some(s.n as u64 * 131 + 7);
+                fr.glow(c.s.0, c.s.1, 16.0, pl.rims[s.i], 0.45);
                 let at = fit(c.s, WORDS[s.word], 2);
-                word(arr, depth, WORDS[s.word], at, TOP, 2, ink, pl.out[s.i], 1.0, chalk);
+                word(arr, depth, WORDS[s.word], at, TOP, 2, ink, pl.out[s.i], 1.0);
             }
         }
         // where they hit
@@ -866,28 +581,10 @@ pub(super) fn over(
                     pl.boom_ink,
                     pl.boom_out,
                     (1.0 - u) * 1.2,
-                    None,
                 );
             } else {
                 burst(arr, depth, c.s, c.z - 0.3, u, 6, 11.0, pl.spark[s.i], s.n as f64 * 0.7);
-                if pl.neon {
-                    fr.glow(c.s.0, c.s.1, 12.0, pl.rims[s.i], 0.5 * (1.0 - u));
-                }
-            }
-            // the doo-wop theme: a note floats up off every word that hits
-            if r.theme == 1 && !big {
-                let nq = vfx::at(cam, hq[0], hq[1], H_TO + 0.3 + 0.8 * u);
-                sprite(
-                    arr,
-                    depth,
-                    &NOTE1,
-                    nq.s.0 - 2.5,
-                    nq.s.1 - 3.5,
-                    1.0,
-                    nq.z - 0.3,
-                    [255.0, 236.0, 196.0],
-                    1.0 - u,
-                );
+                fr.glow(c.s.0, c.s.1, 12.0, pl.rims[s.i], 0.5 * (1.0 - u));
             }
         }
     }

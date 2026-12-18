@@ -387,7 +387,6 @@ pub(super) fn over(
                     ink,
                     out,
                     a * ss(0.6, 0.9, grow),
-                    None,
                 );
             }
             // a lit block spits sparks upward, a few at a time
@@ -469,7 +468,7 @@ pub(super) fn over(
                         };
                         let a = 1.0 - ss(0.55, 1.0, u);
                         let st = ch.to_string();
-                        word(arr, depth, &st, fit(at.s, &st, 2), at.z - 0.2, 2, ink, out, a, None);
+                        word(arr, depth, &st, fit(at.s, &st, 2), at.z - 0.2, 2, ink, out, a);
                         fr.glow(at.s.0, at.s.1, 9.0, col, 0.35 * a);
                     }
                 }
@@ -522,7 +521,7 @@ pub(super) fn over(
             let ink = [WHITE, mix(col, WHITE, 0.45), col];
             let out = mix(col, [0.0, 0.0, 0.0], 0.35);
             fr.glow(q.0, q.1, 14.0 * sc as f64, col, 0.4 * a);
-            word(arr, depth, NOTES[i], fit(q, NOTES[i], sc), 0.0, sc, ink, out, a, None);
+            word(arr, depth, NOTES[i], fit(q, NOTES[i], sc), 0.0, sc, ink, out, a);
         }
     }
 }

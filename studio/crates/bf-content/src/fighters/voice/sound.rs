@@ -1,13 +1,11 @@
-//! VOICE's part while it is on the try-out workbench: karaoke (`bf_sim::brain::voice`) as music. It sings a syllable
-//! on every word it lands on (`sing.rs`), the line's tune stepping through the chord; the word before the big jump
-//! is held while it flies, and the big word rings out when it comes down. Each theme adds its own touch: the
-//! karaoke machine's echo (neon), a hand clap and a falsetto "woo" (disco), a chorus and a gated drum (80s), bubble
-//! pops and a boing (bubblegum). Burns sizzle; the slam booms.
+//! VOICE's part: karaoke (`bf_sim::brain::voice`) as music. It sings a syllable on every word it lands on
+//! (`sing.rs`), the line's tune stepping through the chord; the word before the big jump is held while it flies,
+//! and the big word rings out when it comes down, each with the karaoke machine's echo. Burns sizzle; the slam
+//! booms.
 //!
 //! DOO-WOP (`vd_*`): each word its singer fires is sung as it leaves, DOO and WOP, the three singers on three notes
 //! of the chord (low, middle, high), so the stream rolls up the chord; SH-BOOM! is sung by all three, its BOOM
-//! landing with the word, and booms. Each theme adds its touch: the karaoke machine's echo (neon), a bass singer's
-//! BOM on every beat (doo-wop), finger snaps on two and four (street corner), a backbeat and the diner's bell (diner).
+//! landing with the word, and booms; the karaoke machine's echo follows each DOO and WOP.
 //!
 //! WORD STEPS (`vw_*`): it sings up the scale, DO RE MI FA SO LA TI one a beat, from the root of the chord it starts
 //! on (each step taken from the song's own scale, bent to the chord it falls on), and holds the high DO an octave
@@ -51,34 +49,6 @@ fn seed_at(t: f64) -> u64 {
 /// `x` scaled.
 fn gained(x: &[f64], g: f64) -> Vec<f64> {
     x.iter().map(|v| v * g).collect()
-}
-
-/// A bubble's pop: a short sine sweeping up.
-fn pop(f0: f64, f1: f64, secs: f64) -> Vec<f64> {
-    let n = (secs * SRF) as usize;
-    let mut ph = 0.0;
-    (0..n)
-        .map(|j| {
-            let u = j as f64 / n as f64;
-            ph += (f0 + (f1 - f0) * u) / SRF;
-            dmath::sin(ph * TAU) * (1.0 - u) * (1.0 - u)
-        })
-        .collect()
-}
-
-/// A cartoon boing: a wobbling sine falling.
-fn boing(secs: f64) -> Vec<f64> {
-    let n = (secs * SRF) as usize;
-    let mut ph = 0.0;
-    (0..n)
-        .map(|j| {
-            let t = j as f64 / SRF;
-            let u = t / secs;
-            let f = 420.0 * (1.0 - 0.45 * u) * (1.0 + 0.12 * dmath::sin(TAU * 14.0 * t));
-            ph += f / SRF;
-            dmath::sin(ph * TAU) * (1.0 - u)
-        })
-        .collect()
 }
 
 /// A falling bomb's whistle: a sine sliding down from `f0` to `f1` over `secs`, swelling.
@@ -137,38 +107,6 @@ impl VoiceSound {
     }
 }
 
-impl VoiceSound {
-    /// DOO-WOP's theme under its singers, from when they are in place (`doo`: theme, that time, the beat): a bass
-    /// singer's BOM on every beat (doo-wop), finger snaps on two and four (street corner), a backbeat (diner).
-    fn doo_bed(&self, ctx: &MusicCtx, mix: &mut Mix, doo: (i64, f64, f64), seed: u64) -> Played {
-        let (theme, t0, b) = doo;
-        let (bus, pan) = (self.bus(ctx), self.pan());
-        match theme {
-            1 => {
-                for n in 0..7 {
-                    let tq = ctx.q16(t0 + f64::from(n) * b);
-                    let tones = self.tones(ctx, tq)?;
-                    let m = f64::from(tones[0] - 12);
-                    let x = sing(m, 0.55 * b, "BOM", 0.5, seed + n as u64);
-                    mix.place(&bus, &Sig::Mono(x), tq, 0.5, pan);
-                }
-            }
-            2 => {
-                for n in [1.0, 3.0, 5.0, 7.0] {
-                    mix.place("fx", &Sig::Mono(synth::hat(0.035, false)), t0 + n * b, 0.06, pan + 0.2);
-                }
-            }
-            3 => {
-                for n in [1.0, 3.0, 5.0] {
-                    mix.place("fx", &Sig::Mono(synth::snare(0.12)), t0 + n * b, 0.06, pan);
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-}
-
 impl Sound for VoiceSound {
     fn k(&self) -> usize {
         self.k
@@ -198,20 +136,19 @@ impl Sound for VoiceSound {
             .filter(|e| e.who() == Some(k))
             .collect();
         let mut which = 0usize;
-        // DOO-WOP under way: its theme, when its singers are in place, its beat
-        let mut doo = (0i64, 0.0f64, beat);
+        // DOO-WOP under way: its beat
+        let mut doo_beat = beat;
         // WORD STEPS under way: the root its scale starts on
         let mut steps_root = LOW;
         for e in mine {
             let t = e.t;
             let seed = seed_at(t);
             match e.kind.as_str() {
-                "vk_line" => which = e.i(4).clamp(0, 2) as usize,
+                "vk_line" => which = e.i(3).clamp(0, 2) as usize,
                 // a word sung where it lands: the word before the big jump held while it flies, the big word long
                 "vk_land" => {
                     let i = (e.i(3).clamp(0, 6)) as usize;
-                    let theme = e.i(6);
-                    let word = e.s(8);
+                    let word = e.s(7);
                     let tq = ctx.q16(t);
                     let tones = self.tones(ctx, tq)?;
                     let m = f64::from(tones[TUNES[which][i].min(tones.len() - 1)]);
@@ -222,39 +159,10 @@ impl Sound for VoiceSound {
                     };
                     let x = sing(m, secs, word, vel, seed);
                     mix.place(&bus, &Sig::Mono(x.clone()), tq, 0.5, pan);
-                    match theme {
-                        // the karaoke machine's echo
-                        0 => {
-                            mix.place(&bus, &Sig::Mono(gained(&x, 0.3)), tq + 0.19, 0.5, -pan);
-                            mix.place(&bus, &Sig::Mono(gained(&x, 0.13)), tq + 0.38, 0.5, pan);
-                            mix.place("fx", &Sig::Mono(synth::thud(0.08, 130.0, 60.0, seed)), t, 0.05, pan);
-                        }
-                        // a clap on every word, a falsetto "woo" over the big one
-                        1 => {
-                            mix.place("fx", &Sig::Mono(synth::clap()), t, 0.05, pan);
-                            if i == 6 {
-                                let w = sing(m + 12.0, 1.2 * beat, "WOO", 0.35, seed + 1);
-                                mix.place(&bus, &Sig::Mono(w), tq + 0.5 * beat, 0.5, -pan);
-                            }
-                        }
-                        // a chorus (two copies a little out of tune and late), a gated drum on every word
-                        2 => {
-                            let a = sing(m + 0.12, secs, word, vel * 0.5, seed + 2);
-                            let b = sing(m - 0.12, secs, word, vel * 0.5, seed + 3);
-                            mix.place(&bus, &Sig::Mono(a), tq + 0.018, 0.5, -0.4);
-                            mix.place(&bus, &Sig::Mono(b), tq + 0.027, 0.5, 0.4);
-                            let d = if i == 6 { synth::snare(0.3) } else { synth::snare(0.09) };
-                            mix.place("fx", &Sig::Mono(d), t, if i == 6 { 0.09 } else { 0.04 }, pan);
-                        }
-                        // a bubble pops on every word, a boing on the big one
-                        _ => {
-                            let f0 = 500.0 + 60.0 * i as f64;
-                            mix.place("fx", &Sig::Mono(pop(f0, f0 * 3.2, 0.05)), t, 0.06, pan);
-                            if i == 6 {
-                                mix.place("fx", &Sig::Mono(boing(0.5)), t + 0.03, 0.07, pan);
-                            }
-                        }
-                    }
+                    // the karaoke machine's echo
+                    mix.place(&bus, &Sig::Mono(gained(&x, 0.3)), tq + 0.19, 0.5, -pan);
+                    mix.place(&bus, &Sig::Mono(gained(&x, 0.13)), tq + 0.38, 0.5, pan);
+                    mix.place("fx", &Sig::Mono(synth::thud(0.08, 130.0, 60.0, seed)), t, 0.05, pan);
                 }
                 // a lit word burns: a sizzle
                 "vk_burn" => {
@@ -263,7 +171,7 @@ impl Sound for VoiceSound {
                 }
                 // the big jump comes down
                 "vk_slam" => {
-                    let hit = e.i(7) != 0;
+                    let hit = e.i(6) != 0;
                     mix.place("fx", &Sig::Mono(synth::thud(0.45, 95.0, 34.0, seed)), t, 0.22, pan);
                     if hit {
                         mix.place("fx", &Sig::Mono(synth::crash(0.9)), t, 0.06, pan);
@@ -276,12 +184,9 @@ impl Sound for VoiceSound {
                         mix.place("fx", &Sig::Mono(x), t, 0.04, pan);
                     }
                 }
-                "vd_start" => {
-                    doo = (e.i(3), e.f(5), e.f(6).max(0.1));
-                    self.doo_bed(ctx, mix, doo, seed)?;
-                }
+                "vd_start" => doo_beat = e.f(5).max(0.1),
                 "vd_shot" => {
-                    let (theme, _, b) = doo;
+                    let b = doo_beat;
                     let i = e.i(4).clamp(0, 2) as usize;
                     let side = [-0.3, 0.0, 0.3];
                     if e.i(5) == 2 {
@@ -300,9 +205,7 @@ impl Sound for VoiceSound {
                         let word = if e.i(5) == 0 { "DOO" } else { "WOP" };
                         let x = sing(m, 0.42 * b, word, 0.45, seed);
                         mix.place(&bus, &Sig::Mono(x.clone()), tq, 0.5, pan + side[i]);
-                        if theme == 0 {
-                            mix.place(&bus, &Sig::Mono(gained(&x, 0.2)), tq + 0.19, 0.5, -pan - side[i]);
-                        }
+                        mix.place(&bus, &Sig::Mono(gained(&x, 0.2)), tq + 0.19, 0.5, -pan - side[i]);
                     }
                 }
                 "vw_start" => {
@@ -384,9 +287,6 @@ impl Sound for VoiceSound {
                     if e.i(7) != 0 {
                         mix.place("fx", &Sig::Mono(synth::thud(0.5, 90.0, 32.0, seed)), t, 0.24, pan);
                         mix.place("fx", &Sig::Mono(synth::crash(1.0)), t, 0.07, pan);
-                        if doo.0 == 3 {
-                            mix.place("fx", &Sig::Mono(synth::chime(96.0, 1.2)), t, 0.06, pan);
-                        }
                     } else if e.i(8) != 0 {
                         mix.place("fx", &Sig::Mono(synth::thud(0.05, 240.0, 120.0, seed)), t, 0.03, pan);
                     }

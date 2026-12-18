@@ -107,13 +107,12 @@ pub fn step(f: &mut Fight, k: usize) {
         f.ev("vq_end", k as i64, Vec::<Value>::new());
         return;
     }
-    let dmg_x = f.brain.voice[k].dmg_x;
     let t_drop = q.t0 + DROP * beat;
     if !q.dropped && t + 1e-9 >= t_drop {
         q.dropped = true;
         let at = f.balls[o].p;
         let reach = !out_of_reach(f, o);
-        let hurt = reach && f.damage(k, o, DMG_DROP * dmg_x, "micdrop", at, 0);
+        let hurt = reach && f.damage(k, o, DMG_DROP, "micdrop", at, 0);
         if hurt {
             let gap = geom::sub(at, f.balls[k].p);
             let away = if geom::norm(gap) > 1e-6 { gap } else { D };
@@ -131,7 +130,7 @@ pub fn step(f: &mut Fight, k: usize) {
             let i = q.bounced;
             q.bounced += 1;
             let at = f.balls[o].p;
-            let hurt = !out_of_reach(f, o) && f.damage(k, o, DMG_BOUNCE * dmg_x, "quake", at, 0);
+            let hurt = !out_of_reach(f, o) && f.damage(k, o, DMG_BOUNCE, "quake", at, 0);
             f.ev(
                 "vq_bounce",
                 k as i64,

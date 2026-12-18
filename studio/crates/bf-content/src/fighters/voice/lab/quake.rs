@@ -604,7 +604,6 @@ pub(super) fn over(
                     ink,
                     [255.0, 120.0, 20.0],
                     a,
-                    None,
                 );
             }
         }

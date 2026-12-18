@@ -1,15 +1,10 @@
-//! VOICE's try-out VM26, karaoke (`bf_sim::brain::voice`), in the picture. A line of lyrics lies on the floor, each
+//! VOICE's karaoke (`bf_sim::brain::voice`, the owner's pick VM26K) in the picture. A line of lyrics lies on the floor, each
 //! word a plate of pixel letters read left to right on the screen; when the ball lands on a word its letters fill
 //! with colour from left to right, as a karaoke screen's do, and the lit word glows and burns until the line is sung
-//! out. The last word is bigger, and the big jump onto it comes down in a burst. Four themes, from `vk_line`:
+//! out. The last word is bigger, and the big jump onto it comes down in a burst. It is karaoke neon: dark plates
+//! rimmed in cyan; lit, the letters turn to pink-and-white neon tubes and spit sparks; the big word is gold.
 //!
-//! - 0 karaoke neon: dark plates rimmed in cyan; lit, the letters turn to pink-and-white neon tubes and spit sparks.
-//! - 1 disco: the words are light-up dance-floor tiles, each its own colour, lit on the beat; mirror-ball glints.
-//! - 2 80s: chrome letters on navy; lit, a sunset gradient in a magenta frame on a glowing neon grid.
-//! - 3 bubblegum: mint pills with pink letters; lit, hot pink bubble letters, and bubbles float off them and pop.
-//!
-//! The plates are drawn on the canvas before the balls (they stand on the words); sparks, glints, bubbles, the
-//! notes it sings and the slam's burst are drawn after them, hidden behind what stands in front.
+//! The plates are drawn on the canvas before the balls (they stand on the words); sparks, the notes it sings and the slam's burst are drawn after them, hidden behind what stands in front.
 //!
 //! Its specials are drawn by their own files: DOO-WOP (`doowop.rs`), WORD STEPS (`steps.rs`) and the low,
 //! MIC DROP (`quake.rs`).
@@ -97,9 +92,9 @@ fn steps(c: &CanvasCtx<'_>, j: usize, v: f64) -> f64 {
     ((v * 3.0 + b).floor() / 3.0).clamp(0.0, 1.0)
 }
 
-// ------------------------------------------------------------------ the themes
+// ------------------------------------------------------------------ the colours
 
-/// A theme's colours.
+/// The karaoke neon's colours.
 struct Pal {
     /// A word not yet sung: its plate, rim and letters.
     plate: V3,
@@ -123,126 +118,24 @@ struct Pal {
     spark: V3,
 }
 
-fn pal(theme: usize) -> Pal {
-    match theme {
-        // disco (the tiles' own colours are [`DISCO`])
-        1 => Pal {
-            plate: [26.0, 22.0, 40.0],
-            plate_a: 0.9,
-            rim: [120.0, 110.0, 150.0],
-            rim_a: 0.8,
-            ink: [[222.0, 222.0, 236.0]; 3],
-            ink_a: 0.8,
-            lit_plate: [255.0, 80.0, 180.0],
-            lit_rim: [255.0, 240.0, 250.0],
-            lit_ink: [WHITE, WHITE, [255.0, 240.0, 250.0]],
-            lit_out: [40.0, 16.0, 52.0],
-            big_ink: [WHITE, WHITE, [255.0, 246.0, 220.0]],
-            big_rim: [255.0, 255.0, 255.0],
-            big_out: [70.0, 40.0, 10.0],
-            glow: [255.0, 120.0, 220.0],
-            big_glow: [255.0, 210.0, 90.0],
-            spark: WHITE,
-        },
-        // 80s: a dark plate with a magenta frame, then a sunset with chrome letters in a cyan frame
-        2 => Pal {
-            plate: [30.0, 10.0, 60.0],
-            plate_a: 0.9,
-            rim: [255.0, 60.0, 180.0],
-            rim_a: 0.75,
-            ink: [[236.0, 236.0, 255.0], [170.0, 170.0, 214.0], [226.0, 214.0, 255.0]],
-            ink_a: 0.85,
-            lit_plate: [255.0, 150.0, 60.0],
-            lit_rim: [90.0, 236.0, 255.0],
-            lit_ink: [[255.0, 255.0, 255.0], [170.0, 196.0, 240.0], [255.0, 210.0, 240.0]],
-            lit_out: [36.0, 6.0, 64.0],
-            big_ink: [[255.0, 255.0, 255.0], [170.0, 196.0, 240.0], [255.0, 210.0, 240.0]],
-            big_rim: [120.0, 244.0, 255.0],
-            big_out: [36.0, 6.0, 64.0],
-            glow: [255.0, 90.0, 170.0],
-            big_glow: [80.0, 220.0, 255.0],
-            spark: [80.0, 230.0, 255.0],
-        },
-        // bubblegum
-        3 => Pal {
-            plate: [176.0, 238.0, 218.0],
-            plate_a: 0.92,
-            rim: WHITE,
-            rim_a: 0.85,
-            ink: [[240.0, 110.0, 176.0], [236.0, 96.0, 168.0], [222.0, 84.0, 156.0]],
-            ink_a: 1.0,
-            lit_plate: [255.0, 112.0, 186.0],
-            lit_rim: [255.0, 226.0, 242.0],
-            lit_ink: [WHITE, WHITE, [255.0, 236.0, 246.0]],
-            lit_out: [196.0, 36.0, 120.0],
-            big_ink: [WHITE, WHITE, [255.0, 240.0, 250.0]],
-            big_rim: WHITE,
-            big_out: [170.0, 20.0, 100.0],
-            glow: [255.0, 120.0, 200.0],
-            big_glow: [255.0, 150.0, 220.0],
-            spark: [255.0, 214.0, 240.0],
-        },
-        // karaoke neon
-        _ => Pal {
-            plate: [14.0, 8.0, 34.0],
-            plate_a: 0.85,
-            rim: [70.0, 190.0, 255.0],
-            rim_a: 0.6,
-            ink: [[176.0, 224.0, 255.0], [160.0, 210.0, 250.0], [140.0, 196.0, 244.0]],
-            ink_a: 0.85,
-            lit_plate: [34.0, 6.0, 42.0],
-            lit_rim: [255.0, 70.0, 200.0],
-            lit_ink: [WHITE, [255.0, 214.0, 244.0], [255.0, 150.0, 226.0]],
-            lit_out: [255.0, 40.0, 170.0],
-            big_ink: [[255.0, 255.0, 230.0], [255.0, 242.0, 150.0], [255.0, 214.0, 70.0]],
-            big_rim: [255.0, 210.0, 60.0],
-            big_out: [255.0, 120.0, 20.0],
-            glow: [255.0, 60.0, 200.0],
-            big_glow: [255.0, 200.0, 60.0],
-            spark: [255.0, 140.0, 230.0],
-        },
-    }
-}
-
-/// The disco floor's tiles, a colour a word; the big word is gold.
-const DISCO: [V3; WORDS] = [
-    [255.0, 70.0, 170.0],
-    [50.0, 210.0, 255.0],
-    [255.0, 214.0, 50.0],
-    [80.0, 236.0, 110.0],
-    [255.0, 136.0, 40.0],
-    [168.0, 96.0, 255.0],
-    [255.0, 196.0, 70.0],
-];
-
-/// The 80s sunset down a lit plate, `u` from its top (0) to its bottom (1).
-fn sunset(u: f64) -> V3 {
-    const STOPS: [(f64, V3); 4] = [
-        (0.0, [255.0, 230.0, 96.0]),
-        (0.35, [255.0, 150.0, 60.0]),
-        (0.7, [240.0, 62.0, 132.0]),
-        (1.0, [112.0, 26.0, 124.0]),
-    ];
-    let u = u.clamp(0.0, 1.0);
-    for w in STOPS.windows(2) {
-        let ((a, ca), (b, cb)) = (w[0], w[1]);
-        if u <= b {
-            return mix(ca, cb, (u - a) / (b - a));
-        }
-    }
-    STOPS[3].1
-}
-
-/// The 80s chrome letters, a colour a row of the font: sky, a dark horizon, then the ground's glow.
-const CHROME: [V3; 7] = [
-    [255.0, 255.0, 255.0],
-    [226.0, 238.0, 255.0],
-    [168.0, 196.0, 242.0],
-    [64.0, 50.0, 136.0],
-    [255.0, 150.0, 214.0],
-    [255.0, 206.0, 236.0],
-    [255.0, 248.0, 252.0],
-];
+const PAL: Pal = Pal {
+    plate: [14.0, 8.0, 34.0],
+    plate_a: 0.85,
+    rim: [70.0, 190.0, 255.0],
+    rim_a: 0.6,
+    ink: [[176.0, 224.0, 255.0], [160.0, 210.0, 250.0], [140.0, 196.0, 244.0]],
+    ink_a: 0.85,
+    lit_plate: [34.0, 6.0, 42.0],
+    lit_rim: [255.0, 70.0, 200.0],
+    lit_ink: [WHITE, [255.0, 214.0, 244.0], [255.0, 150.0, 226.0]],
+    lit_out: [255.0, 40.0, 170.0],
+    big_ink: [[255.0, 255.0, 230.0], [255.0, 242.0, 150.0], [255.0, 214.0, 70.0]],
+    big_rim: [255.0, 210.0, 60.0],
+    big_out: [255.0, 120.0, 20.0],
+    glow: [255.0, 60.0, 200.0],
+    big_glow: [255.0, 200.0, 60.0],
+    spark: [255.0, 140.0, 230.0],
+};
 
 // ------------------------------------------------------------------ the fight's events
 
@@ -285,7 +178,6 @@ struct Slam {
 /// What the picture reads off the fight's events.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Lab {
-    pub(super) theme: usize,
     lines: Vec<Line>,
     hops: Vec<Hop>,
     /// Landings: when, where, which word of which line.
@@ -316,14 +208,13 @@ impl Lab {
             let t = e.t;
             match e.kind.as_str() {
                 "vk_line" => {
-                    lab.theme = e.i(3).clamp(0, 3) as usize;
                     if let Some(last) = lab.lines.last_mut() {
                         last.t_end = last.t_end.min(t);
                     }
                     let words = (0..WORDS)
                         .map(|j| Word {
-                            at: [e.f(5 + 2 * j), e.f(6 + 2 * j)],
-                            text: e.s(5 + 2 * WORDS + j).to_string(),
+                            at: [e.f(4 + 2 * j), e.f(5 + 2 * j)],
+                            text: e.s(4 + 2 * WORDS + j).to_string(),
                             lit: None,
                         })
                         .collect();
@@ -615,15 +506,14 @@ fn sprite(arr: &mut Img<f32>, depth: &Img<f32>, rows: &[&str; 7], x0: f64, y0: f
 
 impl VoiceLook {
     /// The floor's light: a pool of the word's colour under every lit word, a ring where it lands, the slam's
-    /// shock across the floor; the 80s' neon grid under a lit word.
+    /// shock across the floor.
     pub(super) fn lab_canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         let lab = &self.lab;
         doowop::canvas(&lab.doo, p, self.k, ic, c);
         steps::canvas(&lab.steps, p, ic, c);
         quake::canvas(&lab.quake, p, self.k, ic, c);
         let t = c.t;
-        let pl = pal(lab.theme);
-        let theme = lab.theme;
+        let pl = &PAL;
         // the pools: (centre in u/d, half sizes, colour as light, strength)
         let mut pools: Vec<(W2, W2, V3, f64)> = Vec::new();
         for (n, line) in lab.shown(t) {
@@ -636,13 +526,8 @@ impl VoiceLook {
                 }
                 let big = i == WORDS - 1;
                 let (hu, hd) = foot(&w.text, big);
-                let col = match theme {
-                    1 => DISCO[i],
-                    _ if big => pl.big_glow,
-                    _ => pl.glow,
-                };
-                let pulse = if theme == 1 { 0.75 + 0.25 * self.pulse(t) } else { 1.0 };
-                let k = sh.a * sh.fill * (0.55 + 0.45 * sh.flare) * pulse;
+                let col = if big { pl.big_glow } else { pl.glow };
+                let k = sh.a * sh.fill * (0.55 + 0.45 * sh.flare);
                 pools.push((ud(w.at), [hu + 0.45, hd + 0.4], light(col), k));
             }
         }
@@ -663,7 +548,6 @@ impl VoiceLook {
         }
         let ring_col = light(pl.glow);
         let big_col = light(pl.big_glow);
-        let cyan = light([60.0, 220.0, 255.0]);
         for (j, li) in ic.iter_mut().enumerate() {
             let (x, z) = (c.sxp[j], c.szp[j]);
             let q = ud([x, z]);
@@ -674,17 +558,6 @@ impl VoiceLook {
                     let v = steps(c, j, (1.0 - e) * (1.0 - e)) * 0.5 * k;
                     for ch in 0..3 {
                         li[ch] += v * col[ch];
-                    }
-                    // the 80s: a neon grid on the floor under the lit word
-                    if theme == 2 {
-                        let gu = ((q[0] * 4.0).fract() - 0.5).abs();
-                        let gd = ((q[1] * 4.0).fract() - 0.5).abs();
-                        if gu > 0.4 || gd > 0.4 {
-                            let g = (1.0 - e) * 0.9 * k;
-                            for ch in 0..3 {
-                                li[ch] += g * cyan[ch];
-                            }
-                        }
                     }
                 }
             }
@@ -712,16 +585,6 @@ impl VoiceLook {
                 if d < 0.9 && u < 0.4 {
                     v += steps(c, j, 1.0 - d / 0.9) * (1.0 - u / 0.4) * 0.8;
                 }
-                if theme == 2 && band <= 0.0 {
-                    // the 80s: a second ring, cyan, just behind the first
-                    let band2 = 1.0 - (d - r * 0.78).abs() / 0.08;
-                    if band2 > 0.0 {
-                        let w = steps(c, j, band2) * (1.0 - u) * 0.8;
-                        for ch in 0..3 {
-                            li[ch] += w * cyan[ch];
-                        }
-                    }
-                }
                 if v > 0.0 {
                     for ch in 0..3 {
                         li[ch] += v * big_col[ch];
@@ -735,7 +598,7 @@ impl VoiceLook {
     pub(super) fn lab_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
         let lab = &self.lab;
         let t = f.t;
-        let pl = pal(lab.theme);
+        let pl = &PAL;
         let dark = p.dark_floor();
         // the lines behind first (a broken line's lit words can lie under the next line's)
         for (n, line) in lab.shown(t) {
@@ -752,14 +615,13 @@ impl VoiceLook {
                 if !(at.s.0.is_finite() && at.s.1.is_finite()) {
                     continue;
                 }
-                self.word(arr, &pl, &w.text, i, big, at.s, &sh, t, dark);
+                self.word(arr, pl, &w.text, i, big, at.s, &sh, t, dark);
             }
         }
     }
 
     /// One word's plate and letters, centred on the screen at `c`.
     fn word(&self, arr: &mut Img<f32>, pl: &Pal, s: &str, i: usize, big: bool, c: P2, sh: &Show, t: f64, dark: f64) {
-        let theme = self.lab.theme;
         let n = s.chars().count() as i64;
         let sc: i64 = if big { 3 } else { 2 };
         let (px, py) = if big { (7, 5) } else { (5, 4) };
@@ -774,50 +636,18 @@ impl VoiceLook {
         // where the colour has filled to, from the text's left
         let edge = (fill * (tw + 2) as f64).round() as i64 - 1;
         let flare = sh.flare;
-        let flick = if theme == 0 && flare > 0.0 {
+        let flick = if flare > 0.0 {
             0.75 + 0.25 * rnd(i as u64 * 31 + (t * 30.0) as u64, 7)
         } else {
             1.0
         };
-        let pulse = 0.85 + 0.15 * self.pulse(t);
         // the plate's colours
-        let (fill_c, fill_a, rim_c, rim_a, r) = match theme {
-            1 => {
-                let tile = DISCO[i];
-                if lit {
-                    let k = (0.8 + 0.2 * pulse) * (1.0 + 0.25 * flare);
-                    (scale(tile, k * 0.95), a * 0.96, mix(tile, WHITE, 0.65), a, 2.5)
-                } else {
-                    let dim = mix(pl.plate, tile, 0.22);
-                    (dim, a * pl.plate_a, mix(pl.plate, tile, 0.6), a * pl.rim_a, 2.5)
-                }
-            }
-            2 => {
-                if lit {
-                    let rim = if big { pl.big_rim } else { pl.lit_rim };
-                    (pl.lit_plate, a, scale(rim, 1.0 + 0.3 * flare), a, 1.5)
-                } else {
-                    (pl.plate, a * pl.plate_a, pl.rim, a * pl.rim_a, 1.5)
-                }
-            }
-            3 => {
-                if lit {
-                    let k = 1.0 + 0.15 * flare;
-                    let col = if big { [255.0, 84.0, 172.0] } else { pl.lit_plate };
-                    (scale(col, k), a, pl.lit_rim, a, h as f64 / 2.0)
-                } else {
-                    (pl.plate, a * pl.plate_a, pl.rim, a * pl.rim_a, h as f64 / 2.0)
-                }
-            }
-            _ => {
-                if lit {
-                    let rim = if big { pl.big_rim } else { pl.lit_rim };
-                    let k = (1.0 + 0.3 * flare) * flick;
-                    (pl.lit_plate, a * 0.92, scale(rim, k), a, 1.5)
-                } else {
-                    (pl.plate, a * pl.plate_a, pl.rim, a * pl.rim_a, 1.5)
-                }
-            }
+        let (fill_c, fill_a, rim_c, rim_a, r) = if lit {
+            let rim = if big { pl.big_rim } else { pl.lit_rim };
+            let k = (1.0 + 0.3 * flare) * flick;
+            (pl.lit_plate, a * 0.92, scale(rim, k), a, 1.5)
+        } else {
+            (pl.plate, a * pl.plate_a, pl.rim, a * pl.rim_a, 1.5)
         };
         // the tile's edge under it (it lies on the floor), lighter on a dark floor
         let side = if dark > 0.5 {
@@ -826,72 +656,7 @@ impl VoiceLook {
             [8.0, 4.0, 16.0]
         };
         plate(arr, x0, y0 + 2, w, h, r, |_, _| (side, a * 0.55), (side, a * 0.55), 1);
-        let mirror = theme == 1 && big && lit;
-        let retro = theme == 2;
-        plate(
-            arr,
-            x0,
-            y0,
-            w,
-            h,
-            r,
-            |x, y| {
-                if retro {
-                    // the 80s: a sunset with the sun's stripes in its lower half once lit; scanlines before
-                    let u = y as f64 / (h - 1).max(1) as f64;
-                    if lit {
-                        let stripe = u > 0.5 && y % 3 == 0;
-                        let col = scale(sunset(u), 1.0 + 0.2 * flare);
-                        return (if stripe { mix(col, [44.0, 8.0, 80.0], 0.65) } else { col }, a);
-                    }
-                    let line = y % 2 == 0;
-                    return (
-                        if line {
-                            mix(fill_c, [90.0, 40.0, 140.0], 0.35)
-                        } else {
-                            fill_c
-                        },
-                        fill_a,
-                    );
-                }
-                if mirror {
-                    // the big disco word is a mirror ball's facets, gold
-                    let cell = ((x / 3) + (y / 3)) % 2 == 0;
-                    let glint = rnd(((x / 3) * 17 + (y / 3) * 5) as u64 + (t * 8.0) as u64 * 131, 3) > 0.9;
-                    let base = if cell {
-                        [255.0, 214.0, 110.0]
-                    } else {
-                        [196.0, 140.0, 50.0]
-                    };
-                    (if glint { WHITE } else { base }, a)
-                } else {
-                    (fill_c, fill_a)
-                }
-            },
-            (rim_c, rim_a),
-            1,
-        );
-        // the 80s: a cyan line inside the lit frame; bubblegum: a shine on the pill's top left
-        if lit && theme == 2 && big {
-            let cyan = [120.0, 244.0, 255.0];
-            for x in 3..w - 3 {
-                put(arr, x0 + x, y0 + 2, cyan, a * 0.9);
-                put(arr, x0 + x, y0 + h - 3, cyan, a * 0.9);
-            }
-            for y in 3..h - 3 {
-                put(arr, x0 + 2, y0 + y, cyan, a * 0.9);
-                put(arr, x0 + w - 3, y0 + y, cyan, a * 0.9);
-            }
-        }
-        if theme == 3 {
-            let shine = if lit { 0.85 } else { 0.6 };
-            let r0 = h as f64 / 2.0;
-            for x in (r0 as i64)..(r0 as i64 + (w / 4).max(3)) {
-                put(arr, x0 + x, y0 + 2, WHITE, a * shine);
-            }
-            put(arr, x0 + r0 as i64 - 2, y0 + 3, WHITE, a * shine);
-            put(arr, x0 + r0 as i64 - 3, y0 + 4, WHITE, a * shine);
-        }
+        plate(arr, x0, y0, w, h, r, |_, _| (fill_c, fill_a), (rim_c, rim_a), 1);
         // the letters: the sung part filled with the lit colours, the rest in the plate's own
         let ink_lit = if big { pl.big_ink } else { pl.lit_ink };
         let out_lit = if big { pl.big_out } else { pl.lit_out };
@@ -905,9 +670,7 @@ impl VoiceLook {
         };
         let k_lit = (1.0 + 0.2 * flare) * flick;
         let ink = |x: i64, row: usize| {
-            if x <= edge && theme == 2 {
-                (scale(CHROME[row.min(6)], k_lit), a)
-            } else if x <= edge {
+            if x <= edge {
                 (scale(grad(&ink_lit, row), k_lit), a)
             } else {
                 (grad(&pl.ink, row), a * pl.ink_a)
@@ -917,15 +680,8 @@ impl VoiceLook {
         text(arr, s, x0 + px, y0 + py, sc, ink, out);
     }
 
-    /// The beat's pulse at `t` (1 on a beat, falling off).
-    fn pulse(&self, t: f64) -> f64 {
-        let b = self.lab.beat.max(1e-6);
-        let u = (t / b).fract();
-        (1.0 - u * 3.0).max(0.0)
-    }
-
-    /// After the balls: what lit words give off (sparks, glints, digital embers, bubbles), the notes it sings, the
-    /// slam's burst, and the glow of the lit words.
+    /// After the balls: the sparks lit words spit, the notes it sings, the slam's burst, and the glow of the lit
+    /// words.
     pub(super) fn lab_over(
         &self,
         p: &PictureCtx,
@@ -939,8 +695,7 @@ impl VoiceLook {
         steps::over(&lab.steps, p, self.k, f, fr, arr, depth);
         quake::over(&lab.quake, p, self.k, f, fr, arr, depth);
         let t = f.t;
-        let pl = pal(lab.theme);
-        let theme = lab.theme;
+        let pl = &PAL;
         let beat = lab.beat.max(0.2);
         for (n, line) in lab.shown(t) {
             for (i, w) in line.words.iter().enumerate() {
@@ -956,11 +711,7 @@ impl VoiceLook {
                 let seed = (n as u64) * 101 + i as u64 * 13 + 7;
                 let at0 = vfx::at(f.cam, w.at[0], w.at[1], 0.0);
                 // the glow of a lit word
-                let gcol = match theme {
-                    1 => DISCO[i],
-                    _ if big => pl.big_glow,
-                    _ => pl.glow,
-                };
+                let gcol = if big { pl.big_glow } else { pl.glow };
                 let gr = (hu * 2.0 + 0.4) * at0.ppu * 0.55;
                 fr.glow(
                     at0.s.0,
@@ -969,17 +720,9 @@ impl VoiceLook {
                     gcol,
                     sh.a * (0.22 + 0.25 * sh.flare) * if big { 1.5 } else { 1.0 },
                 );
-                // what it gives off, a few at a time, each from its own moment
-                let per = match theme {
-                    3 => 0.6 * beat,
-                    1 => 0.3 * beat,
-                    _ => 0.18 * beat,
-                };
-                let life = match theme {
-                    3 => 1.1,
-                    1 => 0.35,
-                    _ => 0.5,
-                };
+                // the sparks it spits, a few at a time, each from its own moment
+                let per = 0.18 * beat;
+                let life = 0.5;
                 let first = ((t - tl - life) / per).floor().max(0.0) as i64;
                 let last = ((t - tl) / per).floor() as i64;
                 for m in first..=last {
@@ -996,63 +739,14 @@ impl VoiceLook {
                         w.at[1] + U[1] * off[0] + D[1] * off[1],
                     ];
                     let k = sh.a * (1.0 + 0.6 * sh.flare);
-                    match theme {
-                        // disco: a mirror-ball glint, a four-point star that twinkles
-                        1 => {
-                            let q = vfx::at(f.cam, base[0], base[1], 0.08 + 0.3 * rnd(s0, 4));
-                            let tw = dmath::sin(dmath::PI * u);
-                            let len = (1.0 + 3.0 * tw).round();
-                            for d in 0..=(len as i64) {
-                                let v = k * tw * (1.0 - d as f64 / (len + 1.0));
-                                let dd = d as f64;
-                                for p2 in [(dd, 0.0), (-dd, 0.0), (0.0, dd), (0.0, -dd)] {
-                                    vfx::dot(arr, depth, (q.s.0 + p2.0, q.s.1 + p2.1), q.z, WHITE, v * 0.9);
-                                }
-                            }
-                        }
-                        // bubblegum: a bubble floats up, wobbling, and pops
-                        3 => {
-                            let y = 0.05 + 0.9 * u;
-                            let wob = 0.06 * dmath::sin(TAU * (u * 2.0 + rnd(s0, 5)));
-                            let q = vfx::at(f.cam, base[0] + wob * U[0], base[1] + wob * U[1], y);
-                            let rad = (1.5 + 2.5 * rnd(s0, 6)) * (q.ppu / 36.0);
-                            if u < 0.88 {
-                                let steps_n = (rad * 7.0).ceil().max(8.0) as usize;
-                                for sidx in 0..steps_n {
-                                    let a2 = TAU * sidx as f64 / steps_n as f64;
-                                    let pp = (q.s.0 + rad * dmath::cos(a2), q.s.1 + rad * dmath::sin(a2));
-                                    vfx::pix(arr, depth, pp, q.z, pl.spark, k * 0.85);
-                                }
-                                vfx::pix(arr, depth, (q.s.0 - rad * 0.4, q.s.1 - rad * 0.45), q.z, WHITE, k);
-                            } else {
-                                // the pop: four drops flying apart
-                                let v = (u - 0.88) / 0.12;
-                                for dq in 0..4 {
-                                    let a2 = TAU * dq as f64 / 4.0 + 0.6;
-                                    let rr = rad * (1.0 + 1.5 * v);
-                                    let pp = (q.s.0 + rr * dmath::cos(a2), q.s.1 + rr * dmath::sin(a2));
-                                    vfx::pix(arr, depth, pp, q.z, WHITE, k * (1.0 - v));
-                                }
-                            }
-                        }
-                        // neon: sparks spat upward; 80s: square embers of cyan and pink
-                        _ => {
-                            let y = 0.04 + 0.75 * u - 0.3 * u * u;
-                            let drift = (rnd(s0, 7) * 2.0 - 1.0) * 0.25 * u;
-                            let q = vfx::at(f.cam, base[0] + drift * U[0], base[1] + drift * U[1], y);
-                            let fade = (1.0 - u) * k;
-                            if theme == 2 {
-                                let col = if m % 2 == 0 { pl.spark } else { pl.glow };
-                                for (dx, dy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
-                                    vfx::pix(arr, depth, (q.s.0 + dx, q.s.1 + dy), q.z, col, fade.min(1.0));
-                                }
-                            } else {
-                                let tail = vfx::at(f.cam, base[0], base[1], (y - 0.12).max(0.0));
-                                vfx::streak(arr, depth, tail.s, q.s, q.z, pl.spark, 0.9 * fade);
-                                vfx::dot(arr, depth, q.s, q.z, WHITE, 0.8 * fade);
-                            }
-                        }
-                    }
+                    // sparks spat upward
+                    let y = 0.04 + 0.75 * u - 0.3 * u * u;
+                    let drift = (rnd(s0, 7) * 2.0 - 1.0) * 0.25 * u;
+                    let q = vfx::at(f.cam, base[0] + drift * U[0], base[1] + drift * U[1], y);
+                    let fade = (1.0 - u) * k;
+                    let tail = vfx::at(f.cam, base[0], base[1], (y - 0.12).max(0.0));
+                    vfx::streak(arr, depth, tail.s, q.s, q.z, pl.spark, 0.9 * fade);
+                    vfx::dot(arr, depth, q.s, q.z, WHITE, 0.8 * fade);
                 }
             }
         }
@@ -1068,12 +762,7 @@ impl VoiceLook {
             let base = st.p;
             let q = vfx::at(f.cam, base[0] + U[0] * drift, base[1] + U[1] * drift, y + st.lift * 0.6);
             let a = (1.0 - u) * ss(0.0, 0.08, u);
-            let col = match theme {
-                1 => DISCO[i],
-                _ if big => pl.big_glow,
-                _ => pl.glow,
-            };
-            let col = mix(col, WHITE, 0.35);
+            let col = mix(if big { pl.big_glow } else { pl.glow }, WHITE, 0.35);
             let (rows, sc) = if big { (&NOTE2, 2.0) } else { (&NOTE1, 1.0) };
             sprite(
                 arr,
@@ -1104,30 +793,7 @@ impl VoiceLook {
                     s.at[1] + dir[1] * r1,
                     0.08 + 0.25 * (1.0 - u),
                 );
-                let col = match theme {
-                    1 => DISCO[r % WORDS],
-                    2 => {
-                        if r % 2 == 0 {
-                            [80.0, 230.0, 255.0]
-                        } else {
-                            pl.glow
-                        }
-                    }
-                    3 => {
-                        if r % 2 == 0 {
-                            WHITE
-                        } else {
-                            [255.0, 150.0, 210.0]
-                        }
-                    }
-                    _ => {
-                        if r % 2 == 0 {
-                            pl.big_glow
-                        } else {
-                            pl.glow
-                        }
-                    }
-                };
+                let col = if r % 2 == 0 { pl.big_glow } else { pl.glow };
                 vfx::streak(arr, depth, a.s, b.s, b.z, col, 1.3 * (1.0 - u));
             }
         }

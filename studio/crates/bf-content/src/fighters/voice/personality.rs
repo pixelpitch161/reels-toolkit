@@ -1,5 +1,4 @@
-//! VOICE's musical personality (on the workbench: a singer's tune that steps and leaps through the chord, in a
-//! mezzo's register).
+//! VOICE's musical personality (a singer's tune that steps and leaps through the chord, in a mezzo's register).
 
 use crate::personality::{Ornament, Personality, Role, Step};
 

@@ -29,6 +29,9 @@
 //!   SOPRILLO SAX on the reed engine (Op1, Bh1, Bx1, stage 6f, and Eh1, Sx1, So1 and Bt1, built
 //!   without a listening round, for Aedan to pick by ear): each plays its pick, in tune across its fighter's
 //!   register, and every technique its instrument has sounds and changes the note.
+//! - VOICE on the sung engine (Vo1, the Voice's build of 2026-12-18, built without a listening round, for Aedan to
+//!   judge by ear): it sings its plain note in tune across its fighter's register (within its own wander), every
+//!   technique a singer has sounds and changes the note, and the vowels sit where the chart puts them.
 //! - Every voice's repeats differ, as a player's do.
 
 use bf_sound::SRF;
@@ -1223,4 +1226,218 @@ fn every_technique_of_the_new_fighters_sounds_and_changes_the_note() {
             );
         }
     }
+}
+
+/// The VOICE's ways of singing a note, beside the plain note `base`.
+fn sung_asks(base: &Play) -> Vec<(&'static str, Play)> {
+    let bend = |cents: f64, at: f64, over: f64| Some(Bend { cents, at, over });
+    let tech = |technique: Technique| Play {
+        technique,
+        ..base.clone()
+    };
+    let mute = |mute: Mute| Play { mute, ..base.clone() };
+    vec![
+        (
+            "glottal attack",
+            Play {
+                accent: 1.0,
+                ..base.clone()
+            },
+        ),
+        ("breath start", tech(Technique::Breath)),
+        ("la", tech(Technique::SoftTongue)),
+        ("ga", tech(Technique::BackTongue)),
+        ("falsetto", tech(Technique::Falsetto)),
+        ("belt", tech(Technique::Belt)),
+        ("hum", tech(Technique::Hum)),
+        ("fry", tech(Technique::Fry)),
+        ("whisper", tech(Technique::AirTone)),
+        ("rasp", tech(Technique::Growl)),
+        ("rolled R", tech(Technique::Flutter)),
+        ("gospel shake", tech(Technique::Shake)),
+        ("overtone singing", tech(Technique::Harmonic(8))),
+        (
+            "scoop",
+            Play {
+                scoop: bend(-300.0, 0.0, 0.12),
+                ..base.clone()
+            },
+        ),
+        (
+            "fall",
+            Play {
+                bend: bend(-700.0, 0.4, 0.2),
+                ..base.clone()
+            },
+        ),
+        (
+            "doit",
+            Play {
+                bend: bend(500.0, 0.4, 0.2),
+                ..base.clone()
+            },
+        ),
+        (
+            "bend",
+            Play {
+                bend: bend(-100.0, 0.1, 0.3),
+                ..base.clone()
+            },
+        ),
+        (
+            "glide",
+            Play {
+                slur_from: Some(base.midi - 3.0),
+                bend: bend(0.0, 0.0, 0.2),
+                ..base.clone()
+            },
+        ),
+        (
+            "slur",
+            Play {
+                slur_from: Some(base.midi - 2.0),
+                ..base.clone()
+            },
+        ),
+        (
+            "tie",
+            Play {
+                tie: true,
+                ..base.clone()
+            },
+        ),
+        (
+            "wide vibrato",
+            Play {
+                vibrato: Some(Vibrato {
+                    cents: 60.0,
+                    hz: 5.5,
+                    wait: 0.0,
+                }),
+                ..base.clone()
+            },
+        ),
+        (
+            "no vibrato",
+            Play {
+                vibrato: Some(Vibrato {
+                    cents: 0.0,
+                    hz: 5.0,
+                    wait: 0.0,
+                }),
+                ..base.clone()
+            },
+        ),
+        (
+            "swell",
+            Play {
+                swell: Some(Swell {
+                    from: 0.3,
+                    to: 1.0,
+                    over: 0.5,
+                }),
+                ..base.clone()
+            },
+        ),
+        (
+            "sforzando",
+            Play {
+                swell: Some(Swell {
+                    from: 1.6,
+                    to: 0.5,
+                    over: 0.2,
+                }),
+                ..base.clone()
+            },
+        ),
+        (
+            "oo",
+            Play {
+                position: Some(0.0),
+                ..base.clone()
+            },
+        ),
+        (
+            "ee",
+            Play {
+                position: Some(1.0),
+                ..base.clone()
+            },
+        ),
+        (
+            "sung wah",
+            Play {
+                mute: Mute::Plunger,
+                expression: Some(Swell {
+                    from: 0.0,
+                    to: 1.0,
+                    over: 0.15,
+                }),
+                ..base.clone()
+            },
+        ),
+        ("glottal stop", mute(Mute::Choked)),
+        ("clipped", mute(Mute::Clipped)),
+    ]
+}
+
+#[test]
+fn the_voice_sings_on_the_sung_engine_in_tune() {
+    let inst = instrument("VOICE");
+    assert_eq!(inst.parts, Parts::Sung(engine2::sung::SungParts::VO1));
+    assert_eq!(inst.space.amp, None);
+    assert!(!inst.parts.has_recipe());
+    let n = engine2::play(inst, &Play::plain(67.0, 0.4, 0.7), 0.8, 0);
+    assert_eq!(n, engine2::play(inst, &Play::plain(67.0, 0.4, 0.7), 0.8, 0));
+    assert_ne!(n, engine2::play(inst, &Play::plain(67.0, 0.4, 0.7), 0.8, 1));
+    // a singer's pitch wanders a few cents as it holds a note (5 at most), and no further
+    let (lo, hi) = (55, 79);
+    let mut ms: Vec<i32> = (lo..=hi).step_by(3).collect();
+    ms.push(hi);
+    for m in ms {
+        let x = engine2::play(inst, &still(f64::from(m), 1.0, 0.7), 1.2, 0);
+        let c = cents_off(&x, f64::from(m), 0.4, 0.9);
+        assert!(c.abs() < 6.0, "VOICE {m}: {c:.2} cents");
+    }
+}
+
+#[test]
+fn every_technique_of_the_voice_sounds_and_changes_the_note() {
+    let inst = instrument("VOICE");
+    let base = Play::plain(67.0, 0.6, 0.7);
+    let plain = engine2::play(inst, &base, 1.0, 0);
+    let rms = |x: &[f64]| (x.iter().map(|v| v * v).sum::<f64>() / x.len().max(1) as f64).sqrt();
+    let level = rms(&plain);
+    for (what, play) in sung_asks(&base) {
+        let x = engine2::play(inst, &play, 1.0, 0);
+        assert!(x.iter().all(|v| v.is_finite()), "VOICE {what}");
+        assert!(rms(&x) > level * 0.003, "VOICE {what}: silent");
+        let diff: Vec<f64> = x.iter().zip(&plain).map(|(a, b)| a - b).collect();
+        assert!(rms(&diff) > 0.02 * level, "VOICE {what}: the same as the plain note");
+    }
+}
+
+/// The vowels sit where the chart puts them: "ee" carries its energy high (its second formant over 2 kHz), "oo" low
+/// (both under 1 kHz), "ah" between; a hum is darker than any of them.
+#[test]
+fn the_voice_vowels_sit_where_the_chart_puts_them() {
+    let inst = instrument("VOICE");
+    let share = |play: &Play| {
+        let x = engine2::play(inst, play, 1.0, 0);
+        // how much of the energy is high: a first difference's against the whole
+        let d: Vec<f64> = x.windows(2).map(|w| w[1] - w[0]).collect();
+        let e = |y: &[f64]| y.iter().map(|s| s * s).sum::<f64>();
+        e(&d) / e(&x)
+    };
+    let at = |v: f64| Play {
+        position: Some(v),
+        ..Play::plain(62.0, 0.6, 0.7)
+    };
+    let (oo, ah, ee) = (share(&at(0.0)), share(&at(0.5)), share(&at(1.0)));
+    let hum = share(&Play {
+        technique: Technique::Hum,
+        ..Play::plain(62.0, 0.6, 0.7)
+    });
+    assert!(oo < ah && ah < ee, "{oo} {ah} {ee}");
+    assert!(hum < oo, "{hum} {oo}");
 }

@@ -1,7 +1,6 @@
-//! VOICE's look while it is on the try-out workbench. The ball is its model (a stand-in stage mic); it hops from
-//! word to word, up in an arc, stretched as it flies and squashed as it lands; `lab.rs` reads the hops and the
-//! lyrics off the workbench's events and draws the words on the floor. It shatters into bits of mesh grille, black
-//! handle and lit letters.
+//! VOICE's look. The ball is its model (a stage mic standing in a pale rose ball); it hops from word to word, up in
+//! an arc, stretched as it flies and squashed as it lands; `lab.rs` reads the hops and the lyrics off the fight's
+//! events and draws the words on the floor. It shatters into bits of mesh grille, black handle and lit letters.
 
 use bf_core::dmath;
 use bf_core::event::Event;
@@ -40,6 +39,11 @@ pub struct VoiceLook {
 }
 
 impl Look for VoiceLook {
+    /// Its own panel on the VS card ([`crate::fighters::shared::panels::voice`]).
+    fn title_pattern(&self, base: &mut bf_picture::img::RgbF) {
+        crate::fighters::shared::panels::voice(base);
+    }
+
     /// Its shatter parts: bits of mesh grille, of black handle, and letters.
     fn shards(&self) -> Vec<String> {
         [("grille", 6), ("handle", 4), ("letter", 5)]
@@ -100,7 +104,7 @@ impl Look for VoiceLook {
             return None;
         }
         match e.kind.as_str() {
-            "vk_slam" => Some(if e.i(7) != 0 { 0.6 } else { 0.3 }),
+            "vk_slam" => Some(if e.i(6) != 0 { 0.6 } else { 0.3 }),
             // MIC DROP's drop: the picture shakes hard (and on, in `shake_more`)
             "vq_drop" => Some(2.5),
             _ => None,

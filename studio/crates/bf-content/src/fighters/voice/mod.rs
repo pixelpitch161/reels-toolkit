@@ -1,12 +1,12 @@
-//! VOICE: a new fighter on the try-out workbench (brainstorm of Dec 17, 2026), a developer fighter until its move
-//! set is picked: never offered in the app (not in `PORTED`, no place in the score order). A pale ball with a stage
-//! mic standing in it. Its moves are the engine's workbench file (`bf_sim::brain::voice`): for now the standard
-//! attack VM26, karaoke.
+//! VOICE, the 50th fighter, born reworked (brainstorm of Dec 17, 2026; the owner's picks VF2 without the speakers,
+//! VM26K, BV7K, DR4K and MIC30, all in karaoke neon). A pale rose ball with a stage mic standing in it. Its moves are
+//! the engine's (`bf_sim::brain::voice`): the standard attack KARAOKE (lyrics light up on the floor and it hops along
+//! them), the level 2 special DOO-WOP (`lab/doowop.rs` draws it), the level 3 special WORD STEPS (`lab/steps.rs`)
+//! and the low special MIC DROP (`lab/quake.rs`).
 //!
-//! `look.rs` is its `Look` (the model as the ball, the hops; `lab.rs` draws the lyrics on the floor from the
-//! workbench's events), `sound.rs` its part (a sung syllable on every word it lands on, the big word held;
-//! `sing.rs` is the singer), `card.rs` its card, `personality.rs` its musical personality. Until its own voice and
-//! model are built it lends its score to ALTO SAX's voice and wears a stand-in stage mic.
+//! `look.rs` is its `Look` (the model as the ball, the hops; `lab.rs` draws the lyrics on the floor from the fight's
+//! events), `sound.rs` its part (a sung syllable on every word it lands on, the big word held; `sing.rs` is the
+//! syllables' singer) and `singer.rs` its instrument, `card.rs` its card, `personality.rs` its musical personality.
 
 use std::sync::Arc;
 
@@ -20,10 +20,12 @@ mod lab;
 pub mod look;
 pub mod personality;
 mod sing;
+pub mod singer;
 pub mod sound;
 
 pub use card::{CARD, card};
 pub use look::VoiceLook;
+pub use singer::VoiceVoice;
 pub use sound::VoiceSound;
 
 /// Its look.
@@ -31,9 +33,9 @@ pub fn look() -> Option<Box<dyn Look>> {
     Some(Box::new(VoiceLook::default()))
 }
 
-/// Its instrument voice: ALTO SAX's for now (the roster's `pp`; its singing is `sing.rs`, in its part).
+/// Its instrument voice: the singer.
 pub fn voice() -> Option<Arc<dyn Voice>> {
-    crate::fighters::alto_sax::voice()
+    Some(Arc::new(VoiceVoice))
 }
 
 /// Its part on side `k` of the fight `ff`.
