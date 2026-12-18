@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use bf_core::fightfile::FightFile;
+use bf_core::fightfile::{FightFile, Game};
 use bf_stagedive::kit::Level;
 use bf_stagedive::lineup::Kind;
 use bf_stagedive::play::{Setup, run};
@@ -18,7 +18,6 @@ use bf_stagedive::stage::Sq;
 use bf_stagedive::world::MoveEnd;
 use bf_story::{Candidate, TurnMark};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 use crate::{Done, Fail, num, secs};
 
@@ -325,7 +324,7 @@ pub fn story_json(c: &Candidate, m: Option<&Match>, ff: &FightFile, kind: Kind) 
         .collect();
     let mut v = json!({
         "seed": st.seed,
-        "game": "stage_dive",
+        "game": Game::StageDive.word(),
         "kind": kind.word(),
         "sides": ff.dive.sides,
         "winner": st.winner,
@@ -384,14 +383,10 @@ pub fn match_json(m: &Match) -> Result<Value, Fail> {
 }
 
 /// The match's hash: the first 8 bytes of the SHA-256 of its JSON (compact, the fields in the record's order), in
-/// hex. Two PCs or two builds with the same hash played the same match.
+/// hex, as [`crate::match_hash`] hashes a Bar Fight's. Two PCs or two builds with the same hash played the same match.
 pub fn match_hash(m: &Match) -> Result<String, Fail> {
     let bytes = serde_json::to_vec(m).map_err(|e| Fail(format!("the match could not be written as JSON ({e}).")))?;
-    Ok(Sha256::digest(&bytes)
-        .iter()
-        .take(8)
-        .map(|b| format!("{b:02x}"))
-        .collect())
+    Ok(crate::match_hash(&bytes))
 }
 
 #[cfg(test)]

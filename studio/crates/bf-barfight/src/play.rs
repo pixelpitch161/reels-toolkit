@@ -2,7 +2,8 @@
 //! turn, into its record, a [`Match`].
 //!
 //! The seed's generator draws the balls' spots, then the cover, then the coin toss (side A opens where its draw is
-//! below 0.5), then each turn's brain its jitter; nothing else draws. Each side's 1000 HP is split over its balls (the
+//! below 0.5), then each turn's brain its jitter, then each shot as it lands its spreads ([`SPREAD`]), one for each
+//! planned hit and then one for each left damage; nothing else draws. Each side's 1000 HP is split over its balls (the
 //! last takes what is left: 333, 333 and 334). The sides take turns from the opener, and turn `n`:
 //!
 //! 1. At its aim, the damage left on balls goes off, ball by ball in their order, each in the order it was left: a
@@ -16,8 +17,9 @@
 //!    turn counts); the low special once a match, while the side's balls add up to under 250. Every number of the
 //!    shot is times the kit's power, the side's handicap, the fight's damage scale, [`scale`] and 0.6 where the
 //!    shooter is weakened, which spends its weakness.
-//! 4. The shot lands, on the eighths of the hit bar. The hit that pops a side's last ball wins the match: nothing
-//!    the shot would do after that eighth happens.
+//! 4. The shot lands, on the eighths of the hit bar. Each hit, and each damage it leaves, is times a draw between
+//!    0.85 and 1.15. The hit that pops a side's last ball wins the match: nothing the shot would do after that eighth
+//!    happens.
 //!
 //! A match that has had all the turns its clock holds ends with no winner.
 
@@ -49,6 +51,10 @@ const KO_TURN: f64 = 13.0;
 const WEAK: f64 = 0.6;
 /// The target ring drawn round the ball aimed at: this much wider than the ball.
 const RING: f64 = 12.0;
+/// Each hit's damage, and each damage a shot leaves to go off later, is times a draw between `1 - SPREAD` and
+/// `1 + SPREAD` as the shot lands; the brain plans with the numbers before the draw. So the turns a side needs to
+/// pop a ball are no longer the same whole number in every match of a set-up (the balance's response is smooth).
+pub const SPREAD: f64 = 0.15;
 
 /// The multiplier on every shot's numbers for a match on `clock` with `balls` a side: `13 / clock.ko_mean()` (the
 /// kits' numbers are made for a K.O. on turn 13, at 30 bars) times `TEAM[balls - 1]`, a team size outside 1 to 4
@@ -364,6 +370,13 @@ impl<'s> Fight<'s> {
     /// Lands `plan`, the shot of the ball `shooter` (step 4 of the module's notes), into `turn`, `form` the form of the
     /// special it fired: whether it won the match.
     fn land(&mut self, turn: &mut Turn, shooter: usize, mut plan: Planned, form: Option<Form>) -> bool {
+        // each hit's spread, then each left damage's, in the plan's order (the module's notes)
+        for h in &mut plan.hits {
+            h.damage *= self.rng.uniform(1.0 - SPREAD, 1.0 + SPREAD);
+        }
+        for (_, p) in &mut plan.pending {
+            p.damage *= self.rng.uniform(1.0 - SPREAD, 1.0 + SPREAD);
+        }
         let (n, side, s) = (turn.n, turn.side, turn.side.index());
         let clock = self.setup.clock;
         // where it wins the match, what it would do after that eighth does not happen

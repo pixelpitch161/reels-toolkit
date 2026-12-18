@@ -17,12 +17,14 @@ use std::process::ExitCode;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use bf_barfight::{BarError, Match, Setup as BarSetup};
 use bf_content::roster;
-use bf_core::fightfile::FightFile;
+use bf_core::fightfile::{FightFile, Game};
 use bf_core::recording::Recording;
 use bf_core::roster::FighterCfg;
 use clap::{CommandFactory, Parser, Subcommand};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 mod cmd {
     pub mod arenas;
@@ -321,6 +323,25 @@ pub fn load_fight(path: &Path) -> Result<FightFile, Fail> {
     load_fight_text(path).map(|(ff, _)| ff)
 }
 
+/// The fight file at `path`, read, parsed and checked as its game is, with its text: a boxing fight and a Bar Fight
+/// as [`load_fight_text`] checks them (against what this app has, music included), a Stage Dive with
+/// [`cmd::dive::checked`] (the fight file's own checks, with this app's fighter names). What the commands that play
+/// every game read.
+pub fn load_game_text(path: &Path) -> Result<(FightFile, String), Fail> {
+    let (ff, text) = read_fight(path)?;
+    if ff.game == Game::StageDive {
+        cmd::dive::checked(&ff, path)?;
+    } else {
+        content_checked(&ff, path)?;
+    }
+    Ok((ff, text))
+}
+
+/// [`load_game_text`] without the text.
+pub fn load_game(path: &Path) -> Result<FightFile, Fail> {
+    load_game_text(path).map(|(ff, _)| ff)
+}
+
 /// The two fighters' roster entries (the fight file has passed [`load_fight`]).
 pub fn fighters(ff: &FightFile) -> Result<[&'static FighterCfg; 2], Fail> {
     let find = |k: usize| {
@@ -384,6 +405,39 @@ pub fn need_ko(rec: &Recording) -> Done {
         )));
     }
     Ok(())
+}
+
+/// The set-up of the Bar Fight `ff` (a fight file whose game is Bar Fight) with `seed`, or why it cannot be played,
+/// in a fight file's words (`field: what is wrong`, as `sound` says it).
+pub fn bar_setup(ff: &FightFile, path: &Path, seed: u64) -> Result<BarSetup, Fail> {
+    BarSetup::from_fight_file(ff, seed).map_err(|e| {
+        let field = match e {
+            BarError::Boxing => "game",
+            BarError::Fighters | BarError::NoKit(_) => "fighters",
+            BarError::Tempo => "tempo_bpm",
+        };
+        Fail(format!("{}: {field}: {e}.", path.display()))
+    })
+}
+
+/// The Bar Fight match of `seed` under the fight file `ff`, with what only the picture draws where `record` is true.
+pub fn bar_match(ff: &FightFile, path: &Path, seed: u64, record: bool) -> Result<Match, Fail> {
+    Ok(bf_barfight::run(&bar_setup(ff, path, seed)?, record))
+}
+
+/// A Bar Fight match as JSON: what `sim --out` writes and `hash` hashes.
+pub fn match_json(m: &Match) -> Result<Vec<u8>, Fail> {
+    serde_json::to_vec(m).map_err(|e| Fail(format!("the match of seed {} cannot be written as JSON ({e}).", m.seed)))
+}
+
+/// The content hash of a Bar Fight match's JSON ([`match_json`]): the first 16 lowercase hex digits of its SHA-256,
+/// as a recording's is of its canonical bytes.
+pub fn match_hash(json: &[u8]) -> String {
+    Sha256::digest(json)
+        .iter()
+        .take(8)
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 // ---------------------------------------------------------------- files

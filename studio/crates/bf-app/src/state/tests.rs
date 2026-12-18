@@ -554,12 +554,14 @@ fn opening_a_view_starts_no_work() {
     // The description starts the balance, once; opening the desk or a recipe row adds nothing.
     assert_eq!(count(&described(&mut s), is_auto_balance), 1);
     assert_eq!(count(&go(&mut s, View::Desk), is_fight_work), 0);
-    for row in crate::model::desk::RecipeRow::ALL {
-        assert_eq!(
-            count(&s.dispatch(Action::OpenRow(Some(row))), is_fight_work),
-            0,
-            "{row:?}"
-        );
+    for game in crate::model::draft::GAMES {
+        for &row in crate::model::desk::RecipeRow::rows(game) {
+            assert_eq!(
+                count(&s.dispatch(Action::OpenRow(Some(row))), is_fight_work),
+                0,
+                "{row:?}"
+            );
+        }
     }
 
     // With numbers already there, the description starts the search instead.
@@ -2370,9 +2372,12 @@ pub(super) fn listed() -> AppState {
 pub(super) fn picture_asks(fx: &[Effect]) -> Vec<Command> {
     fx.iter()
         .filter_map(|e| match e {
-            Effect::Send(c @ (Command::CardFrames { .. } | Command::ArenaPreviews { .. } | Command::StopPictures)) => {
-                Some(c.clone())
-            }
+            Effect::Send(
+                c @ (Command::CardFrames { .. }
+                | Command::ArenaPreviews { .. }
+                | Command::PagePreview { .. }
+                | Command::StopPictures),
+            ) => Some(c.clone()),
             _ => None,
         })
         .collect()
@@ -2867,6 +2872,79 @@ fn stage_dive_avoids_25_bars() {
         file.tempo_bpm = tempo;
         assert_eq!(draft_of(&file, &file.to_toml()).bars, bars, "{tempo} bpm");
     }
+}
+
+/// The Mode row (design 8.1): flipping the game starts Balance and Find fights over for the game chosen. The handicap
+/// goes back to where the pair starts in that game, as when a fighter is picked: even, or in boxing a kit pair's own.
+/// One set by hand, balanced or opened from a file for the other game is not kept, so the new game is balanced, never
+/// only measured at the old game's handicap; then the search runs, as for a new pair. The same game again changes
+/// nothing.
+#[test]
+fn mode_flip_reruns() {
+    let mut s = ready();
+    // A boxing handicap set by hand, from an opened file: measured and kept in boxing; its search runs.
+    s.vm.draft.base = Some("format = 1".to_string());
+    s.dispatch(handicap(0, 1.5, true));
+    searching(&mut s);
+    let before = s.generation();
+    let fx = s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!(s.vm.draft.game, Game::BarFight);
+    assert_eq!(s.generation(), before + 1, "a new fight");
+    assert_eq!((s.vm.draft.handicap, s.vm.draft.base.as_deref()), ([1.0, 1.0], None));
+    assert_eq!(count(&fx, |c| matches!(c, Command::StopSearch)), 1, "{fx:?}");
+    assert_eq!(
+        count(&fx, is_describe),
+        1,
+        "the new game's match-up is described: {fx:?}"
+    );
+    let work = |fx: &[Effect]| count(fx, is_auto_balance) + count(fx, is_measure) + count(fx, is_start_search);
+    assert_eq!(work(&fx), 0, "nothing before the description: {fx:?}");
+    // Described: balanced afresh, in the new game.
+    let fx = described(&mut s);
+    let asked: Vec<Command> = sent(&fx).into_iter().filter(is_auto_balance).collect();
+    assert!(
+        matches!(&asked[..], [Command::AutoBalance { r#gen, draft }]
+            if *r#gen == s.generation() && draft.game == Game::BarFight && draft.handicap == [1.0, 1.0]),
+        "{fx:?}"
+    );
+    assert_eq!(count(&fx, is_measure), 0, "{fx:?}");
+    // Balanced: Find fights runs for the new game.
+    let fx = s.apply(Event::Balanced {
+        r#gen: s.generation(),
+        handicap: [1.2, 0.9],
+        stats: sample::stats(),
+    });
+    let asked: Vec<Command> = sent(&fx).into_iter().filter(is_start_search).collect();
+    assert!(
+        matches!(&asked[..], [Command::StartSearch { draft, .. }]
+            if draft.game == Game::BarFight && draft.handicap == [1.2, 0.9]),
+        "{fx:?}"
+    );
+
+    // The same game again: nothing.
+    let before = s.generation();
+    let fx = s.dispatch(Action::SetGame(Game::BarFight));
+    assert!(sent(&fx).is_empty(), "{fx:?}");
+    assert_eq!(s.generation(), before);
+
+    // Back to boxing: the Bar Fight's balanced handicap is not kept either; boxing is balanced again.
+    let fx = s.dispatch(Action::SetGame(Game::Boxing));
+    assert_eq!((s.vm.draft.game, s.vm.draft.handicap), (Game::Boxing, [1.0, 1.0]));
+    assert_eq!((count(&fx, is_describe), work(&fx)), (1, 0), "{fx:?}");
+    let fx = described(&mut s);
+    assert_eq!((count(&fx, is_auto_balance), count(&fx, is_measure)), (1, 0), "{fx:?}");
+
+    // A kit pair starts boxing from its kit's handicap (ruling M3-R6), as a new pick does: measured (and balanced if
+    // it is not fair), not the one set by hand; a Bar Fight starts even.
+    let mut s = real();
+    assert_eq!(s.vm.draft.handicap, [2.0, 0.4]);
+    s.dispatch(handicap(1, 0.7, true));
+    s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!(s.vm.draft.handicap, [1.0, 1.0]);
+    s.dispatch(Action::SetGame(Game::Boxing));
+    assert_eq!(s.vm.draft.handicap, [2.0, 0.4], "the kit's, not the one set by hand");
+    let fx = described(&mut s);
+    assert_eq!((count(&fx, is_auto_balance), count(&fx, is_measure)), (0, 1), "{fx:?}");
 }
 
 #[test]

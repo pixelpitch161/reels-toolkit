@@ -4,9 +4,9 @@
 //! The music reads a match as it reads a boxing fight ([`BarSound`]): a recording of boxing's shape (each side's HP,
 //! a tenth of its total so 1000 reads as boxing's 100, at every frame from the first aim to the K.O.; a `hit` event
 //! for every hit of one side on the other; the `ko` event), a show whose times are the match's (its clock's bars,
-//! the fight from the first aim in bar 1, the two victory bars after the K.O.) and the turns ([`BarScore`]). Every
-//! time and the tempo come from the match's clock, never from the fight file's tempo, which the clock was snapped
-//! from.
+//! the fight from the first aim in bar 1, the two victory bars after the K.O., timed by [`victory_bar`] as the winner
+//! card is) and the turns ([`BarScore`]). Every time and the tempo come from the match's clock, never from the fight
+//! file's tempo, which the clock was snapped from.
 //!
 //! The band is the theme's Composed arrangement whatever the file's arrangement says: only a layered bed plays a
 //! Bar Fight ([`bf_sound::traits::Bed::play_bar_fight`]). Composer 2 writes the turns
@@ -17,6 +17,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use bf_barfight::kit::Level;
+use bf_barfight::time::{VICTORY_BARS, victory_bar};
 use bf_barfight::{BarError, Match, Play, Setup, Side};
 use bf_core::event::{Event, Value};
 use bf_core::fightfile::{FightFile, Game};
@@ -36,12 +37,6 @@ use crate::{composed_parts, composer2};
 
 /// The bar the match's music fights from: the first turn's aim. Bar 0 is the opening, under the line-up card.
 pub const FIGHT_BAR: usize = 1;
-
-/// The victory starts on the first bar line at least this many bars after the K.O.: the tape stop has its silence.
-pub const VICTORY_AFTER: f64 = 0.5;
-
-/// The victory's bars.
-pub const VICTORY_BARS: usize = 2;
 
 /// What the music reads of a match: a recording of boxing's shape, the show and the turns.
 #[derive(Clone, Debug)]
@@ -69,7 +64,7 @@ impl BarSound {
                 m.clock.bars, m.clock.bar, grid.n_bars, grid.bar
             )));
         }
-        let victory = victory_bar(t_ko, &grid);
+        let victory = victory_bar(t_ko, &m.clock);
         // the winner's victory plays to its end (boxing's solo stops at the reassemble)
         grid.t_reassemble = grid.bar_t((victory + VICTORY_BARS) as f64).min(grid.dur);
         let win = winner.index();
@@ -92,13 +87,6 @@ impl BarSound {
         score.victory = Some(victory);
         Ok(BarSound { rec, show, score })
     }
-}
-
-/// The first of the victory bars after a K.O. at `t_ko`: the first bar line [`VICTORY_AFTER`] bars or more after it,
-/// and early enough for both victory bars.
-pub fn victory_bar(t_ko: f64, grid: &Grid) -> usize {
-    let first = (t_ko / grid.bar + VICTORY_AFTER - 1e-9).ceil().max(0.0) as usize;
-    first.min(grid.n_bars.saturating_sub(VICTORY_BARS))
 }
 
 /// The turns of the match `m` as the score reads them (its `victory` is left to [`BarSound::of`]).

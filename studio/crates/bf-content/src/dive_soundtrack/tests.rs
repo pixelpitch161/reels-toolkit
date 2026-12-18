@@ -120,7 +120,8 @@ fn fnv(mut h: u64, bytes: impl Iterator<Item = u8>) -> u64 {
 }
 
 /// Bar Fight's music is as it was before Stage Dive widened its score (the hash of its sample match's master and
-/// stems, taken before the change): its new fields stay empty and play nothing.
+/// stems): its new fields stay empty and play nothing. The hash is Bar Fight's own music at its ffaf2427 (after its
+/// seeded hit spread changed the sample match), taken there by the same bytes and the same FNV (join 4).
 #[test]
 fn bar_fight_music_unchanged() {
     use crate::bar_soundtrack::tests::{bar_file, ko_match};
@@ -140,7 +141,7 @@ fn bar_fight_music_unchanged() {
         .iter()
         .chain(st.stems.values().flatten())
         .flat_map(|f| f.iter().flat_map(|v| v.to_bits().to_le_bytes()));
-    assert_eq!(fnv(0xcbf2_9ce4_8422_2325, bytes), 0xc8cd_4931_c9a3_e94a);
+    assert_eq!(fnv(0xcbf2_9ce4_8422_2325, bytes), 0xa8b4_6721_3787_44f5);
 }
 
 /// The tune walks with the mover's steps: a note on each step, each a scale step (one or two semitones) from the

@@ -1550,6 +1550,149 @@ fn ctrl_c_stops_a_render_and_leaves_nothing() {
     );
 }
 
+// ---------------------------------------------------------------- Bar Fight
+
+/// The sample Bar Fight: three TRUMPETs against three TUBAs at 118 bpm (30 bars), cover and mix halfway.
+fn bar_sample() -> PathBuf {
+    repo_root().join("studio/fights/bar/trumpet_vs_tuba.toml")
+}
+
+/// A Bar Fight from the command line (the Bar Fight plan's Task 13): `sim` prints a line a turn and writes the match
+/// as JSON, 1 to 19 turns, whose hash `hash` gives; `search --max 3000` finds a fit, and `story` of its seed says it
+/// fits, with its turn strip.
+#[test]
+fn bar_fight_sim_story_search() {
+    let root = TempRoot::new("bar fight");
+    let ff = bar_sample();
+    let out = root.join("match 7.json");
+    let sim = ballfight(&root.0, &[&"sim", &ff, &"--seed", &"7", &"--out", &out]).ok("sim");
+    let m: Value = serde_json::from_slice(&std::fs::read(&out).unwrap()).expect("sim writes the match as JSON");
+    assert_eq!(m["seed"].as_u64(), Some(7));
+    assert_eq!(m["names"], serde_json::json!(["TRUMPET", "TUBA"]));
+    let turns = m["turns"].as_array().expect("the match's turns").len();
+    assert!((1..=19).contains(&turns), "{turns} turns");
+    // a line a turn ("t13 A2 TRUMPET FANFARE -> B1 -212 pop"), then how the match ended
+    let lines: Vec<&str> = sim.stdout.lines().collect();
+    assert_eq!(lines.len(), turns + 1, "{}", sim.stdout);
+    for (n, line) in (1..).zip(&lines[..turns]) {
+        assert!(line.starts_with(&format!("t{n} ")), "turn {n}: {line}");
+    }
+    assert!(lines[turns].starts_with("seed 7: "), "{}", sim.stdout);
+    // `hash` hashes that JSON: `left right seed winner t_ko turns hash`, the hash the first 16 hex digits of its SHA-256
+    let hashed = ballfight(&root.0, &[&"hash", &ff, &"--seeds", &"7"]).ok("hash");
+    let line: Vec<&str> = hashed.stdout.split_whitespace().collect();
+    assert_eq!(line.len(), 7, "{}", hashed.stdout);
+    let winner = match m["winner"].as_str() {
+        Some("A") => "0",
+        Some("B") => "1",
+        _ => "-",
+    };
+    let turns_text = turns.to_string();
+    assert_eq!(
+        [line[0], line[1], line[2], line[3], line[5], line[6]],
+        ["TRUMPET", "TUBA", "7", winner, turns_text.as_str(), &sha256(&out)[..16]],
+        "{}",
+        hashed.stdout
+    );
+    // the search finds a fit, and the story of its seed says it fits
+    let found = ballfight(
+        &root.0,
+        &[&"search", &ff, &"--stop", &"1", &"--max", &"3000", &"--json"],
+    )
+    .ok("search");
+    let seed = best_seed(&found).to_string();
+    let story = ballfight(&root.0, &[&"story", &ff, &"--seed", &seed]).ok("story");
+    assert!(story.stdout.contains("fits the series: yes"), "{}", story.stdout);
+    assert!(story.stdout.contains("turn strip: "), "{}", story.stdout);
+    let told = ballfight(&root.0, &[&"story", &ff, &"--seed", &seed, &"--json"]).ok("story --json");
+    assert_eq!(told.json()["fits"], Value::Bool(true), "{}", told.stdout);
+    assert_eq!(entries(&root.0), ["match 7.json"], "only sim's match was written");
+}
+
+/// Every command that fights a Bar Fight fights it as one, never as boxing: a Bar Fight the engine cannot fight (here
+/// one under its 95 bpm) is refused in one line that names the field, and nothing is written; `story --rec`, which
+/// reads a boxing recording, is refused for a Bar Fight.
+#[test]
+fn bar_fight_refuses_in_one_line() {
+    let root = TempRoot::new("bar fight refused");
+    let text = std::fs::read_to_string(bar_sample()).unwrap();
+    assert!(text.contains("\ntempo_bpm = 118.0\n"), "the sample's tempo");
+    let slow = root.join("slow.toml");
+    std::fs::write(&slow, text.replace("\ntempo_bpm = 118.0\n", "\ntempo_bpm = 90.0\n")).unwrap();
+    let out = root.join("match.json");
+    let runs: [&[&dyn AsRef<std::ffi::OsStr>]; 5] = [
+        &[&"sim", &slow, &"--out", &out],
+        &[&"story", &slow],
+        &[&"search", &slow, &"--max", &"10"],
+        &[&"balance", &slow],
+        &[&"hash", &slow, &"--seeds", &"1"],
+    ];
+    for args in runs {
+        let what = args[0].as_ref().to_string_lossy().into_owned();
+        let said = ballfight(&root.0, args).refused(&what);
+        assert!(
+            said.contains("slow.toml: tempo_bpm: Bar Fight needs a faster tempo (at least 95 bpm)."),
+            "{what}: {said}"
+        );
+    }
+    let said = ballfight(&root.0, &[&"story", &bar_sample(), &"--rec", &ep392()]).refused("story --rec");
+    assert!(said.contains("--rec reads a boxing recording"), "{said}");
+    assert_eq!(entries(&root.0), ["slow.toml"], "nothing was written");
+}
+
+/// `balance --write` writes a Bar Fight's handicap only when the balance makes the pairing even (ruling R44). Four
+/// TRUMPETs against four TUBAs at the sample's cover and tempo, from no handicap, stall too often for any handicap to
+/// make them even (one of the balance investigation's set-ups that stay out of the band): the result comes out as
+/// ever, here as JSON that says it is not in the band and was not written; then one line says why, with the figures of
+/// the balance's handicap beside the file's own; the exit code is 1, and the file is as it was.
+#[test]
+fn write_refuses_out_of_band() {
+    let root = TempRoot::new("bar fight out of band");
+    let text = std::fs::read_to_string(bar_sample()).unwrap();
+    let four: String = text
+        .lines()
+        .map(|line| match line {
+            l if l.starts_with("handicap = ") => "handicap = [1.0, 1.0]",
+            "balls = 3" => "balls = 4",
+            l => l,
+        })
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert!(
+        four.contains("\nhandicap = [1.0, 1.0]\n") && four.contains("\nballs = 4\n"),
+        "{four}"
+    );
+    let ff = root.join("four.toml");
+    std::fs::write(&ff, &four).unwrap();
+    let ran = ballfight(&root.0, &[&"balance", &ff, &"--write", &"--json"]);
+    let v = ran.json();
+    let said = ran.refused("balance --write out of the band");
+    assert_eq!(v["game"], "bar_fight", "{v}");
+    assert_eq!(
+        (&v["in_band"], &v["written"]),
+        (&Value::Bool(false), &Value::Bool(false)),
+        "{v}"
+    );
+    let found: Vec<f64> = (v["handicap"].as_array().expect("the handicap").iter())
+        .map(|x| x.as_f64().expect("a number"))
+        .collect();
+    let (win, ko) = (
+        v["confirm"]["win_share"].as_f64().expect("the win share"),
+        v["confirm"]["ko"].as_f64().expect("the K.O. figure"),
+    );
+    for words in [
+        "four.toml: the handicap was not written".to_string(),
+        format!("[{:?}, {:?}]", found[0], found[1]),
+        format!("TRUMPET {:.1} %", 100.0 * win),
+        format!("{ko:.2} s"),
+        "at the file's [1.0, 1.0]".to_string(),
+    ] {
+        assert!(said.contains(&words), "{words:?} in {said}");
+    }
+    assert_eq!(std::fs::read_to_string(&ff).unwrap(), four, "the file is as it was");
+    assert_eq!(entries(&root.0), ["four.toml"], "nothing else was written");
+}
+
 // ---------------------------------------------------------------- bench
 
 /// `bench` on a few seeds and frames: every number it names is there, as JSON on stdout, progress on stderr, and it

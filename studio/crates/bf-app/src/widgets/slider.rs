@@ -42,6 +42,9 @@ pub struct SliderOut {
     /// A drag or a click ended this frame, an arrow key that moved the slider went up (once per hold, however
     /// often it repeated), or a screen reader stepped it: the moment to act on the new value.
     pub released: bool,
+    /// The change this frame was a step from the value shown (an arrow key or a screen reader), not the pointer,
+    /// which sets the value where it is.
+    pub stepped: bool,
 }
 
 /// `range` made safe: both ends finite and the low end first (see the module's notes).
@@ -177,6 +180,7 @@ pub fn bar_slider(ui: &mut Ui, name: &str, value: &mut f64, range: (f64, f64), s
             let unit = step.unwrap_or(2.0 * half_span(range.0, range.1) * KEY_SHARE);
             next = snap(next + (reader + keys) * unit, range, step);
             acted = true;
+            out.stepped = true;
         }
         // A screen reader's step is finished at once. An arrow key is finished when it goes up: while it is held
         // and repeats, every repeat moves the slider but only the key going up releases it, once per hold.
@@ -198,6 +202,8 @@ pub fn bar_slider(ui: &mut Ui, name: &str, value: &mut f64, range: (f64, f64), s
     if acted && next != *value {
         *value = next;
         out.changed = true;
+    } else {
+        out.stepped = false;
     }
 
     response.widget_info(|| WidgetInfo::slider(enabled, next, name));

@@ -713,7 +713,8 @@ fn fight_bar_refuses_what_is_no_number() {
 
 /// Bar Fight's balance aims at half the wins and at a mean K.O. on the K.O. turns' ones (a match with no K.O. at the
 /// video's end), in the band at 40 to 60 % and a bar either way: at 30 bars turn 13's two bars round its one at
-/// 52.87 s; at 37 bars, which has two K.O. turns, from turn 15's one to turn 16's.
+/// 52.87 s; at 37 bars, which has two K.O. turns, from turn 15's one to turn 16's. Its search runs six rounds and
+/// reports the measured handicap nearest the band's middle (ruling R44).
 #[test]
 fn the_balance_aims_at_the_ko_turns() {
     let c = clock(30);
@@ -726,6 +727,8 @@ fn the_balance_aims_at_the_ko_turns() {
         band_win: (0.40, 0.60),
         band_ko: (one - c.bar, one + c.bar),
         no_ko: Some(61.0),
+        rounds: 6,
+        pick: Pick::BestMeasured,
     };
     let t = bar_balance_target(&c);
     assert_eq!(t, want);
@@ -739,12 +742,110 @@ fn the_balance_aims_at_the_ko_turns() {
     assert!((t.ko - 51.11).abs() < 0.005, "{}", t.ko);
     assert!((t.band_ko.0 - c.t_one(15)).abs() < 1e-9 && (t.band_ko.1 - c.t_one(16)).abs() < 1e-9);
     assert_eq!(
-        (t.win_share, t.ko_by, t.band_win, t.no_ko),
-        (0.5, KoBy::Mean, (0.40, 0.60), Some(61.0))
+        (t.win_share, t.ko_by, t.band_win, t.no_ko, t.rounds, t.pick),
+        (0.5, KoBy::Mean, (0.40, 0.60), Some(61.0), 6, Pick::BestMeasured)
     );
 
     // no Bar Fight is played at 25 bars, which has no K.O. turn: the aim is turn 10.5's one, between 10's and 11's
     let c = clock(25);
     assert!(c.ko_turns().is_empty());
     assert_eq!(bar_balance_target(&c).ko, 21.0 * c.bar);
+}
+
+/// The sample's pairing balances (ruling R44): three TRUMPETs against three TUBAs with the sample's cover, mix and
+/// tempo (`studio/fights/bar/trumpet_vs_tuba.toml`), balanced from no handicap (as `ballfight balance --write` gave the
+/// sample its handicap), lands in Bar Fight's band. The search runs six rounds of seven steps; its answer is the measured handicap nearest
+/// the band's middle, rounded to 2 decimals and fought again on the steps' matches before the 3,000 matches of its
+/// confirmation; the progress counts every measurement, the roundings it did not need to try included. Release only:
+/// about 22,000 matches.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "about 22,000 matches: run with --release")]
+fn bar_balance_lands_in_band() {
+    use std::sync::Mutex;
+    use std::sync::atomic::AtomicBool;
+
+    use crate::balance::{BALANCE_SEED0, BalancePlan, BalanceProgress, auto_balance_by, in_band_for};
+
+    let ff = bf_core::fightfile::FightFile::parse(include_str!("../../../../fights/bar/trumpet_vs_tuba.toml"))
+        .expect("the sample");
+    let base = Setup::from_fight_file(&ff, 0).expect("the sample is a Bar Fight");
+    assert_eq!(
+        (
+            &base.names,
+            base.bar.balls,
+            base.bar.cover,
+            base.bar.mix,
+            base.clock.bars
+        ),
+        (&["TRUMPET".to_string(), "TUBA".to_string()], 3, 0.5, 0.5, 30)
+    );
+    let (target, sheet) = (bar_balance_target(&base.clock), BarSheet::new());
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get());
+    // the handicap of each measurement on the steps' matches, in order, and the progress heard
+    let (asked, heard) = (Mutex::new(Vec::new()), Mutex::new(Vec::new()));
+    let started = std::time::Instant::now();
+    let r = auto_balance_by(
+        &BalancePlan::default(),
+        &target,
+        &|h, seed| {
+            if seed == BALANCE_SEED0 {
+                asked.lock().unwrap().push(h);
+            }
+            fight_bar(
+                &Setup {
+                    handicap: h,
+                    seed,
+                    ..base.clone()
+                },
+                &sheet,
+            )
+        },
+        [1.0, 1.0],
+        workers,
+        &|p| heard.lock().unwrap().push(p),
+        &AtomicBool::new(false),
+    )
+    .expect("a balance");
+    let c = &r.confirm;
+    println!(
+        "TRUMPET v TUBA, 3 a side: {:?}, TRUMPET wins {:.1} % of {} decided, mean K.O. {:.2} s (band {:.2} to {:.2}), \
+         no K.O. {:.1} %, fit {:.2} %; {} measurements in {:.1} s on {workers} workers",
+        r.handicap,
+        100.0 * c.win_share,
+        c.decided,
+        target.ko_of(c),
+        target.band_ko.0,
+        target.band_ko.1,
+        100.0 * c.no_ko_share,
+        100.0 * c.fit_rate,
+        heard.lock().unwrap().len(),
+        started.elapsed().as_secs_f64(),
+    );
+    assert!(r.in_band && in_band_for(c, &target), "{:?}: {c:?}", r.handicap);
+    assert_eq!(c.n, 3_000);
+    for h in r.handicap {
+        assert_eq!(h, round_nd(h, 2));
+    }
+    // six rounds, A B A B A B, of seven steps
+    assert_eq!(r.steps.len(), 6 * 7);
+    for (i, step) in r.steps.iter().enumerate() {
+        assert_eq!(step.round, i / 7);
+    }
+    // the steps, then the last bracket's middle, the rounding of the best, any other rounding: the answer among them
+    let asked = asked.into_inner().unwrap();
+    assert!((44..=48).contains(&asked.len()), "{} measurements", asked.len());
+    assert!(
+        asked[..42].iter().zip(&r.steps).all(|(h, s)| *h == s.handicap),
+        "{asked:?}"
+    );
+    assert!(asked[43..].contains(&r.handicap), "{:?} in {asked:?}", r.handicap);
+    // 42 steps, the middle, the roundings (1 to 5) and the confirmation: done by 1 up to 49, the roundings not tried
+    // counted with the confirmation
+    let heard = heard.into_inner().unwrap();
+    let total = 6 * 7 + 6 + 1;
+    assert!(heard.iter().all(|p| p.total == total), "{heard:?}");
+    assert!(heard.windows(2).all(|w| w[0].done < w[1].done), "{heard:?}");
+    let tried: Vec<BalanceProgress> = (1..=asked.len()).map(|done| BalanceProgress { done, total }).collect();
+    assert_eq!(heard[..asked.len()], tried[..]);
+    assert_eq!(heard[asked.len()..], [BalanceProgress { done: total, total }]);
 }

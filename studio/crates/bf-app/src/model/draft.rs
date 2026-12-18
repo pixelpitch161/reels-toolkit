@@ -496,6 +496,19 @@ pub fn new_venue_mood() -> String {
     bf_core::fightfile::VENUE_MOODS[0].to_string()
 }
 
+/// The games the recipe's Mode row offers, in its order. A new game is one more entry here, and one more arm in each
+/// `match` on [`Game`] (its name, its recipe rows, the bars it is played at, ...).
+pub const GAMES: [Game; 2] = [Game::Boxing, Game::BarFight];
+
+/// A game's shown name: "Boxing", "Bar Fight", "Stage Dive".
+pub fn game_name(game: Game) -> &'static str {
+    match game {
+        Game::Boxing => "Boxing",
+        Game::BarFight => "Bar Fight",
+        Game::StageDive => "Stage Dive",
+    }
+}
+
 /// Whether `value` is its type's default (a draft's field left out when it is saved).
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
@@ -517,24 +530,29 @@ impl Draft {
     /// two-bar turns put no push or hit of 25 bars in the K.O. window; there 25 is played at 24 or 26 bars
     /// (`bf_core::turns::fit_bars` at the 25-bar tempo), as the game plays a fight file of that tempo.
     pub fn game_bars(&self) -> u32 {
-        match self.game {
-            Game::Boxing => self.bars,
-            // both turn games share the two-bar turn grid and its 25-bar rule
-            Game::BarFight | Game::StageDive => bf_core::turns::fit_bars(self.bars, bars_bpm(self.bars)),
-        }
+        played_bars(self.game, self.bars)
+    }
+}
+
+/// The bar count `game` is played at when the desk asks for `bars` ([`Draft::game_bars`]): `bars`, but a Bar Fight's
+/// or a Stage Dive's 25 is 26 (both turn games share the two-bar turn grid and its 25-bar rule).
+pub fn played_bars(game: Game, bars: u32) -> u32 {
+    match game {
+        Game::Boxing => bars,
+        Game::BarFight | Game::StageDive => bf_core::turns::fit_bars(bars, bars_bpm(bars)),
     }
 }
 
 /// The tempo of `bars` bars, by the draft's own rule.
 pub fn tempo_of(draft: &Draft, bars: u32) -> f64 {
-    Draft { bars, ..draft.clone() }.tempo_bpm()
+    bars_bpm(played_bars(draft.game, bars))
 }
 
 /// The bar count in `range` whose tempo is nearest `bpm` (the lower one on a tie), among those the draft's game is
 /// played at (a Bar Fight or a Stage Dive is never 25 bars: [`Draft::game_bars`]).
 pub fn nearest_bars(draft: &Draft, range: (u32, u32), bpm: f64) -> u32 {
     (range.0..=range.1)
-        .filter(|&bars| Draft { bars, ..draft.clone() }.game_bars() == bars)
+        .filter(|&bars| played_bars(draft.game, bars) == bars)
         .min_by(|&a, &b| {
             let (da, db) = ((tempo_of(draft, a) - bpm).abs(), (tempo_of(draft, b) - bpm).abs());
             da.total_cmp(&db)

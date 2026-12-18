@@ -1,19 +1,22 @@
 //! `ballfight story <fight.toml> [--seed N | --rec F]`: the story of one fight and whether it fits the series.
 //!
+//! A Bar Fight (`game = "bar_fight"`) is the match of the seed, read and judged against Bar Fight's beat sheet
+//! (`bf_story::bar`), its turns drawn as a text turn strip ([`turn_strip`]); `--rec` reads boxing recordings and is
+//! refused for it.
+//!
 //! A Stage Dive file plays the seed's match and judges it by Stage Dive's beat sheet; the text ends with its turn
 //! strip.
 
 use std::path::PathBuf;
 
+use bf_barfight::Match;
 use bf_core::fightfile::{FightFile, Game};
 use bf_core::recording::Recording;
-use bf_story::{BeatSheet, DiveSheet, Story, Verdict, judge_dive, score, story};
+use bf_story::{BarSheet, BeatSheet, DiveSheet, Story, Verdict, judge_dive, score, story};
 use serde_json::{Value, json};
 
 use crate::cmd::dive;
-use crate::{
-    Ctx, Done, Fail, content_checked, fighters, num, read_fight, say, say_json, secs, seed_of, stopped, the_fight,
-};
+use crate::{Ctx, Done, Fail, fighters, load_game, num, say, say_json, secs, seed_of, stopped, the_fight};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -28,28 +31,57 @@ pub struct Args {
 }
 
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
-    let (ff, _) = read_fight(&a.fight)?;
-    if ff.game == Game::StageDive {
-        return run_dive(a, ctx, &ff);
+    let ff = load_game(&a.fight)?;
+    match ff.game {
+        Game::Boxing => boxing(a, ctx, &ff),
+        Game::BarFight => bar_fight(a, ctx, &ff),
+        Game::StageDive => stage_dive(a, ctx, &ff),
     }
-    content_checked(&ff, &a.fight)?;
-    let rec = the_fight(&ff, &a.fight, a.rec.as_deref(), a.seed, false)?;
+}
+
+/// `story` of a boxing fight: the recording's, or the seed's.
+fn boxing(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
+    let rec = the_fight(ff, &a.fight, a.rec.as_deref(), a.seed, false)?;
     stopped(ctx, "the story")?;
-    let (st, verdict) = judge(&ff, &rec)?;
+    let (st, verdict) = judge(ff, &rec)?;
     if ctx.json {
         say_json(&story_json(&st, &verdict, &ff.fighters));
     } else {
-        for line in story_lines(&st, &verdict, &ff) {
+        for line in story_lines(&st, &verdict, ff) {
             say(&line);
         }
     }
     Ok(())
 }
 
-/// A Stage Dive file's story: the match of the seed, judged by Stage Dive's beat sheet, with its turn strip.
-fn run_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
+/// `story` of a Bar Fight: the match of the seed, its story and verdict against Bar Fight's beat sheet, and its turn
+/// strip.
+fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
+    if a.rec.is_some() {
+        return Err(Fail(format!(
+            "{} is a Bar Fight, which is fought from its seed, and --rec reads a boxing recording; give --seed N \
+             or leave both out for the fight file's seed.",
+            a.fight.display()
+        )));
+    }
+    let seed = seed_of(ff, &a.fight, a.seed)?;
+    let m = crate::bar_match(ff, &a.fight, seed, false)?;
+    stopped(ctx, "the story")?;
+    let sheet = BarSheet::new();
+    let c = bf_story::bar::judge(&m, &sheet);
+    if ctx.json {
+        say_json(&bar_story_json(&c.story, &c.verdict, &ff.fighters, &sheet));
+    } else {
+        for line in bar_story_lines(&c.story, &c.verdict, &m, &sheet) {
+            say(&line);
+        }
+    }
+    Ok(())
+}
+
+/// `story` of a Stage Dive: the match of the seed, judged by Stage Dive's beat sheet, with its turn strip.
+fn stage_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     dive::no_recording(&a.fight, a.rec.as_deref())?;
-    dive::checked(ff, &a.fight)?;
     let seed = seed_of(ff, &a.fight, a.seed)?;
     // recorded, so each turn's line in the JSON has its steps
     let m = dive::play(ff, &a.fight, seed, true)?;
@@ -156,6 +188,119 @@ pub fn story_lines(st: &Story, v: &Verdict, ff: &FightFile) -> Vec<String> {
     out
 }
 
+/// A Bar Fight's story and verdict as a JSON object: boxing's keys ([`story_json`]) but its longest time without a
+/// hit (`max_gap`), with the game, each special's first use, the winner's HP as the match shows them (a side has 1000)
+/// and the turn strip.
+pub fn bar_story_json(st: &Story, v: &Verdict, names: &[String], sheet: &BarSheet) -> Value {
+    let firsts: Vec<Value> = st
+        .firsts
+        .iter()
+        .map(|(t, who, special)| json!({"t": num(*t), "fighter": *who, "fighter_name": name(names, *who), "special": special}))
+        .collect();
+    json!({
+        "game": Game::BarFight.word(),
+        "seed": st.seed,
+        "fighters": names,
+        "winner": st.winner,
+        "winner_name": st.winner.map(|w| name(names, w)),
+        "t_ko": st.t_ko.map(num),
+        "lead_changes": st.lead_changes,
+        "lead_change_times": st.lc_t.iter().map(|t| num(*t)).collect::<Vec<_>>(),
+        "winner_hp": num(st.winner_hp * sheet.hp_x),
+        "firsts": firsts,
+        "lows": st.lows,
+        "turn_strip": turn_strip(st),
+        "fits": v.fits,
+        "score": num(v.score),
+        "misses": v.misses,
+    })
+}
+
+/// A Bar Fight's story and verdict in lines of text, the match `m` they were read from naming its K.O. turn, then its
+/// turn strip ([`turn_strip`]) and what the strip's marks mean.
+pub fn bar_story_lines(st: &Story, v: &Verdict, m: &Match, sheet: &BarSheet) -> Vec<String> {
+    let names = &m.names;
+    let mut out = vec![format!(
+        "{} against {}, {} a side, seed {}",
+        name(names, 0),
+        name(names, 1),
+        m.settings.balls,
+        st.seed
+    )];
+    out.push(match (st.winner, m.ko_turn, st.t_ko) {
+        (Some(w), Some(n), Some(t)) => format!(
+            "{} wins by K.O. in turn {n} at {} with {:.0} HP left",
+            name(names, w),
+            secs(t),
+            st.winner_hp * sheet.hp_x
+        ),
+        _ => "no K.O.: the turns run out".to_string(),
+    });
+    let times: Vec<String> = st.lc_t.iter().map(|t| secs(*t)).collect();
+    out.push(if times.is_empty() {
+        format!("lead changes: {}", st.lead_changes)
+    } else {
+        format!("lead changes: {} (at {})", st.lead_changes, times.join(", "))
+    });
+    let firsts: Vec<String> = st
+        .firsts
+        .iter()
+        .map(|(t, who, special)| format!("{} {} {special}", secs(*t), name(names, *who)))
+        .collect();
+    out.push(format!(
+        "first specials: {}",
+        if firsts.is_empty() {
+            "none".to_string()
+        } else {
+            firsts.join("; ")
+        }
+    ));
+    out.push(if v.fits {
+        format!("fits the series: yes, story score {:.2}", v.score)
+    } else {
+        format!(
+            "fits the series: no ({}), story score {:.2}",
+            v.misses.join("; "),
+            v.score
+        )
+    });
+    out.push(format!("turn strip: {}", turn_strip(st)));
+    out.push(
+        "  (a turn: its side and the HP it took; o a pop, * a special, K the K.O., . only cover, - a lost turn)"
+            .to_string(),
+    );
+    out
+}
+
+/// A Bar Fight's turns in one line of text, as the fight cards' line draws them (design 8.4, LN2): for each turn its
+/// side (`A` or `B`) and the HP its shot took (`A212`), `.` for one that only hit cover and `-` for a lost turn, then
+/// an `o` for each ball it popped, `*` for a special and `K` for the K.O. (`A212o*K`).
+pub fn turn_strip(st: &Story) -> String {
+    let cells: Vec<String> = st
+        .turns
+        .iter()
+        .map(|t| {
+            let mut cell = String::from(if t.side == 0 { "A" } else { "B" });
+            if t.lost {
+                cell.push('-');
+            } else if t.cover_only {
+                cell.push('.');
+            } else {
+                cell.push_str(&format!("{:.0}", t.damage));
+            }
+            cell.push_str(&"o".repeat(usize::from(t.pops)));
+            if t.special.is_some() {
+                cell.push('*');
+            }
+            if t.ko {
+                cell.push('K');
+            }
+            cell
+        })
+        .collect();
+    cells.join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use bf_core::event::Value;
@@ -190,5 +335,56 @@ mod tests {
             said.contains(&format!("with {:.1} HP left", st.winner_hp * 10.0)),
             "{said}"
         );
+    }
+
+    /// A Bar Fight's turn strip: a cell a turn, its side and the HP it took, then an `o` a pop, `*` a special and `K`
+    /// the K.O.; a turn that only touched cover and a lost turn show no HP.
+    #[test]
+    fn the_turn_strip_draws_each_turn() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fights/bar/trumpet_vs_tuba.toml");
+        let ff = crate::load_fight(&path).expect("the sample loads");
+        let m = crate::bar_match(&ff, &path, 7, false).expect("the sample is fought");
+        let mut st = bf_story::bar_story(&m);
+        let mark = |side: u8, damage: f64, pops: u8| bf_story::TurnMark {
+            t: 0.0,
+            side,
+            ball: 0,
+            damage,
+            friendly: 0.0,
+            pops,
+            own_pops: 0,
+            special: None,
+            ko: false,
+            cover_only: false,
+            through_hole: false,
+            lost: false,
+        };
+        let fired = || Some((2, "FANFARE".to_string()));
+        st.turns = vec![
+            mark(0, 194.4, 0),
+            mark(1, 98.0, 0),
+            bf_story::TurnMark {
+                cover_only: true,
+                ..mark(0, 0.0, 0)
+            },
+            bf_story::TurnMark {
+                special: fired(),
+                ..mark(1, 209.0, 0)
+            },
+            bf_story::TurnMark {
+                lost: true,
+                ..mark(0, 0.0, 0)
+            },
+            bf_story::TurnMark {
+                special: fired(),
+                ..mark(1, 27.0, 1)
+            },
+            bf_story::TurnMark {
+                special: fired(),
+                ko: true,
+                ..mark(0, 182.0, 2)
+            },
+        ];
+        assert_eq!(turn_strip(&st), "A194 B98 A. B209* A- B27o* A182oo*K");
     }
 }

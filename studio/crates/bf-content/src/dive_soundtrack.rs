@@ -17,6 +17,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use bf_barfight::time::{VICTORY_BARS, victory_bar};
 use bf_core::event::{Event, Value};
 use bf_core::fightfile::{FightFile, Game};
 use bf_core::grid::Grid;
@@ -35,7 +36,7 @@ use bf_stagedive::record::{Match, Turn, TurnPlay};
 use bf_stagedive::time::TurnTimes;
 use bf_stagedive::world::MoveEnd;
 
-use crate::bar_soundtrack::{FIGHT_BAR, VICTORY_BARS, victory_bar};
+use crate::bar_soundtrack::FIGHT_BAR;
 use crate::error::ContentError;
 use crate::registry::{name_status, roster};
 use crate::soundtrack::{SoundBuild, make_parts, panic_text, player, theme_of};
@@ -89,7 +90,7 @@ impl DiveSound {
             }
             [] => return Err(ContentError::Sound("the match has no fighters".to_string())),
         };
-        let victory = victory_bar(t_ko, &grid);
+        let victory = victory_bar(t_ko, &m.clock);
         grid.t_reassemble = grid.bar_t((victory + VICTORY_BARS) as f64).min(grid.dur);
         // the show's winner: the pair's instrument the winning side plays, the first's when it plays both or neither
         // (every winning instrument plays its victory on its own bus, so the show's solo bus is never used)

@@ -824,7 +824,7 @@ pub fn post_texts(ff: &FightFile) -> PostTexts {
 }
 
 /// A fighter's colour from the roster.
-fn color_of(name: &str) -> [u8; 3] {
+pub(super) fn color_of(name: &str) -> [u8; 3] {
     bf_content::roster()
         .iter()
         .find(|f| f.name == name)

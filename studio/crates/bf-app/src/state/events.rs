@@ -172,9 +172,10 @@ impl AppState {
             // Episodes' Delete answered (`episodes.rs`).
             Event::VideoDeleted { folder, problem } => self.video_deleted(folder, problem, fx),
             // The fight cards' frames and the arena previews (`pictures.rs`).
-            e @ (Event::CardFrames { .. } | Event::CardFramesFailed { .. } | Event::ArenaPreview { .. }) => {
-                self.take_pictures(e)
-            }
+            e @ (Event::CardFrames { .. }
+            | Event::CardFramesFailed { .. }
+            | Event::ArenaPreview { .. }
+            | Event::PagePreview { .. }) => self.take_pictures(e),
             // The health lane (`health.rs`).
             Event::Health { pair, handicap, stats } => self.health_answer(pair, Ok((handicap, stats)), fx),
             Event::HealthFailed { pair, text } => self.health_answer(pair, Err(text), fx),

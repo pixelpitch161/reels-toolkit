@@ -3,36 +3,48 @@
 
 use std::collections::BTreeSet;
 
+use bf_core::fightfile::Game;
+
 use crate::model::story::StoryTag;
 
-/// The recipe's six sections, top to bottom.
+/// The recipe's sections. Each game shows seven of them, top to bottom ([`RecipeRow::rows`]): the Mode row first,
+/// then, in a Bar Fight, the Page row in place of Show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RecipeRow {
+    /// The game: Boxing or Bar Fight.
+    Mode,
     Request,
     Fighters,
+    /// The arena and this video's show choices (boxing).
     Show,
+    /// The page a Bar Fight is fought on: its cover and mix.
+    Page,
     Balance,
     Music,
     Caption,
 }
 
 impl RecipeRow {
-    /// Every row, in the recipe's order.
-    pub const ALL: [RecipeRow; 6] = [
-        RecipeRow::Request,
-        RecipeRow::Fighters,
-        RecipeRow::Show,
-        RecipeRow::Balance,
-        RecipeRow::Music,
-        RecipeRow::Caption,
-    ];
+    /// The rows the recipe shows for `game`, in its order (design 8.1): the Mode row first; a Bar Fight's Page row
+    /// in place of boxing's Show, and neither for a Stage Dive.
+    pub fn rows(game: Game) -> &'static [RecipeRow] {
+        use RecipeRow::{Balance, Caption, Fighters, Mode, Music, Page, Request, Show};
+        match game {
+            Game::Boxing => &[Mode, Request, Fighters, Show, Balance, Music, Caption],
+            Game::BarFight => &[Mode, Request, Fighters, Page, Balance, Music, Caption],
+            // neither boxing's Show nor Bar Fight's Page; its Match row comes in their place (plan Task 22)
+            Game::StageDive => &[Mode, Request, Fighters, Balance, Music, Caption],
+        }
+    }
 
     /// The row's name, as the recipe shows it.
     pub fn name(self) -> &'static str {
         match self {
+            RecipeRow::Mode => "Mode",
             RecipeRow::Request => "Request",
             RecipeRow::Fighters => "Fighters",
             RecipeRow::Show => "Show",
+            RecipeRow::Page => "Page",
             RecipeRow::Balance => "Balance",
             RecipeRow::Music => "Music",
             RecipeRow::Caption => "Caption",

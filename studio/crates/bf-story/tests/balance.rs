@@ -1,6 +1,7 @@
 //! Auto-balance: from no handicap it finds one that makes FLUTE against TROMBONE even, near the kit's hand-tuned
 //! 2.0 / 0.40, and gives the same answer for any number of workers. `auto_balance_by` with boxing's fight and target
-//! is boxing's balance, and on a made-up game it aims the K.O. figure its target names.
+//! is boxing's balance, and on a made-up game it aims the K.O. figure its target names; on one whose response steps,
+//! it reports the handicap its target's pick names.
 
 mod support;
 
@@ -8,8 +9,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use bf_story::{
-    BALANCE_SEED0, BalancePlan, BalanceProgress, BalanceRound, BalanceTarget, Candidate, Halt, KoBy, Story, Verdict,
-    auto_balance, auto_balance_by, auto_balance_with, in_band, in_band_for, stats,
+    BALANCE_SEED0, BalancePlan, BalanceProgress, BalanceRound, BalanceTarget, Candidate, Halt, KoBy, Pick, Story,
+    Verdict, auto_balance, auto_balance_by, auto_balance_with, in_band, in_band_for, stats,
 };
 
 use support::{base, roster, sheet, with_handicap};
@@ -358,27 +359,50 @@ fn auto_balance_by_matches_auto_balance() {
     }
 }
 
+/// The `k`-th number in [0, 1) drawn from `seed`: splitmix64's output.
+fn draw(seed: u64, k: u64) -> f64 {
+    let mut z = seed.wrapping_mul(2).wrapping_add(k).wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    (z >> 11) as f64 / (1u64 << 53) as f64
+}
+
 /// A made-up game with no engine, for the closure: under handicap `h` (scale `s`, ratio `r`), the fight of `seed`
 /// ends by K.O. at `(40 + 30 u) / s` seconds, unless that is past 61 s: then time runs out, with no K.O. and no
 /// winner. A decided fight goes to the left side when `v < r / (1 + r)`, so the fair ratio is 1. (`u` and `v` are
 /// two numbers in [0, 1) drawn from the seed.) At a scale of 1, 30 % of its fights run out of time.
 fn made_up(h: [f64; 2], seed: u64) -> Result<Candidate, String> {
-    // splitmix64's output, as a number in [0, 1)
-    let draw = |k: u64| {
-        let mut z = seed.wrapping_mul(2).wrapping_add(k).wrapping_add(0x9E37_79B9_7F4A_7C15);
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^= z >> 31;
-        (z >> 11) as f64 / (1u64 << 53) as f64
-    };
     let (s, r) = ((h[0] * h[1]).sqrt(), h[0] / h[1]);
-    let t = (40.0 + 30.0 * draw(0)) / s;
+    let t = (40.0 + 30.0 * draw(seed, 0)) / s;
     let (winner, t_ko) = if t > 61.0 {
         (None, None)
     } else {
-        (Some(usize::from(draw(1) >= r / (1.0 + r))), Some(t))
+        (Some(usize::from(draw(seed, 1) >= r / (1.0 + r))), Some(t))
     };
-    Ok(Candidate {
+    Ok(candidate(seed, winner, t_ko))
+}
+
+/// The scale at which [`stepped`]'s K.O. time steps.
+const STEP: f64 = 1.1108;
+
+/// A made-up game whose K.O. time steps across the aim at a scale, as Bar Fight's did before the spread on its hits:
+/// under handicap `h` (scale `s`, ratio `r`) every fight is decided, by K.O. at 56 s below the scale [`STEP`] and from
+/// there on at 51.5 s less 3 s for each unit of scale past it; the left side wins as in [`made_up`].
+fn stepped(h: [f64; 2], seed: u64) -> Result<Candidate, String> {
+    let (s, r) = ((h[0] * h[1]).sqrt(), h[0] / h[1]);
+    let t = if s < STEP { 56.0 } else { 51.5 - 3.0 * (s - STEP) };
+    Ok(candidate(
+        seed,
+        Some(usize::from(draw(seed, 1) >= r / (1.0 + r))),
+        Some(t),
+    ))
+}
+
+/// The made-up games' candidate of `seed`: who won and when, and nothing else of a story; it fits where the K.O. came
+/// between 49 and 53 s.
+fn candidate(seed: u64, winner: Option<usize>, t_ko: Option<f64>) -> Candidate {
+    Candidate {
         seed,
         story: Story {
             seed,
@@ -399,7 +423,7 @@ fn made_up(h: [f64; 2], seed: u64) -> Result<Candidate, String> {
             score: 0.0,
             misses: vec![],
         },
-    })
+    }
 }
 
 /// Round B aims the figure the target names. By the median, the made-up game balances at a scale of about 1.09
@@ -547,4 +571,99 @@ fn a_target_with_its_own_no_ko_time_aims_the_mean_of_it() {
             w[1].handicap
         );
     }
+}
+
+/// Where the response steps across the aim, the last bracket closes on the step and its middle may lie on the wrong
+/// side of it (ruling R44). On [`stepped`], the scale's last bracket is 1.0905 to 1.1144, round [`STEP`] (1.1108), and
+/// its middle, 1.1024, is below the step even rounded: the middle (`Pick::Midpoint`, boxing's pick) is out of the band,
+/// its matches all K.O.'d at 56 s. The measured handicap nearest the band's middle (`Pick::BestMeasured`, Bar Fight's)
+/// is in it: a handicap the search tried just past the step, rounded to 2 decimals and fought again on the steps'
+/// seeds before its confirmation. Both make the same steps; the measured pick's progress counts six measurements more,
+/// the roundings it did not need to try counted with its confirmation.
+#[test]
+fn best_measured_reports_a_step_it_fought() {
+    let plan = BalancePlan {
+        eval_seeds: 400,
+        steps: 7,
+        confirm_seeds: 1_000,
+    };
+    let midpoint = BalanceTarget {
+        ko: 52.0,
+        ko_by: KoBy::Mean,
+        band_ko: (50.0, 54.0),
+        ..BalanceTarget::BOXING
+    };
+    let measured = BalanceTarget {
+        pick: Pick::BestMeasured,
+        ..midpoint
+    };
+    // the result, the handicap of each measurement on the steps' seeds in order, and the progress heard
+    let run = |target: &BalanceTarget| {
+        let (asked, heard) = (Mutex::new(Vec::new()), Mutex::new(Vec::new()));
+        let r = auto_balance_by(
+            &plan,
+            target,
+            &|h, seed| {
+                if seed == BALANCE_SEED0 {
+                    asked.lock().unwrap().push(h);
+                }
+                stepped(h, seed)
+            },
+            [1.0, 1.0],
+            3,
+            &|p| heard.lock().unwrap().push(p),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        (r, asked.into_inner().unwrap(), heard.into_inner().unwrap())
+    };
+    let ((mid, mid_asked, mid_heard), (best, best_asked, best_heard)) = (run(&midpoint), run(&measured));
+    let scale = |h: [f64; 2]| (h[0] * h[1]).sqrt();
+    println!(
+        "stepped: the middle {:?} (scale {:.4}): mean K.O. {:.2} s; the best measured {:?} (scale {:.4}): {:.2} s",
+        mid.handicap,
+        scale(mid.handicap),
+        mid.confirm.ko_mean,
+        best.handicap,
+        scale(best.handicap),
+        best.confirm.ko_mean,
+    );
+    assert_eq!(mid.steps, best.steps);
+    assert_eq!(mid.steps.len(), 4 * 7);
+    // the scale's last bracket holds the step, and its middle is below it
+    let last_b: Vec<f64> = mid.steps[21..].iter().map(|s| scale(s.handicap)).collect();
+    let below = last_b.iter().copied().filter(|&s| s < STEP).fold(0.0, f64::max);
+    let above = last_b
+        .iter()
+        .copied()
+        .filter(|&s| s >= STEP)
+        .fold(f64::INFINITY, f64::min);
+    assert!(
+        (below - 1.0905).abs() < 5e-5 && (above - 1.1144).abs() < 5e-5,
+        "{below} {above}"
+    );
+    assert!(scale(mid.handicap) < STEP, "{:?}", mid.handicap);
+    assert!(!mid.in_band && mid.confirm.ko_mean == 56.0, "{:?}", mid.confirm);
+    // the measured pick: in the band, past the step, a handicap it fought on the steps' seeds after the steps
+    assert!(
+        best.in_band && in_band_for(&best.confirm, &measured),
+        "{:?}",
+        best.confirm
+    );
+    assert!(scale(best.handicap) >= STEP, "{:?}", best.handicap);
+    for h in best.handicap {
+        assert_eq!(h, bf_core::py::round_nd(h, 2));
+    }
+    assert_eq!(mid_asked, best_asked[..28]);
+    assert!(best_asked[29..].contains(&best.handicap), "{best_asked:?}");
+    // progress: 4 x 7 steps and the confirmation; 4 x 7 steps, the middle, its rounding and up to 4 others, and the
+    // confirmation, the roundings not tried counted with it
+    let counted = |n: usize, total: usize| -> Vec<BalanceProgress> {
+        (1..=n).map(|done| BalanceProgress { done, total }).collect()
+    };
+    assert_eq!(mid_heard, counted(29, 29));
+    assert!((30..=34).contains(&best_asked.len()), "{best_asked:?}");
+    let mut want = counted(best_asked.len(), 35);
+    want.push(BalanceProgress { done: 35, total: 35 });
+    assert_eq!(best_heard, want);
 }

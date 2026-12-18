@@ -20,6 +20,7 @@
 //!
 //! A falling fighter's note is the score's ([`bf_sound::music::bar::score_dive`]), and the band plays every push.
 
+use bf_barfight::time::VICTORY_BARS;
 use bf_core::event::{Event, Value};
 use bf_core::harmony::Harmony;
 use bf_sound::music::MusicCtx;
@@ -34,7 +35,6 @@ use super::performer::{self, Clock};
 use super::plan::SongPlan;
 use super::turns::together;
 use super::writer::{self, Brief, Kind, Note};
-use crate::bar_soundtrack::VICTORY_BARS;
 use crate::composed_parts;
 use crate::error::ContentError;
 use crate::personality::personality;

@@ -26,7 +26,7 @@ pub mod stats;
 pub mod story;
 
 pub use balance::{
-    BALANCE_SEED0, BalancePlan, BalanceProgress, BalanceResult, BalanceRound, BalanceStep, BalanceTarget, KoBy,
+    BALANCE_SEED0, BalancePlan, BalanceProgress, BalanceResult, BalanceRound, BalanceStep, BalanceTarget, KoBy, Pick,
     auto_balance, auto_balance_by, auto_balance_with, in_band, in_band_for,
 };
 pub use bar::{BarSheet, TurnMark, bar_balance_target, bar_story, fight_bar};
