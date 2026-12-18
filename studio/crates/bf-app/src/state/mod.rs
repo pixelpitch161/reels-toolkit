@@ -745,6 +745,10 @@ pub struct AppState {
     fighters_known: bool,
     /// The draft's handicap was set by hand: measured, never balanced away.
     by_hand: bool,
+    /// The fight file that was opened, kept aside while the draft plays the pair in the other game (ruling R56): the
+    /// Mode row flipping back with its fighters opens it again as it was (`set_game`); a new match-up (a fighter
+    /// picked, another draft opened) forgets it.
+    kept: Option<fight::KeptFile>,
     /// A control that feeds the fight is held (a handicap slider or field, a Bar Fight's Cover or Mix slider): nothing
     /// starts by itself until it is let go.
     held: bool,
@@ -894,6 +898,7 @@ impl AppState {
             balance_failed: false,
             fighters_known: false,
             by_hand: false,
+            kept: None,
             held: false,
             ribbon_fixed: false,
             previews_asked: false,
@@ -946,7 +951,7 @@ impl AppState {
                 }
             }
             Action::SetBars(bars) => self.set_bars(bars),
-            Action::SetGame(game) => self.set_game(game),
+            Action::SetGame(game) => self.set_game(game, &mut fx),
             Action::SetBarSettings { bar, released } => self.set_bar_settings(bar, released),
             Action::SetHandicap { side, value, released } => self.set_handicap(side, value, released, &mut fx),
             Action::ResetHandicap => self.reset_handicap(&mut fx),

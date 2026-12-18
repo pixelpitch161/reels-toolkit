@@ -462,6 +462,15 @@ pub fn bar_need_ko(m: &Match) -> Done {
     Ok(())
 }
 
+/// A Bar Fight's K.O. turn as the fight cards and the turn strip name it (from 1): the turn whose shot made the K.O.,
+/// its story's K ([`bf_story::TurnMark::ko`], on the story's turns, one a turn from turn 1). Damage left on a ball
+/// that goes off at the next turn's aim and makes the K.O. there is the turn's that left it, though the match has
+/// the K.O. in the next turn ([`Match::ko_turn`]). None without a K.O.
+pub fn ko_turn(st: &bf_story::Story) -> Option<u32> {
+    let i = st.turns.iter().position(|t| t.ko)?;
+    u32::try_from(i + 1).ok()
+}
+
 /// A Bar Fight match as JSON: what `sim --out` writes and `hash` hashes.
 pub fn match_json(m: &Match) -> Result<Vec<u8>, Fail> {
     serde_json::to_vec(m).map_err(|e| Fail(format!("the match of seed {} cannot be written as JSON ({e}).", m.seed)))
@@ -630,6 +639,39 @@ pub fn stopped(ctx: &Ctx, what: &str) -> Done {
         return Err(Fail(format!("{what} was stopped (Ctrl+C).")));
     }
     Ok(())
+}
+
+/// Bar Fight matches for the tests: the sample's and a CORNET's.
+#[cfg(test)]
+pub(crate) mod bar_matches {
+    use std::path::{Path, PathBuf};
+
+    use bf_barfight::Match;
+
+    /// The sample Bar Fight (`studio/fights/bar/trumpet_vs_tuba.toml`): three TRUMPETs against three TUBAs at 118 bpm,
+    /// 30 bars, whose K.O. window holds turn 13's one (52.87 s).
+    pub fn sample_path() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fights/bar/trumpet_vs_tuba.toml")
+    }
+
+    /// The sample's match of `seed`.
+    pub fn sample(seed: u64) -> Match {
+        let path = sample_path();
+        let ff = crate::load_fight(&path).expect("the sample loads");
+        crate::bar_match(&ff, &path, seed, true).expect("the sample is fought")
+    }
+
+    /// The sample with CORNET in TRUMPET's corner, at 126 bpm (32 bars: the K.O. window holds turn 13's one, 49.56 s,
+    /// and turn 14's aim, 51.47 s) and even handicaps: the match of `seed`. CORNET's attack, the Plunger mute, sticks:
+    /// the damage it leaves on a ball goes off at the next turn's aim.
+    pub fn cornet(seed: u64) -> Match {
+        let path = sample_path();
+        let mut ff = crate::load_fight(&path).expect("the sample loads");
+        ff.fighters[0] = "CORNET".to_string();
+        ff.tempo_bpm = 126.0;
+        ff.handicap = vec![1.0, 1.0];
+        crate::bar_match(&ff, &path, seed, true).expect("CORNET against TUBA is fought")
+    }
 }
 
 #[cfg(test)]

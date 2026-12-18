@@ -157,7 +157,7 @@ A follow cam glides with every shot and never bounces to the beat, and the scree
 - **After the hit (CR1):** the camera stays on the hit until the next fighter aims.
 - **Specials (CS4):** filmed to fit their shape. The camera hops along for two or three shots, chains and swarms, and pulls back for beams, waves, big rings, fans and specials that hit every ball.
 - **The K.O. (CK3):** the camera pushes in close on the winner, about 1.8 times. That close-up is the one time the camera goes past 1.4 times. No slow motion and no K.O. replay.
-- **Mini-map (CM1):** a small map of the whole page sits in a bottom corner all match.
+- **Mini-map (CM1):** a small map of the whole page sits in the bottom left corner while the camera is zoomed in. Built so (rulings R48 and R53): it fades out as the view comes to show the whole page or nearly all of it, which needs no map (gone at a zoom of 0.6 and below, whole from 0.65, eased with the camera’s glides), and it gives way while a ball the camera frames, or the foot of a damage number jumping off one, is under it, so a shooter never aims from under the map.
 - **How it moves (CV3, Aedan’s note, CB1):** smooth glides. Aedan, verbatim: “The camera should not bounce in and out to the beat like in the examples”. Nothing zooms in and out with the beat; the beat shows in the music and the beat dots, never in the camera.
 - Camera rules: every move starts on the beat grid; the zoom stays between the whole page and about 1.4 times (the K.O. close-up aside); the camera plays from the seed.
 
@@ -224,7 +224,7 @@ Bar Fight is chosen on a Mode row at the top of the desk, and from there balance
   - **Two in one (SR2):** one shot pops two balls.
   - **Friendly fire (SR3):** a side pops one of its own balls.
   - **Last ball standing (SR4):** the winners are down to their last ball when they win (teams of 2 or more).
-  - **Stomp (Claude’s call, from Aedan’s note):** the winners end with half their HP or more (500 of 1000), so stomps are as easy to find as photo finishes.
+  - **Stomp (Claude’s call, from Aedan’s note):** the winners end with 275 of their 1000 HP or more, so stomps are as easy to find as photo finishes. The design said half their HP (500); it was calibrated to 275 in the build (ruling R49), because 500 marked 0.2% of test fits and 275 marks 9.8%, as Photo finish marks 9.9%.
 - **The fight in one line (LN2):** the line on each fight card and the timeline’s Story lane show a turn strip: one block per turn in the shooter’s colour, as tall as the damage it did, a white ring for each pop, a star for a special, gold for the K.O. turn and an outline for a turn that only hit cover.
 - **Highlights (H)** jump to every pop, every special and the K.O. turn (in place of boxing’s lead changes).
 
@@ -276,14 +276,14 @@ Worked out with the line-up card on bar 1, turn 1 starting on bar 2, and turn n�
 
 - Clock: LV2 unlocks at 0:12, LV3 at 0:24 (both sides); the low special under 250 total; the K.O. between 0:49 and 0:53; the video is 61 s.
 - Camera: zoom between the whole page and about 1.4 times; the K.O. close-up about 1.8 times; the hit stop is a sixteenth note.
-- Balance: Fair is 40 to 60% wins in test matches. Stomp: winners end with 500 HP or more.
+- Balance: Fair is 40 to 60% wins in test matches. Stomp: winners end with 275 HP or more (500 in the design, calibrated to 275 in the build, ruling R49).
 
 ## 10. Calls Claude made (please check these)
 
 Twelve rules were Claude’s calls where the picks left a gap; each is also marked where it sits above.
 
 1. The app calls the game Bar Fight everywhere (the Mode row, Episodes, the autopilot plan, captions with #barfight); “Shots” was the working name.
-2. A **Stomp** tag (winners end with 500 of 1000 HP or more), and no close-finish points in Bar Fight’s ranking, so stomps are kept, ranked fairly and easy to find (from Aedan’s phase 9 note).
+2. A **Stomp** tag (winners end with 275 of 1000 HP or more; the design’s 500 was calibrated to 275 in the build, ruling R49, so the tag marks about as many fights as Photo finish), and no close-finish points in Bar Fight’s ranking, so stomps are kept, ranked fairly and easy to find (from Aedan’s phase 9 note).
 3. Two lead changes (FT1) are still a must for stomps: a stomp can trade the lead early and then run away, and today’s “Also accept 1 lead change” fallback loosens it where needed.
 4. At 25 bars (about 98 bpm) no turn lands in the K.O. window, so the desk moves Bar Fight to the nearest bar count that has one (24 or 26 bars, about 4 bpm away).
 5. The victory two bars are played by the whole winning side together.
@@ -302,7 +302,7 @@ How the code is laid out, how things are drawn and the tuning numbers are the bu
 - How the engine is laid out (a new module or crate beside `bf-sim`), what a Bar Fight recording holds, and how the story, search, composer, picture and export read it.
 - How the page, cover, balls and each attack’s look are drawn on paper; the camera’s easing; the line-up card’s timing within its bar.
 - The damage tables, tuned in Bar Fight test matches to about half wins per fighter (BL2), and the scaling of hits with tempo and team size.
-- The exact thresholds of the tags, so each marks about as many fights in Bar Fight as it does in boxing. Today’s Photo finish (10 HP or less) may be too tight for teams; Stomp’s 500 is the starting point.
+- The exact thresholds of the tags, so each marks about as many fights in Bar Fight as it does in boxing. Today’s Photo finish (10 HP or less) may be too tight for teams; Stomp’s 500 is the starting point. Settled in the build (ruling R49): in Bar Fight, Photo finish is 12 shown HP or less (9.9% of test fits, as boxing’s 10 HP marks 9.0%) and Stomp is 275 shown HP or more (9.8%).
 - How the composer writes a turn (the shooter’s two bars, the fanfares, the stop time, the rests) inside Composer 2’s sheets and guides.
 - New render checks Bar Fight needs (every hit on the beat grid, the K.O. in the window), next to the shared ones.
 - The desk’s layout details, within the Ball Studio look; the plan’s stages and tests.

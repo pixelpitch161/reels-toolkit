@@ -28,11 +28,14 @@ pub enum Health {
     NotInApp { name: String },
 }
 
-/// Fair, Uneven or Can't make, from a check's figures: Can't make when no test fight fits (the reason in words),
-/// Fair when the left fighter wins 40 to 60% (`BalanceStats::in_range`), else Uneven for the side that wins more.
-pub fn judge(stats: &BalanceStats) -> Health {
+/// Fair, Uneven or Can't make, from the figures of a check in `game`: Can't make when no test fight fits (the reason
+/// in words), Fair when the left fighter wins 40 to 60% (`BalanceStats::in_range`), else Uneven for the side that
+/// wins more.
+pub fn judge(stats: &BalanceStats, game: Game) -> Health {
     if !stats.fit_rate.is_finite() || stats.fit_rate <= 0.0 {
-        Health::CantMake { reason: reason(stats) }
+        Health::CantMake {
+            reason: reason(stats, game),
+        }
     } else if stats.in_range() {
         Health::Fair {
             left_share: stats.win_share,
@@ -50,9 +53,12 @@ pub fn judge(stats: &BalanceStats) -> Health {
     }
 }
 
-/// Why no test fight fits, the first that applies: too many fights with no K.O. (a quarter or more), too few lead
-/// changes for the story (fewer than 2 on average), else the K.O.s fall outside the story's window.
-pub fn reason(stats: &BalanceStats) -> String {
+/// Why no test fight in `game` fits, the first that applies: too many fights with no K.O. (a quarter or more), too
+/// few lead changes for the story (fewer than 2 on average), else the K.O.s fall outside the story's window. A Bar
+/// Fight whose K.O.s fall in the window (their median between 49 and 53 s) fails on its own rules instead: every ball
+/// shoots before it pops, and each side fires its LV2 and its LV3 (`bf_story::bar`'s verdict).
+pub fn reason(stats: &BalanceStats, game: Game) -> String {
+    let (from, to) = bf_core::turns::KO_WINDOW;
     if stats.no_ko_share >= 0.25 {
         format!("{}% of test fights end with no K.O.", percent(stats.no_ko_share))
     } else if stats.lead_changes_mean < 2.0 {
@@ -60,6 +66,8 @@ pub fn reason(stats: &BalanceStats) -> String {
             "Test fights average {:.1} lead changes; the story needs 2.",
             stats.lead_changes_mean
         )
+    } else if game == Game::BarFight && (from..=to).contains(&stats.ko_median) {
+        "No test fight has every ball shoot and both sides fire their LV2 and LV3.".to_string()
     } else {
         "No test fight ends between 49 and 53 s.".to_string()
     }
@@ -259,7 +267,7 @@ pub fn fair_dive(shares: &[f64]) -> Health {
 /// judged by its figures.
 fn judge_dive(row: &HealthRow) -> Health {
     if row.shares.is_empty() {
-        judge(&row.stats)
+        judge(&row.stats, row.game)
     } else {
         fair_dive(&row.shares)
     }
@@ -291,7 +299,7 @@ pub fn health_in(
         Some(HealthRow {
             failed: Some(words), ..
         }) => Health::CantMake { reason: words.clone() },
-        Some(r) => judge(&r.stats),
+        Some(r) => judge(&r.stats, game),
         None => Health::Unchecked,
     }
 }
@@ -311,6 +319,7 @@ mod tests {
 
     #[test]
     fn judge_splits_fair_uneven_and_cant_make() {
+        let judge = |s: &BalanceStats| judge(s, Game::Boxing);
         assert_eq!(judge(&stats(0.47, 0.06)), Health::Fair { left_share: 0.47 });
         assert_eq!(judge(&stats(0.40, 0.06)), Health::Fair { left_share: 0.40 });
         assert_eq!(judge(&stats(0.60, 0.06)), Health::Fair { left_share: 0.60 });
@@ -326,13 +335,14 @@ mod tests {
         assert_eq!(
             judge(&none_fit),
             Health::CantMake {
-                reason: reason(&none_fit)
+                reason: reason(&none_fit, Game::Boxing)
             }
         );
     }
 
     #[test]
     fn reasons_read_plainly() {
+        let reason = |s: &BalanceStats| reason(s, Game::Boxing);
         let mut s = stats(0.5, 0.0);
         s.no_ko_share = 0.41;
         s.lead_changes_mean = 1.2;
@@ -370,6 +380,73 @@ mod tests {
         );
         assert_eq!(line(&Health::Checking, names), "Checking");
         assert_eq!(line(&Health::Unchecked, names), "Not checked yet");
+    }
+
+    /// A Bar Fight whose K.O.s fall in the window and whose lead changes are there can still fit no test fight: it
+    /// fails on its own rules, every ball shooting before it pops and both sides firing their LV2 and LV3 (final review
+    /// C, Minor 1). Its Can't make says so, not the window; boxing's words stay as they were.
+    #[test]
+    fn a_bar_fight_names_its_own_rules() {
+        let own = "No test fight has every ball shoot and both sides fire their LV2 and LV3.";
+        let window = "No test fight ends between 49 and 53 s.";
+        let mut s = stats(0.5, 0.0);
+        s.no_ko_share = 0.10;
+        s.lead_changes_mean = 3.4;
+        for median in [49.0, 50.6, 53.0] {
+            s.ko_median = median;
+            assert_eq!(reason(&s, Game::BarFight), own, "{median}");
+            assert_eq!(reason(&s, Game::Boxing), window, "{median}");
+        }
+        assert_eq!(
+            judge(&s, Game::BarFight),
+            Health::CantMake {
+                reason: own.to_string()
+            }
+        );
+        // K.O.s outside the window: the window's words in both games.
+        for median in [47.2, 53.4, f64::NAN] {
+            s.ko_median = median;
+            assert_eq!(reason(&s, Game::BarFight), window, "{median}");
+        }
+        // Too few lead changes, too few K.O.s: the same words in both games.
+        s.ko_median = 50.6;
+        s.lead_changes_mean = 1.2;
+        let few = "Test fights average 1.2 lead changes; the story needs 2.";
+        assert_eq!(
+            (reason(&s, Game::BarFight), reason(&s, Game::Boxing)),
+            (few.into(), few.into())
+        );
+        s.no_ko_share = 0.41;
+        let no_ko = "41% of test fights end with no K.O.";
+        assert_eq!(
+            (reason(&s, Game::BarFight), reason(&s, Game::Boxing)),
+            (no_ko.into(), no_ko.into())
+        );
+
+        // The request list and the plan read a Bar Fight row's check in its game.
+        use crate::model::requests::parse_requests;
+        let (rows, _) = parse_requests(r#"{"requests":[{"fight":"Flute vs Tuba"}]}"#, &sample::roster()).unwrap();
+        let mut book = HealthBook::default();
+        let mut row = HealthRow {
+            pair: ["FLUTE".to_string(), "TUBA".to_string()],
+            game: Game::BarFight,
+            version: "1.25.0".to_string(),
+            handicap: [1.0, 1.0],
+            stats: stats(0.5, 0.0),
+            failed: None,
+            checked: 100,
+            fed: String::new(),
+            dive: None,
+            shares: Vec::new(),
+        };
+        row.stats.lead_changes_mean = 3.4;
+        book.put(row);
+        assert_eq!(
+            health_in(&rows[0], &book, None, "1.25.0", Game::BarFight),
+            Health::CantMake {
+                reason: own.to_string()
+            }
+        );
     }
 
     #[test]

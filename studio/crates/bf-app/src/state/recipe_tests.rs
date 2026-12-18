@@ -548,3 +548,25 @@ fn a_held_step_keeps_the_page_shown() {
     });
     assert_eq!(page_shown(&s), None, "a late page of the pair before");
 }
+
+/// The desk's Balance row judges its numbers in the draft's game: a Bar Fight whose K.O.s fall in the window and whose
+/// lead changes are there names its own rules when no test fight fits (final review C, Minor 1); boxing names the
+/// window, as before.
+#[test]
+fn the_balance_row_reads_its_numbers_in_the_drafts_game() {
+    let mut s = ready();
+    s.vm.balance.stats = Some(crate::model::balance::BalanceStats {
+        fit_rate: 0.0,
+        ..sample::stats()
+    });
+    let reason = |s: &AppState| match s.vm.pair_health() {
+        crate::model::health::Health::CantMake { reason } => reason,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(reason(&s), "No test fight ends between 49 and 53 s.");
+    s.vm.draft.game = bf_core::fightfile::Game::BarFight;
+    assert_eq!(
+        reason(&s),
+        "No test fight has every ball shoot and both sides fire their LV2 and LV3."
+    );
+}

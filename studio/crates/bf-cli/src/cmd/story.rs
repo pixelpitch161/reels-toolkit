@@ -216,8 +216,9 @@ pub fn bar_story_json(st: &Story, v: &Verdict, names: &[String], sheet: &BarShee
     })
 }
 
-/// A Bar Fight's story and verdict in lines of text, the match `m` they were read from naming its K.O. turn, then its
-/// turn strip ([`turn_strip`]) and what the strip's marks mean.
+/// A Bar Fight's story and verdict in lines of text, its K.O. turn named as the fight cards name it
+/// ([`crate::ko_turn`]; the match `m` they were read from names it where the story cannot), then its turn strip
+/// ([`turn_strip`]) and what the strip's marks mean.
 pub fn bar_story_lines(st: &Story, v: &Verdict, m: &Match, sheet: &BarSheet) -> Vec<String> {
     let names = &m.names;
     let mut out = vec![format!(
@@ -227,7 +228,7 @@ pub fn bar_story_lines(st: &Story, v: &Verdict, m: &Match, sheet: &BarSheet) -> 
         m.settings.balls,
         st.seed
     )];
-    out.push(match (st.winner, m.ko_turn, st.t_ko) {
+    out.push(match (st.winner, crate::ko_turn(st).or(m.ko_turn), st.t_ko) {
         (Some(w), Some(n), Some(t)) => format!(
             "{} wins by K.O. in turn {n} at {} with {:.0} HP left",
             name(names, w),
@@ -386,5 +387,39 @@ mod tests {
             },
         ];
         assert_eq!(turn_strip(&st), "A194 B98 A. B209* A- B27o* A182oo*K");
+    }
+
+    /// A Bar Fight's story names its K.O. turn as the fight cards and its turn strip do: the turn whose shot made the
+    /// K.O., which is the turn that left the damage where damage left on a ball goes off at the next turn's aim and
+    /// makes it there (final review A, Minor 1).
+    #[test]
+    fn a_bar_fights_story_names_the_ko_turn_as_the_cards_do() {
+        let sheet = BarSheet::new();
+        let lines = |m: &Match| {
+            let c = bf_story::bar::judge(m, &sheet);
+            (bar_story_lines(&c.story, &c.verdict, m, &sheet), turn_strip(&c.story))
+        };
+        // CORNET's damage left in turn 13 goes off at turn 14's aim, 51.47 s, and makes the K.O.: turn 13's
+        let m = crate::bar_matches::cornet(171);
+        assert_eq!(m.ko_turn, Some(14), "the match has the K.O. in turn 14");
+        let (said, strip) = lines(&m);
+        let aim = secs(m.clock.t_aim(14));
+        assert!(
+            said[1].starts_with(&format!("CORNET wins by K.O. in turn 13 at {aim} with ")),
+            "{}",
+            said[1]
+        );
+        let cells: Vec<&str> = strip.split(' ').collect();
+        assert_eq!(cells.len(), 13, "{strip}");
+        assert!(cells[12].ends_with('K'), "{strip}");
+        // the sample's K.O. is its own turn's shot, and counts on its one
+        let m = crate::bar_matches::sample(1176);
+        let (said, _) = lines(&m);
+        let one = secs(m.clock.t_one(13));
+        assert!(
+            said[1].starts_with(&format!("TUBA wins by K.O. in turn 13 at {one} with ")),
+            "{}",
+            said[1]
+        );
     }
 }

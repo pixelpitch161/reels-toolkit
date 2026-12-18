@@ -173,6 +173,9 @@ pub struct FrameReport {
     /// only: a look's hull that comes back flat or with too few points is skipped by the look, as the kit's
     /// `try/except` round its `ConvexHull` does (ORGAN, ALTO SAX), and is no error of the frame.
     pub hull_errors: usize,
+    /// The Boxing look kit's balls whose art index is not one of its kit's arts (`boxlook::Ball::art`): they are not
+    /// drawn. Boxing's own frames: always 0.
+    pub missing_art: usize,
 }
 
 /// What [`Picture::render`] returns.

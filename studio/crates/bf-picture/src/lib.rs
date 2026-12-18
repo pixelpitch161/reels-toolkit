@@ -25,6 +25,7 @@
 //! seen through the follow cam, its frames pure functions of their numbers too.
 
 pub mod bold;
+pub mod boxlook;
 pub mod camera;
 pub mod config;
 pub mod dive;

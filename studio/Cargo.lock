@@ -535,6 +535,7 @@ dependencies = [
  "bf-barfight",
  "bf-core",
  "bf-picture",
+ "bf-sim",
  "bf-sound",
  "bf-stagedive",
  "bf-testdata",

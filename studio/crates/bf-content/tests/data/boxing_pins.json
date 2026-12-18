@@ -1,0 +1,422 @@
+{
+  "episode 60fps original": {
+    "K.O. 2911": [
+      "7d93c5b5e45b47688f72cde35d638f1a6ab1429bc04f08d01ff878bafcdb885a",
+      "c9402b4deaf887ae50a4e2219c68040102a98d1017c7b0e36552540b715db8ef"
+    ],
+    "count-in 135": [
+      "091b2a12dea4b5f1b5bbd473255565e70cc2ce2bb70d6369ba0500a3a0fc8bee",
+      "d61eeae0e78eafbe658a53162df546caa4b173e0ad0aeb05f5d978dca8e7abe9"
+    ],
+    "duck 538": [
+      "396d60dedb2bccaf314ea827a5a9fb63f040ab0f346a46e5ad16710fccf0b987",
+      "a67dbf380244dffc97326b5d677256d881ba72c5c0a90960d8ec821f69d3f352"
+    ],
+    "final stretch 2857": [
+      "ec92cef987b915feff25262aa0900c1346d935f038f3037db2d4ff98547ea9d5",
+      "05a462fa4b29f9fe8b6da82ad2b89a978bb0f6bc211900b2a944cf8f25a42694"
+    ],
+    "first exchange 272": [
+      "5176a8523828ba918a2ef1d23441d1a1b8c4304a0e10dfac0f5ad3488d1c3001",
+      "db8ce9b03682b84b8c0312e5a01b3b17d2ff4500fbe1cb26de35dd589bbdfc00"
+    ],
+    "glide home 3606": [
+      "d4276bedf7641340451886450a753f91f284fc8e6d697e23576aee4e5f0e00e8",
+      "7610e37ce3e430de21d482193adc5aec0b5ac53eb1968d1bbee22162b2cb9767"
+    ],
+    "heaviest hit 2578": [
+      "eb09889866fed4be12f5477e9edcef1b3f1f091074ab453a230f872d2b29639a",
+      "5850e255eb86851d6277c52880bb9dbd39290fc48b282daaf30b5857289ba135"
+    ],
+    "last 3659": [
+      "b10c00f97d28978971856c9f28e269746493b81eee9e07616d76eb3d924cf9a2",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    ],
+    "shatter 2962": [
+      "209cd5e5018e588eb5ab1c6fb77b43a0862a58626ffa9a68b1f5e24b1bf166d7",
+      "6b8d097b76267265747f68e25a51d520430e321713e025ea3003a87b76a11199"
+    ],
+    "victory 3091": [
+      "00fcab5685c7cbd152161fea0e1f16cf9f5552b990bdd2668521d277c1c3c511",
+      "6fa6489947ea9f7b487f3021fc1ca15dfe7a14422785c4b03a1cdc1317ea9c93"
+    ]
+  },
+  "episode ice_rink bold": {
+    "K.O. 1500": [
+      "518647323d56e1a0b3de813aaf33ea065553887408abe39e8b117ab7737c2262",
+      "f4d28ecfd8afa608b3cf63e0c4910e7c5879fb3ec8b6c5562b1c6e7456526ca0"
+    ],
+    "count-in 67": [
+      "4c1a955af678d764ff9b412bd29551b7e3a78d0d1b4e085fbf3a06a143f8a493",
+      "8217e4f1cd13431cb2b47045389e39de588251caf80066ccb90a16927190c964"
+    ],
+    "duck 270": [
+      "e3c22fbb956d8d0257666afe44c7015f43d4e426a4afe7e12719def70475d0a3",
+      "9169b92c6ec1f8162d750c1facb375a091e1143861bb22393c98f505641d1aae"
+    ],
+    "final stretch 1473": [
+      "8c582a32c1dd95b8c4cd7a968e7dcb8acc8fa3eb907d198f767759ca2e6fe747",
+      "1374107fa325b62d272388591d9da77a4282549ec2fe7d66ea2745d7a6113b8c"
+    ],
+    "first exchange 136": [
+      "407315b962063b85cbb8a3002ab17811c89da225e3951abe0f08387f9a6db556",
+      "a7ad0ac9afe63126de32e8e1a113f0813d11f5ff6d8078fd3bab16f3e3b6363a"
+    ],
+    "glide home 1803": [
+      "c3315b3d96e1f898f59ea1b5627e4f7285bc12a791b1a317f2462fe44c90ae41",
+      "dd0220c3fd9e71078ad3190c8aa921b2e9eeca7e76ddc6c5de0596deff83d27c"
+    ],
+    "heaviest hit 1289": [
+      "c7ba37f205f6300cb13ca11a4eee4f29dd250067eaa50be639f288ae9becb85c",
+      "54202f91fe8ebb72c965898fcccb5a0b0871de0cbd1882cd7c2df9bdef49b905"
+    ],
+    "last 1829": [
+      "3eb8f18e35b7b917fcfd5a2067c906fbeaa3ad1bf87c4368aecb59e57d836a32",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    ],
+    "shatter 1526": [
+      "be024bc4572ac625cb2248349aeea4abb8166b47e8ed1612f099983b72b3e134",
+      "c7fa0555ed1552054b5ebb4f204557a40918a8e1df8198cc453d3fe90153803c"
+    ],
+    "victory 1590": [
+      "5e5941a232fed5984bb6bc410d1bbe716ceaa8e1aa674fc88e434ea734ee5b74",
+      "147c63077bfd2814ac59640e7673a5f6f25f7b8a8169b5d62c95cb9213e9c021"
+    ]
+  },
+  "episode ice_rink plain": {
+    "K.O. 1500": [
+      "1d71197b844049aa2dc7f334d0fd2f9f5b9e14f91c9df61826faf27521e8d4ef",
+      "f4d28ecfd8afa608b3cf63e0c4910e7c5879fb3ec8b6c5562b1c6e7456526ca0"
+    ],
+    "count-in 67": [
+      "58bf9d76c3b3bab30bb17bfe3aa01dc725e9d6ae5e06f9e56ccc726dfa2d4684",
+      "6af13d949799f552cf18a9329cc6a4ed528382c0123b2218ea5fced4d65caa60"
+    ],
+    "duck 270": [
+      "daef85531be85304f5e754f91e5694031b722d52aeb6e3758853c91120e0742d",
+      "9169b92c6ec1f8162d750c1facb375a091e1143861bb22393c98f505641d1aae"
+    ],
+    "final stretch 1473": [
+      "6c378cc624f860ea6011382b92b96b4ccfc33d23c8cf9b73480a3dde3656a8e0",
+      "1374107fa325b62d272388591d9da77a4282549ec2fe7d66ea2745d7a6113b8c"
+    ],
+    "first exchange 136": [
+      "ae0fa556d1c8d921ac2887918fd685f2fe717a63f23f375564c2f0b43e9c0cc9",
+      "a7ad0ac9afe63126de32e8e1a113f0813d11f5ff6d8078fd3bab16f3e3b6363a"
+    ],
+    "glide home 1803": [
+      "c233c815142c8e23d4a2e0bb0140a2d2fe11a99e10fa601fdeec753714386cfc",
+      "dd0220c3fd9e71078ad3190c8aa921b2e9eeca7e76ddc6c5de0596deff83d27c"
+    ],
+    "heaviest hit 1289": [
+      "4021c7c3bc0b17447fc9eb81d56607fb9129dd1fa1615590a7524418efc53711",
+      "b950d91c2fd33f7826514a3967c4a3e1ef35ff60643b32eb80fa57724dd1f50c"
+    ],
+    "last 1829": [
+      "e046f1c8be6007e667936a4483bd3c7c906dbc14c98de543c74cb8874bb9000a",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    ],
+    "shatter 1526": [
+      "36ae0b65d2f514f5873139a59cda760ab2eb954b9c3676c2e01f55fd9c9fa7b9",
+      "c7fa0555ed1552054b5ebb4f204557a40918a8e1df8198cc453d3fe90153803c"
+    ],
+    "victory 1590": [
+      "8e24244ffd6026f3bf99e9b4542a788575c5a49ec4a63f5b8c3e719984ca41c4",
+      "4d54cb3fa6be1a45a80fc230c16b7bdc6f0832c8004ed0a0a2e29665e456250d"
+    ]
+  },
+  "episode main_event bold": {
+    "K.O. 1500": [
+      "03e0b479ba10759ee4d614aa2c5f1691e5ab8bd26fe2bed4ce5abe18a18c5d0d",
+      "f4d28ecfd8afa608b3cf63e0c4910e7c5879fb3ec8b6c5562b1c6e7456526ca0"
+    ],
+    "count-in 67": [
+      "3d8d6485590e172dc82c4a844349a28602c2af36a1c982e9f367d3258bfc5197",
+      "8217e4f1cd13431cb2b47045389e39de588251caf80066ccb90a16927190c964"
+    ],
+    "duck 270": [
+      "a45c3ff14a46f9141a06646f12afc19a5f49e4578161079fa85b31961ef97d58",
+      "9169b92c6ec1f8162d750c1facb375a091e1143861bb22393c98f505641d1aae"
+    ],
+    "final stretch 1473": [
+      "f82f05b28e2416aa57e23fcfaa6a163ec42e743fbf89b84ff97e6354f41fc5d6",
+      "1374107fa325b62d272388591d9da77a4282549ec2fe7d66ea2745d7a6113b8c"
+    ],
+    "first exchange 136": [
+      "9019e6cbbd2ef0bbda7247bdb3bcca12f464c438d33a52925feaff399b298eb9",
+      "a7ad0ac9afe63126de32e8e1a113f0813d11f5ff6d8078fd3bab16f3e3b6363a"
+    ],
+    "glide home 1803": [
+      "7c6badc818183200e4d87ac3fcdbe6b2b21fa168a53f0d6bc2846ba3412a7fa5",
+      "dd0220c3fd9e71078ad3190c8aa921b2e9eeca7e76ddc6c5de0596deff83d27c"
+    ],
+    "heaviest hit 1289": [
+      "84456de1c2a1ed959d3d24975a6b3ae3722a74ba812e198fdf72069d92fc12f3",
+      "54202f91fe8ebb72c965898fcccb5a0b0871de0cbd1882cd7c2df9bdef49b905"
+    ],
+    "last 1829": [
+      "502efaa70b7cc9ed049a54ce35144d24ab6853f66885887d56e98b14aecc223f",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    ],
+    "shatter 1526": [
+      "e60e73523b8b5b6d4791f69e6c506a3d929bfcff3a43b2aa0d1f40665f5ed677",
+      "c7fa0555ed1552054b5ebb4f204557a40918a8e1df8198cc453d3fe90153803c"
+    ],
+    "victory 1590": [
+      "860b98c8f008705cdd2a87bb99455b20fd04ad5740103f5c7ae3f6e1eb7b450b",
+      "147c63077bfd2814ac59640e7673a5f6f25f7b8a8169b5d62c95cb9213e9c021"
+    ]
+  },
+  "episode main_event plain": {
+    "K.O. 1500": [
+      "2f822341e9ffb3083d5af61dca2835fab93edcb216b3287c5e420ad435e76ec8",
+      "f4d28ecfd8afa608b3cf63e0c4910e7c5879fb3ec8b6c5562b1c6e7456526ca0"
+    ],
+    "count-in 67": [
+      "0a25b98ccd89acd70761fd2112214917c0497b7f30fa5f0b7a36b3d9fb52e154",
+      "6af13d949799f552cf18a9329cc6a4ed528382c0123b2218ea5fced4d65caa60"
+    ],
+    "duck 270": [
+      "dc84ecd9d551a95eb6304d27ef5ee76ba1681eba01f6f0342c0622ea63df318e",
+      "9169b92c6ec1f8162d750c1facb375a091e1143861bb22393c98f505641d1aae"
+    ],
+    "final stretch 1473": [
+      "a1f6d2bde8d00cea79584d5d63da734921c70e80d30495f6c3356499b1df7f5f",
+      "1374107fa325b62d272388591d9da77a4282549ec2fe7d66ea2745d7a6113b8c"
+    ],
+    "first exchange 136": [
+      "481f6d68640bc1e9c2230d8dc5a5df229f2ed7472d30016977a03ab1bd1c9b01",
+      "a7ad0ac9afe63126de32e8e1a113f0813d11f5ff6d8078fd3bab16f3e3b6363a"
+    ],
+    "glide home 1803": [
+      "06c3c027b05b7a509d006cc178dd98dc34414ef80a4215c08f23c1f18e57afdd",
+      "dd0220c3fd9e71078ad3190c8aa921b2e9eeca7e76ddc6c5de0596deff83d27c"
+    ],
+    "heaviest hit 1289": [
+      "d0ea28af255b11f6b7129ee5f46b2e991b3f6fbb86bd13d8a3618228612c5a99",
+      "b950d91c2fd33f7826514a3967c4a3e1ef35ff60643b32eb80fa57724dd1f50c"
+    ],
+    "last 1829": [
+      "b4917c5d6218c174d77b88e41e4fe4bd6ba4308716c8186eb6fc0997aad48b59",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    ],
+    "shatter 1526": [
+      "ed2aa9d6e0f5fce092dd14a3c4d5d0763ac1fa8162785f25e7d9b12dfa41a7a6",
+      "c7fa0555ed1552054b5ebb4f204557a40918a8e1df8198cc453d3fe90153803c"
+    ],
+    "victory 1590": [
+      "a5e36627b6fd9122066f8ac618e79a64b052885f50f9f3d1f7d8ecd53e7ca234",
+      "4d54cb3fa6be1a45a80fc230c16b7bdc6f0832c8004ed0a0a2e29665e456250d"
+    ]
+  },
+  "episode neon_grid bold": {
+    "K.O. 1500": [
+      "eacabe7cfcf066bfc45d52af9f5459908b53853782bae17203e209e8ca319340",
+      "f4d28ecfd8afa608b3cf63e0c4910e7c5879fb3ec8b6c5562b1c6e7456526ca0"
+    ],
+    "count-in 67": [
+      "0abd76be8ac89de604c8e9e157853d4e43eb8e5f4aff6911d44249c2fbf38d0c",
+      "8217e4f1cd13431cb2b47045389e39de588251caf80066ccb90a16927190c964"
+    ],
+    "duck 270": [
+      "5b355e7570e8cfbd317c75f1af1117a9d8aabaf9886e7ac1c65cae3c4b11a25d",
+      "9169b92c6ec1f8162d750c1facb375a091e1143861bb22393c98f505641d1aae"
+    ],
+    "final stretch 1473": [
+      "addb0a81a4cbf32a080abfe7417e3114137460404b1557be4460e0ae86ae67a2",
+      "1374107fa325b62d272388591d9da77a4282549ec2fe7d66ea2745d7a6113b8c"
+    ],
+    "first exchange 136": [
+      "c611492e04952596ee0e539110c4b36b6e4709b44f15d31ecd101a79b983d4ae",
+      "a7ad0ac9afe63126de32e8e1a113f0813d11f5ff6d8078fd3bab16f3e3b6363a"
+    ],
+    "glide home 1803": [
+      "247e2ea1dae64f8a39b6e442f2426b5c0868a9b4ee99a5092f601bf1f6c30012",
+      "dd0220c3fd9e71078ad3190c8aa921b2e9eeca7e76ddc6c5de0596deff83d27c"
+    ],
+    "heaviest hit 1289": [
+      "5f2186f5e18197d66bcc613d8a63c6247a9d92c35f117669c2de137689333533",
+      "54202f91fe8ebb72c965898fcccb5a0b0871de0cbd1882cd7c2df9bdef49b905"
+    ],
+    "last 1829": [
+      "24d5e413aa034fd4ebae324d10655c86a102ad3346cc836be78c86fd470bee6d",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    ],
+    "shatter 1526": [
+      "bc1eca4ed11b72960067e025d450c28f1587309b46080452e01d6316932e7cd8",
+      "c7fa0555ed1552054b5ebb4f204557a40918a8e1df8198cc453d3fe90153803c"
+    ],
+    "victory 1590": [
+      "143589d8acde0d2ea7545a0de3c0cae9c72213ff46a522b6e3907c8e9d423bfd",
+      "147c63077bfd2814ac59640e7673a5f6f25f7b8a8169b5d62c95cb9213e9c021"
+    ]
+  },
+  "episode neon_grid plain": {
+    "K.O. 1500": [
+      "9c0aaa47c2dd59e3df86a83b7d0d644436fccfc5f2e0997d5bd9a0f8c9be341b",
+      "f4d28ecfd8afa608b3cf63e0c4910e7c5879fb3ec8b6c5562b1c6e7456526ca0"
+    ],
+    "count-in 67": [
+      "cbe62c7d065dda02db0e9a8d232c621cfe865b0ab327533742cd5ea8f24901e4",
+      "6af13d949799f552cf18a9329cc6a4ed528382c0123b2218ea5fced4d65caa60"
+    ],
+    "duck 270": [
+      "225c23284bc11714009e2fe5b52cc28215c5b48b031928330ca35c535a160cbd",
+      "9169b92c6ec1f8162d750c1facb375a091e1143861bb22393c98f505641d1aae"
+    ],
+    "final stretch 1473": [
+      "e1745bf05dcb53954d90b4510537063f35fbdcd1484954bbe6612dfa3987e47c",
+      "1374107fa325b62d272388591d9da77a4282549ec2fe7d66ea2745d7a6113b8c"
+    ],
+    "first exchange 136": [
+      "d6594165093a2209bcf578f29e194cb226298afd8e21848c074770620adb09cd",
+      "a7ad0ac9afe63126de32e8e1a113f0813d11f5ff6d8078fd3bab16f3e3b6363a"
+    ],
+    "glide home 1803": [
+      "e5523873c17a2ee07fb7c9f0602eb653388631c18abec666bf1360da7fc3d5fb",
+      "dd0220c3fd9e71078ad3190c8aa921b2e9eeca7e76ddc6c5de0596deff83d27c"
+    ],
+    "heaviest hit 1289": [
+      "6ebfe5a0f98fd4b485003f9198d0e05c5291ace3dcb3c2930129f374c97c4889",
+      "b950d91c2fd33f7826514a3967c4a3e1ef35ff60643b32eb80fa57724dd1f50c"
+    ],
+    "last 1829": [
+      "8cb6c803b702d1315aef1fc404072cb9a9722716049793ee3a4c5cfe297041c2",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    ],
+    "shatter 1526": [
+      "09eca331b2fe8ac1aa3ccea22a72501fd41e1bbaacaed8db90b60e84bbacf0eb",
+      "c7fa0555ed1552054b5ebb4f204557a40918a8e1df8198cc453d3fe90153803c"
+    ],
+    "victory 1590": [
+      "c66c6eccf065a6c14d6e4e492dff4eed1201e040cd95a3131ab5de24cee0c7d6",
+      "4d54cb3fa6be1a45a80fc230c16b7bdc6f0832c8004ed0a0a2e29665e456250d"
+    ]
+  },
+  "episode original bold": {
+    "K.O. 1500": [
+      "a285b8ad1e82b353cb95952584cb16fb03b299fac8b9c070c864bbdc254364be",
+      "f4d28ecfd8afa608b3cf63e0c4910e7c5879fb3ec8b6c5562b1c6e7456526ca0"
+    ],
+    "count-in 67": [
+      "d84bcf37351817857c300ecfc51622aa27e042819dbab0d7ca95788758c73180",
+      "8217e4f1cd13431cb2b47045389e39de588251caf80066ccb90a16927190c964"
+    ],
+    "duck 270": [
+      "e2ee6422a369922183911cb960c3107d93466e8d21ab282c2f0cd15c925d8dfe",
+      "9169b92c6ec1f8162d750c1facb375a091e1143861bb22393c98f505641d1aae"
+    ],
+    "final stretch 1473": [
+      "cf36c2f26dabf804010ff64b11021094ddc1d4313ea4e87a9a3f7998ea0bb0c1",
+      "1374107fa325b62d272388591d9da77a4282549ec2fe7d66ea2745d7a6113b8c"
+    ],
+    "first exchange 136": [
+      "8f41341588c40db3bc79acec33b468be3d7e7030ae26730d20794489b71c89d5",
+      "a7ad0ac9afe63126de32e8e1a113f0813d11f5ff6d8078fd3bab16f3e3b6363a"
+    ],
+    "glide home 1803": [
+      "9ddf7654a1ebf6960083511c82f7fbe24e41ad0cd6204429dadc02966a11d07a",
+      "dd0220c3fd9e71078ad3190c8aa921b2e9eeca7e76ddc6c5de0596deff83d27c"
+    ],
+    "heaviest hit 1289": [
+      "ede354da25598fc32bfe4620878df944b52baf745009b32c6af7b9ba135be93a",
+      "54202f91fe8ebb72c965898fcccb5a0b0871de0cbd1882cd7c2df9bdef49b905"
+    ],
+    "last 1829": [
+      "6ff3d85d10e7d2770de246cde4c5acbd6ca18be20761e72cfe751057f0f7f5ef",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    ],
+    "shatter 1526": [
+      "b48d689b0da93b1617e8f6ec6ce4c2c82874482b5aadfbcd6d92318aad385da9",
+      "c7fa0555ed1552054b5ebb4f204557a40918a8e1df8198cc453d3fe90153803c"
+    ],
+    "victory 1590": [
+      "d956e20ecf929352ded6276ff47f9f2002836fa3866f828ae40502496106a5af",
+      "147c63077bfd2814ac59640e7673a5f6f25f7b8a8169b5d62c95cb9213e9c021"
+    ]
+  },
+  "episode original plain": {
+    "K.O. 1500": [
+      "34da34c1471f9911029ce0bb22d04666ca66b0fefbbba1115cbff24d7b3d81c9",
+      "f4d28ecfd8afa608b3cf63e0c4910e7c5879fb3ec8b6c5562b1c6e7456526ca0"
+    ],
+    "count-in 67": [
+      "30bba128ad18c5e544900cd1f80b2fedefb24c1d84ff60e08c203c8641b2e5c9",
+      "6af13d949799f552cf18a9329cc6a4ed528382c0123b2218ea5fced4d65caa60"
+    ],
+    "duck 270": [
+      "df7890e52adcc32f94dcf4cf4ffdebfe421d50a8643e8104a0a90c2f7d03afd1",
+      "9169b92c6ec1f8162d750c1facb375a091e1143861bb22393c98f505641d1aae"
+    ],
+    "final stretch 1473": [
+      "b0b8dd6d6be697ee088d0733bd7bf9ba271f26d0b1cb84703231b4d04fae673e",
+      "1374107fa325b62d272388591d9da77a4282549ec2fe7d66ea2745d7a6113b8c"
+    ],
+    "first exchange 136": [
+      "e7445c33b531e76992c67a531d480d3d3fbf6fa801cad43173bee0bd3e702f57",
+      "a7ad0ac9afe63126de32e8e1a113f0813d11f5ff6d8078fd3bab16f3e3b6363a"
+    ],
+    "glide home 1803": [
+      "8dde0f9e47eb018471387adb132ff2fdd5445bb79bd9ca45c741ac8940b50444",
+      "dd0220c3fd9e71078ad3190c8aa921b2e9eeca7e76ddc6c5de0596deff83d27c"
+    ],
+    "heaviest hit 1289": [
+      "a7fd7028fe9386fbcf46c3612c253cb3acbb4d660902e857f5767bab4f1fb17b",
+      "b950d91c2fd33f7826514a3967c4a3e1ef35ff60643b32eb80fa57724dd1f50c"
+    ],
+    "last 1829": [
+      "b79275d4d24fe238a2d583c90f9ff3f467d8df84329e437a07be437840c35c49",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    ],
+    "shatter 1526": [
+      "cee0a6e8cf9f2d838ac1a2519dc55f4d58c349cb859744d7ca33abe0037c20e8",
+      "c7fa0555ed1552054b5ebb4f204557a40918a8e1df8198cc453d3fe90153803c"
+    ],
+    "victory 1590": [
+      "65fbaa52f78fb1b7a09667e2c464c0618016df9d965a61239fa31457773b2f4a",
+      "4d54cb3fa6be1a45a80fc230c16b7bdc6f0832c8004ed0a0a2e29665e456250d"
+    ]
+  },
+  "rework original": {
+    "K.O. 888": [
+      "9de47ab5f3893ddd0ec7f3f94d1e044c0b436b53bf6dd627f38c4d1cc5cf5dd3",
+      "dec87e65d8080eb558dd6f8053871df1611115b4af2b491ad82175092f46b1e7"
+    ],
+    "count-in 67": [
+      "ec3d1c9b891cc04a4abdf7deb2eb5b815b95ef9c8d24acebbe901d2372ea6db9",
+      "803d50fa73392507a7cc23abd69f0814e7361926a6ab52f8bce52359cdd6cfff"
+    ],
+    "duck 340": [
+      "62aa649088743f29f5c3583e80dc8ae7ff702d8f329c9bf65d61221572c69a7d",
+      "09b1e87eb89a419e5eaa54ad0f2f1d1a0af70e373ea3e8a801fb97b427c07078"
+    ],
+    "final stretch 861": [
+      "e1ac00aec6a948f74ea91ddf74e7a5053a77ec825ab2a552ebfdc25ccaa8cfdd",
+      "1664dd6115750b8702712441b8502c1a31e96503fd6f540ed3354ab7a36af917"
+    ],
+    "first exchange 123": [
+      "2fac2817318e1a214cd851fa0acb7e0dac5ac4062d6dc80e7c03bbf5dc2fc9e4",
+      "fef323654506083019ffb910f0ff1b1434e16deaeb23f733f5e7453deb4ab4fe"
+    ],
+    "glide home 1803": [
+      "6a2119aa2d68ba3a40dfe580ab4e10416bdc8a4c672de43c5653289121a46c54",
+      "f46917d611482a23a91d5bca4105624f9c49ee239fc46367bb67ab7911213451"
+    ],
+    "heaviest hit 803": [
+      "086e7cbb97f728424b294fbfa07359cf1975756c88d0cd17d0071572601e095d",
+      "383f7fc7bd07404804819194d8ecb61d1f6aee25fe33fa3cf0d5ca02d4e89e05"
+    ],
+    "last 1829": [
+      "a5f3affda636404ff566801f076dd2079b52accdc2302343f1e735b40e21a8ac",
+      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    ],
+    "shatter 914": [
+      "43e5a787b3df7f74a145803c3f2437f26f767d2800a2ea3e300fe7f44d9cc67c",
+      "2e8f05befee46a66239b51e801e64b834be87aa294c70eccda5967ae22f18e8e"
+    ],
+    "victory 978": [
+      "099d7cb0a4e1efd6fcf95b8a6b8f5213a4d8059fa81ca160a849769dfb641df8",
+      "0265b882f60c30375a840512adcd97b2ca0ef61d6188813f484d47fc6f618c69"
+    ]
+  }
+}

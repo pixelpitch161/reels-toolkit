@@ -606,8 +606,12 @@ fn recharge_two_own_turns() {
 }
 
 /// Specials are ready on the clock: LV2 at 0:12 and LV3 at 0:24 for both sides while the match is on; the low special
-/// at the hit that took its side's total under 250, while it has not fired it and has a ball left. No turn aiming
+/// at each hit that took its side's total under 250, while it has not fired it and has a ball left. No turn aiming
 /// before 0:12 fires an LV2, nor before 0:24 an LV3. By hand, LV2 and LV3 are available from those aims on.
+///
+/// The low special re-arms (ruling R57): TURNTABLES' REWIND heals its side back over 250 before it fires BASS DROP,
+/// and the side's next fall under 250 unlocks it again. The replay starts each turn from the HP the record has before
+/// it, what a rewind gave back included, so it agrees.
 #[test]
 fn unlock_times() {
     let s = setup("TRUMPET", "TUBA", 1, 1);
@@ -620,7 +624,25 @@ fn unlock_times() {
         assert_eq!(avail.contains(&Level::Lv3), t_aim >= 24.0, "turn {n}");
     }
 
-    for m in SAMPLE.iter() {
+    // TURNTABLES' side unlocks its low special twice, a REWIND taking it back over 250 between the two
+    let rewinds = [("TUBA", 16), ("TRUMPET", 15)].map(|(b, seed)| run(&setup("TURNTABLES", b, 3, seed), true));
+    for m in &rewinds {
+        let lows: Vec<f64> = (m.unlocks.iter())
+            .filter(|u| u.side == A && u.level == Level::Low)
+            .map(|u| u.t)
+            .collect();
+        assert_eq!(lows.len(), 2, "seed {}: {lows:?}", m.seed);
+        let rewind = |t: &Turn| matches!(&t.play, Play::Special { name, .. } if name == "REWIND");
+        let k = (m.turns.iter())
+            .position(|t| t.side == A && rewind(t) && lows[0] < t.t_aim && t.t_aim < lows[1])
+            .unwrap_or_else(|| panic!("seed {}: no REWIND between the unlocks", m.seed));
+        let healed = |t: &Turn| (t.status.iter()).any(|s| matches!(s.what, StatusKind::Healed(_)));
+        assert!(healed(&m.turns[k]), "seed {}", m.seed);
+        let (was, now) = (total(m, &hp_before(m, k), A), total(m, &m.turns[k].hp, A));
+        assert!(was < 250.0 && now >= 250.0, "seed {}: {was} to {now}", m.seed);
+    }
+
+    for m in SAMPLE.iter().chain(&rewinds) {
         let end = m.t_ko.unwrap_or(f64::INFINITY);
         let mut want = Vec::new();
         // the lows, replayed from the hits

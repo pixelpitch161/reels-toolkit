@@ -69,7 +69,7 @@ jobs:
           echo "The checks run on $where: $why." | tee -a "$GITHUB_STEP_SUMMARY"
 
   windows:
-    name: build bf-cli, test bf-core and bf-sim, render a clip (Windows)
+    name: test bf-core, bf-sim, bf-barfight and bf-pack, render and check a clip, build, test and package the app (Windows)
     needs: where
     runs-on: ${{ fromJSON(needs.where.outputs.runner) }}
     timeout-minutes: 180

@@ -1,4 +1,4 @@
-# BALLFIGHT Studio: handoff brief (updated Dec 16)
+# BALLFIGHT Studio: handoff brief (updated Dec 18)
 
 ## Status (Dec 16, version 1.27.0): the packaged Studio, 49 fighters, 62 themes, the music system, the bold effects, the sound upgrade (Voice Engine 2), the fight rework
 
@@ -315,12 +315,15 @@ version on this PC; no download, no token in the app).
    1.8.0 and 1.8.1, whose checks were red for two releases). The two jobs run on GitHub's Windows machines for every push and
    pull request (since 2026-11-26, to keep this PC free); a manual run can ask for this PC's runner instead
    (`tools/pc-runner/README.md`).
-   The first builds the
-   command line and the app, tests bf-core, bf-sim and bf-pack, renders and encodes the example episode, tests the
-   app without a window and checks the package (each step runs even when an earlier one failed, unless it needs
-   that step's output); the second runs `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D
-   warnings` and the tests of bf-story, bf-sound, bf-picture, bf-content and bf-export. bf-harness (which needs
-   git-ignored reference files) and the interface tests (which need a DirectX 12 adapter) run only on this PC.
+   The first job (`windows`) builds the command line, tests bf-core, bf-sim, bf-barfight and bf-pack, fetches the
+   pinned ffmpeg, runs bf-cli's `render_is_reproducible`, `the_encode_is_pinned` and `the_faster_clip_is_pinned`,
+   renders a 3 s clip of the example episode, builds the app, tests it without a window (`-p bf-app --lib --bins
+   --test compat`) and makes and checks the package (each step runs even when an earlier one failed, unless it needs
+   that step's output); the second (`checks`) runs `cargo fmt --all --check`, `cargo clippy --release --workspace
+   --all-targets -- -D warnings` and the tests of bf-story, bf-sound, bf-picture, bf-content and bf-export (all but
+   `the_crossovers_soundtracks_and_frames_are_the_kits`, which reads the git-ignored reference cache). bf-cli's
+   other tests, bf-app's `tests/guide.rs` and interface tests (which need a DirectX 12 adapter) and bf-harness
+   (which needs git-ignored reference files) run only on this PC.
 4. Push the tag `studio-v<version>` on that commit (`studio-v<version>-rc.1` for a candidate).
 5. The owner clicks Update in the app. The app fetches the newest `studio-v*` tag into `data\source`, runs
    `cargo build --release --locked -p bf-app` there at below-normal priority, checks that the new exe names the
@@ -379,8 +382,8 @@ holds files), then add the new folder's SHA-256s to `FROZEN` in `crates/bf-app/t
 - Git, signed in to GitHub (the credential manager is already set up), and rustup. The toolchain is pinned in
   `studio/rust-toolchain.toml` (1.99.1); rustup fetches it by itself.
 - Work in `studio/`. The gates before any commit: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D
-  warnings`, and the tests of what changed (below). GitHub CI runs fmt, clippy and the tests of every crate but
-  bf-harness (see the release steps above). An install runs only the quick install check above.
+  warnings`, and the tests of what changed (below). GitHub CI runs fmt, clippy and the tests the release steps above
+  list. An install runs only the quick install check above.
 - **Feature and fighter work tests only what is needed** (the owner, Nov 16, 2026: "For adding features, make the
   tests only test what is necessary."). While building, and before merging, run only the tests of the crates and
   fighters you changed (`cargo test -p <crate>`, `--test fighter_<name>`), plus `cargo check --workspace
@@ -875,6 +878,124 @@ How to write effects that pass (code: `bf-picture/src/ring/{canvas,floor_fx,fram
   crowd does for a look (`crowd_laugh`, flashbulbs on `flash_t`, signs) must be done there too.
 - The Main Event's boards and every other drawn name use `names::drawn` (FRENCH HORN, not HORN).
 
+## Bar Fight (Dec 17)
+
+Bar Fight is the Studio's second game, beside boxing: design `docs/studio/2026-12-17-bar-fight-design.md` (approved by
+Aedan on Dec 17, 2026; its sections 5 to 9 are the rules, its Appendices A and B, also
+`docs/studio/bar-fight/attacks.csv` and `specials.csv`, the 49 attacks and 147 specials), plan
+`docs/studio/2026-12-17-bar-fight-plan.md`. Two teams of one instrument, 1 to 4 balls a side (3 by default), float on
+a page of music two phone screens wide and trade two-bar turns: the shooter aims through the first bar and its shot
+lands on the one of the second. Each side has 1000 HP split over its balls; every fighter shoots its own attack and
+fires its own three specials (LV2 from 0:12, LV3 from 0:24, the low special once its side is under 250); the notes
+printed on the page are cover that shots bite away, and nobody moves. The last ball to pop loses: the search keeps the
+matches whose K.O. lands between 0:49 and 0:53 of the 61 s video. A follow cam glides with every shot, and Composer 2
+writes the music turn by turn (only the shooter's side plays; the band keeps the groove).
+
+**Bar Fight is outside the every-arena rule** (the section above): it has one look, paper and ink, and no arenas
+(its own arenas, when they come, get a rule of their own). It must not change any boxing arena drawing, nor anything
+else of boxing: boxing's fights, files, frames, sound and searches stay byte for byte as they were.
+
+- **The fight file.** `game = "bar_fight"` (`bf_core::fightfile::Game`; a file without it is boxing) and a
+  `[bar_fight]` table: `balls` (1 to 4), `cover` and `mix` (0 to 1; the desk's Balls a side and its Page row's Cover
+  and Mix sliders; `BarSettings::DEFAULT` is 3, 0.5 and 0.5). Both are format 2 and written only for a Bar Fight, so
+  every boxing file reads and writes as before; a boxing file with a `[bar_fight]` table is refused. A Bar Fight's
+  search key adds its game and settings (`fightfile/key.rs`). The sample is `studio/fights/bar/trumpet_vs_tuba.toml`.
+- **Where the code lives.**
+  - `bf-core`: the two keys (`fightfile/`) and `turns.rs`, the two-bar clock any turn game can share (`Clock`, the
+    K.O. window `KO_WINDOW`, and `fit_bars`, which moves a video of 25 bars, where no turn's hit lands in the
+    window, to 24 or 26; the desk plays 25 at 26, `model/draft.rs` `played_bars`).
+  - `bf-barfight`, the engine (like `bf-sim` it depends only on `bf-core`, and `bf-core/tests/no_std_maths.rs` scans
+    it): `Setup::from_fight_file` (`setup.rs`; `BarError` says in plain words why a file cannot be a Bar Fight),
+    `run` (`play.rs`: the match of a seed), `Match` (`record.rs`: the turn log the story, the picture and the music
+    read), the team brain (`brain.rs`), the shots (`shot.rs`), the 17 special forms (`special.rs`), the seven
+    flights (`flight.rs`), the page and its cover (`page.rs`), `world.rs`, the kits (`kit.rs`) and the clock's own
+    numbers (`time.rs`).
+  - `bf-story`: `bar.rs` (`bar_story`, `bar::judge` against `BarSheet`, `fight_bar`, `bar_balance_target`,
+    `TurnMark`). The search, the statistics and the balance take a game's fight as a closure (`search_by`,
+    `stats_by`, `auto_balance_by` with the game's `BalanceTarget`); boxing's `search`, `stats` and `auto_balance`
+    wrap them and answer as before.
+  - `bf-picture`: `page/` (the paper, the follow cam, the shots, balls and specials, the top bar, beat dots and
+    numbers, the mini-map, the line-up and winner cards: a `BarPicture` from a `Match` and its `BarArt`;
+    `preview.rs` is the desk's empty page).
+  - `bf-sound`: `music/bar.rs` (`BarScore`, `score_bar`) and `Bed::play_bar_fight` (`traits.rs`), which the layered
+    beds of `music/layers.rs` play: the groove, a kick and snare on each hit, stop time under a special's aim, a
+    beat's rest and glass on a pop, the low sting, the tape stop.
+  - Composer 2 (`bf-content/src/composer2/`): `turns.rs` (`write_turns`: each turn's tune for the shooter's side, a
+    special's fanfare by the whole side, the opening bar's turn order and VS, the two victory bars;
+    `opening_times`), over `plan.rs`'s `SongPlan::of_turns`.
+  - `bf-content`: `bar_soundtrack.rs` (`bar_match`, `build_bar_soundtrack`: always the theme's Composed band, then
+    boxing's master), `bar_picture.rs` (`build_bar_picture`, and `FighterBall`, the one drawing of a fighter's ball,
+    which the page's balls and the app's corner-card portraits share), `starter.rs` (`draft_captions_in`: "Trumpet
+    vs Tuba BAR FIGHT", "comment the next bar fight", #barfight).
+  - `bf-export`: `bar_job.rs` (`run_bar_job`: boxing's stages, folder, fixes and files around a Bar Fight's
+    soundtrack and page) and `checks/bar.rs` (`hits_on_grid`, `ko_in_window`, and `pre_render`: the shared checks
+    but the focus, then those two); `BandPlan::of_bar` in `checks/mod.rs`.
+  - `bf-cli`: every command reads the file's `game` (below; the helpers `bar_setup`, `bar_match` and `boxing_only`
+    are in `main.rs`).
+  - `bf-app`: the recipe's Mode row, Balls a side under Fighters and the Page row (Cover, Mix and the page preview)
+    in place of Show (`screens/recipe.rs`; `Draft.game` and `Draft.bar`, saved only when not boxing's defaults;
+    `engine/convert.rs` writes the fight file). The desk's engine fights each game's own fight: `Fought`
+    (`engine/balance.rs`: the balance, measuring, the request health, the finder) and `Seeded` (`engine/search.rs`:
+    the search and the finder); `engine/takes.rs`, `frames.rs`, `jobs.rs` and `content.rs` make a Bar Fight's
+    preview, card frames and page preview, render and line-up card. The story tags (`model/story.rs`, `tags_for`:
+    boxing's four, and Bar Fight's five beside them), the turn strip in place of the lead ribbon
+    (`widgets/turn_strip.rs`: the fight cards, the review tiles, the timeline's Story lane), the request health in
+    the desk's game first (`state/health.rs`), the Boxing / Bar Fight switch on each autopilot plan row
+    (`screens/autopilot.rs`, `PairShow.game`: a Bar Fight row plays 3 a side on the default cover, and the
+    autopilot never switches a pair itself) and Episodes' Mode column and game chips (`screens/episodes.rs`).
+- **The command line.** `sim`, `story`, `search`, `balance`, `frame`, `sound`, `check`, `render` and `hash` take a
+  Bar Fight file and fight the match of its seed (`--seed N`, else the file's); `--rec`, which reads a boxing
+  recording, is refused for one, and so are `frame --mute` and `sound --played`. `sim` saves the match as JSON and
+  prints a line a turn, `story` draws the turns as a text turn strip, `balance --write` writes a Bar Fight's
+  handicap only when the answer is in the band, and `hash` prints `left right seed winner t_ko n_turns hash`.
+  `levels`, `bench`, `moves`, `events` and `arenas` work on boxing fights only and refuse a Bar Fight in one line.
+  `frame` takes `--t SECONDS` as well as `--frame N` (the frame showing then, in either game): `ballfight frame
+  fights/bar/trumpet_vs_tuba.toml --t 52.9 --out ko.png`.
+- **Tuning** (where the numbers live). Every one of them is part of every match: changing one changes the match a
+  Bar Fight file and seed make.
+  - The kits: `docs/studio/bar-fight/attacks.csv` and `specials.csv`, written into `bf-barfight/src/table.rs` by
+    `python3 studio/tools/bar_fight/make_table.py` (never edit `table.rs` by hand). What a hit deals is in
+    `kit::base_damage`, `shot.rs` and `special.rs` (shares of a plain hit's 130). Each fighter's power is in
+    `bf-barfight/data/power.json`, and the team sizes' factors are `TEAM` (`play.rs`, with `scale`: the kits'
+    numbers are for a K.O. on turn 13 at 3 a side); `cargo run --release -p bf-barfight --example tune` measures
+    them, and its `--write` tunes every fighter's power again.
+  - The balance spread: `bf_barfight::play::SPREAD` (0.15: each hit is times a draw between 0.85 and 1.15, so a
+    pair answers its handicap smoothly). The desk's Balance aims at `bf_story::bar_balance_target`: side A wins 40
+    to 60 % of the decided matches, and the mean K.O. time, a match with no K.O. counting at 61 s, comes within a
+    bar of the mean of the K.O. turns' ones.
+  - The clock and the K.O. window: `bf_core::turns` (`KO_WINDOW`, 49 to 53 s; `Clock::ko_turns`; `fit_bars`) and
+    `bf_barfight::time` (`LV2_AT` 12 s, `LV3_AT` 24 s, `LOW_UNDER` 250, `HP_SIDE` 1000, the opening bar's timing,
+    the victory bars). The team brain's weights are the constants at the top of `brain.rs`.
+  - The story tags: `bf-app/src/model/story.rs`. Photo finish is 12 shown HP or less in a Bar Fight
+    (`BAR_PHOTO_FINISH`; boxing keeps 10) and Stomp 275 or more (`STOMP`), each set to mark about as many fits as
+    boxing's Photo finish does (9.9 and 9.8 % of 1,261 fits over 12 balanced pairs, boxing's 9.0 %); the design's
+    Stomp at 500 marked 0.2 % (ruling R49). The lead counts with `bf_story::bar::LEAD_HYST` (50 shown HP).
+  - The camera: `bf-picture/src/page/camera.rs` (`Z_MIN` 0.5, the whole page; `Z_MAX` 1.4; `Z_KO` 1.8, the K.O.'s
+    close-up; `PUSH` 0.15 as it follows a shot; `PUNCH` 0.12 on the hit; `MARGIN`; `FRAME`, the safe zone under the
+    top bar and the beat dots). The mini-map: `page/minimap.rs` (`MAP`, where it sits; `GONE` 0.6 and `WHOLE_AT`
+    0.65: gone at zoom 0.6 and below, whole from 0.65, eased with the glides, ruling R48; and it gives way where a
+    ball the camera frames, or a damage number's foot, would be under it, ruling R53).
+- **Tests.** The main files: bf-core `src/turns.rs` (`ko_turns_match_design_table`) and `src/fightfile/tests.rs`
+  (`boxing_text_unchanged`); bf-barfight `src/play/tests.rs`, `src/brain/tests.rs`, `src/special/tests.rs`, the
+  tests beside each module and `examples/tune.rs`'s own (`play::tests::speed` is ignored: run it by name);
+  bf-story `src/bar/tests.rs` and `tests/balance.rs`, `search.rs` and `stats_parity.rs` (the closure forms answer
+  as boxing's did); bf-picture `src/page/tests.rs`; bf-sound the Bar Fight band's tests in `music/layers.rs`;
+  bf-content `tests/bar_kits.rs`, `tests/bar_picture.rs` and the tests in `bar_soundtrack.rs`,
+  `composer2/turns.rs` and `starter.rs`; bf-export `tests/bar_job.rs` and `src/checks/bar.rs`; bf-cli the
+  `bar_fight_*` tests of `tests/e2e.rs` (`bar_fight_whole_render`, a whole video, is ignored); bf-app the Bar Fight
+  tests of the lib (in `engine::{balance, search, takes, frames}`, `model::{story, draft}`, the `state` tests and
+  `widgets::turn_strip`), `tests/compat.rs` (saved drafts, queues, runs and history without the new keys load as
+  boxing) and `tests/ui/` (`recipe.rs`'s Mode and Page rows among them).
+  **Where they run:** CI runs them all (the release steps above) except bf-cli's `bar_fight_*` tests and bf-app's
+  `tests/ui/` and `tests/guide.rs`, which run on this PC through `PC-Tests:` lines; bf-export's Bar Fight clips print a
+  notice and pass where no ffmpeg is found. The interface snapshots are made on this PC only
+  (`UPDATE_SNAPSHOTS=true cargo test --release --locked -p bf-app --test ui`): the Mode row, the autopilot plan's switch
+  and Episodes' Mode column change the desk, small-window, autopilot-plan and Episodes snapshots, made again there
+  (ruling R7). This build also ran each changed crate's tests in its cloud container, where these fail on Linux only and
+  pass on Windows: 7 bf-core maths tests, 8 bf-picture tests (one ulp from the Python references), bf-content's
+  `the_chord_balance_is_pythons`, 4 bf-export tests and 17 bf-app lib tests (Windows paths and the environment);
+  `starters::the_crossovers_soundtracks_and_frames_are_the_kits` needs this PC's reference cache.
+
 ## The colour designs (Dec 9)
 
 Forty-eight fighters have a colour design the owner picked one instrument at a time: Tuba T3 Indigo lacquer, Violin
@@ -1016,7 +1137,13 @@ new fighter's fights need not match anything bit for bit. A theme is added the s
    (`personality.rs`, 2 to 4 signature motifs). Its colour is a new, unique one in the table of
    `docs/ballfight/RULES.md`.
 3. **Offer it:** add the name to `PORTED` in `bf-content/src/registry.rs`, and give it a starter pairing and a home
-   theme in `bf-content/src/starter.rs`, as the older fighters have.
+   theme in `bf-content/src/starter.rs`, as the older fighters have. Give it a Bar Fight kit too, or Bar Fight refuses
+   it in plain words (`bf_barfight::BarError::NoKit`) and `bf-content/tests/bar_kits.rs` fails: its attack's row in
+   `docs/studio/bar-fight/attacks.csv` and its LV2, LV3 and low special's rows in `specials.csv`, then
+   `python3 studio/tools/bar_fight/make_table.py` (count up the 49 there and in `bf-barfight/src/kit.rs`), and its
+   shots' look in `bf-picture/src/page/looks.rs`. Its Bar Fight power is 1.0 until it has a line in
+   `bf-barfight/data/power.json` (the `tune` example measures its win share; `tune --write` retunes every fighter, which
+   changes every Bar Fight match).
 4. **Proof, small:** a short test file like `studio/crates/bf-sim/tests/violin_quick.rs` (its fights against 3 or 4
    different fighters run to the end and a K.O. happens in a normal share of seeds), run with
    `cargo test -p bf-sim --test <slug>_quick`; `cargo test -p bf-content` (the registry and personality tests take
@@ -1086,6 +1213,20 @@ fighter_<slug>` (and with `-- --include-ignored`), `cargo test --release -p bf-s
 - **The preview's speed tests can fail when the PC is busy**; they pass on a quiet PC.
 - **The folder dialog may open behind the app** (it has no parent window; `studio/crates/bf-app/README.md`).
 - **The exe's own icon in Explorer** is Windows' generic one; the shortcuts and the window have the app's icon.
+- **A Bar Fight's sides stand about 6 dB over the band after mastering**, not `polish::OVER_BAND`'s 3 (the sample:
+  TRUMPET 5.9, TUBA 6.6 dB): the band check and its fix measure boxing's five fixed sections of the fight (`sections`
+  in `bf-export/src/checks/band.rs`), while a Bar Fight side plays only on its own turns. Accepted for now (ruling
+  R55); the follow-up is band sections per turn.
+- **`ballfight check` measures a Bar Fight's raw soundtrack**, before the render's sound fixes, as it does boxing's:
+  a synthwave Bar Fight can fail `loop_audio` there (the sample on synthwave: about 8.6 dB at the loop) while its
+  render, which joins the loop, passes.
+- **A Bar Fight's line-up card on the Match-up row follows the seed the pair was described with** (the draft's, or
+  seed 1 while none is chosen: `title_card` in `bf-app/src/engine/content.rs`) and is not drawn again for another
+  seed, so its turn order can differ from the chosen fight's; the video's own card is right.
+- **Older than Bar Fight, on the build branch:** boxing's "Also accept 1 lead change" adds no fights (boxing's
+  shortlist keeps only the fits of its beat sheet, which asks for 2, and the filter only chooses among them; in a Bar
+  Fight it searches again); and bf-cli's `e2e::hash_is_the_replay` fails, because `studio/replay/hashes.txt` is older
+  than later bf-sim changes.
 
 ## Background from before the port (history)
 
