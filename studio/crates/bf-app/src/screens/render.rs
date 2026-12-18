@@ -103,7 +103,7 @@ pub fn step_note(key: StepKey) -> &'static str {
         StepKey::Loudness => "The opening about as loud as the ending",
         StepKey::Flashes => "At most 3 flashes in any second",
         StepKey::LoopPoint => "The last frame flows into the first",
-        StepKey::Verify => "Length, loop and flashes again, on the mp4",
+        StepKey::Verify => "Length and loop again, on the mp4",
         StepKey::Soundtrack | StepKey::Band | StepKey::Frames | StepKey::Encode => "",
     }
 }

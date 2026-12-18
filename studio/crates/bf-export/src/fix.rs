@@ -3,13 +3,14 @@
 //!
 //! | Check | Fix |
 //! | --- | --- |
-//! | `focus` | the lens's sharp zone is widened on the frames that need it ([`bf_picture::ring::Picture::widen_focus`]) |
 //! | `safezone` | the count-in (3, 2, 1, FIGHT!) is kept inside the safe zone and the checks run again ([`bf_picture::ring::Picture::keep_counts_inside`], in [`crate::job`]); anything still outside it is only noted, since the safe zone never stops a render |
 //! | `band` | a fighter covered by the music is turned up there, and where that is not enough the music is turned down there ([`lift_fighters`]) |
 //! | `levels` | the loudness is evened out ([`crate::checks::even_out`]) |
 //! | `loop_audio` | the end of the sound is brought to the level of the start and joined to it without a click ([`join_loop_audio`]) |
-//! | `flash` | a frame that would make too many flashes is softened toward the one before ([`FlashGuard`]) |
 //! | `loop_picture` | a one-off jump near the end is spread over a few frames, and the end is blended into the first frame ([`join_loop_picture`]) |
+//!
+//! Every frame of a video is also given to ffmpeg through a [`FlashGuard`], which softens a frame that would make
+//! too many flashes toward the one before: the flash rule holds that way, with no check of its own (2026-12-18).
 //!
 //! Each fix leaves a video that passes already exactly as it was, and says in a plain sentence what it changed,
 //! which is added to that check's summary. A check that still fails after its fix is only noted and the video is
@@ -436,15 +437,13 @@ pub fn join_loop_picture_at(tail: &mut [Rgb8], head: &[Rgb8], fps: usize) -> Opt
 }
 
 /// The picture fixes on the frames the checks drew (`kept`, from [`crate::checks::pre_render_keeping`]): the loop
-/// point joined ([`join_loop_picture`]) when `loop_picture` failed, then the flashes softened ([`FlashGuard`], from
-/// the first frame of the flash check's stretch `span`) when `flash` failed. The two checks are run again on the
-/// fixed frames and their results replaced in `results`. Gives what was fixed and every frame that changed, by
-/// number: the video must show those instead of drawing them again.
+/// point joined ([`join_loop_picture`]) when `loop_picture` failed. The check is run again on the fixed frames and
+/// its result replaced in `results`. Gives what was fixed and every frame that changed, by number: the video must
+/// show those instead of drawing them again.
 pub fn fix_frames(
     results: &mut [CheckResult],
     kept: &mut Kept,
     nf: usize,
-    span: (usize, usize),
     fps: usize,
 ) -> (Vec<Fixed>, BTreeMap<usize, Rgb8>) {
     let mut fixes = Vec::new();
@@ -473,26 +472,6 @@ pub fn fix_frames(
         }
         replace(results, r);
         fixes.push(Fixed::new("loop_picture", note));
-    }
-    let (f0, f1) = (span.0.min(nf), span.1.min(nf));
-    if failed(results, "flash")
-        && f0 < f1
-        && let Some(run) = frames(kept, f0..f1)
-    {
-        let mut guard = FlashGuard::rule_at(fps);
-        let out: Vec<Rgb8> = run.into_iter().map(|img| guard.pass(img)).collect();
-        let lum: Vec<Gray32> = out.iter().map(rel_lum).collect();
-        replace(results, crate::checks::flash::flash_from_at(&lum, f0, fps));
-        for (j, img) in out.into_iter().enumerate() {
-            put(kept, &mut changed, f0 + j, img);
-        }
-        fixes.push(Fixed::new(
-            "flash",
-            format!(
-                "{} frames that flashed too often were softened automatically before the render.",
-                guard.softened
-            ),
-        ));
     }
     (fixes, changed)
 }

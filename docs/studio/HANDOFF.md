@@ -239,7 +239,7 @@ waiting on the wall), Episodes, Settings.
   A pick the engine refuses fails its pair with the engine's words (`Event::EnqueueFailed` carries the run,
   fighters and seed; `autopilot_refused`). Rendering the same fight again keeps its posting day (`History::set_video`).
 - **The finding lane** (`engine/finder.rs`): one find at a time on half the threads (`health_workers`): the balance,
-  then the search in chunks from the shared search cache until 60 fits or 8,192 seeds; `Found.fits` are ranked by
+  then the search in chunks from the shared search cache until 8,192 seeds (every fit is kept; no 60-fit cap since 2026-12-18); `Found.fits` are ranked by
   the desk's own `engine::search::rows`. A pause cuts the running chunk (nothing checked is lost) and lasts across
   finds. `PlanCard` draws the run plan's title cards as the desk does (`content::rematch_card`); `OpenFile` (Play)
   hands the file to explorer.exe.
