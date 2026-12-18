@@ -88,6 +88,11 @@ const BIG_BURN: f64 = 4.2;
 const DMG_SLAM: f64 = 14.3;
 /// Beats between two ticks of the burn.
 const BURN_EVERY: f64 = 0.5;
+/// Balance (Dec 18): untuned it won 95% of its fights against the other 49 (`ballfight pairs --only VOICE --dmg 0.45
+/// --seeds 12`), its lyric line too wide for most to get out of. Its hits keep the try-out's numbers and it is frail
+/// instead: every hit on it counts 1.75 times (through the ball's `guard`). Together: 64% wins, 3% without a K.O.,
+/// a K.O. at 33 s on average.
+pub(crate) const FRAIL: f64 = 1.75;
 /// The slam's reach, centre to centre, and the knocks.
 pub const SLAM_R: f64 = 1.6;
 const KNOCK_LAND: f64 = 0.8;
@@ -450,6 +455,9 @@ fn rest(f: &mut Fight, k: usize) {
 /// beat, and the lit words burn the enemy when it stands on one.
 pub fn step(f: &mut Fight, k: usize, dt: f64) {
     ready(f, k);
+    // how much of a hit lands on it: all of it and three quarters again (it is frail)
+    f.balls[k].resting = true;
+    f.balls[k].guard = FRAIL;
     let (t, beat) = (f.t, f.rules.beat);
     if f.balls[k].air {
         // the engine lets a knock's boost fade only on the ground
@@ -529,7 +537,45 @@ fn burn(f: &mut Fight, k: usize, beat: f64) {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
+    use crate::roster::{FighterCfg, parse_roster};
+    use crate::schedule::Schedule;
+    use crate::testing;
+
+    /// The Voice and an opponent from the rosters.
+    fn pair(other: &str) -> [FighterCfg; 2] {
+        let mut all = parse_roster(include_str!("../../../bf-content/data/roster.json")).expect("the roster loads");
+        for more in [
+            include_str!("../../../bf-content/data/roster_new.json"),
+            include_str!("../../../bf-content/data/roster_dev.json"),
+        ] {
+            all.extend(parse_roster(more).expect("the roster loads"));
+        }
+        let find = |name: &str| all.iter().find(|f| f.name == name).expect("in the rosters").clone();
+        [find(NAME), find(other)]
+    }
+
+    /// It is the Voice in every fight it is in, and frail: once it has stepped, every hit on it counts 1.75 times,
+    /// and the opponent's do not.
+    #[test]
+    fn a_voice_is_on_and_frail() {
+        let p = pair("TARGET DUMMY");
+        let mut setup = testing::bare_setup(&p, 1);
+        setup
+            .rules
+            .apply(&BTreeMap::from([("rework".to_string(), Value::Int(1))]))
+            .unwrap();
+        let mut f = testing::fight(&setup, false);
+        assert!(on(&f, 0) && !on(&f, 1));
+        let mut sched = Schedule::new(&mut f);
+        for _ in 0..200 {
+            sched.step(&mut f);
+        }
+        assert!(f.balls[0].resting && (f.balls[0].guard - FRAIL).abs() < 1e-12);
+        assert!(!f.balls[1].resting);
+    }
 
     /// No two words of a laid-out line overlap, each lies inside the ropes, and the hops are a hop's length.
     #[test]
