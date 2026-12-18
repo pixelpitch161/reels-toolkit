@@ -3,7 +3,8 @@
 //! A boxing fight is saved as its recording (`.bfrec`). A Bar Fight (`game = "bar_fight"`) is saved as its match, the
 //! whole record as JSON (`.json`), and `sim` prints a line a turn: the turn, the shooter (its side and its place
 //! among its side's balls, from 1), its fighter, what it played and what that did to each ball (`t13 A2 TRUMPET
-//! FANFARE -> B1 -212 pop`), then how the match ended.
+//! FANFARE -> B1 -212 pop`), then how the match ended, naming the K.O. turn as the fight cards do (the turn whose
+//! shot made the K.O.). `--json` gives the match's own `ko_turn` and `t_ko`, as its record has them.
 
 use std::path::{Path, PathBuf};
 
@@ -99,16 +100,31 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     for turn in &m.turns {
         say(&turn_line(&m, turn));
     }
-    let outcome = match (winner, m.ko_turn, m.t_ko) {
-        (Some(w), Some(n), Some(t)) => format!("{w} wins by K.O. in turn {n}, the last ball popping at {}", secs(t)),
-        _ => "no K.O.: the turns run out".to_string(),
-    };
     say(&format!(
-        "seed {seed}: {outcome}, {} turns, hash {hash}; saved {}",
+        "seed {seed}: {}, {} turns, hash {hash}; saved {}",
+        outcome(&m),
         m.turns.len(),
         a.out.display()
     ));
     Ok(())
+}
+
+/// How the match `m` ended, in words, its K.O. turn named as the fight cards name it ([`crate::ko_turn`]): damage left
+/// on a ball that goes off at the next turn's aim and makes the K.O. there is the turn's that left it, and the line
+/// says where it went off.
+fn outcome(m: &Match) -> String {
+    let winner = m.winner.map(|w| m.names[w.index()].as_str());
+    let named = crate::ko_turn(&bf_story::bar_story(m)).or(m.ko_turn);
+    match (winner, named, m.ko_turn, m.t_ko) {
+        (Some(w), Some(n), Some(k), Some(t)) if m.turns.iter().any(|turn| turn.n == k && turn.play == Play::Over) => {
+            format!(
+                "{w} wins by K.O. in turn {n}, the damage it left popping the last ball at turn {k}'s aim ({})",
+                secs(t)
+            )
+        }
+        (Some(w), Some(n), _, Some(t)) => format!("{w} wins by K.O. in turn {n}, the last ball popping at {}", secs(t)),
+        _ => "no K.O.: the turns run out".to_string(),
+    }
 }
 
 /// A ball as the lines name it: its side and its place among its side's balls, from 1 (`B1`).
@@ -380,5 +396,30 @@ mod tests {
             turn_line(&m, &t),
             "t9 B TUBA never shoots: the damage left goes off -> B1 -44 pop (t8), K.O."
         );
+    }
+
+    /// How a match ended names its K.O. turn as the fight cards do: the turn whose shot made the K.O. Damage left on a
+    /// ball that goes off at the next turn's aim and makes the K.O. there is the turn's that left it, and the line
+    /// says where it went off (final review A, Minor 1).
+    #[test]
+    fn the_outcome_names_the_ko_turn_as_the_cards_do() {
+        let m = crate::bar_matches::cornet(171);
+        assert_eq!(m.ko_turn, Some(14), "the match has the K.O. in turn 14");
+        assert_eq!(
+            outcome(&m),
+            format!(
+                "CORNET wins by K.O. in turn 13, the damage it left popping the last ball at turn 14's aim ({})",
+                secs(m.clock.t_aim(14))
+            )
+        );
+        let m = crate::bar_matches::sample(1176);
+        assert_eq!(
+            outcome(&m),
+            format!(
+                "TUBA wins by K.O. in turn 13, the last ball popping at {}",
+                secs(m.t_ko.expect("a K.O."))
+            )
+        );
+        assert_eq!(outcome(&crate::bar_matches::sample(2)), "no K.O.: the turns run out");
     }
 }
