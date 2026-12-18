@@ -1218,9 +1218,11 @@ mod tests {
             let toward = (0..3)
                 .map(|i| (plate[i] - BAR_BG[i]) * (ring[i] - BAR_BG[i]))
                 .sum::<f64>();
-            let away = (0..3).map(|i| (plate[i] - BAR_BG[i]).powi(2)).sum::<f64>();
+            let away = (0..3)
+                .map(|i| (plate[i] - BAR_BG[i]) * (plate[i] - BAR_BG[i]))
+                .sum::<f64>();
             assert!(
-                toward > 0.0 && away >= 30.0f64.powi(2),
+                toward > 0.0 && away >= 30.0 * 30.0,
                 "{ring:?}: the plate {plate:?} has lost its colour"
             );
         }

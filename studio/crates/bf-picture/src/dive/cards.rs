@@ -632,7 +632,7 @@ impl Cards {
         let far = |f: usize| {
             plan.lands[f].map_or(0.0, |(w, _)| {
                 let q = plan.ticks.last().map_or(w, |(_, v, _)| v.at(w));
-                (q.0 - self.layout.spots[f].0).hypot(q.1 - self.layout.spots[f].1)
+                dmath::hypot(q.0 - self.layout.spots[f].0, q.1 - self.layout.spots[f].1)
             })
         };
         if let Some(flights) = self.best_order(&far, |order| plan.in_order(self, order)) {
@@ -642,7 +642,7 @@ impl Cards {
         let far = |f: usize| {
             back.starts[f].map_or(0.0, |(w, _)| {
                 let p = back.ticks.first().map_or(w, |(_, v, _)| v.at(w));
-                (p.0 - self.layout.spots[f].0).hypot(p.1 - self.layout.spots[f].1)
+                dmath::hypot(p.0 - self.layout.spots[f].0, p.1 - self.layout.spots[f].1)
             })
         };
         if let Some(returns) = self.best_order(&far, |order| back.in_order(self, order)) {
@@ -1180,10 +1180,10 @@ impl Plan {
             least = least.min(at.1 - rr - land_top.min(TOP_BAR));
             for other in planned {
                 let (o, orr) = other[k];
-                least = least.min((at.0 - o.0).hypot(at.1 - o.1) - rr - orr);
+                least = least.min(dmath::hypot(at.0 - o.0, at.1 - o.1) - rr - orr);
             }
             for &(_, o) in waiting.iter().filter(|w| *t < w.0) {
-                least = least.min((at.0 - o.0).hypot(at.1 - o.1) - rr - wait_rr);
+                least = least.min(dmath::hypot(at.0 - o.0, at.1 - o.1) - rr - wait_rr);
             }
         }
         least
@@ -1204,7 +1204,7 @@ struct Return {
 fn along(way: &[Point], u: f64) -> Point {
     let lens: Vec<f64> = way
         .windows(2)
-        .map(|s| (s[1].0 - s[0].0).hypot(s[1].1 - s[0].1))
+        .map(|s| dmath::hypot(s[1].0 - s[0].0, s[1].1 - s[0].1))
         .collect();
     let mut left = u.clamp(0.0, 1.0) * lens.iter().sum::<f64>();
     for (s, len) in way.windows(2).zip(&lens) {
@@ -1328,7 +1328,7 @@ impl<'a> Back<'a> {
                 && words.iter().all(|b| box_gap(x, room, b) >= 0.0)
                 && homes
                     .iter()
-                    .all(|h| (x.0 - h.0).hypot(x.1 - h.1) >= room + RING_OUT * c.layout.r)
+                    .all(|h| dmath::hypot(x.0 - h.0, x.1 - h.1) >= room + RING_OUT * c.layout.r)
         };
         let (nx, ny) = ((W as f64 / ROUTE_STEP) as i32 + 1, (H as f64 / ROUTE_STEP) as i32 + 1);
         let node = |x: Point| ((x.0 / ROUTE_STEP).round() as i32, (x.1 / ROUTE_STEP).round() as i32);
@@ -1340,12 +1340,12 @@ impl<'a> Back<'a> {
         let mut open = BinaryHeap::new();
         let guess = |n: (i32, i32)| {
             let x = at(n);
-            (x.0 - q.0).hypot(x.1 - q.1)
+            dmath::hypot(x.0 - q.0, x.1 - q.1)
         };
         cost[index(from)] = 0.0;
         open.push(Reverse(((guess(from) * 1000.0) as u64, index(from))));
         // the start's own cells round the square are free to leave by, even where the grid's room says not
-        let near_start = |x: Point| (x.0 - p.0).hypot(x.1 - p.1) <= rr;
+        let near_start = |x: Point| dmath::hypot(x.0 - p.0, x.1 - p.1) <= rr;
         while let Some(Reverse((_, i))) = open.pop() {
             let n = ((i as i32) % nx, (i as i32) / nx);
             if n == to {
@@ -1386,7 +1386,7 @@ impl<'a> Back<'a> {
         cells.reverse();
         // pulled straight: from each point on to the furthest one in clear sight
         let sight = |a: Point, b: Point| {
-            let n = ((b.0 - a.0).hypot(b.1 - a.1) / 2.0).ceil().max(1.0) as u32;
+            let n = (dmath::hypot(b.0 - a.0, b.1 - a.1) / 2.0).ceil().max(1.0) as u32;
             (0..=n).all(|k| {
                 let u = f64::from(k) / f64::from(n);
                 let x = (a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u);
@@ -1492,12 +1492,12 @@ impl<'a> Back<'a> {
                     && !(phase == Phase::Waiting && os == Phase::Waiting)
                     && (os != Phase::Home || *a > 0.0)
                 {
-                    least = least.min((at.0 - o.0).hypot(at.1 - o.1) - rr - orr);
+                    least = least.min(dmath::hypot(at.0 - o.0, at.1 - o.1) - rr - orr);
                 }
             }
             if *a > 0.0 {
                 for o in homes {
-                    least = least.min((at.0 - o.0).hypot(at.1 - o.1) - rr - RING_OUT * c.layout.r);
+                    least = least.min(dmath::hypot(at.0 - o.0, at.1 - o.1) - rr - RING_OUT * c.layout.r);
                 }
             }
         }
@@ -1894,7 +1894,7 @@ mod tests {
                                     }
                                 }
                                 for &(o, p, q) in tokens.iter().filter(|o| o.0 != f && !(waits(f) && waits(o.0))) {
-                                    let g = (at.0 - p.0).hypot(at.1 - p.1) - rr - RING_OUT * q;
+                                    let g = dmath::hypot(at.0 - p.0, at.1 - p.1) - rr - RING_OUT * q;
                                     assert!(g >= 0.0, "{say} on fighter {o}'s ring at ({:.1}, {:.1})", p.0, p.1);
                                     least = least.min(g);
                                 }
@@ -1938,7 +1938,7 @@ mod tests {
                     let (w, rw) = fighters.ball(f, c.bar).unwrap();
                     let (q, z) = (view(c.bar).at(w), view(c.bar).z);
                     assert!(
-                        (at.0 - q.0).hypot(at.1 - q.1) < 0.01 && (r - rw * z).abs() < 0.01,
+                        dmath::hypot(at.0 - q.0, at.1 - q.1) < 0.01 && (r - rw * z).abs() < 0.01,
                         "match {i}: fighter {f} lands at {at:?}, its square at {q:?}"
                     );
                 }

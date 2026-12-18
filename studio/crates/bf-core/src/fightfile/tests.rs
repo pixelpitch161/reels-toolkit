@@ -1912,7 +1912,8 @@ fn stage_dive_round_trips() {
 }
 
 /// Every fight under `studio/fights/` (boxing; a Bar Fight there too) is written back as it was before Stage Dive: no
-/// `stage_dive` key, the canonical text a fixed point, and the Bar Fight example's text itself. The bytes before and
+/// `stage_dive` key, the canonical text a fixed point, and the Bar Fight example's text itself. Stage Dive's own
+/// samples, all in `fights/dive`, need only read back as written. The bytes before and
 /// after were also compared once with the commit before this one (all files, every search key: the same).
 #[test]
 fn boxing_and_bar_text_unchanged() {
@@ -1924,11 +1925,18 @@ fn boxing_and_bar_text_unchanged() {
         let name = file.display();
         let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{name}: {e}"));
         let ff = FightFile::parse(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert_ne!(ff.game, Game::StageDive, "{name}");
-        assert_eq!(ff.dive, DiveSettings::default(), "{name}");
         let written = ff.to_toml();
-        let top: toml::Table = written.parse().expect("the canonical text is TOML");
-        assert!(!top.contains_key("stage_dive"), "{name}:\n{written}");
+        // fights/dive holds Stage Dive's own sample files: they only need to read back as written
+        if ff.game != Game::StageDive {
+            assert_eq!(ff.dive, DiveSettings::default(), "{name}");
+            let top: toml::Table = written.parse().expect("the canonical text is TOML");
+            assert!(!top.contains_key("stage_dive"), "{name}:\n{written}");
+        } else {
+            assert!(
+                file.parent().is_some_and(|d| d.ends_with("dive")),
+                "{name}: a Stage Dive file outside fights/dive"
+            );
+        }
         let again = FightFile::parse(&written).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(again, ff, "{name}");
         assert_eq!(again.to_toml(), written, "{name}");
