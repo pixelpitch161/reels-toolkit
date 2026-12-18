@@ -4,9 +4,12 @@
 //! (made before the desk, or before its render finished) takes a Library folder of the same title and seed that no
 //! other row claims. A Library folder no row claims becomes a row of its own with no id: ticking it Uploaded records
 //! it in the history from its fight file (`LibraryEntry::fight`). The 27 episodes from before the app stay as rows.
+//! Each row knows its game (Mode): a row that names none is boxing.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+
+use bf_core::fightfile::Game;
 
 use crate::model::history::History;
 use crate::model::library::LibraryEntry;
@@ -21,6 +24,8 @@ pub struct EpisodeRow {
     pub fighters: [String; 2],
     /// "Flute vs Tuba".
     pub title: String,
+    /// The game it was made in (the Mode column).
+    pub game: Game,
     /// The winner's roster name.
     pub winner: Option<String>,
     /// The winner's shown HP left at the K.O.
@@ -124,6 +129,7 @@ pub fn episodes(history: &History, library: &[LibraryEntry]) -> Vec<EpisodeRow> 
             id: Some(f.id),
             fighters: f.fighters.clone(),
             title,
+            game: f.game(),
             winner: f.winner.clone(),
             winner_hp: video.and_then(|v| v.winner_hp),
             seed: f.seed,
@@ -147,6 +153,7 @@ pub fn episodes(history: &History, library: &[LibraryEntry]) -> Vec<EpisodeRow> 
             id: None,
             title: e.title.clone(),
             fighters,
+            game: e.fight.as_ref().map_or(Game::Boxing, |f| f.details.game),
             winner: None,
             winner_hp: None,
             seed: e.seed,
@@ -195,16 +202,17 @@ pub fn matches_search(row: &EpisodeRow, needle: &str, history: &History) -> bool
             .any(|h| h.to_lowercase().trim_start_matches('@').contains(bare))
 }
 
-/// The rows under `filter` that match `search`, in order.
+/// The rows under `filter` in `game` (either game when none) that match `search`, in order.
 pub fn listed<'a>(
     rows: &'a [EpisodeRow],
     filter: EpisodeFilter,
+    game: Option<Game>,
     search: &str,
     history: &History,
     now: u64,
 ) -> Vec<&'a EpisodeRow> {
     rows.iter()
-        .filter(|r| filter.keeps(r, now) && matches_search(r, search, history))
+        .filter(|r| filter.keeps(r, now) && game.is_none_or(|g| r.game == g) && matches_search(r, search, history))
         .collect()
 }
 
@@ -245,7 +253,7 @@ mod tests {
         let rows = episodes(&vm.history, &vm.library.entries);
         let h = &vm.history;
         let ids_of = |f: EpisodeFilter, s: &str| -> Vec<Option<u64>> {
-            listed(&rows, f, s, h, NOW).iter().map(|r| r.id).collect()
+            listed(&rows, f, None, s, h, NOW).iter().map(|r| r.id).collect()
         };
         assert_eq!(
             ids_of(EpisodeFilter::NotUploaded, ""),

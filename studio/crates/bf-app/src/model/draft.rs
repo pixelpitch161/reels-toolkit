@@ -237,8 +237,8 @@ pub fn game_name(game: Game) -> &'static str {
     }
 }
 
-/// Whether `value` is its type's default (a draft's field left out when it is saved).
-fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+/// Whether `value` is its type's default (a field left out when it is saved: a draft's, a boxing record's game).
+pub(crate) fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
 }
 
@@ -273,7 +273,12 @@ pub fn played_bars(game: Game, bars: u32) -> u32 {
 
 /// The tempo of `bars` bars, by the draft's own rule.
 pub fn tempo_of(draft: &Draft, bars: u32) -> f64 {
-    bars_bpm(played_bars(draft.game, bars))
+    game_tempo(draft.game, bars)
+}
+
+/// The tempo of `bars` bars in `game` (a Bar Fight's 25 bars are played at 26: [`played_bars`]).
+pub fn game_tempo(game: Game, bars: u32) -> f64 {
+    bars_bpm(played_bars(game, bars))
 }
 
 /// The bar count in `range` whose tempo is nearest `bpm` (the lower one on a tie), among those the draft's game is

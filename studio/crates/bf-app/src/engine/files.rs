@@ -795,6 +795,7 @@ fn summary(text: &str) -> Result<FightSummary, String> {
                 tempo_bpm: ff.tempo_bpm,
                 theme: ff.music.theme.clone(),
                 handicap: ff.handicap.clone(),
+                game: ff.game,
             },
             venue: ff.picture.venue.clone(),
             mood: (ff.picture.venue == bf_core::fightfile::VENUES[1]).then(|| ff.picture.venue_mood.clone()),

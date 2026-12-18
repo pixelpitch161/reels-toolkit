@@ -710,7 +710,7 @@ impl Worker {
         let story = bf_story::story(&rec, &show.grid, &sheet, lows);
         let verdict = bf_story::score(&story, &sheet);
         let candidate = Candidate { seed, story, verdict };
-        let view = story_view(&candidate, show.grid.t_fight, ff.hp_shown());
+        let view = story_view(&candidate, show.grid.t_fight, ff.hp_shown(), ff.game);
         let colors = setup.fighters.map(|f| f.color);
         if !me.heard(ctx) {
             return Ok(());

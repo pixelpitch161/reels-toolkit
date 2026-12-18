@@ -230,8 +230,9 @@ impl AppState {
     /// What the preview card of the draft's pairing shows beyond the fighters: REMATCH, and the opening's parts.
     /// The card is drawn again when either changes.
     pub(crate) fn card_facts(&self) -> (bool, crate::seam::IntroPlan) {
+        let d = &self.vm.draft;
         (
-            self.vm.show_choices().rematch_text && self.vm.history.has_uploaded(&self.vm.draft.fighters),
+            self.vm.show_choices().rematch_text && self.vm.history.has_uploaded(&d.fighters, d.game),
             self.intro_plan(self.vm.show_choices().intro, &self.vm.draft.fighters, None),
         )
     }

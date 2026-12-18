@@ -10,7 +10,7 @@
 
 use std::sync::OnceLock;
 
-use bf_core::fightfile::{Captions, FightFile, OptionValue};
+use bf_core::fightfile::{Captions, FightFile, Game, OptionValue};
 
 use crate::themes::{PORTED_THEMES, themes_for};
 use crate::{ContentError, available, card, pair_rules};
@@ -637,8 +637,24 @@ fn arrange(mut ff: FightFile, left: &str, right: &str, theme: &str, rl: String, 
 }
 
 /// The post texts drafted for `left` vs `right` from the fighters' emoji and tags (spec section 9). A fighter
-/// without a card adds no emoji and no tags of its own.
+/// without a card adds no emoji and no tags of its own. A boxing match's: [`draft_captions_in`] in boxing.
 pub fn draft_captions(left: &str, right: &str) -> Captions {
+    draft_captions_in(left, right, Game::Boxing)
+}
+
+/// The post texts drafted for `left` vs `right` in `game` (see [`draft_captions`]). A Bar Fight's title reads
+/// "Trumpet vs Tuba BAR FIGHT", its caption and description ask to "Comment the next bar fight", and its tags add
+/// #barfight after #ballfight (Bar Fight design 8.6); boxing's read as they always have.
+pub fn draft_captions_in(left: &str, right: &str, game: Game) -> Captions {
+    let (name, every, ask, tag) = match game {
+        Game::Boxing => ("", "every hit in key", "Comment the next match-up", "#ballfight"),
+        Game::BarFight => (
+            " BAR FIGHT",
+            "every shot on the beat",
+            "Comment the next bar fight",
+            "#ballfight #barfight",
+        ),
+    };
     // the names as shown (HORN is the French horn, #frenchhorn); the cards are found by roster name
     let (sl, sr) = (bf_core::roster::shown_name(left), bf_core::roster::shown_name(right));
     let (l, r) = (sentence_case(sl), sentence_case(sr));
@@ -654,7 +670,7 @@ pub fn draft_captions(left: &str, right: &str) -> Captions {
             own.push(tag);
         }
     }
-    let mut instagram = format!("#ballfight {lt} {rt}");
+    let mut instagram = format!("{tag} {lt} {rt}");
     for tag in own {
         instagram.push(' ');
         instagram.push_str(tag);
@@ -663,20 +679,21 @@ pub fn draft_captions(left: &str, right: &str) -> Captions {
     instagram.push_str(INSTAGRAM_TAGS);
     // a card that tags its own name (#tuba), a mirror match or a tag in the shared list says each tag once
     let instagram = unique_tags(&instagram);
-    let mut caption = format!("{l} vs {r} ");
+    let mut caption = format!("{l} vs {r}{name} ");
     if !emoji.is_empty() {
         caption.push_str(&emoji);
         caption.push(' ');
     }
-    caption.push_str("Comment the next match-up \u{1F447}");
+    caption.push_str(ask);
+    caption.push_str(" \u{1F447}");
     Captions {
         caption,
         instagram,
-        tiktok: format!("#fyp #ballfight {lt} {rt} {TIKTOK_TAGS}"),
+        tiktok: format!("#fyp {tag} {lt} {rt} {TIKTOK_TAGS}"),
         shorts: vec![
-            format!("{l} vs {r}"),
-            format!("{l} vs {r}, every hit in key. Comment the next match-up"),
-            format!("#shorts #ballfight {lt} {rt} {SHORTS_TAGS}"),
+            format!("{l} vs {r}{name}"),
+            format!("{l} vs {r}{name}, {every}. {ask}"),
+            format!("#shorts {tag} {lt} {rt} {SHORTS_TAGS}"),
         ],
     }
 }
@@ -818,6 +835,55 @@ mod tests {
             r.instagram
                 .starts_with("#ballfight #trombone #flute #bandkids #marchingband #musicmemes")
         );
+    }
+
+    #[test]
+    fn bar_captions() {
+        // boxing's are drafted as before
+        for (l, r) in [("FLUTE", "TROMBONE"), ("TUBA", "TUBA"), ("HORN", "FLUTE")] {
+            assert_eq!(draft_captions_in(l, r, Game::Boxing), draft_captions(l, r));
+        }
+        // a Bar Fight's title says the game, its words ask for the next bar fight, its tags add #barfight
+        let c = draft_captions_in("TRUMPET", "TUBA", Game::BarFight);
+        let boxing = draft_captions("TRUMPET", "TUBA");
+        let emoji = "\u{1F3BA}\u{1F3BA}";
+        assert_eq!(
+            c.caption,
+            format!("Trumpet vs Tuba BAR FIGHT {emoji} Comment the next bar fight \u{1F447}")
+        );
+        assert_eq!(
+            c.shorts[..2],
+            [
+                "Trumpet vs Tuba BAR FIGHT",
+                "Trumpet vs Tuba BAR FIGHT, every shot on the beat. Comment the next bar fight"
+            ]
+        );
+        assert_eq!(
+            c.instagram,
+            boxing.instagram.replacen("#ballfight", "#ballfight #barfight", 1)
+        );
+        assert_eq!(
+            c.tiktok,
+            boxing.tiktok.replacen("#ballfight", "#ballfight #barfight", 1)
+        );
+        assert_eq!(
+            c.shorts[2],
+            boxing.shorts[2].replacen("#ballfight", "#ballfight #barfight", 1)
+        );
+        assert!(
+            c.instagram.starts_with("#ballfight #barfight #trumpet #tuba "),
+            "{}",
+            c.instagram
+        );
+        // as the sample Bar Fight's file has them
+        let sample = FightFile::parse(include_str!("../../../fights/bar/trumpet_vs_tuba.toml")).unwrap();
+        assert_eq!(c.caption, sample.captions.caption);
+        assert_eq!(c.shorts[0], sample.captions.shorts[0]);
+        assert_eq!(c.tiktok, sample.captions.tiktok);
+        // the name once, a mirror match too
+        let m = draft_captions_in("TUBA", "TUBA", Game::BarFight);
+        assert_eq!(m.instagram.matches("#barfight").count(), 1);
+        assert_eq!(m.shorts[0], "Tuba vs Tuba BAR FIGHT");
     }
 
     #[test]

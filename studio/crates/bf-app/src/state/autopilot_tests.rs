@@ -12,12 +12,12 @@ use super::tests::*;
 use super::*;
 use crate::model::autopilot::{AutopilotBook, PairShow, Phase, Rule, Run, SelfStart, Stage, Trust, When, card_key};
 use crate::model::balance::BalanceStats;
-use crate::model::health::{HealthBook, HealthRow};
+use crate::model::health::{Health, HealthBook, HealthRow};
 use crate::model::history::{FightDetails, RequestLink, VideoFacts};
 use crate::model::queue::{Hold, JobSpec, JobUpdate, StepKey, StepState};
 use crate::model::roster::ThemeEntry;
 use crate::seam::sample;
-use crate::state::autopilot::{AutopilotAction as A, Cell, CellKind, OUTDATED};
+use crate::state::autopilot::{AutopilotAction as A, Cell, CellKind, OUTDATED, STOPPED};
 use crate::state::timing::Idle;
 
 const VERSION: &str = "1.25.0";
@@ -91,6 +91,7 @@ fn health_book(skip: Option<[&str; 2]>, fed: &str) -> HealthBook {
         book.put(HealthRow {
             stats: sample::health(&pair),
             pair,
+            game: Default::default(),
             version: w(VERSION),
             handicap: [1.0, 0.8],
             failed: None,
@@ -107,6 +108,7 @@ fn health_book(skip: Option<[&str; 2]>, fed: &str) -> HealthBook {
 fn history() -> crate::model::history::History {
     let mut h = crate::model::history::History::default();
     let details = |theme: &str| FightDetails {
+        game: bf_core::fightfile::Game::Boxing,
         tempo_bpm: 120.0,
         theme: w(theme),
         handicap: vec![1.0, 1.0],
@@ -372,7 +374,7 @@ fn the_run_plan_fills_each_pair_from_the_house_rules() {
     assert_eq!(shows[0].theme, "dark_waltz");
     assert_eq!(shows[1].theme, "swing");
     // The tempo: the bars nearest the theme's recommended tempo for the pair (energy 2: the middle of the range).
-    let d = s.request_draft(&pair_of("ALTO SAX", "HORN"));
+    let d = s.request_draft(&pair_of("ALTO SAX", "HORN"), Game::Boxing);
     assert_eq!(shows[0].bars, crate::model::draft::nearest_bars(&d, (24, 42), 90.0));
     assert_eq!(shows[1].bars, crate::model::draft::nearest_bars(&d, (24, 42), 140.0));
     // Flute vs Tuba is a rematch: its last arena and theme.
@@ -1645,4 +1647,158 @@ fn a_typed_pair_joins_the_run() {
     act(&mut s, A::RemovePair(0));
     let fighters: Vec<_> = s.vm.autopilot.plan.pairs().into_iter().map(|p| p.fighters).collect();
     assert_eq!(fighters, [pair_of("EUPHONIUM", "HORN"), pair_of("FLUTE", "TUBA")]);
+}
+
+/// The `CheckHealth` commands among `effects`: (pair, draft).
+fn health_drafts(effects: &[Effect]) -> Vec<([String; 2], Draft)> {
+    sent(effects)
+        .into_iter()
+        .filter_map(|c| match c {
+            Command::CheckHealth { pair, draft } => Some((pair, draft)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn autopilot_row_game_persists() {
+    let mut s = planning();
+    let horn = pair_of("HORN", "TROMBONE");
+    let row = |s: &AppState| {
+        (s.vm.autopilot.plan.rows.iter())
+            .find(|r| r.fight == "French Horn vs Trombone")
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(
+        row(&s).game,
+        Game::Boxing,
+        "every pair is boxing until the owner says otherwise"
+    );
+    assert!(!row(&s).tickable, "boxing can't make it");
+    // The switch: the pair is checked in Bar Fight at once, at 3 a side and the default cover, and its row is ticked.
+    let fx = act(
+        &mut s,
+        A::SetGame {
+            fighters: horn.clone(),
+            game: Game::BarFight,
+        },
+    );
+    let checks = health_drafts(&fx);
+    assert_eq!(checks.len(), 1, "{checks:?}");
+    assert_eq!(checks[0].0, horn);
+    assert_eq!(
+        (checks[0].1.game, checks[0].1.bar),
+        (Game::BarFight, BarSettings::DEFAULT)
+    );
+    assert_eq!(
+        (s.vm.health.running.clone(), s.vm.health.running_game),
+        (Some(horn.clone()), Game::BarFight)
+    );
+    assert_eq!(
+        (row(&s).game, row(&s).health.clone()),
+        (Game::BarFight, Health::Checking)
+    );
+    assert!(row(&s).tickable);
+    assert!(fight_names(&s).contains(&w("French Horn vs Trombone")));
+    let show_of = |s: &AppState| {
+        let pairs = s.vm.autopilot.plan.pairs();
+        let at = pairs.iter().position(|p| p.fighters == horn).expect("in the run plan");
+        s.vm.autopilot.plan.shows[at].clone()
+    };
+    assert_eq!(show_of(&s).game, Game::BarFight);
+    // Its Bar Fight health is kept beside its boxing health, which stays as it was.
+    let stats = BalanceStats {
+        win_share: 0.5,
+        fit_rate: 0.06,
+        ..sample::stats()
+    };
+    s.apply(Event::Health {
+        pair: horn.clone(),
+        handicap: [1.0, 0.9],
+        stats,
+    });
+    let version = s.vm.health.version.clone();
+    let book = &s.vm.health.book;
+    assert_eq!(
+        book.get_in(&horn, Game::BarFight, &version).map(|r| r.handicap),
+        Some([1.0, 0.9])
+    );
+    assert_eq!(
+        book.rows.iter().filter(|r| r.pair == horn).count(),
+        2,
+        "the boxing check stays"
+    );
+    assert_eq!(row(&s).health, Health::Fair { left_share: 0.5 });
+    let request = (s.vm.requests.rows.iter())
+        .find(|r| r.fight == "French Horn vs Trombone")
+        .unwrap();
+    assert!(
+        matches!(s.vm.health_of(request), Health::CantMake { .. }),
+        "the desk's boxing health"
+    );
+    // The game stands when the rows are read again.
+    s.vm.history.set_uploaded(2, true);
+    s.dispatch(Action::SetCaptionTab(crate::model::Platform::TikTok));
+    assert_eq!(row(&s).game, Game::BarFight);
+    assert_eq!(show_of(&s).game, Game::BarFight);
+    // A Bar Fight has no arena or mood: a cell for them is refused, the theme is not.
+    let at =
+        s.vm.autopilot
+            .plan
+            .pairs()
+            .iter()
+            .position(|p| p.fighters == horn)
+            .unwrap();
+    let before = show_of(&s);
+    act(
+        &mut s,
+        A::SetCell {
+            pair: at,
+            cell: Cell::Arena(w(VENUES[9])),
+        },
+    );
+    assert_eq!(show_of(&s), before);
+    assert!(!s.vm.autopilot.plan.edited.contains(&CellKind::Arena));
+    // Start: the pair is found as a Bar Fight, from the handicap its Bar Fight check found.
+    let fx = act(&mut s, A::Start);
+    let p = run(&s).pairs.iter().find(|p| p.fighters == horn).unwrap().clone();
+    assert_eq!(p.show.game, Game::BarFight);
+    let draft = p.draft.clone().unwrap();
+    assert_eq!(
+        (draft.game, draft.bar, draft.handicap),
+        (Game::BarFight, BarSettings::DEFAULT, [1.0, 0.9])
+    );
+    let (_, i, found, _, _) = finds(&fx).into_iter().next().expect("the first pair is found");
+    assert_eq!(run(&s).pairs[i].fighters, horn, "the list's first request");
+    assert_eq!(
+        (found.game, found.bar, found.handicap),
+        (Game::BarFight, BarSettings::DEFAULT, [1.0, 0.9])
+    );
+    // The book keeps the game, for the Bar Fight pair only.
+    let book = s.vm.autopilot.book.clone();
+    let text = toml::to_string(&book).unwrap();
+    assert_eq!(
+        text.matches("game = \"bar_fight\"").count(),
+        2,
+        "its show and its draft: {text}"
+    );
+    assert!(!text.contains("game = \"boxing\""), "a boxing pair is saved as before");
+    assert_eq!(toml::from_str::<AutopilotBook>(&text).unwrap(), book);
+    // The next plan is boxing again: the autopilot never sets a game itself.
+    s.vm.autopilot
+        .book
+        .run
+        .as_mut()
+        .unwrap()
+        .pairs
+        .iter_mut()
+        .for_each(|p| {
+            p.stage = Stage::Failed {
+                reason: STOPPED.to_string(),
+            }
+        });
+    act(&mut s, A::PlanNext);
+    s.dispatch(Action::SetCaptionTab(crate::model::Platform::Shorts));
+    assert_eq!(row(&s).game, Game::Boxing);
 }

@@ -87,6 +87,7 @@ pub fn video_facts(vm: &ViewModel) -> VideoFacts {
         }
     });
     VideoFacts {
+        game: d.game,
         venue: d.venue.clone(),
         mood: (d.venue == bf_core::fightfile::VENUES[1]).then(|| d.venue_mood.clone()),
         folder: None,
@@ -447,6 +448,7 @@ impl AppState {
                         tempo_bpm: ff.tempo_bpm,
                         theme: ff.music.theme.clone(),
                         handicap: ff.handicap.clone(),
+                        game: ff.game,
                     });
                 let facts = job.spec.facts.clone();
                 job.spec
@@ -532,6 +534,7 @@ impl AppState {
             tempo_bpm: ff.tempo_bpm,
             theme: ff.music.theme.clone(),
             handicap: ff.handicap.clone(),
+            game: ff.game,
         };
         let show = spec
             .show

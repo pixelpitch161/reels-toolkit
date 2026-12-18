@@ -4,6 +4,8 @@
 //! None of these starts work: the show choices only draw the card again, and the find field and the corner only
 //! change what the right panel shows.
 
+use bf_core::fightfile::Game;
+
 use super::{Action, AppState, Effect, ViewModel};
 use crate::model::desk::RightPanel;
 use crate::model::draft::{Draft, ShowChoices, venue_name};
@@ -17,7 +19,8 @@ impl ViewModel {
     }
 
     /// How the draft's pair stands: Checking while it balances, the judgement of its balance numbers once it has
-    /// them, else the health check's of the pair (in either order) for this version, else Not checked yet.
+    /// them, else the health check's of the pair (in either order) in the draft's game for this version, else Not
+    /// checked yet.
     pub fn pair_health(&self) -> Health {
         if self.balance.running.is_some() {
             return Health::Checking;
@@ -27,14 +30,14 @@ impl ViewModel {
         }
         let [a, b] = self.draft.fighters.clone();
         let flipped = [b.clone(), a.clone()];
-        let book = &self.health.book;
-        if let Some(row) = book.get(&self.draft.fighters, &self.health.version) {
+        let (book, game) = (&self.health.book, self.draft.game);
+        if let Some(row) = book.get_in(&self.draft.fighters, game, &self.health.version) {
             return match &row.failed {
                 Some(reason) => Health::CantMake { reason: reason.clone() },
                 None => health::judge(&row.stats),
             };
         }
-        if let Some(row) = book.get(&flipped, &self.health.version) {
+        if let Some(row) = book.get_in(&flipped, game, &self.health.version) {
             // the check's left is this draft's right
             return match &row.failed {
                 Some(reason) => Health::CantMake { reason: reason.clone() },
@@ -50,14 +53,15 @@ impl ViewModel {
         Health::Unchecked
     }
 
-    /// The pair's newest fight ticked as uploaded (either sides), if any: a rematch's last time.
+    /// The pair's newest fight in the draft's game ticked as uploaded (either sides), if any: a rematch's last time.
     pub fn last_uploaded(&self) -> Option<&FightRecord> {
         let pair = &self.draft.fighters;
-        last_uploaded_of(&self.history, pair)
+        last_uploaded_of(&self.history, pair, self.draft.game)
     }
 
-    /// "Last time: Flute won, in Colosseum" while the pair has an uploaded fight; the arena is left out for a fight
-    /// made before the desk kept it, and "nobody won" stands for a fight with no K.O.
+    /// "Last time: Flute won, in Colosseum" while the pair has an uploaded fight in the draft's game; the arena is
+    /// left out for a fight made before the desk kept it and for a Bar Fight, and "nobody won" stands for a fight with
+    /// no K.O.
     pub fn last_time(&self) -> Option<String> {
         let row = self.last_uploaded()?;
         let winner = match &row.winner {
@@ -72,19 +76,28 @@ impl ViewModel {
             None => "nobody won".to_string(),
         };
         Some(match &row.video {
-            Some(video) => format!("Last time: {winner}, in {}", venue_name(&video.venue)),
-            None => format!("Last time: {winner}"),
+            Some(video) if row.game() == Game::Boxing => {
+                format!("Last time: {winner}, in {}", venue_name(&video.venue))
+            }
+            _ => format!("Last time: {winner}"),
         })
     }
 }
 
-/// The newest uploaded fight of `pair` (either sides) in `history`.
-fn last_uploaded_of<'a>(history: &'a crate::model::history::History, pair: &[String; 2]) -> Option<&'a FightRecord> {
+/// The newest uploaded fight of `pair` (either sides) in `game` in `history`: a rematch is the same pair in the same
+/// game.
+fn last_uploaded_of<'a>(
+    history: &'a crate::model::history::History,
+    pair: &[String; 2],
+    game: Game,
+) -> Option<&'a FightRecord> {
     history
         .fights
         .iter()
         .filter(|row| {
-            row.uploaded && (row.fighters == *pair || (row.fighters[0] == pair[1] && row.fighters[1] == pair[0]))
+            row.uploaded
+                && row.game() == game
+                && (row.fighters == *pair || (row.fighters[0] == pair[1] && row.fighters[1] == pair[0]))
         })
         .max_by(|a, b| a.made.cmp(&b.made).then(a.id.cmp(&b.id)))
 }
@@ -123,7 +136,7 @@ impl AppState {
     /// as uploaded, that fight's arena, mood and theme with REMATCH on (US21).
     pub(super) fn rematch_look(&self, d: &mut Draft) {
         d.show = None;
-        let Some(row) = last_uploaded_of(&self.vm.history, &d.fighters) else {
+        let Some(row) = last_uploaded_of(&self.vm.history, &d.fighters, d.game) else {
             return;
         };
         if let Some(video) = &row.video
