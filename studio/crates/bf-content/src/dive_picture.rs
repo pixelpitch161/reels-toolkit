@@ -276,10 +276,10 @@ fn apart(look: &dyn Look, mut art: Img<u8>, col: [f64; 3], r: u32) -> Img<u8> {
     if under.is_empty() {
         return art;
     }
-    let dark = under.iter().map(|u| u.1).sum::<f64>() / under.len() as f64 >= 128.0;
+    let light_ball = under.iter().map(|u| u.1).sum::<f64>() / under.len() as f64 >= 128.0;
     let moved = |v: u8, k: f64| {
         let x = f64::from(v);
-        (if dark { x * k } else { 255.0 - (255.0 - x) * k })
+        (if light_ball { x * k } else { 255.0 - (255.0 - x) * k })
             .round()
             .clamp(0.0, 255.0)
     };
@@ -291,7 +291,7 @@ fn apart(look: &dyn Look, mut art: Img<u8>, col: [f64; 3], r: u32) -> Img<u8> {
                 let p = &art.data[i * 4..i * 4 + 3];
                 let lit = [0, 1, 2].map(|c| (moved(p[c], k) * 1.06).min(255.0));
                 // on a light ball, art not well below its glass; on a dark one, not well above
-                if dark {
+                if light_ball {
                     luma(lit) > g - CLOSE
                 } else {
                     luma(lit) < g + CLOSE
@@ -528,25 +528,37 @@ mod tests {
                 let inside = apart(&*look, art, col, r);
                 let blank: Img<u8> = Img::new(inside.w, inside.h, 4);
                 let (with, without) = (glass_ball(&*look, &inside, col, r), glass_ball(&*look, &blank, col, r));
-                // the instrument's own pixels, against the glass the empty ball shows there
-                let corner = r as usize - inside.h / 2;
+                // where draw_big_ball pastes it: centred on the ball (its corner the middle less half its size, a
+                // padded close-up larger than the ball reaching past it on every side), so signed
+                let corner = i64::from(r) - inside.h as i64 / 2;
+                let (c, rp) = (f64::from(r), f64::from(r) - 2.5);
+                // the glass the instrument shows through: inside the rim, off the highlight (both drawn over it)
+                let shows = |x: i64, y: i64| {
+                    let (dx, dy) = ((x as f64 + 0.5 - c) / rp, (y as f64 + 0.5 - c) / rp);
+                    let (ex, ey) = (dx + 0.38, dy + 0.5);
+                    dx * dx + dy * dy <= (1.0 - 3.0 / rp) * (1.0 - 3.0 / rp) && ex * ex + ey * ey >= 0.012
+                };
+                let side = with.w as i64;
                 let l = |p: &[u8]| luma([0, 1, 2].map(|c| f64::from(p[c])));
-                // (where the rim covers it, the two balls are the same)
+                // the instrument's own pixels (not its ink) that show, against the glass the empty ball has there;
+                // one drawn exactly the glass's colour is the most lost, so it is counted, not left out
                 let pairs: Vec<(f64, f64)> = (0..inside.h)
                     .flat_map(|y| (0..inside.w).map(move |x| (x, y)))
                     .filter(|&(x, y)| inside.px(x, y)[3] > 0 && inside.px(x, y)[..3] != INK)
-                    .map(|(x, y)| (corner + x, corner + y))
-                    .filter(|&(bx, by)| bx < with.w && by < with.h && with.px(bx, by) != without.px(bx, by))
+                    .map(|(x, y)| (corner + x as i64, corner + y as i64))
+                    .filter(|&(bx, by)| (0..side).contains(&bx) && (0..side).contains(&by) && shows(bx, by))
+                    .map(|(bx, by)| (bx as usize, by as usize))
                     .map(|(bx, by)| (l(with.px(bx, by)), l(without.px(bx, by))))
                     .collect();
                 let n = pairs.len();
-                let light = pairs.iter().map(|p| p.1).sum::<f64>() / n.max(1) as f64 >= 128.0;
+                assert!(n > 0, "{name} r {r}: none of its instrument measured");
+                let light = pairs.iter().map(|p| p.1).sum::<f64>() / n as f64 >= 128.0;
                 // on a light ball, art not well below its glass; on a dark one, not well above
                 let lost = pairs
                     .iter()
                     .filter(|&&(a, g)| if light { a > g - CLOSE } else { a < g + CLOSE })
                     .count();
-                let share = lost as f64 / n.max(1) as f64;
+                let share = lost as f64 / n as f64;
                 if share > worst.0 {
                     worst = (share, name);
                 }
