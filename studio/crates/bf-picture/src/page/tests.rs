@@ -20,7 +20,7 @@ use crate::ui::{Kind, Noted};
 const TEMPOS: [f64; 7] = [96.0, 104.0, 118.0, 126.0, 140.0, 156.0, 172.0];
 
 /// Matches the sample adds by hand (side A, side B, balls a side, tempo, seed), for what the rest may miss.
-const EXTRA: [(&str, &str, u8, f64, u64); 8] = [
+const EXTRA: [(&str, &str, u8, f64, u64); 9] = [
     // a K.O. at the aim (a trap goes off), chains, a special on every ball
     ("PIANO", "ALTO SAX", 3, 140.0, 1026),
     // a K.O. at the aim, at 24 bars
@@ -36,6 +36,8 @@ const EXTRA: [(&str, &str, u8, f64, u64); 8] = [
     ("BASSOON", "SYNTH", 4, 140.0, 1005),
     // tricks and a crash
     ("SOPRILLO SAX", "DRUMS", 1, 104.0, 1036),
+    // a giant's crack over a bitten note, and marks under cover written later
+    ("CONTRABASS CLARINET", "BASS CLARINET", 3, 126.0, 1008),
 ];
 
 /// The sample: each kit against another, 1 to 4 a side round the tempos, then [`EXTRA`].
