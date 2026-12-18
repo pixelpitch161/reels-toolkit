@@ -6,7 +6,7 @@ use std::sync::{Arc, LazyLock};
 use std::collections::BTreeSet;
 
 use bf_barfight::kit::{Form, KITS, Kit, kit};
-use bf_barfight::page::{BALL_R, PAGE_H, PAGE_W, PieceKind};
+use bf_barfight::page::{BALL_R, CoverGrid, Owner, PAGE_H, PAGE_W, PieceKind};
 use bf_barfight::{Match, Play, Setup, Side, Turn, run};
 use bf_core::fightfile::BarSettings;
 use bf_core::turns::Clock;
@@ -971,20 +971,67 @@ pub(super) fn luma(c: &[u8]) -> f64 {
     0.299 * f64::from(c[0]) + 0.587 * f64::from(c[1]) + 0.114 * f64::from(c[2])
 }
 
-/// How much lighter than the ink a bitten note shows at least, in levels of luma (the paper is 208 lighter than the
-/// ink), and how much darker than the paper at least, so its smudge keeps the opened way in sight.
-const SMUDGE_OVER_INK: f64 = 130.0;
-const SMUDGE_UNDER_PAPER: f64 = 15.0;
+/// How much lighter than the ink a bite's scorch is at least, in levels of luma, how much darker than the paper at least
+/// (the paper is 208 lighter than the ink), and how much redder than blue at least (the paper is 26, a grey smudge on it
+/// less): a burn on the paper, neither ink nor paper.
+const SCORCH_OVER_INK: f64 = 60.0;
+const SCORCH_UNDER_PAPER: f64 = 30.0;
+const SCORCH_RED_OVER_BLUE: i32 = 35;
 
-/// Whether `c` is within one level of `want` in each channel.
-fn about(c: &[u8], want: &[u8]) -> bool {
-    c.iter().zip(want).all(|(&a, &b)| a.abs_diff(b) <= 1)
+/// Whether `c` is in a bite's scorch's colour family: brown (red over green over blue, red [`SCORCH_RED_OVER_BLUE`]
+/// over blue at least), [`SCORCH_OVER_INK`] levels of luma lighter than the ink at least and [`SCORCH_UNDER_PAPER`]
+/// darker than the paper at least.
+fn scorch_family(c: &[u8]) -> bool {
+    let l = luma(c);
+    c[0] > c[1]
+        && c[1] > c[2]
+        && i32::from(c[0]) - i32::from(c[2]) >= SCORCH_RED_OVER_BLUE
+        && l >= luma(&INK) + SCORCH_OVER_INK
+        && l <= luma(&PAPER) - SCORCH_UNDER_PAPER
 }
 
-/// A screen pixel well inside the hole `h` through `view` (within 0.6 of its radius of its middle, where its torn edge
-/// cannot reach) that shows a note's ink with ink all round it in `before`, off the staves' lines: the nearest the
+/// The bites that opened cover, the page's holes, as the engine's cover replays the record: each turn's bites (a hole
+/// where one opened a cell), then its writes.
+fn holes<'b>(m: &Match, bites: &'b bites::Bites) -> Vec<&'b bites::Bite> {
+    let mut grid = CoverGrid::from_pieces(&m.cover);
+    // who opened it does not change what opens
+    let owner = Owner {
+        side: Side::A,
+        turn: 0,
+        on_purpose: false,
+    };
+    let mut each = bites.done(f64::INFINITY);
+    let mut out = Vec::new();
+    for turn in &m.turns {
+        for b in &turn.bites {
+            let bite = each.next().expect("the picture's bite for each of the record's");
+            assert!(
+                bite.t == b.t && bite.x == b.x && bite.y == b.y && bite.r == b.r,
+                "{}",
+                name(m)
+            );
+            if grid.bite(b.x, b.y, b.r, owner) > 0 {
+                out.push(bite);
+            }
+        }
+        for w in &turn.writes {
+            grid.write(&w.piece);
+        }
+    }
+    assert!(each.next().is_none(), "{}: a bite the record does not have", name(m));
+    out
+}
+
+/// The middle value of `v` (sorted in place).
+fn median(v: &mut [f64]) -> f64 {
+    v.sort_by(f64::total_cmp);
+    v[v.len() / 2]
+}
+
+/// A screen pixel well inside the bite `h` through `view` (within 0.6 of its radius of its middle, where its chipped
+/// edge cannot reach) that shows a note's ink with ink all round it in `before`, off the staves' lines: the nearest the
 /// middle.
-fn inside_on_ink(before: &Rgb8, view: (f64, f64, f64), h: &shots::Hole) -> Option<(usize, usize)> {
+fn inside_on_ink(before: &Rgb8, view: (f64, f64, f64), h: &bites::Bite) -> Option<(usize, usize)> {
     let (cx, cy) = to_screen(view, h.x, h.y);
     let r = 0.6 * h.r * view.2;
     let (x0, x1) = (
@@ -1081,28 +1128,44 @@ fn every_fighter_draws() {
     );
 }
 
-/// A hole stays, and shows the paper where it took a note's ink: a pixel well inside a bite that opened cover, where
-/// the note's ink was all round it just before the bite (off the staves' lines), turns from the ink to the bitten
-/// page's colour there at the bite, and is that colour an eighth on, at its turn's end, at each later aim and at the
-/// video's end: a smudge at least [`SMUDGE_OVER_INK`] levels of luma lighter than the ink and [`SMUDGE_UNDER_PAPER`]
-/// darker than the paper. Where the bite passes beyond the notes (off the cover written before it, and two pixels and
-/// more from any pixel where the printed cover's ink shows, which the page printed without its cover tells) nothing
-/// changes as it bites. At the video's end the whole frame before its light ([`unlit`]) shows the smudge there too,
-/// away from the balls and the marks.
+/// The lit frame's ink is dark: at most this luma where the page's colour before light is the ink.
+const LIT_INK: f64 = 60.0;
+/// On the lit frame a bite's scorch is at least this much lighter than the ink still standing round it (levels of luma),
+/// and at least this much darker than the bare paper near it; and browner than that paper: its blue at least this much
+/// less of its red.
+const LIT_SCORCH_OVER_INK: f64 = 60.0;
+const LIT_SCORCH_UNDER_PAPER: f64 = 10.0;
+const LIT_SCORCH_BROWNER: f64 = 0.04;
+/// On the lit frame a burn over a scorched note is at least this much lighter than [`LIT_INK`].
+const LIT_BURN_OVER_INK: f64 = 20.0;
+
+/// A bite leaves a scorched hole (look spike 2): a pixel well inside a bite that opened cover, where the note's ink was
+/// all round it just before the bite (off the staves' lines), turns from the ink to the scorch at the bite, and is
+/// scorched an eighth on, at its turn's end, at each later aim and at the video's end, in the page's colours before
+/// light ([`page_layer`]): in the scorch's family ([`scorch_family`]), never the ink. On the page more than 6 units
+/// outside the edge of every bite landing with it, nothing changes as it bites. At the video's end the lit frame shows
+/// the scorch there, away from the balls and the marks: far lighter than the ink still standing round it, darker and
+/// browner than the bare paper near it.
 #[test]
-fn hole_stays() {
-    let (ink_luma, paper_luma) = (luma(&INK), luma(&PAPER));
-    let (mut holes, mut rewritten, mut seen, mut bare) = (0, 0, 0, 0);
+fn a_bite_leaves_a_scorched_hole() {
+    let (mut seen, mut lit, mut beyond) = (0, 0, 0);
     let (mut lightest, mut darkest) = (0.0_f64, 255.0_f64);
+    // the least margins the lit frames keep: over the ink, under the paper, browner than the paper
+    let mut least = [f64::INFINITY; 3];
     for (n, m) in MATCHES.iter().enumerate() {
         let pic = picture(n);
-        // the same page printed without its cover, to see where the cover's ink shows
-        let uncovered = paper::Paper::new(m.seed, &[]);
         let end = picture_time(m, (pic.nf() - 1) as f64 / f64::from(FPS));
         let eighth = m.clock.bar / 8.0;
         let written: Vec<&bf_barfight::Write> = m.turns.iter().flat_map(|turn| &turn.writes).collect();
         let marks: Vec<&bf_barfight::Mark> = m.turns.iter().flat_map(|turn| &turn.marks).collect();
-        for (i, h) in pic.scene.page.holes().iter().enumerate() {
+        // away from the balls (their rests, domes and charges) and the marks
+        let clear = |x: f64, y: f64| {
+            let off = |ax: f64, ay: f64, r: f64| (ax - x) * (ax - x) + (ay - y) * (ay - y) > r * r;
+            m.balls.iter().all(|b| off(b.x, b.y, 1.6 * BALL_R + 2.0))
+                && marks.iter().all(|mk| off(mk.x, mk.y, 1.25 * mk.r + 4.0))
+        };
+        let bites = &pic.scene.bites;
+        for (i, h) in holes(m, bites).into_iter().enumerate() {
             let near = |x: f64, y: f64, r: f64| (h.x - x) * (h.x - x) + (h.y - y) * (h.y - y) <= r * r;
             // where cover is written over it later (or still being written as it bites), the ink comes back
             if (written.iter())
@@ -1111,52 +1174,38 @@ fn hole_stays() {
                 continue;
             }
             let view = (h.x, h.y, 1.0);
-            let (printed, plain) = (pic.paper.view(view), uncovered.view(view));
+            let printed = pic.paper.view(view);
             let layer = |p: f64| page_layer(&pic, &printed, p, view);
             let (before, at) = (layer(h.t - 1e-6), layer(h.t));
-            // beyond the notes nothing changes: off the cover written before the bite, and two pixels and more from
-            // any pixel the printed cover's ink shows on
-            let inked = |sx: usize, sy: usize| printed.px(sx, sy) != plain.px(sx, sy);
-            let near_ink = |sx: usize, sy: usize| (sy - 2..=sy + 2).any(|j| (sx - 2..=sx + 2).any(|i| inked(i, j)));
-            let written_on = |x: f64, y: f64| written.iter().any(|w| w.t < h.t && w.piece.contains(x, y));
-            let reach = h.r + 2.0;
+            // more than 6 units outside the edge of every bite landing with it, nothing changes as it bites
+            let with: Vec<&bites::Bite> = bites.done(h.t).filter(|b| b.t == h.t).collect();
+            let reach = 1.2 * h.r + 14.0;
             for sy in (320.0 - reach).floor() as usize..=(320.0 + reach).ceil() as usize {
                 for sx in (180.0 - reach).floor() as usize..=(180.0 + reach).ceil() as usize {
                     let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
-                    if near(x, y, reach) && !near_ink(sx, sy) && !written_on(x, y) {
-                        bare += 1;
+                    if near(x, y, reach) && with.iter().all(|b| b.edge(x, y) > 6.0) {
+                        beyond += 1;
                         assert_eq!(
                             at.px(sx, sy),
                             before.px(sx, sy),
-                            "{}: hole {i} at ({x}, {y}), beyond the notes",
+                            "{}: hole {i} at ({x:.1}, {y:.1}), beyond its edge",
                             name(m)
                         );
                     }
                 }
             }
-            // the ink taken away where a note was
+            // the ink taken away where a note was, the paper there scorched
             let Some((sx, sy)) = inside_on_ink(&before, view, h) else {
                 continue;
             };
-            holes += 1;
-            // the bitten page's colour: printed cover's smudge, or written cover's
-            let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
-            let want: [u8; 3] = if written_on(x, y) {
-                rewritten += 1;
-                pic.paper.smudge(x, y).map(|v| (v + 0.5) as u8)
-            } else {
-                let c = pic.paper.bitten_view(view);
-                let c = c.px(sx, sy);
-                [c[0], c[1], c[2]]
-            };
-            let smudged = |c: &[u8], p: f64| {
+            seen += 1;
+            let scorched = |c: &[u8], p: f64| {
                 let l = luma(c);
                 assert!(
-                    about(c, &want) && l >= ink_luma + SMUDGE_OVER_INK && l <= paper_luma - SMUDGE_UNDER_PAPER,
-                    "{}: hole {i} at {p}: {c:?} (luma {l:.1}) for the bitten page's {want:?}, which must be at least \
-                     {SMUDGE_OVER_INK} lighter than the ink ({ink_luma:.1}) and {SMUDGE_UNDER_PAPER} darker than the \
-                     paper ({paper_luma:.1})",
-                    name(m)
+                    c != INK.as_slice() && scorch_family(c),
+                    "{}: hole {i} at {p}: {c:?} (luma {l:.1}, red over blue {}) is not scorched",
+                    name(m),
+                    i32::from(c[0]) - i32::from(c[2])
                 );
                 l
             };
@@ -1170,34 +1219,75 @@ fn hole_stays() {
                 .chain(later)
                 .chain([end])
             {
-                let l = smudged(layer(p).px(sx, sy), p);
+                let l = scorched(layer(p).px(sx, sy), p);
                 (lightest, darkest) = (lightest.max(l), darkest.min(l));
             }
-            // the whole frame at the end before its light, away from the balls (their rests, domes and charges) and
-            // the marks
-            let off = |ax: f64, ay: f64, r: f64| (ax - x) * (ax - x) + (ay - y) * (ay - y) > r * r;
-            if m.balls.iter().all(|b| off(b.x, b.y, 1.6 * BALL_R + 2.0))
-                && marks.iter().all(|mk| off(mk.x, mk.y, 1.25 * mk.r + 4.0))
-            {
-                seen += 1;
-                smudged(unlit(&pic, end, view).px(sx, sy), end);
+            // the lit frame at the end, away from the balls and the marks: the scorch against the ink still standing
+            // round it and the bare paper near it (within 30 pixels, clear of the balls and the marks too)
+            let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
+            if !clear(x, y) {
+                continue;
+            }
+            let (page, frame) = (layer(end), pic.draw(end, view).0);
+            let (mut inks, mut papers) = (Vec::new(), [Vec::new(), Vec::new(), Vec::new()]);
+            for j in sy - 30..=sy + 30 {
+                for k in sx - 30..=sx + 30 {
+                    let (x, y) = to_page(view, k as f64 + 0.5, j as f64 + 0.5);
+                    let c = page.px(k, j);
+                    if !clear(x, y) {
+                        continue;
+                    }
+                    if c == INK.as_slice() {
+                        inks.push(luma(frame.px(k, j)));
+                    } else if c == printed.px(k, j) && luma(c) >= 215.0 {
+                        for (v, &f) in papers.iter_mut().zip(frame.px(k, j)) {
+                            v.push(f64::from(f));
+                        }
+                    }
+                }
+            }
+            if inks.len() < 10 || papers[0].len() < 10 {
+                continue;
+            }
+            lit += 1;
+            let ink = median(&mut inks);
+            let paper = papers.map(|mut v| median(&mut v));
+            let paper_luma = 0.299 * paper[0] + 0.587 * paper[1] + 0.114 * paper[2];
+            let c = frame.px(sx, sy);
+            let blue_of_red = |c: [f64; 3]| c[2] / c[0].max(1.0);
+            let margins = [
+                luma(c) - ink - LIT_SCORCH_OVER_INK,
+                paper_luma - luma(c) - LIT_SCORCH_UNDER_PAPER,
+                blue_of_red(paper) - blue_of_red([c[0], c[1], c[2]].map(f64::from)) - LIT_SCORCH_BROWNER,
+            ];
+            assert!(
+                ink <= LIT_INK && margins.iter().all(|&g| g >= 0.0),
+                "{}: hole {i}: lit {c:?} (luma {:.1}) against the ink's {ink:.1} and the paper's {paper:?} \
+                 (luma {paper_luma:.1}): margins {margins:?}",
+                name(m),
+                luma(c)
+            );
+            for (l, g) in least.iter_mut().zip(margins) {
+                *l = l.min(g);
             }
         }
     }
     assert!(
-        holes > 50 && seen > 20 && bare > 10_000,
-        "{holes} holes ({rewritten} on written cover), {seen} seen whole, {bare} pixels beyond the notes; luma \
-         {darkest:.1} to {lightest:.1}"
+        seen > 50 && lit > 20 && beyond > 10_000,
+        "{seen} holes, {lit} seen lit, {beyond} pixels beyond their edges; luma {darkest:.1} to {lightest:.1}; the \
+         least lit margins {least:?}"
     );
 }
 
-/// The marks sit over the bitten page as they sit over paper: where a burn's middle (well inside both its scorch
-/// blots) lies on a printed note a bite took away, the page at the video's end (the whole frame before its light,
-/// [`unlit`]) is the bitten page there under the burn's two layers of scorch; where a crack runs over one, its ink
-/// stays (each pixel there is the crack's ink or the bitten page, and some are ink). Only pixels well inside a hole,
-/// where the note's ink was all round them before the bite and off the staves' lines, away from the balls, from every
-/// other mark and from cover written there. Cover a later turn wrote over a mark hides it: where that cover is whole at
-/// the end, it is ink.
+/// The marks sit over the scorched page as they sit over paper: where a burn's middle (well inside both its scorch
+/// blots) lies on a printed note a bite took away, the page at the video's end in its colours before light
+/// ([`lit::albedo_view`]) is the bite's scorch ([`scorch_family`]) under the burn's two layers of the mark's scorch; where
+/// a crack runs over one, its ink stays (each pixel there is the crack's ink or the scorched page, and some are ink).
+/// Only pixels deep inside a hole, where its burn is full (0.7 of its radius inside its edge), where the note's ink was
+/// all round them before the bite and off the staves' lines, away from the balls, from every other mark and from cover
+/// written there. Cover a later turn wrote over a mark hides it: where that cover is whole at the end, it is ink. The
+/// lit frame at the end shows each: the ink (a crack's, and the cover over a mark) dark, at most [`LIT_INK`]; a burn
+/// over a scorched note brown (red over green over blue) and [`LIT_BURN_OVER_INK`] lighter than that at least.
 #[test]
 fn marks_sit_over_bitten_notes() {
     // `px::Surface::mix` on a byte frame: the mix, cut to a byte
@@ -1205,6 +1295,8 @@ fn marks_sit_over_bitten_notes() {
         std::array::from_fn(|k| (f64::from(c[k]) * (1.0 - a) + col[k] * a).clamp(0.0, 255.0) as u8)
     };
     let (mut burns, mut cracks, mut hidden) = (0, 0, 0);
+    // the darkest lit burn and the lightest lit ink found
+    let (mut darkest_burn, mut lightest_ink) = (255.0_f64, 0.0_f64);
     for (n, m) in MATCHES.iter().enumerate() {
         let pic = picture(n);
         let end = picture_time(m, (pic.nf() - 1) as f64 / f64::from(FPS));
@@ -1212,6 +1304,7 @@ fn marks_sit_over_bitten_notes() {
             .flat_map(|turn| turn.marks.iter().map(move |mk| (turn, mk)))
             .collect();
         let written: Vec<&bf_barfight::Write> = m.turns.iter().flat_map(|turn| &turn.writes).collect();
+        let holes = holes(m, &pic.scene.bites);
         for (i, &(turn, mk)) in marks.iter().enumerate() {
             let form = shots::form_of(turn);
             let burn = matches!(
@@ -1236,7 +1329,26 @@ fn marks_sit_over_bitten_notes() {
             let reach = if burn { 0.35 * mk.r } else { 0.95 * mk.r };
             let printed = pic.paper.view(view);
             let layer = page_layer(&pic, &printed, end, view);
-            let frame = unlit(&pic, end, view);
+            let frame = lit::albedo_view(&lit::World::new(
+                &Draw {
+                    pic: &pic,
+                    p: end,
+                    view,
+                },
+                None,
+            ));
+            let lit = pic.draw(end, view).0;
+            let lit_ink = |x: f64, y: f64, sx: usize, sy: usize, what: &str| {
+                let l = luma(lit.px(sx, sy));
+                assert!(
+                    l <= LIT_INK,
+                    "{}: turn {}'s {what} at ({x:.1}, {y:.1}) lit {:?} (luma {l:.1})",
+                    name(m),
+                    turn.n,
+                    lit.px(sx, sy)
+                );
+                l
+            };
             let far = |x: f64, y: f64, ax: f64, ay: f64, r: f64| (ax - x) * (ax - x) + (ay - y) * (ay - y) > r * r;
             // cover a later turn wrote over the mark hides it: ink there, unless bitten since
             let k = m
@@ -1260,10 +1372,16 @@ fn marks_sit_over_bitten_notes() {
                             name(m),
                             turn.n
                         );
+                        if m.balls.iter().all(|b| far(x, y, b.x, b.y, 1.6 * BALL_R + 2.0)) {
+                            lightest_ink = lightest_ink.max(lit_ink(x, y, sx, sy, "mark under later cover"));
+                        }
                     }
                 }
             }
-            for h in pic.scene.page.holes() {
+            for h in holes
+                .iter()
+                .filter(|h| !far(h.x, h.y, mk.x, mk.y, reach + 0.6 * h.r + 1.0))
+            {
                 let before = page_layer(&pic, &printed, h.t - 1e-6, view);
                 for sy in (320.0 - reach).floor() as usize..=(320.0 + reach).ceil() as usize {
                     for sx in (180.0 - reach).floor() as usize..=(180.0 + reach).ceil() as usize {
@@ -1273,7 +1391,7 @@ fn marks_sit_over_bitten_notes() {
                         let alone = (marks.iter().enumerate())
                             .all(|(j, &(_, o))| j == i || far(x, y, o.x, o.y, 1.25 * o.r + 4.0));
                         if far(x, y, mk.x, mk.y, reach)
-                            || far(x, y, h.x, h.y, 0.6 * h.r)
+                            || h.edge(x, y) > -0.7 * h.r
                             || !inked
                             || paper::near_a_line(x, y, 2.5)
                             || !alone
@@ -1284,6 +1402,12 @@ fn marks_sit_over_bitten_notes() {
                         }
                         let under = layer.px(sx, sy);
                         let under = [under[0], under[1], under[2]];
+                        assert!(
+                            scorch_family(&under),
+                            "{}: turn {}'s mark at ({x:.1}, {y:.1}) over {under:?}, not the bite's scorch",
+                            name(m),
+                            turn.n
+                        );
                         let got = frame.px(sx, sy);
                         if burn {
                             burns += 1;
@@ -1291,18 +1415,30 @@ fn marks_sit_over_bitten_notes() {
                             assert_eq!(
                                 got,
                                 want.as_slice(),
-                                "{}: turn {}'s burn at ({x:.1}, {y:.1}) over the bitten page's {under:?}",
+                                "{}: turn {}'s burn at ({x:.1}, {y:.1}) over the scorched page's {under:?}",
                                 name(m),
                                 turn.n
                             );
+                            let c = lit.px(sx, sy);
+                            let l = luma(c);
+                            assert!(
+                                c[0] > c[1] && c[1] > c[2] && l >= LIT_INK + LIT_BURN_OVER_INK,
+                                "{}: turn {}'s burn at ({x:.1}, {y:.1}) lit {c:?} (luma {l:.1})",
+                                name(m),
+                                turn.n
+                            );
+                            darkest_burn = darkest_burn.min(l);
                         } else {
-                            cracks += usize::from(got == INK.as_slice());
                             assert!(
                                 got == INK.as_slice() || got == under.as_slice(),
-                                "{}: turn {}'s crack at ({x:.1}, {y:.1}): {got:?} over the bitten page's {under:?}",
+                                "{}: turn {}'s crack at ({x:.1}, {y:.1}): {got:?} over the scorched page's {under:?}",
                                 name(m),
                                 turn.n
                             );
+                            if got == INK.as_slice() {
+                                cracks += 1;
+                                lightest_ink = lightest_ink.max(lit_ink(x, y, sx, sy, "crack"));
+                            }
                         }
                     }
                 }
@@ -1311,12 +1447,14 @@ fn marks_sit_over_bitten_notes() {
     }
     assert!(
         burns > 100 && cracks > 0 && hidden > 0,
-        "{burns} burnt pixels, {cracks} inked by a crack, {hidden} hidden under later cover"
+        "{burns} burnt pixels, {cracks} inked by a crack, {hidden} hidden under later cover; lit, the darkest burn's luma \
+         {darkest_burn:.1} and the lightest ink's {lightest_ink:.1}"
     );
 }
 
 /// The whole frame at the picture's time `p` through `view` before its light: the page's colours with today's layers
-/// over them, as the lit page draws them ([`lit::render`]), so a test reads the colours they are drawn in.
+/// over them, as the lit page draws them ([`lit::render`]), so a test reads the colours they are drawn in
+/// ([`pop_leaves_a_rest`]'s rest, until the cover's relief raises it).
 fn unlit(pic: &BarPicture, p: f64, view: (f64, f64, f64)) -> Rgb8 {
     let d = Draw { pic, p, view };
     let mut img = lit::albedo_view(&lit::World::new(&d, None));

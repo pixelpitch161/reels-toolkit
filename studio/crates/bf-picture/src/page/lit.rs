@@ -6,9 +6,10 @@
 //! over the page). Its stages mirror the kit's hooks:
 //!
 //! - [`World::backdrop`]: the lit page pass, the page and the desk round it lit per pixel and dithered in steps of 5
-//!   as Boxing's canvas is. The paper's colours before light are the flat page's: printed, bitten, marked and written
-//!   on ([`albedo_view`]); its edge is bevelled. The desk lies a little under the paper, lacquered wood with the page's
-//!   soft drop shadow on it and the lights' sheen.
+//!   as Boxing's canvas is. The paper's colours before light are the flat page's: printed, bitten and scorched, marked
+//!   and written on ([`albedo_view`]); its edge is bevelled; a fresh bite's ember adds its light on its rim
+//!   ([`World::embers`]). The desk lies a little under the paper, lacquered wood with the page's soft drop shadow on it
+//!   and the lights' sheen.
 //! - [`World::over_world`]: what is drawn over the page as additive light.
 //! - [`World::glows`]: the frame's glows.
 //!
@@ -31,6 +32,7 @@
 
 use bf_barfight::page::{PAGE_H, PAGE_W};
 
+use super::bites::{self, EMBER_S};
 use super::camera::to_page;
 use super::{Draw, Mood, balls, shots, specials};
 use crate::config::{BAYER, H, W, lerp, ss};
@@ -128,16 +130,23 @@ impl<'a> World<'a> {
     }
 
     /// The lit page pass into `arr` (360 x 640 RGB, 0 to 255 a channel before the clip): at each pixel's middle, the
-    /// page lit, or the desk where the page does not reach, dithered in steps of 5.
+    /// page lit with the fresh bites' embers on it, or the desk where the page does not reach, dithered in steps of 5.
     pub(crate) fn backdrop(&self, arr: &mut Img<f32>) {
         let albedo = albedo_view(self);
+        let embers = self.embers();
         let view = self.d.view;
         for sy in 0..H {
             for sx in 0..W {
                 let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
                 let col = if (0.0..PAGE_W).contains(&x) && (0.0..PAGE_H).contains(&y) {
                     let a = albedo.px(sx, sy);
-                    self.paper(x, y, [a[0], a[1], a[2]].map(f64::from))
+                    let mut col = self.paper(x, y, [a[0], a[1], a[2]].map(f64::from));
+                    if let Some(embers) = &embers {
+                        for (c, e) in col.iter_mut().zip(embers[sy * W + sx]) {
+                            *c += e;
+                        }
+                    }
+                    col
                 } else {
                     self.desk(x, y)
                 };
@@ -147,6 +156,24 @@ impl<'a> World<'a> {
                 }
             }
         }
+    }
+
+    /// The light the fresh bites give off on the page, a screen pixel at a time (row by row): each tear's ember on its
+    /// rim in its shooter's colour while it is fresh ([`bites::glow`], on the edge of the tear's bites together).
+    /// `None` while no bite is fresh.
+    pub(crate) fn embers(&self) -> Option<Vec<[f64; 3]>> {
+        let (d, p) = (self.d, self.d.p);
+        let mut out: Option<Vec<[f64; 3]>> = None;
+        for tear in (d.pic.scene.bites.tears_done(p)).filter(|tear| p < tear.t() + EMBER_S) {
+            let (t, col) = (tear.t(), d.color(tear.side()));
+            let out = out.get_or_insert_with(|| vec![[0.0; 3]; W * H]);
+            tear.on_screen(d.view, bites::GLOW, |sx, sy, _, _, e, _| {
+                for (o, g) in out[sy * W + sx].iter_mut().zip(bites::glow(e, t, p, col)) {
+                    *o += g;
+                }
+            });
+        }
+        out
     }
 
     /// What is drawn over the page as additive light, into `arr`. Nothing yet: today's layers are drawn over the lit
@@ -242,8 +269,8 @@ impl<'a> World<'a> {
     }
 }
 
-/// The page's colours before light through the frame's camera: the paper as printed, its holes and the cover written
-/// on it, the specials' marks, and the cover being written now, drawn as the flat page draws them.
+/// The page's colours before light through the frame's camera: the paper as printed, the bites scorched into it and the
+/// cover written on it, the specials' marks, and the cover being written now, drawn as the flat page draws them.
 pub(crate) fn albedo_view(w: &World) -> Rgb8 {
     let d = w.d;
     let mut img = d.pic.paper.view(d.view);
@@ -346,7 +373,7 @@ fn ipow(mut x: f64, mut n: u32) -> f64 {
 }
 
 /// A hash of the lattice point (`i`, `j`) and `seed` to 0..1.
-fn hash2(i: i64, j: i64, seed: u64) -> f64 {
+pub(super) fn hash2(i: i64, j: i64, seed: u64) -> f64 {
     let mut h = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (j as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ seed;
     h ^= h >> 31;
     h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -355,7 +382,7 @@ fn hash2(i: i64, j: i64, seed: u64) -> f64 {
 }
 
 /// Smooth value noise at (`x`, `y`) from `seed`, 0..1: the lattice's four values round the point, mixed smoothly.
-fn vnoise(x: f64, y: f64, seed: u64) -> f64 {
+pub(super) fn vnoise(x: f64, y: f64, seed: u64) -> f64 {
     let (i, j) = (x.floor(), y.floor());
     let (fx, fy) = (x - i, y - j);
     let (ux, uy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));

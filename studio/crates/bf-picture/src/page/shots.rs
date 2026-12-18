@@ -1,154 +1,100 @@
-//! Shots on the page (design 5.4, 5.5): the holes they bite in the cover, the cover they write, and the shots
-//! themselves in flight.
+//! Shots on the page (design 5.4, 5.5): the bites they take out of it, the cover they write, and the shots themselves
+//! in flight.
 //!
-//! - A bite that opened cover takes the cover's ink away from its time on, within its edge, torn ragged (seeded from
-//!   the match). The page is ink printed on paper, so where a note was the paper shows, with a light grey smudge that
-//!   keeps the opened way in sight ([`super::paper`]); the note's ink round the torn edge stays, a thin ink rim. Where
-//!   the bite passes beyond the note nothing changes: bare paper stays as it is, staves and all. A bite that opened
-//!   nothing (a beam's on bare paper) leaves no hole. Holes stay to the end of the match.
+//! - Every bite the record holds goes on the page from its time on ([`super::bites`]): within its chipped edge the
+//!   cover's ink is gone and the paper under it shows, scorched, with a dark torn rim; round the edge the paper is
+//!   scorched a little way out and the ink singed. On bare paper a bite leaves its scorch the same. The bites of a
+//!   turn that land on one eighth tear as one, with one edge. Bites stay to the end of the match.
 //! - Written cover appears over an eighth, growing to its size in ink. Each turn's bites go on the page before its
-//!   writes, as the engine applies them, so a new wall is whole and a later bite tears through it again.
+//!   writes, as the engine applies them, so a new wall is whole (fresh ink over the scorched paper) and a later bite
+//!   tears through it again.
 //! - A shot flies each of the turn's ways ([`super::leaves`]) in its fighter's look ([`ShotLook`]): its glyph in the
 //!   fighter's colour with an ink edge, its trail behind it; a burst of hits flies one glyph an eighth apart, each
 //!   landing on its own hit's eighth. A glyph is gone once its way is done, and its trail runs out behind it. Each hit
 //!   that lands throws out a few ink strokes.
 
 use bf_barfight::kit::{Form, Landing, Trick};
-use bf_barfight::page::{CoverGrid, CoverPiece, Owner};
-use bf_barfight::{Match, Play, Side, Turn};
+use bf_barfight::page::CoverPiece;
+use bf_barfight::{Match, Play, Turn};
 use bf_core::dmath;
-use bf_core::rng::Generator;
 
+use super::bites::{self, Bites, Tear};
 use super::looks::{self, Glyph, INK_COL, Pose, ShotLook, Trail};
-use super::paper::Lens;
+use super::paper::{Lens, Paper};
 use super::{Draw, INK, Leaves, lands_as, lengths, point_along, way_flown};
 use crate::bold::{pale, px};
 use crate::camera::V3;
 use crate::config::{H, W, ease};
 use crate::img::Rgb8;
 
-/// How many points round a hole's torn edge.
-const EDGE: usize = 18;
-/// How far in a hole's edge may tear, as a share of its radius.
-const TEAR: f64 = 0.22;
-
 /// What a screen pixel of the page has become by the picture's time: whether cover was written over it, and by which
-/// turn (the last that wrote there), and how much of the ink there bites have taken away since, from 0 to 255 (in
-/// between where a torn edge runs through the pixel).
+/// turn (the last that wrote there); how much of the ink there bites have taken away since, from 0 to 255 (in between
+/// where a torn edge runs through the pixel); and once a bite has reached it (`burnt`), the paper and the ink there as
+/// the bites have scorched and singed them, before light.
 #[derive(Clone, Copy, Debug, Default)]
 struct Spot {
     written: bool,
     taken: u8,
     turn: u16,
+    burnt: bool,
+    paper: [f32; 3],
+    ink: [f32; 3],
 }
 
-/// A hole bitten in the page: a bite that opened cover.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Hole {
-    /// When it was bitten.
-    pub(crate) t: f64,
-    /// Its middle on the page.
-    pub(crate) x: f64,
-    pub(crate) y: f64,
-    /// The bite's radius.
-    pub(crate) r: f64,
-    /// Its torn edge: how far out it reaches, as a share of `r`, at even steps round it.
-    edge: [f64; EDGE],
-}
-
-impl Hole {
-    /// How far out the edge reaches toward (`dx`, `dy`) from the middle, as a share of the radius: the edge's points
-    /// joined straight, going round by the diamond angle (no arc tangent a pixel).
-    fn edge_at(&self, dx: f64, dy: f64) -> f64 {
-        let s = dx.abs() + dy.abs();
-        // 0 to 4 once round, clockwise on the screen from the right
-        let round = match (dx >= 0.0, dy >= 0.0) {
-            _ if s == 0.0 => 0.0,
-            (true, true) => dy / s,
-            (false, true) => 1.0 + -dx / s,
-            (false, false) => 2.0 + -dy / s,
-            (true, false) => 3.0 + dx / s,
-        };
-        let a = round / 4.0 * EDGE as f64;
-        let i = (a as usize).min(EDGE - 1);
-        let f = a - i as f64;
-        self.edge[i] * (1.0 - f) + self.edge[(i + 1) % EDGE] * f
-    }
-}
-
-/// A step of the page's story: a hole, or a turn's written piece.
+/// A step of the page's story: a tear (the bites a turn lands on one eighth, [`Bites::tear`]), or a turn's written
+/// piece.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
-    Hole(usize),
+    Tear(usize),
     Write { turn: usize, k: usize },
 }
 
-/// The page's holes and written cover, in the order the engine applies them.
+/// The page's tears and written cover, in the order the engine applies them.
 pub(crate) struct Page {
-    holes: Vec<Hole>,
     steps: Vec<Step>,
 }
 
 impl Page {
-    /// The holes the match's shots tore and the cover they wrote: the cover replayed turn by turn, each turn's bites
-    /// (a hole where one opened cover) and then its writes.
-    pub(crate) fn new(m: &Match) -> Page {
-        let mut grid = CoverGrid::from_pieces(&m.cover);
-        // who opened it does not change what opens
-        let owner = Owner {
-            side: Side::A,
-            turn: 0,
-            on_purpose: false,
-        };
-        let (mut holes, mut steps) = (Vec::new(), Vec::new());
+    /// The tears of the match's bites (`bites`, of the match `m`) and the cover its shots wrote, turn by turn: each
+    /// turn's tears, then its writes.
+    pub(crate) fn new(m: &Match, bites: &Bites) -> Page {
+        let (mut steps, mut j) = (Vec::new(), 0);
         for (k, turn) in m.turns.iter().enumerate() {
-            for b in &turn.bites {
-                if grid.bite(b.x, b.y, b.r, owner) > 0 {
-                    let mut rng = Generator::from_seq(&[m.seed, 0x401E, holes.len() as u64]);
-                    let edge = std::array::from_fn(|_| 1.0 - TEAR * rng.random());
-                    steps.push(Step::Hole(holes.len()));
-                    holes.push(Hole {
-                        t: b.t,
-                        x: b.x,
-                        y: b.y,
-                        r: b.r,
-                        edge,
-                    });
-                }
+            while j < bites.len() && bites.tear(j).turn == k {
+                steps.push(Step::Tear(j));
+                j += 1;
             }
-            for (j, w) in turn.writes.iter().enumerate() {
-                grid.write(&w.piece);
-                steps.push(Step::Write { turn: k, k: j });
-            }
+            steps.extend((0..turn.writes.len()).map(|i| Step::Write { turn: k, k: i }));
         }
-        Page { holes, steps }
+        Page { steps }
     }
 
-    /// The holes torn, in the order they were.
-    #[cfg(test)]
-    pub(crate) fn holes(&self) -> &[Hole] {
-        &self.holes
-    }
-
-    /// The holes and the written cover as they are at the picture's time, on `img`: [`Page::settle`], then the cover
+    /// The bites and the written cover as they are at the picture's time, on `img`: [`Page::settle`], then the cover
     /// being written now over all ([`Settled::ink`]). (The picture draws the marks between the two.)
     #[cfg(test)]
     pub(crate) fn draw(&self, img: &mut Rgb8, d: &Draw) {
         self.settle(img, d).ink(img, d);
     }
 
-    /// The holes and the written cover the page's steps left by the picture's time, on `img`, each screen pixel as the
-    /// steps that touched it left it ([`bitten`]): a bite takes the ink within its torn edge away, written cover is ink
-    /// again whatever was bitten under it, and a later bite takes that away in turn. What it settled, with the cover
-    /// still being written.
+    /// The bites and the written cover the page's steps left by the picture's time, on `img` (the printed page through
+    /// the camera), each screen pixel as the steps that touched it left it ([`paint`]): a tear takes the ink within
+    /// its edge away and scorches the paper and singes the ink round it ([`burn`]), written cover is fresh ink over
+    /// whatever was bitten under it, and a later tear bites that in turn. What it settled, with the cover still being
+    /// written.
     pub(crate) fn settle<'m>(&self, img: &mut Rgb8, d: &Draw<'m>) -> Settled<'m> {
         let (m, p, eighth) = (d.pic.m.as_ref(), d.p, d.bar() / 8.0);
+        let (bites, paper) = (&d.pic.scene.bites, &d.pic.paper);
+        let lens = paper.lens(d.view);
         let mut state: Vec<Spot> = Vec::new();
         let mut writing = Vec::new();
         for &step in &self.steps {
             match step {
-                Step::Hole(i) if self.holes[i].t <= p => tear(&mut state, &self.holes[i], d),
-                Step::Hole(_) => {}
+                Step::Tear(j) => {
+                    let tear = bites.tear(j);
+                    if let Some(lens) = lens.as_ref().filter(|_| tear.t() <= p) {
+                        burn(&mut state, tear, d, lens);
+                    }
+                }
                 Step::Write { turn, k } => {
                     let w = &m.turns[turn].writes[k];
                     if w.t + eighth <= p {
@@ -159,11 +105,11 @@ impl Page {
                 }
             }
         }
-        if let Some(lens) = d.pic.paper.lens(d.view).filter(|_| !state.is_empty()) {
+        if let Some(lens) = lens.as_ref().filter(|_| !state.is_empty()) {
             let (pixels, _) = img.data.as_chunks_mut::<3>();
-            for (i, (px, &spot)) in pixels.iter_mut().zip(&state).enumerate() {
-                if spot.written || spot.taken > 0 {
-                    *px = bitten(*px, spot, (i % W, i / W), d, &lens);
+            for (i, (px, spot)) in pixels.iter_mut().zip(&state).enumerate() {
+                if spot.written || spot.burnt {
+                    *px = paint(*px, spot, (i % W, i / W), paper, lens);
                 }
             }
         }
@@ -215,51 +161,62 @@ pub(crate) fn span(x0: f64, y0: f64, x1: f64, y1: f64) -> Option<(usize, usize, 
     (xb >= xa && yb >= ya).then_some((xa as usize, ya as usize, xb as usize, yb as usize))
 }
 
-/// Bites the hole `h` into the screen's page `state`: each pixel by how much of it lies within the hole's torn edge
-/// (all of it a half pixel inside, none a half pixel outside), the most any bite took.
-fn tear(state: &mut Vec<Spot>, h: &Hole, d: &Draw) {
-    let (cx, cy) = d.at(h.x, h.y);
-    let r = h.r * d.z();
-    let reach = r + 1.0;
-    let Some((x0, y0, x1, y1)) = span(cx - reach, cy - reach, cx + reach, cy + reach) else {
-        return;
-    };
-    if state.is_empty() {
-        *state = vec![Spot::default(); W * H];
-    }
-    for y in y0..=y1 {
-        for x in x0..=x1 {
-            let (dx, dy) = (x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
-            let d2 = dx * dx + dy * dy;
-            if d2 >= (r + 0.5) * (r + 0.5) {
-                continue;
-            }
-            let share = (r * h.edge_at(dx, dy) + 0.5 - d2.sqrt()).clamp(0.0, 1.0);
-            let spot = &mut state[y * W + x];
-            spot.taken = spot.taken.max((share * 255.0).round() as u8);
+/// Tears `tear` into the screen's page `state`, the camera seeing the bare page through `lens`: each pixel whose
+/// middle lies within the scorch's reach of the tear's edge has its paper scorched, with a torn rim as far as it was
+/// whole (not bitten open since it was last written), and its ink singed ([`bites::scorch`]; the bare page and fresh
+/// ink where no bite reached it before), and as much of its ink taken away as lies within the edge (all of it a half
+/// pixel inside, none a half pixel outside), the most any bite took.
+fn burn(state: &mut Vec<Spot>, tear: Tear, d: &Draw, lens: &Lens) {
+    let (z, paper) = (d.z(), &d.pic.paper);
+    tear.on_screen(d.view, bites::BURN.max(0.5 / z), |sx, sy, x, y, e, b| {
+        if state.is_empty() {
+            *state = vec![Spot::default(); W * H];
         }
-    }
+        let spot = &mut state[sy * W + sx];
+        if !spot.burnt {
+            spot.burnt = true;
+            spot.paper = paper.bare_at(lens, sx, sy);
+            spot.ink = INK.map(f32::from);
+        }
+        let whole = 1.0 - f64::from(spot.taken) / 255.0;
+        let hole = (0.5 - e * z).clamp(0.0, 1.0);
+        spot.taken = spot.taken.max((hole * 255.0).round() as u8);
+        spot.paper = bites::scorch(spot.paper.map(f64::from), false, e, b, x, y, whole).map(|c| c as f32);
+        spot.ink = bites::scorch(spot.ink.map(f64::from), true, e, b, x, y, whole).map(|c| c as f32);
+    });
 }
 
-/// The screen pixel `px` at (`x`, `y`) as `spot` says its page has become, the camera seeing the paper through `lens`.
-/// Written cover is ink, and where bitten since, the smudge as far as its ink was taken
-/// ([`super::paper::Paper::smudge`]). Where the page printed it, as much of the cover's ink is taken away as was bitten
-/// ([`super::paper::Paper::unink`]): what is drawn over it stays and the ink under that goes; off the cover nothing
-/// changes.
-fn bitten(px: [u8; 3], spot: Spot, (x, y): (usize, usize), d: &Draw, lens: &Lens) -> [u8; 3] {
-    let paper = &d.pic.paper;
-    if spot.written {
-        let share = f64::from(spot.taken) / 255.0;
-        let (gx, gy) = super::camera::to_page(d.view, x as f64 + 0.5, y as f64 + 0.5);
-        let smudge = paper.smudge(gx, gy);
-        std::array::from_fn(|k| {
-            let ink = f64::from(INK[k]);
-            (ink + (smudge[k] - ink) * share + 0.5).clamp(0.0, 255.0) as u8
-        })
+/// The screen pixel `px` at (`x`, `y`) as `spot` says its page has become, the camera seeing the bare page through
+/// `lens`. Written cover is ink, and where bitten since, the paper as far as its ink was taken. Where the page printed
+/// cover, as much of the ink it shows ([`coverage`]) is taken away as was bitten: what is drawn over it stays and the
+/// ink under that goes. Where a bite reached, the paper and the ink are as the bites left them, scorched and singed.
+fn paint(px: [u8; 3], spot: &Spot, (x, y): (usize, usize), paper: &Paper, lens: &Lens) -> [u8; 3] {
+    if !spot.burnt {
+        // written, and no bite since
+        return INK;
+    }
+    let left = 1.0 - f32::from(spot.taken) / 255.0;
+    let share = if spot.written {
+        left
     } else {
-        let share = f32::from(spot.taken) / 255.0;
-        let off = paper.unink(lens, x, y);
-        std::array::from_fn(|k| (f32::from(px[k]) + off[k] * share + 0.5).clamp(0.0, 255.0) as u8)
+        coverage(px, paper.bare_at(lens, x, y)) * left
+    };
+    std::array::from_fn(|k| (spot.paper[k] + (spot.ink[k] - spot.paper[k]) * share + 0.5).clamp(0.0, 255.0) as u8)
+}
+
+/// How much of the cover's ink the printed page's pixel `px` shows over the bare page's `bare` there, 0 to 1: how far
+/// along from the bare page to the ink it lies.
+fn coverage(px: [u8; 3], bare: [f32; 3]) -> f32 {
+    let (mut along, mut span) = (0.0, 0.0);
+    for k in 0..3 {
+        let e = bare[k] - f32::from(INK[k]);
+        along += (bare[k] - f32::from(px[k])) * e;
+        span += e * e;
+    }
+    if span > 1.0 {
+        (along / span).clamp(0.0, 1.0)
+    } else {
+        0.0
     }
 }
 
@@ -282,17 +239,20 @@ fn piece_pixels(d: &Draw, piece: &CoverPiece, k: f64, mut each: impl FnMut(usize
     }
 }
 
-/// Writes the piece the turn `turn` wrote into the screen's page `state`: ink, whatever was bitten there before.
+/// Writes the piece the turn `turn` wrote into the screen's page `state`: fresh ink, whatever was bitten there before
+/// (the paper under it keeps its scorch).
 fn write(state: &mut Vec<Spot>, d: &Draw, piece: &CoverPiece, turn: usize) {
     if state.is_empty() {
         *state = vec![Spot::default(); W * H];
     }
-    let ink = Spot {
-        written: true,
-        taken: 0,
-        turn: u16::try_from(turn).unwrap_or(u16::MAX),
-    };
-    piece_pixels(d, piece, 1.0, |x, y| state[y * W + x] = ink);
+    let (turn, ink) = (u16::try_from(turn).unwrap_or(u16::MAX), INK.map(f32::from));
+    piece_pixels(d, piece, 1.0, |x, y| {
+        let spot = &mut state[y * W + x];
+        spot.written = true;
+        spot.taken = 0;
+        spot.turn = turn;
+        spot.ink = ink;
+    });
 }
 
 /// Inks the piece on `img`, grown `k` times about its anchor, at strength `a`: cover being written.

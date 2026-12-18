@@ -1,11 +1,14 @@
 //! The new look's tests (the Bar Fight look plan): the page lit by its mood as look spike 2 measured it, the pool
-//! following the camera, the mood's vignette, and the frame's emitters lighting the page. They pin relations between
-//! regions and colour families, never one PC's pixels.
+//! following the camera, the mood's vignette, the frame's emitters lighting the page, and a fresh bite's ember. They
+//! pin relations between regions and colour families, never one PC's pixels.
 
 use std::sync::Arc;
 
 use bf_barfight::page::{PAGE_H, PAGE_W};
 
+use bf_core::dmath;
+
+use super::bites::{Bites, EMBER_S, ember};
 use super::camera::{WHOLE, to_page, to_screen};
 use super::lit::{Emitter, World};
 use super::tests::{MATCHES, art, luma};
@@ -222,4 +225,108 @@ fn an_emitter_lights_the_page() {
         .sum::<f64>()
         / 100.0;
     assert!(far < 2.0, "300 units away the paper rises by {far:.2} on average");
+}
+
+/// The channel of `c` that is largest (the first of two as large).
+fn top(c: [f64; 3]) -> usize {
+    (0..3).fold(0, |k, j| if c[j] > c[k] { j } else { k })
+}
+
+#[test]
+fn a_fresh_bite_glows_in_its_shooters_colour() {
+    // on a bite's rim: ember at t + 0.1 s is > 0, its largest channel the shooter colour's largest; at t + 0.9 s and
+    // later it is [0.0; 3] (and before the bite)
+    let colors = art(30).colors.map(|c| c.map(f64::from));
+    let mut rims = 0;
+    for m in MATCHES.iter() {
+        for b in Bites::new(m).done(f64::INFINITY) {
+            let col = colors[b.side.index()];
+            for k in 0..8 {
+                let a = f64::from(k) * dmath::TAU / 8.0;
+                let (ux, uy) = (dmath::cos(a), dmath::sin(a));
+                // along a ray from its middle the edge's radius stays: the rim lies where the edge is 0
+                let off = b.edge(b.x + b.r * ux, b.y + b.r * uy);
+                let (x, y) = (b.x + (b.r - off) * ux, b.y + (b.r - off) * uy);
+                assert!(b.edge(x, y).abs() < 1e-6, "({x}, {y}): {}", b.edge(x, y));
+                let glow = ember(b, x, y, b.t + 0.1, col);
+                assert!(
+                    glow.iter().all(|&v| v > 0.0) && top(glow) == top(col),
+                    "the rim at ({x:.1}, {y:.1}) glows {glow:?} for {col:?}"
+                );
+                for p in [b.t + EMBER_S, b.t + 1.5, b.t + 30.0, b.t - 0.05] {
+                    assert_eq!(ember(b, x, y, p, col), [0.0; 3], "the rim at ({x:.1}, {y:.1}) at {p}");
+                }
+                rims += 1;
+            }
+        }
+    }
+    assert!(rims > 1000, "{rims} rim points");
+    // and the lit page glows there: a bite that lands alone, far from all else that comes on the page for a second, its
+    // rim in the backdrop a tenth of a second on against just after its ember is out, the view a pixel a unit on its
+    // middle
+    let (mut tried, mut rose) = (0, 0);
+    for k in 0..MATCHES.len() {
+        let m = &MATCHES[k];
+        let pic = picture_in(k, MOOD);
+        let bites: Vec<_> = Bites::new(m).done(f64::INFINITY).cloned().collect();
+        for b in &bites {
+            let (t0, t1) = (b.t - 0.01, b.t + 1.0);
+            let far = |x: f64, y: f64, r: f64| (x - b.x) * (x - b.x) + (y - b.y) * (y - b.y) > r * r;
+            let quiet = bites
+                .iter()
+                .filter(|o| (t0..=t1).contains(&o.t) && !std::ptr::eq(*o, b))
+                .all(|o| far(o.x, o.y, b.r + o.r + 40.0))
+                && (m.turns.iter().flat_map(|turn| &turn.writes))
+                    .filter(|w| (t0 - m.clock.bar / 8.0..=t1).contains(&w.t))
+                    .all(|w| far(w.piece.x, w.piece.y, b.r + super::paper::reach(&w.piece) + 10.0))
+                && (m.turns.iter().flat_map(|turn| &turn.marks))
+                    .filter(|mk| (t0..=t1).contains(&mk.t))
+                    .all(|mk| far(mk.x, mk.y, b.r + 1.4 * mk.r + 10.0))
+                && (40.0..PAGE_W - 40.0).contains(&b.x)
+                && (40.0..PAGE_H - 40.0).contains(&b.y);
+            if !quiet {
+                continue;
+            }
+            tried += 1;
+            let view = (b.x, b.y, 1.0);
+            let backdrop = |p: f64| {
+                let d = Draw { pic: &pic, p, view };
+                let mut arr: Img<f32> = Img::new(W, H, 3);
+                World::new(&d, None).backdrop(&mut arr);
+                arr
+            };
+            let (fresh, out) = (backdrop(b.t + 0.1), backdrop(b.t + EMBER_S + 0.05));
+            let col = colors[b.side.index()];
+            let (mut sum, mut n) = ([0.0; 3], 0);
+            let reach = (1.2 * b.r + 2.0) as usize;
+            for sy in 320 - reach..=320 + reach {
+                for sx in 180 - reach..=180 + reach {
+                    let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
+                    if b.edge(x, y).abs() < 1.0 {
+                        let (f, o) = (fresh.px(sx, sy), out.px(sx, sy));
+                        for c in 0..3 {
+                            sum[c] += f64::from(f[c]) - f64::from(o[c]);
+                        }
+                        n += 1;
+                    }
+                }
+            }
+            assert!(n > 20, "{n} rim pixels");
+            let rise = sum.map(|v| v / f64::from(n));
+            assert!(
+                top(rise) == top(col) && rise[top(col)] >= 60.0,
+                "the rim of the bite at ({:.1}, {:.1}) rises by {rise:?} for {col:?}",
+                b.x,
+                b.y
+            );
+            rose += 1;
+            if rose >= 6 {
+                break;
+            }
+        }
+        if rose >= 6 {
+            break;
+        }
+    }
+    assert!(rose >= 6, "{rose} of {tried} lone bites glow on the lit page");
 }
