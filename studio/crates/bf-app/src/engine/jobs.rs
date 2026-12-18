@@ -308,7 +308,10 @@ fn render(
     };
     let winner = fought.winner();
     let opts = job_opts(out_root, ctx.workers(), ctx.config.clip.clone(), speed, fps);
-    let steps = Mutex::new(Steps::default());
+    let steps = Mutex::new(Steps {
+        dive: matches!(fought, Fought::Dive(_)),
+        ..Steps::default()
+    });
     let on = |e: JobEvent| {
         let updates = super::lock(&steps).on(e, Instant::now());
         // A cancelled job's last word is its `Cancelled`, with nothing in between.
@@ -533,6 +536,9 @@ struct Steps {
     passed: BTreeMap<&'static str, String>,
     /// When the last frame count was sent.
     frames_sent: Option<Instant>,
+    /// A Stage Dive job: its over-band check is named `levels` (boxing's name for the loudness line's first
+    /// check), so it fills the fighters-above-the-music line as `band`, and its loudness line needs only `loudness`.
+    dive: bool,
 }
 
 impl Steps {
@@ -602,7 +608,10 @@ impl Steps {
     /// A check's result: a failure marks its line at once; a line is done once every check it needs passed (the
     /// loudness line needs `levels` and `loudness` and shows the `levels` summary, the loop point both loop
     /// checks and shows the picture's). The finished file's line is done when its stage ends.
-    fn check(&mut self, r: CheckResult, out: &mut Vec<JobUpdate>) {
+    fn check(&mut self, mut r: CheckResult, out: &mut Vec<JobUpdate>) {
+        if self.dive && r.name == "levels" {
+            r.name = "band";
+        }
         let Some(key) = step_of_check(r.name) else {
             return;
         };
@@ -611,6 +620,7 @@ impl Steps {
             return;
         }
         let needs: &[&str] = match key {
+            StepKey::Loudness if self.dive => &["loudness"],
             StepKey::Loudness => &["levels", "loudness"],
             StepKey::LoopPoint => &["loop_picture", "loop_audio"],
             StepKey::Verify => return,
@@ -1068,6 +1078,70 @@ mod tests {
                 key: StepKey::Frames,
                 state: StepState::Failed,
                 note: None
+            }]
+        );
+    }
+
+    #[test]
+    fn a_stage_dive_job_notes_its_loudness_and_band_lines() {
+        // Stage Dive's checks before the render, in the order its job reports them: the over-band check is
+        // named `levels`, the LUFS check `loudness`
+        let checks = [
+            ("safezone", "Safe zone fine"),
+            ("pushes_on_grid", "Pushes fine"),
+            ("ko_in_window", "K.O. fine"),
+            ("loop_picture", "Loop picture fine"),
+            ("levels", "Levels: each instrument stands over the band"),
+            ("loudness", "Loudness: the soundtrack is at -14.0 LUFS"),
+            ("loop_audio", "Loop audio fine"),
+        ];
+        let t = Instant::now();
+        let notes = |dive: bool| {
+            let mut s = Steps {
+                dive,
+                ..Steps::default()
+            };
+            let mut all = s.on(JobEvent::Stage(stage::CHECKS), t);
+            for (name, summary) in checks {
+                all.extend(s.on(JobEvent::Check(result(name, true, summary)), t));
+            }
+            all.extend(s.on(JobEvent::Stage(stage::FRAMES), t));
+            let mut q = Queue::new();
+            let id = q.add(spec_of("x"));
+            q.start(id);
+            for u in all {
+                q.apply(id, u);
+            }
+            let job = q.job(id).unwrap();
+            let note = |key: StepKey| job.steps.iter().find(|l| l.key == key).and_then(|l| l.note.clone());
+            (note(StepKey::Loudness), note(StepKey::Band))
+        };
+        // a Stage Dive: the LUFS check notes the loudness line, the over-band check the fighters-above-the-music line
+        assert_eq!(
+            notes(true),
+            (
+                Some("Loudness: the soundtrack is at -14.0 LUFS.".to_string()),
+                Some("Levels: each instrument stands over the band.".to_string())
+            )
+        );
+        // boxing's mapping is unchanged: `levels` notes the loudness line
+        assert_eq!(
+            notes(false),
+            (Some("Levels: each instrument stands over the band.".to_string()), None)
+        );
+        // a failed over-band check marks the band line, not the loudness line
+        let mut s = Steps {
+            dive: true,
+            ..Steps::default()
+        };
+        s.on(JobEvent::Stage(stage::CHECKS), t);
+        let u = s.on(JobEvent::Check(result("levels", false, "Levels: the flute is lost")), t);
+        assert_eq!(
+            u,
+            [JobUpdate::Step {
+                key: StepKey::Band,
+                state: StepState::Failed,
+                note: Some("Levels: the flute is lost.".to_string())
             }]
         );
     }
