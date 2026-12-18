@@ -1491,6 +1491,43 @@ fn a_finished_render_adds_the_fight_to_the_history() {
     assert_eq!(history_saves(&fx), vec![s.vm.history.clone()]);
 }
 
+/// Task 23c: a Free For All's winner is recorded by name whatever side it won on (side 2 on, beyond the two names a
+/// job keeps), with the match in the row's details; a squad's winner is its instrument.
+#[test]
+fn a_free_for_all_won_on_side_two_or_more_records_its_winner() {
+    const FREE_FOR_ALL: &str = include_str!("../../../../fights/dive/free_for_all.toml");
+    let mut s = ready();
+    let mut spec = spec("Flute vs Trumpet");
+    spec.fighters = Some(["FLUTE".to_string(), "TRUMPET".to_string()]);
+    spec.seed = 526;
+    spec.fight_toml = FREE_FOR_ALL.to_string();
+    s.apply(Event::Enqueued { spec });
+    s.apply(job(1, done_at(Some(3), 100)));
+    let row = &s.vm.history.fights[0];
+    assert_eq!(row.winner.as_deref(), Some("TUBA"), "the fourth side's fighter");
+    let dive = row.details.as_ref().and_then(|d| d.dive.clone()).expect("the match");
+    let free_for_all = crate::model::draft::Kind::FreeForAll;
+    assert_eq!(
+        (dive.kind, dive.words()),
+        (free_for_all, "Free for all of 4".to_string())
+    );
+    // the side it won on, mapped through the fight file's sides
+    let ff = bf_core::fightfile::FightFile::parse(FREE_FOR_ALL).unwrap();
+    let pair = ["FLUTE".to_string(), "TRUMPET".to_string()];
+    let name = |side| crate::model::history::winner_name(Some(&ff), &pair, side);
+    assert_eq!(
+        [name(0), name(2), name(4)],
+        [Some("FLUTE".to_string()), Some("VIOLIN".to_string()), None]
+    );
+    const SQUADS: &str = include_str!("../../../../fights/dive/flutes_vs_euphoniums.toml");
+    let ff = bf_core::fightfile::FightFile::parse(SQUADS).unwrap();
+    let pair = ["FLUTE".to_string(), "EUPHONIUM".to_string()];
+    assert_eq!(
+        crate::model::history::winner_name(Some(&ff), &pair, 1),
+        Some("EUPHONIUM".to_string())
+    );
+}
+
 #[test]
 fn rendering_the_same_fight_again_keeps_one_row() {
     let mut s = rendering_with_fighters();

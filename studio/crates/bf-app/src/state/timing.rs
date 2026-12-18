@@ -334,6 +334,7 @@ mod tests {
                 bars: 32,
                 rematch: false,
                 game: bf_core::fightfile::Game::Boxing,
+                dive: None,
             },
             uneven: None,
             stage,

@@ -612,6 +612,8 @@ pub enum Action {
     FilterEpisodes(crate::model::episodes::EpisodeFilter),
     /// Episodes' game chips: only the videos of one game, or of both (`None`).
     FilterEpisodeGame(Option<Game>),
+    /// Episodes' match chips, with the game chip Stage Dive on: only one kind of match, or every kind (`None`).
+    FilterEpisodeKind(Option<crate::model::draft::Kind>),
     /// A row of Episodes clicked (Task 15).
     SelectEpisode(crate::model::episodes::EpisodeKey),
     /// A row's Uploaded tick in Episodes: the history's own; a folder with no row is recorded first (Task 15).
@@ -1080,6 +1082,7 @@ impl AppState {
             a @ (Action::EpisodeSearch(_)
             | Action::FilterEpisodes(_)
             | Action::FilterEpisodeGame(_)
+            | Action::FilterEpisodeKind(_)
             | Action::SelectEpisode(_)
             | Action::TickEpisode { .. }
             | Action::ReopenEpisode(_)

@@ -1,5 +1,6 @@
-//! A Stage Dive request's health (Task 21b): the same test as Balance ([`super::balance::judge`], BL2's step
-//! allowed) on the request's match, on the health lane's threads. Fair: `Event::DiveHealth` with the shares. Not
+//! A Stage Dive request's health (Task 21b), and an autopilot pair's for each kind of match (Task 23c): the same test
+//! as Balance ([`super::balance::judge`]; BL2's squad step is the desk's, so not taken) on the match, its auto fill's
+//! places filled first, on the health lane's threads. Fair: `Event::DiveHealth` with the shares. Not
 //! fair: `Event::HealthFailed` with why, so the request is Can't make. Stopped: `Event::HealthStopped`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -7,18 +8,34 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bf_story::Halt;
 
 use super::balance::{TESTS, judge};
-use crate::engine::fill::Tests;
+use crate::engine::fill::{FILL_TESTS, Tests, needs_fill, places_for};
 use crate::model::draft::Draft;
 use crate::seam::Event;
 
-/// The check of `pair`'s Stage Dive request, whose match is `draft`'s, on `workers` threads.
+/// The check of `pair`'s Stage Dive request, whose match is `draft`'s, on `workers` threads. An autopilot pair's kind
+/// of match (Task 23c) has its places filled by its auto fill first (`fill::needs_fill`), as its videos will be.
 pub fn check(pair: [String; 2], draft: &Draft, workers: usize, cancel: &AtomicBool) -> Event {
+    let fill_tests = Tests {
+        count: FILL_TESTS,
+        workers,
+        cancel,
+    };
+    let mut draft = draft.clone();
+    if needs_fill(&draft) {
+        match places_for(&draft, &fill_tests) {
+            _ if cancel.load(Ordering::SeqCst) => return Event::HealthStopped { pair },
+            Ok(places) => draft.dive.put_places(&places),
+            Err(Halt::Cancelled) => return Event::HealthStopped { pair },
+            Err(Halt::Failed(text)) => return Event::HealthFailed { pair, text },
+        }
+    }
     let tests = Tests {
         count: TESTS,
         workers,
         cancel,
     };
-    match judge(draft, &tests, true) {
+    // no BL2 step: a request is never squads, and an autopilot squad is made as it was tested
+    match judge(&draft, &tests, false) {
         _ if cancel.load(Ordering::SeqCst) => Event::HealthStopped { pair },
         Ok(b) if b.fair => Event::DiveHealth { pair, shares: b.shares },
         Ok(b) => Event::HealthFailed {
@@ -78,7 +95,7 @@ mod tests {
             workers: 1,
             cancel: &cancel,
         };
-        let b = judge(&team(), &tests, true).expect("judged");
+        let b = judge(&team(), &tests, false).expect("judged");
         match answer {
             Event::DiveHealth { pair: p, shares } => {
                 assert!(b.fair);

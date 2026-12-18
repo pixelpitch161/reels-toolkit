@@ -130,8 +130,16 @@ where
     }
 }
 
+/// Whether `draft` is a Stage Dive whose auto fill has places to fill: a place its kind uses says Add, and the fill
+/// is Fairest or Same family (the autopilot's matches, Task 23c).
+pub fn needs_fill(draft: &Draft) -> bool {
+    draft.game == Game::StageDive
+        && draft.dive.fill != Fill::Hand
+        && draft.dive.places_in_use().iter().any(Option::is_none)
+}
+
 /// The places of the draft's auto fill, from the fighters [`offered`].
-fn places_for(draft: &Draft, tests: &Tests) -> Result<Vec<String>, Halt> {
+pub(crate) fn places_for(draft: &Draft, tests: &Tests) -> Result<Vec<String>, Halt> {
     if draft.game != Game::StageDive {
         return Err(Halt::Failed(NOT_A_DIVE.to_string()));
     }

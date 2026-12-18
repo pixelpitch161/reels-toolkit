@@ -97,6 +97,23 @@ pub fn result_words(s: &StoryView, names: &[String; 2]) -> String {
     }
 }
 
+/// Who won, as the review wall's winner line says it: "Flute wins"; a Stage Dive's winners named as its result words
+/// name them (design 8.5): a squad's or a mixed pair's side ("FLUTES win", "FLUTE + CLARINET win"), a one on one's or
+/// a Free For All's fighter ("TUBA wins", on whatever side it is). `None` without a winner.
+pub fn winner_words(s: &StoryView, names: &[String; 2]) -> Option<String> {
+    let w = s.winner?;
+    if s.game == Game::StageDive
+        && let Some(d) = &s.dive
+    {
+        let side = d.sides.get(w)?;
+        return Some(match d.kind {
+            Kind::Squads | Kind::Pairs => format!("{side} win"),
+            Kind::Duel | Kind::FreeForAll => format!("{side} wins"),
+        });
+    }
+    names.get(w).map(|name| format!("{name} wins"))
+}
+
 /// A Stage Dive's result line, its sides named as its match names them (design 8.5): squads and mixed pairs give the
 /// fighters each side has left and the K.O. turn ("FLUTES win 3 v 0 · K.O. turn 13"), a one on one its rounds
 /// ("TRUMPET wins 2-1"), a Free For All its winner ("TUBA wins the Free For All"); "No K.O." without a winner.
@@ -522,5 +539,33 @@ mod tests {
         let mut s = crate::seam::sample::dive_story(7);
         s.dive = None;
         assert_eq!(result_words(&s, &names), "Flute wins by 1 HP · K.O. 0:52.0");
+    }
+
+    /// Task 23c: the review wall's winner line names a Stage Dive's winners as its result words do: a squad's or a
+    /// mixed pair's side, a one on one's or a Free For All's fighter on whatever side it is.
+    #[test]
+    fn the_wall_names_stage_dive_winners() {
+        let names = ["Flute".to_string(), "Euphonium".to_string()];
+        let mut s = crate::seam::sample::dive_story(7);
+        assert_eq!(winner_words(&s, &names).as_deref(), Some("FLUTES win"));
+        let d = s.dive.as_mut().expect("facts");
+        d.kind = Kind::Pairs;
+        d.sides = vec!["FLUTE + CLARINET".to_string(), "TUBA + TRUMPET".to_string()];
+        s.winner = Some(1);
+        assert_eq!(winner_words(&s, &names).as_deref(), Some("TUBA + TRUMPET win"));
+        let d = s.dive.as_mut().expect("facts");
+        d.kind = Kind::FreeForAll;
+        d.sides = ["FLUTE", "CELLO", "TUBA", "HARP"].map(str::to_string).to_vec();
+        s.winner = Some(3);
+        assert_eq!(winner_words(&s, &names).as_deref(), Some("HARP wins"));
+        s.dive.as_mut().expect("facts").kind = Kind::Duel;
+        s.winner = Some(1);
+        assert_eq!(winner_words(&s, &names).as_deref(), Some("CELLO wins"));
+        s.winner = None;
+        assert_eq!(winner_words(&s, &names), None);
+        // boxing's: the pair's name
+        let mut s = crate::seam::sample::stories().swap_remove(0);
+        s.winner = Some(1);
+        assert_eq!(winner_words(&s, &names).as_deref(), Some("Euphonium wins"));
     }
 }

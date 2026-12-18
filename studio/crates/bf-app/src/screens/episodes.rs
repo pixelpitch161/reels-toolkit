@@ -2,10 +2,11 @@
 //! its filters and search, and a side panel for the selected fight.
 //!
 //! Layout, in the window between the toolbar and the status bar: a bar 48 tall (the search "Search episodes", the
-//! chips "All {n}", "Not uploaded {n}", "Asked for {n}", "This week {n}", the game chips "Boxing" and "Bar Fight",
-//! and at the right the note that the episodes from before the app are here too), the column names, the rows (48
-//! tall: cover, pair, Mode, winner and HP left, seed, arena · theme (a Bar Fight's theme only), made, asked, the
-//! Uploaded tick) and a line on how to reopen; the side panel (360 wide) at the right: cover, title, seed and date,
+//! chips "All {n}", "Not uploaded {n}", "Asked for {n}", "This week {n}", the game chips "Boxing", "Bar Fight" and
+//! "Stage Dive" (with Stage Dive on, its match chips "1 v 1", "Squads", "Pairs", "Free for all"), and at the right
+//! the note that the episodes from before the app are here too), the column names, the rows (48 tall: cover, pair,
+//! Mode (a Stage Dive's match under its name), winner and HP left, seed, arena · theme (a Bar Fight's theme only),
+//! made, asked, the Uploaded tick) and a line on how to reopen; the side panel (360 wide) at the right: cover, title, seed and date,
 //! the tick, Fight, Story, Show, Asked by, Video, and Reopen (Enter), Rematch, Post, Show file, Delete (asked once).
 //!
 //! Double-click or Enter reopens the selected fight (never while a text field has the keyboard, nor while another
@@ -22,7 +23,7 @@ use egui::{
 use bf_core::fightfile::Game;
 
 use super::requests::{key_cap, now};
-use crate::model::draft::{GAMES, game_name};
+use crate::model::draft::{GAMES, Kind, game_name};
 use crate::model::episodes::{EpisodeFilter, EpisodeRow, episodes, listed};
 use crate::model::history::FightRecord;
 use crate::state::episodes::{why_not_post, why_not_reopen};
@@ -74,6 +75,16 @@ const COLUMNS: [(&str, f32); 9] = [
     ("Asked", 60.0),
     ("Uploaded", 70.0),
 ];
+/// A match chip's words in Episodes' bar.
+fn kind_chip(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Duel => "1 v 1",
+        Kind::Squads => "Squads",
+        Kind::Pairs => "Pairs",
+        Kind::FreeForAll => "Free for all",
+    }
+}
+
 /// A fighter the roster does not know.
 const UNKNOWN: [u8; 3] = [0x80, 0x80, 0x80];
 
@@ -171,7 +182,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let now = now(ui.ctx());
     let rows = episodes(&vm.history, &vm.library.entries);
     let view = &vm.episodes;
-    let shown = listed(&rows, view.filter, view.game, &view.search, &vm.history, now);
+    let shown = listed(&rows, view.filter, view.mode(), &view.search, &vm.history, now);
     let selected = view.selected.as_ref().and_then(|k| rows.iter().find(|r| &r.key() == k));
 
     // Enter reopens the selected fight; never from a text field or another focused control
@@ -216,6 +227,16 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         let on = view.game == Some(game);
         if buttons::toggle(&mut top, game_name(game), on).clicked() {
             out.push(Action::FilterEpisodeGame((!on).then_some(game)));
+        }
+    }
+    // with Stage Dive on, its match chips: one kind's videos, or (clicked again) every kind's
+    if view.game == Some(Game::StageDive) {
+        top.add_space(8.0);
+        for kind in Kind::ALL {
+            let on = view.kind == Some(kind);
+            if buttons::toggle(&mut top, kind_chip(kind), on).clicked() {
+                out.push(Action::FilterEpisodeKind((!on).then_some(kind)));
+            }
         }
     }
     top.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -374,8 +395,18 @@ fn episode_row(ui: &mut Ui, vm: &ViewModel, row: &EpisodeRow, chosen: bool, out:
                     .color(colour),
             );
         });
-        cell(cells, mode_w, |ui| {
-            plain(ui, RichText::new(game_name(row.game)).font(small()).color(MUTED));
+        // a Stage Dive's match under its game: "Stage Dive", "Squads 3 v 3"
+        cell(cells, mode_w, |ui| match &row.dive {
+            Some(dive) if row.game == Game::StageDive => {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    plain(ui, RichText::new(game_name(row.game)).font(small()).color(MUTED));
+                    plain(ui, RichText::new(dive.words()).font(small()).color(MUTED));
+                });
+            }
+            _ => {
+                plain(ui, RichText::new(game_name(row.game)).font(small()).color(MUTED));
+            }
         });
         cell(cells, winner_w, |ui| match &row.winner {
             Some(w) => {

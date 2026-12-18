@@ -14,7 +14,7 @@ use chrono::{Datelike as _, Days, NaiveDate, NaiveDateTime, NaiveTime};
 use serde::{Deserialize, Serialize};
 
 use crate::model::JobId;
-use crate::model::draft::{Draft, is_default};
+use crate::model::draft::{Draft, Fill, Kind, is_default};
 use crate::model::health::{self, Health};
 use crate::model::history::{History, RequestLink};
 use crate::model::requests::{Extra, Pair, RequestKind, RequestRow, RequestState, split_fight, state_of};
@@ -213,11 +213,48 @@ pub struct PairShow {
     /// or mood (`venue` and `mood` are the draft's own, unused). Left out of a boxing pair's saved run.
     #[serde(default, skip_serializing_if = "is_default")]
     pub game: Game,
+    /// A Stage Dive pair's match chip: the kind its videos are made as and who fills their extra places (design 8.6,
+    /// AP4). Only a Stage Dive pair has one, so a run saved before it is saved as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dive: Option<MatchChip>,
+}
+
+/// A Stage Dive pair's match chip on the run plan (design 8.6, AP4): the kind of match its videos are made as, which
+/// starts on the pair's fairest kind, and the auto fill of the extra places (mixed pairs' partners, a Free For All's
+/// others).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct MatchChip {
+    pub kind: Kind,
+    /// Same family (the default) or Fairest; never by hand, as nobody is there to pick.
+    pub fill: Fill,
+}
+
+impl Default for MatchChip {
+    /// Squads (the setup sheet's own start), their places (none) filled from the same family.
+    fn default() -> MatchChip {
+        MatchChip {
+            kind: Kind::Squads,
+            fill: Fill::SameFamily,
+        }
+    }
+}
+
+/// The fills the match chip's menu offers, in its order: Same family (the default) and Fairest.
+pub const CHIP_FILLS: [Fill; 2] = [Fill::SameFamily, Fill::Fairest];
+
+/// A fill's name on the match chip's menu.
+pub fn fill_name(fill: Fill) -> &'static str {
+    match fill {
+        Fill::Hand => "By hand",
+        Fill::Fairest => "Fairest",
+        Fill::SameFamily => "Same family",
+    }
 }
 
 /// The key of a pair's card picture on the plan. The card shows the two fighters in the arena
 /// (with the mood in the Main Event) and REMATCH when it is one; theme and tempo don't show, so
-/// changing them keeps the picture. A Bar Fight's card has no arena: its game stands in for it.
+/// changing them keeps the picture. A Bar Fight's card has no arena: its game stands in for it, and a Stage Dive's
+/// match chip with it.
 pub fn card_key(fighters: &[String; 2], show: &PairShow) -> u64 {
     use std::hash::{DefaultHasher, Hash as _, Hasher as _};
     let mut hasher = DefaultHasher::new();
@@ -226,7 +263,9 @@ pub fn card_key(fighters: &[String; 2], show: &PairShow) -> u64 {
             let mood = (show.venue == VENUES[1]).then_some(show.mood.as_str());
             (fighters, show.venue.as_str(), mood, show.rematch).hash(&mut hasher);
         }
-        Game::BarFight | Game::StageDive => (fighters, show.game.word(), show.rematch).hash(&mut hasher),
+        Game::BarFight => (fighters, show.game.word(), show.rematch).hash(&mut hasher),
+        // a Stage Dive's card shows its match's line-up
+        Game::StageDive => (fighters, show.game.word(), show.dive, show.rematch).hash(&mut hasher),
     }
     hasher.finish()
 }
@@ -1132,6 +1171,7 @@ mod tests {
                 tempo_bpm: 120.0,
                 theme: s(theme),
                 handicap: vec![1.0, 1.0],
+                dive: None,
             }),
             video: Some(VideoFacts {
                 game: bf_core::fightfile::Game::Boxing,
@@ -1180,6 +1220,7 @@ mod tests {
                 bars: 32,
                 rematch: false,
                 game: Game::Boxing,
+                dive: None,
             },
             uneven: None,
             stage,

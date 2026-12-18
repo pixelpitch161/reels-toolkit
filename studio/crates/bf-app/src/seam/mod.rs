@@ -451,7 +451,8 @@ pub enum Event {
         total: u64,
     },
     /// The find of pair `pair` of run `run` ended: the handicap it used, the balance figures when it balanced, the
-    /// fights that fit (as the desk's list would show them, best first), the seeds checked and the pair's captions.
+    /// fights that fit (as the desk's list would show them, best first), the seeds checked, the pair's captions and a
+    /// Stage Dive's filled places.
     Found {
         run: u64,
         pair: usize,
@@ -460,6 +461,8 @@ pub enum Event {
         fits: Vec<StoryView>,
         checked: u64,
         captions: CaptionTexts,
+        /// The places an autopilot Stage Dive's auto fill put in, in order (Task 23c); empty when it filled none.
+        places: Vec<String>,
     },
     /// The find of pair `pair` of run `run` could not be made, with why in words.
     FindFailed {

@@ -19,6 +19,9 @@
 //! it go on. The pause outlives the find: a find asked for while paused waits from the start. `StopFinding` ends the
 //! find (`FindStopped`). A draft that is no fight answers `FindFailed` in words.
 //!
+//! **An autopilot Stage Dive** (Task 23c) whose places its auto fill fills has them filled before anything else
+//! (`dive::finder::fill`, paused and stopped as the balance is); `Found.places` hands them back for its video.
+//!
 //! **Plan cards.** `PlanCard` is answered on a thread of its own with the pair's title card, made as `DescribeFight`
 //! makes it (`None` when the draft is no fight).
 
@@ -360,10 +363,28 @@ impl Worker {
         }
     }
 
+    /// An autopilot Stage Dive's places, filled by its auto fill (`dive::finder::fill`); or the find's answer when it
+    /// ends here (stopped, or the fill could not be made).
+    fn dive_places(&self, ctx: &Ctx, draft: &mut Draft, workers: usize) -> Result<Vec<String>, Box<Event>> {
+        let go_on = || self.go_on(ctx);
+        dive::finder::fill(draft, workers, &go_on).map_err(|e| {
+            Box::new(match e {
+                dive::finder::NotFair::Stopped => self.stopped_event(),
+                dive::finder::NotFair::Failed(text) => self.failed_event(text),
+            })
+        })
+    }
+
     /// The find, and its answer.
     fn find(&self, ctx: &Ctx, mut draft: Draft, balance: bool, filters: &FilterSpec, limits: Limits) -> Event {
         let workers = || limits.threads.max(1);
         let seeds = limits.seeds.max(1);
+
+        // an autopilot Stage Dive's places, filled first: its balance, search and video are of that match
+        let places = match self.dive_places(ctx, &mut draft, workers()) {
+            Ok(places) => places,
+            Err(answer) => return *answer,
+        };
 
         // the handicap: found, or the draft's; a Stage Dive's balance is its fairness test (`dive::finder`)
         let found = if draft.game == Game::StageDive {
@@ -460,6 +481,7 @@ impl Worker {
             fits,
             checked: next_seed - 1,
             captions: convert::caption_texts(&super::content::drafted_captions(&draft)),
+            places,
         }
     }
 }
@@ -543,11 +565,13 @@ mod tests {
             fits,
             checked,
             captions,
+            places,
         } = end
         else {
             panic!("not found: {end:?}")
         };
         assert_eq!((run, pair, handicap, stats), (3, 1, KIT, None));
+        assert!(places.is_empty(), "a boxing find fills no places");
         assert!(!fits.is_empty() && fits.len() <= WANT_FITS, "{}", fits.len());
         // the find checks the seeds it was given, however many fit before
         assert_eq!(checked, TEST_SEEDS, "{} fit", fits.len());

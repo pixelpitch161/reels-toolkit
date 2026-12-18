@@ -161,7 +161,7 @@ pub struct Draft {
 
 /// The kinds of a Stage Dive (design 5.1), as the setup sheet names them: one on one (best of three), squads, mixed
 /// pairs and a Free For All. Each is the [`bf_core::fightfile::DIVE_KINDS`] word of its name.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     /// One fighter a side, best of three rounds.
@@ -176,6 +176,9 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Every kind, in the setup sheet's order (the autopilot's match chip lists them so).
+    pub const ALL: [Kind; 4] = [Kind::Duel, Kind::Squads, Kind::Pairs, Kind::FreeForAll];
+
     /// The kind's word in a fight file (`stage_dive.kind`).
     pub fn word(self) -> &'static str {
         match self {
@@ -188,9 +191,7 @@ impl Kind {
 
     /// The kind a fight-file word names, if any.
     pub fn from_word(word: &str) -> Option<Kind> {
-        [Kind::Duel, Kind::Squads, Kind::Pairs, Kind::FreeForAll]
-            .into_iter()
-            .find(|k| k.word() == word)
+        Kind::ALL.into_iter().find(|k| k.word() == word)
     }
 }
 
@@ -205,7 +206,7 @@ pub struct Place {
 }
 
 /// Who fills the extra places (design 8.3): the owner by hand (XF1), or an auto option (XF2, XF3).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Fill {
     /// Each empty place says Add, and the owner picks.
@@ -604,12 +605,7 @@ impl DiveDraft {
 
     /// The match in one line, as the Match row sums it up: "Squads 3 v 3 · 7 × 7 · Arrow, moved".
     pub fn summary(&self) -> String {
-        let kind = match self.kind {
-            Kind::Duel => "1 v 1".to_string(),
-            Kind::Squads => format!("Squads {} v {}", self.counts[0], self.counts[1]),
-            Kind::Pairs => "Pairs 2 v 2".to_string(),
-            Kind::FreeForAll => format!("Free for all of {}", self.players),
-        };
+        let kind = self.match_words();
         let n = self.stage_side();
         let start = match (&self.start, self.moved_from) {
             (Start::Hand(_), Some(from)) => format!("{}, moved", from.name()),
@@ -617,6 +613,46 @@ impl DiveDraft {
             _ => self.choice().map_or("Line", StartChoice::name).to_string(),
         };
         format!("{kind} · {n} × {n} · {start}")
+    }
+
+    /// The kind and its head count in words, as the Match row and Episodes' Mode column say them (`match_words`).
+    pub fn match_words(&self) -> String {
+        match_words(self.kind, &self.side_counts())
+    }
+
+    /// Puts `places` (one name for each place the kind uses, in order: what an auto fill gave) in the places, each
+    /// keeping its lock.
+    pub fn put_places(&mut self, places: &[String]) {
+        if self.places.len() < places.len() {
+            self.places.resize(places.len(), Place::default());
+        }
+        for (place, name) in self.places.iter_mut().zip(places) {
+            place.name = Some(name.clone());
+        }
+    }
+
+    /// A match the autopilot makes (design 8.6): squads of three a side (a Free For All of four), the extra places
+    /// left for `fill` to fill, the stage on Auto, the fighters on the dice rolled from `roll`.
+    pub fn rolled(kind: Kind, fill: Fill, roll: u64) -> DiveDraft {
+        let mut d = DiveDraft {
+            kind,
+            fill,
+            ..DiveDraft::default()
+        };
+        d.start_from(StartChoice::Dice, roll);
+        d
+    }
+}
+
+/// A Stage Dive's kind and head count in words, from each side's head count (`heads`): "1 v 1", "Squads 3 v 3",
+/// "Pairs 2 v 2", "Free for all of 4".
+pub fn match_words(kind: Kind, heads: &[u8]) -> String {
+    let head = |i: usize| heads.get(i).copied().unwrap_or(0);
+    match kind {
+        Kind::Duel => "1 v 1".to_string(),
+        Kind::Squads => format!("Squads {} v {}", head(0), head(1)),
+        Kind::Pairs => "Pairs 2 v 2".to_string(),
+        Kind::FreeForAll => format!("Free for all of {}", heads.len()),
     }
 }
 
@@ -715,6 +751,11 @@ fn bars_bpm(bars: u32) -> f64 {
 }
 
 impl Draft {
+    /// A Stage Dive's kind of match; `None` in the other games (what a rematch keeps beside the pair and the game).
+    pub fn dive_kind(&self) -> Option<Kind> {
+        (self.game == Game::StageDive).then_some(self.dive.kind)
+    }
+
     /// The tempo in beats per minute: [`Draft::game_bars`] whole bars of four beats in 61 s, snapped by the engine's
     /// own rule (`bf_core::grid::loop_bpm`), so the app and the engine always agree on it.
     pub fn tempo_bpm(&self) -> f64 {

@@ -21,6 +21,7 @@ fn uploaded_flute_tuba(s: &mut AppState, theme: &str, venue: &str, made: u64) {
         tempo_bpm: 130.0,
         theme: theme.to_string(),
         handicap: vec![1.0, 1.0],
+        dive: None,
     };
     let id =
         s.vm.history

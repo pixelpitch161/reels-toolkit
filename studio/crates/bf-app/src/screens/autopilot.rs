@@ -6,9 +6,10 @@
 //! pushes `Action::Autopilot(..)` and `Action::Go(View::Review)`; the run itself is `state::autopilot`'s.
 //!
 //! Layout, inside the workspace: 20 at the top and 32 at the sides, in one scroll area. The plan: the request rows on
-//! the left (55 % of the width; each pair's row has its Boxing / Bar Fight switch, "Made as", before how many ask),
-//! how far it may go, when it renders, Start and Start by itself on the right; under both the run plan (a Bar
-//! Fight's Arena and Mood cells a dash), its house rules and their table when open. Running: a header with the start
+//! the left (55 % of the width; each pair's row has its Boxing / Bar Fight / Stage Dive switch, "Made as", before how
+//! many ask), how far it may go, when it renders, Start and Start by itself on the right; under both the run plan (a
+//! Bar Fight's Arena and Mood cells a dash; a Stage Dive's match chip in its Arena cell, its Mood a dash), its house
+//! rules and their table when open. Running: a header with the start
 //! time, a progress bar, one row per pair with its four steps, then when it renders, Review and Stop the run. The
 //! summary: one card per video, the things for you, the requests answered and the next run.
 
@@ -20,11 +21,14 @@ use egui::{
 };
 
 use crate::model::View;
+use crate::model::autopilot::fill_name;
 use crate::model::autopilot::{
-    FIND_SEEDS_RANGE, FindLimits, PairShow, Phase, PostRule, Rule, Run, RunPair, SelfStart, Stage, Trust, When,
-    card_key, clock_words, post_words,
+    CHIP_FILLS, FIND_SEEDS_RANGE, FindLimits, MatchChip, PairShow, Phase, PostRule, Rule, Run, RunPair, SelfStart,
+    Stage, Trust, When, card_key, clock_words, post_words,
 };
-use crate::model::draft::{GAMES, MOOD_NAMES, VENUE_NAMES, game_name, game_tempo, mood_name, venue_name};
+use crate::model::draft::{
+    DiveDraft, GAMES, Kind, MOOD_NAMES, VENUE_NAMES, game_name, game_tempo, mood_name, venue_name,
+};
 use crate::model::health::{self, Health};
 use crate::model::history::FightRecord;
 use crate::model::requests::{RequestKind, split_fight};
@@ -961,8 +965,8 @@ fn plan_row(
         (None, false) => "Added by you",
     };
     let words = match show.game {
-        Game::Boxing | Game::StageDive => words.to_string(),
-        Game::BarFight => format!("{words} · {}", game_name(show.game)),
+        Game::Boxing => words.to_string(),
+        Game::BarFight | Game::StageDive => format!("{words} · {}", game_name(show.game)),
     };
     two_lines(
         &mut c,
@@ -985,13 +989,18 @@ fn plan_row(
         CARD_THUMB,
         &format!("Title card of {title}"),
     );
-    // a Bar Fight has no arena or mood: a dash in each
-    if show.game == Game::BarFight {
-        for k in [2, 3] {
-            plain(&mut child(k), RichText::new("—").font(body()).color(MUTED));
+    // a Bar Fight has no arena or mood: a dash in each; a Stage Dive its match chip in the arena's place
+    match (show.game, show.dive) {
+        (Game::StageDive, Some(chip)) => {
+            match_chip(vm, fighters, &title, chip, &mut child(2), out);
+            plain(&mut child(3), RichText::new("—").font(body()).color(MUTED));
         }
-    } else {
-        arena_and_mood(i, &title, show, child, out);
+        (Game::Boxing, _) => arena_and_mood(i, &title, show, child, out),
+        _ => {
+            for k in [2, 3] {
+                plain(&mut child(k), RichText::new("—").font(body()).color(MUTED));
+            }
+        }
     }
     let mut c = child(4);
     let w = c.available_width().min(170.0);
@@ -1025,6 +1034,50 @@ fn plan_row(
         tag(&mut c, "REMATCH");
     } else {
         plain(&mut c, RichText::new("Standard").font(body()).color(MUTED));
+    }
+}
+
+/// The match chip of a Stage Dive pair (design 8.6, AP4): it shows the kind its videos are made as ("Squads 3 v 3",
+/// with the fill for a kind that has places: "Pairs 2 v 2 · Same family"); its menu lists each kind with its health,
+/// the ones that can't be made greyed out, then the two fills.
+fn match_chip(vm: &ViewModel, fighters: &[String; 2], title: &str, chip: MatchChip, c: &mut Ui, out: &mut Vec<Action>) {
+    let names = pair_names(fighters, None);
+    let words = |kind: Kind| DiveDraft::rolled(kind, chip.fill, 0).match_words();
+    let mut items: Vec<(String, bool)> = (Kind::ALL.iter())
+        .map(|&kind| {
+            let h = vm.kind_health(fighters, kind, chip.fill);
+            let fair = !matches!(h, Health::CantMake { .. } | Health::NotInApp { .. });
+            (
+                format!("{} · {}", words(kind), health::line(&h, [&names[0], &names[1]])),
+                fair,
+            )
+        })
+        .collect();
+    items.extend(CHIP_FILLS.map(|fill| (format!("Fill: {}", fill_name(fill)), true)));
+    let value = match chip.kind {
+        Kind::Duel | Kind::Squads => words(chip.kind),
+        Kind::Pairs | Kind::FreeForAll => format!("{} · {}", words(chip.kind), fill_name(chip.fill)),
+    };
+    let chosen = Kind::ALL.iter().position(|&k| k == chip.kind).unwrap_or(0);
+    let w = c.available_width().min(200.0);
+    let picked = buttons::dropdown_greyed(c, &format!("Match for {title}"), &value, &items, chosen, w);
+    let fighters = fighters.clone();
+    match picked {
+        Some(k) if k < Kind::ALL.len() => push(
+            out,
+            AutopilotAction::SetMatchKind {
+                fighters,
+                kind: Kind::ALL[k],
+            },
+        ),
+        Some(k) => push(
+            out,
+            AutopilotAction::SetMatchFill {
+                fighters,
+                fill: CHIP_FILLS[k - Kind::ALL.len()],
+            },
+        ),
+        None => {}
     }
 }
 

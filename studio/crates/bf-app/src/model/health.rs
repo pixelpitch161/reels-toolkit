@@ -5,7 +5,7 @@ use bf_core::fightfile::Game;
 use serde::{Deserialize, Serialize};
 
 use crate::model::balance::BalanceStats;
-use crate::model::draft::is_default;
+use crate::model::draft::{Fill, Kind, is_default};
 use crate::model::requests::{Extra, Pair, RequestRow};
 
 /// How a request's pair would do as a video, in the words the desk shows.
@@ -180,6 +180,69 @@ pub fn dive_key(extra: &Extra) -> Option<String> {
     }
 }
 
+/// One kind of a Stage Dive pair's match, as the autopilot's match chip tests it and the health book keys it (Task
+/// 23c): "kind: duel", "kind: squads", and with the fill that fills its places "kind: pairs, same_family",
+/// "kind: free_for_all, fairest". Never a Stage Dive request's key ([`dive_key`]).
+pub fn chip_key(kind: Kind, fill: Fill) -> String {
+    match kind {
+        Kind::Duel | Kind::Squads => format!("kind: {}", kind.word()),
+        Kind::Pairs | Kind::FreeForAll => {
+            let fill = match fill {
+                Fill::Hand => "hand",
+                Fill::Fairest => "fairest",
+                Fill::SameFamily => "same_family",
+            };
+            format!("kind: {}, {fill}", kind.word())
+        }
+    }
+}
+
+/// The health of the pair's Stage Dive match `dive` (a [`dive_key`] or a [`chip_key`]): Checking while its check
+/// runs (`running`), Can't make with the words of a check that could not finish or of a match that isn't fair, Fair
+/// from its shares, else Not checked yet.
+pub fn match_health(
+    pair: &[String; 2],
+    dive: &str,
+    book: &HealthBook,
+    running: Option<(&[String; 2], Game, Option<&str>)>,
+    version: &str,
+) -> Health {
+    if running == Some((pair, Game::StageDive, Some(dive))) {
+        return Health::Checking;
+    }
+    match book.get_match(pair, dive, version) {
+        Some(HealthRow {
+            failed: Some(words), ..
+        }) => Health::CantMake { reason: words.clone() },
+        Some(r) => judge_dive(r),
+        None => Health::Unchecked,
+    }
+}
+
+/// How far a fair health is from an even share: half the gap between the side that wins least and the one that
+/// wins most (for two sides, the left side's distance from 50 percent); `None` for a health that isn't fair.
+pub fn unevenness(h: &Health) -> Option<f64> {
+    match *h {
+        Health::Fair { left_share } => Some((left_share - 0.5).abs()),
+        Health::FairAll { least, most } => Some((most - least) / 2.0),
+        _ => None,
+    }
+}
+
+/// Of `kinds` with their health, the fairest: the fair one nearest an even share ([`unevenness`]), the earlier on a
+/// tie; `None` when none is fair.
+pub fn fairest_kind(kinds: &[(Kind, Health)]) -> Option<Kind> {
+    let mut best: Option<(Kind, f64)> = None;
+    for (kind, h) in kinds {
+        if let Some(u) = unevenness(h)
+            && best.is_none_or(|(_, b)| u < b)
+        {
+            best = Some((*kind, u));
+        }
+    }
+    best.map(|(kind, _)| kind)
+}
+
 /// A fair Stage Dive match from its shares (Task 21b): two sides as Fair with the left side's share, a Free For All
 /// as Fair from the least to the most a fighter wins.
 pub fn fair_dive(shares: &[f64]) -> Health {
@@ -218,20 +281,16 @@ pub fn health_in(
         Pair::Fighters(pair) => pair,
         Pair::Missing(name) => return Health::NotInApp { name: name.clone() },
     };
-    let dive = dive_key(&row.extra);
-    let game = if dive.is_some() { Game::StageDive } else { game };
-    if running == Some((pair, game, dive.as_deref())) {
+    if let Some(dive) = dive_key(&row.extra) {
+        return match_health(pair, &dive, book, running, version);
+    }
+    if running == Some((pair, game, None)) {
         return Health::Checking;
     }
-    let found = match &dive {
-        Some(dive) => book.get_match(pair, dive, version),
-        None => book.get_in(pair, game, version),
-    };
-    match found {
+    match book.get_in(pair, game, version) {
         Some(HealthRow {
             failed: Some(words), ..
         }) => Health::CantMake { reason: words.clone() },
-        Some(r) if dive.is_some() => judge_dive(r),
         Some(r) => judge(&r.stats),
         None => Health::Unchecked,
     }

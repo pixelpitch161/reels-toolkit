@@ -440,21 +440,20 @@ impl AppState {
             JobUpdate::Done {
                 winner, finished_at, ..
             } => self.vm.queue.job(id).and_then(|job| {
-                // the tempo, theme and handicap from the job's own fight file (a file that does not read gives
-                // none: the row is then known by its fighters and seed only)
-                let details = bf_core::fightfile::FightFile::parse(&job.spec.fight_toml)
-                    .ok()
-                    .map(|ff| crate::model::history::FightDetails {
-                        tempo_bpm: ff.tempo_bpm,
-                        theme: ff.music.theme.clone(),
-                        handicap: ff.handicap.clone(),
-                        game: ff.game,
-                    });
+                // the tempo, theme, handicap (and a Stage Dive's match) from the job's own fight file (a file that
+                // does not read gives none: the row is then known by its fighters and seed only); the winner by name,
+                // whatever side it won on (a Free For All's third fighter on included)
+                let ff = bf_core::fightfile::FightFile::parse(&job.spec.fight_toml).ok();
+                let winner = winner.and_then(|side| {
+                    let fighters = job.spec.fighters.as_ref()?;
+                    crate::model::history::winner_name(ff.as_ref(), fighters, side)
+                });
+                let details = ff.as_ref().map(crate::model::history::FightDetails::of);
                 let facts = job.spec.facts.clone();
                 job.spec
                     .fighters
                     .clone()
-                    .map(|f| (f, job.spec.seed, details, *winner, *finished_at, facts))
+                    .map(|f| (f, job.spec.seed, details, winner, *finished_at, facts))
             }),
             _ => None,
         };
@@ -471,7 +470,6 @@ impl AppState {
             // Review Focus 4: whatever the end, the queue goes on.
             self.save_and_run_next(fx);
             if let Some((fighters, seed, details, winner, made, facts)) = finished {
-                let winner = winner.and_then(|side| fighters.get(side).cloned());
                 let row = self.vm.history.record_with(fighters, seed, details, winner, made);
                 if let Some(facts) = facts {
                     self.vm.history.set_video(row, VideoFacts { folder, ..facts });
@@ -530,12 +528,7 @@ impl AppState {
         let Ok(mut ff) = bf_core::fightfile::FightFile::parse(&spec.fight_toml) else {
             return own();
         };
-        let details = crate::model::history::FightDetails {
-            tempo_bpm: ff.tempo_bpm,
-            theme: ff.music.theme.clone(),
-            handicap: ff.handicap.clone(),
-            game: ff.game,
-        };
+        let details = crate::model::history::FightDetails::of(&ff);
         let show = spec
             .show
             .unwrap_or_else(|| crate::model::draft::ShowChoices::of(&self.vm.settings));

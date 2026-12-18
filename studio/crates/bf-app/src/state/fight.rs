@@ -284,7 +284,7 @@ impl AppState {
     pub(crate) fn card_facts(&self) -> (bool, crate::seam::IntroPlan) {
         let d = &self.vm.draft;
         (
-            self.vm.show_choices().rematch_text && self.vm.history.has_uploaded(&d.fighters, d.game),
+            self.vm.show_choices().rematch_text && self.vm.history.has_uploaded(&d.fighters, d.game, d.dive_kind()),
             self.intro_plan(self.vm.show_choices().intro, &self.vm.draft.fighters, None),
         )
     }

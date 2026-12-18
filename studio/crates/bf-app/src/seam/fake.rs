@@ -660,6 +660,7 @@ impl Engine {
                 fits,
                 checked,
                 captions: sample::captions(),
+                places: Vec::new(),
             },
         ));
         items
