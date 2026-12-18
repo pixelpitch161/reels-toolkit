@@ -1,0 +1,12 @@
+[package]
+name = "spr"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+bf-picture = { path = "../../../../crates/bf-picture" }
+
+[profile.release]
+opt-level = 3
+
+[workspace]

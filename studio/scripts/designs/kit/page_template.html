@@ -1,0 +1,204 @@
+<title>__TITLE__</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Condensed:wght@600;700&display=swap">
+<style>
+/* Layout: a dense Ball Studio review sheet. Reference row, then four groups of design cards; each card is a dark stage (close-up, ball, VS size) over a caption. Sticky group bar on top, pick tray at the bottom. Colour only comes from the instrument. */
+:root {
+  --bg: #e9e9ec; --panel: #f6f6f8; --line: #cfcfd6; --fg: #1d1d24; --muted: #5d5d6a; --chip: #dcdce2;
+  --stage: #1c1c24; --stage-fg: #a5a5b4; --press: #1d1d24; --press-fg: #f6f6f8; --focus: #3a6df0;
+  --f-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #17171c; --panel: #202027; --line: #34343e; --fg: #e6e6ec; --muted: #9a9aa8; --chip: #2c2c35;
+  --stage: #1c1c24; --stage-fg: #a5a5b4; --press: #e6e6ec; --press-fg: #17171c; --focus: #7d9cff; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #17171c; --panel: #202027; --line: #34343e; --fg: #e6e6ec; --muted: #9a9aa8; --chip: #2c2c35;
+  --stage: #1c1c24; --stage-fg: #a5a5b4; --press: #e6e6ec; --press-fg: #17171c; --focus: #7d9cff; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: 14px; line-height: 1.45;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 120px; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.wrap { width: 100%; max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+h1 { font-family: var(--f-display); font-size: 30px; letter-spacing: .01em; margin: 0; text-wrap: balance; }
+h2 { font-family: var(--f-display); font-size: 20px; margin: 0; letter-spacing: .02em; }
+p { margin: 0; max-width: 72ch; }
+.lede { display: flex; flex-direction: column; gap: 8px; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--f-mono); }
+.eyebrow { font-family: var(--f-mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.sw { display: inline-flex; gap: 3px; vertical-align: -3px; }
+.sw i { width: 16px; height: 16px; border-radius: 3px; display: inline-block; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); padding-block: 8px; border-bottom: 1px solid var(--line); }
+button { font: inherit; color: inherit; cursor: pointer; }
+a.chipbtn { text-decoration: none; color: inherit; }
+.chipbtn { background: var(--chip); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+.chipbtn[aria-pressed="true"] { background: var(--press); color: var(--press-fg); border-color: var(--press); }
+.act { background: transparent; border: 1px solid var(--line); border-radius: 4px; padding: 4px 12px; font-size: 13px; }
+.spacer { flex: 1; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.group { display: flex; flex-direction: column; gap: 10px; scroll-margin-top: 64px; }
+.gh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); gap: 12px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+.card.on { outline: 2px solid var(--press); outline-offset: -1px; }
+.stage { background: var(--stage); color: var(--stage-fg); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 18px; padding: 10px; }
+.side { display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.wide .side { flex-direction: row; align-items: flex-end; gap: 22px; }
+.fig { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 0; }
+.fig span { font-family: var(--f-mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
+.px { image-rendering: pixelated; background-repeat: no-repeat; display: block; flex: none; }
+.cap { padding: 9px 12px 12px; display: flex; flex-direction: column; gap: 5px; flex: 1; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.code { font-family: var(--f-mono); font-weight: 600; font-size: 12px; background: var(--chip); border-radius: 3px; padding: 1px 6px; }
+.t { font-weight: 600; font-size: 15px; }
+.n { color: var(--muted); font-size: 13px; max-width: 64ch; }
+.rec { font-size: 11px; font-family: var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; }
+.pick { margin-top: 4px; align-self: flex-start; background: transparent; border: 1px solid var(--line); border-radius: 4px; padding: 4px 14px; font-size: 13px; font-weight: 600; }
+.pick[aria-pressed="true"] { background: var(--press); color: var(--press-fg); border-color: var(--press); }
+.tray { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--panel); border-top: 1px solid var(--line);
+  padding: 10px max(16px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.tray .in { max-width: 1240px; margin: 0 auto; display: flex; gap: 10px; align-items: center; }
+.tray .codes { font-family: var(--f-mono); font-size: 13px; flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; }
+.copy { background: var(--press); color: var(--press-fg); border: 0; border-radius: 4px; padding: 7px 14px; font-weight: 600; }
+@media (max-width: 600px) { h1 { font-size: 25px; } .side { flex-direction: row; align-items: flex-end; gap: 12px; } }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<div class="wrap">
+  <header class="lede">
+    <div class="eyebrow">BALLFIGHT Studio · colour designs · one instrument at a time</div>
+    <h1>__TITLE__</h1>
+    <p>__INTRO__</p>
+    <p class="muted">Every picture is drawn by the game's own model renderer. Each card shows a close-up, the ball as it looks in a fight (swaying as it does there), and the size it has on the VS card. Hover or tap a close-up to sway it too. Pick as many as you like, press Copy and paste the codes into the thread. Mixes are welcome, for example "__MIX__".</p>
+  </header>
+
+  <section class="group">
+    <div class="gh"><h2>Where it starts</h2><span class="muted">__REFSUB__</span></div>
+    <div class="grid" id="refs"></div>
+  </section>
+
+  <div class="bar" role="toolbar" aria-label="Sections and picks" id="bar">
+    <span class="spacer"></span>
+    <button class="chipbtn" id="sway" aria-pressed="false">Sway close-ups</button>
+    <button class="act" id="mine">Pick my favourites</button>
+    <button class="act" id="clear">Clear picks</button>
+  </div>
+
+  <main id="list" class="wrap" style="gap:26px"></main>
+</div>
+
+<div class="tray" aria-live="polite"><div class="in">
+  <span class="eyebrow" id="count">0 picked</span>
+  <span class="codes" id="codes">Nothing picked yet</span>
+  <button class="copy" id="copy">Copy</button>
+</div></div>
+
+<script>
+const DATA = __DATA__;
+const REF = __REF__;
+const RS = (REF.w * 2 > Math.min(innerWidth, 1e4) - 52) ? 1 : 2;
+const rgb = c => `rgb(${c[0]},${c[1]},${c[2]})`;
+const esc = s => String(s).replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+document.getElementById('swc').style.background = rgb(DATA.color);
+document.getElementById('swd').style.background = rgb(DATA.dark);
+const N = DATA.frames, MID = (N - 1) / 2;
+const BS = Math.min(2, (Math.min(window.innerWidth, 1240) - 54) / DATA.big[0]);      // close-ups at x2, or as large as a narrow screen allows
+if (DATA.wide) document.documentElement.classList.add('wide');
+const BW = Math.round(DATA.big[0] * BS), BH = Math.round(DATA.big[1] * BS), PW = DATA.ball * 3, VS = (DATA.ball * 3 + DATA.vs[0] * 3 + 12 > Math.min(innerWidth, 1e4) - 52) ? 2 : 3, VW = DATA.vs[0] * VS, VH = DATA.vs[1] * VS;
+
+function strip(cls, src, w, h, label) {
+  return `<div class="px ${cls}" role="img" aria-label="${esc(label)}" data-w="${w}" style="width:${w}px;height:${h}px;background-image:url(${src});background-size:${w * N}px ${h}px;background-position:${-MID * w}px 0"></div>`;
+}
+function stage(slug, name) {
+  return `<div class="stage">
+    ${strip('big', `img/${slug}_big.png`, BW, BH, name + ' close-up')}
+    <div class="side">
+      <div class="fig">${strip('ball', `img/${slug}_ball.png`, PW, PW, name + ' ball in a fight')}<span>In a fight</span></div>
+      <div class="fig"><img class="px" src="img/${slug}_vs.png" width="${VW}" height="${VH}" alt="${esc(name)} at VS card size" loading="lazy"><span>VS card size</span></div>
+    </div></div>`;
+}
+document.getElementById('refs').innerHTML = `
+  <article class="card">${stage('today', DATA.today.title)}
+    <div class="cap"><div class="row"><span class="code">today</span><span class="t">${esc(DATA.today.title)}</span></div>
+    <span class="n">${esc(DATA.today.note)}</span></div></article>
+  <article class="card"><div class="stage">
+      <img class="px" src="img/ref_big.png" width="${REF.w * RS}" height="${REF.h * RS}" alt="${esc(REF.title)} close-up">
+      <div class="side"><div class="fig"><img class="px" src="img/ref_ball.png" width="${REF.ball * 3}" height="${REF.ball * 3}" alt="${esc(REF.title)} ball"><span>In a fight</span></div></div></div>
+    <div class="cap"><div class="row"><span class="code">${esc(REF.code)}</span><span class="t">${esc(REF.title)}</span></div>
+    <span class="n">${esc(REF.note)}</span></div></article>`;
+
+const ALL = DATA.groups.flatMap(g => g.designs);
+document.getElementById('list').innerHTML = DATA.groups.map((g, gi) => `
+  <section class="group" id="g${gi}">
+    <div class="gh"><h2>${esc(g.name)}</h2><span class="muted mono">${g.designs[0].code} to ${g.designs[g.designs.length - 1].code}</span></div>
+    <div class="grid">${g.designs.map(d => `
+      <article class="card" data-code="${d.code}">${stage(d.slug, d.title)}
+        <div class="cap"><div class="row"><span class="code">${d.code}</span><span class="t">${esc(d.title)}</span>${d.fav ? '<span class="rec">my favourite</span>' : ''}</div>
+        <span class="n">${esc(d.note)}</span>
+        <button class="pick" data-code="${d.code}" aria-pressed="false">Pick ${d.code}</button></div></article>`).join('')}
+    </div></section>`).join('');
+document.getElementById('bar').insertAdjacentHTML('afterbegin', DATA.groups.map((g, gi) => `<a class="chipbtn" href="#g${gi}">${esc(g.name)}</a>`).join(''));
+
+// picks
+let picks = [];
+const KEY = 'colour-designs-' + DATA.fighter.toLowerCase();
+try { picks = JSON.parse(localStorage.getItem(KEY) || '[]') || []; } catch (e) { picks = []; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(picks)); } catch (e) {} };
+const order = c => Number(c.slice(1));
+function codesText() { return picks.length ? DATA.fighter + ' ' + [...picks].sort((a, b) => order(a) - order(b)).join(', ') : ''; }
+function refresh() {
+  document.querySelectorAll('.pick').forEach(b => {
+    const on = picks.includes(b.dataset.code);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.textContent = on ? 'Picked' : 'Pick ' + b.dataset.code;
+    b.closest('.card').classList.toggle('on', on);
+  });
+  document.getElementById('codes').textContent = codesText() || 'Nothing picked yet';
+  document.getElementById('count').textContent = picks.length + ' picked';
+  save();
+}
+document.getElementById('list').addEventListener('click', e => {
+  const b = e.target.closest('.pick'); if (!b) return;
+  const c = b.dataset.code;
+  picks = picks.includes(c) ? picks.filter(x => x !== c) : [...picks, c];
+  refresh();
+});
+document.getElementById('mine').addEventListener('click', () => { picks = ALL.filter(d => d.fav).map(d => d.code); refresh(); });
+document.getElementById('clear').addEventListener('click', () => { picks = []; refresh(); });
+document.getElementById('copy').addEventListener('click', async () => {
+  const t = codesText(); const btn = document.getElementById('copy');
+  if (!t) return;
+  try { await navigator.clipboard.writeText(t); btn.textContent = 'Copied'; }
+  catch (e) { const r = document.createRange(); r.selectNodeContents(document.getElementById('codes')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); btn.textContent = 'Selected, copy it'; }
+  setTimeout(() => btn.textContent = 'Copy', 1600);
+});
+refresh();
+
+// sway: the ball turns from side to side in a fight, in the game's own 6-degree steps
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let swayAll = false, hot = null, last = -1;
+const balls = [...document.querySelectorAll('.px.ball')], bigs = [...document.querySelectorAll('.px.big')];
+const setF = (el, f) => { el.style.backgroundPosition = (-f * el.dataset.w) + 'px 0'; };
+const swayBtn = document.getElementById('sway');
+swayBtn.addEventListener('click', () => {
+  swayAll = !swayAll; swayBtn.setAttribute('aria-pressed', swayAll ? 'true' : 'false'); last = -1;
+  if (!swayAll) bigs.forEach(el => setF(el, MID));
+});
+const enter = e => { const c = e.target.closest && e.target.closest('.card'); if (c) hot = c.querySelector('.px.big'); };
+const leave = () => { if (hot && !swayAll) setF(hot, MID); hot = null; };
+document.addEventListener('pointerover', enter);
+document.addEventListener('pointerout', e => { const c = e.target.closest && e.target.closest('.card'); if (c && !c.contains(e.relatedTarget)) leave(); });
+const t0 = performance.now();
+function tick() {
+  const f = Math.round(MID + MID * Math.sin((performance.now() - t0) / 3400 * 2 * Math.PI));
+  if (f !== last) {
+    if (!still) balls.forEach(el => setF(el, f));
+    if (swayAll) bigs.forEach(el => setF(el, f)); else if (hot) setF(hot, f);
+    last = f;
+  } else if (hot && !swayAll) setF(hot, f);
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>

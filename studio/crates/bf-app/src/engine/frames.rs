@@ -1,0 +1,441 @@
+//! Card frames and arena previews (UM4, US15): small stills drawn by the render's own picture.
+//!
+//! `CardFrames` fights one seed with recording on, builds its picture as a take does ([`bf_content::build_picture`],
+//! focus widened as the render does) and draws the frames at the three times the state worked out
+//! (`story::card_times`), each scaled to 120 x 214. `ArenaPreviews` fights one seed (if it has no K.O., the first of
+//! seeds 1 to 20 that has one; a fight is the same in every arena) and draws its frame at 20 s in every arena of
+//! [`VENUES`], the Main Event in the draft's mood, and in the Main Event's other moods: 17 pictures of 180 x 320,
+//! each sent as soon as it is drawn.
+//!
+//! **One lane.** Both run on one thread at a time, the newest request first. A request for an older generation than
+//! the newest one asked is dropped before it starts, and a newer generation stops the running one before its next
+//! picture; `StopPictures` stops the running one and drops every request waiting. A frame the render would refuse
+//! (a shape that could not be drawn the way the reference does) is left out, never shown. A panic while drawing a
+//! card answers `CardFramesFailed`; the lane goes on with the next request.
+
+use std::ops::RangeInclusive;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use bf_core::fightfile::{FightFile, VENUE_MOODS, VENUES};
+use bf_core::recording::Recording;
+use bf_core::show::Show;
+use bf_picture::ring::Picture;
+
+use super::{Ctx, convert, problem};
+use crate::model::draft::Draft;
+use crate::model::take::Frame;
+use crate::model::{FPS, Gen};
+use crate::seam::{Command, Event};
+
+/// A card frame's size: a third of the video's 360 x 640.
+pub const CARD: (u32, u32) = (120, 214);
+/// An arena preview's size: half the video's.
+pub const PREVIEW: (u32, u32) = (180, 320);
+/// Where an arena preview is taken, in seconds of the video: the fight is on by then.
+pub const PREVIEW_AT: f32 = 20.0;
+/// How many previews `ArenaPreviews` draws: every arena, and the Main Event's other moods.
+pub const PREVIEWS: usize = VENUES.len() + VENUE_MOODS.len() - 1;
+/// The seeds tried when the one asked for has no K.O.
+const SPARE_SEEDS: RangeInclusive<u64> = 1..=20;
+/// What the lane does, in the panic sentence.
+const WHAT: &str = "drawing the fight cards";
+
+/// What one request draws.
+enum Job {
+    Cards { seed: u64, times: [f32; 3] },
+    Previews { seed: u64 },
+}
+
+struct Request {
+    r#gen: Gen,
+    draft: Draft,
+    job: Job,
+}
+
+/// The requests waiting (oldest first), the newest generation asked, and the request being drawn.
+#[derive(Default)]
+struct Lane {
+    waiting: Vec<Request>,
+    newest: Gen,
+    /// The running request's generation and its stop flag.
+    running: Option<(Gen, Arc<AtomicBool>)>,
+    /// A thread is drawing (or about to): a new request joins its queue.
+    busy: bool,
+}
+
+/// What the lane keeps between commands.
+#[derive(Default)]
+pub struct State {
+    lane: Arc<Mutex<Lane>>,
+}
+
+/// A lock that a panic elsewhere cannot poison for good.
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Takes one command and returns at once; the pictures are drawn on the lane's thread.
+pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
+    let request = match command {
+        Command::CardFrames {
+            r#gen,
+            draft,
+            seed,
+            times,
+        } => Request {
+            r#gen,
+            draft,
+            job: Job::Cards { seed, times },
+        },
+        Command::ArenaPreviews { r#gen, draft, seed } => Request {
+            r#gen,
+            draft,
+            job: Job::Previews { seed },
+        },
+        Command::StopPictures => {
+            let mut lane = lock(&state.lane);
+            lane.waiting.clear();
+            if let Some((_, stop)) = &lane.running {
+                stop.store(true, Ordering::SeqCst);
+            }
+            return;
+        }
+        _ => return,
+    };
+    let start = {
+        let mut lane = lock(&state.lane);
+        if request.r#gen < lane.newest {
+            return;
+        }
+        lane.newest = request.r#gen;
+        let newest = lane.newest;
+        if let Some((running, stop)) = &lane.running
+            && *running < newest
+        {
+            stop.store(true, Ordering::SeqCst);
+        }
+        lane.waiting.retain(|r| r.r#gen >= newest);
+        lane.waiting.push(request);
+        !std::mem::replace(&mut lane.busy, true)
+    };
+    if start {
+        let (lane, again) = (state.lane.clone(), state.lane.clone());
+        let started = ctx.spawn(
+            "engine: pictures",
+            WHAT,
+            move |ctx| run(&ctx, &lane),
+            move |sentence| {
+                let mut lane = lock(&again);
+                lane.busy = false;
+                lane.running = None;
+                problem(sentence)
+            },
+        );
+        if !started {
+            lock(&state.lane).busy = false;
+        }
+    }
+}
+
+/// Draws the newest request, again and again, until none is waiting or the engine is ending.
+fn run(ctx: &Ctx, lane: &Mutex<Lane>) {
+    loop {
+        let (request, stop) = {
+            let mut l = lock(lane);
+            let newest = l.newest;
+            l.waiting.retain(|r| r.r#gen >= newest);
+            match l.waiting.pop() {
+                Some(request) if !ctx.stopping() => {
+                    let stop = ctx.cancel_flag();
+                    l.running = Some((request.r#gen, stop.clone()));
+                    (request, stop)
+                }
+                _ => {
+                    l.waiting.clear();
+                    l.running = None;
+                    l.busy = false;
+                    return;
+                }
+            }
+        };
+        let stopped = || stop.load(Ordering::SeqCst) || ctx.stopping();
+        let drawn = catch_unwind(AssertUnwindSafe(|| draw(ctx, &request, &stopped)));
+        if drawn.is_err()
+            && !stopped()
+            && let Job::Cards { seed, .. } = request.job
+        {
+            ctx.emit(Event::CardFramesFailed {
+                r#gen: request.r#gen,
+                seed,
+            });
+        }
+        lock(lane).running = None;
+    }
+}
+
+/// Draws one request and sends what it drew, unless it is stopped first.
+fn draw(ctx: &Ctx, r: &Request, stopped: &dyn Fn() -> bool) {
+    let r#gen = r.r#gen;
+    match r.job {
+        Job::Cards { seed, times } => {
+            let Some(frames) = card_frames(&r.draft, seed, times, stopped) else {
+                return;
+            };
+            if stopped() {
+                return;
+            }
+            ctx.emit(match frames {
+                Some(frames) if !frames.is_empty() => Event::CardFrames { r#gen, seed, frames },
+                _ => Event::CardFramesFailed { r#gen, seed },
+            });
+        }
+        Job::Previews { seed } => {
+            let seeds = std::iter::once(seed).chain(SPARE_SEEDS.filter(|s| *s != seed));
+            let Some((ff, rec)) = seeds.take_while(|_| !stopped()).find_map(|s| fought(&r.draft, s)) else {
+                return;
+            };
+            for (venue, mood) in arenas(&r.draft.venue_mood) {
+                if stopped() {
+                    return;
+                }
+                let mut ff = ff.clone();
+                ff.picture.venue = venue.to_string();
+                if let Some(mood) = &mood {
+                    ff.picture.venue_mood = mood.clone();
+                }
+                let Some(frame) = picture(Arc::clone(&rec), &ff).and_then(|p| still(&p, PREVIEW_AT)) else {
+                    continue;
+                };
+                if stopped() {
+                    return;
+                }
+                ctx.emit(Event::ArenaPreview {
+                    r#gen,
+                    venue: venue.to_string(),
+                    mood,
+                    frame: frame.shrink(PREVIEW.0, PREVIEW.1),
+                });
+            }
+        }
+    }
+}
+
+/// The card's frames, or `Some(None)` when the seed has none to show; `None` once stopped.
+fn card_frames(draft: &Draft, seed: u64, times: [f32; 3], stopped: &dyn Fn() -> bool) -> Option<Option<Vec<Frame>>> {
+    let Some((ff, rec)) = fought(draft, seed) else {
+        return Some(None);
+    };
+    if stopped() {
+        return None;
+    }
+    let Some(picture) = picture(rec, &ff) else {
+        return Some(None);
+    };
+    let mut frames = Vec::with_capacity(times.len());
+    for t in times {
+        if stopped() {
+            return None;
+        }
+        if let Some(frame) = still(&picture, t) {
+            frames.push(frame.shrink(CARD.0, CARD.1));
+        }
+    }
+    Some(Some(frames))
+}
+
+/// Every arena once, the Main Event in `mood` (its usual mood when `mood` is none of its own), then the Main
+/// Event's other moods: [`PREVIEWS`] in all, each with the Main Event's mood or `None`.
+pub fn arenas(mood: &str) -> Vec<(&'static str, Option<String>)> {
+    let main = VENUES[1];
+    let mood = VENUE_MOODS
+        .iter()
+        .copied()
+        .find(|m| *m == mood)
+        .unwrap_or(VENUE_MOODS[0]);
+    let mut out: Vec<(&'static str, Option<String>)> = VENUES
+        .iter()
+        .map(|&v| (v, (v == main).then(|| mood.to_string())))
+        .collect();
+    out.extend(
+        VENUE_MOODS
+            .iter()
+            .filter(|m| **m != mood)
+            .map(|m| (main, Some(m.to_string()))),
+    );
+    out
+}
+
+/// The draft's fight file for `seed` and the seed's fight, recorded, when it makes a show (a K.O. before 58 s).
+fn fought(draft: &Draft, seed: u64) -> Option<(FightFile, Arc<Recording>)> {
+    let mut d = draft.clone();
+    d.seed = Some(seed);
+    let ff = convert::fight_file(&d).ok()?;
+    let setup = bf_sim::setup_from(&ff, bf_content::roster(), seed).ok()?;
+    let rec = bf_sim::run(&setup, true).ok()?;
+    Show::new(&rec, &ff).ok()?;
+    Some((ff, Arc::new(rec)))
+}
+
+/// The fight's picture as the render builds it.
+fn picture(rec: Arc<Recording>, ff: &FightFile) -> Option<Picture> {
+    let mut picture = bf_content::build_picture(rec, ff).ok()?;
+    picture.widen_focus();
+    Some(picture)
+}
+
+/// The frame at `t` seconds of the video, unless the render would refuse it.
+fn still(picture: &Picture, t: f32) -> Option<Frame> {
+    let at = (t * FPS as f32).round();
+    let f = if at.is_finite() && at > 0.0 { at as usize } else { 0 };
+    let (img, _, report) = picture.frame_reported(f.min(picture.nf().saturating_sub(1)));
+    (report.hull_errors == 0).then(|| Frame {
+        w: u32::try_from(img.w).unwrap_or(u32::MAX),
+        h: u32::try_from(img.h).unwrap_or(u32::MAX),
+        rgb: img.data.into(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::collections::BTreeSet;
+
+    use bf_story::BeatSheet;
+
+    use super::*;
+    use crate::engine::tests::posted_draft;
+    use crate::engine::{test_engine, wait_for};
+
+    /// The posted draft under the kit's handicap for this pair (2.0 and 0.4), and its first seed with a K.O.
+    fn draft_and_seed() -> (Draft, u64) {
+        let mut d = posted_draft();
+        d.handicap = [2.0, 0.4];
+        let ff = convert::fight_file(&d).expect("a fight file");
+        let base = bf_sim::setup_from(&ff, bf_content::roster(), 0).expect("a set-up");
+        let sheet = BeatSheet::for_fight(base.fighters, ff.bold()).shown_hp(ff.hp_shown());
+        let seed = (1..2_000)
+            .find(|&seed| {
+                bf_story::fight(&bf_sim::Setup { seed, ..base.clone() }, &sheet).is_ok_and(|c| c.story.winner.is_some())
+            })
+            .expect("a seed with a K.O.");
+        (d, seed)
+    }
+
+    fn is_card(e: &Event) -> bool {
+        matches!(e, Event::CardFrames { .. } | Event::CardFramesFailed { .. })
+    }
+
+    /// More than one flat colour.
+    fn has_detail(f: &Frame) -> bool {
+        f.rgb.chunks(3).any(|p| p != &f.rgb[..3])
+    }
+
+    #[test]
+    fn card_frames_are_three_small_frames() {
+        let (engine, root) = test_engine();
+        let (draft, seed) = draft_and_seed();
+        engine.send(Command::CardFrames {
+            r#gen: 1,
+            draft,
+            seed,
+            times: [10.0, 20.0, 30.0],
+        });
+        match wait_for(&engine, 60.0, is_card) {
+            Event::CardFrames { r#gen, seed: s, frames } => {
+                assert_eq!((r#gen, s), (1, seed));
+                assert_eq!(frames.len(), 3);
+                for f in &frames {
+                    assert_eq!((f.w, f.h, f.rgb.len()), (120, 214, 120 * 214 * 3));
+                    assert!(has_detail(f), "a drawn frame");
+                }
+            }
+            _ => panic!("the card frames failed"),
+        }
+        drop(engine);
+        std::fs::remove_dir(&root).expect("the engine left its temp folder empty");
+    }
+
+    #[test]
+    fn arena_previews_cover_every_venue_and_mood() {
+        let (engine, root) = test_engine();
+        let (draft, seed) = draft_and_seed();
+        engine.send(Command::ArenaPreviews { r#gen: 1, draft, seed });
+        let mut seen = BTreeSet::new();
+        while seen.len() < PREVIEWS {
+            let Event::ArenaPreview {
+                r#gen,
+                venue,
+                mood,
+                frame,
+            } = wait_for(&engine, 120.0, |e| matches!(e, Event::ArenaPreview { .. }))
+            else {
+                unreachable!()
+            };
+            assert_eq!(r#gen, 1);
+            assert_eq!((frame.w, frame.h, frame.rgb.len()), (180, 320, 180 * 320 * 3));
+            assert!(has_detail(&frame), "a drawn frame");
+            assert!(seen.insert((venue, mood)), "each arena once");
+        }
+        assert!(
+            VENUES.iter().all(|v| seen.iter().any(|(s, _)| s.as_str() == *v)),
+            "every venue"
+        );
+        assert!(seen.contains(&("original".to_string(), None)));
+        assert_eq!(
+            seen.iter().filter(|(v, _)| v == "main_event").count(),
+            VENUE_MOODS.len()
+        );
+        assert!(seen.iter().all(|(v, m)| (v == "main_event") == m.is_some()));
+        drop(engine);
+        std::fs::remove_dir(&root).expect("the engine left its temp folder empty");
+    }
+
+    #[test]
+    fn an_older_generation_is_dropped() {
+        let (engine, root) = test_engine();
+        let (draft, seed) = draft_and_seed();
+        let times = [10.0, 20.0, 30.0];
+        engine.send(Command::ArenaPreviews {
+            r#gen: 1,
+            draft: draft.clone(),
+            seed,
+        });
+        engine.send(Command::CardFrames {
+            r#gen: 1,
+            draft: draft.clone(),
+            seed,
+            times,
+        });
+        engine.send(Command::CardFrames {
+            r#gen: 2,
+            draft,
+            seed,
+            times,
+        });
+        let previews = Cell::new(0);
+        wait_for(&engine, 60.0, |e| {
+            if matches!(e, Event::ArenaPreview { .. }) {
+                previews.set(previews.get() + 1);
+            }
+            if let Event::CardFrames { r#gen, .. } | Event::CardFramesFailed { r#gen, .. } = e {
+                assert_eq!(*r#gen, 2, "an older generation's card was drawn");
+                return true;
+            }
+            false
+        });
+        assert!(previews.get() < PREVIEWS, "the older previews were stopped");
+        // nothing of generation 1 comes after
+        engine.send(Command::LoadRoster);
+        wait_for(&engine, 5.0, |e| {
+            assert!(
+                !matches!(e, Event::ArenaPreview { .. } | Event::CardFrames { .. }),
+                "a late picture"
+            );
+            matches!(e, Event::Roster(_))
+        });
+        drop(engine);
+        std::fs::remove_dir(&root).expect("the engine left its temp folder empty");
+    }
+}
