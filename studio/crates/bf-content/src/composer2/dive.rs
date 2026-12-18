@@ -13,7 +13,8 @@
 //!   players ([`super::turns`]' `together`), and the side's other instrument (a mixed pair's) playing it too, moved
 //!   into its own range; a Free For All's fighter plays alone;
 //! - the opening bar under the line-up card ([`opening`]): each fighter one note, the opener's side first, VS by
-//!   every instrument, then the coin as it lands on the card;
+//!   every instrument, then the coin as it lands on the card; a Free For All's card shows every fighter in its drawn
+//!   turn order instead of VS and the coin, so its opening is the fighters' notes in that order alone;
 //! - a round card's sting: the round winner's instrument, three notes on beats 3 and 4 ([`sting`]);
 //! - the winning side's two victory bars, every instrument of it together.
 //!
@@ -38,8 +39,9 @@ use crate::composed_parts;
 use crate::error::ContentError;
 use crate::personality::personality;
 
-/// The sixteenth of the opening bar where every instrument plays VS: after the last fighter's note (six fighters on
-/// sixteenths, three on eighths), before the coin lands.
+/// The sixteenth of the opening bar where every instrument plays VS: after the last fighter's note, before the coin
+/// lands. The fighters' notes come before it: on eighths up to three fighters, on sixteenths up to six, and spread
+/// evenly over its six sixteenths with seven or eight (squads of 4 v 3 or 4 v 4), one note each.
 pub const VS_AT: i64 = 6;
 
 /// The sixteenth of the opening bar where the coin lands on the line-up card (`bf_picture`'s `COIN_LANDS`, two
@@ -63,7 +65,8 @@ const STING: [(i64, i64); 3] = [(0, 2), (2, 2), (4, 4)];
 /// the written score ([`MusicCtx::written`]), each instrument's part under its roster name.
 ///
 /// `lineup` is each fighter's side and instrument (its index in `score.voices`), in the opening's order: the
-/// opener's side first (a Free For All: its drawn turn order); its first fighter's instrument plays the coin.
+/// opener's side first, its first fighter's instrument playing the coin (a Free For All, one side a fighter: its
+/// drawn turn order, with no VS and no coin).
 /// `swung` is the band's swing: where a note written on a sixteenth of the song sounds, in sixteenths.
 ///
 /// # Errors
@@ -189,8 +192,10 @@ pub fn write_dive_turns(
     let w_side = score.ko.map(|(_, w)| w);
     for (v, &sheet) in sheets.iter().enumerate() {
         let mut all = Vec::new();
-        let opening = opening(v as u8, lineup, opener, sheet, harmony, grid.s16)?;
-        all.extend(performer::perform_alone(&opening, sheet, guide, &clock, 0.0, None));
+        let (opening, knots) = opening(v as u8, lineup, opener, sheet, harmony, grid.s16)?;
+        let mut played = performer::perform_alone(&opening, sheet, guide, &clock, 0.0, None);
+        retime(&mut played, &knots, &clock);
+        all.extend(played);
         // nothing starts on sample 0, where the video loops
         for n in &mut all {
             n.t = n.t.max(SEAM_IN);
@@ -415,11 +420,48 @@ fn moved_into(notes: &[WrittenNote], sheet: &Idiom) -> Vec<WrittenNote> {
         .collect()
 }
 
-/// Instrument `v`'s notes of the opening bar (OP1), under the line-up card: one note per fighter of the instrument,
-/// each fighter's where its place in `lineup` comes (on eighths, on sixteenths with four fighters or more), held up
-/// to the next fighter's, rising through the chord from the tone nearest the instrument's middle; VS on that tone on
-/// [`VS_AT`]; and, for the opener's instrument, the coin on that tone as it lands ([`COIN_AT`]). A kit strikes its
-/// middle piece.
+/// Whether `lineup` (sides and instruments, see [`write_dive_turns`]) is a Free For All's: one side a fighter, three
+/// or more, where two sides are 0 and 1 alone.
+fn free_for_all(lineup: &[(u8, u8)]) -> bool {
+    lineup.iter().any(|f| f.0 > 1)
+}
+
+/// A note's place in the opening bar: the sixteenth it is written on and where it sounds, sixteenths.
+type Slot = (i64, f64);
+
+/// Written sixteenths paired with where they sound ([`retime`]'s knots), in order.
+type Knots = Vec<(f64, f64)>;
+
+/// Where the opening bar's fighters' notes are written and where they sound, sixteenths: `(written, sounding)` for
+/// each of `n` fighters in the opening's order, then VS's and the coin's. Up to six fighters each sounds where it is
+/// written (on eighths up to three, sixteenths up to six); seven or eight are written one a sixteenth from 0, VS and
+/// the coin after them, and sound spread evenly over the [`VS_AT`] sixteenths before VS, VS and the coin in their
+/// places.
+fn opening_slots(n: usize) -> (Vec<Slot>, Slot, Slot) {
+    let step: i64 = if n <= 3 { 2 } else { 1 };
+    if n as i64 * step <= VS_AT {
+        let fighters = (0..n as i64).map(|i| (i * step, (i * step) as f64)).collect();
+        return (fighters, (VS_AT, VS_AT as f64), (COIN_AT, COIN_AT as f64));
+    }
+    let fighters = (0..n as i64).map(|i| (i, i as f64 * VS_AT as f64 / n as f64)).collect();
+    let vs = n as i64;
+    (fighters, (vs, VS_AT as f64), (vs + COIN_AT - VS_AT, COIN_AT as f64))
+}
+
+/// Instrument `v`'s notes of the opening bar (OP1), under the line-up card, and where they are moved to sound
+/// ([`retime`]'s knots, written sixteenth to sounding sixteenth; none when every note sounds where it is written).
+///
+/// Two sides: one note per fighter of the instrument, each fighter's where its place in `lineup` comes
+/// ([`opening_slots`]), held up to the next fighter's, rising through the chord from the tone nearest the
+/// instrument's middle; VS on that tone on [`VS_AT`]; and, for the opener's instrument, the coin on that tone as it
+/// lands ([`COIN_AT`]). The card shows every fighter, VS and the tossed coin from its first frame, so the notes are
+/// heard in the card's order up to VS, the coin as it lands.
+///
+/// A Free For All: the card shows every fighter from its first frame as a numbered list in drawn turn order, with no
+/// VS and no coin, so its opening is the fighters' notes alone in that order, read down the list, the last held up
+/// to where VS would be.
+///
+/// A kit strikes its middle piece.
 fn opening(
     v: u8,
     lineup: &[(u8, u8)],
@@ -427,30 +469,69 @@ fn opening(
     sheet: &Idiom,
     harmony: &Harmony,
     s16: f64,
-) -> Result<Vec<Note>, ContentError> {
-    let step = if lineup.len() <= 3 { 2 } else { 1 };
-    let at = |i: usize| (i as i64 * step).min(VS_AT);
+) -> Result<(Vec<Note>, Knots), ContentError> {
+    let (slots, vs_at, coin_at) = opening_slots(lineup.len());
+    let mut knots: Knots = slots
+        .iter()
+        .chain([&vs_at, &coin_at])
+        .map(|&(w, at)| (w as f64, at))
+        .collect();
+    if knots.iter().all(|&(w, at)| (w - at).abs() < 1e-9) {
+        knots.clear();
+    }
+    let end = |i: usize| slots.get(i + 1).map_or(vs_at.0, |s| s.0);
     let tones = tones_at(0, sheet, harmony, s16)?;
     let h = home(&tones, sheet);
     let mut out = Vec::new();
     for (i, _) in lineup.iter().enumerate().filter(|(_, f)| f.1 == v) {
         let midi = tones[(h + out.len()) % tones.len()];
-        let mut n = tune_note(at(i), (at(i + 1) - at(i)).max(1), midi);
+        let mut n = tune_note(slots[i].0, (end(i) - slots[i].0).max(1), midi);
         n.first = out.is_empty();
         out.push(n);
     }
+    if free_for_all(lineup) {
+        if let Some(n) = out.last_mut() {
+            n.last = true;
+        }
+        return Ok((out, knots));
+    }
     let tones = tones_at(VS_AT, sheet, harmony, s16)?;
-    let mut vs = tune_note(VS_AT, OPENING_LEN, tones[home(&tones, sheet)]);
+    let mut vs = tune_note(vs_at.0, OPENING_LEN, tones[home(&tones, sheet)]);
     vs.first = out.is_empty();
     vs.last = opener != Some(v);
     out.push(vs);
     if opener == Some(v) {
         let tones = tones_at(COIN_AT, sheet, harmony, s16)?;
-        let mut coin = tune_note(COIN_AT, OPENING_LEN, tones[home(&tones, sheet)]);
+        let mut coin = tune_note(coin_at.0, OPENING_LEN, tones[home(&tones, sheet)]);
         coin.last = true;
         out.push(coin);
     }
-    Ok(out)
+    Ok((out, knots))
+}
+
+/// Moves the performed `notes` from where they were written to where they sound: `knots` pairs a written sixteenth
+/// with its sounding one, in order (none: they stay). A note between two knots moves in proportion between them,
+/// its length shortened as the span is; before the first or after the last it moves as that knot does.
+fn retime(notes: &mut [WrittenNote], knots: &[(f64, f64)], clock: &Clock) {
+    let Some(&first) = knots.first() else {
+        return;
+    };
+    let at = |s: f64| (clock.swung)(s) * clock.s16;
+    let points: Vec<(f64, f64)> = knots.iter().map(|&(w, s)| (at(w), at(s))).collect();
+    for n in notes {
+        let i = points.partition_point(|p| p.0 <= n.t + 1e-9);
+        let (t, k) = match (i.checked_sub(1).map(|j| points[j]), points.get(i)) {
+            (Some(a), Some(b)) if b.0 > a.0 => {
+                let k = (b.1 - a.1) / (b.0 - a.0);
+                (a.1 + (n.t - a.0) * k, k.min(1.0))
+            }
+            (Some(a), _) => (n.t + a.1 - a.0, 1.0),
+            (None, _) => (n.t + at(first.1) - at(first.0), 1.0),
+        };
+        n.t = t;
+        n.cap *= k;
+        n.play.dur *= k;
+    }
 }
 
 /// A round winner's sting (RB2) from `t` (beat 3 of its round card's first bar): three notes on beats 3 and 4
