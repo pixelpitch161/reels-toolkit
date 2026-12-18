@@ -57,6 +57,9 @@ const DEEP: f64 = 0.38;
 /// Ruling 51: a side banner shows only where the LED wall's top on the screen is at most this far under the
 /// ribbon's top ([`TOP_BAR`]) in every frame of its window, so the ribbon lies over the wall.
 const OVER_WALL: f64 = 4.0;
+/// What the camera's sums may miss by: a camera that holds the wall's top exactly at [`LED_TOP`] (Ruling 51) puts
+/// it there to within this, a millionth of a pixel.
+const HAIR: f64 = 1e-6;
 /// The side banner's ribbon is at most this high: it keeps inside the wall's strip the camera keeps.
 const RIBBON_MOST: f64 = WALL_SHOWN - 2.0;
 
@@ -243,7 +246,7 @@ fn showing(on: &Filmed, one: f64, ko: f64, name: &str, low: bool, left: bool) ->
             let (cx, cy, z) = cam_at(on.keys, t);
             let view = View::frame(cx, cy, z);
             let tp = picture_time(on.m, t);
-            view.at((0.0, LED_TOP)).1 <= TOP_BAR + OVER_WALL
+            view.at((0.0, LED_TOP)).1 <= TOP_BAR + OVER_WALL + HAIR
                 && rb.3 <= view.at((0.0, on.geo.led_bottom())).1
                 && (0..on.m.fighters.len()).all(|who| {
                     on.fighters.ball(who, tp).is_none_or(|(c, r)| {
@@ -607,7 +610,7 @@ mod tests {
                         let (cx, cy, z) = cam_at(&keys, t);
                         let wall_top = View::frame(cx, cy, z).at((0.0, LED_TOP)).1;
                         assert!(
-                            wall_top <= TOP_BAR + OVER_WALL + 1e-9,
+                            wall_top <= TOP_BAR + OVER_WALL + HAIR,
                             "match {i} {} at {t:.3}: the wall's top at {wall_top:.1}, the ribbon over the sky",
                             e.name
                         );
