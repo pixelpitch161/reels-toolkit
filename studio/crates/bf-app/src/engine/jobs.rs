@@ -9,7 +9,9 @@
 //!   `Done` or `Failed` with the check's summary as the note, frame counts are sent ten a second at most (and the
 //!   last one always), success makes every line `Done` and answers `Done`. A failure answers [`failure`]'s words.
 //!   Starting the next job is the state's business: it sends one `RunJob` per job. A `RunJob` while another job
-//!   renders cancels the older one quietly (nothing more is sent for it).
+//!   renders cancels the older one quietly (nothing more is sent for it). A Stage Dive's fight file is played as
+//!   its match ([`dive::job`]) and rendered with `bf_export::run_dive_job`, with the same events, progress, cancel
+//!   and output.
 //! - `CancelJob` sets the running job's cancel flag; the job answers `Cancelled` once `run_job` has returned, so the
 //!   half-made video's temporary folder is already gone. `run_job` looks at the flag within about a second
 //!   everywhere except inside the soundtrack build (about 4 s), which runs to its end first.
@@ -27,12 +29,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bf_core::fightfile::FightFile;
+use bf_core::fightfile::{FightFile, Game};
 use bf_core::recording::Recording;
-use bf_export::{CheckResult, EncodeSpeed, ExportError, JobEvent, JobOpts, run_job, stage};
+use bf_export::{CheckResult, EncodeSpeed, ExportError, JobEvent, JobOpts, run_dive_job, run_job, stage};
+use bf_stagedive::record::Match;
 
-use super::Ctx;
 use super::convert::{fight_file, plain};
+use super::{Ctx, dive};
 use crate::model::draft::Draft;
 use crate::model::queue::{FailHint, JobSpec, JobUpdate, STEP_ORDER, StepKey, StepState};
 use crate::model::{EncodeChoice, FrameRate, JobId};
@@ -56,7 +59,7 @@ const CHECK_LINES: [StepKey; 6] = [
 const NO_FFMPEG: &str = "ffmpeg was not found on this PC.";
 
 /// The headline of a job that stopped for a reason that is not a check, ffmpeg or the folder.
-const NOT_MADE: &str = "The video could not be made";
+pub(super) const NOT_MADE: &str = "The video could not be made";
 
 /// One job that renders: its id, its cancel flag, and whether its one last word (`Done`, `Failed` or
 /// `Cancelled`) has been sent; after it, nothing more is sent for the job.
@@ -274,7 +277,7 @@ fn job_opts(
 }
 
 /// "The video could not be made", with `why` and "Nothing was saved.".
-fn not_made(why: &str) -> JobUpdate {
+pub(super) fn not_made(why: &str) -> JobUpdate {
     JobUpdate::Failed {
         headline: NOT_MADE.to_string(),
         detail: format!("{} Nothing was saved.", plain(&why)),
@@ -297,13 +300,13 @@ fn render(
     let t0 = Instant::now();
     // Nothing after its last word (one a newer job may have sent for it), nor once the engine is ending.
     let send = |update: JobUpdate| send_update(ctx, id, answered, update);
-    let (ff, rec) = match fight(fight_toml) {
+    let (ff, fought) = match fight(fight_toml) {
         Ok(fought) if !cancel.load(Ordering::SeqCst) => fought,
         Ok(_) => return send(JobUpdate::Cancelled),
         Err(_) if cancel.load(Ordering::SeqCst) => return send(JobUpdate::Cancelled),
         Err(update) => return send(update),
     };
-    let winner = rec.winner;
+    let winner = fought.winner();
     let opts = job_opts(out_root, ctx.workers(), ctx.config.clip.clone(), speed, fps);
     let steps = Mutex::new(Steps::default());
     let on = |e: JobEvent| {
@@ -313,7 +316,10 @@ fn render(
             updates.into_iter().for_each(send);
         }
     };
-    let result = run_job(&ff, Arc::new(rec), &opts, &on, cancel);
+    let result = match fought {
+        Fought::Ring(rec) => run_job(&ff, Arc::new(rec), &opts, &on, cancel),
+        Fought::Dive(m) => run_dive_job(&ff, Arc::new(m), &opts, &on, cancel),
+    };
     let (ends, problem) = {
         let mut steps = super::lock(&steps);
         match result {
@@ -357,12 +363,33 @@ fn cancel_problem(e: &ExportError) -> Option<String> {
     (*e != ExportError::cancelled()).then(|| plain(e))
 }
 
-/// The fight of the job's fight file with its recording, or why there is none (as the job's failure).
-fn fight(fight_toml: &str) -> Result<(FightFile, Recording), JobUpdate> {
+/// What a job renders: a boxing fight's recording, or a Stage Dive's recorded match.
+enum Fought {
+    Ring(Recording),
+    Dive(Match),
+}
+
+impl Fought {
+    /// The winning side (0 left, 1 right; a Stage Dive's side by its number).
+    fn winner(&self) -> Option<usize> {
+        match self {
+            Fought::Ring(rec) => rec.winner,
+            Fought::Dive(m) => m.winner.map(usize::from),
+        }
+    }
+}
+
+/// The fight of the job's fight file with its recording (a Stage Dive's match, [`dive::job::fight`]), or why there
+/// is none (as the job's failure).
+fn fight(fight_toml: &str) -> Result<(FightFile, Fought), JobUpdate> {
     let ff = FightFile::parse(fight_toml).map_err(|e| not_made(&format!("This fight cannot be used: {e}")))?;
     let Some(seed) = ff.seed else {
         return Err(not_made("This fight file names no seed."));
     };
+    if ff.game == Game::StageDive {
+        let m = dive::job::fight(&ff, seed)?;
+        return Ok((ff, Fought::Dive(m)));
+    }
     let setup = bf_sim::setup_from(&ff, bf_content::roster(), seed)
         .map_err(|e| not_made(&format!("This fight cannot be fought: {e}")))?;
     let rec = bf_sim::run(&setup, true).map_err(|e| not_made(&format!("Seed {seed} cannot be fought: {e}")))?;
@@ -376,7 +403,7 @@ fn fight(fight_toml: &str) -> Result<(FightFile, Recording), JobUpdate> {
             hint: FailHint::OpenInSeeds,
         });
     }
-    Ok((ff, rec))
+    Ok((ff, Fought::Ring(rec)))
 }
 
 /// The line of the check list a check fills, by the check's `name`: `levels` and `loudness` the loudness line,
@@ -1151,6 +1178,62 @@ mod tests {
             assert!(job.steps.iter().all(|l| l.state == StepState::Done), "{:?}", job.steps);
             // a clip's folder holds only its video (ruling R41: no cover, caption or fight file)
             let name = "flute_vs_trombone_frames0-90";
+            assert_eq!(folder, std::path::absolute(&out).unwrap().join(name));
+            assert_eq!(entries(&folder), [format!("{name}.mp4")]);
+            assert_eq!(entries(&out), [name]);
+        }
+        engine.send(Command::Shutdown);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A queued Stage Dive renders through `run_dive_job` with boxing's updates: its lines in order, every frame
+    /// counted, every line done and a clip's folder holding only its video (skipped without ffmpeg, as boxing's).
+    #[test]
+    #[cfg_attr(
+        debug_assertions,
+        ignore = "slow in debug: cargo test -p bf-app --release --lib engine:: -- --include-ignored"
+    )]
+    fn a_queued_stage_dive_renders_to_a_folder() {
+        let _one = one_encode();
+        let (engine, root) = clip_engine();
+        let out = root.join("Videos");
+        let spec = enqueued(&engine, crate::engine::dive::squads_sample(), out.clone());
+        assert!(spec.fight_toml.contains("game = \"stage_dive\""), "{}", spec.fight_toml);
+        if have_ffmpeg() {
+            engine.send(Command::RunJob {
+                id: 8,
+                fight_toml: spec.fight_toml.clone(),
+                out_root: out.clone(),
+                speed: crate::model::EncodeChoice::Best,
+                fps: crate::model::FrameRate::Fps30,
+            });
+            let updates = job_until_end(&engine, 8, 240.0);
+            let Some(JobUpdate::Done { folder, winner, .. }) = updates.last().cloned() else {
+                panic!("{updates:?}");
+            };
+            let ff = FightFile::parse(&spec.fight_toml).unwrap();
+            let m = bf_content::dive_match(&ff, spec.seed).unwrap();
+            assert_eq!(winner, m.winner.map(usize::from));
+            let order = started(&updates);
+            assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
+            let frames: Vec<(u32, u32)> = updates
+                .iter()
+                .filter_map(|u| match u {
+                    JobUpdate::Frames { done, total, .. } => Some((*done, *total)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(frames.last(), Some(&(90, 90)));
+            let mut q = Queue::new();
+            let id = q.add(spec.clone());
+            q.start(id);
+            for u in updates {
+                q.apply(id, u);
+            }
+            let job = q.job(id).unwrap();
+            assert!(matches!(job.state, JobState::Done { .. }), "{:?}", job.state);
+            assert!(job.steps.iter().all(|l| l.state == StepState::Done), "{:?}", job.steps);
+            let name = "flute_vs_euphonium_frames0-90";
             assert_eq!(folder, std::path::absolute(&out).unwrap().join(name));
             assert_eq!(entries(&folder), [format!("{name}.mp4")]);
             assert_eq!(entries(&out), [name]);

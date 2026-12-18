@@ -36,6 +36,9 @@
 //! **Failures.** Every failure is `TakeFailed` with a plain sentence. A panic on the worker is caught there and is
 //! also `TakeFailed` ("Something went wrong while making the take, so it stopped. Try again."), unless a newer take
 //! has replaced it. The engine's ending silences every take; a soundtrack being built then finishes by itself.
+//!
+//! **A Stage Dive take** is made the same way from its own parts ([`dive::take`]): its match, its story as Stage
+//! Dive's beat sheet judges it, its picture and its soundtrack.
 
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -43,6 +46,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use bf_core::fightfile::{FightFile, Game};
 use bf_core::show::{Show, ShowError};
 use bf_export::checks::{BandPlan, CheckResult, as_wav16, band_of, levels, loudness};
 use bf_picture::ring::Picture;
@@ -51,7 +55,7 @@ use bf_story::{BeatSheet, Candidate, Story};
 
 use super::convert::{self, plain};
 use super::search::story_view;
-use super::{Ctx, panic_sentence};
+use super::{Ctx, dive, panic_sentence};
 use crate::model::TakeId;
 use crate::model::draft::Draft;
 use crate::model::story::StoryView;
@@ -696,6 +700,9 @@ impl Worker {
             }
             return Ok(());
         }
+        if ff.game == Game::StageDive {
+            return self.make_dive(ctx, &ff, seed, key);
+        }
 
         // the fight, its show and its story
         let setup = bf_sim::setup_from(&ff, bf_content::roster(), seed)
@@ -784,9 +791,48 @@ impl Worker {
     }
 }
 
+impl Worker {
+    /// Makes a Stage Dive take ([`dive::take`]) after the kept takes were looked in: its picture, then its sound in
+    /// the soundtrack turn, kept and sent as a boxing take's are.
+    fn make_dive(&self, ctx: &Ctx, ff: &FightFile, seed: u64, key: String) -> Result<(), String> {
+        let (me, take) = (&*self.me, self.take);
+        let (m, candidate) = dive::take::fight(ff, seed)?;
+        let view = dive::take::view(&m, &candidate);
+        if !me.heard(ctx) {
+            return Ok(());
+        }
+        let frames = dive::take::frames(&m, ff)?;
+        if !self.picture(ctx, view.clone(), frames.clone()) {
+            return Ok(());
+        }
+        let Some(turn) = SoundTurn::take(&self.sound, &self.me, ctx) else {
+            return Ok(());
+        };
+        let (audio, music) = dive::take::sound(&m, ff, &candidate)?;
+        drop(turn);
+        if !me.heard(ctx) {
+            return Ok(());
+        }
+        let gone = keep(
+            &mut lock(&self.kept),
+            Kept {
+                key,
+                story: view,
+                frames,
+                audio: audio.clone(),
+                music: music.clone(),
+            },
+            self.keep,
+        );
+        drop(gone);
+        me.say(ctx, Event::TakeSound { take, audio, music });
+        Ok(())
+    }
+}
+
 /// Every line of `checks` that fails is passed with a note saying so: the render lets every check through once
 /// its fix has run ([`bf_export::checks::never_stop`]), so Music says the video will be made all the same.
-fn let_through(checks: &mut [CheckLine]) {
+pub(super) fn let_through(checks: &mut [CheckLine]) {
     for line in checks.iter_mut().filter(|l| !l.pass) {
         line.pass = true;
         line.note = format!(
@@ -802,7 +848,7 @@ fn let_through(checks: &mut [CheckLine]) {
 fn sound_views(
     st: &Soundtrack,
     show: &Show,
-    ff: &bf_core::fightfile::FightFile,
+    ff: &FightFile,
     names: [&str; 2],
     buses: [&str; 2],
     colors: [[u8; 3]; 2],

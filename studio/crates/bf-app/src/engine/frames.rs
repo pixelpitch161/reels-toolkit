@@ -8,7 +8,8 @@
 //! [`VENUES`], the Main Event in the draft's mood, and in the Main Event's other moods: 17 pictures of 180 x 320,
 //! each sent as soon as it is drawn. `PagePreview` draws the page a Bar Fight of the draft's settings is fought on with
 //! one seed, before its first turn ([`bf_picture::page::preview::empty_page`], the fighters' colours from the roster),
-//! 360 x 320; nothing is fought for it.
+//! 360 x 320; nothing is fought for it. A Stage Dive's cards and previews are its own picture's stills
+//! ([`dive::frames`]).
 //!
 //! **One lane.** All run on one thread at a time, the newest request first. A request for an older generation than
 //! the newest one asked is dropped before it starts, and a newer generation stops the running one before its next
@@ -23,12 +24,12 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use bf_core::fightfile::{FightFile, VENUE_MOODS, VENUES};
+use bf_core::fightfile::{FightFile, Game, VENUE_MOODS, VENUES};
 use bf_core::recording::Recording;
 use bf_core::show::Show;
 use bf_picture::ring::Picture;
 
-use super::{Ctx, convert, files, problem};
+use super::{Ctx, convert, dive, files, problem};
 use crate::model::draft::Draft;
 use crate::model::take::Frame;
 use crate::model::{FPS, Gen};
@@ -204,6 +205,21 @@ fn draw(ctx: &Ctx, r: &Request, stopped: &dyn Fn() -> bool) {
         }
         Job::Previews { seed } => {
             let seeds = std::iter::once(seed).chain(SPARE_SEEDS.filter(|s| *s != seed));
+            if r.draft.game == Game::StageDive {
+                for (venue, mood, frame) in dive::frames::previews(&r.draft, seeds, stopped) {
+                    if stopped() {
+                        return;
+                    }
+                    let venue = venue.to_string();
+                    ctx.emit(Event::ArenaPreview {
+                        r#gen,
+                        venue,
+                        mood,
+                        frame,
+                    });
+                }
+                return;
+            }
             let Some((ff, rec)) = seeds.take_while(|_| !stopped()).find_map(|s| fought(&r.draft, s)) else {
                 return;
             };
@@ -249,6 +265,9 @@ fn draw(ctx: &Ctx, r: &Request, stopped: &dyn Fn() -> bool) {
 
 /// The card's frames, or `Some(None)` when the seed has none to show; `None` once stopped.
 fn card_frames(draft: &Draft, seed: u64, times: [f32; 3], stopped: &dyn Fn() -> bool) -> Option<Option<Vec<Frame>>> {
+    if draft.game == Game::StageDive {
+        return dive::frames::card_frames(draft, seed, times, stopped);
+    }
     let Some((ff, rec)) = fought(draft, seed) else {
         return Some(None);
     };
