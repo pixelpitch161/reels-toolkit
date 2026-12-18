@@ -38,7 +38,7 @@ pub use error::ContentError;
 pub use fighters::look_for;
 pub use pair_rules::pair_rules;
 pub use personality::{Ornament, Personality, Role, Step, personality};
-pub use picture::{build_picture, mesh, title_preview};
+pub use picture::{ball_art, build_picture, mesh, title_preview};
 pub use registry::{PORTED, RETIRED, available, music_feeds_fight, name_status, roster};
 pub use soundtrack::{
     PlayedNotes, SoundBuild, build_soundtrack, build_soundtrack_played, fighter_buses, measure_level, validate,
