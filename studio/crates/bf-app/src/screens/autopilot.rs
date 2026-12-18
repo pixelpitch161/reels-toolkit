@@ -24,7 +24,7 @@ use crate::model::View;
 use crate::model::autopilot::fill_name;
 use crate::model::autopilot::{
     CHIP_FILLS, FIND_SEEDS_RANGE, FindLimits, MatchChip, PairShow, Phase, PostRule, Rule, Run, RunPair, SelfStart,
-    Stage, Trust, When, card_key, clock_words, post_words,
+    Stage, Trust, When, card_key, clock_words, post_words, run_card_key,
 };
 use crate::model::draft::{
     DiveDraft, GAMES, Kind, MOOD_NAMES, VENUE_NAMES, game_name, game_tempo, mood_name, venue_name,
@@ -1674,7 +1674,7 @@ fn video_card(ui: &mut Ui, vm: &ViewModel, run: &Run, i: usize, width: f32, toda
     boxed(ui, width, 14.0, |ui| {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
-            let key = card_key(&pair.fighters, &pair.show);
+            let key = run_card_key(pair);
             let size = if width < 420.0 { CARD * 0.75 } else { CARD };
             title_card(
                 ui,

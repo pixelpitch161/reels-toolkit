@@ -894,13 +894,14 @@ impl AppState {
         shows
     }
 
-    /// Asks for the title card of each pair of the run plan (and of the run) whose card is neither here nor asked.
+    /// Asks for the title card of each pair of the run plan (and of the run) whose card is neither here nor asked. A
+    /// Stage Dive whose places are still empty is asked once its find has filled them (`ap::run_card_key`).
     fn ask_cards(&mut self, fx: &mut Vec<Effect>) {
         let mut wanted: Vec<(u64, Draft, bool)> = Vec::new();
         if let Some(run) = &self.vm.autopilot.book.run {
             for p in &run.pairs {
                 if let Some(d) = &p.draft {
-                    wanted.push((ap::card_key(&p.fighters, &p.show), d.clone(), p.show.rematch));
+                    wanted.push((ap::run_card_key(p), d.clone(), p.show.rematch));
                 }
             }
         }
@@ -915,6 +916,10 @@ impl AppState {
         }
         for (key, draft, rematch) in wanted {
             if self.autopilot.cards_asked.contains(&key) || self.vm.autopilot.cards.contains_key(&key) {
+                continue;
+            }
+            // a Stage Dive's places come with its find: no card can be drawn before (the run pair's key changes then)
+            if draft.game == Game::StageDive && draft.dive.places_in_use().iter().any(Option::is_none) {
                 continue;
             }
             self.autopilot.cards_asked.insert(key);

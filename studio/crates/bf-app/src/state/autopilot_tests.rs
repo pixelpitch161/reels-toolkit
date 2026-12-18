@@ -2020,3 +2020,64 @@ fn autopilot_chip_persists() {
     assert_eq!(row(&s).game, Game::Boxing);
     assert!(s.vm.autopilot.plan.shows.iter().all(|show| show.dive.is_none()));
 }
+
+/// A mixed pairs or Free For All row's card needs its places: it is not asked while they are empty (it could not be
+/// drawn), and is asked once the find has filled them, with them, under the run pair's key. Boxing's keys are as
+/// before.
+#[test]
+fn a_stage_dive_card_comes_once_its_places_are_known() {
+    use crate::model::autopilot::run_card_key;
+    use crate::model::draft::Kind;
+    let mut s = planning();
+    let horn = pair_of("HORN", "TROMBONE");
+    act(
+        &mut s,
+        A::SetGame {
+            fighters: horn.clone(),
+            game: Game::StageDive,
+        },
+    );
+    act(
+        &mut s,
+        A::SetMatchKind {
+            fighters: horn.clone(),
+            kind: Kind::Pairs,
+        },
+    );
+    // The plan: every boxing pair's card is asked, the mixed pairs' isn't (its places are empty).
+    let asked = cards(&go(&mut s, View::Autopilot));
+    let pairs = s.vm.autopilot.plan.pairs();
+    assert!(pairs.iter().any(|p| p.fighters == horn));
+    assert_eq!(asked.len(), pairs.len() - 1, "{asked:?}");
+    assert!(asked.iter().all(|(_, d)| d.fighters != horn), "{asked:?}");
+    // Start: still nothing for it while its places are empty; boxing's run keys are the plan's.
+    let fx = act(&mut s, A::Start);
+    assert!(cards(&fx).iter().all(|(_, d)| d.fighters != horn));
+    for p in run(&s).pairs.iter().filter(|p| p.show.game == Game::Boxing) {
+        assert_eq!(run_card_key(p), card_key(&p.fighters, &p.show));
+    }
+    let (_, i, _, _, _) = finds(&fx).into_iter().next().expect("the first pair is found");
+    assert_eq!(run(&s).pairs[i].fighters, horn);
+    let before = run_card_key(&run(&s).pairs[i]);
+    // The find fills the places: the card is asked with them, under a new key, and kept.
+    let mut answer = found(1, i, fits());
+    if let Event::Found { places, .. } = &mut answer {
+        places.extend([w("OBOE"), w("HARP")]);
+    }
+    let asked = cards(&s.apply(answer));
+    let key = run_card_key(&run(&s).pairs[i]);
+    assert_ne!(key, before, "the places are in the key");
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0].0, key);
+    assert_eq!(asked[0].1.fighters, horn);
+    assert_eq!(asked[0].1.dive.places_in_use(), [Some("OBOE"), Some("HARP")]);
+    s.apply(Event::PlanCard {
+        key,
+        frame: Some(crate::model::take::Frame {
+            w: 1,
+            h: 1,
+            rgb: std::sync::Arc::from(vec![0u8; 3]),
+        }),
+    });
+    assert!(s.vm.autopilot.cards.contains_key(&key));
+}

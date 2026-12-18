@@ -10,7 +10,9 @@ use bf_core::fightfile::Game;
 
 use super::{desk, drawers};
 use crate::model::View;
-use crate::model::autopilot::{PairShow, Run, RunPair, Stage, Trust, When, card_key, first_ticked, plan_rows};
+use crate::model::autopilot::{
+    PairShow, Run, RunPair, Stage, Trust, When, card_key, first_ticked, plan_rows, run_card_key,
+};
 use crate::model::history::{RequestLink, VideoFacts};
 use crate::model::story;
 use crate::seam::sample;
@@ -144,7 +146,7 @@ fn cards_of(vm: &mut ViewModel) {
         .unwrap_or_default();
     for p in pairs {
         let frame = card(vm, &p.fighters);
-        vm.autopilot.cards.insert(card_key(&p.fighters, &p.show), frame);
+        vm.autopilot.cards.insert(run_card_key(&p), frame);
     }
 }
 

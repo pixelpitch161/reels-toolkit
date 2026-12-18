@@ -270,6 +270,22 @@ pub fn card_key(fighters: &[String; 2], show: &PairShow) -> u64 {
     hasher.finish()
 }
 
+/// The key of a run pair's card picture: [`card_key`], with a Stage Dive's places once its find has filled them (its
+/// card shows them), so a mixed pairs or Free For All card is asked again then. Boxing's, Bar Fight's and a squads or
+/// one on one card's key is [`card_key`].
+pub fn run_card_key(pair: &RunPair) -> u64 {
+    let key = card_key(&pair.fighters, &pair.show);
+    match &pair.draft {
+        Some(d) if pair.show.game == Game::StageDive && d.dive.place_count() > 0 => {
+            use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+            let mut hasher = DefaultHasher::new();
+            (key, d.dive.places_in_use()).hash(&mut hasher);
+            hasher.finish()
+        }
+        _ => key,
+    }
+}
+
 /// Where one pair of a run is.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Stage {
