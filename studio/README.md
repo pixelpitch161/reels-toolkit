@@ -37,7 +37,8 @@ cargo test --workspace
 - `cargo test --workspace` runs every crate's unit tests and the parity tests. The parity tests read `reference/`
   through the dev-only crate `bf-testdata` and need nothing else: no Python, no network. `cargo test -p <crate>` runs
   one crate, `cargo test -p bf-core --test rng_vectors` one test file. CI
-  (`.github/workflows/studio.yml`, one Windows job) builds `bf-cli`, tests `bf-core`, `bf-sim` and `bf-pack`, fetches
+  (`.github/workflows/studio.yml`, one Windows job) builds `bf-cli`, tests `bf-core`, `bf-sim`, `bf-barfight` and
+  `bf-pack`, fetches
   the app's own pinned ffmpeg with `ballfight-pack fetch-ffmpeg` (the archive named in `packaging/ffmpeg.toml`, about
   258 MB, downloaded only when the runner's cache does not hold it; every checksum is checked on each run), checks
   that it has the `libx264` and `aac` encoders, runs the command line's `render_is_reproducible` and, with
@@ -55,7 +56,8 @@ cargo test --workspace
   600 MB) is not uploaded anywhere.
   When the app's tests fail, a step after them repeats the failed tests, the panics, compile errors and the last 30
   lines of their output as annotations on the run, so the failure can be read without opening the log; a second such
-  step does the same for the `bf-core`/`bf-sim`/`bf-pack` tests, the ffmpeg fetch, the pinned encode and the package,
+  step does the same for the `bf-core`/`bf-sim`/`bf-barfight`/`bf-pack` tests, the ffmpeg fetch, the pinned encode
+  and the package,
   titled with the failed step's id. A test that
   needs something a hosted runner may lack says "not run here: <reason>" in its output instead of passing quietly
   (today: the render tests when no usable ffmpeg is found, and the two `store::library` tests of a folder that
@@ -90,13 +92,18 @@ ballfight sim     fights/flute_vs_trombone.toml --seed 7 --out fight7.bfrec
 ballfight story   fights/flute_vs_trombone.toml [--seed N | --rec F]
 ballfight search  fights/flute_vs_trombone.toml [--from 1] [--stop 200] [--max N] [--out shortlist.json]
 ballfight balance fights/flute_vs_trombone.toml [--write]     # --write stores only the handicap in the file
-ballfight frame   fights/flute_vs_trombone.toml --frame 500 --out f500.png [--up] [--rec F]
+ballfight frame   fights/flute_vs_trombone.toml (--frame N | --t SECONDS) --out f.png [--up] [--seed N | --rec F]
 ballfight sound   fights/flute_vs_trombone.toml --out audio.wav [--stems DIR] [--rec F]
 ballfight check   fights/flute_vs_trombone.toml [--rec F]
 ballfight render  fights/flute_vs_trombone.toml --out <folder> [--seed N] [--rec F] [--frames A:B]
 ballfight hash    fights/flute_vs_trombone.toml --seeds 1,2,3
 ballfight bench   fights/flute_vs_trombone.toml [--out <folder>] [--only fights,frame,stages,draw,sound,render]
 ```
+
+- A Bar Fight fight file (`game = "bar_fight"`, sample `fights/bar/trumpet_vs_tuba.toml`) is taken by `sim` (its
+  `--out` is the match as `.json`), `story`, `search`, `balance`, `frame`, `sound`, `check`, `render` and `hash`, fought
+  from the file's seed or `--seed N` (`--rec` is refused); `levels`, `bench`, `moves`, `events` and `arenas` are boxing
+  only and refuse it in one line. `frame --t SECONDS` draws the frame showing at that time, in either game.
 
 - `bench` measures this PC: fights a second (record off, seeds 1 to 2,000, all workers and one), one frame on one
   thread (every 10th frame: mean, 95th percentile, slowest), the frame by stage, all 1,830 frames on all workers
