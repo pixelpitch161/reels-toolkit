@@ -16,7 +16,9 @@
 //! Its level 2 special is DOO-WOP ([`doowop`]): three backing singers fire DOO and WOP at the enemy, then SH-BOOM!;
 //! the karaoke rests while they sing. Its level 3 special is WORD STEPS ([`steps`]): it sings up the scale and each
 //! note raises a word block under the enemy, a step higher each time, until the high DO! bursts them all and it
-//! falls; the karaoke rests while it sings. Its low-HP special is still the dummy's.
+//! falls; the karaoke rests while it sings. Its low-HP special is EARTHQUAKE ([`quake`]): its mic jumps out of the
+//! ball, follows the enemy from above and drops on it so hard the ring shakes, and the enemy bounces, hurt on every
+//! landing; the karaoke rests until the mic is home.
 //!
 //! The words lie flat on the floor and read left to right on the screen: a word's footprint is a rectangle along
 //! the screen's axes on the floor ([`U`] across, [`D`] toward the camera; the ring camera looks at a corner), as big
@@ -37,6 +39,7 @@ use crate::geom::{self, V2};
 use crate::roster::{AbilityCfg, AbilityKind};
 
 pub mod doowop;
+pub mod quake;
 pub mod steps;
 
 /// The fighter.
@@ -136,6 +139,9 @@ pub struct State {
     /// WORD STEPS under way, and a start waiting since when.
     steps: Option<steps::Steps>,
     steps_wait: Option<f64>,
+    /// EARTHQUAKE under way, and whether a start waits for DOO-WOP or WORD STEPS to end.
+    quake: Option<quake::Quake>,
+    quake_wait: bool,
 }
 
 fn fv(x: f64) -> Value {
@@ -278,21 +284,35 @@ fn ready(f: &mut Fight, k: usize) {
     s.dmg_x = dmg_x;
 }
 
-/// `fire`'s branch for the VOICE: its level 2 special, DOO-WOP ([`doowop`]), and its level 3, WORD STEPS ([`steps`]);
-/// says whether it took it. (The workbench's `BV0` and `DR0` hold them back, to measure the fighter without them.)
+/// `fire`'s branch for the VOICE: its level 2 special, DOO-WOP ([`doowop`]), its level 3, WORD STEPS ([`steps`]), and
+/// its low, EARTHQUAKE ([`quake`]); says whether it took it. (The workbench's `BV0`, `DR0` and `MQ0` hold them back, to
+/// measure the fighter without them.)
 pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     if !on(f, k) {
         return false;
     }
     match ab.kind {
         AbilityKind::DooWop if super::lab::has(f, "BV0") => {}
-        AbilityKind::DooWop if steps::on(f, k) => f.brain.voice[k].doo_wait = Some(f.t),
+        AbilityKind::DooWop if steps::on(f, k) || quake::on(f, k) => f.brain.voice[k].doo_wait = Some(f.t),
         AbilityKind::DooWop => doowop::start(f, k),
         AbilityKind::WordSteps if super::lab::has(f, "DR0") => {}
         AbilityKind::WordSteps => steps::fire(f, k),
+        AbilityKind::Earthquake if super::lab::has(f, "MQ0") => {}
+        AbilityKind::Earthquake => quake::fire(f, k),
         _ => return false,
     }
     true
+}
+
+/// Whether its special `ab` cannot start now: DOO-WOP, WORD STEPS and EARTHQUAKE go one at a time, so one waits
+/// (announced, its banner up, only when it starts) for a later beat while another is under way.
+pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
+    on(f, k)
+        && matches!(
+            ab.kind,
+            AbilityKind::DooWop | AbilityKind::WordSteps | AbilityKind::Earthquake
+        )
+        && (doowop::on(f, k) || steps::on(f, k) || quake::on(f, k))
 }
 
 /// Whether something else holds fighter `k` (swallowed, grabbed, pinned, in pieces, rewinding): it cannot hop.
@@ -307,7 +327,13 @@ fn held(f: &Fight, k: usize) -> bool {
 pub fn beat(f: &mut Fight, k: usize, kb: i64) {
     ready(f, k);
     let _ = kb;
-    if held(f, k) || f.balls[k].air || f.balls[k].boost > STEADY || doowop::on(f, k) || steps::on(f, k) {
+    if held(f, k)
+        || f.balls[k].air
+        || f.balls[k].boost > STEADY
+        || doowop::on(f, k)
+        || steps::on(f, k)
+        || quake::on(f, k)
+    {
         return;
     }
     let (t, beat) = (f.t, f.rules.beat);
@@ -409,7 +435,7 @@ fn land(f: &mut Fight, k: usize, i: usize) {
     }
     match next {
         // DOO-WOP is under way: it stays on this word
-        Some(_) if doowop::on(f, k) || steps::on(f, k) => rest(f, k),
+        Some(_) if doowop::on(f, k) || steps::on(f, k) || quake::on(f, k) => rest(f, k),
         Some(q) => {
             let t1 = t0 + AT[i + 1] * beat;
             let secs = (t1 - t).max(1e-3);
@@ -503,9 +529,11 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     burn(f, k, beat);
     doowop::step(f, k);
     steps::step(f, k);
-    // DOO-WOP that fired during WORD STEPS starts once the stair is done
+    quake::step(f, k);
+    // DOO-WOP that fired during WORD STEPS or EARTHQUAKE starts once it is done
     if let Some(since) = f.brain.voice[k].doo_wait
         && !steps::on(f, k)
+        && !quake::on(f, k)
     {
         f.brain.voice[k].doo_wait = None;
         if t <= since + steps::WAIT * beat && f.winner.is_none() && !doowop::on(f, k) {

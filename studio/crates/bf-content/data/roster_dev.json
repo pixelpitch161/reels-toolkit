@@ -28,7 +28,7 @@
    "abilities": {
     "unlock1": {"name": "DOO-WOP", "kind": "doo_wop", "every_bars": 5},
     "unlock2": {"name": "WORD STEPS", "kind": "word_steps", "every_bars": 6},
-    "low": {"name": "NONE", "kind": "dummy"}
+    "low": {"name": "EARTHQUAKE", "kind": "earthquake"}
    },
    "pp": "ALTO SAX",
    "register": [55, 79],

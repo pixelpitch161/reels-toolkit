@@ -169,7 +169,7 @@ pub const NEW_WEAPON_KINDS: [(&str, bool); 18] = [
 ];
 
 /// The ability kinds of the fighters made from scratch in the Studio, each with its module's `PORTED`.
-pub const NEW_ABILITY_KINDS: [(&str, bool); 49] = [
+pub const NEW_ABILITY_KINDS: [(&str, bool); 50] = [
     ("derby", abilities::derby::PORTED),
     ("stoptime", abilities::stoptime::PORTED),
     ("tremolo", abilities::tremolo::PORTED),
@@ -219,6 +219,7 @@ pub const NEW_ABILITY_KINDS: [(&str, bool); 49] = [
     ("not_a_euphonium", abilities::not_a_euphonium::PORTED),
     ("doo_wop", abilities::doo_wop::PORTED),
     ("word_steps", abilities::word_steps::PORTED),
+    ("earthquake", abilities::earthquake::PORTED),
 ];
 
 /// One fighter's roster entry.

@@ -13,6 +13,10 @@
 //! on (each step taken from the song's own scale, bent to the chord it falls on), and holds the high DO an octave
 //! up, with the karaoke machine's echo; each landing on a block knocks a little higher, the blocks burst with a
 //! crash and a shimmer, and the fall lands with a boom.
+//!
+//! EARTHQUAKE (`vq_*`): the mic leaves the ball with a rising whoosh; as it falls a bomb's whistle drops in pitch;
+//! the drop lands with a deep boom, a crash and a rumble that dies away with the shaking; each bounce is a thud; it
+//! flies home with a falling whoosh.
 
 use bf_core::dmath::{self, TAU};
 use bf_core::harmony::HarmonyError;
@@ -73,6 +77,33 @@ fn boing(secs: f64) -> Vec<f64> {
             let f = 420.0 * (1.0 - 0.45 * u) * (1.0 + 0.12 * dmath::sin(TAU * 14.0 * t));
             ph += f / SRF;
             dmath::sin(ph * TAU) * (1.0 - u)
+        })
+        .collect()
+}
+
+/// A falling bomb's whistle: a sine sliding down from `f0` to `f1` over `secs`, swelling.
+fn whistle(f0: f64, f1: f64, secs: f64) -> Vec<f64> {
+    let n = (secs * SRF) as usize;
+    let mut ph = 0.0;
+    (0..n)
+        .map(|j| {
+            let u = j as f64 / n as f64;
+            ph += f0 * dmath::pow(f1 / f0, u) / SRF;
+            dmath::sin(ph * TAU) * (0.25 + 0.75 * u)
+        })
+        .collect()
+}
+
+/// The ground's rumble: low noise for `secs`, dying away.
+fn rumble(secs: f64, seed: u64) -> Vec<f64> {
+    let n = (secs * SRF) as usize;
+    let x = synth::lp(&synth::noise(seed, n), 110.0, 2);
+    let peak = x.iter().fold(1e-9f64, |m, v| m.max(v.abs()));
+    x.iter()
+        .enumerate()
+        .map(|(j, v)| {
+            let u = j as f64 / n as f64;
+            v / peak * (1.0 - u) * (1.0 - u) * synth::clip(u * 40.0, 0.0, 1.0)
         })
         .collect()
 }
@@ -328,6 +359,26 @@ impl Sound for VoiceSound {
                 "vw_break" => {
                     let x = synth::whoosh(0.2, 1800.0, 600.0, false, seed);
                     mix.place("fx", &Sig::Mono(x), t, 0.04, pan);
+                }
+                // EARTHQUAKE: the mic leaves with a whoosh up; the whistle of its fall ends on the drop; home again
+                "vq_start" => {
+                    let b = e.f(4).max(0.1);
+                    let x = synth::whoosh(0.35, 700.0, 3200.0, true, seed);
+                    mix.place("fx", &Sig::Mono(x), t, 0.05, pan);
+                    let fall = 0.75 * b;
+                    let w = whistle(2200.0, 420.0, fall);
+                    mix.place("fx", &Sig::Mono(w), t + 4.0 * b - fall, 0.05, -pan);
+                    let back = synth::whoosh(0.45, 2600.0, 600.0, false, seed + 1);
+                    mix.place("fx", &Sig::Mono(back), t + 6.9 * b, 0.04, pan);
+                }
+                "vq_drop" => {
+                    mix.place("fx", &Sig::Mono(synth::thud(0.9, 75.0, 24.0, seed)), t, 0.32, -pan);
+                    mix.place("fx", &Sig::Mono(synth::crash(1.3)), t, 0.08, -pan);
+                    mix.place("fx", &Sig::Mono(rumble(2.4 * beat + 0.5, seed)), t, 0.22, 0.0);
+                }
+                "vq_bounce" => {
+                    let x = synth::thud(0.14, 120.0, 55.0, seed);
+                    mix.place("fx", &Sig::Mono(x), t, 0.12, -pan);
                 }
                 "vd_hit" => {
                     if e.i(7) != 0 {

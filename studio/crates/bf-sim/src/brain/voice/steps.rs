@@ -159,6 +159,7 @@ fn may(f: &Fight, k: usize) -> bool {
     f.winner.is_none()
         && !on(f, k)
         && !super::doowop::on(f, k)
+        && !super::quake::on(f, k)
         && !super::held(f, k)
         && !stunned(f, k)
         && free(f, 1 - k)

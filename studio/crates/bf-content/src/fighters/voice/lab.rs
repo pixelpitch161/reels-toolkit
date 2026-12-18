@@ -10,10 +10,14 @@
 //!
 //! The plates are drawn on the canvas before the balls (they stand on the words); sparks, glints, bubbles, the
 //! notes it sings and the slam's burst are drawn after them, hidden behind what stands in front.
+//!
+//! Its specials are drawn by their own files: DOO-WOP (`doowop.rs`), WORD STEPS (`steps.rs`) and the low,
+//! EARTHQUAKE (`quake.rs`).
 
 #![allow(clippy::too_many_arguments, clippy::too_many_lines)]
 
 use bf_core::dmath::{self, TAU};
+use bf_core::event::Event;
 use bf_picture::bold::light;
 use bf_picture::camera::V3;
 use bf_picture::config::{BAYER, H, W};
@@ -31,7 +35,10 @@ use super::look::VoiceLook;
 mod vfx;
 
 mod doowop;
+mod quake;
 mod steps;
+
+pub(super) use quake::Mics;
 
 use vfx::P2;
 
@@ -290,6 +297,8 @@ pub(super) struct Lab {
     doo: Vec<doowop::Run>,
     /// WORD STEPS, each time it was sung.
     steps: Vec<steps::Run>,
+    /// EARTHQUAKE (once a fight at most).
+    quake: Vec<quake::Run>,
     beat: f64,
     t_ko: f64,
 }
@@ -363,6 +372,7 @@ impl Lab {
                 }),
                 "vd_start" | "vd_shot" | "vd_hit" => doowop::read(&mut lab.doo, e),
                 kind if kind.starts_with("vw_") => steps::read(&mut lab.steps, e),
+                kind if kind.starts_with("vq_") => quake::read(&mut lab.quake, e),
                 _ => {}
             }
         }
@@ -401,13 +411,39 @@ impl Lab {
                 return (0.0, 1.0 - s, 1.0 + s);
             }
         }
-        // a little bob on the beat while its singers sing, or while it sings the scale
-        (doowop::lead_bob(&self.doo, t).max(steps::bob(&self.steps, t)), 1.0, 1.0)
+        // a little bob on the beat while its singers sing, or while it sings the scale; a bounce while the floor
+        // shakes under it
+        let bob = doowop::lead_bob(&self.doo, t).max(steps::bob(&self.steps, t));
+        (bob + quake::own_lift(&self.quake, t), 1.0, 1.0)
     }
 
-    /// How high the enemy stands on WORD STEPS' stair at `t`, if it is on it.
+    /// How high the enemy stands on WORD STEPS' stair at `t`, if it is on it, or bounces on EARTHQUAKE's floor.
     pub(super) fn foe_lift(&self, t: f64) -> Option<f64> {
-        steps::lift(&self.steps, t)
+        steps::lift(&self.steps, t).or_else(|| quake::foe_lift(&self.quake, t))
+    }
+
+    /// Whether its mic is out of the ball at `t` (EARTHQUAKE): the ball is drawn empty.
+    pub(super) fn mic_out(&self, t: f64) -> bool {
+        quake::out(&self.quake, t)
+    }
+
+    /// EARTHQUAKE's mic as a painter item at `f.t`: its depth, if it is out of the ball.
+    pub(super) fn mic_item(&self, p: &PictureCtx, k: usize, f: &FrameCtx<'_>) -> Option<f64> {
+        quake::item(&self.quake, p, k, f)
+    }
+
+    /// Draws EARTHQUAKE's mic (the painter item of [`Lab::mic_item`]).
+    pub(super) fn draw_mic(&self, p: &PictureCtx, k: usize, mics: &Mics, f: &FrameCtx<'_>, fr: &mut Frame) {
+        quake::draw_item(&self.quake, p, k, mics, f, fr);
+    }
+
+    /// The camera's jolts for one of its events (EARTHQUAKE's drop shakes the picture).
+    pub(super) fn jolts(&self, e: &Event) -> Vec<(f64, f64)> {
+        if e.kind == "vq_drop" {
+            quake::jolts(&self.quake, e)
+        } else {
+            Vec::new()
+        }
     }
 
     /// The lines on the floor at `t`.
@@ -584,6 +620,7 @@ impl VoiceLook {
         let lab = &self.lab;
         doowop::canvas(&lab.doo, p, self.k, ic, c);
         steps::canvas(&lab.steps, p, ic, c);
+        quake::canvas(&lab.quake, p, self.k, ic, c);
         let t = c.t;
         let pl = pal(lab.theme);
         let theme = lab.theme;
@@ -900,6 +937,7 @@ impl VoiceLook {
         let lab = &self.lab;
         doowop::over(&lab.doo, p, self.k, f, fr, arr, depth);
         steps::over(&lab.steps, p, self.k, f, fr, arr, depth);
+        quake::over(&lab.quake, p, self.k, f, fr, arr, depth);
         let t = f.t;
         let pl = pal(lab.theme);
         let theme = lab.theme;

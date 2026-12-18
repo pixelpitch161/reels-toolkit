@@ -6,22 +6,27 @@
 use bf_core::dmath;
 use bf_core::event::Event;
 use bf_core::roster::FighterCfg;
+use std::sync::Arc;
+
 use bf_picture::bold::HitSize;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::img::Img;
-use bf_picture::look::{CanvasCtx, FrameCtx, Look, Phase};
+use bf_picture::look::{BallSprite, CanvasCtx, FrameCtx, Look, Payload, Phase};
 use bf_picture::np;
 use bf_picture::raster::Frame;
 use bf_picture::ring::state::BallState;
 use bf_picture::ring::{self, PictureCtx};
 use bf_picture::scene::{R_BALL as R, to_world};
 
-use super::lab::Lab;
+use super::lab::{Lab, Mics};
 
 /// Its grille's silver, its handle's black, a lit letter's pink.
 const GRILLE: V3 = [196.0, 198.0, 206.0];
 const HANDLE: V3 = [36.0, 36.0, 42.0];
 const LETTER: V3 = [255.0, 110.0, 200.0];
+
+/// EARTHQUAKE's mic as a painter item.
+struct MicItem;
 
 /// VOICE's look.
 #[derive(Clone, Debug, Default)]
@@ -30,6 +35,8 @@ pub struct VoiceLook {
     pub(super) k: usize,
     /// The karaoke, read off the fight's events.
     pub(super) lab: Lab,
+    /// EARTHQUAKE's mic, drawn big, by size and roll.
+    pub(super) mics: Mics,
 }
 
 impl Look for VoiceLook {
@@ -94,8 +101,56 @@ impl Look for VoiceLook {
         }
         match e.kind.as_str() {
             "vk_slam" => Some(if e.i(7) != 0 { 0.6 } else { 0.3 }),
+            // EARTHQUAKE's drop: the picture shakes hard (and on, in `shake_more`)
+            "vq_drop" => Some(2.5),
             _ => None,
         }
+    }
+
+    /// EARTHQUAKE: the picture keeps shaking while the floor does, less and less.
+    fn shake_more(&self, _p: &PictureCtx, e: &Event) -> Vec<(f64, f64)> {
+        if e.who() != Some(self.k) {
+            return Vec::new();
+        }
+        self.lab.jolts(e)
+    }
+
+    /// EARTHQUAKE rattles the ropes: hard at the drop, a little at each bounce.
+    fn rope(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+        match e.kind.as_str() {
+            "vq_drop" => Some(1.2),
+            "vq_bounce" => Some(0.45),
+            "slam" => Some(0.9),
+            "ability" => match e.fields.get(2) {
+                Some(bf_core::event::Value::Str(s)) => self
+                    .rope_kinds()
+                    .iter()
+                    .find(|(name, _)| *name == s.as_str())
+                    .map(|&(_, k)| k),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// While EARTHQUAKE's mic is out, the ball is empty: no instrument in it.
+    fn ball_sprite<'a>(
+        &'a self,
+        p: &'a PictureCtx,
+        kk: usize,
+        st: &BallState,
+        t: f64,
+        rp: f64,
+        _yaw: f64,
+    ) -> Option<BallSprite<'a>> {
+        if kk != self.k || st.shattered || t >= p.t_ko || !self.lab.mic_out(t) {
+            return None;
+        }
+        let r = np::clip((rp * self.sprite_k()).round(), 12.0, 30.0) as usize;
+        Some(BallSprite {
+            sprite: Arc::new(Img::new(2 * r + 7, 2 * r + 7, 4)),
+            tint: None,
+        })
     }
 
     /// A tick of a burning word does not pop.
@@ -116,6 +171,21 @@ impl Look for VoiceLook {
     fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
         if f.in_fight {
             self.lab_overlay(p, f, arr);
+        }
+    }
+
+    /// EARTHQUAKE's mic, out of the ball: sorted among the balls by depth, so it hangs over the enemy and lies
+    /// beside it.
+    fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        match self.lab.mic_item(p, self.k, f) {
+            Some(dz) if f.in_fight => vec![(dz, Box::new(MicItem))],
+            _ => Vec::new(),
+        }
+    }
+
+    fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+        if payload.downcast_ref::<MicItem>().is_some() {
+            self.lab.draw_mic(p, self.k, &self.mics, f, fr);
         }
     }
 
