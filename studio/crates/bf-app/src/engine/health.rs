@@ -1,10 +1,10 @@
 //! Request health (UF24): `CheckHealth` and `StopHealth`.
 //!
 //! The coordinator (`super`) routes these commands here. A check runs the same auto-balance as `AutoBalance`
-//! (`balance.rs`) on the request's draft, from its handicap, on a thread of its own with its own cancel flag and on
-//! half the engine's threads ([`health_workers`]), so it never touches a balance the owner started. It answers
-//! once: `Event::Health` with the handicap found and the figures of its confirmation, `Event::HealthFailed` with a
-//! sentence when the draft is no fight or the fight broke off (or the thread could not run), or
+//! (`balance.rs`, in the draft's game) on the request's draft, from its handicap, on a thread of its own with its own
+//! cancel flag and on half the engine's threads ([`health_workers`]), so it never touches a balance the owner started.
+//! It answers once: `Event::Health` with the handicap found and the figures of its confirmation, `Event::HealthFailed`
+//! with a sentence when the draft is no fight or the fight broke off (or the thread could not run), or
 //! `Event::HealthStopped` when `StopHealth`, a newer check or the engine's end stopped it (within a fight or two).
 //! The interface waits for that answer before it asks about the next pair.
 
@@ -12,10 +12,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use bf_story::Halt;
+use bf_story::{BalancePlan, Halt};
 
 use super::Ctx;
-use super::balance::{failed, fight_of, stats_view, under};
+use super::balance::{failed, fight_of, stats_view};
 use crate::model::draft::Draft;
 use crate::seam::{Command, Event};
 
@@ -66,13 +66,12 @@ fn stop(state: &mut State) {
 /// The check of `pair` and its answer.
 fn check(ctx: &Ctx, pair: [String; 2], draft: &Draft, cancel: &AtomicBool) -> Event {
     let t0 = Instant::now();
-    let (base, sheet) = match fight_of(draft, "checked") {
+    let fought = match fight_of(draft, "checked") {
         Ok(f) => f,
         Err(text) => return Event::HealthFailed { pair, text },
     };
-    let setup_for = |h: [f64; 2], seed: u64| under(&base, h, seed);
     let workers = health_workers(ctx.workers());
-    match bf_story::auto_balance(&setup_for, &sheet, draft.handicap, workers, &|_| {}, cancel) {
+    match fought.balance(&BalancePlan::default(), draft.handicap, workers, &|_| {}, cancel) {
         Ok(found) => Event::Health {
             pair,
             handicap: found.handicap,

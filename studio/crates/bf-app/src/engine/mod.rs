@@ -510,6 +510,16 @@ pub(crate) mod tests {
         d
     }
 
+    /// The Studio's sample Bar Fight: TRUMPET vs TUBA, 3 a side, cover and mix 0.5, 118 bpm, handicap 1.14 and 1.09,
+    /// seed 1176 (a K.O. in the window).
+    pub(crate) const BAR_SAMPLE: &str = include_str!("../../../../fights/bar/trumpet_vs_tuba.toml");
+
+    /// [`BAR_SAMPLE`] as the desk opens it.
+    pub(crate) fn bar_draft() -> Draft {
+        let ff = bf_core::fightfile::FightFile::parse(BAR_SAMPLE).expect("the sample Bar Fight");
+        convert::draft_of(&ff, BAR_SAMPLE)
+    }
+
     /// Waits up to 5 s until nothing but the test holds `probe`, so every engine thread has ended.
     fn wait_until_alone(probe: &Waker) {
         let deadline = Instant::now() + Duration::from_secs(5);

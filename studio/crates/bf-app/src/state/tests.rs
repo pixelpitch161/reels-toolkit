@@ -2666,6 +2666,119 @@ fn mode_flip_reruns() {
     assert_eq!((count(&fx, is_auto_balance), count(&fx, is_measure)), (0, 1), "{fx:?}");
 }
 
+/// Ruling R47: a kit pair's series handicap was found for boxing, so a Bar Fight never goes back to it (the
+/// balance screen shows no series line); in boxing the way back is there again.
+#[test]
+fn a_bar_fight_has_no_series_handicap() {
+    let mut s = real();
+    assert_eq!(s.vm.draft.handicap, [2.0, 0.4]);
+    assert_eq!(s.vm.series_handicap(), Some([2.0, 0.4]));
+    s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!(s.vm.series_handicap(), None);
+    s.dispatch(handicap(0, 1.3, true));
+    assert_eq!(s.vm.draft.handicap, [1.3, 1.0]);
+    let fx = s.dispatch(Action::UseSeriesHandicap);
+    assert_eq!(s.vm.draft.handicap, [1.3, 1.0]);
+    assert!(sent(&fx).is_empty(), "{fx:?}");
+    s.dispatch(Action::SetGame(Game::Boxing));
+    assert_eq!(s.vm.series_handicap(), Some([2.0, 0.4]));
+    s.dispatch(handicap(0, 1.3, true));
+    s.dispatch(Action::UseSeriesHandicap);
+    assert_eq!(s.vm.draft.handicap, [2.0, 0.4]);
+}
+
+/// Task 20's decision 5: a Bar Fight's music feeds no fight (every shot is the kit's, whoever plays), so for a PIANO
+/// pair too another theme or chord loop is the same Bar Fight: its search goes on.
+#[test]
+fn a_bar_fights_music_feeds_no_fight() {
+    let mut s = real();
+    s.dispatch(pick(0, "PIANO"));
+    s.dispatch(pick(1, "ORGAN"));
+    s.dispatch(Action::SetTheme("big_top".to_string()));
+    s.dispatch(Action::SetGame(Game::BarFight));
+    searching(&mut s);
+    let generation = s.generation();
+    let fx = s.dispatch(Action::SetTheme("brass_trailer".to_string()));
+    assert_eq!(s.generation(), generation, "another theme");
+    assert!(sent(&fx).is_empty(), "{fx:?}");
+    let fx = s.dispatch(Action::SetChordLoop(1));
+    assert_eq!(s.vm.draft.chord_loop, 1);
+    assert_eq!(s.generation(), generation, "another loop");
+    assert!(sent(&fx).is_empty(), "{fx:?}");
+    assert_eq!(s.vm.shortlist.state, SearchState::Searching);
+}
+
+/// Task 20's decision 4: a Bar Fight's card is its line-up card, which shows each side's balls, so another Balls a
+/// side draws it again (the new card is taken, as the same match-up's); Cover and Mix are not on it.
+#[test]
+fn a_bar_fights_card_shows_its_balls() {
+    let mut s = ready();
+    s.dispatch(Action::SetGame(Game::BarFight));
+    described(&mut s);
+    let bar = s.vm.draft.bar;
+    let fx = s.dispatch(Action::SetBarSettings {
+        bar: BarSettings { balls: 2, ..bar },
+        released: true,
+    });
+    let asked: Vec<Command> = sent(&fx).into_iter().filter(is_describe).collect();
+    assert!(
+        matches!(&asked[..], [Command::DescribeFight { r#gen, draft, .. }]
+            if *r#gen == s.generation() && draft.game == Game::BarFight && draft.bar.balls == 2),
+        "{fx:?}"
+    );
+    let card = sample::title_card(s.vm.colors(), [&sample::mask("FLUTE"), &sample::mask("TROMBONE")]);
+    let fx = s.apply(Event::FightInfo {
+        r#gen: s.generation(),
+        pair_rules: Vec::new(),
+        captions: sample::captions(),
+        title_card: Some(card.clone()),
+        problem: None,
+        music: None,
+    });
+    assert!(
+        matches!(&played(&fx)[..], [PlayerCmd::Still(f)] if *f == card),
+        "{fx:?}"
+    );
+    let fx = s.dispatch(Action::SetBarSettings {
+        bar: BarSettings {
+            cover: 0.8,
+            ..s.vm.draft.bar
+        },
+        released: true,
+    });
+    assert_eq!(count(&fx, is_describe), 0, "{fx:?}");
+}
+
+/// In a Bar Fight "Also accept 1 lead change" is another beat sheet, which the engine searches again
+/// (`engine::search`): a search that had stopped is searching again. In boxing the filters only choose among the
+/// fights found, so a stopped search stays stopped.
+#[test]
+fn a_bar_fights_lead_rule_searches_again() {
+    for game in [Game::BarFight, Game::Boxing] {
+        let mut s = ready();
+        s.dispatch(Action::SetGame(game));
+        searching(&mut s);
+        s.dispatch(Action::StopSearch);
+        assert_eq!(s.vm.shortlist.state, SearchState::Stopped);
+        let fx = s.dispatch(Action::SetFilters(FilterSpec {
+            min_lead_changes: 1,
+            ..s.vm.filters.clone()
+        }));
+        assert_eq!(count(&fx, |c| matches!(c, Command::SetFilters { .. })), 1, "{fx:?}");
+        let state = match game {
+            Game::BarFight => SearchState::Searching,
+            Game::Boxing => SearchState::Stopped,
+        };
+        assert_eq!(s.vm.shortlist.state, state, "{game:?}");
+        // the search's lists come in as it runs
+        s.apply(Event::Shortlist {
+            r#gen: s.generation(),
+            list: sample_list(),
+        });
+        assert_eq!(s.vm.shortlist.state, state, "{game:?}");
+    }
+}
+
 #[test]
 fn previews_are_asked_for_once_per_generation() {
     // Not before the fighters are described.

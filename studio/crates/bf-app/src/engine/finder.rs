@@ -26,12 +26,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use bf_sim::Setup;
-use bf_story::{BalanceProgress, Halt, SearchEnd, SearchOpts};
+use bf_story::{BalancePlan, BalanceProgress, Halt, SearchEnd, SearchOpts};
 
-use super::balance::{failed, fight_of, stats_view, under};
+use super::balance::{failed, fight_of, stats_view};
 use super::search::{
-    APP_VERSION, CHUNK, cached_of, failed_sentence, fresher_than_disk, refight, rows, searchable, sound,
+    APP_VERSION, CHUNK, Seeded, cached_of, failed_sentence, fresher_than_disk, refight, rows, seeded, sound,
 };
 use super::{Ctx, STOP_WAIT, content, convert, lock};
 use crate::model::draft::Draft;
@@ -154,10 +153,10 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
     }
 }
 
-/// The title card of `draft`, as `DescribeFight` draws it; `None` when the draft is no fight.
+/// The title card of `draft` in its game, as `DescribeFight` draws it; `None` when the draft is no fight.
 fn plan_card(draft: &Draft, rematch: bool, intro: &IntroPlan) -> Option<Frame> {
     let ff = convert::build(draft).ok()?;
-    content::rematch_card(&convert::with_intro(&ff, intro), rematch).map(|img| Frame {
+    content::title_card(&convert::with_intro(&ff, intro), rematch).map(|img| Frame {
         w: u32::try_from(img.w).unwrap_or(u32::MAX),
         h: u32::try_from(img.h).unwrap_or(u32::MAX),
         rgb: Arc::from(img.data),
@@ -301,7 +300,7 @@ impl Worker {
     /// The find, and its answer.
     fn find(&self, ctx: &Ctx, mut draft: Draft, balance: bool, filters: &FilterSpec, limits: Limits) -> Event {
         let what = if balance { "balanced" } else { "searched" };
-        let (base, sheet) = match fight_of(&draft, what) {
+        let fought = match fight_of(&draft, what) {
             Ok(f) => f,
             Err(text) => return self.failed_event(text),
         };
@@ -311,7 +310,6 @@ impl Worker {
         // the handicap: found, or the draft's
         let mut stats = None;
         if balance {
-            let setup_for = |h: [f64; 2], seed: u64| under(&base, h, seed);
             loop {
                 let Some(cut) = self.go_on(ctx) else {
                     return self.stopped_event();
@@ -322,7 +320,7 @@ impl Worker {
                         self.progress(ctx, FindStep::Balance, p.done as u64, p.total as u64);
                     }
                 };
-                match bf_story::auto_balance(&setup_for, &sheet, draft.handicap, workers(), &progress, &cut) {
+                match fought.balance(&BalancePlan::default(), draft.handicap, workers(), &progress, &cut) {
                     Ok(found) => {
                         draft.handicap = found.handicap;
                         stats = Some(stats_view(&found.confirm, t0.elapsed().as_secs_f64()));
@@ -337,18 +335,22 @@ impl Worker {
         }
 
         // the search, from where the cache got to
-        let (ff, base, sheet, key) = match searchable(&draft) {
+        let Seeded {
+            fight,
+            key,
+            t_fight,
+            hp_x,
+            game,
+        } = match seeded(&draft, filters) {
             Ok(found) => found,
             Err(text) => return self.failed_event(text),
         };
-        let setup_for = |seed: u64| Setup { seed, ..base.clone() };
-        let (t_fight, hp_x, game) = (ff.grid().t_fight, ff.hp_shown(), ff.game);
         let dir = ctx.config.paths.shortlists();
         let mut candidates = Vec::new();
         let mut next_seed = 1;
         if let Some(cached) = load_shortlist(&dir, APP_VERSION, &key).filter(sound) {
             let gone = || self.stopped(ctx);
-            match refight(workers(), &gone, &setup_for, &sheet, &cached) {
+            match refight(workers(), &gone, &*fight, &cached) {
                 Some(found) => {
                     candidates = found;
                     bf_story::shortlist(&mut candidates);
@@ -384,7 +386,7 @@ impl Worker {
                 max_seeds: Some(CHUNK.min(seeds - checked)),
                 workers: workers(),
             };
-            let result = bf_story::search(&setup_for, &sheet, &opts, &|_| {}, &cut);
+            let result = bf_story::search_by(&*fight, &opts, &|_| {}, &cut);
             candidates.extend(result.candidates);
             bf_story::shortlist(&mut candidates);
             next_seed += result.checked;
@@ -415,7 +417,7 @@ impl Worker {
             stats,
             fits,
             checked: next_seed - 1,
-            captions: convert::caption_texts(&bf_content::draft_captions(left, right)),
+            captions: convert::caption_texts(&bf_content::draft_captions_in(left, right, draft.game)),
         }
     }
 }
@@ -424,7 +426,10 @@ impl Worker {
 mod tests {
     use std::time::{Duration, Instant};
 
+    use bf_sim::Setup;
+
     use super::*;
+    use crate::engine::search::searchable;
     use crate::engine::tests::posted_draft;
     use crate::engine::{test_engine, wait_for};
     use crate::seam::EngineHandle;
@@ -536,6 +541,69 @@ mod tests {
             captions,
             convert::caption_texts(&bf_content::draft_captions("FLUTE", "TROMBONE"))
         );
+        close(engine, &root);
+    }
+
+    #[test]
+    #[cfg_attr(
+        debug_assertions,
+        ignore = "slow in debug: cargo test -p bf-app --release --lib engine::"
+    )]
+    fn a_bar_fight_is_found_as_one() {
+        let (engine, root) = test_engine();
+        let d = Draft {
+            seed: None,
+            handicap: [1.0, 1.0],
+            ..crate::engine::tests::bar_draft()
+        };
+        find(&engine, 2, &d, true);
+        let end = wait_for(&engine, 300.0, |e| {
+            if let Event::FindProgress {
+                step: FindStep::Balance,
+                total,
+                ..
+            } = e
+            {
+                // Bar Fight's balance: six rounds of seven steps, the confirmation and six measurements of its pick
+                assert_eq!(*total, 49, "{e:?}");
+            }
+            is_end(e)
+        });
+        let Event::Found {
+            handicap,
+            stats,
+            fits,
+            checked,
+            captions,
+            ..
+        } = end
+        else {
+            panic!("not found: {end:?}")
+        };
+        assert_eq!(checked, TEST_SEEDS);
+        assert_eq!(stats.expect("balanced").fights, 3_000);
+        assert!(!fits.is_empty());
+        // the Bar Fight's matches at the handicap found, as the desk's search shows them
+        let ff = convert::fight_file(&Draft { handicap, ..d.clone() }).expect("a fight file");
+        let base = bf_barfight::Setup::from_fight_file(&ff, 0).expect("a Bar Fight");
+        for f in &fits {
+            let c = bf_story::fight_bar(
+                &bf_barfight::Setup {
+                    seed: f.seed,
+                    ..base.clone()
+                },
+                &bf_story::BarSheet::new(),
+            )
+            .expect("the match");
+            assert_eq!(
+                *f,
+                super::super::search::story_view(&c, base.clock.t_aim(1), 10.0, ff.game)
+            );
+            assert!(f.fits, "{f:?}");
+        }
+        // the captions are Bar Fight's
+        let bar = bf_content::draft_captions_in("TRUMPET", "TUBA", bf_core::fightfile::Game::BarFight);
+        assert_eq!(captions, convert::caption_texts(&bar));
         close(engine, &root);
     }
 
@@ -677,6 +745,29 @@ mod tests {
         });
         let got = wait_for(&engine, 10.0, |e| matches!(e, Event::PlanCard { .. }));
         assert!(matches!(got, Event::PlanCard { key: 78, frame: None }), "{got:?}");
+        close(engine, &root);
+    }
+
+    /// A Bar Fight's plan card is its line-up card, the card the desk shows for it.
+    #[test]
+    fn a_bar_fights_plan_card_is_its_line_up() {
+        let (engine, root) = test_engine();
+        let d = crate::engine::tests::bar_draft();
+        engine.send(Command::PlanCard {
+            key: 79,
+            draft: d.clone(),
+            rematch: true,
+            intro: IntroPlan::default(),
+        });
+        let Event::PlanCard { frame, .. } = wait_for(&engine, 10.0, |e| matches!(e, Event::PlanCard { .. })) else {
+            unreachable!()
+        };
+        let ff = convert::fight_file(&d).expect("a fight file");
+        let m = bf_content::bar_match(&ff, d.seed.expect("the sample's seed")).expect("the match");
+        let cover = bf_content::build_bar_picture(Arc::new(m), &ff)
+            .expect("the picture")
+            .cover_frame();
+        assert_eq!(&frame.expect("a card").rgb[..], &cover.data[..]);
         close(engine, &root);
     }
 }

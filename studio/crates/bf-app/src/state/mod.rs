@@ -166,6 +166,15 @@ impl ViewModel {
         [0, 1].map(|side| self.fighter(side).map_or(NO_COLOR, |f| f.color))
     }
 
+    /// The kit pair's own handicap for the draft's fighters (ruling M3-R6), offered in boxing only: it was found for
+    /// boxing, so a Bar Fight never goes back to it (ruling R47). `None` for a pair with no kit config.
+    pub fn series_handicap(&self) -> Option<[f64; 2]> {
+        match self.draft.game {
+            Game::Boxing => self.roster.as_ref()?.series_handicap(&self.draft.fighters),
+            Game::BarFight => None,
+        }
+    }
+
     /// The draft's theme.
     pub fn theme(&self) -> Option<&ThemeEntry> {
         self.roster.as_ref()?.themes.iter().find(|t| t.name == self.draft.theme)
