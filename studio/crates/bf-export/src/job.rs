@@ -507,7 +507,7 @@ enum Retry {
 }
 
 /// Sends every result, then fails with the first that did not pass.
-fn report(results: Vec<CheckResult>, on: &(dyn Fn(JobEvent) + Sync)) -> Result<(), ExportError> {
+pub(crate) fn report(results: Vec<CheckResult>, on: &(dyn Fn(JobEvent) + Sync)) -> Result<(), ExportError> {
     let failed = results.iter().find(|r| !r.pass).cloned();
     for r in results {
         on(JobEvent::Check(r));
@@ -555,7 +555,7 @@ fn refight(ff: &FightFile, rec: &Recording, seed: u64, fps: u32) -> Result<Recor
 }
 
 /// The sentence for frame `f` that could not be drawn.
-fn frame_error(f: usize, fps: u32, why: &str) -> ExportError {
+pub(crate) fn frame_error(f: usize, fps: u32, why: &str) -> ExportError {
     ExportError::Frame(format!(
         "Frame {f} (at {:.2} s) could not be drawn ({}), so nothing was saved; this is a fault in the app, not in \
          your fight.",

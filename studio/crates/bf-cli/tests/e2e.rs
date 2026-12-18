@@ -304,6 +304,67 @@ fn imported_episode_renders() {
     assert_finished(&ran, "flute_vs_trombone", &root);
 }
 
+/// A Stage Dive renders through `ballfight render`: the squads sample (`fights/dive/flutes_vs_euphoniums.toml`,
+/// its own seed) makes the whole 61 s video, its folder holding the mp4, the line-up card's `cover.png`
+/// (1080 x 1920), `caption.txt` and the fight file; every check is reported and passes (a failed one is only
+/// noted), Stage Dive's own `pushes_on_grid` and `ko_in_window` among them.
+#[test]
+#[ignore = "a whole 61 s Stage Dive render, about three minutes in release on 4 threads: run it by name"]
+fn stage_dive_whole_render() {
+    if !have_ffmpeg("stage_dive_whole_render") {
+        return;
+    }
+    let root = TempRoot::new("stage dive");
+    let fight = repo_root().join("studio/fights/dive/flutes_vs_euphoniums.toml");
+    let ran = ballfight(&root.0, &[&"render", &fight, &"--out", &root.join("out"), &"--json"]).ok("render");
+    let v = ran.json();
+    let name = "flute_vs_euphonium";
+    let folder = PathBuf::from(v["folder"].as_str().expect("the folder"));
+    assert_eq!(folder, root.join("out").join(name));
+    let checks = v["checks"].as_array().expect("the checks");
+    let names: Vec<&str> = checks.iter().filter_map(|c| c["name"].as_str()).collect();
+    for c in checks {
+        println!("  {}: {}", c["name"], c["summary"]);
+        assert_eq!(c["pass"], Value::Bool(true), "{c}");
+    }
+    assert_eq!(
+        names,
+        [
+            "safezone",
+            "levels",
+            "loudness",
+            "pushes_on_grid",
+            "ko_in_window",
+            "loop_picture",
+            "loop_audio",
+            "mp4_size",
+            "mp4_streams",
+            "mp4_keyframes",
+            "mp4_length",
+            "mp4_flash",
+            "mp4_loop_picture",
+            "mp4_loop_audio"
+        ]
+    );
+    let mut want = vec![
+        "caption.txt".to_string(),
+        "cover.png".to_string(),
+        format!("{name}.mp4"),
+        format!("{name}.toml"),
+    ];
+    want.sort();
+    assert_eq!(entries(&folder), want);
+    assert_eq!(png_size(&folder.join("cover.png")), (1080, 1920));
+    let caption = std::fs::read_to_string(folder.join("caption.txt")).unwrap();
+    assert!(
+        caption.contains("STAGE DIVE") && caption.contains("#stagedive"),
+        "{caption}"
+    );
+    let secs = duration(&folder.join(format!("{name}.mp4")));
+    assert!((secs - 61.01).abs() < 0.01, "ffprobe says {secs} s");
+    assert_eq!(entries(&root.join("out")), [name]);
+}
+
 /// A Studio-native fight makes a passing video: `search --stop 3` on the example without its seed, then
 /// `render --seed <best>`.
 #[test]

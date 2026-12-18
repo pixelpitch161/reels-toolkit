@@ -11,6 +11,8 @@
 //! | [`flash`] | `reelkit/flashcheck.py analyse()` | no second holds more than 3 general flashes |
 //! | [`loop_picture`], [`loop_audio`] | `reelkit/loopcheck.py` | the loop point is the file boundary |
 //!
+//! Stage Dive's own checks (the K.O. window, the pushes on the beat grid, its loudness and levels) are in [`dive`].
+//!
 //! Every check returns a [`CheckResult`] and never panics on its input: silence, no frames, a sample that is
 //! not a number or a soundtrack too short to measure give a failed result whose `summary` says in one plain
 //! sentence what is wrong and what to change.
@@ -38,6 +40,7 @@ use bf_sound::wav::sample_i16;
 use bf_story::Story;
 
 pub mod band;
+pub mod dive;
 pub mod evenout;
 pub mod flash;
 pub mod focus;

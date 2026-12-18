@@ -7,6 +7,10 @@
 //! holds `encoding.txt`, saying so. The default, `best`, is the series' own encode, byte for byte. `--fps 60` makes
 //! a 60 fps video (the same fight and sound, its picture drawn twice as often: 3,660 frames, so `--frames` counts
 //! those).
+//!
+//! A Stage Dive file (`game = "stage_dive"`) is played from its seed (`--seed N` or the file's) and rendered by
+//! its own job (`bf_export::run_dive_job`); it has no recordings or arrangements, so `--rec` and `--arrangement` are
+//! boxing's alone.
 
 use std::ops::Range;
 use std::path::PathBuf;
@@ -14,12 +18,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bf_export::{CheckResult, EncodeSpeed, ExportError, JobEvent, JobOpts, run_job};
+use bf_core::fightfile::{FightFile, Game};
+use bf_export::{CheckResult, EncodeSpeed, ExportError, JobEvent, JobOpts, run_dive_job, run_job};
 use bf_picture::config::NF;
 use serde_json::json;
 
 use crate::cmd::check::{check_json, check_line};
-use crate::{Ctx, Done, Fail, encode_speed, load_fight, need_ko, note, say, say_json, the_fight};
+use crate::cmd::dive;
+use crate::{Ctx, Done, Fail, encode_speed, load_fight, need_ko, note, read_fight, say, say_json, seed_of, the_fight};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -73,14 +79,12 @@ fn clip(text: &str) -> Result<Range<usize>, String> {
 }
 
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
+    if read_fight(&a.fight)?.0.game == Game::StageDive {
+        return run_dive(a, ctx);
+    }
     let mut ff = load_fight(&a.fight)?;
     crate::music_flags(&mut ff, &a.fight, a.arrangement.as_ref(), a.music_seed)?;
-    if std::fs::metadata(&a.out).is_ok_and(|m| !m.is_dir()) {
-        return Err(Fail(format!(
-            "the output folder {} is not a folder (a file has that name), so nothing was made; choose another.",
-            a.out.display()
-        )));
-    }
+    out_is_a_folder(a)?;
     if let Some(seed) = a.seed {
         ff.seed = Some(seed);
         bf_content::validate(&ff).map_err(|e| Fail(format!("--seed {seed}: {e}.")))?;
@@ -97,7 +101,60 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         _ => ff.seed = Some(rec.seed),
     }
     need_ko(&rec)?;
+    let rec = Arc::new(rec);
+    render(a, ctx, &ff, &|opts, on, cancel| {
+        run_job(&ff, Arc::clone(&rec), opts, on, cancel)
+    })
+}
 
+/// A Stage Dive file's video: the match of the seed, rendered by its own job.
+fn run_dive(a: &Args, ctx: &Ctx) -> Done {
+    let path = a.fight.display();
+    let (mut ff, _) = read_fight(&a.fight)?;
+    dive::no_recording(&a.fight, a.rec.as_deref())?;
+    if a.arrangement.is_some() {
+        return Err(Fail(format!(
+            "{path} is a Stage Dive, whose music has one arrangement: leave --arrangement out."
+        )));
+    }
+    if let Some(s) = a.music_seed {
+        ff.music.music_seed = s;
+    }
+    dive::checked(&ff, &a.fight)?;
+    out_is_a_folder(a)?;
+    let seed = seed_of(&ff, &a.fight, a.seed)?;
+    ff.seed = Some(seed);
+    let m = dive::play(&ff, &a.fight, seed, true)?;
+    if m.t_ko.is_none() {
+        return Err(Fail(format!(
+            "seed {seed} has no K.O. before the turns run out, so it has no video; choose another seed (ballfight \
+             search lists seeds that fit)."
+        )));
+    }
+    let m = Arc::new(m);
+    render(a, ctx, &ff, &|opts, on, cancel| {
+        run_dive_job(&ff, Arc::clone(&m), opts, on, cancel)
+    })
+}
+
+/// Refuses an output folder that is a file.
+fn out_is_a_folder(a: &Args) -> Done {
+    if std::fs::metadata(&a.out).is_ok_and(|m| !m.is_dir()) {
+        return Err(Fail(format!(
+            "the output folder {} is not a folder (a file has that name), so nothing was made; choose another.",
+            a.out.display()
+        )));
+    }
+    Ok(())
+}
+
+/// What a render job is, for [`render`]: the job of a game, given its options, its events and the cancel flag.
+type Job<'a> =
+    dyn Fn(&JobOpts, &(dyn Fn(JobEvent) + Sync), &AtomicBool) -> Result<std::path::PathBuf, ExportError> + 'a;
+
+/// Runs `job` for the fight file `ff` (its seed set) with the options of `a`, says its stages, frames and checks as
+/// they come, and the folder it saved.
+fn render(a: &Args, ctx: &Ctx, ff: &FightFile, job: &Job<'_>) -> Done {
     let opts = JobOpts {
         out_root: a.out.clone(),
         workers: ctx.workers,
@@ -123,7 +180,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         JobEvent::Done(_) => {}
     };
     let cancel: &AtomicBool = ctx.cancel;
-    let folder = run_job(&ff, Arc::new(rec), &opts, &on, cancel).map_err(|e| match e {
+    let folder = job(&opts, &on, cancel).map_err(|e| match e {
         ExportError::Cancelled(why) => {
             let mut why = why;
             if let Some(c) = why.get(..1) {
