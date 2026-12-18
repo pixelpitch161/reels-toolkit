@@ -345,8 +345,8 @@ pub fn split_match(text: &str) -> Option<Asked> {
 }
 
 /// Why a Stage Dive request (one naming two teams or three or more fighters, all in the app) cannot be started, in
-/// a sentence: more fighters than a Free For All holds, or a fighter with no Stage Dive row. `None` when it can,
-/// and for any other row.
+/// a sentence: a team with one instrument twice, two teams led by one instrument (ruling 66), more fighters than a
+/// Free For All holds, or a fighter with no Stage Dive row. `None` when it can, and for any other row.
 pub fn dive_refusal(row: &RequestRow) -> Option<String> {
     let Pair::Fighters(pair) = &row.pair else {
         return None;
@@ -356,17 +356,33 @@ pub fn dive_refusal(row: &RequestRow) -> Option<String> {
         Extra::Partners(partners) => partners,
         Extra::Others(others) => others,
     };
+    let shown = crate::wording::display_name;
+    if let Extra::Partners(partners) = &row.extra {
+        // mixed pairs: two different instruments a team, and two different leads for the fight file's first pair
+        if let Some(twice) = (0..2).find(|&side| pair[side] == partners[side]) {
+            return Some(format!(
+                "{} is on one team twice, and a mixed pair is two different instruments.",
+                shown(&pair[twice])
+            ));
+        }
+        if pair[0] == pair[1] {
+            return Some(format!(
+                "Both teams are led by {}, and the two leads must be different instruments.",
+                shown(&pair[0])
+            ));
+        }
+    }
     let names: Vec<&String> = pair.iter().chain(extra).collect();
-    // (a Free For All holds six: bf_core::fightfile::FREE_FOR_ALL)
-    if names.len() > bf_core::fightfile::FREE_FOR_ALL.1 {
+    let most = bf_core::fightfile::FREE_FOR_ALL.1;
+    if names.len() > most {
         return Some(format!(
-            "A Stage Dive holds six fighters at most, and this request names {}.",
+            "A Stage Dive holds {most} fighters at most, and this request names {}.",
             names.len()
         ));
     }
     (names.into_iter())
         .find(|name| bf_stagedive::kit::kit(name).is_none())
-        .map(|name| format!("{} can't play Stage Dive yet.", crate::wording::display_name(name)))
+        .map(|name| format!("{} can't play Stage Dive yet.", shown(name)))
 }
 
 /// Whether `row` can be started: its pair is two different fighters in the app and, for a Stage Dive request,
@@ -706,7 +722,7 @@ mod tests {
         let (rows, _) = parse_requests(json, &roster).unwrap();
         assert_eq!(
             dive_refusal(&rows[0]).as_deref(),
-            Some("A Stage Dive holds six fighters at most, and this request names 7.")
+            Some("A Stage Dive holds 6 fighters at most, and this request names 7.")
         );
         assert_eq!(
             dive_refusal(&rows[1]).as_deref(),
@@ -714,6 +730,53 @@ mod tests {
         );
         assert_eq!(dive_refusal(&rows[2]), None, "six is a Free For All");
         assert_eq!(dive_refusal(&rows[3]), None, "a plain pair is no Stage Dive request");
+    }
+
+    /// The most a Stage Dive holds is the fight file's, not a number of the sentence's own.
+    #[test]
+    fn the_refusal_counts_from_the_free_for_all() {
+        let most = bf_core::fightfile::FREE_FOR_ALL.1;
+        let names: Vec<String> = sample::roster().fighters[..most + 1]
+            .iter()
+            .map(|f| f.display.clone())
+            .collect();
+        let json = format!(r#"{{"requests":[{{"fight":"{}"}}]}}"#, names.join(", "));
+        let (rows, _) = parse_requests(&json, &sample::roster()).unwrap();
+        assert_eq!(
+            dive_refusal(&rows[0]),
+            Some(format!(
+                "A Stage Dive holds {most} fighters at most, and this request names {}.",
+                most + 1
+            ))
+        );
+    }
+
+    /// A team request that names one instrument twice on a side, or whose two leads are one instrument, is refused
+    /// in a sentence of its own (ruling 66); the same instrument on both teams, not as both leads, is fine.
+    #[test]
+    fn a_team_request_with_one_instrument_twice_says_why() {
+        let json = r#"{"requests":[
+            {"fight":"Flute and Flute vs Tuba and Horn"},
+            {"fight":"Flute and Tuba vs Horn and horn"},
+            {"fight":"Flute and Tuba vs Flute and Horn"},
+            {"fight":"Flute and Tuba vs Tuba and Flute"}
+        ]}"#;
+        let (rows, _) = parse_requests(json, &sample::roster()).unwrap();
+        assert_eq!(
+            dive_refusal(&rows[0]).as_deref(),
+            Some("Flute is on one team twice, and a mixed pair is two different instruments.")
+        );
+        assert_eq!(
+            dive_refusal(&rows[1]).as_deref(),
+            Some("French horn is on one team twice, and a mixed pair is two different instruments.")
+        );
+        assert_eq!(
+            dive_refusal(&rows[2]).as_deref(),
+            Some("Both teams are led by Flute, and the two leads must be different instruments.")
+        );
+        assert!(!can_start(&rows[2]));
+        assert_eq!(dive_refusal(&rows[3]), None, "one instrument on each team");
+        assert!(can_start(&rows[3]));
     }
 
     /// A pick is the corner it names. One that names no fighter of the fight is no pick, also when the fight's other

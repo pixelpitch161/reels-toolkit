@@ -420,7 +420,8 @@ pub struct PlanRow {
 }
 
 /// The plan's rows: the open requests (no video made for them yet) in the request list's order, Other ideas and
-/// Stage Dive requests (two teams, three or more fighters: Task 23a) left out. Fair, Uneven, Unchecked and Checking pairs can be ticked; Can't make and Not in the app cannot.
+/// Stage Dive requests (two teams, three or more fighters: Task 23a) left out. Fair, Uneven, Unchecked and Checking
+/// pairs can be ticked; Can't make and Not in the app cannot.
 pub fn plan_rows(rows: &[RequestRow], history: &History, health: impl Fn(&RequestRow) -> Health) -> Vec<PlanRow> {
     rows.iter()
         .enumerate()

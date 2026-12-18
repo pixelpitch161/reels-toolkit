@@ -830,8 +830,8 @@ pub(crate) fn start_handicap(roster: &Roster, fighters: &[String; 2], game: Game
     }
 }
 
-/// Whether the request row's fight `fight` has the two `fighters` as its pair, in either order (`requests::split_match`'s
-/// pair key, `requests::roster_name`).
+/// Whether the request row's fight `fight` has the two `fighters` as its pair, in either order
+/// (`requests::split_match`'s pair key, `requests::roster_name`).
 fn names_pair(fight: &str, fighters: &[String; 2], roster: &Roster) -> bool {
     use crate::model::requests::{roster_name, split_match};
     let Some(asked) = split_match(fight) else {

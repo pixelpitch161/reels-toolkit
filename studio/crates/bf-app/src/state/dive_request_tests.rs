@@ -110,13 +110,14 @@ fn a_stage_dive_request_that_cannot_start_starts_nothing() {
     let row = |s: &AppState, fight: &str| s.vm.requests.rows[row_index(s, fight)].clone();
     assert_eq!(
         crate::model::requests::dive_refusal(&row(&s, "Flute, Tuba, Horn, Oboe, Piano, Organ and Harp")).as_deref(),
-        Some("A Stage Dive holds six fighters at most, and this request names 7.")
+        Some("A Stage Dive holds 6 fighters at most, and this request names 7.")
     );
     assert_eq!(
         crate::model::requests::dive_refusal(&row(&s, "Flute and Kazoo vs Horn and Tuba")).as_deref(),
         Some("Kazoo can't play Stage Dive yet.")
     );
-    // Next request passes over the two (the most asked) and starts the first that can start.
+    // On a Stage Dive desk, Next request passes over the two (the most asked) and starts the first that can start.
+    s.dispatch(Action::SetGame(Game::StageDive));
     s.dispatch(Action::NextRequest);
     assert_eq!(
         s.vm.draft.request.fight.as_deref(),
@@ -162,4 +163,76 @@ fn a_plain_pair_request_starts_as_today_in_every_game() {
         assert_eq!(s.vm.draft.fighters, pair_of("FLUTE", "TUBA"));
         assert_eq!(s.vm.draft.dive, dive, "{kind:?}");
     }
+}
+
+/// Ruling 66: Next request on a boxing or Bar Fight desk passes over Stage Dive requests, so those games take
+/// requests as before; on a Stage Dive desk it takes them like any request.
+#[test]
+fn next_request_takes_stage_dive_requests_only_on_a_stage_dive_desk() {
+    for game in [Game::Boxing, Game::BarFight] {
+        let mut s = listing();
+        s.dispatch(Action::SetGame(game));
+        s.dispatch(Action::NextRequest);
+        assert_eq!(s.vm.draft.game, game);
+        assert_eq!(s.vm.draft.request.fight.as_deref(), Some("Flute vs Tuba"), "{game:?}");
+    }
+    let mut s = listing();
+    s.dispatch(Action::SetGame(Game::StageDive));
+    s.dispatch(Action::NextRequest);
+    assert_eq!(s.vm.draft.game, Game::StageDive);
+    assert_eq!(
+        s.vm.draft.request.fight.as_deref(),
+        Some("Flute and Tuba vs French Horn and Clarinet"),
+        "the first that can start, the two that cannot passed over"
+    );
+}
+
+/// A search finds a Stage Dive request by the extras' names too, roster or shown, not only as the fight is written.
+#[test]
+fn search_finds_a_stage_dive_request_by_its_extras() {
+    let json = r#"{"requests":[
+        {"fight":"Flute and Horn vs Tuba and Clarinet"},
+        {"fight":"Flute, Tuba, Horn and Oboe"}
+    ]}"#;
+    let mut s = ready();
+    test_clock(&mut s, 1_000);
+    requests_upkeep(&mut s, Some(Ok(json.to_string())));
+    for row in &s.vm.requests.rows {
+        assert!(
+            crate::state::requests::matches_search(row, "french horn"),
+            "{}",
+            row.fight
+        );
+        assert!(
+            !crate::state::requests::matches_search(row, "trombone"),
+            "{}",
+            row.fight
+        );
+    }
+}
+
+/// A plain pair request started on a Stage Dive desk keeps the pair as today, also with a fighter that has no
+/// Stage Dive row: the desk is answered in words, and nothing panics.
+#[test]
+fn a_plain_pair_with_no_stage_dive_row_is_answered_in_words() {
+    let json = r#"{"requests":[{"fight":"Oboe vs Target Dummy","kind":"New","people":1}]}"#;
+    let mut s = ready();
+    test_clock(&mut s, 1_000);
+    requests_upkeep(&mut s, Some(Ok(json.to_string())));
+    let mut roster = crate::seam::sample::roster();
+    let mut dummy = roster.fighters[0].clone();
+    dummy.name = "TARGET DUMMY".to_string();
+    dummy.display = "Target dummy".to_string();
+    roster.fighters.push(dummy);
+    s.apply(Event::Roster(roster));
+    s.dispatch(Action::SetGame(Game::StageDive));
+    s.vm.draft.dive.kind = Kind::Duel;
+    s.dispatch(Action::StartRequest(row_index(&s, "Oboe vs Target Dummy")));
+    assert_eq!(s.vm.draft.game, Game::StageDive);
+    assert_eq!(s.vm.draft.fighters, pair_of("OBOE", "TARGET DUMMY"));
+    let Event::FightInfo { problem, .. } = crate::engine::content::describe(s.generation, &s.vm.draft) else {
+        panic!("a description");
+    };
+    let problem = problem.expect("a problem in words");
+    assert!(problem.contains("Target"), "{problem}");
 }
