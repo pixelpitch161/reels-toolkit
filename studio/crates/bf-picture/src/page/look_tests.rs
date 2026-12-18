@@ -1,18 +1,23 @@
 //! The new look's tests (the Bar Fight look plan): the page lit by its mood as look spike 2 measured it, the pool
-//! following the camera, the mood's vignette, the frame's emitters lighting the page, and a fresh bite's ember. They
-//! pin relations between regions and colour families, never one PC's pixels.
+//! following the camera, the mood's vignette, the frame's emitters lighting the page, a fresh bite's ember, and the
+//! cover standing in relief (its bevel lit from the key, its shadows cast away from it, written cover rising on its
+//! time, at any cover, the same on any thread). They pin relations between regions and colour families, never one PC's
+//! pixels.
 
 use std::sync::Arc;
 
-use bf_barfight::page::{PAGE_H, PAGE_W};
-
+use bf_barfight::kit::kit;
+use bf_barfight::page::{BALL_R, CoverPiece, PAGE_H, PAGE_W, PieceKind};
+use bf_barfight::{Match, Turn};
 use bf_core::dmath;
+use bf_core::fightfile::BarSettings;
 
 use super::bites::{Bites, EMBER_S, ember};
 use super::camera::{WHOLE, to_page, to_screen};
 use super::lit::{Emitter, World};
-use super::tests::{MATCHES, art, luma};
-use super::{BarArt, BarPicture, Draw, MOOD, MOOD_A, MOOD_B, Mood};
+use super::relief::Relief;
+use super::tests::{MATCHES, art, luma, name, play_with};
+use super::{BarArt, BarPicture, Draw, MOOD, MOOD_A, MOOD_B, Mood, cam_at, paper, picture_time};
 use crate::config::{H, W};
 use crate::img::{Img, Rgb8};
 
@@ -329,4 +334,409 @@ fn a_fresh_bite_glows_in_its_shooters_colour() {
         }
     }
     assert!(rose >= 6, "{rose} of {tried} lone bites glow on the lit page");
+}
+
+/// The whole page, as a rectangle (page units): left, top, right and bottom.
+const PAGE: [f64; 4] = [0.0, 0.0, PAGE_W, PAGE_H];
+
+/// The middle of a piece of cover: a note head's anchor, a big note's head (34 its size below its anchor).
+fn middle(piece: &CoverPiece) -> (f64, f64) {
+    match piece.kind {
+        PieceKind::NoteHead => (piece.x, piece.y),
+        PieceKind::BigNote => (piece.x, piece.y + 34.0 * piece.s),
+    }
+}
+
+/// Whether the page point (`x`, `y`) lies `r` units or more outside the piece: no point within `r` of it (on a grid of
+/// half a unit) is inside it.
+fn clear_of(piece: &CoverPiece, x: f64, y: f64, r: f64) -> bool {
+    let (dx, dy) = (x - piece.x, y - piece.y);
+    let far = paper::reach(piece) + r;
+    if dx * dx + dy * dy > far * far {
+        return true;
+    }
+    let n = (2.0 * r) as i32;
+    (-n..=n).all(|i| {
+        (-n..=n).all(|j| {
+            let (ox, oy) = (f64::from(i) / 2.0, f64::from(j) / 2.0);
+            ox * ox + oy * oy > r * r || !piece.contains(x + ox, y + oy)
+        })
+    })
+}
+
+/// The first hit that popped each ball of the match, its time: as the balls' lives keep it.
+fn pops(m: &Match) -> Vec<Option<f64>> {
+    let mut pops = vec![None; m.balls.len()];
+    for h in m.turns.iter().flat_map(|turn| &turn.hits).filter(|h| h.popped) {
+        pops[h.ball].get_or_insert(h.t);
+    }
+    pops
+}
+
+/// Whether the page point (`x`, `y`) lies `r` units or more outside every rest standing at the picture's time `p` (a
+/// popped ball's, from half a beat after its pop): outside a circle round its spot as big as its glyph and a stroke.
+fn clear_of_rests(m: &Match, p: f64, x: f64, y: f64, r: f64) -> bool {
+    let half = m.clock.bar / 8.0;
+    (m.balls.iter().zip(pops(m))).all(|(b, pop)| {
+        let far = 0.8 * BALL_R * 1.1 + r;
+        pop.is_none_or(|t| p < t + half) || (b.x - x) * (b.x - x) + (b.y - y) * (b.y - y) > far * far
+    })
+}
+
+/// The unit vector toward (`x`, `y`).
+fn unit(x: f64, y: f64) -> (f64, f64) {
+    let n = (x * x + y * y).sqrt().max(1e-9);
+    (x / n, y / n)
+}
+
+/// The mean of `v`.
+fn mean(v: &[f64]) -> f64 {
+    v.iter().sum::<f64>() / v.len().max(1) as f64
+}
+
+#[test]
+fn the_cover_stands_up() {
+    // each match at its first aim: height >= 0.8 at its first NoteHead's middle, 0.0 at 6 units outside every piece
+    let (mut heads, mut off) = (0, 0);
+    for m in MATCHES.iter() {
+        let p = m.turns.first().map_or(m.clock.bar, |turn| turn.t_aim) - 1e-3;
+        let f = Relief::new(m, &Bites::new(m)).at(p, PAGE);
+        if let Some(head) = m.cover.iter().find(|piece| piece.kind == PieceKind::NoteHead) {
+            let h = f.height(head.x, head.y);
+            assert!(
+                h >= 0.8,
+                "{}: the note head at ({:.1}, {:.1}) stands {h:.3}",
+                name(m),
+                head.x,
+                head.y
+            );
+            heads += 1;
+        }
+        for i in 0..144 {
+            for j in 0..128 {
+                let (x, y) = (2.5 + 5.0 * f64::from(i), 2.5 + 5.0 * f64::from(j));
+                if m.cover.iter().all(|piece| clear_of(piece, x, y, 6.0)) {
+                    let h = f.height(x, y);
+                    assert!(h == 0.0, "{}: ({x:.1}, {y:.1}), off the cover, stands {h}", name(m));
+                    off += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        heads > 10 && off > 100_000,
+        "{heads} note heads, {off} points off the cover"
+    );
+}
+
+/// The sample's lone note heads, each with its match: no other piece printed within 12 units of its reach, no ball
+/// within 16 units of a ball's reach of it, and 60 units or more inside the page's edge.
+fn lone_heads() -> Vec<(usize, CoverPiece)> {
+    let mut out = Vec::new();
+    for (k, m) in MATCHES.iter().enumerate() {
+        for head in m.cover.iter().filter(|piece| piece.kind == PieceKind::NoteHead) {
+            let r = paper::reach(head);
+            let apart = |x: f64, y: f64, d: f64| (x - head.x) * (x - head.x) + (y - head.y) * (y - head.y) > d * d;
+            let lone = (m.cover.iter())
+                .filter(|o| !std::ptr::eq(*o, head))
+                .all(|o| apart(o.x, o.y, r + paper::reach(o) + 12.0))
+                && m.balls.iter().all(|b| apart(b.x, b.y, r + 1.6 * BALL_R + 16.0))
+                && (60.0..PAGE_W - 60.0).contains(&head.x)
+                && (60.0..PAGE_H - 60.0).contains(&head.y);
+            if lone {
+                out.push((k, *head));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn the_bevel_faces_the_key() {
+    // a lone note head at z 1.8, mood B: its half toward the key (up and left) is brighter than its far half, and the
+    // bevel's highlight is on that half. The highlight is a thin arc and the top is lit evenly, so the halves' means
+    // differ by 5 to 6 levels of luma on these heads, as on the spike's stills (4 or more here); the bevel's brightest
+    // pixel toward the key is 60 or more over the far half's on them (40 or more here)
+    let heads = lone_heads();
+    let mut seen = 0;
+    for (k, head) in heads.iter().take(6) {
+        let pic = picture_in(*k, MOOD_B);
+        let p = first_aim(&pic);
+        let view = (head.x, head.y, 1.8);
+        let img = pic.draw(p, view).0;
+        let key = World::new(&Draw { pic: &pic, p, view }, None).key;
+        let (kx, ky) = unit(key[0] - head.x, key[1] - head.y);
+        assert!(
+            kx < 0.0 && ky < 0.0,
+            "the key at {key:?} is not up and left of the head"
+        );
+        let f = pic.scene.relief.at(p, PAGE);
+        let (mut near, mut far) = (Vec::new(), Vec::new());
+        let mut bevel = [0.0_f64; 2];
+        let (cx, cy) = to_screen(view, head.x, head.y);
+        let reach = paper::reach(head) * view.2;
+        for sy in (cy - reach) as usize..=(cy + reach) as usize {
+            for sx in (cx - reach) as usize..=(cx + reach) as usize {
+                let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
+                if !(head.contains(x, y) && f.ink(x, y)) {
+                    continue;
+                }
+                let l = luma(img.px(sx, sy));
+                let toward = (x - head.x) * kx + (y - head.y) * ky > 0.0;
+                if toward {
+                    near.push(l);
+                } else {
+                    far.push(l);
+                }
+                if f.height(x, y) < 0.999 {
+                    let b = &mut bevel[usize::from(!toward)];
+                    *b = b.max(l);
+                }
+            }
+        }
+        assert!(
+            near.len() > 200 && far.len() > 200,
+            "{} and {} pixels",
+            near.len(),
+            far.len()
+        );
+        let (lit, dim) = (mean(&near), mean(&far));
+        let at = format!("{}: the head at ({:.1}, {:.1})", name(&MATCHES[*k]), head.x, head.y);
+        assert!(
+            lit >= dim + 4.0,
+            "{at}: its half toward the key {lit:.1}, its far half {dim:.1}"
+        );
+        assert!(
+            bevel[0] >= bevel[1] + 40.0,
+            "{at}: its bevel's brightest toward the key {:.1}, away from it {:.1}",
+            bevel[0],
+            bevel[1]
+        );
+        seen += 1;
+    }
+    assert!(seen >= 3, "{seen} lone note heads");
+}
+
+#[test]
+fn notes_cast_their_shadows_away_from_the_key() {
+    // paper 3 to 6 units past a note's edge: away from the key >= 8 levels darker
+    let heads = lone_heads();
+    let mut seen = 0;
+    for (k, head) in heads.iter().take(6) {
+        let pic = picture_in(*k, MOOD);
+        let p = first_aim(&pic);
+        let view = (head.x, head.y, 1.0);
+        let img = pic.draw(p, view).0;
+        let printed = pic.paper.view(view);
+        let key = World::new(&Draw { pic: &pic, p, view }, None).key;
+        let (kx, ky) = unit(key[0] - head.x, key[1] - head.y);
+        // the head's outline: its points a quarter unit apart with a neighbour outside it
+        let r = paper::reach(head);
+        let n = (4.0 * r) as i32;
+        let mut edge = Vec::new();
+        for i in -n..=n {
+            for j in -n..=n {
+                let (x, y) = (head.x + f64::from(i) / 4.0, head.y + f64::from(j) / 4.0);
+                let out = [(0.25, 0.0), (-0.25, 0.0), (0.0, 0.25), (0.0, -0.25)]
+                    .iter()
+                    .any(|(ox, oy)| !head.contains(x + ox, y + oy));
+                if head.contains(x, y) && out {
+                    edge.push((x, y));
+                }
+            }
+        }
+        let (mut toward, mut away) = (Vec::new(), Vec::new());
+        let (cx, cy) = to_screen(view, head.x, head.y);
+        let reach = r + 7.0;
+        for sy in (cy - reach) as usize..=(cy + reach) as usize {
+            for sx in (cx - reach) as usize..=(cx + reach) as usize {
+                let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
+                // bare paper as printed: no ink, staff line or clef
+                if head.contains(x, y) || luma(printed.px(sx, sy)) < 215.0 {
+                    continue;
+                }
+                let past = (edge.iter())
+                    .map(|&(ex, ey)| ((x - ex) * (x - ex) + (y - ey) * (y - ey)).sqrt())
+                    .fold(f64::INFINITY, f64::min);
+                if !(3.0..=6.0).contains(&past) {
+                    continue;
+                }
+                let (ux, uy) = unit(x - head.x, y - head.y);
+                let along = ux * kx + uy * ky;
+                if along > 0.5 {
+                    toward.push(luma(img.px(sx, sy)));
+                } else if along < -0.5 {
+                    away.push(luma(img.px(sx, sy)));
+                }
+            }
+        }
+        assert!(
+            toward.len() > 20 && away.len() > 20,
+            "{} and {} pixels",
+            toward.len(),
+            away.len()
+        );
+        let (lit, shaded) = (mean(&toward), mean(&away));
+        assert!(
+            shaded <= lit - 8.0,
+            "{}: round the head at ({:.1}, {:.1}): toward the key {lit:.1}, away from it {shaded:.1}",
+            name(&MATCHES[*k]),
+            head.x,
+            head.y
+        );
+        seen += 1;
+    }
+    assert!(seen >= 3, "{seen} lone note heads");
+}
+
+#[test]
+fn written_cover_rises_on_its_time() {
+    // each Write's piece middle: height 0.0 an eighth before its time (where no cover stood near it then), >= 0.8 once
+    // written
+    let (mut rose, mut bare) = (0, 0);
+    for m in MATCHES.iter() {
+        let relief = Relief::new(m, &Bites::new(m));
+        let eighth = m.clock.bar / 8.0;
+        let writes: Vec<&bf_barfight::Write> = m.turns.iter().flat_map(|turn| &turn.writes).collect();
+        for w in &writes {
+            let (x, y) = middle(&w.piece);
+            let rect = [x - 12.0, y - 12.0, x + 12.0, y + 12.0];
+            let h = relief.at(w.t + eighth, rect).height(x, y);
+            assert!(
+                h >= 0.8,
+                "{}: the piece written at {:.3} s stands {h:.3} once written",
+                name(m),
+                w.t
+            );
+            rose += 1;
+            let before = w.t - eighth;
+            let clear = m.cover.iter().all(|piece| clear_of(piece, x, y, 6.0))
+                && (writes.iter())
+                    .filter(|o| o.t <= before)
+                    .all(|o| clear_of(&o.piece, x, y, 6.0))
+                && clear_of_rests(m, before, x, y, 6.0);
+            if clear {
+                let h = relief.at(before, rect).height(x, y);
+                assert!(
+                    h == 0.0,
+                    "{}: the piece written at {:.3} s stands {h} an eighth before",
+                    name(m),
+                    w.t
+                );
+                bare += 1;
+            }
+        }
+    }
+    // MATCHES write 19 pieces, 9 of them where nothing stood near an eighth before
+    assert!(rose >= 15 && bare >= 6, "{rose} pieces written, {bare} on bare paper");
+}
+
+#[test]
+fn frames_agree_on_any_thread() {
+    // MATCHES[3] frames 0, 37, 900, 1500, nf - 1: one thread in order == four threads in reverse, byte for byte
+    let pic = picture_in(3, MOOD);
+    let frames = [0, 37, 900, 1500, pic.nf() - 1];
+    let one: Vec<Rgb8> = frames.iter().map(|&f| pic.frame(f)).collect();
+    let mut four: Vec<Option<Rgb8>> = vec![None; frames.len()];
+    std::thread::scope(|s| {
+        let handles: Vec<_> = (0..4)
+            .map(|k| {
+                let pic = &pic;
+                // each thread its share, the last frames first
+                let mine: Vec<usize> = (0..frames.len()).rev().filter(|i| i % 4 == k).collect();
+                s.spawn(move || mine.into_iter().map(|i| (i, pic.frame(frames[i]))).collect::<Vec<_>>())
+            })
+            .collect();
+        for h in handles {
+            for (i, img) in h.join().expect("a frame") {
+                four[i] = Some(img);
+            }
+        }
+    });
+    for (i, (a, b)) in one.iter().zip(&four).enumerate() {
+        assert!(Some(a) == b.as_ref(), "frame {} differs on four threads", frames[i]);
+    }
+}
+
+/// Whether a bite of a tear the page had torn by the picture's time `p`, of a turn after `turn` (any turn for printed
+/// cover, `None`), reaches within 4 units of the page point (`x`, `y`).
+fn bitten_since(bites: &Bites, turn: Option<usize>, p: f64, x: f64, y: f64) -> bool {
+    (bites.tears_done(p))
+        .filter(|tear| turn.is_none_or(|k| tear.turn > k))
+        .any(|tear| tear.bites.iter().any(|b| b.edge(x, y) < 4.0))
+}
+
+#[test]
+fn the_relief_reads_at_any_cover() {
+    // matches played as `play` plays them, with BarSettings' balls 1 and 4 and cover 0.0 and 1.0: frames at the first
+    // aim, a landing and the end draw; at cover 0.0 height is 0.0 everywhere off the cover (the engine prints two
+    // pieces even at cover 0.0: the cover's count is round(2 + 15 cover)); at 1.0 every piece's middle stands >= 0.8
+    // (each piece still standing: printed or written by then, no bite reaching its middle since)
+    let (trumpet, tuba) = (kit("TRUMPET").expect("TRUMPET"), kit("TUBA").expect("TUBA"));
+    let (mut off, mut stood) = (0, 0);
+    for balls in [1, 4] {
+        for cover in [0.0, 1.0] {
+            let bar = BarSettings {
+                balls,
+                cover,
+                ..BarSettings::DEFAULT
+            };
+            let m = play_with(trumpet, tuba, bar, 120.0, 7);
+            let pic = BarPicture::new(Arc::new(m.clone()), art(30));
+            let landing = (m.turns.iter())
+                .find(|turn: &&Turn| !turn.bites.is_empty())
+                .map_or(m.clock.bar * 4.0, |turn| turn.bites[0].t);
+            let end = picture_time(&m, (pic.nf() - 1) as f64 / f64::from(pic.fps()));
+            for p in [first_aim(&pic), landing, end] {
+                for view in [cam_at(pic.cam_keys(), p), WHOLE] {
+                    let (img, _) = pic.draw(p, view);
+                    assert_eq!((img.w, img.h), (W, H));
+                }
+                let f = pic.scene.relief.at(p, PAGE);
+                let written: Vec<(usize, &bf_barfight::Write)> = (m.turns.iter().enumerate())
+                    .flat_map(|(k, turn)| turn.writes.iter().map(move |w| (k, w)))
+                    .filter(|(_, w)| w.t <= p)
+                    .collect();
+                if cover == 0.0 {
+                    for i in 0..72 {
+                        for j in 0..64 {
+                            let (x, y) = (5.0 + 10.0 * f64::from(i), 5.0 + 10.0 * f64::from(j));
+                            let clear = m.cover.iter().all(|piece| clear_of(piece, x, y, 6.0))
+                                && written.iter().all(|(_, w)| clear_of(&w.piece, x, y, 6.0))
+                                && clear_of_rests(&m, p, x, y, 6.0);
+                            if clear {
+                                let h = f.height(x, y);
+                                assert!(h == 0.0, "{}: ({x}, {y}) at {p:.3} stands {h}", name(&m));
+                                off += 1;
+                            }
+                        }
+                    }
+                } else {
+                    let eighth = m.clock.bar / 8.0;
+                    let pieces = (m.cover.iter().map(|piece| (None, piece))).chain(
+                        (written.iter())
+                            .filter(|(_, w)| w.t + eighth <= p)
+                            .map(|(k, w)| (Some(*k), &w.piece)),
+                    );
+                    for (turn, piece) in pieces {
+                        let (x, y) = middle(piece);
+                        if bitten_since(&pic.scene.bites, turn, p, x, y) {
+                            continue;
+                        }
+                        let h = f.height(x, y);
+                        assert!(
+                            h >= 0.8,
+                            "{}: the piece at ({x:.1}, {y:.1}) at {p:.3} stands {h:.3}",
+                            name(&m)
+                        );
+                        stood += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        off > 5000 && stood > 40,
+        "{off} points off the cover, {stood} pieces standing"
+    );
 }

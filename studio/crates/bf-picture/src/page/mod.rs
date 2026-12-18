@@ -3,8 +3,9 @@
 //! ([`bf_barfight::Match`], played with `run(.., true)` so its traces keep their paths) and its art ([`BarArt`]); a
 //! frame is a pure function of its number, so frames render in any order and on any number of threads.
 //!
-//! - [`paper`]: the page as printed (paper, staves, clefs, the cover in ink), drawn once at twice the page's size and
-//!   sampled through the camera.
+//! - [`paper`]: the page as printed (paper, staves, clefs, the cover in ink) and bare (without the cover), drawn once
+//!   at twice the page's size and sampled through the camera: the lit page takes the bare one, the mini-map the
+//!   printed.
 //! - [`preview`]: the empty page, before the first turn, for the desk's Page row.
 //! - [`camera`]: the follow cam's plan ([`cam_plan`], [`cam_at`]) and the hit stop ([`picture_time`]).
 //! - [`looks`]: how each fighter's shots look ([`shot_look`]) and the ink they and everything on the page are drawn in.
@@ -13,6 +14,8 @@
 //! - `shots`, `balls` and `specials`: what lives on the page, drawn over it at the picture's time: the bites and the
 //!   cover the shots write, the shots in flight, the balls with their rings, pops and states, and each special's own
 //!   sight, its marks and its banner.
+//! - `relief`: the cover in relief at the picture's time (printed, bitten, written and the popped balls' rests), the
+//!   ink the lit page stands up, bevels and casts shadows from.
 //! - `mood` and `lit`: the light the page is drawn in ([`Mood`], [`MOOD`]) and the lit page: one frame's world, lit
 //!   per pixel with the desk round it, then Boxing's glows, bloom, grade, vignette and scrim
 //!   ([`BarPicture::lit`]).
@@ -55,6 +58,7 @@ mod minimap;
 mod mood;
 pub mod paper;
 pub mod preview;
+mod relief;
 mod shots;
 mod specials;
 
@@ -182,6 +186,8 @@ pub(crate) struct Scene {
     bites: bites::Bites,
     /// The bites and the cover the shots wrote, in the order the engine applies them.
     page: shots::Page,
+    /// The cover in relief: printed, bitten, written and the rests.
+    relief: relief::Relief,
     /// The balls' pops and states.
     lives: balls::Lives,
 }
@@ -208,6 +214,7 @@ impl BarPicture {
             ways: m.turns.iter().map(|turn| leaves(&m, turn)).collect(),
             looks: m.names.each_ref().map(|name| shot_look(name)),
             page: shots::Page::new(&m, &bites),
+            relief: relief::Relief::new(&m, &bites),
             bites,
             lives: balls::Lives::new(&m),
         };
@@ -310,12 +317,13 @@ impl BarPicture {
     }
 
     /// The page lit as it is at the picture's time `p`, through the camera `view`, with the cards' parts of the world
-    /// at the video's time `card_t` (`None` for the page alone), with its draw log ([`lit::render`]): the paper, the
-    /// bites scorched into it and the written cover, the marks the specials left over them, and the cover being written
-    /// now, lit by the picture's mood with the desk round it and the fresh bites' embers on it; the balls with their
-    /// rests, pops and states; then each turn still on the page (the one now, and the one before while its shots end),
-    /// its target ring, its shots and its special's sights; the dark of a lights-out; Boxing's glows, bloom, grade,
-    /// vignette and scrim; over all, the special's banner.
+    /// at the video's time `card_t` (`None` for the page alone), with its draw log ([`lit::render`]): the bare paper,
+    /// the bites scorched into it and the marks the specials left on it, and over them the cover in relief (printed,
+    /// bitten, written, being written now and the popped balls' rests), lit by the picture's mood with the desk round
+    /// it and the fresh bites' embers on it; the balls with their pops (a rest inking in) and states; then each turn
+    /// still on the page (the one now, and the one before while its shots end), its target ring, its shots and its
+    /// special's sights; the dark of a lights-out; Boxing's glows, bloom, grade, vignette and scrim; over all, the
+    /// special's banner.
     pub(crate) fn lit(&self, p: f64, card_t: Option<f64>, view: (f64, f64, f64)) -> Lit {
         let d = Draw { pic: self, p, view };
         let mut img = lit::render(&lit::World::new(&d, card_t));

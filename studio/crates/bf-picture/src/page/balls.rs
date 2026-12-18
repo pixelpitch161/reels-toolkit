@@ -1,6 +1,7 @@
 //! The balls on the page (design 5.1, 5.5, 6.2): each ball from its side's sprites at its radius through the zoom,
-//! the target ring closing in on the aim, a pop (the ball's ring shatters in eight shards over half a beat and a
-//! quarter rest stays at its spot), and what happened to a ball besides damage, drawn on it while it lasts: an ice
+//! the target ring closing in on the aim, a pop (the ball's ring shatters in eight shards over half a beat as a
+//! quarter rest inks in at its spot; from then the rest stands there in the cover's relief, [`super::relief`]), and
+//! what happened to a ball besides damage, drawn on it while it lasts: an ice
 //! outline while it is frozen, until its skipped turn; a dome while it is shielded, until a hit breaks it (its shards
 //! fly); the charge left on it, until it goes off; the flat of a weakened shot, until it has shot; and a sharp rising
 //! where it got HP back.
@@ -167,8 +168,8 @@ pub(crate) fn stamp(img: &mut Rgb8, s: &Img<u8>, c: (f64, f64), k: f64) {
 }
 
 /// The balls standing on the page at the picture's time ([`super::cards::on_page`]: not while they are on the line-up
-/// card): a rest where one popped (its ring's shards flying for half a beat), the rest from their sprites, each with
-/// its states on it.
+/// card): where one popped, its ring's shards flying for half a beat as its rest inks in (the relief stands the rest
+/// from then on); the others from their sprites, each with its states on it.
 pub(crate) fn draw(img: &mut Rgb8, d: &Draw) {
     let (m, p, z) = (d.m(), d.p, d.z());
     let lives = &d.pic.scene.lives;
@@ -181,9 +182,10 @@ pub(crate) fn draw(img: &mut Rgb8, d: &Draw) {
         let c = d.at(ball.x, ball.y);
         let col = d.color(ball.side);
         if let Some(t) = lives.popped(i).filter(|&t| p >= t) {
+            // the rest inks in as the ring shatters; then it stands in the relief
             let u = (p - t) / half;
-            rest(img, c, r, u.min(1.0));
             if u < 1.0 {
+                rest(img, c, r, u);
                 shards(img, c, r, col, u);
             }
             continue;
@@ -194,7 +196,7 @@ pub(crate) fn draw(img: &mut Rgb8, d: &Draw) {
     }
 }
 
-/// A quarter rest standing at a popped ball's spot `c` (its radius `r` on the screen), in ink at strength `a`.
+/// A quarter rest inking in at a popped ball's spot `c` (its radius `r` on the screen), in ink at strength `a`.
 fn rest(img: &mut Rgb8, c: (f64, f64), r: f64, a: f64) {
     looks::draw_glyph(img, Glyph::Rest, Pose::at(c, 0.8 * r), INK_COL, a);
 }

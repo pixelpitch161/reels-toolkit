@@ -172,6 +172,12 @@ impl Paper {
         Paper::view_of(&self.levels, self.lens(view))
     }
 
+    /// The bare page (the paper and its staves, without the cover) through the camera `view`, as [`Paper::view`] sees
+    /// the printed one: the page of the lit look, whose cover stands in relief ([`super::relief`]).
+    pub(crate) fn bare_view(&self, view: (f64, f64, f64)) -> Rgb8 {
+        Paper::view_of(&self.bare, self.lens(view))
+    }
+
     /// The pyramid `levels` through `lens`: the desk where it sees no page.
     fn view_of(levels: &[Level], lens: Option<Lens>) -> Rgb8 {
         let Some(lens) = lens else {

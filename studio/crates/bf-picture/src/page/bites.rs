@@ -5,13 +5,15 @@
 //! - A [`Bite`] is one of the record's, every one of them: a circle whose edge is chipped by value noise seeded from the
 //!   match's seed and the bite's index (a bite on the very spot of one before it in its turn, a burst's next or a
 //!   blast's, keeps that one's edge: the same hole bitten again). [`Bite::edge`] is the signed distance to it.
-//! - [`scorched`] is what a bite does to the page's colour before light at a point, `d` from its edge (negative
+//! - [`scorch`] is what a bite does to the page's colour before light at a point, `d` from its edge (negative
 //!   inside), where the ink is gone: on paper within 6 units of the edge the burn, `(1 - smoothstep(-0.7 r, 6, d))
-//!   (0.6 + 0.6 noise)` (at most 1), mixes toward [`SCORCH`] by `0.55 burn`, and the torn rim toward [`RIM`] by
-//!   `0.5 (1 - smoothstep(0, 2.5, |d|))`; ink within 5 units of the edge mixes toward [`SINGED_INK`] by
-//!   `0.55 (1 - smoothstep(0, 5, d))`. On the page a bite scorches what the bites before it left; its torn rim shows
-//!   only as much as the page there was whole before it ([`scorch`]): a later bite tears no rim inside a hole already
-//!   open, so a hole bitten again keeps one rim, round its edge.
+//!   (0.75 + 0.45 noise)` (at most 1), mixes toward [`SCORCH`] by `0.55 burn` ([`burn`]), and the torn rim toward
+//!   [`RIM`] by `0.5 (1 - smoothstep(0, 2.5, |d|))` ([`torn`]); ink within 5 units of the edge mixes toward
+//!   [`SINGED_INK`] by `0.55 (1 - smoothstep(0, 5, d))` ([`singe`]). The blots' floor keeps a hole's middle darker than
+//!   the scorch's band's top on any paper (R70). On the page a bite scorches what the bites before it left; its torn
+//!   rim shows only as much as the page there was whole before it: a later bite tears no rim inside a hole already
+//!   open, so a hole bitten again keeps one rim, round its edge; and where a later bite opens the page, the rims torn
+//!   there before are bitten away with it ([`super::shots`] keeps the rims apart from the scorch for that).
 //! - [`ember`] is the light a fresh bite gives off on its rim, within 4 units either side: `(1 - smoothstep(0, 4,
 //!   |d|)) (1 - smoothstep(0, EMBER_S, p - t)) (shooter's colour x 0.9 + 70)`, none before the bite and none from
 //!   [`EMBER_S`] after it.
@@ -50,7 +52,7 @@ const FINE: i64 = 3;
 /// ember either side of it (page units).
 pub(crate) const BURN: f64 = 6.0;
 const SINGE: f64 = 5.0;
-const TORN: f64 = 2.5;
+pub(crate) const TORN: f64 = 2.5;
 pub(crate) const GLOW: f64 = 4.0;
 /// How strongly the scorch, the torn rim and the singe mix in at the most.
 const BURN_MIX: f64 = 0.55;
@@ -60,6 +62,10 @@ const SINGE_MIX: f64 = 0.55;
 const BURN_FULL: f64 = 0.7;
 /// The scorch's blots: how fine they are (lattice cells a unit) and their noise's seed (the paper's, every match).
 const BLOT: (f64, u64) = (0.3, 7);
+/// The blots' strength: its floor and how far the noise lifts it. The floor keeps a hole's middle under the scorch's
+/// band (30 levels of luma under the paper's, 206.3) even on white paper (R70): `255 - (255 - luma(SCORCH)) 0.55 0.75`
+/// is 206.1.
+const BLOT_K: (f64, f64) = (0.75, 0.45);
 /// The ember: how much of the shooter's colour it gives off, and the warmth over it.
 const EMBER: (f64, f64) = (0.9, 70.0);
 
@@ -94,6 +100,11 @@ impl Bite {
     /// The furthest its chipped edge reaches from its middle.
     pub(crate) fn reach(&self) -> f64 {
         self.r * (1.0 + CHIPS.0 + CHIPS.1)
+    }
+
+    /// The nearest its chipped edge comes to its middle.
+    pub(crate) fn inner(&self) -> f64 {
+        self.r * (1.0 - CHIPS.0 - CHIPS.1)
     }
 }
 
@@ -171,11 +182,8 @@ impl Bites {
         Bites { all, tears }
     }
 
-    /// The bites landed by the picture's time `p`, in time order.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the cover's relief will cut with them; the tests read them now")
-    )]
+    /// The bites landed by the picture's time `p`, in time order. (The page takes them a tear at a time.)
+    #[cfg(test)]
     pub(crate) fn done(&self, p: f64) -> impl Iterator<Item = &Bite> {
         self.all.iter().take_while(move |b| b.t <= p)
     }
@@ -294,40 +302,56 @@ fn screen_box(x0: f64, y0: f64, x1: f64, y1: f64) -> Option<[usize; 4]> {
 }
 
 /// `a` mixed toward `b` by `k`.
+#[cfg(test)]
 fn mix(a: [f64; 3], b: [f64; 3], k: f64) -> [f64; 3] {
     std::array::from_fn(|c| a[c] + (b[c] - a[c]) * k)
 }
 
 /// What the bite `b` does to the page's colour before light `alb` at the page point (`x`, `y`), `on_ink` where that is
-/// the ink: the ink singed near its edge, the paper scorched round it with its torn rim ([`Bite::edge`]).
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the cover's relief will singe its ink with it; the tests use it now"
-    )
-)]
+/// the ink: the ink singed near its edge, the paper scorched round it with its torn rim ([`Bite::edge`]). (The page
+/// takes a tear's bites together, on their union's edge.)
+#[cfg(test)]
 pub(crate) fn scorched(alb: [f64; 3], on_ink: bool, b: &Bite, x: f64, y: f64) -> [f64; 3] {
     scorch(alb, on_ink, b.edge(x, y), b, x, y, 1.0)
 }
 
 /// What a bite does to the page's colour before light `alb` at the page point (`x`, `y`), `d` from the edge it tears
 /// (its own or its tear's, [`Tear::on_screen`]), `b` the bite (or its tear's bite nearest there), `whole` how much of
-/// the page there was whole before it, 0 to 1 (0 inside a hole already open): its torn rim shows that much.
+/// the page there was whole before it, 0 to 1 (0 inside a hole already open): its torn rim shows that much. The ink
+/// singed ([`singe`]); the paper scorched ([`burn`]) with its torn rim over that ([`torn`]). (The page keeps each
+/// part apart, [`super::shots`].)
+#[cfg(test)]
 pub(crate) fn scorch(alb: [f64; 3], on_ink: bool, d: f64, b: &Bite, x: f64, y: f64, whole: f64) -> [f64; 3] {
     if on_ink {
-        if d >= SINGE {
-            return alb;
-        }
-        return mix(alb, SINGED_INK, SINGE_MIX * (1.0 - ss(0.0, SINGE, d)));
+        return mix(alb, SINGED_INK, singe(d));
     }
+    let alb = mix(alb, SCORCH, burn(d, b, x, y));
+    mix(alb, RIM, torn(d) * whole)
+}
+
+/// How far a bite mixes the paper toward [`SCORCH`] at the page point (`x`, `y`), `d` from the edge it tears, `b` the
+/// bite (or its tear's bite nearest there): `0.55 burn`, none from [`BURN`] outside the edge.
+pub(crate) fn burn(d: f64, b: &Bite, x: f64, y: f64) -> f64 {
     if d >= BURN {
-        return alb;
+        return 0.0;
     }
-    let blot = 0.6 + 0.6 * vnoise(x * BLOT.0, y * BLOT.0, BLOT.1);
-    let burn = ((1.0 - ss(-BURN_FULL * b.r, BURN, d)) * blot).min(1.0);
-    let alb = mix(alb, SCORCH, BURN_MIX * burn);
-    mix(alb, RIM, RIM_MIX * (1.0 - ss(0.0, TORN, d.abs())) * whole)
+    let blot = BLOT_K.0 + BLOT_K.1 * vnoise(x * BLOT.0, y * BLOT.0, BLOT.1);
+    BURN_MIX * ((1.0 - ss(-BURN_FULL * b.r, BURN, d)) * blot).min(1.0)
+}
+
+/// How far a bite's torn rim mixes the paper toward [`RIM`], `d` from the edge it tears, where the page was whole
+/// before it: `0.5 (1 - smoothstep(0, 2.5, |d|))`.
+pub(crate) fn torn(d: f64) -> f64 {
+    RIM_MIX * (1.0 - ss(0.0, TORN, d.abs()))
+}
+
+/// How far a bite singes the ink toward [`SINGED_INK`], `d` from the edge it tears: `0.55 (1 - smoothstep(0, 5, d))`,
+/// none from [`SINGE`] outside the edge.
+pub(crate) fn singe(d: f64) -> f64 {
+    if d >= SINGE {
+        return 0.0;
+    }
+    SINGE_MIX * (1.0 - ss(0.0, SINGE, d))
 }
 
 /// The light the bite `b` gives off at the page point (`x`, `y`) at the picture's time `p`, `col` its shooter's colour

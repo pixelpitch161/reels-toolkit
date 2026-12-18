@@ -6,10 +6,13 @@
 //! over the page). Its stages mirror the kit's hooks:
 //!
 //! - [`World::backdrop`]: the lit page pass, the page and the desk round it lit per pixel and dithered in steps of 5
-//!   as Boxing's canvas is. The paper's colours before light are the flat page's: printed, bitten and scorched, marked
-//!   and written on ([`albedo_view`]); its edge is bevelled; a fresh bite's ember adds its light on its rim
-//!   ([`World::embers`]). The desk lies a little under the paper, lacquered wood with the page's soft drop shadow on it
-//!   and the lights' sheen.
+//!   as Boxing's canvas is. The paper's colours before light are the bare page's, bitten and scorched, and marked
+//!   ([`Unlit`]); its edge is bevelled. The cover stands on it in relief ([`super::relief`]): its ink raised to
+//!   its height, its normal leaning down its slope, glossy, singed near the bites; on the paper round it its shadow,
+//!   cast away from the key, and its ambient occlusion. A fresh bite's ember adds its light on its rim
+//!   ([`World::embers`]). Below zoom 1.2 a pixel whose footprint an edge crosses (the ink's, a bite's through the ink,
+//!   the page's) is sampled twice each way; every other pixel once. The desk lies a little under the paper, lacquered
+//!   wood with the page's soft drop shadow on it and the lights' sheen.
 //! - [`World::over_world`]: what is drawn over the page as additive light.
 //! - [`World::glows`]: the frame's glows.
 //!
@@ -27,14 +30,29 @@
 //!       + each emitter: rgb (0.3 + 0.7 max(n.v / |v|, 0)) / (1 + (|v| / r)^2)
 //! ```
 //!
-//! and a pixel is its colour before light times its light, plus what it emits. Space is the page's: x across and y
+//! and a pixel is its colour before light times its light, plus what it emits. The ink stands at `NOTE_H height` (half
+//! its height at least, for its light), its normal `(-BEVEL_K gx, -BEVEL_K gy, 1)` normalised from its height's
+//! slope over half a unit, and adds its gloss and the side lights' rims, `h` the half vector between the key's
+//! direction and the eye's:
+//!
+//! ```text
+//! gloss = 255 key (max(n.h, 0)^50 1.25 tilt + max(n.h, 0)^400 0.55 + max(n.h, 0)^8 0.025) pool (1 - 0.85 shadow),
+//!         tilt = smoothstep(0.02, 0.22, 1 - n.z)
+//! rim   = each side: 255 rgb max(n.h_side, 0)^18 0.9 side_k / (1 + (d / side_r)^2)
+//! ```
+//!
+//! with `h_side` the half vector between the side light's direction and straight up, `d` how far off it lies across
+//! the page. On the paper a note's shadow is its soft copy looked up `0.8 NOTE_H d_key / key_z` toward the key,
+//! `clamp((soft - 0.08) 1.7, 0, 1)`, and its ambient occlusion `0.55 soft` there. Space is the page's: x across and y
 //! down in page units, z up from the paper.
 
 use bf_barfight::page::{PAGE_H, PAGE_W};
 
-use super::bites::{self, EMBER_S};
+use super::bites::{self, EMBER_S, SINGED_INK};
 use super::camera::to_page;
-use super::{Draw, Mood, balls, shots, specials};
+use super::relief::{BEVEL_K, Fields, INK_ALB, NOTE_H};
+use super::shots::{self, Settled};
+use super::{Draw, Mood, balls, specials};
 use crate::config::{BAYER, H, W, lerp, ss};
 use crate::img::{Img, Rgb8};
 use crate::raster::{self, Glow};
@@ -61,6 +79,24 @@ const BLOOM: (f64, f64) = (225.0, 0.22);
 const GRADE: (f64, f64) = (0.18, 1.18);
 const VIGNETTE: (f64, f64, f64) = (0.55, 0.5, 0.47);
 const SCRIM: (f64, f64, f64) = (0.45, 100.0, 90.0);
+/// From this zoom up a pixel is sampled once; below it, twice each way where an edge crosses its footprint.
+const FINE_Z: f64 = 1.2;
+/// Where a pixel sampled twice each way takes its samples, across and down from its top left.
+const QUARTERS: [(f64, f64); 4] = [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)];
+/// The ink's height for its light at the least, a share of its full height.
+const LOW: f64 = 0.5;
+/// Half the step the ink's slope is taken over, in page units.
+const SLOPE: f64 = 0.5;
+/// The ink's gloss: the half vector's powers and strengths of its sharp highlight (where its bevel tilts toward the
+/// key), its pin and its glaze; and where the tilt comes in.
+const GLOSS: [(u32, f64); 3] = [(50, 1.25), (400, 0.55), (8, 0.025)];
+const TILT: (f64, f64) = (0.02, 0.22);
+/// A side light's rim on the ink: its power and strength.
+const RIM: (u32, f64) = (18, 0.9);
+/// A note's shadow on the paper: how far toward the key its soft copy is looked up, a share of how far its height
+/// throws it; the soft copy's floor and gain. And its ambient occlusion's share of the soft copy.
+const SHADOW: (f64, f64, f64) = (0.8, 0.08, 1.7);
+const AO: f64 = 0.55;
 
 /// A point light on or over the page: its page point and height, its light (a multiplier a channel) and its reach
 /// in page units.
@@ -89,11 +125,7 @@ pub(crate) struct World<'a> {
     pub key: [f64; 3],
     /// The side lights, side A's (left of the page) and side B's (right): each one's point and light.
     pub sides: [([f64; 3], [f64; 3]); 2],
-    /// The eye, over the view's middle, for the highlights.
-    #[expect(
-        dead_code,
-        reason = "nothing on the page is glossy yet: the ink's gloss will look from it"
-    )]
+    /// The eye, over the view's middle, for the ink's gloss.
     pub eye: [f64; 3],
     /// The point lights on or over the page.
     pub emitters: Vec<Emitter>,
@@ -129,32 +161,90 @@ impl<'a> World<'a> {
         }
     }
 
-    /// The lit page pass into `arr` (360 x 640 RGB, 0 to 255 a channel before the clip): at each pixel's middle, the
-    /// page lit with the fresh bites' embers on it, or the desk where the page does not reach, dithered in steps of 5.
+    /// The lit page pass into `arr` (360 x 640 RGB, 0 to 255 a channel before the clip): each pixel the page lit (the
+    /// raised ink, or the paper in the ink's shadow) with the fresh bites' embers on it, or the desk where the page
+    /// does not reach, dithered in steps of 5. Below zoom 1.2 a pixel whose corners lie on different ground (the desk,
+    /// the paper or the ink) is the mean of four samples, twice each way; any other pixel is its middle's.
     pub(crate) fn backdrop(&self, arr: &mut Img<f32>) {
-        let albedo = albedo_view(self);
+        let unlit = Unlit::new(self, true);
         let embers = self.embers();
         let view = self.d.view;
+        // what lies under each pixel's corners, where pixels are sampled finer
+        let corners = (view.2 < FINE_Z).then(|| {
+            let mut under = Vec::with_capacity((W + 1) * (H + 1));
+            for sy in 0..=H {
+                for sx in 0..=W {
+                    let (x, y) = to_page(view, sx as f64, sy as f64);
+                    under.push(unlit.under(x, y));
+                }
+            }
+            under
+        });
         for sy in 0..H {
             for sx in 0..W {
-                let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
-                let col = if (0.0..PAGE_W).contains(&x) && (0.0..PAGE_H).contains(&y) {
-                    let a = albedo.px(sx, sy);
-                    let mut col = self.paper(x, y, [a[0], a[1], a[2]].map(f64::from));
-                    if let Some(embers) = &embers {
-                        for (c, e) in col.iter_mut().zip(embers[sy * W + sx]) {
-                            *c += e;
+                let a = unlit.paper.px(sx, sy);
+                let (paper, ink) = ([a[0], a[1], a[2]].map(f64::from), unlit.ink(sx, sy));
+                let split = corners.as_ref().is_some_and(|under| {
+                    let at = |i: usize, j: usize| under[j * (W + 1) + i];
+                    let k = at(sx, sy);
+                    at(sx + 1, sy) != k || at(sx, sy + 1) != k || at(sx + 1, sy + 1) != k
+                });
+                let mut col = if split {
+                    let mut sum = [0.0; 3];
+                    for (fx, fy) in QUARTERS {
+                        let (x, y) = to_page(view, sx as f64 + fx, sy as f64 + fy);
+                        for (s, c) in sum.iter_mut().zip(self.sample(&unlit.fields, x, y, paper, ink)) {
+                            *s += c;
                         }
                     }
-                    col
+                    sum.map(|s| s * 0.25)
                 } else {
-                    self.desk(x, y)
+                    let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
+                    self.sample(&unlit.fields, x, y, paper, ink)
                 };
+                let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
+                if let Some(embers) = embers.as_ref().filter(|_| on_page(x, y)) {
+                    for (c, e) in col.iter_mut().zip(embers[sy * W + sx]) {
+                        *c += e;
+                    }
+                }
                 let bayer = BAYER[sy % 4][sx % 4];
                 for (o, c) in arr.px_mut(sx, sy).iter_mut().zip(col) {
                     *o = np::floor_dither_step(c, STEP, bayer) as f32;
                 }
             }
+        }
+    }
+
+    /// The page rectangle a frame reads the relief in: what the camera sees, and round it as far as a note's shadow is
+    /// looked up toward the key (from the corner furthest from it) and the ink's slope beside a point.
+    fn seen(&self) -> [f64; 4] {
+        let view = self.d.view;
+        let (x0, y0) = to_page(view, 0.0, 0.0);
+        let (x1, y1) = to_page(view, W as f64, H as f64);
+        let far = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]
+            .iter()
+            .map(|&(x, y)| ((x - self.key[0]) * (x - self.key[0]) + (y - self.key[1]) * (y - self.key[1])).sqrt())
+            .fold(0.0, f64::max);
+        let pad = self.thrown(far) + SLOPE + 1.0;
+        [x0 - pad, y0 - pad, x1 + pad, y1 + pad]
+    }
+
+    /// How far toward the key a note's soft copy is looked up for its shadow on the paper `dk` from under the key.
+    fn thrown(&self, dk: f64) -> f64 {
+        SHADOW.0 * NOTE_H * dk / self.key[2].max(1e-6)
+    }
+
+    /// The page at the page point (`x`, `y`), lit, the relief's fields `f` standing on it: the raised ink where they
+    /// hold ink there, its colour before light `ink`, or else the paper, its colour before light `paper`; the desk off
+    /// the page.
+    fn sample(&self, f: &Fields, x: f64, y: f64, paper: [f64; 3], ink: [f64; 3]) -> [f64; 3] {
+        if !on_page(x, y) {
+            self.desk(x, y)
+        } else if f.ink(x, y) {
+            self.ink(f, x, y, ink)
+        } else {
+            self.paper(f, x, y, paper)
         }
     }
 
@@ -222,10 +312,52 @@ impl<'a> World<'a> {
         (light, l, open)
     }
 
-    /// The paper at the page point (`x`, `y`), its colour before light `alb`: lit, its edge bevelled.
-    fn paper(&self, x: f64, y: f64, alb: [f64; 3]) -> [f64; 3] {
-        let (light, _, _) = self.light([x, y, 0.0], bevel(x, y), 0.0, 0.0);
+    /// The paper at the page point (`x`, `y`), its colour before light `alb`, the relief's fields `f` standing on it:
+    /// lit, its edge bevelled, in the notes' shadow (their soft copy looked up toward the key as far as their height
+    /// throws it) and their ambient occlusion.
+    fn paper(&self, f: &Fields, x: f64, y: f64, alb: [f64; 3]) -> [f64; 3] {
+        let (dx, dy) = (self.key[0] - x, self.key[1] - y);
+        let dk = (dx * dx + dy * dy).sqrt().max(1e-6);
+        let off = self.thrown(dk);
+        let soft = f.soft(x + dx / dk * off, y + dy / dk * off);
+        let shadow = ((soft - SHADOW.1) * SHADOW.2).clamp(0.0, 1.0);
+        let (light, _, _) = self.light([x, y, 0.0], bevel(x, y), shadow, AO * f.soft(x, y));
         std::array::from_fn(|c| alb[c] * light[c])
+    }
+
+    /// The raised ink at the page point (`x`, `y`), its colour before light `alb`, the relief's fields `f` holding it:
+    /// standing at its height, its normal leaning down its slope (the bevel), lit, with the key's gloss as the eye sees
+    /// it and each side light's coloured rim.
+    fn ink(&self, f: &Fields, x: f64, y: f64, alb: [f64; 3]) -> [f64; 3] {
+        let m = &self.mood;
+        let z = NOTE_H * f.height(x, y).max(LOW);
+        let gx = (f.height(x + SLOPE, y) - f.height(x - SLOPE, y)) / (2.0 * SLOPE);
+        let gy = (f.height(x, y + SLOPE) - f.height(x, y - SLOPE)) / (2.0 * SLOPE);
+        let n = norm3([-BEVEL_K * gx, -BEVEL_K * gy, 1.0]);
+        let q = [x, y, z];
+        let (light, l, open) = self.light(q, n, 0.0, 0.0);
+        let mut col: [f64; 3] = std::array::from_fn(|c| alb[c] * light[c]);
+        // the key's gloss: sharp where the bevel tilts toward the half vector, a pin and a glaze over all
+        let e = norm3(sub3(self.eye, q));
+        let nh = dot3(n, norm3([l[0] + e[0], l[1] + e[1], l[2] + e[2]])).max(0.0);
+        let tilt = ss(TILT.0, TILT.1, 1.0 - n[2]);
+        let [(p0, k0), (p1, k1), (p2, k2)] = GLOSS;
+        let gloss = (ipow(nh, p0) * k0 * tilt + ipow(nh, p1) * k1 + ipow(nh, p2) * k2) * open;
+        for (o, k) in col.iter_mut().zip(m.key) {
+            *o += 255.0 * k * gloss;
+        }
+        // each side light's rim
+        for (at, rgb) in &self.sides {
+            let ls = norm3(sub3(*at, q));
+            let hs = norm3([ls[0], ls[1], ls[2] + 1.0]);
+            let (sx, sy) = (at[0] - x, at[1] - y);
+            let r = (sx * sx + sy * sy).sqrt() / m.side_r;
+            let s = ipow(dot3(n, hs).max(0.0), RIM.0) * RIM.1 * m.side_k / (1.0 + r * r);
+            for (o, c) in col.iter_mut().zip(rgb) {
+                *o += 255.0 * c * s;
+            }
+        }
+        col
     }
 
     /// The lacquered desk at the page point (`x`, `y`), round the page: wood grain in the mood's desk colour, the
@@ -269,15 +401,88 @@ impl<'a> World<'a> {
     }
 }
 
-/// The page's colours before light through the frame's camera: the paper as printed, the bites scorched into it and the
-/// cover written on it, the specials' marks, and the cover being written now, drawn as the flat page draws them.
+/// A frame's page before light ([`Unlit::new`]): the paper's colours, the ink's singe and the cover's relief.
+pub(crate) struct Unlit<'a> {
+    /// The paper's colours before light, a screen pixel each: the bare page, the bites' scorch and torn rims on it, and
+    /// the specials' marks.
+    paper: Rgb8,
+    /// What the page's steps left: the ink's singe.
+    page: Settled<'a>,
+    /// The cover's relief over the page the frame reads.
+    fields: Fields,
+}
+
+impl<'a> Unlit<'a> {
+    /// The page of the world `w` before light: the bare page through its camera ([`super::paper::Paper::bare_view`]),
+    /// scorched and torn where the bites reached ([`Settled::scorch`]), with the specials' marks on it if `marks`
+    /// ([`specials::marks`]), and the cover's relief at the frame's time over the page it reads ([`World::seen`]).
+    fn new(w: &World<'a>, marks: bool) -> Unlit<'a> {
+        let d = w.d;
+        let mut paper = d.pic.paper.bare_view(d.view);
+        let page = d.pic.scene.page.settled(d);
+        page.scorch(&mut paper);
+        if marks {
+            specials::marks(&mut paper, d, &page);
+        }
+        Unlit {
+            paper,
+            page,
+            fields: d.pic.scene.relief.at(d.p, w.seen()),
+        }
+    }
+
+    /// The ink's colour before light at the screen pixel (`sx`, `sy`): [`INK_ALB`], singed as far as the bites singed
+    /// it there.
+    fn ink(&self, sx: usize, sy: usize) -> [f64; 3] {
+        let k = self.page.singe(sx, sy);
+        std::array::from_fn(|c| INK_ALB[c] + (SINGED_INK[c] - INK_ALB[c]) * k)
+    }
+
+    /// What lies at the page point (`x`, `y`): the desk (0), the paper (1) or the ink (2).
+    fn under(&self, x: f64, y: f64) -> u8 {
+        if !on_page(x, y) {
+            0
+        } else if self.fields.ink(x, y) {
+            2
+        } else {
+            1
+        }
+    }
+
+    /// Its colours before light through the camera `view`: at each pixel's middle the ink where the relief holds ink,
+    /// and the paper elsewhere.
+    #[cfg(test)]
+    fn albedo(mut self, view: (f64, f64, f64)) -> Rgb8 {
+        for sy in 0..H {
+            for sx in 0..W {
+                let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
+                if self.under(x, y) == 2 {
+                    let ink = self.ink(sx, sy).map(|c| (c + 0.5).clamp(0.0, 255.0) as u8);
+                    self.paper.px_mut(sx, sy).copy_from_slice(&ink);
+                }
+            }
+        }
+        self.paper
+    }
+}
+
+/// The page's colours before light through the frame's camera: the bare page, the bites scorched into it, the
+/// specials' marks, and the ink ([`INK_ALB`], singed near the bites) where the cover's relief stands at each pixel's
+/// middle ([`Unlit`]). (The lit page lights them where it samples them; the tests read them here.)
+#[cfg(test)]
 pub(crate) fn albedo_view(w: &World) -> Rgb8 {
-    let d = w.d;
-    let mut img = d.pic.paper.view(d.view);
-    let page = d.pic.scene.page.settle(&mut img, d);
-    specials::marks(&mut img, d, &page);
-    page.ink(&mut img, d);
-    img
+    Unlit::new(w, true).albedo(w.d.view)
+}
+
+/// [`albedo_view`] without the specials' marks.
+#[cfg(test)]
+pub(crate) fn unmarked_view(w: &World) -> Rgb8 {
+    Unlit::new(w, false).albedo(w.d.view)
+}
+
+/// Whether the page point (`x`, `y`) lies on the page.
+fn on_page(x: f64, y: f64) -> bool {
+    (0.0..PAGE_W).contains(&x) && (0.0..PAGE_H).contains(&y)
 }
 
 /// Today's layers, drawn over the lit page as they are drawn today: the balls with their rests, pops and states; each
