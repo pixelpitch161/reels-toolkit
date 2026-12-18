@@ -1,4 +1,4 @@
-//! Boxing's frames, pinned: the SHA-256 of the bytes and of the draw log of eight frames of each of ten pictures, so
+//! Boxing's frames, pinned: the SHA-256 of the bytes and of the draw log of ten frames of each of ten pictures, so
 //! a change that moves a piece of the ring's drawing out of `ring` (the Boxing look kit's lifts) is seen to draw the
 //! very same frames.
 //!
@@ -7,11 +7,13 @@
 //! crowd's signs, ducks and final stretch are drawn); the rework fight of `bf-export`'s `rework_picture` test in the
 //! original arena; and the episode's fight recorded at 60 fps (as `bf-export`'s `frame_rate` test records it) in the
 //! original arena. The frames are picked by rule from each show's times, so they are the same on any PC: the
-//! count-in, the first exchange, 0.1 s after the heaviest hit, the K.O., 0.5 s into the shatter, the victory (K.O. +
-//! 3 s), the glide home and the last frame.
+//! count-in (+ 1/60 s, so the 60 fps picture's frame is not the 30 fps one's), the first exchange, 0.1 s after the
+//! heaviest hit, the deepest duck of the bold crowd (F25), half a bar before the K.O. (inside the final stretch,
+//! F30), the K.O., 0.5 s into the shatter, the victory (K.O. + 3 s), the glide home and the last frame.
 //!
 //! `BOXING_PINS_WRITE=1` writes `tests/data/boxing_pins.json`; otherwise the test compares against it and lists
-//! every frame that differs. The pins were written at `bd481cf7` (Bar Fight's tip), in the Linux container.
+//! every frame that differs. The pins were written with the ring's drawing as at `bd481cf7` (Bar Fight's tip), in
+//! the Linux container.
 
 mod common;
 
@@ -23,7 +25,9 @@ use bf_content::build_picture;
 use bf_core::event::Value;
 use bf_core::fightfile::{FightFile, Opening};
 use bf_core::recording::Recording;
-use bf_picture::ring::Picture;
+use bf_picture::bold::arena_fx::ArenaFx;
+use bf_picture::config::{H, W};
+use bf_picture::ring::{Picture, PictureCtx};
 use bf_sim::Setup;
 use bf_testdata::repo_root;
 use sha2::{Digest, Sha256};
@@ -112,7 +116,41 @@ fn pictures() -> Vec<(String, Picture)> {
     out
 }
 
-/// The eight frames of a picture, by name, picked from its show's times.
+/// The frames each picture pins.
+const FRAMES: usize = 10;
+
+/// The deepest duck of the crowd's front rows (F25, `ArenaFx::duck` as the arena draws it) from when FIGHT! is off
+/// the balls to the K.O., over the people whose head is on screen: `(time, how far)`, the first on ties. Worked out
+/// with the `ArenaFx` the bold hit effects build from this show (`ArenaFx::new`), so a plain picture pins the same
+/// moment as its bold twin; in a plain picture the crowd does not duck.
+fn deepest_duck(p: &PictureCtx) -> (f64, f64) {
+    let afx = ArenaFx::new(p);
+    let fps = f64::from(p.show.grid.fps);
+    let mut best = (afx.t_show, 0.0);
+    let mut f = (afx.t_show * fps).ceil() as usize;
+    loop {
+        let t = f as f64 / fps;
+        if t >= afx.t_ko {
+            break;
+        }
+        let fs = [p.fighter(0, t), p.fighter(1, t)];
+        let balls: [Option<[f64; 2]>; 2] = std::array::from_fn(|k| fs[k].vis.then_some(fs[k].p));
+        let cam = p.camera(t);
+        for q in &p.scene.crowd {
+            let head = [q.p[0], q.p[1] + 0.55 * q.ht, q.p[2]];
+            let (x, y) = cam.wp(&[head])[0];
+            let on_screen = cam.depth(&[head])[0] > 0.0 && (0.0..W as f64).contains(&x) && (0.0..H as f64).contains(&y);
+            let d = afx.duck(q.row, q.p, &balls, t);
+            if on_screen && d > best.1 {
+                best = (t, d);
+            }
+        }
+        f += 1;
+    }
+    best
+}
+
+/// The [`FRAMES`] frames of a picture, by name, picked from its show's times.
 fn frames(pic: &Picture) -> Vec<(&'static str, usize)> {
     let p = pic.ctx();
     let g = &p.show.grid;
@@ -127,9 +165,11 @@ fn frames(pic: &Picture) -> Vec<(&'static str, usize)> {
         }
     }
     vec![
-        ("count-in", at(g.count[1].0)),
+        ("count-in", at(g.count[1].0 + 1.0 / 60.0)),
         ("first exchange", at(first + 0.05)),
         ("heaviest hit", at(heaviest.t + 0.1)),
+        ("duck", at(deepest_duck(p).0)),
+        ("final stretch", at(p.t_ko - 0.5 * g.bar)),
         ("K.O.", at(p.t_ko)),
         ("shatter", at(p.t_hs + 0.5)),
         ("victory", at(p.t_ko + 3.0)),
@@ -145,9 +185,8 @@ fn hex(bytes: &[u8]) -> String {
 /// `{picture: {"<name> <frame>": [frame sha, log sha]}}`.
 type Pins = BTreeMap<String, BTreeMap<String, [String; 2]>>;
 
-/// Every pin, drawn on [`THREADS`] threads.
-fn draw_pins() -> Pins {
-    let pics = pictures();
+/// Every pin of `pics`, drawn on [`THREADS`] threads.
+fn draw_pins(pics: &[(String, Picture)]) -> Pins {
     let jobs: Vec<(usize, &'static str, usize)> = pics
         .iter()
         .enumerate()
@@ -189,9 +228,37 @@ fn draw_pins() -> Pins {
 #[test]
 fn boxings_frames_are_the_pinned_ones() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(PINS);
-    let pins = draw_pins();
+    let pics = pictures();
+    // the bold pictures' duck and final-stretch frames are what they say (Task 3's crowd person is watched by them)
+    for (name, pic) in &pics {
+        let p = pic.ctx();
+        if !p.arena_fx.on {
+            continue;
+        }
+        let (t, deep) = deepest_duck(p);
+        assert!(
+            deep > 0.3,
+            "{name}: the crowd ducks (the arena draws a duck past 0.3), deepest {deep} at {t}"
+        );
+        let fps = f64::from(p.show.grid.fps);
+        let f = frames(pic)
+            .iter()
+            .find(|(n, _)| *n == "final stretch")
+            .expect("the final-stretch frame")
+            .1;
+        let fin = p.arena_fx.fin(f as f64 / fps);
+        assert!(fin == 1.0, "{name}: frame {f} is in the final stretch ({fin})");
+        eprintln!(
+            "{name}: duck {deep:.3} at frame {}, final stretch frame {f}",
+            (t * fps) as usize
+        );
+    }
+    let pins = draw_pins(&pics);
     assert_eq!(pins.len(), 10, "ten pictures");
-    assert!(pins.values().all(|p| p.len() == 8), "eight frames each: {pins:?}");
+    assert!(
+        pins.values().all(|p| p.len() == FRAMES),
+        "{FRAMES} frames each: {pins:?}"
+    );
     if std::env::var_os("BOXING_PINS_WRITE").is_some() {
         std::fs::create_dir_all(path.parent().expect("a folder")).expect("the data folder");
         let text = serde_json::to_string_pretty(&pins).expect("the pins as JSON");
@@ -210,6 +277,13 @@ fn boxings_frames_are_the_pinned_ones() {
                     differ.push(format!("  {pic}, {frame}: {what}"));
                 }
                 None => differ.push(format!("  {pic}, {frame}: not drawn")),
+            }
+        }
+    }
+    for (pic, frames) in &pins {
+        for frame in frames.keys() {
+            if want.get(pic).is_none_or(|w| !w.contains_key(frame)) {
+                differ.push(format!("  {pic}, {frame}: not pinned"));
             }
         }
     }
