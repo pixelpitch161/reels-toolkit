@@ -108,6 +108,8 @@ pub enum Way {
     Reg(Register),
     /// What a striker strikes with: a mallet, a stick, a beater, a brush.
     Mallet(Mallet),
+    /// A singer's vowel, along the chart's edge from a closed "oo" (0) through "oh", "ah" (0.5) and "eh" to "ee" (1).
+    Vowel(f64),
 }
 
 /// An organ's ready sets of stops.
@@ -152,10 +154,11 @@ impl Way {
         match self {
             // a subtone is a quiet colour, as a mute is, and so is a plucked phrase; bowed is how a bass's note
             // sounds, not a special way
-            // and so are a cross-stick and a brush's tap on a drum
+            // and so are a cross-stick and a brush's tap on a drum, and a singer's hum
             Way::Tech(t) => !matches!(
                 t,
                 Technique::Subtone
+                    | Technique::Hum
                     | Technique::Pizzicato
                     | Technique::Arco
                     | Technique::CrossStick
@@ -207,6 +210,7 @@ impl Way {
             Way::Box => "Swell box".into(),
             Way::Reg(_) => "Registers".into(),
             Way::Mallet(m) => format!("Mallet {m:?}"),
+            Way::Vowel(_) => "Vowel".into(),
         }
     }
 }
@@ -343,6 +347,7 @@ mod keys;
 mod plucked;
 mod reeds;
 mod struck;
+mod sung;
 
 /// The idiom sheet of fighter `name`, if its instrument has been converted to written parts.
 pub fn sheet(name: &str) -> Option<&'static Idiom> {
@@ -354,6 +359,7 @@ pub fn sheet(name: &str) -> Option<&'static Idiom> {
         .chain(plucked::SHEETS)
         .chain(keys::SHEETS)
         .chain(struck::SHEETS)
+        .chain(sung::SHEETS)
         .chain(electronic::SHEETS)
         .copied()
         .find(|i| i.name == name)
@@ -576,6 +582,37 @@ mod tests {
         "Tremolo",
     ];
 
+    /// The rows of "The voice's techniques".
+    const SUNG: &[&str] = &[
+        "Plain note",
+        "Strength",
+        "Accent",
+        "Sforzando",
+        "Crescendo, diminuendo",
+        "Breath",
+        "SoftTongue",
+        "BackTongue",
+        "Slur",
+        "Smear, glide",
+        "Scoop",
+        "Fall",
+        "Doit",
+        "Bend",
+        "Vibrato",
+        "Tongue stop",
+        "Vowel",
+        "Plunger",
+        "Falsetto",
+        "Belt",
+        "Hum",
+        "Fry",
+        "AirTone",
+        "Growl",
+        "Flutter",
+        "Shake",
+        "Harmonic",
+    ];
+
     fn all() -> impl Iterator<Item = &'static Idiom> {
         brass::SHEETS
             .iter()
@@ -585,6 +622,7 @@ mod tests {
             .chain(plucked::SHEETS)
             .chain(keys::SHEETS)
             .chain(struck::SHEETS)
+            .chain(sung::SHEETS)
             .chain(electronic::SHEETS)
             .copied()
     }
@@ -628,6 +666,7 @@ mod tests {
         has("ELECTRIC", &["PinchHarmonic", "Tapped"]);
         has("PIANO", PIANO);
         has("ORGAN", ORGAN);
+        has("VOICE", SUNG);
         has("ACCORDION", ACCORDION);
         // the strikers, each against its own table
         has(
@@ -823,11 +862,12 @@ mod tests {
                 "{name}"
             );
         }
-        // every fighter of the roster but the practice dummy has a sheet
+        // every fighter of the roster but the developer fighters has a sheet (the practice dummy plays nothing, a
+        // try-out plays a stand-in's part)
         let mut want: Vec<&str> = crate::roster()
             .iter()
             .map(|f| f.name.as_str())
-            .filter(|n| *n != "TARGET DUMMY")
+            .filter(|n| !crate::fighters::DEV.contains(n))
             .collect();
         want.sort_unstable();
         names.sort_unstable();
