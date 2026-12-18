@@ -448,6 +448,7 @@ pub fn dive_story(seed: u64) -> StoryView {
         dive: Some(DiveFacts {
             kind: bf_stagedive::lineup::Kind::Squads,
             sides: vec!["FLUTES".to_string(), "EUPHONIUMS".to_string()],
+            keys: vec!["FLUTE".to_string(), "EUPHONIUM".to_string()],
             heads: vec![3, 3],
             left: vec![1, 0],
             rounds: Vec::new(),

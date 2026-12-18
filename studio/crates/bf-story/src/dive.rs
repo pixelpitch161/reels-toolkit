@@ -19,7 +19,7 @@ use bf_stagedive::lineup::{Formation, Kind, dice, formation, place_extra};
 use bf_stagedive::play::{Setup, run};
 use bf_stagedive::power::What;
 use bf_stagedive::record::{Match, Out, Turn, TurnPlay};
-use bf_stagedive::stage::size_for;
+use bf_stagedive::stage::{Stage, size_for};
 use bf_stagedive::world::{MoveEnd, Moved};
 
 use crate::bar::TurnMark;
@@ -194,8 +194,12 @@ pub struct DiveFacts {
     /// The kind of match.
     pub kind: Kind,
     /// Each side's name as the result words say it: its instrument ("TRUMPET", or "FLUTES" for a squad), or a mixed
-    /// pair's two ("FLUTE AND CLARINET"); in a Free For All each fighter is a side.
+    /// pair's two joined as the captions join them ("FLUTE + CLARINET", ruling 78); in a Free For All each fighter is
+    /// a side.
     pub sides: Vec<String>,
+    /// Each side's first fighter's roster key, by side: what the app colours the side's turns by (a Free For All's
+    /// every fighter, a pair's named one).
+    pub keys: Vec<String>,
     /// How many fighters each side started with, by side.
     pub heads: Vec<u8>,
     /// How many each side has on the stage at the end, by side.
@@ -212,9 +216,21 @@ pub struct DiveFacts {
     pub double_dives: u32,
     /// How many fighters were sent off by their own side (a teammate's push, or a teammate's guard bouncing them).
     pub friendly_outs: u32,
-    /// How many turns a fighter that an enemy turn left teetering on an edge square was its side's next mover and put
+    /// How many turns a fighter that an enemy turn moved onto an edge square was its side's next mover and put
     /// someone out ([`hanging_on`]).
     pub hanging_on: u32,
+}
+
+impl DiveFacts {
+    /// How many fighters side `side` started with (0 for a side the facts do not have).
+    pub fn heads_of(&self, side: usize) -> u8 {
+        self.heads.get(side).copied().unwrap_or(0)
+    }
+
+    /// How many fighters side `side` has on the stage at the end (0 for a side the facts do not have).
+    pub fn left_of(&self, side: usize) -> u8 {
+        self.left.get(side).copied().unwrap_or(0)
+    }
 }
 
 /// A Stage Dive's own facts ([`DiveFacts`]) of the match `m`.
@@ -227,7 +243,12 @@ pub fn dive_facts(m: &Match) -> DiveFacts {
     let outs = outs_in_order(m);
     DiveFacts {
         kind: m.kind,
-        sides: (0..heads.len()).map(|s| side_name(m, s as u8)).collect(),
+        sides: (0..heads.len()).map(|s| side_name(m, s as u8, " + ")).collect(),
+        keys: (0..heads.len())
+            .map(|s| {
+                (m.fighters.iter().find(|f| usize::from(f.side) == s)).map_or_else(String::new, |f| f.name.clone())
+            })
+            .collect(),
         heads,
         left,
         rounds: m.rounds.clone(),
@@ -240,17 +261,24 @@ pub fn dive_facts(m: &Match) -> DiveFacts {
     }
 }
 
-/// Hanging on (design 8.5, Claude's call): how many turns were played by a fighter that the last turn of an enemy
-/// side, in the same round, left teetering on an edge square, its side's next turn played, that put someone out with
-/// its own play (a sticky popping at the turn's start is an earlier play's).
+/// Hanging on (design 8.5, ruling 77): how many turns were played by a fighter that the last turn of an enemy side,
+/// in the same round, moved onto an edge square (pushed, pulled, thrown, swapped or popped there in that turn, not
+/// already standing on an edge before it) and left on the stage, its side's next turn played, that put someone out
+/// with its own play (a sticky popping at the turn's start is an earlier play's).
 fn hanging_on(m: &Match) -> u32 {
     let side = |f: usize| m.fighters[f].side;
+    let stage = Stage { n: m.stage };
     let mut turns = BTreeSet::new();
     for (k, t) in m.turns.iter().enumerate() {
         if t.mover.is_none() {
             continue;
         }
-        for &f in t.teetering.iter().filter(|&&f| side(f) != t.side) {
+        let was_teetering = |f: usize| match k.checked_sub(1) {
+            Some(p) => m.turns[p].teetering.contains(&f),
+            None => stage.is_edge(m.fighters[f].start),
+        };
+        let moved_onto = |f: usize| !was_teetering(f) && moved_in(t, f);
+        for &f in t.teetering.iter().filter(|&&f| side(f) != t.side && moved_onto(f)) {
             let next = m.turns[k + 1..]
                 .iter()
                 .position(|u| u.side == side(f) && u.mover.is_some())
@@ -264,6 +292,18 @@ fn hanging_on(m: &Match) -> u32 {
         }
     }
     turns.len() as u32
+}
+
+/// Whether the turn `t` moved fighter `f` to another square: a push, pull or throw, a swap, a rewind or a sticky's
+/// pop at its start.
+fn moved_in(t: &Turn, f: usize) -> bool {
+    let crossed = |mv: &Moved| mv.who == f && mv.path.len() > 1;
+    (t.pops.iter().chain(&t.events)).any(|e| match &e.what {
+        What::Moved(mv) | What::Thrown(mv) => crossed(mv),
+        What::Rewound(mvs) => mvs.iter().any(crossed),
+        What::Swapped { a, b } => *a == f || *b == f,
+        _ => false,
+    })
 }
 
 /// Which of the match's dives was the K.O.: `(turn index, out index)`, the K.O. turn's dive at the K.O. time of a
@@ -431,9 +471,9 @@ fn plural(word: &str) -> String {
     }
 }
 
-/// A side as the misses name it: its instrument ("FLUTE", or "FLUTES" for a squad), or a mixed pair's two
-/// ("FLUTE AND CLARINET").
-fn side_name(m: &Match, side: u8) -> String {
+/// A side's name: its instrument ("FLUTE", or "FLUTES" for a squad), or a mixed pair's two joined by `join` (the
+/// misses' " AND ": "FLUTE AND CLARINET").
+fn side_name(m: &Match, side: u8, join: &str) -> String {
     let mut names: Vec<String> = Vec::new();
     let mut heads = 0;
     for f in m.fighters.iter().filter(|f| f.side == side) {
@@ -445,7 +485,7 @@ fn side_name(m: &Match, side: u8) -> String {
     }
     match names.as_slice() {
         [one] if heads > 1 => plural(one),
-        _ => names.join(" AND "),
+        _ => names.join(join),
     }
 }
 
@@ -494,7 +534,7 @@ fn ft5_misses(m: &Match) -> Vec<String> {
                 misses.push(if ffa {
                     format!("nobody fired {level}")
                 } else {
-                    format!("{} never fired {level}", side_name(m, s))
+                    format!("{} never fired {level}", side_name(m, s, " AND "))
                 });
             }
         }

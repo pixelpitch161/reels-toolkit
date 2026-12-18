@@ -508,7 +508,8 @@ fn in_between_thrown_out() {
     let v = judge_dive(&pairs, &DiveSheet::new()).verdict;
     assert_eq!(pairs.winner, Some(0));
     assert!(v.fits, "{:?}", v.misses);
-    // a mixed pair's side is named by both instruments
+    // a mixed pair's side is named by both instruments: joined by AND in the misses, by + in the facts (ruling 78)
+    assert_eq!(dive_facts(&pairs).sides, ["FLUTE + CLARINET", "TUBA + TRUMPET"]);
     let mut quiet = pairs.clone();
     quiet.turns[8].play = TurnPlay::Move;
     assert_eq!(
@@ -963,6 +964,7 @@ fn dive_facts_of_scripted_matches() {
         DiveFacts {
             kind: Kind::Squads,
             sides: vec!["FLUTES".to_string(), "EUPHONIUMS".to_string()],
+            keys: vec!["FLUTE".to_string(), "EUPHONIUM".to_string()],
             heads: vec![3, 3],
             left: vec![1, 0],
             rounds: Vec::new(),
@@ -974,6 +976,11 @@ fn dive_facts_of_scripted_matches() {
             hanging_on: 0,
         }
     );
+    // each side's heads and fighters left, 0 for a side the facts do not have
+    assert_eq!(
+        (f.heads_of(1), f.left_of(0), f.left_of(1), f.heads_of(2), f.left_of(2)),
+        (3, 1, 0, 0, 0)
+    );
     assert_eq!(dive_story(&close()).dive, Some(f));
 
     // a FLUTE pushing a FLUTE off is friendly; one push sending two off is a double dive
@@ -984,22 +991,43 @@ fn dive_facts_of_scripted_matches() {
         (1, 1, [1, 0].as_slice())
     );
 
-    // Hanging on: the EUPHONIUMs' turn 12 leaves the FLUTE 2 teetering, and on the FLUTEs' next turn it is the mover
-    // and puts the EUPHONIUM 4 out
+    // Hanging on: the EUPHONIUMs' turn 12 pushes the FLUTE 2 onto an edge square, and on the FLUTEs' next turn it is
+    // the mover and puts the EUPHONIUM 4 out
+    let hanging = |teetering: &[(usize, Vec<usize>)], pushed: &[(usize, usize, usize)]| {
+        let mut m = close();
+        for (k, f) in teetering {
+            m.turns[*k].teetering = f.clone();
+        }
+        for &(k, who, squares) in pushed {
+            let t = m.turns[k].t_one;
+            m.turns[k].events.push(moved_event(t, who, squares, false));
+        }
+        dive_facts(&m).hanging_on
+    };
+    assert_eq!(hanging(&[(11, vec![2])], &[(11, 2, 1)]), 1);
+    // ... a pull or a throw onto the edge counts as well
     let mut m = close();
     m.turns[11].teetering = vec![2];
+    let thrown = moved_event(m.turns[11].t_one, 2, 2, false);
+    let What::Moved(mv) = thrown.what.clone() else {
+        unreachable!()
+    };
+    m.turns[11].events.push(TimedEvent {
+        what: What::Thrown(mv),
+        ..thrown
+    });
     assert_eq!(dive_facts(&m).hanging_on, 1);
-    // ... not when its own side's turn left it there
-    let mut m = close();
-    m.turns[10].teetering = vec![2];
-    assert_eq!(dive_facts(&m).hanging_on, 0);
+    // ... not when it already stood on an edge before the enemy turn, even if the turn moved it along the edge
+    assert_eq!(hanging(&[(10, vec![2]), (11, vec![2])], &[(11, 2, 1)]), 0);
+    // ... nor when the enemy turn left it on an edge without moving it (the engine's teetering only means "on an
+    // edge")
+    assert_eq!(hanging(&[(11, vec![2])], &[]), 0);
+    assert_eq!(hanging(&[(11, vec![2])], &[(11, 2, 0)]), 0);
+    // ... nor when its own side's turn put it there
+    assert_eq!(hanging(&[(10, vec![2])], &[(10, 2, 1)]), 0);
     // ... nor when a teammate moves next, nor when its turn puts nobody out
-    let mut m = close();
-    m.turns[11].teetering = vec![1];
-    assert_eq!(dive_facts(&m).hanging_on, 0);
-    let mut m = close();
-    m.turns[9].teetering = vec![0];
-    assert_eq!(dive_facts(&m).hanging_on, 0);
+    assert_eq!(hanging(&[(11, vec![1])], &[(11, 1, 1)]), 0);
+    assert_eq!(hanging(&[(9, vec![0])], &[(9, 0, 1)]), 0);
 
     // a one on one keeps its rounds; a Free For All names each fighter
     let f = dive_facts(&script(Kind::Duel, &DUEL, duel_turns()));
@@ -1008,6 +1036,7 @@ fn dive_facts_of_scripted_matches() {
     let f = dive_facts(&script(Kind::FreeForAll, &FFA, ffa_turns()));
     assert_eq!(f.kind, Kind::FreeForAll);
     assert_eq!(f.sides, ["FLUTE", "TUBA", "CELLO"]);
+    assert_eq!(f.keys, ["FLUTE", "TUBA", "CELLO"]);
     assert_eq!(
         (f.heads.as_slice(), f.left.as_slice()),
         ([1, 1, 1].as_slice(), [0, 1, 0].as_slice())

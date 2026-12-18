@@ -106,7 +106,6 @@ fn dive_result_words(s: &StoryView) -> Option<String> {
     let Some((w, side)) = s.winner.and_then(|w| Some((w, d.sides.get(w)?))) else {
         return Some("No K.O.".to_string());
     };
-    let at = |v: &[u8], side: usize| v.get(side).copied().unwrap_or(0);
     Some(match d.kind {
         Kind::Duel => {
             let won = d.rounds.iter().filter(|&&r| usize::from(r) == w).count();
@@ -115,7 +114,7 @@ fn dive_result_words(s: &StoryView) -> Option<String> {
         Kind::FreeForAll => format!("{side} wins the Free For All"),
         Kind::Squads | Kind::Pairs => {
             let ko = story::ko_turn(s).map_or_else(String::new, |n| format!(" · K.O. turn {n}"));
-            format!("{side} win {} v {}{ko}", at(&d.left, w), at(&d.left, 1 - w.min(1)))
+            format!("{side} win {} v {}{ko}", d.left_of(w), d.left_of(1 - w.min(1)))
         }
     })
 }
@@ -391,7 +390,10 @@ fn card(ui: &mut Ui, vm: &ViewModel, s: &StoryView, rect: Rect, frame: egui::Vec
     let w = c.available_width();
     match s.game {
         Game::Boxing => ribbon::small(&mut c, s, vm.colors(), w, vm.ribbon),
-        Game::BarFight | Game::StageDive => turn_strip::small(&mut c, s, vm.colors(), w),
+        Game::BarFight | Game::StageDive => {
+            let colors = turn_strip::side_colors(s, vm.colors(), vm.roster.as_ref());
+            turn_strip::small(&mut c, s, &colors, w)
+        }
     };
     if response.clicked() && !chosen {
         out.push(Action::SelectSeed(s.seed));
@@ -494,9 +496,9 @@ mod tests {
         // mixed pairs
         let d = s.dive.as_mut().expect("facts");
         d.kind = Kind::Pairs;
-        d.sides = vec!["FLUTE AND CLARINET".to_string(), "TUBA AND TRUMPET".to_string()];
+        d.sides = vec!["FLUTE + CLARINET".to_string(), "TUBA + TRUMPET".to_string()];
         d.left = vec![1, 0];
-        assert_eq!(result_words(&s, &names), "FLUTE AND CLARINET win 1 v 0 · K.O. turn 13");
+        assert_eq!(result_words(&s, &names), "FLUTE + CLARINET win 1 v 0 · K.O. turn 13");
         // a one on one won by the right side
         let d = s.dive.as_mut().expect("facts");
         d.kind = Kind::Duel;

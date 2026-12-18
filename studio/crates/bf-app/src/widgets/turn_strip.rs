@@ -23,10 +23,13 @@ use egui::{Color32, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, pos
 
 use bf_core::fightfile::Game;
 
+use crate::model::roster::Roster;
 use crate::model::story::{StoryView, turn_bar};
 use crate::theme::{FAINT, MUTED, RAISED, TEXT_STRONG, rgb};
 use crate::widgets::ribbon::{DUR, x_of};
 
+/// The colour of a Free For All's fighter the roster does not know.
+const NO_COLOR: [u8; 3] = [0x80, 0x80, 0x80];
 /// The K.O. turn's gold, and the low special's star.
 pub const GOLD: Color32 = Color32::from_rgb(0xec, 0xbe, 0x54);
 pub const LOW: Color32 = Color32::from_rgb(0xff, 0x9a, 0x6a);
@@ -92,9 +95,10 @@ fn usable(rect: Rect) -> bool {
     rect.is_finite() && size.x.is_finite() && size.y.is_finite() && size.x > 0.0 && size.y > 0.0
 }
 
-/// The blocks of `story`'s turns in `rect`, in turn order, the sides in `colors` (left, right). Empty for a story
-/// with no turns (boxing) or a rect that cannot be used; every block's rect lies inside `rect`.
-pub fn blocks(story: &StoryView, rect: Rect, colors: [Color32; 2], size: Size) -> Vec<Block> {
+/// The blocks of `story`'s turns in `rect`, in turn order, each side in its colour in `colors` (by side: left then
+/// right, a Free For All's every fighter; a side past the last takes the last). Empty for a story with no turns
+/// (boxing) or a rect that cannot be used; every block's rect lies inside `rect`.
+pub fn blocks(story: &StoryView, rect: Rect, colors: &[Color32], size: Size) -> Vec<Block> {
     if !usable(rect) {
         return Vec::new();
     }
@@ -103,10 +107,12 @@ pub fn blocks(story: &StoryView, rect: Rect, colors: [Color32; 2], size: Size) -
     let bottom = rect.max.y - BOTTOM;
     let room = (rect.height() - ROOM).max(0.0);
     let mut out = Vec::with_capacity(story.turns.len());
-    // a Stage Dive's turns are two of its bars each, numbered on the clock with no mark for a turn with no play
-    let dive_bar = (story.game == Game::StageDive)
-        .then(|| story.dive.as_ref().map(|d| d.bar as f32))
-        .flatten()
+    // a Stage Dive's turns are two of its bars each, numbered on the clock with no mark for a turn with no play: a
+    // story without facts (or with a bar that is no length) has no blocks
+    let dive_bar = story
+        .dive
+        .as_ref()
+        .map(|d| d.bar as f32)
         .filter(|b| b.is_finite() && *b > 0.0);
     let full = if story.game == Game::StageDive {
         SQUARES_FULL
@@ -118,8 +124,13 @@ pub fn blocks(story: &StoryView, rect: Rect, colors: [Color32; 2], size: Size) -
         if m.lost || !t.is_finite() || t <= 0.0 {
             continue;
         }
-        // from a bar before its first hit (its aim) to a bar after (its end)
-        let Some(bar) = dive_bar.or_else(|| turn_bar(i, m.t)) else {
+        // from a bar before its first hit (its aim) to a bar after (its end); a Stage Dive's bar only from its facts
+        let bar = if story.game == Game::StageDive {
+            dive_bar
+        } else {
+            turn_bar(i, m.t)
+        };
+        let Some(bar) = bar else {
             continue;
         };
         let (from, to) = ((t - bar).max(0.0), (t + bar).min(DUR));
@@ -140,7 +151,12 @@ pub fn blocks(story: &StoryView, rect: Rect, colors: [Color32; 2], size: Size) -
             };
             let share = (LEAST + damage / full).min(1.0);
             let top = (bottom - share * room).max(rect.min.y);
-            let colour = if m.ko { GOLD } else { colors[usize::from(m.side.min(1))] };
+            let side = usize::from(m.side).min(colors.len().saturating_sub(1));
+            let colour = if m.ko {
+                GOLD
+            } else {
+                colors.get(side).copied().unwrap_or(MUTED)
+            };
             (Rect::from_x_y_ranges(left..=right, top..=bottom), Some(colour))
         };
         let star = m.special.as_ref().map(|(level, _)| {
@@ -199,18 +215,28 @@ fn dive_mark(c: Pos2, r: f32, colour: Color32) -> Shape {
 }
 
 /// Draws the strip of `story` in `rect` with `painter`: the K.O. window when `ko_window` (the timeline's), then the
-/// blocks with their stars and rings (a Stage Dive's ▼s), the sides in the fighters' `colors` (left, right). Nothing is drawn outside
-/// `rect`, and nothing at all when `rect` cannot be used.
-pub fn paint(painter: &Painter, rect: Rect, story: &StoryView, colors: [[u8; 3]; 2], ko_window: bool) {
-    paint_in(
-        painter,
-        rect,
-        story,
-        [rgb(colors[0]), rgb(colors[1])],
-        None,
-        ko_window,
-        Size::Lane,
-    );
+/// blocks with their stars and rings (a Stage Dive's ▼s), the sides in the fighters' `colors` (by side, as
+/// [`side_colors`] gives them). Nothing is drawn outside `rect`, and nothing at all when `rect` cannot be used.
+pub fn paint(painter: &Painter, rect: Rect, story: &StoryView, colors: &[[u8; 3]], ko_window: bool) {
+    let colors: Vec<Color32> = colors.iter().map(|&c| rgb(c)).collect();
+    paint_in(painter, rect, story, &colors, None, ko_window, Size::Lane);
+}
+
+/// The colour of each side of `story`, by side: `two` (the pair's, left then right) for the first two, and for a
+/// Stage Dive's third side on (a Free For All's) its fighter's colour in `roster` (grey for one the roster does not
+/// know).
+pub fn side_colors(story: &StoryView, two: [[u8; 3]; 2], roster: Option<&Roster>) -> Vec<[u8; 3]> {
+    let mut colors = two.to_vec();
+    if story.game == Game::StageDive
+        && let Some(d) = &story.dive
+    {
+        colors.extend(d.keys.iter().skip(2).map(|key| {
+            roster
+                .and_then(|r| r.fighters.iter().find(|f| &f.name == key))
+                .map_or(NO_COLOR, |f| f.color)
+        }));
+    }
+    colors
 }
 
 /// [`paint`] with the colours given; `all` draws every mark in one colour (a disabled strip).
@@ -218,7 +244,7 @@ fn paint_in(
     painter: &Painter,
     rect: Rect,
     story: &StoryView,
-    colors: [Color32; 2],
+    colors: &[Color32],
     all: Option<Color32>,
     ko_window: bool,
     size: Size,
@@ -258,7 +284,7 @@ fn paint_in(
 /// The small strip of a fight card or a review tile: `width` wide (a width that is not a finite number above zero
 /// takes no room) and 28 tall, with no K.O. window. It takes no input. Inside a disabled parent it draws everything
 /// `FAINT`.
-pub fn small(ui: &mut Ui, story: &StoryView, colors: [[u8; 3]; 2], width: f32) -> Response {
+pub fn small(ui: &mut Ui, story: &StoryView, colors: &[[u8; 3]], width: f32) -> Response {
     let width = if width.is_finite() { width.max(0.0) } else { 0.0 };
     let (rect, response) = ui.allocate_exact_size(vec2(width, SMALL_H), Sense::hover());
     if ui.is_rect_visible(rect) {
@@ -270,8 +296,8 @@ pub fn small(ui: &mut Ui, story: &StoryView, colors: [[u8; 3]; 2], width: f32) -
             painter.set_opacity(1.0);
             Some(FAINT)
         };
-        let colors = [rgb(colors[0]), rgb(colors[1])];
-        paint_in(&painter, rect, story, colors, all, false, Size::Small);
+        let colors: Vec<Color32> = colors.iter().map(|&c| rgb(c)).collect();
+        paint_in(&painter, rect, story, &colors, all, false, Size::Small);
     }
     response
 }
@@ -348,7 +374,7 @@ mod tests {
     fn turn_strip_blocks() {
         // 610 wide: 10 px a second; 61 tall: the blocks stand on 59 and fill up to 55 of it
         let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(610.0, 61.0));
-        let b = blocks(&story(), rect, [LEFT, RIGHT], Size::Lane);
+        let b = blocks(&story(), rect, &[LEFT, RIGHT], Size::Lane);
         assert_eq!(b.len(), 4, "the lost turn has no block: {b:?}");
 
         // turn 1, 2 s to 6 s: the left side's colour, 0.25 + 90 / 300 of the room
@@ -400,7 +426,7 @@ mod tests {
         let rect = Rect::from_min_size(pos2(10.0, 20.0), vec2(305.0, SMALL_H));
         let mut s = story();
         s.turns[4].pops = 4;
-        let b = blocks(&s, rect, [LEFT, RIGHT], Size::Small);
+        let b = blocks(&s, rect, &[LEFT, RIGHT], Size::Small);
         let rings = &b[3].rings;
         assert_eq!(rings.len(), 4);
         assert!(near(rings[0].y, 38.0), "{rings:?}");
@@ -418,13 +444,13 @@ mod tests {
             turns: Vec::new(),
             ..story()
         };
-        assert!(blocks(&boxing, rect, [LEFT, RIGHT], Size::Lane).is_empty());
+        assert!(blocks(&boxing, rect, &[LEFT, RIGHT], Size::Lane).is_empty());
         // a turn whose time is not a number, and one after the video's end
         let mut s = story();
         s.turns[0].t = f64::NAN;
         s.turns[2].damage = f64::INFINITY;
         s.turns[4].t = 99.0;
-        let b = blocks(&s, rect, [LEFT, RIGHT], Size::Lane);
+        let b = blocks(&s, rect, &[LEFT, RIGHT], Size::Lane);
         assert_eq!(b.len(), 2, "{b:?}");
         assert!(
             near(b[1].rect.height(), 0.25 * 55.0),
@@ -436,7 +462,7 @@ mod tests {
             Rect::from_min_size(pos2(0.0, 0.0), vec2(0.0, 61.0)),
             Rect::from_min_max(pos2(f32::NAN, 0.0), pos2(10.0, 10.0)),
         ] {
-            assert!(blocks(&story(), bad, [LEFT, RIGHT], Size::Lane).is_empty(), "{bad:?}");
+            assert!(blocks(&story(), bad, &[LEFT, RIGHT], Size::Lane).is_empty(), "{bad:?}");
         }
     }
 
@@ -456,7 +482,7 @@ mod tests {
         turns[3].ko = true;
         let s = StoryView { turns, ..dive };
         let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(610.0, 61.0));
-        let b = blocks(&s, rect, [LEFT, RIGHT], Size::Lane);
+        let b = blocks(&s, rect, &[LEFT, RIGHT], Size::Lane);
         assert_eq!(b.len(), 3, "the round card is a gap: {b:?}");
 
         // turn 1, 2 s to 6 s: the mover's colour, 0.25 + 3 / 6 of the room, a ▼ and no ring
@@ -488,5 +514,56 @@ mod tests {
         assert_eq!(b[2].star, Some((pos2(200.0, 6.0), LOW)));
         assert_eq!(b[2].dives, [pos2(200.0, 51.0), pos2(200.0, 42.0)]);
         assert!(b.iter().all(|b| rect.contains_rect(b.rect) && b.rings.is_empty()));
+    }
+
+    #[test]
+    fn a_free_for_alls_blocks_take_each_movers_colour() {
+        // a Free For All of three (bars 2 s long): the FLUTE, the TUBA and the CELLO each move once
+        let mut dive = crate::seam::sample::dive_story(7);
+        let facts = dive.dive.as_mut().expect("facts");
+        facts.bar = 2.0;
+        facts.kind = bf_stagedive::lineup::Kind::FreeForAll;
+        facts.keys = ["FLUTE", "TUBA", "CELLO"].map(String::from).to_vec();
+        let s = StoryView {
+            turns: vec![turn(1, 0, 1.0), turn(2, 1, 1.0), turn(3, 2, 1.0)],
+            ..dive
+        };
+        let roster = crate::seam::sample::roster();
+        let colour = |name: &str| roster.fighters.iter().find(|f| f.name == name).unwrap().color;
+        let two = [colour("FLUTE"), colour("TUBA")];
+
+        // the third fighter's block is in its own colour, not the right fighter's
+        let colors = side_colors(&s, two, Some(&roster));
+        assert_eq!(colors, [two[0], two[1], colour("CELLO")]);
+        let colors: Vec<Color32> = colors.iter().map(|&c| rgb(c)).collect();
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(610.0, 61.0));
+        let fills: Vec<_> = blocks(&s, rect, &colors, Size::Lane).iter().map(|b| b.fill).collect();
+        assert_eq!(fills, [Some(colors[0]), Some(colors[1]), Some(colors[2])]);
+        assert_ne!(colors[2], colors[1]);
+        // a fighter the roster does not know is grey
+        assert_eq!(side_colors(&s, two, None)[2], NO_COLOR);
+
+        // boxing's and Bar Fight's strips keep the pair's two colours
+        assert_eq!(side_colors(&story(), two, Some(&roster)), two);
+        // a Stage Dive of two sides too
+        let squads = crate::seam::sample::dive_story(7);
+        assert_eq!(side_colors(&squads, two, Some(&roster)), two);
+    }
+
+    #[test]
+    fn a_stage_dive_without_facts_has_no_blocks() {
+        let dive = crate::seam::sample::dive_story(7);
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(610.0, 61.0));
+        assert!(!blocks(&dive, rect, &[LEFT, RIGHT], Size::Lane).is_empty());
+        // no facts: no dive bar, so no block (not Bar Fight's index-based bar)
+        let bare = StoryView {
+            dive: None,
+            ..dive.clone()
+        };
+        assert!(blocks(&bare, rect, &[LEFT, RIGHT], Size::Lane).is_empty());
+        // nor a bar that is no length
+        let mut no_bar = dive;
+        no_bar.dive.as_mut().expect("facts").bar = 0.0;
+        assert!(blocks(&no_bar, rect, &[LEFT, RIGHT], Size::Lane).is_empty());
     }
 }

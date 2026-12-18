@@ -339,7 +339,10 @@ fn story_lanes(
     let ribbon_rect = Rect::from_x_y_ranges(lanes.x_range(), r0..=r1);
     match story.game {
         Game::Boxing => ribbon::paint(&painter, ribbon_rect, story, colors, true, vm.ribbon),
-        Game::BarFight | Game::StageDive => turn_strip::paint(&painter, ribbon_rect, story, colors, true),
+        Game::BarFight | Game::StageDive => {
+            let colors = turn_strip::side_colors(story, colors, vm.roster.as_ref());
+            turn_strip::paint(&painter, ribbon_rect, story, &colors, true)
+        }
     }
     for mark in &story.firsts {
         if !(mark.who < 2 && mark.t.is_finite() && (0.0..=DUR).contains(&mark.t)) {

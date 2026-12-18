@@ -203,7 +203,6 @@ fn dive_earns(s: &StoryView, tag: StoryTag) -> bool {
     }
     let duel = d.kind == Kind::Duel;
     let w = s.winner.filter(|&w| w < 2);
-    let at = |v: &[u8], side: usize| v.get(side).copied().unwrap_or(0);
     // the rounds the loser of a one on one won
     let lost_rounds = |w: usize| d.rounds.iter().filter(|&&r| usize::from(r) != w).count();
     match tag {
@@ -211,15 +210,15 @@ fn dive_earns(s: &StoryView, tag: StoryTag) -> bool {
             if duel {
                 d.rounds.first().is_some_and(|&r| usize::from(r) != w)
             } else {
-                at(&d.heads, w) < at(&d.heads, 1 - w) || deficit(s) >= 1.0 - f64::from(EPS)
+                d.heads_of(w) < d.heads_of(1 - w) || deficit(s) >= 1.0 - f64::from(EPS)
             }
         }),
-        StoryTag::PhotoFinish => w.is_some_and(|w| if duel { lost_rounds(w) == 1 } else { at(&d.left, w) == 1 }),
+        StoryTag::PhotoFinish => w.is_some_and(|w| if duel { lost_rounds(w) == 1 } else { d.left_of(w) == 1 }),
         StoryTag::Stomp => w.is_some_and(|w| {
             if duel {
                 lost_rounds(w) == 0
             } else {
-                at(&d.left, w) == at(&d.heads, w)
+                d.left_of(w) == d.heads_of(w)
             }
         }),
         StoryTag::BackAndForth => s.lead_changes >= DIVE_BACK_AND_FORTH,

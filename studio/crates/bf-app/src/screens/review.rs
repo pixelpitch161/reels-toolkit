@@ -349,7 +349,10 @@ fn tile(
         let w = c.available_width();
         match s.game {
             Game::Boxing => ribbon::small(&mut c, s, colours, w, scale),
-            Game::BarFight | Game::StageDive => turn_strip::small(&mut c, s, colours, w),
+            Game::BarFight | Game::StageDive => {
+                let colours = turn_strip::side_colors(s, colours, vm.roster.as_ref());
+                turn_strip::small(&mut c, s, &colours, w)
+            }
         };
     } else {
         c.add_space(24.0 + 28.0 + 8.0);
