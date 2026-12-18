@@ -11,11 +11,20 @@
 //! first hit of each turn holds the picture still for a sixteenth note ([`picture_time`]), and the camera's punch in
 //! on that hit eases in over that sixteenth while the picture holds.
 //!
-//! A view is (`cx`, `cy`, `z`): the page point in the middle of the screen and the zoom, the screen's pixels a page
-//! unit ([`to_screen`]). The zoom stays from 0.5 (the whole page across) to 1.4, but for the K.O.'s close-up at 1.8.
-//! The camera frames what it shows into the safe zone under the match's top bar and beat dots ([`FRAME`]: [`SAFE`],
-//! the part of the screen the apps leave visible, from the row under the dots down), not the whole screen
-//! ([`place`]).
+//! The camera is Boxing's, in Boxing's world (the Bar Fight look plan's mapping, from its spike): the page lies on the
+//! arena's floor, a page unit [`S`] world units so a ball is Boxing's ball, its top far from the camera and side A on
+//! the left ([`to_world`]), and the balls float with their middles [`BALL_Y`] over it. A view is (`cx`, `cy`, `z`): the
+//! page point the camera looks at and the zoom; [`world`] is its camera, Boxing's at pitch 58 looking at that point
+//! from `27.5 / z` away, so zoom 1 is Boxing's own framing (a ball 22 pixels across its radius), and [`project`] puts a
+//! world point on the screen as Boxing does. The zoom stays from the whole page ([`Z_MIN`], 0.46: the page's near edge
+//! is nearer the camera than its middle, so it needs a little more room than the screen's width) to 1.4, but for the
+//! K.O.'s close-up at 1.8: an aim shows the shooter and its target (at most at 1.0), the follow ends on the landing at
+//! Boxing's framing, 1.0, and the punch takes it to 1.12, where the camera stays on the hit. The camera frames what
+//! it shows, in 3D, into the safe zone under the match's top bar and beat dots ([`FRAME`]: [`SAFE`], the part of the
+//! screen the apps leave visible, from the row under the dots down), not the whole screen ([`place`], [`fit`]).
+//!
+//! The page is still drawn flat until the drawing moves to Boxing's 3D pieces: through a view, the flat drawing puts
+//! the page point (`x`, `y`) at `sx = (x - cx) z + 180`, `sy = (y - cy) z + 320` ([`to_screen`]).
 
 use bf_barfight::kit::Form;
 use bf_barfight::page::{BALL_R, PAGE_H, PAGE_W};
@@ -24,12 +33,66 @@ use bf_barfight::{Hit, Match, Play, Turn};
 
 use super::hud::UNDER_DOTS;
 use super::{ring_of, shot_pos};
+use crate::camera::{Cam, NEAR, V3};
 use crate::config::{H, SAFE, W, ease, lerp};
+use crate::scene::R_BALL;
 
-/// The zoom that shows the whole page across: the screen's width over the page's, 0.5.
-pub const Z_MIN: f64 = W as f64 / PAGE_W;
+/// World units a page unit: Boxing's ball's radius over the page's, 0.6 / 22, so a ball on the page is Boxing's ball.
+pub const S: f64 = R_BALL / BALL_R;
+/// How high a ball's middle floats over the page, in world units: 0.38 clear of it.
+pub const BALL_Y: f64 = 0.98;
+/// How high over the page the camera looks, in world units.
+const LOOK_Y: f64 = 0.3;
+/// How far the camera is from the point it looks at at zoom 1, in world units: Boxing's own framing (Boxing's camera
+/// keys run 26.7 to 27.6).
+const DIST: f64 = 27.5;
+/// The camera's pitch and its vertical field of view, in degrees, and the screen row of its optical centre: Boxing's.
+const PITCH: f64 = 58.0;
+const FOV: f64 = 36.0;
+const SY: f64 = 288.0;
+
+/// The world point under the page point (`x`, `y`), on the floor (`y = 0`): the page's middle on the world's origin,
+/// `X = (x - 360) S`, `Z = (y - 320) S`, so the page's top is far from the camera and side A on the left.
+pub fn to_world(x: f64, y: f64) -> V3 {
+    [(x - PAGE_W / 2.0) * S, 0.0, (y - PAGE_H / 2.0) * S]
+}
+
+/// Where the middle of a ball standing at the page point (`x`, `y`) is in the world: [`BALL_Y`] over the page.
+pub fn ball_middle(x: f64, y: f64) -> V3 {
+    let [wx, _, wz] = to_world(x, y);
+    [wx, BALL_Y, wz]
+}
+
+/// The camera through the view (`cx`, `cy`, `z`): Boxing's camera looking at the page point (`cx`, `cy`), 0.3 over the
+/// page, from `27.5 / z` away, at yaw 0, pitch 58, a field of view of 36 degrees and its optical centre on
+/// row 288. At zoom 1 it is Boxing's own framing: a ball is 22 pixels across its radius.
+pub fn world(view: (f64, f64, f64)) -> Cam {
+    let (cx, cy, z) = view;
+    let [x, _, wz] = to_world(cx, cy);
+    Cam::new([x, LOOK_Y, wz], DIST / z, 0.0, PITCH, FOV, Some(SY), 0.0, NEAR)
+}
+
+/// Where the world point `p` is through the camera `cam`, as (screen x, screen y, depth): Boxing's own projection of a
+/// point (`Cam::wp` and `Cam::depth` of one row), to the bit. `None` for a point nearer than the camera's near plane,
+/// or behind it.
+pub fn project(cam: &Cam, p: V3) -> Option<(f64, f64, f64)> {
+    let c = cam.to_cam(&[p])[0];
+    (c[2] >= cam.near).then(|| {
+        let (x, y) = cam.proj(&[c])[0];
+        (x, y, c[2])
+    })
+}
+
+/// The whole page's zoom: the closest, to a hundredth, at which the camera looking at the page's middle keeps its four
+/// corners 4 pixels inside the frame. The page's near edge is nearer the camera than its middle, so at the flat
+/// page's 0.5 (the screen's width over the page's) its near corners fall 11 pixels outside; at 0.46 every ball stands
+/// in the safe zone too.
+pub const Z_MIN: f64 = 0.46;
 /// The closest the camera comes before the K.O.
 pub const Z_MAX: f64 = 1.4;
+/// Where the camera's follow of a shot ends, on its landing as it lands: Boxing's own framing. The closest an aim
+/// comes, so from the aim the camera only pushes in.
+pub const Z_FOLLOW: f64 = 1.0;
 /// The K.O.'s close-up on its shooter.
 pub const Z_KO: f64 = 1.8;
 /// The whole page: bar 1's view, and the last bar's.
@@ -45,10 +108,11 @@ const FRAME: [f64; 4] = [SAFE.0 as f64, UNDER_DOTS as f64, SAFE.2 as f64, SAFE.3
 const AROUND: f64 = BALL_R;
 /// How far round each point of a shot's way an aim frames, in page units: the shot's head as it flies there.
 const HEAD: f64 = 10.0;
-/// How much closer the camera comes as it follows a shot, at most.
-pub(crate) const PUSH: f64 = 0.15;
-/// How much closer it punches in on the hit.
+/// How much closer the camera punches in on the hit: from the follow's 1.0 to 1.12.
 const PUNCH: f64 = 0.12;
+/// How far from a page point the camera may look to frame it, in page units, either way: room to bring it to any row
+/// of the frame at every zoom (a point the camera has passed counts as under the screen's foot).
+const REACH: f64 = 1000.0;
 /// How far a special's later hits must lie from where the camera looks for it to hop to them, in page units.
 const HOP_MIN: f64 = 40.0;
 /// How near a beat a time counts as on it, in beats.
@@ -140,18 +204,19 @@ pub(crate) fn landing(m: &Match, turn: &Turn) -> Option<[f64; 2]> {
 /// 1. Bar 1: the whole page.
 /// 2. Each turn, at its aim: a glide to frame the shooter, its target ring ([`ring_of`]) and the way its shot flies
 ///    to its first contact with 60 round them (or, for a special that picks its own balls, the shooter and what it
-///    hits; for a wide special, all of it), into the frame at a zoom from 0.5 to 1.4 ([`fit`]). The glide is
-///    done when the shot leaves, where that comes first (a homing shot leaves half a beat after the aim). A lost turn
-///    glides to the whole page.
+///    hits; for a wide special, all of it), into the frame at a zoom from the whole page's to 1.0 ([`fit`]). The
+///    glide is done when the shot leaves, where that comes first (a homing shot leaves half a beat after the aim). A
+///    lost turn glides to the whole page.
 /// 3. From the beat at or after the shot leaves (`t_one - beats * beat`), but a beat after the aim at the soonest, so
-///    the camera follows the shot and never leads it: a glide to the shot's landing, 0.15 closer (at most 1.4). A
-///    turn whose blows fly no way (a crash from above) glides there from the aim bar's third beat. A wide special
-///    keeps its frame.
+///    the camera follows the shot and never leads it: a glide to the shot's landing at Boxing's own framing, zoom 1.0
+///    ([`Z_FOLLOW`]). A turn whose blows fly no way (a crash from above) glides there from the aim bar's third beat.
+///    A wide special keeps its frame.
 /// 4. On the one, where the shot lands something: a punch 0.12 closer (at most 1.4) on the landing, over a
-///    sixteenth, while the hit stop holds the picture still. Then the camera stays on the hit until the next aim,
-///    but a special's: on each later beat of the hit bar where its hits land somewhere else, a special hops there
-///    over an eighth, its zoom kept; a wide one (beam, wave, big ring, fan, every ball) punches in round the middle
-///    of the frame, keeping its landing in it, and pulls back over the second beat to fit what it hit.
+///    sixteenth, while the hit stop holds the picture still: 1.12 after a follow. Then the camera stays on the hit
+///    until the next aim, but a special's: on each later beat of the hit bar where its hits land somewhere else, a
+///    special hops there over an eighth, its zoom kept; a wide one (beam, wave, big ring, fan, every ball) punches in
+///    round the middle of the frame, keeping its landing in it, and pulls back over the second beat to fit what it
+///    hit.
 /// 5. After the K.O.: from the first beat at or after it (and after the punch, where the K.O. is the turn's first hit),
 ///    a push in to 1.8 on the ball whose hit popped the last ball (for a K.O. at the aim, the ball that left the
 ///    damage), over the rest of the K.O.'s bar (a beat at least), held through the victory.
@@ -299,7 +364,7 @@ impl<'m> Plan<'m> {
             on.extend(&struck);
             framed.extend(&hit);
         }
-        let aim_view = fit(&on);
+        let aim_view = fit_upto(&on, Z_FOLLOW);
         // the follow starts on the beat at or after the shot leaves, after a beat of the aim at least, so the camera
         // never leads the shot; the aim's glide is done by then, and by the time the shot leaves
         let launch = trace.map(|tr| one - bf_barfight::flight::beats(tr.flight) * beat);
@@ -316,7 +381,7 @@ impl<'m> Plan<'m> {
             // where the shot is on the one: its landing, or the end of a way that touched nothing
             let end = landing.or_else(|| trace.and_then(|tr| shot_pos(tr, one, bar, one)));
             if let Some(p) = end {
-                self.glide(follow, one, view(p, (aim_view.2 + PUSH).min(Z_MAX)), Vec::new());
+                self.glide(follow, one, view(p, Z_FOLLOW), Vec::new());
             }
         }
         let Some(p) = landing else {
@@ -327,9 +392,7 @@ impl<'m> Plan<'m> {
         let now = cam_at(&self.keys, one);
         let z = (now.2 + PUNCH).min(Z_MAX);
         let punch = if filmed == Filmed::Wide {
-            let (sx, sy) = frame_middle();
-            let (cx, cy) = to_page(now, sx, sy);
-            place([cx, cy], around(p), z)
+            place(under(now, frame_middle()), around(p), z)
         } else {
             view(p, z)
         };
@@ -466,8 +529,16 @@ fn way_there(trace: &Trace) -> &[[f64; 2]] {
 }
 
 /// The view that frames the circles `on` (`x`, `y`, `r`) with [`MARGIN`] round them into the frame, at a zoom from
-/// 0.5 to 1.4, placed by [`place`]; the whole page for none.
+/// the whole page's to 1.4 ([`fit_upto`]); the whole page for none.
 pub(crate) fn fit(on: &[[f64; 3]]) -> (f64, f64, f64) {
+    fit_upto(on, Z_MAX)
+}
+
+/// The view that frames the circles `on` (`x`, `y`, `r`) with [`MARGIN`] round them into the frame, in 3D, at a zoom
+/// from the whole page's to `most`: their box on the page (their bounding box and the margin round it), at the balls'
+/// height, in the middle of the frame ([`centre`]) at the closest zoom at which it is all in the frame, found to the
+/// last bit; where it fits at no zoom, in the middle of the frame at the whole page's. The whole page for none.
+fn fit_upto(on: &[[f64; 3]], most: f64) -> (f64, f64, f64) {
     if on.is_empty() {
         return WHOLE;
     }
@@ -475,10 +546,55 @@ pub(crate) fn fit(on: &[[f64; 3]]) -> (f64, f64, f64) {
     for &[x, y, r] in on {
         (x0, y0, x1, y1) = (x0.min(x - r), y0.min(y - r), x1.max(x + r), y1.max(y + r));
     }
-    let (w, h) = (x1 - x0 + 2.0 * MARGIN, y1 - y0 + 2.0 * MARGIN);
+    let b = [x0 - MARGIN, y0 - MARGIN, x1 + MARGIN, y1 + MARGIN];
+    let fits = |z: f64| within(centre(b, z), b);
+    let (mut lo, mut hi) = (Z_MIN, most.max(Z_MIN));
+    if fits(hi) {
+        return centre(b, hi);
+    }
+    if !fits(lo) {
+        return centre(b, lo);
+    }
+    // it fits at `lo` and not at `hi`
+    loop {
+        let mid = 0.5 * (lo + hi);
+        if mid <= lo || mid >= hi {
+            return centre(b, lo);
+        }
+        if fits(mid) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+}
+
+/// The view at the zoom `z` that shows the box `b` (`x0`, `y0`, `x1`, `y1`, page units, at the balls' height) in the
+/// middle of the frame: its far and near edges as far over and under the frame's middle row, and its middle column on
+/// the frame's middle column (the camera looks straight along the page's columns, so a box's two sides stand as far
+/// either side of its middle).
+fn centre(b: [f64; 4], z: f64) -> (f64, f64, f64) {
+    let (col, row) = frame_middle();
+    let cy = cy_for(b[1], b[3], row, z);
+    let mid = (b[0] + b[2]) / 2.0;
+    let cx = crossing(mid - REACH, mid + REACH, col, |cx| {
+        let cam = world((cx, cy, z));
+        (column(&cam, b[0], b[3]) + column(&cam, b[2], b[3])) / 2.0
+    });
+    (cx, cy, z)
+}
+
+/// Whether the box `b` (`x0`, `y0`, `x1`, `y1`, page units, at the balls' height) is in the frame through `view`: each
+/// of its corners, and so all of it.
+fn within(view: (f64, f64, f64), b: [f64; 4]) -> bool {
+    let cam = world(view);
     let [s0, t0, s1, t1] = FRAME;
-    let z = ((s1 - s0) / w).min((t1 - t0) / h).clamp(Z_MIN, Z_MAX);
-    place([(x0 + x1) / 2.0, (y0 + y1) / 2.0], [x0, y0, x1, y1], z)
+    [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]]
+        .iter()
+        .all(|&[x, y]| {
+            project(&cam, ball_middle(x, y))
+                .is_some_and(|(sx, sy, _)| (s0..=s1).contains(&sx) && (t0..=t1).contains(&sy))
+        })
 }
 
 /// The view at the zoom `z` that shows the page point `c` in the middle of the frame, the box round it ([`AROUND`])
@@ -498,29 +614,77 @@ fn frame_middle() -> (f64, f64) {
     ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
 }
 
-/// The view at the zoom `z` that shows the page point `c` in the middle of the frame, moved as little as keeps the
-/// page filling the screen where it can (across, the page is wider than the screen from zoom 0.5 on; down, from zoom
-/// 1 on; where it cannot, the page sits in the screen's middle), but never so far that the box `keep` (`x0`, `y0`,
-/// `x1`, `y1`, page units) leaves the frame, where it fits in it: there the desk shows past the page's edge rather
-/// than the box under the apps' buttons and bars or under the top bar.
+/// The view at the zoom `z` that shows the page point `c` (at the balls' height) in the middle of the frame, moved as
+/// little as keeps the box `keep` (`x0`, `y0`, `x1`, `y1`, page units, at the balls' height) in the frame, where it
+/// fits in it: first down, then across, each found to the last bit. Past the page's edge, the arena's floor shows.
 pub(crate) fn place(c: [f64; 2], keep: [f64; 4], z: f64) -> (f64, f64, f64) {
     let [s0, t0, s1, t1] = FRAME;
-    let axis = |c: f64, lo: f64, hi: f64, frame: (f64, f64), mid: f64, page: f64| {
-        // the page point `c` in the frame's middle
-        let wanted = c - ((frame.0 + frame.1) / 2.0 - mid) / z;
-        let half = mid / z;
-        let filled = if 2.0 * half >= page {
-            page / 2.0
-        } else {
-            wanted.clamp(half, page - half)
-        };
-        // the centres that keep `lo..hi` in the frame
-        let (from, to) = (hi - (frame.1 - mid) / z, lo - (frame.0 - mid) / z);
-        if from <= to { filled.clamp(from, to) } else { filled }
+    let (col, row) = frame_middle();
+    let [x0, y0, x1, y1] = keep;
+    // down: the box's near edge no lower than the frame's foot, its far edge no higher than its top
+    let (lo, hi) = (cy_for(y1, y1, t1, z), cy_for(y0, y0, t0, z));
+    let cy = cy_for(c[1], c[1], row, z);
+    let cy = if lo <= hi { cy.clamp(lo, hi) } else { cy };
+    // across, there: its right side no further right than the frame's, its left side no further left
+    let at = |cx: f64, x: f64| {
+        let cam = world((cx, cy, z));
+        [y0, y1].map(|y| column(&cam, x, y))
     };
-    (
-        axis(c[0], keep[0], keep[2], (s0, s1), MID.0, PAGE_W),
-        axis(c[1], keep[1], keep[3], (t0, t1), MID.1, PAGE_H),
-        z,
-    )
+    let lo = crossing(x1 - REACH, x1 + REACH, s1, |cx| {
+        let [far, near] = at(cx, x1);
+        far.max(near)
+    });
+    let hi = crossing(x0 - REACH, x0 + REACH, s0, |cx| {
+        let [far, near] = at(cx, x0);
+        far.min(near)
+    });
+    let cx = crossing(c[0] - REACH, c[0] + REACH, col, |cx| {
+        column(&world((cx, cy, z)), c[0], c[1])
+    });
+    let cx = if lo <= hi { cx.clamp(lo, hi) } else { cx };
+    (cx, cy, z)
+}
+
+/// The `cy` of the view at the zoom `z` that shows the page rows `y0` and `y1` (at the balls' height) with their middle
+/// on the screen's row `row`, found to the last bit. A page row shows on one screen row whatever `cx` (the camera looks
+/// straight along the page's columns), and every row climbs the screen as `cy` grows.
+fn cy_for(y0: f64, y1: f64, row: f64, z: f64) -> f64 {
+    let mid = (y0 + y1) / 2.0;
+    crossing(mid - REACH, mid + REACH, row, |cy| {
+        let cam = world((PAGE_W / 2.0, cy, z));
+        (row_of(&cam, y0) + row_of(&cam, y1)) / 2.0
+    })
+}
+
+/// The screen row of the page row `y` (at the balls' height) through the camera `cam`; past the screen's foot for a
+/// row behind the camera.
+fn row_of(cam: &Cam, y: f64) -> f64 {
+    project(cam, ball_middle(PAGE_W / 2.0, y)).map_or(f64::INFINITY, |(_, sy, _)| sy)
+}
+
+/// The screen column of the page point (`x`, `y`) (at the balls' height) through the camera `cam`.
+fn column(cam: &Cam, x: f64, y: f64) -> f64 {
+    project(cam, ball_middle(x, y)).map_or(f64::NAN, |(sx, _, _)| sx)
+}
+
+/// The page point, at the balls' height, that the screen point (`sx`, `sy`) shows through `view`.
+fn under(view: (f64, f64, f64), (sx, sy): (f64, f64)) -> [f64; 2] {
+    let (x, z, _) = world(view).ground_hit(&[sx], &[sy], BALL_Y);
+    [x[0] / S + PAGE_W / 2.0, z[0] / S + PAGE_H / 2.0]
+}
+
+/// Where the function `g`, which falls as its argument grows, comes to `to` between `lo` and `hi`: the bracket halved
+/// to the last bit (to its end where `g` stays over or under `to` all through it).
+fn crossing(mut lo: f64, mut hi: f64, to: f64, g: impl Fn(f64) -> f64) -> f64 {
+    loop {
+        let mid = 0.5 * (lo + hi);
+        if mid <= lo || mid >= hi {
+            return mid;
+        }
+        if g(mid) > to {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
 }
