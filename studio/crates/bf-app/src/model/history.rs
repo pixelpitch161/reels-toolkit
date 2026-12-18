@@ -311,7 +311,7 @@ impl History {
         let at = self
             .fights
             .iter()
-            .position(|row| same(row))
+            .position(&same)
             .unwrap_or(self.fights.len());
         self.fights
             .iter()

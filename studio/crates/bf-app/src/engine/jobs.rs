@@ -877,7 +877,7 @@ mod tests {
         let at = |ms: u64| t + Duration::from_millis(ms);
         all.extend(s.on(JobEvent::Stage(stage::SOUNDTRACK), at(0)));
         all.extend(s.on(JobEvent::Stage(stage::CHECKS), at(0)));
-        for name in &CHECK_NAMES[..8] {
+        for name in &CHECK_NAMES[..6] {
             all.extend(s.on(JobEvent::Check(result(name, true, &format!("{name} fine"))), at(0)));
         }
         all.extend(s.on(JobEvent::Stage(stage::FRAMES), at(0)));
@@ -908,7 +908,7 @@ mod tests {
         // the lines start in the check list's order, each once
         let order = started(&all);
         assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
-        assert_eq!(order.len(), 10);
+        assert_eq!(order.len(), 8);
         // applied to a queued job, every line ends done; the loudness line carries the levels summary
         let mut q = Queue::new();
         let id = q.add(spec_of("x"));

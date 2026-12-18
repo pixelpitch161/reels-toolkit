@@ -110,10 +110,8 @@ fn the_step_table() {
         [
             "Soundtrack built",
             "Safe zone",
-            "Focus",
             "Loudness",
             "Fighters above the music",
-            "Flashes",
             "Loop point",
             "Drawing frames",
             "Encoding",
@@ -124,7 +122,7 @@ fn the_step_table() {
     assert_eq!(step_note(StepKey::Band), "");
     assert_eq!(step_note(StepKey::Encode), "");
     assert_eq!(step_note(StepKey::Frames), "", "the frame count is the job's own");
-    assert_eq!(step_note(StepKey::Verify), "Length, loop and flashes again, on the mp4");
+    assert_eq!(step_note(StepKey::Verify), "Length and loop again, on the mp4");
     // It shows before the check has run, so it says what the check looks for and never a result.
     assert_eq!(step_note(StepKey::Loudness), "The opening about as loud as the ending");
     assert_eq!(step_note(StepKey::Flashes), "At most 3 flashes in any second");

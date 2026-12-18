@@ -832,7 +832,7 @@ mod tests {
                 note: Some("1,171 of 1,830".to_string()),
             },
         );
-        let frames = q.job(a).unwrap().steps[7].clone();
+        let frames = q.job(a).unwrap().steps[5].clone();
         assert_eq!(
             frames,
             StepLine {
@@ -877,7 +877,7 @@ mod tests {
         assert_eq!(headline, "The video could not be made");
         assert_eq!(hint, FailHint::None);
         // The failed step keeps its line.
-        let encode = &q.job(b).unwrap().steps[8];
+        let encode = &q.job(b).unwrap().steps[6];
         assert_eq!(encode.key, StepKey::Encode);
         assert_eq!(encode.state, StepState::Failed);
         assert_eq!(encode.note.as_deref(), Some("ffmpeg stopped"));

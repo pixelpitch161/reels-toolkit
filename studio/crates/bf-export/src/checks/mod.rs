@@ -653,16 +653,14 @@ mod tests {
         )
         .expect("not cancelled");
         let by_name = |name: &str| rs.iter().find(|r| r.name == name).unwrap();
-        for (name, frame) in [("safezone", "frame 0 (at 0.00 s)")] {
-            let r = by_name(name);
-            assert!(!r.pass && r.summary.contains(frame), "{}", r.summary);
-            assert!(
-                r.summary.contains("lost its footing), so this check did not run"),
-                "{}",
-                r.summary
-            );
-            assert!(r.summary.ends_with('.') && !r.summary.contains(". "), "{}", r.summary);
-        }
+        let r = by_name("safezone");
+        assert!(!r.pass && r.summary.contains("frame 0 (at 0.00 s)"), "{}", r.summary);
+        assert!(
+            r.summary.contains("lost its footing), so this check did not run"),
+            "{}",
+            r.summary
+        );
+        assert!(r.summary.ends_with('.') && !r.summary.contains(". "), "{}", r.summary);
         let r = by_name("loop_picture");
         assert!(
             !r.pass && r.summary.contains("frame 0 (at 0.00 s) could not be drawn"),
