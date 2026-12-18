@@ -3443,3 +3443,125 @@ fn next_request_skips_cant_make() {
     s.dispatch(Action::StartRequest(row_index(&s, "French Horn vs Trombone")));
     assert_eq!(s.vm.draft.fighters, horn_trombone());
 }
+
+/// The checks `CheckHealth` asked for among `effects`: each pair, and the game it is checked in.
+fn checks_in(effects: &[Effect]) -> Vec<([String; 2], Game)> {
+    sent(effects)
+        .into_iter()
+        .filter_map(|c| match c {
+            Command::CheckHealth { pair, draft } => Some((pair, draft.game)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn request_health_is_checked_in_the_desks_game_first() {
+    use crate::model::health::Health;
+    let (mut s, _) = checking();
+    let pairs = listed_pairs(&s);
+    // The desk turns to Bar Fight while the first pair's boxing check runs: the count reads in Bar Fight.
+    s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!((s.vm.health.done, s.vm.health.total), (0, 8));
+    // The boxing check is kept. Then each request pair is checked in Bar Fight, in the list's order, then in boxing
+    // each one not checked in it yet; the count goes up with the Bar Fight checks only. A Bar Fight check finds the
+    // left fighter winning 55 %, a boxing one 50 %.
+    let share = |game: Game| if game == Game::BarFight { 0.55 } else { 0.5 };
+    let mut order = vec![(horn_trombone(), Game::Boxing)];
+    let mut counts = Vec::new();
+    let mut fx = s.apply(health_answer(horn_trombone(), share(Game::Boxing), 0.06));
+    assert!(s.vm.health.book.get(&horn_trombone(), "1.25.0").is_some());
+    loop {
+        counts.push((s.vm.health.done, s.vm.health.total));
+        let next = match &checks_in(&fx)[..] {
+            [] => break,
+            [next] => next.clone(),
+            more => panic!("one check at a time: {more:?}"),
+        };
+        order.push(next.clone());
+        fx = s.apply(health_answer(next.0, share(next.1), 0.06));
+    }
+    let want: Vec<([String; 2], Game)> = std::iter::once((horn_trombone(), Game::Boxing))
+        .chain(pairs.iter().map(|p| (p.clone(), Game::BarFight)))
+        .chain(pairs[1..].iter().map(|p| (p.clone(), Game::Boxing)))
+        .collect();
+    assert_eq!(order, want);
+    let done = (0..=8).chain(std::iter::repeat_n(8, 7));
+    assert_eq!(counts, done.map(|n| (n, 8)).collect::<Vec<_>>());
+    // The drawer, N and Start read each request in the desk's game: its Bar Fight check.
+    let row = s.vm.requests.rows[row_index(&s, "Flute vs Tuba")].clone();
+    assert_eq!(s.vm.health_of(&row), Health::Fair { left_share: 0.55 });
+    assert_eq!(s.vm.health_in(&row, Game::Boxing), Health::Fair { left_share: 0.5 });
+    // Back in boxing, the count reads in boxing, and nothing is left to check.
+    let fx = s.dispatch(Action::SetGame(Game::Boxing));
+    assert!(checks_in(&fx).is_empty(), "{fx:?}");
+    assert_eq!((s.vm.health.done, s.vm.health.total), (8, 8));
+    assert_eq!(s.vm.health_of(&row), Health::Fair { left_share: 0.5 });
+}
+
+#[test]
+fn a_health_check_starts_requests_in_its_own_game_only() {
+    let (mut s, _) = checking();
+    let boxing_stats = BalanceStats {
+        win_share: 0.47,
+        ..sample::stats()
+    };
+    answer_all(&mut s, horn_trombone(), |pair| Event::Health {
+        pair,
+        handicap: [1.0, 0.42],
+        stats: boxing_stats.clone(),
+    });
+    // A successful boxing check is taken for a boxing draft, never for a Bar Fight one.
+    let tuba = pair_of("FLUTE", "TUBA");
+    let bar = s.request_draft(&tuba, Game::BarFight);
+    let checked = Some(([1.0, 0.42], Some(boxing_stats.clone())));
+    assert_eq!(s.checked_start(&tuba, &s.request_draft(&tuba, Game::Boxing)), checked);
+    assert_eq!(s.checked_start(&tuba, &bar), None);
+    assert_eq!(bar.handicap, [1.0, 1.0], "a Bar Fight starts from even");
+    // The desk turns to Bar Fight: the first pair's Bar Fight check is fed and kept as a Bar Fight at the default
+    // settings.
+    let fx = s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!(checks_in(&fx), [(horn_trombone(), Game::BarFight)]);
+    let bar_stats = BalanceStats {
+        win_share: 0.52,
+        ..sample::stats()
+    };
+    s.apply(Event::Health {
+        pair: horn_trombone(),
+        handicap: [1.0, 0.9],
+        stats: bar_stats.clone(),
+    });
+    let row =
+        s.vm.health
+            .book
+            .get_in(&horn_trombone(), Game::BarFight, "1.25.0")
+            .cloned()
+            .unwrap();
+    assert_eq!(row.fed, "Bar Fight, 3 a side, cover 0.5, mix 0.5, 34 bars");
+    assert_eq!(s.vm.health.book.get(&horn_trombone(), "1.25.0").unwrap().fed, "34 bars");
+    let horn_bar = s.request_draft(&horn_trombone(), Game::BarFight);
+    assert_eq!(
+        s.checked_start(&horn_trombone(), &horn_bar),
+        Some(([1.0, 0.9], Some(bar_stats.clone())))
+    );
+    // Started in Bar Fight, a request takes its Bar Fight check: straight to the search.
+    let mut fx = s.dispatch(Action::StartRequest(row_index(&s, "French Horn vs Trombone")));
+    assert_eq!((s.vm.draft.game, s.vm.draft.handicap), (Game::BarFight, [1.0, 0.9]));
+    assert_eq!(s.vm.balance.stats.as_ref(), Some(&bar_stats));
+    fx.extend(described(&mut s));
+    assert_eq!(
+        (count(&fx, is_start_search), count(&fx, is_auto_balance)),
+        (1, 0),
+        "{fx:?}"
+    );
+    // A pair checked in boxing only starts from even, and is balanced first.
+    let mut fx = s.dispatch(Action::StartRequest(row_index(&s, "Flute vs Tuba")));
+    assert_eq!((s.vm.draft.game, s.vm.draft.handicap), (Game::BarFight, [1.0, 1.0]));
+    assert_eq!(s.vm.balance.stats, None);
+    fx.extend(described(&mut s));
+    assert_eq!(
+        (count(&fx, is_auto_balance), count(&fx, is_start_search)),
+        (1, 0),
+        "{fx:?}"
+    );
+}

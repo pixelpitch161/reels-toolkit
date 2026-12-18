@@ -16,7 +16,7 @@
 
 use egui::{Color32, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, pos2, vec2};
 
-use crate::model::story::StoryView;
+use crate::model::story::{StoryView, turn_bar};
 use crate::theme::{FAINT, MUTED, RAISED, TEXT_STRONG, rgb};
 use crate::widgets::ribbon::{DUR, x_of};
 
@@ -97,8 +97,10 @@ pub fn blocks(story: &StoryView, rect: Rect, colors: [Color32; 2], size: Size) -
         if m.lost || !t.is_finite() || t <= 0.0 {
             continue;
         }
-        // turn n (from 1) lands its first hit 2n bars in, and runs from a bar before that to a bar after
-        let bar = t / (2.0 * (i + 1) as f32);
+        // from a bar before its first hit (its aim) to a bar after (its end)
+        let Some(bar) = turn_bar(i, m.t) else {
+            continue;
+        };
         let (from, to) = ((t - bar).max(0.0), (t + bar).min(DUR));
         if from >= DUR || to <= from {
             continue;

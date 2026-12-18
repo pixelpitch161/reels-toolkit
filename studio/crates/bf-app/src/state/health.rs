@@ -3,8 +3,10 @@
 //! - One pair at a time, in the list's order, each pair once per app version and game: the first listed pair that
 //!   is in the app and has no row for this version (`HealthBook::get_in`) is checked (`Command::CheckHealth`) with
 //!   the draft that starting its request makes (`request_draft`), so the handicap found is the one the desk starts
-//!   from. Every listed pair is checked in boxing; a pair the autopilot's plan has set to Bar Fight is checked in Bar
-//!   Fight too (at its default settings), before them, as the owner asked for it.
+//!   from. Every listed pair is checked in the desk's game, the one a request starts in, then in boxing when the desk
+//!   is in Bar Fight (ruling R52); a pair the autopilot's plan has set to Bar Fight is checked in Bar Fight before
+//!   them all, as the owner asked for it. A Bar Fight is checked at its default settings (3 a side, the default cover
+//!   and mix). The count the status bar shows (`HealthView::done` of `total`) is of the checks in the desk's game.
 //! - Only while the foreground is quiet: no balance running or measuring, no search running, no video rendering,
 //!   neither the preview nor the review wall playing. When such work starts while a check runs, the check is stopped
 //!   (`Command::StopHealth`, sent once); its pair, still without a row, is the first checked again once it is quiet.
@@ -12,9 +14,9 @@
 //!   a job that has just started counts), once a frame, and when playback starts or stops (`player_view`). Outside
 //!   `dispatch` and `apply` its effects wait in `later`.
 //! - An answer is kept (`HealthBook::put`, in the check's game) and saved (`Effect::SaveHealth`) when it is about the
-//!   pair being checked, the lane still wants that check (the pair is still listed, or still set to Bar Fight) and
-//!   the app's version is the one it was checked under; otherwise it is dropped and the lane goes on. A check that
-//!   could not finish is kept as Can't make, with its words.
+//!   pair being checked, the lane still wants that check (the pair is still listed and checked in that game, or
+//!   still set to Bar Fight) and the app's version is the one it was checked under; otherwise it is dropped and the
+//!   lane goes on. A check that could not finish is kept as Can't make, with its words.
 //! - A request whose pair has this version's row in its game starts at the row's handicap, and with its figures when
 //!   the checked fight was fed the same way (the game and a Bar Fight's settings, the bars, and the music when notes
 //!   are a weapon), so the search starts at once (`start_request`, `adopt_numbers`). `NextRequest` passes over pairs
@@ -43,8 +45,9 @@ pub struct HealthView {
     pub running_game: Game,
     /// How many of `total` have this version's check.
     pub done: usize,
-    /// How many checks the lane makes: each different pair in the app the request list has, in boxing, and each
-    /// pair the autopilot's plan has set to Bar Fight, in Bar Fight.
+    /// How many checks the lane makes in the desk's game (the status bar's count): one for each different pair in
+    /// the app the request list has, and in Bar Fight one for each other pair the autopilot's plan has set to Bar
+    /// Fight.
     pub total: usize,
 }
 
@@ -94,13 +97,28 @@ impl AppState {
     }
 
     /// The checks the lane makes, in its order, each once: the pairs of the autopilot's plan set to Bar Fight, in
-    /// Bar Fight; then the listed pairs in the app, in boxing.
+    /// Bar Fight; then the listed pairs in the app in the desk's game, the one a request starts in (ruling R52); then,
+    /// when that is Bar Fight, the listed pairs in boxing too.
     fn wanted_checks(&self) -> Vec<([String; 2], Game)> {
-        let bar = (self.bar_fight_pairs().into_iter())
+        let mut checks: Vec<([String; 2], Game)> = (self.bar_fight_pairs().into_iter())
             .filter(|p| p[0] != p[1])
-            .map(|p| (p, Game::BarFight));
-        let boxing = self.listed_pairs().into_iter().map(|p| (p, Game::Boxing));
-        bar.chain(boxing).collect()
+            .map(|p| (p, Game::BarFight))
+            .collect();
+        let games: &[Game] = match self.vm.draft.game {
+            Game::Boxing => &[Game::Boxing],
+            Game::BarFight => &[Game::BarFight, Game::Boxing],
+        };
+        let listed = self.listed_pairs();
+        for &game in games {
+            for pair in &listed {
+                let check = (pair.clone(), game);
+                // a plan's Bar Fight pair may be listed too
+                if !checks.contains(&check) {
+                    checks.push(check);
+                }
+            }
+        }
+        checks
     }
 
     /// Whether the owner's own work runs (a balance or measurement, a search, a render or playback), or the autopilot's
@@ -115,17 +133,19 @@ impl AppState {
             || self.finding()
     }
 
-    /// Counts the checked pairs; stops the running check when foreground work has started; otherwise, when no check
-    /// runs, makes the first check (`wanted_checks`) this version has not made.
+    /// Counts the checks made in the desk's game; stops the running check when foreground work has started;
+    /// otherwise, when no check runs, makes the first check (`wanted_checks`) this version has not made.
     pub(crate) fn health_tick(&mut self, fx: &mut Vec<Effect>) {
         let checks = self.wanted_checks();
         let version = self.vm.health.version.as_str();
         let book = &self.vm.health.book;
         let checked = |(pair, game): &([String; 2], Game)| book.get_in(pair, *game, version).is_some();
         let next = checks.iter().find(|c| !checked(c)).cloned();
-        let done = checks.iter().filter(|c| checked(c)).count();
-        self.vm.health.total = checks.len();
-        self.vm.health.done = done;
+        // the status bar counts in the desk's game, the one the requests' health is shown in
+        let desk = self.vm.draft.game;
+        let counted: Vec<_> = checks.iter().filter(|(_, game)| *game == desk).collect();
+        self.vm.health.total = counted.len();
+        self.vm.health.done = counted.into_iter().filter(|c| checked(c)).count();
         if self.foreground_busy() {
             if self.health.running.is_some() && !self.health.stopping {
                 self.health.stopping = true;
@@ -161,8 +181,9 @@ impl AppState {
     }
 
     /// `Event::Health` (the handicap found and its figures) or `Event::HealthFailed` (why, in words): kept and saved,
-    /// in the check's game, when it is the running check's, the lane still wants that check (its pair is still listed,
-    /// or still set to Bar Fight) and the version has not changed since it was asked.
+    /// in the check's game, when it is the running check's, the lane still wants that check (`wanted_checks`: its pair
+    /// is still listed and checked in that game, or still set to Bar Fight) and the version has not changed since it
+    /// was asked.
     pub(super) fn health_answer(
         &mut self,
         pair: [String; 2],

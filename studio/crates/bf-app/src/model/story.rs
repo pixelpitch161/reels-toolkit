@@ -58,7 +58,7 @@ pub enum StoryTag {
     FriendlyFire,
     /// Bar Fight: teams of 2 or more, the winners down to their last ball (SR4).
     LastBallStanding,
-    /// Bar Fight: the winners ended with 500 shown HP or more (of their 1000).
+    /// Bar Fight: the winners ended with [`STOMP`], 275, shown HP or more (of their 1000).
     Stomp,
 }
 
@@ -115,12 +115,17 @@ const PHOTO_FINISH: f64 = 10.0;
 /// fits of 3000 seeds or fewer each: boxing's 10 HP marked 9.0 % of 1025 fits; a Bar Fight's 30 HP 23.8 % of 1261,
 /// its 12 HP 9.9 %.
 pub const BAR_PHOTO_FINISH: f64 = 12.0;
-/// Shown HP a Bar Fight's winners must have left for a stomp (half a side's 1000).
-const STOMP: f64 = 500.0;
+/// Shown HP a Bar Fight's winners must have left for a stomp (of a side's 1000): set so the tag marks about as many
+/// fits as [`BAR_PHOTO_FINISH`] does (ruling R49; the design's 500 marked 2 of 1261). Measured on the same fits as
+/// Photo finish: its 12 HP marked 9.9 %; 275 HP 9.8 %, 250 HP 10.3 %, 300 HP 9.5 %. At 3 a side 7.5 % of fits end
+/// with the winners on 333 or 334 shown HP, one ball's whole share, so any line from 270 to 330 marks 9.4 to 9.8 %.
+pub const STOMP: f64 = 275.0;
 /// Lead changes for back and forth.
 const BACK_AND_FORTH: u32 = 4;
 /// Seconds before the K.O. the last lead change must come for a last-second swing.
 const LAST_SECOND: f32 = 3.0;
+/// Seconds a Bar Fight's highlight moment starts before a turn's first hit and ends after the turn's end.
+const BAR_MARGIN: f32 = 0.6;
 /// Room for rounding when a time or a lead sits on one of the lines above.
 const EPS: f32 = 1e-4;
 
@@ -207,13 +212,20 @@ pub fn ko_turn(s: &StoryView) -> Option<usize> {
     ko_mark(s).map(|(i, _)| i + 1)
 }
 
+/// A bar's length in seconds, read off a Bar Fight's turn `i` (its place in the turns, from 0) whose first hit lands
+/// at `t` s: turn `n` (from 1) lands it `2 n` bars in, so the turn runs from `t` less a bar (its aim) to `t` and a
+/// bar (its end). None where that makes no sense: a time that is not a finite number above zero.
+pub fn turn_bar(i: usize, t: f64) -> Option<f32> {
+    let bar = (t / (2.0 * (i + 1) as f64)) as f32;
+    (bar.is_finite() && bar > 0.0).then_some(bar)
+}
+
 /// A Bar Fight's K.O. turn, its place in `s.turns` (from 0), and a bar's length in seconds, read off the turn's time
-/// (turn `n`'s first hit lands `2 n` bars in). None without a K.O., or where the times make no sense.
+/// ([`turn_bar`]). None without a K.O., or where the times make no sense.
 fn ko_mark(s: &StoryView) -> Option<(usize, f32)> {
     ko(s)?;
     let i = s.turns.iter().position(|m| m.ko)?;
-    let bar = (s.turns[i].t / (2.0 * (i + 1) as f64)) as f32;
-    (bar.is_finite() && bar > 0.0).then_some((i, bar))
+    Some((i, turn_bar(i, s.turns[i].t)?))
 }
 
 /// Where a Bar Fight's K.O. turn `i` ends (its hit bar's end, or the K.O. when that comes later): the end of its
@@ -227,7 +239,9 @@ fn ko_end(s: &StoryView, ko: f32, (i, bar): (usize, f32)) -> f32 {
 /// closer are joined, and all are kept inside 0 to the K.O. Empty without a K.O.
 ///
 /// A Bar Fight's, in place of those: every turn that popped a ball or fired a special, from 0.6 s before its first
-/// hit to 1.6 s after, and the K.O. turn from its aim to its end, all kept inside 0 to that end.
+/// hit to 0.6 s after its end (a bar after its first hit, [`turn_bar`]), so that its later hits on the hit bar's
+/// eighths and the damage it left on a ball going off at the next turn's aim, which count in its pops, are in it;
+/// and the K.O. turn from its aim to its end; all kept inside 0 to that end.
 pub fn highlights(s: &StoryView) -> Vec<(f32, f32)> {
     let Some(ko) = ko(s) else {
         return Vec::new();
@@ -236,9 +250,12 @@ pub fn highlights(s: &StoryView) -> Vec<(f32, f32)> {
         && let Some((i, bar)) = ko_mark(s)
     {
         let end = ko_end(s, ko, (i, bar));
-        let moments = (s.turns.iter())
-            .filter(|m| m.pops > 0 || m.special.is_some())
-            .map(|m| (m.t as f32 - 0.6, m.t as f32 + 1.6));
+        let moments = (s.turns.iter().enumerate())
+            .filter(|(_, m)| m.pops > 0 || m.special.is_some())
+            .filter_map(|(k, m)| {
+                let (t, bar) = (m.t as f32, turn_bar(k, m.t)?);
+                Some((t - BAR_MARGIN, t + bar + BAR_MARGIN))
+            });
         let ko_turn = (s.turns[i].t as f32 - bar, end);
         return joined(moments.chain(std::iter::once(ko_turn)), end);
     }
@@ -536,7 +553,7 @@ mod tests {
     }
 
     /// A scripted Bar Fight, 3 a side, bars 2 s long: side A (odd turns) beats side B (even turns) at turn 13
-    /// (0:52) with 412 shown HP left, after two lead changes (turns 6 and 9), A 90 shown HP behind at worst. A pops
+    /// (0:52) with 212 shown HP left, after two lead changes (turns 6 and 9), A 90 shown HP behind at worst. A pops
     /// one of B's balls in turns 5, 11 and 13 (the K.O.), B one of A's in turn 8; the specials are A's LV2 and LV3
     /// (turns 7 and 9) and B's LV2, LV3 and low (turns 8, 10 and 12); turn 3 only hits cover. It earns no tag.
     fn bar_view() -> StoryView {
@@ -559,7 +576,7 @@ mod tests {
             seed: 1176,
             winner: Some(0),
             t_ko: Some(52.0),
-            winner_hp: 412.0,
+            winner_hp: 212.0,
             lead_changes: 2,
             score: 3.0,
             fits: true,
@@ -571,7 +588,7 @@ mod tests {
                 (24.25, 6.0),
                 (32.0, -6.5),
                 (36.0, 8.0),
-                (52.0, 41.2),
+                (52.0, 21.2),
             ],
             firsts: vec![
                 mark(28.0, 0, "Drum roll"),
@@ -687,12 +704,20 @@ mod tests {
         s.t_ko = None;
         assert!(!has(&s, StoryTag::LastBallStanding));
 
-        // Stomp: the winners with 500 shown HP or more
+        // Stomp: the winners with 275 shown HP or more (ruling R49: as often as a photo finish)
+        assert_eq!(STOMP, 275.0);
         let mut s = bar_view();
-        s.winner_hp = 500.0;
+        s.winner_hp = STOMP;
         assert_eq!(tags(&s), [StoryTag::Stomp]);
-        s.winner_hp = 499.0;
+        s.winner_hp = STOMP - 1.0;
         assert!(tags(&s).is_empty());
+        // ... one ball's whole share at 3 a side
+        s.winner_hp = 334.0;
+        assert_eq!(tags(&s), [StoryTag::Stomp]);
+        // ... but not without a winner
+        s.winner = None;
+        s.t_ko = None;
+        assert!(!has(&s, StoryTag::Stomp));
 
         // a boxing fight never earns Bar Fight's tags, whatever its turns say
         let mut s = bar_view();
@@ -704,17 +729,17 @@ mod tests {
 
     #[test]
     fn bar_highlights() {
-        // every pop (turns 5, 8, 11, 13) and special (turns 7 to 10 and 12) from 0.6 s before its first hit to 1.6 s
-        // after, and the K.O. turn from its aim (0:50) to its end (0:54); the lead changes and first uses are not
-        // moments of their own
+        // every pop (turns 5, 8, 11, 13) and special (turns 7 to 10 and 12) from 0.6 s before its first hit to 0.6 s
+        // after its end (a bar after its first hit), and the K.O. turn from its aim (0:50) to its end (0:54); the
+        // lead changes and first uses are not moments of their own
         let spans = highlights(&bar_view());
         let want = [
-            (19.4, 21.6),
-            (27.4, 29.6),
-            (31.4, 33.6),
-            (35.4, 37.6),
-            (39.4, 41.6),
-            (43.4, 45.6),
+            (19.4, 22.6),
+            (27.4, 30.6),
+            (31.4, 34.6),
+            (35.4, 38.6),
+            (39.4, 42.6),
+            (43.4, 46.6),
             (47.4, 54.0),
         ];
         assert_eq!(spans.len(), want.len(), "{spans:?}");
@@ -732,6 +757,56 @@ mod tests {
             ..bar_view()
         };
         assert!(highlights(&s).is_empty());
+    }
+
+    #[test]
+    fn bar_highlights_hold_late_hits() {
+        // A turn's later hits land on its hit bar's eighths, and damage it left on a ball goes off at the next turn's
+        // aim, a bar after its first hit: all are in its moment. At 34 bars (K.O. turn 14) and at 24, the longest
+        // bars (K.O. turn 10), turn 5 pops a ball on its hit bar's last eighth and one more at turn 6's aim, and
+        // turn 7's special lands its last hit on the last eighth.
+        for (bars, ko) in [(34u32, 14u32), (24, 10)] {
+            let bar = 61.0 / f64::from(bars);
+            let mut turns: Vec<TurnMark> = (1..=ko)
+                .map(|n| TurnMark {
+                    t: 2.0 * f64::from(n) * bar,
+                    ..turn(n, if n % 2 == 1 { 0 } else { 1 }, 0, 90.0)
+                })
+                .collect();
+            turns[4].pops = 2;
+            turns[6].special = Some((2, "Drum roll".to_string()));
+            let k = ko as usize - 1;
+            turns[k].pops = 1;
+            turns[k].ko = true;
+            let s = StoryView {
+                t_ko: Some(turns[k].t),
+                turns,
+                ..bar_view()
+            };
+            assert_eq!(ko_turn(&s), Some(ko as usize), "{bars} bars");
+            let spans = highlights(&s);
+            let inside = |t: f64| spans.iter().any(|&(a, b)| f64::from(a) <= t && t <= f64::from(b));
+            let (pop, special) = (s.turns[4].t, s.turns[6].t);
+            for (what, t) in [
+                ("turn 5's last eighth", pop + 7.0 * bar / 8.0),
+                ("turn 5's damage left, at turn 6's aim", pop + bar),
+                ("turn 7's last eighth", special + 7.0 * bar / 8.0),
+            ] {
+                assert!(inside(t), "{bars} bars: {what}, {t:.3} s, is in no span of {spans:?}");
+            }
+            // the bar each turn reads off its first hit, as the turn strip does
+            for (i, m) in s.turns.iter().enumerate() {
+                let read = turn_bar(i, m.t).expect("a bar");
+                assert!(
+                    (f64::from(read) - bar).abs() < 1e-5,
+                    "{bars} bars, turn {}: {read}",
+                    i + 1
+                );
+            }
+        }
+        assert_eq!(turn_bar(0, f64::NAN), None);
+        assert_eq!(turn_bar(3, 0.0), None);
+        assert_eq!(turn_bar(3, -8.0), None);
     }
 
     #[test]
