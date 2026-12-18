@@ -237,4 +237,82 @@ mod tests {
         };
         assert!(words.contains("pick a fighter where it says Add"), "{words}");
     }
+
+    /// The first `want` fits of `draft`'s search (seeds from 1, `workers` threads), as the cards show them.
+    fn first_fits(draft: &Draft, want: usize) -> Vec<crate::model::story::StoryView> {
+        let s = any_seeded(draft, &FilterSpec::default()).expect("searchable");
+        let mut fits = Vec::new();
+        let mut from = 1u64;
+        const CHUNK: u64 = 64;
+        while fits.len() < want && from < 16_000 {
+            let found: Vec<Vec<bf_story::Candidate>> = std::thread::scope(|scope| {
+                let jobs: Vec<_> = (0..4u64)
+                    .map(|w| {
+                        let s = &s;
+                        scope.spawn(move || {
+                            let seeds = from + w * CHUNK..from + (w + 1) * CHUNK;
+                            seeds.filter_map(|seed| (s.fight)(seed).ok()).collect()
+                        })
+                    })
+                    .collect();
+                jobs.into_iter().map(|j| j.join().expect("a worker")).collect()
+            });
+            let views = found
+                .into_iter()
+                .flatten()
+                .filter(|c| c.verdict.fits)
+                .map(|c| crate::engine::search::story_view(&c, s.t_fight, s.hp_x, s.game));
+            fits.extend(views);
+            from += 4 * CHUNK;
+        }
+        fits.truncate(want);
+        fits
+    }
+
+    /// The report behind [`crate::model::story::DIVE_BACK_AND_FORTH`] (Task 23): each tag's share of 300 found fits
+    /// for boxing and for Stage Dive (squads of three, the desk's default), over the first six kit pairs (boxing as
+    /// their fight files have them, handicaps included) with 50 fits in each game in 16 000 seeds, 50 fits each, and
+    /// the share Back and forth would have at each count. The count is the one whose share is nearest boxing's.
+    #[test]
+    #[ignore = "a report: cargo test --release -p bf-app --lib tag_shares_report -- --ignored --nocapture"]
+    fn tag_shares_report() {
+        use crate::model::story::{StoryView, tags, tags_for};
+        let mut found: [Vec<StoryView>; 2] = [Vec::new(), Vec::new()];
+        let mut pairs = Vec::new();
+        for (_, ff) in bf_content::kit_pair_fights() {
+            if pairs.len() == 6 {
+                break;
+            }
+            let boxing = crate::engine::convert::draft_of(ff, &ff.to_toml());
+            let mut dive = boxing.clone();
+            dive.game = Game::StageDive;
+            dive.dive.kind = Kind::Squads;
+            let fits = [first_fits(&boxing, 50), first_fits(&dive, 50)];
+            if fits.iter().any(|f| f.len() < 50) {
+                println!(
+                    "left out {:?}: {} and {} fits",
+                    boxing.fighters,
+                    fits[0].len(),
+                    fits[1].len()
+                );
+                continue;
+            }
+            pairs.push(boxing.fighters.join(" vs "));
+            for (all, f) in found.iter_mut().zip(fits) {
+                all.extend(f);
+            }
+        }
+        for (game, all) in [Game::Boxing, Game::StageDive].into_iter().zip(&found) {
+            let n = all.len() as f64;
+            println!("{game:?}: {} fits over {pairs:?}", all.len());
+            for &tag in tags_for(game) {
+                let k = all.iter().filter(|s| tags(s).contains(&tag)).count();
+                println!("  {:<18} {:5.1} %", tag.words(), 100.0 * k as f64 / n);
+            }
+            for count in 1..=6 {
+                let k = all.iter().filter(|s| s.lead_changes >= count).count();
+                println!("  {count}+ lead changes   {:5.1} %", 100.0 * k as f64 / n);
+            }
+        }
+    }
 }

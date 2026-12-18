@@ -452,7 +452,6 @@ impl Worker {
         }
         let mut fits = rows(&candidates, filters, t_fight, hp_x, game);
         fits.truncate(WANT_FITS);
-        let [left, right] = [draft.fighters[0].as_str(), draft.fighters[1].as_str()];
         Event::Found {
             run: self.run,
             pair: self.pair,
@@ -460,7 +459,7 @@ impl Worker {
             stats,
             fits,
             checked: next_seed - 1,
-            captions: convert::caption_texts(&bf_content::draft_captions_in(left, right, draft.game)),
+            captions: convert::caption_texts(&super::content::drafted_captions(&draft)),
         }
     }
 }

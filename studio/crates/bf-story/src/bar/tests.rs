@@ -334,6 +334,7 @@ fn story_of_a_scripted_match() {
                 ..mark(13, 0, 1, 270.0)
             },
         ],
+        dive: None,
     };
     assert_eq!(bar_story(&m), want);
     let landed = m.t_ko.expect("a K.O.");

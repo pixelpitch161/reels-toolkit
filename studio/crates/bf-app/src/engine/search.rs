@@ -97,6 +97,7 @@ pub fn story_view(c: &Candidate, t_fight: f64, hp_x: f64, game: Game) -> StoryVi
         lc_t: st.lc_t.iter().map(|&t| t as f32).collect(),
         game,
         turns: st.turns.clone(),
+        dive: st.dive.clone(),
     }
 }
 
@@ -878,6 +879,7 @@ mod tests {
                 lows: vec![],
                 lead: vec![(9.5, -10.0), (12.0, 4.5)],
                 turns: vec![],
+                dive: None,
             },
             verdict: Verdict {
                 fits: false,
@@ -915,6 +917,7 @@ mod tests {
                 lc_t: vec![20.0, 30.0, 41.0],
                 game: Game::Boxing,
                 turns: Vec::new(),
+                dive: None,
             }
         );
     }

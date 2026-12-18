@@ -417,6 +417,7 @@ fn candidate(seed: u64, winner: Option<usize>, t_ko: Option<f64>) -> Candidate {
             lows: vec![],
             lead: vec![],
             turns: vec![],
+            dive: None,
         },
         verdict: Verdict {
             fits: t_ko.is_some_and(|t| (49.0..=53.0).contains(&t)),

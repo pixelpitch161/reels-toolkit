@@ -48,6 +48,7 @@ pub use soundtrack::{
     PlayedNotes, SoundBuild, build_soundtrack, build_soundtrack_played, fighter_buses, measure_level, validate,
 };
 pub use starter::{
-    draft_captions, draft_captions_in, episode_pairs, home_config, home_fight, kit_pair_fights, starter, unique_tags,
+    draft_captions, draft_captions_in, draft_dive_captions, episode_pairs, home_config, home_fight, kit_pair_fights,
+    starter, unique_tags,
 };
 pub use themes::{theme_names, themes_for};

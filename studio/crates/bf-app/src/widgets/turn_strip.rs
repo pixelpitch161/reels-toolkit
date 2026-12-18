@@ -6,6 +6,11 @@
 //! (nobody shot) has nothing. A special puts a star at the top of its block (gold for LV2 and LV3, orange for the
 //! low special), and each ball a turn popped a white ring, stacked up from the bottom of the block.
 //!
+//! A Stage Dive's reads the same way (design 8.5, LN2): a block per turn in the mover's colour, from its start to its
+//! end (a bar each side of its one, the bar from the story's facts), as tall as the squares its play moved the others
+//! (`min(1, 0.25 + squares / 6)`), a star for each special, a white ▼ for each fighter its play sent off (where Bar
+//! Fight has its rings), the K.O. turn gold, and a gap for a one on one's round card (a turn with no play).
+//!
 //! It is 61 tall on the timeline's Story lane (drawn there with [`paint`], where the timeline's scrub owns the input)
 //! and 28 tall on a fight card and a review tile ([`small`], which takes no input), with smaller stars and rings.
 //!
@@ -15,6 +20,8 @@
 //! nothing. Inside a disabled parent the small strip draws everything `FAINT` at full strength.
 
 use egui::{Color32, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, pos2, vec2};
+
+use bf_core::fightfile::Game;
 
 use crate::model::story::{StoryView, turn_bar};
 use crate::theme::{FAINT, MUTED, RAISED, TEXT_STRONG, rgb};
@@ -35,6 +42,8 @@ const OUTLINE_H: f32 = 4.0;
 /// The share of the room the smallest block fills, and the damage that adds the whole room to it.
 const LEAST: f32 = 0.25;
 const DAMAGE_FULL: f32 = 300.0;
+/// The squares a Stage Dive's play moves the others that add the whole room to its block.
+const SQUARES_FULL: f32 = 6.0;
 /// The gap left at each side of a block.
 const GAP: f32 = 1.0;
 /// Where the star's middle sits below the strip's top; where the first ring's middle sits above the strip's bottom,
@@ -73,6 +82,8 @@ pub struct Block {
     pub star: Option<(Pos2, Color32)>,
     /// The middle of each pop's ring, from the bottom up.
     pub rings: Vec<Pos2>,
+    /// A Stage Dive's: the middle of each dive's ▼, from the bottom up (it has no rings).
+    pub dives: Vec<Pos2>,
 }
 
 /// Whether a strip can be drawn in `rect`: finite, with a finite width and height above zero.
@@ -92,13 +103,23 @@ pub fn blocks(story: &StoryView, rect: Rect, colors: [Color32; 2], size: Size) -
     let bottom = rect.max.y - BOTTOM;
     let room = (rect.height() - ROOM).max(0.0);
     let mut out = Vec::with_capacity(story.turns.len());
+    // a Stage Dive's turns are two of its bars each, numbered on the clock with no mark for a turn with no play
+    let dive_bar = (story.game == Game::StageDive)
+        .then(|| story.dive.as_ref().map(|d| d.bar as f32))
+        .flatten()
+        .filter(|b| b.is_finite() && *b > 0.0);
+    let full = if story.game == Game::StageDive {
+        SQUARES_FULL
+    } else {
+        DAMAGE_FULL
+    };
     for (i, m) in story.turns.iter().enumerate() {
         let t = m.t as f32;
         if m.lost || !t.is_finite() || t <= 0.0 {
             continue;
         }
         // from a bar before its first hit (its aim) to a bar after (its end)
-        let Some(bar) = turn_bar(i, m.t) else {
+        let Some(bar) = dive_bar.or_else(|| turn_bar(i, m.t)) else {
             continue;
         };
         let (from, to) = ((t - bar).max(0.0), (t + bar).min(DUR));
@@ -117,7 +138,7 @@ pub fn blocks(story: &StoryView, rect: Rect, colors: [Color32; 2], size: Size) -
             } else {
                 0.0
             };
-            let share = (LEAST + damage / DAMAGE_FULL).min(1.0);
+            let share = (LEAST + damage / full).min(1.0);
             let top = (bottom - share * room).max(rect.min.y);
             let colour = if m.ko { GOLD } else { colors[usize::from(m.side.min(1))] };
             (Rect::from_x_y_ranges(left..=right, top..=bottom), Some(colour))
@@ -135,12 +156,18 @@ pub fn blocks(story: &StoryView, rect: Rect, colors: [Color32; 2], size: Size) -
         } else {
             RING_STEP
         };
-        let rings = (0..pops).map(|k| pos2(middle, lowest - k as f32 * step)).collect();
+        let marks: Vec<Pos2> = (0..pops).map(|k| pos2(middle, lowest - k as f32 * step)).collect();
+        let (rings, dives) = if story.game == Game::StageDive {
+            (Vec::new(), marks)
+        } else {
+            (marks, Vec::new())
+        };
         out.push(Block {
             rect: rect_of.intersect(rect),
             fill,
             star,
             rings,
+            dives,
         });
     }
     out
@@ -161,8 +188,18 @@ fn star(c: Pos2, r: f32, colour: Color32) -> Vec<Shape> {
         .collect()
 }
 
+/// A filled ▼ of half-width `r` round `c`.
+fn dive_mark(c: Pos2, r: f32, colour: Color32) -> Shape {
+    let points = vec![
+        pos2(c.x - r, c.y - r * 0.8),
+        pos2(c.x + r, c.y - r * 0.8),
+        pos2(c.x, c.y + r),
+    ];
+    Shape::convex_polygon(points, colour, Stroke::NONE)
+}
+
 /// Draws the strip of `story` in `rect` with `painter`: the K.O. window when `ko_window` (the timeline's), then the
-/// blocks with their stars and rings, the sides in the fighters' `colors` (left, right). Nothing is drawn outside
+/// blocks with their stars and rings (a Stage Dive's ▼s), the sides in the fighters' `colors` (left, right). Nothing is drawn outside
 /// `rect`, and nothing at all when `rect` cannot be used.
 pub fn paint(painter: &Painter, rect: Rect, story: &StoryView, colors: [[u8; 3]; 2], ko_window: bool) {
     paint_in(
@@ -212,6 +249,9 @@ fn paint_in(
         for c in b.rings {
             painter.circle_stroke(c, ring_r, Stroke::new(RING_W, all.unwrap_or(TEXT_STRONG)));
         }
+        for c in b.dives {
+            painter.add(dive_mark(c, ring_r, all.unwrap_or(TEXT_STRONG)));
+        }
     }
 }
 
@@ -238,7 +278,6 @@ pub fn small(ui: &mut Ui, story: &StoryView, colors: [[u8; 3]; 2], width: f32) -
 
 #[cfg(test)]
 mod tests {
-    use bf_core::fightfile::Game;
     use bf_story::TurnMark;
 
     use super::*;
@@ -297,6 +336,7 @@ mod tests {
             lc_t: Vec::new(),
             game: Game::BarFight,
             turns,
+            dive: None,
         }
     }
 
@@ -398,5 +438,55 @@ mod tests {
         ] {
             assert!(blocks(&story(), bad, [LEFT, RIGHT], Size::Lane).is_empty(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn turn_strip_dives() {
+        // a one on one, bars 2 s long: turn 1 (a push of 3 squares sending the TUBA off), turn 2 a turn with no play
+        // (no mark), turn 3 the round card, turn 4 the TUBA's LV2 moving nobody, turn 5 the K.O.: the FLUTE's LOW
+        // sending two off
+        let mut dive = crate::seam::sample::dive_story(7);
+        dive.dive.as_mut().expect("facts").bar = 2.0;
+        let mut turns = vec![turn(1, 0, 3.0), turn(3, 1, 0.0), turn(4, 1, 0.0), turn(5, 0, 0.0)];
+        turns[0].pops = 1;
+        turns[1].lost = true;
+        turns[2].special = Some((2, "Oompah".to_string()));
+        turns[3].special = Some((0, "Whistle".to_string()));
+        turns[3].pops = 2;
+        turns[3].ko = true;
+        let s = StoryView { turns, ..dive };
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(610.0, 61.0));
+        let b = blocks(&s, rect, [LEFT, RIGHT], Size::Lane);
+        assert_eq!(b.len(), 3, "the round card is a gap: {b:?}");
+
+        // turn 1, 2 s to 6 s: the mover's colour, 0.25 + 3 / 6 of the room, a ▼ and no ring
+        assert_eq!(b[0].fill, Some(LEFT));
+        assert!(
+            near(b[0].rect.min.x, 21.0) && near(b[0].rect.max.x, 59.0),
+            "{:?}",
+            b[0].rect
+        );
+        assert!(near(b[0].rect.height(), 0.75 * 55.0), "{:?}", b[0].rect);
+        assert_eq!(
+            (b[0].dives.as_slice(), b[0].rings.len()),
+            ([pos2(40.0, 51.0)].as_slice(), 0)
+        );
+
+        // turn 4, 14 s to 18 s (the bar from the facts, not from its place in the marks): a star, no ▼
+        assert_eq!(b[1].fill, Some(RIGHT));
+        assert!(
+            near(b[1].rect.min.x, 141.0) && near(b[1].rect.max.x, 179.0),
+            "{:?}",
+            b[1].rect
+        );
+        assert!(near(b[1].rect.height(), 0.25 * 55.0), "{:?}", b[1].rect);
+        assert_eq!(b[1].star, Some((pos2(160.0, 6.0), GOLD)));
+        assert!(b[1].dives.is_empty());
+
+        // turn 5, the K.O.: gold, the LOW's orange star, two ▼s stacked 9 apart
+        assert_eq!(b[2].fill, Some(GOLD));
+        assert_eq!(b[2].star, Some((pos2(200.0, 6.0), LOW)));
+        assert_eq!(b[2].dives, [pos2(200.0, 51.0), pos2(200.0, 42.0)]);
+        assert!(b.iter().all(|b| rect.contains_rect(b.rect) && b.rings.is_empty()));
     }
 }

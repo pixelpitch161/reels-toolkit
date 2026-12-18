@@ -1556,6 +1556,7 @@ mod tests {
             lows: Vec::new(),
             lead: Vec::new(),
             turns: Vec::new(),
+            dive: None,
         };
         let m = markers(&story, &show);
         let want: Vec<(f32, String)> = [

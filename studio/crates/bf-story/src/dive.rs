@@ -184,7 +184,86 @@ pub fn dive_story(m: &Match) -> Story {
         lows: lows.into_iter().collect(),
         lead,
         turns: turn_marks(m),
+        dive: Some(dive_facts(m)),
     }
+}
+
+/// What a Stage Dive's own story tags, result words, highlights and turn strip read (design 8.5), from its match.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DiveFacts {
+    /// The kind of match.
+    pub kind: Kind,
+    /// Each side's name as the result words say it: its instrument ("TRUMPET", or "FLUTES" for a squad), or a mixed
+    /// pair's two ("FLUTE AND CLARINET"); in a Free For All each fighter is a side.
+    pub sides: Vec<String>,
+    /// How many fighters each side started with, by side.
+    pub heads: Vec<u8>,
+    /// How many each side has on the stage at the end, by side.
+    pub left: Vec<u8>,
+    /// A one on one's round winners in order (empty for the other kinds).
+    pub rounds: Vec<u8>,
+    /// The turn (its number, from 1) the K.O. dive landed in; `None` without a K.O.
+    pub ko_turn: Option<u32>,
+    /// A bar's length in seconds: a turn is two bars, turn `n` from `(2n - 1)` bars to `(2n + 1)`.
+    pub bar: f64,
+    /// When each dive landed, in time order.
+    pub dives: Vec<f64>,
+    /// How many times one push sent two fighters or more off together ([`double_dives`]).
+    pub double_dives: u32,
+    /// How many fighters were sent off by their own side (a teammate's push, or a teammate's guard bouncing them).
+    pub friendly_outs: u32,
+    /// How many turns a fighter that an enemy turn left teetering on an edge square was its side's next mover and put
+    /// someone out ([`hanging_on`]).
+    pub hanging_on: u32,
+}
+
+/// A Stage Dive's own facts ([`DiveFacts`]) of the match `m`.
+pub fn dive_facts(m: &Match) -> DiveFacts {
+    let heads: Vec<u8> = start_counts(m)
+        .into_iter()
+        .map(|c| u8::try_from(c).unwrap_or(u8::MAX))
+        .collect();
+    let left = m.turns.last().map_or_else(|| heads.clone(), |t| t.on_stage.clone());
+    let outs = outs_in_order(m);
+    DiveFacts {
+        kind: m.kind,
+        sides: (0..heads.len()).map(|s| side_name(m, s as u8)).collect(),
+        heads,
+        left,
+        rounds: m.rounds.clone(),
+        ko_turn: m.ko_turn,
+        bar: m.clock.bar,
+        dives: outs.iter().map(|o| o.t).collect(),
+        double_dives: double_dives(m),
+        friendly_outs: outs.iter().filter(|o| o.friendly).count() as u32,
+        hanging_on: hanging_on(m),
+    }
+}
+
+/// Hanging on (design 8.5, Claude's call): how many turns were played by a fighter that the last turn of an enemy
+/// side, in the same round, left teetering on an edge square, its side's next turn played, that put someone out with
+/// its own play (a sticky popping at the turn's start is an earlier play's).
+fn hanging_on(m: &Match) -> u32 {
+    let side = |f: usize| m.fighters[f].side;
+    let mut turns = BTreeSet::new();
+    for (k, t) in m.turns.iter().enumerate() {
+        if t.mover.is_none() {
+            continue;
+        }
+        for &f in t.teetering.iter().filter(|&&f| side(f) != t.side) {
+            let next = m.turns[k + 1..]
+                .iter()
+                .position(|u| u.side == side(f) && u.mover.is_some())
+                .map(|j| k + 1 + j);
+            let Some(j) = next else { continue };
+            let u = &m.turns[j];
+            let puts_out = u.outs.iter().any(|o| o.by == Some(f) && o.who != f && o.t > u.t_start);
+            if u.round == t.round && u.mover == Some(f) && puts_out {
+                turns.insert(j);
+            }
+        }
+    }
+    turns.len() as u32
 }
 
 /// Which of the match's dives was the K.O.: `(turn index, out index)`, the K.O. turn's dive at the K.O. time of a

@@ -528,6 +528,7 @@ fn candidate(seed: u64) -> Candidate {
             // the right fighter is hit first and trails by 10, then leads; the K.O. leaves it 20 ahead
             lead: vec![(5.0, 10.0), (20.0, -10.0), (41.0, -15.0), (50.0, -20.0)],
             turns: vec![],
+            dive: None,
         },
         verdict: Verdict {
             fits: true,

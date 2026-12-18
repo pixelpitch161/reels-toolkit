@@ -11,7 +11,7 @@ use bf_core::roster::FighterCfg;
 
 use super::convert::{self, Unusable};
 use crate::model::Gen;
-use crate::model::draft::{CaptionTexts, Draft};
+use crate::model::draft::{CaptionTexts, Draft, Kind};
 use crate::model::roster::{
     AbilityLine, FighterCard, Home, KitPair, OptionSet, OptionShape, PairMusic, PixelMask, Roster, RosterEntry,
     Section, Sprite, ThemeEntry, ThemeOptionEntry,
@@ -345,7 +345,6 @@ pub fn describe(r#gen: Gen, draft: &Draft) -> Event {
 /// with the card showing REMATCH along the divider in place of VS when `rematch` (as the render
 /// does for a rematch, `state::queue_run`); a word that fits at no scale keeps VS.
 pub fn describe_as(r#gen: Gen, draft: &Draft, rematch: bool, intro: &crate::seam::IntroPlan) -> Event {
-    let [left, right] = [draft.fighters[0].as_str(), draft.fighters[1].as_str()];
     if draft.game == Game::BarFight
         && let Some(name) = draft.fighters.iter().find(|name| bf_barfight::kit::kit(name).is_none())
     {
@@ -369,7 +368,7 @@ pub fn describe_as(r#gen: Gen, draft: &Draft, rematch: bool, intro: &crate::seam
                     .collect(),
                 Game::BarFight => Vec::new(),
             },
-            captions: convert::caption_texts(&bf_content::draft_captions_in(left, right, draft.game)),
+            captions: convert::caption_texts(&drafted_captions(draft)),
             title_card: title_card(&convert::with_intro(&ff, intro), rematch).map(|img| Frame {
                 w: img.w as u32,
                 h: img.h as u32,
@@ -385,6 +384,32 @@ pub fn describe_as(r#gen: Gen, draft: &Draft, rematch: bool, intro: &crate::seam
             },
         ),
     }
+}
+
+/// The post texts drafted for `draft` in its game (`bf_content::draft_captions_in`). A Stage Dive's name its sides as
+/// its kind makes them (design 8.7, `bf_content::draft_dive_captions`): the pair, one a side, in a one on one and in
+/// squads; mixed pairs each fighter with its partner; a Free For All the pair and every other fighter. A place that
+/// says Add is left out.
+pub(crate) fn drafted_captions(draft: &Draft) -> bf_core::fightfile::Captions {
+    let [left, right] = [draft.fighters[0].as_str(), draft.fighters[1].as_str()];
+    if draft.game != Game::StageDive {
+        return bf_content::draft_captions_in(left, right, draft.game);
+    }
+    let places = draft.dive.places_in_use();
+    let place = |i: usize| places.get(i).copied().flatten();
+    let sides: Vec<Vec<&str>> = match draft.dive.kind {
+        Kind::Duel | Kind::Squads => vec![vec![left], vec![right]],
+        Kind::Pairs => vec![
+            [Some(left), place(0)].into_iter().flatten().collect(),
+            [Some(right), place(1)].into_iter().flatten().collect(),
+        ],
+        Kind::FreeForAll => [left, right]
+            .into_iter()
+            .chain(places.iter().copied().flatten())
+            .map(|name| vec![name])
+            .collect(),
+    };
+    bf_content::draft_dive_captions(&sides)
 }
 
 /// The seed a Bar Fight's title card is drawn from while no seed is chosen.
@@ -891,6 +916,40 @@ mod tests {
         );
         let vs = bf_content::title_preview(&convert::fight_file(&boxing).expect("a fight file")).expect("a card");
         assert_eq!(&title_card.expect("a card").rgb[..], &vs.data[..]);
+    }
+
+    /// A Stage Dive's captions name its sides as its kind makes them; boxing's and Bar Fight's are drafted as before.
+    #[test]
+    fn dive_captions_name_every_side() {
+        use crate::model::draft::Place;
+        let place = |name: Option<&str>| Place {
+            name: name.map(str::to_string),
+            locked: false,
+        };
+        let mut d = crate::engine::tests::starting_draft();
+        d.fighters = ["FLUTE".to_string(), "TUBA".to_string()];
+        let shorts = |d: &Draft| drafted_captions(d).shorts[0].clone();
+        assert_eq!(drafted_captions(&d), bf_content::draft_captions("FLUTE", "TUBA"));
+        d.game = Game::BarFight;
+        assert_eq!(
+            drafted_captions(&d),
+            bf_content::draft_captions_in("FLUTE", "TUBA", Game::BarFight)
+        );
+        d.game = Game::StageDive;
+        for kind in [Kind::Duel, Kind::Squads] {
+            d.dive.kind = kind;
+            assert_eq!(shorts(&d), "Flute vs Tuba STAGE DIVE");
+        }
+        d.dive.kind = Kind::Pairs;
+        d.dive.places = vec![place(Some("CLARINET")), place(Some("TRUMPET"))];
+        assert_eq!(shorts(&d), "Flute + Clarinet vs Tuba + Trumpet STAGE DIVE");
+        d.dive.places[1] = place(None);
+        assert_eq!(shorts(&d), "Flute + Clarinet vs Tuba STAGE DIVE");
+        d.dive.kind = Kind::FreeForAll;
+        d.dive.players = 4;
+        d.dive.places = vec![place(Some("CLARINET")), place(Some("TRUMPET")), place(Some("HARP"))];
+        assert_eq!(shorts(&d), "Flute vs Tuba vs Clarinet vs Trumpet STAGE DIVE");
+        assert!(drafted_captions(&d).tiktok.contains("#stagedive"));
     }
 
     #[test]

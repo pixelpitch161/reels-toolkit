@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bf_core::fightfile::Game;
-use bf_story::TurnMark;
+use bf_story::{DiveFacts, TurnMark};
 
 use crate::model::balance::BalanceStats;
 use crate::model::draft::{CaptionTexts, Draft};
@@ -337,6 +337,7 @@ pub fn story(seed: u64) -> StoryView {
         lc_t,
         game: Game::Boxing,
         turns: Vec::new(),
+        dive: None,
     }
 }
 
@@ -399,6 +400,64 @@ pub fn bar_story(seed: u64) -> StoryView {
         game: Game::BarFight,
         turns,
         ..s
+    }
+}
+
+/// A Stage Dive for the screens' tests: three FLUTES (side 0, the odd turns) against three EUPHONIUMS, bars 2 s long
+/// (turn `n` from `4n - 2` s to `4n + 2` s, its push landing at `4n` s). The EUPHONIUMS put a FLUTE out in turn 4
+/// and lead; the FLUTES put one out in turn 7 (the FLUTES' LV2), take the lead in turn 9, lose a FLUTE in turn 10 and
+/// win with the K.O. in turn 13 (0:52), one FLUTE left. The other special is the EUPHONIUMS' LV3 in turn 11.
+pub fn dive_story(seed: u64) -> StoryView {
+    let special = |n: u32| match n {
+        7 => Some((2, "Trill".to_string())),
+        11 => Some((3, "Oompah".to_string())),
+        _ => None,
+    };
+    let turns = (1..=13u32)
+        .map(|n| TurnMark {
+            t: 4.0 * f64::from(n),
+            side: u8::from(n % 2 == 0),
+            ball: ((n - 1) / 2 % 3) as u8,
+            damage: f64::from(n % 3 + 1),
+            friendly: 0.0,
+            pops: u8::from(matches!(n, 4 | 7 | 9 | 10 | 13)),
+            own_pops: 0,
+            special: special(n),
+            ko: n == 13,
+            cover_only: false,
+            through_hole: false,
+            lost: false,
+        })
+        .collect();
+    StoryView {
+        seed,
+        winner: Some(0),
+        t_ko: Some(52.0),
+        winner_hp: 1.0,
+        lead_changes: 1,
+        score: 5.0,
+        fits: true,
+        misses: Vec::new(),
+        t_fight: 2.0,
+        lead: vec![(16.0, -1.0), (28.0, 0.0), (36.0, 1.0), (40.0, 0.0), (52.0, 1.0)],
+        firsts: Vec::new(),
+        hp_x: 1.0,
+        lc_t: vec![36.0],
+        game: Game::StageDive,
+        turns,
+        dive: Some(DiveFacts {
+            kind: bf_stagedive::lineup::Kind::Squads,
+            sides: vec!["FLUTES".to_string(), "EUPHONIUMS".to_string()],
+            heads: vec![3, 3],
+            left: vec![1, 0],
+            rounds: Vec::new(),
+            ko_turn: Some(13),
+            bar: 2.0,
+            dives: vec![16.0, 28.0, 36.0, 40.0, 52.0],
+            double_dives: 0,
+            friendly_outs: 0,
+            hanging_on: 0,
+        }),
     }
 }
 
