@@ -31,7 +31,7 @@ use bf_story::{BalanceProgress, Halt, SearchEnd, SearchOpts};
 
 use super::balance::{failed, fight_of, stats_view, under};
 use super::search::{
-    APP_VERSION, CHUNK, Seeded, cached_of, failed_sentence, fresher_than_disk, refight, rows, seeded, sound,
+    APP_VERSION, CHUNK, Seeded, applied, cached_of, failed_sentence, fresher_than_disk, refight, rows, seeded, sound,
 };
 use super::{Ctx, STOP_WAIT, content, convert, dive, lock};
 use crate::model::balance::BalanceStats;
@@ -382,11 +382,13 @@ impl Worker {
             key,
             t_fight,
             hp_x,
+            lead_filter,
             fight,
         } = match seeded(&draft) {
             Ok(found) => found,
             Err(text) => return self.failed_event(text),
         };
+        let filters = &applied(filters, lead_filter);
         let dir = ctx.config.paths.shortlists();
         let mut candidates = Vec::new();
         let mut next_seed = 1;
@@ -435,7 +437,7 @@ impl Worker {
             match result.end {
                 SearchEnd::Failed(words) => {
                     save(&candidates, next_seed);
-                    return self.failed_event(failed_sentence(&words));
+                    return self.failed_event(failed_sentence(&words, draft.game));
                 }
                 // cut by a pause or a stop: `go_on` says which; nothing is said of a chunk cut short
                 SearchEnd::Stopped => {}

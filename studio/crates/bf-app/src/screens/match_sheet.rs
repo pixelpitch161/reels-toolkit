@@ -11,7 +11,6 @@ use egui::{
 
 use bf_core::fightfile::{DIVE_STAGE, FREE_FOR_ALL, SQUAD};
 
-use crate::model::balance::dive_fair;
 use crate::model::draft::{Fill, Kind, StartChoice};
 use crate::state::match_sheet::MatchAction;
 use crate::state::{Action, ViewModel};
@@ -361,7 +360,8 @@ fn side_names(vm: &ViewModel) -> Vec<String> {
 /// wins 40 to 60 %, else "Uneven · Flutes 26%"; for a Free For All the least and the most a fighter wins, "Fair ·
 /// Tuba 22% to Flute 28%" when every fighter is within 7 points of an even share, else "Uneven · ...", and "Fair · each
 /// 25%" when they all win the same; the engine's words when it could not test. Fair is the engine's judgement
-/// (`dive_fair`, on the shares as they are, not as rounded), so the line agrees with the desk's Balance row.
+/// (`bf_story::fair_shares`, on the shares as they are, not as rounded), so the line agrees with the desk's Balance
+/// row.
 pub fn fairness_line(vm: &ViewModel) -> String {
     if let Some(problem) = &vm.fight_problem {
         return problem.clone();
@@ -376,7 +376,8 @@ pub fn fairness_line(vm: &ViewModel) -> String {
 }
 
 /// A Stage Dive's shares in words, as the fairness line says them: "Fair · Flutes 48%", "Fair · Tuba 22% to Flute
-/// 28%", "Fair · each 25%"; `unfair` in place of Fair when they are not fair (`dive_fair`, the engine's judgement:
+/// 28%", "Fair · each 25%"; `unfair` in place of Fair when they are not fair (`bf_story::fair_shares` with the
+/// match's kind's band, the engine's judgement:
 /// the setup sheet's "Uneven", the desk's Balance row's "Can't make as Stage Dive"). `None` when the shares are not
 /// the draft's sides.
 pub fn shares_line(vm: &ViewModel, shares: &[f64], unfair: &str) -> Option<String> {
@@ -384,7 +385,11 @@ pub fn shares_line(vm: &ViewModel, shares: &[f64], unfair: &str) -> Option<Strin
     if shares.len() != names.len() || shares.is_empty() {
         return None;
     }
-    let verdict = if dive_fair(shares) { "Fair" } else { unfair };
+    let verdict = if bf_story::fair_shares(shares, vm.draft.dive.kind == Kind::FreeForAll) {
+        "Fair"
+    } else {
+        unfair
+    };
     let pct = |share: f64| (share * 100.0).round() as i64;
     if shares.len() == 2 {
         return Some(format!("{verdict} · {} {}%", names[0], pct(shares[0])));

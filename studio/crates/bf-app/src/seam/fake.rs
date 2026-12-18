@@ -7,7 +7,8 @@
 //!   corner), none otherwise; the sample captions; the two fighters' VS title card. It looks at the fighters only.
 //! - `AutoBalance`: 29 `BalanceProgress`, then `Balanced` with the handicap ×2.00 and ×0.40 and the sample numbers.
 //!   `Measure`: `Measured` with the sample numbers, the win share moved by `0.1 * ln(left / right)` from 0.47 and kept
-//!   in 0.05 to 0.95 (0.47 when the handicaps give no number).
+//!   in 0.05 to 0.95 (0.47 when the handicaps give no number). A Stage Dive's `AutoBalance` or `Measure`:
+//!   `DiveBalanced`, fair with no step, on 400 test matches with no K.O. in 2% of them, the shares `TestMatch`'s.
 //! - `StartSearch`: fourteen `Shortlist`s, each one sample fight longer in ranked order, `checked` rising by 1,303
 //!   from 1,301 to the mock-up's 18,240 and `fits_total` to its 212, the last one `Stopped`. The rows pass through the
 //!   filters: winner, K.O. bounds and finish only (`Close` is a winner at 12 HP or less, `Comeback` keeps none); the
@@ -23,6 +24,8 @@
 //!   takes one of the side lead's section for mixed pairs and one of a section not yet in a Free For All, when there
 //!   is one; words when the roster runs out. `TestMatch`: `MatchTested` with 48% and 52% (left, right) for two sides and
 //!   an even share each in a Free For All.
+//! - `CheckHealth`: `Health` with the handicap ×2.00 and ×0.40 and the sample's figures for the pair; for a Stage
+//!   Dive's draft, `DiveHealth` with `TestMatch`'s shares.
 //! - `Enqueue`: `Enqueued` with a job built from the draft, whose fight file is a short sample TOML holding the seed,
 //!   the theme, the tempo, the music settings and the two fighters with their handicaps.
 //! - `RunJob`: the ten check lines in order (each `Now`, then `Done`), with 30 `Frames` counts (every 61 frames,
@@ -60,7 +63,7 @@ use std::time::{Duration, Instant};
 use bf_core::fightfile::{BarSettings, Game};
 
 use super::{Command, EngineHandle, EngineSide, Event, FindStep, Waker, channel, sample};
-use crate::model::balance::BalanceStats;
+use crate::model::balance::{BalanceStats, DiveBalance};
 use crate::model::draft::Draft;
 use crate::model::library::FolderState;
 use crate::model::queue::{FailHint, JobSpec, JobUpdate, STEP_ORDER, StepKey, StepState};
@@ -314,6 +317,17 @@ impl Engine {
         match c {
             Command::LoadRoster => self.side.emit(Event::Roster(self.roster.clone())),
             Command::DescribeFight { r#gen, draft, .. } => self.describe(r#gen, &draft),
+            Command::AutoBalance { r#gen, draft } | Command::Measure { r#gen, draft }
+                if draft.game == Game::StageDive =>
+            {
+                self.balance = Some(self.script(vec![(
+                    TICK,
+                    Event::DiveBalanced {
+                        r#gen,
+                        balance: dive_balance(&draft),
+                    },
+                )]));
+            }
             Command::AutoBalance { r#gen, .. } => {
                 let mut items: Vec<(Duration, Event)> = (1..=BALANCE_STEPS)
                     .map(|done| {
@@ -453,6 +467,12 @@ impl Engine {
                 self.side.emit(Event::PagePreview { r#gen, seed, frame });
             }
             // A health check answers at once, with the sample's figures for the pair.
+            Command::CheckHealth { pair, draft } if draft.game == Game::StageDive => {
+                self.side.emit(Event::DiveHealth {
+                    pair,
+                    shares: dive_shares(&draft),
+                });
+            }
             Command::CheckHealth { pair, .. } => {
                 let stats = sample::health(&pair);
                 self.side.emit(Event::Health {
@@ -509,15 +529,9 @@ impl Engine {
                 });
             }
             Command::TestMatch { r#gen, draft } => {
-                let sides = draft.dive.settings(&draft.fighters).sides.len().max(1);
-                let shares = if sides == 2 {
-                    vec![0.48, 0.52]
-                } else {
-                    vec![1.0 / sides as f64; sides]
-                };
                 self.side.emit(Event::MatchTested {
                     r#gen,
-                    shares: Ok(shares),
+                    shares: Ok(dive_shares(&draft)),
                 });
             }
             // The sample opens nothing.
@@ -850,6 +864,30 @@ impl Engine {
             base: None,
             show: None,
         }
+    }
+}
+
+/// A Stage Dive's made-up shares (`TestMatch`, `DiveBalanced`, `DiveHealth`): 48% and 52% (left, right) for two
+/// sides, an even share each in a Free For All.
+fn dive_shares(draft: &Draft) -> Vec<f64> {
+    let sides = draft.dive.settings(&draft.fighters).sides.len().max(1);
+    if sides == 2 {
+        vec![0.48, 0.52]
+    } else {
+        vec![1.0 / sides as f64; sides]
+    }
+}
+
+/// A Stage Dive's made-up Balance: [`dive_shares`], fair with no step, on 400 test matches, 2% of them with no K.O.
+fn dive_balance(draft: &Draft) -> DiveBalance {
+    DiveBalance {
+        shares: dive_shares(draft),
+        no_ko: 0.02,
+        fights: 400,
+        fair: true,
+        step: None,
+        why: None,
+        seconds: 0.9,
     }
 }
 
@@ -1377,6 +1415,49 @@ mod tests {
         assert_eq!(sample::health(&tuba).win_share, 0.47);
         let other = ["PIANO".to_string(), "TUBA".to_string()];
         assert_eq!(sample::health(&other).win_share, 0.5);
+    }
+
+    /// A Stage Dive's Balance (`AutoBalance` and `Measure`) and request health are answered the Stage Dive way, with
+    /// `TestMatch`'s made-up shares: fair, with no step.
+    #[test]
+    fn a_stage_dive_is_balanced_and_checked_as_stage_dive() {
+        let handle = engine(Pace::Instant);
+        let mut d = flute_trombone(None);
+        d.game = Game::StageDive;
+        handle.send(Command::AutoBalance {
+            r#gen: 4,
+            draft: d.clone(),
+        });
+        let events = drain_until(&handle, |e| matches!(e, Event::DiveBalanced { .. }));
+        let [Event::DiveBalanced { r#gen: 4, balance }] = events.as_slice() else {
+            panic!("{events:?}");
+        };
+        assert_eq!(
+            (&balance.shares, balance.fair, &balance.step),
+            (&vec![0.48, 0.52], true, &None)
+        );
+        assert_eq!(balance.fights, 400);
+        handle.send(Command::Measure {
+            r#gen: 5,
+            draft: d.clone(),
+        });
+        let events = drain_until(&handle, |e| matches!(e, Event::DiveBalanced { .. }));
+        assert!(
+            matches!(events.as_slice(), [Event::DiveBalanced { r#gen: 5, .. }]),
+            "{events:?}"
+        );
+        // a Free For All of four: an even share each
+        d.dive.kind = crate::model::draft::Kind::FreeForAll;
+        let pair = ["FLUTE".to_string(), "TROMBONE".to_string()];
+        handle.send(Command::CheckHealth {
+            pair: pair.clone(),
+            draft: d,
+        });
+        let events = drain_until(&handle, |e| matches!(e, Event::DiveHealth { .. }));
+        let [Event::DiveHealth { pair: p, shares }] = events.as_slice() else {
+            panic!("{events:?}");
+        };
+        assert_eq!((p, shares), (&pair, &vec![0.25; 4]));
     }
 
     #[test]

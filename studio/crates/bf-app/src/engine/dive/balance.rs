@@ -310,7 +310,7 @@ mod tests {
             b.why.as_deref(),
             Some("the one on one isn't fair, so the request waits for boxing or Bar Fight")
         );
-        assert!(!crate::model::balance::dive_fair(&b.shares));
+        assert!(!bf_story::fair_shares(&b.shares, false));
         // the fairness line's shares of the same match are Balance's
         let line = crate::engine::fill::test_match(&d, &tests(TESTS)).expect("tested");
         assert_eq!(line, b.shares);

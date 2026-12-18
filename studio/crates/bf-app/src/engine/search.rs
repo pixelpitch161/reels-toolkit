@@ -150,18 +150,24 @@ fn unsearchable(field: &str, fighters: &[String]) -> String {
 }
 
 /// Why the search stopped at a fight that could not be fought (`SearchEnd::Failed`, whose words begin "seed N:"),
-/// as a plain sentence.
-pub(crate) fn failed_sentence(words: &str) -> String {
+/// as a plain sentence, with what to try next in `game`: boxing's handicap, a Stage Dive's match or more seeds (it has
+/// no handicap).
+pub(crate) fn failed_sentence(words: &str, game: Game) -> String {
     let seed = words
         .strip_prefix("seed ")
         .and_then(|rest| rest.split(':').next())
         .and_then(|n| n.parse::<u64>().ok());
+    let next = if game == Game::StageDive {
+        "Try another match or more seeds."
+    } else {
+        "Try another handicap."
+    };
     match seed {
         Some(n) => format!(
-            "The search stopped at seed {}, because that fight could not be fought. Try another handicap.",
+            "The search stopped at seed {}, because that fight could not be fought. {next}",
             wording::thousands(n)
         ),
-        None => "The search stopped, because a fight could not be fought. Try another handicap.".to_string(),
+        None => format!("The search stopped, because a fight could not be fought. {next}"),
     }
 }
 
@@ -217,12 +223,16 @@ pub(crate) fn searchable(draft: &Draft) -> Result<(FightFile, Setup<'static>, Be
 }
 
 /// What a search fights, whatever the game: the search key the cache is kept by, when the fight starts on the
-/// video's clock and the figure the winner's hit points are shown at (`story_view`), and the fight of a seed, read
-/// and judged by the game's own rules (for `bf_story::search_by`).
+/// video's clock and the figure the winner's hit points are shown at (`story_view`), whether the desk's lead-change
+/// filter applies to its fights, and the fight of a seed, read and judged by the game's own rules (for
+/// `bf_story::search_by`).
 pub(crate) struct Seeded {
     pub key: String,
     pub t_fight: f64,
     pub hp_x: f64,
+    /// Whether `FilterSpec::min_lead_changes` applies: boxing's yes; a Stage Dive's no, as its lead rule is its beat
+    /// sheet's LC4 (ruling 71), which keeps stomps and a Free For All's fights (they have no lead).
+    pub lead_filter: bool,
     pub fight: Box<dyn Fn(u64) -> Result<Candidate, String> + Send + Sync>,
 }
 
@@ -237,10 +247,24 @@ pub(crate) fn seeded(draft: &Draft) -> Result<Seeded, String> {
         key,
         t_fight: ff.grid().t_fight,
         hp_x: ff.hp_shown(),
+        lead_filter: true,
         fight: Box::new(move |seed| {
             bf_story::fight(&Setup { seed, ..base.clone() }, &sheet).map_err(|e| e.to_string())
         }),
     })
+}
+
+/// `spec` as a search's fights are filtered: as it is when the lead-change filter applies (`Seeded::lead_filter`),
+/// else with no least number of lead changes.
+pub(crate) fn applied(spec: &FilterSpec, lead_filter: bool) -> FilterSpec {
+    if lead_filter {
+        spec.clone()
+    } else {
+        FilterSpec {
+            min_lead_changes: 0,
+            ..spec.clone()
+        }
+    }
 }
 
 /// What the cache keeps of a shortlist whose seeds 1 to `next_seed - 1` were checked.
@@ -270,6 +294,8 @@ struct Memory {
     t_fight: f64,
     /// The fight's `FightFile::hp_shown`.
     hp_x: f64,
+    /// `Seeded::lead_filter` of the fight.
+    lead_filter: bool,
     /// The worker is running: it, not the handler, sends this search's lists.
     running: bool,
 }
@@ -286,6 +312,7 @@ impl Memory {
             workers,
             t_fight: 0.0,
             hp_x: 1.0,
+            lead_filter: true,
             running: true,
         }
     }
@@ -293,7 +320,12 @@ impl Memory {
     /// The list as it stands, through the filters.
     fn list(&self) -> Shortlist {
         Shortlist {
-            rows: rows(&self.candidates, &self.filters, self.t_fight, self.hp_x),
+            rows: rows(
+                &self.candidates,
+                &applied(&self.filters, self.lead_filter),
+                self.t_fight,
+                self.hp_x,
+            ),
             fits_total: u32::try_from(self.fits).unwrap_or(u32::MAX),
             checked: self.next_seed.saturating_sub(1),
             state: self.state,
@@ -519,6 +551,7 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
         key,
         t_fight,
         hp_x,
+        lead_filter,
         fight,
     } = match seeded(draft) {
         Ok(found) => found,
@@ -529,6 +562,7 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
         m.key = Some(key.clone());
         m.t_fight = t_fight;
         m.hp_x = hp_x;
+        m.lead_filter = lead_filter;
     }
     // the fits that end this search, as Settings had it when it started (no limit: it never fills)
     let stop = ctx.search_stop().unwrap_or(usize::MAX);
@@ -600,7 +634,7 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
         chunks += 1;
         match result.end {
             _ if full => return me.finish(ctx, SearchState::Full),
-            SearchEnd::Failed(words) => return me.fail(ctx, failed_sentence(&words)),
+            SearchEnd::Failed(words) => return me.fail(ctx, failed_sentence(&words, draft.game)),
             SearchEnd::Stopped => return me.finish(ctx, SearchState::Stopped),
             _ if me.stop.load(Ordering::SeqCst) => return me.finish(ctx, SearchState::Stopped),
             SearchEnd::Full | SearchEnd::OutOfSeeds => {}
@@ -816,6 +850,23 @@ mod tests {
                 hp_x: 1.0,
                 lc_t: vec![20.0, 30.0, 41.0],
             }
+        );
+    }
+
+    /// A failed search says what to try next in the game: boxing's handicap; a Stage Dive has none.
+    #[test]
+    fn a_failed_search_says_what_to_try() {
+        assert_eq!(
+            failed_sentence("seed 1204: broke", Game::Boxing),
+            "The search stopped at seed 1,204, because that fight could not be fought. Try another handicap."
+        );
+        assert_eq!(
+            failed_sentence("seed 1204: broke", Game::StageDive),
+            "The search stopped at seed 1,204, because that fight could not be fought. Try another match or more seeds."
+        );
+        assert_eq!(
+            failed_sentence("broke", Game::StageDive),
+            "The search stopped, because a fight could not be fought. Try another match or more seeds."
         );
     }
 

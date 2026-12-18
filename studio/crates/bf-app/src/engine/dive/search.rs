@@ -21,6 +21,7 @@ pub(crate) fn seeded(draft: &Draft) -> Result<Seeded, String> {
         key: search_key(&ff),
         t_fight: setup.clock.t_aim(1),
         hp_x: 1.0,
+        lead_filter: false,
         fight: Box::new(move |seed| fight_dive(&setup.with_seed(seed), &sheet)),
     })
 }
@@ -32,7 +33,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::engine::search::seeded as any_seeded;
+    use crate::engine::search::{applied, rows, seeded as any_seeded};
     use crate::engine::tests::starting_draft;
     use crate::engine::{EngineConfig, spawn, wait_for};
     use crate::model::draft::{Kind, Place, Start};
@@ -107,11 +108,8 @@ mod tests {
         };
         let engine = spawn(Arc::new(|| {}), config.clone());
         let d = dive(Kind::Squads);
-        // the lead-change filter is boxing's wish: a Stage Dive's lead rule is in its beat sheet
-        let filters = FilterSpec {
-            min_lead_changes: 0,
-            ..FilterSpec::default()
-        };
+        // the desk's own filters: a Stage Dive's lead rule is in its beat sheet, not the lead-change filter
+        let filters = FilterSpec::default();
         engine.send(Command::StartSearch {
             r#gen: 4,
             draft: d.clone(),
@@ -146,6 +144,75 @@ mod tests {
         engine.send(Command::Shutdown);
         drop(engine);
         _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Ruling 71: the desk's lead-change filter does not apply to a Stage Dive (LC4 in its beat sheet is its lead
+    /// rule). A Free For All has no lead, so with the desk's own filters its Find fights still shows its fits.
+    #[test]
+    fn a_free_for_all_shows_its_fits_through_the_desks_filters() {
+        const SEEDS: u64 = 1_024;
+        let root = std::env::temp_dir().join(format!("bf-app-dive-ffa-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&root);
+        let config = EngineConfig {
+            workers: 4,
+            paths: Paths::under(&root),
+            clip: None,
+            search_limit: Some(SEEDS),
+            search_stop: None,
+        };
+        let engine = spawn(Arc::new(|| {}), config);
+        let mut d = dive(Kind::FreeForAll);
+        d.dive.players = 4;
+        d.dive.start = Start::Ring;
+        d.dive.places = ["OBOE", "TUBA"]
+            .map(|n| Place {
+                name: Some(n.to_string()),
+                locked: false,
+            })
+            .to_vec();
+        engine.send(Command::StartSearch {
+            r#gen: 2,
+            draft: d.clone(),
+            filters: FilterSpec::default(),
+        });
+        let ended = |e: &Event| matches!(e, Event::Shortlist { list, .. } if list.state != SearchState::Searching);
+        let Event::Shortlist { list, .. } = wait_for(&engine, 300.0, |e| {
+            assert!(!matches!(e, Event::Problem { .. }), "{e:?}");
+            ended(e)
+        }) else {
+            unreachable!()
+        };
+        assert!(list.fits_total > 0, "no fit in {SEEDS} seeds");
+        assert!(!list.rows.is_empty(), "the desk's filters hide the Free For All's fits");
+        assert!(
+            list.rows.iter().all(|r| r.fits && r.lead_changes == 0),
+            "{:?}",
+            list.rows
+        );
+        engine.send(Command::Shutdown);
+        drop(engine);
+        _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Ruling 71: a squads stomp (fewer than two lead changes) that fits Stage Dive's beat sheet is kept by the desk's
+    /// own filters; boxing's filtering of the same fight would hide it.
+    #[test]
+    fn a_squads_stomp_is_kept() {
+        let s = seeded(&dive(Kind::Squads)).expect("searchable");
+        assert!(!s.lead_filter);
+        let stomp = (1..=2_048)
+            .map(|seed| (s.fight)(seed).expect("fought"))
+            .find(|c| c.verdict.fits && c.story.lead_changes < 2)
+            .expect("a stomp that fits");
+        let desk = FilterSpec::default();
+        let kept = rows(
+            std::slice::from_ref(&stomp),
+            &applied(&desk, s.lead_filter),
+            s.t_fight,
+            s.hp_x,
+        );
+        assert_eq!(kept.iter().map(|r| r.seed).collect::<Vec<_>>(), [stomp.seed]);
+        assert!(rows(&[stomp], &applied(&desk, true), s.t_fight, s.hp_x).is_empty());
     }
 
     /// A Stage Dive's fight is Stage Dive's own: the seed asked for, judged against its beat sheet; the fight starts

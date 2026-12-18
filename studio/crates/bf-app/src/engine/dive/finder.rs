@@ -92,10 +92,7 @@ mod tests {
                 pair,
                 draft: draft.clone(),
                 balance: true,
-                filters: FilterSpec {
-                    min_lead_changes: 0,
-                    ..FilterSpec::default()
-                },
+                filters: FilterSpec::default(),
                 threads: 4,
                 seeds: 1_024,
             });

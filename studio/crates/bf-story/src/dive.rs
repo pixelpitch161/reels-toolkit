@@ -551,8 +551,10 @@ pub struct Shares {
 /// 0.18` is a hair over `0.07` in floating point.
 const BAND_SLACK: f64 = 1e-9;
 
-/// Whether these shares are fair (see [`Shares::fair`]).
-fn fair_shares(per_side: &[f64], ffa: bool) -> bool {
+/// Whether these shares are fair (see [`Shares::fair`]): `ffa` picks a Free For All's band (each within 7 points of
+/// an even share) over two sides' (each 40 to 60 percent). Shares that are all 0 (no K.O.) are never fair; the app's
+/// setup sheet and Balance row judge with this, so they agree with [`dive_shares`].
+pub fn fair_shares(per_side: &[f64], ffa: bool) -> bool {
     if ffa {
         let even = 1.0 / per_side.len() as f64;
         per_side.iter().all(|&s| (s - even).abs() <= 0.07 + BAND_SLACK)

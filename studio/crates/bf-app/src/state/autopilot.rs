@@ -20,7 +20,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use bf_core::fightfile::{VENUE_MOODS, VENUES};
+use bf_core::fightfile::{Game, VENUE_MOODS, VENUES};
 use chrono::NaiveDate;
 
 use super::{AppState, Effect};
@@ -28,7 +28,7 @@ use crate::model::autopilot::{
     self as ap, AutopilotBook, FindLimits, PairShow, Phase, PlanRow, PostRule, Rule, Run, RunPair, SelfStart, Stage,
     Trust, When,
 };
-use crate::model::draft::{Draft, ShowChoices};
+use crate::model::draft::{DiveDraft, Draft, ShowChoices};
 use crate::model::health::{self, Health, HealthBook};
 use crate::model::history::{History, RequestLink, VideoFacts};
 use crate::model::queue::{Hold, Job, JobState, Queue};
@@ -1236,9 +1236,15 @@ impl AppState {
 
     /// The whole fight of a run's pair, fixed at Start: the draft starting the pair makes (`request_draft`, a
     /// rematch's look included) with the pair's theme, tempo, the theme's first chord loop, arena and mood, the
-    /// request's fields, and Settings' show choices as they stand now (REMATCH kept for a rematch).
+    /// request's fields, and Settings' show choices as they stand now (REMATCH kept for a rematch). On a Stage Dive
+    /// desk the run's draft is boxing's, the Stage Dive match left at its default (design 8.6, WS1; ruling 73): the
+    /// autopilot never moves a pair to Stage Dive by itself, as the health lane's `check_draft` checks a plain pair.
     pub(crate) fn new_run_draft(&self, fighters: &[String; 2], request: Option<&RequestRow>, show: &PairShow) -> Draft {
         let mut d = self.request_draft(fighters);
+        if d.game == Game::StageDive {
+            d.game = Game::Boxing;
+            d.dive = DiveDraft::default();
+        }
         d.theme = show.theme.clone();
         d.bars = show.bars;
         d.chord_loop = 0;

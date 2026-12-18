@@ -550,6 +550,25 @@ fn a_checked_pair_starts_without_a_balance() {
 }
 
 #[test]
+fn a_stage_dive_desk_finds_its_pairs_as_boxing() {
+    // Design 8.6 (WS1), ruling 73: the autopilot never moves a pair to Stage Dive by itself.
+    let mut s = planning();
+    s.dispatch(Action::SetGame(Game::StageDive));
+    s.vm.draft.dive.kind = crate::model::draft::Kind::FreeForAll;
+    s.vm.draft.dive.players = 5;
+    let f = finds(&act(&mut s, A::Start));
+    assert_eq!(f.len(), 1);
+    let draft = &f[0].2;
+    assert_eq!(draft.game, Game::Boxing);
+    assert_eq!(
+        draft.dive,
+        crate::model::draft::DiveDraft::default(),
+        "the desk's match is not carried"
+    );
+    assert_eq!(Some(draft.clone()), run(&s).pairs[0].draft.clone());
+}
+
+#[test]
 fn desk_work_pauses_finding() {
     let mut s = planning();
     act(&mut s, A::Start);
