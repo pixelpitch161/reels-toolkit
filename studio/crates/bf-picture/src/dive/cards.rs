@@ -2,8 +2,9 @@
 //!
 //! - the line-up card on bar 1 (the cover frame): both sides with VS and a coin that lands on beat 4 on the side that
 //!   starts, the red STAGE DIVE stamp and the requester's comment pinned as boxing's card draws it; a Free For All
-//!   lists every fighter in its drawn turn order instead. Each fighter lifts off the card and flies in an arc to its
-//!   start square, landing as turn 1 starts. Over the last bar the card comes back and the fighters still on the
+//!   lists every fighter in its drawn turn order instead. From beat 4 the card fades round its fighters, which leave
+//!   it one after another and fly in planned arcs to their start squares, clear of the card's words, of each other
+//!   and of the bar's pills, landing as turn 1 starts. Over the last bar the card comes back and the fighters still on the
 //!   stage fly back onto it, so the last frame meets frame 0;
 //! - the round card over the dimmed stage for a one on one's round card turn: ROUND 2 or 3 and the score;
 //! - the K.O. on the LED wall (in the world): gold, flashing K.O. as the last dive lands, then naming the winners
@@ -22,6 +23,7 @@ use bf_stagedive::power::What;
 use bf_stagedive::record::{Match, TurnPlay};
 
 use super::banner::{TOP_BAR, WALL_X, clip, wall_words};
+use super::camera::{CamKey, cam_at};
 use super::fighters::{Fighters, ring_radius, ring_width, seg};
 use super::hud::{
     Align, BAR_BG, GOLD, INK, Paint, RED, TOKEN_K, VS_GOLD, WHITE, bump, cut_to, ease, ease_out, note, screen,
@@ -33,6 +35,7 @@ use super::sprites::RequestArt;
 use super::stage::{Geo, LED_TOP};
 use crate::bold::opening::look::chat_card;
 use crate::bold::opening::{OpeningFx, clean, fit, mask, width};
+use crate::bold::px::Surface;
 use crate::camera::V3;
 use crate::config::{H, SAFE, W};
 use crate::img::Rgb8;
@@ -111,8 +114,8 @@ pub struct Cards {
     /// The side that opens.
     opener: u8,
     layout: Layout,
-    /// When each fighter lifts off the card.
-    lift: Vec<f64>,
+    /// Each fighter's flight off the card in bar 1.
+    flights: Vec<Flight>,
     /// A one on one's round cards: start, end, the round, the score.
     rounds: Vec<(f64, f64, u8, [u8; 2])>,
     /// The winners' side, what the K.O. calls them, and the team photo.
@@ -141,8 +144,15 @@ impl Cards {
         let fx = request.map(|r| (opening_fx(r, &names, colors), r.comment.clone()));
         let opener = m.order.first().copied().unwrap_or(0);
         let layout = layout(m, fx, &starts(&side_names, &sides, opener));
-        // they lift off the card one after another over beat 4, and all land as turn 1 starts
-        let lift = (0..n).map(|j| 3.0 * beat + 0.45 * beat * j as f64 / n as f64).collect();
+        // they lift off the card one after another from beat 4, and all land as turn 1 starts; until the flights are
+        // planned ([`Cards::plan_flights`]) on a straight line
+        let flights = (0..n)
+            .map(|j| Flight {
+                leave: leave_at(beat, j, n),
+                lift: 0.0,
+                side: 0.0,
+            })
+            .collect();
         let rounds = m
             .turns
             .iter()
@@ -187,7 +197,7 @@ impl Cards {
             side_names,
             opener,
             layout,
-            lift,
+            flights,
             rounds,
             winner: m.winner,
             win_name,
@@ -514,21 +524,124 @@ impl Cards {
         places: &Places,
         paint: &Paint,
     ) {
-        let (a, opening) = if t < self.bar {
-            (1.0 - seg(t, 3.5 * self.beat, 4.0 * self.beat), true)
-        } else if t >= self.last {
-            (ease(seg(t, self.last, self.last + self.beat)), false)
-        } else {
+        let Some((a, opening)) = self.line_up_a(t) else {
             return;
         };
         let (flying, on_card) = self.flyers(t, opening, cam, fighters, places);
         if a > 0.0 {
             self.card(img, log, t, a, opening, &on_card, paint);
         }
-        let mut pen = Pen::new(img, screen());
+        // under the bar, as the fighters on the stage are: a token landing on a square the bar's foot cuts slides
+        // under it, never over its pills
+        let mut under = UnderBar(img);
+        let mut pen = Pen::new(&mut under, screen());
         for (f, at, r) in flying {
             paint.ball(&mut pen, f, at, r, 1.0);
         }
+    }
+
+    /// How much of the line-up card shows at `t` and whether it is bar 1's (else the last bar's), if it is up: bar 1's
+    /// fades over the half beat after beat 3, so it is gone before the fighters it held reach the stage; over the last
+    /// bar it comes back over the first beat.
+    fn line_up_a(&self, t: f64) -> Option<(f64, bool)> {
+        if t < self.bar {
+            let from = self.fade_from();
+            Some((1.0 - seg(t, from, from + FADE * self.beat), true))
+        } else if t >= self.last {
+            Some((ease(seg(t, self.last, self.last + self.beat)), false))
+        } else {
+            None
+        }
+    }
+
+    /// When bar 1's line-up card starts to fade ([`FADE_FROM`]), in seconds: from then on its fighters are drawn whole
+    /// over it, waiting on their spots for their turn to leave.
+    fn fade_from(&self) -> f64 {
+        let from = if self.kind == MatchKind::FreeForAll {
+            FADE_FROM_FFA
+        } else {
+            FADE_FROM
+        };
+        from * self.beat
+    }
+
+    /// Fighter `f`'s token on its flight `fl` off the card in bar 1 at `t`, through the camera's view `cam`, to its
+    /// ball at `world` of radius `r` on the stage: its middle and radius on the screen. It waits on its spot until it
+    /// leaves.
+    fn opening_at(&self, f: usize, fl: Flight, t: f64, cam: &View, world: (f64, f64), r: f64) -> ((f64, f64), f64) {
+        let u = ease(seg(t, fl.leave, self.bar));
+        let (p, q) = (self.layout.spots[f], cam.at(world));
+        let (rp, rq) = (self.layout.r, r * cam.z);
+        let b = bump(u);
+        (
+            (p.0 + (q.0 - p.0) * u + fl.side * b, p.1 + (q.1 - p.1) * u - fl.lift * b),
+            rp + (rq - rp) * u * u,
+        )
+    }
+
+    /// Plans every fighter's flight off the line-up card in bar 1 so that, in every frame, its token with its ring
+    /// keeps clear of the card's words while the card shows and of the other tokens (flying or still on the card),
+    /// and never rises above both the top bar's foot and its landing, so it keeps off the bar's pills (stills N1,
+    /// R4). `keys` is the camera, `fighters` says where each lands.
+    ///
+    /// The fighters leave one after another in an order: fighter by fighter, each takes the first flight that is
+    /// clear of those planned before it and of those still waiting for their turn: straight before swerving to a
+    /// side, and for each swerve leaving at its turn, else a tenth of a beat later and so on, with an arc that lifts
+    /// it a little, none or more.
+    /// The orders tried are the fighters' own, the card's spots top to bottom and bottom to top, and the shortest and
+    /// longest flights first; the first order that keeps every flight clear is taken, else the one that comes nearest.
+    pub fn plan_flights(&mut self, keys: &[CamKey], fighters: &Fighters) {
+        let n = self.sides.len();
+        let plan = Plan::new(self, keys, fighters);
+        let spots = &self.layout.spots;
+        let far = |f: usize| {
+            plan.lands[f].map_or(0.0, |(w, _)| {
+                let q = plan.ticks.last().map_or(w, |(_, v, _)| v.at(w));
+                (q.0 - spots[f].0).hypot(q.1 - spots[f].1)
+            })
+        };
+        let by = |key: &dyn Fn(usize) -> f64| {
+            let mut o: Vec<usize> = (0..n).collect();
+            o.sort_by(|&a, &b| key(a).total_cmp(&key(b)));
+            o
+        };
+        let orders = [
+            (0..n).collect(),
+            by(&|f| spots[f].1 * 1000.0 + spots[f].0),
+            by(&|f| -spots[f].1 * 1000.0 + spots[f].0),
+            by(&far),
+            by(&|f| -far(f)),
+        ];
+        let mut best: Option<(f64, Vec<Flight>)> = None;
+        for order in &orders {
+            let (slack, flights) = plan.in_order(self, order);
+            if best.as_ref().is_none_or(|b| slack > b.0) {
+                best = Some((slack, flights));
+            }
+            if slack >= PLAN_GAP {
+                break;
+            }
+        }
+        if let Some((_, flights)) = best {
+            self.flights = flights;
+        }
+    }
+
+    /// The boxes of the words on bar 1's line-up card, as the card files them.
+    fn card_words(&self) -> Vec<[f64; 4]> {
+        let mut scratch: Rgb8 = crate::img::Img::new(W, H, 3);
+        let mut log = DrawLog::new();
+        let paint = Paint {
+            colors: &[],
+            rings: &[],
+            sprites: &[],
+        };
+        let none = vec![false; self.sides.len()];
+        self.card(&mut scratch, &mut log, self.fade_from(), 1.0, true, &none, &paint);
+        log.boxes
+            .iter()
+            .map(|b| [f64::from(b.x0), f64::from(b.y0), f64::from(b.x1), f64::from(b.y1)])
+            .collect()
     }
 
     /// The line-up card's fighters at `t` (`opening` in bar 1, else the last bar): each flying one's middle and
@@ -550,28 +663,28 @@ impl Cards {
             let Some((world, r)) = fighters.ball(f, if opening { self.bar } else { self.last }) else {
                 continue;
             };
-            let (from, to) = if opening {
-                (self.lift[f], self.bar)
-            } else {
-                if places.at(f, self.last).is_none() {
-                    continue;
+            if opening {
+                // off the card's fade on, the tokens are drawn whole: waiting on their spots, then flying
+                let wait = self.fade_from();
+                if t >= wait && t < self.bar {
+                    let (at, r) = self.opening_at(f, self.flights[f], t, cam, world, r);
+                    flying.push((f, at, r));
                 }
-                let b0 = self.last + 0.06 * f as f64;
-                (b0, b0 + 0.6 * self.bar)
-            };
-            let stage_at = cam.at(world);
-            let stage_r = r * cam.z;
+                *card = t < wait;
+                continue;
+            }
+            if places.at(f, self.last).is_none() {
+                continue;
+            }
+            let from = self.last + 0.06 * f as f64;
+            let to = from + 0.6 * self.bar;
             if t >= from && t < to {
                 let u = ease(seg(t, from, to));
-                let (p, q, rp, rq) = if opening {
-                    (self.layout.spots[f], stage_at, self.layout.r, stage_r)
-                } else {
-                    (stage_at, self.layout.spots[f], stage_r, self.layout.r)
-                };
+                let (p, q, rp, rq) = (cam.at(world), self.layout.spots[f], r * cam.z, self.layout.r);
                 let r = rp + (rq - rp) * u;
                 flying.push((f, fly_at(p, q, u, r), r));
             }
-            *card = if opening { t < from } else { t >= to };
+            *card = t >= to;
         }
         (flying, on_card)
     }
@@ -663,7 +776,7 @@ impl Cards {
             );
             note(log.as_deref_mut(), b, "VS");
             // the coin: tossed in place under VS (it swells as it flips, never reaching up to VS), it lands on the
-            // side that starts as beat 3 starts, so the starter's line stands a beat and a half before the card fades
+            // side that starts as beat 3 starts, so the starter's line stands a beat before the card fades
             let (c, r, sx, showing) = self.coin_at(t, opening);
             pen.ellipse(c, r * sx, r, INK, a);
             pen.ellipse(c, (r - 2.0) * sx, r - 2.0, side_col(showing), a);
@@ -823,16 +936,219 @@ const RING_GAP: f64 = 6.0;
 /// A fighter flying off or onto the line-up card: who, its middle and radius on the screen.
 type Flyer = (usize, (f64, f64), f64);
 
-/// A token flying between `p` and `q` (screen), `u` of the way, `r` its radius now: on a straight line lifted in an
-/// arc of [`FLY_LIFT`] at its top, but never so high that it or its ring reaches the top bar (its pills, R4).
+/// A token flying back onto the card over the last bar between `p` and `q` (screen), `u` of the way, `r` its radius
+/// now: on a straight line lifted in an arc of [`FLY_LIFT`] at its top, but never so high that it or its ring reaches
+/// the top bar (its pills, R4).
 fn fly_at(p: (f64, f64), q: (f64, f64), u: f64, r: f64) -> (f64, f64) {
     let y = p.1 + (q.1 - p.1) * u;
     let room = (y - TOP_BAR - RING_OUT * r - 1.0).max(0.0);
     (p.0 + (q.0 - p.0) * u, y - (FLY_LIFT * bump(u)).min(room))
 }
 
-/// How high a flying token's arc lifts it at its top, where the top bar leaves room.
+/// How high a token flying back onto the card lifts in its arc at its top, where the top bar leaves room.
 const FLY_LIFT: f64 = 70.0;
+
+/// A token's flight off the line-up card in bar 1 ([`Cards::plan_flights`]): when it leaves its spot, and how far
+/// its arc lifts it (up the screen) and swerves it (across) at its top, landing as turn 1 starts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Flight {
+    leave: f64,
+    lift: f64,
+    side: f64,
+}
+
+/// Bar 1's line-up card fades from beat 4 (3 beats in) over half a beat, so it is gone before the fighters land.
+/// A Free For All's (with no coin to toss) half a beat sooner, so its fighters can fly across where its names stood.
+const FADE_FROM: f64 = 3.0;
+const FADE_FROM_FFA: f64 = 2.5;
+const FADE: f64 = 0.5;
+/// The latest a token leaves the card, in beats: a flight takes at least 0.4 of a beat.
+const LAST_LEAVE: f64 = 3.6;
+/// The arcs a planned flight tries, most liked first: how far it lifts, then how far it swerves, at its top.
+const ARC_LIFTS: [f64; 3] = [20.0, 0.0, 40.0];
+const ARC_SIDES: [f64; 7] = [0.0, -24.0, 24.0, -48.0, 48.0, -72.0, 72.0];
+/// The checks a flight's plan makes, a second; and the least gap, in pixels, it keeps.
+const PLAN_FPS: f64 = 240.0;
+const PLAN_GAP: f64 = 1.0;
+
+/// When the `j`th of `n` fighters leaves the card at its turn: one after another over 0.45 of beat 4.
+fn leave_at(beat: f64, j: usize, n: usize) -> f64 {
+    (FADE_FROM + 0.45 * j as f64 / n as f64) * beat
+}
+
+/// A screen point.
+type Point = (f64, f64);
+/// A token's path over a plan's ticks: its middle and its ring's radius at each.
+type Path = Vec<(Point, f64)>;
+
+/// What a plan of the line-up's flights ([`Cards::plan_flights`]) checks them against.
+struct Plan {
+    /// The frames it checks: every [`PLAN_FPS`]th of a second while the tokens are off the card (so every frame at 30
+    /// and 60 a second), each with the camera's view and how much of the card shows.
+    ticks: Vec<(f64, View, f64)>,
+    /// Each fighter's ball as it lands on the stage: its world middle and radius.
+    lands: Vec<Option<((f64, f64), f64)>>,
+    /// The card's words.
+    words: Vec<[f64; 4]>,
+}
+
+impl Plan {
+    fn new(c: &Cards, keys: &[CamKey], fighters: &Fighters) -> Plan {
+        let ticks = ((c.fade_from() * PLAN_FPS).ceil() as u32..)
+            .map(|k| f64::from(k) / PLAN_FPS)
+            .take_while(|&t| t < c.bar)
+            .map(|t| {
+                let (cx, cy, z) = cam_at(keys, t);
+                (t, View::frame(cx, cy, z), c.line_up_a(t).map_or(0.0, |(a, _)| a))
+            })
+            .collect();
+        Plan {
+            ticks,
+            lands: (0..c.sides.len()).map(|f| fighters.ball(f, c.bar)).collect(),
+            words: c.card_words(),
+        }
+    }
+
+    /// Fighter `f`'s token on flight `fl`, tick by tick: its middle and its ring's radius.
+    fn path(&self, c: &Cards, f: usize, fl: Flight) -> Path {
+        let Some((world, r)) = self.lands[f] else {
+            return Vec::new();
+        };
+        self.ticks
+            .iter()
+            .map(|(t, v, _)| {
+                let (at, r) = c.opening_at(f, fl, *t, v, world, r);
+                (at, RING_OUT * r)
+            })
+            .collect()
+    }
+
+    /// The flights with the fighters leaving in `order`, each the first clear one (or the nearest) given those
+    /// before it, and the least gap any of them keeps (negative: some token meets something).
+    fn in_order(&self, c: &Cards, order: &[usize]) -> (f64, Vec<Flight>) {
+        let n = order.len();
+        let mut flights = c.flights.clone();
+        for (j, &f) in order.iter().enumerate() {
+            flights[f].leave = leave_at(c.beat, j, n);
+        }
+        let mut paths: Vec<Path> = Vec::new();
+        let mut least = f64::INFINITY;
+        for (j, &f) in order.iter().enumerate() {
+            if self.lands[f].is_none() {
+                continue;
+            }
+            let waiting: Vec<(f64, (f64, f64))> = order[j + 1..]
+                .iter()
+                .map(|&g| (flights[g].leave, c.layout.spots[g]))
+                .collect();
+            // a straight flight leaving late is liked better than a swerve: for each swerve, every leave, every lift
+            let first = flights[f].leave;
+            let leaves = move || {
+                (0..)
+                    .map(move |k| first + f64::from(k) * 0.1 * c.beat)
+                    .take_while(|&l| l <= LAST_LEAVE * c.beat + 1e-9)
+            };
+            let tries = ARC_SIDES.iter().flat_map(|&side| {
+                leaves().flat_map(move |leave| ARC_LIFTS.iter().map(move |&lift| Flight { leave, lift, side }))
+            });
+            let mut best: Option<(f64, Flight, Path)> = None;
+            for fl in tries {
+                let path = self.path(c, f, fl);
+                let s = self.slack(c, f, &path, &paths, &waiting);
+                let clear = s >= PLAN_GAP;
+                if best.as_ref().is_none_or(|b| s > b.0) {
+                    best = Some((s, fl, path));
+                }
+                if clear {
+                    break;
+                }
+            }
+            if let Some((s, fl, path)) = best {
+                least = least.min(s);
+                flights[f] = fl;
+                paths.push(path);
+            }
+        }
+        (least, flights)
+    }
+
+    /// How near fighter `f`'s token on `path` comes to what it must keep clear of: the card's words while it shows,
+    /// above both the bar's foot and its landing, the tokens on the `planned` paths, and the `waiting`
+    /// ones on their spots until they leave. Negative where it meets one.
+    fn slack(
+        &self,
+        c: &Cards,
+        f: usize,
+        path: &[(Point, f64)],
+        planned: &[Path],
+        waiting: &[(f64, (f64, f64))],
+    ) -> f64 {
+        let Some((world, r)) = self.lands[f] else {
+            return f64::INFINITY;
+        };
+        let wait_rr = RING_OUT * c.layout.r;
+        let mut least = f64::INFINITY;
+        for (k, &(at, rr)) in path.iter().enumerate() {
+            let (t, v, a) = &self.ticks[k];
+            if *a > 0.0 {
+                least = self.words.iter().fold(least, |m, b| m.min(box_gap(at, rr, b)));
+            }
+            let land_top = v.at(world).1 - RING_OUT * r * v.z;
+            least = least.min(at.1 - rr - land_top.min(TOP_BAR));
+            for other in planned {
+                let (o, orr) = other[k];
+                least = least.min((at.0 - o.0).hypot(at.1 - o.1) - rr - orr);
+            }
+            for &(_, o) in waiting.iter().filter(|w| *t < w.0) {
+                least = least.min((at.0 - o.0).hypot(at.1 - o.1) - rr - wait_rr);
+            }
+        }
+        least
+    }
+}
+
+/// The frame below the top bar's foot ([`TOP_BAR`]): what is drawn over the bar is left out.
+struct UnderBar<'a>(&'a mut Rgb8);
+
+impl UnderBar<'_> {
+    fn below(y: i32) -> bool {
+        f64::from(y) >= TOP_BAR
+    }
+}
+
+impl Surface for UnderBar<'_> {
+    fn size(&self) -> (usize, usize) {
+        self.0.size()
+    }
+    fn mix(&mut self, x: i32, y: i32, col: V3, a: f64) {
+        if Self::below(y) {
+            self.0.mix(x, y, col, a);
+        }
+    }
+    fn add(&mut self, x: i32, y: i32, col: V3, a: f64) {
+        if Self::below(y) {
+            self.0.add(x, y, col, a);
+        }
+    }
+    fn dim(&mut self, x: i32, y: i32, k: f64) {
+        if Self::below(y) {
+            self.0.dim(x, y, k);
+        }
+    }
+    fn grey(&mut self, x: i32, y: i32, k: f64) {
+        if Self::below(y) {
+            self.0.grey(x, y, k);
+        }
+    }
+}
+
+/// How far a ring round `c` of radius `rr` keeps from the box `b` (`[x0, y0, x1, y1]`, x1 and y1 one past its last
+/// pixel); negative where they meet.
+fn box_gap(c: (f64, f64), rr: f64, b: &[f64; 4]) -> f64 {
+    let dx = (b[0] - c.0).max(c.0 - b[2]).max(0.0);
+    let dy = (b[1] - c.1).max(c.1 - b[3]).max(0.0);
+    (dx * dx + dy * dy).sqrt() - rr
+}
 
 /// The largest ball radius whose rings keep [`RING_GAP`] apart at `step` from middle to middle.
 fn apart_r(step: f64) -> f64 {
@@ -1066,19 +1382,149 @@ mod tests {
         }
     }
 
+    /// The cards of `m` with their flights planned, the fighters and the camera, as the picture makes them.
+    fn planned(m: &Match, request: bool) -> (Cards, Fighters, Vec<CamKey>) {
+        let mut c = cards(m, request);
+        let mut fighters = Fighters::new(m, &Geo::new(m.stage));
+        let (from, until) = c.on_stage();
+        fighters.show_between(from, until);
+        let keys = cam_plan(m);
+        c.plan_flights(&keys, &fighters);
+        (c, fighters, keys)
+    }
+
+    /// N1: in bar 1 every token flying from the line-up card to its start square keeps its ring clear of the card's
+    /// words while the card shows (the side headings, FLUTES and TROMBONES, among them) and of every other token's
+    /// ring (flying, or still on the card), and draws nothing on the bar (its pills); all land on their squares as
+    /// turn 1 starts. Every kind: the fixtures, the cracking floor and the three still files, with and without a
+    /// request, at 60 and 30 frames a second.
+    #[test]
+    fn line_up_flights_keep_clear_of_the_words_the_tokens_and_the_pills() {
+        let stills = crate::dive::tests::still_matches();
+        let all: Vec<&Match> = matches()
+            .iter()
+            .chain([crate::dive::tests::cracking()])
+            .chain(stills.iter())
+            .collect();
+        let paint = Paint {
+            colors: &[],
+            rings: &[],
+            sprites: &[],
+        };
+        let (mut seen, mut least) = (0, f64::INFINITY);
+        for (i, m) in all.iter().enumerate() {
+            for request in [false, true] {
+                let (c, fighters, keys) = planned(m, request);
+                let places = Places::new(m);
+                let view = |t: f64| {
+                    let (cx, cy, z) = cam_at(&keys, t);
+                    View::frame(cx, cy, z)
+                };
+                // the card's words as it files them, the side headings among them
+                let mut scratch: Rgb8 = crate::img::Img::new(W, H, 3);
+                let mut log = DrawLog::new();
+                c.card(
+                    &mut scratch,
+                    &mut log,
+                    c.fade_from(),
+                    1.0,
+                    true,
+                    &vec![false; c.sides.len()],
+                    &paint,
+                );
+                if m.kind != MatchKind::FreeForAll {
+                    for name in &c.side_names {
+                        assert!(
+                            log.boxes.iter().any(|b| &b.info == name),
+                            "match {i}: no heading {name}"
+                        );
+                    }
+                }
+                let words: Vec<[f64; 4]> = log
+                    .boxes
+                    .iter()
+                    .map(|b| [f64::from(b.x0), f64::from(b.y0), f64::from(b.x1), f64::from(b.y1)])
+                    .collect();
+                for fps in [60u32, 30] {
+                    for t in (0..).map(|k| f64::from(k) / f64::from(fps)).take_while(|&t| t < c.bar) {
+                        let (a, opening) = c.line_up_a(t).unwrap();
+                        assert!(opening);
+                        let (flying, on_card) = c.flyers(t, true, &view(t), &fighters, &places);
+                        let mut tokens = flying.clone();
+                        if a > 0.0 {
+                            tokens.extend(
+                                (0..on_card.len())
+                                    .filter(|&f| on_card[f])
+                                    .map(|f| (f, c.layout.spots[f], c.layout.r)),
+                            );
+                        }
+                        for &(f, at, r) in &flying {
+                            let rr = RING_OUT * r;
+                            let say = format!(
+                                "match {i} (request {request}) at {t:.3}: fighter {f} at ({:.1}, {:.1}) r {r:.1}",
+                                at.0, at.1
+                            );
+                            if a > 0.0 {
+                                for b in &words {
+                                    let g = box_gap(at, rr, b);
+                                    assert!(g >= 0.0, "{say} on the card's words at {b:?}");
+                                    least = least.min(g);
+                                }
+                            }
+                            for &(o, p, q) in tokens.iter().filter(|o| o.0 != f) {
+                                let g = (at.0 - p.0).hypot(at.1 - p.1) - rr - RING_OUT * q;
+                                assert!(g >= 0.0, "{say} on fighter {o}'s ring at ({:.1}, {:.1})", p.0, p.1);
+                                least = least.min(g);
+                            }
+                            seen += 1;
+                        }
+                        // the bar, its pills among it, as it was: the line-up draws nothing over it
+                        if !flying.is_empty() {
+                            let mut img: Rgb8 = crate::img::Img::new(W, H, 3);
+                            c.draw_line_up(&mut img, &mut DrawLog::new(), t, &view(t), &fighters, &places, &paint);
+                            for y in 0..TOP_BAR as usize {
+                                for x in 0..W {
+                                    assert_eq!(
+                                        img.px(x, y),
+                                        [0, 0, 0],
+                                        "match {i} at {t:.3}: a token on the bar at ({x}, {y})"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+                // all leave once the card fades and land on their squares as turn 1 starts
+                let (end, _) = c.flyers(c.bar - 1e-9, true, &view(c.bar), &fighters, &places);
+                assert_eq!(end.len(), m.fighters.len(), "match {i}");
+                for (f, at, r) in end {
+                    let (w, rw) = fighters.ball(f, c.bar).unwrap();
+                    let (q, z) = (view(c.bar).at(w), view(c.bar).z);
+                    assert!(
+                        (at.0 - q.0).hypot(at.1 - q.1) < 0.01 && (r - rw * z).abs() < 0.01,
+                        "match {i}: fighter {f} lands at {at:?}, its square at {q:?}"
+                    );
+                }
+                assert!(c.flyers(c.bar, true, &view(c.bar), &fighters, &places).0.is_empty());
+                assert!(
+                    c.flights
+                        .iter()
+                        .all(|fl| fl.leave >= c.fade_from() - 1e-9 && fl.leave < c.bar)
+                );
+            }
+        }
+        eprintln!("flying tokens checked: {seen}, the least gap {least:.2} px");
+        assert!(seen > 2000, "{seen} flying tokens");
+    }
+
     /// R4: the line-up card's flying tokens, with their rings, never reach the top bar (its LV2, LV3 and LOW pills),
     /// flying off the card in bar 1 or back onto it over the last bar, at 60 frames a second.
     #[test]
     fn flying_tokens_keep_under_the_bar() {
         let mut seen = 0;
         for (i, m) in matches().iter().enumerate() {
-            let geo = Geo::new(m.stage);
-            let c = cards(m, i % 2 == 1);
-            let mut fighters = Fighters::new(m, &geo);
-            let (from, until) = c.on_stage();
-            fighters.show_between(from, until);
+            let (c, fighters, keys) = planned(m, i % 2 == 1);
             let places = Places::new(m);
-            let keys = cam_plan(m);
             let mut f = 0;
             while f64::from(f) / 60.0 < 61.0 {
                 let t = f64::from(f) / 60.0;

@@ -114,15 +114,17 @@ impl DivePicture {
         let geo = Geo::new(m.stage);
         let (colors, rings): (Vec<V3>, Vec<V3>) = (0..m.fighters.len()).map(|f| colours(&m, &art, f)).unzip();
         let cam = cam_plan(&m);
-        let cards = Cards::new(&m, &geo, &art.names, &colors, art.request.as_ref());
+        let mut cards = Cards::new(&m, &geo, &art.names, &colors, art.request.as_ref());
         let mut fighters = Fighters::new(&m, &geo);
         let (from, until) = cards.on_stage();
         fighters.show_between(from, until);
+        let top_bar = TopBar::new(&m, &art.names);
+        cards.plan_flights(&cam, &fighters);
         let banners = Banners::new(&m, &geo, &cam, &fighters);
         DivePicture {
             layers: Layers::new(&geo),
             places: Places::new(&m),
-            top_bar: TopBar::new(&m, &art.names),
+            top_bar,
             cards,
             fighters,
             floor: FloorMarks::new(&m, &geo),
@@ -1225,7 +1227,7 @@ pub(super) mod tests {
 
     /// The matches of the three still files (stills-check: squads seed 65, Free For All seed 179, one on one seed 3),
     /// as their fight files set them up.
-    fn still_matches() -> Vec<Match> {
+    pub(crate) fn still_matches() -> Vec<Match> {
         let set = |kind: Kind, sides: &[&[&str]], start: Formation, bpm: f64, seed: u64| {
             let names: Vec<Vec<String>> = sides
                 .iter()
