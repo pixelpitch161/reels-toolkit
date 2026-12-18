@@ -308,11 +308,7 @@ impl History {
             })
         };
         // rows are kept in the order they were first made, so "before this" is "earlier in the list"
-        let at = self
-            .fights
-            .iter()
-            .position(&same)
-            .unwrap_or(self.fights.len());
+        let at = self.fights.iter().position(&same).unwrap_or(self.fights.len());
         self.fights
             .iter()
             .enumerate()
