@@ -54,6 +54,63 @@ pub enum Pair {
     Missing(String),
 }
 
+/// What a request's fight asks for (`split_match`): the names as it writes them, in its order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Asked {
+    /// Two fighters: "Flute vs Tuba", "Flute and Tuba".
+    Pair(String, String),
+    /// Two teams of two: "Flute and Tuba vs Horn and Clarinet" (mixed pairs).
+    Teams([String; 2], [String; 2]),
+    /// Three or more fighters in any other arrangement (a Free For All).
+    Many(Vec<String>),
+}
+
+impl Asked {
+    /// Every name, in the order the fight writes them.
+    pub fn names(&self) -> Vec<&str> {
+        match self {
+            Asked::Pair(a, b) => vec![a, b],
+            Asked::Teams(left, right) => left.iter().chain(right).map(String::as_str).collect(),
+            Asked::Many(names) => names.iter().map(String::as_str).collect(),
+        }
+    }
+
+    /// The pair key: the first two names, for two teams their two leads.
+    pub fn pair(&self) -> [&str; 2] {
+        match self {
+            Asked::Pair(a, b) => [a, b],
+            Asked::Teams(left, right) => [&left[0], &right[0]],
+            Asked::Many(names) => [&names[0], &names[1]],
+        }
+    }
+
+    /// Each name with the corner a pick of it means: a team's names their side, many fighters' only the pair's.
+    fn corners(&self) -> Vec<(&str, usize)> {
+        match self {
+            Asked::Teams(left, right) => (left.iter().map(|n| (n.as_str(), 0)))
+                .chain(right.iter().map(|n| (n.as_str(), 1)))
+                .collect(),
+            Asked::Pair(..) | Asked::Many(_) => {
+                let [a, b] = self.pair();
+                vec![(a, 0), (b, 1)]
+            }
+        }
+    }
+}
+
+/// The fighters a request names beyond its pair: roster names, or a name as the request writes it when the roster
+/// lacks it (the row is then Missing it).
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum Extra {
+    /// A plain pair request.
+    #[default]
+    None,
+    /// Two teams: the left lead's partner, then the right lead's (mixed pairs' places, in order).
+    Partners([String; 2]),
+    /// Many fighters: the third on (a Free For All's places, in order).
+    Others(Vec<String>),
+}
+
 /// One person's ask.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ask {
@@ -72,7 +129,10 @@ pub struct RequestRow {
     /// As the sheet writes it: "French Horn vs Trombone".
     pub fight: String,
     pub kind: RequestKind,
+    /// The pair: the queue's and the history's key (for two teams their leads, for many fighters the first two).
     pub pair: Pair,
+    /// The fighters a Stage Dive request names beyond its pair (Task 23a).
+    pub extra: Extra,
     /// How many people asked.
     pub people: u32,
     pub asks: Vec<Ask>,
@@ -172,28 +232,31 @@ pub fn parse_requests(json: &str, roster: &Roster) -> Result<(Vec<RequestRow>, u
 /// A row as read, with its fighters found in `roster`; `None` for a row with no fight.
 fn row_from(r: RowIn, roster: &Roster) -> Option<RequestRow> {
     let fight = r.fight.map(|f| f.trim().to_string()).filter(|f| !f.is_empty())?;
-    let halves = split_fight(&fight);
-    let pair = match &halves {
-        None => Pair::Missing(fight.clone()),
-        Some((a, b)) => match (roster_name(a, roster), roster_name(b, roster)) {
-            (Some(a), Some(b)) => Pair::Fighters([a, b]),
-            (None, _) => Pair::Missing(a.clone()),
-            (_, None) => Pair::Missing(b.clone()),
-        },
+    let asked = split_match(&fight);
+    let known = |name: &str| roster_name(name, roster).unwrap_or_else(|| name.to_string());
+    let (pair, extra) = match &asked {
+        None => (Pair::Missing(fight.clone()), Extra::None),
+        Some(asked) => {
+            let missing = asked.names().into_iter().find(|n| roster_name(n, roster).is_none());
+            let pair = match missing {
+                Some(name) => Pair::Missing(name.to_string()),
+                None => Pair::Fighters(asked.pair().map(known)),
+            };
+            let extra = match asked {
+                Asked::Pair(..) => Extra::None,
+                Asked::Teams(left, right) => Extra::Partners([known(&left[1]), known(&right[1])]),
+                Asked::Many(names) => Extra::Others(names[2..].iter().map(|n| known(n)).collect()),
+            };
+            (pair, extra)
+        }
     };
     let side_of = |pick: &str| -> Option<usize> {
-        let (a, b) = halves.as_ref()?;
         // (a name that is no fighter's is none, and two of those are not the same one)
         let fighter = roster_name(pick, roster);
         let named =
             |half: &str| squeeze(half) == squeeze(pick) || (fighter.is_some() && fighter == roster_name(half, roster));
-        if named(a) {
-            Some(0)
-        } else if named(b) {
-            Some(1)
-        } else {
-            None
-        }
+        let corners = asked.as_ref()?.corners();
+        corners.into_iter().find(|(name, _)| named(name)).map(|(_, side)| side)
     };
     let asks: Vec<Ask> = r
         .asks
@@ -210,6 +273,7 @@ fn row_from(r: RowIn, roster: &Roster) -> Option<RequestRow> {
         kind: RequestKind::from_sheet(&r.kind),
         fight,
         pair,
+        extra,
         asks,
         last_asked: r.last_asked.trim().to_string(),
         example: r.example,
@@ -227,6 +291,88 @@ pub fn split_fight(fight: &str) -> Option<(String, String)> {
         return None;
     }
     Some((words[..at].join(" "), words[at + 1..].join(" ")))
+}
+
+/// What a fight asks for (Task 23a): its names, split at "vs", "vs.", "v" or "v." between spaces (as `split_fight`)
+/// and joined by "and", "&", "+" or ",", in any case and spacing. Two names are a pair; "vs" between two sides of
+/// exactly two names each is two teams; three or more names in any other arrangement (a 2 v 1, three sides, a
+/// list) are many. `None` for fewer than two names, or a side with none.
+pub fn split_match(text: &str) -> Option<Asked> {
+    let spaced: String = text
+        .chars()
+        .flat_map(|c| match c {
+            ',' | '&' | '+' => vec![' ', c, ' '],
+            _ => vec![c],
+        })
+        .collect();
+    let mut sides: Vec<Vec<String>> = vec![Vec::new()];
+    let mut name: Vec<&str> = Vec::new();
+    let end_name = |name: &mut Vec<&str>, sides: &mut Vec<Vec<String>>| {
+        if !name.is_empty() {
+            sides.last_mut().expect("a side").push(name.join(" "));
+            name.clear();
+        }
+    };
+    for word in spaced.split_whitespace() {
+        match word.to_lowercase().as_str() {
+            "vs" | "vs." | "v" | "v." => {
+                end_name(&mut name, &mut sides);
+                sides.push(Vec::new());
+            }
+            "and" | "&" | "+" | "," => end_name(&mut name, &mut sides),
+            _ => name.push(word),
+        }
+    }
+    end_name(&mut name, &mut sides);
+    if sides.iter().any(Vec::is_empty) {
+        return None;
+    }
+    let teams = matches!(sides.as_slice(), [left, right] if left.len() == 2 && right.len() == 2);
+    let mut names = sides.concat();
+    match names.len() {
+        0 | 1 => None,
+        2 => {
+            let b = names.pop()?;
+            let a = names.pop()?;
+            Some(Asked::Pair(a, b))
+        }
+        _ if teams => {
+            let [left, right]: [Vec<String>; 2] = sides.try_into().ok()?;
+            Some(Asked::Teams(left.try_into().ok()?, right.try_into().ok()?))
+        }
+        _ => Some(Asked::Many(names)),
+    }
+}
+
+/// Why a Stage Dive request (one naming two teams or three or more fighters, all in the app) cannot be started, in
+/// a sentence: more fighters than a Free For All holds, or a fighter with no Stage Dive row. `None` when it can,
+/// and for any other row.
+pub fn dive_refusal(row: &RequestRow) -> Option<String> {
+    let Pair::Fighters(pair) = &row.pair else {
+        return None;
+    };
+    let extra: &[String] = match &row.extra {
+        Extra::None => return None,
+        Extra::Partners(partners) => partners,
+        Extra::Others(others) => others,
+    };
+    let names: Vec<&String> = pair.iter().chain(extra).collect();
+    // (a Free For All holds six: bf_core::fightfile::FREE_FOR_ALL)
+    if names.len() > bf_core::fightfile::FREE_FOR_ALL.1 {
+        return Some(format!(
+            "A Stage Dive holds six fighters at most, and this request names {}.",
+            names.len()
+        ));
+    }
+    (names.into_iter())
+        .find(|name| bf_stagedive::kit::kit(name).is_none())
+        .map(|name| format!("{} can't play Stage Dive yet.", crate::wording::display_name(name)))
+}
+
+/// Whether `row` can be started: its pair is two different fighters in the app and, for a Stage Dive request,
+/// `dive_refusal` has nothing against it.
+pub fn can_start(row: &RequestRow) -> bool {
+    matches!(&row.pair, Pair::Fighters(p) if p[0] != p[1]) && dive_refusal(row).is_none()
 }
 
 /// The roster name of the fighter `name` stands for: its roster name, its name as listed or as shown ("French
@@ -324,6 +470,7 @@ mod tests {
                 fight: "Flute vs Tuba".to_string(),
                 kind: RequestKind::Rematch,
                 pair: Pair::Fighters(["FLUTE".to_string(), "TUBA".to_string()]),
+                extra: Extra::None,
                 people: 3,
                 asks: vec![
                     Ask {
@@ -412,6 +559,161 @@ mod tests {
         assert_eq!(split_fight("vs Tuba"), None);
         assert_eq!(split_fight("Tuba vs"), None);
         assert_eq!(split_fight("Flute versus Tuba"), None);
+    }
+
+    fn s(text: &str) -> String {
+        text.to_string()
+    }
+
+    fn many(names: &[&str]) -> Asked {
+        Asked::Many(names.iter().map(|n| s(n)).collect())
+    }
+
+    #[test]
+    fn split_match_reads_teams_and_many() {
+        let pair = Asked::Pair(s("Flute"), s("Tuba"));
+        // Every separator reads as today's splitter reads "vs", in any case and spacing.
+        for text in [
+            "Flute vs Tuba",
+            "flute VS. Tuba",
+            "Flute v Tuba",
+            "Flute V. Tuba",
+            "Flute and Tuba",
+            "Flute AND Tuba",
+            "Flute & Tuba",
+            "Flute&Tuba",
+            "Flute + Tuba",
+            "Flute+Tuba",
+            "Flute, Tuba",
+            "Flute,Tuba",
+            "  Flute   ,  Tuba ",
+        ] {
+            let want = if text.trim().starts_with("flute") {
+                Asked::Pair(s("flute"), s("Tuba"))
+            } else {
+                pair.clone()
+            };
+            assert_eq!(split_match(text), Some(want), "{text}");
+        }
+        assert_eq!(
+            split_match("  French   Horn   vs   Bari  Sax "),
+            Some(Asked::Pair(s("French Horn"), s("Bari Sax")))
+        );
+        // Two sides of exactly two names each: teams.
+        let teams = Asked::Teams([s("Flute"), s("Tuba")], [s("French Horn"), s("Clarinet")]);
+        for text in [
+            "Flute and Tuba vs French Horn and Clarinet",
+            "Flute & Tuba VS French Horn + Clarinet",
+            "Flute, Tuba v. French Horn, Clarinet",
+            "Flute+Tuba vs French Horn&Clarinet",
+        ] {
+            assert_eq!(split_match(text), Some(teams.clone()), "{text}");
+        }
+        // Three or more names in any other arrangement: many, in order.
+        let three = many(&["Flute", "Tuba", "Horn"]);
+        for text in [
+            "Flute, Tuba and Horn",
+            "Flute, Tuba, and Horn",
+            "Flute & Tuba + Horn",
+            "Flute vs Tuba vs Horn",
+            "Flute and Tuba vs Horn",
+            "Flute vs Tuba and Horn",
+        ] {
+            assert_eq!(split_match(text), Some(three.clone()), "{text}");
+        }
+        assert_eq!(
+            split_match("Flute, Tuba, Horn, Clarinet"),
+            Some(many(&["Flute", "Tuba", "Horn", "Clarinet"])),
+            "four names with no vs are no teams"
+        );
+        assert_eq!(
+            split_match("Flute and Tuba and Oboe vs Horn and Clarinet"),
+            Some(many(&["Flute", "Tuba", "Oboe", "Horn", "Clarinet"])),
+            "three against two"
+        );
+        assert_eq!(
+            split_match("Flute and Tuba vs Horn and Clarinet vs Oboe and Piano"),
+            Some(many(&["Flute", "Tuba", "Horn", "Clarinet", "Oboe", "Piano"])),
+            "three sides"
+        );
+        // Not a match: one name, or a side with no names.
+        for text in [
+            "",
+            "Battle royale",
+            "Flute and",
+            ", Flute",
+            "vs Tuba",
+            "Tuba vs",
+            "Flute and Tuba vs",
+            "Flute versus Tuba",
+        ] {
+            assert_eq!(split_match(text), None, "{text}");
+        }
+        // A name that is no fighter's leaves the row Missing that name, the first in the fight's order.
+        let json = r#"{"requests":[
+            {"fight":"Flute and Kazoo vs Horn and Theremin"},
+            {"fight":"Flute, Tuba and Kazoo"},
+            {"fight":"Flute and Tuba"}
+        ]}"#;
+        let (rows, _) = parse_requests(json, &sample::roster()).unwrap();
+        assert_eq!(rows[0].pair, Pair::Missing(s("Kazoo")));
+        assert_eq!(rows[1].pair, Pair::Missing(s("Kazoo")));
+        assert_eq!(rows[2].pair, Pair::Fighters([s("FLUTE"), s("TUBA")]));
+        assert_eq!(rows[2].extra, Extra::None, "two names joined by and are a plain pair");
+    }
+
+    #[test]
+    fn a_team_request_keeps_its_leads_as_the_pair_and_its_partners() {
+        let json = r#"{"requests":[{"fight":"Flute and Tuba vs French Horn & Clarinet","kind":"Other idea",
+            "asks":[{"handle":"@sample_one","pick":"Clarinet"},{"handle":"@sample_two","pick":"tuba"},
+                    {"handle":"@sample_three","pick":"Flute and Tuba"}]}]}"#;
+        let (rows, _) = parse_requests(json, &sample::roster()).unwrap();
+        let row = &rows[0];
+        assert_eq!(row.kind, RequestKind::OtherIdea, "the sheet's kind as it is");
+        assert_eq!(row.pair, Pair::Fighters([s("FLUTE"), s("HORN")]), "the two leads");
+        assert_eq!(row.extra, Extra::Partners([s("TUBA"), s("CLARINET")]));
+        let picks: Vec<Option<usize>> = row.asks.iter().map(|a| a.pick).collect();
+        assert_eq!(picks, [Some(1), Some(0), None], "a pick of a partner is its side");
+    }
+
+    #[test]
+    fn a_many_request_keeps_its_first_two_as_the_pair_and_the_others() {
+        let json = r#"{"requests":[{"fight":"Flute, Tuba, French Horn and Clarinet","kind":"New",
+            "asks":[{"handle":"@sample_one","pick":"Tuba"},{"handle":"@sample_two","pick":"Clarinet"}]}]}"#;
+        let (rows, _) = parse_requests(json, &sample::roster()).unwrap();
+        let row = &rows[0];
+        assert_eq!(row.pair, Pair::Fighters([s("FLUTE"), s("TUBA")]));
+        assert_eq!(row.extra, Extra::Others(vec![s("HORN"), s("CLARINET")]));
+        let picks: Vec<Option<usize>> = row.asks.iter().map(|a| a.pick).collect();
+        assert_eq!(picks, [Some(1), None], "only the pair are corners");
+        // The pair key still reads the history by the fight as written.
+        assert_eq!(state_of(row, &History::default()), RequestState::Open);
+    }
+
+    #[test]
+    fn a_stage_dive_request_says_why_it_cannot_start() {
+        let mut roster = sample::roster();
+        let mut kazoo = roster.fighters[0].clone();
+        kazoo.name = s("KAZOO");
+        kazoo.display = s("Kazoo");
+        roster.fighters.push(kazoo);
+        let json = r#"{"requests":[
+            {"fight":"Flute, Tuba, Horn, Oboe, Piano, Organ and Harp"},
+            {"fight":"Flute and Kazoo vs Horn and Tuba"},
+            {"fight":"Flute, Tuba, Horn, Oboe, Piano and Organ"},
+            {"fight":"Flute vs Kazoo"}
+        ]}"#;
+        let (rows, _) = parse_requests(json, &roster).unwrap();
+        assert_eq!(
+            dive_refusal(&rows[0]).as_deref(),
+            Some("A Stage Dive holds six fighters at most, and this request names 7.")
+        );
+        assert_eq!(
+            dive_refusal(&rows[1]).as_deref(),
+            Some("Kazoo can't play Stage Dive yet.")
+        );
+        assert_eq!(dive_refusal(&rows[2]), None, "six is a Free For All");
+        assert_eq!(dive_refusal(&rows[3]), None, "a plain pair is no Stage Dive request");
     }
 
     /// A pick is the corner it names. One that names no fighter of the fight is no pick, also when the fight's other

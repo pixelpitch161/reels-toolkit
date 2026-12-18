@@ -4,8 +4,10 @@
 //! {time ago}", Refresh at the right), the problem line under it when the last fetch failed, then the search field
 //! ("Search requests") and the four filter chips with their counts, then the rows in a scroll area. A row is 46
 //! tall: the pair as fighter bars and names, New or Rematch, Made when a video of it waits to be ticked, and at the
-//! right "{n} asked · last {date}"; under it the health line. The open row grows to show each ask as "@handle (YT):
-//! words" with the pick, the rematch line, and "Make this video" with its Enter cap.
+//! right "{n} asked · last {date}"; under it the health line. A request naming two teams or three or more fighters
+//! (Task 23a) shows its fight as written in place of the pair. The open row grows to show each ask as "@handle (YT):
+//! words" with the pick, the rematch line (for a Stage Dive request that cannot start, why), and "Make this video"
+//! with its Enter cap.
 //!
 //! The drawer pushes `RequestSearch`, `FilterRequests`, `SelectRequest`, `RefreshRequests` and `StartRequest` (the
 //! button). Enter is the desk's key (`desk::keys`). A row is also a drag source: dropped on the desk
@@ -19,7 +21,9 @@ use egui::{
 };
 
 use crate::model::health::line;
-use crate::model::requests::{Pair, RequestKind, RequestRow, RequestState, split_fight, state_of};
+use crate::model::requests::{
+    Extra, Pair, RequestKind, RequestRow, RequestState, can_start, dive_refusal, split_fight, state_of,
+};
 use crate::state::requests::{RequestFilter, ago};
 use crate::state::{Action, ViewModel};
 use crate::theme::{
@@ -160,7 +164,13 @@ fn ask_words(vm: &ViewModel, row: &RequestRow, ask: &crate::model::requests::Ask
     if let (Some(side), Some(names)) = (ask.pick, sides(vm, row))
         && let Some((name, _)) = names.get(side)
     {
-        text.push_str(&format!(" · picks {name}"));
+        match &row.extra {
+            // a pick of a team is its side: the lead and the partner
+            Extra::Partners(partners) => {
+                text.push_str(&format!(" · picks {name} and {}", shown(vm, &partners[side])));
+            }
+            Extra::None | Extra::Others(_) => text.push_str(&format!(" · picks {name}")),
+        }
     }
     text
 }
@@ -375,7 +385,7 @@ fn head_words(ui: &mut Ui, vm: &ViewModel, row: &RequestRow, open: bool) {
         let left_w = (w - right_w - 12.0).max(0.0);
         ui.allocate_ui_with_layout(vec2(left_w, 18.0), Layout::left_to_right(Align::Center), |ui| {
             ui.set_min_width(left_w);
-            match sides(vm, row) {
+            match sides(vm, row).filter(|_| row.extra == Extra::None) {
                 Some([(a, ca), (b, cb)]) => {
                     fighter_bar(ui, ca, 14.0);
                     plain(ui, RichText::new(a).font(name_font.clone()).color(name_colour));
@@ -421,18 +431,18 @@ fn open_part(ui: &mut Ui, vm: &ViewModel, row: &RequestRow, i: usize, out: &mut 
         vec2(w, crate::theme::CONTROL_H),
         Layout::left_to_right(Align::Center),
         |ui| {
-            if let Some(words) = last_time(vm, row) {
+            let refusal = dive_refusal(row);
+            if let Some(words) = refusal.clone().or_else(|| last_time(vm, row)) {
                 plain(ui, RichText::new(words).font(small()).color(MUTED));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 key_cap(ui, "Enter");
-                let can = matches!(&row.pair, Pair::Fighters(p) if p[0] != p[1]);
-                if can {
+                if can_start(row) {
                     if buttons::boxed(ui, MAKE).clicked() {
                         out.push(Action::StartRequest(i));
                     }
                 } else {
-                    buttons::disabled(ui, MAKE, CANT_START);
+                    buttons::disabled(ui, MAKE, refusal.as_deref().unwrap_or(CANT_START));
                 }
             });
         },

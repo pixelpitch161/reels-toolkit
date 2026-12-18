@@ -183,7 +183,7 @@ impl AppState {
     }
 
     /// The next roll of the dice's seed: the music seed and how many times the dice were rolled.
-    fn next_roll(&mut self) -> u64 {
+    pub(super) fn next_roll(&mut self) -> u64 {
         self.dice_rolls += 1;
         self.vm.draft.music_seed ^ self.dice_rolls.wrapping_mul(0x9e37_79b9_7f4a_7c15)
     }
@@ -287,7 +287,7 @@ impl AppState {
 
 /// The kind, a head count or the stage changed: the fighters start again from the start chosen (the kind's own when
 /// it has not that one, ruling 9), the dice rolled again from `roll`, squares moved by hand back at their start.
-fn reshaped(d: &mut DiveDraft, roll: u64) {
+pub(super) fn reshaped(d: &mut DiveDraft, roll: u64) {
     let choice = d.choice().unwrap_or(StartChoice::of_kind(d.kind)[0]);
     d.start_from(choice, roll);
 }

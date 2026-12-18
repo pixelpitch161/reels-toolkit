@@ -9,7 +9,8 @@
 //! - The rows are read against the roster, so a list that comes before the roster is shown once it arrives.
 //! - `StartRequest` opens a new draft for a request: the one picking its pair makes (`request_draft`), with the
 //!   request's handles, comment, pick and count, at the handicap its pair's health check found (`health.rs`).
-//!   `NextRequest` starts the first open one whose pair is in the app and is not Can't make.
+//!   A request naming two teams or three or more fighters (Task 23a) starts as a Stage Dive instead (`dive_request`).
+//!   `NextRequest` starts the first open one that can start and is not Can't make.
 //!   Whether a request is open, made or done follows the history (`model::requests::state_of`).
 
 use std::fmt;
@@ -20,8 +21,11 @@ use super::fight::{first_bass_of, pair_start};
 use super::{AppState, Effect};
 use crate::model::Notice;
 use crate::model::draft::{Draft, Request};
+use crate::model::draft::{Kind, Place};
 use crate::model::history::History;
-use crate::model::requests::{Pair, RequestKind, RequestRow, RequestState, check_list, parse_requests, state_of};
+use crate::model::requests::{
+    Extra, Pair, RequestKind, RequestRow, RequestState, can_start, check_list, parse_requests, state_of,
+};
 
 /// How often the list is fetched again, in seconds.
 pub const REFRESH_EVERY: u64 = 1_800;
@@ -383,9 +387,11 @@ impl AppState {
         self.paired_draft(pair).0
     }
 
-    /// `StartRequest(i)`: a new draft for row `i` when its two fighters are in the app (two different ones): the
-    /// request names the row's fight, every handle, the example comment (else the first ask's words) and its pick,
-    /// and how many asked. The row is the one open in the drawer, and the Requests drawer closes over the fights.
+    /// `StartRequest(i)`: a new draft for row `i` when it can start (`can_start`: two different fighters in the app,
+    /// and for a Stage Dive request nothing `dive_refusal` names): the request names the row's fight, every handle,
+    /// the example comment (else the first ask's words) and its pick, and how many asked. A Stage Dive request sets
+    /// the desk to the match it asks for (`dive_request`). The row is the one open in the drawer, and the Requests
+    /// drawer closes over the fights.
     pub(super) fn start_request(&mut self, i: usize, fx: &mut Vec<Effect>) {
         let Some(row) = self.vm.requests.rows.get(i).cloned() else {
             return;
@@ -393,12 +399,19 @@ impl AppState {
         let Pair::Fighters(pair) = &row.pair else {
             return;
         };
-        if pair[0] == pair[1] || self.vm.roster.is_none() {
+        if !can_start(&row) || self.vm.roster.is_none() {
             return;
         }
         let (mut draft, notice) = self.paired_draft(pair);
-        // A pair this version checked starts at the handicap found, with its figures when fed the same (`health.rs`).
-        let checked = self.checked_start(pair, &draft);
+        let checked = if row.extra == Extra::None {
+            // A pair this version checked starts at the handicap found, with its figures when fed the same
+            // (`health.rs`).
+            self.checked_start(pair, &draft)
+        } else {
+            let roll = self.next_roll();
+            dive_request(&mut draft, &row.extra, roll);
+            None
+        };
         if let Some((handicap, _)) = &checked {
             draft.handicap = *handicap;
         }
@@ -418,17 +431,48 @@ impl AppState {
         }
     }
 
-    /// `NextRequest`: starts the first request, in the list's order, that is open, whose pair is in the app and that
-    /// this version's health check does not call Can't make.
+    /// `NextRequest`: starts the first request, in the list's order, that is open, that can start (`can_start`) and
+    /// that this version's health check does not call Can't make.
     pub(super) fn next_request(&mut self, fx: &mut Vec<Effect>) {
         let history = &self.vm.history;
-        let next = self.vm.requests.rows.iter().position(|row| {
-            matches!(&row.pair, Pair::Fighters(p) if p[0] != p[1])
-                && state_of(row, history) == RequestState::Open
-                && !self.cant_make(row)
-        });
+        let next = self
+            .vm
+            .requests
+            .rows
+            .iter()
+            .position(|row| can_start(row) && state_of(row, history) == RequestState::Open && !self.cant_make(row));
         if let Some(i) = next {
             self.start_request(i, fx);
         }
     }
+}
+
+/// A Stage Dive request's match on `draft` (Task 23a, ruling 65): the desk on Stage Dive with no handicap, the kind
+/// the request asks for (two teams: mixed pairs; many fighters: a Free For All of that many), and its other names in
+/// the places in order, each locked so an auto fill never replaces a requested fighter. The fighters start again
+/// from the start chosen, as when the sheet changes the kind (the kind's own when it does not have it; a roll of the
+/// dice from `roll`).
+fn dive_request(draft: &mut Draft, extra: &Extra, roll: u64) {
+    let names: &[String] = match extra {
+        Extra::None => return,
+        Extra::Partners(partners) => partners,
+        Extra::Others(others) => others,
+    };
+    draft.game = bf_core::fightfile::Game::StageDive;
+    draft.handicap = [1.0, 1.0];
+    let d = &mut draft.dive;
+    match extra {
+        Extra::Partners(_) => d.kind = Kind::Pairs,
+        _ => {
+            d.kind = Kind::FreeForAll;
+            d.players = u8::try_from(names.len() + 2).unwrap_or(u8::MAX);
+        }
+    }
+    d.places = (names.iter())
+        .map(|name| Place {
+            name: Some(name.clone()),
+            locked: true,
+        })
+        .collect();
+    super::match_sheet::reshaped(d, roll);
 }

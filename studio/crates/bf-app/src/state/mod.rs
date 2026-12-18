@@ -1269,6 +1269,8 @@ mod desk_tests;
 // The desk's state tests by part: the frame and timeline, the recipe and cards, the drawers and Episodes, and the
 // three views (they share `tests`'s helpers, which are `pub(super)`).
 #[cfg(test)]
+mod dive_request_tests;
+#[cfg(test)]
 mod drawer_tests;
 #[cfg(test)]
 mod frame_tests;

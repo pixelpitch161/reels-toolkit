@@ -17,7 +17,7 @@ use crate::model::JobId;
 use crate::model::draft::Draft;
 use crate::model::health::{self, Health};
 use crate::model::history::{History, RequestLink};
-use crate::model::requests::{Pair, RequestKind, RequestRow, RequestState, split_fight, state_of};
+use crate::model::requests::{Extra, Pair, RequestKind, RequestRow, RequestState, split_fight, state_of};
 
 /// How far a run may go on its own (the trust dial).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -419,12 +419,16 @@ pub struct PlanRow {
     pub why: Option<String>,
 }
 
-/// The plan's rows: the open requests (no video made for them yet) in the request list's order, Other ideas left
-/// out. Fair, Uneven, Unchecked and Checking pairs can be ticked; Can't make and Not in the app cannot.
+/// The plan's rows: the open requests (no video made for them yet) in the request list's order, Other ideas and
+/// Stage Dive requests (two teams, three or more fighters: Task 23a) left out. Fair, Uneven, Unchecked and Checking pairs can be ticked; Can't make and Not in the app cannot.
 pub fn plan_rows(rows: &[RequestRow], history: &History, health: impl Fn(&RequestRow) -> Health) -> Vec<PlanRow> {
     rows.iter()
         .enumerate()
-        .filter(|(_, row)| row.kind != RequestKind::OtherIdea && state_of(row, history) == RequestState::Open)
+        .filter(|(_, row)| {
+            row.kind != RequestKind::OtherIdea
+                && row.extra == Extra::None
+                && state_of(row, history) == RequestState::Open
+        })
         .map(|(index, row)| {
             let fighters = match &row.pair {
                 Pair::Fighters(f) => Some(f.clone()),
@@ -763,7 +767,7 @@ mod tests {
     }
     use crate::model::health::{self, Health};
     use crate::model::history::{FightDetails, FightRecord, History, RequestLink, VideoFacts};
-    use crate::model::requests::{Pair, RequestKind, RequestRow};
+    use crate::model::requests::{Extra, Pair, RequestKind, RequestRow};
 
     fn s(text: &str) -> String {
         text.to_string()
@@ -949,6 +953,7 @@ mod tests {
             fight: s(fight),
             kind,
             pair,
+            extra: Extra::None,
             people: 2,
             asks: Vec::new(),
             last_asked: String::new(),
