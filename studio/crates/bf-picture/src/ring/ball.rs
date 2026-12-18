@@ -13,7 +13,7 @@ use super::{PictureCtx, bayer};
 use crate::camera::{Cam, V3};
 use crate::config::{H, W};
 use crate::img::Img;
-use crate::look::GlassPx;
+use crate::look::{BallSprite, GlassPx, Tint};
 use crate::np;
 use crate::scene::{self, R_BALL as R};
 use crate::sprite::{self, SpriteKey};
@@ -130,92 +130,35 @@ pub(crate) struct BoxingGlass<'p> {
     pub t: f64,
 }
 
-impl GlassHooks for BoxingGlass<'_> {
+impl<'p> GlassHooks<'p> for BoxingGlass<'p> {
     fn glass_px(&mut self, px: &GlassPx, inner: &mut [f64; 3]) {
         for l in &self.p.looks {
             l.ball_glass(self.p, self.k, self.st, self.t, px, inner);
         }
     }
 
-    fn instrument(&mut self, arr: &mut Img<f32>, b: &GlassBall) {
+    fn sprite(&mut self, rp: f64, roll: f64) -> BallSprite<'p> {
         let (p, k, st, t) = (self.p, self.k, self.st, self.t);
-        let (s, rp, roll, glow, sink) = (b.s, b.rp, b.roll, b.glow, b.sink);
-        let sunk = sink != 0.0;
         // the instrument
         let (yc, sw, _) = p.view[k];
         let yaw = yc + sw * dmath::sin(1.25 * st.p[0] + 0.45 * st.p[1]);
-        let over = p.looks[k].ball_sprite(p, k, st, t, rp, yaw);
-        let spr = match &over {
-            Some(o) => o.sprite.clone(),
-            None => p.sprite(k, rp * p.looks[k].sprite_k(), yaw, roll),
-        };
-        // Python reads the sprite's height for both sides and its fourth channel as the alpha: a sprite that is not
-        // square RGBA is a look's bug (numpy would cut it or raise). A debug build stops; a release build draws
-        // the ball without it.
-        debug_assert!(
-            spr.c == 4 && spr.w == spr.h,
-            "fighter {k}'s sprite is {} x {} with {} channels, not square RGBA",
-            spr.w,
-            spr.h,
-            spr.c
-        );
-        if spr.c == 4 && spr.w == spr.h {
-            let sn = spr.h as i32;
-            let (sx0, sy0) = (round_i32(s.0).wrapping_sub(sn / 2), round_i32(s.1).wrapping_sub(sn / 2));
-            let (ax0, ay0) = (sx0.max(0), sy0.max(0));
-            let (ax1, ay1) = (
-                sx0.saturating_add(sn).min(W as i32),
-                sy0.saturating_add(sn).min(H as i32),
-            );
-            if ax1 > ax0 && ay1 > ay0 {
-                let (w, h) = ((ax1 - ax0) as usize, (ay1 - ay0) as usize);
-                // lit = sub[..., :3].astype(np.float32) * (1.06 + 0.3 * glow)
-                let tint = over.as_ref().and_then(|o| o.tint.as_ref());
-                // the looks' changes to it (opt-in `ball_lit`), after the tint
-                let lits: Vec<_> = p.looks.iter().filter_map(|l| l.ball_lit(p, k, st, t)).collect();
-                // a numpy-scalar glow makes the whole of `lit` float64, the sink's factor too (ruling M3-R37); a
-                // tint is written for a float32 picture, so under one the float64 product is rounded to float32 first
-                let wide = st.glow_np && tint.is_none() && lits.is_empty();
-                let mut lit: Img<f32> = Img::new(w, h, 3);
-                for yy in 0..h {
-                    for xx in 0..w {
-                        let src = spr.px((ax0 - sx0) as usize + xx, (ay0 - sy0) as usize + yy);
-                        let dst = lit.px_mut(xx, yy);
-                        for ch in 0..3 {
-                            dst[ch] = if wide {
-                                lit_wide(src[ch], glow, sink)
-                            } else if st.glow_np {
-                                lit_wide(src[ch], glow, 0.0)
-                            } else {
-                                lit_narrow(src[ch], glow)
-                            };
-                        }
-                    }
-                }
-                if let Some(tint) = tint {
-                    tint(&mut lit);
-                }
-                for l in &lits {
-                    l(&mut lit);
-                }
-                if sunk && !wide {
-                    let dark = (1.0 - 0.72 * sink) as f32;
-                    for v in &mut lit.data {
-                        *v *= dark;
-                    }
-                }
-                for yy in 0..h {
-                    for xx in 0..w {
-                        if spr.px((ax0 - sx0) as usize + xx, (ay0 - sy0) as usize + yy)[3] > 0 {
-                            let dst = arr.px_mut(ax0 as usize + xx, ay0 as usize + yy);
-                            for (d, &v) in dst.iter_mut().zip(lit.px(xx, yy)) {
-                                *d = np::clip_f32(v, 0.0, 255.0);
-                            }
-                        }
-                    }
-                }
-            }
+        match p.looks[k].ball_sprite(p, k, st, t, rp, yaw) {
+            Some(o) => o,
+            None => BallSprite {
+                sprite: p.sprite(k, rp * p.looks[k].sprite_k(), yaw, roll),
+                tint: None,
+            },
         }
+    }
+
+    fn lits(&mut self) -> Vec<Tint<'p>> {
+        let (p, k, st, t) = (self.p, self.k, self.st, self.t);
+        // the looks' changes to it (opt-in `ball_lit`), after the tint
+        p.looks.iter().filter_map(|l| l.ball_lit(p, k, st, t)).collect()
+    }
+
+    fn after_sprite(&mut self, arr: &mut Img<f32>, s: (f64, f64), rp: f64) {
+        let (p, k, st, t) = (self.p, self.k, self.st, self.t);
         // the looks' drawing over the sprite (opt-in `ball_after_sprite`)
         for l in &p.looks {
             l.ball_after_sprite(p, k, st, t, arr, s, rp);
@@ -243,13 +186,20 @@ pub(crate) struct GlassBall {
     pub air_bias: f64,
 }
 
-/// What [`paint`] asks while it draws a ball, in this order: `glass_px` for every pixel of its inside, then
-/// `instrument` once (between the glass and the rim).
-pub(crate) trait GlassHooks {
+/// What [`paint`] asks while it draws a ball, in this order: `glass_px` for every pixel of its inside; `sprite`
+/// once; `lits` once, when the sprite is square RGBA and some of it is on the frame; `after_sprite` once (between
+/// the instrument and the rim). Boxing's order of its looks' hooks: `ball_glass`; `ball_sprite` (else the cached
+/// sprite); `ball_lit`; `ball_after_sprite`.
+pub(crate) trait GlassHooks<'a> {
     /// A look's change to the inner glass at one pixel of the inside (Boxing: every look's `ball_glass`).
     fn glass_px(&mut self, px: &GlassPx, inner: &mut [f64; 3]);
-    /// The instrument and what is drawn over it, on the frame.
-    fn instrument(&mut self, arr: &mut Img<f32>, b: &GlassBall);
+    /// The instrument for a ball of radius `rp` px and roll `roll`, square RGBA, and its tint (Boxing: the look's
+    /// `ball_sprite`, else `PictureCtx::sprite` at `rp * sprite_k` with the yaw wobble).
+    fn sprite(&mut self, rp: f64, roll: f64) -> BallSprite<'a>;
+    /// Changes to the lit sprite after its tint (Boxing: every look's `ball_lit`).
+    fn lits(&mut self) -> Vec<Tint<'a>>;
+    /// Drawing over the instrument, before the rim (Boxing: every look's `ball_after_sprite`).
+    fn after_sprite(&mut self, arr: &mut Img<f32>, s: (f64, f64), rp: f64);
 }
 
 /// The patch a ball of centre `s` and half size `ri` covers: its corner `(x0, y0)` and its part on a `w x h` frame
@@ -269,7 +219,7 @@ pub(crate) fn patch(s: (f64, f64), ri: i32, w: usize, h: usize) -> Option<(i32, 
 }
 
 /// A glass ball's pixels, lifted from `draw_ball` (`kit/picture.py`): the glass cells and their light bands, the
-/// instrument (`hooks.instrument`), the rim, the dark edge, the highlight and the depth, into the `float32` picture
+/// instrument sprite lit by `1.06 + 0.3 glow` (`hooks.sprite`, `hooks.lits`, `hooks.after_sprite`), the rim, the dark edge, the highlight and the depth, into the `float32` picture
 /// `arr` and the depth buffer `dep` (the same size). Returns `(s, rp)`.
 pub(crate) fn paint(
     arr: &mut Img<f32>,
@@ -347,8 +297,79 @@ pub(crate) fn paint(
             px[ch] = (f64::from(px[ch] * 0.12f32) + inner[ch] * 0.88) as f32;
         }
     }
-    // the instrument, and what the looks draw over it
-    hooks.instrument(arr, b);
+    // the instrument
+    let roll = b.roll;
+    let over = hooks.sprite(rp, roll);
+    let spr = over.sprite.clone();
+    // Python reads the sprite's height for both sides and its fourth channel as the alpha: a sprite that is not
+    // square RGBA is a look's bug (numpy would cut it or raise). A debug build stops; a release build draws
+    // the ball without it.
+    debug_assert!(
+        spr.c == 4 && spr.w == spr.h,
+        "a ball's sprite is {} x {} with {} channels, not square RGBA",
+        spr.w,
+        spr.h,
+        spr.c
+    );
+    if spr.c == 4 && spr.w == spr.h {
+        let sn = spr.h as i32;
+        let (sx0, sy0) = (round_i32(s.0).wrapping_sub(sn / 2), round_i32(s.1).wrapping_sub(sn / 2));
+        let (ax0, ay0) = (sx0.max(0), sy0.max(0));
+        let (ax1, ay1) = (
+            sx0.saturating_add(sn).min(arr.w as i32),
+            sy0.saturating_add(sn).min(arr.h as i32),
+        );
+        if ax1 > ax0 && ay1 > ay0 {
+            let (w, h) = ((ax1 - ax0) as usize, (ay1 - ay0) as usize);
+            // lit = sub[..., :3].astype(np.float32) * (1.06 + 0.3 * glow)
+            let tint = over.tint.as_ref();
+            // the looks' changes to it (opt-in `ball_lit`), after the tint
+            let lits = hooks.lits();
+            // a numpy-scalar glow makes the whole of `lit` float64, the sink's factor too (ruling M3-R37); a
+            // tint is written for a float32 picture, so under one the float64 product is rounded to float32 first
+            let wide = b.glow_np && tint.is_none() && lits.is_empty();
+            let mut lit: Img<f32> = Img::new(w, h, 3);
+            for yy in 0..h {
+                for xx in 0..w {
+                    let src = spr.px((ax0 - sx0) as usize + xx, (ay0 - sy0) as usize + yy);
+                    let dst = lit.px_mut(xx, yy);
+                    for ch in 0..3 {
+                        dst[ch] = if wide {
+                            lit_wide(src[ch], glow, sink)
+                        } else if b.glow_np {
+                            lit_wide(src[ch], glow, 0.0)
+                        } else {
+                            lit_narrow(src[ch], glow)
+                        };
+                    }
+                }
+            }
+            if let Some(tint) = tint {
+                tint(&mut lit);
+            }
+            for l in &lits {
+                l(&mut lit);
+            }
+            if sunk && !wide {
+                let dark = (1.0 - 0.72 * sink) as f32;
+                for v in &mut lit.data {
+                    *v *= dark;
+                }
+            }
+            for yy in 0..h {
+                for xx in 0..w {
+                    if spr.px((ax0 - sx0) as usize + xx, (ay0 - sy0) as usize + yy)[3] > 0 {
+                        let dst = arr.px_mut(ax0 as usize + xx, ay0 as usize + yy);
+                        for (d, &v) in dst.iter_mut().zip(lit.px(xx, yy)) {
+                            *d = np::clip_f32(v, 0.0, 255.0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // the looks' drawing over the sprite (opt-in `ball_after_sprite`)
+    hooks.after_sprite(arr, s, rp);
     // the rim, the dark edge and the highlight
     let rc: [f64; 3] = std::array::from_fn(|ch| {
         let v = col[ch] * (0.9 + 0.5 * glow) + 50.0 * glow;
