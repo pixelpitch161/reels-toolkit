@@ -46,7 +46,7 @@ const AROUND: f64 = BALL_R;
 /// How far round each point of a shot's way an aim frames, in page units: the shot's head as it flies there.
 const HEAD: f64 = 10.0;
 /// How much closer the camera comes as it follows a shot, at most.
-const PUSH: f64 = 0.15;
+pub(crate) const PUSH: f64 = 0.15;
 /// How much closer it punches in on the hit.
 const PUNCH: f64 = 0.12;
 /// How far a special's later hits must lie from where the camera looks for it to hop to them, in page units.
