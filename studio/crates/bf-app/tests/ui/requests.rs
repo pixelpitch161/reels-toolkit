@@ -6,7 +6,7 @@
 
 use bf_app::fixtures::drawers::{self, FETCH_FAILED, LONG_COMMENT, NOW};
 use bf_app::screens::{desk, requests};
-use bf_app::state::requests::RequestFilter;
+use bf_app::state::requests::{Clock, RequestFilter};
 use bf_app::state::{Action, AppState, ViewModel};
 use egui::accesskit::Role;
 use egui::{Rect, Ui, pos2, vec2};
@@ -26,7 +26,8 @@ pub(crate) struct Slot {
 }
 
 /// A harness of `size` drawing `draw` each frame over a state showing `vm`: the desk's keys first, then the slot
-/// in the whole window; what they push is logged, then dispatched. The time the drawers count from is [`NOW`].
+/// in the whole window; what they push is logged, then dispatched. The time the drawers count from, and the state's
+/// clock, is [`NOW`] (13 December 2026, 21:00 UTC: never 1:00 to 6:00 AM in the Americas or in Europe).
 pub(crate) fn slot_harness<'a>(
     size: (f32, f32),
     vm: ViewModel,
@@ -50,10 +51,11 @@ fn harness_with<'a>(
     desk_keys: bool,
     mut draw: impl FnMut(&mut Ui, &ViewModel, &mut Vec<Action>) + 'a,
 ) -> Harness<'a, Slot> {
-    let slot = Slot {
-        state: AppState::showing(vm),
-        log: Vec::new(),
-    };
+    // The state's clock stands at NOW too, never the PC's: the usual run's Start by itself (Every night, from 1:00
+    // to 6:00 AM local) would otherwise start a run in the middle of a test run at night.
+    let mut state = AppState::showing(vm);
+    state.set_clock(Clock::new(|| NOW));
+    let slot = Slot { state, log: Vec::new() };
     let mut harness = Harness::builder()
         .with_size(vec2(size.0, size.1))
         .with_pixels_per_point(1.0)
