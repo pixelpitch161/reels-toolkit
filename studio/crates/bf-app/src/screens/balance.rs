@@ -125,11 +125,7 @@ pub(crate) fn controls(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let w = COLUMN_W.min(area.width()).max(0.0).floor();
     let left = (area.center().x - w / 2.0).round();
     // A kit pair's series line gets a row of its own in the handicap block, clear of the numbers (US1).
-    let series = vm
-        .roster
-        .as_ref()
-        .and_then(|r| r.series_handicap(&vm.draft.fighters))
-        .is_some();
+    let series = vm.series_handicap().is_some();
     let series_h = if series { SERIES_ROW } else { 0.0 };
     let hist_h = (area.height() - FIXED_H - series_h).clamp(HIST_MIN, HIST_MAX).floor();
     let column = Rect::from_min_max(
@@ -465,8 +461,7 @@ fn handicap(ui: &mut Ui, vm: &ViewModel, w: f32, out: &mut Vec<Action>) {
     let note = take(ui, w, SMALL_H);
     text_in(ui, note, Align::Min, NOTE, small(), MUTED);
     // a kit pair: its series handicap, and the way back to it
-    let series = vm.roster.as_ref().and_then(|r| r.series_handicap(&vm.draft.fighters));
-    if let Some(series) = series {
+    if let Some(series) = vm.series_handicap() {
         ui.add_space(ROW_GAP);
         let row = take(ui, w, CONTROL_H);
         let back = vm.draft.handicap != series && !running;

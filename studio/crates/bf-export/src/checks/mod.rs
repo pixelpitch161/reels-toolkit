@@ -10,6 +10,10 @@
 //! | [`loudness`] | `kit/checks.py loudness()` | always (the kit measures it and sets no limit) |
 //! | [`flash`] | `reelkit/flashcheck.py analyse()` | no second holds more than 3 general flashes |
 //! | [`loop_picture`], [`loop_audio`] | `reelkit/loopcheck.py` | the loop point is the file boundary |
+//! | [`bar::hits_on_grid`], [`bar::ko_in_window`] | (Bar Fight's own) | every hit on the beat grid; the K.O. between 0:49 and 0:53 |
+//!
+//! A Bar Fight video passes the same checks on its page and its sound, but the focus, with its own two after them
+//! ([`bar::pre_render`]).
 //!
 //! Stage Dive's own checks (the K.O. window, the pushes on the beat grid, its loudness and levels) are in [`dive`].
 //!
@@ -40,6 +44,7 @@ use bf_sound::wav::sample_i16;
 use bf_story::Story;
 
 pub mod band;
+pub mod bar;
 pub mod dive;
 pub mod evenout;
 pub mod flash;
@@ -64,7 +69,8 @@ pub(crate) const SRF: f64 = bf_sound::SR as f64;
 /// What one check found.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CheckResult {
-    /// The check: `focus`, `safezone`, `levels`, `band`, `loudness`, `flash`, `loop_picture` or `loop_audio`.
+    /// The check: `focus`, `safezone`, `levels`, `band`, `loudness`, `flash`, `loop_picture` or `loop_audio`; for a
+    /// Bar Fight also `hits_on_grid` or `ko_in_window`; for the finished file one of [`crate::probe`]'s `mp4_` checks.
     pub name: &'static str,
     /// Whether the video may be saved as far as this check goes.
     pub pass: bool,
@@ -249,11 +255,36 @@ impl BandPlan {
     /// `bf_content::validate` uses.
     pub fn of(ff: &FightFile) -> Result<BandPlan, ContentError> {
         bf_content::validate(ff)?;
-        // validate() has checked all of these; the errors below cannot happen after it
+        // validate() has checked all that of_checked() reads; its errors cannot happen after it
+        BandPlan::of_checked(ff, &ff.music.arrangement, bf_content::fighter_buses(ff)?)
+    }
+
+    /// The plan of the Bar Fight `ff`: each side's bus beside the theme's Composed band, which always plays a Bar
+    /// Fight whatever the file's arrangement says ([`bf_content::bar_fighter_buses`]), and that band's buses. It is
+    /// measured by ear ([`BandPlan::composed`]), with the Band and Volume sliders' floor as boxing's.
+    ///
+    /// # Errors
+    /// The file is no Bar Fight this app can play (as [`bf_content::bar_fighter_buses`] says), or names a fighter it
+    /// has no sound for.
+    pub fn of_bar(ff: &FightFile) -> Result<BandPlan, ContentError> {
+        // bar_fighter_buses has checked the file and its theme
+        let buses = bf_content::bar_fighter_buses(ff)?;
+        BandPlan::of_checked(ff, bf_content::themes::COMPOSED, buses)
+    }
+
+    /// The plan of the fight file `ff` once its game has checked the file: the fighters on `buses` (left corner
+    /// first) with their parts' bands, beside the bed of the theme's `arrangement` (its buses, then `fx`), measured by
+    /// ear when that is the Composed arrangement, with the floor the Band and Volume sliders set. Boxing and Bar Fight
+    /// both make their plan here, so the band and what counts as over it are worked out the same way for both games.
+    ///
+    /// # Errors
+    /// The theme or the arrangement is not in this app, the options do not fit the theme, or a fighter has no part in
+    /// the score: [`bf_content::validate`] rules all of these out, [`bf_content::bar_fighter_buses`] all but the last.
+    fn of_checked(ff: &FightFile, arrangement: &str, buses: [String; 2]) -> Result<BandPlan, ContentError> {
+        let [a, b] = buses;
         let missing = |what: &str| ContentError::Sound(format!("the fight file's {what} has no sound in this app"));
         let theme = bf_content::themes::theme(&ff.music.theme).ok_or_else(|| missing("theme"))?;
-        let bed = theme.bed(&ff.music.arrangement, &theme.options_of(ff)?)?;
-        let [a, b] = bf_content::fighter_buses(ff)?;
+        let bed = theme.bed(arrangement, &theme.options_of(ff)?)?;
         let part = |k: usize, bus: String| -> Result<(String, (f64, f64)), ContentError> {
             let name = ff.fighters.get(k).ok_or_else(|| missing("fighter list"))?;
             let sound = bf_content::fighters::sound(name, k, ff).ok_or_else(|| missing("fighter"))?;
@@ -264,7 +295,7 @@ impl BandPlan {
         Ok(BandPlan {
             sounds: [part(0, a)?, part(1, b)?],
             bed_buses,
-            composed: ff.music.arrangement == bf_content::themes::COMPOSED,
+            composed: arrangement == bf_content::themes::COMPOSED,
             floor: -ff.music.band_level.unwrap_or(0.0).max(0.0)
                 - ff.music.tuning.values().map(|t| -t.level).fold(0.0, f64::max),
         })
@@ -419,17 +450,81 @@ fn pre_render_with(
     workers: usize,
     cancel: &AtomicBool,
 ) -> Option<Vec<CheckResult>> {
-    let cancelled = || cancel.load(Ordering::SeqCst);
-    let nf = pic.nf();
-    let fps = show.grid.fps;
     let cfg = &pic.ctx().cfg;
     let rec = &pic.ctx().rec;
-    let (f0, f1) = flash_span(
+    let span = flash_span(
         show,
         story,
         [rec.move_shown(0, &cfg[0].low.name), rec.move_shown(1, &cfg[1].low.name)],
     );
-    let (f0, f1) = (f0.min(nf), f1.min(nf));
+    let (frames, sound) = check_frames(draw_frame, pic.nf(), show.grid.fps, span, workers, cancel, || {
+        // the sound checks and the camera maths, beside the frames
+        let master = as_wav16(&st.master);
+        in_turn(
+            &[
+                &|| focus(pic),
+                &|| levels(&master),
+                &|| band_of(st, show, plan),
+                &|| loudness(&master, show),
+                &|| loop_audio(&master),
+            ],
+            cancel,
+        )
+    })?;
+    let [focus_r, levels_r, band_r, loudness_r, loop_audio_r]: [CheckResult; 5] = sound.try_into().ok()?;
+    Some(vec![
+        focus_r,
+        frames.safezone,
+        levels_r,
+        band_r,
+        loudness_r,
+        frames.flash,
+        frames.loop_picture,
+        loop_audio_r,
+    ])
+}
+
+/// The checks `checks`, one after another on this thread, or `None` as soon as `cancel` is set (looked at before
+/// each).
+pub(crate) fn in_turn(checks: &[&dyn Fn() -> CheckResult], cancel: &AtomicBool) -> Option<Vec<CheckResult>> {
+    let mut out = Vec::with_capacity(checks.len());
+    for check in checks {
+        if cancel.load(Ordering::SeqCst) {
+            return None;
+        }
+        out.push(check());
+    }
+    Some(out)
+}
+
+/// What the picture checks found in the frames [`check_frames`] drew.
+pub(crate) struct FrameChecks {
+    pub(crate) safezone: CheckResult,
+    pub(crate) flash: CheckResult,
+    pub(crate) loop_picture: CheckResult,
+}
+
+/// The picture checks of a video of `nf` frames at `fps`, with `beside` (the sound checks) run on this thread
+/// meanwhile, and what `beside` gave.
+///
+/// The frames the picture checks need (a frame every 0.25 s for the safe zone, the frames `span` for the flashes,
+/// the last 5 s and the first second for the loop) are drawn once by `draw_frame`, on `workers` threads (at least
+/// one); the results do not depend on `workers`. A frame that cannot be drawn (a panic) fails the checks that
+/// needed it, with the frame named.
+///
+/// `None` when `beside` gives `None`, or once `cancel` is set: it is looked at before each frame is started, and
+/// `beside` looks at it itself ([`in_turn`]).
+pub(crate) fn check_frames<T>(
+    draw_frame: &(dyn Fn(usize) -> (Rgb8, DrawLog) + Sync),
+    nf: usize,
+    fps: u32,
+    span: (usize, usize),
+    workers: usize,
+    cancel: &AtomicBool,
+    beside: impl FnOnce() -> Option<T>,
+) -> Option<(FrameChecks, T)> {
+    let cancelled = || cancel.load(Ordering::SeqCst);
+    let (f0, f1) = (span.0.min(nf), span.1.min(nf));
     let safe = safezone::frames(nf, fps);
     let nt = ((loopcheck::TAIL_S * f64::from(fps)) as usize).min(nf);
     let nh = ((loopcheck::HEAD_S * f64::from(fps)) as usize).min(nf);
@@ -457,7 +552,7 @@ fn pre_render_with(
     };
     let next = AtomicUsize::new(0);
     let drawn: Mutex<BTreeMap<usize, Result<Drawn, String>>> = Mutex::new(BTreeMap::new());
-    let sound = std::thread::scope(|s| {
+    let beside = std::thread::scope(|s| {
         for _ in 0..workers.max(1) {
             s.spawn(|| {
                 loop {
@@ -471,29 +566,13 @@ fn pre_render_with(
                 }
             });
         }
-        // the sound checks and the camera maths, beside the frames
-        let master = as_wav16(&st.master);
-        let checks: [&dyn Fn() -> CheckResult; 5] = [
-            &|| focus(pic),
-            &|| levels(&master),
-            &|| band_of(st, show, plan),
-            &|| loudness(&master, show),
-            &|| loop_audio(&master),
-        ];
-        let mut out = Vec::with_capacity(checks.len());
-        for check in checks {
-            if cancelled() {
-                return None;
-            }
-            out.push(check());
-        }
-        Some(out)
+        beside()
     });
     if cancelled() {
         return None;
     }
     let mut drawn = drawn.into_inner().unwrap_or_else(|e| e.into_inner());
-    let [focus_r, levels_r, band_r, loudness_r, loop_audio_r]: [CheckResult; 5] = sound?.try_into().ok()?;
+    let beside = beside?;
 
     // The first frame of `frames` that could not be drawn, as the failed result of the check `name`.
     let broken = |name: &'static str, title: &str, frames: &[usize]| -> Option<CheckResult> {
@@ -551,16 +630,12 @@ fn pre_render_with(
         let (tail, head) = pics.split_at(nt.min(pics.len()));
         loopcheck::loop_picture_at(tail, head, fps as usize)
     });
-    Some(vec![
-        focus_r,
-        safe_r,
-        levels_r,
-        band_r,
-        loudness_r,
-        flash_r,
-        loop_r,
-        loop_audio_r,
-    ])
+    let frames = FrameChecks {
+        safezone: safe_r,
+        flash: flash_r,
+        loop_picture: loop_r,
+    };
+    Some((frames, beside))
 }
 
 #[cfg(test)]

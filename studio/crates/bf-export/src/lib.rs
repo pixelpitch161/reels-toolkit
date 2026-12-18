@@ -8,12 +8,14 @@
 //! | [`probe`] | the checks of the finished file ([`verify_mp4`]) |
 //! | [`output`] | the output folder: its name ([`folder_name`]), the temporary folder, the files beside the video |
 //! | [`job`] | the whole render job ([`run_job`]) |
+//! | [`bar_job`] | the render job of a Bar Fight ([`run_bar_job`]): boxing's stages, folder and encode for the page |
 //! | [`dive_job`] | a Stage Dive's render job ([`run_dive_job`]) |
 
 use std::fmt;
 
 use bf_content::ContentError;
 
+pub mod bar_job;
 pub mod checks;
 pub mod dive_job;
 pub mod encode;
@@ -22,6 +24,9 @@ pub mod job;
 pub mod output;
 pub mod probe;
 
+pub use self::bar_job::run_bar_job;
+#[cfg(feature = "test-support")]
+pub use self::bar_job::run_bar_job_using;
 pub use self::checks::{BandPlan, CheckResult, Kept, pre_render, pre_render_keeping};
 pub use self::dive_job::{dive_pre_render, run_dive_job};
 #[cfg(feature = "test-support")]

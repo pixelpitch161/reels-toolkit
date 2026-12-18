@@ -8,6 +8,7 @@ use bf_app::model::shortlist::SearchState;
 use bf_app::model::story::{self, StoryTag};
 use bf_app::screens::{cards, more};
 use bf_app::state::{Action, ViewModel};
+use bf_core::fightfile::Game;
 use egui::accesskit::Role;
 use egui::{Key, Rect, Ui};
 use egui_kittest::Harness;
@@ -52,7 +53,7 @@ fn cards_show_frames_tags_and_ribbon() {
     assert!(has(&harness, "Fights"));
     assert!(has(&harness, &format!("{fits} fit of 893 checked")));
     assert!(has(&harness, &format!("All {fits}")));
-    for tag in StoryTag::ALL {
+    for &tag in story::tags_for(Game::Boxing) {
         let n = rows.iter().filter(|s| s.fits && story::tags(s).contains(&tag)).count();
         let short = if tag == StoryTag::LastSecondSwing {
             "Last-second"
@@ -86,8 +87,9 @@ fn tag_chips_filter_the_cards() {
     let _gpu = gpu();
     let vm = recipe::cards();
     let rows = vm.shortlist.rows.clone();
-    let tag = StoryTag::ALL
-        .into_iter()
+    let tag = story::tags_for(Game::Boxing)
+        .iter()
+        .copied()
         .max_by_key(|t| rows.iter().filter(|s| s.fits && story::tags(s).contains(t)).count())
         .unwrap();
     let with: Vec<u64> = rows
@@ -330,7 +332,7 @@ fn music_more_says_where_the_tempo_is_set() {
 fn header_controls(vm: &ViewModel) -> Vec<String> {
     let fits: Vec<_> = vm.shortlist.rows.iter().filter(|s| s.fits).collect();
     let mut names = vec![format!("All {}", fits.len())];
-    for tag in StoryTag::ALL {
+    for &tag in story::tags_for(Game::Boxing) {
         let n = fits.iter().filter(|s| story::tags(s).contains(&tag)).count();
         let short = if tag == StoryTag::LastSecondSwing {
             "Last-second"

@@ -82,6 +82,7 @@ pub struct Args {
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
     let parts = chosen(a)?;
     let ff = load_fight(&a.fight)?;
+    crate::boxing_only(&ff, &a.fight, "bench")?;
     if let Some(out) = &a.out
         && std::fs::metadata(out).is_ok_and(|m| !m.is_dir())
     {

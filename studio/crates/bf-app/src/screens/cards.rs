@@ -5,12 +5,14 @@
 //! holds the tag chips ("All 60", "Comeback 9", ..., "Starred 2"); its line
 //! wraps when they do not fit, and the cards start under it. The cards are two to a row when the panel is 640 wide
 //! or more, else one. A card shows its three frames (grey boxes while they are drawn, none when they failed),
-//! "{Winner} wins by {hp} HP · K.O. {m:ss.s}", its story tags, its ribbon on the pair's scale and a star. A click
+//! "{Winner} wins by {hp} HP · K.O. {m:ss.s}" ("· K.O. turn {n}" in a Bar Fight), its story tags, its ribbon on the
+//! pair's scale (a Bar Fight's turn strip) and a star; the tag chips are its game's (`story::tags_for`). A click
 //! selects it (its take loads, `SelectSeed`); Enter and S are the desk's keys (`screens::desk::keys`). Each frame the
 //! panel pushes `CardsShown` with the seeds on screen when one of them has no pictures asked for yet, so only the
 //! cards in view are drawn. Before the search starts the panel says what it waits for: the balance, the owner
 //! (the pair the app opened with), or that the pair cannot fight, and why.
 
+use bf_core::fightfile::Game;
 use egui::accesskit::Role;
 use egui::{
     Align, Label, Layout, Rect, Response, RichText, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder,
@@ -27,7 +29,7 @@ use crate::theme::{
 };
 use crate::widgets::buttons;
 use crate::widgets::chips::picture;
-use crate::widgets::ribbon;
+use crate::widgets::{ribbon, turn_strip};
 use crate::wording;
 
 /// The panel's padding, the header's height and the gap between cards.
@@ -65,17 +67,24 @@ pub fn columns_for(width: f32) -> usize {
     if width >= TWO_COLUMNS_FROM { 2 } else { 1 }
 }
 
-/// A card's result line: "Flute wins by 4 HP · K.O. 0:50.8", or "No K.O." for a fight with none.
+/// A card's result line: "Flute wins by 4 HP · K.O. 0:50.8", or "No K.O." for a fight with none. A Bar Fight's
+/// names its K.O. turn: "Trumpet wins by 412 HP · K.O. turn 13".
 pub fn result_words(s: &StoryView, names: &[String; 2]) -> String {
     match (
         s.winner.filter(|&w| w < 2),
         s.t_ko.filter(|t| t.is_finite() && *t >= 0.0),
     ) {
         (Some(w), Some(t)) => {
-            let tenths = (t * 10.0).round() as u64;
-            let (m, s10) = (tenths / 600, tenths % 600);
             let hp = s.winner_hp.max(0.0).round() as u64;
-            format!("{} wins by {hp} HP · K.O. {m}:{:02}.{}", names[w], s10 / 10, s10 % 10)
+            let ko = match (s.game, story::ko_turn(s)) {
+                (Game::BarFight, Some(n)) => format!("K.O. turn {n}"),
+                _ => {
+                    let tenths = (t * 10.0).round() as u64;
+                    let (m, s10) = (tenths / 600, tenths % 600);
+                    format!("K.O. {m}:{:02}.{}", s10 / 10, s10 % 10)
+                }
+            };
+            format!("{} wins by {hp} HP · {ko}", names[w])
         }
         _ => "No K.O.".to_string(),
     }
@@ -219,7 +228,7 @@ fn header_row(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             out.push(Action::StarredOnly(false));
         }
     }
-    for tag in StoryTag::ALL {
+    for &tag in story::tags_for(vm.draft.game) {
         let n = fits.iter().filter(|s| story::tags(s).contains(&tag)).count();
         let on = vm.desk.tag == Some(tag);
         if buttons::toggle(ui, &format!("{} {n}", chip_words(tag)), on).clicked() {
@@ -348,8 +357,12 @@ fn card(ui: &mut Ui, vm: &ViewModel, s: &StoryView, rect: Rect, frame: egui::Vec
         let changes = wording::plural(u64::from(s.lead_changes), "lead change", "lead changes");
         ui.add(Label::new(RichText::new(changes).font(small()).color(MUTED)).selectable(false));
     });
+    // the pair's ribbon, or a Bar Fight's turn strip
     let w = c.available_width();
-    ribbon::small(&mut c, s, vm.colors(), w, vm.ribbon);
+    match s.game {
+        Game::Boxing | Game::StageDive => ribbon::small(&mut c, s, vm.colors(), w, vm.ribbon),
+        Game::BarFight => turn_strip::small(&mut c, s, vm.colors(), w),
+    };
     if response.clicked() && !chosen {
         out.push(Action::SelectSeed(s.seed));
     }
@@ -423,5 +436,18 @@ mod tests {
         s.winner = None;
         assert_eq!(result_words(&s, &names), "No K.O.");
         assert_eq!((columns_for(670.0), columns_for(639.0)), (2, 1));
+    }
+
+    /// A Bar Fight's card names its K.O. turn; without its turns it gives the K.O.'s time, as boxing does.
+    #[test]
+    fn a_bar_fights_result_names_its_ko_turn() {
+        let mut s = crate::seam::sample::bar_story(890);
+        s.winner = Some(0);
+        let names = ["Trumpet".to_string(), "Tuba".to_string()];
+        assert_eq!(result_words(&s, &names), "Trumpet wins by 412 HP · K.O. turn 13");
+        s.turns.clear();
+        assert_eq!(result_words(&s, &names), "Trumpet wins by 412 HP · K.O. 0:52.9");
+        s.winner = None;
+        assert_eq!(result_words(&s, &names), "No K.O.");
     }
 }

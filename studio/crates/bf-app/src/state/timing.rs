@@ -333,6 +333,7 @@ mod tests {
                 theme: "big_top".to_string(),
                 bars: 32,
                 rematch: false,
+                game: bf_core::fightfile::Game::Boxing,
             },
             uneven: None,
             stage,

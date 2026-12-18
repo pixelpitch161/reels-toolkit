@@ -129,7 +129,12 @@ fn a_stage_dive_request_that_cannot_start_starts_nothing() {
 #[test]
 fn autopilot_leaves_stage_dive_requests_out() {
     let s = listing();
-    let plan = crate::model::autopilot::plan_rows(&s.vm.requests.rows, &s.vm.history, |r| s.vm.health_of(r));
+    let plan = crate::model::autopilot::plan_rows(
+        &s.vm.requests.rows,
+        &s.vm.history,
+        |_| Game::Boxing,
+        |r, game| s.vm.health_in(r, game),
+    );
     let fights: Vec<&str> = plan.iter().map(|r| r.fight.as_str()).collect();
     assert_eq!(fights, ["Flute vs Tuba"]);
 }
@@ -140,7 +145,7 @@ fn a_plain_pair_request_starts_as_today_in_every_game() {
         let mut s = listing();
         s.dispatch(Action::SetGame(game));
         let i = row_index(&s, "Flute vs Tuba");
-        let mut want = s.request_draft(&pair_of("FLUTE", "TUBA"));
+        let mut want = s.request_draft(&pair_of("FLUTE", "TUBA"), game);
         want.request = crate::state::requests::request_of(&s.vm.requests.rows[i]);
         s.dispatch(Action::StartRequest(i));
         assert_eq!(s.vm.draft, want, "{game:?}");

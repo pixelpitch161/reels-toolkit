@@ -3,6 +3,7 @@
 //! cache's key is the fight file's search key, which for a Stage Dive holds the game and the match (kind, sides,
 //! stage, start, squares), so the caches of two games or two matches of one pair never mix.
 
+use bf_core::fightfile::Game;
 use bf_stagedive::play::Setup;
 use bf_story::{DiveSheet, fight_dive};
 
@@ -21,7 +22,7 @@ pub(crate) fn seeded(draft: &Draft) -> Result<Seeded, String> {
         key: search_key(&ff),
         t_fight: setup.clock.t_aim(1),
         hp_x: 1.0,
-        lead_filter: false,
+        game: Game::StageDive,
         fight: Box::new(move |seed| fight_dive(&setup.with_seed(seed), &sheet)),
     })
 }
@@ -49,7 +50,9 @@ mod tests {
     }
 
     fn key(d: &Draft) -> String {
-        any_seeded(d).map(|s| s.key).expect("searchable")
+        any_seeded(d, &FilterSpec::default())
+            .map(|s| s.key)
+            .expect("searchable")
     }
 
     /// The search key holds the game and the match: boxing and a Stage Dive of the same pair differ, and so do two
@@ -137,7 +140,7 @@ mod tests {
         let dir = config.paths.shortlists();
         let cached = crate::store::shortlist_cache::load_shortlist(&dir, crate::engine::search::APP_VERSION, &s.key);
         assert_eq!(cached.map(|c| c.next_seed), Some(SEEDS + 1));
-        let boxing = any_seeded(&starting_draft()).unwrap().key;
+        let boxing = any_seeded(&starting_draft(), &FilterSpec::default()).unwrap().key;
         assert!(
             crate::store::shortlist_cache::load_shortlist(&dir, crate::engine::search::APP_VERSION, &boxing).is_none()
         );
@@ -199,7 +202,7 @@ mod tests {
     #[test]
     fn a_squads_stomp_is_kept() {
         let s = seeded(&dive(Kind::Squads)).expect("searchable");
-        assert!(!s.lead_filter);
+        assert_eq!(s.game, Game::StageDive);
         let stomp = (1..=2_048)
             .map(|seed| (s.fight)(seed).expect("fought"))
             .find(|c| c.verdict.fits && c.story.lead_changes < 2)
@@ -207,12 +210,13 @@ mod tests {
         let desk = FilterSpec::default();
         let kept = rows(
             std::slice::from_ref(&stomp),
-            &applied(&desk, s.lead_filter),
+            &applied(&desk, s.game),
             s.t_fight,
             s.hp_x,
+            s.game,
         );
         assert_eq!(kept.iter().map(|r| r.seed).collect::<Vec<_>>(), [stomp.seed]);
-        assert!(rows(&[stomp], &applied(&desk, true), s.t_fight, s.hp_x).is_empty());
+        assert!(rows(&[stomp], &applied(&desk, Game::Boxing), s.t_fight, s.hp_x, s.game).is_empty());
     }
 
     /// A Stage Dive's fight is Stage Dive's own: the seed asked for, judged against its beat sheet; the fight starts

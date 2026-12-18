@@ -108,7 +108,7 @@ mod tests {
             panic!("a fair one on one is found");
         };
         assert_eq!(checked, 1_024);
-        let s = crate::engine::search::seeded(&fair).unwrap();
+        let s = crate::engine::search::seeded(&fair, &FilterSpec::default()).unwrap();
         for f in &fits {
             let c = (s.fight)(f.seed).unwrap();
             assert!(f.fits && c.verdict.fits && c.verdict.score == f.score, "{f:?}");

@@ -17,6 +17,8 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use bf_core::fightfile::{BarSettings, Game};
+
 use super::fight::{first_bass_of, pair_start};
 use super::{AppState, Effect};
 use crate::model::Notice;
@@ -366,11 +368,12 @@ impl AppState {
         self.requests.refresh = true;
     }
 
-    /// The draft that starting the pair `pair` makes: the current draft with these two fighters, as picking them
-    /// would start them (`pair_start`'s rules: the kit pair's handicap, the bass, the theme they can play), with no
-    /// seed and no request; and the notice the theme change gives, if any.
-    fn paired_draft(&self, pair: &[String; 2]) -> (Draft, Option<String>) {
+    /// The draft that starting the pair `pair` in `game` makes: the current draft with these two fighters in that
+    /// game, as picking them would start them (`pair_start`'s rules: the kit pair's handicap in that game, the bass,
+    /// the theme they can play), with no seed and no request; and the notice the theme change gives, if any.
+    fn paired_draft(&self, pair: &[String; 2], game: Game) -> (Draft, Option<String>) {
         let mut d = self.vm.draft.clone();
+        d.game = game;
         d.fighters = pair.clone();
         d.handicap = [1.0, 1.0];
         d.base = None;
@@ -387,10 +390,15 @@ impl AppState {
         (d, notice)
     }
 
-    /// The draft that starting the pair `pair` makes (see `paired_draft`): Task 7's health check measures it, so a
-    /// checked handicap is the one the desk uses.
-    pub fn request_draft(&self, pair: &[String; 2]) -> Draft {
-        self.paired_draft(pair).0
+    /// The draft that starting the pair `pair` in `game` makes (see `paired_draft`), a Bar Fight at its default
+    /// settings (3 a side, the default cover and mix): Task 7's health check measures it, so a checked handicap is
+    /// the one the desk uses, and the autopilot makes its pairs from it.
+    pub fn request_draft(&self, pair: &[String; 2], game: Game) -> Draft {
+        let mut d = self.paired_draft(pair, game).0;
+        if game == Game::BarFight {
+            d.bar = BarSettings::DEFAULT;
+        }
+        d
     }
 
     /// `StartRequest(i)`: a new draft for row `i` when it can start (`can_start`: two different fighters in the app,
@@ -408,7 +416,8 @@ impl AppState {
         if !can_start(&row) || self.vm.roster.is_none() {
             return;
         }
-        let (mut draft, notice) = self.paired_draft(pair);
+        // in the desk's game, with its settings
+        let (mut draft, notice) = self.paired_draft(pair, self.vm.draft.game);
         let checked = if row.extra == Extra::None {
             // A pair this version checked starts at the handicap found, with its figures when fed the same
             // (`health.rs`).

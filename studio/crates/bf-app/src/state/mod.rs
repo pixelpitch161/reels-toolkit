@@ -170,6 +170,15 @@ impl ViewModel {
         [0, 1].map(|side| self.fighter(side).map_or(NO_COLOR, |f| f.color))
     }
 
+    /// The kit pair's own handicap for the draft's fighters (ruling M3-R6), offered in boxing only: it was found for
+    /// boxing, so a Bar Fight never goes back to it (ruling R47). `None` for a pair with no kit config.
+    pub fn series_handicap(&self) -> Option<[f64; 2]> {
+        match self.draft.game {
+            Game::Boxing | Game::StageDive => self.roster.as_ref()?.series_handicap(&self.draft.fighters),
+            Game::BarFight => None,
+        }
+    }
+
     /// The draft's theme.
     pub fn theme(&self) -> Option<&ThemeEntry> {
         self.roster.as_ref()?.themes.iter().find(|t| t.name == self.draft.theme)
@@ -601,6 +610,8 @@ pub enum Action {
     EpisodeSearch(String),
     /// Episodes' filter chips (Task 15).
     FilterEpisodes(crate::model::episodes::EpisodeFilter),
+    /// Episodes' game chips: only the videos of one game, or of both (`None`).
+    FilterEpisodeGame(Option<Game>),
     /// A row of Episodes clicked (Task 15).
     SelectEpisode(crate::model::episodes::EpisodeKey),
     /// A row's Uploaded tick in Episodes: the history's own; a folder with no row is recorded first (Task 15).
@@ -1068,6 +1079,7 @@ impl AppState {
             Action::ShowPostFile(id) => self.show_post_file(id, &mut fx),
             a @ (Action::EpisodeSearch(_)
             | Action::FilterEpisodes(_)
+            | Action::FilterEpisodeGame(_)
             | Action::SelectEpisode(_)
             | Action::TickEpisode { .. }
             | Action::ReopenEpisode(_)

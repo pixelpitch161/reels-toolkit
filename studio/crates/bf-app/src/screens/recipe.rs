@@ -181,7 +181,7 @@ pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
             if d.venue == bf_core::fightfile::VENUES[1] {
                 parts.push(mood_name(&d.venue_mood));
             }
-            if vm.show_choices().rematch_text && vm.history.has_uploaded(&d.fighters) {
+            if vm.show_choices().rematch_text && vm.history.has_uploaded(&d.fighters, d.game) {
                 parts.push("REMATCH".to_string());
             }
             parts.join(" · ")

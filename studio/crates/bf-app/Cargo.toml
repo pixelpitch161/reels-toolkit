@@ -15,6 +15,7 @@ name = "ballfight-studio"
 path = "src/main.rs"
 
 [dependencies]
+bf-barfight.workspace = true
 bf-content.workspace = true
 bf-core.workspace = true
 bf-export.workspace = true

@@ -27,9 +27,9 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use bf_core::fightfile::Game;
-use bf_story::{BalanceProgress, Halt, SearchEnd, SearchOpts};
+use bf_story::{BalancePlan, BalanceProgress, Halt, SearchEnd, SearchOpts};
 
-use super::balance::{failed, fight_of, stats_view, under};
+use super::balance::{failed, fight_of, stats_view};
 use super::search::{
     APP_VERSION, CHUNK, Seeded, applied, cached_of, failed_sentence, fresher_than_disk, refight, rows, seeded, sound,
 };
@@ -155,10 +155,10 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
     }
 }
 
-/// The title card of `draft`, as `DescribeFight` draws it; `None` when the draft is no fight.
+/// The title card of `draft` in its game, as `DescribeFight` draws it; `None` when the draft is no fight.
 fn plan_card(draft: &Draft, rematch: bool, intro: &IntroPlan) -> Option<Frame> {
     let ff = convert::build(draft).ok()?;
-    content::rematch_card(&convert::with_intro(&ff, intro), rematch).map(|img| Frame {
+    content::title_card(&convert::with_intro(&ff, intro), rematch).map(|img| Frame {
         w: u32::try_from(img.w).unwrap_or(u32::MAX),
         h: u32::try_from(img.h).unwrap_or(u32::MAX),
         rgb: Arc::from(img.data),
@@ -299,9 +299,9 @@ impl Worker {
         }
     }
 
-    /// Boxing's handicap: with `balance`, the auto-balance from the draft's handicap (the handicap found goes into
-    /// `draft`, its figures are returned), else the draft's handicap stands and there are no figures; or the find's
-    /// answer when it ends here (boxed: an event is big).
+    /// The handicap of a boxing fight or a Bar Fight: with `balance`, the auto-balance from the draft's handicap (the
+    /// handicap found goes into `draft`, its figures are returned), else the draft's handicap stands and there are no
+    /// figures; or the find's answer when it ends here (boxed: an event is big).
     fn handicap(
         &self,
         ctx: &Ctx,
@@ -310,13 +310,12 @@ impl Worker {
         workers: usize,
     ) -> Result<Option<BalanceStats>, Box<Event>> {
         let what = if balance { "balanced" } else { "searched" };
-        let (base, sheet) = match fight_of(draft, what) {
+        let fought = match fight_of(draft, what) {
             Ok(f) => f,
             Err(text) => return Err(Box::new(self.failed_event(text))),
         };
         let mut stats = None;
         if balance {
-            let setup_for = |h: [f64; 2], seed: u64| under(&base, h, seed);
             loop {
                 let Some(cut) = self.go_on(ctx) else {
                     return Err(Box::new(self.stopped_event()));
@@ -327,7 +326,7 @@ impl Worker {
                         self.progress(ctx, FindStep::Balance, p.done as u64, p.total as u64);
                     }
                 };
-                match bf_story::auto_balance(&setup_for, &sheet, draft.handicap, workers, &progress, &cut) {
+                match fought.balance(&BalancePlan::default(), draft.handicap, workers, &progress, &cut) {
                     Ok(found) => {
                         draft.handicap = found.handicap;
                         stats = Some(stats_view(&found.confirm, t0.elapsed().as_secs_f64()));
@@ -379,16 +378,16 @@ impl Worker {
 
         // the search, from where the cache got to
         let Seeded {
+            fight,
             key,
             t_fight,
             hp_x,
-            lead_filter,
-            fight,
-        } = match seeded(&draft) {
+            game,
+        } = match seeded(&draft, filters) {
             Ok(found) => found,
             Err(text) => return self.failed_event(text),
         };
-        let filters = &applied(filters, lead_filter);
+        let filters = &applied(filters, game);
         let dir = ctx.config.paths.shortlists();
         let mut candidates = Vec::new();
         let mut next_seed = 1;
@@ -405,7 +404,7 @@ impl Worker {
                 None => {}
             }
         }
-        let fitting = |candidates: &[bf_story::Candidate]| rows(candidates, filters, t_fight, hp_x).len();
+        let fitting = |candidates: &[bf_story::Candidate]| rows(candidates, filters, t_fight, hp_x, game).len();
         let save = |candidates: &[bf_story::Candidate], next_seed: u64| {
             if next_seed > 1 {
                 let ours = cached_of(candidates, next_seed);
@@ -451,7 +450,7 @@ impl Worker {
         if self.stopped(ctx) {
             return self.stopped_event();
         }
-        let mut fits = rows(&candidates, filters, t_fight, hp_x);
+        let mut fits = rows(&candidates, filters, t_fight, hp_x, game);
         fits.truncate(WANT_FITS);
         let [left, right] = [draft.fighters[0].as_str(), draft.fighters[1].as_str()];
         Event::Found {
@@ -461,7 +460,7 @@ impl Worker {
             stats,
             fits,
             checked: next_seed - 1,
-            captions: convert::caption_texts(&bf_content::draft_captions(left, right)),
+            captions: convert::caption_texts(&bf_content::draft_captions_in(left, right, draft.game)),
         }
     }
 }
@@ -576,6 +575,7 @@ mod tests {
             &FilterSpec::default(),
             ff.grid().t_fight,
             ff.hp_shown(),
+            ff.game,
         );
         let seeds = |rows: &[crate::model::story::StoryView]| rows.iter().map(|r| r.seed).collect::<Vec<_>>();
         assert_eq!(seeds(&fits), seeds(&desk[..fits.len()]));
@@ -584,6 +584,69 @@ mod tests {
             captions,
             convert::caption_texts(&bf_content::draft_captions("FLUTE", "TROMBONE"))
         );
+        close(engine, &root);
+    }
+
+    #[test]
+    #[cfg_attr(
+        debug_assertions,
+        ignore = "slow in debug: cargo test -p bf-app --release --lib engine::"
+    )]
+    fn a_bar_fight_is_found_as_one() {
+        let (engine, root) = test_engine();
+        let d = Draft {
+            seed: None,
+            handicap: [1.0, 1.0],
+            ..crate::engine::tests::bar_draft()
+        };
+        find(&engine, 2, &d, true);
+        let end = wait_for(&engine, 300.0, |e| {
+            if let Event::FindProgress {
+                step: FindStep::Balance,
+                total,
+                ..
+            } = e
+            {
+                // Bar Fight's balance: six rounds of seven steps, the confirmation and six measurements of its pick
+                assert_eq!(*total, 49, "{e:?}");
+            }
+            is_end(e)
+        });
+        let Event::Found {
+            handicap,
+            stats,
+            fits,
+            checked,
+            captions,
+            ..
+        } = end
+        else {
+            panic!("not found: {end:?}")
+        };
+        assert_eq!(checked, TEST_SEEDS);
+        assert_eq!(stats.expect("balanced").fights, 3_000);
+        assert!(!fits.is_empty());
+        // the Bar Fight's matches at the handicap found, as the desk's search shows them
+        let ff = convert::fight_file(&Draft { handicap, ..d.clone() }).expect("a fight file");
+        let base = bf_barfight::Setup::from_fight_file(&ff, 0).expect("a Bar Fight");
+        for f in &fits {
+            let c = bf_story::fight_bar(
+                &bf_barfight::Setup {
+                    seed: f.seed,
+                    ..base.clone()
+                },
+                &bf_story::BarSheet::new(),
+            )
+            .expect("the match");
+            assert_eq!(
+                *f,
+                super::super::search::story_view(&c, base.clock.t_aim(1), 10.0, ff.game)
+            );
+            assert!(f.fits, "{f:?}");
+        }
+        // the captions are Bar Fight's
+        let bar = bf_content::draft_captions_in("TRUMPET", "TUBA", bf_core::fightfile::Game::BarFight);
+        assert_eq!(captions, convert::caption_texts(&bar));
         close(engine, &root);
     }
 
@@ -725,6 +788,29 @@ mod tests {
         });
         let got = wait_for(&engine, 10.0, |e| matches!(e, Event::PlanCard { .. }));
         assert!(matches!(got, Event::PlanCard { key: 78, frame: None }), "{got:?}");
+        close(engine, &root);
+    }
+
+    /// A Bar Fight's plan card is its line-up card, the card the desk shows for it.
+    #[test]
+    fn a_bar_fights_plan_card_is_its_line_up() {
+        let (engine, root) = test_engine();
+        let d = crate::engine::tests::bar_draft();
+        engine.send(Command::PlanCard {
+            key: 79,
+            draft: d.clone(),
+            rematch: true,
+            intro: IntroPlan::default(),
+        });
+        let Event::PlanCard { frame, .. } = wait_for(&engine, 10.0, |e| matches!(e, Event::PlanCard { .. })) else {
+            unreachable!()
+        };
+        let ff = convert::fight_file(&d).expect("a fight file");
+        let m = bf_content::bar_match(&ff, d.seed.expect("the sample's seed")).expect("the match");
+        let cover = bf_content::build_bar_picture(Arc::new(m), &ff)
+            .expect("the picture")
+            .cover_frame();
+        assert_eq!(&frame.expect("a card").rgb[..], &cover.data[..]);
         close(engine, &root);
     }
 }

@@ -3,13 +3,15 @@
 //!
 //! `CardFrames` fights one seed with recording on, builds its picture as a take does ([`bf_content::build_picture`],
 //! focus widened as the render does) and draws the frames at the three times the state worked out
-//! (`story::card_times`), each scaled to 120 x 214. `ArenaPreviews` fights one seed (if it has no K.O., the first of
-//! seeds 1 to 20 that has one; a fight is the same in every arena) and draws its frame at 20 s in every arena of
-//! [`VENUES`], the Main Event in the draft's mood, and in the Main Event's other moods: 17 pictures of 180 x 320,
-//! each sent as soon as it is drawn. `PagePreview` draws the page a Bar Fight of the draft's settings is fought on with
-//! one seed, before its first turn ([`bf_picture::page::preview::empty_page`], the fighters' colours from the roster),
-//! 360 x 320; nothing is fought for it. A Stage Dive's cards and previews are its own picture's stills
-//! ([`dive::frames`]).
+//! (`story::card_times`), each scaled to 120 x 214; a Bar Fight's seed is played by `bf_barfight` and drawn by its own
+//! picture ([`bf_content::build_bar_picture`]), as its take and its video are. `ArenaPreviews` fights one seed (if it
+//! has no K.O., the first of seeds 1 to 20 that has one; a fight is the same in every arena) and draws its frame at
+//! 20 s in every arena of [`VENUES`], the Main Event in the draft's mood, and in the Main Event's other moods: 17
+//! pictures of 180 x 320, each sent as soon as it is drawn. A Bar Fight is played on paper, in no arena: it has none
+//! to preview (its desk shows its page instead), so nothing is drawn for it. `PagePreview` draws the page a Bar Fight
+//! of the draft's settings is fought on with one seed, before its first turn
+//! ([`bf_picture::page::preview::empty_page`], the fighters' colours from the roster), 360 x 320; nothing is fought
+//! for it. A Stage Dive's cards and previews are its own picture's stills ([`dive::frames`]).
 //!
 //! **One lane.** All run on one thread at a time, the newest request first. A request for an older generation than
 //! the newest one asked is dropped before it starts, and a newer generation stops the running one before its next
@@ -27,6 +29,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use bf_core::fightfile::{FightFile, Game, VENUE_MOODS, VENUES};
 use bf_core::recording::Recording;
 use bf_core::show::Show;
+use bf_picture::page::BarPicture;
 use bf_picture::ring::Picture;
 
 use super::{Ctx, convert, dive, files, problem};
@@ -203,6 +206,8 @@ fn draw(ctx: &Ctx, r: &Request, stopped: &dyn Fn() -> bool) {
                 _ => Event::CardFramesFailed { r#gen, seed },
             });
         }
+        // a Bar Fight has no arena: nothing to preview
+        Job::Previews { .. } if r.draft.game == Game::BarFight => {}
         Job::Previews { seed } => {
             let seeds = std::iter::once(seed).chain(SPARE_SEEDS.filter(|s| *s != seed));
             if r.draft.game == Game::StageDive {
@@ -268,6 +273,9 @@ fn card_frames(draft: &Draft, seed: u64, times: [f32; 3], stopped: &dyn Fn() -> 
     if draft.game == Game::StageDive {
         return dive::frames::card_frames(draft, seed, times, stopped);
     }
+    if draft.game == Game::BarFight {
+        return bar_card_frames(draft, seed, times, stopped);
+    }
     let Some((ff, rec)) = fought(draft, seed) else {
         return Some(None);
     };
@@ -287,6 +295,51 @@ fn card_frames(draft: &Draft, seed: u64, times: [f32; 3], stopped: &dyn Fn() -> 
         }
     }
     Some(Some(frames))
+}
+
+/// A Bar Fight card's frames, as [`card_frames`]'s: the draft's match of `seed` drawn by its picture, when it has a
+/// K.O. (a match with none has no video, so no card).
+fn bar_card_frames(
+    draft: &Draft,
+    seed: u64,
+    times: [f32; 3],
+    stopped: &dyn Fn() -> bool,
+) -> Option<Option<Vec<Frame>>> {
+    let Some(picture) = bar_picture(draft, seed) else {
+        return Some(None);
+    };
+    let mut frames = Vec::with_capacity(times.len());
+    for t in times {
+        if stopped() {
+            return None;
+        }
+        frames.push(bar_still(&picture, t).shrink(CARD.0, CARD.1));
+    }
+    Some(Some(frames))
+}
+
+/// The draft's Bar Fight match of `seed`, drawn as its take and its video draw it, when it has a K.O.
+fn bar_picture(draft: &Draft, seed: u64) -> Option<BarPicture> {
+    let mut d = draft.clone();
+    d.seed = Some(seed);
+    let ff = convert::fight_file(&d).ok()?;
+    let m = bf_content::bar_match(&ff, seed).ok()?;
+    if m.winner.is_none() || m.t_ko.is_none() {
+        return None;
+    }
+    bf_content::build_bar_picture(Arc::new(m), &ff).ok()
+}
+
+/// The Bar Fight frame at `t` seconds of the video (the first or the last frame outside it).
+fn bar_still(picture: &BarPicture, t: f32) -> Frame {
+    let at = (t * FPS as f32).round();
+    let f = if at.is_finite() && at > 0.0 { at as usize } else { 0 };
+    let img = picture.frame(f.min(picture.nf().saturating_sub(1)));
+    Frame {
+        w: u32::try_from(img.w).unwrap_or(u32::MAX),
+        h: u32::try_from(img.h).unwrap_or(u32::MAX),
+        rgb: img.data.into(),
+    }
 }
 
 /// Every arena once, the Main Event in `mood` (its usual mood when `mood` is none of its own), then the Main
@@ -473,6 +526,41 @@ mod tests {
             );
             matches!(e, Event::Roster(_))
         });
+        drop(engine);
+        std::fs::remove_dir(&root).expect("the engine left its temp folder empty");
+    }
+
+    /// A Bar Fight's card frames are its own picture's (`build_bar_picture`), at the story's card times.
+    #[test]
+    fn bar_card_frames_are_the_pages() {
+        let d = crate::engine::tests::bar_draft();
+        let seed = d.seed.expect("the sample's seed");
+        let ff = convert::fight_file(&d).expect("a fight file");
+        let m = bf_content::bar_match(&ff, seed).expect("the match");
+        let c = bf_story::bar::judge(&m, &bf_story::BarSheet::new());
+        let story = super::super::search::story_view(&c, m.clock.t_aim(1), 10.0, ff.game);
+        let times = crate::model::story::card_times(&story).expect("a K.O.");
+        let pic = bf_content::build_bar_picture(Arc::new(m), &ff).expect("the picture");
+        let (engine, root) = test_engine();
+        engine.send(Command::CardFrames {
+            r#gen: 1,
+            draft: d,
+            seed,
+            times,
+        });
+        let Event::CardFrames { frames, .. } = wait_for(&engine, 60.0, is_card) else {
+            panic!("the card frames failed");
+        };
+        assert_eq!(frames.len(), 3);
+        for (frame, t) in frames.iter().zip(times) {
+            let img = pic.frame((t * FPS as f32).round() as usize);
+            let full = Frame {
+                w: 360,
+                h: 640,
+                rgb: img.data.into(),
+            };
+            assert_eq!(*frame, full.shrink(CARD.0, CARD.1), "the frame at {t} s");
+        }
         drop(engine);
         std::fs::remove_dir(&root).expect("the engine left its temp folder empty");
     }

@@ -24,6 +24,8 @@ use bf_core::fightfile::{FightFile, Game};
 use bf_core::grid::Grid;
 use bf_core::recording::{Array, RECORDING_FORMAT, Recording, Source};
 use bf_core::show::Show;
+use bf_picture::page::OpeningTimes;
+use bf_sound::Bed;
 use bf_sound::heard;
 use bf_sound::master::Soundtrack;
 use bf_sound::music::bar::{BarScore, BarTurn, score_bar};
@@ -257,6 +259,39 @@ fn bar_theme(ff: &FightFile) -> Result<&'static Theme, ContentError> {
     Ok(theme)
 }
 
+/// The band that plays the Bar Fight `ff` under `theme` (its theme): the theme's Composed bed, drawing on the music
+/// seed, whatever the file's arrangement says.
+///
+/// # Errors
+/// The theme's options in the file are not its own, or the bed cannot be made.
+fn band(theme: &Theme, ff: &FightFile) -> Result<Box<dyn Bed>, ContentError> {
+    theme.bed_with(
+        themes::COMPOSED,
+        &theme.options_of(ff)?,
+        Vec::new(),
+        ff.music.music_seed,
+    )
+}
+
+/// When the music of the match `m` under `ff` plays its opening bar: each ball's note in turn order, then VS, as
+/// Composer 2 plays them through the band's swing ([`composer2::turns::opening_times`]); what the line-up card
+/// shows each note and VS at ([`bf_picture::page::BarArt::opening`]). It needs no K.O.: the opening is the same
+/// whatever the match does after it.
+///
+/// # Errors
+/// As [`build_bar_soundtrack`], for the fight file alone (no Bar Fight, an unknown or unported theme, options the
+/// theme does not have).
+pub fn bar_opening(m: &Match, ff: &FightFile) -> Result<OpeningTimes, ContentError> {
+    let theme = bar_theme(ff)?;
+    let bed = band(theme, ff)?;
+    let grid = Grid::with_fight_bar(m.clock.bpm, FIGHT_BAR);
+    let clock = composer2::performer::Clock {
+        s16: grid.s16,
+        swung: &|s| bed.swung(s),
+    };
+    Ok(composer2::turns::opening_times(&bar_score(m), &clock))
+}
+
 /// The build of the match `sound` under `ff`: its music context, the theme's Composed band and the two sides'
 /// parts, before Composer 2 writes the turns (`ctx.written` is still `None`).
 ///
@@ -277,12 +312,7 @@ pub(crate) fn bar_context<'a>(sound: &'a BarSound, ff: &'a FightFile) -> Result<
     let style = composed_parts::style_of(ff.music.melody_style.as_deref());
     // no bass hand: every side plays its tune in its own turns, and the band's bass plays throughout
     let mut polish = composed_parts::polish(names, style, None);
-    let bed = theme.bed_with(
-        themes::COMPOSED,
-        &theme.options_of(ff)?,
-        Vec::new(),
-        ff.music.music_seed,
-    )?;
+    let bed = band(theme, ff)?;
     // a side never plays on a bus of the band
     polish.band = bed.buses().iter().map(|(bus, _)| (*bus).to_string()).collect();
     ctx.polish = Some(polish);
@@ -723,5 +753,63 @@ pub(crate) mod tests {
                 }
             }
         }
+    }
+
+    /// The line-up card shows each ball's note and VS when the music sounds them (design 7, OP1): a swinging band
+    /// sounds an off-beat note late, and [`bar_opening`] has it as late, for every team size. Straight sixteenths
+    /// would show the swung notes early (here by up to 72 ms), so the test also checks that these bands swing them.
+    #[test]
+    fn the_card_hears_the_swing() {
+        let mut most = 0.0f64;
+        for theme in ["heist", "hot_jazz", "noir_jazz", "second_line"] {
+            for balls in 1..=4 {
+                let mut ff = bar_file(balls);
+                ff.music.theme = theme.into();
+                let m = ko_match(&ff, 1);
+                let shown = bar_opening(&m, &ff).expect("the opening");
+                // the music as build_bar_soundtrack writes it, in the band's swing
+                let sound = BarSound::of(&m).expect("the match's sound");
+                let mut build = bar_context(&sound, &ff).expect("the context");
+                let bed = build.bed.as_ref();
+                composer2::turns::write_turns(theme, &mut build.ctx, &sound.score, &|s| bed.swung(s))
+                    .expect("the turns");
+                let written = build.ctx.written.as_ref().expect("a written score");
+                let starts = |k: usize| -> Vec<f64> {
+                    let part = written.parts.get(&sound.show.names[k]).expect("the side's part");
+                    part.notes
+                        .iter()
+                        .map(|n| n.t)
+                        .filter(|&t| t < sound.score.bar - 0.07)
+                        .collect()
+                };
+                let heard = [starts(0), starts(1)];
+                let mut want: Vec<(f64, usize)> = sound
+                    .score
+                    .lineup
+                    .iter()
+                    .zip(&shown.notes)
+                    .map(|(&side, &t)| (t, usize::from(side)))
+                    .collect();
+                assert_eq!(want.len(), 2 * usize::from(balls), "{theme}, {balls} a side: {shown:?}");
+                want.extend([(shown.vs, 0), (shown.vs, 1)]);
+                for (t, k) in want {
+                    assert!(
+                        heard[k].iter().any(|&h| (h - t).abs() < 1e-9),
+                        "{theme}, {balls} a side: the card shows side {k}'s note at {t:.4} s, the music plays {:?}",
+                        heard[k]
+                    );
+                }
+                let straight = OpeningTimes::straight(balls, m.clock.bar);
+                for (s, t) in straight
+                    .notes
+                    .iter()
+                    .chain([&straight.vs])
+                    .zip(shown.notes.iter().chain([&shown.vs]))
+                {
+                    most = most.max(t - s);
+                }
+            }
+        }
+        assert!(most > 0.04, "no band swings the opening: at most {most:.4} s late");
     }
 }

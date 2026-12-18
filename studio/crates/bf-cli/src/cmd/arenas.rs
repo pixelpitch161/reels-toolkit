@@ -380,6 +380,7 @@ fn checked_names(only: &[String]) -> Result<Vec<String>, Fail> {
 
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
     let base = load_fight(&a.fight)?;
+    crate::boxing_only(&base, &a.fight, "arenas")?;
     let names = if a.roster { checked_names(&a.only)? } else { Vec::new() };
     if std::fs::symlink_metadata(&a.out).is_ok() {
         return Err(Fail(format!(

@@ -875,6 +875,7 @@ mod tests {
             "a fight of the pair made for no request"
         );
         let facts = VideoFacts {
+            game: bf_core::fightfile::Game::Boxing,
             venue: "original".to_string(),
             mood: None,
             folder: None,
@@ -919,6 +920,7 @@ mod tests {
             h.set_video(
                 id,
                 VideoFacts {
+                    game: bf_core::fightfile::Game::Boxing,
                     venue: "original".to_string(),
                     mood: None,
                     folder: None,

@@ -6,10 +6,11 @@
 //! pushes `Action::Autopilot(..)` and `Action::Go(View::Review)`; the run itself is `state::autopilot`'s.
 //!
 //! Layout, inside the workspace: 20 at the top and 32 at the sides, in one scroll area. The plan: the request rows on
-//! the left (55 % of the width), how far it may go, when it renders, Start and Start by itself on the right; under
-//! both the run plan, its house rules and their table when open. Running: a header with the start time, a progress
-//! bar, one row per pair with its four steps, then when it renders, Review and Stop the run. The summary: one card
-//! per video, the things for you, the requests answered and the next run.
+//! the left (55 % of the width; each pair's row has its Boxing / Bar Fight switch, "Made as", before how many ask),
+//! how far it may go, when it renders, Start and Start by itself on the right; under both the run plan (a Bar
+//! Fight's Arena and Mood cells a dash), its house rules and their table when open. Running: a header with the start
+//! time, a progress bar, one row per pair with its four steps, then when it renders, Review and Stop the run. The
+//! summary: one card per video, the things for you, the requests answered and the next run.
 
 use chrono::{Local, NaiveDate, TimeZone as _, Timelike as _};
 use egui::accesskit::Role;
@@ -23,7 +24,7 @@ use crate::model::autopilot::{
     FIND_SEEDS_RANGE, FindLimits, PairShow, Phase, PostRule, Rule, Run, RunPair, SelfStart, Stage, Trust, When,
     card_key, clock_words, post_words,
 };
-use crate::model::draft::{MOOD_NAMES, VENUE_NAMES, mood_name, tempo_of, venue_name};
+use crate::model::draft::{GAMES, MOOD_NAMES, VENUE_NAMES, game_name, game_tempo, mood_name, venue_name};
 use crate::model::health::{self, Health};
 use crate::model::history::FightRecord;
 use crate::model::requests::{RequestKind, split_fight};
@@ -41,7 +42,7 @@ use crate::widgets::fields::{Unit, text_line, value_field};
 use crate::widgets::icons::{self, Icon};
 use crate::widgets::slider::bar_slider;
 use crate::wording;
-use bf_core::fightfile::{VENUE_MOODS, VENUES};
+use bf_core::fightfile::{Game, VENUE_MOODS, VENUES};
 
 /// Why When the PC is idle cannot be chosen.
 pub const NO_IDLE: &str = "This PC does not say when it is idle.";
@@ -59,6 +60,9 @@ const PAD_X: f32 = 32.0;
 const PAD_TOP: i8 = 20;
 const GAP: f32 = 32.0;
 const ROW_H: f32 = 50.0;
+/// The room at a request row's right for how many ask, and the Boxing / Bar Fight switch's width.
+const COUNT_W: f32 = 90.0;
+const SWITCH_W: f32 = 150.0;
 const PLAN_ROW_H: f32 = 104.0;
 const CARD_THUMB: egui::Vec2 = egui::Vec2::new(50.0, 89.0);
 const CARD: egui::Vec2 = egui::Vec2::new(120.0, 213.0);
@@ -302,8 +306,34 @@ fn divider(ui: &mut Ui, rect: Rect) {
         .hline(rect.x_range(), rect.max.y - 0.5, Stroke::new(1.0, LINE_SOFT));
 }
 
-/// One request: its box (when it can be ticked), its fight and kind, its health or why it is skipped, and how many
-/// ask.
+/// The switch of a pair's row in `inner` (the row less its sides), "Made as, {title}": the game its pair is made in.
+fn game_switch(ui: &mut Ui, inner: Rect, fighters: &[String; 2], game: Game, title: &str, out: &mut Vec<Action>) {
+    let at = egui::pos2(
+        inner.max.x - COUNT_W - 8.0 - SWITCH_W,
+        inner.center().y - buttons::SEGMENT_H / 2.0,
+    );
+    let mut c = ui.new_child(
+        UiBuilder::new()
+            .max_rect(Rect::from_min_size(at, vec2(SWITCH_W, buttons::SEGMENT_H)))
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    let options = GAMES.map(|g| (game_name(g), None));
+    let chosen = GAMES.iter().position(|&g| g == game);
+    if let Some(k) = buttons::segmented(&mut c, &format!("Made as, {title}"), &options, chosen, SWITCH_W)
+        && GAMES[k] != game
+    {
+        push(
+            out,
+            AutopilotAction::SetGame {
+                fighters: fighters.clone(),
+                game: GAMES[k],
+            },
+        );
+    }
+}
+
+/// One request: its box (when it can be ticked), its fight and kind, its health in its game or why it is skipped,
+/// the game it is made in (a pair the app has), and how many ask.
 fn request_row(
     ui: &mut Ui,
     vm: &ViewModel,
@@ -333,8 +363,11 @@ fn request_row(
             },
         );
     }
+    if let Some(fighters) = &row.fighters {
+        game_switch(ui, inner, fighters, row.game, &row.fight, out);
+    }
     // how many ask, on the right
-    let count_rect = Rect::from_min_max(inner.max - vec2(90.0, ROW_H), inner.max);
+    let count_rect = Rect::from_min_max(inner.max - vec2(COUNT_W, ROW_H), inner.max);
     let mut c = ui.new_child(
         UiBuilder::new()
             .max_rect(count_rect)
@@ -349,7 +382,7 @@ fn request_row(
     // the fight and its kind, then its health or why it is skipped
     let words_rect = Rect::from_min_max(
         inner.min + vec2(buttons::TICK_BOX + 12.0, 0.0),
-        inner.max - vec2(100.0, 0.0),
+        inner.max - vec2(COUNT_W + 8.0 + SWITCH_W + 10.0, 0.0),
     );
     two_lines(
         ui,
@@ -405,10 +438,19 @@ fn two_lines(ui: &mut Ui, rect: Rect, first: impl FnOnce(&mut Ui), second: impl 
     }
 }
 
-/// A pair added by hand, with Remove.
+/// A pair added by hand, with the game it is made in and Remove.
 fn added_row(ui: &mut Ui, vm: &ViewModel, fighters: &[String; 2], at: usize, width: f32, out: &mut Vec<Action>) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, ROW_H), Sense::hover());
     divider(ui, rect);
+    let game = (vm.autopilot.plan.shows.get(at)).map_or(Game::Boxing, |show| show.game);
+    game_switch(
+        ui,
+        rect.shrink2(vec2(14.0, 0.0)),
+        fighters,
+        game,
+        &pair_title(fighters, None),
+        out,
+    );
     let mut c = ui.new_child(
         UiBuilder::new()
             .max_rect(rect.shrink2(vec2(14.0, 7.0)))
@@ -424,7 +466,7 @@ fn added_row(ui: &mut Ui, vm: &ViewModel, fighters: &[String; 2], at: usize, wid
     });
     let words = Rect::from_min_max(
         rect.min + vec2(14.0 + buttons::TICK_BOX + 12.0, 0.0),
-        rect.max - vec2(100.0, 0.0),
+        rect.max - vec2(14.0 + COUNT_W + 8.0 + SWITCH_W + 10.0, 0.0),
     );
     two_lines(
         ui,
@@ -918,6 +960,10 @@ fn plan_row(
         (Some(_), false) => "New",
         (None, false) => "Added by you",
     };
+    let words = match show.game {
+        Game::Boxing | Game::StageDive => words.to_string(),
+        Game::BarFight => format!("{words} · {}", game_name(show.game)),
+    };
     two_lines(
         &mut c,
         lines,
@@ -939,6 +985,52 @@ fn plan_row(
         CARD_THUMB,
         &format!("Title card of {title}"),
     );
+    // a Bar Fight has no arena or mood: a dash in each
+    if show.game == Game::BarFight {
+        for k in [2, 3] {
+            plain(&mut child(k), RichText::new("—").font(body()).color(MUTED));
+        }
+    } else {
+        arena_and_mood(i, &title, show, child, out);
+    }
+    let mut c = child(4);
+    let w = c.available_width().min(170.0);
+    let mut ids: Vec<String> = vm
+        .roster
+        .as_ref()
+        .map(|r| r.themes_for(fighters).iter().map(|t| t.name.clone()).collect())
+        .unwrap_or_default();
+    if !ids.contains(&show.theme) {
+        ids.insert(0, show.theme.clone());
+    }
+    let names: Vec<String> = ids.iter().map(|t| theme_name(vm, t)).collect();
+    let at = ids.iter().position(|t| *t == show.theme).unwrap_or(0);
+    if let Some(k) = buttons::dropdown(&mut c, &format!("Theme for {title}"), &names, at, w)
+        && k != at
+    {
+        push(
+            out,
+            AutopilotAction::SetCell {
+                pair: i,
+                cell: Cell::Theme(ids[k].clone()),
+            },
+        );
+    }
+    let mut c = child(5);
+    // the row's own game's tempo (a Bar Fight's 25 bars are played at 26)
+    let bpm = game_tempo(show.game, show.bars);
+    plain(&mut c, RichText::new(format!("{bpm:.2} bpm")).font(value()).color(TEXT));
+    let mut c = child(6);
+    if show.rematch && vm.settings.rematch_text {
+        tag(&mut c, "REMATCH");
+    } else {
+        plain(&mut c, RichText::new("Standard").font(body()).color(MUTED));
+    }
+}
+
+/// A boxing pair's Arena and Mood menus, in the children `child(2)` and `child(3)` (the Mood held back outside the
+/// Main Event).
+fn arena_and_mood(i: usize, title: &str, show: &PairShow, child: &mut dyn FnMut(usize) -> Ui, out: &mut Vec<Action>) {
     let mut c = child(2);
     let w = c.available_width().min(200.0);
     let venues: Vec<String> = VENUE_NAMES.iter().map(|s| s.to_string()).collect();
@@ -973,38 +1065,6 @@ fn plan_row(
         }
     } else {
         buttons::dropdown_disabled(&mut c, &name, &mood_name(&show.mood), w, ONLY_MAIN_EVENT);
-    }
-    let mut c = child(4);
-    let w = c.available_width().min(170.0);
-    let mut ids: Vec<String> = vm
-        .roster
-        .as_ref()
-        .map(|r| r.themes_for(fighters).iter().map(|t| t.name.clone()).collect())
-        .unwrap_or_default();
-    if !ids.contains(&show.theme) {
-        ids.insert(0, show.theme.clone());
-    }
-    let names: Vec<String> = ids.iter().map(|t| theme_name(vm, t)).collect();
-    let at = ids.iter().position(|t| *t == show.theme).unwrap_or(0);
-    if let Some(k) = buttons::dropdown(&mut c, &format!("Theme for {title}"), &names, at, w)
-        && k != at
-    {
-        push(
-            out,
-            AutopilotAction::SetCell {
-                pair: i,
-                cell: Cell::Theme(ids[k].clone()),
-            },
-        );
-    }
-    let mut c = child(5);
-    let bpm = tempo_of(&vm.draft, show.bars);
-    plain(&mut c, RichText::new(format!("{bpm:.2} bpm")).font(value()).color(TEXT));
-    let mut c = child(6);
-    if show.rematch && vm.settings.rematch_text {
-        tag(&mut c, "REMATCH");
-    } else {
-        plain(&mut c, RichText::new("Standard").font(body()).color(MUTED));
     }
 }
 

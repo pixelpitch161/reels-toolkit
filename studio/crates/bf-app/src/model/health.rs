@@ -1,9 +1,11 @@
 //! Request health (UF24): whether a requested pair can make a good video, from a balance run of it in the
-//! background, kept per pair and per app version.
+//! background, kept per pair, per game and per app version.
 
+use bf_core::fightfile::Game;
 use serde::{Deserialize, Serialize};
 
 use crate::model::balance::BalanceStats;
+use crate::model::draft::is_default;
 use crate::model::requests::{Extra, Pair, RequestRow};
 
 /// How a request's pair would do as a video, in the words the desk shows.
@@ -89,11 +91,14 @@ pub fn line(h: &Health, names: [&str; 2]) -> String {
     }
 }
 
-/// One pair's last check.
+/// One pair's last check in one game.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HealthRow {
     /// The two fighters' roster names, in the request's order.
     pub pair: [String; 2],
+    /// The game it was checked in (a Bar Fight at 3 a side and the default cover). Left out of a boxing row.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub game: Game,
     /// The app version that checked it.
     pub version: String,
     /// The handicap the check found.
@@ -119,7 +124,7 @@ pub struct HealthRow {
     pub shares: Vec<f64>,
 }
 
-/// Every pair's last check: one row per pair, the newest.
+/// Every pair's last check: one row per pair and game, the newest.
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
 pub struct HealthBook {
     #[serde(default)]
@@ -127,22 +132,41 @@ pub struct HealthBook {
 }
 
 impl HealthBook {
-    /// The pair's row when `version` checked it (the pair in its order): its own check, never a Stage Dive request's.
+    /// The pair's boxing row when `version` checked it (the pair in its order): its own check, never a Stage Dive
+    /// request's.
     pub fn get(&self, pair: &[String; 2], version: &str) -> Option<&HealthRow> {
-        self.get_match(pair, None, version)
+        self.get_in(pair, Game::Boxing, version)
     }
 
-    /// The row of the pair's match `dive` ([`dive_key`]; `None`: the pair's own check) when `version` checked it.
-    pub fn get_match(&self, pair: &[String; 2], dive: Option<&str>, version: &str) -> Option<&HealthRow> {
-        (self.rows.iter()).find(|r| &r.pair == pair && r.dive.as_deref() == dive && r.version == version)
+    /// The pair's row in `game` when `version` checked it (the pair in its order): its own check, never a Stage Dive
+    /// request's.
+    pub fn get_in(&self, pair: &[String; 2], game: Game, version: &str) -> Option<&HealthRow> {
+        (self.rows.iter()).find(|r| &r.pair == pair && r.game == game && r.dive.is_none() && r.version == version)
     }
 
-    /// Keeps `row` as its pair's (and match's) row, in place of the one before.
+    /// The row of the pair's Stage Dive match `dive` ([`dive_key`]) when `version` checked it.
+    pub fn get_match(&self, pair: &[String; 2], dive: &str, version: &str) -> Option<&HealthRow> {
+        (self.rows.iter()).find(|r| {
+            &r.pair == pair && r.game == Game::StageDive && r.dive.as_deref() == Some(dive) && r.version == version
+        })
+    }
+
+    /// Keeps `row` as its pair's row in its game (and a Stage Dive request's as its match's), in place of the one
+    /// before.
     pub fn put(&mut self, row: HealthRow) {
-        match self.rows.iter_mut().find(|r| r.pair == row.pair && r.dive == row.dive) {
+        match (self.rows.iter_mut()).find(|r| r.pair == row.pair && r.game == row.game && r.dive == row.dive) {
             Some(old) => *old = row,
             None => self.rows.push(row),
         }
+    }
+}
+
+/// The game a plain pair's health is checked and shown in on a desk in `desk`: the desk's own, but boxing on a Stage
+/// Dive desk (a pair's own check is boxing's there; a Stage Dive request is checked as its match, [`dive_key`]).
+pub fn checked_game(desk: Game) -> Game {
+    match desk {
+        Game::StageDive => Game::Boxing,
+        other => other,
     }
 }
 
@@ -178,25 +202,32 @@ fn judge_dive(row: &HealthRow) -> Health {
     }
 }
 
-/// A request's health: Not in the app for a name the roster lacks, Checking while its check runs (`running`: the
-/// pair and the match, [`dive_key`], of the check that runs), the judgement of its row for `version` (Can't make with
-/// the words of a check that could not finish, or of a Stage Dive match that isn't fair), else Not checked yet. A
-/// Stage Dive request (two teams, many fighters) has its own row, its match's; a pair's request its pair's.
-pub fn health_of(
+/// A request's health in `game`: Not in the app for a name the roster lacks, Checking while its check runs
+/// (`running`: the pair, the game and the Stage Dive match, [`dive_key`], being checked), the judgement of its row
+/// in that game for `version` (Can't make with the words of a check that could not finish, or of a Stage Dive match
+/// that isn't fair), else Not checked yet. A Stage Dive request (two teams, many fighters) has its own row, its
+/// match's, whatever `game` is; a pair's request its pair's in `game`.
+pub fn health_in(
     row: &RequestRow,
     book: &HealthBook,
-    running: Option<(&[String; 2], Option<&str>)>,
+    running: Option<(&[String; 2], Game, Option<&str>)>,
     version: &str,
+    game: Game,
 ) -> Health {
     let pair = match &row.pair {
         Pair::Fighters(pair) => pair,
         Pair::Missing(name) => return Health::NotInApp { name: name.clone() },
     };
     let dive = dive_key(&row.extra);
-    if running == Some((pair, dive.as_deref())) {
+    let game = if dive.is_some() { Game::StageDive } else { game };
+    if running == Some((pair, game, dive.as_deref())) {
         return Health::Checking;
     }
-    match book.get_match(pair, dive.as_deref(), version) {
+    let found = match &dive {
+        Some(dive) => book.get_match(pair, dive, version),
+        None => book.get_in(pair, game, version),
+    };
+    match found {
         Some(HealthRow {
             failed: Some(words), ..
         }) => Health::CantMake { reason: words.clone() },
@@ -287,6 +318,7 @@ mod tests {
         let pair = ["FLUTE".to_string(), "TUBA".to_string()];
         let row = |version: &str, win: f64| HealthRow {
             pair: pair.clone(),
+            game: Game::Boxing,
             version: version.to_string(),
             handicap: [1.0, 0.42],
             stats: stats(win, 0.06),
@@ -321,11 +353,17 @@ mod tests {
         .unwrap();
         let pair = ["FLUTE".to_string(), "TUBA".to_string()];
         let mut book = HealthBook::default();
+        let health_of = |row: &RequestRow, book: &HealthBook, running: Option<&[String; 2]>, version: &str| {
+            health_in(
+                row,
+                book,
+                running.map(|p| (p, Game::Boxing, None)),
+                version,
+                Game::Boxing,
+            )
+        };
         assert_eq!(health_of(&rows[0], &book, None, "1.25.0"), Health::Unchecked);
-        assert_eq!(
-            health_of(&rows[0], &book, Some((&pair, None)), "1.25.0"),
-            Health::Checking
-        );
+        assert_eq!(health_of(&rows[0], &book, Some(&pair), "1.25.0"), Health::Checking);
         assert_eq!(
             health_of(&rows[1], &book, None, "1.25.0"),
             Health::NotInApp {
@@ -335,6 +373,7 @@ mod tests {
         );
         book.put(HealthRow {
             pair: pair.clone(),
+            game: Game::Boxing,
             version: "1.25.0".to_string(),
             handicap: [1.0, 1.0],
             stats: stats(0.5, 0.0),
@@ -351,5 +390,55 @@ mod tests {
             }
         );
         assert_eq!(health_of(&rows[0], &book, None, "1.26.0"), Health::Unchecked);
+    }
+
+    #[test]
+    fn the_book_keeps_a_row_per_game() {
+        use crate::model::requests::parse_requests;
+        let (rows, _) = parse_requests(r#"{"requests":[{"fight":"Flute vs Tuba"}]}"#, &sample::roster()).unwrap();
+        let pair = ["FLUTE".to_string(), "TUBA".to_string()];
+        let row = |game: Game, win: f64| HealthRow {
+            pair: pair.clone(),
+            game,
+            version: "1.25.0".to_string(),
+            handicap: [1.0, 0.42],
+            stats: stats(win, 0.06),
+            failed: None,
+            checked: 100,
+            fed: "34".to_string(),
+            dive: None,
+            shares: Vec::new(),
+        };
+        let mut book = HealthBook::default();
+        book.put(row(Game::Boxing, 0.47));
+        assert_eq!(
+            health_in(&rows[0], &book, None, "1.25.0", Game::BarFight),
+            Health::Unchecked
+        );
+        book.put(row(Game::BarFight, 0.7));
+        book.put(row(Game::BarFight, 0.52));
+        assert_eq!(book.rows.len(), 2, "one row per pair and game");
+        assert_eq!(book.get(&pair, "1.25.0").map(|r| r.stats.win_share), Some(0.47));
+        assert_eq!(
+            health_in(&rows[0], &book, None, "1.25.0", Game::BarFight),
+            Health::Fair { left_share: 0.52 }
+        );
+        let running = Some((&pair, Game::BarFight, None));
+        assert_eq!(
+            health_in(&rows[0], &book, running, "1.25.0", Game::BarFight),
+            Health::Checking
+        );
+        assert_eq!(
+            health_in(&rows[0], &book, running, "1.25.0", Game::Boxing),
+            Health::Fair { left_share: 0.47 },
+            "a Bar Fight check leaves the boxing health as it was"
+        );
+        let text = toml::to_string(&book).unwrap();
+        assert_eq!(text.matches("game = \"bar_fight\"").count(), 1, "{text}");
+        assert!(
+            !text.contains("game = \"boxing\""),
+            "a boxing row is saved as before: {text}"
+        );
+        assert_eq!(toml::from_str::<HealthBook>(&text).unwrap(), book);
     }
 }

@@ -9,7 +9,8 @@
 //! - a special's two bars are a fanfare of the whole side together on its one bus: a ball alone plays as written,
 //!   two in unison, three or four in a chord under the tune's note, inside the instrument's tune range;
 //! - the opening bar plays the turn order, one note per ball in its side's instrument, then VS by both, timed by
-//!   [`bf_barfight::time::opening`] as the line-up card is (on eighths, on sixteenths with four a side);
+//!   [`bf_barfight::time::opening`] (on eighths, on sixteenths with four a side) and played through the band's
+//!   swing; the line-up card shows each note when it sounds ([`opening_times`]);
 //! - the winning side plays two bars of victory together: a victory solo ([`writer::write_solo`]) voiced as a
 //!   fanfare.
 //!
@@ -17,6 +18,7 @@
 
 use bf_barfight::time::VICTORY_BARS;
 use bf_core::harmony::Harmony;
+use bf_picture::page::OpeningTimes;
 use bf_sound::music::MusicCtx;
 use bf_sound::music::bar::{BarScore, SEAM_IN};
 use bf_sound::music::written::{Written, WrittenNote, WrittenPart};
@@ -115,7 +117,7 @@ pub fn write_turns(
         let mut all = performer::perform_alone(&opening, sheet, guide, &clock, 0.0, None);
         // nothing starts on sample 0, where the video loops: the first ball's note starts a hair in
         for n in &mut all {
-            n.t = n.t.max(SEAM_IN);
+            n.t = seam_in(n.t);
         }
         all.append(&mut notes);
         all.sort_by(|a, b| a.t.total_cmp(&b.t));
@@ -154,8 +156,37 @@ fn bar_of(s16: i64) -> usize {
 /// How long the opening's VS is held, sixteenths: a beat.
 const VS_LEN: i64 = 4;
 
-/// Side `k`'s notes of the opening bar, timed as [`bf_barfight::time::opening`] times them for the music and the
-/// line-up card alike: one note per ball of the side where its turn comes in the line-up, held up to the next
+/// The opening bar as the music writes it (ruling R37): the sixteenth of each ball's note in line-up order (the
+/// opening side's first ball first), then VS's, as [`bf_barfight::time::opening`] times them for the line-up's team
+/// size (both sides have as many balls).
+fn opening_sixteenths(score: &BarScore) -> (Vec<i64>, i64) {
+    let balls = u8::try_from(score.lineup.len().div_ceil(2)).unwrap_or(u8::MAX);
+    let when = bf_barfight::time::opening(balls);
+    (when.notes.iter().map(|&s| i64::from(s)).collect(), i64::from(when.vs))
+}
+
+/// When a note of the opening the clock sounds at `t` starts: never sooner than [`SEAM_IN`], so nothing starts on
+/// sample 0, where the video loops.
+fn seam_in(t: f64) -> f64 {
+    t.max(SEAM_IN)
+}
+
+/// When the music plays the opening bar's notes (design 7, OP1): each ball's note in line-up order, then VS, on the
+/// sixteenths it writes them on ([`bf_barfight::time::opening`]) sounded through `clock`, the band's swing, as
+/// [`write_turns`] plays them: the first [`SEAM_IN`] in. A swinging band sounds an off-beat note late, so the
+/// line-up card is given these times to show each ball's note and VS as they sound
+/// (`bf_picture::page::BarArt::opening`).
+pub fn opening_times(score: &BarScore, clock: &Clock) -> OpeningTimes {
+    let (notes, vs) = opening_sixteenths(score);
+    let at = |s: i64| seam_in(clock.at(s));
+    OpeningTimes {
+        notes: notes.into_iter().map(at).collect(),
+        vs: at(vs),
+    }
+}
+
+/// Side `k`'s notes of the opening bar, on the sixteenths the line-up card shows them on ([`opening_sixteenths`],
+/// [`opening_times`]): one note per ball of the side where its turn comes in the line-up, held up to the next
 /// ball's, rising through the chord from the tone nearest the middle of the instrument's tune range; then VS on
 /// that tone, a beat. A kit strikes its middle piece.
 fn opening(k: usize, score: &BarScore, sheet: &Idiom, harmony: &Harmony, s16: f64) -> Result<Vec<Note>, ContentError> {
@@ -190,12 +221,9 @@ fn opening(k: usize, score: &BarScore, sheet: &Idiom, harmony: &Harmony, s16: f6
         strength: None,
         tap: None,
     };
-    // both sides have as many balls
-    let balls = u8::try_from(score.lineup.len().div_ceil(2)).unwrap_or(u8::MAX);
-    let when = bf_barfight::time::opening(balls);
-    let vs = i64::from(when.vs);
+    let (notes, vs) = opening_sixteenths(score);
     // the sixteenth of the line-up's `i`th ball, VS's after the last
-    let at = |i: usize| when.notes.get(i).map_or(vs, |&s| i64::from(s));
+    let at = |i: usize| notes.get(i).copied().unwrap_or(vs);
     let tones = tones_at(0)?;
     let mut out = Vec::new();
     for (i, _) in score

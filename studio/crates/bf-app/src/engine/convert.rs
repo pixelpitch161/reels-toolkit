@@ -388,6 +388,19 @@ pub(crate) fn no_music_problem(fighters: &[String; 2]) -> String {
     )
 }
 
+/// Why a fight file cannot be played as a Bar Fight, as the screen says it: a fighter with no Bar Fight kit by its name
+/// as shown, with the two ways out; anything else in `bf_barfight`'s own words, as a sentence.
+pub(crate) fn bar_problem(e: &bf_barfight::BarError) -> String {
+    match e {
+        bf_barfight::BarError::NoKit(name) => format!(
+            "{} has no Bar Fight shots yet, so it cannot play a Bar Fight. Pick another fighter, or set the Mode to \
+             Boxing.",
+            wording::display_name(name)
+        ),
+        other => plain(other),
+    }
+}
+
 /// The draft of a fight file read from `toml`: its game and a Bar Fight's or a Stage Dive's settings, fighters, theme,
 /// tempo as bars (as the game plays it: a Bar Fight or a Stage Dive is never 25 bars), handicap, seed, chord loop (its
 /// place among the theme's loops; one past the last when it is none of them, so the file's own loop is kept), who

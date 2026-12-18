@@ -3,14 +3,15 @@
 //!
 //! Layout, inside the workspace: a header (the pair, which fights of how many, which pair of the run, its health or
 //! the share an uneven pair was made at, and the next pair's state on the right); three tiles side by side, each with
-//! its key, winner and HP left, its video at 9:16, its story tags, lead changes and K.O., its lead curve and "Pick
-//! n"; under them the key strip. The heard tile is marked by a 1.5 px `TEXT` outline, never by a colour; the
-//! pointer moving onto a tile pushes `Listen(i)` (only then, so Left and Right move the sound off a pointer that
-//! rests on a tile).
+//! its key, winner and HP left, its video at 9:16, its story tags, lead changes and K.O. (a Bar Fight's K.O. turn),
+//! its lead curve (a Bar Fight's turn strip) and "Pick n"; under them the key strip. The heard tile is marked by a
+//! 1.5 px `TEXT` outline, never by a colour; the pointer moving onto a tile pushes `Listen(i)` (only then, so Left
+//! and Right move the sound off a pointer that rests on a tile).
 //!
 //! It draws from `vm.review` and the run's pair (`vm.autopilot.book.run`), with the app's three wall pictures
 //! (`wall`); a tile without one is a raised box. It pushes `Action::Wall(..)`; the keys are the desk frame's.
 
+use bf_core::fightfile::Game;
 use egui::accesskit::Role;
 use egui::{
     Align, Label, Layout, Rect, Response, RichText, Sense, Stroke, StrokeKind, TextureHandle, Ui, UiBuilder,
@@ -22,13 +23,14 @@ use super::requests::key_cap;
 use crate::model::View;
 use crate::model::autopilot::{Run, RunPair, Stage};
 use crate::model::health;
-use crate::model::story::StoryView;
+use crate::model::story::{self, StoryView};
 use crate::state::review::{WallAction, WallSlot};
 use crate::state::{Action, ViewModel};
 use crate::theme::{GROUND, LINE, MUTED, RADIUS, RADIUS_ROW, RAISED, TEXT, TEXT_STRONG, body, small, strong, title};
 use crate::widgets::buttons;
 use crate::widgets::chips::fighter_bar;
 use crate::widgets::ribbon::{self, RibbonScale};
+use crate::widgets::turn_strip;
 use crate::wording;
 
 /// What an empty wall says.
@@ -120,7 +122,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, wall: [Option<&TextureHandle>; 3], out:
         ),
         None => fight
             .and_then(|f| vm.requests.rows.iter().find(|r| r.fight == f))
-            .map(|row| health::line(&vm.health_of(row), [&names[0], &names[1]]))
+            .map(|row| health::line(&vm.health_in(row, pair.show.game), [&names[0], &names[1]]))
             .unwrap_or_else(|| "Added by you, not checked".to_string()),
     };
     plain(&mut c, RichText::new(health_words).font(small()).color(MUTED));
@@ -227,6 +229,15 @@ fn hp_left(s: &StoryView) -> String {
     format!("{} HP left", s.winner_hp.max(0.0).round())
 }
 
+/// A tile's K.O.: "K.O. 50.8 s", a Bar Fight's "K.O. turn 13", or "no K.O.".
+fn ko_words(s: &StoryView) -> String {
+    match (s.t_ko.filter(|t| t.is_finite()), s.game, story::ko_turn(s)) {
+        (None, ..) => "no K.O.".to_string(),
+        (Some(_), Game::BarFight, Some(n)) => format!("K.O. turn {n}"),
+        (Some(t), ..) => format!("K.O. {t:.1} s"),
+    }
+}
+
 /// One fight of the wall in `rect`.
 #[expect(clippy::too_many_arguments, reason = "one tile's parts, each read once")]
 fn tile(
@@ -327,17 +338,19 @@ fn tile(
                 tag(ui, t.words());
             }
             let changes = wording::plural(u64::from(s.lead_changes), "lead change", "lead changes");
-            let ko = s
-                .t_ko
-                .filter(|t| t.is_finite())
-                .map_or_else(|| "no K.O.".to_string(), |t| format!("K.O. {t:.1} s"));
             plain(
                 ui,
-                RichText::new(format!("{changes} · {ko}")).font(small()).color(MUTED),
+                RichText::new(format!("{changes} · {}", ko_words(s)))
+                    .font(small())
+                    .color(MUTED),
             );
         });
+        // the lead curve, or a Bar Fight's turn strip
         let w = c.available_width();
-        ribbon::small(&mut c, s, colours, w, scale);
+        match s.game {
+            Game::Boxing | Game::StageDive => ribbon::small(&mut c, s, colours, w, scale),
+            Game::BarFight => turn_strip::small(&mut c, s, colours, w),
+        };
     } else {
         c.add_space(24.0 + 28.0 + 8.0);
     }
@@ -370,5 +383,19 @@ mod tests {
         assert_eq!(hp_left(&story(4.0, 10.0)), "4 HP left");
         assert_eq!(hp_left(&story(38.0, 1.0)), "38 HP left");
         assert_eq!(hp_left(&story(-0.4, 10.0)), "0 HP left");
+    }
+
+    /// A tile's K.O. is its time, or a Bar Fight's K.O. turn.
+    #[test]
+    fn a_tile_names_the_ko() {
+        let boxing = crate::seam::sample::story(890);
+        let t = boxing.t_ko.expect("a K.O.");
+        assert_eq!(ko_words(&boxing), format!("K.O. {t:.1} s"));
+        assert_eq!(ko_words(&crate::seam::sample::bar_story(890)), "K.O. turn 13");
+        let none = StoryView {
+            t_ko: None,
+            ..crate::seam::sample::bar_story(890)
+        };
+        assert_eq!(ko_words(&none), "no K.O.");
     }
 }

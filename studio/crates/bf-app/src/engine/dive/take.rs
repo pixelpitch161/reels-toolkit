@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bf_core::fightfile::FightFile;
+use bf_core::fightfile::{FightFile, Game};
 use bf_export::checks::dive::{dive_band_levels, dive_loudness, over_band_aims};
 use bf_picture::dive::DivePicture;
 use bf_stagedive::record::Match;
@@ -60,7 +60,7 @@ pub(crate) fn t_fight(m: &Match) -> f64 {
 
 /// The story as the interface shows it (the winners left counted as they are).
 pub(crate) fn view(m: &Match, candidate: &Candidate) -> StoryView {
-    story_view(candidate, t_fight(m), 1.0)
+    story_view(candidate, t_fight(m), 1.0, Game::StageDive)
 }
 
 /// The take's frames: the match's picture as the render builds it, at the preview's frame rate.

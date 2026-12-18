@@ -9,12 +9,12 @@ use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use bf_core::fightfile::{VENUE_MOODS, VENUES};
+use bf_core::fightfile::{Game, VENUE_MOODS, VENUES};
 use chrono::{Datelike as _, Days, NaiveDate, NaiveDateTime, NaiveTime};
 use serde::{Deserialize, Serialize};
 
 use crate::model::JobId;
-use crate::model::draft::Draft;
+use crate::model::draft::{Draft, is_default};
 use crate::model::health::{self, Health};
 use crate::model::history::{History, RequestLink};
 use crate::model::requests::{Extra, Pair, RequestKind, RequestRow, RequestState, split_fight, state_of};
@@ -208,16 +208,26 @@ pub struct PairShow {
     /// A rematch: arena, mood and theme come from the fight it rematches (US21).
     #[serde(default)]
     pub rematch: bool,
+    /// The game the pair is made in, as the owner switched its row (boxing unless switched: the autopilot never
+    /// moves a pair to Bar Fight by itself). A Bar Fight is made at 3 a side and the default cover and has no arena
+    /// or mood (`venue` and `mood` are the draft's own, unused). Left out of a boxing pair's saved run.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub game: Game,
 }
 
 /// The key of a pair's card picture on the plan. The card shows the two fighters in the arena
 /// (with the mood in the Main Event) and REMATCH when it is one; theme and tempo don't show, so
-/// changing them keeps the picture.
+/// changing them keeps the picture. A Bar Fight's card has no arena: its game stands in for it.
 pub fn card_key(fighters: &[String; 2], show: &PairShow) -> u64 {
     use std::hash::{DefaultHasher, Hash as _, Hasher as _};
-    let mood = (show.venue == VENUES[1]).then_some(show.mood.as_str());
     let mut hasher = DefaultHasher::new();
-    (fighters, show.venue.as_str(), mood, show.rematch).hash(&mut hasher);
+    match show.game {
+        Game::Boxing => {
+            let mood = (show.venue == VENUES[1]).then_some(show.mood.as_str());
+            (fighters, show.venue.as_str(), mood, show.rematch).hash(&mut hasher);
+        }
+        Game::BarFight | Game::StageDive => (fighters, show.game.word(), show.rematch).hash(&mut hasher),
+    }
     hasher.finish()
 }
 
@@ -411,6 +421,8 @@ pub struct PlanRow {
     pub fight: String,
     /// Roster names, left then right; none when the app lacks a fighter.
     pub fighters: Option<[String; 2]>,
+    /// The game its pair is made in (the row's switch); its health is that game's.
+    pub game: Game,
     pub health: Health,
     /// It can be ticked: Fair, Uneven, Unchecked or Checking.
     pub tickable: bool,
@@ -420,9 +432,15 @@ pub struct PlanRow {
 }
 
 /// The plan's rows: the open requests (no video made for them yet) in the request list's order, Other ideas and
-/// Stage Dive requests (two teams, three or more fighters: Task 23a) left out. Fair, Uneven, Unchecked and Checking
-/// pairs can be ticked; Can't make and Not in the app cannot.
-pub fn plan_rows(rows: &[RequestRow], history: &History, health: impl Fn(&RequestRow) -> Health) -> Vec<PlanRow> {
+/// Stage Dive requests (two teams, three or more fighters: Task 23a) left out, each in the game `game` gives its pair
+/// (a pair the app lacks a fighter of is boxing's) with its `health` in that game. Fair, Uneven, Unchecked and
+/// Checking pairs can be ticked; Can't make and Not in the app cannot.
+pub fn plan_rows(
+    rows: &[RequestRow],
+    history: &History,
+    game: impl Fn(&[String; 2]) -> Game,
+    health: impl Fn(&RequestRow, Game) -> Health,
+) -> Vec<PlanRow> {
     rows.iter()
         .enumerate()
         .filter(|(_, row)| {
@@ -435,7 +453,8 @@ pub fn plan_rows(rows: &[RequestRow], history: &History, health: impl Fn(&Reques
                 Pair::Fighters(f) => Some(f.clone()),
                 Pair::Missing(_) => None,
             };
-            let h = health(row);
+            let game = fighters.as_ref().map_or(Game::Boxing, &game);
+            let h = health(row, game);
             let (tickable, why) = match &h {
                 Health::Fair { .. } | Health::FairAll { .. } | Health::Unchecked | Health::Checking => {
                     (fighters.is_some(), None)
@@ -451,6 +470,7 @@ pub fn plan_rows(rows: &[RequestRow], history: &History, health: impl Fn(&Reques
                 index,
                 fight: row.fight.clone(),
                 fighters,
+                game,
                 health: h,
                 tickable,
                 why,
@@ -981,6 +1001,7 @@ mod tests {
                 uploaded: false,
                 details: None,
                 video: Some(VideoFacts {
+                    game: bf_core::fightfile::Game::Boxing,
                     venue: s(VENUES[1]),
                     mood: None,
                     folder: None,
@@ -1039,7 +1060,12 @@ mod tests {
             "Marimba vs Vibraphone" => Health::NotInApp { name: s("Vibraphone") },
             _ => Health::Fair { left_share: 0.47 },
         };
-        let plan = plan_rows(&rows, &made_for("Cornet vs Trumpet"), health_of);
+        let plan = plan_rows(
+            &rows,
+            &made_for("Cornet vs Trumpet"),
+            |_| Game::Boxing,
+            |r, _| health_of(r),
+        );
         let fights: Vec<&str> = plan.iter().map(|p| p.fight.as_str()).collect();
         assert_eq!(
             fights,
@@ -1088,7 +1114,7 @@ mod tests {
                 Health::Checking
             }
         };
-        let plan = plan_rows(&rows, &History::default(), health_of);
+        let plan = plan_rows(&rows, &History::default(), |_| Game::Boxing, |r, _| health_of(r));
         assert!(plan.iter().all(|p| p.tickable));
         assert!(first_ticked(&plan, 3).is_empty());
     }
@@ -1102,11 +1128,13 @@ mod tests {
             made,
             uploaded: false,
             details: Some(FightDetails {
+                game: bf_core::fightfile::Game::Boxing,
                 tempo_bpm: 120.0,
                 theme: s(theme),
                 handicap: vec![1.0, 1.0],
             }),
             video: Some(VideoFacts {
+                game: bf_core::fightfile::Game::Boxing,
                 venue: s(venue),
                 mood: mood.map(s),
                 folder: None,
@@ -1151,6 +1179,7 @@ mod tests {
                 theme: s("big_top"),
                 bars: 32,
                 rematch: false,
+                game: Game::Boxing,
             },
             uneven: None,
             stage,

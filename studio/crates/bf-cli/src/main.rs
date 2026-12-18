@@ -342,6 +342,22 @@ pub fn load_game(path: &Path) -> Result<FightFile, Fail> {
     load_game_text(path).map(|(ff, _)| ff)
 }
 
+/// Refuses the Bar Fight `ff` (read from `path`) for `command`, which works on boxing fights alone, in one line: a
+/// Bar Fight is never read as a boxing fight.
+pub fn boxing_only(ff: &FightFile, path: &Path, command: &str) -> Done {
+    match ff.game {
+        Game::Boxing => Ok(()),
+        Game::BarFight => Err(Fail(format!(
+            "{} is a Bar Fight, and ballfight {command} works on boxing fights only.",
+            path.display()
+        ))),
+        Game::StageDive => Err(Fail(format!(
+            "{} is a Stage Dive, and ballfight {command} works on boxing fights only.",
+            path.display()
+        ))),
+    }
+}
+
 /// The two fighters' roster entries (the fight file has passed [`load_fight`]).
 pub fn fighters(ff: &FightFile) -> Result<[&'static FighterCfg; 2], Fail> {
     let find = |k: usize| {
@@ -423,6 +439,27 @@ pub fn bar_setup(ff: &FightFile, path: &Path, seed: u64) -> Result<BarSetup, Fai
 /// The Bar Fight match of `seed` under the fight file `ff`, with what only the picture draws where `record` is true.
 pub fn bar_match(ff: &FightFile, path: &Path, seed: u64, record: bool) -> Result<Match, Fail> {
     Ok(bf_barfight::run(&bar_setup(ff, path, seed)?, record))
+}
+
+/// The refusal of `--rec` for the Bar Fight at `path`: a Bar Fight is fought from its seed, and `--rec` reads a boxing
+/// recording.
+pub fn bar_rec_refused(path: &Path) -> Fail {
+    Fail(format!(
+        "{} is a Bar Fight, which is fought from its seed, and --rec reads a boxing recording; give --seed N or \
+         leave both out for the fight file's seed.",
+        path.display()
+    ))
+}
+
+/// Refuses a Bar Fight match that has no K.O.: it has no video, so no frame, sound or checks.
+pub fn bar_need_ko(m: &Match) -> Done {
+    if m.winner.is_none() || m.t_ko.is_none() {
+        return Err(Fail(format!(
+            "seed {} has no K.O., so it has no video; choose another seed.",
+            m.seed
+        )));
+    }
+    Ok(())
 }
 
 /// A Bar Fight match as JSON: what `sim --out` writes and `hash` hashes.
