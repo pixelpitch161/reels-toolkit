@@ -49,7 +49,7 @@ pub fn spec(title: &str, colors: [[u8; 3]; 2], theme: &str, seed: u64) -> JobSpe
     }
 }
 
-/// The seven lines of a check list, each in the state `state(key)`, with `note(key)`.
+/// The eight lines of a check list, each in the state `state(key)`, with `note(key)`.
 fn lines(state: impl Fn(StepKey) -> StepState, note: impl Fn(StepKey) -> Option<&'static str>) -> Vec<StepLine> {
     STEP_ORDER
         .iter()
@@ -66,7 +66,7 @@ fn place(key: StepKey) -> usize {
     STEP_ORDER.iter().position(|k| *k == key).unwrap_or(0)
 }
 
-/// The mock-up's queue: Tuba vs Bass drum rendering with its first seven lines done, Alto sax vs Tenor sax waiting,
+/// The mock-up's queue: Tuba vs Bass drum rendering with its first five lines done, Alto sax vs Tenor sax waiting,
 /// Oboe vs Bassoon stopped because the drive was full, Cello vs Contrabass done in 48 s. Finished jobs sit at the end of
 /// the list in the order they finished, so Oboe vs Bassoon (shown first of the two) finished last.
 pub fn queue() -> Queue {
@@ -104,8 +104,8 @@ pub fn queue() -> Queue {
                 };
                 job.steps = lines(
                     |key| match place(key) {
-                        0..7 => StepState::Done,
-                        7 => StepState::Now,
+                        0..5 => StepState::Done,
+                        5 => StepState::Now,
                         _ => StepState::Todo,
                     },
                     |key| match key {

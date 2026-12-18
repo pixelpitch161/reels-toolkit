@@ -753,7 +753,7 @@ fn a_queue_from_0_1_0_reads_with_its_warning() {
         },
         spec(DONE_SEED)
     );
-    // saved with the ten lines of its day (Focus, Flashes and Loop point have not been checked since 2026-12-18)
+    // saved with the ten lines of its day (Focus and Flashes have not been checked since 2026-12-18)
     assert_eq!(done.steps.len(), 10);
     assert!(
         done.steps.iter().all(|line| line.state == StepState::Done),

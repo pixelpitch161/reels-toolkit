@@ -42,8 +42,8 @@ use crate::wording;
 /// Frame counts are sent at most this often (ten a second); the last one is always sent.
 const FRAMES_EVERY: Duration = Duration::from_millis(100);
 
-/// The three lines the checks before the render fill, in the check list's order.
-const CHECK_LINES: [StepKey; 3] = [StepKey::SafeZone, StepKey::Loudness, StepKey::Band];
+/// The four lines the checks before the render fill, in the check list's order.
+const CHECK_LINES: [StepKey; 4] = [StepKey::SafeZone, StepKey::Loudness, StepKey::Band, StepKey::LoopPoint];
 
 /// What `CheckTools` answers when ffmpeg cannot be used.
 const NO_FFMPEG: &str = "ffmpeg was not found on this PC.";
@@ -373,13 +373,14 @@ fn fight(fight_toml: &str) -> Result<(FightFile, Recording), JobUpdate> {
 }
 
 /// The line of the check list a check fills, by the check's `name`: `levels` and `loudness` the loudness line,
-/// `band` the fighters-above-the-music line, `safezone` its own, every check of the finished file (`mp4_*`) the
-/// last line. The checks no longer run (focus, flash, the loop point) have no line.
+/// `band` the fighters-above-the-music line, `loop_picture` and `loop_audio` the loop point, `safezone` its own,
+/// every check of the finished file (`mp4_*`) the last line. The checks no longer run (focus, flash) have no line.
 pub fn step_of_check(name: &str) -> Option<StepKey> {
     Some(match name {
         "safezone" => StepKey::SafeZone,
         "levels" | "loudness" => StepKey::Loudness,
         "band" => StepKey::Band,
+        "loop_picture" | "loop_audio" => StepKey::LoopPoint,
         n if n.starts_with("mp4_") => StepKey::Verify,
         _ => return None,
     })
@@ -534,6 +535,7 @@ impl Steps {
         }
         let needs: &[&str] = match key {
             StepKey::Loudness => &["levels", "loudness"],
+            StepKey::LoopPoint => &["loop_picture", "loop_audio"],
             StepKey::Verify => return,
             _ => &[],
         };
@@ -605,15 +607,19 @@ mod tests {
     /// Every check `bf_export` runs, before the render (`checks::pre_render`) and on the finished file
     /// (`probe::verify_mp4`). `bf_export` keeps the names as private constants, so they are listed here from its
     /// source and its notes.
-    const CHECK_NAMES: [&str; 8] = [
+    const CHECK_NAMES: [&str; 12] = [
         "safezone",
         "levels",
         "band",
         "loudness",
+        "loop_picture",
+        "loop_audio",
         "mp4_size",
         "mp4_streams",
         "mp4_keyframes",
         "mp4_length",
+        "mp4_loop_picture",
+        "mp4_loop_audio",
     ];
 
     /// The tests that encode do it one at a time (they share the PC with other workers' builds).
@@ -752,7 +758,7 @@ mod tests {
         assert_eq!(step_of_check("levels"), Some(StepKey::Loudness));
         assert_eq!(step_of_check("loudness"), Some(StepKey::Loudness));
         assert_eq!(step_of_check("band"), Some(StepKey::Band));
-        for gone in ["focus", "flash", "loop_picture", "loop_audio"] {
+        for gone in ["focus", "flash"] {
             assert_eq!(step_of_check(gone), None, "{gone}");
         }
         assert_eq!(step_of_check("unheard of"), None);
