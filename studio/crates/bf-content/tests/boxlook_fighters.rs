@@ -26,8 +26,8 @@ fn kit(opts: KitOptions) -> Kit {
 struct Planks;
 
 impl Hooks for Planks {
-    fn surface(&self, key: u32, px: &SurfacePx<'_>, alb: &mut [V3], _emit: &mut [V3]) {
-        for (j, a) in alb.iter_mut().enumerate() {
+    fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
+        for (j, a) in out.alb.iter_mut().enumerate() {
             *a = if key == 0 {
                 let k = ((px.x[j] / 40.0).floor() as i64).rem_euclid(3) as f64;
                 [176.0 + 8.0 * k, 140.0 + 6.0 * k, 104.0 + 4.0 * k]
@@ -176,8 +176,8 @@ fn ball_art_refuses_what_this_app_does_not_have() {
 struct Grab(std::sync::Mutex<Option<(Img<f32>, Img<f32>)>>);
 
 impl Hooks for Grab {
-    fn surface(&self, key: u32, px: &SurfacePx<'_>, alb: &mut [V3], emit: &mut [V3]) {
-        Planks.surface(key, px, alb, emit);
+    fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
+        Planks.surface(key, px, out);
     }
     fn over_world(&self, arr: &mut Img<f32>, depth: &mut Img<f32>, _view: &View, _drawn: &[DrawnBall]) {
         *self.0.lock().expect("the grab") = Some((arr.clone(), depth.clone()));

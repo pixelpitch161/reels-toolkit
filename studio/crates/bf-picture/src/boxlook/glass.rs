@@ -64,10 +64,10 @@ pub struct Ball {
     /// A tint over its colour (multiplier), or `None`: as a Boxing look's `ball_tint`, it colours the glass and
     /// the rim.
     pub tint: Option<[f64; 3]>,
-    /// Casts the spot's shadow on the surfaces under it. (Not drawn yet: the kit's shadow task, 2b, draws it.)
+    /// Casts the spot's shadow on the surfaces under it (Boxing's 12-point circle round its radius at its centre's
+    /// height; at a scale of 0.3 or more, as Boxing's), softer the higher it floats.
     pub shadow: bool,
-    /// A soft contact shadow on the surface under it, fading as it rises. (Not drawn yet: the kit's shadow task,
-    /// 2b, draws it.)
+    /// A soft contact shadow on the surface under it, fading as it rises (`KitOptions::contact_fade`).
     pub contact: bool,
     pub visible: bool,
 }

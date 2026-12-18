@@ -21,7 +21,9 @@
 //!
 //! 1. [`Hooks::backdrop`] on a frame of [`KitOptions::bg`] (depth far).
 //! 2. Each surface per pixel, the nearest winning a pixel ([`Surface`]: Boxing's canvas light with the spot's
-//!    shadow mask), then [`Hooks::surface_overlay`].
+//!    shadow mask, lit on each pixel's normal with its gloss, occlusion and self-shadow from [`Hooks::surface`]'s
+//!    [`SurfaceOut`]; the shadow mask holds the solids', the hooks' casters' ([`Caster`]) and the balls' shadows,
+//!    each with its own soft edge; the balls' contact shadows), then [`Hooks::surface_overlay`].
 //! 3. The painter, far to near (a stable sort on camera depth): the solids' faces facing the camera (each sorted at
 //!    its centre, each pixel depth-tested against what the frame holds, so a nearer surface or face hides it and a
 //!    surface wins a tie, and its depth written for what comes later), the hooks' items ([`Hooks::items`]) and the
@@ -41,7 +43,17 @@
 //! either: Boxing's ball is drawn in screen space for its portrait camera, and the view gives only its centre,
 //! radius and depth (see [`Ball`]).
 //!
-//! Still to join (the kit's later tasks): the balls' shadows, the crowd, the shatters,
+//! # Shadows
+//!
+//! The spot casts every shadow onto the surfaces (Boxing's `canvas_shadows`, one mask per surface's plane): a
+//! solid's faces with its [`Solid::soft`] edge, the hooks' [`Caster`]s with theirs, and each ball with
+//! [`Ball::shadow`] as Boxing's 12-point circle round its radius at its centre's height. A ball resting on a surface
+//! has Boxing's crisp 0.7 px edge; the higher it floats the larger and softer its shadow (Bar Fight's look spike 2:
+//! its edge from 0.45 to 1.3 of its radius on the surface once it is 0.7 radii clear). A ball with [`Ball::contact`]
+//! also darkens the surface right under it by `0.5 x (1 - gap / (contact_fade r))`, gone once it is
+//! [`KitOptions::contact_fade`] radii clear.
+//!
+//! Still to join (the kit's later tasks): the crowd, the shatters,
 //! sparks, particles, attack lights, bursts, fringes and the spot's beam. Their inputs are in [`Shot`] already; a
 //! frame given any of them draws it without them.
 //!
@@ -70,7 +82,7 @@ pub use self::glass::{Ball, BallArt};
 pub use self::post::PostNow;
 pub use self::rig::{Rig, Spot};
 pub use self::solid::Solid;
-pub use self::surface::{Surface, SurfacePx};
+pub use self::surface::{Caster, Surface, SurfaceOut, SurfacePx};
 pub use crate::camera::{Cam, V3};
 pub use crate::fx::{Bursts, Flares, Particles};
 pub use crate::img::{Img, Rgb8};
@@ -79,6 +91,7 @@ pub use crate::raster::Frame;
 pub use crate::ring::FrameReport;
 
 use crate::lighting::Lights;
+use crate::scene::R_BALL;
 use crate::sprite::SpriteCache;
 
 /// The most ball arts a kit takes.
@@ -106,6 +119,9 @@ pub struct KitOptions {
     pub sprite_min: u32,
     /// Balls drawn with a radius under this many px are drawn at twice the size and box-filtered down (default 16).
     pub supersample_below: f64,
+    /// Height, in ball radii over the surface under it, where a ball's contact shadow has faded to nothing (its
+    /// darkness is 0.5 x (1 - h / (contact_fade R)), `h` the gap under the ball; default 1.9).
+    pub contact_fade: f64,
     /// The colour where nothing is drawn (Boxing: [10, 8, 18]).
     pub bg: [f64; 3],
 }
@@ -122,6 +138,7 @@ impl Default for KitOptions {
             sprite_max: 56,
             sprite_min: 6,
             supersample_below: 16.0,
+            contact_fade: 1.9,
             bg: [10.0, 8.0, 18.0],
         }
     }
@@ -220,13 +237,30 @@ impl Kit {
                     .collect()
             })
             .collect();
-        let mut casters: Vec<Vec<V3>> = Vec::new();
+        let mut casters: Vec<Caster> = Vec::new();
         for (s, faces) in shot.solids.iter().zip(&world_faces) {
             if s.shadow {
-                casters.extend(faces.iter().filter(|f| f.q.len() >= 3).map(|f| f.q.clone()));
+                casters.extend(faces.iter().filter(|f| f.q.len() >= 3).map(|f| Caster {
+                    pts: f.q.clone(),
+                    soft: s.soft,
+                }));
             }
         }
         casters.extend(hooks.casters(view));
+        // the balls the painter draws, as the surfaces see them: Boxing's shadow circle is cast by a ball of scale
+        // 0.3 or more (`canvas_shadows`), at its point (a sink does not move it)
+        let shades: Vec<surface::BallShade> = shot
+            .balls
+            .iter()
+            .filter(|b| b.art < self.balls.len() && b.visible && b.scale >= 0.05)
+            .map(|b| surface::BallShade {
+                c: self.floor.to_world(b.at.0, b.at.1, b.at.2),
+                r: R_BALL * b.scale,
+                spot: b.shadow && b.scale >= 0.3,
+                contact: b.contact,
+            })
+            .filter(|b| b.c.iter().all(|v| v.is_finite()) && b.r.is_finite())
+            .collect();
         surface::draw(
             view,
             &shot.rig,
@@ -234,6 +268,8 @@ impl Kit {
             shot.t,
             shot.surfaces,
             &casters,
+            &shades,
+            self.opts.contact_fade,
             hooks,
             &mut arr,
             &mut depth,
@@ -308,7 +344,7 @@ pub struct Shot<'a> {
     /// The crowd. (Not drawn yet: the kit's crowd task draws them.)
     pub people: &'a [Person],
     pub crowd: CrowdNow,
-    /// The balls (their shadows are not drawn yet: the kit's shadow task, 2b, draws them).
+    /// The balls: each drawn in the painter, its spot shadow and contact shadow on the surfaces under it.
     pub balls: &'a [Ball],
     /// Shatters on screen: the shatter, its shard time, the ball's colour. (Not drawn yet: the effects task.)
     pub shatters: &'a [(&'a Shatter, f64, [f64; 3])],
@@ -353,18 +389,20 @@ pub trait Hooks: Sync {
     /// far upright plane). `arr` starts as `KitOptions::bg`; `depth` as far.
     fn backdrop(&self, arr: &mut Img<f32>, depth: &mut Img<f32>, view: &View) {}
     /// A surface's colour (albedo, 0-255) and own light (emission, added after lighting) at each of its pixels:
-    /// planks, staff lines, a stage's squares, cracks, holes, wet squares, a field. Boxing's `canvas_albedo`.
-    /// `alb` starts as Boxing's canvas colour, `emit` as 0.
-    fn surface(&self, key: u32, px: &SurfacePx<'_>, alb: &mut [V3], emit: &mut [V3]) {}
+    /// planks, staff lines, a stage's squares, cracks, holes, wet squares, a field; and, if it likes, each pixel's
+    /// normal, gloss, occlusion and self-shadow (raised ink, a bevel, a glossy stage). Boxing's `canvas_albedo`.
+    /// `out` starts at its defaults ([`SurfaceOut`]): Boxing's canvas colour, no light of its own, flat, matte, open,
+    /// lit.
+    fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {}
     /// Extra light on a surface's pixels, before it multiplies the albedo (a wet square's sheen, a glow on the
-    /// floor that must read as light). Boxing's `Look::canvas`.
-    fn surface_light(&self, key: u32, px: &SurfacePx<'_>, light: &mut [V3]) {}
+    /// floor that must read as light), with the frame's rig. Boxing's `Look::canvas`.
+    fn surface_light(&self, key: u32, px: &SurfacePx<'_>, rig: &Rig, light: &mut [V3]) {}
     /// Over the lit surfaces, before anything stands on them (crisp lines, marks that stay). Boxing's
     /// `Look::canvas_overlay`.
     fn surface_overlay(&self, arr: &mut Img<f32>, view: &View) {}
     /// The game's own shadow casters: world polygons, projected from the spot onto every surface (a heightfield's
-    /// outline, a prop drawn as an item).
-    fn casters(&self, view: &View) -> Vec<Vec<V3>> {
+    /// outline, a prop drawn as an item, a page lying on a desk), each with its own soft edge.
+    fn casters(&self, view: &View) -> Vec<Caster> {
         Vec::new()
     }
     /// Things the game draws itself in the painter, among the solids, people and balls, by depth: a floor point and

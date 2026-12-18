@@ -113,8 +113,8 @@ fn middle(kit: &Kit) -> View {
 struct Paint;
 
 impl Hooks for Paint {
-    fn surface(&self, key: u32, px: &SurfacePx<'_>, alb: &mut [V3], _emit: &mut [V3]) {
-        for (j, a) in alb.iter_mut().enumerate() {
+    fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
+        for (j, a) in out.alb.iter_mut().enumerate() {
             *a = match key {
                 0 => {
                     let c = ((px.x[j] / 20.0).floor() + (px.y[j] / 20.0).floor()).rem_euclid(2.0);
@@ -409,8 +409,8 @@ fn of_two_surfaces_the_nearer_wins_a_pixel_both_cover() {
 struct Grab(Mutex<Option<(Img<f32>, Img<f32>)>>);
 
 impl Hooks for Grab {
-    fn surface(&self, key: u32, px: &SurfacePx<'_>, alb: &mut [V3], emit: &mut [V3]) {
-        Paint.surface(key, px, alb, emit);
+    fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
+        Paint.surface(key, px, out);
     }
     fn over_world(&self, arr: &mut Img<f32>, depth: &mut Img<f32>, _view: &View, _drawn: &[DrawnBall]) {
         *self.0.lock().expect("the grab") = Some((arr.clone(), depth.clone()));
@@ -580,8 +580,8 @@ fn sky_wall_is_the_gradients_colours_top_over_bottom() {
 struct Finite(Mutex<Option<bool>>);
 
 impl Hooks for Finite {
-    fn surface(&self, key: u32, px: &SurfacePx<'_>, alb: &mut [V3], emit: &mut [V3]) {
-        Paint.surface(key, px, alb, emit);
+    fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
+        Paint.surface(key, px, out);
     }
     fn over_world(&self, arr: &mut Img<f32>, depth: &mut Img<f32>, _view: &View, _drawn: &[DrawnBall]) {
         let ok = arr.data.iter().chain(&depth.data).all(|v| v.is_finite());
@@ -1057,8 +1057,13 @@ fn a_ball_below_the_floor_behind_its_front_face_is_hidden() {
         },
     ];
     let body = [Solid::block(0.0, 0.0, 720.0, 640.0, -40.0, 0.0, [120.0, 90.0, 70.0])];
-    // a ball under the floor's level (its top 8 units under it) just behind the front edge
-    let ball = [Ball::new(0, (360.0, 610.0, -30.0))];
+    // a ball under the floor's level (its top 8 units under it) just behind the front edge (no shadows: they fall
+    // on the lower ground, in front of the edge)
+    let ball = [Ball {
+        shadow: false,
+        contact: false,
+        ..Ball::new(0, (360.0, 610.0, -30.0))
+    }];
     let with = grab(&f, &with_balls(&f, v.clone(), &surfaces, &body, &ball));
     let without = grab(&f, &with_balls(&f, v.clone(), &surfaces, &body, &[]));
     assert!(
@@ -1360,5 +1365,589 @@ fn a_small_balls_instrument_is_hidden_behind_a_block_with_the_ball() {
             outside > 0,
             "{supersample_below}: the instrument stays inside the patch"
         );
+    }
+}
+
+// ---------------------------------------------------------------- shadows and lit surfaces (task 2b)
+
+/// Delegates the surface hooks and the casters to `inner` and keeps the frame before the post chain.
+struct Keep<'a> {
+    inner: &'a dyn Hooks,
+    kept: Mutex<Option<(Img<f32>, Img<f32>)>>,
+}
+
+impl Hooks for Keep<'_> {
+    fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
+        self.inner.surface(key, px, out);
+    }
+    fn surface_light(&self, key: u32, px: &SurfacePx<'_>, rig: &Rig, light: &mut [V3]) {
+        self.inner.surface_light(key, px, rig, light);
+    }
+    fn casters(&self, view: &View) -> Vec<Caster> {
+        self.inner.casters(view)
+    }
+    fn over_world(&self, arr: &mut Img<f32>, depth: &mut Img<f32>, _view: &View, _drawn: &[DrawnBall]) {
+        *self.kept.lock().expect("the keep") = Some((arr.clone(), depth.clone()));
+    }
+}
+
+/// The frame before the post chain (colour, depth) drawn with `hooks`.
+fn kept(kit: &Kit, shot: &Shot<'_>, hooks: &dyn Hooks) -> (Img<f32>, Img<f32>) {
+    let k = Keep {
+        inner: hooks,
+        kept: Mutex::new(None),
+    };
+    let _ = kit.draw(shot, &k);
+    k.kept.into_inner().expect("the keep").expect("over_world was called")
+}
+
+/// One flat grey surface over the whole floor, not dithered (so a darkening reads to the bit).
+fn plain(kit: &Kit) -> [Surface; 1] {
+    let (w, d) = kit.floor().size();
+    [Surface {
+        key: 0,
+        h: 0.0,
+        rect: Some((0.0, 0.0, w, d)),
+        step: 0.0,
+    }]
+}
+
+/// Grey surfaces.
+struct Grey;
+
+impl Hooks for Grey {
+    fn surface(&self, _key: u32, _px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
+        out.alb.fill([150.0, 150.0, 150.0]);
+    }
+}
+
+/// Each pixel's darkening of `a` against `b` (`1 - luma(a) / luma(b)`), where both hold the same depth (the same
+/// surface pixel), else `None`.
+fn darkening(a: &(Img<f32>, Img<f32>), b: &(Img<f32>, Img<f32>)) -> Vec<Option<f64>> {
+    (0..a.1.data.len())
+        .map(|i| {
+            if a.1.data[i] != b.1.data[i] {
+                return None;
+            }
+            let l = |img: &Img<f32>| {
+                let p = &img.data[i * 3..i * 3 + 3];
+                luma([f64::from(p[0]), f64::from(p[1]), f64::from(p[2])])
+            };
+            let (la, lb) = (l(&a.0), l(&b.0));
+            (lb > 1.0).then(|| 1.0 - la / lb)
+        })
+        .collect()
+}
+
+/// The pixels a shadow darkens by more than a fraction of its deepest, and those in its soft edge (between 15 % and
+/// 85 % of its deepest): (all, edge).
+fn shadow_size(d: &[Option<f64>]) -> (usize, usize) {
+    let top = d.iter().flatten().fold(0.0f64, |a, &v| a.max(v));
+    assert!(top > 0.2, "no shadow ({top})");
+    let all = d.iter().flatten().filter(|&&v| v > 0.05 * top).count();
+    let edge = d
+        .iter()
+        .flatten()
+        .filter(|&&v| v > 0.15 * top && v < 0.85 * top)
+        .count();
+    (all, edge)
+}
+
+#[test]
+fn a_balls_shadow_darkens_the_surface_away_from_the_spot() {
+    let f = kit(PAGE);
+    let v = middle(&f);
+    let surfaces = plain(&f);
+    let rig = f.rig(SIDES, 0.5);
+    let at = (520.0, 420.0, 40.0);
+    let ball = |shadow: bool| {
+        [Ball {
+            shadow,
+            contact: false,
+            ..Ball::new(0, at)
+        }]
+    };
+    let on = kept(&f, &with_balls(&f, v.clone(), &surfaces, &[], &ball(true)), &Grey);
+    let off = kept(&f, &with_balls(&f, v.clone(), &surfaces, &[], &ball(false)), &Grey);
+    let d = darkening(&on, &off);
+    let dark: Vec<usize> = (0..d.len()).filter(|&i| d[i].is_some_and(|x| x > 0.05)).collect();
+    assert!(dark.len() > 50, "{}", dark.len());
+    // the shadow's middle lies past the ball, away from the spot (over the floor)
+    let (sx, sy, _) = f.floor().from_world(rig.spot.pos);
+    let (mut cx, mut cy) = (0.0, 0.0);
+    for &i in &dark {
+        let p = v
+            .to_plane((i % crate::config::W) as f64, (i / crate::config::W) as f64, 0.0)
+            .expect("a floor pixel");
+        cx += p.0 / dark.len() as f64;
+        cy += p.1 / dark.len() as f64;
+    }
+    let (ax, ay) = (at.0 - sx, at.1 - sy);
+    assert!(
+        (cx - at.0) * ax + (cy - at.1) * ay > 0.0,
+        "({cx}, {cy}) against the spot at ({sx}, {sy})"
+    );
+    // shadow off: the ball changes nothing but its own pixels
+    let none = kept(&f, &with_balls(&f, v.clone(), &surfaces, &[], &[]), &Grey);
+    let s = v.to_screen(at.0, at.1, at.2);
+    let rp = R_BALL / f.floor().scale() * v.px_per_unit(at.0, at.1, at.2);
+    for i in 0..d.len() {
+        let (x, y) = ((i % crate::config::W) as f64 + 0.5, (i / crate::config::W) as f64 + 0.5);
+        if (x - s.0).abs() > rp + 4.0 || (y - s.1).abs() > rp + 4.0 {
+            assert_eq!(off.0.data[i * 3..i * 3 + 3], none.0.data[i * 3..i * 3 + 3], "pixel {i}");
+        }
+    }
+}
+
+#[test]
+fn a_higher_balls_shadow_is_larger_and_softer() {
+    let f = kit(PAGE);
+    // straight down, the spot moved to one side so the shadow falls clear of the ball
+    let v = f.ortho_view((360.0, 320.0), 1.0, (0.0, 0.0));
+    let surfaces = plain(&f);
+    let mut rig = f.rig(SIDES, 0.5);
+    rig.spot.pos = f.floor().to_world(160.0, 320.0, 340.0);
+    rig.spot.aim = f.floor().to_world(360.0, 320.0, 0.0);
+    rig.points.clear();
+    let size = |h: f64| {
+        let balls = |shadow: bool| {
+            vec![Ball {
+                shadow,
+                contact: false,
+                ..Ball::new(0, (360.0, 320.0, h))
+            }]
+        };
+        let (b1, b0) = (balls(true), balls(false));
+        let on = kept(
+            &f,
+            &Shot {
+                rig: rig.clone(),
+                ..with_balls(&f, v.clone(), &surfaces, &[], &b1)
+            },
+            &Grey,
+        );
+        let off = kept(
+            &f,
+            &Shot {
+                rig: rig.clone(),
+                ..with_balls(&f, v.clone(), &surfaces, &[], &b0)
+            },
+            &Grey,
+        );
+        shadow_size(&darkening(&on, &off))
+    };
+    let (low_all, low_edge) = size(22.0);
+    let (high_all, high_edge) = size(22.0 + 44.0);
+    assert!(high_all > low_all, "{high_all} {low_all}");
+    assert!(high_edge > 3 * low_edge, "{high_edge} {low_edge}");
+}
+
+#[test]
+fn the_contact_shadow_weakens_as_the_ball_rises_and_is_gone_past_contact_fade() {
+    let f = kit(PAGE);
+    let v = f.ortho_view((360.0, 320.0), 1.0, (0.0, 0.0));
+    let surfaces = plain(&f);
+    // the mean darkening of the ring 1.1 to 1.5 radii round the point under the ball (outside its disc)
+    let ring = |gap: f64| {
+        let at = (360.0, 320.0, 22.0 + gap);
+        let balls = |contact: bool| {
+            [Ball {
+                shadow: false,
+                contact,
+                ..Ball::new(0, at)
+            }]
+        };
+        let on = kept(&f, &with_balls(&f, v.clone(), &surfaces, &[], &balls(true)), &Grey);
+        let off = kept(&f, &with_balls(&f, v.clone(), &surfaces, &[], &balls(false)), &Grey);
+        let d = darkening(&on, &off);
+        let (mut sum, mut n) = (0.0, 0);
+        for (i, di) in d.iter().enumerate() {
+            let p = v
+                .to_plane(
+                    (i % crate::config::W) as f64 + 0.5,
+                    (i / crate::config::W) as f64 + 0.5,
+                    0.0,
+                )
+                .expect("a floor pixel");
+            let r = (p.0 - at.0).hypot(p.1 - at.1) / 22.0;
+            if (1.1..1.5).contains(&r) {
+                sum += di.expect("the surface");
+                n += 1;
+            }
+        }
+        assert!(n > 100);
+        (sum / n as f64, on.0.data == off.0.data)
+    };
+    let (rest, _) = ring(0.0);
+    let (half, _) = ring(11.0);
+    let (high, _) = ring(33.0);
+    let (gone, same) = ring(1.9 * 22.0 + 1.0);
+    assert!(rest > 0.03, "{rest}");
+    assert!(rest > half && half > high && high > 0.0, "{rest} {half} {high}");
+    assert!(gone == 0.0 && same, "{gone}");
+}
+
+/// Grey surfaces under one square caster 60 units over the floor, with the soft edge given.
+struct Square(f64);
+
+impl Hooks for Square {
+    fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
+        Grey.surface(key, px, out);
+    }
+    fn casters(&self, view: &View) -> Vec<Caster> {
+        let f = view.floor();
+        let pts = [(300.0, 260.0), (420.0, 260.0), (420.0, 380.0), (300.0, 380.0)]
+            .iter()
+            .map(|&(x, y)| f.to_world(x, y, 60.0))
+            .collect();
+        vec![Caster { pts, soft: self.0 }]
+    }
+}
+
+#[test]
+fn a_soft_caster_has_a_wider_edge_than_a_crisp_one() {
+    let f = kit(PAGE);
+    let v = middle(&f);
+    let surfaces = plain(&f);
+    let shot = with_balls(&f, v.clone(), &surfaces, &[], &[]);
+    let none = kept(&f, &shot, &Grey);
+    let crisp = shadow_size(&darkening(&kept(&f, &shot, &Square(0.0)), &none));
+    let soft = shadow_size(&darkening(&kept(&f, &shot, &Square(26.0)), &none));
+    assert!(soft.1 > 3 * crisp.1, "{soft:?} {crisp:?}");
+    assert!(soft.0 > crisp.0, "{soft:?} {crisp:?}");
+    // a solid's soft edge is its faces' too
+    let block = |soft: f64| {
+        [Solid {
+            soft,
+            ..Solid::block(300.0, 260.0, 420.0, 380.0, 40.0, 60.0, [90.0, 90.0, 90.0])
+        }]
+    };
+    let (b0, b26) = (block(0.0), block(26.0));
+    let d0 = shadow_size(&darkening(
+        &kept(&f, &with_balls(&f, v.clone(), &surfaces, &b0, &[]), &Grey),
+        &none,
+    ));
+    let d26 = shadow_size(&darkening(
+        &kept(&f, &with_balls(&f, v.clone(), &surfaces, &b26, &[]), &Grey),
+        &none,
+    ));
+    assert!(d26.1 > 3 * d0.1, "{d26:?} {d0:?}");
+}
+
+/// Grey surfaces whose pixels are given a normal, a gloss, an occlusion and a self-shadow by `set`.
+struct Lit<F: Fn(f64, f64) -> ([f64; 3], f64, f64, f64, f64) + Sync>(F);
+
+impl<F: Fn(f64, f64) -> ([f64; 3], f64, f64, f64, f64) + Sync> Hooks for Lit<F> {
+    fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
+        Grey.surface(key, px, out);
+        for j in 0..px.x.len() {
+            (
+                out.normal[j],
+                out.spec[j],
+                out.exponent[j],
+                out.occlusion[j],
+                out.shade[j],
+            ) = (self.0)(px.x[j], px.y[j]);
+        }
+    }
+}
+
+/// The defaults of `SurfaceOut`, as `Lit` sets them.
+fn flat(_x: f64, _y: f64) -> ([f64; 3], f64, f64, f64, f64) {
+    ([0.0, 0.0, 1.0], 0.0, 32.0, 1.0, 1.0)
+}
+
+#[test]
+fn a_pixel_leaning_toward_the_spot_is_brighter_than_a_flat_one() {
+    let f = kit(PAGE);
+    // the whole floor: its edges, where the spot falls at a slant
+    let v = f.view((360.0, 320.0), 0.5, 0.0, (0.0, 0.0));
+    let surfaces = plain(&f);
+    let rig = f.rig(SIDES, 0.5);
+    let (sx, sy, sh) = f.floor().from_world(rig.spot.pos);
+    let toward = move |x: f64, y: f64| {
+        let d = [sx - x, sy - y, sh];
+        let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        // half way between up and the way to the spot
+        let n = [0.5 * d[0] / l, 0.5 * d[1] / l, 1.0 + 0.5 * d[2] / l];
+        let m = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        ([n[0] / m, n[1] / m, n[2] / m], 0.0, 32.0, 1.0, 1.0)
+    };
+    let shot = with_balls(&f, v.clone(), &surfaces, &[], &[]);
+    let a = kept(&f, &shot, &Lit(toward));
+    let b = kept(&f, &shot, &Lit(flat));
+    for p in [(80.0, 560.0), (640.0, 560.0), (360.0, 620.0)] {
+        let s = v.to_screen(p.0, p.1, 0.0);
+        let i = s.1 as usize * crate::config::W + s.0 as usize;
+        let l = |img: &Img<f32>| luma(std::array::from_fn(|c| f64::from(img.data[i * 3 + c])));
+        assert!(l(&a.0) > l(&b.0) + 3.0, "{p:?}: {} against {}", l(&a.0), l(&b.0));
+    }
+}
+
+#[test]
+fn gloss_adds_light_only_where_the_highlight_is() {
+    let f = kit(PAGE);
+    let v = middle(&f);
+    let surfaces = plain(&f);
+    let shot = with_balls(&f, v.clone(), &surfaces, &[], &[]);
+    let gloss = kept(&f, &shot, &Lit(|_, _| ([0.0, 0.0, 1.0], 0.8, 300.0, 1.0, 1.0)));
+    let matte = kept(&f, &shot, &Lit(flat));
+    let n = matte.1.data.len();
+    let added: Vec<f64> = (0..n)
+        .map(|i| {
+            let l = |img: &Img<f32>| luma(std::array::from_fn(|c| f64::from(img.data[i * 3 + c])));
+            l(&gloss.0) - l(&matte.0)
+        })
+        .collect();
+    assert!(added.iter().all(|&a| a >= 0.0), "gloss darkens");
+    let bright = added.iter().filter(|&&a| a > 20.0).count();
+    let none = added.iter().filter(|&&a| a < 0.5).count();
+    assert!(bright > 50, "{bright}");
+    assert!(none > n / 2, "{none} of {n}");
+    // the highlight is where the spot's reflection meets the camera, not everywhere
+    let peak = (0..n).max_by(|&a, &b| added[a].total_cmp(&added[b])).expect("pixels");
+    assert!(added[peak] > 60.0, "{}", added[peak]);
+}
+
+#[test]
+fn occlusion_0_removes_the_ambient_and_shade_0_the_spot() {
+    let f = kit(PAGE);
+    let v = middle(&f);
+    let surfaces = plain(&f);
+    let rig = f.rig(SIDES, 0.5);
+    let shot = |rig: Rig| Shot {
+        rig,
+        ..with_balls(&f, v.clone(), &surfaces, &[], &[])
+    };
+    // occlusion 0 is the rig without its ambient
+    let closed = kept(
+        &f,
+        &shot(rig.clone()),
+        &Lit(|_, _| ([0.0, 0.0, 1.0], 0.0, 32.0, 0.0, 1.0)),
+    );
+    let no_amb = kept(
+        &f,
+        &shot(Rig {
+            amb: [0.0; 3],
+            ..rig.clone()
+        }),
+        &Lit(flat),
+    );
+    assert!(closed.0.data == no_amb.0.data);
+    let open = kept(&f, &shot(rig.clone()), &Lit(flat));
+    assert!(open.0.data != closed.0.data);
+    // shade 0 is the rig without its spot
+    let shaded = kept(
+        &f,
+        &shot(rig.clone()),
+        &Lit(|_, _| ([0.0, 0.0, 1.0], 0.0, 32.0, 1.0, 0.0)),
+    );
+    let mut dark = rig.clone();
+    dark.spot.rgb = [0.0; 3];
+    let no_spot = kept(&f, &shot(dark), &Lit(flat));
+    assert!(shaded.0.data == no_spot.0.data);
+    assert!(open.0.data != shaded.0.data);
+}
+
+#[test]
+fn the_defaults_draw_task_1s_and_2as_frames() {
+    use sha2::{Digest, Sha256};
+    let hex = |d: &[u8]| Sha256::digest(d).iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let no_beam = PostNow {
+        beam: None,
+        ..PostNow::default()
+    };
+    // Task 1's lit world: two surfaces, a block and a glowing panel (hashed at 700f3ddc, before the shadows and
+    // the lit surfaces joined)
+    let f = kit(PAGE);
+    let surfaces = [
+        top(&f),
+        Surface {
+            key: 2,
+            h: -40.0,
+            rect: None,
+            step: 6.0,
+        },
+    ];
+    let solids = [
+        Solid::block(300.0, 250.0, 380.0, 330.0, 0.0, 60.0, [180.0, 160.0, 140.0]),
+        Solid::panel(200.0, 120.0, 500.0, 120.0, 0.0, 90.0, [40.0, 40.0, 60.0]).glowing([90.0, 160.0, 255.0]),
+    ];
+    let v = f.view((360.0, 320.0), 1.25, 0.0, (1.5, -2.0));
+    let shot = shot(&f, v, &surfaces, &solids, no_beam.clone());
+    let img = f.draw(&shot, &Paint).img;
+    assert_eq!(
+        hex(&img.data),
+        "238d9416716b61ce9c89f301021eff8a23a1b7b8bc6a9cec8bcd90cdd8286065"
+    );
+    // the same with every SurfaceOut field set to its default by the hook
+    struct Defaults;
+    impl Hooks for Defaults {
+        fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
+            Paint.surface(key, px, out);
+            out.normal.fill([0.0, 0.0, 1.0]);
+            out.spec.fill(0.0);
+            out.exponent.fill(32.0);
+            out.occlusion.fill(1.0);
+            out.shade.fill(1.0);
+        }
+    }
+    assert!(f.draw(&shot, &Defaults).img.data == img.data);
+    // Task 2a's balls (no shadows) among them, close up (hashed after this task's ball fixes)
+    let f = kit8(PAGE, KitOptions::default());
+    let v = f.view((330.0, 300.0), 1.8, 10.0, (0.5, 0.5));
+    let i = 5usize;
+    let balls: Vec<Ball> = (0..8)
+        .map(|k| Ball {
+            glow: 0.3 * (k % 2) as f64,
+            sink: 0.2 * ((k + i) % 3) as f64,
+            squash: (k == 5).then_some((1.2, 0.8)),
+            tint: (k == 6).then_some([0.6, 0.9, 1.2]),
+            scale: if k == 7 { 0.02 + 0.1 * i as f64 } else { 1.0 },
+            shadow: false,
+            contact: false,
+            ..Ball::new(
+                k,
+                (
+                    200.0 + 45.0 * k as f64,
+                    200.0 + 25.0 * i as f64 + 10.0 * k as f64,
+                    22.0 + 8.0 * k as f64,
+                ),
+            )
+        })
+        .collect();
+    let d = f.draw(
+        &Shot {
+            post: no_beam,
+            ..with_balls(&f, v, &surfaces, &solids, &balls)
+        },
+        &Paint,
+    );
+    assert_eq!(d.balls.len(), 5);
+    assert_eq!(
+        hex(&d.img.data),
+        "3f0a86bc3e5eba0474a4fa1f7d0e280eb43fa7e1c6a7c732f08d4d7965b51eaa"
+    );
+}
+
+/// Planks with a raised glossy disc (normals, gloss, occlusion at its foot and a short self-shadow from a height
+/// map), a soft caster, and a grey lower ground.
+struct Raised;
+
+impl Hooks for Raised {
+    fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
+        Paint.surface(key, px, out);
+        if key != 0 {
+            return;
+        }
+        for j in 0..px.x.len() {
+            let (dx, dy) = (px.x[j] - 360.0, px.y[j] - 320.0);
+            let r = dx.hypot(dy);
+            if r < 80.0 {
+                // a dome: h = 9 (1 - (r / 80)^2), its normal from the slope
+                let k = 2.0 * 9.0 / (80.0 * 80.0);
+                let n = [k * dx, k * dy, 1.0];
+                let m = (n[0] * n[0] + n[1] * n[1] + 1.0).sqrt();
+                out.normal[j] = [n[0] / m, n[1] / m, 1.0 / m];
+                out.spec[j] = 0.6;
+                out.exponent[j] = 48.0;
+                out.occlusion[j] = 0.6 + 0.4 * (1.0 - r / 80.0);
+                out.shade[j] = if dx > 40.0 { 0.5 } else { 1.0 };
+            }
+        }
+    }
+    fn surface_light(&self, key: u32, px: &SurfacePx<'_>, rig: &Rig, light: &mut [V3]) {
+        // a faint sheen in the spot's colour on the lower ground
+        if key == 2 {
+            for (j, l) in light.iter_mut().enumerate() {
+                let k = 0.05 * (1.0 + bf_core::dmath::sin(px.x[j] / 30.0));
+                for (v, rgb) in l.iter_mut().zip(rig.spot.rgb) {
+                    *v += k * rgb;
+                }
+            }
+        }
+    }
+    fn casters(&self, view: &View) -> Vec<Caster> {
+        let f = view.floor();
+        let (w, d) = f.size();
+        let pts = [(0.0, 0.0), (w, 0.0), (w, d), (0.0, d)]
+            .iter()
+            .map(|&(x, y)| f.to_world(x, y, 0.0))
+            .collect();
+        vec![Caster { pts, soft: 26.0 }]
+    }
+}
+
+#[test]
+fn shadows_and_lit_surfaces_draw_the_same_bytes_on_four_threads() {
+    let f = kit8(PAGE, KitOptions::default());
+    let surfaces = [
+        top(&f),
+        Surface {
+            key: 2,
+            h: -40.0,
+            rect: None,
+            step: 6.0,
+        },
+    ];
+    let solids = [
+        Solid {
+            soft: 12.0,
+            ..Solid::block(300.0, 250.0, 380.0, 330.0, 0.0, 60.0, [180.0, 160.0, 140.0])
+        },
+        Solid::panel(200.0, 120.0, 500.0, 120.0, 0.0, 90.0, [40.0, 40.0, 60.0]),
+    ];
+    let shots: Vec<(View, Vec<Ball>)> = (0..8)
+        .map(|i| {
+            let v = if i % 2 == 0 {
+                f.view((360.0, 320.0), 0.5 + 0.2 * i as f64, 0.0, (0.0, 0.0))
+            } else {
+                f.ortho_view((360.0, 320.0), 0.3 + 0.2 * i as f64, (1.0, -1.0))
+            };
+            let balls = (0..8)
+                .map(|k| {
+                    Ball::new(
+                        k,
+                        (150.0 + 60.0 * k as f64, 200.0 + 30.0 * i as f64, 22.0 + 12.0 * k as f64),
+                    )
+                })
+                .collect();
+            (v, balls)
+        })
+        .collect();
+    let draw = |i: usize| {
+        let (v, b) = &shots[i];
+        f.draw(&with_balls(&f, v.clone(), &surfaces, &solids, b), &Raised)
+            .img
+            .data
+    };
+    let once: Vec<Vec<u8>> = (0..shots.len()).map(draw).collect();
+    out(
+        "shadows_lit",
+        &f.draw(
+            &with_balls(&f, shots[2].0.clone(), &surfaces, &solids, &shots[2].1),
+            &Raised,
+        )
+        .img,
+    );
+    let mut threaded: Vec<(usize, Vec<u8>)> = std::thread::scope(|s| {
+        let jobs: Vec<_> = (0..4)
+            .map(|w| {
+                let draw = &draw;
+                let n = shots.len();
+                s.spawn(move || {
+                    (0..n)
+                        .rev()
+                        .filter(|i| i % 4 == w)
+                        .map(|i| (i, draw(i)))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        jobs.into_iter().flat_map(|j| j.join().expect("a thread")).collect()
+    });
+    threaded.sort_by_key(|(i, _)| *i);
+    for (i, data) in threaded {
+        assert!(data == once[i], "shot {i} differs on another thread");
     }
 }

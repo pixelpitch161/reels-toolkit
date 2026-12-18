@@ -31,11 +31,14 @@ pub struct Solid {
     /// Boxing's rim term (posts 0.6, skirt 0.3).
     pub rimk: f64,
     pub shadow: bool,
+    /// Its shadow's soft edge on the surfaces, floor units (0: Boxing's crisp 0.7 px; a page lying on a desk:
+    /// about 26). See [`super::Caster::soft`].
+    pub soft: f64,
 }
 
 impl Solid {
     /// A box from (x0, y0) to (x1, y1), from height `h0` to `h1` (a wall, a speaker, a truss beam, a stage's body).
-    /// Six faces; rim 0.3 (Boxing's skirt); casts a shadow.
+    /// Six faces; rim 0.3 (Boxing's skirt); casts a crisp shadow.
     pub fn block(x0: f64, y0: f64, x1: f64, y1: f64, h0: f64, h1: f64, albedo: [f64; 3]) -> Solid {
         let faces = vec![
             (
@@ -69,11 +72,12 @@ impl Solid {
             emit: [0.0; 3],
             rimk: RIMK,
             shadow: true,
+            soft: 0.0,
         }
     }
 
     /// A thin upright panel from (x0, y0) to (x1, y1), from `h0` to `h1`, both faces (an LED wall, a sign). Rim 0.3;
-    /// casts a shadow.
+    /// casts a crisp shadow.
     pub fn panel(x0: f64, y0: f64, x1: f64, y1: f64, h0: f64, h1: f64, albedo: [f64; 3]) -> Solid {
         let (dx, dy) = (x1 - x0, y1 - y0);
         let len = bf_core::dmath::hypot(dx, dy).max(1e-12);
@@ -85,6 +89,7 @@ impl Solid {
             emit: [0.0; 3],
             rimk: RIMK,
             shadow: true,
+            soft: 0.0,
         }
     }
 
