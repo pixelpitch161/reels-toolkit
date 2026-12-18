@@ -63,11 +63,13 @@ const HAIR: f64 = 1e-6;
 /// The side banner's ribbon is at most this high: it keeps inside the wall's strip the camera keeps.
 const RIBBON_MOST: f64 = WALL_SHOWN - 2.0;
 
-/// A side banner under the top bar, from when it flies in to when it has flown out.
+/// A side banner under the top bar, from when it flies in to when it has flown out, or to the K.O. that cuts its
+/// window (`at_ko`): then it stands whole with its name until the K.O. and goes with it (N3).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Showing {
     t_in: f64,
     t_out: f64,
+    at_ko: bool,
 }
 
 /// One special as it stands out.
@@ -229,6 +231,7 @@ fn showing(on: &Filmed, one: f64, ko: f64, name: &str, low: bool, left: bool) ->
     let s = Showing {
         t_in: one - LED_BEFORE,
         t_out: (one + LED_AFTER).min(ko),
+        at_ko: one + LED_AFTER > ko,
     };
     if s.t_out - s.t_in < SHORTEST {
         return None;
@@ -457,7 +460,8 @@ impl Banners {
     }
 
     /// The side banner showing at `t`: its special, its showing, how far it has flown in (0 out of the frame, 1
-    /// standing) and how far across it stands from its place, in screen pixels.
+    /// standing) and how far across it stands from its place, in screen pixels. It flies out over its last 0.2 s,
+    /// unless the K.O. cuts its window: then it stands until the K.O. and is gone with it.
     fn flown(&self, t: f64) -> Option<(&Take, Showing, f64, f64)> {
         let (e, show) = self
             .takes
@@ -465,7 +469,12 @@ impl Banners {
             .find_map(|e| e.showing.filter(|s| t >= s.t_in && t < s.t_out).map(|s| (e, s)))?;
         let (u, hold) = (t - show.t_in, show.t_out - show.t_in);
         let (_, wd, _) = sized(&e.name, e.low);
-        let k = ease_out(u / 0.14) * (1.0 - ease_in((u - (hold - 0.2)) / 0.2));
+        let out = if show.at_ko {
+            0.0
+        } else {
+            ease_in((u - (hold - 0.2)) / 0.2)
+        };
+        let k = ease_out(u / 0.14) * (1.0 - out);
         let off = (1.0 - k) * wd;
         Some((e, show, k, if e.right { off } else { -off }))
     }
@@ -683,6 +692,82 @@ mod tests {
             }
         }
         assert!(seen > 1000, "{seen} frames");
+    }
+
+    /// N3: a side banner whose window the K.O. cuts stands whole with its name from when it has flown in until
+    /// the K.O. (no fly-out, so the strike frame names the special), and from the K.O. on there is none (Ruling
+    /// 41). The fixtures, the cracking floor, the three still files (the Free For All's PEDAL TONE lands the K.O.)
+    /// and every kit, at 60 and 30 frames a second.
+    #[test]
+    fn a_banner_the_ko_cuts_stands_named_until_the_ko() {
+        let stills = crate::dive::tests::still_matches();
+        let (mut cut, mut frames) = (Vec::new(), 0);
+        for (i, m) in matches()
+            .iter()
+            .chain([cracking()])
+            .chain(stills.iter())
+            .chain(every_kit())
+            .enumerate()
+        {
+            let geo = Geo::new(m.stage);
+            let banners = Banners::new(m, &geo, &cam_plan(m), &Fighters::new(m, &geo));
+            let Some(ko) = m.t_ko else { continue };
+            for e in &banners.takes {
+                let Some(s) = e.showing.filter(|s| s.at_ko) else {
+                    continue;
+                };
+                assert_eq!(s.t_out, ko, "match {i} {}", e.name);
+                cut.push(e.name.clone());
+                let (mask, _, hgt) = sized(&e.name, e.low);
+                let whole = words_box(&mask, !e.right, TOP_BAR, hgt);
+                for fps in [60.0, 30.0] {
+                    let mut f = ((s.t_in + 0.14) * fps).ceil() as i64;
+                    while (f as f64) / fps < ko + 1.0 {
+                        let t = f as f64 / fps;
+                        f += 1;
+                        let mut img: Rgb8 = Img::new(W, crate::config::H, 3);
+                        let mut log = DrawLog::new();
+                        banners.draw_banner(&mut img, &mut log, t, &[[200.0; 3]; 8]);
+                        let named: Vec<_> = log
+                            .boxes
+                            .iter()
+                            .map(|n| (n.x0, n.y0, n.x1, n.y1, n.info.clone()))
+                            .collect();
+                        if t < ko {
+                            let (_, _, k, dx) = banners.flown(t).expect("the banner shows");
+                            assert!(
+                                k == 1.0 && dx == 0.0,
+                                "match {i} {} at {t:.3}: flown {k:.3}, {dx:.1} px off",
+                                e.name
+                            );
+                            assert_eq!(
+                                named,
+                                vec![(whole.0, whole.1, whole.2, whole.3, e.name.clone())],
+                                "match {i} {} at {t:.3}: its name whole",
+                                e.name
+                            );
+                            frames += 1;
+                        } else {
+                            assert!(
+                                banners.flown(t).is_none() && named.is_empty(),
+                                "match {i} {} at {t:.3}: a banner from the K.O. on",
+                                e.name
+                            );
+                            assert!(
+                                img.data.iter().all(|&v| v == 0),
+                                "match {i} {} at {t:.3}: a ribbon drawn from the K.O. on",
+                                e.name
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        eprintln!("K.O.-cut banners: {} ({cut:?}), {frames} frames", cut.len());
+        assert!(
+            cut.iter().any(|n| n == "PEDAL TONE"),
+            "the Free For All still's PEDAL TONE is cut by the K.O."
+        );
     }
 
     /// Ruling 47 and the stills' "crowded LOW": a banner's words keep a clear pixel row from its ribbon's stripe
