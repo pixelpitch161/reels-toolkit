@@ -576,7 +576,9 @@ impl<'s> Fight<'s> {
     }
 
     /// The low special of `side` becomes ready at `t` where its balls went from `was` to `now`, under 250 from not:
-    /// while it has a ball left and has not fired it.
+    /// while it has a ball left and has not fired it. Every such fall unlocks it, so it re-arms (ruling R57): a side
+    /// that a rewind healed back over 250 before it fired its low special (which [`Fight::avail`] then holds back)
+    /// unlocks it again at its next fall under 250, and its low sting sounds again.
     fn low_unlock(&mut self, side: Side, was: f64, now: f64, t: f64) {
         if was >= LOW_UNDER && now < LOW_UNDER && now > 0.0 && !self.sides[side.index()].low_fired {
             self.m.unlocks.push(Unlock {

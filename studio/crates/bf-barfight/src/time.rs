@@ -8,7 +8,10 @@ pub use bf_core::turns::{Clock, KO_WINDOW, fit_bars};
 pub const LV2_AT: f64 = 12.0;
 /// When LV3 specials unlock for both sides, in seconds: from the turn whose aim bar starts at or after 0:24.
 pub const LV3_AT: f64 = 24.0;
-/// A side's low special is ready once its balls' HP adds up to less than this (it fires once a match).
+/// A side's low special is ready while its balls' HP adds up to less than this and the side has not fired it (it
+/// fires once a match). Each fall under it unlocks the special, with its low sting: a side healed back over it before
+/// it fired (TURNTABLES' REWIND, or EUPHONIUM's IDENTITY CRISIS copying it) loses the special until its next fall
+/// under, which unlocks it again (ruling R57: it re-arms, and the LOW pill follows the total).
 pub const LOW_UNDER: f64 = 250.0;
 /// Each side's HP, split evenly over its balls (1000, 500 each, 333 + 333 + 334, 250 each).
 pub const HP_SIDE: f64 = 1000.0;
