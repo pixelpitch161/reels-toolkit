@@ -45,7 +45,7 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
         Form::TwoPushes | Form::ThreePushes | Form::ManyPushes => {
             for s in &p.strikes {
                 draw_strike(fx, scene, p, s, t);
-                burst(fx, scene, s, col, t - s.t);
+                burst(fx, scene, p, s, col, t);
             }
         }
         Form::BigRing => {
@@ -65,7 +65,7 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
         }
         Form::EveryEnemy => {
             for s in &p.strikes {
-                every(fx, scene, s, col, s.age(t, 0.6));
+                every(fx, scene, p, s, col, t);
             }
         }
         Form::Swarm => {
@@ -127,15 +127,18 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
     }
 }
 
-/// A burst of the fighter's colour round the mover and on everyone it hits, as a strike lands.
-fn burst(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64) {
+/// As a strike lands: a shock out from the mover's foot in its ring colour (stills #18), whole round it, and a burst
+/// of the fighter's colour on everyone it hits.
+fn burst(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, t: f64) {
+    let age = t - s.t;
     let me = scene.at(s.from);
     let flat = scene.geo.ch / scene.geo.cw;
-    fx.shock(
+    fx.shock_from(
+        scene.ball(p.who, t, me),
         (me.0, me.1 + scene.geo.ball_r() * 0.45 + 6.0 * fx.k),
         54.0,
         seg(age, 0.0, 0.4),
-        col,
+        scene.ring(p.who),
         flat,
     );
     if (0.0..0.4).contains(&age) {
@@ -327,15 +330,26 @@ fn wave(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64, t: 
 }
 
 /// Every enemy: the shock goes out over the whole stage, and a star on each one it sends.
-fn every(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64) {
+fn every(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, t: f64) {
+    let age = s.age(t, 0.6);
     if !(-0.6..0.7).contains(&age) {
         return;
     }
     let (x, y) = scene.geo.tc(f64::from(s.from.c), f64::from(s.from.r));
     let flat = scene.geo.ch / scene.geo.cw;
+    // round the mover: its ring colour, a lighter one between (stills #18), whole round it
+    let (ring, light) = (scene.ring(p.who), mix(scene.ring(p.who), WHITE, 0.45));
+    let me = scene.ball(p.who, t, scene.at(s.from));
     for j in 0..3 {
         let u = seg(age, -0.6 + f64::from(j) * 0.16, 0.35 + f64::from(j) * 0.16);
-        fx.shock((x, y + 6.0 * fx.k), 260.0, u, if j == 1 { WHITE } else { col }, flat);
+        fx.shock_from(
+            me,
+            (x, y + 6.0 * fx.k),
+            260.0,
+            u,
+            if j == 1 { light } else { ring },
+            flat,
+        );
     }
     impact_col(fx, scene, s, age, col);
 }
@@ -411,8 +425,13 @@ fn drops(fx: &mut Fx, scene: &Scene, p: &Play, col: V3, leap: bool, t: f64) {
         }
         if (0.0..0.7).contains(&age) {
             let flat = scene.geo.ch / scene.geo.cw;
-            fx.shock((sx, sy + 6.0 * k), 120.0, seg(age, 0.0, 0.6), col, flat);
-            fx.shock((sx, sy + 6.0 * k), 70.0, seg(age, 0.05, 0.5), WHITE, flat);
+            // round who it lands on, in its ring colour with a lighter one between (stills #18)
+            let on = strike
+                .and_then(|s| s.hits.iter().find(|h| h.at == m).map(|h| h.who))
+                .or_else(|| scene.on(m, land));
+            let (ring, light) = on.map_or((col, WHITE), |f| (scene.ring(f), mix(scene.ring(f), WHITE, 0.45)));
+            fx.shock((sx, sy + 6.0 * k), 120.0, seg(age, 0.0, 0.6), ring, flat);
+            fx.shock((sx, sy + 6.0 * k), 70.0, seg(age, 0.05, 0.5), light, flat);
             fx.burst((sx, sy - 4.0 * k), 30.0 * bump(seg(age, 0.0, 0.4)), 12, WHITE, 1.0);
             fx.chips(
                 (sx, sy + 4.0 * k),
@@ -644,7 +663,7 @@ fn trick(fx: &mut Fx, scene: &Scene, p: &Play, own: Own, col: V3, hi: V3, t: f64
             _ => {
                 // a trick without a picture of its own: its own push
                 draw_strike(fx, scene, p, s, t);
-                burst(fx, scene, s, col, age);
+                burst(fx, scene, p, s, col, t);
             }
         }
     }
@@ -669,8 +688,12 @@ fn leap(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, hi: V3, age: 
     if let Some(&last) = s.leapt.last() {
         let (x, y) = scene.geo.tc(f64::from(last.c), f64::from(last.r));
         let flat = scene.geo.ch / scene.geo.cw;
-        fx.shock((x, y + 6.0 * fx.k), 110.0, seg(age, air, air + 0.55), col, flat);
-        fx.shock((x, y + 6.0 * fx.k), 64.0, seg(age, air + 0.05, air + 0.5), WHITE, flat);
+        // out from its own foot as it lands: its ring colour, a lighter one between (stills #18), whole round it
+        let (ring, light) = (scene.ring(p.who), mix(scene.ring(p.who), WHITE, 0.45));
+        let me = scene.ball(p.who, t, scene.at(last));
+        let foot = (x, y + 6.0 * fx.k);
+        fx.shock_from(me, foot, 110.0, seg(age, air, air + 0.55), ring, flat);
+        fx.shock_from(me, foot, 64.0, seg(age, air + 0.05, air + 0.5), light, flat);
     }
     impact_col(fx, scene, s, age - air, col);
 }
@@ -808,7 +831,7 @@ mod tests {
     #[test]
     fn every_special_that_fires_shows() {
         let mut forms = Vec::new();
-        let all = every_kit().iter().chain(matches()).chain([cracking()]);
+        let all = every_kit().iter().chain(matches()).chain([cracking(), leaps()]);
         for (i, m) in all.enumerate() {
             let geo = Geo::new(m.stage);
             let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
@@ -840,6 +863,19 @@ mod tests {
             let clock = Clock::of_tempo(30.0 * 240.0 / VIDEO);
             run(
                 &Setup::new(Kind::Squads, &names, None, None, Formation::Line, clock, 29).unwrap(),
+                true,
+            )
+        })
+    }
+
+    /// Squads of three TENOR SAXes against three TUBAs (30 bars, seed 2), where STAGE DIVE leaps onto its square.
+    fn leaps() -> &'static Match {
+        static MATCH: OnceLock<Match> = OnceLock::new();
+        MATCH.get_or_init(|| {
+            let names = vec![vec!["TENOR SAX".to_string(); 3], vec!["TUBA".to_string(); 3]];
+            let clock = Clock::of_tempo(30.0 * 240.0 / VIDEO);
+            run(
+                &Setup::new(Kind::Squads, &names, None, None, Formation::Line, clock, 2).unwrap(),
                 true,
             )
         })
@@ -885,7 +921,7 @@ mod tests {
 
     /// Every play of a special of `form` in the fixtures, with its match.
     fn plays_of(form: Form) -> Vec<(&'static Match, Play)> {
-        let all = every_kit().iter().chain(matches()).chain([cracking()]);
+        let all = every_kit().iter().chain(matches()).chain([cracking(), leaps()]);
         all.flat_map(|m| {
             let pw = Powers::new(m, &Geo::new(m.stage));
             pw.plays()
@@ -906,6 +942,117 @@ mod tests {
         let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
         pw.draw(&mut pen, t, &fs, cols, rings);
         img
+    }
+
+    /// The pixels drawn in fighter `f`'s ring colour at `t`: those that change when only its ring colour changes,
+    /// all of them and those inside the ball `ball`.
+    fn in_ring_colour(m: &Match, f: usize, t: f64, ball: Option<((f64, f64), f64)>) -> (usize, usize) {
+        let cols = vec![[250.0, 20.0, 200.0]; m.fighters.len()];
+        let rings = |mine: V3| -> Vec<V3> {
+            (0..m.fighters.len())
+                .map(|g| if g == f { mine } else { [40.0, 230.0, 60.0] })
+                .collect()
+        };
+        let (a, b) = (
+            drawn(m, t, &cols, &rings([30.0, 90.0, 250.0])),
+            drawn(m, t, &cols, &rings([250.0, 150.0, 30.0])),
+        );
+        let (mut all, mut on) = (0, 0);
+        for y in 0..a.h {
+            for x in 0..a.w {
+                if a.px(x, y) != b.px(x, y) {
+                    all += 1;
+                    on += usize::from(ball.is_some_and(|((bx, by), r)| {
+                        let (dx, dy) = (x as f64 + 0.5 - bx, y as f64 + 0.5 - by);
+                        dx * dx + dy * dy <= r * r
+                    }));
+                }
+            }
+        }
+        (all, on)
+    }
+
+    /// Stills #18, round 3: the shocks that go out round the mover (the pushes specials' burst, a trick drawn as
+    /// its own push, EVERY ENEMY's shock, the leap's landing) are in the mover's ring colour, not the fighter's own,
+    /// and whole round it as they set off from its foot (its ring colour shows over its own ball); a drop's landing
+    /// shock is in its target's ring colour.
+    #[test]
+    fn rings_round_a_fighter_take_its_ring_colour() {
+        let own_picture = [Own::Rewind, Own::LightsOut, Own::MakeLight, Own::Unstoppable];
+        let mut seen = std::collections::BTreeMap::new();
+        let rounds_the_mover = [
+            Form::TwoPushes,
+            Form::ThreePushes,
+            Form::ManyPushes,
+            Form::EveryEnemy,
+            Form::Trick,
+        ]
+        .into_iter()
+        .flat_map(plays_of)
+        .filter(|(_, p)| {
+            p.special
+                .is_some_and(|sp| sp.form != Form::Trick || !own_picture.contains(&sp.own))
+        })
+        .chain(
+            plays_of(Form::Drop)
+                .into_iter()
+                .filter(|(_, p)| p.special.is_some_and(|sp| sp.own == Own::Leap)),
+        );
+        for (m, p) in rounds_the_mover {
+            let sp = p.special.expect("a special");
+            let fs = Fighters::new(m, &Geo::new(m.stage));
+            for s in p
+                .strikes
+                .iter()
+                .filter(|s| sp.own != Own::Leap || !s.leapt.is_empty())
+                .take(1)
+            {
+                // as its shock sets off (the leap's on landing, half a beat after its strike; EVERY ENEMY's first
+                // ring 0.6 s before it, when there is room), and just after
+                let start = match (sp.form, sp.own) {
+                    (_, Own::Leap) => Some(s.t + p.beat / 2.0),
+                    (Form::EveryEnemy, _) => (s.t - s.ready >= 0.6).then_some(s.t - 0.6),
+                    _ => Some(s.t),
+                };
+                let late = s.t + if sp.own == Own::Leap { p.beat / 2.0 } else { 0.0 } + 0.15;
+                let (all, _) = in_ring_colour(m, p.who, late, None);
+                assert!(all > 40, "{sp:?} at {:.2}: {all} px in the mover's ring colour", s.t);
+                // (EVERY ENEMY's ring is far bigger and passes the mover's ball sooner)
+                let early = start.map(|t| t + if sp.form == Form::EveryEnemy { 0.015 } else { 0.06 });
+                let me = early.and_then(|t| fs.ball(p.who, t).filter(|_| !fs.diving(p.who, t)));
+                let early = early.unwrap_or(late);
+                let (_, on) = in_ring_colour(m, p.who, early, me);
+                assert!(
+                    me.is_none() || on > 0,
+                    "{sp:?} at {:.2}: its ring broken round the mover",
+                    s.t
+                );
+                *seen.entry(format!("{:?}/{:?}", sp.form, sp.own)).or_insert(0) += 1;
+            }
+        }
+        // a drop's landing shock round who it lands on
+        for (m, p) in plays_of(Form::Drop) {
+            let sp = p.special.expect("a special");
+            if sp.own == Own::Leap {
+                continue;
+            }
+            for &q in &p.marked {
+                let Some((s, h)) = p
+                    .strikes
+                    .iter()
+                    .find_map(|s| s.hits.iter().find(|h| h.at == q).map(|h| (s, h)))
+                else {
+                    continue;
+                };
+                let (all, _) = in_ring_colour(m, h.who, s.t + 0.15, None);
+                assert!(all > 40, "{sp:?} at {:.2}: {all} px in its target's ring colour", s.t);
+                *seen.entry("Drop".to_string()).or_insert(0) += 1;
+            }
+        }
+        eprintln!("seen: {seen:?}");
+        for want in ["TwoPushes", "ThreePushes", "EveryEnemy", "Drop/Leap", "Drop"] {
+            assert!(seen.keys().any(|k| k.starts_with(want)), "no {want} seen: {seen:?}");
+        }
     }
 
     /// Stills #12 (PEDAL TONE, squads 21.2): as a drop lands and the moment after, the fighters it hits stay readable:

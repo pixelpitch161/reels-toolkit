@@ -518,6 +518,21 @@ impl Scene<'_> {
     pub fn ball(&self, f: usize, t: f64, fallback: (f64, f64)) -> (f64, f64) {
         self.fighters.ball(f, t).map_or(fallback, |b| b.0)
     }
+
+    /// The fighter standing on square `q` at `t`, if any: the one whose ball is nearest the square's spot, within a
+    /// third of a square of it.
+    pub fn on(&self, q: Sq, t: f64) -> Option<usize> {
+        let spot = self.at(q);
+        (0..self.colors.len().max(self.rings.len()))
+            .filter_map(|f| {
+                self.fighters
+                    .ball(f, t)
+                    .map(|b| (f, dmath::hypot(b.0.0 - spot.0, b.0.1 - spot.1)))
+            })
+            .filter(|&(_, d)| d < self.geo.cw / 3.0)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(f, _)| f)
+    }
 }
 
 /// Every play's strikes over the whole match, worked out once.

@@ -171,8 +171,19 @@ impl Fx<'_, '_> {
     }
 
     /// A ring flattened to the floor (`sy` its height against its width) growing to radius `big` as `u` goes from
-    /// 0 to 1 and fading (the kit's `shock`).
+    /// 0 to 1 and fading (the kit's `shock`). It goes under the fighters it passes (stills #12), but for one standing
+    /// at its middle, that it goes out round.
     pub fn shock(&mut self, c: (f64, f64), big: f64, u: f64, col: V3, sy: f64) {
+        self.shock_keeping(None, c, big, u, col, sy);
+    }
+
+    /// A [`Fx::shock`] going out from the foot of the fighter whose ball's middle is `from` (a stomp, a burst round
+    /// the mover, a landing): its ring stays whole round that fighter, and goes under only the others it passes.
+    pub fn shock_from(&mut self, from: (f64, f64), c: (f64, f64), big: f64, u: f64, col: V3, sy: f64) {
+        self.shock_keeping(Some(from), c, big, u, col, sy);
+    }
+
+    fn shock_keeping(&mut self, from: Option<(f64, f64)>, c: (f64, f64), big: f64, u: f64, col: V3, sy: f64) {
         if u <= 0.0 || u >= 1.0 {
             return;
         }
@@ -184,16 +195,17 @@ impl Fx<'_, '_> {
             })
             .collect();
         let w = 7.0 * (1.0 - u);
-        // it goes under the fighters it meets (stills #12): no stretch of it over the ball of a fighter it passes
-        // (one at its middle, that it goes out round, aside)
+        // no stretch of it over the ball of a fighter it passes; the one at its middle, or the one it goes out from,
+        // aside
         let reach = (w + 3.0) * k / 2.0 + 2.0 * k;
+        let own = |b: (f64, f64), br: f64| dist(b, c) < br / 2.0 || from.is_some_and(|f| dist(b, f) < br / 2.0);
         let pairs: Vec<[(f64, f64); 2]> = pts
             .windows(2)
             .map(|p| [p[0], p[1]])
             .filter(|p| {
                 self.clear
                     .iter()
-                    .all(|&(b, br)| dist(b, c) < br / 2.0 || to_segment(b, p[0], p[1]) > br + reach)
+                    .all(|&(b, br)| own(b, br) || to_segment(b, p[0], p[1]) > br + reach)
             })
             .collect();
         for pair in &pairs {
@@ -306,7 +318,46 @@ impl Fx<'_, '_> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::pen::View;
     use super::*;
+    use crate::img::{Img, Rgb8};
+
+    /// The pixels a shock from the foot of the ball at `me` (radius 16) draws on black, `others` standing about,
+    /// `from` saying whether it goes out from that fighter ([`Fx::shock_from`]) or is a plain [`Fx::shock`].
+    fn shock_px(me: (f64, f64), others: &[(f64, f64)], from: bool) -> usize {
+        let mut img: Rgb8 = Img::new(360, 640, 3);
+        let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
+        let clear = [me].iter().chain(others).map(|&b| (b, 16.0)).collect();
+        let mut fx = Fx {
+            pen: &mut pen,
+            k: 1.0,
+            clear,
+        };
+        let foot = (me.0, me.1 + 0.45 * 16.0 + 6.0);
+        if from {
+            fx.shock_from(me, foot, 54.0, 0.1, [250.0, 40.0, 40.0], 0.6);
+        } else {
+            fx.shock(foot, 54.0, 0.1, [250.0, 40.0, 40.0], 0.6);
+        }
+        img.data.chunks(3).filter(|p| p.iter().any(|&v| v > 0)).count()
+    }
+
+    /// Round 3: a shock going out from a fighter's foot keeps its ring whole round that fighter (as it is drawn with
+    /// no one about), and still goes under the others it passes.
+    #[test]
+    fn a_shock_from_a_fighters_foot_keeps_its_ring_round_it() {
+        let me = (180.0, 300.0);
+        let alone = shock_px(me, &[], true);
+        assert!(alone > 100, "{alone} px");
+        // whole round its own fighter, with another far off
+        assert_eq!(shock_px(me, &[(180.0, 600.0)], true), alone);
+        // where a plain shock from below its middle broke
+        let plain = shock_px(me, &[], false);
+        assert!(plain < alone, "a plain shock: {plain} px of {alone}");
+        // and broken round another on its ring (at the ring's right end, 14.6 px out)
+        let other = shock_px(me, &[(180.0 + 14.6, 313.2)], true);
+        assert!(other < alone, "past another: {other} px of {alone}");
+    }
 
     #[test]
     fn the_easings_run_from_0_to_1() {
