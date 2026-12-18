@@ -22,11 +22,11 @@
 //! here serve the cards and the mini-map too.
 
 use bf_barfight::kit::Level;
-use bf_barfight::page::BALL_R;
 use bf_barfight::world::StatusKind;
 use bf_barfight::{Match, Play, Side};
 use bf_core::dmath;
 
+use super::balls::drawn_r;
 use super::looks::INK_COL;
 use super::{BarPicture, camera};
 use crate::bold::hits::{self, draw_number, shown, sized};
@@ -166,11 +166,11 @@ pub(crate) fn note(log: &mut DrawLog, [x0, y0, x1, y1]: [i32; 4], kind: Kind, in
 }
 
 /// Where the damage number off the ball standing at the page point (`x`, `y`) hangs from on the screen through the
-/// camera `view`: the middle of its foot as it jumps off, 4 pixels over the ball, before the safe zone's edges move it.
-/// It rises from there.
+/// camera `view`: the middle of its foot as it jumps off, 4 pixels over the ball as it is drawn ([`drawn_r`]), before
+/// the safe zone's edges move it. It rises from there.
 pub(crate) fn number_foot(view: (f64, f64, f64), x: f64, y: f64) -> (f64, f64) {
     let (bx, by) = camera::to_screen(view, x, y);
-    (bx, by - BALL_R * view.2 - 4.0)
+    (bx, by - drawn_r(view.2) - 4.0)
 }
 
 /// A side's HP as its total shows it: whole, and never 0 while it has any.

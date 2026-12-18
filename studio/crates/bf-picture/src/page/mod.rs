@@ -12,13 +12,14 @@
 //! - `bites`: the bites shots take out of the page, each a chipped hole in the ink with the paper round it scorched and,
 //!   while it is fresh, an ember on its rim in the shooter's colour.
 //! - `shots`, `balls` and `specials`: what lives on the page, drawn over it at the picture's time: the bites and the
-//!   cover the shots write, the shots in flight, the balls with their rings, pops and states, and each special's own
-//!   sight, its marks and its banner.
+//!   cover the shots write, the shots in flight, the balls (never drawn under a floor of 14 pixels round, so a wide
+//!   view still shows their instruments) with their rings, pops and states, and each special's own sight, its marks
+//!   and its banner.
 //! - `relief`: the cover in relief at the picture's time (printed, bitten, written and the popped balls' rests), the
 //!   ink the lit page stands up, bevels and casts shadows from.
 //! - `mood` and `lit`: the light the page is drawn in ([`Mood`], [`MOOD`]) and the lit page: one frame's world, lit
-//!   per pixel with the desk round it, then Boxing's glows, bloom, grade, vignette and scrim
-//!   ([`BarPicture::lit`]).
+//!   per pixel with the desk round it and the floating balls' shadows close under them, then Boxing's glows, bloom,
+//!   grade, vignette and scrim ([`BarPicture::lit`]).
 //!
 //! A frame maps the page to the screen as `sx = (x - cx) * z + 180`, `sy = (y - cy) * z + 320`
 //! ([`camera::to_screen`]), the camera looking at the page point (`cx`, `cy`) with the zoom `z`: 0.5 shows the whole
@@ -103,8 +104,9 @@ pub struct BarArt {
 }
 
 /// A side's ball drawn ready at every whole radius from [`BallSprites::MIN_R`] to [`BallSprites::MAX_R`] pixels (the
-/// page shows a ball at its radius, 22, times the zoom): RGBA squares of odd side with the ball's middle on the middle
-/// pixel, as `sprite::render_sprite` makes them (side `2 r + 7`). A pixel belongs to the ball where its alpha is 255.
+/// page shows a ball at its radius, 22, times the zoom, but never under 14 pixels round): RGBA squares of odd side with
+/// the ball's middle on the middle pixel, as `sprite::render_sprite` makes them (side `2 r + 7`). A pixel belongs to
+/// the ball where its alpha is 255.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BallSprites {
     /// The sprite of radius `MIN_R + k` at `k`.
@@ -285,7 +287,7 @@ impl BarPicture {
     /// of the world at `t` ([`BarPicture::lit`]), and the screen over it.
     pub(crate) fn at(&self, t: f64) -> (Rgb8, DrawLog) {
         let view = self.camera(t);
-        let Lit { mut img, mut log } = self.lit(picture_time(&self.m, t), Some(t), view);
+        let Lit { mut img, mut log, .. } = self.lit(picture_time(&self.m, t), Some(t), view);
         self.screen(&mut img, &mut log, t, view);
         (img, log)
     }
@@ -312,7 +314,7 @@ impl BarPicture {
     /// ([`BarPicture::lit`] with no cards' time).
     #[cfg(test)]
     pub(crate) fn draw(&self, p: f64, view: (f64, f64, f64)) -> (Rgb8, DrawLog) {
-        let Lit { img, log } = self.lit(p, None, view);
+        let Lit { img, log, .. } = self.lit(p, None, view);
         (img, log)
     }
 
@@ -326,10 +328,10 @@ impl BarPicture {
     /// special's banner.
     pub(crate) fn lit(&self, p: f64, card_t: Option<f64>, view: (f64, f64, f64)) -> Lit {
         let d = Draw { pic: self, p, view };
-        let mut img = lit::render(&lit::World::new(&d, card_t));
+        let (mut img, balls) = lit::render(&lit::World::new(&d, card_t));
         let mut log = DrawLog::new();
         specials::banner(&mut img, &mut log, &d);
-        Lit { img, log }
+        Lit { img, log, balls }
     }
 
     /// The video's cover: frame 0, where the line-up card stands over the whole page.
@@ -338,10 +340,29 @@ impl BarPicture {
     }
 }
 
-/// A lit page ([`BarPicture::lit`]): the frame and its draw log.
+/// A lit page ([`BarPicture::lit`]): the frame, its draw log and the balls it shows.
 pub(crate) struct Lit {
     pub img: Rgb8,
     pub log: DrawLog,
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "only the tests read the balls a frame shows until the kit draws them"
+        )
+    )]
+    pub balls: Vec<ShownBall>,
+}
+
+/// A ball a frame shows ([`Lit::balls`]): which ball, its middle on the screen (`s`), the radius it is drawn at
+/// (pixels, `rp`), and whether it stands on the line-up card's sheet rather than on the page. The card is drawn over
+/// the finished frame ([`BarPicture::screen`]), so every ball the lit page shows is on the page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ShownBall {
+    pub ball: usize,
+    pub s: (f64, f64),
+    pub rp: f64,
+    pub on_card: bool,
 }
 
 /// A frame being drawn: the picture, the picture's time and the camera.

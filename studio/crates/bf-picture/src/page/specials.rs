@@ -15,7 +15,7 @@
 //!   on its outer edge, on its side's edge of the safe zone under the top bar, fading in and out over an eighth.
 
 use bf_barfight::kit::{Form, Trick};
-use bf_barfight::page::{BALL_R, PAGE_H, PAGE_W};
+use bf_barfight::page::{PAGE_H, PAGE_W};
 use bf_barfight::world::StatusKind;
 use bf_barfight::{Mark, Play, Side, Turn};
 use bf_core::dmath;
@@ -23,7 +23,7 @@ use bf_core::rng::Generator;
 
 use super::looks::{self, ICE, INK_COL, Pose};
 use super::shots::{Settled, form_of, trick_of};
-use super::{Draw, INK, lengths, point_along, way_flown};
+use super::{Draw, INK, balls, lengths, point_along, way_flown};
 use crate::bold::{pale, px};
 use crate::camera::V3;
 use crate::config::{H, SAFE, W, ease, ss};
@@ -345,16 +345,21 @@ fn rings(img: &mut Rgb8, d: &Draw, turn: &Turn, col: V3) {
     }
 }
 
-/// A freeze: ice bursting off each ball it froze, eight shards flying out over an eighth from when it froze.
+/// A freeze: ice bursting off each ball it froze (standing, [`balls::on_page`]), eight shards flying out from the ball
+/// as it is drawn over an eighth from when it froze.
 fn ice(img: &mut Rgb8, d: &Draw, turn: &Turn) {
-    let (z, eighth) = (d.z(), d.bar() / 8.0);
+    let eighth = d.bar() / 8.0;
+    let standing = balls::on_page(d);
     for st in turn.status.iter().filter(|st| st.what == StatusKind::Frozen) {
         let u = (d.p - st.t) / eighth;
-        if !(0.0..1.0).contains(&u) {
+        let Some(b) = standing
+            .iter()
+            .find(|b| b.ball == st.ball)
+            .filter(|_| (0.0..1.0).contains(&u))
+        else {
             continue;
-        }
-        let b = &d.m().balls[st.ball];
-        let (c, r) = (d.at(b.x, b.y), BALL_R * z);
+        };
+        let (c, r) = (d.at(b.at.0, b.at.1), b.r);
         for q in 0..8 {
             let a = f64::from(q) * dmath::TAU / 8.0 + 0.2;
             let (cos, sin) = (dmath::cos(a), dmath::sin(a));

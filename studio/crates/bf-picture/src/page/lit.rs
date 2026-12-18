@@ -12,7 +12,9 @@
 //!   cast away from the key, and its ambient occlusion. A fresh bite's ember adds its light on its rim
 //!   ([`World::embers`]). Below zoom 1.2 a pixel whose footprint an edge crosses (the ink's, a bite's through the ink,
 //!   the page's) is sampled twice each way; every other pixel once. The desk lies a little under the paper, lacquered
-//!   wood with the page's soft drop shadow on it and the lights' sheen.
+//!   wood with the page's soft drop shadow on it and the lights' sheen. The balls float [`HB`] over the paper: each
+//!   casts a soft shadow away from the key, held close under it, and darkens the page round its middle
+//!   ([`World::ball_shade`]), on the paper, the ink and the desk.
 //! - [`World::over_world`]: what is drawn over the page as additive light.
 //! - [`World::glows`]: the frame's glows.
 //!
@@ -48,16 +50,27 @@
 
 use bf_barfight::page::{PAGE_H, PAGE_W};
 
+use super::balls::{self, PageBall};
 use super::bites::{self, EMBER_S, SINGED_INK};
 use super::camera::to_page;
 use super::relief::{BEVEL_K, Fields, INK_ALB, NOTE_H};
 use super::shots::{self, Settled};
-use super::{Draw, Mood, balls, specials};
+use super::{Draw, Mood, ShownBall, specials};
 use crate::config::{BAYER, H, W, lerp, ss};
 use crate::img::{Img, Rgb8};
 use crate::raster::{self, Glow};
 use crate::{np, post};
 
+/// A ball's middle over the paper: the balls float, their bottoms clear of the raised ink.
+pub(crate) const HB: f64 = 38.0;
+/// How far a ball's shadow may fall from under it at the most, a share of the ball's drawn radius (the owner's "stay
+/// pretty close to the fighters"), and where its penumbra starts and ends, shares of the shadow's own radius.
+const CLOSE: f64 = 0.3;
+const PENUMBRA: (f64, f64) = (0.45, 1.3);
+/// A ball's ambient occlusion on the page: its strength right under the ball, and where it starts and ends (shares of
+/// the ball's drawn radius); and the share of it the raised ink takes.
+const BALL_AO: (f64, f64, f64) = (0.42, 0.1, 1.9);
+const INK_AO: f64 = 0.7;
 /// How far the desk lies under the paper.
 const DESK_Z: f64 = -1.5;
 /// The page's bevelled edge: how far in from the edge it runs, and how far its normal leans out there.
@@ -129,11 +142,13 @@ pub(crate) struct World<'a> {
     pub eye: [f64; 3],
     /// The point lights on or over the page.
     pub emitters: Vec<Emitter>,
+    /// The balls standing on the page, floating at [`HB`] and casting their shadows on it ([`balls::on_page`]).
+    pub balls: Vec<PageBall>,
 }
 
 impl<'a> World<'a> {
     /// The world of the frame `d`, at the video's time `card_t` for the cards' parts (`None` for the page alone): the
-    /// picture's mood worked out for the frame's camera, and no emitters.
+    /// picture's mood worked out for the frame's camera, no emitters, and the balls standing on the page.
     pub(crate) fn new(d: &'a Draw<'a>, card_t: Option<f64>) -> World<'a> {
         let mood = d.pic.art.mood;
         let (cx, cy, _) = d.view;
@@ -158,6 +173,7 @@ impl<'a> World<'a> {
             sides,
             eye: [cx, cy, EYE_Z],
             emitters: Vec::new(),
+            balls: balls::on_page(d),
         }
     }
 
@@ -314,20 +330,64 @@ impl<'a> World<'a> {
 
     /// The paper at the page point (`x`, `y`), its colour before light `alb`, the relief's fields `f` standing on it:
     /// lit, its edge bevelled, in the notes' shadow (their soft copy looked up toward the key as far as their height
-    /// throws it) and their ambient occlusion.
+    /// throws it) and the balls' ([`World::ball_shade`]), and the darker of their ambient occlusions.
     fn paper(&self, f: &Fields, x: f64, y: f64, alb: [f64; 3]) -> [f64; 3] {
         let (dx, dy) = (self.key[0] - x, self.key[1] - y);
         let dk = (dx * dx + dy * dy).sqrt().max(1e-6);
         let off = self.thrown(dk);
         let soft = f.soft(x + dx / dk * off, y + dy / dk * off);
         let shadow = ((soft - SHADOW.1) * SHADOW.2).clamp(0.0, 1.0);
-        let (light, _, _) = self.light([x, y, 0.0], bevel(x, y), shadow, AO * f.soft(x, y));
+        let (ball, ball_ao) = self.ball_shade(x, y, 0.0);
+        let ao = (AO * f.soft(x, y)).max(ball_ao);
+        let (light, _, _) = self.light([x, y, 0.0], bevel(x, y), shadow.max(ball), ao);
         std::array::from_fn(|c| alb[c] * light[c])
     }
 
+    /// The floating balls' shade on the page at the point (`x`, `y`) at the height `h` (the paper, the raised ink or
+    /// the desk): the darkest of their shadows from the key, and of their ambient occlusions, each 0 to 1. A ball's
+    /// shadow is a soft disc a little wider than the ball, pushed away from the key as far as the ball's float throws
+    /// it but never more than [`CLOSE`] of the ball's radius, so it stays under the ball; its occlusion is a soft halo
+    /// round its middle, as deep as the point lies under the ball. `R` is the ball's drawn radius in page units:
+    ///
+    /// ```text
+    /// k = (HB - h) / (key_z - HB)      off = min(|ball - key_xy| k, CLOSE R)      rs = R (key_z - h) / (key_z - HB)
+    /// centre = ball + unit(ball - key_xy) off      (no offset when the ball is under the key)
+    /// shadow = 1 - smoothstep(0.45 rs, 1.3 rs, |p - centre|)
+    /// ao     = 0.42 (1 - smoothstep(0.1 R, 1.9 R, |p - ball|)) (1 - h / HB)
+    /// ```
+    fn ball_shade(&self, x: f64, y: f64, h: f64) -> (f64, f64) {
+        let z = self.d.z();
+        let [kx, ky, kz] = self.key;
+        let span = (kz - HB).max(1e-6);
+        let (throw, grow, deep) = ((HB - h) / span, (kz - h) / span, 1.0 - h / HB);
+        let (mut shadow, mut ao) = (0.0_f64, 0.0_f64);
+        for b in &self.balls {
+            let r = b.r / z;
+            let rs = r * grow;
+            let (dx, dy) = (x - b.at.0, y - b.at.1);
+            let reach = (CLOSE * r + PENUMBRA.1 * rs).max(BALL_AO.2 * r);
+            if dx.abs() > reach || dy.abs() > reach {
+                continue;
+            }
+            // the shadow's centre, from the ball's middle: away from the key, held close
+            let (ax, ay) = (b.at.0 - kx, b.at.1 - ky);
+            let dk = (ax * ax + ay * ay).sqrt();
+            let (sx, sy) = if dk > 1e-9 {
+                let off = (dk * throw).min(CLOSE * r);
+                (dx - ax / dk * off, dy - ay / dk * off)
+            } else {
+                (dx, dy)
+            };
+            let s = 1.0 - ss(PENUMBRA.0 * rs, PENUMBRA.1 * rs, (sx * sx + sy * sy).sqrt());
+            let o = BALL_AO.0 * (1.0 - ss(BALL_AO.1 * r, BALL_AO.2 * r, (dx * dx + dy * dy).sqrt())) * deep;
+            (shadow, ao) = (shadow.max(s), ao.max(o));
+        }
+        (shadow, ao)
+    }
+
     /// The raised ink at the page point (`x`, `y`), its colour before light `alb`, the relief's fields `f` holding it:
-    /// standing at its height, its normal leaning down its slope (the bevel), lit, with the key's gloss as the eye sees
-    /// it and each side light's coloured rim.
+    /// standing at its height, its normal leaning down its slope (the bevel), lit in the balls' shade (their occlusion
+    /// a share [`INK_AO`] as deep), with the key's gloss as the eye sees it and each side light's coloured rim.
     fn ink(&self, f: &Fields, x: f64, y: f64, alb: [f64; 3]) -> [f64; 3] {
         let m = &self.mood;
         let z = NOTE_H * f.height(x, y).max(LOW);
@@ -335,7 +395,8 @@ impl<'a> World<'a> {
         let gy = (f.height(x, y + SLOPE) - f.height(x, y - SLOPE)) / (2.0 * SLOPE);
         let n = norm3([-BEVEL_K * gx, -BEVEL_K * gy, 1.0]);
         let q = [x, y, z];
-        let (light, l, open) = self.light(q, n, 0.0, 0.0);
+        let (shadow, ao) = self.ball_shade(x, y, z);
+        let (light, l, open) = self.light(q, n, shadow, INK_AO * ao);
         let mut col: [f64; 3] = std::array::from_fn(|c| alb[c] * light[c]);
         // the key's gloss: sharp where the bevel tilts toward the half vector, a pin and a glaze over all
         let e = norm3(sub3(self.eye, q));
@@ -361,7 +422,8 @@ impl<'a> World<'a> {
     }
 
     /// The lacquered desk at the page point (`x`, `y`), round the page: wood grain in the mood's desk colour, the
-    /// page's soft drop shadow away from the key, the key's soft highlight and the side lights' coloured sheen.
+    /// page's soft drop shadow away from the key and the balls' shadows, the key's soft highlight and the side lights'
+    /// coloured sheen.
     fn desk(&self, x: f64, y: f64) -> [f64; 3] {
         let m = &self.mood;
         // the grain: long streaks across, slow waves in them
@@ -378,7 +440,8 @@ impl<'a> World<'a> {
         let (ox, oy) = ((-qx).max(qx - PAGE_W).max(0.0), (-qy).max(qy - PAGE_H).max(0.0));
         let sh = dark * (1.0 - ss(0.0, fade, (ox * ox + oy * oy).sqrt()));
         let q = [x, y, DESK_Z];
-        let (light, l, open) = self.light(q, [0.0, 0.0, 1.0], sh, sh * 0.6);
+        let (ball, _) = self.ball_shade(x, y, DESK_Z);
+        let (light, l, open) = self.light(q, [0.0, 0.0, 1.0], sh.max(ball), sh * 0.6);
         let mut col: [f64; 3] = std::array::from_fn(|c| alb[c] * light[c]);
         // the lacquer: the key's soft highlight, seen from straight above
         let nh = norm3([l[0], l[1], l[2] + 1.0])[2].max(0.0);
@@ -485,28 +548,29 @@ fn on_page(x: f64, y: f64) -> bool {
     (0.0..PAGE_W).contains(&x) && (0.0..PAGE_H).contains(&y)
 }
 
-/// Today's layers, drawn over the lit page as they are drawn today: the balls with their rests, pops and states; each
-/// turn still on the page's target ring, sights and shots; and the dark of a lights-out.
-pub(crate) fn today(img: &mut Rgb8, d: &Draw) {
-    balls::draw(img, d);
+/// Today's layers, drawn over the lit page as they are drawn today, and the balls they show: the balls with their
+/// rests, pops and states; each turn still on the page's target ring, sights and shots; and the dark of a lights-out.
+pub(crate) fn today(img: &mut Rgb8, d: &Draw) -> Vec<ShownBall> {
+    let shown = balls::draw(img, d);
     for k in d.turns() {
         balls::ring(img, d, k);
         specials::sights(img, d, k);
         shots::fly(img, d, k);
     }
     specials::dark(img, d);
+    shown
 }
 
-/// The frame of the world `w`, 360 x 640, in the kit's order: the backdrop, today's layers over it, what is drawn
-/// over the world in light, the glows (each times the mood's `glow_k`), the clip, Boxing's bloom and grade, the mood's
-/// vignette with the top scrim, and the bytes (`np.clip(img, 0, 255).astype(np.uint8)`). The banner and the screen go
-/// on after it.
-pub(crate) fn render(w: &World) -> Rgb8 {
+/// The frame of the world `w`, 360 x 640, in the kit's order, and the balls it shows: the backdrop, today's layers
+/// over it, what is drawn over the world in light, the glows (each times the mood's `glow_k`), the clip, Boxing's bloom
+/// and grade, the mood's vignette with the top scrim, and the bytes (`np.clip(img, 0, 255).astype(np.uint8)`). The
+/// banner and the screen go on after it.
+pub(crate) fn render(w: &World) -> (Rgb8, Vec<ShownBall>) {
     let mut arr: Img<f32> = Img::new(W, H, 3);
     w.backdrop(&mut arr);
     // the lit page holds whole steps of 5: its bytes are exact
     let mut img: Rgb8 = Img::from_vec(W, H, 3, arr.data.iter().map(|&v| np::clip_u8_f32(v)).collect());
-    today(&mut img, w.d);
+    let shown = today(&mut img, w.d);
     let mut arr: Img<f32> = Img::from_vec(W, H, 3, img.data.iter().map(|&v| f32::from(v)).collect());
     w.over_world(&mut arr);
     let mut glows = Vec::new();
@@ -528,7 +592,8 @@ pub(crate) fn render(w: &World) -> Rgb8 {
     for (i, c) in img.data.iter_mut().enumerate() {
         *c = np::clip(*c * vig.data[i / 3] * scrim.data[i / 3], 0.0, 255.0);
     }
-    Img::from_vec(W, H, 3, img.data.iter().map(|&v| np::clip_u8(v)).collect())
+    let img = Img::from_vec(W, H, 3, img.data.iter().map(|&v| np::clip_u8(v)).collect());
+    (img, shown)
 }
 
 /// The paper's normal at the page point (`x`, `y`): straight up, but leaning out over the page's outer edge.

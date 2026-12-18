@@ -1,10 +1,11 @@
 //! The balls on the page (design 5.1, 5.5, 6.2): each ball from its side's sprites at its radius through the zoom,
-//! the target ring closing in on the aim, a pop (the ball's ring shatters in eight shards over half a beat as a
-//! quarter rest inks in at its spot; from then the rest stands there in the cover's relief, [`super::relief`]), and
-//! what happened to a ball besides damage, drawn on it while it lasts: an ice
-//! outline while it is frozen, until its skipped turn; a dome while it is shielded, until a hit breaks it (its shards
-//! fly); the charge left on it, until it goes off; the flat of a weakened shot, until it has shot; and a sharp rising
-//! where it got HP back.
+//! never drawn under [`FLOOR_R`] pixels round (a wide view still shows its instrument; ruling R66), floating over the
+//! page with its shadow under it ([`super::lit`]), the target ring closing in on the aim, a pop (the ball's ring
+//! shatters in eight shards over half a beat as a quarter rest inks in at its spot; from then the rest stands there in
+//! the cover's relief, [`super::relief`]), and what happened to a ball besides damage, drawn on it while it lasts: an
+//! ice outline while it is frozen, until its skipped turn; a dome while it is shielded, until a hit breaks it (its
+//! shards fly); the charge left on it, until it goes off; the flat of a weakened shot, until it has shot; and a sharp
+//! rising where it got HP back.
 
 use bf_barfight::page::BALL_R;
 use bf_barfight::world::StatusKind;
@@ -12,12 +13,15 @@ use bf_barfight::{Match, Play, Side};
 use bf_core::dmath;
 
 use super::looks::{self, Glyph, ICE, INK_COL, PAPER_COL, Pose};
-use super::{Draw, ring_of};
+use super::{Draw, ShownBall, ring_of};
 use crate::bold::{pale, px};
 use crate::camera::V3;
 use crate::config::{W, ease};
 use crate::img::{Img, Rgb8};
 
+/// The least radius a ball is drawn at on the screen, in pixels (ruling R66): a view wide enough to show a ball smaller
+/// still draws it this big, so its instrument reads. The engine's ball stays [`BALL_R`] whatever the view.
+pub(crate) const FLOOR_R: f64 = 14.0;
 /// A dome's shine.
 const SHINE: V3 = [255.0, 252.0, 244.0];
 /// The light plate a weakened ball's flat sits on.
@@ -125,6 +129,39 @@ impl Lives {
     }
 }
 
+/// The radius a ball is drawn at on the screen through a view at the zoom `z`, in pixels: the engine's ball through the
+/// zoom ([`BALL_R`] times `z`), never under [`FLOOR_R`].
+pub(crate) fn drawn_r(z: f64) -> f64 {
+    (BALL_R * z).max(FLOOR_R)
+}
+
+/// A ball standing on the page in a frame ([`on_page`]): which ball, its side, its page point and the radius it is
+/// drawn at (pixels, [`drawn_r`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PageBall {
+    pub ball: usize,
+    pub side: Side,
+    pub at: (f64, f64),
+    pub r: f64,
+}
+
+/// Every ball standing on the page at the frame's picture time, in ball order: on the page ([`super::cards::on_page`]:
+/// landed from the line-up card, not yet flown back to it) and not popped. The one list the balls, their shadows
+/// ([`super::lit::World`]), the sights and the mini-map read.
+pub(crate) fn on_page(d: &Draw) -> Vec<PageBall> {
+    let (p, r) = (d.p, drawn_r(d.z()));
+    let lives = &d.pic.scene.lives;
+    (d.m().balls.iter().enumerate())
+        .filter(|&(i, _)| super::cards::on_page(d.pic, i, p) && lives.popped(i).is_none_or(|t| p < t))
+        .map(|(i, b)| PageBall {
+            ball: i,
+            side: b.side,
+            at: (b.x, b.y),
+            r,
+        })
+        .collect()
+}
+
 /// What sits on a ball damage was left on: a trap's own thing where its words name one, else the shot's glyph (a sticky
 /// shot's plunger, anchor, lacquer).
 fn pending_glyph(m: &Match, play: &Play, side: Side) -> Glyph {
@@ -167,33 +204,45 @@ pub(crate) fn stamp(img: &mut Rgb8, s: &Img<u8>, c: (f64, f64), k: f64) {
     }
 }
 
-/// The balls standing on the page at the picture's time ([`super::cards::on_page`]: not while they are on the line-up
-/// card): where one popped, its ring's shards flying for half a beat as its rest inks in (the relief stands the rest
-/// from then on); the others from their sprites, each with its states on it.
-pub(crate) fn draw(img: &mut Rgb8, d: &Draw) {
+/// The balls on the page at the picture's time ([`super::cards::on_page`]: not while they are on the line-up card),
+/// and what it draws of them ([`ShownBall`]): where one popped, its ring's shards flying for half a beat as its rest
+/// inks in (the relief stands the rest from then on); over them each ball standing ([`on_page`]) from its sprite at its
+/// drawn radius, with its states on it.
+pub(crate) fn draw(img: &mut Rgb8, d: &Draw) -> Vec<ShownBall> {
     let (m, p, z) = (d.m(), d.p, d.z());
     let lives = &d.pic.scene.lives;
     let half = d.bar() / 8.0;
-    let r = BALL_R * z;
     for (i, ball) in m.balls.iter().enumerate() {
-        if !super::cards::on_page(d.pic, i, p) {
+        let Some(t) = lives
+            .popped(i)
+            .filter(|&t| p >= t && super::cards::on_page(d.pic, i, p))
+        else {
             continue;
+        };
+        // the rest inks in on the page as the ball's ring (as drawn) shatters; then it stands in the relief, as big as
+        // the page makes it
+        let u = (p - t) / half;
+        if u < 1.0 {
+            let c = d.at(ball.x, ball.y);
+            rest(img, c, BALL_R * z, u);
+            shards(img, c, drawn_r(z), d.color(ball.side), u);
         }
-        let c = d.at(ball.x, ball.y);
-        let col = d.color(ball.side);
-        if let Some(t) = lives.popped(i).filter(|&t| p >= t) {
-            // the rest inks in as the ring shatters; then it stands in the relief
-            let u = (p - t) / half;
-            if u < 1.0 {
-                rest(img, c, r, u);
-                shards(img, c, r, col, u);
-            }
-            continue;
-        }
-        let sprite = d.pic.art.sprites[ball.side.index()].at(r.round().max(0.0) as u32);
-        stamp(img, sprite, c, 1.0);
-        states(img, d, i, c, r);
     }
+    let shown = on_page(d);
+    (shown.iter())
+        .map(|b| {
+            let c = d.at(b.at.0, b.at.1);
+            let sprite = d.pic.art.sprites[b.side.index()].at(b.r.round().max(0.0) as u32);
+            stamp(img, sprite, c, 1.0);
+            states(img, d, b.ball, c, b.r);
+            ShownBall {
+                ball: b.ball,
+                s: c,
+                rp: b.r,
+                on_card: false,
+            }
+        })
+        .collect()
 }
 
 /// A quarter rest inking in at a popped ball's spot `c` (its radius `r` on the screen), in ink at strength `a`.
@@ -317,9 +366,10 @@ fn sharp(img: &mut Rgb8, c: (f64, f64), k: f64, a: f64) {
     }
 }
 
-/// The turn `k`'s target ring (as big as its shot's reach, [`ring_of`]), in the shooter's colour with an ink edge:
-/// it closes in on the aim from 2.4 times its size through the aim bar, fading in over the first eighth, and fades out
-/// over the eighth after the one. Four ticks round it turn an eighth of a turn as it closes.
+/// The turn `k`'s target ring (as big as its shot's reach, [`ring_of`], and as much bigger as the floor draws a ball
+/// bigger than the zoom does, [`drawn_r`], so it stays as far out round a drawn ball), in the shooter's colour with an
+/// ink edge: it closes in on the aim from 2.4 times its size through the aim bar, fading in over the first eighth, and
+/// fades out over the eighth after the one. Four ticks round it turn an eighth of a turn as it closes.
 pub(crate) fn ring(img: &mut Rgb8, d: &Draw, k: usize) {
     let (m, p, z) = (d.m(), d.p, d.z());
     let turn = &m.turns[k];
@@ -333,7 +383,7 @@ pub(crate) fn ring(img: &mut Rgb8, d: &Draw, k: usize) {
     }
     let u = ((p - t0) / (t1 - t0)).clamp(0.0, 1.0);
     let a = ((p - t0) / eighth).min(1.0).min(1.0 - (p - t1).max(0.0) / eighth);
-    let rad = r * (1.0 + RING_OPEN * (1.0 - ease(u))) * z;
+    let rad = (r * z + drawn_r(z) - BALL_R * z) * (1.0 + RING_OPEN * (1.0 - ease(u)));
     let c = d.at(x, y);
     let col = d.color(turn.side);
     let w = (2.2 * z).max(1.5);

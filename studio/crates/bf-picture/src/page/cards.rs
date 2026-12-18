@@ -21,7 +21,6 @@
 //! as one layer. The sheet itself is the picture's, as boxing's title card is, and is not filed: it runs past the safe
 //! zone to cover the page.
 
-use bf_barfight::page::BALL_R;
 use bf_barfight::time::{VICTORY_AFTER, victory_bar};
 use bf_barfight::{Match, Side};
 use bf_core::dmath;
@@ -423,7 +422,7 @@ impl Cards {
         let times = &pic.screen.times;
         let b = &pic.m.balls[row.ball];
         let page = camera::to_screen(view, b.x, b.y);
-        let (card_r, page_r) = (f64::from(row.r), BALL_R * view.2);
+        let (card_r, page_r) = (f64::from(row.r), balls::drawn_r(view.2));
         // from `p` to `q`, exactly at either end
         let along = |p: (f64, f64), q: (f64, f64), u: f64| match u {
             u if u <= 0.0 => p,

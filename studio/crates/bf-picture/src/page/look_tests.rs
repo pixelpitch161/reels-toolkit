@@ -1,19 +1,22 @@
 //! The new look's tests (the Bar Fight look plan): the page lit by its mood as look spike 2 measured it, the pool
-//! following the camera, the mood's vignette, the frame's emitters lighting the page, a fresh bite's ember, and the
+//! following the camera, the mood's vignette, the frame's emitters lighting the page, a fresh bite's ember, the
 //! cover standing in relief (its bevel lit from the key, its shadows cast away from it, written cover rising on its
-//! time, at any cover, the same on any thread). They pin relations between regions and colour families, never one PC's
-//! pixels.
+//! time, at any cover, the same on any thread), and the floating balls (drawn no smaller than the floor, their shadows
+//! cast away from the key and held close under them, the numbers standing on them). They pin relations between regions
+//! and colour families, never one PC's pixels.
 
 use std::sync::Arc;
 
 use bf_barfight::kit::kit;
 use bf_barfight::page::{BALL_R, CoverPiece, PAGE_H, PAGE_W, PieceKind};
-use bf_barfight::{Match, Turn};
+use bf_barfight::{Match, Side, Turn};
 use bf_core::dmath;
 use bf_core::fightfile::BarSettings;
 
+use super::balls::drawn_r;
 use super::bites::{Bites, EMBER_S, ember};
 use super::camera::{WHOLE, to_page, to_screen};
+use super::hud::number_foot;
 use super::lit::{Emitter, World};
 use super::relief::Relief;
 use super::tests::{MATCHES, art, luma, name, play_with};
@@ -26,8 +29,8 @@ fn picture_in(k: usize, mood: Mood) -> BarPicture {
     BarPicture::new(Arc::new(MATCHES[k].clone()), BarArt { mood, ..art(30) })
 }
 
-/// The picture time just before the match's first turn aims: the balls standing on the page, bare but for its printed
-/// cover.
+/// The picture time just before the match's first turn aims: the page bare but for its printed cover, the balls still
+/// flying to it from the line-up card (they land as the turn aims, [`landed`]).
 fn first_aim(pic: &BarPicture) -> f64 {
     pic.record()
         .turns
@@ -739,4 +742,258 @@ fn the_relief_reads_at_any_cover() {
         off > 5000 && stood > 40,
         "{off} points off the cover, {stood} pieces standing"
     );
+}
+
+#[test]
+fn the_floor_keeps_wide_balls_readable() {
+    assert_eq!((drawn_r(0.5), drawn_r(14.0 / 22.0), drawn_r(1.0)), (14.0, 14.0, 22.0));
+    assert!((drawn_r(1.8) - 39.6).abs() < 1e-9);
+    assert_eq!(BALL_R, 22.0);
+    // MATCHES[0] as its balls land (every ball standing on the page): every ball is in Lit.balls where the camera puts
+    // it, 14 px round at the whole page and 30.8 at z 1.4; at the whole page its sprite is that big
+    let pic = picture_in(0, MOOD);
+    let (m, p) = (pic.record(), landed(&pic));
+    for (view, rp) in [(WHOLE, 14.0), ((360.0, 320.0, 1.4), 30.8)] {
+        let lit = pic.lit(p, None, view);
+        assert_eq!(lit.balls.len(), m.balls.len(), "at {view:?}: {:?}", lit.balls);
+        for (i, b) in m.balls.iter().enumerate() {
+            let shown = (lit.balls.iter())
+                .find(|s| s.ball == i)
+                .unwrap_or_else(|| panic!("ball {i} is not shown at {view:?}"));
+            let (sx, sy) = to_screen(view, b.x, b.y);
+            assert!(
+                (shown.rp - rp).abs() < 1e-9
+                    && (shown.s.0 - sx).abs() < 1e-9
+                    && (shown.s.1 - sy).abs() < 1e-9
+                    && !shown.on_card,
+                "ball {i} at {view:?}: {shown:?}, not at ({sx:.1}, {sy:.1}) and {rp} round"
+            );
+            if view != WHOLE {
+                continue;
+            }
+            // its pixels in its side's colour family (the plain discs' red and blue), within its drawn radius
+            let family = |c: &[u8]| {
+                let [r, g, b] = [c[0], c[1], c[2]].map(i32::from);
+                match m.balls[i].side {
+                    Side::A => r >= g + 80 && r >= b + 80,
+                    Side::B => b >= r + 80 && b >= g + 50,
+                }
+            };
+            let mut solid = 0;
+            for y in (sy - rp - 1.0) as usize..=(sy + rp + 1.0) as usize {
+                for x in (sx - rp - 1.0) as usize..=(sx + rp + 1.0) as usize {
+                    let (dx, dy) = (x as f64 + 0.5 - sx, y as f64 + 0.5 - sy);
+                    solid += usize::from(dx * dx + dy * dy <= (rp + 0.5) * (rp + 0.5) && family(lit.img.px(x, y)));
+                }
+            }
+            let disc = dmath::PI * rp * rp;
+            assert!(
+                solid as f64 >= 0.85 * disc,
+                "ball {i} at the whole page: {solid} pixels of its colour, a disc {rp} round has {disc:.0}"
+            );
+        }
+    }
+}
+
+/// The picture time the balls land on the page from the line-up card (bar 1's end, as the first turn starts to aim):
+/// every ball standing, the page bare but for its printed cover.
+fn landed(pic: &BarPicture) -> f64 {
+    pic.screen.times.landed
+}
+
+/// The sample's first match on a bare page (its printed cover taken off: the paper with its staves and clefs, no ink),
+/// lit by `mood`, its ball 0 moved to the page point `at`.
+fn bare_page(mood: Mood, at: (f64, f64)) -> BarPicture {
+    let mut m = MATCHES[0].clone();
+    m.cover.clear();
+    (m.balls[0].x, m.balls[0].y) = at;
+    BarPicture::new(Arc::new(m), BarArt { mood, ..art(30) })
+}
+
+#[test]
+fn a_ball_casts_its_shadow_away_from_the_key() {
+    // a ball on bare paper (between two staves) at z 1.0, mood A: in the ring from rp + 1 to 1.3 rp px round its
+    // middle, the quarter away from the key (down and right) is >= 5 levels darker than the quarter toward it
+    let (x, y) = (360.0, 150.0);
+    assert!(!paper::near_a_line(x, y, 1.3 * drawn_r(1.0) + 2.0));
+    let pic = bare_page(MOOD_A, (x, y));
+    let (p, view) = (landed(&pic), (x, y, 1.0));
+    let img = pic.draw(p, view).0;
+    let key = World::new(&Draw { pic: &pic, p, view }, None).key;
+    let (ax, ay) = unit(x - key[0], y - key[1]);
+    assert!(
+        ax > 0.0 && ay > 0.0,
+        "the key at {key:?} is not up and left of the ball"
+    );
+    let rp = drawn_r(view.2);
+    let (cx, cy) = to_screen(view, x, y);
+    let (mut away, mut toward) = (Vec::new(), Vec::new());
+    let reach = 1.3 * rp + 1.0;
+    for sy in (cy - reach) as usize..=(cy + reach) as usize {
+        for sx in (cx - reach) as usize..=(cx + reach) as usize {
+            let (dx, dy) = (sx as f64 + 0.5 - cx, sy as f64 + 0.5 - cy);
+            let d = (dx * dx + dy * dy).sqrt();
+            if !(rp + 1.0..=1.3 * rp).contains(&d) {
+                continue;
+            }
+            let along = (dx * ax + dy * ay) / d;
+            if along >= std::f64::consts::FRAC_1_SQRT_2 {
+                away.push(luma(img.px(sx, sy)));
+            } else if along <= -std::f64::consts::FRAC_1_SQRT_2 {
+                toward.push(luma(img.px(sx, sy)));
+            }
+        }
+    }
+    assert!(
+        away.len() > 100 && toward.len() > 100,
+        "{} and {} pixels",
+        away.len(),
+        toward.len()
+    );
+    let (shaded, lit) = (mean(&away), mean(&toward));
+    assert!(
+        shaded <= lit - 5.0,
+        "round the ball: {shaded:.1} on its quarter away from the key, {lit:.1} on its quarter toward it"
+    );
+}
+
+/// A screen pixel round a ball: its offset from the ball's middle (px), and how much darker the ball makes it (levels
+/// of luma).
+type Shaded = ((f64, f64), f64);
+
+/// What a ball standing on bare paper ([`bare_page`]) at the page point `at` takes off the lit page in `mood`, seen
+/// through a view on it at the zoom `z`, the key moved right over it if `under`: each screen pixel within 2.5 drawn
+/// radii of its middle, as its offset from the middle (px) and how much darker the backdrop is there with the ball than
+/// with no ball (levels of luma); and the direction away from the key on the screen (none under it).
+fn ball_shade(mood: Mood, at: (f64, f64), z: f64, under: bool) -> (Vec<Shaded>, (f64, f64)) {
+    let pic = bare_page(mood, at);
+    let (p, view) = (landed(&pic), (at.0, at.1, z));
+    let d = Draw { pic: &pic, p, view };
+    let backdrop = |ball: bool| {
+        let mut w = World::new(&d, None);
+        if under {
+            w.key = [at.0, at.1, w.key[2]];
+        }
+        w.balls.retain(|b| ball && b.ball == 0);
+        let mut arr: Img<f32> = Img::new(W, H, 3);
+        w.backdrop(&mut arr);
+        (arr, w.key)
+    };
+    let ((with, key), (without, _)) = (backdrop(true), backdrop(false));
+    let luma32 = |a: &Img<f32>, sx: usize, sy: usize| {
+        let c = a.px(sx, sy);
+        0.299 * f64::from(c[0]) + 0.587 * f64::from(c[1]) + 0.114 * f64::from(c[2])
+    };
+    let (rp, (cx, cy)) = (drawn_r(z), to_screen(view, at.0, at.1));
+    let reach = 2.5 * rp;
+    let mut px = Vec::new();
+    for sy in (cy - reach).max(0.0) as usize..((cy + reach).ceil() as usize).min(H) {
+        for sx in (cx - reach).max(0.0) as usize..((cx + reach).ceil() as usize).min(W) {
+            let (dx, dy) = (sx as f64 + 0.5 - cx, sy as f64 + 0.5 - cy);
+            if dx * dx + dy * dy <= reach * reach {
+                px.push(((dx, dy), luma32(&without, sx, sy) - luma32(&with, sx, sy)));
+            }
+        }
+    }
+    let away = if under {
+        (0.0, 0.0)
+    } else {
+        unit(at.0 - key[0], at.1 - key[1])
+    };
+    (px, away)
+}
+
+/// The darkness-weighted centre of `px` (each pixel's offset and darkness, as [`ball_shade`] gives them) over the
+/// pixels whose offset's length `keep` keeps.
+fn darkness_centre(px: &[Shaded], keep: impl Fn(f64) -> bool) -> (f64, f64) {
+    let (mut sum, mut at) = (0.0, (0.0, 0.0));
+    for &((dx, dy), dark) in px.iter().filter(|((dx, dy), _)| keep((dx * dx + dy * dy).sqrt())) {
+        sum += dark;
+        at = (at.0 + dark * dx, at.1 + dark * dy);
+    }
+    assert!(sum > 0.0, "no shadow");
+    (at.0 / sum, at.1 / sum)
+}
+
+#[test]
+fn the_shadow_stays_close_under_the_ball() {
+    // the owner's 17:36Z note: in both moods, for a ball on bare paper at each page corner (60 units in), the page's
+    // middle and the page's middle with the key right over it, at z 0.5, 1.0 and 1.8, the ball's shade (paper with the
+    // ball minus paper without it):
+    // - all of it (the backdrop draws no ball over it): its darkness-weighted centre lies within 0.3 drawn radii of
+    //   the ball's middle, on the side away from the key;
+    // - what shows round the drawn ball: its darkness-weighted centre is on the side away from the key, and >= 85% of
+    //   its darkness lies within half a drawn radius of the ball's edge (the spike's shadows, a radius off, keep 45 to
+    //   80% there where the key is far)
+    // (What shows round the ball is the far side of the shadow only, so its own centre lies 0.45 to 0.75 drawn radii
+    // out for a shadow centred 0.3 radii off: within 0.3 it would hold only for a shadow about 0.08 radii off.)
+    let spots = [
+        (60.0, 60.0),
+        (PAGE_W - 60.0, 60.0),
+        (60.0, PAGE_H - 60.0),
+        (PAGE_W - 60.0, PAGE_H - 60.0),
+        (PAGE_W / 2.0, PAGE_H / 2.0),
+    ];
+    let mut wrong = Vec::new();
+    let mut cases = 0;
+    for mood in [MOOD_A, MOOD_B] {
+        for (at, under) in spots
+            .iter()
+            .map(|&at| (at, false))
+            .chain([((PAGE_W / 2.0, PAGE_H / 2.0), true)])
+        {
+            for z in [0.5, 1.0, 1.8] {
+                let (px, (ax, ay)) = ball_shade(mood, at, z, under);
+                let rp = drawn_r(z);
+                let along = |(cx, cy): (f64, f64)| (cx * ax + cy * ay) / rp;
+                let all = darkness_centre(&px, |_| true);
+                let shows = darkness_centre(&px, |d| d > rp);
+                let dark = |keep: &dyn Fn(f64) -> bool| -> f64 {
+                    (px.iter())
+                        .filter(|((dx, dy), _)| keep((dx * dx + dy * dy).sqrt()))
+                        .map(|&(_, dark)| dark)
+                        .sum()
+                };
+                let near = dark(&|d| d > rp && d <= 1.5 * rp) / dark(&|d| d > rp);
+                let off = (all.0 * all.0 + all.1 * all.1).sqrt() / rp;
+                let away = under || (along(all) > 0.0 && along(shows) > 0.0);
+                if off > 0.3 || !away || near < 0.85 {
+                    wrong.push(format!(
+                        "{} {at:?}{} z {z}: its centre {off:.3} radii off ({:.3} away), what shows {:.3} away, {:.0}% \
+                         of it near the ball",
+                        mood.tag,
+                        if under { " under the key" } else { "" },
+                        along(all),
+                        along(shows),
+                        100.0 * near
+                    ));
+                }
+                cases += 1;
+            }
+        }
+    }
+    assert!(
+        cases == 36 && wrong.is_empty(),
+        "{} of {cases}: {}",
+        wrong.len(),
+        wrong.join("; ")
+    );
+}
+
+#[test]
+fn numbers_stand_on_the_drawn_ball() {
+    // hud::number_foot at z 0.5 and 1.4 is 4 px above the drawn ball: by - drawn_r(z) - 4
+    for z in [0.5, 1.4] {
+        for (x, y) in [(120.0, 330.0), (600.0, 300.0), (360.0, 90.0)] {
+            let view = (330.0, 300.0, z);
+            let (bx, by) = to_screen(view, x, y);
+            let (fx, fy) = number_foot(view, x, y);
+            assert!(
+                (fx - bx).abs() < 1e-9 && (fy - (by - drawn_r(z) - 4.0)).abs() < 1e-9,
+                "the ball at ({x}, {y}) through {view:?}: its number's foot at ({fx:.2}, {fy:.2}), the ball's top at \
+                 ({bx:.2}, {:.2})",
+                by - drawn_r(z)
+            );
+        }
+    }
 }
