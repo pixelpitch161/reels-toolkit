@@ -36,7 +36,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use bf_core::fightfile::FightFile;
+use bf_core::fightfile::{FightFile, Game};
 use bf_sim::Setup;
 use bf_story::{BeatSheet, Candidate, SearchEnd, SearchOpts};
 
@@ -64,9 +64,10 @@ const SAVE_EVERY: u64 = 8;
 pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// What the interface shows of one candidate: the story's numbers, the ability names as shown ("Flutter tongue"),
-/// each miss with a capital first letter ("No K.O."). `hp_x` is the fight's `FightFile::hp_shown`: the winner's hit
-/// points are the figure a person sees (times ten for a rework fight).
-pub fn story_view(c: &Candidate, t_fight: f64, hp_x: f64) -> StoryView {
+/// each miss with a capital first letter ("No K.O."), and a Bar Fight's turns. `hp_x` is the fight's
+/// `FightFile::hp_shown`: the winner's hit points are the figure a person sees (times ten for a rework fight); `game`
+/// is the fight file's.
+pub fn story_view(c: &Candidate, t_fight: f64, hp_x: f64, game: Game) -> StoryView {
     let st = &c.story;
     StoryView {
         seed: c.seed,
@@ -90,6 +91,8 @@ pub fn story_view(c: &Candidate, t_fight: f64, hp_x: f64) -> StoryView {
             .collect(),
         hp_x,
         lc_t: st.lc_t.iter().map(|&t| t as f32).collect(),
+        game,
+        turns: st.turns.clone(),
     }
 }
 
@@ -196,12 +199,12 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// The rows the desk's list shows of a shortlist (`candidates`, ranked as `bf_story::shortlist` keeps them) through
 /// `spec`, in that order: the fights the cards list, best first. The autopilot's finding lane takes its fights from
 /// here too, so its "best" is the desk's.
-pub(crate) fn rows(candidates: &[Candidate], spec: &FilterSpec, t_fight: f64, hp_x: f64) -> Vec<StoryView> {
+pub(crate) fn rows(candidates: &[Candidate], spec: &FilterSpec, t_fight: f64, hp_x: f64, game: Game) -> Vec<StoryView> {
     let keep = filters(spec);
     candidates
         .iter()
         .filter(|c| keep.keep(c))
-        .map(|c| story_view(c, t_fight, hp_x))
+        .map(|c| story_view(c, t_fight, hp_x, game))
         .collect()
 }
 
@@ -242,6 +245,8 @@ struct Memory {
     t_fight: f64,
     /// The fight's `FightFile::hp_shown`.
     hp_x: f64,
+    /// The fight file's game.
+    game: Game,
     /// The worker is running: it, not the handler, sends this search's lists.
     running: bool,
 }
@@ -258,6 +263,7 @@ impl Memory {
             workers,
             t_fight: 0.0,
             hp_x: 1.0,
+            game: Game::Boxing,
             running: true,
         }
     }
@@ -265,7 +271,7 @@ impl Memory {
     /// The list as it stands, through the filters.
     fn list(&self) -> Shortlist {
         Shortlist {
-            rows: rows(&self.candidates, &self.filters, self.t_fight, self.hp_x),
+            rows: rows(&self.candidates, &self.filters, self.t_fight, self.hp_x, self.game),
             fits_total: u32::try_from(self.fits).unwrap_or(u32::MAX),
             checked: self.next_seed.saturating_sub(1),
             state: self.state,
@@ -496,6 +502,7 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
         m.key = Some(key.clone());
         m.t_fight = ff.grid().t_fight;
         m.hp_x = ff.hp_shown();
+        m.game = ff.game;
     }
     // the fits that end this search, as Settings had it when it started (no limit: it never fills)
     let stop = ctx.search_stop().unwrap_or(usize::MAX);
@@ -754,7 +761,7 @@ mod tests {
                 misses: vec!["no K.O.".to_string(), "winner HP 31.00 (needs 30 or less)".to_string()],
             },
         };
-        let v = story_view(&c, 8.75, 1.0);
+        let v = story_view(&c, 8.75, 1.0, Game::Boxing);
         assert_eq!(
             v,
             StoryView {
@@ -782,6 +789,8 @@ mod tests {
                 ],
                 hp_x: 1.0,
                 lc_t: vec![20.0, 30.0, 41.0],
+                game: Game::Boxing,
+                turns: Vec::new(),
             }
         );
     }

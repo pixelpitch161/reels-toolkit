@@ -5,9 +5,9 @@
 //! spacer, then "Highlights" (H) and "Theatre" (F) with their key caps, "Loop" and "Safe zone"; with Highlights on
 //! it says "Highlights: {n} moments, {s} of {ko}". Under it the story, 149 tall: a 120 wide column naming the four
 //! lanes, then the lanes, 0 to 61 s left to right: Highlights (the take's highlight moments as bars), the left
-//! fighter's first use of each ability, Who leads (the ribbon on the pair's scale, `vm.ribbon`) and the right
-//! fighter's, with the 1 px playhead across them all. Before a seed is picked the story holds one line saying so and
-//! the controls are disabled.
+//! fighter's first use of each ability, Who leads (the ribbon on the pair's scale, `vm.ribbon`; in a Bar Fight, Turns:
+//! its turn strip) and the right fighter's, with the 1 px playhead across them all. Before a seed is picked the
+//! story holds one line saying so and the controls are disabled.
 //!
 //! The lanes are one control, "Story timeline" (a slider whose value is the playhead's time in seconds). Pressing on
 //! it pushes `ScrubTo` at once and again whenever the time under the pointer changes while it is held; `ScrubEnd`
@@ -32,6 +32,7 @@
 //! Nothing here clones the view model or grows with the fight: the story is read where it is, and only its ability
 //! marks (a handful) and the ribbon's points are drawn.
 
+use bf_core::fightfile::Game;
 use egui::{
     Align, Context, EventFilter, Id, Key, Label, Layout, Modifiers, PointerButton, Rect, Response, RichText, Sense,
     Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
@@ -52,6 +53,7 @@ use crate::theme::{
 use crate::widgets::buttons::{self, focus_ring};
 use crate::widgets::icons::{self, Icon};
 use crate::widgets::ribbon::{self, DUR};
+use crate::widgets::turn_strip;
 use crate::wording::{self, NO_DEVICE};
 
 /// The line the story holds before a seed is picked.
@@ -75,7 +77,7 @@ enum LaneKind {
     Highlights,
     /// A fighter's first use of each ability (0 left, 1 right).
     Moves(usize),
-    /// The lead ribbon.
+    /// The lead ribbon; a Bar Fight's turn strip.
     Leads,
 }
 
@@ -308,7 +310,10 @@ fn story_lanes(
         let name = match kind {
             LaneKind::Highlights => "Highlights",
             LaneKind::Moves(k) => names[k].as_str(),
-            LaneKind::Leads => "Who leads",
+            LaneKind::Leads => match story.game {
+                Game::Boxing => "Who leads",
+                Game::BarFight => "Turns",
+            },
         };
         if let Some((y0, y1)) = lane(kind) {
             let cell = Rect::from_min_max(pos2(rect.min.x + PAD_X, y0), pos2(names_right - PAD_X, y1));
@@ -328,11 +333,14 @@ fn story_lanes(
         }
     }
 
-    // The ribbon, then each fighter's first use of each ability.
+    // The ribbon (a Bar Fight's turn strip), then each fighter's first use of each ability.
     let colors = vm.colors();
     let (r0, r1) = lane(LaneKind::Leads).unwrap_or((rect.min.y, rect.min.y));
     let ribbon_rect = Rect::from_x_y_ranges(lanes.x_range(), r0..=r1);
-    ribbon::paint(&painter, ribbon_rect, story, colors, true, vm.ribbon);
+    match story.game {
+        Game::Boxing => ribbon::paint(&painter, ribbon_rect, story, colors, true, vm.ribbon),
+        Game::BarFight => turn_strip::paint(&painter, ribbon_rect, story, colors, true),
+    }
     for mark in &story.firsts {
         if !(mark.who < 2 && mark.t.is_finite() && (0.0..=DUR).contains(&mark.t)) {
             continue;

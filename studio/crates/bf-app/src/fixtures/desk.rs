@@ -38,6 +38,7 @@ fn on_desk(mut vm: ViewModel) -> ViewModel {
         {
             book.put(HealthRow {
                 pair: pair.clone(),
+                game: Default::default(),
                 version: vm.health.version.clone(),
                 handicap: [2.0, 0.4],
                 stats: sample::health(pair),

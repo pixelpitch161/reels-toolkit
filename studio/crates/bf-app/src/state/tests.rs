@@ -2962,7 +2962,8 @@ fn starting_a_request_fills_the_draft() {
     want.request = s.vm.draft.request.clone();
     assert_eq!(s.vm.draft, want);
     assert_eq!(
-        s.request_draft(&["FLUTE".to_string(), "TUBA".to_string()]).fighters,
+        s.request_draft(&["FLUTE".to_string(), "TUBA".to_string()], Game::Boxing)
+            .fighters,
         want.fighters
     );
     // With no example, the first ask's words are the comment, and its pick the pick.
@@ -3233,7 +3234,7 @@ fn health_checks_wait_for_quiet() {
     });
     assert_eq!(
         draft,
-        Some((horn_trombone(), quiet.request_draft(&horn_trombone()))),
+        Some((horn_trombone(), quiet.request_draft(&horn_trombone(), Game::Boxing))),
         "a quiet app checks as soon as the list arrives"
     );
     // One check at a time: nothing more starts while it runs.

@@ -342,7 +342,7 @@ impl Worker {
             Err(text) => return self.failed_event(text),
         };
         let setup_for = |seed: u64| Setup { seed, ..base.clone() };
-        let (t_fight, hp_x) = (ff.grid().t_fight, ff.hp_shown());
+        let (t_fight, hp_x, game) = (ff.grid().t_fight, ff.hp_shown(), ff.game);
         let dir = ctx.config.paths.shortlists();
         let mut candidates = Vec::new();
         let mut next_seed = 1;
@@ -359,7 +359,7 @@ impl Worker {
                 None => {}
             }
         }
-        let fitting = |candidates: &[bf_story::Candidate]| rows(candidates, filters, t_fight, hp_x).len();
+        let fitting = |candidates: &[bf_story::Candidate]| rows(candidates, filters, t_fight, hp_x, game).len();
         let save = |candidates: &[bf_story::Candidate], next_seed: u64| {
             if next_seed > 1 {
                 let ours = cached_of(candidates, next_seed);
@@ -405,7 +405,7 @@ impl Worker {
         if self.stopped(ctx) {
             return self.stopped_event();
         }
-        let mut fits = rows(&candidates, filters, t_fight, hp_x);
+        let mut fits = rows(&candidates, filters, t_fight, hp_x, game);
         fits.truncate(WANT_FITS);
         let [left, right] = [draft.fighters[0].as_str(), draft.fighters[1].as_str()];
         Event::Found {
@@ -527,6 +527,7 @@ mod tests {
             &FilterSpec::default(),
             ff.grid().t_fight,
             ff.hp_shown(),
+            ff.game,
         );
         let seeds = |rows: &[crate::model::story::StoryView]| rows.iter().map(|r| r.seed).collect::<Vec<_>>();
         assert_eq!(seeds(&fits), seeds(&desk[..fits.len()]));

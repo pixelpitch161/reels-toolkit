@@ -17,6 +17,7 @@ fn desk() -> AppState {
 fn uploaded_flute_tuba(s: &mut AppState, theme: &str, venue: &str, made: u64) {
     let pair = ["FLUTE".to_string(), "TUBA".to_string()];
     let details = FightDetails {
+        game: bf_core::fightfile::Game::Boxing,
         tempo_bpm: 130.0,
         theme: theme.to_string(),
         handicap: vec![1.0, 1.0],
@@ -27,6 +28,7 @@ fn uploaded_flute_tuba(s: &mut AppState, theme: &str, venue: &str, made: u64) {
     s.vm.history.set_video(
         id,
         VideoFacts {
+            game: bf_core::fightfile::Game::Boxing,
             venue: venue.to_string(),
             mood: None,
             folder: None,

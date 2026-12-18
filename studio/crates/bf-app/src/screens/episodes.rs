@@ -2,11 +2,11 @@
 //! its filters and search, and a side panel for the selected fight.
 //!
 //! Layout, in the window between the toolbar and the status bar: a bar 48 tall (the search "Search episodes", the
-//! chips "All {n}", "Not uploaded {n}", "Asked for {n}", "This week {n}", and at the right the note that the
-//! episodes from before the app are here too), the column names, the rows (48 tall: cover, pair, winner and HP
-//! left, seed, arena · theme, made, asked, the Uploaded tick) and a line on how to reopen; the side panel (360 wide)
-//! at the right: cover, title, seed and date, the tick, Fight, Story, Show, Asked by, Video, and Reopen (Enter),
-//! Rematch, Post, Show file, Delete (asked once).
+//! chips "All {n}", "Not uploaded {n}", "Asked for {n}", "This week {n}", the game chips "Boxing" and "Bar Fight",
+//! and at the right the note that the episodes from before the app are here too), the column names, the rows (48
+//! tall: cover, pair, Mode, winner and HP left, seed, arena · theme (a Bar Fight's theme only), made, asked, the
+//! Uploaded tick) and a line on how to reopen; the side panel (360 wide) at the right: cover, title, seed and date,
+//! the tick, Fight, Story, Show, Asked by, Video, and Reopen (Enter), Rematch, Post, Show file, Delete (asked once).
 //!
 //! Double-click or Enter reopens the selected fight (never while a text field has the keyboard, nor while another
 //! control has the focus, nor when it cannot be reopened); right-click gives Rematch, Post, Show file and Delete.
@@ -19,7 +19,10 @@ use egui::{
     Align, Key, Label, Layout, Modifiers, Rect, RichText, ScrollArea, Sense, Stroke, Ui, UiBuilder, pos2, vec2,
 };
 
+use bf_core::fightfile::Game;
+
 use super::requests::{key_cap, now};
+use crate::model::draft::{GAMES, game_name};
 use crate::model::episodes::{EpisodeFilter, EpisodeRow, episodes, listed};
 use crate::model::history::FightRecord;
 use crate::state::episodes::{why_not_post, why_not_reopen};
@@ -57,15 +60,18 @@ pub const ROW_H: f32 = 48.0;
 const SIDE_W: f32 = 360.0;
 const COVER_THUMB: egui::Vec2 = egui::Vec2::new(27.0, 48.0);
 const COVER: egui::Vec2 = egui::Vec2::new(90.0, 160.0);
-/// The columns: cover, Fight, Winner, Seed, Arena · theme, Made, Asked; Uploaded takes the rest.
-const COLUMNS: [(&str, f32); 8] = [
+/// The columns: cover, Fight, Mode, Winner, Seed, Arena · theme, Made, Asked; Uploaded takes the rest. Mode's room
+/// comes out of Fight, Arena · theme, Made and Asked, so Uploaded starts where it did before Mode (810 in), and its
+/// name and tick still fit the list at the smallest window.
+const COLUMNS: [(&str, f32); 9] = [
     ("", 40.0),
-    ("Fight", 210.0),
+    ("Fight", 200.0),
+    ("Mode", 60.0),
     ("Winner", 140.0),
     ("Seed", 60.0),
-    ("Arena · theme", 180.0),
-    ("Made", 110.0),
-    ("Asked", 70.0),
+    ("Arena · theme", 160.0),
+    ("Made", 90.0),
+    ("Asked", 60.0),
     ("Uploaded", 70.0),
 ];
 /// A fighter the roster does not know.
@@ -115,11 +121,12 @@ fn theme_words(vm: &ViewModel, theme: &str) -> String {
         .unwrap_or_else(|| wording::display_name(theme).replace('_', " "))
 }
 
-/// "Main Event, Purple · Big top", from what is known.
+/// "Main Event, Purple · Big top", from what is known; a Bar Fight has no arena: "Big top".
 fn show_words(vm: &ViewModel, row: &EpisodeRow, record: Option<&FightRecord>) -> String {
     let mood = record.and_then(|f| f.video.as_ref()).and_then(|v| v.mood.clone());
+    let venue = row.venue.as_deref().filter(|_| row.game == Game::Boxing);
     let parts: Vec<String> = [
-        row.venue.as_deref().map(|v| arena_words(v, mood.as_deref())),
+        venue.map(|v| arena_words(v, mood.as_deref())),
         row.theme.as_deref().map(|t| theme_words(vm, t)),
     ]
     .into_iter()
@@ -164,7 +171,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let now = now(ui.ctx());
     let rows = episodes(&vm.history, &vm.library.entries);
     let view = &vm.episodes;
-    let shown = listed(&rows, view.filter, &view.search, &vm.history, now);
+    let shown = listed(&rows, view.filter, view.game, &view.search, &vm.history, now);
     let selected = view.selected.as_ref().and_then(|k| rows.iter().find(|r| &r.key() == k));
 
     // Enter reopens the selected fight; never from a text field or another focused control
@@ -200,6 +207,15 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         let words = format!("{} {n}", filter.words());
         if buttons::toggle(&mut top, &words, view.filter == filter).clicked() && view.filter != filter {
             out.push(Action::FilterEpisodes(filter));
+        }
+    }
+    // the game chips: one game's videos, or (clicked again) both games'. No counts, so the note at the right still
+    // fits the bar at 1440 wide.
+    top.add_space(8.0);
+    for game in GAMES {
+        let on = view.game == Some(game);
+        if buttons::toggle(&mut top, game_name(game), on).clicked() {
+            out.push(Action::FilterEpisodeGame((!on).then_some(game)));
         }
     }
     top.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -334,7 +350,7 @@ fn episode_row(ui: &mut Ui, vm: &ViewModel, row: &EpisodeRow, chosen: bool, out:
         cells.style_mut().interaction.selectable_labels = false;
         cells.spacing_mut().item_spacing.x = 0.0;
         let colour = if chosen { TEXT_STRONG } else { TEXT };
-        let [cover_w, fight_w, winner_w, seed_w, show_w, made_w, asked_w, _] = COLUMNS.map(|(_, w)| w);
+        let [cover_w, fight_w, mode_w, winner_w, seed_w, show_w, made_w, asked_w, _] = COLUMNS.map(|(_, w)| w);
         let mut ticked = None;
         cell(cells, cover_w, |ui| {
             if let Some(frame) = row.folder.as_ref().and_then(|f| vm.library.covers.get(f)) {
@@ -357,6 +373,9 @@ fn episode_row(ui: &mut Ui, vm: &ViewModel, row: &EpisodeRow, chosen: bool, out:
                     .font(body())
                     .color(colour),
             );
+        });
+        cell(cells, mode_w, |ui| {
+            plain(ui, RichText::new(game_name(row.game)).font(small()).color(MUTED));
         });
         cell(cells, winner_w, |ui| match &row.winner {
             Some(w) => {
