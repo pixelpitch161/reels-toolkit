@@ -222,42 +222,41 @@ impl PictureCtx {
                 self.looks[self.lose].draw_shard(self, arr, cam, part.kind, part.p, part.rot, part.size, part.curl);
                 continue;
             }
-            let d = [dmath::cos(part.rot), dmath::sin(part.rot)];
-            let nn = [-d[1], d[0]];
-            let size = part.size;
-            // tri = [c + d * size, c - d * size * 0.6 + nn * size * 0.7, c - d * size * 0.5 - nn * size * 0.6]
-            let tri = [
-                [sx + d[0] * size, sz + d[1] * size],
-                [
-                    sx - d[0] * size * 0.6 + nn[0] * size * 0.7,
-                    sz - d[1] * size * 0.6 + nn[1] * size * 0.7,
-                ],
-                [
-                    sx - d[0] * size * 0.5 - nn[0] * size * 0.6,
-                    sz - d[1] * size * 0.5 - nn[1] * size * 0.6,
-                ],
-            ];
+            let tri = shard_tri(sx, sz, part.rot, part.size);
             let world: Vec<V3> = tri.iter().map(|q| scene::to_world(q[0], q[1], part.p[1])).collect();
             let sp = screen(cam, &world);
-            glass_shard(arr, sp, col);
+            glass_shard(arr, &sp, col);
         }
     }
+}
+
+/// A glass shard's triangle in its own plane round centre (`sx`, `sz`), turned `rot`, `size` long: the triangle of
+/// [`PictureCtx::draw_shards`], lifted so the Boxing look kit's shatter has the same shape.
+pub(crate) fn shard_tri(sx: f64, sz: f64, rot: f64, size: f64) -> [[f64; 2]; 3] {
+    let d = [dmath::cos(rot), dmath::sin(rot)];
+    let nn = [-d[1], d[0]];
+    // tri = [c + d * size, c - d * size * 0.6 + nn * size * 0.7, c - d * size * 0.5 - nn * size * 0.6]
+    [
+        [sx + d[0] * size, sz + d[1] * size],
+        [
+            sx - d[0] * size * 0.6 + nn[0] * size * 0.7,
+            sz - d[1] * size * 0.6 + nn[1] * size * 0.7,
+        ],
+        [
+            sx - d[0] * size * 0.5 - nn[0] * size * 0.6,
+            sz - d[1] * size * 0.5 - nn[1] * size * 0.6,
+        ],
+    ]
 }
 
 /// One glass shard of the shatter on the picture, from its corners on the screen `sp` (`screen(cam, tri)`): the
 /// triangle laid over at 0.85 in the ball's colour lightened (`col * 0.35 + 170`), then each corner's pixel set to
 /// `col * 0.6 + 100`. The glass triangle of [`PictureCtx::draw_shards`], lifted so the Boxing look kit draws its
 /// shards the same.
-pub(crate) fn glass_shard(arr: &mut Img<f32>, sp: Vec<(f64, f64)>, col: V3) {
-    layer_blend(
-        arr,
-        std::slice::from_ref(&sp),
-        col.map(|c| c * 0.35 + 170.0),
-        0.85,
-        None,
-    );
+pub(crate) fn glass_shard(arr: &mut Img<f32>, sp: &[(f64, f64)], col: V3) {
+    layer_blend(arr, &[sp.to_vec()], col.map(|c| c * 0.35 + 170.0), 0.85, None);
     // for (xq, yq) in sp.astype(int): arr[yq, xq] = COL[LOSE] * 0.6 + 100
-    for &(x, y) in &sp {
+    for &(x, y) in sp {
         let (xq, yq) = (np::f64_to_i64(x), np::f64_to_i64(y));
         if 0 <= xq && xq < W as i64 && 0 <= yq && yq < H as i64 {
             let px = arr.px_mut(xq as usize, yq as usize);

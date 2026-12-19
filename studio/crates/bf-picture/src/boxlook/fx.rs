@@ -1,7 +1,7 @@
 //! The kit's effects: a spray of [`sparks`], the K.O. [`Shatter`], a [`trail`] of light, an LED face
 //! ([`led_panel`]), a requester's [`held_sign`] and the backdrop [`sky_wall`]. The sparks, the shatter's flight and
 //! its glass are Boxing's own code, lifted out of `ring` (`ring::effects::spray`, `ring::shards::{shards_with,
-//! glass_shard}`); the rest is new kit code following Boxing's look.
+//! shard_tri, glass_shard}`); the rest is new kit code following Boxing's look.
 
 use std::cmp::Ordering;
 
@@ -14,10 +14,9 @@ use crate::np;
 use crate::raster::{Frame, SKY_DEPTH};
 use crate::ring::bayer;
 use crate::ring::effects::spray;
-use crate::ring::shards::{Bounds, glass_shard, shards_with};
+use crate::ring::shards::{Bounds, glass_shard, shard_tri, shards_with};
 use crate::scene::R_BALL;
 use crate::v3;
-use bf_core::dmath;
 
 /// One spray of sparks at floor point `at`, `dt` seconds after it, from `seed`: `spark` is (colour, count, speed,
 /// life) as a Boxing look gives it (`Look::spark`); with `flash` a 3 px white point for the first 0.08 s. Boxing's own
@@ -181,7 +180,7 @@ impl Shatter {
 }
 
 /// Draws a shatter's glass at shard time `since` in colour `col` (the ball's) over the picture: each shard Boxing's
-/// triangle round its centre in its own plane (`PictureCtx::draw_shards`) through `ring::shards::glass_shard`, unless
+/// triangle round its centre in its own plane (`ring::shards::shard_tri`) through `ring::shards::glass_shard`, unless
 /// the frame holds something nearer than the shard at its centre's pixel by more than the shard's size (a stage's
 /// front, a wall): people write no depth, so shards fly over the crowd.
 pub(super) fn draw_shatter(arr: &mut Img<f32>, depth: &Img<f32>, view: &View, sh: &Shatter, since: f64, col: V3) {
@@ -194,22 +193,9 @@ pub(super) fn draw_shatter(arr: &mut Img<f32>, depth: &Img<f32>, view: &View, sh
                 continue;
             }
         }
-        let (sx, sz) = (p[0], p[2]);
-        let d = [dmath::cos(rot), dmath::sin(rot)];
-        let nn = [-d[1], d[0]];
-        let tri = [
-            [sx + d[0] * size, sz + d[1] * size],
-            [
-                sx - d[0] * size * 0.6 + nn[0] * size * 0.7,
-                sz - d[1] * size * 0.6 + nn[1] * size * 0.7,
-            ],
-            [
-                sx - d[0] * size * 0.5 - nn[0] * size * 0.6,
-                sz - d[1] * size * 0.5 - nn[1] * size * 0.6,
-            ],
-        ];
+        let tri = shard_tri(p[0], p[2], rot, size);
         let world: Vec<V3> = tri.iter().map(|q| [q[0], p[1], q[1]]).collect();
-        glass_shard(arr, view.wp(&world), col);
+        glass_shard(arr, &view.wp(&world), col);
     }
 }
 
