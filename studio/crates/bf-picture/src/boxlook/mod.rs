@@ -60,9 +60,13 @@
 //! [`crowd_rows`] stands people in rows as Boxing's stands do; [`Shot::people`] can hold any people the game
 //! places. Each is drawn by Boxing's own drawing of one person of its original arena's crowd (body, head, rim
 //! light, arms, phone, flashbulb), its head 0.15 world units across at its depth, hopping on the kit's beat
-//! ([`CrowdNow`]). People are lit as Boxing's are: the body is its shirt x [`Person::tone`] x the rig's
-//! [`Rig::spill`] x `(1 + 0.9 tint)`, the tint being the attack lights' ([`Shot::flares`]) at the head; Boxing's
-//! side lights reach its crowd through the tone ([`side_tone`]), not as point lights. People write no depth and
+//! ([`CrowdNow`]). People are lit as Boxing's are, and by the rig's point lights too: the body is its shirt x
+//! [`Person::tone`] x (the rig's [`Rig::spill`] + its [`Rig::points`] at the head) x `(1 + 0.9 tint)`, the tint
+//! being the attack lights' ([`Shot::flares`]) at the head. Boxing's side lights reach its crowd through the tone
+//! ([`side_tone`]); the point lights are kit-only (Boxing's crowd takes none), so a game's coloured lights (a
+//! stage's cans) light the heads near them, each with the surfaces' falloff `0.8 / (1 + (d / r)^2)`. A game that
+//! gives the people [`side_tone`] and keeps [`Kit::rig`]'s side lights lights the people near those lights by
+//! both. People write no depth and
 //! are not depth-tested: as in Boxing, the painter's order alone puts a ball dropped among them over the people
 //! behind it and under the people in front.
 //!
@@ -88,13 +92,13 @@ mod tests;
 
 use bf_core::grid::Grid;
 
-pub use self::crowd::{CrowdNow, Person, crowd_rows, side_tone};
+pub use self::crowd::{CrowdNow, MAX_ROW_PLACES, Person, crowd_rows, side_tone};
 pub use self::floor::{Floor, FloorSpec, View};
 pub use self::fx::Shatter;
 pub use self::glass::{Ball, BallArt};
 pub use self::post::PostNow;
 pub use self::rig::{Rig, Spot};
-pub use self::solid::Solid;
+pub use self::solid::{Solid, fill_poly};
 pub use self::surface::{Caster, Surface, SurfaceOut, SurfacePx};
 pub use crate::camera::{Cam, V3};
 pub use crate::fx::{Bursts, Flares, Particles};
@@ -430,8 +434,8 @@ pub trait Hooks: Sync {
     fn items(&self, view: &View) -> Vec<Item> {
         Vec::new()
     }
-    /// Draws one of them (`raster::Frame::poly`, `bold::outlined_poly`, ...). A glow filed on `fr` is drawn
-    /// with the frame's glows.
+    /// Draws one of them ([`fill_poly`]: a depth-tested polygon, hidden behind nearer solids and surfaces;
+    /// `raster::Frame::poly`, `bold::outlined_poly`, ...). A glow filed on `fr` is drawn with the frame's glows.
     fn draw_item(&self, item: &Item, fr: &mut Frame, view: &View, rig: &Rig) {}
     /// Over the whole world (effects at world points: `bold::px` shapes, trails, rings), before the lens.
     /// Boxing's `Look::over_ring`.

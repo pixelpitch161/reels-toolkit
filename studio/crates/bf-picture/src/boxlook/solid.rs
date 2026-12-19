@@ -132,6 +132,46 @@ pub(super) fn draw_face(fr: &mut Frame, view: &View, l: &Lights, solid: &Solid, 
     fill_tested(fr, view, f, col);
 }
 
+/// Fills a flat polygon of floor points `pts` (x, y, h; at least three, all in one plane: a game's item in the painter,
+/// a prop, a hand, a sign's board) in colour `col` (0-255 per channel, inked as `int(c)` as `Frame::poly` inks), with
+/// the solids' per-pixel depth test (Ruling K3): each pixel is drawn only where the polygon is nearer than what the
+/// frame holds there (the surfaces, the backdrop, the solids' faces and the items drawn before it), and writes its
+/// depth for what comes later, so an item behind a nearer solid or surface is hidden where they cover it and a ball
+/// in front of it hides it. A surface wins a tie: a polygon lying flat on a surface is not drawn there (lift it by a
+/// hair). The colour is not lit: [`super::Hooks::draw_item`] has the frame's rig for that. A polygon with no area
+/// (fewer than three points, or all in a line) or with a point that is not a number draws nothing. The fill of
+/// [`Solid`]'s faces: a pixel is the polygon's when its centre is inside it on the screen (clipped at the near plane),
+/// its depth where the pixel's ray meets the polygon's plane.
+pub fn fill_poly(fr: &mut Frame, view: &View, pts: &[(f64, f64, f64)], col: [f64; 3]) {
+    let floor = view.floor();
+    let q: Vec<V3> = pts.iter().map(|&(x, y, h)| floor.to_world(x, y, h)).collect();
+    if q.len() < 3 || q.iter().flatten().any(|v| !v.is_finite()) {
+        return;
+    }
+    // the plane's normal by Newell's sum (any winding, any number of corners)
+    let mut nw = [0.0; 3];
+    for (a, b) in q.iter().zip(q.iter().cycle().skip(1)) {
+        nw[0] += (a[1] - b[1]) * (a[2] + b[2]);
+        nw[1] += (a[2] - b[2]) * (a[0] + b[0]);
+        nw[2] += (a[0] - b[0]) * (a[1] + b[1]);
+    }
+    let len = v3::norm(nw);
+    if !len.is_finite() || len <= 0.0 {
+        return;
+    }
+    let ctr = v3::mean(&q);
+    fill_tested(
+        fr,
+        view,
+        &WorldFace {
+            q,
+            n: v3::div(nw, len),
+            ctr,
+        },
+        col,
+    );
+}
+
 /// Fills a face where it is nearer than what the frame already holds (the surfaces, the backdrop, faces and items
 /// drawn before it), writing its depth there for what comes later (the balls test against it).
 ///

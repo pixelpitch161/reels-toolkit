@@ -6,6 +6,7 @@ use bf_core::grid::Grid;
 
 use super::*;
 use crate::scene::{self, R_BALL};
+use crate::v3;
 
 /// A ring-sized floor (200 x 200 units, a ball 20 units: 6 world units square).
 const SMALL: FloorSpec = FloorSpec {
@@ -2138,7 +2139,13 @@ fn people_are_lit_by_the_rigs_spill_and_the_attack_lights() {
     let people = block(&f);
     let surfaces = [top(&f)];
     let body = |shot: &Shot<'_>, j: usize| f.pose(shot, &f.crowd(shot), j).expect("on screen").body;
-    let base = crowd_shot(&f, &surfaces, &[], &people, &[], 0.3);
+    // Boxing's crowd light: no point lights (the kit's own point light on the people is tested on its own)
+    let unlit = || {
+        let mut s = crowd_shot(&f, &surfaces, &[], &people, &[], 0.3);
+        s.rig.points.clear();
+        s
+    };
+    let base = unlit();
     let j = (0..people.len())
         .find(|&j| f.pose(&base, &f.crowd(&base), j).is_some())
         .expect("someone on screen");
@@ -2151,10 +2158,7 @@ fn people_are_lit_by_the_rigs_spill_and_the_attack_lights() {
     // more spill (the winner's), brighter
     let mut rig = base.rig.clone();
     rig.spill = 0.76;
-    let lit = Shot {
-        rig,
-        ..crowd_shot(&f, &surfaces, &[], &people, &[], 0.3)
-    };
+    let lit = Shot { rig, ..unlit() };
     assert!(body(&lit, j).iter().zip(&b0).all(|(a, b)| a > b));
     // a red attack light over their head reddens them; people far from it barely change
     let q = &people[j];
@@ -2172,7 +2176,7 @@ fn people_are_lit_by_the_rigs_spill_and_the_attack_lights() {
     );
     let flared = Shot {
         flares: Some((&fls, 0.1)),
-        ..crowd_shot(&f, &surfaces, &[], &people, &[], 0.3)
+        ..unlit()
     };
     let b1 = body(&flared, j);
     assert!(b1[0] > b0[0] * 1.3, "{b1:?} {b0:?}");
@@ -2185,6 +2189,186 @@ fn people_are_lit_by_the_rigs_spill_and_the_attack_lights() {
         .expect("someone");
     let (n0, n1) = (body(&base, far), body(&flared, far));
     assert!(n1[0] - n0[0] < (b1[0] - b0[0]) * 0.2, "{n0:?} {n1:?}");
+}
+
+#[test]
+fn people_take_the_rigs_point_lights_near_them() {
+    let f = kit(FIELD);
+    let fl = f.floor();
+    let people = block(&f);
+    let surfaces = [top(&f)];
+    let body = |shot: &Shot<'_>, j: usize| f.pose(shot, &f.crowd(shot), j).expect("on screen").body;
+    let unlit = || {
+        let mut s = crowd_shot(&f, &surfaces, &[], &people, &[], 0.3);
+        s.rig.points.clear();
+        s
+    };
+    let base = unlit();
+    let shown: Vec<usize> = (0..people.len())
+        .filter(|&j| f.pose(&base, &f.crowd(&base), j).is_some())
+        .collect();
+    let j = shown[shown.len() / 2];
+    let q = &people[j];
+    // a red can a little over their head, 30 floor units of radius (a stage's can)
+    let mut canned = unlit();
+    canned
+        .rig
+        .point(fl, (q.at.0, q.at.1, q.at.2 + 40.0), [1.2, 0.1, 0.1], 30.0);
+    let (b0, b1) = (body(&base, j), body(&canned, j));
+    assert!(b1[0] > b0[0] * 1.3, "{b1:?} {b0:?}");
+    assert!(b1[1] - b0[1] < (b1[0] - b0[0]) * 0.2, "{b1:?} {b0:?}");
+    // the surfaces' falloff: shirt x tone x (spill + 0.8 rgb / (1 + (d / r)^2))
+    let head = fl.to_world(q.at.0, q.at.1, q.at.2);
+    let head = [head[0], head[1] + 0.55 * q.ht, head[2]];
+    let (lp, lc, r) = canned.rig.points[0];
+    let d = v3::norm(v3::sub(lp, head)) / r;
+    let w = 0.8 / (1.0 + d * d);
+    for c in 0..3 {
+        let want = (scene::CROWD_COLS[q.shirt][c] * q.tone[c] * (canned.rig.spill + w * lc[c])).clamp(0.0, 255.0);
+        assert!((b1[c] - want).abs() < 1e-9, "channel {c}: {} {want}", b1[c]);
+    }
+    // the people far from it barely change
+    let far = *shown
+        .iter()
+        .max_by(|&&a, &&b| {
+            let d = |k: usize| (people[k].at.0 - q.at.0).hypot(people[k].at.1 - q.at.1);
+            d(a).total_cmp(&d(b))
+        })
+        .expect("someone");
+    let (n0, n1) = (body(&base, far), body(&canned, far));
+    assert!(n1[0] - n0[0] < (b1[0] - b0[0]) * 0.1, "{n0:?} {n1:?}");
+    // a light with no radius gives nothing
+    let mut flat = unlit();
+    flat.rig
+        .point(fl, (q.at.0, q.at.1, q.at.2 + 40.0), [1.2, 0.1, 0.1], 0.0);
+    assert_eq!(body(&flat, j), b0);
+}
+
+#[test]
+fn crowd_rows_refuses_an_endless_row_and_clamps_a_huge_one() {
+    let f = kit(FIELD);
+    let fl = f.floor();
+    let tone = |_x: f64| [1.0, 1.0, 1.0];
+    assert!(crowd_rows(3, 0.0, f64::INFINITY, 100.0, 20.0, 0.0, 0.0, 2, fl, &tone).is_empty());
+    assert!(crowd_rows(3, f64::NEG_INFINITY, 400.0, 100.0, 20.0, 0.0, 0.0, 2, fl, &tone).is_empty());
+    assert!(crowd_rows(3, 0.0, f64::NAN, 100.0, 20.0, 0.0, 0.0, 2, fl, &tone).is_empty());
+    let huge = crowd_rows(3, 0.0, 1e15, 100.0, 20.0, 0.0, 0.0, 1, fl, &tone);
+    assert!(
+        huge.len() <= MAX_ROW_PLACES && huge.len() > MAX_ROW_PLACES * 3 / 4,
+        "{}",
+        huge.len()
+    );
+    // the clamped row is the row's first places
+    let sp = 0.40 / fl.scale();
+    assert!(huge.iter().all(|q| q.at.0 < (MAX_ROW_PLACES as f64 + 1.0) * sp));
+}
+
+/// An upright green quad behind the wall of the depth tests, sorted at `sort` in the painter and filled with
+/// [`fill_poly`].
+struct Board {
+    sort: (f64, f64, f64),
+}
+
+const BOARD: [f64; 3] = [20.0, 230.0, 40.0];
+
+impl Hooks for Board {
+    fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
+        Paint.surface(key, px, out);
+    }
+    fn items(&self, _view: &View) -> Vec<Item> {
+        vec![Item { at: self.sort, key: 7 }]
+    }
+    fn draw_item(&self, item: &Item, fr: &mut Frame, view: &View, _rig: &Rig) {
+        assert_eq!(item.key, 7);
+        let q = [
+            (300.0, 270.0, 0.0),
+            (420.0, 270.0, 0.0),
+            (420.0, 270.0, 90.0),
+            (300.0, 270.0, 90.0),
+        ];
+        fill_poly(fr, view, &q, BOARD);
+        // nothing for a polygon with no area or a point that is not a number
+        fill_poly(fr, view, &q[..2], [255.0; 3]);
+        fill_poly(
+            fr,
+            view,
+            &[(0.0, 0.0, 0.0), (10.0, 0.0, 0.0), (20.0, 0.0, 0.0)],
+            [255.0; 3],
+        );
+        fill_poly(
+            fr,
+            view,
+            &[(0.0, 0.0, 0.0), (f64::NAN, 0.0, 0.0), (20.0, 9.0, 0.0)],
+            [255.0; 3],
+        );
+    }
+    fn over_world(&self, arr: &mut Img<f32>, depth: &mut Img<f32>, view: &View, drawn: &[DrawnBall]) {
+        let _ = (view, drawn);
+        *GRABBED.lock().expect("the grab") = Some((arr.clone(), depth.clone()));
+    }
+}
+
+/// [`Board`]'s frame before the post chain (the board tests share it under this lock).
+static GRABBED: Mutex<Option<(Img<f32>, Img<f32>)>> = Mutex::new(None);
+static BOARD_TESTS: Mutex<()> = Mutex::new(());
+
+fn grab_board(kit: &Kit, shot: &Shot<'_>, sort: (f64, f64, f64)) -> (Img<f32>, Img<f32>, Rgb8) {
+    let img = kit.draw(shot, &Board { sort }).img;
+    let (arr, depth) = GRABBED.lock().expect("the grab").take().expect("over_world was called");
+    (arr, depth, img)
+}
+
+#[test]
+fn an_items_polygon_is_hidden_behind_nearer_solids_and_hides_what_is_behind_it() {
+    let _one = BOARD_TESTS.lock().expect("one board test at a time");
+    let f = kit(PAGE);
+    let v = middle(&f);
+    let surfaces = [top(&f)];
+    let wall = [Solid::block(
+        200.0,
+        290.0,
+        520.0,
+        300.0,
+        0.0,
+        60.0,
+        [90.0, 110.0, 150.0],
+    )];
+    let empty = grab(&f, &with_balls(&f, v.clone(), &surfaces, &[], &[]));
+    let wall_only = grab(&f, &with_balls(&f, v.clone(), &surfaces, &wall, &[]));
+    let is_wall = |i: usize| wall_only.1.data[i] != empty.1.data[i];
+    let n = crate::config::W * crate::config::H;
+    let green = |g: &(Img<f32>, Img<f32>, Rgb8), i: usize| g.0.data[i * 3..i * 3 + 3] == BOARD.map(|c| c as f32);
+    // sorted nearest of all (drawn last): the wall in front still hides it, pixel by pixel
+    let last = grab_board(
+        &f,
+        &with_balls(&f, v.clone(), &surfaces, &wall, &[]),
+        (360.0, 630.0, 0.0),
+    );
+    let changed: Vec<usize> = (0..n).filter(|&i| !same_px(&last, &wall_only, i)).collect();
+    assert!(changed.len() > 1500, "{} board pixels", changed.len());
+    assert!(changed.iter().all(|&i| !is_wall(i) && green(&last, i)));
+    // where the board alone would be, the wall in front of it covers a good part
+    let alone = grab_board(&f, &with_balls(&f, v.clone(), &surfaces, &[], &[]), (360.0, 630.0, 0.0));
+    let behind = (0..n).filter(|&i| is_wall(i) && green(&alone, i)).count();
+    assert!(behind > 300, "the wall covers {behind} pixels of the board");
+    // its depth is written: sorted furthest of all (drawn first), it still hides a ball behind it
+    let at = (360.0, 250.0, 22.0);
+    let balls = [Ball::new(0, at)];
+    let ball_wall = grab(&f, &with_balls(&f, v.clone(), &surfaces, &wall, &balls));
+    let first = grab_board(
+        &f,
+        &with_balls(&f, v.clone(), &surfaces, &wall, &balls),
+        (360.0, -600.0, 0.0),
+    );
+    let board_px: Vec<usize> = changed.clone();
+    let ball_px: Vec<usize> = (0..n).filter(|&i| !same_px(&ball_wall, &wall_only, i)).collect();
+    let both: Vec<usize> = ball_px.iter().copied().filter(|i| board_px.contains(i)).collect();
+    assert!(both.len() > 300, "{} pixels of the ball behind the board", both.len());
+    assert!(
+        both.iter().all(|&i| green(&first, i)),
+        "the ball is drawn over the board in front of it"
+    );
+    out("item_poly", &first.2);
 }
 
 /// The stage scene of the crowd tests: a raised block at the back (its top a surface), the crowd's rows in front of

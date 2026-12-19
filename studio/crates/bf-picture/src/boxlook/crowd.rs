@@ -28,6 +28,9 @@ const JITTER: f64 = 0.035 * (STAND_R0 + 0.42);
 const HEAD: f64 = 0.55;
 /// How much nearer than its head a person is sorted in the painter, world units (`PictureCtx::arena`'s `d - 0.3`).
 const SORT_NEARER: f64 = 0.3;
+/// The most places [`crowd_rows`] stands in one row (about 1,640 world units of row): a longer row is cut to this
+/// many places.
+pub const MAX_ROW_PLACES: usize = 4096;
 
 /// A crowd figure, drawn as Boxing draws a person in its stands: an ellipse body, a head, a rim light on the head,
 /// a phone held up, a flashbulb, the hop on the beat, arms thrown up. Its size follows the camera (a head is
@@ -65,6 +68,10 @@ pub struct CrowdNow {
 /// out, shirts, phases and heights (0.92 to 1.1) from `bf_core::rng::Generator::new(seed)`, drawn in Boxing's order.
 /// Rows run along x from `x0` to `x1` (as many places as fit, the first a quarter of a place in); row `j` stands
 /// at `y0 + j * dy`, height `h0 + j * dh` (floor units); `tone(x)` gives the tone of a person standing at floor x.
+///
+/// A row whose length `x1 - x0` is not a finite number (an endless `x1` or `x0`) is refused: nobody stands in it. A
+/// finite row longer than [`MAX_ROW_PLACES`] places is clamped: only its first [`MAX_ROW_PLACES`] places, from `x0`,
+/// are stood in.
 #[allow(clippy::too_many_arguments)] // the interface's signature
 pub fn crowd_rows(
     seed: u64,
@@ -80,8 +87,13 @@ pub fn crowd_rows(
 ) -> Vec<Person> {
     let mut rng = Generator::new(seed);
     let sp = SPACING / floor.scale();
-    // as many places as fit in the row (none for an empty or reversed row, or one that is not a number)
-    let n = ((x1 - x0) / sp) as usize;
+    // as many places as fit in the row (none for an empty or reversed row, or one that is not a number; none for an
+    // endless one; at most MAX_ROW_PLACES)
+    let long = x1 - x0;
+    if !long.is_finite() {
+        return Vec::new();
+    }
+    let n = ((long / sp) as usize).min(MAX_ROW_PLACES);
     let mut out = Vec::new();
     for row in 0..rows {
         let (y, h) = (y0 + row as f64 * dy, h0 + row as f64 * dh);
@@ -129,11 +141,35 @@ pub fn side_tone(sides: [[u8; 3]; 2], floor: &Floor, x: f64) -> V3 {
 /// world point, camera depth and screen point, the attack lights' tint on it, and the beat.
 pub(super) struct Crowd {
     /// Each person's head's camera depth.
-    pub depth: Vec<f64>,
+    depth: Vec<f64>,
     sp: Vec<(f64, f64)>,
     tint: Vec<V3>,
+    /// The rig's point lights on each head ([`point_light`]).
+    lamps: Vec<V3>,
     on_b: bool,
     beat_j: i64,
+}
+
+/// The light the rig's point lights ([`super::Rig::points`]: its side lights, a game's cans and lamps) give a head
+/// at world point `head`: each light's colour x `0.8 / (1 + (d / r)^2)`, `d` its distance, `r` its radius: the
+/// falloff and the `0.8` of the surfaces' point light (Boxing's canvas), the facing term taken as 1 (a head is lit
+/// from any side). A light whose radius is not above 0 gives none. Kit-only: Boxing's crowd takes no point light (its
+/// side lights reach it through the tone). The attack lights ([`Shot::flares`]) are not here: they reach the people
+/// through their tint, as in Boxing.
+fn point_light(points: &[(V3, V3, f64)], head: V3) -> V3 {
+    let mut lit = [0.0; 3];
+    for &(lp, lc, r) in points {
+        if r.is_nan() || r <= 0.0 {
+            continue;
+        }
+        let d = [lp[0] - head[0], lp[1] - head[1], lp[2] - head[2]];
+        let q = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() / r;
+        let w = 0.8 / (1.0 + q * q);
+        for c in 0..3 {
+            lit[c] += w * lc[c];
+        }
+    }
+    lit
 }
 
 impl Crowd {
@@ -162,6 +198,7 @@ impl Kit {
             Some((fl, tc)) if !heads.is_empty() => fl.tint(&heads, tc, 1.0),
             _ => vec![[0.0; 3]; heads.len()],
         };
+        let lamps = heads.iter().map(|&h| point_light(&shot.rig.points, h)).collect();
         let depth = heads.iter().map(|&h| view.world_depth(h)).collect();
         let sp = view.wp(&heads);
         let g = &self.grid;
@@ -172,6 +209,7 @@ impl Kit {
             depth,
             sp,
             tint,
+            lamps,
             on_b: ph_b < 0.12 || ph_b > g.beat - 0.04,
             beat_j: beat + i64::from(ph_b > g.beat - 0.04),
         }
@@ -180,7 +218,8 @@ impl Kit {
     /// Person `j` of the shot as Boxing would draw them (`PictureCtx::arena`'s `Item::Person` arm), or `None` when
     /// they are behind the camera or off the screen. The head's radius `0.15 f / depth`; the hop on the beat
     /// (every other person, those under the winner's glow, or everyone with `all_hop`, 2 px for a large head then);
-    /// the body `CROWD_COLS[shirt] x tone x spill x (1 + 0.9 tint)` clipped, `spill` the rig's; arms up with
+    /// the body `CROWD_COLS[shirt] x tone x (spill + lamps) x (1 + 0.9 tint)` clipped, `spill` the rig's, `lamps` the
+    /// rig's point lights on the head ([`point_light`]; kit-only: Boxing's crowd takes none); arms up with
     /// [`CrowdNow::arms`] for every third person; a phone up for `ph < 0.07 + 0.45 wk`, twinkling; a flashbulb from
     /// [`CrowdNow::flash`]. The crowd never ducks or laughs here.
     pub(super) fn pose(&self, shot: &Shot<'_>, c: &Crowd, j: usize) -> Option<PersonDraw> {
@@ -207,10 +246,10 @@ impl Kit {
         }
         let spill = shot.rig.spill;
         let shirt = CROWD_COLS[q.shirt % CROWD_COLS.len()];
-        let tint = c.tint[j];
+        let (tint, lamps) = (c.tint[j], c.lamps[j]);
         let body: V3 = std::array::from_fn(|k| {
             let lit = 1.0 + 0.9 * tint[k];
-            np::clip(shirt[k] * q.tone[k] * spill * lit, 0.0, 255.0)
+            np::clip(shirt[k] * q.tone[k] * (spill + lamps[k]) * lit, 0.0, 255.0)
         });
         let ph = q.ph;
         let phone =
