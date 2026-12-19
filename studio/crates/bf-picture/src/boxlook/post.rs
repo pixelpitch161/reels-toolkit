@@ -45,8 +45,8 @@ impl Default for PostNow {
 /// `Hooks::glows`; then the spot's beam (`ring::frame::spot_beam` with the rig's spot, in a perspective view; what it
 /// reports added to `report`), `Hooks::air`, clip, `post::bloom(225, 0.22)`, `post::grade(0.18, 1.18, 0.0, 1.0)`,
 /// the tint, `post::vignette(0.45, 0.55, 0.5, 0.47)` x `post::top_scrim(0.45, 100, 90)`, clip, `Hooks::after_grade`,
-/// the bursts (`Bursts::draw` through `View::fx_cam`) and the fringes (`fx::warp::fringe`), as Boxing's `post_fx`,
-/// bytes.
+/// the fringes (`fx::warp::fringe`) and then the bursts (`Bursts::draw` through `View::fx_cam`), in Boxing's
+/// `post_fx` order (`ring/post_fx.rs`: fringes first, bursts last), bytes.
 pub(super) fn chain(
     kit: &Kit,
     fr: &mut Frame,
@@ -114,18 +114,18 @@ pub(super) fn chain(
     }
     let mut pic = Pic::F64(img64);
     hooks.after_grade(&mut pic, view, drawn);
-    // Boxing's `post_fx`: the bursts, then the fringes
+    // Boxing's `post_fx`: the fringes first, the bursts last
+    for &(x, y, r, px, k) in shot.fringes {
+        match &mut pic {
+            Pic::F32(a) => fringe(a, x, y, r, px, k),
+            Pic::F64(a) => fringe(a, x, y, r, px, k),
+        }
+    }
     if let Some((bu, tc)) = shot.bursts {
         let cam = view.fx_cam();
         match &mut pic {
             Pic::F32(a) => bu.draw(a, &cam, tc),
             Pic::F64(a) => bu.draw(a, &cam, tc),
-        }
-    }
-    for &(x, y, r, px, k) in shot.fringes {
-        match &mut pic {
-            Pic::F32(a) => fringe(a, x, y, r, px, k),
-            Pic::F64(a) => fringe(a, x, y, r, px, k),
         }
     }
     pic.to_bytes()

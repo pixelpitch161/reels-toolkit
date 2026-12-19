@@ -97,6 +97,7 @@ fn shot<'a>(kit: &Kit, view: View, surfaces: &'a [Surface], solids: &'a [Solid],
         crowd: CrowdNow::default(),
         balls: &[],
         shatters: &[],
+        sparks: &[],
         flares: None,
         particles: None,
         bursts: None,
@@ -2199,9 +2200,11 @@ fn people_take_the_rigs_point_lights_near_them() {
     let people = block(&f);
     let surfaces = [top(&f)];
     let body = |shot: &Shot<'_>, j: usize| f.pose(shot, &f.crowd(shot), j).expect("on screen").body;
+    // the game opts in to the point lights on its people (Ruling K16)
     let unlit = || {
         let mut s = crowd_shot(&f, &surfaces, &[], &people, &[], 0.3);
         s.rig.points.clear();
+        s.crowd.points = 1.0;
         s
     };
     let base = unlit();
@@ -2243,6 +2246,22 @@ fn people_take_the_rigs_point_lights_near_them() {
     flat.rig
         .point(fl, (q.at.0, q.at.1, q.at.2 + 40.0), [1.2, 0.1, 0.1], 0.0);
     assert_eq!(body(&flat, j), b0);
+    // `CrowdNow::points` scales them: half gives half the lamp; the default 0 is Boxing's crowd, the can unseen
+    let can = |s: &mut Shot<'_>| s.rig.point(fl, (q.at.0, q.at.1, q.at.2 + 40.0), [1.2, 0.1, 0.1], 30.0);
+    let mut half = unlit();
+    can(&mut half);
+    half.crowd.points = 0.5;
+    let bh = body(&half, j);
+    for c in 0..3 {
+        let want = (scene::CROWD_COLS[q.shirt][c] * q.tone[c] * (half.rig.spill + 0.5 * w * lc[c])).clamp(0.0, 255.0);
+        assert!((bh[c] - want).abs() < 1e-9, "channel {c}: {} {want}", bh[c]);
+    }
+    let (mut off, mut off_base) = (unlit(), unlit());
+    can(&mut off);
+    off.crowd = CrowdNow::default();
+    off_base.crowd = CrowdNow::default();
+    assert_eq!(CrowdNow::default().points, 0.0);
+    assert_eq!(body(&off, j), body(&off_base, j));
 }
 
 #[test]
@@ -2490,6 +2509,7 @@ fn crowd_frames_draw_the_same_bytes_on_four_threads() {
                 arms: if i % 2 == 0 { 1.0 } else { 0.0 },
                 all_hop: i % 3 == 0,
                 flash: (i % 2 == 1).then_some((0.95 + 0.25 * i as f64, i)),
+                points: if i % 3 == 1 { 0.6 } else { 0.0 },
             };
             (v, now, 1.0 + 0.25 * i as f64, i % 2 == 0)
         })
@@ -2596,7 +2616,7 @@ fn a_spray_lights_pixels_round_its_point_only_and_its_seed_draws_the_same_sparks
     };
     let none =
         Over::new(|_: &mut Img<f32>, _: &View| {}).draw(&f, &shot(&f, middle(&f), &surfaces, &[], PostNow::default()));
-    let (a, img) = spray(5, 0.06, false);
+    let (a, _) = spray(5, 0.06, false);
     let lit = differ(&a, &none.0);
     assert!(lit.len() >= 20, "{} sparks", lit.len());
     let s = middle(&f).to_screen(at.0, at.1, at.2);
@@ -2613,7 +2633,6 @@ fn a_spray_lights_pixels_round_its_point_only_and_its_seed_draws_the_same_sparks
     let (fx_, fy) = (np::f64_to_i64(s.0) as usize, np::f64_to_i64(s.1) as usize);
     assert_eq!(b.px(fx_, fy), &[255.0; 3]);
     assert_eq!(spray(5, 0.31, true).0.data, none.0.data);
-    let _ = img;
     // the picture: two balls at a push, close up, the sparks flying from between them
     let f8 = kit8(SMALL, KitOptions::default());
     let v = f8.view((100.0, 110.0), 2.2, 0.0, (0.0, 0.0));
@@ -3236,6 +3255,13 @@ fn effects_draw_the_same_bytes_on_four_threads() {
         f.draw(
             &Shot {
                 shatters: &pops,
+                sparks: &[fx::Spray {
+                    at: (60.0, 90.0, 40.0),
+                    dt: 0.03 * i as f64,
+                    seed: i as u64,
+                    spark: SPARK,
+                    flash: i % 2 == 0,
+                }],
                 flares: Some((&fls, t)),
                 particles: Some((&pa, t)),
                 bursts: Some((&bu, 0.01 * i as f64)),
@@ -3268,4 +3294,143 @@ fn effects_draw_the_same_bytes_on_four_threads() {
     for (i, data) in threaded {
         assert!(data == once[i], "shot {i} differs on another thread");
     }
+}
+
+#[test]
+fn filed_sparks_are_drawn_over_the_shatters_glass() {
+    let f = kit(SMALL);
+    let v = f.view((100.0, 150.0), 1.1, 0.0, (0.0, 0.0));
+    let (surfaces, solids) = raised_stage(&f);
+    let at = (110.0, 165.0, 60.0);
+    let sh = Shatter::new(9, at, f.floor(), &raised, None);
+    let pops = [(&sh, 0.02, [230.0, 60.0, 80.0])];
+    let spray = [fx::Spray {
+        at,
+        dt: 0.02,
+        seed: 5,
+        spark: SPARK,
+        flash: true,
+    }];
+    let filed = |pops: &[(&Shatter, f64, [f64; 3])]| {
+        f.draw(
+            &Shot {
+                shatters: pops,
+                sparks: &spray,
+                ..shot(&f, v.clone(), &surfaces, &solids, PostNow::default())
+            },
+            &Paint,
+        )
+        .img
+    };
+    let hooked = |pops: &[(&Shatter, f64, [f64; 3])]| {
+        let over = Over::new(move |arr: &mut Img<f32>, view: &View| fx::sparks(arr, view, at, 0.02, 5, SPARK, true));
+        let shot = Shot {
+            shatters: pops,
+            ..shot(&f, v.clone(), &surfaces, &solids, PostNow::default())
+        };
+        over.draw(&f, &shot).1
+    };
+    // no shatter: a filed spray is the spray drawn in `over_world`
+    assert!(filed(&[]).data == hooked(&[]).data);
+    // over a shatter just after its pop, the filed spray's white flash stays on top of the glass; drawn in
+    // `over_world` the glass covers it
+    let (a, b) = (filed(&pops), hooked(&pops));
+    assert!(a.data != b.data);
+    let s = v.to_screen(at.0, at.1, at.2);
+    let (x, y) = (s.0 as usize, s.1 as usize);
+    let sum = |img: &Rgb8| img.px(x, y).iter().map(|&c| u32::from(c)).sum::<u32>();
+    assert!(sum(&a) > sum(&b), "{:?} {:?}", a.px(x, y), b.px(x, y));
+    out("sparks_over_the_glass", &a);
+}
+
+#[test]
+fn a_shatter_asked_far_past_its_end_is_where_the_shards_came_to_rest() {
+    let f = kit(SMALL);
+    let sh = Shatter::new(9, (110.0, 165.0, 60.0), f.floor(), &raised, None);
+    let rest = sh.parts_at(7.0);
+    assert_eq!(rest.len(), 24);
+    assert!(sh.parts_at(0.0) != rest);
+    for since in [8.0, 7.7e16, 1e17, 1e300, f64::MAX, f64::INFINITY] {
+        assert_eq!(sh.parts_at(since), rest, "{since}");
+    }
+    assert!(sh.parts_at(f64::NEG_INFINITY).is_empty());
+    assert!(sh.parts_at(f64::NAN).is_empty());
+}
+
+#[test]
+fn an_led_panel_holds_its_columns_and_takes_any_scroll() {
+    let f = kit(SMALL);
+    let v = middle(&f);
+    let surfaces = [top(&f)];
+    // a thin strip: as many columns as asked would never end; held to 4096 across, a few dozen rows
+    let quad = [
+        (40.0, 60.0, 0.0),
+        (160.0, 60.0, 0.0),
+        (160.0, 60.0, 1.0),
+        (40.0, 60.0, 1.0),
+    ];
+    let panel = [Solid::panel(40.0, 60.0, 160.0, 60.0, 0.0, 1.0, [20.0, 20.0, 30.0])];
+    for (cols, scroll) in [(usize::MAX, 0), (7, i64::MAX), (7, i64::MIN), (usize::MAX, i64::MAX)] {
+        let led = Led {
+            quad,
+            text: "AB",
+            cols,
+            scroll,
+            grabbed: Mutex::new(None),
+        };
+        f.draw(&shot(&f, v.clone(), &surfaces, &panel, PostNow::default()), &led);
+        let arr = led.grabbed.lock().expect("the grab").take().expect("drawn");
+        if scroll != 0 {
+            // scrolled past either end: every cell dark
+            let lit = LIT.map(|c| c as f32);
+            assert!(arr.data.chunks(3).all(|px| px != lit), "{cols} {scroll}");
+        }
+    }
+}
+
+/// Paints as [`Paint`] and keeps the picture `after_grade` is given.
+struct Graded(Mutex<Option<Pic>>);
+
+impl Hooks for Graded {
+    fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
+        Paint.surface(key, px, out);
+    }
+    fn after_grade(&self, img: &mut Pic, _view: &View, _drawn: &[DrawnBall]) {
+        *self.0.lock().expect("the grab") = Some(img.clone());
+    }
+}
+
+#[test]
+fn the_fringes_come_before_the_bursts_as_in_boxings_post_fx() {
+    let f = kit(SMALL);
+    let surfaces = [top(&f)];
+    let v = middle(&f);
+    let pos = f.floor().to_world(100.0, 100.0, 20.0);
+    let mut bu = Bursts::new(3, 7.0, 9.0, 2);
+    bu.add(0.0, pos, [255.0, 200.0, 120.0], 1.5, None, true);
+    let s = v.to_screen(100.0, 100.0, 20.0);
+    let fringes = [(s.0, s.1, 30.0, 3.0, 1.0)];
+    let g = Graded(Mutex::new(None));
+    let got = f
+        .draw(
+            &Shot {
+                bursts: Some((&bu, 0.01)),
+                fringes: &fringes,
+                ..shot(&f, v.clone(), &surfaces, &[], PostNow::default())
+            },
+            &g,
+        )
+        .img;
+    let graded = g.0.into_inner().expect("the grab").expect("after_grade was called");
+    let cam = v.fx_cam();
+    // Boxing's `post_fx`: the fringe, then the bursts
+    let mut boxing = graded.clone();
+    boxing.fringe(s.0, s.1, 30.0, 3.0, 1.0);
+    boxing.bursts(&bu, &cam, 0.01);
+    assert!(got.data == boxing.to_bytes().data);
+    // the other order is another picture (the fringe would split the burst's starburst)
+    let mut other = graded;
+    other.bursts(&bu, &cam, 0.01);
+    other.fringe(s.0, s.1, 30.0, 3.0, 1.0);
+    assert!(got.data != other.to_bytes().data);
 }

@@ -31,13 +31,15 @@
 //!    hooks' items ([`Hooks::items`]) and the glass balls ([`Ball`], each at its centre: Boxing's ball pixels with a
 //!    depth test against what is already drawn, so a ball behind a stage's front, under a floor or behind a wall is
 //!    hidden where they cover it).
-//! 4. [`Hooks::over_world`] (where a game draws its [`fx::sparks`] and [`fx::trail`]s), the shatters' glass
-//!    ([`Shot::shatters`], [`Shatter`]), the particles ([`Shot::particles`], lit by the attack lights).
+//! 4. [`Hooks::over_world`] (where a game draws its [`fx::trail`]s and other effects), the shatters' glass
+//!    ([`Shot::shatters`], [`Shatter`]), the sparks the game filed ([`Shot::sparks`], [`fx::sparks`]: after the
+//!    shards, as Boxing's), the particles ([`Shot::particles`], lit by the attack lights).
 //! 5. The post chain ([`PostNow`]): lens (if on), glows (the rig's beat glows, each glowing ball's glow as Boxing's,
 //!    [`Hooks::glows`]), the spot's beam from its can ([`PostNow::beam`], a perspective view only), [`Hooks::air`],
 //!    clip, bloom (225, 0.22), grade (0.18, 1.18), tint, vignette (0.45, 0.55, 0.5, 0.47) x top scrim (0.45, 100,
 //!    90).
-//! 6. [`Hooks::after_grade`], the bursts ([`Shot::bursts`]), the fringes ([`Shot::fringes`]); cut to bytes.
+//! 6. [`Hooks::after_grade`], the fringes ([`Shot::fringes`]), the bursts ([`Shot::bursts`]) (Boxing's `post_fx`
+//!    order); cut to bytes.
 //!
 //! The attack lights ([`Shot::flares`]) join the rig's point lights for the whole frame (the surfaces, the solids,
 //! the hooks' rig), as Boxing's join its lights.
@@ -65,13 +67,14 @@
 //! [`crowd_rows`] stands people in rows as Boxing's stands do; [`Shot::people`] can hold any people the game
 //! places. Each is drawn by Boxing's own drawing of one person of its original arena's crowd (body, head, rim
 //! light, arms, phone, flashbulb), its head 0.15 world units across at its depth, hopping on the kit's beat
-//! ([`CrowdNow`]). People are lit as Boxing's are, and by the rig's point lights too: the body is its shirt x
-//! [`Person::tone`] x (the rig's [`Rig::spill`] + its [`Rig::points`] at the head) x `(1 + 0.9 tint)`, the tint
-//! being the attack lights' ([`Shot::flares`]) at the head. Boxing's side lights reach its crowd through the tone
-//! ([`side_tone`]); the point lights are kit-only (Boxing's crowd takes none), so a game's coloured lights (a
-//! stage's cans) light the heads near them, each with the surfaces' falloff `0.8 / (1 + (d / r)^2)`. A game that
-//! gives the people [`side_tone`] and keeps [`Kit::rig`]'s side lights lights the people near those lights by
-//! both. People write no depth and
+//! ([`CrowdNow`]). People are lit as Boxing's are: the body is its shirt x [`Person::tone`] x (the rig's
+//! [`Rig::spill`] + [`CrowdNow::points`] x its [`Rig::points`] at the head) x `(1 + 0.9 tint)`, the tint being the
+//! attack lights' ([`Shot::flares`]) at the head. Boxing's side lights reach its crowd through the tone
+//! ([`side_tone`]); the point lights are kit-only and off by default ([`CrowdNow::points`] 0: Boxing's crowd, lit by
+//! spill, tone and flares only). A game with coloured lights over its crowd (a stage's cans) raises
+//! [`CrowdNow::points`] so they light the heads near them, each with the surfaces' falloff
+//! `0.8 / (1 + (d / r)^2)`; [`side_tone`] already stands for [`Kit::rig`]'s side lights, so a game that gives the
+//! people [`side_tone`] and raises it lights the people near those side lights by both. People write no depth and
 //! are not depth-tested: as in Boxing, the painter's order alone puts a ball dropped among them over the people
 //! behind it and under the people in front.
 //!
@@ -202,6 +205,8 @@ pub struct Kit {
     /// The balls' instrument sprites drawn so far (a `BTreeMap` behind a lock: a sprite is a pure function of its
     /// key, so the frames are the same whichever thread draws it first).
     sprites: SpriteCache,
+    /// The 1x sprites doubled for supersampled balls whose look caps its sprite's size, under their 1x key.
+    doubled: SpriteCache,
 }
 
 impl Kit {
@@ -233,6 +238,7 @@ impl Kit {
             balls,
             opts,
             sprites: SpriteCache::new(),
+            doubled: SpriteCache::new(),
         })
     }
 
@@ -255,7 +261,6 @@ impl Kit {
         if let Some((fl, tc)) = shot.flares {
             rig.points.extend(fl.at(tc));
         }
-        let rig = rig;
         let l: Lights = rig.lights(view);
         let mut fr = Frame::new(self.opts.bg);
         // ---------------- backdrop, surfaces (per pixel)
@@ -358,11 +363,15 @@ impl Kit {
                 Entry::Item(item) => hooks.draw_item(item, &mut fr, view, &rig),
             }
         }
-        // ---------------- over the world: the game's effects, the shatters' glass, the particles
+        // ---------------- over the world: the game's effects, the shatters' glass, the sparks, the particles
         let (mut arr, mut depth) = (fr.array(), fr.depth());
         hooks.over_world(&mut arr, &mut depth, view, &drawn);
         for &(sh, since, col) in shot.shatters {
             fx::draw_shatter(&mut arr, &depth, view, sh, since, col);
+        }
+        // Boxing's frame: `draw_shards`, then the spark pass
+        for sp in shot.sparks {
+            fx::sparks(&mut arr, view, sp.at, sp.dt, sp.seed, sp.spark, sp.flash);
         }
         if let Some((pa, tc)) = shot.particles {
             // attack lights colour the particles too: light = lambda P: 1.0 + 0.6 * FL.tint(P, tc_)
@@ -404,6 +413,9 @@ pub struct Shot<'a> {
     /// Shatters on screen: the shatter, its shard time (`since` of [`Shatter::parts_at`]), the ball's colour (0-255):
     /// each shard drawn as Boxing's glass over the world, after [`Hooks::over_world`].
     pub shatters: &'a [(&'a Shatter, f64, [f64; 3])],
+    /// Sprays of sparks ([`fx::sparks`]), drawn over the world after the shatters' glass and before the particles, as
+    /// Boxing draws its sparks after the shards.
+    pub sparks: &'a [fx::Spray],
     /// Attack lights (`fx::Flares`) at their clock: they join the rig as point lights for the surfaces, the solids
     /// and [`Hooks::surface_light`] and [`Hooks::draw_item`]'s rig (Boxing's `FL.apply(L, tc)`), and tint the people
     /// (`1 + 0.9 FL.tint(heads)`) and the particles (`1 + 0.6 FL.tint(P)`), as in Boxing.
@@ -411,10 +423,11 @@ pub struct Shot<'a> {
     /// Particles (`fx::Particles`) at their clock, drawn over the world after the shatters (Boxing's
     /// `FX.pa.draw(arr, cam, tc, light)`; in an ortho view through [`View`]'s stand-in perspective camera).
     pub particles: Option<(&'a Particles, f64)>,
-    /// Impact bursts (`fx::Bursts`) at their clock, after the grade and [`Hooks::after_grade`] (Boxing's
-    /// `post_fx`).
+    /// Impact bursts (`fx::Bursts`) at their clock, last of all: after the grade, [`Hooks::after_grade`] and the
+    /// fringes (Boxing's `post_fx`).
     pub bursts: Option<(&'a Bursts, f64)>,
-    /// Fringe spots after the grade and the bursts: (screen x, y, radius, px, strength) (`fx::warp::fringe`).
+    /// Fringe spots after the grade and [`Hooks::after_grade`], before the bursts: (screen x, y, radius, px, strength)
+    /// (`fx::warp::fringe`).
     pub fringes: &'a [(f64, f64, f64, f64, f64)],
     pub post: PostNow,
 }

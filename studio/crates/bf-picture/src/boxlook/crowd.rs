@@ -61,6 +61,11 @@ pub struct CrowdNow {
     pub all_hop: bool,
     /// A burst of flashbulbs: the time of the last flash and how many in the last 0.1 s (Boxing's `FLASH_T`).
     pub flash: Option<(f64, usize)>,
+    /// How much the rig's point lights light the people (`0.8 / (1 + (d / r)^2)` each, added to the spill), 0..1
+    /// (clamped; not a number is 0). 0 (the default) is Boxing's crowd, lit by spill, tone and flares only; a game
+    /// with coloured lamps over its crowd (a festival's cans) raises it. [`side_tone`] already stands for
+    /// [`super::Kit::rig`]'s two side lights.
+    pub points: f64,
 }
 
 /// Places people in rows as Boxing's stands do (`scene::crowd`): 0.40 world units apart in a row, every other row
@@ -218,8 +223,9 @@ impl Kit {
     /// Person `j` of the shot as Boxing would draw them (`PictureCtx::arena`'s `Item::Person` arm), or `None` when
     /// they are behind the camera or off the screen. The head's radius `0.15 f / depth`; the hop on the beat
     /// (every other person, those under the winner's glow, or everyone with `all_hop`, 2 px for a large head then);
-    /// the body `CROWD_COLS[shirt] x tone x (spill + lamps) x (1 + 0.9 tint)` clipped, `spill` the rig's, `lamps` the
-    /// rig's point lights on the head ([`point_light`]; kit-only: Boxing's crowd takes none); arms up with
+    /// the body `CROWD_COLS[shirt] x tone x (spill + points x lamps) x (1 + 0.9 tint)` clipped, `spill` the rig's,
+    /// `points` [`CrowdNow::points`], `lamps` the rig's point lights on the head ([`point_light`]; kit-only: with
+    /// `points` 0, Boxing's crowd, the body is `spill` alone); arms up with
     /// [`CrowdNow::arms`] for every third person; a phone up for `ph < 0.07 + 0.45 wk`, twinkling; a flashbulb from
     /// [`CrowdNow::flash`]. The crowd never ducks or laughs here.
     pub(super) fn pose(&self, shot: &Shot<'_>, c: &Crowd, j: usize) -> Option<PersonDraw> {
@@ -247,9 +253,12 @@ impl Kit {
         let spill = shot.rig.spill;
         let shirt = CROWD_COLS[q.shirt % CROWD_COLS.len()];
         let (tint, lamps) = (c.tint[j], c.lamps[j]);
+        // 0 (the default, or not a number) adds nothing: Boxing's `spill` alone
+        let points = if now.points > 0.0 { now.points.min(1.0) } else { 0.0 };
         let body: V3 = std::array::from_fn(|k| {
             let lit = 1.0 + 0.9 * tint[k];
-            np::clip(shirt[k] * q.tone[k] * (spill + lamps[k]) * lit, 0.0, 255.0)
+            let light = if points > 0.0 { spill + points * lamps[k] } else { spill };
+            np::clip(shirt[k] * q.tone[k] * light * lit, 0.0, 255.0)
         });
         let ph = q.ph;
         let phone =

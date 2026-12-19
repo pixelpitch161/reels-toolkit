@@ -23,8 +23,9 @@ use crate::v3;
 /// spray (`ring::effects::spray`, the per-event body of its spark pass): `count` one-pixel sparks flung at seeded
 /// angles and speeds (world units a second), rising and falling about `at`, faded over `life`. `at` stands where
 /// Boxing's ball centre stands at a hit: the sparks fly from a jittered height about it and fall no lower than a ball's
-/// radius under it (Boxing's canvas under a resting ball). Draw it in [`super::Hooks::over_world`], as Boxing draws
-/// its sparks over the ring.
+/// radius under it (Boxing's canvas under a resting ball). File it on [`super::Shot::sparks`] ([`Spray`]) and the
+/// frame draws it after the shatters' glass, as Boxing draws its sparks after the shards; or draw it yourself in
+/// [`super::Hooks::over_world`] (under the glass).
 pub fn sparks(
     arr: &mut Img<f32>,
     view: &View,
@@ -39,6 +40,22 @@ pub fn sparks(
     let canvas = c[1] - R_BALL;
     let to_screen = |x: f64, z: f64, y: f64| view.wp(&[[x, y + canvas, z]])[0];
     spray(arr, c[0], c[2], R_BALL, dt, seed, spark, flash, &to_screen);
+}
+
+/// A spray of sparks filed on the shot ([`super::Shot::sparks`]): [`sparks`]'s arguments. The frame draws each after
+/// the shatters' glass and before the particles, as Boxing's frame draws its sparks after the shards
+/// (`ring/frame.rs`: `draw_shards`, then the spark pass).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spray {
+    /// The floor point it flies from.
+    pub at: (f64, f64, f64),
+    /// Seconds since the spray began.
+    pub dt: f64,
+    pub seed: u64,
+    /// (colour, count, speed, life), as a Boxing look gives it (`Look::spark`).
+    pub spark: (V3, usize, f64, f64),
+    /// A 3 px white point for the first 0.08 s.
+    pub flash: bool,
 }
 
 /// How far above the ground under them the shards come to rest, world units (Boxing's `0.02` over the canvas).
@@ -157,7 +174,9 @@ impl Shatter {
             .zip(&self.sizes)
             .filter(|(traj, _)| !traj.is_empty())
             .map(|(traj, &size)| {
-                let i = (np::f64_to_i64(since * 120.0).max(0) as usize).min(traj.len() - 1);
+                // held to the last step in f64 first: a huge or infinite `since` is where the shards came to rest
+                let last = (traj.len() - 1) as f64;
+                let i = np::f64_to_i64((since * 120.0).min(last)).max(0) as usize;
                 let [x, y, z, rot] = traj[i];
                 ([x, y, z], rot, size)
             })
@@ -263,16 +282,20 @@ pub fn trail(arr: &mut Img<f32>, view: &View, pts: &[(f64, f64, f64)], halo: f64
 /// sit on their own panel's face, which the frame already holds.
 const LED_LEAD: f32 = 1e-4;
 
+/// The most cells an LED face has across, and the most rows (a wall of 4096 x 4096 cells is already far past any
+/// screen's pixels).
+const LED_MAX_CELLS: usize = 4096;
+
 /// An LED face: `text` in lit cells on a world quad given as floor points (bottom-left, bottom-right, top-right,
-/// top-left), `cols` cells across, scrolled left by `scroll` cells, lit cells in `lit`, dark ones in `off` (0-255).
-/// Letters are `font::glyph` at 6 x 7 cells (5 lit columns and a gap), as Boxing's LED boards draw them
-/// (`venue_board`: each cell 0.8 of its pitch). The cells are square on the quad, as many rows as fit its height (at
-/// least 7); each line of `text` (split at `\n`) is centred across, the lines one blank row apart, the block centred
-/// up and down; a line wider than the face runs off both sides (scroll it). Each cell is a world quad on the face,
-/// filled with the solids' per-pixel depth test ([`super::fill_poly`]) but winning a tie with its own panel, so a
-/// wall of a few thousand cells draws in a few milliseconds, in perspective, hidden behind anything nearer. For
-/// [`super::Hooks::draw_item`] on a [`super::Solid::panel`] made `glowing`: give the lit cells a bright colour and the
-/// bloom lights them up.
+/// top-left), `cols` cells across (at most 4096), scrolled left by `scroll` cells, lit cells in `lit`, dark ones in
+/// `off` (0-255). Letters are `font::glyph` at 6 x 7 cells (5 lit columns and a gap), as Boxing's LED boards draw
+/// them (`venue_board`: each cell 0.8 of its pitch). The cells are square on the quad, as many rows as fit its height
+/// (at least 7, at most 4096); each line of `text` (split at `\n`) is centred across, the lines one blank row apart,
+/// the block centred up and down; a line wider than the face runs off both sides (scroll it). Each cell is a world
+/// quad on the face, filled with the solids' per-pixel depth test ([`super::fill_poly`]) but winning a tie with its
+/// own panel, so a wall of a few thousand cells draws in a few milliseconds, in perspective, hidden behind anything
+/// nearer. For [`super::Hooks::draw_item`] on a [`super::Solid::panel`] made `glowing`: give the lit cells a bright
+/// colour and the bloom lights them up.
 #[allow(clippy::too_many_arguments)] // the interface's signature
 pub fn led_panel(
     fr: &mut Frame,
@@ -290,7 +313,8 @@ pub fn led_panel(
     if cols == 0 || !(wide.is_finite() && high.is_finite()) || wide <= 0.0 || high <= 0.0 {
         return;
     }
-    let rows = ((high / (wide / cols as f64)).round() as usize).clamp(7, 4096);
+    let cols = cols.min(LED_MAX_CELLS);
+    let rows = ((high / (wide / cols as f64)).round() as usize).clamp(7, LED_MAX_CELLS);
     let lines: Vec<Vec<Option<[[bool; 5]; 7]>>> = text
         .split('\n')
         .map(|l| l.chars().map(|c| crate::font::glyph(c.to_ascii_uppercase())).collect())
@@ -307,8 +331,10 @@ pub fn led_panel(
             return false;
         };
         let gy = (r % 8) as usize;
-        let width = 6 * line.len() as i64 - 1;
-        let c = cx - (cols as i64 - width).div_euclid(2) + scroll;
+        let width = (line.len() as i64).saturating_mul(6) - 1;
+        let c = cx
+            .saturating_sub((cols as i64).saturating_sub(width).div_euclid(2))
+            .saturating_add(scroll);
         if c < 0 || c >= width || c % 6 == 5 {
             return false;
         }
