@@ -3260,7 +3260,7 @@ fn effects_draw_the_same_bytes_on_four_threads() {
                     dt: 0.03 * i as f64,
                     seed: i as u64,
                     spark: SPARK,
-                    flash: i % 2 == 0,
+                    flash: i.is_multiple_of(2),
                 }],
                 flares: Some((&fls, t)),
                 particles: Some((&pa, t)),
