@@ -129,7 +129,54 @@ pub(super) fn faces_camera(view: &View, f: &WorldFace) -> bool {
 pub(super) fn draw_face(fr: &mut Frame, view: &View, l: &Lights, solid: &Solid, f: &WorldFace) {
     let cc = shade(l, &[f.n], &[f.ctr], &[solid.albedo], None, solid.rimk, 0.0, 5.0)[0];
     let col = std::array::from_fn(|c| np::clip(cc[c] + solid.emit[c], 0.0, 255.0));
-    fill_tested(fr, view, f, col);
+    fill_tested(fr, view, f, col, TIE);
+}
+
+/// Fills a flat polygon of floor points `pts` (x, y, h; at least three, all in one plane: a game's item in the painter,
+/// a prop, a hand, a sign's board) in colour `col` (0-255 per channel, inked as `int(c)` as `Frame::poly` inks), with
+/// the solids' per-pixel depth test (Ruling K3): each pixel is drawn only where the polygon is nearer than what the
+/// frame holds there (the surfaces, the backdrop, the solids' faces and the items drawn before it), and writes its
+/// depth for what comes later, so an item behind a nearer solid or surface is hidden where they cover it and a ball
+/// in front of it hides it. A surface wins a tie: a polygon lying flat on a surface is not drawn there (lift it by a
+/// hair). The colour is not lit: [`super::Hooks::draw_item`] has the frame's rig for that. A polygon with no area
+/// (fewer than three points, or all in a line) or with a point that is not a number draws nothing. The fill of
+/// [`Solid`]'s faces: a pixel is the polygon's when its centre is inside it on the screen (clipped at the near plane),
+/// its depth where the pixel's ray meets the polygon's plane.
+pub fn fill_poly(fr: &mut Frame, view: &View, pts: &[(f64, f64, f64)], col: [f64; 3]) {
+    fill_poly_lead(fr, view, pts, col, TIE);
+}
+
+/// [`fill_poly`] drawn where it is nearer than the frame's depth by more than `tie` of it (`TIE` for an item; less
+/// than 0 to win a tie, as an LED face's cells on their own panel).
+pub(super) fn fill_poly_lead(fr: &mut Frame, view: &View, pts: &[(f64, f64, f64)], col: [f64; 3], tie: f32) {
+    let floor = view.floor();
+    let q: Vec<V3> = pts.iter().map(|&(x, y, h)| floor.to_world(x, y, h)).collect();
+    if q.len() < 3 || q.iter().flatten().any(|v| !v.is_finite()) {
+        return;
+    }
+    // the plane's normal by Newell's sum (any winding, any number of corners)
+    let mut nw = [0.0; 3];
+    for (a, b) in q.iter().zip(q.iter().cycle().skip(1)) {
+        nw[0] += (a[1] - b[1]) * (a[2] + b[2]);
+        nw[1] += (a[2] - b[2]) * (a[0] + b[0]);
+        nw[2] += (a[0] - b[0]) * (a[1] + b[1]);
+    }
+    let len = v3::norm(nw);
+    if !len.is_finite() || len <= 0.0 {
+        return;
+    }
+    let ctr = v3::mean(&q);
+    fill_tested(
+        fr,
+        view,
+        &WorldFace {
+            q,
+            n: v3::div(nw, len),
+            ctr,
+        },
+        col,
+        tie,
+    );
 }
 
 /// Fills a face where it is nearer than what the frame already holds (the surfaces, the backdrop, faces and items
@@ -140,9 +187,9 @@ pub(super) fn draw_face(fr: &mut Frame, view: &View, l: &Lights, solid: &Solid, 
 /// leave no gap) — the surface pass's own rule: a pixel is a surface's when its ray meets it. Its depth is exact: where
 /// the pixel's ray (`View::rays`' ray, the one the surface pass casts, camera-z 1) meets the face's plane
 /// ([`View::plane_depth`]), held to the face's corner depths. It is drawn (colour `int(c)` per channel, as
-/// `Frame::poly` inks) when that depth is nearer than the frame's by more than [`TIE`] of it, so a surface wins a tie.
-/// Kit-only: `raster::Frame` is not touched.
-fn fill_tested(fr: &mut Frame, view: &View, f: &WorldFace, col: [f64; 3]) {
+/// `Frame::poly` inks) when that depth is nearer than the frame's by more than `tie` of it ([`TIE`] for faces and items,
+/// so a surface wins a tie). Kit-only: `raster::Frame` is not touched.
+fn fill_tested(fr: &mut Frame, view: &View, f: &WorldFace, col: [f64; 3], tie: f32) {
     let near = view.near();
     let mut pc = view.to_cam(&f.q);
     if pc.iter().any(|q| q[2] < near) {
@@ -191,7 +238,7 @@ fn fill_tested(fr: &mut Frame, view: &View, f: &WorldFace, col: [f64; 3]) {
             let z = if z.is_nan() { zmax } else { z.clamp(zmin, zmax) } as f32;
             let i = y * W + x;
             let held = fr.dep.data[i];
-            if z < held - TIE * held.abs() {
+            if z < held - tie * held.abs() {
                 fr.pil.data[i * 3..i * 3 + 3].copy_from_slice(&ink);
                 fr.dep.data[i] = z;
             }

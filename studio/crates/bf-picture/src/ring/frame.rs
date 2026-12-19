@@ -14,7 +14,7 @@ use bf_core::dmath;
 use super::canvas::circle_angles;
 use super::floor_fx::FloorFx;
 use super::{Picture, SHARP};
-use crate::camera::V3;
+use crate::camera::{Cam, V3};
 use crate::config::{FPS, H, W, ss};
 use crate::hull::{self, Unusual};
 use crate::img::{Img, Rgb8};
@@ -235,6 +235,88 @@ fn lay_back(arr: &mut Img<f32>, kept: &[(usize, [f32; 3], f32)]) {
 /// `tuple(col)` as the colour of a glow.
 fn glow(fr: &mut Frame, s: (f64, f64), r: f64, col: V3, inten: f64) {
     fr.glow(s.0, s.1, r, col, inten);
+}
+
+/// The spot's beam and its can: a soft wedge of light from the can (the spot on the screen) down to the pool round
+/// `aim` (the cone's edge, `cos0` its outer cosine, at 0.92 of its radius at the spot's height), the convex hull of
+/// the can and the pool's 32 points filled as a mask, the light `floor((mask x fall x beam_k) x 10 + bayer x 0.9) /
+/// 10` fading down the screen (`fall = clip(1 - (y - can) / 520, 0.25, 1)`) added in `tint x 0.55`; then, when the
+/// can is near the top of the frame, its two glows (30 px warm, 10 px white). From `render` (from `s0 = cam.wp(spot)`
+/// through the can's glows), lifted so the Boxing look kit draws the same beam; Boxing calls it with its spot, its
+/// aim, `scene::spot_cos()`, `(0.10 + 0.04 wk)` x its venue's beam strength and its venue's tint. Reports a hull
+/// that scipy would refuse (the beam is then not drawn) or one drawn in the plain scan's order.
+pub(crate) fn spot_beam(
+    img64: &mut Img<f64>,
+    cam: &Cam,
+    spot: V3,
+    aim: V3,
+    cos0: f64,
+    beam_k: f64,
+    tint: V3,
+) -> FrameReport {
+    let mut report = FrameReport::default();
+    let s0 = cam.wp(&[spot])[0];
+    let pool_r = spot[1] * dmath::tan(dmath::acos(cos0)) * 0.92;
+    let circle: Vec<V3> = circle_angles(32)
+        .iter()
+        .map(|&a| {
+            [
+                aim[0] + pool_r * dmath::cos(a),
+                aim[1] + 0.0,
+                aim[2] + pool_r * dmath::sin(a),
+            ]
+        })
+        .collect();
+    let mut pts = vec![s0];
+    pts.extend(cam.wp(&circle));
+    let mut mask: Img<u8> = Img::new(W, H, 1);
+    // hull = pts[ConvexHull(pts).vertices]: scipy raises for a flat hull, and the Python frame fails
+    let hull = hull::convex_hull(&pts);
+    match hull.fallback {
+        Some(Unusual::Flat) | Some(Unusual::NotEnoughPoints) => report.hull_errors += 1,
+        other => {
+            if other.is_some() {
+                report.hull_fallbacks += 1;
+            }
+            let poly: Vec<(f64, f64)> = hull.vertices.iter().map(|&v| pts[v]).collect();
+            if poly.len() >= 2 {
+                pil::polygon(&mut mask, &poly, &[255]);
+            }
+        }
+    }
+    for y in 0..H {
+        // fall = np.clip(1 - (YY_ - s0[1]) / 520.0, 0.25, 1.0)
+        let fall = crate::np::clip(1.0 - (y as f64 - s0.1) / 520.0, 0.25, 1.0);
+        for x in 0..W {
+            // mk = np.asarray(m, np.float32) / 255.0
+            let mk = f64::from(f32::from(mask.data[y * W + x]) / 255.0f32);
+            // beam = np.floor((mk * fall * (0.10 + 0.04 * wk)) * 10 + BAYER_FULL * 0.9) / 10
+            let beam = ((mk * fall * beam_k) * 10.0 + super::bayer(x, y) * 0.9).floor() / 10.0;
+            let px = img64.px_mut(x, y);
+            for c in 0..3 {
+                // img = img + beam[..., None] * np.array([255, 246, 230])[None, None] * 0.55
+                px[c] += beam * tint[c] * 0.55;
+            }
+        }
+    }
+    // the can + truss at the top of frame
+    if -30.0 < s0.1 && s0.1 < 60.0 {
+        let can = |r: f64, col: V3, inten: f64| Glow {
+            x: s0.0,
+            y: s0.1,
+            r,
+            col,
+            inten,
+        };
+        raster::apply_glows(
+            img64,
+            &[
+                can(30.0, [255.0, 244.0, 220.0], 0.9),
+                can(10.0, [255.0, 255.0, 255.0], 1.0),
+            ],
+        );
+    }
+    report
 }
 
 impl Picture {
@@ -476,71 +558,13 @@ impl Picture {
         }
         stage!(Stage::Glows, StagePic::from(&img), None);
         // the spot's beam: a soft wedge of light from the can down to the pool
-        let s0 = cam.wp(&[spot])[0];
-        let pool_r = spot[1] * dmath::tan(dmath::acos(scene::spot_cos().0)) * 0.92;
-        let circle: Vec<V3> = circle_angles(32)
-            .iter()
-            .map(|&a| {
-                [
-                    aim[0] + pool_r * dmath::cos(a),
-                    aim[1] + 0.0,
-                    aim[2] + pool_r * dmath::sin(a),
-                ]
-            })
-            .collect();
-        let mut pts = vec![s0];
-        pts.extend(cam.wp(&circle));
-        let mut mask: Img<u8> = Img::new(W, H, 1);
-        // hull = pts[ConvexHull(pts).vertices]: scipy raises for a flat hull, and the Python frame fails
-        let hull = hull::convex_hull(&pts);
-        match hull.fallback {
-            Some(Unusual::Flat) | Some(Unusual::NotEnoughPoints) => report.hull_errors += 1,
-            other => {
-                if other.is_some() {
-                    report.hull_fallbacks += 1;
-                }
-                let poly: Vec<(f64, f64)> = hull.vertices.iter().map(|&v| pts[v]).collect();
-                if poly.len() >= 2 {
-                    pil::polygon(&mut mask, &poly, &[255]);
-                }
-            }
-        }
         let beam_k = (0.10 + 0.04 * wk) * p.venue.as_ref().map_or(1.0, |v| v.pal.beam);
         let tint = p.venue.as_ref().map_or([255.0, 246.0, 230.0], |v| v.pal.beam_tint);
         let mut img64 = img.to_f64();
         drop(img);
-        for y in 0..H {
-            // fall = np.clip(1 - (YY_ - s0[1]) / 520.0, 0.25, 1.0)
-            let fall = crate::np::clip(1.0 - (y as f64 - s0.1) / 520.0, 0.25, 1.0);
-            for x in 0..W {
-                // mk = np.asarray(m, np.float32) / 255.0
-                let mk = f64::from(f32::from(mask.data[y * W + x]) / 255.0f32);
-                // beam = np.floor((mk * fall * (0.10 + 0.04 * wk)) * 10 + BAYER_FULL * 0.9) / 10
-                let beam = ((mk * fall * beam_k) * 10.0 + super::bayer(x, y) * 0.9).floor() / 10.0;
-                let px = img64.px_mut(x, y);
-                for c in 0..3 {
-                    // img = img + beam[..., None] * np.array([255, 246, 230])[None, None] * 0.55
-                    px[c] += beam * tint[c] * 0.55;
-                }
-            }
-        }
-        // the can + truss at the top of frame
-        if -30.0 < s0.1 && s0.1 < 60.0 {
-            let can = |r: f64, col: V3, inten: f64| Glow {
-                x: s0.0,
-                y: s0.1,
-                r,
-                col,
-                inten,
-            };
-            raster::apply_glows(
-                &mut img64,
-                &[
-                    can(30.0, [255.0, 244.0, 220.0], 0.9),
-                    can(10.0, [255.0, 255.0, 255.0], 1.0),
-                ],
-            );
-        }
+        let beam = spot_beam(&mut img64, &cam, spot, aim, scene::spot_cos().0, beam_k, tint);
+        report.hull_errors += beam.hull_errors;
+        report.hull_fallbacks += beam.hull_fallbacks;
         if p.venue.is_some() {
             p.venue_air(&mut img64, &cam, t);
         }

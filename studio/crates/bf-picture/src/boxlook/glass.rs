@@ -105,17 +105,21 @@ struct KitGlass<'k> {
 impl<'k> GlassHooks<'k> for KitGlass<'k> {
     fn glass_px(&mut self, _px: &GlassPx, _inner: &mut [f64; 3]) {}
 
+    /// The art's sprite for a ball drawn `rp` px in radius on the picture `paint` draws on. Supersampled (`ss` 2),
+    /// that is the sprite at twice the 1x key's radius, unless the look caps its sprite's size (TRUMPET's at 19 px)
+    /// and returns one smaller than that asked: then the 1x sprite with each pixel doubled
+    /// ([`doubled`]), so after the box filter the instrument shows at the size the 1x path shows it, not at half
+    /// its cap.
     fn sprite(&mut self, rp: f64, roll: f64) -> BallSprite<'k> {
-        let key = self
-            .kit
-            .sprite_key(self.art, rp / f64::from(self.ss), self.yaw, roll, self.ss);
-        let art = &self.kit.balls[self.art];
-        // the look's own sprite, else its model's (Boxing's `PictureCtx::sprite`)
-        let sprite = self.kit.sprites.get_or_draw(key, || {
-            art.look
-                .sprite(key.radius, key.yaw_deg(), key.roll_deg())
-                .unwrap_or_else(|| sprite::render_sprite(&art.mesh, key.radius, key.yaw_deg(), key.roll_deg()))
-        });
+        let r1 = rp / f64::from(self.ss);
+        let key = self.kit.sprite_key(self.art, r1, self.yaw, roll, self.ss);
+        let sprite = self.kit.art_sprite(key);
+        if self.ss == 2 && capped(&sprite, key.radius) {
+            let key1 = self.kit.sprite_key(self.art, r1, self.yaw, roll, 1);
+            let one = self.kit.art_sprite(key1);
+            let sprite = self.kit.doubled.get_or_draw(key1, || doubled(&one));
+            return BallSprite { sprite, tint: None };
+        }
         BallSprite { sprite, tint: None }
     }
 
@@ -135,7 +139,48 @@ impl KitGlass<'_> {
     }
 }
 
+/// The half-side a Boxing sprite shows: every sprite is `2 half + 7` px square (`sprite::render_sprite` and its
+/// padded and pitched forms); 0 for a sprite `paint` would not draw (not square RGBA).
+fn sprite_half(spr: &Img<u8>) -> usize {
+    if spr.c == 4 && spr.w == spr.h {
+        spr.w.saturating_sub(7) / 2
+    } else {
+        0
+    }
+}
+
+/// Whether a look capped the sprite `spr` it gave when asked for radius `asked`: it shows a smaller half-side
+/// ([`sprite_half`]) than asked (TRUMPET's look gives 19 at most; a padded sprite shows more than asked).
+fn capped(spr: &Img<u8>, asked: u32) -> bool {
+    let h = sprite_half(spr);
+    h > 0 && h < asked as usize
+}
+
+/// Sprite `one` at twice its size, each pixel as 2 x 2, with one clear row and column after it so its side stays
+/// odd and `paint` centres it on the ball as it centres a sprite drawn at that size (`round(s) - side / 2`).
+fn doubled(one: &Img<u8>) -> Img<u8> {
+    let n = 2 * one.w + 1;
+    let mut out: Img<u8> = Img::new(n, n, 4);
+    for y in 0..2 * one.h {
+        for x in 0..2 * one.w {
+            out.px_mut(x, y).copy_from_slice(one.px(x / 2, y / 2));
+        }
+    }
+    out
+}
+
 impl Kit {
+    /// Art `art`'s instrument sprite under `key` from the kit's cache: the look's own sprite, else its model's
+    /// (Boxing's `PictureCtx::sprite`).
+    fn art_sprite(&self, key: SpriteKey) -> std::sync::Arc<Img<u8>> {
+        let art = &self.balls[key.fighter];
+        self.sprites.get_or_draw(key, || {
+            art.look
+                .sprite(key.radius, key.yaw_deg(), key.roll_deg())
+                .unwrap_or_else(|| sprite::render_sprite(&art.mesh, key.radius, key.yaw_deg(), key.roll_deg()))
+        })
+    }
+
     /// The sprite key of art `art`'s instrument in a ball drawn `rp` px in radius on the frame: Boxing's
     /// `PictureCtx::sprite` key (the radius `rp * sprite_k` rounded half to even, the yaw rounded half to even to a
     /// whole number of 6-degree steps, the roll as it is), with the radius held to `sprite_min..=sprite_max`
@@ -275,7 +320,8 @@ fn reach(s: (f64, f64), ri: i32, sn: i32, w: usize, h: usize) -> Option<(usize, 
 
 /// A small ball drawn at twice its size and box-filtered down: the frame's pixels it can touch (its patch and its
 /// instrument's square) are copied into a scratch picture twice as large (each pixel as 2 x 2), the ball painted
-/// there (centre, radius and patch doubled; the sprite at twice its key's radius) with the depth test, and each of
+/// there (centre, radius and patch doubled; the sprite at twice its key's radius, or the 1x sprite doubled when the
+/// look caps it: [`KitGlass::sprite`]) with the depth test, and each of
 /// those frame pixels set to the mean of its 2 x 2 (its depth the nearest of them). Pixels the ball does not touch
 /// come back as they were.
 fn twice(arr: &mut Img<f32>, dep: &mut Img<f32>, gb: &GlassBall, sphere_r: f64, hooks: &mut KitGlass<'_>) {

@@ -61,6 +61,7 @@ fn shot<'a>(
         crowd: CrowdNow::default(),
         balls,
         shatters: &[],
+        sparks: &[],
         flares: None,
         particles: None,
         bursts: None,
