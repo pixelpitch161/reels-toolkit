@@ -6,7 +6,8 @@ use bf_core::grid::Grid;
 
 use super::*;
 use crate::scene::{self, R_BALL};
-use crate::v3;
+use crate::{np, v3};
+use bf_core::dmath;
 
 /// A ring-sized floor (200 x 200 units, a ball 20 units: 6 world units square).
 const SMALL: FloorSpec = FloorSpec {
@@ -2534,4 +2535,737 @@ fn crowd_frames_draw_the_same_bytes_on_four_threads() {
         .img
         .data;
     assert!(empty != once[0]);
+}
+
+// ---------------------------------------------------------------- effects
+
+/// Paints as [`Paint`], runs `over` in [`Hooks::over_world`], and keeps the frame there (after `over`).
+struct Over<F: Fn(&mut Img<f32>, &View) + Sync> {
+    over: F,
+    grabbed: Mutex<Option<Img<f32>>>,
+}
+
+impl<F: Fn(&mut Img<f32>, &View) + Sync> Over<F> {
+    fn new(over: F) -> Over<F> {
+        Over {
+            over,
+            grabbed: Mutex::new(None),
+        }
+    }
+    /// The frame `over_world` left, and the finished picture.
+    fn draw(&self, kit: &Kit, shot: &Shot<'_>) -> (Img<f32>, Rgb8) {
+        let img = kit.draw(shot, self).img;
+        let arr = self
+            .grabbed
+            .lock()
+            .expect("the grab")
+            .take()
+            .expect("over_world was called");
+        (arr, img)
+    }
+}
+
+impl<F: Fn(&mut Img<f32>, &View) + Sync> Hooks for Over<F> {
+    fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
+        Paint.surface(key, px, out);
+    }
+    fn over_world(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, view: &View, _drawn: &[DrawnBall]) {
+        (self.over)(arr, view);
+        *self.grabbed.lock().expect("the grab") = Some(arr.clone());
+    }
+}
+
+/// The screen pixels where two pictures differ.
+fn differ(a: &Img<f32>, b: &Img<f32>) -> Vec<(usize, usize)> {
+    (0..crate::config::W * crate::config::H)
+        .filter(|&i| a.data[i * 3..i * 3 + 3] != b.data[i * 3..i * 3 + 3])
+        .map(|i| (i % crate::config::W, i / crate::config::W))
+        .collect()
+}
+
+const SPARK: (V3, usize, f64, f64) = ([255.0, 190.0, 80.0], 40, 2.6, 0.3);
+
+#[test]
+fn a_spray_lights_pixels_round_its_point_only_and_its_seed_draws_the_same_sparks() {
+    let f = kit(SMALL);
+    let surfaces = [top(&f)];
+    let at = (100.0, 110.0, 20.0);
+    let spray = |seed: u64, dt: f64, flash: bool| {
+        Over::new(move |arr: &mut Img<f32>, view: &View| fx::sparks(arr, view, at, dt, seed, SPARK, flash))
+            .draw(&f, &shot(&f, middle(&f), &surfaces, &[], PostNow::default()))
+    };
+    let none =
+        Over::new(|_: &mut Img<f32>, _: &View| {}).draw(&f, &shot(&f, middle(&f), &surfaces, &[], PostNow::default()));
+    let (a, img) = spray(5, 0.06, false);
+    let lit = differ(&a, &none.0);
+    assert!(lit.len() >= 20, "{} sparks", lit.len());
+    let s = middle(&f).to_screen(at.0, at.1, at.2);
+    let far = lit
+        .iter()
+        .map(|&(x, y)| (x as f64 - s.0).hypot(y as f64 - s.1))
+        .fold(0.0, f64::max);
+    assert!(far < 25.0, "a spark {far} px from its point");
+    // the same seed, the same sparks; another seed, others
+    assert!(spray(5, 0.06, false).0.data == a.data);
+    assert!(spray(6, 0.06, false).0.data != a.data);
+    // the flash: a 3 x 3 white point for the first 0.08 s; nothing once the sparks' life is over
+    let (b, _) = spray(5, 0.06, true);
+    let (fx_, fy) = (np::f64_to_i64(s.0) as usize, np::f64_to_i64(s.1) as usize);
+    assert_eq!(b.px(fx_, fy), &[255.0; 3]);
+    assert_eq!(spray(5, 0.31, true).0.data, none.0.data);
+    let _ = img;
+    // the picture: two balls at a push, close up, the sparks flying from between them
+    let f8 = kit8(SMALL, KitOptions::default());
+    let v = f8.view((100.0, 110.0), 2.2, 0.0, (0.0, 0.0));
+    let balls = [Ball::new(0, (82.0, 110.0, 20.0)), Ball::new(3, (118.0, 110.0, 20.0))];
+    let push = Over::new(|arr: &mut Img<f32>, view: &View| {
+        fx::sparks(arr, view, (100.0, 110.0, 20.0), 0.07, 7, SPARK, true);
+        fx::sparks(
+            arr,
+            view,
+            (100.0, 110.0, 20.0),
+            0.13,
+            8,
+            ([160.0, 220.0, 255.0], 30, 2.6, 0.3),
+            false,
+        );
+    })
+    .draw(&f8, &with_balls(&f8, v, &surfaces, &[], &balls));
+    out("sparks_at_a_push", &push.1);
+}
+
+/// The test field of the shatters: a raised block 40 units high in the middle (20 to 180), a lower field 40 units
+/// down round it.
+fn raised(x: f64, y: f64) -> f64 {
+    if (20.0..=180.0).contains(&x) && (20.0..=180.0).contains(&y) {
+        40.0
+    } else {
+        -40.0
+    }
+}
+
+#[test]
+fn a_shatter_lands_on_the_raised_block_and_the_lower_field_and_keeps_its_seed() {
+    let f = kit(SMALL);
+    let fl = f.floor();
+    let lift = 0.02 / fl.scale();
+    // a K.O. near the raised block's front edge: shards fly off its front to the lower field
+    let at = (110.0, 165.0, 60.0);
+    let sh = Shatter::new(9, at, fl, &raised, None);
+    assert_eq!(sh, Shatter::new(9, at, fl, &raised, None));
+    assert!(sh != Shatter::new(10, at, fl, &raised, None));
+    assert!(sh.parts_at(-0.1).is_empty());
+    let start = sh.parts_at(0.0);
+    assert_eq!(start.len(), 24);
+    // no shard is ever under the ground under it
+    for i in 0..=840 {
+        for q in sh.parts_at(i as f64 / 120.0) {
+            let g = raised(q.at.0, q.at.1) + lift;
+            assert!(q.at.2 >= g - 1e-6, "step {i}: {q:?} under {g}");
+        }
+    }
+    // at the end every shard rests on the ground under it: some on the block, some on the field
+    let end = sh.parts_at(6.99);
+    let (mut up, mut down) = (0, 0);
+    for q in &end {
+        let g = raised(q.at.0, q.at.1);
+        assert!((q.at.2 - (g + lift)).abs() < 0.05, "{q:?} not resting on {g}");
+        if g > 0.0 {
+            up += 1;
+        } else {
+            down += 1;
+        }
+    }
+    assert!(up >= 3 && down >= 3, "{up} on the block, {down} on the field");
+    // past the end the shards stay where they came to rest
+    assert_eq!(sh.parts_at(99.0), sh.parts_at(7.0));
+    // a shard's size is Boxing's (0.10 to 0.22 world units) in floor units
+    assert!(start.iter().all(|q| (0.10..=0.22).contains(&(q.size * fl.scale()))));
+}
+
+#[test]
+fn a_shatter_stays_inside_its_walls() {
+    let f = kit(SMALL);
+    let fl = f.floor();
+    let walls = (80.0, 90.0, 150.0, 160.0);
+    let sh = Shatter::new(4, (120.0, 140.0, 60.0), fl, &raised, Some(walls));
+    let mut met = 0;
+    for i in 0..=840 {
+        for q in sh.parts_at(i as f64 / 120.0) {
+            assert!(walls.0 <= q.at.0 && q.at.0 <= walls.2, "{q:?}");
+            assert!(walls.1 <= q.at.1 && q.at.1 <= walls.3, "{q:?}");
+            met += usize::from(q.at.0 == walls.0 || q.at.0 == walls.2 || q.at.1 == walls.1 || q.at.1 == walls.3);
+        }
+    }
+    assert!(met > 0, "no shard reached a wall");
+}
+
+#[test]
+fn a_shard_that_runs_into_the_side_of_higher_ground_bounces_back() {
+    let f = kit(SMALL);
+    let fl = f.floor();
+    // a pop on the lower field right in front of a high wall of ground: no shard climbs onto it
+    let wall = |x: f64, y: f64| {
+        if y < 100.0 && (0.0..=200.0).contains(&x) {
+            200.0
+        } else {
+            0.0
+        }
+    };
+    let sh = Shatter::new(2, (100.0, 125.0, 20.0), fl, &wall, None);
+    for i in 0..=840 {
+        for q in sh.parts_at(i as f64 / 120.0) {
+            assert!(
+                q.at.1 >= 100.0 || q.at.2 >= 200.0,
+                "step {i}: {q:?} inside the high ground"
+            );
+            assert!(q.at.2 < 150.0, "step {i}: {q:?} climbed");
+        }
+    }
+}
+
+/// The raised stage of the effects' pictures: a block on the field with its top a surface at 40, the lower field
+/// at -40 round it.
+fn raised_stage(kit: &Kit) -> ([Surface; 2], [Solid; 1]) {
+    let _ = kit;
+    (
+        [
+            Surface {
+                key: 0,
+                h: 40.0,
+                rect: Some((20.0, 20.0, 180.0, 180.0)),
+                step: 5.0,
+            },
+            Surface {
+                key: 2,
+                h: -40.0,
+                rect: None,
+                step: 6.0,
+            },
+        ],
+        [Solid::block(20.0, 20.0, 180.0, 180.0, -40.0, 40.0, [90.0, 80.0, 110.0])],
+    )
+}
+
+#[test]
+fn a_shatter_is_drawn_over_the_world_and_hidden_behind_a_nearer_wall() {
+    let f = kit(SMALL);
+    let fl = f.floor();
+    let v = f.view((100.0, 150.0), 1.1, 0.0, (0.0, 0.0));
+    let (surfaces, solids) = raised_stage(&f);
+    let sh = Shatter::new(9, (110.0, 165.0, 60.0), fl, &raised, None);
+    let pops = [(&sh, 0.35, [230.0, 60.0, 80.0])];
+    let draw = |solids: &[Solid], pops: &[(&Shatter, f64, [f64; 3])]| {
+        f.draw(
+            &Shot {
+                shatters: pops,
+                ..shot(&f, v.clone(), &surfaces, solids, PostNow::default())
+            },
+            &Paint,
+        )
+        .img
+    };
+    let with = draw(&solids, &pops);
+    let without = draw(&solids, &[]);
+    assert!(with.data != without.data);
+    out("shatter_over_a_raised_block", &with);
+    // a wall right in front of a shatter further back, higher than any shard flies, hides it all
+    let back = Shatter::new(9, (100.0, 50.0, 60.0), fl, &raised, None);
+    let back_pops = [(&back, 0.35, [230.0, 60.0, 80.0])];
+    let wall = [
+        solids[0].clone(),
+        Solid::block(0.0, 150.0, 200.0, 156.0, -40.0, 400.0, [60.0, 60.0, 70.0]),
+    ];
+    assert!(draw(&solids, &back_pops).data != draw(&solids, &[]).data);
+    assert!(draw(&wall, &back_pops).data == draw(&wall, &[]).data);
+}
+
+#[test]
+fn the_beam_brightens_the_pool_under_the_spot() {
+    let f = kit(PAGE);
+    let v = middle(&f);
+    let surfaces = [top(&f)];
+    let draw = |beam: Option<(f64, V3)>, v: &View| {
+        f.draw(
+            &shot(
+                &f,
+                v.clone(),
+                &surfaces,
+                &[],
+                PostNow {
+                    beam,
+                    ..PostNow::default()
+                },
+            ),
+            &Paint,
+        )
+    };
+    let none = draw(None, &v);
+    let boxing = draw(Some((0.10, [255.0, 246.0, 230.0])), &v);
+    let strong = draw(Some((0.30, [255.0, 246.0, 230.0])), &v);
+    assert_eq!(boxing.report, FrameReport::default());
+    // Boxing's default
+    assert!(PostNow::default().beam == Some((0.10, [255.0, 246.0, 230.0])));
+    let rig = f.rig(SIDES, 0.5);
+    let (ax, ay, _) = f.floor().from_world(rig.spot.aim);
+    let pool = v.to_screen(ax, ay, 0.0);
+    let (l0, l1, l2) = (
+        luma(at(&none.img, pool)),
+        luma(at(&boxing.img, pool)),
+        luma(at(&strong.img, pool)),
+    );
+    assert!(l1 > l0 && l2 > l1 + 4.0, "{l0} {l1} {l2}");
+    // the picture: Boxing's beam over a small floor, the can at the top of the frame
+    let g = kit(SMALL);
+    let small = [top(&g)];
+    out(
+        "beam",
+        &g.draw(&shot(&g, middle(&g), &small, &[], PostNow::default()), &Paint)
+            .img,
+    );
+    // an ortho view draws no beam
+    let o = f.ortho_view((360.0, 320.0), 0.6, (0.0, 0.0));
+    assert!(draw(None, &o).img.data == draw(Some((0.3, [255.0; 3])), &o).img.data);
+}
+
+#[test]
+fn a_trails_head_is_brighter_than_its_tail_and_the_bloom_spreads_it() {
+    let f = kit(SMALL);
+    let surfaces = [top(&f)];
+    let pts: Vec<(f64, f64, f64)> = (0..40)
+        .map(|i| {
+            let u = i as f64 / 39.0;
+            (30.0 + 140.0 * u, 140.0 - 60.0 * u + 25.0 * dmath::sin(3.0 * u), 20.0)
+        })
+        .collect();
+    let s = shot(&f, middle(&f), &surfaces, &[], PostNow::default());
+    let (a, img) =
+        Over::new(|arr: &mut Img<f32>, view: &View| fx::trail(arr, view, &pts, 26.0, [255.0, 90.0, 60.0], 1.0))
+            .draw(&f, &s);
+    let (b, plain) = Over::new(|_: &mut Img<f32>, _: &View| {}).draw(&f, &s);
+    let v = middle(&f);
+    let lum = |arr: &Img<f32>, p: (f64, f64, f64)| {
+        let s = v.to_screen(p.0, p.1, p.2);
+        let px = arr.px(s.0 as usize, s.1 as usize);
+        luma([f64::from(px[0]), f64::from(px[1]), f64::from(px[2])])
+    };
+    let (tail, head) = (lum(&a, pts[2]) - lum(&b, pts[2]), lum(&a, pts[37]) - lum(&b, pts[37]));
+    assert!(head > tail * 2.0 && head > 100.0, "head {head}, tail {tail}");
+    // where the capsules did not reach, the bloom still brightens the finished picture
+    let touched: std::collections::BTreeSet<(usize, usize)> = differ(&a, &b).into_iter().collect();
+    assert!(touched.len() > 200);
+    let spread = (0..crate::config::W * crate::config::H)
+        .map(|i| (i % crate::config::W, i / crate::config::W))
+        .filter(|p| !touched.contains(p))
+        .filter(|&(x, y)| {
+            let (p, q) = (img.px(x, y), plain.px(x, y));
+            p.iter().zip(q).map(|(u, w)| i32::from(*u) - i32::from(*w)).sum::<i32>() > 6
+        })
+        .count();
+    assert!(spread > 100, "{spread} pixels lit by the bloom");
+    // nothing for no points or no fade
+    let (c, _) = Over::new(|arr: &mut Img<f32>, view: &View| {
+        fx::trail(arr, view, &[], 26.0, [255.0; 3], 1.0);
+        fx::trail(arr, view, &pts, 26.0, [255.0; 3], 0.0);
+    })
+    .draw(&f, &s);
+    assert!(c.data == b.data);
+    out("trail", &img);
+}
+
+/// An LED face on a glowing panel: `text` on the quad, its cells drawn as an item sorted in front of the panel.
+struct Led {
+    quad: [(f64, f64, f64); 4],
+    text: &'static str,
+    cols: usize,
+    scroll: i64,
+    grabbed: Mutex<Option<Img<f32>>>,
+}
+
+const LIT: V3 = [250.0, 240.0, 90.0];
+const OFF: V3 = [30.0, 20.0, 40.0];
+
+impl Hooks for Led {
+    fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
+        Paint.surface(key, px, out);
+    }
+    fn items(&self, _view: &View) -> Vec<Item> {
+        let (x, y, h) = self.quad[0];
+        vec![Item {
+            at: (x, y + 1.0, h),
+            key: 1,
+        }]
+    }
+    fn draw_item(&self, _item: &Item, fr: &mut Frame, view: &View, _rig: &Rig) {
+        fx::led_panel(fr, view, self.quad, self.text, self.cols, self.scroll, LIT, OFF);
+    }
+    fn over_world(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, _view: &View, _drawn: &[DrawnBall]) {
+        *self.grabbed.lock().expect("the grab") = Some(arr.clone());
+    }
+}
+
+#[test]
+fn an_led_panels_lit_cells_of_a_match_the_glyph() {
+    let f = kit(SMALL);
+    let v = middle(&f);
+    let surfaces = [top(&f)];
+    // 7 cells across and 9 up (square cells): the glyph's 5 x 7 in the middle
+    let h = 9.0 * 60.0 / 7.0;
+    let quad = [(70.0, 60.0, 0.0), (130.0, 60.0, 0.0), (130.0, 60.0, h), (70.0, 60.0, h)];
+    let panel = [Solid::panel(70.0, 60.0, 130.0, 60.0, 0.0, h, [20.0, 20.0, 30.0]).glowing([10.0, 10.0, 20.0])];
+    let led = Led {
+        quad,
+        text: "A",
+        cols: 7,
+        scroll: 0,
+        grabbed: Mutex::new(None),
+    };
+    f.draw(&shot(&f, v.clone(), &surfaces, &panel, PostNow::default()), &led);
+    let arr = led.grabbed.lock().expect("the grab").take().expect("drawn");
+    let glyph = crate::font::glyph('A').expect("the font has A");
+    let mut lit = 0;
+    for cy in 0..9usize {
+        for cx in 0..7usize {
+            let (u, w) = ((cx as f64 + 0.5) / 7.0, 1.0 - (cy as f64 + 0.5) / 9.0);
+            let s = v.to_screen(70.0 + 60.0 * u, 60.0, h * w);
+            let got = arr.px(s.0 as usize, s.1 as usize);
+            let on = (1..8).contains(&cy) && (1..6).contains(&cx) && glyph[cy - 1][cx - 1];
+            let want = if on { LIT } else { OFF };
+            assert_eq!(got, &want.map(|c| c as f32), "cell ({cx}, {cy})");
+            lit += usize::from(on);
+        }
+    }
+    assert_eq!(lit, glyph.iter().flatten().filter(|&&b| b).count());
+    // scrolled by one cell the letter moves one cell left
+    let led1 = Led {
+        scroll: 1,
+        grabbed: Mutex::new(None),
+        ..led
+    };
+    f.draw(&shot(&f, v.clone(), &surfaces, &panel, PostNow::default()), &led1);
+    let arr = led1.grabbed.lock().expect("the grab").take().expect("drawn");
+    for (row, cy) in glyph.iter().zip(1..8usize) {
+        for (&on, cx) in row.iter().zip(0..5usize) {
+            let (u, w) = ((cx as f64 + 0.5) / 7.0, 1.0 - (cy as f64 + 0.5) / 9.0);
+            let s = v.to_screen(70.0 + 60.0 * u, 60.0, h * w);
+            let want = if on { LIT } else { OFF };
+            assert_eq!(arr.px(s.0 as usize, s.1 as usize), &want.map(|c| c as f32));
+        }
+    }
+}
+
+#[test]
+fn a_large_led_wall_shows_its_words_line_by_line_and_hides_behind_a_nearer_block() {
+    let f = kit(PAGE);
+    let v = f.view((360.0, 300.0), 0.8, 0.0, (0.0, 0.0));
+    let surfaces = [top(&f)];
+    // a wall across the back of the floor, 90 cells across: two lines
+    let quad = [
+        (60.0, 40.0, 0.0),
+        (660.0, 40.0, 0.0),
+        (660.0, 40.0, 200.0),
+        (60.0, 40.0, 200.0),
+    ];
+    let wall = Solid::panel(60.0, 40.0, 660.0, 40.0, 0.0, 200.0, [20.0, 20.0, 30.0]).glowing([8.0, 6.0, 20.0]);
+    let led = Led {
+        quad,
+        text: "K.O.\nTRUMPET WINS",
+        cols: 90,
+        scroll: 0,
+        grabbed: Mutex::new(None),
+    };
+    let img = f
+        .draw(
+            &shot(
+                &f,
+                v.clone(),
+                &surfaces,
+                std::slice::from_ref(&wall),
+                PostNow::default(),
+            ),
+            &led,
+        )
+        .img;
+    let arr = led.grabbed.lock().expect("the grab").take().expect("drawn");
+    let lit_px = (0..crate::config::W * crate::config::H)
+        .filter(|&i| arr.data[i * 3..i * 3 + 3] == LIT.map(|c| c as f32))
+        .count();
+    assert!(lit_px > 400, "{lit_px} lit pixels");
+    out("led_wall", &img);
+    // a block in front of the wall hides the cells behind it
+    let block = Solid::block(300.0, 200.0, 420.0, 260.0, 0.0, 400.0, [120.0, 110.0, 100.0]);
+    let led2 = Led {
+        grabbed: Mutex::new(None),
+        ..led
+    };
+    f.draw(
+        &shot(&f, v.clone(), &surfaces, &[wall, block], PostNow::default()),
+        &led2,
+    );
+    let hidden = led2.grabbed.lock().expect("the grab").take().expect("drawn");
+    let lit2 = (0..crate::config::W * crate::config::H)
+        .filter(|&i| hidden.data[i * 3..i * 3 + 3] == LIT.map(|c| c as f32))
+        .count();
+    assert!(lit2 < lit_px, "{lit2} of {lit_px}");
+}
+
+/// Glows filed at a point by the hook.
+struct Glowing(Option<(f64, f64)>);
+
+impl Hooks for Glowing {
+    fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
+        Paint.surface(key, px, out);
+    }
+    fn glows(&self, fr: &mut Frame, _view: &View, _drawn: &[DrawnBall]) {
+        if let Some((x, y)) = self.0 {
+            fr.glow(x, y, 14.0, [255.0, 140.0, 60.0], 0.9);
+        }
+    }
+}
+
+#[test]
+fn a_glow_brightens_its_point_after_the_bloom() {
+    let f = kit(SMALL);
+    let surfaces = [top(&f)];
+    let s = shot(&f, middle(&f), &surfaces, &[], PostNow::default());
+    let p = (180.0, 420.0);
+    let lit = f.draw(&s, &Glowing(Some(p))).img;
+    let dark = f.draw(&s, &Glowing(None)).img;
+    assert!(luma(at(&lit, p)) > luma(at(&dark, p)) + 30.0);
+    // and only round it
+    assert!(at(&lit, (40.0, 120.0)) == at(&dark, (40.0, 120.0)));
+}
+
+#[test]
+fn the_attack_lights_join_the_rig_and_light_the_surfaces_and_solids() {
+    let f = kit(SMALL);
+    let fl = f.floor();
+    let surfaces = [top(&f)];
+    let solids = [Solid::block(
+        120.0,
+        80.0,
+        150.0,
+        110.0,
+        0.0,
+        30.0,
+        [160.0, 160.0, 160.0],
+    )];
+    let mut fls = Flares::new(4, 3.0);
+    let pos = fl.to_world(100.0, 100.0, 25.0);
+    fls.add(0.0, pos, [255.0, 30.0, 30.0], 2.0, 1.0, 0.03, 0.25, 1.0);
+    let base = shot(&f, middle(&f), &surfaces, &solids, PostNow::default());
+    let g = |s: &Shot<'_>| Over::new(|_: &mut Img<f32>, _: &View| {}).draw(&f, s).0;
+    let plain = g(&base);
+    let flared = g(&Shot {
+        flares: Some((&fls, 0.1)),
+        ..shot(&f, middle(&f), &surfaces, &solids, PostNow::default())
+    });
+    let v = middle(&f);
+    let red = |arr: &Img<f32>, p: (f64, f64, f64)| {
+        let s = v.to_screen(p.0, p.1, p.2);
+        let px = arr.px(s.0 as usize, s.1 as usize);
+        f64::from(px[0]) - f64::from(px[2])
+    };
+    // the floor under it and the block's top beside it redden
+    assert!(red(&flared, (100.0, 100.0, 0.0)) > red(&plain, (100.0, 100.0, 0.0)) + 20.0);
+    assert!(red(&flared, (125.0, 95.0, 30.0)) > red(&plain, (125.0, 95.0, 30.0)) + 10.0);
+    // the shot's own rig is not changed
+    assert_eq!(base.rig.points.len(), 2);
+}
+
+#[test]
+fn particles_bursts_and_fringes_draw_in_both_kinds_of_view() {
+    let f = kit(SMALL);
+    let fl = f.floor();
+    let surfaces = [top(&f)];
+    let pos = fl.to_world(100.0, 100.0, 20.0);
+    let mut pa = Particles::new(3, 600);
+    pa.emit(0.0, pos, "sparks", &crate::fx::Emit::default());
+    let mut bu = Bursts::new(3, 7.0, 9.0, 2);
+    bu.add(0.0, pos, [255.0, 200.0, 120.0], 1.5, None, true);
+    for v in [middle(&f), f.ortho_view((100.0, 100.0), 1.6, (0.0, 0.0))] {
+        let s = v.to_screen(100.0, 100.0, 20.0);
+        let near = |a: &Rgb8, b: &Rgb8| {
+            let mut n = 0;
+            for y in 0..crate::config::H {
+                for x in 0..crate::config::W {
+                    if a.px(x, y) != b.px(x, y) {
+                        assert!(
+                            (x as f64 - s.0).hypot(y as f64 - s.1) < 120.0,
+                            "({x}, {y}) far from {s:?}"
+                        );
+                        n += 1;
+                    }
+                }
+            }
+            n
+        };
+        let draw = |particles, bursts, fringes: &[(f64, f64, f64, f64, f64)]| {
+            f.draw(
+                &Shot {
+                    particles,
+                    bursts,
+                    fringes,
+                    ..shot(&f, v.clone(), &surfaces, &[], PostNow::default())
+                },
+                &Paint,
+            )
+            .img
+        };
+        let none = draw(None, None, &[]);
+        assert!(near(&draw(Some((&pa, 0.15)), None, &[]), &none) > 10, "particles");
+        assert!(near(&draw(None, Some((&bu, 0.01)), &[]), &none) > 10, "bursts");
+        assert!(
+            near(&draw(None, None, &[(s.0, s.1, 30.0, 3.0, 1.0)]), &none) > 10,
+            "fringes"
+        );
+        if v.is_ortho() {
+            // the stand-in camera puts a particle's point where the ortho view does
+            let cam = v.fx_cam();
+            for h in [0.0, 20.0, 40.0] {
+                let p = cam.wp(&[fl.to_world(130.0, 70.0, h)])[0];
+                let q = v.to_screen(130.0, 70.0, h);
+                assert!((p.0 - q.0).abs() < 0.01 && (p.1 - q.1).abs() < 0.01, "{p:?} {q:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn held_sign_holds_the_name_over_the_head() {
+    let mut img = Rgb8::new(crate::config::W, crate::config::H, 3);
+    fx::held_sign(&mut img, "@fan", (180.0, 300.0), 4.0, [180.0, 60.0, 60.0], [1.0; 3]);
+    let mut above = 0;
+    for y in 0..crate::config::H {
+        for x in 0..crate::config::W {
+            if img.px(x, y) != [0, 0, 0] {
+                assert!(y < 310, "({x}, {y})");
+                above += usize::from(y < 296);
+            }
+        }
+    }
+    assert!(above > 100, "{above}");
+}
+
+#[test]
+fn effects_draw_the_same_bytes_on_four_threads() {
+    let f = kit8(SMALL, KitOptions::default());
+    let fl = f.floor();
+    let (surfaces, solids) = raised_stage(&f);
+    let sh: Vec<Shatter> = (0..3)
+        .map(|k| {
+            Shatter::new(
+                k,
+                (70.0 + 30.0 * k as f64, 120.0, 60.0),
+                fl,
+                &raised,
+                Some((0.0, 0.0, 200.0, 200.0)),
+            )
+        })
+        .collect();
+    let mut fls = Flares::new(4, 3.0);
+    fls.add(
+        0.0,
+        fl.to_world(100.0, 100.0, 60.0),
+        [255.0, 40.0, 200.0],
+        2.0,
+        1.0,
+        0.03,
+        0.25,
+        1.0,
+    );
+    let mut pa = Particles::new(5, 600);
+    pa.emit(
+        0.0,
+        fl.to_world(90.0, 110.0, 60.0),
+        "glass",
+        &crate::fx::Emit::default(),
+    );
+    let mut bu = Bursts::new(3, 7.0, 9.0, 2);
+    bu.add(
+        0.0,
+        fl.to_world(110.0, 120.0, 60.0),
+        [255.0, 200.0, 120.0],
+        1.5,
+        None,
+        true,
+    );
+    let pts: Vec<(f64, f64, f64)> = (0..20).map(|i| (20.0 + 8.0 * i as f64, 170.0, 30.0)).collect();
+    let quad = [
+        (60.0, 60.0, 40.0),
+        (140.0, 60.0, 40.0),
+        (140.0, 60.0, 100.0),
+        (60.0, 60.0, 100.0),
+    ];
+    let fx_hooks = Over::new(|arr: &mut Img<f32>, view: &View| {
+        fx::sparks(arr, view, (100.0, 120.0, 60.0), 0.05, 3, SPARK, true);
+        fx::trail(arr, view, &pts, 20.0, [80.0, 140.0, 255.0], 0.8);
+    });
+    struct All<'a, F: Fn(&mut Img<f32>, &View) + Sync>(&'a Over<F>, [(f64, f64, f64); 4]);
+    impl<F: Fn(&mut Img<f32>, &View) + Sync> Hooks for All<'_, F> {
+        fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
+            Paint.surface(key, px, out);
+        }
+        fn items(&self, _view: &View) -> Vec<Item> {
+            vec![Item {
+                at: (100.0, 61.0, 70.0),
+                key: 0,
+            }]
+        }
+        fn draw_item(&self, _item: &Item, fr: &mut Frame, view: &View, _rig: &Rig) {
+            fx::led_panel(fr, view, self.1, "WIN", 20, 1, LIT, OFF);
+        }
+        fn over_world(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, view: &View, _drawn: &[DrawnBall]) {
+            (self.0.over)(arr, view);
+        }
+    }
+    let hooks = All(&fx_hooks, quad);
+    let views: Vec<View> = (0..8)
+        .map(|i| {
+            if i % 2 == 0 {
+                f.view((100.0, 110.0), 0.8 + 0.2 * i as f64, 5.0 * i as f64, (0.5, -0.5))
+            } else {
+                f.ortho_view((100.0, 110.0), 1.0 + 0.2 * i as f64, (1.0, 0.0))
+            }
+        })
+        .collect();
+    let draw = |i: usize| {
+        let pops: Vec<(&Shatter, f64, [f64; 3])> =
+            sh.iter().map(|s| (s, 0.1 * i as f64, [200.0, 80.0, 120.0])).collect();
+        let t = 0.05 + 0.04 * i as f64;
+        f.draw(
+            &Shot {
+                shatters: &pops,
+                flares: Some((&fls, t)),
+                particles: Some((&pa, t)),
+                bursts: Some((&bu, 0.01 * i as f64)),
+                fringes: &[(150.0, 300.0, 20.0, 2.0, 0.8)],
+                ..shot(&f, views[i].clone(), &surfaces, &solids, PostNow::default())
+            },
+            &hooks,
+        )
+        .img
+        .data
+    };
+    let once: Vec<Vec<u8>> = (0..views.len()).map(draw).collect();
+    let mut threaded: Vec<(usize, Vec<u8>)> = std::thread::scope(|s| {
+        let jobs: Vec<_> = (0..4)
+            .map(|w| {
+                let draw = &draw;
+                let n = views.len();
+                s.spawn(move || {
+                    (0..n)
+                        .rev()
+                        .filter(|i| i % 4 == w)
+                        .map(|i| (i, draw(i)))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        jobs.into_iter().flat_map(|j| j.join().expect("a thread")).collect()
+    });
+    threaded.sort_by_key(|(i, _)| *i);
+    for (i, data) in threaded {
+        assert!(data == once[i], "shot {i} differs on another thread");
+    }
 }

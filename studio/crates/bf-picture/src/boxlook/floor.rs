@@ -64,6 +64,10 @@ impl Floor {
     }
 }
 
+/// How far above an ortho view's camera its stand-in perspective camera for Boxing's effects stands, world units
+/// ([`View::fx_cam`]).
+const STAND_IN: f64 = 10_000.0;
+
 /// One frame's camera: Boxing's perspective [`Cam`] looking at a floor point ([`Kit::view`]), or a straight-down
 /// orthographic camera ([`Kit::ortho_view`]).
 #[derive(Clone, Debug, PartialEq)]
@@ -276,6 +280,20 @@ impl View {
     /// The camera's axes: right, up, forward (`cam.m`).
     pub(super) fn axes(&self) -> [V3; 3] {
         self.cam.m
+    }
+
+    /// A perspective camera for Boxing's effects that need one (`Particles::draw`, `Bursts::draw`): the view's own;
+    /// for an ortho view, the same camera raised [`STAND_IN`] world units with its focal length scaled so the floor's
+    /// top (world height 0) maps exactly as the ortho view maps it. A point `y` world units over the floor's top lands
+    /// `y / (STAND_IN + top - y)` of its distance from the centre too far out (about 0.02 px at the screen's edge a
+    /// world unit up), and a particle's size is the ortho view's to the same part.
+    pub(super) fn fx_cam(&self) -> Cam {
+        let mut cam = self.cam.clone();
+        if self.ortho.is_some() {
+            cam.pos[1] += STAND_IN;
+            cam.f *= cam.pos[1];
+        }
+        cam
     }
 }
 

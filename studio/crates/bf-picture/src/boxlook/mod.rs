@@ -31,11 +31,16 @@
 //!    hooks' items ([`Hooks::items`]) and the glass balls ([`Ball`], each at its centre: Boxing's ball pixels with a
 //!    depth test against what is already drawn, so a ball behind a stage's front, under a floor or behind a wall is
 //!    hidden where they cover it).
-//! 4. [`Hooks::over_world`].
+//! 4. [`Hooks::over_world`] (where a game draws its [`fx::sparks`] and [`fx::trail`]s), the shatters' glass
+//!    ([`Shot::shatters`], [`Shatter`]), the particles ([`Shot::particles`], lit by the attack lights).
 //! 5. The post chain ([`PostNow`]): lens (if on), glows (the rig's beat glows, each glowing ball's glow as Boxing's,
-//!    [`Hooks::glows`]), [`Hooks::air`], clip, bloom (225, 0.22), grade (0.18, 1.18), tint, vignette (0.45, 0.55,
-//!    0.5, 0.47) x top scrim (0.45, 100, 90).
-//! 6. [`Hooks::after_grade`]; cut to bytes.
+//!    [`Hooks::glows`]), the spot's beam from its can ([`PostNow::beam`], a perspective view only), [`Hooks::air`],
+//!    clip, bloom (225, 0.22), grade (0.18, 1.18), tint, vignette (0.45, 0.55, 0.5, 0.47) x top scrim (0.45, 100,
+//!    90).
+//! 6. [`Hooks::after_grade`], the bursts ([`Shot::bursts`]), the fringes ([`Shot::fringes`]); cut to bytes.
+//!
+//! The attack lights ([`Shot::flares`]) join the rig's point lights for the whole frame (the surfaces, the solids,
+//! the hooks' rig), as Boxing's join its lights.
 //!
 //! # Views
 //!
@@ -70,9 +75,13 @@
 //! are not depth-tested: as in Boxing, the painter's order alone puts a ball dropped among them over the people
 //! behind it and under the people in front.
 //!
-//! Still to join (the kit's later tasks): the shatters,
-//! sparks, particles, attack lights, bursts, fringes and the spot's beam. Their inputs are in [`Shot`] already; a
-//! frame given any of them draws it without them.
+//! # Effects
+//!
+//! [`fx`] has Boxing's spray of sparks ([`fx::sparks`], the spray Boxing's spark pass draws per event), its K.O.
+//! shatter at any point and time over any ground ([`Shatter`]: Boxing's flight, the shards landing on the ground the
+//! game gives under each point and bouncing off the sides of higher ground and off its walls), a trail of light
+//! ([`fx::trail`]), an LED face ([`fx::led_panel`]), a requester's held sign ([`fx::held_sign`]) and the backdrop
+//! ([`fx::sky_wall`]). Boxing's spot's beam ([`PostNow::beam`]) is Boxing's own (`ring::frame::spot_beam`).
 //!
 //! Determinism is Boxing's: `bf_core::dmath` for every sine, cosine, logarithm, exponential and `hypot`; `f64::sqrt`
 //! (correctly rounded, as Boxing's canvas pass and `v3::norm` use it) for square roots; no `HashMap` iteration;
@@ -94,7 +103,7 @@ use bf_core::grid::Grid;
 
 pub use self::crowd::{CrowdNow, MAX_ROW_PLACES, Person, crowd_rows, side_tone};
 pub use self::floor::{Floor, FloorSpec, View};
-pub use self::fx::Shatter;
+pub use self::fx::{Shard, Shatter};
 pub use self::glass::{Ball, BallArt};
 pub use self::post::PostNow;
 pub use self::rig::{Rig, Spot};
@@ -240,7 +249,14 @@ impl Kit {
     /// The frame (see the module's "The frame's order"). Pure: the same shot gives the same bytes on any thread.
     pub fn draw(&self, shot: &Shot<'_>, hooks: &dyn Hooks) -> Drawn {
         let view = &shot.view;
-        let l: Lights = shot.rig.lights(view);
+        // the attack lights join the rig as point lights (Boxing's `lights`: `FL.apply(L, tc)` after the base rig);
+        // the people take them through their tint instead (see "The crowd")
+        let mut rig = shot.rig.clone();
+        if let Some((fl, tc)) = shot.flares {
+            rig.points.extend(fl.at(tc));
+        }
+        let rig = rig;
+        let l: Lights = rig.lights(view);
         let mut fr = Frame::new(self.opts.bg);
         // ---------------- backdrop, surfaces (per pixel)
         let (mut arr, mut depth) = (fr.array(), fr.depth());
@@ -280,7 +296,7 @@ impl Kit {
             .collect();
         surface::draw(
             view,
-            &shot.rig,
+            &rig,
             &l,
             shot.t,
             shot.surfaces,
@@ -339,16 +355,31 @@ impl Kit {
                 Entry::Ball(k) => drawn.extend(self.draw_ball(&mut fr, view, *k, &shot.balls[*k])),
                 Entry::Face(si, fi) => solid::draw_face(&mut fr, view, &l, &shot.solids[*si], &world_faces[*si][*fi]),
                 Entry::Person(j) => self.draw_person(&mut fr, shot, &crowd, *j),
-                Entry::Item(item) => hooks.draw_item(item, &mut fr, view, &shot.rig),
+                Entry::Item(item) => hooks.draw_item(item, &mut fr, view, &rig),
             }
         }
-        // ---------------- over the world
+        // ---------------- over the world: the game's effects, the shatters' glass, the particles
         let (mut arr, mut depth) = (fr.array(), fr.depth());
         hooks.over_world(&mut arr, &mut depth, view, &drawn);
+        for &(sh, since, col) in shot.shatters {
+            fx::draw_shatter(&mut arr, &depth, view, sh, since, col);
+        }
+        if let Some((pa, tc)) = shot.particles {
+            // attack lights colour the particles too: light = lambda P: 1.0 + 0.6 * FL.tint(P, tc_)
+            let light = |pts: &[V3]| -> Vec<V3> {
+                match shot.flares {
+                    Some((fl, tf)) => fl.tint(pts, tf, 1.0).iter().map(|c| c.map(|v| 1.0 + 0.6 * v)).collect(),
+                    None => vec![[1.0; 3]; pts.len()],
+                }
+            };
+            if let Some(new) = pa.draw(&arr, &view.fx_cam(), tc, Some(&light)) {
+                arr = new;
+            }
+        }
         fr.set_array(&arr, Some(&depth));
         drop((arr, depth));
         // ---------------- the post chain
-        let img = post::chain(self, &mut fr, shot, hooks, &drawn);
+        let img = post::chain(self, &mut fr, shot, &rig, hooks, &drawn, &mut report);
         Drawn {
             img,
             balls: drawn,
@@ -370,17 +401,20 @@ pub struct Shot<'a> {
     pub crowd: CrowdNow,
     /// The balls: each drawn in the painter, its spot shadow and contact shadow on the surfaces under it.
     pub balls: &'a [Ball],
-    /// Shatters on screen: the shatter, its shard time, the ball's colour. (Not drawn yet: the effects task.)
+    /// Shatters on screen: the shatter, its shard time (`since` of [`Shatter::parts_at`]), the ball's colour (0-255):
+    /// each shard drawn as Boxing's glass over the world, after [`Hooks::over_world`].
     pub shatters: &'a [(&'a Shatter, f64, [f64; 3])],
-    /// Attack lights (`fx::Flares`) at their clock: they tint the people, as in Boxing (`1 + 0.9 FL.tint(heads)`).
-    /// (They join the rig with the effects task.)
+    /// Attack lights (`fx::Flares`) at their clock: they join the rig as point lights for the surfaces, the solids
+    /// and [`Hooks::surface_light`] and [`Hooks::draw_item`]'s rig (Boxing's `FL.apply(L, tc)`), and tint the people
+    /// (`1 + 0.9 FL.tint(heads)`) and the particles (`1 + 0.6 FL.tint(P)`), as in Boxing.
     pub flares: Option<(&'a Flares, f64)>,
-    /// Particles (`fx::Particles`) at their clock. (Not drawn yet: the effects task.)
+    /// Particles (`fx::Particles`) at their clock, drawn over the world after the shatters (Boxing's
+    /// `FX.pa.draw(arr, cam, tc, light)`; in an ortho view through [`View`]'s stand-in perspective camera).
     pub particles: Option<(&'a Particles, f64)>,
-    /// Impact bursts (`fx::Bursts`) at their clock, after the grade. (Not drawn yet: the effects task.)
+    /// Impact bursts (`fx::Bursts`) at their clock, after the grade and [`Hooks::after_grade`] (Boxing's
+    /// `post_fx`).
     pub bursts: Option<(&'a Bursts, f64)>,
-    /// Fringe spots after the grade: (screen x, y, radius, px, strength) (`fx::warp::fringe`). (Not drawn yet: the
-    /// effects task.)
+    /// Fringe spots after the grade and the bursts: (screen x, y, radius, px, strength) (`fx::warp::fringe`).
     pub fringes: &'a [(f64, f64, f64, f64, f64)],
     pub post: PostNow,
 }
