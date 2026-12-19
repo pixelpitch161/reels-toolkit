@@ -26,9 +26,11 @@
 //!    each with its own soft edge; the balls' contact shadows), then [`Hooks::surface_overlay`].
 //! 3. The painter, far to near (a stable sort on camera depth): the solids' faces facing the camera (each sorted at
 //!    its centre, each pixel depth-tested against what the frame holds, so a nearer surface or face hides it and a
-//!    surface wins a tie, and its depth written for what comes later), the hooks' items ([`Hooks::items`]) and the
-//!    glass balls ([`Ball`], each at its centre: Boxing's ball pixels with a depth test against what is already
-//!    drawn, so a ball behind a stage's front, under a floor or behind a wall is hidden where they cover it).
+//!    surface wins a tie, and its depth written for what comes later), the people ([`Person`], each at its head's
+//!    depth less 0.3 world units as Boxing sorts its crowd, drawn by Boxing's own person: see "The crowd"), the
+//!    hooks' items ([`Hooks::items`]) and the glass balls ([`Ball`], each at its centre: Boxing's ball pixels with a
+//!    depth test against what is already drawn, so a ball behind a stage's front, under a floor or behind a wall is
+//!    hidden where they cover it).
 //! 4. [`Hooks::over_world`].
 //! 5. The post chain ([`PostNow`]): lens (if on), glows (the rig's beat glows, each glowing ball's glow as Boxing's,
 //!    [`Hooks::glows`]), [`Hooks::air`], clip, bloom (225, 0.22), grade (0.18, 1.18), tint, vignette (0.45, 0.55,
@@ -53,7 +55,18 @@
 //! also darkens the surface right under it by `0.5 x (1 - gap / (contact_fade r))`, gone once it is
 //! [`KitOptions::contact_fade`] radii clear.
 //!
-//! Still to join (the kit's later tasks): the crowd, the shatters,
+//! # The crowd
+//!
+//! [`crowd_rows`] stands people in rows as Boxing's stands do; [`Shot::people`] can hold any people the game
+//! places. Each is drawn by Boxing's own drawing of one person of its original arena's crowd (body, head, rim
+//! light, arms, phone, flashbulb), its head 0.15 world units across at its depth, hopping on the kit's beat
+//! ([`CrowdNow`]). People are lit as Boxing's are: the body is its shirt x [`Person::tone`] x the rig's
+//! [`Rig::spill`] x `(1 + 0.9 tint)`, the tint being the attack lights' ([`Shot::flares`]) at the head; Boxing's
+//! side lights reach its crowd through the tone ([`side_tone`]), not as point lights. People write no depth and
+//! are not depth-tested: as in Boxing, the painter's order alone puts a ball dropped among them over the people
+//! behind it and under the people in front.
+//!
+//! Still to join (the kit's later tasks): the shatters,
 //! sparks, particles, attack lights, bursts, fringes and the spot's beam. Their inputs are in [`Shot`] already; a
 //! frame given any of them draws it without them.
 //!
@@ -75,7 +88,7 @@ mod tests;
 
 use bf_core::grid::Grid;
 
-pub use self::crowd::{CrowdNow, Person};
+pub use self::crowd::{CrowdNow, Person, crowd_rows, side_tone};
 pub use self::floor::{Floor, FloorSpec, View};
 pub use self::fx::Shatter;
 pub use self::glass::{Ball, BallArt};
@@ -280,6 +293,7 @@ impl Kit {
         // ---------------- the painter, far to near
         enum Entry {
             Face(usize, usize),
+            Person(usize),
             Item(Item),
             Ball(usize),
         }
@@ -290,6 +304,11 @@ impl Kit {
                     entries.push((view.world_depth(f.ctr), Entry::Face(si, fi)));
                 }
             }
+        }
+        // the people, at their heads less 0.3 (`items.append((d - 0.3, ('person', j)))`)
+        let crowd = self.crowd(shot);
+        for j in 0..shot.people.len() {
+            entries.push((crowd.sort_depth(j), Entry::Person(j)));
         }
         for item in hooks.items(view) {
             let (x, y, h) = item.at;
@@ -315,6 +334,7 @@ impl Kit {
             match e {
                 Entry::Ball(k) => drawn.extend(self.draw_ball(&mut fr, view, *k, &shot.balls[*k])),
                 Entry::Face(si, fi) => solid::draw_face(&mut fr, view, &l, &shot.solids[*si], &world_faces[*si][*fi]),
+                Entry::Person(j) => self.draw_person(&mut fr, shot, &crowd, *j),
                 Entry::Item(item) => hooks.draw_item(item, &mut fr, view, &shot.rig),
             }
         }
@@ -341,15 +361,15 @@ pub struct Shot<'a> {
     pub rig: Rig,
     pub surfaces: &'a [Surface],
     pub solids: &'a [Solid],
-    /// The crowd. (Not drawn yet: the kit's crowd task draws them.)
+    /// The crowd, drawn in the painter (see the module's "The crowd").
     pub people: &'a [Person],
     pub crowd: CrowdNow,
     /// The balls: each drawn in the painter, its spot shadow and contact shadow on the surfaces under it.
     pub balls: &'a [Ball],
     /// Shatters on screen: the shatter, its shard time, the ball's colour. (Not drawn yet: the effects task.)
     pub shatters: &'a [(&'a Shatter, f64, [f64; 3])],
-    /// Attack lights (`fx::Flares`) at their clock: they join the rig and tint the people, as in Boxing. (Not
-    /// drawn yet: the effects task.)
+    /// Attack lights (`fx::Flares`) at their clock: they tint the people, as in Boxing (`1 + 0.9 FL.tint(heads)`).
+    /// (They join the rig with the effects task.)
     pub flares: Option<(&'a Flares, f64)>,
     /// Particles (`fx::Particles`) at their clock. (Not drawn yet: the effects task.)
     pub particles: Option<(&'a Particles, f64)>,

@@ -1951,3 +1951,403 @@ fn shadows_and_lit_surfaces_draw_the_same_bytes_on_four_threads() {
         assert!(data == once[i], "shot {i} differs on another thread");
     }
 }
+
+// ---------------------------------------------------------------- crowd figures (task 3)
+
+/// A stage-like floor (400 x 400 units, a ball 20 units: 12 world units square).
+const FIELD: FloorSpec = FloorSpec {
+    size: (400.0, 400.0),
+    ball_r: 20.0,
+};
+
+/// The crowd block of the crowd tests: six rows across the field's front half, on the floor's top.
+fn block(kit: &Kit) -> Vec<Person> {
+    let f = kit.floor();
+    crowd_rows(7, 40.0, 360.0, 190.0, 18.0, 0.0, 0.0, 6, f, &|x| side_tone(SIDES, f, x))
+}
+
+/// A shot of the field with `people` and `balls` at time `t`.
+fn crowd_shot<'a>(
+    kit: &Kit,
+    surfaces: &'a [Surface],
+    solids: &'a [Solid],
+    people: &'a [Person],
+    balls: &'a [Ball],
+    t: f64,
+) -> Shot<'a> {
+    Shot {
+        t,
+        rig: kit.rig(SIDES, t),
+        people,
+        balls,
+        ..shot(kit, middle(kit), surfaces, solids, PostNow::default())
+    }
+}
+
+#[test]
+fn crowd_rows_gives_the_same_people_for_the_same_seed_in_boxings_rows() {
+    let f = kit(FIELD);
+    let fl = f.floor();
+    let tone = |_x: f64| [1.0, 1.0, 1.0];
+    let a = crowd_rows(11, 0.0, 400.0, 100.0, 20.0, 0.0, 5.0, 4, fl, &tone);
+    let b = crowd_rows(11, 0.0, 400.0, 100.0, 20.0, 0.0, 5.0, 4, fl, &tone);
+    let c = crowd_rows(12, 0.0, 400.0, 100.0, 20.0, 0.0, 5.0, 4, fl, &tone);
+    assert_eq!(a, b);
+    assert_ne!(a, c);
+    // 0.40 world units apart: 400 units of 0.03 world units each hold 30 places a row; one in ten left out
+    let places = 4 * 30;
+    assert!(a.len() < places && a.len() > places * 3 / 4, "{} of {places}", a.len());
+    for (j, row) in [(0usize, 100.0), (1, 120.0), (2, 140.0), (3, 160.0)] {
+        let p: Vec<&Person> = a.iter().filter(|p| p.at.1 == row).collect();
+        assert!(!p.is_empty(), "row {j}");
+        for q in &p {
+            assert_eq!(q.at.2, 5.0 * j as f64);
+            assert!((0.92..1.1).contains(&q.ht) && (0.0..1.0).contains(&q.ph) && q.shirt < scene::CROWD_COLS.len());
+            // its place, give or take Boxing's jitter (0.035 radians at the front row: 0.23 world units)
+            let place = (q.at.0 / (0.40 / fl.scale()) - 0.25 - 0.5 * (j % 2) as f64).round();
+            let off = (q.at.0 - (place + 0.25 + 0.5 * (j % 2) as f64) * 0.40 / fl.scale()) * fl.scale();
+            assert!(off.abs() <= 0.035 * (scene::STAND_R0 + 0.42) + 1e-9, "{off}");
+        }
+    }
+    // the tone is asked at each person's x
+    let toned = crowd_rows(11, 0.0, 400.0, 100.0, 20.0, 0.0, 5.0, 4, fl, &|x| [x, 0.0, 0.0]);
+    assert!(toned.iter().all(|p| p.tone[0] == p.at.0));
+    // a row that holds nobody, and none at all
+    assert!(crowd_rows(1, 10.0, 5.0, 0.0, 1.0, 0.0, 0.0, 3, fl, &tone).is_empty());
+    assert!(crowd_rows(1, 0.0, 400.0, 0.0, 1.0, 0.0, 0.0, 0, fl, &tone).is_empty());
+}
+
+#[test]
+fn side_tone_is_boxings_crowd_tint() {
+    let p = boxing_picture().ctx();
+    let sides: [[u8; 3]; 2] = std::array::from_fn(|k| p.col[k].map(|c| c as u8));
+    assert!(
+        p.col.iter().all(|c| c.iter().all(|v| v.fract() == 0.0)),
+        "whole colours"
+    );
+    let f = kit(FIELD);
+    let fl = f.floor();
+    // world x -1.5 and +1.5 on this floor (12 world units across: 0.03 a unit)
+    let (left, right) = (200.0 - 1.6 / fl.scale(), 200.0 + 1.6 / fl.scale());
+    assert_eq!(side_tone(sides, fl, left), p.crowd_tint[0]);
+    assert_eq!(side_tone(sides, fl, right), p.crowd_tint[1]);
+    assert_eq!(side_tone(sides, fl, 200.0), [1.0, 0.92, 1.0]);
+}
+
+#[test]
+fn a_persons_head_is_over_where_they_stand_and_its_size_follows_the_depth() {
+    let f = kit(FIELD);
+    let fl = f.floor();
+    let people = [
+        Person {
+            at: (200.0, 120.0, 0.0),
+            shirt: 1,
+            tone: [1.0; 3],
+            ph: 0.5,
+            ht: 1.0,
+        },
+        Person {
+            at: (180.0, 300.0, 10.0),
+            shirt: 2,
+            tone: [1.0; 3],
+            ph: 0.5,
+            ht: 1.1,
+        },
+    ];
+    let surfaces = [top(&f)];
+    // t = 0.3 is off the beat (120 bpm): nobody hops
+    let shot = crowd_shot(&f, &surfaces, &[], &people, &[], 0.3);
+    let v = &shot.view;
+    let c = f.crowd(&shot);
+    let mut rhs = Vec::new();
+    for (j, q) in people.iter().enumerate() {
+        let p = f.pose(&shot, &c, j).expect("on screen");
+        let h = q.at.2 + 0.55 * q.ht / fl.scale();
+        let s = v.to_screen(q.at.0, q.at.1, h);
+        assert!(
+            (p.x - s.0).abs() < 1e-9 && (p.y - s.1).abs() < 1e-9,
+            "{:?} {s:?}",
+            (p.x, p.y)
+        );
+        // 0.15 world units: Boxing's `0.15 cam.f / depth`
+        let want = 0.15 * v.cam().expect("a perspective view").f / v.depth(q.at.0, q.at.1, h);
+        assert!((p.rh - want).abs() < 1e-9, "{} {want}", p.rh);
+        rhs.push(p.rh);
+    }
+    // the nearer person's head is larger
+    assert!(rhs[1] > rhs[0] * 1.1, "{rhs:?}");
+    // and it is drawn there: the head's colour (body x 0.62) at its point before the post chain
+    let g = grab(&f, &shot);
+    let p = f.pose(&shot, &c, 1).expect("on screen");
+    let i = (p.y as usize) * crate::config::W + p.x as usize;
+    let want = p.body.map(|v| (v * 0.62) as u8 as f32);
+    assert_eq!(&g.0.data[i * 3..i * 3 + 3], &want, "the head's pixel");
+    // a person behind the camera, or off the screen, is not drawn
+    let away = [Person {
+        at: (200.0, 2000.0, 0.0),
+        ..people[0].clone()
+    }];
+    let shot = crowd_shot(&f, &surfaces, &[], &away, &[], 0.3);
+    assert!(f.pose(&shot, &f.crowd(&shot), 0).is_none());
+}
+
+#[test]
+fn people_hop_on_the_beat_half_of_them_or_all_with_all_hop() {
+    let f = kit(FIELD);
+    let people = block(&f);
+    let surfaces = [top(&f)];
+    let ys = |t: f64, now: CrowdNow| -> Vec<f64> {
+        let shot = Shot {
+            crowd: now,
+            ..crowd_shot(&f, &surfaces, &[], &people, &[], t)
+        };
+        let c = f.crowd(&shot);
+        (0..people.len())
+            .map(|j| f.pose(&shot, &c, j).map_or(f64::NAN, |p| p.y))
+            .collect()
+    };
+    // 120 bpm: a beat every 0.5 s; t = 1.0 is on beat 2, 1.3 between beats
+    let (off, on) = (ys(1.3, CrowdNow::default()), ys(1.0, CrowdNow::default()));
+    let shown: Vec<usize> = (0..people.len()).filter(|&j| off[j].is_finite()).collect();
+    assert!(shown.len() > 100, "{}", shown.len());
+    let hop: Vec<usize> = shown.iter().copied().filter(|&j| on[j] < off[j]).collect();
+    // every other person by shirt: (beat + shirt) even
+    for &j in &shown {
+        let even = (2 + people[j].shirt).is_multiple_of(2);
+        assert_eq!(hop.contains(&j), even, "person {j}");
+        if even {
+            assert_eq!(off[j] - on[j], 1.0);
+        }
+    }
+    let share = hop.len() as f64 / shown.len() as f64;
+    assert!((0.3..0.7).contains(&share), "{share}");
+    // everyone with all_hop (2 px where the head is 1.4 px or more), nobody between beats
+    let all = CrowdNow {
+        all_hop: true,
+        ..CrowdNow::default()
+    };
+    let (off_all, on_all) = (ys(1.3, all), ys(1.0, all));
+    assert!(shown.iter().all(|&j| on_all[j] < off_all[j]));
+    assert!(shown.iter().all(|&j| off_all[j] == off[j]));
+}
+
+#[test]
+fn people_are_lit_by_the_rigs_spill_and_the_attack_lights() {
+    let f = kit(FIELD);
+    let fl = f.floor();
+    let people = block(&f);
+    let surfaces = [top(&f)];
+    let body = |shot: &Shot<'_>, j: usize| f.pose(shot, &f.crowd(shot), j).expect("on screen").body;
+    let base = crowd_shot(&f, &surfaces, &[], &people, &[], 0.3);
+    let j = (0..people.len())
+        .find(|&j| f.pose(&base, &f.crowd(&base), j).is_some())
+        .expect("someone on screen");
+    let b0 = body(&base, j);
+    // Boxing's body: shirt x tone x spill
+    let want: V3 = std::array::from_fn(|c| {
+        (scene::CROWD_COLS[people[j].shirt][c] * people[j].tone[c] * base.rig.spill).clamp(0.0, 255.0)
+    });
+    assert_eq!(b0, want);
+    // more spill (the winner's), brighter
+    let mut rig = base.rig.clone();
+    rig.spill = 0.76;
+    let lit = Shot {
+        rig,
+        ..crowd_shot(&f, &surfaces, &[], &people, &[], 0.3)
+    };
+    assert!(body(&lit, j).iter().zip(&b0).all(|(a, b)| a > b));
+    // a red attack light over their head reddens them; people far from it barely change
+    let q = &people[j];
+    let head = fl.to_world(q.at.0, q.at.1, q.at.2);
+    let mut fls = Flares::new(4, 3.0);
+    fls.add(
+        0.0,
+        [head[0], head[1] + 0.8, head[2]],
+        [255.0, 40.0, 40.0],
+        1.0,
+        1.0,
+        0.03,
+        0.25,
+        1.0,
+    );
+    let flared = Shot {
+        flares: Some((&fls, 0.1)),
+        ..crowd_shot(&f, &surfaces, &[], &people, &[], 0.3)
+    };
+    let b1 = body(&flared, j);
+    assert!(b1[0] > b0[0] * 1.3, "{b1:?} {b0:?}");
+    let far = (0..people.len())
+        .filter(|&k| f.pose(&base, &f.crowd(&base), k).is_some())
+        .max_by(|&a, &b| {
+            let d = |k: usize| (people[k].at.0 - q.at.0).hypot(people[k].at.1 - q.at.1);
+            d(a).total_cmp(&d(b))
+        })
+        .expect("someone");
+    let (n0, n1) = (body(&base, far), body(&flared, far));
+    assert!(n1[0] - n0[0] < (b1[0] - b0[0]) * 0.2, "{n0:?} {n1:?}");
+}
+
+/// The stage scene of the crowd tests: a raised block at the back (its top a surface), the crowd's rows in front of
+/// it on the field, one ball among the rows.
+fn stage(kit: &Kit) -> ([Surface; 2], [Solid; 1]) {
+    let surfaces = [
+        Surface {
+            key: 0,
+            h: 0.0,
+            rect: None,
+            step: 6.0,
+        },
+        Surface {
+            key: 1,
+            h: 40.0,
+            rect: Some((80.0, 60.0, 320.0, 150.0)),
+            step: 5.0,
+        },
+    ];
+    let _ = kit;
+    let solids = [Solid::block(80.0, 60.0, 320.0, 150.0, 0.0, 40.0, [70.0, 60.0, 90.0])];
+    (surfaces, solids)
+}
+
+#[test]
+fn a_ball_among_the_rows_is_covered_by_the_nearer_people_and_covers_the_further() {
+    let f = kit(FIELD);
+    let (surfaces, solids) = stage(&f);
+    let people = block(&f);
+    let ball = [Ball::new(0, (200.0, 245.0, 20.0))];
+    let shot = |people: &[Person], balls: &[Ball]| grab(&f, &crowd_shot(&f, &surfaces, &solids, people, balls, 0.3));
+    // who is drawn after the ball (nearer in the painter) and who before
+    let base = crowd_shot(&f, &surfaces, &solids, &people, &ball, 0.3);
+    let c = f.crowd(&base);
+    let bd = base.view.depth(200.0, 245.0, 20.0);
+    let (mut front, mut back) = (Vec::new(), Vec::new());
+    for (j, q) in people.iter().enumerate() {
+        if c.sort_depth(j) < bd {
+            front.push(q.clone());
+        } else {
+            back.push(q.clone());
+        }
+    }
+    assert!(front.len() > 20 && back.len() > 20, "{} {}", front.len(), back.len());
+    let all = shot(&people, &ball);
+    let none = shot(&[], &[]);
+    let all_people = shot(&people, &[]);
+    let front_only = shot(&front, &[]);
+    let back_ball = shot(&back, &ball);
+    let n = crate::config::W * crate::config::H;
+    let col = |g: &(Img<f32>, Img<f32>, Rgb8), i: usize| g.0.data[i * 3..i * 3 + 3].to_vec();
+    let s = base.view.to_screen(200.0, 245.0, 20.0);
+    let rp = R_BALL / f.floor().scale() * base.view.px_per_unit(200.0, 245.0, 20.0);
+    let in_disc = |i: usize| {
+        let (x, y) = ((i % crate::config::W) as f64 + 0.5, (i / crate::config::W) as f64 + 0.5);
+        (x - s.0).hypot(y - s.1) < rp - 2.0
+    };
+    let is_front = |i: usize| col(&front_only, i) != col(&none, i);
+    let (mut over, mut under) = (0, 0);
+    for i in 0..n {
+        if is_front(i) {
+            // the people in front of the ball are drawn over it
+            assert_eq!(col(&all, i), col(&all_people, i), "pixel {i}");
+            over += usize::from(in_disc(i));
+        } else {
+            // elsewhere the frame is the ball drawn over the people behind it
+            assert_eq!(col(&all, i), col(&back_ball, i), "pixel {i}");
+            if in_disc(i) && col(&all_people, i) != col(&none, i) && col(&all, i) != col(&all_people, i) {
+                under += 1;
+            }
+        }
+    }
+    assert!(
+        over > 20 && under > 20,
+        "front people over the ball {over}, the ball over people behind {under}"
+    );
+    out("crowd_ball_among_rows", &all.2);
+}
+
+#[test]
+fn crowd_frames_draw_the_same_bytes_on_four_threads() {
+    let f = kit(FIELD);
+    let fl = f.floor();
+    let (surfaces, solids) = stage(&f);
+    let people = block(&f);
+    let ball = [Ball::new(0, (200.0, 245.0, 20.0))];
+    // a red and a blue attack light over the crowd
+    let mut fls = Flares::new(4, 3.0);
+    fls.add(
+        0.0,
+        fl.to_world(120.0, 230.0, 40.0),
+        [255.0, 60.0, 90.0],
+        1.6,
+        1.0,
+        0.03,
+        0.25,
+        2.0,
+    );
+    fls.add(
+        0.0,
+        fl.to_world(290.0, 260.0, 40.0),
+        [60.0, 120.0, 255.0],
+        1.6,
+        1.0,
+        0.03,
+        0.25,
+        2.0,
+    );
+    let shots: Vec<(View, CrowdNow, f64, bool)> = (0..8)
+        .map(|i| {
+            let v = if i % 4 == 3 {
+                f.ortho_view((200.0, 220.0), 1.2, (0.0, 0.0))
+            } else {
+                f.view((200.0, 220.0), 0.8 + 0.2 * i as f64, 0.0, (1.0, -1.0))
+            };
+            let now = CrowdNow {
+                wk: 0.15 * i as f64,
+                arms: if i % 2 == 0 { 1.0 } else { 0.0 },
+                all_hop: i % 3 == 0,
+                flash: (i % 2 == 1).then_some((0.95 + 0.25 * i as f64, i)),
+            };
+            (v, now, 1.0 + 0.25 * i as f64, i % 2 == 0)
+        })
+        .collect();
+    let draw = |i: usize| {
+        let (v, now, t, flared) = &shots[i];
+        let shot = Shot {
+            view: v.clone(),
+            crowd: *now,
+            flares: flared.then_some((&fls, 0.1)),
+            ..crowd_shot(&f, &surfaces, &solids, &people, &ball, *t)
+        };
+        let img = f.draw(&shot, &Paint).img;
+        if i == 0 {
+            out("crowd_under_the_lights", &img);
+        }
+        img.data
+    };
+    let once: Vec<Vec<u8>> = (0..shots.len()).map(draw).collect();
+    let mut threaded: Vec<(usize, Vec<u8>)> = std::thread::scope(|s| {
+        let jobs: Vec<_> = (0..4)
+            .map(|w| {
+                let draw = &draw;
+                let n = shots.len();
+                s.spawn(move || {
+                    (0..n)
+                        .rev()
+                        .filter(|i| i % 4 == w)
+                        .map(|i| (i, draw(i)))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        jobs.into_iter().flat_map(|j| j.join().expect("a thread")).collect()
+    });
+    threaded.sort_by_key(|(i, _)| *i);
+    for (i, data) in threaded {
+        assert!(data == once[i], "shot {i} differs on another thread");
+    }
+    // the people show: the crowd's frame is not the empty stage's
+    let empty = f
+        .draw(&crowd_shot(&f, &surfaces, &solids, &[], &ball, 1.0), &Paint)
+        .img
+        .data;
+    assert!(empty != once[0]);
+}
