@@ -1,31 +1,37 @@
-//! The balls on the page (design 5.1, 5.5, 6.2): each ball from its side's sprites at its radius through the zoom,
-//! never drawn under [`FLOOR_R`] pixels round (a wide view still shows its instrument; ruling R66), floating over the
-//! page with its shadow under it ([`super::lit`]), the target ring closing in on the aim, a pop (the ball's ring
-//! shatters in eight shards over half a beat as a quarter rest inks in at its spot; from then the rest stands there in
-//! the cover's relief, [`super::relief`]), and what happened to a ball besides damage, drawn on it while it lasts: an
-//! ice outline while it is frozen, until its skipped turn; a dome while it is shielded, until a hit breaks it (its
-//! shards fly); the charge left on it, until it goes off; the flat of a weakened shot, until it has shot; and a sharp
-//! rising where it got HP back.
+//! The balls on the page (design 5.1, 5.5, 6.2): each a glass ball the kit draws ([`glass`]: Boxing's ball with the
+//! fighter's instrument in it) at its radius through the zoom, never under [`FLOOR_R`] pixels round (a wide view still
+//! shows its instrument; ruling R66), floating over the page with its shadow under it ([`super::lit`]); the target
+//! ring closing in on the aim; a pop (the ball's ring shatters in eight shards over half a beat as a quarter rest inks
+//! in at its spot, [`pops`]; from then the rest stands there in the cover's relief, [`super::relief`]); and what
+//! happened to a ball besides damage, while it lasts. The kit's glass wears the ball's turn and two of its states: it
+//! glows while it shoots, from its aim to an eighth after its one; it is tinted ice blue while it is frozen, until its
+//! skipped turn; and it sinks into the page while it is weakened, until it has shot. The rest are drawn on it
+//! ([`marks`]): a dome while it is shielded, until a hit breaks it (its shards fly); the charge left on it, until it
+//! goes off; and a sharp rising where it got HP back.
 
 use bf_barfight::page::BALL_R;
 use bf_barfight::world::StatusKind;
 use bf_barfight::{Match, Play, Side};
 use bf_core::dmath;
 
-use super::looks::{self, Glyph, ICE, INK_COL, PAPER_COL, Pose};
-use super::{Draw, ShownBall, ring_of};
+use super::lit::HB;
+use super::looks::{self, Glyph, INK_COL, PAPER_COL, Pose};
+use super::{Draw, ring_of};
 use crate::bold::{pale, px};
+use crate::boxlook::{Ball, View};
 use crate::camera::V3;
-use crate::config::{W, ease};
+use crate::config::{W, ease, lerp};
 use crate::img::{Img, Rgb8};
 
 /// The least radius a ball is drawn at on the screen, in pixels (ruling R66): a view wide enough to show a ball smaller
 /// still draws it this big, so its instrument reads. The engine's ball stays [`BALL_R`] whatever the view.
 pub(crate) const FLOOR_R: f64 = 14.0;
+/// A frozen ball's tint over its glass and rim, a multiplier a channel: ice blue.
+const FROST: [f64; 3] = [0.78, 0.92, 1.15];
+/// How far a weakened ball sinks into the page (Boxing's `sink`: drawn smaller and darker).
+const SINK: f64 = 0.35;
 /// A dome's shine.
 const SHINE: V3 = [255.0, 252.0, 244.0];
-/// The light plate a weakened ball's flat sits on.
-const PLATE: V3 = [252.0, 249.0, 241.0];
 /// How far the target ring starts out, past its closed size, as a share of it.
 const RING_OPEN: f64 = 1.4;
 
@@ -204,11 +210,54 @@ pub(crate) fn stamp(img: &mut Rgb8, s: &Img<u8>, c: (f64, f64), k: f64) {
     }
 }
 
-/// The balls on the page at the picture's time ([`super::cards::on_page`]: not while they are on the line-up card),
-/// and what it draws of them ([`ShownBall`]): where one popped, its ring's shards flying for half a beat as its rest
-/// inks in (the relief stands the rest from then on); over them each ball standing ([`on_page`]) from its sprite at its
-/// drawn radius, with its states on it.
-pub(crate) fn draw(img: &mut Rgb8, d: &Draw) -> Vec<ShownBall> {
+/// The kit's glass ball for each ball standing on the page (`standing`, [`on_page`], in its order) through the kit's
+/// view `view`: in its side's art, its middle [`HB`] over its page point, as big as the page draws it ([`drawn_r`]);
+/// glowing while it shoots, from its turn's aim to an eighth after its one (in and out over a sixteenth); tinted
+/// [`FROST`] while it is frozen and sunk [`SINK`] into the page while it is weakened (each coming in over an eighth,
+/// as the states drawn on it do). It casts no shadow of the kit's (the lit page casts its own, close under it), and its
+/// instrument turns with its place as Boxing's does.
+pub(crate) fn glass(d: &Draw, standing: &[PageBall], view: &View) -> Vec<Ball> {
+    let (p, bar) = (d.p, d.bar());
+    let (eighth, s16) = (bar / 8.0, bar / 16.0);
+    let lives = &d.pic.scene.lives;
+    (standing.iter())
+        .map(|b| {
+            let (x, y) = b.at;
+            let glow = (d.m().turns.iter())
+                .filter(|turn| turn.ball == Some(b.ball))
+                .map(|turn| {
+                    let (t0, t1) = (turn.t_aim, turn.t_one + eighth);
+                    if (t0..t1).contains(&p) {
+                        ease((p - t0) / s16).min(ease((t1 - p) / s16))
+                    } else {
+                        0.0
+                    }
+                })
+                .fold(0.0, f64::max);
+            let state = |what: State| {
+                (lives.spans.iter())
+                    .filter(|sp| sp.ball == b.ball && sp.what == what && sp.t0 <= p && p < sp.t1)
+                    .map(|sp| ease((p - sp.t0) / eighth))
+                    .fold(0.0, f64::max)
+            };
+            let (frozen, weak) = (state(State::Frozen), state(State::Weakened));
+            Ball {
+                scale: b.r / (BALL_R * view.px_per_unit(x, y, HB)),
+                glow,
+                sink: SINK * weak,
+                tint: (frozen > 0.0).then(|| FROST.map(|c| lerp(1.0, c, frozen))),
+                shadow: false,
+                contact: false,
+                ..Ball::new(b.side.index(), (x, y, HB))
+            }
+        })
+        .collect()
+}
+
+/// The balls popping at the picture's time, drawn on the page under the balls still standing: where one popped (and
+/// stands on the page, [`super::cards::on_page`]), its ring's shards fly for half a beat as its rest inks in; from then
+/// the relief stands the rest, as big as the page makes it.
+pub(crate) fn pops(img: &mut Rgb8, d: &Draw) {
     let (m, p, z) = (d.m(), d.p, d.z());
     let lives = &d.pic.scene.lives;
     let half = d.bar() / 8.0;
@@ -219,8 +268,6 @@ pub(crate) fn draw(img: &mut Rgb8, d: &Draw) -> Vec<ShownBall> {
         else {
             continue;
         };
-        // the rest inks in on the page as the ball's ring (as drawn) shatters; then it stands in the relief, as big as
-        // the page makes it
         let u = (p - t) / half;
         if u < 1.0 {
             let c = d.at(ball.x, ball.y);
@@ -228,21 +275,6 @@ pub(crate) fn draw(img: &mut Rgb8, d: &Draw) -> Vec<ShownBall> {
             shards(img, c, drawn_r(z), d.color(ball.side), u);
         }
     }
-    let shown = on_page(d);
-    (shown.iter())
-        .map(|b| {
-            let c = d.at(b.at.0, b.at.1);
-            let sprite = d.pic.art.sprites[b.side.index()].at(b.r.round().max(0.0) as u32);
-            stamp(img, sprite, c, 1.0);
-            states(img, d, b.ball, c, b.r);
-            ShownBall {
-                ball: b.ball,
-                s: c,
-                rp: b.r,
-                on_card: false,
-            }
-        })
-        .collect()
 }
 
 /// A quarter rest inking in at a popped ball's spot `c` (its radius `r` on the screen), in ink at strength `a`.
@@ -265,8 +297,10 @@ fn shards(img: &mut Rgb8, c: (f64, f64), r: f64, col: V3, u: f64) {
     }
 }
 
-/// The ball `i`'s states at the picture's time, on it at the screen point `c` (its radius `r` on the screen).
-fn states(img: &mut Rgb8, d: &Draw, i: usize, c: (f64, f64), r: f64) {
+/// What is drawn over the ball `i`'s glass at the picture's time, the ball at the screen point `c` (its radius `r` on
+/// the screen): its dome while it is shielded, the charge left on it, its dome's shards as a hit breaks it, and a ring
+/// and a sharp rising as it gets HP back. (Its glass wears its frost and its sink, [`glass`].)
+pub(crate) fn marks(img: &mut Rgb8, d: &Draw, i: usize, c: (f64, f64), r: f64) {
     let (p, bar) = (d.p, d.bar());
     let eighth = bar / 8.0;
     let lives = &d.pic.scene.lives;
@@ -275,22 +309,8 @@ fn states(img: &mut Rgb8, d: &Draw, i: usize, c: (f64, f64), r: f64) {
     for sp in lives.spans.iter().filter(|sp| sp.ball == i && sp.t0 <= p && p < sp.t1) {
         let g = ease((p - sp.t0) / eighth);
         match sp.what {
-            State::Frozen => {
-                let w = (0.12 * r).max(2.0);
-                looks::ink_ring(img, c, r + 2.0, w, ICE, g);
-                for k in 0..6 {
-                    let a = f64::from(k) * dmath::TAU / 6.0 + 0.5;
-                    let (cos, sin) = (dmath::cos(a), dmath::sin(a));
-                    let (base, tip) = (r + 2.0, r + 2.0 + 0.4 * r * g);
-                    let wide = 0.12 * r;
-                    let spike = [
-                        (c.0 + cos * tip, c.1 + sin * tip),
-                        (c.0 + cos * base - sin * wide, c.1 + sin * base + cos * wide),
-                        (c.0 + cos * base + sin * wide, c.1 + sin * base - cos * wide),
-                    ];
-                    looks::ink_poly(img, &spike, ICE, g);
-                }
-            }
+            // the glass wears them
+            State::Frozen | State::Weakened => {}
             State::Shield => {
                 let dome = r * (1.0 + 0.32 * g);
                 px::disc(img, c, dome, pale(col), 0.28);
@@ -312,12 +332,6 @@ fn states(img: &mut Rgb8, d: &Draw, i: usize, c: (f64, f64), r: f64) {
                 };
                 looks::draw_glyph(img, glyph, pose, ticks, g);
             }
-            State::Weakened => {
-                let at = (c.0 - 0.6 * r, c.1 + 0.5 * r);
-                let k = 0.34 * r;
-                looks::ink_disc(img, at, k, PLATE, g);
-                flat(img, at, k * 0.8, g);
-            }
         }
     }
     // a dome breaking: its shards
@@ -335,21 +349,6 @@ fn states(img: &mut Rgb8, d: &Draw, i: usize, c: (f64, f64), r: f64) {
             sharp(img, (c.0 + 0.75 * r, c.1 - 0.75 * r - 0.6 * r * u), 0.45 * r, 1.0 - u);
         }
     }
-}
-
-/// A flat sign (lowered: a weaker shot) about `c`, `k` pixels from its middle to its top, in ink.
-fn flat(img: &mut Rgb8, c: (f64, f64), k: f64, a: f64) {
-    let at = |x: f64, y: f64| (c.0 + x * k, c.1 + y * k);
-    let w = (0.2 * k).max(1.0);
-    px::line(img, at(-0.3, -1.0), at(-0.3, 0.85), w, INK_COL, a);
-    let bowl = [
-        at(-0.3, 0.85),
-        at(0.35, 0.35),
-        at(0.42, 0.05),
-        at(0.15, -0.08),
-        at(-0.3, 0.2),
-    ];
-    px::polyline(img, &bowl, w, INK_COL, a);
 }
 
 /// A sharp sign (raised: HP back) about `c`, `k` pixels from its middle to its top, in paper with an ink edge.

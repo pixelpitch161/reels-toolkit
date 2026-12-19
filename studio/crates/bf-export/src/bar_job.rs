@@ -6,13 +6,14 @@
 //! `cover.png` (here the line-up card, frame 0, at the video's size), `caption.txt` and the fight file, last.
 //!
 //! What a Bar Fight has of its own is its soundtrack ([`build_bar_soundtrack`]), its picture, the page
-//! ([`build_bar_picture`]), and its checks before the render ([`checks::bar::pre_render`]): the page and the sound are
-//! checked as a boxing video's ring and sound are (the safe zone, the levels, the band, the loudness, the flashes and
-//! the loop's picture and sound; not the focus, as the page has no lens), then the beat grid and the K.O. window. As
-//! for boxing, what a check would fail is fixed first where it can be: the sound before the checks ([`fix_sound`]:
-//! the sides over the band, the loudness evened out and set, the loop point joined), the frames the checks drew at the
-//! loop point and for flashes ([`fix_frames`]); every frame goes to ffmpeg through a flash guard, the finished file is
-//! checked frame by frame for flashes, and no check stops the render ([`checks::never_stop`]).
+//! ([`build_bar_picture_at`], at the job's frames a second), and its checks before the render
+//! ([`checks::bar::pre_render`]): the page and the sound are checked as a boxing video's ring and sound are (the safe
+//! zone, the levels, the band, the loudness, the flashes and the loop's picture and sound; not the focus, as the page
+//! has no lens), then the beat grid and the K.O. window. As for boxing, what a check would fail is fixed first where it
+//! can be: the sound before the checks ([`fix_sound`]: the sides over the band, the loudness evened out and set, the
+//! loop point joined), the frames the checks drew at the loop point and for flashes ([`fix_frames`]); every frame goes
+//! to ffmpeg through a flash guard, the finished file is checked frame by frame for flashes, and no check stops the
+//! render ([`checks::never_stop`]).
 
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -21,10 +22,10 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use bf_barfight::Match;
-use bf_content::{BarSound, build_bar_picture, build_bar_soundtrack};
+use bf_content::{BarSound, build_bar_picture_at, build_bar_soundtrack};
 use bf_core::fightfile::FightFile;
 use bf_picture::config::DUR;
-use bf_picture::page::{BarArt, BarPicture};
+use bf_picture::page::BarPicture;
 
 use crate::ExportError;
 use crate::checks::{self, BandPlan, Kept, never_stop, panic_text};
@@ -187,23 +188,10 @@ impl BarJob<'_> {
     }
 }
 
-/// The picture of the match `m` under `ff` at `fps`: [`build_bar_picture`]'s, drawn as often as the video shows it.
+/// The picture of the match `m` under `ff` at `fps` frames a second ([`build_bar_picture_at`]).
 ///
 /// # Errors
-/// As [`build_bar_picture`]; or the picture code panicked at `fps` (caught here).
+/// As [`build_bar_picture_at`].
 fn picture(m: &Arc<Match>, ff: &FightFile, fps: u32) -> Result<BarPicture, ExportError> {
-    let pic = build_bar_picture(Arc::clone(m), ff)?;
-    if pic.fps() == fps {
-        return Ok(pic);
-    }
-    let art = BarArt {
-        fps,
-        ..pic.art().clone()
-    };
-    catch_unwind(AssertUnwindSafe(|| BarPicture::new(Arc::clone(m), art))).map_err(|payload| {
-        ExportError::Content(format!(
-            "This fight cannot be rendered: its picture could not be built at {fps} frames a second ({}).",
-            panic_text(payload).trim_end_matches('.')
-        ))
-    })
+    Ok(build_bar_picture_at(Arc::clone(m), ff, fps)?)
 }

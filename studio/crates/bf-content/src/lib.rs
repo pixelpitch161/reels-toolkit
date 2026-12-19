@@ -28,7 +28,7 @@ mod soundtrack;
 mod starter;
 pub mod themes;
 
-pub use bar_picture::{FighterBall, build_bar_picture};
+pub use bar_picture::{FighterBall, build_bar_picture, build_bar_picture_at};
 pub use bar_soundtrack::{
     BarLevels, BarSound, bar_fighter_buses, bar_levels, bar_match, bar_opening, build_bar_soundtrack,
 };

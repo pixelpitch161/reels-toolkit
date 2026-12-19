@@ -18,10 +18,9 @@
 //! - [`World::over_world`]: what is drawn over the page as additive light.
 //! - [`World::glows`]: the frame's glows.
 //!
-//! Until the kit draws Bar Fight, [`render`] runs the stages in the kit's frame order with Boxing's `post` and
-//! `raster` functions: the backdrop, today's layers over it ([`today`]), `over_world`, the glows (each as strong as
-//! the mood's [`Mood::glow_k`] makes it), the clip, the bloom, the grade, the vignette (the mood's) with the top scrim,
-//! and the bytes.
+//! The kit runs the stages as its hooks ([`super::world`]): the backdrop under the glass balls it draws, what lives on
+//! the page over them, `over_world`, the glows (each as strong as the mood's [`Mood::glow_k`] makes it), then Boxing's
+//! bloom, grade, vignette (the mood's) and top scrim.
 //!
 //! The light at a surface point `q` facing `n`, with its shadow and ambient occlusion (`ao`):
 //!
@@ -54,12 +53,12 @@ use super::balls::{self, PageBall};
 use super::bites::{self, EMBER_S, SINGED_INK};
 use super::camera::to_page;
 use super::relief::{BEVEL_K, Fields, INK_ALB, NOTE_H};
-use super::shots::{self, Settled};
-use super::{Draw, Mood, ShownBall, specials};
+use super::shots::Settled;
+use super::{Draw, Mood, specials};
 use crate::config::{BAYER, H, W, lerp, ss};
 use crate::img::{Img, Rgb8};
-use crate::raster::{self, Glow};
-use crate::{np, post};
+use crate::np;
+use crate::raster::Glow;
 
 /// A ball's middle over the paper: the balls float, their bottoms clear of the raised ink.
 pub(crate) const HB: f64 = 38.0;
@@ -86,12 +85,6 @@ const EYE_Z: f64 = 1400.0;
 const SIDE_GAIN: f64 = 1.1;
 /// The lit page's steps: Boxing's canvas is dithered in steps of 5.
 const STEP: f64 = 5.0;
-/// Boxing's post: the bloom's threshold and strength, the grade's contrast and saturation, the vignette's start, cap
-/// and middle's height, and the top scrim's amount, top and span (`ring/frame.rs`).
-const BLOOM: (f64, f64) = (225.0, 0.22);
-const GRADE: (f64, f64) = (0.18, 1.18);
-const VIGNETTE: (f64, f64, f64) = (0.55, 0.5, 0.47);
-const SCRIM: (f64, f64, f64) = (0.45, 100.0, 90.0);
 /// From this zoom up a pixel is sampled once; below it, twice each way where an edge crosses its footprint.
 const FINE_Z: f64 = 1.2;
 /// Where a pixel sampled twice each way takes its samples, across and down from its top left.
@@ -124,11 +117,8 @@ pub(crate) struct Emitter {
 pub(crate) struct World<'a> {
     /// The frame: the picture, the picture's time and the camera.
     pub d: &'a Draw<'a>,
-    /// The video's time, for the cards' parts of the world; `None` for the page alone.
-    #[expect(
-        dead_code,
-        reason = "no part of the world is drawn on the video's time yet: the line-up sheet will be"
-    )]
+    /// The video's time, for the cards' parts of the world (the line-up card's sheet and balls); `None` for the page
+    /// alone.
     pub card_t: Option<f64>,
     /// The mood the frame is lit in.
     pub mood: Mood,
@@ -282,12 +272,12 @@ impl<'a> World<'a> {
         out
     }
 
-    /// What is drawn over the page as additive light, into `arr`. Nothing yet: today's layers are drawn over the lit
-    /// page as they are ([`today`]).
+    /// What is drawn over the page as additive light, into `arr`. Nothing yet: today's layers are drawn over the kit's
+    /// balls as they are ([`super::world`]).
     pub(crate) fn over_world(&self, _arr: &mut Img<f32>) {}
 
-    /// The frame's glows, added to `out` at their own strength ([`render`] makes each as strong as the mood's
-    /// `glow_k`). None yet.
+    /// The frame's glows, added to `out` at their own strength (the kit's hooks make each as strong as the mood's
+    /// `glow_k`, [`super::world`]). None yet.
     pub(crate) fn glows(&self, _out: &mut Vec<Glow>) {}
 
     /// How much of the key reaches the page point (`x`, `y`): all of it within the pool's first radius round its aim,
@@ -546,54 +536,6 @@ pub(crate) fn unmarked_view(w: &World) -> Rgb8 {
 /// Whether the page point (`x`, `y`) lies on the page.
 fn on_page(x: f64, y: f64) -> bool {
     (0.0..PAGE_W).contains(&x) && (0.0..PAGE_H).contains(&y)
-}
-
-/// Today's layers, drawn over the lit page as they are drawn today, and the balls they show: the balls with their
-/// rests, pops and states; each turn still on the page's target ring, sights and shots; and the dark of a lights-out.
-pub(crate) fn today(img: &mut Rgb8, d: &Draw) -> Vec<ShownBall> {
-    let shown = balls::draw(img, d);
-    for k in d.turns() {
-        balls::ring(img, d, k);
-        specials::sights(img, d, k);
-        shots::fly(img, d, k);
-    }
-    specials::dark(img, d);
-    shown
-}
-
-/// The frame of the world `w`, 360 x 640, in the kit's order, and the balls it shows: the backdrop, today's layers
-/// over it, what is drawn over the world in light, the glows (each times the mood's `glow_k`), the clip, Boxing's bloom
-/// and grade, the mood's vignette with the top scrim, and the bytes (`np.clip(img, 0, 255).astype(np.uint8)`). The
-/// banner and the screen go on after it.
-pub(crate) fn render(w: &World) -> (Rgb8, Vec<ShownBall>) {
-    let mut arr: Img<f32> = Img::new(W, H, 3);
-    w.backdrop(&mut arr);
-    // the lit page holds whole steps of 5: its bytes are exact
-    let mut img: Rgb8 = Img::from_vec(W, H, 3, arr.data.iter().map(|&v| np::clip_u8_f32(v)).collect());
-    let shown = today(&mut img, w.d);
-    let mut arr: Img<f32> = Img::from_vec(W, H, 3, img.data.iter().map(|&v| f32::from(v)).collect());
-    w.over_world(&mut arr);
-    let mut glows = Vec::new();
-    w.glows(&mut glows);
-    for g in &mut glows {
-        g.inten *= w.mood.glow_k;
-    }
-    let mut img: Img<f64> = Img::from_vec(W, H, 3, arr.data.iter().map(|&v| f64::from(v)).collect());
-    raster::apply_glows(&mut img, &glows);
-    for v in &mut img.data {
-        *v = np::clip(*v, 0.0, 255.0);
-    }
-    let img = post::bloom(&img, BLOOM.0, BLOOM.1, None);
-    let mut img = post::grade(&img, GRADE.0, GRADE.1, 0.0, 1.0);
-    let (vig, scrim) = (
-        post::vignette(w.mood.vig, VIGNETTE.0, VIGNETTE.1, VIGNETTE.2),
-        post::top_scrim(SCRIM.0, SCRIM.1, SCRIM.2),
-    );
-    for (i, c) in img.data.iter_mut().enumerate() {
-        *c = np::clip(*c * vig.data[i / 3] * scrim.data[i / 3], 0.0, 255.0);
-    }
-    let img = Img::from_vec(W, H, 3, img.data.iter().map(|&v| np::clip_u8(v)).collect());
-    (img, shown)
 }
 
 /// The paper's normal at the page point (`x`, `y`): straight up, but leaning out over the page's outer edge.

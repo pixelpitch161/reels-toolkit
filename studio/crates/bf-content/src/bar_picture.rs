@@ -1,23 +1,25 @@
 //! From a Bar Fight match to its picture (`docs/studio/2026-12-17-bar-fight-design.md` section 6), as
-//! [`crate::build_picture`] is for a boxing fight: [`build_bar_picture`] checks the fight file against what this app
-//! has and against the match, gathers what `bf_picture::page` draws the match with ([`BarArt`]) and builds the
-//! [`BarPicture`]:
+//! [`crate::build_picture`] is for a boxing fight: [`build_bar_picture_at`] checks the fight file against what this
+//! app has and against the match, gathers what `bf_picture::page` draws the match with ([`BarArt`] and the Boxing look
+//! kit's ball art) and builds the [`BarPicture`] at a number of frames a second ([`build_bar_picture`]: at 30):
 //!
 //! - each side's name as the video writes it ([`names::drawn`]) and its roster colours;
-//! - each side's ball at every radius the page shows it at, the one drawing of a fighter's ball that the app's
-//!   corner-card portraits show too ([`FighterBall`]): the instrument's close-up (the look's own, else the model at its
-//!   roster view's yaw and roll, at 0.8 of the ball's radius; the TROMBONE turned, [`TURNED`]) in a glass ball
-//!   ([`draw_big_ball`]: the look's glass, the rim in the fighter's colour, an ink edge). The fighter wears the colour
-//!   design the file names for its corner (`picture.designs`, as in boxing): in every fight made in the Studio that
-//!   is its newest, the one the portraits show, and a file keeps the one it was made with, so its frames never change
-//!   when a design is added;
+//! - each side's glass ball as the Boxing look kit draws it on the page ([`ball_art`]: the fighter's model, roster
+//!   colours and view, its look dressed in its colour design);
+//! - each side's ball drawn ready at every radius the winner card shows it at, the one drawing of a fighter's ball
+//!   that the app's corner-card portraits show too ([`FighterBall`]): the instrument's close-up (the look's own, else
+//!   the model at its roster view's yaw and roll, at 0.8 of the ball's radius; the TROMBONE turned, [`TURNED`]) in a
+//!   glass ball ([`draw_big_ball`]: the look's glass, the rim in the fighter's colour, an ink edge). The fighter wears
+//!   the colour design the file names for its corner (`picture.designs`, as in boxing): in every fight made in the
+//!   Studio that is its newest, the one the portraits show, and a file keeps the one it was made with, so its frames
+//!   never change when a design is added;
 //! - the damage numbers' size and the request's hooks from the file (Bar Fight has one look, so the hooks come
 //!   whatever `picture.effects` says);
 //! - when the music plays the opening bar ([`bar_opening`]), so the line-up card shows each note as it sounds;
 //! - the mood the page is lit in ([`MOOD`], the one every Bar Fight is drawn in).
 //!
-//! Everything a fight file or a match can do wrong comes back as a [`ContentError`]; so does a panic while the balls
-//! are drawn or the picture is built.
+//! Everything a fight file or a match can do wrong comes back as a [`ContentError`]; so do what the kit refuses and a
+//! panic while the balls are drawn or the picture is built.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -25,6 +27,7 @@ use std::sync::Arc;
 use bf_barfight::Match;
 use bf_core::fightfile::{BarSettings, FightFile};
 use bf_core::roster::FighterCfg;
+use bf_picture::boxlook::KitError;
 use bf_picture::config::FPS;
 use bf_picture::img::Img;
 use bf_picture::look::Look;
@@ -37,7 +40,7 @@ use bf_picture::title::panels::draw_big_ball;
 use crate::bar_soundtrack::bar_opening;
 use crate::error::ContentError;
 use crate::fighters::look_for;
-use crate::picture::{fighter, panic_text, view};
+use crate::picture::{ball_art, fighter, panic_text, view};
 
 /// How lit the instrument is in the ball: the VS title card's ball at rest (`0.25 + 0.5 * flare`, with no flare).
 const GLOW: f64 = 0.25;
@@ -52,17 +55,28 @@ const TURNED: [(&str, f64, f64, u32); 1] = [("TROMBONE", 60.0, 45.0, 22)];
 const TURNED_BALL: u32 = 24;
 
 /// The picture of the Bar Fight match `m` (played with `run(.., true)`, so its shots keep their paths) under its
-/// fight file `ff`: every frame of its video at 30 fps, drawn on demand ([`BarPicture::frame`]). The picture is
-/// `Send + Sync` and a frame is a pure function of its number, so the preview and the render job draw frames in any
-/// order on any number of threads and get the same bytes on every PC.
+/// fight file `ff`: every frame of its video at 30 fps ([`build_bar_picture_at`] at [`FPS`]).
+///
+/// # Errors
+/// As [`build_bar_picture_at`].
+pub fn build_bar_picture(m: Arc<Match>, ff: &FightFile) -> Result<BarPicture, ContentError> {
+    build_bar_picture_at(m, ff, FPS)
+}
+
+/// The picture of the Bar Fight match `m` (played with `run(.., true)`, so its shots keep their paths) under its
+/// fight file `ff`: every frame of its video at `fps` frames a second, drawn on demand ([`BarPicture::frame`]). The
+/// picture is `Send + Sync` and a frame is a pure function of its number, so the preview and the render job draw
+/// frames in any order on any number of threads and get the same bytes on every PC.
 ///
 /// # Errors
 /// - [`ContentError::FightFile`]: what [`bar_opening`] refuses (what `FightFile::validate` refuses, a boxing file, an
 ///   unknown or unported theme, theme options the theme does not have), a colour design this app does not have, or
 ///   a fighter whose look is not in this app.
 /// - [`ContentError::Picture`]: the match is not this file's (another pair, or other Bar Fight settings), a
-///   fighter's model or roster view cannot be read, or the picture code panicked (caught here).
-pub fn build_bar_picture(m: Arc<Match>, ff: &FightFile) -> Result<BarPicture, ContentError> {
+///   fighter's model or roster view cannot be read, the Boxing look kit refuses a fighter's ball art (a model with no
+///   faces, [`PictureError::Mesh`]) or the balls ([`PictureError::Recording`]), or the picture code panicked (caught
+///   here).
+pub fn build_bar_picture_at(m: Arc<Match>, ff: &FightFile, fps: u32) -> Result<BarPicture, ContentError> {
     let opening = bar_opening(&m, ff)?;
     if m.names[..] != ff.fighters[..] || m.settings != ff.bar {
         let what = |names: &[String], s: &BarSettings| {
@@ -86,6 +100,7 @@ pub fn build_bar_picture(m: Arc<Match>, ff: &FightFile) -> Result<BarPicture, Co
         FighterBall::of(&m.names[0], 0, d[0])?,
         FighterBall::of(&m.names[1], 1, d[1])?,
     ];
+    let balls = [ball_art(&m.names[0], d[0])?, ball_art(&m.names[1], d[1])?];
     let built = catch_unwind(AssertUnwindSafe(|| {
         let colors = sides.each_ref().map(|s| s.cfg.color);
         let art = BarArt {
@@ -100,17 +115,29 @@ pub fn build_bar_picture(m: Arc<Match>, ff: &FightFile) -> Result<BarPicture, Co
                 .as_ref()
                 .map(|o| RequestArt::new(o, &m.names, colors.map(|c| c.map(f64::from)))),
             opening: Some(opening),
-            fps: FPS,
+            fps,
             mood: MOOD,
         };
-        BarPicture::new(m, art)
+        BarPicture::new(m, art, balls)
     }));
-    built.map_err(|payload| {
-        ContentError::Picture(PictureError::Recording(format!(
+    match built {
+        Ok(Ok(pic)) => Ok(pic),
+        Ok(Err(e)) => Err(ContentError::Picture(kit_refused(&e))),
+        Err(payload) => Err(ContentError::Picture(PictureError::Recording(format!(
             "the picture could not be built: {}",
             panic_text(payload)
-        )))
-    })
+        )))),
+    }
+}
+
+/// What the Boxing look kit refused, in words: a ball art whose model has no faces as [`PictureError::Mesh`], anything
+/// else as [`PictureError::Recording`], each naming the kit's error.
+fn kit_refused(e: &KitError) -> PictureError {
+    let said = format!("the Boxing look kit refused the picture: {e}");
+    match e {
+        KitError::Mesh(_) => PictureError::Mesh(said),
+        KitError::Floor(_) | KitError::Balls(_) => PictureError::Recording(said),
+    }
 }
 
 /// A roster fighter's ball with its instrument inside: the one drawing of it, which a Bar Fight's page shows at every

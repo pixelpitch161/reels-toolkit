@@ -13,7 +13,10 @@ use bf_core::turns::Clock;
 
 use super::camera::{WHOLE, Z_KO, Z_MAX, Z_MIN, landing, lands, to_page, to_screen};
 use super::*;
+use crate::boxlook::BallArt;
 use crate::config::{FPS, H, NF, SAFE, W};
+use crate::look::DefaultLook;
+use crate::sprite::{Face, Mesh};
 use crate::ui::{Kind, Noted};
 
 /// The tempos the sample is played at: 24, 26, 30, 32, 36, 40 and 44 bars (never 25, which has no K.O. turn).
@@ -183,9 +186,37 @@ pub(super) fn art(fps: u32) -> BarArt {
     }
 }
 
+/// The kit's ball art the tests draw with: Boxing's default look, a model of one face (a square facing the camera),
+/// in [`art`]'s plain colours, side A's then side B's.
+pub(super) fn test_balls() -> [BallArt; 2] {
+    let a = art(30);
+    [0, 1].map(|k| BallArt {
+        look: Box::new(DefaultLook),
+        mesh: Mesh {
+            faces: vec![Face {
+                p: vec![[-0.4, -0.4, 0.0], [0.4, -0.4, 0.0], [0.4, 0.4, 0.0], [-0.4, 0.4, 0.0]],
+                n: [0.0, 0.0, 1.0],
+                rgb: [230.0, 190.0, 60.0],
+                two: true,
+                emit: false,
+                gid: 2,
+                spec: 0.0,
+            }],
+        },
+        color: a.colors[k],
+        dark: a.darks[k],
+        view: (0.0, 0.0, 0.0),
+    })
+}
+
+/// The picture of the match `m` drawn with `art`, its balls the kit's [`test_balls`].
+pub(super) fn picture_of(m: Arc<Match>, art: BarArt) -> BarPicture {
+    BarPicture::new(m, art, test_balls()).expect("the test balls make a kit")
+}
+
 /// The picture of the sample's `k`th match at 30 fps.
 fn picture(k: usize) -> BarPicture {
-    BarPicture::new(Arc::new(MATCHES[k].clone()), art(30))
+    picture_of(Arc::new(MATCHES[k].clone()), art(30))
 }
 
 #[test]
@@ -453,7 +484,7 @@ fn the_hit_stop_holds_the_frame() {
         let view = pic.camera(t);
         // the page held at the one, the screen over it on the video's time
         let (mut held_page, mut log) = pic.draw(turn.t_one, view);
-        pic.screen(&mut held_page, &mut log, t, view);
+        pic.screen(&mut held_page, &mut log, t, view, None);
         assert!(pic.frame(f) == held_page, "frame {f} is not the page at the one");
         assert!(
             view.2 > zoom || (k == 0 && view.2 == zoom),
@@ -904,7 +935,7 @@ fn frames_are_pure() {
     let picks = [900, 0, 1500, 37, 900, pic.nf() - 1, 37];
     let first: Vec<Rgb8> = picks.iter().map(|&f| pic.frame(f)).collect();
     // in any order, again, and from a second picture of the same match
-    let again = BarPicture::new(Arc::new(MATCHES[3].clone()), art(30));
+    let again = picture_of(Arc::new(MATCHES[3].clone()), art(30));
     for (&f, frame) in picks.iter().zip(&first).rev() {
         assert!(pic.frame(f) == *frame && again.frame(f) == *frame, "frame {f}");
         let (logged, log) = pic.frame_logged(f);
@@ -919,8 +950,8 @@ fn frames_are_pure() {
 #[test]
 fn frame_count_follows_fps() {
     let m = Arc::new(MATCHES[4].clone());
-    assert_eq!(BarPicture::new(m.clone(), art(30)).nf(), 1830);
-    assert_eq!(BarPicture::new(m, art(60)).nf(), 3660);
+    assert_eq!(picture_of(m.clone(), art(30)).nf(), 1830);
+    assert_eq!(picture_of(m, art(60)).nf(), 3660);
 }
 
 #[test]
@@ -1228,7 +1259,7 @@ fn every_fighter_draws() {
     let (mut turns, mut forms) = (0, BTreeSet::new());
     for (i, k) in KITS.iter().enumerate() {
         let m = Arc::new(play(k, tuba, 2, TEMPOS[i % TEMPOS.len()], 3000 + i as u64));
-        let (pic, again) = (BarPicture::new(m.clone(), art(30)), BarPicture::new(m.clone(), art(30)));
+        let (pic, again) = (picture_of(m.clone(), art(30)), picture_of(m.clone(), art(30)));
         let eighth = m.clock.bar / 8.0;
         let first = turn_shots(&m).find(|turn| turn.side == Side::A && turn.play == Play::Shot);
         let fired = turn_shots(&m).filter(|turn| turn.side == Side::A && matches!(turn.play, Play::Special { .. }));
@@ -1617,60 +1648,52 @@ fn marks_sit_over_bitten_notes() {
     );
 }
 
-/// The balls as they are at the picture's time `p` through `view` (their pops and states; a rest that stands in the
-/// cover's relief is not here), alone on plain paper.
-fn balls_layer(pic: &BarPicture, p: f64, view: (f64, f64, f64)) -> Rgb8 {
-    let mut img = Img::filled(W, H, &PAPER);
-    balls::draw(&mut img, &Draw { pic, p, view });
-    img
-}
-
-/// A pop leaves a rest: once a ball's ring has shattered (half a beat after the hit that popped it) the ball's colour
-/// is gone from its spot and a quarter rest stands there, raised in ink in the cover's relief: down the spot's middle,
+/// A pop leaves a rest: before the hit that popped it the ball stands on its spot (among the balls the kit draws,
+/// [`Lit::balls`], its middle on the spot); once its ring has shattered (half a beat after the hit) the ball is gone
+/// from the frame's balls and a quarter rest stands there, raised in ink in the cover's relief: down the spot's middle,
 /// nearly every row holds the relief's ink. So it is from then on, and at the video's end the lit frame shows it dark
-/// down the spot's middle (at most [`LIT_INK`] on nearly every row); before the hit the ball is there.
+/// down the spot's middle (at most [`LIT_INK`] on nearly every row).
 #[test]
 fn pop_leaves_a_rest() {
-    let colors = art(30).colors;
     let mut pops = 0;
     for (k, m) in MATCHES.iter().enumerate() {
         let pic = picture(k);
         let end = picture_time(m, (pic.nf() - 1) as f64 / f64::from(FPS));
         for h in m.turns.iter().flat_map(|turn| &turn.hits).filter(|h| h.popped) {
             let b = &m.balls[h.ball];
-            let col = colors[b.side.index()];
             let view = (b.x, b.y, 1.0);
-            // the ball's colour on its spot (the screen's middle, the ball 22 pixels round)
-            let colour = |img: &Rgb8| {
-                let mut colour = 0;
-                for y in 298..=342 {
-                    for x in 158..=202 {
-                        let (dx, dy) = (x as f64 + 0.5 - 180.0, y as f64 + 0.5 - 320.0);
-                        colour += usize::from(dx * dx + dy * dy <= 22.0 * 22.0 && img.px(x, y) == col.as_slice());
-                    }
-                }
-                colour
-            };
             // the rows down the spot's middle with ink on them
             let rows =
                 |ink: &dyn Fn(usize, usize) -> bool| (305..=335).filter(|&y| (173..=187).any(|x| ink(x, y))).count();
-            let before = colour(&balls_layer(&pic, h.t - 1e-6, view));
-            assert!(before > 300, "{}: ball {} before its pop: {before}", name(m), h.ball);
+            // the ball on its spot, the screen's middle
+            let before = pic.lit(h.t - 1e-6, None, view);
+            assert!(
+                (before.balls.iter())
+                    .any(|s| s.ball == h.ball && bf_core::dmath::hypot(s.s.0 - 180.0, s.s.1 - 320.0) <= 1.5),
+                "{}: ball {} before its pop is not on its spot: {:?}",
+                name(m),
+                h.ball,
+                before.balls
+            );
+            let mut lit = before.img;
             for p in [h.t + m.clock.bar / 8.0, (h.t + end) / 2.0, end] {
                 let f = pic.scene.relief.at(p, [b.x - 20.0, b.y - 20.0, b.x + 20.0, b.y + 20.0]);
                 let raised = rows(&|x, y| {
                     let (px, py) = to_page(view, x as f64 + 0.5, y as f64 + 0.5);
                     f.ink(px, py)
                 });
-                let gone = colour(&balls_layer(&pic, p, view));
+                let after = pic.lit(p, None, view);
+                let gone = after.balls.iter().all(|s| s.ball != h.ball);
                 assert!(
-                    gone == 0 && raised >= 27,
-                    "{}: ball {} at {p:.3} after its pop: {gone} pixels of its colour, {raised} rows of the rest",
+                    gone && raised >= 27,
+                    "{}: ball {} at {p:.3} after its pop: {} shown, {raised} rows of the rest",
                     name(m),
-                    h.ball
+                    h.ball,
+                    if gone { "not" } else { "still" }
                 );
+                lit = after.img;
             }
-            let lit = pic.draw(end, view).0;
+            // the last frame drawn above is the video's end
             let dark = rows(&|x, y| luma(lit.px(x, y)) <= LIT_INK);
             assert!(
                 dark >= 27,
@@ -1795,7 +1818,13 @@ fn request_art(fps: u32) -> BarArt {
 
 /// The sample's `k`th match drawn with `art`.
 fn picture_with(k: usize, art: BarArt) -> BarPicture {
-    BarPicture::new(Arc::new(MATCHES[k].clone()), art)
+    picture_of(Arc::new(MATCHES[k].clone()), art)
+}
+
+/// The balls the frame at the video's time `t` shows ([`Lit::balls`]): the lit page at the picture's time with the
+/// cards' parts of the world at `t`, through the camera at `t`.
+fn shown(pic: &BarPicture, t: f64) -> Vec<ShownBall> {
+    pic.lit(picture_time(pic.record(), t), Some(t), pic.camera(t)).balls
 }
 
 /// The label `info` in the log, if there is one.
@@ -1923,6 +1952,8 @@ fn cover_frame_is_the_line_up() {
         });
         let rows = &pic.screen.cards.lineup.rows;
         assert_eq!(rows.len(), m.balls.len(), "{}", name(m));
+        let on_cover = shown(&pic, 0.0);
+        assert_eq!(on_cover.len(), rows.len(), "{}: {on_cover:?}", name(m));
         let mut above = f64::NEG_INFINITY;
         for (j, row) in rows.iter().enumerate() {
             let side = if j % 2 == 0 { m.opener } else { m.opener.other() };
@@ -1946,15 +1977,19 @@ fn cover_frame_is_the_line_up() {
             );
             assert!(y > above && y > f64::from(stamp.y1), "{}: row {j} at {y}", name(m));
             above = y;
-            // the ball on its side of the numbers, clear of them, in its side's colour
+            // the ball on its side of the numbers, clear of them, drawn by the kit on its spot as big as its row
             let r = f64::from(row.r);
             assert!(
                 (side == Side::A && x + r < f64::from(number.x0)) || (side == Side::B && x - r > f64::from(number.x1))
             );
-            assert_eq!(
-                cover.px(x as usize, y as usize),
-                &pic.art().colors[side.index()],
-                "{}: row {j}",
+            let ball = (on_cover.iter())
+                .find(|s| s.ball == row.ball)
+                .unwrap_or_else(|| panic!("{}: row {j}'s ball is not drawn", name(m)));
+            assert!(
+                ball.on_card
+                    && bf_core::dmath::hypot(ball.s.0 - x, ball.s.1 - y) <= 1e-6
+                    && (ball.rp - r).abs() <= 1e-6,
+                "{}: row {j}'s ball is drawn as {ball:?}",
                 name(m)
             );
         }
@@ -1970,25 +2005,22 @@ fn cover_frame_is_the_line_up() {
         let t = ((bar - bar / 8.0) * fps).round() / fps;
         let u = crate::config::ease((t - (bar - bar / 4.0)) / (bar / 4.0));
         assert!(u > 0.2 && u < 0.8);
-        let (img, _) = pic.at(t);
-        let flying: Vec<((f64, f64), f64, usize)> = (rows.iter())
-            .map(|row| {
-                let b = &m.balls[row.ball];
-                let (px, py) = to_screen(pic.camera(t), b.x, b.y);
-                let at = (row.at.0 + (px - row.at.0) * u, row.at.1 + (py - row.at.1) * u);
-                let r = f64::from(row.r) + (BALL_R * pic.camera(t).2 - f64::from(row.r)) * u;
-                (at, r, b.side.index())
-            })
-            .collect();
-        for (j, &((x, y), r, s)) in flying.iter().enumerate() {
-            let alone = (flying.iter().enumerate()).all(|(i, &((x2, y2), r2, _))| {
-                let (dx, dy) = (x - x2, y - y2);
-                i == j || (dx * dx + dy * dy).sqrt() > r + r2 + 2.0
-            });
-            if alone {
-                let p = img.px(x.round() as usize, y.round() as usize);
-                assert_eq!(p, &pic.art().colors[s], "{}: ball {j} is not halfway at {t}", name(m));
-            }
+        let flight = shown(&pic, t);
+        for (j, row) in rows.iter().enumerate() {
+            let b = &m.balls[row.ball];
+            let (px, py) = to_screen(pic.camera(t), b.x, b.y);
+            let (x, y) = (row.at.0 + (px - row.at.0) * u, row.at.1 + (py - row.at.1) * u);
+            let r = f64::from(row.r) + (balls::drawn_r(pic.camera(t).2) - f64::from(row.r)) * u;
+            let ball = (flight.iter())
+                .find(|s| s.ball == row.ball)
+                .unwrap_or_else(|| panic!("{}: ball {j} is not drawn at {t}", name(m)));
+            assert!(
+                ball.on_card
+                    && bf_core::dmath::hypot(ball.s.0 - x, ball.s.1 - y) <= 1e-6
+                    && (ball.rp - r).abs() <= 1e-6,
+                "{}: ball {j} is not halfway at {t}: {ball:?}, not at ({x:.2}, {y:.2}) and {r:.2} round",
+                name(m)
+            );
         }
     }
 }
@@ -2029,13 +2061,14 @@ fn the_line_up_plays_with_the_music() {
             assert_eq!(lu.vs, times.vs);
             for (j, row) in lu.rows.iter().enumerate() {
                 assert_eq!(row.note, times.notes[j], "{}: row {j}", name(m));
-                let col = pic.art().colors[m.balls[row.ball].side.index()];
-                // the number red, the ball past its radius
+                // the number red, the ball drawn past its radius
                 let lit = |t: f64| {
                     let (img, log) = pic.at(t);
                     let number = labelled(&log, &row.number).unwrap();
-                    let edge = (row.at.0.round() + f64::from(row.r) + 1.0) as usize;
-                    (reds(&img, number) > 0, img.px(edge, row.at.1.round() as usize) == col)
+                    let ball = (shown(&pic, t).into_iter())
+                        .find(|s| s.ball == row.ball && s.on_card)
+                        .unwrap_or_else(|| panic!("{}: row {j}'s ball is not on the card at {t}", name(m)));
+                    (reds(&img, number) > 0, ball.rp > f64::from(row.r) + 0.5)
                 };
                 let at = times.notes[j];
                 if at > 0.0 {

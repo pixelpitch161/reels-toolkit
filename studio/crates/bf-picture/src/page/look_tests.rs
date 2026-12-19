@@ -13,20 +13,20 @@ use bf_barfight::{Match, Side, Turn};
 use bf_core::dmath;
 use bf_core::fightfile::BarSettings;
 
-use super::balls::drawn_r;
+use super::balls::{self, drawn_r};
 use super::bites::{Bites, EMBER_S, ember};
-use super::camera::{WHOLE, to_page, to_screen};
+use super::camera::{WHOLE, Z_KO, to_page, to_screen};
 use super::hud::number_foot;
-use super::lit::{Emitter, World};
+use super::lit::{Emitter, HB, World};
 use super::relief::Relief;
-use super::tests::{MATCHES, art, luma, name, play_with};
+use super::tests::{MATCHES, art, luma, name, picture_of, play_with};
 use super::{BarArt, BarPicture, Draw, MOOD, MOOD_A, MOOD_B, Mood, cam_at, paper, picture_time};
 use crate::config::{H, W};
 use crate::img::{Img, Rgb8};
 
 /// The sample's `k`th match at 30 fps, lit by `mood`.
 fn picture_in(k: usize, mood: Mood) -> BarPicture {
-    BarPicture::new(Arc::new(MATCHES[k].clone()), BarArt { mood, ..art(30) })
+    picture_of(Arc::new(MATCHES[k].clone()), BarArt { mood, ..art(30) })
 }
 
 /// The picture time just before the match's first turn aims: the page bare but for its printed cover, the balls still
@@ -685,7 +685,7 @@ fn the_relief_reads_at_any_cover() {
                 ..BarSettings::DEFAULT
             };
             let m = play_with(trumpet, tuba, bar, 120.0, 7);
-            let pic = BarPicture::new(Arc::new(m.clone()), art(30));
+            let pic = picture_of(Arc::new(m.clone()), art(30));
             let landing = (m.turns.iter())
                 .find(|turn: &&Turn| !turn.bites.is_empty())
                 .map_or(m.clock.bar * 4.0, |turn| turn.bites[0].t);
@@ -750,13 +750,14 @@ fn the_floor_keeps_wide_balls_readable() {
     assert!((drawn_r(1.8) - 39.6).abs() < 1e-9);
     assert_eq!(BALL_R, 22.0);
     // MATCHES[0] as its balls land (every ball standing on the page): every ball is in Lit.balls where the camera puts
-    // it, 14 px round at the whole page and 30.8 at z 1.4; at the whole page its sprite is that big
+    // it, 14 px round at the whole page and 30.8 at z 1.4 with the camera on it; at the whole page it is drawn that big
     let pic = picture_in(0, MOOD);
     let (m, p) = (pic.record(), landed(&pic));
-    for (view, rp) in [(WHOLE, 14.0), ((360.0, 320.0, 1.4), 30.8)] {
-        let lit = pic.lit(p, None, view);
-        assert_eq!(lit.balls.len(), m.balls.len(), "at {view:?}: {:?}", lit.balls);
-        for (i, b) in m.balls.iter().enumerate() {
+    let whole = pic.lit(p, None, WHOLE);
+    assert_eq!(whole.balls.len(), m.balls.len(), "at the whole page: {:?}", whole.balls);
+    for (i, b) in m.balls.iter().enumerate() {
+        let close = (b.x, b.y, 1.4);
+        for (view, lit, rp) in [(WHOLE, &whole, 14.0), (close, &pic.lit(p, None, close), 30.8)] {
             let shown = (lit.balls.iter())
                 .find(|s| s.ball == i)
                 .unwrap_or_else(|| panic!("ball {i} is not shown at {view:?}"));
@@ -771,25 +772,43 @@ fn the_floor_keeps_wide_balls_readable() {
             if view != WHOLE {
                 continue;
             }
-            // its pixels in its side's colour family (the plain discs' red and blue), within its drawn radius
-            let family = |c: &[u8]| {
-                let [r, g, b] = [c[0], c[1], c[2]].map(i32::from);
-                match m.balls[i].side {
-                    Side::A => r >= g + 80 && r >= b + 80,
-                    Side::B => b >= r + 80 && b >= g + 50,
-                }
+            // its pixels, a glass ball's with the test balls' gold square for its instrument: within 3 px of its middle
+            // the instrument; from 0.45 rp to 2 px inside its edge glass tinted its side's colour (red over green and
+            // blue, or blue over red and green); in the 1.5 px inside its edge its rim, a third of it at the least as
+            // strongly coloured as the plain discs were
+            let side = m.balls[i].side;
+            let strong = |[r, g, b]: [i32; 3]| match side {
+                Side::A => r >= g + 80 && r >= b + 80,
+                Side::B => b >= r + 80 && b >= g + 50,
             };
-            let mut solid = 0;
+            let tinted = |[r, g, b]: [i32; 3]| match side {
+                Side::A => r >= g + 30 && r >= b + 30,
+                Side::B => b >= r + 30 && b >= g + 20,
+            };
+            let gold = |[r, g, b]: [i32; 3]| r >= 120 && g >= 90 && b <= 70;
+            // pixels, and of them those as wanted
+            let (mut mid, mut glass, mut rim) = ([0_usize; 2], [0_usize; 2], [0_usize; 2]);
             for y in (sy - rp - 1.0) as usize..=(sy + rp + 1.0) as usize {
                 for x in (sx - rp - 1.0) as usize..=(sx + rp + 1.0) as usize {
                     let (dx, dy) = (x as f64 + 0.5 - sx, y as f64 + 0.5 - sy);
-                    solid += usize::from(dx * dx + dy * dy <= (rp + 0.5) * (rp + 0.5) && family(lit.img.px(x, y)));
+                    let d = dmath::hypot(dx, dy);
+                    let c = lit.img.px(x, y);
+                    let c = [c[0], c[1], c[2]].map(i32::from);
+                    let (count, as_wanted) = match d {
+                        d if d <= 3.0 => (&mut mid, gold(c)),
+                        d if d >= 0.45 * rp && d < rp - 2.0 => (&mut glass, tinted(c)),
+                        d if d >= rp - 2.0 && d <= rp - 0.5 => (&mut rim, strong(c)),
+                        _ => continue,
+                    };
+                    count[0] += 1;
+                    count[1] += usize::from(as_wanted);
                 }
             }
-            let disc = dmath::PI * rp * rp;
+            let most = |[n, of]: [usize; 2]| n > 0 && of as f64 >= 0.85 * n as f64;
             assert!(
-                solid as f64 >= 0.85 * disc,
-                "ball {i} at the whole page: {solid} pixels of its colour, a disc {rp} round has {disc:.0}"
+                most(mid) && most(glass) && rim[0] > 0 && 3 * rim[1] >= rim[0],
+                "ball {i} at the whole page ({mid:?} of its middle its instrument's gold, {glass:?} of its glass \
+                 tinted its side's colour, {rim:?} of its rim the side's)"
             );
         }
     }
@@ -807,7 +826,7 @@ fn bare_page(mood: Mood, at: (f64, f64)) -> BarPicture {
     let mut m = MATCHES[0].clone();
     m.cover.clear();
     (m.balls[0].x, m.balls[0].y) = at;
-    BarPicture::new(Arc::new(m), BarArt { mood, ..art(30) })
+    picture_of(Arc::new(m), BarArt { mood, ..art(30) })
 }
 
 #[test]
@@ -996,4 +1015,105 @@ fn numbers_stand_on_the_drawn_ball() {
             );
         }
     }
+}
+
+#[test]
+fn the_kit_sees_the_page_as_the_follow_cam_does() {
+    // at z 0.5, 0.87, 1.4 and 1.8 round the centres (360, 320), (120, 500) and (615, 178), for page points across the
+    // screen (under every 30th pixel across and 40th down, the edges included), the kit's view puts a point on the
+    // paper within 1e-6 px of the follow cam (camera::to_screen) at z screen pixels a page unit (within 1e-9), and a
+    // ball's middle, HB over the paper, within 1.5 px of it
+    let pic = picture_in(0, MOOD);
+    let mut seen = 0;
+    for z in [0.5, 0.87, 1.4, 1.8] {
+        for (cx, cy) in [(360.0, 320.0), (120.0, 500.0), (615.0, 178.0)] {
+            let view = (cx, cy, z);
+            let kit = pic.kit_view(view);
+            for sy in (0..=H).step_by(40) {
+                for sx in (0..=W).step_by(30) {
+                    let (x, y) = to_page(view, sx as f64, sy as f64);
+                    let (fx, fy) = to_screen(view, x, y);
+                    let (kx, ky) = kit.to_screen(x, y, 0.0);
+                    assert!(
+                        (kx - fx).abs() <= 1e-6 && (ky - fy).abs() <= 1e-6,
+                        "{view:?}: the page point ({x:.2}, {y:.2}) is at ({kx}, {ky}) in the kit's view, ({fx}, {fy}) \
+                         in the follow cam's"
+                    );
+                    let ppu = kit.px_per_unit(x, y, 0.0);
+                    assert!((ppu - z).abs() <= 1e-9, "{view:?} at ({x:.2}, {y:.2}): {ppu} px a unit");
+                    let (hx, hy) = kit.to_screen(x, y, HB);
+                    assert!(
+                        dmath::hypot(hx - fx, hy - fy) <= 1.5,
+                        "{view:?}: a ball's middle over ({x:.2}, {y:.2}) is at ({hx:.2}, {hy:.2}), not \
+                         ({fx:.2}, {fy:.2})"
+                    );
+                    seen += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(seen, 4 * 3 * 17 * 13);
+}
+
+#[test]
+fn kit_balls_sit_where_the_page_puts_them() {
+    // MATCHES[0] at the whole page (as the balls land), at its first landing and at the K.O. close-up: every ball
+    // standing on the page (balls::on_page) whose middle the camera shows is in Lit.balls, its middle within 1.5 px of
+    // where the follow cam puts it and its radius within 0.5 px of drawn_r(z); every ball Lit.balls shows stands on the
+    // page, and no popped ball is in it
+    let pic = picture_in(0, MOOD);
+    let m = pic.record();
+    let landing = (m.turns.iter())
+        .find(|turn| !turn.hits.is_empty())
+        .expect("a turn that hit")
+        .t_one;
+    let close = (pic.cam_keys().iter())
+        .find(|k| k.z == Z_KO)
+        .expect("the K.O. close-up")
+        .t;
+    let (mut seen, mut popped) = (0, 0);
+    for (what, t, view) in [
+        ("the whole page", landed(&pic), Some(WHOLE)),
+        ("the first landing", landing, None),
+        ("the K.O. close-up", close, None),
+    ] {
+        let (p, view) = (picture_time(m, t), view.unwrap_or_else(|| pic.camera(t)));
+        let lit = pic.lit(p, None, view);
+        let standing = balls::on_page(&Draw { pic: &pic, p, view });
+        for b in &standing {
+            let (sx, sy) = to_screen(view, b.at.0, b.at.1);
+            if !((0.0..W as f64).contains(&sx) && (0.0..H as f64).contains(&sy)) {
+                continue;
+            }
+            let shown = (lit.balls.iter())
+                .find(|s| s.ball == b.ball)
+                .unwrap_or_else(|| panic!("{what}: ball {} at ({sx:.1}, {sy:.1}) is not shown", b.ball));
+            assert!(
+                !shown.on_card
+                    && dmath::hypot(shown.s.0 - sx, shown.s.1 - sy) <= 1.5
+                    && (shown.rp - drawn_r(view.2)).abs() <= 0.5,
+                "{what}: ball {} is drawn as {shown:?}, not at ({sx:.2}, {sy:.2}) and {} round",
+                b.ball,
+                drawn_r(view.2)
+            );
+            seen += 1;
+        }
+        for shown in &lit.balls {
+            assert!(
+                standing.iter().any(|b| b.ball == shown.ball),
+                "{what}: {shown:?} is shown but does not stand on the page"
+            );
+        }
+        for i in (0..m.balls.len()).filter(|&i| pic.scene.lives.popped(i).is_some_and(|t| t <= p)) {
+            assert!(
+                lit.balls.iter().all(|s| s.ball != i),
+                "{what}: ball {i} popped, but it is shown"
+            );
+            popped += 1;
+        }
+    }
+    assert!(
+        seen >= 2 * m.balls.len() && popped > 0,
+        "{seen} balls seen, {popped} popped"
+    );
 }

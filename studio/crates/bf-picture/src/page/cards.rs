@@ -18,19 +18,25 @@
 //!   before the line-up card comes back.
 //!
 //! Words are ink on a light plate; every word is filed in the draw log inside the safe zone. Each card comes and goes
-//! as one layer. The sheet itself is the picture's, as boxing's title card is, and is not filed: it runs past the safe
-//! zone to cover the page.
+//! as one layer. The line-up card's sheet is part of the world ([`Cards::sheet`], laid on the page before the kit draws
+//! the balls, so its balls, the kit's glass balls ([`Cards::glass`]), stand on it); what is written on it goes on the
+//! finished frame ([`Cards::line_up`]), where the card first covers what was drawn over it after the world (the
+//! special's banner and the screen) as much as it shows. The sheet itself is the picture's, as boxing's title card is,
+//! and is not filed: it runs past the safe zone to cover the page.
 
+use bf_barfight::page::BALL_R;
 use bf_barfight::time::{VICTORY_AFTER, victory_bar};
 use bf_barfight::{Match, Side};
 use bf_core::dmath;
 use bf_core::rng::Generator;
 
 use super::hud::{PLATE, RED, layer, note, plate, rect, words};
+use super::lit::HB;
 use super::looks::{self, Glyph, INK_COL, Pose};
 use super::{BarArt, BarPicture, balls, camera};
 use crate::bold::opening::{self, look::chat_card};
 use crate::bold::{GOLD, px};
+use crate::boxlook::{Ball, View};
 use crate::camera::V3;
 use crate::config::{H, SAFE, W, ease, lerp};
 use crate::img::{Img, Rgb8};
@@ -414,10 +420,10 @@ impl Cards {
         }
     }
 
-    /// Where the card draws row `row`'s ball at `t` through the camera `view`: its middle, its radius and how strongly;
-    /// `None` while it stands on the page. On the card through bar 1, swelling on its note; then flying to its spot on
-    /// the page; and at the end standing on the card again (a popped ball as the card comes back, one still on the
-    /// page flying back to it).
+    /// Where the card draws row `row`'s ball at `t` through the camera `view`: its middle, its radius and how much of
+    /// it shows; `None` while it stands on the page. On the card through bar 1, swelling on its note; then flying to
+    /// its spot on the page; and at the end standing on the card again (a popped ball coming back with the card, one
+    /// still on the page flying back to it).
     fn ball_at(&self, pic: &BarPicture, row: &Row, t: f64, view: (f64, f64, f64)) -> Option<((f64, f64), f64, f64)> {
         let times = &pic.screen.times;
         let b = &pic.m.balls[row.ball];
@@ -448,22 +454,77 @@ impl Cards {
         Some((along(page, row.at, u), lerp(page_r, card_r, u), 1.0))
     }
 
-    /// The line-up card at `t`, through the camera `view` (its balls fly to and from the page as the camera shows it):
-    /// the sheet and what is written on it, the balls on it, and the balls flying over all.
-    pub(crate) fn line_up(&self, img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64, view: (f64, f64, f64)) {
-        let times = &pic.screen.times;
-        let lu = &self.lineup;
-        let a = times.sheet(t);
-        let opening_bar = t < times.landed;
-        // the sheet and what is written on it, coming and going as one
+    /// The line-up card's sheet at `t`, laid on the page as much as the card shows ([`Times::sheet`]): fresh paper over
+    /// the card's rows with an ink edge top and bottom, and a double rule inside its edges, as a title page has. Its
+    /// balls stand on it ([`Cards::glass`]) and its words go on the finished frame ([`Cards::line_up`]).
+    pub(crate) fn sheet(&self, img: &mut Rgb8, pic: &BarPicture, t: f64) {
+        let a = pic.screen.times.sheet(t);
+        if a <= 0.0 {
+            return;
+        }
         layer(img, a, [0, CARD_Y.0, W as i32, CARD_Y.1], |f| {
             rect(f, [0, CARD_Y.0, W as i32, CARD_Y.1], CARD, 1.0);
             rect(f, [0, CARD_Y.0, W as i32, CARD_Y.0 + 1], INK_COL, 1.0);
             rect(f, [0, CARD_Y.1 - 1, W as i32, CARD_Y.1], INK_COL, 1.0);
-            // a double rule inside its edges, as a title page has
             let (l, r) = (10, W as i32 - 10);
             frame(f, [l, CARD_Y.0 + 8, r, CARD_Y.1 - 8], 2);
             frame(f, [l + 4, CARD_Y.0 + 12, r - 4, CARD_Y.1 - 12], 1);
+        });
+    }
+
+    /// The line-up card's balls at `t` as the kit's glass balls, through the camera `view` and the kit's view of it
+    /// `kit` ([`Cards::ball_at`]): each with its ball, those on the card first, then those flying over all; each at the
+    /// page point under its screen point, [`HB`] over the paper, as big as the card draws it (a popped ball coming back
+    /// with the card grows in with it), glowing nothing and casting no shadow of the kit's.
+    pub(crate) fn glass(&self, pic: &BarPicture, t: f64, view: (f64, f64, f64), kit: &View) -> Vec<(usize, Ball)> {
+        let mut resting = Vec::new();
+        let mut flying = Vec::new();
+        for row in &self.lineup.rows {
+            let Some((c, r, k)) = self.ball_at(pic, row, t, view) else {
+                continue;
+            };
+            let Some((x, y)) = kit.to_plane(c.0, c.1, HB) else {
+                continue;
+            };
+            let ball = Ball {
+                scale: r * k / (BALL_R * kit.px_per_unit(x, y, HB)),
+                shadow: false,
+                contact: false,
+                ..Ball::new(pic.m.balls[row.ball].side.index(), (x, y, HB))
+            };
+            if c == row.at {
+                resting.push((row.ball, ball));
+            } else {
+                flying.push((row.ball, ball));
+            }
+        }
+        resting.extend(flying);
+        resting
+    }
+
+    /// What is written on the line-up card at `t`, on the finished frame, through the camera `view` (its balls fly to
+    /// and from the page as the camera shows it): first, where the card shows, the frame as the kit drew it with the
+    /// card's sheet (`under`) covers what went over it since, as much as the card shows; then the names with their
+    /// sides' colours under them, the turn order's numbers with their dotted lines, VS, the stamp, the request's
+    /// comment and a ring round each ball as its note sounds, coming and going with the card.
+    pub(crate) fn line_up(
+        &self,
+        img: &mut Rgb8,
+        log: &mut DrawLog,
+        pic: &BarPicture,
+        t: f64,
+        view: (f64, f64, f64),
+        under: Option<&Rgb8>,
+    ) {
+        let times = &pic.screen.times;
+        let lu = &self.lineup;
+        let a = times.sheet(t);
+        if let Some(under) = under.filter(|_| a > 0.0) {
+            cover(img, under, a);
+        }
+        let opening_bar = t < times.landed;
+        // what is written on the sheet, coming and going with it
+        layer(img, a, [0, CARD_Y.0, W as i32, CARD_Y.1], |f| {
             for (k, (name, scale, at)) in lu.names.iter().enumerate() {
                 let b = words(f, name, *scale, *at, INK_COL, 1.0);
                 note(log, b, Kind::Label, name);
@@ -521,30 +582,24 @@ impl Cards {
                 note(log, [b[0] - 1, b[1] - 1, b[2] + 3, b[3] + 4], Kind::Label, said);
             }
         });
-        // the balls: those on the card, then those flying over all
-        let mut flying = Vec::new();
-        for row in &lu.rows {
-            let Some((c, r, k)) = self.ball_at(pic, row, t, view) else {
-                continue;
-            };
-            let side = pic.m.balls[row.ball].side;
-            if c != row.at {
-                flying.push((c, r, side));
-                continue;
-            }
-            let e = if opening_bar {
-                accent(row.note, t, times.bar)
-            } else {
-                0.0
-            };
-            if e > 0.0 {
-                let col = pic.art.colors[side.index()].map(f64::from);
-                looks::ink_ring(img, c, f64::from(row.r) * (1.3 + SWELL) + 6.0 * (1.0 - e), 2.0, col, e);
-            }
-            balls::stamp(img, pic.art.sprites[side.index()].at(r.round() as u32), c, k);
+        // a ring round each ball on the card as its note sounds (the kit draws the ball swelling)
+        if !opening_bar {
+            return;
         }
-        for (c, r, side) in flying {
-            balls::stamp(img, pic.art.sprites[side.index()].at(r.round() as u32), c, 1.0);
+        for row in &lu.rows {
+            let e = accent(row.note, t, times.bar);
+            let on_card = self.ball_at(pic, row, t, view).is_some_and(|(c, ..)| c == row.at);
+            if e > 0.0 && on_card {
+                let col = pic.art.colors[pic.m.balls[row.ball].side.index()].map(f64::from);
+                looks::ink_ring(
+                    img,
+                    row.at,
+                    f64::from(row.r) * (1.3 + SWELL) + 6.0 * (1.0 - e),
+                    2.0,
+                    col,
+                    e,
+                );
+            }
         }
     }
 
@@ -648,6 +703,16 @@ impl Cards {
             }
         });
         note(log, [x0 - 1, y0 - 1, x1 + 1, y0 + h + 1], Kind::Panel, "winner card");
+    }
+}
+
+/// The line-up card covering what was drawn over it on the finished frame `img`, as much as it shows (`a`): over the
+/// card's rows, each byte moved toward the frame as the kit drew it with the sheet (`under`) by `a`, rounded.
+fn cover(img: &mut Rgb8, under: &Rgb8, a: f64) {
+    let rows = CARD_Y.0.max(0) as usize..(CARD_Y.1.max(0) as usize).min(H);
+    let span = rows.start * W * 3..rows.end * W * 3;
+    for (o, &u) in img.data[span.clone()].iter_mut().zip(&under.data[span]) {
+        *o = lerp(f64::from(*o), f64::from(u), a).round() as u8;
     }
 }
 

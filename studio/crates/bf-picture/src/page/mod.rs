@@ -18,8 +18,11 @@
 //! - `relief`: the cover in relief at the picture's time (printed, bitten, written and the popped balls' rests), the
 //!   ink the lit page stands up, bevels and casts shadows from.
 //! - `mood` and `lit`: the light the page is drawn in ([`Mood`], [`MOOD`]) and the lit page: one frame's world, lit
-//!   per pixel with the desk round it and the floating balls' shadows close under them, then Boxing's glows, bloom,
-//!   grade, vignette and scrim ([`BarPicture::lit`]).
+//!   per pixel with the desk round it and the floating balls' shadows close under them.
+//! - `world`: the Boxing look kit ([`crate::boxlook`]) draws the frame: the lit page as its backdrop, every ball one of
+//!   its glass balls with the fighter's instrument in it, what lives on the page over them, then Boxing's glows, bloom,
+//!   grade, vignette and scrim ([`BarPicture::lit`]), all seen through the kit's view of the follow cam
+//!   ([`BarPicture::kit_view`]).
 //!
 //! A frame maps the page to the screen as `sx = (x - cx) * z + 180`, `sy = (y - cy) * z + 320`
 //! ([`camera::to_screen`]), the camera looking at the page point (`cx`, `cy`) with the zoom `z`: 0.5 shows the whole
@@ -42,7 +45,9 @@ use std::sync::Arc;
 use bf_barfight::kit::{self, Form, Landing};
 use bf_barfight::shot::Trace;
 use bf_barfight::{Match, Play, Side, Turn, flight};
+use bf_core::grid::Grid;
 
+use crate::boxlook::{BallArt, Kit, KitError, View};
 use crate::camera::V3;
 use crate::config::DUR;
 use crate::img::{Img, Rgb8};
@@ -62,6 +67,7 @@ pub mod preview;
 mod relief;
 mod shots;
 mod specials;
+mod world;
 
 #[cfg(test)]
 mod look_tests;
@@ -167,7 +173,8 @@ impl BallSprites {
     }
 }
 
-/// A Bar Fight's video: the match, its art, the follow cam's keys, the page and the screen, each made once.
+/// A Bar Fight's video: the match, its art, the follow cam's keys, the page, the screen and the Boxing look kit its
+/// frames are drawn through, each made once.
 pub struct BarPicture {
     m: Arc<Match>,
     art: BarArt,
@@ -175,6 +182,8 @@ pub struct BarPicture {
     paper: paper::Paper,
     scene: Scene,
     screen: Screen,
+    /// The kit: the page as its floor, the fighters' glass balls, the music's beat.
+    kit: Kit,
     nf: usize,
 }
 
@@ -206,9 +215,20 @@ pub(crate) struct Screen {
 }
 
 impl BarPicture {
-    /// The video of the match `m` drawn with `art`: the follow cam planned and the page printed, once.
-    pub fn new(m: Arc<Match>, art: BarArt) -> BarPicture {
+    /// The video of the match `m` drawn with `art`, its balls the kit's glass balls in `balls` (side A's art, then side
+    /// B's): the follow cam planned, the page printed and the kit made, once. The kit's grid is the match's tempo at
+    /// the art's frames a second.
+    ///
+    /// # Errors
+    /// What the kit refuses ([`Kit::new`]): a ball art whose model has no faces.
+    pub fn new(m: Arc<Match>, art: BarArt, balls: [BallArt; 2]) -> Result<BarPicture, KitError> {
         let fps = art.fps.max(1);
+        let kit = Kit::new(
+            world::FLOOR,
+            Grid::new(m.clock.bpm).at_fps(fps),
+            Vec::from(balls),
+            world::bar_kit_options(),
+        )?;
         let (keys, frames) = camera::framed_plan(&m);
         let paper = paper::Paper::new(m.seed, &m.cover);
         let bites = bites::Bites::new(&m);
@@ -228,7 +248,7 @@ impl BarPicture {
             fade: minimap::Fade::new(&m, &keys, &frames),
             times,
         };
-        BarPicture {
+        Ok(BarPicture {
             nf: (f64::from(fps) * DUR) as usize,
             m,
             art,
@@ -236,7 +256,8 @@ impl BarPicture {
             paper,
             scene,
             screen,
-        }
+            kit,
+        })
     }
 
     /// The match it draws.
@@ -270,6 +291,13 @@ impl BarPicture {
         cam_at(&self.keys, t)
     }
 
+    /// The kit's view through the follow cam's `view` (`cx`, `cy`, `z`): its straight-down orthographic view on the
+    /// page point (`cx`, `cy`) at `z` screen pixels a page unit ([`Kit::ortho_view`]), so a page point at any height is
+    /// on the screen where [`camera::to_screen`] puts it, and a ball's radius is its own times `z`.
+    pub fn kit_view(&self, view: (f64, f64, f64)) -> View {
+        self.kit.ortho_view((view.0, view.1), view.2, (0.0, 0.0))
+    }
+
     /// Frame `f`, 360 x 640: a pure function of `f`. A number at or past [`BarPicture::nf`] gives the last frame.
     pub fn frame(&self, f: usize) -> Rgb8 {
         self.frame_logged(f).0
@@ -287,16 +315,29 @@ impl BarPicture {
     /// of the world at `t` ([`BarPicture::lit`]), and the screen over it.
     pub(crate) fn at(&self, t: f64) -> (Rgb8, DrawLog) {
         let view = self.camera(t);
-        let Lit { mut img, mut log, .. } = self.lit(picture_time(&self.m, t), Some(t), view);
-        self.screen(&mut img, &mut log, t, view);
+        let Lit {
+            mut img,
+            mut log,
+            under,
+            ..
+        } = self.lit(picture_time(&self.m, t), Some(t), view);
+        self.screen(&mut img, &mut log, t, view, under.as_ref());
         (img, log)
     }
 
     /// The screen over the page at the video's time `t`, the camera looking through `view` (its keys' view at `t`): the
     /// top bar and its beat dots, the mini-map as far as the camera lets it show (by its zoom, and clear of what it
-    /// frames), over them the damage numbers and the K.O. number, then the winner card, and over all the line-up card
-    /// with its balls.
-    pub(crate) fn screen(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, view: (f64, f64, f64)) {
+    /// frames), over them the damage numbers and the K.O. number, then the winner card, and over all what is written on
+    /// the line-up card, the card first covering what went over it as much as it shows (`under`: the frame as the kit
+    /// drew it with the card's sheet and balls, [`Lit::under`]).
+    pub(crate) fn screen(
+        &self,
+        img: &mut Rgb8,
+        log: &mut DrawLog,
+        t: f64,
+        view: (f64, f64, f64),
+        under: Option<&Rgb8>,
+    ) {
         let s = &self.screen;
         let shows = s.times.match_screen(t);
         s.hud.top_bar(img, log, self, t, shows);
@@ -307,7 +348,7 @@ impl BarPicture {
         s.hud.numbers(img, log, self, t, view);
         s.hud.ko(img, log, t);
         s.cards.winner(img, log, self, t);
-        s.cards.line_up(img, log, self, t, view);
+        s.cards.line_up(img, log, self, t, view, under);
     }
 
     /// The page as it is at the picture's time `p`, through the camera `view`, with its draw log: the page alone
@@ -319,19 +360,24 @@ impl BarPicture {
     }
 
     /// The page lit as it is at the picture's time `p`, through the camera `view`, with the cards' parts of the world
-    /// at the video's time `card_t` (`None` for the page alone), with its draw log ([`lit::render`]): the bare paper,
-    /// the bites scorched into it and the marks the specials left on it, and over them the cover in relief (printed,
-    /// bitten, written, being written now and the popped balls' rests), lit by the picture's mood with the desk round
-    /// it and the fresh bites' embers on it; the balls with their pops (a rest inking in) and states; then each turn
-    /// still on the page (the one now, and the one before while its shots end), its target ring, its shots and its
-    /// special's sights; the dark of a lights-out; Boxing's glows, bloom, grade, vignette and scrim; over all, the
-    /// special's banner.
+    /// at the video's time `card_t` (`None` for the page alone), with its draw log, drawn through the kit
+    /// ([`world::draw`]): the bare paper, the bites scorched into it and the marks the specials left on it, and over
+    /// them the cover in relief (printed, bitten, written, being written now and the popped balls' rests), lit by the
+    /// picture's mood with the desk round it and the fresh bites' embers on it; the balls popping, and the line-up
+    /// card's sheet while it shows; the kit's glass balls (those standing on the page, glowing as they shoot, frosted
+    /// while frozen and sunk while weakened, and the card's); over them their marks, then each turn still on the page
+    /// (the one now, and the one before while its shots end), its target ring, its shots and its special's sights; the
+    /// dark of a lights-out; Boxing's glows, bloom, grade, vignette (the mood's) and scrim; over all, the special's
+    /// banner.
     pub(crate) fn lit(&self, p: f64, card_t: Option<f64>, view: (f64, f64, f64)) -> Lit {
         let d = Draw { pic: self, p, view };
-        let (mut img, balls) = lit::render(&lit::World::new(&d, card_t));
+        let (mut img, balls) = world::draw(&lit::World::new(&d, card_t));
+        let under = card_t
+            .filter(|&t| self.screen.times.sheet(t) > 0.0)
+            .map(|_| img.clone());
         let mut log = DrawLog::new();
         specials::banner(&mut img, &mut log, &d);
-        Lit { img, log, balls }
+        Lit { img, log, balls, under }
     }
 
     /// The video's cover: frame 0, where the line-up card stands over the whole page.
@@ -340,7 +386,8 @@ impl BarPicture {
     }
 }
 
-/// A lit page ([`BarPicture::lit`]): the frame, its draw log and the balls it shows.
+/// A lit page ([`BarPicture::lit`]): the frame, its draw log, the balls it shows and, while the line-up card's sheet
+/// shows, the frame as the kit drew it.
 pub(crate) struct Lit {
     pub img: Rgb8,
     pub log: DrawLog,
@@ -348,15 +395,19 @@ pub(crate) struct Lit {
         not(test),
         expect(
             dead_code,
-            reason = "only the tests read the balls a frame shows until the kit draws them"
+            reason = "the kit reports the balls a frame shows; only the tests read them"
         )
     )]
     pub balls: Vec<ShownBall>,
+    /// The frame as the kit drew it, before the banner, while the line-up card's sheet shows (with the cards' time):
+    /// what is written on the card goes on the finished frame, and the card first covers what went over it as much as
+    /// it shows ([`BarPicture::screen`]).
+    pub under: Option<Rgb8>,
 }
 
-/// A ball a frame shows ([`Lit::balls`]): which ball, its middle on the screen (`s`), the radius it is drawn at
-/// (pixels, `rp`), and whether it stands on the line-up card's sheet rather than on the page. The card is drawn over
-/// the finished frame ([`BarPicture::screen`]), so every ball the lit page shows is on the page.
+/// A ball a frame shows ([`Lit::balls`]), as the kit drew it: which ball, its middle on the screen (`s`), the radius it
+/// is drawn at (pixels, `rp`), and whether it is the line-up card's (standing on the card's sheet, or flying to or
+/// from it) rather than standing on the page.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ShownBall {
     pub ball: usize,
