@@ -1,12 +1,13 @@
 //! The balls on the page (design 5.1, 5.5, 6.2): each a glass ball the kit draws ([`glass`]: Boxing's ball with the
 //! fighter's instrument in it) at its radius through the zoom, never under [`FLOOR_R`] pixels round (a wide view still
 //! shows its instrument; ruling R66), floating over the page with its shadow under it ([`super::lit`]); the target
-//! ring closing in on the aim; a pop (the ball's ring shatters in eight shards over half a beat as a quarter rest inks
-//! in at its spot, [`pops`]; from then the rest stands there in the cover's relief, [`super::relief`]); and what
-//! happened to a ball besides damage, while it lasts. The kit's glass wears the ball's turn and two of its states: it
-//! glows while it shoots, from its aim to an eighth after its one; it is tinted ice blue while it is frozen, until its
-//! skipped turn; and it sinks into the page while it is weakened, until it has shot. The rest are drawn on it
-//! ([`marks`]): a dome while it is shielded, until a hit breaks it (its shards fly); the charge left on it, until it
+//! ring closing in on the aim, a cream ring of light with four ticks and a glow ([`ring`]); a pop (the ball's ring
+//! shatters in eight shards over half a beat as a quarter rest inks in at its spot, [`pops`]; from then the rest stands
+//! there in the cover's relief, [`super::relief`]); and what happened to a ball besides damage, while it lasts. The
+//! kit's glass wears the ball's turn and two of its states: it glows while it shoots, from its aim to an eighth after
+//! its one ([`shooting`]), and lights the page round it then ([`shooters`]); it is tinted ice blue while it is frozen,
+//! until its skipped turn; and it sinks into the page while it is weakened, until it has shot. The rest are drawn on
+//! it ([`marks`]): a dome while it is shielded, until a hit breaks it (its shards fly); the charge left on it, until it
 //! goes off; and a sharp rising where it got HP back.
 
 use bf_barfight::page::BALL_R;
@@ -14,14 +15,15 @@ use bf_barfight::world::StatusKind;
 use bf_barfight::{Match, Play, Side};
 use bf_core::dmath;
 
-use super::lit::HB;
-use super::looks::{self, Glyph, INK_COL, PAPER_COL, Pose};
+use super::lit::{Emitter, HB, lifted};
+use super::looks::{self, Glyph, INK_COL, PAPER_COL, Pose, WHITE_HOT, capsule, light_ring};
 use super::{Draw, ring_of};
 use crate::bold::{pale, px};
 use crate::boxlook::{Ball, View};
 use crate::camera::V3;
 use crate::config::{W, ease, lerp};
 use crate::img::{Img, Rgb8};
+use crate::raster::Glow;
 
 /// The least radius a ball is drawn at on the screen, in pixels (ruling R66): a view wide enough to show a ball smaller
 /// still draws it this big, so its instrument reads. The engine's ball stays [`BALL_R`] whatever the view.
@@ -34,6 +36,9 @@ const SINK: f64 = 0.35;
 const SHINE: V3 = [255.0, 252.0, 244.0];
 /// How far the target ring starts out, past its closed size, as a share of it.
 const RING_OPEN: f64 = 1.4;
+/// A shooting ball's light on the page (look spike 2's): its reach (page units) and its strength, a share of its side's
+/// colour over 255.
+const SHOOTER: (f64, f64) = (50.0, 0.22);
 
 /// What a ball is while a state lasts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,23 +222,13 @@ pub(crate) fn stamp(img: &mut Rgb8, s: &Img<u8>, c: (f64, f64), k: f64) {
 /// as the states drawn on it do). It casts no shadow of the kit's (the lit page casts its own, close under it), and its
 /// instrument turns with its place as Boxing's does.
 pub(crate) fn glass(d: &Draw, standing: &[PageBall], view: &View) -> Vec<Ball> {
-    let (p, bar) = (d.p, d.bar());
-    let (eighth, s16) = (bar / 8.0, bar / 16.0);
+    let p = d.p;
+    let eighth = d.bar() / 8.0;
     let lives = &d.pic.scene.lives;
     (standing.iter())
         .map(|b| {
             let (x, y) = b.at;
-            let glow = (d.m().turns.iter())
-                .filter(|turn| turn.ball == Some(b.ball))
-                .map(|turn| {
-                    let (t0, t1) = (turn.t_aim, turn.t_one + eighth);
-                    if (t0..t1).contains(&p) {
-                        ease((p - t0) / s16).min(ease((t1 - p) / s16))
-                    } else {
-                        0.0
-                    }
-                })
-                .fold(0.0, f64::max);
+            let glow = shooting(d, b.ball);
             let state = |what: State| {
                 (lives.spans.iter())
                     .filter(|sp| sp.ball == b.ball && sp.what == what && sp.t0 <= p && p < sp.t1)
@@ -252,6 +247,43 @@ pub(crate) fn glass(d: &Draw, standing: &[PageBall], view: &View) -> Vec<Ball> {
             }
         })
         .collect()
+}
+
+/// How much the ball `ball` glows as it shoots at the picture's time, 0 to 1: from its turn's aim to an eighth after
+/// its one, coming in and going out over a sixteenth. The kit's glass wears it ([`glass`]), and the page's light round
+/// the ball follows it ([`shooters`]).
+pub(crate) fn shooting(d: &Draw, ball: usize) -> f64 {
+    let (p, bar) = (d.p, d.bar());
+    let (eighth, s16) = (bar / 8.0, bar / 16.0);
+    (d.m().turns.iter())
+        .filter(|turn| turn.ball == Some(ball))
+        .map(|turn| {
+            let (t0, t1) = (turn.t_aim, turn.t_one + eighth);
+            if (t0..t1).contains(&p) {
+                ease((p - t0) / s16).min(ease((t1 - p) / s16))
+            } else {
+                0.0
+            }
+        })
+        .fold(0.0, f64::max)
+}
+
+/// The shooters' light on the page, added to `emitters`: each ball standing on the page (`standing`) while it shoots
+/// ([`shooting`]), a light [`HB`] over its page point, its side's colour ([`lifted`]) over 255 times 0.22, reaching 50
+/// units (look spike 2's), as much of it as the ball glows. At its own strength: [`super::lit::World::new`] makes it as
+/// strong as the mood's `glow_k`. (The glow round the ball is the kit's, Boxing's.)
+pub(crate) fn shooters(d: &Draw, standing: &[PageBall], emitters: &mut Vec<Emitter>) {
+    for b in standing {
+        let g = shooting(d, b.ball);
+        if g > 0.0 {
+            let col = lifted(d.color(b.side));
+            emitters.push(Emitter {
+                at: [b.at.0, b.at.1, HB],
+                rgb: col.map(|c| c / 255.0 * SHOOTER.1 * g),
+                r: SHOOTER.0,
+            });
+        }
+    }
 }
 
 /// The balls popping at the picture's time, drawn on the page under the balls still standing: where one popped (and
@@ -365,39 +397,63 @@ fn sharp(img: &mut Rgb8, c: (f64, f64), k: f64, a: f64) {
     }
 }
 
-/// The turn `k`'s target ring (as big as its shot's reach, [`ring_of`], and as much bigger as the floor draws a ball
-/// bigger than the zoom does, [`drawn_r`], so it stays as far out round a drawn ball), in the shooter's colour with an
-/// ink edge: it closes in on the aim from 2.4 times its size through the aim bar, fading in over the first eighth, and
-/// fades out over the eighth after the one. Four ticks round it turn an eighth of a turn as it closes.
-pub(crate) fn ring(img: &mut Rgb8, d: &Draw, k: usize) {
+/// The turn `k`'s target ring at the picture's time, while it shows: its middle on the screen, its radius (pixels), how
+/// far it has closed (0 to 1) and how much of it shows (0 to 1). As big as its shot's reach ([`ring_of`]), and as much
+/// bigger as the floor draws a ball bigger than the zoom does ([`drawn_r`]), so it stays as far out round a drawn
+/// ball; it closes in on the aim from 2.4 times its size through the aim bar, fading in over the first eighth, and
+/// fades out over the eighth after the one.
+fn ring_now(d: &Draw, k: usize) -> Option<((f64, f64), f64, f64, f64)> {
     let (m, p, z) = (d.m(), d.p, d.z());
     let turn = &m.turns[k];
-    let Some([x, y, r]) = ring_of(m, turn) else {
-        return;
-    };
+    let [x, y, r] = ring_of(m, turn)?;
     let eighth = d.bar() / 8.0;
     let (t0, t1) = (turn.t_aim, turn.t_one);
     if p < t0 || p >= t1 + eighth {
-        return;
+        return None;
     }
     let u = ((p - t0) / (t1 - t0)).clamp(0.0, 1.0);
     let a = ((p - t0) / eighth).min(1.0).min(1.0 - (p - t1).max(0.0) / eighth);
     let rad = (r * z + drawn_r(z) - BALL_R * z) * (1.0 + RING_OPEN * (1.0 - ease(u)));
-    let c = d.at(x, y);
-    let col = d.color(turn.side);
-    let w = (2.2 * z).max(1.5);
-    looks::ink_ring(img, c, rad, w, col, a);
+    Some((d.at(x, y), rad, u, a))
+}
+
+/// The turn `k`'s target ring ([`ring_now`]) in light, added to `arr` (look spike 2's): a ring of light in the
+/// shooter's colour ([`lifted`]) made cream, a thin white-hot ring in it, and four ticks round it in the colour made
+/// paler, which turn an eighth of a turn as it closes.
+pub(crate) fn ring(arr: &mut Img<f32>, d: &Draw, k: usize) {
+    let Some((c, rad, u, a)) = ring_now(d, k) else {
+        return;
+    };
+    let z = d.z();
+    let col = lifted(d.color(d.m().turns[k].side));
+    light_ring(arr, c, rad, (1.6 * z).max(1.1), col.map(|v| v * 0.55 + 40.0), 0.9 * a);
+    light_ring(arr, c, rad, (0.6 * z).max(0.6), WHITE_HOT, 0.55 * a);
     for q in 0..4 {
         let ang = f64::from(q) * dmath::TAU / 4.0 + dmath::PI / 4.0 * u;
         let (cos, sin) = (dmath::cos(ang), dmath::sin(ang));
         let (r0, r1) = (rad + 3.0, rad + 3.0 + 7.0 * z);
-        looks::ink_line(
-            img,
+        capsule(
+            arr,
             (c.0 + cos * r0, c.1 + sin * r0),
             (c.0 + cos * r1, c.1 + sin * r1),
-            w,
-            col,
-            a,
+            (1.2 * z).max(0.8),
+            col.map(|v| v * 0.6 + 60.0),
+            0.8 * a,
         );
+    }
+}
+
+/// The turn `k`'s target ring's glow, added to `glows` while it shows (look spike 2's): round its middle, 1.1 times
+/// its radius, in the shooter's colour ([`lifted`]) at 0.1 of how much of it shows. At its own strength:
+/// [`super::lit::World::new`] makes it as strong as the mood's `glow_k`.
+pub(crate) fn ring_glow(d: &Draw, k: usize, glows: &mut Vec<Glow>) {
+    if let Some((c, rad, _, a)) = ring_now(d, k) {
+        glows.push(Glow {
+            x: c.0,
+            y: c.1,
+            r: rad * 1.1,
+            col: lifted(d.color(d.m().turns[k].side)),
+            inten: 0.10 * a,
+        });
     }
 }

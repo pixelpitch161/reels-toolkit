@@ -13,10 +13,10 @@
 //!   lens or beam. The kit draws it with the page's stages as its hooks ([`BarWorld`]):
 //!   - `backdrop`: the lit page ([`World::backdrop`]), the balls popping on it ([`balls::pops`]) and, while the
 //!     line-up card shows, its sheet; the depth is left far;
-//!   - `over_world`: what is drawn over the balls: each one's marks ([`balls::marks`]), each turn's target ring,
-//!     sights and shots, the dark of a lights-out, then [`World::over_world`]; the line-up card's sheet covers them as
-//!     much as it shows;
-//!   - `glows`: [`World::glows`], each as strong as the mood's `glow_k` makes it;
+//!   - `over_world`: what is drawn over the balls: each one's marks ([`balls::marks`]), each turn's sights and the
+//!     dark of a lights-out, then [`World::over_world`] in light (each turn's target ring, its shots and its hits'
+//!     sparks); the line-up card's sheet covers them as much as it shows;
+//!   - `glows`: [`World::glows`], as the world made them (each already as strong as the mood's `glow_k` makes it);
 //!   - `after_grade`: the mood's vignette in place of the kit's, each pixel times the mood's over the kit's.
 //!
 //! The balls a frame shows are those the kit drew ([`Drawn::balls`]), each with its ball and whether it is the card's.
@@ -26,7 +26,7 @@ use bf_core::dmath;
 
 use super::cards::CARD_Y;
 use super::lit::World;
-use super::{ShownBall, balls, shots, specials};
+use super::{ShownBall, balls, specials};
 use crate::boxlook::{CrowdNow, Drawn, DrawnBall, FloorSpec, Frame, Hooks, KitOptions, Pic, PostNow, Shot, View};
 use crate::config::W;
 use crate::img::{Img, Rgb8};
@@ -145,9 +145,9 @@ impl Hooks for BarWorld<'_, '_> {
         floats(&img, arr);
     }
 
-    /// Over the balls the kit drew: each standing ball's marks, each turn still on the page's target ring, sights and
-    /// shots, and the dark of a lights-out, drawn on the frame's bytes; then what the world draws over the page in
-    /// light. The line-up card's sheet covers them all as much as it shows.
+    /// Over the balls the kit drew: each standing ball's marks, each turn still on the page's sights, and the dark of a
+    /// lights-out, drawn on the frame's bytes; then what the world draws over the page in light (the target rings, the
+    /// shots and the hits' sparks). The line-up card's sheet covers them all as much as it shows.
     fn over_world(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, _view: &View, _drawn: &[DrawnBall]) {
         let (w, d) = (self.w, self.w.d);
         let before = (self.sheet > 0.0).then(|| arr.clone());
@@ -156,9 +156,7 @@ impl Hooks for BarWorld<'_, '_> {
             balls::marks(&mut img, d, b.ball, d.at(b.at.0, b.at.1), b.r);
         }
         for k in d.turns() {
-            balls::ring(&mut img, d, k);
             specials::sights(&mut img, d, k);
-            shots::fly(&mut img, d, k);
         }
         specials::dark(&mut img, d);
         floats(&img, arr);
@@ -172,14 +170,10 @@ impl Hooks for BarWorld<'_, '_> {
         }
     }
 
-    /// The world's glows, each as strong as the mood's `glow_k` makes it.
+    /// The world's glows, as the world made them: each is already as strong as the mood's `glow_k` makes it
+    /// ([`World::new`] applies it, once).
     fn glows(&self, fr: &mut Frame, _view: &View, _drawn: &[DrawnBall]) {
-        let mut glows = Vec::new();
-        self.w.glows(&mut glows);
-        for g in &mut glows {
-            g.inten *= self.w.mood.glow_k;
-        }
-        fr.glows.extend(glows);
+        self.w.glows(&mut fr.glows);
     }
 
     /// The mood's vignette in place of the kit's: each pixel times the mood's vignette over the kit's.
@@ -207,5 +201,42 @@ fn bytes(arr: &Img<f32>) -> Rgb8 {
 fn floats(img: &Rgb8, arr: &mut Img<f32>) {
     for (o, &v) in arr.data.iter_mut().zip(&img.data) {
         *o = f32::from(v);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::page::tests::{MATCHES, art, picture_of};
+    use crate::page::{BarArt, Draw, MOOD_A, Mood};
+
+    /// The kit's glows hook files the world's glows as the world made them: the mood's `glow_k` is applied once, where
+    /// the world gathers its lights ([`World::new`]), never again here.
+    #[test]
+    fn the_glows_hook_files_the_worlds_glows() {
+        let m = Arc::new(MATCHES[0].clone());
+        let turn = (m.turns.iter())
+            .find(|turn| turn.aim.is_some())
+            .expect("a turn that aims");
+        let p = (turn.t_aim + turn.t_one) / 2.0;
+        let art = BarArt {
+            mood: Mood { glow_k: 2.5, ..MOOD_A },
+            ..art(30)
+        };
+        let pic = picture_of(m.clone(), art);
+        let d = Draw {
+            pic: &pic,
+            p,
+            view: pic.camera(p),
+        };
+        let w = World::new(&d, None);
+        let mut glows = Vec::new();
+        w.glows(&mut glows);
+        assert!(!glows.is_empty(), "no glows at {p}");
+        let mut fr = Frame::new([0.0; 3]);
+        BarWorld { w: &w, sheet: 0.0 }.glows(&mut fr, &pic.kit_view(d.view), &[]);
+        assert_eq!(fr.glows, glows);
     }
 }

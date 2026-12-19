@@ -1,15 +1,16 @@
 //! The new look's tests (the Bar Fight look plan): the page lit by its mood as look spike 2 measured it, the pool
 //! following the camera, the mood's vignette, the frame's emitters lighting the page, a fresh bite's ember, the
 //! cover standing in relief (its bevel lit from the key, its shadows cast away from it, written cover rising on its
-//! time, at any cover, the same on any thread), and the floating balls (drawn no smaller than the floor, their shadows
-//! cast away from the key and held close under them, the numbers standing on them). They pin relations between regions
-//! and colour families, never one PC's pixels.
+//! time, at any cover, the same on any thread), the floating balls (drawn no smaller than the floor, their shadows
+//! cast away from the key and held close under them, the numbers standing on them), and the shots in light (each
+//! fighter's own shape, a dark or a pale side's too, the heads lighting the page, the hits' sparks, the mood's glow_k
+//! applied once). They pin relations between regions and colour families, never one PC's pixels.
 
 use std::sync::Arc;
 
 use bf_barfight::kit::kit;
 use bf_barfight::page::{BALL_R, CoverPiece, PAGE_H, PAGE_W, PieceKind};
-use bf_barfight::{Match, Side, Turn};
+use bf_barfight::{Match, Play, Side, Turn, flight};
 use bf_core::dmath;
 use bf_core::fightfile::BarSettings;
 
@@ -17,10 +18,11 @@ use super::balls::{self, drawn_r};
 use super::bites::{Bites, EMBER_S, ember};
 use super::camera::{WHOLE, Z_KO, to_page, to_screen};
 use super::hud::number_foot;
-use super::lit::{Emitter, HB, World};
+use super::lit::{BURN, Emitter, HB, World};
 use super::relief::Relief;
+use super::shots::{fly, sparks};
 use super::tests::{MATCHES, art, luma, name, picture_of, play_with};
-use super::{BarArt, BarPicture, Draw, MOOD, MOOD_A, MOOD_B, Mood, cam_at, paper, picture_time};
+use super::{BarArt, BarPicture, Draw, MOOD, MOOD_A, MOOD_B, Mood, cam_at, paper, picture_time, shot_look, shot_pos};
 use crate::config::{H, W};
 use crate::img::{Img, Rgb8};
 
@@ -1116,4 +1118,373 @@ fn kit_balls_sit_where_the_page_puts_them() {
         seen >= 2 * m.balls.len() && popped > 0,
         "{seen} balls seen, {popped} popped"
     );
+}
+
+// The shots in light (Task V5).
+
+/// TRUMPET (three eighth notes on a line) against TUBA (a bell with ripples), two a side at 118 bpm: the sample fight's
+/// pair.
+fn trumpet_tuba() -> Arc<Match> {
+    let bar = BarSettings {
+        balls: 2,
+        ..BarSettings::DEFAULT
+    };
+    Arc::new(play_with(
+        kit("TRUMPET").expect("TRUMPET"),
+        kit("TUBA").expect("TUBA"),
+        bar,
+        118.0,
+        5,
+    ))
+}
+
+/// The first plain shot `side` fires in `m` whose way runs 80 units or more, in flight: its turn, the picture time
+/// 0.55 of the way from its launch to its first contact, its head then (a page point) and the way it flies there (a
+/// unit vector on the page).
+fn mid_flight(m: &Match, side: Side) -> (usize, f64, (f64, f64), (f64, f64)) {
+    let (bar, eighth) = (m.clock.bar, m.clock.bar / 8.0);
+    (m.turns.iter().enumerate())
+        .filter(|(_, turn)| turn.side == side && turn.play == Play::Shot)
+        .find_map(|(k, turn)| {
+            let tr = turn.traces.first().filter(|tr| tr.path.pts.len() > 40)?;
+            let first = (tr.contacts.first()).map_or(turn.t_one, |&(_, slot)| turn.t_one + f64::from(slot) * eighth);
+            let launch = first - flight::beats(tr.flight) * bar / 4.0;
+            let p = launch + 0.55 * (first - launch);
+            let head = shot_pos(tr, turn.t_one, bar, p)?;
+            let back = shot_pos(tr, turn.t_one, bar, p - 0.02)?;
+            let (dx, dy) = (head[0] - back[0], head[1] - back[1]);
+            let l = dmath::hypot(dx, dy);
+            (l > 0.0).then_some((k, p, (head[0], head[1]), (dx / l, dy / l)))
+        })
+        .expect("a shot in flight")
+}
+
+/// The light turn `k`'s shots and hits add at the picture time `p` through `view`, on black.
+fn shot_light(pic: &BarPicture, k: usize, p: f64, view: (f64, f64, f64)) -> Img<f32> {
+    let mut arr: Img<f32> = Img::new(W, H, 3);
+    fly(&mut arr, &Draw { pic, p, view }, k);
+    arr
+}
+
+/// The luma of the pixel (`x`, `y`) of `a`.
+fn luma_f(a: &Img<f32>, x: usize, y: usize) -> f64 {
+    let c = a.px(x, y);
+    0.299 * f64::from(c[0]) + 0.587 * f64::from(c[1]) + 0.114 * f64::from(c[2])
+}
+
+/// Which pixels round the head on the screen point `c` the shot's `light` lights (a channel over 40), in the head's
+/// own frame: from 40 pixels behind it to 16 ahead along the way it flies (`dir`), 20 to each side.
+fn head_mask(light: &Img<f32>, c: (f64, f64), dir: (f64, f64)) -> Vec<bool> {
+    let mut out = Vec::new();
+    for a in -40..=16 {
+        for b in -20..=20 {
+            let (a, b) = (f64::from(a), f64::from(b));
+            let (x, y) = (c.0 + a * dir.0 - b * dir.1, c.1 + a * dir.1 + b * dir.0);
+            let on = (0.0..W as f64).contains(&x) && (0.0..H as f64).contains(&y);
+            out.push(on && light.px(x as usize, y as usize).iter().any(|&v| v > 40.0));
+        }
+    }
+    out
+}
+
+/// The brightest luma of `img` within `r` pixels of the screen point `c`.
+fn brightest(img: &Rgb8, c: (f64, f64), r: f64) -> f64 {
+    let mut top = 0.0_f64;
+    for y in (c.1 - r).floor().max(0.0) as usize..((c.1 + r).ceil() as usize).min(H) {
+        for x in (c.0 - r).floor().max(0.0) as usize..((c.0 + r).ceil() as usize).min(W) {
+            if dmath::hypot(x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1) <= r {
+                top = top.max(luma(img.px(x, y)));
+            }
+        }
+    }
+    top
+}
+
+#[test]
+fn each_fighter_shoots_its_own_shape() {
+    // TRUMPET (Eighth, Line, 3) and TUBA (Bell, Ripples) mid-flight at z 1.0: lit masks round the heads differ
+    // (IoU < 0.8); each head's brightest pixel >= 235 luma; in both moods
+    let m = trumpet_tuba();
+    let mid = (W as f64 / 2.0, H as f64 / 2.0);
+    for mood in [MOOD_A, MOOD_B] {
+        let pic = picture_of(m.clone(), BarArt { mood, ..art(30) });
+        let masks: Vec<Vec<bool>> = [Side::A, Side::B]
+            .into_iter()
+            .map(|side| {
+                let (k, p, head, dir) = mid_flight(&m, side);
+                let view = (head.0, head.1, 1.0);
+                let size = shot_look(&m.names[side.index()]).size;
+                let top = brightest(&pic.draw(p, view).0, mid, size);
+                assert!(
+                    top >= 235.0,
+                    "{} {side:?}: the head's brightest luma {top:.1}",
+                    mood.tag
+                );
+                let mask = head_mask(&shot_light(&pic, k, p, view), mid, dir);
+                let lit = mask.iter().filter(|&&on| on).count();
+                assert!(lit > 150, "{} {side:?}: {lit} pixels lit round the head", mood.tag);
+                mask
+            })
+            .collect();
+        let both = masks[0].iter().zip(&masks[1]).filter(|&(a, b)| *a && *b).count();
+        let either = masks[0].iter().zip(&masks[1]).filter(|&(a, b)| *a || *b).count();
+        assert!(
+            (both as f64) < 0.8 * either as f64,
+            "{}: TRUMPET's and TUBA's heads light {both} of the same {either} pixels",
+            mood.tag
+        );
+    }
+}
+
+#[test]
+fn a_dark_side_still_shoots_light() {
+    // side colours [24, 20, 30] and [250, 246, 236] mid-flight, a pixel a unit round the head: the core >= 235 luma;
+    // the halo 2 to 4 px off it (where it lies on paper) differs from the paper beside it by >= 25 levels
+    let m = trumpet_tuba();
+    let art = BarArt {
+        colors: [[24, 20, 30], [250, 246, 236]],
+        ..art(30)
+    };
+    let pic = picture_of(m.clone(), art);
+    for side in [Side::A, Side::B] {
+        let (core, halo, beside) = shot_against_paper(&pic, &m, side);
+        assert!(core.len() >= 10, "{side:?}: {} pixels of core", core.len());
+        assert!(mean(&core) >= 235.0, "{side:?}: the core's luma {:.1}", mean(&core));
+        assert!(
+            halo.len() >= 20 && beside.len() >= 40,
+            "{side:?}: {} halo pixels, {} beside",
+            halo.len(),
+            beside.len()
+        );
+        let (halo, beside) = (mean(&halo), mean(&beside));
+        assert!(
+            (halo - beside).abs() >= 25.0,
+            "{side:?}: the halo's luma {halo:.1}, the paper beside it {beside:.1}"
+        );
+    }
+}
+
+/// A shot of `side`'s light against the paper it flies over, mid-flight ([`mid_flight`]), in the picture through a
+/// view a pixel a unit centred on its head, as lumas: its core (the pixels within 30 px of the head its light alone
+/// lights white-hot, luma >= 235); its halo (the paper within 36 px of the head 2 to 4 px off the core); and the paper
+/// beside the head, 16 to 30 px to either side of its way and at most 12 px along it, where its light alone does not
+/// reach.
+fn shot_against_paper(pic: &BarPicture, m: &Match, side: Side) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    let (k, p, head, dir) = mid_flight(m, side);
+    let view = (head.0, head.1, 1.0);
+    let light = shot_light(pic, k, p, view);
+    let (img, _) = pic.draw(p, view);
+    let printed = pic.paper.view(view);
+    let c = to_screen(view, head.0, head.1);
+    let from_head = |x: usize, y: usize| dmath::hypot(x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1);
+    let near: Vec<(usize, usize)> = (0..H)
+        .flat_map(|y| (0..W).map(move |x| (x, y)))
+        .filter(|&(x, y)| from_head(x, y) <= 36.0)
+        .collect();
+    let paper = |x: usize, y: usize| luma(printed.px(x, y)) >= 215.0;
+    let core: Vec<(usize, usize)> = (near.iter().copied())
+        .filter(|&(x, y)| from_head(x, y) <= 30.0 && luma_f(&light, x, y) >= 235.0)
+        .collect();
+    let off = |x: usize, y: usize| {
+        (core.iter())
+            .map(|&(cx, cy)| dmath::hypot(x as f64 - cx as f64, y as f64 - cy as f64))
+            .fold(f64::INFINITY, f64::min)
+    };
+    let halo = (near.iter().copied()).filter(|&(x, y)| (2.0..=4.0).contains(&off(x, y)) && paper(x, y));
+    let beside = (near.iter().copied()).filter(|&(x, y)| {
+        let (dx, dy) = (x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1);
+        let (along, across) = (dx * dir.0 + dy * dir.1, (dy * dir.0 - dx * dir.1).abs());
+        let dark = light.px(x, y).iter().all(|&v| v < 2.0);
+        along.abs() <= 12.0 && (16.0..=30.0).contains(&across) && dark && paper(x, y)
+    });
+    let lumas = |px: &mut dyn Iterator<Item = (usize, usize)>| px.map(|(x, y)| luma(img.px(x, y))).collect::<Vec<_>>();
+    (
+        lumas(&mut core.iter().copied()),
+        lumas(&mut halo.into_iter()),
+        lumas(&mut beside.into_iter()),
+    )
+}
+
+#[test]
+fn the_head_lights_the_page() {
+    // mood B, in World::backdrop's output: paper within 20 units of a head is >= 10 levels brighter than with the
+    // emitters cleared
+    let m = trumpet_tuba();
+    let pic = picture_of(
+        m.clone(),
+        BarArt {
+            mood: MOOD_B,
+            ..art(30)
+        },
+    );
+    let (_, p, head, _) = mid_flight(&m, Side::A);
+    let view = (head.0, head.1, 1.0);
+    let d = Draw { pic: &pic, p, view };
+    let mut w = World::new(&d, None);
+    assert!(
+        (w.heads.iter()).any(|e| dmath::hypot(e.at[0] - head.0, e.at[1] - head.1) < 1e-6 && e.at[2] == HB),
+        "no light at the head: {:?}",
+        w.heads
+    );
+    let mut lit: Img<f32> = Img::new(W, H, 3);
+    w.backdrop(&mut lit);
+    w.emitters.clear();
+    w.heads.clear();
+    let mut dark: Img<f32> = Img::new(W, H, 3);
+    w.backdrop(&mut dark);
+    let printed = pic.paper.view(view);
+    let mut n = 0;
+    for sy in 290..350 {
+        for sx in 150..210 {
+            let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
+            if dmath::hypot(x - head.0, y - head.1) <= 20.0 && luma(printed.px(sx, sy)) >= 215.0 {
+                let rise = luma_f(&lit, sx, sy) - luma_f(&dark, sx, sy);
+                assert!(rise >= 10.0, "({x:.1}, {y:.1}) rises by {rise:.1}");
+                n += 1;
+            }
+        }
+    }
+    assert!(n > 300, "{n} pixels of paper within 20 units of the head");
+}
+
+#[test]
+fn a_head_never_burns_the_paper() {
+    // in each mood, in World::backdrop's output, a head's light far stronger than any the frame files, over a head
+    // mid-flight: no paper on the page ends brighter than BURN (a dither step over it) where it was not already, while
+    // paper in the dark (luma under 120) is lifted by 40 levels at the least somewhere
+    let m = trumpet_tuba();
+    let (_, p, head, _) = mid_flight(&m, Side::A);
+    let view = (head.0, head.1, 1.0);
+    for mood in [MOOD_A, MOOD_B] {
+        let pic = picture_of(m.clone(), BarArt { mood, ..art(30) });
+        let d = Draw { pic: &pic, p, view };
+        let mut w = World::new(&d, None);
+        w.heads.clear();
+        let mut dark: Img<f32> = Img::new(W, H, 3);
+        w.backdrop(&mut dark);
+        w.heads.push(Emitter {
+            at: [head.0, head.1, HB],
+            rgb: [4.0; 3],
+            r: 400.0,
+        });
+        let mut lit: Img<f32> = Img::new(W, H, 3);
+        w.backdrop(&mut lit);
+        let printed = pic.paper.view(view);
+        let (mut paper, mut lifted) = (0, 0.0_f64);
+        for sy in 0..H {
+            for sx in 0..W {
+                let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
+                if !((0.0..PAGE_W).contains(&x) && (0.0..PAGE_H).contains(&y)) || luma(printed.px(sx, sy)) < 215.0 {
+                    continue;
+                }
+                let (before, after) = (luma_f(&dark, sx, sy), luma_f(&lit, sx, sy));
+                assert!(
+                    after <= before.max(BURN) + 5.0,
+                    "{} ({x:.1}, {y:.1}): {before:.1} lit to {after:.1}",
+                    mood.tag
+                );
+                paper += 1;
+                if before < 120.0 {
+                    lifted = lifted.max(after - before);
+                }
+            }
+        }
+        assert!(paper > 20_000, "{}: {paper} pixels of paper", mood.tag);
+        if mood.tag == "B" {
+            assert!(
+                lifted >= 40.0,
+                "B: the paper in the dark lifted by {lifted:.1} at the most"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_hit_sparks_for_six_tenths() {
+    // shots::sparks on black: light at age 0.3 s, none at 0.6 s or later; a frame at 30 fps and one at 60 fps at
+    // the same time agree on them
+    let sparked = |age: f64| {
+        let mut arr: Img<f32> = Img::new(W, H, 3);
+        sparks(&mut arr, (180.0, 320.0), age, [230.0, 60.0, 60.0], 11, drawn_r(1.0));
+        let lit = arr.data.chunks(3).filter(|c| c.iter().any(|&v| v > 40.0)).count();
+        (lit, arr.data.iter().map(|&v| f64::from(v)).sum::<f64>())
+    };
+    for age in [0.0, 0.1, 0.3, 0.45] {
+        assert!(sparked(age).0 >= 20, "at {age} s: {} pixels lit", sparked(age).0);
+    }
+    for age in [-0.01, 0.6, 0.61, 0.75, 1.0, 5.0] {
+        assert_eq!(sparked(age).1, 0.0, "at {age} s");
+    }
+    // a hit in the match, and the first 30 fps frame 0.25 s into it: the 30 fps and the 60 fps pictures draw the
+    // same sparks then
+    let m = trumpet_tuba();
+    let (k, hit) = (m.turns.iter().enumerate())
+        .find_map(|(k, turn)| turn.hits.first().map(|h| (k, h)))
+        .expect("a hit");
+    let f = (0..1830)
+        .find(|&f| picture_time(&m, f64::from(f) / 30.0) >= hit.t + 0.25)
+        .expect("a frame after the hit");
+    let t = f64::from(f) / 30.0;
+    let p = picture_time(&m, t);
+    assert!(p < hit.t + 0.5, "{p} is {} s into the hit", p - hit.t);
+    let (at30, at60) = (picture_of(m.clone(), art(30)), picture_of(m.clone(), art(60)));
+    let view = at30.camera(t);
+    assert_eq!(view, at60.camera(t));
+    let (a, b) = (shot_light(&at30, k, p, view), shot_light(&at60, k, p, view));
+    assert!(a.data == b.data, "the 30 and the 60 fps pictures disagree at {t} s");
+    let c = to_screen(view, hit.x, hit.y);
+    let round = (0..H)
+        .flat_map(|y| (0..W).map(move |x| (x, y)))
+        .filter(|&(x, y)| dmath::hypot(x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1) <= 120.0)
+        .filter(|&(x, y)| a.px(x, y).iter().any(|&v| v > 40.0))
+        .count();
+    assert!(round >= 20, "{round} pixels lit round the hit at {t} s");
+}
+
+#[test]
+fn glow_k_scales_each_light_once() {
+    // carried V1 minor m2: one place (World::new) applies the mood's glow_k, to every emitter, every head's light and
+    // every glow the page files. Mid-flight of a shot, a picture whose glow_k is 2.5 has each emitter (the shooter's)
+    // and each head's light 2.5 times the light of one whose glow_k is 1, and each glow (the head's, the trail's, the
+    // aim ring's) 2.5 times as strong; the kit's glows hook files the world's glows as they are (world.rs)
+    let m = trumpet_tuba();
+    let (_, p, head, _) = mid_flight(&m, Side::A);
+    let view = (head.0, head.1, 1.0);
+    let lights = |glow_k: f64| {
+        let pic = picture_of(
+            m.clone(),
+            BarArt {
+                mood: Mood { glow_k, ..MOOD_A },
+                ..art(30)
+            },
+        );
+        let d = Draw { pic: &pic, p, view };
+        let w = World::new(&d, None);
+        let mut glows = Vec::new();
+        w.glows(&mut glows);
+        (w.emitters.iter().chain(&w.heads).copied().collect::<Vec<_>>(), glows)
+    };
+    let ((e1, g1), (e2, g2)) = (lights(1.0), lights(2.5));
+    let at_head = |e: &Emitter| dmath::hypot(e.at[0] - head.0, e.at[1] - head.1) < 1e-6;
+    assert!(e1.iter().any(at_head), "no light at the head: {e1:?}");
+    assert!(e1.iter().any(|e| e.r == 50.0), "no shooter's emitter: {e1:?}");
+    let mid = (W as f64 / 2.0, H as f64 / 2.0);
+    assert!(
+        (g1.iter()).any(|g| dmath::hypot(g.x - mid.0, g.y - mid.1) < 1e-6),
+        "no glow at the head: {g1:?}"
+    );
+    assert_eq!(e1.len(), e2.len());
+    for (a, b) in e1.iter().zip(&e2) {
+        assert!(a.at == b.at && a.r == b.r, "{a:?} and {b:?}");
+        for (x, y) in a.rgb.iter().zip(b.rgb) {
+            assert!((y - 2.5 * x).abs() <= 1e-12, "{a:?} and {b:?}");
+        }
+    }
+    assert_eq!(g1.len(), g2.len());
+    for (a, b) in g1.iter().zip(&g2) {
+        assert!(
+            a.x == b.x && a.y == b.y && a.r == b.r && a.col == b.col && (b.inten - 2.5 * a.inten).abs() <= 1e-12,
+            "{a:?} and {b:?}"
+        );
+    }
 }
