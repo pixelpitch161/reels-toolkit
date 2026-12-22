@@ -98,6 +98,22 @@ impl BassOboeLook {
         self.parts().iter().map(|q| q.room(t)).fold(1.0, f64::min)
     }
 
+    /// Whether ball `kk` (its state `st`) is drawn over the front ropes at `t`.
+    fn late(&self, kk: usize, st: &BallState, t: f64) -> bool {
+        self.parts().iter().any(|q| q.late(kk == self.k, st.p, t))
+    }
+
+    /// The things of all parts among the balls.
+    fn items(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        let mut out: Vec<(f64, Payload)> = Vec::new();
+        for (part, q) in self.drawn(p, f.t, f.in_fight) {
+            for (depth, which) in q.items(p, f) {
+                out.push((depth, Box::new(Item { part, which })));
+            }
+        }
+        out
+    }
+
     /// Whether its instrument is out of the ball at `t`.
     fn out(&self, t: f64) -> bool {
         self.parts().iter().any(|q| q.out(t))
@@ -315,13 +331,24 @@ impl Look for BassOboeLook {
     }
 
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
-        let mut out: Vec<(f64, Payload)> = Vec::new();
-        for (part, q) in self.drawn(p, f.t, f.in_fight) {
-            for (depth, which) in q.items(p, f) {
-                out.push((depth, Box::new(Item { part, which })));
-            }
+        let st = &f.fs[self.k];
+        if st.vis && st.scale >= 0.05 && self.late(self.k, st, f.t) {
+            return Vec::new();
         }
-        out
+        self.items(p, f)
+    }
+
+    /// While its own ball is drawn over the front ropes, so is all that is drawn among the balls.
+    fn items_ball(&self, p: &PictureCtx, f: &FrameCtx<'_>, st: &BallState) -> Vec<(f64, Payload)> {
+        if self.late(self.k, st, f.t) {
+            self.items(p, f)
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn ball_late(&self, _p: &PictureCtx, kk: usize, f: &FrameCtx<'_>, st: &BallState) -> bool {
+        self.late(kk, st, f.t)
     }
 
     fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {

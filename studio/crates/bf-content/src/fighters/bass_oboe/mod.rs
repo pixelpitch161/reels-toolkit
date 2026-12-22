@@ -8,7 +8,8 @@
 //! ([`part::Part`]): `clock.rs` the instrument itself, whole or taken apart into a clock's two hands (the parts draw it
 //! through this file); `closing.rs` the standard attack, `dial.rs` its clock face on the canvas; `age.rs` the enemy's age and its glass, `beard.rs` its beard,
 //! `dust.rs` the sand every hit knocks out of it, `ash.rs` its end at a hundred, `cel.rs` the tools they are drawn with;
-//! `works.rs`, `returns.rs` and `grain.rs` the specials; `kit.rs` what they share.
+//! `works.rs`, `returns.rs` and `grain.rs` the specials, the last with its hourglass (`hourglass.rs`), old Saturn's hands
+//! (`hands.rs`) and the sand it leaves (`dunes.rs`); `kit.rs` what they share.
 //!
 //! `sound.rs` is its part, `voice.rs` its instrument, `card.rs` its card, `personality.rs` its musical personality.
 
@@ -27,8 +28,11 @@ mod cel;
 mod clock;
 mod closing;
 mod dial;
+mod dunes;
 mod dust;
 mod grain;
+mod hands;
+mod hourglass;
 mod kit;
 pub mod look;
 mod part;

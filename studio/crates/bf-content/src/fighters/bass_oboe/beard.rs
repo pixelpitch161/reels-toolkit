@@ -10,6 +10,7 @@ use bf_picture::img::Img;
 use bf_picture::raster::Frame;
 
 use super::cel::{Cel, INK, quad, times};
+use super::hourglass;
 use super::kit::{P2, mix, px, ring, ss, xz};
 use super::part::Tug;
 use super::vfx::rnd;
@@ -236,6 +237,9 @@ impl Chain {
                     let r = ring(p[0], p[1]);
                     if r[0].abs() > EDGE || r[1].abs() > EDGE {
                         [p[0], p[1]] = xz(r.map(|v| v.clamp(-EDGE, EDGE)));
+                    }
+                    if let Some(turn) = tug.flask {
+                        [p[0], p[1]] = hourglass::inside(turn, [p[0], p[1]]);
                     }
                     p[2] = p[2].max(tug.ground(p[0], p[1]) + LIES);
                 }

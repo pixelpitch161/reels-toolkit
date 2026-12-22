@@ -59,6 +59,8 @@ pub(super) struct Tug {
     pub floor: f64,
     /// ... or it lies on this.
     pub mound: Option<Mound>,
+    /// It is in the hourglass of THE LAST GRAIN, turned so far (sine and cosine): it stays inside the glass.
+    pub flask: Option<[f64; 2]>,
     /// How much of its length is left (torn, burnt).
     pub length: f64,
     /// How torn its ends are (0 to 1), how much of its length is burnt at the tips (0 to 1), how big the flames on them
@@ -77,6 +79,7 @@ impl Default for Tug {
             wind: [0.0; 3],
             floor: 0.0,
             mound: None,
+            flask: None,
             length: 1.0,
             torn: 0.0,
             burnt: 0.0,
@@ -96,6 +99,7 @@ impl Tug {
             wind: std::array::from_fn(|i| self.wind[i] + o.wind[i]),
             floor: self.floor.max(o.floor),
             mound: self.mound.or(o.mound),
+            flask: self.flask.or(o.flask),
             length: self.length.min(o.length),
             torn: self.torn.max(o.torn),
             burnt: self.burnt.max(o.burnt),
@@ -192,6 +196,11 @@ pub(super) trait Part: Send + Sync {
         Vec::new()
     }
     fn draw(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, which: u32) {}
+    /// Whether a ball that is at `at` (the ring's own axes) is drawn over the front ropes at `t`, not behind them: the
+    /// fighter's own (`own`), and with it everything of [`Part::items`], or the enemy's.
+    fn late(&self, own: bool, at: [f64; 2], t: f64) -> bool {
+        false
+    }
     /// Things over the ring, after the front ropes (behind what stands in front, by `depth`).
     fn over(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, arr: &mut Img<f32>, depth: &mut Img<f32>) {}
 }
