@@ -218,6 +218,9 @@ impl PictureCtx {
         let col = self.col[self.lose];
         for part in self.parts_at(t) {
             let (sx, sz) = (part.p[0], part.p[2]);
+            if self.looks[self.win].hides_shard(self, cam, part.p, t) {
+                continue;
+            }
             if part.kind != "glass" {
                 self.looks[self.lose].draw_shard(self, arr, cam, part.kind, part.p, part.rot, part.size, part.curl);
                 continue;

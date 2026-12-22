@@ -287,9 +287,12 @@ impl Shared {
                             && (c.t0 - SETUP_BACK..=c.t0).contains(&e.t)
                     })
                     .map_or(c.t0, |e| e.t);
+                // (opt-in) a look may keep its banner back until the move's own moment
+                let wait = looks[who].bold_banner_wait(p, &name);
+                let t_in = if wait > 0.0 { c.t0 + wait } else { t_in };
                 s.banners.push(Banner {
                     t0: c.t0,
-                    t1: c.t1,
+                    t1: c.t1 + wait,
                     t_in,
                     who,
                     name,

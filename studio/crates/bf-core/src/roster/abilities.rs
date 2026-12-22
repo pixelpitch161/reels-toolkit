@@ -10,6 +10,7 @@ use crate::roster::{Entry, RosterError, join};
 
 pub mod altissimo;
 pub mod arc;
+pub mod bad_edit;
 pub mod barrage;
 pub mod beam;
 pub mod below_hearing;
@@ -39,8 +40,10 @@ pub mod flippers;
 pub mod foot_pedal;
 pub mod fork;
 pub mod fret_slide;
+pub mod full_house;
 pub mod full_set;
 pub mod great_serpent;
+pub mod greatest_hits;
 pub mod headstock;
 pub mod heartbeat;
 pub mod hive;
@@ -50,19 +53,25 @@ pub mod hot_pipes;
 pub mod inversion;
 pub mod joke;
 pub mod lash;
+pub mod last_laugh;
 pub mod lights_out;
+pub mod magnet;
 pub mod melody;
+pub mod mind_glass;
+pub mod monument;
 pub mod mountain;
 pub mod multiball;
 pub mod neither;
 pub mod not_a_euphonium;
 pub mod octave;
 pub mod offbeat;
+pub mod one_drop;
 pub mod over_band;
 pub mod pedal_slide;
 pub mod pipe_box;
 pub mod prelude;
 pub mod press_box;
+pub mod private_cloud;
 pub mod queen;
 pub mod record;
 pub mod rewind;
@@ -75,6 +84,7 @@ pub mod seven_levers;
 pub mod shatter;
 pub mod shed_skin;
 pub mod shield_charge;
+pub mod shredder;
 pub mod shrink;
 pub mod slap;
 pub mod slingshot;
@@ -88,24 +98,29 @@ pub mod stagedive;
 pub mod stampede;
 pub mod still_water;
 pub mod stoptime;
+pub mod stuck_loop;
 pub mod stun;
 pub mod subtone;
 pub mod suspension;
 pub mod sustain;
 pub mod swan;
 pub mod sweep;
+pub mod take_a_number;
 pub mod take_wing;
 pub mod tapping;
 pub mod tilt;
 pub mod tiny;
 pub mod tremolo;
 pub mod twin;
+pub mod up_and_away;
 pub mod valkyrie_ride;
 pub mod vibrato;
 pub mod water_key;
 pub mod whip;
 pub mod word_steps;
 pub mod world;
+pub mod wreath;
+pub mod wrong_door;
 pub mod years;
 
 /// An ability.
@@ -355,8 +370,38 @@ pub enum AbilityKind {
     DooWop,
     /// `word_steps`: VOICE's WORD STEPS (a Studio kind).
     WordSteps,
+    /// `wreath`: BASS TROMBONE's CONDOLENCES. (a Studio kind).
+    Wreath,
+    /// `monument`: BASS TROMBONE's MIND THE STEP. (a Studio kind).
+    Monument,
+    /// `last_laugh`: BASS TROMBONE's LAST LAUGH! (a Studio kind).
+    LastLaugh,
     /// `earthquake`: VOICE's MIC DROP (a Studio kind).
     Earthquake,
+    /// `stuck_loop`: BASS RECORDER's STUCK ON REPEAT (a Studio kind).
+    StuckLoop,
+    /// `bad_edit`: BASS RECORDER's BAD EDIT (a Studio kind).
+    BadEdit,
+    /// `greatest_hits`: BASS RECORDER's GREATEST HITS (a Studio kind).
+    GreatestHits,
+    /// `take_a_number`: CONTRA-ALTO CLARINET's TAKE A NUMBER (a Studio kind).
+    TakeANumber,
+    /// `magnet`: CONTRA-ALTO CLARINET's PULLED INTO A MEETING (a Studio kind).
+    Magnet,
+    /// `shredder`: CONTRA-ALTO CLARINET's NO PAPERCLIPS (a Studio kind).
+    Shredder,
+    /// `mind_glass`: CIMBASSO's MIND THE GLASS (a Studio kind).
+    MindGlass,
+    /// `wrong_door`: CIMBASSO's WRONG DOOR (a Studio kind).
+    WrongDoor,
+    /// `full_house`: CIMBASSO's FULL HOUSE (a Studio kind).
+    FullHouse,
+    /// `private_cloud`: BASS FLUTE's JUST YOU (a Studio kind).
+    PrivateCloud,
+    /// `up_and_away`: BASS FLUTE's UP AND AWAY (a Studio kind).
+    UpAndAway,
+    /// `one_drop`: BASS FLUTE's ONE DROP (a Studio kind).
+    OneDrop,
     /// A kind the engine has not ported yet, or a ported kind with an option it has not ported, written
     /// `kind+option` (OBOE's `"wave+detune"`).
     Unsupported(String),
@@ -561,8 +606,38 @@ pub enum AbilitySettings {
     DooWop(doo_wop::DooWopCfg),
     /// Kind `word_steps`.
     WordSteps(word_steps::WordStepsCfg),
+    /// Kind `wreath`.
+    Wreath(wreath::WreathCfg),
+    /// Kind `monument`.
+    Monument(monument::MonumentCfg),
+    /// Kind `last_laugh`.
+    LastLaugh(last_laugh::LastLaughCfg),
     /// Kind `earthquake`.
     Earthquake(earthquake::EarthquakeCfg),
+    /// Kind `stuck_loop`.
+    StuckLoop(stuck_loop::StuckLoopCfg),
+    /// Kind `bad_edit`.
+    BadEdit(bad_edit::BadEditCfg),
+    /// Kind `greatest_hits`.
+    GreatestHits(greatest_hits::GreatestHitsCfg),
+    /// Kind `take_a_number`.
+    TakeANumber(take_a_number::TakeANumberCfg),
+    /// Kind `magnet`.
+    Magnet(magnet::MagnetCfg),
+    /// Kind `shredder`.
+    Shredder(shredder::ShredderCfg),
+    /// Kind `mind_glass`.
+    MindGlass(mind_glass::MindGlassCfg),
+    /// Kind `wrong_door`.
+    WrongDoor(wrong_door::WrongDoorCfg),
+    /// Kind `full_house`.
+    FullHouse(full_house::FullHouseCfg),
+    /// Kind `private_cloud`.
+    PrivateCloud(private_cloud::PrivateCloudCfg),
+    /// Kind `up_and_away`.
+    UpAndAway(up_and_away::UpAndAwayCfg),
+    /// Kind `one_drop`.
+    OneDrop(one_drop::OneDropCfg),
 }
 
 impl AbilityKind {
@@ -673,7 +748,22 @@ impl AbilityKind {
             AbilityKind::NotAEuphonium => "not_a_euphonium",
             AbilityKind::DooWop => "doo_wop",
             AbilityKind::WordSteps => "word_steps",
+            AbilityKind::Wreath => "wreath",
+            AbilityKind::Monument => "monument",
+            AbilityKind::LastLaugh => "last_laugh",
             AbilityKind::Earthquake => "earthquake",
+            AbilityKind::StuckLoop => "stuck_loop",
+            AbilityKind::BadEdit => "bad_edit",
+            AbilityKind::GreatestHits => "greatest_hits",
+            AbilityKind::TakeANumber => "take_a_number",
+            AbilityKind::Magnet => "magnet",
+            AbilityKind::Shredder => "shredder",
+            AbilityKind::MindGlass => "mind_glass",
+            AbilityKind::WrongDoor => "wrong_door",
+            AbilityKind::FullHouse => "full_house",
+            AbilityKind::PrivateCloud => "private_cloud",
+            AbilityKind::UpAndAway => "up_and_away",
+            AbilityKind::OneDrop => "one_drop",
             AbilityKind::Unsupported(kind) => kind.split('+').next().unwrap_or(kind),
         }
     }
@@ -784,7 +874,22 @@ impl AbilityKind {
             "not_a_euphonium" if not_a_euphonium::PORTED => AbilityKind::NotAEuphonium,
             "doo_wop" if doo_wop::PORTED => AbilityKind::DooWop,
             "word_steps" if word_steps::PORTED => AbilityKind::WordSteps,
+            "wreath" if wreath::PORTED => AbilityKind::Wreath,
+            "monument" if monument::PORTED => AbilityKind::Monument,
+            "last_laugh" if last_laugh::PORTED => AbilityKind::LastLaugh,
             "earthquake" if earthquake::PORTED => AbilityKind::Earthquake,
+            "stuck_loop" if stuck_loop::PORTED => AbilityKind::StuckLoop,
+            "bad_edit" if bad_edit::PORTED => AbilityKind::BadEdit,
+            "greatest_hits" if greatest_hits::PORTED => AbilityKind::GreatestHits,
+            "take_a_number" if take_a_number::PORTED => AbilityKind::TakeANumber,
+            "magnet" if magnet::PORTED => AbilityKind::Magnet,
+            "shredder" if shredder::PORTED => AbilityKind::Shredder,
+            "mind_glass" if mind_glass::PORTED => AbilityKind::MindGlass,
+            "wrong_door" if wrong_door::PORTED => AbilityKind::WrongDoor,
+            "full_house" if full_house::PORTED => AbilityKind::FullHouse,
+            "private_cloud" if private_cloud::PORTED => AbilityKind::PrivateCloud,
+            "up_and_away" if up_and_away::PORTED => AbilityKind::UpAndAway,
+            "one_drop" if one_drop::PORTED => AbilityKind::OneDrop,
             other => AbilityKind::Unsupported(other.to_string()),
         }
     }
@@ -894,7 +999,22 @@ impl AbilityKind {
             AbilityKind::NotAEuphonium => not_a_euphonium::REQUIRED,
             AbilityKind::DooWop => doo_wop::REQUIRED,
             AbilityKind::WordSteps => word_steps::REQUIRED,
+            AbilityKind::Wreath => wreath::REQUIRED,
+            AbilityKind::Monument => monument::REQUIRED,
+            AbilityKind::LastLaugh => last_laugh::REQUIRED,
             AbilityKind::Earthquake => earthquake::REQUIRED,
+            AbilityKind::StuckLoop => stuck_loop::REQUIRED,
+            AbilityKind::BadEdit => bad_edit::REQUIRED,
+            AbilityKind::GreatestHits => greatest_hits::REQUIRED,
+            AbilityKind::TakeANumber => take_a_number::REQUIRED,
+            AbilityKind::Magnet => magnet::REQUIRED,
+            AbilityKind::Shredder => shredder::REQUIRED,
+            AbilityKind::MindGlass => mind_glass::REQUIRED,
+            AbilityKind::WrongDoor => wrong_door::REQUIRED,
+            AbilityKind::FullHouse => full_house::REQUIRED,
+            AbilityKind::PrivateCloud => private_cloud::REQUIRED,
+            AbilityKind::UpAndAway => up_and_away::REQUIRED,
+            AbilityKind::OneDrop => one_drop::REQUIRED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1006,7 +1126,22 @@ impl AbilityKind {
             AbilityKind::NotAEuphonium => not_a_euphonium::ALLOWED,
             AbilityKind::DooWop => doo_wop::ALLOWED,
             AbilityKind::WordSteps => word_steps::ALLOWED,
+            AbilityKind::Wreath => wreath::ALLOWED,
+            AbilityKind::Monument => monument::ALLOWED,
+            AbilityKind::LastLaugh => last_laugh::ALLOWED,
             AbilityKind::Earthquake => earthquake::ALLOWED,
+            AbilityKind::StuckLoop => stuck_loop::ALLOWED,
+            AbilityKind::BadEdit => bad_edit::ALLOWED,
+            AbilityKind::GreatestHits => greatest_hits::ALLOWED,
+            AbilityKind::TakeANumber => take_a_number::ALLOWED,
+            AbilityKind::Magnet => magnet::ALLOWED,
+            AbilityKind::Shredder => shredder::ALLOWED,
+            AbilityKind::MindGlass => mind_glass::ALLOWED,
+            AbilityKind::WrongDoor => wrong_door::ALLOWED,
+            AbilityKind::FullHouse => full_house::ALLOWED,
+            AbilityKind::PrivateCloud => private_cloud::ALLOWED,
+            AbilityKind::UpAndAway => up_and_away::ALLOWED,
+            AbilityKind::OneDrop => one_drop::ALLOWED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1124,7 +1259,22 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::NotAEuphonium => AbilitySettings::NotAEuphonium(not_a_euphonium::parse(e, prefix, ab)?),
         AbilityKind::DooWop => AbilitySettings::DooWop(doo_wop::parse(e, prefix, ab)?),
         AbilityKind::WordSteps => AbilitySettings::WordSteps(word_steps::parse(e, prefix, ab)?),
+        AbilityKind::Wreath => AbilitySettings::Wreath(wreath::parse(e, prefix, ab)?),
+        AbilityKind::Monument => AbilitySettings::Monument(monument::parse(e, prefix, ab)?),
+        AbilityKind::LastLaugh => AbilitySettings::LastLaugh(last_laugh::parse(e, prefix, ab)?),
         AbilityKind::Earthquake => AbilitySettings::Earthquake(earthquake::parse(e, prefix, ab)?),
+        AbilityKind::StuckLoop => AbilitySettings::StuckLoop(stuck_loop::parse(e, prefix, ab)?),
+        AbilityKind::BadEdit => AbilitySettings::BadEdit(bad_edit::parse(e, prefix, ab)?),
+        AbilityKind::GreatestHits => AbilitySettings::GreatestHits(greatest_hits::parse(e, prefix, ab)?),
+        AbilityKind::TakeANumber => AbilitySettings::TakeANumber(take_a_number::parse(e, prefix, ab)?),
+        AbilityKind::Magnet => AbilitySettings::Magnet(magnet::parse(e, prefix, ab)?),
+        AbilityKind::Shredder => AbilitySettings::Shredder(shredder::parse(e, prefix, ab)?),
+        AbilityKind::MindGlass => AbilitySettings::MindGlass(mind_glass::parse(e, prefix, ab)?),
+        AbilityKind::WrongDoor => AbilitySettings::WrongDoor(wrong_door::parse(e, prefix, ab)?),
+        AbilityKind::FullHouse => AbilitySettings::FullHouse(full_house::parse(e, prefix, ab)?),
+        AbilityKind::PrivateCloud => AbilitySettings::PrivateCloud(private_cloud::parse(e, prefix, ab)?),
+        AbilityKind::UpAndAway => AbilitySettings::UpAndAway(up_and_away::parse(e, prefix, ab)?),
+        AbilityKind::OneDrop => AbilitySettings::OneDrop(one_drop::parse(e, prefix, ab)?),
     })
 }
 
@@ -1235,7 +1385,22 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::NotAEuphonium => not_a_euphonium::check(e, prefix, ab),
         AbilityKind::DooWop => doo_wop::check(e, prefix, ab),
         AbilityKind::WordSteps => word_steps::check(e, prefix, ab),
+        AbilityKind::Wreath => wreath::check(e, prefix, ab),
+        AbilityKind::Monument => monument::check(e, prefix, ab),
+        AbilityKind::LastLaugh => last_laugh::check(e, prefix, ab),
         AbilityKind::Earthquake => earthquake::check(e, prefix, ab),
+        AbilityKind::StuckLoop => stuck_loop::check(e, prefix, ab),
+        AbilityKind::BadEdit => bad_edit::check(e, prefix, ab),
+        AbilityKind::GreatestHits => greatest_hits::check(e, prefix, ab),
+        AbilityKind::TakeANumber => take_a_number::check(e, prefix, ab),
+        AbilityKind::Magnet => magnet::check(e, prefix, ab),
+        AbilityKind::Shredder => shredder::check(e, prefix, ab),
+        AbilityKind::MindGlass => mind_glass::check(e, prefix, ab),
+        AbilityKind::WrongDoor => wrong_door::check(e, prefix, ab),
+        AbilityKind::FullHouse => full_house::check(e, prefix, ab),
+        AbilityKind::PrivateCloud => private_cloud::check(e, prefix, ab),
+        AbilityKind::UpAndAway => up_and_away::check(e, prefix, ab),
+        AbilityKind::OneDrop => one_drop::check(e, prefix, ab),
     }
 }
 

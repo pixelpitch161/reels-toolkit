@@ -602,11 +602,21 @@ pub trait Look: Send + Sync {
         None
     }
 
+    /// Opt-in: seconds its own side banner (N4) for the move `name` waits after the move has started before it comes
+    /// in; 0 (the default) is with the move. BASS TROMBONE: LAST LAUGH! is only said once the hand has come down.
+    fn bold_banner_wait(&self, p: &PictureCtx, name: &str) -> f64 {
+        0.0
+    }
+
     /// Opt-in: the name its own hit `e` shows over its number, as HN2 names a rope slam (a name wins over ROPE
     /// SLAM when the two land together). SOPRILLO SAX: 33 CENTIMETRES' tally, which throws the enemy into a rope.
     fn hit_name(&self, p: &PictureCtx, e: &Event) -> Option<&'static str> {
         None
     }
+
+    /// Opt-in: drawn over its own name on the fight HUD, whose first letter's corner is `at`. BASS RECORDER: the REC in its name
+    /// is red while it records.
+    fn hud_name(&self, p: &PictureCtx, img: &mut Img<u8>, at: (i32, i32), t: f64) {}
 
     /// Opt-in: drawn over its own side banner (N4) on the finished bytes, after the ribbon and its dot and before
     /// the move's name. SOPRILLO SAX: a live wire drawn round the ribbon.
@@ -619,6 +629,18 @@ pub trait Look: Send + Sync {
     /// Opt-in `canvas_paint(col, Ic, C)`: the lit canvas colour (`alb * Ic`, `float64`) of every canvas pixel, before
     /// it is dithered; `ic` is the light it was lit by. BAGPIPES: WAR CRY's tartan ring.
     fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {}
+
+    /// Opt-in (Studio): whether the look's paint hides the canvas under it at all (a sheet of paper laid over the
+    /// whole floor, not light on it), so an arena's bright floor marks are not dimmed round it as round a glow.
+    fn canvas_hidden(&self, p: &PictureCtx, c: &CanvasCtx<'_>) -> bool {
+        false
+    }
+
+    /// Opt-in (Studio): whether a splinter of the loser's at `at` (in the world) is not drawn at `t`, because this look
+    /// has put something over the ring that hides it.
+    fn hides_shard(&self, p: &PictureCtx, cam: &Cam, at: V3, t: f64) -> bool {
+        false
+    }
 
     /// Opt-in `ball_tint(kk, st, t, col)`: ball `kk`'s colour, as its glass mix and its rim read it. Returns the
     /// colour. VIOLA: VIOLA JOKE's frozen ball.
