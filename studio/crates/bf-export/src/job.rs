@@ -8,15 +8,16 @@
 //! file that fails its checks is made once more, and a check that still fails after that is only noted
 //! ([`crate::checks::never_stop`]).
 //!
-//! Cancel is looked at between the stages, before each frame is drawn (in the pre-render checks too), every
-//! 50 ms while a frame is awaited, and while the finished file is decoded: it acts within about a second
-//! everywhere except inside the soundtrack build (about 4 s), which runs to its end.
+//! Cancel is looked at between the stages, before each frame is drawn (in the pre-render checks too), between the
+//! soundtrack's build, its fixes and each of its checks, every 50 ms while a frame is awaited, and while the
+//! finished file is decoded: it acts within about a second everywhere except inside the soundtrack's build (about
+//! 4 s), its fixes and its band check, which each run to their end.
 //!
 //! Frames are drawn on `workers` threads, at most `2 x workers` ahead of the encoder, and given to ffmpeg strictly
 //! in order, so memory stays bounded and the video does not depend on the number of workers. Raw frames are never
-//! written to disk. The frames the checks drew (673 of the example episode's 1,830) are kept in memory (about
-//! 465 MB) and given to ffmpeg in their turn instead of being drawn twice: a frame is a pure function of its
-//! number, so the file is the same.
+//! written to disk. The frames the checks drew (400 of a video's 1,830, or 580 of its 3,660 at 60 frames a second)
+//! are kept in memory (about 276 MB, or 401 MB) and given to ffmpeg in their turn instead of being drawn twice: a
+//! frame is a pure function of its number, so the file is the same.
 //!
 //! A Bar Fight's job ([`crate::bar_job`]) makes its folder, its soundtrack beside the check frames, its file and the
 //! files beside it with the same code ([`in_new_folder`], [`sound_beside`], [`Making`]); only what its sound and its
@@ -281,8 +282,9 @@ type SoundMade = Result<(Soundtrack, Vec<Fixed>), ExportError>;
 
 /// Runs the checks before a whole video's render, `check`, while its soundtrack is made, all of it beside the frames
 /// the checks draw: `build` builds it, the sound that would fail a check is fixed ([`fix_sound`]) and then checked
-/// ([`sound_checks`]), in the closure given to `check`. Gives what `check` gave, the soundtrack and its fixes. The
-/// jobs of both games make their soundtrack here.
+/// ([`sound_checks`]), in the closure given to `check`. That closure gives `None` when the soundtrack could not be
+/// built or `cancel` was set, which stops the frames too ([`crate::checks::check_frames`]). Gives what `check` gave,
+/// the soundtrack and its fixes. The jobs of both games make their soundtrack here.
 ///
 /// # Errors
 /// Why the soundtrack could not be made (before anything `check` says of it), then `check`'s own error.
@@ -295,15 +297,12 @@ pub(crate) fn sound_beside<C>(
 ) -> Result<(C, Soundtrack, Vec<Fixed>), ExportError> {
     let made: Mutex<Option<SoundMade>> = Mutex::new(None);
     let sound = || -> Option<[CheckResult; 4]> {
-        let built = build().map(|mut st| {
-            let fixed = fix_sound(&mut st, show, plan);
-            (st, fixed)
-        });
+        let built = built_and_fixed(build, |st| fix_sound(st, show, plan), cancel)?;
         let results = match &built {
             Ok((st, _)) => sound_checks(st, show, plan, cancel),
             Err(_) => None,
         };
-        *made.lock().unwrap_or_else(|e| e.into_inner()) = Some(built.map_err(ExportError::from));
+        *made.lock().unwrap_or_else(|e| e.into_inner()) = Some(built);
         results
     };
     let checked = check(&sound);
@@ -314,6 +313,23 @@ pub(crate) fn sound_beside<C>(
     let checked = checked?;
     let (st, fixes) = built.and_then(Result::ok).ok_or_else(ExportError::cancelled)?;
     Ok((checked, st, fixes))
+}
+
+/// The soundtrack `build` builds, once `fix` has fixed it, with the fixes it took; or why it could not be built. The
+/// build always runs to its end, so `cancel` is looked at after it: once it is set nothing is fixed, and `None` given.
+fn built_and_fixed(
+    build: &dyn Fn() -> Result<Soundtrack, ContentError>,
+    fix: impl FnOnce(&mut Soundtrack) -> Vec<Fixed>,
+    cancel: &AtomicBool,
+) -> Option<SoundMade> {
+    Some(match build() {
+        Ok(_) if cancel.load(Ordering::SeqCst) => return None,
+        Ok(mut st) => {
+            let fixes = fix(&mut st);
+            Ok((st, fixes))
+        }
+        Err(e) => Err(e.into()),
+    })
 }
 
 /// One job's inputs.
@@ -814,10 +830,67 @@ pub(crate) fn draw_in_order_at(
 mod tests {
     use std::sync::atomic::AtomicUsize;
 
+    use bf_picture::ui::DrawLog;
+
     use super::*;
+    use crate::checks::check_frames;
 
     fn tiny(f: usize) -> Rgb8 {
         Rgb8::from_vec(1, 1, 3, vec![(f % 256) as u8, (f / 256) as u8, 0])
+    }
+
+    /// [`sound_beside`] for a whole video whose soundtrack `build` makes, beside a stand-in for its 400 check frames:
+    /// each takes 10 ms on one of two threads and is counted in `drawn` as it is started.
+    fn sound_beside_frames(
+        build: &(dyn Fn() -> Result<Soundtrack, ContentError> + Sync),
+        drawn: &AtomicUsize,
+        cancel: &AtomicBool,
+    ) -> Result<Soundtrack, ExportError> {
+        let rec = Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec")).unwrap();
+        let path = bf_testdata::repo_root().join("studio/fights/flute_vs_trombone.toml");
+        let ff = FightFile::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let (show, plan) = (Show::new(&rec, &ff).unwrap(), BandPlan::of(&ff).unwrap());
+        let draw = |f: usize| {
+            drawn.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(10));
+            (tiny(f), DrawLog::new())
+        };
+        let ((), st, _) = sound_beside(build, &show, &plan, cancel, |sound| {
+            check_frames(&draw, 1830, FPS, 2, cancel, sound)
+                .map(|_| ())
+                .ok_or_else(ExportError::cancelled)
+        })?;
+        Ok(st)
+    }
+
+    #[test]
+    fn a_soundtrack_that_cannot_be_made_stops_the_check_frames() {
+        // its build fails, or panics, once the frames beside it are being drawn: the soundtrack's own error is told
+        // (its own panic goes on up), and at once: most of the 400 frames are never drawn
+        for panics in [false, true] {
+            let (drawn, cancel) = (AtomicUsize::new(0), AtomicBool::new(false));
+            let build = || -> Result<Soundtrack, ContentError> {
+                let t0 = Instant::now();
+                while drawn.load(Ordering::SeqCst) < 4 && t0.elapsed() < Duration::from_secs(10) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                assert!(!panics, "the tuba fell over");
+                Err(ContentError::Sound("the tuba has no breath left".into()))
+            };
+            let told = catch_unwind(AssertUnwindSafe(|| sound_beside_frames(&build, &drawn, &cancel)));
+            let text = match told {
+                Ok(told) => told.unwrap_err().to_string(),
+                Err(panic) => panic_text(panic),
+            };
+            let want = if panics {
+                "the tuba fell over"
+            } else {
+                "the tuba has no breath left"
+            };
+            assert!(text.contains(want), "{text}");
+            let drawn = drawn.into_inner();
+            assert!((4..200).contains(&drawn), "{want}: {drawn} frames drawn");
+        }
     }
 
     /// A drawer that takes a while, longer for some frames, and counts how many frames are out at once.
@@ -827,6 +900,37 @@ mod tests {
         std::thread::sleep(Duration::from_millis(((f * 7919) % 13) as u64));
         out.fetch_sub(1, Ordering::SeqCst);
         Ok(tiny(f))
+    }
+
+    #[test]
+    fn a_cancel_during_the_build_is_seen_before_the_fixes() {
+        // the build runs to its end; cancelled meanwhile, its soundtrack is not fixed, and the job says that it was
+        // cancelled. Not cancelled, it is fixed. A build that fails tells its own error, cancelled or not
+        let silent = || Soundtrack {
+            master: Vec::new(),
+            stems: BTreeMap::new(),
+        };
+        let cancel = AtomicBool::new(false);
+        let cancelling = || {
+            cancel.store(true, Ordering::SeqCst);
+            Ok(silent())
+        };
+        let failing = || Err(ContentError::Sound("the tuba has no breath left".into()));
+        let made = |build: &dyn Fn() -> Result<Soundtrack, ContentError>| {
+            let mut fixed = false;
+            let fix = |_: &mut Soundtrack| {
+                fixed = true;
+                Vec::new()
+            };
+            (built_and_fixed(build, fix, &cancel), fixed)
+        };
+        assert_eq!(made(&|| Ok(silent())), (Some(Ok((silent(), Vec::new()))), true));
+        assert_eq!(made(&cancelling), (None, false), "fixed after a cancel");
+        assert!(matches!(made(&failing), (Some(Err(ExportError::Content(_))), false)));
+
+        cancel.store(false, Ordering::SeqCst);
+        let told = sound_beside_frames(&cancelling, &AtomicUsize::new(0), &cancel);
+        assert!(matches!(told, Err(ExportError::Cancelled(_))), "{told:?}");
     }
 
     #[test]
