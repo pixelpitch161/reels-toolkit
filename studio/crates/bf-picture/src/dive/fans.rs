@@ -694,8 +694,9 @@ fn headstock(fx: &mut Fx, f: &Fan, age: f64) {
             0.8 * left,
         );
     }
-    let place = Place::along(up(polar(f.me, ang, 134.0 * k), MID + 22.0), ang);
-    let q = |x: f64, y: f64| (x * k, y * k);
+    // (sorted at its head, which passes before a ball nearer the camera than the mover)
+    let place = Place::along(up(polar(f.me, ang, 212.0 * k), MID + 22.0), ang);
+    let q = |x: f64, y: f64| ((x - 78.0) * k, y * k);
     let mut neck = Tool::new(place);
     neck.slab(&[q(-96.0, -13.0), q(36.0, -10.0), q(36.0, 10.0), q(-96.0, 13.0)], maple)
         .slab(&[q(-96.0, -9.0), q(36.0, -7.0), q(36.0, 7.0), q(-96.0, 9.0)], board);
@@ -986,7 +987,7 @@ fn feather_shower(fx: &mut Fx, f: &Fan, age: f64) {
         let long = (r.reach(236.0) - 34.0) * (0.35 + 0.65 * open) * (1.0 - shut);
         if age > -0.3 && long > 14.0 {
             let c = polar((0.0, 0.0), ang, 1.0);
-            let rise = 0.22 + 0.5 * (1.0 - open);
+            let rise = 0.10 + 0.6 * (1.0 - open);
             let place = Place::axis(up(polar(f.me, ang, 34.0), MID + 6.0), (c.0, c.1, rise));
             let place = Place {
                 at: place.point((long / 2.0, 0.0)),
@@ -1430,10 +1431,11 @@ fn press_box(fx: &mut Fx, f: &Fan, age: f64) {
     for r in &f.rays {
         let near = r.ball.is_some_and(|b| b < 90.0);
         let kick = 12.0 * bump(seg(age, 0.0, 0.2));
-        // (one that has no room before a ball stands beside it)
-        let beside = if near { 0.39 } else { 0.0 };
-        let at = up(polar(f.me, r.ang + beside, 104.0 * rise - kick), MID * rise);
-        let g = polar((0.0, 0.0), r.ang, 1.0);
+        if near {
+            // (no room for one before a ball: the light of the others is on it)
+            continue;
+        }
+        let at = f.on(r, 104.0 * rise - kick, MID * rise);
         // the cone of its light: hard at the edge, white in the middle
         if burst > 0.0 {
             let far = r.reach(262.0).max(90.0);
@@ -1459,11 +1461,9 @@ fn press_box(fx: &mut Fx, f: &Fan, age: f64) {
             if r.ball.is_none() {
                 sparkle(fx, f.on(r, far, 34.0), 62.0 * burst, 0.2 * r.i as f64, warm);
             }
-            if !near {
-                sparkle(fx, bulb, 34.0 * burst, 0.4, warm);
-            }
+            sparkle(fx, bulb, 34.0 * burst, 0.4, warm);
         }
-        fx.tool(camera(at, r.ang, if near { 0.7 } else { 0.95 } * k, burst, f.col));
+        fx.tool(camera(at, r.ang, 0.95 * k, burst, f.col));
     }
 }
 
