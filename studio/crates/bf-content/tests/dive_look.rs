@@ -5,8 +5,8 @@
 //! 1080 x 1920 (`<fight>_<number>_<moment>.png`), with a contact sheet a fight at a third of the size
 //! (`<fight>_sheet.png`). `DIVE_LOOK=name,name` keeps the fights and moments whose file names hold one of the names.
 //! `DIVE_LOOK_FIGHTS=dir` looks at the fight files in another folder.
-//! `strip` writes the camera's way through three turns or the end in small stills (`DIVE_LOOK_STRIP`).
 //! `timings` prints how long a frame takes on one thread.
+//! `strip` writes the camera's way through three turns or the end in small stills (`DIVE_LOOK_STRIP`).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
