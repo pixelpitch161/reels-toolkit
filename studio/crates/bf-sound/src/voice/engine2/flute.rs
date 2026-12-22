@@ -179,6 +179,30 @@ impl FluteParts {
         table: super::brass_tune::PC1,
         ..FLUTE
     };
+    /// Bf1, the silver bass flute: an octave below the flute, dark and velvety, its tube slow to speak, its breath loud
+    /// beside its tone.
+    pub const BF1: FluteParts = FluteParts {
+        name: "Bf1",
+        q1: 36.0,
+        fq: 760.0,
+        fcut: 1300.0,
+        inh: -1.5,
+        noise: 0.4,
+        nfc: 1800.0,
+        hiss: 0.05,
+        rad_fc: 200.0,
+        rad_lp: 5600.0,
+        att: 0.045,
+        batt: 0.14,
+        rel: 0.09,
+        att_set: 0.022,
+        vib_cents: 8.0,
+        vib_hz: 4.7,
+        vib_wait: 0.35,
+        vib_breath: 0.14,
+        low: 48.0,
+        ..FLUTE
+    };
 
     /// Resonance n's part of the tube's first.
     fn ratio(&self, n: usize) -> f64 {
