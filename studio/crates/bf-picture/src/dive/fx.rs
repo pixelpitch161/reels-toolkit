@@ -808,6 +808,7 @@ impl<'a> Fx<'a> {
     }
 
     /// `n` drops of water thrown up from `at`, `age` seconds ago, as [`Fx::chips`] are; each is gone where it lands.
+    #[allow(clippy::too_many_arguments)]
     pub fn splash(&mut self, at: P3, age: f64, life: f64, n: u64, speed: f64, col: V3, seed: u64) {
         if !(0.0..life).contains(&age) {
             return;

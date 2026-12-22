@@ -468,14 +468,14 @@ fn fireball(fx: &mut Fx, at: P3, r: f64, age: f64, seed: u64) {
                 mix([255.0, 132.0, 34.0], [226.0, 84.0, 34.0], u),
                 1.0 - seg(u, 0.4, 0.8),
             ),
-            (6, 0.30, 0.32, [255.0, 214.0, 84.0], 1.0 - seg(u, 0.3, 0.85)),
+            (6, 0.30, 0.32, [255.0, 214.0, 84.0], 1.0 - seg(u, 0.25, 0.7)),
         ] {
             for i in 0..n {
                 let an = (f64::from(i) + 0.3 * f64::from(n)) * dmath::TAU / f64::from(n);
                 // (each lobe boils in its own time)
                 let wild =
                     0.86 + 0.14 * f64::from((i * 5 + n) % 3) * (0.6 + 0.4 * dmath::cos(9.0 * u + f64::from(i * 2)));
-                if left > 0.05 {
+                if left > 0.3 {
                     ball.dot(
                         polar((0.0, 0.0), an, r * out * grow * wild * (0.35 + 0.65 * dying)),
                         r * size * wild * left,
@@ -817,7 +817,7 @@ pub(super) fn embrace(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Lo
     let out = eo(seg(age, -0.28, -0.1)) * (1.0 - ei(seg(age, freed + 0.03, freed + 0.17)));
     let held = there(s.t + age.min(freed)).unwrap_or(up(at0, MID));
     if out > 0.05 {
-        let chest = up(polar(me, ang, 20.0), MID + 20.0);
+        let chest = up(polar(me, ang, 24.0), MID + 42.0);
         let way = (held.0 - chest.0, held.1 - chest.1, held.2 - chest.2);
         let long = (way.0 * way.0 + way.1 * way.1 + way.2 * way.2).sqrt().min(150.0);
         let place = Place::axis(chest, way);
@@ -826,15 +826,21 @@ pub(super) fn embrace(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Lo
             // a round arm: out from the shoulder, wide round the ball, and its hand curling in behind it
             // (the nearer one, the neck, holds it higher: the ring under it says whose side it is on)
             let near = side < 0.0;
-            let wide = lerp(if near { 40.0 } else { 56.0 }, 96.0, open);
+            let wide = lerp(if near { 29.0 } else { 54.0 }, 96.0, open);
             let hug = lerp(1.0, 0.5, open);
             let elbow = (0.62 * reach, side * wide * 1.08);
             let far = (
                 reach + lerp(50.0, 40.0, open),
-                side * lerp(if near { 28.0 } else { 40.0 }, 92.0, open),
+                side * lerp(if near { 22.0 } else { 40.0 }, 92.0, open),
             );
             let hand = (reach + lerp(62.0, 68.0, open) * out, side * lerp(4.0, 64.0, open));
-            let ends = [(-6.0, side * 8.0), (0.16 * reach, side * 0.70 * wide), elbow, far, hand];
+            let ends = [
+                (-2.0, side * 7.0),
+                (0.16 * reach, side * if near { 0.4 } else { 0.7 } * wide),
+                elbow,
+                far,
+                hand,
+            ];
             let arm = smooth(&ends, 5);
             // (each is seen among the balls by its own middle, and the nearer one runs before them)
             let mid = place.point(elbow);
@@ -870,7 +876,7 @@ pub(super) fn embrace(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Lo
                         [58.0, 40.0, 44.0],
                     );
                 }
-                tool.taper(&pts, 12.0, 10.0, [96.0, 52.0, 48.0])
+                tool.taper(&pts, 9.5, 8.5, [96.0, 52.0, 48.0])
                     .taper(&inside(3.0), 0.8, 0.8, [255.0, 226.0, 160.0])
                     .dot(end, 17.0, mix(look.col, [214.0, 104.0, 44.0], 0.4))
                     .dot(end, 10.0, mix(look.col, INK, 0.62))
@@ -951,7 +957,7 @@ pub(super) fn swap(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look,
     };
     let fly = p.beat / 2.0;
     match look.motif {
-        Motif::Twelfth => twelfth(fx, (me, them), scene.geo.side(), fly, look, age),
+        Motif::Twelfth => twelfth(fx, (me, them), fly, look, age),
         _ => {
             let on = scene.fighters.ball3(p.who, t).map_or(up(me, MID), |b| b.0);
             swan(fx, (me, them), on, fly, look, age);
@@ -961,11 +967,10 @@ pub(super) fn swap(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look,
 
 /// The Clarinet: twelve notes light up along an arch over to the other's square, it runs up them and they ring as it
 /// passes; both squares snap with light as it goes and as it lands.
-fn twelfth(fx: &mut Fx, (me, them): ((f64, f64), (f64, f64)), stage: f64, fly: f64, look: Look, age: f64) {
+fn twelfth(fx: &mut Fx, (me, them): ((f64, f64), (f64, f64)), fly: f64, look: Look, age: f64) {
     let far = dist(me, them);
     let high = 92.0 + 0.10 * far;
     let way = angle(me, them);
-    let _ = stage;
     // toward the camera or away from it the arch would hide the two: there it is a bridge with a rail of notes on either
     // side of them; else one stave, seen from its side
     let rails: &[f64] = if dmath::sin(way).abs() > 0.8 {
@@ -1694,7 +1699,7 @@ fn kettle(fx: &mut Fx, at: (f64, f64), taken: bool, look: Look, (i, n): (usize, 
         let even = i.is_multiple_of(2);
         let (lean, away) = swing(age, 0.2, if even { 0.62 } else { dmath::PI - 0.62 }, 0.0);
         let turned = if even { 0.6 * away } else { -0.6 * away };
-        let head = up((at.0, at.1 + 4.0), tall + hop + 14.0 + 76.0 * away);
+        let head = up((at.0, at.1 + 4.0), tall + hop + 14.0 + 44.0 * away);
         mallet(
             fx,
             head,
