@@ -11,7 +11,7 @@
 //! All times are quarters of a beat from the start. Events: `bor_start` (the cake's middle x, y; the side of the screen
 //! the fighter blows from, 1 right, -1 left; the enemy's age; how many candles; the fighter's mark x, y; where the fire
 //! meets the ropes x, y; where the enemy was x, y); `bor_cake` (1 if it hurt; the age it is now, which the cake says);
-//! `bor_fire` (1 if it hurt); `bor_end` (0 it is over, 1 broken off, 2 it killed). Hits: `cake`, `candles`.
+//! `bor_fire` (1 if it hurt); `bor_end` (0 it is over, 1 broken off; none when it kills, the fight ends there). Hits: `cake`, `candles`.
 //! What only the picture and the sound need of the times is in `bass_oboe/returns.rs` (keep in sync).
 
 use super::{X, age, carry, driven, fv, hindered, iv, release, seize, to_screen, walk};
@@ -39,9 +39,9 @@ const FLINCH: f64 = 0.16;
 const FLIES: f64 = 7.5;
 /// Fewest and most candles.
 pub const CANDLES: [i64; 2] = [4, 9];
-/// Damage.
-const DMG_CAKE: f64 = 9.0 * super::TUNE;
-const DMG_FIRE: f64 = 40.0 * super::TUNE;
+/// Damage: the landing in the cake, the one fire.
+const DMG_CAKE: f64 = 10.0 * super::TUNE;
+const DMG_FIRE: f64 = 62.0 * super::TUNE;
 
 /// A HAPPY RETURNS under way.
 #[derive(Clone, Debug)]
@@ -132,9 +132,6 @@ impl Returns {
     fn step(&mut self, f: &mut Fight, k: usize) -> Option<i64> {
         let o = 1 - k;
         let q = 4.0 * (f.t - self.t0) / f.rules.beat + 1e-6;
-        if f.winner.is_some() {
-            return Some(2);
-        }
         if !self.thrown && (hindered(f, k) || driven(f, o)) {
             // (what has the enemy keeps it; else it drops where it is)
             if !driven(f, o) {
@@ -148,13 +145,10 @@ impl Returns {
             let years = age(f, o);
             f.ev("bor_cake", k as i64, vec![iv(i64::from(hurt)), fv(years)]);
         }
-        if q >= FIRE && !self.fire && f.winner.is_none() {
+        if q >= FIRE && !self.fire {
             self.fire = true;
             let hurt = f.damage(k, o, DMG_FIRE, "candles", self.cake, 0);
             f.ev("bor_fire", k as i64, vec![iv(i64::from(hurt))]);
-        }
-        if f.winner.is_some() {
-            return Some(2);
         }
         if !self.thrown {
             carry(f, o, self.rides(q), true);
@@ -168,14 +162,12 @@ impl Returns {
                 );
             }
         }
-        if (RELIGHT..FIRE).contains(&q) {
-            // it starts back from the wall of heat, and comes back to its mark
-            let u = (q - RELIGHT) / (FIRE - RELIGHT);
+        if (GOES..ROPES).contains(&q) {
+            // it stands at its mark; it only starts back from the wall of heat, and comes back
+            let u = ((q - RELIGHT) / (FIRE - RELIGHT)).clamp(0.0, 1.0);
             let back = FLINCH * 6.75 * u * (1.0 - u) * (1.0 - u);
-            f.balls[k].p = geom::add(self.mark, geom::scale(self.way, -back)).map(|v| {
-                let lim = f.rules.a - radius(f, k) - 1e-3;
-                v.clamp(-lim, lim)
-            });
+            let lim = f.rules.a - radius(f, k) - 1e-3;
+            f.balls[k].p = geom::add(self.mark, geom::scale(self.way, -back)).map(|v| v.clamp(-lim, lim));
         }
         (q >= END).then_some(0)
     }

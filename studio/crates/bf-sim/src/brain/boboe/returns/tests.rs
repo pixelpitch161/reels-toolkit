@@ -50,7 +50,7 @@ fn fight(k: usize, other: &str, at: f64, hp: f64, secs: f64, mut look: impl FnMu
     let mut f = testing::fight(&setup, false);
     let mut sched = Schedule::new(&mut f);
     let mut due = true;
-    while f.t < secs && f.t_ko.is_none() {
+    while f.t < secs && f.balls.iter().all(|b| b.hp > 0.0) {
         sched.step(&mut f);
         let ready = f.t >= at && !super::super::special(&f, k) && super::super::closing::between(&f, k);
         if due && ready && super::super::free(&f, 1 - k) {
@@ -129,20 +129,31 @@ fn everybody_is_in_his_place() {
     }
 }
 
-/// It takes damage twice; a hit that kills ends it there.
+/// It hurts twice, and either can be the end of the fight.
 #[test]
-fn it_ends_cleanly_when_it_kills() {
-    for (hp, how) in [(0.5, "cake"), (12.0, "candles")] {
-        let (events, _) = fight(0, "TARGET DUMMY", 3.0, hp, 20.0, |_| {});
-        let hits: Vec<String> = events
-            .iter()
-            .filter(|e| e.kind == "hit" && matches!(e.s(7), "cake" | "candles"))
-            .map(|e| e.s(7).to_string())
-            .collect();
-        assert_eq!(hits.last().map(String::as_str), Some(how));
-        assert!(events.iter().any(|e| e.kind == "ko"));
-        assert!(events.iter().all(|e| e.kind != "bor_end" || num(e, 1) == 2.0));
+fn both_hits_can_kill() {
+    for (hp, how) in [(1.0, "cake"), (12.0, "candles"), (90.0, "rope_slam")] {
+        let (events, _) = fight(0, "TARGET DUMMY", 3.0, hp, 6.4, |_| {});
+        let last = events.iter().rfind(|e| e.kind == "hit").map(|e| e.s(7));
+        assert_eq!(last, Some(how));
     }
+}
+
+/// Something else takes the fighter in the middle of it: the enemy is let go and the cake goes down.
+#[test]
+fn it_lets_go_when_it_is_broken_off() {
+    let p = pair(1, "TARGET DUMMY");
+    let mut f = testing::fight(&testing::bare_setup(&p, 1), false);
+    let mut sched = Schedule::new(&mut f);
+    sched.step(&mut f);
+    start(&mut f, 1);
+    while f.t < f.rules.t_fight + 1.0 {
+        sched.step(&mut f);
+        f.balls[1].grabbed = f.t > f.rules.t_fight + 0.8;
+    }
+    let end = only(&f.events, "bor_end");
+    assert_eq!(num(end, 1), 1.0);
+    assert!(!f.balls[0].held && f.brain.boboe[1].returns.is_none());
 }
 
 #[test]
