@@ -77,6 +77,9 @@ pub(super) fn play(pen: &mut Pen, bed: &dyn Bed, mine: &[&Event]) -> Played {
     Ok(())
 }
 
+/// What leads into a blow stops this long before it, s: the blow lands in a hole.
+const GAP: f64 = 0.04;
+
 /// How a scene is played.
 type PlayScene = fn(&mut Pen, &dyn Bed, &Scene) -> Played;
 
@@ -153,7 +156,7 @@ fn magic_bells(pen: &mut Pen, bed: &dyn Bed, s: &Scene) -> Played {
                 // and down
                 let fall = 0.42 * s.beat;
                 pen.fx(
-                    synth::whoosh(fall.max(0.05), 300.0, 1900.0, false, seed),
+                    synth::whoosh((fall - GAP).max(0.05), 300.0, 1900.0, false, seed),
                     t + s.beat - fall,
                     0.13,
                     pan,
@@ -304,7 +307,7 @@ fn joust_scene(pen: &mut Pen, bed: &dyn Bed, s: &Scene) -> Played {
             }
             // the lance is on them and bends: the wood groans higher and higher under a roll that swells
             "gj_bend" => {
-                let secs = (SHATTER - BEND) * s.beat;
+                let secs = (SHATTER - BEND) * s.beat - GAP;
                 let pan = side(BEND);
                 pen.fx(creak(secs, 30.0, 140.0, seed), t, 0.40, pan);
                 pen.fx(synth::whoosh(secs, 250.0, 1600.0, true, seed), t, 0.12, pan);
@@ -314,8 +317,10 @@ fn joust_scene(pen: &mut Pen, bed: &dyn Bed, s: &Scene) -> Played {
             "gj_shatter" => {
                 let pan = pan_of(e.f(3), e.f(4));
                 let [r, third, fifth] = pen.triad(LOW - 5, t)?;
+                // (the chord hangs in the air with everything else, to the slam)
+                let hangs = (SLAM - SHATTER) * s.beat - 2.0 * GAP;
                 for (j, m) in [r, third, fifth, r + 12].into_iter().enumerate() {
-                    pen.ring(m, 1.0, Mallet::Brass, t + 0.006 * j as f64, 0.27, pan)?;
+                    pen.ring_for(m, 1.0, hangs, t + 0.006 * j as f64, 0.27, pan)?;
                 }
                 pen.blow(t, 1.15, pan);
                 pen.boom(bed, t, 0.4)?;
@@ -323,7 +328,7 @@ fn joust_scene(pen: &mut Pen, bed: &dyn Bed, s: &Scene) -> Played {
                 pen.fx(synth::crash(0.4), t + 0.01, 0.12, pan);
                 // it all hangs in the air for a moment; then the splinters come down and the enemy flies
                 splinters(pen, s, s.on(SHATTER + HELD), pan)?;
-                let fly = (SLAM - SHATTER - HELD) * s.beat;
+                let fly = (SLAM - SHATTER - HELD) * s.beat - GAP;
                 pen.fx(
                     synth::whoosh(fly, 350.0, 2000.0, false, seed + 6),
                     s.on(SHATTER + HELD),
@@ -336,7 +341,7 @@ fn joust_scene(pen: &mut Pen, bed: &dyn Bed, s: &Scene) -> Played {
                     let soft = 1.0 - 0.13 * j as f64;
                     let tones = pen.tones(LOW - 6, LOW + 14, at)?;
                     let m = tones.get(i).copied().unwrap_or(LOW);
-                    pen.box_note(m, 0.75 * soft, at, 0.26 * soft, pan)?;
+                    pen.box_note(m, 0.75 * soft, at, 0.34 * soft, pan)?;
                     pen.tick(m, at, 0.40 * soft, pan)?;
                     pen.fx(synth::thud(0.08, 180.0, 66.0, 90 + j as u64), at, 0.11 * soft, pan);
                 }
@@ -344,9 +349,10 @@ fn joust_scene(pen: &mut Pen, bed: &dyn Bed, s: &Scene) -> Played {
             }
             "gj_slam" => {
                 let pan = pan_of(e.f(3), e.f(4));
-                pen.blow(t, 1.2, pan);
+                pen.blow(t, 1.3, pan);
                 pen.boom(bed, t, 0.5)?;
-                pen.fx(synth::chime(f64::from(pen.root(43, t)?), 1.8), t, 0.14, pan);
+                pen.fx(synth::thud(0.5, 82.0, 30.0, seed + 7), t, 0.30, 0.5 * pan);
+                pen.fx(synth::chime(f64::from(pen.root(43, t)?), 1.8), t, 0.16, pan);
             }
             _ => {}
         }
@@ -438,7 +444,7 @@ fn ring_the_bell(pen: &mut Pen, bed: &dyn Bed, s: &Scene) -> Played {
     pen.fx(synth::thud(0.12, 210.0, 80.0, 7), hook, 0.18, foot);
     let topple = 0.30 * s.beat;
     pen.fx(
-        synth::whoosh(topple.max(0.05), 350.0, 1700.0, false, 6),
+        synth::whoosh((topple - GAP).max(0.05), 350.0, 1700.0, false, 6),
         s.on(SMASH) - topple,
         0.12,
         0.5 * me,
@@ -481,7 +487,7 @@ fn ring_the_bell(pen: &mut Pen, bed: &dyn Bed, s: &Scene) -> Played {
                 pen.fx(synth::thud(0.12, 420.0, 140.0, seed), t, 0.28, plate);
                 let fall = (CRATER - DING) * s.beat;
                 pen.fx(
-                    synth::whoosh(0.85 * fall, 300.0, 2000.0, false, seed),
+                    synth::whoosh((0.85 * fall - GAP).max(0.05), 300.0, 2000.0, false, seed),
                     t + 0.15 * fall,
                     0.15,
                     plate,

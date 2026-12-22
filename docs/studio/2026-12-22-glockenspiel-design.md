@@ -65,3 +65,15 @@ Like the Bass Trumpet and the Voice it was born reworked: all numbers are in its
 ## Voice "Gk1"
 Uniform steel bars (1 : 2.756 : 5.404 : 8.933, lowered for thickness), no tubes, a shallow wooden case, long ring, brass and hard-plastic mallets. All techniques through `Play`.
 Home F5 to A6 (ear fatigue), long notes choked when the chord leaves them.
+
+## Sound, as built
+`glockenspiel/sound.rs` (its part) and `sound/specials.rs` (the scenes). Notes on its own bus, everything heavy on `fx` (low thump, body, knock, a breath of noise 10 ms behind the note), the
+band's own big drum on the slams where the theme has one. Hits, bells and slams start on their events (within a frame); the rest on the pictures' beats.
+- RICOCHET: each `gr_ting` the next chord tone up, louder each time, let ring until a chord comes that does not hold it; the hit the root, low, in brass; EVERY BAR's hit the whole chord. The two coming
+  notes hardly there under a cloth as the bars tip up. FALSE DODGE one short wrong note, `gr_touch` a dead clack, `gr_lay` a knock.
+- MAGIC BELLS: three bells, the clamp, a polka on the bars with a stamp, a low bell and a hotter hiss on each beat, the rope's creak, the fall's choked chord, half a beat of nothing, two hops, kick, one ting.
+- JOUST: tower bell and a clockwork fanfare, the keys winding, hooves in pairs of eighths under a rising line, clash, the clock ticking alone, the second ride higher and closer, the lance's creak under a
+  swelling roll, a hole of 40 ms, the shatter's chord that hangs, the slam, the empty horse's clockwork slower and slower.
+- RING THE BELL: the bars' ratchet, the hops, the hammer, seven notes slower and slower, every bus down 34 dB (`hush`), one tap, the shiver, DING, the crater, the scale down, the knocks, the burst.
+- Win: a flourish on "WINS!", then the rooster on `rooster::crows`: a pipe with a bellows an octave over a short roll of its bars; the solo makes 6 dB of room. Loss: a motif that slows down and never lands.
+- VS card: the tune its mallets play there (`panel::TUNE`), as a soft music box from its name's slam to the doors.
