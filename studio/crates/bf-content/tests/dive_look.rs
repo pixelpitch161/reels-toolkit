@@ -116,7 +116,7 @@ fn write(path: &Path, img: &Rgb8) {
     bf_testdata::write_png_rgb(path, img.w, img.h, &img.data);
 }
 
-/// The stills side by side, at most `across` in a row.
+/// The stills side by side, `across` in a row.
 fn sheet(stills: &[Rgb8], across: usize) -> Rgb8 {
     let across = stills.len().min(across);
     let (w, h) = (stills[0].w, stills[0].h);

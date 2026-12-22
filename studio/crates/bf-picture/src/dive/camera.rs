@@ -11,7 +11,8 @@
 //!   ([`Z_HOME`] at most), so the fighters get bigger as the stage empties.
 //!
 //! The K.O. closes in on the winners ([`Z_KO`]) over the rest of its bar, over the team photo's plate, and holds through the
-//! victory; over the last bar the camera glides back to the line-up view, the whole stage, so the video loops.
+//! victory; over the last bar the camera glides back to the line-up view, the whole stage, and waits there, so the
+//! video loops.
 //!
 //! Views are in floor points and the game's zoom ([`Geo::view`]); 1, the whole stage, is the widest. Each is worked out
 //! ([`fit`]) on the camera's own projection as the nearest to the one wanted in which: what it is about is whole, under the
@@ -265,6 +266,8 @@ struct Must {
     strict: bool,
     /// Whether the LED wall's strip shows ([`WALL_SHOWN`], Ruling 40).
     wall: bool,
+    /// Where the winners stand, across: their close-up may look there however near the stage's side that is.
+    winners: Option<f64>,
 }
 
 /// How far a view may be from the one wanted: what a pixel to the side or up costs is 1, and `z` is what a whole zoom
@@ -303,8 +306,9 @@ fn fit(geo: &Geo, z_want: f64, want: &dyn Fn(&Lens) -> (f64, f64), must: &Must, 
         let lens = Lens::new(geo, z);
         let (wx, wy) = want(&lens);
         let px = lens.at(0.0, 0.0).0;
-        // no more to the sides than the whole-stage view shows
-        let side = geo.sway(z);
+        // no more to the sides than the whole-stage view shows, but to have the winners in the middle
+        let (side, mid) = (geo.sway(z), must.winners.unwrap_or(whole.0));
+        let range = ((whole.0 - side).min(mid), (whole.0 + side).max(mid));
         for k in 0..=2 * Y_STEPS {
             let step = if k % 2 == 0 { k / 2 } else { -(k + 1) / 2 };
             let cy = wy + f64::from(step) * Y_STEP;
@@ -315,7 +319,7 @@ fn fit(geo: &Geo, z_want: f64, want: &dyn Fn(&Lens) -> (f64, f64), must: &Must, 
             if !upright(&lens, cy) {
                 continue;
             }
-            if let Some(cx) = across(&lens, must, cy, (whole.0 - side, whole.0 + side), wx) {
+            if let Some(cx) = across(&lens, must, cy, range, wx) {
                 let cost = cost + (cx - wx).abs() * px;
                 if best.as_ref().is_none_or(|b| cost < b.0) {
                     best = Some((cost, Shot { x: cx, y: cy, z }));
@@ -372,7 +376,8 @@ fn across(lens: &Lens, must: &Must, cy: f64, (mut lo, mut hi): (f64, f64), want:
     let mut cuts: Vec<(f64, f64)> = Vec::with_capacity(2 * must.either.len());
     for b in &must.either {
         let s = lens.stood(b, cy);
-        if s.top >= H as f64 {
+        // under the frame's foot; the winners' close-up may cut a seated fallen there rather than have them aside
+        if s.top >= H as f64 || must.winners.is_some() && s.foot > H as f64 {
             continue;
         }
         let (whole, out) = (s.whole(1.0), s.out(1.0));
@@ -472,7 +477,7 @@ struct Stop {
     /// [`Must::strict`].
     strict: bool,
     /// How much of the way from the view before to the one it is after it goes: 1, or less where that is too far for
-    /// the time there is.
+    /// the time there is (at the winners: how much of the way from zoom 1.4 to [`Z_KO`]).
     near: f64,
     /// How many eighths sooner than planned the camera leaves it, for the same reason.
     early: u8,
@@ -670,10 +675,13 @@ impl<'a> Watch<'a> {
         for _ in 0..60 {
             let mut done = true;
             let mut i = 1;
-            while i + 1 < stops.len() {
+            while i < stops.len() {
                 let (a, b) = (stops[i - 1].until, stops[i].from);
                 let (p, q) = (views[i - 1], views[i]);
-                let ko = self.m.t_ko.is_some_and(|k| a >= k - 1e-6);
+                let of_winners = |s: &Stop| matches!(s.aim, Aim::Winners(_));
+                let (ko, winners) = (of_winners(&stops[i]), of_winners(&stops[i - 1]));
+                // the winners are held for a bar at least, and the camera may leave them a bar sooner
+                let (least, sooner) = if winners { (8, 8) } else { (0, 4) };
                 if !ko && self.fastest(p, q, b - a) > FASTEST {
                     if b + eighth <= stops[i].latest + 1e-6 {
                         stops[i].from += eighth;
@@ -689,13 +697,19 @@ impl<'a> Watch<'a> {
                         views.remove(i - 1);
                         done = false;
                         continue;
-                    } else if stops[i].near > 0.2 {
+                    } else if stops[i].aim != Aim::Whole && stops[i].near > 0.2 {
                         stops[i].near *= 0.85;
                         done = false;
-                    } else if a - eighth >= stops[i - 1].from - 1e-6 && stops[i - 1].early < 4 {
+                    } else if a - eighth >= stops[i - 1].from + f64::from(least) * eighth - 1e-6
+                        && stops[i - 1].early < sooner
+                    {
                         // off a little sooner
                         stops[i - 1].until -= eighth;
                         stops[i - 1].early += 1;
+                        done = false;
+                    } else if winners && stops[i - 1].near > 0.1 {
+                        // a K.O. too late for that: not as close
+                        stops[i - 1].near *= 0.85;
                         done = false;
                     }
                 }
@@ -748,7 +762,7 @@ impl<'a> Watch<'a> {
                 let held = (if s.aim == Aim::Stay { from } else { s.from }, s.until);
                 let must = self.must((from, until), held, &s.shows, s.strict);
                 let shot = self.view(s, before, &must);
-                if s.near < 1.0 {
+                if s.near < 1.0 && !matches!(s.aim, Aim::Winners(_)) {
                     let go = |a: f64, b: f64| lerp(a, b, s.near);
                     let (x, y) = (go(before.x, shot.x), go(before.y, shot.y));
                     fitted(
@@ -803,11 +817,13 @@ impl<'a> Watch<'a> {
                 // over the plate with a request's lines if that leaves them big, else over the plate without
                 let [high, low] = PLATE.map(|foot| {
                     let mut must = must.clone();
+                    must.winners = Some(p.0);
                     for w in must.whole.iter_mut() {
                         w.1 = w.1.min(foot);
                     }
                     let to = (PLAY.0, 0.5 * (TOP_BAR + WALL_SHOWN + foot) + 10.0);
-                    at((p.0, p.1, Geo::BALL_R), Z_KO, 1.0, to, &must, 10.0 * DEAR_ZOOM)
+                    let z = lerp(1.4, Z_KO, s.near);
+                    at((p.0, p.1, Geo::BALL_R), z, 1.0, to, &must, 10.0 * DEAR_ZOOM)
                 });
                 if high.z >= 1.4 { high } else { low }
             }
@@ -1151,6 +1167,9 @@ fn stops(m: &Match, geo: &Geo, places: &Places, watch: &Watch) -> Vec<Stop> {
     let standing = |p: (f64, f64)| (Body::standing(p), FOOT);
     let on_stage = |t: f64| -> Vec<(f64, f64)> { places.on_stage(t).into_iter().map(|(_, s)| ball(geo, s)).collect() };
     let last_bar = watch.last_bar();
+    let closing = m.turns.last().filter(|_| m.t_ko.is_none()).map(|t| t.n);
+    // when the camera is back at the whole stage, if that is before the last bar
+    let mut back = None;
     for turn in m.turns.iter().take_while(|t| t.t_start < last_bar - 1e-6) {
         let (ts, t1) = (turn.t_start, turn.t_one);
         stops.leave(ts - beat);
@@ -1261,6 +1280,10 @@ fn stops(m: &Match, geo: &Geo, places: &Places, watch: &Watch) -> Vec<Stop> {
                 dear: 3.0 * DEAR_ZOOM,
             };
             stops.come(stops.left() + beat, aim, vec![standing(p)]);
+        } else if closing == Some(turn.n) {
+            // the last play of a match nobody wins: the whole stage again before the line-up's flights
+            stops.leave(done);
+            back = Some(turn.t_end);
         } else {
             // the play is over: home, everyone left in view
             stops.leave(done);
@@ -1291,10 +1314,19 @@ fn stops(m: &Match, geo: &Geo, places: &Places, watch: &Watch) -> Vec<Stop> {
         let t = ((t_ko / bar + 1e-9).floor() + 1.0) * bar;
         stops.come(t.max(stops.left() + beat), aim, shows);
     }
-    // over the last bar, back to the line-up view
-    stops.leave(last_bar);
+    // over the last bar, in half of it where that is not too fast, back to the line-up view: still there as the video
+    // starts again
+    if back.is_none() {
+        stops.leave(if closing.is_some() { last_bar - beat } else { last_bar });
+    }
+    let t = stops.grid(back.unwrap_or(last_bar + 2.0 * beat).max(stops.left() + 2.0 * beat));
+    let by = last_bar + 3.5 * beat;
     let mut stops = stops.stops;
-    stops.push(Stop::new(LOOP_END, Aim::Whole, Vec::new()));
+    stops.push(Stop {
+        until: LOOP_END.max(t),
+        latest: by,
+        ..Stop::new(t, Aim::Whole, Vec::new())
+    });
     stops
 }
 
@@ -1600,8 +1632,8 @@ mod tests {
     #[test]
     fn fighters_are_whole_or_out_and_divers_whole() {
         // Rulings 46 and 49: while the camera holds a view no fighter on the stage and no seated fallen is cut by the
-        // frame, and a diver is whole until it is past the edge
-        let (mut still, mut close, mut dives, mut seats, mut wide) = (0, 0, 0, 0, 0);
+        // frame (but one of those by its foot under the winners), and a diver is whole until it is past the edge
+        let (mut still, mut close, mut dives, mut seats, mut wide, mut under) = (0, 0, 0, 0, 0, 0);
         let mut bad = Vec::new();
         for (m, keys) in filmed_matches() {
             let geo = Geo::new(m.stage);
@@ -1642,7 +1674,9 @@ mod tests {
                         };
                         let b = box_of(&view, ball.at, Geo::BALL_R * ball.scale, false);
                         seats += 1;
-                        if !whole(&b, 0.0, foot) && !out(&b) {
+                        if m.t_ko.is_some_and(|k| t > k) && b[3] > foot && b[1] < foot {
+                            under += 1;
+                        } else if !whole(&b, 0.0, foot) && !out(&b) {
                             bad.push(format!(
                                 "{} at {t:.3}: fallen {} cut, {b:.0?} {cam:.2?}",
                                 name(m),
@@ -1654,9 +1688,30 @@ mod tests {
             }
         }
         none_of("cut by the frame", &bad);
-        eprintln!("{still} held ({close} close in), {dives} diving ({wide} not whole), {seats} seated");
+        eprintln!(
+            "{still} held ({close} close in), {dives} diving ({wide} not whole), {seats} seated ({under} at the foot under the winners)"
+        );
         assert!(still > 10_000 && close > 5000 && dives > 300 && seats > 1000);
         assert!(wide * 25 <= dives, "{wide} of {dives} frames of a dive not whole");
+    }
+
+    #[test]
+    fn who_is_filmed_is_who_is_on_the_stage() {
+        // from the end of each turn to the next: the fighters drawn on the stage are those the record has there
+        let mut seen = 0;
+        for (m, _) in filmed_matches() {
+            let (geo, places) = (Geo::new(m.stage), Places::new(m));
+            let fighters = Fighters::new(m, &geo);
+            for turn in &m.turns {
+                let t = turn.t_end - 1e-3;
+                for f in 0..m.fighters.len() {
+                    let (drawn, there) = (fighters.pose(f, t).is_some(), places.at(f, t).is_some());
+                    assert_eq!(drawn, there, "{} turn {}: fighter {f}", name(m), turn.n);
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 1000);
     }
 
     #[test]
@@ -1740,34 +1795,45 @@ mod tests {
     #[test]
     fn glides_have_no_jump() {
         // no point of the stage on the screen moves over 9 px from one frame to the next at 30 a second, but as the
-        // camera closes in on the winners and as it goes back over the last bar
-        let (mut most, mut bad) = (0.0f64, Vec::new());
+        // camera closes in on the winners
+        let (mut most, mut cutting, mut bad) = (0.0f64, 0.0f64, Vec::new());
         for (m, keys) in filmed_matches() {
             let geo = Geo::new(m.stage);
-            let ko = m.t_ko.unwrap_or(f64::INFINITY);
+            let cut_in = m.t_ko.map_or((0.0, 0.0), |k| {
+                let set_off = keys.iter().rposition(|c| c.t <= k + m.clock.bar / 8.0).unwrap();
+                (k, keys[(set_off + 1).min(keys.len() - 1)].t)
+            });
             let pts: Vec<(f64, f64, f64)> = (0..=4)
                 .flat_map(|a| (0..=4).map(move |b| (a, b)))
                 .map(|(a, b)| (f64::from(a) * geo.side() / 4.0, f64::from(b) * geo.side() / 4.0, 0.0))
                 .collect();
-            let mut was: Option<(Vec<(f64, f64)>, f64)> = None;
-            for t in on_stage_times(m).filter(|&t| t < ko) {
+            let mut was: Option<Vec<(f64, f64)>> = None;
+            for t in (0..(VIDEO * 30.0) as usize).map(|f| f as f64 / 30.0) {
                 let now = geo.view(cam_at(keys, t), (0.0, 0.0)).to_screen_all(&pts);
-                if let Some((was, _)) = &was {
+                if let Some(was) = &was {
                     let far = was
                         .iter()
                         .zip(&now)
                         .filter(|(p, _)| (0.0..=W as f64).contains(&p.0) && (TOP_BAR..=H as f64).contains(&p.1))
                         .map(|(p, q)| dmath::hypot(p.0 - q.0, p.1 - q.1))
                         .fold(0.0, f64::max);
-                    most = most.max(far);
-                    if far > 9.0 {
-                        bad.push(format!("{} at {t:.3}: {far:.1} px", name(m)));
+                    if t <= cut_in.0 || t > cut_in.1 + 1.0 / 30.0 {
+                        most = most.max(far);
+                        if far > 9.0 {
+                            bad.push(format!(
+                                "{} at {t:.3} of {:.3}: {far:.1} px",
+                                name(m),
+                                m.clock.bar * f64::from(m.clock.bars)
+                            ));
+                        }
+                    } else {
+                        cutting = cutting.max(far);
                     }
                 }
-                was = Some((now, t));
+                was = Some(now);
             }
         }
-        eprintln!("the fastest glide: {most:.1} px a frame");
+        eprintln!("the fastest glide: {most:.1} px a frame, the K.O.'s cut-in {cutting:.1}");
         none_of("a jump", &bad);
     }
 
@@ -1849,7 +1915,7 @@ mod tests {
     fn the_ko_close_up_frames_every_winner() {
         // Rulings 40 and 44: every winner whole over the team photo's plate, about twice as close as the whole stage; under
         // 1.4 only where the wall's strip and the winners cannot both show any closer
-        let (mut closed, mut far, mut zooms) = (0, 0, Vec::new());
+        let (mut closed, mut far, mut late, mut zooms) = (0, 0, 0, Vec::new());
         for (m, keys) in filmed_matches() {
             let (Some(t_ko), Some(n), Some(side)) = (m.t_ko, m.ko_turn, m.winner) else {
                 continue;
@@ -1858,6 +1924,7 @@ mod tests {
             let bar = m.clock.bar;
             let t = ((t_ko / bar + 1e-9).floor() + 1.0) * bar + bar / 4.0;
             if t > (f64::from(m.clock.bars) - 1.0) * bar {
+                late += 1;
                 continue;
             }
             let end = m.turns.iter().find(|x| x.n == n).unwrap().t_end - 1e-6;
@@ -1868,6 +1935,14 @@ mod tests {
                 .map(|(_, s)| ball(&geo, s))
                 .collect();
             let cam = cam_at(keys, t);
+            // in the middle of the picture, wherever on the stage they stand
+            let mid = winners.iter().map(|p| p.0).sum::<f64>() / winners.len().max(1) as f64;
+            let off = geo.view(cam, (0.0, 0.0)).to_screen(mid, cam.1, 0.0).0 - W as f64 / 2.0;
+            assert!(
+                winners.is_empty() || off.abs() < 12.0,
+                "{}: {off:.0} px off the middle",
+                name(m)
+            );
             let boxes = |cam: (f64, f64, f64)| -> Vec<[f64; 4]> {
                 let view = geo.view(cam, (0.0, 0.0));
                 winners
@@ -1900,8 +1975,7 @@ mod tests {
                     .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p.0), b.max(p.0)));
                 let all = boxes((0.5 * (a + b), y, z));
                 assert!(
-                    !all.iter().all(|b| whole(b, 0.0, PLATE[1]))
-                        || a == b && geo.sway(z) < (a - geo.side() / 2.0).abs(),
+                    !all.iter().all(|b| whole(b, 0.0, PLATE[1])),
                     "{}: only {:.2}, {z:.2} would do",
                     name(m),
                     cam.2
@@ -1912,10 +1986,10 @@ mod tests {
         }
         zooms.sort_by(f64::total_cmp);
         eprintln!(
-            "{closed} close-ups, {far} under 1.4, the middle one {:.2}: {zooms:.2?}",
+            "{closed} close-ups, {far} under 1.4, {late} K.O.s too late for one, the middle one {:.2}: {zooms:.2?}",
             zooms[zooms.len() / 2]
         );
-        assert!(closed > 20 && 4 * zooms.iter().filter(|z| **z >= 1.4).count() >= closed);
+        assert!(closed > 20 && 10 * far <= closed);
     }
 
     #[test]
@@ -1951,6 +2025,24 @@ mod tests {
                 assert_eq!(last, first, "seed {} at {fps} fps", m.seed);
             }
         }
+    }
+
+    #[test]
+    fn the_last_bar_ends_on_the_whole_stage() {
+        // there an eighth before its end at the latest, for the loop; most matches nobody wins are there as the last bar
+        // starts, for the line-up's flights (not those whose last play runs late or ends in a close-up)
+        let (mut nobody, mut later) = (0, 0);
+        for (m, keys) in filmed_matches() {
+            let last_bar = (f64::from(m.clock.bars) - 1.0) * m.clock.bar;
+            let whole = cam_at(keys, 0.0);
+            assert_eq!(cam_at(keys, last_bar + 0.875 * m.clock.bar), whole, "{}", name(m));
+            if m.t_ko.is_none() {
+                nobody += 1;
+                later += usize::from(cam_at(keys, last_bar) != whole);
+            }
+        }
+        eprintln!("{nobody} matches nobody wins, {later} of them back only in the last bar");
+        assert!(nobody > 0 && 2 * later <= nobody, "{later} of {nobody} late");
     }
 
     #[test]

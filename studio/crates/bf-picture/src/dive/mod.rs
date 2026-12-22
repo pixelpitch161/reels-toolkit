@@ -738,14 +738,18 @@ pub(super) mod tests {
                 },
                 &Bare,
             );
+            // (one the close view leaves out of the frame is not drawn)
             let want: Vec<_> = (0..m.fighters.len())
                 .filter_map(|f| pic.fighters.ball3(f, now.tp).map(|b| (f, b)))
+                .filter(|&(_, (at, r))| {
+                    let ((x, y), rp) = geo::on_screen(&now.view, at, r);
+                    dmath::hypot(x - x.clamp(0.0, W as f64), y - y.clamp(0.0, H as f64)) < rp
+                })
                 .collect();
             assert!(!want.is_empty());
-            assert_eq!(
-                place.balls.len(),
-                want.len(),
-                "match {i}: every fighter on the stage is drawn"
+            assert!(
+                place.balls.len() >= want.len(),
+                "match {i}: every fighter in the frame is drawn"
             );
             for (f, (at, r)) in want {
                 let ((x, y), rp) = geo::on_screen(&now.view, at, r);
