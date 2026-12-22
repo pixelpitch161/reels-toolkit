@@ -484,6 +484,15 @@ impl Schedule {
                 if crate::brain::contralto::on(fight, k) {
                     crate::brain::contralto::beat(fight, k, self.kb);
                 }
+                if crate::brain::cimbasso::on(fight, k) {
+                    crate::brain::cimbasso::beat(fight, k, self.kb);
+                }
+                if crate::brain::btrombone::on(fight, k) {
+                    crate::brain::btrombone::beat(fight, k, self.kb);
+                }
+                if crate::brain::alto_clarinet::on(fight, k) {
+                    crate::brain::alto_clarinet::beat(fight, k, self.kb);
+                }
                 if crate::brain::glockenspiel::on(fight, k) {
                     crate::brain::glockenspiel::beat(fight, k, self.kb);
                 }
@@ -851,6 +860,18 @@ impl Schedule {
             if crate::brain::contralto::on(fight, k) {
                 crate::brain::contralto::step(fight, k, dt);
             }
+            if crate::brain::cimbasso::on(fight, k) {
+                crate::brain::cimbasso::step(fight, k, dt);
+            }
+            if crate::brain::bflute::on(fight, k) {
+                crate::brain::bflute::step(fight, k, dt);
+            }
+            if crate::brain::btrombone::on(fight, k) {
+                crate::brain::btrombone::step(fight, k, dt);
+            }
+            if crate::brain::alto_clarinet::on(fight, k) {
+                crate::brain::alto_clarinet::step(fight, k, dt);
+            }
             if crate::brain::glockenspiel::on(fight, k) {
                 crate::brain::glockenspiel::step(fight, k, dt);
             }
@@ -1110,6 +1131,9 @@ impl Schedule {
         if tuonela::live(fight) {
             tuonela::step(fight);
         }
+
+        // whatever else has pushed it, an enemy that a GLOCKENSPIEL's special carries is where the special has it
+        crate::brain::glockenspiel::keep(fight);
 
         // 12. Levels and abilities (6203).
         fight.socket("abilities");

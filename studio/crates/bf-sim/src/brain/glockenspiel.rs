@@ -69,7 +69,7 @@ pub const BACK: f64 = 0.8;
 pub const RING: f64 = 4.0;
 pub const LIE: f64 = 8.5;
 /// The most bars that lie at once.
-pub const BARS: usize = 5;
+pub const BARS: usize = 4;
 /// The bars' lengths, first ting to last, and their depth.
 pub const LENGTHS: [f64; 4] = [2.5, 2.3, 2.1, 1.95];
 pub const DEEP: f64 = 0.7;
@@ -113,6 +113,13 @@ pub const KNOCKED: f64 = 1.6;
 const STEADY: f64 = 0.6;
 /// Beats a special may wait for its moment.
 const WAIT: f64 = 8.0;
+/// Beats from the end of one special to the start of the next at the earliest, and from a phrase's last hit to a special.
+const BREATH: f64 = 4.0;
+const AFTER_HIT: f64 = 0.5;
+/// Beats after a JOUST before it cues a phrase: the horses ride off first.
+const RIDE_OFF: f64 = 2.0;
+/// After this many phrases without one off every bar, it wants one; after this many it takes any way there is.
+const EVERY: usize = 3;
 /// Seconds of daze given each step to an enemy a special carries (so it ends just after it is let go).
 const DAZE: f64 = 0.05;
 
@@ -228,6 +235,17 @@ pub struct State {
     side: f64,
     /// The next phrase uses every bar (after the tower fell apart).
     every_next: bool,
+    /// How the last phrase came, and the one before it; how many phrases ago it last came off every bar.
+    last: [Option<Kind>; 2],
+    since_every: usize,
+    /// How many tings the last phrase had.
+    tings: usize,
+    /// When its last hit of a phrase landed, when its last special was over, and until when it cues nothing.
+    t_hit: Option<f64>,
+    t_done: Option<f64>,
+    calm: f64,
+    /// Where a special has put the enemy this step ([`keep`]).
+    put: Option<V2>,
     /// The specials under way, and one that waits, since when.
     bells: Option<bells::Bells>,
     joust: Option<joust::Joust>,
@@ -335,11 +353,62 @@ fn playing(f: &Fight, k: usize) -> bool {
         .is_some_and(|p| p.leg.is_none_or(|l| l.what != To::Rest))
 }
 
-/// Whether fighter `k` may start a special now: none is under way, it has its feet, and nothing else has hold of the enemy (all
-/// three take the enemy along).
+/// Whether the enemy `o` is in the middle of a move of its own that takes its body along or stands on where it is: a stroke, a
+/// charge, a swing, a special. Taken hold of now, it would be in two places.
+fn moving(f: &Fight, o: usize) -> bool {
+    let b = &f.brain;
+    f.wrecking.wreck[o].is_some()
+        || b.violin[o].stroke.is_some()
+        || b.violin_sp[o].going()
+        || b.horn[o].sp.busy()
+        || super::soprillo::busy(&b.soprillo[o])
+        || super::subsax::busy(&b.subsax[o])
+        || super::tuba::busy(f, o)
+        || super::recorder::busy(f, o)
+        || super::contralto::special(&b.contralto[o])
+        || super::cimbasso::busy(f, o)
+        || super::bflute::busy(f, o)
+        || super::btrombone::busy(f, o)
+        || super::alto_clarinet::special(f, o)
+}
+
+/// Whether fighter `k` is a GLOCKENSPIEL in the middle of a special, with its enemy in hand: the enemy's own specials wait.
+pub fn holds(f: &Fight, k: usize) -> bool {
+    on(f, k) && special(f, k)
+}
+
+/// Whether nothing can hurt fighter `k` now: everything holds its breath under the bell of RING THE BELL ([`tower::hushed`]).
+pub fn hushed(f: &Fight, k: usize) -> bool {
+    on(f, k) && tower::hushed(f, k)
+}
+
+/// The end of a step, before the abilities: whatever else has moved the enemy a special carries, it is where the special put it.
+pub fn keep(f: &mut Fight) {
+    for k in 0..2 {
+        if holds(f, k)
+            && f.balls[1 - k].held
+            && let Some(p) = f.brain.glock[k].put
+        {
+            f.balls[1 - k].p = p;
+        }
+    }
+}
+
+/// Whether a special of fighter `k` is due (it starts as soon as [`may`] lets it).
+fn due(f: &Fight, k: usize) -> bool {
+    let b = &f.balls[k];
+    (!b.low_done && b.hp < f.rules.low_hp) || b.ready.iter().flatten().any(|&r| f.t >= r - 1e-6)
+}
+
+/// Whether fighter `k` may start a special now: none is under way or only just over, it has its feet, and nothing else has hold
+/// of the enemy (all three take the enemy along).
 fn may(f: &Fight, k: usize) -> bool {
     let o = 1 - k;
+    let since = |t0: Option<f64>, beats: f64| t0.is_none_or(|t0| f.t + 1e-6 >= t0 + beats * f.rules.beat);
+    let s = &f.brain.glock[k];
     f.winner.is_none()
+        && since(s.t_done, BREATH)
+        && since(s.t_hit, AFTER_HIT)
         && !special(f, k)
         && !held(f, k)
         && !stunned(f, k)
@@ -347,6 +416,7 @@ fn may(f: &Fight, k: usize) -> bool {
         && !playing(f, k)
         && !f.balls[o].held
         && !driven(f, o)
+        && !moving(f, o)
 }
 
 fn special_of(kind: &AbilityKind) -> Option<Special> {
@@ -392,6 +462,7 @@ fn start(f: &mut Fight, k: usize, which: Special) {
 
 /// Takes hold of the enemy for this step: it stands at `p`, dazed, and starts nothing of its own.
 pub(crate) fn carry(f: &mut Fight, o: usize, p: V2) {
+    f.brain.glock[1 - o].put = Some(p);
     let b = &mut f.balls[o];
     b.held = true;
     b.p = p;
@@ -404,6 +475,7 @@ pub(crate) fn carry(f: &mut Fight, o: usize, p: V2) {
 pub(crate) fn release(f: &mut Fight, o: usize, way: V2) {
     let v = f.rules.v;
     let lim = f.rules.a - radius(f, o);
+    f.brain.glock[1 - o].put = None;
     let b = &mut f.balls[o];
     b.held = false;
     b.boost = 0.0;
@@ -414,6 +486,15 @@ pub(crate) fn release(f: &mut Fight, o: usize, way: V2) {
     } else {
         geom::scale(U, v)
     };
+}
+
+/// A hit of a special on the enemy in its hand: a shield is no help from the inside.
+pub(crate) fn land(f: &mut Fight, k: usize, dmg: f64, how: &str, at: V2) -> bool {
+    let o = 1 - k;
+    let shield = std::mem::replace(&mut f.balls[o].shield, 0.0);
+    let hurt = f.damage(k, o, dmg, how, at, 0);
+    f.balls[o].shield = shield;
+    hurt
 }
 
 /// Its own ball for this step of a special: at `p`, off the engine's hands.
@@ -454,6 +535,7 @@ pub(crate) fn lay(f: &mut Fight, k: usize, at: V2, m: V2, len: f64) {
         dead: false,
     });
     s.every_next = true;
+    make_room(f, k, &[no]);
     f.ev(
         "gr_lay",
         k as i64,
@@ -717,9 +799,9 @@ fn plan(fit: &Fit<'_>, n: usize, legs: &[f64]) -> Option<Path> {
     best
 }
 
-/// Off every bar that still lies there (three or four of them): the order that makes the best way, and the bars' new ways.
-fn round(fit: &Fit<'_>, bars: &[Bar]) -> Option<(Vec<usize>, Path)> {
-    let n = bars.len().min(4);
+/// Off `n` of the bars that still lie there (all of them, or three of four): the order that makes the best way, and the bars'
+/// new ways.
+fn round(fit: &Fit<'_>, bars: &[Bar], n: usize) -> Option<(Vec<usize>, Path)> {
     let mut best: Option<(Vec<usize>, Path)> = None;
     let mut order: Vec<usize> = Vec::new();
     fn go(
@@ -748,14 +830,15 @@ fn round(fit: &Fit<'_>, bars: &[Bar]) -> Option<(Vec<usize>, Path)> {
                 return Some((0.3 * len, came));
             }
             let c = geom::dot(came, way);
-            if !(-0.96..=0.72).contains(&c) {
+            let flat = if fit.loose { 0.85 } else { 0.72 };
+            if !(-0.97..=flat).contains(&c) {
                 return None;
             }
             Some((0.3 * len + 0.3 * (c + 0.2).abs(), mirror(came, way)))
         };
         if i == n {
             let len = geom::norm(geom::sub(fit.foe, from));
-            if !(1.6..=3.8).contains(&len) {
+            if !(if fit.loose { 1.35 } else { 1.6 }..=if fit.loose { 4.3 } else { 3.8 }).contains(&len) {
                 return;
             }
             if let Some((c, m)) = turned(fit.foe) {
@@ -768,8 +851,9 @@ fn round(fit: &Fit<'_>, bars: &[Bar]) -> Option<(Vec<usize>, Path)> {
             }
             return;
         }
+        let near = if fit.loose { 1.0 } else { 1.3 };
         for (j, bar) in bars.iter().enumerate() {
-            if order.contains(&j) || off_line(fit.foes[i], from, bar.at) < 1.3 {
+            if order.contains(&j) || off_line(fit.foes[i], from, bar.at) < near {
                 continue;
             }
             let Some((c, m)) = turned(bar.at) else {
@@ -831,8 +915,13 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
             return;
         }
     }
+    if f.rules.edition() >= 2 && due(f, k) && may(f, k) {
+        // the special that is due starts on this beat
+        return;
+    }
     let at = kb.rem_euclid(4);
     if held(f, k)
+        || f.t < f.brain.glock[k].calm
         || f.balls[k].boost > STEADY
         || f.winner.is_some()
         || special(f, k)
@@ -879,7 +968,16 @@ fn cue(f: &mut Fight, k: usize, short: bool, since: Option<f64>) -> bool {
     };
     let extra = (level - 1).clamp(0, 2) as usize;
     let tings = if short { 2 } else { 2 + extra };
-    let every = !short && since.is_none() && lying.len() >= 3 && (s.every_next || count % 4 == 3);
+    // what it did last, and whether it owes them one off every bar; never two plain ones running
+    let last = s.last[usize::from(since.is_some())];
+    let plain = last == Some(Kind::Front);
+    let every = !short && lying.len() >= 3 && (s.every_next || plain || s.since_every >= EVERY);
+    // the same number of tings again would look like the same phrase again
+    let other = match tings {
+        n if !plain || short || s.tings != n => n,
+        4 => 3,
+        n => n + 1,
+    };
     let mut picked: Option<(Kind, Path, Vec<i64>)> = None;
     if every {
         let fit = Fit {
@@ -895,14 +993,16 @@ fn cue(f: &mut Fight, k: usize, short: bool, since: Option<f64>) -> bool {
         let mut fresh = lying.clone();
         fresh.sort_by(|a, b| b.struck.unwrap_or(0.0).total_cmp(&a.struck.unwrap_or(0.0)));
         fresh.truncate(4);
-        for n in (3..=fresh.len()).rev() {
-            if let Some((order, p)) = round(&fit, &fresh[..n]) {
+        let ways = [(4, false), (3, false), (4, true), (3, true)];
+        for (n, loose) in ways.into_iter().filter(|w| w.0 <= fresh.len()) {
+            if let Some((order, p)) = round(&Fit { loose, ..fit }, &fresh, n) {
                 picked = Some((Kind::Every, p, order.iter().map(|&j| fresh[j].no).collect()));
                 break;
             }
         }
     }
-    if picked.is_none() && gap < NEAR && !short && since.is_none() {
+    let near = if plain { 1.25 * NEAR } else { NEAR };
+    if picked.is_none() && gap < near && !short && since.is_none() && last != Some(Kind::Rally) {
         let foe = soon(f, k, beat);
         let near = Fit {
             foe,
@@ -914,6 +1014,8 @@ fn cue(f: &mut Fight, k: usize, short: bool, since: Option<f64>) -> bool {
     }
     let tries: &[(Kind, usize)] = &[
         (Kind::Dodge, tings),
+        (Kind::Dodge, 2),
+        (Kind::Front, other),
         (Kind::Front, tings),
         (Kind::Front, 2),
         (Kind::Front, 1),
@@ -922,7 +1024,7 @@ fn cue(f: &mut Fight, k: usize, short: bool, since: Option<f64>) -> bool {
         if picked.is_some() {
             break;
         }
-        if kind == Kind::Dodge && (short || count % 2 != 1) {
+        if kind == Kind::Dodge && !plain {
             continue;
         }
         let at = beats(n, short);
@@ -934,6 +1036,9 @@ fn cue(f: &mut Fight, k: usize, short: bool, since: Option<f64>) -> bool {
             .collect();
         // with old bars in the way of every plan: over them; and any way there is, before none
         for (bars, loose) in [(&lying[..], false), (&[], false), (&[], true)] {
+            if n > 1 && kind == Kind::Dodge && loose && n < tings {
+                continue;
+            }
             let foes = std::array::from_fn(|i| {
                 if i >= n {
                     return foe;
@@ -1012,28 +1117,20 @@ fn cue(f: &mut Fight, k: usize, short: bool, since: Option<f64>) -> bool {
             fv(when),
         ]);
     }
-    // the ones that ring no more make room for them, and no more than so many lie at once: the oldest go
     let laid: Vec<i64> = rings.iter().map(|r| r.bar).collect();
-    for no in laid {
-        room(f, k, no);
-    }
-    while f.brain.glock[k].bars.len() > BARS {
-        let bars = &f.brain.glock[k].bars;
-        let Some(i) = (0..bars.len())
-            .filter(|&i| bars[i].struck.is_some())
-            .min_by(|&a, &b| bars[a].struck.unwrap_or(t).total_cmp(&bars[b].struck.unwrap_or(t)))
-        else {
-            break;
-        };
-        sink(f, k, i);
-    }
+    make_room(f, k, &laid);
     let s = &mut f.brain.glock[k];
     if since.is_none() {
         s.phrases += 1;
         s.side = -side;
+        s.last[1] = s.last[0];
+        s.since_every += 1;
     }
+    s.last[0] = Some(kind);
+    s.tings = path.n;
     if kind == Kind::Every {
         s.every_next = false;
+        s.since_every = 0;
     }
     let first = path.at[0];
     let shot = (at[0] - SHOT).clamp(0.3, at[0] * 0.6);
@@ -1162,8 +1259,8 @@ fn fly(f: &mut Fight, k: usize, to: V2, t0: f64, t1: f64, what: To) {
     );
 }
 
-/// Where the last leg should go from `from`, leaving at `leave` to be there at `due`: the way to where they will be.
-fn aim(f: &Fight, k: usize, from: V2, leave: f64, due: f64) -> (V2, f64) {
+/// Where the last leg should go from `from` to be there at `due`: the way to where they will be, and how far that is.
+fn aim(f: &Fight, k: usize, from: V2, due: f64) -> (V2, f64) {
     let o = 1 - k;
     let secs = (due - f.t).max(0.0);
     let ahead = lead(f, from, o, secs);
@@ -1173,7 +1270,6 @@ fn aim(f: &Fight, k: usize, from: V2, leave: f64, due: f64) -> (V2, f64) {
     );
     let gap = geom::sub(foe, from);
     let d = geom::norm(gap);
-    let _ = leave;
     if d > 1e-6 { (geom::div(gap, d), d) } else { (D, 0.0) }
 }
 
@@ -1202,7 +1298,7 @@ fn ting(f: &mut Fight, k: usize, i: usize) {
     let dwell = if secs > 0.75 * beat { DWELL } else { DWELL / 2.0 } * beat;
     let leave = p.tings[i].t + dwell;
     let (to, way, what) = if foe_next {
-        let (way, d) = aim(f, k, bar.at, leave, due);
+        let (way, d) = aim(f, k, bar.at, due);
         // it flies on past them if they are not there
         let to = geom::add(bar.at, geom::scale(way, (d - TOUCH + 0.06).max(0.5)));
         // they see it come, and may step out of its line; coming back off a bar behind them it is a surprise
@@ -1286,6 +1382,9 @@ fn strike(f: &mut Fight, k: usize, way: V2, last: bool, early: bool) {
     let s = &mut f.brain.glock[k];
     s.hits += 1;
     let hits = s.hits;
+    if last || early {
+        s.t_hit = Some(t);
+    }
     f.ev(
         "gr_hit",
         k as i64,
@@ -1320,6 +1419,8 @@ fn strike(f: &mut Fight, k: usize, way: V2, last: bool, early: bool) {
         rebound(f, k, geom::scale(away, -1.0), next);
         return;
     }
+    // the phrase ends here, whatever bars it still had to come
+    drop_rest(f, k);
     // it springs back, to the side with more floor: in a corner every way out leads past them
     let lim = f.rules.a - radius(f, k) - 0.05;
     let back = geom::scale(away, -1.0);
@@ -1396,9 +1497,18 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         }
     }
     sting(f, k);
-    bells::step(f, k);
-    joust::step(f, k);
-    tower::step(f, k);
+    if special(f, k) {
+        let rode = joust::on(f, k);
+        bells::step(f, k);
+        joust::step(f, k);
+        tower::step(f, k);
+        if !special(f, k) {
+            // over: a while before the next, and the horses ride off before the ball plays on
+            let s = &mut f.brain.glock[k];
+            s.t_done = Some(t);
+            s.calm = t + if rode { RIDE_OFF * beat } else { 0.0 };
+        }
+    }
 }
 
 /// The step of a phrase under way.
@@ -1494,7 +1604,7 @@ fn phrase(f: &mut Fight, k: usize) {
                     q.turned = true;
                 }
                 let due = if last { p.t_hit } else { p.taps[i] };
-                let (way, _) = aim(f, k, leg.to, leg.t1, due);
+                let (way, _) = aim(f, k, leg.to, due);
                 let came = unit(geom::sub(leg.to, leg.from));
                 turn(f, k, p.tings[i].bar, mirror(came, way));
             }
@@ -1503,6 +1613,7 @@ fn phrase(f: &mut Fight, k: usize) {
             let gap = geom::norm(geom::sub(foe, me));
             if p.kind == Kind::Dodge
                 && !p.dodged
+                && p.again == 0
                 && i + 1 == p.tings.len()
                 && gap < 2.1
                 && geom::dot(geom::sub(foe, me), geom::sub(leg.to, leg.from)) < 0.0
@@ -1590,7 +1701,7 @@ fn rebound(f: &mut Fight, k: usize, way: V2, when: f64) {
         if at[0].abs() > lim || at[1].abs() > lim {
             break;
         }
-        let (out, far) = aim(f, k, at, when, when + 0.5 * beat);
+        let (out, far) = aim(f, k, at, when + 0.5 * beat);
         let m = mirror(way, out);
         let c = geom::add(at, geom::scale(m, OFF));
         let e = geom::scale(perp(m), LENGTHS[2] / 2.0);
@@ -1599,7 +1710,12 @@ fn rebound(f: &mut Fight, k: usize, way: V2, when: f64) {
             .iter()
             .map(|q| (q[0].abs().max(q[1].abs()) - (f.rules.a - 0.12)).max(0.0))
             .sum::<f64>();
-        let cost = 6.0 * over + (d - 1.0).abs() + (1.7 - far).max(0.0);
+        // and how much it would lie across one that rings
+        let across: f64 = (f.brain.glock[k].bars.iter())
+            .filter(|b| !b.dead && b.struck.is_some_and(|s| t < s + RING * beat))
+            .map(|b| (1.0 - apart(c, e, b.middle(), geom::scale(perp(b.m), b.len / 2.0)) / DEEP).max(0.0))
+            .sum();
+        let cost = 6.0 * over + (d - 1.0).abs() + (1.7 - far).max(0.0) + 0.8 * across;
         if cost < best {
             (best, spot) = (cost, (at, m, far));
         }
@@ -1637,7 +1753,7 @@ fn rebound(f: &mut Fight, k: usize, way: V2, when: f64) {
             fv(due),
         ],
     );
-    room(f, k, no);
+    make_room(f, k, &[no]);
     fly(f, k, at, t, when, To::Bar);
 }
 
@@ -1647,20 +1763,28 @@ fn sink(f: &mut Fight, k: usize, i: usize) {
     f.ev("gr_sink", k as i64, vec![iv(no)]);
 }
 
-/// The bars that ring no more and lie across bar `no` sink out of its way.
-fn room(f: &mut Fight, k: usize, no: i64) {
-    let since = f.t - RING * f.rules.beat;
+/// Room for the bars `new` that have just come: those that lie across one of them sink, and of the others the oldest, until no
+/// more than [`BARS`] are left.
+fn make_room(f: &mut Fight, k: usize, new: &[i64]) {
     let half = |b: &Bar| geom::scale(perp(b.m), b.len / 2.0);
-    let bars = &f.brain.glock[k].bars;
-    let Some(new) = bars.iter().find(|b| b.no == no).copied() else {
-        return;
-    };
-    let across = |b: &Bar| {
-        b.no != no
-            && b.struck.is_some_and(|s| b.dead || s < since)
-            && apart(new.middle(), half(&new), b.middle(), half(b)) < DEEP
-    };
+    let fresh: Vec<Bar> = (f.brain.glock[k].bars.iter())
+        .filter(|b| new.contains(&b.no))
+        .copied()
+        .collect();
+    let old = |b: &Bar| !new.contains(&b.no) && b.struck.is_some();
+    let across = |b: &Bar| old(b) && (fresh.iter()).any(|n| apart(n.middle(), half(n), b.middle(), half(b)) < DEEP);
     while let Some(i) = f.brain.glock[k].bars.iter().position(across) {
+        sink(f, k, i);
+    }
+    while f.brain.glock[k].bars.len() > BARS {
+        let bars = &f.brain.glock[k].bars;
+        let when = |i: usize| bars[i].struck.unwrap_or(f64::INFINITY);
+        let Some(i) = (0..bars.len())
+            .filter(|&i| old(&bars[i]))
+            .min_by(|&a, &b| when(a).total_cmp(&when(b)))
+        else {
+            break;
+        };
         sink(f, k, i);
     }
 }

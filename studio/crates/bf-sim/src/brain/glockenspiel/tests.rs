@@ -212,7 +212,7 @@ fn the_specials_run_to_their_ends() {
     for (kind, start, end, how, beats) in [
         ("MAGIC BELLS", "gm_start", "gm_end", "stamp", 8.0),
         ("JOUST", "gj_start", "gj_end", "strike", 8.0),
-        ("RING THE BELL", "gh_start", "gh_end", "burst", 7.5),
+        ("RING THE BELL", "gh_start", "gh_end", "burst", 8.5),
     ] {
         let p = pair("TARGET DUMMY");
         let mut f = testing::fight(&rework(&p, 5), false);
@@ -274,4 +274,59 @@ fn the_dance_fits_wherever_they_stand() {
             );
         }
     }
+}
+
+/// Against fighters that move the enemy's body themselves (a stroke, a zip, a swing, a leap): while a special has the enemy in
+/// hand, that is where it is, and it starts no special of its own. Never more than [`BARS`] bars lie, and none across another.
+#[test]
+fn a_carried_enemy_stays_in_hand_and_the_bars_have_room() {
+    let (mut carried, mut own) = (0, 0);
+    for foe in [
+        "VIOLIN",
+        "SOPRILLO SAX",
+        "HORN",
+        "BARI SAX",
+        "TUBA",
+        "EUPHONIUM",
+        "SUB-CONTRABASS SAX",
+        "BASS FLUTE",
+    ] {
+        for seed in 1..4 {
+            let p = pair(foe);
+            let mut f = testing::fight(&rework(&p, seed), false);
+            let mut sched = Schedule::new(&mut f);
+            for _ in 0..5000 {
+                if f.winner.is_some() {
+                    break;
+                }
+                let was = holds(&f, 0);
+                let seen = f.events.len();
+                sched.step(&mut f);
+                if was && holds(&f, 0) {
+                    let fired = f.events[seen..]
+                        .iter()
+                        .any(|e| e.kind == "ability" && e.fields.first() == Some(&Value::Int(1)));
+                    assert!(!fired, "{foe} fires a special in its hand");
+                    if let Some(put) = f.brain.glock[0].put
+                        && f.balls[1].held
+                    {
+                        carried += 1;
+                        assert!(
+                            geom::norm(geom::sub(f.balls[1].p, put)) < 1e-9,
+                            "{foe} is not where the special has it"
+                        );
+                    }
+                }
+                own += f.events[seen..]
+                    .iter()
+                    .filter(|e| e.kind == "gm_break" || e.kind == "gj_break" || e.kind == "gh_break")
+                    .count();
+                let bars = &f.brain.glock[0].bars;
+                assert!(bars.len() <= BARS, "{foe}, seed {seed}: {} bars lie", bars.len());
+            }
+        }
+    }
+    println!("{carried} steps in hand, {own} specials broken off");
+    assert!(carried > 5000);
+    assert!(own <= 2, "{own} specials broken off");
 }

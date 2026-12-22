@@ -233,7 +233,7 @@ fn ready(f: &mut Fight, k: usize) {
 }
 
 /// Whether its body is taken by something that leaves no room for a main attack.
-fn busy(s: &State) -> bool {
+pub(super) fn busy(s: &State) -> bool {
     s.lap.is_some()
         || s.spring.is_some()
         || s.shrink_at.is_some()

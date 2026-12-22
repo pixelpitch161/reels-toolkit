@@ -230,7 +230,7 @@ fn note(f: &mut Fight, k: usize, s: &mut State) {
 }
 
 /// Whether its body is taken by something that leaves no room for a main attack.
-fn busy(s: &State) -> bool {
+pub(super) fn busy(s: &State) -> bool {
     s.years.is_some() || s.record.is_some() || s.timber.is_some() || s.volley.is_some()
 }
 

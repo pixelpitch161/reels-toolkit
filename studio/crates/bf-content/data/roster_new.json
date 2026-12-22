@@ -892,6 +892,70 @@
    "idiom": "slap"
   },
   {
+   "name": "CIMBASSO",
+   "color": [176, 240, 128],
+   "dark": [72, 108, 44],
+   "corner": "red",
+   "view": [0, 16, 0],
+   "weapon": {"kind": "falling_set", "style": "falling_set", "name": "HOUSE DOWN"},
+   "abilities": {
+    "unlock1": {"name": "MIND THE GLASS", "kind": "mind_glass", "every_bars": 8},
+    "unlock2": {"name": "WRONG DOOR", "kind": "wrong_door", "every_bars": 10},
+    "low": {"name": "FULL HOUSE", "kind": "full_house"}
+   },
+   "pp": "CIMBASSO",
+   "register": [29, 65],
+   "idiom": "fanfare"
+  },
+  {
+   "name": "BASS FLUTE",
+   "color": [0, 88, 232],
+   "dark": [0, 34, 104],
+   "corner": "blue",
+   "view": [0, 16, 0],
+   "weapon": {"kind": "umbrella", "style": "umbrella", "name": "HOOK AND POP"},
+   "abilities": {
+    "unlock1": {"name": "JUST YOU", "kind": "private_cloud", "every_bars": 6},
+    "unlock2": {"name": "UP AND AWAY", "kind": "up_and_away", "every_bars": 7},
+    "low": {"name": "ONE DROP", "kind": "one_drop"}
+   },
+   "pp": "BASS FLUTE",
+   "register": [48, 79],
+   "idiom": "breath"
+  },
+  {
+   "name": "BASS TROMBONE",
+   "color": [216, 252, 240],
+   "dark": [72, 104, 98],
+   "corner": "red",
+   "view": [0, 16, 0],
+   "weapon": {"kind": "tombstone", "style": "tombstone", "name": "TOMBSTONES"},
+   "abilities": {
+    "unlock1": {"name": "CONDOLENCES.", "kind": "wreath", "every_bars": 5},
+    "unlock2": {"name": "MIND THE STEP.", "kind": "monument", "every_bars": 6},
+    "low": {"name": "LAST LAUGH!", "kind": "last_laugh"}
+   },
+   "pp": "BASS TROMBONE",
+   "register": [34, 65],
+   "idiom": "fanfare"
+  },
+  {
+   "name": "ALTO CLARINET",
+   "color": [8, 76, 56],
+   "dark": [2, 34, 26],
+   "corner": "red",
+   "view": [0, 18, 0],
+   "weapon": {"kind": "seats", "style": "seats", "name": "TAKE A SEAT"},
+   "abilities": {
+    "unlock1": {"name": "MUSICAL CHAIRS", "kind": "musical_chairs", "every_bars": 5},
+    "unlock2": {"name": "CHAIR REACTION", "kind": "chair_reaction", "every_bars": 6},
+    "low": {"name": "FIRST CHAIR", "kind": "first_chair"}
+   },
+   "pp": "ALTO CLARINET",
+   "register": [43, 72],
+   "idiom": "chalumeau"
+  },
+  {
    "name": "GLOCKENSPIEL",
    "color": [0, 160, 200],
    "dark": [0, 78, 106],

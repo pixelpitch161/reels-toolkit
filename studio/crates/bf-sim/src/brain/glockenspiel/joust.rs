@@ -12,7 +12,7 @@
 
 use bf_core::event::Value;
 
-use super::{TUNE, U, carry, clamp, ease, fv, iv, mix, place, release, stand, torn, ud};
+use super::{TUNE, U, carry, clamp, ease, fv, iv, land, mix, place, release, stand, torn, ud};
 use crate::fight::Fight;
 use crate::geom::{self, V2};
 
@@ -160,7 +160,7 @@ pub fn step(f: &mut Fight, k: usize) {
         s.done[0] = true;
         // a fair pass: both feel it, neither falls to it
         let mid = ud(0.0, 0.0);
-        let hurt = f.balls[o].hp > 2.0 * DMG_CROSS && f.damage(k, o, DMG_CROSS, "lance", theirs, 0);
+        let hurt = f.balls[o].hp > 2.0 * DMG_CROSS && land(f, k, DMG_CROSS, "lance", theirs);
         let own = f.balls[k].hp > 4.0 * DMG_CROSS && f.damage(o, k, DMG_CROSS / super::FRAIL, "lance", mine, 0);
         f.ev(
             "gj_cross",
@@ -174,7 +174,7 @@ pub fn step(f: &mut Fight, k: usize) {
     }
     if !s.done[2] && b >= SHATTER {
         s.done[2] = true;
-        let hurt = f.damage(k, o, DMG_LANCE, "strike", theirs, 0);
+        let hurt = land(f, k, DMG_LANCE, "strike", theirs);
         f.ev(
             "gj_shatter",
             k as i64,
@@ -194,7 +194,7 @@ pub fn step(f: &mut Fight, k: usize) {
         stand(f, k);
         let at = f.balls[o].p;
         f.ev("gj_slam", k as i64, vec![fv(at[0]), fv(at[1])]);
-        if f.damage(k, o, DMG_CORNER, "corner", at, 0) {
+        if land(f, k, DMG_CORNER, "corner", at) {
             f.balls[o].boost = 0.0;
             f.knock(o, back, KNOCK_CORNER);
         }

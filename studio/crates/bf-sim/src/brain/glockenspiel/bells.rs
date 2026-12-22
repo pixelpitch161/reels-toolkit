@@ -8,14 +8,14 @@
 //!
 //! Events: `gm_start` (when, the beat, its own x, z, where the enemy steps back to x, z, the bells' frame x, z); `gm_clamp` (when it started, the
 //! enemy's spot on beats 1 to 6 (six x, z, the last on the rope), the rope's way out x, z, where it falls x, z, the partner's
-//! spot on beats 1 to 6 (six x, z), where the shoes kick from x, z); `gm_step` (which stamp, x, z, the foot (0 left, 1 right), 1
+//! spot on beats 1 to 6 (six x, z), where the shoes kick from x, z, where the partner watches the kick from x, z); `gm_step` (which stamp, x, z, the foot (0 left, 1 right), 1
 //! if it hurt); `gm_edge` (x, z); `gm_fall` (x, z, 1 if it hurt); `gm_kick` (x, z, the way x, z, 1 if it hurt); `gm_break`;
 //! `gm_end`. Hits: `stamp`, `ropefall`, `kick`.
 
 use bf_core::dmath;
 use bf_core::event::Value;
 
-use super::{D, TUNE, U, carry, ease, fv, inside, iv, mix, place, release, stand, torn};
+use super::{D, TUNE, U, carry, ease, fv, inside, iv, land, mix, place, release, stand, torn};
 use crate::brain::{perp, unit};
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
@@ -33,6 +33,8 @@ pub const FALL: f64 = 7.0;
 pub const KICK: f64 = 8.0;
 /// How far apart the partners dance.
 const APART: f64 = 2.15;
+/// How far from the fallen enemy the partner stands for the kick.
+const WATCH: f64 = 2.1;
 /// How far from it the enemy is made to stand for the shoes, so that they show; the beats it has to step back there.
 const ROOM: f64 = 2.05;
 const BACK: f64 = 0.45;
@@ -41,9 +43,11 @@ const SWAY: f64 = 0.32;
 const OFF_ROPE: f64 = 0.75;
 /// Damage: a stamp, the fall off the rope, the kick; the kick's knock.
 const DMG_STAMP: f64 = 2.2 * TUNE;
-const DMG_FALL: f64 = 8.0 * TUNE;
-const DMG_KICK: f64 = 1.5 * TUNE;
-const KNOCK_KICK: f64 = 0.7;
+const DMG_FALL: f64 = 7.0 * TUNE;
+const DMG_KICK: f64 = 2.5 * TUNE;
+const KNOCK_KICK: f64 = 1.2;
+/// Seconds the enemy stays where it is as the shoe meets it, before it flies.
+const STOP: f64 = 0.07;
 
 /// The dance, laid out: spots on beats 1 to 6 for the enemy and its partner, the rope's way out, the fall.
 #[derive(Clone, Copy, Debug)]
@@ -53,6 +57,8 @@ pub struct Route {
     pub out: V2,
     pub fall: V2,
     pub kick: V2,
+    /// Where the partner goes while the enemy teeters: beside the shoes' way, two units off.
+    pub watch: V2,
 }
 
 /// A MAGIC BELLS under way.
@@ -113,6 +119,7 @@ pub fn layout(foe: V2, me: V2, lim: f64) -> Route {
         let sway = if i % 2 == 1 { SWAY } else { -SWAY };
         inside(geom::add(mix(foe, edge, i as f64 / 5.0), geom::scale(side, sway)), lim)
     });
+    let fall = geom::sub(edge, geom::scale(out, OFF_ROPE));
     let mut partner = [me; 6];
     for i in 1..6 {
         let before = partner[i - 1];
@@ -133,7 +140,22 @@ pub fn layout(foe: V2, me: V2, lim: f64) -> Route {
         }
         partner[i] = pick.map_or(before, |(_, q)| q);
     }
-    let fall = geom::sub(edge, geom::scale(out, OFF_ROPE));
+    // aside while the shoes kick: off the way they send it, near where it danced last
+    let mut watch: Option<(f64, V2)> = None;
+    for j in 0..32 {
+        let th = dmath::TAU * f64::from(j) / 32.0;
+        let w = [dmath::cos(th), dmath::sin(th)];
+        for r in [WATCH, WATCH + 0.4] {
+            let q = geom::add(fall, geom::scale(w, r));
+            if q[0].abs() > lim || q[1].abs() > lim || geom::dot(w, out) < -0.55 {
+                continue;
+            }
+            let cost = geom::norm(geom::sub(q, partner[5])) + 0.5 * geom::dot(w, D).max(0.0);
+            if watch.is_none_or(|(c, _)| cost < c) {
+                watch = Some((cost, q));
+            }
+        }
+    }
     Route {
         foe: spots,
         partner,
@@ -141,6 +163,7 @@ pub fn layout(foe: V2, me: V2, lim: f64) -> Route {
         fall,
         // the shoes come from the rope they stood on
         kick: geom::add(fall, geom::scale(out, 0.9)),
+        watch: watch.map_or(partner[5], |(_, q)| q),
     }
 }
 
@@ -256,7 +279,7 @@ pub fn step(f: &mut Fight, k: usize) {
         for p in r.partner {
             data.extend([fv(p[0]), fv(p[1])]);
         }
-        data.extend([fv(r.kick[0]), fv(r.kick[1])]);
+        data.extend([fv(r.kick[0]), fv(r.kick[1]), fv(r.watch[0]), fv(r.watch[1])]);
         f.ev("gm_clamp", k as i64, data);
     }
     // the dance: both hop from spot to spot
@@ -271,13 +294,19 @@ pub fn step(f: &mut Fight, k: usize) {
         hop(&r.foe, b)
     };
     carry(f, o, foe);
-    let mine = if b < 1.0 { s.me } else { hop(&r.partner, b.min(EDGE)) };
+    let mine = if b < 1.0 {
+        s.me
+    } else if b < EDGE {
+        hop(&r.partner, b)
+    } else {
+        mix(r.partner[5], r.watch, ease((b - EDGE - 0.15) / 0.7))
+    };
     place(f, k, mine);
     while s.stamped < STEPS && b >= FIRST + s.stamped as f64 {
         let i = s.stamped;
         s.stamped += 1;
         let p = r.foe[i + 1];
-        let hurt = f.damage(k, o, DMG_STAMP, "stamp", p, 0);
+        let hurt = land(f, k, DMG_STAMP, "stamp", p);
         f.ev(
             "gm_step",
             k as i64,
@@ -301,7 +330,7 @@ pub fn step(f: &mut Fight, k: usize) {
     }
     if !s.fell && b >= FALL {
         s.fell = true;
-        let hurt = f.damage(k, o, DMG_FALL, "ropefall", r.fall, 0);
+        let hurt = land(f, k, DMG_FALL, "ropefall", r.fall);
         f.balls[o].boost = 0.0;
         f.ev(
             "gm_fall",
@@ -317,9 +346,11 @@ pub fn step(f: &mut Fight, k: usize) {
         let way = geom::scale(r.out, -1.0);
         release(f, o, way);
         stand(f, k);
-        let hurt = f.damage(k, o, DMG_KICK, "kick", r.fall, 0);
+        let hurt = land(f, k, DMG_KICK, "kick", r.fall);
         if hurt {
             f.knock(o, way, KNOCK_KICK);
+            let b = &mut f.balls[o];
+            b.stun = b.stun.max(STOP);
         }
         f.ev(
             "gm_kick",

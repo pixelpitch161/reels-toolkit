@@ -220,7 +220,7 @@ pub fn on(f: &Fight, k: usize) -> bool {
 }
 
 /// Whether one of its specials is under way.
-fn busy(f: &Fight, k: usize) -> bool {
+pub(super) fn busy(f: &Fight, k: usize) -> bool {
     let s = &f.brain.recorder[k];
     s.stuck.is_some() || s.edit.is_some() || s.hits.is_some()
 }

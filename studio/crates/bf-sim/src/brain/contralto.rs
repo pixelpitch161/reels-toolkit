@@ -292,7 +292,7 @@ fn ready(f: &mut Fight, k: usize) {
 }
 
 /// Whether a special of its is under way.
-fn special(s: &State) -> bool {
+pub(super) fn special(s: &State) -> bool {
     s.stamp.is_some() || s.meeting.is_some() || s.shredder.is_some()
 }
 

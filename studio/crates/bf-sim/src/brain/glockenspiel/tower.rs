@@ -5,7 +5,8 @@
 //! polite tap on the lowest bar. The bars shiver, the bell shakes loose and drops on the enemy's head, the missing eighth
 //! note, and both come all the way down. The tower falls apart into bars that lie there ringing, and the bell bursts.
 //!
-//! While it runs the Glockenspiel takes only [`GUARD`] of what hits it.
+//! While it runs the Glockenspiel takes only [`GUARD`] of what hits it, and nothing at all while the enemy hangs under the bell
+//! ([`hushed`]).
 //!
 //! Events: `gh_start` (when, the beat, 1 if the tower stands on the screen's right or -1, its x, z, the enemy's x, z, the
 //! tower's foot x, z, the enemy's end of the see-saw x, z); `gh_smash` (1 if it hurt); `gh_hang`; `gh_tap`; `gh_ding` (1 if it
@@ -14,7 +15,7 @@
 
 use bf_core::event::Value;
 
-use super::{D, TUNE, U, carry, ease, fv, inside, iv, lay, mix, place, release, stand, torn, ud};
+use super::{D, TUNE, U, carry, ease, fv, inside, iv, land, lay, mix, place, release, stand, torn, ud};
 use crate::brain::unit;
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
@@ -27,10 +28,10 @@ pub const CLIP: f64 = 1.0;
 pub const SMASH: f64 = 2.0;
 pub const HANG: f64 = 4.0;
 pub const TAP: f64 = 5.0;
-pub const DING: f64 = 5.5;
-pub const CRATER: f64 = 6.0;
-pub const BURST: f64 = 7.0;
-pub const END: f64 = 7.5;
+pub const DING: f64 = 6.0;
+pub const CRATER: f64 = 7.0;
+pub const BURST: f64 = 8.0;
+pub const END: f64 = 8.5;
 /// Where things stand (across the screen, toward the camera), for a tower on the right: its foot, the enemy, the hammered end of
 /// the see-saw, where the Glockenspiel waits, and where it taps from.
 pub const FOOT: V2 = [1.45, 0.85];
@@ -69,6 +70,11 @@ pub struct Tower {
 /// Whether one of fighter `k` is under way.
 pub fn on(f: &Fight, k: usize) -> bool {
     f.brain.glock[k].tower.is_some()
+}
+
+/// Whether the enemy hangs under the bell: nothing it left flying hurts the Glockenspiel until the bell has rung.
+pub fn hushed(f: &Fight, k: usize) -> bool {
+    f.brain.glock[k].tower.as_ref().is_some_and(|s| s.done[1] && !s.done[3])
 }
 
 /// A spot of the tower's, on its side of the ring.
@@ -158,7 +164,7 @@ pub fn step(f: &mut Fight, k: usize) {
     let at = mine(&s, b);
     place(f, k, at);
     let hurts = |f: &mut Fight, dmg: f64, how: &str| -> i64 {
-        let hurt = f.damage(k, o, dmg, how, plate, 0);
+        let hurt = land(f, k, dmg, how, plate);
         f.balls[o].boost = 0.0;
         i64::from(hurt)
     };
@@ -203,7 +209,7 @@ pub fn step(f: &mut Fight, k: usize) {
         let lim = f.rules.a - radius(f, o);
         f.balls[o].p = inside(plate, lim);
         release(f, o, away);
-        let hurt = f.damage(k, o, DMG_BURST, "burst", plate, 0);
+        let hurt = land(f, k, DMG_BURST, "burst", plate);
         if hurt {
             f.balls[o].boost = 0.0;
             f.knock(o, away, KNOCK_BURST);
