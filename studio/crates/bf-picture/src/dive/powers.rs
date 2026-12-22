@@ -807,8 +807,14 @@ fn takes(what: &What, beat: f64) -> f64 {
 }
 
 /// When event `e` of `turn` is struck by the record. What puts someone out is struck a beat before it lands; what brings
-/// it to the square it goes off from in the same go (a swap, a spin's turn) is struck then too, not a beat after.
+/// it to the square it goes off from in the same go (a swap, a spin's turn) is struck then too, not a beat after. A leap
+/// comes down as the first of those it lands on is struck.
 fn on_record(turn: &Turn, e: &TimedEvent) -> f64 {
+    if matches!(e.what, What::Leapt(_)) {
+        return (turn.events.iter())
+            .filter(|o| o.t == e.t && moves(&o.what).is_some())
+            .fold(e.t_strike, |t, o| t.min(o.t_strike));
+    }
     let who = moves(&e.what);
     (turn.events.iter())
         .filter(|o| who.is_some() && o.t == e.t && moves(&o.what) == who)

@@ -49,6 +49,41 @@ pub enum What {
     Pipe(Band, usize, usize),
     /// A stretch of a bent sheet of stuff ([`super::skin`]), from one of its cuts to another.
     Skin(super::skin::Skin, usize, usize),
+    /// A dome of glass over a round of the boards.
+    Dome(Dome),
+    /// Flat panes one can see through, in one dark outline: ice, a mirror, a standing wave.
+    Panes(Panes),
+    /// A see-through picture of fighter `.0`'s own ball, `.1` in radius (floor units), its glass in the light of `.2`,
+    /// `.3` strong. The frame draws it ([`super::scene`]): the ball's art is not known here.
+    Ghost(usize, f64, V3, f64),
+}
+
+/// A dome of glass ([`What::Dome`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dome {
+    /// The floor point under its middle.
+    pub foot: (f64, f64),
+    /// Its radius, floor units.
+    pub r: f64,
+    /// Its colour.
+    pub col: V3,
+    /// How strong it is, 0 to 1.
+    pub a: f64,
+    /// Where a streak of light crosses it, from its left edge (-1) to its right one (1); past them none does.
+    pub sheen: f64,
+    /// How far cracks run over it from where it was struck, 0 to 1, and the way over the floor that blow came from.
+    pub crack: (f64, f64),
+}
+
+/// Panes one can see through ([`What::Panes`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Panes {
+    /// The dark outline round all of them, a closed line (none: empty).
+    pub edge: Vec<P3>,
+    /// Each pane's corners, its colour and how much it covers, 0 to 1.
+    pub panes: Vec<(Vec<P3>, V3, f64)>,
+    /// How bright the panes' own edges are, 0 to 1.
+    pub glint: f64,
 }
 
 /// How a part takes the light.
@@ -171,7 +206,6 @@ impl Air {
         match &self.what {
             What::Body(parts) => body(&mut img, view, parts),
             What::Band(b, i0, i1) | What::Pipe(b, i0, i1) => band(&mut img, view, b, *i0, *i1),
-            What::Band(b, i0, i1) => band(&mut img, view, b, *i0, *i1),
             What::Skin(skin, i0, i1) => super::skin::draw(&mut img, view, skin, *i0, *i1),
             What::Star(r, col, u, seed) => star(
                 &mut img,
@@ -189,6 +223,45 @@ impl Air {
                 *u,
                 *seed,
             ),
+            What::Dome(d) => dome(&mut img, view, d),
+            What::Panes(p) => panes(&mut img, view, p),
+            What::Ghost(..) => {}
+        }
+    }
+
+    /// Lays the cut-out picture `ball` (colour and cover) with its top left at `(x0, y0)` on the frame, `a` strong: the
+    /// ball of a [`What::Ghost`], its glass turned to light in `col`.
+    pub(super) fn draw_ghost(
+        &self,
+        fr: &mut Frame,
+        view: &View,
+        rings: &[RingAt],
+        (x0, y0, ball): (i32, i32, &Img<u8>),
+        (col, a): (V3, f64),
+    ) {
+        let mut img = Lay {
+            pil: &mut fr.pil,
+            dep: &mut fr.dep,
+            z: view.depth(self.at.0, self.at.1, self.at.2) as f32,
+            rings,
+        };
+        let half = ball.w as f64 / 2.0;
+        for y in 0..ball.h {
+            for x in 0..ball.w {
+                let p = ball.px(x, y);
+                if p[3] == 0 {
+                    continue;
+                }
+                let cover = f64::from(p[3]) / 255.0;
+                let own: V3 = std::array::from_fn(|c| f64::from(p[c]));
+                // it thins toward its foot, and its rim burns
+                let (dx, dy) = ((x as f64 + 0.5 - half) / half, (y as f64 + 0.5 - half) / half);
+                let rim = ((dx * dx + dy * dy).sqrt() - 0.72).max(0.0) * 3.0;
+                let k = a * cover * (1.0 - 0.45 * (0.5 + 0.5 * dy));
+                let (px, py) = (x0 + x as i32, y0 + y as i32);
+                img.mix(px, py, mix(own, col, 0.22), k);
+                img.add(px, py, col, a * cover * (0.10 + 0.55 * rim.min(1.0)));
+            }
         }
     }
 }
@@ -741,6 +814,126 @@ fn puff(img: &mut Lay, c: (f64, f64), r: f64, col: V3, u: f64, seed: u64) {
                 col
             };
             img.mix(x, y, tone, 0.8 * cover);
+        }
+    }
+}
+
+/// How far down the screen a floor point nearer the camera lies, of how far it is (the camera looks down at 45 degrees).
+const LOW: f64 = std::f64::consts::FRAC_1_SQRT_2;
+
+/// A dome of glass: nearly clear in its middle, deeper and brighter to its rim, with a sheen on its lit shoulder, the far
+/// side of its foot showing through and light running along its cracks.
+fn dome(img: &mut Lay, view: &View, d: &Dome) {
+    let c = view.to_screen(d.foot.0, d.foot.1, 0.0);
+    let r = d.r * view.px_per_unit(d.foot.0, d.foot.1, 0.0);
+    if !(r.is_finite() && c.0.is_finite() && c.1.is_finite()) || r < 2.0 || d.a <= 0.0 {
+        return;
+    }
+    let to = |v: f64, n: usize| v.clamp(0.0, n as f64) as i32;
+    let (w, h) = img.size();
+    let light = mix(d.col, WHITE, 0.45);
+    for y in to(c.1 - r - 2.0, h)..to(c.1 + LOW * r + 3.0, h) {
+        for x in to(c.0 - r - 2.0, w)..to(c.0 + r + 3.0, w) {
+            let (dx, dy) = ((f64::from(x) + 0.5 - c.0) / r, (f64::from(y) + 0.5 - c.1) / r);
+            let out = if dy > 0.0 {
+                dmath::hypot(dx, dy / LOW)
+            } else {
+                dmath::hypot(dx, dy)
+            };
+            let deep = (1.0 - out) * r;
+            if deep < -1.0 {
+                continue;
+            }
+            if deep < 0.0 {
+                img.mix(x, y, INK, 0.9 * d.a);
+                continue;
+            }
+            if deep < 1.0 {
+                img.mix(x, y, if dy < 0.1 { WHITE } else { light }, d.a);
+                continue;
+            }
+            if deep < 2.2 {
+                img.mix(x, y, d.col, 0.85 * d.a);
+                continue;
+            }
+            // the glass, in steps, the dither between them
+            let thick = out * out * out * out;
+            let step = ((0.10 + 0.62 * thick) * 6.0 + bayer(x as usize, y as usize) * 0.9).floor() / 6.0;
+            img.mix(x, y, mix(d.col, WHITE, 0.22), (step * d.a).clamp(0.0, 0.8));
+            // the far side of its foot
+            let far = dy + LOW * (1.0 - dx * dx).max(0.0).sqrt();
+            if (far * r).abs() < 0.8 {
+                img.add(x, y, light, 0.35 * d.a);
+            }
+            // the sheen on its shoulder and a small one low on the other side
+            let an = dmath::atan2(dy, dx);
+            let shoulder = (0.70..0.84).contains(&out) && (-2.75..-1.95).contains(&an);
+            let spot = (0.70..0.82).contains(&out) && (-1.80..-1.62).contains(&an);
+            if shoulder || spot {
+                img.mix(x, y, WHITE, 0.88 * d.a);
+            } else if (0.80..0.88).contains(&out) && (0.25..0.75).contains(&an) {
+                img.mix(x, y, WHITE, 0.45 * d.a);
+            }
+            // the streak of light crossing it
+            let cross = dx + 0.45 * dy - 1.25 * d.sheen;
+            if cross.abs() < 0.10 || (cross + 0.22).abs() < 0.035 {
+                img.add(x, y, WHITE, 0.5 * d.a);
+            }
+        }
+    }
+    let (crack, from) = d.crack;
+    if crack > 0.0 {
+        // from the blow over the near side of the glass, each crack forking once
+        let hit = (
+            c.0 + 0.78 * r * dmath::cos(from),
+            c.1 - 0.18 * r + 0.55 * r * dmath::sin(from),
+        );
+        for i in 0..7u64 {
+            let mut p = hit;
+            let mut an = i as f64 * dmath::TAU / 7.0 + 0.5 * rnd(i, 3);
+            for j in 0..4u64 {
+                if f64::from(j as u32) / 4.0 >= crack {
+                    break;
+                }
+                an += 1.1 * (rnd(i * 7 + j, 5) - 0.5);
+                let long = r * (0.16 + 0.18 * rnd(i + 11 * j, 7));
+                let q = (p.0 + dmath::cos(an) * long, p.1 + dmath::sin(an) * long);
+                let (dx, dy) = ((q.0 - c.0) / r, (q.1 - c.1) / r);
+                if dmath::hypot(dx, if dy > 0.0 { dy / LOW } else { dy }) > 0.97 {
+                    break;
+                }
+                px::line(img, p, q, 3.0, d.col, 0.75 * d.a);
+                px::line(img, p, q, 1.2, WHITE, d.a);
+                p = q;
+            }
+        }
+    }
+}
+
+/// See-through panes, their dark outline first, each pane's edges catching the light.
+fn panes(img: &mut Lay, view: &View, p: &Panes) {
+    let on = |pts: &[P3]| -> Vec<(f64, f64)> { pts.iter().map(|q| view.to_screen(q.0, q.1, q.2)).collect() };
+    let round = |pts: &[(f64, f64)]| -> Vec<((f64, f64), (f64, f64))> {
+        let next = pts.iter().cycle().skip(1);
+        pts.iter().zip(next).map(|(a, b)| (*a, *b)).collect()
+    };
+    let known = |pts: &[(f64, f64)]| pts.iter().all(|q| q.0.is_finite() && q.1.is_finite());
+    let edge = on(&p.edge);
+    if !known(&edge) {
+        return;
+    }
+    let strong = p.panes.iter().map(|q| q.2).fold(0.0, f64::max);
+    for (a, b) in round(&edge) {
+        px::line(img, a, b, 3.0, INK, (1.6 * strong).min(0.9));
+    }
+    for (pts, col, a) in &p.panes {
+        let s = on(pts);
+        if s.len() < 3 || !known(&s) || *a <= 0.0 {
+            continue;
+        }
+        px::poly(img, &s, *col, *a);
+        for (a, b) in round(&s) {
+            px::line(img, a, b, 1.0, mix(*col, WHITE, 0.7), p.glint * (1.6 * strong).min(1.0));
         }
     }
 }

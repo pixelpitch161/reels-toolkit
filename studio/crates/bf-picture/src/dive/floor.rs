@@ -79,6 +79,8 @@ pub struct FloorMarks {
     stickies: Vec<Sticky>,
     /// Braced fighters: who, from, to.
     braces: Vec<(usize, f64, f64)>,
+    /// Blows a guard took: on whom, when, the way over the floor they came from.
+    blows: Vec<(usize, f64, f64)>,
     /// Rooted fighters: who, from, to.
     roots: Vec<(usize, f64, f64)>,
     /// Squares marked for a drop, and by whom.
@@ -96,6 +98,12 @@ pub struct FloorMarks {
     /// When the last bar starts: the marks fade from then, and the fighters have left the stage.
     last: f64,
 }
+
+/// How long the shards of a fighter's ice lie about, seconds.
+const SHARDS: f64 = 0.75;
+
+/// How long a guard's dome takes to go once the guard is over, seconds.
+const DOME_GOES: f64 = 0.45;
 
 /// How long before it lands a square that gives way starts to open, in beats.
 const OPEN_BEATS: f64 = 0.5;
@@ -167,6 +175,7 @@ impl FloorMarks {
             walls,
             stickies: Vec::new(),
             braces: Vec::new(),
+            blows: Vec::new(),
             roots: Vec::new(),
             drops: Vec::new(),
             marks: Vec::new(),
@@ -199,6 +208,14 @@ impl FloorMarks {
                 .fold(f64::INFINITY, f64::min)
         };
         for e in &turn.events {
+            if let What::Moved(mv) = &e.what
+                && matches!(mv.end, MoveEnd::Held | MoveEnd::Decoyed | MoveEnd::Bounced)
+                && let Some(from) = turn.mover.and_then(|f| places.at(f, e.t_strike - 1e-6))
+                && let Some(at) = mv.path.first()
+            {
+                let way = dmath::atan2(f64::from(from.r - at.r), f64::from(from.c - at.c));
+                self.blows.push((mv.who, e.t_strike, way));
+            }
             match &e.what {
                 What::Stuck { on, dir } => {
                     let Some(owner) = turn.mover else { continue };
@@ -582,7 +599,7 @@ impl FloorMarks {
 
     /// What of the marks stands off the boards at `t`: the dust shaken out of a square about to give way, the splinters
     /// as it goes, the walls' dust and chips, the ice round a rooted fighter's foot, FOG BANK's fog and the chipped rim.
-    pub fn draw_air(&self, fx: &mut Fx, t: f64, fighters: &Fighters) {
+    pub fn draw_air(&self, fx: &mut Fx, t: f64, fighters: &Fighters, rings: &[V3]) {
         let kept = self.kept(t);
         if kept <= 0.0 {
             return;
@@ -657,28 +674,22 @@ impl FloorMarks {
         if t >= self.last {
             return;
         }
-        for &(f, t0, t1) in self.roots.iter().filter(|b| t >= b.1 && t < b.2 + 0.3) {
+        for &(f, t0, t1) in self.braces.iter().filter(|b| t >= b.1 && t < b.2 + DOME_GOES) {
+            let Some((at, _)) = fighters.ball(f, t) else {
+                continue;
+            };
+            let blow = (self.blows.iter().rev())
+                .find(|b| b.0 == f && t >= b.1 - 1e-6 && b.1 > t0 && b.1 < t1 + DOME_GOES)
+                .map(|b| ((t - b.1).max(0.0), b.2));
+            let ring = rings.get(f).copied().unwrap_or(WHITE);
+            let n = self.braces.iter().filter(|b| b.1 == t0).count();
+            super::feats::dome(fx, at, ring, (t - t0, t1 + DOME_GOES - t), blow, (kept, n));
+        }
+        for &(f, t0, t1) in self.roots.iter().filter(|b| t >= b.1 && t < b.2 + SHARDS) {
             let Some((at, r)) = fighters.ball(f, t) else {
                 continue;
             };
-            let k = ease_out(seg(t, t0, t0 + 0.14)) * (1.0 - seg(t, t1, t1 + 0.3));
-            for i in 0..11u64 {
-                let an = (i as f64 + 0.5 * rnd(f as u64, i)) * dmath::TAU / 11.0;
-                let h = (24.0 + 26.0 * rnd(f as u64, 20 + i)) * k;
-                let p = polar(at, an, r * 1.28);
-                let lean = 0.35 * dmath::cos(an);
-                let mut shard = super::fx::Tool::new(super::fx::Place::facing(up(p, 0.0), lean));
-                shard
-                    .slab(
-                        &[(-7.0, 0.0), (-4.0, h * 0.72), (1.0, h), (6.0, h * 0.6), (8.0, 0.0)],
-                        hex(0x9fd8f6),
-                    )
-                    .slab(
-                        &[(-3.0, 0.0), (-2.0, h * 0.6), (1.0, h * 0.86), (1.0, 0.0)],
-                        hex(0xeafaff),
-                    );
-                fx.tool(shard);
-            }
+            super::feats::ice_block(fx, at, r, ease_out(seg(t, t0, t0 + 0.14)), t - t1, f as u64 + 3);
         }
         for &(sq, d, t0, _) in self
             .skids
@@ -1420,11 +1431,15 @@ mod tests {
         // (its shards, not the edge squares' pulse under the others)
         let at = |t: f64| {
             shown(&m, |marks, sheet, fs, _| {
-                filed(&m, sheet, |fx| marks.draw_air(fx, t, fs))
+                filed(&m, sheet, |fx| marks.draw_air(fx, t, fs, &[]))
             })
         };
         assert!(at(m.turns[1].t_one) > 5, "the ice shows while it holds");
-        assert_eq!(at(m.turns[1].t_end + 0.5), 0, "and is gone after its side's turn");
+        assert_eq!(
+            at(m.turns[1].t_end + 0.8),
+            0,
+            "and is gone, its shards too, after its side's turn"
+        );
     }
 
     /// In a Free For All a sticky whose owner is out never pops: it is not drawn from the owner's dive on (no fixture
@@ -1472,7 +1487,7 @@ mod tests {
             let mut sheet = Sheet::black(&marks.geo);
             marks.draw(&mut sheet, t, fighters, &colours, &colours);
             let mut fx = Fx::new(&mut sheet, &marks.geo, Vec::new());
-            marks.draw_air(&mut fx, t, fighters);
+            marks.draw_air(&mut fx, t, fighters, &[]);
             marks.draw_stickies(&mut fx, t, fighters, &colours);
             let off = fx.out.air.len() + marks.walls(t).len();
             super::super::tests::lit(&flat_sheet(&sheet, &marks.geo)) + off

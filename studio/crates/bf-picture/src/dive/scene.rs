@@ -1,13 +1,14 @@
 //! One moment of the video ([`Now`]) and what the picture draws of it inside the look kit's frame ([`Scene`]).
 
-use super::air::RingAt;
+use super::air::{RingAt, What};
 use super::crowd::Audience;
 use super::festival::{self, Festival};
 use super::fx::Struck;
+use super::hud::cut_out;
 use super::led::Led;
 use super::sheet::Sheet;
 use super::show::ShowNow;
-use crate::boxlook::{Ball, DrawnBall, Hooks, Item, Rig, SurfaceOut, SurfacePx, View};
+use crate::boxlook::{Ball, BallOn, DrawnBall, Hooks, Item, Kit, Rig, SurfaceOut, SurfacePx, View};
 use crate::img::Img;
 use crate::look::Pic;
 use crate::raster::Frame;
@@ -39,6 +40,8 @@ impl Now {
 /// The picture's own parts of the kit's frame: the festival round the stage, the stage's top, and the crowd that
 /// catches the fallen.
 pub struct Scene<'a> {
+    /// The look kit, for the fighters' balls the strikes show.
+    pub kit: &'a Kit,
     /// The place.
     pub place: &'a Festival,
     /// The stage's top this frame.
@@ -90,7 +93,18 @@ impl Hooks for Scene<'_> {
 
     fn draw_item(&self, item: &Item, fr: &mut Frame, view: &View, _rig: &Rig) {
         if let Some(i) = item.key.checked_sub(AIR) {
-            self.struck.air[i as usize].draw(fr, view, &self.rings);
+            let air = &self.struck.air[i as usize];
+            air.draw(fr, view, &self.rings);
+            if let What::Ghost(who, r, col, a) = air.what {
+                let (at, k) = (air.at, view.px_per_unit(air.at.0, air.at.1, air.at.2));
+                let look = BallOn {
+                    glow: 0.5,
+                    ..BallOn::default()
+                };
+                if let Some((x, y, ball)) = cut_out(self.kit, who, view.to_screen(at.0, at.1, at.2), r * k, &look) {
+                    air.draw_ghost(fr, view, &self.rings, (x, y, &ball), (col, a));
+                }
+            }
             return;
         }
         match item.key.checked_sub(festival::OWN) {

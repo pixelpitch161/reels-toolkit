@@ -286,7 +286,7 @@ fn lay(s: &mut dyn Surface, ball: &Img<u8>, x0: i32, y0: i32, a: f64) {
 
 /// Fighter `f`'s glass ball from the look kit on a picture of its own (RGBA), and where that one's top left is: drawn
 /// over black and over white, so what of it covers and what shows through are known.
-fn cut_out(kit: &Kit, f: usize, at: (f64, f64), r: f64, look: &BallOn) -> Option<(i32, i32, Img<u8>)> {
+pub(super) fn cut_out(kit: &Kit, f: usize, at: (f64, f64), r: f64, look: &BallOn) -> Option<(i32, i32, Img<u8>)> {
     if !(r > 0.5 && at.0.is_finite() && at.1.is_finite()) {
         return None;
     }

@@ -5,7 +5,6 @@ use bf_core::dmath;
 use bf_stagedive::stage::Sq;
 
 use super::air::{Band, P3};
-use super::flat::Flat;
 use super::fx::{Fx, MID, Place, Tool, WHITE, along, angle, behind, bump, dist, ei, eo, lerp, polar, seg, up};
 use super::pen::{INK, mix};
 use super::powers::{Look, Motif, Play, Scene, Strike, centre_of};
@@ -2175,19 +2174,6 @@ fn spotlight(fx: &mut Fx, me: (f64, f64), there: (f64, f64), ring: V3, way: f64,
         }
         fx.light().ring(there, 64.0, 4.0, mix(ring, look.col, 0.7), 0.5 * left);
     }
-}
-
-/// A ring flattened to `rx` by `ry`, from angle `a0` to `a1`.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn ellipse_ring(fx: &mut Flat, c: (f64, f64), rx: f64, ry: f64, w: f64, col: V3, a: f64, a0: f64, a1: f64) {
-    let n = (((a1 - a0).abs() / dmath::TAU) * 40.0).ceil().max(2.0) as u32;
-    let pts: Vec<(f64, f64)> = (0..=n)
-        .map(|i| {
-            let an = lerp(a0, a1, f64::from(i) / f64::from(n));
-            (c.0 + dmath::cos(an) * rx, c.1 + dmath::sin(an) * ry)
-        })
-        .collect();
-    fx.path(&pts, w, col, a);
 }
 
 #[cfg(test)]
