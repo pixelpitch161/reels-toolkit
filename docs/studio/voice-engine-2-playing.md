@@ -198,6 +198,22 @@ tongue never touches the reed.
 BASS SAX (Bx1) plays every saxophone technique above: its vibrato 14 cents at 4.3 Hz, its growl's buzz at 82 Hz, its
 harmonics (`Harmonic(2)`, `Harmonic(3)`) the altissimo.
 
+SARRUSOPHONE (Sr1) plays every row above but the bagpipe's and the accordion's own. It is a double reed, but it is
+also played with a single-reed mouthpiece, and Sidney Bechet slapped, smeared and growled on it in 1924, so it has the
+saxophones' slap tongue, smear and subtone too. What is its own:
+
+| Technique | Ask for it with | On the SARRUSOPHONE |
+|---|---|---|
+| Strength | `vel` | a round, dark tone when soft, a brassy roar when hard: the lip opens and the wave leans over in the metal cone (its 2 to 5 kHz rise by about 12 dB from the softest to the loudest) |
+| Tongued start | `technique = Normal` | speaks at once even at the bottom, and opens over the first quarter of a second as a half-holed bassoon note does, hollow first |
+| Growl | `technique = Growl` | the throat at 74 Hz |
+| Honk | `technique = Growl` with `accent` 1, `vel` 1 and a `scoop` from 100 to 200 cents under over 0.07 s | one bark; a `bend` of -600 cents near its end makes it drop |
+| Roar | `technique = Growl` with a `swell` from 0.25 to 1.15 | the growl opening up, held on a low note |
+| Vibrato | `vibrato` | none asked: the jaw's, 15 cents at 5 Hz; the lip's is narrower and slower (12 cents at 4 Hz) |
+| Register, harmonic | `technique = Harmonic(n)` | its own fingering is the 1st resonance up to MIDI 40, the 2nd up to 52, the 3rd above |
+| Two notes at once (a multiphonic) | `technique = Sung(n)` | the voice hums n semitones from the note; a whole chord is several notes at once, the composition system's |
+| Mutes | `mute` | none taken (as on a saxophone most of the sound leaves by the open holes, so a mute in the bell would do little): any mute but the tongue's own stops, `Choked` and `Clipped`, plays the open horn |
+
 Trills, runs, repeated tonguing, a rip and multiphonics in a row are the composition system's, made of single notes;
 a note's repeats already take turns among three slightly different takes (the breath and the player's wander).
 
