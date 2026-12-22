@@ -266,6 +266,7 @@ fn section(s: ContentSection) -> Section {
         ContentSection::Strings => Section::Strings,
         ContentSection::Keys => Section::Keys,
         ContentSection::Percussion => Section::Percussion,
+        ContentSection::Misc => Section::Misc,
     }
 }
 

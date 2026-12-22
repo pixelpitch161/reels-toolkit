@@ -915,6 +915,15 @@ mod tests {
     }
 
     #[test]
+    fn the_voice_is_written_as_the_mic() {
+        let c = draft_captions("VOICE", "FLUTE");
+        assert!(c.caption.starts_with("Mic vs Flute "), "{}", c.caption);
+        assert!(c.instagram.starts_with("#ballfight #mic #flute "), "{}", c.instagram);
+        assert!(!c.instagram.contains("#voice"), "{}", c.instagram);
+        assert_eq!(c.shorts[0], "Mic vs Flute");
+    }
+
+    #[test]
     fn captions_for_fighters_without_cards() {
         // the two names are found at run time (roster fighters with no card yet), so a port never breaks this test;
         // once fewer than two are left, names the registry does not know take the same path (no card either)

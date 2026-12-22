@@ -23,7 +23,7 @@ use crate::model::desk::{RecipeRow, RightPanel};
 use crate::model::draft::{GAMES, MOOD_NAMES, ShowChoices, VENUE_NAMES, game_name, mood_name, venue_name};
 use crate::model::health::{self, Health};
 use crate::model::library::FolderState;
-use crate::model::roster::{Roster, RosterEntry};
+use crate::model::roster::{Roster, RosterEntry, Section};
 use crate::model::shortlist::FilterSpec;
 use crate::screens::{balance, matchup, more, seeds, settings};
 use crate::state::queue_run::why_not_add;
@@ -62,6 +62,8 @@ const FOOT_H: f32 = CONTROL_H + 2.0 * PAD_X;
 const ROSTER_PAD: f32 = 16.0;
 const CHIP_GAP: f32 = 6.0;
 const CHIP_MIN_W: f32 = 150.0;
+/// The space above a section's name in the roster, after the chips of the section before it.
+const SECTION_GAP: f32 = 10.0;
 
 /// "Add to queue"'s key cap.
 pub const ADD_KEYS: &str = "Ctrl+Enter";
@@ -674,35 +676,92 @@ pub fn roster(ui: &mut Ui, vm: &ViewModel, side: usize, out: &mut Vec<Action>) {
     let columns = (((width + CHIP_GAP) / (CHIP_MIN_W + CHIP_GAP)).floor() as usize).clamp(1, 4);
     let chip_w = ((width - CHIP_GAP * (columns as f32 - 1.0)) / columns as f32).floor();
     let counts = vm.history.uploaded_counts(&vm.draft.fighters[1 - side.min(1)]);
+    // With nothing typed the roster is shown as the Match-up screen showed it: one block per section of the band
+    // (woodwinds, brass, strings, keys and electronics, percussion), then Misc under its name, in score order within each.
+    // A name typed shows the matches best first, without the sections.
+    let sectioned = vm.desk.find.trim().is_empty();
     let area = ScrollArea::vertical()
         .id_salt("recipe roster scroll")
         .auto_shrink([false, false]);
     buttons::scrolled(ui, area, |ui| {
         ui.spacing_mut().item_spacing = vec2(CHIP_GAP, 3.0);
-        for chunk in found.chunks(columns) {
-            ui.horizontal(|ui| {
-                for f in chunk {
-                    let corner = vm.draft.fighters.iter().position(|n| n == &f.name);
-                    let got = roster_chip(
-                        ui,
-                        &f.display,
-                        f.color,
-                        corner,
-                        counts.get(&f.name).copied(),
-                        f.available,
-                        chip_w,
-                    );
-                    if got.left || got.right {
-                        out.push(Action::PickFighter {
-                            side,
-                            name: f.name.clone(),
-                        });
-                        out.push(Action::ChangeCorner(None));
-                    }
-                }
-            });
+        if !sectioned {
+            chip_rows(ui, vm, &found, side, columns, chip_w, &counts, out);
+            return;
+        }
+        for (i, (section, fighters)) in roster_sections(&found).into_iter().enumerate() {
+            if i > 0 {
+                ui.add_space(SECTION_GAP);
+            }
+            plain(
+                ui,
+                RichText::new(matchup::section_name(section)).font(small()).color(MUTED),
+            );
+            chip_rows(ui, vm, &fighters, side, columns, chip_w, &counts, out);
         }
     });
+}
+
+/// The sections in the order the roster shows them.
+const SECTIONS: [Section; 6] = [
+    Section::Woodwinds,
+    Section::Brass,
+    Section::Strings,
+    Section::Keys,
+    Section::Percussion,
+    Section::Misc,
+];
+
+/// `fighters` grouped by section in the roster's section order, each group in the order given; a section with no
+/// fighter is left out.
+pub fn roster_sections<'a>(fighters: &[&'a RosterEntry]) -> Vec<(Section, Vec<&'a RosterEntry>)> {
+    SECTIONS
+        .iter()
+        .map(|&s| {
+            (
+                s,
+                fighters.iter().copied().filter(|f| f.section == s).collect::<Vec<_>>(),
+            )
+        })
+        .filter(|(_, f)| !f.is_empty())
+        .collect()
+}
+
+/// `fighters` as rows of `columns` chips `chip_w` wide; a chip's click puts that fighter in corner `side`.
+#[allow(clippy::too_many_arguments)]
+fn chip_rows(
+    ui: &mut Ui,
+    vm: &ViewModel,
+    fighters: &[&RosterEntry],
+    side: usize,
+    columns: usize,
+    chip_w: f32,
+    counts: &std::collections::BTreeMap<String, u32>,
+    out: &mut Vec<Action>,
+) {
+    for chunk in fighters.chunks(columns) {
+        ui.horizontal(|ui| {
+            for f in chunk {
+                let corner = vm.draft.fighters.iter().position(|n| n == &f.name);
+                let got = roster_chip(
+                    ui,
+                    &f.display,
+                    f.color,
+                    corner,
+                    counts.get(&f.name).copied(),
+                    f.available,
+                    chip_w,
+                );
+                if got.left || got.right {
+                    out.push(Action::PickFighter {
+                        side,
+                        name: f.name.clone(),
+                    });
+                    out.push(Action::ChangeCorner(None));
+                }
+            }
+        });
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1091,6 +1150,38 @@ mod tests {
         // a section's name finds its fighters, after any name match
         let brass = names("brass");
         assert!(!brass.is_empty());
+    }
+
+    /// With nothing typed the roster panel groups the fighters as the Match-up screen did: the five sections in
+    /// order, score order within each, every fighter once; a fighter added to the roster lands in its section.
+    #[test]
+    fn the_roster_is_grouped_by_section() {
+        let r = crate::engine::content::roster();
+        let all = find_fighters(&r, "");
+        let groups = roster_sections(&all);
+        let order: Vec<Section> = groups.iter().map(|(s, _)| *s).collect();
+        assert_eq!(order, SECTIONS.to_vec());
+        let flat: Vec<&str> = groups
+            .iter()
+            .flat_map(|(_, f)| f.iter().map(|f| f.name.as_str()))
+            .collect();
+        let shown: Vec<&str> = r.fighters.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(flat, shown, "every fighter once, in score order");
+        for (section, fighters) in &groups {
+            assert!(fighters.iter().all(|f| f.section == *section));
+        }
+        let names = |s: Section| -> Vec<&str> {
+            groups
+                .iter()
+                .find(|(g, _)| *g == s)
+                .map(|(_, f)| f.iter().map(|f| f.name.as_str()).collect())
+                .unwrap_or_default()
+        };
+        assert_eq!(names(Section::Woodwinds).first(), Some(&"FLUTE"));
+        assert_eq!(names(Section::Brass).first(), Some(&"TRUMPET"));
+        assert!(names(Section::Keys).contains(&"PIANO"));
+        assert!(names(Section::Percussion).contains(&"SNARE DRUM"));
+        assert_eq!(names(Section::Misc), ["VOICE"]);
     }
 
     #[test]
