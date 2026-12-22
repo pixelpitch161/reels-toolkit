@@ -893,6 +893,50 @@ vibrato, and whether the backing's "oo" pads want a choir of two or three.
 - Titze, *Principles of Voice Production* (1994): the folds, the registers, vibrato.
 - Klatt, "Software for a cascade/parallel formant synthesizer", JASA 67 (1980): the cascade's resonances.
 
+## The bass recorder (fighter BASS RECORDER)
+
+Built for the 51st fighter (2026-12-22) from how a recorder works, without a listening round (for Aedan to judge by
+ear, as the stage 6f winds were). No recording set: the sources below are the acoustics of duct flutes.
+
+### Working parts
+
+- **The windway**, a narrow slot in the beak, makes the breath into a flat jet and aims it at **the edge** (the
+  labium) across the window. Player and lips are out of it: the slot's height, the window's length and the edge's place
+  are the maker's. So there is no turning the jet to correct a note: blowing harder is sharper before it is louder,
+  softer is flat, and the dynamics are small. Players shade holes with the fingers instead.
+- **The jet** swings in and out of the tube, driven by the sound already in it; it crosses the window in a fixed
+  fraction of a period, which sets which of the tube's notes sounds. Too fast for the low one and it jumps up: the
+  squeak every beginner knows.
+- **The bore** is a wooden tube, wide in the head and tapering to the foot, with seven finger holes and, on the bass, a
+  key for the lowest (its reach is too long for a finger). Wood and a wide bore damp the upper notes: hardly any
+  overtones, the odd ones a little over the even.
+- **The start** is half the sound: the "t" lets a puff of held air go, and the edge hisses and chirps on the tube's
+  upper notes for some hundredths of a second before the low one speaks (the chiff), longest at the bottom.
+
+### How it is played
+
+Tongued ("t", "d", "t-k", the hard sputato), slurred, a breathy start; the finger vibrato (flattement), a breath vibrato;
+shaded slides, bends and falls; overblown notes and squeaks; flutter tongue, singing while playing, air alone, key claps;
+the thinnest whistle at no breath at all. Every one is in the engine; `voice-engine-2-playing.md` says how to ask.
+
+### The built engine (Rc1)
+
+`engine2/flute.rs`, the flutes' jet and tube with four numbers a flute blown across its hole keeps at nothing: `chiff` and
+`chiff_for` (how much the start hisses and jumps at the upper notes, 16 ms), `push` (the held breath the tongue lets go, a
+half swing of the note itself: without it F3 took over 120 ms to speak, with it 40 to 60), `lean` (how far the pitch
+goes with the breath while a note starts). The bore is soft (`q1` 26, the overtones damped from 900 Hz), the windway's air
+rides on the tone (`noise` 0.12). Its ear is made offline into `recorder_tune.rs` (48 to 89 at 25 strengths; remake it if
+Rc1's numbers change): in tune within 1 cent from F3 to F5. The second overtone lies about 22 dB under the note, the third 10
+to 20.
+
+Left for a listening round: how much chiff and air, and whether the lowest notes want more body.
+
+### Sources
+
+- Fletcher and Rossing, *The Physics of Musical Instruments* (1998), chapter 16: jets, edges and flutes.
+- Castellengo, "Acoustical analysis of initial transients in flute-like instruments", Acta Acustica 85 (1999).
+- Verge, Fabre, Hirschberg and Wijnands, "Sound production in recorderlike instruments", JASA 101 (1997).
+
 ## The band (stage 7)
 
 Each theme's real band instruments play the fighters' Voice Engine 2 voices under Composed: the same notes, at the

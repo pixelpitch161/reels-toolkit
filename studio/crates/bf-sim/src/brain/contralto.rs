@@ -1,4 +1,4 @@
-//! CONTRA-ALTO CLARINET, the 51st fighter, born reworked (design
+//! CONTRA-ALTO CLARINET, the 52nd fighter, born reworked (design
 //! `docs/studio/2026-12-22-contra-alto-clarinet-design.md`): **THE PAPERCLIP**, the real nickname of the folded metal
 //! instrument. Its standard attack is **SEE ATTACHED**: on beats 1, 2-and and 4 of the bar it flicks a paperclip along
 //! the floor. A clip that meets the enemy bites on, and every next one hangs on the last, so the enemy drags a growing
@@ -194,6 +194,8 @@ pub struct State {
     th: f64,
     /// Its specials: the ones that wait, and the one under way.
     wait: Vec<Special>,
+    /// The one the enemy broke off before it touched anyone, which it gives once more.
+    again: Option<Special>,
     stamp: Option<stamp::Stamp>,
     meeting: Option<meeting::Meeting>,
     shredder: Option<shredder::Shredder>,
@@ -335,11 +337,27 @@ fn start(f: &mut Fight, k: usize) {
     }
     let sp = f.brain.contralto[k].wait.remove(0);
     f.brain.contralto[k].flick = None;
+    if f.brain.contralto[k].again.is_some_and(|s| s != sp) {
+        f.brain.contralto[k].again = None;
+    }
     match sp {
         Special::Stamp => stamp::start(f, k),
         Special::Meeting => meeting::start(f, k),
         Special::Shredder => shredder::start(f, k),
     }
+}
+
+/// The enemy took hold of it before its special `sp` had done anything (both can start on one beat): it gives it again
+/// as soon as it is let go, once.
+fn put_off(f: &mut Fight, k: usize, sp: Special) {
+    let held = lost(f, k);
+    let s = &mut f.brain.contralto[k];
+    s.again = if held && s.again.is_none() {
+        s.wait.insert(0, sp);
+        Some(sp)
+    } else {
+        None
+    };
 }
 
 /// The fighter's beat: the bars count from the fight's first, and a special that waits starts.

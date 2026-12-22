@@ -107,6 +107,8 @@ pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         || crate::brain::violin::taken(fight, k, ab)
         || crate::brain::piccolo::taken(fight, k, ab)
         || crate::brain::voice::taken(fight, k, ab)
+        || crate::brain::recorder::taken(fight, k, ab)
+        || crate::brain::recorder::holds(fight, 1 - k)
         || crate::brain::contralto::taken(fight, k, ab)
         || match ab.kind {
             AbilityKind::FretSlide | AbilityKind::Slingshot => !pick::can_dash(fight, k),
@@ -182,6 +184,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::horn::fire(fight, k, ab)
         || crate::brain::btrumpet::fire(fight, k, ab)
         || crate::brain::voice::fire(fight, k, ab)
+        || crate::brain::recorder::fire(fight, k, ab)
         || crate::brain::contralto::fire(fight, k, ab)
     {
         return;
@@ -348,6 +351,9 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         // VOICE's (Studio kinds): `brain::voice::fire` above took them for the Voice itself, and its singers, its
         // word blocks and its mic are its own, so a fighter that copies one gets nothing
         AbilityKind::DooWop | AbilityKind::WordSteps | AbilityKind::Earthquake => {}
+        // BASS RECORDER's (Studio kinds): `brain::recorder::fire` above took them for the recorder itself, and its reels,
+        // its scissors and its tapes are its own, so a fighter that copies one gets nothing
+        AbilityKind::StuckLoop | AbilityKind::BadEdit | AbilityKind::GreatestHits => {}
         // CONTRA-ALTO CLARINET's (Studio kinds): `brain::contralto::fire` above took them for the paperclip itself, and
         // its stamp, its magnet and its shredder are its own, so a fighter that copies one gets nothing
         AbilityKind::TakeANumber | AbilityKind::Magnet | AbilityKind::Shredder => {}

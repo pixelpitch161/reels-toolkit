@@ -166,6 +166,9 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
     let gone = m.has == Some(true) && driven(f, o);
     if f.winner.is_some() || lost(f, k) || gone {
         end(f, k, &m, false);
+        if !m.boxed {
+            super::put_off(f, k, super::Special::Meeting);
+        }
         return;
     }
     let lim = f.rules.a - radius(f, o);

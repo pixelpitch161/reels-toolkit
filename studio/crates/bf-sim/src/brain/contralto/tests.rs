@@ -257,6 +257,23 @@ fn the_magnet_nearly_always_has_the_enemy() {
     assert!(leapt > 0, "no clip ever leapt");
 }
 
+/// A special the enemy breaks off before it has done anything (both can start on one beat) comes again when the fighter
+/// is let go, and only once.
+#[test]
+fn a_special_broken_off_at_its_start_comes_once_more() {
+    let p = pair("TARGET DUMMY");
+    let mut f = testing::fight(&rework(&p, 3), false);
+    let mut sched = Schedule::new(&mut f);
+    for times in 1..=2 {
+        until(&mut f, &mut sched, "cm_start", times, 60_000, |_| {});
+        f.balls[0].held = true;
+        until(&mut f, &mut sched, "cm_end", times, 10, |_| {});
+        let waits = f.brain.contralto[0].wait.contains(&Special::Meeting);
+        assert_eq!(waits, times == 1, "after {times}");
+        f.balls[0].held = false;
+    }
+}
+
 /// NO PAPERCLIPS: the belt runs up and never back, and a whole one feeds the enemy in, six strips out, jams, coughs and
 /// slaps it together, and leaves both in the ring.
 #[test]

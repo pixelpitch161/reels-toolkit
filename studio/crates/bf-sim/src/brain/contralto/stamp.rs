@@ -92,6 +92,9 @@ pub(super) fn step(f: &mut Fight, k: usize) {
     };
     if f.winner.is_some() || lost(f, k) {
         f.ev("cs_end", k as i64, Vec::<Value>::new());
+        if s.done == 0 {
+            super::put_off(f, k, super::Special::Stamp);
+        }
         return;
     }
     let i = s.done;

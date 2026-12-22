@@ -115,6 +115,9 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
     let gone = s.lip.is_some() && !s.slapped && driven(f, o);
     if f.winner.is_some() || lost(f, k) || gone {
         end(f, k, &s, false);
+        if s.lip.is_none() {
+            super::put_off(f, k, super::Special::Shredder);
+        }
         return;
     }
     let lim = a - radius(f, o);

@@ -1,4 +1,4 @@
-//! CONTRA-ALTO CLARINET, the 51st fighter, born reworked (design `docs/studio/2026-12-22-contra-alto-clarinet-
+//! CONTRA-ALTO CLARINET, the 52nd fighter, born reworked (design `docs/studio/2026-12-22-contra-alto-clarinet-
 //! design.md`): THE PAPERCLIP, the real nickname of the folded metal instrument, as the office worker nobody knows by
 //! name. A pale pink ball with the folded silver clarinet in it. Its moves are the engine's
 //! (`bf_sim::brain::contralto`): the standard attack SEE ATTACHED (paperclips that hang on the enemy in a chain, and
