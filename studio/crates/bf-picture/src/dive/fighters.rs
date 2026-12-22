@@ -861,7 +861,9 @@ impl Fighters {
             let Some(p) = self.pose(f, t).filter(|p| p.fall.is_none() && p.lift >= 0.0) else {
                 continue;
             };
-            let at = self.at(&p);
+            // (one rocking on the edge tips out of its ring, which stays on its square)
+            let by = self.rock(f, t).map_or((0.0, 0.0), |r| r.0);
+            let at = self.geo.ball_at(p.c - by.0, p.r - by.1);
             let own = rings.get(f).copied().unwrap_or([200.0; 3]);
             let col = mix(own, FRIENDLY, self.fx(f, t).2);
             // a fighter in the air leaves its ring on the floor, fainter
