@@ -9,7 +9,9 @@
 //! `DIVE_LOOK_POWERS=dir` writes every kit's own power there instead, and `DIVE_LOOK_SPECIALS=dir` every special, each
 //! at four moments (0.1 s before it strikes, as it strikes, 0.12 s and 0.35 s after, by the picture's time), cropped
 //! round the play from the finished frame at full scale: contact sheets of ten rows, the name beside each.
-//! `DIVE_LOOK_WAYS=dir` writes every kit's own power going each of the eight ways, to see what covers whom. `DIVE_LOOK`
+//! `DIVE_LOOK_WIDE=1` shows the whole stage at a pixel a pixel instead, four rows to a sheet, and `DIVE_LOOK_AGES="-0.4,0,0.2,0.4"`
+//! four other moments; `DIVE_LOOK_KITS="FLUTE,HORN"` fights only these, more often, so all their specials fire, and
+//! `DIVE_LOOK_FORM=Wave` keeps the specials of one form. `DIVE_LOOK_WAYS=dir` writes every kit's own power going each of the eight ways, to see what covers whom. `DIVE_LOOK`
 //! keeps the rows whose names hold one of its words.
 //! `timings` prints how long a frame takes on one thread.
 //! `strip` writes the camera's way through three turns or the end in small stills (`DIVE_LOOK_STRIP`).
@@ -226,6 +228,17 @@ fn kit_fights(only: &[&str]) -> Vec<Fight> {
         ));
     }
     jobs.retain(|j| kept(&j.0, only));
+    // the kits asked for by name, in more fights, so that all their specials fire
+    let kits = std::env::var("DIVE_LOOK_KITS").unwrap_or_default().to_uppercase();
+    let kits: Vec<&str> = kits.split(',').filter(|s| !s.is_empty()).collect();
+    if !kits.is_empty() {
+        jobs.clear();
+        for k in KITS.iter().filter(|k| kits.contains(&k.fighter)) {
+            for seed in 100..112 {
+                jobs.push((k.fighter.to_string(), against_tubas(k.fighter), Some(seed)));
+            }
+        }
+    }
     let made: Vec<std::sync::OnceLock<Fight>> = jobs.iter().map(|_| Default::default()).collect();
     on_all_cores(jobs.len(), |i| {
         let (name, names, seed) = &jobs[i];
@@ -285,7 +298,9 @@ fn strikes(fights: &[Fight], specials: bool) -> Vec<Row> {
             } else {
                 fight.name.clone()
             };
-            if rows.iter().any(|r| r.name == name) {
+            let form = std::env::var("DIVE_LOOK_FORM").unwrap_or_default();
+            let other = |sp: bf_picture::dive::powers::Fired| form != format!("{:?}", sp.form);
+            if rows.iter().any(|r| r.name == name) || (!form.is_empty() && p.special.is_none_or(other)) {
                 continue;
             }
             let Some(s) = p.strikes.iter().find(|s| !s.hits.is_empty()).or(p.strikes.first()) else {
@@ -364,13 +379,20 @@ fn ways(only: &[&str]) -> (Vec<Fight>, Vec<Row>) {
 /// The contact sheets `<name>_<number>.png` of the rows, ten to a sheet, four moments each.
 fn contact_sheets(dir: &Path, name: &str, fights: &[Fight], rows: &[Row]) {
     /// A crop, picture pixels.
-    const CROP: (usize, usize) = (200, 160);
+    const CLOSE: (usize, usize) = (200, 160);
+    let wide = std::env::var_os("DIVE_LOOK_WIDE").is_some();
+    let crop = if wide { (360, 430) } else { CLOSE };
+    let rows_a_page = if wide { 4 } else { 10 };
+    let ages: Vec<f64> = std::env::var("DIVE_LOOK_AGES")
+        .map(|s| s.split(',').filter_map(|v| v.parse().ok()).collect())
+        .unwrap_or_default();
+    let ages = <[f64; 4]>::try_from(ages).unwrap_or([-0.1, 0.0, 0.12, 0.35]);
     std::fs::create_dir_all(dir).expect("the folder");
     let shots: Vec<std::sync::OnceLock<Rgb8>> = (0..rows.len() * 4).map(|_| Default::default()).collect();
     on_all_cores(shots.len(), |i| {
         let row = &rows[i / 4];
         let fight = &fights[row.fight];
-        let want = row.t + [-0.1, 0.0, 0.12, 0.35][i % 4];
+        let want = row.t + ages[i % 4];
         // the frame whose picture time comes nearest
         let f = ((want * 30.0) as usize..)
             .take(20)
@@ -390,27 +412,29 @@ fn contact_sheets(dir: &Path, name: &str, fights: &[Fight], rows: &[Row]) {
                 .fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(v), h.max(v)));
             ((lo + hi) / 2.0 - crop as f64 / 2.0).clamp(0.0, (size - crop) as f64) as usize
         };
-        let (x0, y0) = (mid(|p| p.0, img.w, CROP.0), mid(|p| p.1, img.h, CROP.1));
-        let mut out: Rgb8 = Img::new(CROP.0, CROP.1, 3);
-        for y in 0..CROP.1 {
-            for x in 0..CROP.0 {
+        let (x0, y0) = (mid(|p| p.0, img.w, crop.0), mid(|p| p.1, img.h, crop.1));
+        let mut out: Rgb8 = Img::new(crop.0, crop.1, 3);
+        for y in 0..crop.1 {
+            for x in 0..crop.0 {
                 out.px_mut(x, y).copy_from_slice(img.px(x0 + x, y0 + y));
             }
         }
         if i % 4 == 0 {
             let words = bf_picture::font::text_mask(&row.name, 1);
             for y in 0..words.h + 4 {
-                for x in 0..(words.w + 4).min(CROP.0) {
+                for x in 0..(words.w + 4).min(crop.0) {
                     let on =
                         (2..words.h + 2).contains(&y) && (2..words.w + 2).contains(&x) && words.px(x - 2, y - 2)[0] > 0;
                     out.px_mut(x, y).copy_from_slice(&[if on { 255 } else { 0 }; 3]);
                 }
             }
         }
-        shots[i].set(bf_picture::upscale3(&out)).expect("drawn once");
+        shots[i]
+            .set(if wide { out } else { bf_picture::upscale3(&out) })
+            .expect("drawn once");
     });
     let shots: Vec<Rgb8> = shots.into_iter().filter_map(|s| s.into_inner()).collect();
-    for (n, page) in shots.chunks(40).enumerate() {
+    for (n, page) in shots.chunks(4 * rows_a_page).enumerate() {
         let (w, h) = (page[0].w + 6, page[0].h + 6);
         let mut out: Rgb8 = Img::new(4 * w, page.len().div_ceil(4) * h, 3);
         for (i, shot) in page.iter().enumerate() {

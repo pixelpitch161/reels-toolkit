@@ -22,6 +22,7 @@ use super::geo::Geo;
 use super::places::Places;
 use super::shapes::{draw_pop, draw_strike};
 use super::sheet::Sheet;
+use super::show::Cue;
 use super::{push, specials};
 use crate::camera::V3;
 
@@ -741,6 +742,14 @@ impl Powers {
     /// The plays, in turn order.
     pub fn plays(&self) -> &[Play] {
         &self.plays
+    }
+
+    /// What the show does at `t` for the special that fires then, if any.
+    pub(super) fn cue(&self, t: f64) -> Option<Cue> {
+        (self.plays.iter())
+            .filter(|p| p.special.is_some() && t >= p.t_start - 1.0 && t <= p.t_one + 6.0 * p.beat)
+            .filter_map(|p| Cue::new(p.who, &p.strikes.iter().map(|s| s.t).collect::<Vec<_>>(), t))
+            .max_by(|a, b| a.k.total_cmp(&b.k))
     }
 
     /// Draws the strikes and pops at `t` round the fighters in `fighters`: what lies on the boards on the stage's

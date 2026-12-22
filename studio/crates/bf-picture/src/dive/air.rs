@@ -47,6 +47,8 @@ pub enum What {
     Puff(f64, V3, f64, u64),
     /// A stretch of a solid tube along a line (a cable, a snake): a band no ring shows through, with a shadow.
     Pipe(Band, usize, usize),
+    /// A stretch of a bent sheet of stuff ([`super::skin`]), from one of its cuts to another.
+    Skin(super::skin::Skin, usize, usize),
 }
 
 /// How a part takes the light.
@@ -169,6 +171,8 @@ impl Air {
         match &self.what {
             What::Body(parts) => body(&mut img, view, parts),
             What::Band(b, i0, i1) | What::Pipe(b, i0, i1) => band(&mut img, view, b, *i0, *i1),
+            What::Band(b, i0, i1) => band(&mut img, view, b, *i0, *i1),
+            What::Skin(skin, i0, i1) => super::skin::draw(&mut img, view, skin, *i0, *i1),
             What::Star(r, col, u, seed) => star(
                 &mut img,
                 view.to_screen(self.at.0, self.at.1, self.at.2),
