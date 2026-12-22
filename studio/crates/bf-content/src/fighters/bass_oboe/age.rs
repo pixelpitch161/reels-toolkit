@@ -224,7 +224,7 @@ impl Age {
     }
 
     /// The enemy's ball on the screen: its middle, its radius, how deep it is sorted.
-    fn ball(f: &FrameCtx<'_>, st: &BallState) -> ((f64, f64), f64, f64) {
+    pub fn ball(f: &FrameCtx<'_>, st: &BallState) -> ((f64, f64), f64, f64) {
         let w = to_world(st.p[0], st.p[1], R_BALL + st.lift);
         let pc = f.cam.to_cam(&[w])[0];
         let r = R_BALL * f.cam.f / pc[2] * st.scale;

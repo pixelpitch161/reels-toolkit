@@ -204,6 +204,13 @@ impl Dust {
             .collect()
     }
 
+    /// The grains that are taken at `t`: where each lay, and when it goes.
+    pub fn taken(&self, t: f64) -> Vec<([f64; 2], f64)> {
+        let goes = |g: &&Grain| g.gone >= t && g.gone <= t + TAKEN;
+        let last = |g: &Grain| Some((g.lies.last()?.1.map(f64::from), g.gone));
+        self.grains.iter().filter(goes).filter_map(last).collect()
+    }
+
     /// The colour of grain `i`, half lit.
     fn colour(&self, i: usize) -> V3 {
         let g = rnd(78, i as u64);
@@ -324,7 +331,7 @@ fn dim(arr: &mut Img<f32>, x: i64, y: i64, k: f32) {
 }
 
 /// The light on the canvas, patch by patch.
-struct Patches {
+pub(super) struct Patches {
     lit: Vec<V3>,
 }
 
@@ -333,7 +340,7 @@ const PATCH: usize = 30;
 const ACROSS: usize = W / PATCH + 1;
 
 impl Patches {
-    fn new(f: &FrameCtx<'_>) -> Patches {
+    pub fn new(f: &FrameCtx<'_>) -> Patches {
         let xs: Vec<f64> = (0..ACROSS).map(|x| (x * PATCH) as f64).collect();
         let mut lit = Vec::new();
         for y in 0..=H / PATCH + 1 {
@@ -343,7 +350,7 @@ impl Patches {
         Patches { lit }
     }
 
-    fn at(&self, x: i64, y: i64) -> V3 {
+    pub fn at(&self, x: i64, y: i64) -> V3 {
         let (x, y) = (x as f64 / PATCH as f64, y as f64 / PATCH as f64);
         let (i, j) = (x as usize, y as usize);
         let (u, v) = (ss(0.0, 1.0, x - i as f64), ss(0.0, 1.0, y - j as f64));
