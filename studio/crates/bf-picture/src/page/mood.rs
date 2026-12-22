@@ -36,8 +36,8 @@ pub struct Mood {
     /// How strong the page's own lights are: each emitter's light (a shooting ball's, each shot's head's, each fresh
     /// hit's, a special's sight's) and each glow the page files (each head's and along each trail, each fresh hit's
     /// flash, each aim ring's, a special's sight's) is this many times its own, applied once, where the frame's world
-    /// gathers them ([`World::new`](super::lit::World::new)). The glow round a shooting ball is the kit's, Boxing's, at
-    /// its own strength.
+    /// gathers them ([`World::new`](super::lit::World::new)). The glow a shooting ball wears is the kit's, the same share
+    /// of Boxing's in every mood ([`GLOW`](super::balls::GLOW)).
     pub glow_k: f64,
 }
 

@@ -1,9 +1,10 @@
 //! The page's tests: the follow cam's rules and the hit stop on real matches (every kit, 1 to 4 a side, 24 to 44 bars,
 //! played with their traces), the shot's head, and the picture's frames.
 
-use std::sync::{Arc, LazyLock};
-
+use std::cell::LazyCell;
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use bf_barfight::kit::{Form, KITS, Kit, kit};
 use bf_barfight::page::{BALL_R, CoverGrid, Owner, PAGE_H, PAGE_W, PieceKind};
@@ -219,6 +220,13 @@ pub(super) fn test_balls() -> [BallArt; 2] {
 /// The picture of the match `m` drawn with `art`, its balls the kit's [`test_balls`].
 pub(super) fn picture_of(m: Arc<Match>, art: BarArt) -> BarPicture {
     BarPicture::new(m, art, test_balls()).expect("the test balls make a kit")
+}
+
+/// The page the picture `pic` is fought on with its cover printed on it, as the desk's Page row prints it: where the
+/// match's ink stood at the start.
+pub(super) fn printed(pic: &BarPicture) -> paper::Paper {
+    let m = pic.record();
+    paper::Paper::new(m.seed, &m.cover)
 }
 
 /// The picture of the sample's `k`th match at 30 fps.
@@ -997,10 +1005,14 @@ fn page_prints_from_its_seed() {
 #[test]
 fn the_lit_page_is_printed_bare() {
     // the lit page's paper is the page printed with no cover (the cover stands in relief on it), through any camera
-    let m = &MATCHES[5];
-    let (printed, bare) = (paper::Paper::new(m.seed, &m.cover), paper::Paper::new(m.seed, &[]));
+    let pic = picture(5);
+    let (with_cover, bare) = (printed(&pic), paper::Paper::new(pic.record().seed, &[]));
     for view in [WHOLE, (200.0, 150.0, 1.0), (500.0, 400.0, 1.8), (30.0, 600.0, 0.7)] {
-        assert!(printed.bare_view(view) == bare.view(view), "{view:?}");
+        assert!(pic.paper.view(view) == bare.view(view), "{view:?}");
+        assert!(
+            pic.paper.view(view) != with_cover.view(view),
+            "{view:?}: no cover in it"
+        );
     }
 }
 
@@ -1026,7 +1038,58 @@ fn plain_sprites_are_discs() {
 /// ([`lit::albedo_view`]) without the marks: the bare paper, the bites scorched into it, and the ink (printed, written
 /// and the rests) where the cover's relief stands; no balls or shots.
 fn page_layer(pic: &BarPicture, p: f64, view: (f64, f64, f64)) -> Rgb8 {
-    lit::unmarked_view(&lit::World::new(&Draw { pic, p, view }, None))
+    lit::albedo_view(&lit::World::new(&Draw { pic, p, view }, None), false)
+}
+
+/// [`page_layer`] in the screen box `b` alone ([`lit::albedo_in`]).
+fn page_box(pic: &BarPicture, p: f64, view: (f64, f64, f64), b: [usize; 4]) -> Rgb8 {
+    lit::albedo_in(&Draw { pic, p, view }, false, b)
+}
+
+/// The screen box as far as `r` pixels round (`x`, `y`), cut to the screen: its first column and row, and one past its
+/// last.
+fn box_round((x, y): (f64, f64), r: f64) -> [usize; 4] {
+    let cut = |v: f64, most: usize| (v.max(0.0) as usize).min(most);
+    [
+        cut((x - r).floor(), W),
+        cut((y - r).floor(), H),
+        cut((x + r).ceil() + 1.0, W),
+        cut((y + r).ceil() + 1.0, H),
+    ]
+}
+
+/// A box of the page before light is the whole view's there ([`lit::albedo_in`], [`lit::albedo_view`]), with the
+/// specials' marks and without, so the tests that look at a few pixels of many frames see what the page holds: at the
+/// ends of three matches with marks on the page, boxes round its middle and at its corners, and a single pixel.
+#[test]
+fn a_box_of_the_page_is_the_whole_views() {
+    for k in [0, 47, 57] {
+        let pic = picture(k);
+        let m = pic.record();
+        let end = picture_time(m, (pic.nf() - 1) as f64 / f64::from(FPS));
+        let mk = (m.turns.iter().flat_map(|turn| &turn.marks).next()).expect("a mark on the page");
+        for view in [WHOLE, (mk.x, mk.y, 1.0), (30.0, 610.0, 0.8)] {
+            let d = Draw {
+                pic: &pic,
+                p: end,
+                view,
+            };
+            for marks in [false, true] {
+                let whole = lit::albedo_view(&lit::World::new(&d, None), marks);
+                for b in [
+                    [130, 250, 240, 390],
+                    [0, 0, 60, 40],
+                    [300, 560, W, H],
+                    [181, 322, 182, 323],
+                ] {
+                    let part = lit::albedo_in(&d, marks, b);
+                    let [x0, y0, x1, y1] = b;
+                    let same = (y0..y1).all(|y| (x0..x1).all(|x| part.px(x, y) == whole.px(x, y)));
+                    assert!(same, "{}: the box {b:?} through {view:?}, marks {marks}", name(m));
+                }
+            }
+        }
+    }
 }
 
 /// The ink's colour before light where no bite singed it ([`relief::INK_ALB`]), as the page's colours hold it.
@@ -1237,7 +1300,7 @@ fn an_older_rim_never_shows_inside_a_newer_hole() {
                     }
                     seen += 1;
                     let c = layer.px(sx, sy);
-                    let bare = pic.paper.bare_at(&lens, sx, sy).map(f64::from);
+                    let bare = pic.paper.at(&lens, sx, sy).map(f64::from);
                     let along: [f64; 3] = std::array::from_fn(|k| bites::SCORCH[k] - bare[k]);
                     let v: [f64; 3] = std::array::from_fn(|k| f64::from(c[k]) - bare[k]);
                     let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -1265,41 +1328,60 @@ fn an_older_rim_never_shows_inside_a_newer_hole() {
     );
 }
 
-/// Each kit against TUBA, two balls a side: frames at its first shot's and each of its specials' aim, flight, hit
-/// and after draw without a panic, the same twice and from a second picture of the same match; a special names itself
-/// in its banner through its aim bar (its words a label on the banner's panel), every word and panel drawn stays in
-/// the safe zone, and no caption lies over a panel or a label.
+/// Runs `check` on each of `0..n`, shared out over the machine's cores, for a test of so many frames that it would run
+/// on alone long after the others.
+pub(super) fn on_every_core(n: usize, check: impl Fn(usize) + Sync) {
+    let next = AtomicUsize::new(0);
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    std::thread::scope(|s| {
+        for _ in 0..cores.min(n) {
+            s.spawn(|| {
+                loop {
+                    let k = next.fetch_add(1, Ordering::Relaxed);
+                    if k >= n {
+                        break;
+                    }
+                    check(k);
+                }
+            });
+        }
+    });
+}
+
+/// Each kit against TUBA, two balls a side, at its first shot's and each of its specials' aim, flight, hit and after:
+/// the first time it fires each of them the frame draws without a panic, and the same from a second picture of the same
+/// match that drew the others in the opposite order, so a frame is its time's alone, whatever was drawn before it. Every
+/// special it fires names itself in its banner through its aim bar (its words a label on the banner's panel), every word
+/// and panel drawn stays in the safe zone, and no caption lies over a panel or a label.
 #[test]
 fn every_fighter_draws() {
     let tuba = kit("TUBA").expect("TUBA");
-    let (mut turns, mut forms) = (0, BTreeSet::new());
-    for (i, k) in KITS.iter().enumerate() {
-        let m = Arc::new(play(k, tuba, 2, TEMPOS[i % TEMPOS.len()], 3000 + i as u64));
+    let found = Mutex::new((0, 0, BTreeSet::new()));
+    on_every_core(KITS.len(), |i| {
+        let m = Arc::new(play(&KITS[i], tuba, 2, TEMPOS[i % TEMPOS.len()], 3000 + i as u64));
         let (pic, again) = (picture_of(m.clone(), art(30)), picture_of(m.clone(), art(30)));
         let eighth = m.clock.bar / 8.0;
         let first = turn_shots(&m).find(|turn| turn.side == Side::A && turn.play == Play::Shot);
         let fired = turn_shots(&m).filter(|turn| turn.side == Side::A && matches!(turn.play, Play::Special { .. }));
+        // what it has fired, and the frames drawn of it
+        let (mut shots, mut drawn) = (BTreeSet::new(), Vec::new());
         for turn in first.into_iter().chain(fired) {
-            turns += 1;
-            if let Play::Special { form, .. } = &turn.play {
-                forms.insert(format!("{form:?}"));
-            }
+            let special = match &turn.play {
+                Play::Special { name, form, .. } => Some((name, form)),
+                _ => None,
+            };
+            let new = shots.insert(special.map(|(called, _)| called));
             let flight = (turn.t_aim + turn.t_one) / 2.0 + eighth;
             for p in [turn.t_aim + eighth, flight, turn.t_one, turn.t_one + 3.0 * eighth] {
                 let view = cam_at(pic.cam_keys(), p);
-                let (img, log) = pic.draw(p, view);
-                assert!(
-                    pic.draw(p, view) == (img.clone(), log.clone()),
-                    "{}: turn {} at {p}",
-                    name(&m),
-                    turn.n
-                );
-                assert!(
-                    again.draw(p, view) == (img, log.clone()),
-                    "{}: turn {} at {p}",
-                    name(&m),
-                    turn.n
-                );
+                // the page's words are its banner's
+                let mut log = DrawLog::new();
+                specials::banner(&mut Img::filled(W, H, &PAPER), &mut log, &Draw { pic: &pic, p, view });
+                if new {
+                    let frame = pic.draw(p, view);
+                    assert!(frame.1 == log, "{}: turn {} at {p}: {:?}", name(&m), turn.n, frame.1);
+                    drawn.push((turn.n, p, view, frame));
+                }
                 for b in &log.boxes {
                     let inside = [b.x0, b.y0, b.x1, b.y1].map(f64::from);
                     assert!(in_safe(inside), "{}: turn {}: {b:?}", name(&m), turn.n);
@@ -1311,7 +1393,7 @@ fn every_fighter_draws() {
                         assert!(!over, "{}: turn {} at {p}: {c:?} over {o:?}", name(&m), turn.n);
                     }
                 }
-                if let (Play::Special { name: called, .. }, true) = (&turn.play, p < turn.t_one) {
+                if let (Some((called, _)), true) = (special, p < turn.t_one) {
                     let label = |b: &&crate::ui::Noted| b.kind == Kind::Label && b.info == *called;
                     let words = log.boxes.iter().find(label);
                     let plate = log
@@ -1325,11 +1407,19 @@ fn every_fighter_draws() {
                     assert!(named, "{}: turn {} at {p}: no banner for {called}", name(&m), turn.n);
                 }
             }
+            let mut found = found.lock().expect("no kit's check panicked");
+            found.0 += 1;
+            found.1 += usize::from(new);
+            found.2.extend(special.map(|(_, form)| format!("{form:?}")));
         }
-    }
+        for (n, p, view, frame) in drawn.into_iter().rev() {
+            assert!(again.draw(p, view) == frame, "{}: turn {n} at {p}", name(&m));
+        }
+    });
+    let (turns, drawn, forms) = found.into_inner().expect("no kit's check panicked");
     assert!(
-        turns > KITS.len() && forms.len() >= 12,
-        "{turns} turns, forms {forms:?}"
+        turns > drawn && drawn > KITS.len() && forms.len() >= 12,
+        "{turns} turns, {drawn} drawn, forms {forms:?}"
     );
 }
 
@@ -1361,6 +1451,7 @@ fn a_bite_leaves_a_scorched_hole() {
     for (n, m) in MATCHES.iter().enumerate() {
         let mut pic = picture(n);
         pic.scene.shatters.clear();
+        let with_cover = printed(&pic);
         let end = picture_time(m, (pic.nf() - 1) as f64 / f64::from(FPS));
         let eighth = m.clock.bar / 8.0;
         let written: Vec<&bf_barfight::Write> = m.turns.iter().flat_map(|turn| &turn.writes).collect();
@@ -1384,12 +1475,15 @@ fn a_bite_leaves_a_scorched_hole() {
                 continue;
             }
             let view = (h.x, h.y, 1.0);
-            let printed = pic.paper.view(view);
-            let layer = |p: f64| page_layer(&pic, p, view);
-            let (before, at) = (layer(h.t - 1e-6), layer(h.t));
+            // the page round the bite, which bites the screen's middle, just before it and as it bites
+            let reach = 1.2 * h.r + 14.0;
+            let round = box_round((180.0, 320.0), reach);
+            let (before, at) = (
+                page_box(&pic, h.t - 1e-6, view, round),
+                page_box(&pic, h.t, view, round),
+            );
             // more than 6 units outside the edge of every bite landing with it, nothing changes as it bites
             let with: Vec<&bites::Bite> = bites.done(h.t).filter(|b| b.t == h.t).collect();
-            let reach = 1.2 * h.r + 14.0;
             for sy in (320.0 - reach).floor() as usize..=(320.0 + reach).ceil() as usize {
                 for sx in (180.0 - reach).floor() as usize..=(180.0 + reach).ceil() as usize {
                     let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
@@ -1433,7 +1527,8 @@ fn a_bite_leaves_a_scorched_hole() {
                 .chain(later)
                 .chain([end])
             {
-                let l = scorched(layer(p).px(sx, sy), p);
+                let one = page_box(&pic, p, view, [sx, sy, sx + 1, sy + 1]);
+                let l = scorched(one.px(sx, sy), p);
                 (lightest, darkest) = (lightest.max(l), darkest.min(l));
             }
             // the lit frame at the end, away from the balls and the marks: the scorch against the ink still standing
@@ -1441,8 +1536,9 @@ fn a_bite_leaves_a_scorched_hole() {
             if !clear(x, y) {
                 continue;
             }
-            let (page, frame) = (layer(end), pic.draw(end, view).0);
-            let (mut inks, mut papers) = (Vec::new(), [Vec::new(), Vec::new(), Vec::new()]);
+            let page = page_box(&pic, end, view, box_round((sx as f64, sy as f64), 30.0));
+            let printed = with_cover.view(view);
+            let (mut inks, mut papers) = (Vec::new(), Vec::new());
             for j in sy - 30..=sy + 30 {
                 for k in sx - 30..=sx + 30 {
                     let (x, y) = to_page(view, k as f64 + 0.5, j as f64 + 0.5);
@@ -1451,20 +1547,22 @@ fn a_bite_leaves_a_scorched_hole() {
                         continue;
                     }
                     if c == ink().as_slice() {
-                        inks.push(luma(frame.px(k, j)));
+                        inks.push((k, j));
                     } else if c == printed.px(k, j) && luma(c) >= 215.0 {
-                        for (v, &f) in papers.iter_mut().zip(frame.px(k, j)) {
-                            v.push(f64::from(f));
-                        }
+                        papers.push((k, j));
                     }
                 }
             }
-            if inks.len() < 10 || papers[0].len() < 10 {
+            if inks.len() < 10 || papers.len() < 10 {
                 continue;
             }
             lit += 1;
-            let ink = median(&mut inks);
-            let paper = papers.map(|mut v| median(&mut v));
+            let frame = pic.draw(end, view).0;
+            let middle = |on: &[(usize, usize)], of: &dyn Fn(&[u8]) -> f64| {
+                median(&mut on.iter().map(|&(k, j)| of(frame.px(k, j))).collect::<Vec<f64>>())
+            };
+            let ink = middle(&inks, &luma);
+            let paper: [f64; 3] = std::array::from_fn(|c| middle(&papers, &|px| f64::from(px[c])));
             let paper_luma = 0.299 * paper[0] + 0.587 * paper[1] + 0.114 * paper[2];
             let c = frame.px(sx, sy);
             let blue_of_red = |c: [f64; 3]| c[2] / c[0].max(1.0);
@@ -1541,17 +1639,19 @@ fn marks_sit_over_bitten_notes() {
             let view = (mk.x, mk.y, 1.0);
             // a burn's middle, inside both blots; a crack's lines, out to nearly its edge
             let reach = if burn { 0.35 * mk.r } else { 0.95 * mk.r };
-            let layer = page_layer(&pic, end, view);
-            let relief = pic.scene.relief.at(end, in_view(view));
-            let frame = lit::albedo_view(&lit::World::new(
-                &Draw {
-                    pic: &pic,
-                    p: end,
-                    view,
-                },
-                None,
-            ));
-            let lit = pic.draw(end, view).0;
+            // the page there, a pixel round it more, without the marks and with them; and the lit frame, drawn once a
+            // pixel of it is looked at
+            let round = box_round((180.0, 320.0), reach + 1.0);
+            let layer = page_box(&pic, end, view, round);
+            let r = reach + 3.0;
+            let relief = (pic.scene.relief).at(end, [mk.x - r, mk.y - r, mk.x + r, mk.y + r]);
+            let marked = Draw {
+                pic: &pic,
+                p: end,
+                view,
+            };
+            let frame = lit::albedo_in(&marked, true, round);
+            let lit = LazyCell::new(|| pic.draw(end, view).0);
             let lit_ink = |x: f64, y: f64, sx: usize, sy: usize, what: &str| {
                 let l = luma(lit.px(sx, sy));
                 assert!(
@@ -1596,7 +1696,7 @@ fn marks_sit_over_bitten_notes() {
                 .iter()
                 .filter(|h| !far(h.x, h.y, mk.x, mk.y, reach + 0.6 * h.r + 1.0))
             {
-                let before = page_layer(&pic, h.t - 1e-6, view);
+                let before = page_box(&pic, h.t - 1e-6, view, round);
                 for sy in (320.0 - reach).floor() as usize..=(320.0 + reach).ceil() as usize {
                     for sx in (180.0 - reach).floor() as usize..=(180.0 + reach).ceil() as usize {
                         let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
@@ -1683,25 +1783,28 @@ fn pop_leaves_a_rest() {
             // the rows down the spot's middle with ink on them
             let rows =
                 |ink: &dyn Fn(usize, usize) -> bool| (305..=335).filter(|&y| (173..=187).any(|x| ink(x, y))).count();
-            // the ball on its spot, the screen's middle
-            let before = pic.lit(h.t - 1e-6, None, view);
+            // the balls the kit draws at a time; before the pop the ball is on its spot, the screen's middle
+            let balls = |p: f64| world::shown(&lit::World::new(&Draw { pic: &pic, p, view }, None));
+            let before = balls(h.t - 1e-6);
             assert!(
-                (before.balls.iter())
-                    .any(|s| s.ball == h.ball && bf_core::dmath::hypot(s.s.0 - 180.0, s.s.1 - 320.0) <= 1.5),
-                "{}: ball {} before its pop is not on its spot: {:?}",
+                (before.iter()).any(|s| s.ball == h.ball && bf_core::dmath::hypot(s.s.0 - 180.0, s.s.1 - 320.0) <= 1.5),
+                "{}: ball {} before its pop is not on its spot: {before:?}",
                 name(m),
-                h.ball,
-                before.balls
+                h.ball
             );
-            let mut lit = before.img;
-            for p in [h.t + m.clock.bar / 8.0, (h.t + end) / 2.0, end] {
+            // the video's end, lit
+            let last = pic.lit(end, None, view);
+            for (p, after) in [h.t + m.clock.bar / 8.0, (h.t + end) / 2.0]
+                .map(|p| (p, balls(p)))
+                .into_iter()
+                .chain([(end, last.balls)])
+            {
                 let f = pic.scene.relief.at(p, [b.x - 20.0, b.y - 20.0, b.x + 20.0, b.y + 20.0]);
                 let raised = rows(&|x, y| {
                     let (px, py) = to_page(view, x as f64 + 0.5, y as f64 + 0.5);
                     f.ink(px, py)
                 });
-                let after = pic.lit(p, None, view);
-                let gone = after.balls.iter().all(|s| s.ball != h.ball);
+                let gone = after.iter().all(|s| s.ball != h.ball);
                 assert!(
                     gone && raised >= 27,
                     "{}: ball {} at {p:.3} after its pop: {} shown, {raised} rows of the rest",
@@ -1709,10 +1812,8 @@ fn pop_leaves_a_rest() {
                     h.ball,
                     if gone { "not" } else { "still" }
                 );
-                lit = after.img;
             }
-            // the last frame drawn above is the video's end
-            let dark = rows(&|x, y| luma(lit.px(x, y)) <= LIT_INK);
+            let dark = rows(&|x, y| luma(last.img.px(x, y)) <= LIT_INK);
             assert!(
                 dark >= 27,
                 "{}: ball {}'s rest lit at the end: {dark} rows dark",
@@ -1839,10 +1940,11 @@ fn picture_with(k: usize, art: BarArt) -> BarPicture {
     picture_of(Arc::new(MATCHES[k].clone()), art)
 }
 
-/// The balls the frame at the video's time `t` shows ([`Lit::balls`]): the lit page at the picture's time with the
-/// cards' parts of the world at `t`, through the camera at `t`.
+/// The balls the frame at the video's time `t` shows ([`world::shown`]): the lit page's at the picture's time with the
+/// cards' at `t`, through the camera at `t`.
 fn shown(pic: &BarPicture, t: f64) -> Vec<ShownBall> {
-    pic.lit(picture_time(pic.record(), t), Some(t), pic.camera(t)).balls
+    let (p, view) = (picture_time(pic.record(), t), pic.camera(t));
+    world::shown(&lit::World::new(&Draw { pic, p, view }, Some(t)))
 }
 
 /// The label `info` in the log, if there is one.
@@ -1897,7 +1999,9 @@ pub(super) fn golds(img: &Rgb8, b: &Noted) -> usize {
 
 /// Every word and plate the screen draws stays inside the phone's safe area (design 6.2): the boxes logged every 0.25 s
 /// of real matches (1 to 4 a side, K.O.s early and late, matches without one), with and without a request, at 30 and
-/// 60 fps. Nothing is filed as a caption, which the safe-zone check reports where it overlaps a panel.
+/// 60 fps. Nothing is filed as a caption, which the safe-zone check reports where it overlaps a panel. The boxes are read
+/// off the screen drawn over blank paper ([`BarPicture::log_at`]); wherever a word or a plate of a new kind first shows
+/// (a number's digits aside), the finished frame logs the same.
 #[test]
 fn words_inside_safe_area() {
     let cases = [
@@ -1909,13 +2013,23 @@ fn words_inside_safe_area() {
         (1, false, 30),
         (47, true, 30),
     ];
-    let mut seen = BTreeSet::new();
+    let (mut seen, mut kinds) = (BTreeSet::new(), BTreeSet::new());
     for (k, request, fps) in cases {
         let pic = picture_with(k, if request { request_art(fps) } else { art(fps) });
         for q in 0..=244 {
             let t = f64::from(q) * 0.25;
             let f = bf_core::py::round_half_even(t * f64::from(fps)) as usize;
-            let (_, log) = pic.frame_logged(f);
+            let log = pic.log_at(f as f64 / f64::from(fps));
+            let before = kinds.len();
+            kinds.extend((log.boxes.iter()).map(|b| b.info.replace(|c: char| c.is_ascii_digit(), "")));
+            if kinds.len() > before {
+                assert!(
+                    pic.frame_logged(f).1 == log,
+                    "{} at {t}: {:?}",
+                    name(&MATCHES[k]),
+                    log.boxes
+                );
+            }
             for b in &log.boxes {
                 assert!(
                     inside(b),
@@ -2391,7 +2505,7 @@ fn the_winner_card_stays_until_the_line_up() {
         // a beat after the victory's two bars, where the band plays on under the K.O.'s close-up
         let t = ((v + 2.25 * bar) * fps).ceil() / fps;
         if t < times.last {
-            let (_, log) = pic.at(t);
+            let log = pic.log_at(t);
             assert!(
                 (log.boxes.iter()).any(|b| b.kind == Kind::Panel && b.info == "winner card"),
                 "{}: no winner card at {t}",
@@ -2435,7 +2549,7 @@ fn top_bar_reads_the_record() {
         for turn in &m.turns {
             let t = turn.t_end - 1e-3;
             if screen(t) {
-                let (_, log) = pic.at(t);
+                let log = pic.log_at(t);
                 for (s, side) in [Side::A, Side::B].into_iter().enumerate() {
                     let hp: f64 = (0..m.balls.len())
                         .filter(|&i| m.balls[i].side == side)
@@ -2551,16 +2665,21 @@ fn numbers_show_every_hit() {
                 continue;
             }
             let t = h.t + 1.0 / 30.0;
-            let (img, log) = pic.at(t);
+            // alone on its ball for a while, its colours whole: the finished frame; elsewhere its words alone
+            let alone = (hits.iter()).all(|o| std::ptr::eq(*o, *h) || o.ball != h.ball || (o.t - h.t).abs() > 0.8);
+            let (img, log) = if alone {
+                let (img, log) = pic.at(t);
+                (Some(img), log)
+            } else {
+                (None, pic.log_at(t))
+            };
             let want = format!("-{}", crate::bold::hits::shown(h.damage, 1.0));
             // the newest of that value (the numbers are drawn in time order)
             let b = (log.boxes.iter().rev())
                 .find(|b| b.kind == Kind::Label && b.info == want)
                 .unwrap_or_else(|| panic!("{}: no {want} at {t}", name(m)));
             assert!(inside(b), "{}: {b:?}", name(m));
-            // alone on its ball for a while, its colours whole
-            let alone = (hits.iter()).all(|o| std::ptr::eq(*o, *h) || o.ball != h.ball || (o.t - h.t).abs() > 0.8);
-            if alone {
+            if let Some(img) = img {
                 let box_ = [b.x0, b.y0, b.x1, b.y1];
                 let (white, red) = (count(&img, box_, [255, 252, 244]), count(&img, box_, [255, 59, 48]));
                 if h.friendly {

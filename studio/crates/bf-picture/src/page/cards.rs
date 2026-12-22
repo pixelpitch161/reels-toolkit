@@ -85,10 +85,8 @@ const ROWS_END: f64 = 442.0;
 const VS_TOP: f64 = 450.0;
 const VS_H: f64 = 35.0;
 const VS_SWELL: f64 = 0.15;
-/// How much a ball swells on its note, and how much of the kit's glow lights it (all of it would wash its instrument
-/// out).
+/// How much a ball swells on its note.
 const SWELL: f64 = 0.3;
-const NOTE_GLOW: f64 = 0.75;
 /// The winner photo's panel: its left and right (clear of the apps' buttons), and how many rows it takes, at the least
 /// and at the most: as many as the close-up ball leaves it ([`placed`]).
 const PHOTO_X: (i32, i32) = (60, 300);
@@ -1020,7 +1018,7 @@ impl Cards {
             let note = (self.lineup.rows.iter())
                 .find(|row| row.ball == on.ball)
                 .map(|row| row.note);
-            ball.glow = note.map_or(0.0, |note| NOTE_GLOW * accent(note, t, w.d.bar()));
+            ball.glow = note.map_or(0.0, |note| balls::GLOW * accent(note, t, w.d.bar()));
             ball.sink *= left;
             ball.tint = (ball.tint.filter(|_| left > 0.0)).map(|tint| tint.map(|c| lerp(1.0, c, left)));
         }

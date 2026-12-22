@@ -16,7 +16,7 @@ use bf_barfight::page::BALL_R;
 
 use super::balls::drawn_r;
 use super::camera::{CamKey, PUSH, WHOLE, Z_MIN, to_page, to_screen};
-use super::hud::{RED, SEE, layer, note, number_foot, shaded};
+use super::hud::{SEE, layer, note, number_foot, shaded};
 use super::lit::{self, World, glass_lamp, lifted};
 use super::relief::FS;
 use super::specials::{self, Put};
@@ -118,9 +118,9 @@ impl Fade {
     }
 }
 
-/// The panel's frame round the map's page: its edge, a dark line of the panel and the ink line the page lies in. It
-/// covers the page's margin alone: a ball stands 60 page units off the page's edge at the least, 8 pixels here.
-const FRAME: i32 = 3;
+/// The panel's frame round the map's page: its edge and the ink line the page lies in. It covers the outer 15 page
+/// units alone: a clef's ink starts 18 units from the page's edge, and a ball stands 60 units off it at the least.
+const FRAME: i32 = 2;
 /// A pixel of the map in the relief's samples, across and down: the page's first sample is the map's first pixel's.
 const SAMPLES: usize = (FS * 7.5) as usize;
 
@@ -131,11 +131,9 @@ pub(crate) struct MiniMap {
 }
 
 impl MiniMap {
-    /// The map of the page `paper`.
+    /// The map of the bare page `paper`.
     pub(crate) fn new(paper: &paper::Paper) -> MiniMap {
-        MiniMap {
-            bare: paper.bare_view(VIEW),
-        }
+        MiniMap { bare: paper.view(VIEW) }
     }
 
     /// The map at the picture's time `p`, the camera looking through `view`, at strength `a`.
@@ -181,7 +179,7 @@ impl MiniMap {
         layer(img, a, shaded(MAP), |f| {
             skin::ink_panel(f, MAP, SEE);
             skin::inset(f, &page, inside);
-            skin::band(f, [vl, vt, vr + 1, vb + 1], 1, RED, 0.9);
+            skin::band(f, [vl, vt, vr + 1, vb + 1], 1, skin::RED, 0.9);
         });
         note(log, MAP, Kind::Panel, "mini-map");
     }

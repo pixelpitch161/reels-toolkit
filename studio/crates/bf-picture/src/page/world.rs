@@ -15,8 +15,8 @@
 //!     glass on it ([`shatter::lying`]) and, while the line-up card shows, its sheet; the depth is left far;
 //!   - `over_world`: a lights-out's dark on the balls the kit drew standing on the page ([`glass_lamp`]), the glass
 //!     flying over them ([`shatter::flying`]), then what is drawn over them in light ([`World::over_world`]: each
-//!     turn's sight, what the balls wear, each turn's target ring, its shots and its hits' sparks); the line-up card's
-//!     sheet covers them as much as it shows;
+//!     turn's sight, what the balls wear, each turn's target ring, its shots and its hits' sparks) and a ball cracked
+//!     but still whole ([`shatter::cracked`]); the line-up card's sheet covers them as much as it shows;
 //!   - `glows`: [`World::glows`], as the world made them (each already as strong as the mood's `glow_k` makes it);
 //!   - `after_grade`: the mood's vignette in place of the kit's, each pixel times the mood's over the kit's, and no
 //!     scrim over the line-up card's rows, as much as its sheet shows.
@@ -77,6 +77,20 @@ pub(crate) fn bar_kit_options() -> KitOptions {
 
 /// The frame of the world `w` through its picture's kit (see the module): the picture, and the balls it shows.
 pub(crate) fn draw(w: &World) -> (Rgb8, Vec<ShownBall>) {
+    draw_with(w, &BarWorld { w })
+}
+
+/// The balls [`draw`] shows, drawn by the kit on nothing: for the tests that look at the balls of many frames and not
+/// at the page under them.
+#[cfg(test)]
+pub(crate) fn shown(w: &World) -> Vec<ShownBall> {
+    struct Bare;
+    impl Hooks for Bare {}
+    draw_with(w, &Bare).1
+}
+
+/// The frame of the world `w` through its picture's kit, what lives round the balls drawn by `hooks`.
+fn draw_with(w: &World, hooks: &dyn Hooks) -> (Rgb8, Vec<ShownBall>) {
     let d = w.d;
     let pic = d.pic;
     let view = pic.kit_view(d.view);
@@ -112,7 +126,7 @@ pub(crate) fn draw(w: &World) -> (Rgb8, Vec<ShownBall>) {
             tint: [1.0; 3],
         },
     };
-    let Drawn { img, balls, .. } = pic.kit.draw(&shot, &BarWorld { w });
+    let Drawn { img, balls, .. } = pic.kit.draw(&shot, hooks);
     let shown = (balls.iter())
         .map(|b| ShownBall {
             ball: whose[b.k].0,
@@ -145,14 +159,15 @@ impl Hooks for BarWorld<'_, '_> {
 
     /// Over the balls the kit drew: a lights-out's dark on those standing on the page ([`dim_balls`]), the glass flying
     /// over them ([`shatter::flying`]), then what the world draws over them in light ([`World::over_world`]: the
-    /// sights, what the balls wear, the target rings, the shots and the hits' sparks). The line-up card's sheet covers
-    /// them all as much as it shows.
+    /// sights, what the balls wear, the target rings, the shots and the hits' sparks) and a ball cracked but still
+    /// whole ([`shatter::cracked`]). The line-up card's sheet covers them all as much as it shows.
     fn over_world(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, _view: &View, drawn: &[DrawnBall]) {
         let w = self.w;
         let before = (w.sheet > 0.0).then(|| arr.clone());
         dim_balls(arr, drawn, w.balls.len(), glass_lamp(w.dim));
         shatter::flying(arr, w);
         w.over_world(arr);
+        shatter::cracked(arr, w);
         if let Some(before) = before {
             cover(arr, &before, w.sheet);
         }
