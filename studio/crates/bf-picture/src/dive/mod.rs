@@ -325,6 +325,7 @@ pub(super) mod tests {
     use crate::config::{H, W};
     use crate::img::Img;
     use crate::sprite::{Face, Mesh};
+    use bf_core::dmath;
     use bf_stagedive::kit::Size;
     use bf_stagedive::lineup::{Formation, Kind};
     use bf_stagedive::play::{Setup, run};
@@ -840,7 +841,7 @@ pub(super) mod tests {
             for k in 0..6 {
                 let a = std::f64::consts::TAU * (f64::from(k) + 0.5) / 6.0;
                 let mid = r * fighters::ring_mid();
-                let (fx, fy) = (x + mid * a.cos(), y + mid * a.sin());
+                let (fx, fy) = (x + mid * dmath::cos(a), y + mid * dmath::sin(a));
                 let p = now.view.to_screen(fx, fy, 0.0);
                 let on = 8.0..pic.geo.side() - 8.0;
                 if !on.contains(&fx) || !on.contains(&fy) || p.0 < 2.0 || p.0 > 357.0 {
