@@ -567,9 +567,9 @@ impl<'a> Fx<'a> {
         self.out.air.push(Air { at, what });
     }
 
-    /// A solid thing: see [`Tool`]. It is sorted at its place.
+    /// A solid thing: see [`Tool`]. It is sorted at its place, but before the star of the blow it strikes.
     pub fn tool(&mut self, tool: Tool) {
-        let at = tool.place.at;
+        let at = behind(tool.place.at, -8.0);
         self.air(at, What::Body(tool.parts));
     }
 
@@ -713,8 +713,7 @@ impl<'a> Fx<'a> {
         if (0.0..STAR_S).contains(&age) {
             // (a pale one is deepened, so its white middle still stands out)
             let col = mix(INK, col, (190.0 / luminance(col).max(1.0)).min(1.0));
-            // (a little nearer the camera than the ball it is on)
-            self.air((at.0, at.1 + 6.0, at.2 + 6.0), What::Star(r, col, age / STAR_S, seed));
+            self.air(at, What::Star(r, col, age / STAR_S, seed));
         }
     }
 

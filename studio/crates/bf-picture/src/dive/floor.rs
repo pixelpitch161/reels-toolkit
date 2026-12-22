@@ -20,7 +20,7 @@ use bf_stagedive::world::MoveEnd;
 
 use super::camera::out_dir;
 use super::fighters::{Fighters, RING, flash, seg};
-use super::fx::{DUST, Fx, MID, along, polar, up};
+use super::fx::{DUST, Fx, MID, along, behind, polar, up};
 use super::geo::Geo;
 use super::pen::{INK, Pen, hex, mix};
 use super::places::Places;
@@ -649,7 +649,7 @@ impl FloorMarks {
             let d = d.map_or(dmath::PI / 2.0, |d| dmath::atan2(f64::from(d.dr), f64::from(d.dc)));
             let at = up(polar(self.wall_at(sq), d, -18.0), 30.0);
             let [body, edge] = palette(kind);
-            fx.star(at, 34.0, edge, age, 7);
+            fx.star(behind(at, -6.0), 34.0, edge, age, 7);
             fx.chips(at, Some(d + dmath::PI), age, 0.7, 7, 220.0, body, 3 + sq.c as u64);
             fx.chips(at, Some(d + dmath::PI), age, 0.7, 4, 250.0, edge, 9 + sq.r as u64);
             fx.flash(at, edge, 1.2, 60.0, age);

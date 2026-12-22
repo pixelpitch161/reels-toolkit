@@ -6,7 +6,9 @@ use bf_stagedive::stage::{Dir, Sq};
 
 use super::air::P3;
 use super::flat::{Flat, ring_reach};
-use super::fx::{Fx, MID, Place, Tool, WHITE, along, along_path, angle, bump, dist, ei, eo, lerp, polar, seg, up};
+use super::fx::{
+    Fx, MID, Place, Tool, WHITE, along, along_path, angle, behind, bump, dist, ei, eo, lerp, polar, seg, up,
+};
 use super::pen::{INK, mix};
 use super::powers::{Hit, Look, Motif, Play, Scene, Strike, fan_main, links, main_dir};
 use crate::camera::V3;
@@ -284,7 +286,7 @@ fn echo(fx: &mut Fx, scene: &Scene, s: &Strike, d: Dir, w: &Way, col: V3, hi: V3
         let (l0, l1) = (dist(pts[0], pts[1]), dist(pts[1], pts[2]));
         let hit = -0.45 + 0.45 * l0 / (l0 + l1).max(1.0);
         let at = up(pts[1], MID + 16.0);
-        fx.star(at, 40.0, hi, age - hit, 5);
+        fx.star(behind(at, -6.0), 40.0, hi, age - hit, 5);
         fx.flash(up(pts[1], 60.0), col, 1.6, 90.0, age - hit);
         let left = 1.0 - seg(age, hit, hit + 0.25);
         if age >= hit {
@@ -332,7 +334,7 @@ fn cobra(fx: &mut Fx, pts: &[(f64, f64)], ice: V3, age: f64) {
     // the scales: segments going from deep to clear, each its own body among the balls
     for (i, q) in line.windows(2).enumerate() {
         let k = i as f64 / f64::from(n);
-        let mut scale = Tool::new(Place::facing(q[0], 0.0));
+        let mut scale = Tool::new(Place::facing(behind(q[0], 8.0), 0.0));
         let step = (q[1].0 - q[0].0, q[1].1 - q[0].1, q[1].2 - q[0].2);
         let to = ((step.0), (step.2 - step.1) * std::f64::consts::FRAC_1_SQRT_2);
         scale.taper(
@@ -346,7 +348,8 @@ fn cobra(fx: &mut Fx, pts: &[(f64, f64)], ice: V3, age: f64) {
     if let Some(&nose) = line.last() {
         let (_, way) = spot(head);
         let open = 5.0 + 7.0 * seg(age, -0.12, 0.0);
-        let mut face = Tool::new(Place::along((nose.0, nose.1 + 2.0, nose.2 + 2.0), way));
+        // (before its own neck, whichever way it goes)
+        let mut face = Tool::new(Place::along(behind(nose, -8.0), way));
         // the hood, the two jaws, the eye
         face.slab(
             &[(-22.0, 0.0), (-8.0, 17.0), (6.0, 12.0), (6.0, -12.0), (-8.0, -17.0)],

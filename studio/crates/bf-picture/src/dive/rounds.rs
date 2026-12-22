@@ -185,7 +185,7 @@ fn bag(fx: &mut Fx, me: (f64, f64), cloth: V3, stripe: V3, age: f64, t: f64) {
     if age >= 0.0 {
         // it bursts: torn cloth, and a gust out of it behind whoever stands there
         let at = (me.0, me.1 - 44.0, MID + 34.0);
-        fx.star(behind(at, 90.0), 96.0, stripe, age, 77);
+        fx.star(behind(at, 84.0), 96.0, stripe, age, 77);
         fx.chips(at, None, age, 0.8, 9, 300.0, cloth, 21);
         fx.chips(at, None, age, 0.8, 6, 260.0, stripe, 22);
         for i in 0..7u64 {

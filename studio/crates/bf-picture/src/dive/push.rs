@@ -92,7 +92,7 @@ pub(super) fn touch(foot: (f64, f64), way: f64) -> P3 {
 fn star_at(foot: (f64, f64), way: f64, from: (f64, f64)) -> (P3, f64) {
     if dmath::sin(way) < -0.9 && dist(from, foot) < 1.3 * Geo::SQ {
         // (far enough that the ball is still before it as it goes)
-        return (behind(up(foot, MID * 1.35), 62.0), 1.75);
+        return (behind(up(foot, MID * 1.35), 56.0), 1.75);
     }
     (touch(foot, way), 1.0)
 }
@@ -226,7 +226,7 @@ fn contact(fx: &mut Fx, scene: &Scene, h: &Hit, b: Blow, col: V3, age: f64, size
     // the white-hot point, blooming past the star and cooling into the colour
     let hot = 1.0 - seg(age, 0.03, 0.22);
     if hot > 0.0 {
-        fx.glow(at, 26.0 * size, WHITE, 0.5 * hot * hot);
+        fx.glow(at, 26.0 * size, WHITE, 0.28 * hot * hot);
         fx.glow(at, 46.0 * size, col, 0.30 * hot);
     }
     fx.flash(at, col, 1.2 * size, 84.0, age);
@@ -297,7 +297,7 @@ fn skid(fx: &mut Fx, scene: &Scene, h: &Hit, col: V3, age: f64, t: f64) {
     if h.wall {
         let bonk = age - h.slide;
         let at = up((x, 0.0), MID);
-        fx.star(at, 46.0, WHITE, bonk, seed);
+        fx.star(behind(at, -6.0), 46.0, WHITE, bonk, seed);
         if (0.0..0.35).contains(&bonk) {
             let left = 1.0 - bonk / 0.35;
             fx.glow(at, 110.0, mix(WALL_LIGHT, WHITE, 0.4 * left), 0.8 * left);
