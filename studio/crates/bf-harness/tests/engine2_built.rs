@@ -32,12 +32,15 @@
 //! - VOICE on the sung engine (Vo1, the Voice's build of 2026-12-18, built without a listening round, for Aedan to
 //!   judge by ear): it sings its plain note in tune across its fighter's register (within its own wander), every
 //!   technique a singer has sounds and changes the note, and the vowels sit where the chart puts them.
+//! - VIBRAPHONE on the struck-body engine (Vb1, December 22, 2026, built without a listening round): it plays its three
+//!   octaves in tune, rings far longer than the marimba, its motor waves the note (and stands still when it is
+//!   asked to), its pedal lets the bar ring, and every technique a vibraphonist has sounds and changes the note.
 //! - Every voice's repeats differ, as a player's do.
 
 use bf_sound::SRF;
 use bf_sound::dsp::fft::Fft;
 use bf_sound::voice::engine2::play::Vibrato;
-use bf_sound::voice::engine2::play::{Bend, Mute, Play, Register, Swell, Technique};
+use bf_sound::voice::engine2::play::{Bend, Mallet, Mute, Pedals, Play, Register, Swell, Technique};
 use bf_sound::voice::engine2::{self, Instrument, Parts, amp};
 
 fn instrument(name: &str) -> &'static Instrument {
@@ -919,6 +922,7 @@ fn repeats_differ_and_the_same_note_is_the_same() {
         .chain(REEDS.map(|p| p.1))
         .chain(WINDS.map(|p| p.1))
         .chain(STRUCK.map(|p| p.1))
+        .chain(["VIBRAPHONE"])
     {
         let inst = instrument(name);
         let note = |variant| engine2::play(inst, &Play::plain(62.0, 0.4, 0.7), 0.8, variant);
@@ -1440,4 +1444,172 @@ fn the_voice_vowels_sit_where_the_chart_puts_them() {
     });
     assert!(oo < ah && ah < ee, "{oo} {ah} {ee}");
     assert!(hum < oo, "{hum} {oo}");
+}
+
+/// The VIBRAPHONE's ways of playing a note, beside the plain note `base`.
+fn vibes_asks(base: &Play) -> Vec<(&'static str, Play)> {
+    let bend = |cents: f64| {
+        Some(Bend {
+            cents,
+            at: 0.15,
+            over: 0.25,
+        })
+    };
+    let motor = |cents: f64, hz: f64| Play {
+        vibrato: Some(Vibrato { cents, hz, wait: 0.0 }),
+        ..base.clone()
+    };
+    let pedal = |sustain: f64, lift: Option<f64>| Play {
+        pedals: Pedals {
+            sustain,
+            lift,
+            ..Pedals::UP
+        },
+        ..base.clone()
+    };
+    let tech = |technique: Technique| Play {
+        technique,
+        ..base.clone()
+    };
+    let mallet = |m: Mallet| Play {
+        mallet: Some(m),
+        ..base.clone()
+    };
+    let mute = |mute: Mute| Play { mute, ..base.clone() };
+    let at = |position: f64| Play {
+        position: Some(position),
+        ..base.clone()
+    };
+    vec![
+        (
+            "accent",
+            Play {
+                accent: 1.0,
+                ..base.clone()
+            },
+        ),
+        ("motor off", motor(0.0, 5.0)),
+        ("motor deep and fast", motor(25.0, 7.0)),
+        ("motor slow", motor(10.0, 3.0)),
+        ("pedal down", pedal(1.0, None)),
+        ("pedal down, up later", pedal(1.0, Some(0.9))),
+        ("half pedal", pedal(0.5, None)),
+        ("dead stroke", tech(Technique::DeadStroke)),
+        ("roll", tech(Technique::Roll)),
+        ("flam", tech(Technique::Flam)),
+        ("bowed", tech(Technique::Bowed)),
+        ("harmonic", tech(Technique::Harmonic(4))),
+        ("shaft", tech(Technique::Shaft)),
+        ("stopped by a mallet", mute(Mute::Choked)),
+        ("clipped", mute(Mute::Clipped)),
+        ("a hand on the bar", mute(Mute::Muted)),
+        (
+            "bend",
+            Play {
+                bend: bend(-100.0),
+                ..base.clone()
+            },
+        ),
+        (
+            "bend let up",
+            Play {
+                bend: bend(100.0),
+                ..base.clone()
+            },
+        ),
+        (
+            "scoop",
+            Play {
+                scoop: bend(-100.0),
+                ..base.clone()
+            },
+        ),
+        ("soft mallets", mallet(Mallet::SoftYarn)),
+        ("hard mallets", mallet(Mallet::HardYarn)),
+        ("the bar's middle", at(0.0)),
+        ("the bar's end", at(1.0)),
+    ]
+}
+
+#[test]
+fn the_vibraphone_plays_its_bars_in_tune_and_lets_them_ring() {
+    let inst = instrument("VIBRAPHONE");
+    assert_eq!(inst.parts, Parts::Struck(engine2::struck::StruckParts::VB1));
+    assert_eq!(inst.space.amp, None);
+    assert!(!inst.parts.has_recipe());
+    let (lo, hi) = (53, 89);
+    for m in (lo..=hi).step_by(4) {
+        let rung = Play {
+            pedals: Pedals::SUSTAIN,
+            ..still(f64::from(m), 0.5, 0.7)
+        };
+        let x = engine2::play(inst, &rung, 2.5, 0);
+        // (a bar has no second harmonic: its pitch is its fundamental's)
+        let f = bf_sound::synth::mtof(f64::from(m));
+        let c = (-60..=60)
+            .map(|c| 0.5 * f64::from(c))
+            .max_by(|a, b| {
+                let p = |c: f64| power_at(&x, f * bf_core::dmath::pow(2.0, c / 1200.0), 0.3, 1.5);
+                p(*a).total_cmp(&p(*b))
+            })
+            .unwrap();
+        assert!(c.abs() < 3.0, "VIBRAPHONE {m}: {c:.2} cents");
+        // two seconds on it still sings (the marimba's bar has long died away)
+        let fell = |x: &[f64]| power_at(x, f, 0.2, 0.5) - power_at(x, f, 1.9, 2.2);
+        let marimba = engine2::play(instrument("MARIMBA"), &rung, 2.5, 0);
+        assert!(fell(&x) < 45.0, "VIBRAPHONE {m}: {:.1} dB", fell(&x));
+        assert!(fell(&marimba) > fell(&x) + 8.0, "VIBRAPHONE {m}");
+    }
+}
+
+#[test]
+fn every_technique_of_the_vibraphone_sounds_and_changes_the_note() {
+    let inst = instrument("VIBRAPHONE");
+    let base = Play::plain(65.0, 0.6, 0.7);
+    let plain = engine2::play(inst, &base, 1.4, 0);
+    let rms = |x: &[f64]| (x.iter().map(|v| v * v).sum::<f64>() / x.len().max(1) as f64).sqrt();
+    let level = rms(&plain);
+    for (what, play) in vibes_asks(&base) {
+        let x = engine2::play(inst, &play, 1.4, 0);
+        assert!(x.iter().all(|v| v.is_finite()), "VIBRAPHONE {what}");
+        assert!(rms(&x) > level * 0.02, "VIBRAPHONE {what}: silent");
+        let diff: Vec<f64> = x.iter().zip(&plain).map(|(a, b)| a - b).collect();
+        assert!(
+            rms(&diff) > 0.02 * level,
+            "VIBRAPHONE {what}: the same as the plain note"
+        );
+    }
+}
+
+/// The motor waves the note as often a second as it is asked, the deeper the more cents, and stands still at none.
+#[test]
+fn the_vibraphones_motor_waves_as_it_is_asked() {
+    let inst = instrument("VIBRAPHONE");
+    let f = bf_sound::synth::mtof(65.0);
+    // the note's strength every 20 ms from 0.6 to 2.6 s, dB
+    let line = |cents: f64, hz: f64| -> Vec<f64> {
+        let play = Play {
+            pedals: Pedals::SUSTAIN,
+            vibrato: Some(Vibrato { cents, hz, wait: 0.0 }),
+            ..Play::plain(65.0, 0.5, 0.7)
+        };
+        let x = engine2::play(inst, &play, 3.0, 0);
+        (0..100)
+            .map(|i| 0.6 + 0.02 * f64::from(i))
+            .map(|t| power_at(&x, f, t - 0.03, t + 0.03))
+            .collect()
+    };
+    let still = line(0.0, 0.0);
+    let waves = |cents: f64, hz: f64| -> (f64, usize) {
+        let d: Vec<f64> = line(cents, hz).iter().zip(&still).map(|(a, b)| a - b).collect();
+        let (lo, hi) = d.iter().fold((f64::MAX, f64::MIN), |m, v| (m.0.min(*v), m.1.max(*v)));
+        let mid = d.iter().sum::<f64>() / d.len() as f64;
+        (hi - lo, d.windows(2).filter(|w| w[0] < mid && w[1] >= mid).count())
+    };
+    let ((gentle, a), (deep, b), (_, c)) = (waves(10.0, 4.5), waves(25.0, 4.5), waves(10.0, 3.0));
+    assert!(gentle > 2.0 && deep > gentle + 2.0, "{gentle} {deep}");
+    assert!(
+        (8..=10).contains(&a) && (8..=10).contains(&b) && (5..=7).contains(&c),
+        "{a} {b} {c}"
+    );
 }
